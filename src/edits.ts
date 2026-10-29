@@ -1,14 +1,74 @@
 // Player edits as plain commands. Pure and deterministic: the main thread applies them at once to its mirror for instant feedback,
 // the simulation worker applies the same command to the authoritative city, so both stay identical.
-import { City, lPath, ZONE_OF, SERVICE_COLOR, type Point, type Zone, type ServiceKind } from './core';
+import { City, lPath, type Building, ZONE_OF, SERVICE_COLOR, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_COST, TREE_COST, SERVICES, type SimState, type Taxes } from './sim';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 export type Edit =
  | { t: 'road'; a: Point; b: Point } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
  | { t: 'erase'; id: number } | { t: 'tree'; p: Point } | { t: 'service'; kind: ServiceKind; p: Point }
+ | { t: 'undo'; rec: UndoRecord }
  | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number } | { t: 'tutorial'; step: number } | { t: 'day'; day: number };
 // sound names a cue in audio.ts; msg is the status line.
 export type EditResult = { ok: boolean; msg?: string; sound?: 'road'|'zone'|'demolish'|'plant'|'build'|'error'; n?: number };
+// Undo works on cells, not whole-city snapshots: a record keeps only the roads/zones of the touched cells and the buildings
+// standing on them before and after the edit, plus the money spent. Undoing is itself an edit command, applied on the main
+// thread and in the worker like any other, so the day, population, milestone and every untouched lot keep running forward.
+// Policy: if any touched cell changed after the edit (e.g. a house grew on a fresh zone, or a later edit reused the cells),
+// the undo is refused instead of guessing, and the record is dropped.
+export type UndoRecord = {
+ label: string; cells: number[]; spent: number; keep: number[];
+ before: { roads: number[]; zones: number[]; buildings: Building[] };
+ after: { roads: number[]; zones: number[]; ids: number[] };
+};
+export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service']);
+export const UNDO_DEPTH = 30;
+const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施' };
+function touchedCells(city: City, e: Edit): number[] {
+ const n = city.size, out: number[] = [], box = (x0: number, y0: number, x1: number, y1: number) => {
+  for (let y = Math.max(0, y0); y <= Math.min(n-1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(n-1, x1); x++) out.push(y*n+x);
+ };
+ switch (e.t) {
+  case 'road': for (const p of lPath(clampCell(city, e.a), clampCell(city, e.b))) out.push(p.y*n+p.x); break;
+  case 'zone': case 'clear': { const r = rect(clampCell(city, e.a), clampCell(city, e.b)); box(r.x0, r.y0, r.x1, r.y1); break; }
+  case 'erase': { const b = city.buildings.get(e.id); if (b) box(b.x, b.y, b.x+b.w-1, b.y+b.d-1); break; }
+  case 'tree': box(e.p.x, e.p.y, e.p.x, e.p.y); break;
+  case 'service': box(e.p.x, e.p.y, e.p.x+1, e.p.y+1); break;
+ }
+ return out;
+}
+const idsOn = (city: City, cells: number[]) => { const s = new Set<number>(); for (const i of cells) if (city.cells[i]) s.add(city.cells[i]); return s; };
+// Call before applying an undoable edit; pass the result to finishUndo after it succeeds.
+export function beginUndo(city: City, sim: SimState, e: Edit) {
+ if (!UNDOABLE.has(e.t)) return null;
+ const n = city.size, set = new Set(touchedCells(city, e));
+ for (const id of idsOn(city, [...set])) { const b = city.buildings.get(id)!; for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) set.add(y*n+x); }
+ const cells = [...set];
+ return { label: UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
+  buildings: [...idsOn(city, cells)].map(id => ({ ...city.buildings.get(id)! })) };
+}
+export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnType<typeof beginUndo>>): UndoRecord {
+ const ids = idsOn(city, pre.cells);
+ // Buildings that were there before and are still there were not touched by the edit; leave them alone on undo.
+ const keep = pre.buildings.filter(b => ids.has(b.id)).map(b => b.id);
+ return { label: pre.label, cells: pre.cells, keep, spent: Math.max(0, pre.money - sim.money),
+  before: { roads: pre.roads, zones: pre.zones, buildings: pre.buildings.filter(b => !keep.includes(b.id)) },
+  after: { roads: pre.cells.map(i => city.roads[i]), zones: pre.cells.map(i => city.zones[i]), ids: [...ids].filter(id => !keep.includes(id)) } };
+}
+function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
+ for (let k = 0; k < u.cells.length; k++) {
+  const i = u.cells[k];
+  if (city.roads[i] !== u.after.roads[k] || city.zones[i] !== u.after.zones[k]) return fail(`无法撤销${u.label}：那片地之后又有了变化。`);
+ }
+ // The buildings on the touched cells must be exactly the ones the edit left there (a house that grew on a fresh zone,
+ // or a lot demolished since, means the player has moved on): refuse rather than demolish or resurrect something unrelated.
+ const now = idsOn(city, u.cells), expect = new Set([...u.after.ids, ...u.keep]);
+ if (now.size !== expect.size || [...now].some(id => !expect.has(id))) return fail(`无法撤销${u.label}：那里之后长出了或拆掉了建筑。`);
+ for (const id of u.after.ids) city.remove(id);
+ for (let k = 0; k < u.cells.length; k++) { city.roads[u.cells[k]] = u.before.roads[k]; city.zones[u.cells[k]] = u.before.zones[k]; }
+ for (const b of u.before.buildings) city.restore(b);
+ sim.money += u.spent;
+ return { ok: true, sound: 'demolish', msg: u.spent ? `已撤销${u.label}，退回 ${yuan(u.spent)}。` : `已撤销${u.label}。` };
+}
 const yuan = (n: number) => `¥${Math.round(n).toLocaleString('zh-CN')}`;
 export const clampCell = (c: City, p: Point) => ({ x: Math.max(0, Math.min(c.size-1, p.x)), y: Math.max(0, Math.min(c.size-1, p.y)) });
 export const rect = (a: Point, b: Point) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });
@@ -61,6 +121,7 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
    for (let y = e.p.y; y < e.p.y+2; y++) for (let x = e.p.x; x < e.p.x+2; x++) city.zones[y*n+x] = 0;
    sim.money -= info.cost; return { ok: true, sound: 'build', msg: `${info.label}建好了。${info.desc}。月维护 ${yuan(info.upkeep)}。` };
   }
+  case 'undo': return applyUndo(city, sim, e.rec);
   case 'taxes': sim.taxes = { ...e.taxes }; return { ok: true };
   case 'budget': sim.budget = e.budget; return { ok: true };
   case 'tutorial': sim.tutorial = e.step; return { ok: true };

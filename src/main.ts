@@ -2,10 +2,10 @@ import { Application, Container, Graphics, Sprite, type Texture } from 'pixi.js'
 import { City, createDemo, createEmpty, iso, uniso, zoomAt, seeded, roadShape, SERVICE_KINDS, CHUNK, MAP_SIZE, specs, ZONE_OF, isService, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
 import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, serviceCoverage, type SimState, type Analysis } from './sim';
-import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, type Edit, type EditResult } from './edits';
-import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard } from './inspect';
+import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, beginUndo, finishUndo, UNDO_DEPTH, type Edit, type EditResult, type UndoRecord } from './edits';
+import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, safetyLabel, mergePreview } from './inspect';
 import type { Snapshot, ToHost } from './simhost';
-import { saveGame, loadGame } from './save';
+import { saveGame, loadGame, AUTO_SLOT, SAFETY_SLOT } from './save';
 import { Vehicles } from './vehicles';
 import { LANE_CAPACITY } from './traffic';
 import { seasonOf, clockLabel, DAY_SECONDS, SEASON_LABEL, WEATHER_LABEL, type Season, type Weather } from './seasons';
@@ -54,6 +54,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <p class="drawer-note spaced">放置公共设施时会自动打开对应覆盖图层，并预览新增范围。</p></aside>
  <aside id="drawer-settings" class="drawer" hidden aria-label="存档与设置"><div class="drawer-title">存档与设置 <button type="button" data-close-drawer aria-label="关闭">关闭</button></div>
  <div class="row"><button id="save" class="text-button">⇩ 存档</button><button id="load" class="text-button">⇧ 读档</button></div>
+ <div class="row"><button id="load-safety" class="text-button">↺ 读应急档</button></div><p class="drawer-note" id="safety-info"></p>
  <div class="row"><button id="new" class="text-button">◇ 新城市</button><button id="demo" class="text-button">◈ 示例街区</button></div>
  <div class="row"><button id="grid" class="text-button" aria-pressed="false">▦ 网格</button><button id="reset" class="text-button">◎ 回到中心</button></div>
  <div class="row"><button id="daynight" class="text-button" aria-pressed="true">☾ 昼夜交替</button><button id="guide-again" class="text-button">✎ 新手引导</button></div>
@@ -85,7 +86,7 @@ const vehicles=new Vehicles(cars),ambience=new Ambience(fx,sky);app.stage.addChi
 const cache=new ArtCache(app);
 let city=createDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,stress=false;
 let serviceKind:ServiceKind='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
-let coveragePreview:{kind:ServiceKind;cov:Float32Array}|null=null,selectedId:number|null=null;
+let coveragePreview:{kind:ServiceKind;cov:Float32Array;gain:Float32Array}|null=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null;
 let pointer:{x:number;y:number}={x:0,y:0};
 
 let camera={x:innerWidth*.5,y:innerHeight*.52-city.size*16,zoom:1};
@@ -123,7 +124,7 @@ worker.onmessage=(e:MessageEvent<Snapshot>)=>{
  if(s.analysis)analysis=s.analysis;
  if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}
  mapChanged();refreshBuildingCard();applyMs=performance.now()-now;
- if(ev.monthEnd)saveGame('auto',snapshot()).catch(()=>{});
+ if(ev.monthEnd)saveGame(AUTO_SLOT,snapshot()).catch(()=>{});
 };
 const ease=(t:number)=>t>=1?1:1-(1-t)**3;
 const lerpT=()=>ease(Math.min(1,(performance.now()-lerp.at)/lerp.ms));
@@ -154,7 +155,8 @@ let hudText='';
 function hudFrame(){const p=shownPop(),m=shownMoney(),t=`${p}|${Math.round(m)}`;if(t===hudText)return;hudText=t;
  $('#pop').textContent=p.toLocaleString('zh-CN');$('#money').textContent=yuan(m);$('#money').classList.toggle('negative',m<0);}
 // Tutorial card: advance through every step already done, then point at the tool for the next one.
-function updateGuide(){
+function updateGuide(){guideStep();placeBuildingCard();}
+function guideStep(){
  const card=$('#guide');document.querySelectorAll('.guide-pulse').forEach(e=>e.classList.remove('guide-pulse'));
  if(sim.tutorial<0||sim.tutorial>=TUTORIAL.length){card.hidden=true;return;}
  const k=counts(city);let at=sim.tutorial;
@@ -256,8 +258,7 @@ function paintGround(){
   const show=!on?null:want.key===key||!(alt.key===other&&!alt.dirty)?want:alt;
   for(const v of c.lod)v.g.visible=v.l.visible=v===show;
   c.info.visible=on&&layer!=='none'&&(!!analysis||!!coveragePreview);
-  const previewKey=coveragePreview?coveragePreview.kind+':'+hover?.x+','+hover?.y:'';
-  if(c.info.visible&&(c.infoOf!==analysis||c.infoLayer!==layer||(c as Chunk&{previewKey?:string}).previewKey!==previewKey)){if(analysis||coveragePreview)paintInfo(c);c.infoOf=analysis;c.infoLayer=layer;(c as Chunk&{previewKey?:string}).previewKey=previewKey;}
+  if(c.info.visible&&(c.infoOf!==analysis||c.infoLayer!==layer)){paintInfo(c);c.infoOf=analysis;c.infoLayer=layer;}
  }
  todo.sort((p,q)=>Math.hypot(p.cx-mx,p.cy-my)-Math.hypot(q.cx-mx,q.cy-my));
  let k=0;
@@ -302,18 +303,15 @@ function paintInfo(c:Chunk){
  const g=c.info,S=city.size;g.clear();
  const a=analysis;
  const isCov=!!(SERVICE_KINDS as string[]).includes(layer);
- const base=a&&isCov?a.coverage[layer as ServiceKind]:null;
- const prev=isCov&&coveragePreview&&coveragePreview.kind===layer?coveragePreview.cov:null;
- const m=layer==='traffic'?null:isCov?(prev??base):a?a[layer as 'landValue'|'happiness'|'pollution'|'noise']:null;
- if(!m&&layer!=='traffic')return;
+ const prev=isCov&&coveragePreview&&coveragePreview.kind===layer?coveragePreview:null;
+ const m=layer==='traffic'?null:isCov?(prev?.cov??a?.coverage[layer as ServiceKind]??null):a?a[layer as 'landValue'|'happiness'|'pollution'|'noise']:null;
+ if(!m&&(layer!=='traffic'||!a))return;
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
   const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3)continue;
-  if(layer==='traffic'){if(a&&city.roads[i])quad(g,x,y,x+1,y+1,ramp(a.traffic.flow[i]/LANE_CAPACITY/1.2,true),.8);}
-  else{
-   const v=m![i];if(v<=0.02&&!(prev&&base&&prev[i]>base[i]+.08))continue;
-   const neu=!!(prev&&base&&prev[i]>base[i]+.08);
-   quad(g,x,y,x+1,y+1,neu?0x6ec4a0:ramp(v,BAD_HIGH.has(layer)),neu?.75:.62);
-  }
+  if(!m){if(city.roads[i])quad(g,x,y,x+1,y+1,ramp(a!.traffic.flow[i]/LANE_CAPACITY/1.2,true),.8);}
+  // Low values keep the rose end of the ramp (an uncovered block reads as red); cells the planned facility adds turn mint.
+  else if(prev&&prev.gain[i])quad(g,x,y,x+1,y+1,0x6ec4a0,.75);
+  else quad(g,x,y,x+1,y+1,ramp(m[i],BAD_HIGH.has(layer)),.62);
  }
 }
 // Bad → middling → good: rose, butter, mint.
@@ -380,17 +378,15 @@ function hitBuilding(x:number,y:number){const p=screenWorld(x,y);for(let i=order
 // --- Tools -----------------------------------------------------------------
 const roadPlan=(a:Point,b:Point)=>planRoad(city,sim.money,a,b);
 const serviceSpot=(p:Point)=>spotFor(city,sim,serviceKind,p);
-// Undo stack: snapshot before successful map edits; restore via worker load.
-type UndoSnap={city:ReturnType<City['serialize']>;sim:SimState};
-const undoStack:UndoSnap[]=[],UNDOABLE=new Set(['road','zone','clear','erase','tree','service']);
+// Undo stack: cell-level records (see edits.ts). Undo is sent to the worker as an ordinary edit, so time keeps running
+// and untouched lots are never rolled back.
+const undoStack:UndoRecord[]=[];
 function undoLast(){
- if(!undoStack.length){status('没有可撤销的操作。');return;}
- const snap=undoStack.pop()!;city=City.from(snap.city);sim=structuredClone(snap.sim);analysis=null;coveragePreview=null;born.clear();selectedId=null;hideBuildingCard();
- for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();
- loadWorker();resetChunks();cityVersion++;refreshUnlocks();mapChanged();status('已撤销上一步操作。');
+ const rec=undoStack.pop();if(!rec){status('没有可撤销的操作。');return;}
+ const r=edit({t:'undo',rec});status(r.msg??'');if(r.ok){sound.demolish();hideBuildingCard();selectedId=null;previewKey='';mapChanged();}else sound.error();
 }
 // Apply an edit locally and in the worker, then report it.
-function act(e:Edit){const snap=UNDOABLE.has(e.t)?{city:city.serialize(),sim:structuredClone(sim)}:null;const r=edit(e);if(r.ok&&snap){undoStack.push(snap);if(undoStack.length>30)undoStack.shift();}if(r.msg)status(r.msg);if(r.sound==='road')sound.road(r.n!);else if(r.sound)sound[r.sound]();if(r.ok){hideBuildingCard();selectedId=null;}return r;}
+function act(e:Edit){const pre=beginUndo(city,sim,e);const r=edit(e);if(r.ok&&pre){undoStack.push(finishUndo(city,sim,pre));if(undoStack.length>UNDO_DEPTH)undoStack.shift();}if(r.msg)status(r.msg);if(r.sound==='road')sound.road(r.n!);else if(r.sound)sound[r.sound]();if(r.ok){hideBuildingCard();selectedId=null;}return r;}
 function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAll<HTMLButtonElement>('[data-layer]').forEach(b=>{const on=b.dataset.layer===next;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
  const note=$('#layer-legend-note');note.textContent=next==='none'?'':BAD_HIGH.has(next)?'偏高更差':'偏高更好';$('#layer-legend').hidden=next==='none';
  if(announce&&next!=='none'){const name=LAYERS.find(([k])=>k===next)?.[1]??next;status(`信息图层：${name}`);}
@@ -399,18 +395,27 @@ function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAl
 }
 function selectService(k:ServiceKind){serviceKind=k;document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const on=b.dataset.service===k;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#tool-hint').textContent=`${SERVICES[k].desc} · 覆盖沿道路 ${SERVICES[k].radius} 格 · ¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月维护 ¥${SERVICES[k].upkeep}`;if(tool==='service'){setLayer(k);updateServicePreview();}paintHover();}
 document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>b.onclick=()=>{sound.click();selectService(b.dataset.service as ServiceKind);if(tool!=='service')selectTool('service');});
-document.querySelectorAll<HTMLButtonElement>('[data-layer]').forEach(b=>b.onclick=()=>{sound.click();coveragePreview=null;setLayer(b.dataset.layer as Layer,true);});
+document.querySelectorAll<HTMLButtonElement>('[data-layer]').forEach(b=>b.onclick=()=>{sound.click();clearServicePreview();setLayer(b.dataset.layer as Layer,true);});
 document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=()=>{edit({t:'taxes',taxes:{...sim.taxes,[i.dataset.tax as 'r'|'c'|'i']:Number(i.value)}});updateHud();});
 $<HTMLInputElement>('#budget').oninput=e=>{edit({t:'budget',budget:Number((e.target as HTMLInputElement).value)/100});updateHud();};
 let drag:{start:Point;end:Point}|null=null,picked:Building|undefined;
 function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag');if(!tag){el.hidden=true;return;}el.hidden=false;el.textContent=tag.text;el.classList.toggle('bad',tag.bad);el.style.left=`${pointer.x+18}px`;el.style.top=`${pointer.y+18}px`;}
-function updateServicePreview(){if(tool!=='service'||!hover){coveragePreview=null;return;}
+// Recomputed only when the hovered cell (or tool / map / budget) changes. Only the planned facility's own reach is computed and
+// merged with the existing coverage, and only chunks it touches (now or on the previous cell) repaint their info layer.
+function updateServicePreview(){
+ if(tool!=='service'||!hover){clearServicePreview();return;}
+ const key=`${serviceKind}:${hover.x},${hover.y}:${cityVersion}:${sim.budget}`;if(key===previewKey)return;previewKey=key;
  const reach=Math.round(SERVICES[serviceKind].radius*Math.sqrt(sim.budget));
- coveragePreview={kind:serviceKind,cov:serviceCoverage(city,serviceKind,reach,[{x:hover.x,y:hover.y,w:2,d:2}])};
- for(const c of chunks){c.infoOf=null;}
+ const fresh=serviceCoverage(city,serviceKind,reach,[{x:hover.x,y:hover.y,w:2,d:2}],false),m=mergePreview(analysis?.coverage[serviceKind]??null,fresh);
+ const gain=new Float32Array(fresh.length);for(const i of m.gain)gain[i]=1;
+ coveragePreview={kind:serviceKind,cov:m.cov,gain};
+ const touched=new Set<number>(),S=city.size;for(const i of m.gain)touched.add(((((i/S)|0)/CHUNK)|0)*chunkN+(((i%S)/CHUNK)|0));
+ repaintInfoChunks(new Set([...previewChunks,...touched]));previewChunks=touched;
 }
+function clearServicePreview(){if(!coveragePreview&&!previewChunks.size)return;coveragePreview=null;previewKey='';repaintInfoChunks(previewChunks);previewChunks=new Set();}
+function repaintInfoChunks(ids:Set<number>){for(const k of ids){const c=chunks[k];if(!c)continue;if(c.info.visible)paintInfo(c);else c.infoOf=null;}}
 function paintHover(){overlay.clear();overlay.alpha=1;let tag:{text:string;bad:boolean}|null=null;
- if(!hover){showCostTag(null);if(tool==='service'){coveragePreview=null;}return;}
+ if(!hover){showCostTag(null);if(tool==='service')clearServicePreview();return;}
  const tile=(x:number,y:number,c:number,a=.5)=>{const pts=[iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];overlay.poly(pts.flatMap(t=>[t.x,t.y])).fill({color:c,alpha:a}).stroke({color:INK,width:1,alpha:.35});};
  if(tool==='road'){const a=drag?drag.start:hover,b=drag?drag.end:hover,plan=roadPlan(a,b);tag=roadCostTag(city,sim.money,a,b);for(const p of plan.path)tile(p.x,p.y,plan.blocked||plan.cost>sim.money?0xdf9696:0x9e98d6,.55);showCostTag(tag);return;}
  const z=ZONE_TOOL[tool];
@@ -420,12 +425,12 @@ function paintHover(){overlay.clear();overlay.alpha=1;let tag:{text:string;bad:b
   tag=z?zoneCostTag(city,a,b,z):eraseCostTag(city,a,b);
   for(let y=r.y0;y<=r.y1;y++)for(let x=r.x0;x<=r.x1;x++)tile(x,y,z?ZONE_COLOR[z]:0xe5a6a2,.45);showCostTag(tag);return;
  }
- if(tool==='service'){const ok=serviceSpot(hover).ok;tag=serviceCostTag(city,sim,serviceKind,hover);for(let y=hover.y;y<hover.y+2;y++)for(let x=hover.x;x<hover.x+2;x++)tile(x,y,ok?0x82b5a1:0xdf9696,.55);updateServicePreview();showCostTag(tag);paintGround();return;}
+ if(tool==='service'){const ok=serviceSpot(hover).ok;tag=serviceCostTag(city,sim,serviceKind,hover);for(let y=hover.y;y<hover.y+2;y++)for(let x=hover.x;x<hover.x+2;x++)tile(x,y,ok?0x82b5a1:0xdf9696,.55);updateServicePreview();showCostTag(tag);return;}
  if(tool==='tree'){const ok=city.canPlace(hover.x,hover.y,1,1);tag=treeCostTag(city,sim.money,hover);tile(hover.x,hover.y,ok?0x82b5a1:0xdf9696,.55);showCostTag(tag);return;}
  showCostTag(null);
 }
 function selectTool(t:Tool){
- if(tool==='service'&&t!=='service'){coveragePreview=null;setLayer(layerBeforeService);}
+ if(tool==='service'&&t!=='service'){clearServicePreview();setLayer(layerBeforeService);}
  if(t==='service'&&tool!=='service')layerBeforeService=layer;
  tool=t;document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>{const active=b.dataset.tool===t;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
  $('#tool-name').textContent=TOOL_INFO[t].label;$('#tool-hint').textContent=TOOL_INFO[t].hint;$('#services').hidden=t!=='service';
@@ -436,18 +441,22 @@ document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>b.onclick
 // After any change to the mirrored city: repaint dirty ground chunks and rebuild the draw list.
 function mapChanged(){cityVersion++;markChanges();render();}
 const changed=mapChanged;
-let down:{x:number;y:number;cx:number;cy:number;pan:boolean}|null=null,space=false,moved=false;
+let down:{x:number;y:number;cx:number;cy:number;pan:boolean;button:number}|null=null,space=false,moved=false;
 app.canvas.addEventListener('contextmenu',e=>e.preventDefault());
-app.canvas.addEventListener('pointerdown',e=>{if(e.button>2)return;const pan=space||e.button!==0||tool==='select';down={x:e.clientX,y:e.clientY,cx:camera.x,cy:camera.y,pan};moved=false;app.canvas.setPointerCapture(e.pointerId);
+app.canvas.addEventListener('pointerdown',e=>{if(e.button>2)return;const pan=space||e.button!==0||tool==='select';down={x:e.clientX,y:e.clientY,cx:camera.x,cy:camera.y,pan,button:e.button};moved=false;app.canvas.setPointerCapture(e.pointerId);
  if(!pan&&(tool==='road'||tool==='erase'||ZONE_TOOL[tool])){const c=cell(e.clientX,e.clientY);drag={start:c,end:c};paintHover();}});
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;}
-function showBuildingCard(b:Building){selectedId=b.id;const r=inspectBuilding(city,sim,analysis,b);$('#card-body').innerHTML=formatBuildingCard(r);$('#building-card').hidden=false;}
+function showBuildingCard(b:Building){selectedId=b.id;const r=inspectBuilding(city,sim,analysis,b);$('#card-body').innerHTML=formatBuildingCard(r);const card=$('#building-card');card.hidden=false;placeBuildingCard();}
+// The guide card shares the top-left corner; while it is open the building card sits right below it instead of on top.
+function placeBuildingCard(){const card=$('#building-card'),g=$('#guide');if(card.hidden)return;if(g.hidden||innerWidth<=760){card.style.top='';card.style.maxHeight='';return;}
+ const top=Math.round(g.getBoundingClientRect().bottom+12);card.style.top=`${top}px`;card.style.maxHeight=`${Math.max(160,innerHeight-top-140)}px`;}
 function refreshBuildingCard(){if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}showBuildingCard(b);}
 $('#card-close').onclick=()=>hideBuildingCard();
 app.canvas.addEventListener('pointermove',e=>{pointer={x:e.clientX,y:e.clientY};if(down){const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>5)moved=true;if(down.pan){camera.x=down.cx+dx;camera.y=down.cy+dy;render();}}
  hover=cell(e.clientX,e.clientY);if(drag)drag.end=hover;picked=tool==='erase'?hitBuilding(e.clientX,e.clientY):undefined;paintHover();});
-app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan;down=null;
- if(pan){if(tool==='select'&&!moved){const b=hitBuilding(e.clientX,e.clientY);if(b)showBuildingCard(b);else hideBuildingCard();}return;}
+app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan,button=down.button;down=null;
+ // Only a plain left click opens the building card; right / middle drags just pan.
+ if(pan){if(tool==='select'&&!moved&&button===0&&!space){const b=hitBuilding(e.clientX,e.clientY);if(b)showBuildingCard(b);else hideBuildingCard();}return;}
  const c=cell(e.clientX,e.clientY),d=drag;drag=null;
  if(tool==='road'&&d)act({t:'road',a:clampCell(d.start),b:clampCell(c)});
  else if(ZONE_TOOL[tool]&&d)act({t:'zone',a:d.start,b:c,z:ZONE_TOOL[tool]!});
@@ -465,7 +474,7 @@ $('#reset').onclick=home;
 $('#minus').onclick=()=>zoom(camera.zoom/1.2);$('#plus').onclick=()=>zoom(camera.zoom*1.2);
 function setSpeed(s:number){speed=s;post({type:'speed',speed:s});updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const on=Number(b.dataset.speed)===s;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>setSpeed(Number(b.dataset.speed)));
-function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;coveragePreview=null;undoStack.length=0;born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();season=seasonOf(sim.day);
+function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;coveragePreview=null;previewKey='';previewChunks=new Set();undoStack.length=0;born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();season=seasonOf(sim.day);
  loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();}
 $('#stress').onclick=()=>{stress=!stress;const c=createDemo(stress);replaceCity(c,freshSim(c));$('#stress').textContent=stress?'返回示例街区':'载入密集测试城';status(stress?'已载入密集测试城：256×256，模拟照常在后台线程运行。':'已返回银杏街区示例。');};
 function newCity(guided:boolean){const c=createEmpty(),s=freshSim(c);s.tutorial=guided?0:-1;replaceCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status('一片新的土地。先在大道边建一座水电站，再拖出第一条街吧。');}
@@ -477,7 +486,7 @@ $('#confirm-ok').onclick=()=>{confirmDlg.close();confirmResolve?.(true);confirmR
 $('#confirm-cancel').onclick=()=>{confirmDlg.close();confirmResolve?.(false);confirmResolve=null;};
 confirmDlg.addEventListener('cancel',()=>{confirmResolve?.(false);confirmResolve=null;});
 async function confirmReplace(title:string,body:string){
- try{await saveGame('safety',snapshot());}catch{/* ignore */}
+ try{await saveGame(SAFETY_SLOT,snapshot());}catch{/* ignore */}
  closeDrawers();
  return askConfirm(title,body+'（已自动存一份到应急档。）');
 }
@@ -486,14 +495,18 @@ $('#guide-skip').onclick=()=>{edit({t:'tutorial',step:-1});updateGuide();status(
 $('#guide-again').onclick=()=>{if(sim.tutorial>=0)return;edit({t:'tutorial',step:0});updateGuide();status('新手引导已打开，已完成的步骤会自动跳过。');};
 $('#demo').onclick=async()=>{if(await confirmReplace('载入示例街区？','当前进度会被替换。')){const c=createDemo();replaceCity(c,freshSim(c));status('已返回银杏街区示例。');}};
 $('#save').onclick=async()=>{try{await saveGame('slot1',snapshot());status(`已存档：${dateLabel(sim.day)}。`);}catch{status('存档失败：浏览器不允许写入本地存储。');}};
-$('#load').onclick=async()=>{try{const g=(await loadGame('slot1'))??(await loadGame('auto'))??(await loadGame('safety'));if(!g)return status('还没有存档。');if(!(await confirmReplace('读取存档？','当前进度会被替换。')))return;replaceCity(City.from(g.city,MAP_SIZE),upgradeState(g.sim));status(`已读档：${dateLabel(g.sim.day)}。`);}catch{status('读档失败。');}};
+// 读档 reads the manual slot, then the monthly auto slot. The safety slot has its own button and is never written by auto-save.
+$('#load').onclick=async()=>{try{const g=(await loadGame('slot1'))??(await loadGame(AUTO_SLOT));if(!g)return status('还没有存档。');if(!(await confirmReplace('读取存档？','当前进度会被替换。')))return;replaceCity(City.from(g.city,MAP_SIZE),upgradeState(g.sim));status(`已读档：${dateLabel(g.sim.day)}。`);}catch{status('读档失败。');}};
+// Reading the safety slot first keeps it in memory, so confirmReplace can store the current city there: 读应急档 twice swaps back.
+$('#load-safety').onclick=async()=>{try{const g=await loadGame(SAFETY_SLOT);if(!g)return status('还没有应急档。');if(!(await confirmReplace('读取应急档？',`${safetyLabel(g)}。当前进度会被替换`)))return;replaceCity(City.from(g.city,MAP_SIZE),upgradeState(g.sim));status(`已读应急档：${dateLabel(g.sim.day)}。`);}catch{status('读取应急档失败。');}};
+async function refreshSafetyInfo(){try{$('#safety-info').textContent=safetyLabel(await loadGame(SAFETY_SLOT));}catch{$('#safety-info').textContent='应急档：浏览器不允许读取本地存储';}}
 // Top-bar drawers: finance / layer / settings. One open at a time.
 const DRAWER_BTNS:Record<string,string>={finance:'btn-finance',layer:'btn-layer',settings:'btn-settings'};
 function closeDrawers(){for(const id of Object.keys(DRAWER_BTNS)){const d=$(`#drawer-${id}`);d.hidden=true;const b=$(`#${DRAWER_BTNS[id]}`);b.setAttribute('aria-pressed','false');}}
 function openDrawer(id:string){const d=$(`#drawer-${id}`),was= !d.hidden;closeDrawers();if(was)return;d.hidden=false;$(`#${DRAWER_BTNS[id]}`).setAttribute('aria-pressed','true');}
 $('#btn-finance').onclick=()=>{sound.click();openDrawer('finance');};
 $('#btn-layer').onclick=()=>{sound.click();openDrawer('layer');};
-$('#btn-settings').onclick=()=>{sound.click();openDrawer('settings');};
+$('#btn-settings').onclick=()=>{sound.click();openDrawer('settings');refreshSafetyInfo();};
 document.querySelectorAll('[data-close-drawer]').forEach(b=>(b as HTMLButtonElement).onclick=()=>closeDrawers());
 document.addEventListener('pointerdown',e=>{const t=e.target as Node;if(!(t instanceof Element))return;if(t.closest('.drawer')||t.closest('.top-chip')||t.closest('dialog'))return;closeDrawers();});
 // Debug panel: ?debug on load, F3 toggles.

@@ -49,6 +49,12 @@ export class City {
   for(let j=b.y;j<b.y+b.d;j++)for(let i=b.x;i<b.x+b.w;i++)this.cells[j*this.size+i]=0;
   this.buildings.delete(id);return b;
  }
+ // Put back a building exactly as it was (same id), e.g. when undoing a demolition. Fails if its footprint is taken.
+ restore(b:Building) {
+  if(this.buildings.has(b.id)||!this.canPlace(b.x,b.y,b.w,b.d))return false;
+  const c={...b};this.buildings.set(c.id,c);for(let j=c.y;j<c.y+c.d;j++)for(let i=c.x;i<c.x+c.w;i++)this.cells[j*this.size+i]=c.id;
+  this.nextId=Math.max(this.nextId,c.id+1);return true;
+ }
  at(x:number,y:number) { return this.inside(x,y)?this.buildings.get(this.cells[y*this.size+x]):undefined; }
  serialize():CityData { return {version:1,size:this.size,roads:this.roads.slice(),zones:this.zones.slice(),buildings:[...this.buildings.values()].map(b=>({...b})),nextId:this.nextId}; }
  // Replace all buildings (e.g. with a simulation snapshot) and rebuild the occupancy grid.

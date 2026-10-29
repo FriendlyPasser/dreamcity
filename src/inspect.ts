@@ -1,6 +1,8 @@
 // Pure helpers for M6 batch-2 UI: cost tags, building cards, erase/zone plans. No DOM.
 import { City, ZONE_OF, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, type SimState, type Analysis } from './sim';
+import { dateLabel } from './seasons';
+import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 import { clampCell, rect, roadPlan, serviceSpot } from './edits';
 
 const yuan = (n: number) => `¥${Math.round(n).toLocaleString('zh-CN')}`;
@@ -61,6 +63,7 @@ export function eraseCostTag(city: City, a: Point, b: Point, building?: Building
 
 export function serviceCostTag(city: City, sim: SimState, kind: ServiceKind, p: Point): CostTag {
  const s = serviceSpot(city, sim, kind, p), info = SERVICES[kind];
+ if (!isUnlocked(sim.milestone, kind)) return { text: `${info.label} · 居民 ${MILESTONES[unlockLevel(kind)].pop} 人解锁`, bad: true };
  if (!s.free) return { text: `${info.label} · 需要 2×2 空地`, bad: true };
  if (!s.road) return { text: `${info.label} · 需要临街`, bad: true };
  if (info.cost > sim.money) return { text: `${info.label} · 资金不够（需 ${yuan(info.cost)}）`, bad: true };
@@ -143,3 +146,18 @@ export function formatBuildingCard(r: BuildingReport): string {
 
 // Re-export ROAD_COST for callers that only need inspect.
 export { ROAD_COST, TREE_COST, yuan, pct };
+
+// Settings-drawer line for the safety slot (written only right before 新城市 / 示例街区 / 读档 replace the city).
+export function safetyLabel(save: { sim: { day: number }; savedAt: number } | undefined): string {
+ if (!save) return '应急档：暂无（替换城市前会自动存一份）';
+ const t = new Date(save.savedAt), pad = (n: number) => String(n).padStart(2, '0');
+ return `应急档：${dateLabel(save.sim.day)} · 存于 ${t.getMonth()+1} 月 ${t.getDate()} 日 ${pad(t.getHours())}:${pad(t.getMinutes())}`;
+}
+
+// Hover preview for a planned facility: existing coverage combined with the new facility's own reach (coverage from several
+// sources is the max of each), and the cells where it adds noticeably (> .08) so the UI repaints only the chunks they fall in.
+export function mergePreview(base: Float32Array | null, fresh: Float32Array) {
+ const cov = base ? base.slice() : new Float32Array(fresh.length), gain: number[] = [];
+ for (let i = 0; i < fresh.length; i++) { const f = fresh[i]; if (f <= 0) continue; const b = base ? base[i] : 0; if (f > cov[i]) cov[i] = f; if (f > b+.08) gain.push(i); }
+ return { cov, gain };
+}
