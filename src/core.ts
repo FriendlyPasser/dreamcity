@@ -5,7 +5,7 @@ export const iso = (x: number, y: number, z = 0): Point => ({ x: (x-y)*32, y: (x
 export const uniso = (x: number, y: number): Point => ({ x: x/64+y/32, y: y/32-x/64 });
 export const palette = ['#f5b3c1','#a3dabd','#b2c4f4','#f7d68a','#cdbbf2'];
 export type ServiceKind = 'utility' | 'police' | 'fire' | 'school' | 'clinic' | 'park';
-export type Kind = 'home' | 'shop' | 'tower' | 'tree' | 'factory' | ServiceKind;
+export type Kind = 'home' | 'shop' | 'tower' | 'tree' | 'factory' | 'cottage' | 'highrise' | 'mixed' | ServiceKind;
 export const SERVICE_KINDS: ServiceKind[] = ['utility','police','fire','school','clinic','park'];
 export const isService = (k: Kind): k is ServiceKind => (SERVICE_KINDS as string[]).includes(k);
 // occ: share of capacity in use (residents or workers), 0..1; missing means full.
@@ -14,12 +14,18 @@ export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}>
  home:{w:2,d:2,floors:2,label:'花园住宅'}, shop:{w:2,d:1,floors:1,label:'街角小店'},
  tower:{w:2,d:2,floors:4,label:'城市公寓'}, tree:{w:1,d:1,floors:0,label:'银杏树'},
  factory:{w:2,d:2,floors:1,label:'小工坊'},
+ cottage:{w:2,d:2,floors:1,label:'独栋小屋'}, highrise:{w:2,d:2,floors:3,label:'高层公寓'}, mixed:{w:2,d:2,floors:2,label:'商住楼'},
  utility:{w:2,d:2,floors:1,label:'水电站'}, police:{w:2,d:2,floors:2,label:'派出所'}, fire:{w:2,d:2,floors:2,label:'消防站'},
  school:{w:2,d:2,floors:2,label:'小学'}, clinic:{w:2,d:2,floors:3,label:'社区诊所'}, park:{w:2,d:2,floors:0,label:'街心公园'}
 };
-// Zones: 0 none, 1 residential, 2 commercial, 3 industrial.
-export type Zone = 0 | 1 | 2 | 3;
-export const ZONE_OF: Record<Kind, Zone> = { home:1, tower:1, shop:2, factory:3, tree:0, utility:0, police:0, fire:0, school:0, clinic:0, park:0 };
+// Zones: 0 none, 1 residential (medium density), 2 commercial, 3 industrial, 4 low-density residential,
+// 5 high-density residential, 6 mixed-use (shops on the ground floor, homes above; medium density).
+export type Zone = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+export const ZONE_NAME = ['', '中密度住宅区', '商业区', '工业区', '低密度住宅区', '高密度住宅区', '商住一体区'] as const;
+export const ZONE_OF: Record<Kind, Zone> = { home:1, tower:1, shop:2, factory:3, cottage:4, highrise:5, mixed:6, tree:0, utility:0, police:0, fire:0, school:0, clinic:0, park:0 };
+// Zones whose buildings house residents, and zones whose buildings offer jobs (mixed-use does both).
+export const housesPeople = (z: Zone) => z===1 || z===4 || z===5 || z===6;
+export const offersJobs = (z: Zone) => z===2 || z===3 || z===6;
 export const SERVICE_COLOR: Record<ServiceKind, number> = { utility:4, police:2, fire:0, school:3, clinic:1, park:1 };
 export function seeded(seed:number) { return () => { seed = Math.imul(1664525,seed)+1013904223|0; return (seed>>>0)/4294967296; }; }
 // Preset streets are two lanes wide on a 9-tile rhythm.

@@ -1,6 +1,6 @@
 // Pure helpers for M6 batch-2 UI: cost tags, building cards, erase/zone plans. No DOM.
-import { City, ZONE_OF, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
-import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, type SimState, type Analysis } from './sim';
+import { City, ZONE_OF, ZONE_NAME, housesPeople, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
+import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, uses, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 import { clampCell, rect, roadPlan, serviceSpot } from './edits';
@@ -32,7 +32,7 @@ export function zonePlan(city: City, a: Point, b: Point, z: Zone): ZonePlan {
   if (city.roads[i] || (o && o.kind!=='tree' && ZONE_OF[o.kind]!==z)) continue;
   if (city.zones[i]!==z) cells++;
  }
- return { cells, label: ['', '住宅区', '商业区', '工业区'][z] };
+ return { cells, label: ZONE_NAME[z] };
 }
 
 export function roadCostTag(city: City, money: number, a: Point, b: Point): CostTag {
@@ -77,7 +77,7 @@ export function treeCostTag(city: City, money: number, p: Point): CostTag {
 }
 
 export type BuildingReport = {
- label: string; kind: Building['kind']; floors: number; occ: number; zone: number;
+ label: string; kind: Building['kind']; floors: number; occ: number; zone: number; residents: number; jobs: number;
  coverage: Record<ServiceKind, number>;
  landValue: number; pollution: number; noise: number; happiness: number;
  commute: number | null; reasons: string[];
@@ -92,12 +92,12 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  } : zero;
  const landValue = analysis?.landValue[idx] ?? 0, pollution = analysis?.pollution[idx] ?? 0, noise = analysis?.noise[idx] ?? 0;
  const happiness = analysis?.happiness[idx] ?? 0;
- const commute = analysis && z===1 ? (analysis.traffic.commute.get(b.id) ?? null) : null;
+ const commute = analysis && housesPeople(z) ? (analysis.traffic.commute.get(b.id) ?? null) : null;
  const reasons: string[] = [];
  if (z > 0) {
   if (coverage.utility <= 0) reasons.push('没有水电：需要临街并建好水电站，否则入住率上不去，附近同区空地也不会生长');
   else if (coverage.utility < 1) reasons.push(`水电供给不足（只够 ${pct(coverage.utility)}）：再建一座水电站`);
-  if (z===1) {
+  if (housesPeople(z)) {
    if (coverage.police < .2 && coverage.fire < .2) reasons.push('治安与消防覆盖不足');
    else { if (coverage.police < .2) reasons.push('缺少派出所覆盖'); if (coverage.fire < .2) reasons.push('缺少消防站覆盖'); }
    if (coverage.school < .2 && coverage.clinic < .2) reasons.push('教育与医疗覆盖不足');
@@ -109,8 +109,9 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
    else if (commute !== null && commute > 25) reasons.push(`通勤偏长（约 ${Math.round(commute)} 分钟）`);
    if (sim.taxes.r > BASE_TAX+3) reasons.push(`住宅税率偏高（${sim.taxes.r}%）`);
    if (occ < .45 && happiness < .45) reasons.push('满意度偏低，入住率难以上升');
-  } else if (z===2) {
-   if (landValue < .35) reasons.push('地价偏低，店铺难开张');
+  }
+  if (z===2 || z===6) {
+   if (landValue < .35) reasons.push(z===6 ? '地价偏低，底层商铺难开张' : '地价偏低，店铺难开张');
    if (pollution > .4) reasons.push('污染影响客流');
    if (sim.taxes.c > BASE_TAX+3) reasons.push(`商业税率偏高（${sim.taxes.c}%）`);
   } else if (z===3) {
@@ -119,8 +120,9 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   }
   if (occ < .35 && !reasons.length) reasons.push('暂时空置：再等等，或改善周边服务与需求');
  }
+ const u = uses(b);
  return {
-  label: specs[b.kind].label, kind: b.kind, floors: b.floors, occ, zone: z,
+  label: specs[b.kind].label, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs: Math.round((u.c+u.i)*occ),
   coverage, landValue, pollution, noise, happiness, commute: commute !== null && isFinite(commute) ? commute : (commute === null ? null : Infinity),
   reasons,
  };
@@ -134,9 +136,10 @@ function meterRow(label: string, v: number): string {
 
 export function formatBuildingCard(r: BuildingReport): string {
  const lines: string[] = [];
- lines.push(`<div class="panel-title">${r.label}<small>${r.floors ? `${r.floors} 层` : '地景'}</small></div>`);
+ lines.push(`<div class="panel-title">${r.label}<small>${r.floors ? `${r.floors} 层${r.zone===6 ? ' · 底层商铺' : ''}` : '地景'}</small></div>`);
  if (r.zone > 0) {
   lines.push(`<div class="stat"><span>入住率</span><b>${pct(r.occ)}</b></div>`);
+  lines.push(`<div class="stat"><span>${r.residents && r.jobs ? '居民 / 岗位' : r.residents ? '居民' : '岗位'}</span><b>${r.residents && r.jobs ? `${r.residents} / ${r.jobs}` : r.residents || r.jobs}</b></div>`);
   lines.push(`<div class="stat"><span>满意度</span><b>${pct(r.happiness)}</b></div>`);
  }
  const cov = ([['水电', r.coverage.utility], ['治安', r.coverage.police], ['消防', r.coverage.fire], ['教育', r.coverage.school], ['医疗', r.coverage.clinic], ['公园', r.coverage.park]] as const)
