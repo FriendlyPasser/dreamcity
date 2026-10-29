@@ -6,12 +6,13 @@
 //  2  { format: 'dreamcity-save', version: 2, savedAt, city, sim } — same city/sim content, now labelled.
 //  3  sim.history (last 12 month-end points) and sim.historyFrom (#28). A version-2 save gets an empty history that starts on
 //     its saved day: its past months were never recorded, so none are invented.
-// To add a field (history, city name…): bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
-// data, and check it in validateGame. Every load (slot, file, safety) goes through readSave, so there is one entry point.
+//  4  Mid-game keepsakes (#31): cityName, goalsDone, facade, pendingEvent, eventDay. Older saves get defaults; nothing invented.
+// To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
+// data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
 import { upgradeState, HISTORY_MONTHS, type SimState, type MonthPoint } from './sim';
 import { MILESTONES } from './progress';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 3;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 4;
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
 export type SaveProblem = 'corrupt' | 'version';
@@ -39,6 +40,14 @@ export function versionOf(raw: unknown): number {
 export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  1: raw => ({ format: SAVE_FORMAT, version: 2, savedAt: raw.savedAt ?? 0, city: raw.city, sim: raw.sim }),
  2: raw => ({ ...raw, version: 3, sim: isObj(raw.sim) ? { ...raw.sim, history: [], historyFrom: raw.sim.day } : raw.sim }),
+ 3: raw => ({ ...raw, version: 4, sim: isObj(raw.sim) ? {
+   ...raw.sim,
+   cityName: typeof raw.sim.cityName === 'string' ? raw.sim.cityName : '未命名街区',
+   goalsDone: Array.isArray(raw.sim.goalsDone) ? raw.sim.goalsDone : [],
+   facade: raw.sim.facade === 1 ? 1 : 0,
+   pendingEvent: typeof raw.sim.pendingEvent === 'string' ? raw.sim.pendingEvent : null,
+   eventDay: typeof raw.sim.eventDay === 'number' ? raw.sim.eventDay : 0,
+  } : raw.sim }),
 };
 export function migrate(raw: unknown): Raw {
  let v = versionOf(raw), cur = raw as Raw;
@@ -119,6 +128,12 @@ function checkSim(raw: unknown): SimState {
   for (const k of MONTH_KEYS) if (!fin(p[k])) bad(`history.${k}`);
   return Object.fromEntries(MONTH_KEYS.map(k => [k, p[k]])) as MonthPoint;
  });
+ if (typeof s.cityName !== 'string' || s.cityName.length > 24) bad('cityName');
+ if (!Array.isArray(s.goalsDone) || !s.goalsDone.every(id => typeof id === 'string')) bad('goalsDone');
+ s.goalsDone = [...new Set(s.goalsDone)];
+ if (s.facade !== 0 && s.facade !== 1) bad('facade');
+ if (s.pendingEvent !== null && typeof s.pendingEvent !== 'string') bad('pendingEvent');
+ if (!int(s.eventDay, 0, 1e9)) bad('eventDay');
  return s;
 }
 // Migrate and check a raw save. Throws SaveContentError ('version' for a newer game, 'corrupt' otherwise); never returns

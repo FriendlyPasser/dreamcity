@@ -18,6 +18,7 @@ import { Ambience } from './ambience';
 import { PanKeys, isModifier } from './keys';
 import { Sound } from './audio';
 import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts, isUnlocked, levelFor, unlockLevel, type Milestone } from './progress';
+import { GOALS, SOFT_EVENTS, softById, openGoals, normalizeCityName, DEFAULT_CITY_NAME } from './goals';
 import './style.css';
 type Tool = 'select'|'road'|'zoneR'|'zoneC'|'zoneI'|'service'|'tree'|'erase';
 const TOOLS:Tool[]=['select','road','zoneR','zoneC','zoneI','service','tree','erase'];
@@ -82,7 +83,8 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <div class="ledger" id="ledger"></div>
  <details class="trends-box" id="trends"><summary>近 12 个月趋势</summary><div id="trend-body"></div></details></aside>
  <aside id="drawer-settings" class="drawer" hidden aria-label="存档与设置"><div class="panel-title">存档与设置</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
- <div class="row"><button id="save" class="btn-text">⇩ 存档</button><button id="export" class="btn-text" title="把当前城市导出为文件">⇪ 导出</button><button id="import" class="btn-text" title="从文件导入城市">⇫ 导入</button></div>
+ <label class="row city-name-row">城市名称 <input id="city-name" type="text" maxlength="24" placeholder="未命名街区" autocomplete="off"></label>
+ <div class="row"><button id="save" class="btn-text">⇩ 存档</button><button id="export" class="btn-text" title="把当前城市导出为文件">⇪ 导出</button><button id="import" class="btn-text" title="从文件导入城市">⇫ 导入</button><button id="shot" class="btn-text" title="隐藏界面后导出画面 PNG">⎙ 截图</button></div>
  <input type="file" id="import-file" accept=".json,application/json" hidden>
  <ul class="slots" id="slots" aria-label="存档列表"></ul><p class="note">应急档在替换城市（新城市 / 示例街区 / 读档 / 导入）前自动写入。</p>
  <div class="row"><button id="new" class="btn-text">◇ 新城市</button><button id="demo" class="btn-text">◈ 示例街区</button></div>
@@ -105,8 +107,9 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <div id="demand-tip" class="demand-tip" hidden role="tooltip"></div>
  <aside id="building-card" hidden aria-live="polite"><button type="button" id="card-close" class="icon-btn close" aria-label="关闭">✕</button><div id="card-body"></div></aside>
  <dialog id="confirm-dialog"><h2 id="confirm-title">确认</h2><p id="confirm-body"></p><div class="choices" id="confirm-choices"></div></dialog>
- <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。水电沿道路送到所有临街建筑，每座水电站供给有限，需求超过供给时入住率和满意度下降、新建筑停止生长，需要再建一座。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。住宅区可选低密度（独栋小屋，最多 2 层）、中密度、高密度（高层公寓，最多 10 层）或商住一体（底层商铺、楼上住宅，同时带来居民和商业岗位）。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。左侧栏可直接切换污染、噪音、满意度和各设施覆盖图层，再点一次关闭；⚡ 显示水电需求 / 供给能力。</p><p>点击底栏右侧的「资金」可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学与诊所、4 层以上的公寓，并获得一笔建设奖励。</p><p>浏览工具拖动画面，点击建筑查看详情；其他工具下按住空格、右键或中键拖动。滚轮缩放。方向键或 WASD 平移。数字 1–8 切换工具，空格或 P 暂停，G 网格，M 静音，Ctrl+Z 撤销，Esc 浏览。地图上的 ⚡ / 🏚️ 标记没有水电或已空置的建筑，顶栏会汇总提醒。悬停底栏左侧的需求条可看原因。新城市 / 示例 / 读档前会确认并自动存应急档。每月自动存档。</p><button id="close-help" class="btn primary">开始建造</button></dialog>
- <dialog id="welcome"><h2>欢迎来到梦城</h2><p>一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。</p><div class="choices"><button id="start-guided" class="btn primary">从一片空地开始 <small>带新手引导</small></button><button id="start-demo" class="btn">先逛逛银杏街区 <small>已经建好的示例</small></button></div></dialog>`;
+ <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。水电沿道路送到所有临街建筑，每座水电站供给有限，需求超过供给时入住率和满意度下降、新建筑停止生长，需要再建一座。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。住宅区可选低密度（独栋小屋，最多 2 层）、中密度、高密度（高层公寓，最多 10 层）或商住一体（底层商铺、楼上住宅，同时带来居民和商业岗位）。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。左侧栏可直接切换污染、噪音、满意度和各设施覆盖图层，再点一次关闭；⚡ 显示水电需求 / 供给能力。</p><p>点击底栏右侧的「资金」可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学与诊所、4 层以上的公寓，并获得一笔建设奖励。街区之后会出现通勤、经营、绿化等非人口目标；设置里可改城市名并用「截图」留下干净画面。</p><p>浏览工具拖动画面，点击建筑查看详情；其他工具下按住空格、右键或中键拖动。滚轮缩放。方向键或 WASD 平移。数字 1–8 切换工具，空格或 P 暂停，G 网格，M 静音，Ctrl+Z 撤销，Esc 浏览。地图上的 ⚡ / 🏚️ 标记没有水电或已空置的建筑，顶栏会汇总提醒。悬停底栏左侧的需求条可看原因。新城市 / 示例 / 读档前会确认并自动存应急档。每月自动存档。</p><button id="close-help" class="btn primary">开始建造</button></dialog>
+ <dialog id="welcome"><h2>欢迎来到梦城</h2><p>一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。</p><div class="choices"><button id="start-guided" class="btn primary">从一片空地开始 <small>带新手引导</small></button><button id="start-demo" class="btn">先逛逛银杏街区 <small>已经建好的示例</small></button></div></dialog>
+ <dialog id="event-dialog"><small class="eyebrow">城市小事</small><h2 id="event-title"></h2><p id="event-body"></p><div class="choices" id="event-choices"></div></dialog>`;
 const sound=new Sound();
 const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
 const app=new Application();await app.init({resizeTo:window,backgroundAlpha:0,antialias:true,resolution:Math.min(devicePixelRatio,2),autoDensity:true});
@@ -118,6 +121,7 @@ const world=new Container(),groundLayer=new Container(),lampLayer=new Container(
 let ground=new Graphics(),lamps=new Graphics();
 const vehicles=new Vehicles(cars),ambience=new Ambience(fx,sky);app.stage.addChild(world,sky);
 const cache=new ArtCache(app);
+const facadeOf=()=>sim.facade===1;
 let city=createDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,lastSpeed=1,stress=false;
 let serviceKind:ServiceKind='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
 let coveragePreview:{kind:ServiceKind;cov:Float32Array;gain:Float32Array}|null=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null;
@@ -157,6 +161,8 @@ worker.onmessage=(e:MessageEvent<FromHost>)=>{
  const ev=s.events;snapshots++;
  if(ev.grown)sound.grow();
  for(const m of ev.milestones)celebrate(m);
+ for(const g of ev.goals){status(`目标「${g.name}」达成：${g.line}（+¥${g.reward.toLocaleString('zh-CN')}）`);sound.milestone();if(g.facade){for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();changed();}}
+ if(ev.softEvent)showSoftEvent(ev.softEvent);
  if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
  // A month end in any snapshot of this city makes an auto-save due, even when the snapshot itself is stale (see saving.ts).
  if(ev.monthEnd)saves.monthEnd();
@@ -200,7 +206,7 @@ function updateHud(){
  const u=analysis?.utility;$('#power').textContent=u?`${kilo(u.demand)}/${kilo(u.capacity)}`:'—';$('#rail-power').classList.toggle('warn',!!u&&u.demand>u.capacity);
  [sim.demand.r,sim.demand.c,sim.demand.i].forEach((v,i)=>{const e=$(`#d${i}`);e.style.width=`${Math.abs(v)*50}%`;e.style.left=v>=0?'50%':`${50-Math.abs(v)*50}%`;e.classList.toggle('neg',v<0);});
  const m=MILESTONES[sim.milestone],next=MILESTONES[sim.milestone+1];
- $('#ms-name').textContent=m.name;$('.city-box').title=m.line;
+ $('#ms-name').textContent=m.name;$('.city-box').title=`${sim.cityName} · ${m.line}`;const nameEl=$('#city-name') as HTMLInputElement;if(nameEl && document.activeElement!==nameEl)nameEl.value=sim.cityName===DEFAULT_CITY_NAME?'':sim.cityName;
  $('#ms-fill').style.width=next?`${Math.min(100,(sim.pop-m.pop)/(next.pop-m.pop)*100)}%`:'100%';
  $('#ms-count').textContent=next?`${sim.pop} / ${next.pop}`:'';$('#ms-next').textContent=next?`下一站「${next.name}」`:'所有里程碑都达成了';
  $('#ms-next').title=next?.unlocks.length?`解锁${next.unlocks.map(u=>UNLOCK_LABEL[u]).join('、')}`:'';
@@ -232,8 +238,8 @@ function updateAlerts(){
  problems=collectProblems(city,analysis);
  if(analysis&&analysis!==blockersOf){blockersOf=analysis;blockers=growthBlockers(city,sim,analysis);}
  else if(!analysis)blockers=[];
- const sum=summarizeProblems(problems),nb=blockers.length;
- const key=`${sum.noUtility}|${sum.abandoned}|${nb}|${cityVersion}`;
+ const sum=summarizeProblems(problems),nb=blockers.length,ng=openGoals(sim).length;
+ const key=`${sum.noUtility}|${sum.abandoned}|${nb}|${ng}|${sim.goalsDone.join(',')}|${cityVersion}`;
  const box=$('#alerts');
  if(key!==problemKey){
   problemKey=key;
@@ -241,11 +247,13 @@ function updateAlerts(){
   if(sum.noUtility)bits.push(`<button type="button" class="chip warn" data-alert="noUtility" title="点击轮流定位每一处">⚡ ${sum.noUtility} 处无水电</button>`);
   if(sum.abandoned)bits.push(`<button type="button" class="chip bad" data-alert="abandoned" title="点击轮流定位每一处">🏚 ${sum.abandoned} 栋空置</button>`);
   if(nb)bits.push(`<button type="button" class="chip" data-alert="blockers" aria-controls="blockers" aria-pressed="${!$('#blockers').hidden}" title="城市为什么不再增长">◔ 增长阻碍 ${nb}</button>`);
+  if(ng)bits.push(`<button type="button" class="chip" data-alert="goals" title="点击查看进行中的街区目标">◎ 目标 ${ng}</button>`);
   box.innerHTML=bits.join('');
   box.hidden=!bits.length;
   box.querySelectorAll<HTMLButtonElement>('[data-alert]').forEach(b=>b.onclick=()=>{
    const kind=b.dataset.alert!;
    if(kind==='blockers'){toggleBlockers();return;}
+   if(kind==='goals'){const open=openGoals(sim);status(open.length?open.map(g=>`「${g.name}」${g.hint}`).join(' · '):'当前没有进行中的目标。');return;}
    const list=problems.filter(x=>x.kind===kind);if(!list.length)return;
    const i=step(`alert:${kind}`,list.length,1),p=list[i];
    locate(problemSpot(p),`${p.label} · ${kind==='noUtility'?'没有水电':'空置 / 废弃边缘'}（${i+1} / ${list.length}）`);
@@ -501,15 +509,15 @@ function updateObjects(){
   // Sort by footprint center; ties (same-shape lots offset diagonally) go by the axis the lot is long on.
   // Checked against every pair of 1×1/2×1/1×2/2×2 footprints that overlap on screen.
   sortedAll=[...city.buildings.values()].sort((a,b)=>(2*(a.x+a.y)+a.w+a.d)-(2*(b.x+b.y)+b.w+b.d)||(a.x*a.d+a.y*a.w)-(b.x*b.d+b.y*b.w));
-  for(const [id,s]of sprites){const bb=city.buildings.get(id);if(!bb||artKey(bb,season)!==s.key){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();sprites.delete(id);}}}
+  for(const [id,s]of sprites){const bb=city.buildings.get(id);if(!bb||artKey(bb,season,facadeOf())!==s.key){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();sprites.delete(id);}}}
  ordered=[];
  for(const e of sortedAll)if(e.x+e.w>=b.x0&&e.x<=b.x1&&e.y+e.d>=b.y0&&e.y<=b.y1)ordered.push(e);
  const list:Sprite[]=[];
  for(const bd of ordered){
   let s=sprites.get(bd.id);const o=iso(bd.x,bd.y);
-  if(!s){const art=cache.get(bd,season);s={sprite:new Sprite(art.texture),flag:null,flags:null,lit:null,key:artKey(bd,season),by:o.y+art.y,h:art.texture.height};s.sprite.position.set(o.x+art.x,o.y+art.y);
+  if(!s){const art=cache.get(bd,season,facadeOf());s={sprite:new Sprite(art.texture),flag:null,flags:null,lit:null,key:artKey(bd,season,facadeOf()),by:o.y+art.y,h:art.texture.height};s.sprite.position.set(o.x+art.x,o.y+art.y);
    if(art.flags){s.flags=[art.flags[0].texture,art.flags[1].texture];s.flag=new Sprite(s.flags[0]);s.flag.position.set(o.x+art.flags[0].x,o.y+art.flags[0].y);}sprites.set(bd.id,s);}
-  if(!s.lit&&night>0){const lit=cache.lit(bd,season);if(lit){s.lit=new Sprite(lit.texture);s.lit.position.set(o.x+lit.x,o.y+lit.y);}}
+  if(!s.lit&&night>0){const lit=cache.lit(bd,season,facadeOf());if(lit){s.lit=new Sprite(lit.texture);s.lit.position.set(o.x+lit.x,o.y+lit.y);}}
   list.push(s.sprite);if(s.flag)list.push(s.flag);if(s.lit)list.push(s.lit);
  }
  const kids=objects.children;
@@ -757,6 +765,35 @@ const welcome=$<HTMLDialogElement>('#welcome');
 const welcomed=()=>{localStorage.setItem('dreamcity.welcomed','1');welcome.close();sound.start();};
 $('#start-guided').onclick=()=>{welcomed();newCity(true);};$('#start-demo').onclick=()=>{welcomed();status('欢迎来到银杏街区。铺路、划区，看城市慢慢长大。');};
 welcome.addEventListener('cancel',()=>localStorage.setItem('dreamcity.welcomed','1'));
+
+function showSoftEvent(id:string){
+ const ev=softById(id);if(!ev||eventDlg.open)return;
+ $('#event-title').textContent=ev.title;$('#event-body').textContent=ev.body;
+ const box=$('#event-choices');box.innerHTML=ev.choices.map(c=>`<button type="button" class="btn" data-choice="${c.id}">${c.label}</button>`).join('');
+ box.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach(b=>b.onclick=()=>{eventDlg.close();const r=edit({t:'event',choice:b.dataset.choice!});if(r.msg)status(r.msg);playSound(r);});
+ eventDlg.showModal();
+}
+if(sim.pendingEvent)showSoftEvent(sim.pendingEvent);
+
+const nameInput=$('#city-name') as HTMLInputElement;
+nameInput.addEventListener('change',()=>{const n=normalizeCityName(nameInput.value);nameInput.value=n===DEFAULT_CITY_NAME?'':n;if(n!==sim.cityName){const r=edit({t:'rename',name:n});if(r.msg)status(r.msg);}});
+nameInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();nameInput.blur();}});
+
+async function exportShot(){
+ const wasHidden=document.body.classList.contains('ui-hidden');
+ if(!wasHidden)toggleUI();
+ await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+ try{
+  const canvas=app.canvas as HTMLCanvasElement;
+  const url=canvas.toDataURL('image/png');
+  const a=document.createElement('a');
+  const stamp=dateLabel(sim.day).replace(/\s+/g,'');
+  a.download=`${sim.cityName}-${stamp}.png`;a.href=url;a.click();
+  status(`已导出「${sim.cityName}」画面。`);
+ }catch{fail('截图失败：浏览器限制了画布导出。');}
+ finally{if(!wasHidden)toggleUI();}
+}
+$('#shot').onclick=()=>{sound.click();exportShot();};
 // Audio can only start after a user gesture.
 window.addEventListener('pointerdown',()=>sound.start(),{capture:true});
 function toggleSound(){sound.start();sound.setMuted(!sound.muted);const b=$('#sound');b.classList.toggle('muted',sound.muted);b.setAttribute('aria-pressed',String(!sound.muted));status(sound.muted?'已静音。':'声音已打开。');}
@@ -766,7 +803,8 @@ $('#hide-ui').onclick=toggleUI;
 $('#sound').onclick=toggleSound;$('#sound').classList.toggle('muted',sound.muted);$('#sound').setAttribute('aria-pressed',String(!sound.muted));
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?'☀ 一直白天':'☾ 昼夜交替';b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
-const dialogOpen=()=>dialog.open||welcome.open||confirmDlg.open;
+const eventDlg=$<HTMLDialogElement>('#event-dialog');
+const dialogOpen=()=>dialog.open||welcome.open||confirmDlg.open||eventDlg.open;
 window.addEventListener('keydown',e=>{if(isModifier(e)){panKeys.clear();space=false;}if(dialogOpen())return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')toggleSound();if(e.key.toLowerCase()==='h'&&!e.repeat)toggleUI();if(e.code==='Space'){if(!e.repeat){space=true;spaceDragged=false;}e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:lastSpeed);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
 // HUD buttons clicked with the mouse give up focus, so a later shortcut key (Space, P, 1–8) doesn't light up the keyboard focus ring on them.
 document.addEventListener('click',e=>{const b=(e.target as HTMLElement).closest?.('.topbar button,.info-rail button,.dock button');if(b instanceof HTMLElement&&e.detail>0)b.blur();});

@@ -1,6 +1,7 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
 import { computeTraffic, roadAccess, type Traffic, type HomeJobs } from './traffic';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
+import { claimReadyGoals, maybeQueueSoftEvent, type GoalDef } from './goals';
 import { City, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isService, uses, WORKER_SHARE, type Building, type Kind, type Zone, type ServiceKind } from './core';
 export type Demand = { r: number; c: number; i: number };
 export type Taxes = { r: number; c: number; i: number };
@@ -16,6 +17,8 @@ export type SimState = {
  // history: one point per month end, the last HISTORY_MONTHS (#28). historyFrom: the day recording began — 0 for a city
  // started on this version, the load day for an older save (its past was never recorded, so it is not made up).
  history: MonthPoint[]; historyFrom: number;
+ // Mid-game (#31): cityName for keepsakes; goalsDone claimed once; facade rooftop gardens; soft-event queue + cooldown day.
+ cityName: string; goalsDone: string[]; facade: number; pendingEvent: string | null; eventDay: number;
 };
 // A month-end record. jobs is job supply (census); employed / jobless / stranded come from the same commute analysis as the
 // HUD (#26): stranded = jobless with no road or no route to any job.
@@ -48,10 +51,11 @@ export function utilitySupply(city: City, budget = 1) {
 export const newState = (seed = 1): SimState => ({
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
  taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, tutorial: -1, history: [], historyFrom: 0,
+ cityName: '未命名街区', goalsDone: [], facade: 0, pendingEvent: null, eventDay: 0,
 });
 // Older saves predate taxes, budget and the ledger (M2) and milestones (M4); they keep the milestones their population already earned.
 // A state without history starts recording on its current day (see MonthPoint).
-export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...s, history: s.history ? s.history.map(p => ({ ...p })) : [], taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger } });
+export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...s, history: s.history ? s.history.map(p => ({ ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger } });
 export function rand(s: SimState) { s.rng = Math.imul(1664525, s.rng)+1013904223|0; return (s.rng>>>0)/4294967296; }
 const clamp = (v: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
 const occ = (b: Building) => b.occ ?? 1;
@@ -240,11 +244,11 @@ function targetOcc(b: Building, a: Analysis, s: SimState) {
  const t = z===6 ? Math.min(home, work()) : housesPeople(z) ? home : work();
  return u>=1 ? t : Math.min(t, .25+(t-.25)*u);
 }
-export type StepResult = { grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; analysis: Analysis };
+export type StepResult = { grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; goals: GoalDef[]; softEvent: string | null; analysis: Analysis };
 // One simulated day.
 export function step(city: City, s: SimState): StepResult {
  const a = analyze(city, s), n = city.size;
- const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, milestones: [], analysis: a };
+ const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, milestones: [], goals: [], softEvent: null, analysis: a };
  // Growth: sample empty, zoned, serviced lots within reach of a road.
  // New buildings only move in while the plants have spare capacity.
  const lots: number[][] = [[], [], [], [], [], [], []];
@@ -292,6 +296,7 @@ export function step(city: City, s: SimState): StepResult {
  { const e = a.traffic.employment; s.employed = e.employed; s.jobless = e.noJob+e.noRoute+e.noRoad; }
  s.demand = computeDemand(c, s.taxes, s.happiness); s.pop = c.pop; s.jobs = c.cJobs+c.iJobs;
  res.milestones = advanceMilestone(s);
+ res.goals = claimReadyGoals(city, s);
  s.day++;
  if (s.day%30===0) {
   res.monthEnd = true;
@@ -307,6 +312,8 @@ export function step(city: City, s: SimState): StepResult {
    day: s.day, pop: s.pop, jobs: s.jobs, employed: s.employed, jobless: s.jobless, stranded: e.noRoute+e.noRoad,
    income: s.lastIncome, upkeep: s.lastUpkeep, money: s.money, happiness: Math.round(s.happiness*1000)/1000, commute: Math.round(s.commute*10)/10,
   }].slice(-HISTORY_MONTHS);
+  const soft = maybeQueueSoftEvent(s, rand(s), rand(s));
+  if (soft) res.softEvent = soft.id;
  }
  return res;
 }
