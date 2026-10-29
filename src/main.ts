@@ -3,7 +3,7 @@ import { City, createDemo, createEmpty, iso, uniso, zoomAt, seeded, roadShape, S
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
 import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, serviceCoverage, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, type Edit, type EditResult } from './edits';
-import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard } from './inspect';
+import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, collectProblems, summarizeProblems, explainDemand, type Problem } from './inspect';
 import type { Snapshot, ToHost } from './simhost';
 import { saveGame, loadGame } from './save';
 import { Vehicles } from './vehicles';
@@ -36,6 +36,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <main id="scene" aria-label="等距城市画布"></main>
  <header class="topbar"><div class="top-actions"><div class="hud" role="group" aria-label="城市概况"><span title="人口">居民 <b id="pop">0</b></span><span title="资金">资金 <b id="money">0</b></span><span id="date" class="date"></span><span id="clock" class="clock" title="时间 · 季节 · 天气"></span>
  <div class="speeds" role="group" aria-label="游戏速度">${['⏸','▶','▶▶','▶▶▶'].map((s,i)=>`<button data-speed="${i}" aria-label="${['暂停','一倍速','二倍速','三倍速'][i]}" aria-pressed="${i===1}" class="${i===1?'active':''}">${s}</button>`).join('')}</div></div>
+ <div id="alerts" class="alerts" hidden aria-live="polite"></div>
  <button id="btn-finance" class="top-chip" aria-pressed="false" aria-controls="drawer-finance">财政</button>
  <button id="btn-layer" class="top-chip" aria-pressed="false" aria-controls="drawer-layer">图层</button>
  <button id="btn-settings" class="top-chip" aria-pressed="false" aria-controls="drawer-settings">设置</button>
@@ -43,7 +44,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <aside class="inspector" aria-label="城市手记"><div class="panel-title">城市手记</div>
  <div class="milestone"><div><b id="ms-name"></b><span id="ms-line"></span></div><div class="ms-bar"><i id="ms-fill"></i></div><small id="ms-next"></small></div>
  <div class="stat"><span>居民 / 岗位</span><b id="jobs">0 / 0</b></div><div class="stat"><span>满意度</span><b id="mood">—</b></div><div class="stat"><span>平均通勤</span><b id="commute">—</b></div><div class="stat"><span>上月收支</span><b id="balance">—</b></div><div class="stat"><span>建筑 / 树木</span><b id="count">0</b></div>
- <hr><div class="eyebrow">城市需求</div><div class="demand">${['住宅','商业','工业'].map((n,i)=>`<div class="bar" data-z="${i+1}"><span>${n}</span><div><i id="d${i}"></i></div></div>`).join('')}</div></aside>
+ <hr><div class="eyebrow">城市需求</div><div class="demand">${['住宅','商业','工业'].map((n,i)=>`<div class="bar" data-z="${i+1}" tabindex="0"><span>${n}</span><div><i id="d${i}"></i></div></div>`).join('')}</div><div id="demand-tip" class="demand-tip" hidden role="tooltip"></div></aside>
  <aside id="drawer-finance" class="drawer" hidden aria-label="财政"><div class="drawer-title">财政 · 税率与预算 <button type="button" data-close-drawer aria-label="关闭">关闭</button></div>
  ${(['r','c','i'] as const).map((k,i)=>`<label class="slider"><span>${['住宅税','商业税','工业税'][i]}</span><input type="range" min="0" max="20" step="1" data-tax="${k}"><b id="tax-${k}"></b></label>`).join('')}
  <label class="slider"><span>服务预算</span><input type="range" min="50" max="150" step="10" id="budget"><b id="budget-v"></b></label>
@@ -66,10 +67,11 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <div class="services" id="services" hidden>${SERVICE_KINDS.map(k=>`<button data-service="${k}" title="${SERVICES[k].desc}" aria-pressed="false"><b>${SERVICES[k].label}</b><span>¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月 ¥${SERVICES[k].upkeep}</span></button>`).join('')}</div></section>
  <nav class="toolbar" aria-label="建造工具"><div class="tool-group">${TOOLS.map((k,i)=>`<button data-tool="${k}" class="tool" aria-pressed="false"><span class="tool-icon">${TOOL_INFO[k].icon}</span><span>${TOOL_INFO[k].label}</span><kbd>${i+1}</kbd></button>`).join('')}</div></nav>
  <footer><span><i></i> 慢慢来，城市会长大。</span><div class="zoom-controls"><button id="minus" aria-label="缩小">−</button><span id="zoom">100%</span><button id="plus" aria-label="放大">+</button></div><span class="footer-right">程序绘制 · 每一栋都不一样</span></footer>
+ <div id="minimap-wrap" aria-label="小地图"><canvas id="minimap" width="144" height="144"></canvas><span class="minimap-hint">方向键 / WASD 平移</span></div>
  <div id="cost-tag" hidden></div>
  <aside id="building-card" hidden aria-live="polite"><button type="button" id="card-close" aria-label="关闭">关闭</button><div id="card-body"></div></aside>
  <dialog id="confirm-dialog"><h2 id="confirm-title">确认</h2><p id="confirm-body"></p><div class="welcome-actions"><button id="confirm-ok" value="ok">确定</button><button id="confirm-cancel" value="cancel">取消</button></div></dialog>
- <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。顶栏「图层」可查看地价、污染、噪音、满意度和各设施覆盖。</p><p>「财政」里可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学与诊所、4 层以上的公寓，并获得一笔建设奖励。</p><p>浏览工具拖动画面，点击建筑查看详情；其他工具下按住空格、右键或中键拖动。滚轮缩放。数字 1–8 切换工具，P 暂停，G 网格，M 静音，Ctrl+Z 撤销，Esc 浏览。新城市 / 示例 / 读档前会确认并自动存应急档。每月自动存档。</p><button id="close-help">开始建造</button></dialog>
+ <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。顶栏「图层」可查看地价、污染、噪音、满意度和各设施覆盖。</p><p>「财政」里可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学与诊所、4 层以上的公寓，并获得一笔建设奖励。</p><p>浏览工具拖动画面，点击建筑查看详情；其他工具下按住空格、右键或中键拖动。滚轮缩放。方向键或 WASD 平移，左下角有小地图。数字 1–8 切换工具，P 暂停，G 网格，M 静音，Ctrl+Z 撤销，Esc 浏览。地图上的 ⚡ / 🏚️ 标记没有水电或已空置的建筑，顶栏会汇总提醒。悬停右侧需求条可看原因。新城市 / 示例 / 读档前会确认并自动存应急档。每月自动存档。</p><button id="close-help">开始建造</button></dialog>
  <dialog id="welcome"><h2>欢迎来到梦城</h2><p>一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。</p><div class="welcome-actions"><button id="start-guided">从一片空地开始 <small>带新手引导</small></button><button id="start-demo">先逛逛银杏街区 <small>已经建好的示例</small></button></div></dialog>`;
 const sound=new Sound();
 const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
@@ -78,7 +80,7 @@ $('#scene').appendChild(app.canvas);
 // Cars sit between ground and buildings: buildings never stand on roads, so only shadows (correctly) fall over them.
 // Lamp light pools sit on the ground untinted, so they glow when the scene darkens; fx (birds, leaves, cloud shadows) floats above the city; sky (rain, snow) is in screen space.
 // Ground, lamp pools and info layers are cached per 32×32 chunk (see paintGround); `ground`/`lamps` point at the chunk being painted.
-const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),cars=new Graphics(),objects=new Container(),fx=new Graphics(),overlay=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,cars,objects,fx,overlay);
+const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),cars=new Graphics(),objects=new Container(),fx=new Graphics(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,cars,objects,fx,overlay,markers);
 let ground=new Graphics(),lamps=new Graphics();
 const vehicles=new Vehicles(cars),ambience=new Ambience(fx,sky);app.stage.addChild(world,sky);
 const cache=new ArtCache(app);
@@ -131,6 +133,10 @@ const shownMoney=()=>lerp.fromMoney+(sim.money-lerp.fromMoney)*lerpT();
 const status=(s:string)=>{$('#toast').textContent=s;};
 const fail=(s:string)=>{status(s);sound.error();};
 const yuan=(n:number)=>`¥${Math.round(n).toLocaleString('zh-CN')}`;
+// Population and money ease between simulation ticks; written every frame, touched only when the text changes.
+let hudText='';
+function hudFrame(){const p=shownPop(),m=shownMoney(),t=`${p}|${Math.round(m)}`;if(t===hudText)return;hudText=t;
+ $('#pop').textContent=p.toLocaleString('zh-CN');$('#money').textContent=yuan(m);$('#money').classList.toggle('negative',m<0);}
 function updateHud(){
  $('#mood').textContent=sim.pop?`${Math.round(sim.happiness*100)}%`:'—';
  $('#commute').textContent=sim.commute?`${Math.round(sim.commute)} 分钟`:'—';
@@ -147,11 +153,68 @@ function updateHud(){
  $('#ms-fill').style.width=next?`${Math.min(100,(sim.pop-m.pop)/(next.pop-m.pop)*100)}%`:'100%';
  $('#ms-next').textContent=next?`下一站「${next.name}」· 居民 ${sim.pop} / ${next.pop}${next.unlocks.length?` · 解锁${next.unlocks.map(u=>UNLOCK_LABEL[u]).join('、')}`:''}`:'所有里程碑都达成了。';
  updateGuide();
+ updateAlerts();
+ refreshDemandTips();
 }
-// Population and money ease between simulation ticks; written every frame, touched only when the text changes.
-let hudText='';
-function hudFrame(){const p=shownPop(),m=shownMoney(),t=`${p}|${Math.round(m)}`;if(t===hudText)return;hudText=t;
- $('#pop').textContent=p.toLocaleString('zh-CN');$('#money').textContent=yuan(m);$('#money').classList.toggle('negative',m<0);}
+
+// —— M6 batch 3: alerts, problem markers, demand tips, minimap, WASD ——
+let problems:Problem[]=[];
+let problemKey='';
+function updateAlerts(){
+ problems=collectProblems(city,analysis);
+ const sum=summarizeProblems(problems);
+ const key=`${sum.noUtility}|${sum.abandoned}|${cityVersion}`;
+ const box=$('#alerts');
+ if(key!==problemKey){
+  problemKey=key;
+  const bits:string[]=[];
+  if(sum.noUtility)bits.push(`<button type="button" class="alert-chip util" data-alert="noUtility" title="点击跳到第一处">⚡ ${sum.noUtility} 处无水电</button>`);
+  if(sum.abandoned)bits.push(`<button type="button" class="alert-chip empty" data-alert="abandoned" title="点击跳到第一处">🏚 ${sum.abandoned} 栋空置</button>`);
+  box.innerHTML=bits.join('');
+  box.hidden=!bits.length;
+  box.querySelectorAll<HTMLButtonElement>('[data-alert]').forEach(b=>b.onclick=()=>{
+   const kind=b.dataset.alert as Problem['kind'];
+   const p=problems.find(x=>x.kind===kind);if(!p)return;
+   const mid={x:p.x+p.w/2,y:p.y+p.d/2};const q=iso(mid.x,mid.y);
+   camera={x:innerWidth/2-q.x*camera.zoom,y:innerHeight/2-q.y*camera.zoom,zoom:Math.max(camera.zoom,.9)};
+   const bld=city.buildings.get(p.id);if(bld)showBuildingCard(bld);render();
+   status(kind==='noUtility'?`已定位：${p.label} · 没有水电`:`已定位：${p.label} · 空置 / 废弃边缘`);
+  });
+ }
+ paintProblems();
+}
+
+function paintProblems(){
+ markers.clear();
+ if(!problems.length)return;
+ for(const p of problems){
+  const cx=p.x+p.w/2,cy=p.y+p.d/2,o=iso(cx,cy);
+  const bob=Math.sin(performance.now()/400+p.id)*.6;
+  const y=o.y-28+bob;
+  // Disc + glyph
+  markers.circle(o.x,y,9).fill({color:p.kind==='noUtility'?0xf0c24a:0xc47a6a,alpha:.95}).stroke({color:0x3d4068,width:1.5,alpha:.55});
+  markers.circle(o.x,y,3.2).fill({color:0xffffff,alpha:.9});
+  if(p.kind==='noUtility'){
+   markers.moveTo(o.x-3.5,y-5).lineTo(o.x,y+5).lineTo(o.x+3.5,y-5).stroke({color:0x5a4a18,width:1.6});
+  }else{
+   markers.rect(o.x-3,y-3.5,6,7).stroke({color:0x5a3030,width:1.4});
+  }
+ }
+}
+
+function refreshDemandTips(){
+ const tips=[1,2,3].map(z=>explainDemand(z as 1|2|3,census(city),sim.taxes,sim.happiness,sim.demand));
+ document.querySelectorAll<HTMLElement>('.demand .bar').forEach((el,i)=>{ el.title = tips[i].title; });
+}
+function showDemandTip(el:HTMLElement){
+ const z = Number(el.dataset.z) as 1|2|3;
+ const tip = explainDemand(z, census(city), sim.taxes, sim.happiness, sim.demand);
+ const box = $('#demand-tip');
+ box.hidden = false;
+ box.innerHTML = `<b>${tip.title}</b><ul>${tip.lines.map(l=>`<li>${l}</li>`).join('')}</ul>`;
+}
+function hideDemandTip(){ $('#demand-tip').hidden = true; }
+
 // Tutorial card: advance through every step already done, then point at the tool for the next one.
 function updateGuide(){
  const card=$('#guide');document.querySelectorAll('.guide-pulse').forEach(e=>e.classList.remove('guide-pulse'));
@@ -166,6 +229,7 @@ function updateGuide(){
  if(t.service)document.querySelector(`[data-service="${t.service}"]`)?.classList.add('guide-pulse');
  if(t.waitForTime&&!speed)document.querySelector('[data-speed="1"]')?.classList.add('guide-pulse');
 }
+
 function refreshUnlocks(){
  document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const k=b.dataset.service as ServiceKind,open=isUnlocked(sim.milestone,k);b.disabled=!open;b.classList.toggle('locked',!open);
   b.querySelector('span')!.textContent=open?`¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月 ¥${SERVICES[k].upkeep}`:`居民 ${MILESTONES[unlockLevel(k)].pop} 解锁`;});
@@ -365,7 +429,7 @@ const SCENE=[0xfdfaf3,0xf7f2e6],hexs=(n:number)=>'#'+n.toString(16).padStart(6,'
 const mul=(a:number,b:number)=>{const m=(s:number)=>Math.round(((a>>s)&255)*((b>>s)&255)/255);return m(16)<<16|m(8)<<8|m(0);};
 let sceneTint=-1;
 function paintSky(){if(sceneTint===tint)return;sceneTint=tint;$('#scene').style.background=`radial-gradient(ellipse at 52% 53%,${hexs(mul(SCENE[0],tint))} 0,${hexs(mul(SCENE[1],mix(tint,0xffffff,.1)))} 75%)`;}
-function render(){paintSky();infoLayer.alpha=1;objects.alpha=layer==='none'?1:layer==='traffic'?.6:.35;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);paintGround();updateObjects();paintHover();$('#zoom').textContent=Math.round(camera.zoom*100)+'%';updateHud();}
+function render(){paintSky();infoLayer.alpha=1;objects.alpha=layer==='none'?1:layer==='traffic'?.6:.35;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);paintGround();updateObjects();paintHover();paintProblems();paintMinimap();$('#zoom').textContent=Math.round(camera.zoom*100)+'%';updateHud();}
 function screenWorld(x:number,y:number){return {x:(x-camera.x)/camera.zoom,y:(y-camera.y)/camera.zoom};}
 function cell(x:number,y:number){const p=screenWorld(x,y),q=uniso(p.x,p.y);return {x:Math.floor(q.x),y:Math.floor(q.y)};}
 const clampCell=(p:Point)=>clampTo(city,p);
@@ -432,6 +496,12 @@ function selectTool(t:Tool){
  app.canvas.style.cursor=t==='select'?'grab':'crosshair';drag=null;paintHover();
 }
 document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>b.onclick=()=>{sound.tool();selectTool(b.dataset.tool as Tool);});
+document.querySelectorAll<HTMLElement>('.demand .bar').forEach(el=>{
+ el.addEventListener('pointerenter',()=>showDemandTip(el));
+ el.addEventListener('pointerleave',()=>hideDemandTip());
+ el.addEventListener('focus',()=>showDemandTip(el));
+ el.addEventListener('blur',()=>hideDemandTip());
+});
 // After any change to the mirrored city: repaint dirty ground chunks and rebuild the draw list.
 function mapChanged(){cityVersion++;markChanges();render();}
 const changed=mapChanged;
@@ -511,14 +581,17 @@ function toggleSound(){sound.start();sound.setMuted(!sound.muted);const b=$('#so
 $('#sound').onclick=toggleSound;$('#sound').classList.toggle('muted',sound.muted);$('#sound').setAttribute('aria-pressed',String(!sound.muted));
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?'☀ 一直白天':'☾ 昼夜交替';b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
-window.addEventListener('keydown',e=>{if(dialog.open||welcome.open||confirmDlg.open)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.key.toLowerCase()==='m')toggleSound();if(e.code==='Space'){space=true;e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:1);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
-window.addEventListener('keyup',e=>{if(e.code==='Space')space=false;});window.addEventListener('blur',()=>{space=false;down=null;drag=null;});
+window.addEventListener('keydown',e=>{if(dialog.open||welcome.open||confirmDlg.open)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(PAN_CODES.has(e.code)&&!(e.target instanceof HTMLInputElement)){panKeys.add(e.code);e.preventDefault();}if(e.key.toLowerCase()==='m')toggleSound();if(e.code==='Space'){space=true;e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:1);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
+window.addEventListener('keyup',e=>{if(e.code==='Space')space=false;panKeys.delete(e.code);});window.addEventListener('blur',()=>{space=false;panKeys.clear();down=null;drag=null;});
 let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;render();});
 // The simulation clock lives in the worker; each frame only animates, interpolates and reports.
 let frames:number[]=[];app.ticker.add(t=>{
  frames.push(t.elapsedMS);if(frames.length>300)frames.shift();
  if(frames.length%30===0){const avg=frames.reduce((a,b)=>a+b,0)/frames.length;$('#perf').textContent=`${Math.round(1000/avg)} FPS · ${ordered.length} 可见物件 · ${cache.size} 缓存纹理 · ${city.size}² 地图 · 模拟 ${workerStepMs.toFixed(0)} ms/天（后台线程）`;}
  const dt=Math.min(t.elapsedMS,100)/1000;
+ panFromKeys(dt);
+ // bob problem icons
+ if(problems.length)paintProblems();
  vehicles.update(city,speed?analysis?.traffic??null:null,dt,[0,1,1.5,2][speed]);
  ambientFrame(dt);
  hudFrame();
@@ -539,6 +612,60 @@ function ambientFrame(dt:number){
  if(text!==clockText){clockText=text;$('#clock').textContent=text;}
 }
 // Read-only diagnostics used by manual/browser acceptance checks.
+
+// Minimap: orthographic top-down overview; click to centre the camera.
+const minimap=$<HTMLCanvasElement>('#minimap');
+const mctx=minimap.getContext('2d')!;
+let minimapDirty=true;
+function paintMinimap(){
+ const n=city.size, w=minimap.width, h=minimap.height, s=w/n;
+ mctx.clearRect(0,0,w,h);
+ mctx.fillStyle='#eef1e6'; mctx.fillRect(0,0,w,h);
+ // Roads
+ mctx.fillStyle='#c5c8bc';
+ for(let y=0;y<n;y++) for(let x=0;x<n;x++) if(city.roads[y*n+x]) mctx.fillRect(x*s,y*s,Math.max(1,s),Math.max(1,s));
+ // Zones
+ const ZC=['','#6cc49766','#86a5e866','#f2b84b66'];
+ for(let y=0;y<n;y++) for(let x=0;x<n;x++){ const z=city.zones[y*n+x]; if(z){ mctx.fillStyle=ZC[z]; mctx.fillRect(x*s,y*s,Math.max(1,s),Math.max(1,s)); } }
+ // Buildings
+ mctx.fillStyle='#5a7164aa';
+ for(const b of city.buildings.values()){
+  if(b.kind==='tree') continue;
+  mctx.fillRect(b.x*s, b.y*s, Math.max(1,b.w*s), Math.max(1,b.d*s));
+ }
+ // Problem dots
+ for(const p of problems){
+  mctx.fillStyle=p.kind==='noUtility'?'#e6b422':'#c4656a';
+  mctx.beginPath(); mctx.arc((p.x+p.w/2)*s,(p.y+p.d/2)*s, Math.max(1.5,s*1.2), 0, Math.PI*2); mctx.fill();
+ }
+ // Viewport: approximate visible tile bounds
+ const b=visibleBounds();
+ mctx.strokeStyle='#496c58'; mctx.lineWidth=1.5;
+ mctx.strokeRect(b.x0*s, b.y0*s, Math.max(2,(b.x1-b.x0+1)*s), Math.max(2,(b.y1-b.y0+1)*s));
+}
+minimap.addEventListener('pointerdown',e=>{
+ const r=minimap.getBoundingClientRect();
+ const x=Math.floor((e.clientX-r.left)/r.width*city.size);
+ const y=Math.floor((e.clientY-r.top)/r.height*city.size);
+ const p=iso(Math.max(0,Math.min(city.size-1,x))+.5, Math.max(0,Math.min(city.size-1,y))+.5);
+ camera={x:innerWidth/2-p.x*camera.zoom,y:innerHeight/2-p.y*camera.zoom,zoom:camera.zoom}; render();
+});
+
+// Arrow keys / WASD pan (screen space). Held keys applied each frame.
+const panKeys=new Set<string>();
+const PAN_CODES=new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD']);
+function panFromKeys(dt:number){
+ if(!panKeys.size) return;
+ let dx=0, dy=0;
+ if(panKeys.has('ArrowLeft')||panKeys.has('KeyA')) dx+=1;
+ if(panKeys.has('ArrowRight')||panKeys.has('KeyD')) dx-=1;
+ if(panKeys.has('ArrowUp')||panKeys.has('KeyW')) dy+=1;
+ if(panKeys.has('ArrowDown')||panKeys.has('KeyS')) dy-=1;
+ if(!dx&&!dy) return;
+ const sp=420*dt;
+ camera.x+=dx*sp; camera.y+=dy*sp; render();
+}
+
 Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,sim:{...sim},
  counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq},
  season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
