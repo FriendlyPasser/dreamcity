@@ -119,3 +119,16 @@ test('main UI wires cost tag, building card, layer buttons, confirm and undo', (
  assert.match(src, /coveragePreview/);
  assert.match(src, /safety/);
 });
+
+test('toast, tool context and toolbar stack in one bottom dock instead of fixed offsets', () => {
+ const css = readFileSync(resolve('src/style.css'), 'utf8');
+ const src = readFileSync(resolve('src/main.ts'), 'utf8');
+ const dock = src.slice(src.indexOf('<div class="dock">'), src.indexOf('<footer>'));
+ for (const id of ['id="toast"', 'class="tool-context"', 'class="toolbar"']) assert.ok(dock.includes(id), `${id} sits in .dock`);
+ for (const sel of ['.tool-context', '.toolbar', '#toast']) {
+  const rule = css.match(new RegExp(`(^|\\n)\\s*${sel.replace('.', '\\.')}\\{([^}]*)\\}`))?.[2] ?? '';
+  assert.equal(/position:fixed|bottom:/.test(rule), false, `${sel} has no own fixed offset`);
+ }
+ assert.match(css, /\.inspector\{[^}]*overflow-y:auto/);
+ assert.equal(/innerHTML=`[\s\S]*?style="/.test(src.slice(0, src.indexOf('`;', src.indexOf('innerHTML=`')))), false);
+});

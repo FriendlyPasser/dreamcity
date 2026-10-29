@@ -51,20 +51,21 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <aside id="drawer-layer" class="drawer" hidden aria-label="信息图层"><div class="drawer-title">信息图层 <button type="button" data-close-drawer aria-label="关闭">关闭</button></div>
  <div class="layer-btns" role="group" aria-label="图层选择">${LAYERS.map(([k,n])=>`<button type="button" data-layer="${k}" aria-pressed="${k==='none'}" title="${n}"><span class="layer-ico">${LAYER_ICON[k]}</span><span>${n}</span></button>`).join('')}</div>
  <div class="layer-legend" id="layer-legend"><span>低</span><i></i><span>高</span><small id="layer-legend-note">偏高更好</small></div>
- <p style="font-size:var(--fs-min);color:var(--muted);line-height:1.6;margin:8px 0 0">放置公共设施时会自动打开对应覆盖图层，并预览新增范围。</p></aside>
+ <p class="drawer-note spaced">放置公共设施时会自动打开对应覆盖图层，并预览新增范围。</p></aside>
  <aside id="drawer-settings" class="drawer" hidden aria-label="存档与设置"><div class="drawer-title">存档与设置 <button type="button" data-close-drawer aria-label="关闭">关闭</button></div>
  <div class="row"><button id="save" class="text-button">⇩ 存档</button><button id="load" class="text-button">⇧ 读档</button></div>
  <div class="row"><button id="new" class="text-button">◇ 新城市</button><button id="demo" class="text-button">◈ 示例街区</button></div>
  <div class="row"><button id="grid" class="text-button" aria-pressed="false">▦ 网格</button><button id="reset" class="text-button">◎ 回到中心</button></div>
  <div class="row"><button id="daynight" class="text-button" aria-pressed="true">☾ 昼夜交替</button><button id="guide-again" class="text-button">✎ 新手引导</button></div>
- <p style="font-size:var(--fs-min);color:var(--soft);line-height:1.55;margin:10px 0 0">切换城市会替换当前未存档的进度。</p></aside>
+ <p class="drawer-note soft">切换城市会替换当前未存档的进度。</p></aside>
  <div id="debug-panel" hidden><div class="eyebrow">调试 · F3 关闭</div><p id="perf">正在测量…</p><button id="stress" class="text-button">载入密集测试城</button></div>
  <section id="guide" hidden aria-live="polite"><div class="guide-head"><span id="guide-step"></span><button id="guide-skip" aria-label="跳过引导">跳过</button></div><b id="guide-title"></b><p id="guide-body"></p></section>
  <div id="banner" role="status" hidden><small>里程碑</small><b id="banner-name"></b><span id="banner-line"></span><em id="banner-reward"></em></div>
+ <div class="dock">
  <div id="toast" role="status">欢迎来到银杏街区。铺路、划区，看城市慢慢长大。</div>
  <section class="tool-context" aria-label="当前工具"><div class="tool-context-head"><b id="tool-name">浏览</b><span id="tool-hint">拖动画面探索</span></div>
  <div class="services" id="services" hidden>${SERVICE_KINDS.map(k=>`<button data-service="${k}" title="${SERVICES[k].desc}" aria-pressed="false"><b>${SERVICES[k].label}</b><span>¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月 ¥${SERVICES[k].upkeep}</span></button>`).join('')}</div></section>
- <nav class="toolbar" aria-label="建造工具"><div class="tool-group">${TOOLS.map((k,i)=>`<button data-tool="${k}" class="tool" aria-pressed="false"><span class="tool-icon">${TOOL_INFO[k].icon}</span><span>${TOOL_INFO[k].label}</span><kbd>${i+1}</kbd></button>`).join('')}</div></nav>
+ <nav class="toolbar" aria-label="建造工具"><div class="tool-group">${TOOLS.map((k,i)=>`<button data-tool="${k}" class="tool" aria-pressed="false"><span class="tool-icon">${TOOL_INFO[k].icon}</span><span>${TOOL_INFO[k].label}</span><kbd>${i+1}</kbd></button>`).join('')}</div></nav></div>
  <footer><span><i></i> 慢慢来，城市会长大。</span><div class="zoom-controls"><button id="minus" aria-label="缩小">−</button><span id="zoom">100%</span><button id="plus" aria-label="放大">+</button></div><span class="footer-right">程序绘制 · 每一栋都不一样</span></footer>
  <div id="cost-tag" hidden></div>
  <aside id="building-card" hidden aria-live="polite"><button type="button" id="card-close" aria-label="关闭">关闭</button><div id="card-body"></div></aside>
