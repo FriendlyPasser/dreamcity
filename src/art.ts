@@ -50,6 +50,7 @@ export function drawBuilding(b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'va
  polygon(g,[iso(xr,y0+.25),iso(xr+s,y0+.25+s*.15),iso(xr+s,yl+s*.15),iso(xr,yl)],0x55508c,false,.16);
  polygon(g,[iso(x0-.04,yl),iso(xr,yl),iso(xr+.06,yl+.06),iso(x0,yl+.06)],0x55508c,false,.12);
  block(g,x0,y0,w,d,0,h,c);
+ if(b.kind==='factory')return drawFactory(g,x0,y0,w,d,h,c,rand);
  const shopFront=b.kind==='shop'||b.variant===1;
  windows(g,'L',x0,yl,w,b.floors,shopFront?1:0,rand);
  windows(g,'R',xr,y0,d,b.floors,0,rand);
@@ -81,6 +82,28 @@ export function drawBuilding(b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'va
    g.poly([px-2.5,py-1,px+2.5,py+1.5,px,py+7]).fill(FLAGS[(i+b.color)%FLAGS.length]).stroke({color:INK,width:.8});}
   g.moveTo(a.x,a.y).lineTo(a.x,a.y+7).moveTo(e.x,e.y).lineTo(e.x,e.y+7).stroke({color:INK,width:1.2});
  }
+ return g;
+}
+function drawFactory(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,c:number,rand:()=>number){
+ const xr=x0+w,yl=y0+d,f=faces(c);
+ // Roller door and a high clerestory strip.
+ const u=w*.15,dw=Math.min(.8,w*.5);
+ polygon(g,wallQuad('L',x0,yl,u,u+dw,0,17),0xd3d5e2,1.6);
+ for(let z=3;z<17;z+=3.5){const a=iso(x0+u,yl,z),e=iso(x0+u+dw,yl,z);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:.7,alpha:.6});}
+ const band=(side:'L'|'R',x:number,y:number,len:number)=>{for(let i=0,n=Math.max(1,Math.round(len*2.2));i<n;i++){const a=.12+i*(len-.24)/n;polygon(g,wallQuad(side,x,y,a,a+(len-.24)/n-.06,h-11,h-5),rand()<.2?0xffe7a3:0xc9daf5,1.2);}};
+ if(w>1.2)band('L',x0+u+dw,yl,w-u-dw);band('R',xr,y0,d);
+ // Sawtooth roof: each shed rises along x, glazed face toward +x.
+ const n=Math.max(1,Math.round(w*1.5)),step=w/n,ya=y0+.06,yb=yl-.06,rise=9;
+ for(let i=0;i<n;i++){const xa=x0+i*step,xb=xa+step;
+  polygon(g,[iso(xa,ya,h),iso(xb,ya,h+rise),iso(xb,yb,h+rise),iso(xa,yb,h)],f.top,1.4);
+  polygon(g,[iso(xb,ya,h+rise),iso(xb,yb,h+rise),iso(xb,yb,h),iso(xb,ya,h)],0xb4c8ee,1.4);
+  polygon(g,[iso(xa,yb,h),iso(xb,yb,h+rise),iso(xb,yb,h)],f.left,1.4);
+ }
+ // Striped chimney with a soft puff.
+ const cx=x0+.2,cy=y0+.2;block(g,cx,cy,.24,.24,h,34,0xf3f1ee,1.6);
+ for(const z of [h+20,h+28]){polygon(g,wallQuad('L',cx,cy+.24,0,.24,z,z+4),0xe8707c,1);polygon(g,wallQuad('R',cx+.24,cy,0,.24,z,z+4),mix(0xe8707c,0x5b5596,.24),1);}
+ const top=iso(cx+.12,cy+.12,h+34);
+ for(const [dx,dy,r] of [[3,-8,5],[10,-15,6.5],[19,-20,5]])g.circle(top.x+dx,top.y+dy,r).fill({color:0xffffff,alpha:.85}).stroke({color:INK,width:1,alpha:.35});
  return g;
 }
 const CROWNS=[0xf4a3b6,0x6cc497,0x86b9e8,0xf6c343,0xc3a5ec];
