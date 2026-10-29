@@ -81,7 +81,7 @@ export class Ambience {
   for (const l of this.leaves) { const a = Math.sin(l.phase)*.9; g.ellipse(l.x, l.y, 2.4, 1.3+Math.abs(a)*.6).fill({ color: l.color, alpha: Math.min(1, l.life*1.5) }); }
   for (const b of this.birds) {
    const flap = Math.sin(b.phase)*4, sh = 70; // shadow far below the bird
-   g.ellipse(b.x+10, b.y+sh, 3, 1.2).fill({ color: 0x55508c, alpha: .12 });
+   g.ellipse(b.x+10, b.y+sh, 3, 1.2).fill({ color: 0x7a6258, alpha: .12 });
    g.moveTo(b.x-6, b.y-flap).quadraticCurveTo(b.x-3, b.y-2, b.x, b.y).quadraticCurveTo(b.x+3, b.y-2, b.x+6, b.y-flap).stroke({ color: INK, width: 1.6, cap: 'round' });
   }
   if (this.drops.length) {

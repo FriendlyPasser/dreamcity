@@ -151,11 +151,10 @@ test('explainDemand mentions jobs, tax and happiness drivers', () => {
  assert.ok(com.lines.some(l => /客流|商业/.test(l)));
 });
 
-test('main UI wires alerts, minimap and WASD pan', () => {
+test('main UI wires alerts and WASD pan, without a minimap', () => {
  const src = readFileSync(resolve('src/main.ts'), 'utf8');
  assert.match(src, /id="alerts"/);
- assert.match(src, /id="minimap"/);
- assert.match(src, /paintMinimap/);
+ assert.doesNotMatch(src, /minimap/i);
  assert.match(src, /panFromKeys/);
  assert.match(src, /PAN_CODES/);
  assert.match(src, /id="demand-tip"/);
@@ -166,7 +165,7 @@ test('main UI wires alerts, minimap and WASD pan', () => {
 test('toast, tool context and toolbar stack in one bottom dock instead of fixed offsets', () => {
  const css = readFileSync(resolve('src/style.css'), 'utf8');
  const src = readFileSync(resolve('src/main.ts'), 'utf8');
- const dock = src.slice(src.indexOf('<div class="dock">'), src.indexOf('<footer>'));
+ const dock = src.slice(src.indexOf('<div class="dock">'), src.indexOf('<div id="cost-tag"'));
  for (const id of ['id="toast"', 'class="tool-context"', 'class="toolbar"']) assert.ok(dock.includes(id), `${id} sits in .dock`);
  for (const sel of ['.tool-context', '.toolbar', '#toast']) {
   const rule = css.match(new RegExp(`(^|\\n)\\s*${sel.replace('.', '\\.')}\\{([^}]*)\\}`))?.[2] ?? '';

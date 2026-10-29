@@ -4,13 +4,13 @@ import { iso, type City } from './core';
 import { findPath, LANE_CAPACITY, type Traffic, type Trip } from './traffic';
 import { INK, faces } from './art';
 type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number };
-const CAR_COLORS = [0xf5b3c1, 0xa3dabd, 0xb2c4f4, 0xf7d68a, 0xcdbbf2, 0xfdfaf2, 0xe8707c];
+const CAR_COLORS = [0xf5b3c1, 0xa3dabd, 0xb2c4f4, 0xf7d68a, 0xcdbbf2, 0xfdfaf2, 0xdf8a86];
 // Lane slot id: tile, travel direction, and which half of the tile.
 function slot(path: number[], pos: number, n: number) {
  const k = Math.floor(pos), a = path[k], b = path[k+1] ?? a, d = b-a, dir = d===1 ? 0 : d===-1 ? 1 : d===n ? 2 : 3;
  return a*8+dir*2+(pos-k < .5 ? 0 : 1);
 }
-const SHIRTS = [0xe8707c, 0x5d7ad6, 0x4fae8a, 0xf0b545, 0x9b7fd6];
+const SHIRTS = [0xdf8a86, 0x8496c4, 0x76b094, 0xeabf6c, 0xa894cc];
 export const MAX_CARS = 260;
 export class Vehicles {
  private movers: Mover[] = [];
@@ -88,7 +88,7 @@ function car(g: Graphics, cx: number, cy: number, alongX: boolean, color: number
   q([iso(x1, y0, z1), iso(x1, y1, z1), iso(x1, y1, z0), iso(x1, y0, z0)], c.right);
   q([iso(x0, y0, z1), iso(x1, y0, z1), iso(x1, y1, z1), iso(x0, y1, z1)], c.top);
  };
- const s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 9, 4).fill({ color: 0x55508c, alpha: .18 });
+ const s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 9, 4).fill({ color: 0x7a6258, alpha: .18 });
  box(cx-hx, cy-hy, cx+hx, cy+hy, 1, 6, f);
  const ix = alongX ? hx*.55 : hx*.8, iy = alongX ? hy*.8 : hy*.55;
  box(cx-ix, cy-iy, cx+ix, cy+iy, 6, 10, { top: f.top, left: 0xcfe3f7, right: 0xb4c8ee });
@@ -96,8 +96,8 @@ function car(g: Graphics, cx: number, cy: number, alongX: boolean, color: number
 // Legs swing with distance walked; the body bobs a little at each step.
 function walker(g: Graphics, x: number, y: number, shirt: number, walked: number) {
  const p = iso(x, y), swing = Math.sin(walked*22)*1.6;
- g.ellipse(p.x+1.5, p.y, 3, 1.3).fill({ color: 0x55508c, alpha: .18 });
- g.roundRect(p.x-1.6+swing*.5, p.y-7, 1.6, 7, .8).fill(0x3d4068); g.roundRect(p.x-swing*.5, p.y-7, 1.6, 7, .8).fill(0x3d4068);
+ g.ellipse(p.x+1.5, p.y, 3, 1.3).fill({ color: 0x7a6258, alpha: .18 });
+ g.roundRect(p.x-1.6+swing*.5, p.y-7, 1.6, 7, .8).fill(0x6e5e66); g.roundRect(p.x-swing*.5, p.y-7, 1.6, 7, .8).fill(0x6e5e66);
  p.y -= Math.abs(swing)*.3;
  g.roundRect(p.x-2.3, p.y-12.5, 4.6, 6.5, 1.6).fill(shirt).stroke({ color: INK, width: .8 });
  g.circle(p.x, p.y-15, 2.4).fill(0xf6d2b8).stroke({ color: INK, width: .8 });
