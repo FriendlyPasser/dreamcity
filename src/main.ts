@@ -33,29 +33,37 @@ const BAD_HIGH=new Set<Layer>(['pollution','noise','traffic']);
 document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <main id="scene" aria-label="等距城市画布"></main>
  <header class="topbar"><div class="top-actions"><div class="hud" role="group" aria-label="城市概况"><span title="人口">居民 <b id="pop">0</b></span><span title="资金">资金 <b id="money">0</b></span><span id="date" class="date"></span><span id="clock" class="clock" title="时间 · 季节 · 天气"></span>
- <div class="speeds" role="group" aria-label="游戏速度">${['⏸','▶','▶▶','▶▶▶'].map((s,i)=>`<button data-speed="${i}" aria-label="${['暂停','一倍速','二倍速','三倍速'][i]}" aria-pressed="${i===1}" class="${i===1?'active':''}">${s}</button>`).join('')}</div></div><button id="sound" aria-label="声音" aria-pressed="true">♪</button><button id="help" aria-label="操作说明">?</button></div></header>
- <aside class="inspector"><div class="panel-title">城市手记 <span>M5</span></div>
+ <div class="speeds" role="group" aria-label="游戏速度">${['⏸','▶','▶▶','▶▶▶'].map((s,i)=>`<button data-speed="${i}" aria-label="${['暂停','一倍速','二倍速','三倍速'][i]}" aria-pressed="${i===1}" class="${i===1?'active':''}">${s}</button>`).join('')}</div></div>
+ <button id="btn-finance" class="top-chip" aria-pressed="false" aria-controls="drawer-finance">财政</button>
+ <button id="btn-layer" class="top-chip" aria-pressed="false" aria-controls="drawer-layer">图层</button>
+ <button id="btn-settings" class="top-chip" aria-pressed="false" aria-controls="drawer-settings">设置</button>
+ <button id="sound" class="top-icon" aria-label="声音" aria-pressed="true">♪</button><button id="help" class="top-icon" aria-label="操作说明">?</button></div></header>
+ <aside class="inspector" aria-label="城市手记"><div class="panel-title">城市手记</div>
  <div class="milestone"><div><b id="ms-name"></b><span id="ms-line"></span></div><div class="ms-bar"><i id="ms-fill"></i></div><small id="ms-next"></small></div>
  <div class="stat"><span>居民 / 岗位</span><b id="jobs">0 / 0</b></div><div class="stat"><span>满意度</span><b id="mood">—</b></div><div class="stat"><span>平均通勤</span><b id="commute">—</b></div><div class="stat"><span>上月收支</span><b id="balance">—</b></div><div class="stat"><span>建筑 / 树木</span><b id="count">0</b></div>
- <hr><div class="eyebrow">城市需求</div><div class="demand">${['住宅','商业','工业'].map((n,i)=>`<div class="bar" data-z="${i+1}"><span>${n}</span><div><i id="d${i}"></i></div></div>`).join('')}</div>
- <p class="selected" id="selected"></p><div class="hint" id="hint"></div>
- <div class="services" id="services" hidden>${SERVICE_KINDS.map(k=>`<button data-service="${k}" title="${SERVICES[k].desc}" aria-pressed="false"><b>${SERVICES[k].label}</b><span>¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月 ¥${SERVICES[k].upkeep}</span></button>`).join('')}</div>
- <label class="layer"><span>信息图层</span><select id="layer">${LAYERS.map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></label>
- <details class="finance"><summary>财政 · 税率与预算</summary>
+ <hr><div class="eyebrow">城市需求</div><div class="demand">${['住宅','商业','工业'].map((n,i)=>`<div class="bar" data-z="${i+1}"><span>${n}</span><div><i id="d${i}"></i></div></div>`).join('')}</div></aside>
+ <aside id="drawer-finance" class="drawer" hidden aria-label="财政"><div class="drawer-title">财政 · 税率与预算 <button type="button" data-close-drawer aria-label="关闭">关闭</button></div>
  ${(['r','c','i'] as const).map((k,i)=>`<label class="slider"><span>${['住宅税','商业税','工业税'][i]}</span><input type="range" min="0" max="20" step="1" data-tax="${k}"><b id="tax-${k}"></b></label>`).join('')}
  <label class="slider"><span>服务预算</span><input type="range" min="50" max="150" step="10" id="budget"><b id="budget-v"></b></label>
- <div class="ledger" id="ledger"></div></details>
+ <div class="ledger" id="ledger"></div></aside>
+ <aside id="drawer-layer" class="drawer" hidden aria-label="信息图层"><div class="drawer-title">信息图层 <button type="button" data-close-drawer aria-label="关闭">关闭</button></div>
+ <label class="layer"><span>当前图层</span><select id="layer">${LAYERS.map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></label>
+ <p style="font-size:var(--fs-min);color:var(--muted);line-height:1.6;margin:0">暖色表示偏高，冷色表示偏低；污染、噪音、拥堵图层上偏高为差。</p></aside>
+ <aside id="drawer-settings" class="drawer" hidden aria-label="存档与设置"><div class="drawer-title">存档与设置 <button type="button" data-close-drawer aria-label="关闭">关闭</button></div>
  <div class="row"><button id="save" class="text-button">⇩ 存档</button><button id="load" class="text-button">⇧ 读档</button></div>
  <div class="row"><button id="new" class="text-button">◇ 新城市</button><button id="demo" class="text-button">◈ 示例街区</button></div>
  <div class="row"><button id="grid" class="text-button" aria-pressed="false">▦ 网格</button><button id="reset" class="text-button">◎ 回到中心</button></div>
  <div class="row"><button id="daynight" class="text-button" aria-pressed="true">☾ 昼夜交替</button><button id="guide-again" class="text-button">✎ 新手引导</button></div>
- <details><summary>性能观测</summary><p id="perf">正在测量…</p><button id="stress" class="text-button">载入密集测试城</button><p>切换城市会替换当前未存档的进度。</p></details></aside>
+ <p style="font-size:var(--fs-min);color:var(--soft);line-height:1.55;margin:10px 0 0">切换城市会替换当前未存档的进度。</p></aside>
+ <div id="debug-panel" hidden><div class="eyebrow">调试 · F3 关闭</div><p id="perf">正在测量…</p><button id="stress" class="text-button">载入密集测试城</button></div>
  <section id="guide" hidden aria-live="polite"><div class="guide-head"><span id="guide-step"></span><button id="guide-skip" aria-label="跳过引导">跳过</button></div><b id="guide-title"></b><p id="guide-body"></p></section>
  <div id="banner" role="status" hidden><small>里程碑</small><b id="banner-name"></b><span id="banner-line"></span><em id="banner-reward"></em></div>
  <div id="toast" role="status">欢迎来到银杏街区。铺路、划区，看城市慢慢长大。</div>
+ <section class="tool-context" aria-label="当前工具"><div class="tool-context-head"><b id="tool-name">浏览</b><span id="tool-hint">拖动画面探索</span></div>
+ <div class="services" id="services" hidden>${SERVICE_KINDS.map(k=>`<button data-service="${k}" title="${SERVICES[k].desc}" aria-pressed="false"><b>${SERVICES[k].label}</b><span>¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月 ¥${SERVICES[k].upkeep}</span></button>`).join('')}</div></section>
  <nav class="toolbar" aria-label="建造工具"><div class="tool-group">${TOOLS.map((k,i)=>`<button data-tool="${k}" class="tool" aria-pressed="false"><span class="tool-icon">${TOOL_INFO[k].icon}</span><span>${TOOL_INFO[k].label}</span><kbd>${i+1}</kbd></button>`).join('')}</div></nav>
  <footer><span><i></i> 慢慢来，城市会长大。</span><div class="zoom-controls"><button id="minus" aria-label="缩小">−</button><span id="zoom">100%</span><button id="plus" aria-label="放大">+</button></div><span class="footer-right">程序绘制 · 每一栋都不一样</span></footer>
- <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。右侧「信息图层」可查看地价、污染、噪音、满意度和各设施覆盖。</p><p>「财政」里可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学与诊所、4 层以上的公寓，并获得一笔建设奖励。</p><p>浏览工具拖动画面；其他工具下按住空格、右键或中键拖动。滚轮缩放。数字 1–8 切换工具，P 暂停，G 网格，M 静音，Esc 浏览。每月自动存档。</p><button id="close-help">开始建造</button></dialog>
+ <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。顶栏「图层」可查看地价、污染、噪音、满意度和各设施覆盖。</p><p>「财政」里可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学与诊所、4 层以上的公寓，并获得一笔建设奖励。</p><p>浏览工具拖动画面；其他工具下按住空格、右键或中键拖动。滚轮缩放。数字 1–8 切换工具，P 暂停，G 网格，M 静音，Esc 浏览。每月自动存档。</p><button id="close-help">开始建造</button></dialog>
  <dialog id="welcome"><h2>欢迎来到梦城</h2><p>一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。</p><div class="welcome-actions"><button id="start-guided">从一片空地开始 <small>带新手引导</small></button><button id="start-demo">先逛逛银杏街区 <small>已经建好的示例</small></button></div></dialog>`;
 const sound=new Sound();
 const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
@@ -354,7 +362,7 @@ const roadPlan=(a:Point,b:Point)=>planRoad(city,sim.money,a,b);
 const serviceSpot=(p:Point)=>spotFor(city,sim,serviceKind,p);
 // Apply an edit locally and in the worker, then report it.
 function act(e:Edit){const r=edit(e);if(r.msg)status(r.msg);if(r.sound==='road')sound.road(r.n!);else if(r.sound)sound[r.sound]();return r;}
-function selectService(k:ServiceKind){serviceKind=k;document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const on=b.dataset.service===k;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#hint').textContent=`${SERVICES[k].desc} · 覆盖沿道路 ${SERVICES[k].radius} 格`;paintHover();}
+function selectService(k:ServiceKind){serviceKind=k;document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const on=b.dataset.service===k;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#tool-hint').textContent=`${SERVICES[k].desc} · 覆盖沿道路 ${SERVICES[k].radius} 格 · ¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月维护 ¥${SERVICES[k].upkeep}`;paintHover();}
 document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>b.onclick=()=>{sound.click();selectService(b.dataset.service as ServiceKind);if(tool!=='service')selectTool('service');});
 $<HTMLSelectElement>('#layer').onchange=e=>{layer=(e.target as HTMLSelectElement).value as Layer;render();};
 document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=()=>{edit({t:'taxes',taxes:{...sim.taxes,[i.dataset.tax as 'r'|'c'|'i']:Number(i.value)}});updateHud();});
@@ -373,7 +381,7 @@ function paintHover(){overlay.clear();overlay.alpha=1;if(!hover)return;
  if(tool==='tree'){const ok=city.canPlace(hover.x,hover.y,1,1);tile(hover.x,hover.y,ok?0x82b5a1:0xdf9696,.55);}
 }
 function selectTool(t:Tool){tool=t;document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>{const active=b.dataset.tool===t;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
- $('#selected').textContent=TOOL_INFO[t].desc;$('#hint').textContent=TOOL_INFO[t].hint;$('#services').hidden=t!=='service';if(t==='service')selectService(serviceKind);app.canvas.style.cursor=t==='select'?'grab':'crosshair';drag=null;paintHover();}
+ $('#tool-name').textContent=TOOL_INFO[t].label;$('#tool-hint').textContent=TOOL_INFO[t].hint;$('#services').hidden=t!=='service';if(t==='service')selectService(serviceKind);app.canvas.style.cursor=t==='select'?'grab':'crosshair';drag=null;paintHover();}
 document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>b.onclick=()=>{sound.tool();selectTool(b.dataset.tool as Tool);});
 // After any change to the mirrored city: repaint dirty ground chunks and rebuild the draw list.
 function mapChanged(){cityVersion++;markChanges();render();}
@@ -407,12 +415,25 @@ function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=
 $('#stress').onclick=()=>{stress=!stress;const c=createDemo(stress);replaceCity(c,freshSim(c));$('#stress').textContent=stress?'返回示例街区':'载入密集测试城';status(stress?'已载入密集测试城：256×256，模拟照常在后台线程运行。':'已返回银杏街区示例。');};
 function newCity(guided:boolean){const c=createEmpty(),s=freshSim(c);s.tutorial=guided?0:-1;replaceCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status('一片新的土地。先在大道边建一座水电站，再拖出第一条街吧。');}
 $('#new').onclick=()=>newCity(true);
-$('#guide-skip').onclick=()=>{edit({t:'tutorial',step:-1});updateGuide();status('已跳过引导。随时可以在右侧面板重新打开。');};
+$('#guide-skip').onclick=()=>{edit({t:'tutorial',step:-1});updateGuide();status('已跳过引导。随时可以在顶栏「设置」里重新打开。');};
 $('#guide-again').onclick=()=>{if(sim.tutorial>=0)return;edit({t:'tutorial',step:0});updateGuide();status('新手引导已打开，已完成的步骤会自动跳过。');};
 $('#demo').onclick=()=>{const c=createDemo();replaceCity(c,freshSim(c));status('已返回银杏街区示例。');};
 const snapshot=()=>({city:city.serialize(),sim:{...sim,demand:{...sim.demand}},savedAt:Date.now()});
 $('#save').onclick=async()=>{try{await saveGame('slot1',snapshot());status(`已存档：${dateLabel(sim.day)}。`);}catch{status('存档失败：浏览器不允许写入本地存储。');}};
 $('#load').onclick=async()=>{try{const g=(await loadGame('slot1'))??(await loadGame('auto'));if(!g)return status('还没有存档。');replaceCity(City.from(g.city,MAP_SIZE),upgradeState(g.sim));status(`已读档：${dateLabel(g.sim.day)}。`);}catch{status('读档失败。');}};
+// Top-bar drawers: finance / layer / settings. One open at a time.
+const DRAWER_BTNS:Record<string,string>={finance:'btn-finance',layer:'btn-layer',settings:'btn-settings'};
+function closeDrawers(){for(const id of Object.keys(DRAWER_BTNS)){const d=$(`#drawer-${id}`);d.hidden=true;const b=$(`#${DRAWER_BTNS[id]}`);b.setAttribute('aria-pressed','false');}}
+function openDrawer(id:string){const d=$(`#drawer-${id}`),was= !d.hidden;closeDrawers();if(was)return;d.hidden=false;$(`#${DRAWER_BTNS[id]}`).setAttribute('aria-pressed','true');}
+$('#btn-finance').onclick=()=>{sound.click();openDrawer('finance');};
+$('#btn-layer').onclick=()=>{sound.click();openDrawer('layer');};
+$('#btn-settings').onclick=()=>{sound.click();openDrawer('settings');};
+document.querySelectorAll('[data-close-drawer]').forEach(b=>(b as HTMLButtonElement).onclick=()=>closeDrawers());
+document.addEventListener('pointerdown',e=>{const t=e.target as Node;if(!(t instanceof Element))return;if(t.closest('.drawer')||t.closest('.top-chip')||t.closest('dialog'))return;closeDrawers();});
+// Debug panel: ?debug on load, F3 toggles.
+let debugMode=new URLSearchParams(location.search).has('debug');
+function setDebug(on:boolean,announce=false){debugMode=on;$('#debug-panel').hidden=!on;if(announce)status(on?'已打开调试面板（F3 关闭）。':'已关闭调试面板。');}
+setDebug(debugMode);
 const dialog=$<HTMLDialogElement>('#help-dialog');$('#help').onclick=()=>dialog.showModal();$('#close-help').onclick=()=>dialog.close();
 // First visit: choose a guided empty map or the finished demo.
 const welcome=$<HTMLDialogElement>('#welcome');
@@ -425,7 +446,7 @@ function toggleSound(){sound.start();sound.setMuted(!sound.muted);const b=$('#so
 $('#sound').onclick=toggleSound;$('#sound').classList.toggle('muted',sound.muted);$('#sound').setAttribute('aria-pressed',String(!sound.muted));
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?'☀ 一直白天':'☾ 昼夜交替';b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
-window.addEventListener('keydown',e=>{if(dialog.open||welcome.open)return;if(e.key.toLowerCase()==='m')toggleSound();if(e.code==='Space'){space=true;e.preventDefault();}if(e.key==='Escape')selectTool('select');const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:1);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
+window.addEventListener('keydown',e=>{if(dialog.open||welcome.open)return;if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.key.toLowerCase()==='m')toggleSound();if(e.code==='Space'){space=true;e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:1);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
 window.addEventListener('keyup',e=>{if(e.code==='Space')space=false;});window.addEventListener('blur',()=>{space=false;down=null;drag=null;});
 let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;render();});
 // The simulation clock lives in the worker; each frame only animates, interpolates and reports.

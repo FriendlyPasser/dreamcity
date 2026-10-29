@@ -5,8 +5,8 @@ import { newState, upgradeState, step, dateLabel } from '../src/sim';
 import { seasonOf, monthOf, daylight, weatherOf, DAY_SECONDS } from '../src/seasons';
 import { MILESTONES, TUTORIAL, advanceMilestone, counts, floorCap, isUnlocked, levelFor } from '../src/progress';
 test('calendar opens in September and seasons follow the months', () => {
- assert.equal(dateLabel(0), '第 1 年 9 月 1 日'); assert.equal(seasonOf(0), 'autumn');
- assert.equal(monthOf(120), 0); assert.equal(seasonOf(120), 'winter'); assert.equal(dateLabel(360), '第 2 年 9 月 1 日');
+ assert.equal(dateLabel(0), '建城第 1 年 · 9 月 1 日'); assert.equal(seasonOf(0), 'autumn');
+ assert.equal(monthOf(120), 0); assert.equal(seasonOf(120), 'winter'); assert.equal(dateLabel(360), '建城第 2 年 · 9 月 1 日');
  assert.deepEqual([0, 90, 180, 270].map(seasonOf), ['autumn', 'winter', 'spring', 'summer']);
 });
 test('day–night light: bright noon, soft lavender night, mostly day', () => {
