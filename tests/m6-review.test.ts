@@ -47,12 +47,11 @@ test('demand tooltip reads the same constants as computeDemand and points the sa
  assert.match(explainDemand(1, short, high, .5, computeDemand(short, high, .5)).lines.join('|'), new RegExp(`约降 ${DEMAND.tax}`));
 });
 
-test('demand tip lives outside the inspector, alerts run per snapshot, and modified keys do not pan', async () => {
+test('demand tip lives outside the dock panels, alerts run per snapshot, and modified keys do not pan', async () => {
  const { readFileSync } = await import('node:fs');
  const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8'), css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
- const inspector = main.slice(main.indexOf('class="inspector'), main.indexOf('</aside>', main.indexOf('class="inspector')));
- assert.ok(!inspector.includes('demand-tip'), 'tip is not nested in the scrolling panel');
- assert.doesNotMatch(css, /\.inspector\{position:relative/);
+ const dock = main.slice(main.indexOf('<div class="dock">'), main.indexOf('<div id="cost-tag"'));
+ assert.ok(!dock.includes('demand-tip'), 'tip is not nested in the blurred dock panels');
  assert.match(css, /\.demand-tip\{position:fixed/);
  assert.match(main, /if\(e\.ctrlKey\|\|e\.metaKey\|\|e\.altKey\)return;/);
  const hud = main.slice(main.indexOf('function updateHud'), main.indexOf('\nfunction', main.indexOf('function updateHud')+10));

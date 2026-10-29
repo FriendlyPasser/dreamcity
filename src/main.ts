@@ -31,20 +31,19 @@ const ZONE_COLOR=[0,0x6cc497,0x86a5e8,0xf2b84b];
 type Layer='none'|'traffic'|'landValue'|'happiness'|'pollution'|'noise'|ServiceKind;
 const LAYERS:[Layer,string][]=[['none','无'],['traffic','交通拥堵'],['landValue','地价'],['happiness','满意度'],['pollution','污染'],['noise','噪音'],...SERVICE_KINDS.map(k=>[k,`${SERVICES[k].label}覆盖`] as [Layer,string])];
 const LAYER_ICON:Record<Layer,string>={none:'○',traffic:'⇄',landValue:'◇',happiness:'♥',pollution:'☁',noise:'♪',utility:'⚡',police:'盾',fire:'火',school:'文',clinic:'十字',park:'♣'};
+// Left info rail: [value id, icon, label, click action — a layer, a drawer, or nothing].
+const INFO_RAIL:[string,string,string,string][]=[['jobs','⚒','居民 / 岗位',''],['mood','♥','满意度 · 点击看图层','layer:happiness'],['commute','⇄','平均通勤 · 点击看交通','layer:traffic']];
 const BAD_HIGH=new Set<Layer>(['pollution','noise','traffic']);
 document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <main id="scene" aria-label="等距城市画布"></main>
- <header class="topbar"><div class="top-actions"><div class="hud" role="group" aria-label="城市概况"><span title="人口">居民 <b id="pop">0</b></span><span title="资金">资金 <b id="money">0</b></span><span id="date" class="date"></span><span id="clock" class="clock" title="时间 · 季节 · 天气"></span>
+ <header class="topbar"><div class="top-actions"><div class="hud" role="group" aria-label="城市概况"><span title="资金">资金 <b id="money">0</b></span><span id="date" class="date"></span><span id="clock" class="clock" title="时间 · 季节 · 天气"></span>
  <div class="speeds seg" role="group" aria-label="游戏速度">${['⏸','▶','▶▶','▶▶▶'].map((s,i)=>`<button data-speed="${i}" aria-label="${['暂停','一倍速','二倍速','三倍速'][i]}" aria-pressed="${i===1}" class="${i===1?'active':''}">${s}</button>`).join('')}</div></div>
  <div id="alerts" class="alerts" hidden aria-live="polite"></div>
  <button id="btn-finance" class="chip" aria-pressed="false" aria-controls="drawer-finance">财政</button>
  <button id="btn-layer" class="chip" aria-pressed="false" aria-controls="drawer-layer">图层</button>
  <button id="btn-settings" class="chip" aria-pressed="false" aria-controls="drawer-settings">设置</button>
  <button id="sound" class="chip round" aria-label="声音" aria-pressed="true">♪</button><button id="help" class="chip round" aria-label="操作说明">?</button></div></header>
- <aside class="inspector" aria-label="城市手记"><div class="panel-title">城市手记</div>
- <div class="milestone"><div><b id="ms-name"></b><span id="ms-line"></span></div><div class="meter"><i id="ms-fill"></i></div><small id="ms-next"></small></div>
- <div class="stat"><span>居民 / 岗位</span><b id="jobs">0 / 0</b></div><div class="stat"><span>满意度</span><b id="mood">—</b></div><div class="stat"><span>平均通勤</span><b id="commute">—</b></div><div class="stat"><span>上月收支</span><b id="balance">—</b></div><div class="stat"><span>建筑 / 树木</span><b id="count">0</b></div>
- </aside>
+ <nav class="info-rail" aria-label="城市信息">${INFO_RAIL.map(([id,icon,label,act])=>`<button type="button" class="info-btn" data-info="${act}" aria-label="${label}"><span class="info-icon" aria-hidden="true">${icon}</span><b id="${id}">—</b><span class="info-tip">${label}</span></button>`).join('')}</nav>
  <aside id="drawer-finance" class="drawer" hidden aria-label="财政"><div class="panel-title">财政 · 税率与预算</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
  ${(['r','c','i'] as const).map((k,i)=>`<label class="slider"><span>${['住宅税','商业税','工业税'][i]}</span><input type="range" min="0" max="20" step="1" data-tax="${k}"><b id="tax-${k}"></b></label>`).join('')}
  <label class="slider"><span>服务预算</span><input type="range" min="50" max="150" step="10" id="budget"><b id="budget-v"></b></label>
@@ -67,7 +66,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <div id="toast" role="status">欢迎来到银杏街区。铺路、划区，看城市慢慢长大。</div>
  <section class="tool-context" aria-label="当前工具"><div class="tool-context-head"><b id="tool-name">浏览</b><span id="tool-hint">拖动画面探索</span></div>
  <div class="services" id="services" hidden>${SERVICE_KINDS.map(k=>`<button class="tile" data-service="${k}" title="${SERVICES[k].desc}" aria-pressed="false"><b>${SERVICES[k].label}</b><span>¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月 ¥${SERVICES[k].upkeep}</span></button>`).join('')}</div></section>
- <div class="dock-row"><section class="demand-box" aria-label="城市需求"><div class="eyebrow">城市需求</div><div class="demand">${['住宅','商业','工业'].map((n,i)=>`<div class="bar" data-z="${i+1}" tabindex="0"><span>${n}</span><div class="meter axis"><i id="d${i}"></i></div></div>`).join('')}</div></section>
+ <div class="dock-row"><div class="dock-left"><section class="city-box" aria-label="居民与城市进度"><div class="city-pop"><span class="info-icon" aria-hidden="true">👥</span><b id="pop">0</b><small>居民</small></div><div class="milestone"><div class="ms-head"><b id="ms-name"></b><span id="ms-count"></span></div><div class="meter"><i id="ms-fill"></i></div><small id="ms-next"></small></div></section><section class="demand-box" aria-label="城市需求"><div class="eyebrow">城市需求</div><div class="demand">${['住宅','商业','工业'].map((n,i)=>`<div class="bar" data-z="${i+1}" tabindex="0"><span>${n}</span><div class="meter axis"><i id="d${i}"></i></div></div>`).join('')}</div></section></div>
  <nav class="toolbar" aria-label="建造工具"><div class="tool-group">${TOOLS.map((k,i)=>`<button data-tool="${k}" class="tool" aria-pressed="false"><span class="tool-icon">${TOOL_INFO[k].icon}</span><span>${TOOL_INFO[k].label}</span><kbd>${i+1}</kbd></button>`).join('')}</div></nav></div></div>
  <div id="cost-tag" hidden></div>
  <div id="demand-tip" class="demand-tip" hidden role="tooltip"></div>
@@ -141,19 +140,18 @@ function hudFrame(){const p=shownPop(),m=shownMoney(),t=`${p}|${Math.round(m)}`;
  $('#pop').textContent=p.toLocaleString('zh-CN');$('#money').textContent=yuan(m);$('#money').classList.toggle('negative',m<0);}
 function updateHud(){
  $('#mood').textContent=sim.pop?`${Math.round(sim.happiness*100)}%`:'—';
- $('#commute').textContent=sim.commute?`${Math.round(sim.commute)} 分钟`:'—';
+ $('#commute').textContent=sim.commute?`${Math.round(sim.commute)}分`:'—';
  for(const k of ['r','c','i'] as const){$<HTMLInputElement>(`[data-tax="${k}"]`).value=String(sim.taxes[k]);$(`#tax-${k}`).textContent=`${sim.taxes[k]}%`;}
  $<HTMLInputElement>('#budget').value=String(Math.round(sim.budget*100));$('#budget-v').textContent=`${Math.round(sim.budget*100)}%`;
  const L=sim.ledger;$('#ledger').innerHTML=sim.day<30?'<span>第一个月结束后显示账目</span>':`<span>税收</span><b>+${yuan(L.tax)}</b><span>道路维护</span><b>−${yuan(L.roads)}</b><span>公共设施</span><b>−${yuan(L.services)}</b><span>树木养护</span><b>−${yuan(L.trees)}</b>`;
  hudFrame();
- $('#date').textContent=dateLabel(sim.day);$('#jobs').textContent=`${sim.pop} / ${sim.jobs}`;
- const net=sim.lastIncome-sim.lastUpkeep;$('#balance').textContent=sim.day<30?'—':`${net>=0?'+':'−'}${yuan(Math.abs(net))}`;
- $('#count').textContent=String(city.buildings.size);
+ $('#date').textContent=dateLabel(sim.day);$('#jobs').textContent=`${sim.pop}/${sim.jobs}`;
  [sim.demand.r,sim.demand.c,sim.demand.i].forEach((v,i)=>{const e=$(`#d${i}`);e.style.width=`${Math.abs(v)*50}%`;e.style.left=v>=0?'50%':`${50-Math.abs(v)*50}%`;e.classList.toggle('neg',v<0);});
  const m=MILESTONES[sim.milestone],next=MILESTONES[sim.milestone+1];
- $('#ms-name').textContent=m.name;$('#ms-line').textContent=m.line;
+ $('#ms-name').textContent=m.name;$('.city-box').title=m.line;
  $('#ms-fill').style.width=next?`${Math.min(100,(sim.pop-m.pop)/(next.pop-m.pop)*100)}%`:'100%';
- $('#ms-next').textContent=next?`下一站「${next.name}」· 居民 ${sim.pop} / ${next.pop}${next.unlocks.length?` · 解锁${next.unlocks.map(u=>UNLOCK_LABEL[u]).join('、')}`:''}`:'所有里程碑都达成了。';
+ $('#ms-count').textContent=next?`${sim.pop} / ${next.pop}`:'';$('#ms-next').textContent=next?`下一站「${next.name}」`:'所有里程碑都达成了';
+ $('#ms-next').title=next?.unlocks.length?`解锁${next.unlocks.map(u=>UNLOCK_LABEL[u]).join('、')}`:'';
  updateGuide();
 }
 
@@ -461,7 +459,7 @@ function undoLast(){
 }
 // Apply an edit locally and in the worker, then report it.
 function act(e:Edit){const pre=beginUndo(city,sim,e);const r=edit(e);if(r.ok&&pre){undoStack.push(finishUndo(city,sim,pre));if(undoStack.length>UNDO_DEPTH)undoStack.shift();}if(r.msg)status(r.msg);if(r.sound==='road')sound.road(r.n!);else if(r.sound)sound[r.sound]();if(r.ok){hideBuildingCard();selectedId=null;}return r;}
-function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAll<HTMLButtonElement>('[data-layer]').forEach(b=>{const on=b.dataset.layer===next;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
+function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAll<HTMLElement>('.info-btn').forEach(b=>b.classList.toggle('active',b.dataset.info===`layer:${next}`));document.querySelectorAll<HTMLButtonElement>('[data-layer]').forEach(b=>{const on=b.dataset.layer===next;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
  const note=$('#layer-legend-note');note.textContent=next==='none'?'':BAD_HIGH.has(next)?'偏高更差':'偏高更好';$('#layer-legend').hidden=next==='none';
  if(announce&&next!=='none'){const name=LAYERS.find(([k])=>k===next)?.[1]??next;status(`信息图层：${name}`);}
  // Invalidate chunk info paint cache.
@@ -586,6 +584,7 @@ async function refreshSafetyInfo(){try{$('#safety-info').textContent=safetyLabel
 const DRAWER_BTNS:Record<string,string>={finance:'btn-finance',layer:'btn-layer',settings:'btn-settings'};
 function closeDrawers(){for(const id of Object.keys(DRAWER_BTNS)){const d=$(`#drawer-${id}`);d.hidden=true;const b=$(`#${DRAWER_BTNS[id]}`);b.setAttribute('aria-pressed','false');}}
 function openDrawer(id:string){const d=$(`#drawer-${id}`),was= !d.hidden;closeDrawers();if(was)return;d.hidden=false;$(`#${DRAWER_BTNS[id]}`).setAttribute('aria-pressed','true');}
+document.querySelectorAll<HTMLButtonElement>('.info-btn').forEach(b=>{const [kind,arg]=(b.dataset.info??'').split(':');if(!kind)return b.classList.add('static');b.onclick=()=>{sound.click();if(kind==='drawer')return openDrawer(arg);clearServicePreview();setLayer(layer===arg?'none':arg as Layer,true);};});
 $('#btn-finance').onclick=()=>{sound.click();openDrawer('finance');};
 $('#btn-layer').onclick=()=>{sound.click();openDrawer('layer');};
 $('#btn-settings').onclick=()=>{sound.click();openDrawer('settings');refreshSafetyInfo();};

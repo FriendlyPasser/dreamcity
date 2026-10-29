@@ -42,7 +42,7 @@ hr{border:0;border-top:1px solid var(--line);margin:var(--sp-4) 0}
 /* ===== 通用组件 ===== */
 
 /* 面板表面：所有浮在地图上的界面共用一种底色、描边、模糊和阴影 */
-.hud,.inspector,.drawer,#building-card,.tool-context,.toolbar,#toast,.demand-box,#debug-panel,.demand-tip,#cost-tag,dialog{
+.hud,.info-rail,.city-box,.drawer,#building-card,.tool-context,.toolbar,#toast,.demand-box,#debug-panel,.demand-tip,#cost-tag,dialog{
   background:var(--surface-glass);border:1px solid var(--line);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);box-shadow:var(--shadow-1)}
 /* 叠在其他面板之上的（抽屉、建筑卡、悬停说明）阴影更深 */
 .drawer,#building-card,.demand-tip,#cost-tag{box-shadow:var(--shadow-2)}
@@ -118,13 +118,26 @@ hr{border:0;border-top:1px solid var(--line);margin:var(--sp-4) 0}
 .alerts[hidden]{display:none}
 
 /* ===== 右侧：城市概况与抽屉 ===== */
-.inspector{position:fixed;right:var(--edge);top:var(--top);width:260px;max-height:calc(100vh - 220px);overflow-y:auto;padding:var(--sp-4) 18px;border-radius:var(--r-lg);z-index:15}
-.milestone{margin:0 0 var(--sp-4);font-size:var(--fs-min);color:var(--muted)}
-.milestone>div:first-child{display:flex;flex-direction:column;gap:3px}
-.milestone b{font-family:var(--serif);font-size:var(--fs-num);font-weight:500;color:var(--ink)}
-.milestone .meter{margin:10px 0 6px}
+.info-rail{position:fixed;left:var(--edge);top:var(--top);display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:var(--r-lg);z-index:15}
+.info-btn{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:52px;padding:7px 4px 6px;border-radius:var(--r-md);color:var(--muted);transition:background .15s}
+.info-btn:hover,.info-btn.active{background:var(--accent-soft);color:var(--accent)}
+.info-btn.static{cursor:default}
+.info-btn.static:hover{background:var(--hover)}
+.info-icon{font-size:var(--fs-title);line-height:1.2}
+.info-btn b{font-size:var(--fs-min);font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.info-tip{position:absolute;left:calc(100% + 10px);top:50%;transform:translateY(-50%);white-space:nowrap;padding:5px 10px;border-radius:var(--r-sm);background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-1);font-size:var(--fs-min);color:var(--ink);opacity:0;pointer-events:none;transition:opacity .12s}
+.info-btn:hover .info-tip,.info-btn:focus-visible .info-tip{opacity:1}
+.city-box{width:150px;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-lg);pointer-events:auto}
+.city-pop{display:flex;align-items:baseline;gap:6px}
+.city-pop b{font-family:var(--serif);font-size:var(--fs-display);font-weight:500;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums}
+.city-pop small{font-size:var(--fs-min);color:var(--soft)}
+.milestone{font-size:var(--fs-min);color:var(--muted)}
+.ms-head{display:flex;justify-content:space-between;align-items:baseline;gap:var(--sp-1)}
+.ms-head span{font-variant-numeric:tabular-nums;color:var(--muted)}
+.milestone b{font-family:var(--serif);font-size:var(--fs-body);font-weight:500;color:var(--ink)}
+.milestone .meter{margin:5px 0 4px}
 .milestone .meter>i{background:linear-gradient(90deg,var(--gold),var(--rose));transition:width .4s}
-.milestone small{display:block;line-height:1.55;color:var(--soft);font-size:var(--fs-min)}
+.milestone small{display:block;line-height:1.4;color:var(--soft);font-size:var(--fs-min);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .drawer{position:fixed;right:var(--edge);top:var(--top);width:280px;max-height:calc(100vh - 200px);overflow-y:auto;padding:var(--sp-4) 18px;border-radius:var(--r-lg);background:var(--surface);z-index:25}
 .drawer[hidden]{display:none}
@@ -142,13 +155,13 @@ hr{border:0;border-top:1px solid var(--line);margin:var(--sp-4) 0}
 .layer-legend small{color:var(--soft);margin-left:var(--sp-1)}
 
 /* ===== 左侧：建筑卡、引导、调试 ===== */
-#building-card{position:fixed;left:var(--edge);top:var(--top);width:280px;max-height:calc(100vh - 220px);overflow-y:auto;padding:var(--sp-4) 18px;border-radius:var(--r-lg);background:var(--surface);z-index:19;font-size:var(--fs-min);color:var(--muted)}
+#building-card{position:fixed;left:calc(var(--edge) + 76px);top:var(--top);width:280px;max-height:calc(100vh - 220px);overflow-y:auto;padding:var(--sp-4) 18px;border-radius:var(--r-lg);background:var(--surface);z-index:19;font-size:var(--fs-min);color:var(--muted)}
 #building-card[hidden]{display:none}
 #building-card .coverage{margin:0 0 var(--sp-3)}
 #building-card .reasons{margin:6px 0 0;padding-left:18px;line-height:1.55;color:var(--warn-text)}
 #building-card .ok-line{margin:var(--sp-2) 0 0;color:var(--ok);line-height:1.5}
 
-#guide{position:fixed;left:var(--edge);top:var(--top);width:260px;padding:var(--sp-4) 18px;border-radius:var(--r-lg);font-size:var(--fs-min);color:var(--muted);line-height:1.7;z-index:17}
+#guide{position:fixed;left:calc(var(--edge) + 76px);top:var(--top);width:260px;padding:var(--sp-4) 18px;border-radius:var(--r-lg);font-size:var(--fs-min);color:var(--muted);line-height:1.7;z-index:17}
 #guide[hidden]{display:none}
 #guide b{display:block;font-family:var(--serif);font-size:var(--fs-num);font-weight:500;color:var(--ink);margin:6px 0 2px}
 #guide p{margin:0;font-size:var(--fs-body);line-height:1.65}
@@ -172,9 +185,10 @@ hr{border:0;border-top:1px solid var(--line);margin:var(--sp-4) 0}
 .services[hidden]{display:none}
 .services .tile{flex-direction:column;align-items:flex-start;gap:0}
 .services .tile.locked span{color:var(--warm-strong)}
-.dock-row{position:relative}
+.dock-row{display:flex;align-items:stretch;gap:var(--sp-2);max-width:100%}
 /* 城市需求贴在工具栏左侧，和工具栏同高；工具栏仍居中 */
-.demand-box{position:absolute;right:calc(100% + var(--sp-2));top:0;bottom:0;width:136px;display:flex;flex-direction:column;justify-content:center;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-lg);pointer-events:auto}
+.dock-left{display:flex;gap:var(--sp-2)}
+.demand-box{width:136px;display:flex;flex-direction:column;justify-content:center;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-lg);pointer-events:auto}
 .demand-box .eyebrow{margin-bottom:6px}
 .demand{display:grid;gap:7px}
 .bar{display:grid;grid-template-columns:30px 1fr;align-items:center;font-size:var(--fs-min);color:var(--muted);cursor:help;border-radius:var(--r-sm)}
@@ -217,7 +231,10 @@ dialog p{color:var(--muted)}
 /* ===== 响应式 ===== */
 @media(max-width:1100px){
   :root{--edge:16px}
-  .inspector,.drawer{width:240px}
+  .drawer{width:240px}
+  .tool{width:56px;padding:var(--sp-2) var(--sp-1) 9px}
+  .city-box{width:132px}
+  .demand-box{width:124px}
   .hud .date,.hud .clock{display:none}
   #guide{width:220px}
 }
@@ -226,10 +243,14 @@ dialog p{color:var(--muted)}
   .topbar{top:12px}
   .chip{padding:0 var(--sp-2)}
   .chip.round{padding:0}
-  .inspector{width:min(220px,42vw);padding:var(--sp-3);max-height:calc(100vh - 280px)}
+  .info-btn{min-width:44px;padding:5px 2px}
+  .info-icon{font-size:var(--fs-body)}
   .drawer{left:var(--edge);width:auto;max-height:calc(100vh - 260px)}
+  .dock-row{flex-direction:column;gap:0}
+  .dock-left{margin-bottom:var(--sp-2)}
+  .city-box{width:auto;flex:0 0 auto}
   .milestone small{display:none}
-  .demand-box{position:static;width:auto;margin-bottom:var(--sp-2)}
+  .demand-box{flex:1;width:auto}
   .demand{grid-template-columns:repeat(3,1fr);gap:var(--sp-3)}
   .tool-context{width:calc(100vw - 20px);padding:var(--sp-2) 10px}
   .services{grid-template-columns:repeat(2,1fr)}
@@ -242,7 +263,6 @@ dialog p{color:var(--muted)}
   #guide{top:auto;bottom:210px;right:var(--edge);width:auto;padding:var(--sp-3) 14px}
   #banner{top:70px;padding:14px 22px}
   #debug-panel{bottom:146px;width:calc(100vw - 20px)}
-  .hud span:nth-child(1){display:none}
   #building-card{right:var(--edge);width:auto;top:auto;bottom:210px;max-height:36vh}
   #cost-tag{max-width:70vw;white-space:normal}
   .alerts{max-width:50vw}
