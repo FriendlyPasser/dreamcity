@@ -304,7 +304,9 @@ function updateObjects(){
  const b=visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${season}|${night>0}`;
  if(key===objectsKey){applyLight();return;}objectsKey=key;
  if(sortedKey!==`${cityVersion}|${season}`){sortedKey=`${cityVersion}|${season}`;
-  sortedAll=[...city.buildings.values()].sort((a,b)=>(a.x+a.y+a.w+a.d)-(b.x+b.y+b.w+b.d)||a.x-b.x);
+  // Sort by footprint center; ties (same-shape lots offset diagonally) go by the axis the lot is long on.
+  // Checked against every pair of 1×1/2×1/1×2/2×2 footprints that overlap on screen.
+  sortedAll=[...city.buildings.values()].sort((a,b)=>(2*(a.x+a.y)+a.w+a.d)-(2*(b.x+b.y)+b.w+b.d)||(a.x*a.d+a.y*a.w)-(b.x*b.d+b.y*b.w));
   for(const [id,s]of sprites){const bb=city.buildings.get(id);if(!bb||artKey(bb,season)!==s.key){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();sprites.delete(id);}}}
  ordered=[];
  for(const e of sortedAll)if(e.x+e.w>=b.x0&&e.x<=b.x1&&e.y+e.d>=b.y0&&e.y<=b.y1)ordered.push(e);
