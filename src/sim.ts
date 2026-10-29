@@ -72,8 +72,11 @@ export function computeDemand(c: { pop: number; cJobs: number; iJobs: number }, 
   i: clamp(D.base.i+(staff-c.iJobs)/Math.max(D.floor.i, staff)*D.industryGap-(taxes.i-BASE_TAX)*D.tax),
  };
 }
-// Mixed-use grows on the average of residential and commercial demand.
-export const demandOf = (d: Demand, z: Zone) => z===1||z===4||z===5 ? d.r : z===2 ? d.c : z===3 ? d.i : z===6 ? (d.r+d.c)/2 : 0;
+// Mixed-use grows mostly on residential demand, plus commercial demand when shops are wanted (#27). Its own ground-floor shops
+// out-supply its shoppers, so the plain average stalled any mixed-only district; a shop surplus now only slows it (never below
+// MIXED_HOME_SHARE of residential demand), and a shop shortage lifts it.
+export const MIXED_HOME_SHARE = .6;
+export const demandOf = (d: Demand, z: Zone) => z===1||z===4||z===5 ? d.r : z===2 ? d.c : z===3 ? d.i : z===6 ? d.r*MIXED_HOME_SHARE+Math.max(0, d.c)*(1-MIXED_HOME_SHARE) : 0;
 const neighbours = (i: number, n: number) => { const x = i%n, y = (i/n)|0; return [x>0?i-1:-1, x<n-1?i+1:-1, y>0?i-n:-1, y<n-1?i+n:-1]; };
 // Grid distance to the nearest road, capped at ROAD_REACH+1.
 export function roadDistance(city: City) {
@@ -117,7 +120,26 @@ function stamp(map: Float32Array, n: number, b: Building, r: number, v: number) 
   map[y*n+x] += v*(1-Math.max(dx, dy)/(r+1));
  }
 }
-export type Analysis = { traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
+// Service load (#27): each police / fire station, school and clinic serves a limited number of residents: everyone living where
+// its coverage passes SERVICE_CATCHMENT counts; past capacity every covered tile's coverage shrinks in proportion, down to SERVICE_MIN_SHARE, so dense
+// districts feel crowded services until another facility is built. Parks have no capacity.
+export const SERVICE_LOAD: Partial<Record<ServiceKind, number>> = { police: 1500, fire: 1500, school: 800, clinic: 800 };
+export const SERVICE_MIN_SHARE = .5, SERVICE_CATCHMENT = .1;
+export type ServiceLoad = { residents: number; capacity: number; share: number };
+// Only facilities that front a street count toward capacity (an unconnected one serves nobody).
+export function serviceLoad(city: City, coverage: Record<ServiceKind, Float32Array>, dist = roadDistance(city)) {
+ const n = city.size, out: Partial<Record<ServiceKind, ServiceLoad>> = {}, count: Partial<Record<ServiceKind, number>> = {};
+ const fronts = (b: Building) => { for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) if (dist[y*n+x] <= 1) return true; return false; };
+ for (const b of city.buildings.values()) if (isService(b.kind) && fronts(b)) count[b.kind] = (count[b.kind] ?? 0)+1;
+ for (const k of Object.keys(SERVICE_LOAD) as ServiceKind[]) {
+  let residents = 0;
+  for (const b of city.buildings.values()) if (housesPeople(ZONE_OF[b.kind]) && coverage[k][b.y*n+b.x] > SERVICE_CATCHMENT) residents += uses(b).r*occ(b);
+  const capacity = (count[k] ?? 0)*SERVICE_LOAD[k]!;
+  out[k] = { residents: Math.round(residents), capacity, share: residents <= capacity || !capacity ? 1 : Math.max(SERVICE_MIN_SHARE, capacity/residents) };
+ }
+ return out;
+}
+export type Analysis = { serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
 export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newState()): Analysis {
  const n = city.size, N = n*n, dist = roadDistance(city), reach = Math.sqrt(s.budget);
  const coverage = Object.fromEntries(SERVICE_KINDS.filter(k => k!=='utility').map(k => [k, serviceCoverage(city, k, Math.round(SERVICES[k].radius*reach))])) as Record<ServiceKind, Float32Array>;
@@ -130,6 +152,8 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newStat
   for (let y = b.y; y < b.y+b.d && !front; y++) for (let x = b.x; x < b.x+b.w; x++) if (dist[y*n+x]<=ROAD_REACH) { front = true; break; }
   if (front) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) coverage.utility[y*n+x] = share;
  }
+ const load = serviceLoad(city, coverage, dist);
+ for (const [k, l] of Object.entries(load) as [ServiceKind, ServiceLoad][]) if (l.share < 1) { const m = coverage[k]; for (let i = 0; i < N; i++) m[i] *= l.share; }
  const pollution = new Float32Array(N), noise = new Float32Array(N), lv = new Float32Array(N).fill(.3), happy = new Float32Array(N);
  for (let i = 0; i < N; i++) if (city.roads[i]) { noise[i] += .25; for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) noise[j] += .08; }
  for (const b of city.buildings.values()) {
@@ -156,7 +180,7 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newStat
   const pen = homePenalty(traffic.employment.homes.get(b.id), anyJobs);
   if (pen) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) happy[y*n+x] = clamp(happy[y*n+x]-pen, 0, 1);
  }
- return { traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness: happy };
+ return { serviceLoad: load, traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness: happy };
 }
 // Up to 20 minutes is fine; beyond that every minute costs a little mood. No reachable job at all costs more.
 export const commutePenalty = (minutes: number, anyJobs: boolean) => !isFinite(minutes) ? (anyJobs ? .15 : 0) : clamp((minutes-20)*.012, 0, .3);
@@ -177,7 +201,7 @@ function lotFits(city: City, a: Analysis, z: Zone, x: number, y: number, w: numb
  for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) { const k = j*city.size+i; if (city.zones[k]!==z || a.dist[k]>ROAD_REACH || a.coverage.utility[k]<=0) return false; }
  return true;
 }
-// Where occupancy settles: residents follow mood; shops and workshops follow land value and taxes; mixed-use is the average. No utilities caps everything;
+// Where occupancy settles: residents follow mood; shops and workshops follow land value and taxes; mixed-use the weaker of both. No utilities caps everything;
 // a shortage pulls the target down toward that cap in proportion.
 function targetOcc(b: Building, a: Analysis, s: SimState) {
  const idx = b.y*Math.round(Math.sqrt(a.dist.length))+b.x;
@@ -185,7 +209,9 @@ function targetOcc(b: Building, a: Analysis, s: SimState) {
  if (u <= 0) return .25;
  const tax = z===3 ? s.taxes.i : s.taxes.c;
  const home = clamp(.15+h*1.15, 0, 1), work = () => clamp(.55+v*.6-(tax-BASE_TAX)*.03-(z!==3 ? a.pollution[idx]*.4 : 0), 0, 1);
- const t = z===6 ? (home+work())/2 : housesPeople(z) ? home : work();
+ // Mixed-use (#27): the homes upstairs fill by mood like any home, and the ground-floor shops need land value and spare
+ // commercial demand; the building settles at the weaker of the two, so it is never an unconditional upgrade on plain housing.
+ const t = z===6 ? Math.min(home, work()) : housesPeople(z) ? home : work();
  return u>=1 ? t : Math.min(t, .25+(t-.25)*u);
 }
 export type StepResult = { grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; analysis: Analysis };
