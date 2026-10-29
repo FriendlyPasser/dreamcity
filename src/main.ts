@@ -3,7 +3,7 @@ import { City, createDemo, createEmpty, iso, uniso, zoomAt, seeded, roadShape, S
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
 import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, serviceCoverage, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, beginUndo, finishUndo, UNDO_DEPTH, type Edit, type EditResult, type UndoRecord } from './edits';
-import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, safetyLabel, mergePreview, collectProblems, summarizeProblems, explainDemand, type Problem } from './inspect';
+import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, safetyLabel, mergePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
 import type { Snapshot, ToHost } from './simhost';
 import { saveGame, loadGame, AUTO_SLOT, SAFETY_SLOT } from './save';
 import { Vehicles, drawWalker } from './vehicles';
@@ -56,7 +56,7 @@ const ICON={
 };
 const LAYER_ICON:Record<Layer,string>={none:'',traffic:ICON.swap,happiness:ICON.heart,pollution:ICON.cloud,noise:ICON.sound,police:ICON.shield,fire:ICON.flame,school:ICON.book,clinic:ICON.cross,park:ICON.tree};
 // Left info rail: [value id, icon, label, click action — a layer or nothing]. Below it, one compact button per remaining info layer.
-const INFO_RAIL:[string,string,string,string][]=[['jobs',ICON.people,'居民 / 岗位',''],['mood',ICON.heart,'满意度 · 点击看图层','layer:happiness'],['commute',ICON.swap,'平均通勤 · 点击看交通','layer:traffic'],['power',ICON.bolt,'水电 · 需求 / 供给能力','']];
+const INFO_RAIL:[string,string,string,string][]=[['jobs',ICON.people,'居民 / 岗位供给',''],['mood',ICON.heart,'满意度 · 点击看图层','layer:happiness'],['commute',ICON.swap,'平均通勤 · 点击看交通','layer:traffic'],['power',ICON.bolt,'水电 · 需求 / 供给能力','']];
 const RAIL_LAYERS=LAYERS.filter(([k])=>!['none','happiness','traffic'].includes(k));
 const BAD_HIGH=new Set<Layer>(['pollution','noise','traffic']);
 document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
@@ -173,6 +173,7 @@ function updateHud(){
  const L=sim.ledger;$('#ledger').innerHTML=sim.day<30?'<span>第一个月结束后显示账目</span>':`<span>税收</span><b>+${yuan(L.tax)}</b><span>道路维护</span><b>−${yuan(L.roads)}</b><span>公共设施</span><b>−${yuan(L.services)}</b><span>树木养护</span><b>−${yuan(L.trees)}</b>`;
  hudFrame();
  $('#date').textContent=dateLabel(sim.day);$('#jobs').textContent=`${sim.pop}/${sim.jobs}`;
+ {const t=jobsTip(sim.pop,analysis?.traffic.employment);$('#rail-jobs .info-tip').textContent=t;$('#rail-jobs').setAttribute('aria-label',t);}
  const u=analysis?.utility;$('#power').textContent=u?`${kilo(u.demand)}/${kilo(u.capacity)}`:'—';$('#rail-power').classList.toggle('warn',!!u&&u.demand>u.capacity);
  [sim.demand.r,sim.demand.c,sim.demand.i].forEach((v,i)=>{const e=$(`#d${i}`);e.style.width=`${Math.abs(v)*50}%`;e.style.left=v>=0?'50%':`${50-Math.abs(v)*50}%`;e.classList.toggle('neg',v<0);});
  const m=MILESTONES[sim.milestone],next=MILESTONES[sim.milestone+1];
@@ -232,14 +233,14 @@ function paintProblems(){
 // (whose backdrop-filter would clip it) and is placed with position:fixed above the demand box.
 let demandTipFor:HTMLElement|null=null;
 function refreshDemandTips(){
- const k=census(city),tips=[1,2,3].map(z=>explainDemand(z as 1|2|3,k,sim.taxes,sim.happiness,sim.demand));
+ const k=census(city),tips=[1,2,3].map(z=>explainDemand(z as 1|2|3,k,sim.taxes,sim.happiness,sim.demand,sim));
  document.querySelectorAll<HTMLElement>('.demand .bar').forEach((el,i)=>{ el.setAttribute('aria-label', tips[i].title); });
  if(demandTipFor)showDemandTip(demandTipFor);
 }
 function showDemandTip(el:HTMLElement){
  demandTipFor=el;
  const z = Number(el.dataset.z) as 1|2|3;
- const tip = explainDemand(z, census(city), sim.taxes, sim.happiness, sim.demand);
+ const tip = explainDemand(z, census(city), sim.taxes, sim.happiness, sim.demand, sim);
  const box = $('#demand-tip');
  box.hidden = false;
  box.innerHTML = `<b>${tip.title}</b><ul>${tip.lines.map(l=>`<li>${l}</li>`).join('')}</ul>`;
