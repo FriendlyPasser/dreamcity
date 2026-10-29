@@ -1,8 +1,9 @@
 import { Application, Container, Graphics, Sprite, type Texture } from 'pixi.js';
-import { City, createDemo, createEmpty, iso, uniso, zoomAt, seeded, roadShape, SERVICE_KINDS, CHUNK, MAP_SIZE, type Building, type Point, type Zone, type ServiceKind } from './core';
+import { City, createDemo, createEmpty, iso, uniso, zoomAt, seeded, roadShape, SERVICE_KINDS, CHUNK, MAP_SIZE, specs, ZONE_OF, isService, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
-import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, type SimState, type Analysis } from './sim';
+import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, serviceCoverage, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, type Edit, type EditResult } from './edits';
+import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard } from './inspect';
 import type { Snapshot, ToHost } from './simhost';
 import { saveGame, loadGame } from './save';
 import { Vehicles } from './vehicles';
@@ -29,6 +30,7 @@ const ZONE_COLOR=[0,0x6cc497,0x86a5e8,0xf2b84b];
 // Info layers: value read from the analysis, and whether high is good.
 type Layer='none'|'traffic'|'landValue'|'happiness'|'pollution'|'noise'|ServiceKind;
 const LAYERS:[Layer,string][]=[['none','无'],['traffic','交通拥堵'],['landValue','地价'],['happiness','满意度'],['pollution','污染'],['noise','噪音'],...SERVICE_KINDS.map(k=>[k,`${SERVICES[k].label}覆盖`] as [Layer,string])];
+const LAYER_ICON:Record<Layer,string>={none:'○',traffic:'⇄',landValue:'◇',happiness:'♥',pollution:'☁',noise:'♪',utility:'⚡',police:'盾',fire:'火',school:'文',clinic:'十字',park:'♣'};
 const BAD_HIGH=new Set<Layer>(['pollution','noise','traffic']);
 document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <main id="scene" aria-label="等距城市画布"></main>
@@ -47,8 +49,9 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <label class="slider"><span>服务预算</span><input type="range" min="50" max="150" step="10" id="budget"><b id="budget-v"></b></label>
  <div class="ledger" id="ledger"></div></aside>
  <aside id="drawer-layer" class="drawer" hidden aria-label="信息图层"><div class="drawer-title">信息图层 <button type="button" data-close-drawer aria-label="关闭">关闭</button></div>
- <label class="layer"><span>当前图层</span><select id="layer">${LAYERS.map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></label>
- <p style="font-size:var(--fs-min);color:var(--muted);line-height:1.6;margin:0">暖色表示偏高，冷色表示偏低；污染、噪音、拥堵图层上偏高为差。</p></aside>
+ <div class="layer-btns" role="group" aria-label="图层选择">${LAYERS.map(([k,n])=>`<button type="button" data-layer="${k}" aria-pressed="${k==='none'}" title="${n}"><span class="layer-ico">${LAYER_ICON[k]}</span><span>${n}</span></button>`).join('')}</div>
+ <div class="layer-legend" id="layer-legend"><span>低</span><i></i><span>高</span><small id="layer-legend-note">偏高更好</small></div>
+ <p style="font-size:var(--fs-min);color:var(--muted);line-height:1.6;margin:8px 0 0">放置公共设施时会自动打开对应覆盖图层，并预览新增范围。</p></aside>
  <aside id="drawer-settings" class="drawer" hidden aria-label="存档与设置"><div class="drawer-title">存档与设置 <button type="button" data-close-drawer aria-label="关闭">关闭</button></div>
  <div class="row"><button id="save" class="text-button">⇩ 存档</button><button id="load" class="text-button">⇧ 读档</button></div>
  <div class="row"><button id="new" class="text-button">◇ 新城市</button><button id="demo" class="text-button">◈ 示例街区</button></div>
@@ -63,7 +66,10 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <div class="services" id="services" hidden>${SERVICE_KINDS.map(k=>`<button data-service="${k}" title="${SERVICES[k].desc}" aria-pressed="false"><b>${SERVICES[k].label}</b><span>¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月 ¥${SERVICES[k].upkeep}</span></button>`).join('')}</div></section>
  <nav class="toolbar" aria-label="建造工具"><div class="tool-group">${TOOLS.map((k,i)=>`<button data-tool="${k}" class="tool" aria-pressed="false"><span class="tool-icon">${TOOL_INFO[k].icon}</span><span>${TOOL_INFO[k].label}</span><kbd>${i+1}</kbd></button>`).join('')}</div></nav>
  <footer><span><i></i> 慢慢来，城市会长大。</span><div class="zoom-controls"><button id="minus" aria-label="缩小">−</button><span id="zoom">100%</span><button id="plus" aria-label="放大">+</button></div><span class="footer-right">程序绘制 · 每一栋都不一样</span></footer>
- <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。顶栏「图层」可查看地价、污染、噪音、满意度和各设施覆盖。</p><p>「财政」里可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学与诊所、4 层以上的公寓，并获得一笔建设奖励。</p><p>浏览工具拖动画面；其他工具下按住空格、右键或中键拖动。滚轮缩放。数字 1–8 切换工具，P 暂停，G 网格，M 静音，Esc 浏览。每月自动存档。</p><button id="close-help">开始建造</button></dialog>
+ <div id="cost-tag" hidden></div>
+ <aside id="building-card" hidden aria-live="polite"><button type="button" id="card-close" aria-label="关闭">关闭</button><div id="card-body"></div></aside>
+ <dialog id="confirm-dialog"><h2 id="confirm-title">确认</h2><p id="confirm-body"></p><div class="welcome-actions"><button id="confirm-ok" value="ok">确定</button><button id="confirm-cancel" value="cancel">取消</button></div></dialog>
+ <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。顶栏「图层」可查看地价、污染、噪音、满意度和各设施覆盖。</p><p>「财政」里可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学与诊所、4 层以上的公寓，并获得一笔建设奖励。</p><p>浏览工具拖动画面，点击建筑查看详情；其他工具下按住空格、右键或中键拖动。滚轮缩放。数字 1–8 切换工具，P 暂停，G 网格，M 静音，Ctrl+Z 撤销，Esc 浏览。新城市 / 示例 / 读档前会确认并自动存应急档。每月自动存档。</p><button id="close-help">开始建造</button></dialog>
  <dialog id="welcome"><h2>欢迎来到梦城</h2><p>一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。</p><div class="welcome-actions"><button id="start-guided">从一片空地开始 <small>带新手引导</small></button><button id="start-demo">先逛逛银杏街区 <small>已经建好的示例</small></button></div></dialog>`;
 const sound=new Sound();
 const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
@@ -77,7 +83,10 @@ let ground=new Graphics(),lamps=new Graphics();
 const vehicles=new Vehicles(cars),ambience=new Ambience(fx,sky);app.stage.addChild(world,sky);
 const cache=new ArtCache(app);
 let city=createDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,stress=false;
-let serviceKind:ServiceKind='utility',layer:Layer='none',analysis:Analysis|null=null;
+let serviceKind:ServiceKind='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
+let coveragePreview:{kind:ServiceKind;cov:Float32Array}|null=null,selectedId:number|null=null;
+let pointer:{x:number;y:number}={x:0,y:0};
+
 let camera={x:innerWidth*.5,y:innerHeight*.52-city.size*16,zoom:1};
 // by/h: the sprite's resting y and texture height, for the grow-in animation.
 type Shown={sprite:Sprite;flag:Sprite|null;flags:Texture[]|null;lit:Sprite|null;key:string;by:number;h:number};
@@ -112,7 +121,7 @@ worker.onmessage=(e:MessageEvent<Snapshot>)=>{
  if(sim.milestone!==level)refreshUnlocks();
  if(s.analysis)analysis=s.analysis;
  if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}
- mapChanged();applyMs=performance.now()-now;
+ mapChanged();refreshBuildingCard();applyMs=performance.now()-now;
  if(ev.monthEnd)saveGame('auto',snapshot()).catch(()=>{});
 };
 const ease=(t:number)=>t>=1?1:1-(1-t)**3;
@@ -245,8 +254,9 @@ function paintGround(){
   if(on&&(want.dirty||want.key!==key))todo.push(c);
   const show=!on?null:want.key===key||!(alt.key===other&&!alt.dirty)?want:alt;
   for(const v of c.lod)v.g.visible=v.l.visible=v===show;
-  c.info.visible=on&&layer!=='none'&&!!analysis;
-  if(c.info.visible&&(c.infoOf!==analysis||c.infoLayer!==layer)){paintInfo(c);c.infoOf=analysis;c.infoLayer=layer;}
+  c.info.visible=on&&layer!=='none'&&(!!analysis||!!coveragePreview);
+  const previewKey=coveragePreview?coveragePreview.kind+':'+hover?.x+','+hover?.y:'';
+  if(c.info.visible&&(c.infoOf!==analysis||c.infoLayer!==layer||(c as Chunk&{previewKey?:string}).previewKey!==previewKey)){if(analysis||coveragePreview)paintInfo(c);c.infoOf=analysis;c.infoLayer=layer;(c as Chunk&{previewKey?:string}).previewKey=previewKey;}
  }
  todo.sort((p,q)=>Math.hypot(p.cx-mx,p.cy-my)-Math.hypot(q.cx-mx,q.cy-my));
  let k=0;
@@ -288,12 +298,21 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
 }
 // Info layer tint for one chunk, from the latest analysis the worker sent.
 function paintInfo(c:Chunk){
- const g=c.info,a=analysis!,S=city.size;g.clear();
- const m=layer==='traffic'?null:layer in a.coverage?a.coverage[layer as ServiceKind]:a[layer as 'landValue'|'happiness'|'pollution'|'noise'];
+ const g=c.info,S=city.size;g.clear();
+ const a=analysis;
+ const isCov=!!(SERVICE_KINDS as string[]).includes(layer);
+ const base=a&&isCov?a.coverage[layer as ServiceKind]:null;
+ const prev=isCov&&coveragePreview&&coveragePreview.kind===layer?coveragePreview.cov:null;
+ const m=layer==='traffic'?null:isCov?(prev??base):a?a[layer as 'landValue'|'happiness'|'pollution'|'noise']:null;
+ if(!m&&layer!=='traffic')return;
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
   const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3)continue;
-  if(!m){if(city.roads[i])quad(g,x,y,x+1,y+1,ramp(a.traffic.flow[i]/LANE_CAPACITY/1.2,true),.8);}
-  else quad(g,x,y,x+1,y+1,ramp(m[i],BAD_HIGH.has(layer)),.62);
+  if(layer==='traffic'){if(a&&city.roads[i])quad(g,x,y,x+1,y+1,ramp(a.traffic.flow[i]/LANE_CAPACITY/1.2,true),.8);}
+  else{
+   const v=m![i];if(v<=0.02&&!(prev&&base&&prev[i]>base[i]+.08))continue;
+   const neu=!!(prev&&base&&prev[i]>base[i]+.08);
+   quad(g,x,y,x+1,y+1,neu?0x6ec4a0:ramp(v,BAD_HIGH.has(layer)),neu?.75:.62);
+  }
  }
 }
 // Bad → middling → good: rose, butter, mint.
@@ -360,28 +379,58 @@ function hitBuilding(x:number,y:number){const p=screenWorld(x,y);for(let i=order
 // --- Tools -----------------------------------------------------------------
 const roadPlan=(a:Point,b:Point)=>planRoad(city,sim.money,a,b);
 const serviceSpot=(p:Point)=>spotFor(city,sim,serviceKind,p);
+// Undo stack: snapshot before successful map edits; restore via worker load.
+type UndoSnap={city:ReturnType<City['serialize']>;sim:SimState};
+const undoStack:UndoSnap[]=[],UNDOABLE=new Set(['road','zone','clear','erase','tree','service']);
+function undoLast(){
+ if(!undoStack.length){status('没有可撤销的操作。');return;}
+ const snap=undoStack.pop()!;city=City.from(snap.city);sim=structuredClone(snap.sim);analysis=null;coveragePreview=null;born.clear();selectedId=null;hideBuildingCard();
+ for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();
+ loadWorker();resetChunks();cityVersion++;refreshUnlocks();mapChanged();status('已撤销上一步操作。');
+}
 // Apply an edit locally and in the worker, then report it.
-function act(e:Edit){const r=edit(e);if(r.msg)status(r.msg);if(r.sound==='road')sound.road(r.n!);else if(r.sound)sound[r.sound]();return r;}
-function selectService(k:ServiceKind){serviceKind=k;document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const on=b.dataset.service===k;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#tool-hint').textContent=`${SERVICES[k].desc} · 覆盖沿道路 ${SERVICES[k].radius} 格 · ¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月维护 ¥${SERVICES[k].upkeep}`;paintHover();}
+function act(e:Edit){const snap=UNDOABLE.has(e.t)?{city:city.serialize(),sim:structuredClone(sim)}:null;const r=edit(e);if(r.ok&&snap){undoStack.push(snap);if(undoStack.length>30)undoStack.shift();}if(r.msg)status(r.msg);if(r.sound==='road')sound.road(r.n!);else if(r.sound)sound[r.sound]();if(r.ok){hideBuildingCard();selectedId=null;}return r;}
+function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAll<HTMLButtonElement>('[data-layer]').forEach(b=>{const on=b.dataset.layer===next;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
+ const note=$('#layer-legend-note');note.textContent=next==='none'?'':BAD_HIGH.has(next)?'偏高更差':'偏高更好';$('#layer-legend').hidden=next==='none';
+ if(announce&&next!=='none'){const name=LAYERS.find(([k])=>k===next)?.[1]??next;status(`信息图层：${name}`);}
+ // Invalidate chunk info paint cache.
+ for(const c of chunks){c.infoOf=null;}render();
+}
+function selectService(k:ServiceKind){serviceKind=k;document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const on=b.dataset.service===k;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#tool-hint').textContent=`${SERVICES[k].desc} · 覆盖沿道路 ${SERVICES[k].radius} 格 · ¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月维护 ¥${SERVICES[k].upkeep}`;if(tool==='service'){setLayer(k);updateServicePreview();}paintHover();}
 document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>b.onclick=()=>{sound.click();selectService(b.dataset.service as ServiceKind);if(tool!=='service')selectTool('service');});
-$<HTMLSelectElement>('#layer').onchange=e=>{layer=(e.target as HTMLSelectElement).value as Layer;render();};
+document.querySelectorAll<HTMLButtonElement>('[data-layer]').forEach(b=>b.onclick=()=>{sound.click();coveragePreview=null;setLayer(b.dataset.layer as Layer,true);});
 document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=()=>{edit({t:'taxes',taxes:{...sim.taxes,[i.dataset.tax as 'r'|'c'|'i']:Number(i.value)}});updateHud();});
 $<HTMLInputElement>('#budget').oninput=e=>{edit({t:'budget',budget:Number((e.target as HTMLInputElement).value)/100});updateHud();};
 let drag:{start:Point;end:Point}|null=null,picked:Building|undefined;
-function paintHover(){overlay.clear();overlay.alpha=1;if(!hover)return;
+function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag');if(!tag){el.hidden=true;return;}el.hidden=false;el.textContent=tag.text;el.classList.toggle('bad',tag.bad);el.style.left=`${pointer.x+18}px`;el.style.top=`${pointer.y+18}px`;}
+function updateServicePreview(){if(tool!=='service'||!hover){coveragePreview=null;return;}
+ const reach=Math.round(SERVICES[serviceKind].radius*Math.sqrt(sim.budget));
+ coveragePreview={kind:serviceKind,cov:serviceCoverage(city,serviceKind,reach,[{x:hover.x,y:hover.y,w:2,d:2}])};
+ for(const c of chunks){c.infoOf=null;}
+}
+function paintHover(){overlay.clear();overlay.alpha=1;let tag:{text:string;bad:boolean}|null=null;
+ if(!hover){showCostTag(null);if(tool==='service'){coveragePreview=null;}return;}
  const tile=(x:number,y:number,c:number,a=.5)=>{const pts=[iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];overlay.poly(pts.flatMap(t=>[t.x,t.y])).fill({color:c,alpha:a}).stroke({color:INK,width:1,alpha:.35});};
- if(tool==='road'){const plan=drag?roadPlan(drag.start,drag.end):roadPlan(hover,hover);for(const p of plan.path)tile(p.x,p.y,plan.blocked||plan.cost>sim.money?0xdf9696:0x9e98d6,.55);return;}
+ if(tool==='road'){const a=drag?drag.start:hover,b=drag?drag.end:hover,plan=roadPlan(a,b);tag=roadCostTag(city,sim.money,a,b);for(const p of plan.path)tile(p.x,p.y,plan.blocked||plan.cost>sim.money?0xdf9696:0x9e98d6,.55);showCostTag(tag);return;}
  const z=ZONE_TOOL[tool];
  if(z||tool==='erase'){
-  if(tool==='erase'&&!drag&&picked){const b=picked;for(let y=b.y;y<b.y+b.d;y++)for(let x=b.x;x<b.x+b.w;x++)tile(x,y,0xe5a6a2,.6);return;}
-  const r=drag?rect(clampCell(drag.start),clampCell(drag.end)):rect(hover,hover);
-  for(let y=r.y0;y<=r.y1;y++)for(let x=r.x0;x<=r.x1;x++)tile(x,y,z?ZONE_COLOR[z]:0xe5a6a2,.45);return;
+  if(tool==='erase'&&!drag&&picked){const b=picked;tag=eraseCostTag(city,hover,hover,b);for(let y=b.y;y<b.y+b.d;y++)for(let x=b.x;x<b.x+b.w;x++)tile(x,y,0xe5a6a2,.6);showCostTag(tag);return;}
+  const a=drag?clampCell(drag.start):hover,b=drag?clampCell(drag.end):hover,r=rect(a,b);
+  tag=z?zoneCostTag(city,a,b,z):eraseCostTag(city,a,b);
+  for(let y=r.y0;y<=r.y1;y++)for(let x=r.x0;x<=r.x1;x++)tile(x,y,z?ZONE_COLOR[z]:0xe5a6a2,.45);showCostTag(tag);return;
  }
- if(tool==='service'){const ok=serviceSpot(hover).ok;for(let y=hover.y;y<hover.y+2;y++)for(let x=hover.x;x<hover.x+2;x++)tile(x,y,ok?0x82b5a1:0xdf9696,.55);return;}
- if(tool==='tree'){const ok=city.canPlace(hover.x,hover.y,1,1);tile(hover.x,hover.y,ok?0x82b5a1:0xdf9696,.55);}
+ if(tool==='service'){const ok=serviceSpot(hover).ok;tag=serviceCostTag(city,sim,serviceKind,hover);for(let y=hover.y;y<hover.y+2;y++)for(let x=hover.x;x<hover.x+2;x++)tile(x,y,ok?0x82b5a1:0xdf9696,.55);updateServicePreview();showCostTag(tag);paintGround();return;}
+ if(tool==='tree'){const ok=city.canPlace(hover.x,hover.y,1,1);tag=treeCostTag(city,sim.money,hover);tile(hover.x,hover.y,ok?0x82b5a1:0xdf9696,.55);showCostTag(tag);return;}
+ showCostTag(null);
 }
-function selectTool(t:Tool){tool=t;document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>{const active=b.dataset.tool===t;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
- $('#tool-name').textContent=TOOL_INFO[t].label;$('#tool-hint').textContent=TOOL_INFO[t].hint;$('#services').hidden=t!=='service';if(t==='service')selectService(serviceKind);app.canvas.style.cursor=t==='select'?'grab':'crosshair';drag=null;paintHover();}
+function selectTool(t:Tool){
+ if(tool==='service'&&t!=='service'){coveragePreview=null;setLayer(layerBeforeService);}
+ if(t==='service'&&tool!=='service')layerBeforeService=layer;
+ tool=t;document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>{const active=b.dataset.tool===t;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
+ $('#tool-name').textContent=TOOL_INFO[t].label;$('#tool-hint').textContent=TOOL_INFO[t].hint;$('#services').hidden=t!=='service';
+ if(t==='service')selectService(serviceKind);else if(t!=='select')hideBuildingCard();
+ app.canvas.style.cursor=t==='select'?'grab':'crosshair';drag=null;paintHover();
+}
 document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>b.onclick=()=>{sound.tool();selectTool(b.dataset.tool as Tool);});
 // After any change to the mirrored city: repaint dirty ground chunks and rebuild the draw list.
 function mapChanged(){cityVersion++;markChanges();render();}
@@ -390,17 +439,22 @@ let down:{x:number;y:number;cx:number;cy:number;pan:boolean}|null=null,space=fal
 app.canvas.addEventListener('contextmenu',e=>e.preventDefault());
 app.canvas.addEventListener('pointerdown',e=>{if(e.button>2)return;const pan=space||e.button!==0||tool==='select';down={x:e.clientX,y:e.clientY,cx:camera.x,cy:camera.y,pan};moved=false;app.canvas.setPointerCapture(e.pointerId);
  if(!pan&&(tool==='road'||tool==='erase'||ZONE_TOOL[tool])){const c=cell(e.clientX,e.clientY);drag={start:c,end:c};paintHover();}});
-app.canvas.addEventListener('pointermove',e=>{if(down){const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>5)moved=true;if(down.pan){camera.x=down.cx+dx;camera.y=down.cy+dy;render();}}
+function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;}
+function showBuildingCard(b:Building){selectedId=b.id;const r=inspectBuilding(city,sim,analysis,b);$('#card-body').innerHTML=formatBuildingCard(r);$('#building-card').hidden=false;}
+function refreshBuildingCard(){if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}showBuildingCard(b);}
+$('#card-close').onclick=()=>hideBuildingCard();
+app.canvas.addEventListener('pointermove',e=>{pointer={x:e.clientX,y:e.clientY};if(down){const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>5)moved=true;if(down.pan){camera.x=down.cx+dx;camera.y=down.cy+dy;render();}}
  hover=cell(e.clientX,e.clientY);if(drag)drag.end=hover;picked=tool==='erase'?hitBuilding(e.clientX,e.clientY):undefined;paintHover();});
-app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan;down=null;if(pan)return;
+app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan;down=null;
+ if(pan){if(tool==='select'&&!moved){const b=hitBuilding(e.clientX,e.clientY);if(b)showBuildingCard(b);else hideBuildingCard();}return;}
  const c=cell(e.clientX,e.clientY),d=drag;drag=null;
  if(tool==='road'&&d)act({t:'road',a:clampCell(d.start),b:clampCell(c)});
  else if(ZONE_TOOL[tool]&&d)act({t:'zone',a:d.start,b:c,z:ZONE_TOOL[tool]!});
  else if(tool==='erase'&&d){const b=!moved?hitBuilding(e.clientX,e.clientY):undefined;act(b?{t:'erase',id:b.id}:{t:'clear',a:d.start,b:c});}
  else if(tool==='tree'&&!moved)act({t:'tree',p:c});
  else if(tool==='service'&&!moved)act({t:'service',kind:serviceKind,p:c});
- changed();});
-app.canvas.addEventListener('pointercancel',()=>{down=null;drag=null;});app.canvas.addEventListener('pointerleave',()=>{if(!down){hover=null;paintHover();}});
+ changed();showCostTag(null);});
+app.canvas.addEventListener('pointercancel',()=>{down=null;drag=null;showCostTag(null);});app.canvas.addEventListener('pointerleave',()=>{if(!down){hover=null;paintHover();showCostTag(null);}});
 function zoom(value:number,x=innerWidth/2,y=innerHeight/2){camera=zoomAt(camera,{x,y},Math.max(.3,Math.min(2.5,value)));render();}
 app.canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(camera.zoom*Math.exp(-e.deltaY*.0012),e.clientX,e.clientY);},{passive:false});
 function toggleGrid(){grid=!grid;const b=$('#grid');b.textContent=grid?'▦ 隐藏网格':'▦ 网格';b.setAttribute('aria-pressed',String(grid));paintGround();}
@@ -410,17 +464,28 @@ $('#reset').onclick=home;
 $('#minus').onclick=()=>zoom(camera.zoom/1.2);$('#plus').onclick=()=>zoom(camera.zoom*1.2);
 function setSpeed(s:number){speed=s;post({type:'speed',speed:s});updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const on=Number(b.dataset.speed)===s;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>setSpeed(Number(b.dataset.speed)));
-function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;born.clear();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();season=seasonOf(sim.day);
+function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;coveragePreview=null;undoStack.length=0;born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();season=seasonOf(sim.day);
  loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();}
 $('#stress').onclick=()=>{stress=!stress;const c=createDemo(stress);replaceCity(c,freshSim(c));$('#stress').textContent=stress?'返回示例街区':'载入密集测试城';status(stress?'已载入密集测试城：256×256，模拟照常在后台线程运行。':'已返回银杏街区示例。');};
 function newCity(guided:boolean){const c=createEmpty(),s=freshSim(c);s.tutorial=guided?0:-1;replaceCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status('一片新的土地。先在大道边建一座水电站，再拖出第一条街吧。');}
-$('#new').onclick=()=>newCity(true);
+const snapshot=()=>({city:city.serialize(),sim:{...sim,demand:{...sim.demand}},savedAt:Date.now()});
+const confirmDlg=$<HTMLDialogElement>('#confirm-dialog');
+let confirmResolve:((ok:boolean)=>void)|null=null;
+function askConfirm(title:string,body:string){return new Promise<boolean>(resolve=>{confirmResolve=resolve;$('#confirm-title').textContent=title;$('#confirm-body').textContent=body;confirmDlg.showModal();});}
+$('#confirm-ok').onclick=()=>{confirmDlg.close();confirmResolve?.(true);confirmResolve=null;};
+$('#confirm-cancel').onclick=()=>{confirmDlg.close();confirmResolve?.(false);confirmResolve=null;};
+confirmDlg.addEventListener('cancel',()=>{confirmResolve?.(false);confirmResolve=null;});
+async function confirmReplace(title:string,body:string){
+ try{await saveGame('safety',snapshot());}catch{/* ignore */}
+ closeDrawers();
+ return askConfirm(title,body+'（已自动存一份到应急档。）');
+}
+$('#new').onclick=async()=>{if(await confirmReplace('开始新城市？','当前进度会被替换。'))newCity(true);};
 $('#guide-skip').onclick=()=>{edit({t:'tutorial',step:-1});updateGuide();status('已跳过引导。随时可以在顶栏「设置」里重新打开。');};
 $('#guide-again').onclick=()=>{if(sim.tutorial>=0)return;edit({t:'tutorial',step:0});updateGuide();status('新手引导已打开，已完成的步骤会自动跳过。');};
-$('#demo').onclick=()=>{const c=createDemo();replaceCity(c,freshSim(c));status('已返回银杏街区示例。');};
-const snapshot=()=>({city:city.serialize(),sim:{...sim,demand:{...sim.demand}},savedAt:Date.now()});
+$('#demo').onclick=async()=>{if(await confirmReplace('载入示例街区？','当前进度会被替换。')){const c=createDemo();replaceCity(c,freshSim(c));status('已返回银杏街区示例。');}};
 $('#save').onclick=async()=>{try{await saveGame('slot1',snapshot());status(`已存档：${dateLabel(sim.day)}。`);}catch{status('存档失败：浏览器不允许写入本地存储。');}};
-$('#load').onclick=async()=>{try{const g=(await loadGame('slot1'))??(await loadGame('auto'));if(!g)return status('还没有存档。');replaceCity(City.from(g.city,MAP_SIZE),upgradeState(g.sim));status(`已读档：${dateLabel(g.sim.day)}。`);}catch{status('读档失败。');}};
+$('#load').onclick=async()=>{try{const g=(await loadGame('slot1'))??(await loadGame('auto'))??(await loadGame('safety'));if(!g)return status('还没有存档。');if(!(await confirmReplace('读取存档？','当前进度会被替换。')))return;replaceCity(City.from(g.city,MAP_SIZE),upgradeState(g.sim));status(`已读档：${dateLabel(g.sim.day)}。`);}catch{status('读档失败。');}};
 // Top-bar drawers: finance / layer / settings. One open at a time.
 const DRAWER_BTNS:Record<string,string>={finance:'btn-finance',layer:'btn-layer',settings:'btn-settings'};
 function closeDrawers(){for(const id of Object.keys(DRAWER_BTNS)){const d=$(`#drawer-${id}`);d.hidden=true;const b=$(`#${DRAWER_BTNS[id]}`);b.setAttribute('aria-pressed','false');}}
@@ -446,7 +511,7 @@ function toggleSound(){sound.start();sound.setMuted(!sound.muted);const b=$('#so
 $('#sound').onclick=toggleSound;$('#sound').classList.toggle('muted',sound.muted);$('#sound').setAttribute('aria-pressed',String(!sound.muted));
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?'☀ 一直白天':'☾ 昼夜交替';b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
-window.addEventListener('keydown',e=>{if(dialog.open||welcome.open)return;if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.key.toLowerCase()==='m')toggleSound();if(e.code==='Space'){space=true;e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:1);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
+window.addEventListener('keydown',e=>{if(dialog.open||welcome.open||confirmDlg.open)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.key.toLowerCase()==='m')toggleSound();if(e.code==='Space'){space=true;e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:1);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
 window.addEventListener('keyup',e=>{if(e.code==='Space')space=false;});window.addEventListener('blur',()=>{space=false;down=null;drag=null;});
 let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;render();});
 // The simulation clock lives in the worker; each frame only animates, interpolates and reports.
@@ -478,8 +543,8 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq},
  season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
- setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},
+ setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},undo:undoLast,undoDepth:()=>undoStack.length,
  // Centre the camera on a tile at a zoom (benchmarks).
  look:(x:number,y:number,zoom:number)=>{const p=iso(x,y);camera={x:innerWidth/2-p.x*zoom,y:innerHeight/2-p.y*zoom,zoom};render();}})});
-loadWorker();resetChunks();setSpeed(1);refreshUnlocks();home();selectTool('select');
+loadWorker();resetChunks();setSpeed(1);refreshUnlocks();home();selectTool('select');setLayer('none');
 if(!localStorage.getItem('dreamcity.welcomed'))welcome.showModal();
