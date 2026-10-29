@@ -18,9 +18,11 @@ export class Vehicles {
  private cumulative: number[] = [];
  private seed = 1;
  private taken = new Set<number>();
+ // Walkers this frame, back to front. They are tall, so main.ts sorts them in among the buildings instead of drawing them flat with the cars.
+ walkers: { x: number; y: number; color: number; walked: number }[] = [];
  constructor(private g: Graphics) {}
  get count() { return this.movers.length; }
- clear() { this.movers = []; this.taken.clear(); this.g.clear(); }
+ clear() { this.movers = []; this.walkers = []; this.taken.clear(); this.g.clear(); }
  private rand() { this.seed = Math.imul(1664525, this.seed)+1013904223|0; return (this.seed>>>0)/4294967296; }
  private pickTrip(trips: Trip[]) {
   const total = this.cumulative[this.cumulative.length-1], r = this.rand()*total;
@@ -77,7 +79,8 @@ export class Vehicles {
    const x = ax+.5+dx*f-dy*off, y = ay+.5+dy*f+dx*off;
    return { m, x, y, alongX: dx!==0 };
   }).sort((p, q) => p.x+p.y-(q.x+q.y));
-  for (const p of placed) p.m.walker ? walker(g, p.x, p.y, p.m.color, p.m.pos) : car(g, p.x, p.y, p.alongX, p.m.color);
+  this.walkers = [];
+  for (const p of placed) p.m.walker ? this.walkers.push({ x: p.x, y: p.y, color: p.m.color, walked: p.m.pos }) : car(g, p.x, p.y, p.alongX, p.m.color);
  }
 }
 function car(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {
@@ -94,7 +97,7 @@ function car(g: Graphics, cx: number, cy: number, alongX: boolean, color: number
  box(cx-ix, cy-iy, cx+ix, cy+iy, 6, 10, { top: f.top, left: 0xcfe3f7, right: 0xb4c8ee });
 }
 // Legs swing with distance walked; the body bobs a little at each step.
-function walker(g: Graphics, x: number, y: number, shirt: number, walked: number) {
+export function drawWalker(g: Graphics, x: number, y: number, shirt: number, walked: number) {
  const p = iso(x, y), swing = Math.sin(walked*22)*1.6;
  g.ellipse(p.x+1.5, p.y, 3, 1.3).fill({ color: 0x7a6258, alpha: .18 });
  g.roundRect(p.x-1.6+swing*.5, p.y-7, 1.6, 7, .8).fill(0x6e5e66); g.roundRect(p.x-swing*.5, p.y-7, 1.6, 7, .8).fill(0x6e5e66);
