@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { City, createDemo, createEmpty, emptyRoads, MAP_SIZE, CHUNK } from '../src/core';
+import { newState, step, DAY_MS } from '../src/sim';
+import { applyEdit, type Edit } from '../src/edits';
+import { SimHost, type Snapshot } from '../src/simhost';
+import { counts, TUTORIAL } from '../src/progress';
+test('new maps are 256×256 and split evenly into 32×32 chunks', () => {
+ const c = createEmpty();
+ assert.equal(MAP_SIZE, 256); assert.equal(c.size, 256); assert.equal(c.roads.length, 256*256); assert.equal(c.size%CHUNK, 0);
+ assert.equal(counts(c).roads, emptyRoads(256));
+ assert.equal(emptyRoads(128), 196, 'the 128 map keeps its original avenue');
+ assert.equal(TUTORIAL[1].done(counts(c), { pop: 0, milestone: 0 }), false);
+});
+test('the 256 demo is the 128 demo moved to the centre', () => {
+ const small = createDemo(false, 128), big = createDemo();
+ assert.equal(big.buildings.size, small.buildings.size);
+ for (const b of small.buildings.values()) { const m = big.buildings.get(b.id)!; assert.deepEqual({ ...m, x: m.x-64, y: m.y-64 }, b); }
+ for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) assert.equal(big.roads[(y+64)*256+x+64], small.roads[y*128+x]);
+ assert.ok(createDemo(true).buildings.size > 8000, 'the stress city fills the larger map');
+});
+test('a 128×128 save opens centred in a 256×256 map; new saves keep their size', () => {
+ const old = createDemo(false, 128), data = old.serialize(); delete data.size;
+ const c = City.from(structuredClone(data), 256);
+ assert.equal(c.size, 256); assert.equal(c.buildings.size, old.buildings.size);
+ for (const b of old.buildings.values()) assert.equal(c.at(b.x+64, b.y+64)?.id, b.id);
+ assert.equal(c.roads[(60+64)*256+(58+64)], old.roads[60*128+58]);
+ const again = City.from(structuredClone(c.serialize()));
+ assert.equal(again.size, 256); assert.deepEqual([...again.buildings.values()], [...c.buildings.values()]);
+});
+function hostWith(city: City, seed = 3) {
+ const snaps: Snapshot[] = []; let clock = 0;
+ const host = new SimHost(s => snaps.push(s), () => clock++);
+ host.handle({ type: 'load', seq: 1, city: city.serialize(), sim: newState(seed) });
+ return { host, snaps };
+}
+function zoned() {
+ const c = createEmpty(128);
+ for (let x = 40; x < 100; x++) { for (const y of [60, 61, 62]) c.zones[y*128+x] = 1; for (const y of [65, 66, 67]) c.zones[y*128+x] = x < 70 ? 3 : 2; }
+ c.place('utility', 34, 61); return c;
+}
+test('the worker host steps on a fixed tick: one day per DAY_MS, never more than one per tick, none when paused', () => {
+ const { host, snaps } = hostWith(zoned());
+ host.tick(0); assert.equal(snaps.length, 1, 'publishes an analysis after loading'); assert.ok(snaps[0].analysis);
+ for (let i = 0; i < 49; i++) host.tick(10); assert.equal(host.sim.day, 0);
+ host.tick(10); assert.equal(host.sim.day, 1); assert.equal(snaps.at(-1)!.events.days, 1);
+ host.tick(5000); assert.equal(host.sim.day, 2, 'a long stall does not burst through many days');
+ host.handle({ type: 'speed', speed: 0 }); for (let i = 0; i < 100; i++) host.tick(100); assert.equal(host.sim.day, 2, 'pausing drops banked time');
+ host.handle({ type: 'speed', speed: 3 }); host.tick(DAY_MS[3]); assert.equal(host.sim.day, 3);
+});
+test('worker days replay exactly like stepping on the main thread', () => {
+ const direct = zoned(), s = newState(3); for (let i = 0; i < 200; i++) step(direct, s);
+ const { host, snaps } = hostWith(zoned()); for (let i = 0; i < 200; i++) host.tick(DAY_MS[1]);
+ const last = snaps.at(-1)!;
+ assert.equal(last.sim.day, 200); assert.equal(last.sim.rng, s.rng); assert.equal(last.sim.pop, s.pop); assert.equal(last.sim.money, s.money);
+ assert.deepEqual(last.buildings, [...direct.buildings.values()]);
+});
+test('edits predicted on the main thread match the worker once acknowledged', () => {
+ const mirror = zoned(), sim = newState(3), { host, snaps } = hostWith(mirror);
+ host.tick(0);
+ const edits: Edit[] = [
+  { t: 'road', a: { x: 50, y: 63 }, b: { x: 50, y: 50 } }, { t: 'zone', a: { x: 51, y: 50 }, b: { x: 53, y: 58 }, z: 1 },
+  { t: 'service', kind: 'park', p: { x: 47, y: 55 } }, { t: 'tree', p: { x: 47, y: 52 } }, { t: 'clear', a: { x: 90, y: 60 }, b: { x: 95, y: 62 } },
+  { t: 'taxes', taxes: { r: 12, c: 9, i: 7 } }, { t: 'road', a: { x: 0, y: 0 }, b: { x: 127, y: 127 } },
+ ];
+ let seq = 1;
+ for (const e of edits) { applyEdit(mirror, sim, e); host.handle({ type: 'edit', seq: ++seq, edit: e }); }
+ host.tick(0);
+ const ack = snaps.at(-1)!;
+ assert.equal(ack.seq, seq);
+ assert.deepEqual(ack.roads, mirror.roads); assert.deepEqual(ack.zones, mirror.zones);
+ assert.deepEqual(ack.buildings, [...mirror.buildings.values()]); assert.equal(ack.sim.money, sim.money); assert.deepEqual(ack.sim.taxes, sim.taxes);
+ assert.ok(sim.money < newState().money, 'edits were charged');
+});
+test('snapshots carry transferable analysis buffers and are detached from the host state', () => {
+ const transfers: ArrayBuffer[][] = []; let clock = 0;
+ const host = new SimHost((s, t) => transfers.push(t), () => clock++);
+ host.handle({ type: 'load', seq: 1, city: zoned().serialize(), sim: newState(3) }); host.tick(0);
+ assert.equal(transfers[0].length, 2+7+6, 'roads, zones, seven analysis maps and six coverage maps');
+ assert.equal(new Set(transfers[0]).size, transfers[0].length, 'no buffer listed twice');
+});

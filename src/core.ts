@@ -1,4 +1,5 @@
-export const TILE_W = 64, TILE_H = 32, MAP_SIZE = 128;
+// MAP_SIZE is the default for new maps; older saves were 128×128 (LEGACY_SIZE).
+export const TILE_W = 64, TILE_H = 32, MAP_SIZE = 256, LEGACY_SIZE = 128, CHUNK = 32;
 export type Point = { x: number; y: number };
 export const iso = (x: number, y: number, z = 0): Point => ({ x: (x-y)*32, y: (x+y)*16-z });
 export const uniso = (x: number, y: number): Point => ({ x: x/64+y/32, y: y/32-x/64 });
@@ -23,14 +24,13 @@ export const SERVICE_COLOR: Record<ServiceKind, number> = { utility:4, police:2,
 export function seeded(seed:number) { return () => { seed = Math.imul(1664525,seed)+1013904223|0; return (seed>>>0)/4294967296; }; }
 // Preset streets are two lanes wide on a 9-tile rhythm.
 export const roadLine = (v:number) => v%9===4||v%9===5;
-export type CityData = { version: 1; roads: Uint8Array; zones: Uint8Array; buildings: Building[]; nextId: number };
+// size is missing on saves made before M5 (always 128).
+export type CityData = { version: 1; size?: number; roads: Uint8Array; zones: Uint8Array; buildings: Building[]; nextId: number };
 export class City {
- readonly size = MAP_SIZE;
- readonly cells = new Int32Array(MAP_SIZE*MAP_SIZE);
- readonly roads = new Uint8Array(MAP_SIZE*MAP_SIZE);
- readonly zones = new Uint8Array(MAP_SIZE*MAP_SIZE);
+ readonly cells: Int32Array; readonly roads: Uint8Array; readonly zones: Uint8Array;
  readonly buildings = new Map<number,Building>();
- private nextId=1;
+ nextId=1;
+ constructor(readonly size=MAP_SIZE){const N=size*size;this.cells=new Int32Array(N);this.roads=new Uint8Array(N);this.zones=new Uint8Array(N);}
  inside(x:number,y:number){return x>=0&&y>=0&&x<this.size&&y<this.size;}
  road(x:number,y:number){return this.inside(x,y)&&this.roads[y*this.size+x]===1;}
  canPlace(x:number,y:number,w:number,d:number) {
@@ -50,11 +50,18 @@ export class City {
   this.buildings.delete(id);return b;
  }
  at(x:number,y:number) { return this.inside(x,y)?this.buildings.get(this.cells[y*this.size+x]):undefined; }
- serialize():CityData { return {version:1,roads:this.roads.slice(),zones:this.zones.slice(),buildings:[...this.buildings.values()].map(b=>({...b})),nextId:this.nextId}; }
- static from(data:CityData) {
-  const c=new City();c.roads.set(data.roads);c.zones.set(data.zones);
-  for(const b of data.buildings){c.buildings.set(b.id,{...b});for(let j=b.y;j<b.y+b.d;j++)for(let i=b.x;i<b.x+b.w;i++)c.cells[j*c.size+i]=b.id;}
-  c.nextId=data.nextId;return c;
+ serialize():CityData { return {version:1,size:this.size,roads:this.roads.slice(),zones:this.zones.slice(),buildings:[...this.buildings.values()].map(b=>({...b})),nextId:this.nextId}; }
+ // Replace all buildings (e.g. with a simulation snapshot) and rebuild the occupancy grid.
+ setBuildings(list:Building[],nextId:number) {
+  this.buildings.clear();this.cells.fill(0);
+  for(const b of list){this.buildings.set(b.id,b);for(let j=b.y;j<b.y+b.d;j++)for(let i=b.x;i<b.x+b.w;i++)this.cells[j*this.size+i]=b.id;}
+  this.nextId=nextId;
+ }
+ // A smaller map (an old 128×128 save) is centred inside a map of at least minSize.
+ static from(data:CityData,minSize=0) {
+  const from=data.size??LEGACY_SIZE,size=Math.max(from,minSize),o=(size-from)>>1,c=new City(size);
+  for(let y=0;y<from;y++){c.roads.set(data.roads.subarray(y*from,(y+1)*from),(y+o)*size+o);c.zones.set(data.zones.subarray(y*from,(y+1)*from),(y+o)*size+o);}
+  c.setBuildings(data.buildings.map(b=>({...b,x:b.x+o,y:b.y+o})),data.nextId);return c;
  }
 }
 // L-shaped road path: along x first, then along y.
@@ -70,28 +77,31 @@ export function roadShape(c:City,x:number,y:number) {
  const alongX=run(1,0)>=3,alongY=run(0,1)>=3;
  return {alongX,alongY,cross:alongX&&alongY};
 }
-export function createDemo(dense=false) {
- const city=new City(),rand=seeded(42);
- const lo=dense?2:54,hi=dense?126:74;
- for(let y=lo;y<hi;y++)for(let x=lo;x<hi;x++)if(roadLine(x)||roadLine(y))city.roads[y*128+x]=1;
+// The demo district sits in the middle of the map (o shifts the original 128-map layout); the stress city fills the whole map.
+export function createDemo(dense=false,size=MAP_SIZE) {
+ const city=new City(size),rand=seeded(42),o=dense?0:(size-LEGACY_SIZE)>>1,n=size;
+ const lo=dense?2:54+o,hi=dense?size-2:74+o;
+ for(let y=lo;y<hi;y++)for(let x=lo;x<hi;x++)if(roadLine(x-o)||roadLine(y-o))city.roads[y*n+x]=1;
  // Public services sit on block corners so they always front a road.
- const civic:[ServiceKind,number,number][]=dense?[]:[['utility',56,56],['police',60,60],['school',65,60],['fire',69,60],['park',65,65],['clinic',60,69]];
+ const civic:[ServiceKind,number,number][]=dense?[]:([['utility',56,56],['police',60,60],['school',65,60],['fire',69,60],['park',65,65],['clinic',60,69]] as [ServiceKind,number,number][]).map(([k,x,y])=>[k,x+o,y+o]);
  if(dense)for(let by=6,j=0;by<hi;by+=9,j++)for(let bx=6,i=0;bx<hi;bx+=9,i++)if(bx>=lo&&by>=lo&&(i+j)%3===0)civic.push([SERVICE_KINDS[(i*7+j*3)%6],bx,by]);
  for(const [k,x,y] of civic)city.place(k,x,y,SERVICE_COLOR[k]);
  for(let y=lo;y<hi-1;y+=2)for(let x=lo;x<hi-1;x+=2){
   if(rand()<.14)continue;
   const r=rand(),kind:Kind=r<.18?'tree':r<.35?'shop':r<.52?'tower':'home';
   const b=city.place(kind,x,y,Math.floor(rand()*5),Math.floor(rand()*3));
-  if(b&&kind!=='tree')for(let j=y;j<y+b.d;j++)for(let i=x;i<x+b.w;i++)city.zones[j*128+i]=ZONE_OF[kind];
+  if(b&&kind!=='tree')for(let j=y;j<y+b.d;j++)for(let i=x;i<x+b.w;i++)city.zones[j*n+i]=ZONE_OF[kind];
  }
  // Street-side trees fill remaining small pockets.
  for(let y=lo;y<hi;y++)for(let x=lo;x<hi;x++)if(rand()<.32)city.place('tree',x,y,rand()<.35?1:3);
  return city;
 }
-// A fresh map: a two-lane avenue running in from the map edge, ready for zoning.
-export function createEmpty() {
- const city=new City();
- for(let x=30;x<128;x++)for(const y of [63,64])city.roads[y*128+x]=1;
+// A fresh map: a two-lane avenue running from just west of the centre to the east edge, ready for zoning.
+export const avenueStart=(size:number)=>size/2-34;
+export const emptyRoads=(size:number)=>2*(size-avenueStart(size));
+export function createEmpty(size=MAP_SIZE) {
+ const city=new City(size),c=size/2;
+ for(let x=avenueStart(size);x<size;x++)for(const y of [c-1,c])city.roads[y*size+x]=1;
  return city;
 }
 export function zoomAt(camera:{x:number;y:number;zoom:number}, point:Point, zoom:number) {

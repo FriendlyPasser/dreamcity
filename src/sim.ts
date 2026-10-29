@@ -11,6 +11,8 @@ export type SimState = {
  // milestone: index into MILESTONES; tutorial: current tutorial step, -1 when off.
  milestone: number; tutorial: number;
 };
+// DAY_MS: real milliseconds per simulated day at each speed (pause, 1×, 2×, 3×).
+export const DAY_MS = [Infinity, 500, 250, 120];
 export const ROAD_COST = 20, TREE_COST = 30, START_MONEY = 20000, ROAD_REACH = 3, BASE_TAX = 9;
 export const MAX_FLOORS: Record<Zone, number> = { 0: 0, 1: 5, 2: 3, 3: 2 };
 export const SERVICES: Record<ServiceKind, { label: string; cost: number; upkeep: number; radius: number; desc: string }> = {

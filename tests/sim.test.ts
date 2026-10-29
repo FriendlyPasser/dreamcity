@@ -4,7 +4,7 @@ import { City, createEmpty, createDemo, lPath, roadShape, isService } from '../s
 import { newState, upgradeState, step, computeDemand, roadDistance, serviceCoverage, analyze, START_MONEY } from '../src/sim';
 // Empty map with residential and industrial strips flanking the avenue (rows 63–64).
 function zonedCity() {
- const c = createEmpty();
+ const c = createEmpty(128);
  for (let x = 40; x < 100; x++) { for (const y of [60, 61, 62]) c.zones[y*128+x] = 1; for (const y of [65, 66, 67]) c.zones[y*128+x] = x < 70 ? 3 : 2; }
  c.place('utility', 34, 61);
  return c;
@@ -14,7 +14,7 @@ test('L-shaped road path runs along x then y and handles single tiles', () => {
  assert.deepEqual(lPath({x:5,y:5},{x:5,y:5}), [{x:5,y:5}]);
 });
 test('road shape tells lanes, crossings and straight segments apart', () => {
- const c = new City();
+ const c = new City(128);
  for (let x = 0; x < 10; x++) for (const y of [4, 5]) c.roads[y*128+x] = 1; // two-lane avenue
  for (let y = 0; y < 10; y++) c.roads[y*128+7] = 1; // single-lane cross street
  assert.deepEqual(roadShape(c, 2, 4), { alongX: true, alongY: false, cross: false });
@@ -23,7 +23,7 @@ test('road shape tells lanes, crossings and straight segments apart', () => {
  assert.deepEqual(roadShape(c, 7, 1), { alongX: false, alongY: true, cross: false });
 });
 test('road distance is capped grid distance from any road tile', () => {
- const d = roadDistance(createEmpty());
+ const d = roadDistance(createEmpty(128));
  assert.equal(d[63*128+50], 0); assert.equal(d[61*128+50], 2); assert.equal(d[50*128+50], 4);
 });
 test('zoned land near roads grows into a city deterministically', () => {
@@ -36,7 +36,7 @@ test('zoned land near roads grows into a city deterministically', () => {
  for (const v of a.c.buildings.values()) if (!isService(v.kind)) for (let y = v.y; y < v.y+v.d; y++) for (let x = v.x; x < v.x+v.w; x++) { assert.equal(a.c.roads[y*128+x], 0); assert.ok(a.c.zones[y*128+x] > 0); }
 });
 test('nothing grows outside zones or beyond road reach', () => {
- const c = createEmpty(), s = newState(1);
+ const c = createEmpty(128), s = newState(1);
  for (let x = 40; x < 60; x++) c.zones[40*128+x] = 1; // 23 tiles from the avenue
  for (let i = 0; i < 120; i++) step(c, s);
  assert.equal(c.buildings.size, 0);
@@ -54,13 +54,13 @@ test('city data round-trips through serialize / from', () => {
  assert.ok(b.place('tree', 0, 0)!.id > Math.max(...a.buildings.keys()));
 });
 test('nothing grows without a utility plant', () => {
- const c = createEmpty(), s = newState(1);
+ const c = createEmpty(128), s = newState(1);
  for (let x = 40; x < 60; x++) c.zones[62*128+x] = 1;
  for (let i = 0; i < 120; i++) step(c, s);
  assert.equal(c.buildings.size, 0);
 });
 test('service coverage follows the road network, not straight-line distance', () => {
- const c = new City();
+ const c = new City(128);
  for (let x = 10; x < 60; x++) { c.roads[20*128+x] = 1; c.roads[26*128+x] = 1; } // two unconnected parallel streets
  c.place('police', 20, 18); // fronts the y=20 street
  const cov = serviceCoverage(c, 'police', 16);

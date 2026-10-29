@@ -1,7 +1,9 @@
 import { Application, Container, Graphics, Sprite, type Texture } from 'pixi.js';
-import { City, createDemo, createEmpty, iso, uniso, zoomAt, seeded, lPath, roadShape, ZONE_OF, SERVICE_KINDS, SERVICE_COLOR, type Building, type Point, type Zone, type ServiceKind } from './core';
+import { City, createDemo, createEmpty, iso, uniso, zoomAt, seeded, roadShape, SERVICE_KINDS, CHUNK, MAP_SIZE, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
-import { newState, upgradeState, step, census, computeDemand, analyze, dateLabel, ROAD_COST, TREE_COST, SERVICES, type SimState, type Analysis } from './sim';
+import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, type SimState, type Analysis } from './sim';
+import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, type Edit, type EditResult } from './edits';
+import type { Snapshot, ToHost } from './simhost';
 import { saveGame, loadGame } from './save';
 import { Vehicles } from './vehicles';
 import { LANE_CAPACITY } from './traffic';
@@ -32,7 +34,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <main id="scene" aria-label="等距城市画布"></main>
  <header class="topbar"><div class="top-actions"><div class="hud" role="group" aria-label="城市概况"><span title="人口">居民 <b id="pop">0</b></span><span title="资金">资金 <b id="money">0</b></span><span id="date" class="date"></span><span id="clock" class="clock" title="时间 · 季节 · 天气"></span>
  <div class="speeds" role="group" aria-label="游戏速度">${['⏸','▶','▶▶','▶▶▶'].map((s,i)=>`<button data-speed="${i}" aria-label="${['暂停','一倍速','二倍速','三倍速'][i]}" aria-pressed="${i===1}" class="${i===1?'active':''}">${s}</button>`).join('')}</div></div><button id="sound" aria-label="声音" aria-pressed="true">♪</button><button id="help" aria-label="操作说明">?</button></div></header>
- <aside class="inspector"><div class="panel-title">城市手记 <span>M4</span></div>
+ <aside class="inspector"><div class="panel-title">城市手记 <span>M5</span></div>
  <div class="milestone"><div><b id="ms-name"></b><span id="ms-line"></span></div><div class="ms-bar"><i id="ms-fill"></i></div><small id="ms-next"></small></div>
  <div class="stat"><span>居民 / 岗位</span><b id="jobs">0 / 0</b></div><div class="stat"><span>满意度</span><b id="mood">—</b></div><div class="stat"><span>平均通勤</span><b id="commute">—</b></div><div class="stat"><span>上月收支</span><b id="balance">—</b></div><div class="stat"><span>建筑 / 树木</span><b id="count">0</b></div>
  <hr><div class="eyebrow">城市需求</div><div class="demand">${['住宅','商业','工业'].map((n,i)=>`<div class="bar" data-z="${i+1}"><span>${n}</span><div><i id="d${i}"></i></div></div>`).join('')}</div>
@@ -61,18 +63,54 @@ const app=new Application();await app.init({resizeTo:window,backgroundAlpha:0,an
 $('#scene').appendChild(app.canvas);
 // Cars sit between ground and buildings: buildings never stand on roads, so only shadows (correctly) fall over them.
 // Lamp light pools sit on the ground untinted, so they glow when the scene darkens; fx (birds, leaves, cloud shadows) floats above the city; sky (rain, snow) is in screen space.
-const world=new Container(),ground=new Graphics(),lamps=new Graphics(),cars=new Graphics(),objects=new Container(),fx=new Graphics(),overlay=new Graphics(),sky=new Graphics();world.addChild(ground,lamps,cars,objects,fx,overlay);
+// Ground, lamp pools and info layers are cached per 32×32 chunk (see paintGround); `ground`/`lamps` point at the chunk being painted.
+const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),cars=new Graphics(),objects=new Container(),fx=new Graphics(),overlay=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,cars,objects,fx,overlay);
+let ground=new Graphics(),lamps=new Graphics();
 const vehicles=new Vehicles(cars),ambience=new Ambience(fx,sky);app.stage.addChild(world,sky);
 const cache=new ArtCache(app);
 let city=createDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,stress=false;
 let serviceKind:ServiceKind='utility',layer:Layer='none',analysis:Analysis|null=null;
-// Analysis feeds the info layers; recomputed lazily after edits, refreshed for free by each sim step.
-function getAnalysis(){if(!analysis)analysis=analyze(city,sim);return analysis;}
-let camera={x:innerWidth*.5,y:innerHeight*.52-2048,zoom:1};
-type Shown={sprite:Sprite;flag:Sprite|null;flags:Texture[]|null;lit:Sprite|null;key:string};
+let camera={x:innerWidth*.5,y:innerHeight*.52-city.size*16,zoom:1};
+// by/h: the sprite's resting y and texture height, for the grow-in animation.
+type Shown={sprite:Sprite;flag:Sprite|null;flags:Texture[]|null;lit:Sprite|null;key:string;by:number;h:number};
 const sprites=new Map<number,Shown>();let ordered:Building[]=[];
 let season:Season=seasonOf(0),tint=0xffffff,night=0;
 function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand(k,s.taxes,s.happiness);s.pop=k.pop;s.jobs=k.cJobs+k.iJobs;s.milestone=levelFor(s.pop);return s;}
+// --- Simulation worker --------------------------------------------------------
+// The worker owns the authoritative city and steps it on a fixed tick. Edits apply here at once (prediction) and are sent along;
+// snapshots older than the last edit we sent are stale, so only their events (sounds, milestones) are used.
+const worker=new Worker(new URL('./sim.worker.ts',import.meta.url),{type:'module'});
+let sentSeq=0;
+const post=(m:ToHost)=>worker.postMessage(m);
+function edit(e:Edit):EditResult{const r=applyEdit(city,sim,e);post({type:'edit',seq:++sentSeq,edit:e});return r;}
+function loadWorker(){post({type:'load',seq:++sentSeq,city:city.serialize(),sim:structuredClone(sim)});}
+// Render-side interpolation between fixed ticks: HUD numbers ease from the previous day's values, new buildings grow in.
+const lerp={pop:0,money:0,fromPop:0,fromMoney:0,at:0,ms:500};
+const born=new Map<number,number>();
+let workerStepMs=0,snapshots=0,applyMs=0;
+worker.onmessage=(e:MessageEvent<Snapshot>)=>{
+ const s=e.data,ev=s.events;snapshots++;
+ if(ev.grown)sound.grow();
+ for(const m of ev.milestones)celebrate(m);
+ if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
+ if(s.seq<sentSeq)return;
+ workerStepMs=s.stepMs;
+ const now=performance.now();
+ if(ev.days){for(const b of s.buildings)if(!city.buildings.has(b.id))born.set(b.id,now);
+  lerp.fromPop=shownPop();lerp.fromMoney=shownMoney();lerp.at=now;lerp.ms=Math.min(Math.max(s.dayMs,250),1000);}
+ else{lerp.fromPop=s.sim.pop;lerp.fromMoney=s.sim.money;}
+ const level=sim.milestone;
+ city.setBuildings(s.buildings,s.nextId);city.roads.set(s.roads);city.zones.set(s.zones);sim=s.sim;
+ if(sim.milestone!==level)refreshUnlocks();
+ if(s.analysis)analysis=s.analysis;
+ if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}
+ mapChanged();applyMs=performance.now()-now;
+ if(ev.monthEnd)saveGame('auto',snapshot()).catch(()=>{});
+};
+const ease=(t:number)=>t>=1?1:1-(1-t)**3;
+const lerpT=()=>ease(Math.min(1,(performance.now()-lerp.at)/lerp.ms));
+const shownPop=()=>Math.round(lerp.fromPop+(sim.pop-lerp.fromPop)*lerpT());
+const shownMoney=()=>lerp.fromMoney+(sim.money-lerp.fromMoney)*lerpT();
 const status=(s:string)=>{$('#toast').textContent=s;};
 const fail=(s:string)=>{status(s);sound.error();};
 const yuan=(n:number)=>`¥${Math.round(n).toLocaleString('zh-CN')}`;
@@ -82,7 +120,7 @@ function updateHud(){
  for(const k of ['r','c','i'] as const){$<HTMLInputElement>(`[data-tax="${k}"]`).value=String(sim.taxes[k]);$(`#tax-${k}`).textContent=`${sim.taxes[k]}%`;}
  $<HTMLInputElement>('#budget').value=String(Math.round(sim.budget*100));$('#budget-v').textContent=`${Math.round(sim.budget*100)}%`;
  const L=sim.ledger;$('#ledger').innerHTML=sim.day<30?'<span>第一个月结束后显示账目</span>':`<span>税收</span><b>+${yuan(L.tax)}</b><span>道路维护</span><b>−${yuan(L.roads)}</b><span>公共设施</span><b>−${yuan(L.services)}</b><span>树木养护</span><b>−${yuan(L.trees)}</b>`;
- $('#pop').textContent=sim.pop.toLocaleString('zh-CN');$('#money').textContent=yuan(sim.money);$('#money').classList.toggle('negative',sim.money<0);
+ hudFrame();
  $('#date').textContent=dateLabel(sim.day);$('#jobs').textContent=`${sim.pop} / ${sim.jobs}`;
  const net=sim.lastIncome-sim.lastUpkeep;$('#balance').textContent=sim.day<30?'—':`${net>=0?'+':'−'}${yuan(Math.abs(net))}`;
  $('#count').textContent=String(city.buildings.size);
@@ -93,14 +131,18 @@ function updateHud(){
  $('#ms-next').textContent=next?`下一站「${next.name}」· 居民 ${sim.pop} / ${next.pop}${next.unlocks.length?` · 解锁${next.unlocks.map(u=>UNLOCK_LABEL[u]).join('、')}`:''}`:'所有里程碑都达成了。';
  updateGuide();
 }
+// Population and money ease between simulation ticks; written every frame, touched only when the text changes.
+let hudText='';
+function hudFrame(){const p=shownPop(),m=shownMoney(),t=`${p}|${Math.round(m)}`;if(t===hudText)return;hudText=t;
+ $('#pop').textContent=p.toLocaleString('zh-CN');$('#money').textContent=yuan(m);$('#money').classList.toggle('negative',m<0);}
 // Tutorial card: advance through every step already done, then point at the tool for the next one.
 function updateGuide(){
  const card=$('#guide');document.querySelectorAll('.guide-pulse').forEach(e=>e.classList.remove('guide-pulse'));
  if(sim.tutorial<0||sim.tutorial>=TUTORIAL.length){card.hidden=true;return;}
- const k=counts(city);let moved=false;
- while(sim.tutorial<TUTORIAL.length&&TUTORIAL[sim.tutorial].done(k,sim)){sim.tutorial++;moved=true;}
- if(moved)sound.coin();
- if(sim.tutorial>=TUTORIAL.length){card.hidden=true;sim.tutorial=-1;status('引导完成。剩下的，就按你喜欢的样子慢慢建吧。');return;}
+ const k=counts(city);let at=sim.tutorial;
+ while(at<TUTORIAL.length&&TUTORIAL[at].done(k,sim))at++;
+ if(at!==sim.tutorial){sound.coin();edit({t:'tutorial',step:at<TUTORIAL.length?at:-1});}
+ if(at>=TUTORIAL.length){card.hidden=true;status('引导完成。剩下的，就按你喜欢的样子慢慢建吧。');return;}
  const t=TUTORIAL[sim.tutorial];card.hidden=false;
  $('#guide-step').textContent=`新手引导 ${sim.tutorial+1} / ${TUTORIAL.length}`;$('#guide-title').textContent=t.title;$('#guide-body').textContent=t.body;
  if(t.tool!=='select')document.querySelector(`[data-tool="${t.tool}"]`)?.classList.add('guide-pulse');
@@ -118,15 +160,15 @@ function celebrate(m:Milestone){
  const b=$('#banner');b.hidden=false;b.classList.remove('show');void b.offsetWidth;b.classList.add('show');clearTimeout(bannerTimer);bannerTimer=window.setTimeout(()=>{b.hidden=true;},6000);
  sound.milestone();refreshUnlocks();
 }
-function visibleBounds(){const p=[uniso(-camera.x/camera.zoom,-camera.y/camera.zoom),uniso((innerWidth-camera.x)/camera.zoom,-camera.y/camera.zoom),uniso(-camera.x/camera.zoom,(innerHeight-camera.y+180)/camera.zoom),uniso((innerWidth-camera.x)/camera.zoom,(innerHeight-camera.y+180)/camera.zoom)];return {x0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.x)))-3),x1:Math.min(127,Math.ceil(Math.max(...p.map(v=>v.x)))+3),y0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.y)))-3),y1:Math.min(127,Math.ceil(Math.max(...p.map(v=>v.y)))+3)};}
+function visibleBounds(){const p=[uniso(-camera.x/camera.zoom,-camera.y/camera.zoom),uniso((innerWidth-camera.x)/camera.zoom,-camera.y/camera.zoom),uniso(-camera.x/camera.zoom,(innerHeight-camera.y+180)/camera.zoom),uniso((innerWidth-camera.x)/camera.zoom,(innerHeight-camera.y+180)/camera.zoom)];return {x0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.x)))-3),x1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.x)))+3),y0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.y)))-3),y1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.y)))+3)};}
 // Distance (in tiles, capped) from roads, zones or buildings; drives sidewalks and the noise dissolve around the district.
-let dev=new Uint8Array(128*128),devDirty=true;
+let dev=new Uint8Array(0);
 function computeDev(){
+ const S=city.size,N=S*S;if(dev.length!==N)dev=new Uint8Array(N);
  dev.fill(255);const q:number[]=[];
- for(let i=0;i<128*128;i++)if(city.roads[i]||city.cells[i]||city.zones[i]){dev[i]=0;q.push(i);}
- for(let h=0;h<q.length;h++){const i=q[h],x=i%128,y=(i/128)|0,n=dev[i]+1;if(n>6)continue;
-  for(const [dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>127||Y>127)continue;const j=Y*128+X;if(dev[j]>n){dev[j]=n;q.push(j);}}}
- devDirty=false;
+ for(let i=0;i<N;i++)if(city.roads[i]||city.cells[i]||city.zones[i]){dev[i]=0;q.push(i);}
+ for(let h=0;h<q.length;h++){const i=q[h],x=i%S,y=(i/S)|0,n=dev[i]+1;if(n>6)continue;
+  for(const [dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=S||Y>=S)continue;const j=Y*S+X;if(dev[j]>n){dev[j]=n;q.push(j);}}}
 }
 const isRoad=(x:number,y:number)=>city.road(x,y);
 // Ground litter and tones by season: petals, a few green leaves, ginkgo gold, snow.
@@ -157,12 +199,60 @@ function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
  else if(before)line(ground,alongX?iso(x+.2,y):iso(x,y+.2),alongX?iso(x+.7,y):iso(x,y+.7),0xfdfbf5,2.2);
  if(detail&&r()<.03*LITTER[season].n){const q=iso(x+r(),y+r());ground.ellipse(q.x,q.y,2,1.1).fill(LITTER[season].color);}
 }
+// --- Ground chunks ----------------------------------------------------------------
+// The static ground (tiles, roads, lamp pools, sidewalk details) is painted once per 32×32 chunk and kept as retained geometry,
+// so panning only flips visibility. A chunk is repainted when a tile within 7 of it changes (the dissolve and road markings
+// look that far), or when the season, grid or detail level changes. Info layers are a separate chunked overlay.
+// Each chunk keeps a detailed and a far-zoom version, so zooming across the 50% threshold does not throw the cache away.
+type Lod={g:Graphics;l:Graphics;key:string;dirty:boolean};
+type Chunk={cx:number;cy:number;lod:[Lod,Lod];info:Graphics;infoOf:Analysis|null;infoLayer:Layer};
+let chunks:Chunk[]=[],chunkN=0,shadow=new Uint8Array(0),chunkBuilds=0,chunkMs=0,groundPending=false;
+const MARGIN=7,CHUNK_BUDGET_MS=8;
+function resetChunks(){
+ for(const c of chunks){for(const v of c.lod){v.g.destroy();v.l.destroy();}c.info.destroy();}
+ chunkN=Math.ceil(city.size/CHUNK);chunks=[];shadow=new Uint8Array(city.size*city.size).fill(255);
+ const lod=():Lod=>{const v={g:new Graphics(),l:new Graphics(),key:'',dirty:true};v.g.visible=v.l.visible=false;return v;};
+ for(let cy=0;cy<chunkN;cy++)for(let cx=0;cx<chunkN;cx++){const c:Chunk={cx,cy,lod:[lod(),lod()],info:new Graphics(),infoOf:null,infoLayer:'none'};c.info.visible=false;chunks.push(c);}
+ // Back to front, so details overhanging a chunk edge sit under the chunk in front.
+ for(const c of [...chunks].sort((a,b)=>a.cx+a.cy-(b.cx+b.cy))){for(const v of c.lod){groundLayer.addChild(v.g);lampLayer.addChild(v.l);}infoLayer.addChild(c.info);}
+ markChanges();
+}
+// Diff a per-tile code (road, zone, occupied) against the last painted state; dirty every chunk within MARGIN of a change.
+function markChanges(){
+ const S=city.size;let any=false;
+ for(let i=0;i<S*S;i++){const code=city.roads[i]|city.zones[i]<<1|(city.cells[i]?8:0);if(code===shadow[i])continue;shadow[i]=code;any=true;
+  const x=i%S,y=(i/S)|0;
+  for(let cy=Math.max(0,((y-MARGIN)/CHUNK)|0);cy<=Math.min(chunkN-1,((y+MARGIN)/CHUNK)|0);cy++)for(let cx=Math.max(0,((x-MARGIN)/CHUNK)|0);cx<=Math.min(chunkN-1,((x+MARGIN)/CHUNK)|0);cx++)for(const v of chunks[cy*chunkN+cx].lod)v.dirty=true;}
+ if(any)computeDev();
+}
+// Repaints at most CHUNK_BUDGET_MS per call, nearest the view centre first; the ticker finishes the rest on later frames.
+// Until then a chunk shows whatever it last painted (or its other detail level), never a hole.
 function paintGround(){
- if(devDirty)computeDev();
- ground.clear();lamps.clear();const b=visibleBounds(),detail=camera.zoom>=.5,L=LITTER[season];
- for(let y=b.y0;y<=b.y1;y++)for(let x=b.x0;x<=b.x1;x++){
-  const i=y*128+x,road=city.roads[i],zone=city.zones[i],p=iso(x,y),pts=[p,iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];
-  const r=seeded(x*971+y*673+8),dist=Math.min(dev[i],Math.min(x,y,127-x,127-y));
+ const b=visibleBounds(),detail=camera.zoom>=.5?1:0,t0=performance.now();
+ const keyOf=(d:number)=>`${season}|${grid}|${d}`,key=keyOf(detail),other=keyOf(1-detail);
+ const c0x=(b.x0/CHUNK)|0,c1x=(b.x1/CHUNK)|0,c0y=(b.y0/CHUNK)|0,c1y=(b.y1/CHUNK)|0,mx=(c0x+c1x)/2,my=(c0y+c1y)/2;
+ const todo:Chunk[]=[];
+ for(const c of chunks){
+  const on=c.cx>=c0x&&c.cx<=c1x&&c.cy>=c0y&&c.cy<=c1y,want=c.lod[detail],alt=c.lod[1-detail];
+  if(on&&(want.dirty||want.key!==key))todo.push(c);
+  const show=!on?null:want.key===key||!(alt.key===other&&!alt.dirty)?want:alt;
+  for(const v of c.lod)v.g.visible=v.l.visible=v===show;
+  c.info.visible=on&&layer!=='none'&&!!analysis;
+  if(c.info.visible&&(c.infoOf!==analysis||c.infoLayer!==layer)){paintInfo(c);c.infoOf=analysis;c.infoLayer=layer;}
+ }
+ todo.sort((p,q)=>Math.hypot(p.cx-mx,p.cy-my)-Math.hypot(q.cx-mx,q.cy-my));
+ let k=0;
+ for(;k<todo.length&&(k===0||performance.now()-t0<CHUNK_BUDGET_MS);k++){
+  const c=todo[k],v=c.lod[detail];paintChunk(c,v,detail===1);v.key=key;v.dirty=false;chunkBuilds++;
+  for(const u of c.lod)u.g.visible=u.l.visible=u===v;
+ }
+ groundPending=k<todo.length;chunkMs=performance.now()-t0;
+}
+function paintChunk(c:Chunk,v:Lod,detail:boolean){
+ ground=v.g;lamps=v.l;ground.clear();lamps.clear();const S=city.size,L=LITTER[season];
+ for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
+  const i=y*S+x,road=city.roads[i],zone=city.zones[i],p=iso(x,y),pts=[p,iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];
+  const r=seeded(x*971+y*673+8),dist=Math.min(dev[i],Math.min(x,y,S-1-x,S-1-y));
   if(dist>=3){
    // Speckled dissolve: fewer, fainter grains further out.
    if(dist<7){const n=(7-dist)*(detail?9:4);for(let k=0;k<n;k++){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,.8+r()*1.2).fill({color:r()<.15?CONFETTI[(r()*4)|0]:0xe9d9b4,alpha:.5-dist*.05});}}
@@ -177,8 +267,6 @@ function paintGround(){
    const q=[iso(x+.12,y+.12),iso(x+.88,y+.12),iso(x+.88,y+.88),iso(x+.12,y+.88)];ground.poly(q.flatMap(t=>[t.x,t.y])).stroke({color:ZONE_COLOR[zone],width:1.2,alpha:.7});
   }else if(dist===2&&!sidewalk&&!road){for(let k=0;k<10;k++){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,1.4).fill({color:0xfbf7ee,alpha:.9});}}
   if(grid)ground.poly(pts.flatMap(t=>[t.x,t.y])).stroke({color:0xc9bfa5,width:.6,alpha:.6});
-  if(layer==='traffic'){if(road){quad(ground,x,y,x+1,y+1,ramp(getAnalysis().traffic.flow[i]/LANE_CAPACITY/1.2,true),.8);continue;}}
-  else if(layer!=='none'){const a=getAnalysis(),m=layer in a.coverage?a.coverage[layer as ServiceKind]:a[layer as 'landValue'|'happiness'|'pollution'|'noise'];quad(ground,x,y,x+1,y+1,ramp(m[i],BAD_HIGH.has(layer)),.62);if(road)continue;}
   if(road){paintRoad(x,y,r,detail);continue;}
   if(sidewalk&&detail){
    // Paving seams and fallen ginkgo leaves.
@@ -188,6 +276,16 @@ function paintGround(){
   }else if(detail&&!zone){
    for(let k=0;k<3;k++)if(r()<.5){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,1.1).fill({color:CONFETTI[(r()*4)|0],alpha:.75});}
   }
+ }
+}
+// Info layer tint for one chunk, from the latest analysis the worker sent.
+function paintInfo(c:Chunk){
+ const g=c.info,a=analysis!,S=city.size;g.clear();
+ const m=layer==='traffic'?null:layer in a.coverage?a.coverage[layer as ServiceKind]:a[layer as 'landValue'|'happiness'|'pollution'|'noise'];
+ for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
+  const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3)continue;
+  if(!m){if(city.roads[i])quad(g,x,y,x+1,y+1,ramp(a.traffic.flow[i]/LANE_CAPACITY/1.2,true),.8);}
+  else quad(g,x,y,x+1,y+1,ramp(m[i],BAD_HIGH.has(layer)),.62);
  }
 }
 // Bad → middling → good: rose, butter, mint.
@@ -200,39 +298,48 @@ function person(px:number,py:number,r:()=>number){
  ground.circle(p.x,p.y-19,3).fill(0xf6d2b8).stroke({color:INK,width:1});
 }
 // Visible buildings back to front; each may carry a bunting sprite and a night-window sprite drawn right above it.
+// Visible buildings back to front. The full order is sorted once per city change; panning only filters it.
+let cityVersion=0,objectsKey='',sortedKey='',sortedAll:Building[]=[];
 function updateObjects(){
- const b=visibleBounds();ordered=[];
- for(const entry of city.buildings.values())if(entry.x+entry.w>=b.x0&&entry.x<=b.x1&&entry.y+entry.d>=b.y0&&entry.y<=b.y1)ordered.push(entry);
- ordered.sort((a,b)=>(a.x+a.y+a.w+a.d)-(b.x+b.y+b.w+b.d)||a.x-b.x);
- for(const [id,s]of sprites){const bb=city.buildings.get(id);if(!bb||artKey(bb,season)!==s.key){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();sprites.delete(id);}}
+ const b=visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${season}|${night>0}`;
+ if(key===objectsKey){applyLight();return;}objectsKey=key;
+ if(sortedKey!==`${cityVersion}|${season}`){sortedKey=`${cityVersion}|${season}`;
+  sortedAll=[...city.buildings.values()].sort((a,b)=>(a.x+a.y+a.w+a.d)-(b.x+b.y+b.w+b.d)||a.x-b.x);
+  for(const [id,s]of sprites){const bb=city.buildings.get(id);if(!bb||artKey(bb,season)!==s.key){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();sprites.delete(id);}}}
+ ordered=[];
+ for(const e of sortedAll)if(e.x+e.w>=b.x0&&e.x<=b.x1&&e.y+e.d>=b.y0&&e.y<=b.y1)ordered.push(e);
  const list:Sprite[]=[];
  for(const bd of ordered){
   let s=sprites.get(bd.id);const o=iso(bd.x,bd.y);
-  if(!s){const art=cache.get(bd,season);s={sprite:new Sprite(art.texture),flag:null,flags:null,lit:null,key:artKey(bd,season)};s.sprite.position.set(o.x+art.x,o.y+art.y);
+  if(!s){const art=cache.get(bd,season);s={sprite:new Sprite(art.texture),flag:null,flags:null,lit:null,key:artKey(bd,season),by:o.y+art.y,h:art.texture.height};s.sprite.position.set(o.x+art.x,o.y+art.y);
    if(art.flags){s.flags=[art.flags[0].texture,art.flags[1].texture];s.flag=new Sprite(s.flags[0]);s.flag.position.set(o.x+art.flags[0].x,o.y+art.flags[0].y);}sprites.set(bd.id,s);}
   if(!s.lit&&night>0){const lit=cache.lit(bd,season);if(lit){s.lit=new Sprite(lit.texture);s.lit.position.set(o.x+lit.x,o.y+lit.y);}}
   list.push(s.sprite);if(s.flag)list.push(s.flag);if(s.lit)list.push(s.lit);
  }
- objects.removeChildren();if(list.length)objects.addChild(...list);
+ const kids=objects.children;
+ if(kids.length!==list.length||list.some((v,i)=>kids[i]!==v)){objects.removeChildren();if(list.length)objects.addChild(...list);}
  applyLight();
 }
 // Per-frame light: tint the daytime art, fade lit windows in by night, flutter bunting when zoomed in.
 let litShown=false;
+// Buildings that appeared in the last simulation tick rise from the ground over about one tick.
 function applyLight(){
- ground.tint=tint;cars.tint=tint;fx.tint=tint;lamps.alpha=night;
- const flutter=camera.zoom>=.45,now=performance.now()/1000;
+ groundLayer.tint=tint;cars.tint=tint;fx.tint=tint;lampLayer.alpha=night;
+ const flutter=camera.zoom>=.45,ms=performance.now(),now=ms/1000;
  for(const bd of ordered){const s=sprites.get(bd.id);if(!s)continue;s.sprite.tint=tint;
-  if(s.flag){s.flag.tint=tint;const f=flutter?((now*2.2+bd.id*.37)|0)%2:0;if(s.flag.texture!==s.flags![f])s.flag.texture=s.flags![f];}
-  if(s.lit)s.lit.alpha=night;}
+  let grow=1;const t0=born.get(bd.id);
+  if(t0!==undefined){grow=ease(Math.min(1,(ms-t0)/lerp.ms));if(grow>=1)born.delete(bd.id);s.sprite.scale.y=Math.max(.05,grow);s.sprite.y=s.by+s.h*(1-s.sprite.scale.y);}
+  if(s.flag){s.flag.visible=grow>=1;s.flag.tint=tint;const f=flutter?((now*2.2+bd.id*.37)|0)%2:0;if(s.flag.texture!==s.flags![f])s.flag.texture=s.flags![f];}
+  if(s.lit)s.lit.alpha=grow>=1?night:0;}
 }
 const SCENE=[0xfdfaf3,0xf7f2e6],hexs=(n:number)=>'#'+n.toString(16).padStart(6,'0');
 const mul=(a:number,b:number)=>{const m=(s:number)=>Math.round(((a>>s)&255)*((b>>s)&255)/255);return m(16)<<16|m(8)<<8|m(0);};
 let sceneTint=-1;
 function paintSky(){if(sceneTint===tint)return;sceneTint=tint;$('#scene').style.background=`radial-gradient(ellipse at 52% 53%,${hexs(mul(SCENE[0],tint))} 0,${hexs(mul(SCENE[1],mix(tint,0xffffff,.1)))} 75%)`;}
-function render(){paintSky();objects.alpha=layer==='none'?1:layer==='traffic'?.6:.35;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);paintGround();updateObjects();paintHover();$('#zoom').textContent=Math.round(camera.zoom*100)+'%';updateHud();}
+function render(){paintSky();infoLayer.alpha=1;objects.alpha=layer==='none'?1:layer==='traffic'?.6:.35;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);paintGround();updateObjects();paintHover();$('#zoom').textContent=Math.round(camera.zoom*100)+'%';updateHud();}
 function screenWorld(x:number,y:number){return {x:(x-camera.x)/camera.zoom,y:(y-camera.y)/camera.zoom};}
 function cell(x:number,y:number){const p=screenWorld(x,y),q=uniso(p.x,p.y);return {x:Math.floor(q.x),y:Math.floor(q.y)};}
-const clampCell=(p:Point)=>({x:Math.max(0,Math.min(127,p.x)),y:Math.max(0,Math.min(127,p.y))});
+const clampCell=(p:Point)=>clampTo(city,p);
 function hitBuilding(x:number,y:number){const p=screenWorld(x,y);for(let i=ordered.length-1;i>=0;i--){const b=ordered[i],o=iso(b.x,b.y),lx=p.x-o.x,ly=p.y-o.y;
  if(b.kind==='tree'){if(Math.abs(lx)<24&&ly>-55&&ly<20)return b;continue;}
  const h=heightOf(b),w=b.w,d=b.d;
@@ -241,57 +348,15 @@ function hitBuilding(x:number,y:number){const p=screenWorld(x,y);for(let i=order
  if(inside)return b;
  }return undefined;}
 // --- Tools -----------------------------------------------------------------
-const rect=(a:Point,b:Point)=>({x0:Math.min(a.x,b.x),y0:Math.min(a.y,b.y),x1:Math.max(a.x,b.x),y1:Math.max(a.y,b.y)});
-function roadPlan(a:Point,b:Point){
- const path=lPath(clampCell(a),clampCell(b)),fresh=path.filter(p=>!city.road(p.x,p.y));
- const blocked=path.some(p=>{const o=city.at(p.x,p.y);return o&&o.kind!=='tree';});
- const cost=fresh.length*ROAD_COST;return {path,fresh,blocked,cost,ok:!blocked&&cost<=sim.money&&fresh.length>0};
-}
-function buildRoad(a:Point,b:Point){
- const plan=roadPlan(a,b);
- if(plan.blocked)return fail('道路被建筑挡住了，先拆除或换一条线。');
- if(!plan.fresh.length)return status('这里已经是道路了。');
- if(plan.cost>sim.money)return fail(`资金不够：需要 ${yuan(plan.cost)}。`);
- for(const p of plan.fresh){const o=city.at(p.x,p.y);if(o)city.remove(o.id);const i=p.y*128+p.x;city.roads[i]=1;city.zones[i]=0;}
- sim.money-=plan.cost;sound.road(plan.fresh.length);status(`新铺 ${plan.fresh.length} 格道路，花费 ${yuan(plan.cost)}。`);
-}
-function paintZone(a:Point,b:Point,z:Zone){
- const r=rect(clampCell(a),clampCell(b));let n=0;
- for(let y=r.y0;y<=r.y1;y++)for(let x=r.x0;x<=r.x1;x++){const i=y*128+x,o=city.at(x,y);if(city.roads[i]||(o&&o.kind!=='tree'&&ZONE_OF[o.kind]!==z))continue;if(city.zones[i]!==z){city.zones[i]=z;n++;}}
- if(n)sound.zone();
- status(n?`划出 ${n} 格${['','住宅区','商业区','工业区'][z]}。道路 3 格内的空地会慢慢长出建筑。`:'没有可以划区的空地。');
-}
-function clearArea(a:Point,b:Point){
- const r=rect(clampCell(a),clampCell(b));let n=0;
- for(let y=r.y0;y<=r.y1;y++)for(let x=r.x0;x<=r.x1;x++){const i=y*128+x,o=city.at(x,y);if(o){city.remove(o.id);n++;}if(city.roads[i]||city.zones[i]){city.roads[i]=0;city.zones[i]=0;n++;}}
- if(n)sound.demolish();
- status(n?'清理完成。留一点空白，新的想法会在这里发生。':'这里没有可以拆除的东西。');
-}
-function plantTree(p:Point){
- if(sim.money<TREE_COST)return fail('资金不够种树了。');
- const t=city.place('tree',p.x,p.y,(p.x*7+p.y*3)%5===1?1:3,(p.x+p.y)%3);
- if(!t)return fail('这里放不下一棵树。');sim.money-=TREE_COST;sound.plant();status('种下一棵银杏，周边地价会慢慢上升。');
-}
-function serviceSpot(p:Point){
- const free=city.canPlace(p.x,p.y,2,2);let road=false;
- for(let y=p.y-1;y<=p.y+2;y++)for(let x=p.x-1;x<=p.x+2;x++){const edge=(x===p.x-1||x===p.x+2)!==(y===p.y-1||y===p.y+2);if(edge&&city.road(x,y))road=true;}
- const cost=SERVICES[serviceKind].cost;return {free,road,cost,ok:free&&road&&cost<=sim.money&&isUnlocked(sim.milestone,serviceKind)};
-}
-function placeService(p:Point){
- const s=serviceSpot(p),info=SERVICES[serviceKind];
- if(!isUnlocked(sim.milestone,serviceKind))return fail(`${info.label}在居民达到 ${MILESTONES[unlockLevel(serviceKind)].pop} 人时解锁。`);
- if(!s.free)return fail('这里放不下：需要 2×2 的空地。');
- if(!s.road)return fail(`${info.label}需要临街，服务沿道路覆盖。`);
- if(!s.ok)return fail(`资金不够：需要 ${yuan(info.cost)}。`);
- const b=city.place(serviceKind,p.x,p.y,SERVICE_COLOR[serviceKind]);if(!b)return;
- for(let y=p.y;y<p.y+2;y++)for(let x=p.x;x<p.x+2;x++)city.zones[y*128+x]=0;
- sim.money-=info.cost;sound.build();status(`${info.label}建好了。${info.desc}。月维护 ${yuan(info.upkeep)}。`);
-}
+const roadPlan=(a:Point,b:Point)=>planRoad(city,sim.money,a,b);
+const serviceSpot=(p:Point)=>spotFor(city,sim,serviceKind,p);
+// Apply an edit locally and in the worker, then report it.
+function act(e:Edit){const r=edit(e);if(r.msg)status(r.msg);if(r.sound==='road')sound.road(r.n!);else if(r.sound)sound[r.sound]();return r;}
 function selectService(k:ServiceKind){serviceKind=k;document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const on=b.dataset.service===k;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#hint').textContent=`${SERVICES[k].desc} · 覆盖沿道路 ${SERVICES[k].radius} 格`;paintHover();}
 document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>b.onclick=()=>{sound.click();selectService(b.dataset.service as ServiceKind);if(tool!=='service')selectTool('service');});
 $<HTMLSelectElement>('#layer').onchange=e=>{layer=(e.target as HTMLSelectElement).value as Layer;render();};
-document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=()=>{sim.taxes[i.dataset.tax as 'r'|'c'|'i']=Number(i.value);analysis=null;updateHud();if(layer!=='none')render();});
-$<HTMLInputElement>('#budget').oninput=e=>{sim.budget=Number((e.target as HTMLInputElement).value)/100;analysis=null;updateHud();if(layer!=='none')render();};
+document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=()=>{edit({t:'taxes',taxes:{...sim.taxes,[i.dataset.tax as 'r'|'c'|'i']:Number(i.value)}});updateHud();});
+$<HTMLInputElement>('#budget').oninput=e=>{edit({t:'budget',budget:Number((e.target as HTMLInputElement).value)/100});updateHud();};
 let drag:{start:Point;end:Point}|null=null,picked:Building|undefined;
 function paintHover(){overlay.clear();overlay.alpha=1;if(!hover)return;
  const tile=(x:number,y:number,c:number,a=.5)=>{const pts=[iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];overlay.poly(pts.flatMap(t=>[t.x,t.y])).fill({color:c,alpha:a}).stroke({color:INK,width:1,alpha:.35});};
@@ -308,7 +373,9 @@ function paintHover(){overlay.clear();overlay.alpha=1;if(!hover)return;
 function selectTool(t:Tool){tool=t;document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>{const active=b.dataset.tool===t;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
  $('#selected').textContent=TOOL_INFO[t].desc;$('#hint').textContent=TOOL_INFO[t].hint;$('#services').hidden=t!=='service';if(t==='service')selectService(serviceKind);app.canvas.style.cursor=t==='select'?'grab':'crosshair';drag=null;paintHover();}
 document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>b.onclick=()=>{sound.tool();selectTool(b.dataset.tool as Tool);});
-function changed(){devDirty=true;analysis=null;render();}
+// After any change to the mirrored city: repaint dirty ground chunks and rebuild the draw list.
+function mapChanged(){cityVersion++;markChanges();render();}
+const changed=mapChanged;
 let down:{x:number;y:number;cx:number;cy:number;pan:boolean}|null=null,space=false,moved=false;
 app.canvas.addEventListener('contextmenu',e=>e.preventDefault());
 app.canvas.addEventListener('pointerdown',e=>{if(e.button>2)return;const pan=space||e.button!==0||tool==='select';down={x:e.clientX,y:e.clientY,cx:camera.x,cy:camera.y,pan};moved=false;app.canvas.setPointerCapture(e.pointerId);
@@ -317,32 +384,33 @@ app.canvas.addEventListener('pointermove',e=>{if(down){const dx=e.clientX-down.x
  hover=cell(e.clientX,e.clientY);if(drag)drag.end=hover;picked=tool==='erase'?hitBuilding(e.clientX,e.clientY):undefined;paintHover();});
 app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan;down=null;if(pan)return;
  const c=cell(e.clientX,e.clientY),d=drag;drag=null;
- if(tool==='road'&&d)buildRoad(d.start,c);
- else if(ZONE_TOOL[tool]&&d)paintZone(d.start,c,ZONE_TOOL[tool]!);
- else if(tool==='erase'&&d){const b=!moved?hitBuilding(e.clientX,e.clientY):undefined;if(b){city.remove(b.id);sound.demolish();status('拆除完成。');}else clearArea(d.start,c);}
- else if(tool==='tree'&&!moved)plantTree(c);
- else if(tool==='service'&&!moved)placeService(c);
+ if(tool==='road'&&d)act({t:'road',a:clampCell(d.start),b:clampCell(c)});
+ else if(ZONE_TOOL[tool]&&d)act({t:'zone',a:d.start,b:c,z:ZONE_TOOL[tool]!});
+ else if(tool==='erase'&&d){const b=!moved?hitBuilding(e.clientX,e.clientY):undefined;act(b?{t:'erase',id:b.id}:{t:'clear',a:d.start,b:c});}
+ else if(tool==='tree'&&!moved)act({t:'tree',p:c});
+ else if(tool==='service'&&!moved)act({t:'service',kind:serviceKind,p:c});
  changed();});
 app.canvas.addEventListener('pointercancel',()=>{down=null;drag=null;});app.canvas.addEventListener('pointerleave',()=>{if(!down){hover=null;paintHover();}});
 function zoom(value:number,x=innerWidth/2,y=innerHeight/2){camera=zoomAt(camera,{x,y},Math.max(.3,Math.min(2.5,value)));render();}
 app.canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(camera.zoom*Math.exp(-e.deltaY*.0012),e.clientX,e.clientY);},{passive:false});
 function toggleGrid(){grid=!grid;const b=$('#grid');b.textContent=grid?'▦ 隐藏网格':'▦ 网格';b.setAttribute('aria-pressed',String(grid));paintGround();}
 $('#grid').onclick=toggleGrid;
-function home(){const z=Math.min(.82,Math.max(.35,(innerWidth-80)/1250));camera={x:innerWidth*.51,y:innerHeight*.50-2048*z,zoom:z};render();}
+function home(){const z=Math.min(.82,Math.max(.35,(innerWidth-80)/1250));camera={x:innerWidth*.51,y:innerHeight*.50-city.size*16*z,zoom:z};render();}
 $('#reset').onclick=home;
 $('#minus').onclick=()=>zoom(camera.zoom/1.2);$('#plus').onclick=()=>zoom(camera.zoom*1.2);
-function setSpeed(s:number){speed=s;updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const on=Number(b.dataset.speed)===s;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});}
+function setSpeed(s:number){speed=s;post({type:'speed',speed:s});updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const on=Number(b.dataset.speed)===s;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>setSpeed(Number(b.dataset.speed)));
-function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();season=seasonOf(sim.day);devDirty=true;refreshUnlocks();home();}
-$('#stress').onclick=()=>{stress=!stress;replaceCity(createDemo(stress),freshSim(createDemo(stress)));$('#stress').textContent=stress?'返回示例街区':'载入密集测试城';status(stress?'已载入密集测试城。':'已返回银杏街区示例。');};
+function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;born.clear();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();season=seasonOf(sim.day);
+ loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();}
+$('#stress').onclick=()=>{stress=!stress;const c=createDemo(stress);replaceCity(c,freshSim(c));$('#stress').textContent=stress?'返回示例街区':'载入密集测试城';status(stress?'已载入密集测试城：256×256，模拟照常在后台线程运行。':'已返回银杏街区示例。');};
 function newCity(guided:boolean){const c=createEmpty(),s=freshSim(c);s.tutorial=guided?0:-1;replaceCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status('一片新的土地。先在大道边建一座水电站，再拖出第一条街吧。');}
 $('#new').onclick=()=>newCity(true);
-$('#guide-skip').onclick=()=>{sim.tutorial=-1;updateGuide();status('已跳过引导。随时可以在右侧面板重新打开。');};
-$('#guide-again').onclick=()=>{if(sim.tutorial>=0)return;sim.tutorial=0;updateGuide();status('新手引导已打开，已完成的步骤会自动跳过。');};
+$('#guide-skip').onclick=()=>{edit({t:'tutorial',step:-1});updateGuide();status('已跳过引导。随时可以在右侧面板重新打开。');};
+$('#guide-again').onclick=()=>{if(sim.tutorial>=0)return;edit({t:'tutorial',step:0});updateGuide();status('新手引导已打开，已完成的步骤会自动跳过。');};
 $('#demo').onclick=()=>{const c=createDemo();replaceCity(c,freshSim(c));status('已返回银杏街区示例。');};
 const snapshot=()=>({city:city.serialize(),sim:{...sim,demand:{...sim.demand}},savedAt:Date.now()});
 $('#save').onclick=async()=>{try{await saveGame('slot1',snapshot());status(`已存档：${dateLabel(sim.day)}。`);}catch{status('存档失败：浏览器不允许写入本地存储。');}};
-$('#load').onclick=async()=>{try{const g=(await loadGame('slot1'))??(await loadGame('auto'));if(!g)return status('还没有存档。');replaceCity(City.from(g.city),upgradeState(g.sim));status(`已读档：${dateLabel(g.sim.day)}。`);}catch{status('读档失败。');}};
+$('#load').onclick=async()=>{try{const g=(await loadGame('slot1'))??(await loadGame('auto'));if(!g)return status('还没有存档。');replaceCity(City.from(g.city,MAP_SIZE),upgradeState(g.sim));status(`已读档：${dateLabel(g.sim.day)}。`);}catch{status('读档失败。');}};
 const dialog=$<HTMLDialogElement>('#help-dialog');$('#help').onclick=()=>dialog.showModal();$('#close-help').onclick=()=>dialog.close();
 // First visit: choose a guided empty map or the finished demo.
 const welcome=$<HTMLDialogElement>('#welcome');
@@ -358,22 +426,16 @@ $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localS
 window.addEventListener('keydown',e=>{if(dialog.open||welcome.open)return;if(e.key.toLowerCase()==='m')toggleSound();if(e.code==='Space'){space=true;e.preventDefault();}if(e.key==='Escape')selectTool('select');const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:1);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
 window.addEventListener('keyup',e=>{if(e.code==='Space')space=false;});window.addEventListener('blur',()=>{space=false;down=null;drag=null;});
 let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;render();});
-// Fixed-step simulation clock: one in-game day per DAY_MS[speed].
-const DAY_MS=[Infinity,500,250,120];let acc=0;
+// The simulation clock lives in the worker; each frame only animates, interpolates and reports.
 let frames:number[]=[];app.ticker.add(t=>{
  frames.push(t.elapsedMS);if(frames.length>300)frames.shift();
- if(frames.length%30===0){const avg=frames.reduce((a,b)=>a+b,0)/frames.length;$('#perf').textContent=`${Math.round(1000/avg)} FPS · ${ordered.length} 可见物件 · ${cache.size} 缓存纹理`;}
+ if(frames.length%30===0){const avg=frames.reduce((a,b)=>a+b,0)/frames.length;$('#perf').textContent=`${Math.round(1000/avg)} FPS · ${ordered.length} 可见物件 · ${cache.size} 缓存纹理 · ${city.size}² 地图 · 模拟 ${workerStepMs.toFixed(0)} ms/天（后台线程）`;}
  const dt=Math.min(t.elapsedMS,100)/1000;
- vehicles.update(city,speed?getAnalysis().traffic:null,dt,[0,1,1.5,2][speed]);
+ vehicles.update(city,speed?analysis?.traffic??null:null,dt,[0,1,1.5,2][speed]);
  ambientFrame(dt);
- if(!speed||stress){acc=0;return;}
- acc+=Math.min(t.elapsedMS,250);if(acc<DAY_MS[speed])return;acc-=DAY_MS[speed];
- const r=step(city,sim);analysis=r.analysis;
- if(r.grown.length)sound.grow();
- for(const m of r.milestones)celebrate(m);
- if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);devDirty=true;render();status(`${SEASON_LABEL[season]}天到了。`);}
- else if(r.grown.length||r.upgraded.length||r.removed.length){devDirty=true;render();}else updateHud();
- if(r.monthEnd){saveGame('auto',snapshot()).catch(()=>{});if(sim.lastIncome>sim.lastUpkeep)sound.coin();}
+ hudFrame();
+ if(born.size)applyLight();
+ if(groundPending)paintGround();
 });
 // Light, weather and particles. The clock runs whenever the game is unpaused.
 let clockText='';
@@ -384,14 +446,17 @@ function ambientFrame(dt:number){
  const l=ambience.light;tint=l.tint;night=l.night;
  if(night>0&&!litShown){litShown=true;updateObjects();}
  applyLight();paintSky();
- sound.ambient({night,rain:ambience.mix.rain,traffic:speed?getAnalysis().traffic.commuters:0,running:speed>0});
+ sound.ambient({night,rain:ambience.mix.rain,traffic:speed?analysis?.traffic.commuters??0:0,running:speed>0});
  const text=`${night>.5?'☾':ambience.mix.rain>.5?'☂':ambience.mix.snow>.5?'❄':'☀'} ${clockLabel(ambience.time)} · ${SEASON_LABEL[season]} · ${WEATHER_LABEL[ambience.weather]}`;
  if(text!==clockText){clockText=text;$('#clock').textContent=text;}
 }
 // Read-only diagnostics used by manual/browser acceptance checks.
-Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:128,stress,tool,cars:vehicles.count,sim:{...sim},
+Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,sim:{...sim},
+ counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq},
  season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
- setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{sim.day=d;season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;}})});
-refreshUnlocks();home();selectTool('select');
+ setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},
+ // Centre the camera on a tile at a zoom (benchmarks).
+ look:(x:number,y:number,zoom:number)=>{const p=iso(x,y);camera={x:innerWidth/2-p.x*zoom,y:innerHeight/2-p.y*zoom,zoom};render();}})});
+loadWorker();resetChunks();setSpeed(1);refreshUnlocks();home();selectTool('select');
 if(!localStorage.getItem('dreamcity.welcomed'))welcome.showModal();

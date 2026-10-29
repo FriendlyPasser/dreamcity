@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="224" fill="#fdfaf3"/>
+  <g stroke="#3d4068" stroke-width="18" stroke-linejoin="round">
+    <polygon points="512,700 832,540 512,380 192,540" fill="#d8d5e9"/>
+    <polygon points="352,520 512,440 672,520 512,600" fill="#f6ead0"/>
+    <polygon points="352,520 512,600 512,420 352,340" fill="#f5b3c1"/>
+    <polygon points="512,600 672,520 672,340 512,420" fill="#d98a9c"/>
+    <polygon points="352,340 512,420 672,340 512,260" fill="#fbd3dc"/>
+    <polygon points="392,220 472,180 552,220 472,260" fill="#a3dabd"/>
+    <polygon points="392,220 472,260 472,380 392,340" fill="#a3dabd"/>
+    <polygon points="472,260 552,220 552,330 472,380" fill="#7fbf9e"/>
+  </g>
+  <g fill="#fdfaf3" stroke="#3d4068" stroke-width="10">
+    <rect x="384" y="440" width="34" height="50" rx="6"/><rect x="444" y="470" width="34" height="50" rx="6"/>
+    <rect x="540" y="470" width="34" height="50" rx="6"/><rect x="600" y="440" width="34" height="50" rx="6"/>
+  </g>
+  <circle cx="770" cy="300" r="70" fill="#f2bb3e" stroke="#3d4068" stroke-width="16"/>
+  <rect x="760" y="360" width="20" height="120" fill="#8a6a4e" stroke="#3d4068" stroke-width="10"/>
+</svg>

@@ -7,7 +7,7 @@ const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for 
 const uniform = () => new Float32Array(128*128).fill(1);
 // Homes on the west end of a single street, workshops on the east end.
 function corridor(floors = 4) {
- const c = new City();
+ const c = new City(128);
  road(c, 10, 20, 70, 20);
  for (let x = 10; x < 30; x += 2) c.place('home', x, 18, 0, 0, { w: 2, d: 2, floors });
  for (let x = 60; x < 70; x += 2) c.place('factory', x, 21);
@@ -15,7 +15,7 @@ function corridor(floors = 4) {
  return c;
 }
 test('A* finds the shortest road path, detours around gaps, and fails across disconnected networks', () => {
- const c = new City();
+ const c = new City(128);
  road(c, 0, 0, 10, 0); road(c, 0, 0, 0, 4); road(c, 0, 4, 10, 4); road(c, 10, 0, 10, 4);
  c.roads[5] = 0; // break the top street
  const p = findPath(c, uniform(), 2, 8)!;

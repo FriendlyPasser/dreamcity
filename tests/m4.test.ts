@@ -37,14 +37,14 @@ test('old saves keep the milestone their population earned', () => {
  assert.equal(upgradeState({}).tutorial, -1);
 });
 test('buildings stay at three floors until the 街区 milestone', () => {
- const c = createEmpty(), s = newState(3);
+ const c = createEmpty(128), s = newState(3);
  for (let x = 40; x < 100; x++) { for (const y of [60, 61, 62]) c.zones[y*128+x] = 1; for (const y of [65, 66, 67]) c.zones[y*128+x] = x < 70 ? 3 : 2; }
  c.place('utility', 34, 61); c.place('park', 50, 61); c.place('park', 80, 61);
  for (let i = 0; i < 720; i++) { const r = step(c, s); if (s.milestone < 3) for (const b of r.upgraded) assert.ok(b.floors <= 3, `${b.floors} floors at milestone ${s.milestone}`); }
  assert.ok(s.milestone >= 1, 'a two-year strip town reaches at least 小村');
 });
 test('the tutorial walks a fresh map from utility plant to 小村', () => {
- const c = createEmpty(), s = { pop: 0, milestone: 0 };
+ const c = createEmpty(128), s = { pop: 0, milestone: 0 };
  const at = () => { let k = 0; while (k < TUTORIAL.length && TUTORIAL[k].done(counts(c), s)) k++; return k; };
  assert.equal(at(), 0);
  c.place('utility', 60, 61); assert.equal(at(), 1);
