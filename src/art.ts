@@ -1,51 +1,100 @@
 import { Graphics, type Application, type Texture } from 'pixi.js';
-import { iso, palette, type Building } from './core';
-export const INK=0x586775;
+import { iso, palette, seeded, type Building, type Point } from './core';
+// Style tokens follow the reference: dark navy ink, three-tone faces (top lightest, left base, right darkest).
+export const INK=0x2f3150, LINE=2;
+export const FLOOR=20, BASE=6;
+export const heightOf=(b:Pick<Building,'floors'>)=>b.floors*FLOOR+BASE;
 const hex=(s:string)=>parseInt(s.slice(1),16);
-function shade(c:number,k:number){const r=Math.min(255,Math.round((c>>16)*k)),g=Math.min(255,Math.round((c>>8&255)*k)),b=Math.min(255,Math.round((c&255)*k));return r<<16|g<<8|b;}
-export function polygon(g:Graphics,pts:{x:number;y:number}[],color:number,stroke=true){g.poly(pts.flatMap(p=>[p.x,p.y])).fill(color);if(stroke)g.stroke({color:INK,width:1.3,join:'round'});}
-function block(g:Graphics,x:number,y:number,w:number,d:number,z:number,h:number,c:number){
- const a=iso(x,y,z+h),b=iso(x+w,y,z+h),c1=iso(x+w,y+d,z+h),e=iso(x,y+d,z+h);
- polygon(g,[e,c1,iso(x+w,y+d,z),iso(x,y+d,z)],shade(c,.94));
- polygon(g,[b,c1,iso(x+w,y+d,z),iso(x+w,y,z)],shade(c,.83));
- polygon(g,[a,b,c1,e],shade(c,1.09));
+export function mix(a:number,b:number,t:number){const m=(s:number)=>Math.round(((a>>s)&255)*(1-t)+((b>>s)&255)*t);return m(16)<<16|m(8)<<8|m(0);}
+export const faces=(c:number)=>({top:mix(c,0xffffff,.38),left:c,right:mix(c,0x5b5596,.24)});
+export function polygon(g:Graphics,pts:Point[],color:number,stroke:number|false=LINE,alpha=1){g.poly(pts.flatMap(p=>[p.x,p.y])).fill({color,alpha});if(stroke)g.stroke({color:INK,width:stroke,join:'round'});}
+function block(g:Graphics,x:number,y:number,w:number,d:number,z:number,h:number,c:number,lw=LINE){
+ const f=faces(c),a=iso(x,y,z+h),b=iso(x+w,y,z+h),c1=iso(x+w,y+d,z+h),e=iso(x,y+d,z+h);
+ polygon(g,[e,c1,iso(x+w,y+d,z),iso(x,y+d,z)],f.left,lw);
+ polygon(g,[b,c1,iso(x+w,y+d,z),iso(x+w,y,z)],f.right,lw);
+ polygon(g,[a,b,c1,e],f.top,lw);
+}
+// Quad on the +y (left) wall or +x (right) wall; u runs along the wall, z is height.
+const wallQuad=(side:'L'|'R',x:number,y:number,u0:number,u1:number,z0:number,z1:number)=>side==='L'
+ ?[iso(x+u0,y,z1),iso(x+u1,y,z1),iso(x+u1,y,z0),iso(x+u0,y,z0)]
+ :[iso(x,y+u0,z1),iso(x,y+u1,z1),iso(x,y+u1,z0),iso(x,y+u0,z0)];
+const STRIPES:[number,number][]=[[0xe8707c,0xfdf6ec],[0x5d7ad6,0xfdf6ec],[0x4fae8a,0xfdf6ec],[0xf0b545,0xfdf6ec]];
+const FLAGS=[0xe8707c,0x5d7ad6,0xf0b545,0x4fae8a,0xfdf6ec];
+function awning(g:Graphics,side:'L'|'R',x:number,y:number,u0:number,u1:number,z:number,pair:[number,number]){
+ const n=Math.max(4,Math.round((u1-u0)*5)),out=.32,step=(u1-u0)/n;
+ for(let i=0;i<n;i++){const a=u0+i*step,e=a+step,col=pair[i%2];
+  const pts=side==='L'?[iso(x+a,y,z+9),iso(x+e,y,z+9),iso(x+e,y+out,z),iso(x+a,y+out,z)]:[iso(x,y+a,z+9),iso(x,y+e,z+9),iso(x+out,y+e,z),iso(x+out,y+a,z)];
+  polygon(g,pts,col,false);}
+ const o=side==='L'?[iso(x+u0,y,z+9),iso(x+u1,y,z+9),iso(x+u1,y+out,z),iso(x+u0,y+out,z)]:[iso(x,y+u0,z+9),iso(x,y+u1,z+9),iso(x+out,y+u1,z),iso(x+out,y+u0,z)];
+ g.poly(o.flatMap(p=>[p.x,p.y])).stroke({color:INK,width:1.6,join:'round'});
+ // Scalloped valance.
+ for(let i=0;i<n;i++){const p=side==='L'?iso(x+u0+(i+.5)*step,y+out,z):iso(x+out,y+u0+(i+.5)*step,z);g.circle(p.x,p.y,2.2).fill(pair[i%2]).stroke({color:INK,width:1});}
+}
+function windows(g:Graphics,side:'L'|'R',x:number,y:number,len:number,floors:number,from:number,rand:()=>number){
+ const cols=Math.max(1,Math.round(len*1.5)),ww=.26,gap=len/cols;
+ for(let f=from;f<floors;f++)for(let i=0;i<cols;i++){
+  const z=BASE+f*FLOOR+5,u=(i+.5)*gap-ww/2,r=rand();
+  const glass=r<.16?0xffe7a3:side==='L'?0xd6e8fb:0xb9cdf0;
+  polygon(g,wallQuad(side,x,y,u,u+ww,z,z+11),glass,1.4);
+  if(r>=.16&&r<.5){const a=wallQuad(side,x,y,u+.05,u+.11,z+3,z+9);polygon(g,a,0xffffff,false,.75);} // glint
+  if(r>.82){const p=side==='L'?iso(x+u+ww/2,y+.05,z+2):iso(x+.05,y+u+ww/2,z+2);g.ellipse(p.x,p.y,4.5,2.6).fill(0x6dbf8b).stroke({color:INK,width:1});}
+  const s=wallQuad(side,x,y,u-.03,u+ww+.03,z-1.5,z);polygon(g,s,0xfdfaf2,1);
+ }
 }
 export function drawBuilding(b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>){
- const g=new Graphics(),c=hex(palette[b.color]);
- if(b.kind==='tree'){
-  g.ellipse(0,19,17,7).fill({color:0x71826e,alpha:.14});
-  g.moveTo(0,16).lineTo(0,-22).stroke({color:INK,width:3});
-  g.moveTo(0,-5).lineTo(-8,-14).moveTo(0,-10).lineTo(9,-19).stroke({color:INK,width:1.5});
-  g.moveTo(-16,-19).bezierCurveTo(-27,-26,-19,-41,-10,-40).bezierCurveTo(-8,-56,12,-54,15,-40).bezierCurveTo(31,-37,27,-18,14,-17).bezierCurveTo(4,-13,-8,-15,-16,-19).fill(c).stroke({color:INK,width:1.5});
-  g.circle(-7,-36,3).fill({color:0xffffff,alpha:.25});return g;
+ const g=new Graphics(),c=hex(palette[b.color]),rand=seeded(b.color*131+b.variant*17+b.floors*7+b.w*3+b.d+(b.kind==='shop'?999:0));
+ if(b.kind==='tree')return drawTree(g,b.color,b.variant);
+ const x0=.08,y0=.08,w=b.w-.16,d=b.d-.16,h=heightOf(b),xr=x0+w,yl=y0+d;
+ // Cast shadow toward +x (light from upper left), then a soft contact shadow.
+ const s=Math.min(1.1,h/70);
+ polygon(g,[iso(xr,y0+.25),iso(xr+s,y0+.25+s*.15),iso(xr+s,yl+s*.15),iso(xr,yl)],0x55508c,false,.16);
+ polygon(g,[iso(x0-.04,yl),iso(xr,yl),iso(xr+.06,yl+.06),iso(x0,yl+.06)],0x55508c,false,.12);
+ block(g,x0,y0,w,d,0,h,c);
+ const shopFront=b.kind==='shop'||b.variant===1;
+ windows(g,'L',x0,yl,w,b.floors,shopFront?1:0,rand);
+ windows(g,'R',xr,y0,d,b.floors,0,rand);
+ // Ground floor: storefront band + awning, or a simple door.
+ if(shopFront){
+  const top=b.kind==='shop'?FLOOR+BASE-2:FLOOR+2;
+  polygon(g,wallQuad('L',x0,yl,.12,w-.12,0,top-6),0x3d4068,1.6);
+  for(let i=0,n=Math.round(w*2);i<n;i++){const u=.2+i*(w-.4)/n;polygon(g,wallQuad('L',x0,yl,u,u+(w-.4)/n-.08,2,top-9),i%3===1?0xfbe3a6:0xa9c4ef,1);}
+  awning(g,'L',x0,yl,.08,w-.08,top-6,STRIPES[(b.color+b.variant)%STRIPES.length]);
+  const sign=mix(c,0xe8707c,.55);polygon(g,wallQuad('L',x0,yl,w*.25,w*.75,top-2,top+5),sign,1.4);
+ }else{
+  const u=w*.62;polygon(g,wallQuad('L',x0,yl,u,u+.28,0,15),0x4a4f7a,1.6);
+  polygon(g,wallQuad('L',x0,yl,u-.06,u+.34,15,17),0xfdfaf2,1.2);
  }
- const w=b.w-.12,d=b.d-.12,h=b.floors*22+8;
- polygon(g,[iso(.12,.12),iso(w+.4,.12),iso(w+.4,d+.35),iso(.12,d+.35)],0xdeddd1,false);
- block(g,.06,.06,w,d,0,h,c);
- // Windows follow both wall planes, with frames and softly lit lower panes.
- const cols=3;
- for(let f=0;f<b.floors;f++)for(let i=0;i<cols;i++){
-  const z=10+f*22,t=.22+i*(w-.28)/cols,ww=.31;
-  polygon(g,[iso(t,d+.06,z+11),iso(t+ww,d+.06,z+11),iso(t+ww,d+.06,z),iso(t,d+.06,z)],0xd7eaf0);
-  const q=.18+i*(d-.2)/cols;
-  polygon(g,[iso(w+.06,q,z+11),iso(w+.06,q+ww,z+11),iso(w+.06,q+ww,z),iso(w+.06,q,z)],0xb7d3de);
+ // Roof: inner parapet line, then props.
+ const ins=.1,R=(px:number,py:number)=>iso(px,py,h);
+ g.poly([R(x0+ins,y0+ins),R(xr-ins,y0+ins),R(xr-ins,yl-ins),R(x0+ins,yl-ins)].flatMap(p=>[p.x,p.y])).stroke({color:INK,width:1,alpha:.35});
+ const style=(b.variant+b.color)%3;
+ block(g,x0+.25,y0+.25,.42,.36,h,11,0xf6f5f8,1.6); // AC unit
+ const fan=iso(x0+.46,y0+.61,h+5);g.circle(fan.x,fan.y,2.2).stroke({color:INK,width:1});
+ if(style===0){for(let i=0;i<5;i++){const p=iso(x0+.6+rand()*(w-.9),y0+.5+rand()*(d-.75),h);g.ellipse(p.x,p.y,4.2,2.6).fill(i%2?0x58b88a:0xf08aa0).stroke({color:INK,width:1.2});}}
+ else if(style===1&&b.w>1)block(g,xr-.6,y0+.22,.36,.32,h,8,0xdfe3ee,1.6);
+ else{const p=iso(xr-.45,y0+.45,h);g.ellipse(p.x,p.y+1,7,4).fill(0x7cc3a4).stroke({color:INK,width:1.2});g.ellipse(p.x,p.y-3,7,4).fill(0x9bd6bb).stroke({color:INK,width:1.2});}
+ // Bunting strung along the front roof edge.
+ if(b.variant!==1||b.kind==='tower'){
+  const a=iso(x0+.05,yl,h+7),e=iso(xr-.05,yl,h+7),n=Math.round(w*4);
+  g.moveTo(a.x,a.y).quadraticCurveTo((a.x+e.x)/2,(a.y+e.y)/2+6,e.x,e.y).stroke({color:INK,width:1});
+  for(let i=1;i<n;i++){const t=i/n,px=a.x+(e.x-a.x)*t,py=a.y+(e.y-a.y)*t+12*t*(1-t);
+   g.poly([px-2.5,py-1,px+2.5,py+1.5,px,py+7]).fill(FLAGS[(i+b.color)%FLAGS.length]).stroke({color:INK,width:.8});}
+  g.moveTo(a.x,a.y).lineTo(a.x,a.y+7).moveTo(e.x,e.y).lineTo(e.x,e.y+7).stroke({color:INK,width:1.2});
  }
- // Roof parapet, skylight, water tank / AC box.
- const roof=[iso(.16,.16,h+1),iso(w-.03,.16,h+1),iso(w-.03,d-.03,h+1)];
- g.moveTo(roof[0].x,roof[0].y).lineTo(roof[1].x,roof[1].y).lineTo(roof[2].x,roof[2].y).stroke({color:0xffffff,width:2,alpha:.7});
- block(g,.28,.28,.32,.28,h+1,9,0xe6e9e4);
- if(b.variant%2===0)block(g,w-.55,.3,.3,.3,h+1,6,0xb7c8c7);
- else {const p=iso(w-.4,.4,h+2);g.ellipse(p.x,p.y,5,3).fill(0x81b5a5).stroke({color:INK,width:1});}
- if(b.kind==='shop'){
-  polygon(g,[iso(.24,d+.07,18),iso(w-.12,d+.07,18),iso(w-.12,d+.07,3),iso(.24,d+.07,3)],0x60798a);
-  for(let i=0;i<6;i++){
-   const a=.15+i*(w-.15)/6,e=a+(w-.15)/6;
-   polygon(g,[iso(a,d,24),iso(e,d,24),iso(e,d+.3,18),iso(a,d+.3,18)],i%2?0xf8eee0:0xe6a3a1,false);
-  }
-  const p=iso(.65,d+.08,29);g.roundRect(p.x-14,p.y-5,28,8,2).fill(0xfff5d9).stroke({color:INK,width:1});
- } else {
-  polygon(g,[iso(.75,d+.07,16),iso(1.06,d+.07,16),iso(1.06,d+.07,0),iso(.75,d+.07,0)],0x728c92);
- }
+ return g;
+}
+const CROWNS=[0xf4a3b6,0x6cc497,0x86b9e8,0xf6c343,0xc3a5ec];
+function drawTree(g:Graphics,color:number,variant:number){
+ const c=CROWNS[color]??CROWNS[3],ginkgo=color===3,f=faces(c),r=17+variant*1.5;
+ g.ellipse(8,17,19,7).fill({color:0x55508c,alpha:.15});
+ if(ginkgo){g.ellipse(0,17,17,7).fill({color:0xf6c343,alpha:.6});const q=seeded(variant+5);for(let i=0;i<10;i++)g.ellipse((q()-.5)*38,17+(q()-.5)*13,1.8,1.1).fill(0xeaa92e);}
+ g.roundRect(-3,-12,6,30,2.5).fill(0x8c5d43).stroke({color:INK,width:1.8});
+ const cy=-10-r*.85;
+ g.ellipse(0,cy,r,r*.92).fill(f.right);
+ g.ellipse(-2.5,cy-2.5,r-3,r*.92-3).fill(c);
+ g.ellipse(0,cy,r,r*.92).stroke({color:INK,width:LINE});
+ g.ellipse(-r*.4,cy-r*.42,r*.24,r*.17).fill({color:0xffffff,alpha:.6});
+ if(ginkgo)for(const [px,py] of [[5,cy+4],[-6,cy+6],[8,cy-5],[-1,cy+10]])g.circle(px,py,1.5).fill(f.right);
  return g;
 }
 export class ArtCache {
@@ -53,7 +102,7 @@ export class ArtCache {
  constructor(private app:Application){}
  get(b:Building){
   const key=[b.kind,b.w,b.d,b.floors,b.color,b.variant].join('/');let v=this.cache.get(key);
-  if(!v){const g=drawBuilding(b),bounds=g.getLocalBounds();v={texture:this.app.renderer.generateTexture({target:g,resolution:2}),x:bounds.x,y:bounds.y};g.destroy();this.cache.set(key,v);}return v;
+  if(!v){const g=drawBuilding(b),bounds=g.getLocalBounds();v={texture:this.app.renderer.generateTexture({target:g,resolution:2,antialias:true}),x:bounds.x,y:bounds.y};g.destroy();this.cache.set(key,v);}return v;
  }
  get size(){return this.cache.size;}
 }
