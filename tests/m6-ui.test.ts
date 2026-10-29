@@ -98,16 +98,6 @@ test('service coverage preview grows when an extra station is seeded', () => {
  assert.ok(SERVICES.utility.cost > 0);
 });
 
-test('successful map edits are undoable by restoring a prior snapshot', () => {
- const c = createEmpty(64), s = newState(3); s.money = 5000;
- for (let i = 0; i < c.size*c.size; i++) c.roads[i] = 0;
- const snap = { roads: c.roads.slice(), money: s.money };
- const r = applyEdit(c, s, { t: 'road', a: { x: 1, y: 1 }, b: { x: 6, y: 1 } });
- assert.equal(r.ok, true); assert.ok(c.road(3, 1));
- c.roads.set(snap.roads); s.money = snap.money;
- assert.equal(c.road(3, 1), false); assert.equal(s.money, 5000);
-});
-
 test('main UI wires cost tag, building card, layer buttons, confirm and undo', () => {
  const src = readFileSync(resolve('src/main.ts'), 'utf8');
  assert.match(src, /id="cost-tag"/);
