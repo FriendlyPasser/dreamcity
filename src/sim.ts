@@ -1,11 +1,12 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
+import { computeTraffic, roadAccess, type Traffic } from './traffic';
 import { City, ZONE_OF, SERVICE_KINDS, isService, type Building, type Kind, type Zone, type ServiceKind } from './core';
 export type Demand = { r: number; c: number; i: number };
 export type Taxes = { r: number; c: number; i: number };
 export type Ledger = { tax: number; roads: number; services: number; trees: number };
 export type SimState = {
  day: number; money: number; rng: number; demand: Demand; pop: number; jobs: number; lastIncome: number; lastUpkeep: number;
- taxes: Taxes; budget: number; happiness: number; ledger: Ledger;
+ taxes: Taxes; budget: number; happiness: number; ledger: Ledger; commute: number;
 };
 export const ROAD_COST = 20, TREE_COST = 30, START_MONEY = 20000, ROAD_REACH = 3, BASE_TAX = 9;
 export const MAX_FLOORS: Record<Zone, number> = { 0: 0, 1: 5, 2: 3, 3: 2 };
@@ -19,7 +20,7 @@ export const SERVICES: Record<ServiceKind, { label: string; cost: number; upkeep
 };
 export const newState = (seed = 1): SimState => ({
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
- taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0 },
+ taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0 }, commute: 0,
 });
 // Older saves predate taxes, budget and the ledger.
 export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), ...s, taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger } });
@@ -91,7 +92,7 @@ function stamp(map: Float32Array, n: number, b: Building, r: number, v: number) 
   map[y*n+x] += v*(1-Math.max(dx, dy)/(r+1));
  }
 }
-export type Analysis = { dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
+export type Analysis = { traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
 export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newState()): Analysis {
  const n = city.size, N = n*n, dist = roadDistance(city), reach = Math.sqrt(s.budget);
  const coverage = Object.fromEntries(SERVICE_KINDS.map(k => [k, serviceCoverage(city, k, Math.round(SERVICES[k].radius*reach))])) as Record<ServiceKind, Float32Array>;
@@ -112,8 +113,17 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newStat
   const h = .32+safety*.2+care*.2+c.park[i]*.1+lv[i]*.15-pollution[i]*.45-noise[i]*.15-(s.taxes.r-BASE_TAX)*.025;
   happy[i] = clamp(c.utility[i] > 0 ? h : h*.4, 0, 1);
  }
- return { dist, coverage, pollution, noise, landValue: lv, happiness: happy };
+ // Long or impossible commutes sour a home's mood.
+ const traffic = computeTraffic(city, roadAccess(city, ROAD_REACH), b => capacity(b)*occ(b)), anyJobs = [...city.buildings.values()].some(b => ZONE_OF[b.kind]>1);
+ for (const b of city.buildings.values()) {
+  if (ZONE_OF[b.kind]!==1) continue;
+  const m = traffic.commute.get(b.id) ?? Infinity, pen = commutePenalty(m, anyJobs);
+  if (pen) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) happy[y*n+x] = clamp(happy[y*n+x]-pen, 0, 1);
+ }
+ return { traffic, dist, coverage, pollution, noise, landValue: lv, happiness: happy };
 }
+// Up to 20 minutes is fine; beyond that every minute costs a little mood. No reachable job at all costs more.
+export const commutePenalty = (minutes: number, anyJobs: boolean) => !isFinite(minutes) ? (anyJobs ? .15 : 0) : clamp((minutes-20)*.012, 0, .3);
 // Slim lots stay low so streets keep a human scale.
 export const maxFloors = (b: Pick<Building,'w'|'d'|'kind'>) => Math.min(MAX_FLOORS[ZONE_OF[b.kind]], b.w*b.d===1 ? 3 : b.w*b.d===2 ? 4 : 5);
 const GROW_KIND: Record<1|2|3, Kind> = { 1: 'home', 2: 'shop', 3: 'factory' };
@@ -178,6 +188,7 @@ export function step(city: City, s: SimState): StepResult {
  let weight = 0, mood = 0;
  for (const b of city.buildings.values()) if (ZONE_OF[b.kind]===1) { const w = capacity(b)*occ(b); weight += w; mood += w*a.happiness[b.y*n+b.x]; }
  s.happiness = weight ? mood/weight : .5;
+ s.commute = a.traffic.avgCommute;
  s.demand = computeDemand(c, s.taxes, s.happiness); s.pop = c.pop; s.jobs = c.cJobs+c.iJobs;
  s.day++;
  if (s.day%30===0) {

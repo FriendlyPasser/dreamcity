@@ -1,0 +1,102 @@
+// Presentation-only cars and pedestrians, sampled from commute trips and routed with A*. Not saved, not simulated.
+import type { Graphics } from 'pixi.js';
+import { iso, type City } from './core';
+import { findPath, LANE_CAPACITY, type Traffic, type Trip } from './traffic';
+import { INK, faces } from './art';
+type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number };
+const CAR_COLORS = [0xf5b3c1, 0xa3dabd, 0xb2c4f4, 0xf7d68a, 0xcdbbf2, 0xfdfaf2, 0xe8707c];
+// Lane slot id: tile, travel direction, and which half of the tile.
+function slot(path: number[], pos: number, n: number) {
+ const k = Math.floor(pos), a = path[k], b = path[k+1] ?? a, d = b-a, dir = d===1 ? 0 : d===-1 ? 1 : d===n ? 2 : 3;
+ return a*8+dir*2+(pos-k < .5 ? 0 : 1);
+}
+const SHIRTS = [0xe8707c, 0x5d7ad6, 0x4fae8a, 0xf0b545, 0x9b7fd6];
+export const MAX_CARS = 260;
+export class Vehicles {
+ private movers: Mover[] = [];
+ private source: Traffic | null = null;
+ private cumulative: number[] = [];
+ private seed = 1;
+ private taken = new Set<number>();
+ constructor(private g: Graphics) {}
+ get count() { return this.movers.length; }
+ clear() { this.movers = []; this.taken.clear(); this.g.clear(); }
+ private rand() { this.seed = Math.imul(1664525, this.seed)+1013904223|0; return (this.seed>>>0)/4294967296; }
+ private pickTrip(trips: Trip[]) {
+  const total = this.cumulative[this.cumulative.length-1], r = this.rand()*total;
+  let lo = 0, hi = this.cumulative.length-1;
+  while (lo < hi) { const m = (lo+hi)>>1; if (this.cumulative[m] < r) lo = m+1; else hi = m; }
+  return trips[lo];
+ }
+ // dt in seconds; pace 0 pauses everything.
+ update(city: City, traffic: Traffic | null, dt: number, pace: number) {
+  if (traffic !== this.source) {
+   this.source = traffic; this.cumulative = [];
+   let s = 0; for (const t of traffic?.trips ?? []) this.cumulative.push(s += t.n);
+  }
+  const n = city.size;
+  if (pace > 0 && traffic && traffic.trips.length) {
+   // Keep the population of movers proportional to commuters; spawn a few per frame.
+   const target = Math.min(MAX_CARS, Math.round(traffic.commuters/7));
+   for (let k = 0; k < 3 && this.movers.length < target; k++) {
+    const t = this.pickTrip(traffic.trips), back = this.rand() < .5;
+    const path = findPath(city, traffic.cost, back ? t.to : t.from, back ? t.from : t.to);
+    if (!path || path.length < 3) continue;
+    const walker = this.rand() < .25;
+    if (!walker && this.taken.has(slot(path, 0, n))) continue;
+    this.movers.push({ path, pos: 0, walker, wait: 0, speed: walker ? .55+this.rand()*.2 : 1.7+this.rand()*.6,
+     color: walker ? SHIRTS[(this.rand()*5)|0] : CAR_COLORS[(this.rand()*CAR_COLORS.length)|0] });
+    if (!walker) this.taken.add(slot(path, 0, n));
+   }
+  }
+  // Advance: congested tiles slow cars sharply; walkers barely notice.
+  // Cars queue: each tile has two half-tile slots per direction, and a car waits while the slot ahead is taken.
+  // A car stuck for a few seconds squeezes through, so crossings can never deadlock.
+  this.movers = this.movers.filter(m => {
+   const k = Math.floor(m.pos), here = m.path[k];
+   if (!city.roads[here] || (m.path[k+1]!==undefined && !city.roads[m.path[k+1]])) { if (!m.walker) this.taken.delete(slot(m.path, m.pos, n)); return false; }
+   const load = traffic ? traffic.flow[here]/LANE_CAPACITY : 0;
+   const next = m.pos+dt*pace*m.speed/(m.walker ? 1 : 1+load*load*2.5);
+   if (m.walker) { m.pos = next; return m.pos < m.path.length-1; }
+   const from = slot(m.path, m.pos, n);
+   if (next >= m.path.length-1) { this.taken.delete(from); return false; }
+   const to = slot(m.path, next, n);
+   if (to!==from && this.taken.has(to) && m.wait < 6) { m.wait += dt*pace; return true; }
+   this.taken.delete(from); this.taken.add(to); m.pos = next; m.wait = 0;
+   return true;
+  });
+  this.draw(n);
+ }
+ private draw(n: number) {
+  const g = this.g; g.clear();
+  const placed = this.movers.map(m => {
+   const k = Math.floor(m.pos), f = m.pos-k, a = m.path[k], b = m.path[k+1];
+   const ax = a%n, ay = (a/n)|0, bx = b%n, by = (b/n)|0, dx = bx-ax, dy = by-ay;
+   // Keep right: offset perpendicular to travel; walkers hug the curb.
+   const off = m.walker ? .42 : .2;
+   const x = ax+.5+dx*f-dy*off, y = ay+.5+dy*f+dx*off;
+   return { m, x, y, alongX: dx!==0 };
+  }).sort((p, q) => p.x+p.y-(q.x+q.y));
+  for (const p of placed) p.m.walker ? walker(g, p.x, p.y, p.m.color) : car(g, p.x, p.y, p.alongX, p.m.color);
+ }
+}
+function car(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {
+ const hx = alongX ? .22 : .12, hy = alongX ? .12 : .22, f = faces(color);
+ const box = (x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, c: typeof f) => {
+  const q = (pts: { x: number; y: number }[], col: number) => g.poly(pts.flatMap(p => [p.x, p.y])).fill(col).stroke({ color: INK, width: 1, join: 'round' });
+  q([iso(x0, y1, z1), iso(x1, y1, z1), iso(x1, y1, z0), iso(x0, y1, z0)], c.left);
+  q([iso(x1, y0, z1), iso(x1, y1, z1), iso(x1, y1, z0), iso(x1, y0, z0)], c.right);
+  q([iso(x0, y0, z1), iso(x1, y0, z1), iso(x1, y1, z1), iso(x0, y1, z1)], c.top);
+ };
+ const s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 9, 4).fill({ color: 0x55508c, alpha: .18 });
+ box(cx-hx, cy-hy, cx+hx, cy+hy, 1, 6, f);
+ const ix = alongX ? hx*.55 : hx*.8, iy = alongX ? hy*.8 : hy*.55;
+ box(cx-ix, cy-iy, cx+ix, cy+iy, 6, 10, { top: f.top, left: 0xcfe3f7, right: 0xb4c8ee });
+}
+function walker(g: Graphics, x: number, y: number, shirt: number) {
+ const p = iso(x, y);
+ g.ellipse(p.x+1.5, p.y, 3, 1.3).fill({ color: 0x55508c, alpha: .18 });
+ g.roundRect(p.x-1.8, p.y-7, 3.6, 7, 1.2).fill(0x3d4068);
+ g.roundRect(p.x-2.3, p.y-12.5, 4.6, 6.5, 1.6).fill(shirt).stroke({ color: INK, width: .8 });
+ g.circle(p.x, p.y-15, 2.4).fill(0xf6d2b8).stroke({ color: INK, width: .8 });
+}

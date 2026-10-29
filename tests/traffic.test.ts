@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { City } from '../src/core';
+import { findPath, computeTraffic, roadAccess, congestedCost, LANE_CAPACITY } from '../src/traffic';
+import { analyze, newState } from '../src/sim';
+const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) c.roads[y*128+x] = 1; };
+const uniform = () => new Float32Array(128*128).fill(1);
+// Homes on the west end of a single street, workshops on the east end.
+function corridor(floors = 4) {
+ const c = new City();
+ road(c, 10, 20, 70, 20);
+ for (let x = 10; x < 30; x += 2) c.place('home', x, 18, 0, 0, { w: 2, d: 2, floors });
+ for (let x = 60; x < 70; x += 2) c.place('factory', x, 21);
+ c.place('utility', 32, 18);
+ return c;
+}
+test('A* finds the shortest road path, detours around gaps, and fails across disconnected networks', () => {
+ const c = new City();
+ road(c, 0, 0, 10, 0); road(c, 0, 0, 0, 4); road(c, 0, 4, 10, 4); road(c, 10, 0, 10, 4);
+ c.roads[5] = 0; // break the top street
+ const p = findPath(c, uniform(), 2, 8)!;
+ assert.ok(p, 'path exists via the loop');
+ assert.equal(p[0], 2); assert.equal(p[p.length-1], 8);
+ assert.equal(p.length, 2+4+10+4+2+1);
+ for (const t of p) assert.equal(c.roads[t], 1);
+ road(c, 30, 30, 35, 30);
+ assert.equal(findPath(c, uniform(), 2, 30*128+33), null);
+});
+test('congestion cost rises steeply past capacity', () => {
+ assert.ok(congestedCost(0) === 1 && congestedCost(LANE_CAPACITY*.5) < 1.02);
+ assert.ok(congestedCost(LANE_CAPACITY*2) > 3 && congestedCost(LANE_CAPACITY*10) === 5);
+});
+test('commuters load the road between homes and jobs, and only that road', () => {
+ const c = corridor(), t = computeTraffic(c, roadAccess(c, 3), b => b.floors*16);
+ assert.ok(t.commuters > 0); assert.equal(t.stranded, 0);
+ assert.ok(t.flow[20*128+45] > 0, 'between homes and jobs');
+ assert.equal(t.flow[20*128+5] ?? 0, 0);
+ assert.ok(t.trips.reduce((s, x) => s+x.n, 0)===t.commuters);
+ assert.ok(t.avgCommute > 6);
+});
+test('a parallel road relieves a congested corridor', () => {
+ const residents = () => 28, jammed = corridor();
+ const before = computeTraffic(jammed, roadAccess(jammed, 3), residents);
+ const relieved = corridor();
+ road(relieved, 10, 24, 70, 24); road(relieved, 10, 20, 10, 24); road(relieved, 70, 20, 70, 24); road(relieved, 30, 20, 30, 24); road(relieved, 50, 20, 50, 24);
+ const after = computeTraffic(relieved, roadAccess(relieved, 3), residents);
+ const mid = 20*128+45; // the stretch the new street bypasses
+ assert.ok(before.flow[mid]/LANE_CAPACITY > 1.5, 'corridor is jammed');
+ assert.ok(after.flow[mid] < before.flow[mid]*.7, `${after.flow[mid]} vs ${before.flow[mid]}`);
+ assert.ok(after.flow[24*128+45] > 0, 'traffic uses the new street');
+ assert.ok(after.avgCommute < before.avgCommute);
+});
+test('long commutes lower residential happiness', () => {
+ const near = corridor(1), far = corridor(1);
+ road(far, 70, 20, 125, 20); for (const b of [...far.buildings.values()]) if (b.kind==='factory') far.remove(b.id);
+ for (let x = 110; x < 124; x += 2) far.place('factory', x, 21);
+ const s = newState(), hn = analyze(near, s), hf = analyze(far, s);
+ assert.ok(hf.traffic.avgCommute > hn.traffic.avgCommute+20, `${hf.traffic.avgCommute} vs ${hn.traffic.avgCommute}`);
+ assert.ok(hf.happiness[18*128+12] < hn.happiness[18*128+12]);
+});
