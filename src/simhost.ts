@@ -2,13 +2,15 @@
 // so tests can drive it directly. The main thread keeps a mirror and replays its own edits on it until the host acknowledges them.
 import { City, type Building, type CityData } from './core';
 import { analyze, step, upgradeState, DAY_MS, type Analysis, type SimState } from './sim';
-import { applyEdit, affectsAnalysis, type Edit } from './edits';
+import { applyEdit, affectsAnalysis, beginUndo, finishUndo, type Edit } from './edits';
+import type { EditAck } from './confirm';
 import type { Milestone } from './progress';
 export type ToHost =
  | { type: 'edit'; seq: number; edit: Edit }
  | { type: 'load'; seq: number; city: CityData; sim: SimState }
  | { type: 'speed'; speed: number };
 export type StepEvents = { days: number; grown: number; upgraded: number; removed: number; milestones: Milestone[]; monthEnd: boolean };
+export type FromHost = Snapshot | EditAck;
 // seq: the last edit/load applied. A snapshot with seq below what the main thread has sent is stale; only its events matter.
 export type Snapshot = {
  type: 'state'; seq: number; at: number; dayMs: number; stepMs: number;
@@ -24,12 +26,14 @@ export class SimHost {
  city = new City(); sim = upgradeState({});
  seq = 0; speed = 1;
  private acc = 0; private dirty = true; private pending = noEvents(); private stepMs = 0;
- constructor(private post: (s: Snapshot, transfer: ArrayBuffer[]) => void, private now: () => number = () => performance.now()) {}
+ // ack receives the authoritative result of every edit, in order, right after it is applied (see confirm.ts).
+ constructor(private post: (s: Snapshot, transfer: ArrayBuffer[]) => void, private now: () => number = () => performance.now(), private ack: (a: EditAck) => void = () => {}) {}
  handle(m: ToHost) {
   if (m.type==='speed') { this.speed = m.speed; return; }
   this.seq = m.seq;
   if (m.type==='load') { this.city = City.from(m.city); this.sim = upgradeState(m.sim); this.acc = 0; this.dirty = true; return; }
-  applyEdit(this.city, this.sim, m.edit);
+  const pre = beginUndo(this.city, this.sim, m.edit), result = applyEdit(this.city, this.sim, m.edit);
+  this.ack({ type: 'ack', seq: m.seq, t: m.edit.t, result, undo: result.ok && pre ? finishUndo(this.city, this.sim, pre) : undefined });
   if (affectsAnalysis(m.edit)) this.dirty = true;
   else this.publish(null);
  }

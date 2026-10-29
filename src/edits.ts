@@ -14,7 +14,8 @@ export type EditResult = { ok: boolean; msg?: string; sound?: 'road'|'zone'|'dem
 // standing on them before and after the edit, plus the money spent. Undoing is itself an edit command, applied on the main
 // thread and in the worker like any other, so the day, population, milestone and every untouched lot keep running forward.
 // Policy: if any touched cell changed after the edit (e.g. a house grew on a fresh zone, or a later edit reused the cells),
-// the undo is refused instead of guessing, and the record is dropped.
+// the undo is refused instead of guessing. The worker's verdict is final; the main thread keeps a refused record with its reason
+// (see confirm.ts) until the next Ctrl+Z gives it up.
 export type UndoRecord = {
  label: string; cells: number[]; spent: number; keep: number[];
  before: { roads: number[]; zones: number[]; buildings: Building[] };

@@ -2,7 +2,7 @@
 // Simulation worker: owns the authoritative city and steps it on a fixed tick, off the render thread.
 import { SimHost, type Snapshot, type ToHost } from './simhost';
 const scope = self as unknown as DedicatedWorkerGlobalScope;
-const host = new SimHost((s: Snapshot, transfer) => scope.postMessage(s, transfer));
+const host = new SimHost((s: Snapshot, transfer) => scope.postMessage(s, transfer), undefined, a => scope.postMessage(a));
 scope.onmessage = (e: MessageEvent<ToHost>) => host.handle(e.data);
 const TICK_MS = 10;
 let last = performance.now();
