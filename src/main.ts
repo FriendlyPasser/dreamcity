@@ -433,7 +433,9 @@ function updateObjects(){
   // Sort by footprint center; ties (same-shape lots offset diagonally) go by the axis the lot is long on.
   // Checked against every pair of 1×1/2×1/1×2/2×2 footprints that overlap on screen.
   sortedAll=[...city.buildings.values()].sort((a,b)=>(2*(a.x+a.y)+a.w+a.d)-(2*(b.x+b.y)+b.w+b.d)||(a.x*a.d+a.y*a.w)-(b.x*b.d+b.y*b.w));
-  for(const [id,s]of sprites){const bb=city.buildings.get(id);if(!bb||artKey(bb,season)!==s.key){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();sprites.delete(id);}}}
+  for(const [id,s]of sprites){const bb=city.buildings.get(id);if(!bb||artKey(bb,season)!==s.key){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();sprites.delete(id);}}
+  // Season / city change drops old art keys; keep only textures still referenced by remaining sprites (#29).
+  cache.retain(new Set([...sprites.values()].map(s=>s.key)));}
  ordered=[];
  for(const e of sortedAll)if(e.x+e.w>=b.x0&&e.x<=b.x1&&e.y+e.d>=b.y0&&e.y<=b.y1)ordered.push(e);
  const list:Sprite[]=[];
@@ -608,7 +610,7 @@ $('#reset').onclick=home;
 // No separate pause button: clicking the running speed pauses, and that button shows ⏸ until it is clicked again to resume.
 function setSpeed(s:number){speed=s;if(s)lastSpeed=s;post({type:'speed',speed:s});updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
-function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;coveragePreview=null;previewKey='';previewChunks=new Set();undoStack.length=0;born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();season=seasonOf(sim.day);
+function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;coveragePreview=null;previewKey='';previewChunks=new Set();undoStack.length=0;born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();season=seasonOf(sim.day);
  loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();}
 $('#stress').onclick=()=>{stress=!stress;const c=createDemo(stress);replaceCity(c,freshSim(c));$('#stress').textContent=stress?'返回示例街区':'载入密集测试城';status(stress?'已载入密集测试城：256×256，模拟照常在后台线程运行。':'已返回银杏街区示例。');};
 function newCity(guided:boolean){const c=createEmpty(),s=freshSim(c);s.tutorial=guided?0:-1;replaceCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status('一片新的土地。先在大道边建一座水电站，再拖出第一条街吧。');}
@@ -711,7 +713,7 @@ function panFromKeys(dt:number){
  camera.x+=dx*sp; camera.y+=dy*sp; render();
 }
 
-Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,sim:{...sim},
+Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,pathStats:vehicles.pathStats,sim:{...sim},
  counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq},
  season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.

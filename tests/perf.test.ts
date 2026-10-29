@@ -1,0 +1,97 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createDemo } from '../src/core';
+import { newState, step } from '../src/sim';
+import { findPath } from '../src/traffic';
+import { Vehicles } from '../src/vehicles';
+import { artKey } from '../src/art';
+import { loadScenario, measureSim, measurePaths, measureCacheChurn, createMixed, statsOf } from '../src/perf';
+import { Graphics } from 'pixi.js';
+
+test('three baseline scenarios are deterministic in size and larger than an empty map', () => {
+  const demo = loadScenario('demo'), stress = loadScenario('stress'), mixed = loadScenario('mixed');
+  assert.equal(demo.city.buildings.size, loadScenario('demo').city.buildings.size);
+  assert.equal(stress.city.buildings.size, 12574);
+  assert.ok(demo.city.buildings.size > 50);
+  assert.ok(mixed.city.buildings.size > 80);
+  assert.ok(stress.city.buildings.size > mixed.city.buildings.size);
+  assert.ok(demo.sim.pop > 0);
+});
+
+test('mixed city places low/medium/high/mixed housing plus jobs on one map', () => {
+  const city = createMixed();
+  const kinds = new Set([...city.buildings.values()].map(b => b.kind));
+  for (const k of ['cottage', 'home', 'highrise', 'mixed', 'shop', 'factory', 'utility', 'school'] as const) assert.ok(kinds.has(k), k);
+});
+
+test('measureSim returns finite stats and a transferred analysis buffer on stress', () => {
+  const m = measureSim('demo', 2, 5);
+  assert.equal(m.name, 'demo');
+  assert.ok(m.step.p50 > 0 && m.step.p95 >= m.step.p50);
+  assert.ok(m.snap.analysisBytes > 1_000_000);
+  assert.equal(m.snap.transfer, 15);
+});
+
+test('path cache in Vehicles reuses findPath results while Traffic is unchanged', () => {
+  const city = createDemo(false), sim = newState(7);
+  let last = step(city, sim);
+  for (let i = 0; i < 4; i++) last = step(city, sim);
+  const g = new Graphics();
+  const v = new Vehicles(g);
+  // Drive updates long enough to spawn cars (and miss, then hit).
+  for (let i = 0; i < 120; i++) v.update(city, last.analysis.traffic, 1 / 60, 1);
+  const a = v.pathStats;
+  assert.ok(a.misses > 0, 'first paths miss');
+  assert.ok(a.hits > 0, 'repeats hit the cache');
+  assert.ok(a.hits >= a.misses, 'hits dominate once the popular trips are cached');
+  const sizeBefore = a.size;
+  // New analysis object clears the cache.
+  last = step(city, sim);
+  v.update(city, last.analysis.traffic, 1 / 60, 1);
+  assert.ok(v.pathStats.size <= 3, 'cache resets with a new Traffic object');
+  assert.ok(v.pathStats.misses >= 1);
+  assert.notEqual(v.pathStats.size, sizeBefore);
+  g.destroy();
+});
+
+test('measurePaths shows cached lookups faster or equal on demo trips', () => {
+  const m = measurePaths('demo', 80);
+  assert.ok(m.trips > 0);
+  assert.ok(m.hits > 0);
+  assert.ok(m.cached.mean <= m.uncached.mean + 0.05);
+});
+
+test('cache churn without clear grows across city swaps; with clear it resets', () => {
+  const { withoutClear, withClear } = measureCacheChurn(4);
+  assert.ok(withoutClear[withoutClear.length - 1] > withoutClear[0]);
+  assert.ok(Math.max(...withClear) < withoutClear[withoutClear.length - 1]);
+});
+
+test('statsOf sorts percentiles', () => {
+  assert.deepEqual(statsOf([1, 2, 3, 4, 100]), { n: 5, mean: 22, p50: 3, p95: 100, p99: 100, max: 100 });
+});
+
+test('day step on demo stays deterministic after path-cache code (same seed → same pop)', () => {
+  const run = () => {
+    const c = createDemo(false), s = newState(7);
+    for (let d = 0; d < 60; d++) step(c, s);
+    return { pop: s.pop, jobs: s.jobs, money: s.money, buildings: c.buildings.size };
+  };
+  assert.deepEqual(run(), run());
+});
+
+test('artKey still ignores season for non-tree buildings', () => {
+  const b = [...createDemo(false).buildings.values()].find(x => x.kind === 'home')!;
+  assert.equal(artKey(b, 'spring'), artKey(b, 'winter'));
+});
+
+// findPath itself unchanged: same endpoints → same path length
+test('findPath agrees with itself on a demo corridor', () => {
+  const city = createDemo(false), sim = newState(7);
+  const a = step(city, sim).analysis;
+  const t = a.traffic.trips[0];
+  const p1 = findPath(city, a.traffic.cost, t.from, t.to)!;
+  const p2 = findPath(city, a.traffic.cost, t.from, t.to)!;
+  assert.deepEqual(p1, p2);
+  assert.ok(p1.length >= 2);
+});

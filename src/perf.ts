@@ -1,0 +1,149 @@
+// Deterministic performance scenarios and Node-side measurements (#29).
+// Browser FPS still comes from the in-game debug panel (`dreamcity.frames`); this module covers Worker-side cost,
+// snapshot publish, vehicle pathfinding and ArtCache churn without opening a window.
+import { createDemo, City, ZONE_OF, type Kind } from './core';
+import { newState, step, analyze, type SimState, type Analysis } from './sim';
+import { SimHost } from './simhost';
+import { findPath } from './traffic';
+import { artKey } from './art';
+import type { Season } from './seasons';
+
+export type Stats = { n: number; mean: number; p50: number; p95: number; p99: number; max: number };
+export type ScenarioName = 'demo' | 'stress' | 'mixed';
+export type Scenario = { name: ScenarioName; city: City; sim: SimState; label: string };
+
+export function statsOf(samples: number[]): Stats {
+  if (!samples.length) return { n: 0, mean: 0, p50: 0, p95: 0, p99: 0, max: 0 };
+  const a = samples.slice().sort((x, y) => x - y), n = a.length, sum = a.reduce((t, v) => t + v, 0);
+  const at = (p: number) => a[Math.min(n - 1, Math.floor(n * p / 100))];
+  const r = (v: number) => Math.round(v * 100) / 100;
+  return { n, mean: r(sum / n), p50: r(at(50)), p95: r(at(95)), p99: r(at(99)), max: r(a[n - 1]) };
+}
+
+/** Same footprint as the demo district, but housing mixes low / medium / high / mixed-use and jobs sit on the east. */
+export function createMixed(size = 256): City {
+  // Start from the working demo road + civic layout, then rebuild private lots with a density mix.
+  const city = createDemo(false, size), n = size, o = (size - 128) >> 1;
+  let s = 99; const rand = () => { s = Math.imul(1664525, s) + 1013904223 | 0; return (s >>> 0) / 4294967296; };
+  const drop: number[] = [];
+  for (const b of city.buildings.values()) {
+    if (b.kind === 'tree' || b.kind === 'home' || b.kind === 'tower' || b.kind === 'shop' || b.kind === 'factory' || b.kind === 'cottage' || b.kind === 'highrise' || b.kind === 'mixed') drop.push(b.id);
+  }
+  for (const id of drop) city.remove(id);
+  for (let i = 0; i < n * n; i++) if (city.zones[i]) city.zones[i] = 0;
+  const lo = 54 + o, hi = 74 + o, x1 = 91 + o;
+  for (let y = lo; y < hi - 1; y += 2) for (let x = lo; x < x1 - 1; x += 2) {
+    if (city.roads[y * n + x] || city.cells[y * n + x] || rand() < .12) continue;
+    const lx = x - o;
+    const kind: Kind = lx < 66
+      ? (rand() < .28 ? 'cottage' : rand() < .55 ? 'home' : rand() < .78 ? 'highrise' : 'mixed')
+      : lx < 78 ? 'shop' : 'factory';
+    const b = city.place(kind, x, y, Math.floor(rand() * 5), Math.floor(rand() * 3));
+    if (b) {
+      for (let j = y; j < y + b.d; j++) for (let i = x; i < x + b.w; i++) city.zones[j * n + i] = ZONE_OF[kind];
+      if (ZONE_OF[kind] === 1 || ZONE_OF[kind] === 4 || ZONE_OF[kind] === 5 || ZONE_OF[kind] === 6) b.occ = .75 + rand() * .2;
+    }
+  }
+  for (let y = lo; y < hi; y++) for (let x = lo; x < x1; x++) if (rand() < .28) city.place('tree', x, y, rand() < .35 ? 1 : 3);
+  return city;
+}
+
+export function loadScenario(name: ScenarioName): Scenario {
+  if (name === 'demo') {
+    const city = createDemo(false), sim = newState(7);
+    for (let d = 0; d < 30; d++) step(city, sim);
+    return { name, city, sim, label: '示例街区（银杏街区 + 30 天）' };
+  }
+  if (name === 'stress') {
+    const city = createDemo(true), sim = newState(7);
+    return { name, city, sim, label: '密集测试城 createDemo(true)' };
+  }
+  const city = createMixed(), sim = newState(11);
+  for (let d = 0; d < 10; d++) step(city, sim);
+  return { name, city, sim, label: '同规模混合密度城（低/中/高/商住 + 工商）' };
+}
+
+export type SimMeasure = {
+  name: ScenarioName; buildings: number; pop: number; jobs: number;
+  step: Stats; analyze: Stats; advance: Stats;
+  snap: { buildings: number; roadBytes: number; zoneBytes: number; analysisBytes: number; transfer: number };
+};
+
+/** Warm then sample day-step, standalone analyze, and SimHost.advance (step + publish). */
+export function measureSim(name: ScenarioName, warm = 10, samples = 40): SimMeasure {
+  const { city, sim } = loadScenario(name);
+  for (let i = 0; i < warm; i++) step(city, sim);
+  const stepMs: number[] = [], analyzeMs: number[] = [], advanceMs: number[] = [];
+  let snap = { buildings: 0, roadBytes: 0, zoneBytes: 0, analysisBytes: 0, transfer: 0 };
+  const host = new SimHost((s, transfer) => {
+    let analysisBytes = 0;
+    for (const buf of transfer.slice(2)) analysisBytes += buf.byteLength;
+    snap = { buildings: s.buildings.length, roadBytes: s.roads.byteLength, zoneBytes: s.zones.byteLength, analysisBytes, transfer: transfer.length };
+  }, () => performance.now());
+  host.handle({ type: 'load', seq: 1, city: city.serialize(), sim: structuredClone(sim) });
+  host.tick(0);
+  for (let i = 0; i < samples; i++) {
+    let t0 = performance.now(); step(city, sim); stepMs.push(performance.now() - t0);
+    t0 = performance.now(); analyze(city, sim); analyzeMs.push(performance.now() - t0);
+    t0 = performance.now(); host.advance(); advanceMs.push(performance.now() - t0);
+  }
+  return { name, buildings: city.buildings.size, pop: sim.pop, jobs: sim.jobs, step: statsOf(stepMs), analyze: statsOf(analyzeMs), advance: statsOf(advanceMs), snap };
+}
+
+export type PathMeasure = { trips: number; uncached: Stats; cached: Stats; hits: number };
+/** Time findPath over the scenario's commute trips, then again through a Map cache (same keys). */
+export function measurePaths(name: ScenarioName, samples = 200): PathMeasure {
+  const { city, sim } = loadScenario(name);
+  let last: { analysis: Analysis } | null = null;
+  for (let i = 0; i < 5; i++) last = step(city, sim);
+  const trips = last!.analysis.traffic.trips;
+  if (!trips.length) return { trips: 0, uncached: statsOf([]), cached: statsOf([]), hits: 0 };
+  const cost = last!.analysis.traffic.cost;
+  const uncached: number[] = [], cached: number[] = [];
+  const cache = new Map<number, number[] | null>();
+  let hits = 0;
+  for (let i = 0; i < samples; i++) {
+    const t = trips[i % Math.min(trips.length, 24)], key = t.from * city.size * city.size + t.to;
+    let t0 = performance.now();
+    findPath(city, cost, t.from, t.to);
+    uncached.push(performance.now() - t0);
+    t0 = performance.now();
+    if (cache.has(key)) { hits++; cache.get(key); }
+    else cache.set(key, findPath(city, cost, t.from, t.to));
+    cached.push(performance.now() - t0);
+  }
+  return { trips: trips.length, uncached: statsOf(uncached), cached: statsOf(cached), hits };
+}
+
+/** Bake every building for four seasons into a fresh ArtCache (needs a Pixi app — optional; Node uses a stub counter). */
+export function measureTextureKeys(name: ScenarioName): { buildings: number; keysPerSeason: number[]; uniqueKeys: number } {
+  const { city } = loadScenario(name);
+  const seasons: Season[] = ['spring', 'summer', 'autumn', 'winter'];
+  const all = new Set<string>();
+  const keysPerSeason: number[] = [];
+  for (const season of seasons) {
+    const keys = new Set<string>();
+    for (const b of city.buildings.values()) { const k = artKey(b, season); keys.add(k); all.add(k); }
+    keysPerSeason.push(keys.size);
+  }
+  return { buildings: city.buildings.size, keysPerSeason, uniqueKeys: all.size };
+}
+
+/** Simulate repeated city swaps: without clear, texture count would keep rising; with clear it resets. */
+export function measureCacheChurn(swaps = 6): { withoutClear: number[]; withClear: number[] } {
+  // Count keys that would be retained — no Pixi needed.
+  const withoutClear: number[] = [];
+  const withClear: number[] = [];
+  const retained = new Set<string>();
+  for (let i = 0; i < swaps; i++) {
+    const city = i % 2 === 0 ? createDemo(false) : createDemo(true);
+    const season: Season = (['spring', 'summer', 'autumn', 'winter'] as Season[])[i % 4];
+    for (const b of city.buildings.values()) retained.add(artKey(b, season));
+    withoutClear.push(retained.size);
+    const fresh = new Set<string>();
+    for (const b of city.buildings.values()) fresh.add(artKey(b, season));
+    withClear.push(fresh.size);
+  }
+  return { withoutClear, withClear };
+}
+

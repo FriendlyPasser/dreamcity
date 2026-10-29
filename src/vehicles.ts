@@ -18,11 +18,23 @@ export class Vehicles {
  private cumulative: number[] = [];
  private seed = 1;
  private taken = new Set<number>();
+ // Paths reused while the same Traffic object is current; cleared when analysis refreshes (#29).
+ private paths = new Map<number, number[] | null>();
+ private pathHits = 0;
+ private pathMisses = 0;
  // Walkers this frame, back to front. They are tall, so main.ts sorts them in among the buildings instead of drawing them flat with the cars.
  walkers: { x: number; y: number; color: number; walked: number }[] = [];
  constructor(private g: Graphics) {}
  get count() { return this.movers.length; }
- clear() { this.movers = []; this.walkers = []; this.taken.clear(); this.g.clear(); }
+ get pathStats() { return { hits: this.pathHits, misses: this.pathMisses, size: this.paths.size }; }
+ clear() { this.movers = []; this.walkers = []; this.taken.clear(); this.paths.clear(); this.pathHits = 0; this.pathMisses = 0; this.g.clear(); }
+ private pathBetween(city: City, cost: Float32Array, from: number, to: number) {
+  const key = from * city.size * city.size + to;
+  if (this.paths.has(key)) { this.pathHits++; return this.paths.get(key)!; }
+  const path = findPath(city, cost, from, to);
+  this.paths.set(key, path); this.pathMisses++;
+  return path;
+ }
  private rand() { this.seed = Math.imul(1664525, this.seed)+1013904223|0; return (this.seed>>>0)/4294967296; }
  private pickTrip(trips: Trip[]) {
   const total = this.cumulative[this.cumulative.length-1], r = this.rand()*total;
@@ -33,7 +45,7 @@ export class Vehicles {
  // dt in seconds; pace 0 pauses everything.
  update(city: City, traffic: Traffic | null, dt: number, pace: number) {
   if (traffic !== this.source) {
-   this.source = traffic; this.cumulative = [];
+   this.source = traffic; this.cumulative = []; this.paths.clear();
    let s = 0; for (const t of traffic?.trips ?? []) this.cumulative.push(s += t.n);
   }
   const n = city.size;
@@ -42,7 +54,7 @@ export class Vehicles {
    const target = Math.min(MAX_CARS, Math.round(traffic.commuters/7));
    for (let k = 0; k < 3 && this.movers.length < target; k++) {
     const t = this.pickTrip(traffic.trips), back = this.rand() < .5;
-    const path = findPath(city, traffic.cost, back ? t.to : t.from, back ? t.from : t.to);
+    const path = this.pathBetween(city, traffic.cost, back ? t.to : t.from, back ? t.from : t.to);
     if (!path || path.length < 3) continue;
     const walker = this.rand() < .25;
     if (!walker && this.taken.has(slot(path, 0, n))) continue;

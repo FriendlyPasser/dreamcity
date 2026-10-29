@@ -21,6 +21,8 @@ npm run dev
 
 打开终端显示的本地地址。`npm test` 运行数据和坐标测试，`npm run build` 做 TypeScript 检查并生成 `dist/`，`npm run preview` 预览生产构建。
 
+性能基线（#29）：`npm run perf` 在 Node 下对示例城 / 密集城 / 混合密度城测量单日模拟、快照发布、寻路与纹理键；报告见 [docs/perf-baseline.md](docs/perf-baseline.md)。浏览器帧时间仍看 `?debug` 或 `dreamcity.frames`。
+
 桌面版（Tauri 2）需要另装 Rust（[rustup](https://rustup.rs/)）：`npm run desktop` 开发运行，`npm run desktop:build` 打包到 `src-tauri/target/release/bundle/`。若 `.dmg` 一步因 Finder 自动化权限失败，可用 `CI=true npx tauri bundle --bundles dmg` 跳过窗口排版。
 
 ## 操作
@@ -92,6 +94,7 @@ Vite + TypeScript + PixiJS v8。256×256 地块（M4 之前的 128×128 存档�
 - `tests/m4.test.ts`：日历与季节、昼夜曲线、天气季节性、里程碑只进不退与奖励、旧存档里程碑、街区前限高、引导步骤。
 - `tests/m5.test.ts`：256 地图与分块尺寸、示例街区居中、旧 128 存档居中扩展、后台固定步长、后台与主线程逐日结果一致、主线程预测的操作与后台确认一致、快照可传输。
 - `tests/demo.test.ts`：示例街区开局岗位充足，半年内人口不下降。
+- `src/perf.ts` / `scripts/perf.ts`：性能场景与 Node 基线测量。
 - `tests/m6-ui.test.ts`、`tests/m6-undo.test.ts`、`tests/m6-review.test.ts`：界面结构、成本标签、建筑报告、问题标记、需求说明、撤销。
 - 验收记录：[M0](docs/m0-validation.md) · [M1](docs/m1-validation.md) · [M2](docs/m2-validation.md) · [M3](docs/m3-validation.md) · [M4](docs/m4-validation.md) · [M5](docs/m5-validation.md) · [M6](docs/m6-validation.md)。
 
