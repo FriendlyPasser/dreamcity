@@ -34,8 +34,9 @@ const TOOL_INFO:Record<Tool,{icon:string;label:string;desc:string;hint:string}>=
 const SPEED_GLYPH=['⏸','▶','▶▶','▶▶▶'],SPEED_LABEL=['暂停','一倍速','二倍速','三倍速'];
 // The 住宅区 tool paints one of four residential zones, picked in the tool bar: low, medium or high density, or mixed-use.
 // [zone, name, tile line, tool hint]
-const DENSITIES:[Zone,string,string,string][]=[[4,'低密度','独栋小屋 · ≤2 层','独栋小屋，居民少、环境安静 · 最多 2 层'],[1,'中密度','住宅与公寓 · ≤5 层','花园住宅与城市公寓 · 最多 5 层'],
- [5,'高密度','高层公寓 · ≤10 层','高层公寓，同样占地住得最多 · 最多 10 层'],[6,'商住一体','底商 + 住宅 · ≤4 层','底层商铺、楼上住宅，同时带来居民和商业岗位 · 最多 4 层']];
+// [zone, name, tile line, tool hint]; the hints state each type's trade-off (#27, numbers from `npm run balance`).
+const DENSITIES:[Zone,string,string,string][]=[[4,'低密度','独栋小屋 · ≤2 层','独栋小屋：居民最少、满意度最高，对水电和学校诊所压力小 · 最多 2 层'],[1,'中密度','住宅与公寓 · ≤5 层','花园住宅与城市公寓：人口与满意度均衡 · 最多 5 层'],
+ [5,'高密度','高层公寓 · ≤10 层','高层公寓：同样占地住得最多、税收最高，但待业和通勤更多，学校诊所容易超负荷 · 最多 10 层'],[6,'商住一体','底商 + 住宅 · ≤4 层','底层商铺、楼上住宅：自带岗位、通勤最短，但住的人比中密度少，要有商业需求才住得满 · 最多 4 层']];
 let resZone:Zone=1;
 const zoneFor=(t:Tool):Zone|undefined=>t==='zoneR'?resZone:t==='zoneC'?2:t==='zoneI'?3:undefined;
 // Indexed by zone: none, medium residential, commercial, industrial, low residential, high residential, mixed-use.

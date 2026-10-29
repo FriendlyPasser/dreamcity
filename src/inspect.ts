@@ -108,6 +108,11 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
    else { if (coverage.police < .2) reasons.push('缺少派出所覆盖'); if (coverage.fire < .2) reasons.push('缺少消防站覆盖'); }
    if (coverage.school < .2 && coverage.clinic < .2) reasons.push('教育与医疗覆盖不足');
    else { if (coverage.school < .2) reasons.push('缺少小学覆盖'); if (coverage.clinic < .2) reasons.push('缺少诊所覆盖'); }
+   // Over-capacity facilities (#27): name the overloaded service and the fix, for homes inside its catchment.
+   if (analysis) for (const k of ['school', 'clinic', 'police', 'fire'] as const) {
+    const l = analysis.serviceLoad[k];
+    if (l && l.share < 1 && coverage[k] > 0) reasons.push(`${SERVICES[k].label}超负荷：覆盖约 ${l.residents} 人，容量 ${l.capacity} 人，服务被摊薄，再建一座${SERVICES[k].label}`);
+   }
    if (coverage.park < .15) reasons.push('附近缺少公园');
    if (pollution > .35) reasons.push('污染偏高，居民不愿久留');
    if (noise > .4) reasons.push('噪音偏高');
