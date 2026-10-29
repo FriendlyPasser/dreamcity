@@ -48,12 +48,19 @@ export function census(city: City) {
  return { pop, cJobs, iJobs, trees, roads, services };
 }
 // Residents want jobs; shops want shoppers; workshops want workers. Taxes and mood push all three.
+// Demand model coefficients, shared with the demand tooltip (explainDemand in inspect.ts) so the two cannot drift apart.
+// workers / shoppers / industry: share of residents who hold a job, shop, or staff industry; base: demand with nothing built;
+// gap weights scale a supply/need gap; happiness pivots at happyPivot; each tax point above BASE_TAX costs taxWeight.
+export const DEMAND = {
+ workers: .55, shoppers: .18, industry: .5, base: { r: .35, c: .15, i: .25 },
+ jobGap: .8, shopGap: .9, industryGap: .9, happyPivot: .45, happy: .6, tax: .035, floor: { r: 40, c: 30, i: 30 },
+} as const;
 export function computeDemand(c: { pop: number; cJobs: number; iJobs: number }, taxes: Taxes = { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, happiness = .5): Demand {
- const workers = c.pop*.55, jobs = c.cJobs+c.iJobs;
+ const D = DEMAND, workers = c.pop*D.workers, jobs = c.cJobs+c.iJobs, shoppers = c.pop*D.shoppers, staff = workers*D.industry;
  return {
-  r: clamp(.35+(jobs-workers)/Math.max(40, workers)*.8+(happiness-.45)*.6-(taxes.r-BASE_TAX)*.035),
-  c: clamp(.15+(c.pop*.18-c.cJobs)/Math.max(30, c.pop*.18)*.9-(taxes.c-BASE_TAX)*.035),
-  i: clamp(.25+(workers*.5-c.iJobs)/Math.max(30, workers*.5)*.9-(taxes.i-BASE_TAX)*.035),
+  r: clamp(D.base.r+(jobs-workers)/Math.max(D.floor.r, workers)*D.jobGap+(happiness-D.happyPivot)*D.happy-(taxes.r-BASE_TAX)*D.tax),
+  c: clamp(D.base.c+(shoppers-c.cJobs)/Math.max(D.floor.c, shoppers)*D.shopGap-(taxes.c-BASE_TAX)*D.tax),
+  i: clamp(D.base.i+(staff-c.iJobs)/Math.max(D.floor.i, staff)*D.industryGap-(taxes.i-BASE_TAX)*D.tax),
  };
 }
 export const demandOf = (d: Demand, z: Zone) => z===1 ? d.r : z===2 ? d.c : z===3 ? d.i : 0;

@@ -44,7 +44,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <aside class="inspector" aria-label="城市手记"><div class="panel-title">城市手记</div>
  <div class="milestone"><div><b id="ms-name"></b><span id="ms-line"></span></div><div class="ms-bar"><i id="ms-fill"></i></div><small id="ms-next"></small></div>
  <div class="stat"><span>居民 / 岗位</span><b id="jobs">0 / 0</b></div><div class="stat"><span>满意度</span><b id="mood">—</b></div><div class="stat"><span>平均通勤</span><b id="commute">—</b></div><div class="stat"><span>上月收支</span><b id="balance">—</b></div><div class="stat"><span>建筑 / 树木</span><b id="count">0</b></div>
- <hr><div class="eyebrow">城市需求</div><div class="demand">${['住宅','商业','工业'].map((n,i)=>`<div class="bar" data-z="${i+1}" tabindex="0"><span>${n}</span><div><i id="d${i}"></i></div></div>`).join('')}</div><div id="demand-tip" class="demand-tip" hidden role="tooltip"></div></aside>
+ <hr><div class="eyebrow">城市需求</div><div class="demand">${['住宅','商业','工业'].map((n,i)=>`<div class="bar" data-z="${i+1}" tabindex="0"><span>${n}</span><div><i id="d${i}"></i></div></div>`).join('')}</div></aside>
  <aside id="drawer-finance" class="drawer" hidden aria-label="财政"><div class="drawer-title">财政 · 税率与预算 <button type="button" data-close-drawer aria-label="关闭">关闭</button></div>
  ${(['r','c','i'] as const).map((k,i)=>`<label class="slider"><span>${['住宅税','商业税','工业税'][i]}</span><input type="range" min="0" max="20" step="1" data-tax="${k}"><b id="tax-${k}"></b></label>`).join('')}
  <label class="slider"><span>服务预算</span><input type="range" min="50" max="150" step="10" id="budget"><b id="budget-v"></b></label>
@@ -71,6 +71,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <footer><span><i></i> 慢慢来，城市会长大。</span><div class="zoom-controls"><button id="minus" aria-label="缩小">−</button><span id="zoom">100%</span><button id="plus" aria-label="放大">+</button></div><span class="footer-right">程序绘制 · 每一栋都不一样</span></footer>
  <div id="minimap-wrap" aria-label="小地图"><canvas id="minimap" width="144" height="144"></canvas><span class="minimap-hint">方向键 / WASD 平移</span></div>
  <div id="cost-tag" hidden></div>
+ <div id="demand-tip" class="demand-tip" hidden role="tooltip"></div>
  <aside id="building-card" hidden aria-live="polite"><button type="button" id="card-close" aria-label="关闭">关闭</button><div id="card-body"></div></aside>
  <dialog id="confirm-dialog"><h2 id="confirm-title">确认</h2><p id="confirm-body"></p><div class="welcome-actions"><button id="confirm-ok" value="ok">确定</button><button id="confirm-cancel" value="cancel">取消</button></div></dialog>
  <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。顶栏「图层」可查看地价、污染、噪音、满意度和各设施覆盖。</p><p>「财政」里可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学与诊所、4 层以上的公寓，并获得一笔建设奖励。</p><p>浏览工具拖动画面，点击建筑查看详情；其他工具下按住空格、右键或中键拖动。滚轮缩放。方向键或 WASD 平移，左下角有小地图。数字 1–8 切换工具，P 暂停，G 网格，M 静音，Ctrl+Z 撤销，Esc 浏览。地图上的 ⚡ / 🏚️ 标记没有水电或已空置的建筑，顶栏会汇总提醒。悬停右侧需求条可看原因。新城市 / 示例 / 读档前会确认并自动存应急档。每月自动存档。</p><button id="close-help">开始建造</button></dialog>
@@ -90,6 +91,7 @@ let city=createDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,
 let serviceKind:ServiceKind='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
 let coveragePreview:{kind:ServiceKind;cov:Float32Array;gain:Float32Array}|null=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null;
 let pointer:{x:number;y:number}={x:0,y:0};
+let minimapDirty=true; // set when the map or the problem list changes; see paintMinimap
 
 let camera={x:innerWidth*.5,y:innerHeight*.52-city.size*16,zoom:1};
 // by/h: the sprite's resting y and texture height, for the grow-in animation.
@@ -125,7 +127,7 @@ worker.onmessage=(e:MessageEvent<Snapshot>)=>{
  if(sim.milestone!==level)refreshUnlocks();
  if(s.analysis)analysis=s.analysis;
  if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}
- mapChanged();refreshBuildingCard();applyMs=performance.now()-now;
+ mapChanged();refreshBuildingCard();simChanged();applyMs=performance.now()-now;
  if(ev.monthEnd)saveGame(AUTO_SLOT,snapshot()).catch(()=>{});
 };
 const ease=(t:number)=>t>=1?1:1-(1-t)**3;
@@ -155,8 +157,6 @@ function updateHud(){
  $('#ms-fill').style.width=next?`${Math.min(100,(sim.pop-m.pop)/(next.pop-m.pop)*100)}%`:'100%';
  $('#ms-next').textContent=next?`下一站「${next.name}」· 居民 ${sim.pop} / ${next.pop}${next.unlocks.length?` · 解锁${next.unlocks.map(u=>UNLOCK_LABEL[u]).join('、')}`:''}`:'所有里程碑都达成了。';
  updateGuide();
- updateAlerts();
- refreshDemandTips();
 }
 
 // —— M6 batch 3: alerts, problem markers, demand tips, minimap, WASD ——
@@ -186,13 +186,13 @@ function updateAlerts(){
  paintProblems();
 }
 
+// Static markers in world space (they pan and zoom with the map), redrawn only when a snapshot changes the problem list.
 function paintProblems(){
  markers.clear();
  if(!problems.length)return;
  for(const p of problems){
   const cx=p.x+p.w/2,cy=p.y+p.d/2,o=iso(cx,cy);
-  const bob=Math.sin(performance.now()/400+p.id)*.6;
-  const y=o.y-28+bob;
+  const y=o.y-28;
   // Disc + glyph
   markers.circle(o.x,y,9).fill({color:p.kind==='noUtility'?0xf0c24a:0xc47a6a,alpha:.95}).stroke({color:0x3d4068,width:1.5,alpha:.55});
   markers.circle(o.x,y,3.2).fill({color:0xffffff,alpha:.9});
@@ -204,18 +204,30 @@ function paintProblems(){
  }
 }
 
+// Demand tips: titles refresh on each sim snapshot; an open tip refreshes with them. The tip lives outside the inspector
+// (whose overflow and backdrop-filter would clip it) and is placed with position:fixed beside the hovered bar.
+let demandTipFor:HTMLElement|null=null;
 function refreshDemandTips(){
- const tips=[1,2,3].map(z=>explainDemand(z as 1|2|3,census(city),sim.taxes,sim.happiness,sim.demand));
- document.querySelectorAll<HTMLElement>('.demand .bar').forEach((el,i)=>{ el.title = tips[i].title; });
+ const k=census(city),tips=[1,2,3].map(z=>explainDemand(z as 1|2|3,k,sim.taxes,sim.happiness,sim.demand));
+ document.querySelectorAll<HTMLElement>('.demand .bar').forEach((el,i)=>{ el.setAttribute('aria-label', tips[i].title); });
+ if(demandTipFor)showDemandTip(demandTipFor);
 }
 function showDemandTip(el:HTMLElement){
+ demandTipFor=el;
  const z = Number(el.dataset.z) as 1|2|3;
  const tip = explainDemand(z, census(city), sim.taxes, sim.happiness, sim.demand);
  const box = $('#demand-tip');
  box.hidden = false;
  box.innerHTML = `<b>${tip.title}</b><ul>${tip.lines.map(l=>`<li>${l}</li>`).join('')}</ul>`;
+ const bar=el.getBoundingClientRect(),panel=document.querySelector('.inspector')!.getBoundingClientRect(),h=box.offsetHeight;
+ if(innerWidth<=760){box.style.right='10px';box.style.left='10px';box.style.top=`${Math.max(8,panel.top-h-8)}px`;return;}
+ box.style.left='';box.style.right=`${Math.round(innerWidth-panel.left+10)}px`;
+ box.style.top=`${Math.round(Math.max(8,Math.min(innerHeight-h-8,bar.top+bar.height/2-h/2)))}px`;
 }
-function hideDemandTip(){ $('#demand-tip').hidden = true; }
+function hideDemandTip(){ demandTipFor=null; $('#demand-tip').hidden = true; }
+// Everything derived from the simulation (problem list, alert chips, markers, demand tips, minimap) refreshes per snapshot,
+// not per frame or per render.
+function simChanged(){updateAlerts();refreshDemandTips();minimapDirty=true;paintMinimap();}
 
 // Tutorial card: advance through every step already done, then point at the tool for the next one.
 function updateGuide(){guideStep();placeBuildingCard();}
@@ -428,7 +440,7 @@ const SCENE=[0xfdfaf3,0xf7f2e6],hexs=(n:number)=>'#'+n.toString(16).padStart(6,'
 const mul=(a:number,b:number)=>{const m=(s:number)=>Math.round(((a>>s)&255)*((b>>s)&255)/255);return m(16)<<16|m(8)<<8|m(0);};
 let sceneTint=-1;
 function paintSky(){if(sceneTint===tint)return;sceneTint=tint;$('#scene').style.background=`radial-gradient(ellipse at 52% 53%,${hexs(mul(SCENE[0],tint))} 0,${hexs(mul(SCENE[1],mix(tint,0xffffff,.1)))} 75%)`;}
-function render(){paintSky();infoLayer.alpha=1;objects.alpha=layer==='none'?1:layer==='traffic'?.6:.35;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);paintGround();updateObjects();paintHover();paintProblems();paintMinimap();$('#zoom').textContent=Math.round(camera.zoom*100)+'%';updateHud();}
+function render(){paintSky();infoLayer.alpha=1;objects.alpha=layer==='none'?1:layer==='traffic'?.6:.35;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);paintGround();updateObjects();paintHover();paintMinimap();$('#zoom').textContent=Math.round(camera.zoom*100)+'%';updateHud();}
 function screenWorld(x:number,y:number){return {x:(x-camera.x)/camera.zoom,y:(y-camera.y)/camera.zoom};}
 function cell(x:number,y:number){const p=screenWorld(x,y),q=uniso(p.x,p.y);return {x:Math.floor(q.x),y:Math.floor(q.y)};}
 const clampCell=(p:Point)=>clampTo(city,p);
@@ -509,7 +521,7 @@ document.querySelectorAll<HTMLElement>('.demand .bar').forEach(el=>{
  el.addEventListener('blur',()=>hideDemandTip());
 });
 // After any change to the mirrored city: repaint dirty ground chunks and rebuild the draw list.
-function mapChanged(){cityVersion++;markChanges();render();}
+function mapChanged(){cityVersion++;minimapDirty=true;markChanges();render();}
 const changed=mapChanged;
 let down:{x:number;y:number;cx:number;cy:number;pan:boolean;button:number}|null=null,space=false,moved=false;
 app.canvas.addEventListener('contextmenu',e=>e.preventDefault());
@@ -595,7 +607,7 @@ function toggleSound(){sound.start();sound.setMuted(!sound.muted);const b=$('#so
 $('#sound').onclick=toggleSound;$('#sound').classList.toggle('muted',sound.muted);$('#sound').setAttribute('aria-pressed',String(!sound.muted));
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?'☀ 一直白天':'☾ 昼夜交替';b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
-window.addEventListener('keydown',e=>{if(dialog.open||welcome.open||confirmDlg.open)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(PAN_CODES.has(e.code)&&!(e.target instanceof HTMLInputElement)){panKeys.add(e.code);e.preventDefault();}if(e.key.toLowerCase()==='m')toggleSound();if(e.code==='Space'){space=true;e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:1);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
+window.addEventListener('keydown',e=>{if(dialog.open||welcome.open||confirmDlg.open)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(PAN_CODES.has(e.code)&&!(e.target instanceof HTMLInputElement)){panKeys.add(e.code);e.preventDefault();}if(e.key.toLowerCase()==='m')toggleSound();if(e.code==='Space'){space=true;e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:1);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
 window.addEventListener('keyup',e=>{if(e.code==='Space')space=false;panKeys.delete(e.code);});window.addEventListener('blur',()=>{space=false;panKeys.clear();down=null;drag=null;});
 let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;render();});
 // The simulation clock lives in the worker; each frame only animates, interpolates and reports.
@@ -604,8 +616,6 @@ let frames:number[]=[];app.ticker.add(t=>{
  if(frames.length%30===0){const avg=frames.reduce((a,b)=>a+b,0)/frames.length;$('#perf').textContent=`${Math.round(1000/avg)} FPS · ${ordered.length} 可见物件 · ${cache.size} 缓存纹理 · ${city.size}² 地图 · 模拟 ${workerStepMs.toFixed(0)} ms/天（后台线程）`;}
  const dt=Math.min(t.elapsedMS,100)/1000;
  panFromKeys(dt);
- // bob problem icons
- if(problems.length)paintProblems();
  vehicles.update(city,speed?analysis?.traffic??null:null,dt,[0,1,1.5,2][speed]);
  ambientFrame(dt);
  hudFrame();
@@ -630,8 +640,17 @@ function ambientFrame(dt:number){
 // Minimap: orthographic top-down overview; click to centre the camera.
 const minimap=$<HTMLCanvasElement>('#minimap');
 const mctx=minimap.getContext('2d')!;
-let minimapDirty=true;
+// The map part (roads, zones, buildings, problem dots) is drawn to an offscreen canvas only when a snapshot or edit marks it
+// dirty; each render just copies it and strokes the viewport rectangle on top.
+const minimapBase=document.createElement('canvas');minimapBase.width=minimap.width;minimapBase.height=minimap.height;
 function paintMinimap(){
+ if(minimapDirty){minimapDirty=false;paintMinimapBase(minimapBase.getContext('2d')!);}
+ mctx.clearRect(0,0,minimap.width,minimap.height);mctx.drawImage(minimapBase,0,0);
+ const s=minimap.width/city.size,b=visibleBounds();
+ mctx.strokeStyle='#496c58'; mctx.lineWidth=1.5;
+ mctx.strokeRect(b.x0*s, b.y0*s, Math.max(2,(b.x1-b.x0+1)*s), Math.max(2,(b.y1-b.y0+1)*s));
+}
+function paintMinimapBase(mctx:CanvasRenderingContext2D){
  const n=city.size, w=minimap.width, h=minimap.height, s=w/n;
  mctx.clearRect(0,0,w,h);
  mctx.fillStyle='#eef1e6'; mctx.fillRect(0,0,w,h);
@@ -652,10 +671,6 @@ function paintMinimap(){
   mctx.fillStyle=p.kind==='noUtility'?'#e6b422':'#c4656a';
   mctx.beginPath(); mctx.arc((p.x+p.w/2)*s,(p.y+p.d/2)*s, Math.max(1.5,s*1.2), 0, Math.PI*2); mctx.fill();
  }
- // Viewport: approximate visible tile bounds
- const b=visibleBounds();
- mctx.strokeStyle='#496c58'; mctx.lineWidth=1.5;
- mctx.strokeRect(b.x0*s, b.y0*s, Math.max(2,(b.x1-b.x0+1)*s), Math.max(2,(b.y1-b.y0+1)*s));
 }
 minimap.addEventListener('pointerdown',e=>{
  const r=minimap.getBoundingClientRect();

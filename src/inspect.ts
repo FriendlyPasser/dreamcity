@@ -1,6 +1,6 @@
 // Pure helpers for M6 batch-2 UI: cost tags, building cards, erase/zone plans. No DOM.
 import { City, ZONE_OF, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
-import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, type SimState, type Analysis } from './sim';
+import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 import { clampCell, rect, roadPlan, serviceSpot } from './edits';
@@ -185,7 +185,7 @@ export function explainDemand(
  happiness: number,
  demand: { r: number; c: number; i: number },
 ): DemandTip {
- const workers = c.pop * .55, jobs = c.cJobs + c.iJobs;
+ const workers = c.pop * DEMAND.workers, jobs = c.cJobs + c.iJobs;
  const names = { 1: '住宅', 2: '商业', 3: '工业' } as const;
  const value = zone === 1 ? demand.r : zone === 2 ? demand.c : demand.i;
  const lines: string[] = [];
@@ -194,14 +194,14 @@ export function explainDemand(
   if (gap < -8) lines.push(`缺岗位：居民约 ${Math.round(workers)} 人可就业，岗位约 ${Math.round(jobs)}`);
   else if (gap > 8) lines.push(`岗位充裕：岗位约 ${Math.round(jobs)}，可就业约 ${Math.round(workers)}，吸引迁入`);
   else lines.push(`岗位与劳动力大致平衡（约 ${Math.round(jobs)} / ${Math.round(workers)}）`);
-  if (happiness < .4) lines.push(`满意度偏低（${Math.round(happiness * 100)}%），压低住宅需求`);
-  else if (happiness > .6) lines.push(`满意度较好（${Math.round(happiness * 100)}%），抬高住宅需求`);
+  if (happiness < DEMAND.happyPivot - .05) lines.push(`满意度偏低（${Math.round(happiness * 100)}%），压低住宅需求`);
+  else if (happiness > DEMAND.happyPivot + .15) lines.push(`满意度较好（${Math.round(happiness * 100)}%），抬高住宅需求`);
   else lines.push(`满意度中等（${Math.round(happiness * 100)}%）`);
-  if (taxes.r > BASE_TAX) lines.push(`住宅税率 ${taxes.r}%（基准 ${BASE_TAX}%），税率越高需求越低`);
+  if (taxes.r > BASE_TAX) lines.push(`住宅税率 ${taxes.r}%（基准 ${BASE_TAX}%），每高 1 点需求约降 ${DEMAND.tax}`);
   else if (taxes.r < BASE_TAX) lines.push(`住宅税率 ${taxes.r}% 低于基准，有利于迁入`);
   else lines.push(`住宅税率 ${taxes.r}%（基准）`);
  } else if (zone === 2) {
-  const shoppers = c.pop * .18, gap = shoppers - c.cJobs;
+  const shoppers = c.pop * DEMAND.shoppers, gap = shoppers - c.cJobs;
   if (gap > 5) lines.push(`客流大于店铺岗位（约 ${Math.round(shoppers)} 对 ${Math.round(c.cJobs)}），商业需求偏高`);
   else if (gap < -5) lines.push(`店铺偏多或居民偏少（客流约 ${Math.round(shoppers)}，商业岗位 ${Math.round(c.cJobs)}）`);
   else lines.push(`商业岗位与客流大致匹配`);
@@ -210,7 +210,7 @@ export function explainDemand(
   else lines.push(`商业税率 ${taxes.c}%（基准）`);
   lines.push(`满意度主要影响住宅；商业更看客流与地价`);
  } else {
-  const need = workers * .5, gap = need - c.iJobs;
+  const need = workers * DEMAND.industry, gap = need - c.iJobs;
   if (gap > 5) lines.push(`劳动力富余于工业岗位（约 ${Math.round(need)} 对 ${Math.round(c.iJobs)}），工业需求偏高`);
   else if (gap < -5) lines.push(`工业岗位偏多或劳动力不足（约 ${Math.round(c.iJobs)} 岗位 / ${Math.round(need)} 劳力）`);
   else lines.push(`工业岗位与劳动力大致匹配`);
