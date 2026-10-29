@@ -168,6 +168,8 @@ dialog{--aw:var(--awning-red)}
 .layer-btn{padding:5px 4px}
 .layer-btn .info-icon svg{width:16px;height:16px}
 .info-btn:hover .info-tip,.info-btn:focus-visible .info-tip{opacity:1}
+/* 矮窗口里侧栏会伸到底栏后面；悬停或聚焦时整条侧栏提到底栏之上，提示才不会被盖住 */
+.info-rail:hover,.info-rail:focus-within{z-index:21}
 .city-box{width:150px;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-lg);pointer-events:auto}
 .city-pop{display:flex;align-items:center;gap:8px}
 .city-pop .info-icon{--sw:var(--wall-rose);--sw-side:var(--wall-rose-side);width:28px;height:26px;align-self:center}
