@@ -7,7 +7,7 @@ export const monthOf = (day: number) => Math.floor((day+CAL_START)%360/30); // 0
 const SEASONS: Season[] = ['winter','winter','spring','spring','spring','summer','summer','summer','autumn','autumn','autumn','winter'];
 export const seasonOf = (day: number) => SEASONS[monthOf(day)];
 // Years count from the founding day; months and days follow the calendar.
-export function dateLabel(day: number) { return `第 ${Math.floor(day/360)+1} 年 ${monthOf(day)+1} 月 ${(day+CAL_START)%30+1} 日`; }
+export function dateLabel(day: number) { return `建城第 ${Math.floor(day/360)+1} 年 · ${monthOf(day)+1} 月 ${(day+CAL_START)%30+1} 日`; }
 // One visual day lasts DAY_SECONDS of unpaused real time, whatever the game speed, so fast-forward never strobes.
 export const DAY_SECONDS = 150;
 const mixc = (a: number, b: number, t: number) => { const m = (s: number) => Math.round(((a>>s)&255)*(1-t)+((b>>s)&255)*t); return m(16)<<16|m(8)<<8|m(0); };
