@@ -32,7 +32,8 @@ test('main UI shell has info rail, drawers, tool context and debug gate', () => 
  assert.match(src, /class="info-rail"/);
  assert.equal(/城市手记/.test(src), false);
  assert.match(src, /id="drawer-finance"/);
- assert.match(src, /id="drawer-layer"/);
+ assert.equal(/id="drawer-layer"/.test(src), false);
+ assert.match(src, /class="info-btn layer-btn"/);
  assert.match(src, /id="drawer-settings"/);
  assert.match(src, /class="tool-context"/);
  assert.match(src, /id="debug-panel"/);
@@ -105,7 +106,7 @@ test('main UI wires cost tag, building card, layer buttons, confirm and undo', (
  const src = readFileSync(resolve('src/main.ts'), 'utf8');
  assert.match(src, /id="cost-tag"/);
  assert.match(src, /id="building-card"/);
- assert.match(src, /data-layer=/);
+ assert.match(src, /data-info="layer:/);
  assert.match(src, /id="confirm-dialog"/);
  assert.match(src, /ctrlKey\|\|e\.metaKey/);
  assert.match(src, /undoLast/);
@@ -165,12 +166,16 @@ test('main UI wires alerts and WASD pan, without a minimap', () => {
  assert.match(src, /collectProblems/);
 });
 
-test('toast, tool context and toolbar stack in one bottom dock instead of fixed offsets', () => {
+test('tool context and toolbar stack in one bottom dock; the toast sits under the top-right buttons and fades', () => {
  const css = readFileSync(resolve('src/style.css'), 'utf8');
  const src = readFileSync(resolve('src/main.ts'), 'utf8');
  const dock = src.slice(src.indexOf('<div class="dock">'), src.indexOf('<div id="cost-tag"'));
- for (const id of ['id="toast"', 'class="tool-context"', 'class="toolbar"']) assert.ok(dock.includes(id), `${id} sits in .dock`);
- for (const sel of ['.tool-context', '.toolbar', '#toast']) {
+ for (const id of ['class="tool-context"', 'class="toolbar"']) assert.ok(dock.includes(id), `${id} sits in .dock`);
+ assert.equal(dock.includes('id="toast"'), false);
+ assert.match(css, /\.notices\{position:fixed;right:/);
+ assert.match(src, /<div class="notices"><div id="toast"/);
+ assert.match(src, /setTimeout\(\(\)=>hideToast\(t\),5000\)/);
+ for (const sel of ['.tool-context', '.toolbar']) {
   const rule = css.match(new RegExp(`(^|\\n)\\s*${sel.replace('.', '\\.')}\\{([^}]*)\\}`))?.[2] ?? '';
   assert.equal(/position:fixed|bottom:/.test(rule), false, `${sel} has no own fixed offset`);
  }

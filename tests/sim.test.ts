@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createEmpty, createDemo, lPath, roadShape, isService } from '../src/core';
-import { newState, upgradeState, step, computeDemand, roadDistance, serviceCoverage, analyze, START_MONEY } from '../src/sim';
+import { newState, upgradeState, step, computeDemand, roadDistance, serviceCoverage, analyze, utilitySupply, UTILITY_CAPACITY, START_MONEY } from '../src/sim';
 // Empty map with residential and industrial strips flanking the avenue (rows 63–64).
 function zonedCity() {
  const c = createEmpty(128);
@@ -58,6 +58,20 @@ test('nothing grows without a utility plant', () => {
  for (let x = 40; x < 60; x++) c.zones[62*128+x] = 1;
  for (let i = 0; i < 120; i++) step(c, s);
  assert.equal(c.buildings.size, 0);
+});
+test('utilities reach every street-front lot; shortage scales supply and stops growth', () => {
+ const c = zonedCity(), a = analyze(c);
+ assert.equal(a.coverage.utility[61*128+90], 1, 'far from the plant but on the street');
+ assert.equal(a.coverage.utility[50*128+90], 0, 'too far from any road');
+ assert.deepEqual(a.utility, { demand: 0, capacity: UTILITY_CAPACITY });
+ // Fill the strip with towers until demand exceeds one plant.
+ for (let x = 40; x < 100; x += 2) c.place('tower', x, 61, 0, 0, { w: 2, d: 2, floors: 5 });
+ const u = utilitySupply(c), b = analyze(c);
+ assert.ok(u.demand > u.capacity, `demand ${u.demand} capacity ${u.capacity}`);
+ const share = b.coverage.utility[61*128+90];
+ assert.ok(share > 0 && share < 1 && Math.abs(share-u.capacity/u.demand) < 1e-6);
+ const s = newState(1); s.demand = { r: 1, c: 1, i: 1 };
+ assert.equal(step(c, s).grown.length, 0, 'nothing new moves in while short');
 });
 test('service coverage follows the road network, not straight-line distance', () => {
  const c = new City(128);
