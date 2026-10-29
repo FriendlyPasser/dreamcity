@@ -69,7 +69,8 @@ export function roadDistance(city: City) {
  return dist;
 }
 // Service coverage 0..1: walk the road network from the roads touching each station, then step a few tiles off the road.
-export function serviceCoverage(city: City, kind: ServiceKind, radius: number, extras: { x: number; y: number; w: number; d: number }[] = []) {
+// existing=false seeds only the extras: the reach of one planned facility, for a cheap hover preview.
+export function serviceCoverage(city: City, kind: ServiceKind, radius: number, extras: { x: number; y: number; w: number; d: number }[] = [], existing = true) {
  const n = city.size, rd = new Int16Array(n*n).fill(-1), cov = new Float32Array(n*n), q: number[] = [];
  const seed = (x0: number, y0: number, w: number, d: number) => {
   for (let y = y0; y < y0+d; y++) for (let x = x0; x < x0+w; x++) {
@@ -78,7 +79,7 @@ export function serviceCoverage(city: City, kind: ServiceKind, radius: number, e
    for (const j of neighbours(i, n)) if (j>=0 && city.roads[j] && rd[j]<0) { rd[j] = 0; q.push(j); }
   }
  };
- for (const b of city.buildings.values()) if (b.kind===kind) seed(b.x, b.y, b.w, b.d);
+ if (existing) for (const b of city.buildings.values()) if (b.kind===kind) seed(b.x, b.y, b.w, b.d);
  for (const e of extras) seed(e.x, e.y, e.w, e.d);
  for (let h = 0; h < q.length; h++) {
   const i = q[h], d = rd[i]+1; if (d > radius) continue;
