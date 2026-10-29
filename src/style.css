@@ -90,6 +90,8 @@ dialog{--aw:var(--awning-red)}
 .chip[aria-pressed="true"]{background:var(--wall-r);box-shadow:0 3px 0 var(--wall-r-side);color:var(--ink)}
 .chip:active{transform:translateY(2px);box-shadow:0 1px 0 var(--extrude)}
 .chip.round{width:32px;padding:0;font-size:var(--fs-body)}
+.chip.round svg{width:18px;height:18px}
+body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar .hud,body.ui-hidden .top-actions>:not(#hide-ui){display:none!important}
 .chip.warn{background:var(--wall-i);box-shadow:0 3px 0 var(--wall-i-side);color:var(--warn-ink)}
 .chip.bad{background:var(--wall-rose);box-shadow:0 3px 0 var(--wall-rose-side);color:var(--bad-ink)}
 .chip.warn:hover,.chip.bad:hover{filter:brightness(.97)}
@@ -127,7 +129,7 @@ dialog{--aw:var(--awning-red)}
 
 /* ===== 顶栏 ===== */
 .topbar{position:fixed;top:20px;left:var(--edge);right:var(--edge);display:flex;align-items:center;justify-content:space-between;gap:10px;pointer-events:none;z-index:20}
-.top-actions{display:flex;gap:10px;align-items:center;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end}
+.top-actions{margin-left:auto;display:flex;gap:10px;align-items:center;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end}
 .hud{pointer-events:auto;display:flex;align-items:center;gap:14px;min-height:40px;font-size:var(--fs-min);color:var(--muted);padding:4px 6px 4px 16px;border-radius:var(--r-pill)}
 .hud b{margin-left:var(--sp-1)}
 .hud b.negative,.money-box b.negative{color:var(--bad)}
