@@ -22,15 +22,15 @@ test('player CSS drops Google Fonts and keeps a ≥11px floor for HUD text', () 
  const sizes = [...css.matchAll(/font-size:\s*(\d+)px/g)].map(m => Number(m[1]));
  assert.ok(sizes.length > 0);
  for (const n of sizes) assert.ok(n >= 11, `font-size ${n}px is below 11px`);
- assert.match(css, /\.inspector\{[^}]*width:260px/);
+ assert.match(css, /\.info-rail\{[^}]*position:fixed/);
  assert.match(css, /\.tool-context\{/);
  assert.match(css, /#debug-panel/);
 });
 
-test('main UI shell has overview-only inspector, drawers, tool context and debug gate', () => {
+test('main UI shell has info rail, drawers, tool context and debug gate', () => {
  const src = readFileSync(resolve('src/main.ts'), 'utf8');
- assert.match(src, /panel-title">城市手记</);
- assert.equal(/城市手记 <span>M5<\/span>/.test(src), false);
+ assert.match(src, /class="info-rail"/);
+ assert.equal(/城市手记/.test(src), false);
  assert.match(src, /id="drawer-finance"/);
  assert.match(src, /id="drawer-layer"/);
  assert.match(src, /id="drawer-settings"/);
@@ -38,9 +38,12 @@ test('main UI shell has overview-only inspector, drawers, tool context and debug
  assert.match(src, /id="debug-panel"/);
  assert.match(src, /has\('debug'\)/);
  assert.match(src, /e\.key==='F3'/);
- // Services live in the tool context, not the right panel.
- const inspector = src.slice(src.indexOf('class="inspector"'), src.indexOf('id="drawer-finance"'));
- assert.equal(/data-service/.test(inspector), false);
+ // Services live in the tool context, not the info rail.
+ const rail = src.slice(src.indexOf('class="info-rail"'), src.indexOf('id="drawer-finance"'));
+ assert.equal(/data-service/.test(rail), false);
+ // Population and milestone progress sit in the dock, left of city demand.
+ const dock = src.slice(src.indexOf('class="dock-left"'), src.indexOf('class="toolbar"'));
+ assert.ok(dock.indexOf('id="pop"') >= 0 && dock.indexOf('id="ms-fill"') < dock.indexOf('class="demand-box"'));
  assert.match(src, /id="services"/);
 });
 
@@ -171,6 +174,6 @@ test('toast, tool context and toolbar stack in one bottom dock instead of fixed 
   const rule = css.match(new RegExp(`(^|\\n)\\s*${sel.replace('.', '\\.')}\\{([^}]*)\\}`))?.[2] ?? '';
   assert.equal(/position:fixed|bottom:/.test(rule), false, `${sel} has no own fixed offset`);
  }
- assert.match(css, /\.inspector\{[^}]*overflow-y:auto/);
+ assert.match(css, /\.dock-row\{display:flex/);
  assert.equal(/innerHTML=`[\s\S]*?style="/.test(src.slice(0, src.indexOf('`;', src.indexOf('innerHTML=`')))), false);
 });
