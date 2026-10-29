@@ -1,0 +1,46 @@
+// DOM chrome for the game shell: top bar, drawers, tool dock, dialogs (#30).
+// Catalogs live in tools.ts; this file only builds the markup once at boot.
+import { SERVICE_KINDS } from './core';
+import { SERVICES } from './sim';
+import { TOOLS, TOOL_INFO, SPEED_GLYPH, DENSITIES, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS } from './tools';
+
+export function mountShell(root: HTMLElement = document.querySelector('#app')!) {
+ root.innerHTML = `
+ <main id="scene" aria-label="等距城市画布"></main>
+ <header class="topbar"><div class="hud" role="group" aria-label="城市概况"><span id="date" class="date"></span><span id="clock" class="clock" title="时间 · 季节 · 天气"></span>
+ <div class="speeds seg" role="group" aria-label="游戏速度">${[1,2,3].map(i=>`<button data-speed="${i}" aria-pressed="${i===1}" class="${i===1?'active':''}">${SPEED_GLYPH[i]}</button>`).join('')}</div></div>
+ <div class="top-actions">
+ <button id="btn-settings" class="chip" aria-pressed="false" aria-controls="drawer-settings">设置</button>
+ <button id="sound" class="chip round" aria-label="声音" aria-pressed="true">♪</button><button id="help" class="chip round" aria-label="操作说明">?</button><button id="hide-ui" class="chip round" aria-label="隐藏界面 · H" title="隐藏界面 · H" aria-pressed="false">${ICON.eye}</button></div></header>
+ <nav class="info-rail" aria-label="城市信息">${INFO_RAIL.map(([id,icon,label,act])=>`<button type="button" id="rail-${id}" class="info-btn" data-info="${act}" aria-label="${label}"><span class="info-icon" aria-hidden="true">${icon}</span><b id="${id}">—</b><span class="info-tip">${label}</span></button>`).join('')}
+ <hr class="rail-sep">${RAIL_LAYERS.map(([k,n])=>`<button type="button" class="info-btn layer-btn" data-info="layer:${k}" aria-pressed="false" aria-label="${n}图层"><span class="info-icon" aria-hidden="true">${LAYER_ICON[k]}</span><span class="info-tip">${n}</span></button>`).join('')}</nav>
+ <div class="layer-legend" id="layer-legend" hidden><b id="layer-legend-name"></b><span>低</span><i></i><span>高</span><small id="layer-legend-note"></small></div>
+ <aside id="drawer-finance" class="drawer" hidden aria-label="财政"><div class="panel-title">财政 · 税率与预算</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
+ ${(['r','c','i'] as const).map((k,i)=>`<label class="slider"><span>${['住宅税','商业税','工业税'][i]}</span><input type="range" min="0" max="20" step="1" data-tax="${k}"><b id="tax-${k}"></b></label>`).join('')}
+ <label class="slider"><span>服务预算</span><input type="range" min="50" max="150" step="10" id="budget"><b id="budget-v"></b></label>
+ <div class="ledger" id="ledger"></div></aside>
+ <aside id="drawer-settings" class="drawer" hidden aria-label="存档与设置"><div class="panel-title">存档与设置</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
+ <div class="row"><button id="save" class="btn-text">⇩ 存档</button><button id="load" class="btn-text">⇧ 读档</button></div>
+ <div class="row"><button id="load-safety" class="btn-text">↺ 读应急档</button></div><p class="note" id="safety-info"></p>
+ <div class="row"><button id="new" class="btn-text">◇ 新城市</button><button id="demo" class="btn-text">◈ 示例街区</button></div>
+ <div class="row"><button id="grid" class="btn-text" aria-pressed="false">▦ 网格</button><button id="reset" class="btn-text">◎ 回到中心</button></div>
+ <div class="row"><button id="daynight" class="btn-text" aria-pressed="true">☾ 昼夜交替</button><button id="guide-again" class="btn-text">✎ 新手引导</button></div>
+ <p class="note soft">切换城市会替换当前未存档的进度。</p></aside>
+ <div id="debug-panel" hidden><div class="eyebrow">调试 · F3 关闭</div><p id="perf">正在测量…</p><button id="stress" class="btn-text">载入密集测试城</button></div>
+ <section id="guide" hidden aria-live="polite"><div class="guide-head"><span id="guide-step"></span><button id="guide-skip" class="btn-text" aria-label="跳过引导">跳过</button></div><b id="guide-title"></b><p id="guide-body"></p></section>
+ <div id="banner" role="status" hidden><small>里程碑</small><b id="banner-name"></b><span id="banner-line"></span><em id="banner-reward"></em></div>
+ <div class="notices"><div id="toast" role="status" hidden></div><div id="alerts" class="alerts" hidden aria-live="polite"></div></div>
+ <div class="dock">
+ <section class="tool-context" aria-label="当前工具"><div class="tool-context-head"><b id="tool-name">浏览</b><span id="tool-hint">拖动画面探索</span></div>
+ <div class="services densities" id="densities" hidden>${DENSITIES.map(([z,n,d])=>`<button class="tile" data-density="${z}" aria-pressed="false"><b><i class="swatch z${z}"></i>${n}</b><span>${d}</span></button>`).join('')}</div>
+ <div class="services" id="services" hidden>${SERVICE_KINDS.map(k=>`<button class="tile" data-service="${k}" title="${SERVICES[k].desc}" aria-pressed="false"><b>${SERVICES[k].label}</b><span>¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月 ¥${SERVICES[k].upkeep}</span></button>`).join('')}</div></section>
+ <div class="dock-row"><div class="dock-left"><section class="city-box" aria-label="居民与城市进度"><div class="city-pop"><span class="info-icon" aria-hidden="true">${ICON.people}</span><b id="pop">0</b><small>居民</small></div><div class="milestone"><div class="ms-head"><b id="ms-name"></b><span id="ms-count"></span></div><div class="meter"><i id="ms-fill"></i></div><small id="ms-next"></small></div></section><section class="demand-box" aria-label="城市需求"><div class="eyebrow">城市需求</div><div class="demand">${['住宅','商业','工业'].map((n,i)=>`<div class="bar" data-z="${i+1}" tabindex="0"><span>${n}</span><div class="meter axis"><i id="d${i}"></i></div></div>`).join('')}</div></section></div>
+ <nav class="toolbar" aria-label="建造工具"><div class="tool-group">${TOOLS.map((k,i)=>`<button data-tool="${k}" class="tool" aria-pressed="false"><span class="tool-icon">${TOOL_INFO[k].icon}</span><span>${TOOL_INFO[k].label}</span><kbd>${i+1}</kbd></button>`).join('')}</div></nav>
+ <button type="button" id="hud-money" class="money-box" title="点击查看税收财政" aria-controls="drawer-finance"><span class="eyebrow">资金</span><b id="money">0</b><small>税收 · 财政 ›</small></button></div></div>
+ <div id="cost-tag" hidden></div>
+ <div id="demand-tip" class="demand-tip" hidden role="tooltip"></div>
+ <aside id="building-card" hidden aria-live="polite"><button type="button" id="card-close" class="icon-btn close" aria-label="关闭">✕</button><div id="card-body"></div></aside>
+ <dialog id="confirm-dialog"><h2 id="confirm-title">确认</h2><p id="confirm-body"></p><div class="choices"><button id="confirm-ok" class="btn primary" value="ok">确定</button><button id="confirm-cancel" class="btn" value="cancel">取消</button></div></dialog>
+ <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。水电沿道路送到所有临街建筑，每座水电站供给有限，需求超过供给时入住率和满意度下降、新建筑停止生长，需要再建一座。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。住宅区可选低密度（独栋小屋，最多 2 层）、中密度、高密度（高层公寓，最多 10 层）或商住一体（底层商铺、楼上住宅，同时带来居民和商业岗位）。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。左侧栏可直接切换污染、噪音、满意度和各设施覆盖图层，再点一次关闭；⚡ 显示水电需求 / 供给能力。</p><p>点击底栏右侧的「资金」可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学与诊所、4 层以上的公寓，并获得一笔建设奖励。</p><p>浏览工具拖动画面，点击建筑查看详情；其他工具下按住空格、右键或中键拖动。滚轮缩放。方向键或 WASD 平移。数字 1–8 切换工具，空格或 P 暂停，G 网格，M 静音，Ctrl+Z 撤销，Esc 浏览。地图上的 ⚡ / 🏚️ 标记没有水电或已空置的建筑，顶栏会汇总提醒。悬停底栏左侧的需求条可看原因。新城市 / 示例 / 读档前会确认并自动存应急档。每月自动存档。</p><button id="close-help" class="btn primary">开始建造</button></dialog>
+ <dialog id="welcome"><h2>欢迎来到梦城</h2><p>一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。</p><div class="choices"><button id="start-guided" class="btn primary">从一片空地开始 <small>带新手引导</small></button><button id="start-demo" class="btn">先逛逛银杏街区 <small>已经建好的示例</small></button></div></dialog>`;
+}

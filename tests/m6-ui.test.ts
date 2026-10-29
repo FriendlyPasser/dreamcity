@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { dateLabel, monthOf } from '../src/seasons';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+const uiSrc = () => ['src/main.ts','src/shell.ts','src/tools.ts'].map(p => readFileSync(resolve(p), 'utf8')).join('\n');
 
 test('date label reads as founding-year wording without changing the calendar', () => {
  assert.equal(dateLabel(0), '建城第 1 年 · 9 月 1 日');
@@ -28,7 +29,7 @@ test('player CSS drops Google Fonts and keeps a ≥11px floor for HUD text', () 
 });
 
 test('main UI shell has info rail, drawers, tool context and debug gate', () => {
- const src = readFileSync(resolve('src/main.ts'), 'utf8');
+ const src = uiSrc();
  assert.match(src, /class="info-rail"/);
  assert.equal(/城市手记/.test(src), false);
  assert.match(src, /id="drawer-finance"/);
@@ -103,7 +104,7 @@ test('service coverage preview grows when an extra station is seeded', () => {
 });
 
 test('main UI wires cost tag, building card, layer buttons, confirm and undo', () => {
- const src = readFileSync(resolve('src/main.ts'), 'utf8');
+ const src = uiSrc();
  assert.match(src, /id="cost-tag"/);
  assert.match(src, /id="building-card"/);
  assert.match(src, /data-info="layer:/);
@@ -156,7 +157,7 @@ test('explainDemand mentions jobs, tax and happiness drivers', () => {
 });
 
 test('main UI wires alerts and WASD pan, without a minimap', () => {
- const src = readFileSync(resolve('src/main.ts'), 'utf8');
+ const src = uiSrc();
  assert.match(src, /id="alerts"/);
  assert.doesNotMatch(src, /minimap/i);
  assert.match(src, /panFromKeys/);
@@ -168,7 +169,7 @@ test('main UI wires alerts and WASD pan, without a minimap', () => {
 
 test('tool context and toolbar stack in one bottom dock; the toast sits under the top-right buttons and fades', () => {
  const css = readFileSync(resolve('src/style.css'), 'utf8');
- const src = readFileSync(resolve('src/main.ts'), 'utf8');
+ const src = uiSrc();
  const dock = src.slice(src.indexOf('<div class="dock">'), src.indexOf('<div id="cost-tag"'));
  for (const id of ['class="tool-context"', 'class="toolbar"']) assert.ok(dock.includes(id), `${id} sits in .dock`);
  assert.equal(dock.includes('id="toast"'), false);

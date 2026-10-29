@@ -49,8 +49,12 @@ test('demand tooltip reads the same constants as computeDemand and points the sa
 
 test('demand tip lives outside the dock panels, alerts run per snapshot, and modified keys do not pan', async () => {
  const { readFileSync } = await import('node:fs');
- const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8'), css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
- const dock = main.slice(main.indexOf('<div class="dock">'), main.indexOf('<div id="cost-tag"'));
+ const root = new URL('..', import.meta.url);
+ const main = readFileSync(new URL('src/main.ts', root), 'utf8');
+ const shell = readFileSync(new URL('src/shell.ts', root), 'utf8');
+ const css = readFileSync(new URL('src/style.css', root), 'utf8');
+ const ui = main + '\n' + shell;
+ const dock = ui.slice(ui.indexOf('<div class="dock">'), ui.indexOf('<div id="cost-tag"'));
  assert.ok(!dock.includes('demand-tip'), 'tip is not nested in the blurred dock panels');
  assert.match(css, /\.demand-tip\{position:fixed/);
  assert.match(main, /if\(e\.ctrlKey\|\|e\.metaKey\|\|e\.altKey\)return;/);
