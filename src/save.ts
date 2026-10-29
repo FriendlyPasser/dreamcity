@@ -2,6 +2,8 @@
 import type { CityData } from './core';
 import type { SimState } from './sim';
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number };
+// auto: written at every month end. safety: written only right before the city is replaced (新城市 / 示例街区 / 读档).
+export const AUTO_SLOT = 'auto', SAFETY_SLOT = 'safety';
 const DB = 'dreamcity', STORE = 'saves';
 function open(): Promise<IDBDatabase> {
  return new Promise((resolve, reject) => {

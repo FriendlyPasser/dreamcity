@@ -44,6 +44,72 @@ test('main UI shell has overview-only inspector, drawers, tool context and debug
  assert.match(src, /id="services"/);
 });
 
+import { createEmpty, createDemo } from '../src/core';
+import { newState, analyze, serviceCoverage, SERVICES } from '../src/sim';
+import { applyEdit } from '../src/edits';
+import { roadCostTag, zoneCostTag, eraseCostTag, clearPlan, inspectBuilding } from '../src/inspect';
+
+test('cost tags report road length, money shortfall and blocked paths', () => {
+ const c = createEmpty(64), s = newState(1); s.money = 100;
+ // Clear the default avenue so a short east-west road on empty dirt is fresh.
+ for (let i = 0; i < c.size*c.size; i++) c.roads[i] = 0;
+ const ok = roadCostTag(c, s.money, { x: 10, y: 10 }, { x: 14, y: 10 });
+ assert.equal(ok.bad, false); assert.match(ok.text, /5 格/); assert.match(ok.text, /¥100/);
+ s.money = 40;
+ const poor = roadCostTag(c, s.money, { x: 10, y: 10 }, { x: 14, y: 10 });
+ assert.equal(poor.bad, true); assert.match(poor.text, /资金不够/);
+ c.place('home', 12, 10);
+ const blocked = roadCostTag(c, 9999, { x: 10, y: 10 }, { x: 14, y: 10 });
+ assert.equal(blocked.bad, true); assert.match(blocked.text, /挡住/);
+});
+
+test('zone and erase tags count cells and buildings', () => {
+ const c = createEmpty(64);
+ for (let i = 0; i < c.size*c.size; i++) c.roads[i] = 0;
+ const z = zoneCostTag(c, { x: 2, y: 2 }, { x: 5, y: 4 }, 1);
+ assert.equal(z.bad, false); assert.match(z.text, /12 格/);
+ c.place('home', 3, 3); c.roads[4*64+4] = 1;
+ const plan = clearPlan(c, { x: 3, y: 3 }, { x: 4, y: 4 });
+ assert.ok(plan.buildings >= 1 && plan.roads >= 1);
+ const tag = eraseCostTag(c, { x: 3, y: 3 }, { x: 4, y: 4 });
+ assert.match(tag.text, /栋/); assert.match(tag.text, /格路/);
+});
+
+test('building inspect explains missing utilities', () => {
+ const c = createEmpty(64), s = newState(2);
+ for (let i = 0; i < c.size*c.size; i++) c.roads[i] = 0;
+ for (let x = 8; x < 20; x++) c.roads[12*64+x] = 1;
+ const b = c.place('home', 10, 10)!; b.occ = .2;
+ const a = analyze(c, s);
+ const r = inspectBuilding(c, s, a, b);
+ assert.ok(r.coverage.utility <= 0);
+ assert.ok(r.reasons.some(x => /水电/.test(x)));
+});
+
+test('service coverage preview grows when an extra station is seeded', () => {
+ const c = createEmpty(64);
+ for (let i = 0; i < c.size*c.size; i++) c.roads[i] = 0;
+ for (let x = 5; x < 40; x++) c.roads[20*64+x] = 1;
+ const before = serviceCoverage(c, 'utility', 30);
+ const after = serviceCoverage(c, 'utility', 30, [{ x: 10, y: 19, w: 2, d: 2 }]);
+ let gained = 0;
+ for (let i = 0; i < before.length; i++) if (after[i] > before[i] + .05) gained++;
+ assert.ok(gained > 10, `gained ${gained}`);
+ assert.ok(SERVICES.utility.cost > 0);
+});
+
+test('main UI wires cost tag, building card, layer buttons, confirm and undo', () => {
+ const src = readFileSync(resolve('src/main.ts'), 'utf8');
+ assert.match(src, /id="cost-tag"/);
+ assert.match(src, /id="building-card"/);
+ assert.match(src, /data-layer=/);
+ assert.match(src, /id="confirm-dialog"/);
+ assert.match(src, /ctrlKey\|\|e\.metaKey/);
+ assert.match(src, /undoLast/);
+ assert.match(src, /coveragePreview/);
+ assert.match(src, /safety/);
+});
+
 test('toast, tool context and toolbar stack in one bottom dock instead of fixed offsets', () => {
  const css = readFileSync(resolve('src/style.css'), 'utf8');
  const src = readFileSync(resolve('src/main.ts'), 'utf8');
