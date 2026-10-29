@@ -3,16 +3,23 @@ export type Point = { x: number; y: number };
 export const iso = (x: number, y: number, z = 0): Point => ({ x: (x-y)*32, y: (x+y)*16-z });
 export const uniso = (x: number, y: number): Point => ({ x: x/64+y/32, y: y/32-x/64 });
 export const palette = ['#f5b3c1','#a3dabd','#b2c4f4','#f7d68a','#cdbbf2'];
-export type Kind = 'home' | 'shop' | 'tower' | 'tree' | 'factory';
-export type Building = { id: number; x: number; y: number; w: number; d: number; floors: number; color: number; kind: Kind; variant: number };
+export type ServiceKind = 'utility' | 'police' | 'fire' | 'school' | 'clinic' | 'park';
+export type Kind = 'home' | 'shop' | 'tower' | 'tree' | 'factory' | ServiceKind;
+export const SERVICE_KINDS: ServiceKind[] = ['utility','police','fire','school','clinic','park'];
+export const isService = (k: Kind): k is ServiceKind => (SERVICE_KINDS as string[]).includes(k);
+// occ: share of capacity in use (residents or workers), 0..1; missing means full.
+export type Building = { id: number; x: number; y: number; w: number; d: number; floors: number; color: number; kind: Kind; variant: number; occ?: number };
 export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}> = {
  home:{w:2,d:2,floors:2,label:'花园住宅'}, shop:{w:2,d:1,floors:1,label:'街角小店'},
  tower:{w:2,d:2,floors:4,label:'城市公寓'}, tree:{w:1,d:1,floors:0,label:'银杏树'},
- factory:{w:2,d:2,floors:1,label:'小工坊'}
+ factory:{w:2,d:2,floors:1,label:'小工坊'},
+ utility:{w:2,d:2,floors:1,label:'水电站'}, police:{w:2,d:2,floors:2,label:'派出所'}, fire:{w:2,d:2,floors:2,label:'消防站'},
+ school:{w:2,d:2,floors:2,label:'小学'}, clinic:{w:2,d:2,floors:3,label:'社区诊所'}, park:{w:2,d:2,floors:0,label:'街心公园'}
 };
 // Zones: 0 none, 1 residential, 2 commercial, 3 industrial.
 export type Zone = 0 | 1 | 2 | 3;
-export const ZONE_OF: Record<Kind, Zone> = { home:1, tower:1, shop:2, factory:3, tree:0 };
+export const ZONE_OF: Record<Kind, Zone> = { home:1, tower:1, shop:2, factory:3, tree:0, utility:0, police:0, fire:0, school:0, clinic:0, park:0 };
+export const SERVICE_COLOR: Record<ServiceKind, number> = { utility:4, police:2, fire:0, school:3, clinic:1, park:1 };
 export function seeded(seed:number) { return () => { seed = Math.imul(1664525,seed)+1013904223|0; return (seed>>>0)/4294967296; }; }
 // Preset streets are two lanes wide on a 9-tile rhythm.
 export const roadLine = (v:number) => v%9===4||v%9===5;
@@ -67,6 +74,10 @@ export function createDemo(dense=false) {
  const city=new City(),rand=seeded(42);
  const lo=dense?2:54,hi=dense?126:74;
  for(let y=lo;y<hi;y++)for(let x=lo;x<hi;x++)if(roadLine(x)||roadLine(y))city.roads[y*128+x]=1;
+ // Public services sit on block corners so they always front a road.
+ const civic:[ServiceKind,number,number][]=dense?[]:[['utility',56,56],['police',60,60],['school',65,60],['fire',69,60],['park',65,65],['clinic',60,69]];
+ if(dense)for(let by=6,j=0;by<hi;by+=9,j++)for(let bx=6,i=0;bx<hi;bx+=9,i++)if(bx>=lo&&by>=lo&&(i+j)%3===0)civic.push([SERVICE_KINDS[(i*7+j*3)%6],bx,by]);
+ for(const [k,x,y] of civic)city.place(k,x,y,SERVICE_COLOR[k]);
  for(let y=lo;y<hi-1;y+=2)for(let x=lo;x<hi-1;x+=2){
   if(rand()<.14)continue;
   const r=rand(),kind:Kind=r<.18?'tree':r<.35?'shop':r<.52?'tower':'home';

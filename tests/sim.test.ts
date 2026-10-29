@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, createEmpty, createDemo, lPath, roadShape } from '../src/core';
-import { newState, step, computeDemand, roadDistance, START_MONEY } from '../src/sim';
+import { City, createEmpty, createDemo, lPath, roadShape, isService } from '../src/core';
+import { newState, upgradeState, step, computeDemand, roadDistance, serviceCoverage, analyze, START_MONEY } from '../src/sim';
 // Empty map with residential and industrial strips flanking the avenue (rows 63–64).
 function zonedCity() {
  const c = createEmpty();
  for (let x = 40; x < 100; x++) { for (const y of [60, 61, 62]) c.zones[y*128+x] = 1; for (const y of [65, 66, 67]) c.zones[y*128+x] = x < 70 ? 3 : 2; }
+ c.place('utility', 34, 61);
  return c;
 }
 test('L-shaped road path runs along x then y and handles single tiles', () => {
@@ -32,7 +33,7 @@ test('zoned land near roads grows into a city deterministically', () => {
  assert.ok(a.s.pop > 0 && a.s.jobs > 0);
  assert.deepEqual([...a.c.buildings.values()], [...b.c.buildings.values()]);
  assert.equal(a.s.money, b.s.money); assert.notEqual(a.s.money, START_MONEY);
- for (const v of a.c.buildings.values()) for (let y = v.y; y < v.y+v.d; y++) for (let x = v.x; x < v.x+v.w; x++) { assert.equal(a.c.roads[y*128+x], 0); assert.ok(a.c.zones[y*128+x] > 0); }
+ for (const v of a.c.buildings.values()) if (!isService(v.kind)) for (let y = v.y; y < v.y+v.d; y++) for (let x = v.x; x < v.x+v.w; x++) { assert.equal(a.c.roads[y*128+x], 0); assert.ok(a.c.zones[y*128+x] > 0); }
 });
 test('nothing grows outside zones or beyond road reach', () => {
  const c = createEmpty(), s = newState(1);
@@ -51,4 +52,46 @@ test('city data round-trips through serialize / from', () => {
  assert.deepEqual(b.serialize(), a.serialize());
  assert.deepEqual([...b.cells], [...a.cells]);
  assert.ok(b.place('tree', 0, 0)!.id > Math.max(...a.buildings.keys()));
+});
+test('nothing grows without a utility plant', () => {
+ const c = createEmpty(), s = newState(1);
+ for (let x = 40; x < 60; x++) c.zones[62*128+x] = 1;
+ for (let i = 0; i < 120; i++) step(c, s);
+ assert.equal(c.buildings.size, 0);
+});
+test('service coverage follows the road network, not straight-line distance', () => {
+ const c = new City();
+ for (let x = 10; x < 60; x++) { c.roads[20*128+x] = 1; c.roads[26*128+x] = 1; } // two unconnected parallel streets
+ c.place('police', 20, 18); // fronts the y=20 street
+ const cov = serviceCoverage(c, 'police', 16);
+ assert.ok(cov[20*128+30] > 0, 'on the same street within radius');
+ assert.equal(cov[20*128+50], 0, 'same street beyond radius');
+ assert.equal(cov[26*128+21], 0, 'six tiles away but on a disconnected street');
+ assert.ok(cov[21*128+25] > 0 && cov[21*128+25] < cov[20*128+25], 'one step off the road, slightly weaker');
+});
+test('services raise happiness and population; industry pollutes', () => {
+ const run = (withServices: boolean) => {
+  const c = zonedCity(), s = newState(3);
+  if (withServices) ['police','fire','school','clinic','park'].forEach((k, i) => c.place(k as never, 62+i*2, 61));
+  for (let i = 0; i < 360; i++) step(c, s);
+  return s;
+ };
+ const bare = run(false), served = run(true);
+ assert.ok(served.happiness > bare.happiness+.05, `${served.happiness} vs ${bare.happiness}`);
+ assert.ok(served.pop > bare.pop, `${served.pop} vs ${bare.pop}`);
+ const a = analyze((() => { const c = zonedCity(); c.place('factory', 50, 66); return c; })());
+ assert.ok(a.pollution[64*128+51] > a.pollution[64*128+90]);
+ assert.ok(a.landValue[64*128+51] < a.landValue[64*128+90]);
+});
+test('raising residential tax lowers residential demand and happiness', () => {
+ const base = computeDemand({ pop: 300, cJobs: 80, iJobs: 120 });
+ const taxed = computeDemand({ pop: 300, cJobs: 80, iJobs: 120 }, { r: 18, c: 9, i: 9 });
+ assert.ok(taxed.r < base.r-.2);
+ const c = zonedCity();
+ const lo = analyze(c, { budget: 1, taxes: { r: 5, c: 9, i: 9 } }), hi = analyze(c, { budget: 1, taxes: { r: 18, c: 9, i: 9 } });
+ assert.ok(hi.happiness[61*128+40] < lo.happiness[61*128+40]);
+});
+test('old saves gain M2 defaults', () => {
+ const s = upgradeState({ day: 40, money: 123 });
+ assert.equal(s.day, 40); assert.equal(s.money, 123); assert.equal(s.taxes.r, 9); assert.equal(s.budget, 1);
 });

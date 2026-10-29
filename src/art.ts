@@ -1,5 +1,5 @@
 import { Graphics, type Application, type Texture } from 'pixi.js';
-import { iso, palette, seeded, type Building, type Point } from './core';
+import { iso, palette, seeded, isService, type Building, type Point, type ServiceKind } from './core';
 // Style tokens follow the reference: dark navy ink, three-tone faces (top lightest, left base, right darkest).
 export const INK=0x2f3150, LINE=2;
 export const FLOOR=20, BASE=6;
@@ -44,6 +44,7 @@ function windows(g:Graphics,side:'L'|'R',x:number,y:number,len:number,floors:num
 export function drawBuilding(b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>){
  const g=new Graphics(),c=hex(palette[b.color]),rand=seeded(b.color*131+b.variant*17+b.floors*7+b.w*3+b.d+(b.kind==='shop'?999:0));
  if(b.kind==='tree')return drawTree(g,b.color,b.variant);
+ if(b.kind==='park')return drawPark(g,b.w,b.d);
  const x0=.08,y0=.08,w=b.w-.16,d=b.d-.16,h=heightOf(b),xr=x0+w,yl=y0+d;
  // Cast shadow toward +x (light from upper left), then a soft contact shadow.
  const s=Math.min(1.1,h/70);
@@ -51,6 +52,7 @@ export function drawBuilding(b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'va
  polygon(g,[iso(x0-.04,yl),iso(xr,yl),iso(xr+.06,yl+.06),iso(x0,yl+.06)],0x55508c,false,.12);
  block(g,x0,y0,w,d,0,h,c);
  if(b.kind==='factory')return drawFactory(g,x0,y0,w,d,h,c,rand);
+ if(isService(b.kind))return drawService(g,b.kind,b.floors,x0,y0,w,d,h,c,rand);
  const shopFront=b.kind==='shop'||b.variant===1;
  windows(g,'L',x0,yl,w,b.floors,shopFront?1:0,rand);
  windows(g,'R',xr,y0,d,b.floors,0,rand);
@@ -81,6 +83,66 @@ export function drawBuilding(b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'va
   for(let i=1;i<n;i++){const t=i/n,px=a.x+(e.x-a.x)*t,py=a.y+(e.y-a.y)*t+12*t*(1-t);
    g.poly([px-2.5,py-1,px+2.5,py+1.5,px,py+7]).fill(FLAGS[(i+b.color)%FLAGS.length]).stroke({color:INK,width:.8});}
   g.moveTo(a.x,a.y).lineTo(a.x,a.y+7).moveTo(e.x,e.y).lineTo(e.x,e.y+7).stroke({color:INK,width:1.2});
+ }
+ return g;
+}
+const RED=0xe8707c,BLUE=0x5d7ad6,GOLD=0xf6c343;
+function cross(g:Graphics,cx:number,cy:number,r:number,color:number){g.poly([cx-r*.35,cy-r,cx+r*.35,cy-r,cx+r*.35,cy-r*.35,cx+r,cy-r*.35,cx+r,cy+r*.35,cx+r*.35,cy+r*.35,cx+r*.35,cy+r,cx-r*.35,cy+r,cx-r*.35,cy+r*.35,cx-r,cy+r*.35,cx-r,cy-r*.35,cx-r*.35,cy-r*.35]).fill(color).stroke({color:INK,width:1.2});}
+function star(g:Graphics,cx:number,cy:number,r:number,color:number){const p:number[]=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,k=i%2?r*.45:r;p.push(cx+Math.cos(a)*k,cy+Math.sin(a)*k);}g.poly(p).fill(color).stroke({color:INK,width:1.1});}
+function drawService(g:Graphics,kind:ServiceKind,floors:number,x0:number,y0:number,w:number,d:number,h:number,c:number,rand:()=>number){
+ const xr=x0+w,yl=y0+d,f=faces(c);
+ windows(g,'L',x0,yl,w,floors,kind==='fire'||kind==='utility'?1:0,rand);
+ windows(g,'R',xr,y0,d,floors,0,rand);
+ const door=(u:number,dw:number,top:number,col:number)=>polygon(g,wallQuad('L',x0,yl,u,u+dw,0,top),col,1.6);
+ if(kind==='police'){
+  door(w*.4,.32,16,0x3d4068);polygon(g,wallQuad('L',x0,yl,w*.2,w*.8,FLOOR+BASE+FLOOR-4,FLOOR+BASE+FLOOR+3),BLUE,1.4);
+  const p=iso(x0+w*.5,yl,FLOOR+BASE+FLOOR-.5);g.circle(p.x,p.y,4).fill(0xfdfaf2).stroke({color:INK,width:1});
+  block(g,x0+w*.4,y0+d*.4,.24,.16,h,5,RED,1.2);block(g,x0+w*.4+.24,y0+d*.4,.24,.16,h,5,BLUE,1.2);
+  const a=iso(xr-.3,y0+.3,h),e=iso(xr-.3,y0+.3,h+22);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:1.4});g.circle(e.x,e.y,1.8).fill(RED);
+ }else if(kind==='fire'){
+  for(const u of [.15,w/2+.05]){polygon(g,wallQuad('L',x0,yl,u,u+w/2-.25,0,18),0xb54f5a,1.6);for(let z=4;z<18;z+=4){const a=iso(x0+u,yl,z),e=iso(x0+u+w/2-.25,yl,z);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:.7,alpha:.5});}}
+  block(g,xr-.42,y0+.06,.34,.34,h,26,c,1.6);polygon(g,wallQuad('L',xr-.42,y0+.4,.06,.28,h+14,h+21),0xd6e8fb,1.2);
+  block(g,xr-.47,y0+.01,.44,.44,h+26,3,0x3d4068,1.4);
+  const p=iso(x0+w*.3,yl,FLOOR+BASE+FLOOR-2);g.circle(p.x,p.y,5).fill(GOLD).stroke({color:INK,width:1.2});
+ }else if(kind==='school'){
+  door(w*.42,.34,16,0x4a4f7a);
+  const p=iso(x0+w*.5,yl,h-1);polygon(g,[iso(x0+w*.3,yl,h),iso(x0+w*.5,yl,h+12),iso(x0+w*.7,yl,h)],f.left,1.6);
+  g.circle(p.x,p.y+4,4.5).fill(0xfdfaf2).stroke({color:INK,width:1.2});g.moveTo(p.x,p.y+4).lineTo(p.x,p.y+1).moveTo(p.x,p.y+4).lineTo(p.x+2.5,p.y+4).stroke({color:INK,width:1});
+  const a=iso(xr-.35,y0+.35,h),e=iso(xr-.35,y0+.35,h+30);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:1.5});
+  g.poly([e.x,e.y,e.x+13,e.y+3,e.x,e.y+8]).fill(RED).stroke({color:INK,width:1.1});
+ }else if(kind==='clinic'){
+  door(w*.4,.36,16,0x8fc7b2);
+  const r=iso(x0+w*.5,y0+d*.5,h);g.ellipse(r.x,r.y,15,8).fill(0xfdfaf2).stroke({color:INK,width:1.2});
+  g.poly([r.x-11,r.y,r.x-3.5,r.y-3.8,r.x-3.5,r.y-7,r.x+3.5,r.y-7,r.x+3.5,r.y-3.8,r.x+11,r.y,r.x+3.5,r.y+3.8,r.x+3.5,r.y+7,r.x-3.5,r.y+7,r.x-3.5,r.y+3.8]).fill(RED).stroke({color:INK,width:1});
+  const p=iso(x0+w*.22,yl,FLOOR+BASE+6);cross(g,p.x,p.y,5,RED);
+ }else{
+  // Utility: water tower on stilts plus a lightning sign.
+  const p=iso(x0+w*.3,yl,13);g.poly([p.x-5,p.y-7,p.x+3,p.y-7,p.x-1,p.y-1,p.x+5,p.y-1,p.x-4,p.y+8,p.x-1,p.y+1,p.x-6,p.y+1]).fill(GOLD).stroke({color:INK,width:1.1});
+  door(w*.6,.4,16,0xd3d5e2);
+  const t=iso(xr-.55,y0+.55,h);
+  for(const dx of [-8,8])g.moveTo(t.x+dx,t.y).lineTo(t.x+dx*.6,t.y-16).stroke({color:INK,width:1.6});
+  g.moveTo(t.x,t.y+3).lineTo(t.x,t.y-16).stroke({color:INK,width:1.6});
+  g.rect(t.x-10,t.y-30,20,14).fill(0x9fc2ea);g.ellipse(t.x,t.y-16,10,4).fill(0x7ea5d8);g.ellipse(t.x,t.y-30,10,4).fill(0xc6dcf5).stroke({color:INK,width:1.4});
+  g.moveTo(t.x-10,t.y-30).lineTo(t.x-10,t.y-16).moveTo(t.x+10,t.y-30).lineTo(t.x+10,t.y-16).stroke({color:INK,width:1.4});
+  g.arc(t.x,t.y-16,10,0,Math.PI).stroke({color:INK,width:1.4});
+  for(let i=0;i<2;i++){const a=x0+.2+i*.45;polygon(g,[iso(a,y0+.2,h+3),iso(a+.38,y0+.2,h+3),iso(a+.38,y0+.6,h+8),iso(a,y0+.6,h+8)],0x6f86c9,1.2);}
+ }
+ return g;
+}
+function drawPark(g:Graphics,w:number,d:number){
+ const m=.06;polygon(g,[iso(m,m),iso(w-m,m),iso(w-m,d-m),iso(m,d-m)],0xa6dcae,1.6);
+ // Sandy footpaths crossing at a fountain.
+ polygon(g,[iso(w/2-.12,m),iso(w/2+.12,m),iso(w/2+.12,d-m),iso(w/2-.12,d-m)],0xf1dfba,false);
+ polygon(g,[iso(m,d/2-.12),iso(w-m,d/2-.12),iso(w-m,d/2+.12),iso(m,d/2+.12)],0xf1dfba,false);
+ const f=iso(w/2,d/2);g.ellipse(f.x,f.y,15,7.5).fill(0xfdfaf2).stroke({color:INK,width:1.5});g.ellipse(f.x,f.y,10,5).fill(0x9fc2ea);g.moveTo(f.x,f.y).lineTo(f.x,f.y-9).stroke({color:0x9fc2ea,width:2.5});g.circle(f.x,f.y-10,2.5).fill(0xc6dcf5);
+ // Bench, flowers, then trees back to front.
+ const bnc=iso(w*.72,d*.22);g.roundRect(bnc.x-7,bnc.y-5,14,4,1.5).fill(0xc58a5c).stroke({color:INK,width:1});
+ const q=seeded(w*13+d);for(let i=0;i<10;i++){const p=iso(m+.1+q()*(w*.35),d*.62+q()*(d*.3));g.circle(p.x,p.y,1.6).fill([0xf08aa0,0xf6c343,0xfdfaf2][i%3]);}
+ for(const [tx,ty,col] of [[.38,.38,0x6cc497],[w-.38,.42,0xf6c343],[.42,d-.38,0xf6c343],[w-.4,d-.4,0x6cc497]] as const){
+  const p=iso(tx,ty),fc=faces(col);g.ellipse(p.x+5,p.y+2,10,4).fill({color:0x55508c,alpha:.14});
+  g.roundRect(p.x-2.5,p.y-12,5,14,2).fill(0x8c5d43).stroke({color:INK,width:1.4});
+  g.ellipse(p.x,p.y-20,12,11).fill(fc.right);g.ellipse(p.x-2,p.y-22,9.5,8.5).fill(col);g.ellipse(p.x,p.y-20,12,11).stroke({color:INK,width:1.8});
+  g.ellipse(p.x-5,p.y-25,2.8,2).fill({color:0xffffff,alpha:.6});
  }
  return g;
 }

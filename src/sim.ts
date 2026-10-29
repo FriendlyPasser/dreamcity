@@ -1,102 +1,193 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
-import { City, ZONE_OF, type Building, type Kind, type Zone } from './core';
+import { City, ZONE_OF, SERVICE_KINDS, isService, type Building, type Kind, type Zone, type ServiceKind } from './core';
 export type Demand = { r: number; c: number; i: number };
-export type SimState = { day: number; money: number; rng: number; demand: Demand; pop: number; jobs: number; lastIncome: number; lastUpkeep: number };
-export const ROAD_COST = 20, TREE_COST = 30, START_MONEY = 20000, ROAD_REACH = 3;
+export type Taxes = { r: number; c: number; i: number };
+export type Ledger = { tax: number; roads: number; services: number; trees: number };
+export type SimState = {
+ day: number; money: number; rng: number; demand: Demand; pop: number; jobs: number; lastIncome: number; lastUpkeep: number;
+ taxes: Taxes; budget: number; happiness: number; ledger: Ledger;
+};
+export const ROAD_COST = 20, TREE_COST = 30, START_MONEY = 20000, ROAD_REACH = 3, BASE_TAX = 9;
 export const MAX_FLOORS: Record<Zone, number> = { 0: 0, 1: 5, 2: 3, 3: 2 };
-export const newState = (seed = 1): SimState => ({ day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0 });
+export const SERVICES: Record<ServiceKind, { label: string; cost: number; upkeep: number; radius: number; desc: string }> = {
+ utility: { label: '水电站', cost: 3000, upkeep: 200, radius: 40, desc: '没有水电，分区不会生长，居民也住不久' },
+ police: { label: '派出所', cost: 2000, upkeep: 100, radius: 16, desc: '治安让居民安心' },
+ fire: { label: '消防站', cost: 2000, upkeep: 100, radius: 16, desc: '消防覆盖让居民安心' },
+ school: { label: '小学', cost: 2500, upkeep: 120, radius: 18, desc: '有孩子的家庭最在意' },
+ clinic: { label: '社区诊所', cost: 2500, upkeep: 130, radius: 18, desc: '看病方便，满意度更高' },
+ park: { label: '街心公园', cost: 800, upkeep: 40, radius: 10, desc: '提升周边地价和满意度' },
+};
+export const newState = (seed = 1): SimState => ({
+ day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
+ taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0 },
+});
+// Older saves predate taxes, budget and the ledger.
+export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), ...s, taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger } });
 export function rand(s: SimState) { s.rng = Math.imul(1664525, s.rng)+1013904223|0; return (s.rng>>>0)/4294967296; }
-const clamp = (v: number) => Math.max(-1, Math.min(1, v));
+const clamp = (v: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
+const occ = (b: Building) => b.occ ?? 1;
 export function capacity(b: Pick<Building,'w'|'d'|'floors'|'kind'>) {
  const area = b.w*b.d, z = ZONE_OF[b.kind];
  return z===1 ? area*b.floors*4 : z===2 ? area*b.floors*3 : z===3 ? area*(b.floors+1)*5 : 0;
 }
 export function census(city: City) {
- let pop = 0, cJobs = 0, iJobs = 0, trees = 0;
- for (const b of city.buildings.values()) { const z = ZONE_OF[b.kind], n = capacity(b); if (z===1) pop += n; else if (z===2) cJobs += n; else if (z===3) iJobs += n; else trees++; }
- let roads = 0; for (const r of city.roads) roads += r;
- return { pop, cJobs, iJobs, trees, roads };
+ let pop = 0, cJobs = 0, iJobs = 0, trees = 0, roads = 0;
+ const services: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
+ for (const b of city.buildings.values()) {
+  const z = ZONE_OF[b.kind], n = Math.round(capacity(b)*occ(b));
+  if (z===1) pop += n; else if (z===2) cJobs += n; else if (z===3) iJobs += n;
+  else if (isService(b.kind)) services[b.kind]++; else trees++;
+ }
+ for (const r of city.roads) roads += r;
+ return { pop, cJobs, iJobs, trees, roads, services };
 }
-// Residents want jobs; shops want shoppers; workshops want workers.
-export function computeDemand(c: { pop: number; cJobs: number; iJobs: number }): Demand {
+// Residents want jobs; shops want shoppers; workshops want workers. Taxes and mood push all three.
+export function computeDemand(c: { pop: number; cJobs: number; iJobs: number }, taxes: Taxes = { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, happiness = .5): Demand {
  const workers = c.pop*.55, jobs = c.cJobs+c.iJobs;
  return {
-  r: clamp(.35+(jobs-workers)/Math.max(40, workers)*.8),
-  c: clamp(.15+(c.pop*.18-c.cJobs)/Math.max(30, c.pop*.18)*.9),
-  i: clamp(.25+(workers*.5-c.iJobs)/Math.max(30, workers*.5)*.9),
+  r: clamp(.35+(jobs-workers)/Math.max(40, workers)*.8+(happiness-.45)*.6-(taxes.r-BASE_TAX)*.035),
+  c: clamp(.15+(c.pop*.18-c.cJobs)/Math.max(30, c.pop*.18)*.9-(taxes.c-BASE_TAX)*.035),
+  i: clamp(.25+(workers*.5-c.iJobs)/Math.max(30, workers*.5)*.9-(taxes.i-BASE_TAX)*.035),
  };
 }
 export const demandOf = (d: Demand, z: Zone) => z===1 ? d.r : z===2 ? d.c : z===3 ? d.i : 0;
+const neighbours = (i: number, n: number) => { const x = i%n, y = (i/n)|0; return [x>0?i-1:-1, x<n-1?i+1:-1, y>0?i-n:-1, y<n-1?i+n:-1]; };
 // Grid distance to the nearest road, capped at ROAD_REACH+1.
 export function roadDistance(city: City) {
  const n = city.size, dist = new Uint8Array(n*n).fill(ROAD_REACH+1), q: number[] = [];
  for (let i = 0; i < n*n; i++) if (city.roads[i]) { dist[i] = 0; q.push(i); }
  for (let h = 0; h < q.length; h++) {
-  const i = q[h], x = i%n, y = (i/n)|0, d = dist[i]+1; if (d > ROAD_REACH) continue;
-  for (const j of [x>0?i-1:-1, x<n-1?i+1:-1, y>0?i-n:-1, y<n-1?i+n:-1]) if (j>=0 && dist[j]>d) { dist[j] = d; q.push(j); }
+  const i = q[h], d = dist[i]+1; if (d > ROAD_REACH) continue;
+  for (const j of neighbours(i, n)) if (j>=0 && dist[j]>d) { dist[j] = d; q.push(j); }
  }
  return dist;
 }
-// Land value 0..1: trees and shops raise it, workshops lower it, street frontage helps.
-export function landValue(city: City, dist = roadDistance(city)) {
- const n = city.size, lv = new Float32Array(n*n).fill(.35);
- const stamp = (b: Building, r: number, v: number) => {
-  for (let y = Math.max(0, b.y-r); y < Math.min(n, b.y+b.d+r); y++) for (let x = Math.max(0, b.x-r); x < Math.min(n, b.x+b.w+r); x++) lv[y*n+x] += v;
- };
- for (const b of city.buildings.values()) { const z = ZONE_OF[b.kind]; if (z===0) stamp(b, 3, .07); else if (z===2) stamp(b, 4, .025*b.floors); else if (z===3) stamp(b, 5, -.1); }
- for (let i = 0; i < n*n; i++) { if (dist[i]===1) lv[i] += .05; lv[i] = Math.max(0, Math.min(1, lv[i])); }
- return lv;
+// Service coverage 0..1: walk the road network from the roads touching each station, then step a few tiles off the road.
+export function serviceCoverage(city: City, kind: ServiceKind, radius: number) {
+ const n = city.size, rd = new Int16Array(n*n).fill(-1), cov = new Float32Array(n*n), q: number[] = [];
+ for (const b of city.buildings.values()) {
+  if (b.kind!==kind) continue;
+  for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) {
+   const i = y*n+x; cov[i] = 1;
+   for (const j of neighbours(i, n)) if (j>=0 && city.roads[j] && rd[j]<0) { rd[j] = 0; q.push(j); }
+  }
+ }
+ for (let h = 0; h < q.length; h++) {
+  const i = q[h], d = rd[i]+1; if (d > radius) continue;
+  for (const j of neighbours(i, n)) if (j>=0 && city.roads[j] && rd[j]<0) { rd[j] = d; q.push(j); }
+ }
+ const steps = new Uint8Array(n*n), spread: number[] = [];
+ for (const i of q) { cov[i] = Math.max(cov[i], 1-(rd[i]/(radius+1))**2); spread.push(i); }
+ for (let h = 0; h < spread.length; h++) {
+  const i = spread[h], v = cov[i]*.9; if (steps[i] >= ROAD_REACH) continue;
+  for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j] && cov[j] < v-1e-6) { cov[j] = v; steps[j] = steps[i]+1; spread.push(j); }
+ }
+ return cov;
+}
+// Box stamp with linear falloff by Chebyshev distance.
+function stamp(map: Float32Array, n: number, b: Building, r: number, v: number) {
+ for (let y = Math.max(0, b.y-r); y < Math.min(n, b.y+b.d+r); y++) for (let x = Math.max(0, b.x-r); x < Math.min(n, b.x+b.w+r); x++) {
+  const dx = x<b.x ? b.x-x : x>=b.x+b.w ? x-b.x-b.w+1 : 0, dy = y<b.y ? b.y-y : y>=b.y+b.d ? y-b.y-b.d+1 : 0;
+  map[y*n+x] += v*(1-Math.max(dx, dy)/(r+1));
+ }
+}
+export type Analysis = { dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
+export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newState()): Analysis {
+ const n = city.size, N = n*n, dist = roadDistance(city), reach = Math.sqrt(s.budget);
+ const coverage = Object.fromEntries(SERVICE_KINDS.map(k => [k, serviceCoverage(city, k, Math.round(SERVICES[k].radius*reach))])) as Record<ServiceKind, Float32Array>;
+ const pollution = new Float32Array(N), noise = new Float32Array(N), lv = new Float32Array(N).fill(.3), happy = new Float32Array(N);
+ for (let i = 0; i < N; i++) if (city.roads[i]) { noise[i] += .25; for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) noise[j] += .08; }
+ for (const b of city.buildings.values()) {
+  const z = ZONE_OF[b.kind];
+  if (z===3) { stamp(pollution, n, b, 6, .45); stamp(noise, n, b, 4, .3); stamp(lv, n, b, 5, -.08); }
+  else if (z===2) { stamp(noise, n, b, 2, .15); stamp(lv, n, b, 4, .025*b.floors); }
+  else if (b.kind==='tree') { stamp(lv, n, b, 3, .07); stamp(pollution, n, b, 2, -.08); }
+  else if (b.kind==='utility') stamp(noise, n, b, 3, .2);
+ }
+ const c = coverage;
+ for (let i = 0; i < N; i++) {
+  pollution[i] = clamp(pollution[i], 0, 1); noise[i] = clamp(noise[i], 0, 1);
+  const safety = (c.police[i]+c.fire[i])/2, care = (c.school[i]+c.clinic[i])/2;
+  lv[i] = clamp(lv[i]+(dist[i]===1 ? .05 : 0)+c.park[i]*.2+safety*.12+care*.12-pollution[i]*.45-noise[i]*.12, 0, 1);
+  const h = .32+safety*.2+care*.2+c.park[i]*.1+lv[i]*.15-pollution[i]*.45-noise[i]*.15-(s.taxes.r-BASE_TAX)*.025;
+  happy[i] = clamp(c.utility[i] > 0 ? h : h*.4, 0, 1);
+ }
+ return { dist, coverage, pollution, noise, landValue: lv, happiness: happy };
 }
 // Slim lots stay low so streets keep a human scale.
 export const maxFloors = (b: Pick<Building,'w'|'d'|'kind'>) => Math.min(MAX_FLOORS[ZONE_OF[b.kind]], b.w*b.d===1 ? 3 : b.w*b.d===2 ? 4 : 5);
 const GROW_KIND: Record<1|2|3, Kind> = { 1: 'home', 2: 'shop', 3: 'factory' };
 const FOOTPRINTS = [[2,2],[2,1],[1,2],[1,1]] as const;
-function lotFits(city: City, dist: Uint8Array, z: Zone, x: number, y: number, w: number, d: number) {
+function lotFits(city: City, a: Analysis, z: Zone, x: number, y: number, w: number, d: number) {
  if (!city.canPlace(x, y, w, d)) return false;
- for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) { const k = j*city.size+i; if (city.zones[k]!==z || dist[k]>ROAD_REACH) return false; }
+ for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) { const k = j*city.size+i; if (city.zones[k]!==z || a.dist[k]>ROAD_REACH || a.coverage.utility[k]<=0) return false; }
  return true;
 }
-export type StepResult = { grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean };
+// Where occupancy settles: residents follow mood; shops and workshops follow land value and taxes. No utilities caps everything.
+function targetOcc(b: Building, a: Analysis, s: SimState) {
+ const idx = b.y*Math.round(Math.sqrt(a.dist.length))+b.x;
+ const z = ZONE_OF[b.kind], h = a.happiness[idx], v = a.landValue[idx];
+ if (a.coverage.utility[idx] <= 0) return .25;
+ if (z===1) return clamp(.15+h*1.15, 0, 1);
+ const tax = z===2 ? s.taxes.c : s.taxes.i;
+ return clamp(.55+v*.6-(tax-BASE_TAX)*.03-(z===2 ? a.pollution[idx]*.4 : 0), 0, 1);
+}
+export type StepResult = { grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; analysis: Analysis };
 // One simulated day.
 export function step(city: City, s: SimState): StepResult {
- const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false };
- const dist = roadDistance(city), lv = landValue(city, dist);
- // Growth: sample empty, zoned lots within reach of a road.
+ const a = analyze(city, s), n = city.size;
+ const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, analysis: a };
+ // Growth: sample empty, zoned, serviced lots within reach of a road.
  const lots: number[][] = [[], [], [], []];
- for (let i = 0; i < city.size*city.size; i++) { const z = city.zones[i]; if (z && !city.cells[i] && !city.roads[i] && dist[i]<=ROAD_REACH) lots[z].push(i); }
+ for (let i = 0; i < n*n; i++) { const z = city.zones[i]; if (z && !city.cells[i] && !city.roads[i] && a.dist[i]<=ROAD_REACH && a.coverage.utility[i]>0) lots[z].push(i); }
  for (const z of [1, 2, 3] as const) {
   const dem = demandOf(s.demand, z); if (dem <= .05 || !lots[z].length) continue;
-  for (let a = 0, tries = Math.ceil(dem*3); a < tries; a++) {
-   const i = lots[z][Math.floor(rand(s)*lots[z].length)], x = i%city.size, y = (i/city.size)|0;
-   if (rand(s) > dem*(.45+lv[i])) continue;
+  for (let t = 0, tries = Math.ceil(dem*3); t < tries; t++) {
+   const i = lots[z][Math.floor(rand(s)*lots[z].length)], x = i%n, y = (i/n)|0;
+   if (rand(s) > dem*(.45+a.landValue[i])) continue;
    // Bigger lots first most of the time; a lone tile sometimes becomes a small garden.
    const start = rand(s) < .55 ? 0 : Math.floor(rand(s)*FOOTPRINTS.length);
    for (let f = 0; f < FOOTPRINTS.length; f++) {
     const [w, d] = FOOTPRINTS[(start+f)%FOOTPRINTS.length];
-    if (!lotFits(city, dist, z, x, y, w, d)) continue;
+    if (!lotFits(city, a, z, x, y, w, d)) continue;
     const garden = w*d===1 && z!==3 && rand(s) < .3;
     const floors = z===1 ? 1+Math.floor(rand(s)*2) : 1;
     const b = garden ? city.place('tree', x, y, rand(s) < .4 ? 1 : 3, Math.floor(rand(s)*3))
      : city.place(GROW_KIND[z], x, y, Math.floor(rand(s)*5), Math.floor(rand(s)*3), { w, d, floors });
-    if (b) res.grown.push(b);
+    if (b) { if (!garden) b.occ = .5; res.grown.push(b); }
     break;
    }
   }
  }
- // Upgrades on valuable land with demand; decline when demand collapses.
- const list = [...city.buildings.values()].filter(b => b.kind!=='tree');
- for (let k = 0; k < Math.min(2, list.length); k++) {
-  const b = list[Math.floor(rand(s)*list.length)], z = ZONE_OF[b.kind], dem = demandOf(s.demand, z), v = lv[b.y*city.size+b.x];
-  if (dem > .1 && b.floors < maxFloors(b) && v > .38+b.floors*.08 && rand(s) < .2) {
-   b.floors++; if (z===1 && b.floors>=4 && b.w*b.d>=2) b.kind = 'tower'; res.upgraded.push(b);
-  } else if (dem < -.6 && rand(s) < .04) { city.remove(b.id); res.removed.push(b); }
+ // Occupancy drifts toward its target; long-empty buildings are abandoned and their lot frees up.
+ const list = [...city.buildings.values()].filter(b => ZONE_OF[b.kind]>0);
+ for (const b of list) {
+  const target = targetOcc(b, a, s), o = occ(b);
+  b.occ = Math.abs(target-o) < .02 ? target : o+Math.sign(target-o)*.02;
+  if (b.occ < .2 && rand(s) < .01) { city.remove(b.id); res.removed.push(b); }
  }
- const c = census(city); s.demand = computeDemand(c); s.pop = c.pop; s.jobs = c.cJobs+c.iJobs;
+ // Upgrades on valuable, well-occupied land with demand.
+ const alive = list.filter(b => city.buildings.has(b.id));
+ for (let k = 0; k < Math.min(2, alive.length); k++) {
+  const b = alive[Math.floor(rand(s)*alive.length)], z = ZONE_OF[b.kind], dem = demandOf(s.demand, z), v = a.landValue[b.y*n+b.x];
+  if (dem > .1 && occ(b) > .7 && b.floors < maxFloors(b) && v > .38+b.floors*.08 && rand(s) < .2) {
+   b.floors++; if (z===1 && b.floors>=4 && b.w*b.d>=2) b.kind = 'tower'; res.upgraded.push(b);
+  }
+ }
+ const c = census(city);
+ let weight = 0, mood = 0;
+ for (const b of city.buildings.values()) if (ZONE_OF[b.kind]===1) { const w = capacity(b)*occ(b); weight += w; mood += w*a.happiness[b.y*n+b.x]; }
+ s.happiness = weight ? mood/weight : .5;
+ s.demand = computeDemand(c, s.taxes, s.happiness); s.pop = c.pop; s.jobs = c.cJobs+c.iJobs;
  s.day++;
  if (s.day%30===0) {
   res.monthEnd = true;
-  s.lastIncome = Math.round(c.pop*1.2+(c.cJobs+c.iJobs)*.9);
-  s.lastUpkeep = Math.round(c.roads*.5+c.trees*.2);
+  const services = SERVICE_KINDS.reduce((sum, k) => sum+c.services[k]*SERVICES[k].upkeep, 0)*s.budget;
+  s.ledger = {
+   tax: Math.round(c.pop*s.taxes.r*.13+c.cJobs*s.taxes.c*.1+c.iJobs*s.taxes.i*.1),
+   roads: Math.round(c.roads*.5), services: Math.round(services), trees: Math.round(c.trees*.2),
+  };
+  s.lastIncome = s.ledger.tax; s.lastUpkeep = s.ledger.roads+s.ledger.services+s.ledger.trees;
   s.money += s.lastIncome-s.lastUpkeep;
  }
  return res;
