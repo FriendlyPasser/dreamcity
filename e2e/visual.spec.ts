@@ -1,0 +1,44 @@
+import { test, expect } from './fixtures';
+
+// Representative screenshots (1440×900), attached to the report. Each waits for an explicit state from the game,
+// not a fixed delay. Pixels are not compared against a baseline (SwiftShader output differs between machines);
+// the checks are on the rendered state and on day vs. night actually looking different.
+
+test('白天、夜晚、雨、雪的代表性截图', async ({ page, game }, info) => {
+  await game.boot();
+  test.setTimeout(240_000);
+  // The sim keeps running: weather blends in only while time passes.
+  const shot = async (name: string) => { const b = await page.screenshot(); await info.attach(name, { body: b, contentType: 'image/png' }); return b; };
+
+  await game.dc(d => { d.setWeather('clear'); d.setTime(.5); });
+  await expect.poll(() => game.dc(d => d.night)).toBeLessThan(.05);
+  const day = await shot('day');
+
+  await game.dc(d => d.setTime(.02));
+  await expect.poll(() => game.dc(d => d.night)).toBeGreaterThan(.9);
+  await expect.poll(() => game.dc(d => d.lit), { message: 'windows light up at night' }).toBeGreaterThan(0);
+  const night = await shot('night');
+  expect(Buffer.compare(day, night), 'night renders differently from day').not.toBe(0);
+
+  await game.dc(d => { d.setTime(.5); d.setWeather('rain'); });
+  await expect.poll(() => game.dc(d => d.weatherMix.rain), { timeout: 90_000 }).toBeGreaterThan(.8);
+  await shot('rain');
+
+  await game.dc(d => d.setWeather('snow'));
+  await expect.poll(() => game.dc(d => d.weatherMix.snow), { timeout: 90_000 }).toBeGreaterThan(.8);
+  await expect(page.locator('#clock')).toContainText('雪');
+  await shot('snow');
+});
+
+test('高密度测试城：载入后正常渲染并截图', async ({ page, game }, info) => {
+  test.setTimeout(180_000);
+  await game.boot({ query: '?debug' });
+  await expect(page.locator('#debug-panel')).toBeVisible();
+  await page.click('#stress');
+  await expect.poll(() => game.dc(d => d.buildings), { timeout: 60_000 }).toBeGreaterThan(2000);
+  await expect.poll(() => game.dc(d => d.chunks.pending), { timeout: 60_000 }).toBe(false);
+  const s = await game.dc(d => ({ visible: d.visible, stress: d.stress }));
+  expect(s.stress).toBe(true);
+  expect(s.visible, 'buildings are drawn').toBeGreaterThan(0);
+  await info.attach('dense', { body: await page.screenshot(), contentType: 'image/png' });
+});

@@ -335,6 +335,16 @@ dialog p{color:var(--muted)}
   .hud .date,.hud .clock{display:none}
   #guide{width:220px}
 }
+/* 矮窗口（如 960×600 的最小桌面窗口）：侧栏收紧，整条留在底栏上方、不伸出窗口（#11 浏览器回归发现） */
+@media(max-height:720px) and (min-width:761px){
+  .info-btn{padding:4px 4px 3px;gap:1px}
+  .info-rail .info-icon{width:28px;height:22px;margin-bottom:1px}
+  .info-rail .info-icon svg{width:16px;height:16px}
+  .layer-btn{padding:2px 4px}
+  .layer-btn .info-icon{width:24px;height:19px}
+  .layer-btn .info-icon svg{width:14px;height:14px}
+  .rail-sep{margin:3px 6px}
+}
 @media(max-width:760px){
   :root{--edge:10px;--top:78px}
   .topbar{top:12px}
@@ -364,7 +374,8 @@ dialog p{color:var(--muted)}
   .tool-group{gap:2px}
   .tool:last-child{margin-left:2px}
   #toast{max-width:60vw}
-  #guide{top:auto;bottom:210px;right:var(--edge);width:auto;padding:calc(var(--sp-3) + 10px) 14px var(--sp-3)}
+  /* 窄屏的底栏上方会弹出密度 / 公共设施选项，引导卡放在顶部侧栏右边，避免被选项面板盖住（#11 浏览器回归发现） */
+  #guide{top:var(--top);bottom:auto;left:calc(var(--edge) + 60px);right:var(--edge);width:auto;padding:calc(var(--sp-3) + 10px) 14px var(--sp-3)}
   #banner{top:70px;padding:24px 22px 14px}
   #debug-panel{bottom:146px;width:calc(100vw - 20px)}
   #building-card{right:var(--edge);width:auto;top:auto;bottom:210px;max-height:36vh}

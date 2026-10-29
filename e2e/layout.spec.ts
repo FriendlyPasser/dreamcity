@@ -1,0 +1,91 @@
+import { test, expect, expectClickable, inside, overlaps, viewport, boxOf } from './fixtures';
+
+// @layout: runs at 1440×900, 1280×800, the 960×600 minimum desktop window and a 390px web viewport.
+
+test('主界面：关键控件都在视口内、可点击且互不重叠 @layout', async ({ page, game }) => {
+  await game.boot();
+  await expectClickable(page, ['[data-speed]', '#btn-settings', '#hide-ui', '.info-rail .info-btn', '[data-tool]', '#hud-money', '.demand-box', '.city-box']);
+  const boxes = await boxOf(page, ['.topbar', '.info-rail', '.toolbar', '.tool-context', '#hud-money', '.demand-box', '.city-box']);
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++)
+    expect(overlaps(boxes[i], boxes[j]), `${boxes[i].s} × ${boxes[j].s}`).toBe(false);
+});
+
+test('抽屉：财政与设置在视口内、不挡底部工具，Esc 与点外部可关闭 @layout', async ({ page, game }) => {
+  await game.boot();
+  const vp = viewport(page);
+  for (const [btn, drawer] of [['#hud-money', '#drawer-finance'], ['#btn-settings', '#drawer-settings']]) {
+    await page.click(btn);
+    const d = page.locator(drawer);
+    await expect(d).toBeVisible();
+    const [box] = await boxOf(page, [drawer]);
+    expect(inside(box, vp), `${drawer} inside ${JSON.stringify(box)}`).toBe(true);
+    expect(await d.evaluate(e => e.scrollWidth <= e.clientWidth + 1), `${drawer} has no sideways overflow`).toBe(true);
+    await expectClickable(page, ['[data-tool]', `${drawer} [data-close-drawer]`], `${drawer} open`);
+    await page.keyboard.press('Escape');
+    await expect(d).toBeHidden();
+  }
+  await page.click('#btn-settings'); await expect(page.locator('#drawer-settings')).toBeVisible();
+  await page.mouse.click(vp.width / 2, Math.min(vp.height / 2, 300)); // the map
+  await expect(page.locator('#drawer-settings')).toBeHidden();
+});
+
+test('工具选项：住宅密度与公共设施选项完整可见，工具仍可点 @layout', async ({ page, game }) => {
+  await game.boot();
+  await game.tool('zoneR');
+  await expect(page.locator('#densities')).toBeVisible();
+  await expectClickable(page, ['[data-density]', '[data-tool]'], 'density options');
+  await page.locator('[data-density]').nth(2).click();
+  await expect(page.locator('[data-density]').nth(2)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#tool-hint')).not.toBeEmpty();
+  await game.tool('service');
+  await expect(page.locator('#densities')).toBeHidden();
+  await expect(page.locator('#services')).toBeVisible();
+  await expectClickable(page, ['[data-service]', '[data-tool]'], 'service options');
+});
+
+test('需求浮层：悬停每一项需求都在视口内显示说明 @layout', async ({ page, game }) => {
+  await game.boot();
+  const vp = viewport(page);
+  for (const z of [1, 2, 3]) {
+    await page.locator(`.bar[data-z="${z}"]`).hover();
+    const tip = page.locator('#demand-tip');
+    await expect(tip).toBeVisible();
+    await expect(tip).not.toBeEmpty();
+    const [box] = await boxOf(page, ['#demand-tip']);
+    expect(inside(box, vp), `demand tip ${z} inside the viewport ${JSON.stringify(box)}`).toBe(true);
+  }
+});
+
+test('建筑卡：点击建筑弹出，不挡工具栏，Esc 关闭 @layout', async ({ page, game }) => {
+  await game.boot();
+  const b = await game.dc(d => d.list().find((b: any) => b.kind === 'home' || b.kind === 'cottage'));
+  expect(b, 'the demo district has a home').toBeTruthy();
+  await game.look(b.x + b.w / 2, b.y + b.d / 2, 1.2);
+  const vp = viewport(page);
+  await page.mouse.click(vp.width / 2, vp.height / 2);
+  const card = page.locator('#building-card');
+  await expect(card).toBeVisible();
+  await expect(page.locator('#card-body')).toContainText(/入住|居民|满意/);
+  const [box] = await boxOf(page, ['#building-card']);
+  expect(inside(box, vp), 'card inside the viewport').toBe(true);
+  await expectClickable(page, ['[data-tool]', '#hud-money', '[data-speed]', '#card-close'], 'with the building card open');
+  await page.keyboard.press('Escape');
+  await expect(card).toBeHidden();
+});
+
+test('新手引导：引导卡不挡工具栏和信息栏，打开设施选项后仍可见 @layout', async ({ page, game }) => {
+  await game.boot({ welcome: true });
+  await expect(page.locator('#welcome')).toBeVisible();
+  await page.click('#start-guided');
+  const guide = page.locator('#guide');
+  await expect(guide).toBeVisible();
+  await expect(page.locator('#guide-title')).not.toBeEmpty();
+  const vp = viewport(page);
+  for (const step of ['initial', 'service options open']) {
+    if (step !== 'initial') { await game.tool('service'); await expect(page.locator('#services')).toBeVisible(); }
+    const [g, ...others] = await boxOf(page, ['#guide', '.toolbar', '.info-rail', '#hud-money', '.tool-context']);
+    expect(inside(g, vp), `guide inside the viewport (${step})`).toBe(true);
+    for (const o of others) expect(overlaps(g, o), `guide × ${o.s} (${step})`).toBe(false);
+    await expectClickable(page, ['[data-tool]', '#guide-skip'], step);
+  }
+});
