@@ -1,5 +1,6 @@
-import { Graphics, type Application, type Texture } from 'pixi.js';
+import { Graphics, Rectangle, type Application, type Texture } from 'pixi.js';
 import { iso, palette, seeded, isService, type Building, type Point, type ServiceKind } from './core';
+import type { Season } from './seasons';
 // Style tokens follow the reference: dark navy ink, three-tone faces (top lightest, left base, right darkest).
 export const INK=0x2f3150, LINE=2;
 export const FLOOR=20, BASE=6;
@@ -18,33 +19,60 @@ function block(g:Graphics,x:number,y:number,w:number,d:number,z:number,h:number,
 const wallQuad=(side:'L'|'R',x:number,y:number,u0:number,u1:number,z0:number,z1:number)=>side==='L'
  ?[iso(x+u0,y,z1),iso(x+u1,y,z1),iso(x+u1,y,z0),iso(x+u0,y,z0)]
  :[iso(x,y+u0,z1),iso(x,y+u1,z1),iso(x,y+u1,z0),iso(x,y+u0,z0)];
+// Side layers filled while drawing one building: lit windows for night, and two bunting frames that flutter.
+let glow:Graphics|null=null,flags:Graphics[]|null=null;
+const LIT=0xffd98a;
+function light(pts:Point[]){if(!glow)return;const c=pts.reduce((a,p)=>({x:a.x+p.x/pts.length,y:a.y+p.y/pts.length}),{x:0,y:0});
+ glow.poly(pts.flatMap(p=>[c.x+(p.x-c.x)*1.6,c.y+(p.y-c.y)*1.6])).fill({color:0xffe7a3,alpha:.28});polygon(glow,pts,LIT,1.2);}
 const STRIPES:[number,number][]=[[0xe8707c,0xfdf6ec],[0x5d7ad6,0xfdf6ec],[0x4fae8a,0xfdf6ec],[0xf0b545,0xfdf6ec]];
 const FLAGS=[0xe8707c,0x5d7ad6,0xf0b545,0x4fae8a,0xfdf6ec];
-function awning(g:Graphics,side:'L'|'R',x:number,y:number,u0:number,u1:number,z:number,pair:[number,number]){
+// Awning styles: 0 striped with scallops, 1 solid with polka dots, 2 striped with a flat valance.
+function awning(g:Graphics,side:'L'|'R',x:number,y:number,u0:number,u1:number,z:number,pair:[number,number],style=0){
  const n=Math.max(4,Math.round((u1-u0)*5)),out=.32,step=(u1-u0)/n;
- for(let i=0;i<n;i++){const a=u0+i*step,e=a+step,col=pair[i%2];
+ for(let i=0;i<n;i++){const a=u0+i*step,e=a+step,col=style===1?pair[0]:pair[i%2];
   const pts=side==='L'?[iso(x+a,y,z+9),iso(x+e,y,z+9),iso(x+e,y+out,z),iso(x+a,y+out,z)]:[iso(x,y+a,z+9),iso(x,y+e,z+9),iso(x+out,y+e,z),iso(x+out,y+a,z)];
   polygon(g,pts,col,false);}
  const o=side==='L'?[iso(x+u0,y,z+9),iso(x+u1,y,z+9),iso(x+u1,y+out,z),iso(x+u0,y+out,z)]:[iso(x,y+u0,z+9),iso(x,y+u1,z+9),iso(x+out,y+u1,z),iso(x+out,y+u0,z)];
  g.poly(o.flatMap(p=>[p.x,p.y])).stroke({color:INK,width:1.6,join:'round'});
+ if(style===1){for(let i=0;i<n;i++)for(const [t,k] of [[.3,.35],[.75,.7]]){const p=side==='L'?iso(x+u0+(i+t)*step,y+out*k,z+9*(1-k)):iso(x+out*k,y+u0+(i+t)*step,z+9*(1-k));g.circle(p.x,p.y,1.3).fill(0xfdf6ec);}return;}
+ if(style===2){polygon(g,side==='L'?[iso(x+u0,y+out,z),iso(x+u1,y+out,z),iso(x+u1,y+out,z-4),iso(x+u0,y+out,z-4)]:[iso(x+out,y+u0,z),iso(x+out,y+u1,z),iso(x+out,y+u1,z-4),iso(x+out,y+u0,z-4)],pair[0],1.2);return;}
  // Scalloped valance.
  for(let i=0;i<n;i++){const p=side==='L'?iso(x+u0+(i+.5)*step,y+out,z):iso(x+out,y+u0+(i+.5)*step,z);g.circle(p.x,p.y,2.2).fill(pair[i%2]).stroke({color:INK,width:1});}
 }
-function windows(g:Graphics,side:'L'|'R',x:number,y:number,len:number,floors:number,from:number,rand:()=>number){
+// Windows lit by day stay lit; about half the rest light up after dusk. Mid-rise fronts get balconies, low ones flower boxes.
+function windows(g:Graphics,side:'L'|'R',x:number,y:number,len:number,floors:number,from:number,rand:()=>number,extras=0){
  const cols=Math.max(1,Math.round(len*1.5)),ww=.26,gap=len/cols;
  for(let f=from;f<floors;f++)for(let i=0;i<cols;i++){
   const z=BASE+f*FLOOR+5,u=(i+.5)*gap-ww/2,r=rand();
   const glass=r<.16?0xffe7a3:side==='L'?0xd6e8fb:0xb9cdf0;
   polygon(g,wallQuad(side,x,y,u,u+ww,z,z+11),glass,1.4);
   if(r>=.16&&r<.5){const a=wallQuad(side,x,y,u+.05,u+.11,z+3,z+9);polygon(g,a,0xffffff,false,.75);} // glint
+  if(r<.6)light(wallQuad(side,x,y,u,u+ww,z,z+11));
   if(r>.82){const p=side==='L'?iso(x+u+ww/2,y+.05,z+2):iso(x+.05,y+u+ww/2,z+2);g.ellipse(p.x,p.y,4.5,2.6).fill(0x6dbf8b).stroke({color:INK,width:1});}
   const s=wallQuad(side,x,y,u-.03,u+ww+.03,z-1.5,z);polygon(g,s,0xfdfaf2,1);
+  if(side==='L'&&extras===1&&f>0&&(i+f)%2===0)balcony(g,x+u-.05,y,ww+.1,z-2);
+  else if(side==='L'&&extras===2&&r>.55&&r<.82){polygon(g,[iso(x+u-.02,y,z),iso(x+u+ww+.02,y,z),iso(x+u+ww+.02,y+.08,z-4),iso(x+u-.02,y+.08,z-4)],0xc58a5c,1);for(let k=0;k<3;k++){const p=iso(x+u+ww*(.2+k*.3),y+.04,z+1);g.circle(p.x,p.y,1.6).fill([0xf08aa0,0xfdfaf2,0xf6c343][k]);}}
  }
 }
-export function drawBuilding(b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>){
- const g=new Graphics(),c=hex(palette[b.color]),rand=seeded(b.color*131+b.variant*17+b.floors*7+b.w*3+b.d+(b.kind==='shop'?999:0));
- if(b.kind==='tree')return drawTree(g,b.color,b.variant);
- if(b.kind==='park')return drawPark(g,b.w,b.d);
+// A slab with a railing, sticking out of the +y wall.
+function balcony(g:Graphics,x:number,y:number,len:number,z:number){
+ polygon(g,[iso(x,y,z),iso(x+len,y,z),iso(x+len,y+.16,z),iso(x,y+.16,z)],0xf3f1ee,1.2);
+ polygon(g,[iso(x,y+.16,z),iso(x+len,y+.16,z),iso(x+len,y+.16,z-2.5),iso(x,y+.16,z-2.5)],0xd9d6e6,1);
+ const a=iso(x,y+.16,z+7),e=iso(x+len,y+.16,z+7);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:1.1});
+ for(let k=0;k<=4;k++){const p=iso(x+len*k/4,y+.16,z),q=iso(x+len*k/4,y+.16,z+7);g.moveTo(p.x,p.y).lineTo(q.x,q.y).stroke({color:INK,width:.8});}
+}
+export type BuildingArt={g:Graphics;glow:Graphics;flags:Graphics[]};
+export function drawBuilding(b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>,season:Season='autumn'):BuildingArt{
+ const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()]};
+ glow=out.glow;flags=out.flags;
+ try{drawInto(out.g,b,season);}finally{glow=null;flags=null;}
+ return out;
+}
+const ROOFS=[0xd9806f,0x7f8fc9,0x6fae9c];
+function drawInto(g:Graphics,b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>,season:Season){
+ const c=hex(palette[b.color]),rand=seeded(b.color*131+b.variant*17+b.floors*7+b.w*3+b.d+(b.kind==='shop'?999:0));
+ if(b.kind==='tree')return drawTree(g,b.color,b.variant,season);
+ if(b.kind==='park')return drawPark(g,b.w,b.d,season);
  const x0=.08,y0=.08,w=b.w-.16,d=b.d-.16,h=heightOf(b),xr=x0+w,yl=y0+d;
  // Cast shadow toward +x (light from upper left), then a soft contact shadow.
  const s=Math.min(1.1,h/70);
@@ -53,38 +81,91 @@ export function drawBuilding(b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'va
  block(g,x0,y0,w,d,0,h,c);
  if(b.kind==='factory')return drawFactory(g,x0,y0,w,d,h,c,rand);
  if(isService(b.kind))return drawService(g,b.kind,b.floors,x0,y0,w,d,h,c,rand);
- const shopFront=b.kind==='shop'||b.variant===1;
- windows(g,'L',x0,yl,w,b.floors,shopFront?1:0,rand);
- windows(g,'R',xr,y0,d,b.floors,0,rand);
+ // Looks by height: cottages (1–2 floors) get flower boxes and sometimes a pitched roof, mid-rise (3) balconies, towers (4–5) rooftop machinery.
+ const shopFront=b.kind==='shop'||b.variant===1,corner=b.kind==='shop'&&b.variant===2&&d>.7;
+ const gable=b.kind==='home'&&b.floors<=2&&b.variant===2,extras=b.floors>=3?1:2;
+ windows(g,'L',x0,yl,w,b.floors,shopFront?1:0,rand,extras);
+ windows(g,'R',xr,y0,d,b.floors,corner?1:0,rand);
+ const awn=(b.color+b.variant+b.w)%3,stripes=STRIPES[(b.color+b.variant)%STRIPES.length];
  // Ground floor: storefront band + awning, or a simple door.
  if(shopFront){
   const top=b.kind==='shop'?FLOOR+BASE-2:FLOOR+2;
-  polygon(g,wallQuad('L',x0,yl,.12,w-.12,0,top-6),0x3d4068,1.6);
-  for(let i=0,n=Math.round(w*2);i<n;i++){const u=.2+i*(w-.4)/n;polygon(g,wallQuad('L',x0,yl,u,u+(w-.4)/n-.08,2,top-9),i%3===1?0xfbe3a6:0xa9c4ef,1);}
-  awning(g,'L',x0,yl,.08,w-.08,top-6,STRIPES[(b.color+b.variant)%STRIPES.length]);
+  storefront(g,'L',x0,yl,w,top);
+  awning(g,'L',x0,yl,.08,w-.08,top-6,stripes,awn);
   const sign=mix(c,0xe8707c,.55);polygon(g,wallQuad('L',x0,yl,w*.25,w*.75,top-2,top+5),sign,1.4);
+  for(let i=0;i<3;i++){const a=iso(x0+w*(.32+i*.13),yl,top+1.5),e=iso(x0+w*(.32+i*.13)+w*.08,yl,top+1.5);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0xfdfaf2,width:1.4});}
+  if(corner){storefront(g,'R',xr,y0,d,top);awning(g,'R',xr,y0,.08,d-.08,top-6,stripes,(awn+1)%3);}
+  light(wallQuad('L',x0,yl,w*.25,w*.75,top-2,top+5));
  }else{
   const u=w*.62;polygon(g,wallQuad('L',x0,yl,u,u+.28,0,15),0x4a4f7a,1.6);
   polygon(g,wallQuad('L',x0,yl,u-.06,u+.34,15,17),0xfdfaf2,1.2);
+  const p=iso(x0+u+.36,yl+.02,13);g.circle(p.x,p.y,1.8).fill(0xfdfaf2).stroke({color:INK,width:.8});glow?.circle(p.x,p.y,4).fill({color:LIT,alpha:.55});
  }
+ if(gable)return pitchedRoof(g,x0,y0,w,d,h,c,b.color,rand);
  // Roof: inner parapet line, then props.
  const ins=.1,R=(px:number,py:number)=>iso(px,py,h);
  g.poly([R(x0+ins,y0+ins),R(xr-ins,y0+ins),R(xr-ins,yl-ins),R(x0+ins,yl-ins)].flatMap(p=>[p.x,p.y])).stroke({color:INK,width:1,alpha:.35});
- const style=(b.variant+b.color)%3;
+ const style=(b.variant+b.color+b.floors)%4,tower=b.floors>=4;
  block(g,x0+.25,y0+.25,.42,.36,h,11,0xf6f5f8,1.6); // AC unit
  const fan=iso(x0+.46,y0+.61,h+5);g.circle(fan.x,fan.y,2.2).stroke({color:INK,width:1});
  if(style===0){for(let i=0;i<5;i++){const p=iso(x0+.6+rand()*(w-.9),y0+.5+rand()*(d-.75),h);g.ellipse(p.x,p.y,4.2,2.6).fill(i%2?0x58b88a:0xf08aa0).stroke({color:INK,width:1.2});}}
- else if(style===1&&b.w>1)block(g,xr-.6,y0+.22,.36,.32,h,8,0xdfe3ee,1.6);
+ else if(style===1&&w>.9)solar(g,x0+.25,y0+d*.55,Math.min(w-.4,1.2),h);
+ else if(style===2&&w>.9&&d>.9)waterTank(g,xr-.45,y0+.45,h);
+ else if(style===3&&w>.9&&d>.9)pergola(g,xr-.75,yl-.7,.55,.5,h);
  else{const p=iso(xr-.45,y0+.45,h);g.ellipse(p.x,p.y+1,7,4).fill(0x7cc3a4).stroke({color:INK,width:1.2});g.ellipse(p.x,p.y-3,7,4).fill(0x9bd6bb).stroke({color:INK,width:1.2});}
- // Bunting strung along the front roof edge.
- if(b.variant!==1||b.kind==='tower'){
-  const a=iso(x0+.05,yl,h+7),e=iso(xr-.05,yl,h+7),n=Math.round(w*4);
-  g.moveTo(a.x,a.y).quadraticCurveTo((a.x+e.x)/2,(a.y+e.y)/2+6,e.x,e.y).stroke({color:INK,width:1});
-  for(let i=1;i<n;i++){const t=i/n,px=a.x+(e.x-a.x)*t,py=a.y+(e.y-a.y)*t+12*t*(1-t);
-   g.poly([px-2.5,py-1,px+2.5,py+1.5,px,py+7]).fill(FLAGS[(i+b.color)%FLAGS.length]).stroke({color:INK,width:.8});}
-  g.moveTo(a.x,a.y).lineTo(a.x,a.y+7).moveTo(e.x,e.y).lineTo(e.x,e.y+7).stroke({color:INK,width:1.2});
+ if(tower){
+  // Antenna with a beacon; the beacon glows at night.
+  const a=iso(x0+.2,yl-.25,h),e=iso(x0+.2,yl-.25,h+26);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:1.4});
+  g.moveTo(e.x-4,e.y+6).lineTo(e.x+4,e.y+6).stroke({color:INK,width:1});g.circle(e.x,e.y,1.8).fill(RED);glow?.circle(e.x,e.y,4).fill({color:RED,alpha:.7});
+  if(b.variant===0){const q=iso(xr-.3,yl-.3,h+6);g.moveTo(q.x,q.y+6).lineTo(q.x,q.y).stroke({color:INK,width:1.2});g.ellipse(q.x,q.y-2,5,3.5).fill(0xf3f1ee).stroke({color:INK,width:1});}
  }
- return g;
+ // Bunting strung along the front roof edge, in two frames so it can flutter.
+ if(b.variant!==1||tower)bunting(x0,xr,yl,h,w,b.color);
+}
+function storefront(g:Graphics,side:'L'|'R',x:number,y:number,len:number,top:number){
+ polygon(g,wallQuad(side,x,y,.12,len-.12,0,top-6),0x3d4068,1.6);
+ for(let i=0,n=Math.round(len*2);i<n;i++){const u=.2+i*(len-.4)/n,q=wallQuad(side,x,y,u,u+(len-.4)/n-.08,2,top-9);polygon(g,q,i%3===1?0xfbe3a6:side==='L'?0xa9c4ef:0x93afe0,1);light(q);}
+}
+function bunting(x0:number,xr:number,yl:number,h:number,w:number,color:number){
+ if(!flags)return;
+ flags.forEach((g,k)=>{
+  const a=iso(x0+.05,yl,h+7),e=iso(xr-.05,yl,h+7),n=Math.round(w*4),sag=6+k*1.5;
+  g.moveTo(a.x,a.y).quadraticCurveTo((a.x+e.x)/2,(a.y+e.y)/2+sag,e.x,e.y).stroke({color:INK,width:1});
+  for(let i=1;i<n;i++){const t=i/n,px=a.x+(e.x-a.x)*t,py=a.y+(e.y-a.y)*t+sag*2*t*(1-t),sw=((i+k)%2?1.6:-1.6)*(k?1:.4);
+   g.poly([px-2.5,py-1,px+2.5,py+1.5,px+sw,py+7]).fill(FLAGS[(i+color)%FLAGS.length]).stroke({color:INK,width:.8});}
+  g.moveTo(a.x,a.y).lineTo(a.x,a.y+7).moveTo(e.x,e.y).lineTo(e.x,e.y+7).stroke({color:INK,width:1.2});
+ });
+}
+function solar(g:Graphics,x:number,y:number,len:number,h:number){
+ for(let i=0,n=Math.max(1,Math.round(len/.42));i<n;i++){const a=x+i*len/n,e=a+len/n-.06;
+  polygon(g,[iso(a,y,h+3),iso(e,y,h+3),iso(e,y+.34,h+9),iso(a,y+.34,h+9)],0x5f79c4,1.2);
+  const m1=iso((a+e)/2,y,h+3),m2=iso((a+e)/2,y+.34,h+9);g.moveTo(m1.x,m1.y).lineTo(m2.x,m2.y).stroke({color:0xb9cdf0,width:.8});}
+}
+function waterTank(g:Graphics,x:number,y:number,h:number){
+ const t=iso(x,y,h);
+ for(const dx of [-6,6])g.moveTo(t.x+dx,t.y).lineTo(t.x+dx*.7,t.y-10).stroke({color:INK,width:1.3});
+ g.rect(t.x-7,t.y-22,14,12).fill(0xc58a5c);g.ellipse(t.x,t.y-10,7,3).fill(0xa86f47);
+ for(const z of [14,18]){g.moveTo(t.x-7,t.y-z).lineTo(t.x+7,t.y-z).stroke({color:INK,width:.7,alpha:.6});}
+ g.moveTo(t.x-7,t.y-22).lineTo(t.x-7,t.y-10).moveTo(t.x+7,t.y-22).lineTo(t.x+7,t.y-10).stroke({color:INK,width:1.3});g.arc(t.x,t.y-10,7,0,Math.PI).stroke({color:INK,width:1.3});
+ g.poly([t.x-8,t.y-22,t.x,t.y-28,t.x+8,t.y-22]).fill(0x8c5d43).stroke({color:INK,width:1.2});
+}
+function pergola(g:Graphics,x:number,y:number,w:number,d:number,h:number){
+ for(const [px,py] of [[x,y],[x+w,y],[x,y+d],[x+w,y+d]]){const a=iso(px,py,h),e=iso(px,py,h+13);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0x8c5d43,width:1.6});}
+ for(let i=0;i<=3;i++){const a=iso(x,y+d*i/3,h+13),e=iso(x+w,y+d*i/3,h+13);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0x8c5d43,width:1.4});}
+ const a=iso(x,y+d,h+12),e=iso(x+w,y+d,h+12);g.moveTo(a.x,a.y).quadraticCurveTo((a.x+e.x)/2,(a.y+e.y)/2+4,e.x,e.y).stroke({color:INK,width:.7});
+ for(let k=1;k<5;k++){const t=k/5,px=a.x+(e.x-a.x)*t,py=a.y+(e.y-a.y)*t+8*t*(1-t);g.circle(px,py,1.3).fill(0xffe7a3);glow?.circle(px,py,3).fill({color:LIT,alpha:.8});}
+ const p=iso(x+w*.5,y+d*.5,h);g.roundRect(p.x-5,p.y-4,10,3,1).fill(0xfdfaf2).stroke({color:INK,width:.8});
+}
+// Gabled roof with the ridge along x: the +y slope faces the viewer, the gable end shows on the +x wall.
+function pitchedRoof(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,c:number,color:number,rand:()=>number){
+ const xr=x0+w,yl=y0+d,ym=y0+d/2,rise=Math.min(18,8+d*7),e=.07,roof=ROOFS[color%ROOFS.length],f=faces(roof),wall=faces(c);
+ polygon(g,[iso(x0-e,y0-e,h),iso(xr+e,y0-e,h),iso(xr+e,ym,h+rise),iso(x0-e,ym,h+rise)],f.right,1.6);
+ polygon(g,[iso(xr,y0,h),iso(xr,ym,h+rise),iso(xr,yl,h)],wall.right,1.6);
+ const v=iso(xr,ym,h+rise*.45);g.circle(v.x,v.y,2.6).fill(0xd6e8fb).stroke({color:INK,width:1});
+ const cx=x0+w*(.25+rand()*.4);block(g,cx,y0+.15,.2,.18,h+rise*.4,rise*.6+6,mix(c,0x8c5d43,.4),1.3);
+ polygon(g,[iso(x0-e,ym,h+rise),iso(xr+e,ym,h+rise),iso(xr+e,yl+e,h),iso(x0-e,yl+e,h)],f.top,1.6);
+ for(let k=1;k<4;k++){const t=k/4,a=iso(x0-e,ym+(yl+e-ym)*t,h+rise*(1-t)),z=iso(xr+e,ym+(yl+e-ym)*t,h+rise*(1-t));g.moveTo(a.x,a.y).lineTo(z.x,z.y).stroke({color:f.left,width:1.2});}
+ const r1=iso(x0-e,ym,h+rise),r2=iso(xr+e,ym,h+rise);g.moveTo(r1.x,r1.y).lineTo(r2.x,r2.y).stroke({color:INK,width:2});
 }
 const RED=0xe8707c,BLUE=0x5d7ad6,GOLD=0xf6c343;
 function cross(g:Graphics,cx:number,cy:number,r:number,color:number){g.poly([cx-r*.35,cy-r,cx+r*.35,cy-r,cx+r*.35,cy-r*.35,cx+r,cy-r*.35,cx+r,cy+r*.35,cx+r*.35,cy+r*.35,cx+r*.35,cy+r,cx-r*.35,cy+r,cx-r*.35,cy+r*.35,cx-r,cy+r*.35,cx-r,cy-r*.35,cx-r*.35,cy-r*.35]).fill(color).stroke({color:INK,width:1.2});}
@@ -129,8 +210,8 @@ function drawService(g:Graphics,kind:ServiceKind,floors:number,x0:number,y0:numb
  }
  return g;
 }
-function drawPark(g:Graphics,w:number,d:number){
- const m=.06;polygon(g,[iso(m,m),iso(w-m,m),iso(w-m,d-m),iso(m,d-m)],0xa6dcae,1.6);
+function drawPark(g:Graphics,w:number,d:number,season:Season){
+ const m=.06;polygon(g,[iso(m,m),iso(w-m,m),iso(w-m,d-m),iso(m,d-m)],season==='winter'?0xe6efe6:0xa6dcae,1.6);
  // Sandy footpaths crossing at a fountain.
  polygon(g,[iso(w/2-.12,m),iso(w/2+.12,m),iso(w/2+.12,d-m),iso(w/2-.12,d-m)],0xf1dfba,false);
  polygon(g,[iso(m,d/2-.12),iso(w-m,d/2-.12),iso(w-m,d/2+.12),iso(m,d/2+.12)],0xf1dfba,false);
@@ -138,10 +219,13 @@ function drawPark(g:Graphics,w:number,d:number){
  // Bench, flowers, then trees back to front.
  const bnc=iso(w*.72,d*.22);g.roundRect(bnc.x-7,bnc.y-5,14,4,1.5).fill(0xc58a5c).stroke({color:INK,width:1});
  const q=seeded(w*13+d);for(let i=0;i<10;i++){const p=iso(m+.1+q()*(w*.35),d*.62+q()*(d*.3));g.circle(p.x,p.y,1.6).fill([0xf08aa0,0xf6c343,0xfdfaf2][i%3]);}
- for(const [tx,ty,col] of [[.38,.38,0x6cc497],[w-.38,.42,0xf6c343],[.42,d-.38,0xf6c343],[w-.4,d-.4,0x6cc497]] as const){
-  const p=iso(tx,ty),fc=faces(col);g.ellipse(p.x+5,p.y+2,10,4).fill({color:0x55508c,alpha:.14});
+ for(const [tx,ty,kind] of [[.38,.38,1],[w-.38,.42,3],[.42,d-.38,3],[w-.4,d-.4,1]] as const){
+  const p=iso(tx,ty),col=crownOf(kind,season);g.ellipse(p.x+5,p.y+2,10,4).fill({color:0x55508c,alpha:.14});
   g.roundRect(p.x-2.5,p.y-12,5,14,2).fill(0x8c5d43).stroke({color:INK,width:1.4});
-  g.ellipse(p.x,p.y-20,12,11).fill(fc.right);g.ellipse(p.x-2,p.y-22,9.5,8.5).fill(col);g.ellipse(p.x,p.y-20,12,11).stroke({color:INK,width:1.8});
+  if(col<0){bare(g,p.x,p.y-10,.7);continue;}
+  const fc=faces(col);g.ellipse(p.x,p.y-20,12,11).fill(fc.right);g.ellipse(p.x-2,p.y-22,9.5,8.5).fill(col);
+  if(season==='winter')g.ellipse(p.x-1,p.y-26,9,5).fill(0xfdfcf8);
+  g.ellipse(p.x,p.y-20,12,11).stroke({color:INK,width:1.8});
   g.ellipse(p.x-5,p.y-25,2.8,2).fill({color:0xffffff,alpha:.6});
  }
  return g;
@@ -152,7 +236,7 @@ function drawFactory(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,c
  const u=w*.15,dw=Math.min(.8,w*.5);
  polygon(g,wallQuad('L',x0,yl,u,u+dw,0,17),0xd3d5e2,1.6);
  for(let z=3;z<17;z+=3.5){const a=iso(x0+u,yl,z),e=iso(x0+u+dw,yl,z);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:.7,alpha:.6});}
- const band=(side:'L'|'R',x:number,y:number,len:number)=>{for(let i=0,n=Math.max(1,Math.round(len*2.2));i<n;i++){const a=.12+i*(len-.24)/n;polygon(g,wallQuad(side,x,y,a,a+(len-.24)/n-.06,h-11,h-5),rand()<.2?0xffe7a3:0xc9daf5,1.2);}};
+ const band=(side:'L'|'R',x:number,y:number,len:number)=>{for(let i=0,n=Math.max(1,Math.round(len*2.2));i<n;i++){const a=.12+i*(len-.24)/n;const q=wallQuad(side,x,y,a,a+(len-.24)/n-.06,h-11,h-5);polygon(g,q,rand()<.2?0xffe7a3:0xc9daf5,1.2);light(q);}};
  if(w>1.2)band('L',x0+u+dw,yl,w-u-dw);band('R',xr,y0,d);
  // Sawtooth roof: each shed rises along x, glazed face toward +x.
  const n=Math.max(1,Math.round(w*1.5)),step=w/n,ya=y0+.06,yb=yl-.06,rise=9;
@@ -169,25 +253,48 @@ function drawFactory(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,c
  return g;
 }
 const CROWNS=[0xf4a3b6,0x6cc497,0x86b9e8,0xf6c343,0xc3a5ec];
-function drawTree(g:Graphics,color:number,variant:number){
- const c=CROWNS[color]??CROWNS[3],ginkgo=color===3,f=faces(c),r=17+variant*1.5;
+// Seasonal crowns for the two street trees: ginkgo (3) greens in spring, turns gold in autumn and is bare in winter;
+// the round tree (1) blossoms pink in spring, goes amber in autumn and keeps a snowy crown in winter. -1 means bare.
+const SEASON_CROWN:Record<number,Record<Season,number>>={
+ 3:{spring:0xc4e08a,summer:0x8fcf7e,autumn:0xf6c343,winter:-1},
+ 1:{spring:0xf6b9cb,summer:0x5fbb8a,autumn:0xeea25a,winter:0x6cb596},
+};
+export const crownOf=(color:number,season:Season)=>SEASON_CROWN[color]?.[season]??CROWNS[color]??CROWNS[3];
+const LITTER:Record<Season,number[]>={spring:[0xf6b9cb,0xfbd5df],summer:[],autumn:[0xeaa92e,0xf6c343],winter:[0xfdfcf8,0xeef1f7]};
+// Bare branches with a dusting of snow.
+function bare(g:Graphics,x:number,y:number,k=1){
+ for(const [dx,dy] of [[-11,-16],[-4,-24],[6,-22],[12,-13],[1,-30]]){g.moveTo(x,y).lineTo(x+dx*k,y+dy*k).stroke({color:0x8c5d43,width:2.2*k});g.moveTo(x,y).lineTo(x+dx*k,y+dy*k).stroke({color:INK,width:.6,alpha:.5});g.ellipse(x+dx*k,y+dy*k-1,2.6*k,1.4*k).fill(0xfdfcf8);}
+}
+function drawTree(g:Graphics,color:number,variant:number,season:Season){
+ const c=crownOf(color,season),ginkgo=color===3,r=17+variant*1.5,litter=LITTER[season];
  g.ellipse(8,17,19,7).fill({color:0x55508c,alpha:.15});
- if(ginkgo){g.ellipse(0,17,17,7).fill({color:0xf6c343,alpha:.6});const q=seeded(variant+5);for(let i=0;i<10;i++)g.ellipse((q()-.5)*38,17+(q()-.5)*13,1.8,1.1).fill(0xeaa92e);}
+ if(litter.length&&(ginkgo||season!=='autumn')){g.ellipse(0,17,17,7).fill({color:litter[0],alpha:season==='winter'?.9:.55});const q=seeded(variant+5);for(let i=0;i<10;i++)g.ellipse((q()-.5)*38,17+(q()-.5)*13,1.8,1.1).fill(litter[1]);}
  g.roundRect(-3,-12,6,30,2.5).fill(0x8c5d43).stroke({color:INK,width:1.8});
- const cy=-10-r*.85;
+ if(c<0){bare(g,0,-8);return g;}
+ const f=faces(c),cy=-10-r*.85;
  g.ellipse(0,cy,r,r*.92).fill(f.right);
  g.ellipse(-2.5,cy-2.5,r-3,r*.92-3).fill(c);
+ if(season==='winter')g.ellipse(-1.5,cy-r*.42,r*.78,r*.4).fill(0xfdfcf8);
  g.ellipse(0,cy,r,r*.92).stroke({color:INK,width:LINE});
  g.ellipse(-r*.4,cy-r*.42,r*.24,r*.17).fill({color:0xffffff,alpha:.6});
- if(ginkgo)for(const [px,py] of [[5,cy+4],[-6,cy+6],[8,cy-5],[-1,cy+10]])g.circle(px,py,1.5).fill(f.right);
+ if(ginkgo||season==='spring'||season==='autumn')for(const [px,py] of [[5,cy+4],[-6,cy+6],[8,cy-5],[-1,cy+10]])g.circle(px,py,1.5).fill(season==='spring'&&!ginkgo?0xfdfaf2:f.right);
  return g;
 }
+type Tex={texture:Texture;x:number;y:number};
+// Season only changes trees and parks, so other buildings share one texture all year.
+export const artKey=(b:Pick<Building,'kind'|'w'|'d'|'floors'|'color'|'variant'>,season:Season)=>[b.kind,b.w,b.d,b.floors,b.color,b.variant,b.kind==='tree'||b.kind==='park'?season:''].join('/');
+// Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.
 export class ArtCache {
- private cache=new Map<string,{texture:Texture;x:number;y:number}>();
+ private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null}>();
+ private textures=0;
  constructor(private app:Application){}
- get(b:Building){
-  const key=[b.kind,b.w,b.d,b.floors,b.color,b.variant].join('/');let v=this.cache.get(key);
-  if(!v){const g=drawBuilding(b),bounds=g.getLocalBounds();v={texture:this.app.renderer.generateTexture({target:g,resolution:2,antialias:true}),x:bounds.x,y:bounds.y};g.destroy();this.cache.set(key,v);}return v;
+ private bake(g:Graphics):Tex|null{const b=g.getLocalBounds();if(!b.width){g.destroy();return null;}const t={texture:this.app.renderer.generateTexture({target:g,frame:new Rectangle(b.x,b.y,b.width,b.height),resolution:2,antialias:true}),x:b.x,y:b.y};g.destroy();this.textures++;return t;}
+ get(b:Building,season:Season){
+  const key=artKey(b,season);let v=this.cache.get(key);
+  if(!v){const art=drawBuilding(b,season),main=this.bake(art.g)!,f=art.flags.map(g=>this.bake(g));
+   v={...main,flags:f[0]&&f[1]?[f[0],f[1]]:null,glow:art.glow,lit:null};this.cache.set(key,v);}
+  return v;
  }
- get size(){return this.cache.size;}
+ lit(b:Building,season:Season){const v=this.get(b,season);if(v.glow){v.lit=this.bake(v.glow);v.glow=null;}return v.lit;}
+ get size(){return this.textures;}
 }

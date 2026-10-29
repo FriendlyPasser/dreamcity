@@ -77,7 +77,7 @@ export class Vehicles {
    const x = ax+.5+dx*f-dy*off, y = ay+.5+dy*f+dx*off;
    return { m, x, y, alongX: dx!==0 };
   }).sort((p, q) => p.x+p.y-(q.x+q.y));
-  for (const p of placed) p.m.walker ? walker(g, p.x, p.y, p.m.color) : car(g, p.x, p.y, p.alongX, p.m.color);
+  for (const p of placed) p.m.walker ? walker(g, p.x, p.y, p.m.color, p.m.pos) : car(g, p.x, p.y, p.alongX, p.m.color);
  }
 }
 function car(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {
@@ -93,10 +93,12 @@ function car(g: Graphics, cx: number, cy: number, alongX: boolean, color: number
  const ix = alongX ? hx*.55 : hx*.8, iy = alongX ? hy*.8 : hy*.55;
  box(cx-ix, cy-iy, cx+ix, cy+iy, 6, 10, { top: f.top, left: 0xcfe3f7, right: 0xb4c8ee });
 }
-function walker(g: Graphics, x: number, y: number, shirt: number) {
- const p = iso(x, y);
+// Legs swing with distance walked; the body bobs a little at each step.
+function walker(g: Graphics, x: number, y: number, shirt: number, walked: number) {
+ const p = iso(x, y), swing = Math.sin(walked*22)*1.6;
  g.ellipse(p.x+1.5, p.y, 3, 1.3).fill({ color: 0x55508c, alpha: .18 });
- g.roundRect(p.x-1.8, p.y-7, 3.6, 7, 1.2).fill(0x3d4068);
+ g.roundRect(p.x-1.6+swing*.5, p.y-7, 1.6, 7, .8).fill(0x3d4068); g.roundRect(p.x-swing*.5, p.y-7, 1.6, 7, .8).fill(0x3d4068);
+ p.y -= Math.abs(swing)*.3;
  g.roundRect(p.x-2.3, p.y-12.5, 4.6, 6.5, 1.6).fill(shirt).stroke({ color: INK, width: .8 });
  g.circle(p.x, p.y-15, 2.4).fill(0xf6d2b8).stroke({ color: INK, width: .8 });
 }

@@ -1,5 +1,6 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
 import { computeTraffic, roadAccess, type Traffic } from './traffic';
+import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
 import { City, ZONE_OF, SERVICE_KINDS, isService, type Building, type Kind, type Zone, type ServiceKind } from './core';
 export type Demand = { r: number; c: number; i: number };
 export type Taxes = { r: number; c: number; i: number };
@@ -7,6 +8,8 @@ export type Ledger = { tax: number; roads: number; services: number; trees: numb
 export type SimState = {
  day: number; money: number; rng: number; demand: Demand; pop: number; jobs: number; lastIncome: number; lastUpkeep: number;
  taxes: Taxes; budget: number; happiness: number; ledger: Ledger; commute: number;
+ // milestone: index into MILESTONES; tutorial: current tutorial step, -1 when off.
+ milestone: number; tutorial: number;
 };
 export const ROAD_COST = 20, TREE_COST = 30, START_MONEY = 20000, ROAD_REACH = 3, BASE_TAX = 9;
 export const MAX_FLOORS: Record<Zone, number> = { 0: 0, 1: 5, 2: 3, 3: 2 };
@@ -20,10 +23,10 @@ export const SERVICES: Record<ServiceKind, { label: string; cost: number; upkeep
 };
 export const newState = (seed = 1): SimState => ({
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
- taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0 }, commute: 0,
+ taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0 }, commute: 0, milestone: 0, tutorial: -1,
 });
-// Older saves predate taxes, budget and the ledger.
-export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), ...s, taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger } });
+// Older saves predate taxes, budget and the ledger (M2) and milestones (M4); they keep the milestones their population already earned.
+export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), ...s, taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger } });
 export function rand(s: SimState) { s.rng = Math.imul(1664525, s.rng)+1013904223|0; return (s.rng>>>0)/4294967296; }
 const clamp = (v: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
 const occ = (b: Building) => b.occ ?? 1;
@@ -142,11 +145,11 @@ function targetOcc(b: Building, a: Analysis, s: SimState) {
  const tax = z===2 ? s.taxes.c : s.taxes.i;
  return clamp(.55+v*.6-(tax-BASE_TAX)*.03-(z===2 ? a.pollution[idx]*.4 : 0), 0, 1);
 }
-export type StepResult = { grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; analysis: Analysis };
+export type StepResult = { grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; analysis: Analysis };
 // One simulated day.
 export function step(city: City, s: SimState): StepResult {
  const a = analyze(city, s), n = city.size;
- const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, analysis: a };
+ const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, milestones: [], analysis: a };
  // Growth: sample empty, zoned, serviced lots within reach of a road.
  const lots: number[][] = [[], [], [], []];
  for (let i = 0; i < n*n; i++) { const z = city.zones[i]; if (z && !city.cells[i] && !city.roads[i] && a.dist[i]<=ROAD_REACH && a.coverage.utility[i]>0) lots[z].push(i); }
@@ -180,7 +183,7 @@ export function step(city: City, s: SimState): StepResult {
  const alive = list.filter(b => city.buildings.has(b.id));
  for (let k = 0; k < Math.min(2, alive.length); k++) {
   const b = alive[Math.floor(rand(s)*alive.length)], z = ZONE_OF[b.kind], dem = demandOf(s.demand, z), v = a.landValue[b.y*n+b.x];
-  if (dem > .1 && occ(b) > .7 && b.floors < maxFloors(b) && v > .38+b.floors*.08 && rand(s) < .2) {
+  if (dem > .1 && occ(b) > .7 && b.floors < Math.min(maxFloors(b), floorCap(s.milestone)) && v > .38+b.floors*.08 && rand(s) < .2) {
    b.floors++; if (z===1 && b.floors>=4 && b.w*b.d>=2) b.kind = 'tower'; res.upgraded.push(b);
   }
  }
@@ -190,6 +193,7 @@ export function step(city: City, s: SimState): StepResult {
  s.happiness = weight ? mood/weight : .5;
  s.commute = a.traffic.avgCommute;
  s.demand = computeDemand(c, s.taxes, s.happiness); s.pop = c.pop; s.jobs = c.cJobs+c.iJobs;
+ res.milestones = advanceMilestone(s);
  s.day++;
  if (s.day%30===0) {
   res.monthEnd = true;
@@ -203,4 +207,4 @@ export function step(city: City, s: SimState): StepResult {
  }
  return res;
 }
-export function dateLabel(day: number) { return `第 ${Math.floor(day/360)+1} 年 ${Math.floor(day%360/30)+1} 月 ${day%30+1} 日`; }
+export { dateLabel } from './seasons';
