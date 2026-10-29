@@ -125,17 +125,22 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  };
 }
 
+/** One labelled bar for the building card; low coverage turns warm so gaps stand out. */
+function meterRow(label: string, v: number): string {
+ const t = Math.max(0, Math.min(1, v)), tone = t < .3 ? ' low' : t < .6 ? ' mid' : '';
+ return `<div class="meter-row"><span>${label}</span><span class="meter${tone}"><i style="width:${Math.round(t*100)}%"></i></span><b>${pct(v)}</b></div>`;
+}
+
 export function formatBuildingCard(r: BuildingReport): string {
  const lines: string[] = [];
- lines.push(`<div class="card-head"><b>${r.label}</b><span>${r.floors ? `${r.floors} 层` : '地景'}</span></div>`);
+ lines.push(`<div class="panel-title">${r.label}<small>${r.floors ? `${r.floors} 层` : '地景'}</small></div>`);
  if (r.zone > 0) {
   lines.push(`<div class="stat"><span>入住率</span><b>${pct(r.occ)}</b></div>`);
   lines.push(`<div class="stat"><span>满意度</span><b>${pct(r.happiness)}</b></div>`);
  }
- lines.push(`<div class="eyebrow">服务覆盖</div><div class="cov-grid">
-  <span>水电 ${pct(r.coverage.utility)}</span><span>治安 ${pct(r.coverage.police)}</span>
-  <span>消防 ${pct(r.coverage.fire)}</span><span>教育 ${pct(r.coverage.school)}</span>
-  <span>医疗 ${pct(r.coverage.clinic)}</span><span>公园 ${pct(r.coverage.park)}</span></div>`);
+ const cov = ([['水电', r.coverage.utility], ['治安', r.coverage.police], ['消防', r.coverage.fire], ['教育', r.coverage.school], ['医疗', r.coverage.clinic], ['公园', r.coverage.park]] as const)
+  .map(([n, v]) => meterRow(n, v)).join('');
+ lines.push(`<div class="eyebrow">服务覆盖</div><div class="coverage">${cov}</div>`);
  lines.push(`<div class="stat"><span>地价</span><b>${pct(r.landValue)}</b></div>`);
  lines.push(`<div class="stat"><span>污染 / 噪音</span><b>${pct(r.pollution)} / ${pct(r.noise)}</b></div>`);
  if (r.commute !== null) lines.push(`<div class="stat"><span>通勤</span><b>${isFinite(r.commute) ? `${Math.round(r.commute)} 分钟` : '无路'}</b></div>`);
