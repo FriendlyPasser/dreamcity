@@ -94,7 +94,20 @@ export function createDemo(dense=false,size=MAP_SIZE) {
  }
  // Street-side trees fill remaining small pockets.
  for(let y=lo;y<hi;y++)for(let x=lo;x<hi;x++)if(rand()<.32)city.place('tree',x,y,rand()<.35?1:3);
+ if(!dense)demoAnnex(city,o,hi);
  return city;
+}
+// East of the demo district: a strip of shops and a small workshop quarter, partly built and partly zoned, so residents
+// have jobs and the city keeps growing slowly instead of shrinking. Homes start at the occupancy their mood settles at.
+function demoAnnex(city:City,o:number,x0:number) {
+ const n=city.size,rand=seeded(43),x1=91+o,y0=54+o,y1=74+o;
+ for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(roadLine(x-o)||roadLine(y-o))city.roads[y*n+x]=1;
+ for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=y*n+x;if(!city.roads[i]&&!city.cells[i])city.zones[i]=x-o<76?2:3;}
+ for(let y=y0;y<y1-1;y+=2)for(let x=x0;x<x1-1;x+=2){
+  const z=city.zones[y*n+x];if(!z||rand()<(z===2?.4:.55))continue;
+  city.place(z===2?'shop':'factory',x,y,Math.floor(rand()*5),Math.floor(rand()*3),z===2?{w:2,d:2,floors:1+Math.floor(rand()*2)}:undefined);
+ }
+ for(const b of city.buildings.values())if(ZONE_OF[b.kind]===1)b.occ=.8;
 }
 // A fresh map: a two-lane avenue running from just west of the centre to the east edge, ready for zoning.
 export const avenueStart=(size:number)=>size/2-34;

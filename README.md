@@ -84,6 +84,7 @@ Vite + TypeScript + PixiJS v8。256×256 地块（M4 之前的 128×128 存档�
 - `tests/sim.test.ts`：L 形路径、道路形状、道路距离、生长确定性、需求、序列化往返、水电前置、沿路覆盖、服务对满意度与人口的影响、污染、税率、旧存档兼容。
 - `tests/m4.test.ts`：日历与季节、昼夜曲线、天气季节性、里程碑只进不退与奖励、旧存档里程碑、街区前限高、引导步骤。
 - `tests/m5.test.ts`：256 地图与分块尺寸、示例街区居中、旧 128 存档居中扩展、后台固定步长、后台与主线程逐日结果一致、主线程预测的操作与后台确认一致、快照可传输。
+- `tests/m6.test.ts`：示例街区开局岗位充足，半年内人口不下降。
 - 验收记录：[M0](docs/m0-validation.md) · [M1](docs/m1-validation.md) · [M2](docs/m2-validation.md) · [M3](docs/m3-validation.md) · [M4](docs/m4-validation.md) · [M5](docs/m5-validation.md)。
 
 目前按建筑前沿的 x+y 排序；适用于现有 1×1 到 2×2 的矩形建筑。新增大型、不规则或可穿行建筑时需要重新验证遮挡。
