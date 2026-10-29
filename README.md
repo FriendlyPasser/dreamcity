@@ -2,7 +2,13 @@
 
 治愈系等距城市建造。当前版本是 **M5 性能与发布**：256×256 地图，模拟在 Web Worker 里按固定步长运行，地面按 32×32 分块缓存，可用 Tauri 打包桌面版。铺路、划区、建公共设施，城市会自己长起来；居民按路网通勤，堵车看得见。城市有昼夜、四季和天气，傍晚窗户亮灯，秋天银杏变黄；人口里程碑逐步解锁设施，新城市带新手引导，音效全部由 Web Audio 程序生成。项目路线由 [Issue #1](https://github.com/FriendlyPasser/dreamcity/issues/1) 跟踪。
 
-![M5 密集测试城](docs/m5-stress.jpg)
+<p align="center"><img src="docs/readme-hero.jpg" alt="银杏街区·秋日午后" width="100%"></p>
+
+| 秋 · 白天 | 秋 · 夜晚 |
+| :---: | :---: |
+| <img src="docs/readme-day.jpg" alt="秋日白天，银杏变黄" width="100%"> | <img src="docs/readme-night.jpg" alt="夜晚，窗户亮灯" width="100%"> |
+| **冬 · 下雪** | **春 · 下雨** |
+| <img src="docs/readme-winter.jpg" alt="冬季雪天" width="100%"> | <img src="docs/readme-spring.jpg" alt="春季雨天，樱花" width="100%"> |
 
 ## 本地运行
 
