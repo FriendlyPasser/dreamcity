@@ -72,7 +72,7 @@
 
 ### 自动检查
 
-`npm test`：58 项通过（本批新增问题收集、需求说明、UI 接线；评审修复新增需求说明与 `computeDemand` 同向、浮层位置与修饰键检查）。`npm run build` 通过。
+`npm test`：57 项通过（本批新增问题收集、需求说明、UI 接线；评审修复新增需求说明与 `computeDemand` 同向、浮层位置与修饰键检查）。`npm run build` 通过。
 
 ### 截图
 
