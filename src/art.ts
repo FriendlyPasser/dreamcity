@@ -86,8 +86,9 @@ function drawInto(g:Graphics,b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'va
  if(b.kind==='factory')return drawFactory(g,x0,y0,w,d,h,c,rand);
  if(isService(b.kind))return drawService(g,b.kind,b.floors,x0,y0,w,d,h,c,rand);
  // Looks by height: cottages (1–2 floors) get flower boxes and sometimes a pitched roof, mid-rise (3) balconies, towers (4–5) rooftop machinery.
- const shopFront=b.kind==='shop'||b.variant===1,corner=b.kind==='shop'&&b.variant===2&&d>.7;
- const gable=b.kind==='home'&&b.floors<=2&&b.variant===2,extras=b.floors>=3?1:2;
+ // Mixed-use always has shops on the ground floor; cottages never do.
+ const shopFront=b.kind==='shop'||b.kind==='mixed'||(b.variant===1&&b.kind!=='cottage'),corner=(b.kind==='shop'||b.kind==='mixed')&&b.variant===2&&d>.7;
+ const gable=(b.kind==='home'&&b.floors<=2&&b.variant===2)||b.kind==='cottage',extras=b.floors>=3?1:2;
  windows(g,'L',x0,yl,w,b.floors,shopFront?1:0,rand,extras);
  windows(g,'R',xr,y0,d,b.floors,corner?1:0,rand);
  const awn=(b.color+b.variant+b.w)%3,stripes=STRIPES[(b.color+b.variant)%STRIPES.length];

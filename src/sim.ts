@@ -1,7 +1,7 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
 import { computeTraffic, roadAccess, type Traffic } from './traffic';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
-import { City, ZONE_OF, SERVICE_KINDS, isService, type Building, type Kind, type Zone, type ServiceKind } from './core';
+import { City, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isService, type Building, type Kind, type Zone, type ServiceKind } from './core';
 export type Demand = { r: number; c: number; i: number };
 export type Taxes = { r: number; c: number; i: number };
 export type Ledger = { tax: number; roads: number; services: number; trees: number };
@@ -14,7 +14,7 @@ export type SimState = {
 // DAY_MS: real milliseconds per simulated day at each speed (pause, 1×, 2×, 3×).
 export const DAY_MS = [Infinity, 500, 250, 120];
 export const ROAD_COST = 20, TREE_COST = 30, START_MONEY = 20000, ROAD_REACH = 3, BASE_TAX = 9;
-export const MAX_FLOORS: Record<Zone, number> = { 0: 0, 1: 5, 2: 3, 3: 2 };
+export const MAX_FLOORS: Record<Zone, number> = { 0: 0, 1: 5, 2: 3, 3: 2, 4: 2, 5: 10, 6: 4 };
 export const SERVICES: Record<ServiceKind, { label: string; cost: number; upkeep: number; radius: number; desc: string }> = {
  // utility has no radius: it feeds every street-front lot through the roads, up to its capacity (see utilitySupply).
  utility: { label: '水电站', cost: 3000, upkeep: 200, radius: 0, desc: '没有水电，分区不会生长，居民也住不久' },
@@ -27,10 +27,9 @@ export const SERVICES: Record<ServiceKind, { label: string; cost: number; upkeep
 // Water & power: each plant supplies UTILITY_CAPACITY (scaled by the service budget); every zoned building draws by its occupants,
 // workshops double. Shortage spreads evenly over all street-front buildings.
 export const UTILITY_CAPACITY = 2000;
-const UTILITY_DRAW: Record<Zone, number> = { 0: 0, 1: 1, 2: 1, 3: 2 };
 export function utilitySupply(city: City, budget = 1) {
  let demand = 0, plants = 0;
- for (const b of city.buildings.values()) { if (b.kind==='utility') plants++; else demand += capacity(b)*occ(b)*UTILITY_DRAW[ZONE_OF[b.kind]]; }
+ for (const b of city.buildings.values()) { if (b.kind==='utility') plants++; else { const u = uses(b); demand += (u.r+u.c+u.i*2)*occ(b); } }
  return { demand: Math.round(demand), capacity: Math.round(plants*UTILITY_CAPACITY*budget) };
 }
 export const newState = (seed = 1): SimState => ({
@@ -42,16 +41,21 @@ export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState()
 export function rand(s: SimState) { s.rng = Math.imul(1664525, s.rng)+1013904223|0; return (s.rng>>>0)/4294967296; }
 const clamp = (v: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
 const occ = (b: Building) => b.occ ?? 1;
-export function capacity(b: Pick<Building,'w'|'d'|'floors'|'kind'>) {
- const area = b.w*b.d, z = ZONE_OF[b.kind];
- return z===1 ? area*b.floors*4 : z===2 ? area*b.floors*3 : z===3 ? area*(b.floors+1)*5 : 0;
+// Capacity by use: r residents, c shop jobs, i workshop jobs. Residents per tile and floor: low 3, medium 4, high 5.
+// Mixed-use keeps its ground floor for shops and houses people on the floors above.
+export function uses(b: Pick<Building,'w'|'d'|'floors'|'kind'>) {
+ const area = b.w*b.d, z = ZONE_OF[b.kind], u = { r: 0, c: 0, i: 0 };
+ if (z===1) u.r = area*b.floors*4; else if (z===4) u.r = area*b.floors*3; else if (z===5) u.r = area*b.floors*5;
+ else if (z===6) { u.r = area*Math.max(0, b.floors-1)*4; u.c = area*3; }
+ else if (z===2) u.c = area*b.floors*3; else if (z===3) u.i = area*(b.floors+1)*5;
+ return u;
 }
+export function capacity(b: Pick<Building,'w'|'d'|'floors'|'kind'>) { const u = uses(b); return u.r+u.c+u.i; }
 export function census(city: City) {
  let pop = 0, cJobs = 0, iJobs = 0, trees = 0, roads = 0;
  const services: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  for (const b of city.buildings.values()) {
-  const z = ZONE_OF[b.kind], n = Math.round(capacity(b)*occ(b));
-  if (z===1) pop += n; else if (z===2) cJobs += n; else if (z===3) iJobs += n;
+  if (ZONE_OF[b.kind]) { const u = uses(b), o = occ(b); pop += Math.round(u.r*o); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o); }
   else if (isService(b.kind)) services[b.kind]++; else trees++;
  }
  for (const r of city.roads) roads += r;
@@ -73,7 +77,8 @@ export function computeDemand(c: { pop: number; cJobs: number; iJobs: number }, 
   i: clamp(D.base.i+(staff-c.iJobs)/Math.max(D.floor.i, staff)*D.industryGap-(taxes.i-BASE_TAX)*D.tax),
  };
 }
-export const demandOf = (d: Demand, z: Zone) => z===1 ? d.r : z===2 ? d.c : z===3 ? d.i : 0;
+// Mixed-use grows on the average of residential and commercial demand.
+export const demandOf = (d: Demand, z: Zone) => z===1||z===4||z===5 ? d.r : z===2 ? d.c : z===3 ? d.i : z===6 ? (d.r+d.c)/2 : 0;
 const neighbours = (i: number, n: number) => { const x = i%n, y = (i/n)|0; return [x>0?i-1:-1, x<n-1?i+1:-1, y>0?i-n:-1, y<n-1?i+n:-1]; };
 // Grid distance to the nearest road, capped at ROAD_REACH+1.
 export function roadDistance(city: City) {
@@ -136,6 +141,8 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newStat
   const z = ZONE_OF[b.kind];
   if (z===3) { stamp(pollution, n, b, 6, .45); stamp(noise, n, b, 4, .3); stamp(lv, n, b, 5, -.08); }
   else if (z===2) { stamp(noise, n, b, 2, .15); stamp(lv, n, b, 4, .025*b.floors); }
+  else if (z===6) { stamp(noise, n, b, 2, .1); stamp(lv, n, b, 4, .03); }
+  else if (z===4) stamp(lv, n, b, 2, .03); // garden lots
   else if (b.kind==='tree') { stamp(lv, n, b, 3, .07); stamp(pollution, n, b, 2, -.08); }
   else if (b.kind==='utility') stamp(noise, n, b, 3, .2);
  }
@@ -148,9 +155,9 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newStat
   happy[i] = clamp(h*(.4+.6*c.utility[i]), 0, 1);
  }
  // Long or impossible commutes sour a home's mood.
- const traffic = computeTraffic(city, roadAccess(city, ROAD_REACH), b => capacity(b)*occ(b)), anyJobs = [...city.buildings.values()].some(b => ZONE_OF[b.kind]>1);
+ const traffic = computeTraffic(city, roadAccess(city, ROAD_REACH), b => uses(b).r*occ(b)), anyJobs = [...city.buildings.values()].some(b => offersJobs(ZONE_OF[b.kind]));
  for (const b of city.buildings.values()) {
-  if (ZONE_OF[b.kind]!==1) continue;
+  if (!housesPeople(ZONE_OF[b.kind])) continue;
   const m = traffic.commute.get(b.id) ?? Infinity, pen = commutePenalty(m, anyJobs);
   if (pen) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) happy[y*n+x] = clamp(happy[y*n+x]-pen, 0, 1);
  }
@@ -158,23 +165,25 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newStat
 }
 // Up to 20 minutes is fine; beyond that every minute costs a little mood. No reachable job at all costs more.
 export const commutePenalty = (minutes: number, anyJobs: boolean) => !isFinite(minutes) ? (anyJobs ? .15 : 0) : clamp((minutes-20)*.012, 0, .3);
-// Slim lots stay low so streets keep a human scale.
-export const maxFloors = (b: Pick<Building,'w'|'d'|'kind'>) => Math.min(MAX_FLOORS[ZONE_OF[b.kind]], b.w*b.d===1 ? 3 : b.w*b.d===2 ? 4 : 5);
-const GROW_KIND: Record<1|2|3, Kind> = { 1: 'home', 2: 'shop', 3: 'factory' };
+// Slim lots stay low so streets keep a human scale; high-density lots may go about twice as tall.
+export const maxFloors = (b: Pick<Building,'w'|'d'|'kind'>) => { const z = ZONE_OF[b.kind], a = b.w*b.d, tall = z===5;
+ return Math.min(MAX_FLOORS[z], a===1 ? (tall ? 4 : 3) : a===2 ? (tall ? 6 : 4) : (tall ? 10 : 5)); };
+const GROW_KIND: Record<Exclude<Zone, 0>, Kind> = { 1: 'home', 2: 'shop', 3: 'factory', 4: 'cottage', 5: 'highrise', 6: 'mixed' };
 const FOOTPRINTS = [[2,2],[2,1],[1,2],[1,1]] as const;
 function lotFits(city: City, a: Analysis, z: Zone, x: number, y: number, w: number, d: number) {
  if (!city.canPlace(x, y, w, d)) return false;
  for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) { const k = j*city.size+i; if (city.zones[k]!==z || a.dist[k]>ROAD_REACH || a.coverage.utility[k]<=0) return false; }
  return true;
 }
-// Where occupancy settles: residents follow mood; shops and workshops follow land value and taxes. No utilities caps everything;
+// Where occupancy settles: residents follow mood; shops and workshops follow land value and taxes; mixed-use is the average. No utilities caps everything;
 // a shortage pulls the target down toward that cap in proportion.
 function targetOcc(b: Building, a: Analysis, s: SimState) {
  const idx = b.y*Math.round(Math.sqrt(a.dist.length))+b.x;
  const z = ZONE_OF[b.kind], h = a.happiness[idx], v = a.landValue[idx], u = a.coverage.utility[idx];
  if (u <= 0) return .25;
- const tax = z===2 ? s.taxes.c : s.taxes.i;
- const t = z===1 ? clamp(.15+h*1.15, 0, 1) : clamp(.55+v*.6-(tax-BASE_TAX)*.03-(z===2 ? a.pollution[idx]*.4 : 0), 0, 1);
+ const tax = z===3 ? s.taxes.i : s.taxes.c;
+ const home = clamp(.15+h*1.15, 0, 1), work = () => clamp(.55+v*.6-(tax-BASE_TAX)*.03-(z!==3 ? a.pollution[idx]*.4 : 0), 0, 1);
+ const t = z===6 ? (home+work())/2 : housesPeople(z) ? home : work();
  return u>=1 ? t : Math.min(t, .25+(t-.25)*u);
 }
 export type StepResult = { grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; analysis: Analysis };
@@ -184,9 +193,9 @@ export function step(city: City, s: SimState): StepResult {
  const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, milestones: [], analysis: a };
  // Growth: sample empty, zoned, serviced lots within reach of a road.
  // New buildings only move in while the plants have spare capacity.
- const lots: number[][] = [[], [], [], []];
+ const lots: number[][] = [[], [], [], [], [], [], []];
  if (a.utility.demand < a.utility.capacity) for (let i = 0; i < n*n; i++) { const z = city.zones[i]; if (z && !city.cells[i] && !city.roads[i] && a.dist[i]<=ROAD_REACH && a.coverage.utility[i]>0) lots[z].push(i); }
- for (const z of [1, 2, 3] as const) {
+ for (const z of [1, 2, 3, 4, 5, 6] as const) {
   const dem = demandOf(s.demand, z); if (dem <= .05 || !lots[z].length) continue;
   for (let t = 0, tries = Math.ceil(dem*3); t < tries; t++) {
    const i = lots[z][Math.floor(rand(s)*lots[z].length)], x = i%n, y = (i/n)|0;
@@ -196,8 +205,9 @@ export function step(city: City, s: SimState): StepResult {
    for (let f = 0; f < FOOTPRINTS.length; f++) {
     const [w, d] = FOOTPRINTS[(start+f)%FOOTPRINTS.length];
     if (!lotFits(city, a, z, x, y, w, d)) continue;
-    const garden = w*d===1 && z!==3 && rand(s) < .3;
-    const floors = z===1 ? 1+Math.floor(rand(s)*2) : 1;
+    const garden = w*d===1 && (z===1 || z===2 || z===4) && rand(s) < .3;
+    // Low density starts as a one-storey cottage, high density at two or three floors, mixed-use with one floor of homes over the shops.
+    const floors = z===1 ? 1+Math.floor(rand(s)*2) : z===5 ? Math.min(2+Math.floor(rand(s)*2), floorCap(s.milestone)) : z===6 ? 2 : 1;
     const b = garden ? city.place('tree', x, y, rand(s) < .4 ? 1 : 3, Math.floor(rand(s)*3))
      : city.place(GROW_KIND[z], x, y, Math.floor(rand(s)*5), Math.floor(rand(s)*3), { w, d, floors });
     if (b) { if (!garden) b.occ = .5; res.grown.push(b); }
@@ -216,13 +226,13 @@ export function step(city: City, s: SimState): StepResult {
  const alive = list.filter(b => city.buildings.has(b.id));
  for (let k = 0; k < Math.min(2, alive.length); k++) {
   const b = alive[Math.floor(rand(s)*alive.length)], z = ZONE_OF[b.kind], dem = demandOf(s.demand, z), v = a.landValue[b.y*n+b.x];
-  if (dem > .1 && occ(b) > .7 && b.floors < Math.min(maxFloors(b), floorCap(s.milestone)) && v > .38+b.floors*.08 && rand(s) < .2) {
+  if (dem > .1 && occ(b) > .7 && b.floors < Math.min(maxFloors(b), floorCap(s.milestone)) && v > .38+b.floors*(z===5 ? .04 : .08) && rand(s) < .2) {
    b.floors++; if (z===1 && b.floors>=4 && b.w*b.d>=2) b.kind = 'tower'; res.upgraded.push(b);
   }
  }
  const c = census(city);
  let weight = 0, mood = 0;
- for (const b of city.buildings.values()) if (ZONE_OF[b.kind]===1) { const w = capacity(b)*occ(b); weight += w; mood += w*a.happiness[b.y*n+b.x]; }
+ for (const b of city.buildings.values()) if (housesPeople(ZONE_OF[b.kind])) { const w = uses(b).r*occ(b); weight += w; mood += w*a.happiness[b.y*n+b.x]; }
  s.happiness = weight ? mood/weight : .5;
  s.commute = a.traffic.avgCommute;
  s.demand = computeDemand(c, s.taxes, s.happiness); s.pop = c.pop; s.jobs = c.cJobs+c.iJobs;

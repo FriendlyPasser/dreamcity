@@ -1,12 +1,12 @@
 // Commute traffic on the road network. Pure and deterministic; the renderer samples vehicles from the result.
-import { City, ZONE_OF, type Building } from './core';
+import { City, ZONE_OF, housesPeople, offersJobs, type Building } from './core';
 export const LANE_CAPACITY = 80; // commuters per road tile before it starts to slow down
 export const MINUTES_PER_TILE = .5, BASE_COMMUTE = 5, MAX_SLOWDOWN = 5;
 export type Trip = { from: number; to: number; n: number };
 export type Traffic = {
  flow: Float32Array;   // commuters crossing each road tile
  cost: Float32Array;   // congested travel cost per road tile (1 = free flow)
- commute: Map<number, number>; // residential building id -> minutes, Infinity when no job is reachable
+ commute: Map<number, number>; // residential (or mixed-use) building id -> minutes, Infinity when no job is reachable
  trips: Trip[];        // aggregated home→work road tiles, for sampling vehicles
  avgCommute: number; commuters: number; stranded: number;
 };
@@ -67,7 +67,8 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  for (const b of city.buildings.values()) {
   const z = ZONE_OF[b.kind]; if (!z) continue;
   const a = buildingAccess(city, b, access); if (a < 0) continue;
-  if (z===1) { const w = Math.round(residents(b)*.55); if (w > 0) homes.push({ id: b.id, a, workers: w }); } else jobs.push(a);
+  if (housesPeople(z)) { const w = Math.round(residents(b)*.55); if (w > 0) homes.push({ id: b.id, a, workers: w }); }
+  if (offersJobs(z)) jobs.push(a);
  }
  const cost = new Float32Array(N), flow = new Float32Array(N);
  for (let i = 0; i < N; i++) if (city.roads[i]) cost[i] = 1;

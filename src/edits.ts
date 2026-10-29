@@ -1,6 +1,6 @@
 // Player edits as plain commands. Pure and deterministic: the main thread applies them at once to its mirror for instant feedback,
 // the simulation worker applies the same command to the authoritative city, so both stay identical.
-import { City, lPath, type Building, ZONE_OF, SERVICE_COLOR, type Point, type Zone, type ServiceKind } from './core';
+import { City, lPath, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_COST, TREE_COST, SERVICES, type SimState, type Taxes } from './sim';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 export type Edit =
@@ -97,7 +97,7 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
   case 'zone': {
    const r = rect(clampCell(city, e.a), clampCell(city, e.b)); let k = 0;
    for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) { const i = y*n+x, o = city.at(x, y); if (city.roads[i] || (o && o.kind!=='tree' && ZONE_OF[o.kind]!==e.z)) continue; if (city.zones[i]!==e.z) { city.zones[i] = e.z; k++; } }
-   return { ok: k > 0, sound: k ? 'zone' : undefined, msg: k ? `划出 ${k} 格${['', '住宅区', '商业区', '工业区'][e.z]}。道路 3 格内的空地会慢慢长出建筑。` : '没有可以划区的空地。' };
+   return { ok: k > 0, sound: k ? 'zone' : undefined, msg: k ? `划出 ${k} 格${ZONE_NAME[e.z]}。道路 3 格内的空地会慢慢长出建筑。` : '没有可以划区的空地。' };
   }
   case 'clear': {
    const r = rect(clampCell(city, e.a), clampCell(city, e.b)); let k = 0;
