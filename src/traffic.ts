@@ -1,14 +1,16 @@
 // Commute traffic on the road network. Pure and deterministic; the renderer samples vehicles from the result.
-import { City, ZONE_OF, housesPeople, offersJobs, type Building } from './core';
+import { City, ZONE_OF, housesPeople, offersJobs, residentsOf, jobsOf, WORKER_SHARE, type Building } from './core';
 export const LANE_CAPACITY = 80; // commuters per road tile before it starts to slow down
 export const MINUTES_PER_TILE = .5, BASE_COMMUTE = 5, MAX_SLOWDOWN = 5;
 export type Trip = { from: number; to: number; n: number };
 export type Traffic = {
  flow: Float32Array;   // commuters crossing each road tile
  cost: Float32Array;   // congested travel cost per road tile (1 = free flow)
- commute: Map<number, number>; // residential (or mixed-use) building id -> minutes, Infinity when no job is reachable
+ commute: Map<number, number>; // housing building id -> average minutes of its employed workers, Infinity when none has a job
  trips: Trip[];        // aggregated home→work road tiles, for sampling vehicles
+ // commuters: workers travelling to a job elsewhere; stranded: jobless because no road or no workplace on their network.
  avgCommute: number; commuters: number; stranded: number;
+ employment: Employment;
 };
 // BPR volume-delay: free flow until near capacity, then steeply slower, capped at stop-and-go.
 export const congestedCost = (flow: number) => Math.min(MAX_SLOWDOWN, 1+.15*(flow/LANE_CAPACITY)**4);
@@ -50,45 +52,119 @@ export function findPath(city: City, cost: Float32Array, from: number, to: numbe
  }
  return null;
 }
-// Multi-source Dijkstra from every workplace: each road tile learns its cheapest way to the nearest job.
-export function towardJobs(city: City, cost: Float32Array, sources: number[]) {
- const n = city.size, dist = new Float64Array(n*n).fill(Infinity), next = new Int32Array(n*n).fill(-1), heap = new Heap();
- for (const s of sources) if (dist[s] > 0) { dist[s] = 0; heap.push(0, s); }
+// Multi-source Dijkstra from every workplace: each road tile learns its cheapest way to the nearest job, and which source
+// (workplace access tile) that is.
+// With targets, stops once every target tile is settled (their dist/next/src are final; others may be partial).
+export function towardJobs(city: City, cost: Float32Array, sources: number[], targets?: Set<number>) {
+ const n = city.size, dist = new Float64Array(n*n).fill(Infinity), next = new Int32Array(n*n).fill(-1), src = new Int32Array(n*n).fill(-1), heap = new Heap();
+ for (const s of sources) if (dist[s] > 0) { dist[s] = 0; src[s] = s; heap.push(0, s); }
+ let pending = targets ? targets.size : -1;
  while (heap.size) {
   const [d, i] = heap.pop(); if (d > dist[i]) continue;
-  for (const j of neighbours(i, n)) { if (j<0 || !city.roads[j]) continue;
-   const c = d+cost[i]; if (c < dist[j]) { dist[j] = c; next[j] = i; heap.push(c, j); } }
+  if (targets?.has(i) && --pending === 0) break;
+  // Hot loop: neighbours inline, no per-tile arrays.
+  const x = i%n, c = d+cost[i], roads = city.roads;
+  for (let k = 0; k < 4; k++) {
+   const j = k===0 ? (x>0 ? i-1 : -1) : k===1 ? (x<n-1 ? i+1 : -1) : k===2 ? i-n : i+n;
+   if (j<0 || j>=n*n || !roads[j]) continue;
+   if (c < dist[j]) { dist[j] = c; next[j] = i; src[j] = src[i]; heap.push(c, j); }
+  }
  }
- return { dist, next };
+ return { dist, next, src };
 }
-// Residents per building and workplace access are passed in so the sim's occupancy drives the volumes.
-export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number, rounds = 3): Traffic {
- const n = city.size, N = n*n, homes: { id: number; a: number; workers: number }[] = [], jobs: number[] = [];
- for (const b of city.buildings.values()) {
-  const z = ZONE_OF[b.kind]; if (!z) continue;
-  const a = buildingAccess(city, b, access); if (a < 0) continue;
-  if (housesPeople(z)) { const w = Math.round(residents(b)*.55); if (w > 0) homes.push({ id: b.id, a, workers: w }); }
-  if (offersJobs(z)) jobs.push(a);
+// Road network components (4-neighbour), -1 off-road. Two road tiles connect iff they share a label.
+export function roadComponents(city: City) {
+ const n = city.size, label = new Int32Array(n*n).fill(-1); let next = 0;
+ for (let s = 0; s < n*n; s++) {
+  if (!city.roads[s] || label[s] >= 0) continue;
+  const q = [s]; label[s] = next;
+  for (let h = 0; h < q.length; h++) for (const j of neighbours(q[h], n)) if (j>=0 && city.roads[j] && label[j] < 0) { label[j] = next; q.push(j); }
+  next++;
+ }
+ return label;
+}
+// Why a home's workers have no job: no road next to the home, no workplace on its road network, or every reachable job is taken.
+export type JobGap = 'noRoad' | 'noRoute' | 'noJob';
+export type HomeJobs = { workers: number; internal: number; commuting: number; minutes: number; gap: JobGap | null; jobless: number };
+export type Employment = {
+ workers: number;   // residents looking for a job (WORKER_SHARE of residents)
+ jobs: number;      // job supply: every workplace's jobs, reachable or not
+ employed: number;  // workers who got a job (internal + commuters)
+ internal: number;  // mixed-use residents working in their own building's ground-floor shops
+ noJob: number; noRoute: number; noRoad: number; // jobless workers by cause
+ homes: Map<number, HomeJobs>;  // per housing building
+ filled: Map<number, number>;   // per workplace: jobs taken
+};
+const MAX_ALLOC_ROUNDS = 24;
+type Home = { id: number; a: number; workers: number; left: number; comp: number; minutes: number; commuting: number; internal: number };
+type Work = { id: number; a: number; left: number };
+// Fill jobs on the given travel costs. Deterministic: homes are visited by building id; each round every unfilled workplace
+// pulls the homes whose nearest open workplace it is, closest first (ties by id), until its jobs run out; full workplaces drop
+// out and the rest look again. Mixed-use residents first take their own building's shop jobs (no commute).
+function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], comp: Int32Array, flow: Float32Array | null) {
+ for (const h of homes) { h.left = h.workers; h.minutes = 0; h.commuting = 0; h.internal = 0; }
+ const left = new Map<number, number>(), byTile = new Map<number, Work[]>(), trips = new Map<string, Trip>();
+ for (const w of works) { left.set(w.id, w.left); if (w.a >= 0) { const l = byTile.get(w.a); if (l) l.push(w); else byTile.set(w.a, [w]); } }
+ for (const h of homes) { const own = left.get(h.id); if (own && h.left) { const t = Math.min(own, h.left); h.left -= t; h.internal = t; left.set(h.id, own-t); } }
+ const tileLeft = (a: number) => { let s = 0; for (const w of byTile.get(a)!) s += left.get(w.id)!; return s; };
+ for (let round = 0; round < MAX_ALLOC_ROUNDS; round++) {
+  const sources = [...byTile.keys()].filter(a => tileLeft(a) > 0);
+  if (!sources.length) break;
+  const want = new Set<number>(); for (const h of homes) if (h.left > 0 && h.a >= 0) want.add(h.a);
+  if (!want.size) break;
+  const route = towardJobs(city, cost, sources, want), claims = new Map<number, Home[]>();
+  for (const h of homes) if (h.left > 0 && h.a >= 0 && isFinite(route.dist[h.a])) { const s = route.src[h.a], l = claims.get(s); if (l) l.push(h); else claims.set(s, [h]); }
+  if (!claims.size) break;
+  for (const [s, list] of claims) {
+   list.sort((p, q) => route.dist[p.a]-route.dist[q.a] || p.id-q.id);
+   for (const h of list) {
+    for (const w of byTile.get(s)!) {
+     const room = left.get(w.id)!; if (!room || !h.left) continue;
+     const t = Math.min(room, h.left); left.set(w.id, room-t); h.left -= t; h.commuting += t;
+     const minutes = BASE_COMMUTE+route.dist[h.a]*MINUTES_PER_TILE; h.minutes += minutes*t;
+     const key = `${h.a}>${s}`, trip = trips.get(key); if (trip) trip.n += t; else trips.set(key, { from: h.a, to: s, n: t });
+     if (flow) for (let x = h.a; x >= 0; x = route.next[x]) flow[x] += t;
+    }
+   }
+  }
+ }
+ const filled = new Map<number, number>(); for (const w of works) filled.set(w.id, w.left-left.get(w.id)!);
+ // Which road networks have any workplace on them at all (open or full): without one, jobless workers are cut off, not short of jobs.
+ const served = new Set<number>(); for (const w of works) if (w.a >= 0 && w.left > 0) served.add(comp[w.a]);
+ return { trips: [...trips.values()], filled, served };
+}
+// Residents per building and job supply per workplace are passed in so the sim's occupancy drives the volumes.
+export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf): Traffic {
+ const n = city.size, N = n*n, homes: Home[] = [], works: Work[] = [], comp = roadComponents(city);
+ const ids = [...city.buildings.keys()].sort((a, b) => a-b);
+ let supply = 0;
+ for (const id of ids) {
+  const b = city.buildings.get(id)!, z = ZONE_OF[b.kind]; if (!z) continue;
+  const a = buildingAccess(city, b, access);
+  if (housesPeople(z)) { const w = Math.round(residents(b)*WORKER_SHARE); if (w > 0) homes.push({ id, a, workers: w, left: w, comp: a >= 0 ? comp[a] : -1, minutes: 0, commuting: 0, internal: 0 }); }
+  if (offersJobs(z)) { const j = Math.max(0, Math.round(jobs(b))); supply += j; if (j > 0) works.push({ id, a, left: j }); }
  }
  const cost = new Float32Array(N), flow = new Float32Array(N);
  for (let i = 0; i < N; i++) if (city.roads[i]) cost[i] = 1;
- let route = towardJobs(city, cost, jobs);
  // Method of successive averages: reassign on congested costs and blend, so traffic spreads over parallel routes.
  for (let r = 1; r <= rounds; r++) {
   const round = new Float32Array(N);
-  for (const h of homes) { if (!isFinite(route.dist[h.a])) continue; for (let t = h.a; t >= 0; t = route.next[t]) round[t] += h.workers; }
+  allocate(city, cost, homes, works, comp, round);
   for (let i = 0; i < N; i++) { flow[i] += (round[i]-flow[i])/r; if (city.roads[i]) cost[i] = congestedCost(flow[i]); }
-  if (r < rounds) route = towardJobs(city, cost, jobs);
  }
- route = towardJobs(city, cost, jobs);
- const commute = new Map<number, number>(), trips = new Map<string, Trip>();
- let total = 0, people = 0, stranded = 0;
+ const final = allocate(city, cost, homes, works, comp, null);
+ const commute = new Map<number, number>(), homeJobs = new Map<number, HomeJobs>();
+ let total = 0, people = 0, internal = 0, noJob = 0, noRoute = 0, noRoad = 0, workers = 0;
  for (const h of homes) {
-  const d = route.dist[h.a];
-  if (!isFinite(d)) { commute.set(h.id, Infinity); stranded += h.workers; continue; }
-  const minutes = BASE_COMMUTE+d*MINUTES_PER_TILE; commute.set(h.id, minutes); total += minutes*h.workers; people += h.workers;
-  let end = h.a; while (route.next[end] >= 0) end = route.next[end];
-  const key = `${h.a}>${end}`, t = trips.get(key); if (t) t.n += h.workers; else trips.set(key, { from: h.a, to: end, n: h.workers });
+  workers += h.workers; internal += h.internal; people += h.commuting; total += h.minutes;
+  const gap: JobGap | null = !h.left ? null : h.a < 0 ? 'noRoad' : !final.served.has(h.comp) ? 'noRoute' : 'noJob';
+  if (gap === 'noRoad') noRoad += h.left; else if (gap === 'noRoute') noRoute += h.left; else if (gap) noJob += h.left;
+  const employed = h.commuting+h.internal;
+  // Average minutes of the workers who have a job; mixed-use residents working downstairs count as the base commute.
+  const minutes = employed ? (h.minutes+h.internal*BASE_COMMUTE)/employed : Infinity;
+  commute.set(h.id, minutes);
+  homeJobs.set(h.id, { workers: h.workers, internal: h.internal, commuting: h.commuting, minutes, gap, jobless: h.left });
  }
- return { flow, cost, commute, trips: [...trips.values()], avgCommute: people ? total/people : 0, commuters: people, stranded };
+ const employment: Employment = { workers, jobs: supply, employed: people+internal, internal, noJob, noRoute, noRoad, homes: homeJobs, filled: final.filled };
+ return { flow, cost, commute, trips: final.trips, avgCommute: people ? total/people : 0, commuters: people, stranded: noRoute+noRoad, employment };
 }
