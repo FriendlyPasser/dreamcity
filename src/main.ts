@@ -192,7 +192,7 @@ function paintProblems(){
   const cx=p.x+p.w/2,cy=p.y+p.d/2,o=iso(cx,cy);
   const y=o.y-28;
   // Disc + glyph
-  markers.circle(o.x,y,9).fill({color:p.kind==='noUtility'?0xf0c24a:0xc47a6a,alpha:.95}).stroke({color:0x3d4068,width:1.5,alpha:.55});
+  markers.circle(o.x,y,9).fill({color:p.kind==='noUtility'?0xf0c24a:0xc47a6a,alpha:.95}).stroke({color:0x6e5e66,width:1.5,alpha:.55});
   markers.circle(o.x,y,3.2).fill({color:0xffffff,alpha:.9});
   if(p.kind==='noUtility'){
    markers.moveTo(o.x-3.5,y-5).lineTo(o.x,y+5).lineTo(o.x+3.5,y-5).stroke({color:0x5a4a18,width:1.6});
@@ -275,10 +275,10 @@ function quad(g:Graphics,x0:number,y0:number,x1:number,y1:number,color:number,al
 function line(g:Graphics,a:Point,e:Point,color:number,width:number){g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color,width});}
 function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
  // Curb lines where road meets pavement.
- if(!isRoad(x,y-1))line(ground,iso(x,y),iso(x+1,y),0xb3aed0,1.4);
- if(!isRoad(x-1,y))line(ground,iso(x,y),iso(x,y+1),0xb3aed0,1.4);
- if(!isRoad(x,y+1))line(ground,iso(x,y+1),iso(x+1,y+1),0xb3aed0,1.4);
- if(!isRoad(x+1,y))line(ground,iso(x+1,y),iso(x+1,y+1),0xb3aed0,1.4);
+ if(!isRoad(x,y-1))line(ground,iso(x,y),iso(x+1,y),0xcbbfae,1.4);
+ if(!isRoad(x-1,y))line(ground,iso(x,y),iso(x,y+1),0xcbbfae,1.4);
+ if(!isRoad(x,y+1))line(ground,iso(x,y+1),iso(x+1,y+1),0xcbbfae,1.4);
+ if(!isRoad(x+1,y))line(ground,iso(x+1,y),iso(x+1,y+1),0xcbbfae,1.4);
  const sh=roadShape(city,x,y);if(sh.cross||(!sh.alongX&&!sh.alongY))return;
  // Street lamps every four tiles along the curb; their pools show at night.
  const lamp=(px:number,py:number)=>{const q=iso(px,py);lamps.ellipse(q.x,q.y,26,13).fill({color:0xffe2a0,alpha:.22});lamps.ellipse(q.x,q.y,13,6.5).fill({color:0xfff0c4,alpha:.35});};
@@ -354,7 +354,7 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
    continue;
   }
   const sidewalk=!road&&!zone&&(isRoad(x+1,y)||isRoad(x-1,y)||isRoad(x,y+1)||isRoad(x,y-1));
-  ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(road?0xd8d5e9:sidewalk?L.walk:L.ground);
+  ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(road?0xe0d8cb:sidewalk?L.walk:L.ground);
   if(zone&&!road&&!city.cells[i]){
    // Empty zoned lot: soft tint with an inset outline.
    quad(ground,x,y,x+1,y+1,ZONE_COLOR[zone],.22);
@@ -390,10 +390,10 @@ function paintInfo(c:Chunk){
 }
 // Bad → middling → good: rose, butter, mint.
 function ramp(v:number,badHigh:boolean){const t=Math.max(0,Math.min(1,badHigh?1-v:v)),A=[0xe58a8a,0xf5d88a,0x6cc497],k=t<.5?0:1,u=t<.5?t*2:(t-.5)*2;const a=A[k],b=A[k+1],m=(s:number)=>Math.round(((a>>s)&255)*(1-u)+((b>>s)&255)*u);return m(16)<<16|m(8)<<8|m(0);}
-const SHIRTS=[0xe8707c,0x5d7ad6,0x4fae8a,0xf0b545,0x9b7fd6];
+const SHIRTS=[0xdf8a86,0x8496c4,0x76b094,0xeabf6c,0xa894cc];
 function person(px:number,py:number,r:()=>number){
- const p=iso(px,py);ground.ellipse(p.x+2,p.y,4,1.6).fill({color:0x55508c,alpha:.18});
- ground.roundRect(p.x-2.4,p.y-9,4.8,9,1.5).fill(0x3d4068);
+ const p=iso(px,py);ground.ellipse(p.x+2,p.y,4,1.6).fill({color:0x7a6258,alpha:.18});
+ ground.roundRect(p.x-2.4,p.y-9,4.8,9,1.5).fill(0x6e5e66);
  ground.roundRect(p.x-3,p.y-16,6,8,2).fill(SHIRTS[(r()*5)|0]).stroke({color:INK,width:1});
  ground.circle(p.x,p.y-19,3).fill(0xf6d2b8).stroke({color:INK,width:1});
 }

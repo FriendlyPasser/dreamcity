@@ -4,11 +4,11 @@
 /* ===== 设计变量 ===== */
 :root{
   /* 文字 */
-  --ink:#4b605c; --muted:#7a8578; --soft:#9aa392; --faint:#c0c4b6;
+  --ink:#5e524b; --muted:#8a7d72; --soft:#ab9f93; --faint:#cdc3b7;
   /* 强调（绿） */
-  --accent:#496c58; --accent-strong:#2f7658; --accent-soft:#e7eddf; --accent-line:#b9c9b0; --hover:#eff1e7; --focus:#547e6c;
+  --accent:#5b7a62; --accent-strong:#4a7458; --accent-soft:#e9ecdc; --accent-line:#c3cdb3; --hover:#f3ece0; --focus:#7b9a80;
   /* 表面 */
-  --page:#f6f3e9; --surface:#faf8ef; --surface-glass:#faf8eff2; --raised:#fffcf6; --track:#eeeee3; --line:#e0e3d7; --line-strong:#cfd3c4;
+  --page:#f5efe3; --surface:#faf5ea; --surface-glass:#faf5eaf0; --raised:#fdf9f1; --track:#efe7da; --line:#e8dfd0; --line-strong:#d6cab8;
   /* 暖色：引导、里程碑、主按钮 */
   --warm:#fffaf0f5; --warm-line:#ecd9a6; --warm-ink:#c09a4e; --warm-strong:#b0784e; --warm-fill:#f6e7b8; --warm-glow:#fff4d6;
   /* 状态 */
@@ -19,7 +19,7 @@
   /* 圆角 · 间距 · 阴影 */
   --r-sm:8px; --r-md:12px; --r-lg:16px; --r-pill:999px;
   --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:24px;
-  --shadow-1:0 4px 16px #65735618; --shadow-2:0 12px 32px #65735626; --blur:blur(10px);
+  --shadow-1:0 4px 16px #7a62501a; --shadow-2:0 12px 32px #7a625024; --blur:blur(10px);
   /* 屏幕边距与面板顶线 */
   --edge:28px; --top:88px;
   /* 字体 */
@@ -130,7 +130,7 @@ hr{border:0;border-top:1px solid var(--line);margin:var(--sp-4) 0}
 .drawer[hidden]{display:none}
 .row{display:flex;gap:var(--sp-3)}.row>*{flex:1}
 .slider{display:grid;grid-template-columns:56px 1fr 36px;gap:var(--sp-2);align-items:center;font-size:var(--fs-min);color:var(--muted);margin:10px 0}
-.slider input{accent-color:#7e9e83;width:100%}
+.slider input{accent-color:var(--focus);width:100%}
 .slider b{font-weight:500;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
 .ledger{display:grid;grid-template-columns:1fr auto;gap:var(--sp-1) 10px;font-size:var(--fs-min);margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--line);color:var(--muted)}
 .ledger b{font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
@@ -208,7 +208,7 @@ hr{border:0;border-top:1px solid var(--line);margin:var(--sp-4) 0}
 #banner.show{animation:rise 6s ease forwards}
 @keyframes rise{0%{opacity:0;transform:translate(-50%,12px)}8%,82%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-8px)}}
 dialog{border-radius:var(--r-lg);padding:28px 34px;background:var(--surface);box-shadow:var(--shadow-2);color:var(--ink);max-width:480px;line-height:1.85;font-size:var(--fs-body)}
-dialog::backdrop{background:#35463e55;backdrop-filter:blur(3px)}
+dialog::backdrop{background:#5e4a3e44;backdrop-filter:blur(3px)}
 dialog h2{font-family:var(--serif);font-weight:500;font-size:var(--fs-display);margin:0 0 var(--sp-3)}
 dialog p{color:var(--muted)}
 .choices{display:grid;gap:10px;margin-top:18px}
