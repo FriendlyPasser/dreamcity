@@ -31,3 +31,31 @@ test('preview of one planned facility merges with existing coverage and lists on
  assert.ok(gain.length > 0);
  for (const i of gain) assert.ok(i % 40 > 18, 'gains are around the planned site only');
 });
+
+test('demand tooltip reads the same constants as computeDemand and points the same way', async () => {
+ const { computeDemand, DEMAND } = await import('../src/sim');
+ const { explainDemand } = await import('../src/inspect');
+ const tax = { r: 9, c: 9, i: 9 };
+ const short = { pop: 1000, cJobs: 100, iJobs: 100 }, rich = { pop: 200, cJobs: 300, iJobs: 300 };
+ const dShort = computeDemand(short, tax, .5), dRich = computeDemand(rich, tax, .5);
+ assert.ok(dRich.r > dShort.r);
+ const tShort = explainDemand(1, short, tax, .5, dShort).lines.join('|'), tRich = explainDemand(1, rich, tax, .5, dRich).lines.join('|');
+ assert.match(tShort, new RegExp(`缺岗位：居民约 ${Math.round(1000*DEMAND.workers)} 人`));
+ assert.match(tRich, /岗位充裕/);
+ const high = { r: 15, c: 9, i: 9 };
+ assert.ok(computeDemand(short, high, .5).r < dShort.r);
+ assert.match(explainDemand(1, short, high, .5, computeDemand(short, high, .5)).lines.join('|'), new RegExp(`约降 ${DEMAND.tax}`));
+});
+
+test('demand tip lives outside the inspector, alerts and minimap run per snapshot, and modified keys do not pan', async () => {
+ const { readFileSync } = await import('node:fs');
+ const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8'), css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+ const inspector = main.slice(main.indexOf('class="inspector'), main.indexOf('</aside>', main.indexOf('class="inspector')));
+ assert.ok(!inspector.includes('demand-tip'), 'tip is not nested in the scrolling panel');
+ assert.doesNotMatch(css, /\.inspector\{position:relative/);
+ assert.match(css, /\.demand-tip\{position:fixed/);
+ assert.match(main, /if\(e\.ctrlKey\|\|e\.metaKey\|\|e\.altKey\)return;/);
+ const hud = main.slice(main.indexOf('function updateHud'), main.indexOf('\nfunction', main.indexOf('function updateHud')+10));
+ assert.doesNotMatch(hud, /updateAlerts|refreshDemandTips/);
+ assert.match(main, /function simChanged\(\)\{updateAlerts\(\);refreshDemandTips\(\);minimapDirty=true;paintMinimap\(\);\}/);
+});

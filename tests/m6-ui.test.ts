@@ -110,6 +110,59 @@ test('main UI wires cost tag, building card, layer buttons, confirm and undo', (
  assert.match(src, /safety/);
 });
 
+import { collectProblems, summarizeProblems, explainDemand } from '../src/inspect';
+import { census, BASE_TAX } from '../src/sim';
+
+test('collectProblems flags buildings without utilities and near-empty ones', () => {
+ const c = createEmpty(64), s = newState(4);
+ for (let i = 0; i < c.size*c.size; i++) c.roads[i] = 0;
+ for (let x = 5; x < 40; x++) c.roads[16*64+x] = 1;
+ // House north of the road, no utility nearby →「没有水电」.
+ const dark = c.place('home', 8, 14)!; dark.occ = .8;
+ assert.ok(dark);
+ const a = analyze(c, s);
+ const problems = collectProblems(c, a);
+ assert.ok(problems.some(p => p.id === dark.id && p.kind === 'noUtility'));
+ // Add a station on the road so the nearby house gets coverage; low occ →「已废弃」.
+ const util = c.place('utility', 12, 14)!;
+ const empty = c.place('home', 20, 14)!; empty.occ = .1;
+ assert.ok(util && empty);
+ const a2 = analyze(c, s);
+ const p2 = collectProblems(c, a2);
+ // dark may still lack coverage if far; empty should be abandoned (has utility).
+ const hit = p2.find(p => p.id === empty.id);
+ assert.ok(a2.coverage.utility[empty.y*64+empty.x] > 0, 'empty house should have utility');
+ assert.ok(hit && hit.kind === 'abandoned', `expected abandoned, got ${hit?.kind}`);
+ assert.ok(!p2.some(p => p.id === util.id));
+ const sum = summarizeProblems(p2);
+ assert.ok(sum.abandoned >= 1);
+});
+
+test('explainDemand mentions jobs, tax and happiness drivers', () => {
+ const c = { pop: 200, cJobs: 10, iJobs: 5 };
+ const taxes = { r: BASE_TAX + 5, c: BASE_TAX, i: BASE_TAX };
+ const d = { r: -0.1, c: 0.4, i: 0.3 };
+ const r = explainDemand(1, c, taxes, 0.3, d);
+ assert.match(r.title, /住宅/);
+ assert.ok(r.lines.some(l => /岗位|就业/.test(l)));
+ assert.ok(r.lines.some(l => /税率/.test(l)));
+ assert.ok(r.lines.some(l => /满意度/.test(l)));
+ const com = explainDemand(2, c, taxes, 0.5, d);
+ assert.ok(com.lines.some(l => /客流|商业/.test(l)));
+});
+
+test('main UI wires alerts, minimap and WASD pan', () => {
+ const src = readFileSync(resolve('src/main.ts'), 'utf8');
+ assert.match(src, /id="alerts"/);
+ assert.match(src, /id="minimap"/);
+ assert.match(src, /paintMinimap/);
+ assert.match(src, /panFromKeys/);
+ assert.match(src, /PAN_CODES/);
+ assert.match(src, /id="demand-tip"/);
+ assert.match(src, /explainDemand/);
+ assert.match(src, /collectProblems/);
+});
+
 test('toast, tool context and toolbar stack in one bottom dock instead of fixed offsets', () => {
  const css = readFileSync(resolve('src/style.css'), 'utf8');
  const src = readFileSync(resolve('src/main.ts'), 'utf8');

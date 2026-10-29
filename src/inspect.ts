@@ -1,6 +1,6 @@
 // Pure helpers for M6 batch-2 UI: cost tags, building cards, erase/zone plans. No DOM.
 import { City, ZONE_OF, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
-import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, type SimState, type Analysis } from './sim';
+import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 import { clampCell, rect, roadPlan, serviceSpot } from './edits';
@@ -146,6 +146,82 @@ export function formatBuildingCard(r: BuildingReport): string {
 
 // Re-export ROAD_COST for callers that only need inspect.
 export { ROAD_COST, TREE_COST, yuan, pct };
+
+// —— M6 batch 3: problem markers and demand hover copy ——
+
+export type ProblemKind = 'noUtility' | 'abandoned';
+export type Problem = { kind: ProblemKind; id: number; x: number; y: number; w: number; d: number; label: string };
+
+/** Zoned buildings missing utilities, or nearly empty (abandoned-looking). Prefer「没有水电」over「已废弃」. */
+export function collectProblems(city: City, analysis: Analysis | null): Problem[] {
+ const out: Problem[] = [];
+ if (!analysis) return out;
+ for (const b of city.buildings.values()) {
+  const z = ZONE_OF[b.kind];
+  if (z <= 0) continue;
+  const idx = b.y * city.size + b.x;
+  const o = b.occ ?? 1;
+  if (analysis.coverage.utility[idx] <= 0)
+   out.push({ kind: 'noUtility', id: b.id, x: b.x, y: b.y, w: b.w, d: b.d, label: specs[b.kind].label });
+  else if (o < .25)
+   out.push({ kind: 'abandoned', id: b.id, x: b.x, y: b.y, w: b.w, d: b.d, label: specs[b.kind].label });
+ }
+ return out;
+}
+
+export function summarizeProblems(problems: Problem[]) {
+ let noUtility = 0, abandoned = 0;
+ for (const p of problems) if (p.kind === 'noUtility') noUtility++; else abandoned++;
+ return { noUtility, abandoned, total: problems.length };
+}
+
+export type DemandTip = { zone: 1 | 2 | 3; value: number; title: string; lines: string[] };
+
+/** Explain residential / commercial / industrial demand drivers (jobs, tax, happiness). */
+export function explainDemand(
+ zone: 1 | 2 | 3,
+ c: { pop: number; cJobs: number; iJobs: number },
+ taxes: { r: number; c: number; i: number },
+ happiness: number,
+ demand: { r: number; c: number; i: number },
+): DemandTip {
+ const workers = c.pop * DEMAND.workers, jobs = c.cJobs + c.iJobs;
+ const names = { 1: '住宅', 2: '商业', 3: '工业' } as const;
+ const value = zone === 1 ? demand.r : zone === 2 ? demand.c : demand.i;
+ const lines: string[] = [];
+ if (zone === 1) {
+  const gap = jobs - workers;
+  if (gap < -8) lines.push(`缺岗位：居民约 ${Math.round(workers)} 人可就业，岗位约 ${Math.round(jobs)}`);
+  else if (gap > 8) lines.push(`岗位充裕：岗位约 ${Math.round(jobs)}，可就业约 ${Math.round(workers)}，吸引迁入`);
+  else lines.push(`岗位与劳动力大致平衡（约 ${Math.round(jobs)} / ${Math.round(workers)}）`);
+  if (happiness < DEMAND.happyPivot - .05) lines.push(`满意度偏低（${Math.round(happiness * 100)}%），压低住宅需求`);
+  else if (happiness > DEMAND.happyPivot + .15) lines.push(`满意度较好（${Math.round(happiness * 100)}%），抬高住宅需求`);
+  else lines.push(`满意度中等（${Math.round(happiness * 100)}%）`);
+  if (taxes.r > BASE_TAX) lines.push(`住宅税率 ${taxes.r}%（基准 ${BASE_TAX}%），每高 1 点需求约降 ${DEMAND.tax}`);
+  else if (taxes.r < BASE_TAX) lines.push(`住宅税率 ${taxes.r}% 低于基准，有利于迁入`);
+  else lines.push(`住宅税率 ${taxes.r}%（基准）`);
+ } else if (zone === 2) {
+  const shoppers = c.pop * DEMAND.shoppers, gap = shoppers - c.cJobs;
+  if (gap > 5) lines.push(`客流大于店铺岗位（约 ${Math.round(shoppers)} 对 ${Math.round(c.cJobs)}），商业需求偏高`);
+  else if (gap < -5) lines.push(`店铺偏多或居民偏少（客流约 ${Math.round(shoppers)}，商业岗位 ${Math.round(c.cJobs)}）`);
+  else lines.push(`商业岗位与客流大致匹配`);
+  if (taxes.c > BASE_TAX) lines.push(`商业税率 ${taxes.c}% 偏高，压低开店意愿`);
+  else if (taxes.c < BASE_TAX) lines.push(`商业税率 ${taxes.c}% 低于基准，利于开店`);
+  else lines.push(`商业税率 ${taxes.c}%（基准）`);
+  lines.push(`满意度主要影响住宅；商业更看客流与地价`);
+ } else {
+  const need = workers * DEMAND.industry, gap = need - c.iJobs;
+  if (gap > 5) lines.push(`劳动力富余于工业岗位（约 ${Math.round(need)} 对 ${Math.round(c.iJobs)}），工业需求偏高`);
+  else if (gap < -5) lines.push(`工业岗位偏多或劳动力不足（约 ${Math.round(c.iJobs)} 岗位 / ${Math.round(need)} 劳力）`);
+  else lines.push(`工业岗位与劳动力大致匹配`);
+  if (taxes.i > BASE_TAX) lines.push(`工业税率 ${taxes.i}% 偏高，压低建厂意愿`);
+  else if (taxes.i < BASE_TAX) lines.push(`工业税率 ${taxes.i}% 低于基准，利于建厂`);
+  else lines.push(`工业税率 ${taxes.i}%（基准）`);
+  lines.push(`工业带来岗位，但会拉高污染与噪音`);
+ }
+ const tone = value > .15 ? '偏强' : value < -.05 ? '偏弱 / 负需求' : '平稳';
+ return { zone, value, title: `${names[zone]}需求 ${tone}（${value >= 0 ? '+' : ''}${value.toFixed(2)}）`, lines };
+}
 
 // Settings-drawer line for the safety slot (written only right before 新城市 / 示例街区 / 读档 replace the city).
 export function safetyLabel(save: { sim: { day: number }; savedAt: number } | undefined): string {
