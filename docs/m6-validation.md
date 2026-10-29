@@ -16,7 +16,7 @@
 
 ## 自动检查
 
-`npm test`：38 项通过（M6 新增 3 项，见 `tests/m6.test.ts`；`tests/m4.test.ts` 同步日期措辞）。`npm run build` 通过。
+`npm test`：40 项通过（M6 用例在 `tests/m6-ui.test.ts`；`tests/demo.test.ts` 为 main 上原有的示例街区平衡测试，保持不变；`tests/m4.test.ts` 同步日期措辞）。`npm run build` 通过。
 
 ## 浏览器截图（Xvfb / Playwright Chromium，无人工点击以外的交互）
 
@@ -34,6 +34,13 @@
 
 第二批：光标旁成本标签、建筑信息卡、放置设施时自动覆盖图层、图层图标按钮组、危险操作确认、Ctrl+Z 撤销。  
 第三批：问题图标、小地图、需求条悬停说明。
+
+## 评审修复（PR #5）
+
+- 恢复 main 上的示例街区平衡测试（`tests/demo.test.ts`，内容与 main 的 `tests/m6.test.ts` 一致），M6 用例改名为 `tests/m6-ui.test.ts`。
+- 底部改为一个 `.dock` 纵向 flex 容器，依次放 toast / 工具上下文条 / 工具条，各自不再写死 `bottom`；公共设施面板展开时 toast 自动上移，不再互相遮挡（1440×900 实测：toast 底 580px < 上下文条顶 588px，上下文条底 751px < 工具条顶 759px）。截图 `m6-service-1440.png` 已重拍。
+- `.inspector` 恢复 `overflow-y:auto`，小屏或内容变多时可滚动。
+- 图层说明、设置提示的内联样式改为 `.drawer-note` 类。
 
 ## 已知遗漏
 
