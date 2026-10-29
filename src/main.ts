@@ -9,6 +9,8 @@ import type { DumpReply, FromHost, ToHost } from './simhost';
 import { store as saveStore, loadGame, saveErrorText } from './save';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
 import { SaveManager, backupThenConfirm, saveText, slotRows, clock, SLOT_OF, KIND_LABEL, type Dump, type SaveReport, type SaveKind, type SlotRead } from './saving';
+import { growthBlockers, inspectLot, cycle, centerOn, type Blocker, type Spot } from './blockers';
+import { formatTrends } from './trends';
 import { Vehicles, drawWalker } from './vehicles';
 import { LANE_CAPACITY } from './traffic';
 import { seasonOf, clockLabel, DAY_SECONDS, SEASON_LABEL, WEATHER_LABEL, type Season, type Weather } from './seasons';
@@ -75,7 +77,8 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <aside id="drawer-finance" class="drawer" hidden aria-label="财政"><div class="panel-title">财政 · 税率与预算</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
  ${(['r','c','i'] as const).map((k,i)=>`<label class="slider"><span>${['住宅税','商业税','工业税'][i]}</span><input type="range" min="0" max="20" step="1" data-tax="${k}"><b id="tax-${k}"></b></label>`).join('')}
  <label class="slider"><span>服务预算</span><input type="range" min="50" max="150" step="10" id="budget"><b id="budget-v"></b></label>
- <div class="ledger" id="ledger"></div></aside>
+ <div class="ledger" id="ledger"></div>
+ <details class="trends-box" id="trends"><summary>近 12 个月趋势</summary><div id="trend-body"></div></details></aside>
  <aside id="drawer-settings" class="drawer" hidden aria-label="存档与设置"><div class="panel-title">存档与设置</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
  <div class="row"><button id="save" class="btn-text">⇩ 存档</button><button id="export" class="btn-text" title="把当前城市导出为文件">⇪ 导出</button><button id="import" class="btn-text" title="从文件导入城市">⇫ 导入</button></div>
  <input type="file" id="import-file" accept=".json,application/json" hidden>
@@ -87,7 +90,8 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <div id="debug-panel" hidden><div class="eyebrow">调试 · F3 关闭</div><p id="perf">正在测量…</p><button id="stress" class="btn-text">载入密集测试城</button></div>
  <section id="guide" hidden aria-live="polite"><div class="guide-head"><span id="guide-step"></span><button id="guide-skip" class="btn-text" aria-label="跳过引导">跳过</button></div><b id="guide-title"></b><p id="guide-body"></p></section>
  <div id="banner" role="status" hidden><small>里程碑</small><b id="banner-name"></b><span id="banner-line"></span><em id="banner-reward"></em></div>
- <div class="notices"><div id="toast" role="status" hidden></div><div id="alerts" class="alerts" hidden aria-live="polite"></div></div>
+ <div class="notices"><div id="toast" role="status" hidden></div><div id="alerts" class="alerts" hidden aria-live="polite"></div>
+ <section id="blockers" class="blockers" hidden aria-label="增长阻碍"><div class="blockers-head"><b>增长阻碍</b><small>按影响排序 · ‹ › 轮流定位</small><button type="button" class="icon-btn close" id="blockers-close" aria-label="关闭">✕</button></div><ul id="blocker-list"></ul></section></div>
  <div class="dock">
  <section class="tool-context" aria-label="当前工具"><div class="tool-context-head"><b id="tool-name">浏览</b><span id="tool-hint">拖动画面探索</span></div>
  <div class="services densities" id="densities" hidden>${DENSITIES.map(([z,n,d])=>`<button class="tile" data-density="${z}" aria-pressed="false"><b><i class="swatch z${z}"></i>${n}</b><span>${d}</span></button>`).join('')}</div>
@@ -201,37 +205,77 @@ function updateHud(){
  updateGuide();
 }
 
-// —— M6 batch 3: alerts, problem markers, demand tips, WASD ——
+// —— M6 batch 3: alerts, problem markers, demand tips, WASD; #28: growth blockers and locating ——
 let problems:Problem[]=[];
 let problemKey='';
+let blockers:Blocker[]=[],blockersOf:Analysis|null=null;
+// Where each alert / blocker last pointed, so repeated clicks step through every spot; and the spot being shown.
+const cursor=new Map<string,number>();
+let focus:{spot:Spot;at:number}|null=null,selectedLot:{x:number;y:number}|null=null;
+function visibleRect(){const top=document.querySelector('.topbar')!.getBoundingClientRect().bottom,dock=document.querySelector('.dock')!.getBoundingClientRect().top,rail=document.querySelector('.info-rail')!.getBoundingClientRect().right;
+ const r={x0:Math.min(rail,innerWidth/3),y0:top,x1:innerWidth,y1:Math.max(top+120,dock)},panel=$('#blockers');
+ // Keep the located spot out from under the open blockers panel: beside it on wide screens, in the taller free band above / below it on narrow ones.
+ if(!panel.hidden){const p=panel.getBoundingClientRect();
+  if(p.width<(r.x1-r.x0)*.6)r.x1=Math.max(r.x0+160,p.left);
+  else if(p.top-r.y0>=r.y1-p.bottom)r.y1=Math.max(r.y0+80,p.top);else r.y0=Math.min(r.y1-80,p.bottom);}
+ return r;}
+function locate(spot:Spot,what:string){
+ camera=centerOn(spot,visibleRect(),camera.zoom);focus={spot,at:performance.now()};
+ const b=spot.id!=null?city.buildings.get(spot.id):undefined;if(b)showBuildingCard(b);else if(!showLotCard(spot.tx,spot.ty))hideBuildingCard();
+ paintProblems();render();status(`已定位：${what}`);
+}
+function step(key:string,n:number,dir:1|-1){const i=cursor.has(key)?cycle(cursor.get(key)!,n,dir):dir===1?0:n-1;cursor.set(key,i);return i;}
+function problemSpot(p:Problem):Spot{return {x:p.x,y:p.y,w:p.w,d:p.d,tx:p.x,ty:p.y,id:p.id,tiles:1};}
 function updateAlerts(){
  problems=collectProblems(city,analysis);
- const sum=summarizeProblems(problems);
- const key=`${sum.noUtility}|${sum.abandoned}|${cityVersion}`;
+ if(analysis&&analysis!==blockersOf){blockersOf=analysis;blockers=growthBlockers(city,sim,analysis);}
+ else if(!analysis)blockers=[];
+ const sum=summarizeProblems(problems),nb=blockers.length;
+ const key=`${sum.noUtility}|${sum.abandoned}|${nb}|${cityVersion}`;
  const box=$('#alerts');
  if(key!==problemKey){
   problemKey=key;
   const bits:string[]=[];
-  if(sum.noUtility)bits.push(`<button type="button" class="chip warn" data-alert="noUtility" title="点击跳到第一处">⚡ ${sum.noUtility} 处无水电</button>`);
-  if(sum.abandoned)bits.push(`<button type="button" class="chip bad" data-alert="abandoned" title="点击跳到第一处">🏚 ${sum.abandoned} 栋空置</button>`);
+  if(sum.noUtility)bits.push(`<button type="button" class="chip warn" data-alert="noUtility" title="点击轮流定位每一处">⚡ ${sum.noUtility} 处无水电</button>`);
+  if(sum.abandoned)bits.push(`<button type="button" class="chip bad" data-alert="abandoned" title="点击轮流定位每一处">🏚 ${sum.abandoned} 栋空置</button>`);
+  if(nb)bits.push(`<button type="button" class="chip" data-alert="blockers" aria-controls="blockers" aria-pressed="${!$('#blockers').hidden}" title="城市为什么不再增长">◔ 增长阻碍 ${nb}</button>`);
   box.innerHTML=bits.join('');
   box.hidden=!bits.length;
   box.querySelectorAll<HTMLButtonElement>('[data-alert]').forEach(b=>b.onclick=()=>{
-   const kind=b.dataset.alert as Problem['kind'];
-   const p=problems.find(x=>x.kind===kind);if(!p)return;
-   const mid={x:p.x+p.w/2,y:p.y+p.d/2};const q=iso(mid.x,mid.y);
-   camera={x:innerWidth/2-q.x*camera.zoom,y:innerHeight/2-q.y*camera.zoom,zoom:Math.max(camera.zoom,.9)};
-   const bld=city.buildings.get(p.id);if(bld)showBuildingCard(bld);render();
-   status(kind==='noUtility'?`已定位：${p.label} · 没有水电`:`已定位：${p.label} · 空置 / 废弃边缘`);
+   const kind=b.dataset.alert!;
+   if(kind==='blockers'){toggleBlockers();return;}
+   const list=problems.filter(x=>x.kind===kind);if(!list.length)return;
+   const i=step(`alert:${kind}`,list.length,1),p=list[i];
+   locate(problemSpot(p),`${p.label} · ${kind==='noUtility'?'没有水电':'空置 / 废弃边缘'}（${i+1} / ${list.length}）`);
   });
  }
+ if(!$('#blockers').hidden)renderBlockers();
  paintProblems();
 }
+let blockersHtml='';
+function renderBlockers(){
+ const list=$('#blocker-list');
+ const html=blockers.length?blockers.map((b,k)=>{const n=b.spots.length,i=cursor.get(`blocker:${b.key}:${b.zone??0}`);
+  return `<li data-k="${k}"><div class="blocker-text"><b>${b.title}</b><small>${b.hint}</small></div>${n?`<div class="blocker-nav seg"><button type="button" data-dir="-1" aria-label="上一处">‹</button><span>${i==null?`${n} 处`:`${i+1} / ${n}`}</span><button type="button" data-dir="1" aria-label="下一处">›</button></div>`:''}</li>`;}).join('')
+  :'<li class="none">暂无明显阻碍：需求、道路、水电和岗位都跟得上。</li>';
+ if(html===blockersHtml)return;blockersHtml=html;list.innerHTML=html;
+ list.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach(btn=>btn.onclick=()=>{
+  const b=blockers[Number(btn.closest('li')!.dataset.k)];if(!b||!b.spots.length)return;
+  const i=step(`blocker:${b.key}:${b.zone??0}`,b.spots.length,Number(btn.dataset.dir) as 1|-1);
+  locate(b.spots[i],`${b.title}（${i+1} / ${b.spots.length}）`);renderBlockers();
+ });
+}
+function toggleBlockers(open=$('#blockers').hidden){$('#blockers').hidden=!open;blockersHtml='';if(open)renderBlockers();document.querySelector('[data-alert="blockers"]')?.setAttribute('aria-pressed',String(open));}
+$('#blockers-close').onclick=()=>toggleBlockers(false);
 
 // Static markers in world space (they pan and zoom with the map), redrawn only when a snapshot changes the problem list.
+// The located spot gets an outline for a few seconds so it can be found even when zoomed out.
+const FOCUS_MS=4000;
 function paintProblems(){
  markers.clear();
- if(!problems.length)return;
+ if(focus&&performance.now()-focus.at<FOCUS_MS){const {x,y,w,d}=focus.spot,c=[iso(x,y),iso(x+w,y),iso(x+w,y+d),iso(x,y+d)];
+  markers.poly(c.flatMap(p=>[p.x,p.y])).fill({color:0xf0c24a,alpha:.18}).stroke({color:0xd08a2a,width:3/Math.max(.3,camera.zoom),alpha:.95});}
+ else focus=null;
  for(const p of problems){
   const cx=p.x+p.w/2,cy=p.y+p.d/2,o=iso(cx,cy);
   const y=o.y-28;
@@ -245,6 +289,10 @@ function paintProblems(){
   }
  }
 }
+window.setInterval(()=>{if(focus&&performance.now()-focus.at>=FOCUS_MS)paintProblems();},1000);
+// Monthly trends in the finance drawer: rebuilt only when a month is added (not per frame or per snapshot).
+let trendKey='';
+function refreshTrends(){const h=sim.history,k=`${h.length}|${h[h.length-1]?.day??-1}|${sim.historyFrom}|${cityVersion}`;if(k===trendKey)return;trendKey=k;$('#trend-body').innerHTML=formatTrends(sim);}
 
 // Demand tips: titles refresh on each sim snapshot; an open tip refreshes with them. The tip lives outside the demand box
 // (whose backdrop-filter would clip it) and is placed with position:fixed above the demand box.
@@ -269,7 +317,7 @@ function showDemandTip(el:HTMLElement){
 function hideDemandTip(){ demandTipFor=null; $('#demand-tip').hidden = true; }
 // Everything derived from the simulation (problem list, alert chips, markers, demand tips) refreshes per snapshot,
 // not per frame or per render.
-function simChanged(){updateAlerts();refreshDemandTips();}
+function simChanged(){updateAlerts();refreshDemandTips();refreshTrends();}
 
 // Tutorial card: advance through every step already done, then point at the tool for the next one.
 function updateGuide(){guideStep();placeBuildingCard();}
@@ -615,18 +663,22 @@ let down:{x:number;y:number;cx:number;cy:number;pan:boolean;button:number}|null=
 app.canvas.addEventListener('contextmenu',e=>e.preventDefault());
 app.canvas.addEventListener('pointerdown',e=>{if(e.button>2)return;if(space)spaceDragged=true;const pan=space||e.button!==0||tool==='select';down={x:e.clientX,y:e.clientY,cx:camera.x,cy:camera.y,pan,button:e.button};moved=false;app.canvas.setPointerCapture(e.pointerId);
  if(!pan&&(tool==='road'||tool==='erase'||zoneFor(tool))){const c=cell(e.clientX,e.clientY);drag={start:c,end:c};paintHover();}});
-function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;}
-function showBuildingCard(b:Building){selectedId=b.id;const r=inspectBuilding(city,sim,analysis,b);$('#card-body').innerHTML=formatBuildingCard(r);const card=$('#building-card');card.hidden=false;placeBuildingCard();}
+function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;}
+function showBuildingCard(b:Building){selectedId=b.id;selectedLot=null;const r=inspectBuilding(city,sim,analysis,b);$('#card-body').innerHTML=formatBuildingCard(r);const card=$('#building-card');card.hidden=false;placeBuildingCard();}
 // The guide card shares the top-left corner; while it is open the building card sits right below it instead of on top.
 function placeBuildingCard(){const card=$('#building-card'),g=$('#guide');if(card.hidden)return;if(g.hidden||innerWidth<=760){card.style.top='';card.style.maxHeight='';return;}
  const top=Math.round(g.getBoundingClientRect().bottom+12);card.style.top=`${top}px`;card.style.maxHeight=`${Math.max(160,innerHeight-top-140)}px`;}
-function refreshBuildingCard(){if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}showBuildingCard(b);}
+// An empty zoned tile: why it is (not) growing (#28). False when the tile is not an empty zoned lot.
+function showLotCard(x:number,y:number){const r=inspectLot(city,sim,analysis,x,y);if(!r)return false;selectedId=null;selectedLot={x,y};
+ $('#card-body').innerHTML=`<div class="panel-title">${r.title}<small>${x}, ${y}</small></div><div class="eyebrow">${r.ok?'可以生长':'为什么不生长'}</div><ul class="reasons${r.ok?' ok':''}">${r.reasons.map(t=>`<li>${t}</li>`).join('')}</ul>`;
+ $('#building-card').hidden=false;placeBuildingCard();return true;}
+function refreshBuildingCard(){if(selectedLot){if(!showLotCard(selectedLot.x,selectedLot.y)){const b=city.buildings.get(city.cells[selectedLot.y*city.size+selectedLot.x]);if(b)showBuildingCard(b);else hideBuildingCard();}return;}if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}showBuildingCard(b);}
 $('#card-close').onclick=()=>hideBuildingCard();
 app.canvas.addEventListener('pointermove',e=>{pointer={x:e.clientX,y:e.clientY};if(down){const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>5)moved=true;if(down.pan){camera.x=down.cx+dx;camera.y=down.cy+dy;render();}}
  hover=cell(e.clientX,e.clientY);if(drag)drag.end=hover;picked=tool==='erase'?hitBuilding(e.clientX,e.clientY):undefined;paintHover();});
 app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan,button=down.button;down=null;
  // Only a plain left click opens the building card; right / middle drags just pan.
- if(pan){if(tool==='select'&&!moved&&button===0&&!space){const b=hitBuilding(e.clientX,e.clientY);if(b)showBuildingCard(b);else hideBuildingCard();}return;}
+ if(pan){if(tool==='select'&&!moved&&button===0&&!space){const b=hitBuilding(e.clientX,e.clientY);if(b)showBuildingCard(b);else{const c=cell(e.clientX,e.clientY);if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&showLotCard(c.x,c.y)))hideBuildingCard();}}return;}
  const c=cell(e.clientX,e.clientY),d=drag;drag=null;
  if(tool==='road'&&d)act({t:'road',a:clampCell(d.start),b:clampCell(c)});
  else if(zoneFor(tool)&&d)act({t:'zone',a:d.start,b:c,z:zoneFor(tool)!});
@@ -645,7 +697,7 @@ $('#reset').onclick=home;
 // No separate pause button: clicking the running speed pauses, and that button shows ⏸ until it is clicked again to resume.
 function setSpeed(s:number){speed=s;if(s)lastSpeed=s;post({type:'speed',speed:s});updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
-function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();season=seasonOf(sim.day);
+function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();blockers=[];blockersOf=null;selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();season=seasonOf(sim.day);
  loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();}
 $('#stress').onclick=()=>{stress=!stress;const c=createDemo(stress);replaceCity(c,freshSim(c));$('#stress').textContent=stress?'返回示例街区':'载入密集测试城';status(stress?'已载入密集测试城：256×256，模拟照常在后台线程运行。':'已返回银杏街区示例。');};
 function newCity(guided:boolean){const c=createEmpty(),s=freshSim(c);s.tutorial=guided?0:-1;replaceCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status('一片新的土地。先在大道边建一座水电站，再拖出第一条街吧。');}
