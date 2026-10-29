@@ -4,10 +4,11 @@ import { ArtCache, artKey, heightOf, INK, mix } from './art';
 import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, serviceCoverage, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, UNDOABLE, type Edit, type EditResult } from './edits';
 import { EditLedger, type AckOutcome, type EditAck, type UndoEntry } from './confirm';
-import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, safetyLabel, mergePreview, collectProblems, summarizeProblems, explainDemand, type Problem } from './inspect';
+import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, mergePreview, collectProblems, summarizeProblems, explainDemand, type Problem } from './inspect';
 import type { DumpReply, FromHost, ToHost } from './simhost';
-import { store as saveStore, loadGame, saveErrorText, AUTO_SLOT, MANUAL_SLOT, SAFETY_SLOT } from './save';
-import { SaveManager, backupThenConfirm, saveText, slotLine, type Dump, type SaveReport } from './saving';
+import { store as saveStore, loadGame, saveErrorText } from './save';
+import { readSave, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
+import { SaveManager, backupThenConfirm, saveText, slotRows, clock, SLOT_OF, KIND_LABEL, type Dump, type SaveReport, type SaveKind, type SlotRead } from './saving';
 import { Vehicles, drawWalker } from './vehicles';
 import { LANE_CAPACITY } from './traffic';
 import { seasonOf, clockLabel, DAY_SECONDS, SEASON_LABEL, WEATHER_LABEL, type Season, type Weather } from './seasons';
@@ -76,8 +77,9 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <label class="slider"><span>服务预算</span><input type="range" min="50" max="150" step="10" id="budget"><b id="budget-v"></b></label>
  <div class="ledger" id="ledger"></div></aside>
  <aside id="drawer-settings" class="drawer" hidden aria-label="存档与设置"><div class="panel-title">存档与设置</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
- <div class="row"><button id="save" class="btn-text">⇩ 存档</button><button id="load" class="btn-text">⇧ 读档</button></div><p class="note" id="save-info"></p>
- <div class="row"><button id="load-safety" class="btn-text">↺ 读应急档</button></div><p class="note" id="safety-info"></p>
+ <div class="row"><button id="save" class="btn-text">⇩ 存档</button><button id="export" class="btn-text" title="把当前城市导出为文件">⇪ 导出</button><button id="import" class="btn-text" title="从文件导入城市">⇫ 导入</button></div>
+ <input type="file" id="import-file" accept=".json,application/json" hidden>
+ <ul class="slots" id="slots" aria-label="存档列表"></ul><p class="note">应急档在替换城市（新城市 / 示例街区 / 读档 / 导入）前自动写入。</p>
  <div class="row"><button id="new" class="btn-text">◇ 新城市</button><button id="demo" class="btn-text">◈ 示例街区</button></div>
  <div class="row"><button id="grid" class="btn-text" aria-pressed="false">▦ 网格</button><button id="reset" class="btn-text">◎ 回到中心</button></div>
  <div class="row"><button id="daynight" class="btn-text" aria-pressed="true">☾ 昼夜交替</button><button id="guide-again" class="btn-text">✎ 新手引导</button></div>
@@ -660,13 +662,27 @@ $('#guide-skip').onclick=()=>{edit({t:'tutorial',step:-1});updateGuide();status(
 $('#guide-again').onclick=()=>{if(sim.tutorial>=0)return;edit({t:'tutorial',step:0});updateGuide();status('新手引导已打开，已完成的步骤会自动跳过。');};
 $('#demo').onclick=async()=>{if(await confirmReplace('载入示例街区？','当前进度会被替换。')){const c=createDemo();replaceCity(c,freshSim(c));status('已返回银杏街区示例。');}};
 $('#save').onclick=async()=>{reportSave(await saves.save('manual'));};
-// 读档 reads the manual slot, then the monthly auto slot. The safety slot has its own button and is never written by auto-save.
-$('#load').onclick=async()=>{try{const g=(await loadGame(MANUAL_SLOT))??(await loadGame(AUTO_SLOT));if(!g)return status('还没有存档。');if(!(await confirmReplace('读取存档？','当前进度会被替换。')))return;replaceCity(City.from(g.city,MAP_SIZE),upgradeState(g.sim));status(`已读档：${dateLabel(g.sim.day)}。`);}catch(e){fail(`读档失败：${saveErrorText(e)}。`);}};
-// Reading the safety slot first keeps it in memory, so confirmReplace can store the current city there: 读应急档 twice swaps back.
-$('#load-safety').onclick=async()=>{try{const g=await loadGame(SAFETY_SLOT);if(!g)return status('还没有应急档。');if(!(await confirmReplace('读取应急档？',`${safetyLabel(g)}。当前进度会被替换`)))return;replaceCity(City.from(g.city,MAP_SIZE),upgradeState(g.sim));status(`已读应急档：${dateLabel(g.sim.day)}。`);}catch(e){fail(`读取应急档失败：${saveErrorText(e)}。`);}};
-async function refreshSafetyInfo(){try{$('#safety-info').textContent=safetyLabel(await loadGame(SAFETY_SLOT));}catch{$('#safety-info').textContent='应急档：浏览器不允许读取本地存储';}}
-// Last successful save per slot, read back from storage (so it also shows saves from earlier sessions).
-async function refreshSaveInfo(){refreshSafetyInfo();try{const [m,a]=await Promise.all([loadGame(MANUAL_SLOT),loadGame(AUTO_SLOT)]);$('#save-info').textContent=`${slotLine('manual',m,dateLabel)}\n${slotLine('auto',a,dateLabel)}`;}catch{$('#save-info').textContent='存档：浏览器不允许读取本地存储';}}
+// Every load (slot, file) is migrated and checked first (savefile.ts); a damaged or too-new save is refused with its reason and
+// the current city stays. Only a checked save reaches confirmReplace, so a bad file never costs the 应急档 its last backup.
+async function replaceWithSave(g:SaveGame,title:string,body:string,done:string){if(!(await confirmReplace(title,body)))return;replaceCity(City.from(g.city,MAP_SIZE),g.sim);status(done);}
+async function loadSlot(kind:SaveKind){const name=KIND_LABEL[kind];let g:SaveGame|undefined;
+ try{g=await loadGame(SLOT_OF[kind]);}catch(e){return fail(`读取${name}失败：${saveErrorText(e)}。当前城市没有变化。`);}
+ if(!g)return status(`还没有${name}。`);
+ await replaceWithSave(g,`读取${name}？`,`${name}：${dateLabel(g.sim.day)} · 存于 ${clock(g.savedAt)}。当前进度会被替换。`,`已读取${name}：${dateLabel(g.sim.day)}。`);}
+$('#export').onclick=async()=>{try{const d=await dumpWorker(),g=readSave(toStored(d.game)),name=saveFileName(g);
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([encodeSaveFile(g)],{type:'application/json'}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+ status(`已导出：${name}（${dateLabel(g.sim.day)}）。`);}catch(e){fail(`导出失败：${saveErrorText(e)}。`);}};
+const importInput=$<HTMLInputElement>('#import-file');
+$('#import').onclick=()=>{importInput.value='';importInput.click();};
+importInput.onchange=async()=>{const file=importInput.files?.[0];if(!file)return;let g:SaveGame;
+ try{if(file.size>64e6)throw new SaveContentError('corrupt','文件过大');g=decodeSaveFile(await file.text());}catch(e){return fail(`导入失败：${saveErrorText(e)}。当前城市没有变化。`);}
+ await replaceWithSave(g,'导入存档？',`${file.name}：${dateLabel(g.sim.day)}。当前进度会被替换。`,`已导入：${dateLabel(g.sim.day)}。`);};
+// The slot list, read back from storage (so it also shows saves from earlier sessions); each row has its own 读取 button.
+const SLOT_KINDS:SaveKind[]=['manual','auto','safety'];
+async function refreshSaveInfo(){const reads=await Promise.all(SLOT_KINDS.map(k=>loadGame(SLOT_OF[k]).then(g=>g as SlotRead,error=>({error}))));
+ $('#slots').replaceChildren(...slotRows(SLOT_KINDS.map((k,i)=>[k,reads[i]]),dateLabel).map(r=>{const li=document.createElement('li');li.className='slot';li.dataset.slot=r.kind;
+  const t=document.createElement('span');t.textContent=r.text+(r.newest?' · 最新':'');const b=document.createElement('button');b.className='btn-text';b.textContent='读取';b.disabled=!r.loadable;b.dataset.loadSlot=r.kind;b.setAttribute('aria-label',`读取${KIND_LABEL[r.kind]}`);b.onclick=()=>loadSlot(r.kind);
+  li.append(t,b);return li;}));}
 // Top-bar drawers: finance / settings. One open at a time.
 const DRAWER_BTNS:Record<string,string>={finance:'hud-money',settings:'btn-settings'};
 function closeDrawers(){for(const id of Object.keys(DRAWER_BTNS)){const d=$(`#drawer-${id}`);d.hidden=true;const b=$(`#${DRAWER_BTNS[id]}`);b.setAttribute('aria-pressed','false');}}

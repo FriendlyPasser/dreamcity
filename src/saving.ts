@@ -3,6 +3,7 @@
 // dump requested after some edits holds every one of them applied or refused — confirmed progress, never a prediction — and
 // its money, buildings, zones and date are one consistent moment of the simulation.
 import { AUTO_SLOT, MANUAL_SLOT, SAFETY_SLOT, saveErrorText, type SaveGame, type SaveStore } from './save';
+import { readSave, toStored } from './savefile';
 export type SaveKind = 'manual' | 'auto' | 'safety';
 export const SLOT_OF: Record<SaveKind, string> = { manual: MANUAL_SLOT, auto: AUTO_SLOT, safety: SAFETY_SLOT };
 export const KIND_LABEL: Record<SaveKind, string> = { manual: '手动存档', auto: '自动存档', safety: '应急档' };
@@ -20,6 +21,10 @@ export class SaveManager {
   let d: Dump;
   try { d = await this.dump(); }
   catch { return this.failed(kind, '没能从模拟线程取得城市状态'); }
+  // Check what is about to be written with the same rules as a load: a state that could not be loaded back must never
+  // overwrite the last good save in its slot.
+  try { d = { ...d, game: readSave(toStored(d.game)) }; }
+  catch (e) { return this.failed(kind, saveErrorText(e)); }
   // An auto-save whose city was replaced before its turn to write is dropped; a manual or safety save writes what was asked.
   const live = () => kind !== 'auto' || d.gen === this.gen();
   try { if (!(await this.store.put(SLOT_OF[kind], d.game, live))) return { ok: false, kind, skipped: true }; }
@@ -74,4 +79,18 @@ export async function backupThenConfirm(saves: Pick<SaveManager, 'save'>, ask: A
   if (c !== 'skip') return false;
   return await ask(title, `${body}当前城市没有任何备份，替换后无法找回。确定不备份就替换吗？`, [['cancel', '取消', true], ['ok', '不备份，直接替换']]) === 'ok';
  }
+}
+// The settings drawer's slot list: what each slot holds, whether it can be loaded, and which loadable save is the newest
+// (by real save time), so a newer auto-save next to an older manual save is visible and either can be picked.
+export type SlotRead = SaveGame | undefined | { error: unknown };
+export type SlotRow = { kind: SaveKind; text: string; loadable: boolean; newest: boolean; game?: SaveGame };
+export function slotRows(reads: [SaveKind, SlotRead][], date: (day: number) => string): SlotRow[] {
+ const rows: SlotRow[] = reads.map(([kind, r]) => {
+  if (r && 'error' in r) return { kind, text: `${KIND_LABEL[kind]}：无法读取 · ${saveErrorText(r.error)}`, loadable: false, newest: false };
+  return { kind, text: slotLine(kind, r, date), loadable: !!r, newest: false, game: r };
+ });
+ let best: SlotRow | null = null;
+ for (const row of rows) if (row.game && (!best || row.game.savedAt > best.game!.savedAt)) best = row;
+ if (best && rows.filter(r => r.loadable).length > 1) best.newest = true;
+ return rows;
 }
