@@ -95,7 +95,8 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  const commute = analysis && z===1 ? (analysis.traffic.commute.get(b.id) ?? null) : null;
  const reasons: string[] = [];
  if (z > 0) {
-  if (coverage.utility <= 0) reasons.push('没有水电覆盖：入住率上不去，附近同区空地也不会生长');
+  if (coverage.utility <= 0) reasons.push('没有水电：需要临街并建好水电站，否则入住率上不去，附近同区空地也不会生长');
+  else if (coverage.utility < 1) reasons.push(`水电供给不足（只够 ${pct(coverage.utility)}）：再建一座水电站`);
   if (z===1) {
    if (coverage.police < .2 && coverage.fire < .2) reasons.push('治安与消防覆盖不足');
    else { if (coverage.police < .2) reasons.push('缺少派出所覆盖'); if (coverage.fire < .2) reasons.push('缺少消防站覆盖'); }

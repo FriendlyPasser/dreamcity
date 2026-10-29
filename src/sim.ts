@@ -16,13 +16,23 @@ export const DAY_MS = [Infinity, 500, 250, 120];
 export const ROAD_COST = 20, TREE_COST = 30, START_MONEY = 20000, ROAD_REACH = 3, BASE_TAX = 9;
 export const MAX_FLOORS: Record<Zone, number> = { 0: 0, 1: 5, 2: 3, 3: 2 };
 export const SERVICES: Record<ServiceKind, { label: string; cost: number; upkeep: number; radius: number; desc: string }> = {
- utility: { label: '水电站', cost: 3000, upkeep: 200, radius: 40, desc: '没有水电，分区不会生长，居民也住不久' },
+ // utility has no radius: it feeds every street-front lot through the roads, up to its capacity (see utilitySupply).
+ utility: { label: '水电站', cost: 3000, upkeep: 200, radius: 0, desc: '没有水电，分区不会生长，居民也住不久' },
  police: { label: '派出所', cost: 2000, upkeep: 100, radius: 16, desc: '治安让居民安心' },
  fire: { label: '消防站', cost: 2000, upkeep: 100, radius: 16, desc: '消防覆盖让居民安心' },
  school: { label: '小学', cost: 2500, upkeep: 120, radius: 18, desc: '有孩子的家庭最在意' },
  clinic: { label: '社区诊所', cost: 2500, upkeep: 130, radius: 18, desc: '看病方便，满意度更高' },
  park: { label: '街心公园', cost: 800, upkeep: 40, radius: 10, desc: '提升周边地价和满意度' },
 };
+// Water & power: each plant supplies UTILITY_CAPACITY (scaled by the service budget); every zoned building draws by its occupants,
+// workshops double. Shortage spreads evenly over all street-front buildings.
+export const UTILITY_CAPACITY = 2000;
+const UTILITY_DRAW: Record<Zone, number> = { 0: 0, 1: 1, 2: 1, 3: 2 };
+export function utilitySupply(city: City, budget = 1) {
+ let demand = 0, plants = 0;
+ for (const b of city.buildings.values()) { if (b.kind==='utility') plants++; else demand += capacity(b)*occ(b)*UTILITY_DRAW[ZONE_OF[b.kind]]; }
+ return { demand: Math.round(demand), capacity: Math.round(plants*UTILITY_CAPACITY*budget) };
+}
 export const newState = (seed = 1): SimState => ({
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
  taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0 }, commute: 0, milestone: 0, tutorial: -1,
@@ -107,10 +117,19 @@ function stamp(map: Float32Array, n: number, b: Building, r: number, v: number) 
   map[y*n+x] += v*(1-Math.max(dx, dy)/(r+1));
  }
 }
-export type Analysis = { traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
+export type Analysis = { traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
 export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newState()): Analysis {
  const n = city.size, N = n*n, dist = roadDistance(city), reach = Math.sqrt(s.budget);
- const coverage = Object.fromEntries(SERVICE_KINDS.map(k => [k, serviceCoverage(city, k, Math.round(SERVICES[k].radius*reach))])) as Record<ServiceKind, Float32Array>;
+ const coverage = Object.fromEntries(SERVICE_KINDS.filter(k => k!=='utility').map(k => [k, serviceCoverage(city, k, Math.round(SERVICES[k].radius*reach))])) as Record<ServiceKind, Float32Array>;
+ // Utilities: any lot within reach of a street is connected; the share of demand the plants can meet is its supply.
+ const utility = utilitySupply(city, s.budget), share = utility.capacity<=0 ? 0 : utility.demand<=utility.capacity ? 1 : utility.capacity/utility.demand;
+ coverage.utility = new Float32Array(N); if (share>0) for (let i = 0; i < N; i++) if (dist[i]<=ROAD_REACH) coverage.utility[i] = share;
+ // A building counts as street-front if any of its tiles is in reach, so its whole footprint is served.
+ if (share>0) for (const b of city.buildings.values()) {
+  let front = false;
+  for (let y = b.y; y < b.y+b.d && !front; y++) for (let x = b.x; x < b.x+b.w; x++) if (dist[y*n+x]<=ROAD_REACH) { front = true; break; }
+  if (front) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) coverage.utility[y*n+x] = share;
+ }
  const pollution = new Float32Array(N), noise = new Float32Array(N), lv = new Float32Array(N).fill(.3), happy = new Float32Array(N);
  for (let i = 0; i < N; i++) if (city.roads[i]) { noise[i] += .25; for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) noise[j] += .08; }
  for (const b of city.buildings.values()) {
@@ -126,7 +145,7 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newStat
   const safety = (c.police[i]+c.fire[i])/2, care = (c.school[i]+c.clinic[i])/2;
   lv[i] = clamp(lv[i]+(dist[i]===1 ? .05 : 0)+c.park[i]*.2+safety*.12+care*.12-pollution[i]*.45-noise[i]*.12, 0, 1);
   const h = .32+safety*.2+care*.2+c.park[i]*.1+lv[i]*.15-pollution[i]*.45-noise[i]*.15-(s.taxes.r-BASE_TAX)*.025;
-  happy[i] = clamp(c.utility[i] > 0 ? h : h*.4, 0, 1);
+  happy[i] = clamp(h*(.4+.6*c.utility[i]), 0, 1);
  }
  // Long or impossible commutes sour a home's mood.
  const traffic = computeTraffic(city, roadAccess(city, ROAD_REACH), b => capacity(b)*occ(b)), anyJobs = [...city.buildings.values()].some(b => ZONE_OF[b.kind]>1);
@@ -135,7 +154,7 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newStat
   const m = traffic.commute.get(b.id) ?? Infinity, pen = commutePenalty(m, anyJobs);
   if (pen) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) happy[y*n+x] = clamp(happy[y*n+x]-pen, 0, 1);
  }
- return { traffic, dist, coverage, pollution, noise, landValue: lv, happiness: happy };
+ return { traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness: happy };
 }
 // Up to 20 minutes is fine; beyond that every minute costs a little mood. No reachable job at all costs more.
 export const commutePenalty = (minutes: number, anyJobs: boolean) => !isFinite(minutes) ? (anyJobs ? .15 : 0) : clamp((minutes-20)*.012, 0, .3);
@@ -148,14 +167,15 @@ function lotFits(city: City, a: Analysis, z: Zone, x: number, y: number, w: numb
  for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) { const k = j*city.size+i; if (city.zones[k]!==z || a.dist[k]>ROAD_REACH || a.coverage.utility[k]<=0) return false; }
  return true;
 }
-// Where occupancy settles: residents follow mood; shops and workshops follow land value and taxes. No utilities caps everything.
+// Where occupancy settles: residents follow mood; shops and workshops follow land value and taxes. No utilities caps everything;
+// a shortage pulls the target down toward that cap in proportion.
 function targetOcc(b: Building, a: Analysis, s: SimState) {
  const idx = b.y*Math.round(Math.sqrt(a.dist.length))+b.x;
- const z = ZONE_OF[b.kind], h = a.happiness[idx], v = a.landValue[idx];
- if (a.coverage.utility[idx] <= 0) return .25;
- if (z===1) return clamp(.15+h*1.15, 0, 1);
+ const z = ZONE_OF[b.kind], h = a.happiness[idx], v = a.landValue[idx], u = a.coverage.utility[idx];
+ if (u <= 0) return .25;
  const tax = z===2 ? s.taxes.c : s.taxes.i;
- return clamp(.55+v*.6-(tax-BASE_TAX)*.03-(z===2 ? a.pollution[idx]*.4 : 0), 0, 1);
+ const t = z===1 ? clamp(.15+h*1.15, 0, 1) : clamp(.55+v*.6-(tax-BASE_TAX)*.03-(z===2 ? a.pollution[idx]*.4 : 0), 0, 1);
+ return u>=1 ? t : Math.min(t, .25+(t-.25)*u);
 }
 export type StepResult = { grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; analysis: Analysis };
 // One simulated day.
@@ -163,8 +183,9 @@ export function step(city: City, s: SimState): StepResult {
  const a = analyze(city, s), n = city.size;
  const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, milestones: [], analysis: a };
  // Growth: sample empty, zoned, serviced lots within reach of a road.
+ // New buildings only move in while the plants have spare capacity.
  const lots: number[][] = [[], [], [], []];
- for (let i = 0; i < n*n; i++) { const z = city.zones[i]; if (z && !city.cells[i] && !city.roads[i] && a.dist[i]<=ROAD_REACH && a.coverage.utility[i]>0) lots[z].push(i); }
+ if (a.utility.demand < a.utility.capacity) for (let i = 0; i < n*n; i++) { const z = city.zones[i]; if (z && !city.cells[i] && !city.roads[i] && a.dist[i]<=ROAD_REACH && a.coverage.utility[i]>0) lots[z].push(i); }
  for (const z of [1, 2, 3] as const) {
   const dem = demandOf(s.demand, z); if (dem <= .05 || !lots[z].length) continue;
   for (let t = 0, tries = Math.ceil(dem*3); t < tries; t++) {
