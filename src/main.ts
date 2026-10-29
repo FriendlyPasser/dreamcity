@@ -25,6 +25,7 @@ const TOOL_INFO:Record<Tool,{icon:string;label:string;desc:string;hint:string}>=
  tree:{icon:'♧',label:'树木',desc:'银杏树',hint:`点击种树 · ¥${TREE_COST} · 提升周边地价`},
  erase:{icon:'⌫',label:'拆除',desc:'拆除',hint:'点击建筑拆除，拖动清空道路与分区'},
 };
+const SPEED_GLYPH=['⏸','▶','▶▶','▶▶▶'],SPEED_LABEL=['暂停','一倍速','二倍速','三倍速'];
 const ZONE_TOOL:Partial<Record<Tool,Zone>>={zoneR:1,zoneC:2,zoneI:3};
 const ZONE_COLOR=[0,0x6cc497,0x86a5e8,0xf2b84b];
 // Info layers: value read from the analysis, and whether high is good.
@@ -53,7 +54,7 @@ const BAD_HIGH=new Set<Layer>(['pollution','noise','traffic']);
 document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <main id="scene" aria-label="等距城市画布"></main>
  <header class="topbar"><div class="hud" role="group" aria-label="城市概况"><span id="date" class="date"></span><span id="clock" class="clock" title="时间 · 季节 · 天气"></span>
- <div class="speeds seg" role="group" aria-label="游戏速度">${['⏸','▶','▶▶','▶▶▶'].map((s,i)=>`<button data-speed="${i}" aria-label="${['暂停','一倍速','二倍速','三倍速'][i]}" aria-pressed="${i===1}" class="${i===1?'active':''}">${s}</button>`).join('')}</div></div>
+ <div class="speeds seg" role="group" aria-label="游戏速度">${[1,2,3].map(i=>`<button data-speed="${i}" aria-pressed="${i===1}" class="${i===1?'active':''}">${SPEED_GLYPH[i]}</button>`).join('')}</div></div>
  <div class="top-actions">
  <button id="btn-settings" class="chip" aria-pressed="false" aria-controls="drawer-settings">设置</button>
  <button id="sound" class="chip round" aria-label="声音" aria-pressed="true">♪</button><button id="help" class="chip round" aria-label="操作说明">?</button></div></header>
@@ -85,7 +86,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <div id="demand-tip" class="demand-tip" hidden role="tooltip"></div>
  <aside id="building-card" hidden aria-live="polite"><button type="button" id="card-close" class="icon-btn close" aria-label="关闭">✕</button><div id="card-body"></div></aside>
  <dialog id="confirm-dialog"><h2 id="confirm-title">确认</h2><p id="confirm-body"></p><div class="choices"><button id="confirm-ok" class="btn primary" value="ok">确定</button><button id="confirm-cancel" class="btn" value="cancel">取消</button></div></dialog>
- <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。水电沿道路送到所有临街建筑，每座水电站供给有限，需求超过供给时入住率和满意度下降、新建筑停止生长，需要再建一座。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。左侧栏可直接切换污染、噪音、满意度和各设施覆盖图层，再点一次关闭；⚡ 显示水电需求 / 供给能力。</p><p>点击底栏右侧的「资金」可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学与诊所、4 层以上的公寓，并获得一笔建设奖励。</p><p>浏览工具拖动画面，点击建筑查看详情；其他工具下按住空格、右键或中键拖动。滚轮缩放。方向键或 WASD 平移。数字 1–8 切换工具，P 暂停，G 网格，M 静音，Ctrl+Z 撤销，Esc 浏览。地图上的 ⚡ / 🏚️ 标记没有水电或已空置的建筑，顶栏会汇总提醒。悬停底栏左侧的需求条可看原因。新城市 / 示例 / 读档前会确认并自动存应急档。每月自动存档。</p><button id="close-help" class="btn primary">开始建造</button></dialog>
+ <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。水电沿道路送到所有临街建筑，每座水电站供给有限，需求超过供给时入住率和满意度下降、新建筑停止生长，需要再建一座。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。左侧栏可直接切换污染、噪音、满意度和各设施覆盖图层，再点一次关闭；⚡ 显示水电需求 / 供给能力。</p><p>点击底栏右侧的「资金」可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学与诊所、4 层以上的公寓，并获得一笔建设奖励。</p><p>浏览工具拖动画面，点击建筑查看详情；其他工具下按住空格、右键或中键拖动。滚轮缩放。方向键或 WASD 平移。数字 1–8 切换工具，空格或 P 暂停，G 网格，M 静音，Ctrl+Z 撤销，Esc 浏览。地图上的 ⚡ / 🏚️ 标记没有水电或已空置的建筑，顶栏会汇总提醒。悬停底栏左侧的需求条可看原因。新城市 / 示例 / 读档前会确认并自动存应急档。每月自动存档。</p><button id="close-help" class="btn primary">开始建造</button></dialog>
  <dialog id="welcome"><h2>欢迎来到梦城</h2><p>一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。</p><div class="choices"><button id="start-guided" class="btn primary">从一片空地开始 <small>带新手引导</small></button><button id="start-demo" class="btn">先逛逛银杏街区 <small>已经建好的示例</small></button></div></dialog>`;
 const sound=new Sound();
 const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
@@ -98,7 +99,7 @@ const world=new Container(),groundLayer=new Container(),lampLayer=new Container(
 let ground=new Graphics(),lamps=new Graphics();
 const vehicles=new Vehicles(cars),ambience=new Ambience(fx,sky);app.stage.addChild(world,sky);
 const cache=new ArtCache(app);
-let city=createDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,stress=false;
+let city=createDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,lastSpeed=1,stress=false;
 let serviceKind:ServiceKind='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
 let coveragePreview:{kind:ServiceKind;cov:Float32Array;gain:Float32Array}|null=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null;
 let pointer:{x:number;y:number}={x:0,y:0};
@@ -256,7 +257,7 @@ function guideStep(){
  $('#guide-step').textContent=`新手引导 ${sim.tutorial+1} / ${TUTORIAL.length}`;$('#guide-title').textContent=t.title;$('#guide-body').textContent=t.body;
  if(t.tool!=='select')document.querySelector(`[data-tool="${t.tool}"]`)?.classList.add('guide-pulse');
  if(t.service)document.querySelector(`[data-service="${t.service}"]`)?.classList.add('guide-pulse');
- if(t.waitForTime&&!speed)document.querySelector('[data-speed="1"]')?.classList.add('guide-pulse');
+ if(t.waitForTime&&!speed)document.querySelector(`[data-speed="${lastSpeed}"]`)?.classList.add('guide-pulse');
 }
 
 function refreshUnlocks(){
@@ -538,9 +539,9 @@ document.querySelectorAll<HTMLElement>('.demand .bar').forEach(el=>{
 // After any change to the mirrored city: repaint dirty ground chunks and rebuild the draw list.
 function mapChanged(){cityVersion++;markChanges();render();}
 const changed=mapChanged;
-let down:{x:number;y:number;cx:number;cy:number;pan:boolean;button:number}|null=null,space=false,moved=false;
+let down:{x:number;y:number;cx:number;cy:number;pan:boolean;button:number}|null=null,space=false,spaceDragged=false,moved=false;
 app.canvas.addEventListener('contextmenu',e=>e.preventDefault());
-app.canvas.addEventListener('pointerdown',e=>{if(e.button>2)return;const pan=space||e.button!==0||tool==='select';down={x:e.clientX,y:e.clientY,cx:camera.x,cy:camera.y,pan,button:e.button};moved=false;app.canvas.setPointerCapture(e.pointerId);
+app.canvas.addEventListener('pointerdown',e=>{if(e.button>2)return;if(space)spaceDragged=true;const pan=space||e.button!==0||tool==='select';down={x:e.clientX,y:e.clientY,cx:camera.x,cy:camera.y,pan,button:e.button};moved=false;app.canvas.setPointerCapture(e.pointerId);
  if(!pan&&(tool==='road'||tool==='erase'||ZONE_TOOL[tool])){const c=cell(e.clientX,e.clientY);drag={start:c,end:c};paintHover();}});
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;}
 function showBuildingCard(b:Building){selectedId=b.id;const r=inspectBuilding(city,sim,analysis,b);$('#card-body').innerHTML=formatBuildingCard(r);const card=$('#building-card');card.hidden=false;placeBuildingCard();}
@@ -569,8 +570,9 @@ $('#grid').onclick=toggleGrid;
 function home(){const z=Math.min(.82,Math.max(.35,(innerWidth-80)/1250));camera={x:innerWidth*.51,y:innerHeight*.50-city.size*16*z,zoom:z};render();}
 $('#reset').onclick=home;
 
-function setSpeed(s:number){speed=s;post({type:'speed',speed:s});updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const on=Number(b.dataset.speed)===s;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});}
-document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>setSpeed(Number(b.dataset.speed)));
+// No separate pause button: clicking the running speed pauses, and that button shows ⏸ until it is clicked again to resume.
+function setSpeed(s:number){speed=s;if(s)lastSpeed=s;post({type:'speed',speed:s});updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
+document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
 function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;coveragePreview=null;previewKey='';previewChunks=new Set();undoStack.length=0;born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();season=seasonOf(sim.day);
  loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();}
 $('#stress').onclick=()=>{stress=!stress;const c=createDemo(stress);replaceCity(c,freshSim(c));$('#stress').textContent=stress?'返回示例街区':'载入密集测试城';status(stress?'已载入密集测试城：256×256，模拟照常在后台线程运行。':'已返回银杏街区示例。');};
@@ -622,8 +624,11 @@ function toggleSound(){sound.start();sound.setMuted(!sound.muted);const b=$('#so
 $('#sound').onclick=toggleSound;$('#sound').classList.toggle('muted',sound.muted);$('#sound').setAttribute('aria-pressed',String(!sound.muted));
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?'☀ 一直白天':'☾ 昼夜交替';b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
-window.addEventListener('keydown',e=>{if(dialog.open||welcome.open||confirmDlg.open)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(PAN_CODES.has(e.code)&&!(e.target instanceof HTMLInputElement)){panKeys.add(e.code);e.preventDefault();}if(e.key.toLowerCase()==='m')toggleSound();if(e.code==='Space'){space=true;e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:1);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
-window.addEventListener('keyup',e=>{if(e.code==='Space')space=false;panKeys.delete(e.code);});window.addEventListener('blur',()=>{space=false;panKeys.clear();down=null;drag=null;});
+window.addEventListener('keydown',e=>{if(dialog.open||welcome.open||confirmDlg.open)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(PAN_CODES.has(e.code)&&!(e.target instanceof HTMLInputElement)){panKeys.add(e.code);e.preventDefault();}if(e.key.toLowerCase()==='m')toggleSound();if(e.code==='Space'){if(!e.repeat){space=true;spaceDragged=false;}e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:lastSpeed);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
+// HUD buttons clicked with the mouse give up focus, so a later shortcut key (Space, P, 1–8) doesn't light up the keyboard focus ring on them.
+document.addEventListener('click',e=>{const b=(e.target as HTMLElement).closest?.('.topbar button,.info-rail button,.dock button');if(b instanceof HTMLElement&&e.detail>0)b.blur();});
+// A tap of Space toggles pause; holding it while pressing the mouse pans instead.
+window.addEventListener('keyup',e=>{if(e.code==='Space'){if(space&&!spaceDragged&&!dialog.open&&!welcome.open&&!confirmDlg.open){e.preventDefault();setSpeed(speed?0:lastSpeed);}space=false;}panKeys.delete(e.code);});window.addEventListener('blur',()=>{space=false;panKeys.clear();down=null;drag=null;});
 let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;render();});
 // The simulation clock lives in the worker; each frame only animates, interpolates and reports.
 let frames:number[]=[];app.ticker.add(t=>{

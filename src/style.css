@@ -99,6 +99,8 @@ dialog{--aw:var(--awning-red)}
 .seg button{padding:5px 9px;border-radius:var(--r-pill);font-size:var(--fs-min);color:var(--muted)}
 .seg button:hover{background:var(--hover)}
 .seg button[aria-pressed="true"]{background:var(--wall-r);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--outline),0 2px 0 var(--wall-r-side)}
+.seg button.paused{background:var(--wall-i);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--outline),0 2px 0 var(--wall-i-side)}
+.speeds button{min-width:36px;text-align:center}
 
 /* 选项卡片：公共设施、信息图层 */
 .tile{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2) 10px;border-radius:var(--r-md);border:1.5px solid var(--outline-soft);background:var(--raised);box-shadow:0 2px 0 var(--extrude);text-align:left;font-size:var(--fs-min);line-height:1.45;color:var(--muted);transition:background .15s,border-color .15s}
