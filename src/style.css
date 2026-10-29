@@ -42,7 +42,7 @@ hr{border:0;border-top:1px solid var(--line);margin:var(--sp-4) 0}
 /* ===== 通用组件 ===== */
 
 /* 面板表面：所有浮在地图上的界面共用一种底色、描边、模糊和阴影 */
-.hud,.info-rail,.city-box,.drawer,#building-card,.tool-context,.toolbar,#toast,.demand-box,#debug-panel,.demand-tip,#cost-tag,dialog{
+.hud,.info-rail,.city-box,.drawer,#building-card,.tool-context,.toolbar,#toast,.demand-box,.money-box,#debug-panel,.demand-tip,#cost-tag,dialog{
   background:var(--surface-glass);border:1px solid var(--line);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);box-shadow:var(--shadow-1)}
 /* 叠在其他面板之上的（抽屉、建筑卡、悬停说明）阴影更深 */
 .drawer,#building-card,.demand-tip,#cost-tag{box-shadow:var(--shadow-2)}
@@ -105,22 +105,23 @@ hr{border:0;border-top:1px solid var(--line);margin:var(--sp-4) 0}
 .meter-row b{font-weight:500;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
 
 /* ===== 顶栏 ===== */
-.topbar{position:fixed;top:20px;left:var(--edge);right:var(--edge);display:flex;align-items:center;justify-content:flex-end;pointer-events:none;z-index:20}
+.topbar{position:fixed;top:20px;left:var(--edge);right:var(--edge);display:flex;align-items:center;justify-content:space-between;gap:10px;pointer-events:none;z-index:20}
 .top-actions{display:flex;gap:10px;align-items:center;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end}
-.hud{display:flex;align-items:center;gap:14px;min-height:40px;font-size:var(--fs-min);color:var(--muted);padding:4px 6px 4px 16px;border-radius:var(--r-pill)}
+.hud{pointer-events:auto;display:flex;align-items:center;gap:14px;min-height:40px;font-size:var(--fs-min);color:var(--muted);padding:4px 6px 4px 16px;border-radius:var(--r-pill)}
 .hud b{margin-left:var(--sp-1)}
-.hud b.negative{color:var(--bad)}
+.hud b.negative,.money-box b.negative{color:var(--bad)}
 .hud .date,.hud .clock{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
 .speeds{border-left:1px solid var(--line);padding-left:var(--sp-2)}
 .speeds button{letter-spacing:-2px}
 #sound.muted{color:var(--faint);text-decoration:line-through}
-.alerts{display:flex;gap:6px;align-items:center;pointer-events:auto;flex-wrap:wrap}
+/* 提醒竖排贴在右侧，顶栏下方；抽屉打开时盖在上面 */
+.alerts{position:fixed;right:var(--edge);top:var(--top);display:flex;flex-direction:column;gap:6px;align-items:flex-end;pointer-events:auto}
 .alerts[hidden]{display:none}
 
 /* ===== 右侧：城市概况与抽屉 ===== */
 .info-rail{position:fixed;left:var(--edge);top:var(--top);display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:var(--r-lg);z-index:15}
 .info-btn{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:52px;padding:7px 4px 6px;border-radius:var(--r-md);color:var(--muted);transition:background .15s}
-.info-btn:hover,.info-btn.active{background:var(--accent-soft);color:var(--accent)}
+.info-btn:hover,.info-btn.active,.info-btn[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}
 .info-btn.static{cursor:default}
 .info-btn.static:hover{background:var(--hover)}
 .info-icon{font-size:var(--fs-title);line-height:1.2}
@@ -194,6 +195,12 @@ hr{border:0;border-top:1px solid var(--line);margin:var(--sp-4) 0}
 .bar{display:grid;grid-template-columns:30px 1fr;align-items:center;font-size:var(--fs-min);color:var(--muted);cursor:help;border-radius:var(--r-sm)}
 .bar[data-z="1"] i{background:var(--zone-r)}.bar[data-z="2"] i{background:var(--zone-c)}.bar[data-z="3"] i{background:var(--zone-i)}
 .bar i.neg{opacity:.45}
+/* 资金贴在工具栏右侧，点击打开财政抽屉 */
+.money-box{min-width:136px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:4px;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-lg);pointer-events:auto;text-align:left;transition:background .15s}
+.money-box:hover{background:var(--hover)}
+.money-box .eyebrow{margin:0}
+.money-box b{font-family:var(--serif);font-size:var(--fs-display);font-weight:500;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.money-box small{font-size:var(--fs-min);color:var(--soft)}
 .toolbar{pointer-events:auto;padding:var(--sp-2);border-radius:var(--r-lg);z-index:18}
 .tool-group{display:flex;gap:5px}
 .tool{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;width:70px;padding:10px 10px 11px;border-radius:var(--r-md);font-size:var(--fs-min);color:var(--muted);transition:background .15s}
@@ -251,6 +258,7 @@ dialog p{color:var(--muted)}
   .city-box{width:auto;flex:0 0 auto}
   .milestone small{display:none}
   .demand-box{flex:1;width:auto}
+  .money-box{width:auto;margin-top:var(--sp-2)}
   .demand{grid-template-columns:repeat(3,1fr);gap:var(--sp-3)}
   .tool-context{width:calc(100vw - 20px);padding:var(--sp-2) 10px}
   .services{grid-template-columns:repeat(2,1fr)}
