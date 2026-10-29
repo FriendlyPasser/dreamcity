@@ -6,7 +6,7 @@ import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpo
 import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, safetyLabel, mergePreview, collectProblems, summarizeProblems, explainDemand, type Problem } from './inspect';
 import type { Snapshot, ToHost } from './simhost';
 import { saveGame, loadGame, AUTO_SLOT, SAFETY_SLOT } from './save';
-import { Vehicles } from './vehicles';
+import { Vehicles, drawWalker } from './vehicles';
 import { LANE_CAPACITY } from './traffic';
 import { seasonOf, clockLabel, DAY_SECONDS, SEASON_LABEL, WEATHER_LABEL, type Season, type Weather } from './seasons';
 import { Ambience } from './ambience';
@@ -442,6 +442,24 @@ function updateObjects(){
 // Per-frame light: tint the daytime art, fade lit windows in by night, flutter bunting when zoomed in.
 let litShown=false;
 // Buildings that appeared in the last simulation tick rise from the ground over about one tick.
+// Walkers stand up to ~15px tall, so drawn flat under the buildings (like cars) a lawn or wall behind them hides their bodies.
+// Each frame they are slotted into the building order by the same depth key as the building sort, one Graphics per gap.
+const walkerPool:Graphics[]=[];
+function placeWalkers(){
+ for(const g of walkerPool){g.clear();g.parent?.removeChild(g);}
+ const spots=vehicles.walkers;if(!spots.length)return;
+ const keys=ordered.map(b=>2*(b.x+b.y)+b.w+b.d);
+ for(let start=0,used=0;start<spots.length;used++){
+  const depth=2*(spots[start].x+spots[start].y);let lo=0,hi=keys.length;
+  while(lo<hi){const m=(lo+hi)>>1;if(keys[m]<=depth)lo=m+1;else hi=m;}
+  const limit=lo<keys.length?keys[lo]:Infinity;let end=start+1;while(end<spots.length&&2*(spots[end].x+spots[end].y)<limit)end++;
+  const g=walkerPool[used]??(walkerPool[used]=new Graphics());g.tint=tint;
+  for(let k=start;k<end;k++){const w=spots[k];drawWalker(g,w.x,w.y,w.color,w.walked);}
+  const next=lo<ordered.length?sprites.get(ordered[lo].id)?.sprite:undefined;
+  if(next?.parent===objects)objects.addChildAt(g,objects.getChildIndex(next));else objects.addChild(g);
+  start=end;
+ }
+}
 function applyLight(){
  groundLayer.tint=tint;cars.tint=tint;fx.tint=tint;lampLayer.alpha=night;
  const flutter=camera.zoom>=.45,ms=performance.now(),now=ms/1000;
@@ -637,6 +655,7 @@ let frames:number[]=[];app.ticker.add(t=>{
  const dt=Math.min(t.elapsedMS,100)/1000;
  panFromKeys(dt);
  vehicles.update(city,speed?analysis?.traffic??null:null,dt,[0,1,1.5,2][speed]);
+ placeWalkers();
  ambientFrame(dt);
  hudFrame();
  if(born.size)applyLight();
