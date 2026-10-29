@@ -545,7 +545,12 @@ function paintHover(){overlay.clear();overlay.alpha=1;let tag:{text:string;bad:b
   tag=z?zoneCostTag(city,a,b,z):eraseCostTag(city,a,b);
   for(let y=r.y0;y<=r.y1;y++)for(let x=r.x0;x<=r.x1;x++)tile(x,y,z?ZONE_COLOR[z]:0xe5a6a2,.45);showCostTag(tag);return;
  }
- if(tool==='service'){const ok=serviceSpot(hover).ok;tag=serviceCostTag(city,sim,serviceKind,hover);for(let y=hover.y;y<hover.y+2;y++)for(let x=hover.x;x<hover.x+2;x++)tile(x,y,ok?0x82b5a1:0xdf9696,.55);updateServicePreview();showCostTag(tag);return;}
+ // The coverage layer under a facility is itself green/red, so the footprint gets a light fill and a haloed outline to stand out.
+ if(tool==='service'){const ok=serviceSpot(hover).ok,{x,y}=hover;tag=serviceCostTag(city,sim,serviceKind,hover);
+  const pts=[iso(x,y),iso(x+2,y),iso(x+2,y+2),iso(x,y+2)].flatMap(t=>[t.x,t.y]);
+  overlay.poly(pts).fill({color:ok?0xfff8ea:0xd9534f,alpha:ok?.6:.55}).stroke({color:0xffffff,width:6,alpha:.95,join:'round'});
+  overlay.poly(pts).stroke({color:ok?0x2f7a62:0xb53a36,width:2.5,alpha:1,join:'round'});
+  updateServicePreview();showCostTag(tag);return;}
  if(tool==='tree'){const ok=city.canPlace(hover.x,hover.y,1,1);tag=treeCostTag(city,sim.money,hover);tile(hover.x,hover.y,ok?0x82b5a1:0xdf9696,.55);showCostTag(tag);return;}
  showCostTag(null);
 }
