@@ -26,6 +26,7 @@ function rig(make: () => City = createDemo) {
   while (inbox.length) {
    const msg = inbox.shift()!;
    if (msg.type === 'ack') { const o = ledger.ack(msg); outcomes.push(o); for (let n = ledger.releaseUndos(); n > 0; n--) undo(); continue; }
+   if (msg.type === 'dump') continue;
    const use = ledger.snapshot(msg.seq); uses.push(use);
    if (use !== 'current') continue;
    m.city.setBuildings(msg.buildings, msg.nextId); m.city.roads.set(msg.roads); m.city.zones.set(msg.zones); m.sim = msg.sim; days.push(msg.sim.day);

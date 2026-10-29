@@ -8,9 +8,12 @@ import type { Milestone } from './progress';
 export type ToHost =
  | { type: 'edit'; seq: number; edit: Edit }
  | { type: 'load'; seq: number; city: CityData; sim: SimState }
- | { type: 'speed'; speed: number };
+ | { type: 'speed'; speed: number }
+ // Ask for the authoritative city and state, e.g. to save it: answered with a DumpReply after every message sent before it.
+ | { type: 'dump'; id: number };
+export type DumpReply = { type: 'dump'; id: number; seq: number; city: CityData; sim: SimState };
 export type StepEvents = { days: number; grown: number; upgraded: number; removed: number; milestones: Milestone[]; monthEnd: boolean };
-export type FromHost = Snapshot | EditAck;
+export type FromHost = Snapshot | EditAck | DumpReply;
 // seq: the last edit/load applied. A snapshot with seq below what the main thread has sent is stale; only its events matter.
 export type Snapshot = {
  type: 'state'; seq: number; at: number; dayMs: number; stepMs: number;
@@ -26,14 +29,15 @@ export class SimHost {
  city = new City(); sim = upgradeState({});
  seq = 0; speed = 1;
  private acc = 0; private dirty = true; private pending = noEvents(); private stepMs = 0;
- // ack receives the authoritative result of every edit, in order, right after it is applied (see confirm.ts).
- constructor(private post: (s: Snapshot, transfer: ArrayBuffer[]) => void, private now: () => number = () => performance.now(), private ack: (a: EditAck) => void = () => {}) {}
+ // reply receives the authoritative result of every edit, in order, right after it is applied (see confirm.ts), and dumps.
+ constructor(private post: (s: Snapshot, transfer: ArrayBuffer[]) => void, private now: () => number = () => performance.now(), private reply: (m: EditAck | DumpReply) => void = () => {}) {}
  handle(m: ToHost) {
   if (m.type==='speed') { this.speed = m.speed; return; }
+  if (m.type==='dump') { this.reply({ type: 'dump', id: m.id, seq: this.seq, city: this.city.serialize(), sim: structuredClone(this.sim) }); return; }
   this.seq = m.seq;
   if (m.type==='load') { this.city = City.from(m.city); this.sim = upgradeState(m.sim); this.acc = 0; this.dirty = true; return; }
   const pre = beginUndo(this.city, this.sim, m.edit), result = applyEdit(this.city, this.sim, m.edit);
-  this.ack({ type: 'ack', seq: m.seq, t: m.edit.t, result, undo: result.ok && pre ? finishUndo(this.city, this.sim, pre) : undefined });
+  this.reply({ type: 'ack', seq: m.seq, t: m.edit.t, result, undo: result.ok && pre ? finishUndo(this.city, this.sim, pre) : undefined });
   if (affectsAnalysis(m.edit)) this.dirty = true;
   else this.publish(null);
  }
