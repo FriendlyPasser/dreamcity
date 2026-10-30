@@ -6,8 +6,12 @@
 // such (corrupt / version) instead of being loaded.
 import { readSave, toStored, SaveContentError, type SaveGame } from './savefile';
 export type { SaveGame } from './savefile';
-// slot1: 存档 button. auto: written at month end. safety: written only right before the city is replaced (新城市 / 示例街区 / 读档).
+// Before per-city saves: slot1 (存档 button), auto (month end), safety (before the city was replaced). Only read now, once, to
+// carry the newest of slot1 / auto over into the city list (see migrateLegacy in saving.ts).
 export const MANUAL_SLOT = 'slot1', AUTO_SLOT = 'auto', SAFETY_SLOT = 'safety';
+// Each city's save lives under CITY_PREFIX + its id; INDEX_KEY holds the list of cities.
+export const CITY_PREFIX = 'city:', INDEX_KEY = 'cities';
+export type CityMeta = { id: string; name: string; day: number; pop: number; savedAt: number };
 const DB = 'dreamcity', STORE = 'saves';
 export type SaveErrorKind = 'unavailable' | 'quota' | 'aborted' | 'failed' | 'corrupt' | 'version';
 export class SaveError extends Error {
@@ -64,20 +68,44 @@ export class SaveStore {
  // isCurrent is checked when the write's turn comes; returning false skips it (resolves false), e.g. an auto-save of a city
  // that has since been replaced.
  put(slot: string, data: SaveGame, isCurrent: () => boolean = () => true): Promise<boolean> {
-  const job = this.queue.then(async () => { if (!isCurrent()) return false; await this.run('readwrite', s => s.put(toStored(data), slot)); return true; });
-  this.queue = job.catch(() => {});
-  return job;
+  return this.enqueue(async () => { if (!isCurrent()) return false; await this.run('readwrite', s => s.put(toStored(data), slot)); return true; });
  }
  // A slot's save, migrated and checked; undefined when empty. Rejects with kind corrupt / version for a bad save.
  get(slot: string): Promise<SaveGame | undefined> {
-  const job = this.queue.then(async () => {
+  return this.enqueue(async () => {
    const raw = await this.run<unknown>('readonly', s => s.get(slot));
    if (raw === undefined) return undefined;
    try { return readSave(raw); } catch (e) { throw asSaveError(e, 'corrupt'); }
   });
-  this.queue = job.catch(() => {});
-  return job;
  }
+ // One save per city, keyed by its id, plus a small index (name, date, population) so the city list never reads whole saves.
+ // The save and its index entry are written in one transaction: both land or neither does.
+ putCity(id: string, data: SaveGame, isCurrent: () => boolean = () => true): Promise<boolean> {
+  const meta: CityMeta = { id, name: data.sim.cityName, day: data.sim.day, pop: data.sim.pop, savedAt: data.savedAt };
+  return this.enqueue(async () => {
+   if (!isCurrent()) return false;
+   await this.run('readwrite', s => { this.editIndex(s, l => [meta, ...l.filter(m => m.id !== id)]); return s.put(toStored(data), CITY_PREFIX + id); });
+   return true;
+  });
+ }
+ getCity(id: string) { return this.get(CITY_PREFIX + id); }
+ deleteCity(id: string): Promise<void> {
+  return this.enqueue(() => this.run('readwrite', s => { this.editIndex(s, l => l.filter(m => m.id !== id)); return s.delete(CITY_PREFIX + id); }).then(() => {}));
+ }
+ // The city list, most recently saved first; undefined if no index was ever written (a save from before per-city saves).
+ listCities(): Promise<CityMeta[] | undefined> {
+  return this.enqueue(async () => {
+   const raw = await this.run<unknown>('readonly', s => s.get(INDEX_KEY));
+   return Array.isArray(raw) ? (raw as CityMeta[]).slice().sort((a, b) => b.savedAt - a.savedAt) : undefined;
+  });
+ }
+ // Write an index without touching any save (marks the old-slot migration as done).
+ initIndex(): Promise<void> { return this.enqueue(() => this.run('readwrite', s => { this.editIndex(s, l => l); return s.count(); }).then(() => {})); }
+ private editIndex(s: IDBObjectStore, change: (l: CityMeta[]) => CityMeta[]) {
+  const r = s.get(INDEX_KEY);
+  r.onsuccess = () => { s.put(change(Array.isArray(r.result) ? r.result : []), INDEX_KEY); };
+ }
+ private enqueue<T>(f: () => Promise<T>): Promise<T> { const job = this.queue.then(f); this.queue = job.catch(() => {}); return job; }
 }
 export const store = new SaveStore();
 export const saveGame = (slot: string, data: SaveGame) => store.put(slot, data);

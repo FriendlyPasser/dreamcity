@@ -6,7 +6,7 @@ import { newState } from '../src/sim';
 import { SimHost, type DumpReply } from '../src/simhost';
 import type { Edit } from '../src/edits';
 import { SaveStore, SaveError, saveErrorText, AUTO_SLOT, MANUAL_SLOT, SAFETY_SLOT, type SaveGame } from '../src/save';
-import { SaveManager, backupThenConfirm, saveText, slotLine, type Dump, type Ask } from '../src/saving';
+import { SaveManager, saveBeforeSwitch, migrateLegacy, saveText, cityLine, type Dump, type Ask } from '../src/saving';
 import { dateLabel } from '../src/sim';
 
 const game = (day: number, money = 1000): SaveGame => {
@@ -26,7 +26,7 @@ function broken(mode: Mode): () => IDBFactory {
     if (mode === 'open-error') { req.error = { name: 'UnknownError', message: 'disk' }; req.onerror?.(); return; }
     req.result = { close() {}, transaction() {
      const t: any = {}, r: any = {};
-     t.objectStore = () => ({ put: () => r, get: () => r });
+     t.objectStore = () => ({ put: () => r, get: () => r, delete: () => r, count: () => r });
      later(() => {
       if (mode === 'request-error') { r.error = { name: 'QuotaExceededError', message: 'full' }; r.onerror?.(); t.error = r.error; t.onerror?.(); t.onabort?.(); }
       else { r.result = undefined; r.onsuccess?.(); t.error = { name: 'AbortError', message: 'aborted' }; t.onabort?.(); }
@@ -56,14 +56,14 @@ test('request failure, transaction abort and missing storage all reject — none
  const cases: [Mode | 'none', string][] = [['request-error', '本地存储空间不足'], ['abort-after-success', '写入被中止'], ['open-error', '浏览器不允许使用本地存储'], ['open-throws', '浏览器不允许使用本地存储'], ['none', '浏览器不允许使用本地存储']];
  for (const [mode, text] of cases) {
   const s = new SaveStore(mode === 'none' ? () => undefined : broken(mode));
-  await assert.rejects(s.put(SAFETY_SLOT, game(1)), (e: unknown) => e instanceof SaveError && saveErrorText(e) === text, mode);
-  // And through the manager the safety backup is reported as failed, never as 已备份.
-  const m = new SaveManager(s, async () => ({ gen: 1, game: game(1) }), () => 1);
-  const r = await m.save('safety');
+  await assert.rejects(s.putCity('a', game(1)), (e: unknown) => e instanceof SaveError && saveErrorText(e) === text, mode);
+  // And through the manager the save before switching is reported as failed, and the player is asked.
+  const m = new SaveManager(s, async () => ({ gen: 1, city: 'a', game: game(1) }), () => 1);
+  const r = await m.save('switch');
   assert.equal(r.ok, false, mode);
   let asked = '';
-  await backupThenConfirm(m, async (title, body) => { asked += title + body; return 'cancel'; }, '开始新城市？', '当前进度会被替换。');
-  assert.doesNotMatch(asked, /已自动存/, mode); assert.match(asked, /应急备份失败/);
+  assert.equal(await saveBeforeSwitch(m, async (title, body) => { asked += title + body; return 'cancel'; }), false);
+  assert.match(asked, /保存失败.*没能保存当前城市/, mode);
  }
 });
 
@@ -73,61 +73,96 @@ test('writes land in call order, so an earlier save never overwrites a later one
  assert.equal((await s.get(MANUAL_SLOT))!.sim.day, 12);
 });
 
-test('failed backup: cancelling keeps the city and the old 应急档; retry can succeed; skipping needs a second, explicit yes', async () => {
+test('failed save before switching: cancelling keeps the city and its last save; retry can succeed; skipping needs a second, explicit yes', async () => {
  const idb = new IDBFactory(), real = new SaveStore(() => idb);
- await real.put(SAFETY_SLOT, game(5));
+ await real.putCity('a', game(5));
  let failures = 1;
- const flaky = { put: (slot: string, g: SaveGame, live?: () => boolean) => failures-- > 0 ? Promise.reject(new SaveError('quota', 'full')) : real.put(slot, g, live) };
- const m = new SaveManager(flaky, async () => ({ gen: 1, game: game(99) }), () => 1);
+ const flaky = { putCity: (id: string, g: SaveGame, live?: () => boolean) => failures-- > 0 ? Promise.reject(new SaveError('quota', 'full')) : real.putCity(id, g, live) };
+ const m = new SaveManager(flaky, async () => ({ gen: 1, city: 'a', game: game(99) }), () => 1);
  const script = (answers: string[]) => { const seen: string[] = []; const ask: Ask = async (t, b, c) => { seen.push(`${t}|${b}|${c.map(x => x[0]).join(',')}`); return answers.shift()!; }; return { ask, seen }; };
- // Cancel: nothing replaced, old safety save intact.
+ // Cancel: nothing replaced, the city's last save intact.
  let s = script(['cancel']);
- assert.equal(await backupThenConfirm(m, s.ask, '载入示例街区？', '当前进度会被替换。'), false);
- assert.match(s.seen[0], /^应急备份失败\|.*本地存储空间不足.*当前城市还在.*\|retry,skip,cancel$/);
- assert.equal((await real.get(SAFETY_SLOT))!.sim.day, 5, 'the earlier valid backup is still there');
- // Retry: the second attempt commits, then the usual confirmation says so.
- failures = 1; s = script(['retry', 'ok']);
- assert.equal(await backupThenConfirm(m, s.ask, '载入示例街区？', '当前进度会被替换。'), true);
- assert.match(s.seen[1], /已自动存一份到应急档/);
- assert.equal((await real.get(SAFETY_SLOT))!.sim.day, 99);
- // Skip: a separate confirmation that names the missing backup; its default (first) choice is cancel.
+ assert.equal(await saveBeforeSwitch(m, s.ask), false);
+ assert.match(s.seen[0], /^保存失败\|.*本地存储空间不足.*当前城市还在.*\|retry,skip,cancel$/);
+ assert.equal((await real.getCity('a'))!.sim.day, 5, 'the earlier valid save is still there');
+ // Retry: the second attempt commits; no further question.
+ failures = 1; s = script(['retry']);
+ assert.equal(await saveBeforeSwitch(m, s.ask), true);
+ assert.equal(s.seen.length, 1);
+ assert.equal((await real.getCity('a'))!.sim.day, 99);
+ // Skip: a separate confirmation; its default (first) choice is cancel.
  failures = 1; s = script(['skip', 'cancel']);
- assert.equal(await backupThenConfirm(m, s.ask, '开始新城市？', '当前进度会被替换。'), false);
- assert.match(s.seen[1], /没有任何备份.*\|cancel,ok$/);
+ assert.equal(await saveBeforeSwitch(m, s.ask), false);
+ assert.match(s.seen[1], /无法找回.*\|cancel,ok$/);
  failures = 1; s = script(['skip', 'ok']);
- assert.equal(await backupThenConfirm(m, s.ask, '开始新城市？', '当前进度会被替换。'), true);
+ assert.equal(await saveBeforeSwitch(m, s.ask), true);
+ // A save that works asks nothing; a city that is not kept (no id) switches without saving.
+ s = script([]);
+ assert.equal(await saveBeforeSwitch(m, s.ask), true);
+ assert.equal(await saveBeforeSwitch(new SaveManager(flaky, async () => ({ gen: 1, city: null, game: game(1) }), () => 1), s.ask), true);
+ assert.equal(s.seen.length, 0);
 });
 
-test('auto-save failures are announced once until it works again; manual failures every time', async () => {
+test('every city has its own save; the list holds name, date and population, newest first; deleting removes both', async () => {
+ const idb = new IDBFactory(), s = new SaveStore(() => idb);
+ const named = (day: number, name: string, at: number) => { const g = game(day); g.sim.cityName = name; g.sim.pop = day * 10; g.savedAt = at; return g; };
+ await s.putCity('a', named(10, '东湖', 100));
+ await s.putCity('b', named(20, '西岭', 200));
+ await s.putCity('a', named(30, '东湖新城', 300)); // a later save of a: one entry, updated, now first
+ const b = new SaveStore(() => idb);
+ const list = (await b.listCities())!;
+ assert.deepEqual(list.map(m => [m.id, m.name, m.day, m.pop]), [['a', '东湖新城', 30, 300], ['b', '西岭', 20, 200]]);
+ assert.equal((await b.getCity('a'))!.sim.day, 30); assert.equal((await b.getCity('b'))!.sim.day, 20);
+ assert.match(cityLine(list[0], dateLabel), /^建城第 1 年.* · 300 人 · 存于 /);
+ await b.deleteCity('a');
+ assert.deepEqual((await b.listCities())!.map(m => m.id), ['b']);
+ assert.equal(await b.getCity('a'), undefined);
+});
+
+test('old saves: the newest of 手动存档 / 自动存档 becomes the first city, once; a damaged one is skipped', async () => {
+ const idb = new IDBFactory(), s = new SaveStore(() => idb);
+ assert.equal(await s.listCities(), undefined, 'no index yet');
+ await s.put(MANUAL_SLOT, { ...game(40), savedAt: 1 }); await s.put(AUTO_SLOT, { ...game(60), savedAt: 2 }); await s.put(SAFETY_SLOT, { ...game(80), savedAt: 3 });
+ let n = 0; const id = () => `c${++n}`;
+ const list = await migrateLegacy(s, id);
+ assert.deepEqual(list.map(m => [m.id, m.day]), [['c1', 60]], 'auto was newer; the 应急档 is not carried over');
+ assert.equal((await s.getCity('c1'))!.sim.day, 60);
+ assert.equal((await migrateLegacy(s, id)).length, 1, 'runs once');
+ assert.equal((await s.get(MANUAL_SLOT))!.sim.day, 40, 'old slots stay');
+ // Nothing to carry over: an empty list, and still only once.
+ const idb2 = new IDBFactory(), empty = new SaveStore(() => idb2);
+ assert.deepEqual(await migrateLegacy(empty, id), []);
+ assert.deepEqual(await empty.listCities(), []);
+});
+
+test('auto-save failures are announced once until it works again; success stays quiet', async () => {
  let fail = true;
- const store = { put: async () => { if (fail) throw new SaveError('unavailable', 'x'); return true; } };
- const m = new SaveManager(store, async () => ({ gen: 1, game: game(30) }), () => 1);
+ const store = { putCity: async () => { if (fail) throw new SaveError('unavailable', 'x'); return true; } };
+ const m = new SaveManager(store, async () => ({ gen: 1, city: 'a', game: game(30) }), () => 1);
  const texts: (string | null)[] = [];
  for (let i = 0; i < 3; i++) texts.push(saveText(await m.save('auto'), dateLabel));
- assert.match(texts[0]!, /自动存档失败：浏览器不允许使用本地存储/); assert.equal(texts[1], null); assert.equal(texts[2], null);
- assert.match(saveText(await m.save('manual'), dateLabel)!, /^存档失败/);
- assert.match(saveText(await m.save('manual'), dateLabel)!, /^存档失败/);
+ assert.match(texts[0]!, /自动保存失败：浏览器不允许使用本地存储/); assert.equal(texts[1], null); assert.equal(texts[2], null);
+ assert.equal(saveText(await m.save('switch'), dateLabel), null, 'a switch failure is asked about in its dialog instead');
  fail = false;
- assert.match(saveText(await m.save('auto'), dateLabel)!, /自动存档恢复正常/);
+ assert.match(saveText(await m.save('auto'), dateLabel)!, /自动保存恢复正常/);
  assert.equal(saveText(await m.save('auto'), dateLabel), null, 'quiet when all is well');
- assert.match(saveText(await m.save('manual'), dateLabel)!, /^已存档：建城第 1 年/);
- assert.equal(m.last?.kind, 'manual');
- assert.match(slotLine('auto', undefined, dateLabel), /自动存档：暂无/);
+ assert.equal(saveText(await m.save('switch'), dateLabel), null);
+ assert.equal(m.last?.kind, 'switch');
 });
 
 test('month ends during a running auto-save run it once more afterwards; a replaced city’s auto-save is dropped', async () => {
  const idb = new IDBFactory(), s = new SaveStore(() => idb);
  let day = 30, gen = 1, dumps = 0;
  const reports: string[] = [];
- const m = new SaveManager(s, async () => { dumps++; return { gen, game: game(day) }; }, () => gen, r => reports.push(r.ok ? 'ok' : r.skipped ? 'skipped' : 'fail'));
- const run = m.monthEnd(); day = 60; m.monthEnd(); m.monthEnd();
+ const m = new SaveManager(s, async () => { dumps++; return { gen, city: 'a', game: game(day) }; }, () => gen, r => reports.push(r.ok ? 'ok' : r.skipped ? 'skipped' : 'fail'));
+ const run = m.autoSave(); day = 60; m.autoSave(); m.autoSave();
  await run;
  assert.equal(dumps, 2, 'one follow-up save covers every month end that arrived meanwhile');
- assert.equal((await s.get(AUTO_SLOT))!.sim.day, 60, 'the latest state was written');
+ assert.equal((await s.getCity('a'))!.sim.day, 60, 'the latest state was written');
  // The city is replaced after the dump was taken but before the write: skipped, the slot keeps the last good save.
- const late = m.monthEnd(); gen = 2; await late;
+ const late = m.autoSave(); gen = 2; await late;
  assert.deepEqual(reports, ['ok', 'ok', 'skipped']);
- assert.equal((await s.get(AUTO_SLOT))!.sim.day, 60);
+ assert.equal((await s.getCity('a'))!.sim.day, 60);
 });
 
 test('saving during fast play stores the worker’s consistent state, not edits still in flight', async () => {
@@ -147,9 +182,9 @@ test('saving during fast play stores the worker’s consistent state, not edits 
  // Edits and days after the request are not part of this save.
  host.handle({ type: 'edit', seq: ++seq, edit: { t: 'road', a: { x: 2, y: 2 }, b: { x: 9, y: 2 } } }); host.advance();
  const idb = new IDBFactory(), st = new SaveStore(() => idb);
- const m = new SaveManager(st, async (): Promise<Dump> => { const d = replies.shift()!; return { gen: 1, game: { city: d.city, sim: d.sim, savedAt: 1 } }; }, () => 1);
- assert.equal((await m.save('manual')).ok, true);
- const g = (await new SaveStore(() => idb).get(MANUAL_SLOT))!, c = City.from(g.city);
+ const m = new SaveManager(st, async (): Promise<Dump> => { const d = replies.shift()!; return { gen: 1, city: 'a', game: { city: d.city, sim: d.sim, savedAt: 1 } }; }, () => 1);
+ assert.equal((await m.save('switch')).ok, true);
+ const g = (await new SaveStore(() => idb).getCity('a'))!, c = City.from(g.city);
  assert.equal(g.sim.money, at.money); assert.equal(g.sim.day, at.day);
  assert.deepEqual(c.roads, at.roads); assert.deepEqual(c.zones, at.zones); assert.deepEqual([...c.buildings.values()], at.buildings);
  assert.equal(c.roads[2*n+2], 0, 'the road sent after the save request is not in it');
