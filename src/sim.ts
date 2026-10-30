@@ -140,35 +140,62 @@ function stamp(map: Float32Array, n: number, b: Building, r: number, v: number) 
 // Service load (#27): each police / fire station, school and clinic serves a limited number of residents: everyone living where
 // its coverage passes SERVICE_CATCHMENT counts; past capacity every covered tile's coverage shrinks in proportion, down to SERVICE_MIN_SHARE, so dense
 // districts feel crowded services until another facility is built. Parks have no capacity.
+// Load is pooled per catchment, not city-wide (PR #38 review): a catchment is one connected patch of covered tiles, so facilities
+// whose reach touches share their capacity, while a crowded district does not thin out a quiet one across town.
 export const SERVICE_LOAD: Partial<Record<ServiceKind, number>> = { police: 1500, fire: 1500, school: 800, clinic: 800 };
 export const SERVICE_MIN_SHARE = .5, SERVICE_CATCHMENT = .1;
-export type ServiceLoad = { residents: number; capacity: number; share: number };
+// at: the catchment's lowest tile index, which names it (see loadAt).
+export type CatchmentLoad = { at: number; residents: number; capacity: number; share: number };
+// residents / capacity: city totals; share: the most crowded catchment's (1 when none is over capacity).
+export type ServiceLoad = { residents: number; capacity: number; share: number; groups: CatchmentLoad[] };
 export type Lot = { x: number; y: number; w: number; d: number };
 // Only facilities that front a street count toward capacity (an unconnected one serves nobody).
 const frontsStreet = (n: number, dist: Uint8Array, b: Lot) => { for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) if (x>=0&&y>=0&&x<n&&y<n&&dist[y*n+x] <= 1) return true; return false; };
-// Load of one capped service from its raw (unscaled) coverage. extras: planned facilities counted as if already built.
-export function kindLoad(city: City, kind: ServiceKind, raw: Float32Array, dist: Uint8Array, extras: Lot[] = []): ServiceLoad | undefined {
+const shareOf = (residents: number, capacity: number) => residents <= capacity || !capacity ? 1 : Math.max(SERVICE_MIN_SHARE, capacity/residents);
+// Catchments of one capped service from its raw (unscaled) coverage: label holds each covered tile's group index, -1 elsewhere.
+// extras: planned facilities counted as if already built.
+function catchments(city: City, kind: ServiceKind, raw: Float32Array, dist: Uint8Array, extras: Lot[] = []) {
  const per = SERVICE_LOAD[kind]; if (!per) return undefined;
- const n = city.size; let count = 0, residents = 0;
- for (const b of city.buildings.values()) {
-  if (b.kind===kind) { if (frontsStreet(n, dist, b)) count++; }
-  else if (housesPeople(ZONE_OF[b.kind]) && raw[b.y*n+b.x] > SERVICE_CATCHMENT) residents += uses(b).r*occ(b);
+ const n = city.size, N = n*n, label = new Int32Array(N).fill(-1), groups: CatchmentLoad[] = [], q: number[] = [];
+ for (let s = 0; s < N; s++) {
+  if (!(raw[s] > 0) || label[s] >= 0) continue;
+  const g = groups.length; groups.push({ at: s, residents: 0, capacity: 0, share: 1 });
+  q.length = 0; q.push(s); label[s] = g;
+  for (let h = 0; h < q.length; h++) for (const j of neighbours(q[h], n)) if (j >= 0 && raw[j] > 0 && label[j] < 0) { label[j] = g; q.push(j); }
  }
- for (const e of extras) if (frontsStreet(n, dist, e)) count++;
- const capacity = count*per;
- return { residents: Math.round(residents), capacity, share: residents <= capacity || !capacity ? 1 : Math.max(SERVICE_MIN_SHARE, capacity/residents) };
+ const groupAt = (x: number, y: number) => x>=0&&y>=0&&x<n&&y<n ? label[y*n+x] : -1;
+ for (const b of city.buildings.values()) {
+  if (b.kind===kind) { const g = groupAt(b.x, b.y); if (g >= 0 && frontsStreet(n, dist, b)) groups[g].capacity += per; }
+  else if (housesPeople(ZONE_OF[b.kind]) && raw[b.y*n+b.x] > SERVICE_CATCHMENT) groups[label[b.y*n+b.x]].residents += uses(b).r*occ(b);
+ }
+ for (const e of extras) { const g = groupAt(e.x, e.y); if (g >= 0 && frontsStreet(n, dist, e)) groups[g].capacity += per; }
+ let residents = 0, capacity = 0, share = 1;
+ for (const g of groups) { g.share = shareOf(g.residents, g.capacity); g.residents = Math.round(g.residents); residents += g.residents; capacity += g.capacity; share = Math.min(share, g.share); }
+ const load: ServiceLoad = { residents, capacity, share, groups: groups.filter(g => g.residents || g.capacity) };
+ return { load, label, groups };
+}
+export function kindLoad(city: City, kind: ServiceKind, raw: Float32Array, dist: Uint8Array, extras: Lot[] = []): ServiceLoad | undefined {
+ return catchments(city, kind, raw, dist, extras)?.load;
 }
 export function serviceLoad(city: City, coverage: Record<ServiceKind, Float32Array>, dist = roadDistance(city)) {
  const out: Partial<Record<ServiceKind, ServiceLoad>> = {};
  for (const k of Object.keys(SERVICE_LOAD) as ServiceKind[]) out[k] = kindLoad(city, k, coverage[k], dist);
  return out;
 }
+// The catchment tile i lies in, given that service's coverage (scaled or raw: both are > 0 on the same tiles). Walks the
+// covered patch to its lowest tile, the catchment's name. undefined when the tile is not covered.
+export function loadAt(l: ServiceLoad, cov: Float32Array, n: number, i: number): CatchmentLoad | undefined {
+ if (!(cov[i] > 0)) return undefined;
+ const seen = new Set<number>([i]), q = [i]; let low = i;
+ for (let h = 0; h < q.length; h++) { const t = q[h]; if (t < low) low = t; for (const j of neighbours(t, n)) if (j >= 0 && cov[j] > 0 && !seen.has(j)) { seen.add(j); q.push(j); } }
+ return l.groups.find(g => g.at === low);
+}
 // Effective (load-scaled) coverage of one service, exactly as analyze() computes it. With extras it answers "what if these
 // facilities were built": their reach and their capacity both count, so a preview can show relief under the old facilities too (#27).
 export function effectiveCoverage(city: City, kind: ServiceKind, budget: number, dist: Uint8Array, extras: Lot[] = []) {
- const cov = serviceCoverage(city, kind, Math.round(SERVICES[kind].radius*Math.sqrt(budget)), extras), load = kindLoad(city, kind, cov, dist, extras);
- if (load && load.share < 1) for (let i = 0; i < cov.length; i++) cov[i] *= load.share;
- return { cov, load };
+ const cov = serviceCoverage(city, kind, Math.round(SERVICES[kind].radius*Math.sqrt(budget)), extras), c = catchments(city, kind, cov, dist, extras);
+ if (c && c.load.share < 1) for (let i = 0; i < cov.length; i++) { const g = c.label[i]; if (g >= 0) cov[i] *= c.groups[g].share; }
+ return { cov, load: c?.load };
 }
 export type Analysis = { serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
 export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newState()): Analysis {
