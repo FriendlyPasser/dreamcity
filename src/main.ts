@@ -102,7 +102,7 @@ worker.onmessage=(e:MessageEvent<FromHost>)=>{
   lerp.fromPop=shownPop();lerp.fromMoney=shownMoney();lerp.at=now;lerp.ms=Math.min(Math.max(s.dayMs,250),1000);}
  else{lerp.fromPop=s.sim.pop;lerp.fromMoney=s.sim.money;}
  const level=sim.milestone;
- city.setBuildings(s.buildings,s.nextId);city.roads.set(s.roads);city.zones.set(s.zones);sim=s.sim;
+ city.setBuildings(s.buildings,s.nextId);city.roads.set(s.roads);city.zones.set(s.zones);city.open.set(s.open);sim=s.sim;
  if(sim.milestone!==level)refreshUnlocks();
  if(s.analysis)analysis=s.analysis;
  if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}

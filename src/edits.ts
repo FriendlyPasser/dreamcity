@@ -5,6 +5,8 @@ import { TREE_COST, SERVICES, type SimState, type Taxes } from './sim';
 import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 import { normalizeCityName, resolveSoftEvent, softById } from './goals';
+import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './terrain';
+import { BLOCK } from './core';
 import { stopSpot, TRANSIT, LINE_COLORS, MAX_LINES, MAX_LINE_STOPS, type BusLine } from './transit';
 export type Edit =
  | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
@@ -12,6 +14,8 @@ export type Edit =
  | { t: 'undo'; rec: UndoRecord }
  // Bus (#57): a stop on a roadside tile; a line created (id 0) or replaced by id; a line removed.
  | { t: 'stop'; p: Point } | { t: 'line'; line: BusLine } | { t: 'unline'; id: number }
+ // Map expansion (#58): buy block k (row-major over the BLOCK grid).
+ | { t: 'expand'; block: number }
  | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number } | { t: 'tutorial'; step: number } | { t: 'day'; day: number }
  | { t: 'rename'; name: string } | { t: 'event'; choice: string }
  // Test hook (like 'day'): queue a city event as if a month end had drawn it.
@@ -31,6 +35,7 @@ export type UndoRecord = {
  // Line edits (#57) touch no cells: they keep the whole line list before and after instead.
  lines?: { before: BusLine[]; after: BusLine[]; next: number };
 };
+// Expansion is not undoable: the purchase is final (like a milestone).
 export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline']);
 export const UNDO_DEPTH = 30;
 const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施', stop: '建公交站', line: '规划公交线', unline: '删除公交线' };
@@ -99,9 +104,19 @@ export function roadPlan(city: City, money: number, a: Point, b: Point, level: R
  const path = lPath(clampCell(city, a), clampCell(city, b)), n = city.size;
  const fresh = path.filter(p => !city.road(p.x, p.y)), changed = path.filter(p => { const v = city.roads[p.y*n+p.x]; return v!==0 && v!==level; });
  const blocked = path.some(p => { const o = city.at(p.x, p.y); return o && o.kind!=='tree' && !city.road(p.x, p.y); });
- let cost = fresh.length*ROAD_LEVELS[level].cost; for (const p of changed) cost += levelCost(city.roads[p.y*n+p.x], level);
- return { path, fresh, changed, blocked, cost, level, ok: !blocked && cost<=money && fresh.length+changed.length>0 };
+ // #58: every new tile must be in an open block; new tiles on water are bridges and cost BRIDGE_EXTRA more.
+ const closed = fresh.some(p => !city.isOpen(p.x, p.y)), bridges = fresh.filter(p => city.water(p.x, p.y)).length;
+ let cost = fresh.length*ROAD_LEVELS[level].cost+bridges*BRIDGE_EXTRA; for (const p of changed) cost += levelCost(city.roads[p.y*n+p.x], level);
+ return { path, fresh, changed, blocked, closed, bridges, cost, level, ok: !blocked && !closed && cost<=money && fresh.length+changed.length>0 };
 }
+// Why a w×d spot can't be built on because of the map itself (#58), or '' when the map allows it.
+export function landReason(city: City, p: Point, w = 1, d = 1) {
+ if (!city.inside(p.x, p.y) || !city.inside(p.x+w-1, p.y+d-1)) return '';
+ if (!city.openRect(p.x, p.y, p.x+w-1, p.y+d-1)) return '这块地还没开放：在「扩张」里买下它。';
+ for (let y = p.y; y < p.y+d; y++) for (let x = p.x; x < p.x+w; x++) if (city.water(x, y)) return '水面不能建造，只能铺桥。';
+ return '';
+}
+export const NOT_OPEN = '这块地还没开放：在「扩张」里买下它。';
 export function serviceSpot(city: City, sim: SimState, kind: ServiceKind, p: Point) {
  const free = city.canPlace(p.x, p.y, 2, 2); let road = false;
  for (let y = p.y-1; y <= p.y+2; y++) for (let x = p.x-1; x <= p.x+2; x++) { const edge = (x===p.x-1||x===p.x+2)!==(y===p.y-1||y===p.y+2); if (edge && city.road(x, y)) road = true; }
@@ -113,19 +128,24 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
  switch (e.t) {
   case 'road': {
    const level = e.level ?? 1, plan = roadPlan(city, sim.money, e.a, e.b, level), name = ROAD_LEVELS[level].name;
+   if (plan.closed) return fail(NOT_OPEN);
    if (plan.blocked) return fail('道路被建筑挡住了，先拆除或换一条线。');
    if (!plan.fresh.length && !plan.changed.length) return { ok: false, msg: `这里已经是${name}了。` };
    if (plan.cost > sim.money) return fail(`资金不够：需要 ${yuan(plan.cost)}。`);
    for (const p of plan.fresh) { const o = city.at(p.x, p.y); if (o) city.remove(o.id); const i = p.y*n+p.x; city.roads[i] = level; city.zones[i] = 0; }
    for (const p of plan.changed) city.roads[p.y*n+p.x] = level;
    sim.money -= plan.cost;
-   const bits = [plan.fresh.length ? `新铺 ${plan.fresh.length} 格${name}` : '', plan.changed.length ? `改建 ${plan.changed.length} 格为${name}` : ''].filter(Boolean).join('，');
+   const bits = [plan.fresh.length ? `新铺 ${plan.fresh.length} 格${name}${plan.bridges ? `（其中 ${plan.bridges} 格是桥）` : ''}` : '', plan.changed.length ? `改建 ${plan.changed.length} 格为${name}` : ''].filter(Boolean).join('，');
    return { ok: true, sound: 'road', n: plan.fresh.length+plan.changed.length, msg: `${bits}，花费 ${yuan(plan.cost)}。` };
   }
   case 'zone': {
-   const r = rect(clampCell(city, e.a), clampCell(city, e.b)); let k = 0;
-   for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) { const i = y*n+x, o = city.at(x, y); if (city.roads[i] || (o && o.kind!=='tree' && ZONE_OF[o.kind]!==e.z)) continue; if (city.zones[i]!==e.z) { city.zones[i] = e.z; k++; } }
-   return { ok: k > 0, sound: k ? 'zone' : undefined, msg: k ? `划出 ${k} 格${ZONE_NAME[e.z]}。道路 3 格内的空地会慢慢长出建筑。` : '没有可以划区的空地。' };
+   const r = rect(clampCell(city, e.a), clampCell(city, e.b)); let k = 0, water = 0, closed = 0;
+   for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) { const i = y*n+x, o = city.at(x, y);
+    if (city.terrain[i]) { water++; continue; } if (!city.isOpen(x, y)) { closed++; continue; }
+    if (city.roads[i] || (o && o.kind!=='tree' && ZONE_OF[o.kind]!==e.z)) continue; if (city.zones[i]!==e.z) { city.zones[i] = e.z; k++; } }
+   const skipped = [water ? `跳过 ${water} 格水面` : '', closed ? `${closed} 格未开放` : ''].filter(Boolean).join('，');
+   if (!k) return fail(water || closed ? `没有可以划区的空地（${skipped}）。` : '没有可以划区的空地。');
+   return { ok: true, sound: 'zone', msg: `划出 ${k} 格${ZONE_NAME[e.z]}${skipped ? `（${skipped}）` : ''}。道路 3 格内的空地会慢慢长出建筑。` };
   }
   case 'clear': {
    const r = rect(clampCell(city, e.a), clampCell(city, e.b)); let k = 0;
@@ -135,6 +155,7 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
   case 'erase': return city.remove(e.id) ? { ok: true, sound: 'demolish', msg: '拆除完成。' } : { ok: false };
   case 'tree': {
    if (sim.money < TREE_COST) return fail('资金不够种树了。');
+   const land = landReason(city, e.p); if (land) return fail(land);
    const p = e.p, t = city.place('tree', p.x, p.y, (p.x*7+p.y*3)%5===1 ? 1 : 3, (p.x+p.y)%3);
    if (!t) return fail('这里放不下一棵树。');
    sim.money -= TREE_COST; return { ok: true, sound: 'plant', msg: '种下一棵银杏，周边地价会慢慢上升。' };
@@ -142,6 +163,7 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
   case 'service': {
    const s = serviceSpot(city, sim, e.kind, e.p), info = SERVICES[e.kind];
    if (!isUnlocked(sim.milestone, e.kind)) return fail(`${info.label}在居民达到 ${MILESTONES[unlockLevel(e.kind)].pop} 人时解锁。`);
+   const land = landReason(city, e.p, 2, 2); if (land) return fail(land);
    if (!s.free) return fail('这里放不下：需要 2×2 的空地。');
    if (!s.road) return fail(`${info.label}需要临街，服务沿道路覆盖。`);
    if (!s.ok) return fail(`资金不够：需要 ${yuan(info.cost)}。`);
@@ -152,6 +174,7 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
   case 'stop': {
    const s = stopSpot(city, e.p);
    if (!isUnlocked(sim.milestone, 'bus')) return fail(`公交站在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人时解锁。`);
+   const land = landReason(city, e.p); if (land) return fail(land);
    if (!s.free) return fail('这里放不下公交站：需要一格空地。');
    if (!s.road) return fail('公交站要紧挨着道路。');
    if (sim.money < TRANSIT.stopCost) return fail(`资金不够：需要 ${yuan(TRANSIT.stopCost)}。`);
@@ -175,6 +198,14 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
    const l = sim.lines.find(x => x.id===e.id); if (!l) return fail('这条线路已经不在了。');
    sim.lines = sim.lines.filter(x => x.id!==e.id);
    return { ok: true, sound: 'demolish', msg: `${l.name}停运了。站点还在，可以连成新的线路。` };
+  }
+  case 'expand': {
+   if (!canExpand(city, e.block)) return fail(city.open[e.block] ? '这块地已经开放了。' : '只能买和已开放区域相邻的地块。');
+   if (expandLeft(city, sim.milestone) <= 0) return fail('扩张名额用完了：下一个人口里程碑会发新的名额。');
+   const price = expandPrice(city);
+   if (sim.money < price) return fail(`资金不够：买这块地需要 ${yuan(price)}。`);
+   city.open[e.block] = 1; sim.money -= price;
+   return { ok: true, sound: 'build', msg: `买下了一块 ${BLOCK}×${BLOCK} 的新地，花费 ${yuan(price)}。已开放 ${openCount(city)} 块。` };
   }
   case 'undo': return applyUndo(city, sim, e.rec);
   case 'taxes': sim.taxes = { ...e.taxes }; return { ok: true };

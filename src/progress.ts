@@ -2,15 +2,21 @@
 import { emptyRoads, type City, type ServiceKind } from './core';
 export type Unlock = ServiceKind | 'tower' | 'bus';
 export const UNLOCK_LABEL: Record<Unlock, string> = { utility: '水电站', police: '派出所', fire: '消防站', school: '小学', clinic: '社区诊所', park: '街心公园', tower: '城市公寓（4 层以上）', bus: '公交站与公交线路' };
-export type Milestone = { pop: number; name: string; reward: number; unlocks: Unlock[]; line: string };
+// claims (#58): map blocks this milestone lets the player buy (on top of the earlier ones).
+export type Milestone = { pop: number; name: string; reward: number; unlocks: Unlock[]; line: string; claims: number };
 export const MILESTONES: Milestone[] = [
- { pop: 0, name: '空地', reward: 0, unlocks: ['utility', 'park'], line: '一条从城外接来的大道，一片空地。' },
- { pop: 50, name: '小村', reward: 2000, unlocks: ['police', 'fire'], line: '第一批邻居互相认识了。' },
- { pop: 150, name: '小镇', reward: 4000, unlocks: ['school', 'clinic', 'bus'], line: '孩子们需要一所学校，第一条公交线也可以开了。' },
- { pop: 400, name: '街区', reward: 6000, unlocks: ['tower'], line: '街道热闹起来，楼可以盖得更高了。' },
- { pop: 1000, name: '城区', reward: 10000, unlocks: [], line: '傍晚的灯一盏接一盏亮起。经营与通勤目标会在这里展开。' },
- { pop: 2000, name: '梦城', reward: 15000, unlocks: [], line: '这是一座会做梦的城市。绿意与留念，是它慢慢长出的个性。' },
+ { pop: 0, name: '空地', reward: 0, unlocks: ['utility', 'park'], claims: 0, line: '一条从城外接来的大道，一片空地。' },
+ { pop: 50, name: '小村', reward: 2000, unlocks: ['police', 'fire'], claims: 1, line: '第一批邻居互相认识了。城边的一块地可以买下来了。' },
+ { pop: 150, name: '小镇', reward: 4000, unlocks: ['school', 'clinic', 'bus'], claims: 1, line: '孩子们需要一所学校，第一条公交线也可以开了。' },
+ { pop: 400, name: '街区', reward: 6000, unlocks: ['tower'], claims: 2, line: '街道热闹起来，楼可以盖得更高了。' },
+ { pop: 1000, name: '城区', reward: 10000, unlocks: [], claims: 2, line: '傍晚的灯一盏接一盏亮起。经营与通勤目标会在这里展开。' },
+ { pop: 2000, name: '梦城', reward: 15000, unlocks: [], claims: 2, line: '这是一座会做梦的城市。绿意与留念，是它慢慢长出的个性。' },
+ { pop: 3000, name: '河港', reward: 18000, unlocks: [], claims: 3, line: '城市越过了第一道河岸，新的街区沿水展开。' },
+ { pop: 5000, name: '新城', reward: 24000, unlocks: [], claims: 3, line: '一片新城在老城旁边长了出来。' },
+ { pop: 8000, name: '都会', reward: 32000, unlocks: [], claims: 4, line: '整张地图都可以是你的梦了。' },
 ];
+// Map blocks the player may have bought by this milestone (#58).
+export const claimsAt = (level: number) => MILESTONES.slice(0, level+1).reduce((a, m) => a+m.claims, 0);
 export const levelFor = (pop: number) => { let k = 0; MILESTONES.forEach((m, i) => { if (pop >= m.pop) k = i; }); return k; };
 export const unlockLevel = (u: Unlock) => MILESTONES.findIndex(m => m.unlocks.includes(u));
 export const isUnlocked = (level: number, u: Unlock) => unlockLevel(u) <= level;

@@ -20,6 +20,8 @@ export type FromHost = Snapshot | EditAck | DumpReply;
 export type Snapshot = {
  type: 'state'; seq: number; at: number; dayMs: number; stepMs: number;
  size: number; buildings: Building[]; nextId: number; roads: Uint8Array; zones: Uint8Array; sim: SimState;
+ // Open map blocks (#58): tiny, so sent whole; terrain never changes after a load and is not sent.
+ open: Uint8Array;
  analysis: Analysis | null; events: StepEvents;
 };
 const noEvents = (): StepEvents => ({ days: 0, grown: 0, upgraded: 0, removed: 0, milestones: [], goals: [], softEvent: null, monthEnd: false });
@@ -64,7 +66,7 @@ export class SimHost {
  private publish(analysis: Analysis | null) {
   const c = this.city, snap: Snapshot = {
    type: 'state', seq: this.seq, at: this.now(), dayMs: DAY_MS[this.speed], stepMs: this.stepMs,
-   size: c.size, buildings: [...c.buildings.values()].map(b => ({ ...b })), nextId: c.nextId, roads: c.roads.slice(), zones: c.zones.slice(),
+   size: c.size, buildings: [...c.buildings.values()].map(b => ({ ...b })), nextId: c.nextId, roads: c.roads.slice(), zones: c.zones.slice(), open: c.open.slice(),
    sim: structuredClone(this.sim), analysis, events: this.pending,
   };
   this.pending = noEvents();

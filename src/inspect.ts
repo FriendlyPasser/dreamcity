@@ -4,7 +4,7 @@ import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, buildingEntry, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
-import { clampCell, rect, roadPlan, serviceSpot } from './edits';
+import { clampCell, rect, roadPlan, serviceSpot, landReason } from './edits';
 import type { JobGap, Employment } from './traffic';
 import { foodRole } from './food';
 import { stopRoad, stopSpot, TRANSIT } from './transit';
@@ -14,7 +14,7 @@ const pct = (v: number) => `${Math.round(Math.max(0, Math.min(1, v))*100)}%`;
 
 export type CostTag = { text: string; bad: boolean };
 export type ClearPlan = { buildings: number; roads: number; zones: number; total: number };
-export type ZonePlan = { cells: number; label: string };
+export type ZonePlan = { cells: number; label: string; water: number; closed: number };
 
 export function clearPlan(city: City, a: Point, b: Point): ClearPlan {
  const r = rect(clampCell(city, a), clampCell(city, b)), seen = new Set<number>();
@@ -41,28 +41,31 @@ export function clearCutsOutside(city: City, a: Point, b: Point) {
 
 export function zonePlan(city: City, a: Point, b: Point, z: Zone): ZonePlan {
  const r = rect(clampCell(city, a), clampCell(city, b));
- let cells = 0;
+ let cells = 0, water = 0, closed = 0;
  for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) {
   const i = y*city.size+x, o = city.at(x, y);
+  if (city.terrain[i]) { water++; continue; } if (!city.isOpen(x, y)) { closed++; continue; }
   if (city.roads[i] || (o && o.kind!=='tree' && ZONE_OF[o.kind]!==z)) continue;
   if (city.zones[i]!==z) cells++;
  }
- return { cells, label: ZONE_NAME[z] };
+ return { cells, label: ZONE_NAME[z], water, closed };
 }
 
 export function roadCostTag(city: City, money: number, a: Point, b: Point, level: RoadLevel = 1): CostTag {
  const plan = roadPlan(city, money, a, b, level), name = ROAD_LEVELS[level].name;
+ if (plan.closed) return { text: '未开放的地块：先在「扩张」里买下', bad: true };
  if (plan.blocked) return { text: '被建筑挡住', bad: true };
  if (!plan.fresh.length && !plan.changed.length) return { text: `已是${name}`, bad: true };
- const what = [plan.fresh.length ? `${plan.fresh.length} 格${name}` : '', plan.changed.length ? `改建 ${plan.changed.length} 格` : ''].filter(Boolean).join(' · ');
+ const what = [plan.fresh.length ? `${plan.fresh.length} 格${name}` : '', plan.bridges ? `含 ${plan.bridges} 格桥` : '', plan.changed.length ? `改建 ${plan.changed.length} 格` : ''].filter(Boolean).join(' · ');
  if (plan.cost > money) return { text: `${what} · 资金不够（需 ${yuan(plan.cost)}）`, bad: true };
  return { text: `${what} · ${yuan(plan.cost)}`, bad: false };
 }
 
 export function zoneCostTag(city: City, a: Point, b: Point, z: Zone): CostTag {
  const p = zonePlan(city, a, b, z);
- if (!p.cells) return { text: '没有可划空地', bad: true };
- return { text: `${p.cells} 格${p.label}`, bad: false };
+ const skip = [p.water ? `${p.water} 格水面不能划区` : '', p.closed ? `${p.closed} 格未开放` : ''].filter(Boolean).join(' · ');
+ if (!p.cells) return { text: skip || '没有可划空地', bad: true };
+ return { text: `${p.cells} 格${p.label}${skip ? ` · ${skip}` : ''}`, bad: false };
 }
 
 export function eraseCostTag(city: City, a: Point, b: Point, building?: Building): CostTag {
@@ -80,6 +83,7 @@ export function eraseCostTag(city: City, a: Point, b: Point, building?: Building
 export function serviceCostTag(city: City, sim: SimState, kind: ServiceKind, p: Point): CostTag {
  const s = serviceSpot(city, sim, kind, p), info = SERVICES[kind];
  if (!isUnlocked(sim.milestone, kind)) return { text: `${info.label} · 居民 ${MILESTONES[unlockLevel(kind)].pop} 人解锁`, bad: true };
+ const land = landReason(city, p, 2, 2); if (land) return { text: `${info.label} · ${land.split('：')[0].replace(/。$/, '')}`, bad: true };
  if (!s.free) return { text: `${info.label} · 需要 2×2 空地`, bad: true };
  if (!s.road) return { text: `${info.label} · 需要临街`, bad: true };
  if (info.cost > sim.money) return { text: `${info.label} · 资金不够（需 ${yuan(info.cost)}）`, bad: true };
@@ -88,13 +92,15 @@ export function serviceCostTag(city: City, sim: SimState, kind: ServiceKind, p: 
 
 export function treeCostTag(city: City, money: number, p: Point): CostTag {
  if (money < TREE_COST) return { text: `种树 · 资金不够（需 ${yuan(TREE_COST)}）`, bad: true };
+ const land = landReason(city, p); if (land) return { text: `种树 · ${land.split('：')[0].replace(/。$/, '')}`, bad: true };
  if (!city.canPlace(p.x, p.y, 1, 1)) return { text: '这里放不下一棵树', bad: true };
  return { text: `种树 · ${yuan(TREE_COST)}`, bad: false };
 }
 
 export function stopCostTag(city: City, sim: SimState, p: Point): CostTag {
  if (!isUnlocked(sim.milestone, 'bus')) return { text: `公交站 · 居民 ${MILESTONES[unlockLevel('bus')].pop} 人解锁`, bad: true };
- const s = stopSpot(city, p);
+ const s = stopSpot(city, p), land = landReason(city, p);
+ if (land) return { text: `公交站 · ${land.split('：')[0].replace(/。$/, '')}`, bad: true };
  if (!s.free) return { text: '公交站 · 需要一格空地', bad: true };
  if (!s.road) return { text: '公交站 · 要紧挨道路', bad: true };
  if (sim.money < TRANSIT.stopCost) return { text: `公交站 · 资金不够（需 ${yuan(TRANSIT.stopCost)}）`, bad: true };

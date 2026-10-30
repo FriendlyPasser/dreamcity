@@ -50,19 +50,33 @@ export const SERVICE_COLOR: Record<ServiceKind, number> = { utility:4, police:2,
 export function seeded(seed:number) { return () => { seed = Math.imul(1664525,seed)+1013904223|0; return (seed>>>0)/4294967296; }; }
 // Preset streets are two lanes wide on a 9-tile rhythm.
 export const roadLine = (v:number) => v%9===4||v%9===5;
-// size is missing on saves made before M5 (always 128).
-export type CityData = { version: 1; size?: number; roads: Uint8Array; zones: Uint8Array; buildings: Building[]; nextId: number };
+// size is missing on saves made before M5 (always 128). terrain / open / land are missing before #58: flat, every block open.
+export type CityData = { version: 1; size?: number; roads: Uint8Array; zones: Uint8Array; buildings: Building[]; nextId: number; terrain?: Uint8Array; open?: Uint8Array; land?: Land };
+// Terrain (#58): 0 flat land, 1 water. A road on water is a bridge.
+export const WATER = 1;
+export type Preset = 'plain' | 'valley' | 'bay';
+export const PRESET_LABEL: Record<Preset, string> = { plain: '平原', valley: '河谷', bay: '海湾' };
+// How a map's terrain was made, kept so the same seed and preset rebuild the same map.
+export type Land = { preset: Preset; seed: number };
+// Map expansion (#58): the map is cut into BLOCK×BLOCK blocks (aligned with ground chunks); open[k] = 1 when block k can be built on.
+export const BLOCK = 32;
 export class City {
- readonly cells: Int32Array; readonly roads: Uint8Array; readonly zones: Uint8Array;
+ readonly cells: Int32Array; readonly roads: Uint8Array; readonly zones: Uint8Array; readonly terrain: Uint8Array; readonly open: Uint8Array;
  readonly buildings = new Map<number,Building>();
- nextId=1;
- constructor(readonly size=MAP_SIZE){const N=size*size;this.cells=new Int32Array(N);this.roads=new Uint8Array(N);this.zones=new Uint8Array(N);}
+ nextId=1; land:Land|null=null;
+ constructor(readonly size=MAP_SIZE){const N=size*size,B=Math.ceil(size/BLOCK);this.cells=new Int32Array(N);this.roads=new Uint8Array(N);this.zones=new Uint8Array(N);this.terrain=new Uint8Array(N);this.open=new Uint8Array(B*B).fill(1);}
+ get blocks(){return Math.ceil(this.size/BLOCK);}
+ water(x:number,y:number){return this.inside(x,y)&&this.terrain[y*this.size+x]===WATER;}
+ blockOf(x:number,y:number){return Math.floor(y/BLOCK)*this.blocks+Math.floor(x/BLOCK);}
+ isOpen(x:number,y:number){return this.inside(x,y)&&this.open[this.blockOf(x,y)]===1;}
+ // Every tile of the rectangle is in an open block.
+ openRect(x0:number,y0:number,x1:number,y1:number){for(let by=Math.floor(y0/BLOCK);by<=Math.floor(y1/BLOCK);by++)for(let bx=Math.floor(x0/BLOCK);bx<=Math.floor(x1/BLOCK);bx++)if(!this.open[by*this.blocks+bx])return false;return true;}
  inside(x:number,y:number){return x>=0&&y>=0&&x<this.size&&y<this.size;}
  road(x:number,y:number){return this.inside(x,y)&&this.roads[y*this.size+x]!==0;}
  level(x:number,y:number){return this.inside(x,y)?this.roads[y*this.size+x]:0;}
  canPlace(x:number,y:number,w:number,d:number) {
   if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x+w>this.size||y+d>this.size)return false;
-  for(let j=y;j<y+d;j++)for(let i=x;i<x+w;i++)if(this.cells[j*this.size+i]||this.roads[j*this.size+i])return false;
+  for(let j=y;j<y+d;j++)for(let i=x;i<x+w;i++)if(this.cells[j*this.size+i]||this.roads[j*this.size+i]||this.terrain[j*this.size+i])return false;
   return true;
  }
  place(kind:Kind,x:number,y:number,color=0,variant=0,size?:{w:number;d:number;floors:number}) {
@@ -83,7 +97,12 @@ export class City {
   this.nextId=Math.max(this.nextId,c.id+1);return true;
  }
  at(x:number,y:number) { return this.inside(x,y)?this.buildings.get(this.cells[y*this.size+x]):undefined; }
- serialize():CityData { return {version:1,size:this.size,roads:this.roads.slice(),zones:this.zones.slice(),buildings:[...this.buildings.values()].map(b=>({...b})),nextId:this.nextId}; }
+ serialize():CityData { const d:CityData={version:1,size:this.size,roads:this.roads.slice(),zones:this.zones.slice(),buildings:[...this.buildings.values()].map(b=>({...b})),nextId:this.nextId};
+  // Flat, fully open maps (every save before #58, the demo and test cities) keep the old shape.
+  if(this.terrain.some(v=>v!==0))d.terrain=this.terrain.slice();
+  if(this.open.some(v=>v!==1))d.open=this.open.slice();
+  if(this.land)d.land={...this.land};
+  return d; }
  // Replace all buildings (e.g. with a simulation snapshot) and rebuild the occupancy grid.
  setBuildings(list:Building[],nextId:number) {
   this.buildings.clear();this.cells.fill(0);
@@ -93,7 +112,9 @@ export class City {
  // A smaller map (an old 128×128 save) is centred inside a map of at least minSize.
  static from(data:CityData,minSize=0) {
   const from=data.size??LEGACY_SIZE,size=Math.max(from,minSize),o=(size-from)>>1,c=new City(size);
-  for(let y=0;y<from;y++){c.roads.set(data.roads.subarray(y*from,(y+1)*from),(y+o)*size+o);c.zones.set(data.zones.subarray(y*from,(y+1)*from),(y+o)*size+o);}
+  for(let y=0;y<from;y++){c.roads.set(data.roads.subarray(y*from,(y+1)*from),(y+o)*size+o);c.zones.set(data.zones.subarray(y*from,(y+1)*from),(y+o)*size+o);if(data.terrain)c.terrain.set(data.terrain.subarray(y*from,(y+1)*from),(y+o)*size+o);}
+  if(data.open&&from===size)c.open.set(data.open);
+  if(data.land)c.land={...data.land};
   c.setBuildings(data.buildings.map(b=>({...b,x:b.x+o,y:b.y+o})),data.nextId);return c;
  }
 }
