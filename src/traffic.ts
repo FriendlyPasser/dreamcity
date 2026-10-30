@@ -178,8 +178,9 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
  return { trips: [...trips.values()], filled, served };
 }
 // Residents per building and job supply per workplace are passed in so the sim's occupancy drives the volumes.
-export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf): Traffic {
- const n = city.size, N = n*n, homes: Home[] = [], works: Work[] = [], comp = roadComponents(city);
+// comp: the road components, when the caller already has them (roadComponents).
+export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf, comp = roadComponents(city)): Traffic {
+ const n = city.size, N = n*n, homes: Home[] = [], works: Work[] = [];
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  let supply = 0;
  for (const id of ids) {

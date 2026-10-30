@@ -30,6 +30,8 @@ export function trendRows(history: MonthPoint[]): TrendRow[] {
    `收入 ${yuan(last.income)} · 支出 ${yuan(last.upkeep)} · 资金 ${yuan(last.money)}`),
   row('happiness', '满意度', h, p => p.happiness, pct, pts, true),
   row('commute', '平均通勤', h, p => p.commute, min, min, false),
+  // #53: share of food need met; the note shows the month's trade.
+  row('food', '食物满足', h, p => p.fed, pct, pts, true, undefined, `每天需要 ${int(last.food)} 份 · 进口 ${yuan(last.imports)} · 出口 ${yuan(last.exports)}`),
  ];
 }
 /** What the panel says about how much history there is (an old save's months before loading were never recorded). */

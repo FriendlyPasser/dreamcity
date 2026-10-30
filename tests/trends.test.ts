@@ -114,7 +114,7 @@ test('an old (version 2) save loads with no invented history, and recorded histo
  const back = decodeSaveFile(encodeSaveFile({ city: c2.serialize(), sim: s2, savedAt: 2 }));
  assert.deepEqual(back.sim.history, s2.history); assert.equal(back.sim.historyFrom, 75);
  assert.equal(toStored({ city: c2.serialize(), sim: s2, savedAt: 2 }).version, SAVE_VERSION);
- assert.equal(SAVE_VERSION, 5);
+ assert.equal(SAVE_VERSION, 6);
  // A new city starts recording from day 0.
  assert.equal(newState().historyFrom, 0); assert.equal(historyNote(newState()), '第一个月结束后开始记录');
 });

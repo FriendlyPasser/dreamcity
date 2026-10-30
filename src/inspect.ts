@@ -5,6 +5,7 @@ import { dateLabel } from './seasons';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 import { clampCell, rect, roadPlan, serviceSpot } from './edits';
 import type { JobGap, Employment } from './traffic';
+import { foodRole } from './food';
 
 const yuan = (n: number) => `¥${Math.round(n).toLocaleString('zh-CN')}`;
 const pct = (v: number) => `${Math.round(Math.max(0, Math.min(1, v))*100)}%`;
@@ -99,6 +100,8 @@ export type BuildingReport = {
  employment: { workers: number; employed: number; internal: number; jobless: number; gap: JobGap | null } | null;
  // Workplaces: jobs actually taken by commuting or in-house workers.
  filled: number | null;
+ // Its place in the food chain (#53): label and value of one card row, and how well it is supplied (0..1).
+ food: { label: string; value: string; share: number } | null;
 };
 
 export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | null, b: Building): BuildingReport {
@@ -112,7 +115,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  const happiness = analysis?.happiness[idx] ?? 0;
  const commute = analysis && housesPeople(z) ? (analysis.traffic.commute.get(b.id) ?? null) : null;
  const job = analysis && housesPeople(z) ? analysis.traffic.employment.homes.get(b.id) : undefined;
- const reasons: string[] = [];
+ const reasons: string[] = [], food = foodLine(sim, analysis, b, reasons);
  if (z > 0) {
   if (coverage.utility <= 0) reasons.push('没有水电：需要临街并建好水电站，否则入住率上不去，附近同区空地也不会生长');
   else if (coverage.utility < 1) reasons.push(`水电供给不足（只够 ${pct(coverage.utility)}）：再建一座水电站`);
@@ -162,7 +165,31 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   reasons,
   employment: job ? { workers: job.workers, employed: job.workers-job.jobless, internal: job.internal, jobless: job.jobless, gap: job.gap } : null,
   filled: analysis && offersJobs(z) ? analysis.traffic.employment.filled.get(b.id) ?? 0 : null,
+  food,
  };
+}
+// The card's food row (#53) and, when its stage is short, why (pushed onto reasons). null for buildings outside the chain.
+function foodLine(sim: SimState, a: Analysis | null, b: Building, reasons: string[]): BuildingReport['food'] {
+ const gi = a?.food.group.get(b.id); if (!a || gi === undefined) return null;
+ const g = a.food.groups[gi], share = a.food.share.get(b.id) ?? 1, r = foodRole(b), n = (v: number) => Math.round(v), low = share < .95;
+ if (r.need) {
+  // Supply first: shops can only sell what the network has. Only when they sell all they can is it a shortage of shops.
+  const supplyShort = g.local+g.imported < Math.min(g.need, g.retail)-1e-6;
+  if (low) reasons.push(!supplyShort && g.retail < g.need ? `买不到足够的食物（${pct(share)}）：附近商店不够，增建商业区`
+   : !g.outside ? `断粮（${pct(share)}）：这片路网不通城外，食物只能靠本地${g.crops > g.mill ? '工坊加工（增建工坊）' : '农田（划农业区）'}`
+   : sim.money <= 0 ? `断粮（${pct(share)}）：城市资金为负，进口不起食物` : `食物不足（${pct(share)}）`);
+  return { label: '食物', value: `每天 ${n(r.need)} 份 · 买到 ${pct(share)}`, share };
+ }
+ if (r.retail) {
+  if (low) reasons.push(`缺货（${pct(share)}）：这片路网的食品不够卖，${g.crops > g.mill ? '加工跟不上，增建工坊' : '缺作物，划农业区'}${g.outside ? '' : '，或连通城外进口'}`);
+  return { label: '食品零售', value: `最多 ${n(r.retail)} 份/天 · 货源 ${pct(share)}`, share };
+ }
+ if (r.mill) {
+  if (low) reasons.push(`缺原料（${pct(share)}）：同一路网的农田不够${g.outside ? '' : '，连通城外可进口作物'}`);
+  return { label: '加工食品', value: `${n(r.mill)} 份/天 · 原料 ${pct(share)}`, share };
+ }
+ if (low) reasons.push(`收成用不完（${pct(share)}）：同一路网没有足够的工坊加工，也不通城外出口`);
+ return { label: '作物产出', value: `${n(r.crops)} 份/天${g.outside && g.crops > g.mill ? ' · 富余作物出口' : ''}`, share };
 }
 
 /** One labelled bar for the building card; low coverage turns warm so gaps stand out. */
@@ -182,6 +209,7 @@ export function formatBuildingCard(r: BuildingReport): string {
   const e = r.employment;
   if (e && e.workers) lines.push(`<div class="stat"><span>劳动力就业</span><b>${e.employed} / ${e.workers}${e.internal ? `（楼内 ${e.internal}）` : ''}${e.jobless ? ` · 待业 ${e.jobless}` : ''}</b></div>`);
   if (r.filled !== null && r.jobs) lines.push(`<div class="stat"><span>在岗 / 岗位</span><b>${r.filled} / ${r.jobs}</b></div>`);
+  if (r.food) lines.push(`<div class="stat"><span>${r.food.label}</span><b>${r.food.value}</b></div>`);
   if (!work) lines.push(`<div class="stat"><span>满意度</span><b>${pct(r.happiness)}</b></div>`);
  }
  // Shops and workshops fill by land value, their tax and (shops) pollution only (sim targetOcc); mood and the other

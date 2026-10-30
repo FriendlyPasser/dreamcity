@@ -144,7 +144,7 @@ test('old saves: a city with no road to the edge gets one free road on load (aft
  assert.deepEqual(s1, s2); assert.ok(s1.pop > 0, `grows after the fix: ${s1.pop}`);
  // A current save never gets roads added, even when the player cut it off.
  const now = readSave(toStored({ city: new City(N).serialize(), sim: newState(1), savedAt: 1 }));
- assert.equal(now.gateFix, undefined); assert.equal(SAVE_VERSION, 5);
+ assert.equal(now.gateFix, undefined); assert.equal(SAVE_VERSION, 6);
  const back = decodeSaveFile(encodeSaveFile({ ...now, sim: { ...now.sim, migrants: 12, movedIn: 7 } }));
  assert.equal(back.sim.migrants, 12); assert.equal(back.sim.movedIn, 7);
 });
