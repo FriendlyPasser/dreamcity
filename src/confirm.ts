@@ -30,8 +30,9 @@ export class EditLedger {
  get top(): UndoEntry | undefined { return this.stack[this.stack.length-1]; }
  // Undoable edits sent but not yet acked: their records are still on the way.
  get recording() { let n = 0; for (const p of this.pending.values()) if (UNDOABLE.has(p.edit.t)) n++; return n; }
- // Ctrl+Z while an edit's record (or an earlier undo's verdict) is still on its way waits for it, so the newest edit is undone
- // rather than the one before it. requestUndo says whether to undo now; releaseUndos, after each ack, how many waited presses to run.
+ // Ctrl+Z while an undoable edit's record is still on its way waits for it, so the newest edit is undone rather than the one
+ // before it. An undo still awaiting its verdict does not hold the next press: if it is refused, its record goes back to its
+ // old slot (ack) and the following press drops it, so two quick presses still undo two steps. requestUndo says whether to undo now; releaseUndos, after each ack, how many waited presses to run.
  requestUndo() { if (this.recording || this.wanted) { this.wanted++; return false; } return true; }
  releaseUndos() { if (this.recording || !this.wanted) return 0; const n = this.wanted; this.wanted = 0; return n; }
  records() { return this.stack.map(e => ({ ...e })); }
