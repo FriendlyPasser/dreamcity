@@ -339,13 +339,13 @@ dialog p{color:var(--muted)}
    加了食物一栏（#53）后再收紧上下留白，宽度不变，免得碰到建筑卡和引导卡 */
 @media(max-height:720px) and (min-width:761px){
   .info-rail{gap:1px}
-  .info-btn{padding:2px 4px;gap:0}
-  .info-rail .info-icon{width:28px;height:22px;margin-bottom:1px}
+  .info-btn{padding:1px 4px;gap:0}
+  .info-rail .info-icon{width:28px;height:20px;margin-bottom:0}
   .info-rail .info-icon svg{width:16px;height:16px}
-  .layer-btn{padding:1px 4px}
-  .layer-btn .info-icon{width:24px;height:18px}
+  .layer-btn{padding:0 4px}
+  .layer-btn .info-icon{width:24px;height:17px}
   .layer-btn .info-icon svg{width:14px;height:14px}
-  .rail-sep{margin:3px 6px}
+  .rail-sep{margin:2px 6px}
 }
 @media(max-width:760px){
   :root{--edge:10px;--top:78px}
