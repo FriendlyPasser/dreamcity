@@ -25,13 +25,12 @@ test('desktop versions align and CSP is tightened', () => {
   assert.ok(tauri.app.windows[0].minHeight >= 600);
 });
 
-test('main loads pixi.js/unsafe-eval before Pixi and app.init (strict CSP)', () => {
+test('main loads pixi.js/unsafe-eval before app.init, only where eval is blocked (strict CSP)', () => {
   const main = readFileSync(resolve(root, 'src/main.ts'), 'utf8');
   assert.equal(unsafeEvalProblem(main), null);
-  const firstImport = main.match(/^import\s+[^\n]*$/m)?.[0];
-  assert.equal(firstImport, "import 'pixi.js/unsafe-eval';");
-  // 其它模块不得绕过入口先初始化 Pixi 渲染器
-  assert.ok(main.indexOf("'pixi.js/unsafe-eval'") < main.indexOf('app.init('));
+  // Not a static import: the no-eval paths render several times slower, so browsers that allow eval must not pay for them.
+  assert.doesNotMatch(main, /^import\s+'pixi\.js\/unsafe-eval';/m);
+  assert.ok(main.indexOf("import('pixi.js/unsafe-eval')") < main.indexOf('app.init('));
 });
 
 test('cspProblem / unsafeEvalProblem catch regressions', () => {
@@ -43,6 +42,10 @@ test('cspProblem / unsafeEvalProblem catch regressions', () => {
   assert.ok(unsafeEvalProblem("import { Application } from 'pixi.js';\nimport 'pixi.js/unsafe-eval';\n"));
   assert.ok(unsafeEvalProblem("import { x } from './core';\nimport 'pixi.js/unsafe-eval';\n"));
   assert.equal(unsafeEvalProblem("import 'pixi.js/unsafe-eval';\nimport { Application } from 'pixi.js';\nawait app.init({});"), null);
+  const guarded = "const ok=(()=>{try{return new Function('return true')()}catch{return false}})();\nif(!ok)await import('pixi.js/unsafe-eval');\n";
+  assert.equal(unsafeEvalProblem(`import { Application } from 'pixi.js';\n${guarded}await app.init({});`), null);
+  assert.ok(unsafeEvalProblem(`import { Application } from 'pixi.js';\nawait app.init({});\n${guarded}`), 'after init is too late');
+  assert.ok(unsafeEvalProblem("await import('pixi.js/unsafe-eval');\nawait app.init({});"), 'dynamic without an eval check');
 });
 
 /** 用仓库里的配置 + 假 dist 搭临时目录，不依赖真实构建产物。 */

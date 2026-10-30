@@ -36,7 +36,7 @@ CI=true npm run desktop:build  # macOS 上打 .app；dmg 用 CI=true 跳过 Find
 
 `tauri.conf.json` 已设收紧 CSP（`default-src 'self'` + `wasm-unsafe-eval` + `blob:` worker），**不放开 `'unsafe-eval'`**。
 
-PixiJS 8 初始化渲染器时会检测能否 `new Function`，严格 CSP 下会直接抛错、城市画面起不来。因此 `src/main.ts` 第一行导入 `pixi.js/unsafe-eval` 兼容模块（必须先于 `pixi.js` 和本地模块）；`desktop:check` 与单测都会核对这一点，并核对 CSP 里没有 `'unsafe-eval'`。
+PixiJS 8 初始化渲染器时会检测能否 `new Function`，严格 CSP 下会直接抛错、城市画面起不来。因此 `src/main.ts` 在 `app.init()` 之前先用 `new Function` 检测，eval 被禁时才动态加载 `pixi.js/unsafe-eval` 兼容模块（兼容路径渲染慢数倍，网页版不应承担）；`desktop:check` 与单测都会核对这一点，并核对 CSP 里没有 `'unsafe-eval'`。
 
 变更 Pixi / 音频加载方式后请重跑 `desktop:check`，并用带同一 CSP 响应头的静态服务器打开 `dist/`（或在桌面窗口点开一次）确认画布出现、控制台无 CSP 报错。
 
