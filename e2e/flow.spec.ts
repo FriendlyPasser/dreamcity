@@ -161,6 +161,10 @@ test('道路等级：铺一条小路，再拖成大道只收差价，撤销回�
   await game.boot();
   await game.newCity();
   await game.look(106, 121, 1.2);
+  // Paused, so a month's upkeep cannot land between the two money readings on a slow CI runner.
+  await page.mouse.click(720, 300);
+  await page.keyboard.press('Space');
+  await expect.poll(() => game.speed()).toBe('0');
   await game.tool('road');
   await page.click('[data-road-level="2"]');
   await game.drag([106, 126], [106, 118]);
