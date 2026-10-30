@@ -9,7 +9,7 @@ import type { DumpReply, FromHost, ToHost } from './simhost';
 import { store as saveStore, loadGame, saveErrorText } from './save';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
 import { SaveManager, backupThenConfirm, saveText, slotRows, clock, SLOT_OF, KIND_LABEL, type Dump, type SaveReport, type SaveKind, type SlotRead } from './saving';
-import { growthBlockers, inspectLot, cycle, centerOn, type Blocker, type Spot } from './blockers';
+import { inspectLot, cycle, centerOn, type Spot } from './blockers';
 import { formatTrends } from './trends';
 import { Vehicles, drawWalker } from './vehicles';
 import { LANE_CAPACITY } from './traffic';
@@ -18,7 +18,7 @@ import { Ambience } from './ambience';
 import { PanKeys, isModifier, isTypingTarget } from './keys';
 import { Sound } from './audio';
 import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts, isUnlocked, levelFor, unlockLevel, type Milestone } from './progress';
-import { GOALS, SOFT_EVENTS, softById, openGoals, normalizeCityName, DEFAULT_CITY_NAME } from './goals';
+import { GOALS, SOFT_EVENTS, softById, normalizeCityName, DEFAULT_CITY_NAME } from './goals';
 import './style.css';
 import { TOOLS, TOOL_INFO, SPEED_GLYPH, SPEED_LABEL, DENSITIES, ZONE_COLOR, LAYERS, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS, BAD_HIGH, zoneFor as zoneForTool, type Tool, type Layer } from './tools';
 import { mountShell } from './shell';
@@ -136,20 +136,14 @@ function updateHud(){
  updateGuide();
 }
 
-// —— M6 batch 3: alerts, problem markers, demand tips, WASD; #28: growth blockers and locating ——
+// —— M6 batch 3: alerts, problem markers, demand tips, WASD; #28: locating ——
 let problems:Problem[]=[];
 let problemKey='';
-let blockers:Blocker[]=[],blockersOf:Analysis|null=null;
-// Where each alert / blocker last pointed, so repeated clicks step through every spot; and the spot being shown.
+// Where each alert last pointed, so repeated clicks step through every spot; and the spot being shown.
 const cursor=new Map<string,number>();
 let focus:{spot:Spot;at:number}|null=null,selectedLot:{x:number;y:number}|null=null;
 function visibleRect(){const top=document.querySelector('.topbar')!.getBoundingClientRect().bottom,dock=document.querySelector('.dock')!.getBoundingClientRect().top,rail=document.querySelector('.info-rail')!.getBoundingClientRect().right;
- const r={x0:Math.min(rail,innerWidth/3),y0:top,x1:innerWidth,y1:Math.max(top+120,dock)},panel=$('#blockers');
- // Keep the located spot out from under the open blockers panel: beside it on wide screens, in the taller free band above / below it on narrow ones.
- if(!panel.hidden){const p=panel.getBoundingClientRect();
-  if(p.width<(r.x1-r.x0)*.6)r.x1=Math.max(r.x0+160,p.left);
-  else if(p.top-r.y0>=r.y1-p.bottom)r.y1=Math.max(r.y0+80,p.top);else r.y0=Math.min(r.y1-80,p.bottom);}
- return r;}
+ return {x0:Math.min(rail,innerWidth/3),y0:top,x1:innerWidth,y1:Math.max(top+120,dock)};}
 function locate(spot:Spot,what:string){
  camera=centerOn(spot,visibleRect(),camera.zoom);focus={spot,at:performance.now()};
  const b=spot.id!=null?city.buildings.get(spot.id):undefined;if(b)showBuildingCard(b);else if(!showLotCard(spot.tx,spot.ty))hideBuildingCard();
@@ -159,18 +153,14 @@ function step(key:string,n:number,dir:1|-1){const i=cursor.has(key)?cycle(cursor
 function problemSpot(p:Problem):Spot{return {x:p.x,y:p.y,w:p.w,d:p.d,tx:p.x,ty:p.y,id:p.id,tiles:1};}
 function updateAlerts(){
  problems=collectProblems(city,analysis);
- if(analysis&&analysis!==blockersOf){blockersOf=analysis;blockers=growthBlockers(city,sim,analysis);}
- else if(!analysis)blockers=[];
- const sum=summarizeProblems(problems),nb=blockers.length,ng=openGoals(sim).length;
+ const sum=summarizeProblems(problems);
  const ne=sim.pendingEvent&&!eventDlg.open?sim.pendingEvent:'';
  const box=$('#alerts');
  // Rebuilt only when the chips' markup changes (not on every snapshot), so a chip under the pointer stays clickable.
  const bits:string[]=[];
  if(sum.noUtility)bits.push(`<button type="button" class="chip warn" data-alert="noUtility" title="点击轮流定位每一处">⚡ ${sum.noUtility} 处无水电</button>`);
  if(sum.abandoned)bits.push(`<button type="button" class="chip bad" data-alert="abandoned" title="点击轮流定位每一处">🏚 ${sum.abandoned} 栋空置</button>`);
- if(nb)bits.push(`<button type="button" class="chip" data-alert="blockers" aria-controls="blockers" aria-pressed="${!$('#blockers').hidden}" title="城市为什么不再增长">◔ 增长阻碍 ${nb}</button>`);
  if(ne)bits.push(`<button type="button" class="chip warn" data-alert="event" title="有一件城市小事等你决定，点击处理">✉ 城市小事待处理</button>`);
- if(ng)bits.push(`<button type="button" class="chip" data-alert="goals" title="点击查看进行中的街区目标">◎ 目标 ${ng}</button>`);
  const key=bits.join('');
  if(key!==problemKey){
   problemKey=key;
@@ -178,32 +168,14 @@ function updateAlerts(){
   box.hidden=!bits.length;
   box.querySelectorAll<HTMLButtonElement>('[data-alert]').forEach(b=>b.onclick=()=>{
    const kind=b.dataset.alert!;
-   if(kind==='blockers'){toggleBlockers();return;}
    if(kind==='event'){reopenSoftEvent();return;}
-   if(kind==='goals'){const open=openGoals(sim);status(open.length?open.map(g=>`「${g.name}」${g.hint}`).join(' · '):'当前没有进行中的目标。');return;}
    const list=problems.filter(x=>x.kind===kind);if(!list.length)return;
    const i=step(`alert:${kind}`,list.length,1),p=list[i];
    locate(problemSpot(p),`${p.label} · ${kind==='noUtility'?'没有水电':'空置 / 废弃边缘'}（${i+1} / ${list.length}）`);
   });
  }
- if(!$('#blockers').hidden)renderBlockers();
  paintProblems();
 }
-let blockersHtml='';
-function renderBlockers(){
- const list=$('#blocker-list');
- const html=blockers.length?blockers.map((b,k)=>{const n=b.spots.length,i=cursor.get(`blocker:${b.key}:${b.zone??0}`);
-  return `<li data-k="${k}"><div class="blocker-text"><b>${b.title}</b><small>${b.hint}</small></div>${n?`<div class="blocker-nav seg"><button type="button" data-dir="-1" aria-label="上一处">‹</button><span>${i==null?`${n} 处`:`${i+1} / ${n}`}</span><button type="button" data-dir="1" aria-label="下一处">›</button></div>`:''}</li>`;}).join('')
-  :'<li class="none">暂无明显阻碍：需求、道路、水电和岗位都跟得上。</li>';
- if(html===blockersHtml)return;blockersHtml=html;list.innerHTML=html;
- list.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach(btn=>btn.onclick=()=>{
-  const b=blockers[Number(btn.closest('li')!.dataset.k)];if(!b||!b.spots.length)return;
-  const i=step(`blocker:${b.key}:${b.zone??0}`,b.spots.length,Number(btn.dataset.dir) as 1|-1);
-  locate(b.spots[i],`${b.title}（${i+1} / ${b.spots.length}）`);renderBlockers();
- });
-}
-function toggleBlockers(open=$('#blockers').hidden){$('#blockers').hidden=!open;blockersHtml='';if(open)renderBlockers();document.querySelector('[data-alert="blockers"]')?.setAttribute('aria-pressed',String(open));}
-$('#blockers-close').onclick=()=>toggleBlockers(false);
 
 // Static markers in world space (they pan and zoom with the map), redrawn only when a snapshot changes the problem list.
 // The located spot gets an outline for a few seconds so it can be found even when zoomed out.
@@ -640,7 +612,7 @@ $('#reset').onclick=home;
 // No separate pause button: clicking the running speed pauses, and that button shows ⏸ until it is clicked again to resume.
 function setSpeed(s:number){speed=s;if(s)lastSpeed=s;post({type:'speed',speed:s});updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
-function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();blockers=[];blockersOf=null;selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();season=seasonOf(sim.day);
+function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();season=seasonOf(sim.day);
  loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();syncSoftEvent(true);}
 $('#stress').onclick=()=>{stress=!stress;const c=createDemo(stress);replaceCity(c,freshSim(c));$('#stress').textContent=stress?'返回示例街区':'载入密集测试城';status(stress?'已载入密集测试城：256×256，模拟照常在后台线程运行。':'已返回银杏街区示例。');};
 function newCity(guided:boolean){const c=createEmpty(),s=freshSim(c);s.tutorial=guided?0:-1;replaceCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status('一片新的土地。先在大道边建一座水电站，再拖出第一条街吧。');}
