@@ -10,11 +10,12 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# 单元测试与构建一个任务；浏览器回归按用例拆成 4 个分片并行跑（软件 WebGL 下每个用例都要启动整个游戏，串行要 25 分钟以上）。
 jobs:
-  check:
-    name: 测试 · 构建 · 浏览器回归
+  unit:
+    name: 测试 · 构建
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,17 +27,45 @@ jobs:
         run: npm test
       - name: 生产构建
         run: npm run build
+
+  e2e:
+    name: 浏览器回归 ${{ matrix.shard }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 生产构建
+        run: npx vite build
+      - name: 浏览器缓存
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - name: 安装 Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
+      - name: 安装 Chromium 系统依赖
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       - name: 浏览器回归（Playwright，4 种视口）
-        run: npx playwright test
+        run: npx playwright test --shard=${{ matrix.shard }}/4
         env:
           CI: '1'
       - name: 失败时保留截图、trace 与日志
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-${{ github.run_id }}
+          name: playwright-${{ github.run_id }}-shard${{ matrix.shard }}
           path: |
             test-results/
             playwright-report/
@@ -45,6 +74,6 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-${{ github.run_id }}
+          name: playwright-report-${{ github.run_id }}-shard${{ matrix.shard }}
           path: playwright-report/
           retention-days: 7
