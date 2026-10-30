@@ -1,0 +1,120 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { IDBFactory } from 'fake-indexeddb';
+import { City, createDemo, LEGACY_SIZE, MAP_SIZE, type CityData } from '../src/core';
+import { newState, step, upgradeState, type SimState } from '../src/sim';
+import { SaveStore, SaveError, saveErrorText, MANUAL_SLOT, AUTO_SLOT, SAFETY_SLOT } from '../src/save';
+import { readSave, encodeSaveFile, decodeSaveFile, migrate, toStored, SAVE_VERSION, SAVE_FORMAT, SaveContentError, type SaveGame } from '../src/savefile';
+import { SaveManager, slotRows } from '../src/saving';
+import { dateLabel } from '../src/sim';
+
+// A played demo city: some days stepped so occupancy, money and rng have moved.
+function played(days = 45): SaveGame {
+ const c = createDemo(), s = newState(7);
+ for (let i = 0; i < days; i++) step(c, s);
+ return { city: c.serialize(), sim: s, savedAt: 1_760_000_000_000 };
+}
+const run = (g: SaveGame, days: number) => { const c = City.from(g.city, MAP_SIZE), s = structuredClone(g.sim); for (let i = 0; i < days; i++) step(c, s); return { city: c.serialize(), sim: s }; };
+const rejects = (f: () => unknown, kind: 'corrupt' | 'version', re: RegExp) =>
+ assert.throws(f, (e: unknown) => e instanceof SaveContentError && e.kind === kind && re.test(e.detail), String(re));
+
+test('export → import gives back the same city and state, and both replay the same future', () => {
+ const g = played(), text = encodeSaveFile(g), back = decodeSaveFile(text);
+ assert.equal(typeof text, 'string'); assert.match(text, /"\$bytes":/, 'typed arrays are base64, not number lists');
+ assert.ok(text.length < 400_000, `compact file (${text.length} chars)`);
+ assert.ok(back.city.roads instanceof Uint8Array && back.city.zones instanceof Uint8Array);
+ assert.deepEqual(back.city, { ...g.city, version: 1 });
+ assert.deepEqual(back.sim, g.sim); assert.equal(back.savedAt, g.savedAt);
+ const a = run(g, 40), b = run(back, 40);
+ assert.deepEqual(b, a, 'deterministic replay after import');
+ assert.ok(a.sim.day === g.sim.day + 40);
+});
+
+test('version 1 saves migrate: old 128 map is centred, missing later fields get defaults, density / mixed buildings survive', () => {
+ // A pre-M5 save: no size (128×128), sim without taxes, ledger, milestone or tutorial, saved before the container existed.
+ const c = new City(LEGACY_SIZE);
+ for (let x = 10; x < 30; x++) c.roads[20*LEGACY_SIZE+x] = 1;
+ c.place('cottage', 10, 18); c.place('highrise', 12, 18, 0, 0, { w: 2, d: 2, floors: 6 }); c.place('mixed', 14, 18); c.place('home', 16, 18);
+ c.zones[18*LEGACY_SIZE+10] = 4; c.zones[18*LEGACY_SIZE+12] = 5; c.zones[18*LEGACY_SIZE+14] = 6;
+ const data = c.serialize() as Partial<CityData>; delete data.size;
+ const oldSim = { day: 75, money: 1234, rng: 9, demand: { r: .1, c: .2, i: .3 }, pop: 160, jobs: 3, lastIncome: 5, lastUpkeep: 6, budget: 1, happiness: .6, commute: 12 };
+ const raw = { city: data, sim: oldSim, savedAt: 42 };
+ assert.equal(migrate(raw).version, SAVE_VERSION); assert.equal(migrate(raw).format, SAVE_FORMAT);
+ const g = readSave(raw), city = City.from(g.city, MAP_SIZE), o = (MAP_SIZE-LEGACY_SIZE)/2;
+ assert.equal(city.size, MAP_SIZE);
+ assert.equal(city.roads[(20+o)*MAP_SIZE+10+o], 1);
+ assert.deepEqual([...city.buildings.values()].map(b => [b.kind, b.x-o, b.y-o, b.floors]), [['cottage', 10, 18, 1], ['highrise', 12, 18, 6], ['mixed', 14, 18, 2], ['home', 16, 18, 2]]);
+ assert.equal(city.zones[(18+o)*MAP_SIZE+14+o], 6);
+ assert.deepEqual(g.sim.taxes, newState().taxes); assert.equal(g.sim.milestone, 2, 'milestone from population'); assert.equal(g.sim.tutorial, -1);
+ assert.equal(g.sim.money, 1234);
+ // A JSON-ish legacy object with plain arrays still loads.
+ const plain = { city: { ...c.serialize(), roads: [...c.roads], zones: [...c.zones] }, sim: oldSim, savedAt: 1 };
+ assert.equal(readSave(plain).city.roads[20*LEGACY_SIZE+10], 1);
+});
+
+test('damaged content is refused with a reason; a newer version is told apart', () => {
+ const g = played(5), ok = () => structuredClone(toStored(g)) as any;
+ let r = ok(); r.city.roads = r.city.roads.subarray(0, 100); rejects(() => readSave(r), 'corrupt', /道路数据长度/);
+ r = ok(); r.city.zones[7] = 9; rejects(() => readSave(r), 'corrupt', /分区数据/);
+ r = ok(); r.city.buildings.push({ ...r.city.buildings[0] }); rejects(() => readSave(r), 'corrupt', /重复/);
+ r = ok(); r.city.buildings[0].x = MAP_SIZE-1; rejects(() => readSave(r), 'corrupt', /超出地图/);
+ r = ok(); const [a, b] = r.city.buildings; b.x = a.x; b.y = a.y; rejects(() => readSave(r), 'corrupt', /重叠/);
+ r = ok(); r.city.buildings[0].kind = 'castle'; rejects(() => readSave(r), 'corrupt', /未知/);
+ r = ok(); r.city.buildings[0].occ = NaN; rejects(() => readSave(r), 'corrupt', /入住率/);
+ r = ok(); r.city.size = 300; rejects(() => readSave(r), 'corrupt', /长度/);
+ r = ok(); r.sim.money = Infinity; rejects(() => readSave(r), 'corrupt', /money/);
+ r = ok(); r.sim.milestone = 99; rejects(() => readSave(r), 'corrupt', /milestone/);
+ r = ok(); r.sim.taxes = 'high'; rejects(() => readSave(r), 'corrupt', /taxes/);
+ rejects(() => readSave(null), 'corrupt', /不是存档/);
+ rejects(() => readSave({ format: 'other' }), 'corrupt', /不是梦城/);
+ r = ok(); r.version = SAVE_VERSION + 1; rejects(() => readSave(r), 'version', new RegExp(`版本 ${SAVE_VERSION+1}`));
+ // Files: cut short, or a broken base64 field.
+ const text = encodeSaveFile(g);
+ rejects(() => decodeSaveFile(text.slice(0, text.length/2)), 'corrupt', /JSON/);
+ rejects(() => decodeSaveFile(text.replace(/"\$bytes":"[^"]{10}/, '"$bytes":"%%%%%%%%%%')), 'corrupt', /编码/);
+ // A stale next id is derived data: repaired, not rejected.
+ r = ok(); r.city.nextId = 1; assert.equal(readSave(r).city.nextId, Math.max(...g.city.buildings.map(b => b.id))+1);
+ // The three kinds of failure read differently.
+ const texts = [new SaveError('quota', 'x'), new SaveContentError('corrupt', '道路数据缺失'), new SaveContentError('version', '存档版本 9')].map(saveErrorText);
+ assert.equal(texts[0], '本地存储空间不足');
+ assert.match(texts[1], /^存档内容已损坏（道路数据缺失）$/);
+ assert.match(texts[2], /更新版本.*请更新游戏/);
+});
+
+test('slots: a damaged slot reports corrupt, a newer one reports version, and neither is loadable', async () => {
+ const idb = new IDBFactory(), s = new SaveStore(() => idb), g = played(3);
+ await s.put(MANUAL_SLOT, g);
+ // Write raw objects behind the store's back, like a damaged disk or a newer game would.
+ const raw = (slot: string, v: unknown) => new Promise<void>((res, rej) => { const o = idb.open('dreamcity', 1); o.onsuccess = () => { const t = o.result.transaction('saves', 'readwrite'); t.objectStore('saves').put(v, slot); t.oncomplete = () => { o.result.close(); res(); }; t.onerror = () => rej(t.error); }; });
+ await raw(AUTO_SLOT, { ...toStored(g), city: { ...g.city, roads: new Uint8Array(3) } });
+ await raw(SAFETY_SLOT, { ...toStored(g), version: 99 });
+ await assert.rejects(s.get(AUTO_SLOT), (e: unknown) => e instanceof SaveError && e.kind === 'corrupt');
+ await assert.rejects(s.get(SAFETY_SLOT), (e: unknown) => e instanceof SaveError && e.kind === 'version');
+ assert.equal((await s.get(MANUAL_SLOT))!.sim.day, 3, 'a bad slot does not affect the others');
+ const reads = await Promise.all(([MANUAL_SLOT, AUTO_SLOT, SAFETY_SLOT]).map(k => s.get(k).then(x => x, error => ({ error }))));
+ const rows = slotRows([['manual', reads[0]], ['auto', reads[1]], ['safety', reads[2]]], dateLabel);
+ assert.deepEqual(rows.map(r => r.loadable), [true, false, false]);
+ assert.match(rows[1].text, /自动存档：无法读取 · 存档内容已损坏/); assert.match(rows[2].text, /应急档：无法读取 · 存档来自更新版本/);
+});
+
+test('a newer auto-save and an older manual save are both listed, the newer marked, either loadable', () => {
+ const manual = { ...played(3), savedAt: 1000 }, auto = { ...played(4), savedAt: 2000 };
+ const rows = slotRows([['manual', manual], ['auto', auto], ['safety', undefined]], dateLabel);
+ assert.deepEqual(rows.map(r => [r.kind, r.loadable, r.newest]), [['manual', true, false], ['auto', true, true], ['safety', false, false]]);
+ assert.match(rows[0].text, /^手动存档：建城第 1 年/); assert.match(rows[2].text, /应急档：暂无/);
+ // A single save is not called 最新 (nothing to compare against).
+ assert.deepEqual(slotRows([['manual', manual], ['auto', undefined], ['safety', undefined]], dateLabel).map(r => r.newest), [false, false, false]);
+});
+
+test('a state that would not load back is never written: the last good save in the slot stays', async () => {
+ const idb = new IDBFactory(), s = new SaveStore(() => idb), good = played(2);
+ await s.put(MANUAL_SLOT, good);
+ const broken = structuredClone(played(9)) as SaveGame; (broken.sim as SimState).money = NaN;
+ const m = new SaveManager(s, async () => ({ gen: 1, game: broken }), () => 1);
+ const r = await m.save('manual');
+ assert.equal(r.ok, false); assert.match(r.ok ? '' : 'reason' in r ? r.reason : '', /存档内容已损坏.*money/);
+ assert.equal((await s.get(MANUAL_SLOT))!.sim.day, 2);
+ // And upgradeState still gives every field a value, so what we write always reads back.
+ const ok = new SaveManager(s, async () => ({ gen: 1, game: { ...good, sim: upgradeState({ ...good.sim }) } }), () => 1);
+ assert.equal((await ok.save('auto')).ok, true);
+});
