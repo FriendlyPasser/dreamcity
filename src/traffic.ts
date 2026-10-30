@@ -95,19 +95,24 @@ export type Employment = {
  homes: Map<number, HomeJobs>;  // per housing building
  filled: Map<number, number>;   // per workplace: jobs taken
 };
-const MAX_ALLOC_ROUNDS = 24;
+// The congestion rounds (flows only) stop after FLOW_ALLOC_ROUNDS; the final allocation, which decides who has a job, runs
+// until no job is filled. That always ends: every round with a claim fills at least one job, and either fills every claimant
+// or empties at least one workplace.
+const FLOW_ALLOC_ROUNDS = 24;
 type Home = { id: number; a: number; workers: number; left: number; comp: number; minutes: number; commuting: number; internal: number };
 type Work = { id: number; a: number; left: number };
 // Fill jobs on the given travel costs. Deterministic: homes are visited by building id; each round every unfilled workplace
 // pulls the homes whose nearest open workplace it is, closest first (ties by id), until its jobs run out; full workplaces drop
 // out and the rest look again. Mixed-use residents first take their own building's shop jobs (no commute).
-function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], comp: Int32Array, flow: Float32Array | null) {
+// A home claims one workplace per round, so a big home among many small shops needs many rounds: maxRounds caps that only for
+// the approximate congestion rounds, never for the final count (a cap there would call reachable open jobs "no job").
+function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], comp: Int32Array, flow: Float32Array | null, maxRounds = Infinity) {
  for (const h of homes) { h.left = h.workers; h.minutes = 0; h.commuting = 0; h.internal = 0; }
  const left = new Map<number, number>(), byTile = new Map<number, Work[]>(), trips = new Map<string, Trip>();
  for (const w of works) { left.set(w.id, w.left); if (w.a >= 0) { const l = byTile.get(w.a); if (l) l.push(w); else byTile.set(w.a, [w]); } }
  for (const h of homes) { const own = left.get(h.id); if (own && h.left) { const t = Math.min(own, h.left); h.left -= t; h.internal = t; left.set(h.id, own-t); } }
  const tileLeft = (a: number) => { let s = 0; for (const w of byTile.get(a)!) s += left.get(w.id)!; return s; };
- for (let round = 0; round < MAX_ALLOC_ROUNDS; round++) {
+ for (let round = 0; round < maxRounds; round++) {
   const sources = [...byTile.keys()].filter(a => tileLeft(a) > 0);
   if (!sources.length) break;
   const want = new Set<number>(); for (const h of homes) if (h.left > 0 && h.a >= 0) want.add(h.a);
@@ -115,18 +120,20 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
   const route = towardJobs(city, cost, sources, want), claims = new Map<number, Home[]>();
   for (const h of homes) if (h.left > 0 && h.a >= 0 && isFinite(route.dist[h.a])) { const s = route.src[h.a], l = claims.get(s); if (l) l.push(h); else claims.set(s, [h]); }
   if (!claims.size) break;
+  let filledNow = 0;
   for (const [s, list] of claims) {
    list.sort((p, q) => route.dist[p.a]-route.dist[q.a] || p.id-q.id);
    for (const h of list) {
     for (const w of byTile.get(s)!) {
      const room = left.get(w.id)!; if (!room || !h.left) continue;
-     const t = Math.min(room, h.left); left.set(w.id, room-t); h.left -= t; h.commuting += t;
+     const t = Math.min(room, h.left); left.set(w.id, room-t); h.left -= t; h.commuting += t; filledNow += t;
      const minutes = BASE_COMMUTE+route.dist[h.a]*MINUTES_PER_TILE; h.minutes += minutes*t;
      const key = `${h.a}>${s}`, trip = trips.get(key); if (trip) trip.n += t; else trips.set(key, { from: h.a, to: s, n: t });
      if (flow) for (let x = h.a; x >= 0; x = route.next[x]) flow[x] += t;
     }
    }
   }
+  if (!filledNow) break;
  }
  const filled = new Map<number, number>(); for (const w of works) filled.set(w.id, w.left-left.get(w.id)!);
  // Which road networks have any workplace on them at all (open or full): without one, jobless workers are cut off, not short of jobs.
@@ -149,7 +156,7 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  // Method of successive averages: reassign on congested costs and blend, so traffic spreads over parallel routes.
  for (let r = 1; r <= rounds; r++) {
   const round = new Float32Array(N);
-  allocate(city, cost, homes, works, comp, round);
+  allocate(city, cost, homes, works, comp, round, FLOW_ALLOC_ROUNDS);
   for (let i = 0; i < N; i++) { flow[i] += (round[i]-flow[i])/r; if (city.roads[i]) cost[i] = congestedCost(flow[i]); }
  }
  const final = allocate(city, cost, homes, works, comp, null);
