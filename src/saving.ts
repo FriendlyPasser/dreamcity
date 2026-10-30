@@ -1,5 +1,5 @@
-// Save orchestration. Every city has its own save (save.ts, putCity) and is saved by itself: at month end, when the page is
-// hidden or closed, after a rename, and right before another city replaces it. There is no manual 存档 button.
+// Save orchestration. Every city has its own save (save.ts, putCity) and is saved by itself: shortly after each edit, at month
+// end, when the page is hidden or closed, after a rename, and right before another city replaces it. There is no manual 存档 button.
 // The state saved comes from the worker (a dump), not from the main thread's mirror: the worker handles messages in order, so a
 // dump requested after some edits holds every one of them applied or refused — confirmed progress, never a prediction — and
 // its money, buildings, zones and date are one consistent moment of the simulation.
@@ -18,6 +18,7 @@ export type SaveReport =
 export class SaveManager {
  last: { kind: SaveKind; at: number; day: number } | null = null;
  private autoFailing = false; private autoDue = false; private autoRunning: Promise<void> | null = null;
+ private soonTimer: ReturnType<typeof setTimeout> | null = null;
  constructor(private store: Pick<SaveStore, 'putCity'>, private dump: () => Promise<Dump>, private gen: () => number, private onAuto: (r: SaveReport) => void = () => {}) {}
  async save(kind: SaveKind): Promise<SaveReport> {
   let d: Dump;
@@ -53,6 +54,13 @@ export class SaveManager {
    finally { this.autoRunning = null; }
   })();
   return this.autoRunning;
+ }
+ // An edit was made: auto-save once editing pauses for ms. A refresh or close can't finish a save it starts (the worker's
+ // dump and the IndexedDB write are both async and the page is gone first), and a paused city has no month ends, so edits
+ // must not wait for either.
+ saveSoon(ms = 1000) {
+  if (this.soonTimer !== null) clearTimeout(this.soonTimer);
+  this.soonTimer = setTimeout(() => { this.soonTimer = null; void this.autoSave(); }, ms);
  }
 }
 // The status line for a save, or null when it should stay quiet (success, skipped writes, switch — its dialog speaks).

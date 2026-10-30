@@ -65,7 +65,7 @@ function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand
 const worker=new Worker(new URL('./sim.worker.ts',import.meta.url),{type:'module'});
 const ledger=new EditLedger();
 const post=(m:ToHost)=>worker.postMessage(m);
-function edit(e:Edit,undoing?:UndoEntry):EditResult{const r=applyEdit(city,sim,e);post({type:'edit',seq:ledger.send(e,r,undoing),edit:e});return r;}
+function edit(e:Edit,undoing?:UndoEntry):EditResult{const r=applyEdit(city,sim,e);post({type:'edit',seq:ledger.send(e,r,undoing),edit:e});if(cityId)saves.saveSoon();return r;}
 function loadWorker(){post({type:'load',seq:ledger.load(),city:city.serialize(),sim:structuredClone(sim)});}
 // Saves take the worker's authoritative state (every edit sent before the request applied or refused), not the mirror.
 // cityId: the city being played, its id in 我的城市; null before one is chosen (first visit) and for the stress-test city.
