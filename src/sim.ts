@@ -137,23 +137,38 @@ function stamp(map: Float32Array, n: number, b: Building, r: number, v: number) 
 export const SERVICE_LOAD: Partial<Record<ServiceKind, number>> = { police: 1500, fire: 1500, school: 800, clinic: 800 };
 export const SERVICE_MIN_SHARE = .5, SERVICE_CATCHMENT = .1;
 export type ServiceLoad = { residents: number; capacity: number; share: number };
+export type Lot = { x: number; y: number; w: number; d: number };
 // Only facilities that front a street count toward capacity (an unconnected one serves nobody).
-export function serviceLoad(city: City, coverage: Record<ServiceKind, Float32Array>, dist = roadDistance(city)) {
- const n = city.size, out: Partial<Record<ServiceKind, ServiceLoad>> = {}, count: Partial<Record<ServiceKind, number>> = {};
- const fronts = (b: Building) => { for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) if (dist[y*n+x] <= 1) return true; return false; };
- for (const b of city.buildings.values()) if (isService(b.kind) && fronts(b)) count[b.kind] = (count[b.kind] ?? 0)+1;
- for (const k of Object.keys(SERVICE_LOAD) as ServiceKind[]) {
-  let residents = 0;
-  for (const b of city.buildings.values()) if (housesPeople(ZONE_OF[b.kind]) && coverage[k][b.y*n+b.x] > SERVICE_CATCHMENT) residents += uses(b).r*occ(b);
-  const capacity = (count[k] ?? 0)*SERVICE_LOAD[k]!;
-  out[k] = { residents: Math.round(residents), capacity, share: residents <= capacity || !capacity ? 1 : Math.max(SERVICE_MIN_SHARE, capacity/residents) };
+const frontsStreet = (n: number, dist: Uint8Array, b: Lot) => { for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) if (x>=0&&y>=0&&x<n&&y<n&&dist[y*n+x] <= 1) return true; return false; };
+// Load of one capped service from its raw (unscaled) coverage. extras: planned facilities counted as if already built.
+export function kindLoad(city: City, kind: ServiceKind, raw: Float32Array, dist: Uint8Array, extras: Lot[] = []): ServiceLoad | undefined {
+ const per = SERVICE_LOAD[kind]; if (!per) return undefined;
+ const n = city.size; let count = 0, residents = 0;
+ for (const b of city.buildings.values()) {
+  if (b.kind===kind) { if (frontsStreet(n, dist, b)) count++; }
+  else if (housesPeople(ZONE_OF[b.kind]) && raw[b.y*n+b.x] > SERVICE_CATCHMENT) residents += uses(b).r*occ(b);
  }
+ for (const e of extras) if (frontsStreet(n, dist, e)) count++;
+ const capacity = count*per;
+ return { residents: Math.round(residents), capacity, share: residents <= capacity || !capacity ? 1 : Math.max(SERVICE_MIN_SHARE, capacity/residents) };
+}
+export function serviceLoad(city: City, coverage: Record<ServiceKind, Float32Array>, dist = roadDistance(city)) {
+ const out: Partial<Record<ServiceKind, ServiceLoad>> = {};
+ for (const k of Object.keys(SERVICE_LOAD) as ServiceKind[]) out[k] = kindLoad(city, k, coverage[k], dist);
  return out;
+}
+// Effective (load-scaled) coverage of one service, exactly as analyze() computes it. With extras it answers "what if these
+// facilities were built": their reach and their capacity both count, so a preview can show relief under the old facilities too (#27).
+export function effectiveCoverage(city: City, kind: ServiceKind, budget: number, dist: Uint8Array, extras: Lot[] = []) {
+ const cov = serviceCoverage(city, kind, Math.round(SERVICES[kind].radius*Math.sqrt(budget)), extras), load = kindLoad(city, kind, cov, dist, extras);
+ if (load && load.share < 1) for (let i = 0; i < cov.length; i++) cov[i] *= load.share;
+ return { cov, load };
 }
 export type Analysis = { serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
 export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newState()): Analysis {
  const n = city.size, N = n*n, dist = roadDistance(city), reach = Math.sqrt(s.budget);
- const coverage = Object.fromEntries(SERVICE_KINDS.filter(k => k!=='utility').map(k => [k, serviceCoverage(city, k, Math.round(SERVICES[k].radius*reach))])) as Record<ServiceKind, Float32Array>;
+ const load: Partial<Record<ServiceKind, ServiceLoad>> = {};
+ const coverage = Object.fromEntries(SERVICE_KINDS.filter(k => k!=='utility').map(k => { const e = effectiveCoverage(city, k, s.budget, dist); if (e.load) load[k] = e.load; return [k, e.cov]; })) as Record<ServiceKind, Float32Array>;
  // Utilities: any lot within reach of a street is connected; the share of demand the plants can meet is its supply.
  const utility = utilitySupply(city, s.budget), share = utility.capacity<=0 ? 0 : utility.demand<=utility.capacity ? 1 : utility.capacity/utility.demand;
  coverage.utility = new Float32Array(N); if (share>0) for (let i = 0; i < N; i++) if (dist[i]<=ROAD_REACH) coverage.utility[i] = share;
@@ -163,8 +178,6 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newStat
   for (let y = b.y; y < b.y+b.d && !front; y++) for (let x = b.x; x < b.x+b.w; x++) if (dist[y*n+x]<=ROAD_REACH) { front = true; break; }
   if (front) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) coverage.utility[y*n+x] = share;
  }
- const load = serviceLoad(city, coverage, dist);
- for (const [k, l] of Object.entries(load) as [ServiceKind, ServiceLoad][]) if (l.share < 1) { const m = coverage[k]; for (let i = 0; i < N; i++) m[i] *= l.share; }
  const pollution = new Float32Array(N), noise = new Float32Array(N), lv = new Float32Array(N).fill(.3), happy = new Float32Array(N);
  for (let i = 0; i < N; i++) if (city.roads[i]) { noise[i] += .25; for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) noise[j] += .08; }
  for (const b of city.buildings.values()) {

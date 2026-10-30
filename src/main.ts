@@ -1,10 +1,10 @@
 import { Application, Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { City, createDemo, createEmpty, iso, uniso, zoomAt, seeded, roadShape, SERVICE_KINDS, CHUNK, MAP_SIZE, specs, ZONE_OF, isService, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
-import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, serviceCoverage, type SimState, type Analysis } from './sim';
+import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, effectiveCoverage, roadDistance, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, UNDOABLE, type Edit, type EditResult } from './edits';
 import { EditLedger, type AckOutcome, type EditAck, type UndoEntry } from './confirm';
-import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, mergePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
+import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
 import type { DumpReply, FromHost, ToHost } from './simhost';
 import { store as saveStore, loadGame, saveErrorText } from './save';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
@@ -607,16 +607,20 @@ document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=(
 $<HTMLInputElement>('#budget').oninput=e=>{edit({t:'budget',budget:Number((e.target as HTMLInputElement).value)/100});updateHud();};
 let drag:{start:Point;end:Point}|null=null,picked:Building|undefined;
 function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag');if(!tag){el.hidden=true;return;}el.hidden=false;el.textContent=tag.text;el.classList.toggle('bad',tag.bad);el.style.left=`${pointer.x+18}px`;el.style.top=`${pointer.y+18}px`;}
-// Recomputed only when the hovered cell (or tool / map / budget) changes. Only the planned facility's own reach is computed and
-// merged with the existing coverage, and only chunks it touches (now or on the previous cell) repaint their info layer.
+// Recomputed only when the hovered cell (or tool / map / budget) changes. The preview is the coverage the simulation will have
+// once the facility stands: same load-scaled function, with the planned site's reach and capacity (servicePreview). The current
+// coverage and road distances it compares against are cached per map version, so a hover costs one coverage pass; only chunks
+// whose cells change (now or on the previous cell) repaint their info layer.
+let previewBase:{key:string;dist:Uint8Array;cur:Float32Array}|null=null;
 function updateServicePreview(){
  if(tool!=='service'||!hover||serviceKind==='utility'){clearServicePreview();return;}
  const key=`${serviceKind}:${hover.x},${hover.y}:${cityVersion}:${sim.budget}`;if(key===previewKey)return;previewKey=key;
- const reach=Math.round(SERVICES[serviceKind].radius*Math.sqrt(sim.budget));
- const fresh=serviceCoverage(city,serviceKind,reach,[{x:hover.x,y:hover.y,w:2,d:2}],false),m=mergePreview(analysis?.coverage[serviceKind]??null,fresh);
- const gain=new Float32Array(fresh.length);for(const i of m.gain)gain[i]=1;
+ const bk=`${serviceKind}:${cityVersion}:${sim.budget}`;
+ if(previewBase?.key!==bk){const dist=previewBase&&previewBase.key.endsWith(`:${cityVersion}:${sim.budget}`)?previewBase.dist:roadDistance(city);previewBase={key:bk,dist,cur:effectiveCoverage(city,serviceKind,sim.budget,dist).cov};}
+ const m=servicePreview(city,serviceKind,sim.budget,previewBase.dist,hover,previewBase.cur);
+ const gain=new Float32Array(m.cov.length);for(const i of m.gain)gain[i]=1;
  coveragePreview={kind:serviceKind,cov:m.cov,gain};
- const touched=new Set<number>(),S=city.size;for(const i of m.gain)touched.add(((((i/S)|0)/CHUNK)|0)*chunkN+(((i%S)/CHUNK)|0));
+ const touched=new Set<number>(),S=city.size;for(const i of m.changed)touched.add(((((i/S)|0)/CHUNK)|0)*chunkN+(((i%S)/CHUNK)|0));
  repaintInfoChunks(new Set([...previewChunks,...touched]));previewChunks=touched;
 }
 function clearServicePreview(){if(!coveragePreview&&!previewChunks.size)return;coveragePreview=null;previewKey='';repaintInfoChunks(previewChunks);previewChunks=new Set();}
