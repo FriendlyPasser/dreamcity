@@ -25,12 +25,12 @@ for (const name of names) {
 }
 
 console.log(`\n## 单日模拟（ms）\n`);
-console.log(`| 场景 | step p50 / p95 | analyze p50 / p95 | host.advance p50 / p95 | 快照建筑 | 分析缓冲 |`);
-console.log(`|---|---|---|---|---:|---:|`);
+console.log(`| 场景 | step p50 / p95 | analyze p50 / p95 | host.advance p50 / p95 | 快照发布 p50 / p95 | 快照建筑 | 分析缓冲 |`);
+console.log(`|---|---|---|---|---|---:|---:|`);
 for (const name of names) {
   const m = measureSim(name);
   const mb = (m.snap.analysisBytes / 1e6).toFixed(2);
-  console.log(`| ${name} | ${m.step.p50} / ${m.step.p95} | ${m.analyze.p50} / ${m.analyze.p95} | ${m.advance.p50} / ${m.advance.p95} | ${m.snap.buildings} | ${mb} MB |`);
+  console.log(`| ${name} | ${m.step.p50} / ${m.step.p95} | ${m.analyze.p50} / ${m.analyze.p95} | ${m.advance.p50} / ${m.advance.p95} | ${m.publish.p50} / ${m.publish.p95} | ${m.snap.buildings} | ${mb} MB |`);
 }
 
 console.log(`\n## 车辆寻路 findPath（ms / 次）\n`);
