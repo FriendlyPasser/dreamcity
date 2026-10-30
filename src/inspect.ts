@@ -1,6 +1,6 @@
 // Pure helpers for M6 batch-2 UI: cost tags, building cards, erase/zone plans. No DOM.
 import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
-import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, uses, type SimState, type Analysis } from './sim';
+import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, uses, effectiveCoverage, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 import { clampCell, rect, roadPlan, serviceSpot } from './edits';
@@ -266,10 +266,15 @@ export function safetyLabel(save: { sim: { day: number }; savedAt: number } | un
 
 // Hover preview for a planned facility: existing coverage combined with the new facility's own reach (coverage from several
 // sources is the max of each), and the cells where it adds noticeably (> .08) so the UI repaints only the chunks they fall in.
-export function mergePreview(base: Float32Array | null, fresh: Float32Array) {
- const cov = base ? base.slice() : new Float32Array(fresh.length), gain: number[] = [];
- for (let i = 0; i < fresh.length; i++) { const f = fresh[i]; if (f <= 0) continue; const b = base ? base[i] : 0; if (f > cov[i]) cov[i] = f; if (f > b+.08) gain.push(i); }
- return { cov, gain };
+// Placement preview (#27 review): the same load-scaled coverage the simulation will compute once the facility stands, with
+// its capacity and the residents it adds. gain lists cells that improve noticeably (old facilities' areas too, when the new one
+// relieves an overload); changed lists every cell whose value moves, so the caller repaints exactly those chunks.
+export function servicePreview(city: City, kind: ServiceKind, budget: number, dist: Uint8Array, at: Point, current?: Float32Array | null) {
+ const cur = current ?? effectiveCoverage(city, kind, budget, dist).cov;
+ const { cov, load } = effectiveCoverage(city, kind, budget, dist, [{ x: at.x, y: at.y, w: 2, d: 2 }]);
+ const gain: number[] = [], changed: number[] = [];
+ for (let i = 0; i < cov.length; i++) { const d = cov[i]-cur[i]; if (d > .08) gain.push(i); if (Math.abs(d) > 1e-4) changed.push(i); }
+ return { cov, gain, changed, load };
 }
 
 /** HUD tooltip for 居民 / 岗位供给: keeps job supply apart from actual employment (#26). Workforce, supply and employment
