@@ -21,6 +21,8 @@ npm run dev
 
 打开终端显示的本地地址。`npm test` 运行数据和坐标测试，`npm run build` 做 TypeScript 检查并生成 `dist/`，`npm run preview` 预览生产构建。
 
+浏览器回归（Playwright，真实 DOM / Canvas 交互）：首次运行先 `npx playwright install chromium`（Linux 干净环境加 `--with-deps`），然后 `npm run test:e2e` 构建并在 1440×900、1280×800、960×600、390×844 四种视口跑 `e2e/` 下的用例；`npm run check` 依次跑 `npm test` 与浏览器回归。失败时截图和 trace 在 `test-results/`。推送和 PR 由 `.github/workflows/ci.yml` 自动跑同样的检查，失败时上传截图与日志。macOS 上 Cmd 吞掉原生 keyup 之类的平台行为仍需在真机手动核对，合成按键测试不能替代。
+
 桌面版（Tauri 2）需要另装 Rust（[rustup](https://rustup.rs/)）：`npm run desktop` 开发运行，`npm run desktop:build` 打包到 `src-tauri/target/release/bundle/`。发布前跑 `npm run desktop:verify`（构建 + 版本/CSP/离线检查）。若 `.dmg` 一步因 Finder 自动化权限失败，可用 `CI=true npx tauri bundle --bundles dmg` 跳过窗口排版。检查单与 macOS 实机项见 [`docs/desktop-release.md`](docs/desktop-release.md)。
 
 ## 操作
@@ -93,6 +95,7 @@ Vite + TypeScript + PixiJS v8。256×256 地块（M4 之前的 128×128 存档�
 - `tests/m5.test.ts`：256 地图与分块尺寸、示例街区居中、旧 128 存档居中扩展、后台固定步长、后台与主线程逐日结果一致、主线程预测的操作与后台确认一致、快照可传输。
 - `tests/demo.test.ts`：示例街区开局岗位充足，半年内人口不下降。
 - `tests/m6-ui.test.ts`、`tests/m6-undo.test.ts`、`tests/m6-review.test.ts`：界面结构、成本标签、建筑报告、问题标记、需求说明、撤销。
+- `e2e/`：浏览器回归。`layout.spec.ts`（@layout，四种视口）检查关键控件在视口内、未被遮挡、互不重叠，以及抽屉、密度 / 设施选项、需求浮层、建筑卡、引导卡；`flow.spec.ts` 覆盖建水电站 → 铺路 → 划区 → 生长 → 存档 → 读档、拆除 / 撤销与费用预览、图层、隐藏界面；`input.spec.ts` 覆盖 WASD、修饰键、Mac Cmd 序列、空格轻按 / 按住拖动、Esc；`visual.spec.ts` 附白天、夜晚、雨、雪和密集城的截图。
 - 验收记录：[M0](docs/m0-validation.md) · [M1](docs/m1-validation.md) · [M2](docs/m2-validation.md) · [M3](docs/m3-validation.md) · [M4](docs/m4-validation.md) · [M5](docs/m5-validation.md) · [M6](docs/m6-validation.md)。
 
 目前按建筑前沿的 x+y 排序；适用于现有 1×1 到 2×2 的矩形建筑。新增大型、不规则或可穿行建筑时需要重新验证遮挡。
