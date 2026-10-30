@@ -286,6 +286,9 @@ function targetOcc(b: Building, a: Analysis, s: SimState) {
  const t = z===6 ? Math.min(home, work()) : housesPeople(z) ? home : work();
  return u>=1 ? t : Math.min(t, .25+(t-.25)*u);
 }
+// Average pollution over a building's footprint at or above this marks the lot as polluted.
+export const POLLUTED_LOT = .2;
+const footprintPollution = (p: Float32Array, n: number, b: Lot) => { let t = 0; for (let j = b.y; j < b.y+b.d; j++) for (let i = b.x; i < b.x+b.w; i++) t += p[j*n+i]; return t/(b.w*b.d); };
 export type StepResult = { grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; goals: GoalDef[]; softEvent: string | null; analysis: Analysis };
 // One simulated day.
 export function step(city: City, s: SimState): StepResult {
@@ -316,11 +319,18 @@ export function step(city: City, s: SimState): StepResult {
   }
  }
  // Occupancy drifts toward its target; long-empty buildings are abandoned and their lot frees up.
+ // A home or shop abandoned on polluted land is reclaimed by nature: every tile of its footprint turns into a tree.
  const list = [...city.buildings.values()].filter(b => ZONE_OF[b.kind]>0);
  for (const b of list) {
   const target = targetOcc(b, a, s), o = occ(b);
   b.occ = Math.abs(target-o) < .02 ? target : o+Math.sign(target-o)*.02;
-  if (b.occ < .2 && rand(s) < .01) { city.remove(b.id); res.removed.push(b); }
+  if (b.occ < .2 && rand(s) < .01) {
+   const dirty = (housesPeople(ZONE_OF[b.kind]) || ZONE_OF[b.kind]===2) && footprintPollution(a.pollution, n, b) >= POLLUTED_LOT;
+   city.remove(b.id); res.removed.push(b);
+   if (dirty) for (let j = b.y; j < b.y+b.d; j++) for (let i = b.x; i < b.x+b.w; i++) {
+    const t = city.place('tree', i, j, rand(s) < .4 ? 1 : 3, Math.floor(rand(s)*3)); if (t) res.grown.push(t);
+   }
+  }
  }
  // Upgrades on valuable, well-occupied land with demand.
  const alive = list.filter(b => city.buildings.has(b.id));
