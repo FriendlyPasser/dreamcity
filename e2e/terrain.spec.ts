@@ -1,0 +1,80 @@
+import { test, expect } from './fixtures';
+
+// Terrain and map expansion (#58), through the real welcome dialog, canvas and settings (1440×900 only).
+const S = 256, C = S/2, BLOCK = 32;
+
+test('河谷新城：水面不能建造，开局只开放中间 2×2 块；拿到名额后买下相邻地块就能建造', async ({ page, game }) => {
+  test.setTimeout(300_000);
+  await game.boot();
+  await game.openSettings(); await page.click('#cities');
+  await page.locator('input[name="new-preset"][value="valley"]').check();
+  await page.click('#start-guided');
+  await expect.poll(() => game.dc(d => d.land().preset)).toBe('valley');
+  expect(await game.dc(d => d.land().water)).toBeGreaterThan(S*3);
+  // Paused, so money readings are not crossed by a month end.
+  await page.mouse.click(720, 300); await page.keyboard.press('Space');
+  await expect.poll(() => game.speed()).toBe('0');
+
+  // The avenue crosses the river on a bridge east of the start area.
+  const bridge = await game.dc(d => { for (let x = 160; x < 256; x++) { const t = d.tile(x, 127); if (t.water && t.road) return x; } return -1; });
+  expect(bridge, 'a bridge on the avenue').toBeGreaterThan(0);
+
+  // A tile just outside the start area is closed: no tree, and the cost tag says why.
+  const out = { x: C-BLOCK-4, y: C-10 };
+  expect((await game.tile(out.x, out.y)).open).toBe(false);
+  await game.look(out.x+4, out.y, 1.2);
+  await game.tool('tree');
+  const p = await game.screenOf(out.x, out.y); await page.mouse.move(p.x, p.y);
+  await expect(page.locator('#cost-tag')).toContainText('还没开放');
+  await game.clickTile(out.x, out.y); await game.settled();
+  expect((await game.tile(out.x, out.y)).kind).toBeUndefined();
+
+  // Expansion view: no claims yet at 空地; a milestone grants one.
+  await game.tool('select');
+  await game.openSettings();
+  await expect(page.locator('#expand-note')).toContainText('扩张名额 0');
+  await game.dc(d => d.setMilestone(1));
+  await expect(page.locator('#expand-note')).toContainText('扩张名额 1');
+  await page.click('#expand-open');
+  await expect(page.locator('#expand-bar')).toBeVisible();
+  await expect.poll(() => game.dc(d => d.land().expandView)).toBe(true);
+  const money = (await game.state()).money;
+  await page.mouse.move(p.x+3, p.y); await page.mouse.move(p.x, p.y);
+  await expect(page.locator('#cost-tag')).toContainText('买下 ¥4,000');
+  await page.mouse.click(p.x, p.y);
+  await expect(page.locator('#confirm-dialog')).toBeVisible();
+  await page.locator('#confirm-choices button', { hasText: '买下' }).click();
+  await game.settled();
+  await expect.poll(() => game.tile(out.x, out.y).then(t => t.open)).toBe(true);
+  expect(money - (await game.state()).money).toBe(4000);
+  await expect(page.locator('#expand-text')).toContainText('扩张名额 0');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#expand-bar')).toBeHidden();
+
+  // Now the tree can go there.
+  await game.tool('tree');
+  await game.clickTile(out.x, out.y); await game.settled();
+  expect((await game.tile(out.x, out.y)).kind).toBe('tree');
+});
+
+test('示例街区：小河上的桥；在水面上种树被拒绝，跨河铺路算桥的价钱', async ({ page, game }) => {
+  await game.boot();
+  await page.mouse.click(720, 300); await page.keyboard.press('Space');
+  await expect.poll(() => game.speed()).toBe('0');
+  // The demo river near x ≈ 200: the first wet tile on a row clear of roads, and the river's width there.
+  const spot = await game.dc(d => { const y = 110; for (let x = 180; x < 230; x++) if (d.tile(x, y).water) { let w = 0; while (d.tile(x+w, y).water) w++; return { x, y, w }; } return null; });
+  expect(spot).not.toBeNull();
+  const { x, y, w } = spot!;
+  await game.look(x, y, 1.4);
+  await game.tool('tree');
+  const p = await game.screenOf(x+1, y); await page.mouse.move(p.x, p.y);
+  await expect(page.locator('#cost-tag')).toContainText('水面');
+  await game.clickTile(x+1, y); await game.settled();
+  expect((await game.tile(x+1, y)).kind).toBeUndefined();
+  await game.tool('road');
+  let tag = '';
+  await game.drag([x-2, y], [x+w+1, y], async () => { tag = await page.locator('#cost-tag').innerText(); });
+  expect(tag).toContain(`含 ${w} 格桥`);
+  await game.settled();
+  const t = await game.tile(x+1, y); expect(t.road && t.water, 'a bridge').toBe(true);
+});

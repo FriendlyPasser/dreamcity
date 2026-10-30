@@ -19,7 +19,9 @@ export type Edit =
  | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number } | { t: 'tutorial'; step: number } | { t: 'day'; day: number }
  | { t: 'rename'; name: string } | { t: 'event'; choice: string }
  // Test hook (like 'day'): queue a city event as if a month end had drawn it.
- | { t: 'queueEvent'; id: string };
+ | { t: 'queueEvent'; id: string }
+ // Test hook (like 'day'): jump to a milestone without its reward, e.g. to get expansion claims in a browser test.
+ | { t: 'milestone'; level: number };
 // sound names a cue in audio.ts; msg is the status line.
 export type EditResult = { ok: boolean; msg?: string; sound?: 'road'|'zone'|'demolish'|'plant'|'build'|'error'; n?: number };
 // Undo works on cells, not whole-city snapshots: a record keeps only the roads/zones of the touched cells and the buildings
@@ -216,6 +218,7 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
    sim.cityName = normalizeCityName(e.name);
    return { ok: true, msg: `城市改名为「${sim.cityName}」。` };
   }
+  case 'milestone': sim.milestone = Math.max(0, Math.min(MILESTONES.length-1, Math.floor(e.level))); return { ok: true };
   case 'queueEvent': {
    if (sim.pendingEvent || !softById(e.id)) return fail('已有待处理的城市小事。');
    sim.pendingEvent = e.id; return { ok: true };
