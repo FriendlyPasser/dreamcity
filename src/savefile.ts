@@ -1,0 +1,144 @@
+// The save container: one format for IndexedDB slots and for exported files, with a version number, step-by-step migrations
+// and a full check before anything is loaded. Pure (no DOM, no storage), so tests cover every path.
+//
+// Versions
+//  1  (before this file) { city: CityData, sim, savedAt } stored as-is; city.size missing on pre-M5 128×128 maps.
+//  2  { format: 'dreamcity-save', version: 2, savedAt, city, sim } — same city/sim content, now labelled.
+// To add a field (history, city name…): bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
+// data, and check it in validateGame. Every load (slot, file, safety) goes through readSave, so there is one entry point.
+import { City, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
+import { upgradeState, type SimState } from './sim';
+import { MILESTONES } from './progress';
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 2;
+export type SaveGame = { city: CityData; sim: SimState; savedAt: number };
+export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
+export type SaveProblem = 'corrupt' | 'version';
+// Thrown for content problems (not storage problems, see SaveError in save.ts).
+export class SaveContentError extends Error {
+ constructor(readonly kind: SaveProblem, readonly detail: string) { super(detail); this.name = 'SaveContentError'; }
+}
+const corrupt = (detail: string): never => { throw new SaveContentError('corrupt', detail); };
+type Raw = Record<string, unknown>;
+const isObj = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+export const toStored = (g: SaveGame): StoredSave => ({ format: SAVE_FORMAT, version: SAVE_VERSION, savedAt: g.savedAt, city: g.city, sim: g.sim });
+// Which version a raw object is, or a corrupt error when it is not a save at all.
+export function versionOf(raw: unknown): number {
+ if (!isObj(raw)) return corrupt('不是存档数据');
+ if (raw.format === SAVE_FORMAT) {
+  if (typeof raw.version !== 'number' || !Number.isInteger(raw.version) || raw.version < 1) return corrupt('版本号无效');
+  return raw.version;
+ }
+ if ('format' in raw) return corrupt('不是梦城存档');
+ if (isObj(raw.city) && isObj(raw.sim)) return 1;
+ return corrupt('缺少城市或模拟数据');
+}
+// MIGRATIONS[v] turns a version-v save into version v+1.
+export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
+ 1: raw => ({ format: SAVE_FORMAT, version: 2, savedAt: raw.savedAt ?? 0, city: raw.city, sim: raw.sim }),
+};
+export function migrate(raw: unknown): Raw {
+ let v = versionOf(raw), cur = raw as Raw;
+ if (v > SAVE_VERSION) throw new SaveContentError('version', `存档版本 ${v}，当前游戏只支持到版本 ${SAVE_VERSION}`);
+ while (v < SAVE_VERSION) {
+  const step = MIGRATIONS[v]; if (!step) return corrupt(`无法从版本 ${v} 升级`);
+  cur = step(cur); v++;
+ }
+ return cur;
+}
+const MAX_SIZE = 1024, MIN_SIZE = 8, MAX_FLOORS = 40, MAX_SIDE = 4, ZONES = 6;
+const int = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
+const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+// Accepts a Uint8Array or (older hand-made / JSON saves) a plain number array; returns a fresh Uint8Array.
+function bytes(v: unknown, n: number, max: number, what: string): Uint8Array {
+ let out: Uint8Array;
+ if (v instanceof Uint8Array) out = v.slice();
+ else if (Array.isArray(v)) { if (!v.every(x => int(x, 0, 255))) corrupt(`${what}含有非法数值`); out = Uint8Array.from(v as number[]); }
+ else return corrupt(`${what}缺失`);
+ if (out.length !== n) corrupt(`${what}长度 ${out.length}，应为 ${n}（数据可能被截断）`);
+ for (let i = 0; i < out.length; i++) if (out[i] > max) corrupt(`${what}第 ${i} 格的值 ${out[i]} 无效`);
+ return out;
+}
+function checkCity(raw: unknown): CityData {
+ if (!isObj(raw)) return corrupt('城市数据缺失');
+ const size = raw.size ?? LEGACY_SIZE;
+ if (!int(size, MIN_SIZE, MAX_SIZE)) corrupt(`地图尺寸 ${String(size)} 无效`);
+ const n = size as number, N = n*n;
+ const roads = bytes(raw.roads, N, 1, '道路数据'), zones = bytes(raw.zones, N, ZONES, '分区数据');
+ if (!Array.isArray(raw.buildings)) corrupt('建筑列表缺失');
+ const grid = new Int32Array(N), seen = new Set<number>(), buildings: Building[] = [];
+ let maxId = 0;
+ for (const [k, b] of (raw.buildings as unknown[]).entries()) {
+  if (!isObj(b)) corrupt(`第 ${k+1} 栋建筑数据无效`);
+  const o = b as Raw, at = `建筑 #${String(o.id)}`;
+  if (!int(o.id, 1, 2**31-1)) corrupt(`第 ${k+1} 栋建筑的 id 无效`);
+  const id = o.id as number;
+  if (seen.has(id)) corrupt(`建筑 id ${id} 重复`);
+  seen.add(id); maxId = Math.max(maxId, id);
+  if (typeof o.kind !== 'string' || !Object.hasOwn(specs, o.kind)) corrupt(`${at} 的类型「${String(o.kind)}」未知`);
+  if (!int(o.w, 1, MAX_SIDE) || !int(o.d, 1, MAX_SIDE)) corrupt(`${at} 的占地尺寸无效`);
+  if (!int(o.x, 0, n-1) || !int(o.y, 0, n-1) || (o.x as number)+(o.w as number) > n || (o.y as number)+(o.d as number) > n) corrupt(`${at} 的占地超出地图`);
+  if (!int(o.floors, 0, MAX_FLOORS)) corrupt(`${at} 的层数无效`);
+  if (!int(o.color, 0, 255) || !int(o.variant, 0, 255)) corrupt(`${at} 的外观数据无效`);
+  if (o.occ !== undefined && !(fin(o.occ) && (o.occ as number) >= 0 && (o.occ as number) <= 1)) corrupt(`${at} 的入住率无效`);
+  const x = o.x as number, y = o.y as number, w = o.w as number, d = o.d as number;
+  for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) {
+   const c = j*n+i; if (grid[c]) corrupt(`${at} 与建筑 #${grid[c]} 占地重叠`); grid[c] = id;
+  }
+  const clean: Building = { id, x, y, w, d, floors: o.floors as number, color: o.color as number, kind: o.kind as Kind, variant: o.variant as number };
+  if (o.occ !== undefined) clean.occ = o.occ as number;
+  buildings.push(clean);
+ }
+ // A next id at or below an existing id would hand out duplicates; it is derived data, so it is repaired, not rejected.
+ const nextId = int(raw.nextId, 1, 2**31-1) && (raw.nextId as number) > maxId ? raw.nextId as number : maxId+1;
+ return { version: 1, size: n, roads, zones, buildings, nextId };
+}
+function checkSim(raw: unknown): SimState {
+ if (!isObj(raw)) return corrupt('模拟状态缺失');
+ for (const k of ['taxes', 'ledger', 'demand'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
+ const s = upgradeState(structuredClone(raw) as Partial<SimState>), bad = (what: string) => corrupt(`模拟状态 ${what} 无效`);
+ if (!int(s.day, 0, 1e9)) bad('day');
+ for (const k of ['money', 'pop', 'jobs', 'lastIncome', 'lastUpkeep', 'commute', 'happiness', 'budget'] as const) if (!fin(s[k])) bad(k);
+ if (!int(s.rng, -(2**31), 2**31-1)) bad('rng');
+ if (s.pop < 0 || s.jobs < 0 || s.commute < 0) bad('人口 / 岗位 / 通勤');
+ if (s.happiness < 0 || s.happiness > 1) bad('happiness');
+ if (s.budget <= 0 || s.budget > 3) bad('budget');
+ for (const k of ['r', 'c', 'i'] as const) { if (!fin(s.taxes[k]) || s.taxes[k] < 0 || s.taxes[k] > 100) bad(`taxes.${k}`); if (!fin(s.demand[k])) bad(`demand.${k}`); }
+ for (const k of ['tax', 'roads', 'services', 'trees'] as const) if (!fin(s.ledger[k])) bad(`ledger.${k}`);
+ if (!int(s.milestone, 0, MILESTONES.length-1)) bad('milestone');
+ if (!int(s.tutorial, -1, 99)) bad('tutorial');
+ return s;
+}
+// Migrate and check a raw save. Throws SaveContentError ('version' for a newer game, 'corrupt' otherwise); never returns
+// something City.from could choke on.
+export function readSave(raw: unknown): SaveGame {
+ const m = migrate(raw);
+ const savedAt = fin(m.savedAt) ? m.savedAt as number : 0;
+ return { city: checkCity(m.city), sim: checkSim(m.sim), savedAt };
+}
+// The city a save loads into; older, smaller maps are centred (City.from).
+export const cityOf = (g: SaveGame, minSize: number) => City.from(g.city, minSize);
+
+// File export: JSON, with each Uint8Array written as { "$bytes": "<base64>" } so the file stays text and round-trips exactly.
+const B64 = '$bytes';
+function toBase64(u: Uint8Array) { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i+0x8000)); return btoa(s); }
+function fromBase64(s: string) { const t = atob(s), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u; }
+export function encodeSaveFile(g: SaveGame): string {
+ return JSON.stringify(toStored(g), (_k, v) => v instanceof Uint8Array ? { [B64]: toBase64(v) } : v);
+}
+export function decodeSaveFile(text: string): SaveGame {
+ let raw: unknown;
+ try {
+  raw = JSON.parse(text, (_k, v) => {
+   if (isObj(v) && typeof v[B64] === 'string' && Object.keys(v).length === 1) {
+    try { return fromBase64(v[B64] as string); } catch { return corrupt('二进制字段编码损坏'); }
+   }
+   return v;
+  });
+ } catch (e) { if (e instanceof SaveContentError) throw e; return corrupt('文件不是有效的 JSON（可能不完整）'); }
+ return readSave(raw);
+}
+export const saveFileName = (g: SaveGame, now = new Date()) => {
+ const p = (n: number) => String(n).padStart(2, '0');
+ return `dreamcity-${now.getFullYear()}${p(now.getMonth()+1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}-day${g.sim.day}.json`;
+};
