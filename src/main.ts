@@ -1,3 +1,5 @@
+// 桌面版 CSP 禁止 new Function / eval，必须在任何 Pixi 渲染器初始化前加载兼容模块（#44）。
+import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { City, createDemo, createEmpty, iso, uniso, zoomAt, seeded, roadShape, SERVICE_KINDS, CHUNK, MAP_SIZE, specs, ZONE_OF, isService, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
@@ -114,7 +116,9 @@ const sound=new Sound();
 const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
 // Declared early: the alerts bar reads it on the first snapshot (see syncSoftEvent).
 const eventDlg=$<HTMLDialogElement>('#event-dialog');let eventDeferred:string|null=null;
-const app=new Application();await app.init({resizeTo:window,backgroundAlpha:0,antialias:true,resolution:Math.min(devicePixelRatio,2),autoDensity:true});
+// ?e2e (browser regression runs, e2e/fixtures.ts): no canvas MSAA. CI renders WebGL in software, where antialiasing every frame
+// is the main cost and makes each page step take seconds; the tests check state, not pixels.
+const app=new Application();await app.init({resizeTo:window,backgroundAlpha:0,antialias:!new URLSearchParams(location.search).has('e2e'),resolution:Math.min(devicePixelRatio,2),autoDensity:true});
 $('#scene').appendChild(app.canvas);
 // Cars sit between ground and buildings: buildings never stand on roads, so only shadows (correctly) fall over them.
 // Lamp light pools sit on the ground untinted, so they glow when the scene darkens; fx (birds, leaves, cloud shadows) floats above the city; sky (rain, snow) is in screen space.
@@ -247,7 +251,7 @@ function updateAlerts(){
  if(sum.noUtility)bits.push(`<button type="button" class="chip warn" data-alert="noUtility" title="点击轮流定位每一处">⚡ ${sum.noUtility} 处无水电</button>`);
  if(sum.abandoned)bits.push(`<button type="button" class="chip bad" data-alert="abandoned" title="点击轮流定位每一处">🏚 ${sum.abandoned} 栋空置</button>`);
  if(nb)bits.push(`<button type="button" class="chip" data-alert="blockers" aria-controls="blockers" aria-pressed="${!$('#blockers').hidden}" title="城市为什么不再增长">◔ 增长阻碍 ${nb}</button>`);
- if(ne)bits.push(`<button type="button" class="chip warn" data-alert="event" title="按 Esc 搁置的城市小事，点击继续处理">✉ 城市小事待处理</button>`);
+ if(ne)bits.push(`<button type="button" class="chip warn" data-alert="event" title="有一件城市小事等你决定，点击处理">✉ 城市小事待处理</button>`);
  if(ng)bits.push(`<button type="button" class="chip" data-alert="goals" title="点击查看进行中的街区目标">◎ 目标 ${ng}</button>`);
  const key=bits.join('');
  if(key!==problemKey){
@@ -717,7 +721,7 @@ $('#reset').onclick=home;
 function setSpeed(s:number){speed=s;if(s)lastSpeed=s;post({type:'speed',speed:s});updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
 function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();blockers=[];blockersOf=null;selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();season=seasonOf(sim.day);
- loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;if(eventDlg.open)eventDlg.close();syncSoftEvent();}
+ loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();syncSoftEvent(true);}
 $('#stress').onclick=()=>{stress=!stress;const c=createDemo(stress);replaceCity(c,freshSim(c));$('#stress').textContent=stress?'返回示例街区':'载入密集测试城';status(stress?'已载入密集测试城：256×256，模拟照常在后台线程运行。':'已返回银杏街区示例。');};
 function newCity(guided:boolean){const c=createEmpty(),s=freshSim(c);s.tutorial=guided?0:-1;replaceCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status('一片新的土地。先在大道边建一座水电站，再拖出第一条街吧。');}
 const confirmDlg=$<HTMLDialogElement>('#confirm-dialog');
@@ -776,9 +780,10 @@ $('#start-guided').onclick=()=>{welcomed();newCity(true);};$('#start-demo').oncl
 welcome.addEventListener('cancel',()=>localStorage.setItem('dreamcity.welcomed','1'));
 
 // Soft city events (#31; #43 review). The pending event lives in sim.pendingEvent (saved with the city) and blocks new ones until
-// answered, so the dialog follows that state: syncSoftEvent runs after every fresh snapshot and every load / replace.
-// Esc (dialog cancel) means "later": the event stays pending, the dialog does not pop up again by itself, and the alerts bar
-// shows 「✉ 城市小事待处理」 to reopen it. Loading another city drops the deferral and shows that city's pending event, if any.
+// answered. An event that arrives during play never opens a modal by itself (it would swallow clicks and shortcuts mid-drag): it
+// is announced once in the status line and waits as 「✉ 城市小事待处理」 in the alerts bar until clicked. Loading or importing a
+// city whose save has one pending opens it at once — the player just asked for that city. Esc (dialog cancel) means "later".
+let eventAnnounced:string|null=null;
 function showSoftEvent(id:string){
  const ev=softById(id);if(!ev||eventDlg.open)return;
  $('#event-title').textContent=ev.title;$('#event-body').textContent=ev.body;
@@ -786,11 +791,13 @@ function showSoftEvent(id:string){
  box.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach(b=>b.onclick=()=>{eventDeferred=null;eventDlg.close();const r=edit({t:'event',choice:b.dataset.choice!});if(r.msg)status(r.msg);playSound(r);updateAlerts();});
  eventDlg.showModal();updateAlerts();
 }
-function syncSoftEvent(){
+// open: called for a freshly loaded city (show its pending event); otherwise (snapshots, other dialogs closing) only announce.
+function syncSoftEvent(open=false){
  const id=sim.pendingEvent;
- if(!id||!softById(id)){if(eventDlg.open)eventDlg.close();eventDeferred=null;return;}
- if(eventDlg.open||id===eventDeferred||dialog.open||welcome.open||confirmDlg.open)return;
- showSoftEvent(id);
+ if(!id||!softById(id)){if(eventDlg.open)eventDlg.close();eventDeferred=null;eventAnnounced=null;return;}
+ if(eventDlg.open||dialog.open||welcome.open||confirmDlg.open)return;
+ if(open&&id!==eventDeferred){eventAnnounced=id;showSoftEvent(id);return;}
+ if(id!==eventAnnounced){eventAnnounced=id;status(`城市小事「${softById(id)!.title}」：点右上角提醒栏「✉ 城市小事待处理」来处理。`);updateAlerts();}
 }
 function reopenSoftEvent(){eventDeferred=null;if(sim.pendingEvent)showSoftEvent(sim.pendingEvent);}
 
@@ -825,9 +832,9 @@ function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dr
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
 const dialogOpen=()=>dialog.open||welcome.open||confirmDlg.open||eventDlg.open;
 eventDlg.addEventListener('cancel',()=>{eventDeferred=sim.pendingEvent;status('这件城市小事先放一放：点提醒栏「✉ 城市小事待处理」随时回来处理（处理前不会有新的小事）。');queueMicrotask(updateAlerts);});
-// An event that arrived behind another dialog shows once that one closes.
+// An event that arrived behind another dialog is announced once that one closes.
 for(const d of [welcome,dialog,confirmDlg])d.addEventListener('close',()=>syncSoftEvent());
-syncSoftEvent();
+syncSoftEvent(true);
 window.addEventListener('keydown',e=>{if(isModifier(e)){panKeys.clear();space=false;}if(dialogOpen())return;
  // Typing in the city name (or any field) keeps every key: H, P, G, M, digits, space, WASD, Ctrl+Z all edit the text. Esc leaves the field.
  if(isTypingTarget(e.target as HTMLElement|null)){if(e.key==='Escape')(e.target as HTMLElement).blur();return;}
@@ -887,6 +894,7 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
  setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},undo:undoLast,undoDepth:()=>ledger.depth,
  // Centre the camera on a tile at a zoom (benchmarks).
+ queueEvent:(id:string)=>edit({t:'queueEvent',id}),
  look:(x:number,y:number,zoom:number)=>{const p=iso(x,y);camera={x:innerWidth/2-p.x*zoom,y:innerHeight/2-p.y*zoom,zoom};render();},
  // Browser regression tests (#11): where a tile's centre is on screen, what is on a tile, and which buildings exist — read-only, the tests still act through the real UI.
  screenOf:(x:number,y:number)=>{const p=iso(x+.5,y+.5);return {x:camera.x+p.x*camera.zoom,y:camera.y+p.y*camera.zoom};},

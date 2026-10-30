@@ -94,3 +94,21 @@ test('待处理的城市小事：导入后弹出，Esc 搁置后可从提醒栏�
   await importPending(page, game);
   await expect(dlg).toBeVisible();
 });
+
+test('游戏中出现的城市小事不自动弹窗，只在提醒栏等待处理（PR #43 评审）', async ({ page, game }) => {
+  await game.boot();
+  const dlg = page.locator('#event-dialog'), chip = page.locator('[data-alert="event"]');
+  // An event queued by the simulation during play: the worker sets it, the next snapshot brings it to the main thread.
+  await page.click('[data-speed="1"]'); await expect.poll(() => game.speed()).toBe('0'); // paused: no month end interferes
+  await game.dc(d => d.queueEvent('market'));
+  await expect(chip).toBeVisible();
+  await expect(dlg).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('城市小事');
+  // The map and shortcuts keep working while it waits.
+  await page.keyboard.press('2');
+  await expect(page.locator('[data-tool="road"]')).toHaveAttribute('aria-pressed', 'true');
+  await chip.click();
+  await expect(dlg).toBeVisible();
+  await page.click('#event-choices [data-choice="skip"]');
+  await expect(chip).toHaveCount(0);
+});

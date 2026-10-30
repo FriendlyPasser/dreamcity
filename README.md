@@ -23,7 +23,7 @@ npm run dev
 
 浏览器回归（Playwright，真实 DOM / Canvas 交互）：首次运行先 `npx playwright install chromium`（Linux 干净环境加 `--with-deps`），然后 `npm run test:e2e` 构建并在 1440×900、1280×800、960×600、390×844 四种视口跑 `e2e/` 下的用例；`npm run check` 依次跑 `npm test` 与浏览器回归。失败时截图和 trace 在 `test-results/`。推送和 PR 由 `.github/workflows/ci.yml` 自动跑同样的检查，失败时上传截图与日志。macOS 上 Cmd 吞掉原生 keyup 之类的平台行为仍需在真机手动核对，合成按键测试不能替代。
 
-桌面版（Tauri 2）需要另装 Rust（[rustup](https://rustup.rs/)）：`npm run desktop` 开发运行，`npm run desktop:build` 打包到 `src-tauri/target/release/bundle/`。若 `.dmg` 一步因 Finder 自动化权限失败，可用 `CI=true npx tauri bundle --bundles dmg` 跳过窗口排版。
+桌面版（Tauri 2）需要另装 Rust（[rustup](https://rustup.rs/)）：`npm run desktop` 开发运行，`npm run desktop:build` 打包到 `src-tauri/target/release/bundle/`。发布前跑 `npm run desktop:verify`（构建 + 版本/CSP/离线检查）。若 `.dmg` 一步因 Finder 自动化权限失败，可用 `CI=true npx tauri bundle --bundles dmg` 跳过窗口排版。检查单与 macOS 实机项见 [`docs/desktop-release.md`](docs/desktop-release.md)。
 
 ## 操作
 

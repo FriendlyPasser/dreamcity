@@ -23,7 +23,9 @@ export class Game {
   /** Open the game. `welcome` keeps the first-visit dialog; otherwise it is marked as seen. */
   async boot(opts: { welcome?: boolean; query?: string } = {}) {
     if (!opts.welcome) await this.page.addInitScript(() => localStorage.setItem('dreamcity.welcomed', '1'));
-    await this.page.goto('/' + (opts.query ?? ''));
+    // ?e2e turns off canvas antialiasing (see src/main.ts): software WebGL in CI is several times faster without it.
+    const q = opts.query ?? '';
+    await this.page.goto('/' + (q ? `${q}&e2e` : '?e2e'));
     await this.page.waitForFunction(() => (window as Hook).dreamcity?.worker?.snapshots > 0, null, { timeout: 60_000 });
   }
   dc<T>(fn: (d: Hook) => T): Promise<T> { return this.page.evaluate(`(${fn.toString()})(window.dreamcity)`) as Promise<T>; }

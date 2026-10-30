@@ -4,7 +4,7 @@ import { test, expect, expectClickable } from './fixtures';
 // rows 127–128 from x = 94; tiles below are chosen next to it.
 
 test('新城市：建水电站 → 铺路 → 划区 → 生长 → 存档 → 换城 → 读档恢复', async ({ page, game }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(480_000);
   await game.boot();
   await game.newCity();
   await game.look(106, 121, 1.2);
@@ -56,7 +56,7 @@ test('新城市：建水电站 → 铺路 → 划区 → 生长 → 存档 → �
 });
 
 test('道路：费用预览、拆除、撤销；连按撤销逐步还原，资金一致（#10 回归）', async ({ page, game }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(360_000);
   await game.boot();
   await game.newCity();
   await page.click('[data-speed="1"]'); // pause so money only moves with edits

@@ -5,9 +5,11 @@ import { defineConfig } from '@playwright/test';
 const PORT = 4173;
 export default defineConfig({
   testDir: 'e2e',
-  timeout: 90_000,
-  expect: { timeout: 15_000 },
-  fullyParallel: false,
+  // Generous: CI runners differ up to 2× in speed and render WebGL in software.
+  timeout: 180_000,
+  expect: { timeout: 30_000 },
+  // Every test boots its own page, so CI shards split by test, not by file (see .github/workflows/ci.yml).
+  fullyParallel: true,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
