@@ -4,12 +4,14 @@
 // Versions
 //  1  (before this file) { city: CityData, sim, savedAt } stored as-is; city.size missing on pre-M5 128×128 maps.
 //  2  { format: 'dreamcity-save', version: 2, savedAt, city, sim } — same city/sim content, now labelled.
+//  3  sim.history (last 12 month-end points) and sim.historyFrom (#28). A version-2 save gets an empty history that starts on
+//     its saved day: its past months were never recorded, so none are invented.
 // To add a field (history, city name…): bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in validateGame. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
-import { upgradeState, type SimState } from './sim';
+import { upgradeState, HISTORY_MONTHS, type SimState, type MonthPoint } from './sim';
 import { MILESTONES } from './progress';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 2;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 3;
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
 export type SaveProblem = 'corrupt' | 'version';
@@ -36,6 +38,7 @@ export function versionOf(raw: unknown): number {
 // MIGRATIONS[v] turns a version-v save into version v+1.
 export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  1: raw => ({ format: SAVE_FORMAT, version: 2, savedAt: raw.savedAt ?? 0, city: raw.city, sim: raw.sim }),
+ 2: raw => ({ ...raw, version: 3, sim: isObj(raw.sim) ? { ...raw.sim, history: [], historyFrom: raw.sim.day } : raw.sim }),
 };
 export function migrate(raw: unknown): Raw {
  let v = versionOf(raw), cur = raw as Raw;
@@ -93,6 +96,7 @@ function checkCity(raw: unknown): CityData {
  const nextId = int(raw.nextId, 1, 2**31-1) && (raw.nextId as number) > maxId ? raw.nextId as number : maxId+1;
  return { version: 1, size: n, roads, zones, buildings, nextId };
 }
+const MONTH_KEYS: (keyof MonthPoint)[] = ['day', 'pop', 'jobs', 'employed', 'jobless', 'stranded', 'income', 'upkeep', 'money', 'happiness', 'commute'];
 function checkSim(raw: unknown): SimState {
  if (!isObj(raw)) return corrupt('模拟状态缺失');
  for (const k of ['taxes', 'ledger', 'demand'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
@@ -107,6 +111,14 @@ function checkSim(raw: unknown): SimState {
  for (const k of ['tax', 'roads', 'services', 'trees'] as const) if (!fin(s.ledger[k])) bad(`ledger.${k}`);
  if (!int(s.milestone, 0, MILESTONES.length-1)) bad('milestone');
  if (!int(s.tutorial, -1, 99)) bad('tutorial');
+ if (!int(s.historyFrom, 0, 1e9)) bad('historyFrom');
+ if (!Array.isArray(s.history)) bad('history');
+ // Only the last HISTORY_MONTHS are kept; a longer list (hand-edited file) is trimmed, not rejected.
+ s.history = s.history.slice(-HISTORY_MONTHS).map((p: unknown) => {
+  if (!isObj(p)) return bad('history');
+  for (const k of MONTH_KEYS) if (!fin(p[k])) bad(`history.${k}`);
+  return Object.fromEntries(MONTH_KEYS.map(k => [k, p[k]])) as MonthPoint;
+ });
  return s;
 }
 // Migrate and check a raw save. Throws SaveContentError ('version' for a newer game, 'corrupt' otherwise); never returns

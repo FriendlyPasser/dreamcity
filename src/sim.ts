@@ -13,7 +13,17 @@ export type SimState = {
  employed: number; jobless: number;
  // milestone: index into MILESTONES; tutorial: current tutorial step, -1 when off.
  milestone: number; tutorial: number;
+ // history: one point per month end, the last HISTORY_MONTHS (#28). historyFrom: the day recording began — 0 for a city
+ // started on this version, the load day for an older save (its past was never recorded, so it is not made up).
+ history: MonthPoint[]; historyFrom: number;
 };
+// A month-end record. jobs is job supply (census); employed / jobless / stranded come from the same commute analysis as the
+// HUD (#26): stranded = jobless with no road or no route to any job.
+export type MonthPoint = {
+ day: number; pop: number; jobs: number; employed: number; jobless: number; stranded: number;
+ income: number; upkeep: number; money: number; happiness: number; commute: number;
+};
+export const HISTORY_MONTHS = 12;
 // DAY_MS: real milliseconds per simulated day at each speed (pause, 1×, 2×, 3×).
 export const DAY_MS = [Infinity, 500, 250, 120];
 export const ROAD_COST = 20, TREE_COST = 30, START_MONEY = 20000, ROAD_REACH = 3, BASE_TAX = 9;
@@ -37,10 +47,11 @@ export function utilitySupply(city: City, budget = 1) {
 }
 export const newState = (seed = 1): SimState => ({
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
- taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, tutorial: -1,
+ taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, tutorial: -1, history: [], historyFrom: 0,
 });
 // Older saves predate taxes, budget and the ledger (M2) and milestones (M4); they keep the milestones their population already earned.
-export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), ...s, taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger } });
+// A state without history starts recording on its current day (see MonthPoint).
+export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...s, history: s.history ? s.history.map(p => ({ ...p })) : [], taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger } });
 export function rand(s: SimState) { s.rng = Math.imul(1664525, s.rng)+1013904223|0; return (s.rng>>>0)/4294967296; }
 const clamp = (v: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
 const occ = (b: Building) => b.occ ?? 1;
@@ -236,6 +247,21 @@ export const maxFloors = (b: Pick<Building,'w'|'d'|'kind'>) => { const z = ZONE_
  return Math.min(MAX_FLOORS[z], a===1 ? (tall ? 4 : 3) : a===2 ? (tall ? 6 : 4) : (tall ? 10 : 5)); };
 const GROW_KIND: Record<Exclude<Zone, 0>, Kind> = { 1: 'home', 2: 'shop', 3: 'factory', 4: 'cottage', 5: 'highrise', 6: 'mixed' };
 const FOOTPRINTS = [[2,2],[2,1],[1,2],[1,1]] as const;
+// Growth rules (#28 reads the same ones to explain blocked lots). An empty zoned tile is a candidate lot when it is within
+// ROAD_REACH of a street and has water & power; nothing grows while the plants are at capacity; a zone grows only while its
+// demand is above GROW_MIN_DEMAND.
+export const GROW_MIN_DEMAND = .05;
+export type LotBlock = 'road' | 'utility' | 'plantFull' | 'demand';
+export const lotOpen = (city: City, a: Pick<Analysis, 'dist' | 'coverage'>, i: number) => !!city.zones[i] && !city.cells[i] && !city.roads[i] && a.dist[i]<=ROAD_REACH && a.coverage.utility[i]>0;
+export const plantsFull = (a: Pick<Analysis, 'utility'>) => !(a.utility.demand < a.utility.capacity);
+/** Why an empty zoned tile is not growing, in the order the rules apply; null when it can grow (it is waiting its turn). */
+export function lotBlock(city: City, a: Pick<Analysis, 'dist' | 'coverage' | 'utility'>, s: Pick<SimState, 'demand'>, i: number): LotBlock | null {
+ if (a.dist[i] > ROAD_REACH) return 'road';
+ if (a.coverage.utility[i] <= 0) return 'utility';
+ if (plantsFull(a)) return 'plantFull';
+ if (demandOf(s.demand, city.zones[i] as Zone) <= GROW_MIN_DEMAND) return 'demand';
+ return null;
+}
 function lotFits(city: City, a: Analysis, z: Zone, x: number, y: number, w: number, d: number) {
  if (!city.canPlace(x, y, w, d)) return false;
  for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) { const k = j*city.size+i; if (city.zones[k]!==z || a.dist[k]>ROAD_REACH || a.coverage.utility[k]<=0) return false; }
@@ -262,9 +288,9 @@ export function step(city: City, s: SimState): StepResult {
  // Growth: sample empty, zoned, serviced lots within reach of a road.
  // New buildings only move in while the plants have spare capacity.
  const lots: number[][] = [[], [], [], [], [], [], []];
- if (a.utility.demand < a.utility.capacity) for (let i = 0; i < n*n; i++) { const z = city.zones[i]; if (z && !city.cells[i] && !city.roads[i] && a.dist[i]<=ROAD_REACH && a.coverage.utility[i]>0) lots[z].push(i); }
+ if (!plantsFull(a)) for (let i = 0; i < n*n; i++) if (lotOpen(city, a, i)) lots[city.zones[i]].push(i);
  for (const z of [1, 2, 3, 4, 5, 6] as const) {
-  const dem = demandOf(s.demand, z); if (dem <= .05 || !lots[z].length) continue;
+  const dem = demandOf(s.demand, z); if (dem <= GROW_MIN_DEMAND || !lots[z].length) continue;
   for (let t = 0, tries = Math.ceil(dem*3); t < tries; t++) {
    const i = lots[z][Math.floor(rand(s)*lots[z].length)], x = i%n, y = (i/n)|0;
    if (rand(s) > dem*(.45+a.landValue[i])) continue;
@@ -316,6 +342,11 @@ export function step(city: City, s: SimState): StepResult {
   };
   s.lastIncome = s.ledger.tax; s.lastUpkeep = s.ledger.roads+s.ledger.services+s.ledger.trees;
   s.money += s.lastIncome-s.lastUpkeep;
+  const e = a.traffic.employment;
+  s.history = [...s.history, {
+   day: s.day, pop: s.pop, jobs: s.jobs, employed: s.employed, jobless: s.jobless, stranded: e.noRoute+e.noRoad,
+   income: s.lastIncome, upkeep: s.lastUpkeep, money: s.money, happiness: Math.round(s.happiness*1000)/1000, commute: Math.round(s.commute*10)/10,
+  }].slice(-HISTORY_MONTHS);
  }
  return res;
 }

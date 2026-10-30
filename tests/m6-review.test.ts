@@ -55,6 +55,6 @@ test('demand tip lives outside the dock panels, alerts run per snapshot, and mod
  assert.match(css, /\.demand-tip\{position:fixed/);
  assert.match(main, /if\(e\.ctrlKey\|\|e\.metaKey\|\|e\.altKey\)return;/);
  const hud = main.slice(main.indexOf('function updateHud'), main.indexOf('\nfunction', main.indexOf('function updateHud')+10));
- assert.doesNotMatch(hud, /updateAlerts|refreshDemandTips/);
- assert.match(main, /function simChanged\(\)\{updateAlerts\(\);refreshDemandTips\(\);\}/);
+ assert.doesNotMatch(hud, /updateAlerts|refreshDemandTips|refreshTrends/);
+ assert.match(main, /function simChanged\(\)\{updateAlerts\(\);refreshDemandTips\(\);refreshTrends\(\);\}/); // #28 trends refresh per snapshot too
 });
