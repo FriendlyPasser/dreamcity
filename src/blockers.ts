@@ -1,0 +1,101 @@
+// Growth blockers (#28): what is holding the city back and where, read from the same rules the simulation uses (lotBlock,
+// demandOf, the commute analysis). Pure; the UI lists them and steps through their spots.
+import { City, ZONE_OF, ZONE_NAME, housesPeople, iso, type Zone } from './core';
+import { lotBlock, lotOpen, demandOf, plantsFull, GROW_MIN_DEMAND, ROAD_REACH, type Analysis, type LotBlock, type SimState } from './sim';
+// A place to show: its bounding box, a tile inside it (tx, ty) for the lot card, and the building id when it is one.
+export type Spot = { x: number; y: number; w: number; d: number; tx: number; ty: number; id?: number; tiles: number };
+export type BlockerKey = 'road' | 'utility' | 'plantFull' | 'demand' | 'space' | 'stranded' | 'noJob' | 'commute' | 'service';
+export type Blocker = { key: BlockerKey; zone?: Zone; title: string; hint: string; count: number; spots: Spot[] };
+const MAX_SPOTS = 40, LONG_COMMUTE = 25, LOW_COVER = .2;
+const ZONES: Zone[] = [1, 4, 5, 6, 2, 3];
+const short = (z: Zone) => ZONE_NAME[z].replace(/区$/, '');
+// Connected (4-way) groups of the marked tiles, largest first, as bounding boxes.
+export function clusters(n: number, marked: Uint8Array): Spot[] {
+ const seen = new Uint8Array(marked.length), out: Spot[] = [], q: number[] = [];
+ for (let s = 0; s < marked.length; s++) {
+  if (!marked[s] || seen[s]) continue;
+  let x0 = n, y0 = n, x1 = 0, y1 = 0, tiles = 0; q.length = 0; q.push(s); seen[s] = 1;
+  for (let h = 0; h < q.length; h++) {
+   const i = q[h], x = i%n, y = (i/n)|0; tiles++;
+   x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+   for (const j of [x>0?i-1:-1, x<n-1?i+1:-1, y>0?i-n:-1, y<n-1?i+n:-1]) if (j>=0 && marked[j] && !seen[j]) { seen[j] = 1; q.push(j); }
+  }
+  out.push({ x: x0, y: y0, w: x1-x0+1, d: y1-y0+1, tx: s%n, ty: (s/n)|0, tiles });
+ }
+ return out.sort((a, b) => b.tiles-a.tiles || a.y-b.y || a.x-b.x);
+}
+const LOT_TEXT: Record<LotBlock, (z: Zone) => [string, string]> = {
+ road: z => [`${short(z)}空地离道路太远`, `分区要在道路 ${ROAD_REACH} 格以内才会生长：在附近修路`],
+ utility: z => [`${short(z)}空地没有水电`, '水电沿道路送达：把这片道路接到有水电站的路网'],
+ plantFull: () => ['水电容量已满，新建筑停止生长', '再建一座水电站，或提高服务预算'],
+ demand: z => [`${short(z)}需求不足`, '需求为正才会生长：看底栏需求条的说明（岗位、税率、满意度）'],
+};
+/** Every growth blocker with its spots, most widespread first. */
+export function growthBlockers(city: City, sim: Pick<SimState, 'demand'>, a: Analysis): Blocker[] {
+ const n = city.size, N = n*n, out: Blocker[] = [];
+ // Empty zoned tiles, by the first rule that stops them (per zone, so each group points at one kind of district).
+ const marks = new Map<string, Uint8Array>(), counts = new Map<string, number>(), open = new Array(7).fill(0), zoned = new Array(7).fill(0);
+ for (let i = 0; i < N; i++) {
+  const z = city.zones[i] as Zone; if (!z || city.roads[i]) continue;
+  zoned[z]++;
+  if (city.cells[i]) continue;
+  if (lotOpen(city, a, i)) open[z]++;
+  const b = lotBlock(city, a, sim, i); if (!b) continue;
+  const k = b === 'plantFull' ? 'plantFull' : `${b}:${z}`;
+  let m = marks.get(k); if (!m) marks.set(k, m = new Uint8Array(N));
+  m[i] = 1; counts.set(k, (counts.get(k) ?? 0)+1);
+ }
+ for (const [k, m] of marks) {
+  const [b, zs] = k.split(':') as [LotBlock, string], z = Number(zs ?? 0) as Zone, [title, hint] = LOT_TEXT[b](z);
+  const d = b === 'demand' ? ` · 当前 ${demandOf(sim.demand, z) >= 0 ? '+' : ''}${demandOf(sim.demand, z).toFixed(2)}` : '';
+  const util = b === 'plantFull' ? `（需求 ${a.utility.demand} / 供给 ${a.utility.capacity}）` : '';
+  out.push({ key: b, zone: z || undefined, title: title+d+util, hint, count: counts.get(k)!, spots: clusters(n, m).slice(0, MAX_SPOTS) });
+ }
+ // Demand without room: a zone that wants to grow but has no open lot left.
+ if (!plantsFull(a)) for (const z of ZONES) {
+  const dem = demandOf(sim.demand, z);
+  if (zoned[z] && !open[z] && dem > GROW_MIN_DEMAND) {
+   const m = new Uint8Array(N); for (let i = 0; i < N; i++) if (city.zones[i] === z && !city.roads[i]) m[i] = 1;
+   out.push({ key: 'space', zone: z, title: `${short(z)}需求 +${dem.toFixed(2)}，但已无可建空地`, hint: `在道路两侧再划${ZONE_NAME[z]}`, count: 1, spots: clusters(n, m).slice(0, MAX_SPOTS) });
+  }
+ }
+ // Homes: workers who cannot reach any job, too few jobs, long commutes, and thin services keeping homes half empty.
+ const emp = a.traffic.employment, by: Record<'stranded' | 'noJob' | 'commute' | 'service', { spots: Spot[]; count: number }> = {
+  stranded: { spots: [], count: 0 }, noJob: { spots: [], count: 0 }, commute: { spots: [], count: 0 }, service: { spots: [], count: 0 },
+ };
+ for (const b of city.buildings.values()) {
+  const z = ZONE_OF[b.kind]; if (!housesPeople(z)) continue;
+  const h = emp.homes.get(b.id), at = b.y*n+b.x, spot = (tiles: number): Spot => ({ x: b.x, y: b.y, w: b.w, d: b.d, tx: b.x, ty: b.y, id: b.id, tiles });
+  if (h?.jobless && (h.gap === 'noRoad' || h.gap === 'noRoute')) { by.stranded.spots.push(spot(h.jobless)); by.stranded.count += h.jobless; }
+  else if (h?.jobless && h.gap === 'noJob') { by.noJob.spots.push(spot(h.jobless)); by.noJob.count += h.jobless; }
+  if (h && h.workers > h.jobless && isFinite(h.minutes) && h.minutes > LONG_COMMUTE) { by.commute.spots.push(spot(Math.round(h.minutes))); by.commute.count++; }
+  const c = a.coverage;
+  if ((b.occ ?? 1) < .6 && c.utility[at] > 0 && Math.min(c.police[at], c.fire[at], c.school[at], c.clinic[at]) < LOW_COVER) { by.service.spots.push(spot(1)); by.service.count++; }
+ }
+ const add = (key: BlockerKey, title: string, hint: string) => { const g = by[key as keyof typeof by]; if (g.count) out.push({ key, title, hint, count: g.count, spots: g.spots.sort((p, q) => q.tiles-p.tiles).slice(0, MAX_SPOTS) }); };
+ add('stranded', `${by.stranded.count} 名劳动力到不了任何岗位`, '把住宅的道路接到商业 / 工业区');
+ add('noJob', `岗位不足：${by.noJob.count} 名劳动力待业`, '可达岗位已满：增建商业 / 工业区');
+ add('commute', `${by.commute.count} 栋住宅通勤超过 ${LONG_COMMUTE} 分钟`, '在附近设岗位，或加修道路分流');
+ add('service', `${by.service.count} 栋住宅入住不足且缺少服务覆盖`, '派出所、消防站、小学、诊所覆盖不足会压低满意度和入住率');
+ const weight = (b: Blocker) => b.key === 'plantFull' ? 1e9 : b.key === 'space' ? 1e8 : b.count;
+ return out.sort((p, q) => weight(q)-weight(p) || p.title.localeCompare(q.title));
+}
+// Why one empty zoned tile is (not) growing, for the lot card. Same rules as growthBlockers.
+export function inspectLot(city: City, sim: Pick<SimState, 'demand'>, a: Analysis | null, x: number, y: number) {
+ const n = city.size, i = y*n+x, z = city.zones[i] as Zone;
+ if (!z || city.cells[i] || city.roads[i]) return null;
+ const title = `${ZONE_NAME[z]} · 空地`;
+ if (!a) return { title, zone: z, reasons: ['正在统计…'], ok: false };
+ const b = lotBlock(city, a, sim, i), dem = demandOf(sim.demand, z);
+ if (!b) return { title, zone: z, reasons: [`条件已满足，等待开发（需求 +${dem.toFixed(2)}，越高长得越快）`], ok: true };
+ const [t, hint] = LOT_TEXT[b](z);
+ return { title, zone: z, reasons: [`${t}${b === 'demand' ? `（当前 ${dem >= 0 ? '+' : ''}${dem.toFixed(2)}）` : ''}：${hint}`], ok: false };
+}
+/** Next / previous index in a list of n, wrapping. */
+export const cycle = (i: number, n: number, dir: 1 | -1) => n ? ((i+dir)%n+n)%n : 0;
+/** Camera that puts a spot's centre in the middle of the visible area (view: the screen rect not covered by bars and docks),
+ * zoomed in to at least minZoom so a target found from far out is big enough to see. */
+export function centerOn(spot: Pick<Spot, 'x' | 'y' | 'w' | 'd'>, view: { x0: number; y0: number; x1: number; y1: number }, zoom: number, minZoom = .9) {
+ const z = Math.max(zoom, minZoom), q = iso(spot.x+spot.w/2, spot.y+spot.d/2);
+ return { x: (view.x0+view.x1)/2-q.x*z, y: (view.y0+view.y1)/2-q.y*z, zoom: z };
+}

@@ -1,25 +1,42 @@
 import { Application, Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { City, createDemo, createEmpty, iso, uniso, zoomAt, seeded, roadShape, SERVICE_KINDS, CHUNK, MAP_SIZE, specs, ZONE_OF, isService, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
-import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, serviceCoverage, type SimState, type Analysis } from './sim';
-import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, beginUndo, finishUndo, UNDO_DEPTH, type Edit, type EditResult, type UndoRecord } from './edits';
-import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, safetyLabel, mergePreview, collectProblems, summarizeProblems, explainDemand, type Problem } from './inspect';
-import type { Snapshot, ToHost } from './simhost';
-import { saveGame, loadGame, AUTO_SLOT, SAFETY_SLOT } from './save';
+import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, effectiveCoverage, roadDistance, type SimState, type Analysis } from './sim';
+import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, UNDOABLE, type Edit, type EditResult } from './edits';
+import { EditLedger, type AckOutcome, type EditAck, type UndoEntry } from './confirm';
+import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
+import type { DumpReply, FromHost, ToHost } from './simhost';
+import { store as saveStore, loadGame, saveErrorText } from './save';
+import { readSave, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
+import { SaveManager, backupThenConfirm, saveText, slotRows, clock, SLOT_OF, KIND_LABEL, type Dump, type SaveReport, type SaveKind, type SlotRead } from './saving';
+import { growthBlockers, inspectLot, cycle, centerOn, type Blocker, type Spot } from './blockers';
+import { formatTrends } from './trends';
 import { Vehicles, drawWalker } from './vehicles';
 import { LANE_CAPACITY } from './traffic';
 import { seasonOf, clockLabel, DAY_SECONDS, SEASON_LABEL, WEATHER_LABEL, type Season, type Weather } from './seasons';
 import { Ambience } from './ambience';
+import { PanKeys, isModifier, isTypingTarget } from './keys';
 import { Sound } from './audio';
 import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts, isUnlocked, levelFor, unlockLevel, type Milestone } from './progress';
+import { GOALS, SOFT_EVENTS, softById, openGoals, normalizeCityName, DEFAULT_CITY_NAME } from './goals';
 import './style.css';
-import { TOOLS, TOOL_INFO, SPEED_GLYPH, SPEED_LABEL, DENSITIES, ZONE_COLOR, LAYERS, LAYER_ICON, ICON, BAD_HIGH, zoneFor as zoneForTool, type Tool, type Layer } from './tools';
+import { TOOLS, TOOL_INFO, SPEED_GLYPH, SPEED_LABEL, DENSITIES, ZONE_COLOR, LAYERS, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS, BAD_HIGH, zoneFor as zoneForTool, type Tool, type Layer } from './tools';
 import { mountShell } from './shell';
-
+let resZone:Zone=1;
+const zoneFor=(t:Tool)=>zoneForTool(t,resZone);
+// The HTML shell (top bar, drawers, dock, dialogs) is built in shell.ts; everything below wires behaviour onto its ids.
 mountShell();
 const sound=new Sound();
 const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
-const app=new Application();await app.init({resizeTo:window,backgroundAlpha:0,antialias:true,resolution:Math.min(devicePixelRatio,2),autoDensity:true});
+// Declared early: the alerts bar reads it on the first snapshot (see syncSoftEvent).
+const eventDlg=$<HTMLDialogElement>('#event-dialog');let eventDeferred:string|null=null;
+// 桌面版 CSP 禁止 new Function / eval：那时 Pixi 需要 pixi.js/unsafe-eval 兼容模块，且必须在渲染器初始化前加载（#44）。
+// 只在 eval 真被禁止时加载：兼容路径更慢（Pixi 文档注明有性能代价），能用 eval 的浏览器保留 Pixi 生成的代码。
+const evalAllowed=(()=>{try{return new Function('return true')()===true;}catch{return false;}})();
+if(!evalAllowed)await import('pixi.js/unsafe-eval');
+// ?e2e (browser regression runs, e2e/fixtures.ts): no canvas MSAA. CI renders WebGL in software, where antialiasing every frame
+// is the main cost and makes each page step take seconds; the tests check state, not pixels.
+const app=new Application();await app.init({resizeTo:window,backgroundAlpha:0,antialias:!new URLSearchParams(location.search).has('e2e'),resolution:Math.min(devicePixelRatio,2),autoDensity:true});
 $('#scene').appendChild(app.canvas);
 // Cars sit between ground and buildings: buildings never stand on roads, so only shadows (correctly) fall over them.
 // Lamp light pools sit on the ground untinted, so they glow when the scene darkens; fx (birds, leaves, cloud shadows) floats above the city; sky (rain, snow) is in screen space.
@@ -28,7 +45,7 @@ const world=new Container(),groundLayer=new Container(),lampLayer=new Container(
 let ground=new Graphics(),lamps=new Graphics();
 const vehicles=new Vehicles(cars),ambience=new Ambience(fx,sky);app.stage.addChild(world,sky);
 const cache=new ArtCache(app);
-let resZone:Zone=1;
+const facadeOf=()=>sim.facade===1;
 let city=createDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,lastSpeed=1,stress=false;
 let serviceKind:ServiceKind='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
 let coveragePreview:{kind:ServiceKind;cov:Float32Array;gain:Float32Array}|null=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null;
@@ -42,22 +59,37 @@ let season:Season=seasonOf(0),tint=0xffffff,night=0;
 function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand(k,s.taxes,s.happiness);s.pop=k.pop;s.jobs=k.cJobs+k.iJobs;s.milestone=levelFor(s.pop);return s;}
 // --- Simulation worker --------------------------------------------------------
 // The worker owns the authoritative city and steps it on a fixed tick. Edits apply here at once (prediction) and are sent along;
-// snapshots older than the last edit we sent are stale, so only their events (sounds, milestones) are used.
+// the worker answers each with its own result (EditAck, see confirm.ts), which decides the status line and the undo history.
+// Snapshots older than the last edit we sent are stale, so only their events (sounds, milestones) are used; snapshots and acks
+// from before the latest load belong to the previous city and are dropped.
 const worker=new Worker(new URL('./sim.worker.ts',import.meta.url),{type:'module'});
-let sentSeq=0;
+const ledger=new EditLedger();
 const post=(m:ToHost)=>worker.postMessage(m);
-function edit(e:Edit):EditResult{const r=applyEdit(city,sim,e);post({type:'edit',seq:++sentSeq,edit:e});return r;}
-function loadWorker(){post({type:'load',seq:++sentSeq,city:city.serialize(),sim:structuredClone(sim)});}
+function edit(e:Edit,undoing?:UndoEntry):EditResult{const r=applyEdit(city,sim,e);post({type:'edit',seq:ledger.send(e,r,undoing),edit:e});return r;}
+function loadWorker(){post({type:'load',seq:ledger.load(),city:city.serialize(),sim:structuredClone(sim)});}
+// Saves take the worker's authoritative state (every edit sent before the request applied or refused), not the mirror.
+let dumpId=0;const dumps=new Map<number,(d:DumpReply)=>void>();
+function dumpWorker():Promise<Dump>{const gen=ledger.loadSeq,id=++dumpId;return new Promise((resolve,reject)=>{
+ const timer=window.setTimeout(()=>{dumps.delete(id);reject(new Error('dump timeout'));},8000);
+ dumps.set(id,d=>{clearTimeout(timer);resolve({gen,game:{city:d.city,sim:d.sim,savedAt:Date.now()}});});post({type:'dump',id});});}
+const reportSave=(r:SaveReport)=>{const t=saveText(r,dateLabel);if(t)(r.ok?status:fail)(t);if(!$('#drawer-settings').hidden)refreshSaveInfo();};
+const saves=new SaveManager(saveStore,dumpWorker,()=>ledger.loadSeq,reportSave);
 // Render-side interpolation between fixed ticks: HUD numbers ease from the previous day's values, new buildings grow in.
 const lerp={pop:0,money:0,fromPop:0,fromMoney:0,at:0,ms:500};
 const born=new Map<number,number>();
 let workerStepMs=0,snapshots=0,applyMs=0;
-worker.onmessage=(e:MessageEvent<Snapshot>)=>{
- const s=e.data,ev=s.events;snapshots++;
+worker.onmessage=(e:MessageEvent<FromHost>)=>{
+ if(e.data.type==='ack'){onAck(e.data);return;}
+ if(e.data.type==='dump'){dumps.get(e.data.id)?.(e.data);dumps.delete(e.data.id);return;}
+ const s=e.data,use=ledger.snapshot(s.seq);if(use==='old-city')return;
+ const ev=s.events;snapshots++;
  if(ev.grown)sound.grow();
  for(const m of ev.milestones)celebrate(m);
+ for(const g of ev.goals){status(`目标「${g.name}」达成：${g.line}（+¥${g.reward.toLocaleString('zh-CN')}）`);sound.milestone();if(g.facade){for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();changed();}}
  if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
- if(s.seq<sentSeq)return;
+ // A month end in any snapshot of this city makes an auto-save due, even when the snapshot itself is stale (see saving.ts).
+ if(ev.monthEnd)saves.monthEnd();
+ if(use==='stale')return;
  workerStepMs=s.stepMs;
  const now=performance.now();
  if(ev.days){for(const b of s.buildings)if(!city.buildings.has(b.id))born.set(b.id,now);
@@ -68,8 +100,7 @@ worker.onmessage=(e:MessageEvent<Snapshot>)=>{
  if(sim.milestone!==level)refreshUnlocks();
  if(s.analysis)analysis=s.analysis;
  if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}
- mapChanged();refreshBuildingCard();simChanged();applyMs=performance.now()-now;
- if(ev.monthEnd)saveGame(AUTO_SLOT,snapshot()).catch(()=>{});
+ mapChanged();refreshBuildingCard();simChanged();syncSoftEvent();applyMs=performance.now()-now;
 };
 const ease=(t:number)=>t>=1?1:1-(1-t)**3;
 const lerpT=()=>ease(Math.min(1,(performance.now()-lerp.at)/lerp.ms));
@@ -94,47 +125,94 @@ function updateHud(){
  const L=sim.ledger;$('#ledger').innerHTML=sim.day<30?'<span>第一个月结束后显示账目</span>':`<span>税收</span><b>+${yuan(L.tax)}</b><span>道路维护</span><b>−${yuan(L.roads)}</b><span>公共设施</span><b>−${yuan(L.services)}</b><span>树木养护</span><b>−${yuan(L.trees)}</b>`;
  hudFrame();
  $('#date').textContent=dateLabel(sim.day);$('#jobs').textContent=`${sim.pop}/${sim.jobs}`;
+ {const t=jobsTip(sim.pop,analysis?.traffic.employment);$('#rail-jobs .info-tip').textContent=t;$('#rail-jobs').setAttribute('aria-label',t);}
  const u=analysis?.utility;$('#power').textContent=u?`${kilo(u.demand)}/${kilo(u.capacity)}`:'—';$('#rail-power').classList.toggle('warn',!!u&&u.demand>u.capacity);
  [sim.demand.r,sim.demand.c,sim.demand.i].forEach((v,i)=>{const e=$(`#d${i}`);e.style.width=`${Math.abs(v)*50}%`;e.style.left=v>=0?'50%':`${50-Math.abs(v)*50}%`;e.classList.toggle('neg',v<0);});
  const m=MILESTONES[sim.milestone],next=MILESTONES[sim.milestone+1];
- $('#ms-name').textContent=m.name;$('.city-box').title=m.line;
+ $('#ms-name').textContent=m.name;$('.city-box').title=`${sim.cityName} · ${m.line}`;const nameEl=$('#city-name') as HTMLInputElement;if(nameEl && document.activeElement!==nameEl)nameEl.value=sim.cityName===DEFAULT_CITY_NAME?'':sim.cityName;
  $('#ms-fill').style.width=next?`${Math.min(100,(sim.pop-m.pop)/(next.pop-m.pop)*100)}%`:'100%';
  $('#ms-count').textContent=next?`${sim.pop} / ${next.pop}`:'';$('#ms-next').textContent=next?`下一站「${next.name}」`:'所有里程碑都达成了';
  $('#ms-next').title=next?.unlocks.length?`解锁${next.unlocks.map(u=>UNLOCK_LABEL[u]).join('、')}`:'';
  updateGuide();
 }
 
-// —— M6 batch 3: alerts, problem markers, demand tips, WASD ——
+// —— M6 batch 3: alerts, problem markers, demand tips, WASD; #28: growth blockers and locating ——
 let problems:Problem[]=[];
 let problemKey='';
+let blockers:Blocker[]=[],blockersOf:Analysis|null=null;
+// Where each alert / blocker last pointed, so repeated clicks step through every spot; and the spot being shown.
+const cursor=new Map<string,number>();
+let focus:{spot:Spot;at:number}|null=null,selectedLot:{x:number;y:number}|null=null;
+function visibleRect(){const top=document.querySelector('.topbar')!.getBoundingClientRect().bottom,dock=document.querySelector('.dock')!.getBoundingClientRect().top,rail=document.querySelector('.info-rail')!.getBoundingClientRect().right;
+ const r={x0:Math.min(rail,innerWidth/3),y0:top,x1:innerWidth,y1:Math.max(top+120,dock)},panel=$('#blockers');
+ // Keep the located spot out from under the open blockers panel: beside it on wide screens, in the taller free band above / below it on narrow ones.
+ if(!panel.hidden){const p=panel.getBoundingClientRect();
+  if(p.width<(r.x1-r.x0)*.6)r.x1=Math.max(r.x0+160,p.left);
+  else if(p.top-r.y0>=r.y1-p.bottom)r.y1=Math.max(r.y0+80,p.top);else r.y0=Math.min(r.y1-80,p.bottom);}
+ return r;}
+function locate(spot:Spot,what:string){
+ camera=centerOn(spot,visibleRect(),camera.zoom);focus={spot,at:performance.now()};
+ const b=spot.id!=null?city.buildings.get(spot.id):undefined;if(b)showBuildingCard(b);else if(!showLotCard(spot.tx,spot.ty))hideBuildingCard();
+ paintProblems();render();status(`已定位：${what}`);
+}
+function step(key:string,n:number,dir:1|-1){const i=cursor.has(key)?cycle(cursor.get(key)!,n,dir):dir===1?0:n-1;cursor.set(key,i);return i;}
+function problemSpot(p:Problem):Spot{return {x:p.x,y:p.y,w:p.w,d:p.d,tx:p.x,ty:p.y,id:p.id,tiles:1};}
 function updateAlerts(){
  problems=collectProblems(city,analysis);
- const sum=summarizeProblems(problems);
- const key=`${sum.noUtility}|${sum.abandoned}|${cityVersion}`;
+ if(analysis&&analysis!==blockersOf){blockersOf=analysis;blockers=growthBlockers(city,sim,analysis);}
+ else if(!analysis)blockers=[];
+ const sum=summarizeProblems(problems),nb=blockers.length,ng=openGoals(sim).length;
+ const ne=sim.pendingEvent&&!eventDlg.open?sim.pendingEvent:'';
  const box=$('#alerts');
+ // Rebuilt only when the chips' markup changes (not on every snapshot), so a chip under the pointer stays clickable.
+ const bits:string[]=[];
+ if(sum.noUtility)bits.push(`<button type="button" class="chip warn" data-alert="noUtility" title="点击轮流定位每一处">⚡ ${sum.noUtility} 处无水电</button>`);
+ if(sum.abandoned)bits.push(`<button type="button" class="chip bad" data-alert="abandoned" title="点击轮流定位每一处">🏚 ${sum.abandoned} 栋空置</button>`);
+ if(nb)bits.push(`<button type="button" class="chip" data-alert="blockers" aria-controls="blockers" aria-pressed="${!$('#blockers').hidden}" title="城市为什么不再增长">◔ 增长阻碍 ${nb}</button>`);
+ if(ne)bits.push(`<button type="button" class="chip warn" data-alert="event" title="有一件城市小事等你决定，点击处理">✉ 城市小事待处理</button>`);
+ if(ng)bits.push(`<button type="button" class="chip" data-alert="goals" title="点击查看进行中的街区目标">◎ 目标 ${ng}</button>`);
+ const key=bits.join('');
  if(key!==problemKey){
   problemKey=key;
-  const bits:string[]=[];
-  if(sum.noUtility)bits.push(`<button type="button" class="chip warn" data-alert="noUtility" title="点击跳到第一处">⚡ ${sum.noUtility} 处无水电</button>`);
-  if(sum.abandoned)bits.push(`<button type="button" class="chip bad" data-alert="abandoned" title="点击跳到第一处">🏚 ${sum.abandoned} 栋空置</button>`);
   box.innerHTML=bits.join('');
   box.hidden=!bits.length;
   box.querySelectorAll<HTMLButtonElement>('[data-alert]').forEach(b=>b.onclick=()=>{
-   const kind=b.dataset.alert as Problem['kind'];
-   const p=problems.find(x=>x.kind===kind);if(!p)return;
-   const mid={x:p.x+p.w/2,y:p.y+p.d/2};const q=iso(mid.x,mid.y);
-   camera={x:innerWidth/2-q.x*camera.zoom,y:innerHeight/2-q.y*camera.zoom,zoom:Math.max(camera.zoom,.9)};
-   const bld=city.buildings.get(p.id);if(bld)showBuildingCard(bld);render();
-   status(kind==='noUtility'?`已定位：${p.label} · 没有水电`:`已定位：${p.label} · 空置 / 废弃边缘`);
+   const kind=b.dataset.alert!;
+   if(kind==='blockers'){toggleBlockers();return;}
+   if(kind==='event'){reopenSoftEvent();return;}
+   if(kind==='goals'){const open=openGoals(sim);status(open.length?open.map(g=>`「${g.name}」${g.hint}`).join(' · '):'当前没有进行中的目标。');return;}
+   const list=problems.filter(x=>x.kind===kind);if(!list.length)return;
+   const i=step(`alert:${kind}`,list.length,1),p=list[i];
+   locate(problemSpot(p),`${p.label} · ${kind==='noUtility'?'没有水电':'空置 / 废弃边缘'}（${i+1} / ${list.length}）`);
   });
  }
+ if(!$('#blockers').hidden)renderBlockers();
  paintProblems();
 }
+let blockersHtml='';
+function renderBlockers(){
+ const list=$('#blocker-list');
+ const html=blockers.length?blockers.map((b,k)=>{const n=b.spots.length,i=cursor.get(`blocker:${b.key}:${b.zone??0}`);
+  return `<li data-k="${k}"><div class="blocker-text"><b>${b.title}</b><small>${b.hint}</small></div>${n?`<div class="blocker-nav seg"><button type="button" data-dir="-1" aria-label="上一处">‹</button><span>${i==null?`${n} 处`:`${i+1} / ${n}`}</span><button type="button" data-dir="1" aria-label="下一处">›</button></div>`:''}</li>`;}).join('')
+  :'<li class="none">暂无明显阻碍：需求、道路、水电和岗位都跟得上。</li>';
+ if(html===blockersHtml)return;blockersHtml=html;list.innerHTML=html;
+ list.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach(btn=>btn.onclick=()=>{
+  const b=blockers[Number(btn.closest('li')!.dataset.k)];if(!b||!b.spots.length)return;
+  const i=step(`blocker:${b.key}:${b.zone??0}`,b.spots.length,Number(btn.dataset.dir) as 1|-1);
+  locate(b.spots[i],`${b.title}（${i+1} / ${b.spots.length}）`);renderBlockers();
+ });
+}
+function toggleBlockers(open=$('#blockers').hidden){$('#blockers').hidden=!open;blockersHtml='';if(open)renderBlockers();document.querySelector('[data-alert="blockers"]')?.setAttribute('aria-pressed',String(open));}
+$('#blockers-close').onclick=()=>toggleBlockers(false);
 
 // Static markers in world space (they pan and zoom with the map), redrawn only when a snapshot changes the problem list.
+// The located spot gets an outline for a few seconds so it can be found even when zoomed out.
+const FOCUS_MS=4000;
 function paintProblems(){
  markers.clear();
- if(!problems.length)return;
+ if(focus&&performance.now()-focus.at<FOCUS_MS){const {x,y,w,d}=focus.spot,c=[iso(x,y),iso(x+w,y),iso(x+w,y+d),iso(x,y+d)];
+  markers.poly(c.flatMap(p=>[p.x,p.y])).fill({color:0xf0c24a,alpha:.18}).stroke({color:0xd08a2a,width:3/Math.max(.3,camera.zoom),alpha:.95});}
+ else focus=null;
  for(const p of problems){
   const cx=p.x+p.w/2,cy=p.y+p.d/2,o=iso(cx,cy);
   const y=o.y-28;
@@ -148,19 +226,23 @@ function paintProblems(){
   }
  }
 }
+window.setInterval(()=>{if(focus&&performance.now()-focus.at>=FOCUS_MS)paintProblems();},1000);
+// Monthly trends in the finance drawer: rebuilt only when a month is added (not per frame or per snapshot).
+let trendKey='';
+function refreshTrends(){const h=sim.history,k=`${h.length}|${h[h.length-1]?.day??-1}|${sim.historyFrom}|${cityVersion}`;if(k===trendKey)return;trendKey=k;$('#trend-body').innerHTML=formatTrends(sim);}
 
 // Demand tips: titles refresh on each sim snapshot; an open tip refreshes with them. The tip lives outside the demand box
 // (whose backdrop-filter would clip it) and is placed with position:fixed above the demand box.
 let demandTipFor:HTMLElement|null=null;
 function refreshDemandTips(){
- const k=census(city),tips=[1,2,3].map(z=>explainDemand(z as 1|2|3,k,sim.taxes,sim.happiness,sim.demand));
+ const k=census(city),tips=[1,2,3].map(z=>explainDemand(z as 1|2|3,k,sim.taxes,sim.happiness,sim.demand,sim));
  document.querySelectorAll<HTMLElement>('.demand .bar').forEach((el,i)=>{ el.setAttribute('aria-label', tips[i].title); });
  if(demandTipFor)showDemandTip(demandTipFor);
 }
 function showDemandTip(el:HTMLElement){
  demandTipFor=el;
  const z = Number(el.dataset.z) as 1|2|3;
- const tip = explainDemand(z, census(city), sim.taxes, sim.happiness, sim.demand);
+ const tip = explainDemand(z, census(city), sim.taxes, sim.happiness, sim.demand, sim);
  const box = $('#demand-tip');
  box.hidden = false;
  box.innerHTML = `<b>${tip.title}</b><ul>${tip.lines.map(l=>`<li>${l}</li>`).join('')}</ul>`;
@@ -172,7 +254,7 @@ function showDemandTip(el:HTMLElement){
 function hideDemandTip(){ demandTipFor=null; $('#demand-tip').hidden = true; }
 // Everything derived from the simulation (problem list, alert chips, markers, demand tips) refreshes per snapshot,
 // not per frame or per render.
-function simChanged(){updateAlerts();refreshDemandTips();}
+function simChanged(){updateAlerts();refreshDemandTips();refreshTrends();}
 
 // Tutorial card: advance through every step already done, then point at the tool for the next one.
 function updateGuide(){guideStep();placeBuildingCard();}
@@ -354,15 +436,17 @@ function updateObjects(){
   // Sort by footprint center; ties (same-shape lots offset diagonally) go by the axis the lot is long on.
   // Checked against every pair of 1×1/2×1/1×2/2×2 footprints that overlap on screen.
   sortedAll=[...city.buildings.values()].sort((a,b)=>(2*(a.x+a.y)+a.w+a.d)-(2*(b.x+b.y)+b.w+b.d)||(a.x*a.d+a.y*a.w)-(b.x*b.d+b.y*b.w));
-  for(const [id,s]of sprites){const bb=city.buildings.get(id);if(!bb||artKey(bb,season)!==s.key){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();sprites.delete(id);}}}
+  for(const [id,s]of sprites){const bb=city.buildings.get(id);if(!bb||artKey(bb,season,facadeOf())!==s.key){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();sprites.delete(id);}}
+  // Season / city change drops old art keys; keep only textures still referenced by remaining sprites (#29).
+  cache.retain(new Set([...sprites.values()].map(s=>s.key)));}
  ordered=[];
  for(const e of sortedAll)if(e.x+e.w>=b.x0&&e.x<=b.x1&&e.y+e.d>=b.y0&&e.y<=b.y1)ordered.push(e);
  const list:Sprite[]=[];
  for(const bd of ordered){
   let s=sprites.get(bd.id);const o=iso(bd.x,bd.y);
-  if(!s){const art=cache.get(bd,season);s={sprite:new Sprite(art.texture),flag:null,flags:null,lit:null,key:artKey(bd,season),by:o.y+art.y,h:art.texture.height};s.sprite.position.set(o.x+art.x,o.y+art.y);
+  if(!s){const art=cache.get(bd,season,facadeOf());s={sprite:new Sprite(art.texture),flag:null,flags:null,lit:null,key:artKey(bd,season,facadeOf()),by:o.y+art.y,h:art.texture.height};s.sprite.position.set(o.x+art.x,o.y+art.y);
    if(art.flags){s.flags=[art.flags[0].texture,art.flags[1].texture];s.flag=new Sprite(s.flags[0]);s.flag.position.set(o.x+art.flags[0].x,o.y+art.flags[0].y);}sprites.set(bd.id,s);}
-  if(!s.lit&&night>0){const lit=cache.lit(bd,season);if(lit){s.lit=new Sprite(lit.texture);s.lit.position.set(o.x+lit.x,o.y+lit.y);}}
+  if(!s.lit&&night>0){const lit=cache.lit(bd,season,facadeOf());if(lit){s.lit=new Sprite(lit.texture);s.lit.position.set(o.x+lit.x,o.y+lit.y);}}
   list.push(s.sprite);if(s.flag)list.push(s.flag);if(s.lit)list.push(s.lit);
  }
  const kids=objects.children;
@@ -419,13 +503,32 @@ const roadPlan=(a:Point,b:Point)=>planRoad(city,sim.money,a,b);
 const serviceSpot=(p:Point)=>spotFor(city,sim,serviceKind,p);
 // Undo stack: cell-level records (see edits.ts). Undo is sent to the worker as an ordinary edit, so time keeps running
 // and untouched lots are never rolled back.
-const undoStack:UndoRecord[]=[];
+// The records live in the ledger and come from the worker's acks, so they always describe the authoritative city.
 function undoLast(){
- const rec=undoStack.pop();if(!rec){status('没有可撤销的操作。');return;}
- const r=edit({t:'undo',rec});status(r.msg??'');if(r.ok){sound.demolish();hideBuildingCard();selectedId=null;previewKey='';mapChanged();}else sound.error();
+ if(!ledger.requestUndo())return;
+ const {entry,dropped}=ledger.takeUndo(),gone=dropped?`已放弃无法撤销的「${dropped.rec.label}」`:'';
+ if(!entry){status(gone?`${gone}，没有更早的操作可撤销。`:'没有可撤销的操作。');return;}
+ if(gone)status(`${gone}，正在撤销上一步${entry.rec.label}…`);
+ const r=edit({t:'undo',rec:entry.rec},entry);if(r.ok){sound.demolish();hideBuildingCard();selectedId=null;previewKey='';mapChanged();}
 }
-// Apply an edit locally and in the worker, then report it.
-function act(e:Edit){const pre=beginUndo(city,sim,e);const r=edit(e);if(r.ok&&pre){undoStack.push(finishUndo(city,sim,pre));if(undoStack.length>UNDO_DEPTH)undoStack.shift();}if(r.msg)status(r.msg);if(r.sound==='road')sound.road(r.n!);else if(r.sound)sound[r.sound]();if(r.ok){hideBuildingCard();selectedId=null;}return r;}
+const playSound=(r:EditResult)=>{if(r.sound==='road')sound.road(r.n!);else if(r.sound)sound[r.sound]();};
+// Apply an edit locally (instant picture and sound) and in the worker. A local refusal is shown at once; success is announced
+// when the worker confirms it (onAck).
+function act(e:Edit){const r=edit(e);if(!r.ok&&r.msg)status(r.msg);playSound(r);if(r.ok){hideBuildingCard();selectedId=null;}return r;}
+// The worker's verdict on an edit. Where it differs from the prediction, the next snapshot repairs the mirror; here the player
+// is told. A refused undo keeps its record (back in its old place) with the reason.
+function onAck(a:EditAck){const o=ledger.ack(a);if(o.kind!=='stale')reportAck(o);for(let n=ledger.releaseUndos();n>0;n--)undoLast();}
+function reportAck(o:Exclude<AckOutcome,{kind:'stale'}>){
+ const {edit:e,result:r,predicted:p}=o;
+ if(e.t==='undo'){
+  if(o.kind==='confirmed'){status(r.msg??'');if(!p.ok){sound.demolish();hideBuildingCard();}}
+  else fail(`${r.msg??'无法撤销。'}记录已保留，再按 Ctrl+Z 会放弃这一条、撤销更早的一步。`);
+  return;
+ }
+ if(!UNDOABLE.has(e.t))return;
+ if(o.kind==='confirmed'){if(r.msg)status(r.msg);if(!p.ok)playSound(r);}
+ else if(p.ok)fail(`没有成功：${r.msg??'那里在这之前已经变了。'}`);
+}
 function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAll<HTMLElement>('.info-btn').forEach(b=>{const on=b.dataset.info===`layer:${next}`;b.classList.toggle('active',on);if(b.hasAttribute('aria-pressed'))b.setAttribute('aria-pressed',String(on));});
  const note=$('#layer-legend-note');note.textContent=next==='none'?'':BAD_HIGH.has(next)?'偏高更差':'偏高更好';$('#layer-legend-name').textContent=LAYERS.find(([k])=>k===next)?.[1]??'';$('#layer-legend').hidden=next==='none';
  if(announce&&next!=='none'){const name=LAYERS.find(([k])=>k===next)?.[1]??next;status(`信息图层：${name}`);}
@@ -441,16 +544,20 @@ document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=(
 $<HTMLInputElement>('#budget').oninput=e=>{edit({t:'budget',budget:Number((e.target as HTMLInputElement).value)/100});updateHud();};
 let drag:{start:Point;end:Point}|null=null,picked:Building|undefined;
 function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag');if(!tag){el.hidden=true;return;}el.hidden=false;el.textContent=tag.text;el.classList.toggle('bad',tag.bad);el.style.left=`${pointer.x+18}px`;el.style.top=`${pointer.y+18}px`;}
-// Recomputed only when the hovered cell (or tool / map / budget) changes. Only the planned facility's own reach is computed and
-// merged with the existing coverage, and only chunks it touches (now or on the previous cell) repaint their info layer.
+// Recomputed only when the hovered cell (or tool / map / budget) changes. The preview is the coverage the simulation will have
+// once the facility stands: same load-scaled function, with the planned site's reach and capacity (servicePreview). The current
+// coverage and road distances it compares against are cached per map version, so a hover costs one coverage pass; only chunks
+// whose cells change (now or on the previous cell) repaint their info layer.
+let previewBase:{key:string;dist:Uint8Array;cur:Float32Array}|null=null;
 function updateServicePreview(){
  if(tool!=='service'||!hover||serviceKind==='utility'){clearServicePreview();return;}
  const key=`${serviceKind}:${hover.x},${hover.y}:${cityVersion}:${sim.budget}`;if(key===previewKey)return;previewKey=key;
- const reach=Math.round(SERVICES[serviceKind].radius*Math.sqrt(sim.budget));
- const fresh=serviceCoverage(city,serviceKind,reach,[{x:hover.x,y:hover.y,w:2,d:2}],false),m=mergePreview(analysis?.coverage[serviceKind]??null,fresh);
- const gain=new Float32Array(fresh.length);for(const i of m.gain)gain[i]=1;
+ const bk=`${serviceKind}:${cityVersion}:${sim.budget}`;
+ if(previewBase?.key!==bk){const dist=previewBase&&previewBase.key.endsWith(`:${cityVersion}:${sim.budget}`)?previewBase.dist:roadDistance(city);previewBase={key:bk,dist,cur:effectiveCoverage(city,serviceKind,sim.budget,dist).cov};}
+ const m=servicePreview(city,serviceKind,sim.budget,previewBase.dist,hover,previewBase.cur);
+ const gain=new Float32Array(m.cov.length);for(const i of m.gain)gain[i]=1;
  coveragePreview={kind:serviceKind,cov:m.cov,gain};
- const touched=new Set<number>(),S=city.size;for(const i of m.gain)touched.add(((((i/S)|0)/CHUNK)|0)*chunkN+(((i%S)/CHUNK)|0));
+ const touched=new Set<number>(),S=city.size;for(const i of m.changed)touched.add(((((i/S)|0)/CHUNK)|0)*chunkN+(((i%S)/CHUNK)|0));
  repaintInfoChunks(new Set([...previewChunks,...touched]));previewChunks=touched;
 }
 function clearServicePreview(){if(!coveragePreview&&!previewChunks.size)return;coveragePreview=null;previewKey='';repaintInfoChunks(previewChunks);previewChunks=new Set();}
@@ -459,7 +566,7 @@ function paintHover(){overlay.clear();overlay.alpha=1;let tag:{text:string;bad:b
  if(!hover){showCostTag(null);if(tool==='service')clearServicePreview();return;}
  const tile=(x:number,y:number,c:number,a=.5)=>{const pts=[iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];overlay.poly(pts.flatMap(t=>[t.x,t.y])).fill({color:c,alpha:a}).stroke({color:INK,width:1,alpha:.35});};
  if(tool==='road'){const a=drag?drag.start:hover,b=drag?drag.end:hover,plan=roadPlan(a,b);tag=roadCostTag(city,sim.money,a,b);for(const p of plan.path)tile(p.x,p.y,plan.blocked||plan.cost>sim.money?0xdf9696:0x9e98d6,.55);showCostTag(tag);return;}
- const z=zoneForTool(tool, resZone);
+ const z=zoneFor(tool);
  if(z||tool==='erase'){
   if(tool==='erase'&&!drag&&picked){const b=picked;tag=eraseCostTag(city,hover,hover,b);for(let y=b.y;y<b.y+b.d;y++)for(let x=b.x;x<b.x+b.w;x++)tile(x,y,0xe5a6a2,.6);showCostTag(tag);return;}
   const a=drag?clampCell(drag.start):hover,b=drag?clampCell(drag.end):hover,r=rect(a,b);
@@ -498,22 +605,26 @@ const changed=mapChanged;
 let down:{x:number;y:number;cx:number;cy:number;pan:boolean;button:number}|null=null,space=false,spaceDragged=false,moved=false;
 app.canvas.addEventListener('contextmenu',e=>e.preventDefault());
 app.canvas.addEventListener('pointerdown',e=>{if(e.button>2)return;if(space)spaceDragged=true;const pan=space||e.button!==0||tool==='select';down={x:e.clientX,y:e.clientY,cx:camera.x,cy:camera.y,pan,button:e.button};moved=false;app.canvas.setPointerCapture(e.pointerId);
- if(!pan&&(tool==='road'||tool==='erase'||zoneForTool(tool, resZone))){const c=cell(e.clientX,e.clientY);drag={start:c,end:c};paintHover();}});
-function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;}
-function showBuildingCard(b:Building){selectedId=b.id;const r=inspectBuilding(city,sim,analysis,b);$('#card-body').innerHTML=formatBuildingCard(r);const card=$('#building-card');card.hidden=false;placeBuildingCard();}
+ if(!pan&&(tool==='road'||tool==='erase'||zoneFor(tool))){const c=cell(e.clientX,e.clientY);drag={start:c,end:c};paintHover();}});
+function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;}
+function showBuildingCard(b:Building){selectedId=b.id;selectedLot=null;const r=inspectBuilding(city,sim,analysis,b);$('#card-body').innerHTML=formatBuildingCard(r);const card=$('#building-card');card.hidden=false;placeBuildingCard();}
 // The guide card shares the top-left corner; while it is open the building card sits right below it instead of on top.
 function placeBuildingCard(){const card=$('#building-card'),g=$('#guide');if(card.hidden)return;if(g.hidden||innerWidth<=760){card.style.top='';card.style.maxHeight='';return;}
  const top=Math.round(g.getBoundingClientRect().bottom+12);card.style.top=`${top}px`;card.style.maxHeight=`${Math.max(160,innerHeight-top-140)}px`;}
-function refreshBuildingCard(){if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}showBuildingCard(b);}
+// An empty zoned tile: why it is (not) growing (#28). False when the tile is not an empty zoned lot.
+function showLotCard(x:number,y:number){const r=inspectLot(city,sim,analysis,x,y);if(!r)return false;selectedId=null;selectedLot={x,y};
+ $('#card-body').innerHTML=`<div class="panel-title">${r.title}<small>${x}, ${y}</small></div><div class="eyebrow">${r.ok?'可以生长':'为什么不生长'}</div><ul class="reasons${r.ok?' ok':''}">${r.reasons.map(t=>`<li>${t}</li>`).join('')}</ul>`;
+ $('#building-card').hidden=false;placeBuildingCard();return true;}
+function refreshBuildingCard(){if(selectedLot){if(!showLotCard(selectedLot.x,selectedLot.y)){const b=city.buildings.get(city.cells[selectedLot.y*city.size+selectedLot.x]);if(b)showBuildingCard(b);else hideBuildingCard();}return;}if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}showBuildingCard(b);}
 $('#card-close').onclick=()=>hideBuildingCard();
 app.canvas.addEventListener('pointermove',e=>{pointer={x:e.clientX,y:e.clientY};if(down){const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>5)moved=true;if(down.pan){camera.x=down.cx+dx;camera.y=down.cy+dy;render();}}
  hover=cell(e.clientX,e.clientY);if(drag)drag.end=hover;picked=tool==='erase'?hitBuilding(e.clientX,e.clientY):undefined;paintHover();});
 app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan,button=down.button;down=null;
  // Only a plain left click opens the building card; right / middle drags just pan.
- if(pan){if(tool==='select'&&!moved&&button===0&&!space){const b=hitBuilding(e.clientX,e.clientY);if(b)showBuildingCard(b);else hideBuildingCard();}return;}
+ if(pan){if(tool==='select'&&!moved&&button===0&&!space){const b=hitBuilding(e.clientX,e.clientY);if(b)showBuildingCard(b);else{const c=cell(e.clientX,e.clientY);if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&showLotCard(c.x,c.y)))hideBuildingCard();}}return;}
  const c=cell(e.clientX,e.clientY),d=drag;drag=null;
  if(tool==='road'&&d)act({t:'road',a:clampCell(d.start),b:clampCell(c)});
- else if(zoneForTool(tool, resZone)&&d)act({t:'zone',a:d.start,b:c,z:zoneForTool(tool, resZone)!});
+ else if(zoneFor(tool)&&d)act({t:'zone',a:d.start,b:c,z:zoneFor(tool)!});
  else if(tool==='erase'&&d){const b=!moved?hitBuilding(e.clientX,e.clientY):undefined;act(b?{t:'erase',id:b.id}:{t:'clear',a:d.start,b:c});}
  else if(tool==='tree'&&!moved)act({t:'tree',p:c});
  else if(tool==='service'&&!moved)act({t:'service',kind:serviceKind,p:c});
@@ -529,39 +640,52 @@ $('#reset').onclick=home;
 // No separate pause button: clicking the running speed pauses, and that button shows ⏸ until it is clicked again to resume.
 function setSpeed(s:number){speed=s;if(s)lastSpeed=s;post({type:'speed',speed:s});updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
-function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;coveragePreview=null;previewKey='';previewChunks=new Set();undoStack.length=0;born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();season=seasonOf(sim.day);
- loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();}
+function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();blockers=[];blockersOf=null;selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();season=seasonOf(sim.day);
+ loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();syncSoftEvent(true);}
 $('#stress').onclick=()=>{stress=!stress;const c=createDemo(stress);replaceCity(c,freshSim(c));$('#stress').textContent=stress?'返回示例街区':'载入密集测试城';status(stress?'已载入密集测试城：256×256，模拟照常在后台线程运行。':'已返回银杏街区示例。');};
 function newCity(guided:boolean){const c=createEmpty(),s=freshSim(c);s.tutorial=guided?0:-1;replaceCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status('一片新的土地。先在大道边建一座水电站，再拖出第一条街吧。');}
-const snapshot=()=>({city:city.serialize(),sim:{...sim,demand:{...sim.demand}},savedAt:Date.now()});
 const confirmDlg=$<HTMLDialogElement>('#confirm-dialog');
-let confirmResolve:((ok:boolean)=>void)|null=null;
-function askConfirm(title:string,body:string){return new Promise<boolean>(resolve=>{confirmResolve=resolve;$('#confirm-title').textContent=title;$('#confirm-body').textContent=body;confirmDlg.showModal();});}
-$('#confirm-ok').onclick=()=>{confirmDlg.close();confirmResolve?.(true);confirmResolve=null;};
-$('#confirm-cancel').onclick=()=>{confirmDlg.close();confirmResolve?.(false);confirmResolve=null;};
-confirmDlg.addEventListener('cancel',()=>{confirmResolve?.(false);confirmResolve=null;});
-async function confirmReplace(title:string,body:string){
- try{await saveGame(SAFETY_SLOT,snapshot());}catch{/* ignore */}
- closeDrawers();
- return askConfirm(title,body+'（已自动存一份到应急档。）');
-}
+let confirmResolve:((choice:string)=>void)|null=null;
+// A modal with the given choices ([value, label, primary?]); Esc answers 'cancel'. The first choice gets focus.
+function askChoice(title:string,body:string,choices:[string,string,boolean?][]){return new Promise<string>(resolve=>{confirmResolve=resolve;$('#confirm-title').textContent=title;$('#confirm-body').textContent=body;
+ const box=$('#confirm-choices');box.replaceChildren(...choices.map(([v,label,primary])=>{const b=document.createElement('button');b.className=primary?'btn primary':'btn';b.textContent=label;b.dataset.choice=v;b.onclick=()=>{confirmDlg.close();confirmResolve?.(v);confirmResolve=null;};return b;}));
+ confirmDlg.showModal();});}
+confirmDlg.addEventListener('cancel',()=>{confirmResolve?.('cancel');confirmResolve=null;});
+// Before replacing the city, back it up to the 应急档 (see backupThenConfirm in saving.ts).
+const confirmReplace=(title:string,body:string)=>{closeDrawers();return backupThenConfirm(saves,askChoice,title,body);};
 $('#new').onclick=async()=>{if(await confirmReplace('开始新城市？','当前进度会被替换。'))newCity(true);};
 $('#guide-skip').onclick=()=>{edit({t:'tutorial',step:-1});updateGuide();status('已跳过引导。随时可以在顶栏「设置」里重新打开。');};
 $('#guide-again').onclick=()=>{if(sim.tutorial>=0)return;edit({t:'tutorial',step:0});updateGuide();status('新手引导已打开，已完成的步骤会自动跳过。');};
 $('#demo').onclick=async()=>{if(await confirmReplace('载入示例街区？','当前进度会被替换。')){const c=createDemo();replaceCity(c,freshSim(c));status('已返回银杏街区示例。');}};
-$('#save').onclick=async()=>{try{await saveGame('slot1',snapshot());status(`已存档：${dateLabel(sim.day)}。`);}catch{status('存档失败：浏览器不允许写入本地存储。');}};
-// 读档 reads the manual slot, then the monthly auto slot. The safety slot has its own button and is never written by auto-save.
-$('#load').onclick=async()=>{try{const g=(await loadGame('slot1'))??(await loadGame(AUTO_SLOT));if(!g)return status('还没有存档。');if(!(await confirmReplace('读取存档？','当前进度会被替换。')))return;replaceCity(City.from(g.city,MAP_SIZE),upgradeState(g.sim));status(`已读档：${dateLabel(g.sim.day)}。`);}catch{status('读档失败。');}};
-// Reading the safety slot first keeps it in memory, so confirmReplace can store the current city there: 读应急档 twice swaps back.
-$('#load-safety').onclick=async()=>{try{const g=await loadGame(SAFETY_SLOT);if(!g)return status('还没有应急档。');if(!(await confirmReplace('读取应急档？',`${safetyLabel(g)}。当前进度会被替换`)))return;replaceCity(City.from(g.city,MAP_SIZE),upgradeState(g.sim));status(`已读应急档：${dateLabel(g.sim.day)}。`);}catch{status('读取应急档失败。');}};
-async function refreshSafetyInfo(){try{$('#safety-info').textContent=safetyLabel(await loadGame(SAFETY_SLOT));}catch{$('#safety-info').textContent='应急档：浏览器不允许读取本地存储';}}
+$('#save').onclick=async()=>{reportSave(await saves.save('manual'));};
+// Every load (slot, file) is migrated and checked first (savefile.ts); a damaged or too-new save is refused with its reason and
+// the current city stays. Only a checked save reaches confirmReplace, so a bad file never costs the 应急档 its last backup.
+async function replaceWithSave(g:SaveGame,title:string,body:string,done:string){if(!(await confirmReplace(title,body)))return;replaceCity(City.from(g.city,MAP_SIZE),g.sim);status(done);}
+async function loadSlot(kind:SaveKind){const name=KIND_LABEL[kind];let g:SaveGame|undefined;
+ try{g=await loadGame(SLOT_OF[kind]);}catch(e){return fail(`读取${name}失败：${saveErrorText(e)}。当前城市没有变化。`);}
+ if(!g)return status(`还没有${name}。`);
+ await replaceWithSave(g,`读取${name}？`,`${name}：${dateLabel(g.sim.day)} · 存于 ${clock(g.savedAt)}。当前进度会被替换。`,`已读取${name}：${dateLabel(g.sim.day)}。`);}
+$('#export').onclick=async()=>{try{const d=await dumpWorker(),g=readSave(toStored(d.game)),name=saveFileName(g);
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([encodeSaveFile(g)],{type:'application/json'}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+ status(`已导出：${name}（${dateLabel(g.sim.day)}）。`);}catch(e){fail(`导出失败：${saveErrorText(e)}。`);}};
+const importInput=$<HTMLInputElement>('#import-file');
+$('#import').onclick=()=>{importInput.value='';importInput.click();};
+importInput.onchange=async()=>{const file=importInput.files?.[0];if(!file)return;let g:SaveGame;
+ try{if(file.size>64e6)throw new SaveContentError('corrupt','文件过大');g=decodeSaveFile(await file.text());}catch(e){return fail(`导入失败：${saveErrorText(e)}。当前城市没有变化。`);}
+ await replaceWithSave(g,'导入存档？',`${file.name}：${dateLabel(g.sim.day)}。当前进度会被替换。`,`已导入：${dateLabel(g.sim.day)}。`);};
+// The slot list, read back from storage (so it also shows saves from earlier sessions); each row has its own 读取 button.
+const SLOT_KINDS:SaveKind[]=['manual','auto','safety'];
+async function refreshSaveInfo(){const reads=await Promise.all(SLOT_KINDS.map(k=>loadGame(SLOT_OF[k]).then(g=>g as SlotRead,error=>({error}))));
+ $('#slots').replaceChildren(...slotRows(SLOT_KINDS.map((k,i)=>[k,reads[i]]),dateLabel).map(r=>{const li=document.createElement('li');li.className='slot';li.dataset.slot=r.kind;
+  const t=document.createElement('span');t.textContent=r.text+(r.newest?' · 最新':'');const b=document.createElement('button');b.className='btn-text';b.textContent='读取';b.disabled=!r.loadable;b.dataset.loadSlot=r.kind;b.setAttribute('aria-label',`读取${KIND_LABEL[r.kind]}`);b.onclick=()=>loadSlot(r.kind);
+  li.append(t,b);return li;}));}
 // Top-bar drawers: finance / settings. One open at a time.
 const DRAWER_BTNS:Record<string,string>={finance:'hud-money',settings:'btn-settings'};
 function closeDrawers(){for(const id of Object.keys(DRAWER_BTNS)){const d=$(`#drawer-${id}`);d.hidden=true;const b=$(`#${DRAWER_BTNS[id]}`);b.setAttribute('aria-pressed','false');}}
 function openDrawer(id:string){const d=$(`#drawer-${id}`),was= !d.hidden;closeDrawers();if(was)return;d.hidden=false;$(`#${DRAWER_BTNS[id]}`).setAttribute('aria-pressed','true');}
 document.querySelectorAll<HTMLButtonElement>('.info-btn').forEach(b=>{const [kind,arg]=(b.dataset.info??'').split(':');if(!kind)return b.classList.add('static');b.onclick=()=>{sound.click();clearServicePreview();setLayer(layer===arg?'none':arg as Layer,true);};});
 $('#hud-money').onclick=()=>{sound.click();openDrawer('finance');};
-$('#btn-settings').onclick=()=>{sound.click();openDrawer('settings');refreshSafetyInfo();};
+$('#btn-settings').onclick=()=>{sound.click();openDrawer('settings');refreshSaveInfo();};
 document.querySelectorAll('[data-close-drawer]').forEach(b=>(b as HTMLButtonElement).onclick=()=>closeDrawers());
 document.addEventListener('pointerdown',e=>{const t=e.target as Node;if(!(t instanceof Element))return;if(t.closest('.drawer')||t.closest('[aria-controls^="drawer-"]')||t.closest('dialog'))return;closeDrawers();});
 // Debug panel: ?debug on load, F3 toggles.
@@ -574,6 +698,49 @@ const welcome=$<HTMLDialogElement>('#welcome');
 const welcomed=()=>{localStorage.setItem('dreamcity.welcomed','1');welcome.close();sound.start();};
 $('#start-guided').onclick=()=>{welcomed();newCity(true);};$('#start-demo').onclick=()=>{welcomed();status('欢迎来到银杏街区。铺路、划区，看城市慢慢长大。');};
 welcome.addEventListener('cancel',()=>localStorage.setItem('dreamcity.welcomed','1'));
+
+// Soft city events (#31; #43 review). The pending event lives in sim.pendingEvent (saved with the city) and blocks new ones until
+// answered. An event that arrives during play never opens a modal by itself (it would swallow clicks and shortcuts mid-drag): it
+// is announced once in the status line and waits as 「✉ 城市小事待处理」 in the alerts bar until clicked. Loading or importing a
+// city whose save has one pending opens it at once — the player just asked for that city. Esc (dialog cancel) means "later".
+let eventAnnounced:string|null=null;
+function showSoftEvent(id:string){
+ const ev=softById(id);if(!ev||eventDlg.open)return;
+ $('#event-title').textContent=ev.title;$('#event-body').textContent=ev.body;
+ const box=$('#event-choices');box.innerHTML=ev.choices.map(c=>`<button type="button" class="btn" data-choice="${c.id}">${c.label}</button>`).join('');
+ box.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach(b=>b.onclick=()=>{eventDeferred=null;eventDlg.close();const r=edit({t:'event',choice:b.dataset.choice!});if(r.msg)status(r.msg);playSound(r);updateAlerts();});
+ eventDlg.showModal();updateAlerts();
+}
+// open: called for a freshly loaded city (show its pending event); otherwise (snapshots, other dialogs closing) only announce.
+function syncSoftEvent(open=false){
+ const id=sim.pendingEvent;
+ if(!id||!softById(id)){if(eventDlg.open)eventDlg.close();eventDeferred=null;eventAnnounced=null;return;}
+ if(eventDlg.open||dialog.open||welcome.open||confirmDlg.open)return;
+ if(open&&id!==eventDeferred){eventAnnounced=id;showSoftEvent(id);return;}
+ if(id!==eventAnnounced){eventAnnounced=id;status(`城市小事「${softById(id)!.title}」：点右上角提醒栏「✉ 城市小事待处理」来处理。`);updateAlerts();}
+}
+function reopenSoftEvent(){eventDeferred=null;if(sim.pendingEvent)showSoftEvent(sim.pendingEvent);}
+
+const nameInput=$('#city-name') as HTMLInputElement;
+nameInput.addEventListener('change',()=>{const n=normalizeCityName(nameInput.value);nameInput.value=n===DEFAULT_CITY_NAME?'':n;if(n!==sim.cityName){const r=edit({t:'rename',name:n});if(r.msg)status(r.msg);}});
+nameInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();nameInput.blur();}});
+
+async function exportShot(){
+ const wasHidden=document.body.classList.contains('ui-hidden');
+ if(!wasHidden)toggleUI();
+ await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+ try{
+  // Read the frame through Pixi (it renders into its own target), not the WebGL canvas: without preserveDrawingBuffer the
+  // canvas may already be cleared by the time this runs (PR #43 review).
+  const url=await app.renderer.extract.base64({target:app.stage,frame:app.screen,format:'png'});
+  const a=document.createElement('a');
+  const stamp=dateLabel(sim.day).replace(/\s+/g,'');
+  a.download=`${sim.cityName.replace(/[\\/:*?"<>|]/g,'_')}-${stamp}.png`;a.href=url;a.click();
+  status(`已导出「${sim.cityName}」画面。`);
+ }catch{fail('截图失败：浏览器限制了画布导出。');}
+ finally{if(!wasHidden)toggleUI();}
+}
+$('#shot').onclick=()=>{sound.click();exportShot();};
 // Audio can only start after a user gesture.
 window.addEventListener('pointerdown',()=>sound.start(),{capture:true});
 function toggleSound(){sound.start();sound.setMuted(!sound.muted);const b=$('#sound');b.classList.toggle('muted',sound.muted);b.setAttribute('aria-pressed',String(!sound.muted));status(sound.muted?'已静音。':'声音已打开。');}
@@ -583,11 +750,21 @@ $('#hide-ui').onclick=toggleUI;
 $('#sound').onclick=toggleSound;$('#sound').classList.toggle('muted',sound.muted);$('#sound').setAttribute('aria-pressed',String(!sound.muted));
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?'☀ 一直白天':'☾ 昼夜交替';b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
-window.addEventListener('keydown',e=>{if(dialog.open||welcome.open||confirmDlg.open)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(PAN_CODES.has(e.code)&&!(e.target instanceof HTMLInputElement)){panKeys.add(e.code);e.preventDefault();}if(e.key.toLowerCase()==='m')toggleSound();if(e.key.toLowerCase()==='h'&&!e.repeat)toggleUI();if(e.code==='Space'){if(!e.repeat){space=true;spaceDragged=false;}e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:lastSpeed);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
+const dialogOpen=()=>dialog.open||welcome.open||confirmDlg.open||eventDlg.open;
+eventDlg.addEventListener('cancel',()=>{eventDeferred=sim.pendingEvent;status('这件城市小事先放一放：点提醒栏「✉ 城市小事待处理」随时回来处理（处理前不会有新的小事）。');queueMicrotask(updateAlerts);});
+// An event that arrived behind another dialog is announced once that one closes.
+for(const d of [welcome,dialog,confirmDlg])d.addEventListener('close',()=>syncSoftEvent());
+syncSoftEvent(true);
+window.addEventListener('keydown',e=>{if(isModifier(e)){panKeys.clear();space=false;}if(dialogOpen())return;
+ // Typing in the city name (or any field) keeps every key: H, P, G, M, digits, space, WASD, Ctrl+Z all edit the text. Esc leaves the field.
+ if(isTypingTarget(e.target as HTMLElement|null)){if(e.key==='Escape')(e.target as HTMLElement).blur();return;}
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')toggleSound();if(e.key.toLowerCase()==='h'&&!e.repeat)toggleUI();if(e.code==='Space'){if(!e.repeat){space=true;spaceDragged=false;}e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:lastSpeed);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
 // HUD buttons clicked with the mouse give up focus, so a later shortcut key (Space, P, 1–8) doesn't light up the keyboard focus ring on them.
 document.addEventListener('click',e=>{const b=(e.target as HTMLElement).closest?.('.topbar button,.info-rail button,.dock button');if(b instanceof HTMLElement&&e.detail>0)b.blur();});
 // A tap of Space toggles pause; holding it while pressing the mouse pans instead.
-window.addEventListener('keyup',e=>{if(e.code==='Space'){if(space&&!spaceDragged&&!dialog.open&&!welcome.open&&!confirmDlg.open){e.preventDefault();setSpeed(speed?0:lastSpeed);}space=false;}panKeys.delete(e.code);});window.addEventListener('blur',()=>{space=false;panKeys.clear();down=null;drag=null;});
+window.addEventListener('keyup',e=>{if(isTypingTarget(e.target as HTMLElement|null)){space=false;panKeys.up(e);return;}if(isModifier(e))space=false;if(e.code==='Space'){if(space&&!spaceDragged&&!dialogOpen()){e.preventDefault();setSpeed(speed?0:lastSpeed);}space=false;}panKeys.up(e);});window.addEventListener('blur',()=>{space=false;panKeys.clear();down=null;drag=null;});
+// A hidden tab gets no keyup either (and blur does not always fire first).
+document.addEventListener('visibilitychange',()=>{if(document.hidden){space=false;panKeys.clear();}});
 let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;render();});
 // The simulation clock lives in the worker; each frame only animates, interpolates and reports.
 let frames:number[]=[];app.ticker.add(t=>{
@@ -618,26 +795,30 @@ function ambientFrame(dt:number){
 // Read-only diagnostics used by manual/browser acceptance checks.
 
 // Arrow keys / WASD pan (screen space). Held keys applied each frame.
-const panKeys=new Set<string>();
-const PAN_CODES=new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD']);
+// Held-key rules (incl. dropping keys whose keyup the browser swallows) live in keys.ts.
+const panKeys=new PanKeys();
 function panFromKeys(dt:number){
  if(!panKeys.size) return;
- let dx=0, dy=0;
- if(panKeys.has('ArrowLeft')||panKeys.has('KeyA')) dx+=1;
- if(panKeys.has('ArrowRight')||panKeys.has('KeyD')) dx-=1;
- if(panKeys.has('ArrowUp')||panKeys.has('KeyW')) dy+=1;
- if(panKeys.has('ArrowDown')||panKeys.has('KeyS')) dy-=1;
+ // A dialog opened while a key was held: its keyup may go to the dialog, so stop panning now rather than drift behind it.
+ if(dialogOpen()){panKeys.clear();space=false;return;}
+ const {dx,dy}=panKeys.direction();
  if(!dx&&!dy) return;
  const sp=420*dt;
  camera.x+=dx*sp; camera.y+=dy*sp; render();
 }
 
-Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,sim:{...sim},
- counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq},
+Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,pathStats:vehicles.pathStats,sim:{...sim},
+ counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq:ledger.sentSeq,inFlight:ledger.inFlight},
  season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
+ panKeys:panKeys.size,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
- setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},undo:undoLast,undoDepth:()=>undoStack.length,
+ setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},undo:undoLast,undoDepth:()=>ledger.depth,
  // Centre the camera on a tile at a zoom (benchmarks).
- look:(x:number,y:number,zoom:number)=>{const p=iso(x,y);camera={x:innerWidth/2-p.x*zoom,y:innerHeight/2-p.y*zoom,zoom};render();}})});
+ queueEvent:(id:string)=>edit({t:'queueEvent',id}),
+ look:(x:number,y:number,zoom:number)=>{const p=iso(x,y);camera={x:innerWidth/2-p.x*zoom,y:innerHeight/2-p.y*zoom,zoom};render();},
+ // Browser regression tests (#11): where a tile's centre is on screen, what is on a tile, and which buildings exist — read-only, the tests still act through the real UI.
+ screenOf:(x:number,y:number)=>{const p=iso(x+.5,y+.5);return {x:camera.x+p.x*camera.zoom,y:camera.y+p.y*camera.zoom};},
+ tile:(x:number,y:number)=>({road:city.road(x,y),zone:city.zones[y*city.size+x],building:city.cells[y*city.size+x]}),
+ list:()=>[...city.buildings.values()].map(({id,x,y,w,d,kind})=>({id,x,y,w,d,kind}))})});
 loadWorker();resetChunks();setSpeed(1);refreshUnlocks();home();selectTool('select');setLayer('none');
 if(!localStorage.getItem('dreamcity.welcomed'))welcome.showModal();

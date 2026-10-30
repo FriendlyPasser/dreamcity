@@ -1,10 +1,10 @@
-// DOM chrome for the game shell: top bar, drawers, tool dock, dialogs (#30).
-// Catalogs live in tools.ts; this file only builds the markup once at boot.
+// DOM chrome for the game shell: top bar, drawers, tool dock, dialogs (#30). Catalogs live in tools.ts; this file only
+// builds the markup, once at boot. main.ts wires behaviour onto these ids.
 import { SERVICE_KINDS } from './core';
 import { SERVICES } from './sim';
 import { TOOLS, TOOL_INFO, SPEED_GLYPH, DENSITIES, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS } from './tools';
 
-export function mountShell(root: HTMLElement = document.querySelector('#app')!) {
+export function mountShell(root: HTMLElement = document.querySelector<HTMLElement>('#app')!) {
  root.innerHTML = `
  <main id="scene" aria-label="等距城市画布"></main>
  <header class="topbar"><div class="hud" role="group" aria-label="城市概况"><span id="date" class="date"></span><span id="clock" class="clock" title="时间 · 季节 · 天气"></span>
@@ -18,10 +18,13 @@ export function mountShell(root: HTMLElement = document.querySelector('#app')!) 
  <aside id="drawer-finance" class="drawer" hidden aria-label="财政"><div class="panel-title">财政 · 税率与预算</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
  ${(['r','c','i'] as const).map((k,i)=>`<label class="slider"><span>${['住宅税','商业税','工业税'][i]}</span><input type="range" min="0" max="20" step="1" data-tax="${k}"><b id="tax-${k}"></b></label>`).join('')}
  <label class="slider"><span>服务预算</span><input type="range" min="50" max="150" step="10" id="budget"><b id="budget-v"></b></label>
- <div class="ledger" id="ledger"></div></aside>
+ <div class="ledger" id="ledger"></div>
+ <details class="trends-box" id="trends"><summary>近 12 个月趋势</summary><div id="trend-body"></div></details></aside>
  <aside id="drawer-settings" class="drawer" hidden aria-label="存档与设置"><div class="panel-title">存档与设置</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
- <div class="row"><button id="save" class="btn-text">⇩ 存档</button><button id="load" class="btn-text">⇧ 读档</button></div>
- <div class="row"><button id="load-safety" class="btn-text">↺ 读应急档</button></div><p class="note" id="safety-info"></p>
+ <label class="row city-name-row">城市名称 <input id="city-name" type="text" maxlength="24" placeholder="未命名街区" autocomplete="off"></label>
+ <div class="row"><button id="save" class="btn-text">⇩ 存档</button><button id="export" class="btn-text" title="把当前城市导出为文件">⇪ 导出</button><button id="import" class="btn-text" title="从文件导入城市">⇫ 导入</button><button id="shot" class="btn-text" title="隐藏界面后导出画面 PNG">⎙ 截图</button></div>
+ <input type="file" id="import-file" accept=".json,application/json" hidden>
+ <ul class="slots" id="slots" aria-label="存档列表"></ul><p class="note">应急档在替换城市（新城市 / 示例街区 / 读档 / 导入）前自动写入。</p>
  <div class="row"><button id="new" class="btn-text">◇ 新城市</button><button id="demo" class="btn-text">◈ 示例街区</button></div>
  <div class="row"><button id="grid" class="btn-text" aria-pressed="false">▦ 网格</button><button id="reset" class="btn-text">◎ 回到中心</button></div>
  <div class="row"><button id="daynight" class="btn-text" aria-pressed="true">☾ 昼夜交替</button><button id="guide-again" class="btn-text">✎ 新手引导</button></div>
@@ -29,7 +32,8 @@ export function mountShell(root: HTMLElement = document.querySelector('#app')!) 
  <div id="debug-panel" hidden><div class="eyebrow">调试 · F3 关闭</div><p id="perf">正在测量…</p><button id="stress" class="btn-text">载入密集测试城</button></div>
  <section id="guide" hidden aria-live="polite"><div class="guide-head"><span id="guide-step"></span><button id="guide-skip" class="btn-text" aria-label="跳过引导">跳过</button></div><b id="guide-title"></b><p id="guide-body"></p></section>
  <div id="banner" role="status" hidden><small>里程碑</small><b id="banner-name"></b><span id="banner-line"></span><em id="banner-reward"></em></div>
- <div class="notices"><div id="toast" role="status" hidden></div><div id="alerts" class="alerts" hidden aria-live="polite"></div></div>
+ <div class="notices"><div id="toast" role="status" hidden></div><div id="alerts" class="alerts" hidden aria-live="polite"></div>
+ <section id="blockers" class="blockers" hidden aria-label="增长阻碍"><div class="blockers-head"><b>增长阻碍</b><small>按影响排序 · ‹ › 轮流定位</small><button type="button" class="icon-btn close" id="blockers-close" aria-label="关闭">✕</button></div><ul id="blocker-list"></ul></section></div>
  <div class="dock">
  <section class="tool-context" aria-label="当前工具"><div class="tool-context-head"><b id="tool-name">浏览</b><span id="tool-hint">拖动画面探索</span></div>
  <div class="services densities" id="densities" hidden>${DENSITIES.map(([z,n,d])=>`<button class="tile" data-density="${z}" aria-pressed="false"><b><i class="swatch z${z}"></i>${n}</b><span>${d}</span></button>`).join('')}</div>
@@ -40,7 +44,8 @@ export function mountShell(root: HTMLElement = document.querySelector('#app')!) 
  <div id="cost-tag" hidden></div>
  <div id="demand-tip" class="demand-tip" hidden role="tooltip"></div>
  <aside id="building-card" hidden aria-live="polite"><button type="button" id="card-close" class="icon-btn close" aria-label="关闭">✕</button><div id="card-body"></div></aside>
- <dialog id="confirm-dialog"><h2 id="confirm-title">确认</h2><p id="confirm-body"></p><div class="choices"><button id="confirm-ok" class="btn primary" value="ok">确定</button><button id="confirm-cancel" class="btn" value="cancel">取消</button></div></dialog>
- <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。水电沿道路送到所有临街建筑，每座水电站供给有限，需求超过供给时入住率和满意度下降、新建筑停止生长，需要再建一座。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。住宅区可选低密度（独栋小屋，最多 2 层）、中密度、高密度（高层公寓，最多 10 层）或商住一体（底层商铺、楼上住宅，同时带来居民和商业岗位）。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。左侧栏可直接切换污染、噪音、满意度和各设施覆盖图层，再点一次关闭；⚡ 显示水电需求 / 供给能力。</p><p>点击底栏右侧的「资金」可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学与诊所、4 层以上的公寓，并获得一笔建设奖励。</p><p>浏览工具拖动画面，点击建筑查看详情；其他工具下按住空格、右键或中键拖动。滚轮缩放。方向键或 WASD 平移。数字 1–8 切换工具，空格或 P 暂停，G 网格，M 静音，Ctrl+Z 撤销，Esc 浏览。地图上的 ⚡ / 🏚️ 标记没有水电或已空置的建筑，顶栏会汇总提醒。悬停底栏左侧的需求条可看原因。新城市 / 示例 / 读档前会确认并自动存应急档。每月自动存档。</p><button id="close-help" class="btn primary">开始建造</button></dialog>
- <dialog id="welcome"><h2>欢迎来到梦城</h2><p>一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。</p><div class="choices"><button id="start-guided" class="btn primary">从一片空地开始 <small>带新手引导</small></button><button id="start-demo" class="btn">先逛逛银杏街区 <small>已经建好的示例</small></button></div></dialog>`;
+ <dialog id="confirm-dialog"><h2 id="confirm-title">确认</h2><p id="confirm-body"></p><div class="choices" id="confirm-choices"></div></dialog>
+ <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。水电沿道路送到所有临街建筑，每座水电站供给有限，需求超过供给时入住率和满意度下降、新建筑停止生长，需要再建一座。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。住宅区可选低密度（独栋小屋，最多 2 层）、中密度、高密度（高层公寓，最多 10 层）或商住一体（底层商铺、楼上住宅，同时带来居民和商业岗位）。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。左侧栏可直接切换污染、噪音、满意度和各设施覆盖图层，再点一次关闭；⚡ 显示水电需求 / 供给能力。</p><p>点击底栏右侧的「资金」可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学与诊所、4 层以上的公寓，并获得一笔建设奖励。街区之后会出现通勤、经营、绿化等非人口目标；设置里可改城市名并用「截图」留下干净画面。</p><p>浏览工具拖动画面，点击建筑查看详情；其他工具下按住空格、右键或中键拖动。滚轮缩放。方向键或 WASD 平移。数字 1–8 切换工具，空格或 P 暂停，G 网格，M 静音，Ctrl+Z 撤销，Esc 浏览。地图上的 ⚡ / 🏚️ 标记没有水电或已空置的建筑，顶栏会汇总提醒。悬停底栏左侧的需求条可看原因。新城市 / 示例 / 读档前会确认并自动存应急档。每月自动存档。</p><button id="close-help" class="btn primary">开始建造</button></dialog>
+ <dialog id="welcome"><h2>欢迎来到梦城</h2><p>一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。</p><div class="choices"><button id="start-guided" class="btn primary">从一片空地开始 <small>带新手引导</small></button><button id="start-demo" class="btn">先逛逛银杏街区 <small>已经建好的示例</small></button></div></dialog>
+ <dialog id="event-dialog"><small class="eyebrow">城市小事</small><h2 id="event-title"></h2><p id="event-body"></p><div class="choices" id="event-choices"></div></dialog>`;
 }

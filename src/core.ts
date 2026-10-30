@@ -26,6 +26,22 @@ export const ZONE_OF: Record<Kind, Zone> = { home:1, tower:1, shop:2, factory:3,
 // Zones whose buildings house residents, and zones whose buildings offer jobs (mixed-use does both).
 export const housesPeople = (z: Zone) => z===1 || z===4 || z===5 || z===6;
 export const offersJobs = (z: Zone) => z===2 || z===3 || z===6;
+// Capacity by use: r residents, c shop jobs, i workshop jobs. Residents per tile and floor: low 3, medium 4, high 5.
+// Mixed-use keeps its ground floor for shops (its only jobs) and houses people on the floors above.
+export function uses(b: Pick<Building,'w'|'d'|'floors'|'kind'>) {
+ const area = b.w*b.d, z = ZONE_OF[b.kind], u = { r: 0, c: 0, i: 0 };
+ if (z===1) u.r = area*b.floors*4; else if (z===4) u.r = area*b.floors*3; else if (z===5) u.r = area*b.floors*5;
+ else if (z===6) { u.r = area*Math.max(0, b.floors-1)*4; u.c = area*3; }
+ else if (z===2) u.c = area*b.floors*3; else if (z===3) u.i = area*(b.floors+1)*5;
+ return u;
+}
+// One definition of people and jobs, shared by the census, demand, traffic and the building card (#26):
+// residents and jobs scale with occupancy; WORKER_SHARE of residents look for a job.
+export const WORKER_SHARE = .55;
+const occOf = (b: Building) => b.occ ?? 1;
+export const residentsOf = (b: Building) => Math.round(uses(b).r*occOf(b));
+export const jobsOf = (b: Building) => { const u = uses(b), o = occOf(b); return Math.round(u.c*o)+Math.round(u.i*o); };
+export const workersOf = (b: Building) => Math.round(residentsOf(b)*WORKER_SHARE);
 export const SERVICE_COLOR: Record<ServiceKind, number> = { utility:4, police:2, fire:0, school:3, clinic:1, park:1 };
 export function seeded(seed:number) { return () => { seed = Math.imul(1664525,seed)+1013904223|0; return (seed>>>0)/4294967296; }; }
 // Preset streets are two lanes wide on a 9-tile rhythm.

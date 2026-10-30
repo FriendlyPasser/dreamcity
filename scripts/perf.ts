@@ -1,0 +1,56 @@
+#!/usr/bin/env npx tsx
+// `npm run perf` — Node baseline for #29. Prints markdown tables; re-run after #26/#27 land to compare.
+import { hostname } from 'node:os';
+import { cpus, totalmem, arch } from 'node:os';
+import { measureSim, measurePaths, measureTextureKeys, measureCacheChurn, loadScenario, type ScenarioName } from '../src/perf.ts';
+
+const names: ScenarioName[] = ['demo', 'stress', 'mixed'];
+const cpu = cpus()[0]?.model?.trim() ?? 'unknown';
+const mem = (totalmem() / 1e9).toFixed(1);
+const when = new Date().toISOString();
+
+console.log(`# 性能基线（自动）\n`);
+console.log(`- 时间：${when}`);
+console.log(`- 主机：${hostname()} · ${arch()} · ${cpu} · ${mem} GB`);
+console.log(`- 运行时：Node ${process.version}（不含浏览器渲染 / WebGL）`);
+console.log(`- 脚本：\`scripts/perf.ts\` / \`src/perf.ts\``);
+console.log(`- 样本：预热 10 天，采样 40 天；寻路 200 次\n`);
+
+console.log(`## 场景规模\n`);
+console.log(`| 场景 | 建筑 | 人口 | 岗位 |`);
+console.log(`|---|---:|---:|---:|`);
+for (const name of names) {
+  const s = loadScenario(name);
+  console.log(`| ${s.label} | ${s.city.buildings.size} | ${s.sim.pop} | ${s.sim.jobs} |`);
+}
+
+console.log(`\n## 单日模拟（ms）\n`);
+console.log(`| 场景 | step p50 / p95 | analyze p50 / p95 | host.advance p50 / p95 | 快照建筑 | 分析缓冲 |`);
+console.log(`|---|---|---|---|---:|---:|`);
+for (const name of names) {
+  const m = measureSim(name);
+  const mb = (m.snap.analysisBytes / 1e6).toFixed(2);
+  console.log(`| ${name} | ${m.step.p50} / ${m.step.p95} | ${m.analyze.p50} / ${m.analyze.p95} | ${m.advance.p50} / ${m.advance.p95} | ${m.snap.buildings} | ${mb} MB |`);
+}
+
+console.log(`\n## 车辆寻路 findPath（ms / 次）\n`);
+console.log(`| 场景 | trips | 无缓存 p50 / p95 | 有缓存 p50 / p95 | 命中 |`);
+console.log(`|---|---:|---|---|---:|`);
+for (const name of names) {
+  const m = measurePaths(name);
+  console.log(`| ${name} | ${m.trips} | ${m.uncached.p50} / ${m.uncached.p95} | ${m.cached.p50} / ${m.cached.p95} | ${m.hits} |`);
+}
+
+console.log(`\n## 纹理键（四季合计，换城回收）\n`);
+for (const name of names) {
+  const t = measureTextureKeys(name);
+  console.log(`- **${name}**：${t.buildings} 栋 → 单季键 ${t.keysPerSeason.join('/')}，四季去重 ${t.uniqueKeys}`);
+}
+const churn = measureCacheChurn(6);
+console.log(`- 反复换城键数（不回收）：${churn.withoutClear.join(' → ')}`);
+console.log(`- 反复换城键数（每次清空）：${churn.withClear.join(' → ')}`);
+
+console.log(`\n## 说明\n`);
+console.log(`- \`host.advance\` ≈ 权威一天 + 全量建筑克隆 + 道路/分区/分析 TypedArray 转移准备。`);
+console.log(`- 浏览器帧时间请用 \`?debug\` 面板或 \`dreamcity.frames\`；建议桌面参考：中位 60 FPS、p95 帧 ≤20ms。`);
+console.log(`- #26 / #27 合入后请用同一命令重测，把结果贴进 \`docs/perf-baseline.md\`。`);

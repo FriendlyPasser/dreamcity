@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { dateLabel, monthOf } from '../src/seasons';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-const uiSrc = () => ['src/main.ts','src/shell.ts','src/tools.ts'].map(p => readFileSync(resolve(p), 'utf8')).join('\n');
+// The UI lives in main.ts (behaviour), shell.ts (markup) and tools.ts (catalogs) since #30; source checks read all three.
+const uiSrc = () => ['src/main.ts', 'src/shell.ts', 'src/tools.ts'].map(p => readFileSync(resolve(p), 'utf8')).join('\n');
 
 test('date label reads as founding-year wording without changing the calendar', () => {
  assert.equal(dateLabel(0), '建城第 1 年 · 9 月 1 日');
@@ -103,14 +104,10 @@ test('service coverage preview grows when an extra station is seeded', () => {
  assert.ok(SERVICES.utility.cost > 0);
 });
 
-test('main UI wires cost tag, building card, layer buttons, confirm and undo', () => {
+// Cost tag, building card, layer buttons, confirm dialog and Ctrl+Z are exercised in a real browser by e2e/flow.spec.ts
+// and e2e/layout.spec.ts (#11); only the wiring the browser suite does not reach yet stays as a source check.
+test('main UI wires the coverage preview and the safety slot', () => {
  const src = uiSrc();
- assert.match(src, /id="cost-tag"/);
- assert.match(src, /id="building-card"/);
- assert.match(src, /data-info="layer:/);
- assert.match(src, /id="confirm-dialog"/);
- assert.match(src, /ctrlKey\|\|e\.metaKey/);
- assert.match(src, /undoLast/);
  assert.match(src, /coveragePreview/);
  assert.match(src, /safety/);
 });
@@ -156,13 +153,11 @@ test('explainDemand mentions jobs, tax and happiness drivers', () => {
  assert.ok(com.lines.some(l => /客流|商业/.test(l)));
 });
 
-test('main UI wires alerts and WASD pan, without a minimap', () => {
+// WASD pan and the demand tip are covered in a real browser by e2e/input.spec.ts and e2e/layout.spec.ts (#11).
+test('main UI wires alerts, without a minimap', () => {
  const src = uiSrc();
  assert.match(src, /id="alerts"/);
  assert.doesNotMatch(src, /minimap/i);
- assert.match(src, /panFromKeys/);
- assert.match(src, /PAN_CODES/);
- assert.match(src, /id="demand-tip"/);
  assert.match(src, /explainDemand/);
  assert.match(src, /collectProblems/);
 });
