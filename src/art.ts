@@ -66,14 +66,14 @@ function balcony(g:Graphics,x:number,y:number,len:number,z:number){
  for(let k=0;k<=4;k++){const p=iso(x+len*k/4,y+.16,z),q=iso(x+len*k/4,y+.16,z+7);g.moveTo(p.x,p.y).lineTo(q.x,q.y).stroke({color:INK,width:.8});}
 }
 export type BuildingArt={g:Graphics;glow:Graphics;flags:Graphics[]};
-export function drawBuilding(b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>,season:Season='autumn'):BuildingArt{
+export function drawBuilding(b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>,season:Season='autumn',facade=false):BuildingArt{
  const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()]};
  glow=out.glow;flags=out.flags;
- try{drawInto(out.g,b,season);}finally{glow=null;flags=null;}
+ try{drawInto(out.g,b,season,facade);}finally{glow=null;flags=null;}
  return out;
 }
 const ROOFS=[0xd9806f,0x7f8fc9,0x6fae9c];
-function drawInto(g:Graphics,b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>,season:Season){
+function drawInto(g:Graphics,b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>,season:Season,facade=false){
  const c=soften(hex(palette[b.color])),rand=seeded(b.color*131+b.variant*17+b.floors*7+b.w*3+b.d+(b.kind==='shop'?999:0));
  if(b.kind==='tree')return drawTree(g,b.color,b.variant,season);
  if(b.kind==='park')return drawPark(g,b.w,b.d,season);
@@ -123,6 +123,11 @@ function drawInto(g:Graphics,b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'va
   const a=iso(x0+.2,yl-.25,h),e=iso(x0+.2,yl-.25,h+26);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:1.4});
   g.moveTo(e.x-4,e.y+6).lineTo(e.x+4,e.y+6).stroke({color:INK,width:1});g.circle(e.x,e.y,1.8).fill(RED);glow?.circle(e.x,e.y,4).fill({color:RED,alpha:.7});
   if(b.variant===0){const q=iso(xr-.3,yl-.3,h+6);g.moveTo(q.x,q.y+6).lineTo(q.x,q.y).stroke({color:INK,width:1.2});g.ellipse(q.x,q.y-2,5,3.5).fill(0xf3f1ee).stroke({color:INK,width:1});}
+ }
+ // Mid-game「绿意满城」: a continuous planter along the front parapet (#31).
+ if(facade && b.floors>=3){
+  const bed=iso(x0+w*.5,yl-.18,h+2);g.ellipse(bed.x,bed.y,Math.min(18,w*10),5).fill(0x6b4a32).stroke({color:INK,width:1});
+  for(let i=0;i<6;i++){const p=iso(x0+.2+i*(w-.3)/5,yl-.2,h+4);g.ellipse(p.x,p.y,3.2,2).fill(i%2?0x58b88a:0xf08aa0).stroke({color:INK,width:.9});}
  }
  // Bunting strung along the front roof edge, in two frames so it can flutter.
  if(b.variant!==1||tower)bunting(x0,xr,yl,h,w,b.color);
@@ -287,20 +292,20 @@ function drawTree(g:Graphics,color:number,variant:number,season:Season){
 }
 type Tex={texture:Texture;x:number;y:number};
 // Season only changes trees and parks, so other buildings share one texture all year.
-export const artKey=(b:Pick<Building,'kind'|'w'|'d'|'floors'|'color'|'variant'>,season:Season)=>[b.kind,b.w,b.d,b.floors,b.color,b.variant,b.kind==='tree'||b.kind==='park'?season:''].join('/');
+export const artKey=(b:Pick<Building,'kind'|'w'|'d'|'floors'|'color'|'variant'>,season:Season,facade=false)=>[b.kind,b.w,b.d,b.floors,b.color,b.variant,b.kind==='tree'||b.kind==='park'?season:'',facade&&b.floors>=3?'F':''].join('/');
 // Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.
 export class ArtCache {
  private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null}>();
  private textures=0;
  constructor(private app:Application){}
  private bake(g:Graphics):Tex|null{const b=g.getLocalBounds();if(!b.width){g.destroy();return null;}const t={texture:this.app.renderer.generateTexture({target:g,frame:new Rectangle(b.x,b.y,b.width,b.height),resolution:2,antialias:true}),x:b.x,y:b.y};g.destroy();this.textures++;return t;}
- get(b:Building,season:Season){
-  const key=artKey(b,season);let v=this.cache.get(key);
-  if(!v){const art=drawBuilding(b,season),main=this.bake(art.g)!,f=art.flags.map(g=>this.bake(g));
+ get(b:Building,season:Season,facade=false){
+  const key=artKey(b,season,facade);let v=this.cache.get(key);
+  if(!v){const art=drawBuilding(b,season,facade),main=this.bake(art.g)!,f=art.flags.map(g=>this.bake(g));
    v={...main,flags:f[0]&&f[1]?[f[0],f[1]]:null,glow:art.glow,lit:null};this.cache.set(key,v);}
   return v;
  }
- lit(b:Building,season:Season){const v=this.get(b,season);if(v.glow){v.lit=this.bake(v.glow);v.glow=null;}return v.lit;}
+ lit(b:Building,season:Season,facade=false){const v=this.get(b,season,facade);if(v.glow){v.lit=this.bake(v.glow);v.glow=null;}return v.lit;}
  get size(){return this.textures;}
  get keys(){return this.cache.size;}
  // Drop every baked texture. Call after sprites that used them are destroyed (replaceCity / long season loops).

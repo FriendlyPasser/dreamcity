@@ -8,8 +8,8 @@ export const MILESTONES: Milestone[] = [
  { pop: 50, name: '小村', reward: 2000, unlocks: ['police', 'fire'], line: '第一批邻居互相认识了。' },
  { pop: 150, name: '小镇', reward: 4000, unlocks: ['school', 'clinic'], line: '孩子们需要一所学校。' },
  { pop: 400, name: '街区', reward: 6000, unlocks: ['tower'], line: '街道热闹起来，楼可以盖得更高了。' },
- { pop: 1000, name: '城区', reward: 10000, unlocks: [], line: '傍晚的灯一盏接一盏亮起。' },
- { pop: 2000, name: '梦城', reward: 15000, unlocks: [], line: '这是一座会做梦的城市。' },
+ { pop: 1000, name: '城区', reward: 10000, unlocks: [], line: '傍晚的灯一盏接一盏亮起。经营与通勤目标会在这里展开。' },
+ { pop: 2000, name: '梦城', reward: 15000, unlocks: [], line: '这是一座会做梦的城市。绿意与留念，是它慢慢长出的个性。' },
 ];
 export const levelFor = (pop: number) => { let k = 0; MILESTONES.forEach((m, i) => { if (pop >= m.pop) k = i; }); return k; };
 export const unlockLevel = (u: Unlock) => MILESTONES.findIndex(m => m.unlocks.includes(u));

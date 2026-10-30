@@ -3,11 +3,15 @@
 import { City, lPath, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_COST, TREE_COST, SERVICES, type SimState, type Taxes } from './sim';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
+import { normalizeCityName, resolveSoftEvent, softById } from './goals';
 export type Edit =
  | { t: 'road'; a: Point; b: Point } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
  | { t: 'erase'; id: number } | { t: 'tree'; p: Point } | { t: 'service'; kind: ServiceKind; p: Point }
  | { t: 'undo'; rec: UndoRecord }
- | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number } | { t: 'tutorial'; step: number } | { t: 'day'; day: number };
+ | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number } | { t: 'tutorial'; step: number } | { t: 'day'; day: number }
+ | { t: 'rename'; name: string } | { t: 'event'; choice: string }
+ // Test hook (like 'day'): queue a city event as if a month end had drawn it.
+ | { t: 'queueEvent'; id: string };
 // sound names a cue in audio.ts; msg is the status line.
 export type EditResult = { ok: boolean; msg?: string; sound?: 'road'|'zone'|'demolish'|'plant'|'build'|'error'; n?: number };
 // Undo works on cells, not whole-city snapshots: a record keeps only the roads/zones of the touched cells and the buildings
@@ -127,7 +131,19 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
   case 'budget': sim.budget = e.budget; return { ok: true };
   case 'tutorial': sim.tutorial = e.step; return { ok: true };
   case 'day': sim.day = e.day; return { ok: true };
+  case 'rename': {
+   sim.cityName = normalizeCityName(e.name);
+   return { ok: true, msg: `城市改名为「${sim.cityName}」。` };
+  }
+  case 'queueEvent': {
+   if (sim.pendingEvent || !softById(e.id)) return fail('已有待处理的城市小事。');
+   sim.pendingEvent = e.id; return { ok: true };
+  }
+  case 'event': {
+   const r = resolveSoftEvent(sim, e.choice);
+   return r.ok ? { ok: true, msg: r.note, sound: 'build' } : fail('没有等待处理的城市小事。');
+  }
  }
 }
 // Edits that change the analysis (map, taxes, budget), as opposed to bookkeeping.
-export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day';
+export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='queueEvent';

@@ -53,3 +53,9 @@ test('clear() (blur / hidden tab / dialog) drops everything; a fresh press pans 
  k.clear(); assert.ok(still(k));
  k.down(A); assert.deepEqual(k.direction(), { dx: 1, dy: 0 });
 });
+
+test('typing targets: inputs, textareas, selects and contenteditable own the keyboard; the canvas and buttons do not', async () => {
+ const { isTypingTarget } = await import('../src/keys');
+ for (const t of [{ tagName: 'INPUT' }, { tagName: 'textarea' }, { tagName: 'SELECT' }, { tagName: 'DIV', isContentEditable: true }]) assert.equal(isTypingTarget(t), true, JSON.stringify(t));
+ for (const t of [null, undefined, { tagName: 'CANVAS' }, { tagName: 'BUTTON' }, { tagName: 'BODY', isContentEditable: false }]) assert.equal(isTypingTarget(t), false, JSON.stringify(t));
+});
