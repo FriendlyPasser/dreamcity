@@ -10,7 +10,9 @@
     "preview": "vite preview --host 127.0.0.1",
     "tauri": "tauri",
     "desktop": "tauri dev",
-    "desktop:build": "tauri build"
+    "desktop:build": "tauri build",
+    "desktop:check": "npm run build && tsx scripts/desktop-check.ts",
+    "desktop:verify": "npm test && npm run desktop:check"
   },
   "dependencies": {
     "pixi.js": "^8.14.0"
