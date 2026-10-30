@@ -6,7 +6,7 @@ import { TOOLS, DENSITIES, LAYERS, zoneFor, BAD_HIGH } from '../src/tools';
 import { mountShell } from '../src/shell';
 
 test('tools catalogs stay complete and zoneFor maps residential density', () => {
-  assert.equal(TOOLS.length, 8);
+  assert.equal(TOOLS.length, 9);
   assert.equal(DENSITIES.length, 4);
   assert.ok(LAYERS.length >= 5);
   assert.equal(zoneFor('zoneR', 5), 5);

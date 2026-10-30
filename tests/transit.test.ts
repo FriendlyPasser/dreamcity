@@ -1,0 +1,153 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { City, createDemo } from '../src/core';
+import { newState, step, analyze, type SimState } from '../src/sim';
+import { computeTraffic, roadAccess, roadComponents } from '../src/traffic';
+import { applyEdit, beginUndo, finishUndo, type Edit } from '../src/edits';
+import { planTransit, planLine, busesFor, TRANSIT, LINE_COLORS, MAX_LINES } from '../src/transit';
+import { toggleStop, draftLine, draftText, lineListHtml, routeColors } from '../src/transitui';
+import { readSave, loadCity, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
+import { MILESTONES } from '../src/progress';
+import { SimHost, type Snapshot } from '../src/simhost';
+import { DAY_MS } from '../src/sim';
+
+// Buses (#57). Homes on the west end of a long street, workshops on the east end, a stop at each end.
+const N = 128;
+function corridor(len = 70) {
+ const c = new City(N);
+ for (let x = 0; x <= len; x++) c.roads[20*N+x] = 1;
+ for (let x = 10; x < 30; x += 2) c.place('home', x, 18, 0, 0, { w: 2, d: 2, floors: 4 });
+ for (let x = len-10; x < len; x += 2) c.place('factory', x, 21);
+ c.place('utility', 32, 18);
+ const a = c.place('stop', 20, 21, 2)!, b = c.place('stop', len-5, 19, 2)!;
+ return { c, a: a.id, b: b.id };
+}
+const town = (money = 50000): SimState => ({ ...newState(), money, milestone: 2 });
+const residents = () => 28;
+const ride = (c: City, stops: number[], budget = 1) => planTransit(c, [{ id: 1, name: '1 路', color: LINE_COLORS[0], stops }], budget);
+const traffic = (c: City, plan?: ReturnType<typeof ride>) => computeTraffic(c, roadAccess(c, 3), residents, 3, undefined, roadComponents(c), plan);
+
+test('transit: a line along the corridor takes commuters off the road and shortens the average commute', () => {
+ const { c, a, b } = corridor(), plan = ride(c, [a, b]);
+ const l = plan.lines[0];
+ assert.ok(l.ok, l.why); assert.equal(l.stops.length, 2); assert.equal(l.path[0], l.stopRoad[0]); assert.equal(l.path.at(-1), l.stopRoad[1]);
+ assert.equal(l.buses, busesFor(1)); assert.equal(l.capacity, l.runs*TRANSIT.capacity);
+ const car = traffic(c), bus = traffic(c, plan), mid = 20*N+45;
+ assert.ok(bus.transit.riders > 0, 'some commuters ride');
+ assert.equal(bus.transit.riders, bus.transit.lines[0]);
+ assert.ok(bus.flow[mid] < car.flow[mid], `road flow ${bus.flow[mid]} < ${car.flow[mid]}`);
+ assert.ok(bus.avgCommute < car.avgCommute, `${bus.avgCommute} < ${car.avgCommute}`);
+ assert.equal(bus.commuters, car.commuters, 'the same people still get to work');
+ const ridersHome = [...bus.employment.homes.values()].reduce((s, h) => s+h.bus, 0);
+ assert.equal(ridersHome, bus.transit.riders, 'every rider is counted at home');
+});
+test('transit: riders never exceed a line\'s seats; the rest drive', () => {
+ const { c, a, b } = corridor(), plan = ride(c, [a, b]);
+ plan.lines[0].capacity = 12; // squeeze the line
+ const t = traffic(c, plan);
+ assert.ok(t.transit.lines[0] <= 12 && t.transit.lines[0] > 0, `${t.transit.lines[0]}`);
+ assert.ok(t.transit.riders < t.commuters);
+});
+test('transit: no lines, or lines that cannot run, leave traffic exactly as without transit', () => {
+ const { c, a } = corridor(), base = traffic(c);
+ for (const plan of [planTransit(c, []), ride(c, [a]), ride(c, [a, 999])]) {
+  const t = traffic(c, plan);
+  assert.deepEqual(Array.from(t.flow), Array.from(base.flow)); assert.equal(t.avgCommute, base.avgCommute); assert.equal(t.transit.riders, 0);
+ }
+ assert.equal(ride(c, [a]).lines[0].why, '至少要两个临街的站');
+ // A stop on a separate street cannot be reached.
+ for (let x = 0; x < 10; x++) c.roads[60*N+x] = 1;
+ const far = c.place('stop', 4, 61, 2)!;
+ assert.equal(ride(c, [a, far.id]).lines[0].why, '有两站之间没有道路相连');
+ // The day's analysis of a city without lines keeps transit out of it.
+ const s = newState(); assert.equal(analyze(createDemo(), s).transit.plan.lines.length, 0);
+});
+test('transit: stops need the 小镇 milestone, a roadside tile and money; lines need two stops; undo puts things back', () => {
+ const { c, a, b } = corridor(), s = town(1000);
+ const locked = { ...s, milestone: 1 };
+ assert.equal(applyEdit(c, locked, { t: 'stop', p: { x: 40, y: 21 } }).ok, false, 'locked before 小镇');
+ assert.match(applyEdit(c, locked, { t: 'stop', p: { x: 40, y: 21 } }).msg!, new RegExp(String(MILESTONES[2].pop)));
+ assert.equal(applyEdit(c, s, { t: 'stop', p: { x: 40, y: 25 } }).ok, false, 'not beside a road');
+ assert.equal(applyEdit(c, s, { t: 'stop', p: { x: 40, y: 20 } }).ok, false, 'not on the road');
+ const e: Edit = { t: 'stop', p: { x: 40, y: 21 } }, pre = beginUndo(c, s, e)!;
+ assert.ok(applyEdit(c, s, e).ok); const rec = finishUndo(c, s, pre);
+ assert.equal(s.money, 1000-TRANSIT.stopCost); assert.equal(c.at(40, 21)?.kind, 'stop');
+ assert.ok(applyEdit(c, s, { t: 'undo', rec }).ok); assert.equal(c.at(40, 21), undefined); assert.equal(s.money, 1000);
+ // Lines.
+ assert.equal(applyEdit(c, s, { t: 'line', line: { id: 0, name: '', color: LINE_COLORS[0], stops: [a] } }).ok, false);
+ const le: Edit = { t: 'line', line: { id: 0, name: '', color: LINE_COLORS[0], stops: [a, b, a] } }, lpre = beginUndo(c, s, le)!;
+ assert.ok(applyEdit(c, s, le).ok); const lrec = finishUndo(c, s, lpre);
+ assert.deepEqual(s.lines, [{ id: 1, name: '1 路', color: LINE_COLORS[0], stops: [a, b] }]); assert.equal(s.nextLine, 2);
+ // Editing keeps the id; deleting removes it.
+ assert.ok(applyEdit(c, s, { t: 'line', line: { ...s.lines[0], stops: [b, a] } }).ok); assert.deepEqual(s.lines[0].stops, [b, a]); assert.equal(s.lines.length, 1);
+ assert.equal(applyEdit(c, s, { t: 'line', line: { ...s.lines[0], id: 42 } }).ok, false, 'a line that is gone');
+ const ue: Edit = { t: 'unline', id: 1 }, upre = beginUndo(c, s, ue)!;
+ assert.ok(applyEdit(c, s, ue).ok); const urec = finishUndo(c, s, upre); assert.equal(s.lines.length, 0);
+ assert.ok(applyEdit(c, s, { t: 'undo', rec: urec }).ok); assert.deepEqual(s.lines[0].stops, [b, a]);
+ // Undoing the creation after the line changed again is refused rather than clobbering the newer line.
+ assert.equal(applyEdit(c, s, { t: 'undo', rec: lrec }).ok, false);
+ // A cap on lines.
+ for (let k = s.lines.length; k < MAX_LINES; k++) assert.ok(applyEdit(c, s, { t: 'line', line: { id: 0, name: '', color: 0, stops: [a, b] } }).ok);
+ assert.equal(applyEdit(c, s, { t: 'line', line: { id: 0, name: '', color: 0, stops: [a, b] } }).ok, false);
+});
+test('transit: the month pays fares in and bus upkeep out, and the ledger adds up', () => {
+ const { c, a, b } = corridor(), s = town();
+ s.lines = [{ id: 1, name: '1 路', color: LINE_COLORS[0], stops: [a, b] }]; s.nextLine = 2;
+ let riders = 0;
+ for (let d = 0; d < 31; d++) { step(c, s); riders = Math.max(riders, s.riders); }
+ assert.ok(riders > 0, 'people rode');
+ assert.ok(s.ledger.transit >= 2*TRANSIT.stopUpkeep+busesFor(s.budget)*TRANSIT.busUpkeep-1, `${s.ledger.transit}`);
+ assert.ok(s.ledger.fares >= 0);
+ assert.equal(s.lastIncome, s.ledger.tax+s.ledger.exports+s.ledger.fares);
+ assert.equal(s.lastUpkeep, s.ledger.roads+s.ledger.services+s.ledger.trees+s.ledger.imports+s.ledger.transit);
+});
+test('transit: lines survive save files; version 7 saves load with no lines; broken lines are refused', () => {
+ assert.equal(SAVE_VERSION, 8);
+ const { c, a, b } = corridor(), s = town(); s.lines = [{ id: 3, name: '环线', color: LINE_COLORS[2], stops: [a, b] }]; s.nextLine = 4; s.riders = 17;
+ const g = decodeSaveFile(encodeSaveFile({ city: c.serialize(), sim: s, savedAt: 5 }));
+ assert.deepEqual(g.sim.lines, s.lines); assert.equal(g.sim.nextLine, 4); assert.equal(g.sim.riders, 17);
+ assert.equal(loadCity(g, 0).city.at(20, 21)?.kind, 'stop');
+ const old = toStored({ city: c.serialize(), sim: newState(), savedAt: 1 }) as any;
+ delete old.sim.lines; delete old.sim.nextLine; delete old.sim.riders; old.version = 7;
+ const o = readSave(old); assert.deepEqual(o.sim.lines, []); assert.equal(o.sim.nextLine, 1); assert.equal(o.sim.riders, 0);
+ const bad = toStored({ city: c.serialize(), sim: { ...s, lines: [{ id: 1, name: 'x', color: 1, stops: 'nope' }] } as any, savedAt: 1 });
+ assert.throws(() => readSave(bad));
+ const dup = toStored({ city: c.serialize(), sim: { ...s, lines: [s.lines[0], s.lines[0]] }, savedAt: 1 });
+ assert.throws(() => readSave(dup));
+});
+test('transit: drawing a line in the panel', () => {
+ const { c, a, b } = corridor();
+ let d = toggleStop(null, a); assert.deepEqual(d, { id: 0, stops: [a] });
+ assert.match(draftText(d, null), /已选 1 站/);
+ d = toggleStop(d, b); d = toggleStop(d, a); assert.deepEqual(d.stops, [b]); d = toggleStop(d, a);
+ const lines = [{ id: 2, name: '2 路', color: LINE_COLORS[4], stops: [a, b] }];
+ assert.deepEqual(draftLine(d, lines, 3), { id: 0, name: '', color: LINE_COLORS[2], stops: [b, a] });
+ assert.deepEqual(draftLine({ id: 2, stops: [a] }, lines, 3), { id: 2, name: '2 路', color: LINE_COLORS[4], stops: [a] });
+ const p = planLine(c, draftLine(d, lines, 3), 1); assert.match(draftText(d, p), /2 站 · \d+ 格 · 2 辆车/);
+ const plan = planTransit(c, lines), html = lineListHtml(lines, plan, [7]);
+ assert.match(html, /2 路/); assert.match(html, new RegExp(`7 / ${plan.lines[0].capacity} 人`)); assert.match(html, /data-line-del="2"/);
+ assert.match(lineListHtml([{ ...lines[0], name: '<b>' }], null, null), /&lt;b&gt;/);
+ const rc = routeColors(plan, N*N); assert.equal(rc[plan.lines[0].path[3]], LINE_COLORS[4]); assert.equal(rc[0], -1);
+});
+test('transit: stop and line edits predicted on the main thread match the worker once acknowledged, and buses run there', () => {
+ const { c: mirror, a, b } = corridor(), sim = town(), snaps: Snapshot[] = []; let clock = 0;
+ const host = new SimHost(s => snaps.push(s), () => clock++);
+ host.handle({ type: 'load', seq: 1, city: mirror.serialize(), sim: structuredClone(sim) }); host.tick(0);
+ const edits: Edit[] = [
+  { t: 'stop', p: { x: 40, y: 21 } }, { t: 'stop', p: { x: 40, y: 25 } }, // the second is not beside a road: refused on both sides
+  { t: 'line', line: { id: 0, name: '', color: LINE_COLORS[1], stops: [a, b] } },
+  { t: 'line', line: { id: 0, name: '快线', color: LINE_COLORS[3], stops: [b, a] } }, { t: 'unline', id: 1 },
+ ];
+ let seq = 1;
+ for (const e of edits) { applyEdit(mirror, sim, e); host.handle({ type: 'edit', seq: ++seq, edit: e }); }
+ host.tick(0);
+ const ack = snaps.at(-1)!;
+ assert.equal(ack.seq, seq);
+ assert.deepEqual(ack.buildings, [...mirror.buildings.values()]); assert.equal(ack.sim.money, sim.money);
+ assert.deepEqual(ack.sim.lines, sim.lines); assert.equal(ack.sim.nextLine, sim.nextLine);
+ assert.deepEqual(sim.lines.map(l => l.name), ['快线']);
+ for (let d = 0; d < 3; d++) host.tick(DAY_MS[1]);
+ const day = snaps.at(-1)!;
+ assert.ok(day.sim.riders > 0, 'the worker counts riders');
+ assert.ok(day.analysis!.transit.plan.lines[0].ok);
+});

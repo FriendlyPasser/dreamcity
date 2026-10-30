@@ -5,10 +5,13 @@ import { TREE_COST, SERVICES, type SimState, type Taxes } from './sim';
 import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 import { normalizeCityName, resolveSoftEvent, softById } from './goals';
+import { stopSpot, TRANSIT, LINE_COLORS, MAX_LINES, MAX_LINE_STOPS, type BusLine } from './transit';
 export type Edit =
  | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
  | { t: 'erase'; id: number } | { t: 'tree'; p: Point } | { t: 'service'; kind: ServiceKind; p: Point }
  | { t: 'undo'; rec: UndoRecord }
+ // Bus (#57): a stop on a roadside tile; a line created (id 0) or replaced by id; a line removed.
+ | { t: 'stop'; p: Point } | { t: 'line'; line: BusLine } | { t: 'unline'; id: number }
  | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number } | { t: 'tutorial'; step: number } | { t: 'day'; day: number }
  | { t: 'rename'; name: string } | { t: 'event'; choice: string }
  // Test hook (like 'day'): queue a city event as if a month end had drawn it.
@@ -25,10 +28,12 @@ export type UndoRecord = {
  label: string; cells: number[]; spent: number; keep: number[];
  before: { roads: number[]; zones: number[]; buildings: Building[] };
  after: { roads: number[]; zones: number[]; ids: number[] };
+ // Line edits (#57) touch no cells: they keep the whole line list before and after instead.
+ lines?: { before: BusLine[]; after: BusLine[]; next: number };
 };
-export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service']);
+export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline']);
 export const UNDO_DEPTH = 30;
-const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施' };
+const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施', stop: '建公交站', line: '规划公交线', unline: '删除公交线' };
 function touchedCells(city: City, e: Edit): number[] {
  const n = city.size, out: number[] = [], box = (x0: number, y0: number, x1: number, y1: number) => {
   for (let y = Math.max(0, y0); y <= Math.min(n-1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(n-1, x1); x++) out.push(y*n+x);
@@ -39,6 +44,7 @@ function touchedCells(city: City, e: Edit): number[] {
   case 'erase': { const b = city.buildings.get(e.id); if (b) box(b.x, b.y, b.x+b.w-1, b.y+b.d-1); break; }
   case 'tree': box(e.p.x, e.p.y, e.p.x, e.p.y); break;
   case 'service': box(e.p.x, e.p.y, e.p.x+1, e.p.y+1); break;
+  case 'stop': box(e.p.x, e.p.y, e.p.x, e.p.y); break;
  }
  return out;
 }
@@ -50,17 +56,26 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
  for (const id of idsOn(city, [...set])) { const b = city.buildings.get(id)!; for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) set.add(y*n+x); }
  const cells = [...set];
  return { label: UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
-  buildings: [...idsOn(city, cells)].map(id => ({ ...city.buildings.get(id)! })) };
+  buildings: [...idsOn(city, cells)].map(id => ({ ...city.buildings.get(id)! })),
+  lines: e.t==='line' || e.t==='unline' ? { before: copyLines(sim.lines), next: sim.nextLine } : undefined };
 }
+const copyLines = (l: BusLine[]) => l.map(x => ({ ...x, stops: [...x.stops] }));
+const sameLines = (a: BusLine[], b: BusLine[]) => JSON.stringify(a)===JSON.stringify(b);
 export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnType<typeof beginUndo>>): UndoRecord {
  const ids = idsOn(city, pre.cells);
  // Buildings that were there before and are still there were not touched by the edit; leave them alone on undo.
  const keep = pre.buildings.filter(b => ids.has(b.id)).map(b => b.id);
  return { label: pre.label, cells: pre.cells, keep, spent: Math.max(0, pre.money - sim.money),
   before: { roads: pre.roads, zones: pre.zones, buildings: pre.buildings.filter(b => !keep.includes(b.id)) },
-  after: { roads: pre.cells.map(i => city.roads[i]), zones: pre.cells.map(i => city.zones[i]), ids: [...ids].filter(id => !keep.includes(id)) } };
+  after: { roads: pre.cells.map(i => city.roads[i]), zones: pre.cells.map(i => city.zones[i]), ids: [...ids].filter(id => !keep.includes(id)) },
+  lines: pre.lines ? { before: pre.lines.before, after: copyLines(sim.lines), next: pre.lines.next } : undefined };
 }
 function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
+ if (u.lines) {
+  if (!sameLines(sim.lines, u.lines.after)) return fail(`无法撤销${u.label}：公交线路之后又改过了。`);
+  sim.lines = copyLines(u.lines.before); sim.nextLine = u.lines.next;
+  return { ok: true, sound: 'demolish', msg: `已撤销${u.label}。` };
+ }
  for (let k = 0; k < u.cells.length; k++) {
   const i = u.cells[k];
   if (city.roads[i] !== u.after.roads[k] || city.zones[i] !== u.after.zones[k]) return fail(`无法撤销${u.label}：那片地之后又有了变化。`);
@@ -133,6 +148,33 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
    if (!city.place(e.kind, e.p.x, e.p.y, SERVICE_COLOR[e.kind])) return { ok: false };
    for (let y = e.p.y; y < e.p.y+2; y++) for (let x = e.p.x; x < e.p.x+2; x++) city.zones[y*n+x] = 0;
    sim.money -= info.cost; return { ok: true, sound: 'build', msg: `${info.label}建好了。${info.desc}。月维护 ${yuan(info.upkeep)}。` };
+  }
+  case 'stop': {
+   const s = stopSpot(city, e.p);
+   if (!isUnlocked(sim.milestone, 'bus')) return fail(`公交站在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人时解锁。`);
+   if (!s.free) return fail('这里放不下公交站：需要一格空地。');
+   if (!s.road) return fail('公交站要紧挨着道路。');
+   if (sim.money < TRANSIT.stopCost) return fail(`资金不够：需要 ${yuan(TRANSIT.stopCost)}。`);
+   if (!city.place('stop', e.p.x, e.p.y, 2)) return { ok: false };
+   city.zones[e.p.y*n+e.p.x] = 0; sim.money -= TRANSIT.stopCost;
+   return { ok: true, sound: 'build', msg: `公交站建好了。切到「线路」把两个以上的站连成一条线。月维护 ${yuan(TRANSIT.stopUpkeep)}。` };
+  }
+  case 'line': {
+   if (!isUnlocked(sim.milestone, 'bus')) return fail(`公交线路在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人时解锁。`);
+   const stops = e.line.stops.filter((id, k, a) => a.indexOf(id)===k && city.buildings.get(id)?.kind==='stop').slice(0, MAX_LINE_STOPS);
+   if (stops.length < 2) return fail('一条线路至少要连两个公交站。');
+   const at = sim.lines.findIndex(l => l.id===e.line.id);
+   if (e.line.id && at < 0) return fail('这条线路已经不在了。');
+   if (at < 0 && sim.lines.length >= MAX_LINES) return fail(`最多 ${MAX_LINES} 条公交线路。`);
+   const id = at >= 0 ? e.line.id : sim.nextLine, name = (e.line.name || '').trim().slice(0, 12) || `${id} 路`;
+   const line: BusLine = { id, name, color: LINE_COLORS.includes(e.line.color) ? e.line.color : LINE_COLORS[(id-1)%LINE_COLORS.length], stops };
+   if (at >= 0) sim.lines = sim.lines.map((l, k) => k===at ? line : l); else { sim.lines = [...sim.lines, line]; sim.nextLine = id+1; }
+   return { ok: true, sound: 'build', msg: `${line.name}${at >= 0 ? '已更新' : '开通了'}：${stops.length} 个站。` };
+  }
+  case 'unline': {
+   const l = sim.lines.find(x => x.id===e.id); if (!l) return fail('这条线路已经不在了。');
+   sim.lines = sim.lines.filter(x => x.id!==e.id);
+   return { ok: true, sound: 'demolish', msg: `${l.name}停运了。站点还在，可以连成新的线路。` };
   }
   case 'undo': return applyUndo(city, sim, e.rec);
   case 'taxes': sim.taxes = { ...e.taxes }; return { ok: true };

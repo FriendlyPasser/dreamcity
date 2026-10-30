@@ -4,7 +4,7 @@ import { hostname } from 'node:os';
 import { cpus, totalmem, arch } from 'node:os';
 import { measureSim, measurePaths, measureTextureKeys, measureCacheChurn, loadScenario, type ScenarioName } from '../src/perf.ts';
 
-const names: ScenarioName[] = ['demo', 'stress', 'mixed'];
+const names: ScenarioName[] = ['demo', 'stress', 'mixed', 'bus'];
 const cpu = cpus()[0]?.model?.trim() ?? 'unknown';
 const mem = (totalmem() / 1e9).toFixed(1);
 const when = new Date().toISOString();

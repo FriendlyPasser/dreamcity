@@ -5,7 +5,9 @@ import { iso, type City } from './core';
 import { findPath, type Traffic, type Trip } from './traffic';
 import { roadSpec } from './roads';
 import { INK, faces } from './art';
-type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; van?: boolean };
+import type { TransitPlan } from './transit';
+// bus (#57): the line it runs and the path indices of its stops; it pauses at each and turns round at the ends.
+type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; van?: boolean; bus?: { line: number; stops: number[]; key: string } };
 const CAR_COLORS = [0xf5b3c1, 0xa3dabd, 0xb2c4f4, 0xf7d68a, 0xcdbbf2, 0xfdfaf2, 0xdf8a86];
 // Lane slot id: tile, travel direction, and which half of the tile.
 function slot(path: number[], pos: number, n: number) {
@@ -13,7 +15,8 @@ function slot(path: number[], pos: number, n: number) {
  return a*8+dir*2+(pos-k < .5 ? 0 : 1);
 }
 const SHIRTS = [0xdf8a86, 0x8496c4, 0x76b094, 0xeabf6c, 0xa894cc];
-export const MAX_CARS = 260, MAX_VANS = 24, PEOPLE_PER_VAN = 6;
+export const MAX_CARS = 260, MAX_VANS = 24, PEOPLE_PER_VAN = 6, MAX_BUSES_PER_LINE = 6, BUS_DWELL = 1.2;
+const lineKey = (path: number[]) => `${path.length}:${path[0]}:${path[path.length-1]}`;
 export class Vehicles {
  private movers: Mover[] = [];
  private source: Traffic | null = null;
@@ -45,11 +48,15 @@ export class Vehicles {
   return trips[lo];
  }
  get vans() { return this.movers.filter(m => m.van).length; }
+ get buses() { return this.movers.filter(m => m.bus).length; }
  // dt in seconds; pace 0 pauses everything. moves: the day's gate ↔ home trips (Analysis.moves).
- update(city: City, traffic: Traffic | null, dt: number, pace: number, moves: Trip[] = []) {
+ update(city: City, traffic: Traffic | null, dt: number, pace: number, moves: Trip[] = [], transit?: TransitPlan) {
   if (traffic !== this.source) {
    this.source = traffic; this.cumulative = []; this.paths.clear();
    let s = 0; for (const t of traffic?.trips ?? []) this.cumulative.push(s += t.n);
+   // Buses of a line that was removed or re-routed leave; the new route gets fresh ones.
+   if (transit) { const live = new Map(transit.lines.filter(l => l.ok).map(l => [l.id, lineKey(l.path)]));
+    this.movers = this.movers.filter(m => !m.bus || live.get(m.bus.line) === m.bus.key); }
   }
   const n = city.size;
   if (pace > 0 && traffic && traffic.trips.length) {
@@ -76,6 +83,14 @@ export class Vehicles {
     }
    }
   }
+  // Buses (#57): as many as the line runs (capped), spread out — one leaves per line per frame, alternating directions.
+  if (pace > 0 && transit) for (const l of transit.lines) {
+   if (!l.ok || l.path.length < 2) continue;
+   const mine = this.movers.filter(m => m.bus?.line === l.id);
+   if (mine.length >= Math.min(MAX_BUSES_PER_LINE, l.buses) || mine.some(m => m.pos < 3)) continue;
+   const back = mine.length%2===1, path = back ? [...l.path].reverse() : l.path, last = l.path.length-1;
+   this.movers.push({ path, pos: 0, walker: false, wait: BUS_DWELL, speed: 1.3, color: l.color, bus: { line: l.id, stops: l.at.map(a => back ? last-a : a).sort((p, q) => p-q), key: lineKey(l.path) } });
+  }
   // Advance: congested tiles slow cars sharply; walkers barely notice.
   // Cars queue: each tile has two half-tile slots per direction, and a car waits while the slot ahead is taken.
   // A car stuck for a few seconds squeezes through, so crossings can never deadlock.
@@ -86,6 +101,13 @@ export class Vehicles {
    const r = roadSpec(city.roads[here]), load = traffic ? traffic.flow[here]/r.capacity : 0;
    const next = m.pos+dt*pace*m.speed/(m.walker ? 1 : r.time*(1+load*load*2.5));
    if (m.walker) { m.pos = next; return m.pos < m.path.length-1; }
+   if (m.bus) {
+    if (m.wait > 0) { m.wait -= dt*pace; return true; }
+    const stop = m.bus.stops.find(i => i > m.pos && i <= next);
+    if (stop !== undefined && stop < m.path.length-1) { m.pos = stop; m.wait = BUS_DWELL; return true; }
+    if (next >= m.path.length-1) { const L = m.path.length-1; m.path = [...m.path].reverse(); m.bus.stops = m.bus.stops.map(i => L-i).sort((p, q) => p-q); m.pos = 0; m.wait = BUS_DWELL; return true; }
+    m.pos = next; return true;
+   }
    const from = slot(m.path, m.pos, n);
    if (next >= m.path.length-1) { this.taken.delete(from); return false; }
    const to = slot(m.path, next, n);
@@ -106,7 +128,7 @@ export class Vehicles {
    return { m, x, y, alongX: dx!==0 };
   }).sort((p, q) => p.x+p.y-(q.x+q.y));
   this.walkers = [];
-  for (const p of placed) p.m.walker ? this.walkers.push({ x: p.x, y: p.y, color: p.m.color, walked: p.m.pos }) : p.m.van ? van(g, p.x, p.y, p.alongX, p.m.color) : car(g, p.x, p.y, p.alongX, p.m.color);
+  for (const p of placed) p.m.walker ? this.walkers.push({ x: p.x, y: p.y, color: p.m.color, walked: p.m.pos }) : p.m.bus ? bus(g, p.x, p.y, p.alongX, p.m.color) : p.m.van ? van(g, p.x, p.y, p.alongX, p.m.color) : car(g, p.x, p.y, p.alongX, p.m.color);
  }
 }
 type Faces = ReturnType<typeof faces>;
@@ -122,6 +144,14 @@ function van(g: Graphics, cx: number, cy: number, alongX: boolean, color: number
  const s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 12, 5).fill({ color: 0x7a6258, alpha: .18 });
  box(cx-hx, cy-hy, cx+hx, cy+hy, 1, 5, faces(color));
  box(cx-hx*.95, cy-hy*.95, cx+(alongX ? hx*.35 : hx*.95), cy+(alongX ? hy*.95 : hy*.35), 5, 13, faces(0xfdfaf2));
+}
+// A bus (#57): a long body in its line's colour with a band of windows and a white roof.
+function bus(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {
+ const box = boxer(g), hx = alongX ? .42 : .14, hy = alongX ? .14 : .42;
+ const s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 16, 6).fill({ color: 0x7a6258, alpha: .2 });
+ box(cx-hx, cy-hy, cx+hx, cy+hy, 1, 6, faces(color));
+ box(cx-hx, cy-hy, cx+hx, cy+hy, 6, 11, { top: 0xfdfaf2, left: 0xcfe3f7, right: 0xb4c8ee });
+ box(cx-hx*.96, cy-hy*.96, cx+hx*.96, cy+hy*.96, 11, 12.5, faces(0xfdfaf2));
 }
 function car(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {
  const hx = alongX ? .22 : .12, hy = alongX ? .12 : .22, f = faces(color), box = boxer(g);

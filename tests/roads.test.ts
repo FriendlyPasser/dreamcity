@@ -32,7 +32,7 @@ test('road levels: an old (version 6) save loads as all 街道 and keeps running
  const g = readSave(old), { city } = loadCity(g, 0);
  assert.ok(city.roads.every(v => v === 0 || v === 1), 'only 街道');
  assert.deepEqual(fingerprint(city, g.sim, 40), fingerprint(c, s, 40));
- assert.equal(SAVE_VERSION, 7);
+ assert.ok(SAVE_VERSION >= 7);
 });
 test('road levels: capacity, free-flow speed, cost and upkeep per level', () => {
  const [lane, street, avenue] = [ROAD_LEVELS[2], ROAD_LEVELS[1], ROAD_LEVELS[3]];

@@ -12,13 +12,15 @@
 //  6  Food chain (#53): sim.food (the day's chain), sim.trade (month-to-date), ledger.imports / exports, demand.farm / mill,
 //     and food / fed / imports / exports on month points. Older months record no food and no trade (fed 1): nothing invented.
 //  7  Road levels (#57): city.roads holds 0..3 (1 街道, 2 小路, 3 大道). Older roads are all 1, i.e. 街道: nothing changes.
+//  8  Buses (#57): 'stop' buildings, sim.lines / nextLine / riders, ledger.fares / transit. Older saves have no lines.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
 import { upgradeState, HISTORY_MONTHS, type SimState, type MonthPoint } from './sim';
 import { MILESTONES } from './progress';
+import { MAX_LINES, MAX_LINE_STOPS } from './transit';
 import { connectToEdge } from './traffic';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 7;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 8;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -63,6 +65,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   } : raw.sim }),
  // Road levels (#57): roads were 0/1 and 1 is now 街道, so the map data carries over unchanged.
  6: raw => ({ ...raw, version: 7 }),
+ 7: raw => ({ ...raw, version: 8 }),
 };
 export function migrate(raw: unknown): Raw {
  let v = versionOf(raw), cur = raw as Raw;
@@ -125,6 +128,7 @@ const MONTH_KEYS: (keyof MonthPoint)[] = ['day', 'pop', 'jobs', 'employed', 'job
 function checkSim(raw: unknown): SimState {
  if (!isObj(raw)) return corrupt('模拟状态缺失');
  for (const k of ['taxes', 'ledger', 'demand', 'food', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
+ if (raw.lines !== undefined && (!Array.isArray(raw.lines) || !raw.lines.every(isObj) || raw.lines.length > MAX_LINES)) corrupt('模拟状态 lines 无效');
  const s = upgradeState(structuredClone(raw) as Partial<SimState>), bad = (what: string) => corrupt(`模拟状态 ${what} 无效`);
  if (!int(s.day, 0, 1e9)) bad('day');
  for (const k of ['money', 'pop', 'jobs', 'lastIncome', 'lastUpkeep', 'commute', 'happiness', 'budget'] as const) if (!fin(s[k])) bad(k);
@@ -133,7 +137,7 @@ function checkSim(raw: unknown): SimState {
  if (s.happiness < 0 || s.happiness > 1) bad('happiness');
  if (s.budget <= 0 || s.budget > 3) bad('budget');
  for (const k of ['r', 'c', 'i'] as const) { if (!fin(s.taxes[k]) || s.taxes[k] < 0 || s.taxes[k] > 100) bad(`taxes.${k}`); if (!fin(s.demand[k])) bad(`demand.${k}`); }
- for (const k of ['tax', 'roads', 'services', 'trees', 'imports', 'exports'] as const) if (!fin(s.ledger[k])) bad(`ledger.${k}`);
+ for (const k of ['tax', 'roads', 'services', 'trees', 'imports', 'exports', 'fares', 'transit'] as const) if (!fin(s.ledger[k])) bad(`ledger.${k}`);
  for (const k of ['farm', 'mill'] as const) if (!fin(s.demand[k])) bad(`demand.${k}`);
  for (const k of ['need', 'crops', 'mill', 'retail', 'local', 'cropsIn', 'imported', 'exported', 'cropsOut', 'sold'] as const) if (!fin(s.food[k]) || s.food[k] < 0) bad(`food.${k}`);
  if (!fin(s.food.fed) || s.food.fed < 0 || s.food.fed > 1) bad('food.fed');
@@ -157,6 +161,17 @@ function checkSim(raw: unknown): SimState {
  if (!fin(s.moodBoost) || s.moodBoost < 0 || s.moodBoost > 1) bad('moodBoost');
  if (!int(s.migrants, 0, 1e9)) bad('migrants');
  if (!int(s.movedIn, 0, 1e9)) bad('movedIn');
+ if (!int(s.riders, 0, 1e9)) bad('riders');
+ const ids = new Set<number>();
+ s.lines = s.lines.map(l => {
+  if (!int(l.id, 1, 1e6) || ids.has(l.id)) bad('lines.id'); ids.add(l.id);
+  if (typeof l.name !== 'string' || l.name.length > 24) bad('lines.name');
+  if (!int(l.color, 0, 0xffffff)) bad('lines.color');
+  if (!Array.isArray(l.stops) || l.stops.length > MAX_LINE_STOPS || !l.stops.every(id => int(id, 1, 2**31-1))) bad('lines.stops');
+  return { id: l.id, name: l.name, color: l.color, stops: [...l.stops] };
+ });
+ // Like nextId: derived, so repaired rather than rejected.
+ if (!int(s.nextLine, 1, 1e6) || [...ids].some(id => id >= s.nextLine)) s.nextLine = Math.max(0, ...ids)+1;
  return s;
 }
 // Migrate and check a raw save. Throws SaveContentError ('version' for a newer game, 'corrupt' otherwise); never returns
