@@ -1,6 +1,6 @@
 // Pure helpers for M6 batch-2 UI: cost tags, building cards, erase/zone plans. No DOM.
 import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
-import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, type SimState, type Analysis } from './sim';
+import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, buildingEntry, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 import { clampCell, rect, roadPlan, serviceSpot } from './edits';
@@ -23,6 +23,17 @@ export function clearPlan(city: City, a: Point, b: Point): ClearPlan {
   if (city.zones[i]) zones++;
  }
  return { buildings, roads, zones, total: buildings+roads+zones };
+}
+
+// Would clearing this box remove every road on the map edge (#53)? Then nobody could move in any more: ask first.
+export function clearCutsOutside(city: City, a: Point, b: Point) {
+ const r = rect(clampCell(city, a), clampCell(city, b)), n = city.size; let inside = 0;
+ for (let i = 0; i < n; i++) for (const [x, y] of [[i, 0], [i, n-1], [0, i], [n-1, i]]) {
+  if (!city.roads[y*n+x]) continue;
+  if (x < r.x0 || x > r.x1 || y < r.y0 || y > r.y1) return false;
+  inside++;
+ }
+ return inside > 0;
 }
 
 export function zonePlan(city: City, a: Point, b: Point, z: Zone): ZonePlan {
@@ -106,6 +117,10 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   if (coverage.utility <= 0) reasons.push('没有水电：需要临街并建好水电站，否则入住率上不去，附近同区空地也不会生长');
   else if (coverage.utility < 1) reasons.push(`水电供给不足（只够 ${pct(coverage.utility)}）：再建一座水电站`);
   if (housesPeople(z)) {
+   // #53: residents only arrive from outside, over a road that reaches the map edge.
+   const cut = analysis ? buildingEntry(analysis.entry, n, b) < 0 : false;
+   if (cut) reasons.push('不通城外：这片路网没有通往地图边缘的道路，没人能搬进来');
+   else if (analysis && occ < .9 && sim.migrants <= 0) reasons.push('暂无新居民迁入：住宅需求不足（缺岗位、税率或满意度），城外的人不来');
    if (coverage.police < .2 && coverage.fire < .2) reasons.push('治安与消防覆盖不足');
    else { if (coverage.police < .2) reasons.push('缺少派出所覆盖'); if (coverage.fire < .2) reasons.push('缺少消防站覆盖'); }
    if (coverage.school < .2 && coverage.clinic < .2) reasons.push('教育与医疗覆盖不足');
@@ -136,7 +151,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
    if (z!==3 && pollution > .4) reasons.push(z===8 ? '污染影响收成' : '污染偏高，科技企业不愿入驻');
    if (sim.taxes.i > BASE_TAX+3) reasons.push(`工业税率偏高（${sim.taxes.i}%）`);
   }
-  if (occ < .35 && !reasons.length) reasons.push(housesPeople(z) ? '暂时空置：再等等，或改善周边服务与需求' : '暂时空置：再等等，或提高周边地价');
+  if (occ < .35 && !reasons.length) reasons.push(housesPeople(z) ? '正在入住：新居民从城外陆续搬来' : '暂时空置：再等等，或提高周边地价');
  }
  const u = uses(b);
  return {
@@ -202,7 +217,8 @@ export { ROAD_COST, TREE_COST, yuan, pct };
 export type ProblemKind = 'noUtility' | 'abandoned';
 export type Problem = { kind: ProblemKind; id: number; x: number; y: number; w: number; d: number; label: string };
 
-/** Zoned buildings missing utilities, or nearly empty (abandoned-looking). Prefer「没有水电」over「已废弃」. */
+/** Zoned buildings missing utilities, or nearly empty (abandoned-looking). Prefer「没有水电」over「已废弃」. A nearly empty home
+ * that is still filling (it reaches a city gate and its mood would fill it, #53) is moving in, not abandoned. */
 export function collectProblems(city: City, analysis: Analysis | null): Problem[] {
  const out: Problem[] = [];
  if (!analysis) return out;
@@ -213,7 +229,7 @@ export function collectProblems(city: City, analysis: Analysis | null): Problem[
   const o = b.occ ?? 1;
   if (analysis.coverage.utility[idx] <= 0)
    out.push({ kind: 'noUtility', id: b.id, x: b.x, y: b.y, w: b.w, d: b.d, label: specs[b.kind].label });
-  else if (o < .25)
+  else if (o < .25 && !(housesPeople(z) && buildingEntry(analysis.entry, city.size, b) >= 0 && .15+analysis.happiness[idx]*1.15 >= .25))
    out.push({ kind: 'abandoned', id: b.id, x: b.x, y: b.y, w: b.w, d: b.d, label: specs[b.kind].label });
  }
  return out;

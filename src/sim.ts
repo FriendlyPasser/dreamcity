@@ -1,5 +1,5 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
-import { computeTraffic, roadAccess, type Traffic, type HomeJobs } from './traffic';
+import { computeTraffic, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type HomeJobs, type Trip } from './traffic';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
 import { claimReadyGoals, maybeQueueSoftEvent, type GoalDef } from './goals';
 import { City, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, WORKER_SHARE, type Building, type Kind, type Zone, type ServiceKind } from './core';
@@ -21,6 +21,8 @@ export type SimState = {
  cityName: string; goalsDone: string[]; facade: number; pendingEvent: string | null; eventDay: number;
  // moodBoost: happiness added by city events, fading day by day (see goals.ts).
  moodBoost: number;
+ // migrants: today's room for newcomers from outside (#53); movedIn: how many of them actually moved in today.
+ migrants: number; movedIn: number;
 };
 // A month-end record. jobs is job supply (census); employed / jobless / stranded come from the same commute analysis as the
 // HUD (#26): stranded = jobless with no road or no route to any job.
@@ -53,7 +55,7 @@ export function utilitySupply(city: City, budget = 1) {
 export const newState = (seed = 1): SimState => ({
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
  taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, tutorial: -1, history: [], historyFrom: 0,
- cityName: '未命名街区', goalsDone: [], facade: 0, pendingEvent: null, eventDay: 0, moodBoost: 0,
+ cityName: '未命名街区', goalsDone: [], facade: 0, pendingEvent: null, eventDay: 0, moodBoost: 0, migrants: 0, movedIn: 0,
 });
 // Older saves predate taxes, budget and the ledger (M2) and milestones (M4); they keep the milestones their population already earned.
 // A state without history starts recording on its current day (see MonthPoint).
@@ -197,9 +199,13 @@ export function effectiveCoverage(city: City, kind: ServiceKind, budget: number,
  if (c && c.load.share < 1) for (let i = 0; i < cov.length; i++) { const g = c.label[i]; if (g >= 0) cov[i] *= c.groups[g].share; }
  return { cov, load: c?.load };
 }
-export type Analysis = { serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
+// entry (#53): per tile, road steps from the nearest city gate to the tile's access road; -1 when that road network does not
+// reach the map edge (or no road is in reach). gates: road tiles on the map edge. moves: today's newcomers (gate → home) and
+// leavers (home → gate), for the moving vans only; empty unless the analysis came from a step.
+export type Analysis = { entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
 export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newState()): Analysis {
- const n = city.size, N = n*n, dist = roadDistance(city), reach = Math.sqrt(s.budget);
+ const n = city.size, N = n*n, dist = roadDistance(city), access = roadAccess(city, ROAD_REACH), routes = gateRoutes(city), entry = new Int32Array(N);
+ for (let i = 0; i < N; i++) entry[i] = access[i] >= 0 ? routes.dist[access[i]] : -1;
  const load: Partial<Record<ServiceKind, ServiceLoad>> = {};
  const coverage = Object.fromEntries(SERVICE_KINDS.filter(k => k!=='utility').map(k => { const e = effectiveCoverage(city, k, s.budget, dist); if (e.load) load[k] = e.load; return [k, e.cov]; })) as Record<ServiceKind, Float32Array>;
  // Utilities: any lot within reach of a street is connected; the share of demand the plants can meet is its supply.
@@ -233,13 +239,13 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newStat
   happy[i] = clamp(h*(.4+.6*c.utility[i]), 0, 1);
  }
  // Long commutes and joblessness sour a home's mood, in proportion to the workers they affect.
- const traffic = computeTraffic(city, roadAccess(city, ROAD_REACH), b => uses(b).r*occ(b)), anyJobs = [...city.buildings.values()].some(b => offersJobs(ZONE_OF[b.kind]));
+ const traffic = computeTraffic(city, access, b => uses(b).r*occ(b)), anyJobs = [...city.buildings.values()].some(b => offersJobs(ZONE_OF[b.kind]));
  for (const b of city.buildings.values()) {
   if (!housesPeople(ZONE_OF[b.kind])) continue;
   const pen = homePenalty(traffic.employment.homes.get(b.id), anyJobs);
   if (pen) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) happy[y*n+x] = clamp(happy[y*n+x]-pen, 0, 1);
  }
- return { serviceLoad: load, traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness: happy };
+ return { entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness: happy };
 }
 // Up to 20 minutes is fine; beyond that every minute costs a little mood. No reachable job at all costs more.
 export const commutePenalty = (minutes: number, anyJobs: boolean) => !isFinite(minutes) ? (anyJobs ? .15 : 0) : clamp((minutes-20)*.012, 0, .3);
@@ -259,12 +265,16 @@ const FOOTPRINTS = [[2,2],[2,1],[1,2],[1,1]] as const;
 // ROAD_REACH of a street and has water & power; nothing grows while the plants are at capacity; a zone grows only while its
 // demand is above GROW_MIN_DEMAND.
 export const GROW_MIN_DEMAND = .05;
-export type LotBlock = 'road' | 'utility' | 'plantFull' | 'demand';
-export const lotOpen = (city: City, a: Pick<Analysis, 'dist' | 'coverage'>, i: number) => !!city.zones[i] && !city.cells[i] && !city.roads[i] && a.dist[i]<=ROAD_REACH && a.coverage.utility[i]>0;
+// Homes also need a road network that reaches the map edge (#53): nobody can move in otherwise. Shops and industry do not
+// (their staff are residents), though a cut-off network has nobody to staff them.
+export type LotBlock = 'road' | 'outside' | 'utility' | 'plantFull' | 'demand';
+const reachable = (city: City, a: Pick<Analysis, 'entry'>, i: number) => a.entry[i] >= 0 || !housesPeople(city.zones[i] as Zone);
+export const lotOpen = (city: City, a: Pick<Analysis, 'dist' | 'coverage' | 'entry'>, i: number) => !!city.zones[i] && !city.cells[i] && !city.roads[i] && a.dist[i]<=ROAD_REACH && reachable(city, a, i) && a.coverage.utility[i]>0;
 export const plantsFull = (a: Pick<Analysis, 'utility'>) => !(a.utility.demand < a.utility.capacity);
 /** Why an empty zoned tile is not growing, in the order the rules apply; null when it can grow (it is waiting its turn). */
-export function lotBlock(city: City, a: Pick<Analysis, 'dist' | 'coverage' | 'utility'>, s: Pick<SimState, 'demand'>, i: number): LotBlock | null {
+export function lotBlock(city: City, a: Pick<Analysis, 'dist' | 'coverage' | 'utility' | 'entry'>, s: Pick<SimState, 'demand'>, i: number): LotBlock | null {
  if (a.dist[i] > ROAD_REACH) return 'road';
+ if (!reachable(city, a, i)) return 'outside';
  if (a.coverage.utility[i] <= 0) return 'utility';
  if (plantsFull(a)) return 'plantFull';
  if (demandOf(s.demand, city.zones[i] as Zone) <= GROW_MIN_DEMAND) return 'demand';
@@ -272,7 +282,7 @@ export function lotBlock(city: City, a: Pick<Analysis, 'dist' | 'coverage' | 'ut
 }
 function lotFits(city: City, a: Analysis, z: Zone, x: number, y: number, w: number, d: number) {
  if (!city.canPlace(x, y, w, d)) return false;
- for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) { const k = j*city.size+i; if (city.zones[k]!==z || a.dist[k]>ROAD_REACH || a.coverage.utility[k]<=0) return false; }
+ for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) { const k = j*city.size+i; if (city.zones[k]!==z || a.dist[k]>ROAD_REACH || a.coverage.utility[k]<=0 || !reachable(city, a, k)) return false; }
  return true;
 }
 // Where occupancy settles: residents follow mood; shops and workshops follow land value and taxes; mixed-use the weaker of both. No utilities caps everything;
@@ -294,6 +304,32 @@ export const FARM_CLEAN = { radius: 5, amount: .15 };
 // Average pollution over a building's footprint at or above this marks the lot as polluted.
 export const POLLUTED_LOT = .2;
 const footprintPollution = (p: Float32Array, n: number, b: Lot) => { let t = 0; for (let j = b.y; j < b.y+b.d; j++) for (let i = b.x; i < b.x+b.w; i++) t += p[j*n+i]; return t/(b.w*b.d); };
+// Newcomers per day (#53): residential demand draws them, a happy city draws more, and each gate lane lets at most gateFlow
+// through. slack: a trickle still comes while demand is a little below zero. Without it a city of homes and workshops only
+// locks up: too few workers keeps industry from growing, too few jobs keeps residential demand at zero, and nobody comes.
+export const MIGRATION = { perDemand: 40, gateFlow: 60, slack: .15 };
+export const migrantRoom = (s: Pick<SimState, 'demand' | 'happiness'>, gates: number) =>
+ Math.round(Math.min(gates*MIGRATION.gateFlow, Math.max(0, s.demand.r+MIGRATION.slack)*MIGRATION.perDemand*(.5+s.happiness)));
+// A building's distance to the nearest gate: the best of its footprint tiles; -1 when none reaches one.
+export function buildingEntry(entry: Int32Array, n: number, b: Lot) {
+ let e = -1;
+ for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) { const v = entry[y*n+x]; if (v >= 0 && (e < 0 || v < e)) e = v; }
+ return e;
+}
+// Moving vans for the renderer: the busiest MAX_VANS homes' arrivals (gate → home) and departures (home → gate). Not saved.
+const MAX_VANS = 40;
+function movingVans(city: City, a: Analysis, came: Map<number, number>, gone: Map<number, number>): Trip[] {
+ if (!came.size && !gone.size) return [];
+ const n = city.size, access = roadAccess(city, ROAD_REACH), gateDist = new Int32Array(n*n).fill(-1);
+ for (let i = 0; i < n*n; i++) if (city.roads[i]) gateDist[i] = a.entry[i];
+ const out: Trip[] = [], top = (m: Map<number, number>) => [...m].sort((p, q) => q[1]-p[1] || p[0]-q[0]).slice(0, MAX_VANS/2);
+ for (const [list, inbound] of [[top(came), true], [top(gone), false]] as const) for (const [id, k] of list) {
+  const b = city.buildings.get(id); if (!b || k < .5) continue;
+  const home = buildingAccess(city, b, access), gate = home >= 0 ? gateOf(city, gateDist, home) : -1;
+  if (gate >= 0 && gate !== home) out.push(inbound ? { from: gate, to: home, n: Math.round(k) || 1 } : { from: home, to: gate, n: Math.round(k) || 1 });
+ }
+ return out;
+}
 export type StepResult = { grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; goals: GoalDef[]; softEvent: string | null; analysis: Analysis };
 // One simulated day.
 export function step(city: City, s: SimState): StepResult {
@@ -318,18 +354,35 @@ export function step(city: City, s: SimState): StepResult {
     const floors = z===1 ? 1+Math.floor(rand(s)*2) : z===5 ? Math.min(2+Math.floor(rand(s)*2), floorCap(s.milestone)) : z===6 ? 2 : z===7 ? 1+Math.floor(rand(s)*2) : 1;
     const b = garden ? city.place('tree', x, y, rand(s) < .4 ? 1 : 3, Math.floor(rand(s)*3))
      : city.place(GROW_KIND[z], x, y, Math.floor(rand(s)*5), Math.floor(rand(s)*3), { w, d, floors });
-    if (b) { if (!garden) b.occ = .5; res.grown.push(b); }
+    // New homes start empty and fill with newcomers from outside; shops and workshops open half staffed by residents.
+    if (b) { if (!garden) b.occ = housesPeople(z) ? 0 : .5; res.grown.push(b); }
     break;
    }
   }
  }
  // Occupancy drifts toward its target; long-empty buildings are abandoned and their lot frees up.
  // A home or shop abandoned on polluted land is reclaimed by nature: every tile of its footprint turns into a tree.
+ // Homes only fill with newcomers (#53): today's migrants go to homes on a network that reaches a gate, nearest gate first;
+ // a home that is cut off, or still waiting its turn, keeps its residents. Leaving needs no room.
  const list = [...city.buildings.values()].filter(b => ZONE_OF[b.kind]>0);
+ const targets = new Map(list.map(b => [b.id, targetOcc(b, a, s)])), want: { b: Building; e: number; room: number }[] = [];
+ s.migrants = migrantRoom(s, a.gates);
+ const gone = new Map<number, number>();
  for (const b of list) {
-  const target = targetOcc(b, a, s), o = occ(b);
-  b.occ = Math.abs(target-o) < .02 ? target : o+Math.sign(target-o)*.02;
-  if (b.occ < .2 && rand(s) < .01) {
+  const target = targets.get(b.id)!, o = occ(b), next = Math.abs(target-o) < .02 ? target : o+Math.sign(target-o)*.02;
+  if (housesPeople(ZONE_OF[b.kind]) && next > o) { const e = buildingEntry(a.entry, n, b); if (e >= 0) want.push({ b, e, room: (next-o)*uses(b).r }); continue; }
+  if (housesPeople(ZONE_OF[b.kind]) && next < o) gone.set(b.id, (o-next)*uses(b).r);
+  b.occ = next;
+ }
+ want.sort((p, q) => p.e-q.e || p.b.id-q.b.id);
+ let room = s.migrants; const came = new Map<number, number>();
+ for (const w of want) { if (room <= 0) break; const k = Math.min(room, w.room); room -= k; w.b.occ = occ(w.b)+k/uses(w.b).r; came.set(w.b.id, k); }
+ s.movedIn = Math.round(s.migrants-room);
+ a.moves = movingVans(city, a, came, gone);
+ // Homes waiting for newcomers are not abandoned while anyone is coming at all.
+ const waiting = new Set(s.migrants > 0 ? want.map(w => w.b.id) : []);
+ for (const b of list) {
+  if (occ(b) < .2 && !waiting.has(b.id) && rand(s) < .01) {
    const dirty = (housesPeople(ZONE_OF[b.kind]) || ZONE_OF[b.kind]===2) && footprintPollution(a.pollution, n, b) >= POLLUTED_LOT;
    city.remove(b.id); res.removed.push(b);
    if (dirty) for (let j = b.y; j < b.y+b.d; j++) for (let i = b.x; i < b.x+b.w; i++) {

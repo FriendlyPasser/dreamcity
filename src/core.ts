@@ -127,6 +127,9 @@ export function createDemo(dense=false,size=MAP_SIZE) {
  // Street-side trees fill remaining small pockets.
  for(let y=lo;y<hi;y++)for(let x=lo;x<hi;x++)if(rand()<.32)city.place('tree',x,y,rand()<.35?1:3);
  if(!dense)demoAnnex(city,o,hi);
+ // A two-lane road out of town (#53): east from the annex for the demo, along the top street for the stress city.
+ const out=dense?[4,5]:[67+o,68+o];
+ for(const y of out)for(let x=dense?0:91+o;x<size;x++)if(dense?x<lo||x>=hi:true)city.roads[y*n+x]=1;
  return city;
 }
 // East of the demo district: a strip of shops and a small workshop quarter, partly built and partly zoned, so residents
@@ -141,7 +144,7 @@ function demoAnnex(city:City,o:number,x0:number) {
  }
  for(const b of city.buildings.values())if(ZONE_OF[b.kind]===1)b.occ=.8;
 }
-// A fresh map: a two-lane avenue running from just west of the centre to the east edge, ready for zoning.
+// A fresh map: a two-lane avenue running from just west of the centre to the east edge (the way into town, #53), ready for zoning.
 export const avenueStart=(size:number)=>size/2-34;
 export const emptyRoads=(size:number)=>2*(size-avenueStart(size));
 export function createEmpty(size=MAP_SIZE) {

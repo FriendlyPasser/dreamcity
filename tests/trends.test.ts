@@ -12,9 +12,10 @@ const put = (c: City, ...a: Parameters<City['place']>): Building => { const b = 
 const days = (c: City, s: SimState, n: number) => { for (let i = 0; i < n; i++) step(c, s); };
 const zone = (c: City, z: number, x0: number, y0: number, x1: number, y1: number) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) c.zones[y*N+x] = z; };
 const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) c.roads[y*N+x] = 1; };
-// A street with a plant, homes on one side and shops / industry on the other: grows on its own.
+// A street with a plant, homes on one side and shops / industry on the other: grows on its own. The street runs to the map
+// edge so newcomers can move in (#53).
 function town() {
- const c = new City(N); road(c, 2, 30, 60, 30); put(c, 'utility', 2, 31, 0, 0);
+ const c = new City(N); road(c, 0, 30, 60, 30); put(c, 'utility', 2, 31, 0, 0);
  zone(c, 1, 8, 27, 40, 29); zone(c, 2, 8, 31, 24, 33); zone(c, 3, 26, 31, 40, 33);
  return { c, s: newState(3) };
 }
@@ -47,7 +48,7 @@ test('raising the residential tax shows up in the income trend the next month', 
 
 test('connecting cut-off homes to jobs: stranded workers fall in the next month\'s point and the blocker clears', () => {
  const c = new City(N);
- road(c, 2, 20, 30, 20); put(c, 'utility', 2, 21, 0, 0); zone(c, 1, 6, 17, 28, 19);
+ road(c, 0, 20, 30, 20); put(c, 'utility', 2, 21, 0, 0); zone(c, 1, 6, 17, 28, 19); // reaches the map edge (#53)
  road(c, 40, 20, 60, 20); put(c, 'utility', 40, 21, 0, 0); zone(c, 3, 42, 21, 58, 23); // industry on a separate street
  const s = newState(5); days(c, s, 30*3);
  const before = s.history.at(-1)!;
@@ -113,7 +114,7 @@ test('an old (version 2) save loads with no invented history, and recorded histo
  const back = decodeSaveFile(encodeSaveFile({ city: c2.serialize(), sim: s2, savedAt: 2 }));
  assert.deepEqual(back.sim.history, s2.history); assert.equal(back.sim.historyFrom, 75);
  assert.equal(toStored({ city: c2.serialize(), sim: s2, savedAt: 2 }).version, SAVE_VERSION);
- assert.equal(SAVE_VERSION, 4);
+ assert.equal(SAVE_VERSION, 5);
  // A new city starts recording from day 0.
  assert.equal(newState().historyFrom, 0); assert.equal(historyNote(newState()), '第一个月结束后开始记录');
 });

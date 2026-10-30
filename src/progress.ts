@@ -4,7 +4,7 @@ export type Unlock = ServiceKind | 'tower';
 export const UNLOCK_LABEL: Record<Unlock, string> = { utility: '水电站', police: '派出所', fire: '消防站', school: '小学', clinic: '社区诊所', park: '街心公园', tower: '城市公寓（4 层以上）' };
 export type Milestone = { pop: number; name: string; reward: number; unlocks: Unlock[]; line: string };
 export const MILESTONES: Milestone[] = [
- { pop: 0, name: '空地', reward: 0, unlocks: ['utility', 'park'], line: '一条大道，一片空地。' },
+ { pop: 0, name: '空地', reward: 0, unlocks: ['utility', 'park'], line: '一条从城外接来的大道，一片空地。' },
  { pop: 50, name: '小村', reward: 2000, unlocks: ['police', 'fire'], line: '第一批邻居互相认识了。' },
  { pop: 150, name: '小镇', reward: 4000, unlocks: ['school', 'clinic'], line: '孩子们需要一所学校。' },
  { pop: 400, name: '街区', reward: 6000, unlocks: ['tower'], line: '街道热闹起来，楼可以盖得更高了。' },

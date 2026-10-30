@@ -4,10 +4,10 @@ import { ArtCache, artKey, heightOf, INK, mix } from './art';
 import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, effectiveCoverage, roadDistance, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, UNDOABLE, type Edit, type EditResult } from './edits';
 import { EditLedger, type AckOutcome, type EditAck, type UndoEntry } from './confirm';
-import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
+import { clearCutsOutside, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
 import type { DumpReply, FromHost, ToHost } from './simhost';
 import { store as saveStore, saveErrorText, type CityMeta } from './save';
-import { readSave, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
+import { readSave, loadCity, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
 import { SaveManager, saveBeforeSwitch, migrateLegacy, saveText, cityLine, type Dump, type SaveReport } from './saving';
 import { inspectLot, cycle, centerOn, type Spot } from './blockers';
 import { formatTrends } from './trends';
@@ -126,6 +126,8 @@ function updateHud(){
  const L=sim.ledger;$('#ledger').innerHTML=sim.day<30?'<span>第一个月结束后显示账目</span>':`<span>税收</span><b>+${yuan(L.tax)}</b><span>道路维护</span><b>−${yuan(L.roads)}</b><span>公共设施</span><b>−${yuan(L.services)}</b><span>树木养护</span><b>−${yuan(L.trees)}</b>`;
  hudFrame();
  $('#date').textContent=dateLabel(sim.day);$('#jobs').textContent=`${sim.pop}/${sim.jobs}`;
+ // #53: residents arrive from outside over roads that reach the map edge.
+ $('.city-pop').title=analysis&&!analysis.gates?'没有道路通往地图边缘：城外的人搬不进来':`今日从城外迁入 ${sim.movedIn} 人`;
  {const t=jobsTip(sim.pop,analysis?.traffic.employment);$('#rail-jobs .info-tip').textContent=t;$('#rail-jobs').setAttribute('aria-label',t);}
  const u=analysis?.utility;$('#power').textContent=u?`${kilo(u.demand)}/${kilo(u.capacity)}`:'—';$('#rail-power').classList.toggle('warn',!!u&&u.demand>u.capacity);
  [sim.demand.r,sim.demand.c,sim.demand.i].forEach((v,i)=>{const e=$(`#d${i}`);e.style.width=`${Math.abs(v)*50}%`;e.style.left=v>=0?'50%':`${50-Math.abs(v)*50}%`;e.classList.toggle('neg',v<0);});
@@ -601,7 +603,10 @@ app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan,b
  const c=cell(e.clientX,e.clientY),d=drag;drag=null;
  if(tool==='road'&&d)act({t:'road',a:clampCell(d.start),b:clampCell(c)});
  else if(zoneFor(tool)&&d)act({t:'zone',a:d.start,b:c,z:zoneFor(tool)!});
- else if(tool==='erase'&&d){const b=!moved?hitBuilding(e.clientX,e.clientY):undefined;act(b?{t:'erase',id:b.id}:{t:'clear',a:d.start,b:c});}
+ else if(tool==='erase'&&d){const b=!moved?hitBuilding(e.clientX,e.clientY):undefined,clear:Edit={t:'clear',a:d.start,b:c};
+  // Removing the last road to the map edge silently stops all moving in (#53), so that one demolition asks first.
+  if(!b&&clearCutsOutside(city,d.start,c))void askChoice('拆掉最后一个城外出入口？','这是最后一段通到地图边缘的道路。拆掉后没人能从城外搬进来，住宅会停止增长。',[['cancel','保留',true],['ok','仍然拆除']]).then(v=>{if(v==='ok'){act(clear);changed();}});
+  else act(b?{t:'erase',id:b.id}:clear);}
  else if(tool==='tree'&&!moved)act({t:'tree',p:c});
  else if(tool==='service'&&!moved)act({t:'service',kind:serviceKind,p:c});
  changed();showCostTag(null);});
@@ -626,6 +631,8 @@ const newId=()=>globalThis.crypto?.randomUUID?.()??`${Date.now().toString(36)}-$
 const DEMO_NAME='银杏街区';
 // Play a city under an id (a new one unless it came from the list) and save it at once, so it shows in 我的城市.
 function playCity(c:City,s:SimState,id:string|null=newId()){replaceCity(c,s);cityId=id;if(id)saves.autoSave();}
+// A saved city; returns a note for the status line when an old save got its free road out of town (#53).
+function playSave(g:SaveGame,id?:string){const {city:c,linked}=loadCity(g,MAP_SIZE);playCity(c,g.sim,id);return linked?`为了让城外居民能搬进来，已免费修通 ${linked} 格道路到地图边缘。`:'';}
 function newCity(guided:boolean,name:string){const c=createEmpty(),s=freshSim(c);s.tutorial=guided?0:-1;s.cityName=normalizeCityName(name);playCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status(`「${s.cityName}」：一片新的土地。先在大道边建一座水电站，再拖出第一条街吧。`);}
 function demoCity(name:string){const c=createDemo(),s=freshSim(c);s.cityName=normalizeCityName(name||DEMO_NAME);playCity(c,s);status(`欢迎来到「${s.cityName}」。铺路、划区，看城市慢慢长大。`);}
 const confirmDlg=$<HTMLDialogElement>('#confirm-dialog');
@@ -649,7 +656,7 @@ $('#import').onclick=()=>{importInput.value='';importInput.click();};
 importInput.onchange=async()=>{const file=importInput.files?.[0];if(!file)return;let g:SaveGame;
  try{if(file.size>64e6)throw new SaveContentError('corrupt','文件过大');g=decodeSaveFile(await file.text());}catch(e){return fail(`导入失败：${saveErrorText(e)}。当前城市没有变化。`);}
  // An imported file becomes a new city in 我的城市; the current one is saved and stays in the list.
- const got=g;if(await switchCity(()=>playCity(City.from(got.city,MAP_SIZE),got.sim)))status(`已导入「${got.sim.cityName}」：${dateLabel(got.sim.day)}，已加入「我的城市」。`);};
+ const got=g;let note='';if(await switchCity(()=>{note=playSave(got);}))status(`已导入「${got.sim.cityName}」：${dateLabel(got.sim.day)}，已加入「我的城市」。${note}`);};
 // Top-bar drawers: finance / settings. One open at a time.
 const DRAWER_BTNS:Record<string,string>={finance:'hud-money',settings:'btn-settings'};
 function closeDrawers(){for(const id of Object.keys(DRAWER_BTNS)){const d=$(`#drawer-${id}`);d.hidden=true;const b=$(`#${DRAWER_BTNS[id]}`);b.setAttribute('aria-pressed','false');}}
@@ -687,7 +694,7 @@ async function openCity(m:CityMeta){let g:SaveGame|undefined;
  try{g=await saveStore.getCity(m.id);}catch(e){return fail(`读取「${m.name}」失败：${saveErrorText(e)}。当前城市没有变化。`);}
  if(!g)return fail(`找不到「${m.name}」的存档。`);
  const got=g;leavingWelcome=true;welcome.close();welcomed();
- if(await switchCity(()=>playCity(City.from(got.city,MAP_SIZE),got.sim,m.id)))status(`欢迎回到「${got.sim.cityName}」：${dateLabel(got.sim.day)}。`);
+ let note='';if(await switchCity(()=>{note=playSave(got,m.id);}))status(`欢迎回到「${got.sim.cityName}」：${dateLabel(got.sim.day)}。${note}`);
  else openCities();}
 async function removeCity(m:CityMeta){
  if(await askChoice(`删除「${m.name}」？`,`${cityLine(m,dateLabel)}。删除后无法找回；想留底可以先继续它再「导出」。`,[['cancel','取消',true],['ok','删除']])!=='ok')return;
@@ -780,7 +787,7 @@ let frames:number[]=[];app.ticker.add(t=>{
  if(frames.length%30===0){const avg=frames.reduce((a,b)=>a+b,0)/frames.length;$('#perf').textContent=`${Math.round(1000/avg)} FPS · ${ordered.length} 可见物件 · ${cache.size} 缓存纹理 · ${city.size}² 地图 · 模拟 ${workerStepMs.toFixed(0)} ms/天（后台线程）`;}
  const dt=Math.min(t.elapsedMS,100)/1000;
  panFromKeys(dt);
- vehicles.update(city,speed?analysis?.traffic??null:null,dt,[0,1,1.5,2][speed]);
+ vehicles.update(city,speed?analysis?.traffic??null:null,dt,[0,1,1.5,2][speed],analysis?.moves);
  placeWalkers();
  ambientFrame(dt);
  hudFrame();
@@ -815,7 +822,7 @@ function panFromKeys(dt:number){
  camera.x+=dx*sp; camera.y+=dy*sp; render();
 }
 
-Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,pathStats:vehicles.pathStats,sim:{...sim},
+Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,pathStats:vehicles.pathStats,sim:{...sim},
  counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq:ledger.sentSeq,inFlight:ledger.inFlight},
  season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
  panKeys:panKeys.size,
@@ -837,6 +844,6 @@ loadWorker();resetChunks();setSpeed(1);refreshUnlocks();home();selectTool('selec
  if(!localStorage.getItem('dreamcity.welcomed'))return openCities();
  const last=list[0];
  if(!last){cityId=newId();edit({t:'rename',name:DEMO_NAME});saves.autoSave();return;}
- try{const g=await saveStore.getCity(last.id);if(g){playCity(City.from(g.city,MAP_SIZE),g.sim,last.id);return status(`欢迎回到「${g.sim.cityName}」：${dateLabel(g.sim.day)}。`);}}
+ try{const g=await saveStore.getCity(last.id);if(g){const note=playSave(g,last.id);return status(`欢迎回到「${g.sim.cityName}」：${dateLabel(g.sim.day)}。${note}`);}}
  catch(e){fail(`读取「${last.name}」失败：${saveErrorText(e)}。`);}
  openCities();})();
