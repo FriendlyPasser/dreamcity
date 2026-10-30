@@ -29,7 +29,7 @@ test('books goal needs three surplus months; green sets facade', () => {
   s.milestone = 4; s.pop = 200;
   s.history = [1, 2, 3].map(day => ({
     day, pop: 200, jobs: 50, employed: 40, jobless: 0, stranded: 0,
-    income: 1000, upkeep: 800, money: 10000, happiness: 0.6, commute: 6,
+    income: 1000, upkeep: 800, money: 10000, happiness: 0.6, commute: 6, food: 200, fed: 1, imports: 0, exports: 0,
   }));
   const got = claimReadyGoals(c, s);
   assert.ok(got.some(g => g.id === 'books'));
@@ -62,7 +62,7 @@ test('rename and event edits round-trip through applyEdit', () => {
 });
 
 test('save v4 migrates city name and goals; rewards survive reload', () => {
-  assert.equal(SAVE_VERSION, 5);
+  assert.equal(SAVE_VERSION, 6);
   const c = createEmpty(32), s = newState(1);
   s.cityName = '南岸'; s.goalsDone = ['commute']; s.facade = 1; s.milestone = 3;
   const raw = toStored({ city: c.serialize(), sim: s, savedAt: 1 });

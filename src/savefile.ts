@@ -9,13 +9,15 @@
 //  4  Mid-game keepsakes (#31): cityName, goalsDone, facade, pendingEvent, eventDay. Older saves get defaults; nothing invented.
 //  5  City gates (#53): sim.migrants / movedIn. Homes now fill only from a road that reaches the map edge, so an older city
 //     whose roads never touch it is given one free road there when it loads (gateFix, see loadCity).
+//  6  Food chain (#53): sim.food (the day's chain), sim.trade (month-to-date), ledger.imports / exports, demand.farm / mill,
+//     and food / fed / imports / exports on month points. Older months record no food and no trade (fed 1): nothing invented.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
 import { upgradeState, HISTORY_MONTHS, type SimState, type MonthPoint } from './sim';
 import { MILESTONES } from './progress';
 import { connectToEdge } from './traffic';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 5;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 6;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -54,6 +56,10 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
    moodBoost: typeof raw.sim.moodBoost === 'number' ? raw.sim.moodBoost : 0,
   } : raw.sim }),
  4: raw => ({ ...raw, version: 5, sim: isObj(raw.sim) ? { ...raw.sim, migrants: 0, movedIn: 0 } : raw.sim }),
+ 5: raw => ({ ...raw, version: 6, sim: isObj(raw.sim) ? {
+   ...raw.sim,
+   history: Array.isArray(raw.sim.history) ? raw.sim.history.map(p => isObj(p) ? { food: 0, fed: 1, imports: 0, exports: 0, ...p } : p) : raw.sim.history,
+  } : raw.sim }),
 };
 export function migrate(raw: unknown): Raw {
  let v = versionOf(raw), cur = raw as Raw;
@@ -111,10 +117,10 @@ function checkCity(raw: unknown): CityData {
  const nextId = int(raw.nextId, 1, 2**31-1) && (raw.nextId as number) > maxId ? raw.nextId as number : maxId+1;
  return { version: 1, size: n, roads, zones, buildings, nextId };
 }
-const MONTH_KEYS: (keyof MonthPoint)[] = ['day', 'pop', 'jobs', 'employed', 'jobless', 'stranded', 'income', 'upkeep', 'money', 'happiness', 'commute'];
+const MONTH_KEYS: (keyof MonthPoint)[] = ['day', 'pop', 'jobs', 'employed', 'jobless', 'stranded', 'income', 'upkeep', 'money', 'happiness', 'commute', 'food', 'fed', 'imports', 'exports'];
 function checkSim(raw: unknown): SimState {
  if (!isObj(raw)) return corrupt('模拟状态缺失');
- for (const k of ['taxes', 'ledger', 'demand'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
+ for (const k of ['taxes', 'ledger', 'demand', 'food', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
  const s = upgradeState(structuredClone(raw) as Partial<SimState>), bad = (what: string) => corrupt(`模拟状态 ${what} 无效`);
  if (!int(s.day, 0, 1e9)) bad('day');
  for (const k of ['money', 'pop', 'jobs', 'lastIncome', 'lastUpkeep', 'commute', 'happiness', 'budget'] as const) if (!fin(s[k])) bad(k);
@@ -123,7 +129,11 @@ function checkSim(raw: unknown): SimState {
  if (s.happiness < 0 || s.happiness > 1) bad('happiness');
  if (s.budget <= 0 || s.budget > 3) bad('budget');
  for (const k of ['r', 'c', 'i'] as const) { if (!fin(s.taxes[k]) || s.taxes[k] < 0 || s.taxes[k] > 100) bad(`taxes.${k}`); if (!fin(s.demand[k])) bad(`demand.${k}`); }
- for (const k of ['tax', 'roads', 'services', 'trees'] as const) if (!fin(s.ledger[k])) bad(`ledger.${k}`);
+ for (const k of ['tax', 'roads', 'services', 'trees', 'imports', 'exports'] as const) if (!fin(s.ledger[k])) bad(`ledger.${k}`);
+ for (const k of ['farm', 'mill'] as const) if (!fin(s.demand[k])) bad(`demand.${k}`);
+ for (const k of ['need', 'crops', 'mill', 'retail', 'local', 'cropsIn', 'imported', 'exported', 'cropsOut', 'sold'] as const) if (!fin(s.food[k]) || s.food[k] < 0) bad(`food.${k}`);
+ if (!fin(s.food.fed) || s.food.fed < 0 || s.food.fed > 1) bad('food.fed');
+ for (const k of ['imports', 'exports'] as const) if (!fin(s.trade[k]) || s.trade[k] < 0) bad(`trade.${k}`);
  if (!int(s.milestone, 0, MILESTONES.length-1)) bad('milestone');
  if (!int(s.tutorial, -1, 99)) bad('tutorial');
  if (!int(s.historyFrom, 0, 1e9)) bad('historyFrom');

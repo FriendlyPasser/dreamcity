@@ -26,14 +26,16 @@ export const INDUSTRIES:[Zone,string,string,string][]=[[3,'工业','小工坊 ·
 // Indexed by zone: none, medium residential, commercial, industrial, low residential, high residential, mixed-use, tech park, farmland.
 export const ZONE_COLOR=[0,0x6cc497,0x86a5e8,0xf2b84b,0xaedb8c,0x3f9f86,0xb595dd,0x7cc6d6,0xa97c50];
 // Info layers: value read from the analysis, and whether high is good.
-export type Layer='none'|'traffic'|'happiness'|'pollution'|'noise'|Exclude<ServiceKind,'utility'>;
-export const LAYERS:[Layer,string][]=[['none','无'],['traffic','交通拥堵'],['happiness','满意度'],['pollution','污染'],['noise','噪音'],...SERVICE_KINDS.filter(k=>k!=='utility').map(k=>[k,`${SERVICES[k].label}覆盖`] as [Layer,string])];
+// supply (#53): how well each building is supplied in the food chain (fed homes, stocked shops, busy workshops and farms).
+export type Layer='none'|'traffic'|'happiness'|'pollution'|'noise'|'supply'|Exclude<ServiceKind,'utility'>;
+export const LAYERS:[Layer,string][]=[['none','无'],['traffic','交通拥堵'],['happiness','满意度'],['pollution','污染'],['noise','噪音'],['supply','食物供应'],...SERVICE_KINDS.filter(k=>k!=='utility').map(k=>[k,`${SERVICES[k].label}覆盖`] as [Layer,string])];
 // Rail icons: one line-icon set (24×24, round 1.8px strokes in currentColor) so every entry reads alike.
 const svg=(d:string)=>`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 export const ICON={
  people:svg('<circle cx="9" cy="8" r="3"/><path d="M3.5 19c.6-3 2.8-5 5.5-5s4.9 2 5.5 5"/><circle cx="17" cy="9" r="2.3"/><path d="M15.8 14.2c2.3.2 4 1.9 4.6 4.8"/>'),
  heart:svg('<path d="M12 19.5s-7-4.3-7-9.4A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7 2.1c0 5.1-7 9.4-7 9.4z"/>'),
  swap:svg('<path d="M4 8h14M14.5 4.5 18 8l-3.5 3.5M20 16H6M9.5 12.5 6 16l3.5 3.5"/>'),
+ bread:svg('<path d="M5 11.5a3.5 3.5 0 0 1 1.5-6.5h11a3.5 3.5 0 0 1 1.5 6.5V19H5z"/><path d="M9 9.5v3M12 9v3M15 9.5v3"/>'),
  bolt:svg('<path d="M13 3 5.5 13.5H12L11 21l7.5-10.5H12z"/>'),
  cloud:svg('<path d="M7.5 18a4 4 0 0 1-.6-8A5.5 5.5 0 0 1 17.5 9.5 3.6 3.6 0 0 1 17 18z"/>'),
  sound:svg('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>'),
@@ -45,10 +47,10 @@ export const ICON={
  eye:svg('<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'),
  eyeOff:svg('<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/><path d="M4 4l16 16"/>'),
 };
-export const LAYER_ICON:Record<Layer,string>={none:'',traffic:ICON.swap,happiness:ICON.heart,pollution:ICON.cloud,noise:ICON.sound,police:ICON.shield,fire:ICON.flame,school:ICON.book,clinic:ICON.cross,park:ICON.tree};
+export const LAYER_ICON:Record<Layer,string>={none:'',traffic:ICON.swap,happiness:ICON.heart,pollution:ICON.cloud,noise:ICON.sound,supply:ICON.bread,police:ICON.shield,fire:ICON.flame,school:ICON.book,clinic:ICON.cross,park:ICON.tree};
 // Left info rail: [value id, icon, label, click action — a layer or nothing]. Below it, one compact button per remaining info layer.
-export const INFO_RAIL:[string,string,string,string][]=[['jobs',ICON.people,'居民 / 岗位供给',''],['mood',ICON.heart,'满意度 · 点击看图层','layer:happiness'],['commute',ICON.swap,'平均通勤 · 点击看交通','layer:traffic'],['power',ICON.bolt,'水电 · 需求 / 供给能力','']];
-export const RAIL_LAYERS=LAYERS.filter(([k])=>!['none','happiness','traffic'].includes(k));
+export const INFO_RAIL:[string,string,string,string][]=[['jobs',ICON.people,'居民 / 岗位供给',''],['mood',ICON.heart,'满意度 · 点击看图层','layer:happiness'],['commute',ICON.swap,'平均通勤 · 点击看交通','layer:traffic'],['power',ICON.bolt,'水电 · 需求 / 供给能力',''],['food',ICON.bread,'食物 · 居民买到 / 需要 · 点击看供应','layer:supply']];
+export const RAIL_LAYERS=LAYERS.filter(([k])=>!['none','happiness','traffic','supply'].includes(k));
 export const BAD_HIGH=new Set<Layer>(['pollution','noise','traffic']);
 // Which zone a tool paints; the 住宅区 and 工业区 tools paint the type picked in the tool bar (resZone, indZone).
 export const zoneFor = (t: Tool, resZone: Zone, indZone: Zone = 3): Zone | undefined => t==='zoneR' ? resZone : t==='zoneC' ? 2 : t==='zoneI' ? indZone : undefined;

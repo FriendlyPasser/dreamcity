@@ -54,6 +54,8 @@ test('long commutes lower residential happiness', () => {
  const near = corridor(1), far = corridor(1);
  road(far, 70, 20, 125, 20); for (const b of [...far.buildings.values()]) if (b.kind==='factory') far.remove(b.id);
  for (let x = 110; x < 124; x += 2) far.place('factory', x, 21);
+ // Both need food to compare moods (#53): a street out of town to import it, and a shop among the workplaces to sell it.
+ for (const [c, x] of [[near, 70], [far, 124]] as const) { road(c, 0, 20, 9, 20); assert.ok(c.place('shop', x, 21, 0, 0, { w: 2, d: 2, floors: 3 })); }
  const s = newState(), hn = analyze(near, s), hf = analyze(far, s);
  assert.ok(hf.traffic.avgCommute > hn.traffic.avgCommute+20, `${hf.traffic.avgCommute} vs ${hn.traffic.avgCommute}`);
  assert.ok(hf.happiness[18*128+12] < hn.happiness[18*128+12]);

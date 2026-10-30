@@ -16,7 +16,8 @@ export function densityScenario(h: Housing, o: ScenarioOpts = {}) {
  const [X0, X1] = o.twoSided ? [52, 88] : [40, 100];
  for (let x = X0; x < X1; x++) {
   for (const y of [60, 61, 62]) c.zones[y*N+x] = z;
-  if (o.twoSided) { for (const y of [65, 66, 67]) c.zones[y*N+x] = z; if (o.jobs !== false) { for (const y of [72, 73, 74]) c.zones[y*N+x] = 2; for (const y of [76, 77, 78]) c.zones[y*N+x] = 3; } }
+  // Two-sided: twice the residents, so a second shop strip (rows 68–70, off the row-71 street) keeps them fed (#53).
+  if (o.twoSided) { for (const y of [65, 66, 67]) c.zones[y*N+x] = z; if (o.jobs !== false) { for (const y of [68, 69, 70, 72, 73, 74]) c.zones[y*N+x] = 2; for (const y of [76, 77, 78]) c.zones[y*N+x] = 3; } }
   else if (o.jobs !== false) { for (const y of [65, 66, 67]) c.zones[y*N+x] = 2; for (const y of [72, 73, 74]) c.zones[y*N+x] = 3; }
  }
  if (o.twoSided && o.jobs !== false) { for (let x = X0-1; x <= X1; x++) c.roads[75*N+x] = 1; for (const x of [X0-1, 70, X1]) for (let y = 72; y < 75; y++) c.roads[y*N+x] = 1; }
@@ -36,6 +37,7 @@ export type MonthRow = {
  month: number; pop: number; jobs: number; employed: number; jobless: number; commute: number; happiness: number;
  utility: number; money: number; income: number; upkeep: number; homes: number; floors: number; occ: number; removed: number;
  school: number; clinic: number; // residents covered / capacity (service load), 0 without one
+ fed: number; imports: number; exports: number; // #53: share of food need met; last month's food trade
 };
 const loadOf = (l?: { residents: number; capacity: number }) => l && l.capacity ? l.residents/l.capacity : 0;
 export function runScenario(city: ReturnType<typeof densityScenario>['city'], s: SimState, months = 12): MonthRow[] {
@@ -50,7 +52,27 @@ export function runScenario(city: ReturnType<typeof densityScenario>['city'], s:
    floors: homes.length ? homes.reduce((t, b) => t+b.floors, 0)/homes.length : 0,
    occ: homes.length ? homes.reduce((t, b) => t+(b.occ ?? 1), 0)/homes.length : 0, removed,
    school: loadOf(last!.analysis.serviceLoad.school), clinic: loadOf(last!.analysis.serviceLoad.clinic),
+   fed: s.food.fed, imports: s.ledger.imports, exports: s.ledger.exports,
   });
  }
  return rows;
+}
+// Food chain scenarios (#53), on the same 128 map: homes north of the avenue, shops south of it, and behind a back street
+// (row 71) workshops (x 40–55) and farmland (x 56–99). imports: homes and shops only, fed from outside. self: the whole chain.
+// noMill: farms but no workshops. cut: the whole chain, cut off from the map edge (no trade, no newcomers) by cutOff.
+export type FoodPlan = 'imports' | 'self' | 'noMill' | 'cut';
+// Cut the avenue short of the map edge: no more trade or newcomers.
+export const cutOff = (c: ReturnType<typeof createEmpty>) => { for (let x = 110; x < N; x++) for (const y of [63, 64]) c.roads[y*N+x] = 0; };
+export function foodScenario(plan: FoodPlan, seed = 7) {
+ const c = createEmpty(N);
+ for (let x = 40; x < 100; x++) {
+  for (const y of [60, 61, 62]) c.zones[y*N+x] = 1;
+  if (x < 70) for (const y of [65, 66, 67]) c.zones[y*N+x] = 2;
+  if (plan !== 'imports') for (const y of [72, 73, 74]) { const z = x < 56 ? 3 : 8; if (z === 8 || plan !== 'noMill') c.zones[y*N+x] = z; }
+ }
+ if (plan !== 'imports') { for (let x = 39; x <= 100; x++) c.roads[71*N+x] = 1; for (const x of [39, 100]) for (let y = 65; y < 71; y++) c.roads[y*N+x] = 1; }
+ for (let k = 0; k < 2; k++) c.place('utility', 30+k*3, 60);
+ c.place('police', 52, 56); c.place('fire', 60, 56); c.place('school', 70, 56); c.place('clinic', 80, 56); c.place('park', 90, 56);
+ for (const x of [53, 61, 71, 81, 91]) for (let y = 58; y < 63; y++) c.roads[y*N+x] = 1;
+ return { city: c, sim: newState(seed) };
 }

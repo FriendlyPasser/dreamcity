@@ -1,10 +1,11 @@
 // Growth blockers (#28): what is holding the city back and where, read from the same rules the simulation uses (lotBlock,
 // demandOf, the commute analysis). Pure; the UI lists them and steps through their spots.
 import { City, ZONE_OF, ZONE_NAME, housesPeople, iso, type Zone } from './core';
+import { foodRole, FOOD, type FoodGroup } from './food';
 import { lotBlock, lotOpen, demandOf, plantsFull, buildingEntry, GROW_MIN_DEMAND, ROAD_REACH, type Analysis, type LotBlock, type SimState } from './sim';
 // A place to show: its bounding box, a tile inside it (tx, ty) for the lot card, and the building id when it is one.
 export type Spot = { x: number; y: number; w: number; d: number; tx: number; ty: number; id?: number; tiles: number };
-export type BlockerKey = LotBlock | 'space' | 'cutoff' | 'stranded' | 'noJob' | 'commute' | 'service';
+export type BlockerKey = LotBlock | 'space' | 'cutoff' | 'stranded' | 'noJob' | 'commute' | 'service' | 'noFood' | 'noGoods' | 'noCrops' | 'imports';
 export type Blocker = { key: BlockerKey; zone?: Zone; title: string; hint: string; count: number; spots: Spot[] };
 const MAX_SPOTS = 40, LONG_COMMUTE = 25, LOW_COVER = .2;
 const ZONES: Zone[] = [1, 4, 5, 6, 2, 3, 7, 8];
@@ -32,7 +33,7 @@ const LOT_TEXT: Record<LotBlock, (z: Zone) => [string, string]> = {
  demand: z => [`${short(z)}需求不足`, '需求为正才会生长：看底栏需求条的说明（岗位、税率、满意度）'],
 };
 /** Every growth blocker with its spots, most widespread first. */
-export function growthBlockers(city: City, sim: Pick<SimState, 'demand'>, a: Analysis): Blocker[] {
+export function growthBlockers(city: City, sim: Pick<SimState, 'demand'> & Partial<Pick<SimState, 'money'>>, a: Analysis): Blocker[] {
  const n = city.size, N = n*n, out: Blocker[] = [];
  // Empty zoned tiles, by the first rule that stops them (per zone, so each group points at one kind of district).
  const marks = new Map<string, Uint8Array>(), counts = new Map<string, number>(), open = new Array(7).fill(0), zoned = new Array(7).fill(0);
@@ -80,8 +81,36 @@ export function growthBlockers(city: City, sim: Pick<SimState, 'demand'>, a: Ana
  add('noJob', `岗位不足：${by.noJob.count} 名劳动力待业`, '可达岗位已满：增建商业 / 工业区');
  add('commute', `${by.commute.count} 栋住宅通勤超过 ${LONG_COMMUTE} 分钟`, '在附近设岗位，或加修道路分流');
  add('service', `${by.service.count} 栋住宅入住不足且缺少服务覆盖`, '派出所、消防站、小学、诊所覆盖不足会压低满意度和入住率');
+ foodBlockers(city, sim.money ?? 1, a, out);
  const weight = (b: Blocker) => b.key === 'plantFull' ? 1e9 : b.key === 'space' ? 1e8 : b.count;
  return out.sort((p, q) => weight(q)-weight(p) || p.title.localeCompare(q.title));
+}
+// The food chain (#53): residents short of food, shops out of stock, workshops without crops, and food bought from outside.
+// Each hint names the weakest stage of the networks involved, the same causes as the building card.
+const SHORT = .95;
+function foodBlockers(city: City, money: number, a: Analysis, out: Blocker[]) {
+ const f = a.food, hungry: Spot[] = [], goods: Spot[] = [], crops: Spot[] = [], shops: Spot[] = [], short = new Set<FoodGroup>();
+ let unfed = 0;
+ for (const [id, share] of f.share) {
+  const b = city.buildings.get(id)!, g = f.groups[f.group.get(id)!], r = foodRole(b), spot = (tiles: number): Spot => ({ x: b.x, y: b.y, w: b.w, d: b.d, tx: b.x, ty: b.y, id, tiles });
+  if (r.need) { if (share < SHORT) { const k = Math.round(r.need*(1-share)); unfed += k; hungry.push(spot(k)); short.add(g); } }
+  else if (r.retail) { if (share < SHORT) goods.push(spot(1)); if (g.imported > 0) shops.push(spot(1)); }
+  else if (r.mill && share < SHORT) crops.push(spot(1));
+ }
+ const top = (l: Spot[]) => l.sort((p, q) => q.tiles-p.tiles).slice(0, MAX_SPOTS), gs = [...short];
+ const stage = (gl: FoodGroup[]) => { const t = gl.reduce((s, g) => ({ need: s.need+g.need, crops: s.crops+g.crops, mill: s.mill+g.mill }), { need: 0, crops: 0, mill: 0 }); return t.crops > t.mill ? '加工跟不上：增建工坊（工业区）' : '缺作物：划农业区'; };
+ if (unfed) {
+  const supplyShort = (g: FoodGroup) => g.local+g.imported < Math.min(g.need, g.retail)-1e-6;
+  const hint = !gs.some(supplyShort) ? '附近商店不够，居民买不到食物：增建商业区'
+   : gs.some(g => !g.outside) ? `路网不通城外，食物只能本地产：${stage(gs)}，或把道路修到地图边缘以进口`
+   : money <= 0 ? '城市资金为负，进口不起食物：先止住亏损（税率、预算）' : stage(gs);
+  out.push({ key: 'noFood', title: `${unfed} 名居民吃不饱`, hint, count: unfed, spots: top(hungry) });
+ }
+ if (goods.length) out.push({ key: 'noGoods', title: `${goods.length} 家商店缺货`, hint: stage(f.groups), count: goods.length, spots: top(goods) });
+ if (crops.length) out.push({ key: 'noCrops', title: `${crops.length} 座工坊缺原料`, hint: '在同一路网划农业区；连通城外可进口作物', count: crops.length, spots: top(crops) });
+ const s = f.stats;
+ if (s.imported >= 1) out.push({ key: 'imports', title: `每天进口食品 ${Math.round(s.imported)} 份（每月约 ¥${Math.round(s.imported*FOOD.importPrice*30)}）`,
+  hint: `本地自给更省钱：${stage(f.groups.filter(g => g.imported > 0))}`, count: Math.round(s.imported), spots: top(shops) });
 }
 // Why one empty zoned tile is (not) growing, for the lot card. Same rules as growthBlockers.
 export function inspectLot(city: City, sim: Pick<SimState, 'demand'>, a: Analysis | null, x: number, y: number) {
