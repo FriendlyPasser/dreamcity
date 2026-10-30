@@ -21,7 +21,7 @@ npm run dev
 
 打开终端显示的本地地址。`npm test` 运行数据和坐标测试，`npm run build` 做 TypeScript 检查并生成 `dist/`，`npm run preview` 预览生产构建。
 
-桌面版（Tauri 2）需要另装 Rust（[rustup](https://rustup.rs/)）：`npm run desktop` 开发运行，`npm run desktop:build` 打包到 `src-tauri/target/release/bundle/`。若 `.dmg` 一步因 Finder 自动化权限失败，可用 `CI=true npx tauri bundle --bundles dmg` 跳过窗口排版。
+桌面版（Tauri 2）需要另装 Rust（[rustup](https://rustup.rs/)）：`npm run desktop` 开发运行，`npm run desktop:build` 打包到 `src-tauri/target/release/bundle/`。发布前跑 `npm run desktop:verify`（构建 + 版本/CSP/离线检查）。若 `.dmg` 一步因 Finder 自动化权限失败，可用 `CI=true npx tauri bundle --bundles dmg` 跳过窗口排版。检查单与 macOS 实机项见 [`docs/desktop-release.md`](docs/desktop-release.md)。
 
 ## 操作
 
