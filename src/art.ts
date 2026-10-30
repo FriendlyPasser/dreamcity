@@ -307,4 +307,27 @@ export class ArtCache {
  }
  lit(b:Building,season:Season,facade=false){const v=this.get(b,season,facade);if(v.glow){v.lit=this.bake(v.glow);v.glow=null;}return v.lit;}
  get size(){return this.textures;}
+ get keys(){return this.cache.size;}
+ // Drop every baked texture. Call after sprites that used them are destroyed (replaceCity / long season loops).
+ clear(){
+  for(const v of this.cache.values()){
+   v.texture.destroy(true);
+   if(v.flags)for(const f of v.flags)f.texture.destroy(true);
+   if(v.lit)v.lit.texture.destroy(true);
+   v.glow?.destroy();
+  }
+  this.cache.clear();this.textures=0;
+ }
+ // Keep only the keys still in use this frame; destroys the rest. Safe once sprites for dropped keys are gone.
+ retain(keep:Set<string>){
+  for(const [k,v] of this.cache){
+   if(keep.has(k))continue;
+   v.texture.destroy(true);
+   if(v.flags)for(const f of v.flags)f.texture.destroy(true);
+   if(v.lit)v.lit.texture.destroy(true);
+   v.glow?.destroy();
+   this.cache.delete(k);
+   this.textures -= 1+(v.flags?v.flags.length:0)+(v.lit?1:0);
+  }
+ }
 }
