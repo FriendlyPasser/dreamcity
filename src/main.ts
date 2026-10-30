@@ -6,9 +6,9 @@ import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpo
 import { EditLedger, type AckOutcome, type EditAck, type UndoEntry } from './confirm';
 import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
 import type { DumpReply, FromHost, ToHost } from './simhost';
-import { store as saveStore, loadGame, saveErrorText } from './save';
+import { store as saveStore, saveErrorText, type CityMeta } from './save';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
-import { SaveManager, backupThenConfirm, saveText, slotRows, clock, SLOT_OF, KIND_LABEL, type Dump, type SaveReport, type SaveKind, type SlotRead } from './saving';
+import { SaveManager, saveBeforeSwitch, migrateLegacy, saveText, cityLine, type Dump, type SaveReport } from './saving';
 import { inspectLot, cycle, centerOn, type Spot } from './blockers';
 import { formatTrends } from './trends';
 import { Vehicles, drawWalker } from './vehicles';
@@ -68,11 +68,12 @@ const post=(m:ToHost)=>worker.postMessage(m);
 function edit(e:Edit,undoing?:UndoEntry):EditResult{const r=applyEdit(city,sim,e);post({type:'edit',seq:ledger.send(e,r,undoing),edit:e});return r;}
 function loadWorker(){post({type:'load',seq:ledger.load(),city:city.serialize(),sim:structuredClone(sim)});}
 // Saves take the worker's authoritative state (every edit sent before the request applied or refused), not the mirror.
-let dumpId=0;const dumps=new Map<number,(d:DumpReply)=>void>();
-function dumpWorker():Promise<Dump>{const gen=ledger.loadSeq,id=++dumpId;return new Promise((resolve,reject)=>{
+// cityId: the city being played, its id in 我的城市; null before one is chosen (first visit) and for the stress-test city.
+let cityId:string|null=null,dumpId=0;const dumps=new Map<number,(d:DumpReply)=>void>();
+function dumpWorker():Promise<Dump>{const gen=ledger.loadSeq,cid=cityId,id=++dumpId;return new Promise((resolve,reject)=>{
  const timer=window.setTimeout(()=>{dumps.delete(id);reject(new Error('dump timeout'));},8000);
- dumps.set(id,d=>{clearTimeout(timer);resolve({gen,game:{city:d.city,sim:d.sim,savedAt:Date.now()}});});post({type:'dump',id});});}
-const reportSave=(r:SaveReport)=>{const t=saveText(r,dateLabel);if(t)(r.ok?status:fail)(t);if(!$('#drawer-settings').hidden)refreshSaveInfo();};
+ dumps.set(id,d=>{clearTimeout(timer);resolve({gen,city:cid,game:{city:d.city,sim:d.sim,savedAt:Date.now()}});});post({type:'dump',id});});}
+const reportSave=(r:SaveReport)=>{const t=saveText(r,dateLabel);if(t)(r.ok?status:fail)(t);};
 const saves=new SaveManager(saveStore,dumpWorker,()=>ledger.loadSeq,reportSave);
 // Render-side interpolation between fixed ticks: HUD numbers ease from the previous day's values, new buildings grow in.
 const lerp={pop:0,money:0,fromPop:0,fromMoney:0,at:0,ms:500};
@@ -88,7 +89,7 @@ worker.onmessage=(e:MessageEvent<FromHost>)=>{
  for(const g of ev.goals){status(`目标「${g.name}」达成：${g.line}（+¥${g.reward.toLocaleString('zh-CN')}）`);sound.milestone();if(g.facade){for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();changed();}}
  if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
  // A month end in any snapshot of this city makes an auto-save due, even when the snapshot itself is stale (see saving.ts).
- if(ev.monthEnd)saves.monthEnd();
+ if(ev.monthEnd)saves.autoSave();
  if(use==='stale')return;
  workerStepMs=s.stepMs;
  const now=performance.now();
@@ -614,8 +615,16 @@ function setSpeed(s:number){speed=s;if(s)lastSpeed=s;post({type:'speed',speed:s}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
 function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();season=seasonOf(sim.day);
  loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();syncSoftEvent(true);}
-$('#stress').onclick=()=>{stress=!stress;const c=createDemo(stress);replaceCity(c,freshSim(c));$('#stress').textContent=stress?'返回示例街区':'载入密集测试城';status(stress?'已载入密集测试城：256×256，模拟照常在后台线程运行。':'已返回银杏街区示例。');};
-function newCity(guided:boolean){const c=createEmpty(),s=freshSim(c);s.tutorial=guided?0:-1;replaceCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status('一片新的土地。先在大道边建一座水电站，再拖出第一条街吧。');}
+// The stress-test city is not kept (no id); leaving it opens 我的城市.
+$('#stress').onclick=async()=>{if(stress){stress=false;$('#stress').textContent='载入密集测试城';return openCities();}
+ if(!(await switchCity(()=>{const c=createDemo(true);playCity(c,freshSim(c),null);})))return;
+ stress=true;$('#stress').textContent='离开密集测试城';status('已载入密集测试城：256×256，模拟照常在后台线程运行。不会保存。');};
+const newId=()=>globalThis.crypto?.randomUUID?.()??`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
+const DEMO_NAME='银杏街区';
+// Play a city under an id (a new one unless it came from the list) and save it at once, so it shows in 我的城市.
+function playCity(c:City,s:SimState,id:string|null=newId()){replaceCity(c,s);cityId=id;if(id)saves.autoSave();}
+function newCity(guided:boolean,name:string){const c=createEmpty(),s=freshSim(c);s.tutorial=guided?0:-1;s.cityName=normalizeCityName(name);playCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status(`「${s.cityName}」：一片新的土地。先在大道边建一座水电站，再拖出第一条街吧。`);}
+function demoCity(name:string){const c=createDemo(),s=freshSim(c);s.cityName=normalizeCityName(name||DEMO_NAME);playCity(c,s);status(`欢迎来到「${s.cityName}」。铺路、划区，看城市慢慢长大。`);}
 const confirmDlg=$<HTMLDialogElement>('#confirm-dialog');
 let confirmResolve:((choice:string)=>void)|null=null;
 // A modal with the given choices ([value, label, primary?]); Esc answers 'cancel'. The first choice gets focus.
@@ -623,20 +632,12 @@ function askChoice(title:string,body:string,choices:[string,string,boolean?][]){
  const box=$('#confirm-choices');box.replaceChildren(...choices.map(([v,label,primary])=>{const b=document.createElement('button');b.className=primary?'btn primary':'btn';b.textContent=label;b.dataset.choice=v;b.onclick=()=>{confirmDlg.close();confirmResolve?.(v);confirmResolve=null;};return b;}));
  confirmDlg.showModal();});}
 confirmDlg.addEventListener('cancel',()=>{confirmResolve?.('cancel');confirmResolve=null;});
-// Before replacing the city, back it up to the 应急档 (see backupThenConfirm in saving.ts).
-const confirmReplace=(title:string,body:string)=>{closeDrawers();return backupThenConfirm(saves,askChoice,title,body);};
-$('#new').onclick=async()=>{if(await confirmReplace('开始新城市？','当前进度会被替换。'))newCity(true);};
+// Leaving a city saves it first (saveBeforeSwitch in saving.ts); nothing is lost, so there is no "are you sure".
+async function switchCity(go:()=>void){closeDrawers();if(!(await saveBeforeSwitch(saves,askChoice)))return false;go();return true;}
 $('#guide-skip').onclick=()=>{edit({t:'tutorial',step:-1});updateGuide();status('已跳过引导。随时可以在顶栏「设置」里重新打开。');};
 $('#guide-again').onclick=()=>{if(sim.tutorial>=0)return;edit({t:'tutorial',step:0});updateGuide();status('新手引导已打开，已完成的步骤会自动跳过。');};
-$('#demo').onclick=async()=>{if(await confirmReplace('载入示例街区？','当前进度会被替换。')){const c=createDemo();replaceCity(c,freshSim(c));status('已返回银杏街区示例。');}};
-$('#save').onclick=async()=>{reportSave(await saves.save('manual'));};
-// Every load (slot, file) is migrated and checked first (savefile.ts); a damaged or too-new save is refused with its reason and
-// the current city stays. Only a checked save reaches confirmReplace, so a bad file never costs the 应急档 its last backup.
-async function replaceWithSave(g:SaveGame,title:string,body:string,done:string){if(!(await confirmReplace(title,body)))return;replaceCity(City.from(g.city,MAP_SIZE),g.sim);status(done);}
-async function loadSlot(kind:SaveKind){const name=KIND_LABEL[kind];let g:SaveGame|undefined;
- try{g=await loadGame(SLOT_OF[kind]);}catch(e){return fail(`读取${name}失败：${saveErrorText(e)}。当前城市没有变化。`);}
- if(!g)return status(`还没有${name}。`);
- await replaceWithSave(g,`读取${name}？`,`${name}：${dateLabel(g.sim.day)} · 存于 ${clock(g.savedAt)}。当前进度会被替换。`,`已读取${name}：${dateLabel(g.sim.day)}。`);}
+// Every load (city list, file) is migrated and checked first (savefile.ts); a damaged or too-new save is refused with its
+// reason and the current city stays.
 $('#export').onclick=async()=>{try{const d=await dumpWorker(),g=readSave(toStored(d.game)),name=saveFileName(g);
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([encodeSaveFile(g)],{type:'application/json'}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
  status(`已导出：${name}（${dateLabel(g.sim.day)}）。`);}catch(e){fail(`导出失败：${saveErrorText(e)}。`);}};
@@ -644,20 +645,15 @@ const importInput=$<HTMLInputElement>('#import-file');
 $('#import').onclick=()=>{importInput.value='';importInput.click();};
 importInput.onchange=async()=>{const file=importInput.files?.[0];if(!file)return;let g:SaveGame;
  try{if(file.size>64e6)throw new SaveContentError('corrupt','文件过大');g=decodeSaveFile(await file.text());}catch(e){return fail(`导入失败：${saveErrorText(e)}。当前城市没有变化。`);}
- await replaceWithSave(g,'导入存档？',`${file.name}：${dateLabel(g.sim.day)}。当前进度会被替换。`,`已导入：${dateLabel(g.sim.day)}。`);};
-// The slot list, read back from storage (so it also shows saves from earlier sessions); each row has its own 读取 button.
-const SLOT_KINDS:SaveKind[]=['manual','auto','safety'];
-async function refreshSaveInfo(){const reads=await Promise.all(SLOT_KINDS.map(k=>loadGame(SLOT_OF[k]).then(g=>g as SlotRead,error=>({error}))));
- $('#slots').replaceChildren(...slotRows(SLOT_KINDS.map((k,i)=>[k,reads[i]]),dateLabel).map(r=>{const li=document.createElement('li');li.className='slot';li.dataset.slot=r.kind;
-  const t=document.createElement('span');t.textContent=r.text+(r.newest?' · 最新':'');const b=document.createElement('button');b.className='btn-text';b.textContent='读取';b.disabled=!r.loadable;b.dataset.loadSlot=r.kind;b.setAttribute('aria-label',`读取${KIND_LABEL[r.kind]}`);b.onclick=()=>loadSlot(r.kind);
-  li.append(t,b);return li;}));}
+ // An imported file becomes a new city in 我的城市; the current one is saved and stays in the list.
+ const got=g;if(await switchCity(()=>playCity(City.from(got.city,MAP_SIZE),got.sim)))status(`已导入「${got.sim.cityName}」：${dateLabel(got.sim.day)}，已加入「我的城市」。`);};
 // Top-bar drawers: finance / settings. One open at a time.
 const DRAWER_BTNS:Record<string,string>={finance:'hud-money',settings:'btn-settings'};
 function closeDrawers(){for(const id of Object.keys(DRAWER_BTNS)){const d=$(`#drawer-${id}`);d.hidden=true;const b=$(`#${DRAWER_BTNS[id]}`);b.setAttribute('aria-pressed','false');}}
 function openDrawer(id:string){const d=$(`#drawer-${id}`),was= !d.hidden;closeDrawers();if(was)return;d.hidden=false;$(`#${DRAWER_BTNS[id]}`).setAttribute('aria-pressed','true');}
 document.querySelectorAll<HTMLButtonElement>('.info-btn').forEach(b=>{const [kind,arg]=(b.dataset.info??'').split(':');if(!kind)return b.classList.add('static');b.onclick=()=>{sound.click();clearServicePreview();setLayer(layer===arg?'none':arg as Layer,true);};});
 $('#hud-money').onclick=()=>{sound.click();openDrawer('finance');};
-$('#btn-settings').onclick=()=>{sound.click();openDrawer('settings');refreshSaveInfo();};
+$('#btn-settings').onclick=()=>{sound.click();openDrawer('settings');};
 document.querySelectorAll('[data-close-drawer]').forEach(b=>(b as HTMLButtonElement).onclick=()=>closeDrawers());
 document.addEventListener('pointerdown',e=>{const t=e.target as Node;if(!(t instanceof Element))return;if(t.closest('.drawer')||t.closest('[aria-controls^="drawer-"]')||t.closest('dialog'))return;closeDrawers();});
 // Debug panel: ?debug on load, F3 toggles.
@@ -665,11 +661,47 @@ let debugMode=new URLSearchParams(location.search).has('debug');
 function setDebug(on:boolean,announce=false){debugMode=on;$('#debug-panel').hidden=!on;if(announce)status(on?'已打开调试面板（F3 关闭）。':'已关闭调试面板。');}
 setDebug(debugMode);
 const dialog=$<HTMLDialogElement>('#help-dialog');$('#help').onclick=()=>dialog.showModal();$('#close-help').onclick=()=>dialog.close();
-// First visit: choose a guided empty map or the finished demo.
-const welcome=$<HTMLDialogElement>('#welcome');
-const welcomed=()=>{localStorage.setItem('dreamcity.welcomed','1');welcome.close();sound.start();};
-$('#start-guided').onclick=()=>{welcomed();newCity(true);};$('#start-demo').onclick=()=>{welcomed();status('欢迎来到银杏街区。铺路、划区，看城市慢慢长大。');};
-welcome.addEventListener('cancel',()=>localStorage.setItem('dreamcity.welcomed','1'));
+// The welcome dialog doubles as 我的城市: on a first visit it asks for a name (and cannot be dismissed, there is no city yet);
+// from settings it lists every saved city to continue or delete, and starts new ones.
+const welcome=$<HTMLDialogElement>('#welcome'),newName=$<HTMLInputElement>('#new-name');
+const welcomed=()=>{localStorage.setItem('dreamcity.welcomed','1');sound.start();};
+let cityList:CityMeta[]=[];
+async function openCities(){
+ try{cityList=(await saveStore.listCities())??[];}catch(e){cityList=[];fail(`读取城市列表失败：${saveErrorText(e)}。`);}
+ renderCities();newName.value='';
+ const first=!cityId;$('#welcome-close').hidden=first;$('#welcome-title').textContent=first?'欢迎来到梦城':'我的城市';$('#welcome-intro').hidden=!first;
+ if(!welcome.open)welcome.showModal();if(!cityList.length)newName.focus();
+}
+function renderCities(){
+ $('#city-list-box').hidden=!cityList.length;
+ $('#city-list').replaceChildren(...cityList.map(m=>{const li=document.createElement('li'),here=m.id===cityId;li.className=here?'slot current':'slot';li.dataset.city=m.id;
+  const t=document.createElement('span'),n=document.createElement('b');n.textContent=m.name;t.append(n,cityLine(m,dateLabel));
+  const go=document.createElement('button');go.className='btn-text';go.textContent=here?'当前':'继续';go.disabled=here;go.dataset.open=m.id;go.setAttribute('aria-label',here?`当前城市「${m.name}」`:`继续「${m.name}」`);go.onclick=()=>openCity(m);
+  const del=document.createElement('button');del.className='btn-text';del.textContent='删除';del.disabled=here;del.setAttribute('aria-label',`删除「${m.name}」`);del.onclick=()=>removeCity(m);
+  li.append(t,go,del);return li;}));
+}
+async function openCity(m:CityMeta){let g:SaveGame|undefined;
+ try{g=await saveStore.getCity(m.id);}catch(e){return fail(`读取「${m.name}」失败：${saveErrorText(e)}。当前城市没有变化。`);}
+ if(!g)return fail(`找不到「${m.name}」的存档。`);
+ const got=g;leavingWelcome=true;welcome.close();welcomed();
+ if(await switchCity(()=>playCity(City.from(got.city,MAP_SIZE),got.sim,m.id)))status(`欢迎回到「${got.sim.cityName}」：${dateLabel(got.sim.day)}。`);
+ else openCities();}
+async function removeCity(m:CityMeta){
+ if(await askChoice(`删除「${m.name}」？`,`${cityLine(m,dateLabel)}。删除后无法找回；想留底可以先继续它再「导出」。`,[['cancel','取消',true],['ok','删除']])!=='ok')return;
+ try{await saveStore.deleteCity(m.id);status(`已删除「${m.name}」。`);}catch(e){fail(`删除失败：${saveErrorText(e)}。`);}
+ await openCities();}
+let leavingWelcome=false;
+async function startNew(make:(name:string)=>void){const n=newName.value;leavingWelcome=true;welcome.close();welcomed();if(!(await switchCity(()=>make(n))))openCities();}
+$('#start-guided').onclick=()=>startNew(n=>newCity(true,n));
+$('#start-demo').onclick=()=>startNew(demoCity);
+newName.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('#start-guided').click();}});
+$('#welcome-close').onclick=()=>welcome.close();
+// With no city yet the dialog stays: Esc is held back at keydown (Chrome lets a cancel event through without user activation),
+// and a close that gets through anyway reopens it.
+welcome.addEventListener('keydown',e=>{if(e.key==='Escape'&&!cityId)e.preventDefault();});
+welcome.addEventListener('cancel',e=>{if(!cityId)e.preventDefault();});
+welcome.addEventListener('close',()=>{if(!cityId&&!leavingWelcome)welcome.showModal();leavingWelcome=false;});
+$('#cities').onclick=()=>{closeDrawers();openCities();};
 
 // Soft city events (#31; #43 review). The pending event lives in sim.pendingEvent (saved with the city) and blocks new ones until
 // answered. An event that arrives during play never opens a modal by itself (it would swallow clicks and shortcuts mid-drag): it
@@ -694,7 +726,7 @@ function syncSoftEvent(open=false){
 function reopenSoftEvent(){eventDeferred=null;if(sim.pendingEvent)showSoftEvent(sim.pendingEvent);}
 
 const nameInput=$('#city-name') as HTMLInputElement;
-nameInput.addEventListener('change',()=>{const n=normalizeCityName(nameInput.value);nameInput.value=n===DEFAULT_CITY_NAME?'':n;if(n!==sim.cityName){const r=edit({t:'rename',name:n});if(r.msg)status(r.msg);}});
+nameInput.addEventListener('change',()=>{const n=normalizeCityName(nameInput.value);nameInput.value=n===DEFAULT_CITY_NAME?'':n;if(n!==sim.cityName){const r=edit({t:'rename',name:n});if(r.msg)status(r.msg);saves.autoSave();}});
 nameInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();nameInput.blur();}});
 
 async function exportShot(){
@@ -736,7 +768,8 @@ document.addEventListener('click',e=>{const b=(e.target as HTMLElement).closest?
 // A tap of Space toggles pause; holding it while pressing the mouse pans instead.
 window.addEventListener('keyup',e=>{if(isTypingTarget(e.target as HTMLElement|null)){space=false;panKeys.up(e);return;}if(isModifier(e))space=false;if(e.code==='Space'){if(space&&!spaceDragged&&!dialogOpen()){e.preventDefault();setSpeed(speed?0:lastSpeed);}space=false;}panKeys.up(e);});window.addEventListener('blur',()=>{space=false;panKeys.clear();down=null;drag=null;});
 // A hidden tab gets no keyup either (and blur does not always fire first).
-document.addEventListener('visibilitychange',()=>{if(document.hidden){space=false;panKeys.clear();}});
+// Leaving the page (tab hidden, window closed, app quit) saves the city; hidden comes first, while the page can still finish.
+document.addEventListener('visibilitychange',()=>{if(document.hidden){space=false;panKeys.clear();if(cityId)saves.autoSave();}});
 let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;render();});
 // The simulation clock lives in the worker; each frame only animates, interpolates and reports.
 let frames:number[]=[];app.ticker.add(t=>{
@@ -793,4 +826,14 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  tile:(x:number,y:number)=>({road:city.road(x,y),zone:city.zones[y*city.size+x],building:city.cells[y*city.size+x]}),
  list:()=>[...city.buildings.values()].map(({id,x,y,w,d,kind})=>({id,x,y,w,d,kind}))})});
 loadWorker();resetChunks();setSpeed(1);refreshUnlocks();home();selectTool('select');setLayer('none');
-if(!localStorage.getItem('dreamcity.welcomed'))welcome.showModal();
+// Start: carry old saves over once, then go straight back to the most recent city. A first visit asks for a name. Someone who
+// already played without any saved city keeps the demo shown, now kept as a city of its own; a city that will not load opens
+// the list with the reason.
+(async()=>{let list:CityMeta[]=[];
+ try{list=await migrateLegacy(saveStore,newId);}catch(e){fail(`读取城市列表失败：${saveErrorText(e)}。`);}
+ if(!localStorage.getItem('dreamcity.welcomed'))return openCities();
+ const last=list[0];
+ if(!last){cityId=newId();edit({t:'rename',name:DEMO_NAME});saves.autoSave();return;}
+ try{const g=await saveStore.getCity(last.id);if(g){playCity(City.from(g.city,MAP_SIZE),g.sim,last.id);return status(`欢迎回到「${g.sim.cityName}」：${dateLabel(g.sim.day)}。`);}}
+ catch(e){fail(`读取「${last.name}」失败：${saveErrorText(e)}。`);}
+ openCities();})();

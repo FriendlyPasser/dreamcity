@@ -37,18 +37,14 @@ test('新城市：建水电站 → 铺路 → 划区 → 生长 → 存档 → �
   await game.settled();
   const saved = await game.dc(d => ({ list: d.list().map((b: any) => `${b.kind}@${b.x},${b.y}`).sort(), day: d.sim.day, money: d.sim.money }));
 
-  await game.openSettings();
-  await page.click('#save');
-  await expect(page.locator('#toast')).toContainText('已存档');
-  await expect(page.locator('#slots')).toContainText('手动存档');
-
+  // No save button: starting another city saves this one, and it waits in 我的城市.
   await game.newCity();
   expect((await game.state()).buildings).toBe(0);
 
   await game.openSettings();
-  await page.locator('#slots li', { hasText: '手动存档' }).locator('button').click();
-  await expect(page.locator('#confirm-dialog')).toBeVisible();
-  await page.click('#confirm-dialog [data-choice="ok"]');
+  await page.click('#cities');
+  await expect(page.locator('#city-list li.current')).toContainText('未命名街区');
+  await page.locator('#city-list li:not(.current)', { hasText: '未命名街区' }).locator('[data-open]').click();
   await expect.poll(() => game.dc(d => d.list().map((b: any) => `${b.kind}@${b.x},${b.y}`).sort())).toEqual(saved.list);
   const back = await game.state();
   expect(back.day).toBe(saved.day);
@@ -130,4 +126,33 @@ test('隐藏界面：H 与按钮都能隐藏并恢复，恢复后控件可用', 
   await expect(page.locator('.toolbar')).toBeHidden();
   await page.click('#hide-ui');
   await expect(page.locator('.toolbar')).toBeVisible();
+});
+
+test('第一次进入起名；离开页面自动保存，刷新后直接回到这座城市', async ({ page, game }) => {
+  await game.boot({ welcome: true });
+  await expect(page.locator('#welcome')).toBeVisible();
+  await expect(page.locator('#welcome-close'), 'no city yet: the dialog cannot be dismissed').toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#welcome')).toBeVisible();
+  await page.fill('#new-name', '晨光镇');
+  await page.press('#new-name', 'Enter');
+  await expect(page.locator('#welcome')).toBeHidden();
+  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('晨光镇');
+  await page.click('#guide-skip');
+  await game.look(120, 122, 1.2);
+  await game.tool('road');
+  await game.drag([120, 126], [120, 119]);
+  await game.settled();
+  expect((await game.tile(120, 122)).road).toBe(true);
+
+  // Leaving the page (tab hidden) saves; wait until the city list says it has.
+  const t0 = Date.now();
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await expect.poll(() => page.evaluate(() => new Promise<number>(res => { const o = indexedDB.open('dreamcity', 1); o.onsuccess = () => { const r = o.result.transaction('saves').objectStore('saves').get('cities'); r.onsuccess = () => { o.result.close(); res(r.result?.[0]?.savedAt ?? 0); }; }; }))).toBeGreaterThan(t0);
+
+  await page.reload();
+  await page.waitForFunction(() => (window as any).dreamcity?.sim?.cityName === '晨光镇', null, { timeout: 60_000 });
+  await expect(page.locator('#welcome')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('欢迎回到「晨光镇」');
+  expect((await game.tile(120, 122)).road).toBe(true);
 });

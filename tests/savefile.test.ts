@@ -5,7 +5,7 @@ import { City, createDemo, LEGACY_SIZE, MAP_SIZE, type CityData } from '../src/c
 import { newState, step, upgradeState, type SimState } from '../src/sim';
 import { SaveStore, SaveError, saveErrorText, MANUAL_SLOT, AUTO_SLOT, SAFETY_SLOT } from '../src/save';
 import { readSave, encodeSaveFile, decodeSaveFile, migrate, toStored, SAVE_VERSION, SAVE_FORMAT, SaveContentError, type SaveGame } from '../src/savefile';
-import { SaveManager, slotRows } from '../src/saving';
+import { SaveManager } from '../src/saving';
 import { dateLabel } from '../src/sim';
 
 // A played demo city: some days stepped so occupancy, money and rng have moved.
@@ -91,30 +91,19 @@ test('slots: a damaged slot reports corrupt, a newer one reports version, and ne
  await assert.rejects(s.get(AUTO_SLOT), (e: unknown) => e instanceof SaveError && e.kind === 'corrupt');
  await assert.rejects(s.get(SAFETY_SLOT), (e: unknown) => e instanceof SaveError && e.kind === 'version');
  assert.equal((await s.get(MANUAL_SLOT))!.sim.day, 3, 'a bad slot does not affect the others');
- const reads = await Promise.all(([MANUAL_SLOT, AUTO_SLOT, SAFETY_SLOT]).map(k => s.get(k).then(x => x, error => ({ error }))));
- const rows = slotRows([['manual', reads[0]], ['auto', reads[1]], ['safety', reads[2]]], dateLabel);
- assert.deepEqual(rows.map(r => r.loadable), [true, false, false]);
- assert.match(rows[1].text, /自动存档：无法读取 · 存档内容已损坏/); assert.match(rows[2].text, /应急档：无法读取 · 存档来自更新版本/);
+ assert.match(saveErrorText(await s.get(AUTO_SLOT).catch(e => e)), /存档内容已损坏/);
+ assert.match(saveErrorText(await s.get(SAFETY_SLOT).catch(e => e)), /存档来自更新版本/);
 });
 
-test('a newer auto-save and an older manual save are both listed, the newer marked, either loadable', () => {
- const manual = { ...played(3), savedAt: 1000 }, auto = { ...played(4), savedAt: 2000 };
- const rows = slotRows([['manual', manual], ['auto', auto], ['safety', undefined]], dateLabel);
- assert.deepEqual(rows.map(r => [r.kind, r.loadable, r.newest]), [['manual', true, false], ['auto', true, true], ['safety', false, false]]);
- assert.match(rows[0].text, /^手动存档：建城第 1 年/); assert.match(rows[2].text, /应急档：暂无/);
- // A single save is not called 最新 (nothing to compare against).
- assert.deepEqual(slotRows([['manual', manual], ['auto', undefined], ['safety', undefined]], dateLabel).map(r => r.newest), [false, false, false]);
-});
-
-test('a state that would not load back is never written: the last good save in the slot stays', async () => {
+test('a state that would not load back is never written: the city keeps its last good save', async () => {
  const idb = new IDBFactory(), s = new SaveStore(() => idb), good = played(2);
- await s.put(MANUAL_SLOT, good);
+ await s.putCity('a', good);
  const broken = structuredClone(played(9)) as SaveGame; (broken.sim as SimState).money = NaN;
- const m = new SaveManager(s, async () => ({ gen: 1, game: broken }), () => 1);
- const r = await m.save('manual');
+ const m = new SaveManager(s, async () => ({ gen: 1, city: 'a', game: broken }), () => 1);
+ const r = await m.save('switch');
  assert.equal(r.ok, false); assert.match(r.ok ? '' : 'reason' in r ? r.reason : '', /存档内容已损坏.*money/);
- assert.equal((await s.get(MANUAL_SLOT))!.sim.day, 2);
+ assert.equal((await s.getCity('a'))!.sim.day, 2);
  // And upgradeState still gives every field a value, so what we write always reads back.
- const ok = new SaveManager(s, async () => ({ gen: 1, game: { ...good, sim: upgradeState({ ...good.sim }) } }), () => 1);
+ const ok = new SaveManager(s, async () => ({ gen: 1, city: 'a', game: { ...good, sim: upgradeState({ ...good.sim }) } }), () => 1);
  assert.equal((await ok.save('auto')).ok, true);
 });

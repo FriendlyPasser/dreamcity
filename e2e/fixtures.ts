@@ -47,8 +47,8 @@ export class Game {
   async clickTile(x: number, y: number) { const p = await this.screenOf(x, y); await this.page.mouse.click(p.x, p.y); }
   async tool(name: string) { await this.page.click(`[data-tool="${name}"]`); await expect(this.page.locator(`[data-tool="${name}"]`)).toHaveAttribute('aria-pressed', 'true'); }
   async newCity() {
-    await this.openSettings(); await this.page.click('#new');
-    await this.page.click('#confirm-dialog [data-choice="ok"]');
+    await this.openSettings(); await this.page.click('#cities');
+    await this.page.click('#start-guided');
     await this.page.waitForFunction(() => (window as Hook).dreamcity.buildings === 0 && (window as Hook).dreamcity.sim.pop === 0, null, { timeout: 30_000 });
   }
   async openSettings() { if (await this.page.locator('#drawer-settings').isHidden()) await this.page.click('#btn-settings'); await expect(this.page.locator('#drawer-settings')).toBeVisible(); }

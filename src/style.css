@@ -378,3 +378,11 @@ dialog p{color:var(--muted)}
 .city-name-row input{flex:1;min-width:8rem;border:1px solid var(--line,#d9d2c8);border-radius:8px;padding:.35rem .55rem;background:var(--panel,#fffdf8);color:inherit;font:inherit}
 #event-dialog{max-width:22rem}
 #event-dialog .choices{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.8rem}
+/* 欢迎 / 我的城市 */
+#welcome{position:fixed;width:min(480px,calc(100vw - 32px))}
+#welcome .close{top:14px;right:14px}#welcome .close[hidden]{display:none}
+#welcome .slots{max-height:min(240px,32vh);overflow-y:auto;margin-top:var(--sp-1)}
+#welcome .slot{padding:6px 8px;border-radius:var(--r-sm);background:var(--hover)}
+#welcome .slot b{color:var(--ink);font-weight:600;margin-right:6px}
+#welcome .slot.current{outline:1.5px solid var(--outline)}
+#welcome .city-name-row{margin-top:var(--sp-3)}

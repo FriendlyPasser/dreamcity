@@ -106,10 +106,10 @@ test('service coverage preview grows when an extra station is seeded', () => {
 
 // Cost tag, building card, layer buttons, confirm dialog and Ctrl+Z are exercised in a real browser by e2e/flow.spec.ts
 // and e2e/layout.spec.ts (#11); only the wiring the browser suite does not reach yet stays as a source check.
-test('main UI wires the coverage preview and the safety slot', () => {
+test('main UI wires the coverage preview and saves the city before switching', () => {
  const src = uiSrc();
  assert.match(src, /coveragePreview/);
- assert.match(src, /safety/);
+ assert.match(src, /saveBeforeSwitch/);
 });
 
 import { collectProblems, summarizeProblems, explainDemand } from '../src/inspect';

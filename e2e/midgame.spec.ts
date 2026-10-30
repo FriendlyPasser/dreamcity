@@ -52,7 +52,6 @@ async function importPending(page: any, game: any) {
   const file = await pendingSave(page, game);
   await game.openSettings();
   await page.locator('#import-file').setInputFiles(file);
-  await page.click('#confirm-dialog [data-choice="ok"]');
 }
 
 test('待处理的城市小事：导入后弹出，Esc 搁置后可从提醒栏重开，换城后不残留', async ({ page, game }) => {
@@ -88,8 +87,8 @@ test('待处理的城市小事：导入后弹出，Esc 搁置后可从提醒栏�
   await page.keyboard.press('Escape');
   await expect(chip).toBeVisible();
   await game.openSettings();
-  await page.click('#demo');
-  await page.click('#confirm-dialog [data-choice="ok"]');
+  await page.click('#cities');
+  await page.click('#start-demo');
   await expect.poll(() => game.dc(d => d.sim.pendingEvent)).toBe(null);
   await expect(chip).toHaveCount(0);
   await expect(dlg).toBeHidden();
