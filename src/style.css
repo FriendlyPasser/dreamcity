@@ -322,13 +322,15 @@ dialog p{color:var(--muted)}
   .hud .date,.hud .clock{display:none}
   #guide{width:220px}
 }
-/* 矮窗口（如 960×600 的最小桌面窗口）：侧栏收紧，整条留在底栏上方、不伸出窗口（#11 浏览器回归发现） */
+/* 矮窗口（如 960×600 的最小桌面窗口）：侧栏收紧，整条留在底栏上方、不伸出窗口（#11 浏览器回归发现）；
+   加了食物一栏（#53）后再收紧上下留白，宽度不变，免得碰到建筑卡和引导卡 */
 @media(max-height:720px) and (min-width:761px){
-  .info-btn{padding:4px 4px 3px;gap:1px}
+  .info-rail{gap:1px}
+  .info-btn{padding:2px 4px;gap:0}
   .info-rail .info-icon{width:28px;height:22px;margin-bottom:1px}
   .info-rail .info-icon svg{width:16px;height:16px}
-  .layer-btn{padding:2px 4px}
-  .layer-btn .info-icon{width:24px;height:19px}
+  .layer-btn{padding:1px 4px}
+  .layer-btn .info-icon{width:24px;height:18px}
   .layer-btn .info-icon svg{width:14px;height:14px}
   .rail-sep{margin:3px 6px}
 }
@@ -337,7 +339,8 @@ dialog p{color:var(--muted)}
   .topbar{top:12px}
   .chip{padding:0 var(--sp-2)}
   .chip.round{padding:0}
-  .info-btn{min-width:44px;padding:5px 2px}
+  .info-rail{gap:1px}
+  .info-btn{min-width:44px;padding:3px 2px}
   .info-icon{font-size:var(--fs-body)}
   .layer-legend{left:calc(var(--edge) + 64px);width:auto}
   .drawer{left:var(--edge);width:auto;max-height:calc(100vh - 260px)}
