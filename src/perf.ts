@@ -27,7 +27,7 @@ export function createMixed(size = 256): City {
   let s = 99; const rand = () => { s = Math.imul(1664525, s) + 1013904223 | 0; return (s >>> 0) / 4294967296; };
   const drop: number[] = [];
   for (const b of city.buildings.values()) {
-    if (b.kind === 'tree' || b.kind === 'home' || b.kind === 'tower' || b.kind === 'shop' || b.kind === 'factory' || b.kind === 'cottage' || b.kind === 'highrise' || b.kind === 'mixed') drop.push(b.id);
+    if (b.kind === 'tree' || b.kind === 'home' || b.kind === 'tower' || b.kind === 'shop' || b.kind === 'factory' || b.kind === 'cottage' || b.kind === 'highrise' || b.kind === 'mixed' || b.kind === 'lab' || b.kind === 'farm') drop.push(b.id);
   }
   for (const id of drop) city.remove(id);
   for (let i = 0; i < n * n; i++) if (city.zones[i]) city.zones[i] = 0;

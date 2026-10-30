@@ -59,7 +59,7 @@ export function migrate(raw: unknown): Raw {
  }
  return cur;
 }
-const MAX_SIZE = 1024, MIN_SIZE = 8, MAX_FLOORS = 40, MAX_SIDE = 4, ZONES = 6;
+const MAX_SIZE = 1024, MIN_SIZE = 8, MAX_FLOORS = 40, MAX_SIDE = 4, ZONES = 8;
 const int = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
 const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
 // Accepts a Uint8Array or (older hand-made / JSON saves) a plain number array; returns a fresh Uint8Array.
