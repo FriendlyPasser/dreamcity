@@ -4,10 +4,13 @@ import { Application, Container, Graphics, Sprite, type Texture } from 'pixi.js'
 import { City, createDemo, createEmpty, iso, uniso, zoomAt, seeded, roadShape, SERVICE_KINDS, CHUNK, MAP_SIZE, specs, ZONE_OF, isService, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
 import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, serviceCoverage, type SimState, type Analysis } from './sim';
-import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, beginUndo, finishUndo, UNDO_DEPTH, type Edit, type EditResult, type UndoRecord } from './edits';
-import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, safetyLabel, mergePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
-import type { Snapshot, ToHost } from './simhost';
-import { saveGame, loadGame, AUTO_SLOT, SAFETY_SLOT } from './save';
+import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, UNDOABLE, type Edit, type EditResult } from './edits';
+import { EditLedger, type AckOutcome, type EditAck, type UndoEntry } from './confirm';
+import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, mergePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
+import type { DumpReply, FromHost, ToHost } from './simhost';
+import { store as saveStore, loadGame, saveErrorText } from './save';
+import { readSave, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
+import { SaveManager, backupThenConfirm, saveText, slotRows, clock, SLOT_OF, KIND_LABEL, type Dump, type SaveReport, type SaveKind, type SlotRead } from './saving';
 import { Vehicles, drawWalker } from './vehicles';
 import { LANE_CAPACITY } from './traffic';
 import { seasonOf, clockLabel, DAY_SECONDS, SEASON_LABEL, WEATHER_LABEL, type Season, type Weather } from './seasons';
