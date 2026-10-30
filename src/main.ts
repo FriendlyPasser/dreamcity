@@ -20,10 +20,10 @@ import { Sound } from './audio';
 import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts, isUnlocked, levelFor, unlockLevel, type Milestone } from './progress';
 import { GOALS, SOFT_EVENTS, softById, normalizeCityName, DEFAULT_CITY_NAME } from './goals';
 import './style.css';
-import { TOOLS, TOOL_INFO, SPEED_GLYPH, SPEED_LABEL, DENSITIES, ZONE_COLOR, LAYERS, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS, BAD_HIGH, zoneFor as zoneForTool, type Tool, type Layer } from './tools';
+import { TOOLS, TOOL_INFO, SPEED_GLYPH, SPEED_LABEL, DENSITIES, INDUSTRIES, ZONE_COLOR, LAYERS, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS, BAD_HIGH, zoneFor as zoneForTool, type Tool, type Layer } from './tools';
 import { mountShell } from './shell';
-let resZone:Zone=1;
-const zoneFor=(t:Tool)=>zoneForTool(t,resZone);
+let resZone:Zone=1,indZone:Zone=3;
+const zoneFor=(t:Tool)=>zoneForTool(t,resZone,indZone);
 // The HTML shell (top bar, drawers, dock, dialogs) is built in shell.ts; everything below wires behaviour onto its ids.
 mountShell();
 const sound=new Sound();
@@ -511,6 +511,9 @@ function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAl
 function selectService(k:ServiceKind){serviceKind=k;document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const on=b.dataset.service===k;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#tool-hint').textContent=`${SERVICES[k].desc} · ${k==='utility'?`供给 ${Math.round(UTILITY_CAPACITY*sim.budget)} · 沿道路送到所有临街建筑`:`覆盖沿道路 ${SERVICES[k].radius} 格`} · ¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月维护 ¥${SERVICES[k].upkeep}`;if(tool==='service'){setLayer(k==='utility'?'none':k);updateServicePreview();}paintHover();}
 function selectDensity(z:Zone){resZone=z;document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>{const on=Number(b.dataset.density)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
  const [,n,,d]=DENSITIES.find(([k])=>k===z)!;$('#tool-hint').textContent=`${n} · ${d}`;paintHover();}
+function selectIndustry(z:Zone){indZone=z;document.querySelectorAll<HTMLButtonElement>('[data-industry]').forEach(b=>{const on=Number(b.dataset.industry)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
+ const [,n,,d]=INDUSTRIES.find(([k])=>k===z)!;$('#tool-hint').textContent=`${n} · ${d}`;paintHover();}
+document.querySelectorAll<HTMLButtonElement>('[data-industry]').forEach(b=>b.onclick=()=>{sound.click();selectIndustry(Number(b.dataset.industry) as Zone);if(tool!=='zoneI')selectTool('zoneI');});
 document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>b.onclick=()=>{sound.click();selectDensity(Number(b.dataset.density) as Zone);if(tool!=='zoneR')selectTool('zoneR');});
 document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>b.onclick=()=>{sound.click();selectService(b.dataset.service as ServiceKind);if(tool!=='service')selectTool('service');});
 document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=()=>{edit({t:'taxes',taxes:{...sim.taxes,[i.dataset.tax as 'r'|'c'|'i']:Number(i.value)}});updateHud();});
@@ -559,8 +562,8 @@ function selectTool(t:Tool){
  if(tool==='service'&&t!=='service'){clearServicePreview();setLayer(layerBeforeService);}
  if(t==='service'&&tool!=='service')layerBeforeService=layer;
  tool=t;document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>{const active=b.dataset.tool===t;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
- $('#tool-name').textContent=TOOL_INFO[t].label;$('#tool-hint').textContent=TOOL_INFO[t].hint;$('#services').hidden=t!=='service';$('#densities').hidden=t!=='zoneR';
- if(t==='service')selectService(serviceKind);if(t==='zoneR')selectDensity(resZone);else if(t!=='select')hideBuildingCard();
+ $('#tool-name').textContent=TOOL_INFO[t].label;$('#tool-hint').textContent=TOOL_INFO[t].hint;$('#services').hidden=t!=='service';$('#densities').hidden=t!=='zoneR';$('#industries').hidden=t!=='zoneI';
+ if(t==='service')selectService(serviceKind);if(t==='zoneR')selectDensity(resZone);else if(t==='zoneI')selectIndustry(indZone);else if(t!=='select')hideBuildingCard();
  app.canvas.style.cursor=t==='select'?'grab':'crosshair';drag=null;paintHover();
 }
 document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>b.onclick=()=>{sound.tool();selectTool(b.dataset.tool as Tool);});

@@ -7,7 +7,7 @@ export type Spot = { x: number; y: number; w: number; d: number; tx: number; ty:
 export type BlockerKey = 'road' | 'utility' | 'plantFull' | 'demand' | 'space' | 'stranded' | 'noJob' | 'commute' | 'service';
 export type Blocker = { key: BlockerKey; zone?: Zone; title: string; hint: string; count: number; spots: Spot[] };
 const MAX_SPOTS = 40, LONG_COMMUTE = 25, LOW_COVER = .2;
-const ZONES: Zone[] = [1, 4, 5, 6, 2, 3];
+const ZONES: Zone[] = [1, 4, 5, 6, 2, 3, 7, 8];
 const short = (z: Zone) => ZONE_NAME[z].replace(/区$/, '');
 // Connected (4-way) groups of the marked tiles, largest first, as bounding boxes.
 export function clusters(n: number, marked: Uint8Array): Spot[] {

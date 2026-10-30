@@ -2,7 +2,7 @@
 import { computeTraffic, roadAccess, type Traffic, type HomeJobs } from './traffic';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
 import { claimReadyGoals, maybeQueueSoftEvent, type GoalDef } from './goals';
-import { City, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isService, uses, WORKER_SHARE, type Building, type Kind, type Zone, type ServiceKind } from './core';
+import { City, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, WORKER_SHARE, type Building, type Kind, type Zone, type ServiceKind } from './core';
 export type Demand = { r: number; c: number; i: number };
 export type Taxes = { r: number; c: number; i: number };
 export type Ledger = { tax: number; roads: number; services: number; trees: number };
@@ -32,7 +32,7 @@ export const HISTORY_MONTHS = 12;
 // DAY_MS: real milliseconds per simulated day at each speed (pause, 1×, 2×, 3×).
 export const DAY_MS = [Infinity, 500, 250, 120];
 export const ROAD_COST = 20, TREE_COST = 30, START_MONEY = 20000, ROAD_REACH = 3, BASE_TAX = 9;
-export const MAX_FLOORS: Record<Zone, number> = { 0: 0, 1: 5, 2: 3, 3: 2, 4: 2, 5: 10, 6: 4 };
+export const MAX_FLOORS: Record<Zone, number> = { 0: 0, 1: 5, 2: 3, 3: 2, 4: 2, 5: 10, 6: 4, 7: 3, 8: 1 };
 export const SERVICES: Record<ServiceKind, { label: string; cost: number; upkeep: number; radius: number; desc: string }> = {
  // utility has no radius: it feeds every street-front lot through the roads, up to its capacity (see utilitySupply).
  utility: { label: '水电站', cost: 3000, upkeep: 200, radius: 0, desc: '没有水电，分区不会生长，居民也住不久' },
@@ -93,7 +93,7 @@ export function computeDemand(c: { pop: number; cJobs: number; iJobs: number }, 
 // out-supply its shoppers, so the plain average stalled any mixed-only district; a shop surplus now only slows it (never below
 // MIXED_HOME_SHARE of residential demand), and a shop shortage lifts it.
 export const MIXED_HOME_SHARE = .6;
-export const demandOf = (d: Demand, z: Zone) => z===1||z===4||z===5 ? d.r : z===2 ? d.c : z===3 ? d.i : z===6 ? d.r*MIXED_HOME_SHARE+Math.max(0, d.c)*(1-MIXED_HOME_SHARE) : 0;
+export const demandOf = (d: Demand, z: Zone) => z===1||z===4||z===5 ? d.r : z===2 ? d.c : isIndustry(z) ? d.i : z===6 ? d.r*MIXED_HOME_SHARE+Math.max(0, d.c)*(1-MIXED_HOME_SHARE) : 0;
 const neighbours = (i: number, n: number) => { const x = i%n, y = (i/n)|0; return [x>0?i-1:-1, x<n-1?i+1:-1, y>0?i-n:-1, y<n-1?i+n:-1]; };
 // Grid distance to the nearest road, capped at ROAD_REACH+1.
 export function roadDistance(city: City) {
@@ -216,6 +216,8 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newStat
  for (const b of city.buildings.values()) {
   const z = ZONE_OF[b.kind];
   if (z===3) { stamp(pollution, n, b, 6, .45); stamp(noise, n, b, 4, .3); stamp(lv, n, b, 5, -.08); }
+  else if (z===7) { stamp(noise, n, b, 2, .1); stamp(pollution, n, b, 2, .05); } // tech park: clean, a little traffic hum
+  else if (z===8) { stamp(noise, n, b, 1, .05); stamp(pollution, n, b, FARM_CLEAN.radius, -FARM_CLEAN.amount); } // farmland soaks up pollution
   else if (z===2) { stamp(noise, n, b, 2, .15); stamp(lv, n, b, 4, .025*b.floors); }
   else if (z===6) { stamp(noise, n, b, 2, .1); stamp(lv, n, b, 4, .03); }
   else if (z===4) stamp(lv, n, b, 2, .03); // garden lots
@@ -251,7 +253,7 @@ export function homePenalty(h: HomeJobs | undefined, anyJobs: boolean) {
 // Slim lots stay low so streets keep a human scale; high-density lots may go about twice as tall.
 export const maxFloors = (b: Pick<Building,'w'|'d'|'kind'>) => { const z = ZONE_OF[b.kind], a = b.w*b.d, tall = z===5;
  return Math.min(MAX_FLOORS[z], a===1 ? (tall ? 4 : 3) : a===2 ? (tall ? 6 : 4) : (tall ? 10 : 5)); };
-const GROW_KIND: Record<Exclude<Zone, 0>, Kind> = { 1: 'home', 2: 'shop', 3: 'factory', 4: 'cottage', 5: 'highrise', 6: 'mixed' };
+const GROW_KIND: Record<Exclude<Zone, 0>, Kind> = { 1: 'home', 2: 'shop', 3: 'factory', 4: 'cottage', 5: 'highrise', 6: 'mixed', 7: 'lab', 8: 'farm' };
 const FOOTPRINTS = [[2,2],[2,1],[1,2],[1,1]] as const;
 // Growth rules (#28 reads the same ones to explain blocked lots). An empty zoned tile is a candidate lot when it is within
 // ROAD_REACH of a street and has water & power; nothing grows while the plants are at capacity; a zone grows only while its
@@ -279,13 +281,16 @@ function targetOcc(b: Building, a: Analysis, s: SimState) {
  const idx = b.y*Math.round(Math.sqrt(a.dist.length))+b.x;
  const z = ZONE_OF[b.kind], h = a.happiness[idx], v = a.landValue[idx], u = a.coverage.utility[idx];
  if (u <= 0) return .25;
- const tax = z===3 ? s.taxes.i : s.taxes.c;
+ const tax = isIndustry(z) ? s.taxes.i : s.taxes.c;
  const home = clamp(.15+h*1.15, 0, 1), work = () => clamp(.55+v*.6-(tax-BASE_TAX)*.03-(z!==3 ? a.pollution[idx]*.4 : 0), 0, 1);
  // Mixed-use (#27): the homes upstairs fill by mood like any home, and the ground-floor shops need land value and spare
  // commercial demand; the building settles at the weaker of the two, so it is never an unconditional upgrade on plain housing.
  const t = z===6 ? Math.min(home, work()) : housesPeople(z) ? home : work();
  return u>=1 ? t : Math.min(t, .25+(t-.25)*u);
 }
+// Farmland cleans the air around it (a belt of farms buffers homes from workshops): pollution removed at the plot, fading
+// out over radius tiles. A tree removes .08 over 2 tiles; a workshop adds .45 over 6.
+export const FARM_CLEAN = { radius: 5, amount: .15 };
 // Average pollution over a building's footprint at or above this marks the lot as polluted.
 export const POLLUTED_LOT = .2;
 const footprintPollution = (p: Float32Array, n: number, b: Lot) => { let t = 0; for (let j = b.y; j < b.y+b.d; j++) for (let i = b.x; i < b.x+b.w; i++) t += p[j*n+i]; return t/(b.w*b.d); };
@@ -296,9 +301,9 @@ export function step(city: City, s: SimState): StepResult {
  const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, milestones: [], goals: [], softEvent: null, analysis: a };
  // Growth: sample empty, zoned, serviced lots within reach of a road.
  // New buildings only move in while the plants have spare capacity.
- const lots: number[][] = [[], [], [], [], [], [], []];
+ const lots: number[][] = [[], [], [], [], [], [], [], [], []];
  if (!plantsFull(a)) for (let i = 0; i < n*n; i++) if (lotOpen(city, a, i)) lots[city.zones[i]].push(i);
- for (const z of [1, 2, 3, 4, 5, 6] as const) {
+ for (const z of [1, 2, 3, 4, 5, 6, 7, 8] as const) {
   const dem = demandOf(s.demand, z); if (dem <= GROW_MIN_DEMAND || !lots[z].length) continue;
   for (let t = 0, tries = Math.ceil(dem*3); t < tries; t++) {
    const i = lots[z][Math.floor(rand(s)*lots[z].length)], x = i%n, y = (i/n)|0;
@@ -310,7 +315,7 @@ export function step(city: City, s: SimState): StepResult {
     if (!lotFits(city, a, z, x, y, w, d)) continue;
     const garden = w*d===1 && (z===1 || z===2 || z===4) && rand(s) < .3;
     // Low density starts as a one-storey cottage, high density at two or three floors, mixed-use with one floor of homes over the shops.
-    const floors = z===1 ? 1+Math.floor(rand(s)*2) : z===5 ? Math.min(2+Math.floor(rand(s)*2), floorCap(s.milestone)) : z===6 ? 2 : 1;
+    const floors = z===1 ? 1+Math.floor(rand(s)*2) : z===5 ? Math.min(2+Math.floor(rand(s)*2), floorCap(s.milestone)) : z===6 ? 2 : z===7 ? 1+Math.floor(rand(s)*2) : 1;
     const b = garden ? city.place('tree', x, y, rand(s) < .4 ? 1 : 3, Math.floor(rand(s)*3))
      : city.place(GROW_KIND[z], x, y, Math.floor(rand(s)*5), Math.floor(rand(s)*3), { w, d, floors });
     if (b) { if (!garden) b.occ = .5; res.grown.push(b); }

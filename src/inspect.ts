@@ -1,5 +1,5 @@
 // Pure helpers for M6 batch-2 UI: cost tags, building cards, erase/zone plans. No DOM.
-import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
+import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
@@ -131,8 +131,9 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
    if (landValue < .35) reasons.push(z===6 ? '地价偏低，底层商铺难开张' : '地价偏低，店铺难开张');
    if (pollution > .4) reasons.push('污染影响客流');
    if (sim.taxes.c > BASE_TAX+3) reasons.push(`商业税率偏高（${sim.taxes.c}%）`);
-  } else if (z===3) {
+  } else if (isIndustry(z)) {
    if (landValue < .3) reasons.push('周边吸引力不足');
+   if (z!==3 && pollution > .4) reasons.push(z===8 ? '污染影响收成' : '污染偏高，科技企业不愿入驻');
    if (sim.taxes.i > BASE_TAX+3) reasons.push(`工业税率偏高（${sim.taxes.i}%）`);
   }
   if (occ < .35 && !reasons.length) reasons.push(housesPeople(z) ? '暂时空置：再等等，或改善周边服务与需求' : '暂时空置：再等等，或提高周边地价');
@@ -141,7 +142,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  return {
   label: specs[b.kind].label, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs: Math.round((u.c+u.i)*occ),
   coverage, landValue, pollution, noise, happiness,
-  tax: z===2 || z===6 ? { label: '商业税', rate: sim.taxes.c } : z===3 ? { label: '工业税', rate: sim.taxes.i } : null,
+  tax: z===2 || z===6 ? { label: '商业税', rate: sim.taxes.c } : isIndustry(z) ? { label: '工业税', rate: sim.taxes.i } : null,
   commute: commute !== null && isFinite(commute) ? commute : (commute === null ? null : Infinity),
   reasons,
   employment: job ? { workers: job.workers, employed: job.workers-job.jobless, internal: job.internal, jobless: job.jobless, gap: job.gap } : null,
@@ -157,7 +158,7 @@ function meterRow(label: string, v: number): string {
 
 const GAP_TEXT: Record<JobGap, string> = { noRoad: '不临路', noRoute: '无路可达', noJob: '无空缺岗位' };
 export function formatBuildingCard(r: BuildingReport): string {
- const lines: string[] = [], work = r.zone===2 || r.zone===3;
+ const lines: string[] = [], work = r.zone===2 || isIndustry(r.zone as Zone);
  lines.push(`<div class="panel-title">${r.label}<small>${r.floors ? `${r.floors} 层${r.zone===6 ? ' · 底层商铺' : ''}` : '地景'}</small></div>`);
  if (r.zone > 0) {
   lines.push(`<div class="stat"><span>入住率</span><b>${pct(r.occ)}</b></div>`);
@@ -173,7 +174,7 @@ export function formatBuildingCard(r: BuildingReport): string {
  if (work) {
   lines.push(`<div class="coverage">${meterRow('水电', r.coverage.utility)}</div>`);
   lines.push(`<div class="stat"><span>地价</span><b>${pct(r.landValue)}</b></div>`);
-  if (r.zone===2) lines.push(`<div class="stat"><span>污染</span><b>${pct(r.pollution)}</b></div>`);
+  if (r.zone===2 || r.zone===7 || r.zone===8) lines.push(`<div class="stat"><span>污染</span><b>${pct(r.pollution)}</b></div>`);
   lines.push(`<div class="stat"><span>${r.tax!.label}</span><b>${r.tax!.rate}%</b></div>`);
   pushReasons(lines, r);
   return lines.join('');

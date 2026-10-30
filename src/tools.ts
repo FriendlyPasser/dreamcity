@@ -9,7 +9,7 @@ export const TOOL_INFO:Record<Tool,{icon:string;label:string;desc:string;hint:st
  road:{icon:'═',label:'道路',desc:'道路',hint:`拖动铺设 L 形道路 · ¥${ROAD_COST}/格`},
  zoneR:{icon:'⌂',label:'住宅区',desc:'住宅区',hint:'拖动框选 · 靠近道路的空地会长出住宅'},
  zoneC:{icon:'▤',label:'商业区',desc:'商业区',hint:'拖动框选 · 居民多了，小店就会开张'},
- zoneI:{icon:'⚙',label:'工业区',desc:'工业区',hint:'拖动框选 · 提供岗位，但会拉低周边地价'},
+ zoneI:{icon:'⚙',label:'工业区',desc:'工业区',hint:'拖动框选 · 提供岗位；可选工业、科技园或农业'},
  service:{icon:'⚑',label:'公共',desc:'公共设施',hint:'选一种设施，点击临路空地建造 · 2×2'},
  tree:{icon:'♧',label:'树木',desc:'银杏树',hint:`点击种树 · ¥${TREE_COST} · 提升周边地价`},
  erase:{icon:'⌫',label:'拆除',desc:'拆除',hint:'点击建筑拆除，拖动清空道路与分区'},
@@ -19,8 +19,12 @@ export const SPEED_GLYPH=['⏸','▶','▶▶','▶▶▶'],SPEED_LABEL=['暂停
 // [zone, name, tile line, tool hint]; the hints state each type's trade-off (#27, numbers from `npm run balance`).
 export const DENSITIES:[Zone,string,string,string][]=[[4,'低密度','独栋小屋 · ≤2 层','独栋小屋：居民最少、满意度最高，对水电和学校诊所压力小 · 最多 2 层'],[1,'中密度','住宅与公寓 · ≤5 层','花园住宅与城市公寓：人口与满意度均衡 · 最多 5 层'],
  [5,'高密度','高层公寓 · ≤10 层','高层公寓：同样占地住得最多、税收最高，但待业和通勤更多，学校诊所容易超负荷 · 最多 10 层'],[6,'商住一体','底商 + 住宅 · ≤4 层','底层商铺、楼上住宅：自带岗位、通勤最短，但住的人比中密度少，要有商业需求才住得满 · 最多 4 层']];
-// Indexed by zone: none, medium residential, commercial, industrial, low residential, high residential, mixed-use.
-export const ZONE_COLOR=[0,0x6cc497,0x86a5e8,0xf2b84b,0xaedb8c,0x3f9f86,0xb595dd];
+// The 工业区 tool paints one of three job zones, picked the same way: workshops, a tech park or farmland. Same tuple shape as DENSITIES.
+export const INDUSTRIES:[Zone,string,string,string][]=[[3,'工业','小工坊 · ≤2 层','小工坊：同样占地岗位最多，但污染和噪音会拉低周边地价 · 最多 2 层'],
+ [7,'科技园','科技厂房 · ≤3 层','科技厂房：几乎没有污染，可以挨着住宅；地价越高越容易招满，怕周边污染 · 最多 3 层'],
+ [8,'农业','农田 · 1 层','农田：岗位最少，安静无污染，还能净化周边 5 格的污染；放在工厂和住宅之间当绿色隔离带 · 只有 1 层']];
+// Indexed by zone: none, medium residential, commercial, industrial, low residential, high residential, mixed-use, tech park, farmland.
+export const ZONE_COLOR=[0,0x6cc497,0x86a5e8,0xf2b84b,0xaedb8c,0x3f9f86,0xb595dd,0x7cc6d6,0xa97c50];
 // Info layers: value read from the analysis, and whether high is good.
 export type Layer='none'|'traffic'|'happiness'|'pollution'|'noise'|Exclude<ServiceKind,'utility'>;
 export const LAYERS:[Layer,string][]=[['none','无'],['traffic','交通拥堵'],['happiness','满意度'],['pollution','污染'],['noise','噪音'],...SERVICE_KINDS.filter(k=>k!=='utility').map(k=>[k,`${SERVICES[k].label}覆盖`] as [Layer,string])];
@@ -46,5 +50,5 @@ export const LAYER_ICON:Record<Layer,string>={none:'',traffic:ICON.swap,happines
 export const INFO_RAIL:[string,string,string,string][]=[['jobs',ICON.people,'居民 / 岗位供给',''],['mood',ICON.heart,'满意度 · 点击看图层','layer:happiness'],['commute',ICON.swap,'平均通勤 · 点击看交通','layer:traffic'],['power',ICON.bolt,'水电 · 需求 / 供给能力','']];
 export const RAIL_LAYERS=LAYERS.filter(([k])=>!['none','happiness','traffic'].includes(k));
 export const BAD_HIGH=new Set<Layer>(['pollution','noise','traffic']);
-// Which zone a tool paints; the 住宅区 tool paints the density picked in the tool bar (resZone).
-export const zoneFor = (t: Tool, resZone: Zone): Zone | undefined => t==='zoneR' ? resZone : t==='zoneC' ? 2 : t==='zoneI' ? 3 : undefined;
+// Which zone a tool paints; the 住宅区 and 工业区 tools paint the type picked in the tool bar (resZone, indZone).
+export const zoneFor = (t: Tool, resZone: Zone, indZone: Zone = 3): Zone | undefined => t==='zoneR' ? resZone : t==='zoneC' ? 2 : t==='zoneI' ? indZone : undefined;

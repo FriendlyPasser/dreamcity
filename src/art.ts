@@ -77,6 +77,7 @@ function drawInto(g:Graphics,b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'va
  const c=soften(hex(palette[b.color])),rand=seeded(b.color*131+b.variant*17+b.floors*7+b.w*3+b.d+(b.kind==='shop'?999:0));
  if(b.kind==='tree')return drawTree(g,b.color,b.variant,season);
  if(b.kind==='park')return drawPark(g,b.w,b.d,season);
+ if(b.kind==='farm')return drawFarm(g,b.w,b.d,b.color,b.variant,season,rand);
  const x0=.08,y0=.08,w=b.w-.16,d=b.d-.16,h=heightOf(b),xr=x0+w,yl=y0+d;
  // Cast shadow toward +x (light from upper left), then a soft contact shadow.
  const s=Math.min(1.1,h/70);
@@ -84,6 +85,7 @@ function drawInto(g:Graphics,b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'va
  polygon(g,[iso(x0-.04,yl),iso(xr,yl),iso(xr+.06,yl+.06),iso(x0,yl+.06)],SHADOW,false,.12);
  block(g,x0,y0,w,d,0,h,c);
  if(b.kind==='factory')return drawFactory(g,x0,y0,w,d,h,c,rand);
+ if(b.kind==='lab')return drawLab(g,x0,y0,w,d,h,b.floors,rand);
  if(isService(b.kind))return drawService(g,b.kind,b.floors,x0,y0,w,d,h,c,rand);
  // Looks by height: cottages (1–2 floors) get flower boxes and sometimes a pitched roof, mid-rise (3) balconies, towers (4–5) rooftop machinery.
  // Mixed-use always has shops on the ground floor; cottages never do.
@@ -262,6 +264,48 @@ function drawFactory(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,c
  for(const [dx,dy,r] of [[3,-8,5],[10,-15,6.5],[19,-20,5]])g.circle(top.x+dx,top.y+dy,r).fill({color:0xffffff,alpha:.85}).stroke({color:INK,width:1,alpha:.35});
  return g;
 }
+// Tech park: pale glass curtain walls with mullions, a solar roof and a little rooftop dish.
+function drawLab(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,floors:number,rand:()=>number){
+ const xr=x0+w,yl=y0+d;
+ const glass=(side:'L'|'R',x:number,y:number,len:number)=>{
+  for(let f=0;f<floors;f++){const z0=BASE+f*FLOOR+3,z1=z0+FLOOR-6;
+   polygon(g,wallQuad(side,x,y,.08,len-.08,z0,z1),side==='L'?0xbfe3ec:0xa5cfdc,1.2);
+   for(let i=1,n=Math.max(2,Math.round(len*3));i<n;i++){const u=.08+i*(len-.16)/n,a=side==='L'?iso(x+u,y,z0):iso(x,y+u,z0),e=side==='L'?iso(x+u,y,z1):iso(x,y+u,z1);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:.8,alpha:.55});}
+   if(rand()<.6)light(wallQuad(side,x,y,.08+rand()*(len*.4),.3+len*.5,z0,z1));
+  }};
+ glass('L',x0,yl,w);glass('R',xr,y0,d);
+ // Entrance canopy.
+ const u=w*.35;polygon(g,[iso(x0+u,yl,16),iso(x0+u+.5,yl,16),iso(x0+u+.5,yl+.25,14),iso(x0+u,yl+.25,14)],0xf3f1ee,1.2);
+ if(w>.9)solar(g,x0+.2,y0+.2,Math.min(w-.4,1.2),h);
+ const p=iso(xr-.35,yl-.35,h);g.moveTo(p.x,p.y).lineTo(p.x,p.y-8).stroke({color:INK,width:1.2});
+ g.ellipse(p.x-2,p.y-10,5,3).fill(0xf3f1ee).stroke({color:INK,width:1});glow?.circle(p.x,p.y-8,3).fill({color:0x8fe3f0,alpha:.6});
+ return g;
+}
+// Farmland: tilled rows behind a low fence. Each plot grows one of five crops (picked by its colour) so a farm district reads
+// as a patchwork: [row colour, speck colour or none] per season. Rows run along x or y by variant; winter is snow for all.
+type Crop=Record<Exclude<Season,'winter'>,[number,number|null]>;
+const CROPS:Crop[]=[
+ {spring:[0xa8d77a,null],summer:[0x9cc65a,null],autumn:[0xf0c75a,0xe0a840]}, // wheat
+ {spring:[0xf6d84a,0xfff3a0],summer:[0x7fbf6a,null],autumn:[0xc9a24e,null]}, // rapeseed
+ {spring:[0x9fbf8a,null],summer:[0xb59be0,0xd8c8f4],autumn:[0x9d86c8,null]}, // lavender
+ {spring:[0x7fcf8a,null],summer:[0x5fb86e,0x3f9a58],autumn:[0x8fbf5a,0xf08a3c]}, // vegetables, pumpkins in autumn
+ {spring:[0xf4a3b6,0xfdf6ec],summer:[0x6dbf6b,0xe0525a],autumn:[0xd98a5a,null]}, // flowers / strawberries
+];
+const SOIL=[0x8a6a4a,0x9a7656,0x7d5f45];
+function drawFarm(g:Graphics,w:number,d:number,color:number,variant:number,season:Season,rand:()=>number){
+ const x0=.04,y0=.04,xr=w-.04,yl=d-.04,winter=season==='winter';
+ const [crop,speck]=winter?[0xf4f6fb,null]:CROPS[color%CROPS.length][season],soil=winter?0xd9dbe6:SOIL[variant%SOIL.length];
+ polygon(g,[iso(x0,y0),iso(xr,y0),iso(xr,yl),iso(x0,yl)],soil,1.2);
+ // Furrows: crop strips alternating with soil, along x or along y.
+ const alongX=variant%2===0,len=alongX?d:w,n=Math.round(len*4);
+ for(let i=0;i<n;i++){const a=(alongX?y0:x0)+i*((alongX?yl-y0:xr-x0)/n)+.04,b=a+(alongX?yl-y0:xr-x0)/n*.55;
+  polygon(g,alongX?[iso(x0+.06,a),iso(xr-.06,a),iso(xr-.06,b),iso(x0+.06,b)]:[iso(a,y0+.06),iso(b,y0+.06),iso(b,yl-.06),iso(a,yl-.06)],crop,false);
+  if(speck!==null)for(let k=0;k<3;k++)if(rand()<.7){const t=(alongX?x0:y0)+.15+rand()*((alongX?xr-x0:yl-y0)-.3),p=alongX?iso(t,(a+b)/2):iso((a+b)/2,t);g.circle(p.x,p.y-1,1.5).fill(speck);}}
+ // Fence posts along the front edge.
+ for(let i=0,k=Math.round(w*3);i<=k;i++){const t=x0+i*(xr-x0)/k,a=iso(t,yl),e=iso(t,yl,6);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0x9a7656,width:1.2});}
+ {const a=iso(x0,yl,4),e=iso(xr,yl,4);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0x9a7656,width:1});}
+ return g;
+}
 const CROWNS=[0xf4a3b6,0x6cc497,0x86b9e8,0xf6c343,0xc3a5ec];
 // Seasonal crowns for the two street trees: ginkgo (3) greens in spring, turns gold in autumn and is bare in winter;
 // the round tree (1) blossoms pink in spring, goes amber in autumn and keeps a snowy crown in winter. -1 means bare.
@@ -292,7 +336,7 @@ function drawTree(g:Graphics,color:number,variant:number,season:Season){
 }
 type Tex={texture:Texture;x:number;y:number};
 // Season only changes trees and parks, so other buildings share one texture all year.
-export const artKey=(b:Pick<Building,'kind'|'w'|'d'|'floors'|'color'|'variant'>,season:Season,facade=false)=>[b.kind,b.w,b.d,b.floors,b.color,b.variant,b.kind==='tree'||b.kind==='park'?season:'',facade&&b.floors>=3?'F':''].join('/');
+export const artKey=(b:Pick<Building,'kind'|'w'|'d'|'floors'|'color'|'variant'>,season:Season,facade=false)=>[b.kind,b.w,b.d,b.floors,b.color,b.variant,b.kind==='tree'||b.kind==='park'||b.kind==='farm'?season:'',facade&&b.floors>=3?'F':''].join('/');
 // Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.
 export class ArtCache {
  private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null}>();
