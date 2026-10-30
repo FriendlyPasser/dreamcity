@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, type Building } from '../src/core';
-import { analyze, newState, demandOf, serviceLoad, SERVICE_LOAD, SERVICE_MIN_SHARE, MIXED_HOME_SHARE } from '../src/sim';
+import { analyze, newState, demandOf, serviceLoad, serviceCoverage, SERVICES, SERVICE_LOAD, SERVICE_MIN_SHARE, MIXED_HOME_SHARE } from '../src/sim';
 import { inspectBuilding } from '../src/inspect';
 import { densityScenario, runScenario, type Housing } from '../src/balance';
 
@@ -91,4 +91,21 @@ test('two-sided high density overloads its one school; building another relieves
  assert.ok(a.school > 1, `school load ${a.school.toFixed(2)} over capacity`);
  assert.ok(b.school < 1, `school load ${b.school.toFixed(2)} after a second school`);
  assert.ok(b.happiness > a.happiness, 'relief shows up in happiness');
+});
+
+test('load is pooled per catchment: a crowded district across town does not thin out a quiet one (PR #38 review)', () => {
+ const M = 128, c = new City(M);
+ for (let x = 0; x < M; x++) { c.roads[20*M+x] = 1; c.roads[100*M+x] = 1; } // two streets far apart, not connected
+ put(c, 'utility', 0, 21, 0, 0); put(c, 'utility', 0, 101, 0, 0);
+ put(c, 'school', 30, 21, 0, 0); put(c, 'school', 30, 101, 0, 0);
+ const busy: Building[] = []; for (let i = 0; i < 6; i++) busy.push(put(c, 'highrise', 12+i*3, 18, 0, 0, { w: 2, d: 2, floors: 10 }));
+ const quiet = put(c, 'home', 32, 98, 0, 0, { w: 2, d: 2, floors: 2 });
+ const s = newState(), a = analyze(c, s), l = a.serviceLoad.school!;
+ assert.equal(l.groups.filter(g => g.capacity).length, 2, 'two separate catchments');
+ assert.ok(l.share < 1, 'the busy street is over capacity');
+ const q = quiet.y*M+quiet.x, raw = serviceCoverage(c, 'school', Math.round(SERVICES.school.radius));
+ assert.ok(Math.abs(a.coverage.school[q]-raw[q]) < 1e-6, 'the quiet street keeps its full coverage');
+ const b = busy[0].y*M+busy[0].x; assert.ok(a.coverage.school[b] < raw[b], 'the busy street is thinned');
+ assert.ok(!inspectBuilding(c, s, a, quiet).reasons.some(t => t.includes('超负荷')), 'no overload warning on the quiet street');
+ assert.ok(inspectBuilding(c, s, a, busy[0]).reasons.some(t => t.includes('小学超负荷')));
 });
