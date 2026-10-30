@@ -55,6 +55,9 @@ export const GOALS: GoalDef[] = [
 ];
 
 export const goalById = (id: string) => GOALS.find(g => g.id === id);
+/** What a claimed goal tells the UI: plain data only, so it can cross postMessage (GoalDef carries a ready() function). */
+export type GoalNote = { id: GoalId; name: string; line: string; reward: number; facade: boolean };
+export const goalNote = (g: GoalDef): GoalNote => ({ id: g.id, name: g.name, line: g.line, reward: g.reward, facade: !!g.facade });
 
 export function openGoals(s: SimState): GoalDef[] {
  return GOALS.filter(g => s.milestone >= g.need && !s.goalsDone.includes(g.id));

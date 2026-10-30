@@ -5,7 +5,7 @@ import { analyze, step, upgradeState, DAY_MS, type Analysis, type SimState } fro
 import { applyEdit, affectsAnalysis, beginUndo, finishUndo, type Edit } from './edits';
 import type { EditAck } from './confirm';
 import type { Milestone } from './progress';
-import type { GoalDef } from './goals';
+import { goalNote, type GoalNote } from './goals';
 export type ToHost =
  | { type: 'edit'; seq: number; edit: Edit }
  | { type: 'load'; seq: number; city: CityData; sim: SimState }
@@ -13,7 +13,8 @@ export type ToHost =
  // Ask for the authoritative city and state, e.g. to save it: answered with a DumpReply after every message sent before it.
  | { type: 'dump'; id: number };
 export type DumpReply = { type: 'dump'; id: number; seq: number; city: CityData; sim: SimState };
-export type StepEvents = { days: number; grown: number; upgraded: number; removed: number; milestones: Milestone[]; goals: GoalDef[]; softEvent: string | null; monthEnd: boolean };
+// Everything here is posted from the worker, so it must survive structuredClone: no functions, no class instances (#43 review).
+export type StepEvents = { days: number; grown: number; upgraded: number; removed: number; milestones: Milestone[]; goals: GoalNote[]; softEvent: string | null; monthEnd: boolean };
 export type FromHost = Snapshot | EditAck | DumpReply;
 // seq: the last edit/load applied. A snapshot with seq below what the main thread has sent is stale; only its events matter.
 export type Snapshot = {
@@ -55,7 +56,7 @@ export class SimHost {
  // One simulated day.
  advance() {
   const t0 = this.now(), r = step(this.city, this.sim), e = this.pending;
-  e.days++; e.grown += r.grown.length; e.upgraded += r.upgraded.length; e.removed += r.removed.length; e.milestones.push(...r.milestones); e.goals.push(...r.goals); e.softEvent ??= r.softEvent; e.monthEnd ||= r.monthEnd;
+  e.days++; e.grown += r.grown.length; e.upgraded += r.upgraded.length; e.removed += r.removed.length; e.milestones.push(...r.milestones); e.goals.push(...r.goals.map(goalNote)); e.softEvent ??= r.softEvent; e.monthEnd ||= r.monthEnd;
   this.stepMs = this.now()-t0; this.dirty = false;
   this.publish(r.analysis);
   return r;
