@@ -1,9 +1,10 @@
 // Mid-game goals and soft city events (#31). Pure: no DOM. Goals unlock after population milestones
 // and ask for commute / books / greenery — not more people. Claiming is idempotent.
-import type { City } from './core';
+import { WATER, type City } from './core';
+import { nearWater, openCount, startBlocks } from './terrain';
 import type { SimState } from './sim';
 
-export type GoalId = 'commute' | 'books' | 'green';
+export type GoalId = 'commute' | 'books' | 'green' | 'waterfront' | 'frontier' | 'metro';
 export type GoalDef = {
  id: GoalId;
  name: string;
@@ -52,7 +53,44 @@ export const GOALS: GoalDef[] = [
    return parks >= 3 && trees >= need;
   },
  },
+ // Late nodes (#58): 河港 / 新城 / 都会 each open one goal about the new map — the water, the bought land, the buses.
+ {
+  id: 'waterfront', name: '临水人家', need: 6, reward: 8000,
+  line: '河边的窗台上晒着被子，桥上傍晚总有人停下来看水。',
+  hint: '河港（3000 人）后：至少 1 座桥，且水边 4 格内有 30 栋以上住宅。',
+  ready: c => { const w = waterfront(c); return w.bridges >= 1 && w.homes >= WATERFRONT_HOMES; },
+ },
+ {
+  id: 'frontier', name: '新城拓荒', need: 7, reward: 10000,
+  line: '城市越过了最初的四块地，新街区的灯一盏盏亮起来。',
+  hint: '新城（5000 人）后：开放 8 块以上的地，且一半以上的住宅建在开局那 2×2 块之外。',
+  ready: c => openCount(c) >= 8 && outsideShare(c) >= .5,
+ },
+ {
+  id: 'metro', name: '都会通勤', need: 8, reward: 12000,
+  line: '早高峰的公交一辆接一辆，站台上的人都认识司机。',
+  hint: '都会（8000 人）后：至少 3 条公交线，且每天乘客不少于居民的 10%。',
+  ready: (_c, s) => s.lines.length >= 3 && s.riders >= s.pop*.1,
+ },
 ];
+
+export const WATERFRONT_HOMES = 30;
+/** Bridges (road tiles on water) and homes within 4 tiles of water. */
+export function waterfront(city: City) {
+ let bridges = 0, homes = 0;
+ for (let i = 0; i < city.terrain.length; i++) if (city.terrain[i] === WATER && city.roads[i]) bridges++;
+ if (!bridges) return { bridges, homes };
+ const near = nearWater(city, 4);
+ for (const b of city.buildings.values()) if (b.kind === 'home' && near[b.y*city.size+b.x] > 0) homes++;
+ return { bridges, homes };
+}
+/** Share of homes standing outside the middle 2×2 start blocks. */
+export function outsideShare(city: City) {
+ const start = new Set(startBlocks(city.size));
+ let all = 0, out = 0;
+ for (const b of city.buildings.values()) if (b.kind === 'home') { all++; if (!start.has(city.blockOf(b.x, b.y))) out++; }
+ return all ? out/all : 0;
+}
 
 export const goalById = (id: string) => GOALS.find(g => g.id === id);
 /** What a claimed goal tells the UI: plain data only, so it can cross postMessage (GoalDef carries a ready() function). */

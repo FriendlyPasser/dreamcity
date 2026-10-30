@@ -116,3 +116,47 @@ test('an event\'s mood lift outlasts the daily recompute, then fades (PR #43 rev
   const back = decodeSaveFile(encodeSaveFile({ city: createEmpty(32).serialize(), sim: { ...newState(1), moodBoost: .05 }, savedAt: 1 }));
   assert.equal(back.sim.moodBoost, .05);
 });
+
+test('late goals (#58): 临水人家, 新城拓荒 and 都会通勤 open at 河港 / 新城 / 都会', async () => {
+  const { City, WATER } = await import('../src/core');
+  const { waterfront, outsideShare, WATERFRONT_HOMES } = await import('../src/goals');
+  const one = { w: 1, d: 1, floors: 1 };
+  // A river down x = 30 of a 64 map, a bridge tile and homes on the east bank.
+  const c = new City(64);
+  for (let y = 0; y < 64; y++) c.terrain[y*64+30] = WATER;
+  for (let y = 0; y < WATERFRONT_HOMES; y++) assert.ok(c.place('home', 32, y, 0, 0, one));
+  const s = newState(9); s.pop = 3000;
+  s.milestone = 5;
+  assert.ok(!readyGoals(c, s).some(g => g.id === 'waterfront'), 'locked before 河港');
+  s.milestone = 6;
+  assert.equal(waterfront(c).bridges, 0);
+  assert.ok(!readyGoals(c, s).some(g => g.id === 'waterfront'), 'needs a bridge');
+  c.roads[40*64+30] = 1;
+  assert.deepEqual(waterfront(c), { bridges: 1, homes: WATERFRONT_HOMES });
+  assert.ok(readyGoals(c, s).some(g => g.id === 'waterfront'));
+  // Homes 6 tiles from the water do not count.
+  const far = new City(64);
+  for (let y = 0; y < 64; y++) far.terrain[y*64+30] = WATER;
+  far.roads[40*64+30] = 1;
+  for (let y = 0; y < WATERFRONT_HOMES; y++) far.place('home', 36, y, 0, 0, one);
+  assert.equal(waterfront(far).homes, 0);
+
+  // 新城拓荒: needs 8 open blocks and half the homes outside the start 2×2.
+  const big = new City(256); big.open.fill(0); for (const k of [27, 28, 35, 36]) big.open[k] = 1;
+  for (let i = 0; i < 10; i++) big.place('home', 100+i*2, 100, 0, 0, one); // start area (blocks 3..4 of 8 → tiles 96..159)
+  for (let i = 0; i < 10; i++) big.place('home', 20+i*2, 20, 0, 0, one);   // outside it
+  const t = newState(9); t.milestone = 7; t.pop = 5000;
+  assert.equal(outsideShare(big), .5);
+  assert.ok(!readyGoals(big, t).some(g => g.id === 'frontier'), 'only 4 blocks open');
+  for (const k of [29, 37, 20, 21]) big.open[k] = 1;
+  assert.ok(readyGoals(big, t).some(g => g.id === 'frontier'));
+
+  // 都会通勤: three lines and riders ≥ 10% of the people.
+  const m = newState(9); m.milestone = 8; m.pop = 8000; m.riders = 900;
+  m.lines = [1, 2].map(id => ({ id, stops: [] })) as typeof m.lines;
+  assert.ok(!readyGoals(c, m).some(g => g.id === 'metro'));
+  m.lines = [1, 2, 3].map(id => ({ id, stops: [] })) as typeof m.lines;
+  assert.ok(readyGoals(c, m).some(g => g.id === 'metro'));
+  m.riders = 700;
+  assert.ok(!readyGoals(c, m).some(g => g.id === 'metro'));
+});

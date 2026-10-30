@@ -33,8 +33,12 @@ export function generateTerrain(size: number, land: Land) {
    if (d <= rad*(1+.25*wob(a*6+10))) wet(x, y);
   }
  } else if (land.preset === 'bay') {
-  const shore = noise1(land.seed+4, 18), k = Math.round(size*.55+r()*size*.05);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if ((size-1-y)+x+shore(x-y+size)*14 < k) wet(x, y);
+  // The shore runs SE–NW (along x+y), wiggles on two scales and bows inland in the middle, so it reads as a bay.
+  const big = noise1(land.seed+4, 40), small = noise1(land.seed+5, 9), k = Math.round(size*.5+r()*size*.05);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+   const along = x+y, bow = Math.sin(Math.PI*along/(2*size))*size*.12;
+   if ((size-1-y)+x+big(along)*12+small(along)*3 < k+bow) wet(x, y);
+  }
  }
  return t;
 }

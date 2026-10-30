@@ -414,7 +414,7 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
  }
 // Closed blocks (#58) sit under a pale paper fog with soft hatching; the expansion view outlines the ones for sale.
  if(!city.open[city.blockOf(c.cx*CHUNK,c.cy*CHUNK)]){const x0=c.cx*CHUNK,y0=c.cy*CHUNK,x1=Math.min(S,x0+CHUNK),y1=Math.min(S,y0+CHUNK);
-  quad(ground,x0,y0,x1,y1,0xf6f1e7,.55);
+  quad(ground,x0,y0,x1,y1,0xe4ddcf,.5);
   if(detail)for(let k=2;k<CHUNK*2;k+=4){const a=Math.min(k,CHUNK),b=Math.max(0,k-CHUNK);line(ground,iso(x0+a,y0+b),iso(x0+b,y0+a),0xd9ccb0,.7);}}
 }
 // Water (#58): macaron blue with polka dots and a darker shoreline; ice with hairline cracks in winter.
