@@ -803,11 +803,12 @@ async function exportShot(){
  if(!wasHidden)toggleUI();
  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
  try{
-  const canvas=app.canvas as HTMLCanvasElement;
-  const url=canvas.toDataURL('image/png');
+  // Read the frame through Pixi (it renders into its own target), not the WebGL canvas: without preserveDrawingBuffer the
+  // canvas may already be cleared by the time this runs (PR #43 review).
+  const url=await app.renderer.extract.base64({target:app.stage,frame:app.screen,format:'png'});
   const a=document.createElement('a');
   const stamp=dateLabel(sim.day).replace(/\s+/g,'');
-  a.download=`${sim.cityName}-${stamp}.png`;a.href=url;a.click();
+  a.download=`${sim.cityName.replace(/[\\/:*?"<>|]/g,'_')}-${stamp}.png`;a.href=url;a.click();
   status(`已导出「${sim.cityName}」画面。`);
  }catch{fail('截图失败：浏览器限制了画布导出。');}
  finally{if(!wasHidden)toggleUI();}

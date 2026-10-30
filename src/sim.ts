@@ -19,6 +19,8 @@ export type SimState = {
  history: MonthPoint[]; historyFrom: number;
  // Mid-game (#31): cityName for keepsakes; goalsDone claimed once; facade rooftop gardens; soft-event queue + cooldown day.
  cityName: string; goalsDone: string[]; facade: number; pendingEvent: string | null; eventDay: number;
+ // moodBoost: happiness added by city events, fading day by day (see goals.ts).
+ moodBoost: number;
 };
 // A month-end record. jobs is job supply (census); employed / jobless / stranded come from the same commute analysis as the
 // HUD (#26): stranded = jobless with no road or no route to any job.
@@ -51,7 +53,7 @@ export function utilitySupply(city: City, budget = 1) {
 export const newState = (seed = 1): SimState => ({
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
  taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, tutorial: -1, history: [], historyFrom: 0,
- cityName: '未命名街区', goalsDone: [], facade: 0, pendingEvent: null, eventDay: 0,
+ cityName: '未命名街区', goalsDone: [], facade: 0, pendingEvent: null, eventDay: 0, moodBoost: 0,
 });
 // Older saves predate taxes, budget and the ledger (M2) and milestones (M4); they keep the milestones their population already earned.
 // A state without history starts recording on its current day (see MonthPoint).
@@ -305,6 +307,8 @@ export function step(city: City, s: SimState): StepResult {
  let weight = 0, mood = 0;
  for (const b of city.buildings.values()) if (housesPeople(ZONE_OF[b.kind])) { const w = uses(b).r*occ(b); weight += w; mood += w*a.happiness[b.y*n+b.x]; }
  s.happiness = weight ? mood/weight : .5;
+ // An event's lift sits on top of the day's mood and fades (half-life about two weeks).
+ if (s.moodBoost > 0) { s.happiness = clamp(s.happiness+s.moodBoost, 0, 1); s.moodBoost = s.moodBoost > .002 ? s.moodBoost*.95 : 0; }
  s.commute = a.traffic.avgCommute;
  { const e = a.traffic.employment; s.employed = e.employed; s.jobless = e.noJob+e.noRoute+e.noRoad; }
  s.demand = computeDemand(c, s.taxes, s.happiness); s.pop = c.pop; s.jobs = c.cJobs+c.iJobs;

@@ -89,28 +89,33 @@ export type SoftEvent = {
  choices: { id: string; label: string; note: string; apply: (s: SimState) => void }[];
 };
 
+// Mood from an event: happiness itself is recomputed from the map every day, so a choice adds to sim.moodBoost instead, which
+// step() lays on top of the day's happiness and lets fade (PR #43 review). Capped so events stay a nudge.
+export const MOOD_BOOST_MAX = .1;
+const boost = (s: SimState, v: number) => { s.moodBoost = Math.min(MOOD_BOOST_MAX, s.moodBoost + v); };
+
 export const SOFT_EVENTS: SoftEvent[] = [
  {
   id: 'neighbor', title: '邻里小聚',
   body: '几户人家想在街口摆一张长桌，分享刚烤好的面包。要不要帮他们挪开路边的花箱？',
   choices: [
-   { id: 'help', label: '帮忙布置', note: '邻里多了笑声。', apply: s => { s.happiness = Math.min(1, s.happiness + .04); } },
-   { id: 'quiet', label: '保持安静', note: '大家各自安静地过了一晚。', apply: s => { s.happiness = Math.min(1, s.happiness + .01); } },
+   { id: 'help', label: '帮忙布置', note: '邻里多了笑声。', apply: s => { boost(s, .04); } },
+   { id: 'quiet', label: '保持安静', note: '大家各自安静地过了一晚。', apply: s => { boost(s, .01); } },
   ],
  },
  {
   id: 'rain_day', title: '一场小雨',
   body: '春雨打湿了银杏叶。有人提议把长椅擦干，也有人想干脆发一把伞给路人。',
   choices: [
-   { id: 'benches', label: '擦干长椅', note: '公园又坐满了人。', apply: s => { s.happiness = Math.min(1, s.happiness + .03); } },
-   { id: 'umbrellas', label: '分发雨伞', note: '花了一点钱，换来几句谢谢。', apply: s => { s.money -= 200; s.happiness = Math.min(1, s.happiness + .05); } },
+   { id: 'benches', label: '擦干长椅', note: '公园又坐满了人。', apply: s => { boost(s, .03); } },
+   { id: 'umbrellas', label: '分发雨伞', note: '花了一点钱，换来几句谢谢。', apply: s => { s.money -= 200; boost(s, .05); } },
   ],
  },
  {
   id: 'market', title: '周末市集',
   body: '商户想在大道旁办一场小市集。人多一点会吵，但也能让空铺热闹起来。',
   choices: [
-   { id: 'host', label: '办起来', note: '市集带来一点额外税收。', apply: s => { s.money += 500; s.happiness = Math.min(1, s.happiness + .02); } },
+   { id: 'host', label: '办起来', note: '市集带来一点额外税收。', apply: s => { s.money += 500; boost(s, .02); } },
    { id: 'skip', label: '下次再说', note: '街道保持平日的节奏。', apply: s => {} },
   ],
  },

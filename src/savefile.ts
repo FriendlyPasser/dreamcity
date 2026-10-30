@@ -47,6 +47,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
    facade: raw.sim.facade === 1 ? 1 : 0,
    pendingEvent: typeof raw.sim.pendingEvent === 'string' ? raw.sim.pendingEvent : null,
    eventDay: typeof raw.sim.eventDay === 'number' ? raw.sim.eventDay : 0,
+   moodBoost: typeof raw.sim.moodBoost === 'number' ? raw.sim.moodBoost : 0,
   } : raw.sim }),
 };
 export function migrate(raw: unknown): Raw {
@@ -134,6 +135,7 @@ function checkSim(raw: unknown): SimState {
  if (s.facade !== 0 && s.facade !== 1) bad('facade');
  if (s.pendingEvent !== null && typeof s.pendingEvent !== 'string') bad('pendingEvent');
  if (!int(s.eventDay, 0, 1e9)) bad('eventDay');
+ if (!fin(s.moodBoost) || s.moodBoost < 0 || s.moodBoost > 1) bad('moodBoost');
  return s;
 }
 // Migrate and check a raw save. Throws SaveContentError ('version' for a newer game, 'corrupt' otherwise); never returns

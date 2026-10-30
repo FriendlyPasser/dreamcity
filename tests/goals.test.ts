@@ -99,3 +99,20 @@ test('step can claim a ready commute goal without double pay', () => {
   claimReadyGoals(c, s);
   assert.equal(s.money, money);
 });
+
+test('an event\'s mood lift outlasts the daily recompute, then fades (PR #43 review)', () => {
+  const run = (choice: string | null) => {
+    const c = createEmpty(64), s = newState(4);
+    for (let d = 0; d < 3; d++) step(c, s);
+    if (choice) { s.pendingEvent = 'neighbor'; assert.equal(resolveSoftEvent(s, choice).ok, true); }
+    const days: number[] = [];
+    for (let d = 0; d < 60; d++) { step(c, s); days.push(s.happiness); }
+    return { days, s };
+  };
+  const base = run(null), lifted = run('help');
+  assert.ok(lifted.days[0] > base.days[0] + .03, `day after: ${lifted.days[0]} vs ${base.days[0]}`);
+  assert.ok(lifted.days[10] > base.days[10], 'still lifted ten days later');
+  assert.ok(lifted.days[59] - base.days[59] < .01, 'faded after two months');
+  const back = decodeSaveFile(encodeSaveFile({ city: createEmpty(32).serialize(), sim: { ...newState(1), moodBoost: .05 }, savedAt: 1 }));
+  assert.equal(back.sim.moodBoost, .05);
+});
