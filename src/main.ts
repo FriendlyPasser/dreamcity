@@ -7,8 +7,9 @@ import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TR
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, UNDOABLE, type Edit, type EditResult } from './edits';
 import { EditLedger, type AckOutcome, type EditAck, type UndoEntry } from './confirm';
 import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, safetyLabel, mergePreview, collectProblems, summarizeProblems, explainDemand, type Problem } from './inspect';
-import type { FromHost, ToHost } from './simhost';
-import { saveGame, loadGame, AUTO_SLOT, SAFETY_SLOT } from './save';
+import type { DumpReply, FromHost, ToHost } from './simhost';
+import { store as saveStore, loadGame, saveErrorText, AUTO_SLOT, MANUAL_SLOT, SAFETY_SLOT } from './save';
+import { SaveManager, backupThenConfirm, saveText, slotLine, type Dump, type SaveReport } from './saving';
 import { Vehicles, drawWalker } from './vehicles';
 import { LANE_CAPACITY } from './traffic';
 import { seasonOf, clockLabel, DAY_SECONDS, SEASON_LABEL, WEATHER_LABEL, type Season, type Weather } from './seasons';
@@ -78,7 +79,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <label class="slider"><span>服务预算</span><input type="range" min="50" max="150" step="10" id="budget"><b id="budget-v"></b></label>
  <div class="ledger" id="ledger"></div></aside>
  <aside id="drawer-settings" class="drawer" hidden aria-label="存档与设置"><div class="panel-title">存档与设置</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
- <div class="row"><button id="save" class="btn-text">⇩ 存档</button><button id="load" class="btn-text">⇧ 读档</button></div>
+ <div class="row"><button id="save" class="btn-text">⇩ 存档</button><button id="load" class="btn-text">⇧ 读档</button></div><p class="note" id="save-info"></p>
  <div class="row"><button id="load-safety" class="btn-text">↺ 读应急档</button></div><p class="note" id="safety-info"></p>
  <div class="row"><button id="new" class="btn-text">◇ 新城市</button><button id="demo" class="btn-text">◈ 示例街区</button></div>
  <div class="row"><button id="grid" class="btn-text" aria-pressed="false">▦ 网格</button><button id="reset" class="btn-text">◎ 回到中心</button></div>
@@ -98,7 +99,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <div id="cost-tag" hidden></div>
  <div id="demand-tip" class="demand-tip" hidden role="tooltip"></div>
  <aside id="building-card" hidden aria-live="polite"><button type="button" id="card-close" class="icon-btn close" aria-label="关闭">✕</button><div id="card-body"></div></aside>
- <dialog id="confirm-dialog"><h2 id="confirm-title">确认</h2><p id="confirm-body"></p><div class="choices"><button id="confirm-ok" class="btn primary" value="ok">确定</button><button id="confirm-cancel" class="btn" value="cancel">取消</button></div></dialog>
+ <dialog id="confirm-dialog"><h2 id="confirm-title">确认</h2><p id="confirm-body"></p><div class="choices" id="confirm-choices"></div></dialog>
  <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。水电沿道路送到所有临街建筑，每座水电站供给有限，需求超过供给时入住率和满意度下降、新建筑停止生长，需要再建一座。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。住宅区可选低密度（独栋小屋，最多 2 层）、中密度、高密度（高层公寓，最多 10 层）或商住一体（底层商铺、楼上住宅，同时带来居民和商业岗位）。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。左侧栏可直接切换污染、噪音、满意度和各设施覆盖图层，再点一次关闭；⚡ 显示水电需求 / 供给能力。</p><p>点击底栏右侧的「资金」可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学与诊所、4 层以上的公寓，并获得一笔建设奖励。</p><p>浏览工具拖动画面，点击建筑查看详情；其他工具下按住空格、右键或中键拖动。滚轮缩放。方向键或 WASD 平移。数字 1–8 切换工具，空格或 P 暂停，G 网格，M 静音，Ctrl+Z 撤销，Esc 浏览。地图上的 ⚡ / 🏚️ 标记没有水电或已空置的建筑，顶栏会汇总提醒。悬停底栏左侧的需求条可看原因。新城市 / 示例 / 读档前会确认并自动存应急档。每月自动存档。</p><button id="close-help" class="btn primary">开始建造</button></dialog>
  <dialog id="welcome"><h2>欢迎来到梦城</h2><p>一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。</p><div class="choices"><button id="start-guided" class="btn primary">从一片空地开始 <small>带新手引导</small></button><button id="start-demo" class="btn">先逛逛银杏街区 <small>已经建好的示例</small></button></div></dialog>`;
 const sound=new Sound();
@@ -133,17 +134,27 @@ const ledger=new EditLedger();
 const post=(m:ToHost)=>worker.postMessage(m);
 function edit(e:Edit,undoing?:UndoEntry):EditResult{const r=applyEdit(city,sim,e);post({type:'edit',seq:ledger.send(e,r,undoing),edit:e});return r;}
 function loadWorker(){post({type:'load',seq:ledger.load(),city:city.serialize(),sim:structuredClone(sim)});}
+// Saves take the worker's authoritative state (every edit sent before the request applied or refused), not the mirror.
+let dumpId=0;const dumps=new Map<number,(d:DumpReply)=>void>();
+function dumpWorker():Promise<Dump>{const gen=ledger.loadSeq,id=++dumpId;return new Promise((resolve,reject)=>{
+ const timer=window.setTimeout(()=>{dumps.delete(id);reject(new Error('dump timeout'));},8000);
+ dumps.set(id,d=>{clearTimeout(timer);resolve({gen,game:{city:d.city,sim:d.sim,savedAt:Date.now()}});});post({type:'dump',id});});}
+const reportSave=(r:SaveReport)=>{const t=saveText(r,dateLabel);if(t)(r.ok?status:fail)(t);if(!$('#drawer-settings').hidden)refreshSaveInfo();};
+const saves=new SaveManager(saveStore,dumpWorker,()=>ledger.loadSeq,reportSave);
 // Render-side interpolation between fixed ticks: HUD numbers ease from the previous day's values, new buildings grow in.
 const lerp={pop:0,money:0,fromPop:0,fromMoney:0,at:0,ms:500};
 const born=new Map<number,number>();
 let workerStepMs=0,snapshots=0,applyMs=0;
 worker.onmessage=(e:MessageEvent<FromHost>)=>{
  if(e.data.type==='ack'){onAck(e.data);return;}
+ if(e.data.type==='dump'){dumps.get(e.data.id)?.(e.data);dumps.delete(e.data.id);return;}
  const s=e.data,use=ledger.snapshot(s.seq);if(use==='old-city')return;
  const ev=s.events;snapshots++;
  if(ev.grown)sound.grow();
  for(const m of ev.milestones)celebrate(m);
  if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
+ // A month end in any snapshot of this city makes an auto-save due, even when the snapshot itself is stale (see saving.ts).
+ if(ev.monthEnd)saves.monthEnd();
  if(use==='stale')return;
  workerStepMs=s.stepMs;
  const now=performance.now();
@@ -156,7 +167,6 @@ worker.onmessage=(e:MessageEvent<FromHost>)=>{
  if(s.analysis)analysis=s.analysis;
  if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}
  mapChanged();refreshBuildingCard();simChanged();applyMs=performance.now()-now;
- if(ev.monthEnd)saveGame(AUTO_SLOT,snapshot()).catch(()=>{});
 };
 const ease=(t:number)=>t>=1?1:1-(1-t)**3;
 const lerpT=()=>ease(Math.min(1,(performance.now()-lerp.at)/lerp.ms));
@@ -639,35 +649,34 @@ function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=
  loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();}
 $('#stress').onclick=()=>{stress=!stress;const c=createDemo(stress);replaceCity(c,freshSim(c));$('#stress').textContent=stress?'返回示例街区':'载入密集测试城';status(stress?'已载入密集测试城：256×256，模拟照常在后台线程运行。':'已返回银杏街区示例。');};
 function newCity(guided:boolean){const c=createEmpty(),s=freshSim(c);s.tutorial=guided?0:-1;replaceCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status('一片新的土地。先在大道边建一座水电站，再拖出第一条街吧。');}
-const snapshot=()=>({city:city.serialize(),sim:{...sim,demand:{...sim.demand}},savedAt:Date.now()});
 const confirmDlg=$<HTMLDialogElement>('#confirm-dialog');
-let confirmResolve:((ok:boolean)=>void)|null=null;
-function askConfirm(title:string,body:string){return new Promise<boolean>(resolve=>{confirmResolve=resolve;$('#confirm-title').textContent=title;$('#confirm-body').textContent=body;confirmDlg.showModal();});}
-$('#confirm-ok').onclick=()=>{confirmDlg.close();confirmResolve?.(true);confirmResolve=null;};
-$('#confirm-cancel').onclick=()=>{confirmDlg.close();confirmResolve?.(false);confirmResolve=null;};
-confirmDlg.addEventListener('cancel',()=>{confirmResolve?.(false);confirmResolve=null;});
-async function confirmReplace(title:string,body:string){
- try{await saveGame(SAFETY_SLOT,snapshot());}catch{/* ignore */}
- closeDrawers();
- return askConfirm(title,body+'（已自动存一份到应急档。）');
-}
+let confirmResolve:((choice:string)=>void)|null=null;
+// A modal with the given choices ([value, label, primary?]); Esc answers 'cancel'. The first choice gets focus.
+function askChoice(title:string,body:string,choices:[string,string,boolean?][]){return new Promise<string>(resolve=>{confirmResolve=resolve;$('#confirm-title').textContent=title;$('#confirm-body').textContent=body;
+ const box=$('#confirm-choices');box.replaceChildren(...choices.map(([v,label,primary])=>{const b=document.createElement('button');b.className=primary?'btn primary':'btn';b.textContent=label;b.dataset.choice=v;b.onclick=()=>{confirmDlg.close();confirmResolve?.(v);confirmResolve=null;};return b;}));
+ confirmDlg.showModal();});}
+confirmDlg.addEventListener('cancel',()=>{confirmResolve?.('cancel');confirmResolve=null;});
+// Before replacing the city, back it up to the 应急档 (see backupThenConfirm in saving.ts).
+const confirmReplace=(title:string,body:string)=>{closeDrawers();return backupThenConfirm(saves,askChoice,title,body);};
 $('#new').onclick=async()=>{if(await confirmReplace('开始新城市？','当前进度会被替换。'))newCity(true);};
 $('#guide-skip').onclick=()=>{edit({t:'tutorial',step:-1});updateGuide();status('已跳过引导。随时可以在顶栏「设置」里重新打开。');};
 $('#guide-again').onclick=()=>{if(sim.tutorial>=0)return;edit({t:'tutorial',step:0});updateGuide();status('新手引导已打开，已完成的步骤会自动跳过。');};
 $('#demo').onclick=async()=>{if(await confirmReplace('载入示例街区？','当前进度会被替换。')){const c=createDemo();replaceCity(c,freshSim(c));status('已返回银杏街区示例。');}};
-$('#save').onclick=async()=>{try{await saveGame('slot1',snapshot());status(`已存档：${dateLabel(sim.day)}。`);}catch{status('存档失败：浏览器不允许写入本地存储。');}};
+$('#save').onclick=async()=>{reportSave(await saves.save('manual'));};
 // 读档 reads the manual slot, then the monthly auto slot. The safety slot has its own button and is never written by auto-save.
-$('#load').onclick=async()=>{try{const g=(await loadGame('slot1'))??(await loadGame(AUTO_SLOT));if(!g)return status('还没有存档。');if(!(await confirmReplace('读取存档？','当前进度会被替换。')))return;replaceCity(City.from(g.city,MAP_SIZE),upgradeState(g.sim));status(`已读档：${dateLabel(g.sim.day)}。`);}catch{status('读档失败。');}};
+$('#load').onclick=async()=>{try{const g=(await loadGame(MANUAL_SLOT))??(await loadGame(AUTO_SLOT));if(!g)return status('还没有存档。');if(!(await confirmReplace('读取存档？','当前进度会被替换。')))return;replaceCity(City.from(g.city,MAP_SIZE),upgradeState(g.sim));status(`已读档：${dateLabel(g.sim.day)}。`);}catch(e){fail(`读档失败：${saveErrorText(e)}。`);}};
 // Reading the safety slot first keeps it in memory, so confirmReplace can store the current city there: 读应急档 twice swaps back.
-$('#load-safety').onclick=async()=>{try{const g=await loadGame(SAFETY_SLOT);if(!g)return status('还没有应急档。');if(!(await confirmReplace('读取应急档？',`${safetyLabel(g)}。当前进度会被替换`)))return;replaceCity(City.from(g.city,MAP_SIZE),upgradeState(g.sim));status(`已读应急档：${dateLabel(g.sim.day)}。`);}catch{status('读取应急档失败。');}};
+$('#load-safety').onclick=async()=>{try{const g=await loadGame(SAFETY_SLOT);if(!g)return status('还没有应急档。');if(!(await confirmReplace('读取应急档？',`${safetyLabel(g)}。当前进度会被替换`)))return;replaceCity(City.from(g.city,MAP_SIZE),upgradeState(g.sim));status(`已读应急档：${dateLabel(g.sim.day)}。`);}catch(e){fail(`读取应急档失败：${saveErrorText(e)}。`);}};
 async function refreshSafetyInfo(){try{$('#safety-info').textContent=safetyLabel(await loadGame(SAFETY_SLOT));}catch{$('#safety-info').textContent='应急档：浏览器不允许读取本地存储';}}
+// Last successful save per slot, read back from storage (so it also shows saves from earlier sessions).
+async function refreshSaveInfo(){refreshSafetyInfo();try{const [m,a]=await Promise.all([loadGame(MANUAL_SLOT),loadGame(AUTO_SLOT)]);$('#save-info').textContent=`${slotLine('manual',m,dateLabel)}\n${slotLine('auto',a,dateLabel)}`;}catch{$('#save-info').textContent='存档：浏览器不允许读取本地存储';}}
 // Top-bar drawers: finance / settings. One open at a time.
 const DRAWER_BTNS:Record<string,string>={finance:'hud-money',settings:'btn-settings'};
 function closeDrawers(){for(const id of Object.keys(DRAWER_BTNS)){const d=$(`#drawer-${id}`);d.hidden=true;const b=$(`#${DRAWER_BTNS[id]}`);b.setAttribute('aria-pressed','false');}}
 function openDrawer(id:string){const d=$(`#drawer-${id}`),was= !d.hidden;closeDrawers();if(was)return;d.hidden=false;$(`#${DRAWER_BTNS[id]}`).setAttribute('aria-pressed','true');}
 document.querySelectorAll<HTMLButtonElement>('.info-btn').forEach(b=>{const [kind,arg]=(b.dataset.info??'').split(':');if(!kind)return b.classList.add('static');b.onclick=()=>{sound.click();clearServicePreview();setLayer(layer===arg?'none':arg as Layer,true);};});
 $('#hud-money').onclick=()=>{sound.click();openDrawer('finance');};
-$('#btn-settings').onclick=()=>{sound.click();openDrawer('settings');refreshSafetyInfo();};
+$('#btn-settings').onclick=()=>{sound.click();openDrawer('settings');refreshSaveInfo();};
 document.querySelectorAll('[data-close-drawer]').forEach(b=>(b as HTMLButtonElement).onclick=()=>closeDrawers());
 document.addEventListener('pointerdown',e=>{const t=e.target as Node;if(!(t instanceof Element))return;if(t.closest('.drawer')||t.closest('[aria-controls^="drawer-"]')||t.closest('dialog'))return;closeDrawers();});
 // Debug panel: ?debug on load, F3 toggles.
