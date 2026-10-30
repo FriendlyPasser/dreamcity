@@ -161,6 +161,10 @@ test('道路等级：铺一条小路，再拖成大道只收差价，撤销回�
   await game.boot();
   await game.newCity();
   await game.look(106, 121, 1.2);
+  // Paused, so a month's upkeep cannot land between the two money readings on a slow CI runner.
+  await page.mouse.click(720, 300);
+  await page.keyboard.press('Space');
+  await expect.poll(() => game.speed()).toBe('0');
   await game.tool('road');
   await page.click('[data-road-level="2"]');
   await game.drag([106, 126], [106, 118]);
@@ -184,6 +188,10 @@ test('公交：路边建两个站，连成线路开通，街上跑起公交车�
   await game.boot();
   await expect.poll(() => game.dc(d => d.sim.milestone)).toBeGreaterThanOrEqual(2);
   await game.look(128, 121, 1);
+  // Paused, so a month's upkeep cannot land between the two money readings on a slow CI runner.
+  await page.mouse.click(720, 300);
+  await page.keyboard.press('Space');
+  await expect.poll(() => game.speed()).toBe('0');
   await game.tool('transit');
   const money = (await game.state()).money;
   await game.clickTile(117, 122);
@@ -202,6 +210,8 @@ test('公交：路边建两个站，连成线路开通，街上跑起公交车�
   await expect.poll(() => game.dc(d => d.sim.lines.length)).toBe(1);
   await expect(page.locator('#line-list li')).toHaveCount(1);
   await expect(page.locator('#line-list')).toContainText('1 路');
+  await page.click('[data-speed="1"]');
+  await expect.poll(() => game.speed()).toBe('1');
   await expect.poll(() => game.dc(d => d.buses), { timeout: 30_000 }).toBeGreaterThan(0);
   // Stopping the line takes the buses off the street.
   await page.click('[data-line-del="1"]');
