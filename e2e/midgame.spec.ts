@@ -56,6 +56,8 @@ async function importPending(page: any, game: any) {
 }
 
 test('待处理的城市小事：导入后弹出，Esc 搁置后可从提醒栏重开，换城后不残留', async ({ page, game }) => {
+  // The longest UI flow here (four imports and a city switch, ~30 interactions): the same budget as the long flows in flow.spec.
+  test.setTimeout(480_000);
   await game.boot();
   const dlg = page.locator('#event-dialog'), chip = page.locator('[data-alert="event"]');
   await expect(dlg).toBeHidden();
