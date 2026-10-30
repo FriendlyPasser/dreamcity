@@ -153,9 +153,9 @@ test('late goals (#58): 临水人家, 新城拓荒 and 都会通勤 open at 河�
 
   // 都会通勤: three lines and riders ≥ 10% of the people.
   const m = newState(9); m.milestone = 8; m.pop = 8000; m.riders = 900;
-  m.lines = [1, 2].map(id => ({ id, stops: [] })) as typeof m.lines;
+  m.lines = [1, 2].map(id => ({ id, name: `${id} 路`, color: id, stops: [] }));
   assert.ok(!readyGoals(c, m).some(g => g.id === 'metro'));
-  m.lines = [1, 2, 3].map(id => ({ id, stops: [] })) as typeof m.lines;
+  m.lines = [1, 2, 3].map(id => ({ id, name: `${id} 路`, color: id, stops: [] }));
   assert.ok(readyGoals(c, m).some(g => g.id === 'metro'));
   m.riders = 700;
   assert.ok(!readyGoals(c, m).some(g => g.id === 'metro'));
