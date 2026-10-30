@@ -14,6 +14,8 @@
 
 操作确认（#10，`confirm.ts`）：撤销记录与成功提示以 Worker 回执为准；本拆分不改该协议。
 
+增量快照（#59）：快照里的建筑只带上一份快照之后新增或改变的那些（`BuildingDelta.set`），外加全部建筑的 id 顺序（`Int32Array`，零拷贝转移）；载入后的第一份是全量（`full`）。主线程用 `BuildingMirror` 按顺序合并**每一份**快照，被确认协议判为过期（`stale`）的也合并，因为后面的增量建立在它上面，只是过期快照不覆盖镜像；旧城市（`old-city`）的快照直接丢弃，新城市会先发全量。道路、分区与分析图仍整份转移。
+
 ## 当前文件分工
 
 - `core.ts` / `sim.ts` / `edits.ts` / `traffic.ts` / `progress.ts` / `goals.ts` / `blockers.ts` / `trends.ts`：纯逻辑，可在 Node 测试。

@@ -71,7 +71,7 @@ export function loadScenario(name: ScenarioName): Scenario {
 
 export type SimMeasure = {
   name: ScenarioName; buildings: number; pop: number; jobs: number;
-  step: Stats; analyze: Stats; advance: Stats;
+  step: Stats; analyze: Stats; advance: Stats; publish: Stats;
   snap: { buildings: number; roadBytes: number; zoneBytes: number; analysisBytes: number; transfer: number };
 };
 
@@ -85,11 +85,11 @@ export function measureSim(name: ScenarioName, warm = 10, samples = 40): SimMeas
   // inside host.advance, so advance times include what a day costs to send (#59).
   const host = new SimHost((s, transfer) => {
     let analysisBytes = 0;
-    for (const buf of transfer.slice(2)) analysisBytes += buf.byteLength;
+    for (const buf of transfer.slice(3)) analysisBytes += buf.byteLength;
     const roadBytes = s.roads.byteLength, zoneBytes = s.zones.byteLength;
     structuredClone(s, { transfer });
     // Keep the numbers of a day snapshot (with its analysis), not of the rename snapshots in between.
-    if (transfer.length > 2 || !snap.transfer) snap = { buildings: s.buildings.length, roadBytes, zoneBytes, analysisBytes, transfer: transfer.length };
+    if (transfer.length > 3 || !snap.transfer) snap = { buildings: s.buildings.set.length, roadBytes, zoneBytes, analysisBytes, transfer: transfer.length };
   }, () => performance.now());
   host.handle({ type: 'load', seq: 1, city: city.serialize(), sim: structuredClone(sim) });
   host.tick(0);

@@ -25,7 +25,7 @@ for (const name of names) {
 }
 
 console.log(`\n## 单日模拟（ms）\n`);
-console.log(`| 场景 | step p50 / p95 | analyze p50 / p95 | host.advance p50 / p95 | 快照发布 p50 / p95 | 快照建筑 | 分析缓冲 |`);
+console.log(`| 场景 | step p50 / p95 | analyze p50 / p95 | host.advance p50 / p95 | 快照发布 p50 / p95 | 快照里的建筑 | 分析缓冲 |`);
 console.log(`|---|---|---|---|---|---:|---:|`);
 for (const name of names) {
   const m = measureSim(name);

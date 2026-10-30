@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { City, createDemo, createEmpty, emptyRoads, MAP_SIZE, CHUNK } from '../src/core';
 import { newState, step, DAY_MS } from '../src/sim';
 import { applyEdit, type Edit } from '../src/edits';
-import { SimHost, type Snapshot } from '../src/simhost';
+import { SimHost, BuildingMirror, type Snapshot } from '../src/simhost';
 import { counts, TUTORIAL } from '../src/progress';
 test('new maps are 256×256 and split evenly into 32×32 chunks', () => {
  const c = createEmpty();
@@ -53,7 +53,36 @@ test('worker days replay exactly like stepping on the main thread', () => {
  const { host, snaps } = hostWith(zoned()); for (let i = 0; i < 200; i++) host.tick(DAY_MS[1]);
  const last = snaps.at(-1)!;
  assert.equal(last.sim.day, 200); assert.equal(last.sim.rng, s.rng); assert.equal(last.sim.pop, s.pop); assert.equal(last.sim.money, s.money);
- assert.deepEqual(last.buildings, [...direct.buildings.values()]);
+ const mirror = new BuildingMirror(); for (const s of snaps) mirror.apply(s.buildings);
+ assert.deepEqual(mirror.list(last.buildings), [...direct.buildings.values()]);
+});
+// #59: snapshots carry only the buildings added or changed since the previous one, plus the id order; merged in order they
+// rebuild the host's list exactly, day after day, through loads, removals and an undo that puts a building back.
+test('incremental snapshots merge into exactly the host buildings, in the host order', () => {
+ const { host, snaps } = hostWith(zoned());
+ const mirror = new BuildingMirror();
+ const check = (why: string) => { const s = snaps.at(-1)!; for (const x of snaps.splice(0)) mirror.apply(x.buildings); assert.deepEqual(mirror.list(s.buildings), [...host.city.buildings.values()], why); };
+ host.tick(0); assert.equal(snaps[0].buildings.full, true, 'the first snapshot after a load is whole'); check('load');
+ let sent = 0, total = 0;
+ for (let d = 0; d < 120; d++) { host.tick(DAY_MS[1]); sent += snaps.at(-1)!.buildings.set.length; total += host.city.buildings.size; assert.equal(snaps.at(-1)!.buildings.full, false); check(`day ${d}`); }
+ assert.ok(host.city.buildings.size > 20 && sent < total/3, `only changes are sent (${sent} of ${total})`);
+ // Nothing changed: an edit that does not touch buildings sends none.
+ host.handle({ type: 'edit', seq: 2, edit: { t: 'rename', name: '增量' } }); assert.equal(snaps.at(-1)!.buildings.set.length, 0); check('rename');
+ // Clearing removes buildings; undoing it restores them under the same ids, at the end of the host's map.
+ const ack: { undo?: unknown }[] = [];
+ const h2 = new SimHost(s => snaps.push(s), () => 0, a => ack.push(a as never));
+ h2.handle({ type: 'load', seq: 1, city: host.city.serialize(), sim: structuredClone(host.sim) });
+ const m2 = new BuildingMirror(), check2 = (why: string) => { const s = snaps.at(-1)!; for (const x of snaps.splice(0)) m2.apply(x.buildings); assert.deepEqual(m2.list(s.buildings), [...h2.city.buildings.values()], why); };
+ h2.tick(0); check2('second load');
+ const first = [...h2.city.buildings.values()][0];
+ h2.handle({ type: 'edit', seq: 2, edit: { t: 'clear', a: { x: first.x, y: first.y }, b: { x: first.x, y: first.y } } }); h2.tick(0);
+ assert.ok(!h2.city.buildings.has(first.id)); check2('cleared');
+ h2.handle({ type: 'edit', seq: 3, edit: { t: 'undo', rec: ack.at(-1)!.undo as never } }); h2.tick(0);
+ assert.ok(h2.city.buildings.has(first.id)); assert.equal([...h2.city.buildings.keys()].at(-1), first.id, 'restored at the end');
+ check2('restored');
+ // A new load starts over with a whole snapshot.
+ h2.handle({ type: 'load', seq: 4, city: zoned().serialize(), sim: newState(3) }); h2.tick(0);
+ assert.equal(snaps.at(-1)!.buildings.full, true); check2('reload');
 });
 test('edits predicted on the main thread match the worker once acknowledged', () => {
  const mirror = zoned(), sim = newState(3), { host, snaps } = hostWith(mirror);
@@ -71,7 +100,8 @@ test('edits predicted on the main thread match the worker once acknowledged', ()
  const ack = snaps.at(-1)!;
  assert.equal(ack.seq, seq);
  assert.deepEqual(ack.roads, mirror.roads); assert.deepEqual(ack.zones, mirror.zones);
- assert.deepEqual(ack.buildings, [...mirror.buildings.values()]); assert.equal(ack.sim.money, sim.money); assert.deepEqual(ack.sim.taxes, sim.taxes);
+ const bm = new BuildingMirror(); for (const x of snaps) bm.apply(x.buildings);
+ assert.deepEqual(bm.list(ack.buildings), [...mirror.buildings.values()]); assert.equal(ack.sim.money, sim.money); assert.deepEqual(ack.sim.taxes, sim.taxes);
  assert.ok(sim.money < newState().money, 'edits were charged');
  assert.equal(ack.roads[55*128+50], 3); assert.equal(ack.roads[51*128+50], 2);
 });
@@ -79,6 +109,6 @@ test('snapshots carry transferable analysis buffers and are detached from the ho
  const transfers: ArrayBuffer[][] = []; let clock = 0;
  const host = new SimHost((s, t) => transfers.push(t), () => clock++);
  host.handle({ type: 'load', seq: 1, city: zoned().serialize(), sim: newState(3) }); host.tick(0);
- assert.equal(transfers[0].length, 2+9+6, 'roads, zones, nine analysis maps (gate entry and food supply included) and six coverage maps');
+ assert.equal(transfers[0].length, 3+9+6, 'roads, zones, building ids, nine analysis maps (gate entry and food supply included) and six coverage maps');
  assert.equal(new Set(transfers[0]).size, transfers[0].length, 'no buffer listed twice');
 });
