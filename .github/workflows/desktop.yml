@@ -1,0 +1,88 @@
+name: 桌面构建
+
+# 三个平台的未签名 Tauri 安装包（#59 第 4 项）。不发布、不打 tag：产物只作为 Actions artifact 保存 14 天。
+# 签名与公证需要的证书由仓库所有者决定是否提供，这里不配置任何密钥。
+# 触发：手动运行，或 PR / main 上改动了 src-tauri、桌面检查脚本、依赖或这个工作流本身。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src-tauri/**'
+      - 'scripts/desktop-check.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/desktop.yml'
+  pull_request:
+    paths:
+      - 'src-tauri/**'
+      - 'scripts/desktop-check.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/desktop.yml'
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bundle:
+    name: 桌面包 · ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon)
+            os: macos-14
+            bundles: app,dmg
+          - name: Windows x64
+            os: windows-latest
+            bundles: msi,nsis
+          - name: Linux x64
+            os: ubuntu-22.04
+            bundles: deb,appimage
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Linux 依赖（WebKitGTK 4.1）
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - run: npm ci
+      - name: 桌面发布检查（构建前端，核对版本 / CSP / 离线产物）
+        run: npm run desktop:check
+      - name: 打包（未签名）
+        shell: bash
+        env:
+          CI: 'true'
+        run: npx tauri build --bundles ${{ matrix.bundles }}
+      - name: 记录产物与 sha256
+        shell: bash
+        run: |
+          cd src-tauri/target/release/bundle
+          find . -type f \( -name '*.dmg' -o -name '*.msi' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.AppImage' \) -print0 \
+            | xargs -0 shasum -a 256 | tee SHA256SUMS.txt
+          echo "### ${{ matrix.name }} · ${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"
+          sed 's/^/    /' SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dreamcity-${{ runner.os }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/SHA256SUMS.txt
+            src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
