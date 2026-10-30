@@ -32,8 +32,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div id="debug-panel" hidden><div class="eyebrow">调试 · F3 关闭</div><p id="perf">正在测量…</p><button id="stress" class="btn-text">载入密集测试城</button></div>
  <section id="guide" hidden aria-live="polite"><div class="guide-head"><span id="guide-step"></span><button id="guide-skip" class="btn-text" aria-label="跳过引导">跳过</button></div><b id="guide-title"></b><p id="guide-body"></p></section>
  <div id="banner" role="status" hidden><small>里程碑</small><b id="banner-name"></b><span id="banner-line"></span><em id="banner-reward"></em></div>
- <div class="notices"><div id="toast" role="status" hidden></div><div id="alerts" class="alerts" hidden aria-live="polite"></div>
- <section id="blockers" class="blockers" hidden aria-label="增长阻碍"><div class="blockers-head"><b>增长阻碍</b><small>按影响排序 · ‹ › 轮流定位</small><button type="button" class="icon-btn close" id="blockers-close" aria-label="关闭">✕</button></div><ul id="blocker-list"></ul></section></div>
+ <div class="notices"><div id="toast" role="status" hidden></div><div id="alerts" class="alerts" hidden aria-live="polite"></div></div>
  <div class="dock">
  <section class="tool-context" aria-label="当前工具"><div class="tool-context-head"><b id="tool-name">浏览</b><span id="tool-hint">拖动画面探索</span></div>
  <div class="services densities" id="densities" hidden>${DENSITIES.map(([z,n,d])=>`<button class="tile" data-density="${z}" aria-pressed="false"><b><i class="swatch z${z}"></i>${n}</b><span>${d}</span></button>`).join('')}</div>

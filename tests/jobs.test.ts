@@ -117,7 +117,12 @@ test('sim, building card, HUD tip and demand tip report employment apart from jo
  assert.ok(r.reasons.some(x => x.startsWith('岗位不足')), r.reasons.join('|'));
  const card = formatBuildingCard(r);
  assert.match(card, /劳动力就业/); assert.match(card, /待业/);
- assert.match(formatBuildingCard(inspectBuilding(c, s, a, shop)), new RegExp(`在岗 / 岗位</span><b>${e.filled.get(shop.id)} / `));
+ const shopCard = formatBuildingCard(inspectBuilding(c, s, a, shop));
+ assert.match(shopCard, new RegExp(`在岗 / 岗位</span><b>${e.filled.get(shop.id)} / `));
+ // A shop's card shows only what fills it (land value, pollution, commercial tax), not the residents' mood and services.
+ assert.match(shopCard, /地价/); assert.match(shopCard, /商业税<\/span><b>\d+%/);
+ for (const t of ['满意度', '教育', '医疗', '公园', '治安']) assert.ok(!shopCard.includes(t), t);
+ assert.match(card, /教育/); assert.ok(!card.includes('商业税'));
  const res = step(c, s), se = res.analysis.traffic.employment;
  assert.equal(s.employed, se.employed); assert.equal(s.jobless, se.noJob+se.noRoute+se.noRoad);
  assert.ok(s.employed <= se.jobs, `employment ${s.employed} never exceeds job supply ${se.jobs}`);

@@ -142,20 +142,6 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .notices{position:fixed;right:var(--edge);top:var(--top);display:flex;flex-direction:column;align-items:flex-end;gap:var(--sp-2);pointer-events:none;z-index:16}
 .alerts{display:flex;flex-direction:column;gap:6px;align-items:flex-end;pointer-events:auto}
 .alerts[hidden]{display:none}
-/* #28 growth blockers: a compact list under the alerts; each row steps through its spots */
-.blockers{pointer-events:auto;width:300px;max-height:min(52vh,420px);overflow-y:auto;padding:var(--sp-3);border-radius:var(--r-lg);background:var(--paper);border:1.5px solid var(--outline);box-shadow:var(--shadow-1)}
-.blockers[hidden]{display:none}
-.blockers-head{display:flex;align-items:baseline;gap:var(--sp-2);padding-right:28px;position:relative}
-.blockers-head small{font-size:var(--fs-min);color:var(--muted)}
-.blockers-head .close{position:absolute;right:-4px;top:-6px}
-#blocker-list{list-style:none;margin:var(--sp-2) 0 0;padding:0;display:grid;gap:var(--sp-2)}
-#blocker-list li{display:flex;gap:var(--sp-2);align-items:center;justify-content:space-between;padding-top:var(--sp-2);border-top:1px solid var(--line);font-size:var(--fs-min)}
-#blocker-list li.none{color:var(--muted)}
-.blocker-text{display:grid;gap:2px;min-width:0}
-.blocker-text small{color:var(--muted);line-height:1.45}
-.blocker-nav{flex:0 0 auto;align-items:center}
-.blocker-nav span{min-width:42px;text-align:center;font-variant-numeric:tabular-nums;color:var(--muted)}
-.blocker-nav button{min-width:30px;min-height:30px;font-size:var(--fs-body);color:var(--ink)}
 /* #28 monthly trends in the finance drawer, collapsed until opened */
 .trends-box{margin-top:var(--sp-3);padding-top:var(--sp-2);border-top:1px solid var(--line);font-size:var(--fs-min)}
 .trends-box summary{cursor:pointer;color:var(--ink);padding:4px 0}
@@ -381,7 +367,6 @@ dialog p{color:var(--muted)}
   #building-card{right:var(--edge);width:auto;top:auto;bottom:210px;max-height:36vh}
   #cost-tag{max-width:70vw;white-space:normal}
   .alerts{max-width:50vw}
-  .blockers{width:calc(100vw - 20px);max-height:40vh}
 }
 @media(prefers-reduced-motion:reduce){
   .guide-pulse{animation:none;outline:2px solid var(--gold)}

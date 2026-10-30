@@ -81,6 +81,8 @@ export type BuildingReport = {
  label: string; kind: Building['kind']; floors: number; occ: number; zone: number; residents: number; jobs: number;
  coverage: Record<ServiceKind, number>;
  landValue: number; pollution: number; noise: number; happiness: number;
+ // The tax rate on this building's own trade (commercial for shops and mixed-use, industrial for workshops); null for homes.
+ tax: { label: string; rate: number } | null;
  commute: number | null; reasons: string[];
  // Homes: how many of its workers have a job (internal = in their own building's shops) and why the rest do not.
  employment: { workers: number; employed: number; internal: number; jobless: number; gap: JobGap | null } | null;
@@ -133,12 +135,14 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
    if (landValue < .3) reasons.push('周边吸引力不足');
    if (sim.taxes.i > BASE_TAX+3) reasons.push(`工业税率偏高（${sim.taxes.i}%）`);
   }
-  if (occ < .35 && !reasons.length) reasons.push('暂时空置：再等等，或改善周边服务与需求');
+  if (occ < .35 && !reasons.length) reasons.push(housesPeople(z) ? '暂时空置：再等等，或改善周边服务与需求' : '暂时空置：再等等，或提高周边地价');
  }
  const u = uses(b);
  return {
   label: specs[b.kind].label, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs: Math.round((u.c+u.i)*occ),
-  coverage, landValue, pollution, noise, happiness, commute: commute !== null && isFinite(commute) ? commute : (commute === null ? null : Infinity),
+  coverage, landValue, pollution, noise, happiness,
+  tax: z===2 || z===6 ? { label: '商业税', rate: sim.taxes.c } : z===3 ? { label: '工业税', rate: sim.taxes.i } : null,
+  commute: commute !== null && isFinite(commute) ? commute : (commute === null ? null : Infinity),
   reasons,
   employment: job ? { workers: job.workers, employed: job.workers-job.jobless, internal: job.internal, jobless: job.jobless, gap: job.gap } : null,
   filled: analysis && offersJobs(z) ? analysis.traffic.employment.filled.get(b.id) ?? 0 : null,
@@ -153,7 +157,7 @@ function meterRow(label: string, v: number): string {
 
 const GAP_TEXT: Record<JobGap, string> = { noRoad: '不临路', noRoute: '无路可达', noJob: '无空缺岗位' };
 export function formatBuildingCard(r: BuildingReport): string {
- const lines: string[] = [];
+ const lines: string[] = [], work = r.zone===2 || r.zone===3;
  lines.push(`<div class="panel-title">${r.label}<small>${r.floors ? `${r.floors} 层${r.zone===6 ? ' · 底层商铺' : ''}` : '地景'}</small></div>`);
  if (r.zone > 0) {
   lines.push(`<div class="stat"><span>入住率</span><b>${pct(r.occ)}</b></div>`);
@@ -162,17 +166,31 @@ export function formatBuildingCard(r: BuildingReport): string {
   const e = r.employment;
   if (e && e.workers) lines.push(`<div class="stat"><span>劳动力就业</span><b>${e.employed} / ${e.workers}${e.internal ? `（楼内 ${e.internal}）` : ''}${e.jobless ? ` · 待业 ${e.jobless}` : ''}</b></div>`);
   if (r.filled !== null && r.jobs) lines.push(`<div class="stat"><span>在岗 / 岗位</span><b>${r.filled} / ${r.jobs}</b></div>`);
-  lines.push(`<div class="stat"><span>满意度</span><b>${pct(r.happiness)}</b></div>`);
+  if (!work) lines.push(`<div class="stat"><span>满意度</span><b>${pct(r.happiness)}</b></div>`);
+ }
+ // Shops and workshops fill by land value, their tax and (shops) pollution only (sim targetOcc); mood and the other
+ // services reach them at most through land value, so their card shows just what moves them.
+ if (work) {
+  lines.push(`<div class="coverage">${meterRow('水电', r.coverage.utility)}</div>`);
+  lines.push(`<div class="stat"><span>地价</span><b>${pct(r.landValue)}</b></div>`);
+  if (r.zone===2) lines.push(`<div class="stat"><span>污染</span><b>${pct(r.pollution)}</b></div>`);
+  lines.push(`<div class="stat"><span>${r.tax!.label}</span><b>${r.tax!.rate}%</b></div>`);
+  pushReasons(lines, r);
+  return lines.join('');
  }
  const cov = ([['水电', r.coverage.utility], ['治安', r.coverage.police], ['消防', r.coverage.fire], ['教育', r.coverage.school], ['医疗', r.coverage.clinic], ['公园', r.coverage.park]] as const)
   .map(([n, v]) => meterRow(n, v)).join('');
  lines.push(`<div class="eyebrow">服务覆盖</div><div class="coverage">${cov}</div>`);
  lines.push(`<div class="stat"><span>地价</span><b>${pct(r.landValue)}</b></div>`);
  lines.push(`<div class="stat"><span>污染 / 噪音</span><b>${pct(r.pollution)} / ${pct(r.noise)}</b></div>`);
+ if (r.tax) lines.push(`<div class="stat"><span>${r.tax.label}</span><b>${r.tax.rate}%</b></div>`);
  if (r.commute !== null) lines.push(`<div class="stat"><span>通勤</span><b>${isFinite(r.commute) ? `${Math.round(r.commute)} 分钟` : GAP_TEXT[r.employment?.gap ?? 'noRoute']}</b></div>`);
+ pushReasons(lines, r);
+ return lines.join('');
+}
+function pushReasons(lines: string[], r: BuildingReport) {
  if (r.reasons.length) lines.push(`<div class="eyebrow">空置或不生长</div><ul class="reasons">${r.reasons.map(s => `<li>${s}</li>`).join('')}</ul>`);
  else if (r.zone > 0) lines.push(`<p class="ok-line">状态尚可：继续改善周边会更好。</p>`);
- return lines.join('');
 }
 
 // Re-export ROAD_COST for callers that only need inspect.
