@@ -1,0 +1,8 @@
+// Cloudflare Workers 静态站点：发布 vite build 产出的 dist/（跟随 main 自动构建）
+{
+  "name": "dreamcity",
+  "compatibility_date": "2026-10-23",
+  "assets": {
+    "directory": "./dist"
+  }
+}
