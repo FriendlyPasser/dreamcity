@@ -25,7 +25,15 @@ test('抽屉：财政与设置在视口内、不挡底部工具，Esc 与点外�
     await expect(d).toBeHidden();
   }
   await page.click('#btn-settings'); await expect(page.locator('#drawer-settings')).toBeVisible();
-  await page.mouse.click(vp.width / 2, Math.min(vp.height / 2, 300)); // the map
+  // The map: the first candidate point where the canvas is on top (on a phone the taller settings drawer covers the middle).
+  const spot = await page.evaluate(({ w, h }) => {
+    const ys = [Math.min(h / 2, 300)]; const d = document.querySelector('#drawer-settings')!.getBoundingClientRect();
+    for (let y = d.bottom + 12; y < h; y += 12) ys.push(y);
+    for (const y of ys) for (const x of [w / 2, w * .75, w * .25]) if (document.elementFromPoint(x, y)?.tagName === 'CANVAS') return { x, y };
+    return null;
+  }, { w: vp.width, h: vp.height });
+  expect(spot, 'some map is visible next to the drawer').not.toBeNull();
+  await page.mouse.click(spot!.x, spot!.y);
   await expect(page.locator('#drawer-settings')).toBeHidden();
 });
 
