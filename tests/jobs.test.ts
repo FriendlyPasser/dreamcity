@@ -153,3 +153,14 @@ test('replaying the same saved city gives the same employment day by day', async
  };
  assert.equal(replay(), replay());
 });
+
+test('a big home among many small shops gets every reachable job, however many rounds that takes (PR #37 review)', () => {
+ const M = 128, c = new City(M); for (let x = 0; x < M; x++) c.roads[20*M+x] = 1;
+ const home = put(c, 'highrise', 2, 18, 0, 0, { w: 2, d: 2, floors: 10 });
+ const jobs: Record<number, number> = {};
+ for (let k = 0; k < 40; k++) jobs[put(c, 'shop', 6+k*2, 21, 0, 0, { w: 1, d: 1, floors: 1 }).id] = 3; // 120 jobs, one tile each
+ const t = computeTraffic(c, roadAccess(c, 3), b => b.id === home.id ? 200 : 0, 3, b => jobs[b.id] ?? 0), e = t.employment;
+ assert.equal(e.workers, workersFor(200)); // 110 workers: more than 24 shops' worth
+ assert.equal(e.employed, e.workers, `${e.noJob} counted jobless while ${e.jobs-e.employed} jobs are open`);
+ assert.equal(e.noJob, 0);
+});
