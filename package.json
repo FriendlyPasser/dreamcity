@@ -15,7 +15,8 @@
     "desktop:verify": "npm test && npm run desktop:check",
     "balance": "tsx scripts/balance.ts",
     "test:e2e": "npm run build && playwright test",
-    "check": "npm test && npm run test:e2e"
+    "check": "npm test && npm run test:e2e",
+    "perf": "tsx scripts/perf.ts"
   },
   "dependencies": {
     "pixi.js": "^8.14.0"
