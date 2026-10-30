@@ -1,10 +1,12 @@
+// 桌面版 CSP 禁止 new Function / eval，必须在任何 Pixi 渲染器初始化前加载兼容模块（#44）。
+import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { City, createDemo, createEmpty, iso, uniso, zoomAt, seeded, roadShape, SERVICE_KINDS, CHUNK, MAP_SIZE, specs, ZONE_OF, isService, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
-import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, serviceCoverage, type SimState, type Analysis } from './sim';
+import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, effectiveCoverage, roadDistance, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, UNDOABLE, type Edit, type EditResult } from './edits';
 import { EditLedger, type AckOutcome, type EditAck, type UndoEntry } from './confirm';
-import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, mergePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
+import { roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
 import type { DumpReply, FromHost, ToHost } from './simhost';
 import { store as saveStore, loadGame, saveErrorText } from './save';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
@@ -15,6 +17,7 @@ import { Vehicles, drawWalker } from './vehicles';
 import { LANE_CAPACITY } from './traffic';
 import { seasonOf, clockLabel, DAY_SECONDS, SEASON_LABEL, WEATHER_LABEL, type Season, type Weather } from './seasons';
 import { Ambience } from './ambience';
+import { PanKeys, isModifier } from './keys';
 import { Sound } from './audio';
 import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts, isUnlocked, levelFor, unlockLevel, type Milestone } from './progress';
 import './style.css';
@@ -33,8 +36,9 @@ const TOOL_INFO:Record<Tool,{icon:string;label:string;desc:string;hint:string}>=
 const SPEED_GLYPH=['⏸','▶','▶▶','▶▶▶'],SPEED_LABEL=['暂停','一倍速','二倍速','三倍速'];
 // The 住宅区 tool paints one of four residential zones, picked in the tool bar: low, medium or high density, or mixed-use.
 // [zone, name, tile line, tool hint]
-const DENSITIES:[Zone,string,string,string][]=[[4,'低密度','独栋小屋 · ≤2 层','独栋小屋，居民少、环境安静 · 最多 2 层'],[1,'中密度','住宅与公寓 · ≤5 层','花园住宅与城市公寓 · 最多 5 层'],
- [5,'高密度','高层公寓 · ≤10 层','高层公寓，同样占地住得最多 · 最多 10 层'],[6,'商住一体','底商 + 住宅 · ≤4 层','底层商铺、楼上住宅，同时带来居民和商业岗位 · 最多 4 层']];
+// [zone, name, tile line, tool hint]; the hints state each type's trade-off (#27, numbers from `npm run balance`).
+const DENSITIES:[Zone,string,string,string][]=[[4,'低密度','独栋小屋 · ≤2 层','独栋小屋：居民最少、满意度最高，对水电和学校诊所压力小 · 最多 2 层'],[1,'中密度','住宅与公寓 · ≤5 层','花园住宅与城市公寓：人口与满意度均衡 · 最多 5 层'],
+ [5,'高密度','高层公寓 · ≤10 层','高层公寓：同样占地住得最多、税收最高，但待业和通勤更多，学校诊所容易超负荷 · 最多 10 层'],[6,'商住一体','底商 + 住宅 · ≤4 层','底层商铺、楼上住宅：自带岗位、通勤最短，但住的人比中密度少，要有商业需求才住得满 · 最多 4 层']];
 let resZone:Zone=1;
 const zoneFor=(t:Tool):Zone|undefined=>t==='zoneR'?resZone:t==='zoneC'?2:t==='zoneI'?3:undefined;
 // Indexed by zone: none, medium residential, commercial, industrial, low residential, high residential, mixed-use.
@@ -605,16 +609,20 @@ document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=(
 $<HTMLInputElement>('#budget').oninput=e=>{edit({t:'budget',budget:Number((e.target as HTMLInputElement).value)/100});updateHud();};
 let drag:{start:Point;end:Point}|null=null,picked:Building|undefined;
 function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag');if(!tag){el.hidden=true;return;}el.hidden=false;el.textContent=tag.text;el.classList.toggle('bad',tag.bad);el.style.left=`${pointer.x+18}px`;el.style.top=`${pointer.y+18}px`;}
-// Recomputed only when the hovered cell (or tool / map / budget) changes. Only the planned facility's own reach is computed and
-// merged with the existing coverage, and only chunks it touches (now or on the previous cell) repaint their info layer.
+// Recomputed only when the hovered cell (or tool / map / budget) changes. The preview is the coverage the simulation will have
+// once the facility stands: same load-scaled function, with the planned site's reach and capacity (servicePreview). The current
+// coverage and road distances it compares against are cached per map version, so a hover costs one coverage pass; only chunks
+// whose cells change (now or on the previous cell) repaint their info layer.
+let previewBase:{key:string;dist:Uint8Array;cur:Float32Array}|null=null;
 function updateServicePreview(){
  if(tool!=='service'||!hover||serviceKind==='utility'){clearServicePreview();return;}
  const key=`${serviceKind}:${hover.x},${hover.y}:${cityVersion}:${sim.budget}`;if(key===previewKey)return;previewKey=key;
- const reach=Math.round(SERVICES[serviceKind].radius*Math.sqrt(sim.budget));
- const fresh=serviceCoverage(city,serviceKind,reach,[{x:hover.x,y:hover.y,w:2,d:2}],false),m=mergePreview(analysis?.coverage[serviceKind]??null,fresh);
- const gain=new Float32Array(fresh.length);for(const i of m.gain)gain[i]=1;
+ const bk=`${serviceKind}:${cityVersion}:${sim.budget}`;
+ if(previewBase?.key!==bk){const dist=previewBase&&previewBase.key.endsWith(`:${cityVersion}:${sim.budget}`)?previewBase.dist:roadDistance(city);previewBase={key:bk,dist,cur:effectiveCoverage(city,serviceKind,sim.budget,dist).cov};}
+ const m=servicePreview(city,serviceKind,sim.budget,previewBase.dist,hover,previewBase.cur);
+ const gain=new Float32Array(m.cov.length);for(const i of m.gain)gain[i]=1;
  coveragePreview={kind:serviceKind,cov:m.cov,gain};
- const touched=new Set<number>(),S=city.size;for(const i of m.gain)touched.add(((((i/S)|0)/CHUNK)|0)*chunkN+(((i%S)/CHUNK)|0));
+ const touched=new Set<number>(),S=city.size;for(const i of m.changed)touched.add(((((i/S)|0)/CHUNK)|0)*chunkN+(((i%S)/CHUNK)|0));
  repaintInfoChunks(new Set([...previewChunks,...touched]));previewChunks=touched;
 }
 function clearServicePreview(){if(!coveragePreview&&!previewChunks.size)return;coveragePreview=null;previewKey='';repaintInfoChunks(previewChunks);previewChunks=new Set();}
@@ -764,11 +772,14 @@ $('#hide-ui').onclick=toggleUI;
 $('#sound').onclick=toggleSound;$('#sound').classList.toggle('muted',sound.muted);$('#sound').setAttribute('aria-pressed',String(!sound.muted));
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?'☀ 一直白天':'☾ 昼夜交替';b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
-window.addEventListener('keydown',e=>{if(dialog.open||welcome.open||confirmDlg.open)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(PAN_CODES.has(e.code)&&!(e.target instanceof HTMLInputElement)){panKeys.add(e.code);e.preventDefault();}if(e.key.toLowerCase()==='m')toggleSound();if(e.key.toLowerCase()==='h'&&!e.repeat)toggleUI();if(e.code==='Space'){if(!e.repeat){space=true;spaceDragged=false;}e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:lastSpeed);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
+const dialogOpen=()=>dialog.open||welcome.open||confirmDlg.open;
+window.addEventListener('keydown',e=>{if(isModifier(e)){panKeys.clear();space=false;}if(dialogOpen())return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')toggleSound();if(e.key.toLowerCase()==='h'&&!e.repeat)toggleUI();if(e.code==='Space'){if(!e.repeat){space=true;spaceDragged=false;}e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:lastSpeed);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
 // HUD buttons clicked with the mouse give up focus, so a later shortcut key (Space, P, 1–8) doesn't light up the keyboard focus ring on them.
 document.addEventListener('click',e=>{const b=(e.target as HTMLElement).closest?.('.topbar button,.info-rail button,.dock button');if(b instanceof HTMLElement&&e.detail>0)b.blur();});
 // A tap of Space toggles pause; holding it while pressing the mouse pans instead.
-window.addEventListener('keyup',e=>{if(e.code==='Space'){if(space&&!spaceDragged&&!dialog.open&&!welcome.open&&!confirmDlg.open){e.preventDefault();setSpeed(speed?0:lastSpeed);}space=false;}panKeys.delete(e.code);});window.addEventListener('blur',()=>{space=false;panKeys.clear();down=null;drag=null;});
+window.addEventListener('keyup',e=>{if(isModifier(e))space=false;if(e.code==='Space'){if(space&&!spaceDragged&&!dialogOpen()){e.preventDefault();setSpeed(speed?0:lastSpeed);}space=false;}panKeys.up(e);});window.addEventListener('blur',()=>{space=false;panKeys.clear();down=null;drag=null;});
+// A hidden tab gets no keyup either (and blur does not always fire first).
+document.addEventListener('visibilitychange',()=>{if(document.hidden){space=false;panKeys.clear();}});
 let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;render();});
 // The simulation clock lives in the worker; each frame only animates, interpolates and reports.
 let frames:number[]=[];app.ticker.add(t=>{
@@ -799,15 +810,13 @@ function ambientFrame(dt:number){
 // Read-only diagnostics used by manual/browser acceptance checks.
 
 // Arrow keys / WASD pan (screen space). Held keys applied each frame.
-const panKeys=new Set<string>();
-const PAN_CODES=new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD']);
+// Held-key rules (incl. dropping keys whose keyup the browser swallows) live in keys.ts.
+const panKeys=new PanKeys();
 function panFromKeys(dt:number){
  if(!panKeys.size) return;
- let dx=0, dy=0;
- if(panKeys.has('ArrowLeft')||panKeys.has('KeyA')) dx+=1;
- if(panKeys.has('ArrowRight')||panKeys.has('KeyD')) dx-=1;
- if(panKeys.has('ArrowUp')||panKeys.has('KeyW')) dy+=1;
- if(panKeys.has('ArrowDown')||panKeys.has('KeyS')) dy-=1;
+ // A dialog opened while a key was held: its keyup may go to the dialog, so stop panning now rather than drift behind it.
+ if(dialogOpen()){panKeys.clear();space=false;return;}
+ const {dx,dy}=panKeys.direction();
  if(!dx&&!dy) return;
  const sp=420*dt;
  camera.x+=dx*sp; camera.y+=dy*sp; render();
@@ -816,6 +825,7 @@ function panFromKeys(dt:number){
 Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,sim:{...sim},
  counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq:ledger.sentSeq,inFlight:ledger.inFlight},
  season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
+ panKeys:panKeys.size,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
  setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},undo:undoLast,undoDepth:()=>ledger.depth,
  // Centre the camera on a tile at a zoom (benchmarks).
