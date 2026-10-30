@@ -78,6 +78,7 @@ function drawInto(g:Graphics,b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'va
  if(b.kind==='tree')return drawTree(g,b.color,b.variant,season);
  if(b.kind==='park')return drawPark(g,b.w,b.d,season);
  if(b.kind==='farm')return drawFarm(g,b.w,b.d,b.color,b.variant,season,rand);
+ if(b.kind==='stop')return drawStop(g,season);
  const x0=.08,y0=.08,w=b.w-.16,d=b.d-.16,h=heightOf(b),xr=x0+w,yl=y0+d;
  // Cast shadow toward +x (light from upper left), then a soft contact shadow.
  const s=Math.min(1.1,h/70);
@@ -222,6 +223,17 @@ function drawService(g:Graphics,kind:ServiceKind,floors:number,x0:number,y0:numb
  }
  return g;
 }
+// A bus stop (#57): paved pad, glass shelter with a roof, a bench and a round sign on a pole.
+function drawStop(g:Graphics,season:Season){
+ polygon(g,[iso(.06,.06),iso(.94,.06),iso(.94,.94),iso(.06,.94)],0xe9e2d6,1.4);
+ polygon(g,[iso(.62,.2),iso(.86,.2),iso(.86,.32),iso(.62,.32)],SHADOW,false,.14);
+ block(g,.22,.2,.1,.6,0,15,0xd8e6f2,1.1);
+ block(g,.36,.3,.16,.44,0,3.5,0xc58a5c,1);
+ block(g,.18,.16,.4,.68,15,2.5,season==='winter'?0xfdfcf8:0x4f8fd6,1.3);
+ const pole=iso(.8,.26);g.roundRect(pole.x-1,pole.y-24,2,24,1).fill(0x7d8794).stroke({color:INK,width:.8});
+ g.circle(pole.x,pole.y-26,5).fill(0xfdfaf2).stroke({color:INK,width:1.2});g.circle(pole.x,pole.y-26,2.6).fill(0x4f8fd6);
+ return g;
+}
 function drawPark(g:Graphics,w:number,d:number,season:Season){
  const m=.06;polygon(g,[iso(m,m),iso(w-m,m),iso(w-m,d-m),iso(m,d-m)],season==='winter'?0xe6efe6:0xa6dcae,1.6);
  // Sandy footpaths crossing at a fountain.
@@ -336,7 +348,7 @@ function drawTree(g:Graphics,color:number,variant:number,season:Season){
 }
 type Tex={texture:Texture;x:number;y:number};
 // Season only changes trees and parks, so other buildings share one texture all year.
-export const artKey=(b:Pick<Building,'kind'|'w'|'d'|'floors'|'color'|'variant'>,season:Season,facade=false)=>[b.kind,b.w,b.d,b.floors,b.color,b.variant,b.kind==='tree'||b.kind==='park'||b.kind==='farm'?season:'',facade&&b.floors>=3?'F':''].join('/');
+export const artKey=(b:Pick<Building,'kind'|'w'|'d'|'floors'|'color'|'variant'>,season:Season,facade=false)=>[b.kind,b.w,b.d,b.floors,b.color,b.variant,b.kind==='tree'||b.kind==='park'||b.kind==='farm'||b.kind==='stop'?season:'',facade&&b.floors>=3?'F':''].join('/');
 // Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.
 export class ArtCache {
  private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null}>();

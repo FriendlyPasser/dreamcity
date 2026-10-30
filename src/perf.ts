@@ -7,9 +7,10 @@ import { SimHost } from './simhost';
 import { findPath } from './traffic';
 import { artKey } from './art';
 import type { Season } from './seasons';
+import { stopSpot, planLine, LINE_COLORS } from './transit';
 
 export type Stats = { n: number; mean: number; p50: number; p95: number; p99: number; max: number };
-export type ScenarioName = 'demo' | 'stress' | 'mixed';
+export type ScenarioName = 'demo' | 'stress' | 'mixed' | 'bus';
 export type Scenario = { name: ScenarioName; city: City; sim: SimState; label: string };
 
 export function statsOf(samples: number[]): Stats {
@@ -57,6 +58,11 @@ export function loadScenario(name: ScenarioName): Scenario {
   if (name === 'stress') {
     const city = createDemo(true), sim = newState(7);
     return { name, city, sim, label: '密集测试城 createDemo(true)' };
+  }
+  if (name === 'bus') {
+    const city = createDemo(true), sim = { ...newState(7), milestone: 2 };
+    addBusLines(city, sim, 4);
+    return { name, city, sim, label: `密集测试城 + ${sim.lines.length} 条公交线（#57）` };
   }
   const city = createMixed(), sim = newState(11);
   for (let d = 0; d < 10; d++) step(city, sim);
@@ -147,3 +153,21 @@ export function measureCacheChurn(swaps = 6): { withoutClear: number[]; withClea
   return { withoutClear, withClear };
 }
 
+
+// Bus lines across the dense city for perf (#57): `count` east-west lines in horizontal bands, a stop every ~10 tiles.
+export function addBusLines(city: City, sim: SimState, count: number) {
+  const n = city.size, spots: { x: number; y: number }[] = [];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (stopSpot(city, { x, y }).ok) spots.push({ x, y });
+  if (!spots.length) return;
+  const y0 = Math.min(...spots.map(p => p.y)), y1 = Math.max(...spots.map(p => p.y)), band = (y1-y0+1)/count;
+  for (let k = 0; k < count; k++) {
+    const mid = y0+band*(k+.5), stops: number[] = []; let lastX = -99;
+    for (const p of spots.filter(p => Math.abs(p.y-mid) < band/4).sort((a, b) => a.x-b.x)) {
+      if (p.x-lastX < 10 || !stopSpot(city, p).ok) continue;
+      const b = city.place('stop', p.x, p.y, 2); if (!b) continue;
+      stops.push(b.id); lastX = p.x; if (stops.length >= 8) break;
+    }
+    const line = { id: sim.nextLine, name: `${sim.nextLine} 路`, color: LINE_COLORS[k%LINE_COLORS.length], stops };
+    if (planLine(city, line, sim.budget).ok) { sim.lines = [...sim.lines, line]; sim.nextLine++; }
+  }
+}

@@ -65,6 +65,22 @@ test('工具选项：道路等级（小路 / 街道 / 大道）完整可见、�
   await expect(page.locator('#roadlevels')).toBeHidden();
 });
 
+test('工具选项：公交（建站 / 线路）完整可见、可点，切换时打开公交覆盖图层 @layout', async ({ page, game }) => {
+  await game.boot();
+  await game.tool('transit');
+  await expect(page.locator('#transit')).toBeVisible();
+  await expect(page.locator('[data-transit]')).toHaveCount(2);
+  await expectClickable(page, ['[data-transit]', '[data-tool]'], 'transit options');
+  await expect(page.locator('[data-transit="stop"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#layer-legend-name')).toHaveText('公交覆盖');
+  await page.click('[data-transit="line"]');
+  await expect(page.locator('[data-transit="line"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#tool-hint')).toContainText('公交站');
+  await game.tool('zoneR');
+  await expect(page.locator('#transit')).toBeHidden();
+  await expect(page.locator('#layer-legend')).toBeHidden();
+});
+
 test('需求浮层：悬停每一项需求都在视口内显示说明 @layout', async ({ page, game }) => {
   await game.boot();
   const vp = viewport(page);

@@ -7,6 +7,7 @@ import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 import { clampCell, rect, roadPlan, serviceSpot } from './edits';
 import type { JobGap, Employment } from './traffic';
 import { foodRole } from './food';
+import { stopRoad, stopSpot, TRANSIT } from './transit';
 
 const yuan = (n: number) => `¥${Math.round(n).toLocaleString('zh-CN')}`;
 const pct = (v: number) => `${Math.round(Math.max(0, Math.min(1, v))*100)}%`;
@@ -91,6 +92,29 @@ export function treeCostTag(city: City, money: number, p: Point): CostTag {
  return { text: `种树 · ${yuan(TREE_COST)}`, bad: false };
 }
 
+export function stopCostTag(city: City, sim: SimState, p: Point): CostTag {
+ if (!isUnlocked(sim.milestone, 'bus')) return { text: `公交站 · 居民 ${MILESTONES[unlockLevel('bus')].pop} 人解锁`, bad: true };
+ const s = stopSpot(city, p);
+ if (!s.free) return { text: '公交站 · 需要一格空地', bad: true };
+ if (!s.road) return { text: '公交站 · 要紧挨道路', bad: true };
+ if (sim.money < TRANSIT.stopCost) return { text: `公交站 · 资金不够（需 ${yuan(TRANSIT.stopCost)}）`, bad: true };
+ return { text: `公交站 · ${yuan(TRANSIT.stopCost)} · 月维护 ${yuan(TRANSIT.stopUpkeep)}`, bad: false };
+}
+// Bus card rows (#57): for a stop, each line serving it; for a home, how many of its workers ride.
+export function transitRows(city: City, analysis: Analysis | null, b: Building, reasons: string[]): [string, string][] {
+ if (!analysis) return [];
+ if (b.kind === 'stop') {
+  const t = analysis.transit, rows: [string, string][] = [];
+  if (stopRoad(city, b.id) < 0) reasons.push('旁边没有道路了：公交车停不了这个站');
+  t.plan.lines.forEach((l, k) => { if (!l.stops.includes(b.id)) return;
+   rows.push([l.name, l.ok ? `今日 ${t.riders[k] ?? 0} / ${l.capacity} 人 · ${l.buses} 辆车 · 约 ${Math.max(1, Math.round(l.headway))} 分钟一班` : `停运：${l.why}`]); });
+  if (!rows.length) reasons.push('还没有线路经过这里：用「公交」工具的「线路」把两个以上的站连起来');
+  return rows;
+ }
+ const h = analysis.traffic.employment.homes.get(b.id);
+ return h?.bus ? [['公交通勤', `${h.bus} 人`]] : [];
+}
+
 export type BuildingReport = {
  label: string; kind: Building['kind']; floors: number; occ: number; zone: number; residents: number; jobs: number;
  coverage: Record<ServiceKind, number>;
@@ -104,6 +128,8 @@ export type BuildingReport = {
  filled: number | null;
  // Its place in the food chain (#53): label and value of one card row, and how well it is supplied (0..1).
  food: { label: string; value: string; share: number } | null;
+ // Bus rows (#57), see transitRows.
+ transit: [string, string][];
 };
 
 export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | null, b: Building): BuildingReport {
@@ -117,7 +143,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  const happiness = analysis?.happiness[idx] ?? 0;
  const commute = analysis && housesPeople(z) ? (analysis.traffic.commute.get(b.id) ?? null) : null;
  const job = analysis && housesPeople(z) ? analysis.traffic.employment.homes.get(b.id) : undefined;
- const reasons: string[] = [], food = foodLine(sim, analysis, b, reasons);
+ const reasons: string[] = [], food = foodLine(sim, analysis, b, reasons), transit = transitRows(city, analysis, b, reasons);
  if (z > 0) {
   if (coverage.utility <= 0) reasons.push('没有水电：需要临街并建好水电站，否则入住率上不去，附近同区空地也不会生长');
   else if (coverage.utility < 1) reasons.push(`水电供给不足（只够 ${pct(coverage.utility)}）：再建一座水电站`);
@@ -167,7 +193,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   reasons,
   employment: job ? { workers: job.workers, employed: job.workers-job.jobless, internal: job.internal, jobless: job.jobless, gap: job.gap } : null,
   filled: analysis && offersJobs(z) ? analysis.traffic.employment.filled.get(b.id) ?? 0 : null,
-  food,
+  food, transit,
  };
 }
 // The card's food row (#53) and, when its stage is short, why (pushed onto reasons). null for buildings outside the chain.
@@ -203,7 +229,12 @@ function meterRow(label: string, v: number): string {
 const GAP_TEXT: Record<JobGap, string> = { noRoad: '不临路', noRoute: '无路可达', noJob: '无空缺岗位' };
 export function formatBuildingCard(r: BuildingReport): string {
  const lines: string[] = [], work = r.zone===2 || isIndustry(r.zone as Zone);
- lines.push(`<div class="panel-title">${r.label}<small>${r.floors ? `${r.floors} 层${r.zone===6 ? ' · 底层商铺' : ''}` : '地景'}</small></div>`);
+ lines.push(`<div class="panel-title">${r.label}<small>${r.kind==='stop' ? '公共交通' : r.floors ? `${r.floors} 层${r.zone===6 ? ' · 底层商铺' : ''}` : '地景'}</small></div>`);
+ if (r.kind==='stop') {
+  lines.push(...r.transit.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`));
+  if (r.reasons.length) lines.push(`<ul class="reasons">${r.reasons.map(s => `<li>${s}</li>`).join('')}</ul>`);
+  return lines.join('');
+ }
  if (r.zone > 0) {
   lines.push(`<div class="stat"><span>入住率</span><b>${pct(r.occ)}</b></div>`);
   lines.push(`<div class="stat"><span>${r.residents && r.jobs ? '居民 / 岗位' : r.residents ? '居民' : '岗位'}</span><b>${r.residents && r.jobs ? `${r.residents} / ${r.jobs}` : r.residents || r.jobs}</b></div>`);
@@ -212,6 +243,7 @@ export function formatBuildingCard(r: BuildingReport): string {
   if (e && e.workers) lines.push(`<div class="stat"><span>劳动力就业</span><b>${e.employed} / ${e.workers}${e.internal ? `（楼内 ${e.internal}）` : ''}${e.jobless ? ` · 待业 ${e.jobless}` : ''}</b></div>`);
   if (r.filled !== null && r.jobs) lines.push(`<div class="stat"><span>在岗 / 岗位</span><b>${r.filled} / ${r.jobs}</b></div>`);
   if (r.food) lines.push(`<div class="stat"><span>${r.food.label}</span><b>${r.food.value}</b></div>`);
+  for (const [k, v] of r.transit) lines.push(`<div class="stat"><span>${k}</span><b>${v}</b></div>`);
   if (!work) lines.push(`<div class="stat"><span>满意度</span><b>${pct(r.happiness)}</b></div>`);
  }
  // Shops and workshops fill by land value, their tax and (shops) pollution only (sim targetOcc); mood and the other

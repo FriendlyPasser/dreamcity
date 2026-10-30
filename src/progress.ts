@@ -1,12 +1,12 @@
 // Milestones (population unlocks) and the new-city tutorial. Pure: reads city and sim state, never renders.
 import { emptyRoads, type City, type ServiceKind } from './core';
-export type Unlock = ServiceKind | 'tower';
-export const UNLOCK_LABEL: Record<Unlock, string> = { utility: '水电站', police: '派出所', fire: '消防站', school: '小学', clinic: '社区诊所', park: '街心公园', tower: '城市公寓（4 层以上）' };
+export type Unlock = ServiceKind | 'tower' | 'bus';
+export const UNLOCK_LABEL: Record<Unlock, string> = { utility: '水电站', police: '派出所', fire: '消防站', school: '小学', clinic: '社区诊所', park: '街心公园', tower: '城市公寓（4 层以上）', bus: '公交站与公交线路' };
 export type Milestone = { pop: number; name: string; reward: number; unlocks: Unlock[]; line: string };
 export const MILESTONES: Milestone[] = [
  { pop: 0, name: '空地', reward: 0, unlocks: ['utility', 'park'], line: '一条从城外接来的大道，一片空地。' },
  { pop: 50, name: '小村', reward: 2000, unlocks: ['police', 'fire'], line: '第一批邻居互相认识了。' },
- { pop: 150, name: '小镇', reward: 4000, unlocks: ['school', 'clinic'], line: '孩子们需要一所学校。' },
+ { pop: 150, name: '小镇', reward: 4000, unlocks: ['school', 'clinic', 'bus'], line: '孩子们需要一所学校，第一条公交线也可以开了。' },
  { pop: 400, name: '街区', reward: 6000, unlocks: ['tower'], line: '街道热闹起来，楼可以盖得更高了。' },
  { pop: 1000, name: '城区', reward: 10000, unlocks: [], line: '傍晚的灯一盏接一盏亮起。经营与通勤目标会在这里展开。' },
  { pop: 2000, name: '梦城', reward: 15000, unlocks: [], line: '这是一座会做梦的城市。绿意与留念，是它慢慢长出的个性。' },
