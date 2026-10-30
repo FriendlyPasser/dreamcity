@@ -10,7 +10,7 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# 单元测试与构建一个任务；浏览器回归按用例拆成 4 个分片并行跑（软件 WebGL 下每个用例都要启动整个游戏，串行要 25 分钟以上）。
+# 单元测试与构建一个任务；浏览器回归按用例拆成 6 个分片并行跑（软件 WebGL 下每个用例都要启动整个游戏，串行要 25 分钟以上）。
 jobs:
   unit:
     name: 测试 · 构建
@@ -29,13 +29,13 @@ jobs:
         run: npm run build
 
   e2e:
-    name: 浏览器回归 ${{ matrix.shard }}/4
+    name: 浏览器回归 ${{ matrix.shard }}/6
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -58,7 +58,7 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
       - name: 浏览器回归（Playwright，4 种视口）
-        run: npx playwright test --shard=${{ matrix.shard }}/4
+        run: npx playwright test --shard=${{ matrix.shard }}/6
         env:
           CI: '1'
       - name: 失败时保留截图、trace 与日志

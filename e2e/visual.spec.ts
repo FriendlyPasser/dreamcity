@@ -6,7 +6,7 @@ import { test, expect } from './fixtures';
 
 test('白天、夜晚、雨、雪的代表性截图', async ({ page, game }, info) => {
   await game.boot();
-  test.setTimeout(240_000);
+  test.setTimeout(480_000);
   // The sim keeps running: weather blends in only while time passes.
   const shot = async (name: string) => { const b = await page.screenshot(); await info.attach(name, { body: b, contentType: 'image/png' }); return b; };
 
@@ -31,7 +31,7 @@ test('白天、夜晚、雨、雪的代表性截图', async ({ page, game }, inf
 });
 
 test('高密度测试城：载入后正常渲染并截图', async ({ page, game }, info) => {
-  test.setTimeout(180_000);
+  test.setTimeout(360_000);
   await game.boot({ query: '?debug' });
   await expect(page.locator('#debug-panel')).toBeVisible();
   await page.click('#stress');
