@@ -6,7 +6,7 @@ export type Tool = 'select'|'road'|'zoneR'|'zoneC'|'zoneI'|'service'|'tree'|'era
 export const TOOLS:Tool[]=['select','road','zoneR','zoneC','zoneI','service','tree','erase'];
 export const TOOL_INFO:Record<Tool,{icon:string;label:string;desc:string;hint:string}>={
  select:{icon:'↖',label:'浏览',desc:'浏览城市',hint:'拖动画面探索'},
- road:{icon:'═',label:'道路',desc:'道路',hint:`拖动铺设 L 形道路 · ¥${ROAD_COST}/格`},
+ road:{icon:'═',label:'道路',desc:'道路',hint:`拖动铺设 L 形道路 · 可选小路 / 街道 / 大道 · 街道 ¥${ROAD_COST}/格`},
  zoneR:{icon:'⌂',label:'住宅区',desc:'住宅区',hint:'拖动框选 · 靠近道路的空地会长出住宅'},
  zoneC:{icon:'▤',label:'商业区',desc:'商业区',hint:'拖动框选 · 居民多了，小店就会开张'},
  zoneI:{icon:'⚙',label:'工业区',desc:'工业区',hint:'拖动框选 · 提供岗位；可选工业、科技园或农业'},

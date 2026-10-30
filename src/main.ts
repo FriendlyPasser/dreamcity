@@ -12,7 +12,8 @@ import { SaveManager, saveBeforeSwitch, migrateLegacy, saveText, cityLine, type 
 import { inspectLot, cycle, centerOn, type Spot } from './blockers';
 import { formatTrends } from './trends';
 import { Vehicles, drawWalker } from './vehicles';
-import { LANE_CAPACITY } from './traffic';
+import { loadOf } from './traffic';
+import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { seasonOf, clockLabel, DAY_SECONDS, SEASON_LABEL, WEATHER_LABEL, type Season, type Weather } from './seasons';
 import { Ambience } from './ambience';
 import { PanKeys, isModifier, isTypingTarget } from './keys';
@@ -22,7 +23,7 @@ import { GOALS, SOFT_EVENTS, softById, normalizeCityName, DEFAULT_CITY_NAME } fr
 import './style.css';
 import { TOOLS, TOOL_INFO, SPEED_GLYPH, SPEED_LABEL, DENSITIES, INDUSTRIES, ZONE_COLOR, LAYERS, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS, BAD_HIGH, zoneFor as zoneForTool, type Tool, type Layer } from './tools';
 import { mountShell } from './shell';
-let resZone:Zone=1,indZone:Zone=3;
+let resZone:Zone=1,indZone:Zone=3,roadLevel:RoadLevel=1;
 const zoneFor=(t:Tool)=>zoneForTool(t,resZone,indZone);
 // The HTML shell (top bar, drawers, dock, dialogs) is built in shell.ts; everything below wires behaviour onto its ids.
 mountShell();
@@ -272,6 +273,8 @@ function computeDev(){
   for(const [dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=S||Y>=S)continue;const j=Y*S+X;if(dev[j]>n){dev[j]=n;q.push(j);}}}
 }
 const isRoad=(x:number,y:number)=>city.road(x,y);
+// Asphalt by road level (#57): 街道, a paler 小路, a darker 大道.
+const ROAD_FILL:Record<number,number>={1:0xe0d8cb,2:0xebe3d3,3:0xd3cabc};
 // Ground litter and tones by season: petals, a few green leaves, ginkgo gold, snow.
 const LITTER:Record<Season,{color:number;n:number;ground:number;walk:number}>={
  spring:{color:0xf6b9cb,n:3,ground:0xf6ead0,walk:0xf1dfba},summer:{color:0x9ad47f,n:1,ground:0xf4ead0,walk:0xf1dfba},
@@ -286,7 +289,16 @@ function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
  if(!isRoad(x-1,y))line(ground,iso(x,y),iso(x,y+1),0xcbbfae,1.4);
  if(!isRoad(x,y+1))line(ground,iso(x,y+1),iso(x+1,y+1),0xcbbfae,1.4);
  if(!isRoad(x+1,y))line(ground,iso(x+1,y),iso(x+1,y+1),0xcbbfae,1.4);
- const sh=roadShape(city,x,y);if(sh.cross||(!sh.alongX&&!sh.alongY))return;
+ const sh=roadShape(city,x,y),level=city.level(x,y);if(sh.cross||(!sh.alongX&&!sh.alongY))return;
+ // Road levels (#57): a 小路 is a narrow lane between paved verges with no centre line; a 大道 has two lanes each way and
+ // street trees along its curbs. Both read at a glance next to an ordinary 街道.
+ const L=LITTER[season],tree=(px:number,py:number)=>{const q=iso(px,py);ground.ellipse(q.x,q.y+1.5,5.5,2.6).fill({color:0x000000,alpha:.08});line(ground,q,{x:q.x,y:q.y-5},0x8a6a4f,1.6);ground.circle(q.x,q.y-8,6).fill(season==='winter'?0xe9efe8:season==='autumn'?0xe9b84a:0x8cc79a).stroke({color:0x5b4a3c,width:.8,alpha:.5});ground.circle(q.x-1.8,q.y-9.8,2.2).fill({color:0xffffff,alpha:.35});};
+ if(level===2){
+  if(sh.alongX){if(!isRoad(x,y-1))quad(ground,x,y,x+1,y+.2,L.walk);if(!isRoad(x,y+1))quad(ground,x,y+.8,x+1,y+1,L.walk);}
+  else{if(!isRoad(x-1,y))quad(ground,x,y,x+.2,y+1,L.walk);if(!isRoad(x+1,y))quad(ground,x+.8,y,x+1,y+1,L.walk);}
+  if(detail&&(x+y)%3===0){if(sh.alongX){if(!isRoad(x,y-1))tree(x+.5,y+.08);}else if(!isRoad(x-1,y))tree(x+.08,y+.5);}
+  return;
+ }
  // Street lamps every four tiles along the curb; their pools show at night.
  const lamp=(px:number,py:number)=>{const q=iso(px,py);lamps.ellipse(q.x,q.y,26,13).fill({color:0xffe2a0,alpha:.22});lamps.ellipse(q.x,q.y,13,6.5).fill({color:0xfff0c4,alpha:.35});};
  if(sh.alongX){if(!isRoad(x,y-1)&&x%4===0)lamp(x+.5,y+.2);if(!isRoad(x,y+1)&&x%4===2)lamp(x+.5,y+.8);}
@@ -296,6 +308,13 @@ function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
  // Centre dashes: mid-tile on a single lane, on the seam between lanes on a wide road.
  const lane=(dx:number,dy:number)=>{if(!isRoad(x+dx,y+dy))return false;const s=roadShape(city,x+dx,y+dy);return !s.cross&&(alongX?s.alongX:s.alongY);};
  const before=alongX?lane(0,-1):lane(-1,0),after=alongX?lane(0,1):lane(1,0);
+ if(level===3){
+  // Lane lines a third of the way in from each side, a double centre line on the seam of a two-tile avenue, trees on the verge.
+  for(const t of [.33,.67])line(ground,alongX?iso(x+.15,y+t):iso(x+t,y+.15),alongX?iso(x+.55,y+t):iso(x+t,y+.55),0xfdfbf5,1.6);
+  if(before)for(const d of [-.025,.025])line(ground,alongX?iso(x,y+d):iso(x+d,y),alongX?iso(x+1,y+d):iso(x+d,y+1),0xf2cf72,1.3);
+  if(detail&&(alongX?x:y)%3===1){if(alongX){if(!isRoad(x,y-1))tree(x+.5,y-.12);if(!isRoad(x,y+1))tree(x+.5,y+1.12);}else{if(!isRoad(x-1,y))tree(x-.12,y+.5);if(!isRoad(x+1,y))tree(x+1.12,y+.5);}}
+  return;
+ }
  if(!before&&!after)line(ground,alongX?iso(x+.2,y+.5):iso(x+.5,y+.2),alongX?iso(x+.7,y+.5):iso(x+.5,y+.7),0xfdfbf5,2.2);
  else if(before)line(ground,alongX?iso(x+.2,y):iso(x,y+.2),alongX?iso(x+.7,y):iso(x,y+.7),0xfdfbf5,2.2);
  if(detail&&r()<.03*LITTER[season].n){const q=iso(x+r(),y+r());ground.ellipse(q.x,q.y,2,1.1).fill(LITTER[season].color);}
@@ -321,7 +340,7 @@ function resetChunks(){
 // Diff a per-tile code (road, zone, occupied) against the last painted state; dirty every chunk within MARGIN of a change.
 function markChanges(){
  const S=city.size;let any=false;
- for(let i=0;i<S*S;i++){const code=city.roads[i]|city.zones[i]<<1|(city.cells[i]?16:0);if(code===shadow[i])continue;shadow[i]=code;any=true;
+ for(let i=0;i<S*S;i++){const code=city.roads[i]|city.zones[i]<<2|(city.cells[i]?64:0);if(code===shadow[i])continue;shadow[i]=code;any=true;
   const x=i%S,y=(i/S)|0;
   for(let cy=Math.max(0,((y-MARGIN)/CHUNK)|0);cy<=Math.min(chunkN-1,((y+MARGIN)/CHUNK)|0);cy++)for(let cx=Math.max(0,((x-MARGIN)/CHUNK)|0);cx<=Math.min(chunkN-1,((x+MARGIN)/CHUNK)|0);cx++)for(const v of chunks[cy*chunkN+cx].lod)v.dirty=true;}
  if(any)computeDev();
@@ -361,7 +380,7 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
    continue;
   }
   const sidewalk=!road&&!zone&&(isRoad(x+1,y)||isRoad(x-1,y)||isRoad(x,y+1)||isRoad(x,y-1));
-  ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(road?0xe0d8cb:sidewalk?L.walk:L.ground);
+  ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(road?ROAD_FILL[road]??0xe0d8cb:sidewalk?L.walk:L.ground);
   if(zone&&!road&&!city.cells[i]){
    // Empty zoned lot: soft tint with an inset outline.
    quad(ground,x,y,x+1,y+1,ZONE_COLOR[zone],.22);
@@ -389,7 +408,7 @@ function paintInfo(c:Chunk){
  if(!m&&(layer!=='traffic'||!a))return;
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
   const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3)continue;
-  if(!m){if(city.roads[i])quad(g,x,y,x+1,y+1,ramp(a!.traffic.flow[i]/LANE_CAPACITY/1.2,true),.8);}
+  if(!m){if(city.roads[i])quad(g,x,y,x+1,y+1,ramp(loadOf(city.roads,a!.traffic.flow,i)/1.2,true),.8);} // full = this level's own capacity (#57)
   // Low values keep the rose end of the ramp (an uncovered block reads as red); cells the planned facility adds turn mint.
   else if(prev&&prev.gain[i])quad(g,x,y,x+1,y+1,0x6ec4a0,.75);
   else if(m[i]>=0)quad(g,x,y,x+1,y+1,ramp(m[i],BAD_HIGH.has(layer)),.62); // supply is -1 off the food chain's buildings
@@ -477,7 +496,7 @@ function hitBuilding(x:number,y:number){const p=screenWorld(x,y);for(let i=order
  if(inside)return b;
  }return undefined;}
 // --- Tools -----------------------------------------------------------------
-const roadPlan=(a:Point,b:Point)=>planRoad(city,sim.money,a,b);
+const roadPlan=(a:Point,b:Point)=>planRoad(city,sim.money,a,b,roadLevel);
 const serviceSpot=(p:Point)=>spotFor(city,sim,serviceKind,p);
 // Undo stack: cell-level records (see edits.ts). Undo is sent to the worker as an ordinary edit, so time keeps running
 // and untouched lots are never rolled back.
@@ -518,6 +537,10 @@ function selectDensity(z:Zone){resZone=z;document.querySelectorAll<HTMLButtonEle
  const [,n,,d]=DENSITIES.find(([k])=>k===z)!;$('#tool-hint').textContent=`${n} · ${d}`;paintHover();}
 function selectIndustry(z:Zone){indZone=z;document.querySelectorAll<HTMLButtonElement>('[data-industry]').forEach(b=>{const on=Number(b.dataset.industry)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
  const [,n,,d]=INDUSTRIES.find(([k])=>k===z)!;$('#tool-hint').textContent=`${n} · ${d}`;paintHover();}
+// The 道路 tool lays one of three road levels (#57); dragging over a road of another level rebuilds it, paying only the difference.
+function selectRoadLevel(l:RoadLevel){roadLevel=l;document.querySelectorAll<HTMLButtonElement>('[data-road-level]').forEach(b=>{const on=Number(b.dataset.roadLevel)===l;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
+ const r=ROAD_LEVELS[l];$('#tool-hint').textContent=`${r.name} · ${r.desc} · ¥${r.cost}/格 · 拖过已有道路可升级或降级，只收差价`;paintHover();}
+document.querySelectorAll<HTMLButtonElement>('[data-road-level]').forEach(b=>b.onclick=()=>{sound.click();selectRoadLevel(Number(b.dataset.roadLevel) as RoadLevel);if(tool!=='road')selectTool('road');});
 document.querySelectorAll<HTMLButtonElement>('[data-industry]').forEach(b=>b.onclick=()=>{sound.click();selectIndustry(Number(b.dataset.industry) as Zone);if(tool!=='zoneI')selectTool('zoneI');});
 document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>b.onclick=()=>{sound.click();selectDensity(Number(b.dataset.density) as Zone);if(tool!=='zoneR')selectTool('zoneR');});
 document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>b.onclick=()=>{sound.click();selectService(b.dataset.service as ServiceKind);if(tool!=='service')selectTool('service');});
@@ -546,7 +569,7 @@ function repaintInfoChunks(ids:Set<number>){for(const k of ids){const c=chunks[k
 function paintHover(){overlay.clear();overlay.alpha=1;let tag:{text:string;bad:boolean}|null=null;
  if(!hover){showCostTag(null);if(tool==='service')clearServicePreview();return;}
  const tile=(x:number,y:number,c:number,a=.5)=>{const pts=[iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];overlay.poly(pts.flatMap(t=>[t.x,t.y])).fill({color:c,alpha:a}).stroke({color:INK,width:1,alpha:.35});};
- if(tool==='road'){const a=drag?drag.start:hover,b=drag?drag.end:hover,plan=roadPlan(a,b);tag=roadCostTag(city,sim.money,a,b);for(const p of plan.path)tile(p.x,p.y,plan.blocked||plan.cost>sim.money?0xdf9696:0x9e98d6,.55);showCostTag(tag);return;}
+ if(tool==='road'){const a=drag?drag.start:hover,b=drag?drag.end:hover,plan=roadPlan(a,b);tag=roadCostTag(city,sim.money,a,b,roadLevel);for(const p of plan.path)tile(p.x,p.y,plan.blocked||plan.cost>sim.money?0xdf9696:0x9e98d6,.55);showCostTag(tag);return;}
  const z=zoneFor(tool);
  if(z||tool==='erase'){
   if(tool==='erase'&&!drag&&picked){const b=picked;tag=eraseCostTag(city,hover,hover,b);for(let y=b.y;y<b.y+b.d;y++)for(let x=b.x;x<b.x+b.w;x++)tile(x,y,0xe5a6a2,.6);showCostTag(tag);return;}
@@ -567,8 +590,8 @@ function selectTool(t:Tool){
  if(tool==='service'&&t!=='service'){clearServicePreview();setLayer(layerBeforeService);}
  if(t==='service'&&tool!=='service')layerBeforeService=layer;
  tool=t;document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>{const active=b.dataset.tool===t;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
- $('#tool-name').textContent=TOOL_INFO[t].label;$('#tool-hint').textContent=TOOL_INFO[t].hint;$('#services').hidden=t!=='service';$('#densities').hidden=t!=='zoneR';$('#industries').hidden=t!=='zoneI';
- if(t==='service')selectService(serviceKind);if(t==='zoneR')selectDensity(resZone);else if(t==='zoneI')selectIndustry(indZone);else if(t!=='select')hideBuildingCard();
+ $('#tool-name').textContent=TOOL_INFO[t].label;$('#tool-hint').textContent=TOOL_INFO[t].hint;$('#services').hidden=t!=='service';$('#densities').hidden=t!=='zoneR';$('#industries').hidden=t!=='zoneI';$('#roadlevels').hidden=t!=='road';
+ if(t==='service')selectService(serviceKind);if(t==='zoneR')selectDensity(resZone);else if(t==='zoneI')selectIndustry(indZone);else if(t!=='select')hideBuildingCard();if(t==='road')selectRoadLevel(roadLevel);
  app.canvas.style.cursor=t==='select'?'grab':'crosshair';drag=null;paintHover();
 }
 document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>b.onclick=()=>{sound.tool();selectTool(b.dataset.tool as Tool);});
@@ -604,7 +627,7 @@ app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan,b
  // Only a plain left click opens the building card; right / middle drags just pan.
  if(pan){if(tool==='select'&&!moved&&button===0&&!space){const b=hitBuilding(e.clientX,e.clientY);if(b)showBuildingCard(b);else{const c=cell(e.clientX,e.clientY);if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&showLotCard(c.x,c.y)))hideBuildingCard();}}return;}
  const c=cell(e.clientX,e.clientY),d=drag;drag=null;
- if(tool==='road'&&d)act({t:'road',a:clampCell(d.start),b:clampCell(c)});
+ if(tool==='road'&&d)act({t:'road',a:clampCell(d.start),b:clampCell(c),level:roadLevel});
  else if(zoneFor(tool)&&d)act({t:'zone',a:d.start,b:c,z:zoneFor(tool)!});
  else if(tool==='erase'&&d){const b=!moved?hitBuilding(e.clientX,e.clientY):undefined,clear:Edit={t:'clear',a:d.start,b:c};
   // Removing the last road to the map edge silently stops all moving in (#53), so that one demolition asks first.
@@ -836,7 +859,7 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  look:(x:number,y:number,zoom:number)=>{const p=iso(x,y);camera={x:innerWidth/2-p.x*zoom,y:innerHeight/2-p.y*zoom,zoom};render();},
  // Browser regression tests (#11): where a tile's centre is on screen, what is on a tile, and which buildings exist — read-only, the tests still act through the real UI.
  screenOf:(x:number,y:number)=>{const p=iso(x+.5,y+.5);return {x:camera.x+p.x*camera.zoom,y:camera.y+p.y*camera.zoom};},
- tile:(x:number,y:number)=>({road:city.road(x,y),zone:city.zones[y*city.size+x],building:city.cells[y*city.size+x]}),
+ tile:(x:number,y:number)=>({road:city.road(x,y),level:city.level(x,y),zone:city.zones[y*city.size+x],building:city.cells[y*city.size+x]}),
  list:()=>[...city.buildings.values()].map(({id,x,y,w,d,kind})=>({id,x,y,w,d,kind}))})});
 loadWorker();resetChunks();setSpeed(1);refreshUnlocks();home();selectTool('select');setLayer('none');
 // Start: carry old saves over once, then go straight back to the most recent city. A first visit asks for a name. Someone who

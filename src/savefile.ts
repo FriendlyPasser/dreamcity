@@ -11,13 +11,14 @@
 //     whose roads never touch it is given one free road there when it loads (gateFix, see loadCity).
 //  6  Food chain (#53): sim.food (the day's chain), sim.trade (month-to-date), ledger.imports / exports, demand.farm / mill,
 //     and food / fed / imports / exports on month points. Older months record no food and no trade (fed 1): nothing invented.
+//  7  Road levels (#57): city.roads holds 0..3 (1 街道, 2 小路, 3 大道). Older roads are all 1, i.e. 街道: nothing changes.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
 import { upgradeState, HISTORY_MONTHS, type SimState, type MonthPoint } from './sim';
 import { MILESTONES } from './progress';
 import { connectToEdge } from './traffic';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 6;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 7;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -60,6 +61,8 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
    ...raw.sim,
    history: Array.isArray(raw.sim.history) ? raw.sim.history.map(p => isObj(p) ? { food: 0, fed: 1, imports: 0, exports: 0, ...p } : p) : raw.sim.history,
   } : raw.sim }),
+ // Road levels (#57): roads were 0/1 and 1 is now 街道, so the map data carries over unchanged.
+ 6: raw => ({ ...raw, version: 7 }),
 };
 export function migrate(raw: unknown): Raw {
  let v = versionOf(raw), cur = raw as Raw;
@@ -70,6 +73,7 @@ export function migrate(raw: unknown): Raw {
  }
  return cur;
 }
+const ROAD_MAX = 3; // highest road level (roads.ts)
 const MAX_SIZE = 1024, MIN_SIZE = 8, MAX_FLOORS = 40, MAX_SIDE = 4, ZONES = 8;
 const int = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
 const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
@@ -88,7 +92,7 @@ function checkCity(raw: unknown): CityData {
  const size = raw.size ?? LEGACY_SIZE;
  if (!int(size, MIN_SIZE, MAX_SIZE)) corrupt(`地图尺寸 ${String(size)} 无效`);
  const n = size as number, N = n*n;
- const roads = bytes(raw.roads, N, 1, '道路数据'), zones = bytes(raw.zones, N, ZONES, '分区数据');
+ const roads = bytes(raw.roads, N, ROAD_MAX, '道路数据'), zones = bytes(raw.zones, N, ZONES, '分区数据');
  if (!Array.isArray(raw.buildings)) corrupt('建筑列表缺失');
  const grid = new Int32Array(N), seen = new Set<number>(), buildings: Building[] = [];
  let maxId = 0;

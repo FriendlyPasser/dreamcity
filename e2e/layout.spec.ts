@@ -51,6 +51,20 @@ test('工具选项：住宅密度与公共设施选项完整可见，工具仍�
   await expectClickable(page, ['[data-service]', '[data-tool]'], 'service options');
 });
 
+test('工具选项：道路等级（小路 / 街道 / 大道）完整可见、可点 @layout', async ({ page, game }) => {
+  await game.boot();
+  await game.tool('road');
+  await expect(page.locator('#roadlevels')).toBeVisible();
+  await expect(page.locator('[data-road-level]')).toHaveCount(3);
+  await expectClickable(page, ['[data-road-level]', '[data-tool]'], 'road level options');
+  await expect(page.locator('[data-road-level="1"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.click('[data-road-level="3"]');
+  await expect(page.locator('[data-road-level="3"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#tool-hint')).toContainText('大道');
+  await game.tool('zoneR');
+  await expect(page.locator('#roadlevels')).toBeHidden();
+});
+
 test('需求浮层：悬停每一项需求都在视口内显示说明 @layout', async ({ page, game }) => {
   await game.boot();
   const vp = viewport(page);

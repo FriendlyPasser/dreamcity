@@ -58,7 +58,8 @@ export class City {
  nextId=1;
  constructor(readonly size=MAP_SIZE){const N=size*size;this.cells=new Int32Array(N);this.roads=new Uint8Array(N);this.zones=new Uint8Array(N);}
  inside(x:number,y:number){return x>=0&&y>=0&&x<this.size&&y<this.size;}
- road(x:number,y:number){return this.inside(x,y)&&this.roads[y*this.size+x]===1;}
+ road(x:number,y:number){return this.inside(x,y)&&this.roads[y*this.size+x]!==0;}
+ level(x:number,y:number){return this.inside(x,y)?this.roads[y*this.size+x]:0;}
  canPlace(x:number,y:number,w:number,d:number) {
   if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x+w>this.size||y+d>this.size)return false;
   for(let j=y;j<y+d;j++)for(let i=x;i<x+w;i++)if(this.cells[j*this.size+i]||this.roads[j*this.size+i])return false;

@@ -1,5 +1,6 @@
 // Pure helpers for M6 batch-2 UI: cost tags, building cards, erase/zone plans. No DOM.
 import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
+import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, buildingEntry, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
@@ -48,12 +49,13 @@ export function zonePlan(city: City, a: Point, b: Point, z: Zone): ZonePlan {
  return { cells, label: ZONE_NAME[z] };
 }
 
-export function roadCostTag(city: City, money: number, a: Point, b: Point): CostTag {
- const plan = roadPlan(city, money, a, b);
+export function roadCostTag(city: City, money: number, a: Point, b: Point, level: RoadLevel = 1): CostTag {
+ const plan = roadPlan(city, money, a, b, level), name = ROAD_LEVELS[level].name;
  if (plan.blocked) return { text: '被建筑挡住', bad: true };
- if (!plan.fresh.length) return { text: '已是道路', bad: true };
- if (plan.cost > money) return { text: `${plan.fresh.length} 格 · 资金不够（需 ${yuan(plan.cost)}）`, bad: true };
- return { text: `${plan.fresh.length} 格 · ${yuan(plan.cost)}`, bad: false };
+ if (!plan.fresh.length && !plan.changed.length) return { text: `已是${name}`, bad: true };
+ const what = [plan.fresh.length ? `${plan.fresh.length} 格${name}` : '', plan.changed.length ? `改建 ${plan.changed.length} 格` : ''].filter(Boolean).join(' · ');
+ if (plan.cost > money) return { text: `${what} · 资金不够（需 ${yuan(plan.cost)}）`, bad: true };
+ return { text: `${what} · ${yuan(plan.cost)}`, bad: false };
 }
 
 export function zoneCostTag(city: City, a: Point, b: Point, z: Zone): CostTag {

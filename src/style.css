@@ -250,6 +250,8 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .densities{grid-template-columns:repeat(4,1fr)}
 .densities .swatch{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;border:1px solid var(--outline-soft);vertical-align:1px}
 .industries{grid-template-columns:repeat(3,1fr)}
+.roadlevels{grid-template-columns:repeat(3,1fr)}
+.swatch.road1{background:#e0d8cb}.swatch.road2{background:#ece4d4}.swatch.road3{background:#c9bfb0}
 .swatch.z3{background:#f2b84b}.swatch.z7{background:#7cc6d6}.swatch.z8{background:#a97c50}.swatch.z1{background:#6cc497}.swatch.z4{background:#aedb8c}.swatch.z5{background:#3f9f86}.swatch.z6{background:#b595dd}
 .services .tile{flex-direction:column;align-items:flex-start;gap:0}
 .services .tile.locked span{color:var(--warm-strong)}
@@ -355,6 +357,7 @@ dialog p{color:var(--muted)}
   .services{grid-template-columns:repeat(2,1fr)}
   .densities{grid-template-columns:repeat(2,1fr)}
   .industries{grid-template-columns:repeat(3,1fr)}
+  .roadlevels{grid-template-columns:repeat(3,1fr)}
   .dock{bottom:12px}
   .tool{width:44px;padding:var(--sp-2) var(--sp-1)}
   .tool-icon{width:32px;height:28px;font-size:16px}
