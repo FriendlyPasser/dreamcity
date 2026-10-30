@@ -43,9 +43,14 @@ test('河谷新城：水面不能建造，开局只开放中间 2×2 块；拿�
   await expect(page.locator('#cost-tag')).toContainText('买下 ¥4,000');
   await page.mouse.click(p.x, p.y);
   await expect(page.locator('#confirm-dialog')).toBeVisible();
+  await expect.poll(() => game.dc(d => d.chunks.pending)).toBe(false);
+  const builds = await game.dc(d => d.chunks.builds);
   await page.locator('#confirm-choices button', { hasText: '买下' }).click();
   await game.settled();
   await expect.poll(() => game.tile(out.x, out.y).then(t => t.open)).toBe(true);
+  // Only the bought block and the chunks next to it repaint (detail + far versions at most), never the whole map.
+  await expect.poll(() => game.dc(d => d.chunks.pending)).toBe(false);
+  expect((await game.dc(d => d.chunks.builds)) - builds).toBeLessThanOrEqual(18);
   expect(money - (await game.state()).money).toBe(4000);
   await expect(page.locator('#expand-text')).toContainText('扩张名额 0');
   await page.keyboard.press('Escape');
