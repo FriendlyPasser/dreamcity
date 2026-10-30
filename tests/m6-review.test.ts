@@ -51,7 +51,8 @@ test('demand tooltip reads the same constants as computeDemand and points the sa
 test('demand tip lives outside the dock panels and alerts run per snapshot', async () => {
  const { readFileSync } = await import('node:fs');
  const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8'), css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
- const dock = main.slice(main.indexOf('<div class="dock">'), main.indexOf('<div id="cost-tag"'));
+ const shell = readFileSync(new URL('../src/shell.ts', import.meta.url), 'utf8'); // the markup moved to shell.ts (#30)
+ const dock = shell.slice(shell.indexOf('<div class="dock">'), shell.indexOf('<div id="cost-tag"'));
  assert.ok(!dock.includes('demand-tip'), 'tip is not nested in the blurred dock panels');
  assert.match(css, /\.demand-tip\{position:fixed/);
  const hud = main.slice(main.indexOf('function updateHud'), main.indexOf('\nfunction', main.indexOf('function updateHud')+10));
