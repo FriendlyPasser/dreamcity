@@ -145,7 +145,7 @@ test('the demo district is fed from the start and over its first year, partly fr
 });
 
 test('saves: version 6 carries food and trade; older saves get no invented food history', () => {
- assert.equal(SAVE_VERSION, 6);
+ assert.ok(SAVE_VERSION >= 6);
  const c = street(true, { homes: 4, shops: 2 }).c, s = newState(3); days(c, s, 45);
  const g = readSave(toStored({ city: c.serialize(), sim: s, savedAt: 1 }));
  assert.deepEqual(g.sim.food, s.food); assert.deepEqual(g.sim.trade, s.trade); assert.equal(g.sim.ledger.imports, s.ledger.imports);

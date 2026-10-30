@@ -1,6 +1,7 @@
 // Commute traffic on the road network. Pure and deterministic; the renderer samples vehicles from the result.
 import { City, ZONE_OF, housesPeople, offersJobs, residentsOf, jobsOf, WORKER_SHARE, type Building } from './core';
-export const LANE_CAPACITY = 80; // commuters per road tile before it starts to slow down
+import { ROAD_LEVELS, roadSpec } from './roads';
+export const LANE_CAPACITY = ROAD_LEVELS[1].capacity; // 街道: commuters per road tile before it starts to slow down (levels: roads.ts)
 export const MINUTES_PER_TILE = .5, BASE_COMMUTE = 5, MAX_SLOWDOWN = 5;
 export type Trip = { from: number; to: number; n: number };
 export type Traffic = {
@@ -12,8 +13,11 @@ export type Traffic = {
  avgCommute: number; commuters: number; stranded: number;
  employment: Employment;
 };
-// BPR volume-delay: free flow until near capacity, then steeply slower, capped at stop-and-go.
-export const congestedCost = (flow: number) => Math.min(MAX_SLOWDOWN, 1+.15*(flow/LANE_CAPACITY)**4);
+// BPR volume-delay: free flow until near capacity, then steeply slower, capped at stop-and-go. level: the tile's road level
+// (#57) — its capacity sets where the slowdown starts, its free-flow time scales the whole curve (街道 = 1).
+export const congestedCost = (flow: number, level = 1) => { const r = roadSpec(level); return r.time*Math.min(MAX_SLOWDOWN, 1+.15*(flow/r.capacity)**4); };
+// How full a road tile is relative to its own level's capacity (1 = at capacity).
+export const loadOf = (roads: Uint8Array, flow: Float32Array, i: number) => flow[i]/roadSpec(roads[i]).capacity;
 const neighbours = (i: number, n: number) => { const x = i%n, y = (i/n)|0; return [x>0?i-1:-1, x<n-1?i+1:-1, y>0?i-n:-1, y<n-1?i+n:-1]; };
 // Minimal binary heap keyed by cost.
 class Heap {
@@ -190,12 +194,12 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
   if (offersJobs(z)) { const j = Math.max(0, Math.round(jobs(b))); supply += j; if (j > 0) works.push({ id, a, left: j }); }
  }
  const cost = new Float32Array(N), flow = new Float32Array(N);
- for (let i = 0; i < N; i++) if (city.roads[i]) cost[i] = 1;
+ for (let i = 0; i < N; i++) if (city.roads[i]) cost[i] = roadSpec(city.roads[i]).time;
  // Method of successive averages: reassign on congested costs and blend, so traffic spreads over parallel routes.
  for (let r = 1; r <= rounds; r++) {
   const round = new Float32Array(N);
   allocate(city, cost, homes, works, comp, round, FLOW_ALLOC_ROUNDS);
-  for (let i = 0; i < N; i++) { flow[i] += (round[i]-flow[i])/r; if (city.roads[i]) cost[i] = congestedCost(flow[i]); }
+  for (let i = 0; i < N; i++) { flow[i] += (round[i]-flow[i])/r; if (city.roads[i]) cost[i] = congestedCost(flow[i], city.roads[i]); }
  }
  const final = allocate(city, cost, homes, works, comp, null);
  const commute = new Map<number, number>(), homeJobs = new Map<number, HomeJobs>();

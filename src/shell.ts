@@ -2,6 +2,7 @@
 // builds the markup, once at boot. main.ts wires behaviour onto these ids.
 import { SERVICE_KINDS } from './core';
 import { SERVICES } from './sim';
+import { ROAD_LEVELS, ROAD_ORDER } from './roads';
 import { TOOLS, TOOL_INFO, SPEED_GLYPH, DENSITIES, INDUSTRIES, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS } from './tools';
 
 export function mountShell(root: HTMLElement = document.querySelector<HTMLElement>('#app')!) {
@@ -36,6 +37,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div class="dock">
  <section class="tool-context" aria-label="当前工具"><div class="tool-context-head"><b id="tool-name">浏览</b><span id="tool-hint">拖动画面探索</span></div>
  <div class="services densities" id="densities" hidden>${DENSITIES.map(([z,n,d])=>`<button class="tile" data-density="${z}" aria-pressed="false"><b><i class="swatch z${z}"></i>${n}</b><span>${d}</span></button>`).join('')}</div>
+ <div class="services densities roadlevels" id="roadlevels" hidden>${ROAD_ORDER.map(l=>`<button class="tile" data-road-level="${l}" aria-pressed="false"><b><i class="swatch road${l}"></i>${ROAD_LEVELS[l].name}</b><span>${ROAD_LEVELS[l].short} · ¥${ROAD_LEVELS[l].cost}/格</span></button>`).join('')}</div>
  <div class="services densities industries" id="industries" hidden>${INDUSTRIES.map(([z,n,d])=>`<button class="tile" data-industry="${z}" aria-pressed="false"><b><i class="swatch z${z}"></i>${n}</b><span>${d}</span></button>`).join('')}</div>
  <div class="services" id="services" hidden>${SERVICE_KINDS.map(k=>`<button class="tile" data-service="${k}" title="${SERVICES[k].desc}" aria-pressed="false"><b>${SERVICES[k].label}</b><span>¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月 ¥${SERVICES[k].upkeep}</span></button>`).join('')}</div></section>
  <div class="dock-row"><div class="dock-left"><section class="city-box" aria-label="居民与城市进度"><div class="city-pop"><span class="info-icon" aria-hidden="true">${ICON.people}</span><b id="pop">0</b><small>居民</small></div><div class="milestone"><div class="ms-head"><b id="ms-name"></b><span id="ms-count"></span></div><div class="meter"><i id="ms-fill"></i></div><small id="ms-next"></small></div></section><section class="demand-box" aria-label="城市需求"><div class="eyebrow">城市需求</div><div class="demand">${['住宅','商业','工业'].map((n,i)=>`<div class="bar" data-z="${i+1}" tabindex="0"><span>${n}</span><div class="meter axis"><i id="d${i}"></i></div></div>`).join('')}</div></section></div>

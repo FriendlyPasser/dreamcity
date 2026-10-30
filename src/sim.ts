@@ -4,6 +4,7 @@ import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress
 import { claimReadyGoals, maybeQueueSoftEvent, type GoalDef } from './goals';
 import { foodBalance, foodGaps, noFood, tradeMoney, FOOD, type FoodBalance, type FoodStats } from './food';
 import { roadComponents } from './traffic';
+import { roadSpec } from './roads';
 import { City, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, WORKER_SHARE, type Building, type Kind, type Zone, type ServiceKind } from './core';
 // farm / mill: extra demand for farmland and workshops from the food chain (#53), on top of i (see demandOf).
 export type Demand = { r: number; c: number; i: number; farm?: number; mill?: number };
@@ -77,14 +78,15 @@ const occ = (b: Building) => b.occ ?? 1;
 export { uses };
 export function capacity(b: Pick<Building,'w'|'d'|'floors'|'kind'>) { const u = uses(b); return u.r+u.c+u.i; }
 export function census(city: City) {
- let pop = 0, cJobs = 0, iJobs = 0, trees = 0, roads = 0;
+ let pop = 0, cJobs = 0, iJobs = 0, trees = 0, roads = 0, roadUpkeep = 0;
  const services: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  for (const b of city.buildings.values()) {
   if (ZONE_OF[b.kind]) { const u = uses(b), o = occ(b); pop += Math.round(u.r*o); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o); }
   else if (isService(b.kind)) services[b.kind]++; else trees++;
  }
- for (const r of city.roads) roads += r;
- return { pop, cJobs, iJobs, trees, roads, services };
+ // roads: road tiles of any level; roadUpkeep: their monthly upkeep by level (#57; 街道 ¥0.5 each, as before levels).
+ for (const r of city.roads) if (r) { roads++; roadUpkeep += roadSpec(r).upkeep; }
+ return { pop, cJobs, iJobs, trees, roads, roadUpkeep, services };
 }
 // Residents want jobs; shops want shoppers; workshops want workers. Taxes and mood push all three.
 // Demand model coefficients, shared with the demand tooltip (explainDemand in inspect.ts) so the two cannot drift apart.
@@ -235,7 +237,8 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
   if (front) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) coverage.utility[y*n+x] = share;
  }
  const pollution = new Float32Array(N), noise = new Float32Array(N), lv = new Float32Array(N).fill(.3), happy = new Float32Array(N);
- for (let i = 0; i < N; i++) if (city.roads[i]) { noise[i] += .25; for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) noise[j] += .08; }
+ // Road noise by level (#57): 大道 roar, 小路 hum; a 小路 also lifts the value of the lots along it a little.
+ for (let i = 0; i < N; i++) if (city.roads[i]) { const r = roadSpec(city.roads[i]); noise[i] += r.noise; for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) { noise[j] += r.side; lv[j] += r.value; } }
  for (const b of city.buildings.values()) {
   const z = ZONE_OF[b.kind];
   if (z===3) { stamp(pollution, n, b, 6, .45); stamp(noise, n, b, 4, .3); stamp(lv, n, b, 5, -.08); }
@@ -444,7 +447,7 @@ export function step(city: City, s: SimState): StepResult {
   const services = SERVICE_KINDS.reduce((sum, k) => sum+c.services[k]*SERVICES[k].upkeep, 0)*s.budget;
   s.ledger = {
    tax: Math.round(c.pop*s.taxes.r*.13+c.cJobs*s.taxes.c*.1+c.iJobs*s.taxes.i*.1),
-   roads: Math.round(c.roads*.5), services: Math.round(services), trees: Math.round(c.trees*.2),
+   roads: Math.round(c.roadUpkeep), services: Math.round(services), trees: Math.round(c.trees*.2),
    imports: Math.round(s.trade.imports), exports: Math.round(s.trade.exports),
   };
   s.trade = { imports: 0, exports: 0 };

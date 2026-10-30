@@ -156,3 +156,26 @@ test('第一次进入起名；离开页面自动保存，刷新后直接回到�
   await expect(page.locator('#toast')).toContainText('欢迎回到「晨光镇」');
   expect((await game.tile(120, 122)).road).toBe(true);
 });
+
+test('道路等级：铺一条小路，再拖成大道只收差价，撤销回到小路', async ({ page, game }) => {
+  await game.boot();
+  await game.newCity();
+  await game.look(106, 121, 1.2);
+  await game.tool('road');
+  await page.click('[data-road-level="2"]');
+  await game.drag([106, 126], [106, 118]);
+  await game.settled();
+  expect((await game.tile(106, 120)).level, 'a 小路').toBe(2);
+  const before = (await game.state()).money;
+  await page.click('[data-road-level="3"]');
+  let tag = '';
+  await game.drag([106, 126], [106, 118], async () => { tag = await page.locator('#cost-tag').innerText(); });
+  expect(tag, 'the preview says it rebuilds the road').toContain('改建');
+  await game.settled();
+  expect((await game.tile(106, 120)).level, 'now a 大道').toBe(3);
+  const after = (await game.state()).money;
+  expect(before - after, 'only the difference, 9 tiles × (¥50 − ¥12)').toBe(9 * 38);
+  await page.keyboard.press('Control+z');
+  await game.settled();
+  expect((await game.tile(106, 120)).level, 'undo restores the 小路').toBe(2);
+});

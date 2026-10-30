@@ -62,6 +62,8 @@ test('edits predicted on the main thread match the worker once acknowledged', ()
   { t: 'road', a: { x: 50, y: 63 }, b: { x: 50, y: 50 } }, { t: 'zone', a: { x: 51, y: 50 }, b: { x: 53, y: 58 }, z: 1 },
   { t: 'service', kind: 'park', p: { x: 47, y: 55 } }, { t: 'tree', p: { x: 47, y: 52 } }, { t: 'clear', a: { x: 90, y: 60 }, b: { x: 95, y: 62 } },
   { t: 'taxes', taxes: { r: 12, c: 9, i: 7 } }, { t: 'road', a: { x: 0, y: 0 }, b: { x: 127, y: 127 } },
+  // Road levels (#57): a 大道 over the new street, then part of it back down to a 小路.
+  { t: 'road', a: { x: 50, y: 63 }, b: { x: 50, y: 50 }, level: 3 }, { t: 'road', a: { x: 50, y: 52 }, b: { x: 50, y: 50 }, level: 2 },
  ];
  let seq = 1;
  for (const e of edits) { applyEdit(mirror, sim, e); host.handle({ type: 'edit', seq: ++seq, edit: e }); }
@@ -71,6 +73,7 @@ test('edits predicted on the main thread match the worker once acknowledged', ()
  assert.deepEqual(ack.roads, mirror.roads); assert.deepEqual(ack.zones, mirror.zones);
  assert.deepEqual(ack.buildings, [...mirror.buildings.values()]); assert.equal(ack.sim.money, sim.money); assert.deepEqual(ack.sim.taxes, sim.taxes);
  assert.ok(sim.money < newState().money, 'edits were charged');
+ assert.equal(ack.roads[55*128+50], 3); assert.equal(ack.roads[51*128+50], 2);
 });
 test('snapshots carry transferable analysis buffers and are detached from the host state', () => {
  const transfers: ArrayBuffer[][] = []; let clock = 0;

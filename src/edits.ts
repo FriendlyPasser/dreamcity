@@ -1,11 +1,12 @@
 // Player edits as plain commands. Pure and deterministic: the main thread applies them at once to its mirror for instant feedback,
 // the simulation worker applies the same command to the authoritative city, so both stay identical.
 import { City, lPath, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type Point, type Zone, type ServiceKind } from './core';
-import { ROAD_COST, TREE_COST, SERVICES, type SimState, type Taxes } from './sim';
+import { TREE_COST, SERVICES, type SimState, type Taxes } from './sim';
+import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 import { normalizeCityName, resolveSoftEvent, softById } from './goals';
 export type Edit =
- | { t: 'road'; a: Point; b: Point } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
+ | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
  | { t: 'erase'; id: number } | { t: 'tree'; p: Point } | { t: 'service'; kind: ServiceKind; p: Point }
  | { t: 'undo'; rec: UndoRecord }
  | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number } | { t: 'tutorial'; step: number } | { t: 'day'; day: number }
@@ -77,10 +78,14 @@ function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
 const yuan = (n: number) => `¥${Math.round(n).toLocaleString('zh-CN')}`;
 export const clampCell = (c: City, p: Point) => ({ x: Math.max(0, Math.min(c.size-1, p.x)), y: Math.max(0, Math.min(c.size-1, p.y)) });
 export const rect = (a: Point, b: Point) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });
-export function roadPlan(city: City, money: number, a: Point, b: Point) {
- const path = lPath(clampCell(city, a), clampCell(city, b)), fresh = path.filter(p => !city.road(p.x, p.y));
- const blocked = path.some(p => { const o = city.at(p.x, p.y); return o && o.kind!=='tree'; });
- const cost = fresh.length*ROAD_COST; return { path, fresh, blocked, cost, ok: !blocked && cost<=money && fresh.length>0 };
+// Lay an L-shaped road of one level (#57). fresh: empty tiles to pave; changed: road tiles of another level to rebuild
+// (upgrades pay the difference, downgrades are free); tiles already at this level are left alone.
+export function roadPlan(city: City, money: number, a: Point, b: Point, level: RoadLevel = 1) {
+ const path = lPath(clampCell(city, a), clampCell(city, b)), n = city.size;
+ const fresh = path.filter(p => !city.road(p.x, p.y)), changed = path.filter(p => { const v = city.roads[p.y*n+p.x]; return v!==0 && v!==level; });
+ const blocked = path.some(p => { const o = city.at(p.x, p.y); return o && o.kind!=='tree' && !city.road(p.x, p.y); });
+ let cost = fresh.length*ROAD_LEVELS[level].cost; for (const p of changed) cost += levelCost(city.roads[p.y*n+p.x], level);
+ return { path, fresh, changed, blocked, cost, level, ok: !blocked && cost<=money && fresh.length+changed.length>0 };
 }
 export function serviceSpot(city: City, sim: SimState, kind: ServiceKind, p: Point) {
  const free = city.canPlace(p.x, p.y, 2, 2); let road = false;
@@ -92,12 +97,15 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
  const n = city.size;
  switch (e.t) {
   case 'road': {
-   const plan = roadPlan(city, sim.money, e.a, e.b);
+   const level = e.level ?? 1, plan = roadPlan(city, sim.money, e.a, e.b, level), name = ROAD_LEVELS[level].name;
    if (plan.blocked) return fail('道路被建筑挡住了，先拆除或换一条线。');
-   if (!plan.fresh.length) return { ok: false, msg: '这里已经是道路了。' };
+   if (!plan.fresh.length && !plan.changed.length) return { ok: false, msg: `这里已经是${name}了。` };
    if (plan.cost > sim.money) return fail(`资金不够：需要 ${yuan(plan.cost)}。`);
-   for (const p of plan.fresh) { const o = city.at(p.x, p.y); if (o) city.remove(o.id); const i = p.y*n+p.x; city.roads[i] = 1; city.zones[i] = 0; }
-   sim.money -= plan.cost; return { ok: true, sound: 'road', n: plan.fresh.length, msg: `新铺 ${plan.fresh.length} 格道路，花费 ${yuan(plan.cost)}。` };
+   for (const p of plan.fresh) { const o = city.at(p.x, p.y); if (o) city.remove(o.id); const i = p.y*n+p.x; city.roads[i] = level; city.zones[i] = 0; }
+   for (const p of plan.changed) city.roads[p.y*n+p.x] = level;
+   sim.money -= plan.cost;
+   const bits = [plan.fresh.length ? `新铺 ${plan.fresh.length} 格${name}` : '', plan.changed.length ? `改建 ${plan.changed.length} 格为${name}` : ''].filter(Boolean).join('，');
+   return { ok: true, sound: 'road', n: plan.fresh.length+plan.changed.length, msg: `${bits}，花费 ${yuan(plan.cost)}。` };
   }
   case 'zone': {
    const r = rect(clampCell(city, e.a), clampCell(city, e.b)); let k = 0;

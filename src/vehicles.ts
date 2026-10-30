@@ -2,7 +2,8 @@
 // Moving vans (#53) carry the day's newcomers in from a city gate and leavers out to one; they never count as commuters.
 import type { Graphics } from 'pixi.js';
 import { iso, type City } from './core';
-import { findPath, LANE_CAPACITY, type Traffic, type Trip } from './traffic';
+import { findPath, type Traffic, type Trip } from './traffic';
+import { roadSpec } from './roads';
 import { INK, faces } from './art';
 type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; van?: boolean };
 const CAR_COLORS = [0xf5b3c1, 0xa3dabd, 0xb2c4f4, 0xf7d68a, 0xcdbbf2, 0xfdfaf2, 0xdf8a86];
@@ -81,8 +82,9 @@ export class Vehicles {
   this.movers = this.movers.filter(m => {
    const k = Math.floor(m.pos), here = m.path[k];
    if (!city.roads[here] || (m.path[k+1]!==undefined && !city.roads[m.path[k+1]])) { if (!m.walker) this.taken.delete(slot(m.path, m.pos, n)); return false; }
-   const load = traffic ? traffic.flow[here]/LANE_CAPACITY : 0;
-   const next = m.pos+dt*pace*m.speed/(m.walker ? 1 : 1+load*load*2.5);
+   // Load is relative to the tile's own level (#57): a 大道 carries twice a 街道 before cars slow, and is faster when free.
+   const r = roadSpec(city.roads[here]), load = traffic ? traffic.flow[here]/r.capacity : 0;
+   const next = m.pos+dt*pace*m.speed/(m.walker ? 1 : r.time*(1+load*load*2.5));
    if (m.walker) { m.pos = next; return m.pos < m.path.length-1; }
    const from = slot(m.path, m.pos, n);
    if (next >= m.path.length-1) { this.taken.delete(from); return false; }
