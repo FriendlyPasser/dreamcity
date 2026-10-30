@@ -18,8 +18,8 @@
 ```bash
 git checkout <提交>
 npm ci
-npm test && npm run build
-npm run desktop:check          # 版本 / CSP / 离线产物 / 权限
+npm test                       # 单测不依赖 dist/，干净检出即可跑
+npm run desktop:check          # 先 npm run build，再核对版本 / CSP / 离线产物 / 权限
 CI=true npm run desktop:build  # macOS 上打 .app；dmg 用 CI=true 跳过 Finder 排版
 ```
 
@@ -34,7 +34,11 @@ CI=true npm run desktop:build  # macOS 上打 .app；dmg 用 CI=true 跳过 Find
 
 ## CSP 与权限
 
-`tauri.conf.json` 已设收紧 CSP（`default-src 'self'` + `wasm-unsafe-eval` + `blob:` worker）。变更 Pixi / 音频加载方式后请重跑 `desktop:check` 并在桌面窗口点开一次确认无 CSP 报错。
+`tauri.conf.json` 已设收紧 CSP（`default-src 'self'` + `wasm-unsafe-eval` + `blob:` worker），**不放开 `'unsafe-eval'`**。
+
+PixiJS 8 初始化渲染器时会检测能否 `new Function`，严格 CSP 下会直接抛错、城市画面起不来。因此 `src/main.ts` 第一行导入 `pixi.js/unsafe-eval` 兼容模块（必须先于 `pixi.js` 和本地模块）；`desktop:check` 与单测都会核对这一点，并核对 CSP 里没有 `'unsafe-eval'`。
+
+变更 Pixi / 音频加载方式后请重跑 `desktop:check`，并用带同一 CSP 响应头的静态服务器打开 `dist/`（或在桌面窗口点开一次）确认画布出现、控制台无 CSP 报错。
 
 ## 庆民 · macOS 实机验收清单
 
@@ -60,7 +64,8 @@ CI=true npm run desktop:build  # macOS 上打 .app；dmg 用 CI=true 跳过 Find
 
 | 项 | 状态 |
 |---|---|
-| 版本对齐检查脚本 | ✅ `npm run desktop:check` |
+| 版本对齐检查脚本 | ✅ `npm run desktop:check`（先构建再核对） |
+| 严格 CSP 下 Pixi 可启动 | ✅ 浏览器带同一 CSP 头打开 `dist/` 验证 |
 | 收紧 CSP + 权限核对 | ✅ |
 | Web 构建离线扫描 | ✅（在 check 内） |
 | IndexedDB 存档单测 | ✅（既有 `tests/save*.test.ts`） |

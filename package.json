@@ -11,8 +11,8 @@
     "tauri": "tauri",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
-    "desktop:check": "tsx scripts/desktop-check.ts",
-    "desktop:verify": "npm run build && npm run desktop:check"
+    "desktop:check": "npm run build && tsx scripts/desktop-check.ts",
+    "desktop:verify": "npm test && npm run desktop:check"
   },
   "dependencies": {
     "pixi.js": "^8.14.0"
