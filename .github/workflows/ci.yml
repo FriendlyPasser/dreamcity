@@ -1,9 +1,23 @@
 name: 检查
 
+# 只改说明文档（README、docs 下的 Markdown 和截图）不跑检查；规则按顺序生效，后面的覆盖前面的。
+# docs/architecture.md、docs/desktop-release.md 会被单元测试读取，改它们仍要跑。
 on:
   push:
     branches: [main]
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - 'docs/architecture.md'
+      - 'docs/desktop-release.md'
   pull_request:
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - 'docs/architecture.md'
+      - 'docs/desktop-release.md'
   workflow_dispatch:
 
 concurrency:
