@@ -1,6 +1,6 @@
 // Pure helpers for M6 batch-2 UI: cost tags, building cards, erase/zone plans. No DOM.
 import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
-import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, uses, effectiveCoverage, type SimState, type Analysis } from './sim';
+import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 import { clampCell, rect, roadPlan, serviceSpot } from './edits';
@@ -110,8 +110,9 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
    else { if (coverage.school < .2) reasons.push('缺少小学覆盖'); if (coverage.clinic < .2) reasons.push('缺少诊所覆盖'); }
    // Over-capacity facilities (#27): name the overloaded service and the fix, for homes inside its catchment.
    if (analysis) for (const k of ['school', 'clinic', 'police', 'fire'] as const) {
-    const l = analysis.serviceLoad[k];
-    if (l && l.share < 1 && coverage[k] > 0) reasons.push(`${SERVICES[k].label}超负荷：覆盖约 ${l.residents} 人，容量 ${l.capacity} 人，服务被摊薄，再建一座${SERVICES[k].label}`);
+    // Only the catchment this home lies in (PR #38 review): an overload across town is not this home's problem.
+    const l = analysis.serviceLoad[k], g = l && l.share < 1 ? loadAt(l, analysis.coverage[k], n, idx) : undefined;
+    if (g && g.share < 1) reasons.push(`${SERVICES[k].label}超负荷：覆盖约 ${g.residents} 人，容量 ${g.capacity} 人，服务被摊薄，再建一座${SERVICES[k].label}`);
    }
    if (coverage.park < .15) reasons.push('附近缺少公园');
    if (pollution > .35) reasons.push('污染偏高，居民不愿久留');
