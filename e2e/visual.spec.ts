@@ -34,6 +34,9 @@ test('高密度测试城：载入后正常渲染并截图', async ({ page, game 
   test.setTimeout(360_000);
   await game.boot({ query: '?debug' });
   await expect(page.locator('#debug-panel')).toBeVisible();
+  // Paused: in CI the GPU is emulated on the CPU, and drawing 12k buildings already saturates it; a simulation worker stepping
+  // the same city on the same cores starved the page for minutes (CPU profile, PR #46). This test checks loading and drawing.
+  await page.click('[data-speed="1"]'); await expect.poll(() => game.speed()).toBe('0');
   await page.click('#stress');
   await expect.poll(() => game.dc(d => d.buildings), { timeout: 60_000 }).toBeGreaterThan(2000);
   await expect.poll(() => game.dc(d => d.chunks.pending), { timeout: 60_000 }).toBe(false);

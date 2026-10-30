@@ -22,11 +22,19 @@ export function cspProblem(csp: unknown): string | null {
   return null;
 }
 
-/** 入口必须在任何 pixi.js 导入之前加载 pixi.js/unsafe-eval，否则严格 CSP 下 app.init() 会抛错。 */
+/** 严格 CSP 下 Pixi 要靠 pixi.js/unsafe-eval 才能初始化，入口必须在 app.init() 之前加载它。推荐只在 eval 被禁时动态加载
+ * （先用 new Function 检测；兼容路径渲染慢数倍）；也接受作为第一个静态导入。 */
 export function unsafeEvalProblem(mainSrc: string): string | null {
+  const dyn = mainSrc.search(/import\(\s*['"]pixi\.js\/unsafe-eval['"]\s*\)/);
+  if (dyn >= 0) {
+    const init = mainSrc.indexOf('.init(');
+    if (init >= 0 && init < dyn) return 'pixi.js/unsafe-eval 必须在 app.init() 之前加载';
+    if (!mainSrc.slice(0, dyn).includes('new Function')) return '动态加载 pixi.js/unsafe-eval 前应先用 new Function 检测 eval 是否被禁';
+    return null;
+  }
   const imports = [...mainSrc.matchAll(/^\s*import\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/gm)].map(m => m[1]);
   const compat = imports.indexOf('pixi.js/unsafe-eval');
-  if (compat < 0) return 'src/main.ts 未导入 pixi.js/unsafe-eval（严格 CSP 下 Pixi 无法初始化）';
+  if (compat < 0) return 'src/main.ts 未加载 pixi.js/unsafe-eval（严格 CSP 下 Pixi 无法初始化）';
   const firstPixi = imports.findIndex(s => s === 'pixi.js' || s.startsWith('./'));
   if (firstPixi >= 0 && firstPixi < compat) return 'pixi.js/unsafe-eval 必须是 src/main.ts 的第一个导入，先于 pixi.js 与本地模块';
   const init = mainSrc.indexOf('.init(');
@@ -58,7 +66,7 @@ export function runDesktopCheck(root: string): CheckResult {
   const mainPath = join(root, 'src/main.ts');
   const evalIssue = existsSync(mainPath) ? unsafeEvalProblem(readFileSync(mainPath, 'utf8')) : '缺少 src/main.ts';
   if (evalIssue) fail(evalIssue);
-  else pass('入口先加载 pixi.js/unsafe-eval，严格 CSP 下可初始化渲染器');
+  else pass('入口在 app.init() 前按需加载 pixi.js/unsafe-eval，严格 CSP 下可初始化渲染器');
 
   const caps = readJson(join(root, 'src-tauri/capabilities/default.json'));
   if (!Array.isArray(caps.permissions) || caps.permissions.some((p: string) => p !== 'core:default')) {
