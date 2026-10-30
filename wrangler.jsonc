@@ -4,5 +4,7 @@
   "compatibility_date": "2026-10-23",
   "assets": {
     "directory": "./dist"
-  }
+  },
+  // PR 分支的预览构建运行 `wrangler preview`，要求有这个块（可为空）
+  "previews": {}
 }
