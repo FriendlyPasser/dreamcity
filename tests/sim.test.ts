@@ -109,3 +109,26 @@ test('old saves gain M2 defaults', () => {
  const s = upgradeState({ day: 40, money: 123 });
  assert.equal(s.day, 40); assert.equal(s.money, 123); assert.equal(s.taxes.r, 9); assert.equal(s.budget, 1);
 });
+test('a home abandoned on polluted land turns into trees', () => {
+ const c = createEmpty(128), s = newState(5);
+ c.place('utility', 34, 61);
+ // A lone home ringed by workshops: pollution sinks its mood until it empties out.
+ const home = c.place('home', 50, 61, 0, 0, { w: 2, d: 1, floors: 1 })!;
+ for (const [x, y] of [[46, 60], [53, 60], [46, 58], [50, 58], [53, 58]]) c.place('factory', x, y, 0, 0, { w: 2, d: 2, floors: 1 });
+ for (let x = 50; x < 52; x++) c.zones[61*128+x] = 1;
+ home.occ = .1;
+ for (let i = 0; i < 1000 && c.buildings.has(home.id); i++) step(c, s);
+ assert.ok(!c.buildings.has(home.id), 'home was abandoned');
+ for (let x = 50; x < 52; x++) assert.equal(c.at(x, 61)?.kind, 'tree');
+});
+test('a shop abandoned on polluted land turns into trees', () => {
+ const c = createEmpty(128), s = newState(5);
+ c.place('utility', 34, 61);
+ const shop = c.place('shop', 50, 61, 0, 0, { w: 2, d: 1, floors: 1 })!;
+ for (const [x, y] of [[46, 60], [53, 60], [46, 58], [50, 58], [53, 58]]) c.place('factory', x, y, 0, 0, { w: 2, d: 2, floors: 1 });
+ for (let x = 50; x < 52; x++) c.zones[61*128+x] = 2;
+ shop.occ = .1; s.taxes.c = 20;
+ for (let i = 0; i < 1000 && c.buildings.has(shop.id); i++) step(c, s);
+ assert.ok(!c.buildings.has(shop.id), 'shop was abandoned');
+ for (let x = 50; x < 52; x++) assert.equal(c.at(x, 61)?.kind, 'tree');
+});
