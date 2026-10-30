@@ -62,7 +62,7 @@ test('rename and event edits round-trip through applyEdit', () => {
 });
 
 test('save v4 migrates city name and goals; rewards survive reload', () => {
-  assert.equal(SAVE_VERSION, 4);
+  assert.equal(SAVE_VERSION, 5);
   const c = createEmpty(32), s = newState(1);
   s.cityName = '南岸'; s.goalsDone = ['commute']; s.facade = 1; s.milestone = 3;
   const raw = toStored({ city: c.serialize(), sim: s, savedAt: 1 });

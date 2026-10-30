@@ -90,7 +90,9 @@ test('two-sided high density overloads its one school; building another relieves
  const a = runScenario(one.city, one.sim, 24)[23], b = runScenario(two.city, two.sim, 24)[23];
  assert.ok(a.school > 1, `school load ${a.school.toFixed(2)} over capacity`);
  assert.ok(b.school < 1, `school load ${b.school.toFixed(2)} after a second school`);
- assert.ok(b.happiness > a.happiness, 'relief shows up in happiness');
+ // Relief shows up as a happier city or, since newcomers fill what the new school frees up (#53), as more people at about the
+ // same mood: count happy residents.
+ assert.ok(b.pop*b.happiness > a.pop*a.happiness, `relief: ${a.pop}×${a.happiness.toFixed(3)} → ${b.pop}×${b.happiness.toFixed(3)}`);
 });
 
 test('load is pooled per catchment: a crowded district across town does not thin out a quiet one (PR #38 review)', () => {

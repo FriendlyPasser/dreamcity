@@ -83,6 +83,43 @@ export function roadComponents(city: City) {
  }
  return label;
 }
+// City gates (#53): every road tile on the map edge leads out of town. dist: road steps from the nearest gate for every road
+// tile on a network that reaches one, -1 elsewhere (off-road or a network cut off from the outside); gates: edge road tiles.
+export function gateRoutes(city: City) {
+ const n = city.size, dist = new Int32Array(n*n).fill(-1), q: number[] = [];
+ for (let i = 0; i < n*n; i++) { const x = i%n, y = (i/n)|0; if (city.roads[i] && (x===0 || y===0 || x===n-1 || y===n-1)) { dist[i] = 0; q.push(i); } }
+ const gates = q.length;
+ for (let h = 0; h < q.length; h++) for (const j of neighbours(q[h], n)) if (j>=0 && city.roads[j] && dist[j] < 0) { dist[j] = dist[q[h]]+1; q.push(j); }
+ return { dist, gates };
+}
+// The gate a road tile is reached from, walking down the gate distances (dist as from gateRoutes); -1 when cut off.
+export function gateOf(city: City, dist: Int32Array, from: number) {
+ const n = city.size; let i = from;
+ if (dist[i] < 0) return -1;
+ while (dist[i] > 0) { const d = dist[i]; let next = -1; for (const j of neighbours(i, n)) if (j>=0 && dist[j]===d-1) { next = j; break; } if (next < 0) return -1; i = next; }
+ return i;
+}
+// Old saves (#53): a city whose roads never touch the map edge would stop growing, so one free road is laid from its largest
+// road network to the nearest edge, around buildings (trees make way). Returns the tiles laid; 0 when nothing was needed or possible.
+export function connectToEdge(city: City) {
+ const n = city.size, N = n*n, comp = roadComponents(city), edge = (i: number) => { const x = i%n, y = (i/n)|0; return x===0 || y===0 || x===n-1 || y===n-1; };
+ const sizes: number[] = []; let any = false;
+ for (let i = 0; i < N; i++) if (comp[i] >= 0) { sizes[comp[i]] = (sizes[comp[i]] ?? 0)+1; if (edge(i)) any = true; }
+ if (any || !sizes.length) return 0;
+ const big = sizes.indexOf(Math.max(...sizes)), open = (i: number) => !city.roads[i] && (!city.cells[i] || city.buildings.get(city.cells[i])!.kind==='tree');
+ const prev = new Int32Array(N).fill(-2), q: number[] = [];
+ for (let i = 0; i < N; i++) if (edge(i) && open(i)) { prev[i] = -1; q.push(i); }
+ for (let h = 0; h < q.length; h++) {
+  const i = q[h];
+  if (neighbours(i, n).some(j => j>=0 && comp[j]===big)) {
+   let k = 0;
+   for (let t = i; t >= 0; t = prev[t]) { const o = city.at(t%n, (t/n)|0); if (o) city.remove(o.id); city.roads[t] = 1; city.zones[t] = 0; k++; }
+   return k;
+  }
+  for (const j of neighbours(i, n)) if (j>=0 && prev[j]===-2 && open(j)) { prev[j] = i; q.push(j); }
+ }
+ return 0;
+}
 // Why a home's workers have no job: no road next to the home, no workplace on its road network, or every reachable job is taken.
 export type JobGap = 'noRoad' | 'noRoute' | 'noJob';
 export type HomeJobs = { workers: number; internal: number; commuting: number; minutes: number; gap: JobGap | null; jobless: number };

@@ -7,13 +7,17 @@
 //  3  sim.history (last 12 month-end points) and sim.historyFrom (#28). A version-2 save gets an empty history that starts on
 //     its saved day: its past months were never recorded, so none are invented.
 //  4  Mid-game keepsakes (#31): cityName, goalsDone, facade, pendingEvent, eventDay. Older saves get defaults; nothing invented.
+//  5  City gates (#53): sim.migrants / movedIn. Homes now fill only from a road that reaches the map edge, so an older city
+//     whose roads never touch it is given one free road there when it loads (gateFix, see loadCity).
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
 import { upgradeState, HISTORY_MONTHS, type SimState, type MonthPoint } from './sim';
 import { MILESTONES } from './progress';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 4;
-export type SaveGame = { city: CityData; sim: SimState; savedAt: number };
+import { connectToEdge } from './traffic';
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 5;
+// gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
+export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
 export type SaveProblem = 'corrupt' | 'version';
 // Thrown for content problems (not storage problems, see SaveError in save.ts).
@@ -49,6 +53,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
    eventDay: typeof raw.sim.eventDay === 'number' ? raw.sim.eventDay : 0,
    moodBoost: typeof raw.sim.moodBoost === 'number' ? raw.sim.moodBoost : 0,
   } : raw.sim }),
+ 4: raw => ({ ...raw, version: 5, sim: isObj(raw.sim) ? { ...raw.sim, migrants: 0, movedIn: 0 } : raw.sim }),
 };
 export function migrate(raw: unknown): Raw {
  let v = versionOf(raw), cur = raw as Raw;
@@ -136,17 +141,23 @@ function checkSim(raw: unknown): SimState {
  if (s.pendingEvent !== null && typeof s.pendingEvent !== 'string') bad('pendingEvent');
  if (!int(s.eventDay, 0, 1e9)) bad('eventDay');
  if (!fin(s.moodBoost) || s.moodBoost < 0 || s.moodBoost > 1) bad('moodBoost');
+ if (!int(s.migrants, 0, 1e9)) bad('migrants');
+ if (!int(s.movedIn, 0, 1e9)) bad('movedIn');
  return s;
 }
 // Migrate and check a raw save. Throws SaveContentError ('version' for a newer game, 'corrupt' otherwise); never returns
 // something City.from could choke on.
 export function readSave(raw: unknown): SaveGame {
- const m = migrate(raw);
+ const m = migrate(raw), gateFix = versionOf(raw) < 5;
  const savedAt = fin(m.savedAt) ? m.savedAt as number : 0;
- return { city: checkCity(m.city), sim: checkSim(m.sim), savedAt };
+ return { city: checkCity(m.city), sim: checkSim(m.sim), savedAt, ...(gateFix ? { gateFix } : {}) };
 }
-// The city a save loads into; older, smaller maps are centred (City.from).
-export const cityOf = (g: SaveGame, minSize: number) => City.from(g.city, minSize);
+// The city a save loads into; older, smaller maps are centred (City.from). A save from before city gates gets its free road
+// to the map edge here, after centring, so it lands on the real edge; linked: the road tiles laid (0 when none were needed).
+export function loadCity(g: SaveGame, minSize: number) {
+ const city = City.from(g.city, minSize);
+ return { city, linked: g.gateFix ? connectToEdge(city) : 0 };
+}
 
 // File export: JSON, with each Uint8Array written as { "$bytes": "<base64>" } so the file stays text and round-trips exactly.
 const B64 = '$bytes';

@@ -1,9 +1,10 @@
 // Presentation-only cars and pedestrians, sampled from commute trips and routed with A*. Not saved, not simulated.
+// Moving vans (#53) carry the day's newcomers in from a city gate and leavers out to one; they never count as commuters.
 import type { Graphics } from 'pixi.js';
 import { iso, type City } from './core';
 import { findPath, LANE_CAPACITY, type Traffic, type Trip } from './traffic';
 import { INK, faces } from './art';
-type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number };
+type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; van?: boolean };
 const CAR_COLORS = [0xf5b3c1, 0xa3dabd, 0xb2c4f4, 0xf7d68a, 0xcdbbf2, 0xfdfaf2, 0xdf8a86];
 // Lane slot id: tile, travel direction, and which half of the tile.
 function slot(path: number[], pos: number, n: number) {
@@ -11,7 +12,7 @@ function slot(path: number[], pos: number, n: number) {
  return a*8+dir*2+(pos-k < .5 ? 0 : 1);
 }
 const SHIRTS = [0xdf8a86, 0x8496c4, 0x76b094, 0xeabf6c, 0xa894cc];
-export const MAX_CARS = 260;
+export const MAX_CARS = 260, MAX_VANS = 24, PEOPLE_PER_VAN = 6;
 export class Vehicles {
  private movers: Mover[] = [];
  private source: Traffic | null = null;
@@ -42,8 +43,9 @@ export class Vehicles {
   while (lo < hi) { const m = (lo+hi)>>1; if (this.cumulative[m] < r) lo = m+1; else hi = m; }
   return trips[lo];
  }
- // dt in seconds; pace 0 pauses everything.
- update(city: City, traffic: Traffic | null, dt: number, pace: number) {
+ get vans() { return this.movers.filter(m => m.van).length; }
+ // dt in seconds; pace 0 pauses everything. moves: the day's gate ↔ home trips (Analysis.moves).
+ update(city: City, traffic: Traffic | null, dt: number, pace: number, moves: Trip[] = []) {
   if (traffic !== this.source) {
    this.source = traffic; this.cumulative = []; this.paths.clear();
    let s = 0; for (const t of traffic?.trips ?? []) this.cumulative.push(s += t.n);
@@ -51,8 +53,8 @@ export class Vehicles {
   const n = city.size;
   if (pace > 0 && traffic && traffic.trips.length) {
    // Keep the population of movers proportional to commuters; spawn a few per frame.
-   const target = Math.min(MAX_CARS, Math.round(traffic.commuters/7));
-   for (let k = 0; k < 3 && this.movers.length < target; k++) {
+   const target = Math.min(MAX_CARS, Math.round(traffic.commuters/7)), commuting = () => this.movers.length-this.vans;
+   for (let k = 0; k < 3 && commuting() < target; k++) {
     const t = this.pickTrip(traffic.trips), back = this.rand() < .5;
     const path = this.pathBetween(city, traffic.cost, back ? t.to : t.from, back ? t.from : t.to);
     if (!path || path.length < 3) continue;
@@ -61,6 +63,16 @@ export class Vehicles {
     this.movers.push({ path, pos: 0, walker, wait: 0, speed: walker ? .55+this.rand()*.2 : 1.7+this.rand()*.6,
      color: walker ? SHIRTS[(this.rand()*5)|0] : CAR_COLORS[(this.rand()*CAR_COLORS.length)|0] });
     if (!walker) this.taken.add(slot(path, 0, n));
+   }
+  }
+  if (pace > 0 && traffic && moves.length) {
+   const want = Math.min(MAX_VANS, Math.ceil(moves.reduce((t, m) => t+m.n, 0)/PEOPLE_PER_VAN));
+   if (this.vans < want) {
+    const t = moves[(this.rand()*moves.length)|0], path = this.pathBetween(city, traffic.cost, t.from, t.to);
+    if (path && path.length >= 3 && !this.taken.has(slot(path, 0, n))) {
+     this.movers.push({ path, pos: 0, walker: false, van: true, wait: 0, speed: 1.4+this.rand()*.3, color: CAR_COLORS[(this.rand()*CAR_COLORS.length)|0] });
+     this.taken.add(slot(path, 0, n));
+    }
    }
   }
   // Advance: congested tiles slow cars sharply; walkers barely notice.
@@ -92,17 +104,25 @@ export class Vehicles {
    return { m, x, y, alongX: dx!==0 };
   }).sort((p, q) => p.x+p.y-(q.x+q.y));
   this.walkers = [];
-  for (const p of placed) p.m.walker ? this.walkers.push({ x: p.x, y: p.y, color: p.m.color, walked: p.m.pos }) : car(g, p.x, p.y, p.alongX, p.m.color);
+  for (const p of placed) p.m.walker ? this.walkers.push({ x: p.x, y: p.y, color: p.m.color, walked: p.m.pos }) : p.m.van ? van(g, p.x, p.y, p.alongX, p.m.color) : car(g, p.x, p.y, p.alongX, p.m.color);
  }
 }
+type Faces = ReturnType<typeof faces>;
+const boxer = (g: Graphics) => (x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, c: Faces) => {
+ const q = (pts: { x: number; y: number }[], col: number) => g.poly(pts.flatMap(p => [p.x, p.y])).fill(col).stroke({ color: INK, width: 1, join: 'round' });
+ q([iso(x0, y1, z1), iso(x1, y1, z1), iso(x1, y1, z0), iso(x0, y1, z0)], c.left);
+ q([iso(x1, y0, z1), iso(x1, y1, z1), iso(x1, y1, z0), iso(x1, y0, z0)], c.right);
+ q([iso(x0, y0, z1), iso(x1, y0, z1), iso(x1, y1, z1), iso(x0, y1, z1)], c.top);
+};
+// A moving van: a cream box body behind a small coloured cab.
+function van(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {
+ const box = boxer(g), hx = alongX ? .3 : .13, hy = alongX ? .13 : .3;
+ const s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 12, 5).fill({ color: 0x7a6258, alpha: .18 });
+ box(cx-hx, cy-hy, cx+hx, cy+hy, 1, 5, faces(color));
+ box(cx-hx*.95, cy-hy*.95, cx+(alongX ? hx*.35 : hx*.95), cy+(alongX ? hy*.95 : hy*.35), 5, 13, faces(0xfdfaf2));
+}
 function car(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {
- const hx = alongX ? .22 : .12, hy = alongX ? .12 : .22, f = faces(color);
- const box = (x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, c: typeof f) => {
-  const q = (pts: { x: number; y: number }[], col: number) => g.poly(pts.flatMap(p => [p.x, p.y])).fill(col).stroke({ color: INK, width: 1, join: 'round' });
-  q([iso(x0, y1, z1), iso(x1, y1, z1), iso(x1, y1, z0), iso(x0, y1, z0)], c.left);
-  q([iso(x1, y0, z1), iso(x1, y1, z1), iso(x1, y1, z0), iso(x1, y0, z0)], c.right);
-  q([iso(x0, y0, z1), iso(x1, y0, z1), iso(x1, y1, z1), iso(x0, y1, z1)], c.top);
- };
+ const hx = alongX ? .22 : .12, hy = alongX ? .12 : .22, f = faces(color), box = boxer(g);
  const s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 9, 4).fill({ color: 0x7a6258, alpha: .18 });
  box(cx-hx, cy-hy, cx+hx, cy+hy, 1, 6, f);
  const ix = alongX ? hx*.55 : hx*.8, iy = alongX ? hy*.8 : hy*.55;

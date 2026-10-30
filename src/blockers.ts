@@ -1,10 +1,10 @@
 // Growth blockers (#28): what is holding the city back and where, read from the same rules the simulation uses (lotBlock,
 // demandOf, the commute analysis). Pure; the UI lists them and steps through their spots.
 import { City, ZONE_OF, ZONE_NAME, housesPeople, iso, type Zone } from './core';
-import { lotBlock, lotOpen, demandOf, plantsFull, GROW_MIN_DEMAND, ROAD_REACH, type Analysis, type LotBlock, type SimState } from './sim';
+import { lotBlock, lotOpen, demandOf, plantsFull, buildingEntry, GROW_MIN_DEMAND, ROAD_REACH, type Analysis, type LotBlock, type SimState } from './sim';
 // A place to show: its bounding box, a tile inside it (tx, ty) for the lot card, and the building id when it is one.
 export type Spot = { x: number; y: number; w: number; d: number; tx: number; ty: number; id?: number; tiles: number };
-export type BlockerKey = 'road' | 'utility' | 'plantFull' | 'demand' | 'space' | 'stranded' | 'noJob' | 'commute' | 'service';
+export type BlockerKey = LotBlock | 'space' | 'cutoff' | 'stranded' | 'noJob' | 'commute' | 'service';
 export type Blocker = { key: BlockerKey; zone?: Zone; title: string; hint: string; count: number; spots: Spot[] };
 const MAX_SPOTS = 40, LONG_COMMUTE = 25, LOW_COVER = .2;
 const ZONES: Zone[] = [1, 4, 5, 6, 2, 3, 7, 8];
@@ -26,6 +26,7 @@ export function clusters(n: number, marked: Uint8Array): Spot[] {
 }
 const LOT_TEXT: Record<LotBlock, (z: Zone) => [string, string]> = {
  road: z => [`${short(z)}空地离道路太远`, `分区要在道路 ${ROAD_REACH} 格以内才会生长：在附近修路`],
+ outside: z => [`${short(z)}空地不通城外`, '这片路网没有通往城外的道路，没人能搬进来：把道路修到地图边缘'],
  utility: z => [`${short(z)}空地没有水电`, '水电沿道路送达：把这片道路接到有水电站的路网'],
  plantFull: () => ['水电容量已满，新建筑停止生长', '再建一座水电站，或提高服务预算'],
  demand: z => [`${short(z)}需求不足`, '需求为正才会生长：看底栏需求条的说明（岗位、税率、满意度）'],
@@ -60,8 +61,8 @@ export function growthBlockers(city: City, sim: Pick<SimState, 'demand'>, a: Ana
   }
  }
  // Homes: workers who cannot reach any job, too few jobs, long commutes, and thin services keeping homes half empty.
- const emp = a.traffic.employment, by: Record<'stranded' | 'noJob' | 'commute' | 'service', { spots: Spot[]; count: number }> = {
-  stranded: { spots: [], count: 0 }, noJob: { spots: [], count: 0 }, commute: { spots: [], count: 0 }, service: { spots: [], count: 0 },
+ const emp = a.traffic.employment, by: Record<'cutoff' | 'stranded' | 'noJob' | 'commute' | 'service', { spots: Spot[]; count: number }> = {
+  cutoff: { spots: [], count: 0 }, stranded: { spots: [], count: 0 }, noJob: { spots: [], count: 0 }, commute: { spots: [], count: 0 }, service: { spots: [], count: 0 },
  };
  for (const b of city.buildings.values()) {
   const z = ZONE_OF[b.kind]; if (!housesPeople(z)) continue;
@@ -69,10 +70,12 @@ export function growthBlockers(city: City, sim: Pick<SimState, 'demand'>, a: Ana
   if (h?.jobless && (h.gap === 'noRoad' || h.gap === 'noRoute')) { by.stranded.spots.push(spot(h.jobless)); by.stranded.count += h.jobless; }
   else if (h?.jobless && h.gap === 'noJob') { by.noJob.spots.push(spot(h.jobless)); by.noJob.count += h.jobless; }
   if (h && h.workers > h.jobless && isFinite(h.minutes) && h.minutes > LONG_COMMUTE) { by.commute.spots.push(spot(Math.round(h.minutes))); by.commute.count++; }
+  if (buildingEntry(a.entry, n, b) < 0) { by.cutoff.spots.push(spot(1)); by.cutoff.count++; }
   const c = a.coverage;
   if ((b.occ ?? 1) < .6 && c.utility[at] > 0 && Math.min(c.police[at], c.fire[at], c.school[at], c.clinic[at]) < LOW_COVER) { by.service.spots.push(spot(1)); by.service.count++; }
  }
  const add = (key: BlockerKey, title: string, hint: string) => { const g = by[key as keyof typeof by]; if (g.count) out.push({ key, title, hint, count: g.count, spots: g.spots.sort((p, q) => q.tiles-p.tiles).slice(0, MAX_SPOTS) }); };
+ add('cutoff', `${by.cutoff.count} 栋住宅不通城外，不会有新居民搬入`, '把这片路网接到地图边缘的道路上');
  add('stranded', `${by.stranded.count} 名劳动力到不了任何岗位`, '把住宅的道路接到商业 / 工业区');
  add('noJob', `岗位不足：${by.noJob.count} 名劳动力待业`, '可达岗位已满：增建商业 / 工业区');
  add('commute', `${by.commute.count} 栋住宅通勤超过 ${LONG_COMMUTE} 分钟`, '在附近设岗位，或加修道路分流');
