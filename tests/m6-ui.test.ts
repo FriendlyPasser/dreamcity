@@ -160,7 +160,7 @@ test('main UI wires alerts and WASD pan, without a minimap', () => {
  assert.match(src, /id="alerts"/);
  assert.doesNotMatch(src, /minimap/i);
  assert.match(src, /panFromKeys/);
- assert.match(src, /PAN_CODES/);
+ assert.match(src, /new PanKeys\(\)/);
  assert.match(src, /id="demand-tip"/);
  assert.match(src, /explainDemand/);
  assert.match(src, /collectProblems/);
