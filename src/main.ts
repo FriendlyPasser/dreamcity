@@ -1,5 +1,7 @@
 import { Application, Container, Graphics, Sprite, type Texture } from 'pixi.js';
-import { City, createDemo, createEmpty, iso, uniso, zoomAt, seeded, roadShape, SERVICE_KINDS, CHUNK, MAP_SIZE, specs, ZONE_OF, isService, type Building, type Point, type Zone, type ServiceKind } from './core';
+import { createNew, canExpand, expandPrice, expandLeft, blockInfo, openCount } from './terrain';
+import { BLOCK, PRESET_LABEL, type Preset } from './core';
+import { City, createDemo, iso, uniso, zoomAt, seeded, roadShape, SERVICE_KINDS, CHUNK, MAP_SIZE, specs, ZONE_OF, isService, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
 import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, effectiveCoverage, roadDistance, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, UNDOABLE, type Edit, type EditResult } from './edits';
@@ -51,6 +53,8 @@ let ground=new Graphics(),lamps=new Graphics();
 const vehicles=new Vehicles(cars),ambience=new Ambience(fx,sky);app.stage.addChild(world,sky);
 const cache=new ArtCache(app);
 const facadeOf=()=>sim.facade===1;
+// expandView: the map-expansion view (#58) is open over the 浏览 tool.
+let expandView=false;
 let city=createDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,lastSpeed=1,stress=false;
 let serviceKind:ServiceKind='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
 let coveragePreview:{kind:ServiceKind;cov:Float32Array;gain:Float32Array}|null=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null;
@@ -239,7 +243,7 @@ function showDemandTip(el:HTMLElement){
 function hideDemandTip(){ demandTipFor=null; $('#demand-tip').hidden = true; }
 // Everything derived from the simulation (problem list, alert chips, markers, demand tips) refreshes per snapshot,
 // not per frame or per render.
-function simChanged(){updateAlerts();refreshDemandTips();refreshTrends();}
+function simChanged(){updateAlerts();refreshDemandTips();refreshTrends();refreshExpand();}
 
 // Tutorial card: advance through every step already done, then point at the tool for the next one.
 function updateGuide(){guideStep();placeBuildingCard();}
@@ -257,7 +261,7 @@ function guideStep(){
  if(t.waitForTime&&!speed)document.querySelector(`[data-speed="${lastSpeed}"]`)?.classList.add('guide-pulse');
 }
 
-function refreshUnlocks(){
+function refreshUnlocks(){refreshExpand();
  document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const k=b.dataset.service as ServiceKind,open=isUnlocked(sim.milestone,k);b.disabled=!open;b.classList.toggle('locked',!open);
   b.querySelector('span')!.textContent=open?`¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月 ¥${SERVICES[k].upkeep}`:`居民 ${MILESTONES[unlockLevel(k)].pop} 解锁`;});
  const bus=isUnlocked(sim.milestone,'bus');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus));
@@ -348,7 +352,8 @@ function resetChunks(){
 // Diff a per-tile code (road, zone, occupied) against the last painted state; dirty every chunk within MARGIN of a change.
 function markChanges(){
  const S=city.size;let any=false;
- for(let i=0;i<S*S;i++){const code=city.roads[i]|city.zones[i]<<2|(city.cells[i]?64:0);if(code===shadow[i])continue;shadow[i]=code;any=true;
+ // Bit 128: the tile's block is still closed (#58), so buying a block repaints its fog away.
+ for(let i=0;i<S*S;i++){const code=city.roads[i]|city.zones[i]<<2|(city.cells[i]?64:0)|(city.open[city.blockOf(i%S,(i/S)|0)]?0:128);if(code===shadow[i])continue;shadow[i]=code;any=true;
   const x=i%S,y=(i/S)|0;
   for(let cy=Math.max(0,((y-MARGIN)/CHUNK)|0);cy<=Math.min(chunkN-1,((y+MARGIN)/CHUNK)|0);cy++)for(let cx=Math.max(0,((x-MARGIN)/CHUNK)|0);cx<=Math.min(chunkN-1,((x+MARGIN)/CHUNK)|0);cx++)for(const v of chunks[cy*chunkN+cx].lod)v.dirty=true;}
  if(any)computeDev();
@@ -381,6 +386,8 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
   const i=y*S+x,road=city.roads[i],zone=city.zones[i],p=iso(x,y),pts=[p,iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];
   const r=seeded(x*971+y*673+8),dist=Math.min(dev[i],Math.min(x,y,S-1-x,S-1-y));
+  // Water (#58) is painted everywhere, developed or not; a bridge is a road on top of it.
+  if(city.terrain[i]){paintWater(x,y,r,detail);if(road){paintBridge(x,y,road,r,detail);}continue;}
   if(dist>=3){
    // Speckled dissolve: fewer, fainter grains further out.
    if(dist<7){const n=(7-dist)*(detail?9:4);for(let k=0;k<n;k++){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,.8+r()*1.2).fill({color:r()<.15?CONFETTI[(r()*4)|0]:0xe9d9b4,alpha:.5-dist*.05});}}
@@ -405,6 +412,35 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
    for(let k=0;k<3;k++)if(r()<.5){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,1.1).fill({color:CONFETTI[(r()*4)|0],alpha:.75});}
   }
  }
+// Closed blocks (#58) sit under a pale paper fog with soft hatching; the expansion view outlines the ones for sale.
+ if(!city.open[city.blockOf(c.cx*CHUNK,c.cy*CHUNK)]){const x0=c.cx*CHUNK,y0=c.cy*CHUNK,x1=Math.min(S,x0+CHUNK),y1=Math.min(S,y0+CHUNK);
+  quad(ground,x0,y0,x1,y1,0xf6f1e7,.55);
+  if(detail)for(let k=2;k<CHUNK*2;k+=4){const a=Math.min(k,CHUNK),b=Math.max(0,k-CHUNK);line(ground,iso(x0+a,y0+b),iso(x0+b,y0+a),0xd9ccb0,.7);}}
+}
+// Water (#58): macaron blue with polka dots and a darker shoreline; ice with hairline cracks in winter.
+const WATER_FILL:Record<Season,number>={spring:0xa9dcee,summer:0x9fd6ee,autumn:0xa6d4e6,winter:0xe2eff4};
+function paintWater(x:number,y:number,r:()=>number,detail:boolean){
+ const pts=[iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)],ice=season==='winter';
+ ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(WATER_FILL[season]);
+ if(detail){if(ice){if(r()<.25)line(ground,iso(x+r(),y+r()),iso(x+r(),y+r()),0xffffff,.8);}
+  else{for(let k=0;k<2;k++){const q=iso(x+.2+r()*.6,y+.2+r()*.6);ground.circle(q.x,q.y,1.3+r()).fill({color:0xffffff,alpha:.45});}
+   if(r()<.06){const q=iso(x+.5,y+.5);ground.ellipse(q.x,q.y,7,1.6).fill({color:0xffffff,alpha:.55});}}}
+ const land=(dx:number,dy:number)=>city.inside(x+dx,y+dy)&&!city.water(x+dx,y+dy),shore=ice?0xb5cfda:0x6fb3cf;
+ if(land(0,-1))line(ground,iso(x,y),iso(x+1,y),shore,1.6);
+ if(land(-1,0))line(ground,iso(x,y),iso(x,y+1),shore,1.6);
+ if(land(0,1))line(ground,iso(x,y+1),iso(x+1,y+1),shore,1.6);
+ if(land(1,0))line(ground,iso(x+1,y),iso(x+1,y+1),shore,1.6);
+}
+// A bridge: the road deck of its level over the water, with wooden railings where the deck has no road beside it.
+function paintBridge(x:number,y:number,level:number,r:()=>number,detail:boolean){
+ quad(ground,x,y+.05,x+1,y+.95,0x000000,.06);
+ ground.poly([iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)].flatMap(t=>[t.x,t.y])).fill(ROAD_FILL[level]??0xe0d8cb);
+ paintRoad(x,y,r,detail);
+ const rail=(a:Point,b:Point)=>{line(ground,a,b,0xa47e60,2);if(detail)for(const t of [.15,.5,.85]){const q={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t};line(ground,q,{x:q.x,y:q.y-4},0x8a6a4f,1.4);}};
+ if(!isRoad(x,y-1))rail(iso(x,y+.06),iso(x+1,y+.06));
+ if(!isRoad(x,y+1))rail(iso(x,y+.94),iso(x+1,y+.94));
+ if(!isRoad(x-1,y))rail(iso(x+.06,y),iso(x+.06,y+1));
+ if(!isRoad(x+1,y))rail(iso(x+.94,y),iso(x+.94,y+1));
 }
 // Info layer tint for one chunk, from the latest analysis the worker sent.
 function paintInfo(c:Chunk){
@@ -605,6 +641,7 @@ function updateServicePreview(){
 function clearServicePreview(){if(!coveragePreview&&!previewChunks.size)return;coveragePreview=null;previewKey='';repaintInfoChunks(previewChunks);previewChunks=new Set();}
 function repaintInfoChunks(ids:Set<number>){for(const k of ids){const c=chunks[k];if(!c)continue;if(c.info.visible)paintInfo(c);else c.infoOf=null;}}
 function paintHover(){overlay.clear();overlay.alpha=1;let tag:{text:string;bad:boolean}|null=null;
+ if(expandView){paintExpand();return;}
  if(!hover){showCostTag(null);if(tool==='service')clearServicePreview();return;}
  const tile=(x:number,y:number,c:number,a=.5)=>{const pts=[iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];overlay.poly(pts.flatMap(t=>[t.x,t.y])).fill({color:c,alpha:a}).stroke({color:INK,width:1,alpha:.35});};
  if(tool==='road'){const a=drag?drag.start:hover,b=drag?drag.end:hover,plan=roadPlan(a,b);tag=roadCostTag(city,sim.money,a,b,roadLevel);for(const p of plan.path)tile(p.x,p.y,plan.blocked||plan.cost>sim.money?0xdf9696:0x9e98d6,.55);showCostTag(tag);return;}
@@ -625,7 +662,34 @@ function paintHover(){overlay.clear();overlay.alpha=1;let tag:{text:string;bad:b
  if(tool==='tree'){const ok=city.canPlace(hover.x,hover.y,1,1);tag=treeCostTag(city,sim.money,hover);tile(hover.x,hover.y,ok?0x82b5a1:0xdf9696,.55);showCostTag(tag);return;}
  showCostTag(null);
 }
+// --- Map expansion (#58) ---------------------------------------------------------
+// A view over the 浏览 tool: blocks for sale are outlined in green; hovering one shows its price and what it holds, a click buys it.
+const blockAt=(p:Point|null)=>p&&city.inside(p.x,p.y)?city.blockOf(p.x,p.y):-1;
+function expandTag(k:number){const left=expandLeft(city,sim.milestone),price=expandPrice(city),info=blockInfo(city,k);
+ const what=`水面 ${Math.round(info.water*100)}%${info.roads?` · 已有道路 ${info.roads} 格`:''}`;
+ if(left<=0)return {text:`${what} · 没有扩张名额（下个里程碑发放）`,bad:true};
+ return {text:`买下 ${yuan(price)} · ${what} · 名额 ${left}`,bad:price>sim.money};}
+function paintExpand(){
+ const B=city.blocks,h=blockAt(hover);
+ for(let k=0;k<B*B;k++){if(!canExpand(city,k))continue;const x0=(k%B)*BLOCK,y0=Math.floor(k/B)*BLOCK,x1=Math.min(city.size,x0+BLOCK),y1=Math.min(city.size,y0+BLOCK);
+  const pts=[iso(x0,y0),iso(x1,y0),iso(x1,y1),iso(x0,y1)].flatMap(t=>[t.x,t.y]);
+  overlay.poly(pts).fill({color:0x82b5a1,alpha:k===h?.35:.12}).stroke({color:0x2f7a62,width:k===h?4:2,alpha:.9,join:'round'});}
+ showCostTag(h>=0&&canExpand(city,h)?expandTag(h):h>=0&&!city.open[h]?{text:'只能买和已开放区域相邻的地块',bad:true}:null);
+}
+function expandText(){const left=expandLeft(city,sim.milestone),all=city.blocks**2,n=openCount(city);
+ return n>=all?'整张地图都已开放。':`已开放 ${n} / ${all} 块 · 扩张名额 ${left} · 下一块 ${yuan(expandPrice(city))}`;}
+function setExpandView(on:boolean){if(on&&tool!=='select')selectTool('select');expandView=on;$('#expand-bar').hidden=!on;refreshExpand();closeDrawers();paintHover();
+ if(on)status(openCount(city)>=city.blocks**2?'整张地图都已开放。':'扩张：点击绿色框里的地块买下它。Esc 或「完成」退出。');}
+function refreshExpand(){const t=expandText();$('#expand-note').textContent=`地图扩张：${t}`;if(expandView)$('#expand-text').textContent=`扩张 · ${t}`;}
+async function expandClick(c:Point){const k=blockAt(c);if(k<0)return;
+ if(!canExpand(city,k)){status(city.open[k]?'这块地已经开放了。':'只能买和已开放区域相邻的地块。');return;}
+ const tag=expandTag(k);if(tag.bad&&expandLeft(city,sim.milestone)<=0){status('扩张名额用完了：下一个人口里程碑会发新的名额。');return;}
+ if(await askChoice('买下这块地？',`${BLOCK}×${BLOCK} 格 · ${tag.text}。买下后可以在上面建造，不能退回。`,[['cancel','取消',true],['ok','买下']])!=='ok')return;
+ act({t:'expand',block:k});changed();refreshExpand();paintHover();}
+$('#expand-open').onclick=()=>setExpandView(true);
+$('#expand-done').onclick=()=>setExpandView(false);
 function selectTool(t:Tool){
+ if(t!=='select'&&expandView){expandView=false;$('#expand-bar').hidden=true;}
  if(tool==='service'&&t!=='service'){clearServicePreview();setLayer(layerBeforeService);}
  if(t==='service'&&tool!=='service')layerBeforeService=layer;
  if(tool==='transit'&&t!=='transit'){draft=null;draftP=null;setLayer(layerBeforeTransit);}
@@ -666,7 +730,8 @@ app.canvas.addEventListener('pointermove',e=>{pointer={x:e.clientX,y:e.clientY};
  hover=cell(e.clientX,e.clientY);if(drag)drag.end=hover;picked=tool==='erase'?hitBuilding(e.clientX,e.clientY):undefined;paintHover();});
 app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan,button=down.button;down=null;
  // Only a plain left click opens the building card; right / middle drags just pan.
- if(pan){if(tool==='select'&&!moved&&button===0&&!space){const b=hitBuilding(e.clientX,e.clientY);if(b)showBuildingCard(b);else{const c=cell(e.clientX,e.clientY);if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&showLotCard(c.x,c.y)))hideBuildingCard();}}return;}
+ if(pan){if(expandView&&!moved&&button===0&&!space){void expandClick(cell(e.clientX,e.clientY));return;}
+  if(tool==='select'&&!moved&&button===0&&!space){const b=hitBuilding(e.clientX,e.clientY);if(b)showBuildingCard(b);else{const c=cell(e.clientX,e.clientY);if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&showLotCard(c.x,c.y)))hideBuildingCard();}}return;}
  const c=cell(e.clientX,e.clientY),d=drag;drag=null;
  if(tool==='road'&&d)act({t:'road',a:clampCell(d.start),b:clampCell(c),level:roadLevel});
  else if(zoneFor(tool)&&d)act({t:'zone',a:d.start,b:c,z:zoneFor(tool)!});
@@ -689,7 +754,7 @@ $('#reset').onclick=home;
 // No separate pause button: clicking the running speed pauses, and that button shows ⏸ until it is clicked again to resume.
 function setSpeed(s:number){speed=s;if(s)lastSpeed=s;post({type:'speed',speed:s});updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
-function replaceCity(next:City,nextSim:SimState){city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();season=seasonOf(sim.day);
+function replaceCity(next:City,nextSim:SimState){if(expandView){expandView=false;$('#expand-bar').hidden=true;}city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();season=seasonOf(sim.day);
  loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();syncSoftEvent(true);}
 // The stress-test city is not kept (no id); leaving it opens 我的城市.
 $('#stress').onclick=async()=>{if(stress){stress=false;$('#stress').textContent='载入密集测试城';return openCities();}
@@ -701,7 +766,9 @@ const DEMO_NAME='银杏街区';
 function playCity(c:City,s:SimState,id:string|null=newId()){replaceCity(c,s);cityId=id;if(id)saves.autoSave();}
 // A saved city; returns a note for the status line when an old save got its free road out of town (#53).
 function playSave(g:SaveGame,id?:string){const {city:c,linked}=loadCity(g,MAP_SIZE);playCity(c,g.sim,id);return linked?`为了让城外居民能搬进来，已免费修通 ${linked} 格道路到地图边缘。`:'';}
-function newCity(guided:boolean,name:string){const c=createEmpty(),s=freshSim(c);s.tutorial=guided?0:-1;s.cityName=normalizeCityName(name);playCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status(`「${s.cityName}」：一片新的土地。先在大道边建一座水电站，再拖出第一条街吧。`);}
+// The terrain preset picked in the new-city dialog; a fresh random seed every time (the seed is saved with the city).
+const pickedPreset=()=>(document.querySelector<HTMLInputElement>('input[name="new-preset"]:checked')?.value??'plain') as Preset;
+function newCity(guided:boolean,name:string){const c=createNew(MAP_SIZE,{preset:pickedPreset(),seed:(Math.random()*2**31)>>>0}),s=freshSim(c);s.tutorial=guided?0:-1;s.cityName=normalizeCityName(name);playCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status(`「${s.cityName}」：一片新的${PRESET_LABEL[c.land!.preset]}。先在大道边建一座水电站，再拖出第一条街吧。`);}
 function demoCity(name:string){const c=createDemo(),s=freshSim(c);s.cityName=normalizeCityName(name||DEMO_NAME);playCity(c,s);status(`欢迎来到「${s.cityName}」。铺路、划区，看城市慢慢长大。`);}
 const confirmDlg=$<HTMLDialogElement>('#confirm-dialog');
 let confirmResolve:((choice:string)=>void)|null=null;
@@ -840,7 +907,7 @@ syncSoftEvent(true);
 window.addEventListener('keydown',e=>{if(isModifier(e)){panKeys.clear();space=false;}if(dialogOpen())return;
  // Typing in the city name (or any field) keeps every key: H, P, G, M, digits, space, WASD, Ctrl+Z all edit the text. Esc leaves the field.
  if(isTypingTarget(e.target as HTMLElement|null)){if(e.key==='Escape')(e.target as HTMLElement).blur();return;}
- if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')toggleSound();if(e.key.toLowerCase()==='h'&&!e.repeat)toggleUI();if(e.code==='Space'){if(!e.repeat){space=true;spaceDragged=false;}e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:lastSpeed);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(expandView){setExpandView(false);return;}if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')toggleSound();if(e.key.toLowerCase()==='h'&&!e.repeat)toggleUI();if(e.code==='Space'){if(!e.repeat){space=true;spaceDragged=false;}e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:lastSpeed);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
 // HUD buttons clicked with the mouse give up focus, so a later shortcut key (Space, P, 1–8) doesn't light up the keyboard focus ring on them.
 document.addEventListener('click',e=>{const b=(e.target as HTMLElement).closest?.('.topbar button,.info-rail button,.dock button');if(b instanceof HTMLElement&&e.detail>0)b.blur();});
 // A tap of Space toggles pause; holding it while pressing the mouse pans instead.
@@ -901,7 +968,8 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  look:(x:number,y:number,zoom:number)=>{const p=iso(x,y);camera={x:innerWidth/2-p.x*zoom,y:innerHeight/2-p.y*zoom,zoom};render();},
  // Browser regression tests (#11): where a tile's centre is on screen, what is on a tile, and which buildings exist — read-only, the tests still act through the real UI.
  screenOf:(x:number,y:number)=>{const p=iso(x+.5,y+.5);return {x:camera.x+p.x*camera.zoom,y:camera.y+p.y*camera.zoom};},
- tile:(x:number,y:number)=>({road:city.road(x,y),level:city.level(x,y),zone:city.zones[y*city.size+x],building:city.cells[y*city.size+x],kind:city.at(x,y)?.kind}),
+ tile:(x:number,y:number)=>({road:city.road(x,y),level:city.level(x,y),zone:city.zones[y*city.size+x],building:city.cells[y*city.size+x],kind:city.at(x,y)?.kind,water:city.water(x,y),open:city.isOpen(x,y)}),
+ land:()=>({preset:city.land?.preset??null,water:city.terrain.reduce((a,v)=>a+v,0),open:[...city.open],expandView}),
  list:()=>[...city.buildings.values()].map(({id,x,y,w,d,kind})=>({id,x,y,w,d,kind}))})});
 loadWorker();resetChunks();setSpeed(1);refreshUnlocks();home();selectTool('select');setLayer('none');
 // Start: carry old saves over once, then go straight back to the most recent city. A first visit asks for a name. Someone who

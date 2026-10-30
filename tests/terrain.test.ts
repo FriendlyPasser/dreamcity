@@ -120,9 +120,9 @@ test('saves: v9 keeps terrain, open blocks and the preset; older saves load flat
  const c = createNew(S, { preset: 'bay', seed: 11 }), sim = newState();
  const back = readSave(decodeSaveFile(encodeSaveFile({ city: c.serialize(), sim, savedAt: 1 })));
  const d = City.from(back.city);
- assert.deepEqual(d.terrain, c.terrain); assert.deepEqual(d.open, c.open); assert.deepEqual(d.land, { preset: 'bay', seed: 11 });
+ assert.ok(Buffer.from(d.terrain).equals(Buffer.from(c.terrain)), 'terrain kept'); assert.deepEqual([...d.open], [...c.open]); assert.deepEqual(d.land, { preset: 'bay', seed: 11 });
  // A v8 save (no terrain/open/land).
- const old = createDemo(false, S).serialize(); assert.equal(old.terrain, undefined); assert.equal(old.open, undefined);
+ const old = createDemo(true, S).serialize(); assert.equal(old.terrain, undefined); assert.equal(old.open, undefined);
  const v8 = readSave({ ...toStored({ city: old, sim, savedAt: 1 }), version: 8 }), e = City.from(v8.city);
  assert.equal(water(e.terrain), 0); assert.ok(e.open.every(v => v === 1)); assert.equal(e.land, null);
  // A building on water is a broken save.
@@ -130,6 +130,11 @@ test('saves: v9 keeps terrain, open blocks and the preset; older saves load flat
  bad.buildings.push({ id: 999, x, y, w: 1, d: 1, floors: 0, color: 0, kind: 'tree', variant: 0 }); bad.nextId = 1000;
  assert.throws(() => readSave(toStored({ city: bad, sim, savedAt: 1 })), /水面/);
  assert.throws(() => readSave(toStored({ city: { ...c.serialize(), open: new Uint8Array(3) }, sim, savedAt: 1 })), /地块/);
+});
+test('demo: a small river with a bridge on the road out of town, away from every lot', () => {
+ const d = createDemo(false, S); let bridges = 0;
+ for (let i = 0; i < S*S; i++) if (d.terrain[i]) { assert.equal(d.cells[i], 0); assert.equal(d.zones[i], 0); if (d.roads[i]) bridges++; }
+ assert.ok(bridges >= 8, `${bridges} bridge tiles`); assert.ok(gateRoutes(d).gates > 0);
 });
 test('saves: an older city runs day by day exactly as on a flat map', () => {
  const a = createDemo(true, S), b = City.from(readSave(toStored({ city: a.serialize(), sim: newState(), savedAt: 1 })).city);

@@ -155,6 +155,9 @@ export function createDemo(dense=false,size=MAP_SIZE) {
  // Farmland along the way out (#53): the start of the food chain, partly planted, partly zoned to grow.
  if(!dense){const r=seeded(44);for(let y=64+o;y<72+o;y++)for(let x=93+o;x<107+o;x++)if(y<67+o||y>68+o)city.zones[y*n+x]=8;
   for(const y of [64+o,69+o])for(let x=93+o;x<107+o;x+=2)if(r()<.6)city.place('farm',x,y+(y===64+o?1:0),Math.floor(r()*5),Math.floor(r()*3));}
+ // A small river east of the farms (#58), crossed by the road out of town on a bridge. Far from every lot, so the
+ // demo's growth is the same as before.
+ if(!dense&&size>=MAP_SIZE)for(let y=0;y<size;y++){const x0=Math.round(size*.78+3*Math.sin(y/11)+2*Math.sin(y/29)),w=y%37<20?4:5;for(let x=x0;x<x0+w;x++)city.terrain[y*n+x]=1;}
  return city;
 }
 // East of the demo district: a strip of shops and a small workshop quarter, partly built and partly zoned, so residents
