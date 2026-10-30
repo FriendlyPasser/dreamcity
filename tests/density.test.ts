@@ -38,7 +38,7 @@ test('density sets residents per floor; mixed-use houses people and offers shop 
  assert.equal(maxFloors({ w: 2, d: 2, kind: 'mixed' }), 4);
  const c = new City(64); c.place('mixed', 10, 10, 0, 0, { w: 2, d: 2, floors: 3 });
  const k = census(c); assert.equal(k.pop, 32); assert.equal(k.cJobs, 12);
- assert.equal(demandOf({ r: .6, c: .2, i: 0 }, 6), .4);
+ assert.ok(Math.abs(demandOf({ r: .6, c: .2, i: 0 }, 6) - (.6*.6+.2*.4)) < 1e-9, 'mixed-use: 60% residential + 40% of positive commercial demand (#27)');
  assert.equal(demandOf({ r: .6, c: .2, i: 0 }, 4), .6);
 });
 test('the zone edit paints any of the new zones', () => {

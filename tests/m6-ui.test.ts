@@ -102,14 +102,10 @@ test('service coverage preview grows when an extra station is seeded', () => {
  assert.ok(SERVICES.utility.cost > 0);
 });
 
-test('main UI wires cost tag, building card, layer buttons, confirm and undo', () => {
+// Cost tag, building card, layer buttons, confirm dialog and Ctrl+Z are exercised in a real browser by e2e/flow.spec.ts
+// and e2e/layout.spec.ts (#11); only the wiring the browser suite does not reach yet stays as a source check.
+test('main UI wires the coverage preview and the safety slot', () => {
  const src = readFileSync(resolve('src/main.ts'), 'utf8');
- assert.match(src, /id="cost-tag"/);
- assert.match(src, /id="building-card"/);
- assert.match(src, /data-info="layer:/);
- assert.match(src, /id="confirm-dialog"/);
- assert.match(src, /ctrlKey\|\|e\.metaKey/);
- assert.match(src, /undoLast/);
  assert.match(src, /coveragePreview/);
  assert.match(src, /safety/);
 });
@@ -155,13 +151,11 @@ test('explainDemand mentions jobs, tax and happiness drivers', () => {
  assert.ok(com.lines.some(l => /客流|商业/.test(l)));
 });
 
-test('main UI wires alerts and WASD pan, without a minimap', () => {
+// WASD pan and the demand tip are covered in a real browser by e2e/input.spec.ts and e2e/layout.spec.ts (#11).
+test('main UI wires alerts, without a minimap', () => {
  const src = readFileSync(resolve('src/main.ts'), 'utf8');
  assert.match(src, /id="alerts"/);
  assert.doesNotMatch(src, /minimap/i);
- assert.match(src, /panFromKeys/);
- assert.match(src, /PAN_CODES/);
- assert.match(src, /id="demand-tip"/);
  assert.match(src, /explainDemand/);
  assert.match(src, /collectProblems/);
 });

@@ -1,9 +1,10 @@
 // Pure helpers for M6 batch-2 UI: cost tags, building cards, erase/zone plans. No DOM.
-import { City, ZONE_OF, ZONE_NAME, housesPeople, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
-import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, uses, type SimState, type Analysis } from './sim';
+import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
+import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 import { clampCell, rect, roadPlan, serviceSpot } from './edits';
+import type { JobGap, Employment } from './traffic';
 
 const yuan = (n: number) => `¥${Math.round(n).toLocaleString('zh-CN')}`;
 const pct = (v: number) => `${Math.round(Math.max(0, Math.min(1, v))*100)}%`;
@@ -81,6 +82,10 @@ export type BuildingReport = {
  coverage: Record<ServiceKind, number>;
  landValue: number; pollution: number; noise: number; happiness: number;
  commute: number | null; reasons: string[];
+ // Homes: how many of its workers have a job (internal = in their own building's shops) and why the rest do not.
+ employment: { workers: number; employed: number; internal: number; jobless: number; gap: JobGap | null } | null;
+ // Workplaces: jobs actually taken by commuting or in-house workers.
+ filled: number | null;
 };
 
 export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | null, b: Building): BuildingReport {
@@ -93,6 +98,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  const landValue = analysis?.landValue[idx] ?? 0, pollution = analysis?.pollution[idx] ?? 0, noise = analysis?.noise[idx] ?? 0;
  const happiness = analysis?.happiness[idx] ?? 0;
  const commute = analysis && housesPeople(z) ? (analysis.traffic.commute.get(b.id) ?? null) : null;
+ const job = analysis && housesPeople(z) ? analysis.traffic.employment.homes.get(b.id) : undefined;
  const reasons: string[] = [];
  if (z > 0) {
   if (coverage.utility <= 0) reasons.push('没有水电：需要临街并建好水电站，否则入住率上不去，附近同区空地也不会生长');
@@ -102,11 +108,20 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
    else { if (coverage.police < .2) reasons.push('缺少派出所覆盖'); if (coverage.fire < .2) reasons.push('缺少消防站覆盖'); }
    if (coverage.school < .2 && coverage.clinic < .2) reasons.push('教育与医疗覆盖不足');
    else { if (coverage.school < .2) reasons.push('缺少小学覆盖'); if (coverage.clinic < .2) reasons.push('缺少诊所覆盖'); }
+   // Over-capacity facilities (#27): name the overloaded service and the fix, for homes inside its catchment.
+   if (analysis) for (const k of ['school', 'clinic', 'police', 'fire'] as const) {
+    // Only the catchment this home lies in (PR #38 review): an overload across town is not this home's problem.
+    const l = analysis.serviceLoad[k], g = l && l.share < 1 ? loadAt(l, analysis.coverage[k], n, idx) : undefined;
+    if (g && g.share < 1) reasons.push(`${SERVICES[k].label}超负荷：覆盖约 ${g.residents} 人，容量 ${g.capacity} 人，服务被摊薄，再建一座${SERVICES[k].label}`);
+   }
    if (coverage.park < .15) reasons.push('附近缺少公园');
    if (pollution > .35) reasons.push('污染偏高，居民不愿久留');
    if (noise > .4) reasons.push('噪音偏高');
-   if (commute !== null && !isFinite(commute)) reasons.push('通勤不到岗位');
-   else if (commute !== null && commute > 25) reasons.push(`通勤偏长（约 ${Math.round(commute)} 分钟）`);
+   if (job?.gap === 'noRoad') reasons.push(`不临路：${job.jobless} 名劳动力无法通勤上班`);
+   else if (job?.gap === 'noRoute') reasons.push(`道路不连通：${job.jobless} 名劳动力到不了任何岗位，把道路接到商业 / 工业区`);
+   else if (job?.gap === 'noJob') reasons.push(`岗位不足：${job.jobless} 名劳动力待业，可达岗位已满，可增建商业 / 工业区`);
+   else if (commute !== null && !isFinite(commute)) reasons.push('通勤不到岗位');
+   if (commute !== null && isFinite(commute) && commute > 25) reasons.push(`通勤偏长（约 ${Math.round(commute)} 分钟）`);
    if (sim.taxes.r > BASE_TAX+3) reasons.push(`住宅税率偏高（${sim.taxes.r}%）`);
    if (occ < .45 && happiness < .45) reasons.push('满意度偏低，入住率难以上升');
   }
@@ -125,6 +140,8 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   label: specs[b.kind].label, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs: Math.round((u.c+u.i)*occ),
   coverage, landValue, pollution, noise, happiness, commute: commute !== null && isFinite(commute) ? commute : (commute === null ? null : Infinity),
   reasons,
+  employment: job ? { workers: job.workers, employed: job.workers-job.jobless, internal: job.internal, jobless: job.jobless, gap: job.gap } : null,
+  filled: analysis && offersJobs(z) ? analysis.traffic.employment.filled.get(b.id) ?? 0 : null,
  };
 }
 
@@ -134,12 +151,17 @@ function meterRow(label: string, v: number): string {
  return `<div class="meter-row"><span>${label}</span><span class="meter${tone}"><i style="width:${Math.round(t*100)}%"></i></span><b>${pct(v)}</b></div>`;
 }
 
+const GAP_TEXT: Record<JobGap, string> = { noRoad: '不临路', noRoute: '无路可达', noJob: '无空缺岗位' };
 export function formatBuildingCard(r: BuildingReport): string {
  const lines: string[] = [];
  lines.push(`<div class="panel-title">${r.label}<small>${r.floors ? `${r.floors} 层${r.zone===6 ? ' · 底层商铺' : ''}` : '地景'}</small></div>`);
  if (r.zone > 0) {
   lines.push(`<div class="stat"><span>入住率</span><b>${pct(r.occ)}</b></div>`);
   lines.push(`<div class="stat"><span>${r.residents && r.jobs ? '居民 / 岗位' : r.residents ? '居民' : '岗位'}</span><b>${r.residents && r.jobs ? `${r.residents} / ${r.jobs}` : r.residents || r.jobs}</b></div>`);
+  // Job supply is not employment: show who actually works (#26).
+  const e = r.employment;
+  if (e && e.workers) lines.push(`<div class="stat"><span>劳动力就业</span><b>${e.employed} / ${e.workers}${e.internal ? `（楼内 ${e.internal}）` : ''}${e.jobless ? ` · 待业 ${e.jobless}` : ''}</b></div>`);
+  if (r.filled !== null && r.jobs) lines.push(`<div class="stat"><span>在岗 / 岗位</span><b>${r.filled} / ${r.jobs}</b></div>`);
   lines.push(`<div class="stat"><span>满意度</span><b>${pct(r.happiness)}</b></div>`);
  }
  const cov = ([['水电', r.coverage.utility], ['治安', r.coverage.police], ['消防', r.coverage.fire], ['教育', r.coverage.school], ['医疗', r.coverage.clinic], ['公园', r.coverage.park]] as const)
@@ -147,7 +169,7 @@ export function formatBuildingCard(r: BuildingReport): string {
  lines.push(`<div class="eyebrow">服务覆盖</div><div class="coverage">${cov}</div>`);
  lines.push(`<div class="stat"><span>地价</span><b>${pct(r.landValue)}</b></div>`);
  lines.push(`<div class="stat"><span>污染 / 噪音</span><b>${pct(r.pollution)} / ${pct(r.noise)}</b></div>`);
- if (r.commute !== null) lines.push(`<div class="stat"><span>通勤</span><b>${isFinite(r.commute) ? `${Math.round(r.commute)} 分钟` : '无路'}</b></div>`);
+ if (r.commute !== null) lines.push(`<div class="stat"><span>通勤</span><b>${isFinite(r.commute) ? `${Math.round(r.commute)} 分钟` : GAP_TEXT[r.employment?.gap ?? 'noRoute']}</b></div>`);
  if (r.reasons.length) lines.push(`<div class="eyebrow">空置或不生长</div><ul class="reasons">${r.reasons.map(s => `<li>${s}</li>`).join('')}</ul>`);
  else if (r.zone > 0) lines.push(`<p class="ok-line">状态尚可：继续改善周边会更好。</p>`);
  return lines.join('');
@@ -193,6 +215,8 @@ export function explainDemand(
  taxes: { r: number; c: number; i: number },
  happiness: number,
  demand: { r: number; c: number; i: number },
+ // Actual employment from the commute model; job supply alone does not mean everyone has a job.
+ emp?: { employed: number; jobless: number },
 ): DemandTip {
  const workers = c.pop * DEMAND.workers, jobs = c.cJobs + c.iJobs;
  const names = { 1: '住宅', 2: '商业', 3: '工业' } as const;
@@ -200,9 +224,11 @@ export function explainDemand(
  const lines: string[] = [];
  if (zone === 1) {
   const gap = jobs - workers;
-  if (gap < -8) lines.push(`缺岗位：居民约 ${Math.round(workers)} 人可就业，岗位约 ${Math.round(jobs)}`);
-  else if (gap > 8) lines.push(`岗位充裕：岗位约 ${Math.round(jobs)}，可就业约 ${Math.round(workers)}，吸引迁入`);
-  else lines.push(`岗位与劳动力大致平衡（约 ${Math.round(jobs)} / ${Math.round(workers)}）`);
+  if (gap < -8) lines.push(`缺岗位：劳动力约 ${Math.round(workers)} 人，岗位供给约 ${Math.round(jobs)}`);
+  else if (gap > 8) lines.push(`岗位充裕：岗位供给约 ${Math.round(jobs)}，劳动力约 ${Math.round(workers)}，吸引迁入`);
+  else lines.push(`岗位供给与劳动力大致平衡（约 ${Math.round(jobs)} / ${Math.round(workers)}）`);
+  if (emp && emp.jobless > 0) lines.push(`实际就业 ${emp.employed} 人，待业 ${emp.jobless} 人（岗位已满、道路不通或不临路）`);
+  else if (emp && emp.employed) lines.push(`实际就业 ${emp.employed} 人，暂无待业`);
   if (happiness < DEMAND.happyPivot - .05) lines.push(`满意度偏低（${Math.round(happiness * 100)}%），压低住宅需求`);
   else if (happiness > DEMAND.happyPivot + .15) lines.push(`满意度较好（${Math.round(happiness * 100)}%），抬高住宅需求`);
   else lines.push(`满意度中等（${Math.round(happiness * 100)}%）`);
@@ -241,8 +267,20 @@ export function safetyLabel(save: { sim: { day: number }; savedAt: number } | un
 
 // Hover preview for a planned facility: existing coverage combined with the new facility's own reach (coverage from several
 // sources is the max of each), and the cells where it adds noticeably (> .08) so the UI repaints only the chunks they fall in.
-export function mergePreview(base: Float32Array | null, fresh: Float32Array) {
- const cov = base ? base.slice() : new Float32Array(fresh.length), gain: number[] = [];
- for (let i = 0; i < fresh.length; i++) { const f = fresh[i]; if (f <= 0) continue; const b = base ? base[i] : 0; if (f > cov[i]) cov[i] = f; if (f > b+.08) gain.push(i); }
- return { cov, gain };
+// Placement preview (#27 review): the same load-scaled coverage the simulation will compute once the facility stands, with
+// its capacity and the residents it adds. gain lists cells that improve noticeably (old facilities' areas too, when the new one
+// relieves an overload); changed lists every cell whose value moves, so the caller repaints exactly those chunks.
+export function servicePreview(city: City, kind: ServiceKind, budget: number, dist: Uint8Array, at: Point, current?: Float32Array | null) {
+ const cur = current ?? effectiveCoverage(city, kind, budget, dist).cov;
+ const { cov, load } = effectiveCoverage(city, kind, budget, dist, [{ x: at.x, y: at.y, w: 2, d: 2 }]);
+ const gain: number[] = [], changed: number[] = [];
+ for (let i = 0; i < cov.length; i++) { const d = cov[i]-cur[i]; if (d > .08) gain.push(i); if (Math.abs(d) > 1e-4) changed.push(i); }
+ return { cov, gain, changed, load };
+}
+
+/** HUD tooltip for 居民 / 岗位供给: keeps job supply apart from actual employment (#26). Workforce, supply and employment
+ * come from one commute analysis so they always add up (employed ≤ supply, employed + jobless = workforce). */
+export function jobsTip(pop: number, e: Pick<Employment, 'workers' | 'jobs' | 'employed' | 'noJob' | 'noRoute' | 'noRoad'> | null | undefined): string {
+ if (!e) return `居民 ${pop} · 岗位供给统计中`;
+ return `居民 ${pop} · 劳动力 ${e.workers} · 岗位供给 ${e.jobs} · 实际就业 ${e.employed} · 待业 ${e.noJob+e.noRoute+e.noRoad}`;
 }

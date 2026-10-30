@@ -116,6 +116,7 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .note{font-size:var(--fs-min);color:var(--muted);line-height:1.6;margin:0}
 .note.spaced{margin-top:var(--sp-2)}
 .note.soft{color:var(--soft);margin-top:10px}
+.slots{list-style:none;margin:var(--sp-2) 0 var(--sp-2);padding:0;display:grid;gap:6px}.slot{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-min);color:var(--muted);line-height:1.45}.slot span{flex:1}.slot .btn-text{flex:none;margin:0}.slot .btn-text:disabled{opacity:.4;cursor:default;background:none}
 
 /* 进度条：里程碑、需求、覆盖率 */
 .meter{position:relative;height:7px;border-radius:var(--r-pill);background:var(--track);box-shadow:inset 0 0 0 1px var(--outline-soft);overflow:hidden}
@@ -141,6 +142,33 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .notices{position:fixed;right:var(--edge);top:var(--top);display:flex;flex-direction:column;align-items:flex-end;gap:var(--sp-2);pointer-events:none;z-index:16}
 .alerts{display:flex;flex-direction:column;gap:6px;align-items:flex-end;pointer-events:auto}
 .alerts[hidden]{display:none}
+/* #28 growth blockers: a compact list under the alerts; each row steps through its spots */
+.blockers{pointer-events:auto;width:300px;max-height:min(52vh,420px);overflow-y:auto;padding:var(--sp-3);border-radius:var(--r-lg);background:var(--paper);border:1.5px solid var(--outline);box-shadow:var(--shadow-1)}
+.blockers[hidden]{display:none}
+.blockers-head{display:flex;align-items:baseline;gap:var(--sp-2);padding-right:28px;position:relative}
+.blockers-head small{font-size:var(--fs-min);color:var(--muted)}
+.blockers-head .close{position:absolute;right:-4px;top:-6px}
+#blocker-list{list-style:none;margin:var(--sp-2) 0 0;padding:0;display:grid;gap:var(--sp-2)}
+#blocker-list li{display:flex;gap:var(--sp-2);align-items:center;justify-content:space-between;padding-top:var(--sp-2);border-top:1px solid var(--line);font-size:var(--fs-min)}
+#blocker-list li.none{color:var(--muted)}
+.blocker-text{display:grid;gap:2px;min-width:0}
+.blocker-text small{color:var(--muted);line-height:1.45}
+.blocker-nav{flex:0 0 auto;align-items:center}
+.blocker-nav span{min-width:42px;text-align:center;font-variant-numeric:tabular-nums;color:var(--muted)}
+.blocker-nav button{min-width:30px;min-height:30px;font-size:var(--fs-body);color:var(--ink)}
+/* #28 monthly trends in the finance drawer, collapsed until opened */
+.trends-box{margin-top:var(--sp-3);padding-top:var(--sp-2);border-top:1px solid var(--line);font-size:var(--fs-min)}
+.trends-box summary{cursor:pointer;color:var(--ink);padding:4px 0}
+.trends{list-style:none;margin:var(--sp-2) 0 0;padding:0;display:grid;gap:var(--sp-2)}
+.trend-head{display:grid;grid-template-columns:1fr auto auto;gap:6px;align-items:baseline}
+.trend-head b{font-weight:500;font-variant-numeric:tabular-nums}
+.trend .delta{font-style:normal;font-variant-numeric:tabular-nums;color:var(--muted);min-width:56px;text-align:right}
+.trend .delta.good{color:var(--ok)}.trend .delta.bad{color:var(--warn-text)}
+.trend small{display:block;color:var(--muted);line-height:1.45}
+.spark{display:block;width:100%;height:26px;overflow:visible}
+.spark polyline{fill:none;stroke:var(--ink);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.spark polyline.dashed{stroke:var(--muted);stroke-dasharray:3 3}
+#building-card .reasons.ok{color:var(--muted)}
 
 /* ===== 右侧：城市概况与抽屉 ===== */
 .info-rail{position:fixed;left:var(--edge);top:var(--top);display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:var(--r-lg);z-index:15}
@@ -307,6 +335,16 @@ dialog p{color:var(--muted)}
   .hud .date,.hud .clock{display:none}
   #guide{width:220px}
 }
+/* 矮窗口（如 960×600 的最小桌面窗口）：侧栏收紧，整条留在底栏上方、不伸出窗口（#11 浏览器回归发现） */
+@media(max-height:720px) and (min-width:761px){
+  .info-btn{padding:4px 4px 3px;gap:1px}
+  .info-rail .info-icon{width:28px;height:22px;margin-bottom:1px}
+  .info-rail .info-icon svg{width:16px;height:16px}
+  .layer-btn{padding:2px 4px}
+  .layer-btn .info-icon{width:24px;height:19px}
+  .layer-btn .info-icon svg{width:14px;height:14px}
+  .rail-sep{margin:3px 6px}
+}
 @media(max-width:760px){
   :root{--edge:10px;--top:78px}
   .topbar{top:12px}
@@ -336,12 +374,14 @@ dialog p{color:var(--muted)}
   .tool-group{gap:2px}
   .tool:last-child{margin-left:2px}
   #toast{max-width:60vw}
-  #guide{top:auto;bottom:210px;right:var(--edge);width:auto;padding:calc(var(--sp-3) + 10px) 14px var(--sp-3)}
+  /* 窄屏的底栏上方会弹出密度 / 公共设施选项，引导卡放在顶部侧栏右边，避免被选项面板盖住（#11 浏览器回归发现） */
+  #guide{top:var(--top);bottom:auto;left:calc(var(--edge) + 60px);right:var(--edge);width:auto;padding:calc(var(--sp-3) + 10px) 14px var(--sp-3)}
   #banner{top:70px;padding:24px 22px 14px}
   #debug-panel{bottom:146px;width:calc(100vw - 20px)}
   #building-card{right:var(--edge);width:auto;top:auto;bottom:210px;max-height:36vh}
   #cost-tag{max-width:70vw;white-space:normal}
   .alerts{max-width:50vw}
+  .blockers{width:calc(100vw - 20px);max-height:40vh}
 }
 @media(prefers-reduced-motion:reduce){
   .guide-pulse{animation:none;outline:2px solid var(--gold)}

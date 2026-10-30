@@ -11,14 +11,21 @@
     "tauri": "tauri",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
+    "desktop:check": "npm run build && tsx scripts/desktop-check.ts",
+    "desktop:verify": "npm test && npm run desktop:check",
+    "balance": "tsx scripts/balance.ts",
+    "test:e2e": "npm run build && playwright test",
+    "check": "npm test && npm run test:e2e",
     "perf": "tsx scripts/perf.ts"
   },
   "dependencies": {
     "pixi.js": "^8.14.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.48.0",
     "@tauri-apps/cli": "^2.12.4",
     "@types/node": "^24.0.0",
+    "fake-indexeddb": "^6.2.6",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",
     "vite": "^7.2.0"

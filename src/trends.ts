@@ -1,0 +1,56 @@
+// Monthly trends (#28): the last 12 month-end points kept in SimState.history, as compact rows for the finance drawer.
+// Pure (no DOM), so the numbers shown are tested against what the simulation recorded.
+import { monthOf, dateLabel } from './seasons';
+import type { MonthPoint, SimState } from './sim';
+export type TrendLine = { label: string; values: number[]; dashed?: boolean };
+export type TrendRow = { key: string; title: string; latest: string; delta: string; trend: 'up' | 'down' | 'flat'; good: boolean | null; lines: TrendLine[]; note?: string };
+const sign = (v: number, f: (v: number) => string) => v > 0 ? `+${f(v)}` : v < 0 ? `−${f(-v)}` : '±0';
+const int = (v: number) => Math.round(v).toLocaleString('zh-CN'), yuan = (v: number) => `¥${int(v)}`;
+const pct = (v: number) => `${Math.round(v*100)}%`, pts = (v: number) => `${Math.round(v*100)} 点`, min = (v: number) => `${v.toFixed(1)} 分`;
+// Month a point closes ("3 月"): the point is recorded on the first day after the month ends.
+export const monthLabel = (p: Pick<MonthPoint, 'day'>) => `${monthOf(p.day-1)+1} 月`;
+// higherIsGood: null when neither direction is better by itself.
+function row(key: string, title: string, h: MonthPoint[], get: (p: MonthPoint) => number, show: (v: number) => string, step: (v: number) => string, higherIsGood: boolean | null, lines?: TrendLine[], note?: string): TrendRow {
+ const v = h.map(get), last = v[v.length-1], first = v[0], d = v.length > 1 ? last-first : 0;
+ const eps = Math.abs(first)*.01+1e-9, trend = Math.abs(d) <= eps ? 'flat' : d > 0 ? 'up' : 'down';
+ return { key, title, latest: show(last), delta: v.length > 1 ? sign(d, step) : '—', trend, good: trend === 'flat' || higherIsGood === null ? null : (trend === 'up') === higherIsGood, lines: lines ?? [{ label: title, values: v }], note };
+}
+/** Rows for the trend panel; empty when nothing is recorded yet. Deltas compare the newest point with the oldest shown. */
+export function trendRows(history: MonthPoint[]): TrendRow[] {
+ const h = history;
+ if (!h.length) return [];
+ const last = h[h.length-1];
+ return [
+  row('pop', '人口', h, p => p.pop, int, int, true),
+  row('employed', '实际就业', h, p => p.employed, int, int, true,
+   [{ label: '岗位供给', values: h.map(p => p.jobs), dashed: true }, { label: '实际就业', values: h.map(p => p.employed) }],
+   `岗位供给 ${int(last.jobs)} · 待业 ${int(last.jobless)}${last.stranded ? `（其中 ${int(last.stranded)} 人到不了岗位）` : ''}`),
+  row('net', '月结余', h, p => p.income-p.upkeep, yuan, yuan, true,
+   [{ label: '收入', values: h.map(p => p.income) }, { label: '支出', values: h.map(p => p.upkeep), dashed: true }],
+   `收入 ${yuan(last.income)} · 支出 ${yuan(last.upkeep)} · 资金 ${yuan(last.money)}`),
+  row('happiness', '满意度', h, p => p.happiness, pct, pts, true),
+  row('commute', '平均通勤', h, p => p.commute, min, min, false),
+ ];
+}
+/** What the panel says about how much history there is (an old save's months before loading were never recorded). */
+export function historyNote(s: Pick<SimState, 'history' | 'historyFrom' | 'day'>): string {
+ const h = s.history;
+ if (!h.length) return s.historyFrom > 0 ? `旧存档：此前的月份没有记录，从 ${dateLabel(s.historyFrom)} 起开始记录，本月结束后显示第一个点` : '第一个月结束后开始记录';
+ const span = `${monthLabel(h[0])}至${monthLabel(h[h.length-1])}，共 ${h.length} 个月`;
+ return s.historyFrom > 0 && h[0].day-s.historyFrom < 30 ? `${span}（旧存档，从 ${dateLabel(s.historyFrom)} 起记录）` : span;
+}
+/** SVG polyline points for values on a w×h box; all lines of a row share one scale (lo..hi). */
+export function sparkPoints(values: number[], w: number, h: number, lo = Math.min(...values), hi = Math.max(...values)) {
+ const span = hi-lo || 1, dx = values.length > 1 ? w/(values.length-1) : 0;
+ return values.map((v, i) => `${(values.length > 1 ? i*dx : w/2).toFixed(1)},${(h-1-(v-lo)/span*(h-2)).toFixed(1)}`).join(' ');
+}
+export function formatTrends(s: Pick<SimState, 'history' | 'historyFrom' | 'day'>): string {
+ const rows = trendRows(s.history), W = 96, H = 26;
+ const body = rows.map(r => {
+  const all = r.lines.flatMap(l => l.values), lo = Math.min(...all), hi = Math.max(...all);
+  const svg = `<svg class="spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">${r.lines.map(l => `<polyline points="${sparkPoints(l.values, W, H, lo, hi)}"${l.dashed ? ' class="dashed"' : ''}/>`).join('')}</svg>`;
+  const tone = r.good === null ? '' : r.good ? ' good' : ' bad';
+  return `<li class="trend" data-trend="${r.key}"><div class="trend-head"><span>${r.title}</span><b>${r.latest}</b><em class="delta${tone}" title="与 ${monthLabel(s.history[0])} 相比">${r.delta}</em></div>${svg}${r.note ? `<small>${r.note}</small>` : ''}</li>`;
+ }).join('');
+ return `<p class="note soft" id="trend-note">${historyNote(s)}</p>${rows.length ? `<ul class="trends">${body}</ul>` : ''}`;
+}
