@@ -190,3 +190,15 @@ test('saving during fast play stores the worker’s consistent state, not edits 
  assert.equal(c.roads[2*n+2], 0, 'the road sent after the save request is not in it');
  assert.ok(host.sim.day > at.day);
 });
+
+test('edits save shortly after editing pauses, once for a burst, without waiting for a month end', async () => {
+ const idb = new IDBFactory(), s = new SaveStore(() => idb);
+ let day = 3, dumps = 0;
+ const m = new SaveManager(s, async () => { dumps++; return { gen: 1, city: 'a', game: game(day) }; }, () => 1);
+ for (let i = 0; i < 5; i++) { m.saveSoon(20); await new Promise(r => setTimeout(r, 5)); }
+ day = 4;
+ assert.equal(dumps, 0, 'nothing saved while edits keep coming');
+ await new Promise(r => setTimeout(r, 60));
+ assert.equal(dumps, 1, 'one save for the whole burst');
+ assert.equal((await s.getCity('a'))!.sim.day, 4, 'the state after the last edit was written');
+});
