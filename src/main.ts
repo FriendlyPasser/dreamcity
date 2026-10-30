@@ -1,5 +1,3 @@
-// 桌面版 CSP 禁止 new Function / eval，必须在任何 Pixi 渲染器初始化前加载兼容模块（#44）。
-import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { City, createDemo, createEmpty, iso, uniso, zoomAt, seeded, roadShape, SERVICE_KINDS, CHUNK, MAP_SIZE, specs, ZONE_OF, isService, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
@@ -111,6 +109,10 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
  <dialog id="welcome"><h2>欢迎来到梦城</h2><p>一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。</p><div class="choices"><button id="start-guided" class="btn primary">从一片空地开始 <small>带新手引导</small></button><button id="start-demo" class="btn">先逛逛银杏街区 <small>已经建好的示例</small></button></div></dialog>`;
 const sound=new Sound();
 const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
+// 桌面版 CSP 禁止 new Function / eval：那时 Pixi 需要 pixi.js/unsafe-eval 兼容模块，且必须在渲染器初始化前加载（#44）。
+// 只在 eval 真被禁止时加载：兼容路径渲染慢数倍（密集城在 CI 里从 40 秒拖到超时），能用 eval 的浏览器保留 Pixi 生成的代码。
+const evalAllowed=(()=>{try{return new Function('return true')()===true;}catch{return false;}})();
+if(!evalAllowed)await import('pixi.js/unsafe-eval');
 // ?e2e (browser regression runs, e2e/fixtures.ts): no canvas MSAA. CI renders WebGL in software, where antialiasing every frame
 // is the main cost and makes each page step take seconds; the tests check state, not pixels.
 const app=new Application();await app.init({resizeTo:window,backgroundAlpha:0,antialias:!new URLSearchParams(location.search).has('e2e'),resolution:Math.min(devicePixelRatio,2),autoDensity:true});
