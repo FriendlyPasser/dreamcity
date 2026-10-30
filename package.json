@@ -11,6 +11,8 @@
     "tauri": "tauri",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
+    "desktop:check": "npm run build && tsx scripts/desktop-check.ts",
+    "desktop:verify": "npm test && npm run desktop:check",
     "balance": "tsx scripts/balance.ts",
     "test:e2e": "npm run build && playwright test",
     "check": "npm test && npm run test:e2e"
