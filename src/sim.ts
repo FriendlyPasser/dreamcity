@@ -1,13 +1,16 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
-import { computeTraffic, roadAccess, type Traffic } from './traffic';
+import { computeTraffic, roadAccess, type Traffic, type HomeJobs } from './traffic';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
-import { City, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isService, type Building, type Kind, type Zone, type ServiceKind } from './core';
+import { City, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isService, uses, WORKER_SHARE, type Building, type Kind, type Zone, type ServiceKind } from './core';
 export type Demand = { r: number; c: number; i: number };
 export type Taxes = { r: number; c: number; i: number };
 export type Ledger = { tax: number; roads: number; services: number; trees: number };
 export type SimState = {
  day: number; money: number; rng: number; demand: Demand; pop: number; jobs: number; lastIncome: number; lastUpkeep: number;
  taxes: Taxes; budget: number; happiness: number; ledger: Ledger; commute: number;
+ // employed / jobless: workers with and without a job (no road, no route or too few jobs), from the day's commute analysis
+ // (like commute, measured before the day's growth). jobs above is job supply from the census.
+ employed: number; jobless: number;
  // milestone: index into MILESTONES; tutorial: current tutorial step, -1 when off.
  milestone: number; tutorial: number;
 };
@@ -34,22 +37,14 @@ export function utilitySupply(city: City, budget = 1) {
 }
 export const newState = (seed = 1): SimState => ({
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
- taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0 }, commute: 0, milestone: 0, tutorial: -1,
+ taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, tutorial: -1,
 });
 // Older saves predate taxes, budget and the ledger (M2) and milestones (M4); they keep the milestones their population already earned.
 export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), ...s, taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger } });
 export function rand(s: SimState) { s.rng = Math.imul(1664525, s.rng)+1013904223|0; return (s.rng>>>0)/4294967296; }
 const clamp = (v: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
 const occ = (b: Building) => b.occ ?? 1;
-// Capacity by use: r residents, c shop jobs, i workshop jobs. Residents per tile and floor: low 3, medium 4, high 5.
-// Mixed-use keeps its ground floor for shops and houses people on the floors above.
-export function uses(b: Pick<Building,'w'|'d'|'floors'|'kind'>) {
- const area = b.w*b.d, z = ZONE_OF[b.kind], u = { r: 0, c: 0, i: 0 };
- if (z===1) u.r = area*b.floors*4; else if (z===4) u.r = area*b.floors*3; else if (z===5) u.r = area*b.floors*5;
- else if (z===6) { u.r = area*Math.max(0, b.floors-1)*4; u.c = area*3; }
- else if (z===2) u.c = area*b.floors*3; else if (z===3) u.i = area*(b.floors+1)*5;
- return u;
-}
+export { uses };
 export function capacity(b: Pick<Building,'w'|'d'|'floors'|'kind'>) { const u = uses(b); return u.r+u.c+u.i; }
 export function census(city: City) {
  let pop = 0, cJobs = 0, iJobs = 0, trees = 0, roads = 0;
@@ -66,7 +61,7 @@ export function census(city: City) {
 // workers / shoppers / industry: share of residents who hold a job, shop, or staff industry; base: demand with nothing built;
 // gap weights scale a supply/need gap; happiness pivots at happyPivot; each tax point above BASE_TAX costs taxWeight.
 export const DEMAND = {
- workers: .55, shoppers: .18, industry: .5, base: { r: .35, c: .15, i: .25 },
+ workers: WORKER_SHARE, shoppers: .18, industry: .5, base: { r: .35, c: .15, i: .25 },
  jobGap: .8, shopGap: .9, industryGap: .9, happyPivot: .45, happy: .6, tax: .035, floor: { r: 40, c: 30, i: 30 },
 } as const;
 export function computeDemand(c: { pop: number; cJobs: number; iJobs: number }, taxes: Taxes = { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, happiness = .5): Demand {
@@ -154,17 +149,24 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> = newStat
   const h = .32+safety*.2+care*.2+c.park[i]*.1+lv[i]*.15-pollution[i]*.45-noise[i]*.15-(s.taxes.r-BASE_TAX)*.025;
   happy[i] = clamp(h*(.4+.6*c.utility[i]), 0, 1);
  }
- // Long or impossible commutes sour a home's mood.
+ // Long commutes and joblessness sour a home's mood, in proportion to the workers they affect.
  const traffic = computeTraffic(city, roadAccess(city, ROAD_REACH), b => uses(b).r*occ(b)), anyJobs = [...city.buildings.values()].some(b => offersJobs(ZONE_OF[b.kind]));
  for (const b of city.buildings.values()) {
   if (!housesPeople(ZONE_OF[b.kind])) continue;
-  const m = traffic.commute.get(b.id) ?? Infinity, pen = commutePenalty(m, anyJobs);
+  const pen = homePenalty(traffic.employment.homes.get(b.id), anyJobs);
   if (pen) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) happy[y*n+x] = clamp(happy[y*n+x]-pen, 0, 1);
  }
  return { traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness: happy };
 }
 // Up to 20 minutes is fine; beyond that every minute costs a little mood. No reachable job at all costs more.
 export const commutePenalty = (minutes: number, anyJobs: boolean) => !isFinite(minutes) ? (anyJobs ? .15 : 0) : clamp((minutes-20)*.012, 0, .3);
+// A home's mood penalty mixes its employed workers' commute with the jobless share (#26): a building where a quarter of the
+// workers find no job carries a quarter of the jobless penalty. Homes without workers yet are treated as jobless, as before.
+export function homePenalty(h: HomeJobs | undefined, anyJobs: boolean) {
+ if (!h || !h.workers) return commutePenalty(Infinity, anyJobs);
+ const employed = (h.workers-h.jobless)/h.workers;
+ return (employed ? employed*commutePenalty(h.minutes, anyJobs) : 0)+(1-employed)*commutePenalty(Infinity, anyJobs);
+}
 // Slim lots stay low so streets keep a human scale; high-density lots may go about twice as tall.
 export const maxFloors = (b: Pick<Building,'w'|'d'|'kind'>) => { const z = ZONE_OF[b.kind], a = b.w*b.d, tall = z===5;
  return Math.min(MAX_FLOORS[z], a===1 ? (tall ? 4 : 3) : a===2 ? (tall ? 6 : 4) : (tall ? 10 : 5)); };
@@ -235,6 +237,7 @@ export function step(city: City, s: SimState): StepResult {
  for (const b of city.buildings.values()) if (housesPeople(ZONE_OF[b.kind])) { const w = uses(b).r*occ(b); weight += w; mood += w*a.happiness[b.y*n+b.x]; }
  s.happiness = weight ? mood/weight : .5;
  s.commute = a.traffic.avgCommute;
+ { const e = a.traffic.employment; s.employed = e.employed; s.jobless = e.noJob+e.noRoute+e.noRoad; }
  s.demand = computeDemand(c, s.taxes, s.happiness); s.pop = c.pop; s.jobs = c.cJobs+c.iJobs;
  res.milestones = advanceMilestone(s);
  s.day++;

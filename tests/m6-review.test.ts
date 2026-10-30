@@ -40,7 +40,7 @@ test('demand tooltip reads the same constants as computeDemand and points the sa
  const dShort = computeDemand(short, tax, .5), dRich = computeDemand(rich, tax, .5);
  assert.ok(dRich.r > dShort.r);
  const tShort = explainDemand(1, short, tax, .5, dShort).lines.join('|'), tRich = explainDemand(1, rich, tax, .5, dRich).lines.join('|');
- assert.match(tShort, new RegExp(`缺岗位：居民约 ${Math.round(1000*DEMAND.workers)} 人`));
+ assert.match(tShort, new RegExp(`缺岗位：劳动力约 ${Math.round(1000*DEMAND.workers)} 人`));
  assert.match(tRich, /岗位充裕/);
  const high = { r: 15, c: 9, i: 9 };
  assert.ok(computeDemand(short, high, .5).r < dShort.r);
