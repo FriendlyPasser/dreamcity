@@ -1,0 +1,540 @@
+#!/usr/bin/env node
+/**
+ * Verification harness for Dreamcity (verification-only scaffolding).
+ * Keeps one Vite instance + one Chromium (CDP) session under a disposable run dir.
+ *
+ * Usage (from repo root, or anywhere with DREAMCITY_ROOT set):
+ *   control-dreamcity launch [--mode preview|dev] [--port 5179]
+ *   control-dreamcity doctor
+ *   control-dreamcity cleanup
+ *   control-dreamcity browser open [--welcome] [--query "?debug"]
+ *   control-dreamcity browser click --selector '#btn-settings'
+ *   control-dreamcity browser tool --name road
+ *   control-dreamcity browser look --x 106 --y 121 [--zoom 1.2]
+ *   control-dreamcity browser drag --from 106,126 --to 106,115
+ *   control-dreamcity browser click-tile --x 100 --y 125
+ *   control-dreamcity browser settled
+ *   control-dreamcity browser new-city
+ *   control-dreamcity browser press --key Control+z
+ *   control-dreamcity browser fill --selector '#new-name' --value '晨光镇'
+ *   control-dreamcity browser state
+ *   control-dreamcity browser tile --x 106 --y 118
+ *   control-dreamcity browser eval --expr 'd => d.sim.pop'
+ *   control-dreamcity browser screenshot --path artifacts/foo.png
+ *   control-dreamcity browser snapshot --path artifacts/foo.txt
+ *   control-dreamcity browser wait --fn '() => window.dreamcity.sim.pop > 0' [--timeout 60000]
+ */
+import { spawn, execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync, rmSync, openSync, closeSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const SKILL_DIR = resolve(__dirname, '..');
+const REPO_ROOT = resolve(process.env.DREAMCITY_ROOT || join(SKILL_DIR, '../../..'));
+const RUN_DIR = process.env.DREAMCITY_VERIFY_RUN || join('/tmp', `dreamcity-verify-${process.env.USER || 'box'}`);
+const STATE_PATH = join(RUN_DIR, 'run.json');
+const DEFAULT_PORT = Number(process.env.DREAMCITY_VERIFY_PORT || 5179);
+const DEFAULT_CDP = Number(process.env.DREAMCITY_VERIFY_CDP || 9229);
+const ARTIFACTS = process.env.DREAMCITY_VERIFY_ARTIFACTS || join(SKILL_DIR, 'artifacts');
+
+function die(msg, code = 1) {
+  console.error(msg);
+  process.exit(code);
+}
+
+function loadState() {
+  if (!existsSync(STATE_PATH)) die(`no run state at ${STATE_PATH}; run launch first`);
+  return JSON.parse(readFileSync(STATE_PATH, 'utf8'));
+}
+
+function saveState(s) {
+  mkdirSync(RUN_DIR, { recursive: true });
+  writeFileSync(STATE_PATH, JSON.stringify(s, null, 2));
+}
+
+function alive(pid) {
+  if (!pid) return false;
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+async function portFree(port) {
+  return new Promise(res => {
+    const srv = createServer();
+    srv.once('error', () => res(false));
+    srv.once('listening', () => srv.close(() => res(true)));
+    srv.listen(port, '127.0.0.1');
+  });
+}
+
+async function waitHttp(url, timeoutMs = 60_000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(2000) });
+      if (r.ok || r.status === 304) return true;
+    } catch { /* retry */ }
+    await sleep(250);
+  }
+  return false;
+}
+
+function parseArgs(argv) {
+  const out = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const key = a.slice(2);
+      const next = argv[i + 1];
+      if (!next || next.startsWith('--')) out[key] = true;
+      else { out[key] = next; i++; }
+    } else out._.push(a);
+  }
+  return out;
+}
+
+async function cmdLaunch(args) {
+  mkdirSync(RUN_DIR, { recursive: true });
+  mkdirSync(ARTIFACTS, { recursive: true });
+  if (existsSync(STATE_PATH)) {
+    const old = JSON.parse(readFileSync(STATE_PATH, 'utf8'));
+    if (alive(old.vitePid) || alive(old.browserPid)) {
+      die(`instance already running (vite=${old.vitePid} browser=${old.browserPid}). cleanup first.`);
+    }
+  }
+  const port = Number(args.port || DEFAULT_PORT);
+  const mode = args.mode === 'dev' ? 'dev' : 'preview';
+  const cdpPort = Number(args.cdp || DEFAULT_CDP);
+  if (!(await portFree(port))) die(`port ${port} is busy; pick another with --port`);
+  if (!(await portFree(cdpPort))) die(`CDP port ${cdpPort} is busy; pick another with --cdp`);
+
+  if (mode === 'preview') {
+    console.log('building production bundle…');
+    execFileSync('npm', ['run', 'build'], { cwd: REPO_ROOT, stdio: 'inherit' });
+  }
+
+  const logPath = join(RUN_DIR, 'vite.log');
+  const logFd = openSync(logPath, 'w');
+  const cmd = mode === 'dev'
+    ? ['npx', 'vite', '--host', '127.0.0.1', '--port', String(port), '--strictPort']
+    : ['npx', 'vite', 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'];
+  const child = spawn(cmd[0], cmd.slice(1), {
+    cwd: REPO_ROOT,
+    detached: true,
+    stdio: ['ignore', logFd, logFd],
+    env: { ...process.env },
+  });
+  closeSync(logFd);
+  child.unref();
+  const url = `http://127.0.0.1:${port}/`;
+  const ok = await waitHttp(url, 90_000);
+  if (!ok) {
+    try { process.kill(-child.pid, 'SIGTERM'); } catch {}
+    die(`Vite did not become ready at ${url}; see ${logPath}`);
+  }
+  const rev = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: REPO_ROOT }).toString().trim();
+  const state = {
+    vitePid: child.pid,
+    port,
+    cdpPort,
+    url,
+    mode,
+    repo: REPO_ROOT,
+    rev,
+    logPath,
+    artifacts: ARTIFACTS,
+    startedAt: new Date().toISOString(),
+  };
+  saveState(state);
+  console.log(JSON.stringify({ ok: true, ...state }, null, 2));
+}
+
+async function cmdDoctor() {
+  const s = loadState();
+  const report = {
+    url: s.url,
+    mode: s.mode,
+    rev: s.rev,
+    viteAlive: alive(s.vitePid),
+    browserAlive: alive(s.browserPid),
+    port: s.port,
+    cdpPort: s.cdpPort,
+    artifacts: s.artifacts,
+    http: null,
+    dreamcity: null,
+  };
+  try {
+    const r = await fetch(s.url, { signal: AbortSignal.timeout(3000) });
+    report.http = r.status;
+  } catch (e) {
+    report.http = String(e.message || e);
+  }
+  if (s.browserPid && alive(s.browserPid)) {
+    try {
+      const { chromium } = await import(join(REPO_ROOT, 'node_modules/playwright/index.mjs'));
+      const browser = await chromium.connectOverCDP(`http://127.0.0.1:${s.cdpPort}`);
+      const page = browser.contexts()[0]?.pages()[0];
+      if (page) {
+        report.dreamcity = await page.evaluate(() => {
+          const d = window.dreamcity;
+          if (!d) return { ready: false };
+          return {
+            ready: d.worker?.snapshots > 0,
+            snapshots: d.worker?.snapshots ?? 0,
+            buildings: d.buildings,
+            pop: d.sim?.pop,
+            day: d.sim?.day,
+            money: d.sim?.money,
+            cityName: d.sim?.cityName,
+            tool: d.tool,
+            inFlight: d.worker?.inFlight,
+          };
+        });
+      }
+      try { browser._connection?.close?.(); } catch {}
+    } catch (e) {
+      report.dreamcity = { error: String(e.message || e) };
+    }
+  }
+  const healthy = report.viteAlive && report.http === 200 && (!s.browserPid || report.dreamcity?.ready);
+  console.log(JSON.stringify({ healthy, ...report }, null, 2));
+  if (!healthy) process.exit(2);
+}
+
+function killTree(pid) {
+  if (!pid || !alive(pid)) return;
+  try { process.kill(-pid, 'SIGTERM'); } catch {
+    try { process.kill(pid, 'SIGTERM'); } catch {}
+  }
+}
+
+async function cmdCleanup() {
+  if (!existsSync(STATE_PATH)) {
+    console.log(JSON.stringify({ ok: true, note: 'nothing to clean' }));
+    return;
+  }
+  const s = JSON.parse(readFileSync(STATE_PATH, 'utf8'));
+  killTree(s.browserPid);
+  killTree(s.vitePid);
+  await sleep(400);
+  if (alive(s.browserPid)) try { process.kill(s.browserPid, 'SIGKILL'); } catch {}
+  if (alive(s.vitePid)) try { process.kill(s.vitePid, 'SIGKILL'); } catch {}
+  // Remove run state only — never evidence under artifacts/
+  try { unlinkSync(STATE_PATH); } catch {}
+  try { unlinkSync(join(RUN_DIR, 'vite.log')); } catch {}
+  console.log(JSON.stringify({
+    ok: true,
+    killed: { vitePid: s.vitePid, browserPid: s.browserPid },
+    evidenceKeptAt: s.artifacts || ARTIFACTS,
+  }, null, 2));
+}
+
+async function getPage() {
+  const s = loadState();
+  if (!s.browserPid || !alive(s.browserPid)) die('no browser session; run: control-dreamcity browser open');
+  const { chromium } = await import(join(REPO_ROOT, 'node_modules/playwright/index.mjs'));
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${s.cdpPort}`);
+  const ctx = browser.contexts()[0];
+  const page = ctx?.pages()[0];
+  if (!page) die('CDP connected but no page; reopen with browser open');
+  return { browser, page, state: s };
+}
+
+async function cmdBrowserOpen(args) {
+  const s = loadState();
+  if (s.browserPid && alive(s.browserPid)) die(`browser already open (pid ${s.browserPid}); cleanup or reuse`);
+  if (!(await portFree(s.cdpPort))) die(`CDP port ${s.cdpPort} busy`);
+
+  const { chromium } = await import(join(REPO_ROOT, 'node_modules/playwright/index.mjs'));
+  // Spawn Chromium with remote debugging; each CLI command reconnects over CDP.
+  const exe = chromium.executablePath();
+  const userData = join(RUN_DIR, 'chrome-profile');
+  rmSync(userData, { recursive: true, force: true });
+  mkdirSync(userData, { recursive: true });
+  const chromeLog = join(RUN_DIR, 'chrome.log');
+  const clogFd = openSync(chromeLog, 'w');
+  const chrome = spawn(exe, [
+    `--remote-debugging-port=${s.cdpPort}`,
+    '--remote-debugging-address=127.0.0.1',
+    `--user-data-dir=${userData}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-background-networking',
+    '--use-gl=swiftshader',
+    '--enable-unsafe-swiftshader',
+    '--ignore-gpu-blocklist',
+    '--window-size=1440,900',
+    'about:blank',
+  ], { detached: true, stdio: ['ignore', clogFd, clogFd] });
+  closeSync(clogFd);
+  chrome.unref();
+
+  // Wait for CDP
+  let ready = false;
+  for (let i = 0; i < 80; i++) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${s.cdpPort}/json/version`, { signal: AbortSignal.timeout(500) });
+      if (r.ok) { ready = true; break; }
+    } catch {}
+    await sleep(150);
+  }
+  if (!ready) {
+    killTree(chrome.pid);
+    die(`Chromium CDP not ready; see ${chromeLog}`);
+  }
+
+  const pw = await chromium.connectOverCDP(`http://127.0.0.1:${s.cdpPort}`);
+  let context = pw.contexts()[0];
+  if (!context) context = await pw.newContext({ viewport: { width: 1440, height: 900 } });
+  // Fresh origin storage for isolation
+  await context.clearCookies();
+  const page = context.pages()[0] || await context.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  if (!args.welcome) {
+    await page.addInitScript(() => localStorage.setItem('dreamcity.welcomed', '1'));
+  }
+  // Clear IndexedDB on this origin before first paint when not reusing
+  const q = typeof args.query === 'string' ? args.query : '';
+  const path = q ? (q.startsWith('?') ? q : `?${q}`) : '?e2e';
+  const target = s.url.replace(/\/?$/, '/') + (path.startsWith('?') ? path.slice(1) ? path : '' : path);
+  // Build URL correctly
+  const u = new URL(s.url);
+  const qs = new URLSearchParams();
+  qs.set('e2e', '');
+  if (typeof args.query === 'string') {
+    const extra = args.query.replace(/^\?/, '');
+    for (const part of extra.split('&')) {
+      if (!part) continue;
+      const [k, v] = part.split('=');
+      qs.set(k, v ?? '');
+    }
+  }
+  // dreamcity treats presence of e2e; empty value is fine as ?e2e
+  let href = `${u.origin}/?e2e`;
+  if (typeof args.query === 'string' && args.query) {
+    const extra = args.query.replace(/^\?/, '');
+    if (extra) href += `&${extra}`;
+  }
+
+  // Wipe IDB before load via init
+  await page.addInitScript(() => {
+    indexedDB.deleteDatabase('dreamcity');
+  });
+
+  await page.goto(href, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await page.waitForFunction(() => window.dreamcity?.worker?.snapshots > 0, null, { timeout: 90_000 });
+
+  s.browserPid = chrome.pid;
+  s.pageUrl = page.url();
+  saveState(s);
+
+  const snap = await page.evaluate(() => ({
+    snapshots: window.dreamcity.worker.snapshots,
+    buildings: window.dreamcity.buildings,
+    pop: window.dreamcity.sim.pop,
+    cityName: window.dreamcity.sim.cityName,
+  }));
+  // Drop the CDP socket only. browser.close() would terminate Chromium.
+  try { pw._connection?.close?.(); } catch {}
+  console.log(JSON.stringify({ ok: true, browserPid: chrome.pid, href, ...snap }, null, 2));
+}
+
+async function withPage(fn) {
+  const { browser, page, state } = await getPage();
+  try {
+    return await fn(page, state);
+  } finally {
+    // Drop CDP only — never browser.close() or Chromium dies between commands.
+    try { browser._connection?.close?.(); } catch {}
+  }
+}
+
+async function cmdBrowser(args) {
+  const sub = args._[0];
+  if (!sub) die('browser needs a subcommand');
+  if (sub === 'open') return cmdBrowserOpen(args);
+
+  const result = await withPage(async (page, state) => {
+    switch (sub) {
+      case 'click': {
+        if (!args.selector) die('--selector required');
+        await page.click(args.selector);
+        return { ok: true, clicked: args.selector };
+      }
+      case 'tool': {
+        if (!args.name) die('--name required (select|road|zoneR|zoneC|zoneI|service|transit|tree|erase)');
+        await page.click(`[data-tool="${args.name}"]`);
+        await page.waitForFunction(
+          name => document.querySelector(`[data-tool="${name}"]`)?.getAttribute('aria-pressed') === 'true',
+          args.name,
+        );
+        return { ok: true, tool: args.name };
+      }
+      case 'look': {
+        const x = Number(args.x), y = Number(args.y), zoom = Number(args.zoom ?? 1.2);
+        await page.evaluate(([x, y, z]) => window.dreamcity.look(x, y, z), [x, y, zoom]);
+        return { ok: true, look: { x, y, zoom } };
+      }
+      case 'drag': {
+        if (!args.from || !args.to) die('--from X,Y and --to X,Y required');
+        const [ax, ay] = args.from.split(',').map(Number);
+        const [bx, by] = args.to.split(',').map(Number);
+        const p = await page.evaluate(([x, y]) => window.dreamcity.screenOf(x, y), [ax, ay]);
+        const q = await page.evaluate(([x, y]) => window.dreamcity.screenOf(x, y), [bx, by]);
+        await page.mouse.move(p.x, p.y);
+        await page.mouse.down();
+        await page.mouse.move(q.x, q.y, { steps: 8 });
+        await page.mouse.up();
+        return { ok: true, from: [ax, ay], to: [bx, by] };
+      }
+      case 'click-tile': {
+        const x = Number(args.x), y = Number(args.y);
+        const p = await page.evaluate(([x, y]) => window.dreamcity.screenOf(x, y), [x, y]);
+        await page.mouse.click(p.x, p.y);
+        return { ok: true, tile: [x, y], screen: p };
+      }
+      case 'settled': {
+        await page.waitForFunction(() => window.dreamcity.worker.inFlight === 0, null, { timeout: 60_000 });
+        return { ok: true, inFlight: 0 };
+      }
+      case 'new-city': {
+        if (await page.locator('#drawer-settings').isHidden()) await page.click('#btn-settings');
+        await page.click('#cities');
+        await page.click('#start-guided');
+        await page.waitForFunction(
+          () => window.dreamcity.buildings === 0 && window.dreamcity.sim.pop === 0,
+          null,
+          { timeout: 30_000 },
+        );
+        return { ok: true, buildings: 0, pop: 0 };
+      }
+      case 'press': {
+        if (!args.key) die('--key required');
+        await page.keyboard.press(args.key);
+        return { ok: true, key: args.key };
+      }
+      case 'fill': {
+        if (!args.selector || args.value === undefined) die('--selector and --value required');
+        await page.fill(args.selector, String(args.value));
+        return { ok: true, selector: args.selector, value: args.value };
+      }
+      case 'state': {
+        return await page.evaluate(() => ({
+          buildings: window.dreamcity.buildings,
+          money: window.dreamcity.sim.money,
+          day: window.dreamcity.sim.day,
+          pop: window.dreamcity.sim.pop,
+          cityName: window.dreamcity.sim.cityName,
+          tool: window.dreamcity.tool,
+          inFlight: window.dreamcity.worker.inFlight,
+          snapshots: window.dreamcity.worker.snapshots,
+          speed: document.querySelector('[data-speed][aria-pressed="true"]')?.getAttribute('data-speed') ?? '0',
+        }));
+      }
+      case 'tile': {
+        const x = Number(args.x), y = Number(args.y);
+        return await page.evaluate(([x, y]) => window.dreamcity.tile(x, y), [x, y]);
+      }
+      case 'eval': {
+        if (!args.expr) die('--expr required (function body receiving dreamcity, e.g. "d => d.sim.pop")');
+        return await page.evaluate(`(${args.expr})(window.dreamcity)`);
+      }
+      case 'wait': {
+        if (!args.fn) die('--fn required');
+        const timeout = Number(args.timeout || 60_000);
+        await page.waitForFunction(args.fn, null, { timeout });
+        return { ok: true };
+      }
+      case 'screenshot': {
+        if (!args.path) die('--path required');
+        const out = resolve(args.path.startsWith('/') ? args.path : join(state.artifacts || ARTIFACTS, args.path));
+        mkdirSync(dirname(out), { recursive: true });
+        await page.screenshot({ path: out, fullPage: false });
+        return { ok: true, path: out };
+      }
+      case 'snapshot': {
+        if (!args.path) die('--path required');
+        const out = resolve(args.path.startsWith('/') ? args.path : join(state.artifacts || ARTIFACTS, args.path));
+        mkdirSync(dirname(out), { recursive: true });
+        const text = await page.evaluate(() => {
+          const pick = (sel) => {
+            const el = document.querySelector(sel);
+            if (!el || el.hidden) return null;
+            return (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 200);
+          };
+          const pressed = (sel) => [...document.querySelectorAll(sel)]
+            .filter(e => e.getAttribute('aria-pressed') === 'true')
+            .map(e => e.getAttribute('data-tool') || e.getAttribute('data-speed') || e.getAttribute('data-info') || e.id);
+          return {
+            title: document.title,
+            date: pick('#date'),
+            clock: pick('#clock'),
+            pop: pick('#pop'),
+            money: pick('#money'),
+            toolName: pick('#tool-name'),
+            toast: pick('#toast'),
+            guide: pick('#guide-title'),
+            welcomeOpen: !!document.querySelector('#welcome[open], #welcome:not([hidden])') &&
+              !document.querySelector('#welcome')?.hidden &&
+              document.querySelector('#welcome')?.getAttribute('open') !== null
+                ? true
+                : (() => { const w = document.querySelector('#welcome'); return w && w.open === true; })(),
+            welcomeVisible: (() => {
+              const w = document.querySelector('#welcome');
+              if (!w) return false;
+              if ('open' in w) return w.open;
+              return !w.hidden;
+            })(),
+            toolsPressed: pressed('[data-tool]'),
+            speedPressed: pressed('[data-speed]'),
+            layersPressed: pressed('.layer-btn'),
+            drawers: {
+              settings: !document.querySelector('#drawer-settings')?.hidden,
+              finance: !document.querySelector('#drawer-finance')?.hidden,
+            },
+            dreamcity: window.dreamcity ? {
+              buildings: window.dreamcity.buildings,
+              pop: window.dreamcity.sim.pop,
+              day: window.dreamcity.sim.day,
+              money: window.dreamcity.sim.money,
+              cityName: window.dreamcity.sim.cityName,
+              tool: window.dreamcity.tool,
+            } : null,
+          };
+        });
+        writeFileSync(out, JSON.stringify(text, null, 2));
+        return { ok: true, path: out, snapshot: text };
+      }
+      default:
+        die(`unknown browser subcommand: ${sub}`);
+    }
+  });
+  console.log(typeof result === 'string' ? result : JSON.stringify(result, null, 2));
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const cmd = argv[0];
+  const args = parseArgs(argv.slice(1));
+  if (!cmd || cmd === 'help' || cmd === '--help') {
+    console.log(`control-dreamcity — Dreamcity verification harness
+Commands: launch | doctor | cleanup | browser <sub>
+Repo: ${REPO_ROOT}
+Run state: ${STATE_PATH}
+Evidence: ${ARTIFACTS}`);
+    return;
+  }
+  if (cmd === 'launch') return cmdLaunch(args);
+  if (cmd === 'doctor') return cmdDoctor();
+  if (cmd === 'cleanup') return cmdCleanup();
+  if (cmd === 'browser') return cmdBrowser(args);
+  die(`unknown command: ${cmd}`);
+}
+
+main().then(() => process.exit(0)).catch(e => {
+  console.error(e);
+  process.exit(1);
+});
