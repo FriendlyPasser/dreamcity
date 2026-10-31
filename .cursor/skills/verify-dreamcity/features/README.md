@@ -1,0 +1,46 @@
+# Dreamcity verification map
+
+This directory is the maintained source for verifying the user-facing behavior of Dreamcity (梦城). Read the index before driving the app, then use the matching feature file as the recipe.
+
+## Baseline preconditions
+
+- Launch with `control-dreamcity launch` so the app serves at `http://127.0.0.1:5179/` (preview build by default).
+- Open a disposable browser session with `control-dreamcity browser open` (clears IndexedDB; sets `dreamcity.welcomed` unless `--welcome`).
+- Run `control-dreamcity doctor` and require `healthy: true`, the expected URL, and `dreamcity.ready`.
+- Put `.cursor/skills/verify-dreamcity/bin` on `PATH` (or invoke it by absolute path from the repo root).
+- Never drive an instance that was not started by this verification run.
+- Canvas interactions assume viewport **1440×900** (the harness opens Chromium at that size).
+
+## Driving conventions
+
+- Start every recipe from baseline (`browser open`, then `new-city` when the feature needs an empty map) unless its preconditions say otherwise.
+- Prefer `data-tool`, `data-service`, `data-speed`, and element ids from `src/shell.ts` over coordinates. Use `click-tile` / `drag` only for the isometric canvas.
+- Treat every command as literal. Keep Chinese UI labels when asserting visible text.
+- Restore or abandon mutated cities via `new-city` / cleanup; do not remove proof artifacts during cleanup.
+
+## Proof and skip reporting
+
+- Capture the user action and the resulting state (screenshot + snapshot JSON + `tile` / `state` reads).
+- Mutation proof includes a second read (`tile`, `list`, or re-opened city) after the worker has settled (`browser settled`).
+- Record the feature file name with every artifact directory under `artifacts/`.
+- Report an unreachable path with the attempted command and the unmet precondition (e.g. transit locked before milestone 2).
+- Do not report a skipped entry point as verified through a different path.
+
+## Feature entry contract
+
+Each feature file starts with an H1 title and one paragraph describing the user-visible behavior. It then uses exactly four H2 sections in this order.
+
+1. `Sub-features` lists short IDs with one line for each behavior.
+2. `How to get to it (user POV)` lists every user entry point.
+3. `Driving it with control-dreamcity` starts with `Preconditions:` and uses labeled bullets that pair each user action with an exact command and observable result.
+4. `Gotchas` lists traps that can waste or invalidate a verification run.
+
+Keep implementation details out of the map. Name only user paths, stable handles, required state, commands, and observable proof.
+
+## Features
+
+- [Welcome and new city](./welcome-new-city.md) covers first-visit naming, guided empty start, demo start, and skipping the guide.
+- [Build utility, road, and zones](./build-utility-road-zone.md) covers the core grow loop on a new city.
+- [Save and restore cities](./save-restore.md) covers autosave, city switch, and reload.
+- [Layers and HUD](./layers-hud.md) covers info layers, finance drawer, and hide-UI.
+- [Road levels](./road-levels.md) covers 小路 / 街道 / 大道 pave and upgrade-with-diff pricing.
