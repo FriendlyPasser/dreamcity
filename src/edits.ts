@@ -146,7 +146,8 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
     if (city.terrain[i]) { water++; continue; } if (!city.isOpen(x, y)) { closed++; continue; }
     if (city.roads[i] || (o && o.kind!=='tree' && ZONE_OF[o.kind]!==e.z)) continue; if (city.zones[i]!==e.z) { city.zones[i] = e.z; k++; } }
    const skipped = [water ? `跳过 ${water} 格水面` : '', closed ? `${closed} 格未开放` : ''].filter(Boolean).join('，');
-   if (!k) return fail(water || closed ? `没有可以划区的空地（${skipped}）。` : '没有可以划区的空地。');
+   // Water or closed blocks are a rejection (error cue, like trees and services); a drag over roads or already-zoned land is a silent no-op, as before.
+   if (!k) return water || closed ? fail(`没有可以划区的空地（${skipped}）。`) : { ok: false, msg: '没有可以划区的空地。' };
    return { ok: true, sound: 'zone', msg: `划出 ${k} 格${ZONE_NAME[e.z]}${skipped ? `（${skipped}）` : ''}。道路 3 格内的空地会慢慢长出建筑。` };
   }
   case 'clear': {

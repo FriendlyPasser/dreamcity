@@ -65,7 +65,7 @@ export const BRIDGE_EXTRA = 80;
 // Blocks bought beyond the start area, and how many more the milestones allow.
 export const bought = (city: City) => Math.max(0, openCount(city)-startBlocks(city.size).length);
 export const expandLeft = (city: City, milestone: number) => claimsAt(milestone)-bought(city);
-export const expandPrice = (city: City) => EXPAND.base+EXPAND.step*Math.max(0, openCount(city)-4);
+export const expandPrice = (city: City) => EXPAND.base+EXPAND.step*bought(city);
 // What a block holds, for the expansion view: share of water, and road tiles already there.
 export function blockInfo(city: City, k: number) {
  const B = city.blocks, n = city.size, x0 = (k%B)*BLOCK, y0 = Math.floor(k/B)*BLOCK;

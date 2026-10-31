@@ -71,6 +71,19 @@ test('water: no zoning, building or trees on water — and the reason says 水�
  assert.match(serviceCostTag(c, s, 'utility', { x: x-1, y }).text, /水面/);
  const stop = applyEdit(c, s, { t: 'stop', p: { x, y } }); assert.ok(!stop.ok); assert.match(stop.msg!, /水面/);
 });
+test('zoning that places nothing: water or closed blocks get the error cue; roads or already-zoned land stay silent', () => {
+ const { c, x, y } = valley(), s = rich(2);
+ let w = 0; while (c.water(x+w, y)) w++;
+ const wet = applyEdit(c, s, { t: 'zone', a: { x, y }, b: { x: x+w-1, y }, z: 1 });
+ assert.ok(!wet.ok); assert.equal(wet.sound, 'error'); assert.match(wet.msg!, /水面/);
+ const fresh = createNew(S), outside = { x: S/2-BLOCK-5, y: S/2-10 };
+ const shut = applyEdit(fresh, s, { t: 'zone', a: outside, b: { x: outside.x+1, y: outside.y }, z: 1 });
+ assert.ok(!shut.ok); assert.equal(shut.sound, 'error');
+ const p = { x: S/2-10, y: S/2-10 };
+ assert.ok(applyEdit(fresh, s, { t: 'zone', a: p, b: { x: p.x+1, y: p.y }, z: 1 }).ok);
+ const again = applyEdit(fresh, s, { t: 'zone', a: p, b: { x: p.x+1, y: p.y }, z: 1 });
+ assert.ok(!again.ok); assert.equal(again.sound, undefined, 'a drag over land already zoned is a quiet no-op');
+});
 test('water: a road over water is a bridge, costs more, and carries traffic like any road', () => {
  const { c, x, y } = valley(), s = rich();
  let w = 0; while (c.water(x+w, y)) w++;
