@@ -104,3 +104,13 @@ test('release checklist documents Mac hand-off', () => {
   assert.match(doc, /960×600/);
   assert.match(doc, /unsafe-eval/);
 });
+
+test('desktop CI builds unsigned bundles on macOS, Windows and Linux (#59)', () => {
+  const wf = readFileSync(resolve(root, '.github/workflows/desktop.yml'), 'utf8');
+  for (const os of ['macos-', 'windows-', 'ubuntu-']) assert.ok(wf.includes(`os: ${os}`), `matrix has ${os}`);
+  assert.match(wf, /npm run desktop:check/);
+  assert.match(wf, /tauri build --bundles/);
+  assert.match(wf, /upload-artifact/);
+  assert.doesNotMatch(wf, /secrets\./, 'no signing secrets until the owner provides certificates');
+  assert.match(readFileSync(resolve(root, 'docs/desktop-release.md'), 'utf8'), /desktop\.yml/);
+});

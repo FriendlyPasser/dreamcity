@@ -1,0 +1,40 @@
+# Welcome and new city
+
+A first-time visitor must name a city before dismissing the welcome dialog; returning players can open 我的城市 to start from empty land (with the guide) or load the silver-ginkgo demo street.
+
+## Sub-features
+
+- `welcome-block-dismiss` keeps the welcome dialog open until a name is committed.
+- `welcome-name` creates the city from the name field (Enter or primary button).
+- `start-guided` starts an empty map and shows the 7-step guide.
+- `start-demo` loads the demo street instead of empty land.
+- `guide-skip` dismisses the guide card without blocking play.
+
+## How to get to it (user POV)
+
+- Open Dreamcity with no prior `dreamcity.welcomed` flag (first visit).
+- Choose **从一片空地开始** on the welcome / 我的城市 dialog.
+- Choose **先逛逛银杏街区** for the demo.
+- Open **设置 → ☰ 我的城市 · 新城市** later to start another city.
+- Click **跳过** on the guide card, or finish its steps.
+
+## Driving it with control-dreamcity
+
+Preconditions:
+
+- `control-dreamcity doctor` reports healthy at `http://127.0.0.1:5179/`.
+- Session opened with `control-dreamcity browser open --welcome` so the welcome dialog is shown.
+- No reliance on leftover IndexedDB cities (open clears the DB).
+
+- **Blocked dismiss.** Press Escape. Run `control-dreamcity browser press --key Escape`. The `#welcome` dialog stays open (`welcomeVisible` true in a snapshot); `#welcome-close` is hidden when there is no current city.
+- **Name city.** Fill the name and commit. Run `control-dreamcity browser fill --selector '#new-name' --value '晨光镇'` then `control-dreamcity browser press --key Enter`. `#welcome` closes and `browser state` shows `cityName` `晨光镇`.
+- **Guided empty start (returning session).** Open without `--welcome`, then run `control-dreamcity browser new-city`. Buildings and population are 0; `#guide` may be visible with a step title.
+- **Skip guide.** Run `control-dreamcity browser click --selector '#guide-skip'`. The guide section is hidden and tools remain usable (`[data-tool="road"]` clickable).
+- **Proof.** Run `control-dreamcity browser snapshot --path welcome-new-city/after-name.json` and `control-dreamcity browser screenshot --path welcome-new-city/after-name.png`. Artifacts show the named city chrome (date/money/pop) without the welcome dialog.
+
+## Gotchas
+
+- Without `--welcome`, init script sets `dreamcity.welcomed=1` and skips the naming dialog — correct for most features, wrong for this one.
+- Esc while the name field is focused may commit/blur depending on drawer state; assert `#welcome` open state, not focus.
+- `new-city` clicks `#start-guided` through settings; if a modal guide is mid-step, skip or finish it before asserting tool clicks.
+- Demo start leaves a populated map — do not use it as the baseline for build-loop proofs.

@@ -5,7 +5,7 @@ import { City, createDemo, iso, type Building } from '../src/core';
 import { analyze, newState, step, upgradeState, lotBlock, HISTORY_MONTHS, type SimState } from '../src/sim';
 import { readSave, encodeSaveFile, decodeSaveFile, toStored, SAVE_VERSION, SAVE_FORMAT, SaveContentError } from '../src/savefile';
 import { trendRows, historyNote, formatTrends, sparkPoints } from '../src/trends';
-import { growthBlockers, inspectLot, cycle, centerOn, clusters } from '../src/blockers';
+import { growthBlockers, inspectLot, lotFood, cycle, centerOn, clusters } from '../src/blockers';
 
 const N = 64;
 const put = (c: City, ...a: Parameters<City['place']>): Building => { const b = c.place(...a); assert.ok(b, `placed ${a[0]}`); return b; };
@@ -141,4 +141,29 @@ test('spark lines span the box, and locating steps through spots and centres the
  const cl = clusters(4, m);
  assert.deepEqual(cl.map(s => [s.x, s.y, s.w, s.d, s.tiles]), [[2, 2, 2, 2, 4], [0, 0, 2, 2, 3]]);
  assert.ok(cl.every(s => m[s.ty*4+s.tx]), 'the representative tile is in the group');
+});
+
+test('lot card names the food chain gap of its road network (#59): shops, then farms, then workshops', () => {
+ const c = new City(N), s = newState(1);
+ road(c, 0, 10, 50, 10);
+ for (let x = 0; x < 20; x += 2) put(c, 'home', x, 11, 0, 0, { w: 2, d: 2, floors: 3 });
+ zone(c, 2, 30, 8, 31, 9); zone(c, 8, 34, 8, 35, 9); zone(c, 3, 38, 8, 39, 9); zone(c, 1, 42, 8, 43, 9);
+ let a = analyze(c, s);
+ // No shop, no farm: nobody can buy food. The commercial lot is the fix; other lots point at it.
+ assert.match(lotFood(c, a, 30, 9)!, /商店不够.*这块地/);
+ assert.match(lotFood(c, a, 42, 9)!, /缺商店.*划商业区/);
+ assert.ok(inspectLot(c, s, a, 30, 9)!.reasons.some(r => /商店不够/.test(r)), 'the lot card shows it');
+ // Shops enough: the gap is crops now.
+ for (let x = 20; x < 28; x += 2) put(c, 'shop', x, 11, 0, 0, { w: 2, d: 2, floors: 2 });
+ a = analyze(c, s);
+ assert.match(lotFood(c, a, 34, 9)!, /缺作物：农田在这里/);
+ assert.match(lotFood(c, a, 42, 9)!, /缺农田.*划农业区/);
+ // Farms enough, no workshop: the crops cannot be processed.
+ for (let x = 0; x < 24; x += 3) put(c, 'farm', x, 13, 0, 0, { w: 3, d: 3, floors: 1 });
+ a = analyze(c, s);
+ assert.match(lotFood(c, a, 38, 9)!, /工坊加工不过来：工坊在这里/);
+ assert.match(lotFood(c, a, 42, 9)!, /缺工坊.*划工业区/);
+ // A lot whose road network has nobody to feed says nothing.
+ road(c, 0, 40, 10, 40); zone(c, 2, 2, 41, 3, 42);
+ assert.equal(lotFood(c, analyze(c, s), 2, 41), null);
 });

@@ -8,8 +8,22 @@
 |---|---|---|---|
 | macOS | aarch64（Apple Silicon） | M5 曾打出未签名 `.app` / `.dmg`（见 `docs/m5-validation.md`） | **目标首发**；需实机验收 + 可选签名 |
 | macOS | x86_64 | 未构建 | 不声明支持 |
-| Windows | — | 未构建 | 不声明支持 |
-| Linux | x86_64 | 本 CI/代理机缺 `webkit2gtk-4.1`，无法在此打出 deb/AppImage | 不声明支持 |
+| Windows | x64 | 未构建（CI 矩阵已加，见下节） | 不声明支持 |
+| Linux | x86_64 | 代理机缺 `webkit2gtk-4.1`，无法在此打出 deb/AppImage（CI 矩阵已加，见下节） | 不声明支持 |
+
+## CI 构建矩阵（#59）
+
+`.github/workflows/desktop.yml` 在三个平台上打**未签名**的包，产物作为 Actions artifact 保存 14 天（附 `SHA256SUMS.txt`，步骤摘要里也列出 sha256）。工作流不发布、不打 tag，也不配置任何签名密钥。
+
+| 平台 | runner | 包 | 构建记录 | 实机运行记录 |
+|---|---|---|---|---|
+| macOS（Apple Silicon） | `macos-14` | `.app`、`.dmg` | **还没有**：工作流加入时（2026-10-31），仓库的 GitHub Actions 因账单问题停止派发任务（"recent account payments have failed or your spending limit needs to be increased"） | M5 时在 Mac 上打过一次未签名 `.app` / `.dmg`（`docs/m5-validation.md`），之后没有新的记录 |
+| Windows x64 | `windows-latest` | `.msi`、NSIS `-setup.exe` | **还没有**，原因同上 | 没有 |
+| Linux x64 | `ubuntu-22.04` | `.deb`、`.AppImage` | **还没有**，原因同上。代理机本地也打不出来：缺 `webkit2gtk-4.1`，而这台机器访问不了 Debian 软件源（HTTP 500，HTTPS 握手失败），装不上依赖 | 没有 |
+
+触发方式：手动运行（Actions → 桌面构建 → Run workflow）；PR 或 main 上改了 `src-tauri/**`、`scripts/desktop-check.ts`、`package.json`、`package-lock.json` 或这个工作流本身时也会自动跑。Actions 恢复后，请手动跑一次，把三个平台的运行链接和 sha256 填进上表；每个平台装上后实际玩一次（照下面的清单），把结果记进「实机运行记录」。
+
+签名与公证：macOS 要 Developer ID 证书和 notarytool 凭据，Windows 要代码签名证书。是否提供由仓库所有者决定。提供之后，再在工作流里加 `APPLE_CERTIFICATE` 等 secrets 和 `tauri build` 的签名配置；在那之前，产物都是未签名的，macOS 需要右键打开，Windows 会弹 SmartScreen 提示。
 
 版本号以三处一致为准：`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`（`npm run desktop:check` 会核对）。
 
