@@ -1,7 +1,8 @@
 // Growth blockers (#28): what is holding the city back and where, read from the same rules the simulation uses (lotBlock,
 // demandOf, the commute analysis). Pure; the UI lists them and steps through their spots.
 import { City, ZONE_OF, ZONE_NAME, housesPeople, iso, type Zone } from './core';
-import { foodRole, FOOD, type FoodGroup } from './food';
+import { foodRole, foodGaps, FOOD, type FoodGroup } from './food';
+import { roadComponents } from './traffic';
 import { lotBlock, lotOpen, demandOf, plantsFull, buildingEntry, GROW_MIN_DEMAND, ROAD_REACH, type Analysis, type LotBlock, type SimState } from './sim';
 // A place to show: its bounding box, a tile inside it (tx, ty) for the lot card, and the building id when it is one.
 export type Spot = { x: number; y: number; w: number; d: number; tx: number; ty: number; id?: number; tiles: number };
@@ -119,9 +120,29 @@ export function inspectLot(city: City, sim: Pick<SimState, 'demand'>, a: Analysi
  const title = `${ZONE_NAME[z]} · 空地`;
  if (!a) return { title, zone: z, reasons: ['正在统计…'], ok: false };
  const b = lotBlock(city, a, sim, i), dem = demandOf(sim.demand, z);
- if (!b) return { title, zone: z, reasons: [`条件已满足，等待开发（需求 +${dem.toFixed(2)}，越高长得越快）`], ok: true };
+ const food = lotFood(city, a, x, y), more = food ? [food] : [];
+ if (!b) return { title, zone: z, reasons: [`条件已满足，等待开发（需求 +${dem.toFixed(2)}，越高长得越快）`, ...more], ok: true };
  const [t, hint] = LOT_TEXT[b](z);
- return { title, zone: z, reasons: [`${t}${b === 'demand' ? `（当前 ${dem >= 0 ? '+' : ''}${dem.toFixed(2)}）` : ''}：${hint}`], ok: false };
+ return { title, zone: z, reasons: [`${t}${b === 'demand' ? `（当前 ${dem >= 0 ? '+' : ''}${dem.toFixed(2)}）` : ''}：${hint}`, ...more], ok: false };
+}
+// The food chain on the lot card (#59): what the lot's road network is short of, and whether this lot's zone is the fix.
+// Same gaps the demand pulls on (foodGaps); null when the network feeds itself or nobody there needs food yet.
+export function lotFood(city: City, a: Analysis, x: number, y: number): string | null {
+ const n = city.size, z = city.zones[y*n+x] as Zone;
+ let road = -1;
+ for (let r = 0; r <= ROAD_REACH && road < 0; r++) for (let dy = -r; dy <= r && road < 0; dy++) for (let dx = -r; dx <= r; dx++) {
+  if (Math.abs(dx)+Math.abs(dy) !== r) continue;
+  const tx = x+dx, ty = y+dy; if (tx >= 0 && ty >= 0 && tx < n && ty < n && city.roads[ty*n+tx]) { road = ty*n+tx; break; }
+ }
+ if (road < 0) return null;
+ const comp = roadComponents(city)[road], g = a.food.groups.find(g => g.comp === comp);
+ if (!g || g.need <= 0) return null;
+ const gap = foodGaps(g), worst = Math.max(gap.retail, gap.farm, gap.mill);
+ if (worst <= 0) return null;
+ const sells = z === 2 || z === 6;
+ if (gap.retail === worst) return sells ? '这片路网的商店不够，居民买不到足够的食物：这块地长出商店正好补上' : '这片路网缺商店，居民买不到足够的食物：附近划商业区';
+ if (gap.farm === worst) return z === 8 ? '这片路网缺作物：农田在这里会长得更快' : `这片路网缺农田（作物 ${Math.round(g.crops)} / 需要 ${Math.round(g.need)} 份）：附近划农业区`;
+ return z === 3 ? '这片路网的工坊加工不过来：工坊在这里会长得更快' : `这片路网缺工坊（能加工 ${Math.round(g.mill)} / 作物 ${Math.round(g.crops)} 份）：附近划工业区`;
 }
 /** Next / previous index in a list of n, wrapping. */
 export const cycle = (i: number, n: number, dir: 1 | -1) => n ? ((i+dir)%n+n)%n : 0;
