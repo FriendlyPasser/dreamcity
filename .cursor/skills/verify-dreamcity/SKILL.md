@@ -1,0 +1,138 @@
+---
+name: verify-dreamcity
+description: "Drive the Dreamcity (梦城) web city-builder through its real Vite UI with Playwright/CDP: launch, doctor, exercise mapped features, capture evidence. Use whenever verifying Dreamcity user-facing behavior, before claiming a UI fix works, or during /maintain-verification-skill."
+---
+
+# Verify Dreamcity
+
+Agent-facing harness for **Dreamcity** (梦城): a Vite + TypeScript + PixiJS isometric city builder. Primary surface is the **browser UI** at a local Vite URL. Secondary surfaces (Tauri desktop, Node unit tests, `npm run perf`) are out of scope for this skill unless a feature file says otherwise.
+
+Never drive an instance you did not start. Never kill by process name — only the PIDs recorded by `launch` / `browser open`.
+
+## Launch
+
+From the repo root (`FriendlyPasser/dreamcity`):
+
+```bash
+# One-time per machine
+npm ci
+npx playwright install chromium   # Linux clean box: add --with-deps
+
+export PATH="$PWD/.cursor/skills/verify-dreamcity/bin:$PATH"
+# Optional overrides:
+#   DREAMCITY_ROOT, DREAMCITY_VERIFY_RUN, DREAMCITY_VERIFY_PORT (default 5179),
+#   DREAMCITY_VERIFY_CDP (default 9229), DREAMCITY_VERIFY_ARTIFACTS
+
+control-dreamcity cleanup          # clear a stranded prior run
+control-dreamcity launch           # build + vite preview on 127.0.0.1:5179
+# Faster iteration (HMR, no production build):
+# control-dreamcity launch --mode dev
+```
+
+**Ready means:** `launch` printed `"ok": true` and `curl -sf http://127.0.0.1:5179/` returns 200. That is process-ready only. **Usable** means a browser session has `window.dreamcity.worker.snapshots > 0` (first sim snapshot applied). Open the browser next:
+
+```bash
+control-dreamcity browser open           # skips welcome; clears IndexedDB; ?e2e
+# First-visit / naming flows:
+control-dreamcity browser open --welcome
+```
+
+Default port **5179** (not the app's 5173 / e2e 4173) so verification does not collide with a developer's `npm run dev` or `npm run test:e2e`. Different port ⇒ different origin ⇒ isolated IndexedDB.
+
+Teardown: `control-dreamcity cleanup` (see Cleanup).
+
+## Doctor
+
+```bash
+control-dreamcity doctor
+```
+
+Exit 0 only when: Vite PID alive, HTTP 200 at the recorded URL, and (if a browser was opened) `dreamcity.ready === true` with snapshots > 0. Printout includes `rev`, `mode`, money/pop/day/cityName. Run doctor before the first drive, after any failed drive, and whenever the UI looks wedged.
+
+## Drive
+
+Harness: **`control-dreamcity browser …`** reconnects over CDP to the Chromium started by `browser open`. Prefer stable handles from this repo:
+
+| Handle | Meaning |
+| --- | --- |
+| `[data-tool="road"]` etc. | Toolbar tools: `select` `road` `zoneR` `zoneC` `zoneI` `service` `transit` `tree` `erase` |
+| `[data-speed="1\|2\|3"]` | Speed; pressed speed is paused when clicked again → `aria-pressed` of none / `0` via state |
+| `[data-service="utility"]` | Public facility picker (水电站) |
+| `[data-road-level="1\|2\|3"]` | 街道 / 小路 / 大道 |
+| `[data-density]` / `[data-industry]` | Residential / industry sub-types |
+| `#btn-settings` `#cities` `#start-guided` `#start-demo` | Settings → 我的城市 → new / demo |
+| `#hud-money` `#drawer-finance` `#drawer-settings` | Finance / settings drawers |
+| `.layer-btn[data-info="layer:police"]` | Coverage layers |
+| `#hide-ui` / key `h` | Hide chrome |
+| `window.dreamcity` | Read-only test hooks: `look` `screenOf` `tile` `list` `sim` `worker` |
+
+Common sequence:
+
+```bash
+control-dreamcity doctor
+control-dreamcity browser new-city
+control-dreamcity browser look --x 106 --y 121 --zoom 1.2
+control-dreamcity browser tool --name service
+control-dreamcity browser click --selector '[data-service="utility"]'
+control-dreamcity browser click-tile --x 100 --y 125
+control-dreamcity browser settled
+control-dreamcity browser tool --name road
+control-dreamcity browser drag --from 106,126 --to 106,115
+control-dreamcity browser settled
+control-dreamcity browser state
+control-dreamcity browser tile --x 106 --y 118
+```
+
+Follow the feature file under `features/` for the journey you are proving. Recipes act through the real canvas and DOM — do not call internal setters to fake a completed user action (hooks like `look` / `screenOf` are camera/read helpers only).
+
+## Evidence
+
+Named location (survives cleanup):
+
+```
+.cursor/skills/verify-dreamcity/artifacts/
+```
+
+Override with `DREAMCITY_VERIFY_ARTIFACTS`. Capture **action + resulting state**:
+
+```bash
+control-dreamcity browser screenshot --path build-utility-road-zone/after-road.png
+control-dreamcity browser snapshot --path build-utility-road-zone/after-road.json
+control-dreamcity browser state > .cursor/skills/verify-dreamcity/artifacts/build-utility-road-zone/state.json
+```
+
+Proof standards:
+
+- Exercise the real user path (toolbar + canvas drag/click), not `edit({…})` injection.
+- Verify side effects: `tile().road`, `list()` building kinds, money delta, IndexedDB city list after switch.
+- Soft GPU: Chromium is launched with SwiftShader (same as e2e). Frame timing is not a proof target here.
+- Record the feature file id and entry point with every artifact folder.
+
+## Cleanup
+
+```bash
+control-dreamcity cleanup
+```
+
+Kills only the Vite and Chromium PIDs written to `$DREAMCITY_VERIFY_RUN/run.json` (default `/tmp/dreamcity-verify-$USER/run.json`). Removes run state and logs. **Does not delete** anything under `artifacts/`. After cleanup, confirm evidence still exists at the paths you wrote.
+
+Run cleanup after failed iterations too so ports 5179 / 9229 are not stranded.
+
+## Helpers
+
+| Script | Role |
+| --- | --- |
+| `.cursor/skills/verify-dreamcity/bin/control-dreamcity` | Executable CLI: `launch` `doctor` `cleanup` `browser …` |
+| `.cursor/skills/verify-dreamcity/helpers/prove-build-loop.sh` | End-to-end smoke that proves one mapped feature |
+
+Invocation expects repo `node_modules/playwright` (declared in package.json). Put `bin/` on `PATH` or call it by absolute path.
+
+## Feature map
+
+See [`features/README.md`](features/README.md). Seeded features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels.
+
+## Isolation
+
+- One verification instance at a time per `DREAMCITY_VERIFY_RUN`.
+- Do not point this harness at a developer's already-open tab.
+- Desktop (Tauri) is not launched by this skill.
