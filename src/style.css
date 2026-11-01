@@ -406,3 +406,13 @@ dialog p{color:var(--muted)}
 #welcome .slot b{color:var(--ink);font-weight:600;margin-right:6px}
 #welcome .slot.current{outline:1.5px solid var(--outline)}
 #welcome .city-name-row{margin-top:var(--sp-3)}
+
+/* Map expansion (#58) */
+#expand-bar{position:fixed;top:calc(var(--top) + 4px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:var(--sp-3);padding:8px 14px;border-radius:var(--r-md);font-size:var(--fs-min);color:var(--muted);z-index:18;max-width:calc(100vw - 24px);background:var(--paper);border:1.5px solid var(--outline);box-shadow:var(--shadow-1)}
+#expand-bar[hidden]{display:none}
+#expand-bar b{color:var(--ink)}
+.preset-row{flex-wrap:wrap;gap:6px;align-items:center;font-size:var(--fs-min);color:var(--muted)}
+.preset{display:flex;align-items:center;gap:4px;padding:4px 8px;border:1.5px solid var(--outline);border-radius:var(--r-md);cursor:pointer}
+.preset small{color:var(--muted);opacity:.8}
+.preset:has(input:checked){border-color:var(--ink);color:var(--ink)}
+@media (max-width:760px){.preset small{display:none}}

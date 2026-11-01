@@ -192,6 +192,11 @@ test('公交：路边建两个站，连成线路开通，街上跑起公交车�
   await page.mouse.click(720, 300);
   await page.keyboard.press('Space');
   await expect.poll(() => game.speed()).toBe('0');
+  // On a slow runner the demo keeps growing while we wait for 小镇: clear the two roadside lots if a building took them.
+  for (const [x, y] of [[117, 122], [139, 121]]) if ((await game.tile(x, y)).kind) {
+    await game.tool('erase'); await game.clickTile(x, y); await game.settled();
+    expect((await game.tile(x, y)).kind).toBeFalsy();
+  }
   await game.tool('transit');
   const money = (await game.state()).money;
   await game.clickTile(117, 122);

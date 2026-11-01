@@ -13,14 +13,16 @@
 //     and food / fed / imports / exports on month points. Older months record no food and no trade (fed 1): nothing invented.
 //  7  Road levels (#57): city.roads holds 0..3 (1 街道, 2 小路, 3 大道). Older roads are all 1, i.e. 街道: nothing changes.
 //  8  Buses (#57): 'stop' buildings, sim.lines / nextLine / riders, ledger.fares / transit. Older saves have no lines.
+//  9  Terrain and expansion (#58): optional city.terrain (0 land, 1 water), city.open (one byte per 32×32 block) and
+//     city.land (preset + seed). Older saves have none of them: flat ground, every block open, so nothing changes.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
-import { City, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
+import { City, BLOCK, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
 import { upgradeState, HISTORY_MONTHS, type SimState, type MonthPoint } from './sim';
 import { MILESTONES } from './progress';
 import { MAX_LINES, MAX_LINE_STOPS } from './transit';
 import { connectToEdge } from './traffic';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 8;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 9;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -66,6 +68,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  // Road levels (#57): roads were 0/1 and 1 is now 街道, so the map data carries over unchanged.
  6: raw => ({ ...raw, version: 7 }),
  7: raw => ({ ...raw, version: 8 }),
+ 8: raw => ({ ...raw, version: 9 }),
 };
 export function migrate(raw: unknown): Raw {
  let v = versionOf(raw), cur = raw as Raw;
@@ -96,6 +99,15 @@ function checkCity(raw: unknown): CityData {
  if (!int(size, MIN_SIZE, MAX_SIZE)) corrupt(`地图尺寸 ${String(size)} 无效`);
  const n = size as number, N = n*n;
  const roads = bytes(raw.roads, N, ROAD_MAX, '道路数据'), zones = bytes(raw.zones, N, ZONES, '分区数据');
+ // #58: terrain and open blocks are optional (older saves: flat and fully open).
+ const terrain = raw.terrain === undefined ? undefined : bytes(raw.terrain, N, 1, '地形数据');
+ const B = Math.ceil(n/BLOCK), open = raw.open === undefined ? undefined : bytes(raw.open, B*B, 1, '地块开放数据');
+ let land: CityData['land'];
+ if (raw.land !== undefined) {
+  const l = raw.land as Raw;
+  if (!isObj(l) || !['plain', 'valley', 'bay'].includes(l.preset as string) || !int(l.seed, 0, 2**31-1)) corrupt('地形预设无效');
+  land = { preset: l.preset as 'plain', seed: l.seed as number };
+ }
  if (!Array.isArray(raw.buildings)) corrupt('建筑列表缺失');
  const grid = new Int32Array(N), seen = new Set<number>(), buildings: Building[] = [];
  let maxId = 0;
@@ -116,13 +128,16 @@ function checkCity(raw: unknown): CityData {
   for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) {
    const c = j*n+i; if (grid[c]) corrupt(`${at} 与建筑 #${grid[c]} 占地重叠`); grid[c] = id;
   }
+  if (terrain) for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) if (terrain[j*n+i]) corrupt(`${at} 建在水面上`);
   const clean: Building = { id, x, y, w, d, floors: o.floors as number, color: o.color as number, kind: o.kind as Kind, variant: o.variant as number };
   if (o.occ !== undefined) clean.occ = o.occ as number;
   buildings.push(clean);
  }
  // A next id at or below an existing id would hand out duplicates; it is derived data, so it is repaired, not rejected.
  const nextId = int(raw.nextId, 1, 2**31-1) && (raw.nextId as number) > maxId ? raw.nextId as number : maxId+1;
- return { version: 1, size: n, roads, zones, buildings, nextId };
+ const out: CityData = { version: 1, size: n, roads, zones, buildings, nextId };
+ if (terrain) out.terrain = terrain; if (open) out.open = open; if (land) out.land = land;
+ return out;
 }
 const MONTH_KEYS: (keyof MonthPoint)[] = ['day', 'pop', 'jobs', 'employed', 'jobless', 'stranded', 'income', 'upkeep', 'money', 'happiness', 'commute', 'food', 'fed', 'imports', 'exports'];
 function checkSim(raw: unknown): SimState {
