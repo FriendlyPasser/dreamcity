@@ -14,13 +14,16 @@
 
 操作确认（#10，`confirm.ts`）：撤销记录与成功提示以 Worker 回执为准；本拆分不改该协议。
 
+增量快照（#59）：快照里的建筑只带上一份快照之后新增或改变的那些（`BuildingDelta.set`），外加全部建筑的 id 顺序（`Int32Array`，零拷贝转移）；载入后的第一份是全量（`full`）。主线程用 `BuildingMirror` 按顺序合并**每一份**快照，被确认协议判为过期（`stale`）的也合并，因为后面的增量建立在它上面，只是过期快照不覆盖镜像；旧城市（`old-city`）的快照直接丢弃，新城市会先发全量。道路、分区与分析图仍整份转移。
+
 ## 当前文件分工
 
 - `core.ts` / `sim.ts` / `edits.ts` / `traffic.ts` / `progress.ts` / `goals.ts` / `blockers.ts` / `trends.ts`：纯逻辑，可在 Node 测试。
 - `simhost.ts` + `sim.worker.ts`：权威步进与快照；`confirm.ts`：编辑回执与撤销账本。
+- `simlink.ts`：主线程这一端的 Worker 通信（#59）。负责给编辑、载入、调速和存档 dump 编号发送；合并增量快照；分发回执；把快照标成「当前」或「过期」交给 `main.ts`；丢弃旧城市的消息。不碰 DOM，测试直接接真实的 `SimHost`（`tests/simlink.test.ts`）。
 - `tools.ts`：工具 / 密度 / 图层目录与图标（无 DOM 副作用）。
 - `shell.ts`：`mountShell()` 一次挂上 HTML 壳。
-- `main.ts`：启动、组装、输入、渲染循环、Worker 接线（后续继续抽出 ground / input / hud）。
+- `main.ts`：启动、组装、输入、渲染循环；收到快照和回执后更新画面与 HUD（后续继续抽出 ground / input / hud）。
 - `art.ts` / `ambience.ts` / `vehicles.ts`：渲染资源与表现。
 - `inspect.ts`：检查器文案与问题收集（纯函数为主）。
 
@@ -37,4 +40,5 @@
 ## 下一步（不在本 PR）
 
 - 抽出地面分块 `GroundChunks`、输入处理（按键规则已在 `keys.ts`）、HUD 更新器。
-- Worker 通信（`edit` / `onAck` / 存档 dump）从 `main.ts` 迁到单独文件。
+- ~~Worker 通信（`edit` / `onAck` / 存档 dump）从 `main.ts` 迁到单独文件~~：#59 已迁到 `simlink.ts`。
+- 地面分块会在 #62（地形）合入后再抽，因为那个 PR 大改了分块代码，现在抽会互相冲突。

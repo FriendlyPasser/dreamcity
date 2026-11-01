@@ -8,7 +8,7 @@ import { planTransit, planLine, busesFor, TRANSIT, LINE_COLORS, MAX_LINES } from
 import { toggleStop, draftLine, draftText, lineListHtml, routeColors } from '../src/transitui';
 import { readSave, loadCity, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { MILESTONES } from '../src/progress';
-import { SimHost, type Snapshot } from '../src/simhost';
+import { SimHost, BuildingMirror, type Snapshot } from '../src/simhost';
 import { DAY_MS } from '../src/sim';
 
 // Buses (#57). Homes on the west end of a long street, workshops on the east end, a stop at each end.
@@ -143,7 +143,8 @@ test('transit: stop and line edits predicted on the main thread match the worker
  host.tick(0);
  const ack = snaps.at(-1)!;
  assert.equal(ack.seq, seq);
- assert.deepEqual(ack.buildings, [...mirror.buildings.values()]); assert.equal(ack.sim.money, sim.money);
+ const bm = new BuildingMirror(); for (const x of snaps) bm.apply(x.buildings);
+ assert.deepEqual(bm.list(ack.buildings), [...mirror.buildings.values()]); assert.equal(ack.sim.money, sim.money);
  assert.deepEqual(ack.sim.lines, sim.lines); assert.equal(ack.sim.nextLine, sim.nextLine);
  assert.deepEqual(sim.lines.map(l => l.name), ['快线']);
  for (let d = 0; d < 3; d++) host.tick(DAY_MS[1]);

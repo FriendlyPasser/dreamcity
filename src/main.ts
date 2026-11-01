@@ -4,9 +4,10 @@ import { BLOCK, PRESET_LABEL, type Preset, City, createDemo, iso, uniso, zoomAt,
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
 import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, effectiveCoverage, roadDistance, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, UNDOABLE, type Edit, type EditResult } from './edits';
-import { EditLedger, type AckOutcome, type EditAck, type UndoEntry } from './confirm';
+import type { AckOutcome, EditAck, UndoEntry } from './confirm';
 import { clearCutsOutside, stopCostTag, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
-import type { DumpReply, FromHost, ToHost } from './simhost';
+import type { Snapshot } from './simhost';
+import { SimLink } from './simlink';
 import { store as saveStore, saveErrorText, type CityMeta } from './save';
 import { readSave, loadCity, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
 import { SaveManager, saveBeforeSwitch, migrateLegacy, saveText, cityLine, type Dump, type SaveReport } from './saving';
@@ -71,26 +72,21 @@ function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand
 // Snapshots older than the last edit we sent are stale, so only their events (sounds, milestones) are used; snapshots and acks
 // from before the latest load belong to the previous city and are dropped.
 const worker=new Worker(new URL('./sim.worker.ts',import.meta.url),{type:'module'});
-const ledger=new EditLedger();
-const post=(m:ToHost)=>worker.postMessage(m);
-function edit(e:Edit,undoing?:UndoEntry):EditResult{const r=applyEdit(city,sim,e);post({type:'edit',seq:ledger.send(e,r,undoing),edit:e});if(cityId)saves.saveSoon();return r;}
-function loadWorker(){post({type:'load',seq:ledger.load(),city:city.serialize(),sim:structuredClone(sim)});}
+const link=new SimLink(worker,{ack:a=>onAck(a),snapshot:(s,use,list)=>onSnapshot(s,use,list)}),ledger=link.ledger;
+function edit(e:Edit,undoing?:UndoEntry):EditResult{const r=applyEdit(city,sim,e);link.send(e,r,undoing);if(cityId)saves.saveSoon();return r;}
+function loadWorker(){link.load(city,sim);}
 // Saves take the worker's authoritative state (every edit sent before the request applied or refused), not the mirror.
 // cityId: the city being played, its id in 我的城市; null before one is chosen (first visit) and for the stress-test city.
-let cityId:string|null=null,dumpId=0;const dumps=new Map<number,(d:DumpReply)=>void>();
-function dumpWorker():Promise<Dump>{const gen=ledger.loadSeq,cid=cityId,id=++dumpId;return new Promise((resolve,reject)=>{
- const timer=window.setTimeout(()=>{dumps.delete(id);reject(new Error('dump timeout'));},8000);
- dumps.set(id,d=>{clearTimeout(timer);resolve({gen,city:cid,game:{city:d.city,sim:d.sim,savedAt:Date.now()}});});post({type:'dump',id});});}
+let cityId:string|null=null;
+function dumpWorker():Promise<Dump>{const gen=ledger.loadSeq,cid=cityId;return link.dump().then(d=>({gen,city:cid,game:{city:d.city,sim:d.sim,savedAt:Date.now()}}));}
 const reportSave=(r:SaveReport)=>{const t=saveText(r,dateLabel);if(t)(r.ok?status:fail)(t);};
 const saves=new SaveManager(saveStore,dumpWorker,()=>ledger.loadSeq,reportSave);
 // Render-side interpolation between fixed ticks: HUD numbers ease from the previous day's values, new buildings grow in.
 const lerp={pop:0,money:0,fromPop:0,fromMoney:0,at:0,ms:500};
 const born=new Map<number,number>();
 let workerStepMs=0,snapshots=0,applyMs=0;
-worker.onmessage=(e:MessageEvent<FromHost>)=>{
- if(e.data.type==='ack'){onAck(e.data);return;}
- if(e.data.type==='dump'){dumps.get(e.data.id)?.(e.data);dumps.delete(e.data.id);return;}
- const s=e.data,use=ledger.snapshot(s.seq);if(use==='old-city')return;
+// Snapshots older than the last edit we sent are stale: only their events (sounds, milestones, the auto-save) count.
+function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  const ev=s.events;snapshots++;
  if(ev.grown)sound.grow();
  for(const m of ev.milestones)celebrate(m);
@@ -98,19 +94,19 @@ worker.onmessage=(e:MessageEvent<FromHost>)=>{
  if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
  // A month end in any snapshot of this city makes an auto-save due, even when the snapshot itself is stale (see saving.ts).
  if(ev.monthEnd)saves.autoSave();
- if(use==='stale')return;
+ if(use==='stale'||!list)return;
  workerStepMs=s.stepMs;
  const now=performance.now();
- if(ev.days){for(const b of s.buildings)if(!city.buildings.has(b.id))born.set(b.id,now);
+ if(ev.days){for(const b of list)if(!city.buildings.has(b.id))born.set(b.id,now);
   lerp.fromPop=shownPop();lerp.fromMoney=shownMoney();lerp.at=now;lerp.ms=Math.min(Math.max(s.dayMs,250),1000);}
  else{lerp.fromPop=s.sim.pop;lerp.fromMoney=s.sim.money;}
  const level=sim.milestone;
- city.setBuildings(s.buildings,s.nextId);city.roads.set(s.roads);city.zones.set(s.zones);city.open.set(s.open);sim=s.sim;
+ city.setBuildings(list,s.nextId);city.roads.set(s.roads);city.zones.set(s.zones);city.open.set(s.open);sim=s.sim;
  if(sim.milestone!==level)refreshUnlocks();
  if(s.analysis)analysis=s.analysis;
  if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}
  mapChanged();refreshBuildingCard();simChanged();syncSoftEvent();applyMs=performance.now()-now;
-};
+}
 const ease=(t:number)=>t>=1?1:1-(1-t)**3;
 const lerpT=()=>ease(Math.min(1,(performance.now()-lerp.at)/lerp.ms));
 const shownPop=()=>Math.round(lerp.fromPop+(sim.pop-lerp.fromPop)*lerpT());
@@ -751,7 +747,7 @@ function home(){const z=Math.min(.82,Math.max(.35,(innerWidth-80)/1250));camera=
 $('#reset').onclick=home;
 
 // No separate pause button: clicking the running speed pauses, and that button shows ⏸ until it is clicked again to resume.
-function setSpeed(s:number){speed=s;if(s)lastSpeed=s;post({type:'speed',speed:s});updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
+function setSpeed(s:number){speed=s;if(s)lastSpeed=s;link.speed(s);updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
 function replaceCity(next:City,nextSim:SimState){if(expandView){expandView=false;$('#expand-bar').hidden=true;}city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();season=seasonOf(sim.day);
  loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();syncSoftEvent(true);}

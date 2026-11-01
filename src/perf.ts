@@ -71,7 +71,7 @@ export function loadScenario(name: ScenarioName): Scenario {
 
 export type SimMeasure = {
   name: ScenarioName; buildings: number; pop: number; jobs: number;
-  step: Stats; analyze: Stats; advance: Stats;
+  step: Stats; analyze: Stats; advance: Stats; publish: Stats;
   snap: { buildings: number; roadBytes: number; zoneBytes: number; analysisBytes: number; transfer: number };
 };
 
@@ -79,12 +79,17 @@ export type SimMeasure = {
 export function measureSim(name: ScenarioName, warm = 10, samples = 40): SimMeasure {
   const { city, sim } = loadScenario(name);
   for (let i = 0; i < warm; i++) step(city, sim);
-  const stepMs: number[] = [], analyzeMs: number[] = [], advanceMs: number[] = [];
+  const stepMs: number[] = [], analyzeMs: number[] = [], advanceMs: number[] = [], publishMs: number[] = [];
   let snap = { buildings: 0, roadBytes: 0, zoneBytes: 0, analysisBytes: 0, transfer: 0 };
+  // Like the worker's postMessage: the snapshot is structured-cloned (buildings, sim, events) and its buffers transferred,
+  // inside host.advance, so advance times include what a day costs to send (#59).
   const host = new SimHost((s, transfer) => {
     let analysisBytes = 0;
-    for (const buf of transfer.slice(2)) analysisBytes += buf.byteLength;
-    snap = { buildings: s.buildings.length, roadBytes: s.roads.byteLength, zoneBytes: s.zones.byteLength, analysisBytes, transfer: transfer.length };
+    for (const buf of transfer.slice(3)) analysisBytes += buf.byteLength;
+    const roadBytes = s.roads.byteLength, zoneBytes = s.zones.byteLength;
+    structuredClone(s, { transfer });
+    // Keep the numbers of a day snapshot (with its analysis), not of the rename snapshots in between.
+    if (transfer.length > 3 || !snap.transfer) snap = { buildings: s.buildings.set.length, roadBytes, zoneBytes, analysisBytes, transfer: transfer.length };
   }, () => performance.now());
   host.handle({ type: 'load', seq: 1, city: city.serialize(), sim: structuredClone(sim) });
   host.tick(0);
@@ -92,8 +97,10 @@ export function measureSim(name: ScenarioName, warm = 10, samples = 40): SimMeas
     let t0 = performance.now(); step(city, sim); stepMs.push(performance.now() - t0);
     t0 = performance.now(); analyze(city, sim); analyzeMs.push(performance.now() - t0);
     t0 = performance.now(); host.advance(); advanceMs.push(performance.now() - t0);
+    // A rename does not touch the analysis, so the host publishes a snapshot right away: this is the cost of sending one.
+    t0 = performance.now(); host.handle({ type: 'edit', seq: 2 + i, edit: { t: 'rename', name: `城${i}` } }); publishMs.push(performance.now() - t0);
   }
-  return { name, buildings: city.buildings.size, pop: sim.pop, jobs: sim.jobs, step: statsOf(stepMs), analyze: statsOf(analyzeMs), advance: statsOf(advanceMs), snap };
+  return { name, buildings: city.buildings.size, pop: sim.pop, jobs: sim.jobs, step: statsOf(stepMs), analyze: statsOf(analyzeMs), advance: statsOf(advanceMs), publish: statsOf(publishMs), snap };
 }
 
 export type PathMeasure = { trips: number; uncached: Stats; cached: Stats; hits: number };
