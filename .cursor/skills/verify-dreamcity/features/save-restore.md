@@ -21,6 +21,7 @@ Preconditions:
 
 - Healthy doctor; session from `browser open`.
 - A mutated city exists (run the build-utility-road-zone happy path at least through paving a road) so restore has a distinguishable footprint.
+- Pause before the fingerprint (`click` the pressed `[data-speed]` until none is pressed). Speed is global, not saved per city: a running city keeps adding days and spending upkeep between the fingerprint and the switch, so `day` / `money` won't match.
 
 - **Capture fingerprint.** After builds and `settled`, run `browser eval --expr 'd => ({ list: d.list().map(b => `${b.kind}@${b.x},${b.y}`).sort(), day: d.sim.day, money: d.sim.money })'` and keep the JSON.
 - **Switch away.** Run `browser new-city`. `state` shows `buildings: 0`.
@@ -30,6 +31,7 @@ Preconditions:
 ## Gotchas
 
 - There is **no manual save button**; proofs that look for one are wrong.
-- City list labels may be `未命名街区` for guided starts — disambiguate with `:not(.current)`.
+- City list labels may be `未命名街区` for guided starts. Disambiguate with `:not(.current)` plus unique row text, e.g. `li:not(.current):has-text("11 月") [data-open]`; read the rows first, because the date and pop in a row change while the city runs.
+- A reopened city with a pending 城市小事 opens `#event-dialog` at once, and it blocks clicks. Answer it with `click --selector '#event-dialog [data-choice]'`.
 - Reload proofs need a committed name (`cityName`) and a real navigation; CDP session survives soft reloads via `page.reload` only if you add that command — today prefer switch/reopen through the UI list.
 - Import confirms through `#confirm-dialog` — cancel leaves state unchanged.
