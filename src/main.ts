@@ -564,7 +564,9 @@ function reportAck(o:Exclude<AckOutcome,{kind:'stale'}>){
   else fail(`${r.msg??'无法撤销。'}记录已保留，再按 Ctrl+Z 会放弃这一条、撤销更早的一步。`);
   return;
  }
- if(!UNDOABLE.has(e.t))return;
+ // Edits made with act() are announced here. Buying land is the one of them that is not undoable; the other non-undoable
+ // edits (rename, event, tutorial, …) announce themselves or stay silent.
+ if(!UNDOABLE.has(e.t)&&e.t!=='expand')return;
  if(o.kind==='confirmed'){if(r.msg)status(r.msg);if(!p.ok)playSound(r);}
  else if(p.ok)fail(`没有成功：${r.msg??'那里在这之前已经变了。'}`);
 }
