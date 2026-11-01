@@ -20,6 +20,8 @@ export type FromHost = Snapshot | EditAck | DumpReply;
 export type Snapshot = {
  type: 'state'; seq: number; at: number; dayMs: number; stepMs: number;
  size: number; buildings: BuildingDelta; nextId: number; roads: Uint8Array; zones: Uint8Array; sim: SimState;
+ // Open map blocks (#58): tiny, so sent whole; terrain never changes after a load and is not sent.
+ open: Uint8Array;
  analysis: Analysis | null; events: StepEvents;
 };
 // Buildings go out as a change list (#59): the ones added or changed since the last snapshot, plus the id order of all of
@@ -92,7 +94,7 @@ export class SimHost {
  private publish(analysis: Analysis | null) {
   const c = this.city, buildings = this.delta(), snap: Snapshot = {
    type: 'state', seq: this.seq, at: this.now(), dayMs: DAY_MS[this.speed], stepMs: this.stepMs,
-   size: c.size, buildings, nextId: c.nextId, roads: c.roads.slice(), zones: c.zones.slice(),
+   size: c.size, buildings, nextId: c.nextId, roads: c.roads.slice(), zones: c.zones.slice(), open: c.open.slice(),
    sim: structuredClone(this.sim), analysis, events: this.pending,
   };
   this.pending = noEvents();

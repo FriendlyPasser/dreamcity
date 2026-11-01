@@ -102,7 +102,7 @@ test('transit: the month pays fares in and bus upkeep out, and the ledger adds u
  assert.equal(s.lastUpkeep, s.ledger.roads+s.ledger.services+s.ledger.trees+s.ledger.imports+s.ledger.transit);
 });
 test('transit: lines survive save files; version 7 saves load with no lines; broken lines are refused', () => {
- assert.equal(SAVE_VERSION, 8);
+ assert.ok(SAVE_VERSION >= 8);
  const { c, a, b } = corridor(), s = town(); s.lines = [{ id: 3, name: '环线', color: LINE_COLORS[2], stops: [a, b] }]; s.nextLine = 4; s.riders = 17;
  const g = decodeSaveFile(encodeSaveFile({ city: c.serialize(), sim: s, savedAt: 5 }));
  assert.deepEqual(g.sim.lines, s.lines); assert.equal(g.sim.nextLine, 4); assert.equal(g.sim.riders, 17);

@@ -1,4 +1,5 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
+import { nearWater } from './terrain';
 import { computeTraffic, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type HomeJobs, type Trip } from './traffic';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
 import { claimReadyGoals, maybeQueueSoftEvent, type GoalDef } from './goals';
@@ -229,6 +230,8 @@ export function effectiveCoverage(city: City, kind: ServiceKind, budget: number,
 // share), -1 off buildings that take part.
 // transit (#57): the day's bus plan, per-line riders, and the walking catchment of stops per tile (-1 off-road, unreached).
 export type TransitInfo = { plan: TransitPlan; riders: number[]; cover: Float32Array };
+// Land value next to water (#58): full bonus on the shore, fading out over reach tiles.
+export const WATERSIDE = { reach: 4, value: .1 };
 export type Analysis = { transit: TransitInfo; food: FoodBalance; supply: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
 export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pick<SimState,'money'|'lines'>> = newState()): Analysis {
  const n = city.size, N = n*n, dist = roadDistance(city), access = roadAccess(city, ROAD_REACH), routes = gateRoutes(city), entry = new Int32Array(N);
@@ -259,10 +262,12 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
   else if (b.kind==='utility') stamp(noise, n, b, 3, .2);
  }
  const c = coverage;
+ // Waterside lots are worth more (#58); a dry map gets all zeros, so older cities are unchanged.
+ const shore = nearWater(city, WATERSIDE.reach);
  for (let i = 0; i < N; i++) {
   pollution[i] = clamp(pollution[i], 0, 1); noise[i] = clamp(noise[i], 0, 1);
   const safety = (c.police[i]+c.fire[i])/2, care = (c.school[i]+c.clinic[i])/2;
-  lv[i] = clamp(lv[i]+(dist[i]===1 ? .05 : 0)+c.park[i]*.2+safety*.12+care*.12-pollution[i]*.45-noise[i]*.12, 0, 1);
+  lv[i] = clamp(lv[i]+(dist[i]===1 ? .05 : 0)+shore[i]*WATERSIDE.value+c.park[i]*.2+safety*.12+care*.12-pollution[i]*.45-noise[i]*.12, 0, 1);
   const h = .32+safety*.2+care*.2+c.park[i]*.1+lv[i]*.15-pollution[i]*.45-noise[i]*.15-(s.taxes.r-BASE_TAX)*.025;
   happy[i] = clamp(h*(.4+.6*c.utility[i]), 0, 1);
  }

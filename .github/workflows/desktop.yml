@@ -2,7 +2,7 @@ name: 桌面构建
 
 # 三个平台的未签名 Tauri 安装包（#59 第 4 项）。不发布、不打 tag：产物只作为 Actions artifact 保存 14 天。
 # 签名与公证需要的证书由仓库所有者决定是否提供，这里不配置任何密钥。
-# 触发：手动运行，或 PR / main 上改动了 src-tauri、桌面检查脚本、依赖或这个工作流本身。
+# 触发：手动运行，或 PR / main 上改动了 src-tauri、桌面检查脚本或这个工作流本身。依赖文件不触发：私有仓库 macOS 分钟按 10 倍计费，依赖变更改走手动运行。
 on:
   workflow_dispatch:
   push:
@@ -10,15 +10,11 @@ on:
     paths:
       - 'src-tauri/**'
       - 'scripts/desktop-check.ts'
-      - 'package.json'
-      - 'package-lock.json'
       - '.github/workflows/desktop.yml'
   pull_request:
     paths:
       - 'src-tauri/**'
       - 'scripts/desktop-check.ts'
-      - 'package.json'
-      - 'package-lock.json'
       - '.github/workflows/desktop.yml'
 
 concurrency:
