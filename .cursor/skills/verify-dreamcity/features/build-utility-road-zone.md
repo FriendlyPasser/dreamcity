@@ -36,4 +36,6 @@ Preconditions:
 - Tiles are chosen next to the **starter two-lane avenue**; random far tiles often fail placement (not adjacent to road / no edge access).
 - Growth needs power: without 水电站, zones do not grow — a zero-building wait is a failed journey, not a flaky timeout.
 - Always `settled` after edits before reading `tile` / money; the worker ack lags the optimistic mirror.
+- A new city opens only its middle 2×2 blocks (x/y 96–159). Edits west of x 96 or north of y 96 are refused as `未开放` (see [map-expansion](./map-expansion.md)); the recipe tiles are all inside.
+- `wait --fn` really polls since the harness fix in this PR. Before that, a `'() => …'` string returned at once, so older `state-after-grow` evidence may not show growth.
 - Software WebGL is slow; keep the grow timeout ≥ 60s (90s safer on this box).

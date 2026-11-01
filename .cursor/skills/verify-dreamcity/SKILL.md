@@ -60,11 +60,15 @@ Harness: **`control-dreamcity browser …`** reconnects over CDP to the Chromium
 | `[data-service="utility"]` | Public facility picker (水电站) |
 | `[data-road-level="1\|2\|3"]` | 街道 / 小路 / 大道 |
 | `[data-density]` / `[data-industry]` | Residential / industry sub-types |
+| `[data-transit="stop\|line"]` `#line-save` `#line-list` `[data-line-del="N"]` | Bus stops / lines |
+| `input[name="new-preset"][value="plain\|valley\|bay"]` | 地形 radios in the 新城市 dialog |
+| `#expand-open` `#expand-note` `#expand-bar` `#expand-text` `#expand-done` | Map expansion (in settings) |
+| `#cost-tag` `#toast` `#confirm-dialog` `#confirm-choices button` `#event-dialog [data-choice]` | Hover/drag preview, status line, confirms, 城市小事 |
 | `#btn-settings` `#cities` `#start-guided` `#start-demo` | Settings → 我的城市 → new / demo |
 | `#hud-money` `#drawer-finance` `#drawer-settings` | Finance / settings drawers |
 | `.layer-btn[data-info="layer:police"]` | Coverage layers |
 | `#hide-ui` / key `h` | Hide chrome |
-| `window.dreamcity` | Read-only test hooks: `look` `screenOf` `tile` `list` `sim` `worker` |
+| `window.dreamcity` | Read-only test hooks: `look` `screenOf` `tile` (incl. `water` / `open`) `land()` (`preset` `water` `open[]` `expandView`) `list` `sim` `worker` `buses`. `setMilestone` / `edit` / `queueEvent` are e2e setters, not proof paths |
 
 Common sequence:
 
@@ -82,6 +86,14 @@ control-dreamcity browser settled
 control-dreamcity browser state
 control-dreamcity browser tile --x 106 --y 118
 ```
+
+Extra drive options:
+
+- `browser new-city [--preset plain|valley|bay]` always sets the 地形 radio (default 平原), because the radio keeps its last choice in the page session. It returns the resulting `preset`.
+- `browser hover --x X --y Y [--peek '#cost-tag']` moves the mouse onto a tile and returns the element's text (the hover cost or refusal tag).
+- `browser drag … --peek '#cost-tag'` reads the tag while the button is still down, before release.
+- `--audio` on `drag` / `click-tile` counts the Web Audio nodes created by the action through CDP (read-only). The error cue is `Oscillator: 2, AudioBufferSource: 0`, the zone cue is `1 / 1`, and a silent no-op is all zeros. Keep the sim paused while measuring.
+- `browser wait --fn` accepts either an expression or a `() => …` function and polls until it is truthy.
 
 Follow the feature file under `features/` for the journey you are proving. Recipes act through the real canvas and DOM — do not call internal setters to fake a completed user action (hooks like `look` / `screenOf` are camera/read helpers only).
 
@@ -129,7 +141,7 @@ Invocation expects repo `node_modules/playwright` (declared in package.json). Pu
 
 ## Feature map
 
-See [`features/README.md`](features/README.md). Seeded features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels.
+See [`features/README.md`](features/README.md). Features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels, lot/building card, terrain/water/bridges, map expansion, bus lines.
 
 ## Isolation
 

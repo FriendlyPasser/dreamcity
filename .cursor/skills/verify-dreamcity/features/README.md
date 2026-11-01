@@ -24,6 +24,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 - Mutation proof includes a second read (`tile`, `list`, or re-opened city) after the worker has settled (`browser settled`).
 - Record the feature file name with every artifact directory under `artifacts/`.
 - Report an unreachable path with the attempted command and the unmet precondition (e.g. transit locked before milestone 2).
+- Don't use the test hooks `setMilestone`, `edit`, or `queueEvent` to stand in for play. Reach milestones by growing the city.
 - Do not report a skipped entry point as verified through a different path.
 
 ## Feature entry contract
@@ -44,3 +45,7 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Save and restore cities](./save-restore.md) covers autosave, city switch, and reload.
 - [Layers and HUD](./layers-hud.md) covers info layers, finance drawer, and hide-UI.
 - [Road levels](./road-levels.md) covers 小路 / 街道 / 大道 pave and upgrade-with-diff pricing.
+- [Lot and building card](./lot-card.md) covers the 选择-tool card for buildings and empty lots, including the food-gap line.
+- [Terrain, water, and bridges](./terrain-water.md) covers the 平原 / 河谷 / 海湾 presets, refusals on water (with the error sound), zone drags that skip water, and bridge pricing.
+- [Map expansion](./map-expansion.md) covers closed blocks, milestone claims, the 扩张地图 view, buying and pricing a block, and persistence.
+- [Bus lines](./bus-lines.md) covers bus stops, drafting and saving a line, buses running, and deleting the line.

@@ -35,6 +35,9 @@ Preconditions:
 ## Gotchas
 
 - Without `--welcome`, init script sets `dreamcity.welcomed=1` and skips the naming dialog — correct for most features, wrong for this one.
+- Before the Escape check, run `wait --fn '() => document.querySelector("#welcome").open'`; in one run, a read straight after a relaunch saw the dialog still closed.
+- The dialog also holds the 地形 radios (平原 / 河谷 / 海湾, default 平原); terrain is covered in [terrain-water](./terrain-water.md).
+- `browser open` refuses while a browser from this run is alive (`browser already open`). Run `cleanup` and `launch` before `open --welcome`.
 - Esc while the name field is focused may commit/blur depending on drawer state; assert `#welcome` open state, not focus.
 - `new-city` clicks `#start-guided` through settings; if a modal guide is mid-step, skip or finish it before asserting tool clicks.
 - Demo start leaves a populated map — do not use it as the baseline for build-loop proofs.

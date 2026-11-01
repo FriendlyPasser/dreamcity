@@ -11,10 +11,11 @@
  *   control-dreamcity browser click --selector '#btn-settings'
  *   control-dreamcity browser tool --name road
  *   control-dreamcity browser look --x 106 --y 121 [--zoom 1.2]
- *   control-dreamcity browser drag --from 106,126 --to 106,115
- *   control-dreamcity browser click-tile --x 100 --y 125
+ *   control-dreamcity browser drag --from 106,126 --to 106,115 [--peek '#cost-tag'] [--audio]
+ *   control-dreamcity browser hover --x 100 --y 125 [--peek '#cost-tag']
+ *   control-dreamcity browser click-tile --x 100 --y 125 [--audio]
  *   control-dreamcity browser settled
- *   control-dreamcity browser new-city
+ *   control-dreamcity browser new-city [--preset plain|valley|bay]
  *   control-dreamcity browser press --key Control+z
  *   control-dreamcity browser fill --selector '#new-name' --value '晨光镇'
  *   control-dreamcity browser state
@@ -342,6 +343,30 @@ async function cmdBrowserOpen(args) {
   console.log(JSON.stringify({ ok: true, browserPid: chrome.pid, href, ...snap }, null, 2));
 }
 
+// --audio: count Web Audio nodes the page creates during an action (CDP WebAudio domain; read-only).
+// The app's cues are made of oscillators and noise buffers, e.g. error = 2 Oscillator, zone = 1 Oscillator + 1 AudioBufferSource.
+async function withAudio(page, on, fn) {
+  if (!on) return { result: await fn() };
+  const cdp = await page.context().newCDPSession(page);
+  const nodes = [];
+  cdp.on('WebAudio.audioNodeCreated', e => nodes.push(e.node.nodeType));
+  await cdp.send('WebAudio.enable');
+  const result = await fn();
+  await page.waitForTimeout(400);
+  await cdp.send('WebAudio.disable').catch(() => {});
+  await cdp.detach().catch(() => {});
+  const count = {};
+  for (const t of nodes) count[t] = (count[t] || 0) + 1;
+  return { result, audio: { Oscillator: count.Oscillator || 0, AudioBufferSource: count.AudioBufferSource || 0, all: count } };
+}
+
+async function readPeek(page, sel) {
+  return page.evaluate(sel => {
+    const el = document.querySelector(sel);
+    return el && !el.hidden ? (el.innerText || el.textContent || '').trim() : null;
+  }, sel);
+}
+
 async function withPage(fn) {
   const { browser, page, state } = await getPage();
   try {
@@ -387,14 +412,26 @@ async function cmdBrowser(args) {
         await page.mouse.move(p.x, p.y);
         await page.mouse.down();
         await page.mouse.move(q.x, q.y, { steps: 8 });
-        await page.mouse.up();
-        return { ok: true, from: [ax, ay], to: [bx, by] };
+        // --peek: read an element's text while the button is still down (e.g. the #cost-tag preview).
+        const peek = args.peek ? await readPeek(page, args.peek) : undefined;
+        const { audio } = await withAudio(page, !!args.audio, () => page.mouse.up());
+        return { ok: true, from: [ax, ay], to: [bx, by], ...(args.peek ? { peek } : {}), ...(audio ? { audio } : {}) };
+      }
+      case 'hover': {
+        const x = Number(args.x), y = Number(args.y);
+        const p = await page.evaluate(([x, y]) => window.dreamcity.screenOf(x, y), [x, y]);
+        // Nudge first so the move always fires a pointer event, even onto the tile already under the cursor.
+        await page.mouse.move(p.x + 3, p.y);
+        await page.mouse.move(p.x, p.y);
+        await page.waitForTimeout(150);
+        const peek = await readPeek(page, args.peek || '#cost-tag');
+        return { ok: true, tile: [x, y], screen: p, peek };
       }
       case 'click-tile': {
         const x = Number(args.x), y = Number(args.y);
         const p = await page.evaluate(([x, y]) => window.dreamcity.screenOf(x, y), [x, y]);
-        await page.mouse.click(p.x, p.y);
-        return { ok: true, tile: [x, y], screen: p };
+        const { audio } = await withAudio(page, !!args.audio, () => page.mouse.click(p.x, p.y));
+        return { ok: true, tile: [x, y], screen: p, ...(audio ? { audio } : {}) };
       }
       case 'settled': {
         await page.waitForFunction(() => window.dreamcity.worker.inFlight === 0, null, { timeout: 60_000 });
@@ -403,13 +440,18 @@ async function cmdBrowser(args) {
       case 'new-city': {
         if (await page.locator('#drawer-settings').isHidden()) await page.click('#btn-settings');
         await page.click('#cities');
+        // The terrain radio keeps its last choice within a page session, so always set it (default 平原).
+        const preset = args.preset || 'plain';
+        if (!['plain', 'valley', 'bay'].includes(preset)) die('--preset must be plain|valley|bay');
+        await page.locator(`input[name="new-preset"][value="${preset}"]`).check();
         await page.click('#start-guided');
         await page.waitForFunction(
           () => window.dreamcity.buildings === 0 && window.dreamcity.sim.pop === 0,
           null,
           { timeout: 30_000 },
         );
-        return { ok: true, buildings: 0, pop: 0 };
+        const land = await page.evaluate(() => window.dreamcity.land().preset);
+        return { ok: true, buildings: 0, pop: 0, preset: land };
       }
       case 'press': {
         if (!args.key) die('--key required');
@@ -445,7 +487,9 @@ async function cmdBrowser(args) {
       case 'wait': {
         if (!args.fn) die('--fn required');
         const timeout = Number(args.timeout || 60_000);
-        await page.waitForFunction(args.fn, null, { timeout });
+        // A string is evaluated as an expression, so '() => …' alone would be a (truthy) function object and
+        // return at once. Call it when it is a function; plain expressions still work.
+        await page.waitForFunction(`(() => { const f = (${args.fn}); return typeof f === 'function' ? f() : f; })()`, null, { timeout });
         return { ok: true };
       }
       case 'screenshot': {
