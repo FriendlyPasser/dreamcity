@@ -48,6 +48,7 @@ test('河谷新城：水面不能建造，开局只开放中间 2×2 块；拿�
   await page.locator('#confirm-choices button', { hasText: '买下' }).click();
   await game.settled();
   await expect.poll(() => game.tile(out.x, out.y).then(t => t.open)).toBe(true);
+  await expect(page.locator('#toast')).toHaveText('买下了一块 32×32 的新地，花费 ¥4,000。已开放 5 块。');
   // Only the bought block and the chunks next to it repaint (detail + far versions at most), never the whole map.
   await expect.poll(() => game.dc(d => d.chunks.pending)).toBe(false);
   expect((await game.dc(d => d.chunks.builds)) - builds).toBeLessThanOrEqual(18);
