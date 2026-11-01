@@ -129,7 +129,7 @@ Invocation expects repo `node_modules/playwright` (declared in package.json). Pu
 
 ## Feature map
 
-See [`features/README.md`](features/README.md). Seeded features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels.
+See [`features/README.md`](features/README.md). Seeded features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels, lot/building card.
 
 ## Isolation
 

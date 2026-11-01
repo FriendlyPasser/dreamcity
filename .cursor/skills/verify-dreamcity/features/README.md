@@ -44,3 +44,4 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Save and restore cities](./save-restore.md) covers autosave, city switch, and reload.
 - [Layers and HUD](./layers-hud.md) covers info layers, finance drawer, and hide-UI.
 - [Road levels](./road-levels.md) covers 小路 / 街道 / 大道 pave and upgrade-with-diff pricing.
+- [Lot and building card](./lot-card.md) covers the 选择-tool card for buildings and empty lots, including the food-gap line.
