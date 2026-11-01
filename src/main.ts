@@ -5,7 +5,7 @@ import { newState, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TR
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, UNDOABLE, type Edit, type EditResult } from './edits';
 import { EditLedger, type AckOutcome, type EditAck, type UndoEntry } from './confirm';
 import { clearCutsOutside, stopCostTag, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
-import type { DumpReply, FromHost, ToHost } from './simhost';
+import { BuildingMirror, type DumpReply, type FromHost, type ToHost } from './simhost';
 import { store as saveStore, saveErrorText, type CityMeta } from './save';
 import { readSave, loadCity, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
 import { SaveManager, saveBeforeSwitch, migrateLegacy, saveText, cityLine, type Dump, type SaveReport } from './saving';
@@ -68,7 +68,7 @@ function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand
 // Snapshots older than the last edit we sent are stale, so only their events (sounds, milestones) are used; snapshots and acks
 // from before the latest load belong to the previous city and are dropped.
 const worker=new Worker(new URL('./sim.worker.ts',import.meta.url),{type:'module'});
-const ledger=new EditLedger();
+const ledger=new EditLedger(),mirror=new BuildingMirror();
 const post=(m:ToHost)=>worker.postMessage(m);
 function edit(e:Edit,undoing?:UndoEntry):EditResult{const r=applyEdit(city,sim,e);post({type:'edit',seq:ledger.send(e,r,undoing),edit:e});if(cityId)saves.saveSoon();return r;}
 function loadWorker(){post({type:'load',seq:ledger.load(),city:city.serialize(),sim:structuredClone(sim)});}
@@ -95,14 +95,16 @@ worker.onmessage=(e:MessageEvent<FromHost>)=>{
  if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
  // A month end in any snapshot of this city makes an auto-save due, even when the snapshot itself is stale (see saving.ts).
  if(ev.monthEnd)saves.autoSave();
+ mirror.apply(s.buildings);
  if(use==='stale')return;
  workerStepMs=s.stepMs;
+ const list=mirror.list(s.buildings);
  const now=performance.now();
- if(ev.days){for(const b of s.buildings)if(!city.buildings.has(b.id))born.set(b.id,now);
+ if(ev.days){for(const b of list)if(!city.buildings.has(b.id))born.set(b.id,now);
   lerp.fromPop=shownPop();lerp.fromMoney=shownMoney();lerp.at=now;lerp.ms=Math.min(Math.max(s.dayMs,250),1000);}
  else{lerp.fromPop=s.sim.pop;lerp.fromMoney=s.sim.money;}
  const level=sim.milestone;
- city.setBuildings(s.buildings,s.nextId);city.roads.set(s.roads);city.zones.set(s.zones);sim=s.sim;
+ city.setBuildings(list,s.nextId);city.roads.set(s.roads);city.zones.set(s.zones);sim=s.sim;
  if(sim.milestone!==level)refreshUnlocks();
  if(s.analysis)analysis=s.analysis;
  if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}

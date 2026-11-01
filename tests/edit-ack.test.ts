@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, createEmpty, seeded } from '../src/core';
 import { newState, type SimState } from '../src/sim';
-import { SimHost, type FromHost, type ToHost } from '../src/simhost';
+import { SimHost, BuildingMirror, type FromHost, type ToHost } from '../src/simhost';
 import { applyEdit, type Edit } from '../src/edits';
 import { EditLedger, type AckOutcome, type SnapshotUse, type UndoEntry } from '../src/confirm';
 
@@ -11,7 +11,7 @@ import { EditLedger, type AckOutcome, type SnapshotUse, type UndoEntry } from '.
 function rig(make: () => City = createDemo) {
  const inbox: FromHost[] = [], outbox: ToHost[] = [];
  const host = new SimHost(s => inbox.push(s), () => 0, a => inbox.push(a));
- const ledger = new EditLedger(), outcomes: AckOutcome[] = [], uses: SnapshotUse[] = [], days: number[] = [];
+ const ledger = new EditLedger(), mirror = new BuildingMirror(), outcomes: AckOutcome[] = [], uses: SnapshotUse[] = [], days: number[] = [];
  const m = { city: make(), sim: newState(7) as SimState };
  const load = (c: City, s: SimState) => { m.city = c; m.sim = s; outbox.push({ type: 'load', seq: ledger.load(), city: c.serialize(), sim: structuredClone(s) }); };
  const edit = (e: Edit, undoing?: UndoEntry) => { const r = applyEdit(m.city, m.sim, e); outbox.push({ type: 'edit', seq: ledger.send(e, r, undoing), edit: e }); return r; };
@@ -28,8 +28,10 @@ function rig(make: () => City = createDemo) {
    if (msg.type === 'ack') { const o = ledger.ack(msg); outcomes.push(o); for (let n = ledger.releaseUndos(); n > 0; n--) undo(); continue; }
    if (msg.type === 'dump') continue;
    const use = ledger.snapshot(msg.seq); uses.push(use);
+   // Like main.ts: every delta of this city is merged, stale ones included; only a current snapshot is applied.
+   if (use !== 'old-city') mirror.apply(msg.buildings);
    if (use !== 'current') continue;
-   m.city.setBuildings(msg.buildings, msg.nextId); m.city.roads.set(msg.roads); m.city.zones.set(msg.zones); m.sim = msg.sim; days.push(msg.sim.day);
+   m.city.setBuildings(mirror.list(msg.buildings), msg.nextId); m.city.roads.set(msg.roads); m.city.zones.set(msg.zones); m.sim = msg.sim; days.push(msg.sim.day);
   }
  };
  const sync = () => { toWorker(); host.tick(0); toMain(); };

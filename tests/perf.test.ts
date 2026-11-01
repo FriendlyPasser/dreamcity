@@ -30,8 +30,8 @@ test('measureSim returns finite stats and a transferred analysis buffer on stres
   assert.equal(m.name, 'demo');
   assert.ok(m.step.p50 > 0 && m.step.p95 >= m.step.p50);
   assert.ok(m.snap.analysisBytes > 1_000_000);
-  // roads + zones + every analysis buffer, however many the analysis carries
-  assert.equal(m.snap.transfer, 2 + analysisBuffers(step(createDemo(false), newState(7)).analysis).length);
+  // roads + zones + building ids + every analysis buffer, however many the analysis carries
+  assert.equal(m.snap.transfer, 3 + analysisBuffers(step(createDemo(false), newState(7)).analysis).length);
 });
 
 test('path cache in Vehicles reuses findPath results while Traffic is unchanged', () => {

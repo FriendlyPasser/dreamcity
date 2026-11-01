@@ -19,9 +19,37 @@ export type FromHost = Snapshot | EditAck | DumpReply;
 // seq: the last edit/load applied. A snapshot with seq below what the main thread has sent is stale; only its events matter.
 export type Snapshot = {
  type: 'state'; seq: number; at: number; dayMs: number; stepMs: number;
- size: number; buildings: Building[]; nextId: number; roads: Uint8Array; zones: Uint8Array; sim: SimState;
+ size: number; buildings: BuildingDelta; nextId: number; roads: Uint8Array; zones: Uint8Array; sim: SimState;
  analysis: Analysis | null; events: StepEvents;
 };
+// Buildings go out as a change list (#59): the ones added or changed since the last snapshot, plus the id order of all of
+// them (an Int32Array, transferred). full: the first snapshot after a load, which carries every building; the receiver
+// starts over. Ids no longer in the order were removed. Merge with BuildingMirror.
+export type BuildingDelta = { full: boolean; set: Building[]; ids: Int32Array };
+// Every field of Building: when one is added the type check below fails. Add it here and to sameBuilding.
+const FIELDS = ['id', 'x', 'y', 'w', 'd', 'floors', 'color', 'kind', 'variant', 'occ'] as const satisfies readonly (keyof Building)[];
+type Missing = Exclude<keyof Building, typeof FIELDS[number]>;
+const allFields: Missing extends never ? true : Missing = true; void allFields;
+// Spelled out: a loop over FIELDS is several times slower on 12 000 buildings (keyed property access).
+const sameBuilding = (a: Building, b: Building) =>
+ a.x===b.x && a.y===b.y && a.floors===b.floors && a.occ===b.occ && a.kind===b.kind && a.color===b.color && a.variant===b.variant && a.w===b.w && a.d===b.d && a.id===b.id;
+// The receiving side: apply every snapshot's delta in order, stale ones included (later deltas build on them), then read the
+// list when the snapshot is used. Building objects are shared with whatever list() returned, so they must not be mutated in
+// place (the main thread never does: edits place, remove or restore copies).
+export class BuildingMirror {
+ private byId = new Map<number, Building>();
+ apply(d: BuildingDelta) {
+  if (d.full) this.byId.clear();
+  for (const b of d.set) this.byId.set(b.id, b);
+ }
+ // The host's buildings in the host's order. Drops the removed ones from the mirror on the way.
+ list(d: BuildingDelta): Building[] {
+  const out: Building[] = new Array(d.ids.length), next = new Map<number, Building>();
+  for (let i = 0; i < d.ids.length; i++) { const b = this.byId.get(d.ids[i])!; out[i] = b; next.set(b.id, b); }
+  this.byId = next;
+  return out;
+ }
+}
 const noEvents = (): StepEvents => ({ days: 0, grown: 0, upgraded: 0, removed: 0, milestones: [], goals: [], softEvent: null, monthEnd: false });
 // Every typed array in an analysis is freshly allocated, so it can be transferred instead of copied.
 export function analysisBuffers(a: Analysis): ArrayBuffer[] {
@@ -30,14 +58,14 @@ export function analysisBuffers(a: Analysis): ArrayBuffer[] {
 export class SimHost {
  city = new City(); sim = upgradeState({});
  seq = 0; speed = 1;
- private acc = 0; private dirty = true; private pending = noEvents(); private stepMs = 0;
+ private acc = 0; private dirty = true; private sent = new Map<number, Building>(); private full = true; private pending = noEvents(); private stepMs = 0;
  // reply receives the authoritative result of every edit, in order, right after it is applied (see confirm.ts), and dumps.
  constructor(private post: (s: Snapshot, transfer: ArrayBuffer[]) => void, private now: () => number = () => performance.now(), private reply: (m: EditAck | DumpReply) => void = () => {}) {}
  handle(m: ToHost) {
   if (m.type==='speed') { this.speed = m.speed; return; }
   if (m.type==='dump') { this.reply({ type: 'dump', id: m.id, seq: this.seq, city: this.city.serialize(), sim: structuredClone(this.sim) }); return; }
   this.seq = m.seq;
-  if (m.type==='load') { this.city = City.from(m.city); this.sim = upgradeState(m.sim); this.acc = 0; this.dirty = true; return; }
+  if (m.type==='load') { this.city = City.from(m.city); this.sim = upgradeState(m.sim); this.acc = 0; this.dirty = true; this.full = true; return; }
   const pre = beginUndo(this.city, this.sim, m.edit), result = applyEdit(this.city, this.sim, m.edit);
   this.reply({ type: 'ack', seq: m.seq, t: m.edit.t, result, undo: result.ok && pre ? finishUndo(this.city, this.sim, pre) : undefined });
   if (affectsAnalysis(m.edit)) this.dirty = true;
@@ -62,12 +90,28 @@ export class SimHost {
   return r;
  }
  private publish(analysis: Analysis | null) {
-  const c = this.city, snap: Snapshot = {
+  const c = this.city, buildings = this.delta(), snap: Snapshot = {
    type: 'state', seq: this.seq, at: this.now(), dayMs: DAY_MS[this.speed], stepMs: this.stepMs,
-   size: c.size, buildings: [...c.buildings.values()].map(b => ({ ...b })), nextId: c.nextId, roads: c.roads.slice(), zones: c.zones.slice(),
+   size: c.size, buildings, nextId: c.nextId, roads: c.roads.slice(), zones: c.zones.slice(),
    sim: structuredClone(this.sim), analysis, events: this.pending,
   };
   this.pending = noEvents();
-  this.post(snap, [snap.roads.buffer as ArrayBuffer, snap.zones.buffer as ArrayBuffer, ...(analysis ? analysisBuffers(analysis) : [])]);
+  this.post(snap, [snap.roads.buffer as ArrayBuffer, snap.zones.buffer as ArrayBuffer, buildings.ids.buffer as ArrayBuffer, ...(analysis ? analysisBuffers(analysis) : [])]);
+ }
+ // What changed since the last snapshot, by comparing every building with the copy sent then (cheap next to cloning them all).
+ private delta(): BuildingDelta {
+  const full = this.full, set: Building[] = [], all = this.city.buildings, ids = new Int32Array(all.size), sent = this.sent;
+  if (full) sent.clear();
+  let i = 0;
+  for (const b of all.values()) {
+   ids[i++] = b.id;
+   const old = sent.get(b.id);
+   if (old && sameBuilding(old, b)) continue;
+   set.push({ ...b }); sent.set(b.id, { ...b });
+  }
+  // More sent than there are now: some were removed. Forget them, so one put back later (an undo) is sent again.
+  if (sent.size > all.size) for (const id of sent.keys()) if (!all.has(id)) sent.delete(id);
+  this.full = false;
+  return { full, set, ids };
  }
 }
