@@ -19,7 +19,7 @@ Roads come in three grades — 街道, 小路, 大道 — picked in the tool con
 Preconditions:
 
 - Healthy doctor; `browser new-city`; `look --x 106 --y 121 --zoom 1.2`.
-- Pause sim so upkeep cannot race money checks: click canvas then `press --key Space` (or toggle speed) until `state.speed` is `0`.
+- Pause sim so upkeep cannot race money checks: click the pressed `[data-speed]` until none is pressed (`state.speed` `0`). Prefer that over `Space` — Space toggles back to the last non-zero speed and can *start* the clock.
 
 - **Pave 小路.** Run `tool --name road`, `click --selector '[data-road-level="2"]'`, `drag --from 106,126 --to 106,118`, `settled`. `tile --x 106 --y 120` has `"level": 2`.
 - **Upgrade to 大道.** Note money. Run `click --selector '[data-road-level="3"]'`, drag the same span, `settled`. Tile level is `3`; money dropped by `9 * (50 - 12)` for a 9-tile run.
