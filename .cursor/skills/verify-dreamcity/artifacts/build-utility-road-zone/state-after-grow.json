@@ -1,11 +1,21 @@
 {
-  "buildings": 5,
-  "money": 16409,
-  "day": 34,
-  "pop": 19,
-  "cityName": "未命名街区",
-  "tool": "zoneC",
-  "inFlight": 0,
-  "snapshots": 320,
-  "speed": "0"
+  "util": 1,
+  "road": {
+    "road": true,
+    "level": 1,
+    "zone": 0,
+    "building": 0,
+    "water": false,
+    "open": true
+  },
+  "zone": {
+    "road": false,
+    "level": 0,
+    "zone": 1,
+    "building": 0,
+    "water": false,
+    "open": true
+  },
+  "nonUtil": 4,
+  "buildings": 7
 }

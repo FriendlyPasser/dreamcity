@@ -32,6 +32,6 @@ Preconditions:
 
 - There is **no manual save button**; proofs that look for one are wrong.
 - City list labels may be `未命名街区` for guided starts. Disambiguate with `:not(.current)` plus unique row text, e.g. `li:not(.current):has-text("11 月") [data-open]`; read the rows first, because the date and pop in a row change while the city runs.
-- A reopened city with a pending 城市小事 opens `#event-dialog` at once, and it blocks clicks. Answer it with `click --selector '#event-dialog [data-choice]'`.
+- A reopened city with a pending 城市小事 opens `#event-dialog` at once, and it blocks clicks. Answer it with `click --selector '#event-dialog [data-choice]'` only when the dialog is open (a click while closed waits ~30s). The choice can change `money` vs the fingerprint; assert `list` / `day` / buildings first.
 - Reload proofs need a committed name (`cityName`) and a real navigation; CDP session survives soft reloads via `page.reload` only if you add that command — today prefer switch/reopen through the UI list.
 - Import confirms through `#confirm-dialog` — cancel leaves state unchanged.

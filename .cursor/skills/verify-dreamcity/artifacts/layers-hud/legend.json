@@ -1,0 +1,31 @@
+{
+  "title": "梦城 Dreamcity · 慢慢建一座城",
+  "date": "建城第 1 年 · 9 月 27 日",
+  "clock": "☀ 09:16 · 秋 · 多云",
+  "pop": "799",
+  "money": "¥20,000",
+  "toolName": "浏览",
+  "toast": "信息图层：派出所覆盖",
+  "guide": "",
+  "welcomeOpen": false,
+  "welcomeVisible": false,
+  "toolsPressed": [
+    "select"
+  ],
+  "speedPressed": [],
+  "layersPressed": [
+    "layer:police"
+  ],
+  "drawers": {
+    "settings": false,
+    "finance": false
+  },
+  "dreamcity": {
+    "buildings": 120,
+    "pop": 799,
+    "day": 26,
+    "money": 20000,
+    "cityName": "银杏街区",
+    "tool": "select"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "title": "梦城 Dreamcity · 慢慢建一座城",
+  "date": "建城第 1 年 · 6 月 12 日",
+  "clock": "☀ 16:34 · 夏 · 多云",
+  "pop": "10",
+  "money": "¥14,937",
+  "toolName": "浏览",
+  "toast": null,
+  "guide": "建一座水电站",
+  "welcomeOpen": false,
+  "welcomeVisible": false,
+  "toolsPressed": [
+    "select"
+  ],
+  "speedPressed": [],
+  "layersPressed": [],
+  "drawers": {
+    "settings": false,
+    "finance": false
+  },
+  "dreamcity": {
+    "buildings": 7,
+    "pop": 10,
+    "day": 281,
+    "money": 14937,
+    "cityName": "未命名街区",
+    "tool": "select"
+  }
+}

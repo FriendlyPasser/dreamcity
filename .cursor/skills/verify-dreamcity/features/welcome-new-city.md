@@ -35,6 +35,7 @@ Preconditions:
 ## Gotchas
 
 - Without `--welcome`, init script sets `dreamcity.welcomed=1` and skips the naming dialog — correct for most features, wrong for this one.
+- Until a name is committed, the in-memory default is still `createDemo()` under the modal (`cityId` is null). `browser open --welcome` / `doctor` may report demo building/pop counts; assert `#welcome` open state and the post-name `cityName`, not those counts.
 - Before the Escape check, run `wait --fn '() => document.querySelector("#welcome").open'`; in one run, a read straight after a relaunch saw the dialog still closed.
 - The dialog also holds the 地形 radios (平原 / 河谷 / 海湾, default 平原); terrain is covered in [terrain-water](./terrain-water.md).
 - `browser open` refuses while a browser from this run is alive (`browser already open`). Run `cleanup` and `launch` before `open --welcome`.
