@@ -327,6 +327,10 @@ async function cmdBrowserOpen(args) {
 
   await page.goto(href, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await page.waitForFunction(() => window.dreamcity?.worker?.snapshots > 0, null, { timeout: 90_000 });
+  // The first-visit dialog opens a beat after the first snapshot; return only once it is up.
+  if (args.welcome) {
+    await page.waitForFunction(() => document.querySelector('#welcome')?.open === true, null, { timeout: 30_000 });
+  }
 
   s.browserPid = chrome.pid;
   s.pageUrl = page.url();

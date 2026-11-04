@@ -37,6 +37,8 @@ control-dreamcity browser open           # skips welcome; clears IndexedDB; ?e2e
 control-dreamcity browser open --welcome
 ```
 
+`browser open --welcome` returns only after `#welcome` is open. The dialog opens a moment after the first snapshot, so a key pressed before that tests nothing.
+
 Default port **5179** (not the app's 5173 / e2e 4173) so verification does not collide with a developer's `npm run dev` or `npm run test:e2e`. Different port ⇒ different origin ⇒ isolated IndexedDB.
 
 Teardown: `control-dreamcity cleanup` (see Cleanup).
