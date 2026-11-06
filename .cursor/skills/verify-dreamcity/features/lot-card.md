@@ -1,6 +1,6 @@
 # Lot and building card
 
-With the 选择 tool, clicking a building opens its card (name, level, coverage, land value, why it is vacant or not growing). Clicking an empty zoned lot opens a lot card titled `<区> · 空地` that says why the lot is not growing, and, when the lot's road network has residents short of food, one more line naming the gap (missing shops, farms, or workshops) and whether this lot is the fix.
+With the 浏览 tool (toolbar label; harness `tool --name select`), clicking a building opens its card (name, level, coverage, land value, why it is vacant or not growing). Clicking an empty zoned lot opens a lot card titled `<区> · 空地` that says why the lot is not growing, and, when the lot's road network has residents short of food, one more line naming the gap (missing shops, farms, or workshops) and whether this lot is the fix.
 
 ## Sub-features
 
@@ -11,7 +11,7 @@ With the 选择 tool, clicking a building opens its card (name, level, coverage,
 
 ## How to get to it (user POV)
 
-- Pick **选择** on the toolbar, then click a building or an empty zoned tile on the map.
+- Pick **浏览** on the toolbar, then click a building or an empty zoned tile on the map.
 
 ## Driving it with control-dreamcity
 
@@ -29,7 +29,7 @@ Preconditions:
 
 ## Gotchas
 
-- Click an empty tile with the **选择** tool; with a zone tool active the click paints instead of inspecting.
+- Click an empty tile with the **浏览** tool; with a zone tool active the click paints instead of inspecting.
 - The food line is absent while the network feeds itself or nobody lives there yet (the demo 银杏街区 feeds itself, so its lots show no food line). A new city with no residents also shows none.
 - On a lot with no water/power the reason line is `…没有水电…` and the food line can still follow; assert by substring, not the whole card.
 - A building in front can cover the lot you click; `look` the camera at the lot first.

@@ -20,7 +20,7 @@ A new city opens only its middle 2×2 blocks (32×32 tiles each, x/y 96–159 on
 
 Preconditions:
 
-- Healthy doctor and `browser open`, then `new-city --preset valley` (any preset works; valley also exercises water). The new city starts paused.
+- Healthy doctor and `browser open`, then `new-city --preset valley` (any preset works; valley also exercises water). `new-city` / `replaceCity` keep the prior speed — pause explicitly before money reads (see Gotchas).
 - Tile `(92, 118)` is in the closed block west of the start area. It holds 2 avenue tiles (x 94–95, row 127).
 
 - **Closed refuse.** Run `look --x 96 --y 118 --zoom 1.2`, `tool --name tree`, and `hover --x 92 --y 118`. The `peek` is `种树 · 这块地还没开放`. `click-tile --x 92 --y 118 --audio` gives `Oscillator: 2`, and `tile` has `open: false` with no `kind`. With `tool --name road`, run `drag --from 94,120 --to 90,120 --peek '#cost-tag' --audio`; the `peek` is `未开放的地块：先在「扩张」里买下`. With `tool --name zoneR`, run `drag --from 90,110 --to 93,113 --peek '#cost-tag'`; the `peek` is `16 格未开放`.

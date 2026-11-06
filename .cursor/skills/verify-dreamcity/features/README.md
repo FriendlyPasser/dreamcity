@@ -45,7 +45,7 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Save and restore cities](./save-restore.md) covers autosave, city switch, and reload.
 - [Layers and HUD](./layers-hud.md) covers info layers, finance drawer, and hide-UI.
 - [Road levels](./road-levels.md) covers 小路 / 街道 / 大道 pave and upgrade-with-diff pricing.
-- [Lot and building card](./lot-card.md) covers the 选择-tool card for buildings and empty lots, including the food-gap line.
+- [Lot and building card](./lot-card.md) covers the 浏览-tool card for buildings and empty lots, including the food-gap line.
 - [Terrain, water, and bridges](./terrain-water.md) covers the 平原 / 河谷 / 海湾 presets, refusals on water (with the error sound), zone drags that skip water, and bridge pricing.
 - [Map expansion](./map-expansion.md) covers closed blocks, milestone claims, the 扩张地图 view, buying and pricing a block, and persistence.
 - [Bus lines](./bus-lines.md) covers bus stops, drafting and saving a line, buses running, and deleting the line.
