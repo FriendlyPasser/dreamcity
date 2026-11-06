@@ -1,9 +1,10 @@
 # Save and restore cities
 
-Cities autosave (month end, rename, city switch, tab hide). Starting another city parks the current one under 我的城市; reopening it restores buildings, day, and money. A named first city reloads after refresh.
+Cities autosave on month end, rename, city switch, tab hide, and ~1s after edits (`saveSoon(1000)` edit-idle debounce). Starting another city parks the current one under 我的城市; reopening it restores buildings, day, and money. A named first city reloads after refresh.
 
 ## Sub-features
 
+- `autosave-edit-idle` debounces a quiet save ~1s after each successful edit (`saveSoon(1000)`).
 - `autosave-on-switch` writes the current city when starting another.
 - `reopen-city` loads a parked city from the city list.
 - `reload-welcome-back` shows 欢迎回到「…」 after a full page reload of a named city.
