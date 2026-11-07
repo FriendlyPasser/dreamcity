@@ -1,11 +1,11 @@
 {
   "title": "梦城 Dreamcity · 慢慢建一座城",
-  "date": "建城第 1 年 · 10 月 9 日",
-  "clock": "☀ 10:03 · 秋 · 多云",
+  "date": "建城第 1 年 · 9 月 19 日",
+  "clock": "☀ 15:24 · 秋 · 多云",
   "pop": "9",
-  "money": "¥16,463",
+  "money": "¥16,760",
   "toolName": "浏览",
-  "toast": "划出 8 格商业区。道路 3 格内的空地会慢慢长出建筑。",
+  "toast": null,
   "guide": "给居民找工作",
   "welcomeOpen": false,
   "welcomeVisible": false,
@@ -21,8 +21,8 @@
   "dreamcity": {
     "buildings": 2,
     "pop": 9,
-    "day": 38,
-    "money": 16463,
+    "day": 18,
+    "money": 16760,
     "cityName": "未命名街区",
     "tool": "select"
   }

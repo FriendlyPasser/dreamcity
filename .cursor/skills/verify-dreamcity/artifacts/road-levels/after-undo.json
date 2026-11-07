@@ -1,11 +1,8 @@
 {
-  "money": 19892,
-  "tile": {
-    "road": true,
-    "level": 2,
-    "zone": 0,
-    "building": 0,
-    "water": false,
-    "open": true
-  }
+  "road": true,
+  "level": 2,
+  "zone": 0,
+  "building": 0,
+  "water": false,
+  "open": true
 }

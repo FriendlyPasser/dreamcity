@@ -1,11 +1,11 @@
 {
   "buildings": 0,
   "money": 20000,
-  "day": 4,
+  "day": 6,
   "pop": 0,
   "cityName": "晨光镇",
   "tool": "service",
   "inFlight": 0,
-  "snapshots": 40,
+  "snapshots": 30,
   "speed": "1"
 }
