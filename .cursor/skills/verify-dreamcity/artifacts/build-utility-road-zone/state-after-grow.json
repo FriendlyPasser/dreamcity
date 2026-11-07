@@ -1,21 +1,11 @@
 {
-  "util": 1,
-  "road": {
-    "road": true,
-    "level": 1,
-    "zone": 0,
-    "building": 0,
-    "water": false,
-    "open": true
-  },
-  "zone": {
-    "road": false,
-    "level": 0,
-    "zone": 1,
-    "building": 0,
-    "water": false,
-    "open": true
-  },
-  "nonUtil": 4,
-  "buildings": 7
+  "buildings": 10,
+  "money": 16730,
+  "day": 46,
+  "pop": 12,
+  "cityName": "晨光镇",
+  "tool": "zoneC",
+  "inFlight": 0,
+  "snapshots": 77,
+  "speed": "0"
 }
