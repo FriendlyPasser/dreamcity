@@ -2,6 +2,7 @@
   "road": false,
   "level": 0,
   "zone": 1,
-  "building": 2,
-  "kind": "home"
+  "building": 0,
+  "water": false,
+  "open": true
 }

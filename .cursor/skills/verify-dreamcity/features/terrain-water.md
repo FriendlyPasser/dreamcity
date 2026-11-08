@@ -13,7 +13,7 @@ A new city can start on one of three terrains — 平原 (flat), 河谷 (a river
 ## How to get to it (user POV)
 
 - 设置 → `☰ 我的城市 · 新城市` (or the first-visit welcome dialog) → pick 地形 → 从一片空地开始 / 先逛逛.
-- With 树木, 公共, or 公交 → 公交站 selected, hover or click a water tile.
+- With 树木, 公共, or 公交 → 建站 selected, hover or click a water tile.
 - With a zone tool, drag a rectangle over water.
 - With 道路, drag across a river or the shore.
 

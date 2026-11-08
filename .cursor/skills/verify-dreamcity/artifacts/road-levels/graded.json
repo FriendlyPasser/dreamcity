@@ -1,5 +1,29 @@
 {
-  "money": 19730,
-  "level120": 2,
-  "road": true
+  "title": "梦城 Dreamcity · 慢慢建一座城",
+  "date": "建城第 1 年 · 9 月 1 日",
+  "clock": "☀ 16:08 · 秋 · 多云",
+  "pop": "0",
+  "money": "¥19,550",
+  "toolName": "道路",
+  "toast": "改建 9 格为大道，花费 ¥342。",
+  "guide": "建一座水电站",
+  "welcomeOpen": false,
+  "welcomeVisible": false,
+  "toolsPressed": [
+    "road"
+  ],
+  "speedPressed": [],
+  "layersPressed": [],
+  "drawers": {
+    "settings": false,
+    "finance": false
+  },
+  "dreamcity": {
+    "buildings": 0,
+    "pop": 0,
+    "day": 0,
+    "money": 19550,
+    "cityName": "未命名街区",
+    "tool": "road"
+  }
 }

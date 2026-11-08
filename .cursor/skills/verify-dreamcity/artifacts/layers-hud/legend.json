@@ -1,9 +1,9 @@
 {
   "title": "梦城 Dreamcity · 慢慢建一座城",
-  "date": "建城第 1 年 · 10 月 4 日",
-  "clock": "☀ 11:35 · 秋 · 多云",
-  "pop": "0",
-  "money": "¥19,838",
+  "date": "建城第 1 年 · 1 月 18 日",
+  "clock": "☀ 16:08 · 冬 · 多云",
+  "pop": "72",
+  "money": "¥13,320",
   "toolName": "公共",
   "toast": "信息图层：派出所覆盖",
   "guide": "建一座水电站",
@@ -21,11 +21,11 @@
     "finance": false
   },
   "dreamcity": {
-    "buildings": 0,
-    "pop": 0,
-    "day": 33,
-    "money": 19838,
-    "cityName": "晨光镇",
+    "buildings": 13,
+    "pop": 72,
+    "day": 137,
+    "money": 13320,
+    "cityName": "未命名街区",
     "tool": "service"
   }
 }

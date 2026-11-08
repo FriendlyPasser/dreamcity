@@ -1,11 +1,11 @@
 {
-  "buildings": 4,
-  "money": 16760,
-  "day": 22,
-  "pop": 4,
-  "cityName": "未命名街区",
+  "buildings": 1,
+  "money": 16598,
+  "day": 43,
+  "pop": 0,
+  "cityName": "晨光镇",
   "tool": "zoneC",
   "inFlight": 0,
-  "snapshots": 308,
-  "speed": "1"
+  "snapshots": 73,
+  "speed": "0"
 }

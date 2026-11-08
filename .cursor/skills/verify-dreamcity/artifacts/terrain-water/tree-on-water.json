@@ -1,0 +1,16 @@
+{
+  "peek": "种树 · 水面不能建造，只能铺桥",
+  "audio": {
+    "Oscillator": 2,
+    "AudioBufferSource": 0
+  },
+  "toast": "水面不能建造，只能铺桥。",
+  "tile": {
+    "x": 198,
+    "y": 110,
+    "water": true,
+    "kind": null
+  },
+  "moneyBefore": 20000,
+  "moneyAfter": 20000
+}
