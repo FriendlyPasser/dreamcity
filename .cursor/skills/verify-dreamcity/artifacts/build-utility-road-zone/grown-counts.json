@@ -1,16 +1,14 @@
 {
-  "util": 1,
-  "other": [
-    "shop",
-    "home",
-    "home",
-    "tree",
-    "home",
-    "home",
-    "home",
-    "tree",
-    "home"
-  ],
-  "pop": 12,
-  "money": 16730
+  "total": 15,
+  "utility": 1,
+  "nonUtility": 14,
+  "kinds": {
+    "utility": 1,
+    "shop": 2,
+    "home": 11,
+    "tree": 1
+  },
+  "pop": 61,
+  "money": 17948,
+  "day": 103
 }

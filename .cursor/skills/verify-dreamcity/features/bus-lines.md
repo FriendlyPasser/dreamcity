@@ -4,7 +4,7 @@ From 小镇 (150 residents) the 公交 tool can place bus stops beside roads (¥
 
 ## Sub-features
 
-- `stop` places a stop on a roadside lot with 公交 → 公交站 (`[data-transit="stop"]`, pressed by default). The tile `kind` becomes `stop`, ¥300 is spent per stop, and the toast reads `公交站建好了。切到「线路」…`. Picking the tool opens the `公交覆盖` layer.
+- `stop` places a stop on a roadside lot with 公交 → 建站 (`[data-transit="stop"]`, pressed by default). The tile `kind` becomes `stop`, ¥300 is spent per stop, and the toast reads `公交站建好了。切到「线路」…`. Picking the tool opens the `公交覆盖` layer.
 - `line` drafts a line with 公交 → 线路 (`[data-transit="line"]`): click stops in order. `#line-draft-text` reads `新线路：2 站 · … 辆车 · 约 … 分钟一班 · 每天可载 … 人`, and `#line-save` is enabled.
 - `run` saves a line: `#line-list` shows `1 路 … 人 · 2 站 编辑 删除`, and `buses > 0` once the sim runs.
 - `delete` removes the line with `[data-line-del="1"]`: `sim.lines` empties and `buses` returns to 0.
@@ -12,7 +12,7 @@ From 小镇 (150 residents) the 公交 tool can place bus stops beside roads (¥
 
 ## How to get to it (user POV)
 
-- Toolbar 公交 (key 7). Below 小镇 the button is locked.
+- Toolbar 公交 (key 7). Below 小镇, `[data-tool="transit"]` stays enabled; only the 建站 / 线路 tiles (`[data-transit]`) get class `locked` and stay clickable. The hint reads `公交在居民达到 150 人（小镇）时解锁`.
 
 ## Driving it with control-dreamcity
 

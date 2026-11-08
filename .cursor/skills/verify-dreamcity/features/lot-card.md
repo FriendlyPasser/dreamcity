@@ -6,7 +6,7 @@ With the 浏览 tool (toolbar label; harness `tool --name select`), clicking a b
 
 - `building-card` shows `#building-card` for a clicked building.
 - `lot-card` shows `<区> · 空地` plus 为什么不生长 or 可以生长 and one reason line.
-- `lot-food` adds the food-gap line for whichever gap is worst on the lot's road network (retail / farm / mill). Retail worst: non-shop zones get `这片路网缺商店，居民买不到足够的食物：附近划商业区`; 商业区 / 市场 get `这片路网的商店不够，居民买不到足够的食物：这块地长出商店正好补上`. Farm worst: most zones get `这片路网缺农田（作物 X / 需要 Y 份）：附近划农业区`; 农业区 gets `这片路网缺作物：农田在这里会长得更快`. Mill worst: most zones get `这片路网缺工坊…：附近划工业区`; 工业区 gets the「工坊在这里会长得更快」form.
+- `lot-food` adds the food-gap line for whichever gap is worst on the lot's road network (retail / farm / mill). Retail worst: non-shop zones get `这片路网缺商店，居民买不到足够的食物：附近划商业区`; 商业区 / 商住一体区 get `这片路网的商店不够，居民买不到足够的食物：这块地长出商店正好补上`. Farm worst: most zones get `这片路网缺农田（作物 X / 需要 Y 份）：附近划农业区`; 农业区 gets `这片路网缺作物：农田在这里会长得更快`. Mill worst: most zones get `这片路网缺工坊…：附近划工业区`; 工业区 gets the「工坊在这里会长得更快」form.
 - `close` hides the card with Escape or `#card-close`.
 
 ## How to get to it (user POV)

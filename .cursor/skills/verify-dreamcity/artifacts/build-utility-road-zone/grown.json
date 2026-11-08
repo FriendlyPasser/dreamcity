@@ -1,11 +1,11 @@
 {
   "title": "梦城 Dreamcity · 慢慢建一座城",
-  "date": "建城第 1 年 · 10 月 17 日",
-  "clock": "☀ 11:50 · 秋 · 多云",
-  "pop": "12",
-  "money": "¥16,730",
+  "date": "建城第 1 年 · 12 月 14 日",
+  "clock": "☀ 13:31 · 冬 · 多云",
+  "pop": "61",
+  "money": "¥17,948",
   "toolName": "商业区",
-  "toast": "划出 21 格商业区。道路 3 格内的空地会慢慢长出建筑。",
+  "toast": "冬天到了。",
   "guide": "建一座水电站",
   "welcomeOpen": false,
   "welcomeVisible": false,
@@ -19,10 +19,10 @@
     "finance": false
   },
   "dreamcity": {
-    "buildings": 10,
-    "pop": 12,
-    "day": 46,
-    "money": 16730,
+    "buildings": 15,
+    "pop": 61,
+    "day": 103,
+    "money": 17948,
     "cityName": "晨光镇",
     "tool": "zoneC"
   }

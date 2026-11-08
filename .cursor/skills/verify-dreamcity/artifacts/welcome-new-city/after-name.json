@@ -1,16 +1,16 @@
 {
   "title": "梦城 Dreamcity · 慢慢建一座城",
-  "date": "建城第 1 年 · 9 月 3 日",
-  "clock": "☀ 09:05 · 秋 · 多云",
+  "date": "建城第 1 年 · 9 月 23 日",
+  "clock": "☀ 10:41 · 秋 · 多云",
   "pop": "0",
   "money": "¥20,000",
-  "toolName": "公共",
-  "toast": "「晨光镇」：一片新的平原。先在大道边建一座水电站，再拖出第一条街吧。",
+  "toolName": "道路",
+  "toast": "已跳过引导。随时可以在顶栏「设置」里重新打开。",
   "guide": "建一座水电站",
   "welcomeOpen": false,
   "welcomeVisible": false,
   "toolsPressed": [
-    "service"
+    "road"
   ],
   "speedPressed": [
     "1"
@@ -23,9 +23,9 @@
   "dreamcity": {
     "buildings": 0,
     "pop": 0,
-    "day": 2,
+    "day": 22,
     "money": 20000,
     "cityName": "晨光镇",
-    "tool": "service"
+    "tool": "road"
   }
 }

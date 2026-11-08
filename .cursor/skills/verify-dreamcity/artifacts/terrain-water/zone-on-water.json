@@ -1,0 +1,8 @@
+{
+  "peek": "12 格水面不能划区",
+  "audio": {
+    "Oscillator": 2,
+    "AudioBufferSource": 0
+  },
+  "toast": "没有可以划区的空地（跳过 12 格水面）。"
+}

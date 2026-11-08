@@ -2,5 +2,7 @@
   "road": true,
   "level": 1,
   "zone": 0,
-  "building": 0
+  "building": 0,
+  "water": false,
+  "open": true
 }
