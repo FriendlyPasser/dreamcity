@@ -144,7 +144,7 @@ Invocation expects repo `node_modules/playwright` (declared in package.json). Pu
 
 ## Feature map
 
-See [`features/README.md`](features/README.md). Features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels, lot/building card, terrain/water/bridges, map expansion, bus lines, resident wishes, festivals and city events, street decorations, landmarks.
+See [`features/README.md`](features/README.md). Features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels, lot/building card, terrain/water/bridges, map expansion, bus lines, resident wishes, festivals and city events, street decorations, landmarks, large facilities.
 
 ## Isolation
 

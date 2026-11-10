@@ -1,0 +1,39 @@
+# Large facilities
+
+The **公共** tool has a 标准 / 大型 switch above the facility tiles. 大型 swaps the six 2×2 facilities for their 3×3 versions: **中学** and **综合医院** (unlocked at 城区 / 1000 residents), **公安分局** and **消防总站** (梦城 / 2000), **城市公园** (河港 / 3000) and **大型水电站** (新城 / 5000). The landmarks stay visible under both. Each large one counts toward the same service as its small kind: it reaches further along the roads, holds more people (中学 / 综合医院 2400, 分局 / 总站 4500; the plant supplies 6500) and costs less upkeep per resident, but costs about three small ones up front. They need a free 3×3 lot with a street along one side, have no one-per-city limit, are undoable, and are saved with the city (save version 16).
+
+## Sub-features
+
+- `facility-switch` presses `[data-size="large"]`: `[data-service="highschool|hospital|policehq|firehq|citypark|powerplant"]` show and the small six hide (`hidden`); `[data-size="small"]` swaps back. With a facility selected, the switch selects the same service's other size.
+- `facility-locked` shows a locked large button disabled with `居民 1000 解锁` (etc.).
+- `facility-place` with 中学 selected: `#tool-hint` reads `… · 3×3 · 覆盖沿道路 26 格 · 容量 2400 人 · ¥6,500 · 月维护 ¥260`; hovering a lot shows the 3×3 outline and `#cost-tag` `中学 · ¥6,500 · 月 ¥260`, plus the coverage preview of the 小学 layer; click builds it: money drops by 6,500, `#toast` `中学建好了。…月维护 ¥260。`
+- `facility-undo` with Ctrl+Z: `已撤销建设施，退回 ¥6,500。`
+- `facility-card` with the browse tool on any of its tiles: `中学 大型公共设施 · 3×3`, its line, `覆盖 沿道路 26 格`, `本座容量 2400 人`, `片区服务 / 容量 N / M 人`, 地价. A small facility's card now reads `公共设施` with the same rows (小学: 800 人). A plant shows 供给 and 全城用量 / 供给.
+- `facility-tip` on a home inside an overloaded 小学 / 诊所 / 派出所 / 消防站 catchment: the reason ends `再建一座小学，或换成一座中学` once the large kind is unlocked.
+- `facility-look` draws each by day, night (windows) and in winter (snow on the park and the cooling tower).
+
+## How to get to it (user POV)
+
+- Grow the city to 城区 (1000 residents) or later; press **公共** (key 6), then **大型 · 3×3** above the tiles.
+- Click one, hover a lot beside a street, click to build. Ctrl+Z to undo; 拆除 to remove.
+
+## Driving it with control-dreamcity
+
+Preconditions:
+
+- Healthy doctor; `browser open`. Two ways in:
+  - **Real milestones:** `press --key F3`, `click --selector '#stress'` — the stress city reaches 都会 on day 1. Run it at speed 3 until money ≥ ¥45,000 (all six), then pause.
+  - **Demo:** `eval 'd => d.setMilestone(4)'` as setup only (no reward money; the demo's ¥20,000 pays for two or three).
+- Find a 3×3 lot with `eval` (no road / building / zone / water, `open`, a road tile along one side). The stress city is full: clear a block first with `tool --name erase` and `drag --from 123,123 --to 129,129` (and `132,123 → 138,129`); its corners `123,123`, `127,123`, `123,127`, `127,127`, `132,123`, `136,123` then fit one each.
+
+- **Switch.** `tool --name service`, `click --selector '[data-size="large"]'`; `[data-service="highschool"]` is visible, `[data-service="school"]` hidden. Screenshot `facilities/picker-large.png`.
+- **Place.** For each kind: `click --selector '[data-service="K"]'`, `look --x X+1 --y Y+1 --zoom 1` (the panel covers the middle of the screen at small zooms), `hover --x X --y Y --peek '#cost-tag'`, `click-tile --x X --y Y`, `settled`; `tile --x X+1 --y Y+1` reads `kind: "K"`; `#toast` `…建好了。…`.
+- **Card.** `tool --name select`, `click-tile` one of its tiles; read `#card-body`.
+- **Looks.** `eval 'd => d.setTime(.5)'` / `.02`, `d.setDay(120)` for winter; `look --zoom .45` for far. Screenshots `facilities/*-day|night|winter.png`.
+
+## Gotchas
+
+- The hovered tile is the facility's back (top-left) corner, not its centre.
+- A hidden tile (`hidden`) cannot be clicked: press the matching size first.
+- A large facility shares the small kind's coverage layer (中学 → 小学覆盖); there is no separate layer.
+- `setMilestone` skips milestone rewards.
