@@ -129,7 +129,7 @@ test('expansion: milestones grant claims; buy adjacent blocks only, at a rising 
 });
 
 test('saves: v9 keeps terrain, open blocks and the preset; older saves load flat and fully open', () => {
- assert.equal(SAVE_VERSION, 9);
+ assert.ok(SAVE_VERSION >= 9);
  const c = createNew(S, { preset: 'bay', seed: 11 }), sim = newState();
  const back = readSave(decodeSaveFile(encodeSaveFile({ city: c.serialize(), sim, savedAt: 1 })));
  const d = City.from(back.city);

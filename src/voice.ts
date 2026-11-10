@@ -252,10 +252,13 @@ export function voiceOf(zone: number, why?: Why): Voice | null {
 
 /** The card's opening sentence: about its first (most important) reason, or a good day when it has none. Fixed per
  * building and reason (rotates by building id), so reopening the card says the same thing. null for unzoned buildings. */
-export function voiceLine(r: Pick<BuildingReport, 'id' | 'zone' | 'why'> & Partial<Pick<BuildingReport, 'shop'>>): string | null {
+export function voiceLine(r: Pick<BuildingReport, 'id' | 'zone' | 'why'> & Partial<Pick<BuildingReport, 'shop' | 'shopName'>>): string | null {
  const why = r.why[0] as Why | undefined, v = voiceOf(r.zone, why);
  if (!v) return null;
- if (v === 'mixed' && r.shop && DOWNSTAIRS[r.shop]) return DOWNSTAIRS[r.shop];
+ if (v === 'mixed' && r.shop && DOWNSTAIRS[r.shop]) {
+  const line = DOWNSTAIRS[r.shop];
+  return r.shopName ? line.replace(`楼下是${r.shop}`, `楼下是${r.shopName}`) : line;
+ }
  const said = why ? SAYS[why] : GOOD[v], lines = Array.isArray(said) ? said : said[v] ?? [];
  return lines.length ? lines[r.id % lines.length] : null;
 }

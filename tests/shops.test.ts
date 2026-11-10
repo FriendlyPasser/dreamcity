@@ -28,7 +28,7 @@ test('the kind is fixed by the building id, and only shops and mixed-use buildin
  assert.equal(shopOf({ kind: 'mixed', id: 7 }), shopOf({ kind: 'shop', id: 7 }));
  assert.equal(shopOf({ kind: 'shop' }), null, 'no id, no kind');
  // Nothing new is saved: the kind is recomputed from the id the save already keeps.
- assert.equal(SAVE_VERSION, 9);
+ assert.equal(SAVE_VERSION, 10);
 });
 
 test('kinds spread evenly over a big city, and neighbours are not handed out in order', () => {
@@ -66,5 +66,5 @@ test('the card names the kind under the title; a mixed-use home on a good day ta
  const mixed = m.place('mixed', 10, 18, 0, 0, { w: 2, d: 2, floors: 3 })!;
  const mr = inspectBuilding(m, s, analyze(m, s), mixed);
  assert.match(formatBuildingCard(mr), new RegExp(`3 层 · 底层${mr.shop}`));
- assert.equal(voiceLine({ ...mr, why: [] }), DOWNSTAIRS[mr.shop!]);
+ assert.equal(voiceLine({ ...mr, why: [] }), DOWNSTAIRS[mr.shop!].replace(`楼下是${mr.shop}`, `楼下是${mr.shopName}`));
 });
