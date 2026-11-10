@@ -25,17 +25,20 @@
 // 13  Festivals and city events (#82): sim.festLast, festGain, eventRng, eventAt, eventOnce, eventLast, traces. A version-12
 //     save has held no festival yet and has no traces; its event stream is seeded from its sim rng (EVENT_SALT), and a
 //     pending event it carries gets no particular spot (eventAt -1: its trace goes on the first road when answered).
+// 14  Street decorations (#78): 'decor' buildings (variant = DECORS index; 花坛 / 小广场 / 喷泉). The shape is unchanged and
+//     older saves have none, so the step only relabels; the bump makes an older game report a newer save instead of an unknown kind.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
 import { upgradeState, HISTORY_MONTHS, WISH_SALT, EVENT_SALT, type SimState, type MonthPoint } from './sim';
 import { MAX_TRACES, TRACE_KINDS, SOFT_EVENTS } from './events';
 import { FESTIVALS } from './festivals';
+import { DECORS } from './decor';
 import { MAX_WISHES, WISH_KINDS, type WishKind } from './wishes';
 import { MILESTONES } from './progress';
 import { MAX_LINES, MAX_LINE_STOPS } from './transit';
 import { connectToEdge } from './traffic';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 13;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 14;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -90,6 +93,8 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  11: raw => ({ ...raw, version: 12, sim: isObj(raw.sim) ? { ...raw.sim, wishes: [], wishSeq: 1, wishRng: ((typeof raw.sim.rng === 'number' ? raw.sim.rng : 1)^WISH_SALT)|0, wishNext: 0, wishDeclined: [], wishOnce: [] } : raw.sim }),
  // Festivals and city events (#82). No festival held yet, no traces; the event stream is derived from the sim rng.
  12: raw => ({ ...raw, version: 13, sim: isObj(raw.sim) ? { ...raw.sim, festLast: [0, 0, 0, 0], festGain: 0, eventRng: ((typeof raw.sim.rng === 'number' ? raw.sim.rng : 1)^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [] } : raw.sim }),
+ // Street decorations (#78). Older saves have none: nothing to fill.
+ 13: raw => ({ ...raw, version: 14 }),
 };
 export function migrate(raw: unknown): Raw {
  let v = versionOf(raw), cur = raw as Raw;
@@ -144,6 +149,7 @@ function checkCity(raw: unknown): CityData {
   if (!int(o.x, 0, n-1) || !int(o.y, 0, n-1) || (o.x as number)+(o.w as number) > n || (o.y as number)+(o.d as number) > n) corrupt(`${at} 的占地超出地图`);
   if (!int(o.floors, 0, MAX_FLOORS)) corrupt(`${at} 的层数无效`);
   if (!int(o.color, 0, 255) || !int(o.variant, 0, 255)) corrupt(`${at} 的外观数据无效`);
+  if (o.kind === 'decor' && (!int(o.variant, 0, DECORS.length-1) || o.w !== 1 || o.d !== 1)) corrupt(`${at} 的装饰类型无效`);
   if (o.occ !== undefined && !(fin(o.occ) && (o.occ as number) >= 0 && (o.occ as number) <= 1)) corrupt(`${at} 的入住率无效`);
   const x = o.x as number, y = o.y as number, w = o.w as number, d = o.d as number;
   for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) {

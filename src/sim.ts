@@ -1,4 +1,5 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
+import { decorOf } from './decor';
 import { nearWater } from './terrain';
 import { computeTraffic, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type HomeJobs, type Trip } from './traffic';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
@@ -284,6 +285,7 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
   else if (z===6) { stamp(noise, n, b, 2, .1); stamp(lv, n, b, 4, .03); }
   else if (z===4) stamp(lv, n, b, 2, .03); // garden lots
   else if (b.kind==='tree') { stamp(lv, n, b, 3, .07); stamp(pollution, n, b, 2, -.08); }
+  else if (b.kind==='decor') { const d = decorOf(b); if (d) stamp(lv, n, b, d.reach, d.value); } // #78: no air cleaning
   else if (b.kind==='utility') stamp(noise, n, b, 3, .2);
  }
  const c = coverage;
