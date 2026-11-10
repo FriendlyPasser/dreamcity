@@ -63,6 +63,6 @@ test('街景装饰：树木工具里选花坛、小广场、喷泉，扣钱、�
   const night = await shot('decor-night');
   expect(Buffer.compare(day, night)).not.toBe(0);
   await game.dc(d => { d.setTime(.5); d.setDay(120); });
-  await expect(page.locator('#clock')).toContainText('1 月');
+  await expect(page.locator('#clock')).toContainText('冬');
   await shot('decor-winter');
 });
