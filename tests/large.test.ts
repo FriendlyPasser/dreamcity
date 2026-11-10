@@ -88,10 +88,10 @@ test('the card says 大型公共设施, its reach, its own capacity and its catc
  const { c, s } = town(); build(c, s, 'highschool', 4);
  const html = formatBuildingCard(inspectBuilding(c, s, analyze(c, s), c.at(5, 18)!));
  assert.match(html, /中学<small>大型公共设施 · 3×3<\/small>/); assert.ok(html.includes(LARGE.highschool.line));
- assert.match(html, /沿道路 24 格/); assert.match(html, /本座容量<\/span><b>2400 人/); assert.match(html, /片区服务 \/ 容量<\/span><b>0 \/ 2400 人/);
+ assert.match(html, /沿道路 26 格/); assert.match(html, /本座容量<\/span><b>2400 人/); assert.match(html, /片区服务 \/ 容量<\/span><b>0 \/ 2400 人/);
  build(c, s, 'school', 30); const small = formatBuildingCard(inspectBuilding(c, s, analyze(c, s), c.at(30, 18)!));
  assert.match(small, /小学<small>公共设施<\/small>/); assert.match(small, /本座容量<\/span><b>800 人/);
- assert.equal(facilityHint('highschool', 1), '一所中学顶三所小学，操场上总有人在跑步 · 3×3 · 覆盖沿道路 24 格 · 容量 2400 人 · ¥6,500 · 月维护 ¥260');
+ assert.equal(facilityHint('highschool', 1), '一所中学顶三所小学，操场上总有人在跑步 · 3×3 · 覆盖沿道路 26 格 · 容量 2400 人 · ¥6,500 · 月维护 ¥260');
  assert.match(facilityHint('powerplant', 1), / · 3×3 · 供给 6500 · /);
 });
 
@@ -124,4 +124,14 @@ test('large facilities survive the worker snapshot, save, export / import; save 
  assert.equal(up.version, SAVE_VERSION); assert.deepEqual({ ...up, version: 15 }, structuredClone(old));
  const bad = structuredClone(toStored(g)) as any; bad.city.buildings.find((b: Building) => b.kind === 'hospital').w = 2;
  assert.throws(() => readSave(bad), (e: unknown) => e instanceof SaveContentError && /大型设施占地无效/.test(e.message));
+});
+
+test('balance: in an 8000-resident district large facilities save upkeep and space for more up front; in a 2600 one small ones are cheaper', async () => {
+ const { facilityScenario } = await import('../src/balance');
+ const [s8, l8] = (['small', 'large'] as const).map(p => facilityScenario(7, p, 0));
+ const [s2, l2] = (['small', 'large'] as const).map(p => facilityScenario(4, p, 0));
+ assert.ok(s8.pop > 8000 && s8.pop < 9000);
+ assert.ok(l8.upkeep < s8.upkeep && l8.tiles < s8.tiles && l8.cost > s8.cost, JSON.stringify([s8.upkeep, l8.upkeep, s8.cost, l8.cost]));
+ assert.ok(s2.upkeep < l2.upkeep && s2.cost < l2.cost, JSON.stringify([s2.upkeep, l2.upkeep]));
+ for (const r of [s8, l8, s2, l2]) { assert.equal(r.overloaded, 0); assert.ok(r.happiness > .6, `${r.plan} ${r.happiness}`); }
 });

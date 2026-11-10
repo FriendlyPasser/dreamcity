@@ -12,15 +12,15 @@ export const isLarge = (k: Kind): k is LargeKind => (LARGE_KINDS as string[]).in
 // the plant, supply (as UTILITY_CAPACITY); 0 for the park. value / reach: the city park's extra land-value stamp.
 export type Large = { base: ServiceKind; label: string; cost: number; upkeep: number; radius: number; capacity: number; desc: string; line: string; value?: number; reach?: number };
 export const LARGE: Record<LargeKind, Large> = {
- highschool: { base: 'school', label: '中学', cost: 6500, upkeep: 260, radius: 24, capacity: 2400, desc: '一所中学顶三所小学，操场上总有人在跑步',
+ highschool: { base: 'school', label: '中学', cost: 6500, upkeep: 260, radius: 26, capacity: 2400, desc: '一所中学顶三所小学，操场上总有人在跑步',
   line: '放学铃一响，校门口的文具店和面包房就忙起来了。' },
- hospital: { base: 'clinic', label: '综合医院', cost: 7000, upkeep: 280, radius: 24, capacity: 2400, desc: '科室齐全的大医院，夜里也亮着灯',
+ hospital: { base: 'clinic', label: '综合医院', cost: 7000, upkeep: 280, radius: 26, capacity: 2400, desc: '科室齐全的大医院，夜里也亮着灯',
   line: '住院部的窗口能看见半座城，探病的人顺手带一束花。' },
- policehq: { base: 'police', label: '公安分局', cost: 5500, upkeep: 220, radius: 22, capacity: 4500, desc: '管一大片街区的分局，巡逻车从这里出发',
+ policehq: { base: 'police', label: '公安分局', cost: 5500, upkeep: 220, radius: 24, capacity: 4500, desc: '管一大片街区的分局，巡逻车从这里出发',
   line: '分局门口的老警察记得每条小路的名字。' },
- firehq: { base: 'fire', label: '消防总站', cost: 5500, upkeep: 220, radius: 22, capacity: 4500, desc: '有训练塔和三台消防车的总站',
+ firehq: { base: 'fire', label: '消防总站', cost: 5500, upkeep: 220, radius: 24, capacity: 4500, desc: '有训练塔和三台消防车的总站',
   line: '每周三上午的演练，孩子们趴在栏杆上看云梯升起来。' },
- citypark: { base: 'park', label: '城市公园', cost: 2600, upkeep: 100, radius: 15, capacity: 0, value: .06, reach: 6, desc: '有池塘和长椅的大公园，周边地价更高',
+ citypark: { base: 'park', label: '城市公园', cost: 2600, upkeep: 100, radius: 16, capacity: 0, value: .06, reach: 6, desc: '有池塘和长椅的大公园，周边地价更高',
   line: '池塘边的长椅上，每天下午都坐着下棋的老人。' },
  powerplant: { base: 'utility', label: '大型水电站', cost: 9000, upkeep: 500, radius: 0, capacity: 6500, desc: '一座顶三座的水电站，冷却塔远远就能看见',
   line: '冷却塔冒出的白汽，远看像城边的一朵云。' },
