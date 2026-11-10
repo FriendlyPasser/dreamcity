@@ -7,9 +7,11 @@ test('街景装饰：树木工具里选花坛、小广场、喷泉，扣钱、�
   await game.boot();
   await page.mouse.click(720, 300); await page.keyboard.press('Space');
   await expect.poll(() => game.speed()).toBe('0');
-  // A free row of five tiles in the demo district (no road, building or zone), with a road nearby so it is in town.
+  // A free row of five tiles, clear in front, in the demo district (no road, building or zone), with a road nearby so it is in town.
   const at = await game.dc(d => { for (let y = 100; y < 160; y++) for (let x = 100; x < 160; x++) {
     let ok = true; for (let k = 0; k < 5 && ok; k++) { const t = d.tile(x+k, y); ok = !t.road && !t.building && !t.zone && !t.water && t.open; }
+    // Nothing standing in front (larger x + y) to hide it from the camera.
+    for (let j = 0; j < 4 && ok; j++) for (let i = 0; i < 8 && ok; i++) if (i+j > 0 && (j > 0 || i >= 5)) ok = !d.tile(x+i, y+j).building;
     if (ok && (d.tile(x, y-1).road || d.tile(x, y+1).road)) return { x, y }; } return null; });
   expect(at, 'a free row').not.toBeNull();
   const { x, y } = at!;
