@@ -5,12 +5,15 @@
 // Every slot holds a versioned container (savefile.ts); reads migrate and check it, so a damaged or newer save is reported as
 // such (corrupt / version) instead of being loaded.
 import { readSave, toStored, SaveContentError, type SaveGame } from './savefile';
+import { addPhoto, checkAlbum, type AlbumPhoto } from './album';
 export type { SaveGame } from './savefile';
 // Before per-city saves: slot1 (存档 button), auto (month end), safety (before the city was replaced). Only read now, once, to
 // carry the newest of slot1 / auto over into the city list (see migrateLegacy in saving.ts).
 export const MANUAL_SLOT = 'slot1', AUTO_SLOT = 'auto', SAFETY_SLOT = 'safety';
 // Each city's save lives under CITY_PREFIX + its id; INDEX_KEY holds the list of cities.
 export const CITY_PREFIX = 'city:', INDEX_KEY = 'cities';
+// Each city's growth album (#83) sits beside its save under ALBUM_PREFIX + id: not part of the save, deleted with the city.
+export const ALBUM_PREFIX = 'album:';
 export type CityMeta = { id: string; name: string; day: number; pop: number; savedAt: number };
 const DB = 'dreamcity', STORE = 'saves';
 export type SaveErrorKind = 'unavailable' | 'quota' | 'aborted' | 'failed' | 'corrupt' | 'version';
@@ -90,7 +93,20 @@ export class SaveStore {
  }
  getCity(id: string) { return this.get(CITY_PREFIX + id); }
  deleteCity(id: string): Promise<void> {
-  return this.enqueue(() => this.run('readwrite', s => { this.editIndex(s, l => l.filter(m => m.id !== id)); return s.delete(CITY_PREFIX + id); }).then(() => {}));
+  return this.enqueue(() => this.run('readwrite', s => { this.editIndex(s, l => l.filter(m => m.id !== id)); s.delete(ALBUM_PREFIX + id); return s.delete(CITY_PREFIX + id); }).then(() => {}));
+ }
+ // A city's album in level order; [] when it has none. Damaged entries are skipped, never fatal.
+ getAlbum(id: string): Promise<AlbumPhoto[]> {
+  return this.enqueue(async () => checkAlbum(await this.run<unknown>('readonly', s => s.get(ALBUM_PREFIX + id))));
+ }
+ // Add one picture (read, add, write in one transaction); a level already in the album is kept as it was.
+ addAlbumPhoto(id: string, p: AlbumPhoto): Promise<void> {
+  return this.enqueue(() => this.run('readwrite', s => { const r = s.get(ALBUM_PREFIX + id); r.onsuccess = () => { s.put(addPhoto(checkAlbum(r.result), p), ALBUM_PREFIX + id); }; return r; }).then(() => {}));
+ }
+ // Replace a city's whole album (an imported file that carried one).
+ putAlbum(id: string, list: AlbumPhoto[]): Promise<void> {
+  const ok = checkAlbum(list);
+  return this.enqueue(() => this.run('readwrite', s => (ok.length ? s.put(ok, ALBUM_PREFIX + id) : s.delete(ALBUM_PREFIX + id)) as IDBRequest).then(() => {}));
  }
  // The city list, most recently saved first; undefined if no index was ever written (a save from before per-city saves).
  listCities(): Promise<CityMeta[] | undefined> {
