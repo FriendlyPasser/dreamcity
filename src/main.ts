@@ -1,6 +1,6 @@
 import { Application, Container, Graphics, Rectangle, Sprite, Text, type Texture } from 'pixi.js';
 import { createNew, canExpand, expandPrice, expandLeft, blockInfo, openCount } from './terrain';
-import { BLOCK, PRESET_LABEL, type Preset, City, createDemo, iso, uniso, zoomAt, seeded, roadShape, SERVICE_KINDS, CHUNK, MAP_SIZE, specs, ZONE_OF, isService, type Building, type Point, type Zone, type ServiceKind } from './core';
+import { BLOCK, PRESET_LABEL, type Preset, City, createDemo, iso, uniso, zoomAt, seeded, roadShape, drawOrder, depthKey, SERVICE_KINDS, CHUNK, MAP_SIZE, specs, ZONE_OF, isService, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
 import { newState, openDemo, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, effectiveCoverage, roadDistance, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, UNDOABLE, type Edit, type EditResult } from './edits';
@@ -509,9 +509,8 @@ function updateObjects(){
  const b=visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${season}|${night>0}`;
  if(key===objectsKey){applyLight();return;}objectsKey=key;
  if(sortedKey!==`${cityVersion}|${season}`){sortedKey=`${cityVersion}|${season}`;
-  // Sort by footprint center; ties (same-shape lots offset diagonally) go by the axis the lot is long on.
-  // Checked against every pair of 1×1/2×1/1×2/2×2 footprints that overlap on screen.
-  sortedAll=[...city.buildings.values()].sort((a,b)=>(2*(a.x+a.y)+a.w+a.d)-(2*(b.x+b.y)+b.w+b.d)||(a.x*a.d+a.y*a.w)-(b.x*b.d+b.y*b.w));
+  // Footprint-centre order (core.ts drawOrder), checked up to 3×3 / 4×4 in tests/occlusion.test.ts.
+  sortedAll=[...city.buildings.values()].sort(drawOrder);
   for(const [id,s]of sprites){const bb=city.buildings.get(id);if(!bb||artKey(bb,season,facadeOf())!==s.key){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();sprites.delete(id);}}
   // Season / city change drops old art keys; keep only textures still referenced by remaining sprites (#29).
   cache.retain(new Set([...sprites.values()].map(s=>s.key)));}
@@ -538,7 +537,7 @@ const walkerPool:Graphics[]=[];
 function placeWalkers(){
  for(const g of walkerPool){g.clear();g.parent?.removeChild(g);}
  const spots=vehicles.walkers;if(!spots.length)return;
- const keys=ordered.map(b=>2*(b.x+b.y)+b.w+b.d);
+ const keys=ordered.map(depthKey);
  for(let start=0,used=0;start<spots.length;used++){
   const depth=2*(spots[start].x+spots[start].y);let lo=0,hi=keys.length;
   while(lo<hi){const m=(lo+hi)>>1;if(keys[m]<=depth)lo=m+1;else hi=m;}
