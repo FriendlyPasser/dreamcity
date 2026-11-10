@@ -5,7 +5,7 @@ import { newState, step, FREE_MONEY, START_MONEY, type SimState } from '../src/s
 import { applyEdit, UNDOABLE, type Edit, type EditResult } from '../src/edits';
 import { createNew, openCount } from '../src/terrain';
 import { MILESTONES, floorCap, canUse } from '../src/progress';
-import { readSave, toStored, migrate, SAVE_VERSION, SaveContentError } from '../src/savefile';
+import { readSave, toStored, migrate, loadCity, SAVE_VERSION, SaveContentError } from '../src/savefile';
 import { SimHost, type FromHost } from '../src/simhost';
 import { cityLine } from '../src/saving';
 import { rewardText } from '../src/wishes';
@@ -99,4 +99,14 @@ test('free build: the city list marks free-build cities', () => {
  const date = (d: number) => `第 ${d} 天`;
  assert.match(cityLine({ id: 'a', name: '风铃町', day: 3, pop: 10, savedAt: 0, free: true }, date), /^自由建造 · /);
  assert.doesNotMatch(cityLine({ id: 'b', name: '老城', day: 3, pop: 10, savedAt: 0 }, date), /自由建造/);
+});
+
+test('free build: an old (version 16) save loads as a usual city and runs day by day exactly as before', () => {
+ const city = createDemo(), s = newState(7); for (let d = 0; d < 20; d++) step(city, s);
+ const now = toStored({ city: city.serialize(), sim: structuredClone(s), savedAt: 1 });
+ const { free: _f, ...oldSim } = now.sim, old = { ...now, version: 16, sim: oldSim };
+ const g = readSave(structuredClone(old)), c2 = loadCity(g, city.size).city, s2 = g.sim;
+ const a: string[] = [], b: string[] = [];
+ for (let d = 0; d < 60; d++) { step(city, s); step(c2, s2); a.push(`${s.pop}|${s.money}|${s.rng}|${s.milestone}|${city.buildings.size}`); b.push(`${s2.pop}|${s2.money}|${s2.rng}|${s2.milestone}|${c2.buildings.size}`); }
+ assert.equal(s2.free, 0); assert.deepEqual(b, a);
 });
