@@ -442,8 +442,11 @@ async function cmdBrowser(args) {
         return { ok: true, inFlight: 0 };
       }
       case 'new-city': {
-        if (await page.locator('#drawer-settings').isHidden()) await page.click('#btn-settings');
-        await page.click('#cities');
+        // The settings drawer can read as open on connect and be shut a moment later (seen after a CDP reconnect with the
+        // drawer left open), so open it, and once more if #cities is not clickable yet.
+        const openSettings = async () => { if (await page.locator('#drawer-settings').isHidden()) await page.click('#btn-settings'); };
+        await openSettings();
+        try { await page.click('#cities', { timeout: 5_000 }); } catch { await openSettings(); await page.click('#cities'); }
         // The terrain radio keeps its last choice within a page session, so always set it (default 平原).
         const preset = args.preset || 'plain';
         if (!['plain', 'valley', 'bay'].includes(preset)) die('--preset must be plain|valley|bay');
@@ -453,9 +456,10 @@ async function cmdBrowser(args) {
         if (!['build', 'free'].includes(mode)) die('--mode must be build|free');
         await page.locator(`input[name="new-mode"][value="${mode}"]`).check();
         await page.click('#start-guided');
+        // Also wait for the picked mode: leaving one empty city for another would pass the emptiness check at once.
         await page.waitForFunction(
-          () => window.dreamcity.buildings === 0 && window.dreamcity.sim.pop === 0,
-          null,
+          (free) => window.dreamcity.buildings === 0 && window.dreamcity.sim.pop === 0 && window.dreamcity.sim.free === free,
+          mode === 'free' ? 1 : 0,
           { timeout: 30_000 },
         );
         const land = await page.evaluate(() => window.dreamcity.land().preset);

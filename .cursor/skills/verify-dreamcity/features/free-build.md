@@ -38,3 +38,5 @@ Preconditions:
 - Facility buttons still show their price and upkeep in a free city; nothing is deducted. Assert `#money` text, not `d.sim.money` (a free city keeps a large internal number).
 - The 我的城市 mark comes from the saved index; a city converted just now shows it after its next save (the convert edit saves soon; switching cities saves at once).
 - Demo start is always a usual city.
+- `new-city` waits for the picked mode as well as an empty city: going from one empty city to another passes the emptiness check at once, so reading `sim.free` right after it used to report the old city's mode.
+- `new-city` started with the settings drawer already open could find it shut by the time it clicked `#cities` (seen after a CDP reconnect); it now reopens the drawer once and retries.
