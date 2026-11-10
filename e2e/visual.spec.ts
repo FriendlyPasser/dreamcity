@@ -75,3 +75,34 @@ test('3×3 地标在示例街区：近景、远景，白天、夜晚、冬天', 
   await game.look(at!.x+1, at!.y+1, .45);
   await shot('landmark-far-winter');
 });
+
+// #78 part 2: the six 3×3 facilities side by side in the demo, near by day, night and in winter. Placed with the real tool.
+test('3×3 大型设施在示例街区：近景白天、夜晚、冬天', async ({ page, game }, info) => {
+  test.setTimeout(240_000);
+  await game.boot();
+  await page.mouse.click(720, 300); await page.keyboard.press('Space');
+  await game.dc(d => { d.setMilestone(7); d.setWeather('clear'); d.setTime(.5); });
+  await game.tool('service'); await page.click('[data-size="large"]');
+  const placed: string[] = [];
+  for (const k of ['highschool', 'citypark', 'firehq']) {
+    const at = await game.dc(d => { for (let y = 100; y < 160; y++) for (let x = 100; x < 175; x++) { let ok = true;
+      for (let j = 0; j < 3 && ok; j++) for (let i = 0; i < 3 && ok; i++) { const t = d.tile(x+i, y+j); ok = !t.road && !t.building && !t.zone && !t.water && t.open; }
+      if (ok && [0, 1, 2].some(i => d.tile(x+i, y-1).road || d.tile(x+i, y+3).road || d.tile(x-1, y+i).road || d.tile(x+3, y+i).road)) return { x, y }; } return null; });
+    if (!at) break;
+    await page.click(`[data-service="${k}"]`);
+    await game.look(at.x+1, at.y+1, 1.4);
+    await game.clickTile(at.x, at.y); await game.settled();
+    if ((await game.tile(at.x+1, at.y+1)).kind === k) placed.push(k);
+  }
+  expect(placed.length).toBeGreaterThan(0);
+  await game.tool('select');
+  const shot = async (name: string) => { const b = await page.screenshot(); await info.attach(name, { body: b, contentType: 'image/png' }); return b; };
+  await expect.poll(() => game.dc(d => d.night)).toBeLessThan(.05);
+  const day = await shot('facility-near-day');
+  await game.dc(d => d.setTime(.02));
+  await expect.poll(() => game.dc(d => d.night)).toBeGreaterThan(.9);
+  expect(Buffer.compare(day, await shot('facility-near-night'))).not.toBe(0);
+  await game.dc(d => { d.setTime(.5); d.setDay(120); });
+  await expect(page.locator('#clock')).toContainText('冬');
+  await shot('facility-near-winter');
+});

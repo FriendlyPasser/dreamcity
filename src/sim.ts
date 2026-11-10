@@ -1,6 +1,7 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
 import { decorOf } from './decor';
 import { isLandmark, LANDMARKS } from './landmarks';
+import { isLarge, LARGE, largeOf } from './large';
 import { nearWater } from './terrain';
 import { computeTraffic, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type HomeJobs, type Trip } from './traffic';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
@@ -86,9 +87,10 @@ export const SERVICES: Record<ServiceKind, { label: string; cost: number; upkeep
 // workshops double. Shortage spreads evenly over all street-front buildings.
 export const UTILITY_CAPACITY = 2000;
 export function utilitySupply(city: City, budget = 1) {
- let demand = 0, plants = 0;
- for (const b of city.buildings.values()) { if (b.kind==='utility') plants++; else { const u = uses(b); demand += (u.r+u.c+u.i*2)*occ(b); } }
- return { demand: Math.round(demand), capacity: Math.round(plants*UTILITY_CAPACITY*budget) };
+ let demand = 0, plants = 0; // plants: total supply at budget 1
+ // A large plant (#78) supplies LARGE.powerplant.capacity.
+ for (const b of city.buildings.values()) { if (b.kind==='utility') plants += UTILITY_CAPACITY; else if (b.kind==='powerplant') plants += LARGE.powerplant.capacity; else { const u = uses(b); demand += (u.r+u.c+u.i*2)*occ(b); } }
+ return { demand: Math.round(demand), capacity: Math.round(plants*budget) };
 }
 export const newState = (seed = 1): SimState => ({
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3, farm: 0, mill: 0 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
@@ -114,13 +116,16 @@ export const transitUpkeep = (stops: number, plan: TransitPlan, budget: number) 
 export function census(city: City) {
  let pop = 0, cJobs = 0, iJobs = 0, trees = 0, roads = 0, roadUpkeep = 0, stops = 0;
  const services: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
+ // serviceUpkeep: monthly upkeep of every facility at budget 1, small and large (#78).
+ let serviceUpkeep = 0;
  for (const b of city.buildings.values()) {
   if (ZONE_OF[b.kind]) { const u = uses(b), o = occ(b); pop += Math.round(u.r*o); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o); }
-  else if (isService(b.kind)) services[b.kind]++; else if (b.kind==='stop') stops++; else if (!isLandmark(b.kind)) trees++; // landmarks (#78): no upkeep
+  else if (isService(b.kind)) { services[b.kind]++; serviceUpkeep += SERVICES[b.kind].upkeep; }
+  else if (isLarge(b.kind)) serviceUpkeep += LARGE[b.kind].upkeep; else if (b.kind==='stop') stops++; else if (!isLandmark(b.kind)) trees++; // landmarks (#78): no upkeep
  }
  // roads: road tiles of any level; roadUpkeep: their monthly upkeep by level (#57; 街道 ¥0.5 each, as before levels).
  for (const r of city.roads) if (r) { roads++; roadUpkeep += roadSpec(r).upkeep; }
- return { pop, cJobs, iJobs, trees, roads, roadUpkeep, services, stops };
+ return { pop, cJobs, iJobs, trees, roads, roadUpkeep, services, serviceUpkeep, stops };
 }
 // Residents want jobs; shops want shoppers; workshops want workers. Taxes and mood push all three.
 // Demand model coefficients, shared with the demand tooltip (explainDemand in inspect.ts) so the two cannot drift apart.
@@ -160,7 +165,18 @@ export function roadDistance(city: City) {
 }
 // Service coverage 0..1: walk the road network from the roads touching each station, then step a few tiles off the road.
 // existing=false seeds only the extras: the reach of one planned facility, for a cheap hover preview.
-export function serviceCoverage(city: City, kind: ServiceKind, radius: number, extras: { x: number; y: number; w: number; d: number }[] = [], existing = true) {
+// Large facilities (#78) of the kind reach bigRadius instead: their reach is walked on its own and the two maps are combined
+// by their max (coverage from several sources is the max of each). A city without one walks once, exactly as before.
+// An extra with big set is a planned large facility.
+export function serviceCoverage(city: City, kind: ServiceKind, radius: number, extras: Lot[] = [], existing = true, bigRadius = radius) {
+ const big = largeOf(kind), small: Lot[] = [], large: Lot[] = [];
+ if (existing) for (const b of city.buildings.values()) { if (b.kind===kind) small.push(b); else if (b.kind===big) large.push(b); }
+ for (const e of extras) (e.big ? large : small).push(e);
+ const cov = reach(city, radius, small); if (!large.length) return cov;
+ const far = reach(city, bigRadius, large); for (let i = 0; i < cov.length; i++) if (far[i] > cov[i]) cov[i] = far[i];
+ return cov;
+}
+function reach(city: City, radius: number, lots: Lot[]) {
  const n = city.size, rd = new Int16Array(n*n).fill(-1), cov = new Float32Array(n*n), q: number[] = [];
  const seed = (x0: number, y0: number, w: number, d: number) => {
   for (let y = y0; y < y0+d; y++) for (let x = x0; x < x0+w; x++) {
@@ -169,8 +185,7 @@ export function serviceCoverage(city: City, kind: ServiceKind, radius: number, e
    for (const j of neighbours(i, n)) if (j>=0 && city.roads[j] && rd[j]<0) { rd[j] = 0; q.push(j); }
   }
  };
- if (existing) for (const b of city.buildings.values()) if (b.kind===kind) seed(b.x, b.y, b.w, b.d);
- for (const e of extras) seed(e.x, e.y, e.w, e.d);
+ for (const e of lots) seed(e.x, e.y, e.w, e.d);
  for (let h = 0; h < q.length; h++) {
   const i = q[h], d = rd[i]+1; if (d > radius) continue;
   for (const j of neighbours(i, n)) if (j>=0 && city.roads[j] && rd[j]<0) { rd[j] = d; q.push(j); }
@@ -201,7 +216,7 @@ export const SERVICE_MIN_SHARE = .5, SERVICE_CATCHMENT = .1;
 export type CatchmentLoad = { at: number; residents: number; capacity: number; share: number };
 // residents / capacity: city totals; share: the most crowded catchment's (1 when none is over capacity).
 export type ServiceLoad = { residents: number; capacity: number; share: number; groups: CatchmentLoad[] };
-export type Lot = { x: number; y: number; w: number; d: number };
+export type Lot = { x: number; y: number; w: number; d: number; big?: boolean };
 // Only facilities that front a street count toward capacity (an unconnected one serves nobody).
 const frontsStreet = (n: number, dist: Uint8Array, b: Lot) => { for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) if (x>=0&&y>=0&&x<n&&y<n&&dist[y*n+x] <= 1) return true; return false; };
 const shareOf = (residents: number, capacity: number) => residents <= capacity || !capacity ? 1 : Math.max(SERVICE_MIN_SHARE, capacity/residents);
@@ -209,6 +224,7 @@ const shareOf = (residents: number, capacity: number) => residents <= capacity |
 // extras: planned facilities counted as if already built.
 function catchments(city: City, kind: ServiceKind, raw: Float32Array, dist: Uint8Array, extras: Lot[] = []) {
  const per = SERVICE_LOAD[kind]; if (!per) return undefined;
+ const big = largeOf(kind), bigPer = LARGE[big].capacity;
  const n = city.size, N = n*n, label = new Int32Array(N).fill(-1), groups: CatchmentLoad[] = [], q: number[] = [];
  for (let s = 0; s < N; s++) {
   if (!(raw[s] > 0) || label[s] >= 0) continue;
@@ -218,10 +234,10 @@ function catchments(city: City, kind: ServiceKind, raw: Float32Array, dist: Uint
  }
  const groupAt = (x: number, y: number) => x>=0&&y>=0&&x<n&&y<n ? label[y*n+x] : -1;
  for (const b of city.buildings.values()) {
-  if (b.kind===kind) { const g = groupAt(b.x, b.y); if (g >= 0 && frontsStreet(n, dist, b)) groups[g].capacity += per; }
+  if (b.kind===kind || b.kind===big) { const g = groupAt(b.x, b.y); if (g >= 0 && frontsStreet(n, dist, b)) groups[g].capacity += b.kind===big ? bigPer : per; }
   else if (housesPeople(ZONE_OF[b.kind]) && raw[b.y*n+b.x] > SERVICE_CATCHMENT) groups[label[b.y*n+b.x]].residents += uses(b).r*occ(b);
  }
- for (const e of extras) { const g = groupAt(e.x, e.y); if (g >= 0 && frontsStreet(n, dist, e)) groups[g].capacity += per; }
+ for (const e of extras) { const g = groupAt(e.x, e.y); if (g >= 0 && frontsStreet(n, dist, e)) groups[g].capacity += e.big ? bigPer : per; }
  let residents = 0, capacity = 0, share = 1;
  for (const g of groups) { g.share = shareOf(g.residents, g.capacity); g.residents = Math.round(g.residents); residents += g.residents; capacity += g.capacity; share = Math.min(share, g.share); }
  const load: ServiceLoad = { residents, capacity, share, groups: groups.filter(g => g.residents || g.capacity) };
@@ -246,7 +262,7 @@ export function loadAt(l: ServiceLoad, cov: Float32Array, n: number, i: number):
 // Effective (load-scaled) coverage of one service, exactly as analyze() computes it. With extras it answers "what if these
 // facilities were built": their reach and their capacity both count, so a preview can show relief under the old facilities too (#27).
 export function effectiveCoverage(city: City, kind: ServiceKind, budget: number, dist: Uint8Array, extras: Lot[] = []) {
- const cov = serviceCoverage(city, kind, Math.round(SERVICES[kind].radius*Math.sqrt(budget)), extras), c = catchments(city, kind, cov, dist, extras);
+ const k = Math.sqrt(budget), cov = serviceCoverage(city, kind, Math.round(SERVICES[kind].radius*k), extras, true, Math.round(LARGE[largeOf(kind)].radius*k)), c = catchments(city, kind, cov, dist, extras);
  if (c && c.load.share < 1) for (let i = 0; i < cov.length; i++) { const g = c.label[i]; if (g >= 0) cov[i] *= c.groups[g].share; }
  return { cov, load: c?.load };
 }
@@ -291,6 +307,8 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
   else if (isLandmark(b.kind)) { const l = LANDMARKS[b.kind]; stamp(lv, n, b, l.reach, l.value); stamp(cheer, n, b, l.reach, l.cheer); }
   else if (b.kind==='decor') { const d = decorOf(b); if (d) stamp(lv, n, b, d.reach, d.value); } // #78: no air cleaning
   else if (b.kind==='utility') stamp(noise, n, b, 3, .2);
+  else if (b.kind==='powerplant') stamp(noise, n, b, 4, .25);
+  else if (b.kind==='citypark') { const l = LARGE.citypark; stamp(lv, n, b, l.reach!, l.value!); }
  }
  const c = coverage;
  // Waterside lots are worth more (#58); a dry map gets all zeros, so older cities are unchanged.
@@ -502,7 +520,7 @@ export function step(city: City, s: SimState): StepResult {
  s.day++;
  if (s.day%30===0) {
   res.monthEnd = true;
-  const services = SERVICE_KINDS.reduce((sum, k) => sum+c.services[k]*SERVICES[k].upkeep, 0)*s.budget;
+  const services = c.serviceUpkeep*s.budget;
   s.ledger = {
    tax: Math.round(c.pop*s.taxes.r*.13+c.cJobs*s.taxes.c*.1+c.iJobs*s.taxes.i*.1),
    roads: Math.round(c.roadUpkeep), services: Math.round(services), trees: Math.round(c.trees*.2),

@@ -21,3 +21,17 @@ import { foodScenario, cutOff, type FoodPlan } from '../src/balance';
 const FOOD_NAME: Record<FoodPlan, string> = { imports: '只有住宅和商店（靠进口）', self: '农田 + 工坊 + 商店', noMill: '有农田、没有工坊', cut: '全链条，半年后断开出入口' };
 console.log(`\n### 食物产业链（${seeds} 个种子平均，第 ${months} 个月末）\n${head}`);
 for (const p of ['imports', 'self', 'noMill', 'cut'] as FoodPlan[]) console.log(line(FOOD_NAME[p], Array.from({ length: seeds }, (_, i) => { const { city, sim } = foodScenario(p, 7+i*11); if (p !== 'cut') return runScenario(city, sim, months)[months-1]; const half = months>>1; runScenario(city, sim, half); cutOff(city); return runScenario(city, sim, months-half)[months-half-1]; })));
+// Large facilities (#78): the same district served by small facilities only, large ones only, or a mix picked by gain per
+// upkeep; placed greedily until each service reaches a mean coverage of 60% with no overload. Then 6 months of play.
+import { facilityScenario, SERVED_TARGET, type FacilityPlan, type FacilityRow } from '../src/balance';
+const PLAN_NAME: Record<FacilityPlan, string> = { small: '只用小设施', large: '只用大型设施', mixed: '混合（按每元维护的收益挑）' };
+const facMonths = arg('--facility-months', 6);
+const fhead = '| 方案 | 居民 | 设施（大型） | 造价 | 月维护 | 每千人月维护 | 占地（格） | 治安 / 消防 / 教育 / 医疗 / 公园 | 超负荷 | 满意度 | 地价 | 水电负荷 | 6 个月后人口 / 满意度 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|';
+const pc = (v: number) => `${f(v*100)}%`;
+const fline = (r: FacilityRow) => `| ${PLAN_NAME[r.plan]} | ${r.pop} | ${r.facilities}（${r.large}） | ¥${r.cost.toLocaleString('zh-CN')} | ¥${r.upkeep.toLocaleString('zh-CN')} | ¥${f(r.upkeep/r.pop*1000)} | ${r.tiles} | ${[r.served.police, r.served.fire, r.served.school, r.served.clinic, r.served.park].map(pc).join(' / ')} | ${r.overloaded} | ${pc(r.happiness)} | ${pc(r.landValue)} | ${pc(r.utility)} | ${r.popAfter} / ${pc(r.happinessAfter)} |`;
+for (const [title, blocks] of [['约 8000 人（7×7 街区）', 7], ['约 2600 人（4×4 街区）', 4]] as const) {
+ const rows = (['small', 'large', 'mixed'] as FacilityPlan[]).map(p => facilityScenario(blocks, p, facMonths));
+ console.log(`\n### 大型设施：${title}，每项服务平均覆盖到 ${pc(SERVED_TARGET)} 且不超负荷为止\n${fhead}`);
+ for (const r of rows) console.log(fline(r));
+ console.log(''); for (const r of rows) console.log(`- ${PLAN_NAME[r.plan]}：${r.kinds}`);
+}

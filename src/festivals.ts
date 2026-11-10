@@ -53,7 +53,7 @@ export function liveliness(city: City, s: Pick<SimState, 'happiness' | 'food' | 
  let cherry = 0, ginkgo = 0, parks = 0, shops = 0;
  for (const b of city.buildings.values()) {
   if (b.kind === 'tree') { if (b.color === 1) cherry++; else if (b.color === 3) ginkgo++; }
-  else if (b.kind === 'park') parks++;
+  else if (b.kind === 'park' || b.kind === 'citypark') parks++;
   else if (hasShop(b.kind)) shops++;
  }
  const share = (have: number, full: number) => clamp01(have/full);

@@ -5,8 +5,9 @@ import { ArtCache, artKey, heightOf, INK, mix } from './art';
 import { newState, openDemo, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, effectiveCoverage, roadDistance, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, LANDMARKS, landmarkIn } from './landmarks';
+import { serviceOf, isLarge, largeOf, LARGE_KINDS } from './large';
 import type { AckOutcome, EditAck, UndoEntry } from './confirm';
-import { clearCutsOutside, stopCostTag, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
+import { clearCutsOutside, stopCostTag, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, facilityHint, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
 import { streetsOf, streetAt, NAME_ZOOM } from './names';
 import { primeMailbox, type Letter, type LetterTrigger } from './letters';
 import { wireMailbox, openMailbox, closeMailbox, mailboxChip, paintMailbox, mailDialog } from './mailui';
@@ -304,6 +305,8 @@ function refreshUnlocks(){refreshExpand();
   // Landmarks (#78): no upkeep, one per city.
   const built=isLandmark(k)&&!!landmarkIn(city,k);b.classList.toggle('built',built);
   b.querySelector('span')!.textContent=!open?`居民 ${MILESTONES[unlockLevel(k)].pop} 解锁`:built?'已建成 · 每城一座':`¥${info.cost.toLocaleString('zh-CN')}${info.upkeep?` · 月 ¥${info.upkeep}`:' · 3×3'}`;});
+ // #78: the 标准 / 大型 switch appears once a large facility is unlocked (城区); before that the panel stays as it was.
+ const big=LARGE_KINDS.some(k=>isUnlocked(sim.milestone,k));($('.svc-size') as HTMLElement).hidden=!big;if(!big&&serviceSize==='large')selectSize('small');
  const bus=isUnlocked(sim.milestone,'bus');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus));
  if(tool==='transit')selectTransitMode(transitMode);
 }
@@ -680,7 +683,13 @@ function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAl
  // Invalidate chunk info paint cache.
  for(const c of chunks){c.infoOf=null;}render();
 }
-function selectService(k:Facility){serviceKind=k;document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const on=b.dataset.service===k;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#tool-hint').textContent=isLandmark(k)?`${LANDMARKS[k].desc} · 3×3 · 临街 · 每城一座 · 抬高周边 ${LANDMARKS[k].reach} 格的地价和满意度 · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:`${SERVICES[k].desc} · ${k==='utility'?`供给 ${Math.round(UTILITY_CAPACITY*sim.budget)} · 沿道路送到所有临街建筑`:`覆盖沿道路 ${SERVICES[k].radius} 格`} · ¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月维护 ¥${SERVICES[k].upkeep}`;if(tool==='service'){setLayer(k==='utility'||isLandmark(k)?'none':k);updateServicePreview();}paintHover();}
+// #78: the 标准 / 大型 switch shows one size of facility tiles (landmarks under both). Switching it carries the selection over
+// to the same service's other size; selecting a facility of the other size flips the switch.
+let serviceSize:'small'|'large'='small';
+function showSize(z:'small'|'large'){serviceSize=z;document.querySelectorAll<HTMLButtonElement>('[data-size]').forEach(b=>{const on=b.dataset.size===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
+ document.querySelectorAll<HTMLButtonElement>('#services [data-service]').forEach(b=>{const k=b.dataset.service as Facility;if(!isLandmark(k))b.hidden=isLarge(k)!==(z==='large');});}
+function selectSize(z:'small'|'large'){showSize(z);if(!isLandmark(serviceKind)&&isLarge(serviceKind)!==(z==='large')){const base=serviceOf(serviceKind)!;selectService(z==='large'?largeOf(base):base);}}
+function selectService(k:Facility){serviceKind=k;if(!isLandmark(k)&&isLarge(k)!==(serviceSize==='large'))showSize(isLarge(k)?'large':'small');document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const on=b.dataset.service===k;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#tool-hint').textContent=isLandmark(k)?`${LANDMARKS[k].desc} · 3×3 · 临街 · 每城一座 · 抬高周边 ${LANDMARKS[k].reach} 格的地价和满意度 · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:facilityHint(k,sim.budget);if(tool==='service'){setLayer(k==='utility'||k==='powerplant'||isLandmark(k)?'none':serviceOf(k) as Layer);updateServicePreview();}paintHover();}
 function selectDensity(z:Zone){resZone=z;document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>{const on=Number(b.dataset.density)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
  const [,n,,d]=DENSITIES.find(([k])=>k===z)!;$('#tool-hint').textContent=`${n} · ${d}`;paintHover();}
 function selectIndustry(z:Zone){indZone=z;document.querySelectorAll<HTMLButtonElement>('[data-industry]').forEach(b=>{const on=Number(b.dataset.industry)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
@@ -721,6 +730,7 @@ $('#line-list').onclick=e=>{const t=(e.target as Element).closest<HTMLElement>('
 document.querySelectorAll<HTMLButtonElement>('[data-industry]').forEach(b=>b.onclick=()=>{sound.click();selectIndustry(Number(b.dataset.industry) as Zone);if(tool!=='zoneI')selectTool('zoneI');});
 document.querySelectorAll<HTMLButtonElement>('[data-green]').forEach(b=>b.onclick=()=>{sound.click();selectGreen(Number(b.dataset.green));if(tool!=='tree')selectTool('tree');});
 document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>b.onclick=()=>{sound.click();selectDensity(Number(b.dataset.density) as Zone);if(tool!=='zoneR')selectTool('zoneR');});
+document.querySelectorAll<HTMLButtonElement>('[data-size]').forEach(b=>b.onclick=()=>{sound.click();selectSize(b.dataset.size as 'small'|'large');});
 document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>b.onclick=()=>{sound.click();selectService(b.dataset.service as Facility);if(tool!=='service')selectTool('service');});
 document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=()=>{edit({t:'taxes',taxes:{...sim.taxes,[i.dataset.tax as 'r'|'c'|'i']:Number(i.value)}});updateHud();});
 $<HTMLInputElement>('#budget').oninput=e=>{edit({t:'budget',budget:Number((e.target as HTMLInputElement).value)/100});updateHud();};
@@ -732,12 +742,12 @@ function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag')
 // whose cells change (now or on the previous cell) repaint their info layer.
 let previewBase:{key:string;dist:Uint8Array;cur:Float32Array}|null=null;
 function updateServicePreview(){
- if(tool!=='service'||!hover||serviceKind==='utility'||isLandmark(serviceKind)){clearServicePreview();return;}
- const kind=serviceKind;
+ if(tool!=='service'||!hover||serviceKind==='utility'||serviceKind==='powerplant'||isLandmark(serviceKind)){clearServicePreview();return;}
+ const kind=serviceOf(serviceKind)!;
  const key=`${serviceKind}:${hover.x},${hover.y}:${cityVersion}:${sim.budget}`;if(key===previewKey)return;previewKey=key;
  const bk=`${serviceKind}:${cityVersion}:${sim.budget}`;
  if(previewBase?.key!==bk){const dist=previewBase&&previewBase.key.endsWith(`:${cityVersion}:${sim.budget}`)?previewBase.dist:roadDistance(city);previewBase={key:bk,dist,cur:effectiveCoverage(city,kind,sim.budget,dist).cov};}
- const m=servicePreview(city,kind,sim.budget,previewBase.dist,hover,previewBase.cur);
+ const m=servicePreview(city,serviceKind,sim.budget,previewBase.dist,hover,previewBase.cur);
  const gain=new Float32Array(m.cov.length);for(const i of m.gain)gain[i]=1;
  coveragePreview={kind,cov:m.cov,gain};
  const touched=new Set<number>(),S=city.size;for(const i of m.changed)touched.add(((((i/S)|0)/CHUNK)|0)*chunkN+(((i%S)/CHUNK)|0));

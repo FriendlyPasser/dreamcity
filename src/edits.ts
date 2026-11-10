@@ -13,8 +13,9 @@ import { applyStreetName, type StreetStamp } from './names';
 import { queueLetter, readLetter, isLetterTrigger, type LetterTrigger } from './letters';
 import { DECORS } from './decor';
 import { isLandmark, LANDMARKS, landmarkIn, type LandmarkKind } from './landmarks';
+import { isLarge, LARGE, type LargeKind } from './large';
 // What the 公共 tool builds: a public service (2×2) or a landmark (#78, 3×3). Its footprint is specs[kind].
-export type Facility = ServiceKind | LandmarkKind;
+export type Facility = ServiceKind | LandmarkKind | LargeKind;
 import { acceptWish, declineWish, MAX_WISHES, wishKey, type Wish } from './wishes';
 export type Edit =
  | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
@@ -179,7 +180,7 @@ export function serviceSpot(city: City, sim: SimState, kind: Facility, p: Point)
  const taken = isLandmark(kind) ? landmarkIn(city, kind) : undefined;
  const cost = facilityInfo(kind).cost; return { free, road, cost, taken, w, d, ok: free && road && !taken && cost<=sim.money && isUnlocked(sim.milestone, kind) };
 }
-export const facilityInfo = (k: Facility) => isLandmark(k) ? { ...LANDMARKS[k], upkeep: 0 } : SERVICES[k];
+export const facilityInfo = (k: Facility): { label: string; cost: number; upkeep: number; desc: string } => isLandmark(k) ? { ...LANDMARKS[k], upkeep: 0 } : isLarge(k) ? LARGE[k] : SERVICES[k];
 const fail = (msg: string): EditResult => ({ ok: false, msg, sound: 'error' });
 export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
  const n = city.size;
@@ -228,7 +229,7 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
    sim.money -= TREE_COST; return { ok: true, sound: 'plant', msg: '种下一棵银杏，周边地价会慢慢上升。' };
   }
   case 'service': {
-   if (!Object.hasOwn(specs, e.kind) || !(isLandmark(e.kind) || e.kind in SERVICES)) return { ok: false };
+   if (!Object.hasOwn(specs, e.kind) || !(isLandmark(e.kind) || isLarge(e.kind) || Object.hasOwn(SERVICES, e.kind))) return { ok: false };
    const s = serviceSpot(city, sim, e.kind, e.p), info = facilityInfo(e.kind), mark = isLandmark(e.kind);
    if (!isUnlocked(sim.milestone, e.kind)) return fail(`${info.label}在居民达到 ${MILESTONES[unlockLevel(e.kind)].pop} 人时解锁。`);
    if (s.taken) return fail(`${info.label}每座城市只能有一座，已经建在 (${s.taken.x}, ${s.taken.y})。拆掉那座才能换地方。`);
@@ -236,10 +237,11 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
    if (!s.free) return fail(`这里放不下：需要 ${s.w}×${s.d} 的空地。`);
    if (!s.road) return fail(mark ? `${info.label}需要临街，游客要能走到门口。` : `${info.label}需要临街，服务沿道路覆盖。`);
    if (!s.ok) return fail(`资金不够：需要 ${yuan(info.cost)}。`);
-   if (!city.place(e.kind, e.p.x, e.p.y, mark ? 0 : SERVICE_COLOR[e.kind as ServiceKind])) return { ok: false };
+   if (!city.place(e.kind, e.p.x, e.p.y, mark ? 0 : SERVICE_COLOR[isLarge(e.kind) ? LARGE[e.kind].base : e.kind as ServiceKind])) return { ok: false };
    for (let y = e.p.y; y < e.p.y+s.d; y++) for (let x = e.p.x; x < e.p.x+s.w; x++) city.zones[y*n+x] = 0;
    sim.money -= info.cost;
-   if (mark) return { ok: true, sound: 'build', msg: `${info.label}落成了。${(info as typeof LANDMARKS[LandmarkKind]).line}` };
+   if (mark) return { ok: true, sound: 'build', msg: `${info.label}落成了。${LANDMARKS[e.kind as LandmarkKind].line}` };
+   if (isLarge(e.kind)) return { ok: true, sound: 'build', msg: `${info.label}建好了。${LARGE[e.kind].line}月维护 ${yuan(info.upkeep)}。` };
    return { ok: true, sound: 'build', msg: `${info.label}建好了。${info.desc}。月维护 ${yuan(info.upkeep)}。` };
   }
   case 'stop': {

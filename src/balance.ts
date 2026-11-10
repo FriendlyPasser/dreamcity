@@ -1,7 +1,8 @@
 // Density balance scenarios (#27): the same district with only the housing type changed, run for months and measured.
 // Pure and deterministic; used by tests and by `npm run balance` to print the before/after numbers.
-import { createEmpty, ZONE_OF, housesPeople, type Zone, type ServiceKind } from './core';
-import { newState, step, type SimState } from './sim';
+import { createEmpty, City, ZONE_OF, housesPeople, roadLine, specs, type Building, type Kind, type Zone, type ServiceKind } from './core';
+import { newState, step, analyze, census, effectiveCoverage, roadDistance, utilitySupply, uses, SERVICES, UTILITY_CAPACITY, type SimState } from './sim';
+import { LARGE, isLarge, largeOf, serviceOf } from './large';
 export type Housing = 'low' | 'medium' | 'high' | 'mixed';
 export const HOUSING_ZONE: Record<Housing, Zone> = { low: 4, medium: 1, high: 5, mixed: 6 };
 // twoSided: housing on both sides of the avenue (twice the homes for the same services); shops and industry move behind it.
@@ -75,4 +76,89 @@ export function foodScenario(plan: FoodPlan, seed = 7) {
  c.place('police', 52, 56); c.place('fire', 60, 56); c.place('school', 70, 56); c.place('clinic', 80, 56); c.place('park', 90, 56);
  for (const x of [53, 61, 71, 81, 91]) for (let y = 58; y < 63; y++) c.roads[y*N+x] = 1;
  return { city: c, sim: newState(seed) };
+}
+// Large facilities (#78): one district served two ways, small facilities only or large ones only (and a mix), placed greedily
+// on the same reserved lots until every service reaches its residents without overload. Measured with the district fully
+// occupied (analyze), then run for a few months to see that the mood holds. `npm run balance` prints the table.
+// The district: B×B blocks on the 9-tile road rhythm (two-lane streets, 7×7 lots), one street run out to the east edge.
+// Civic blocks ((bx+by)%3==0) stay empty and offer facility lots on their edges: eight 2×2 (corners and mid-sides) or four
+// 3×3 (corners), every one on a street. The other blocks cycle through homes (medium density, 3 floors), tech parks and shops.
+export type FacilityPlan = 'small' | 'large' | 'mixed';
+const CIVIC_FLOORS = { home: 3, lab: 3, shop: 3 };
+export function facilityDistrict(blocks: number, floors = 3) {
+ const n = 128, c = new City(n), O = 6, end = O+9*blocks-2;
+ for (let v = O-2; v <= end; v++) if (roadLine(v)) for (let u = O-2; u <= end; u++) { c.roads[v*n+u] = 1; c.roads[u*n+v] = 1; }
+ for (let x = end; x < n; x++) for (const y of [O-2, O-1]) c.roads[y*n+x] = 1;
+ const civic: { x: number; y: number }[] = []; let k = 0;
+ const P = ['home', 'lab', 'home', 'shop', 'home', 'lab', 'home', 'home'] as const;
+ for (let by = 0; by < blocks; by++) for (let bx = 0; bx < blocks; bx++) {
+  const x0 = O+9*bx, y0 = O+9*by;
+  if ((bx+by)%3 === 0) { civic.push({ x: x0, y: y0 }); continue; }
+  const t = P[k++%P.length], kind = t === 'home' ? 'home' : t === 'lab' ? 'lab' : 'shop';
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+   const x = x0+i*2+(i === 2 ? 1 : 0), y = y0+j*2+(j === 2 ? 1 : 0);
+   for (let yy = y; yy < y+2; yy++) for (let xx = x; xx < x+2; xx++) c.zones[yy*n+xx] = ZONE_OF[kind];
+   c.place(kind, x, y, (i+j)%5, 0, { w: 2, d: 2, floors: kind === 'home' ? floors : CIVIC_FLOORS[kind] });
+  }
+ }
+ return { city: c, civic };
+}
+const SERVICE_ORDER: ServiceKind[] = ['police', 'fire', 'school', 'clinic', 'park'];
+// served: residents' mean (load-scaled) coverage of a service; placement stops once it reaches SERVED_TARGET with no overload.
+export const SERVED_TARGET = .6;
+type Lot = { x: number; y: number; big: boolean };
+function lotsOf(civic: { x: number; y: number }[], plan: FacilityPlan): Lot[] {
+ const out: Lot[] = [];
+ for (const b of civic) {
+  if (plan !== 'large') for (const [dx, dy] of [[0, 0], [5, 0], [0, 5], [5, 5], [3, 0], [0, 3], [5, 3], [3, 5]]) out.push({ x: b.x+dx, y: b.y+dy, big: false });
+  if (plan !== 'small') for (const [dx, dy] of [[0, 0], [4, 0], [0, 4], [4, 4]]) out.push({ x: b.x+dx, y: b.y+dy, big: true });
+ }
+ return out;
+}
+export type FacilityRow = {
+ plan: FacilityPlan; pop: number; facilities: number; large: number; cost: number; upkeep: number; tiles: number;
+ served: Record<Exclude<ServiceKind, 'utility'>, number>; overloaded: number; happiness: number; landValue: number;
+ utility: number; kinds: string; months: number; popAfter: number; happinessAfter: number;
+};
+export function facilityScenario(blocks: number, plan: FacilityPlan, months = 3, seed = 7, floors = 3): FacilityRow {
+ const { city: c, civic } = facilityDistrict(blocks, floors), n = c.size;
+ const homes = [...c.buildings.values()].filter(b => housesPeople(ZONE_OF[b.kind])), pop = homes.reduce((t, b) => t+uses(b).r, 0);
+ const free = lotsOf(civic, plan), taken: { x: number; y: number; w: number; d: number }[] = [];
+ const fits = (l: Lot) => { const w = l.big ? 3 : 2; return !taken.some(t => l.x < t.x+t.w && t.x < l.x+w && l.y < t.y+t.d && t.y < l.y+w); };
+ const put = (kind: Kind, l: Lot) => { c.place(kind, l.x, l.y, 0); taken.push({ x: l.x, y: l.y, w: l.big ? 3 : 2, d: l.big ? 3 : 2 }); };
+ const dist = roadDistance(c);
+ const score = (cov: Float32Array) => homes.reduce((t, b) => t+Math.min(1, cov[b.y*n+b.x])*uses(b).r, 0), served = (cov: Float32Array) => score(cov)/pop;
+ // Water and power first: enough plants for the district's demand, cheapest per unit first (the large one when allowed).
+ { const need = utilitySupply(c).demand; let have = 0;
+  while (have < need) { const big = plan !== 'small' && (plan === 'large' || need-have > UTILITY_CAPACITY), l = free.find(x => x.big === big && fits(x)) ?? free.find(fits); if (!l) break;
+   put(l.big ? 'powerplant' : 'utility', l); have += l.big ? LARGE.powerplant.capacity : UTILITY_CAPACITY; } }
+ // Then each service: add the facility with the best gain (per upkeep, for the mix) until it serves its target, or nothing helps.
+ for (const k of SERVICE_ORDER) {
+  for (let guard = 0; guard < 40; guard++) {
+   const now = effectiveCoverage(c, k, 1, dist); if (served(now.cov) >= SERVED_TARGET && (!now.load || now.load.share >= 1)) break;
+   const base = score(now.cov); let best: Lot | null = null, gain = 0;
+   for (const l of free) {
+    if (!fits(l)) continue;
+    const g = (score(effectiveCoverage(c, k, 1, dist, [{ x: l.x, y: l.y, w: l.big ? 3 : 2, d: l.big ? 3 : 2, big: l.big }]).cov)-base)/(plan === 'mixed' ? (l.big ? LARGE[largeOf(k)].upkeep : SERVICES[k].upkeep) : 1);
+    if (g > gain+1e-9) { gain = g; best = l; }
+   }
+   if (!best) break; put(best.big ? largeOf(k) : k, best);
+  }
+ }
+ const s = newState(seed); s.milestone = 8;
+ const a = analyze(c, s), facs = [...c.buildings.values()].filter(b => serviceOf(b.kind));
+ const count = new Map<string, number>(); for (const b of facs) count.set(specs[b.kind].label, (count.get(specs[b.kind].label) ?? 0)+1);
+ const info = (b: Building) => isLarge(b.kind) ? LARGE[b.kind] : SERVICES[b.kind as ServiceKind];
+ const hw = (m: Float32Array) => homes.reduce((t, b) => t+m[b.y*n+b.x]*uses(b).r, 0)/pop;
+ const row: FacilityRow = {
+  plan, pop, facilities: facs.length, large: facs.filter(b => isLarge(b.kind)).length,
+  cost: facs.reduce((t, b) => t+info(b).cost, 0), upkeep: census(c).serviceUpkeep, tiles: facs.reduce((t, b) => t+b.w*b.d, 0),
+  served: { police: served(a.coverage.police), fire: served(a.coverage.fire), school: served(a.coverage.school), clinic: served(a.coverage.clinic), park: served(a.coverage.park) },
+  overloaded: Object.values(a.serviceLoad).filter(l => l && l.share < 1).length,
+  happiness: hw(a.happiness), landValue: hw(a.landValue), utility: a.utility.capacity ? a.utility.demand/a.utility.capacity : 0,
+  kinds: [...count].map(([k, v]) => `${k}×${v}`).join(' '), months, popAfter: 0, happinessAfter: 0,
+ };
+ s.money = 1e6; for (let d = 0; d < months*30; d++) step(c, s);
+ row.popAfter = s.pop; row.happinessAfter = s.happiness;
+ return row;
 }
