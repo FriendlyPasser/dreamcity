@@ -27,7 +27,8 @@ const wallQuad=(side:'L'|'R',x:number,y:number,u0:number,u1:number,z0:number,z1:
  ?[iso(x+u0,y,z1),iso(x+u1,y,z1),iso(x+u1,y,z0),iso(x+u0,y,z0)]
  :[iso(x,y+u0,z1),iso(x,y+u1,z1),iso(x,y+u1,z0),iso(x,y+u0,z0)];
 // Side layers filled while drawing one building: lit windows for night, and two bunting frames that flutter.
-let glow:Graphics|null=null,flags:Graphics[]|null=null;
+let glow:Graphics|null=null,flags:Graphics[]|null=null,signs:Point[]|null=null;
+const mark=(p:Point)=>{signs?.push({x:p.x,y:p.y});};
 const LIT=0xffd98a;
 function light(pts:Point[]){if(!glow)return;const c=pts.reduce((a,p)=>({x:a.x+p.x/pts.length,y:a.y+p.y/pts.length}),{x:0,y:0});
  glow.poly(pts.flatMap(p=>[c.x+(p.x-c.x)*1.6,c.y+(p.y-c.y)*1.6])).fill({color:0xffe7a3,alpha:.28});polygon(glow,pts,LIT,1.2);}
@@ -68,13 +69,14 @@ function balcony(g:Graphics,x:number,y:number,len:number,z:number){
  const a=iso(x,y+.16,z+7),e=iso(x+len,y+.16,z+7);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:1.1});
  for(let k=0;k<=4;k++){const p=iso(x+len*k/4,y+.16,z),q=iso(x+len*k/4,y+.16,z+7);g.moveTo(p.x,p.y).lineTo(q.x,q.y).stroke({color:INK,width:.8});}
 }
-export type BuildingArt={g:Graphics;glow:Graphics;flags:Graphics[]};
+// signs: centres of a shop's signs in the art's local space (the opening flash, #83 part 5).
+export type BuildingArt={g:Graphics;glow:Graphics;flags:Graphics[];signs:Point[]};
 // id picks the shop kind of shops and mixed-use buildings (#81); without it they get the plain storefront.
 type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number};
 export function drawBuilding(b:Look,season:Season='autumn',facade=false):BuildingArt{
- const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()]};
- glow=out.glow;flags=out.flags;
- try{drawInto(out.g,b,season,facade);}finally{glow=null;flags=null;}
+ const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()],signs:[]};
+ glow=out.glow;flags=out.flags;signs=out.signs;
+ try{drawInto(out.g,b,season,facade);}finally{glow=null;flags=null;signs=null;}
  return out;
 }
 const ROOFS=[0xd9806f,0x7f8fc9,0x6fae9c];
@@ -156,6 +158,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
 // —— Shop kinds (#81): sign, doorstep props and a tall sign, all on the front (+y) wall. Signs and lanterns light up at night.
 function shopSign(g:Graphics,s:Shop,x0:number,yl:number,w:number,top:number){
  const zc=top+1.5,mid=iso(x0+w*.5,yl,zc);
+ if(s.sign!=='blade')mark(s.sign==='round'?iso(x0+w*.5,yl,zc+2):mid);
  if(s.sign==='board'||s.sign==='wide'){const k=s.sign==='wide'?.38:.25,q=wallQuad('L',x0,yl,w*k,w*(1-k),top-2,top+5);polygon(g,q,s.ink,1.4);light(q);icon(g,s.icon,mid.x,mid.y);
   if(s.sign==='wide')for(const t of [.2,.8]){const p=iso(x0+w*t,yl,zc);icon(g,s.icon,p.x,p.y);}}
  else if(s.sign==='round'){const p=iso(x0+w*.5,yl,zc+2);g.circle(p.x,p.y,7).fill(s.ink).stroke({color:INK,width:1.4});glow?.circle(p.x,p.y,10).fill({color:LIT,alpha:.45});icon(g,s.icon,p.x,p.y);}
@@ -164,12 +167,12 @@ function shopSign(g:Graphics,s:Shop,x0:number,yl:number,w:number,top:number){
  else{// blade: a small board on a bracket, standing out from the wall near the door
   const x=x0+.2,a=iso(x,yl,top+6),e=iso(x,yl+.42,top+6);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:1.3});
   const q=[iso(x,yl+.1,top+5),iso(x,yl+.38,top+5),iso(x,yl+.38,top-7),iso(x,yl+.1,top-7)];polygon(g,q,s.ink,1.3);light(q);
-  const p=iso(x,yl+.24,top-1);icon(g,s.icon,p.x,p.y);}
+  const p=iso(x,yl+.24,top-1);mark(p);icon(g,s.icon,p.x,p.y);}
 }
 function tallSign(g:Graphics,s:Shop,xr:number,yl:number,z0:number,z1:number){
  if(z1-z0<14)return;
  const x=xr-.16,q=[iso(x,yl+.04,z1),iso(x,yl+.3,z1),iso(x,yl+.3,z0),iso(x,yl+.04,z0)];polygon(g,q,s.ink,1.4);light(q);
- const top=iso(x,yl+.17,z1-6);icon(g,s.icon,top.x,top.y);
+ const top=iso(x,yl+.17,z1-6);mark(iso(x,yl+.17,(z0+z1)/2));icon(g,s.icon,top.x,top.y);
  for(let z=z1-15;z>z0+3;z-=7){const p=iso(x,yl+.17,z);g.roundRect(p.x-2.4,p.y-2,4.8,4,1).fill(0xfdfaf2);}
 }
 // A picture on the sign instead of lettering, about 10 px across, centred on (x, y).
@@ -620,14 +623,14 @@ type Tex={texture:Texture;x:number;y:number};
 export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);return [b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='stop'?season:'',facade&&b.floors>=3?'F':''].join('/');};
 // Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.
 export class ArtCache {
- private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null}>();
+ private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null;signs:Point[]}>();
  private textures=0;
  constructor(private app:Application){}
  private bake(g:Graphics):Tex|null{const b=g.getLocalBounds();if(!b.width){g.destroy();return null;}const t={texture:this.app.renderer.generateTexture({target:g,frame:new Rectangle(b.x,b.y,b.width,b.height),resolution:2,antialias:true}),x:b.x,y:b.y};g.destroy();this.textures++;return t;}
  get(b:Building,season:Season,facade=false){
   const key=artKey(b,season,facade);let v=this.cache.get(key);
   if(!v){const art=drawBuilding(b,season,facade),main=this.bake(art.g)!,f=art.flags.map(g=>this.bake(g));
-   v={...main,flags:f[0]&&f[1]?[f[0],f[1]]:null,glow:art.glow,lit:null};this.cache.set(key,v);}
+   v={...main,flags:f[0]&&f[1]?[f[0],f[1]]:null,glow:art.glow,lit:null,signs:art.signs};this.cache.set(key,v);}
   return v;
  }
  lit(b:Building,season:Season,facade=false){const v=this.get(b,season,facade);if(v.glow){v.lit=this.bake(v.glow);v.glow=null;}return v.lit;}

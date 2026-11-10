@@ -1,0 +1,31 @@
+# Growth touches
+
+Small moments while the city grows (#83 part 5). A new building rises from the ground, overshoots to about 106 % at the landing, dips a little and settles at full height (rise time = one sim day, 250–1000 ms, then a quarter more to settle). Where it lands, a few puffs of dust drift out along its front edges. A new shop's signs (board, round, arch, blade and the tall corner sign) light up with two soft pulses and a small sparkle. A tree sways a few damped swings (about 1.4 s) when it is planted with the 树木 tool or grows in. Presentation only: nothing reaches the sim or the save. With **prefers-reduced-motion** none of it runs and new buildings appear at full height at once.
+
+Dust, flashes and sways are capped (90 puffs, 16 flashes, 40 swaying trees); past a cap the touch is skipped (`growth.skipped`). Nothing is started when zoomed out below 0.45 (too small to see). The album picture hides the dust layer.
+
+## Sub-features
+
+- `growth-settle`: `dreamcity.growth.rising` is the number of buildings still rising / settling; it goes back to 0. `landings` counts buildings that touched down.
+- `growth-dust`: `growth.puffs` > 0 for about half a second after a landing, ≤ 90.
+- `growth-sign`: `growth.flashes` > 0 after a shop lands, ≤ 16; `flashed` counts them.
+- `growth-sway`: `growth.sways` > 0 for ~1.4 s after a tree is planted; `swayed` counts them, `maxLean` is the largest lean applied to a sprite (radians, ~0.1).
+- `growth-reduced`: with reduced motion, `rising`, `puffs`, `flashes`, `sways` stay 0 and `regrow` returns 0.
+
+## How to get to it (user POV)
+
+- Zone a street in a new city and play at ▶▶▶ zoomed in: buildings pop up and settle, shops flash their signs.
+- Pick 树木 → 银杏树 and click a free tile: the tree sways.
+
+## Driving it with control-dreamcity
+
+Script: `/workspace/pr-review/m17-growth.sh` (port 5197, under `flock /workspace/pr-review/.harness.lock`): guided new city, zoom 1.6, ▶▶▶; `m17-growth-shots.mjs` screenshots the first frame with a rising building, dust and a sign flash over CDP; `m17-growth-tree.mjs` plants a tree with a real click; `m17-growth-reduced.mjs` emulates reduced motion and checks nothing moves while the city keeps growing.
+
+- **On demand.** `eval --expr 'd => d.regrow(200, 40)'`: the first 200 visible buildings rise again and 40 visible trees sway (test hook, picture only; 0 with reduced motion).
+- **Dense-city cost.** `/workspace/pr-review/m17-growth-perf.sh <worktree> <label>` (port 5198): idle frame times, then four bursts of `regrow(200, 40)`.
+
+## Gotchas
+
+- The CLI is too slow to catch a 1.4 s sway or a half-second puff; use the CDP scripts (`polling: 'raf'`).
+- `emulateMedia` over CDP lasts only while that connection is open.
+- Buildings placed by hand (services, decorations, landmarks) do not rise: only what the sim grows does, as before. A tree placed by hand does sway.

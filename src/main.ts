@@ -15,6 +15,7 @@ import { wireWishes, paintWishes, closeWishes } from './wishui';
 import { wirePhoto, enterPhoto, photoOn, photoState } from './photoui';
 import { wireAlbum, openAlbum, albumDialog, albumState } from './albumui';
 import { Celebration, wholeCity, type Size as CelebSize } from './celebrate';
+import { Growth, settle, LAND_AT, SETTLE_END } from './growth';
 import { ALBUM_FRAME, ALBUM_ZOOM, THUMB, PHOTO_MAX_BYTES, dataBytes, type AlbumPhoto } from './album';
 import { describeWish, rewardText, type Wish } from './wishes';
 import type { Snapshot } from './simhost';
@@ -73,6 +74,10 @@ const festive=new Festive(app.renderer);world.addChildAt(festive.ground,world.ge
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 // Celebrations (#83, celebrate.ts): fireworks and confetti in screen space over everything, under the HUD.
 const celebLayer=new Graphics(),celeb=new Celebration(celebLayer);app.stage.addChild(celebLayer);let glow=0;
+// Growth touches (#83 part 5, growth.ts): dust and sign flashes in world space just above the buildings. Off with reduced motion.
+const growthLayer=new Graphics(),growth=new Growth(growthLayer);world.addChildAt(growthLayer,world.getChildIndex(objects)+1);
+const landed=new Set<number>();
+reducedMotion.addEventListener('change',()=>{if(reducedMotion.matches){growth.clear();born.clear();landed.clear();updateObjects();}});
 const cache=new ArtCache(app);
 const facadeOf=()=>sim.facade===1;
 // expandView: the map-expansion view (#58) is open over the 浏览 tool.
@@ -84,7 +89,7 @@ let pointer:{x:number;y:number}={x:0,y:0};
 
 let camera={x:innerWidth*.5,y:innerHeight*.52-city.size*16,zoom:1};
 // by/h: the sprite's resting y and texture height, for the grow-in animation.
-type Shown={sprite:Sprite;flag:Sprite|null;flags:Texture[]|null;lit:Sprite|null;key:string;by:number;h:number};
+type Shown={sprite:Sprite;flag:Sprite|null;flags:Texture[]|null;lit:Sprite|null;key:string;bx:number;by:number;h:number};
 const sprites=new Map<number,Shown>();let ordered:Building[]=[];
 let season:Season=seasonOf(0),tint=0xffffff,night=0;
 function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand(k,s.taxes,s.happiness);s.pop=k.pop;s.jobs=k.cJobs+k.iJobs;s.milestone=levelFor(s.pop);primeMailbox(c,s);return s;}
@@ -124,7 +129,8 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  if(use==='stale'||!list)return;
  workerStepMs=s.stepMs;
  const now=performance.now();
- if(ev.days){for(const b of list)if(!city.buildings.has(b.id))born.set(b.id,now);
+ // New buildings rise and settle (growth.ts); with reduced motion they appear at full height at once.
+ if(ev.days){if(!reducedMotion.matches)for(const b of list)if(!city.buildings.has(b.id))born.set(b.id,now);
   lerp.fromPop=shownPop();lerp.fromMoney=shownMoney();lerp.at=now;lerp.ms=Math.min(Math.max(s.dayMs,250),1000);}
  else{lerp.fromPop=s.sim.pop;lerp.fromMoney=s.sim.money;}
  const level=sim.milestone;
@@ -560,7 +566,7 @@ function updateObjects(){
  const list:Sprite[]=[];
  for(const bd of ordered){
   let s=sprites.get(bd.id);const o=iso(bd.x,bd.y);
-  if(!s){const art=cache.get(bd,season,facadeOf());s={sprite:new Sprite(art.texture),flag:null,flags:null,lit:null,key:artKey(bd,season,facadeOf()),by:o.y+art.y,h:art.texture.height};s.sprite.position.set(o.x+art.x,o.y+art.y);
+  if(!s){const art=cache.get(bd,season,facadeOf());s={sprite:new Sprite(art.texture),flag:null,flags:null,lit:null,key:artKey(bd,season,facadeOf()),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height};s.sprite.position.set(o.x+art.x,o.y+art.y);
    if(art.flags){s.flags=[art.flags[0].texture,art.flags[1].texture];s.flag=new Sprite(s.flags[0]);s.flag.position.set(o.x+art.flags[0].x,o.y+art.flags[0].y);}sprites.set(bd.id,s);}
   if(!s.lit&&(night>0||glow>0)){const lit=cache.lit(bd,season,facadeOf());if(lit){s.lit=new Sprite(lit.texture);s.lit.position.set(o.x+lit.x,o.y+lit.y);}}
   list.push(s.sprite);if(s.flag)list.push(s.flag);if(s.lit)list.push(s.lit);
@@ -590,16 +596,29 @@ function placeWalkers(){
   start=end;
  }
 }
+// A building touched down (growth.ts): dust along its front edges, its signs flash if it is a shop, a tree sways. Only when
+// zoomed in enough to see it; the caps in growth.ts keep a burst of growth cheap.
+function landing(bd:Building){
+ if(camera.zoom<.45||reducedMotion.matches)return;
+ const o=iso(bd.x,bd.y),art=cache.get(bd,season,facadeOf());
+ growth.land([iso(bd.x,bd.y+bd.d),iso(bd.x+bd.w,bd.y+bd.d),iso(bd.x+bd.w,bd.y)],art.signs.map(p=>({x:o.x+p.x,y:o.y+p.y})));
+ if(bd.kind==='tree')growth.plant(bd.id,performance.now());
+}
 const brighten=(c:number,k:number)=>{const m=(s:number)=>Math.round(((c>>s)&255)*(1-k)+255*k);return m(16)<<16|m(8)<<8|m(0);};
 function applyLight(){
  groundLayer.tint=tint;cars.tint=tint;fx.tint=tint;lampLayer.alpha=night;festive.ground.tint=tint;festive.air.tint=tint;festive.glow.alpha=night;festive.glow.visible=night>0;
  // A celebration's flash (#83) also brightens the bunting toward its daytime colour and sets it waving at every zoom.
  const flutter=camera.zoom>=.45||glow>0,rate=glow>0?7:2.2,ms=performance.now(),now=ms/1000,flagTint=glow>0?brighten(tint,Math.min(1,glow)):tint;
+ const swaying=growth.swayCount>0;
  for(const bd of ordered){const s=sprites.get(bd.id);if(!s)continue;s.sprite.tint=tint;
-  let grow=1;const t0=born.get(bd.id);
-  if(t0!==undefined){grow=ease(Math.min(1,(ms-t0)/lerp.ms));if(grow>=1)born.delete(bd.id);s.sprite.scale.y=Math.max(.05,grow);s.sprite.y=s.by+s.h*(1-s.sprite.scale.y);}
-  if(s.flag){s.flag.visible=grow>=1;s.flag.tint=flagTint;const f=flutter?((now*rate+bd.id*.37)|0)%2:0;if(s.flag.texture!==s.flags![f])s.flag.texture=s.flags![f];}
-  if(s.lit)s.lit.alpha=grow>=1?Math.max(night,glow):0;}
+  let grow=1,up=true;const t0=born.get(bd.id);
+  if(t0!==undefined){const u=(ms-t0)/lerp.ms;
+   if(u>=SETTLE_END){born.delete(bd.id);landed.delete(bd.id);}
+   else{grow=settle(u);up=false;if(u>=LAND_AT&&!landed.has(bd.id)){landed.add(bd.id);landing(bd);}}
+   s.sprite.scale.y=Math.max(.05,grow);s.sprite.y=s.by+s.h*(1-s.sprite.scale.y);}
+  if(swaying&&bd.kind==='tree'){const a=growth.lean(bd.id,ms);if(a||s.sprite.skew.x){s.sprite.skew.x=a;s.sprite.x=s.bx-Math.sin(a)*s.h;}}
+  if(s.flag){s.flag.visible=up;s.flag.tint=flagTint;const f=flutter?((now*rate+bd.id*.37)|0)%2:0;if(s.flag.texture!==s.flags![f])s.flag.texture=s.flags![f];}
+  if(s.lit)s.lit.alpha=up?Math.max(night,glow):0;}
 }
 const SCENE=[0xfdfaf3,0xf7f2e6],hexs=(n:number)=>'#'+n.toString(16).padStart(6,'0');
 const mul=(a:number,b:number)=>{const m=(s:number)=>Math.round(((a>>s)&255)*((b>>s)&255)/255);return m(16)<<16|m(8)<<8|m(0);};
@@ -660,7 +679,7 @@ function undoLast(){
 const playSound=(r:EditResult)=>{if(r.sound==='road')sound.road(r.n!);else if(r.sound)sound[r.sound]();};
 // Apply an edit locally (instant picture and sound) and in the worker. A local refusal is shown at once; success is announced
 // when the worker confirms it (onAck).
-function act(e:Edit){const r=edit(e);if(!r.ok&&r.msg)status(r.msg);playSound(r);if(r.ok&&e.t==='service'&&isLandmark(e.kind))party('small');if(r.ok){hideBuildingCard();selectedId=null;}return r;}
+function act(e:Edit){const r=edit(e);if(!r.ok&&r.msg)status(r.msg);playSound(r);if(r.ok&&e.t==='service'&&isLandmark(e.kind))party('small');if(r.ok&&e.t==='tree'&&e.decor===undefined&&!reducedMotion.matches){const t=city.at(e.p.x,e.p.y);if(t?.kind==='tree')growth.plant(t.id,performance.now());}if(r.ok){hideBuildingCard();selectedId=null;}return r;}
 // The worker's verdict on an edit. Where it differs from the prediction, the next snapshot repairs the mirror; here the player
 // is told. A refused undo keeps its record (back in its old place) with the reason.
 function onAck(a:EditAck){const o=ledger.ack(a);if(o.kind!=='stale')reportAck(o);for(let n=ledger.releaseUndos();n>0;n--)undoLast();}
@@ -880,7 +899,7 @@ $('#reset').onclick=home;
 // No separate pause button: clicking the running speed pauses, and that button shows ⏸ until it is clicked again to resume.
 function setSpeed(s:number){speed=s;if(s)lastSpeed=s;link.speed(s);updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
-function replaceCity(next:City,nextSim:SimState){celeb.cancel();albumDue=[];glow=0;$('#banner-skip').hidden=true;if(expandView){expandView=false;$('#expand-bar').hidden=true;}city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();for(const t of streetPaint.texts)t.destroy();streetLayer.removeChildren();streetPaint={key:'',texts:[]};season=seasonOf(sim.day);
+function replaceCity(next:City,nextSim:SimState){celeb.cancel();growth.clear();landed.clear();albumDue=[];glow=0;$('#banner-skip').hidden=true;if(expandView){expandView=false;$('#expand-bar').hidden=true;}city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();for(const t of streetPaint.texts)t.destroy();streetLayer.removeChildren();streetPaint={key:'',texts:[]};season=seasonOf(sim.day);
  loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();closeMailbox();closeWishes();mailKnown=new Set(sim.letters.map(l=>l.id));syncSoftEvent(true);}
 // The stress-test city is not kept (no id); leaving it opens 我的城市.
 $('#stress').onclick=async()=>{if(stress){stress=false;$('#stress').textContent='载入密集测试城';return openCities();}
@@ -1024,11 +1043,11 @@ $('#shot').onclick=()=>{sound.click();enterPhoto();};
 // light) rendered off screen in one go, then the player's own view is put back before the next frame is drawn.
 let albumMs=0,albumShots=0;
 function albumShot():{image:string;day:number;pop:number}|null{
- const t0=performance.now(),keep={...camera},vis=[overlay.visible,markers.visible,infoLayer.visible,celebLayer.visible] as const;
+ const t0=performance.now(),keep={...camera},vis=[overlay.visible,markers.visible,infoLayer.visible,celebLayer.visible,growthLayer.visible] as const;
  let x0=city.size,y0=city.size,x1=0,y1=0;for(const b of city.buildings.values()){x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.w);y1=Math.max(y1,b.y+b.d);}
  const c=x1>x0?{x:(x0+x1)/2,y:(y0+y1)/2}:{x:city.size/2,y:city.size/2},p=iso(c.x,c.y);
  try{
-  camera={x:innerWidth/2-p.x*ALBUM_ZOOM,y:innerHeight/2-p.y*ALBUM_ZOOM,zoom:ALBUM_ZOOM};overlay.visible=markers.visible=infoLayer.visible=celebLayer.visible=false;
+  camera={x:innerWidth/2-p.x*ALBUM_ZOOM,y:innerHeight/2-p.y*ALBUM_ZOOM,zoom:ALBUM_ZOOM};overlay.visible=markers.visible=infoLayer.visible=celebLayer.visible=growthLayer.visible=false;
   render();for(let i=0;i<60&&groundPending;i++)paintGround();
   const fw=Math.min(ALBUM_FRAME.w,innerWidth),fh=Math.round(fw*THUMB.h/THUMB.w),f=new Rectangle(Math.round((innerWidth-fw)/2),Math.round((innerHeight-fh)/2),fw,fh);
   const src=app.renderer.extract.canvas({target:app.stage,frame:f,resolution:THUMB.w/fw}) as HTMLCanvasElement;
@@ -1037,7 +1056,7 @@ function albumShot():{image:string;day:number;pop:number}|null{
   let q=.82,image=cv.toDataURL('image/jpeg',q);while(dataBytes(image)>PHOTO_MAX_BYTES&&q>.3){q-=.15;image=cv.toDataURL('image/jpeg',q);}
   return dataBytes(image)<=PHOTO_MAX_BYTES?{image,day:sim.day,pop:sim.pop}:null;
  }catch{return null;}
- finally{camera=keep;[overlay.visible,markers.visible,infoLayer.visible,celebLayer.visible]=vis;render();albumMs=performance.now()-t0;albumShots++;}
+ finally{camera=keep;[overlay.visible,markers.visible,infoLayer.visible,celebLayer.visible,growthLayer.visible]=vis;render();albumMs=performance.now()-t0;albumShots++;}
 }
 function keepAlbumPhoto(id:string,level:number,name:string){
  const shot=albumShot();if(!shot)return;
@@ -1102,6 +1121,7 @@ let frames:number[]=[];app.ticker.add(t=>{
  vehicles.update(city,speed?analysis?.traffic??null:null,dt,[0,1,1.5,2][speed],analysis?.moves,analysis?.transit.plan);
  placeWalkers();
  celebrationFrame(dt);
+ growth.frame(dt);
  ambientFrame(dt);
  hudFrame();
  if(born.size)applyLight();
@@ -1139,13 +1159,15 @@ function panFromKeys(dt:number){
 Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,buses:vehicles.buses,pathStats:vehicles.pathStats,sim:{...sim},
  counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq:ledger.sentSeq,inFlight:ledger.inFlight},
  festival:festivalOn(sim.day)?.fest.id??null,festive:{pieces:festive.pieces,marks:festive.marks,bursts:festive.bursts,sparks:festive.sparkCount,crowd:vehicles.crowd,reduced:reducedMotion.matches,chip:$('#fest').textContent},
- celebration:{active:celeb.active,size:celeb.size,phase:celeb.phase,moving:celeb.moving,count:celeb.count,skipped:celeb.skipped,bursts:celeb.bursts,sparks:celeb.sparkCount,confetti:celeb.confettiCount,glow,flags:glow>0?[...sprites.values()].filter(s=>s.flag?.visible).length:0,albumDue:albumDue.length,still:stillWhy},photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
+ growth:{rising:born.size,puffs:growth.puffCount,flashes:growth.flashCount,sways:growth.swayCount,landings:growth.landings,flashed:growth.flashed,swayed:growth.swayed,maxLean:+growth.maxLean.toFixed(3),skipped:growth.skipped},celebration:{active:celeb.active,size:celeb.size,phase:celeb.phase,moving:celeb.moving,count:celeb.count,skipped:celeb.skipped,bursts:celeb.bursts,sparks:celeb.sparkCount,confetti:celeb.confettiCount,glow,flags:glow>0?[...sprites.values()].filter(s=>s.flag?.visible).length:0,albumDue:albumDue.length,still:stillWhy},photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
  panKeys:panKeys.size,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
  setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},undo:undoLast,undoDepth:()=>ledger.depth,
  // Centre the camera on a tile at a zoom (benchmarks).
  // Take an album picture now without storing it (perf checks): its size in bytes and the time it took.
  party:(size:CelebSize)=>{party(size);return celeb.active;},
+ // Growth touches on demand (perf / harness): the first n visible buildings rise again, and up to `trees` visible trees sway. Picture only.
+ regrow:(n:number,trees=0)=>{if(reducedMotion.matches)return 0;const now=performance.now();let k=0,t=0;for(const b of ordered){if(k<n&&b.kind!=='tree'){born.set(b.id,now);landed.delete(b.id);k++;}else if(t<trees&&b.kind==='tree'){growth.plant(b.id,now);t++;}}return k+t;},
  albumNow:()=>{const r=albumShot();return {bytes:r?dataBytes(r.image):0,ms:albumMs};},
  queueEvent:(id:string)=>edit({t:'queueEvent',id}),queueLetter:(trigger:LetterTrigger)=>{const r=edit({t:'queueLetter',trigger});if(r.msg)status(r.msg);rememberMail(false);return r;},setMilestone:(level:number)=>{edit({t:'milestone',level});refreshUnlocks();},
  look:(x:number,y:number,zoom:number)=>{const p=iso(x,y);camera={x:innerWidth/2-p.x*zoom,y:innerHeight/2-p.y*zoom,zoom};render();},
