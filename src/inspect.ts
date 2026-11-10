@@ -5,7 +5,8 @@ import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, buildingEntry, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
-import { clampCell, rect, roadPlan, serviceSpot, landReason } from './edits';
+import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, type Facility } from './edits';
+import { isLandmark, LANDMARKS } from './landmarks';
 import type { JobGap, Employment } from './traffic';
 import { foodRole } from './food';
 import { stopRoad, stopSpot, TRANSIT } from './transit';
@@ -84,14 +85,15 @@ export function eraseCostTag(city: City, a: Point, b: Point, building?: Building
  return { text: bits.join(' · ') || `${p.total} 处`, bad: false };
 }
 
-export function serviceCostTag(city: City, sim: SimState, kind: ServiceKind, p: Point): CostTag {
- const s = serviceSpot(city, sim, kind, p), info = SERVICES[kind];
+export function serviceCostTag(city: City, sim: SimState, kind: Facility, p: Point): CostTag {
+ const s = serviceSpot(city, sim, kind, p), info = facilityInfo(kind);
  if (!isUnlocked(sim.milestone, kind)) return { text: `${info.label} · 居民 ${MILESTONES[unlockLevel(kind)].pop} 人解锁`, bad: true };
- const land = landReason(city, p, 2, 2); if (land) return { text: `${info.label} · ${land.split('：')[0].replace(/。$/, '')}`, bad: true };
- if (!s.free) return { text: `${info.label} · 需要 2×2 空地`, bad: true };
+ if (s.taken) return { text: `${info.label} · 每城一座，已建成`, bad: true };
+ const land = landReason(city, p, s.w, s.d); if (land) return { text: `${info.label} · ${land.split('：')[0].replace(/。$/, '')}`, bad: true };
+ if (!s.free) return { text: `${info.label} · 需要 ${s.w}×${s.d} 空地`, bad: true };
  if (!s.road) return { text: `${info.label} · 需要临街`, bad: true };
  if (info.cost > sim.money) return { text: `${info.label} · 资金不够（需 ${yuan(info.cost)}）`, bad: true };
- return { text: `${info.label} · ${yuan(info.cost)} · 月 ${yuan(info.upkeep)}`, bad: false };
+ return { text: info.upkeep ? `${info.label} · ${yuan(info.cost)} · 月 ${yuan(info.upkeep)}` : `${info.label} · ${yuan(info.cost)}`, bad: false };
 }
 
 export function treeCostTag(city: City, money: number, p: Point, decor?: number): CostTag {
@@ -142,7 +144,7 @@ export type BuildingReport = {
  shop: string | null;
  // #81: generated shop name and house address; not saved.
  shopName: string | null; address: Address | null;
- // #78: a street decoration's one-line description; null for other buildings.
+ // #78: a street decoration's or a landmark's one-line description; null for other buildings.
  decor: string | null; floors: number; occ: number; zone: number; residents: number; jobs: number;
  coverage: Record<ServiceKind, number>;
  landValue: number; pollution: number; noise: number; happiness: number;
@@ -216,7 +218,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  }
  const u = uses(b);
  return {
-  id: b.id, label: decorOf(b)?.label ?? specs[b.kind].label, decor: decorOf(b)?.line ?? null, shop: shopOf(b)?.name ?? null, shopName: named.shops.get(b.id) ?? null,
+  id: b.id, label: decorOf(b)?.label ?? specs[b.kind].label, decor: decorOf(b)?.line ?? (isLandmark(b.kind) ? LANDMARKS[b.kind].line : null), shop: shopOf(b)?.name ?? null, shopName: named.shops.get(b.id) ?? null,
   address: named.addr.get(b.id) ?? null, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs: Math.round((u.c+u.i)*occ),
   coverage, landValue, pollution, noise, happiness,
   tax: z===2 || z===6 ? { label: '商业税', rate: sim.taxes.c } : isIndustry(z) ? { label: '工业税', rate: sim.taxes.i } : null,
@@ -266,6 +268,7 @@ function cardTitle(r: BuildingReport) {
 }
 function cardSub(r: BuildingReport) {
  if (r.kind==='stop') return '公共交通';
+ if (isLandmark(r.kind)) return '地标';
  if (!r.floors) return '地景';
  const bits: string[] = [];
  if (!r.shopName && r.address && r.label!==cardTitle(r)) bits.push(r.label);
@@ -286,6 +289,8 @@ export function formatBuildingCard(r: BuildingReport): string {
  if (voice) lines.push(`<p class="voice">${voice}</p>`);
  // A decoration (#78) serves nobody: its card is its line and the land value where it stands.
  if (r.kind==='decor') { lines.push(`<div class="stat"><span>地价</span><b>${pct(r.landValue)}</b></div>`); return lines.join(''); }
+ // A landmark (#78) neither: how far it reaches and the land value at its door.
+ if (isLandmark(r.kind)) { const l = LANDMARKS[r.kind]; lines.push(`<div class="stat"><span>影响范围</span><b>周边 ${l.reach} 格的地价与满意度</b></div>`, `<div class="stat"><span>地价</span><b>${pct(r.landValue)}</b></div>`); return lines.join(''); }
  if (r.zone > 0) {
   lines.push(`<div class="stat"><span>入住率</span><b>${pct(r.occ)}</b></div>`);
   lines.push(`<div class="stat"><span>${r.residents && r.jobs ? '居民 / 岗位' : r.residents ? '居民' : '岗位'}</span><b>${r.residents && r.jobs ? `${r.residents} / ${r.jobs}` : r.residents || r.jobs}</b></div>`);

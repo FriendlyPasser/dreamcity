@@ -54,3 +54,4 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Photo mode and postcards](./photo-postcard.md) covers the 拍照 button, the 写真馆 panel (time, season, weather, frame), saving a postcard, and leaving with the date and save unchanged.
 - [Festivals and city events](./festivals.md) covers the 节庆 countdown chip, festival decorations, fireworks and summary, and city-event (城市小事) traces and undo.
 - [Street decorations](./street-decor.md) covers the 树木 tool's options (银杏树 / 花坛 / 小广场 / 喷泉), placing, refusals, undo, the decoration card, day / night / season looks and keeping them through a city switch.
+- [Landmarks](./landmarks.md) covers the three 3×3 landmarks in the 公共 tool (locked until their milestone), placing one, the one-per-city refusal, undo, the landmark card, day / night / winter looks with buildings in front correctly hiding the base, and keeping them through a city switch.
