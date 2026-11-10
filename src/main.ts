@@ -1043,11 +1043,11 @@ $('#shot').onclick=()=>{sound.click();enterPhoto();};
 // light) rendered off screen in one go, then the player's own view is put back before the next frame is drawn.
 let albumMs=0,albumShots=0;
 function albumShot():{image:string;day:number;pop:number}|null{
- const t0=performance.now(),keep={...camera},vis=[overlay.visible,markers.visible,infoLayer.visible,celebLayer.visible] as const;
+ const t0=performance.now(),keep={...camera},vis=[overlay.visible,markers.visible,infoLayer.visible,celebLayer.visible,growthLayer.visible] as const;
  let x0=city.size,y0=city.size,x1=0,y1=0;for(const b of city.buildings.values()){x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.w);y1=Math.max(y1,b.y+b.d);}
  const c=x1>x0?{x:(x0+x1)/2,y:(y0+y1)/2}:{x:city.size/2,y:city.size/2},p=iso(c.x,c.y);
  try{
-  camera={x:innerWidth/2-p.x*ALBUM_ZOOM,y:innerHeight/2-p.y*ALBUM_ZOOM,zoom:ALBUM_ZOOM};overlay.visible=markers.visible=infoLayer.visible=celebLayer.visible=false;
+  camera={x:innerWidth/2-p.x*ALBUM_ZOOM,y:innerHeight/2-p.y*ALBUM_ZOOM,zoom:ALBUM_ZOOM};overlay.visible=markers.visible=infoLayer.visible=celebLayer.visible=growthLayer.visible=false;
   render();for(let i=0;i<60&&groundPending;i++)paintGround();
   const fw=Math.min(ALBUM_FRAME.w,innerWidth),fh=Math.round(fw*THUMB.h/THUMB.w),f=new Rectangle(Math.round((innerWidth-fw)/2),Math.round((innerHeight-fh)/2),fw,fh);
   const src=app.renderer.extract.canvas({target:app.stage,frame:f,resolution:THUMB.w/fw}) as HTMLCanvasElement;
@@ -1056,7 +1056,7 @@ function albumShot():{image:string;day:number;pop:number}|null{
   let q=.82,image=cv.toDataURL('image/jpeg',q);while(dataBytes(image)>PHOTO_MAX_BYTES&&q>.3){q-=.15;image=cv.toDataURL('image/jpeg',q);}
   return dataBytes(image)<=PHOTO_MAX_BYTES?{image,day:sim.day,pop:sim.pop}:null;
  }catch{return null;}
- finally{camera=keep;[overlay.visible,markers.visible,infoLayer.visible,celebLayer.visible]=vis;render();albumMs=performance.now()-t0;albumShots++;}
+ finally{camera=keep;[overlay.visible,markers.visible,infoLayer.visible,celebLayer.visible,growthLayer.visible]=vis;render();albumMs=performance.now()-t0;albumShots++;}
 }
 function keepAlbumPhoto(id:string,level:number,name:string){
  const shot=albumShot();if(!shot)return;
