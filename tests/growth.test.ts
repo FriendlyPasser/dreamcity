@@ -53,7 +53,7 @@ test('shops record where their signs are; homes and trees have none', () => {
  const bb = shop.g.getLocalBounds();
  for (const p of shop.signs) assert.ok(p.x >= bb.x && p.x <= bb.x+bb.width && p.y >= bb.y && p.y <= bb.y+bb.height, `sign ${p.x},${p.y} inside the picture`);
  for (let id = 0; id < 30; id++) assert.ok(drawBuilding({ kind: 'shop', w: 1, d: 1, floors: 1, color: 0, variant: 0, id }).signs.length >= 1, `every shop kind (id ${id})`);
- assert.equal(drawBuilding({ kind: 'house', w: 1, d: 1, floors: 1, color: 0, variant: 0 }).signs.length, 0);
+ assert.equal(drawBuilding({ kind: 'home', w: 1, d: 1, floors: 1, color: 0, variant: 0 }).signs.length, 0);
  assert.equal(drawBuilding({ kind: 'tree', w: 1, d: 1, floors: 0, color: 3, variant: 0 }).signs.length, 0);
 });
 
