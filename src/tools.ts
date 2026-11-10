@@ -1,6 +1,7 @@
 // Tool bar, density picker, info layers and rail icons — presentation catalogs only (#30). No DOM, no game state.
 import { SERVICE_KINDS, type Zone, type ServiceKind } from './core';
 import { ROAD_COST, TREE_COST, SERVICES } from './sim';
+import { DECORS } from './decor';
 
 export type Tool = 'select'|'road'|'zoneR'|'zoneC'|'zoneI'|'service'|'transit'|'tree'|'erase';
 export const TOOLS:Tool[]=['select','road','zoneR','zoneC','zoneI','service','transit','tree','erase'];
@@ -12,9 +13,12 @@ export const TOOL_INFO:Record<Tool,{icon:string;label:string;desc:string;hint:st
  zoneI:{icon:'⚙',label:'工业区',desc:'工业区',hint:'拖动框选 · 提供岗位；可选工业、科技园或农业'},
  service:{icon:'⚑',label:'公共',desc:'公共设施',hint:'选一种设施，点击临路空地建造 · 2×2'},
  transit:{icon:'⊟',label:'公交',desc:'公交站与线路',hint:'建站：点击路边空地 · 线路：依次点击公交站，再点「开通」'},
- tree:{icon:'♧',label:'树木',desc:'银杏树',hint:`点击种树 · ¥${TREE_COST} · 提升周边地价`},
+ tree:{icon:'♧',label:'树木',desc:'树木与街景装饰',hint:`点击种树或摆装饰 · 不必临街 · 提升周边地价`},
  erase:{icon:'⌫',label:'拆除',desc:'拆除',hint:'点击建筑拆除，拖动清空道路与分区'},
 };
+// The 树木 tool's options (#78): a street tree (-1) or one of the street decorations (index into DECORS). [option, name, tile line, hint].
+export const GREENS:[number,string,string,string][]=[[-1,'银杏树',`¥${TREE_COST} · 净化空气`,'银杏或樱花，随季节换颜色，还能吸一点周边的污染'],
+ ...DECORS.map((d,i)=>[i,d.label,`¥${d.cost} · 1×1`,d.line] as [number,string,string,string])];
 export const SPEED_GLYPH=['⏸','▶','▶▶','▶▶▶'],SPEED_LABEL=['暂停','一倍速','二倍速','三倍速'];
 // The 住宅区 tool paints one of four residential zones, picked in the tool bar: low, medium or high density, or mixed-use.
 // [zone, name, tile line, tool hint]; the hints state each type's trade-off (#27, numbers from `npm run balance`).

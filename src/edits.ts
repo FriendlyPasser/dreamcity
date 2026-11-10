@@ -11,10 +11,11 @@ import { BLOCK } from './core';
 import { stopSpot, TRANSIT, LINE_COLORS, MAX_LINES, MAX_LINE_STOPS, type BusLine } from './transit';
 import { applyStreetName, type StreetStamp } from './names';
 import { queueLetter, readLetter, isLetterTrigger, type LetterTrigger } from './letters';
+import { DECORS } from './decor';
 import { acceptWish, declineWish, MAX_WISHES, wishKey, type Wish } from './wishes';
 export type Edit =
  | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
- | { t: 'erase'; id: number } | { t: 'tree'; p: Point } | { t: 'service'; kind: ServiceKind; p: Point }
+ | { t: 'erase'; id: number } | { t: 'tree'; p: Point; decor?: number } | { t: 'service'; kind: ServiceKind; p: Point }
  | { t: 'undo'; rec: UndoRecord }
  // Bus (#57): a stop on a roadside tile; a line created (id 0) or replaced by id; a line removed.
  | { t: 'stop'; p: Point } | { t: 'line'; line: BusLine } | { t: 'unline'; id: number }
@@ -73,7 +74,7 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
  const n = city.size, set = new Set(touchedCells(city, e));
  for (const id of idsOn(city, [...set])) { const b = city.buildings.get(id)!; for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) set.add(y*n+x); }
  const cells = [...set];
- return { label: UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
+ return { label: e.t==='tree' && e.decor !== undefined ? '摆装饰' : UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
   buildings: [...idsOn(city, cells)].map(id => ({ ...city.buildings.get(id)! })),
   lines: e.t==='line' || e.t==='unline' ? { before: copyLines(sim.lines), next: sim.nextLine } : undefined,
   wish: wishBefore(sim, e),
@@ -205,6 +206,14 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
   }
   case 'erase': return city.remove(e.id) ? { ok: true, sound: 'demolish', msg: '拆除完成。' } : { ok: false };
   case 'tree': {
+   // #78: the 树木 tool also places street decorations (decor = index into DECORS).
+   if (e.decor !== undefined) {
+    const d = Number.isInteger(e.decor) ? DECORS[e.decor] : undefined; if (!d) return { ok: false };
+    if (sim.money < d.cost) return fail(`资金不够：${d.label}需要 ${yuan(d.cost)}。`);
+    const land = landReason(city, e.p); if (land) return fail(land);
+    if (!city.place('decor', e.p.x, e.p.y, 0, e.decor)) return fail(`这里放不下${d.label}。`);
+    sim.money -= d.cost; return { ok: true, sound: 'plant', msg: `${d.label}摆好了。${d.line}` };
+   }
    if (sim.money < TREE_COST) return fail('资金不够种树了。');
    const land = landReason(city, e.p); if (land) return fail(land);
    const p = e.p, t = city.place('tree', p.x, p.y, (p.x*7+p.y*3)%5===1 ? 1 : 3, (p.x+p.y)%3);

@@ -62,6 +62,7 @@ Harness: **`control-dreamcity browser …`** reconnects over CDP to the Chromium
 | `[data-service="utility"]` | Public facility picker (水电站) |
 | `[data-road-level="1\|2\|3"]` | 街道 / 小路 / 大道 |
 | `[data-density]` / `[data-industry]` | Residential / industry sub-types |
+| `[data-green="-1\|0\|1\|2"]` | 树木 tool options: 银杏树 / 花坛 / 小广场 / 喷泉 |
 | `[data-transit="stop\|line"]` `#line-save` `#line-list` `[data-line-del="N"]` | Bus stops / lines |
 | `input[name="new-preset"][value="plain\|valley\|bay"]` | 地形 radios in the 新城市 dialog |
 | `#expand-open` `#expand-note` `#expand-bar` `#expand-text` `#expand-done` | Map expansion (in settings) |
@@ -143,7 +144,7 @@ Invocation expects repo `node_modules/playwright` (declared in package.json). Pu
 
 ## Feature map
 
-See [`features/README.md`](features/README.md). Features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels, lot/building card, terrain/water/bridges, map expansion, bus lines, resident wishes, festivals and city events.
+See [`features/README.md`](features/README.md). Features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels, lot/building card, terrain/water/bridges, map expansion, bus lines, resident wishes, festivals and city events, street decorations.
 
 ## Isolation
 

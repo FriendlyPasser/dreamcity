@@ -81,6 +81,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  const shop=SHOPS[shopIndex(b)];if(shop)b={...b,color:shop.wall};
  const c=soften(hex(palette[b.color])),rand=seeded(b.color*131+b.variant*17+b.floors*7+b.w*3+b.d+(b.kind==='shop'?999:0));
  if(b.kind==='tree')return drawTree(g,b.color,b.variant,season);
+ if(b.kind==='decor')return drawDecor(g,b.variant,season);
  if(b.kind==='park')return drawPark(g,b.w,b.d,season);
  if(b.kind==='farm')return drawFarm(g,b.w,b.d,b.color,b.variant,season,rand);
  if(b.kind==='stop')return drawStop(g,season);
@@ -419,10 +420,60 @@ function drawTree(g:Graphics,color:number,variant:number,season:Season){
  if(ginkgo||season==='spring'||season==='autumn')for(const [px,py] of [[5,cy+4],[-6,cy+6],[8,cy-5],[-1,cy+10]])g.circle(px,py,1.5).fill(season==='spring'&&!ginkgo?0xfdfaf2:f.right);
  return g;
 }
+// Street decorations (#78), drawn inside one tile: 0 花坛, 1 小广场, 2 喷泉. All follow the seasons (flowers, snow, a
+// fountain drained for winter) and the plaza lamp and the fountain's basin light come on at night.
+const BLOOMS:Record<Season,number[]>={spring:[0xf6b9cb,0xfdfaf2,0xf08aa0],summer:[0xe0525a,0xf6c343,0xfdfaf2],autumn:[0xeea25a,0xb48ad8,0xf6c343],winter:[]};
+const PAVING=0xe9e2d6,STONE=0xd8d1c4;
+function lamp(g:Graphics,x:number,y:number){const p=iso(x,y);
+ g.roundRect(p.x-1,p.y-26,2,26,1).fill(0x5b6470).stroke({color:INK,width:.8});
+ g.roundRect(p.x-3.5,p.y-33,7,8,2).fill(0xfdf3d6).stroke({color:INK,width:1.1});
+ glow?.circle(p.x,p.y-29,9).fill({color:LIT,alpha:.45});glow?.circle(p.x,p.y-29,3.2).fill({color:0xfff4cf,alpha:.95});
+ glow?.ellipse(p.x,p.y,13,6).fill({color:LIT,alpha:.22});}
+function snowOn(g:Graphics,q:()=>number,n:number){for(let i=0;i<n;i++){const p=iso(.12+q()*.76,.12+q()*.76);g.ellipse(p.x,p.y,4+q()*4,1.8+q()*1.4).fill({color:0xfdfcf8,alpha:.9});}}
+function drawDecor(g:Graphics,variant:number,season:Season){
+ const q=seeded(variant*31+7),winter=season==='winter';
+ g.ellipse(6,20,22,7).fill({color:SHADOW,alpha:.12});
+ if(variant===0){
+  // 花坛: a low brick ring, soil, and the season's flowers (a few clipped shrubs keep it green in winter).
+  block(g,.16,.16,.68,.68,0,5,0xd9806f,1.4);
+  polygon(g,[iso(.22,.22,5),iso(.78,.22,5),iso(.78,.78,5),iso(.22,.78,5)],winter?0xeef1f7:0x9a7656,false);
+  if(winter){for(const [x,y] of [[.35,.4],[.62,.36],[.5,.64]]){const p=iso(x,y,5);g.ellipse(p.x,p.y-3,5,4).fill(0x6cb596).stroke({color:INK,width:1});g.ellipse(p.x-1,p.y-5.5,4,1.6).fill(0xfdfcf8);}return g;}
+  const bl=BLOOMS[season];
+  for(let i=0;i<9;i++){const p=iso(.27+q()*.46,.27+q()*.46,5);g.moveTo(p.x,p.y).lineTo(p.x,p.y-4).stroke({color:0x5fbb8a,width:1.2});g.circle(p.x,p.y-5,2.4).fill(bl[i%bl.length]).stroke({color:INK,width:.7});}
+  return g;
+ }
+ // 小广场 and 喷泉 stand on paving.
+ polygon(g,[iso(.04,.04),iso(.96,.04),iso(.96,.96),iso(.04,.96)],PAVING,1.4);
+ for(const t of [.35,.65]){let a=iso(t,.06),e=iso(t,.94);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:STONE,width:1});a=iso(.06,t);e=iso(.94,t);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:STONE,width:1});}
+ if(variant===1){
+  // 小广场: a bench facing the street corner, a planter, a street lamp.
+  if(winter)snowOn(g,q,4);
+  block(g,.6,.18,.22,.22,0,6,0xc58a5c,1.1);
+  const pl=iso(.71,.29,6);g.ellipse(pl.x,pl.y-3,6,4.5).fill(winter?0xfdfcf8:0x6cc497).stroke({color:INK,width:1});
+  const bn=iso(.4,.66);g.roundRect(bn.x-9,bn.y-7,18,3,1.5).fill(0xc58a5c).stroke({color:INK,width:1});
+  g.roundRect(bn.x-9,bn.y-12,18,3,1.5).fill(0xc58a5c).stroke({color:INK,width:1});
+  g.moveTo(bn.x-7,bn.y-4).lineTo(bn.x-7,bn.y).moveTo(bn.x+7,bn.y-4).lineTo(bn.x+7,bn.y).stroke({color:INK,width:1.2});
+  lamp(g,.24,.28);
+  return g;
+ }
+ // 喷泉: a stone basin with a jet; in winter it is drained and snow sits in the bowl.
+ const c=iso(.5,.5);
+ g.ellipse(c.x,c.y+2,23,11.5).fill(mix(STONE,SHADE,.2)).stroke({color:INK,width:1.4});
+ g.ellipse(c.x,c.y-1,23,11.5).fill(STONE).stroke({color:INK,width:1.4});
+ g.ellipse(c.x,c.y-1,18,9).fill(winter?0xeef1f7:0x9fc2ea);
+ if(!winter){g.ellipse(c.x-5,c.y-3,5,1.6).fill({color:0xffffff,alpha:.6});glow?.ellipse(c.x,c.y-1,17,8.5).fill({color:0x8fe3f0,alpha:.4});}
+ g.roundRect(c.x-3,c.y-14,6,13,2).fill(STONE).stroke({color:INK,width:1.1});
+ g.ellipse(c.x,c.y-14,8,3.6).fill(mix(STONE,0xfff8ec,.3)).stroke({color:INK,width:1.1});
+ if(winter){g.ellipse(c.x,c.y-15,6,2.4).fill(0xfdfcf8);snowOn(g,q,3);return g;}
+ g.moveTo(c.x,c.y-15).lineTo(c.x,c.y-27).stroke({color:0xc6dcf5,width:3});
+ for(const dx of [-1,1]){g.moveTo(c.x,c.y-27).quadraticCurveTo(c.x+dx*9,c.y-29,c.x+dx*12,c.y-6).stroke({color:0xc6dcf5,width:1.6});}
+ g.circle(c.x,c.y-28,2.6).fill(0xe6f1fb);
+ return g;
+}
 type Tex={texture:Texture;x:number;y:number};
 // Season only changes trees and parks, so other buildings share one texture all year.
 // A shop's kind stands in for its colour (the kind sets the wall colour), so kinds add looks without multiplying keys by colours.
-export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);return [b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='park'||b.kind==='farm'||b.kind==='stop'?season:'',facade&&b.floors>=3?'F':''].join('/');};
+export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);return [b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||b.kind==='park'||b.kind==='farm'||b.kind==='stop'?season:'',facade&&b.floors>=3?'F':''].join('/');};
 // Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.
 export class ArtCache {
  private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null}>();
