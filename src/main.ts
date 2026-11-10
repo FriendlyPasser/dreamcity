@@ -22,6 +22,7 @@ import type { Snapshot } from './simhost';
 import { SimLink } from './simlink';
 import { store as saveStore, saveErrorText, type CityMeta } from './save';
 import { readSave, loadCity, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
+import { persistOnce, PERSIST_NOTE, type PersistState } from './persist';
 import { SaveManager, saveBeforeSwitch, migrateLegacy, saveText, cityLine, type Dump, type SaveReport } from './saving';
 import { inspectLot, cycle, centerOn, type Spot } from './blockers';
 import { formatTrends } from './trends';
@@ -106,7 +107,10 @@ function loadWorker(){link.load(city,sim);}
 // cityId: the city being played, its id in 我的城市; null before one is chosen (first visit) and for the stress-test city.
 let cityId:string|null=null;
 function dumpWorker():Promise<Dump>{const gen=ledger.loadSeq,cid=cityId;return link.dump().then(d=>({gen,city:cid,game:{city:d.city,sim:d.sim,savedAt:Date.now()}}));}
-const reportSave=(r:SaveReport)=>{const t=saveText(r,dateLabel);if(t)(r.ok?status:fail)(t);};
+// After the first save that committed, ask the browser to keep our storage (persist.ts); a refusal only shows in 我的城市.
+const persist=persistOnce();let persistState:PersistState|null=null;
+const askKeep=()=>void persist().then(p=>{persistState=p;renderPersist();});
+const reportSave=(r:SaveReport)=>{if(r.ok)askKeep();const t=saveText(r,dateLabel);if(t)(r.ok?status:fail)(t);};
 const saves=new SaveManager(saveStore,dumpWorker,()=>ledger.loadSeq,reportSave);
 // Render-side interpolation between fixed ticks: HUD numbers ease from the previous day's values, new buildings grow in.
 const lerp={pop:0,money:0,fromPop:0,fromMoney:0,at:0,ms:500};
@@ -965,7 +969,9 @@ async function openCities(){
  const first=!cityId;$('#welcome-close').hidden=first;$('#welcome-title').textContent=first?'欢迎来到梦城':'我的城市';$('#welcome-intro').hidden=!first;
  if(!welcome.open)welcome.showModal();if(!cityList.length)newName.focus();
 }
+function renderPersist(){const n=$('#persist-note');n.textContent=PERSIST_NOTE;n.hidden=persistState!=='denied';}
 function renderCities(){
+ renderPersist();
  $('#city-list-box').hidden=!cityList.length;
  $('#city-list').replaceChildren(...cityList.map(m=>{const li=document.createElement('li'),here=m.id===cityId;li.className=here?'slot current':'slot';li.dataset.city=m.id;
   const t=document.createElement('span'),n=document.createElement('b');n.textContent=m.name;t.append(n,cityLine(m,dateLabel));
@@ -1065,11 +1071,16 @@ function keepAlbumPhoto(id:string,level:number,name:string){
 wireAlbum({load:id=>saveStore.getAlbum(id),now:albumShot,status,fail});
 // Audio can only start after a user gesture.
 window.addEventListener('pointerdown',()=>sound.start(),{capture:true});
-function toggleSound(){sound.start();sound.setMuted(!sound.muted);const b=$('#sound');b.classList.toggle('muted',sound.muted);b.setAttribute('aria-pressed',String(!sound.muted));status(sound.muted?'已静音。':'声音已打开。');}
+function toggleSound(){sound.start();sound.setMuted(!sound.muted);const b=$('#sound');b.classList.toggle('muted',sound.muted);b.setAttribute('aria-pressed',String(!sound.muted));status(sound.muted?'已静音。':'声音已打开。');showVolume();}
 // Hide every HUD panel so the whole city shows; the toggle itself stays in the top-right corner.
 function toggleUI(){const hide=!document.body.classList.contains('ui-hidden');if(hide){closeDrawers();hideBuildingCard();}document.body.classList.toggle('ui-hidden',hide);const b=$('#hide-ui');b.innerHTML=hide?ICON.eyeOff:ICON.eye;b.setAttribute('aria-pressed',String(hide));const t=hide?'显示界面 · H':'隐藏界面 · H';b.title=t;b.setAttribute('aria-label',t);}
 $('#hide-ui').onclick=toggleUI;
 $('#sound').onclick=toggleSound;$('#sound').classList.toggle('muted',sound.muted);$('#sound').setAttribute('aria-pressed',String(!sound.muted));
+// Volume slider in settings (#76), saved on this machine beside the mute switch. Moving it while muted turns the sound back on.
+const volumeIn=$<HTMLInputElement>('#volume');
+function showVolume(){const pct=Math.round(sound.volume*100);volumeIn.value=String(pct);$('#volume-v').textContent=sound.muted?'静音':`${pct}%`;volumeIn.setAttribute('aria-valuetext',sound.muted?`静音（${pct}%）`:`${pct}%`);}
+volumeIn.oninput=()=>{sound.start();sound.setVolume(Number(volumeIn.value)/100);if(sound.muted)toggleSound();showVolume();};
+showVolume();
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?'☀ 一直白天':'☾ 昼夜交替';b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
 const dialogOpen=()=>albumDialog().open||dialog.open||welcome.open||confirmDlg.open||eventDlg.open||mailDialog().open;
@@ -1159,7 +1170,7 @@ function panFromKeys(dt:number){
 Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,buses:vehicles.buses,pathStats:vehicles.pathStats,sim:{...sim},
  counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq:ledger.sentSeq,inFlight:ledger.inFlight},
  festival:festivalOn(sim.day)?.fest.id??null,festive:{pieces:festive.pieces,marks:festive.marks,bursts:festive.bursts,sparks:festive.sparkCount,crowd:vehicles.crowd,reduced:reducedMotion.matches,chip:$('#fest').textContent},
- growth:{rising:born.size,puffs:growth.puffCount,flashes:growth.flashCount,sways:growth.swayCount,landings:growth.landings,flashed:growth.flashed,swayed:growth.swayed,maxLean:+growth.maxLean.toFixed(3),skipped:growth.skipped},celebration:{active:celeb.active,size:celeb.size,phase:celeb.phase,moving:celeb.moving,count:celeb.count,skipped:celeb.skipped,bursts:celeb.bursts,sparks:celeb.sparkCount,confetti:celeb.confettiCount,glow,flags:glow>0?[...sprites.values()].filter(s=>s.flag?.visible).length:0,albumDue:albumDue.length,still:stillWhy},photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
+ growth:{rising:born.size,puffs:growth.puffCount,flashes:growth.flashCount,sways:growth.swayCount,landings:growth.landings,flashed:growth.flashed,swayed:growth.swayed,maxLean:+growth.maxLean.toFixed(3),skipped:growth.skipped},celebration:{active:celeb.active,size:celeb.size,phase:celeb.phase,moving:celeb.moving,count:celeb.count,skipped:celeb.skipped,bursts:celeb.bursts,sparks:celeb.sparkCount,confetti:celeb.confettiCount,glow,flags:glow>0?[...sprites.values()].filter(s=>s.flag?.visible).length:0,albumDue:albumDue.length,still:stillWhy},photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,volume:sound.volume,persist:persistState,lit:[...sprites.values()].filter(s=>s.lit).length,
  panKeys:panKeys.size,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
  setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},undo:undoLast,undoDepth:()=>ledger.depth,

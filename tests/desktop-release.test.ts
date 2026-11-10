@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { runDesktopCheck, cspProblem, unsafeEvalProblem } from '../scripts/desktop-check';
+import { runDesktopCheck, cspProblem, unsafeEvalProblem, wixCodepageProblem } from '../scripts/desktop-check';
 
 const root = resolve(import.meta.dirname, '..');
 
@@ -52,7 +52,7 @@ test('cspProblem / unsafeEvalProblem catch regressions', () => {
 function fixture(withDist: boolean, workerJs = 'self.onmessage=()=>{};') {
   const dir = mkdtempSync(join(tmpdir(), 'dc-desktop-check-'));
   for (const rel of ['package.json', 'index.html', 'src-tauri/tauri.conf.json', 'src-tauri/Cargo.toml',
-    'src-tauri/capabilities/default.json', 'src/main.ts', 'src/save.ts']) {
+    'src-tauri/capabilities/default.json', 'src-tauri/wix/zh-CN.wxl', 'src/main.ts', 'src/save.ts']) {
     mkdirSync(join(dir, rel, '..'), { recursive: true });
     cpSync(join(root, rel), join(dir, rel));
   }
@@ -113,4 +113,34 @@ test('desktop CI builds unsigned bundles on macOS, Windows and Linux (#59)', () 
   assert.match(wf, /upload-artifact/);
   assert.doesNotMatch(wf, /secrets\./, 'no signing secrets until the owner provides certificates');
   assert.match(readFileSync(resolve(root, 'docs/desktop-release.md'), 'utf8'), /desktop\.yml/);
+});
+
+test('Windows MSI: the Chinese product name fits the WiX code page (#76, LGHT0311 in run 41260840320)', () => {
+  const tauri = JSON.parse(readFileSync(resolve(root, 'src-tauri/tauri.conf.json'), 'utf8'));
+  const read = (rel: string) => { try { return readFileSync(resolve(root, 'src-tauri', rel), 'utf8'); } catch { return null; } };
+  assert.equal(wixCodepageProblem(tauri, read), null);
+  // The window title stays Chinese; only the installer database needed a wider code page.
+  assert.match(tauri.app.windows[0].title, /梦城/);
+  const wxl = read(tauri.bundle.windows.wix.language['zh-CN'].localePath)!;
+  assert.match(wxl, /<WixLocalization\b[^>]*Culture="zh-cn"[^>]*Codepage="936"/);
+});
+
+test('wixCodepageProblem catches the setups that fail light.exe', () => {
+  const none = () => null;
+  const wxl = (cp: string, body = '') => () => `<WixLocalization Culture="zh-cn"${cp} xmlns="x">${body}</WixLocalization>`;
+  // What broke run 41260840320: a Chinese name with the default en-US (1252).
+  assert.match(wixCodepageProblem({ productName: '梦城 Dreamcity' }, none) ?? '', /梦.*LGHT0311/);
+  // zh-CN named but no .wxl: nothing in the config pins the database to 936, so the check does not trust it.
+  assert.match(wixCodepageProblem({ productName: '梦城', bundle: { windows: { wix: { language: 'zh-CN' } } } }, none) ?? '', /LGHT0311/);
+  const zh = (p = 'wix/zh-CN.wxl') => ({ productName: '梦城 Dreamcity', bundle: { windows: { wix: { language: { 'zh-CN': { localePath: p } } } } } });
+  assert.equal(wixCodepageProblem(zh(), wxl(' Codepage="936"')), null);
+  assert.match(wixCodepageProblem(zh(), wxl('')) ?? '', /代码页 1252/);
+  assert.match(wixCodepageProblem(zh(), none) ?? '', /找不到/);
+  // A string in the .wxl outside GBK (an emoji) fails too; a publisher with Chinese under en-US fails.
+  assert.match(wixCodepageProblem(zh(), wxl(' Codepage="936"', '<String Id="LaunchApp">启动 🏙</String>')) ?? '', /🏙/);
+  assert.match(wixCodepageProblem({ productName: 'Dreamcity', bundle: { publisher: '庆民' } }, none) ?? '', /庆/);
+  // ASCII product names, and Latin accents under 1252, are fine with no configuration.
+  assert.equal(wixCodepageProblem({ productName: 'Dreamcity' }, none), null);
+  assert.equal(wixCodepageProblem({ productName: 'Café Dreamcity' }, none), null);
+  assert.equal(wixCodepageProblem({ productName: 'Dreamcity', bundle: { windows: { wix: { language: ['en-US', 'de-DE'] } } } }, none), null);
 });

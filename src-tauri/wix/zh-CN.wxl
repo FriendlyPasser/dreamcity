@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Windows 安装包（MSI）的简体中文文案。Codepage 936 让 WiX 能写入「梦城」这样的中文产品名（默认 1252 会报 LGHT0311，#76）。
+     TauriLanguage / TauriCodepage 由 Tauri 按 zh-CN 补上（2052 / 936）。 -->
+<WixLocalization Culture="zh-cn" Codepage="936" xmlns="http://schemas.microsoft.com/wix/2006/localization">
+<String Id="LaunchApp">启动 梦城 Dreamcity</String>
+<String Id="DowngradeErrorMessage">已经装了更新版本的梦城 Dreamcity。</String>
+<String Id="PathEnvVarFeature">把梦城 Dreamcity 的安装位置加入 PATH 环境变量，这样在任何位置都能直接运行它。</String>
+<String Id="InstallAppFeature">安装梦城 Dreamcity。</String>
+</WixLocalization>
