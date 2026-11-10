@@ -43,6 +43,9 @@ test('自由建造：新城市选「自由建造」，资金显示不限、整�
 
 test('自由建造：普通城市在设置里转换，先确认；取消不变，确认后不能转回', async ({ page, game }) => {
   await game.boot();
+  // Paused, so a letter or festival notice from the running demo cannot take the toast before the convert message.
+  await page.mouse.click(720, 300); await page.keyboard.press('Space');
+  await expect.poll(() => game.speed()).toBe('0');
   await expect(page.locator('#money')).not.toHaveText('不限');
   await game.openSettings();
   await page.click('#go-free');
