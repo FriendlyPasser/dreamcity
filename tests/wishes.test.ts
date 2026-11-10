@@ -9,6 +9,7 @@ import { readSave, loadCity, toStored, SAVE_VERSION } from '../src/savefile';
 import { cityNames } from '../src/names';
 import { WISH, WISH_GAP, DECLINE_GAP, MAX_WISHES, REWARD, ONBOARDING, SHOP_MORE, TREES_MORE, wishCandidates, wishStatus, stepWishes, nextWish, describeWish, type Wish, type WishKind } from '../src/wishes';
 import { playWishes } from '../scripts/wishplay';
+import { FESTIVAL } from '../src/festivals';
 
 // A 64-tile lot: the avenue on rows 31–32, every onboarding wish already offered so each test sees only its own kind.
 function lot() {
@@ -234,7 +235,7 @@ test('save: wishes round-trip; a version-11 save migrates to an empty list with 
  applyEdit(c, s, { t: 'declineWish', id: s.wishes[1].id });
  const raw = JSON.parse(JSON.stringify(toStored({ city: c.serialize(), sim: s, savedAt: 1 }), (_k, v) => ArrayBuffer.isView(v) ? Array.from(v as Uint8Array) : v));
  const g = readSave(toStored({ city: c.serialize(), sim: s, savedAt: 1 }));
- assert.equal(SAVE_VERSION, 12);
+ assert.ok(SAVE_VERSION >= 12);
  assert.deepEqual(g.sim.wishes, s.wishes);
  assert.deepEqual([g.sim.wishSeq, g.sim.wishRng, g.sim.wishNext, g.sim.wishDeclined, g.sim.wishOnce], [s.wishSeq, s.wishRng, s.wishNext, s.wishDeclined, s.wishOnce]);
  const old = { ...raw, version: 11, sim: { ...raw.sim } };
@@ -261,18 +262,19 @@ function fingerprint(c: City, s: SimState, days: number, each?: (d: number) => v
 const acceptAll = (c: City, s: SimState) => { for (const w of s.wishes) if (!w.accepted) applyEdit(c, s, { t: 'acceptWish', id: w.id }); };
 
 test('wishes never touch the sim rng: with effects off the old golden fingerprint is unchanged, every wish accepted', () => {
- WISH.effects = false;
+ WISH.effects = false; FESTIVAL.effects = false;
  try {
   const c = createDemo(), s = newState(7);
   const f = fingerprint(c, s, 90, () => acceptAll(c, s));
   assert.deepEqual({ h: f.h, pop: f.pop, money: f.money, rng: f.rng }, { h: 772985296, pop: 827, money: 31820, rng: -572905870 });
- } finally { WISH.effects = true; }
+ } finally { WISH.effects = true; FESTIVAL.effects = true; }
 });
 
 test('with effects on, the only difference is the reward: identical until the bus wish comes true, then pinned', () => {
  // The same play in both runs: accept every wish, and on day 30 open a bus line (the demo's onboarding wish).
  const play = (effects: boolean) => {
-  WISH.effects = effects;
+  // Festivals stay off here, so the only switch that differs between the two runs is the wishes' (festivals: festivals.test.ts).
+  WISH.effects = effects; FESTIVAL.effects = false;
   try {
    const c = createDemo(), s = newState(7);
    let paid = -1;
@@ -286,7 +288,7 @@ test('with effects on, the only difference is the reward: identical until the bu
     if (paid < 0 && s.letters.some(l => l.trigger === 'wish')) paid = d;
    });
    return { f, paid };
-  } finally { WISH.effects = true; }
+  } finally { WISH.effects = true; FESTIVAL.effects = true; }
  };
  const off = play(false), on = play(true);
  assert.ok(on.paid >= 30 && off.paid === on.paid, `the bus wish came true on day ${on.paid} in both runs`);

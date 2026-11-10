@@ -22,15 +22,20 @@
 //     on load and does not flood the box with old news).
 // 12  Resident wishes (#82): sim.wishes, wishSeq, wishRng, wishNext, wishDeclined, wishOnce. A version-11 save has no
 //     wishes yet; its wish stream is seeded from its sim rng (WISH_SALT), so the same old save always makes the same wishes.
+// 13  Festivals and city events (#82): sim.festLast, festGain, eventRng, eventAt, eventOnce, eventLast, traces. A version-12
+//     save has held no festival yet and has no traces; its event stream is seeded from its sim rng (EVENT_SALT), and a
+//     pending event it carries gets no particular spot (eventAt -1: its trace goes on the first road when answered).
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
-import { upgradeState, HISTORY_MONTHS, WISH_SALT, type SimState, type MonthPoint } from './sim';
+import { upgradeState, HISTORY_MONTHS, WISH_SALT, EVENT_SALT, type SimState, type MonthPoint } from './sim';
+import { MAX_TRACES, TRACE_KINDS, SOFT_EVENTS } from './events';
+import { FESTIVALS } from './festivals';
 import { MAX_WISHES, WISH_KINDS, type WishKind } from './wishes';
 import { MILESTONES } from './progress';
 import { MAX_LINES, MAX_LINE_STOPS } from './transit';
 import { connectToEdge } from './traffic';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 12;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 13;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -83,6 +88,8 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  10: raw => ({ ...raw, version: 11, sim: isObj(raw.sim) ? { ...raw.sim, letters: Array.isArray(raw.sim.letters) ? raw.sim.letters : [], mailSeen: Array.isArray(raw.sim.mailSeen) ? raw.sim.mailSeen : [], mailBorn: raw.sim.mailBorn === 1 ? 1 : 0 } : raw.sim }),
  // Resident wishes (#82). Older saves have none; the wish stream is derived from the sim rng, not invented.
  11: raw => ({ ...raw, version: 12, sim: isObj(raw.sim) ? { ...raw.sim, wishes: [], wishSeq: 1, wishRng: ((typeof raw.sim.rng === 'number' ? raw.sim.rng : 1)^WISH_SALT)|0, wishNext: 0, wishDeclined: [], wishOnce: [] } : raw.sim }),
+ // Festivals and city events (#82). No festival held yet, no traces; the event stream is derived from the sim rng.
+ 12: raw => ({ ...raw, version: 13, sim: isObj(raw.sim) ? { ...raw.sim, festLast: [0, 0, 0, 0], festGain: 0, eventRng: ((typeof raw.sim.rng === 'number' ? raw.sim.rng : 1)^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [] } : raw.sim }),
 };
 export function migrate(raw: unknown): Raw {
  let v = versionOf(raw), cur = raw as Raw;
@@ -235,6 +242,19 @@ function checkSim(raw: unknown): SimState {
  });
  if (!Array.isArray(s.wishOnce) || !s.wishOnce.every(k => kinds.has(k as string))) bad('wishOnce');
  s.wishOnce = [...new Set(s.wishOnce as WishKind[])];
+ if (!Array.isArray(s.festLast) || s.festLast.length !== FESTIVALS.length || !s.festLast.every(v => int(v, 0, 1e9))) bad('festLast');
+ if (!int(s.festGain, 0, 1e12)) bad('festGain');
+ if (!int(s.eventRng, -(2**31), 2**31-1)) bad('eventRng');
+ if (!int(s.eventAt, -1, 2**31-1)) bad('eventAt');
+ const events = new Set<string>(SOFT_EVENTS.map(e => e.id)), traces = new Set<string>(TRACE_KINDS);
+ if (!Array.isArray(s.eventOnce) || !s.eventOnce.every(k => events.has(k))) bad('eventOnce');
+ s.eventOnce = [...new Set(s.eventOnce)];
+ if (typeof s.eventLast !== 'string' || (s.eventLast && !events.has(s.eventLast))) bad('eventLast');
+ if (!Array.isArray(s.traces) || s.traces.length > MAX_TRACES) bad('traces');
+ s.traces = s.traces.map(t => {
+  if (!isObj(t) || !traces.has(t.kind as string) || !int(t.at, 0, 2**31-1) || !int(t.until, 0, 1e9)) bad('traces');
+  return { kind: t.kind, at: t.at, until: t.until };
+ });
  return s;
 }
 // Migrate and check a raw save. Throws SaveContentError ('version' for a newer game, 'corrupt' otherwise); never returns

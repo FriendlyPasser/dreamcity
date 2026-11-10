@@ -11,7 +11,7 @@ import { TOOLS, TOOL_INFO, SPEED_GLYPH, DENSITIES, INDUSTRIES, ICON, LAYER_ICON,
 export function mountShell(root: HTMLElement = document.querySelector<HTMLElement>('#app')!) {
  root.innerHTML = `
  <main id="scene" aria-label="等距城市画布"></main>
- <header class="topbar"><div class="hud" role="group" aria-label="城市概况"><span id="date" class="date"></span><span id="clock" class="clock" title="时间 · 季节 · 天气"></span>
+ <header class="topbar"><div class="hud" role="group" aria-label="城市概况"><span id="date" class="date"></span><span id="fest" class="fest" title=""></span><span id="clock" class="clock" title="时间 · 季节 · 天气"></span>
  <div class="speeds seg" role="group" aria-label="游戏速度">${[1,2,3].map(i=>`<button data-speed="${i}" aria-pressed="${i===1}" class="${i===1?'active':''}">${SPEED_GLYPH[i]}</button>`).join('')}</div></div>
  <div class="top-actions">
  <button id="btn-settings" class="chip" aria-pressed="false" aria-controls="drawer-settings">设置</button>
@@ -61,6 +61,6 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <label class="row city-name-row">新城市名称 <input id="new-name" type="text" maxlength="24" placeholder="给城市起个名字" autocomplete="off"></label>
  <div class="row preset-row" role="radiogroup" aria-label="新城市地形"><span>地形</span>${(['plain','valley','bay'] as const).map((k,i)=>`<label class="preset"><input type="radio" name="new-preset" value="${k}"${i===0?' checked':''}>${PRESET_LABEL[k]}<small>${PRESET_HINT[k]}</small></label>`).join('')}</div>
  <div class="choices"><button id="start-guided" class="btn primary">从一片空地开始 <small>带新手引导</small></button><button id="start-demo" class="btn">先逛逛银杏街区 <small>已经建好的示例</small></button></div></dialog>
- <dialog id="event-dialog"><small class="eyebrow">城市小事</small><h2 id="event-title"></h2><p id="event-body"></p><div class="choices" id="event-choices"></div></dialog>
+ <dialog id="event-dialog"><small class="eyebrow">城市小事</small><h2 id="event-title"></h2><p id="event-body"></p><p id="event-place" class="event-place"></p><div class="choices" id="event-choices"></div></dialog>
  <aside id="wish-list" class="wish-pop" aria-label="居民心愿" hidden><small class="eyebrow">居民心愿</small><ul id="wish-items" class="wish-items"></ul></aside><dialog id="mail-dialog"><small class="eyebrow">信箱</small><p class="note" id="mail-empty" hidden>还没有来信。</p><ul id="mail-list" class="mail-list"></ul><article id="mail-read" hidden><button type="button" class="mail-from" id="mail-from"></button><time id="mail-date"></time><p id="mail-body"></p><button type="button" class="btn-text" id="mail-locate">看这个地址</button></article></dialog>`;
 }

@@ -7,6 +7,7 @@ import { computeTraffic, roadAccess, congestedCost, loadOf } from '../src/traffi
 import { ROAD_LEVELS, levelCost } from '../src/roads';
 import { applyEdit, beginUndo, finishUndo, roadPlan } from '../src/edits';
 import { readSave, loadCity, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
+import { FESTIVAL } from '../src/festivals';
 
 // Road levels (#57). 街道 keeps the old road numbers, so every existing city (all roads = 1) runs exactly as before.
 // Fingerprints recorded on main before levels landed (b40831d): a hash of pop, jobs, money, rng, commute, happiness and building
@@ -23,9 +24,13 @@ function fingerprint(c: City, s: SimState, days: number) {
 test('road levels: cities of plain 街道 simulate day by day exactly as before levels existed', () => {
  // The demo's own numbers were re-recorded when its layout changed (#80): the layout from before that change still gives
  // { h: 3973977702, pop: 835, money: 33658, rng: -571578819 } on the same sim.
- assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 772985296, pop: 827, money: 31820, rng: -572905870 });
- const d = densityScenario('high', { twoSided: true, seed: 7 });
- assert.deepEqual(fingerprint(d.city, d.sim, 90), { h: 1212970865, pop: 504, money: 30421, rng: -2100615452 });
+ // Festivals (#82) add money and mood on their days; with their effects off the old numbers hold (tests/festivals.test.ts).
+ FESTIVAL.effects = false;
+ try {
+  assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 772985296, pop: 827, money: 31820, rng: -572905870 });
+  const d = densityScenario('high', { twoSided: true, seed: 7 });
+  assert.deepEqual(fingerprint(d.city, d.sim, 90), { h: 1212970865, pop: 504, money: 30421, rng: -2100615452 });
+ } finally { FESTIVAL.effects = true; }
 });
 test('road levels: an old (version 6) save loads as all 街道 and keeps running day by day like the original', () => {
  const c = createDemo(), s = newState(7); for (let d = 0; d < 20; d++) step(c, s);

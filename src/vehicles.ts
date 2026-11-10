@@ -29,6 +29,8 @@ export class Vehicles {
  private pathMisses = 0;
  // Walkers this frame, back to front. They are tall, so main.ts sorts them in among the buildings instead of drawing them flat with the cars.
  walkers: { x: number; y: number; color: number; walked: number }[] = [];
+ // Festival crowds (#82), 0..1: more people on foot (presentation only, set by main.ts from the festival's liveliness).
+ crowd = 0;
  constructor(private g: Graphics) {}
  get count() { return this.movers.length; }
  get pathStats() { return { hits: this.pathHits, misses: this.pathMisses, size: this.paths.size }; }
@@ -61,12 +63,12 @@ export class Vehicles {
   const n = city.size;
   if (pace > 0 && traffic && traffic.trips.length) {
    // Keep the population of movers proportional to commuters; spawn a few per frame.
-   const target = Math.min(MAX_CARS, Math.round(traffic.commuters/7)), commuting = () => this.movers.length-this.vans;
+   const target = Math.min(MAX_CARS, Math.round(traffic.commuters/7*(1+this.crowd))), commuting = () => this.movers.length-this.vans;
    for (let k = 0; k < 3 && commuting() < target; k++) {
     const t = this.pickTrip(traffic.trips), back = this.rand() < .5;
     const path = this.pathBetween(city, traffic.cost, back ? t.to : t.from, back ? t.from : t.to);
     if (!path || path.length < 3) continue;
-    const walker = this.rand() < .25;
+    const walker = this.rand() < .25+.45*this.crowd;
     if (!walker && this.taken.has(slot(path, 0, n))) continue;
     this.movers.push({ path, pos: 0, walker, wait: 0, speed: walker ? .55+this.rand()*.2 : 1.7+this.rand()*.6,
      color: walker ? SHIRTS[(this.rand()*5)|0] : CAR_COLORS[(this.rand()*CAR_COLORS.length)|0] });
