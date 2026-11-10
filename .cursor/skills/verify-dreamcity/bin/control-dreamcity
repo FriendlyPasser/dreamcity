@@ -15,7 +15,7 @@
  *   control-dreamcity browser hover --x 100 --y 125 [--peek '#cost-tag']
  *   control-dreamcity browser click-tile --x 100 --y 125 [--audio]
  *   control-dreamcity browser settled
- *   control-dreamcity browser new-city [--preset plain|valley|bay]
+ *   control-dreamcity browser new-city [--preset plain|valley|bay] [--mode build|free]
  *   control-dreamcity browser press --key Control+z
  *   control-dreamcity browser fill --selector '#new-name' --value '晨光镇'
  *   control-dreamcity browser state
@@ -448,6 +448,10 @@ async function cmdBrowser(args) {
         const preset = args.preset || 'plain';
         if (!['plain', 'valley', 'bay'].includes(preset)) die('--preset must be plain|valley|bay');
         await page.locator(`input[name="new-preset"][value="${preset}"]`).check();
+        // 玩法 (#84) sticks the same way: always set it (default 经营).
+        const mode = args.mode || 'build';
+        if (!['build', 'free'].includes(mode)) die('--mode must be build|free');
+        await page.locator(`input[name="new-mode"][value="${mode}"]`).check();
         await page.click('#start-guided');
         await page.waitForFunction(
           () => window.dreamcity.buildings === 0 && window.dreamcity.sim.pop === 0,
@@ -455,7 +459,8 @@ async function cmdBrowser(args) {
           { timeout: 30_000 },
         );
         const land = await page.evaluate(() => window.dreamcity.land().preset);
-        return { ok: true, buildings: 0, pop: 0, preset: land };
+        const free = await page.evaluate(() => window.dreamcity.sim.free);
+        return { ok: true, buildings: 0, pop: 0, preset: land, mode: free ? 'free' : 'build' };
       }
       case 'press': {
         if (!args.key) die('--key required');

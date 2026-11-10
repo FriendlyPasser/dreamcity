@@ -65,6 +65,7 @@ Harness: **`control-dreamcity browser …`** reconnects over CDP to the Chromium
 | `[data-green="-1\|0\|1\|2"]` | 树木 tool options: 银杏树 / 花坛 / 小广场 / 喷泉 |
 | `[data-transit="stop\|line"]` `#line-save` `#line-list` `[data-line-del="N"]` | Bus stops / lines |
 | `input[name="new-preset"][value="plain\|valley\|bay"]` | 地形 radios in the 新城市 dialog |
+| `input[name="new-mode"][value="build\|free"]` `#go-free` | 玩法 radios (经营 / 自由建造) in the 新城市 dialog; convert-to-free in settings |
 | `#expand-open` `#expand-note` `#expand-bar` `#expand-text` `#expand-done` | Map expansion (in settings) |
 | `#cost-tag` `#toast` `#confirm-dialog` `#confirm-choices button` `#event-dialog [data-choice]` | Hover/drag preview, status line, confirms, 城市小事 |
 | `#btn-settings` `#cities` `#start-guided` `#start-demo` | Settings → 我的城市 → new / demo |
@@ -92,7 +93,7 @@ control-dreamcity browser tile --x 106 --y 118
 
 Extra drive options:
 
-- `browser new-city [--preset plain|valley|bay]` always sets the 地形 radio (default 平原), because the radio keeps its last choice in the page session. It returns the resulting `preset`.
+- `browser new-city [--preset plain|valley|bay] [--mode build|free]` always sets the 地形 radio (default 平原) and the 玩法 radio (default 经营), because both keep their last choice in the page session. It returns the resulting `preset` and `mode`.
 - `browser hover --x X --y Y [--peek '#cost-tag']` moves the mouse onto a tile and returns the element's text (the hover cost or refusal tag).
 - `browser drag … --peek '#cost-tag'` reads the tag while the button is still down, before release.
 - `--audio` on `drag` / `click-tile` counts the Web Audio nodes created by the action through CDP (read-only). The error cue is `Oscillator: 2, AudioBufferSource: 0`, the zone cue is `1 / 1`, and a silent no-op is all zeros. Keep the sim paused while measuring.
