@@ -2,6 +2,12 @@
 // No sample files. The context starts on the first user gesture, as browsers require.
 const PENTA = [0, 2, 4, 7, 9, 12, 14];
 const hz = (semi: number, base = 523.25) => base*2**(semi/12);
+// Master volume 0–1, kept on this machine beside the mute switch (#76). 0.5 was the fixed level before the slider.
+export const VOLUME_KEY = 'dreamcity.volume', DEFAULT_VOLUME = .5;
+export const readVolume = (raw: string | null) => {
+ const v = raw === null || raw.trim() === '' ? NaN : Number(raw);
+ return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : DEFAULT_VOLUME;
+};
 export class Sound {
  private ctx: AudioContext | null = null;
  private master!: GainNode;
@@ -11,13 +17,14 @@ export class Sound {
  private lastGrow = 0;
  private nextChirp = 0;
  muted = localStorage.getItem('dreamcity.muted')==='1';
+ volume = readVolume(localStorage.getItem(VOLUME_KEY));
  // Call from a user gesture; later calls are no-ops.
  start() {
   if (this.ctx) { if (this.ctx.state==='suspended') this.ctx.resume(); return; }
   const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   if (!Ctx) return;
   const ctx = this.ctx = new Ctx();
-  this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : .5; this.master.connect(ctx.destination);
+  this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : this.volume; this.master.connect(ctx.destination);
   const len = ctx.sampleRate*2, buf = this.noise = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = Math.random()*2-1;
   // Rain: looped noise through a band-pass. Distant traffic: low-passed noise.
@@ -31,8 +38,13 @@ export class Sound {
  }
  setMuted(m: boolean) {
   this.muted = m; localStorage.setItem('dreamcity.muted', m ? '1' : '0');
-  if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : .5, this.ctx.currentTime, .05);
+  this.applyGain();
  }
+ setVolume(v: number) {
+  this.volume = readVolume(String(v)); localStorage.setItem(VOLUME_KEY, String(this.volume));
+  this.applyGain();
+ }
+ private applyGain() { if (this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, .05); }
  private tone(freq: number, at: number, dur: number, vol: number, type: OscillatorType = 'sine', slide = 0) {
   const ctx = this.ctx; if (!ctx || this.muted) return;
   const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime+at;

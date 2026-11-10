@@ -39,6 +39,7 @@ export class PanKeys {
 }
 
 // Focus in a text field (or select / contenteditable) owns the keyboard: no global shortcut, no pan, no space-to-pause (#43 review).
+// A range slider (the volume) types nothing, so M, H and the other shortcuts still work while it has focus (#76).
 // Duck-typed on tagName / isContentEditable so it is testable without a DOM.
-export type TargetLike = { tagName?: string; isContentEditable?: boolean } | null | undefined;
-export const isTypingTarget = (t: TargetLike) => !!t && (t.isContentEditable === true || ['INPUT', 'TEXTAREA', 'SELECT'].includes((t.tagName ?? '').toUpperCase()));
+export type TargetLike = { tagName?: string; type?: string; isContentEditable?: boolean } | null | undefined;
+export const isTypingTarget = (t: TargetLike) => !!t && (t.isContentEditable === true || ['INPUT', 'TEXTAREA', 'SELECT'].includes((t.tagName ?? '').toUpperCase()) && t.type !== 'range');
