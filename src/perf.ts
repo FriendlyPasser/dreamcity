@@ -1,7 +1,7 @@
 // Deterministic performance scenarios and Node-side measurements (#29).
 // Browser FPS still comes from the in-game debug panel (`dreamcity.frames`); this module covers Worker-side cost,
 // snapshot publish, vehicle pathfinding and ArtCache churn without opening a window.
-import { createDemo, City, ZONE_OF, type Kind } from './core';
+import { createDemo, City, ZONE_OF, isService, type Kind } from './core';
 import { newState, step, analyze, type SimState, type Analysis } from './sim';
 import { SimHost } from './simhost';
 import { findPath } from './traffic';
@@ -26,8 +26,10 @@ export function createMixed(size = 256): City {
   // Start from the working demo road + civic layout, then rebuild private lots with a density mix.
   const city = createDemo(false, size), n = size, o = (size - 128) >> 1;
   let s = 99; const rand = () => { s = Math.imul(1664525, s) + 1013904223 | 0; return (s >>> 0) / 4294967296; };
-  const drop: number[] = [];
+  const drop: number[] = [], civic = new Set<string>();
   for (const b of city.buildings.values()) {
+    // One of each public service, the demo's first ring; its second ring (#80) would crowd out the density mix.
+    if (isService(b.kind)) { if (civic.has(b.kind)) drop.push(b.id); civic.add(b.kind); }
     if (b.kind === 'tree' || b.kind === 'home' || b.kind === 'tower' || b.kind === 'shop' || b.kind === 'factory' || b.kind === 'cottage' || b.kind === 'highrise' || b.kind === 'mixed' || b.kind === 'lab' || b.kind === 'farm') drop.push(b.id);
   }
   for (const id of drop) city.remove(id);

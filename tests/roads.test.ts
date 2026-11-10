@@ -21,7 +21,9 @@ function fingerprint(c: City, s: SimState, days: number) {
  return { h, pop: s.pop, money: s.money, rng: s.rng };
 }
 test('road levels: cities of plain 街道 simulate day by day exactly as before levels existed', () => {
- assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 3973977702, pop: 835, money: 33658, rng: -571578819 });
+ // The demo's own numbers were re-recorded when its layout changed (#80): the layout from before that change still gives
+ // { h: 3973977702, pop: 835, money: 33658, rng: -571578819 } on the same sim.
+ assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 772985296, pop: 827, money: 31820, rng: -572905870 });
  const d = densityScenario('high', { twoSided: true, seed: 7 });
  assert.deepEqual(fingerprint(d.city, d.sim, 90), { h: 1212970865, pop: 504, money: 30421, rng: -2100615452 });
 });
