@@ -13,6 +13,7 @@ import { wireMailbox, openMailbox, closeMailbox, mailboxChip, paintMailbox, mail
 import { wireWishes, paintWishes, closeWishes } from './wishui';
 import { wirePhoto, enterPhoto, photoOn, photoState } from './photoui';
 import { wireAlbum, openAlbum, albumDialog, albumState } from './albumui';
+import { Celebration, wholeCity, type Size as CelebSize } from './celebrate';
 import { ALBUM_FRAME, ALBUM_ZOOM, THUMB, PHOTO_MAX_BYTES, dataBytes, type AlbumPhoto } from './album';
 import { describeWish, rewardText, type Wish } from './wishes';
 import type { Snapshot } from './simhost';
@@ -69,6 +70,8 @@ const vehicles=new Vehicles(cars),ambience=new Ambience(fx,sky);app.stage.addChi
 // night glow untinted (like lamp pools), fireworks in screen space under the rain.
 const festive=new Festive(app.renderer);world.addChildAt(festive.ground,world.getChildIndex(objects));world.addChildAt(festive.air,world.getChildIndex(objects)+1);world.addChildAt(festive.glow,world.getChildIndex(festive.air)+1);app.stage.addChildAt(festive.sky,app.stage.getChildIndex(sky));
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+// Celebrations (#83, celebrate.ts): fireworks and confetti in screen space over everything, under the HUD.
+const celebLayer=new Graphics(),celeb=new Celebration(celebLayer);app.stage.addChild(celebLayer);let glow=0;
 const cache=new ArtCache(app);
 const facadeOf=()=>sim.facade===1;
 // expandView: the map-expansion view (#58) is open over the 浏览 tool.
@@ -109,7 +112,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  const ev=s.events;snapshots++;
  if(ev.grown)sound.grow();
  for(const m of ev.milestones)celebrate(m);
- for(const g of ev.goals){status(`目标「${g.name}」达成：${g.line}（+¥${g.reward.toLocaleString('zh-CN')}）`);sound.milestone();if(g.facade){for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();changed();}}
+ for(const g of ev.goals){status(`目标「${g.name}」达成：${g.line}（+¥${g.reward.toLocaleString('zh-CN')}）`);sound.milestone();party('small');if(g.facade){for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();changed();}}
  if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
  // A wish that came true (#82): its reward, said once, with the thank-you letter waiting in the mailbox.
  // Festivals (#82): a notice a week ahead, a word when one starts, and the summary when it ends.
@@ -197,7 +200,7 @@ function paintFestChip(){
 let festSaid='';
 function festNotice(day:number){
  const on=festivalOn(day),year=Math.floor(day/360);
- if(on){const k=`on|${year}|${on.fest.id}`;if(festSaid!==k&&on.dayOf===1){festSaid=k;status(`${on.fest.name}开始了。街上挂起了灯笼，路边摆出了屋台。`);}return;}
+ if(on){const k=`on|${year}|${on.fest.id}`;if(festSaid!==k&&on.dayOf===1){festSaid=k;party('small');status(`${on.fest.name}开始了。街上挂起了灯笼，路边摆出了屋台。`);}return;}
  const nx=nextFestival(day),k=`soon|${Math.floor((day+nx.inDays)/360)}|${nx.fest.id}`;
  if(nx.inDays<=7&&festSaid!==k){festSaid=k;status(`再过 ${nx.inDays} 天是${nx.fest.name}。${nx.fest.looks}越多，越热闹。`);}
 }
@@ -310,8 +313,34 @@ function celebrate(m:Milestone){
  $('#banner-reward').textContent=[m.reward?`奖励 ${yuan(m.reward)}`:'',m.unlocks.length?`解锁 ${m.unlocks.map(u=>UNLOCK_LABEL[u]).join('、')}`:''].filter(Boolean).join(' · ');
  const b=$('#banner');b.hidden=false;b.classList.remove('show');void b.offsetWidth;b.classList.add('show');clearTimeout(bannerTimer);bannerTimer=window.setTimeout(()=>{b.hidden=true;},6000);
  sound.milestone();refreshUnlocks();
- const id=cityId,level=MILESTONES.findIndex(x=>x.pop===m.pop);if(id&&level>0)requestAnimationFrame(()=>{if(cityId===id)keepAlbumPhoto(id,level,m.name);});
+ const id=cityId,level=MILESTONES.findIndex(x=>x.pop===m.pop);if(id&&level>0)albumDue.push({id,level,name:m.name});
+ party('big');
 }
+// The album picture of a milestone waits for the celebration's pull-out to finish, so its one-off render cost lands while the
+// camera holds on the whole city (or at once when there is no camera move). Taken in celebrationFrame.
+let albumDue:{id:string;level:number;name:string}[]=[];
+function builtBox(){let x0=city.size,y0=city.size,x1=0,y1=0;for(const b of city.buildings.values()){x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.w);y1=Math.max(y1,b.y+b.d);}return x1>x0?{x0,y0,x1,y1}:null;}
+// ?e2e runs keep the camera still (tests click tiles through it) unless ?celebrate asks for the full show.
+const celebCamera=!new URLSearchParams(location.search).has('e2e')||new URLSearchParams(location.search).has('celebrate');
+function party(size:CelebSize){
+ if(reducedMotion.matches)return; // only the banner
+ const box=builtBox(),move=size==='big'&&celebCamera&&!!box&&!photoOn()&&!expandView&&!down&&!dialogOpen();
+ celeb.start(size,{...camera},move?wholeCity(box!,{w:innerWidth,h:innerHeight},camera,iso):null);
+ $('#banner-skip').hidden=!celeb.moving;
+}
+function endParty(){const r=celeb.skip();if(r.camera){camera=r.camera;render();}$('#banner-skip').hidden=true;}
+function celebrationFrame(dt:number){
+ const f=celeb.frame(dt,{w:innerWidth,h:innerHeight});
+ if(f.camera){camera=f.camera;render();}
+ if(f.done)$('#banner-skip').hidden=true;
+ const was=glow>0;glow=f.glow;if((glow>0)!==was)updateObjects();
+ if(albumDue.length&&celeb.phase!=='out'){const due=albumDue;albumDue=[];for(const d of due)if(cityId===d.id)keepAlbumPhoto(d.id,d.level,d.name);}
+}
+// Any click, wheel or key skips. A click on the map while the camera is moving is swallowed (it would land somewhere the
+// player did not aim); Esc only skips.
+window.addEventListener('pointerdown',e=>{if(!celeb.active)return;const moving=celeb.moving;endParty();if(moving&&e.target===app.canvas){e.stopPropagation();e.preventDefault();}},{capture:true});
+window.addEventListener('wheel',()=>{if(celeb.active)endParty();},{capture:true,passive:true});
+window.addEventListener('keydown',e=>{if(!celeb.active||isModifier(e))return;endParty();if(e.key==='Escape'){e.stopPropagation();e.preventDefault();}},{capture:true});
 function visibleBounds(){const p=[uniso(-camera.x/camera.zoom,-camera.y/camera.zoom),uniso((innerWidth-camera.x)/camera.zoom,-camera.y/camera.zoom),uniso(-camera.x/camera.zoom,(innerHeight-camera.y+180)/camera.zoom),uniso((innerWidth-camera.x)/camera.zoom,(innerHeight-camera.y+180)/camera.zoom)];return {x0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.x)))-3),x1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.x)))+3),y0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.y)))-3),y1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.y)))+3)};}
 // Distance (in tiles, capped) from roads, zones or buildings; drives sidewalks and the noise dissolve around the district.
 let dev=new Uint8Array(0);
@@ -512,7 +541,7 @@ function person(px:number,py:number,r:()=>number){
 // Visible buildings back to front. The full order is sorted once per city change; panning only filters it.
 let cityVersion=0,objectsKey='',sortedKey='',sortedAll:Building[]=[];
 function updateObjects(){
- const b=visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${season}|${night>0}`;
+ const b=visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${season}|${night>0||glow>0}`;
  if(key===objectsKey){applyLight();return;}objectsKey=key;
  if(sortedKey!==`${cityVersion}|${season}`){sortedKey=`${cityVersion}|${season}`;
   // Footprint-centre order (core.ts drawOrder), checked up to 3×3 / 4×4 in tests/occlusion.test.ts.
@@ -527,7 +556,7 @@ function updateObjects(){
   let s=sprites.get(bd.id);const o=iso(bd.x,bd.y);
   if(!s){const art=cache.get(bd,season,facadeOf());s={sprite:new Sprite(art.texture),flag:null,flags:null,lit:null,key:artKey(bd,season,facadeOf()),by:o.y+art.y,h:art.texture.height};s.sprite.position.set(o.x+art.x,o.y+art.y);
    if(art.flags){s.flags=[art.flags[0].texture,art.flags[1].texture];s.flag=new Sprite(s.flags[0]);s.flag.position.set(o.x+art.flags[0].x,o.y+art.flags[0].y);}sprites.set(bd.id,s);}
-  if(!s.lit&&night>0){const lit=cache.lit(bd,season,facadeOf());if(lit){s.lit=new Sprite(lit.texture);s.lit.position.set(o.x+lit.x,o.y+lit.y);}}
+  if(!s.lit&&(night>0||glow>0)){const lit=cache.lit(bd,season,facadeOf());if(lit){s.lit=new Sprite(lit.texture);s.lit.position.set(o.x+lit.x,o.y+lit.y);}}
   list.push(s.sprite);if(s.flag)list.push(s.flag);if(s.lit)list.push(s.lit);
  }
  const kids=objects.children;
@@ -562,7 +591,7 @@ function applyLight(){
   let grow=1;const t0=born.get(bd.id);
   if(t0!==undefined){grow=ease(Math.min(1,(ms-t0)/lerp.ms));if(grow>=1)born.delete(bd.id);s.sprite.scale.y=Math.max(.05,grow);s.sprite.y=s.by+s.h*(1-s.sprite.scale.y);}
   if(s.flag){s.flag.visible=grow>=1;s.flag.tint=tint;const f=flutter?((now*2.2+bd.id*.37)|0)%2:0;if(s.flag.texture!==s.flags![f])s.flag.texture=s.flags![f];}
-  if(s.lit)s.lit.alpha=grow>=1?night:0;}
+  if(s.lit)s.lit.alpha=grow>=1?Math.max(night,glow):0;}
 }
 const SCENE=[0xfdfaf3,0xf7f2e6],hexs=(n:number)=>'#'+n.toString(16).padStart(6,'0');
 const mul=(a:number,b:number)=>{const m=(s:number)=>Math.round(((a>>s)&255)*((b>>s)&255)/255);return m(16)<<16|m(8)<<8|m(0);};
@@ -623,7 +652,7 @@ function undoLast(){
 const playSound=(r:EditResult)=>{if(r.sound==='road')sound.road(r.n!);else if(r.sound)sound[r.sound]();};
 // Apply an edit locally (instant picture and sound) and in the worker. A local refusal is shown at once; success is announced
 // when the worker confirms it (onAck).
-function act(e:Edit){const r=edit(e);if(!r.ok&&r.msg)status(r.msg);playSound(r);if(r.ok){hideBuildingCard();selectedId=null;}return r;}
+function act(e:Edit){const r=edit(e);if(!r.ok&&r.msg)status(r.msg);playSound(r);if(r.ok&&e.t==='service'&&isLandmark(e.kind))party('small');if(r.ok){hideBuildingCard();selectedId=null;}return r;}
 // The worker's verdict on an edit. Where it differs from the prediction, the next snapshot repairs the mirror; here the player
 // is told. A refused undo keeps its record (back in its old place) with the reason.
 function onAck(a:EditAck){const o=ledger.ack(a);if(o.kind!=='stale')reportAck(o);for(let n=ledger.releaseUndos();n>0;n--)undoLast();}
@@ -836,7 +865,7 @@ $('#reset').onclick=home;
 // No separate pause button: clicking the running speed pauses, and that button shows ⏸ until it is clicked again to resume.
 function setSpeed(s:number){speed=s;if(s)lastSpeed=s;link.speed(s);updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
-function replaceCity(next:City,nextSim:SimState){if(expandView){expandView=false;$('#expand-bar').hidden=true;}city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();for(const t of streetPaint.texts)t.destroy();streetLayer.removeChildren();streetPaint={key:'',texts:[]};season=seasonOf(sim.day);
+function replaceCity(next:City,nextSim:SimState){celeb.cancel();albumDue=[];glow=0;$('#banner-skip').hidden=true;if(expandView){expandView=false;$('#expand-bar').hidden=true;}city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();for(const t of streetPaint.texts)t.destroy();streetLayer.removeChildren();streetPaint={key:'',texts:[]};season=seasonOf(sim.day);
  loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();closeMailbox();closeWishes();mailKnown=new Set(sim.letters.map(l=>l.id));syncSoftEvent(true);}
 // The stress-test city is not kept (no id); leaving it opens 我的城市.
 $('#stress').onclick=async()=>{if(stress){stress=false;$('#stress').textContent='载入密集测试城';return openCities();}
@@ -980,11 +1009,11 @@ $('#shot').onclick=()=>{sound.click();enterPhoto();};
 // light) rendered off screen in one go, then the player's own view is put back before the next frame is drawn.
 let albumMs=0,albumShots=0;
 function albumShot():{image:string;day:number;pop:number}|null{
- const t0=performance.now(),keep={...camera},vis=[overlay.visible,markers.visible,infoLayer.visible] as const;
+ const t0=performance.now(),keep={...camera},vis=[overlay.visible,markers.visible,infoLayer.visible,celebLayer.visible] as const;
  let x0=city.size,y0=city.size,x1=0,y1=0;for(const b of city.buildings.values()){x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.w);y1=Math.max(y1,b.y+b.d);}
  const c=x1>x0?{x:(x0+x1)/2,y:(y0+y1)/2}:{x:city.size/2,y:city.size/2},p=iso(c.x,c.y);
  try{
-  camera={x:innerWidth/2-p.x*ALBUM_ZOOM,y:innerHeight/2-p.y*ALBUM_ZOOM,zoom:ALBUM_ZOOM};overlay.visible=markers.visible=infoLayer.visible=false;
+  camera={x:innerWidth/2-p.x*ALBUM_ZOOM,y:innerHeight/2-p.y*ALBUM_ZOOM,zoom:ALBUM_ZOOM};overlay.visible=markers.visible=infoLayer.visible=celebLayer.visible=false;
   render();for(let i=0;i<60&&groundPending;i++)paintGround();
   const fw=Math.min(ALBUM_FRAME.w,innerWidth),fh=Math.round(fw*THUMB.h/THUMB.w),f=new Rectangle(Math.round((innerWidth-fw)/2),Math.round((innerHeight-fh)/2),fw,fh);
   const src=app.renderer.extract.canvas({target:app.stage,frame:f,resolution:THUMB.w/fw}) as HTMLCanvasElement;
@@ -993,7 +1022,7 @@ function albumShot():{image:string;day:number;pop:number}|null{
   let q=.82,image=cv.toDataURL('image/jpeg',q);while(dataBytes(image)>PHOTO_MAX_BYTES&&q>.3){q-=.15;image=cv.toDataURL('image/jpeg',q);}
   return dataBytes(image)<=PHOTO_MAX_BYTES?{image,day:sim.day,pop:sim.pop}:null;
  }catch{return null;}
- finally{camera=keep;[overlay.visible,markers.visible,infoLayer.visible]=vis;render();albumMs=performance.now()-t0;albumShots++;}
+ finally{camera=keep;[overlay.visible,markers.visible,infoLayer.visible,celebLayer.visible]=vis;render();albumMs=performance.now()-t0;albumShots++;}
 }
 function keepAlbumPhoto(id:string,level:number,name:string){
  const shot=albumShot();if(!shot)return;
@@ -1057,6 +1086,7 @@ let frames:number[]=[];app.ticker.add(t=>{
  panFromKeys(dt);
  vehicles.update(city,speed?analysis?.traffic??null:null,dt,[0,1,1.5,2][speed],analysis?.moves,analysis?.transit.plan);
  placeWalkers();
+ celebrationFrame(dt);
  ambientFrame(dt);
  hudFrame();
  if(born.size)applyLight();
@@ -1094,7 +1124,7 @@ function panFromKeys(dt:number){
 Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,buses:vehicles.buses,pathStats:vehicles.pathStats,sim:{...sim},
  counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq:ledger.sentSeq,inFlight:ledger.inFlight},
  festival:festivalOn(sim.day)?.fest.id??null,festive:{pieces:festive.pieces,marks:festive.marks,bursts:festive.bursts,sparks:festive.sparkCount,crowd:vehicles.crowd,reduced:reducedMotion.matches,chip:$('#fest').textContent},
- photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
+ celebration:{active:celeb.active,size:celeb.size,phase:celeb.phase,moving:celeb.moving,count:celeb.count,skipped:celeb.skipped,bursts:celeb.bursts,sparks:celeb.sparkCount,confetti:celeb.confettiCount,glow,albumDue:albumDue.length},photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
  panKeys:panKeys.size,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
  setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},undo:undoLast,undoDepth:()=>ledger.depth,
