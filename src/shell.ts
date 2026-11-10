@@ -28,7 +28,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <details class="trends-box" id="trends"><summary>近 12 个月趋势</summary><div id="trend-body"></div></details></aside>
  <aside id="drawer-settings" class="drawer" hidden aria-label="存档与设置"><div class="panel-title">存档与设置</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
  <label class="row city-name-row">城市名称 <input id="city-name" type="text" maxlength="24" placeholder="未命名街区" autocomplete="off"></label>
- <div class="row"><button id="cities" class="btn-text">☰ 我的城市 · 新城市</button><button id="expand-open" class="btn-text" title="查看和购买相邻的地块">⊞ 扩张地图</button></div>
+ <div class="row"><button id="cities" class="btn-text">☰ 我的城市 · 新城市</button><button id="expand-open" class="btn-text" title="查看和购买相邻的地块">⊞ 扩张地图</button><button id="go-free" class="btn-text" title="资金不限、设施全部解锁、整张地图开放；转了就不能再转回">∞ 转为自由建造</button></div>
  <p class="note" id="expand-note"></p>
  <p class="note" id="save-note">城市会自动保存：每月底、改名、切换城市和离开页面时。</p>
  <div class="row"><button id="export" class="btn-text" title="把当前城市导出为文件，可在别的电脑导入">⇪ 导出</button><button id="import" class="btn-text" title="从文件导入，作为一座新城市加入列表">⇫ 导入</button><button id="shot" class="btn-text" title="拍照模式：挑时刻、季节、天气和画幅，存成明信片">⎙ 拍照</button></div>
@@ -64,6 +64,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <dialog id="welcome" aria-labelledby="welcome-title"><button type="button" id="welcome-close" class="icon-btn close" aria-label="关闭" hidden>✕</button><h2 id="welcome-title">欢迎来到梦城</h2><p id="welcome-intro">一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。</p>
  <section id="city-list-box" hidden><div class="eyebrow">我的城市</div><ul class="slots" id="city-list" aria-label="我的城市"></ul><p class="note soft" id="persist-note" hidden></p></section>
  <label class="row city-name-row">新城市名称 <input id="new-name" type="text" maxlength="24" placeholder="给城市起个名字" autocomplete="off"></label>
+ <div class="row preset-row" role="radiogroup" aria-label="新城市玩法"><span>玩法</span><label class="preset"><input type="radio" name="new-mode" value="build" checked>经营<small>从 ¥20,000 起步，人口解锁设施</small></label><label class="preset"><input type="radio" name="new-mode" value="free">自由建造<small>资金不限，什么都能建</small></label></div>
  <div class="row preset-row" role="radiogroup" aria-label="新城市地形"><span>地形</span>${(['plain','valley','bay'] as const).map((k,i)=>`<label class="preset"><input type="radio" name="new-preset" value="${k}"${i===0?' checked':''}>${PRESET_LABEL[k]}<small>${PRESET_HINT[k]}</small></label>`).join('')}</div>
  <div class="choices"><button id="start-guided" class="btn primary">从一片空地开始 <small>带新手引导</small></button><button id="start-demo" class="btn">先逛逛银杏街区 <small>已经建好的示例</small></button></div></dialog>
  <dialog id="event-dialog"><small class="eyebrow">城市小事</small><h2 id="event-title"></h2><p id="event-body"></p><p id="event-place" class="event-place"></p><div class="choices" id="event-choices"></div></dialog>
