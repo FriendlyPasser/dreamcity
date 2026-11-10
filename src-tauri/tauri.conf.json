@@ -30,6 +30,11 @@
     "targets": "all",
     "category": "SimulationGame",
     "shortDescription": "治愈系等距城市建造",
+    "windows": {
+      "wix": {
+        "language": { "zh-CN": { "localePath": "wix/zh-CN.wxl" } }
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

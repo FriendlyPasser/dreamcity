@@ -43,6 +43,48 @@ export function unsafeEvalProblem(mainSrc: string): string | null {
   return null;
 }
 
+/** Characters a Windows code page can hold, from Node's own decoders (936 = GBK, a double-byte page). */
+const pageCache = new Map<number, Set<string>>();
+export function codePageChars(page: number): Set<string> | null {
+  const hit = pageCache.get(page); if (hit) return hit;
+  const label = page === 936 ? 'gbk' : page >= 1250 && page <= 1258 ? `windows-${page}` : null;
+  if (!label) return null;
+  const dec = new TextDecoder(label, { fatal: true }), set = new Set<string>();
+  const add = (b: number[]) => { try { const c = dec.decode(new Uint8Array(b)); if ([...c].length === 1) set.add(c); } catch { /* unmapped byte */ } };
+  for (let a = 0; a < 0x100; a++) add([a]);
+  if (page === 936) for (let a = 0x81; a < 0xff; a++) for (let b = 0x40; b < 0xff; b++) add([a, b]);
+  pageCache.set(page, set);
+  return set;
+}
+
+/** WiX 3 (light.exe) writes the product name and every localized string into the MSI database under one code page; a character
+ * outside it fails the Windows build with LGHT0311 (#76: 「梦城」 under the default 1252). Each configured MSI language must
+ * therefore name a .wxl whose Codepage holds the product name, the publisher and every string in it. Without a .wxl the database
+ * page falls back to 1252, so a Chinese name then needs one. readText reads a path relative to src-tauri. */
+export function wixCodepageProblem(tauri: any, readText: (rel: string) => string | null): string | null {
+  const lang = tauri.bundle?.windows?.wix?.language ?? 'en-US';
+  const langs: [string, string | null][] = typeof lang === 'string' ? [[lang, null]] : Array.isArray(lang) ? lang.map((l: string) => [l, null])
+    : Object.entries(lang as Record<string, { localePath?: string | null }>).map(([l, c]) => [l, c?.localePath ?? null]);
+  const fixed = [tauri.productName, tauri.bundle?.publisher].filter((x): x is string => typeof x === 'string');
+  for (const [l, path] of langs) {
+    let page = 1252, strings = fixed;
+    if (path) {
+      const wxl = readText(path);
+      if (wxl == null) return `WiX 语言 ${l} 的 localePath 找不到：src-tauri/${path}`;
+      const cp = wxl.match(/<WixLocalization\b[^>]*\bCodepage="(\d+)"/)?.[1];
+      if (cp) page = Number(cp);
+      strings = [...fixed, ...[...wxl.matchAll(/<String\b[^>]*>([^<]*)<\/String>/g)].map(m => m[1])];
+    }
+    const chars = codePageChars(page);
+    if (!chars) return `WiX 语言 ${l}：不认识的代码页 ${page}`;
+    for (const t of strings) {
+      const bad = [...t].find(c => !chars.has(c));
+      if (bad) return `Windows 安装包（MSI，WiX 语言 ${l}，代码页 ${page}）放不下「${bad}」（来自「${t}」），会报 LGHT0311：给 bundle.windows.wix.language 配一个 Codepage 合适的 .wxl，或把产品名改成该代码页里有的字符`;
+    }
+  }
+  return null;
+}
+
 export function runDesktopCheck(root: string): CheckResult {
   const lines: string[] = [];
   let ok = true;
@@ -72,6 +114,10 @@ export function runDesktopCheck(root: string): CheckResult {
   if (!Array.isArray(caps.permissions) || caps.permissions.some((p: string) => p !== 'core:default')) {
     fail(`桌面权限应仅 core:default，实际：${JSON.stringify(caps.permissions)}`);
   } else pass('capabilities 仅 core:default（无原生存档 API）');
+
+  const wixIssue = wixCodepageProblem(tauri, rel => { const p = join(root, 'src-tauri', rel); return existsSync(p) ? readFileSync(p, 'utf8') : null; });
+  if (wixIssue) fail(wixIssue);
+  else pass(`Windows 安装包的产品名「${tauri.productName}」在 WiX 代码页内（MSI 不会报 LGHT0311）`);
 
   const win = tauri.app?.windows?.[0];
   if (!win || win.minWidth < 960 || win.minHeight < 600) fail('最小窗口应 ≥ 960×600');
