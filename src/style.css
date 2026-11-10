@@ -474,3 +474,13 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 /* Landmarks (#78) in the 公共 picker: a warm edge; a built one reads as done. */
 .services .tile.landmark{border-color:var(--warm-strong,#d9a35b)}
 .services .tile.landmark.built span{color:var(--ink-soft,#8a8076)}
+
+/* 成长相册（#83） */
+.album-dialog{max-width:min(860px,calc(100vw - 24px));width:min(860px,calc(100vw - 24px));box-sizing:border-box;padding:32px 26px 22px}
+.album-list{list-style:none;margin:var(--sp-3) 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px;max-height:min(60vh,520px);overflow:auto}
+.album-list li{margin:0;background:var(--raised);border:1.5px solid var(--outline-soft);border-radius:var(--r-sm);padding:6px;display:grid;gap:4px}
+.album-list li.now{border-style:dashed}
+.album-list img{width:100%;height:auto;aspect-ratio:8/5;display:block;border-radius:4px;background:#f7f2e6}
+.album-list b{font-family:var(--serif);font-weight:500;font-size:var(--fs-body);color:var(--ink)}.album-list small{display:block;font-size:var(--fs-min);color:var(--muted);line-height:1.4}
+.album-acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.export-album{align-items:center;gap:6px!important;font-size:var(--fs-min);color:var(--muted);margin-top:2px}.export-album>*{flex:none!important}

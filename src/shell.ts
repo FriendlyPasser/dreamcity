@@ -31,6 +31,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <p class="note" id="expand-note"></p>
  <p class="note" id="save-note">城市会自动保存：每月底、改名、切换城市和离开页面时。</p>
  <div class="row"><button id="export" class="btn-text" title="把当前城市导出为文件，可在别的电脑导入">⇪ 导出</button><button id="import" class="btn-text" title="从文件导入，作为一座新城市加入列表">⇫ 导入</button><button id="shot" class="btn-text" title="拍照模式：挑时刻、季节、天气和画幅，存成明信片">⎙ 拍照</button></div>
+ <label class="row export-album" title="照片会让文件变大一些（每张几十 KB）"><input type="checkbox" id="export-album"> 导出时带上成长相册</label>
  <input type="file" id="import-file" accept=".json,application/json" hidden>
  <div class="row"><button id="grid" class="btn-text" aria-pressed="false">▦ 网格</button><button id="reset" class="btn-text">◎ 回到中心</button></div>
  <div class="row"><button id="daynight" class="btn-text" aria-pressed="true">☾ 昼夜交替</button><button id="guide-again" class="btn-text">✎ 新手引导</button></div>

@@ -41,6 +41,7 @@ import { MAX_WISHES, WISH_KINDS, type WishKind } from './wishes';
 import { MILESTONES } from './progress';
 import { MAX_LINES, MAX_LINE_STOPS } from './transit';
 import { connectToEdge } from './traffic';
+import { checkAlbum, type AlbumPhoto } from './album';
 export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 15;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
@@ -287,10 +288,13 @@ export function loadCity(g: SaveGame, minSize: number) {
 const B64 = '$bytes';
 function toBase64(u: Uint8Array) { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i+0x8000)); return btoa(s); }
 function fromBase64(s: string) { const t = atob(s), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u; }
-export function encodeSaveFile(g: SaveGame): string {
- return JSON.stringify(toStored(g), (_k, v) => v instanceof Uint8Array ? { [B64]: toBase64(v) } : v);
+// album (#83): the city's growth album rides along only when the player asks; it sits beside the versioned save content, so
+// SAVE_VERSION is unchanged and older games simply ignore it.
+export function encodeSaveFile(g: SaveGame, album?: AlbumPhoto[]): string {
+ const out = album?.length ? { ...toStored(g), album } : toStored(g);
+ return JSON.stringify(out, (_k, v) => v instanceof Uint8Array ? { [B64]: toBase64(v) } : v);
 }
-export function decodeSaveFile(text: string): SaveGame {
+export function decodeSaveFile(text: string): SaveGame & { album?: AlbumPhoto[] } {
  let raw: unknown;
  try {
   raw = JSON.parse(text, (_k, v) => {
@@ -300,7 +304,8 @@ export function decodeSaveFile(text: string): SaveGame {
    return v;
   });
  } catch (e) { if (e instanceof SaveContentError) throw e; return corrupt('文件不是有效的 JSON（可能不完整）'); }
- return readSave(raw);
+ const g = readSave(raw), album = isObj(raw) ? checkAlbum(raw.album) : [];
+ return album.length ? { ...g, album } : g;
 }
 export const saveFileName = (g: SaveGame, now = new Date()) => {
  const p = (n: number) => String(n).padStart(2, '0');
