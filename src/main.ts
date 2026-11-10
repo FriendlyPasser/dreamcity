@@ -12,6 +12,8 @@ import { primeMailbox, type Letter, type LetterTrigger } from './letters';
 import { wireMailbox, openMailbox, closeMailbox, mailboxChip, paintMailbox, mailDialog } from './mailui';
 import { wireWishes, paintWishes, closeWishes } from './wishui';
 import { wirePhoto, enterPhoto, photoOn, photoState } from './photoui';
+import { wireAlbum, openAlbum, albumDialog, albumState } from './albumui';
+import { ALBUM_FRAME, ALBUM_ZOOM, THUMB, PHOTO_MAX_BYTES, dataBytes, type AlbumPhoto } from './album';
 import { describeWish, rewardText, type Wish } from './wishes';
 import type { Snapshot } from './simhost';
 import { SimLink } from './simlink';
@@ -308,6 +310,7 @@ function celebrate(m:Milestone){
  $('#banner-reward').textContent=[m.reward?`奖励 ${yuan(m.reward)}`:'',m.unlocks.length?`解锁 ${m.unlocks.map(u=>UNLOCK_LABEL[u]).join('、')}`:''].filter(Boolean).join(' · ');
  const b=$('#banner');b.hidden=false;b.classList.remove('show');void b.offsetWidth;b.classList.add('show');clearTimeout(bannerTimer);bannerTimer=window.setTimeout(()=>{b.hidden=true;},6000);
  sound.milestone();refreshUnlocks();
+ const id=cityId,level=MILESTONES.findIndex(x=>x.pop===m.pop);if(id&&level>0)requestAnimationFrame(()=>{if(cityId===id)keepAlbumPhoto(id,level,m.name);});
 }
 function visibleBounds(){const p=[uniso(-camera.x/camera.zoom,-camera.y/camera.zoom),uniso((innerWidth-camera.x)/camera.zoom,-camera.y/camera.zoom),uniso(-camera.x/camera.zoom,(innerHeight-camera.y+180)/camera.zoom),uniso((innerWidth-camera.x)/camera.zoom,(innerHeight-camera.y+180)/camera.zoom)];return {x0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.x)))-3),x1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.x)))+3),y0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.y)))-3),y1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.y)))+3)};}
 // Distance (in tiles, capped) from roads, zones or buildings; drives sidewalks and the noise dissolve around the district.
@@ -863,14 +866,17 @@ $('#guide-again').onclick=()=>{if(sim.tutorial>=0)return;edit({t:'tutorial',step
 // Every load (city list, file) is migrated and checked first (savefile.ts); a damaged or too-new save is refused with its
 // reason and the current city stays.
 $('#export').onclick=async()=>{try{const d=await dumpWorker(),g=readSave(toStored(d.game)),name=saveFileName(g);
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([encodeSaveFile(g)],{type:'application/json'}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
- status(`已导出：${name}（${dateLabel(g.sim.day)}）。`);}catch(e){fail(`导出失败：${saveErrorText(e)}。`);}};
+ const album=$<HTMLInputElement>('#export-album').checked&&cityId?await saveStore.getAlbum(cityId):undefined;
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([encodeSaveFile(g,album)],{type:'application/json'}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+ status(`已导出：${name}（${dateLabel(g.sim.day)}）${album?.length?`，带上了 ${album.length} 张相册照片`:''}。`);}catch(e){fail(`导出失败：${saveErrorText(e)}。`);}};
 const importInput=$<HTMLInputElement>('#import-file');
 $('#import').onclick=()=>{importInput.value='';importInput.click();};
-importInput.onchange=async()=>{const file=importInput.files?.[0];if(!file)return;let g:SaveGame;
+importInput.onchange=async()=>{const file=importInput.files?.[0];if(!file)return;let g:SaveGame&{album?:AlbumPhoto[]};
  try{if(file.size>64e6)throw new SaveContentError('corrupt','文件过大');g=decodeSaveFile(await file.text());}catch(e){return fail(`导入失败：${saveErrorText(e)}。当前城市没有变化。`);}
  // An imported file becomes a new city in 我的城市; the current one is saved and stays in the list.
- const got=g;let note='';if(await switchCity(()=>{note=playSave(got);}))status(`已导入「${got.sim.cityName}」：${dateLabel(got.sim.day)}，已加入「我的城市」。${note}`);};
+ const got=g;let note='';if(await switchCity(()=>{note=playSave(got);})){
+  if(got.album?.length&&cityId)try{await saveStore.putAlbum(cityId,got.album);note+=`相册 ${got.album.length} 张也一起导入了。`;}catch(e){note+=`相册没导入：${saveErrorText(e)}。`;}
+  status(`已导入「${got.sim.cityName}」：${dateLabel(got.sim.day)}，已加入「我的城市」。${note}`);}};
 // Top-bar drawers: finance / settings. One open at a time.
 const DRAWER_BTNS:Record<string,string>={finance:'hud-money',settings:'btn-settings'};
 function closeDrawers(){for(const id of Object.keys(DRAWER_BTNS)){const d=$(`#drawer-${id}`);d.hidden=true;const b=$(`#${DRAWER_BTNS[id]}`);b.setAttribute('aria-pressed','false');}}
@@ -902,7 +908,8 @@ function renderCities(){
   const t=document.createElement('span'),n=document.createElement('b');n.textContent=m.name;t.append(n,cityLine(m,dateLabel));
   const go=document.createElement('button');go.className='btn-text';go.textContent=here?'当前':'继续';go.disabled=here;go.dataset.open=m.id;go.setAttribute('aria-label',here?`当前城市「${m.name}」`:`继续「${m.name}」`);go.onclick=()=>openCity(m);
   const del=document.createElement('button');del.className='btn-text';del.textContent='删除';del.disabled=here;del.setAttribute('aria-label',`删除「${m.name}」`);del.onclick=()=>removeCity(m);
-  li.append(t,go,del);return li;}));
+  const alb=document.createElement('button');alb.className='btn-text';alb.textContent='相册';alb.dataset.album=m.id;alb.setAttribute('aria-label',`「${m.name}」的成长相册`);alb.onclick=()=>void openAlbum(m,here);
+  li.append(t,alb,go,del);return li;}));
 }
 async function openCity(m:CityMeta){let g:SaveGame|undefined;
  try{g=await saveStore.getCity(m.id);}catch(e){return fail(`读取「${m.name}」失败：${saveErrorText(e)}。当前城市没有变化。`);}
@@ -969,6 +976,30 @@ wirePhoto({
  capture:async(f,scale)=>({image:app.renderer.extract.canvas({target:app.stage,frame:new Rectangle(f.x,f.y,f.w,f.h),resolution:scale}) as HTMLCanvasElement,bg:[mul(SCENE[0],tint),mul(SCENE[1],mix(tint,0xffffff,.1))]}),
  caption:()=>({name:sim.cityName,day:sim.day,pop:sim.pop}),status,fail});
 $('#shot').onclick=()=>{sound.click();enterPhoto();};
+// Growth album (#83, album.ts / albumui.ts): the fixed album camera (centre of the built-up area, ALBUM_ZOOM, today's season and
+// light) rendered off screen in one go, then the player's own view is put back before the next frame is drawn.
+let albumMs=0,albumShots=0;
+function albumShot():{image:string;day:number;pop:number}|null{
+ const t0=performance.now(),keep={...camera},vis=[overlay.visible,markers.visible,infoLayer.visible] as const;
+ let x0=city.size,y0=city.size,x1=0,y1=0;for(const b of city.buildings.values()){x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.w);y1=Math.max(y1,b.y+b.d);}
+ const c=x1>x0?{x:(x0+x1)/2,y:(y0+y1)/2}:{x:city.size/2,y:city.size/2},p=iso(c.x,c.y);
+ try{
+  camera={x:innerWidth/2-p.x*ALBUM_ZOOM,y:innerHeight/2-p.y*ALBUM_ZOOM,zoom:ALBUM_ZOOM};overlay.visible=markers.visible=infoLayer.visible=false;
+  render();for(let i=0;i<60&&groundPending;i++)paintGround();
+  const fw=Math.min(ALBUM_FRAME.w,innerWidth),fh=Math.round(fw*THUMB.h/THUMB.w),f=new Rectangle(Math.round((innerWidth-fw)/2),Math.round((innerHeight-fh)/2),fw,fh);
+  const src=app.renderer.extract.canvas({target:app.stage,frame:f,resolution:THUMB.w/fw}) as HTMLCanvasElement;
+  const cv=document.createElement('canvas');cv.width=THUMB.w;cv.height=THUMB.h;const g=cv.getContext('2d')!;
+  g.fillStyle=hexs(mul(SCENE[1],tint));g.fillRect(0,0,THUMB.w,THUMB.h);g.drawImage(src,0,0,THUMB.w,THUMB.h);
+  let q=.82,image=cv.toDataURL('image/jpeg',q);while(dataBytes(image)>PHOTO_MAX_BYTES&&q>.3){q-=.15;image=cv.toDataURL('image/jpeg',q);}
+  return dataBytes(image)<=PHOTO_MAX_BYTES?{image,day:sim.day,pop:sim.pop}:null;
+ }catch{return null;}
+ finally{camera=keep;[overlay.visible,markers.visible,infoLayer.visible]=vis;render();albumMs=performance.now()-t0;albumShots++;}
+}
+function keepAlbumPhoto(id:string,level:number,name:string){
+ const shot=albumShot();if(!shot)return;
+ saveStore.addAlbumPhoto(id,{level,name,day:shot.day,pop:shot.pop,season,image:shot.image}).catch(e=>fail(`相册照片没存上：${saveErrorText(e)}。`));
+}
+wireAlbum({load:id=>saveStore.getAlbum(id),now:albumShot,status,fail});
 // Audio can only start after a user gesture.
 window.addEventListener('pointerdown',()=>sound.start(),{capture:true});
 function toggleSound(){sound.start();sound.setMuted(!sound.muted);const b=$('#sound');b.classList.toggle('muted',sound.muted);b.setAttribute('aria-pressed',String(!sound.muted));status(sound.muted?'已静音。':'声音已打开。');}
@@ -978,7 +1009,7 @@ $('#hide-ui').onclick=toggleUI;
 $('#sound').onclick=toggleSound;$('#sound').classList.toggle('muted',sound.muted);$('#sound').setAttribute('aria-pressed',String(!sound.muted));
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?'☀ 一直白天':'☾ 昼夜交替';b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
-const dialogOpen=()=>dialog.open||welcome.open||confirmDlg.open||eventDlg.open||mailDialog().open;
+const dialogOpen=()=>albumDialog().open||dialog.open||welcome.open||confirmDlg.open||eventDlg.open||mailDialog().open;
 eventDlg.addEventListener('cancel',()=>{eventDeferred=sim.pendingEvent;status('这件城市小事先放一放：点提醒栏「✧ 城市小事待处理」随时回来处理（处理前不会有新的小事）。');queueMicrotask(updateAlerts);});
 // An event that arrived behind another dialog is announced once that one closes.
 for(const d of [welcome,dialog,confirmDlg,mailDialog()])d.addEventListener('close',()=>syncSoftEvent());
@@ -1063,11 +1094,13 @@ function panFromKeys(dt:number){
 Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,buses:vehicles.buses,pathStats:vehicles.pathStats,sim:{...sim},
  counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq:ledger.sentSeq,inFlight:ledger.inFlight},
  festival:festivalOn(sim.day)?.fest.id??null,festive:{pieces:festive.pieces,marks:festive.marks,bursts:festive.bursts,sparks:festive.sparkCount,crowd:vehicles.crowd,reduced:reducedMotion.matches,chip:$('#fest').textContent},
- photo:photoState(),season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
+ photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
  panKeys:panKeys.size,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
  setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},undo:undoLast,undoDepth:()=>ledger.depth,
  // Centre the camera on a tile at a zoom (benchmarks).
+ // Take an album picture now without storing it (perf checks): its size in bytes and the time it took.
+ albumNow:()=>{const r=albumShot();return {bytes:r?dataBytes(r.image):0,ms:albumMs};},
  queueEvent:(id:string)=>edit({t:'queueEvent',id}),queueLetter:(trigger:LetterTrigger)=>{const r=edit({t:'queueLetter',trigger});if(r.msg)status(r.msg);rememberMail(false);return r;},setMilestone:(level:number)=>{edit({t:'milestone',level});refreshUnlocks();},
  look:(x:number,y:number,zoom:number)=>{const p=iso(x,y);camera={x:innerWidth/2-p.x*zoom,y:innerHeight/2-p.y*zoom,zoom};render();},
  // Browser regression tests (#11): where a tile's centre is on screen, what is on a tile, and which buildings exist — read-only, the tests still act through the real UI.

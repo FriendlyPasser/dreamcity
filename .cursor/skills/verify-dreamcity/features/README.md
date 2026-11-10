@@ -52,6 +52,7 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Resident mailbox](./mailbox.md) covers the ✉ reminder chip, reading a letter, and clicking the address to pan the camera.
 - [Resident wishes](./wishes.md) covers the 心愿 tab in the bottom bar, the wish list, accepting / declining (and undoing), jumping to a wish's place, and the reward when an accepted wish comes true.
 - [Photo mode and postcards](./photo-postcard.md) covers the 拍照 button, the 写真馆 panel (time, season, weather, frame), saving a postcard, and leaving with the date and save unchanged.
+- [Growth album](./album.md) covers the milestone pictures, the 相册 button in 我的城市, the collage export, carrying the album in a city file, and deleting it with the city.
 - [Festivals and city events](./festivals.md) covers the 节庆 countdown chip, festival decorations, fireworks and summary, and city-event (城市小事) traces and undo.
 - [Street decorations](./street-decor.md) covers the 树木 tool's options (银杏树 / 花坛 / 小广场 / 喷泉), placing, refusals, undo, the decoration card, day / night / season looks and keeping them through a city switch.
 - [Landmarks](./landmarks.md) covers the three 3×3 landmarks in the 公共 tool (locked until their milestone), placing one, the one-per-city refusal, undo, the landmark card, day / night / winter looks with buildings in front correctly hiding the base, and keeping them through a city switch.
