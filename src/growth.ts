@@ -24,12 +24,12 @@ export function flashAt(t: number) { if (t <= 0 || t >= FLASH_S) return 0; retur
 export const MAX_PUFFS = 90, MAX_FLASHES = 16, MAX_SWAYS = 40, PUFFS_PER_LANDING = 6;
 type Puff = { x: number; y: number; vx: number; vy: number; r: number; life: number };
 type Flash = { x: number; y: number; t: number };
-const DUST = 0xe6d7bf, LIT = 0xffe7a3;
+const DUST = 0xd6c3a3, LIT = 0xffe7a3;
 
 export class Growth {
  private puffs: Puff[] = []; private flashes: Flash[] = []; private sways = new Map<number, number>();
  private seed = 41;
- landings = 0; skipped = 0; flashed = 0; swayed = 0;
+ landings = 0; skipped = 0; flashed = 0; swayed = 0; maxLean = 0;
  constructor(private g: Graphics) {}
  private rand() { this.seed = Math.imul(1664525, this.seed)+1013904223|0; return (this.seed>>>0)/4294967296; }
  get puffCount() { return this.puffs.length; }
@@ -42,7 +42,7 @@ export class Growth {
   if (this.puffs.length+PUFFS_PER_LANDING > MAX_PUFFS) this.skipped++;
   else for (let i = 0; i < PUFFS_PER_LANDING; i++) {
    const a = base[i%base.length], b = base[(i+1)%base.length], k = this.rand(), dir = i%2 ? 1 : -1;
-   this.puffs.push({ x: a.x+(b.x-a.x)*k, y: a.y+(b.y-a.y)*k, vx: dir*(10+this.rand()*14), vy: -(4+this.rand()*8), r: 2.5+this.rand()*2, life: 1 });
+   this.puffs.push({ x: a.x+(b.x-a.x)*k, y: a.y+(b.y-a.y)*k, vx: dir*(10+this.rand()*14), vy: -(4+this.rand()*8), r: 3+this.rand()*2.5, life: 1 });
   }
   for (const p of signs) { if (this.flashes.length >= MAX_FLASHES) { this.skipped++; break; } this.flashes.push({ ...p, t: 0 }); this.flashed++; }
  }
@@ -52,7 +52,7 @@ export class Growth {
  lean(id: number, now: number) {
   const t0 = this.sways.get(id); if (t0 === undefined) return 0;
   const t = (now-t0)/1000; if (t >= SWAY_S) { this.sways.delete(id); return 0; }
-  return swayAt(t);
+  const a = swayAt(t); this.maxLean = Math.max(this.maxLean, Math.abs(a)); return a;
  }
  /** Drop everything (city replaced, reduced motion turned on). */
  clear() { this.puffs = []; this.flashes = []; this.sways.clear(); this.g.clear(); }
@@ -60,7 +60,7 @@ export class Growth {
   if (!this.puffs.length && !this.flashes.length) { if (this.drawn) { this.g.clear(); this.drawn = false; } return; }
   const g = this.g; g.clear(); this.drawn = true;
   this.puffs = this.puffs.filter(p => { p.x += p.vx*dt; p.y += p.vy*dt; p.vx *= 1-dt*2.5; p.vy *= 1-dt*1.5; p.r += dt*6; p.life -= dt*1.6; return p.life > 0; });
-  for (const p of this.puffs) g.circle(p.x, p.y, p.r).fill({ color: DUST, alpha: .55*p.life });
+  for (const p of this.puffs) g.circle(p.x, p.y, p.r).fill({ color: DUST, alpha: .7*p.life });
   this.flashes = this.flashes.filter(f => (f.t += dt) < FLASH_S);
   for (const f of this.flashes) { const a = flashAt(f.t); if (a <= 0) continue;
    g.circle(f.x, f.y, 9+a*5).fill({ color: LIT, alpha: .38*a });

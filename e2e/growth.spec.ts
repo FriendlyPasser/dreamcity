@@ -22,6 +22,7 @@ test('种树：种下的树晃一晃再停住；新楼落地扬起尘土、新�
   const g0 = await gr(game);
   expect(g0.swayed).toBe(1);
   await expect.poll(() => gr(game).then((g: any) => g.sways), { timeout: 5_000 }).toBe(0);
+  expect((await gr(game)).maxLean, 'the tree sprite really leaned').toBeGreaterThan(.05);
 
   await game.tool('select');
   await game.look(128, 128, 1);
@@ -56,4 +57,5 @@ test('减少动态效果：种树不晃，新楼直接出现，没有尘土和�
     requestAnimationFrame(f); }));
   expect(seen).toEqual({ rising: 0, puffs: 0, flashes: 0, sways: 0 });
   expect((await gr(game)).swayed).toBe(0);
+  expect((await gr(game)).maxLean).toBe(0);
 });
