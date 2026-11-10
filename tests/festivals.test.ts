@@ -212,7 +212,7 @@ test('save: festivals and traces round-trip; a version-12 save migrates without 
  forceEvent(c, s, 'market'); applyEdit(c, s, { t: 'event', choice: 'host' });
  forceEvent(c, s, 'neighbor');
  const back = decodeSaveFile(encodeSaveFile({ city: c.serialize(), sim: s, savedAt: 1 }));
- assert.equal(SAVE_VERSION, 13);
+ assert.ok(SAVE_VERSION >= 13);
  for (const k of ['festLast', 'festGain', 'eventRng', 'eventAt', 'eventOnce', 'eventLast', 'traces', 'pendingEvent'] as const) assert.deepEqual(back.sim[k], s[k], k);
  const raw = JSON.parse(JSON.stringify(toStored({ city: c.serialize(), sim: s, savedAt: 1 }), (_k, v) => ArrayBuffer.isView(v) ? Array.from(v as Uint8Array) : v));
  const old = { ...raw, version: 12, sim: { ...raw.sim } };

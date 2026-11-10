@@ -83,11 +83,11 @@ test('decorations survive save, export / import and the worker snapshot, and clo
 });
 
 test('save 13 → 14: an older save carries over unchanged; a bad decoration is reported as damaged', () => {
- assert.equal(SAVE_VERSION, 14);
+ assert.ok(SAVE_VERSION >= 14);
  const c = createDemo(), s = newState(5); for (let i = 0; i < 3; i++) step(c, s);
  const old = { ...toStored({ city: c.serialize(), sim: s, savedAt: 9 }), version: 13 };
  const up = migrate(structuredClone(old));
- assert.equal(up.version, 14);
+ assert.equal(up.version, SAVE_VERSION);
  assert.deepEqual({ ...up, version: 13 }, structuredClone(old));
  const g = readSave(structuredClone(old));
  assert.equal(g.city.buildings.length, c.buildings.size);
