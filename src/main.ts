@@ -9,6 +9,8 @@ import { clearCutsOutside, stopCostTag, roadCostTag, zoneCostTag, eraseCostTag, 
 import { streetsOf, streetAt, NAME_ZOOM } from './names';
 import { primeMailbox, type Letter, type LetterTrigger } from './letters';
 import { wireMailbox, openMailbox, closeMailbox, mailboxChip, paintMailbox, mailDialog } from './mailui';
+import { wireWishes, paintWishes, closeWishes } from './wishui';
+import { describeWish, rewardText, type Wish } from './wishes';
 import type { Snapshot } from './simhost';
 import { SimLink } from './simlink';
 import { store as saveStore, saveErrorText, type CityMeta } from './save';
@@ -96,6 +98,8 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  for(const m of ev.milestones)celebrate(m);
  for(const g of ev.goals){status(`目标「${g.name}」达成：${g.line}（+¥${g.reward.toLocaleString('zh-CN')}）`);sound.milestone();if(g.facade){for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();changed();}}
  if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
+ // A wish that came true (#82): its reward, said once, with the thank-you letter waiting in the mailbox.
+ for(const w of ev.wishes){status(`心愿实现了：${describeWish(city,s.sim,w).title}。酬谢 ${rewardText(w.kind)}，信箱里有一封谢信。`);sound.coin();}
  // A month end in any snapshot of this city makes an auto-save due, even when the snapshot itself is stale (see saving.ts).
  if(ev.monthEnd)saves.autoSave();
  if(use==='stale'||!list)return;
@@ -109,7 +113,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  if(sim.milestone!==level)refreshUnlocks();
  if(s.analysis)analysis=s.analysis;
  if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}
- mapChanged();refreshBuildingCard();simChanged();syncSoftEvent();rememberMail(!!ev.days);applyMs=performance.now()-now;
+ mapChanged();refreshBuildingCard();simChanged();syncSoftEvent();rememberMail(!!ev.days&&!ev.wishes.length);paintWishes(city,sim);applyMs=performance.now()-now;
 }
 const ease=(t:number)=>t>=1?1:1-(1-t)**3;
 const lerpT=()=>ease(Math.min(1,(performance.now()-lerp.at)/lerp.ms));
@@ -792,7 +796,7 @@ $('#reset').onclick=home;
 function setSpeed(s:number){speed=s;if(s)lastSpeed=s;link.speed(s);updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
 function replaceCity(next:City,nextSim:SimState){if(expandView){expandView=false;$('#expand-bar').hidden=true;}city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();for(const t of streetPaint.texts)t.destroy();streetLayer.removeChildren();streetPaint={key:'',texts:[]};season=seasonOf(sim.day);
- loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();closeMailbox();mailKnown=new Set(sim.letters.map(l=>l.id));syncSoftEvent(true);}
+ loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();closeMailbox();closeWishes();mailKnown=new Set(sim.letters.map(l=>l.id));syncSoftEvent(true);}
 // The stress-test city is not kept (no id); leaving it opens 我的城市.
 $('#stress').onclick=async()=>{if(stress){stress=false;$('#stress').textContent='载入密集测试城';return openCities();}
  if(!(await switchCity(()=>{const c=createDemo(true);playCity(c,freshSim(c),null);})))return;
@@ -942,8 +946,10 @@ eventDlg.addEventListener('cancel',()=>{eventDeferred=sim.pendingEvent;status('�
 for(const d of [welcome,dialog,confirmDlg,mailDialog()])d.addEventListener('close',()=>syncSoftEvent());
 syncSoftEvent(true);
 function rememberMail(announce:boolean){
- const fresh=sim.letters.filter(l=>!mailKnown.has(l.id));
- for(const l of fresh)mailKnown.add(l.id);
+ const all=sim.letters.filter(l=>!mailKnown.has(l.id));
+ for(const l of all)mailKnown.add(l.id);
+ // A wish's thank-you letter is announced with the wish itself (onSnapshot).
+ const fresh=all.filter(l=>l.trigger!=='wish');
  if(announce&&fresh.length)status(fresh.length===1?`收到一封来自${fresh[0].from}的信。`:`收到 ${fresh.length} 封居民来信。`);
  if(mailDialog().open)paintMailbox(sim);
  updateAlerts();
@@ -954,6 +960,13 @@ function locateLetter(l:Letter){
  closeMailbox();locate(spot,l.from);
 }
 wireMailbox({locate:locateLetter,read:id=>{edit({t:'readLetter',id});updateAlerts();}});
+function locateWish(w:Wish,title:string){
+ const n=city.size,x=w.at%n,y=(w.at/n)|0,b=w.ref?city.buildings.get(w.ref):undefined;
+ const spot:Spot=b?{x:b.x,y:b.y,w:b.w,d:b.d,tx:b.x,ty:b.y,id:b.id,tiles:1}:{x,y,w:1,d:1,tx:x,ty:y,tiles:1};
+ locate(spot,title);
+}
+const wishEdit=(e:Edit)=>{const r=edit(e);if(r.msg)(r.ok?status:fail)(r.msg);paintWishes(city,sim);};
+wireWishes({locate:locateWish,accept:id=>wishEdit({t:'acceptWish',id}),decline:id=>wishEdit({t:'declineWish',id})});
 
 window.addEventListener('keydown',e=>{if(isModifier(e)){panKeys.clear();space=false;}if(dialogOpen())return;
  // Typing in the city name (or any field) keeps every key: H, P, G, M, digits, space, WASD, Ctrl+Z all edit the text. Esc leaves the field.

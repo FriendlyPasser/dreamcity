@@ -222,7 +222,7 @@ test('save and load keep the letters; auto addresses are not stored as a table; 
  assert.ok(g.sim.mailSeen.some(k => String(k).startsWith('park:') || String(k).startsWith('bridges:')));
  const after = maybeWriteLetters(city, g.sim, analyze(city, g.sim));
  assert.equal(after.some(l => l.trigger === 'park' || l.trigger === 'shop'), false, 'inherited cities do not flood the box');
- assert.equal(SAVE_VERSION, 11);
+ assert.ok(SAVE_VERSION >= 11, "the mailbox fields arrived in version 11");
 });
 
 test('the opened demo is primed: existing shops and parks do not write letters on the first look', () => {

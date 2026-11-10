@@ -160,11 +160,11 @@ export function streetAt(map: StreetMap, x: number, y: number, size: number): St
 
 export type Address = { street: string; chome: number; number: number; text: string; anchor: number; axis: 'x' | 'y' };
 // The side of the street a building sits on, and how far along it, from the tiles of its footprint that touch the street.
-function frontage(b: Building, s: Street, n: number) {
+function frontage(b: Building, on: Set<number>, axis: 'x' | 'y', n: number) {
  let side = 0, along = 0, hits = 0;
- const touch = (x: number, y: number, sd: number, al: number) => { if (!s.tiles.includes(y*n+x)) return; hits++; side += sd; along += al; };
+ const touch = (x: number, y: number, sd: number, al: number) => { if (!on.has(y*n+x)) return; hits++; side += sd; along += al; };
  for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) {
-  if (s.axis === 'x') { touch(x, y-1, 0, x); touch(x, y+1, 1, x); }
+  if (axis === 'x') { touch(x, y-1, 0, x); touch(x, y+1, 1, x); }
   else { touch(x-1, y, 0, y); touch(x+1, y, 1, y); }
  }
  if (!hits) return null;
@@ -175,12 +175,22 @@ function formatAddress(street: string, chome: number, number: number) {
  return chomeable ? `${street}${cn(chome)}丁目 ${number} 号` : `${street} ${number} 号`;
 }
 /** House numbers for every building that fronts a named street. Unique on that street; odd/even follow the two sides. */
+// Each building is checked only against the streets on the tiles around it (a tile index), not against every street:
+// the result is the same, but the dense test city's addresses take milliseconds instead of a second (letters and wishes
+// read them every simulated day).
 export function addresses(city: City, map: StreetMap) {
  const n = city.size, out = new Map<number, Address>();
  const homes = [...city.buildings.values()].filter(b => housesPeople(ZONE_OF[b.kind]) || hasShop(b.kind));
- for (const s of map.list) {
-  const rows: { b: Building; side: number; along: number }[] = [];
-  for (const b of homes) { const f = frontage(b, s, n); if (f) rows.push({ b, side: f.side, along: f.along }); }
+ const sets = map.list.map(s => new Set(s.tiles)), onTile = new Map<number, number[]>();
+ map.list.forEach((s, i) => { for (const t of s.tiles) { const l = onTile.get(t); if (l) l.push(i); else onTile.set(t, [i]); } });
+ const rowsOf: { b: Building; side: number; along: number }[][] = map.list.map(() => []);
+ for (const b of homes) {
+  const near = new Set<number>();
+  for (let y = b.y-1; y <= b.y+b.d; y++) for (let x = b.x-1; x <= b.x+b.w; x++) if (x >= 0 && y >= 0 && x < n && y < n) for (const i of onTile.get(y*n+x) ?? []) near.add(i);
+  for (const i of near) { const f = frontage(b, sets[i], map.list[i].axis, n); if (f) rowsOf[i].push({ b, side: f.side, along: f.along }); }
+ }
+ for (const [si, s] of map.list.entries()) {
+  const rows = rowsOf[si];
   rows.sort((p, q) => p.along-q.along || p.side-q.side || p.b.id-q.b.id);
   const next = [1, 2];
   for (const r of rows) {

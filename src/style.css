@@ -49,7 +49,7 @@ hr{border:0;border-top:1px solid var(--line);margin:var(--sp-4) 0}
 /* ===== 通用组件 ===== */
 
 /* 面板表面：所有浮在地图上的界面共用一种底色、描边、模糊和阴影 */
-.hud,.info-rail,.city-box,.drawer,#building-card,.tool-context,.toolbar,#toast,.demand-box,.money-box,#debug-panel,.demand-tip,#cost-tag,dialog{
+.hud,.info-rail,.city-box,.wish-pop,.drawer,#building-card,.tool-context,.toolbar,#toast,.demand-box,.money-box,#debug-panel,.demand-tip,#cost-tag,dialog{
   background:var(--paper);border:1.5px solid var(--outline);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);box-shadow:var(--shadow-1)}
 /* 叠在其他面板之上的（抽屉、建筑卡、悬停说明）阴影更深 */
 .drawer,#building-card,.demand-tip,#cost-tag{box-shadow:var(--shadow-2)}
@@ -188,12 +188,12 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .info-btn:hover .info-tip,.info-btn:focus-visible .info-tip{opacity:1}
 /* 矮窗口里侧栏会伸到底栏后面；悬停或聚焦时整条侧栏提到底栏之上，提示才不会被盖住 */
 .info-rail:hover,.info-rail:focus-within{z-index:21}
-.city-box{width:136px;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:6px 10px;border-radius:var(--r-lg);pointer-events:auto}
+.city-box{width:172px;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:6px 10px;border-radius:var(--r-lg);pointer-events:auto}
 .city-pop{display:flex;align-items:center;gap:6px}
 .city-pop .info-icon{--sw:var(--wall-rose);--sw-side:var(--wall-rose-side);width:24px;height:22px;align-self:center}
 .city-pop .info-icon svg{width:15px;height:15px}
 .city-pop b{font-family:var(--serif);font-size:20px;font-weight:500;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums}
-.city-pop small{font-size:var(--fs-min);color:var(--soft)}
+.city-pop small{font-size:var(--fs-min);color:var(--soft);white-space:nowrap}
 .milestone{font-size:var(--fs-min);color:var(--muted)}
 .ms-head{display:flex;justify-content:space-between;align-items:baseline;gap:var(--sp-1)}
 .ms-head span{font-variant-numeric:tabular-nums;color:var(--muted)}
@@ -334,7 +334,7 @@ dialog p{color:var(--muted)}
   :root{--edge:16px}
   .drawer{width:240px}
   .tool{width:52px;padding:6px var(--sp-1) 3px}
-  .city-box{width:124px}
+  .city-box{width:160px}
   .demand-box{width:116px}
   .hud .date,.hud .clock{display:none}
   #guide{width:220px}
@@ -434,3 +434,23 @@ dialog p{color:var(--muted)}
 .preset small{color:var(--muted);opacity:.8}
 .preset:has(input:checked){border-color:var(--ink);color:var(--ink)}
 @media (max-width:760px){.preset small{display:none}}
+
+/* Resident wishes (#82): a tab on the milestone box, and a small list above the bottom bar. */
+.wish-btn{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:999px;background:var(--wall-cream);white-space:nowrap;border:1.5px solid var(--outline);box-shadow:0 2px 0 var(--wall-cream-side);font-size:var(--fs-min);color:var(--muted);line-height:1.4}
+.wish-btn:hover,.wish-btn[aria-expanded="true"]{color:var(--accent-strong)}
+.wish-btn i{font-style:normal;min-width:15px;padding:0 4px;border-radius:999px;background:var(--wall-i);color:var(--ink);text-align:center;font-variant-numeric:tabular-nums}
+.wish-btn.fresh i{background:var(--accent);color:#fff}
+.wish-pop{position:fixed;left:12px;bottom:120px;z-index:30;width:min(320px,calc(100vw - 24px));max-height:min(60vh,440px);overflow:auto;padding:10px 12px;border-radius:var(--r-lg);pointer-events:auto}
+.wish-items{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.wish-items li{padding:8px 0 2px;border-top:1px dashed var(--line,rgba(0,0,0,.12))}
+.wish-items li:first-child{border-top:0;padding-top:0}
+.wish-items p{margin:3px 0;font-size:var(--fs-min);color:var(--muted);line-height:1.5}
+.wish-title{font-family:var(--serif);font-size:var(--fs-body);color:var(--ink);text-align:left;padding:0}
+.wish-title:hover{color:var(--accent-strong);text-decoration:underline}
+.wish-hint{display:block;color:var(--soft)}
+.wish-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;font-size:var(--fs-min);color:var(--muted)}
+.wish-foot span{display:flex;align-items:center;gap:10px}
+.wish-foot .btn-text{margin:0}
+.wish-accept{padding:3px 12px;border-radius:var(--r-sm);background:var(--wall-i);box-shadow:0 2px 0 var(--wall-i-side);font-size:var(--fs-min);color:var(--ink)}
+.wish-on{color:var(--accent)}
+.wish-empty{font-size:var(--fs-min);color:var(--soft)}
