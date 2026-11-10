@@ -51,3 +51,4 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Bus lines](./bus-lines.md) covers bus stops, drafting and saving a line, buses running, and deleting the line.
 - [Resident mailbox](./mailbox.md) covers the ✉ reminder chip, reading a letter, and clicking the address to pan the camera.
 - [Resident wishes](./wishes.md) covers the 心愿 tab in the bottom bar, the wish list, accepting / declining (and undoing), jumping to a wish's place, and the reward when an accepted wish comes true.
+- [Festivals and city events](./festivals.md) covers the 节庆 countdown chip, festival decorations, fireworks and summary, and city-event (城市小事) traces and undo.

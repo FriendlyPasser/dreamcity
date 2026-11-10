@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createEmpty } from '../src/core';
+import { createEmpty, createDemo } from '../src/core';
 import { newState, upgradeState, step } from '../src/sim';
-import { GOALS, claimReadyGoals, readyGoals, resolveSoftEvent, maybeQueueSoftEvent, normalizeCityName, DEFAULT_CITY_NAME } from '../src/goals';
+import { GOALS, claimReadyGoals, readyGoals, normalizeCityName, DEFAULT_CITY_NAME } from '../src/goals';
+import { resolveSoftEvent, maybeQueueSoftEvent } from '../src/events';
 import { applyEdit } from '../src/edits';
 import { SAVE_VERSION, readSave, toStored, encodeSaveFile, decodeSaveFile } from '../src/savefile';
 
@@ -39,12 +40,13 @@ test('books goal needs three surplus months; green sets facade', () => {
 });
 
 test('soft events resolve once and respect cooldown', () => {
-  const s = newState(9);
+  const c = createDemo(), s = newState(9);
   s.day = 120; s.eventDay = 0;
-  const queued = maybeQueueSoftEvent(s, 0.1, 0.1);
+  let queued = null;
+  for (let k = 0; k < 30 && !queued; k++) queued = maybeQueueSoftEvent(c, s);
   assert.ok(queued);
   assert.equal(s.pendingEvent, queued!.id);
-  assert.equal(maybeQueueSoftEvent(s, 0.1, 0.1), null);
+  assert.equal(maybeQueueSoftEvent(c, s), null);
   const r = resolveSoftEvent(s, queued!.choices[0].id);
   assert.equal(r.ok, true);
   assert.equal(s.pendingEvent, null);

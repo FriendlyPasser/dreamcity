@@ -118,71 +118,10 @@ export function claimReadyGoals(city: City, s: SimState): GoalDef[] {
  return got;
 }
 
-// Soft events: rare, healing, two choices. Frequency ~ every 90+ days, ~18% at month end.
-export type SoftEventId = 'neighbor' | 'rain_day' | 'market';
-export type SoftEvent = {
- id: SoftEventId;
- title: string;
- body: string;
- choices: { id: string; label: string; note: string; apply: (s: SimState) => void }[];
-};
-
-// Mood from an event: happiness itself is recomputed from the map every day, so a choice adds to sim.moodBoost instead, which
-// step() lays on top of the day's happiness and lets fade (PR #43 review). Capped so events stay a nudge.
+// Mood from an event or a festival: happiness itself is recomputed from the map every day, so a lift goes into sim.moodBoost
+// instead, which step() lays on top of the day's happiness and lets fade (PR #43 review). Capped so it stays a nudge.
+// The city events themselves live in events.ts (#82).
 export const MOOD_BOOST_MAX = .1;
-const boost = (s: SimState, v: number) => { s.moodBoost = Math.min(MOOD_BOOST_MAX, s.moodBoost + v); };
-
-export const SOFT_EVENTS: SoftEvent[] = [
- {
-  id: 'neighbor', title: '邻里小聚',
-  body: '几户人家想在街口摆一张长桌，分享刚烤好的面包。要不要帮他们挪开路边的花箱？',
-  choices: [
-   { id: 'help', label: '帮忙布置', note: '邻里多了笑声。', apply: s => { boost(s, .04); } },
-   { id: 'quiet', label: '保持安静', note: '大家各自安静地过了一晚。', apply: s => { boost(s, .01); } },
-  ],
- },
- {
-  id: 'rain_day', title: '一场小雨',
-  body: '春雨打湿了银杏叶。有人提议把长椅擦干，也有人想干脆发一把伞给路人。',
-  choices: [
-   { id: 'benches', label: '擦干长椅', note: '公园又坐满了人。', apply: s => { boost(s, .03); } },
-   { id: 'umbrellas', label: '分发雨伞', note: '花了一点钱，换来几句谢谢。', apply: s => { s.money -= 200; boost(s, .05); } },
-  ],
- },
- {
-  id: 'market', title: '周末市集',
-  body: '商户想在大道旁办一场小市集。人多一点会吵，但也能让空铺热闹起来。',
-  choices: [
-   { id: 'host', label: '办起来', note: '市集带来一点额外税收。', apply: s => { s.money += 500; boost(s, .02); } },
-   { id: 'skip', label: '下次再说', note: '街道保持平日的节奏。', apply: s => {} },
-  ],
- },
-];
-
-export const softById = (id: string) => SOFT_EVENTS.find(e => e.id === id);
-
-/** Maybe queue a soft event at month end. `roll` / `pick` come from the sim RNG (0..1). */
-export function maybeQueueSoftEvent(s: SimState, roll: number, pickRoll: number): SoftEvent | null {
- if (s.pendingEvent) return null;
- if (s.day - s.eventDay < 90) return null;
- // ~18% once the cooldown clears.
- if (roll > 0.18) return null;
- const pick = SOFT_EVENTS[Math.floor(pickRoll * SOFT_EVENTS.length) % SOFT_EVENTS.length];
- s.pendingEvent = pick.id;
- return pick;
-}
-
-export function resolveSoftEvent(s: SimState, choiceId: string): { ok: boolean; note?: string } {
- if (!s.pendingEvent) return { ok: false };
- const ev = softById(s.pendingEvent);
- if (!ev) { s.pendingEvent = null; return { ok: false }; }
- const ch = ev.choices.find(c => c.id === choiceId);
- if (!ch) return { ok: false };
- ch.apply(s);
- s.pendingEvent = null;
- s.eventDay = s.day;
- return { ok: true, note: ch.note };
-}
 
 export const DEFAULT_CITY_NAME = '未命名街区';
 export function normalizeCityName(raw: string): string {

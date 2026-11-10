@@ -4,7 +4,8 @@ import { City, lPath, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type Poi
 import { TREE_COST, SERVICES, type SimState, type Taxes } from './sim';
 import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
-import { normalizeCityName, resolveSoftEvent, softById } from './goals';
+import { normalizeCityName } from './goals';
+import { resolveSoftEvent, forceEvent, softById, type Trace } from './events';
 import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './terrain';
 import { BLOCK } from './core';
 import { stopSpot, TRANSIT, LINE_COLORS, MAX_LINES, MAX_LINE_STOPS, type BusLine } from './transit';
@@ -44,11 +45,13 @@ export type UndoRecord = {
  lines?: { before: BusLine[]; after: BusLine[]; next: number };
  // Wish edits (#82) touch no cells either: they keep the wish as it was and the decline hold before the edit.
  wish?: { w: Wish; next: number; accept: boolean };
+ // City event choices (#82): the event as it was pending, and what the choice changed (money, mood lift, the trace it left).
+ event?: { id: string; at: number; day: number; money: number; mood: number; trace: Trace | null };
 };
 // Expansion is not undoable: the purchase is final (like a milestone).
-export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'acceptWish', 'declineWish']);
+export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'acceptWish', 'declineWish', 'event']);
 export const UNDO_DEPTH = 30;
-const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施', stop: '建公交站', line: '规划公交线', unline: '删除公交线', acceptWish: '接下心愿', declineWish: '婉拒心愿' };
+const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施', stop: '建公交站', line: '规划公交线', unline: '删除公交线', acceptWish: '接下心愿', declineWish: '婉拒心愿', event: '城市小事的选择' };
 function touchedCells(city: City, e: Edit): number[] {
  const n = city.size, out: number[] = [], box = (x0: number, y0: number, x1: number, y1: number) => {
   for (let y = Math.max(0, y0); y <= Math.min(n-1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(n-1, x1); x++) out.push(y*n+x);
@@ -73,7 +76,17 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
  return { label: UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
   buildings: [...idsOn(city, cells)].map(id => ({ ...city.buildings.get(id)! })),
   lines: e.t==='line' || e.t==='unline' ? { before: copyLines(sim.lines), next: sim.nextLine } : undefined,
-  wish: wishBefore(sim, e) };
+  wish: wishBefore(sim, e),
+  event: e.t==='event' && sim.pendingEvent ? { id: sim.pendingEvent, at: sim.eventAt, day: sim.eventDay, mood: sim.moodBoost, last: sim.traces[sim.traces.length-1] as Trace | undefined } : undefined };
+}
+// Undo an event choice only while nothing came after it: no new event pending or answered, and its trace still on the map.
+function undoEvent(sim: SimState, u: UndoRecord, r: NonNullable<UndoRecord['event']>): EditResult {
+ const k = r.trace ? sim.traces.findIndex(t => t.kind === r.trace!.kind && t.at === r.trace!.at && t.until === r.trace!.until) : -1;
+ if (sim.pendingEvent || (r.trace && k < 0) || !softById(r.id)) return fail(`无法撤销${u.label}：之后城里又有了新的小事。`);
+ sim.money -= r.money; sim.moodBoost = Math.max(0, sim.moodBoost-r.mood);
+ if (k >= 0) sim.traces = sim.traces.filter((_, i) => i !== k);
+ sim.pendingEvent = r.id; sim.eventAt = r.at; sim.eventDay = r.day;
+ return { ok: true, msg: `已撤销${u.label}。这件小事又在等你决定了。` };
 }
 function wishBefore(sim: SimState, e: Edit) {
  if (e.t!=='acceptWish' && e.t!=='declineWish') return undefined;
@@ -105,10 +118,14 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
   before: { roads: pre.roads, zones: pre.zones, buildings: pre.buildings.filter(b => !keep.includes(b.id)) },
   after: { roads: pre.cells.map(i => city.roads[i]), zones: pre.cells.map(i => city.zones[i]), ids: [...ids].filter(id => !keep.includes(id)) },
   lines: pre.lines ? { before: pre.lines.before, after: copyLines(sim.lines), next: pre.lines.next } : undefined,
-  wish: pre.wish };
+  wish: pre.wish,
+  event: pre.event ? { id: pre.event.id, at: pre.event.at, day: pre.event.day, money: sim.money-pre.money, mood: sim.moodBoost-pre.event.mood, trace: newTrace(sim, pre.event.last) } : undefined };
 }
+// The trace a choice left: resolveSoftEvent appends a fresh object, so a last trace that is not the one from before is new.
+const newTrace = (sim: SimState, before: Trace | undefined) => { const t = sim.traces[sim.traces.length-1]; return t && t !== before ? { ...t } : null; };
 function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
  if (u.wish) return undoWish(sim, u, u.wish);
+ if (u.event) return undoEvent(sim, u, u.event);
  if (u.lines) {
   if (!sameLines(sim.lines, u.lines.after)) return fail(`无法撤销${u.label}：公交线路之后又改过了。`);
   sim.lines = copyLines(u.lines.before); sim.nextLine = u.lines.next;
@@ -259,10 +276,10 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
   case 'milestone': sim.milestone = Math.max(0, Math.min(MILESTONES.length-1, Math.floor(e.level))); return { ok: true };
   case 'queueEvent': {
    if (sim.pendingEvent || !softById(e.id)) return fail('已有待处理的城市小事。');
-   sim.pendingEvent = e.id; return { ok: true };
+   forceEvent(city, sim, e.id); return { ok: true };
   }
   case 'event': {
-   const r = resolveSoftEvent(sim, e.choice);
+   const r = resolveSoftEvent(sim, e.choice, city);
    return r.ok ? { ok: true, msg: r.note, sound: 'build' } : fail('没有等待处理的城市小事。');
   }
   case 'queueLetter': {

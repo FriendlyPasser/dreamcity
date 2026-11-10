@@ -135,6 +135,10 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .hud b{margin-left:var(--sp-1)}
 .hud b.negative,.money-box b.negative{color:var(--bad)}
 .hud .date,.hud .clock{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+/* Next festival beside the date (#82): quiet until a week ahead, warm on the day. */
+.hud .fest{font-size:12px;color:var(--muted);white-space:nowrap;padding:1px 8px;border-radius:999px;border:1px solid transparent;cursor:help}
+.hud .fest.soon{color:#a0573f;border-color:#f0c9a8;background:#fff3e6}
+.hud .fest.on{color:#fff;background:#e0866a;border-color:#d27a5e}
 .speeds{border-left:1px solid var(--line);padding-left:var(--sp-2)}
 .speeds button{letter-spacing:-2px}
 #sound.muted{color:var(--faint);text-decoration:line-through}
@@ -336,7 +340,7 @@ dialog p{color:var(--muted)}
   .tool{width:52px;padding:6px var(--sp-1) 3px}
   .city-box{width:160px}
   .demand-box{width:116px}
-  .hud .date,.hud .clock{display:none}
+  .hud .date,.hud .clock,.hud .fest{display:none}
   #guide{width:220px}
 }
 /* 矮窗口（如 960×600 的最小桌面窗口）：侧栏收紧，整条留在底栏上方、不伸出窗口（#11 浏览器回归发现）；
@@ -401,6 +405,8 @@ dialog p{color:var(--muted)}
 .city-name-row{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.4rem 0 .6rem;font-size:.85rem;color:var(--muted,#6b6570)}
 .city-name-row input{flex:1;min-width:8rem;border:1px solid var(--line,#d9d2c8);border-radius:8px;padding:.35rem .55rem;background:var(--panel,#fffdf8);color:inherit;font:inherit}
 #event-dialog{max-width:22rem}
+#event-dialog .event-place{font-size:12px;color:var(--faint);margin-top:.3rem}
+#event-dialog .event-place:empty{display:none}
 #event-dialog .choices{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.8rem}
 #mail-dialog{max-width:22rem;max-height:min(70vh,32rem);padding:28px 26px 22px;overflow:auto}
 #mail-dialog .eyebrow{display:block;margin-bottom:.4rem}

@@ -23,10 +23,13 @@ import { loadOf } from './traffic';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { seasonOf, clockLabel, DAY_SECONDS, SEASON_LABEL, WEATHER_LABEL, type Season, type Weather } from './seasons';
 import { Ambience } from './ambience';
+import { Festive } from './festive';
+import { FESTIVALS, FESTIVAL_DAYS, festivalChip, festivalOn, festivalSummary, liveliness, nextFestival } from './festivals';
 import { PanKeys, isModifier, isTypingTarget } from './keys';
 import { Sound } from './audio';
 import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts, isUnlocked, levelFor, unlockLevel, type Milestone } from './progress';
-import { GOALS, SOFT_EVENTS, softById, normalizeCityName, DEFAULT_CITY_NAME } from './goals';
+import { GOALS, normalizeCityName, DEFAULT_CITY_NAME } from './goals';
+import { SOFT_EVENTS, softById } from './events';
 import './style.css';
 import { TOOLS, TOOL_INFO, SPEED_GLYPH, SPEED_LABEL, DENSITIES, INDUSTRIES, ZONE_COLOR, LAYERS, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS, BAD_HIGH, zoneFor as zoneForTool, type Tool, type Layer } from './tools';
 import { mountShell } from './shell';
@@ -56,6 +59,10 @@ $('#scene').appendChild(app.canvas);
 const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),cars=new Graphics(),objects=new Container(),streetLayer=new Container(),fx=new Graphics(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,cars,streetLayer,objects,fx,overlay,markers);
 let ground=new Graphics(),lamps=new Graphics();
 const vehicles=new Vehicles(cars),ambience=new Ambience(fx,sky);app.stage.addChild(world,sky);
+// Festivals and event traces (#82): stalls and people on the ground under the buildings, lanterns and bunting over them, their
+// night glow untinted (like lamp pools), fireworks in screen space under the rain.
+const festive=new Festive(app.renderer);world.addChildAt(festive.ground,world.getChildIndex(objects));world.addChildAt(festive.air,world.getChildIndex(objects)+1);world.addChildAt(festive.glow,world.getChildIndex(festive.air)+1);app.stage.addChildAt(festive.sky,app.stage.getChildIndex(sky));
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const cache=new ArtCache(app);
 const facadeOf=()=>sim.facade===1;
 // expandView: the map-expansion view (#58) is open over the 浏览 tool.
@@ -99,6 +106,8 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  for(const g of ev.goals){status(`目标「${g.name}」达成：${g.line}（+¥${g.reward.toLocaleString('zh-CN')}）`);sound.milestone();if(g.facade){for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();changed();}}
  if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
  // A wish that came true (#82): its reward, said once, with the thank-you letter waiting in the mailbox.
+ // Festivals (#82): a notice a week ahead, a word when one starts, and the summary when it ends.
+ if(ev.festival){status(festivalSummary(ev.festival));sound.milestone();}else if(ev.days)festNotice(s.sim.day);
  for(const w of ev.wishes){status(`心愿实现了：${describeWish(city,s.sim,w).title}。酬谢 ${rewardText(w.kind)}，信箱里有一封谢信。`);sound.coin();}
  // A month end in any snapshot of this city makes an auto-save due, even when the snapshot itself is stale (see saving.ts).
  if(ev.monthEnd)saves.autoSave();
@@ -139,7 +148,7 @@ function updateHud(){
  hudFrame();
  {const on=sim.lines.length>0,all=analysis?.traffic.commuters??0,pct=all?Math.round(100*sim.riders/all):0,t=on?`公交 · 今日 ${sim.riders} 人坐公交上班，占通勤 ${pct}%，${sim.lines.length} 条线路。点击看公交覆盖`:'公交 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公交覆盖';$('#bus').textContent=on?`${pct}%`:'—';$('#rail-bus .info-tip').textContent=t;$('#rail-bus').setAttribute('aria-label',t);}
  if(tool==='transit')renderLines();
- $('#date').textContent=dateLabel(sim.day);$('#jobs').textContent=`${sim.pop}/${sim.jobs}`;
+ $('#date').textContent=dateLabel(sim.day);paintFestChip();$('#jobs').textContent=`${sim.pop}/${sim.jobs}`;
  // #53: residents arrive from outside over roads that reach the map edge.
  $('.city-pop').title=analysis&&!analysis.gates?'没有道路通往地图边缘：城外的人搬不进来':`今日从城外迁入 ${sim.movedIn} 人`;
  {const t=jobsTip(sim.pop,analysis?.traffic.employment);$('#rail-jobs .info-tip').textContent=t;$('#rail-jobs').setAttribute('aria-label',t);}
@@ -171,6 +180,21 @@ function locate(spot:Spot,what:string){
 }
 function step(key:string,n:number,dir:1|-1){const i=cursor.has(key)?cycle(cursor.get(key)!,n,dir):dir===1?0:n-1;cursor.set(key,i);return i;}
 function problemSpot(p:Problem):Spot{return {x:p.x,y:p.y,w:p.w,d:p.d,tx:p.x,ty:p.y,id:p.id,tiles:1};}
+// The next festival beside the date (#82): its countdown, a notice when it is a week away, and what makes it lively.
+let festChipKey='';
+function paintFestChip(){
+ const key=`${sim.day}|${cityVersion}|${sim.festLast.join(',')}`;if(key===festChipKey)return;festChipKey=key;
+ const c=festivalChip(sim.day),on=festivalOn(sim.day),f=on?.fest??nextFestival(sim.day).fest,i=FESTIVALS.indexOf(f),L=liveliness(city,sim,f.id);
+ const last=sim.festLast[i],tip=`${f.name}（${f.month} 月 ${f.date} 日起，${FESTIVAL_DAYS} 天）看${f.looks}：${L.parts.map(p=>`${p.label} ${p.have} / ${p.full}`).join('，')}。${last?`上一次来了 ${last.toLocaleString('zh-CN')} 人。`:'还没有办过。'}`;
+ const e=$('#fest');e.textContent=c.text;e.classList.toggle('soon',c.soon);e.classList.toggle('on',c.on);e.title=tip;e.setAttribute('aria-label',`${c.text}。${tip}`);
+}
+let festSaid='';
+function festNotice(day:number){
+ const on=festivalOn(day),year=Math.floor(day/360);
+ if(on){const k=`on|${year}|${on.fest.id}`;if(festSaid!==k&&on.dayOf===1){festSaid=k;status(`${on.fest.name}开始了。街上挂起了灯笼，路边摆出了屋台。`);}return;}
+ const nx=nextFestival(day),k=`soon|${Math.floor((day+nx.inDays)/360)}|${nx.fest.id}`;
+ if(nx.inDays<=7&&festSaid!==k){festSaid=k;status(`再过 ${nx.inDays} 天是${nx.fest.name}。${nx.fest.looks}越多，越热闹。`);}
+}
 function updateAlerts(){
  problems=collectProblems(city,analysis);
  const sum=summarizeProblems(problems);
@@ -524,7 +548,7 @@ function placeWalkers(){
  }
 }
 function applyLight(){
- groundLayer.tint=tint;cars.tint=tint;fx.tint=tint;lampLayer.alpha=night;
+ groundLayer.tint=tint;cars.tint=tint;fx.tint=tint;lampLayer.alpha=night;festive.ground.tint=tint;festive.air.tint=tint;festive.glow.alpha=night;festive.glow.visible=night>0;
  const flutter=camera.zoom>=.45,ms=performance.now(),now=ms/1000;
  for(const bd of ordered){const s=sprites.get(bd.id);if(!s)continue;s.sprite.tint=tint;
   let grow=1;const t0=born.get(bd.id);
@@ -559,7 +583,11 @@ function paintStreetNames(force=false){
   }
  }
 }
-function render(){paintSky();infoLayer.alpha=1;objects.alpha=layer==='none'?1:layer==='traffic'?.6:.35;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);paintGround();paintStreetNames();updateObjects();paintHover();updateHud();}
+function render(){paintSky();infoLayer.alpha=1;objects.alpha=layer==='none'?1:layer==='traffic'?.6:.35;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);paintGround();paintStreetNames();updateObjects();paintFestive();paintHover();updateHud();}
+// How lively today's festival is (#82), recomputed once per festival day and city change.
+let liveKey='',liveNow=0;
+function festLive(){const on=festivalOn(sim.day);if(!on)return 0;const k=`${sim.day}|${cityVersion}`;if(k!==liveKey){liveKey=k;liveNow=liveliness(city,sim,on.fest.id).live;}return liveNow;}
+function paintFestive(){festive.update({city,day:sim.day,traces:sim.traces,bounds:visibleBounds(),version:cityVersion,live:festLive(),zoom:camera.zoom});festive.ground.alpha=festive.air.alpha=objects.alpha;}
 function screenWorld(x:number,y:number){return {x:(x-camera.x)/camera.zoom,y:(y-camera.y)/camera.zoom};}
 function cell(x:number,y:number){const p=screenWorld(x,y),q=uniso(p.x,p.y);return {x:Math.floor(q.x),y:Math.floor(q.y)};}
 const clampCell=(p:Point)=>clampTo(city,p);
@@ -894,11 +922,17 @@ $('#cities').onclick=()=>{closeDrawers();openCities();};
 // is announced once in the status line and waits as 「✉ 城市小事待处理」 in the alerts bar until clicked. Loading or importing a
 // city whose save has one pending opens it at once — the player just asked for that city. Esc (dialog cancel) means "later".
 let eventAnnounced:string|null=null;
+// Where an event happens (#82): the street its trace will go on, named in the dialog; after the choice the camera goes there.
+function eventPlace(at:number){if(at<0)return null;const n=city.size,x=at%n,y=(at/n)|0,st=streetAt(streetsOf(city,sim.streets),x,y,n);return {x,y,name:st?.name??null};}
 function showSoftEvent(id:string){
  const ev=softById(id);if(!ev||eventDlg.open)return;
- $('#event-title').textContent=ev.title;$('#event-body').textContent=ev.body;
+ const place=eventPlace(sim.eventAt);
+ $('#event-title').textContent=ev.title;$('#event-body').textContent=ev.body;$('#event-place').textContent=place?.name?`地点：${place.name}`:'';
  const box=$('#event-choices');box.innerHTML=ev.choices.map(c=>`<button type="button" class="btn" data-choice="${c.id}">${c.label}</button>`).join('');
- box.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach(b=>b.onclick=()=>{eventDeferred=null;eventDlg.close();const r=edit({t:'event',choice:b.dataset.choice!});if(r.msg)status(r.msg);playSound(r);updateAlerts();});
+ box.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach(b=>b.onclick=()=>{eventDeferred=null;eventDlg.close();const r=edit({t:'event',choice:b.dataset.choice!});
+  const t=r.ok?sim.traces[sim.traces.length-1]:undefined,p=t?eventPlace(t.at):null;
+  if(p)locate({x:p.x,y:p.y,w:1,d:1,tx:p.x,ty:p.y,tiles:1},p.name??ev.title);
+  if(r.msg)status(r.msg);playSound(r);updateAlerts();});
  eventDlg.showModal();updateAlerts();
 }
 // open: called for a freshly loaded city (show its pending event); otherwise (snapshots, other dialogs closing) only announce.
@@ -1000,6 +1034,7 @@ function ambientFrame(dt:number){
  if(camera.zoom>=.45)for(const b of ordered)if(b.kind==='tree'){const p=iso(b.x,b.y);trees.push({x:p.x,y:p.y,ginkgo:b.color===3});}
  ambience.update(dt,speed>0,{world:{x0:tl.x,y0:tl.y,x1:br.x,y1:br.y},screen:{w:innerWidth,h:innerHeight},zoom:camera.zoom,season,trees});
  const l=ambience.light;tint=l.tint;night=l.night;
+ festive.frame(dt,speed>0,night,{w:innerWidth,h:innerHeight},reducedMotion.matches);vehicles.crowd=festive.festival?.4+.6*festLive():0;
  if(night>0&&!litShown){litShown=true;updateObjects();}
  applyLight();paintSky();
  sound.ambient({night,rain:ambience.mix.rain,traffic:speed?analysis?.traffic.commuters??0:0,running:speed>0});
@@ -1023,6 +1058,7 @@ function panFromKeys(dt:number){
 
 Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,buses:vehicles.buses,pathStats:vehicles.pathStats,sim:{...sim},
  counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq:ledger.sentSeq,inFlight:ledger.inFlight},
+ festival:festivalOn(sim.day)?.fest.id??null,festive:{pieces:festive.pieces,marks:festive.marks,bursts:festive.bursts,sparks:festive.sparkCount,crowd:vehicles.crowd,reduced:reducedMotion.matches,chip:$('#fest').textContent},
  season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
  panKeys:panKeys.size,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.

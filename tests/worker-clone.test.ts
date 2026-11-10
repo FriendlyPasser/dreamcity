@@ -70,3 +70,25 @@ test('wish edits, their undo records and a fulfilled wish in the step events all
  h.tick(1e6);
  cloneAll(posted);
 });
+
+test('a festival summary in the step events, an event answer and its undo record all clone (#82)', () => {
+ const { h, posted } = host();
+ const c = createDemo(), s = newState(5);
+ s.day = 68; // the last day of 银杏祭 in the first year
+ h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s });
+ h.advance();
+ const snap = posted.find((m): m is Snapshot => m.type==='state' && !!m.events.festival);
+ assert.equal(snap?.events.festival?.index, 3);
+ assert.ok(h.sim.festLast[3] > 0);
+ h.handle({ type: 'edit', seq: 2, edit: { t: 'queueEvent', id: 'market' } });
+ h.handle({ type: 'edit', seq: 3, edit: { t: 'event', choice: 'host' } });
+ const ack = [...posted].reverse().find(m => m.type==='ack') as Extract<FromHost, { type: 'ack' }>;
+ assert.ok(ack.result.ok && ack.undo?.event?.trace);
+ assert.equal(h.sim.traces.length, 1);
+ h.handle({ type: 'edit', seq: 4, edit: { t: 'undo', rec: ack.undo! } });
+ assert.equal(h.sim.pendingEvent, 'market');
+ assert.equal(h.sim.traces.length, 0);
+ h.handle({ type: 'dump', id: 11 });
+ h.tick(1e6);
+ cloneAll(posted);
+});
