@@ -50,3 +50,4 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Map expansion](./map-expansion.md) covers closed blocks, milestone claims, the 扩张地图 view, buying and pricing a block, and persistence.
 - [Bus lines](./bus-lines.md) covers bus stops, drafting and saving a line, buses running, and deleting the line.
 - [Resident mailbox](./mailbox.md) covers the ✉ reminder chip, reading a letter, and clicking the address to pan the camera.
+- [Resident wishes](./wishes.md) covers the 心愿 tab in the bottom bar, the wish list, accepting / declining (and undoing), jumping to a wish's place, and the reward when an accepted wish comes true.

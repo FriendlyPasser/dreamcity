@@ -10,6 +10,7 @@ import { planTransit, transitCover, TRANSIT, type BusLine, type TransitPlan } fr
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, WORKER_SHARE, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { maybeWriteLetters, type Letter } from './letters';
+import { stepWishes, type Wish, type WishDecline, type WishKind } from './wishes';
 // farm / mill: extra demand for farmland and workshops from the food chain (#53), on top of i (see demandOf).
 export type Demand = { r: number; c: number; i: number; farm?: number; mill?: number };
 export type Taxes = { r: number; c: number; i: number };
@@ -43,7 +44,12 @@ export type SimState = {
  // parks / shops / bridges already considered, so a loaded city is not flooded with old news. mailBorn is 0
  // until that snapshot is taken (migrated saves); a new city starts at 1 and tracks from the first day.
  letters: Letter[]; mailSeen: string[]; mailBorn: number;
+ // Resident wishes (#82): the open ones (at most three), the next wish id, the wishes' own random stream (never the sim's
+ // rng), the day before which no new wish comes (after a decline), recent declines (not asked again for a while), and the
+ // onboarding kinds already offered once.
+ wishes: Wish[]; wishSeq: number; wishRng: number; wishNext: number; wishDeclined: WishDecline[]; wishOnce: WishKind[];
 };
+export const WISH_SALT = 0x2545f491;
 // A month-end record. jobs is job supply (census); employed / jobless / stranded come from the same commute analysis as the
 // HUD (#26): stranded = jobless with no road or no route to any job.
 export type MonthPoint = {
@@ -80,12 +86,13 @@ export const newState = (seed = 1): SimState => ({
  cityName: '未命名街区', goalsDone: [], facade: 0, pendingEvent: null, eventDay: 0, moodBoost: 0, migrants: 0, movedIn: 0,
  food: noFood(), trade: { imports: 0, exports: 0 }, lines: [], nextLine: 1, riders: 0, streets: [],
  letters: [], mailSeen: [], mailBorn: 1,
+ wishes: [], wishSeq: 1, wishRng: (seed^WISH_SALT)|0, wishNext: 0, wishDeclined: [], wishOnce: [],
 });
 // Older saves predate taxes, budget and the ledger (M2) and milestones (M4); they keep the milestones their population already earned.
 // A state without history starts recording on its current day (see MonthPoint).
 // Food fields of a month point recorded before #53: nothing was eaten or traded, nobody went hungry.
 const MONTH_FOOD = { food: 0, fed: 1, imports: 0, exports: 0 };
-export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...s, history: s.history ? s.history.map(p => ({ ...MONTH_FOOD, ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger }, demand: { ...newState().demand, ...s.demand }, food: { ...noFood(), ...s.food }, trade: { ...newState().trade, ...s.trade }, lines: s.lines ? s.lines.map(l => ({ ...l, stops: [...l.stops] })) : [], streets: s.streets ? s.streets.map(p => ({ ...p })) : [], letters: s.letters ? s.letters.map(l => ({ ...l })) : [], mailSeen: s.mailSeen ? [...s.mailSeen] : [], mailBorn: s.mailBorn === 0 ? 0 : 1 });
+export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...s, history: s.history ? s.history.map(p => ({ ...MONTH_FOOD, ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger }, demand: { ...newState().demand, ...s.demand }, food: { ...noFood(), ...s.food }, trade: { ...newState().trade, ...s.trade }, lines: s.lines ? s.lines.map(l => ({ ...l, stops: [...l.stops] })) : [], streets: s.streets ? s.streets.map(p => ({ ...p })) : [], letters: s.letters ? s.letters.map(l => ({ ...l })) : [], mailSeen: s.mailSeen ? [...s.mailSeen] : [], mailBorn: s.mailBorn === 0 ? 0 : 1, wishes: s.wishes ? s.wishes.map(w => ({ ...w })) : [], wishRng: s.wishRng ?? ((s.rng ?? 1)^WISH_SALT)|0, wishDeclined: s.wishDeclined ? s.wishDeclined.map(d => ({ ...d })) : [], wishOnce: s.wishOnce ? [...s.wishOnce] : [] });
 export function rand(s: SimState) { s.rng = Math.imul(1664525, s.rng)+1013904223|0; return (s.rng>>>0)/4294967296; }
 const clamp = (v: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
 const occ = (b: Building) => b.occ ?? 1;
@@ -394,11 +401,11 @@ function movingVans(city: City, a: Analysis, came: Map<number, number>, gone: Ma
  }
  return out;
 }
-export type StepResult = { grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; goals: GoalDef[]; softEvent: string | null; analysis: Analysis };
+export type StepResult = { grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; goals: GoalDef[]; softEvent: string | null; wishes: Wish[]; analysis: Analysis };
 // One simulated day.
 export function step(city: City, s: SimState): StepResult {
  const a = analyze(city, s), n = city.size;
- const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, milestones: [], goals: [], softEvent: null, analysis: a };
+ const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, milestones: [], goals: [], softEvent: null, wishes: [], analysis: a };
  // Growth: sample empty, zoned, serviced lots within reach of a road.
  // New buildings only move in while the plants have spare capacity.
  const lots: number[][] = [[], [], [], [], [], [], [], [], []];
@@ -499,6 +506,8 @@ export function step(city: City, s: SimState): StepResult {
  }
  // Presentation only: does not call rand() or change money, mood or buildings.
  maybeWriteLetters(city, s, a);
+ // Wishes (#82): their own rng stream; the only effect on the city is the reward of a fulfilled accepted wish.
+ res.wishes = stepWishes(city, s, a);
  return res;
 }
 export { dateLabel } from './seasons';

@@ -20,14 +20,17 @@
 // 11  Resident mailbox (#81): sim.letters, mailSeen, mailBorn. Auto addresses and surnames are not stored as a
 //     table; a version-10 save starts with an empty mailbox (mailBorn 0, so the current world is marked seen
 //     on load and does not flood the box with old news).
+// 12  Resident wishes (#82): sim.wishes, wishSeq, wishRng, wishNext, wishDeclined, wishOnce. A version-11 save has no
+//     wishes yet; its wish stream is seeded from its sim rng (WISH_SALT), so the same old save always makes the same wishes.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
-import { upgradeState, HISTORY_MONTHS, type SimState, type MonthPoint } from './sim';
+import { upgradeState, HISTORY_MONTHS, WISH_SALT, type SimState, type MonthPoint } from './sim';
+import { MAX_WISHES, WISH_KINDS, type WishKind } from './wishes';
 import { MILESTONES } from './progress';
 import { MAX_LINES, MAX_LINE_STOPS } from './transit';
 import { connectToEdge } from './traffic';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 11;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 12;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -78,6 +81,8 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  9: raw => ({ ...raw, version: 10, sim: isObj(raw.sim) ? { ...raw.sim, streets: Array.isArray(raw.sim.streets) ? raw.sim.streets : [] } : raw.sim }),
  // Resident mailbox (#81). Older saves start empty; mailBorn 0 means prime on load.
  10: raw => ({ ...raw, version: 11, sim: isObj(raw.sim) ? { ...raw.sim, letters: Array.isArray(raw.sim.letters) ? raw.sim.letters : [], mailSeen: Array.isArray(raw.sim.mailSeen) ? raw.sim.mailSeen : [], mailBorn: raw.sim.mailBorn === 1 ? 1 : 0 } : raw.sim }),
+ // Resident wishes (#82). Older saves have none; the wish stream is derived from the sim rng, not invented.
+ 11: raw => ({ ...raw, version: 12, sim: isObj(raw.sim) ? { ...raw.sim, wishes: [], wishSeq: 1, wishRng: ((typeof raw.sim.rng === 'number' ? raw.sim.rng : 1)^WISH_SALT)|0, wishNext: 0, wishDeclined: [], wishOnce: [] } : raw.sim }),
 };
 export function migrate(raw: unknown): Raw {
  let v = versionOf(raw), cur = raw as Raw;
@@ -202,7 +207,7 @@ function checkSim(raw: unknown): SimState {
   return { at: p.at, axis: p.axis, name: p.name };
  });
  if (!Array.isArray(s.letters)) bad('letters');
- const TRIGGERS = new Set(['park','shop','snow','commute','food','bridge','transit','cutoff']);
+ const TRIGGERS = new Set(['park','shop','snow','commute','food','bridge','transit','cutoff','wish']);
  s.letters = s.letters.slice(-12).map(l => {
   if (!isObj(l) || typeof l.id !== 'string' || !l.id.length || l.id.length > 64) bad('letters');
   if (!TRIGGERS.has(l.trigger as string) || !int(l.day, 0, 1e9) || !int(l.at, 0, 2**31-1)) bad('letters');
@@ -213,6 +218,23 @@ function checkSim(raw: unknown): SimState {
  if (!Array.isArray(s.mailSeen) || !s.mailSeen.every(k => typeof k === 'string' && k.length > 0 && k.length <= 40)) bad('mailSeen');
  s.mailSeen = [...s.mailSeen];
  if (s.mailBorn !== 0 && s.mailBorn !== 1) bad('mailBorn');
+ const kinds = new Set<string>(WISH_KINDS);
+ if (!Array.isArray(s.wishes) || s.wishes.length > MAX_WISHES) bad('wishes');
+ s.wishes = s.wishes.map(w => {
+  if (!isObj(w) || !int(w.id, 1, 1e9) || !kinds.has(w.kind as string) || !int(w.at, 0, 2**31-1) || !int(w.ref, 0, 2**31-1) || !int(w.n, 0, 1e6) || !int(w.day, 0, 1e9)) bad('wishes');
+  return { id: w.id, kind: w.kind, at: w.at, ref: w.ref, n: w.n, day: w.day, accepted: !!w.accepted };
+ });
+ if (new Set(s.wishes.map(w => w.id)).size !== s.wishes.length) bad('wishes');
+ if (!int(s.wishSeq, 1, 1e9) || s.wishes.some(w => w.id >= s.wishSeq)) s.wishSeq = Math.max(0, ...s.wishes.map(w => w.id))+1;
+ if (!int(s.wishRng, -(2**31), 2**31-1)) bad('wishRng');
+ if (!int(s.wishNext, 0, 1e9)) bad('wishNext');
+ if (!Array.isArray(s.wishDeclined)) bad('wishDeclined');
+ s.wishDeclined = s.wishDeclined.slice(-12).map(d => {
+  if (!isObj(d) || typeof d.key !== 'string' || !d.key.length || d.key.length > 40 || !int(d.day, 0, 1e9)) bad('wishDeclined');
+  return { key: d.key, day: d.day };
+ });
+ if (!Array.isArray(s.wishOnce) || !s.wishOnce.every(k => kinds.has(k as string))) bad('wishOnce');
+ s.wishOnce = [...new Set(s.wishOnce as WishKind[])];
  return s;
 }
 // Migrate and check a raw save. Throws SaveContentError ('version' for a newer game, 'corrupt' otherwise); never returns

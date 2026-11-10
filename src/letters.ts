@@ -8,7 +8,7 @@ import { CAL_START, monthOf, seasonOf, weatherOf } from './seasons'
 import { gateRoutes } from './traffic'
 import type { Analysis, SimState } from './sim'
 
-export type LetterTrigger = 'park' | 'shop' | 'snow' | 'commute' | 'food' | 'bridge' | 'transit' | 'cutoff'
+export type LetterTrigger = 'park' | 'shop' | 'snow' | 'commute' | 'food' | 'bridge' | 'transit' | 'cutoff' | 'wish'
 export type Letter = {
  id: string
  trigger: LetterTrigger
@@ -68,6 +68,12 @@ export const LETTER_COPY: Record<LetterTrigger, string[]> = {
   '公交今天开始跑了。站台上已经有人在对时刻。',
   '第一次坐到了车上。窗边的风比走路时更凉快。',
   '这条线通了。去稍远一点的地方，也不用提前那么久出门。',
+ ],
+ // A wish that came true (#82). Each wish kind has its own thank-you line (wishes.ts); these are the plain fallbacks.
+ wish: [
+  '那件小小的心愿，好像真的实现了。谢谢。',
+  '想要的东西出现在了街上。路过的时候，会多看一眼。',
+  '原来说出来的话，会有人听见。今天的风很舒服。',
  ],
  cutoff: [
   '这条街还没有接到城外的路。隔壁的空房子，窗帘一直没有挂上。',
@@ -292,3 +298,13 @@ export function readLetter(s: SimState, id: string) {
 
 export const unreadLetters = (s: SimState) => s.letters.filter(l => !l.read).length
 export const isLetterTrigger = (v: string): v is LetterTrigger => v in LETTER_COPY
+
+/** A thank-you note for a wish that came true (#82), signed by the resident nearest (x, y). Presentation only. */
+export function thankLetter(city: City, s: SimState, x: number, y: number, body: string, key: string): Letter | null {
+ const names = cityNames(city, s.streets), b = nearestResident(city, names, x, y)
+ const addr = b && names.addr.get(b.id)
+ if (!b || !addr) return null
+ const letter: Letter = { id: `${s.day}:wish:${key}`, trigger: 'wish', day: s.day, at: b.y * city.size + b.x, building: b.id, from: signLine(addr, surnameOf(nameSeed(city), b.id)), body, read: false }
+ s.letters = [...s.letters.filter(l => l.id !== letter.id), letter].slice(-MAILBOX_CAP)
+ return letter
+}

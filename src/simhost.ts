@@ -6,6 +6,7 @@ import { applyEdit, affectsAnalysis, beginUndo, finishUndo, type Edit } from './
 import type { EditAck } from './confirm';
 import type { Milestone } from './progress';
 import { goalNote, type GoalNote } from './goals';
+import type { Wish } from './wishes';
 export type ToHost =
  | { type: 'edit'; seq: number; edit: Edit }
  | { type: 'load'; seq: number; city: CityData; sim: SimState }
@@ -14,7 +15,7 @@ export type ToHost =
  | { type: 'dump'; id: number };
 export type DumpReply = { type: 'dump'; id: number; seq: number; city: CityData; sim: SimState };
 // Everything here is posted from the worker, so it must survive structuredClone: no functions, no class instances (#43 review).
-export type StepEvents = { days: number; grown: number; upgraded: number; removed: number; milestones: Milestone[]; goals: GoalNote[]; softEvent: string | null; monthEnd: boolean };
+export type StepEvents = { days: number; grown: number; upgraded: number; removed: number; milestones: Milestone[]; goals: GoalNote[]; softEvent: string | null; monthEnd: boolean; wishes: Wish[] };
 export type FromHost = Snapshot | EditAck | DumpReply;
 // seq: the last edit/load applied. A snapshot with seq below what the main thread has sent is stale; only its events matter.
 export type Snapshot = {
@@ -52,7 +53,7 @@ export class BuildingMirror {
   return out;
  }
 }
-const noEvents = (): StepEvents => ({ days: 0, grown: 0, upgraded: 0, removed: 0, milestones: [], goals: [], softEvent: null, monthEnd: false });
+const noEvents = (): StepEvents => ({ days: 0, grown: 0, upgraded: 0, removed: 0, milestones: [], goals: [], softEvent: null, monthEnd: false, wishes: [] });
 // Every typed array in an analysis is freshly allocated, so it can be transferred instead of copied.
 export function analysisBuffers(a: Analysis): ArrayBuffer[] {
  return [a.supply, a.entry, a.dist, a.pollution, a.noise, a.landValue, a.happiness, a.traffic.flow, a.traffic.cost, ...Object.values(a.coverage)].map(v => v.buffer as ArrayBuffer);
@@ -86,7 +87,7 @@ export class SimHost {
  // One simulated day.
  advance() {
   const t0 = this.now(), r = step(this.city, this.sim), e = this.pending;
-  e.days++; e.grown += r.grown.length; e.upgraded += r.upgraded.length; e.removed += r.removed.length; e.milestones.push(...r.milestones); e.goals.push(...r.goals.map(goalNote)); e.softEvent ??= r.softEvent; e.monthEnd ||= r.monthEnd;
+  e.days++; e.grown += r.grown.length; e.upgraded += r.upgraded.length; e.removed += r.removed.length; e.milestones.push(...r.milestones); e.goals.push(...r.goals.map(goalNote)); e.softEvent ??= r.softEvent; e.monthEnd ||= r.monthEnd; e.wishes.push(...r.wishes.map(w => ({ ...w })));
   this.stepMs = this.now()-t0; this.dirty = false;
   this.publish(r.analysis);
   return r;

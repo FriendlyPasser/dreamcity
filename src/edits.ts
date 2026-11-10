@@ -10,6 +10,7 @@ import { BLOCK } from './core';
 import { stopSpot, TRANSIT, LINE_COLORS, MAX_LINES, MAX_LINE_STOPS, type BusLine } from './transit';
 import { applyStreetName, type StreetStamp } from './names';
 import { queueLetter, readLetter, isLetterTrigger, type LetterTrigger } from './letters';
+import { acceptWish, declineWish, MAX_WISHES, wishKey, type Wish } from './wishes';
 export type Edit =
  | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
  | { t: 'erase'; id: number } | { t: 'tree'; p: Point } | { t: 'service'; kind: ServiceKind; p: Point }
@@ -24,7 +25,9 @@ export type Edit =
  | { t: 'queueEvent'; id: string }
  // Test hook (like 'day'): jump to a milestone without its reward, e.g. to get expansion claims in a browser test.
  | { t: 'milestone'; level: number }
- | { t: 'queueLetter'; trigger: LetterTrigger } | { t: 'readLetter'; id: string };
+ | { t: 'queueLetter'; trigger: LetterTrigger } | { t: 'readLetter'; id: string }
+ // Resident wishes (#82): take one on, or decline it politely.
+ | { t: 'acceptWish'; id: number } | { t: 'declineWish'; id: number };
 // sound names a cue in audio.ts; msg is the status line.
 export type EditResult = { ok: boolean; msg?: string; sound?: 'road'|'zone'|'demolish'|'plant'|'build'|'error'; n?: number };
 // Undo works on cells, not whole-city snapshots: a record keeps only the roads/zones of the touched cells and the buildings
@@ -39,11 +42,13 @@ export type UndoRecord = {
  after: { roads: number[]; zones: number[]; ids: number[] };
  // Line edits (#57) touch no cells: they keep the whole line list before and after instead.
  lines?: { before: BusLine[]; after: BusLine[]; next: number };
+ // Wish edits (#82) touch no cells either: they keep the wish as it was and the decline hold before the edit.
+ wish?: { w: Wish; next: number; accept: boolean };
 };
 // Expansion is not undoable: the purchase is final (like a milestone).
-export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline']);
+export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'acceptWish', 'declineWish']);
 export const UNDO_DEPTH = 30;
-const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施', stop: '建公交站', line: '规划公交线', unline: '删除公交线' };
+const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施', stop: '建公交站', line: '规划公交线', unline: '删除公交线', acceptWish: '接下心愿', declineWish: '婉拒心愿' };
 function touchedCells(city: City, e: Edit): number[] {
  const n = city.size, out: number[] = [], box = (x0: number, y0: number, x1: number, y1: number) => {
   for (let y = Math.max(0, y0); y <= Math.min(n-1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(n-1, x1); x++) out.push(y*n+x);
@@ -67,7 +72,28 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
  const cells = [...set];
  return { label: UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
   buildings: [...idsOn(city, cells)].map(id => ({ ...city.buildings.get(id)! })),
-  lines: e.t==='line' || e.t==='unline' ? { before: copyLines(sim.lines), next: sim.nextLine } : undefined };
+  lines: e.t==='line' || e.t==='unline' ? { before: copyLines(sim.lines), next: sim.nextLine } : undefined,
+  wish: wishBefore(sim, e) };
+}
+function wishBefore(sim: SimState, e: Edit) {
+ if (e.t!=='acceptWish' && e.t!=='declineWish') return undefined;
+ const w = sim.wishes.find(x => x.id === e.id);
+ return w && { w: { ...w }, next: sim.wishNext, accept: e.t==='acceptWish' };
+}
+// Undo a wish edit only while the wish is as the edit left it (still taken on; or still declined, with room to come back).
+function undoWish(sim: SimState, u: UndoRecord, r: NonNullable<UndoRecord['wish']>): EditResult {
+ const id = r.w.id, now = sim.wishes.find(x => x.id === id), key = wishKey(r.w);
+ if (r.accept) {
+  if (!now || !now.accepted) return fail(`无法撤销${u.label}：这个心愿已经不在了。`);
+  sim.wishes = sim.wishes.map(x => x.id === id ? { ...x, accepted: false } : x);
+ } else {
+  const k = sim.wishDeclined.findIndex(d => d.key === key && d.day <= sim.day);
+  if (now || k < 0 || sim.wishes.length >= MAX_WISHES) return fail(`无法撤销${u.label}：之后又来了新的心愿。`);
+  sim.wishes = [...sim.wishes, { ...r.w }].sort((a, b) => a.id-b.id);
+  sim.wishDeclined = sim.wishDeclined.filter((_, i) => i !== k);
+  sim.wishNext = r.next;
+ }
+ return { ok: true, msg: `已撤销${u.label}。` };
 }
 const copyLines = (l: BusLine[]) => l.map(x => ({ ...x, stops: [...x.stops] }));
 const sameLines = (a: BusLine[], b: BusLine[]) => JSON.stringify(a)===JSON.stringify(b);
@@ -78,9 +104,11 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
  return { label: pre.label, cells: pre.cells, keep, spent: Math.max(0, pre.money - sim.money),
   before: { roads: pre.roads, zones: pre.zones, buildings: pre.buildings.filter(b => !keep.includes(b.id)) },
   after: { roads: pre.cells.map(i => city.roads[i]), zones: pre.cells.map(i => city.zones[i]), ids: [...ids].filter(id => !keep.includes(id)) },
-  lines: pre.lines ? { before: pre.lines.before, after: copyLines(sim.lines), next: pre.lines.next } : undefined };
+  lines: pre.lines ? { before: pre.lines.before, after: copyLines(sim.lines), next: pre.lines.next } : undefined,
+  wish: pre.wish };
 }
 function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
+ if (u.wish) return undoWish(sim, u, u.wish);
  if (u.lines) {
   if (!sameLines(sim.lines, u.lines.after)) return fail(`无法撤销${u.label}：公交线路之后又改过了。`);
   sim.lines = copyLines(u.lines.before); sim.nextLine = u.lines.next;
@@ -243,7 +271,9 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
    return r.ok ? { ok: true, msg: r.msg } : fail(r.msg);
   }
   case 'readLetter': return readLetter(sim, e.id) ? { ok: true } : fail('找不到这封信。');
+  case 'acceptWish': { const m = acceptWish(sim, e.id); return m ? fail(m) : { ok: true, msg: '接下了这个心愿。做到的时候，会收到一封信。', sound: 'build' }; }
+  case 'declineWish': { const m = declineWish(sim, e.id); return m ? fail(m) : { ok: true, msg: '婉拒了这个心愿。过一阵子，会有新的。' }; }
  }
 }
 // Edits that change the analysis (map, taxes, budget), as opposed to bookkeeping.
-export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='queueEvent' && e.t!=='queueLetter' && e.t!=='readLetter';
+export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='queueEvent' && e.t!=='queueLetter' && e.t!=='readLetter' && e.t!=='acceptWish' && e.t!=='declineWish';
