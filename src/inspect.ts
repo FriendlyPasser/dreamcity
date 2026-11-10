@@ -284,6 +284,8 @@ export function formatBuildingCard(r: BuildingReport): string {
  // #81: a sentence from whoever lives or works here, about the card's first reason (or a good day); the numbers follow.
  const voice = r.decor ?? voiceLine(r);
  if (voice) lines.push(`<p class="voice">${voice}</p>`);
+ // A decoration (#78) serves nobody: its card is its line and the land value where it stands.
+ if (r.kind==='decor') { lines.push(`<div class="stat"><span>地价</span><b>${pct(r.landValue)}</b></div>`); return lines.join(''); }
  if (r.zone > 0) {
   lines.push(`<div class="stat"><span>入住率</span><b>${pct(r.occ)}</b></div>`);
   lines.push(`<div class="stat"><span>${r.residents && r.jobs ? '居民 / 岗位' : r.residents ? '居民' : '岗位'}</span><b>${r.residents && r.jobs ? `${r.residents} / ${r.jobs}` : r.residents || r.jobs}</b></div>`);

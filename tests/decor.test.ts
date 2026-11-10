@@ -104,6 +104,7 @@ test('the 树木 tool lists the tree first, then the three decorations; the card
  assert.equal(r.label, '小广场'); assert.equal(r.decor, DECORS[1].line);
  const html = formatBuildingCard(r);
  assert.match(html, /小广场<small>地景<\/small>/); assert.ok(html.includes(DECORS[1].line));
+ assert.match(html, /地价/); assert.ok(!html.includes('服务覆盖'), 'no service meters on a decoration');
 });
 
 test('the demo district and its golden days are untouched: no decorations, same map size', () => {
