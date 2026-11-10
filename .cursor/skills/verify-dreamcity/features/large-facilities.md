@@ -1,11 +1,11 @@
 # Large facilities
 
-The **公共** tool has a 标准 / 大型 switch above the facility tiles. 大型 swaps the six 2×2 facilities for their 3×3 versions: **中学** and **综合医院** (unlocked at 城区 / 1000 residents), **公安分局** and **消防总站** (梦城 / 2000), **城市公园** (河港 / 3000) and **大型水电站** (新城 / 5000). The landmarks stay visible under both. Each large one counts toward the same service as its small kind: it reaches further along the roads, holds more people (中学 / 综合医院 2400, 分局 / 总站 4500; the plant supplies 6500) and costs less upkeep per resident, but costs about three small ones up front. They need a free 3×3 lot with a street along one side, have no one-per-city limit, are undoable, and are saved with the city (save version 16).
+From 城区 on, the **公共** tool has a 标准 / 大型 switch above the facility tiles (hidden before any large facility is unlocked, so the early panel is unchanged). 大型 swaps the six 2×2 facilities for their 3×3 versions: **中学** and **综合医院** (unlocked at 城区 / 1000 residents), **公安分局** and **消防总站** (梦城 / 2000), **城市公园** (河港 / 3000) and **大型水电站** (新城 / 5000). The landmarks stay visible under both. Each large one counts toward the same service as its small kind: it reaches further along the roads, holds more people (中学 / 综合医院 2400, 分局 / 总站 4500; the plant supplies 6500) and costs less upkeep per resident, but costs about three small ones up front. They need a free 3×3 lot with a street along one side, have no one-per-city limit, are undoable, and are saved with the city (save version 16).
 
 ## Sub-features
 
 - `facility-switch` presses `[data-size="large"]`: `[data-service="highschool|hospital|policehq|firehq|citypark|powerplant"]` show and the small six hide (`hidden`); `[data-size="small"]` swaps back. With a facility selected, the switch selects the same service's other size.
-- `facility-locked` shows a locked large button disabled with `居民 1000 解锁` (etc.).
+- `facility-locked` shows `.svc-size` hidden before 城区; after it, a still-locked large button is disabled with `居民 2000 解锁` (etc.).
 - `facility-place` with 中学 selected: `#tool-hint` reads `… · 3×3 · 覆盖沿道路 26 格 · 容量 2400 人 · ¥6,500 · 月维护 ¥260`; hovering a lot shows the 3×3 outline and `#cost-tag` `中学 · ¥6,500 · 月 ¥260`, plus the coverage preview of the 小学 layer; click builds it: money drops by 6,500, `#toast` `中学建好了。…月维护 ¥260。`
 - `facility-undo` with Ctrl+Z: `已撤销建设施，退回 ¥6,500。`
 - `facility-card` with the browse tool on any of its tiles: `中学 大型公共设施 · 3×3`, its line, `覆盖 沿道路 26 格`, `本座容量 2400 人`, `片区服务 / 容量 N / M 人`, 地价. A small facility's card now reads `公共设施` with the same rows (小学: 800 人). A plant shows 供给 and 全城用量 / 供给.

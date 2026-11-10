@@ -14,15 +14,17 @@ test('大型设施：「大型」切换显示六种 3×3 设施，未解锁时�
   await game.tool('service');
   const hs = page.locator('[data-service="highschool"]'), school = page.locator('[data-service="school"]');
   await expect(hs).toBeHidden(); await expect(school).toBeVisible();
+  // Before 城区 nothing large is unlocked: no switch, the panel is as before.
+  await expect(page.locator('.svc-size')).toBeHidden();
+  await game.dc(d => d.setMilestone(4));
+  await expect(page.locator('.svc-size')).toBeVisible();
   await page.click('[data-size="large"]');
   await expect(page.locator('[data-size="large"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(hs).toBeVisible(); await expect(school).toBeHidden();
   await expect(page.locator('[data-service="lighthouse"]')).toBeVisible();
-  await expect(hs).toBeDisabled(); await expect(hs).toContainText('居民 1000 解锁');
+  await expect(page.locator('[data-service="policehq"]')).toContainText('居民 2000 解锁');
   await expect(page.locator('[data-service="powerplant"]')).toContainText('居民 5000 解锁');
   await expectClickable(page, ['[data-service]:not([hidden])', '[data-size]', '[data-tool]'], 'large facility options');
-
-  await game.dc(d => d.setMilestone(4));
   await expect(hs).toBeEnabled(); await expect(hs).toContainText('¥6,500 · 月 ¥260');
   await expect(page.locator('[data-service="policehq"]')).toBeDisabled();
   await hs.click();

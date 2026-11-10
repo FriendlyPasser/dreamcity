@@ -5,7 +5,7 @@ import { ArtCache, artKey, heightOf, INK, mix } from './art';
 import { newState, openDemo, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, effectiveCoverage, roadDistance, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, LANDMARKS, landmarkIn } from './landmarks';
-import { serviceOf, isLarge, largeOf } from './large';
+import { serviceOf, isLarge, largeOf, LARGE_KINDS } from './large';
 import type { AckOutcome, EditAck, UndoEntry } from './confirm';
 import { clearCutsOutside, stopCostTag, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, facilityHint, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
 import { streetsOf, streetAt, NAME_ZOOM } from './names';
@@ -305,6 +305,8 @@ function refreshUnlocks(){refreshExpand();
   // Landmarks (#78): no upkeep, one per city.
   const built=isLandmark(k)&&!!landmarkIn(city,k);b.classList.toggle('built',built);
   b.querySelector('span')!.textContent=!open?`居民 ${MILESTONES[unlockLevel(k)].pop} 解锁`:built?'已建成 · 每城一座':`¥${info.cost.toLocaleString('zh-CN')}${info.upkeep?` · 月 ¥${info.upkeep}`:' · 3×3'}`;});
+ // #78: the 标准 / 大型 switch appears once a large facility is unlocked (城区); before that the panel stays as it was.
+ const big=LARGE_KINDS.some(k=>isUnlocked(sim.milestone,k));($('.svc-size') as HTMLElement).hidden=!big;if(!big&&serviceSize==='large')selectSize('small');
  const bus=isUnlocked(sim.milestone,'bus');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus));
  if(tool==='transit')selectTransitMode(transitMode);
 }

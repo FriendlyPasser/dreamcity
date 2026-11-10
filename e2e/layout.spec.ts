@@ -48,8 +48,9 @@ test('工具选项：住宅密度与公共设施选项完整可见，工具仍�
   await game.tool('service');
   await expect(page.locator('#densities')).toBeHidden();
   await expect(page.locator('#services')).toBeVisible();
-  await expectClickable(page, ['[data-service]:not([hidden])', '[data-size]', '[data-tool]'], 'service options');
-  // #78: the 大型 switch swaps in the six 3×3 facilities; the panel keeps its size.
+  await expectClickable(page, ['[data-service]:not([hidden])', '[data-tool]'], 'service options');
+  // #78: from 城区 the 大型 switch swaps in the six 3×3 facilities.
+  await game.dc(d => d.setMilestone(4));
   await page.click('[data-size="large"]');
   await expectClickable(page, ['[data-service]:not([hidden])', '[data-size]', '[data-tool]'], 'large service options');
 });
