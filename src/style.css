@@ -471,3 +471,6 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 .photo-row input{width:min(300px,calc(100vw - 60px));padding:7px 10px;border-radius:var(--r-sm);border:1.5px solid var(--outline-soft);background:var(--raised);font:inherit;color:var(--ink)}
 .photo-acts{margin-left:auto;gap:8px}.photo-acts .btn{padding:7px 14px}
 .photo-panel[hidden],.photo-frame[hidden]{display:none}
+/* Landmarks (#78) in the 公共 picker: a warm edge; a built one reads as done. */
+.services .tile.landmark{border-color:var(--warm-strong,#d9a35b)}
+.services .tile.landmark.built span{color:var(--ink-soft,#8a8076)}

@@ -1,3 +1,4 @@
+import { isLandmark } from './landmarks';
 import { Graphics, Rectangle, type Application, type Texture } from 'pixi.js';
 import { iso, palette, seeded, isService, type Building, type Point, type ServiceKind } from './core';
 import type { Season } from './seasons';
@@ -82,6 +83,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  const c=soften(hex(palette[b.color])),rand=seeded(b.color*131+b.variant*17+b.floors*7+b.w*3+b.d+(b.kind==='shop'?999:0));
  if(b.kind==='tree')return drawTree(g,b.color,b.variant,season);
  if(b.kind==='decor')return drawDecor(g,b.variant,season);
+ if(isLandmark(b.kind))return drawLandmark(g,b.kind,season);
  if(b.kind==='park')return drawPark(g,b.w,b.d,season);
  if(b.kind==='farm')return drawFarm(g,b.w,b.d,b.color,b.variant,season,rand);
  if(b.kind==='stop')return drawStop(g,season);
@@ -470,10 +472,76 @@ function drawDecor(g:Graphics,variant:number,season:Season){
  g.circle(c.x,c.y-28,2.6).fill(0xe6f1fb);
  return g;
 }
+// Landmarks (#78), 3×3: a red-and-white lighthouse with a keeper's cottage, a white gallery with a colonnade and a sculpture,
+// and a TV tower with an observation deck. Snow sits on their tops in winter; their lamps, windows and beacon glow at night.
+const SNOW=0xfdfcf8;
+function snowTop(g:Graphics,x:number,y:number,w:number,d:number,z:number){polygon(g,[iso(x+.04,y+.04,z),iso(x+w-.04,y+.04,z),iso(x+w-.04,y+d-.04,z),iso(x+.04,y+d-.04,z)],SNOW,false,.95);}
+function plaza(g:Graphics,season:Season,lawn:boolean){
+ polygon(g,[iso(.06,.06),iso(2.94,.06),iso(2.94,2.94),iso(.06,2.94)],PAVING,1.6);
+ if(lawn){polygon(g,[iso(.14,2.3),iso(1.1,2.3),iso(1.1,2.86),iso(.14,2.86)],season==='winter'?0xeef1f7:0xa6dcae,1);polygon(g,[iso(1.9,2.3),iso(2.86,2.3),iso(2.86,2.86),iso(1.9,2.86)],season==='winter'?0xeef1f7:0xa6dcae,1);}
+ for(const t of [1,2]){let a=iso(t,.1),e=iso(t,2.9);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:STONE,width:1});a=iso(.1,t);e=iso(2.9,t);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:STONE,width:1});}
+}
+function drawLandmark(g:Graphics,kind:'lighthouse'|'gallery'|'tvtower',season:Season){
+ const winter=season==='winter';
+ g.ellipse(iso(1.5,1.5).x+28,iso(1.5,1.5).y+10,92,30).fill({color:SHADOW,alpha:.12});
+ if(kind==='lighthouse'){
+  plaza(g,season,false);
+  // Keeper's cottage at the front-left, then the tower behind it to the right.
+  block(g,.3,1.75,.95,.95,0,22,0xf3e6d3);
+  polygon(g,[iso(.24,1.7,22),iso(1.31,1.7,22),iso(1.31,2.76,22),iso(.24,2.76,22)],0x6f8fb0,1.4);if(winter)snowTop(g,.24,1.7,1.07,1.06,22);
+  const door=wallQuad('L',.3,2.7,.36,.58,0,13);polygon(g,door,0x8c5d43,1);
+  const win=wallQuad('L',.3,2.7,.7,.86,7,15);polygon(g,win,0xcfe3f2,1);light(win);
+  const cx=1.85,cy=1.15;
+  for(let k=0;k<6;k++){const sz=.98-k*.07;block(g,cx-sz/2,cy-sz/2,sz,sz,k*16,16,k%2?0xfdf6ec:0xdf8a86);}
+  // Gallery deck, lantern room and cap.
+  block(g,cx-.42,cy-.42,.84,.84,96,4,0x5b6470,1.2);
+  const lw=.46;block(g,cx-lw/2,cy-lw/2,lw,lw,100,14,0xfff1c4,1.2);
+  {const a=iso(cx-lw/2,cy+lw/2,100),e=iso(cx+lw/2,cy+lw/2,114);light([iso(cx-lw/2,cy+lw/2,100),iso(cx+lw/2,cy+lw/2,100),iso(cx+lw/2,cy+lw/2,114),iso(cx-lw/2,cy+lw/2,114)]);void a;void e;}
+  const top=iso(cx,cy,114);g.poly([top.x-18,top.y+1,top.x,top.y-14,top.x+18,top.y+1,top.x,top.y+8]).fill(winter?SNOW:0xd9806f).stroke({color:INK,width:1.4});
+  // The beam: two soft fans from the lantern, drawn only at night.
+  if(glow){const c=iso(cx,cy,107);glow.poly([c.x,c.y,c.x-120,c.y-26,c.x-120,c.y+8]).fill({color:0xfff4cf,alpha:.28});glow.poly([c.x,c.y,c.x+96,c.y+18,c.x+96,c.y-12]).fill({color:0xfff4cf,alpha:.18});glow.circle(c.x,c.y,12).fill({color:LIT,alpha:.6});}
+  return g;
+ }
+ if(kind==='gallery'){
+  plaza(g,season,true);
+  const x0=.3,y0=.3,w=2.4,d=1.8,h=34,xr=x0+w,yl=y0+d;
+  block(g,x0,y0,w,d,0,h,0xf3efe6);
+  // A long skylight on the roof, and a flat cornice.
+  polygon(g,[iso(x0+.5,y0+.6,h),iso(xr-.5,y0+.6,h),iso(xr-.5,y0+1.1,h),iso(x0+.5,y0+1.1,h)],winter?SNOW:0xb9d4ec,1.2);
+  if(winter){snowTop(g,x0,y0,.5,d,h);snowTop(g,xr-.5,y0,.5,d,h);}
+  // Front (+y) wall: tall windows between columns; the side (+x) wall: two slit windows.
+  for(let k=0;k<5;k++){const u=.18+k*.46;const q=wallQuad('L',x0,yl,u,u+.26,6,28);polygon(g,q,0xcfe3f2,1);light(q);}
+  for(let k=0;k<6;k++){const u=.06+k*.46,a=iso(x0+u,yl+.12,0),e=iso(x0+u,yl+.12,h);g.roundRect(a.x-2.2,e.y,4.4,a.y-e.y,1.5).fill(0xfdfaf2).stroke({color:INK,width:1});}
+  polygon(g,[iso(x0-.04,yl+.18,h),iso(xr+.04,yl+.18,h),iso(xr+.04,yl+.18,h-5),iso(x0-.04,yl+.18,h-5)],0xe9e2d6,1.2);
+  for(const u of [.5,1.2]){const q=wallQuad('R',xr,y0,u,u+.12,8,26);polygon(g,q,0xcfe3f2,1);light(q);}
+  // Banners on the corner and a sculpture on the plaza.
+  for(const [u,c] of [[.12,0xdf8a86],[.36,0x8496c4]] as [number,number][]){polygon(g,wallQuad('R',xr+.02,y0,u+.6,u+.78,12,30),c,1);}
+  const sc=iso(1.5,2.6);g.roundRect(sc.x-6,sc.y-8,12,8,2).fill(STONE).stroke({color:INK,width:1});
+  g.ellipse(sc.x,sc.y-16,5,9).fill(0xd9a35b).stroke({color:INK,width:1.2});g.circle(sc.x+3,sc.y-26,4).fill(0xd9a35b).stroke({color:INK,width:1.2});
+  if(winter)g.ellipse(sc.x+3,sc.y-29,3.5,1.6).fill(SNOW);
+  lamp(g,.2,2.5);lamp(g,2.8,2.5);
+  return g;
+ }
+ // TV tower.
+ plaza(g,season,true);
+ block(g,.7,.7,1.6,1.6,0,14,0xe9e2d6);if(winter)snowTop(g,.7,.7,1.6,1.6,14);
+ const cx=1.5,cy=1.5,sw=.36;
+ block(g,cx-sw/2,cy-sw/2,sw,sw,14,150,0xf3f1ee,1.3);
+ for(const z of [60,95,130])block(g,cx-sw/2-.01,cy-sw/2-.01,sw+.02,sw+.02,z,8,0xdf8a86,1);
+ // Observation deck: a wide band with lit windows, a roof disc.
+ const dw=1.05;block(g,cx-dw/2,cy-dw/2,dw,dw,150,16,0x8496c4,1.4);
+ for(let k=0;k<3;k++){const u=.08+k*.33;let q=wallQuad('L',cx-dw/2,cy+dw/2,u,u+.24,154,163);polygon(g,q,0xcfe3f2,.8);light(q);q=wallQuad('R',cx+dw/2,cy-dw/2,u,u+.24,154,163);polygon(g,q,0xcfe3f2,.8);light(q);}
+ block(g,cx-dw/2-.05,cy-dw/2-.05,dw+.1,dw+.1,166,4,0xf3f1ee,1.2);if(winter)snowTop(g,cx-dw/2-.05,cy-dw/2-.05,dw+.1,dw+.1,170);
+ block(g,cx-.12,cy-.12,.24,.24,170,26,0xf3f1ee,1);
+ const a=iso(cx,cy,196),e=iso(cx,cy,232);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0x5b6470,width:2});
+ g.circle(e.x,e.y,2.6).fill(RED).stroke({color:INK,width:.8});glow?.circle(e.x,e.y,8).fill({color:RED,alpha:.75});
+ lamp(g,.3,2.6);lamp(g,2.7,2.6);
+ return g;
+}
 type Tex={texture:Texture;x:number;y:number};
 // Season only changes trees and parks, so other buildings share one texture all year.
 // A shop's kind stands in for its colour (the kind sets the wall colour), so kinds add looks without multiplying keys by colours.
-export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);return [b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||b.kind==='park'||b.kind==='farm'||b.kind==='stop'?season:'',facade&&b.floors>=3?'F':''].join('/');};
+export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);return [b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='farm'||b.kind==='stop'?season:'',facade&&b.floors>=3?'F':''].join('/');};
 // Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.
 export class ArtCache {
  private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null}>();
