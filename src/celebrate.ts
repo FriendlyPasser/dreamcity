@@ -94,7 +94,7 @@ export class Celebration {
    for (let n = pour; n > 0 && this.paper.length < MAX_CONFETTI; n--) {
     if (n < 1 && this.rand() > n) break;
     r.confettiLeft--;
-    this.paper.push({ x: this.rand()*screen.w, y: -10-this.rand()*60, vy: 55+this.rand()*55, phase: this.rand()*6, spin: 3+this.rand()*5, w: 4+this.rand()*4, color: PAPER[(this.rand()*PAPER.length)|0] });
+    this.paper.push({ x: this.rand()*screen.w, y: -10-this.rand()*60, vy: 140+this.rand()*80, phase: this.rand()*6, spin: 3+this.rand()*5, w: 4+this.rand()*4, color: PAPER[(this.rand()*PAPER.length)|0] });
    }
    if (r.t >= p.len) { this.run = null; out.done = true; if (r.to) out.camera = { ...r.from }; }
   }
