@@ -72,7 +72,7 @@ export function saveText(r: SaveReport, date: (day: number) => string): string |
 const pad = (n: number) => String(n).padStart(2, '0');
 export const clock = (at: number) => { const t = new Date(at); return `${t.getMonth()+1} 月 ${t.getDate()} 日 ${pad(t.getHours())}:${pad(t.getMinutes())}`; };
 // One line per city in the city list.
-export const cityLine = (m: CityMeta, date: (day: number) => string) => `${date(m.day)} · ${m.pop.toLocaleString('zh-CN')} 人 · 存于 ${clock(m.savedAt)}`;
+export const cityLine = (m: CityMeta, date: (day: number) => string) => `${m.free ? '自由建造 · ' : ''}${date(m.day)} · ${m.pop.toLocaleString('zh-CN')} 人 · 存于 ${clock(m.savedAt)}`;
 export type Ask = (title: string, body: string, choices: [string, string, boolean?][]) => Promise<string>;
 // Save the current city, then let another replace it. Only a committed write counts: if it fails the current city stays, and
 // the player can retry (the default), cancel, or — asked a second time, spelled out — switch without saving. Resolves true

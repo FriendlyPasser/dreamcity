@@ -59,6 +59,9 @@ export type SimState = {
  // City events (#82): their own random stream, where the pending event happens (-1: nowhere in particular), events that come
  // only once and already came, the last event (not asked twice in a row), and the marks chosen events left on the map.
  eventRng: number; eventAt: number; eventOnce: string[]; eventLast: string; traces: Trace[];
+ // Free build (#84): 1 when money is no limit, everything is unlocked and the whole map is open. A city only ever turns free,
+ // never back (there is no edit that clears it). 0: the usual city.
+ free: number;
 };
 export const WISH_SALT = 0x2545f491, EVENT_SALT = 0x5bd1e995;
 // A month-end record. jobs is job supply (census); employed / jobless / stranded come from the same commute analysis as the
@@ -72,6 +75,10 @@ export type MonthPoint = {
 export const HISTORY_MONTHS = 12;
 // DAY_MS: real milliseconds per simulated day at each speed (pause, 1×, 2×, 3×).
 export const DAY_MS = [Infinity, 500, 250, 120];
+// A free-build city's money (#84): kept at this after every edit and every day, so every price check passes on its own and
+// the HUD reads 不限. Large enough that no single edit can spend it.
+export const FREE_MONEY = 1_000_000_000;
+export const pinFree = (s: Pick<SimState, 'free' | 'money'>) => { if (s.free) s.money = FREE_MONEY; };
 export const ROAD_COST = 20, TREE_COST = 30, START_MONEY = 20000, ROAD_REACH = 3, BASE_TAX = 9;
 export const MAX_FLOORS: Record<Zone, number> = { 0: 0, 1: 5, 2: 3, 3: 2, 4: 2, 5: 10, 6: 4, 7: 3, 8: 1 };
 export const SERVICES: Record<ServiceKind, { label: string; cost: number; upkeep: number; radius: number; desc: string }> = {
@@ -99,7 +106,7 @@ export const newState = (seed = 1): SimState => ({
  food: noFood(), trade: { imports: 0, exports: 0 }, lines: [], nextLine: 1, riders: 0, streets: [],
  letters: [], mailSeen: [], mailBorn: 1,
  wishes: [], wishSeq: 1, wishRng: (seed^WISH_SALT)|0, wishNext: 0, wishDeclined: [], wishOnce: [],
- festLast: [0, 0, 0, 0], festGain: 0, eventRng: (seed^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [],
+ festLast: [0, 0, 0, 0], festGain: 0, eventRng: (seed^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [], free: 0,
 });
 // Older saves predate taxes, budget and the ledger (M2) and milestones (M4); they keep the milestones their population already earned.
 // A state without history starts recording on its current day (see MonthPoint).
@@ -455,7 +462,7 @@ export function step(city: City, s: SimState): StepResult {
     if (!lotFits(city, a, z, x, y, w, d)) continue;
     const garden = w*d===1 && (z===1 || z===2 || z===4) && rand(s) < .3;
     // Low density starts as a one-storey cottage, high density at two or three floors, mixed-use with one floor of homes over the shops.
-    const floors = z===1 ? 1+Math.floor(rand(s)*2) : z===5 ? Math.min(2+Math.floor(rand(s)*2), floorCap(s.milestone)) : z===6 ? 2 : z===7 ? 1+Math.floor(rand(s)*2) : 1;
+    const floors = z===1 ? 1+Math.floor(rand(s)*2) : z===5 ? Math.min(2+Math.floor(rand(s)*2), floorCap(s.milestone, s.free)) : z===6 ? 2 : z===7 ? 1+Math.floor(rand(s)*2) : 1;
     const b = garden ? city.place('tree', x, y, rand(s) < .4 ? 1 : 3, Math.floor(rand(s)*3))
      : city.place(GROW_KIND[z], x, y, Math.floor(rand(s)*5), Math.floor(rand(s)*3), { w, d, floors });
     // New homes start empty and fill with newcomers from outside; shops and workshops open half staffed by residents.
@@ -498,7 +505,7 @@ export function step(city: City, s: SimState): StepResult {
  const alive = list.filter(b => city.buildings.has(b.id));
  for (let k = 0; k < Math.min(2, alive.length); k++) {
   const b = alive[Math.floor(rand(s)*alive.length)], z = ZONE_OF[b.kind], dem = demandOf(s.demand, z), v = a.landValue[b.y*n+b.x];
-  if (dem > .1 && occ(b) > .7 && b.floors < Math.min(maxFloors(b), floorCap(s.milestone)) && v > .38+b.floors*(z===5 ? .04 : .08) && rand(s) < .2) {
+  if (dem > .1 && occ(b) > .7 && b.floors < Math.min(maxFloors(b), floorCap(s.milestone, s.free)) && v > .38+b.floors*(z===5 ? .04 : .08) && rand(s) < .2) {
    b.floors++; if (z===1 && b.floors>=4 && b.w*b.d>=2) b.kind = 'tower'; res.upgraded.push(b);
   }
  }
@@ -529,7 +536,7 @@ export function step(city: City, s: SimState): StepResult {
   };
   s.trade = { imports: 0, exports: 0 };
   s.lastIncome = s.ledger.tax+s.ledger.exports+s.ledger.fares; s.lastUpkeep = s.ledger.roads+s.ledger.services+s.ledger.trees+s.ledger.imports+s.ledger.transit;
-  s.money += s.lastIncome-s.lastUpkeep;
+  s.money += s.lastIncome-s.lastUpkeep; pinFree(s);
   const e = a.traffic.employment;
   s.history = [...s.history, {
    day: s.day, pop: s.pop, jobs: s.jobs, employed: s.employed, jobless: s.jobless, stranded: e.noRoute+e.noRoad,
@@ -547,6 +554,7 @@ export function step(city: City, s: SimState): StepResult {
  if (s.traces.length) s.traces = liveTraces(s);
  // Wishes (#82): their own rng stream; the only effect on the city is the reward of a fulfilled accepted wish.
  res.wishes = stepWishes(city, s, a);
+ pinFree(s); // goals and wishes may have paid out
  return res;
 }
 export { dateLabel } from './seasons';

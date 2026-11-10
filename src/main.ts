@@ -35,7 +35,7 @@ import { Festive } from './festive';
 import { FESTIVALS, FESTIVAL_DAYS, festivalChip, festivalOn, festivalSummary, liveliness, nextFestival } from './festivals';
 import { PanKeys, isModifier, isTypingTarget } from './keys';
 import { Sound } from './audio';
-import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts, isUnlocked, levelFor, unlockLevel, type Milestone } from './progress';
+import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts, canUse, levelFor, unlockLevel, type Milestone } from './progress';
 import { GOALS, normalizeCityName, DEFAULT_CITY_NAME } from './goals';
 import { SOFT_EVENTS, softById } from './events';
 import './style.css';
@@ -311,13 +311,13 @@ function guideStep(){
 }
 
 function refreshUnlocks(){refreshExpand();
- document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const k=b.dataset.service as Facility,open=isUnlocked(sim.milestone,k),info=facilityInfo(k);b.disabled=!open;b.classList.toggle('locked',!open);
+ document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const k=b.dataset.service as Facility,open=canUse(sim,k),info=facilityInfo(k);b.disabled=!open;b.classList.toggle('locked',!open);
   // Landmarks (#78): no upkeep, one per city.
   const built=isLandmark(k)&&!!landmarkIn(city,k);b.classList.toggle('built',built);
   b.querySelector('span')!.textContent=!open?`居民 ${MILESTONES[unlockLevel(k)].pop} 解锁`:built?'已建成 · 每城一座':`¥${info.cost.toLocaleString('zh-CN')}${info.upkeep?` · 月 ¥${info.upkeep}`:' · 3×3'}`;});
  // #78: the 标准 / 大型 switch appears once a large facility is unlocked (城区); before that the panel stays as it was.
- const big=LARGE_KINDS.some(k=>isUnlocked(sim.milestone,k));($('.svc-size') as HTMLElement).hidden=!big;if(!big&&serviceSize==='large')selectSize('small');
- const bus=isUnlocked(sim.milestone,'bus');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus));
+ const big=LARGE_KINDS.some(k=>canUse(sim,k));($('.svc-size') as HTMLElement).hidden=!big;if(!big&&serviceSize==='large')selectSize('small');
+ const bus=canUse(sim,'bus');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus));
  if(tool==='transit')selectTransitMode(transitMode);
 }
 let bannerTimer=0;
@@ -725,7 +725,7 @@ function selectRoadLevel(l:RoadLevel){roadLevel=l;document.querySelectorAll<HTML
 document.querySelectorAll<HTMLButtonElement>('[data-road-level]').forEach(b=>b.onclick=()=>{sound.click();selectRoadLevel(Number(b.dataset.roadLevel) as RoadLevel);if(tool!=='road')selectTool('road');});
 // 公交 (#57). 建站: click a roadside tile. 线路: click stops in order (again to take one out), then 开通 / 保存.
 function selectTransitMode(m:TransitMode){transitMode=m;if(m!=='line'){draft=null;draftP=null;}document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>{const on=b.dataset.transit===m;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
- const open=isUnlocked(sim.milestone,'bus');$('#tool-hint').textContent=!open?`公交在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人（小镇）时解锁`:m==='stop'?'点击路边的一格空地建公交站 · 住在站点 4 格路程内的居民可以步行去坐车':'依次点击公交站连成线路，再点一次可去掉；选好后点「开通」';renderLines();paintHover();}
+ const open=canUse(sim,'bus');$('#tool-hint').textContent=!open?`公交在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人（小镇）时解锁`:m==='stop'?'点击路边的一格空地建公交站 · 住在站点 4 格路程内的居民可以步行去坐车':'依次点击公交站连成线路，再点一次可去掉；选好后点「开通」';renderLines();paintHover();}
 function setDraft(d:Draft|null){draft=d;draftP=d&&d.stops.length>=2?draftPlan(city,d,sim.lines,sim.nextLine,sim.budget):null;renderLines();paintHover();}
 let linesHtml='';
 function renderLines(){const html=lineListHtml(sim.lines,analysis?.transit.plan??null,analysis?.transit.riders??null);if(html!==linesHtml){linesHtml=html;$('#line-list').innerHTML=html;}

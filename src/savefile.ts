@@ -31,6 +31,7 @@
 //     and older saves have none, so the step only relabels (as for 14).
 // 16  Large facilities (#78): 3×3 'highschool' / 'hospital' / 'policehq' / 'firehq' / 'citypark' / 'powerplant' buildings.
 //     The shape is unchanged and older saves have none, so the step only relabels (as for 14).
+// 17  Free build (#84): sim.free (0 or 1). Every older save is a usual city (0): same money, unlocks and days as before.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
@@ -45,7 +46,7 @@ import { MILESTONES } from './progress';
 import { MAX_LINES, MAX_LINE_STOPS } from './transit';
 import { connectToEdge } from './traffic';
 import { checkAlbum, type AlbumPhoto } from './album';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 16;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 17;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -106,6 +107,8 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  14: raw => ({ ...raw, version: 15 }),
  // Large facilities (#78). Older saves have none: nothing to fill.
  15: raw => ({ ...raw, version: 16 }),
+ // Free build (#84). Older saves are usual cities.
+ 16: raw => ({ ...raw, version: 17, sim: isObj(raw.sim) ? { ...raw.sim, free: 0 } : raw.sim }),
 };
 export function migrate(raw: unknown): Raw {
  let v = versionOf(raw), cur = raw as Raw;
@@ -274,6 +277,7 @@ function checkSim(raw: unknown): SimState {
   if (!isObj(t) || !traces.has(t.kind as string) || !int(t.at, 0, 2**31-1) || !int(t.until, 0, 1e9)) bad('traces');
   return { kind: t.kind, at: t.at, until: t.until };
  });
+ if (s.free !== 0 && s.free !== 1) bad('free');
  return s;
 }
 // Migrate and check a raw save. Throws SaveContentError ('version' for a newer game, 'corrupt' otherwise); never returns

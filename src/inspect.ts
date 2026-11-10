@@ -4,7 +4,7 @@ import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, 
 import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, buildingEntry, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
-import { isUnlocked, MILESTONES, unlockLevel } from './progress';
+import { canUse, MILESTONES, unlockLevel } from './progress';
 import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, type Facility } from './edits';
 import { isLandmark, LANDMARKS, type LandmarkKind } from './landmarks';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
@@ -88,7 +88,7 @@ export function eraseCostTag(city: City, a: Point, b: Point, building?: Building
 
 export function serviceCostTag(city: City, sim: SimState, kind: Facility, p: Point): CostTag {
  const s = serviceSpot(city, sim, kind, p), info = facilityInfo(kind);
- if (!isUnlocked(sim.milestone, kind)) return { text: `${info.label} · 居民 ${MILESTONES[unlockLevel(kind)].pop} 人解锁`, bad: true };
+ if (!canUse(sim, kind)) return { text: `${info.label} · 居民 ${MILESTONES[unlockLevel(kind)].pop} 人解锁`, bad: true };
  if (s.taken) return { text: `${info.label} · 每城一座，已建成`, bad: true };
  const land = landReason(city, p, s.w, s.d); if (land) return { text: `${info.label} · ${land.split('：')[0].replace(/。$/, '')}`, bad: true };
  if (!s.free) return { text: `${info.label} · 需要 ${s.w}×${s.d} 空地`, bad: true };
@@ -112,7 +112,7 @@ export function treeCostTag(city: City, money: number, p: Point, decor?: number)
 }
 
 export function stopCostTag(city: City, sim: SimState, p: Point): CostTag {
- if (!isUnlocked(sim.milestone, 'bus')) return { text: `公交站 · 居民 ${MILESTONES[unlockLevel('bus')].pop} 人解锁`, bad: true };
+ if (!canUse(sim, 'bus')) return { text: `公交站 · 居民 ${MILESTONES[unlockLevel('bus')].pop} 人解锁`, bad: true };
  const s = stopSpot(city, p), land = landReason(city, p);
  if (land) return { text: `公交站 · ${land.split('：')[0].replace(/。$/, '')}`, bad: true };
  if (!s.free) return { text: '公交站 · 需要一格空地', bad: true };
@@ -196,7 +196,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
     // Only the catchment this home lies in (PR #38 review): an overload across town is not this home's problem.
     const l = analysis.serviceLoad[k], g = l && l.share < 1 ? loadAt(l, analysis.coverage[k], n, idx) : undefined;
     // Once the large kind is unlocked, the fix may also be one big facility instead of more small ones (#78).
-    const big = isUnlocked(sim.milestone, largeOf(k)) ? `，或换成一座${LARGE[largeOf(k)].label}` : '';
+    const big = canUse(sim, largeOf(k)) ? `，或换成一座${LARGE[largeOf(k)].label}` : '';
     if (g && g.share < 1) say('overload', `${SERVICES[k].label}超负荷：覆盖约 ${g.residents} 人，容量 ${g.capacity} 人，服务被摊薄，再建一座${SERVICES[k].label}${big}`);
    }
    if (coverage.park < .15) say('park', '附近缺少公园');
