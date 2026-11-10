@@ -227,6 +227,19 @@ export const SAYS: Record<Why, Lines> = {
  },
 };
 
+// A mixed-use home on a good day talks about the shop downstairs (#81), by its kind.
+export const DOWNSTAIRS: Record<string, string> = {
+ 面包房: '楼下是面包房。早上醒来，先闻到的是黄油的味道。',
+ 食堂: '楼下是食堂。中午的时候，楼道里飘着味噌汤的香气。',
+ 拉面店: '楼下是拉面店。夜里回家，暖帘后面的灯总还亮着。',
+ 书店: '楼下是书店。下雨天，会先下楼翻一会儿书再回家。',
+ 花店: '楼下是花店。窗台上的花，都是从楼下买来的。',
+ 喫茶店: '楼下是喫茶店。午后的咖啡香，会一直飘到阳台上。',
+ 杂货铺: '楼下是杂货铺。缺了什么，穿着拖鞋下楼就能买到。',
+ 青果店: '楼下是青果店。门口的水果，每天都换一点颜色。',
+ 理发店: '楼下是理发店。转灯亮着的时候，门口总有人在聊天。',
+ 汤屋: '楼下是汤屋。洗完澡出来，夜风吹在脸上很舒服。',
+};
 // Reasons about the shop on a mixed-use building's ground floor; the rest of its reasons are the residents'.
 const SHOP_FLOOR = new Set<Why>(['noStock', 'quiet', 'smogShop', 'taxShop', 'vacant']);
 export function voiceOf(zone: number, why?: Why): Voice | null {
@@ -239,9 +252,10 @@ export function voiceOf(zone: number, why?: Why): Voice | null {
 
 /** The card's opening sentence: about its first (most important) reason, or a good day when it has none. Fixed per
  * building and reason (rotates by building id), so reopening the card says the same thing. null for unzoned buildings. */
-export function voiceLine(r: Pick<BuildingReport, 'id' | 'zone' | 'why'>): string | null {
+export function voiceLine(r: Pick<BuildingReport, 'id' | 'zone' | 'why'> & Partial<Pick<BuildingReport, 'shop'>>): string | null {
  const why = r.why[0] as Why | undefined, v = voiceOf(r.zone, why);
  if (!v) return null;
+ if (v === 'mixed' && r.shop && DOWNSTAIRS[r.shop]) return DOWNSTAIRS[r.shop];
  const said = why ? SAYS[why] : GOOD[v], lines = Array.isArray(said) ? said : said[v] ?? [];
  return lines.length ? lines[r.id % lines.length] : null;
 }
