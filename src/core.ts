@@ -137,7 +137,10 @@ export function createDemo(dense=false,size=MAP_SIZE) {
  const lo=dense?2:54+o,hi=dense?size-2:74+o;
  for(let y=lo;y<hi;y++)for(let x=lo;x<hi;x++)if(roadLine(x-o)||roadLine(y-o))city.roads[y*n+x]=1;
  // Public services sit on block corners so they always front a road.
- const civic:[ServiceKind,number,number][]=dense?[]:([['utility',56,56],['police',60,60],['school',65,60],['fire',69,60],['park',65,65],['clinic',60,69]] as [ServiceKind,number,number][]).map(([k,x,y])=>[k,x+o,y+o]);
+ const civic:[ServiceKind,number,number][]=dense?[]:([['utility',56,56],['police',60,60],['school',65,60],['fire',69,60],['park',65,65],['clinic',60,69],
+  // A second ring (#80): one more of each, and a third police station in the north-east, so the homes on the district's
+  // edges are covered too. Not a third park: three parks and the street trees would hand the player 「绿意满城」 on opening.
+  ['park',54,56],['police',65,72],['fire',60,62],['clinic',62,60],['school',55,69],['police',69,56]] as [ServiceKind,number,number][]).map(([k,x,y])=>[k,x+o,y+o]);
  if(dense)for(let by=6,j=0;by<hi;by+=9,j++)for(let bx=6,i=0;bx<hi;bx+=9,i++)if(bx>=lo&&by>=lo&&(i+j)%3===0)civic.push([SERVICE_KINDS[(i*7+j*3)%6],bx,by]);
  for(const [k,x,y] of civic)city.place(k,x,y,SERVICE_COLOR[k]);
  for(let y=lo;y<hi-1;y+=2)for(let x=lo;x<hi-1;x+=2){
@@ -149,6 +152,10 @@ export function createDemo(dense=false,size=MAP_SIZE) {
  // Street-side trees fill remaining small pockets.
  for(let y=lo;y<hi;y++)for(let x=lo;x<hi;x++)if(rand()<.32)city.place('tree',x,y,rand()<.35?1:3);
  if(!dense)demoAnnex(city,o,hi);
+ // A home whose corner lies more than ROAD_REACH (3) tiles off every street gets no police, school or park cover there (#80);
+ // those two corner lots of the district are street trees instead.
+ if(!dense)for(const b of [...city.buildings.values()])if(housesPeople(ZONE_OF[b.kind])&&offStreet(city,b.x,b.y)){
+  city.remove(b.id);for(let j=b.y;j<b.y+b.d;j++)for(let i=b.x;i<b.x+b.w;i++){city.zones[j*n+i]=0;city.place('tree',i,j,rand()<.35?1:3);}}
  // A two-lane road out of town (#53): east from the annex for the demo, along the top street for the stress city.
  const out=dense?[4,5]:[67+o,68+o];
  for(const y of out)for(let x=dense?0:91+o;x<size;x++)if(dense?x<lo||x>=hi:true)city.roads[y*n+x]=1;
@@ -160,8 +167,11 @@ export function createDemo(dense=false,size=MAP_SIZE) {
  if(!dense&&size>=MAP_SIZE)for(let y=0;y<size;y++){const x0=Math.round(size*.78+3*Math.sin(y/11)+2*Math.sin(y/29)),w=y%37<20?4:5;for(let x=x0;x<x0+w;x++)city.terrain[y*n+x]=1;}
  return city;
 }
+const REACH=3; // sim.ts ROAD_REACH
+const offStreet=(city:City,x:number,y:number)=>{for(let j=y-REACH;j<=y+REACH;j++)for(let i=x-REACH;i<=x+REACH;i++)if(Math.abs(i-x)+Math.abs(j-y)<=REACH&&city.road(i,j))return false;return true;};
 // East of the demo district: a strip of shops and a small workshop quarter, partly built and partly zoned, so residents
-// have jobs and the city keeps growing slowly instead of shrinking. Homes start at the occupancy their mood settles at.
+// have jobs and the city keeps growing slowly instead of shrinking. openDemo (sim.ts) then opens every building at the
+// occupancy it settles at.
 function demoAnnex(city:City,o:number,x0:number) {
  const n=city.size,rand=seeded(43),x1=91+o,y0=54+o,y1=74+o;
  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(roadLine(x-o)||roadLine(y-o))city.roads[y*n+x]=1;
@@ -170,7 +180,9 @@ function demoAnnex(city:City,o:number,x0:number) {
   const z=city.zones[y*n+x];if(!z||rand()<(z===2?.4:.55))continue;
   city.place(z===2?'shop':'factory',x,y,Math.floor(rand()*5),Math.floor(rand()*3),z===2?{w:2,d:2,floors:1+Math.floor(rand()*2)}:undefined);
  }
- for(const b of city.buildings.values())if(ZONE_OF[b.kind]===1)b.occ=.8;
+ // The shop strip faces the workshops across the street: a shop that grew on one of its empty lots would sit in their smoke and
+ // close again (#80), so those lots are street trees instead.
+ for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=y*n+x;if(city.zones[i]===2&&!city.cells[i]){city.zones[i]=0;city.place('tree',x,y,rand()<.35?1:3);}}
 }
 // A fresh map: a two-lane avenue running from just west of the centre to the east edge (the way into town, #53), ready for zoning.
 export const avenueStart=(size:number)=>size/2-34;

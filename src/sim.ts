@@ -7,7 +7,7 @@ import { foodBalance, foodGaps, noFood, tradeMoney, FOOD, type FoodBalance, type
 import { roadComponents } from './traffic';
 import { roadSpec } from './roads';
 import { planTransit, transitCover, TRANSIT, type BusLine, type TransitPlan } from './transit';
-import { City, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, WORKER_SHARE, type Building, type Kind, type Zone, type ServiceKind } from './core';
+import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, WORKER_SHARE, type Building, type Kind, type Zone, type ServiceKind } from './core';
 // farm / mill: extra demand for farmland and workshops from the food chain (#53), on top of i (see demandOf).
 export type Demand = { r: number; c: number; i: number; farm?: number; mill?: number };
 export type Taxes = { r: number; c: number; i: number };
@@ -339,6 +339,17 @@ function targetOcc(b: Building, a: Analysis, s: SimState) {
  // commercial demand; the building settles at the weaker of the two, so it is never an unconditional upgrade on plain housing.
  const t = z===6 ? Math.min(home, work()) : housesPeople(z) ? home : work();
  return u>=1 ? t : Math.min(t, .25+(t-.25)*u);
+}
+// The demo city as a new player opens it (#80): createDemo's layout with every zoned building at the occupancy it settles at,
+// so it opens in its steady state instead of losing residents and jobs over its first weeks. Mood follows who works where,
+// so a few rounds.
+export function openDemo() {
+ const city = createDemo(), s = newState();
+ for (let k = 0; k < 4; k++) {
+  const a = analyze(city, s), t = [...city.buildings.values()].filter(b => ZONE_OF[b.kind]>0).map(b => [b, targetOcc(b, a, s)] as const);
+  for (const [b, v] of t) b.occ = v;
+ }
+ return city;
 }
 // Homes take food through mood (analyze); a mixed-use building's shops through work(); tech parks are not in the chain.
 const z0 = (z: Zone) => housesPeople(z) && z!==6 || z===7;
