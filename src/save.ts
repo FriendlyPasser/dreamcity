@@ -101,7 +101,7 @@ export class SaveStore {
  }
  // Add one picture (read, add, write in one transaction); a level already in the album is kept as it was.
  addAlbumPhoto(id: string, p: AlbumPhoto): Promise<void> {
-  return this.enqueue(() => this.run('readwrite', s => { const r = s.get(ALBUM_PREFIX + id); r.onsuccess = () => { s.put(addPhoto(checkAlbum(r.result), p), ALBUM_PREFIX + id); }; return r; }).then(() => {}));
+  return this.enqueue(() => this.run('readwrite', s => { const r = s.get(ALBUM_PREFIX + id); r.onsuccess = () => { s.put(addPhoto(checkAlbum(r.result), p), ALBUM_PREFIX + id); }; return s.count(); }).then(() => {}));
  }
  // Replace a city's whole album (an imported file that carried one).
  putAlbum(id: string, list: AlbumPhoto[]): Promise<void> {
