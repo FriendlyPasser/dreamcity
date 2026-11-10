@@ -28,4 +28,4 @@ Script: `/workspace/pr-review/m17-growth.sh` (port 5197, under `flock /workspace
 
 - The CLI is too slow to catch a 1.4 s sway or a half-second puff; use the CDP scripts (`polling: 'raf'`).
 - `emulateMedia` over CDP lasts only while that connection is open.
-- Trees and buildings placed by hand (except trees) do not rise: only what the sim grows does, as before.
+- Buildings placed by hand (services, decorations, landmarks) do not rise: only what the sim grows does, as before. A tree placed by hand does sway.
