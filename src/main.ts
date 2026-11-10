@@ -5,8 +5,9 @@ import { ArtCache, artKey, heightOf, INK, mix } from './art';
 import { newState, openDemo, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, effectiveCoverage, roadDistance, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, LANDMARKS, landmarkIn } from './landmarks';
+import { serviceOf } from './large';
 import type { AckOutcome, EditAck, UndoEntry } from './confirm';
-import { clearCutsOutside, stopCostTag, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
+import { clearCutsOutside, stopCostTag, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, facilityHint, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
 import { streetsOf, streetAt, NAME_ZOOM } from './names';
 import { primeMailbox, type Letter, type LetterTrigger } from './letters';
 import { wireMailbox, openMailbox, closeMailbox, mailboxChip, paintMailbox, mailDialog } from './mailui';
@@ -680,7 +681,7 @@ function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAl
  // Invalidate chunk info paint cache.
  for(const c of chunks){c.infoOf=null;}render();
 }
-function selectService(k:Facility){serviceKind=k;document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const on=b.dataset.service===k;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#tool-hint').textContent=isLandmark(k)?`${LANDMARKS[k].desc} · 3×3 · 临街 · 每城一座 · 抬高周边 ${LANDMARKS[k].reach} 格的地价和满意度 · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:`${SERVICES[k].desc} · ${k==='utility'?`供给 ${Math.round(UTILITY_CAPACITY*sim.budget)} · 沿道路送到所有临街建筑`:`覆盖沿道路 ${SERVICES[k].radius} 格`} · ¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月维护 ¥${SERVICES[k].upkeep}`;if(tool==='service'){setLayer(k==='utility'||isLandmark(k)?'none':k);updateServicePreview();}paintHover();}
+function selectService(k:Facility){serviceKind=k;document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const on=b.dataset.service===k;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#tool-hint').textContent=isLandmark(k)?`${LANDMARKS[k].desc} · 3×3 · 临街 · 每城一座 · 抬高周边 ${LANDMARKS[k].reach} 格的地价和满意度 · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:facilityHint(k,sim.budget);if(tool==='service'){setLayer(k==='utility'||k==='powerplant'||isLandmark(k)?'none':serviceOf(k) as Layer);updateServicePreview();}paintHover();}
 function selectDensity(z:Zone){resZone=z;document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>{const on=Number(b.dataset.density)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
  const [,n,,d]=DENSITIES.find(([k])=>k===z)!;$('#tool-hint').textContent=`${n} · ${d}`;paintHover();}
 function selectIndustry(z:Zone){indZone=z;document.querySelectorAll<HTMLButtonElement>('[data-industry]').forEach(b=>{const on=Number(b.dataset.industry)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
@@ -732,12 +733,12 @@ function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag')
 // whose cells change (now or on the previous cell) repaint their info layer.
 let previewBase:{key:string;dist:Uint8Array;cur:Float32Array}|null=null;
 function updateServicePreview(){
- if(tool!=='service'||!hover||serviceKind==='utility'||isLandmark(serviceKind)){clearServicePreview();return;}
- const kind=serviceKind;
+ if(tool!=='service'||!hover||serviceKind==='utility'||serviceKind==='powerplant'||isLandmark(serviceKind)){clearServicePreview();return;}
+ const kind=serviceOf(serviceKind)!;
  const key=`${serviceKind}:${hover.x},${hover.y}:${cityVersion}:${sim.budget}`;if(key===previewKey)return;previewKey=key;
  const bk=`${serviceKind}:${cityVersion}:${sim.budget}`;
  if(previewBase?.key!==bk){const dist=previewBase&&previewBase.key.endsWith(`:${cityVersion}:${sim.budget}`)?previewBase.dist:roadDistance(city);previewBase={key:bk,dist,cur:effectiveCoverage(city,kind,sim.budget,dist).cov};}
- const m=servicePreview(city,kind,sim.budget,previewBase.dist,hover,previewBase.cur);
+ const m=servicePreview(city,serviceKind,sim.budget,previewBase.dist,hover,previewBase.cur);
  const gain=new Float32Array(m.cov.length);for(const i of m.gain)gain[i]=1;
  coveragePreview={kind,cov:m.cov,gain};
  const touched=new Set<number>(),S=city.size;for(const i of m.changed)touched.add(((((i/S)|0)/CHUNK)|0)*chunkN+(((i%S)/CHUNK)|0));

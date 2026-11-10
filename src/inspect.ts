@@ -2,11 +2,12 @@
 import { DECORS, decorOf } from './decor';
 import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
-import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, buildingEntry, type SimState, type Analysis } from './sim';
+import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, buildingEntry, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
 import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, type Facility } from './edits';
-import { isLandmark, LANDMARKS } from './landmarks';
+import { isLandmark, LANDMARKS, type LandmarkKind } from './landmarks';
+import { isLarge, LARGE, largeOf, serviceOf } from './large';
 import type { JobGap, Employment } from './traffic';
 import { foodRole } from './food';
 import { stopRoad, stopSpot, TRANSIT } from './transit';
@@ -159,6 +160,8 @@ export type BuildingReport = {
  food: { label: string; value: string; share: number } | null;
  // Bus rows (#57), see transitRows.
  transit: [string, string][];
+ // A facility's rows (#78): its reach, its own capacity and how full its catchment is; null for other buildings.
+ facility: [string, string][] | null;
 };
 
 export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | null, b: Building, names?: CityNames): BuildingReport {
@@ -192,7 +195,9 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
    if (analysis) for (const k of ['school', 'clinic', 'police', 'fire'] as const) {
     // Only the catchment this home lies in (PR #38 review): an overload across town is not this home's problem.
     const l = analysis.serviceLoad[k], g = l && l.share < 1 ? loadAt(l, analysis.coverage[k], n, idx) : undefined;
-    if (g && g.share < 1) say('overload', `${SERVICES[k].label}超负荷：覆盖约 ${g.residents} 人，容量 ${g.capacity} 人，服务被摊薄，再建一座${SERVICES[k].label}`);
+    // Once the large kind is unlocked, the fix may also be one big facility instead of more small ones (#78).
+    const big = isUnlocked(sim.milestone, largeOf(k)) ? `，或换成一座${LARGE[largeOf(k)].label}` : '';
+    if (g && g.share < 1) say('overload', `${SERVICES[k].label}超负荷：覆盖约 ${g.residents} 人，容量 ${g.capacity} 人，服务被摊薄，再建一座${SERVICES[k].label}${big}`);
    }
    if (coverage.park < .15) say('park', '附近缺少公园');
    if (pollution > .35) say('smog', '污染偏高，居民不愿久留');
@@ -218,7 +223,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  }
  const u = uses(b);
  return {
-  id: b.id, label: decorOf(b)?.label ?? specs[b.kind].label, decor: decorOf(b)?.line ?? (isLandmark(b.kind) ? LANDMARKS[b.kind].line : null), shop: shopOf(b)?.name ?? null, shopName: named.shops.get(b.id) ?? null,
+  id: b.id, label: decorOf(b)?.label ?? specs[b.kind].label, decor: decorOf(b)?.line ?? (isLandmark(b.kind) ? LANDMARKS[b.kind].line : isLarge(b.kind) ? LARGE[b.kind].line : null), shop: shopOf(b)?.name ?? null, shopName: named.shops.get(b.id) ?? null,
   address: named.addr.get(b.id) ?? null, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs: Math.round((u.c+u.i)*occ),
   coverage, landValue, pollution, noise, happiness,
   tax: z===2 || z===6 ? { label: '商业税', rate: sim.taxes.c } : isIndustry(z) ? { label: '工业税', rate: sim.taxes.i } : null,
@@ -226,8 +231,27 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   reasons, why,
   employment: job ? { workers: job.workers, employed: job.workers-job.jobless, internal: job.internal, jobless: job.jobless, gap: job.gap } : null,
   filled: analysis && offersJobs(z) ? analysis.traffic.employment.filled.get(b.id) ?? 0 : null,
-  food, transit,
+  food, transit, facility: facilityRows(city, sim, analysis, b),
  };
+}
+// Card rows of a facility (#78): coverage reach at today's budget, its own capacity, and its catchment's residents against the
+// capacity of every facility sharing it (the same numbers the overload reason uses); for a plant, its supply and the city's.
+function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building): [string, string][] | null {
+ const base = serviceOf(b.kind); if (!base) return null;
+ const big = isLarge(b.kind) ? LARGE[b.kind] : null, rows: [string, string][] = [];
+ if (base==='utility') {
+  rows.push(['供给', `${Math.round((big ? big.capacity : UTILITY_CAPACITY)*sim.budget)}`]);
+  if (a) rows.push(['全城用量 / 供给', `${a.utility.demand} / ${a.utility.capacity}`]);
+  return rows;
+ }
+ rows.push(['覆盖', `沿道路 ${Math.round((big ? big.radius : SERVICES[base].radius)*Math.sqrt(sim.budget))} 格`]);
+ const per = big ? big.capacity : SERVICE_LOAD[base];
+ if (per) {
+  rows.push(['本座容量', `${per} 人`]);
+  const n = city.size, l = a?.serviceLoad[base], g = a && l ? loadAt(l, a.coverage[base], n, b.y*n+b.x) : undefined;
+  if (g) rows.push(['片区服务 / 容量', `${g.residents} / ${g.capacity} 人`]);
+ }
+ return rows;
 }
 // The card's food row (#53) and, when its stage is short, why (said as a reason). null for buildings outside the chain.
 function foodLine(sim: SimState, a: Analysis | null, b: Building, say: (w: Why, s: string) => void): BuildingReport['food'] {
@@ -269,6 +293,7 @@ function cardTitle(r: BuildingReport) {
 function cardSub(r: BuildingReport) {
  if (r.kind==='stop') return '公共交通';
  if (isLandmark(r.kind)) return '地标';
+ if (r.facility) return isLarge(r.kind) ? '大型公共设施 · 3×3' : '公共设施';
  if (!r.floors) return '地景';
  const bits: string[] = [];
  if (!r.shopName && r.address && r.label!==cardTitle(r)) bits.push(r.label);
@@ -290,6 +315,8 @@ export function formatBuildingCard(r: BuildingReport): string {
  // A decoration (#78) serves nobody: its card is its line and the land value where it stands.
  if (r.kind==='decor') { lines.push(`<div class="stat"><span>地价</span><b>${pct(r.landValue)}</b></div>`); return lines.join(''); }
  // A landmark (#78) neither: how far it reaches and the land value at its door.
+ // A facility (#78): its reach and load, then the land value at its door.
+ if (r.facility) { lines.push(...r.facility.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`), `<div class="stat"><span>地价</span><b>${pct(r.landValue)}</b></div>`); return lines.join(''); }
  if (isLandmark(r.kind)) { const l = LANDMARKS[r.kind]; lines.push(`<div class="stat"><span>影响范围</span><b>周边 ${l.reach} 格的地价与满意度</b></div>`, `<div class="stat"><span>地价</span><b>${pct(r.landValue)}</b></div>`); return lines.join(''); }
  if (r.zone > 0) {
   lines.push(`<div class="stat"><span>入住率</span><b>${pct(r.occ)}</b></div>`);
@@ -423,9 +450,11 @@ export function safetyLabel(save: { sim: { day: number }; savedAt: number } | un
 // Placement preview (#27 review): the same load-scaled coverage the simulation will compute once the facility stands, with
 // its capacity and the residents it adds. gain lists cells that improve noticeably (old facilities' areas too, when the new one
 // relieves an overload); changed lists every cell whose value moves, so the caller repaints exactly those chunks.
-export function servicePreview(city: City, kind: ServiceKind, budget: number, dist: Uint8Array, at: Point, current?: Float32Array | null) {
- const cur = current ?? effectiveCoverage(city, kind, budget, dist).cov;
- const { cov, load } = effectiveCoverage(city, kind, budget, dist, [{ x: at.x, y: at.y, w: 2, d: 2 }]);
+// kind may be a large facility (#78): the preview is its base service's coverage with a 3×3 planned site of the large reach.
+export function servicePreview(city: City, kind: Facility, budget: number, dist: Uint8Array, at: Point, current?: Float32Array | null) {
+ const base = serviceOf(kind)!, big = isLarge(kind), { w, d } = specs[kind];
+ const cur = current ?? effectiveCoverage(city, base, budget, dist).cov;
+ const { cov, load } = effectiveCoverage(city, base, budget, dist, [{ x: at.x, y: at.y, w, d, big }]);
  const gain: number[] = [], changed: number[] = [];
  for (let i = 0; i < cov.length; i++) { const d = cov[i]-cur[i]; if (d > .08) gain.push(i); if (Math.abs(d) > 1e-4) changed.push(i); }
  return { cov, gain, changed, load };
@@ -436,4 +465,12 @@ export function servicePreview(city: City, kind: ServiceKind, budget: number, di
 export function jobsTip(pop: number, e: Pick<Employment, 'workers' | 'jobs' | 'employed' | 'noJob' | 'noRoute' | 'noRoad'> | null | undefined): string {
  if (!e) return `居民 ${pop} · 岗位供给统计中`;
  return `居民 ${pop} · 劳动力 ${e.workers} · 岗位供给 ${e.jobs} · 实际就业 ${e.employed} · 待业 ${e.noJob+e.noRoute+e.noRoad}`;
+}
+
+// The tool hint of a facility button (#78): what it does, its reach or supply, capacity, price and upkeep. Large ones say 3×3.
+export function facilityHint(k: Exclude<Facility, LandmarkKind>, budget: number): string {
+ const big = isLarge(k) ? LARGE[k] : null, base = serviceOf(k)!, info = facilityInfo(k), cap = big ? big.capacity : SERVICE_LOAD[base] ?? 0;
+ const reach = base==='utility' ? `供给 ${Math.round((big ? cap : UTILITY_CAPACITY)*budget)} · 沿道路送到所有临街建筑`
+  : `覆盖沿道路 ${big ? big.radius : SERVICES[base].radius} 格${cap ? ` · 容量 ${cap} 人` : ''}`;
+ return [info.desc, big ? '3×3' : '', reach, `¥${info.cost.toLocaleString('zh-CN')}`, `月维护 ¥${info.upkeep}`].filter(Boolean).join(' · ');
 }

@@ -30,7 +30,7 @@ const LOT_TEXT: Record<LotBlock, (z: Zone) => [string, string]> = {
  road: z => [`${short(z)}空地离道路太远`, `分区要在道路 ${ROAD_REACH} 格以内才会生长：在附近修路`],
  outside: z => [`${short(z)}空地不通城外`, '这片路网没有通往城外的道路，没人能搬进来：把道路修到地图边缘'],
  utility: z => [`${short(z)}空地没有水电`, '水电沿道路送达：把这片道路接到有水电站的路网'],
- plantFull: () => ['水电容量已满，新建筑停止生长', '再建一座水电站，或提高服务预算'],
+ plantFull: () => ['水电容量已满，新建筑停止生长', '再建一座水电站（新城后可建一座顶三座的大型水电站），或提高服务预算'],
  demand: z => [`${short(z)}需求不足`, '需求为正才会生长：看底栏需求条的说明（岗位、税率、满意度）'],
 };
 /** Every growth blocker with its spots, most widespread first. */

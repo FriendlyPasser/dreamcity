@@ -1,4 +1,5 @@
 import { isLandmark } from './landmarks';
+import { isLarge, type LargeKind } from './large';
 import { Graphics, Rectangle, type Application, type Texture } from 'pixi.js';
 import { iso, palette, seeded, isService, type Building, type Point, type ServiceKind } from './core';
 import type { Season } from './seasons';
@@ -84,6 +85,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  if(b.kind==='tree')return drawTree(g,b.color,b.variant,season);
  if(b.kind==='decor')return drawDecor(g,b.variant,season);
  if(isLandmark(b.kind))return drawLandmark(g,b.kind,season);
+ if(isLarge(b.kind))return drawLarge(g,b.kind,season,c,rand);
  if(b.kind==='park')return drawPark(g,b.w,b.d,season);
  if(b.kind==='farm')return drawFarm(g,b.w,b.d,b.color,b.variant,season,rand);
  if(b.kind==='stop')return drawStop(g,season);
@@ -330,6 +332,80 @@ function drawPark(g:Graphics,w:number,d:number,season:Season){
  }
  return g;
 }
+// Large facilities (#78), 3×3: each on a paved lot, built from the small kind's look (drawService) plus what makes it big —
+// a sports ground, a ward wing, a car park, a drill tower, a pond, a cooling tower. Windows glow at night like the rest.
+function lot3(g:Graphics){polygon(g,[iso(.06,.06),iso(2.94,.06),iso(2.94,2.94),iso(.06,2.94)],PAVING,1.6);}
+function serviceBlock(g:Graphics,kind:ServiceKind,floors:number,x0:number,y0:number,w:number,d:number,c:number,rand:()=>number){
+ const h=floors*FLOOR+BASE,xr=x0+w,yl=y0+d,s=Math.min(1.1,h/70);
+ polygon(g,[iso(xr,y0+.25),iso(xr+s,y0+.25+s*.15),iso(xr+s,yl+s*.15),iso(xr,yl)],SHADOW,false,.16);
+ block(g,x0,y0,w,d,0,h,c);drawService(g,kind,floors,x0,y0,w,d,h,c,rand);return h;
+}
+function car(g:Graphics,x:number,y:number,col:number){block(g,x,y,.5,.26,0,6,col,1.1);block(g,x+.1,y+.03,.28,.2,6,4,0xe2e7ea,1);}
+function drawLarge(g:Graphics,kind:LargeKind,season:Season,c:number,rand:()=>number){
+ const winter=season==='winter';
+ if(kind==='citypark')return drawCityPark(g,season);
+ lot3(g);
+ if(kind==='highschool'){
+  // Running track and a green pitch in front, the three-storey school behind.
+  polygon(g,[iso(.2,1.75),iso(2.8,1.75),iso(2.8,2.82),iso(.2,2.82)],0xd9806f,1.4);
+  polygon(g,[iso(.42,1.93),iso(2.58,1.93),iso(2.58,2.64),iso(.42,2.64)],winter?0xeef1f7:0x9fd3a2,1.2);
+  {const a=iso(1.5,1.93),e=iso(1.5,2.64);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0xfdfaf2,width:1.2});const m=iso(1.5,2.285);g.ellipse(m.x,m.y,7,3.5).stroke({color:0xfdfaf2,width:1.2});}
+  for(const gx of [.5,2.5]){const a=iso(gx,2.2),e=iso(gx,2.2,9),f=iso(gx,2.37,9),k=iso(gx,2.37);g.moveTo(a.x,a.y).lineTo(e.x,e.y).lineTo(f.x,f.y).lineTo(k.x,k.y).stroke({color:0xfdfaf2,width:1.4});}
+  serviceBlock(g,'school',3,.15,.15,2.7,1.4,c,rand);
+ }else if(kind==='hospital'){
+  // A five-storey ward tower at the back, a two-storey outpatient wing in front with the ambulance bay.
+  serviceBlock(g,'clinic',5,.15,.15,1.5,1.5,c,rand);
+  const wc=mix(c,0xfdfaf2,.45),h=2*FLOOR+BASE;block(g,.15,1.8,2.7,1.05,0,h,wc);
+  windows(g,'L',.15,2.85,2.7,2,0,rand);windows(g,'R',2.85,1.8,1.05,2,0,rand);
+  polygon(g,wallQuad('L',.15,2.85,1.9,2.5,0,17),0x8fc7b2,1.4);
+  {const p=iso(1.2,2.85,h-6);cross(g,p.x,p.y,5,RED);}
+  car(g,2.05,.3,0xfdfaf2);{const p=iso(2.3,.43,8);g.circle(p.x,p.y,1.6).fill(RED);}
+ }else if(kind==='policehq'){
+  // The station across the back, a car park with two patrol cars in front.
+  serviceBlock(g,'police',3,.15,.15,2.7,1.6,c,rand);
+  for(let k=0;k<4;k++){const a=iso(.4+k*.6,2.05),e=iso(.4+k*.6,2.8);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0xfdfaf2,width:1.2});}
+  car(g,.55,2.25,0xfdfaf2);car(g,1.75,2.3,0x8496c4);
+  {const p=iso(.8,2.38,11);g.rect(p.x-3,p.y-1,3,2).fill(RED);g.rect(p.x,p.y-1,3,2).fill(BLUE);}
+ }else if(kind==='firehq'){
+  // Three engine bays along the front, a five-storey drill tower behind to the right.
+  serviceBlock(g,'fire',3,.15,.15,1.95,2.7,c,rand);
+  const tw=.55,tx=2.25,ty=.3;block(g,tx,ty,tw,tw,0,5*FLOOR,0xb54f5a,1.4);
+  for(let f=1;f<5;f++){const q=wallQuad('L',tx,ty+tw,.12,.43,f*FLOOR,f*FLOOR+10);polygon(g,q,0xe2e7ea,1);light(q);}
+  block(g,tx-.04,ty-.04,tw+.08,tw+.08,5*FLOOR,3,DARK,1.2);
+  car(g,2.25,1.6,0xdf6b6b);car(g,2.25,2.3,0xdf6b6b);
+ }else{
+  // Power plant: the hall with its water tower, a cooling tower behind it to the right letting off a cloud.
+  serviceBlock(g,'utility',2,.15,1.0,1.85,1.85,c,rand);
+  const cx=2.35,cy=.75,r0=.52,top=70;
+  for(let k=0;k<7;k++){const z=k*10,r=r0-.18*Math.sin(Math.PI*k/7);const p=iso(cx,cy,z),q=iso(cx,cy,z+10);g.ellipse(p.x,p.y,r*46,r*23).fill(0xd8d1c4);g.rect(p.x-r*46,q.y,r*92,p.y-q.y).fill(0xd8d1c4);}
+  const p=iso(cx,cy,top);g.ellipse(p.x,p.y,r0*44,r0*22).fill(winter?SNOW:0xbfb7aa).stroke({color:INK,width:1.4});
+  {const b=iso(cx,cy,0);g.moveTo(b.x-r0*46,b.y).lineTo(p.x-r0*44,p.y).moveTo(b.x+r0*46,b.y).lineTo(p.x+r0*44,p.y).stroke({color:INK,width:1.4});}
+  for(const [dx,dy,r] of [[0,-12,12],[9,-22,10],[-6,-30,8]] as const)g.circle(p.x+dx,p.y+dy,r).fill({color:0xfdfcf8,alpha:.85});
+ }
+ return g;
+}
+// City park (#78): a lawn with a pond and a pavilion, winding paths, benches and six trees; seasonal like the small park.
+function drawCityPark(g:Graphics,season:Season){
+ const winter=season==='winter',m=.06;
+ polygon(g,[iso(m,m),iso(3-m,m),iso(3-m,3-m),iso(m,3-m)],winter?0xe6efe6:0xa6dcae,1.6);
+ polygon(g,[iso(1.35,m),iso(1.6,m),iso(1.6,3-m),iso(1.35,3-m)],0xf1dfba,false);
+ polygon(g,[iso(m,1.45),iso(3-m,1.45),iso(3-m,1.7),iso(m,1.7)],0xf1dfba,false);
+ {const p=iso(.85,2.2);g.ellipse(p.x,p.y,30,15).fill(winter?0xdfe9f3:0x9fc2ea).stroke({color:INK,width:1.5});g.ellipse(p.x-6,p.y-2,9,3).fill({color:0xffffff,alpha:.5});}
+ // Pavilion with a red roof by the pond.
+ {const x=2.1,y=2.1;for(const [a,b] of [[0,0],[.5,0],[0,.5],[.5,.5]] as const){const q=iso(x+a,y+b),e=iso(x+a,y+b,14);g.moveTo(q.x,q.y).lineTo(e.x,e.y).stroke({color:0x8c5d43,width:2});}
+  const t=iso(x+.25,y+.25,24);polygon(g,[iso(x-.1,y-.1,14),iso(x+.6,y-.1,14),iso(x+.6,y+.6,14),iso(x-.1,y+.6,14)],winter?SNOW:0xd9806f,1.4);g.moveTo(iso(x-.1,y+.6,14).x,iso(x-.1,y+.6,14).y).lineTo(t.x,t.y).lineTo(iso(x+.6,y+.6,14).x,iso(x+.6,y+.6,14).y).stroke({color:INK,width:1.2});}
+ for(const [bx,by] of [[2.3,1.1],[.7,1.1]] as const){const b=iso(bx,by);g.roundRect(b.x-7,b.y-5,14,4,1.5).fill(0xc58a5c).stroke({color:INK,width:1});}
+ const q=seeded(97);for(let i=0;i<14;i++){const p=iso(1.8+q()*1,.2+q()*1);g.circle(p.x,p.y,1.6).fill([0xf08aa0,0xf6c343,0xfdfaf2][i%3]);}
+ for(const [tx,ty,kind] of [[.4,.4,1],[1.0,.35,3],[2.6,.4,1],[.35,1.05,3],[2.65,2.6,3],[1.1,2.75,1]] as const){
+  const p=iso(tx,ty),col=crownOf(kind,season);g.ellipse(p.x+5,p.y+2,10,4).fill({color:SHADOW,alpha:.14});
+  g.roundRect(p.x-2.5,p.y-12,5,14,2).fill(0x8c5d43).stroke({color:INK,width:1.4});
+  if(col<0){bare(g,p.x,p.y-10,.7);continue;}
+  const fc=faces(col);g.ellipse(p.x,p.y-20,12,11).fill(fc.right);g.ellipse(p.x-2,p.y-22,9.5,8.5).fill(col);
+  if(winter)g.ellipse(p.x-1,p.y-26,9,5).fill(0xfdfcf8);
+  g.ellipse(p.x,p.y-20,12,11).stroke({color:INK,width:1.8});
+ }
+ return g;
+}
 function drawFactory(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,c:number,rand:()=>number){
  const xr=x0+w,yl=y0+d,f=faces(c);
  // Roller door and a high clerestory strip.
@@ -541,7 +617,7 @@ function drawLandmark(g:Graphics,kind:'lighthouse'|'gallery'|'tvtower',season:Se
 type Tex={texture:Texture;x:number;y:number};
 // Season only changes trees and parks, so other buildings share one texture all year.
 // A shop's kind stands in for its colour (the kind sets the wall colour), so kinds add looks without multiplying keys by colours.
-export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);return [b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='farm'||b.kind==='stop'?season:'',facade&&b.floors>=3?'F':''].join('/');};
+export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);return [b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='stop'?season:'',facade&&b.floors>=3?'F':''].join('/');};
 // Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.
 export class ArtCache {
  private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null}>();
