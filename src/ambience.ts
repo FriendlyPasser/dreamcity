@@ -15,6 +15,8 @@ export class Ambience {
  alwaysDay = false;
  weather: Weather = 'clear';
  forced: Weather | null = null; // acceptance checks only
+ // Photo mode (#83): a held time of day and weather. The clock stops, particles keep moving, and release() puts the light back.
+ private pose: { time: number | null; weather: Weather | null; mix: { cloud: number; rain: number; snow: number } } | null = null;
  // Smoothed weather strengths 0..1.
  mix = { cloud: 0, rain: 0, snow: 0 };
  private birds: Bird[] = [];
@@ -25,15 +27,19 @@ export class Ambience {
  private seed = 11;
  constructor(private fx: Graphics, private sky: Graphics) {}
  private rand() { this.seed = Math.imul(1664525, this.seed)+1013904223|0; return (this.seed>>>0)/4294967296; }
- get time() { return this.alwaysDay ? .46 : this.clock/DAY_SECONDS%1; }
+ get time() { return this.pose?.time ?? (this.alwaysDay ? .46 : this.clock/DAY_SECONDS%1); }
+ get posed() { return !!this.pose; }
+ hold(time: number | null, weather: Weather | null) { this.pose = { time, weather, mix: this.pose?.mix ?? { ...this.mix } }; }
+ release() { if (this.pose) this.mix = this.pose.mix; this.pose = null; }
  get light() { const d = daylight(this.time); return { ...d, tint: weatherTint(d.tint, this.mix) }; }
  // dt in seconds; running is false while paused (the clock and particles freeze).
  update(dt: number, running: boolean, v: AmbientView) {
-  if (running) this.clock += dt;
+  if (this.pose) running = true; // a posed scene stays alive (rain falls, birds fly) on a stopped clock
+  else if (running) this.clock += dt;
   const day = Math.floor(this.clock/DAY_SECONDS);
-  this.weather = this.forced ?? weatherOf(day, v.season);
+  this.weather = this.pose?.weather ?? this.forced ?? weatherOf(day, v.season);
   const target = { cloud: this.weather==='clear' ? 0 : 1, rain: this.weather==='rain' ? 1 : 0, snow: this.weather==='snow' ? 1 : 0 };
-  const k = running ? Math.min(1, dt*.25) : 0;
+  const k = this.pose ? 1 : running ? Math.min(1, dt*.25) : 0; // a pose shows its weather at once
   for (const key of ['cloud', 'rain', 'snow'] as const) this.mix[key] += (target[key]-this.mix[key])*k;
   if (running) this.step(dt, v);
   this.draw(v);
