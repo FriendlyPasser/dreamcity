@@ -52,6 +52,9 @@ test('成长相册：里程碑自动拍照，刷新后还在，可导出拼图�
   // Reload: the city comes back with its album.
   await page.reload();
   await page.waitForFunction(() => (window as any).dreamcity?.worker?.snapshots > 0);
+  // The city resumes on load; pause so a resident letter's toast does not cover the export notes below.
+  if (await game.speed() !== '0') await page.keyboard.press('p');
+  await game.settled();
   await openCurrentAlbum(page, game);
   await expect(page.locator('#album-list li')).toHaveCount(n);
   const firstId = await page.getAttribute('#city-list li.current', 'data-city');
