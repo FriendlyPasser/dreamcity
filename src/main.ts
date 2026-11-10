@@ -587,13 +587,15 @@ function placeWalkers(){
   start=end;
  }
 }
+const brighten=(c:number,k:number)=>{const m=(s:number)=>Math.round(((c>>s)&255)*(1-k)+255*k);return m(16)<<16|m(8)<<8|m(0);};
 function applyLight(){
  groundLayer.tint=tint;cars.tint=tint;fx.tint=tint;lampLayer.alpha=night;festive.ground.tint=tint;festive.air.tint=tint;festive.glow.alpha=night;festive.glow.visible=night>0;
- const flutter=camera.zoom>=.45,ms=performance.now(),now=ms/1000;
+ // A celebration's flash (#83) also brightens the bunting toward its daytime colour and sets it waving at every zoom.
+ const flutter=camera.zoom>=.45||glow>0,rate=glow>0?7:2.2,ms=performance.now(),now=ms/1000,flagTint=glow>0?brighten(tint,Math.min(1,glow)):tint;
  for(const bd of ordered){const s=sprites.get(bd.id);if(!s)continue;s.sprite.tint=tint;
   let grow=1;const t0=born.get(bd.id);
   if(t0!==undefined){grow=ease(Math.min(1,(ms-t0)/lerp.ms));if(grow>=1)born.delete(bd.id);s.sprite.scale.y=Math.max(.05,grow);s.sprite.y=s.by+s.h*(1-s.sprite.scale.y);}
-  if(s.flag){s.flag.visible=grow>=1;s.flag.tint=tint;const f=flutter?((now*2.2+bd.id*.37)|0)%2:0;if(s.flag.texture!==s.flags![f])s.flag.texture=s.flags![f];}
+  if(s.flag){s.flag.visible=grow>=1;s.flag.tint=flagTint;const f=flutter?((now*rate+bd.id*.37)|0)%2:0;if(s.flag.texture!==s.flags![f])s.flag.texture=s.flags![f];}
   if(s.lit)s.lit.alpha=grow>=1?Math.max(night,glow):0;}
 }
 const SCENE=[0xfdfaf3,0xf7f2e6],hexs=(n:number)=>'#'+n.toString(16).padStart(6,'0');
@@ -1127,7 +1129,7 @@ function panFromKeys(dt:number){
 Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,buses:vehicles.buses,pathStats:vehicles.pathStats,sim:{...sim},
  counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq:ledger.sentSeq,inFlight:ledger.inFlight},
  festival:festivalOn(sim.day)?.fest.id??null,festive:{pieces:festive.pieces,marks:festive.marks,bursts:festive.bursts,sparks:festive.sparkCount,crowd:vehicles.crowd,reduced:reducedMotion.matches,chip:$('#fest').textContent},
- celebration:{active:celeb.active,size:celeb.size,phase:celeb.phase,moving:celeb.moving,count:celeb.count,skipped:celeb.skipped,bursts:celeb.bursts,sparks:celeb.sparkCount,confetti:celeb.confettiCount,glow,albumDue:albumDue.length,still:stillWhy},photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
+ celebration:{active:celeb.active,size:celeb.size,phase:celeb.phase,moving:celeb.moving,count:celeb.count,skipped:celeb.skipped,bursts:celeb.bursts,sparks:celeb.sparkCount,confetti:celeb.confettiCount,glow,flags:glow>0?[...sprites.values()].filter(s=>s.flag?.visible).length:0,albumDue:albumDue.length,still:stillWhy},photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,lit:[...sprites.values()].filter(s=>s.lit).length,
  panKeys:panKeys.size,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
  setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},undo:undoLast,undoDepth:()=>ledger.depth,

@@ -13,7 +13,7 @@ async function cityReady(page: any) {
   await page.waitForFunction(() => new Promise(ok => { const r = indexedDB.open('dreamcity', 1); r.onsuccess = () => { const q = r.result.transaction('saves').objectStore('saves').getAllKeys(); q.onsuccess = () => { ok((q.result as string[]).some(k => k.startsWith('city:'))); r.result.close(); }; }; }));
 }
 
-test('里程碑庆祝：拉远看全城再回来，窗灯闪一下，有烟花彩纸；相册照片在镜头停住时拍；结束后镜头分毫不差', async ({ page, game }) => {
+test('里程碑庆祝：拉远看全城再回来，窗灯和彩旗闪一下，有烟花彩纸；相册照片在镜头停住时拍；结束后镜头分毫不差', async ({ page, game }) => {
   await game.boot({ query: '?celebrate' });
   await cityReady(page);
   await page.keyboard.press('p');
@@ -33,9 +33,9 @@ test('里程碑庆祝：拉远看全城再回来，窗灯闪一下，有烟花�
   const start = await cam(game);
   // Sample the run without touching anything.
   const run = await page.evaluate(() => new Promise<any>(ok => {
-    const d = () => (window as any).dreamcity, seen = { phases: [] as string[], minZoom: 9, maxGlow: 0, maxLit: 0, maxSparks: 0, maxConfetti: 0, shotsAtHoldEnd: -1 };
+    const d = () => (window as any).dreamcity, seen = { phases: [] as string[], minZoom: 9, maxGlow: 0, maxLit: 0, maxSparks: 0, maxConfetti: 0, maxFlags: 0, shotsAtHoldEnd: -1 };
     const f = () => { const c = d().celebration; if (c.phase && seen.phases.at(-1) !== c.phase) { if (seen.phases.at(-1) === 'hold') seen.shotsAtHoldEnd = d().album.shots; seen.phases.push(c.phase); }
-      seen.minZoom = Math.min(seen.minZoom, d().camera.zoom); seen.maxGlow = Math.max(seen.maxGlow, c.glow); seen.maxLit = Math.max(seen.maxLit, d().lit); seen.maxSparks = Math.max(seen.maxSparks, c.sparks); seen.maxConfetti = Math.max(seen.maxConfetti, c.confetti);
+      seen.minZoom = Math.min(seen.minZoom, d().camera.zoom); seen.maxGlow = Math.max(seen.maxGlow, c.glow); seen.maxLit = Math.max(seen.maxLit, d().lit); seen.maxSparks = Math.max(seen.maxSparks, c.sparks); seen.maxConfetti = Math.max(seen.maxConfetti, c.confetti); seen.maxFlags = Math.max(seen.maxFlags, c.flags);
       if (c.active) requestAnimationFrame(f); else ok(seen); };
     requestAnimationFrame(f);
   }));
@@ -45,6 +45,7 @@ test('里程碑庆祝：拉远看全城再回来，窗灯闪一下，有烟花�
   expect(run.maxLit).toBeGreaterThan(0);
   expect(run.maxSparks).toBeGreaterThan(0);
   expect(run.maxConfetti).toBeGreaterThan(0);
+  expect(run.maxFlags, 'bunting brightens and waves during the flash').toBeGreaterThan(0);
   expect(run.shotsAtHoldEnd, 'album picture taken by the end of the hold').toBe(shots+2);
   expect(await cam(game)).toEqual(home);
   await expect(page.locator('#banner-skip')).toBeHidden();

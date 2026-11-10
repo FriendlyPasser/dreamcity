@@ -91,7 +91,7 @@ Vite + TypeScript + PixiJS v8。256×256 地块（M4 之前的 128×128 存档�
 - `src/blockers.ts`：增长阻碍与空地原因（与模拟同一套规则）；`src/trends.ts`：月度趋势；`src/goals.ts`：中后期目标与城市小事。
 - `src/balance.ts` / `scripts/balance.ts`：住宅密度与食物产业链的平衡场景（`npm run balance`）。
 - `src/progress.ts`：里程碑、解锁、新手引导步骤（纯函数）。
-- `src/celebrate.ts`：里程碑庆祝（镜头拉远再回来、烟花彩纸、窗灯闪烁的时间线；只管表现，不碰模拟）。
+- `src/celebrate.ts`：里程碑庆祝（镜头拉远再回来、烟花彩纸、窗灯与彩旗闪烁的时间线；只管表现，不碰模拟）。
 - `src/seasons.ts`：日历、季节、昼夜光照、天气（纯函数）。
 - `src/ambience.ts`：表现层昼夜时钟、天气过渡、鸟、落叶、雨雪、云影。
 - `src/audio.ts`：Web Audio 程序音效与环境声。
