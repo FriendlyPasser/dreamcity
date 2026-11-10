@@ -1,4 +1,5 @@
 // Pure helpers for M6 batch-2 UI: cost tags, building cards, erase/zone plans. No DOM.
+import { DECORS, decorOf } from './decor';
 import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { ROAD_COST, TREE_COST, SERVICES, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, buildingEntry, type SimState, type Analysis } from './sim';
@@ -93,7 +94,14 @@ export function serviceCostTag(city: City, sim: SimState, kind: ServiceKind, p: 
  return { text: `${info.label} · ${yuan(info.cost)} · 月 ${yuan(info.upkeep)}`, bad: false };
 }
 
-export function treeCostTag(city: City, money: number, p: Point): CostTag {
+export function treeCostTag(city: City, money: number, p: Point, decor?: number): CostTag {
+ const d = decor === undefined ? null : DECORS[decor];
+ if (d) {
+  if (money < d.cost) return { text: `${d.label} · 资金不够（需 ${yuan(d.cost)}）`, bad: true };
+  const land = landReason(city, p); if (land) return { text: `${d.label} · ${land.split('：')[0].replace(/。$/, '')}`, bad: true };
+  if (!city.canPlace(p.x, p.y, 1, 1)) return { text: `这里放不下${d.label}`, bad: true };
+  return { text: `${d.label} · ${yuan(d.cost)}`, bad: false };
+ }
  if (money < TREE_COST) return { text: `种树 · 资金不够（需 ${yuan(TREE_COST)}）`, bad: true };
  const land = landReason(city, p); if (land) return { text: `种树 · ${land.split('：')[0].replace(/。$/, '')}`, bad: true };
  if (!city.canPlace(p.x, p.y, 1, 1)) return { text: '这里放不下一棵树', bad: true };
@@ -133,7 +141,9 @@ export type BuildingReport = {
  // The kind of shop (#81) of a shop or of a mixed-use building's ground floor; null for other buildings.
  shop: string | null;
  // #81: generated shop name and house address; not saved.
- shopName: string | null; address: Address | null; floors: number; occ: number; zone: number; residents: number; jobs: number;
+ shopName: string | null; address: Address | null;
+ // #78: a street decoration's one-line description; null for other buildings.
+ decor: string | null; floors: number; occ: number; zone: number; residents: number; jobs: number;
  coverage: Record<ServiceKind, number>;
  landValue: number; pollution: number; noise: number; happiness: number;
  // The tax rate on this building's own trade (commercial for shops and mixed-use, industrial for workshops); null for homes.
@@ -206,7 +216,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  }
  const u = uses(b);
  return {
-  id: b.id, label: specs[b.kind].label, shop: shopOf(b)?.name ?? null, shopName: named.shops.get(b.id) ?? null,
+  id: b.id, label: decorOf(b)?.label ?? specs[b.kind].label, decor: decorOf(b)?.line ?? null, shop: shopOf(b)?.name ?? null, shopName: named.shops.get(b.id) ?? null,
   address: named.addr.get(b.id) ?? null, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs: Math.round((u.c+u.i)*occ),
   coverage, landValue, pollution, noise, happiness,
   tax: z===2 || z===6 ? { label: '商业税', rate: sim.taxes.c } : isIndustry(z) ? { label: '工业税', rate: sim.taxes.i } : null,
@@ -272,7 +282,7 @@ export function formatBuildingCard(r: BuildingReport): string {
   return lines.join('');
  }
  // #81: a sentence from whoever lives or works here, about the card's first reason (or a good day); the numbers follow.
- const voice = voiceLine(r);
+ const voice = r.decor ?? voiceLine(r);
  if (voice) lines.push(`<p class="voice">${voice}</p>`);
  if (r.zone > 0) {
   lines.push(`<div class="stat"><span>入住率</span><b>${pct(r.occ)}</b></div>`);

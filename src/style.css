@@ -258,6 +258,7 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .densities{grid-template-columns:repeat(4,1fr)}
 .densities .swatch{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;border:1px solid var(--outline-soft);vertical-align:1px}
 .industries{grid-template-columns:repeat(3,1fr)}
+.greens{grid-template-columns:repeat(4,1fr)}
 .roadlevels{grid-template-columns:repeat(3,1fr)}
 .transit-box[hidden]{display:none}
 .transitmodes{grid-template-columns:repeat(2,1fr)}

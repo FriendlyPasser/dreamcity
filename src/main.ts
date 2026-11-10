@@ -31,11 +31,13 @@ import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts, isUnlocked, levelFor, unloc
 import { GOALS, normalizeCityName, DEFAULT_CITY_NAME } from './goals';
 import { SOFT_EVENTS, softById } from './events';
 import './style.css';
-import { TOOLS, TOOL_INFO, SPEED_GLYPH, SPEED_LABEL, DENSITIES, INDUSTRIES, ZONE_COLOR, LAYERS, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS, BAD_HIGH, zoneFor as zoneForTool, type Tool, type Layer } from './tools';
+import { TOOLS, TOOL_INFO, SPEED_GLYPH, SPEED_LABEL, DENSITIES, INDUSTRIES, GREENS, ZONE_COLOR, LAYERS, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS, BAD_HIGH, zoneFor as zoneForTool, type Tool, type Layer } from './tools';
 import { mountShell } from './shell';
 import { toggleStop, draftLine, draftPlan, draftText, lineListHtml, routeColors, type Draft, type TransitMode } from './transitui';
 import type { LinePlan } from './transit';
 let resZone:Zone=1,indZone:Zone=3,roadLevel:RoadLevel=1;
+// The 树木 tool's option (#78): -1 a street tree, else a DECORS index.
+let green=-1;
 // 公交 tool (#57): building stops or drawing a line; the line being drawn and its plan on today's map.
 let transitMode:TransitMode='stop',draft:Draft|null=null,draftP:LinePlan|null=null,layerBeforeTransit:Layer='none',routeOf:{a:Analysis|null;c:Int32Array}|null=null;
 const zoneFor=(t:Tool)=>zoneForTool(t,resZone,indZone);
@@ -593,6 +595,7 @@ function cell(x:number,y:number){const p=screenWorld(x,y),q=uniso(p.x,p.y);retur
 const clampCell=(p:Point)=>clampTo(city,p);
 function hitBuilding(x:number,y:number){const p=screenWorld(x,y);for(let i=ordered.length-1;i>=0;i--){const b=ordered[i],o=iso(b.x,b.y),lx=p.x-o.x,ly=p.y-o.y;
  if(b.kind==='tree'){if(Math.abs(lx)<24&&ly>-55&&ly<20)return b;continue;}
+ if(b.kind==='decor'){if(Math.abs(lx)<30&&ly>-30&&ly<32)return b;continue;}
  const h=heightOf(b),w=b.w,d=b.d;
  const poly=[iso(0,0,h),iso(w,0,h),iso(w,0),iso(w,d),iso(0,d),iso(0,d,h)];let inside=false;
  for(let j=0,k=poly.length-1;j<poly.length;k=j++){const a=poly[j],v=poly[k];if((a.y>ly)!==(v.y>ly)&&lx<(v.x-a.x)*(ly-a.y)/(v.y-a.y)+a.x)inside=!inside;}
@@ -638,11 +641,14 @@ function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAl
  for(const c of chunks){c.infoOf=null;}render();
 }
 function selectService(k:ServiceKind){serviceKind=k;document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const on=b.dataset.service===k;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#tool-hint').textContent=`${SERVICES[k].desc} · ${k==='utility'?`供给 ${Math.round(UTILITY_CAPACITY*sim.budget)} · 沿道路送到所有临街建筑`:`覆盖沿道路 ${SERVICES[k].radius} 格`} · ¥${SERVICES[k].cost.toLocaleString('zh-CN')} · 月维护 ¥${SERVICES[k].upkeep}`;if(tool==='service'){setLayer(k==='utility'?'none':k);updateServicePreview();}paintHover();}
-function selectDensity(z:Zone){resZone=z;document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>{const on=Number(b.dataset.density)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
+function selectDensity(z:Zone){resZone=z;document.querySelectorAll<HTMLButtonElement>('[data-green]').forEach(b=>b.onclick=()=>{sound.click();selectGreen(Number(b.dataset.green));if(tool!=='tree')selectTool('tree');});
+document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>{const on=Number(b.dataset.density)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
  const [,n,,d]=DENSITIES.find(([k])=>k===z)!;$('#tool-hint').textContent=`${n} · ${d}`;paintHover();}
 function selectIndustry(z:Zone){indZone=z;document.querySelectorAll<HTMLButtonElement>('[data-industry]').forEach(b=>{const on=Number(b.dataset.industry)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
  const [,n,,d]=INDUSTRIES.find(([k])=>k===z)!;$('#tool-hint').textContent=`${n} · ${d}`;paintHover();}
 // The 道路 tool lays one of three road levels (#57); dragging over a road of another level rebuilds it, paying only the difference.
+function selectGreen(v:number){green=v;document.querySelectorAll<HTMLButtonElement>('[data-green]').forEach(b=>{const on=Number(b.dataset.green)===v;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
+ const [,n,,d]=GREENS.find(([k])=>k===v)!;$('#tool-hint').textContent=`${n} · ${d}`;paintHover();}
 function selectRoadLevel(l:RoadLevel){roadLevel=l;document.querySelectorAll<HTMLButtonElement>('[data-road-level]').forEach(b=>{const on=Number(b.dataset.roadLevel)===l;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
  const r=ROAD_LEVELS[l];$('#tool-hint').textContent=`${r.name} · ${r.desc} · ¥${r.cost}/格 · 拖过已有道路可升级或降级，只收差价`;paintHover();}
 document.querySelectorAll<HTMLButtonElement>('[data-road-level]').forEach(b=>b.onclick=()=>{sound.click();selectRoadLevel(Number(b.dataset.roadLevel) as RoadLevel);if(tool!=='road')selectTool('road');});
@@ -717,7 +723,7 @@ function paintHover(){overlay.clear();overlay.alpha=1;let tag:{text:string;bad:b
   overlay.poly(pts).stroke({color:ok?0x2f7a62:0xb53a36,width:2.5,alpha:1,join:'round'});
   updateServicePreview();showCostTag(tag);return;}
  if(tool==='transit'){paintTransitHover(tile);return;}
- if(tool==='tree'){const ok=city.canPlace(hover.x,hover.y,1,1);tag=treeCostTag(city,sim.money,hover);tile(hover.x,hover.y,ok?0x82b5a1:0xdf9696,.55);showCostTag(tag);return;}
+ if(tool==='tree'){const ok=city.canPlace(hover.x,hover.y,1,1);tag=treeCostTag(city,sim.money,hover,green<0?undefined:green);tile(hover.x,hover.y,ok?0x82b5a1:0xdf9696,.55);showCostTag(tag);return;}
  showCostTag(null);
 }
 // --- Map expansion (#58) ---------------------------------------------------------
@@ -753,8 +759,8 @@ function selectTool(t:Tool){
  if(tool==='transit'&&t!=='transit'){draft=null;draftP=null;setLayer(layerBeforeTransit);}
  if(t==='transit'&&tool!=='transit'){layerBeforeTransit=layer;setLayer('transit');}
  tool=t;document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>{const active=b.dataset.tool===t;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
- $('#tool-name').textContent=TOOL_INFO[t].label;$('#tool-hint').textContent=TOOL_INFO[t].hint;$('#services').hidden=t!=='service';$('#densities').hidden=t!=='zoneR';$('#industries').hidden=t!=='zoneI';$('#roadlevels').hidden=t!=='road';$('#transit').hidden=t!=='transit';
- if(t==='service')selectService(serviceKind);if(t==='zoneR')selectDensity(resZone);else if(t==='zoneI')selectIndustry(indZone);else if(t!=='select')hideBuildingCard();if(t==='road')selectRoadLevel(roadLevel);if(t==='transit')selectTransitMode(transitMode);
+ $('#tool-name').textContent=TOOL_INFO[t].label;$('#tool-hint').textContent=TOOL_INFO[t].hint;$('#services').hidden=t!=='service';$('#densities').hidden=t!=='zoneR';$('#industries').hidden=t!=='zoneI';$('#roadlevels').hidden=t!=='road';$('#greens').hidden=t!=='tree';$('#transit').hidden=t!=='transit';
+ if(t==='service')selectService(serviceKind);if(t==='zoneR')selectDensity(resZone);else if(t==='zoneI')selectIndustry(indZone);else if(t!=='select')hideBuildingCard();if(t==='road')selectRoadLevel(roadLevel);if(t==='tree')selectGreen(green);if(t==='transit')selectTransitMode(transitMode);
  app.canvas.style.cursor=t==='select'?'grab':'crosshair';drag=null;paintHover();
 }
 document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>b.onclick=()=>{sound.tool();selectTool(b.dataset.tool as Tool);});
@@ -808,7 +814,7 @@ app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan,b
   // Removing the last road to the map edge silently stops all moving in (#53), so that one demolition asks first.
   if(!b&&clearCutsOutside(city,d.start,c))void askChoice('拆掉最后一个城外出入口？','这是最后一段通到地图边缘的道路。拆掉后没人能从城外搬进来，住宅会停止增长。',[['cancel','保留',true],['ok','仍然拆除']]).then(v=>{if(v==='ok'){act(clear);changed();}});
   else act(b?{t:'erase',id:b.id}:clear);}
- else if(tool==='tree'&&!moved)act({t:'tree',p:c});
+ else if(tool==='tree'&&!moved)act(green<0?{t:'tree',p:c}:{t:'tree',p:c,decor:green});
  else if(tool==='service'&&!moved)act({t:'service',kind:serviceKind,p:c});
  else if(tool==='transit'&&!moved)transitClick(c,e.clientX,e.clientY);
  changed();showCostTag(null);});

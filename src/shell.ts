@@ -6,7 +6,7 @@ import { ROAD_LEVELS, ROAD_ORDER } from './roads';
 import { TRANSIT } from './transit';
 import { PRESET_LABEL } from './core';
 const PRESET_HINT = { plain: '一整片平地', valley: '一条河穿过，要架桥', bay: '西南面临海' } as const;
-import { TOOLS, TOOL_INFO, SPEED_GLYPH, DENSITIES, INDUSTRIES, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS } from './tools';
+import { TOOLS, TOOL_INFO, SPEED_GLYPH, DENSITIES, INDUSTRIES, GREENS, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS } from './tools';
 
 export function mountShell(root: HTMLElement = document.querySelector<HTMLElement>('#app')!) {
  root.innerHTML = `
@@ -43,6 +43,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <section class="tool-context" aria-label="当前工具"><div class="tool-context-head"><b id="tool-name">浏览</b><span id="tool-hint">拖动画面探索</span></div>
  <div class="services densities" id="densities" hidden>${DENSITIES.map(([z,n,d])=>`<button class="tile" data-density="${z}" aria-pressed="false"><b><i class="swatch z${z}"></i>${n}</b><span>${d}</span></button>`).join('')}</div>
  <div class="services densities roadlevels" id="roadlevels" hidden>${ROAD_ORDER.map(l=>`<button class="tile" data-road-level="${l}" aria-pressed="false"><b><i class="swatch road${l}"></i>${ROAD_LEVELS[l].name}</b><span>${ROAD_LEVELS[l].short} · ¥${ROAD_LEVELS[l].cost}/格</span></button>`).join('')}</div>
+ <div class="services densities greens" id="greens" hidden>${GREENS.map(([v,n,d])=>`<button class="tile" data-green="${v}" aria-pressed="false"><b>${n}</b><span>${d}</span></button>`).join('')}</div>
  <div class="services densities industries" id="industries" hidden>${INDUSTRIES.map(([z,n,d])=>`<button class="tile" data-industry="${z}" aria-pressed="false"><b><i class="swatch z${z}"></i>${n}</b><span>${d}</span></button>`).join('')}</div>
  <div class="transit-box" id="transit" hidden><div class="services densities transitmodes">${([['stop','建站',`路边一格 · ¥${TRANSIT.stopCost} · 月 ¥${TRANSIT.stopUpkeep}`],['line','线路','依次点站 · 再点开通']] as const).map(([k,n,d])=>`<button class="tile" data-transit="${k}" aria-pressed="false"><b>${n}</b><span>${d}</span></button>`).join('')}</div>
  <div class="line-draft" id="line-draft" hidden><span id="line-draft-text"></span><button type="button" id="line-save" class="btn-text">开通</button><button type="button" id="line-cancel" class="btn-text">取消</button></div>
