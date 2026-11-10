@@ -4,13 +4,14 @@ import assert from 'node:assert/strict';
 import { City, ZONE_OF, createDemo, type Building, type Kind } from '../src/core';
 import { analyze, newState, openDemo, step, type Analysis, type SimState } from '../src/sim';
 import { inspectBuilding, formatBuildingCard, type BuildingReport, type Why } from '../src/inspect';
+import { cityNames } from '../src/names';
 import { voiceLine, voiceOf, GOOD, SAYS, DOWNSTAIRS, type Voice } from '../src/voice';
 
 const N = 64;
 const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) c.roads[y*N+x] = 1; };
 const put = (c: City, kind: Kind, x: number, y: number, floors = 2) => { const b = c.place(kind, x, y, 0, 0, { w: 2, d: 2, floors }); assert.ok(b, `${kind} at ${x},${y}`); return b!; };
 const linesOf = (why: Why | undefined, v: Voice) => { const s = why ? SAYS[why] : GOOD[v]; return Array.isArray(s) ? s : s[v] ?? []; };
-const card = (c: City, s: SimState, a: Analysis, b: Building) => { const r = inspectBuilding(c, s, a, b); return { r, html: formatBuildingCard(r), line: voiceLine(r) }; };
+const card = (c: City, s: SimState, a: Analysis, b: Building, names = cityNames(c, s.streets)) => { const r = inspectBuilding(c, s, a, b, names); return { r, html: formatBuildingCard(r), line: voiceLine(r) }; };
 
 // What each sentence claims, checked against the card's own numbers (#81 acceptance: the sentence never contradicts them).
 const CLAIM: Partial<Record<Why, (r: BuildingReport) => boolean>> = {
@@ -23,12 +24,12 @@ const CLAIM: Partial<Record<Why, (r: BuildingReport) => boolean>> = {
  quiet: r => r.landValue < .35, movingIn: r => r.occ < .35, vacant: r => r.occ < .35,
 };
 function checkCity(c: City, s: SimState, a: Analysis) {
- let n = 0;
+ let n = 0; const names = cityNames(c, s.streets);
  for (const b of c.buildings.values()) {
-  const { r, html, line } = card(c, s, a, b), v = voiceOf(r.zone, r.why[0]);
+  const { r, html, line } = card(c, s, a, b, names), v = voiceOf(r.zone, r.why[0]);
   if (!v) { assert.equal(line, null, `${b.kind} has no voice`); continue; }
   assert.equal(r.why.length, r.reasons.length, 'one tag per reason');
-  assert.ok(line && (linesOf(r.why[0], v).includes(line) || v === 'mixed' && line === DOWNSTAIRS[r.shop!]), `${b.kind} #${b.id}: "${line}" for ${r.why[0] ?? 'good'}`);
+  assert.ok(line && (linesOf(r.why[0], v).includes(line) || v === 'mixed' && r.shop && (line === DOWNSTAIRS[r.shop] || line === DOWNSTAIRS[r.shop].replace(`楼下是${r.shop}`, `楼下是${r.shopName}`))), `${b.kind} #${b.id}: "${line}" for ${r.why[0] ?? 'good'}`);
   const claim = r.why[0] && CLAIM[r.why[0]];
   if (claim) assert.ok(claim(r), `${b.kind} #${b.id} says ${r.why[0]} but the numbers disagree`);
   assert.ok(html.indexOf(line) < html.indexOf('<div class="stat">'), 'the sentence comes before the numbers');

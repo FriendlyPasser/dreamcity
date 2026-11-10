@@ -8,6 +8,7 @@ import { normalizeCityName, resolveSoftEvent, softById } from './goals';
 import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './terrain';
 import { BLOCK } from './core';
 import { stopSpot, TRANSIT, LINE_COLORS, MAX_LINES, MAX_LINE_STOPS, type BusLine } from './transit';
+import { applyStreetName, type StreetStamp } from './names';
 export type Edit =
  | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
  | { t: 'erase'; id: number } | { t: 'tree'; p: Point } | { t: 'service'; kind: ServiceKind; p: Point }
@@ -17,7 +18,7 @@ export type Edit =
  // Map expansion (#58): buy block k (row-major over the BLOCK grid).
  | { t: 'expand'; block: number }
  | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number } | { t: 'tutorial'; step: number } | { t: 'day'; day: number }
- | { t: 'rename'; name: string } | { t: 'event'; choice: string }
+ | { t: 'rename'; name: string } | { t: 'street'; at: number; axis: 'x' | 'y'; name: string } | { t: 'event'; choice: string }
  // Test hook (like 'day'): queue a city event as if a month end had drawn it.
  | { t: 'queueEvent'; id: string }
  // Test hook (like 'day'): jump to a milestone without its reward, e.g. to get expansion claims in a browser test.
@@ -219,6 +220,12 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
    sim.cityName = normalizeCityName(e.name);
    return { ok: true, msg: `城市改名为「${sim.cityName}」。` };
   }
+  case 'street': {
+   const r = applyStreetName(city, sim.streets, e.at, e.axis, e.name);
+   if (!r.ok) return fail(r.msg);
+   sim.streets = r.stamps;
+   return { ok: true, msg: r.msg };
+  }
   case 'milestone': sim.milestone = Math.max(0, Math.min(MILESTONES.length-1, Math.floor(e.level))); return { ok: true };
   case 'queueEvent': {
    if (sim.pendingEvent || !softById(e.id)) return fail('已有待处理的城市小事。');
@@ -231,4 +238,4 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
  }
 }
 // Edits that change the analysis (map, taxes, budget), as opposed to bookkeeping.
-export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='queueEvent';
+export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='queueEvent';

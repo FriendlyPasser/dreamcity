@@ -223,6 +223,9 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 #building-card .reasons{margin:6px 0 0;padding-left:18px;line-height:1.55;color:var(--warn-text)}
 #building-card .ok-line{margin:var(--sp-2) 0 0;color:var(--ok);line-height:1.5}
 #building-card .voice{margin:0 0 var(--sp-3);font-family:var(--serif);line-height:1.6;color:var(--ink)}
+#building-card .city-name-row{margin:var(--sp-3) 0 var(--sp-2);gap:8px}
+#building-card #street-name{flex:1;min-width:0}
+#building-card .note{margin:0;color:var(--muted);line-height:1.55}
 
 #guide{position:fixed;left:calc(var(--edge) + 76px);top:var(--top);width:260px;padding:calc(var(--sp-4) + 10px) 18px var(--sp-4);border-radius:var(--r-lg);font-size:var(--fs-min);color:var(--muted);line-height:1.7;z-index:17}
 #guide[hidden]{display:none}

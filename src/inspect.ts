@@ -10,6 +10,7 @@ import { foodRole } from './food';
 import { stopRoad, stopSpot, TRANSIT } from './transit';
 import { voiceLine } from './voice';
 import { shopOf } from './shops';
+import { cityNames, type Address, type CityNames } from './names';
 
 const yuan = (n: number) => `¥${Math.round(n).toLocaleString('zh-CN')}`;
 const pct = (v: number) => `${Math.round(Math.max(0, Math.min(1, v))*100)}%`;
@@ -130,7 +131,9 @@ export type Why = 'noFood' | 'noStock' | 'noCrops' | 'surplus' | 'noPower' | 'lo
 export type BuildingReport = {
  id: number; label: string; kind: Building['kind'];
  // The kind of shop (#81) of a shop or of a mixed-use building's ground floor; null for other buildings.
- shop: string | null; floors: number; occ: number; zone: number; residents: number; jobs: number;
+ shop: string | null;
+ // #81: generated shop name and house address; not saved.
+ shopName: string | null; address: Address | null; floors: number; occ: number; zone: number; residents: number; jobs: number;
  coverage: Record<ServiceKind, number>;
  landValue: number; pollution: number; noise: number; happiness: number;
  // The tax rate on this building's own trade (commercial for shops and mixed-use, industrial for workshops); null for homes.
@@ -146,7 +149,7 @@ export type BuildingReport = {
  transit: [string, string][];
 };
 
-export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | null, b: Building): BuildingReport {
+export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | null, b: Building, names?: CityNames): BuildingReport {
  const n = city.size, idx = b.y*n+b.x, z = ZONE_OF[b.kind], occ = b.occ ?? 1;
  const zero = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  const coverage = analysis ? {
@@ -157,6 +160,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  const happiness = analysis?.happiness[idx] ?? 0;
  const commute = analysis && housesPeople(z) ? (analysis.traffic.commute.get(b.id) ?? null) : null;
  const job = analysis && housesPeople(z) ? analysis.traffic.employment.homes.get(b.id) : undefined;
+ const named = names ?? cityNames(city, sim.streets);
  const reasons: string[] = [], why: Why[] = [], say = (w: Why, s: string) => { why.push(w); reasons.push(s); };
  // Bus stops are not zoned and get no sentence, so their untagged reasons never reach the voice line.
  const food = foodLine(sim, analysis, b, say), transit = transitRows(city, analysis, b, reasons);
@@ -202,7 +206,8 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  }
  const u = uses(b);
  return {
-  id: b.id, label: specs[b.kind].label, shop: shopOf(b)?.name ?? null, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs: Math.round((u.c+u.i)*occ),
+  id: b.id, label: specs[b.kind].label, shop: shopOf(b)?.name ?? null, shopName: named.shops.get(b.id) ?? null,
+  address: named.addr.get(b.id) ?? null, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs: Math.round((u.c+u.i)*occ),
   coverage, landValue, pollution, noise, happiness,
   tax: z===2 || z===6 ? { label: '商业税', rate: sim.taxes.c } : isIndustry(z) ? { label: '工业税', rate: sim.taxes.i } : null,
   commute: commute !== null && isFinite(commute) ? commute : (commute === null ? null : Infinity),
@@ -243,9 +248,24 @@ function meterRow(label: string, v: number): string {
 }
 
 const GAP_TEXT: Record<JobGap, string> = { noRoad: '不临路', noRoute: '无路可达', noJob: '无空缺岗位' };
+
+function cardTitle(r: BuildingReport) {
+ if (r.shopName) return r.shopName;
+ if (r.address && (r.residents || r.zone===1 || r.zone===4 || r.zone===5)) return r.address.text;
+ return r.label;
+}
+function cardSub(r: BuildingReport) {
+ if (r.kind==='stop') return '公共交通';
+ if (!r.floors) return '地景';
+ const bits: string[] = [];
+ if (!r.shopName && r.address && r.label!==cardTitle(r)) bits.push(r.label);
+ bits.push(`${r.floors} 层`);
+ if (r.shop) bits.push(r.zone===6 ? `底层${r.shop}` : r.shop);
+ return bits.join(' · ');
+}
 export function formatBuildingCard(r: BuildingReport): string {
  const lines: string[] = [], work = r.zone===2 || isIndustry(r.zone as Zone);
- lines.push(`<div class="panel-title">${r.label}<small>${r.kind==='stop' ? '公共交通' : r.floors ? `${r.floors} 层${r.shop ? r.zone===6 ? ` · 底层${r.shop}` : ` · ${r.shop}` : r.zone===6 ? ' · 底层商铺' : ''}` : '地景'}</small></div>`);
+ lines.push(`<div class="panel-title">${cardTitle(r)}<small>${cardSub(r)}</small></div>`);
  if (r.kind==='stop') {
   lines.push(...r.transit.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`));
   if (r.reasons.length) lines.push(`<ul class="reasons">${r.reasons.map(s => `<li>${s}</li>`).join('')}</ul>`);

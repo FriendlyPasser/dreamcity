@@ -15,6 +15,8 @@
 //  8  Buses (#57): 'stop' buildings, sim.lines / nextLine / riders, ledger.fares / transit. Older saves have no lines.
 //  9  Terrain and expansion (#58): optional city.terrain (0 land, 1 water), city.open (one byte per 32×32 block) and
 //     city.land (preset + seed). Older saves have none of them: flat ground, every block open, so nothing changes.
+// 10  Player-renamed streets (#81): sim.streets, a list of { at, axis, name }. Auto-generated names are not saved;
+//     a version-9 save gets an empty list.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
@@ -22,7 +24,7 @@ import { upgradeState, HISTORY_MONTHS, type SimState, type MonthPoint } from './
 import { MILESTONES } from './progress';
 import { MAX_LINES, MAX_LINE_STOPS } from './transit';
 import { connectToEdge } from './traffic';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 9;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 10;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -69,6 +71,8 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  6: raw => ({ ...raw, version: 7 }),
  7: raw => ({ ...raw, version: 8 }),
  8: raw => ({ ...raw, version: 9 }),
+ // Player-renamed streets (#81). Older saves have none.
+ 9: raw => ({ ...raw, version: 10, sim: isObj(raw.sim) ? { ...raw.sim, streets: Array.isArray(raw.sim.streets) ? raw.sim.streets : [] } : raw.sim }),
 };
 export function migrate(raw: unknown): Raw {
  let v = versionOf(raw), cur = raw as Raw;
@@ -187,6 +191,11 @@ function checkSim(raw: unknown): SimState {
  });
  // Like nextId: derived, so repaired rather than rejected.
  if (!int(s.nextLine, 1, 1e6) || [...ids].some(id => id >= s.nextLine)) s.nextLine = Math.max(0, ...ids)+1;
+ if (!Array.isArray(s.streets)) bad('streets');
+ s.streets = s.streets.map(p => {
+  if (!int(p.at, 0, 2**31-1) || (p.axis !== 'x' && p.axis !== 'y') || typeof p.name !== 'string' || !p.name.length || p.name.length > 16) bad('streets');
+  return { at: p.at, axis: p.axis, name: p.name };
+ });
  return s;
 }
 // Migrate and check a raw save. Throws SaveContentError ('version' for a newer game, 'corrupt' otherwise); never returns
