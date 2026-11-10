@@ -461,3 +461,12 @@ dialog p{color:var(--muted)}
 .wish-accept{padding:3px 12px;border-radius:var(--r-sm);background:var(--wall-i);box-shadow:0 2px 0 var(--wall-i-side);font-size:var(--fs-min);color:var(--ink)}
 .wish-on{color:var(--accent)}
 .wish-empty{font-size:var(--fs-min);color:var(--soft)}
+
+/* 拍照模式（#83）：界面让开，只留取景框和写真馆面板 */
+body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(dialog){display:none!important}
+.photo-frame{position:fixed;z-index:30;pointer-events:none;box-shadow:0 0 0 200vmax #3b302b5c;outline:1.5px solid #fdf8efcc;border-radius:2px}
+.photo-panel{position:fixed;z-index:31;left:50%;bottom:12px;transform:translateX(-50%);width:min(760px,calc(100vw - 24px));box-sizing:border-box;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 14px;border-radius:var(--r-md);background:var(--paper);border:1.5px solid var(--outline);box-shadow:var(--shadow-2)}
+.photo-head{flex:1 0 100%;display:flex;gap:10px;align-items:baseline}.photo-head b{font-family:var(--serif);font-weight:500;font-size:var(--fs-title)}.photo-head small{color:var(--muted);font-size:var(--fs-min)}
+.photo-row{display:flex;align-items:center;gap:6px}.photo-k{font-size:var(--fs-min);color:var(--muted)}
+.photo-row input{width:min(300px,calc(100vw - 60px));padding:7px 10px;border-radius:var(--r-sm);border:1.5px solid var(--outline-soft);background:var(--raised);font:inherit;color:var(--ink)}
+.photo-acts{margin-left:auto;gap:8px}.photo-acts .btn{padding:7px 14px}
