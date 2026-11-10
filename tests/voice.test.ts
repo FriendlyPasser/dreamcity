@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { City, ZONE_OF, createDemo, type Building, type Kind } from '../src/core';
 import { analyze, newState, openDemo, step, type Analysis, type SimState } from '../src/sim';
 import { inspectBuilding, formatBuildingCard, type BuildingReport, type Why } from '../src/inspect';
-import { voiceLine, voiceOf, GOOD, SAYS, type Voice } from '../src/voice';
+import { voiceLine, voiceOf, GOOD, SAYS, DOWNSTAIRS, type Voice } from '../src/voice';
 
 const N = 64;
 const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) c.roads[y*N+x] = 1; };
@@ -28,7 +28,7 @@ function checkCity(c: City, s: SimState, a: Analysis) {
   const { r, html, line } = card(c, s, a, b), v = voiceOf(r.zone, r.why[0]);
   if (!v) { assert.equal(line, null, `${b.kind} has no voice`); continue; }
   assert.equal(r.why.length, r.reasons.length, 'one tag per reason');
-  assert.ok(line && linesOf(r.why[0], v).includes(line), `${b.kind} #${b.id}: "${line}" for ${r.why[0] ?? 'good'}`);
+  assert.ok(line && (linesOf(r.why[0], v).includes(line) || v === 'mixed' && line === DOWNSTAIRS[r.shop!]), `${b.kind} #${b.id}: "${line}" for ${r.why[0] ?? 'good'}`);
   const claim = r.why[0] && CLAIM[r.why[0]];
   if (claim) assert.ok(claim(r), `${b.kind} #${b.id} says ${r.why[0]} but the numbers disagree`);
   assert.ok(html.indexOf(line) < html.indexOf('<div class="stat">'), 'the sentence comes before the numbers');
@@ -48,6 +48,7 @@ test('every reason and every kind of building has at least three lines, in the #
  assert.deepEqual(new Set(reach.map(([w]) => w)), new Set(Object.keys(SAYS)), 'every tag is listed');
  for (const [w, vs] of reach) for (const v of vs) { const l = linesOf(w, v); assert.ok(l.length >= 3, `${w}/${v}`); all.push(...l); }
  for (const v of Object.keys(GOOD) as Voice[]) { assert.ok(GOOD[v].length >= 3, v); all.push(...GOOD[v]); }
+ all.push(...Object.values(DOWNSTAIRS));
  for (const l of new Set(all)) {
   assert.match(l, /^[^!！?？a-zA-Z0-9]+。$/, `"${l}": Chinese only, ends quietly`);
   assert.ok(l.length <= 34, `"${l}" is short`);

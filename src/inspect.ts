@@ -9,6 +9,7 @@ import type { JobGap, Employment } from './traffic';
 import { foodRole } from './food';
 import { stopRoad, stopSpot, TRANSIT } from './transit';
 import { voiceLine } from './voice';
+import { shopOf } from './shops';
 
 const yuan = (n: number) => `¥${Math.round(n).toLocaleString('zh-CN')}`;
 const pct = (v: number) => `${Math.round(Math.max(0, Math.min(1, v))*100)}%`;
@@ -127,7 +128,9 @@ export type Why = 'noFood' | 'noStock' | 'noCrops' | 'surplus' | 'noPower' | 'lo
  | 'safety' | 'police' | 'fire' | 'care' | 'school' | 'clinic' | 'overload' | 'park' | 'smog' | 'noise'
  | 'stranded' | 'noJob' | 'commute' | 'tax' | 'gloomy' | 'quiet' | 'smogShop' | 'taxShop' | 'movingIn' | 'vacant';
 export type BuildingReport = {
- id: number; label: string; kind: Building['kind']; floors: number; occ: number; zone: number; residents: number; jobs: number;
+ id: number; label: string; kind: Building['kind'];
+ // The kind of shop (#81) of a shop or of a mixed-use building's ground floor; null for other buildings.
+ shop: string | null; floors: number; occ: number; zone: number; residents: number; jobs: number;
  coverage: Record<ServiceKind, number>;
  landValue: number; pollution: number; noise: number; happiness: number;
  // The tax rate on this building's own trade (commercial for shops and mixed-use, industrial for workshops); null for homes.
@@ -199,7 +202,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  }
  const u = uses(b);
  return {
-  id: b.id, label: specs[b.kind].label, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs: Math.round((u.c+u.i)*occ),
+  id: b.id, label: specs[b.kind].label, shop: shopOf(b)?.name ?? null, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs: Math.round((u.c+u.i)*occ),
   coverage, landValue, pollution, noise, happiness,
   tax: z===2 || z===6 ? { label: '商业税', rate: sim.taxes.c } : isIndustry(z) ? { label: '工业税', rate: sim.taxes.i } : null,
   commute: commute !== null && isFinite(commute) ? commute : (commute === null ? null : Infinity),
@@ -242,7 +245,7 @@ function meterRow(label: string, v: number): string {
 const GAP_TEXT: Record<JobGap, string> = { noRoad: '不临路', noRoute: '无路可达', noJob: '无空缺岗位' };
 export function formatBuildingCard(r: BuildingReport): string {
  const lines: string[] = [], work = r.zone===2 || isIndustry(r.zone as Zone);
- lines.push(`<div class="panel-title">${r.label}<small>${r.kind==='stop' ? '公共交通' : r.floors ? `${r.floors} 层${r.zone===6 ? ' · 底层商铺' : ''}` : '地景'}</small></div>`);
+ lines.push(`<div class="panel-title">${r.label}<small>${r.kind==='stop' ? '公共交通' : r.floors ? `${r.floors} 层${r.shop ? r.zone===6 ? ` · 底层${r.shop}` : ` · ${r.shop}` : r.zone===6 ? ' · 底层商铺' : ''}` : '地景'}</small></div>`);
  if (r.kind==='stop') {
   lines.push(...r.transit.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`));
   if (r.reasons.length) lines.push(`<ul class="reasons">${r.reasons.map(s => `<li>${s}</li>`).join('')}</ul>`);

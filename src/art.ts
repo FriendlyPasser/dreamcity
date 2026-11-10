@@ -1,6 +1,7 @@
 import { Graphics, Rectangle, type Application, type Texture } from 'pixi.js';
 import { iso, palette, seeded, isService, type Building, type Point, type ServiceKind } from './core';
 import type { Season } from './seasons';
+import { SHOPS, shopIndex, type Shop } from './shops';
 // Style tokens: soft warm-brown ink (not black) and three-tone faces (top lightest, left base, right darkest),
 // shaded toward warm brown rather than purple so the city reads gentle and warm.
 export const INK=0x76625f, LINE=1.6;
@@ -66,14 +67,18 @@ function balcony(g:Graphics,x:number,y:number,len:number,z:number){
  for(let k=0;k<=4;k++){const p=iso(x+len*k/4,y+.16,z),q=iso(x+len*k/4,y+.16,z+7);g.moveTo(p.x,p.y).lineTo(q.x,q.y).stroke({color:INK,width:.8});}
 }
 export type BuildingArt={g:Graphics;glow:Graphics;flags:Graphics[]};
-export function drawBuilding(b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>,season:Season='autumn',facade=false):BuildingArt{
+// id picks the shop kind of shops and mixed-use buildings (#81); without it they get the plain storefront.
+type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number};
+export function drawBuilding(b:Look,season:Season='autumn',facade=false):BuildingArt{
  const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()]};
  glow=out.glow;flags=out.flags;
  try{drawInto(out.g,b,season,facade);}finally{glow=null;flags=null;}
  return out;
 }
 const ROOFS=[0xd9806f,0x7f8fc9,0x6fae9c];
-function drawInto(g:Graphics,b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>,season:Season,facade=false){
+function drawInto(g:Graphics,b:Look,season:Season,facade=false){
+ // A shop kind brings its own wall colour, so the colour drops out of the texture key (artKey).
+ const shop=SHOPS[shopIndex(b)];if(shop)b={...b,color:shop.wall};
  const c=soften(hex(palette[b.color])),rand=seeded(b.color*131+b.variant*17+b.floors*7+b.w*3+b.d+(b.kind==='shop'?999:0));
  if(b.kind==='tree')return drawTree(g,b.color,b.variant,season);
  if(b.kind==='park')return drawPark(g,b.w,b.d,season);
@@ -96,7 +101,15 @@ function drawInto(g:Graphics,b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'va
  windows(g,'R',xr,y0,d,b.floors,corner?1:0,rand);
  const awn=(b.color+b.variant+b.w)%3,stripes=STRIPES[(b.color+b.variant)%STRIPES.length];
  // Ground floor: storefront band + awning, or a simple door.
- if(shopFront){
+ if(shop){
+  const top=b.kind==='shop'?FLOOR+BASE-2:FLOOR+2;
+  storefront(g,'L',x0,yl,w,top);
+  awning(g,'L',x0,yl,.08,w-.08,top-6,shop.awning,shop.style);
+  if(corner){storefront(g,'R',xr,y0,d,top);awning(g,'R',xr,y0,.08,d-.08,top-6,shop.awning,shop.style);}
+  shopSign(g,shop,x0,yl,w,top);shopProps(g,shop,x0,yl,w,top);
+  // Taller shops and mixed-use towers also hang a tall sign off the front corner.
+  if(b.floors>=(b.kind==='shop'?2:3))tallSign(g,shop,xr,yl,top+8,Math.min(h-3,top+8+FLOOR*1.6));
+ }else if(shopFront){
   const top=b.kind==='shop'?FLOOR+BASE-2:FLOOR+2;
   storefront(g,'L',x0,yl,w,top);
   awning(g,'L',x0,yl,.08,w-.08,top-6,stripes,awn);
@@ -134,6 +147,66 @@ function drawInto(g:Graphics,b:Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'va
  }
  // Bunting strung along the front roof edge, in two frames so it can flutter.
  if(b.variant!==1||tower)bunting(x0,xr,yl,h,w,b.color);
+}
+// —— Shop kinds (#81): sign, doorstep props and a tall sign, all on the front (+y) wall. Signs and lanterns light up at night.
+function shopSign(g:Graphics,s:Shop,x0:number,yl:number,w:number,top:number){
+ const zc=top+1.5,mid=iso(x0+w*.5,yl,zc);
+ if(s.sign==='board'||s.sign==='wide'){const k=s.sign==='wide'?.38:.25,q=wallQuad('L',x0,yl,w*k,w*(1-k),top-2,top+5);polygon(g,q,s.ink,1.4);light(q);icon(g,s.icon,mid.x,mid.y);
+  if(s.sign==='wide')for(const t of [.2,.8]){const p=iso(x0+w*t,yl,zc);icon(g,s.icon,p.x,p.y);}}
+ else if(s.sign==='round'){const p=iso(x0+w*.5,yl,zc+2);g.circle(p.x,p.y,7).fill(s.ink).stroke({color:INK,width:1.4});glow?.circle(p.x,p.y,10).fill({color:LIT,alpha:.45});icon(g,s.icon,p.x,p.y);}
+ else if(s.sign==='arch'){const q:Point[]=[];for(let i=0;i<=8;i++){const t=i/8;q.push(iso(x0+w*(.28+.44*t),yl,top+3+5*Math.sin(Math.PI*t)));}
+  q.push(iso(x0+w*.72,yl,top-2),iso(x0+w*.28,yl,top-2));polygon(g,q,s.ink,1.4);light(q);icon(g,s.icon,mid.x,mid.y+1);}
+ else{// blade: a small board on a bracket, standing out from the wall near the door
+  const x=x0+.2,a=iso(x,yl,top+6),e=iso(x,yl+.42,top+6);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:1.3});
+  const q=[iso(x,yl+.1,top+5),iso(x,yl+.38,top+5),iso(x,yl+.38,top-7),iso(x,yl+.1,top-7)];polygon(g,q,s.ink,1.3);light(q);
+  const p=iso(x,yl+.24,top-1);icon(g,s.icon,p.x,p.y);}
+}
+function tallSign(g:Graphics,s:Shop,xr:number,yl:number,z0:number,z1:number){
+ if(z1-z0<14)return;
+ const x=xr-.16,q=[iso(x,yl+.04,z1),iso(x,yl+.3,z1),iso(x,yl+.3,z0),iso(x,yl+.04,z0)];polygon(g,q,s.ink,1.4);light(q);
+ const top=iso(x,yl+.17,z1-6);icon(g,s.icon,top.x,top.y);
+ for(let z=z1-15;z>z0+3;z-=7){const p=iso(x,yl+.17,z);g.roundRect(p.x-2.4,p.y-2,4.8,4,1).fill(0xfdfaf2);}
+}
+// A picture on the sign instead of lettering, about 10 px across, centred on (x, y).
+function icon(g:Graphics,k:Shop['icon'],x:number,y:number){
+ const S={color:INK,width:.8},C=0xfdfaf2;
+ switch(k){
+  case 'bread':g.ellipse(x,y,4.6,2.8).fill(0xe8b56e).stroke(S);for(const d of [-2,0,2])g.moveTo(x+d-.8,y-1.6).lineTo(x+d+.8,y+1.2).stroke({color:C,width:.9});break;
+  case 'onigiri':g.poly([x,y-4,x+4.2,y+3,x-4.2,y+3]).fill(C).stroke(S);g.rect(x-1.6,y+.6,3.2,2.4).fill(0x3f4a5a);break;
+  case 'ramen':g.poly([x-5,y-.5,x+5,y-.5,x+3,y+3.5,x-3,y+3.5]).fill(C).stroke(S);for(const d of [-2,1.5])g.moveTo(x+d,y-1.5).quadraticCurveTo(x+d+1.5,y-3.5,x+d,y-5.5).stroke({color:C,width:1});break;
+  case 'book':g.rect(x-4.5,y-3,4.3,6).fill(C).stroke(S);g.rect(x+.2,y-3,4.3,6).fill(C).stroke(S);break;
+  case 'flower':for(let i=0;i<5;i++){const a=i*Math.PI*2/5;g.circle(x+Math.cos(a)*2.6,y+Math.sin(a)*2.6,1.8).fill(0xf6b9cb);}g.circle(x,y,1.5).fill(0xf6c343);break;
+  case 'cup':g.roundRect(x-3.5,y-2,6,5,1.2).fill(C).stroke(S);g.circle(x+3.4,y,1.6).stroke({color:C,width:1});g.moveTo(x-1,y-3).quadraticCurveTo(x,y-5,x-1,y-6.5).stroke({color:C,width:.9});break;
+  case 'bell':g.poly([x-3.5,y+2.5,x-2.5,y-1.5,x,y-3.5,x+2.5,y-1.5,x+3.5,y+2.5]).fill(0xf6c343).stroke(S);g.circle(x,y+3.4,1).fill(C);break;
+  case 'fruit':g.circle(x-2,y+.8,2.6).fill(0xf0a040).stroke(S);g.circle(x+2.4,y+.8,2.6).fill(0xe0525a).stroke(S);g.ellipse(x+.3,y-2.6,1.8,1).fill(0x9bd37a);break;
+  case 'barber':g.roundRect(x-2,y-4.5,4,9,1.5).fill(C).stroke(S);for(const d of [-3,0,3])g.moveTo(x-2,y+d+1).lineTo(x+2,y+d-1).stroke({color:d?0xdf6a66:0x5f79c4,width:1.1});break;
+  case 'steam':g.ellipse(x,y+2.6,4.2,1.5).stroke({color:C,width:1});for(const d of [-2.2,0,2.2])g.moveTo(x+d,y+1.5).quadraticCurveTo(x+d+1.4,y-.8,x+d,y-2.4).quadraticCurveTo(x+d-1.4,y-3.6,x+d,y-5).stroke({color:C,width:.9});break;
+ }
+}
+// Doorstep props, standing just in front of the shop window (under the awning's edge).
+function shopProps(g:Graphics,s:Shop,x0:number,yl:number,w:number,top:number){
+ for(const p of s.props)switch(p){
+  case 'noren':{const u0=w*.14,u1=Math.min(w*.46,u0+.7),n=3;for(let i=0;i<n;i++){const a=u0+(u1-u0)*i/n+.015,e=u0+(u1-u0)*(i+1)/n-.015;polygon(g,wallQuad('L',x0,yl+.04,a,e,top-15,top-6),s.awning[0]===CREAM?s.ink:s.awning[0],1);}
+   const m=iso(x0+(u0+u1)/2,yl+.04,top-10);g.circle(m.x,m.y,1.6).fill(0xfdfaf2);break;}
+  case 'lantern':for(const u of [.1,w-.1]){const p=iso(x0+u,yl+.3,top-9);g.moveTo(p.x,p.y-5).lineTo(p.x,p.y-3.5).stroke({color:INK,width:.9});
+   g.ellipse(p.x,p.y,3,4).fill(0xe0525a).stroke({color:INK,width:1});g.moveTo(p.x-2.6,p.y).lineTo(p.x+2.6,p.y).stroke({color:0x8c3b3b,width:.6});glow?.circle(p.x,p.y,7).fill({color:0xffb27a,alpha:.6});}break;
+  case 'rack':{const x=x0+w*.68;block(g,x,yl+.06,.34,.14,0,10,0xc58a5c,1.1);for(let i=0;i<3;i++){const p=iso(x+.07+i*.1,yl+.13,10);g.ellipse(p.x,p.y-1,2.4,1.5).fill(0xe8b56e).stroke({color:INK,width:.7});}
+   for(let i=0;i<3;i++){const p=iso(x+.36,yl+.2,3+i*2.5);g.ellipse(p.x,p.y,2.2,1.3).fill(0xd9a066);}break;}
+  case 'books':for(const [k,c] of [[0,0xc58a5c],[1,0xb07a50]] as const){const x=x0+w*.62+k*.3;block(g,x,yl+.08,.26,.18,0,6,c,1.1);
+   for(let i=0;i<4;i++){const a=iso(x+.04+i*.055,yl+.13,6),e=iso(x+.04+i*.055,yl+.13,10);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:[0xdf8a86,0x8496c4,0xf6c343,0x76b094][(i+k)%4],width:1.6});}}break;
+  case 'buckets':for(let i=0;i<3;i++){const p=iso(x0+w*.6+i*.16,yl+.14,0);g.rect(p.x-2.4,p.y-5,4.8,5).fill(0x9fb6c9).stroke({color:INK,width:.8});
+   for(let k=0;k<3;k++)g.circle(p.x-2+k*2,p.y-6.5-(k%2)*1.6,1.6).fill([0xf08aa0,0xf6c343,0xfdfaf2,0xc3a5ec][(i+k)%4]);g.ellipse(p.x,p.y-5,2.6,1).fill(0x6dbf8b);}break;
+  case 'table':{const p=iso(x0+w*.74,yl+.24,0);g.moveTo(p.x,p.y).lineTo(p.x,p.y-7).stroke({color:INK,width:1.2});g.ellipse(p.x,p.y-7,5,2.2).fill(0xfdfaf2).stroke({color:INK,width:1});
+   for(const d of [-7,7]){g.ellipse(p.x+d,p.y-3,2.4,1.1).fill(0xa8714f).stroke({color:INK,width:.7});g.moveTo(p.x+d,p.y-3).lineTo(p.x+d,p.y+1).stroke({color:INK,width:.8});}
+   g.circle(p.x+1,p.y-8.4,1).fill(0xffe7a3);glow?.circle(p.x+1,p.y-8.4,3).fill({color:LIT,alpha:.8});break;}
+  case 'baskets':for(let i=0;i<2;i++){const p=iso(x0+w*.64+i*.24,yl+.14,0);g.poly([p.x-4,p.y-5,p.x+4,p.y-5,p.x+3,p.y,p.x-3,p.y]).fill(0xd9b77a).stroke({color:INK,width:.8});g.ellipse(p.x,p.y-5,4,1.3).fill([0x9bd37a,0xf6c343][i]);}
+   {const b=iso(x0+w*.9,yl+.3,top-8);g.moveTo(b.x,b.y-4).lineTo(b.x,b.y-1).stroke({color:INK,width:.7});g.ellipse(b.x,b.y,2,1.6).fill(0xbfe3ec).stroke({color:INK,width:.7});g.moveTo(b.x,b.y+1).lineTo(b.x,b.y+5).stroke({color:0xdf8a86,width:1});}break;
+  case 'crates':{const x=x0+w*.56;polygon(g,[iso(x,yl+.06,9),iso(x+w*.36,yl+.06,9),iso(x+w*.36,yl+.3,3),iso(x,yl+.3,3)],0xc58a5c,1.1);
+   for(let i=0;i<6;i++){const p=iso(x+.06+i*w*.36/6,yl+.12+(i%2)*.1,8-(i%2)*2.6);g.circle(p.x,p.y-1,1.7).fill([0xf0a040,0xe0525a,0x9bd37a][i%3]);}break;}
+  case 'pole':{const p=iso(x0+.14,yl+.08,0);g.roundRect(p.x-2,p.y-16,4,13,2).fill(0xfdfaf2).stroke({color:INK,width:1});
+   for(let k=0;k<4;k++)g.moveTo(p.x-2,p.y-5-k*3).lineTo(p.x+2,p.y-7-k*3).stroke({color:k%2?0x5f79c4:0xdf6a66,width:1.1});
+   g.circle(p.x,p.y-17,1.8).fill(0xfdfaf2).stroke({color:INK,width:.8});glow?.roundRect(p.x-4,p.y-18,8,16,3).fill({color:LIT,alpha:.35});break;}
+ }
 }
 function storefront(g:Graphics,side:'L'|'R',x:number,y:number,len:number,top:number){
  polygon(g,wallQuad(side,x,y,.12,len-.12,0,top-6),DARK,1.6);
@@ -180,7 +253,7 @@ function pitchedRoof(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,c
  for(let k=1;k<4;k++){const t=k/4,a=iso(x0-e,ym+(yl+e-ym)*t,h+rise*(1-t)),z=iso(xr+e,ym+(yl+e-ym)*t,h+rise*(1-t));g.moveTo(a.x,a.y).lineTo(z.x,z.y).stroke({color:f.left,width:1.2});}
  const r1=iso(x0-e,ym,h+rise),r2=iso(xr+e,ym,h+rise);g.moveTo(r1.x,r1.y).lineTo(r2.x,r2.y).stroke({color:INK,width:2});
 }
-const RED=0xdf8a86,BLUE=0x8496c4,GOLD=0xf6c343;
+const CREAM=0xfdf6ec,RED=0xdf8a86,BLUE=0x8496c4,GOLD=0xf6c343;
 function cross(g:Graphics,cx:number,cy:number,r:number,color:number){g.poly([cx-r*.35,cy-r,cx+r*.35,cy-r,cx+r*.35,cy-r*.35,cx+r,cy-r*.35,cx+r,cy+r*.35,cx+r*.35,cy+r*.35,cx+r*.35,cy+r,cx-r*.35,cy+r,cx-r*.35,cy+r*.35,cx-r,cy+r*.35,cx-r,cy-r*.35,cx-r*.35,cy-r*.35]).fill(color).stroke({color:INK,width:1.2});}
 function star(g:Graphics,cx:number,cy:number,r:number,color:number){const p:number[]=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,k=i%2?r*.45:r;p.push(cx+Math.cos(a)*k,cy+Math.sin(a)*k);}g.poly(p).fill(color).stroke({color:INK,width:1.1});}
 function drawService(g:Graphics,kind:ServiceKind,floors:number,x0:number,y0:number,w:number,d:number,h:number,c:number,rand:()=>number){
@@ -348,7 +421,8 @@ function drawTree(g:Graphics,color:number,variant:number,season:Season){
 }
 type Tex={texture:Texture;x:number;y:number};
 // Season only changes trees and parks, so other buildings share one texture all year.
-export const artKey=(b:Pick<Building,'kind'|'w'|'d'|'floors'|'color'|'variant'>,season:Season,facade=false)=>[b.kind,b.w,b.d,b.floors,b.color,b.variant,b.kind==='tree'||b.kind==='park'||b.kind==='farm'||b.kind==='stop'?season:'',facade&&b.floors>=3?'F':''].join('/');
+// A shop's kind stands in for its colour (the kind sets the wall colour), so kinds add looks without multiplying keys by colours.
+export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);return [b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='park'||b.kind==='farm'||b.kind==='stop'?season:'',facade&&b.floors>=3?'F':''].join('/');};
 // Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.
 export class ArtCache {
  private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null}>();
