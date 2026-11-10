@@ -92,7 +92,7 @@ test('small celebrations never move the camera; a milestone during one takes ove
 
 test('main: reduced motion keeps only the banner, skips on click / wheel / key, the album waits out the pull-out', () => {
  const main = readFileSync('src/main.ts', 'utf8');
- assert.match(main, /function party\(size:CelebSize\)\{\n if\(reducedMotion\.matches\)return;/);
+ assert.match(main, /function party\(size:CelebSize\)\{\n if\(reducedMotion\.matches\)\{stillWhy='reduced';return;\}/);
  assert.match(main, /addEventListener\('pointerdown',e=>\{if\(!celeb\.active\)return;/);
  assert.match(main, /addEventListener\('wheel',\(\)=>\{if\(celeb\.active\)endParty\(\);\}/);
  assert.match(main, /addEventListener\('keydown',e=>\{if\(!celeb\.active\|\|isModifier\(e\)\)return;endParty\(\);/);
