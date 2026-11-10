@@ -1099,6 +1099,8 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
  setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},undo:undoLast,undoDepth:()=>ledger.depth,
  // Centre the camera on a tile at a zoom (benchmarks).
+ // Take an album picture now without storing it (perf checks): its size in bytes and the time it took.
+ albumNow:()=>{const r=albumShot();return {bytes:r?dataBytes(r.image):0,ms:albumMs};},
  queueEvent:(id:string)=>edit({t:'queueEvent',id}),queueLetter:(trigger:LetterTrigger)=>{const r=edit({t:'queueLetter',trigger});if(r.msg)status(r.msg);rememberMail(false);return r;},setMilestone:(level:number)=>{edit({t:'milestone',level});refreshUnlocks();},
  look:(x:number,y:number,zoom:number)=>{const p=iso(x,y);camera={x:innerWidth/2-p.x*zoom,y:innerHeight/2-p.y*zoom,zoom};render();},
  // Browser regression tests (#11): where a tile's centre is on screen, what is on a tile, and which buildings exist — read-only, the tests still act through the real UI.

@@ -1,0 +1,36 @@
+# Growth album
+
+Every time the city reaches a milestone (小村, 小镇, 街区, …), the game takes a small picture (360×225) from a fixed camera: the centre of the built-up area at zoom 0.5, in that day's season and light. The player's own view does not move. In **我的城市** each city has a **相册** button; it opens a dialog with the pictures in milestone order, captioned with the milestone, date and residents, and for the city being played one more dashed **现在** picture (not stored). **导出拼图** saves them as one PNG sheet. Pictures live in this browser's IndexedDB beside the city, never in the save; deleting a city deletes its pictures. Settings has **导出时带上成长相册**: when ticked, the exported city file carries the album and importing it gives the new city the same pictures.
+
+## Sub-features
+
+- `album-shot`: at a milestone `dreamcity.album.shots` goes up by one per milestone passed; `dreamcity.camera` is the same before and after.
+- `album-store`: IndexedDB key `album:<cityId>` holds the pictures; at most 12, each ≤ 64 KB; one per milestone level.
+- `album-dialog`: `#city-list li[data-city] [data-album]` opens `#album-dialog`; `#album-list li` one per picture, `li.now` last for the current city; `#album-note` says how many or that there are none yet.
+- `album-collage`: `#album-export` downloads `城市名-成长相册.png`; toast `成长相册拼图已存到本机：… (W×H)`.
+- `album-file`: `#export-album` checked → exported JSON has `album`; unchecked → no `album` key. Import of such a file: toast `相册 N 张也一起导入了`.
+- `album-delete`: deleting a city in 我的城市 removes `album:<id>`; other cities keep theirs.
+
+## How to get to it (user POV)
+
+- Grow a city past a milestone (a new guided city reaches 小村 at 50 residents).
+- Open 设置 → **☰ 我的城市 · 新城市**, click **相册** beside the city.
+- Click **⎙ 导出拼图**; close with **合上相册**.
+- In 设置, tick **导出时带上成长相册** before **⇪ 导出** to carry the album in the file.
+
+## Driving it with control-dreamcity
+
+Preconditions: healthy doctor; `browser open`; `browser new-city`. Script: `/workspace/pr-review/m17-album.sh` (port 5197) runs the journey.
+
+- **Grow to 小村.** Utility at 100,125; road `drag --from 106,126 --to 106,106`; `zoneR` 107,106→109,126 and 103,106→105,114; `zoneC` 103,116→105,122; `tool --name select`; `click --selector '[data-speed="3"]'`; `wait --fn '() => window.dreamcity.album.shots >= 1' --timeout 300000` (about 1–3 min on a loaded box). The banner reads 小村; `camera` unchanged.
+- **Album.** Pause (`press --key p`), `click --selector '#btn-settings'`, `'#cities'`, `'#city-list li.current [data-album]'`; `#album-list li` has 小村 then 现在. Screenshot `album/album-dialog.png`.
+- **Collage.** Patch `HTMLAnchorElement.prototype.click` in an `eval` to keep `this.href` in `window.__pc`, click `#album-export`, then pull it over CDP (`/workspace/pr-review/m17-pull.mjs`).
+- **Dense-city cost.** `/workspace/pr-review/m17-album-perf.sh` (port 5198) calls the `albumNow()` hook five times on the dense city and reads frame times before / after.
+
+## Gotchas
+
+- A city becomes a 我的城市 entry only after its first auto-save, a moment after boot or creation. A milestone before that (only possible through test hooks) has no city id and takes no picture.
+- `setMilestone` is a test hook: lowering it makes the next day pass the milestones again, which does take pictures. Do not use it as proof of play.
+- A struggling city can lose residents after a milestone; the picture stays (one per level, the first time counts).
+- The stress-test city is not in 我的城市, so it has no album button; use `albumNow()` there.
+- The outside-the-map background in a picture is the scene colour under the day's tint, so winter or rain pictures have a grey border area.
