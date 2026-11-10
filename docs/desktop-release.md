@@ -18,7 +18,7 @@
 | 平台 | runner | 包 | 构建记录 | 实机运行记录 |
 |---|---|---|---|---|
 | macOS（Apple Silicon） | `macos-14` | `.app`、`.dmg` | **还没有**：工作流加入时（2026-10-31），仓库的 GitHub Actions 因账单问题停止派发任务（"recent account payments have failed or your spending limit needs to be increased"） | M5 时在 Mac 上打过一次未签名 `.app` / `.dmg`（`docs/m5-validation.md`），之后没有新的记录 |
-| Windows x64 | `windows-latest` | `.msi`、NSIS `-setup.exe` | **还没有**，原因同上 | 没有 |
+| Windows x64 | `windows-latest` | `.msi`、NSIS `-setup.exe` | **还没有成功过**：2026-11-01 的 [run 41260840320](https://github.com/FriendlyPasser/dreamcity/actions/runs/41260840320) 在 MSI 一步失败（WiX LGHT0311：产品名「梦城」不在默认的 1252 代码页里）。#76 把安装包语言改成 zh-CN，用 `src-tauri/wix/zh-CN.wxl` 指定 936 代码页，窗口标题不变；`npm run desktop:check` 会核对产品名在代码页内。修好与否以下一次「桌面构建」为准 | 没有 |
 | Linux x64 | `ubuntu-22.04` | `.deb`、`.AppImage` | **还没有**，原因同上。代理机本地也打不出来：缺 `webkit2gtk-4.1`，而这台机器访问不了 Debian 软件源（HTTP 500，HTTPS 握手失败），装不上依赖 | 没有 |
 
 触发方式：手动运行（Actions → 桌面构建 → Run workflow）；PR 或 main 上改了 `src-tauri/**`、`scripts/desktop-check.ts`、`package.json`、`package-lock.json` 或这个工作流本身时也会自动跑。Actions 恢复后，请手动跑一次，把三个平台的运行链接和 sha256 填进上表；每个平台装上后实际玩一次（照下面的清单），把结果记进「实机运行记录」。
