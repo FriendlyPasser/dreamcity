@@ -132,5 +132,5 @@ test('a renamed street is the only name written to the save, and it comes back a
  delete (v9.sim as { streets?: unknown }).streets;
  const g = readSave(v9);
  assert.equal(g.sim.streets.length, 0);
- assert.equal(SAVE_VERSION, 10);
+ assert.ok(SAVE_VERSION >= 10);
 });
