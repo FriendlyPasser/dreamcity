@@ -1,6 +1,6 @@
 // Player edits as plain commands. Pure and deterministic: the main thread applies them at once to its mirror for instant feedback,
 // the simulation worker applies the same command to the authoritative city, so both stay identical.
-import { City, lPath, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type Point, type Zone, type ServiceKind } from './core';
+import { City, lPath, specs, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type Point, type Zone, type ServiceKind } from './core';
 import { TREE_COST, SERVICES, type SimState, type Taxes } from './sim';
 import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
 import { isUnlocked, MILESTONES, unlockLevel } from './progress';
@@ -12,10 +12,13 @@ import { stopSpot, TRANSIT, LINE_COLORS, MAX_LINES, MAX_LINE_STOPS, type BusLine
 import { applyStreetName, type StreetStamp } from './names';
 import { queueLetter, readLetter, isLetterTrigger, type LetterTrigger } from './letters';
 import { DECORS } from './decor';
+import { isLandmark, LANDMARKS, landmarkIn, type LandmarkKind } from './landmarks';
+// What the 公共 tool builds: a public service (2×2) or a landmark (#78, 3×3). Its footprint is specs[kind].
+export type Facility = ServiceKind | LandmarkKind;
 import { acceptWish, declineWish, MAX_WISHES, wishKey, type Wish } from './wishes';
 export type Edit =
  | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
- | { t: 'erase'; id: number } | { t: 'tree'; p: Point; decor?: number } | { t: 'service'; kind: ServiceKind; p: Point }
+ | { t: 'erase'; id: number } | { t: 'tree'; p: Point; decor?: number } | { t: 'service'; kind: Facility; p: Point }
  | { t: 'undo'; rec: UndoRecord }
  // Bus (#57): a stop on a roadside tile; a line created (id 0) or replaced by id; a line removed.
  | { t: 'stop'; p: Point } | { t: 'line'; line: BusLine } | { t: 'unline'; id: number }
@@ -62,7 +65,7 @@ function touchedCells(city: City, e: Edit): number[] {
   case 'zone': case 'clear': { const r = rect(clampCell(city, e.a), clampCell(city, e.b)); box(r.x0, r.y0, r.x1, r.y1); break; }
   case 'erase': { const b = city.buildings.get(e.id); if (b) box(b.x, b.y, b.x+b.w-1, b.y+b.d-1); break; }
   case 'tree': box(e.p.x, e.p.y, e.p.x, e.p.y); break;
-  case 'service': box(e.p.x, e.p.y, e.p.x+1, e.p.y+1); break;
+  case 'service': { const s = specs[e.kind]; box(e.p.x, e.p.y, e.p.x+s.w-1, e.p.y+s.d-1); break; }
   case 'stop': box(e.p.x, e.p.y, e.p.x, e.p.y); break;
  }
  return out;
@@ -74,7 +77,7 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
  const n = city.size, set = new Set(touchedCells(city, e));
  for (const id of idsOn(city, [...set])) { const b = city.buildings.get(id)!; for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) set.add(y*n+x); }
  const cells = [...set];
- return { label: e.t==='tree' && e.decor !== undefined ? '摆装饰' : UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
+ return { label: e.t==='tree' && e.decor !== undefined ? '摆装饰' : e.t==='service' && isLandmark(e.kind) ? '建地标' : UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
   buildings: [...idsOn(city, cells)].map(id => ({ ...city.buildings.get(id)! })),
   lines: e.t==='line' || e.t==='unline' ? { before: copyLines(sim.lines), next: sim.nextLine } : undefined,
   wish: wishBefore(sim, e),
@@ -168,11 +171,15 @@ export function landReason(city: City, p: Point, w = 1, d = 1) {
  return '';
 }
 export const NOT_OPEN = '这块地还没开放：在「扩张」里买下它。';
-export function serviceSpot(city: City, sim: SimState, kind: ServiceKind, p: Point) {
- const free = city.canPlace(p.x, p.y, 2, 2); let road = false;
- for (let y = p.y-1; y <= p.y+2; y++) for (let x = p.x-1; x <= p.x+2; x++) { const edge = (x===p.x-1||x===p.x+2)!==(y===p.y-1||y===p.y+2); if (edge && city.road(x, y)) road = true; }
- const cost = SERVICES[kind].cost; return { free, road, cost, ok: free && road && cost<=sim.money && isUnlocked(sim.milestone, kind) };
+// A facility's spot: its whole footprint free, a road on one of its sides (corners do not count). For a landmark, also
+// none of its kind standing yet (one per city): taken is the one already built.
+export function serviceSpot(city: City, sim: SimState, kind: Facility, p: Point) {
+ const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d); let road = false;
+ for (let y = p.y-1; y <= p.y+d; y++) for (let x = p.x-1; x <= p.x+w; x++) { const edge = (x===p.x-1||x===p.x+w)!==(y===p.y-1||y===p.y+d); if (edge && city.road(x, y)) road = true; }
+ const taken = isLandmark(kind) ? landmarkIn(city, kind) : undefined;
+ const cost = facilityInfo(kind).cost; return { free, road, cost, taken, w, d, ok: free && road && !taken && cost<=sim.money && isUnlocked(sim.milestone, kind) };
 }
+export const facilityInfo = (k: Facility) => isLandmark(k) ? { ...LANDMARKS[k], upkeep: 0 } : SERVICES[k];
 const fail = (msg: string): EditResult => ({ ok: false, msg, sound: 'error' });
 export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
  const n = city.size;
@@ -221,15 +228,19 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
    sim.money -= TREE_COST; return { ok: true, sound: 'plant', msg: '种下一棵银杏，周边地价会慢慢上升。' };
   }
   case 'service': {
-   const s = serviceSpot(city, sim, e.kind, e.p), info = SERVICES[e.kind];
+   if (!Object.hasOwn(specs, e.kind) || !(isLandmark(e.kind) || e.kind in SERVICES)) return { ok: false };
+   const s = serviceSpot(city, sim, e.kind, e.p), info = facilityInfo(e.kind), mark = isLandmark(e.kind);
    if (!isUnlocked(sim.milestone, e.kind)) return fail(`${info.label}在居民达到 ${MILESTONES[unlockLevel(e.kind)].pop} 人时解锁。`);
-   const land = landReason(city, e.p, 2, 2); if (land) return fail(land);
-   if (!s.free) return fail('这里放不下：需要 2×2 的空地。');
-   if (!s.road) return fail(`${info.label}需要临街，服务沿道路覆盖。`);
+   if (s.taken) return fail(`${info.label}每座城市只能有一座，已经建在 (${s.taken.x}, ${s.taken.y})。拆掉那座才能换地方。`);
+   const land = landReason(city, e.p, s.w, s.d); if (land) return fail(land);
+   if (!s.free) return fail(`这里放不下：需要 ${s.w}×${s.d} 的空地。`);
+   if (!s.road) return fail(mark ? `${info.label}需要临街，游客要能走到门口。` : `${info.label}需要临街，服务沿道路覆盖。`);
    if (!s.ok) return fail(`资金不够：需要 ${yuan(info.cost)}。`);
-   if (!city.place(e.kind, e.p.x, e.p.y, SERVICE_COLOR[e.kind])) return { ok: false };
-   for (let y = e.p.y; y < e.p.y+2; y++) for (let x = e.p.x; x < e.p.x+2; x++) city.zones[y*n+x] = 0;
-   sim.money -= info.cost; return { ok: true, sound: 'build', msg: `${info.label}建好了。${info.desc}。月维护 ${yuan(info.upkeep)}。` };
+   if (!city.place(e.kind, e.p.x, e.p.y, mark ? 0 : SERVICE_COLOR[e.kind as ServiceKind])) return { ok: false };
+   for (let y = e.p.y; y < e.p.y+s.d; y++) for (let x = e.p.x; x < e.p.x+s.w; x++) city.zones[y*n+x] = 0;
+   sim.money -= info.cost;
+   if (mark) return { ok: true, sound: 'build', msg: `${info.label}落成了。${(info as typeof LANDMARKS[LandmarkKind]).line}` };
+   return { ok: true, sound: 'build', msg: `${info.label}建好了。${info.desc}。月维护 ${yuan(info.upkeep)}。` };
   }
   case 'stop': {
    const s = stopSpot(city, e.p);

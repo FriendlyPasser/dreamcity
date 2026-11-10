@@ -1,7 +1,8 @@
 // Milestones (population unlocks) and the new-city tutorial. Pure: reads city and sim state, never renders.
 import { emptyRoads, type City, type ServiceKind } from './core';
-export type Unlock = ServiceKind | 'tower' | 'bus';
-export const UNLOCK_LABEL: Record<Unlock, string> = { utility: '水电站', police: '派出所', fire: '消防站', school: '小学', clinic: '社区诊所', park: '街心公园', tower: '城市公寓（4 层以上）', bus: '公交站与公交线路' };
+import type { LandmarkKind } from './landmarks';
+export type Unlock = ServiceKind | 'tower' | 'bus' | LandmarkKind;
+export const UNLOCK_LABEL: Record<Unlock, string> = { utility: '水电站', police: '派出所', fire: '消防站', school: '小学', clinic: '社区诊所', park: '街心公园', tower: '城市公寓（4 层以上）', bus: '公交站与公交线路', lighthouse: '地标：河港灯塔', gallery: '地标：梦城美术馆', tvtower: '地标：电视塔' };
 // claims (#58): map blocks this milestone lets the player buy (on top of the earlier ones).
 export type Milestone = { pop: number; name: string; reward: number; unlocks: Unlock[]; line: string; claims: number };
 export const MILESTONES: Milestone[] = [
@@ -11,9 +12,9 @@ export const MILESTONES: Milestone[] = [
  { pop: 400, name: '街区', reward: 6000, unlocks: ['tower'], claims: 2, line: '街道热闹起来，楼可以盖得更高了。' },
  { pop: 1000, name: '城区', reward: 10000, unlocks: [], claims: 2, line: '傍晚的灯一盏接一盏亮起。经营与通勤目标会在这里展开。' },
  { pop: 2000, name: '梦城', reward: 15000, unlocks: [], claims: 2, line: '这是一座会做梦的城市。绿意与留念，是它慢慢长出的个性。' },
- { pop: 3000, name: '河港', reward: 18000, unlocks: [], claims: 3, line: '城市越过了第一道河岸，新的街区沿水展开。' },
- { pop: 5000, name: '新城', reward: 24000, unlocks: [], claims: 3, line: '一片新城在老城旁边长了出来。' },
- { pop: 8000, name: '都会', reward: 32000, unlocks: [], claims: 4, line: '整张地图都可以是你的梦了。' },
+ { pop: 3000, name: '河港', reward: 18000, unlocks: ['lighthouse'], claims: 3, line: '城市越过了第一道河岸，新的街区沿水展开。河口可以立一座灯塔了。' },
+ { pop: 5000, name: '新城', reward: 24000, unlocks: ['gallery'], claims: 3, line: '一片新城在老城旁边长了出来。城里终于盖得起一座美术馆。' },
+ { pop: 8000, name: '都会', reward: 32000, unlocks: ['tvtower'], claims: 4, line: '整张地图都可以是你的梦了。电视塔会让每条街都看得见它。' },
 ];
 // Map blocks the player may have bought by this milestone (#58).
 export const claimsAt = (level: number) => MILESTONES.slice(0, level+1).reduce((a, m) => a+m.claims, 0);

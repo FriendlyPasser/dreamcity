@@ -3,8 +3,9 @@
 import { WATER, type City } from './core';
 import { nearWater, openCount, startBlocks } from './terrain';
 import type { SimState } from './sim';
+import { LANDMARK_KINDS, landmarkIn } from './landmarks';
 
-export type GoalId = 'commute' | 'books' | 'green' | 'waterfront' | 'frontier' | 'metro';
+export type GoalId = 'commute' | 'books' | 'green' | 'waterfront' | 'frontier' | 'metro' | 'landmarks';
 export type GoalDef = {
  id: GoalId;
  name: string;
@@ -71,6 +72,13 @@ export const GOALS: GoalDef[] = [
   line: '早高峰的公交一辆接一辆，站台上的人都认识司机。',
   hint: '都会（8000 人）后：至少 3 条公交线，且每天乘客不少于居民的 10%。',
   ready: (_c, s) => s.lines.length >= 3 && s.riders >= s.pop*.1,
+ },
+ // #78: the three landmarks (landmarks.ts), one per late milestone.
+ {
+  id: 'landmarks', name: '三座地标', need: 8, reward: 15000,
+  line: '灯塔、美术馆和电视塔都立起来了，明信片上的梦城终于有了样子。',
+  hint: '都会（8000 人）后：建成河港灯塔、梦城美术馆和电视塔。',
+  ready: c => LANDMARK_KINDS.every(k => landmarkIn(c, k)),
  },
 ];
 

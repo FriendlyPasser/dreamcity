@@ -5,7 +5,7 @@ export const iso = (x: number, y: number, z = 0): Point => ({ x: (x-y)*32, y: (x
 export const uniso = (x: number, y: number): Point => ({ x: x/64+y/32, y: y/32-x/64 });
 export const palette = ['#f5b3c1','#a3dabd','#b2c4f4','#f7d68a','#cdbbf2'];
 export type ServiceKind = 'utility' | 'police' | 'fire' | 'school' | 'clinic' | 'park';
-export type Kind = 'home' | 'shop' | 'tower' | 'tree' | 'decor' | 'factory' | 'cottage' | 'highrise' | 'mixed' | 'lab' | 'farm' | 'stop' | ServiceKind;
+export type Kind = 'home' | 'shop' | 'tower' | 'tree' | 'decor' | 'factory' | 'cottage' | 'highrise' | 'mixed' | 'lab' | 'farm' | 'stop' | ServiceKind | 'lighthouse' | 'gallery' | 'tvtower';
 export const SERVICE_KINDS: ServiceKind[] = ['utility','police','fire','school','clinic','park'];
 export const isService = (k: Kind): k is ServiceKind => (SERVICE_KINDS as string[]).includes(k);
 // occ: share of capacity in use (residents or workers), 0..1; missing means full.
@@ -16,14 +16,16 @@ export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}>
  factory:{w:2,d:2,floors:1,label:'小工坊'}, lab:{w:2,d:2,floors:1,label:'科技厂房'}, farm:{w:2,d:2,floors:1,label:'农场'}, stop:{w:1,d:1,floors:0,label:'公交站'},
  cottage:{w:2,d:2,floors:1,label:'独栋小屋'}, highrise:{w:2,d:2,floors:3,label:'高层公寓'}, mixed:{w:2,d:2,floors:2,label:'商住楼'},
  utility:{w:2,d:2,floors:1,label:'水电站'}, police:{w:2,d:2,floors:2,label:'派出所'}, fire:{w:2,d:2,floors:2,label:'消防站'},
- school:{w:2,d:2,floors:2,label:'小学'}, clinic:{w:2,d:2,floors:3,label:'社区诊所'}, park:{w:2,d:2,floors:0,label:'街心公园'}
+ school:{w:2,d:2,floors:2,label:'小学'}, clinic:{w:2,d:2,floors:3,label:'社区诊所'}, park:{w:2,d:2,floors:0,label:'街心公园'},
+ // Landmarks (#78, landmarks.ts): 3×3. floors only sets the click box height (art.ts draws them taller or lower).
+ lighthouse:{w:3,d:3,floors:6,label:'河港灯塔'}, gallery:{w:3,d:3,floors:2,label:'梦城美术馆'}, tvtower:{w:3,d:3,floors:12,label:'电视塔'}
 };
 // Zones: 0 none, 1 residential (medium density), 2 commercial, 3 industrial, 4 low-density residential,
 // 5 high-density residential, 6 mixed-use (shops on the ground floor, homes above; medium density),
 // 7 tech park (clean light industry), 8 farmland. 3, 7 and 8 all offer industrial jobs and grow on industrial demand.
 export type Zone = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export const ZONE_NAME = ['', '中密度住宅区', '商业区', '工业区', '低密度住宅区', '高密度住宅区', '商住一体区', '科技园区', '农业区'] as const;
-export const ZONE_OF: Record<Kind, Zone> = { home:1, tower:1, shop:2, factory:3, cottage:4, highrise:5, mixed:6, lab:7, farm:8, tree:0, decor:0, stop:0, utility:0, police:0, fire:0, school:0, clinic:0, park:0 };
+export const ZONE_OF: Record<Kind, Zone> = { home:1, tower:1, shop:2, factory:3, cottage:4, highrise:5, mixed:6, lab:7, farm:8, tree:0, decor:0, stop:0, utility:0, police:0, fire:0, school:0, clinic:0, park:0, lighthouse:0, gallery:0, tvtower:0 };
 // Zones whose buildings house residents, and zones whose buildings offer jobs (mixed-use does both).
 export const housesPeople = (z: Zone) => z===1 || z===4 || z===5 || z===6;
 export const isIndustry = (z: Zone) => z===3 || z===7 || z===8;

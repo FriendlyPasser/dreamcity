@@ -1,5 +1,6 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
 import { decorOf } from './decor';
+import { isLandmark, LANDMARKS } from './landmarks';
 import { nearWater } from './terrain';
 import { computeTraffic, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type HomeJobs, type Trip } from './traffic';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
@@ -115,7 +116,7 @@ export function census(city: City) {
  const services: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  for (const b of city.buildings.values()) {
   if (ZONE_OF[b.kind]) { const u = uses(b), o = occ(b); pop += Math.round(u.r*o); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o); }
-  else if (isService(b.kind)) services[b.kind]++; else if (b.kind==='stop') stops++; else trees++;
+  else if (isService(b.kind)) services[b.kind]++; else if (b.kind==='stop') stops++; else if (!isLandmark(b.kind)) trees++; // landmarks (#78): no upkeep
  }
  // roads: road tiles of any level; roadUpkeep: their monthly upkeep by level (#57; 街道 ¥0.5 each, as before levels).
  for (const r of city.roads) if (r) { roads++; roadUpkeep += roadSpec(r).upkeep; }
@@ -274,6 +275,8 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
   if (front) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) coverage.utility[y*n+x] = share;
  }
  const pollution = new Float32Array(N), noise = new Float32Array(N), lv = new Float32Array(N).fill(.3), happy = new Float32Array(N);
+ // Landmarks (#78) lift mood around them directly as well as through land value; all zeros in a city without one.
+ const cheer = new Float32Array(N);
  // Road noise by level (#57): 大道 roar, 小路 hum; a 小路 also lifts the value of the lots along it a little.
  for (let i = 0; i < N; i++) if (city.roads[i]) { const r = roadSpec(city.roads[i]); noise[i] += r.noise; for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) { noise[j] += r.side; lv[j] += r.value; } }
  for (const b of city.buildings.values()) {
@@ -285,6 +288,7 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
   else if (z===6) { stamp(noise, n, b, 2, .1); stamp(lv, n, b, 4, .03); }
   else if (z===4) stamp(lv, n, b, 2, .03); // garden lots
   else if (b.kind==='tree') { stamp(lv, n, b, 3, .07); stamp(pollution, n, b, 2, -.08); }
+  else if (isLandmark(b.kind)) { const l = LANDMARKS[b.kind]; stamp(lv, n, b, l.reach, l.value); stamp(cheer, n, b, l.reach, l.cheer); }
   else if (b.kind==='decor') { const d = decorOf(b); if (d) stamp(lv, n, b, d.reach, d.value); } // #78: no air cleaning
   else if (b.kind==='utility') stamp(noise, n, b, 3, .2);
  }
@@ -295,7 +299,7 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
   pollution[i] = clamp(pollution[i], 0, 1); noise[i] = clamp(noise[i], 0, 1);
   const safety = (c.police[i]+c.fire[i])/2, care = (c.school[i]+c.clinic[i])/2;
   lv[i] = clamp(lv[i]+(dist[i]===1 ? .05 : 0)+shore[i]*WATERSIDE.value+c.park[i]*.2+safety*.12+care*.12-pollution[i]*.45-noise[i]*.12, 0, 1);
-  const h = .32+safety*.2+care*.2+c.park[i]*.1+lv[i]*.15-pollution[i]*.45-noise[i]*.15-(s.taxes.r-BASE_TAX)*.025;
+  const h = .32+safety*.2+care*.2+c.park[i]*.1+lv[i]*.15-pollution[i]*.45-noise[i]*.15-(s.taxes.r-BASE_TAX)*.025+cheer[i];
   happy[i] = clamp(h*(.4+.6*c.utility[i]), 0, 1);
  }
  // Long commutes and joblessness sour a home's mood, in proportion to the workers they affect.
