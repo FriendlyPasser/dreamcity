@@ -127,3 +127,21 @@ test('新手引导：引导卡不挡工具栏和信息栏，打开设施选项�
     await expectClickable(page, ['[data-tool]', '#guide-skip'], step);
   }
 });
+
+test('信箱：打开后完整可见，Esc 关闭 @layout', async ({ page, game }) => {
+  await game.boot();
+  await page.click('[data-speed="1"]');
+  await expect.poll(() => game.speed()).toBe('0');
+  await game.dc(d => d.queueLetter('park'));
+  await page.locator('[data-alert="mail"]').click();
+  const dlg = page.locator('#mail-dialog');
+  await expect(dlg).toBeVisible();
+  const vp = viewport(page);
+  const [box] = await boxOf(page, ['#mail-dialog']);
+  expect(inside(box, vp), `mailbox inside the viewport ${JSON.stringify(box)}`).toBe(true);
+  await expect(page.locator('#mail-from')).not.toBeEmpty();
+  await expect(page.locator('#mail-body')).not.toBeEmpty();
+  await expect(dlg.locator('#mail-locate')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dlg).toBeHidden();
+});

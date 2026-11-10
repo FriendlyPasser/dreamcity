@@ -7,6 +7,8 @@ import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpo
 import type { AckOutcome, EditAck, UndoEntry } from './confirm';
 import { clearCutsOutside, stopCostTag, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
 import { streetsOf, streetAt, NAME_ZOOM } from './names';
+import { primeMailbox, type Letter, type LetterTrigger } from './letters';
+import { wireMailbox, openMailbox, closeMailbox, mailboxChip, paintMailbox, mailDialog } from './mailui';
 import type { Snapshot } from './simhost';
 import { SimLink } from './simlink';
 import { store as saveStore, saveErrorText, type CityMeta } from './save';
@@ -66,7 +68,7 @@ let camera={x:innerWidth*.5,y:innerHeight*.52-city.size*16,zoom:1};
 type Shown={sprite:Sprite;flag:Sprite|null;flags:Texture[]|null;lit:Sprite|null;key:string;by:number;h:number};
 const sprites=new Map<number,Shown>();let ordered:Building[]=[];
 let season:Season=seasonOf(0),tint=0xffffff,night=0;
-function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand(k,s.taxes,s.happiness);s.pop=k.pop;s.jobs=k.cJobs+k.iJobs;s.milestone=levelFor(s.pop);return s;}
+function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand(k,s.taxes,s.happiness);s.pop=k.pop;s.jobs=k.cJobs+k.iJobs;s.milestone=levelFor(s.pop);primeMailbox(c,s);return s;}
 // --- Simulation worker --------------------------------------------------------
 // The worker owns the authoritative city and steps it on a fixed tick. Edits apply here at once (prediction) and are sent along;
 // the worker answers each with its own result (EditAck, see confirm.ts), which decides the status line and the undo history.
@@ -86,6 +88,7 @@ const saves=new SaveManager(saveStore,dumpWorker,()=>ledger.loadSeq,reportSave);
 const lerp={pop:0,money:0,fromPop:0,fromMoney:0,at:0,ms:500};
 const born=new Map<number,number>();
 let workerStepMs=0,snapshots=0,applyMs=0;
+let mailKnown=new Set<string>();
 // Snapshots older than the last edit we sent are stale: only their events (sounds, milestones, the auto-save) count.
 function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  const ev=s.events;snapshots++;
@@ -106,7 +109,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  if(sim.milestone!==level)refreshUnlocks();
  if(s.analysis)analysis=s.analysis;
  if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}
- mapChanged();refreshBuildingCard();simChanged();syncSoftEvent();applyMs=performance.now()-now;
+ mapChanged();refreshBuildingCard();simChanged();syncSoftEvent();rememberMail(!!ev.days);applyMs=performance.now()-now;
 }
 const ease=(t:number)=>t>=1?1:1-(1-t)**3;
 const lerpT=()=>ease(Math.min(1,(performance.now()-lerp.at)/lerp.ms));
@@ -173,7 +176,8 @@ function updateAlerts(){
  const bits:string[]=[];
  if(sum.noUtility)bits.push(`<button type="button" class="chip warn" data-alert="noUtility" title="点击轮流定位每一处">⚡ ${sum.noUtility} 处无水电</button>`);
  if(sum.abandoned)bits.push(`<button type="button" class="chip bad" data-alert="abandoned" title="点击轮流定位每一处">🏚 ${sum.abandoned} 栋空置</button>`);
- if(ne)bits.push(`<button type="button" class="chip warn" data-alert="event" title="有一件城市小事等你决定，点击处理">✉ 城市小事待处理</button>`);
+ const mail=mailboxChip(sim);if(mail)bits.push(mail);
+ if(ne)bits.push(`<button type="button" class="chip warn" data-alert="event" title="有一件城市小事等你决定，点击处理">✧ 城市小事待处理</button>`);
  const key=bits.join('');
  if(key!==problemKey){
   problemKey=key;
@@ -182,6 +186,7 @@ function updateAlerts(){
   box.querySelectorAll<HTMLButtonElement>('[data-alert]').forEach(b=>b.onclick=()=>{
    const kind=b.dataset.alert!;
    if(kind==='event'){reopenSoftEvent();return;}
+   if(kind==='mail'){openMailbox(sim);return;}
    const list=problems.filter(x=>x.kind===kind);if(!list.length)return;
    const i=step(`alert:${kind}`,list.length,1),p=list[i];
    locate(problemSpot(p),`${p.label} · ${kind==='noUtility'?'没有水电':'空置 / 废弃边缘'}（${i+1} / ${list.length}）`);
@@ -787,7 +792,7 @@ $('#reset').onclick=home;
 function setSpeed(s:number){speed=s;if(s)lastSpeed=s;link.speed(s);updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
 function replaceCity(next:City,nextSim:SimState){if(expandView){expandView=false;$('#expand-bar').hidden=true;}city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();for(const t of streetPaint.texts)t.destroy();streetLayer.removeChildren();streetPaint={key:'',texts:[]};season=seasonOf(sim.day);
- loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();syncSoftEvent(true);}
+ loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();closeMailbox();mailKnown=new Set(sim.letters.map(l=>l.id));syncSoftEvent(true);}
 // The stress-test city is not kept (no id); leaving it opens 我的城市.
 $('#stress').onclick=async()=>{if(stress){stress=false;$('#stress').textContent='载入密集测试城';return openCities();}
  if(!(await switchCity(()=>{const c=createDemo(true);playCity(c,freshSim(c),null);})))return;
@@ -797,7 +802,7 @@ const DEMO_NAME='银杏街区';
 // Play a city under an id (a new one unless it came from the list) and save it at once, so it shows in 我的城市.
 function playCity(c:City,s:SimState,id:string|null=newId()){replaceCity(c,s);cityId=id;if(id)saves.autoSave();}
 // A saved city; returns a note for the status line when an old save got its free road out of town (#53).
-function playSave(g:SaveGame,id?:string){const {city:c,linked}=loadCity(g,MAP_SIZE);playCity(c,g.sim,id);return linked?`为了让城外居民能搬进来，已免费修通 ${linked} 格道路到地图边缘。`:'';}
+function playSave(g:SaveGame,id?:string){const {city:c,linked}=loadCity(g,MAP_SIZE);if(!g.sim.mailBorn)primeMailbox(c,g.sim);playCity(c,g.sim,id);return linked?`为了让城外居民能搬进来，已免费修通 ${linked} 格道路到地图边缘。`:'';}
 // The terrain preset picked in the new-city dialog; a fresh random seed every time (the seed is saved with the city).
 const pickedPreset=()=>(document.querySelector<HTMLInputElement>('input[name="new-preset"]:checked')?.value??'plain') as Preset;
 function newCity(guided:boolean,name:string){const c=createNew(MAP_SIZE,{preset:pickedPreset(),seed:(Math.random()*2**31)>>>0}),s=freshSim(c);s.tutorial=guided?0:-1;s.cityName=normalizeCityName(name);playCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status(`「${s.cityName}」：一片新的${PRESET_LABEL[c.land!.preset]}。先在大道边建一座水电站，再拖出第一条街吧。`);}
@@ -898,7 +903,7 @@ function syncSoftEvent(open=false){
  if(!id||!softById(id)){if(eventDlg.open)eventDlg.close();eventDeferred=null;eventAnnounced=null;return;}
  if(eventDlg.open||dialog.open||welcome.open||confirmDlg.open)return;
  if(open&&id!==eventDeferred){eventAnnounced=id;showSoftEvent(id);return;}
- if(id!==eventAnnounced){eventAnnounced=id;status(`城市小事「${softById(id)!.title}」：点右上角提醒栏「✉ 城市小事待处理」来处理。`);updateAlerts();}
+ if(id!==eventAnnounced){eventAnnounced=id;status(`城市小事「${softById(id)!.title}」：点右上角提醒栏「✧ 城市小事待处理」来处理。`);updateAlerts();}
 }
 function reopenSoftEvent(){eventDeferred=null;if(sim.pendingEvent)showSoftEvent(sim.pendingEvent);}
 
@@ -931,11 +936,25 @@ $('#hide-ui').onclick=toggleUI;
 $('#sound').onclick=toggleSound;$('#sound').classList.toggle('muted',sound.muted);$('#sound').setAttribute('aria-pressed',String(!sound.muted));
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?'☀ 一直白天':'☾ 昼夜交替';b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
-const dialogOpen=()=>dialog.open||welcome.open||confirmDlg.open||eventDlg.open;
-eventDlg.addEventListener('cancel',()=>{eventDeferred=sim.pendingEvent;status('这件城市小事先放一放：点提醒栏「✉ 城市小事待处理」随时回来处理（处理前不会有新的小事）。');queueMicrotask(updateAlerts);});
+const dialogOpen=()=>dialog.open||welcome.open||confirmDlg.open||eventDlg.open||mailDialog().open;
+eventDlg.addEventListener('cancel',()=>{eventDeferred=sim.pendingEvent;status('这件城市小事先放一放：点提醒栏「✧ 城市小事待处理」随时回来处理（处理前不会有新的小事）。');queueMicrotask(updateAlerts);});
 // An event that arrived behind another dialog is announced once that one closes.
-for(const d of [welcome,dialog,confirmDlg])d.addEventListener('close',()=>syncSoftEvent());
+for(const d of [welcome,dialog,confirmDlg,mailDialog()])d.addEventListener('close',()=>syncSoftEvent());
 syncSoftEvent(true);
+function rememberMail(announce:boolean){
+ const fresh=sim.letters.filter(l=>!mailKnown.has(l.id));
+ for(const l of fresh)mailKnown.add(l.id);
+ if(announce&&fresh.length)status(fresh.length===1?`收到一封来自${fresh[0].from}的信。`:`收到 ${fresh.length} 封居民来信。`);
+ if(mailDialog().open)paintMailbox(sim);
+ updateAlerts();
+}
+function locateLetter(l:Letter){
+ const n=city.size,x=l.at%n,y=(l.at/n)|0,b=l.building?city.buildings.get(l.building):undefined;
+ const spot:Spot=b?{x:b.x,y:b.y,w:b.w,d:b.d,tx:b.x,ty:b.y,id:b.id,tiles:1}:{x,y,w:1,d:1,tx:x,ty:y,tiles:1};
+ closeMailbox();locate(spot,l.from);
+}
+wireMailbox({locate:locateLetter,read:id=>{edit({t:'readLetter',id});updateAlerts();}});
+
 window.addEventListener('keydown',e=>{if(isModifier(e)){panKeys.clear();space=false;}if(dialogOpen())return;
  // Typing in the city name (or any field) keeps every key: H, P, G, M, digits, space, WASD, Ctrl+Z all edit the text. Esc leaves the field.
  if(isTypingTarget(e.target as HTMLElement|null)){if(e.key==='Escape')(e.target as HTMLElement).blur();return;}
@@ -996,7 +1015,7 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
  setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},undo:undoLast,undoDepth:()=>ledger.depth,
  // Centre the camera on a tile at a zoom (benchmarks).
- queueEvent:(id:string)=>edit({t:'queueEvent',id}),setMilestone:(level:number)=>{edit({t:'milestone',level});refreshUnlocks();},
+ queueEvent:(id:string)=>edit({t:'queueEvent',id}),queueLetter:(trigger:LetterTrigger)=>{const r=edit({t:'queueLetter',trigger});if(r.msg)status(r.msg);rememberMail(false);return r;},setMilestone:(level:number)=>{edit({t:'milestone',level});refreshUnlocks();},
  look:(x:number,y:number,zoom:number)=>{const p=iso(x,y);camera={x:innerWidth/2-p.x*zoom,y:innerHeight/2-p.y*zoom,zoom};render();},
  // Browser regression tests (#11): where a tile's centre is on screen, what is on a tile, and which buildings exist — read-only, the tests still act through the real UI.
  screenOf:(x:number,y:number)=>{const p=iso(x+.5,y+.5);return {x:camera.x+p.x*camera.zoom,y:camera.y+p.y*camera.zoom};},

@@ -17,6 +17,9 @@
 //     city.land (preset + seed). Older saves have none of them: flat ground, every block open, so nothing changes.
 // 10  Player-renamed streets (#81): sim.streets, a list of { at, axis, name }. Auto-generated names are not saved;
 //     a version-9 save gets an empty list.
+// 11  Resident mailbox (#81): sim.letters, mailSeen, mailBorn. Auto addresses and surnames are not stored as a
+//     table; a version-10 save starts with an empty mailbox (mailBorn 0, so the current world is marked seen
+//     on load and does not flood the box with old news).
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
@@ -24,7 +27,7 @@ import { upgradeState, HISTORY_MONTHS, type SimState, type MonthPoint } from './
 import { MILESTONES } from './progress';
 import { MAX_LINES, MAX_LINE_STOPS } from './transit';
 import { connectToEdge } from './traffic';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 10;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 11;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -73,6 +76,8 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  8: raw => ({ ...raw, version: 9 }),
  // Player-renamed streets (#81). Older saves have none.
  9: raw => ({ ...raw, version: 10, sim: isObj(raw.sim) ? { ...raw.sim, streets: Array.isArray(raw.sim.streets) ? raw.sim.streets : [] } : raw.sim }),
+ // Resident mailbox (#81). Older saves start empty; mailBorn 0 means prime on load.
+ 10: raw => ({ ...raw, version: 11, sim: isObj(raw.sim) ? { ...raw.sim, letters: Array.isArray(raw.sim.letters) ? raw.sim.letters : [], mailSeen: Array.isArray(raw.sim.mailSeen) ? raw.sim.mailSeen : [], mailBorn: raw.sim.mailBorn === 1 ? 1 : 0 } : raw.sim }),
 };
 export function migrate(raw: unknown): Raw {
  let v = versionOf(raw), cur = raw as Raw;
@@ -196,6 +201,18 @@ function checkSim(raw: unknown): SimState {
   if (!int(p.at, 0, 2**31-1) || (p.axis !== 'x' && p.axis !== 'y') || typeof p.name !== 'string' || !p.name.length || p.name.length > 16) bad('streets');
   return { at: p.at, axis: p.axis, name: p.name };
  });
+ if (!Array.isArray(s.letters)) bad('letters');
+ const TRIGGERS = new Set(['park','shop','snow','commute','food','bridge','transit','cutoff']);
+ s.letters = s.letters.slice(-12).map(l => {
+  if (!isObj(l) || typeof l.id !== 'string' || !l.id.length || l.id.length > 64) bad('letters');
+  if (!TRIGGERS.has(l.trigger as string) || !int(l.day, 0, 1e9) || !int(l.at, 0, 2**31-1)) bad('letters');
+  if (!int(l.building, 0, 2**31-1) || typeof l.from !== 'string' || !l.from.length || l.from.length > 48) bad('letters');
+  if (typeof l.body !== 'string' || !l.body.length || l.body.length > 200) bad('letters');
+  return { id: l.id, trigger: l.trigger, day: l.day, at: l.at, building: l.building, from: l.from, body: l.body, read: !!l.read };
+ });
+ if (!Array.isArray(s.mailSeen) || !s.mailSeen.every(k => typeof k === 'string' && k.length > 0 && k.length <= 40)) bad('mailSeen');
+ s.mailSeen = [...s.mailSeen];
+ if (s.mailBorn !== 0 && s.mailBorn !== 1) bad('mailBorn');
  return s;
 }
 // Migrate and check a raw save. Throws SaveContentError ('version' for a newer game, 'corrupt' otherwise); never returns

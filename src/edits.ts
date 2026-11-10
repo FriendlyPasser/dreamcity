@@ -9,6 +9,7 @@ import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './t
 import { BLOCK } from './core';
 import { stopSpot, TRANSIT, LINE_COLORS, MAX_LINES, MAX_LINE_STOPS, type BusLine } from './transit';
 import { applyStreetName, type StreetStamp } from './names';
+import { queueLetter, readLetter, isLetterTrigger, type LetterTrigger } from './letters';
 export type Edit =
  | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
  | { t: 'erase'; id: number } | { t: 'tree'; p: Point } | { t: 'service'; kind: ServiceKind; p: Point }
@@ -22,7 +23,8 @@ export type Edit =
  // Test hook (like 'day'): queue a city event as if a month end had drawn it.
  | { t: 'queueEvent'; id: string }
  // Test hook (like 'day'): jump to a milestone without its reward, e.g. to get expansion claims in a browser test.
- | { t: 'milestone'; level: number };
+ | { t: 'milestone'; level: number }
+ | { t: 'queueLetter'; trigger: LetterTrigger } | { t: 'readLetter'; id: string };
 // sound names a cue in audio.ts; msg is the status line.
 export type EditResult = { ok: boolean; msg?: string; sound?: 'road'|'zone'|'demolish'|'plant'|'build'|'error'; n?: number };
 // Undo works on cells, not whole-city snapshots: a record keeps only the roads/zones of the touched cells and the buildings
@@ -235,7 +237,13 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
    const r = resolveSoftEvent(sim, e.choice);
    return r.ok ? { ok: true, msg: r.note, sound: 'build' } : fail('没有等待处理的城市小事。');
   }
+  case 'queueLetter': {
+   if (!isLetterTrigger(e.trigger)) return fail('没有这种来信。');
+   const r = queueLetter(city, sim, e.trigger);
+   return r.ok ? { ok: true, msg: r.msg } : fail(r.msg);
+  }
+  case 'readLetter': return readLetter(sim, e.id) ? { ok: true } : fail('找不到这封信。');
  }
 }
 // Edits that change the analysis (map, taxes, budget), as opposed to bookkeeping.
-export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='queueEvent';
+export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='queueEvent' && e.t!=='queueLetter' && e.t!=='readLetter';

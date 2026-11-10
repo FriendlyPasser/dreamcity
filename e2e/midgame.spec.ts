@@ -113,3 +113,34 @@ test('游戏中出现的城市小事不自动弹窗，只在提醒栏等待处�
   await page.click('#event-choices [data-choice="skip"]');
   await expect(chip).toHaveCount(0);
 });
+
+test('居民来信：信箱出现在提醒栏，点开可读，点击署名镜头移到住址', async ({ page, game }) => {
+  await game.boot();
+  await page.click('[data-speed="1"]');
+  await expect.poll(() => game.speed()).toBe('0');
+  const before = await game.dc(d => ({ cam: { ...d.camera }, money: d.sim.money }));
+  await game.dc(d => d.queueLetter('shop'));
+  const chip = page.locator('[data-alert="mail"]');
+  await expect(chip).toBeVisible();
+  await expect(chip).toContainText('未读');
+  await expect(page.locator('#toast')).toContainText('收到一封来自');
+  await chip.click();
+  const dlg = page.locator('#mail-dialog');
+  await expect(dlg).toBeVisible();
+  await expect(page.locator('#mail-from')).not.toBeEmpty();
+  await expect(page.locator('#mail-body')).not.toBeEmpty();
+  const from = (await page.locator('#mail-from').innerText()).trim();
+  await page.click('#mail-locate');
+  await expect(dlg).toBeHidden();
+  const after = await game.dc(d => ({ cam: { ...d.camera }, money: d.sim.money, read: d.sim.letters.at(-1)?.read, from: d.sim.letters.at(-1)?.from }));
+  expect(after.money, 'letters do not change money').toBe(before.money);
+  expect(after.from).toBe(from);
+  expect(after.read).toBe(true);
+  expect(after.cam.x !== before.cam.x || after.cam.y !== before.cam.y, 'camera moved to the address').toBe(true);
+  await expect(chip).toHaveText('✉ 信箱');
+  await chip.click();
+  await expect(dlg).toBeVisible();
+  await expect(page.locator('#mail-from')).toHaveText(from);
+  await page.keyboard.press('Escape');
+  await expect(dlg).toBeHidden();
+});

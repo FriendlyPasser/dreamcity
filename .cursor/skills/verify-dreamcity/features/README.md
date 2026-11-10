@@ -49,3 +49,4 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Terrain, water, and bridges](./terrain-water.md) covers the 平原 / 河谷 / 海湾 presets, refusals on water (with the error sound), zone drags that skip water, and bridge pricing.
 - [Map expansion](./map-expansion.md) covers closed blocks, milestone claims, the 扩张地图 view, buying and pricing a block, and persistence.
 - [Bus lines](./bus-lines.md) covers bus stops, drafting and saving a line, buses running, and deleting the line.
+- [Resident mailbox](./mailbox.md) covers the ✉ reminder chip, reading a letter, and clicking the address to pan the camera.
