@@ -1,10 +1,11 @@
 # Lot and building card
 
-With the 浏览 tool (toolbar label; harness `tool --name select`), clicking a building opens its card (name, level, coverage, land value, why it is vacant or not growing). Clicking an empty zoned lot opens a lot card titled `<区> · 空地` that says why the lot is not growing, and, when the lot's road network has residents short of food, one more line naming the gap (missing shops, farms, or workshops) and whether this lot is the fix.
+With the 浏览 tool (toolbar label; harness `tool --name select`), clicking a building opens its card (name, level, one sentence from the people who live or work there, then coverage, land value, why it is vacant or not growing). Clicking an empty zoned lot opens a lot card titled `<区> · 空地` that says why the lot is not growing, and, when the lot's road network has residents short of food, one more line naming the gap (missing shops, farms, or workshops) and whether this lot is the fix.
 
 ## Sub-features
 
 - `building-card` shows `#building-card` for a clicked building.
+- `card-voice` puts one sentence (`#card-body .voice`) right under the title of a zoned building's card (homes, shops, mixed-use, workshops, farms): about the first reason in the 空置或不生长 list, or an ordinary good day when the card says 状态尚可. The same building and reason always give the same sentence. Services, trees and bus stops have none.
 - `lot-card` shows `<区> · 空地` plus 为什么不生长 or 可以生长 and one reason line.
 - `lot-food` adds the food-gap line for whichever gap is worst on the lot's road network (retail / farm / mill). Retail worst: non-shop zones get `这片路网缺商店，居民买不到足够的食物：附近划商业区`; 商业区 / 商住一体区 get `这片路网的商店不够，居民买不到足够的食物：这块地长出商店正好补上`. Farm worst: most zones get `这片路网缺农田（作物 X / 需要 Y 份）：附近划农业区`; 农业区 gets `这片路网缺作物：农田在这里会长得更快`. Mill worst: most zones get `这片路网缺工坊…：附近划工业区`; 工业区 gets the「工坊在这里会长得更快」form.
 - `close` hides the card with Escape or `#card-close`.
@@ -24,6 +25,7 @@ Preconditions:
 - **Residential lot card.** Run `tool --name select`, then `click-tile` on a residential tile that `tile` reports with `zone` set and `building: 0` (scan `107–109,115–126` after growth — `--x 107 --y 124` often already has a tree). Read `browser eval --expr '() => document.querySelector("#card-body").innerText'`: it starts with `住宅区 · 空地` (for example `中密度住宅区 · 空地`) and contains `这片路网缺商店`.
 - **Commercial lot card.** Run `tool --name zoneC`, `drag --from 104,119 --to 105,122`, `settled`, `tool --name select`, `click-tile --x 105 --y 120`. The card starts with `商业区 · 空地` and contains `长出商店正好补上`.
 - **Building card.** `click-tile --x 101 --y 126` (the utility's front tile). The card body starts with `水电站`.
+- **Card sentence.** On the demo (`browser open`, pause with `click --selector '[data-speed="1"]'`), `tool --name select`, `look --x 135 --y 119 --zoom 1.6`, `click-tile --x 135 --y 119` (a 花园住宅 with 公园 0%). `eval --expr '() => document.querySelector("#card-body .voice")?.textContent'` returns a sentence about having nowhere to walk, and the card's reason list starts with `附近缺少公园`. Click a 小工坊 (`153,119`) or 农场 (`158,130`) for a workshop or farm sentence; `121,121` (水电站) has no `.voice`. For a problem every card shares, `tool --name erase`, `click-tile --x 121 --y 121` (the only 水电站), `settled`: homes and shops then open with a 水电 sentence and list `没有水电` first.
 - **Close.** `press --key Escape` or `click --selector '#card-close'`; `#building-card` is `hidden`.
 - **Proof.** `screenshot --path lot-card/food-gap.png` and `snapshot --path lot-card/food-gap.json` with the card open, plus the card text from `eval`.
 
@@ -32,4 +34,6 @@ Preconditions:
 - Click an empty tile with the **浏览** tool; with a zone tool active the click paints instead of inspecting.
 - The food line is absent while the network feeds itself or nobody lives there yet (the demo 银杏街区 feeds itself, so its lots show no food line). A new city with no residents also shows none.
 - On a lot with no water/power the reason line is `…没有水电…` and the food line can still follow; assert by substring, not the whole card.
+- The sentence is chosen by building id, so neighbours with the same problem can say different things: assert on the reason list (`.reasons li:first-child`) and on `.voice` being present and non-empty, not on one exact sentence.
+- `click-tile` on the demo can land on the building next door (isometric picking); read the card title before asserting.
 - A building in front can cover the lot you click; `look` the camera at the lot first.
