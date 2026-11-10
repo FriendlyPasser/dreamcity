@@ -22,7 +22,7 @@ export const LARGE: Record<LargeKind, Large> = {
   line: '每周三上午的演练，孩子们趴在栏杆上看云梯升起来。' },
  citypark: { base: 'park', label: '城市公园', cost: 2600, upkeep: 100, radius: 15, capacity: 0, value: .06, reach: 6, desc: '有池塘和长椅的大公园，周边地价更高',
   line: '池塘边的长椅上，每天下午都坐着下棋的老人。' },
- powerplant: { base: 'utility', label: '大型水电站', cost: 9000, upkeep: 500, radius: 0, capacity: 6500, desc: '一座顶三座的水电站，沿道路送到所有临街建筑',
+ powerplant: { base: 'utility', label: '大型水电站', cost: 9000, upkeep: 500, radius: 0, capacity: 6500, desc: '一座顶三座的水电站，冷却塔远远就能看见',
   line: '冷却塔冒出的白汽，远看像城边的一朵云。' },
 };
 // The service a building provides: its own kind for a small facility, the base for a large one, undefined otherwise.

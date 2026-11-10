@@ -472,7 +472,11 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 .photo-acts{margin-left:auto;gap:8px}.photo-acts .btn{padding:7px 14px}
 .photo-panel[hidden],.photo-frame[hidden]{display:none}
 /* Landmarks (#78) in the 公共 picker: a warm edge; a built one reads as done. */
-.services .tile.large{border-style:dashed}
+.services .tile[hidden]{display:none}
+/* #78: 标准 / 大型 switch above the facility tiles; the landmarks stay visible under both. */
+.svc-size{grid-column:1/-1;display:flex;gap:6px}
+.svc-size .tile{flex:1;justify-content:center;align-items:center;padding:2px 10px}
+.svc-size .tile b{font-size:var(--fs-min)}
 .services .tile.landmark{border-color:var(--warm-strong,#d9a35b)}
 .services .tile.landmark.built span{color:var(--ink-soft,#8a8076)}
 
