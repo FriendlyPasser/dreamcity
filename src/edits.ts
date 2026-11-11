@@ -6,6 +6,7 @@ import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
 import { canUse, MILESTONES, unlockLevel } from './progress';
 import { normalizeCityName } from './goals';
 import { resolveSoftEvent, forceEvent, softById, type Trace } from './events';
+import { zoneRule, roadRule, bridgeRule, expandRule, cellsRule, challengeById } from './challenges';
 import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './terrain';
 import { BLOCK } from './core';
 import { stopSpot, TRANSIT, LINE_COLORS, MAX_LINES, MAX_LINE_STOPS, type BusLine } from './transit';
@@ -148,6 +149,7 @@ function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
  // or a lot demolished since, means the player has moved on): refuse rather than demolish or resurrect something unrelated.
  const now = idsOn(city, u.cells), expect = new Set([...u.after.ids, ...u.keep]);
  if (now.size !== expect.size || [...now].some(id => !expect.has(id))) return fail(`无法撤销${u.label}：那里之后长出了或拆掉了建筑。`);
+ { const rule = cellsRule(city, sim, u.cells, u.before.roads, u.before.zones); if (rule) return fail(`无法撤销${u.label}：${rule}`); }
  for (const id of u.after.ids) city.remove(id);
  for (let k = 0; k < u.cells.length; k++) { city.roads[u.cells[k]] = u.before.roads[k]; city.zones[u.cells[k]] = u.before.zones[k]; }
  for (const b of u.before.buildings) city.restore(b);
@@ -208,6 +210,8 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
   case 'road': {
    const level = e.level ?? 1, plan = roadPlan(city, sim.money, e.a, e.b, level), name = ROAD_LEVELS[level].name;
    if (plan.closed) return fail(NOT_OPEN);
+   // Challenge rules (#84): a road level the map does not allow, or a bridge away from the fords.
+   const rule = (plan.changed.length || plan.fresh.length ? roadRule(sim, level) : '') || bridgeRule(city, sim, plan.fresh); if (rule) return fail(rule);
    if (plan.blocked) return fail('道路被建筑挡住了，先拆除或换一条线。');
    if (!plan.fresh.length && !plan.changed.length) return { ok: false, msg: `这里已经是${name}了。` };
    if (plan.cost > sim.money) return fail(`资金不够：需要 ${yuan(plan.cost)}。`);
@@ -218,6 +222,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    return { ok: true, sound: 'road', n: plan.fresh.length+plan.changed.length, msg: `${bits}，花费 ${yuan(plan.cost)}。` };
   }
   case 'zone': {
+   { const rule = zoneRule(sim, e.z); if (rule) return fail(rule); }
    const r = rect(clampCell(city, e.a), clampCell(city, e.b)); let k = 0, water = 0, closed = 0;
    for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) { const i = y*n+x, o = city.at(x, y);
     if (city.terrain[i]) { water++; continue; } if (!city.isOpen(x, y)) { closed++; continue; }
@@ -296,6 +301,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    return { ok: true, sound: 'demolish', msg: `${l.name}停运了。站点还在，可以连成新的线路。` };
   }
   case 'expand': {
+   { const rule = expandRule(sim); if (rule) return fail(rule); }
    if (!canExpand(city, e.block)) return fail(city.open[e.block] ? '这块地已经开放了。' : '只能买和已开放区域相邻的地块。');
    if (expandLeft(city, sim.milestone) <= 0) return fail('扩张名额用完了：下一个人口里程碑会发新的名额。');
    const price = expandPrice(city);
@@ -337,6 +343,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
   case 'declineWish': { const m = declineWish(sim, e.id); return m ? fail(m) : { ok: true, msg: '婉拒了这个心愿。过一阵子，会有新的。' }; }
   case 'freeBuild': {
    if (sim.free) return fail('这座城市已经是自由建造了。');
+   if (challengeById(sim.challenge)) return fail('挑战城市不能改成自由建造。');
    sim.free = 1; city.open.fill(1);
    return { ok: true, sound: 'build', msg: `「${sim.cityName}」改成了自由建造：资金不限，设施全部解锁，整张地图都开放了。` };
   }

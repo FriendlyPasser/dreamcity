@@ -4,6 +4,7 @@ import { isLandmark, LANDMARKS } from './landmarks';
 import { isLarge, LARGE, largeOf } from './large';
 import { nearWater } from './terrain';
 import { computeTraffic, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type HomeJobs, type Trip } from './traffic';
+import { stepChallenge, limitsOf } from './challenges';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
 import { claimReadyGoals, type GoalDef } from './goals';
 import { maybeQueueSoftEvent, liveTraces, type Trace } from './events';
@@ -80,6 +81,9 @@ export type SimState = {
  econ: EconStats; book: { r: number; b: number; w: number; days: number };
  // Freight (#103 step 4): the day's freight cap, goods in and out, what the cap kept out, and trucks (freight.ts).
  freight: FreightStats;
+ // Challenge maps (#84): the challenge id ('' for a usual or free-build city), months on its clock, and 1 once its goal was met
+ // (the stamp; chMonths stops there). Set only on the day the city is made, never changed by an edit.
+ challenge: string; chMonths: number; chDone: number;
 };
 export const WISH_SALT = 0x2545f491, EVENT_SALT = 0x5bd1e995;
 // A month-end record. jobs is job supply (census); employed / jobless / stranded come from the same commute analysis as the
@@ -124,7 +128,7 @@ export const newState = (seed = 1): SimState => ({
  food: noChain(), daily: noChain(), appl: noChain(), needsFrom: -NEED_RAMP, trade: { imports: 0, exports: 0 }, lines: [], nextLine: 1, riders: 0, streets: [],
  letters: [], mailSeen: [], mailBorn: 1,
  wishes: [], wishSeq: 1, wishRng: (seed^WISH_SALT)|0, wishNext: 0, wishDeclined: [], wishOnce: [],
- festLast: [0, 0, 0, 0], festGain: 0, eventRng: (seed^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [], free: 0,
+ festLast: [0, 0, 0, 0], festGain: 0, eventRng: (seed^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [], free: 0, challenge: '', chMonths: 0, chDone: 0,
  econ: noEcon(), book: { r: 0, b: 0, w: 0, days: 0 }, freight: noFreight(),
 });
 // Older saves predate taxes, budget and the ledger (M2) and milestones (M4); they keep the milestones their population already earned.
@@ -507,7 +511,8 @@ function movingVans(city: City, a: Analysis, came: Map<number, number>, gone: Ma
  }
  return out;
 }
-export type StepResult = { grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; goals: GoalDef[]; softEvent: string | null; wishes: Wish[]; festival: FestivalNote | null; analysis: Analysis };
+export type StepResult = { challenge?: string; // id of a challenge stamped this day (#84)
+  grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; goals: GoalDef[]; softEvent: string | null; wishes: Wish[]; festival: FestivalNote | null; analysis: Analysis };
 // One simulated day.
 export function step(city: City, s: SimState): StepResult {
  const a = analyze(city, s), n = city.size;
@@ -592,7 +597,7 @@ export function step(city: City, s: SimState): StepResult {
  { const t = a.trade; s.trade = { imports: s.trade.imports+t.imports, exports: s.trade.exports+t.exports }; }
  s.freight = { ...a.freight.stats };
  s.demand = computeDemand(c, s.taxes, s.happiness, s); s.pop = c.pop; s.jobs = c.cJobs+c.iJobs;
- res.milestones = advanceMilestone(s);
+ res.milestones = advanceMilestone(s, !limitsOf(s).noRewards);
  res.goals = claimReadyGoals(city, s);
  s.day++;
  if (s.day%30===0) {
@@ -620,6 +625,7 @@ export function step(city: City, s: SimState): StepResult {
   rand(s); rand(s);
   const soft = maybeQueueSoftEvent(city, s);
   if (soft) res.softEvent = soft.id;
+  const stamped = stepChallenge(city, s); if (stamped) res.challenge = stamped.id;
  }
  // Presentation only: does not call rand() or change money, mood or buildings.
  maybeWriteLetters(city, s, a);

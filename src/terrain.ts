@@ -3,7 +3,7 @@ import { claimsAt } from './progress';
 import { City, BLOCK, WATER, MAP_SIZE, avenueStart, seeded, type Land, type Preset } from './core';
 
 // Smooth 1D value noise in [-1, 1] from a seeded lattice, for meanders and coastlines.
-function noise1(seed: number, step: number) {
+export function noise1(seed: number, step: number) {
  const r = seeded(seed), pts = Array.from({ length: 64 }, () => r()*2-1);
  return (t: number) => { const u = t/step, i = Math.floor(u), f = u-i, s = f*f*(3-2*f), a = pts[((i%64)+64)%64], b = pts[(((i+1)%64)+64)%64]; return a+(b-a)*s; };
 }
