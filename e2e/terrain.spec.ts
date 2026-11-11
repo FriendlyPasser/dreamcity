@@ -10,6 +10,9 @@ test('河谷新城：水面不能建造，开局只开放中间 2×2 块；拿�
   await page.locator('input[name="new-preset"][value="valley"]').check();
   await page.click('#start-guided');
   await expect.poll(() => game.dc(d => d.land().preset)).toBe('valley');
+  // #84: the mode left at its default is the usual 经营 city: real money, nothing unlocked early.
+  expect(await game.dc(d => d.sim.free)).toBe(0);
+  await expect(page.locator('#money')).toHaveText('¥20,000');
   expect(await game.dc(d => d.land().water)).toBeGreaterThan(S*3);
   // Paused, so money readings are not crossed by a month end.
   await page.mouse.click(720, 300); await page.keyboard.press('Space');

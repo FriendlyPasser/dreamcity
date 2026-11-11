@@ -1,9 +1,9 @@
 // Player edits as plain commands. Pure and deterministic: the main thread applies them at once to its mirror for instant feedback,
 // the simulation worker applies the same command to the authoritative city, so both stay identical.
 import { City, lPath, specs, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type Point, type Zone, type ServiceKind } from './core';
-import { TREE_COST, SERVICES, type SimState, type Taxes } from './sim';
+import { TREE_COST, SERVICES, pinFree, type SimState, type Taxes } from './sim';
 import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
-import { isUnlocked, MILESTONES, unlockLevel } from './progress';
+import { canUse, MILESTONES, unlockLevel } from './progress';
 import { normalizeCityName } from './goals';
 import { resolveSoftEvent, forceEvent, softById, type Trace } from './events';
 import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './terrain';
@@ -33,7 +33,9 @@ export type Edit =
  | { t: 'milestone'; level: number }
  | { t: 'queueLetter'; trigger: LetterTrigger } | { t: 'readLetter'; id: string }
  // Resident wishes (#82): take one on, or decline it politely.
- | { t: 'acceptWish'; id: number } | { t: 'declineWish'; id: number };
+ | { t: 'acceptWish'; id: number } | { t: 'declineWish'; id: number }
+ // Free build (#84): turn this city into a free-build city. One way: nothing turns it back.
+ | { t: 'freeBuild' };
 // sound names a cue in audio.ts; msg is the status line.
 export type EditResult = { ok: boolean; msg?: string; sound?: 'road'|'zone'|'demolish'|'plant'|'build'|'error'; n?: number };
 // Undo works on cells, not whole-city snapshots: a record keeps only the roads/zones of the touched cells and the buildings
@@ -178,11 +180,16 @@ export function serviceSpot(city: City, sim: SimState, kind: Facility, p: Point)
  const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d); let road = false;
  for (let y = p.y-1; y <= p.y+d; y++) for (let x = p.x-1; x <= p.x+w; x++) { const edge = (x===p.x-1||x===p.x+w)!==(y===p.y-1||y===p.y+d); if (edge && city.road(x, y)) road = true; }
  const taken = isLandmark(kind) ? landmarkIn(city, kind) : undefined;
- const cost = facilityInfo(kind).cost; return { free, road, cost, taken, w, d, ok: free && road && !taken && cost<=sim.money && isUnlocked(sim.milestone, kind) };
+ const cost = facilityInfo(kind).cost; return { free, road, cost, taken, w, d, ok: free && road && !taken && cost<=sim.money && canUse(sim, kind) };
 }
 export const facilityInfo = (k: Facility): { label: string; cost: number; upkeep: number; desc: string } => isLandmark(k) ? { ...LANDMARKS[k], upkeep: 0 } : isLarge(k) ? LARGE[k] : SERVICES[k];
 const fail = (msg: string): EditResult => ({ ok: false, msg, sound: 'error' });
+// The worker runs this too, so free build is enforced there: a free city's money is put back after every edit (nothing it
+// builds can run it out, and undo refunds nothing), and canUse lets it build every facility.
 export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
+ const r = edit(city, sim, e); pinFree(sim); return r;
+}
+function edit(city: City, sim: SimState, e: Edit): EditResult {
  const n = city.size;
  switch (e.t) {
   case 'road': {
@@ -231,7 +238,7 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
   case 'service': {
    if (!Object.hasOwn(specs, e.kind) || !(isLandmark(e.kind) || isLarge(e.kind) || Object.hasOwn(SERVICES, e.kind))) return { ok: false };
    const s = serviceSpot(city, sim, e.kind, e.p), info = facilityInfo(e.kind), mark = isLandmark(e.kind);
-   if (!isUnlocked(sim.milestone, e.kind)) return fail(`${info.label}在居民达到 ${MILESTONES[unlockLevel(e.kind)].pop} 人时解锁。`);
+   if (!canUse(sim, e.kind)) return fail(`${info.label}在居民达到 ${MILESTONES[unlockLevel(e.kind)].pop} 人时解锁。`);
    if (s.taken) return fail(`${info.label}每座城市只能有一座，已经建在 (${s.taken.x}, ${s.taken.y})。拆掉那座才能换地方。`);
    const land = landReason(city, e.p, s.w, s.d); if (land) return fail(land);
    if (!s.free) return fail(`这里放不下：需要 ${s.w}×${s.d} 的空地。`);
@@ -246,7 +253,7 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
   }
   case 'stop': {
    const s = stopSpot(city, e.p);
-   if (!isUnlocked(sim.milestone, 'bus')) return fail(`公交站在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人时解锁。`);
+   if (!canUse(sim, 'bus')) return fail(`公交站在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人时解锁。`);
    const land = landReason(city, e.p); if (land) return fail(land);
    if (!s.free) return fail('这里放不下公交站：需要一格空地。');
    if (!s.road) return fail('公交站要紧挨着道路。');
@@ -256,7 +263,7 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
    return { ok: true, sound: 'build', msg: `公交站建好了。切到「线路」把两个以上的站连成一条线。月维护 ${yuan(TRANSIT.stopUpkeep)}。` };
   }
   case 'line': {
-   if (!isUnlocked(sim.milestone, 'bus')) return fail(`公交线路在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人时解锁。`);
+   if (!canUse(sim, 'bus')) return fail(`公交线路在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人时解锁。`);
    const stops = e.line.stops.filter((id, k, a) => a.indexOf(id)===k && city.buildings.get(id)?.kind==='stop').slice(0, MAX_LINE_STOPS);
    if (stops.length < 2) return fail('一条线路至少要连两个公交站。');
    const at = sim.lines.findIndex(l => l.id===e.line.id);
@@ -312,6 +319,11 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
   case 'readLetter': return readLetter(sim, e.id) ? { ok: true } : fail('找不到这封信。');
   case 'acceptWish': { const m = acceptWish(sim, e.id); return m ? fail(m) : { ok: true, msg: '接下了这个心愿。做到的时候，会收到一封信。', sound: 'build' }; }
   case 'declineWish': { const m = declineWish(sim, e.id); return m ? fail(m) : { ok: true, msg: '婉拒了这个心愿。过一阵子，会有新的。' }; }
+  case 'freeBuild': {
+   if (sim.free) return fail('这座城市已经是自由建造了。');
+   sim.free = 1; city.open.fill(1);
+   return { ok: true, sound: 'build', msg: `「${sim.cityName}」改成了自由建造：资金不限，设施全部解锁，整张地图都开放了。` };
+  }
  }
 }
 // Edits that change the analysis (map, taxes, budget), as opposed to bookkeeping.

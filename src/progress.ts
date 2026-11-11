@@ -22,12 +22,14 @@ export const claimsAt = (level: number) => MILESTONES.slice(0, level+1).reduce((
 export const levelFor = (pop: number) => { let k = 0; MILESTONES.forEach((m, i) => { if (pop >= m.pop) k = i; }); return k; };
 export const unlockLevel = (u: Unlock) => MILESTONES.findIndex(m => m.unlocks.includes(u));
 export const isUnlocked = (level: number, u: Unlock) => unlockLevel(u) <= level;
-// Before the 街区 milestone buildings stop at three floors.
-export const floorCap = (level: number) => isUnlocked(level, 'tower') ? Infinity : 3;
-// Milestones only move forward. Returns the milestones newly passed, in order.
-export function advanceMilestone(s: { pop: number; milestone: number; money: number }) {
+// What a city may use: everything in free build (#84), else what its milestone has unlocked.
+export const canUse = (s: { milestone: number; free?: number }, u: Unlock) => !!s.free || isUnlocked(s.milestone, u);
+// Before the 街区 milestone buildings stop at three floors (no cap in free build).
+export const floorCap = (level: number, free = 0) => free || isUnlocked(level, 'tower') ? Infinity : 3;
+// Milestones only move forward. Returns the milestones newly passed, in order. Free build (#84) records them without a reward.
+export function advanceMilestone(s: { pop: number; milestone: number; money: number; free?: number }) {
  const passed: Milestone[] = [];
- while (s.milestone+1 < MILESTONES.length && s.pop >= MILESTONES[s.milestone+1].pop) { s.milestone++; const m = MILESTONES[s.milestone]; s.money += m.reward; passed.push(m); }
+ while (s.milestone+1 < MILESTONES.length && s.pop >= MILESTONES[s.milestone+1].pop) { s.milestone++; const m = MILESTONES[s.milestone]; if (!s.free) s.money += m.reward; passed.push(m); }
  return passed;
 }
 // Tutorial for a fresh map. Each step is done when its check passes; `tool` is the button the card points at.

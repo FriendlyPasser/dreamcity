@@ -35,7 +35,7 @@ import { Festive } from './festive';
 import { FESTIVALS, FESTIVAL_DAYS, festivalChip, festivalOn, festivalSummary, liveliness, nextFestival } from './festivals';
 import { PanKeys, isModifier, isTypingTarget } from './keys';
 import { Sound } from './audio';
-import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts, isUnlocked, levelFor, unlockLevel, type Milestone } from './progress';
+import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts, canUse, levelFor, unlockLevel, type Milestone } from './progress';
 import { GOALS, normalizeCityName, DEFAULT_CITY_NAME } from './goals';
 import { SOFT_EVENTS, softById } from './events';
 import './style.css';
@@ -122,12 +122,12 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  const ev=s.events;snapshots++;
  if(ev.grown)sound.grow();
  for(const m of ev.milestones)celebrate(m);
- for(const g of ev.goals){status(`目标「${g.name}」达成：${g.line}（+¥${g.reward.toLocaleString('zh-CN')}）`);sound.milestone();party('small');if(g.facade){for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();changed();}}
+ for(const g of ev.goals){status(`目标「${g.name}」达成：${g.line}${s.sim.free?'':`（+¥${g.reward.toLocaleString('zh-CN')}）`}`);sound.milestone();party('small');if(g.facade){for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();changed();}}
  if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
  // A wish that came true (#82): its reward, said once, with the thank-you letter waiting in the mailbox.
  // Festivals (#82): a notice a week ahead, a word when one starts, and the summary when it ends.
  if(ev.festival){status(festivalSummary(ev.festival));sound.milestone();}else if(ev.days)festNotice(s.sim.day);
- for(const w of ev.wishes){status(`心愿实现了：${describeWish(city,s.sim,w).title}。酬谢 ${rewardText(w.kind)}，信箱里有一封谢信。`);sound.coin();}
+ for(const w of ev.wishes){status(`心愿实现了：${describeWish(city,s.sim,w).title}。酬谢 ${rewardText(w.kind,s.sim.free)}${s.sim.free?'':'，信箱里有一封谢信'}。`);sound.coin();}
  // A month end in any snapshot of this city makes an auto-save due, even when the snapshot itself is stale (see saving.ts).
  if(ev.monthEnd)saves.autoSave();
  if(use==='stale'||!list)return;
@@ -156,8 +156,8 @@ const fail=(s:string)=>{status(s);sound.error();};
 const yuan=(n:number)=>`¥${Math.round(n).toLocaleString('zh-CN')}`;
 // Population and money ease between simulation ticks; written every frame, touched only when the text changes.
 let hudText='';
-function hudFrame(){const p=shownPop(),m=shownMoney(),t=`${p}|${Math.round(m)}`;if(t===hudText)return;hudText=t;
- $('#pop').textContent=p.toLocaleString('zh-CN');$('#money').textContent=yuan(m);$('#money').classList.toggle('negative',m<0);}
+function hudFrame(){const p=shownPop(),m=shownMoney(),t=`${p}|${Math.round(m)}|${sim.free}`;if(t===hudText)return;hudText=t;
+ $('#pop').textContent=p.toLocaleString('zh-CN');$('#money').textContent=sim.free?'不限':yuan(m);$('#money').classList.toggle('negative',!sim.free&&m<0);}
 const kilo=(v:number)=>v>=1000?`${(v/1000).toFixed(v>=10000?0:1)}k`:String(v);
 function updateHud(){
  $('#mood').textContent=sim.pop?`${Math.round(sim.happiness*100)}%`:'—';
@@ -310,20 +310,20 @@ function guideStep(){
  if(t.waitForTime&&!speed)document.querySelector(`[data-speed="${lastSpeed}"]`)?.classList.add('guide-pulse');
 }
 
-function refreshUnlocks(){refreshExpand();
- document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const k=b.dataset.service as Facility,open=isUnlocked(sim.milestone,k),info=facilityInfo(k);b.disabled=!open;b.classList.toggle('locked',!open);
+function refreshUnlocks(){refreshExpand();$('#go-free').hidden=!!sim.free;
+ document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const k=b.dataset.service as Facility,open=canUse(sim,k),info=facilityInfo(k);b.disabled=!open;b.classList.toggle('locked',!open);
   // Landmarks (#78): no upkeep, one per city.
   const built=isLandmark(k)&&!!landmarkIn(city,k);b.classList.toggle('built',built);
   b.querySelector('span')!.textContent=!open?`居民 ${MILESTONES[unlockLevel(k)].pop} 解锁`:built?'已建成 · 每城一座':`¥${info.cost.toLocaleString('zh-CN')}${info.upkeep?` · 月 ¥${info.upkeep}`:' · 3×3'}`;});
  // #78: the 标准 / 大型 switch appears once a large facility is unlocked (城区); before that the panel stays as it was.
- const big=LARGE_KINDS.some(k=>isUnlocked(sim.milestone,k));($('.svc-size') as HTMLElement).hidden=!big;if(!big&&serviceSize==='large')selectSize('small');
- const bus=isUnlocked(sim.milestone,'bus');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus));
+ const big=LARGE_KINDS.some(k=>canUse(sim,k));($('.svc-size') as HTMLElement).hidden=!big;if(!big&&serviceSize==='large')selectSize('small');
+ const bus=canUse(sim,'bus');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus));
  if(tool==='transit')selectTransitMode(transitMode);
 }
 let bannerTimer=0;
 function celebrate(m:Milestone){
  $('#banner-name').textContent=m.name;$('#banner-line').textContent=m.line;
- $('#banner-reward').textContent=[m.reward?`奖励 ${yuan(m.reward)}`:'',m.unlocks.length?`解锁 ${m.unlocks.map(u=>UNLOCK_LABEL[u]).join('、')}`:''].filter(Boolean).join(' · ');
+ $('#banner-reward').textContent=sim.free?'自由建造 · 只记下这一刻':[m.reward?`奖励 ${yuan(m.reward)}`:'',m.unlocks.length?`解锁 ${m.unlocks.map(u=>UNLOCK_LABEL[u]).join('、')}`:''].filter(Boolean).join(' · ');
  const b=$('#banner');b.hidden=false;b.classList.remove('show');void b.offsetWidth;b.classList.add('show');clearTimeout(bannerTimer);bannerTimer=window.setTimeout(()=>{b.hidden=true;},6000);
  sound.milestone();refreshUnlocks();
  const id=cityId,level=MILESTONES.findIndex(x=>x.pop===m.pop);if(id&&level>0)albumDue.push({id,level,name:m.name});
@@ -725,7 +725,7 @@ function selectRoadLevel(l:RoadLevel){roadLevel=l;document.querySelectorAll<HTML
 document.querySelectorAll<HTMLButtonElement>('[data-road-level]').forEach(b=>b.onclick=()=>{sound.click();selectRoadLevel(Number(b.dataset.roadLevel) as RoadLevel);if(tool!=='road')selectTool('road');});
 // 公交 (#57). 建站: click a roadside tile. 线路: click stops in order (again to take one out), then 开通 / 保存.
 function selectTransitMode(m:TransitMode){transitMode=m;if(m!=='line'){draft=null;draftP=null;}document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>{const on=b.dataset.transit===m;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
- const open=isUnlocked(sim.milestone,'bus');$('#tool-hint').textContent=!open?`公交在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人（小镇）时解锁`:m==='stop'?'点击路边的一格空地建公交站 · 住在站点 4 格路程内的居民可以步行去坐车':'依次点击公交站连成线路，再点一次可去掉；选好后点「开通」';renderLines();paintHover();}
+ const open=canUse(sim,'bus');$('#tool-hint').textContent=!open?`公交在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人（小镇）时解锁`:m==='stop'?'点击路边的一格空地建公交站 · 住在站点 4 格路程内的居民可以步行去坐车':'依次点击公交站连成线路，再点一次可去掉；选好后点「开通」';renderLines();paintHover();}
 function setDraft(d:Draft|null){draft=d;draftP=d&&d.stops.length>=2?draftPlan(city,d,sim.lines,sim.nextLine,sim.budget):null;renderLines();paintHover();}
 let linesHtml='';
 function renderLines(){const html=lineListHtml(sim.lines,analysis?.transit.plan??null,analysis?.transit.riders??null);if(html!==linesHtml){linesHtml=html;$('#line-list').innerHTML=html;}
@@ -917,7 +917,10 @@ function playCity(c:City,s:SimState,id:string|null=newId()){replaceCity(c,s);cit
 function playSave(g:SaveGame,id?:string){const {city:c,linked}=loadCity(g,MAP_SIZE);if(!g.sim.mailBorn)primeMailbox(c,g.sim);playCity(c,g.sim,id);return linked?`为了让城外居民能搬进来，已免费修通 ${linked} 格道路到地图边缘。`:'';}
 // The terrain preset picked in the new-city dialog; a fresh random seed every time (the seed is saved with the city).
 const pickedPreset=()=>(document.querySelector<HTMLInputElement>('input[name="new-preset"]:checked')?.value??'plain') as Preset;
-function newCity(guided:boolean,name:string){const c=createNew(MAP_SIZE,{preset:pickedPreset(),seed:(Math.random()*2**31)>>>0}),s=freshSim(c);s.tutorial=guided?0:-1;s.cityName=normalizeCityName(name);playCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status(`「${s.cityName}」：一片新的${PRESET_LABEL[c.land!.preset]}。先在大道边建一座水电站，再拖出第一条街吧。`);}
+// The play mode picked in the new-city dialog (#84): 经营 (the usual city) or 自由建造.
+const pickedFree=()=>document.querySelector<HTMLInputElement>('input[name="new-mode"]:checked')?.value==='free';
+// A free-build city starts as a usual one and takes the same one-way edit a converted city takes (edits.ts), so both are one rule.
+function newCity(guided:boolean,name:string){const c=createNew(MAP_SIZE,{preset:pickedPreset(),seed:(Math.random()*2**31)>>>0}),s=freshSim(c),free=pickedFree();s.tutorial=guided?0:-1;s.cityName=normalizeCityName(name);if(free)applyEdit(c,s,{t:'freeBuild'});playCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status(`「${s.cityName}」：一片新的${PRESET_LABEL[c.land!.preset]}${free?'，自由建造：资金不限，整张地图都开放':''}。先在大道边建一座水电站，再拖出第一条街吧。`);}
 function demoCity(name:string){const c=openDemo(),s=freshSim(c);s.cityName=normalizeCityName(name||DEMO_NAME);playCity(c,s);status(`欢迎来到「${s.cityName}」。铺路、划区，看城市慢慢长大。`);}
 const confirmDlg=$<HTMLDialogElement>('#confirm-dialog');
 let confirmResolve:((choice:string)=>void)|null=null;
@@ -1002,6 +1005,11 @@ welcome.addEventListener('keydown',e=>{if(e.key==='Escape'&&!cityId)e.preventDef
 welcome.addEventListener('cancel',e=>{if(!cityId)e.preventDefault();});
 welcome.addEventListener('close',()=>{if(!cityId&&!leavingWelcome)welcome.showModal();leavingWelcome=false;});
 $('#cities').onclick=()=>{closeDrawers();openCities();};
+// Free build (#84) from a usual city: one way, so it asks first. The worker applies the same edit and holds the rule.
+$('#go-free').onclick=async()=>{if(sim.free)return;closeDrawers();
+ if(await askChoice(`把「${sim.cityName}」改成自由建造？`,'资金不再限制，设施和高层全部解锁，整张地图都开放。居民、通勤和吃饭照旧，里程碑照常庆祝，只是不再发奖励。改了之后，不能再改回经营。',[['cancel','再想想',true],['ok','改成自由建造']])!=='ok')return;
+ const r=edit({t:'freeBuild'});if(!r.ok)return fail(r.msg??'没能改成自由建造。');
+ status(r.msg!);sound.milestone();refreshUnlocks();changed();};
 
 // Soft city events (#31; #43 review). The pending event lives in sim.pendingEvent (saved with the city) and blocks new ones until
 // answered. An event that arrives during play never opens a modal by itself (it would swallow clicks and shortcuts mid-drag): it

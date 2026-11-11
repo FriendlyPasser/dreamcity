@@ -4,7 +4,7 @@
 // accepted wish that comes true gives a small reward, the only way wishes touch the simulation (WISH.effects turns it off).
 import { BLOCK, WATER, ZONE_OF, housesPeople, residentsOf, type Building, type City } from './core';
 import { loadOf } from './traffic';
-import { isUnlocked } from './progress';
+import { canUse } from './progress';
 import { bought, canExpand, expandLeft } from './terrain';
 import { hasShop } from './shops';
 import { cityNames, cn, streetAt, type CityNames } from './names';
@@ -99,7 +99,7 @@ const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wi
  // Onboarding: buses, once they are unlocked. Asked by the home with the longest commute.
  bus: {
   find: c => {
-   if (!isUnlocked(c.s.milestone, 'bus') || hasLine(c.s)) return [];
+   if (!canUse(c.s, 'bus') || hasLine(c.s)) return [];
    const homes = c.a.traffic.employment.homes;
    const list = [...c.city.buildings.values()].filter(lived);
    const minutes = (b: Building) => { const m = homes.get(b.id)?.minutes ?? 0; return isFinite(m) ? m : 0; };
@@ -191,7 +191,7 @@ export const WISH_THANKS = thanks;
 function reward(s: SimState, w: Wish) {
  if (!WISH.effects) return;
  const r = REWARD[w.kind];
- if (r.money) s.money += r.money;
+ if (r.money && !s.free) s.money += r.money; // free build (#84): money is no limit, only the mood lifts
  if (r.mood) s.moodBoost = Math.min(MOOD_BOOST_MAX, s.moodBoost+r.mood);
 }
 
@@ -236,13 +236,14 @@ export function declineWish(s: SimState, id: number): string | null {
 // Copy (#81 tone: short, quiet, gentle about bad news). place: where the wish is, from #88's names.
 export type WishText = { title: string; body: string; hint: string; reward: string; place: string };
 const yuan = (v: number) => `¥${v.toLocaleString('zh-CN')}`;
-export const rewardText = (k: WishKind) => { const r = REWARD[k]; return r.money ? yuan(r.money) : '居民心情小升一阵'; };
-export function describeWish(city: City, s: Pick<SimState, 'streets'>, w: Wish, names: CityNames = cityNames(city, s.streets)): WishText {
+// Free build (#84) pays no money: a money wish is thanked with the letter alone.
+export const rewardText = (k: WishKind, free = 0) => { const r = REWARD[k]; return r.money ? (free ? '一封谢信' : yuan(r.money)) : '居民心情小升一阵'; };
+export function describeWish(city: City, s: Pick<SimState, 'streets'> & { free?: number }, w: Wish, names: CityNames = cityNames(city, s.streets)): WishText {
  const n = city.size, x = w.at%n, y = (w.at/n)|0, addr = names.addr.get(w.ref);
  const chome = addr ? (/町$/.test(addr.street) && !/通$/.test(addr.street) ? `${addr.street}${cn(addr.chome)}丁目` : addr.street) : '';
  const street = streetAt(names.streets, x, y, n)?.name ?? '';
  const place = w.kind === 'shop' ? names.shops.get(w.ref) ?? '街角的小店' : chome || street || (w.kind === 'bridge' ? '河边' : w.kind === 'expand' ? '城边' : '这一带');
- const reward = rewardText(w.kind);
+ const reward = rewardText(w.kind, s.free);
  switch (w.kind) {
   case 'farm': return { place, reward, title: '想吃到本地种的菜', body: '菜都是从城外运来的。路边要是有一片田，早上就能买到刚摘的。', hint: '在路边划一片农业区（工业区工具里的「农田」）' };
   case 'bridge': return { place, reward, title: '河对岸的人想要一座桥', body: '隔着水能看见那边的灯。要是有一座桥，散步就能走过去。', hint: '用道路工具跨河铺一段路' };

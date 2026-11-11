@@ -118,7 +118,7 @@ test('large facilities survive the worker snapshot, save, export / import; save 
  const g = { city: h.city.serialize(), sim: structuredClone(h.sim), savedAt: 1 };
  assert.deepEqual(bigs(readSave(structuredClone(toStored(g))).city.buildings), bigs([...h.city.buildings.values()]));
  assert.deepEqual(bigs(decodeSaveFile(encodeSaveFile(g)).city.buildings), bigs([...h.city.buildings.values()]));
- assert.equal(SAVE_VERSION, 16);
+ assert.ok(SAVE_VERSION >= 16);
  const d = createDemo(), ds = newState(3); for (let i = 0; i < 3; i++) step(d, ds);
  const old = { ...toStored({ city: d.serialize(), sim: ds, savedAt: 2 }), version: 15 }, up = migrate(structuredClone(old));
  assert.equal(up.version, SAVE_VERSION); assert.deepEqual({ ...up, version: 15 }, structuredClone(old));

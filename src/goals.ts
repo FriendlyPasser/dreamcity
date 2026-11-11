@@ -119,7 +119,7 @@ export function claimReadyGoals(city: City, s: SimState): GoalDef[] {
  for (const g of readyGoals(city, s)) {
   if (s.goalsDone.includes(g.id)) continue;
   s.goalsDone = [...s.goalsDone, g.id];
-  s.money += g.reward;
+  if (!s.free) s.money += g.reward; // free build (#84): no rewards
   if (g.facade) s.facade = 1;
   got.push(g);
  }

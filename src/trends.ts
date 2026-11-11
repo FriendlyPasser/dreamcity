@@ -16,7 +16,7 @@ function row(key: string, title: string, h: MonthPoint[], get: (p: MonthPoint) =
  return { key, title, latest: show(last), delta: v.length > 1 ? sign(d, step) : '—', trend, good: trend === 'flat' || higherIsGood === null ? null : (trend === 'up') === higherIsGood, lines: lines ?? [{ label: title, values: v }], note };
 }
 /** Rows for the trend panel; empty when nothing is recorded yet. Deltas compare the newest point with the oldest shown. */
-export function trendRows(history: MonthPoint[]): TrendRow[] {
+export function trendRows(history: MonthPoint[], free = 0): TrendRow[] {
  const h = history;
  if (!h.length) return [];
  const last = h[h.length-1];
@@ -27,7 +27,7 @@ export function trendRows(history: MonthPoint[]): TrendRow[] {
    `岗位供给 ${int(last.jobs)} · 待业 ${int(last.jobless)}${last.stranded ? `（其中 ${int(last.stranded)} 人到不了岗位）` : ''}`),
   row('net', '月结余', h, p => p.income-p.upkeep, yuan, yuan, true,
    [{ label: '收入', values: h.map(p => p.income) }, { label: '支出', values: h.map(p => p.upkeep), dashed: true }],
-   `收入 ${yuan(last.income)} · 支出 ${yuan(last.upkeep)} · 资金 ${yuan(last.money)}`),
+   `收入 ${yuan(last.income)} · 支出 ${yuan(last.upkeep)} · 资金 ${free ? '不限' : yuan(last.money)}`),
   row('happiness', '满意度', h, p => p.happiness, pct, pts, true),
   row('commute', '平均通勤', h, p => p.commute, min, min, false),
   // #53: share of food need met; the note shows the month's trade.
@@ -46,8 +46,8 @@ export function sparkPoints(values: number[], w: number, h: number, lo = Math.mi
  const span = hi-lo || 1, dx = values.length > 1 ? w/(values.length-1) : 0;
  return values.map((v, i) => `${(values.length > 1 ? i*dx : w/2).toFixed(1)},${(h-1-(v-lo)/span*(h-2)).toFixed(1)}`).join(' ');
 }
-export function formatTrends(s: Pick<SimState, 'history' | 'historyFrom' | 'day'>): string {
- const rows = trendRows(s.history), W = 96, H = 26;
+export function formatTrends(s: Pick<SimState, 'history' | 'historyFrom' | 'day'> & { free?: number }): string {
+ const rows = trendRows(s.history, s.free), W = 96, H = 26;
  const body = rows.map(r => {
   const all = r.lines.flatMap(l => l.values), lo = Math.min(...all), hi = Math.max(...all);
   const svg = `<svg class="spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">${r.lines.map(l => `<polyline points="${sparkPoints(l.values, W, H, lo, hi)}"${l.dashed ? ' class="dashed"' : ''}/>`).join('')}</svg>`;
