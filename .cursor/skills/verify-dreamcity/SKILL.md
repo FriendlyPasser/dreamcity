@@ -97,6 +97,7 @@ Extra drive options:
 - `browser hover --x X --y Y [--peek '#cost-tag']` moves the mouse onto a tile and returns the element's text (the hover cost or refusal tag).
 - `browser drag … --peek '#cost-tag'` reads the tag while the button is still down, before release.
 - `--audio` on `drag` / `click-tile` counts the Web Audio nodes created by the action through CDP (read-only). The error cue is `Oscillator: 2, AudioBufferSource: 0`, the zone cue is `1 / 1`, and a silent no-op is all zeros. Keep the sim paused while measuring.
+- `browser download --selector S --path P` clicks a button that saves a file (postcard, album collage) and writes that file under artifacts instead of the browser's downloads; it returns the file name and byte count.
 - `browser wait --fn` accepts either an expression or a `() => …` function and polls until it is truthy.
 
 Follow the feature file under `features/` for the journey you are proving. Recipes act through the real canvas and DOM — do not call internal setters to fake a completed user action (hooks like `look` / `screenOf` are camera/read helpers only).
@@ -138,14 +139,14 @@ Run cleanup after failed iterations too so ports 5179 / 9229 are not stranded.
 
 | Script | Role |
 | --- | --- |
-| `.cursor/skills/verify-dreamcity/bin/control-dreamcity` | Executable CLI: `launch` `doctor` `cleanup` `browser …` |
+| `.cursor/skills/verify-dreamcity/bin/control-dreamcity` | Executable CLI: `launch` `doctor` `cleanup` `browser …` (incl. `download`) |
 | `.cursor/skills/verify-dreamcity/helpers/prove-build-loop.sh` | End-to-end smoke that proves one mapped feature |
 
 Invocation expects repo `node_modules/playwright` (declared in package.json). Put `bin/` on `PATH` or call it by absolute path.
 
 ## Feature map
 
-See [`features/README.md`](features/README.md). Features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels, lot/building card, terrain/water/bridges, map expansion, bus lines, resident wishes, festivals and city events, street decorations, landmarks, large facilities.
+See [`features/README.md`](features/README.md). Features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels, lot/building card, terrain/water/bridges, map expansion, bus lines, resident mailbox, resident wishes, photo mode and postcards, growth album, milestone celebration, growth touches, festivals and city events, street decorations, landmarks, free build, large facilities.
 
 ## Isolation
 

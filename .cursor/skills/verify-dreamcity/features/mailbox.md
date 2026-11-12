@@ -25,7 +25,7 @@ Preconditions:
 
 - **A new park.** Pause if the city is running (`click --selector '[data-speed="1"]'` when it is the active speed). Choose the public-service tool, place a **街心公园** on a roadside lot that did not already have one. Resume at 1× and wait until the next day. `#alerts [data-alert="mail"]` becomes visible and the toast mentions a letter; `#toast` contains `收到一封来自`.
 - **Open the mailbox.** `click --selector '[data-alert="mail"]'`. `#mail-dialog` is visible; `#mail-from` matches `·` (street and surname); `#mail-body` is non-empty and has no `！` / `？`.
-- **Locate.** Record `camera` from `state`. `click --selector '#mail-locate'`. Dialog hidden; camera has moved; the building card or the highlight is at the signed address.
+- **Locate.** Record the camera with `eval --expr 'd => JSON.stringify(d.camera)'` (`state` has no camera field). `click --selector '#mail-locate'`. Dialog hidden; camera has moved; the building card or the highlight is at the signed address.
 - **Reopen.** The chip now reads `✉ 信箱`. Click it again; the same letter is still listed and already read. `press --key Escape` closes the dialog.
 - **Proof.** `screenshot --path mailbox/letter.png` with the dialog open; `screenshot --path mailbox/located.png` after locate; `snapshot --path mailbox/letter.json` recording `sim.letters`.
 - **Persistence (optional).** After a letter is read, use the save / city-switch path from [save-restore](./save-restore.md), reopen the same city, and confirm the mailbox chip is present and the letter still marked read.

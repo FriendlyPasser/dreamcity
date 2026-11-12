@@ -19,17 +19,17 @@
 
 ## Driving it with control-dreamcity
 
-Preconditions: healthy doctor; `browser open` on the demo; pause with `press --key p` so the before/after sim compare is exact. Script: `/workspace/pr-review/m17-photo.sh` (port 5197) runs the whole journey.
+Preconditions: healthy doctor; `browser open` on the demo; pause with `press --key p` so the before/after sim compare is exact. Note: the box-local `/workspace/pr-review/m17-*` scripts are not in this repo and may be missing, so the steps below use `control-dreamcity` only.
 
 - **Before.** `eval --expr 'd => { window.__before = JSON.stringify(d.sim); return d.sim.day }'`.
 - **Enter.** `click --selector '#btn-settings'`, `click --selector '#shot'`; `#photo` visible, `body.photo-mode`.
 - **Look.** `click --selector '[data-photo-time="night"]'`, `'[data-photo-season="winter"]'`, `'[data-photo-weather="snow"]'`, `'[data-photo-aspect="9:16"]'`, wait ~2 s; `eval --expr 'd => [d.season, d.weather, d.night > .9, d.photo.frame]'` reads `winter`, `snow`, `true` and a 9:16 rect. Screenshot `photo-postcard/9x16-night-winter-snow.png`.
-- **Postcard.** `fill --selector '#photo-note' --value '…'`; to keep the file, patch `HTMLAnchorElement.prototype.click` in an `eval` to stash `this.href` in `window.__pc`, click `#photo-save`, then read `window.__pc` over CDP (`/workspace/pr-review/m17-pull.mjs`; `eval` output is too large for a data URL). `dreamcity.photo.saved` gives the name and size (about twice the frame plus border).
+- **Postcard.** `fill --selector '#photo-note' --value '…'`; then `download --selector '#photo-save' --path photo-postcard/postcard.png` clicks 存成明信片 and writes the PNG under artifacts (it returns the file name and byte count). `dreamcity.photo.saved` gives the name and size (about twice the frame plus border).
 - **Exit.** `press --key Escape`; `eval --expr 'd => JSON.stringify(d.sim) === window.__before'` is `true`; season, weather, time and speed match the values read before entering.
 
 ## Gotchas
 
-- `eval` returns a string raw on stdout and truncates very large results; pull postcards over CDP instead.
+- `eval` returns a string raw on stdout and truncates very large results; save postcards with `browser download` instead.
 - Photo mode follows the sim date's festival: decorations of a running festival stay even with another season picked.
 - The scene background is CSS on `#scene`, not in the canvas; the postcard repaints it, so a page screenshot and the postcard differ slightly in edge colour.
 - Pressing a game key while the note field has focus only types; Esc there first leaves the field, a second Esc leaves photo mode.

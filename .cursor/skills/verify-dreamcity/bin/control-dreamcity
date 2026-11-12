@@ -23,6 +23,7 @@
  *   control-dreamcity browser eval --expr 'd => d.sim.pop'
  *   control-dreamcity browser screenshot --path artifacts/foo.png
  *   control-dreamcity browser snapshot --path artifacts/foo.txt
+ *   control-dreamcity browser download --selector '#photo-save' --path photo-postcard/postcard.png
  *   control-dreamcity browser wait --fn '() => window.dreamcity.sim.pop > 0' [--timeout 60000]
  */
 import { spawn, execFileSync } from 'node:child_process';
@@ -511,6 +512,39 @@ async function cmdBrowser(args) {
         mkdirSync(dirname(out), { recursive: true });
         await page.screenshot({ path: out, fullPage: false });
         return { ok: true, path: out };
+      }
+      case 'download': {
+        // Click a button whose handler saves a file through a data:/blob: <a download> click, and write that
+        // file under artifacts instead of letting the browser download it. Restores the anchor click afterwards.
+        if (!args.selector || !args.path) die('--selector and --path required');
+        const out = resolve(args.path.startsWith('/') ? args.path : join(state.artifacts || ARTIFACTS, args.path));
+        mkdirSync(dirname(out), { recursive: true });
+        await page.evaluate(() => {
+          window.__dcDownload = null;
+          const proto = HTMLAnchorElement.prototype;
+          window.__dcAnchorClick = proto.click;
+          proto.click = function () { window.__dcDownload = { href: this.href, name: this.download || '' }; };
+        });
+        try {
+          await page.click(args.selector);
+          await page.waitForFunction(() => window.__dcDownload, null, { timeout: Number(args.timeout || 30_000) });
+          const { name, data } = await page.evaluate(async () => {
+            const { href, name } = window.__dcDownload;
+            const buf = new Uint8Array(await (await fetch(href)).arrayBuffer());
+            let bin = '';
+            for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+            return { name, data: btoa(bin) };
+          });
+          const bytes = Buffer.from(data, 'base64');
+          writeFileSync(out, bytes);
+          return { ok: true, path: out, name, bytes: bytes.length };
+        } finally {
+          await page.evaluate(() => {
+            if (window.__dcAnchorClick) HTMLAnchorElement.prototype.click = window.__dcAnchorClick;
+            delete window.__dcAnchorClick;
+            delete window.__dcDownload;
+          });
+        }
       }
       case 'snapshot': {
         if (!args.path) die('--path required');

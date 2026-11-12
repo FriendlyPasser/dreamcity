@@ -19,13 +19,15 @@ Dust, flashes and sways are capped (90 puffs, 16 flashes, 40 swaying trees); pas
 
 ## Driving it with control-dreamcity
 
-Script: `/workspace/pr-review/m17-growth.sh` (port 5197, under `flock /workspace/pr-review/.harness.lock`): guided new city, zoom 1.6, ▶▶▶; `m17-growth-shots.mjs` screenshots the first frame with a rising building, dust and a sign flash over CDP; `m17-growth-tree.mjs` plants a tree with a real click; `m17-growth-reduced.mjs` emulates reduced motion and checks nothing moves while the city keeps growing.
+Preconditions: healthy doctor; `browser open`; `browser new-city`; pause, then `look --x 106 --y 116 --zoom 1` (nothing starts below zoom 0.45).
 
+- **Counters (control-dreamcity).** The `growth` counters `landings`, `flashed`, `swayed` and `maxLean` only go up, so the CLI can read them after the fact. On a new city: `tool --name tree`, `click --selector '[data-green="-1"]'`, `click-tile` a free lot; `eval --expr 'd => JSON.stringify(d.growth)'` shows `swayed` +1 and `maxLean` about 0.1. Grow the city (see [album.md](./album.md)) and read it again: `landings` and `flashed` (after a shop) went up, `rising` / `puffs` / `flashes` / `sways` are back to 0.
+- **Frame-level (box-local, optional).** `/workspace/pr-review/m17-growth.sh` (port 5197, under `flock /workspace/pr-review/.harness.lock`): guided new city, zoom 1.6, ▶▶▶; `m17-growth-shots.mjs` screenshots the first frame with a rising building, dust and a sign flash over CDP; `m17-growth-tree.mjs` plants a tree with a real click; `m17-growth-reduced.mjs` emulates reduced motion and checks nothing moves while the city keeps growing.
 - **On demand.** `eval --expr 'd => d.regrow(200, 40)'`: the first 200 visible buildings rise again and 40 visible trees sway (test hook, picture only; 0 with reduced motion).
-- **Dense-city cost.** `/workspace/pr-review/m17-growth-perf.sh <worktree> <label>` (port 5198): idle frame times, then four bursts of `regrow(200, 40)`.
+- **Dense-city cost (box-local, optional).** `/workspace/pr-review/m17-growth-perf.sh <worktree> <label>` (port 5198): idle frame times, then four bursts of `regrow(200, 40)`.
 
 ## Gotchas
 
-- The CLI is too slow to catch a 1.4 s sway or a half-second puff; use the CDP scripts (`polling: 'raf'`).
+- The CLI is too slow to catch a 1.4 s sway or a half-second puff; read the cumulative counters, or use the box-local CDP scripts (`polling: 'raf'`) when present.
 - `emulateMedia` over CDP lasts only while that connection is open.
 - Buildings placed by hand (services, decorations, landmarks) do not rise: only what the sim grows does, as before. A tree placed by hand does sway.

@@ -20,12 +20,12 @@ Every time the city reaches a milestone (小村, 小镇, 街区, …), the game 
 
 ## Driving it with control-dreamcity
 
-Preconditions: healthy doctor; `browser open`; `browser new-city`. Script: `/workspace/pr-review/m17-album.sh` (port 5197) runs the journey.
+Preconditions: healthy doctor; `browser open`; `browser new-city`. Note: the box-local `/workspace/pr-review/m17-*` scripts are not in this repo and may be missing, so the steps below use `control-dreamcity` only.
 
-- **Grow to 小村.** Utility at 100,125; road `drag --from 106,126 --to 106,106`; `zoneR` 107,106→109,126 and 103,106→105,114; `zoneC` 103,116→105,122; `tool --name select`; `click --selector '[data-speed="3"]'`; `wait --fn '() => window.dreamcity.album.shots >= 1' --timeout 300000` (about 1–3 min on a loaded box). The banner reads 小村; `camera` unchanged.
+- **Grow to 小村.** `look --x 106 --y 116 --zoom 1` first so every drag end is on screen (an off-screen end still returns `ok` but zones nothing). Utility at 100,125; road `drag --from 106,126 --to 106,106`; `zoneR` 107,106→109,126 and 103,106→105,114; `zoneC` 103,116→105,122; `tool --name select`; `click --selector '[data-speed="3"]'`; `wait --fn '() => window.dreamcity.album.shots >= 1' --timeout 300000` (about 1–3 min on a loaded box). The banner reads 小村; `camera` unchanged.
 - **Album.** Pause (`press --key p`), `click --selector '#btn-settings'`, `'#cities'`, `'#city-list li.current [data-album]'`; `#album-list li` has 小村 then 现在. Screenshot `album/album-dialog.png`.
-- **Collage.** Patch `HTMLAnchorElement.prototype.click` in an `eval` to keep `this.href` in `window.__pc`, click `#album-export`, then pull it over CDP (`/workspace/pr-review/m17-pull.mjs`).
-- **Dense-city cost.** `/workspace/pr-review/m17-album-perf.sh` (port 5198) calls the `albumNow()` hook five times on the dense city and reads frame times before / after.
+- **Collage.** `download --selector '#album-export' --path album/collage.png` writes `城市名-成长相册.png`; `#toast` reads `成长相册拼图已存到本机：…（W×H）`.
+- **Dense-city cost (box-local, optional).** `/workspace/pr-review/m17-album-perf.sh` (port 5198), when present, calls the `albumNow()` hook five times on the dense city and reads frame times before / after.
 
 ## Gotchas
 
