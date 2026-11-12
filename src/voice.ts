@@ -4,7 +4,7 @@
 // come in a later slice.
 import type { BuildingReport, Why } from './inspect';
 
-export type Voice = 'home' | 'shop' | 'mill' | 'farm' | 'mixed';
+export type Voice = 'home' | 'shop' | 'mill' | 'farm' | 'forest' | 'mixed';
 type Lines = string[] | Partial<Record<Voice, string[]>>;
 
 export const GOOD: Record<Voice, string[]> = {
@@ -29,6 +29,11 @@ export const GOOD: Record<Voice, string[]> = {
   '货一车一车送出去。下班的路上，还看得见晚霞。',
   '学徒今天第一次独自做完一件活。师傅没说话，只是点了点头。',
  ],
+ forest: [
+  '林子里很静。只听得见鸟叫，和远处锯木头的声音。',
+  '树叶又换了颜色。路过的人，常常停下来看一会儿。',
+  '早上的雾还没散，伐木的人已经进了林子。种下的小树，也长高了。',
+ ],
  farm: [
   '地里的苗长得很齐。风吹过去，像一片浅浅的海。',
   '收成装满了车，往城里送。泥土的味道很好闻。',
@@ -51,6 +56,27 @@ export const SAYS: Record<Why, Lines> = {
   '原料没有送来，机器停了半天。',
   '仓库里空出了一大块。大家在等田里的作物运过来。',
   '今天只开了一条线。剩下的人坐在门口，看着路的那一头。',
+ ],
+ // #103: daily goods and appliances. Softer than food: an inconvenience, not a hunger.
+ noDaily: [
+  '想换一把椅子，店里说要等城外的货。先将就着坐吧。',
+  '洗衣粉用完了。附近的店，这几天都没有进货。',
+  '搬进来的时候缺一张桌子。到现在，吃饭还在纸箱上。',
+ ],
+ noAppl: [
+  '电饭锅坏了，店里说新的还没到。这几天只好煮面。',
+  '想买一台风扇。问了两家店，都说卖完了。',
+  '楼里的人都在等新到的电器。电梯口贴着一张告示。',
+ ],
+ noWood: [
+  '木料没有送来，刨床停了一下午。',
+  '仓库里只剩几块边角料。大家在等林场的车。',
+  '做到一半的柜子靠在墙边，等着木头运过来。',
+ ],
+ noParts: [
+  '零件还在城外。流水线空着，屏幕一直亮着待机。',
+  '今天没有零件送来。工程师在桌上画了一下午的图。',
+  '货车进不来，零件也到不了。组装台上落了一层薄灰。',
  ],
  surplus: [
   '今年收得很多，可是没有地方送。筐子在仓库里堆得很高。',
@@ -133,6 +159,11 @@ export const SAYS: Record<Why, Lines> = {
    '空气里有烟的味道。田里的苗，长得比去年慢。',
    '雨水落下来带着灰。地里的人抬头看了很久。',
   ],
+  forest: [
+   '叶子上蒙了一层灰。新栽的树苗，长得有点慢。',
+   '风里有烟的味道。林子边上的树，颜色淡了一些。',
+   '下过雨，树干上留着一道道灰。林子里也闷闷的。',
+  ],
  },
  smogShop: [
   '烟从街那头飘过来，客人走到门口又转身了。',
@@ -175,6 +206,11 @@ export const SAYS: Record<Why, Lines> = {
    '税又涨了。今年想多买的种子，少买了一些。',
    '卖完收成，交完税，剩下的刚够过冬。',
   ],
+  forest: [
+   '税单夹在伐木的账本里，看了好几遍。',
+   '税又涨了。今年要补种的树苗，少买了一些。',
+   '卖完木头，交完税，剩下的刚够修好锯子。',
+  ],
  },
  taxShop: [
   '税又涨了一点。老板合上账本，看了很久窗外。',
@@ -202,6 +238,11 @@ export const SAYS: Record<Why, Lines> = {
    '这一带很冷清。来帮忙收割的人，一年比一年少。',
    '附近没什么人家。傍晚的田里，只听得见虫叫。',
   ],
+  forest: [
+   '林子边的路很少有人走。木头要运很远才卖得出去。',
+   '附近没什么人家。傍晚的林子里，只听得见鸟叫。',
+   '这一带很冷清。来林场帮忙的人，一年比一年少。',
+  ],
  },
  movingIn: [
   '楼下停着搬家的车。新邻居正在往楼上搬纸箱。',
@@ -223,6 +264,11 @@ export const SAYS: Record<Why, Lines> = {
    '地还荒着，长了一片野草。',
    '田埂修好了，还没有人来种。',
    '这块地空着。风吹过的时候，只有草在动。',
+  ],
+  forest: [
+   '树苗刚种下，还没有人来照看。',
+   '林子里的小屋空着，门口堆着落叶。',
+   '这片地还空着。风吹过的时候，只有草在动。',
   ],
  },
 };
@@ -246,6 +292,7 @@ export function voiceOf(zone: number, why?: Why): Voice | null {
  if (zone === 2) return 'shop';
  if (zone === 3 || zone === 7) return 'mill';
  if (zone === 8) return 'farm';
+ if (zone === 9) return 'forest';
  if (zone === 6) return why && SHOP_FLOOR.has(why) ? 'shop' : why ? 'home' : 'mixed';
  return zone === 1 || zone === 4 || zone === 5 ? 'home' : null;
 }

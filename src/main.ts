@@ -2,6 +2,7 @@ import { Application, Container, Graphics, Rectangle, Sprite, Text, type Texture
 import { createNew, canExpand, expandPrice, expandLeft, blockInfo, openCount } from './terrain';
 import { BLOCK, PRESET_LABEL, type Preset, City, createDemo, iso, uniso, zoomAt, seeded, roadShape, drawOrder, depthKey, SERVICE_KINDS, CHUNK, MAP_SIZE, specs, ZONE_OF, isService, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { FOOD_CHAIN } from './food';
+import { DAILY_CHAIN, APPL_CHAIN } from './chains';
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
 import { newState, openDemo, upgradeState, census, computeDemand, dateLabel, ROAD_COST, TREE_COST, SERVICES, UTILITY_CAPACITY, effectiveCoverage, roadDistance, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
@@ -175,7 +176,9 @@ function updateHud(){
  {const t=jobsTip(sim.pop,analysis?.traffic.employment);$('#rail-jobs .info-tip').textContent=t;$('#rail-jobs').setAttribute('aria-label',t);}
  // #53: food residents got / food they need, per day; the tip breaks it down.
  {const f=sim.food,short=f.need>0&&f.fed<.98;$('#food').textContent=f.need?`${kilo(Math.round(f.sold))}/${kilo(Math.round(f.need))}`:'—';$('#rail-food').classList.toggle('warn',short);
-  const w=FOOD_CHAIN.words,t=f.need?`${w.name} · 居民每天需要 ${Math.round(f.need)} ${w.unit}，买到 ${Math.round(f.sold)} ${w.unit}（${Math.round(f.fed*100)}%）。本地加工 ${Math.round(f.local)}，进口 ${Math.round(f.imported)}，出口 ${Math.round(f.exported)}${f.cropsIn?`，进口${w.raw} ${Math.round(f.cropsIn)}`:''}。点击看供应图层`:`${w.name} · 还没有居民。点击看供应图层`;$('#rail-food .info-tip').textContent=t;$('#rail-food').setAttribute('aria-label',t);}
+  // #103: the newer needs, one short clause each, when anyone has them.
+  const more=[DAILY_CHAIN,APPL_CHAIN].map(k=>{const c=sim[k.id as 'daily'|'appl'];return c&&c.need>=1?`${k.words.name}买到 ${Math.round(c.fed*100)}%`:'';}).filter(Boolean).map(x=>`${x}。`).join('');
+  const w=FOOD_CHAIN.words,t=f.need?`${w.name} · 居民每天需要 ${Math.round(f.need)} ${w.unit}，买到 ${Math.round(f.sold)} ${w.unit}（${Math.round(f.fed*100)}%）。本地加工 ${Math.round(f.local)}，进口 ${Math.round(f.imported)}，出口 ${Math.round(f.exported)}${f.rawIn?`，进口${w.raw} ${Math.round(f.rawIn)}`:''}。${more}点击看供应图层`:`${w.name} · 还没有居民。点击看供应图层`;$('#rail-food .info-tip').textContent=t;$('#rail-food').setAttribute('aria-label',t);}
  const u=analysis?.utility;$('#power').textContent=u?`${kilo(u.demand)}/${kilo(u.capacity)}`:'—';$('#rail-power').classList.toggle('warn',!!u&&u.demand>u.capacity);
  [sim.demand.r,sim.demand.c,sim.demand.i].forEach((v,i)=>{const e=$(`#d${i}`);e.style.width=`${Math.abs(v)*50}%`;e.style.left=v>=0?'50%':`${50-Math.abs(v)*50}%`;e.classList.toggle('neg',v<0);});
  const m=MILESTONES[sim.milestone],next=MILESTONES[sim.milestone+1];

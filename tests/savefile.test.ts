@@ -55,7 +55,7 @@ test('version 1 saves migrate: old 128 map is centred, missing later fields get 
 test('damaged content is refused with a reason; a newer version is told apart', () => {
  const g = played(5), ok = () => structuredClone(toStored(g)) as any;
  let r = ok(); r.city.roads = r.city.roads.subarray(0, 100); rejects(() => readSave(r), 'corrupt', /道路数据长度/);
- r = ok(); r.city.zones[7] = 9; rejects(() => readSave(r), 'corrupt', /分区数据/);
+ r = ok(); r.city.zones[7] = 10; rejects(() => readSave(r), 'corrupt', /分区数据/);
  r = ok(); r.city.buildings.push({ ...r.city.buildings[0] }); rejects(() => readSave(r), 'corrupt', /重复/);
  r = ok(); r.city.buildings[0].x = MAP_SIZE-1; rejects(() => readSave(r), 'corrupt', /超出地图/);
  r = ok(); const [a, b] = r.city.buildings; b.x = a.x; b.y = a.y; rejects(() => readSave(r), 'corrupt', /重叠/);

@@ -5,7 +5,7 @@ export const iso = (x: number, y: number, z = 0): Point => ({ x: (x-y)*32, y: (x
 export const uniso = (x: number, y: number): Point => ({ x: x/64+y/32, y: y/32-x/64 });
 export const palette = ['#f5b3c1','#a3dabd','#b2c4f4','#f7d68a','#cdbbf2'];
 export type ServiceKind = 'utility' | 'police' | 'fire' | 'school' | 'clinic' | 'park';
-export type Kind = 'home' | 'shop' | 'tower' | 'tree' | 'decor' | 'factory' | 'cottage' | 'highrise' | 'mixed' | 'lab' | 'farm' | 'stop' | ServiceKind | 'lighthouse' | 'gallery' | 'tvtower'
+export type Kind = 'home' | 'shop' | 'tower' | 'tree' | 'decor' | 'factory' | 'cottage' | 'highrise' | 'mixed' | 'lab' | 'farm' | 'forest' | 'stop' | ServiceKind | 'lighthouse' | 'gallery' | 'tvtower'
  | 'highschool' | 'hospital' | 'policehq' | 'firehq' | 'citypark' | 'powerplant';
 export const SERVICE_KINDS: ServiceKind[] = ['utility','police','fire','school','clinic','park'];
 export const isService = (k: Kind): k is ServiceKind => (SERVICE_KINDS as string[]).includes(k);
@@ -14,7 +14,7 @@ export type Building = { id: number; x: number; y: number; w: number; d: number;
 export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}> = {
  home:{w:2,d:2,floors:2,label:'花园住宅'}, shop:{w:2,d:1,floors:1,label:'街角小店'},
  tower:{w:2,d:2,floors:4,label:'城市公寓'}, tree:{w:1,d:1,floors:0,label:'银杏树'}, decor:{w:1,d:1,floors:0,label:'街景装饰'},
- factory:{w:2,d:2,floors:1,label:'小工坊'}, lab:{w:2,d:2,floors:1,label:'科技厂房'}, farm:{w:2,d:2,floors:1,label:'农场'}, stop:{w:1,d:1,floors:0,label:'公交站'},
+ factory:{w:2,d:2,floors:1,label:'小工坊'}, lab:{w:2,d:2,floors:1,label:'科技厂房'}, farm:{w:2,d:2,floors:1,label:'农场'}, forest:{w:2,d:2,floors:1,label:'林场'}, stop:{w:1,d:1,floors:0,label:'公交站'},
  cottage:{w:2,d:2,floors:1,label:'独栋小屋'}, highrise:{w:2,d:2,floors:3,label:'高层公寓'}, mixed:{w:2,d:2,floors:2,label:'商住楼'},
  utility:{w:2,d:2,floors:1,label:'水电站'}, police:{w:2,d:2,floors:2,label:'派出所'}, fire:{w:2,d:2,floors:2,label:'消防站'},
  school:{w:2,d:2,floors:2,label:'小学'}, clinic:{w:2,d:2,floors:3,label:'社区诊所'}, park:{w:2,d:2,floors:0,label:'街心公园'},
@@ -26,23 +26,24 @@ export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}>
 };
 // Zones: 0 none, 1 residential (medium density), 2 commercial, 3 industrial, 4 low-density residential,
 // 5 high-density residential, 6 mixed-use (shops on the ground floor, homes above; medium density),
-// 7 tech park (clean light industry), 8 farmland. 3, 7 and 8 all offer industrial jobs and grow on industrial demand.
-export type Zone = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
-export const ZONE_NAME = ['', '中密度住宅区', '商业区', '工业区', '低密度住宅区', '高密度住宅区', '商住一体区', '科技园区', '农业区'] as const;
-export const ZONE_OF: Record<Kind, Zone> = { home:1, tower:1, shop:2, factory:3, cottage:4, highrise:5, mixed:6, lab:7, farm:8, tree:0, decor:0, stop:0, utility:0, police:0, fire:0, school:0, clinic:0, park:0, lighthouse:0, gallery:0, tvtower:0, highschool:0, hospital:0, policehq:0, firehq:0, citypark:0, powerplant:0 };
+// 7 tech park (clean light industry), 8 farmland, 9 forestry (#103: wood for daily goods). 3, 7, 8 and 9 all offer industrial
+// jobs and grow on industrial demand.
+export type Zone = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+export const ZONE_NAME = ['', '中密度住宅区', '商业区', '工业区', '低密度住宅区', '高密度住宅区', '商住一体区', '科技园区', '农业区', '林业区'] as const;
+export const ZONE_OF: Record<Kind, Zone> = { home:1, tower:1, shop:2, factory:3, cottage:4, highrise:5, mixed:6, lab:7, farm:8, forest:9, tree:0, decor:0, stop:0, utility:0, police:0, fire:0, school:0, clinic:0, park:0, lighthouse:0, gallery:0, tvtower:0, highschool:0, hospital:0, policehq:0, firehq:0, citypark:0, powerplant:0 };
 // Zones whose buildings house residents, and zones whose buildings offer jobs (mixed-use does both).
 export const housesPeople = (z: Zone) => z===1 || z===4 || z===5 || z===6;
-export const isIndustry = (z: Zone) => z===3 || z===7 || z===8;
+export const isIndustry = (z: Zone) => z===3 || z===7 || z===8 || z===9;
 export const offersJobs = (z: Zone) => z===2 || z===6 || isIndustry(z);
 // Capacity by use: r residents, c shop jobs, i industrial jobs. Residents per tile and floor: low 3, medium 4, high 5.
-// Industrial jobs per tile: workshops 5 per floor plus 5, tech parks 4 per floor, farms a flat 3 (fields do not stack).
+// Industrial jobs per tile: workshops 5 per floor plus 5, tech parks 4 per floor, farms a flat 3 (fields do not stack), forestry a flat 2.
 // Mixed-use keeps its ground floor for shops (its only jobs) and houses people on the floors above.
 export function uses(b: Pick<Building,'w'|'d'|'floors'|'kind'>) {
  const area = b.w*b.d, z = ZONE_OF[b.kind], u = { r: 0, c: 0, i: 0 };
  if (z===1) u.r = area*b.floors*4; else if (z===4) u.r = area*b.floors*3; else if (z===5) u.r = area*b.floors*5;
  else if (z===6) { u.r = area*Math.max(0, b.floors-1)*4; u.c = area*3; }
  else if (z===2) u.c = area*b.floors*3; else if (z===3) u.i = area*(b.floors+1)*5;
- else if (z===7) u.i = area*b.floors*4; else if (z===8) u.i = area*3;
+ else if (z===7) u.i = area*b.floors*4; else if (z===8) u.i = area*3; else if (z===9) u.i = area*2;
  return u;
 }
 // One definition of people and jobs, shared by the census, demand, traffic and the building card (#26):

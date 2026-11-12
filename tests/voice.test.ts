@@ -41,10 +41,10 @@ function checkCity(c: City, s: SimState, a: Analysis) {
 test('every reason and every kind of building has at least three lines, in the #81 tone', () => {
  const all: string[] = [];
  const reach: [Why, Voice[]][] = [
-  ...(['noFood', 'cutoff', 'noMigrants', 'safety', 'police', 'fire', 'care', 'school', 'clinic', 'overload', 'park', 'noise', 'stranded', 'noJob', 'commute', 'gloomy', 'movingIn'] as Why[]).map(w => [w, ['home']] as [Why, Voice[]]),
-  ['noStock', ['shop']], ['noCrops', ['mill']], ['surplus', ['farm']], ['smogShop', ['shop']], ['taxShop', ['shop']],
-  ['noPower', ['home', 'shop', 'mill', 'farm']], ['lowPower', ['home', 'shop', 'mill', 'farm']],
-  ['smog', ['home', 'mill', 'farm']], ['tax', ['home', 'mill', 'farm']], ['quiet', ['shop', 'mill', 'farm']], ['vacant', ['shop', 'mill', 'farm']],
+  ...(['noFood', 'cutoff', 'noMigrants', 'safety', 'police', 'fire', 'care', 'school', 'clinic', 'overload', 'park', 'noise', 'stranded', 'noJob', 'commute', 'gloomy', 'movingIn', 'noDaily', 'noAppl'] as Why[]).map(w => [w, ['home']] as [Why, Voice[]]),
+  ['noStock', ['shop']], ['noCrops', ['mill']], ['noWood', ['mill']], ['noParts', ['mill']], ['surplus', ['farm', 'forest']], ['smogShop', ['shop']], ['taxShop', ['shop']],
+  ['noPower', ['home', 'shop', 'mill', 'farm', 'forest']], ['lowPower', ['home', 'shop', 'mill', 'farm', 'forest']],
+  ['smog', ['home', 'mill', 'farm', 'forest']], ['tax', ['home', 'mill', 'farm', 'forest']], ['quiet', ['shop', 'mill', 'farm', 'forest']], ['vacant', ['shop', 'mill', 'farm', 'forest']],
  ];
  assert.deepEqual(new Set(reach.map(([w]) => w)), new Set(Object.keys(SAYS)), 'every tag is listed');
  for (const [w, vs] of reach) for (const v of vs) { const l = linesOf(w, v); assert.ok(l.length >= 3, `${w}/${v}`); all.push(...l); }

@@ -24,12 +24,14 @@ export const SPEED_GLYPH=['⏸','▶','▶▶','▶▶▶'],SPEED_LABEL=['暂停
 // [zone, name, tile line, tool hint]; the hints state each type's trade-off (#27, numbers from `npm run balance`).
 export const DENSITIES:[Zone,string,string,string][]=[[4,'低密度','独栋小屋 · ≤2 层','独栋小屋：居民最少、满意度最高，对水电和学校诊所压力小 · 最多 2 层'],[1,'中密度','住宅与公寓 · ≤5 层','花园住宅与城市公寓：人口与满意度均衡 · 最多 5 层'],
  [5,'高密度','高层公寓 · ≤10 层','高层公寓：同样占地住得最多、税收最高，但待业和通勤更多，学校诊所容易超负荷 · 最多 10 层'],[6,'商住一体','底商 + 住宅 · ≤4 层','底层商铺、楼上住宅：自带岗位、通勤最短，但住的人比中密度少，要有商业需求才住得满 · 最多 4 层']];
-// The 工业区 tool paints one of three job zones, picked the same way: workshops, a tech park or farmland. Same tuple shape as DENSITIES.
+// The 工业区 tool paints one of four job zones, picked the same way: workshops, a tech park, farmland or forestry (#103).
+// Same tuple shape as DENSITIES.
 export const INDUSTRIES:[Zone,string,string,string][]=[[3,'工业','小工坊 · ≤2 层','小工坊：同样占地岗位最多，但污染和噪音会拉低周边地价 · 最多 2 层'],
  [7,'科技园','科技厂房 · ≤3 层','科技厂房：几乎没有污染，可以挨着住宅；地价越高越容易招满，怕周边污染 · 最多 3 层'],
- [8,'农业','农田 · 1 层','农田：岗位最少，安静无污染，还能净化周边 5 格的污染；放在工厂和住宅之间当绿色隔离带 · 只有 1 层']];
-// Indexed by zone: none, medium residential, commercial, industrial, low residential, high residential, mixed-use, tech park, farmland.
-export const ZONE_COLOR=[0,0x6cc497,0x86a5e8,0xf2b84b,0xaedb8c,0x3f9f86,0xb595dd,0x7cc6d6,0xa97c50];
+ [8,'农业','农田 · 1 层','农田：岗位少，安静无污染，还能净化周边 5 格的污染；放在工厂和住宅之间当绿色隔离带 · 只有 1 层'],
+ [9,'林场','林场 · 1 层','林场：种树产木材，工坊把它做成日用品；岗位最少，树随季节变色，抬高周边地价 · 只有 1 层']];
+// Indexed by zone: none, medium residential, commercial, industrial, low residential, high residential, mixed-use, tech park, farmland, forestry.
+export const ZONE_COLOR=[0,0x6cc497,0x86a5e8,0xf2b84b,0xaedb8c,0x3f9f86,0xb595dd,0x7cc6d6,0xa97c50,0x5e8c4a];
 // Info layers: value read from the analysis, and whether high is good.
 // supply (#53): how well each building is supplied in the food chain (fed homes, stocked shops, busy workshops and farms).
 // transit (#57): walking catchment of bus stops, with each line's route drawn in its colour.

@@ -104,7 +104,7 @@ test('landmarks survive the worker snapshot, save, export / import; save 14 → 
  assert.ok(SAVE_VERSION >= 15);
  const d = createDemo(), ds = newState(3); for (let i = 0; i < 3; i++) step(d, ds);
  const old = { ...toStored({ city: d.serialize(), sim: ds, savedAt: 2 }), version: 14 }, up = migrate(structuredClone(old));
- assert.equal(up.version, SAVE_VERSION); assert.deepEqual({ ...up, version: 14 }, structuredClone(old));
+ assert.equal(up.version, SAVE_VERSION); assert.deepEqual({ ...migrate(structuredClone(old), 17), version: 14 }, structuredClone(old), 'unchanged up to 17 (18 is #103)');
  const bad = structuredClone(toStored(g)) as any; bad.city.buildings.find((b: Building) => b.kind === 'gallery').w = 2;
  assert.throws(() => readSave(bad), (e: unknown) => e instanceof SaveContentError && /地标占地无效/.test(e.message));
 });

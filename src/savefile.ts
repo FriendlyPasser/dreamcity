@@ -32,6 +32,10 @@
 // 16  Large facilities (#78): 3×3 'highschool' / 'hospital' / 'policehq' / 'firehq' / 'citypark' / 'powerplant' buildings.
 //     The shape is unchanged and older saves have none, so the step only relabels (as for 14).
 // 17  Free build (#84): sim.free (0 or 1). Every older save is a usual city (0): same money, unlocks and days as before.
+// 18  Daily goods and appliances (#103 step 2): zone 9 (林业区) and 'forest' buildings; sim.daily / sim.appl (the day's two
+//     new chains), demand.forest / lab, and sim.needsFrom. sim.food's flows are renamed to the neutral chain names (crops →
+//     raw, mill → proc, cropsIn → rawIn, cropsOut → rawOut). An older city gets empty new chains (filled on its first day) and
+//     needsFrom = its saved day, so the new needs' mood penalty ramps in over NEED_RAMP days instead of landing at once.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
@@ -46,8 +50,9 @@ import { MILESTONES } from './progress';
 import { MAX_LINES, MAX_LINE_STOPS } from './transit';
 import { connectToEdge } from './traffic';
 import { checkAlbum, type AlbumPhoto } from './album';
-import { FLOW_KEYS } from './goods';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 17;
+import { FLOW_KEYS, noChain } from './goods';
+import { NEED_RAMP } from './chains';
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 18;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -110,18 +115,29 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  15: raw => ({ ...raw, version: 16 }),
  // Free build (#84). Older saves are usual cities.
  16: raw => ({ ...raw, version: 17, sim: isObj(raw.sim) ? { ...raw.sim, free: 0 } : raw.sim }),
+ // Daily goods and appliances (#103). Food's flows get neutral names; the new chains start empty; the new needs ramp in.
+ 17: raw => ({ ...raw, version: 18, sim: isObj(raw.sim) ? {
+   ...raw.sim,
+   food: isObj(raw.sim.food) ? renameFlows(raw.sim.food) : raw.sim.food,
+   daily: noChain(), appl: noChain(),
+   demand: isObj(raw.sim.demand) ? { ...raw.sim.demand, forest: 0, lab: 0 } : raw.sim.demand,
+   needsFrom: typeof raw.sim.day === 'number' ? raw.sim.day : 0,
+  } : raw.sim }),
 };
-export function migrate(raw: unknown): Raw {
+const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
+const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
+// to: stop at that version (tests check one step at a time); every load goes all the way.
+export function migrate(raw: unknown, to = SAVE_VERSION): Raw {
  let v = versionOf(raw), cur = raw as Raw;
  if (v > SAVE_VERSION) throw new SaveContentError('version', `存档版本 ${v}，当前游戏只支持到版本 ${SAVE_VERSION}`);
- while (v < SAVE_VERSION) {
+ while (v < to) {
   const step = MIGRATIONS[v]; if (!step) return corrupt(`无法从版本 ${v} 升级`);
   cur = step(cur); v++;
  }
  return cur;
 }
 const ROAD_MAX = 3; // highest road level (roads.ts)
-const MAX_SIZE = 1024, MIN_SIZE = 8, MAX_FLOORS = 40, MAX_SIDE = 4, ZONES = 8;
+const MAX_SIZE = 1024, MIN_SIZE = 8, MAX_FLOORS = 40, MAX_SIDE = 4, ZONES = 9;
 const int = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
 const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
 // Accepts a Uint8Array or (older hand-made / JSON saves) a plain number array; returns a fresh Uint8Array.
@@ -186,7 +202,7 @@ function checkCity(raw: unknown): CityData {
 const MONTH_KEYS: (keyof MonthPoint)[] = ['day', 'pop', 'jobs', 'employed', 'jobless', 'stranded', 'income', 'upkeep', 'money', 'happiness', 'commute', 'food', 'fed', 'imports', 'exports'];
 function checkSim(raw: unknown): SimState {
  if (!isObj(raw)) return corrupt('模拟状态缺失');
- for (const k of ['taxes', 'ledger', 'demand', 'food', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
+ for (const k of ['taxes', 'ledger', 'demand', 'food', 'daily', 'appl', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
  if (raw.lines !== undefined && (!Array.isArray(raw.lines) || !raw.lines.every(isObj) || raw.lines.length > MAX_LINES)) corrupt('模拟状态 lines 无效');
  const s = upgradeState(structuredClone(raw) as Partial<SimState>), bad = (what: string) => corrupt(`模拟状态 ${what} 无效`);
  if (!int(s.day, 0, 1e9)) bad('day');
@@ -197,9 +213,12 @@ function checkSim(raw: unknown): SimState {
  if (s.budget <= 0 || s.budget > 3) bad('budget');
  for (const k of ['r', 'c', 'i'] as const) { if (!fin(s.taxes[k]) || s.taxes[k] < 0 || s.taxes[k] > 100) bad(`taxes.${k}`); if (!fin(s.demand[k])) bad(`demand.${k}`); }
  for (const k of ['tax', 'roads', 'services', 'trees', 'imports', 'exports', 'fares', 'transit'] as const) if (!fin(s.ledger[k])) bad(`ledger.${k}`);
- for (const k of ['farm', 'mill'] as const) if (!fin(s.demand[k])) bad(`demand.${k}`);
- for (const k of FLOW_KEYS) if (!fin(s.food[k]) || s.food[k] < 0) bad(`food.${k}`);
- if (!fin(s.food.fed) || s.food.fed < 0 || s.food.fed > 1) bad('food.fed');
+ for (const k of ['farm', 'mill', 'forest', 'lab'] as const) if (!fin(s.demand[k])) bad(`demand.${k}`);
+ for (const c of ['food', 'daily', 'appl'] as const) {
+  for (const k of FLOW_KEYS) if (!fin(s[c][k]) || s[c][k] < 0) bad(`${c}.${k}`);
+  if (!fin(s[c].fed) || s[c].fed < 0 || s[c].fed > 1) bad(`${c}.fed`);
+ }
+ if (!fin(s.needsFrom) || s.needsFrom < -NEED_RAMP || s.needsFrom > 1e9) bad('needsFrom');
  for (const k of ['imports', 'exports'] as const) if (!fin(s.trade[k]) || s.trade[k] < 0) bad(`trade.${k}`);
  if (!int(s.milestone, 0, MILESTONES.length-1)) bad('milestone');
  if (!int(s.tutorial, -1, 99)) bad('tutorial');
@@ -237,7 +256,7 @@ function checkSim(raw: unknown): SimState {
   return { at: p.at, axis: p.axis, name: p.name };
  });
  if (!Array.isArray(s.letters)) bad('letters');
- const TRIGGERS = new Set(['park','shop','snow','commute','food','bridge','transit','cutoff','wish']);
+ const TRIGGERS = new Set(['park','shop','snow','commute','food','bridge','transit','cutoff','wish','needs']);
  s.letters = s.letters.slice(-12).map(l => {
   if (!isObj(l) || typeof l.id !== 'string' || !l.id.length || l.id.length > 64) bad('letters');
   if (!TRIGGERS.has(l.trigger as string) || !int(l.day, 0, 1e9) || !int(l.at, 0, 2**31-1)) bad('letters');

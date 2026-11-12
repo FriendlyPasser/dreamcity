@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo } from '../src/core';
 import { analyze, census, computeDemand, demandOf, newState, step, upgradeState, type SimState } from '../src/sim';
-import { foodBalance, foodGaps, foodRole, tradeMoney, FOOD } from '../src/food';
+import { foodGaps, foodRole, tradeMoney, FOOD } from '../src/food';
+import { balanceChains } from '../src/chains';
 import { roadAccess, roadComponents, gateRoutes } from '../src/traffic';
 import { growthBlockers } from '../src/blockers';
 import { inspectBuilding } from '../src/inspect';
@@ -14,7 +15,7 @@ import { trendRows } from '../src/trends';
 const N = 64;
 const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) c.roads[y*c.size+x] = 1; };
 const days = (c: City, s: SimState, n: number) => { for (let i = 0; i < n; i++) step(c, s); };
-const balance = (c: City, money = 1) => { const g = gateRoutes(c); return foodBalance(c, roadComponents(c), roadAccess(c, 3), r => g.dist[r] >= 0, money > 0); };
+const balance = (c: City, money = 1) => { const g = gateRoutes(c); return balanceChains(c, roadComponents(c), roadAccess(c, 3), r => g.dist[r] >= 0, money > 0).food; };
 // One street; edge: whether it runs to the map edge. Homes (2×2, 2 floors: 32 residents each) north, the rest south.
 function street(edge: boolean, o: { homes?: number; shops?: number; mills?: number; farms?: number } = {}) {
  const c = new City(N); road(c, edge ? 0 : 2, 20, 60, 20);
@@ -30,10 +31,10 @@ test('roles: residents eat, farms grow crops, workshops process, shops sell — 
  const home = { w: 2, d: 2, floors: 2, kind: 'home' as const };
  assert.equal(foodRole(home).need, 32*FOOD.perPerson);
  assert.equal(foodRole({ ...home, occ: .5 }).need, 16);
- assert.equal(foodRole({ w: 2, d: 2, floors: 1, kind: 'farm' }).crops, 4*FOOD.farmPerTile);
- assert.equal(foodRole({ w: 2, d: 2, floors: 1, kind: 'factory' }).mill, 40*FOOD.millPerJob);
+ assert.equal(foodRole({ w: 2, d: 2, floors: 1, kind: 'farm' }).raw, 4*FOOD.farmPerTile);
+ assert.equal(foodRole({ w: 2, d: 2, floors: 1, kind: 'factory' }).proc, 40*FOOD.millPerJob);
  assert.equal(foodRole({ w: 2, d: 2, floors: 1, kind: 'shop' }).retail, 12*FOOD.shopPerJob);
- assert.deepEqual(foodRole({ w: 2, d: 2, floors: 1, kind: 'lab' }), { need: 0, crops: 0, mill: 0, retail: 0 }, 'tech parks are not in the chain');
+ assert.deepEqual(foodRole({ w: 2, d: 2, floors: 1, kind: 'lab' }), { need: 0, raw: 0, proc: 0, retail: 0 }, 'tech parks are not in the chain');
  const mixed = foodRole({ w: 2, d: 2, floors: 3, kind: 'mixed' });
  assert.ok(mixed.need > 0 && mixed.retail > 0, 'mixed-use eats and sells');
  // A 2×2 farm feeds about 120; a one-floor workshop processes about three farms; a small shop serves about 120.
@@ -44,19 +45,19 @@ test('a self-sufficient network: farms → workshop → shop → homes, no impor
  const { c, homes, shops, mills, farms } = street(true, { homes: 4, shops: 2, mills: 1, farms: 2 });
  const f = balance(c), g = f.groups[f.group.get(homes[0].id)!];
  assert.equal(f.groups.length, 1, 'one road network');
- assert.equal(g.need, 128); assert.equal(g.crops, 240); assert.equal(g.mill, 400); assert.equal(g.retail, 240);
+ assert.equal(g.need, 128); assert.equal(g.raw, 240); assert.equal(g.proc, 400); assert.equal(g.retail, 240);
  assert.equal(g.sold, 128); assert.equal(g.imported, 0, 'no food bought');
  assert.ok(g.exported > 0, `exports ${g.exported}`);
  assert.equal(f.stats.fed, 1);
  for (const b of [...homes, ...shops, ...farms]) assert.equal(f.share.get(b.id), 1);
  assert.equal(f.share.get(mills[0].id), 1, 'the workshop tops up on bought crops');
- assert.ok(g.cropsIn > 0);
+ assert.ok(g.rawIn > 0);
 });
 
 test('cut off from the map edge: no trade; short stages show in shares, mood, the card and the blockers', () => {
  const { c, homes, shops, mills } = street(false, { homes: 4, shops: 2, mills: 1 });
  const f = balance(c), g = f.groups[0];
- assert.equal(g.outside, false); assert.equal(g.imported+g.cropsIn+g.exported, 0);
+ assert.equal(g.outside, false); assert.equal(g.imported+g.rawIn+g.exported, 0);
  assert.equal(f.stats.fed, 0, 'no farms, no way to buy: nobody eats');
  assert.equal(f.share.get(mills[0].id), 0, 'the workshop has no crops');
  assert.equal(f.share.get(shops[0].id), 0, 'the shop has nothing to sell');
@@ -106,7 +107,7 @@ test('too few shops: residents cannot buy enough even when food is plentiful', (
 test('no workshops: crops pile up and are sold raw, food is imported, and the hint points at processing', () => {
  const { c } = street(true, { homes: 4, shops: 2, farms: 2 });
  const f = balance(c);
- assert.equal(f.stats.local, 0); assert.equal(f.stats.cropsOut, 240); assert.equal(f.stats.imported, 128);
+ assert.equal(f.stats.local, 0); assert.equal(f.stats.rawOut, 240); assert.equal(f.stats.imported, 128);
  const b = growthBlockers(c, newState(1), analyze(c));
  assert.ok(b.some(x => x.key === 'imports' && /加工跟不上/.test(x.hint)), b.map(x => x.hint).join(' / '));
  const cut = street(false, { homes: 4, shops: 2, farms: 2 }).c, bc = growthBlockers(cut, newState(1), analyze(cut));
@@ -114,11 +115,11 @@ test('no workshops: crops pile up and are sold raw, food is imported, and the hi
 });
 
 test('demand: food gaps lift shops, farms and workshops, and never hold them back', () => {
- assert.deepEqual(foodGaps({ need: 0, crops: 0, mill: 0, retail: 0 }), { retail: 0, farm: 0, mill: 0 });
- const g = foodGaps({ need: 400, crops: 100, mill: 0, retail: 200 });
- assert.ok(g.retail > 0 && g.farm > 0 && g.mill > 0);
- assert.deepEqual(foodGaps({ need: 100, crops: 500, mill: 900, retail: 900 }), { retail: 0, farm: 0, mill: 0 }, 'surpluses do not suppress');
- const k = { pop: 400, cJobs: 20, iJobs: 60 }, plain = computeDemand(k), fed = computeDemand(k, undefined, .5, { need: 400, crops: 100, mill: 0, retail: 200 });
+ assert.deepEqual(foodGaps({ need: 0, raw: 0, proc: 0, retail: 0 }), { retail: 0, raw: 0, proc: 0 });
+ const g = foodGaps({ need: 400, raw: 100, proc: 0, retail: 200 });
+ assert.ok(g.retail > 0 && g.raw > 0 && g.proc > 0);
+ assert.deepEqual(foodGaps({ need: 100, raw: 500, proc: 900, retail: 900 }), { retail: 0, raw: 0, proc: 0 }, 'surpluses do not suppress');
+ const k = { pop: 400, cJobs: 20, iJobs: 60 }, plain = computeDemand(k), fed = computeDemand(k, undefined, .5, { food: { need: 400, raw: 100, proc: 0, retail: 200 } });
  assert.ok(fed.c > plain.c);
  assert.ok(demandOf(fed, 8) > demandOf(fed, 7), 'farms grow faster than tech parks when crops are short');
  assert.ok(demandOf(fed, 3) > demandOf(fed, 7), 'workshops too, when crops outrun processing');
@@ -141,7 +142,7 @@ test('the demo district is fed from the start and over its first year, partly fr
  s.demand = computeDemand(k, s.taxes, s.happiness); s.pop = k.pop;
  assert.ok([...c.buildings.values()].some(b => b.kind === 'farm'));
  let lowFed = 1; for (let d = 0; d < 360; d++) { step(c, s); lowFed = Math.min(lowFed, s.food.fed); }
- assert.ok(lowFed > .99, `lowest fed ${lowFed}`); assert.ok(s.food.crops > 0 && s.food.local > 0);
+ assert.ok(lowFed > .99, `lowest fed ${lowFed}`); assert.ok(s.food.raw > 0 && s.food.local > 0);
 });
 
 test('saves: version 6 carries food and trade; older saves get no invented food history', () => {

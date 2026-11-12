@@ -2,15 +2,18 @@
 // demandOf, the commute analysis). Pure; the UI lists them and steps through their spots.
 import { City, ZONE_OF, ZONE_NAME, housesPeople, iso, type Zone } from './core';
 import { FOOD_CHAIN } from './food';
-import { chainGaps, chainRole, supplyShort, type ChainBalance, type ChainGroup, type Commodity } from './goods';
+import { CHAINS } from './chains';
+import { chainGaps, supplyShort, type ChainBalance, type ChainGroup, type Commodity } from './goods';
 import { roadComponents } from './traffic';
 import { lotBlock, lotOpen, demandOf, plantsFull, buildingEntry, GROW_MIN_DEMAND, ROAD_REACH, type Analysis, type LotBlock, type SimState } from './sim';
 // A place to show: its bounding box, a tile inside it (tx, ty) for the lot card, and the building id when it is one.
 export type Spot = { x: number; y: number; w: number; d: number; tx: number; ty: number; id?: number; tiles: number };
-export type BlockerKey = LotBlock | 'space' | 'cutoff' | 'stranded' | 'noJob' | 'commute' | 'service' | 'noFood' | 'noGoods' | 'noCrops' | 'imports';
+export type BlockerKey = LotBlock | 'space' | 'cutoff' | 'stranded' | 'noJob' | 'commute' | 'service' | 'noFood' | 'noGoods' | 'noCrops' | 'imports'
+ // #103 step 2: the same four for daily goods and appliances (Commodity.keys).
+ | 'noDaily' | 'noDailyStock' | 'noWood' | 'dailyImports' | 'noAppl' | 'noApplStock' | 'noParts' | 'applImports';
 export type Blocker = { key: BlockerKey; zone?: Zone; title: string; hint: string; count: number; spots: Spot[] };
 const MAX_SPOTS = 40, LONG_COMMUTE = 25, LOW_COVER = .2;
-const ZONES: Zone[] = [1, 4, 5, 6, 2, 3, 7, 8];
+const ZONES: Zone[] = [1, 4, 5, 6, 2, 3, 7, 8, 9];
 const short = (z: Zone) => ZONE_NAME[z].replace(/区$/, '');
 // Connected (4-way) groups of the marked tiles, largest first, as bounding boxes.
 export function clusters(n: number, marked: Uint8Array): Spot[] {
@@ -83,7 +86,7 @@ export function growthBlockers(city: City, sim: Pick<SimState, 'demand'> & Parti
  add('noJob', `岗位不足：${by.noJob.count} 名劳动力待业`, '可达岗位已满：增建商业 / 工业区');
  add('commute', `${by.commute.count} 栋住宅通勤超过 ${LONG_COMMUTE} 分钟`, '在附近设岗位，或加修道路分流');
  add('service', `${by.service.count} 栋住宅入住不足且缺少服务覆盖`, '派出所、消防站、小学、诊所覆盖不足会压低满意度和入住率');
- chainBlockers(FOOD_CHAIN, a.food, city, sim.money ?? 1, out);
+ for (const k of CHAINS) chainBlockers(k, a[k.id as 'food' | 'daily' | 'appl'], city, sim.money ?? 1, out);
  const weight = (b: Blocker) => b.key === 'plantFull' ? 1e9 : b.key === 'space' ? 1e8 : b.count;
  return out.sort((p, q) => weight(q)-weight(p) || p.title.localeCompare(q.title));
 }
@@ -94,23 +97,23 @@ function chainBlockers(k: Commodity, f: ChainBalance, city: City, money: number,
  const hungry: Spot[] = [], goods: Spot[] = [], crops: Spot[] = [], shops: Spot[] = [], short = new Set<ChainGroup>(), w = k.words;
  let unfed = 0;
  for (const [id, share] of f.share) {
-  const b = city.buildings.get(id)!, g = f.groups[f.group.get(id)!], r = chainRole(k, b), spot = (tiles: number): Spot => ({ x: b.x, y: b.y, w: b.w, d: b.d, tx: b.x, ty: b.y, id, tiles });
+  const b = city.buildings.get(id)!, g = f.groups[f.group.get(id)!], r = f.role.get(id)!, spot = (tiles: number): Spot => ({ x: b.x, y: b.y, w: b.w, d: b.d, tx: b.x, ty: b.y, id, tiles });
   if (r.need) { if (share < SHORT) { const n = Math.round(r.need*(1-share)); unfed += n; hungry.push(spot(n)); short.add(g); } }
   else if (r.retail) { if (share < SHORT) goods.push(spot(1)); if (g.imported > 0) shops.push(spot(1)); }
-  else if (r.mill && share < SHORT) crops.push(spot(1));
+  else if (r.proc && share < SHORT) crops.push(spot(1));
  }
  const top = (l: Spot[]) => l.sort((p, q) => q.tiles-p.tiles).slice(0, MAX_SPOTS), gs = [...short];
- const stage = (gl: ChainGroup[]) => { const t = gl.reduce((s, g) => ({ need: s.need+g.need, crops: s.crops+g.crops, mill: s.mill+g.mill }), { need: 0, crops: 0, mill: 0 }); return t.crops > t.mill ? `加工跟不上：增建${w.procSite}（${w.procZone}）` : `缺${w.raw}：划${w.rawZone}`; };
+ const stage = (gl: ChainGroup[]) => { const t = gl.reduce((s, g) => ({ raw: s.raw+g.raw, proc: s.proc+g.proc }), { raw: 0, proc: 0 }); return !k.raw || t.raw > t.proc ? `加工跟不上：增建${w.procSite}（${w.procZone}）` : `缺${w.raw}：划${w.rawZone}`; };
  if (unfed) {
   const hint = !gs.some(supplyShort) ? `附近商店不够，居民买不到${w.name}：增建商业区`
    : gs.some(g => !g.outside) ? `路网不通城外，${w.name}只能本地产：${stage(gs)}，或把道路修到地图边缘以进口`
    : money <= 0 ? `城市资金为负，进口不起${w.name}：先止住亏损（税率、预算）` : stage(gs);
-  out.push({ key: 'noFood', title: `${unfed} 名居民${w.short}`, hint, count: unfed, spots: top(hungry) });
+  out.push({ key: k.keys.short as BlockerKey, title: `${unfed} 名居民${w.short}`, hint, count: unfed, spots: top(hungry) });
  }
- if (goods.length) out.push({ key: 'noGoods', title: `${goods.length} 家商店缺货`, hint: stage(f.groups), count: goods.length, spots: top(goods) });
- if (crops.length) out.push({ key: 'noCrops', title: `${crops.length} 座${w.procSite}缺原料`, hint: `在同一路网划${w.rawZone}；连通城外可进口${w.raw}`, count: crops.length, spots: top(crops) });
+ if (goods.length) out.push({ key: k.keys.stock as BlockerKey, title: `${goods.length} 家商店缺${w.goods}`, hint: stage(f.groups), count: goods.length, spots: top(goods) });
+ if (crops.length) out.push({ key: k.keys.raw as BlockerKey, title: `${crops.length} 座${w.procSite}缺${w.raw}`, hint: k.raw ? `在同一路网划${w.rawZone}；连通城外可进口${w.raw}` : `${w.raw}只能从城外运来：把这片路网接到地图边缘`, count: crops.length, spots: top(crops) });
  const s = f.stats;
- if (s.imported >= 1) out.push({ key: 'imports', title: `每天进口${w.goods} ${Math.round(s.imported)} ${w.unit}（每月约 ¥${Math.round(s.imported*k.price.goodIn*30)}）`,
+ if (s.imported >= 1) out.push({ key: k.keys.imports as BlockerKey, title: `每天进口${w.goods} ${Math.round(s.imported)} ${w.unit}（每月约 ¥${Math.round(s.imported*k.price.goodIn*30)}）`,
   hint: `本地自给更省钱：${stage(f.groups.filter(g => g.imported > 0))}`, count: Math.round(s.imported), spots: top(shops) });
 }
 // Why one empty zoned tile is (not) growing, for the lot card. Same rules as growthBlockers.
@@ -138,12 +141,13 @@ export function lotChain(k: Commodity, bal: ChainBalance, city: City, x: number,
  if (road < 0) return null;
  const comp = roadComponents(city)[road], g = bal.groups.find(g => g.comp === comp);
  if (!g || g.need <= 0) return null;
- const gap = chainGaps(k, g), worst = Math.max(gap.retail, gap.farm, gap.mill), w = k.words;
+ const gap = chainGaps(k, g), worst = Math.max(gap.retail, gap.raw, gap.proc), w = k.words;
  if (worst <= 0) return null;
  const sells = z === 2 || z === 6;
  if (gap.retail === worst) return sells ? `这片路网的商店不够，居民买不到足够的${w.name}：这块地长出商店正好补上` : `这片路网缺商店，居民买不到足够的${w.name}：附近划商业区`;
- if (gap.farm === worst) return z === k.raw.zone ? `这片路网缺${w.raw}：${w.rawSite}在这里会长得更快` : `这片路网缺${w.rawSite}（${w.raw} ${Math.round(g.crops)} / 需要 ${Math.round(g.need)} ${w.unit}）：附近划${w.rawZone}`;
- return z === k.proc.zone ? `这片路网的${w.procSite}加工不过来：${w.procSite}在这里会长得更快` : `这片路网缺${w.procSite}（能加工 ${Math.round(g.mill)} / ${w.raw} ${Math.round(g.crops)} ${w.unit}）：附近划${w.procZone}`;
+ if (k.raw && gap.raw === worst) return z === k.raw.zone ? `这片路网缺${w.raw}：${w.rawSite}在这里会长得更快` : `这片路网缺${w.rawSite}（${w.raw} ${Math.round(g.raw)} / 需要 ${Math.round(g.need)} ${w.unit}）：附近划${w.rawZone}`;
+ if (!k.raw) return z === k.proc.zone ? `这片路网的${w.procSite}不够：${w.procSite}在这里会长得更快` : `这片路网缺${w.procSite}（能组装 ${Math.round(g.proc)} / 需要 ${Math.round(g.need)} ${w.unit}）：附近划${w.procZone}`;
+ return z === k.proc.zone ? `这片路网的${w.procSite}加工不过来：${w.procSite}在这里会长得更快` : `这片路网缺${w.procSite}（能加工 ${Math.round(g.proc)} / ${w.raw} ${Math.round(g.raw)} ${w.unit}）：附近划${w.procZone}`;
 }
 /** Next / previous index in a list of n, wrapping. */
 export const cycle = (i: number, n: number, dir: 1 | -1) => n ? ((i+dir)%n+n)%n : 0;
