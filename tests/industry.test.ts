@@ -92,7 +92,7 @@ test('supply layers: one per commodity, -1 off its buildings, each building its 
 test('supply layers: the worker sends them as transferable buffers', () => {
  const posted: FromHost[] = [], transfers: ArrayBuffer[][] = []; let clock = 0;
  const { city, sim } = industryDistrict('self');
- const host = new SimHost((s, t) => { posted.push({ type: 'snapshot', ...s } as unknown as FromHost); transfers.push(t); }, () => clock++);
+ const host = new SimHost((s, t) => { posted.push(s as unknown as FromHost); transfers.push(t); }, () => clock++);
  host.handle({ type: 'load', seq: 1, city: city.serialize(), sim }); host.tick(0);
  const snap = posted.at(-1) as unknown as Snapshot, a = snap.analysis!;
  assert.ok(a.supplyDaily instanceof Float32Array && a.supplyAppl instanceof Float32Array);
@@ -193,7 +193,7 @@ test('save 21: industry letters and the wood wish load; an older save relabels; 
  const g = { city: city.serialize(), sim: structuredClone(sim), savedAt: 1 };
  const back = readSave(structuredClone(toStored(g)));
  assert.deepEqual(back.sim.letters, sim.letters); assert.deepEqual(back.sim.wishes, sim.wishes);
- const old = { ...toStored(g), version: 20 } as any; old.sim.letters = old.sim.letters.filter((l: any) => l.trigger !== 'imports'); old.sim.wishes = [];
+ const old = structuredClone({ ...toStored(g), version: 20 }) as any; old.sim.letters = old.sim.letters.filter((l: any) => l.trigger !== 'imports'); old.sim.wishes = [];
  assert.deepEqual(migrate(structuredClone(old)), { ...structuredClone(old), version: 21 });
  assert.doesNotThrow(() => readSave(structuredClone(old)));
  const bad = structuredClone(toStored(g)) as any; bad.sim.letters[0].trigger = 'rumour';

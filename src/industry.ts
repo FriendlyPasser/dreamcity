@@ -1,8 +1,8 @@
 // The industry panel (#103 step 5): one row per commodity, raw material → processing → sales, with imports and exports at the
 // two ends, and the link that is short today. Pure: reads the day's chain balance (or the saved day totals when there is no
 // analysis yet) and never touches the simulation.
-import { CHAINS, type Chain } from './chains';
-import { chainTrade, type ChainBalance, type ChainGroup, type ChainId, type ChainStats } from './goods';
+import { CHAINS } from './chains';
+import { chainTrade, type ChainBalance, type ChainGroup, type ChainId, type ChainStats, type Commodity } from './goods';
 
 export type Stage = 'import' | 'raw' | 'proc' | 'sell' | 'export';
 export const STAGES: Stage[] = ['import', 'raw', 'proc', 'sell', 'export'];
@@ -14,7 +14,7 @@ export const CHAIN_LAYER: Record<ChainId, 'supply' | 'supplyDaily' | 'supplyAppl
 export const STAGE_OF: Record<Short, Stage> = { poor: 'sell', shops: 'sell', freight: 'import', raw: 'raw', proc: 'proc', cutoff: 'import', broke: 'import', out: 'export' };
 // Units lost to each cause over every road network (a network is judged on its own, so a surplus in one does not hide a gap
 // in another). Below one unit a day nothing counts.
-export function shortfalls(k: Chain, groups: readonly ChainGroup[]): Record<Short, number> {
+export function shortfalls(k: Commodity, groups: readonly ChainGroup[]): Record<Short, number> {
  const r: Record<Short, number> = { poor: 0, shops: 0, freight: 0, raw: 0, proc: 0, cutoff: 0, broke: 0, out: 0 };
  for (const g of groups) {
   r.poor += Math.max(0, g.want-g.need);
@@ -36,7 +36,7 @@ export function worstShort(s: Record<Short, number>, min = 1): Short | null {
  return best ?? (s.out >= 1 ? 'out' : null);
 }
 // What each cause says on the panel, and the fix. Short sentences (#81 tone).
-export const SHORT_TEXT: Record<Short, (k: Chain) => string> = {
+export const SHORT_TEXT: Record<Short, (k: Commodity) => string> = {
  poor: k => `有人买不起${k.words.name}：收入不够。附近多些岗位、通勤短一点就好`,
  shops: k => `商店不够，${k.words.goods}卖不过来：增建商业区`,
  freight: () => '出入口的货运满了，进城的货排不上：把出城的路改成大道，或建一座货运站',
