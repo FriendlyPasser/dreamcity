@@ -184,6 +184,44 @@ test('道路等级：铺一条小路，再拖成大道只收差价，撤销回�
   expect((await game.tile(106, 120)).level, 'undo restores the 小路').toBe(2);
 });
 
+test('公交（#108）：大道上画专用道，再拖一次撤掉；线路面板加车，撤销回到原来的车数', async ({ page, game }) => {
+  await game.boot();
+  await game.newCity();
+  await game.look(106, 118, 1.2);
+  await page.mouse.click(720, 300);
+  await page.keyboard.press('Space');
+  await expect.poll(() => game.speed()).toBe('0');
+  await game.dc(d => { d.act({ t: 'milestone', level: 2 }); d.act({ t: 'road', a: { x: 106, y: 126 }, b: { x: 106, y: 108 }, level: 3 }); });
+  await game.settled();
+  await game.tool('transit');
+  await page.click('[data-transit="lane"]');
+  await expect(page.locator('#tool-hint')).toContainText('专用道');
+  const before = (await game.state()).money;
+  let tag = '';
+  await game.drag([106, 124], [106, 114], async () => { tag = await page.locator('#cost-tag').innerText(); });
+  expect(tag, 'the preview names the lane and its price').toContain('专用道 11 格');
+  await game.settled();
+  await expect.poll(() => game.dc(d => d.sim.lanes.length)).toBe(11);
+  expect(before - (await game.state()).money, '11 tiles × ¥15').toBe(11 * 15);
+  // A drag over lanes that are all there takes them off.
+  await game.drag([106, 120], [106, 118]);
+  await game.settled();
+  await expect.poll(() => game.dc(d => d.sim.lanes.length)).toBe(8);
+  // Two stops and a line, then one more bus from the line panel.
+  await game.dc(d => { d.act({ t: 'stop', p: { x: 105, y: 110 } }); d.act({ t: 'stop', p: { x: 105, y: 125 } });
+    d.act({ t: 'line', line: { id: 0, name: '', color: 0, stops: [d.tile(105, 110).building, d.tile(105, 125).building] } }); });
+  await game.settled();
+  await expect.poll(() => game.dc(d => d.sim.lines.length)).toBe(1);
+  await expect(page.locator('#line-list li')).toHaveCount(1);
+  await expect(page.locator('#line-list')).toContainText('2 辆');
+  await page.click('[data-line-veh="1"][data-n="3"]');
+  await game.settled();
+  await expect.poll(() => game.dc(d => d.sim.lines[0].vehicles)).toBe(3);
+  await expect(page.locator('#line-list')).toContainText('3 辆');
+  await page.keyboard.press('Control+z');
+  await game.settled();
+  await expect.poll(() => game.dc(d => d.sim.lines[0].vehicles ?? 2)).toBe(2);
+});
 test('公交：路边建两个站，连成线路开通，街上跑起公交车，账本记车费与运营', async ({ page, game }) => {
   await game.boot();
   await expect.poll(() => game.dc(d => d.sim.milestone)).toBeGreaterThanOrEqual(2);

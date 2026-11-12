@@ -9,6 +9,8 @@ From 小镇 (150 residents) the 公交 tool can place bus stops beside roads (¥
 - `run` saves a line: `#line-list` shows `1 路 … 人 · 2 站 编辑 删除`, and `buses > 0` once the sim runs.
 - `delete` removes the line with `[data-line-del="1"]`: `sim.lines` empties and `buses` returns to 0.
 - `water` refuses a stop on water (see [terrain-water](./terrain-water.md)).
+- `vehicles` (#108) adds or removes a bus on one line from `#line-list`: `[data-line-veh="1"][data-n="3"]` (+) / `data-n="1"` (−). The row reads `… 3 辆 …`, `sim.lines[0].vehicles` becomes 3, capacity in the row rises, and the toast reads `1 路加了一辆车，现在 3 辆。…`. Ctrl+Z puts the count back.
+- `lane` (#108) paints a bus lane with 公交 → 专用道 (`[data-transit="lane"]`): drag along a 大道. The cost tag reads `专用道 N 格 · ¥…` (¥15 a tile), `sim.lanes` grows by N, and the curb lane turns brick red with white dashes. A drag over a stretch that already has lanes reads `撤掉 N 格专用道` and takes them off; a drag over 街道 / 小路 reads `公交专用道只能开在大道上`.
 
 ## How to get to it (user POV)
 
@@ -31,4 +33,6 @@ Preconditions:
 
 - The demo keeps growing while it runs, so a building can take a roadside lot; clear it first (above).
 - Clicking a stop that is already in the draft removes it from the draft.
+- The first drag right after `look` plus a tool switch sometimes lands as a click on one tile; check `tile().level` / `sim.lanes.length` after every drag and repeat it if needed.
+- In the demo, upgrade the 2-tile street at y 122–123 (x 120–139) to 大道 with the road tool first, or lay a fresh 大道 on the empty 工业区 at x 146, y 119–134; buildings hide most of the lane in the centre of town.
 - In a new city, transit stays locked until 小镇; report it as unreachable with the pop reached rather than calling the test hook `setMilestone`.
