@@ -2,6 +2,7 @@
 // Pure (no DOM), so the numbers shown are tested against what the simulation recorded.
 import { monthOf, dateLabel } from './seasons';
 import type { MonthPoint, SimState } from './sim';
+import { FOOD_CHAIN } from './food';
 export type TrendLine = { label: string; values: number[]; dashed?: boolean };
 export type TrendRow = { key: string; title: string; latest: string; delta: string; trend: 'up' | 'down' | 'flat'; good: boolean | null; lines: TrendLine[]; note?: string };
 const sign = (v: number, f: (v: number) => string) => v > 0 ? `+${f(v)}` : v < 0 ? `−${f(-v)}` : '±0';
@@ -30,8 +31,8 @@ export function trendRows(history: MonthPoint[], free = 0): TrendRow[] {
    `收入 ${yuan(last.income)} · 支出 ${yuan(last.upkeep)} · 资金 ${free ? '不限' : yuan(last.money)}`),
   row('happiness', '满意度', h, p => p.happiness, pct, pts, true),
   row('commute', '平均通勤', h, p => p.commute, min, min, false),
-  // #53: share of food need met; the note shows the month's trade.
-  row('food', '食物满足', h, p => p.fed, pct, pts, true, undefined, `每天需要 ${int(last.food)} 份 · 进口 ${yuan(last.imports)} · 出口 ${yuan(last.exports)}`),
+  // #53: share of food need met; the note shows the month's trade. Named by the chain's words (#103).
+  row('food', `${FOOD_CHAIN.words.name}满足`, h, p => p.fed, pct, pts, true, undefined, `每天需要 ${int(last.food)} ${FOOD_CHAIN.words.unit} · 进口 ${yuan(last.imports)} · 出口 ${yuan(last.exports)}`),
  ];
 }
 /** What the panel says about how much history there is (an old save's months before loading were never recorded). */

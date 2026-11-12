@@ -9,7 +9,8 @@ import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, type 
 import { isLandmark, LANDMARKS, type LandmarkKind } from './landmarks';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
 import type { JobGap, Employment } from './traffic';
-import { foodRole } from './food';
+import { FOOD_CHAIN } from './food';
+import { chainRole, supplyShort, type ChainBalance, type Commodity } from './goods';
 import { stopRoad, stopSpot, TRANSIT } from './transit';
 import { voiceLine } from './voice';
 import { shopOf } from './shops';
@@ -178,7 +179,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  const named = names ?? cityNames(city, sim.streets);
  const reasons: string[] = [], why: Why[] = [], say = (w: Why, s: string) => { why.push(w); reasons.push(s); };
  // Bus stops are not zoned and get no sentence, so their untagged reasons never reach the voice line.
- const food = foodLine(sim, analysis, b, say), transit = transitRows(city, analysis, b, reasons);
+ const food = chainLine(FOOD_CHAIN, analysis?.food, sim, b, say), transit = transitRows(city, analysis, b, reasons);
  if (z > 0) {
   if (coverage.utility <= 0) say('noPower', '没有水电：需要临街并建好水电站，否则入住率上不去，附近同区空地也不会生长');
   else if (coverage.utility < 1) say('lowPower', `水电供给不足（只够 ${pct(coverage.utility)}）：再建一座水电站`);
@@ -253,28 +254,28 @@ function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building
  }
  return rows;
 }
-// The card's food row (#53) and, when its stage is short, why (said as a reason). null for buildings outside the chain.
-function foodLine(sim: SimState, a: Analysis | null, b: Building, say: (w: Why, s: string) => void): BuildingReport['food'] {
- const gi = a?.food.group.get(b.id); if (!a || gi === undefined) return null;
- const g = a.food.groups[gi], share = a.food.share.get(b.id) ?? 1, r = foodRole(b), n = (v: number) => Math.round(v), low = share < .95;
+// The card's row for one commodity chain (#53, #103) and, when its stage is short, why (said as a reason). null for buildings
+// outside the chain. Food is the only chain so far; its balance is a.food.
+function chainLine(k: Commodity, bal: ChainBalance | undefined, sim: SimState, b: Building, say: (w: Why, s: string) => void): BuildingReport['food'] {
+ const gi = bal?.group.get(b.id); if (!bal || gi === undefined) return null;
+ const g = bal.groups[gi], share = bal.share.get(b.id) ?? 1, r = chainRole(k, b), n = (v: number) => Math.round(v), low = share < .95, w = k.words, u = w.unit;
  if (r.need) {
   // Supply first: shops can only sell what the network has. Only when they sell all they can is it a shortage of shops.
-  const supplyShort = g.local+g.imported < Math.min(g.need, g.retail)-1e-6;
-  if (low) say('noFood', !supplyShort && g.retail < g.need ? `买不到足够的食物（${pct(share)}）：附近商店不够，增建商业区`
-   : !g.outside ? `断粮（${pct(share)}）：这片路网不通城外，食物只能靠本地${g.crops > g.mill ? '工坊加工（增建工坊）' : '农田（划农业区）'}`
-   : sim.money <= 0 ? `断粮（${pct(share)}）：城市资金为负，进口不起食物` : `食物不足（${pct(share)}）`);
-  return { label: '食物', value: `每天 ${n(r.need)} 份 · 买到 ${pct(share)}`, share };
+  if (low) say('noFood', !supplyShort(g) && g.retail < g.need ? `买不到足够的${w.name}（${pct(share)}）：附近商店不够，增建商业区`
+   : !g.outside ? `${w.out}（${pct(share)}）：这片路网不通城外，${w.name}只能靠本地${g.crops > g.mill ? `${w.procSite}加工（增建${w.procSite}）` : `${w.rawSite}（划${w.rawZone}）`}`
+   : sim.money <= 0 ? `${w.out}（${pct(share)}）：城市资金为负，进口不起${w.name}` : `${w.name}不足（${pct(share)}）`);
+  return { label: w.name, value: `每天 ${n(r.need)} ${u} · 买到 ${pct(share)}`, share };
  }
  if (r.retail) {
-  if (low) say('noStock', `缺货（${pct(share)}）：这片路网的食品不够卖，${g.crops > g.mill ? '加工跟不上，增建工坊' : '缺作物，划农业区'}${g.outside ? '' : '，或连通城外进口'}`);
-  return { label: '食品零售', value: `最多 ${n(r.retail)} 份/天 · 货源 ${pct(share)}`, share };
+  if (low) say('noStock', `缺货（${pct(share)}）：这片路网的${w.goods}不够卖，${g.crops > g.mill ? `加工跟不上，增建${w.procSite}` : `缺${w.raw}，划${w.rawZone}`}${g.outside ? '' : '，或连通城外进口'}`);
+  return { label: `${w.goods}零售`, value: `最多 ${n(r.retail)} ${u}/天 · 货源 ${pct(share)}`, share };
  }
  if (r.mill) {
-  if (low) say('noCrops', `缺原料（${pct(share)}）：同一路网的农田不够${g.outside ? '' : '，连通城外可进口作物'}`);
-  return { label: '加工食品', value: `${n(r.mill)} 份/天 · 原料 ${pct(share)}`, share };
+  if (low) say('noCrops', `缺原料（${pct(share)}）：同一路网的${w.rawSite}不够${g.outside ? '' : `，连通城外可进口${w.raw}`}`);
+  return { label: `加工${w.goods}`, value: `${n(r.mill)} ${u}/天 · 原料 ${pct(share)}`, share };
  }
- if (low) say('surplus', `收成用不完（${pct(share)}）：同一路网没有足够的工坊加工，也不通城外出口`);
- return { label: '作物产出', value: `${n(r.crops)} 份/天${g.outside && g.crops > g.mill ? ' · 富余作物出口' : ''}`, share };
+ if (low) say('surplus', `收成用不完（${pct(share)}）：同一路网没有足够的${w.procSite}加工，也不通城外出口`);
+ return { label: `${w.raw}产出`, value: `${n(r.crops)} ${u}/天${g.outside && g.crops > g.mill ? ` · 富余${w.raw}出口` : ''}`, share };
 }
 
 /** One labelled bar for the building card; low coverage turns warm so gaps stand out. */

@@ -46,6 +46,7 @@ import { MILESTONES } from './progress';
 import { MAX_LINES, MAX_LINE_STOPS } from './transit';
 import { connectToEdge } from './traffic';
 import { checkAlbum, type AlbumPhoto } from './album';
+import { FLOW_KEYS } from './goods';
 export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 17;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
@@ -197,7 +198,7 @@ function checkSim(raw: unknown): SimState {
  for (const k of ['r', 'c', 'i'] as const) { if (!fin(s.taxes[k]) || s.taxes[k] < 0 || s.taxes[k] > 100) bad(`taxes.${k}`); if (!fin(s.demand[k])) bad(`demand.${k}`); }
  for (const k of ['tax', 'roads', 'services', 'trees', 'imports', 'exports', 'fares', 'transit'] as const) if (!fin(s.ledger[k])) bad(`ledger.${k}`);
  for (const k of ['farm', 'mill'] as const) if (!fin(s.demand[k])) bad(`demand.${k}`);
- for (const k of ['need', 'crops', 'mill', 'retail', 'local', 'cropsIn', 'imported', 'exported', 'cropsOut', 'sold'] as const) if (!fin(s.food[k]) || s.food[k] < 0) bad(`food.${k}`);
+ for (const k of FLOW_KEYS) if (!fin(s.food[k]) || s.food[k] < 0) bad(`food.${k}`);
  if (!fin(s.food.fed) || s.food.fed < 0 || s.food.fed > 1) bad('food.fed');
  for (const k of ['imports', 'exports'] as const) if (!fin(s.trade[k]) || s.trade[k] < 0) bad(`trade.${k}`);
  if (!int(s.milestone, 0, MILESTONES.length-1)) bad('milestone');
