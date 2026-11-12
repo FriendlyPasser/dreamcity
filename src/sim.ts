@@ -411,7 +411,7 @@ function lotFits(city: City, a: Analysis, z: Zone, x: number, y: number, w: numb
 // a shortage pulls the target down toward that cap in proportion.
 // Shops without stock, workshops without raw material and raw sites without buyers (#53, #103) are capped the same way, by
 // their supply in their chain (chainSupply).
-function targetOcc(b: Building, a: Analysis, s: SimState) {
+export function targetOcc(b: Building, a: Analysis, s: SimState) {
  const idx = b.y*Math.round(Math.sqrt(a.dist.length))+b.x;
 const sup = chainSupply(b, a), capped = (t: number) => sup>=1 ? t : Math.min(t, .25+(t-.25)*sup);
  const z = ZONE_OF[b.kind], h = a.happiness[idx], v = a.landValue[idx], u = a.coverage.utility[idx];
