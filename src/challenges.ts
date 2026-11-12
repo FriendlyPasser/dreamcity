@@ -36,7 +36,9 @@ const blocksIn = (city: City, b0: number, b1: number, c0 = b0, c1 = b1) => { con
 // 河心岛: the middle 4×4 blocks are open; a river rings the island in the middle, crossed by the avenue in the east. It narrows
 // at two fords (north and west), the only places a bridge may go.
 export const ISLAND = { lo: 84, hi: 171, width: 6, ford: 2 } as const;
-export const ISLAND_FORDS: Box[] = [{ x0: 118, y0: ISLAND.lo, x1: 122, y1: ISLAND.lo+ISLAND.width-1 }, { x0: ISLAND.lo, y0: 100, x1: ISLAND.lo+ISLAND.width-1, y1: 104 }];
+// Each ford box spans the ring's full depth (its width plus the one tile the wobble may add), so a bridge there never needs a
+// tile outside the box.
+export const ISLAND_FORDS: Box[] = [{ x0: 118, y0: ISLAND.lo, x1: 122, y1: ISLAND.lo+ISLAND.width }, { x0: ISLAND.lo, y0: 100, x1: ISLAND.lo+ISLAND.width, y1: 104 }];
 function islandShape(city: City) {
  const n = city.size, { lo, hi, width } = ISLAND, wob = noise1(8401, 11);
  city.terrain.fill(0);
@@ -69,7 +71,7 @@ export const CHALLENGES: Challenge[] = [
  {
   id: 'nosmoke', name: '没有烟囱', line: '这座城不要工坊。岗位靠科技园、农田和商店，吃的靠进口。',
   goal: '做到 1,000 人。', rules: ['不能划工业区（工坊）'],
-  land: { preset: 'plain', seed: 2408 }, money: 20000, limits: { zones: [3] },
+  land: { preset: 'valley', seed: 2408 }, money: 20000, limits: { zones: [3] },
   ready: (_c, s) => s.pop >= 1000, progress: (_c, s) => people(s, 1000),
  },
  {
@@ -88,7 +90,7 @@ export const CHALLENGES: Challenge[] = [
  {
   id: 'buses', name: '公交之城', line: '路只能修小路和街道，没有大道。车多了就要靠公交。',
   goal: '做到 1,000 人，开通 2 条公交线，每天乘客不少于居民的 15%。', rules: ['不能修大道'],
-  land: { preset: 'plain', seed: 3110 }, money: 20000, limits: { roads: [1, 2] },
+  land: { preset: 'bay', seed: 2408 }, money: 20000, limits: { roads: [1, 2] },
   ready: (_c, s) => s.pop >= 1000 && s.lines.length >= 2 && s.riders >= s.pop*.15,
   progress: (_c, s) => `${people(s, 1000)} · 线路 ${s.lines.length} / 2 · 乘客 ${s.pop ? Math.round(s.riders/s.pop*100) : 0}%`,
  },
