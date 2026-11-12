@@ -90,6 +90,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  if(isLarge(b.kind))return drawLarge(g,b.kind,season,c,rand);
  if(b.kind==='park')return drawPark(g,b.w,b.d,season);
  if(b.kind==='farm')return drawFarm(g,b.w,b.d,b.color,b.variant,season,rand);
+ if(b.kind==='forest')return drawForest(g,b.w,b.d,b.color,b.variant,season,rand);
  if(b.kind==='stop')return drawStop(g,season);
  const x0=.08,y0=.08,w=b.w-.16,d=b.d-.16,h=heightOf(b),xr=x0+w,yl=y0+d;
  // Cast shadow toward +x (light from upper left), then a soft contact shadow.
@@ -473,6 +474,30 @@ function drawFarm(g:Graphics,w:number,d:number,color:number,variant:number,seaso
  {const a=iso(x0,yl,4),e=iso(xr,yl,4);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0x9a7656,width:1});}
  return g;
 }
+// Forestry (#103): a stand of trees on mossy ground, planted in rows, with a log pile by the road. Broadleaf crowns follow the
+// season (fresh green, deep green, gold and red, bare); the firs keep their green and wear snow in winter. color picks how
+// many of the trees are firs, so a forestry district reads as mixed woods.
+const WOOD_CROWN:Record<Season,number[]>={spring:[0xa8d98a,0x8fcf7e,0xc4e08a],summer:[0x5fa864,0x4f9a5a,0x6cb86a],autumn:[0xe8a24a,0xd9734a,0xf0c75a],winter:[]};
+function drawForest(g:Graphics,w:number,d:number,color:number,variant:number,season:Season,rand:()=>number){
+ const x0=.04,y0=.04,xr=w-.04,yl=d-.04,winter=season==='winter',firs=.25+(color%3)*.2;
+ polygon(g,[iso(x0,y0),iso(xr,y0),iso(xr,yl),iso(x0,yl)],winter?0xe4e8ee:variant%2?0x9fbf78:0x8fb56e,1.2);
+ const k=3,spots:[number,number,boolean,number][]=[];
+ for(let j=0;j<d*k;j++)for(let i=0;i<w*k;i++)if(rand()<.85)spots.push([(i+.5+(rand()-.5)*.5)/k,(j+.5+(rand()-.5)*.5)/k,rand()<firs,rand()]);
+ spots.sort((p,q)=>(p[0]+p[1])-(q[0]+q[1]));
+ for(const [x,y,fir,r] of spots){
+  const p=iso(x,y),h=fir?18+r*8:14+r*6;
+  g.ellipse(p.x+2,p.y+1,5,2.2).fill({color:SHADOW,alpha:.18});
+  g.moveTo(p.x,p.y).lineTo(p.x,p.y-h*.45).stroke({color:0x7a5a3e,width:1.6});
+  if(fir){const top=p.y-h,c=0x3f7f56;
+   g.poly([p.x-6,p.y-h*.3,p.x,top,p.x+6,p.y-h*.3]).fill(c).stroke({color:INK,width:.9});
+   if(winter)g.poly([p.x-3,top+h*.35,p.x,top,p.x+3,top+h*.35]).fill(SNOW);}
+  else if(!winter){const c=WOOD_CROWN[season][Math.floor(r*3)%3];g.circle(p.x,p.y-h*.6,5.5+r*1.5).fill(c).stroke({color:INK,width:.9});}
+  else for(const dx of [-3,3])g.moveTo(p.x,p.y-h*.45).lineTo(p.x+dx,p.y-h*.75).stroke({color:0x7a5a3e,width:1});
+ }
+ // Logs stacked by the front edge.
+ const a=iso(xr-.45,yl-.12);for(let t=0;t<3;t++){const y=a.y-t*2.6,x=a.x+(t%2)*2;g.ellipse(x,y,5,1.6).fill(0xc99a6b).stroke({color:INK,width:.8});g.circle(x+5,y,1.6).fill(0xe8c79a).stroke({color:INK,width:.6});}
+ return g;
+}
 const CROWNS=[0xf4a3b6,0x6cc497,0x86b9e8,0xf6c343,0xc3a5ec];
 // Seasonal crowns for the two street trees: ginkgo (3) greens in spring, turns gold in autumn and is bare in winter;
 // the round tree (1) blossoms pink in spring, goes amber in autumn and keeps a snowy crown in winter. -1 means bare.
@@ -620,7 +645,7 @@ function drawLandmark(g:Graphics,kind:'lighthouse'|'gallery'|'tvtower',season:Se
 type Tex={texture:Texture;x:number;y:number};
 // Season only changes trees and parks, so other buildings share one texture all year.
 // A shop's kind stands in for its colour (the kind sets the wall colour), so kinds add looks without multiplying keys by colours.
-export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);return [b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='stop'?season:'',facade&&b.floors>=3?'F':''].join('/');};
+export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);return [b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'?season:'',facade&&b.floors>=3?'F':''].join('/');};
 // Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.
 export class ArtCache {
  private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null;signs:Point[]}>();
