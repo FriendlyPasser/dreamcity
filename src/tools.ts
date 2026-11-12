@@ -12,7 +12,7 @@ export const TOOL_INFO:Record<Tool,{icon:string;label:string;desc:string;hint:st
  zoneC:{icon:'▤',label:'商业区',desc:'商业区',hint:'拖动框选 · 居民多了，小店就会开张'},
  zoneI:{icon:'⚙',label:'工业区',desc:'工业区',hint:'拖动框选 · 提供岗位；可选工业、科技园或农业'},
  service:{icon:'⚑',label:'公共',desc:'公共设施',hint:'选一种设施，点击临路空地建造 · 2×2'},
- transit:{icon:'⊟',label:'公交',desc:'公交站与线路',hint:'建站：点击路边空地 · 线路：依次点击公交站，再点「开通」'},
+ transit:{icon:'⊟',label:'公交',desc:'公交、电车与线路',hint:'建站：点击路边空地 · 线路：依次点击车站，再点「开通」 · 街区起可以铺电车轨道'},
  tree:{icon:'♧',label:'树木',desc:'树木与街景装饰',hint:`点击种树或摆装饰 · 不必临街 · 提升周边地价`},
  erase:{icon:'⌫',label:'拆除',desc:'拆除',hint:'点击建筑拆除，拖动清空道路与分区'},
 };
@@ -37,7 +37,7 @@ export const ZONE_COLOR=[0,0x6cc497,0x86a5e8,0xf2b84b,0xaedb8c,0x3f9f86,0xb595dd
 // supplyDaily / supplyAppl (#103 step 5): the same for daily goods and appliances; reached from the industry panel.
 // transit (#57): walking catchment of bus stops, with each line's route drawn in its colour.
 export type Layer='none'|'traffic'|'happiness'|'pollution'|'noise'|'supply'|'supplyDaily'|'supplyAppl'|'transit'|Exclude<ServiceKind,'utility'>;
-export const LAYERS:[Layer,string][]=[['none','无'],['traffic','交通拥堵'],['happiness','满意度'],['pollution','污染'],['noise','噪音'],['supply','食物供应'],['supplyDaily','日用品供应'],['supplyAppl','电器供应'],['transit','公交覆盖'],...SERVICE_KINDS.filter(k=>k!=='utility').map(k=>[k,`${SERVICES[k].label}覆盖`] as [Layer,string])];
+export const LAYERS:[Layer,string][]=[['none','无'],['traffic','交通拥堵'],['happiness','满意度'],['pollution','污染'],['noise','噪音'],['supply','食物供应'],['supplyDaily','日用品供应'],['supplyAppl','电器供应'],['transit','公共交通'],...SERVICE_KINDS.filter(k=>k!=='utility').map(k=>[k,`${SERVICES[k].label}覆盖`] as [Layer,string])];
 // Rail icons: one line-icon set (24×24, round 1.8px strokes in currentColor) so every entry reads alike.
 const svg=(d:string)=>`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 export const ICON={
