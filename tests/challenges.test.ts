@@ -1,0 +1,139 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { City, WATER } from '../src/core';
+import { newState, step, type SimState } from '../src/sim';
+import { applyEdit, type Edit, type EditResult } from '../src/edits';
+import { openCount } from '../src/terrain';
+import { CHALLENGES, ISLAND_FORDS, COAST_ROW, createChallenge, startChallenge, stepChallenge, challengeById, limitsOf, balancedRun, type ChallengeId } from '../src/challenges';
+import { readSave, toStored, migrate, loadCity, SAVE_VERSION, SaveContentError } from '../src/savefile';
+import { SimHost, type FromHost } from '../src/simhost';
+import { cityLine } from '../src/saving';
+import { advanceMilestone, MILESTONES } from '../src/progress';
+import { playChallenge, PLAYS } from '../scripts/challengeplay';
+
+// Challenge maps (#84): fixed maps, rules the worker enforces, a month clock and a stamp.
+const fnv = (...arrs: ArrayLike<number>[]) => { let h = 0x811c9dc5; for (const a of arrs) for (let i = 0; i < a.length; i++) h = Math.imul(h^a[i], 0x01000193)>>>0; return h.toString(16); };
+const mapHash = (c: City) => fnv(c.terrain, c.open, c.roads, c.zones);
+function start(id: ChallengeId) { const city = createChallenge(id), s = newState(7); startChallenge(s, id); return { city, s }; }
+function worker(city: City, s: SimState) {
+ const out: FromHost[] = [], host = new SimHost(() => {}, () => 0, a => out.push(a));
+ let seq = 0; host.handle({ type: 'load', seq: ++seq, city: city.serialize(), sim: structuredClone(s) });
+ const send = (edit: Edit): EditResult => { host.handle({ type: 'edit', seq: ++seq, edit }); const a = out.pop()!; assert.equal(a.type, 'ack'); return (a as { result: EditResult }).result; };
+ return { host, send };
+}
+
+// Pinned: a change to a map's generator changes everyone's map, so it has to be on purpose (and bump these).
+const PINNED: Record<ChallengeId, string> = { island: 'c2bb1269', nosmoke: 'be7bc384', shoestring: '208ca135', coast: '4cb8af6a', buses: '50db9613' };
+test('challenge maps: the same id always makes exactly the same map, for each of the five', () => {
+ assert.deepEqual(CHALLENGES.map(c => c.id), ['island', 'nosmoke', 'shoestring', 'coast', 'buses']);
+ for (const ch of CHALLENGES) {
+  const a = createChallenge(ch.id), b = createChallenge(ch.id);
+  assert.deepEqual([...a.terrain], [...b.terrain], ch.id); assert.deepEqual([...a.open], [...b.open], ch.id); assert.deepEqual([...a.roads], [...b.roads], ch.id);
+  assert.deepEqual(a.land, ch.land, ch.id); assert.equal(a.buildings.size, 0, ch.id);
+  assert.equal(mapHash(a), PINNED[ch.id], `${ch.id}: map hash`);
+ }
+ // They are five different maps.
+ assert.equal(new Set(CHALLENGES.map(c => mapHash(createChallenge(c.id)))).size, 5);
+});
+
+test('challenge maps: each start opens its own blocks and money; the island ring is water but for the fords and the avenue', () => {
+ const island = createChallenge('island'), n = island.size;
+ assert.equal(openCount(island), 16);
+ // The avenue already crosses the ring in the east (rows 127–128); a road on water there is the one bridge you start with.
+ assert.ok(island.road(168, 127) && island.water(168, 127));
+ // At a ford only the outer two tiles are water.
+ for (const f of ISLAND_FORDS) { let land = 0; for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) if (!island.terrain[y*n+x]) land++; assert.ok(land > 0); }
+ const coast = createChallenge('coast');
+ assert.equal(openCount(coast), coast.blocks); for (let bx = 0; bx < coast.blocks; bx++) assert.equal(coast.open[COAST_ROW*coast.blocks+bx], 1);
+ assert.equal(coast.terrain[(coast.size-1)*coast.size+10], WATER, 'the sea is south');
+ for (const ch of CHALLENGES) { const { s } = start(ch.id); assert.equal(s.money, ch.money); assert.equal(s.challenge, ch.id); assert.equal(s.chMonths, 0); assert.equal(s.chDone, 0); }
+ assert.equal(start('shoestring').s.money, 8000);
+});
+
+test('challenge rules: the worker refuses each locked edit with its reason, even when a patched front end sends it', () => {
+ { const { city, s } = start('nosmoke'), w = worker(city, s);
+  const r = w.send({ t: 'zone', a: { x: 100, y: 120 }, b: { x: 104, y: 124 }, z: 3 }); assert.equal(r.ok, false); assert.match(r.msg!, /没有烟囱.*不能划这种区/);
+  assert.ok(w.send({ t: 'zone', a: { x: 100, y: 120 }, b: { x: 104, y: 124 }, z: 7 }).ok, 'a tech park is fine'); }
+ { const { city, s } = start('buses'), w = worker(city, s);
+  const r = w.send({ t: 'road', a: { x: 110, y: 110 }, b: { x: 120, y: 110 }, level: 3 }); assert.equal(r.ok, false); assert.match(r.msg!, /公交之城.*不能修这种路/);
+  // Nor by upgrading the avenue it starts with.
+  assert.equal(w.send({ t: 'road', a: { x: 100, y: 127 }, b: { x: 110, y: 127 }, level: 3 }).ok, false);
+  assert.ok(w.send({ t: 'road', a: { x: 110, y: 110 }, b: { x: 120, y: 110 }, level: 2 }).ok); }
+ { const { city, s } = start('coast'), w = worker(city, s); w.host.sim.milestone = 5; w.host.sim.money = 1e6;
+  const r = w.send({ t: 'expand', block: (COAST_ROW-1)*city.blocks+3 }); assert.equal(r.ok, false); assert.match(r.msg!, /窄长海岸.*不能扩张/); }
+ { const { city, s } = start('island'), w = worker(city, s);
+  // A bridge across the south of the ring, away from the fords.
+  const r = w.send({ t: 'road', a: { x: 128, y: 160 }, b: { x: 128, y: 180 } }); assert.equal(r.ok, false); assert.match(r.msg!, /河心岛.*只能在渡口架桥/);
+  const f = ISLAND_FORDS[0]; assert.ok(w.send({ t: 'road', a: { x: f.x0+2, y: f.y0-4 }, b: { x: f.x0+2, y: f.y1+4 } }).ok, 'a bridge at the north ford'); }
+ { const { city, s } = start('shoestring'), w = worker(city, s);
+  assert.equal(w.send({ t: 'freeBuild' }).ok, false, 'a challenge never turns into free build'); assert.equal(w.host.sim.free, 0); }
+ // A usual city has no rules.
+ assert.deepEqual(limitsOf(newState(7)), {});
+});
+
+test('challenge rules: an undo record may not put back what the rules forbid', () => {
+ const { city, s } = start('nosmoke'), n = city.size, i = 120*n+100;
+ const r = applyEdit(city, s, { t: 'undo', rec: { label: '划区', cells: [i], spent: 0, keep: [], before: { roads: [0], zones: [3], buildings: [] }, after: { roads: [0], zones: [0], ids: [] } } });
+ assert.equal(r.ok, false); assert.match(r.msg!, /不能划这种区/); assert.equal(city.zones[i], 0);
+});
+
+test('challenge clock: one month per month end until the goal is met, then the stamp stays and the clock stops', () => {
+ const { city, s } = start('shoestring');
+ for (let m = 1; m <= 3; m++) { assert.equal(stepChallenge(city, s), null); assert.equal(s.chMonths, m); }
+ s.milestone = 2; s.history = [1, 2, 3].map(() => ({ income: 10, upkeep: 5 }) as SimState['history'][number]);
+ assert.equal(balancedRun(s), 3);
+ assert.equal(stepChallenge(city, s)?.id, 'shoestring'); assert.equal(s.chMonths, 4); assert.equal(s.chDone, 1);
+ s.milestone = 0; assert.equal(stepChallenge(city, s), null); assert.equal(s.chMonths, 4); assert.equal(s.chDone, 1);
+ // A usual city has no clock.
+ const u = newState(7); assert.equal(stepChallenge(city, u), null); assert.equal(u.chMonths, 0);
+ // In the sim: the month end moves the clock, the day it is met reports the stamp.
+ const g = start('nosmoke'); for (let d = 0; d < 30; d++) step(g.city, g.s); assert.equal(g.s.chMonths, 1);
+});
+
+test('challenge milestones: shoestring passes milestones but pays no reward; other maps pay as usual', () => {
+ const { s } = start('shoestring'); s.pop = 200; s.milestone = 0;
+ const passed = advanceMilestone(s, !limitsOf(s).noRewards);
+ assert.equal(passed.length, 2); assert.equal(s.money, 8000);
+ const o = start('nosmoke').s; o.pop = 200; o.milestone = 0; advanceMilestone(o, !limitsOf(o).noRewards);
+ assert.equal(o.money, 20000+MILESTONES[1].reward+MILESTONES[2].reward);
+});
+
+test('save 22: a challenge round-trips; every older save loads as a usual city; a bad challenge is refused', () => {
+ assert.equal(SAVE_VERSION, 22);
+ const { city, s } = start('island'); s.chMonths = 7; s.chDone = 1;
+ const g = { city: city.serialize(), sim: structuredClone(s), savedAt: 1 };
+ const back = readSave(structuredClone(toStored(g)));
+ assert.equal(back.sim.challenge, 'island'); assert.equal(back.sim.chMonths, 7); assert.equal(back.sim.chDone, 1);
+ // The map itself comes back as it was (terrain is saved, not regenerated from the seed, so the ring and fords stay).
+ { const c2 = loadCity(back, city.size).city; assert.deepEqual([...c2.terrain], [...city.terrain]); assert.deepEqual([...c2.open], [...city.open]); }
+ const u = newState(7), ug = { city: city.serialize(), sim: structuredClone(u), savedAt: 1 };
+ const { challenge: _a, chMonths: _b, chDone: _c, ...oldSim } = structuredClone(u), old = { ...toStored(ug), version: 21, sim: oldSim };
+ const up = migrate(structuredClone(old)); assert.equal(up.version, 22);
+ assert.deepEqual(up.sim, { ...oldSim, challenge: '', chMonths: 0, chDone: 0 }, 'only the three fields are added');
+ const loaded = readSave(structuredClone(old)); assert.equal(loaded.sim.challenge, ''); assert.equal(loaded.sim.money, u.money);
+ for (const bad of [{ challenge: 'moon' }, { challenge: '', chMonths: 3 }, { challenge: '', chDone: 1 }, { chDone: 2 }, { chMonths: -1 }, { free: 1 }]) {
+  const r = structuredClone(toStored(g)) as any; Object.assign(r.sim, bad);
+  assert.throws(() => readSave(r), (e: unknown) => e instanceof SaveContentError, JSON.stringify(bad));
+ }
+});
+
+test('city list: a challenge city names its map; a stamped one shows the stamp and its months', () => {
+ const date = (d: number) => `第 ${d} 天`;
+ assert.equal(cityLine({ id: 'a', name: '岛', day: 90, pop: 300, savedAt: 0, challenge: 'island', chMonths: 3 }, date).startsWith('挑战「河心岛」 · 第 3 个月 · '), true);
+ assert.equal(cityLine({ id: 'a', name: '岛', day: 400, pop: 2100, savedAt: 0, challenge: 'island', chMonths: 13, chDone: true }, date).startsWith('挑战「河心岛」 · 已完成 · 用了 13 个月 · '), true);
+ assert.equal(challengeById('island')!.name, '河心岛');
+});
+
+// The balance run (scripts/challengeplay.ts, `npm run balance:challenges`): a scripted player builds each map from its start
+// under its rules, through applyEdit, and each one stamps. The months are the reference in docs/challenges.md; a sim change
+// that moves them has to update that table too.
+const REFERENCE: Record<ChallengeId, number> = { island: 20, nosmoke: 16, shoestring: 6, coast: 18, buses: 17 };
+test('challenge balance: the scripted player completes every map, in its reference months, without breaking a rule', () => {
+ for (const ch of CHALLENGES) {
+  const log: string[] = [], r = playChallenge(ch.id, PLAYS[ch.id], REFERENCE[ch.id]+2, log);
+  assert.equal(r.stamped, REFERENCE[ch.id], `${ch.id}: stamped in month ${r.stamped}`);
+  assert.equal(r.sim.chDone, 1); assert.ok(ch.ready(r.city, r.sim), ch.id);
+  // Nothing the plan tried was refused by a rule (the rules' messages all name the map).
+  assert.deepEqual(log.filter(l => l.includes(`「${ch.name}」`)), [], ch.id);
+ }
+});

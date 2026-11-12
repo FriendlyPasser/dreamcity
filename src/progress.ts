@@ -28,9 +28,10 @@ export const canUse = (s: { milestone: number; free?: number }, u: Unlock) => !!
 // Before the 街区 milestone buildings stop at three floors (no cap in free build).
 export const floorCap = (level: number, free = 0) => free || isUnlocked(level, 'tower') ? Infinity : 3;
 // Milestones only move forward. Returns the milestones newly passed, in order. Free build (#84) records them without a reward.
-export function advanceMilestone(s: { pop: number; milestone: number; money: number; free?: number }) {
+// paid: false in a challenge without milestone rewards (#84, 小本经营).
+export function advanceMilestone(s: { pop: number; milestone: number; money: number; free?: number }, paid = true) {
  const passed: Milestone[] = [];
- while (s.milestone+1 < MILESTONES.length && s.pop >= MILESTONES[s.milestone+1].pop) { s.milestone++; const m = MILESTONES[s.milestone]; if (!s.free) s.money += m.reward; passed.push(m); }
+ while (s.milestone+1 < MILESTONES.length && s.pop >= MILESTONES[s.milestone+1].pop) { s.milestone++; const m = MILESTONES[s.milestone]; if (!s.free && paid) s.money += m.reward; passed.push(m); }
  return passed;
 }
 // Tutorial for a fresh map. Each step is done when its check passes; `tool` is the button the card points at.

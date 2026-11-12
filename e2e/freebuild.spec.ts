@@ -75,6 +75,6 @@ test('自由建造：欢迎框多了「玩法」一行，四种视口里仍完�
   const [b] = await boxOf(page, ['#welcome']); expect(inside(b, vp), 'welcome inside the viewport').toBe(true);
   await page.locator('label.preset', { hasText: '自由建造' }).click();
   await expect(page.locator('input[name="new-mode"][value="free"]')).toBeChecked();
-  await expectClickable(page, ['#start-guided', '#start-demo', 'label.preset'], 'welcome with the mode row');
+  await expectClickable(page, ['#start-guided', '#start-demo', 'label.preset:not(#challenge-row *)'], 'welcome with the mode row');
   await page.screenshot({ path: test.info().outputPath('welcome.png') });
 });

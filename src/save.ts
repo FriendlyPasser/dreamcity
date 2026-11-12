@@ -15,7 +15,8 @@ export const CITY_PREFIX = 'city:', INDEX_KEY = 'cities';
 // Each city's growth album (#83) sits beside its save under ALBUM_PREFIX + id: not part of the save, deleted with the city.
 export const ALBUM_PREFIX = 'album:';
 // free (#84): a free-build city, marked in the list. Missing on index entries written before it (and on usual cities).
-export type CityMeta = { id: string; name: string; day: number; pop: number; savedAt: number; free?: boolean };
+// challenge / chMonths / chDone (#84): a challenge city's map, months on its clock, and whether it was stamped.
+export type CityMeta = { id: string; name: string; day: number; pop: number; savedAt: number; free?: boolean; challenge?: string; chMonths?: number; chDone?: boolean };
 const DB = 'dreamcity', STORE = 'saves';
 export type SaveErrorKind = 'unavailable' | 'quota' | 'aborted' | 'failed' | 'corrupt' | 'version';
 export class SaveError extends Error {
@@ -85,7 +86,7 @@ export class SaveStore {
  // One save per city, keyed by its id, plus a small index (name, date, population) so the city list never reads whole saves.
  // The save and its index entry are written in one transaction: both land or neither does.
  putCity(id: string, data: SaveGame, isCurrent: () => boolean = () => true): Promise<boolean> {
-  const meta: CityMeta = { id, name: data.sim.cityName, day: data.sim.day, pop: data.sim.pop, savedAt: data.savedAt, ...(data.sim.free ? { free: true } : {}) };
+  const meta: CityMeta = { id, name: data.sim.cityName, day: data.sim.day, pop: data.sim.pop, savedAt: data.savedAt, ...(data.sim.free ? { free: true } : {}), ...(data.sim.challenge ? { challenge: data.sim.challenge, chMonths: data.sim.chMonths, ...(data.sim.chDone ? { chDone: true } : {}) } : {}) };
   return this.enqueue(async () => {
    if (!isCurrent()) return false;
    await this.run('readwrite', s => { this.editIndex(s, l => [meta, ...l.filter(m => m.id !== id)]); return s.put(toStored(data), CITY_PREFIX + id); });

@@ -3,6 +3,7 @@
 // The state saved comes from the worker (a dump), not from the main thread's mirror: the worker handles messages in order, so a
 // dump requested after some edits holds every one of them applied or refused — confirmed progress, never a prediction — and
 // its money, buildings, zones and date are one consistent moment of the simulation.
+import { challengeById } from './challenges';
 import { AUTO_SLOT, MANUAL_SLOT, saveErrorText, type CityMeta, type SaveGame, type SaveStore } from './save';
 import { readSave, toStored } from './savefile';
 // auto: month end, page hidden, rename — quiet on success, a failure is announced once. switch: right before the city is
@@ -72,7 +73,10 @@ export function saveText(r: SaveReport, date: (day: number) => string): string |
 const pad = (n: number) => String(n).padStart(2, '0');
 export const clock = (at: number) => { const t = new Date(at); return `${t.getMonth()+1} 月 ${t.getDate()} 日 ${pad(t.getHours())}:${pad(t.getMinutes())}`; };
 // One line per city in the city list.
-export const cityLine = (m: CityMeta, date: (day: number) => string) => `${m.free ? '自由建造 · ' : ''}${date(m.day)} · ${m.pop.toLocaleString('zh-CN')} 人 · 存于 ${clock(m.savedAt)}`;
+// A challenge city (#84) names its map, and its months: so far, or (stamped) the months it took.
+const challengeTag = (m: CityMeta) => { const ch = m.challenge ? challengeById(m.challenge) : undefined; if (!ch) return '';
+ return `挑战「${ch.name}」 · ${m.chDone ? `已完成 · 用了 ${m.chMonths ?? 0} 个月` : `第 ${m.chMonths ?? 0} 个月`} · `; };
+export const cityLine = (m: CityMeta, date: (day: number) => string) => `${m.free ? '自由建造 · ' : ''}${challengeTag(m)}${date(m.day)} · ${m.pop.toLocaleString('zh-CN')} 人 · 存于 ${clock(m.savedAt)}`;
 export type Ask = (title: string, body: string, choices: [string, string, boolean?][]) => Promise<string>;
 // Save the current city, then let another replace it. Only a committed write counts: if it fails the current city stays, and
 // the player can retry (the default), cancel, or — asked a second time, spelled out — switch without saving. Resolves true

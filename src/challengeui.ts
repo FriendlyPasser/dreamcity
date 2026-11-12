@@ -1,0 +1,48 @@
+// Challenge maps in the page (#84): the welcome dialog's map picker, the tool bar's locks with their reasons, and the progress
+// note in settings. The rules themselves live in challenges.ts and are checked by applyEdit (the worker runs it too); this
+// file only shows them.
+import { challengeById, zoneRule, roadRule, expandRule, type ChallengeId } from './challenges';
+import type { City, Zone } from './core';
+import type { RoadLevel } from './roads';
+import type { SimState } from './sim';
+
+const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector<T>(q)!;
+export type NewMode = 'build' | 'free' | 'challenge';
+export const pickedMode = () => (document.querySelector<HTMLInputElement>('input[name="new-mode"]:checked')?.value ?? 'build') as NewMode;
+export const pickedChallenge = () => (document.querySelector<HTMLInputElement>('input[name="new-challenge"]:checked')?.value ?? 'island') as ChallengeId;
+const START_LABEL = '从一片空地开始 <small>带新手引导</small>', CHALLENGE_LABEL = '开始挑战 <small>月份从今天算起</small>';
+// The welcome dialog: 挑战 swaps the terrain row for the map row and says what the picked map asks.
+export function syncWelcome() {
+ const on = pickedMode() === 'challenge', ch = challengeById(pickedChallenge())!;
+ $('#challenge-row').hidden = !on; $('#challenge-line').hidden = !on; $('#preset-row').hidden = on;
+ $('#challenge-line').textContent = on ? `${ch.line}目标：${ch.goal}` : '';
+ $('#start-guided').innerHTML = on ? CHALLENGE_LABEL : START_LABEL;
+}
+export function wireWelcome() {
+ document.querySelectorAll<HTMLInputElement>('input[name="new-mode"], input[name="new-challenge"]').forEach(i => i.addEventListener('change', syncWelcome));
+ syncWelcome();
+}
+// One tile in the tool bar: locked (disabled, the rule as its line and tooltip) or back to its own line.
+function lockTile(b: HTMLButtonElement, why: string) {
+ const span = b.querySelector('span')!; b.dataset.line ??= span.textContent ?? '';
+ b.disabled = !!why; b.classList.toggle('ruled', !!why); b.title = why;
+ span.textContent = why ? '挑战里不能用' : b.dataset.line;
+ if (why) b.setAttribute('aria-description', why); else b.removeAttribute('aria-description');
+}
+// The tool bar under the city's rules. Returns the zone and road level to fall back to when the picked one is locked.
+export function paintLocks(s: SimState, indZone: Zone, roadLevel: RoadLevel) {
+ document.querySelectorAll<HTMLButtonElement>('[data-industry]').forEach(b => lockTile(b, zoneRule(s, Number(b.dataset.industry) as Zone)));
+ document.querySelectorAll<HTMLButtonElement>('[data-road-level]').forEach(b => lockTile(b, roadRule(s, Number(b.dataset.roadLevel) as RoadLevel)));
+ const ex = $<HTMLButtonElement>('#expand-open'), why = expandRule(s); ex.disabled = !!why; ex.title = why || '查看和购买相邻的地块';
+ $('#go-free').hidden = !!s.free || !!challengeById(s.challenge);
+ return { indZone: zoneRule(s, indZone) ? 7 as Zone : indZone, roadLevel: roadRule(s, roadLevel) ? 1 as RoadLevel : roadLevel };
+}
+// Settings: the map, its goal and where the city stands (or the stamp).
+export function challengeText(city: City, s: SimState) {
+ const ch = challengeById(s.challenge); if (!ch) return '';
+ if (s.chDone) return `挑战「${ch.name}」完成了：用了 ${s.chMonths} 个月。章已经盖在城市列表里。`;
+ return `挑战「${ch.name}」 · 第 ${s.chMonths+1} 个月 · ${ch.goal} 现在 ${ch.progress(city, s)}。规则：${ch.rules.join('，')}。`;
+}
+export function paintChallengeNote(city: City, s: SimState) {
+ const t = challengeText(city, s), n = $('#challenge-note'); n.hidden = !t; if (n.textContent !== t) n.textContent = t;
+}
