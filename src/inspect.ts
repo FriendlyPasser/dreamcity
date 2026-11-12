@@ -274,7 +274,7 @@ function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building
 }
 // Card rows of a freight depot or dock (#103 step 4): what it adds, and its road network's freight today against the cap.
 function freightRows(a: Analysis | null, id: number, kind: FreightKind): [string, string][] {
- const f = FREIGHT_SITES[kind], rows: [string, string][] = [['货运量', `这片路网每天多 ${f.cap.toLocaleString('zh-CN')} 件（进出各算）`], ['运费', `进口便宜 ${Math.round(f.ship*FREIGHT_SHARE*100)}%，出口多卖 ${Math.round(f.ship*FREIGHT_SHARE*100)}%`]];
+ const f = FREIGHT_SITES[kind], rows: [string, string][] = [['货运量', `路网每天 +${f.cap.toLocaleString('zh-CN')} 件`], ['运费', `进口便宜 ${Math.round(f.ship*FREIGHT_SHARE*100)}%，出口多卖 ${Math.round(f.ship*FREIGHT_SHARE*100)}%`]];
  const c = a?.freight.sites.get(id), net = c === undefined ? undefined : a!.freight.nets.get(c), load = c === undefined ? undefined : a!.freight.cargo.get(c);
  if (!a) return rows;
  if (!net) { rows.push(['路网', c === undefined || c < 0 ? '还没临街：货运不进来' : '这片路网不通城外：没有货可运']); return rows; }
