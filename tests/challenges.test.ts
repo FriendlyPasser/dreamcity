@@ -5,7 +5,7 @@ import { newState, step, type SimState } from '../src/sim';
 import { applyEdit, type Edit, type EditResult } from '../src/edits';
 import { openCount } from '../src/terrain';
 import { CHALLENGES, ISLAND_FORDS, COAST_ROW, createChallenge, startChallenge, stepChallenge, challengeById, limitsOf, balancedRun, type ChallengeId } from '../src/challenges';
-import { readSave, toStored, migrate, SAVE_VERSION, SaveContentError } from '../src/savefile';
+import { readSave, toStored, migrate, loadCity, SAVE_VERSION, SaveContentError } from '../src/savefile';
 import { SimHost, type FromHost } from '../src/simhost';
 import { cityLine } from '../src/saving';
 import { advanceMilestone, MILESTONES } from '../src/progress';
@@ -104,6 +104,8 @@ test('save 22: a challenge round-trips; every older save loads as a usual city; 
  const g = { city: city.serialize(), sim: structuredClone(s), savedAt: 1 };
  const back = readSave(structuredClone(toStored(g)));
  assert.equal(back.sim.challenge, 'island'); assert.equal(back.sim.chMonths, 7); assert.equal(back.sim.chDone, 1);
+ // The map itself comes back as it was (terrain is saved, not regenerated from the seed, so the ring and fords stay).
+ { const c2 = loadCity(back, city.size).city; assert.deepEqual([...c2.terrain], [...city.terrain]); assert.deepEqual([...c2.open], [...city.open]); }
  const u = newState(7), ug = { city: city.serialize(), sim: structuredClone(u), savedAt: 1 };
  const { challenge: _a, chMonths: _b, chDone: _c, ...oldSim } = structuredClone(u), old = { ...toStored(ug), version: 21, sim: oldSim };
  const up = migrate(structuredClone(old)); assert.equal(up.version, 22);
