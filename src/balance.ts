@@ -41,7 +41,12 @@ export type MonthRow = {
  school: number; clinic: number; // residents covered / capacity (service load), 0 without one
  fed: number; imports: number; exports: number; // #53: share of food need met; last month's trade (every chain since #103)
  daily: number; appl: number; // #103: share of daily-goods and appliance need met
+ // #103 step 3: last month's tax and its residential part; the same month by the old rule (by head and by job, on this month
+ // end's census); the day's resident income, shop and workshop profit, and goods found but not paid for.
+ tax: number; taxR: number; oldTax: number; earn: number; profit: number; noAfford: number;
 };
+// The tax rule before #103 step 3, on a city as it stands: by head and by job.
+export const oldTax = (city: City, s: Pick<SimState, 'taxes'>) => { const c = census(city); return c.pop*s.taxes.r*.13+c.cJobs*s.taxes.c*.1+c.iJobs*s.taxes.i*.1; };
 const loadOf = (l?: { residents: number; capacity: number }) => l && l.capacity ? l.residents/l.capacity : 0;
 export function runScenario(city: ReturnType<typeof densityScenario>['city'], s: SimState, months = 12): MonthRow[] {
  const rows: MonthRow[] = []; let removed = 0;
@@ -56,6 +61,7 @@ export function runScenario(city: ReturnType<typeof densityScenario>['city'], s:
    occ: homes.length ? homes.reduce((t, b) => t+(b.occ ?? 1), 0)/homes.length : 0, removed,
    school: loadOf(last!.analysis.serviceLoad.school), clinic: loadOf(last!.analysis.serviceLoad.clinic),
    fed: s.food.fed, imports: s.ledger.imports, exports: s.ledger.exports, daily: s.daily.fed, appl: s.appl.fed,
+   tax: s.ledger.tax, taxR: s.ledger.taxR, oldTax: oldTax(city, s), earn: s.econ.income, profit: s.econ.profit, noAfford: s.econ.noAfford,
   });
  }
  return rows;
@@ -220,4 +226,14 @@ export function oldSaveRun(make: () => { city: City; sim: SimState }, mode: 'ram
  const pops = [sim.pop], moods = [sim.happiness];
  for (let m = 0; m < months; m++) { for (let d = 0; d < 30; d++) step(city, sim); pops.push(sim.pop); moods.push(sim.happiness); }
  return { pops, moods, sim };
+}
+// Old saves and tax (#103 step 3): a city on the rules before step 3 is loaded on day `at` (mid-month), the way a version-18
+// save loads: an empty month book. Its first month's tax against what the old rule charges the same city on the load day
+// and at that month end.
+export function oldSaveTax(make: () => { city: City; sim: SimState }, at = 45) {
+ const { city, sim } = make();
+ for (let d = 0; d < at; d++) step(city, sim);
+ const atLoad = oldTax(city, sim); sim.book = { r: 0, b: 0, w: 0, days: 0 };
+ while (sim.day%30) step(city, sim);
+ return { atLoad, atEnd: oldTax(city, sim), first: sim.ledger.tax };
 }

@@ -84,9 +84,10 @@ test('imports: homes and shops only are fed from outside while the city can pay;
  const s = { ...newState(1), money: -5 }, a = analyze(c, s);
  assert.ok(inspectBuilding(c, s, a, homes[0]).reasons.some(r => /进口不起/.test(r)));
  assert.ok(growthBlockers(c, s, a).some(b => b.key === 'noFood' && /资金为负/.test(b.hint)));
- // A month of imports shows up in the ledger and the month point.
+ // A month of imports shows up in the ledger and the month point. Since #103 step 3 the shops pay for it, not the city.
  const t = newState(2); days(c, t, 30);
- assert.ok(t.ledger.imports > 0 && t.lastUpkeep >= t.ledger.imports, `imports ¥${t.ledger.imports}`);
+ assert.ok(t.ledger.imports > 0, `imports ¥${t.ledger.imports}`);
+ assert.equal(t.lastUpkeep, t.ledger.roads+t.ledger.services+t.ledger.trees+t.ledger.transit, 'not on the city\'s bill');
  assert.equal(t.history[0].imports, t.ledger.imports); assert.equal(t.history[0].fed, t.food.fed);
  assert.ok(growthBlockers(c, t, analyze(c, t)).some(b => b.key === 'imports'));
 });

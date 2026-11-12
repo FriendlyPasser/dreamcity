@@ -1,0 +1,112 @@
+// Wages, spending and shop accounts (#103 step 3). Pure and deterministic, run inside analyze().
+//   Residents earn: every resident a small base (savings, family, support) plus a wage per worker by the kind of job the commute
+//   gave them (traffic.employment.homes[].by); a long commute pays less. Residential tax is a share of that income.
+//   Residents buy: food first, then daily goods, then appliances, as far as the money left after tax goes, at their network's
+//   shelf price. What the shops cannot supply is 买不到; what the money does not cover is 买不起.
+//   Businesses keep books: turnover (goods sold × price) against stock (goods and raw material bought, imports at their higher
+//   price), wages and tax (a share of value added: turnover − stock). Profit over the wage bill (margin) moves where occupancy
+//   settles (sim targetOcc): a good business fills up and may add floors, a losing one slowly empties down to PROFIT.floor and
+//   no further (it never closes on its losses alone).
+import { ZONE_OF, housesPeople, offersJobs, uses, type City } from './core';
+import { CHAINS, type Chains } from './chains';
+import { importShare, shelfPrice, type ChainBalance, type ChainGroup } from './goods';
+import type { Employment } from './traffic';
+
+// Daily wage of one worker by job zone: 农田 / 林场 low, shops (and mixed-use's ground floor) and workshops in the middle,
+// tech parks high.
+export const WAGE: Readonly<Record<number, number>> = { 2: .5, 6: .5, 3: .6, 7: .7, 8: .35, 9: .35 };
+// base: a resident's daily income besides wages, a little more than a day's food (a jobless home still eats).
+// commute: past `from` minutes a worker earns `per` less a minute, down to 1 − max of the wage.
+// resTax: tax per point of the residential slider on a home's income. A business pays, per point of its slider, bizTax on its
+// value added (turnover − stock) and jobTax on each job at its occupancy, so one that buys local and sells well pays more.
+// Calibrated so a city pays about the tax it paid by head and by job before #103 step 3 (docs/industry.md).
+export const ECON = {
+ base: .45, commute: { from: 30, per: .01, max: .3 }, resTax: .006, bizTax: .0016, jobTax: .0022,
+} as const;
+// margin = profit / the business's wage bill at its occupancy. A margin of +1 lifts the occupancy target by gain, −1 lowers it
+// by loss, never below floor because of losses (other causes may still pull it lower).
+export const PROFIT = { gain: .15, loss: .5, floor: .25, step: .25 } as const;
+
+export const commutePay = (minutes: number) => !isFinite(minutes) ? 1 : 1-Math.max(0, Math.min(ECON.commute.max, (minutes-ECON.commute.from)*ECON.commute.per));
+// want / find / bought: units per chain (chains order); find is what the network's shops could supply, bought what was paid for.
+export type HomeBook = { income: number; wages: number; tax: number; spend: number; want: number[]; find: number[]; bought: number[] };
+export type FirmBook = { turnover: number; stock: number; wages: number; tax: number; profit: number; margin: number; imported: number };
+// The day's city totals. noFind / noAfford: units residents wanted and could not find, or found and could not pay for.
+export type EconStats = { income: number; wages: number; spend: number; taxR: number; taxB: number; turnover: number; profit: number; noFind: number; noAfford: number };
+export const noEcon = (): EconStats => ({ income: 0, wages: 0, spend: 0, taxR: 0, taxB: 0, turnover: 0, profit: 0, noFind: 0, noAfford: 0 });
+export type Economy = { homes: Map<number, HomeBook>; firms: Map<number, FirmBook>; stats: EconStats };
+type Taxes = { r: number; c: number; i: number };
+const list = (bal: Chains<ChainBalance>) => CHAINS.map(k => bal[k.id]);
+const groupOf = (b: ChainBalance, id: number): ChainGroup | undefined => { const g = b.group.get(id); return g === undefined ? undefined : b.groups[g]; };
+
+// Step one: what each home earns and what it can pay for, given the first balance (supply before money). afford holds, per
+// home short of money, the share of what it could find that it pays for (balanceChains' afford).
+export function homeBudgets(city: City, employment: Employment, bal: Chains<ChainBalance>, taxes: Taxes) {
+ const homes = new Map<number, HomeBook>(), afford = new Map<number, number[]>(), bs = list(bal);
+ for (const [id, b] of city.buildings) {
+  const z = ZONE_OF[b.kind]; if (!housesPeople(z)) continue;
+  const h = employment.homes.get(id), pay = h ? commutePay(h.minutes) : 1;
+  let wages = 0; if (h?.by) for (let k = 0; k < h.by.length; k++) if (h.by[k]) wages += h.by[k]*(WAGE[k] ?? 0)*pay;
+  const income = uses(b).r*(b.occ ?? 1)*ECON.base+wages, tax = income*taxes.r*ECON.resTax;
+  let left = income-tax, short = false;
+  const want: number[] = [], find: number[] = [], bought: number[] = [];
+  CHAINS.forEach((k, ci) => {
+   const r = bs[ci].role.get(id), w = r?.need ?? 0, f = w*(bs[ci].share.get(id) ?? 1), p = shelfPrice(k, groupOf(bs[ci], id));
+   const got = f*p <= left ? f : Math.max(0, left/p);
+   left = Math.max(0, left-got*p); want.push(w); find.push(f); bought.push(got);
+   if (got < f-1e-9) short = true;
+  });
+  homes.set(id, { income, wages, tax, spend: 0, want, find, bought });
+  if (short) afford.set(id, find.map((f, ci) => f > 0 ? bought[ci]/f : 1));
+ }
+ return { homes, afford };
+}
+// Step two: books from the final balance (the second one when anyone was short of money). Homes get what they finally bought
+// and spent; businesses their turnover, stock, wages, tax and profit.
+export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<number, HomeBook>, employment: Employment, taxes: Taxes): Economy {
+ const firms = new Map<number, FirmBook>(), bs = list(bal), st = noEcon();
+ const firm = (id: number) => { let f = firms.get(id); if (!f) firms.set(id, f = { turnover: 0, stock: 0, wages: 0, tax: 0, profit: 0, margin: 0, imported: 0 }); return f; };
+ CHAINS.forEach((k, ci) => {
+  const B = bs[ci], P = k.price;
+  for (const [id, r] of B.role) {
+   const g = groupOf(B, id)!, localSold = Math.min(g.sold, g.local), rawLocal = Math.min(g.raw, g.local), rawBought = g.local-rawLocal;
+   const h = r.need ? homes.get(id) : undefined;
+   if (h) {
+    const got = h.want[ci]*(B.share.get(id) ?? 1);
+    // What the final balance could not supply after all counts as not found.
+    if (got < h.bought[ci]) { h.find[ci] -= h.bought[ci]-got; h.bought[ci] = got; }
+    h.spend += got*shelfPrice(k, g);
+   }
+   if (r.retail && g.retail > 0) {
+    const f = firm(id), s = r.retail/g.retail, units = g.sold*s;
+    f.turnover += units*shelfPrice(k, g); f.stock += (localSold*P.gate+(g.sold-localSold)*P.goodIn)*s; f.imported += importShare(g)*units;
+   }
+   if (r.proc && g.proc > 0) {
+    const f = firm(id), s = r.proc/g.proc;
+    f.turnover += (localSold*P.gate+g.exported*P.goodOut)*s; f.stock += (rawLocal*P.farm+rawBought*P.rawIn)*s; f.imported += rawBought*s;
+   }
+   if (r.raw && g.raw > 0) { const f = firm(id), s = r.raw/g.raw; f.turnover += (rawLocal*P.farm+g.rawOut*P.rawOut)*s; }
+  }
+ });
+ for (const [id, b] of city.buildings) {
+  const z = ZONE_OF[b.kind]; if (!offersJobs(z)) continue;
+  const f = firm(id), wage = WAGE[z] ?? 0, u = uses(b), bill = u.c*(b.occ ?? 1)*(WAGE[2] ?? 0)+u.i*(b.occ ?? 1)*wage;
+  f.wages = (employment.filled.get(id) ?? 0)*wage;
+  f.tax = (Math.max(0, f.turnover-f.stock)*ECON.bizTax+(u.c+u.i)*(b.occ ?? 1)*ECON.jobTax)*(z === 2 || z === 6 ? taxes.c : taxes.i);
+  f.profit = f.turnover-f.stock-f.wages-f.tax;
+  f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill)) : 0;
+  st.turnover += f.turnover; st.profit += f.profit; st.taxB += f.tax;
+ }
+ for (const h of homes.values()) {
+  st.income += h.income; st.wages += h.wages; st.taxR += h.tax; st.spend += h.spend;
+  for (let ci = 0; ci < h.want.length; ci++) { st.noFind += h.want[ci]-h.find[ci]; st.noAfford += h.find[ci]-h.bought[ci]; }
+ }
+ return { homes, firms, stats: st };
+}
+// Where profit moves a business's occupancy target t (see PROFIT). The margin counts in steps of PROFIT.step, so a business
+// whose books wobble a little from day to day keeps a steady target (and its occupancy settles).
+export function profitTarget(t: number, margin: number) {
+ const m = Math.round(margin/PROFIT.step)*PROFIT.step;
+ if (m >= 0) return Math.min(1, t+PROFIT.gain*m);
+ return Math.max(Math.min(t, PROFIT.floor), t+PROFIT.loss*m);
+}

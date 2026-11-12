@@ -25,7 +25,7 @@ test('food as a commodity carries exactly the old FOOD numbers', () => {
  assert.deepEqual(FOOD_CHAIN.raw, { zone: 8, perTile: FOOD.farmPerTile });
  assert.deepEqual(FOOD_CHAIN.proc, { zone: 3, perJob: FOOD.millPerJob });
  assert.equal(FOOD_CHAIN.retailPerJob, FOOD.shopPerJob);
- assert.deepEqual(FOOD_CHAIN.price, { goodIn: FOOD.importPrice, rawIn: FOOD.importCrop, goodOut: FOOD.exportFood, rawOut: FOOD.exportCrop });
+ assert.deepEqual(FOOD_CHAIN.price, { goodIn: FOOD.importPrice, rawIn: FOOD.importCrop, goodOut: FOOD.exportFood, rawOut: FOOD.exportCrop, shelf: FOOD.shelf, gate: FOOD.gate, farm: FOOD.farmPrice });
  assert.deepEqual([FOOD_CHAIN.short, FOOD_CHAIN.gap, FOOD_CHAIN.floor], [FOOD.hunger, FOOD.gap, FOOD.floor]);
  assert.deepEqual(Object.keys(noChain()), [...FLOW_KEYS, 'fed'], 'the stats keep the shape saves already store');
 });
@@ -40,7 +40,7 @@ test('a second commodity runs through the same balancing with its own zones and 
  // Made up for the test: raw material grown in workshops, processed on farms. Only the
  // parameters differ from food, so the stages move to other buildings and the prices follow.
  const toy: Commodity = { ...FOOD_CHAIN, id: 'toy', perPerson: 2, raw: { zone: 3, perTile: 5 }, proc: { zone: 8, perJob: 1 }, retailPerJob: 40,
-  price: { goodIn: 1, rawIn: .5, goodOut: .25, rawOut: .125 } };
+  price: { goodIn: 1, rawIn: .5, goodOut: .25, rawOut: .125, shelf: 1, gate: .8, farm: .3 } };
  const c = street(), f = run(toy, c), s = f.stats;
  assert.equal(s.need, 128*2, 'four homes of 32 want two each');
  assert.equal(s.raw, 4*5, 'the 2×2 workshop grows the raw material');
@@ -54,18 +54,19 @@ test('a second commodity runs through the same balancing with its own zones and 
  assert.deepEqual(run(FOOD_CHAIN, c).stats.need, 128, 'food on the same street is untouched by the other chain');
 });
 
-test('the demo district day by day: the food chain itself is exactly main before step 2 of #103', () => {
- // 90 days of sim.food (under its old names), farm and mill pulls, hashed on main 1ddef7d before daily goods and appliances.
+test('the demo district day by day: the food chain itself is pinned', () => {
+ // 90 days of sim.food (under its old names), farm and mill pulls. Was 600d2b828776c6b1 on main 1ddef7d (food alone) through
+ // step 2; re-pinned for step 3 (wages): what homes buy now follows their income, and shops' occupancy their books.
  const c = createDemo(), s = newState(1), h = createHash('sha256');
  const old = (f: typeof s.food) => ({ need: f.need, crops: f.raw, mill: f.proc, retail: f.retail, local: f.local, cropsIn: f.rawIn, imported: f.imported, exported: f.exported, cropsOut: f.rawOut, sold: f.sold });
  for (let d = 0; d < 90; d++) { step(c, s); h.update(JSON.stringify([old(s.food), s.demand.farm, s.demand.mill])); }
- assert.equal(h.digest('hex').slice(0, 16), '600d2b828776c6b1');
+ assert.equal(h.digest('hex').slice(0, 16), '60763e0b30021f13');
 });
 
 test('the demo district day by day: food, trade, demand pulls and mood are pinned', () => {
  // Re-pinned for step 2 of #103 (was 6070dcbb557426dd on main): the demo now also buys daily goods, which moves trade and
- // the shop pull; the food chain above is unchanged.
+ // the shop pull; the food chain above is unchanged. Re-pinned again for step 3 (wages): was 3675623b7dc9f626.
  const c = createDemo(), s = newState(1), h = createHash('sha256');
  for (let d = 0; d < 90; d++) { step(c, s); h.update(JSON.stringify([s.food, s.trade, s.demand.farm, s.demand.mill, s.demand.c, s.happiness])); }
- assert.equal(h.digest('hex').slice(0, 16), '3675623b7dc9f626');
+ assert.equal(h.digest('hex').slice(0, 16), '6dd72ebe39e5ad04');
 });

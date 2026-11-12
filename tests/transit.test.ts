@@ -98,8 +98,9 @@ test('transit: the month pays fares in and bus upkeep out, and the ledger adds u
  assert.ok(riders > 0, 'people rode');
  assert.ok(s.ledger.transit >= 2*TRANSIT.stopUpkeep+busesFor(s.budget)*TRANSIT.busUpkeep-1, `${s.ledger.transit}`);
  assert.ok(s.ledger.fares >= 0);
- assert.equal(s.lastIncome, s.ledger.tax+s.ledger.exports+s.ledger.fares);
- assert.equal(s.lastUpkeep, s.ledger.roads+s.ledger.services+s.ledger.trees+s.ledger.imports+s.ledger.transit);
+ // Trade is the shops' and workshops' since #103 step 3: the city's month is tax and fares in, upkeep out.
+ assert.equal(s.lastIncome, s.ledger.tax+s.ledger.fares);
+ assert.equal(s.lastUpkeep, s.ledger.roads+s.ledger.services+s.ledger.trees+s.ledger.transit);
 });
 test('transit: lines survive save files; version 7 saves load with no lines; broken lines are refused', () => {
  assert.ok(SAVE_VERSION >= 8);
