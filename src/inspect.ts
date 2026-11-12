@@ -11,8 +11,8 @@ import { isLandmark, LANDMARKS, type LandmarkKind } from './landmarks';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
 import type { JobGap, Employment } from './traffic';
 import { FOOD_CHAIN } from './food';
-import { supplyShort, FREIGHT_SHARE, type ChainBalance, type Commodity } from './goods';
-import { DAILY_CHAIN, APPL_CHAIN } from './chains';
+import { supplyShort, importShare, FREIGHT_SHARE, type ChainBalance, type Commodity } from './goods';
+import { DAILY_CHAIN, APPL_CHAIN, CHAINS } from './chains';
 import type { HomeBook } from './wages';
 import { stopRoad, stopSpot, TRANSIT } from './transit';
 import { voiceLine } from './voice';
@@ -195,6 +195,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  if (hb && hb.income > 0) books.push(['收入', `每天 ${money(hb.income)}（工资 ${money(hb.wages)}）· 交税 ${money(hb.tax)}`]);
  if (fb && offersJobs(z)) {
   books.push(['今天营业额', money(fb.turnover)], ['今天利润', `${fb.profit < 0 ? '−' : '+'}${money(Math.abs(fb.profit))}`]);
+  if (analysis) books.push(...sourceRows(analysis, b.id));
   if (fb.profit < 0 && z !== 6) say('loss', '最近在亏本：进货、工资和税比卖出去的多，入住率会慢慢降下来；生意好转就会回升');
  }
  if (z > 0) {
@@ -252,6 +253,33 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   food, goods, books, transit, facility: facilityRows(city, sim, analysis, b),
  };
 }
+// Where a business's goods come from and go to (#103 step 5), per chain it takes part in, from its network's balance: a shop's
+// stock (made in town or brought from outside), a processor's raw material, and where a processor's goods and a raw site's
+// harvest are sold. 本地 / 城外 alone when it is all one or the other.
+const split = (outside: number) => outside < .01 ? '本地' : outside > .99 ? '城外' : `本地 ${pct(1-outside)} · 城外 ${pct(outside)}`;
+export function sourceRows(a: Pick<Analysis, 'food' | 'daily' | 'appl'>, id: number): [string, string][] {
+ const stock: string[] = [], raw: string[] = [], sold: string[] = [];
+ for (const k of CHAINS) {
+  const bal = a[k.id], gi = bal.group.get(id), r = bal.role.get(id); if (gi === undefined || !r) continue;
+  const g = bal.groups[gi], w = k.words;
+  if (r.retail && g.sold > 0) stock.push(`${w.goods} ${split(importShare(g))}`);
+  if (r.proc && g.local > 0) {
+   const bought = g.local-Math.min(g.raw, g.local);
+   raw.push(`${w.raw} ${k.raw ? split(bought/g.local) : '城外'}`);
+   const out = g.exported/(Math.min(g.sold, g.local)+g.exported || 1);
+   if (Math.min(g.sold, g.local)+g.exported > 0) sold.push(`${w.goods} ${out < .01 ? '本城商店' : out > .99 ? '运到城外' : `本城商店 ${pct(1-out)} · 运到城外 ${pct(out)}`}`);
+  }
+  if (r.raw && g.raw > 0) {
+   const used = Math.min(g.raw, g.proc), out = g.rawOut/g.raw;
+   sold.push(`${w.raw} ${out < .01 ? `本城${w.procSite}` : used < 1e-6 && out > .99 ? '运到城外' : `本城${w.procSite} ${pct(1-out)} · 运到城外 ${pct(out)}`}`);
+  }
+ }
+ const rows: [string, string][] = [];
+ if (stock.length) rows.push(['货从哪里来', stock.join('；')]);
+ if (raw.length) rows.push(['原料从哪里来', raw.join('；')]);
+ if (sold.length) rows.push(['货卖到哪里', sold.join('；')]);
+ return rows;
+}
 // Card rows of a facility (#78): coverage reach at today's budget, its own capacity, and its catchment's residents against the
 // capacity of every facility sharing it (the same numbers the overload reason uses); for a plant, its supply and the city's.
 function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building): [string, string][] | null {
@@ -304,7 +332,7 @@ function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, sim:
    : !g.outside ? (k.raw ? `${w.out}（${pct(1-noFind)}）：这片路网不通城外，${w.name}只能靠本地${g.raw > g.proc ? `${w.procSite}加工（增建${w.procSite}）` : `${w.rawSite}（划${w.rawZone}）`}`
     : `${w.out}（${pct(1-noFind)}）：这片路网不通城外，${w.raw}运不进来`)
    : sim.money <= 0 ? `${w.out}（${pct(1-noFind)}）：城市资金为负，进口不起${w.name}` : `${w.name}不足（${pct(1-noFind)}）`);
-  return { label: w.name, value: `每天 ${n(r.need)} ${u} · ${parts.join(' · ')}`, share };
+  return { label: w.name, value: `想买 ${n(r.need)} ${u}/天 · ${parts.join(' · ')}`, share };
  }
  if (r.retail) {
   // Freight (#103 step 4): imports the cap kept out are a full road out of town, said as that.

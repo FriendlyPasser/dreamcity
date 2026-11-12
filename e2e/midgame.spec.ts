@@ -118,6 +118,14 @@ test('居民来信：信箱出现在提醒栏，点开可读，点击署名镜�
   await game.boot();
   await page.click('[data-speed="1"]');
   await expect.poll(() => game.speed()).toBe('0');
+  // The demo's shops sell daily goods made outside town, so it may already hold an imports letter (#103): read it first.
+  const mail = page.locator('[data-alert="mail"]'), unread = page.locator('#mail-dialog [data-mail].unread');
+  if (await mail.count()) {
+    await mail.click();
+    for (let i = 0; i < 10 && await unread.count(); i++) await unread.first().click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#mail-dialog')).toBeHidden();
+  }
   const before = await game.dc(d => ({ cam: { ...d.camera }, money: d.sim.money }));
   await game.dc(d => d.queueLetter('shop'));
   const chip = page.locator('[data-alert="mail"]');
