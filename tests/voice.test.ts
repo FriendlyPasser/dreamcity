@@ -41,8 +41,8 @@ function checkCity(c: City, s: SimState, a: Analysis) {
 test('every reason and every kind of building has at least three lines, in the #81 tone', () => {
  const all: string[] = [];
  const reach: [Why, Voice[]][] = [
-  ...(['noFood', 'cutoff', 'noMigrants', 'safety', 'police', 'fire', 'care', 'school', 'clinic', 'overload', 'park', 'noise', 'stranded', 'noJob', 'commute', 'gloomy', 'movingIn', 'noDaily', 'noAppl'] as Why[]).map(w => [w, ['home']] as [Why, Voice[]]),
-  ['noStock', ['shop']], ['noCrops', ['mill']], ['noWood', ['mill']], ['noParts', ['mill']], ['surplus', ['farm', 'forest']], ['smogShop', ['shop']], ['taxShop', ['shop']],
+  ...(['noFood', 'cutoff', 'noMigrants', 'safety', 'police', 'fire', 'care', 'school', 'clinic', 'overload', 'park', 'noise', 'stranded', 'noJob', 'commute', 'gloomy', 'movingIn', 'noDaily', 'noAppl', 'poor'] as Why[]).map(w => [w, ['home']] as [Why, Voice[]]),
+  ['noStock', ['shop']], ['noCrops', ['mill']], ['noWood', ['mill']], ['noParts', ['mill']], ['surplus', ['farm', 'forest']], ['smogShop', ['shop']], ['taxShop', ['shop']], ['loss', ['shop', 'mill', 'farm', 'forest']],
   ['noPower', ['home', 'shop', 'mill', 'farm', 'forest']], ['lowPower', ['home', 'shop', 'mill', 'farm', 'forest']],
   ['smog', ['home', 'mill', 'farm', 'forest']], ['tax', ['home', 'mill', 'farm', 'forest']], ['quiet', ['shop', 'mill', 'farm', 'forest']], ['vacant', ['shop', 'mill', 'farm', 'forest']],
  ];

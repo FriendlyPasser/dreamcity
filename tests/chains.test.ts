@@ -130,7 +130,9 @@ test('a home short of daily goods or appliances adds no floors; it resumes once 
  assert.equal(canAddFloor(b, a, s), false, 'short of appliances: stays');
  // Supply returns: the street reaches the edge, appliances come in.
  road(c, 0, 2, 20); const r = analyze(c, s); r.landValue.fill(.9);
- assert.equal(r.appl.share.get(b.id), 1); assert.equal(r.daily.share.get(b.id), 1);
+ // The shops have everything again; what the home buys now depends on its income too (#103 step 3), enough to grow.
+ const hb = r.econ.homes.get(b.id)!; assert.deepEqual(hb.find, hb.want, 'nothing missing on the shelves');
+ assert.ok(r.appl.share.get(b.id)! >= GROW_SUPPLY && r.daily.share.get(b.id)! >= GROW_SUPPLY);
  assert.equal(canAddFloor(b, r, s), true, 'supplied: may grow again');
  // Only homes are held back: the shop next door is judged by its own rules.
  assert.equal(canAddFloor(c.at(4, 21)!, a, s), canAddFloor(c.at(4, 21)!, r, s));
@@ -146,7 +148,7 @@ test('林场: lifts land value around it, cleans a little air, changes colour wi
 });
 
 test('saves: version 18 renames food\'s flows, starts the new chains empty and ramps their needs from the load day', () => {
- assert.equal(SAVE_VERSION, 18);
+ assert.ok(SAVE_VERSION >= 18);
  const c = createDemo(), s = newState(7); for (let d = 0; d < 40; d++) step(c, s);
  const now = toStored({ city: c.serialize(), sim: structuredClone(s), savedAt: 1 });
  // What a version-17 save looked like: food under its old names, no new chains, no needsFrom, no forestry demand.
@@ -155,10 +157,10 @@ test('saves: version 18 renames food\'s flows, starts the new chains empty and r
  const { forest: _x, lab: _y, ...oldDemand } = rest.demand;
  const old = { ...now, version: 17, sim: { ...rest, food: oldFood, demand: oldDemand } };
  const g = readSave(structuredClone(old));
- assert.deepEqual(g.sim.food, s.food, 'the same flows under the neutral names');
+ assert.deepEqual(g.sim.food, { ...s.food, want: s.food.need }, 'the same flows under the neutral names (want: #103 step 3)');
  assert.equal(g.sim.needsFrom, 40); assert.equal(g.sim.daily.need, 0); assert.equal(g.sim.demand.forest, 0);
  assert.equal(needRamp(g.sim), 0, 'no new penalty on the load day');
- assert.equal((migrate(structuredClone(old)) as { version: number }).version, 18);
+ assert.equal((migrate(structuredClone(old), 18) as { version: number }).version, 18);
  // A new city carries its own chains and full needs; it round-trips, forestry and zone 9 included.
  c.zones[5*c.size+5] = 9; c.place('forest', 5, 5, 0, 0);
  const back = readSave(structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 2 })));

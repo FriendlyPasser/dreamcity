@@ -131,10 +131,11 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  // Wages and spending (#103 step 3). An empty month book and zero totals; every chain wanted what it needed.
  18: raw => {
   const sim = raw.sim; if (!isObj(sim)) return { ...raw, version: 19 };
-  const want = (f: unknown) => isObj(f) ? { ...f, want: f.need } : f;
+  // Fields already there (a newer save labelled older, as tests do) are kept.
+  const want = (f: unknown) => isObj(f) ? { want: f.need, ...f } : f;
   return { ...raw, version: 19, sim: {
-   ...sim, econ: noEcon(), book: { r: 0, b: 0, w: 0, days: 0 }, food: want(sim.food), daily: want(sim.daily), appl: want(sim.appl),
-   ledger: isObj(sim.ledger) ? { ...sim.ledger, taxR: 0, wages: 0 } : sim.ledger,
+   econ: noEcon(), book: { r: 0, b: 0, w: 0, days: 0 }, ...sim, food: want(sim.food), daily: want(sim.daily), appl: want(sim.appl),
+   ledger: isObj(sim.ledger) ? { taxR: 0, wages: 0, ...sim.ledger } : sim.ledger,
   } };
  },
 };

@@ -22,11 +22,11 @@ export const DAILY_CHAIN: Commodity = {
 };
 // Appliances: perPerson .2 a day for high-density homes. Parts only come from outside (raw null); a tech-park job assembles 2 a
 // day, so a 2×2 one-floor park (16 jobs) makes 32, enough for ~160 residents, and its surplus is the best-paying export
-// (since #103 step 3: .62 a unit against .15 of parts; shops pay .7 for one made in town, residents .9). short .04.
+// (since #103 step 3: .48 a unit against .1 of parts; shops pay .5 for one made in town, residents .65). short .04.
 export const APPL_CHAIN: Commodity = {
  id: 'appl', perPerson: .2, homes: [5],
  raw: null, proc: { zone: 7, perJob: 2 }, retailPerJob: 2,
- price: { goodIn: .8, rawIn: .15, goodOut: .62, rawOut: 0, shelf: .9, gate: .7, farm: 0 },
+ price: { goodIn: .6, rawIn: .1, goodOut: .48, rawOut: 0, shelf: .65, gate: .5, farm: 0 },
  short: .04, gap: .5, floor: 40, fresh: true,
  keys: { short: 'noAppl', stock: 'noApplStock', raw: 'noParts', imports: 'applImports' },
  words: { name: '电器', goods: '电器', raw: '零件', rawSite: '城外', rawZone: '', procSite: '科技园', procZone: '科技园区', unit: '台', out: '缺电器', short: '缺电器' },

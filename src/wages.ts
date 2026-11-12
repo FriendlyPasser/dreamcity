@@ -14,18 +14,18 @@ import type { Employment } from './traffic';
 
 // Daily wage of one worker by job zone: 农田 / 林场 low, shops (and mixed-use's ground floor) and workshops in the middle,
 // tech parks high.
-export const WAGE: Readonly<Record<number, number>> = { 2: .5, 6: .5, 3: .6, 7: .85, 8: .35, 9: .35 };
-// base: a resident's daily income besides wages, about a day's food made in town (a jobless home still eats).
+export const WAGE: Readonly<Record<number, number>> = { 2: .5, 6: .5, 3: .6, 7: .7, 8: .35, 9: .35 };
+// base: a resident's daily income besides wages, a little more than a day's food (a jobless home still eats).
 // commute: past `from` minutes a worker earns `per` less a minute, down to 1 − max of the wage.
 // resTax: tax per point of the residential slider on a home's income. A business pays, per point of its slider, bizTax on its
 // value added (turnover − stock) and jobTax on each job at its occupancy, so one that buys local and sells well pays more.
 // Calibrated so a city pays about the tax it paid by head and by job before #103 step 3 (docs/industry.md).
 export const ECON = {
- base: .4, commute: { from: 30, per: .01, max: .3 }, resTax: .0065, bizTax: .0016, jobTax: .0022,
+ base: .45, commute: { from: 30, per: .01, max: .3 }, resTax: .006, bizTax: .0016, jobTax: .0022,
 } as const;
 // margin = profit / the business's wage bill at its occupancy. A margin of +1 lifts the occupancy target by gain, −1 lowers it
 // by loss, never below floor because of losses (other causes may still pull it lower).
-export const PROFIT = { gain: .15, loss: .5, floor: .25 } as const;
+export const PROFIT = { gain: .15, loss: .5, floor: .25, step: .25 } as const;
 
 export const commutePay = (minutes: number) => !isFinite(minutes) ? 1 : 1-Math.max(0, Math.min(ECON.commute.max, (minutes-ECON.commute.from)*ECON.commute.per));
 // want / find / bought: units per chain (chains order); find is what the network's shops could supply, bought what was paid for.
@@ -103,8 +103,10 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
  }
  return { homes, firms, stats: st };
 }
-// Where profit moves a business's occupancy target t (see PROFIT).
+// Where profit moves a business's occupancy target t (see PROFIT). The margin counts in steps of PROFIT.step, so a business
+// whose books wobble a little from day to day keeps a steady target (and its occupancy settles).
 export function profitTarget(t: number, margin: number) {
- if (margin >= 0) return Math.min(1, t+PROFIT.gain*margin);
- return Math.max(Math.min(t, PROFIT.floor), t+PROFIT.loss*margin);
+ const m = Math.round(margin/PROFIT.step)*PROFIT.step;
+ if (m >= 0) return Math.min(1, t+PROFIT.gain*m);
+ return Math.max(Math.min(t, PROFIT.floor), t+PROFIT.loss*m);
 }

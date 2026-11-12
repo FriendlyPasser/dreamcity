@@ -266,7 +266,8 @@ test('wishes never touch the sim rng: with effects off the old golden fingerprin
  try {
   const c = createDemo(), s = newState(7);
   const f = fingerprint(c, s, 90, () => acceptAll(c, s));
-  assert.deepEqual({ h: f.h, pop: f.pop, money: f.money, rng: f.rng }, { h: 3163113752, pop: 827, money: 31653, rng: -572905870 });
+  // Re-pinned for #103 step 3 (wages): was { h: 3163113752, pop: 827, money: 31653 }, the same as roads.test.ts.
+  assert.deepEqual({ h: f.h, pop: f.pop, money: f.money, rng: f.rng }, { h: 1056618398, pop: 839, money: 31539, rng: -572905870 });
  } finally { WISH.effects = true; FESTIVAL.effects = true; }
 });
 
@@ -297,7 +298,8 @@ test('with effects on, the only difference is the reward: identical until the bu
  const [, mOn] = on.f.series[first].split('|').map(Number), [, mOff] = off.f.series[first].split('|').map(Number);
  assert.equal(mOn-mOff, REWARD.bus.money, 'the first difference is the bus reward, nothing else');
  assert.equal(on.f.series[first].split('|')[2], off.f.series[first].split('|')[2], 'same sim rng on the reward day');
- assert.deepEqual({ h: on.f.h, pop: on.f.pop, money: on.f.money, rng: on.f.rng }, { h: 901259475, pop: 831, money: 31676, rng: -572905870 });
+ // Re-pinned for #103 step 3 (wages): was { h: 901259475, pop: 831, money: 31676 }.
+ assert.deepEqual({ h: on.f.h, pop: on.f.pop, money: on.f.money, rng: on.f.rng }, { h: 2917688851, pop: 839, money: 31558, rng: -572905870 });
 });
 
 test('deterministic: the same save replays to the same wishes in the same order', () => {
