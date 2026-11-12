@@ -46,6 +46,8 @@ import { SOFT_EVENTS, softById } from './events';
 import './style.css';
 import { TOOLS, TOOL_INFO, SPEED_GLYPH, SPEED_LABEL, DENSITIES, INDUSTRIES, GREENS, ZONE_COLOR, LAYERS, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS, BAD_HIGH, zoneFor as zoneForTool, type Tool, type Layer } from './tools';
 import { mountShell } from './shell';
+import { createChallenge, startChallenge, challengeById, expandRule } from './challenges';
+import { wireWelcome, pickedMode, pickedChallenge, paintLocks, paintChallengeNote } from './challengeui';
 import { toggleStop, draftLine, draftPlan, draftText, lineListHtml, routeColors, type Draft, type TransitMode } from './transitui';
 import type { LinePlan } from './transit';
 let resZone:Zone=1,indZone:Zone=3,roadLevel:RoadLevel=1;
@@ -129,6 +131,9 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  for(const m of ev.milestones)celebrate(m);
  for(const g of ev.goals){status(`目标「${g.name}」达成：${g.line}${s.sim.free?'':`（+¥${g.reward.toLocaleString('zh-CN')}）`}`);sound.milestone();party('small');if(g.facade){for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();changed();}}
  if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
+ // A challenge met (#84): said once, with the stamp in the city list.
+ if(ev.challenge){const ch=challengeById(ev.challenge);if(ch){status(`挑战「${ch.name}」完成了，用了 ${s.sim.chMonths} 个月。城市列表里盖上了章。`);sound.milestone();party('small');}}
+ if(ev.monthEnd)paintChallengeNote(city,s.sim);
  // A wish that came true (#82): its reward, said once, with the thank-you letter waiting in the mailbox.
  // Festivals (#82): a notice a week ahead, a word when one starts, and the summary when it ends.
  if(ev.festival){status(festivalSummary(ev.festival));sound.milestone();}else if(ev.days)festNotice(s.sim.day);
@@ -328,7 +333,9 @@ function guideStep(){
  if(t.waitForTime&&!speed)document.querySelector(`[data-speed="${lastSpeed}"]`)?.classList.add('guide-pulse');
 }
 
-function refreshUnlocks(){refreshExpand();$('#go-free').hidden=!!sim.free;
+function refreshUnlocks(){refreshExpand();
+ // Challenge rules (#84): locked tiles say why; a locked pick falls back to one the map allows.
+ {const f=paintLocks(sim,indZone,roadLevel);indZone=f.indZone;roadLevel=f.roadLevel;}paintChallengeNote(city,sim);
  document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const k=b.dataset.service as Facility,open=canUse(sim,k),info=facilityInfo(k);b.disabled=!open;b.classList.toggle('locked',!open);
   // Landmarks (#78): no upkeep, one per city.
   const built=isLandmark(k)&&!!landmarkIn(city,k);b.classList.toggle('built',built);
@@ -839,7 +846,7 @@ function expandText(){const left=expandLeft(city,sim.milestone),all=city.blocks*
  return n>=all?'整张地图都已开放。':`已开放 ${n} / ${all} 块 · 扩张名额 ${left} · 下一块 ${yuan(expandPrice(city))}`;}
 function setExpandView(on:boolean){if(on&&tool!=='select')selectTool('select');expandView=on;$('#expand-bar').hidden=!on;refreshExpand();closeDrawers();paintHover();
  if(on)status(openCount(city)>=city.blocks**2?'整张地图都已开放。':'扩张：点击绿色框里的地块买下它。Esc 或「完成」退出。');}
-function refreshExpand(){const t=expandText();$('#expand-note').textContent=`地图扩张：${t}`;if(expandView)$('#expand-text').textContent=`扩张 · ${t}`;}
+function refreshExpand(){const t=expandRule(sim)||expandText();$('#expand-note').textContent=`地图扩张：${t}`;if(expandView)$('#expand-text').textContent=`扩张 · ${t}`;}
 async function expandClick(c:Point){const k=blockAt(c);if(k<0)return;
  if(!canExpand(city,k)){status(city.open[k]?'这块地已经开放了。':'只能买和已开放区域相邻的地块。');return;}
  const tag=expandTag(k);if(tag.bad&&expandLeft(city,sim.milestone)<=0){status('扩张名额用完了：下一个人口里程碑会发新的名额。');return;}
@@ -938,10 +945,13 @@ function playCity(c:City,s:SimState,id:string|null=newId()){replaceCity(c,s);cit
 function playSave(g:SaveGame,id?:string){const {city:c,linked}=loadCity(g,MAP_SIZE);if(!g.sim.mailBorn)primeMailbox(c,g.sim);playCity(c,g.sim,id);return linked?`为了让城外居民能搬进来，已免费修通 ${linked} 格道路到地图边缘。`:'';}
 // The terrain preset picked in the new-city dialog; a fresh random seed every time (the seed is saved with the city).
 const pickedPreset=()=>(document.querySelector<HTMLInputElement>('input[name="new-preset"]:checked')?.value??'plain') as Preset;
-// The play mode picked in the new-city dialog (#84): 经营 (the usual city) or 自由建造.
-const pickedFree=()=>document.querySelector<HTMLInputElement>('input[name="new-mode"]:checked')?.value==='free';
+// The play mode picked in the new-city dialog (#84): 经营 (the usual city), 自由建造 or 挑战 (challengeui.ts).
 // A free-build city starts as a usual one and takes the same one-way edit a converted city takes (edits.ts), so both are one rule.
-function newCity(guided:boolean,name:string){const c=createNew(MAP_SIZE,{preset:pickedPreset(),seed:(Math.random()*2**31)>>>0}),s=freshSim(c),free=pickedFree();s.tutorial=guided?0:-1;s.cityName=normalizeCityName(name);if(free)applyEdit(c,s,{t:'freeBuild'});playCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status(`「${s.cityName}」：一片新的${PRESET_LABEL[c.land!.preset]}${free?'，自由建造：资金不限，整张地图都开放':''}。先在大道边建一座水电站，再拖出第一条街吧。`);}
+// A challenge is its fixed map (challenges.ts), a fresh sim turned into its start, and no guide.
+function newCity(guided:boolean,name:string){const mode=pickedMode();
+ if(mode==='challenge'){const id=pickedChallenge(),ch=challengeById(id)!,c=createChallenge(id,MAP_SIZE),s=freshSim(c);startChallenge(s,id);s.tutorial=-1;s.cityName=normalizeCityName(name||ch.name);playCity(c,s);selectTool('road');
+  status(`「${s.cityName}」：挑战「${ch.name}」。${ch.goal}月份从今天算起，设置里看进度。`);return;}
+ const c=createNew(MAP_SIZE,{preset:pickedPreset(),seed:(Math.random()*2**31)>>>0}),s=freshSim(c),free=mode==='free';s.tutorial=guided?0:-1;s.cityName=normalizeCityName(name);if(free)applyEdit(c,s,{t:'freeBuild'});playCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status(`「${s.cityName}」：一片新的${PRESET_LABEL[c.land!.preset]}${free?'，自由建造：资金不限，整张地图都开放':''}。先在大道边建一座水电站，再拖出第一条街吧。`);}
 function demoCity(name:string){const c=openDemo(),s=freshSim(c);s.cityName=normalizeCityName(name||DEMO_NAME);playCity(c,s);status(`欢迎来到「${s.cityName}」。铺路、划区，看城市慢慢长大。`);}
 const confirmDlg=$<HTMLDialogElement>('#confirm-dialog');
 let confirmResolve:((choice:string)=>void)|null=null;
@@ -999,6 +1009,8 @@ function renderCities(){
  $('#city-list-box').hidden=!cityList.length;
  $('#city-list').replaceChildren(...cityList.map(m=>{const li=document.createElement('li'),here=m.id===cityId;li.className=here?'slot current':'slot';li.dataset.city=m.id;
   const t=document.createElement('span'),n=document.createElement('b');n.textContent=m.name;t.append(n,cityLine(m,dateLabel));
+  // A stamped challenge (#84): a small red seal with the months it took.
+  if(m.chDone&&m.challenge){const st=document.createElement('span');st.className='stamp';st.textContent=`${challengeById(m.challenge)?.name??'挑战'} · ${m.chMonths??0} 个月`;st.title='挑战完成';t.append(st);}
   const go=document.createElement('button');go.className='btn-text';go.textContent=here?'当前':'继续';go.disabled=here;go.dataset.open=m.id;go.setAttribute('aria-label',here?`当前城市「${m.name}」`:`继续「${m.name}」`);go.onclick=()=>openCity(m);
   const del=document.createElement('button');del.className='btn-text';del.textContent='删除';del.disabled=here;del.setAttribute('aria-label',`删除「${m.name}」`);del.onclick=()=>removeCity(m);
   const alb=document.createElement('button');alb.className='btn-text';alb.textContent='相册';alb.dataset.album=m.id;alb.setAttribute('aria-label',`「${m.name}」的成长相册`);alb.onclick=()=>void openAlbum(m,here);
@@ -1018,6 +1030,7 @@ let leavingWelcome=false;
 async function startNew(make:(name:string)=>void){const n=newName.value;leavingWelcome=true;welcome.close();welcomed();if(!(await switchCity(()=>make(n))))openCities();}
 $('#start-guided').onclick=()=>startNew(n=>newCity(true,n));
 $('#start-demo').onclick=()=>startNew(demoCity);
+wireWelcome();
 newName.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('#start-guided').click();}});
 $('#welcome-close').onclick=()=>welcome.close();
 // With no city yet the dialog stays: Esc is held back at keydown (Chrome lets a cancel event through without user activation),

@@ -443,6 +443,13 @@ dialog p{color:var(--muted)}
 .preset small{color:var(--muted);opacity:.8}
 .preset:has(input:checked){border-color:var(--ink);color:var(--ink)}
 @media (max-width:1000px){.preset small{display:none}}
+/* Challenge maps (#84): the map picker, its line, the settings note, a ruled tile and the stamp in the city list. */
+.challenge-row .preset{padding:4px 7px}
+.challenge-line{margin:2px 0 0;font-size:var(--fs-min);line-height:1.5;color:var(--muted)}
+.challenge-note{color:var(--ink)}
+.tile.ruled{opacity:.55;cursor:not-allowed}
+.tile.ruled span{color:var(--muted)}
+.stamp{display:inline-block;margin-left:8px;padding:0 5px;border:1.5px solid #c8553d;border-radius:4px;color:#c8553d;font-size:var(--fs-min);font-weight:600;transform:rotate(-5deg);white-space:nowrap}
 
 /* Resident wishes (#82): a tab on the milestone box, and a small list above the bottom bar. */
 .wish-btn{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:999px;background:var(--wall-cream);white-space:nowrap;border:1.5px solid var(--outline);box-shadow:0 2px 0 var(--wall-cream-side);font-size:var(--fs-min);color:var(--muted);line-height:1.4}

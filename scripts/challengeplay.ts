@@ -29,12 +29,13 @@ export function grid(x0: number, y0: number, cols: number, rows: number, zones: 
 const isMoney = (msg = '') => msg.startsWith('资金不够');
 
 export const clear = (x: number, y: number, pop = 0): Step => ({ pop, e: { t: 'clear', a: P(x, y), b: P(x, y) } });
-export type Play = { steps: Step[]; plants: Point[]; taxes?: { r: number; c: number; i: number }; lines?: { pop: number; stops: Point[] }[] };
+export type Play = { steps: Step[]; plants: Point[]; taxes?: { r: number; c: number; i: number }; budget?: number; lines?: { pop: number; stops: Point[] }[] };
 export function playChallenge(id: ChallengeId, play: Play, maxMonths = 60, log: string[] = []) {
  const city = createChallenge(id), ch = challengeById(id)!, s = newState(7), k = census(city);
  s.demand = computeDemand(k, s.taxes, s.happiness); s.milestone = levelFor(k.pop); primeMailbox(city, s); s.cityName = ch.name;
  startChallenge(s, id);
  if (play.taxes) applyEdit(city, s, { t: 'taxes', taxes: play.taxes });
+ if (play.budget) applyEdit(city, s, { t: 'budget', budget: play.budget });
  const queue = [...play.steps], plants = [...play.plants], lines = [...(play.lines ?? [])], rows: ChallengeMonth[] = [];
  const act = (e: Edit) => applyEdit(city, s, e);
  const tick = () => {
@@ -69,28 +70,37 @@ export function playChallenge(id: ChallengeId, play: Play, maxMonths = 60, log: 
 // cell, shops and jobs south of it; then the full 6×3 grids north and south once people come. jobs: the job zone south.
 type Z = Zone | 0;
 const CIVIC = (): Step[] => [build('park', 127, 122, 100), build('police', 127, 119, 400), build('fire', 127, 125, 400), build('school', 133, 119, 600), build('clinic', 133, 125, 600)];
-function plainTown(jobs: Zone, o: { north?: Z[][]; south?: Z[][]; level?: RoadLevel } = {}): Step[] {
+function plainTown(jobs: Zone, o: { north?: Z[][]; south?: Z[][]; first?: Z[][]; firstSouth?: Z[][]; level?: RoadLevel } = {}): Step[] {
  const lv = o.level ?? 1, j = jobs;
  return [
   build('utility', 96, 125),
-  ...grid(99, 109, 4, 2, [[1, 1, 1, 1], [1, 1, 1, 0]], { level: lv }), ...grid(99, 128, 4, 1, [[2, 2, j, j]], { level: lv }),
+  ...grid(99, 109, 4, 2, o.first ?? [[1, 1, 1, 1], [1, 1, 1, 0]], { level: lv }), ...grid(99, 128, 4, 1, o.firstSouth ?? [[2, 2, j, j]], { level: lv }),
   ...grid(99, 100, 6, 3, o.north ?? [[1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1], [1, 1, 1, 0, 1, 1]], { level: lv, pop: 200 }),
   ...grid(99, 128, 6, 3, o.south ?? [[2, 2, j, j, 2, 2], [j, j, j, j, j, j], [8, 8, j, j, 8, 8]], { level: lv, pop: 300 }),
   ...CIVIC(),
  ];
 }
-const BUS_STOPS: Point[][] = [118, 145].map(x => [110, 119, 129, 138, 147].map(y => P(x, y)));
+const BUS_STOPS: Point[][] = [118, 145].map(x => [110, 119, 129].map(y => P(x, y)));
 // Each zone step followed (same tick) by clearing the given tiles, so nothing grows where a stop will stand.
 const withClear = (steps: Step[], tiles: Point[]) => steps.flatMap(st => st.e.t === 'zone' ? [st, ...tiles.map(p => clear(p.x, p.y, st.pop))] : [st]);
+// Coast cells, columns from (from) on: two rows alternating mixed-use homes (shops downstairs) with shops and tech parks;
+// columns 4 and 12 are civic, column 8 keeps room for plants.
+const coastCells = (from: number, cols: number): Z[][] => [0, 1].map(r => Array.from({ length: cols }, (_, k) => { const i = from+k; return i === 4 || i === 8 || i === 12 ? 0 : (r ? [2, 6, 7, 6] : [6, 2, 6, 7])[((i%4)+4)%4] as Z; }));
 const PLANT_SPOTS: Point[] = [P(96, 129), P(156, 125), P(156, 129), P(160, 125)];
 export const PLAYS: Record<ChallengeId, Play> = {
  nosmoke: { plants: PLANT_SPOTS, steps: plainTown(7) },
  shoestring: { plants: PLANT_SPOTS, steps: [build('utility', 96, 125), build('park', 127, 122, 30), ...grid(99, 109, 3, 2, [[1, 1, 1], [1, 1, 1]], { level: 2 }), ...grid(99, 128, 3, 1, [[2, 2, 3]], { level: 2 })] },
- // Two north–south lines (x 118 and x 145), five stops each from the homes down to the jobs. Their tiles are kept clear of zones.
- buses: { plants: PLANT_SPOTS, steps: withClear(plainTown(3), BUS_STOPS.flat()), lines: BUS_STOPS.map(stops => ({ pop: 150, stops })) },
+ // Two north–south lines (x 118 and x 145) from the homes down to the jobs, three stops each, on tiles kept clear of zones.
+ buses: { plants: PLANT_SPOTS, lines: BUS_STOPS.map(stops => ({ pop: 400, stops })), steps: withClear(plainTown(3), BUS_STOPS.flat()) },
  // The plain town fits inside the island; then a strip north and south of it and a column east, up to the ring.
  island: { plants: PLANT_SPOTS, steps: [...plainTown(3, { north: [[1, 1, 1, 1, 1, 1], [5, 5, 5, 5, 5, 5], [5, 5, 5, 0, 5, 5]] }),
   ...grid(99, 91, 6, 1, [[1, 1, 1, 1, 1, 1]], { pop: 900 }), ...grid(99, 155, 6, 1, [[2, 3, 3, 3, 3, 2]], { pop: 900 }),
   ...grid(153, 100, 1, 6, [[1], [1], [1], [2], [3], [3]], { pop: 1200 })] },
- coast: { plants: [], steps: [] },
+ // The coast strip: streets on rows 128 (the avenue), 137 and 146, a cross street every 9 tiles; homes and jobs alternate cell
+ // by cell so no one goes far to work. Two civic cells. Built from the avenue outwards: east first, then west.
+ coast: { plants: [P(168, 129), P(174, 129), P(168, 134), P(174, 134)], steps: [
+  build('utility', 96, 129), ...grid(95, 128, 4, 2, coastCells(0, 4)),
+  ...grid(95, 128, 17, 2, coastCells(0, 17), { pop: 250 }), ...grid(5, 128, 10, 2, coastCells(-10, 10), { pop: 700 }),
+  build('park', 132, 133, 100), build('police', 132, 129, 300), build('fire', 138, 129, 300), build('school', 138, 133, 500), build('clinic', 204, 129, 500), build('school', 210, 129, 900), build('clinic', 204, 133, 900),
+ ] },
 };

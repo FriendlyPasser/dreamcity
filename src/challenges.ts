@@ -31,6 +31,8 @@ const people = (s: SimState, n: number) => `${s.pop.toLocaleString('zh-CN')} / $
 const minutes = (s: SimState) => s.employed > 0 && s.commute > 0 ? `通勤 ${s.commute.toFixed(1)} 分` : '通勤 —';
 // Months in a row, counted back from the newest, whose income covered upkeep.
 export const balancedRun = (s: Pick<SimState, 'history'>) => { let k = 0; for (let i = s.history.length-1; i >= 0 && s.history[i].income >= s.history[i].upkeep; i--) k++; return k; };
+// Lines with at least three standing stops (公交之城).
+const longLines = (c: City, s: SimState) => s.lines.filter(l => l.stops.filter(id => c.buildings.get(id)?.kind === 'stop').length >= 3).length;
 const blocksIn = (city: City, b0: number, b1: number, c0 = b0, c1 = b1) => { const out: number[] = []; for (let by = b0; by <= b1; by++) for (let bx = c0; bx <= c1; bx++) out.push(by*city.blocks+bx); return out; };
 
 // 河心岛: the middle 4×4 blocks are open; a river rings the island in the middle, crossed by the avenue in the east. It narrows
@@ -88,11 +90,11 @@ export const CHALLENGES: Challenge[] = [
   ready: (_c, s) => s.pop >= 1500 && s.employed > 0 && s.commute > 0 && s.commute <= 12, progress: (_c, s) => `${people(s, 1500)} · ${minutes(s)}`,
  },
  {
-  id: 'buses', name: '公交之城', line: '路只能修小路和街道，没有大道。车多了就要靠公交。',
-  goal: '做到 1,000 人，开通 2 条公交线，每天乘客不少于居民的 15%。', rules: ['不能修大道'],
+  id: 'buses', name: '公交之城', line: '路只能修小路和街道，没有大道。早点把公交线开起来。',
+  goal: '做到 1,000 人，开通 2 条公交线，每条至少 3 站。', rules: ['不能修大道'],
   land: { preset: 'bay', seed: 2408 }, money: 20000, limits: { roads: [1, 2] },
-  ready: (_c, s) => s.pop >= 1000 && s.lines.length >= 2 && s.riders >= s.pop*.15,
-  progress: (_c, s) => `${people(s, 1000)} · 线路 ${s.lines.length} / 2 · 乘客 ${s.pop ? Math.round(s.riders/s.pop*100) : 0}%`,
+  ready: (c, s) => s.pop >= 1000 && longLines(c, s) >= 2,
+  progress: (c, s) => `${people(s, 1000)} · 线路 ${Math.min(2, longLines(c, s))} / 2`,
  },
 ];
 export const challengeById = (id: string) => CHALLENGES.find(c => c.id === id);
