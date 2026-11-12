@@ -98,7 +98,7 @@ test('allocation is deterministic regardless of building insertion order', () =>
 });
 
 test('mood: jobless share costs in proportion, employed workers only pay for long commutes', () => {
- const base = { workers: 100, internal: 0, commuting: 100, minutes: 10, gap: null, jobless: 0, bus: 0 } as const;
+ const base = { workers: 100, internal: 0, commuting: 100, minutes: 10, gap: null, jobless: 0, bus: 0, by: [] as number[] };
  assert.equal(homePenalty(base, true), 0);
  assert.equal(homePenalty({ ...base, commuting: 0, minutes: Infinity, gap: 'noJob', jobless: 100 }, true), commutePenalty(Infinity, true));
  const quarter = homePenalty({ ...base, commuting: 75, gap: 'noJob', jobless: 25 }, true);

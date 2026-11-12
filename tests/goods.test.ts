@@ -40,7 +40,7 @@ test('a second commodity runs through the same balancing with its own zones and 
  // Made up for the test: raw material grown in workshops, processed on farms. Only the
  // parameters differ from food, so the stages move to other buildings and the prices follow.
  const toy: Commodity = { ...FOOD_CHAIN, id: 'toy', perPerson: 2, raw: { zone: 3, perTile: 5 }, proc: { zone: 8, perJob: 1 }, retailPerJob: 40,
-  price: { goodIn: 1, rawIn: .5, goodOut: .25, rawOut: .125 } };
+  price: { goodIn: 1, rawIn: .5, goodOut: .25, rawOut: .125, shelf: 1, gate: .8, farm: .3 } };
  const c = street(), f = run(toy, c), s = f.stats;
  assert.equal(s.need, 128*2, 'four homes of 32 want two each');
  assert.equal(s.raw, 4*5, 'the 2×2 workshop grows the raw material');
