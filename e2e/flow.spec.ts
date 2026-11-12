@@ -230,14 +230,14 @@ test('路面电车（#108）：小路铺不了轨道，街道上拖动铺轨、�
   await page.keyboard.press('Space');
   await expect.poll(() => game.speed()).toBe('0');
   await game.dc(d => { d.act({ t: 'milestone', level: 3 }); d.act({ t: 'road', a: { x: 106, y: 126 }, b: { x: 106, y: 108 }, level: 1 });
-    d.act({ t: 'road', a: { x: 112, y: 126 }, b: { x: 112, y: 116 }, level: 2 }); });
+    d.act({ t: 'road', a: { x: 100, y: 126 }, b: { x: 100, y: 116 }, level: 2 }); });
   await game.settled();
   await game.tool('transit');
   await expect(page.locator('[data-transit]')).toHaveCount(5);
   await page.click('[data-transit="track"]');
   await expect(page.locator('#tool-hint')).toContainText('小路太窄');
   let tag = '';
-  await game.drag([112, 124], [112, 118], async () => { tag = await page.locator('#cost-tag').innerText(); });
+  await game.drag([100, 124], [100, 118], async () => { tag = await page.locator('#cost-tag').innerText(); });
   expect(tag, 'a 小路 is refused, and the tag says why').toContain('小路太窄');
   await game.settled();
   await expect(page.locator('#toast')).toContainText('小路太窄');
