@@ -262,7 +262,7 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .greens{grid-template-columns:repeat(4,1fr)}
 .roadlevels{grid-template-columns:repeat(3,1fr)}
 .transit-box[hidden]{display:none}
-.transitmodes{grid-template-columns:repeat(2,1fr)}
+.transitmodes{grid-template-columns:repeat(3,1fr)}
 .line-draft{display:flex;align-items:center;gap:var(--sp-2);margin-top:6px;font-size:var(--fs-min);color:var(--muted)}
 .line-draft[hidden]{display:none}.line-draft span{flex:1}.line-draft .btn-text{margin:0;flex:none}
 .line-draft #line-save{color:var(--ink);font-weight:600}

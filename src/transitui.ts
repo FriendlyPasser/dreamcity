@@ -1,7 +1,7 @@
 // The 公交 tool's pure helpers (#57): the line being drawn, the line list, and per-tile route colours for the layer. No DOM.
 import type { City } from './core';
-import { planLine, lineVehicles, LINE_COLORS, MAX_LINE_STOPS, MAX_VEHICLES, type BusLine, type LinePlan, type TransitPlan } from './transit';
-export type TransitMode = 'stop' | 'line';
+import { planLine, lineVehicles, LANE_COST, type LanePlan, LINE_COLORS, MAX_LINE_STOPS, MAX_VEHICLES, type BusLine, type LinePlan, type TransitPlan } from './transit';
+export type TransitMode = 'stop' | 'line' | 'lane';
 // A line being drawn or edited: id 0 for a new line.
 export type Draft = { id: number; stops: number[] };
 // Clicking a stop adds it to the end of the draft; clicking one already in it takes it out.
@@ -38,4 +38,11 @@ export function routeColors(plan: TransitPlan, N: number) {
  const c = new Int32Array(N).fill(-1);
  for (const l of plan.lines) if (l.ok) for (const i of l.path) if (c[i] < 0) c[i] = l.color;
  return c;
+}
+// The cost tag under the pointer while dragging a bus lane (#108).
+export function laneCostTag(p: LanePlan, money: number) {
+ if (!p.tiles.length) return { text: '公交专用道只能开在大道上', bad: true };
+ if (p.off) return { text: `撤掉 ${p.tiles.length} 格专用道`, bad: false };
+ const cost = p.add.length*LANE_COST;
+ return { text: `专用道 ${p.add.length} 格 · ¥${cost}${p.skipped ? ` · 跳过 ${p.skipped} 格非大道` : ''}`, bad: cost > money };
 }
