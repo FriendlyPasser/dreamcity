@@ -131,8 +131,6 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  for(const m of ev.milestones)celebrate(m);
  for(const g of ev.goals){status(`目标「${g.name}」达成：${g.line}${s.sim.free?'':`（+¥${g.reward.toLocaleString('zh-CN')}）`}`);sound.milestone();party('small');if(g.facade){for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();changed();}}
  if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
- // A challenge met (#84): said once, with the stamp in the city list.
- if(ev.challenge){const ch=challengeById(ev.challenge);if(ch){status(`挑战「${ch.name}」完成了，用了 ${s.sim.chMonths} 个月。城市列表里盖上了章。`);sound.milestone();party('small');}}
  if(ev.monthEnd)paintChallengeNote(city,s.sim);
  // A wish that came true (#82): its reward, said once, with the thank-you letter waiting in the mailbox.
  // Festivals (#82): a notice a week ahead, a word when one starts, and the summary when it ends.
@@ -140,6 +138,8 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  for(const w of ev.wishes){status(`心愿实现了：${describeWish(city,s.sim,w).title}。酬谢 ${rewardText(w.kind,s.sim.free)}${s.sim.free?'':'，信箱里有一封谢信'}。`);sound.coin();}
  // A month end in any snapshot of this city makes an auto-save due, even when the snapshot itself is stale (see saving.ts).
  if(ev.monthEnd)saves.autoSave();
+ // A challenge met (#84): said once and last (a letter or festival line in the same days would hide it), with the stamp in the city list.
+ if(ev.challenge){const ch=challengeById(ev.challenge);if(ch){status(`挑战「${ch.name}」完成了，用了 ${s.sim.chMonths} 个月。城市列表里盖上了章。`);sound.milestone();party('small');}}
  if(use==='stale'||!list)return;
  workerStepMs=s.stepMs;
  const now=performance.now();

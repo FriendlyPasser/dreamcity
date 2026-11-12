@@ -31,7 +31,7 @@ test('挑战：欢迎框选「挑战」后换成地图选择，整个对话框�
   expect(inside(box, vp), `dialog inside ${vp.width}×${vp.height}`).toBe(true);
   // One screen: nothing to scroll inside the dialog either.
   expect(await page.$eval('#welcome', d => d.scrollHeight <= d.clientHeight+1)).toBe(true);
-  await expectClickable(page, ['input[name="new-mode"] + *, label.preset:has(input[name="new-mode"])', 'label.preset:has(input[name="new-challenge"])', '#start-guided', '#start-demo', '#new-name']);
+  await expectClickable(page, ['label.preset:has(input[name="new-mode"])', 'label.preset:has(input[name="new-challenge"])', '#start-guided', '#start-demo', '#new-name']);
   await page.screenshot({ path: test.info().outputPath(`welcome-challenge-${vp.width}x${vp.height}.png`) });
   // Back to 经营: the terrain row returns.
   await pick(page, 'build');
@@ -108,12 +108,14 @@ test('挑战：小本经营真的做到后，月底盖章，城市列表显示�
   const refused = await page.evaluate(es => es.map(e => (window as any).dreamcity.act(e)).filter((r: any) => !r.ok && !/已经是/.test(r.msg ?? '')).map((r: any) => r.msg), plan);
   expect(refused).toEqual([]);
   await game.settled();
+  // Every status line, kept: at 三倍速 a letter or a festival notice can take the toast a moment after the stamp.
+  await page.evaluate(() => { const w = window as any; w.__toasts = []; new MutationObserver(recs => { for (const r of recs) r.addedNodes.forEach(n => w.__toasts.push(n.textContent)); }).observe(document.querySelector('#toast')!, { childList: true, characterData: true, subtree: true }); });
   await page.click('[data-speed="3"]');
   await page.waitForFunction(() => (window as any).dreamcity.sim.chDone === 1, null, { timeout: 180_000 });
-  await expect(page.locator('#toast')).toContainText('挑战「小本经营」完成了');
   await page.click('[data-speed="3"]');
   const months = await game.dc(d => d.sim.chMonths);
   expect(months).toBeGreaterThanOrEqual(3); expect(months).toBeLessThanOrEqual(12);
+  await expect.poll(() => page.evaluate(() => [...new Set((window as any).__toasts.filter((t: string) => t.includes('挑战「小本经营」完成了')))])).toEqual([`挑战「小本经营」完成了，用了 ${months} 个月。城市列表里盖上了章。`]);
   await game.openSettings();
   await expect(page.locator('#challenge-note')).toContainText(`完成了：用了 ${months} 个月`);
   await page.click('#cities');
