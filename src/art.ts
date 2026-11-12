@@ -88,6 +88,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  if(b.kind==='decor')return drawDecor(g,b.variant,season);
  if(isLandmark(b.kind))return drawLandmark(g,b.kind,season);
  if(isLarge(b.kind))return drawLarge(g,b.kind,season,c,rand);
+ if(b.kind==='depot'||b.kind==='dock')return drawFreight(g,b.kind,season,rand);
  if(b.kind==='park')return drawPark(g,b.w,b.d,season);
  if(b.kind==='farm')return drawFarm(g,b.w,b.d,b.color,b.variant,season,rand);
  if(b.kind==='forest')return drawForest(g,b.w,b.d,b.color,b.variant,season,rand);
@@ -388,6 +389,39 @@ function drawLarge(g:Graphics,kind:LargeKind,season:Season,c:number,rand:()=>num
  }
  return g;
 }
+// Freight (#103 step 4). A depot: a long warehouse with three roller doors across the back, stacked containers and a parked
+// truck on the yard in front. A dock: a timber quay with bollards, a gantry crane over a row of containers and a small office.
+const BOXES=[0xdf8a86,0x8496c4,0x76b094,0xeabf6c,0xcdbbf2];
+function container(g:Graphics,x:number,y:number,z:number,along:boolean,col:number){block(g,x,y,along?.78:.32,along?.32:.78,z,9,col,1.1);}
+function drawFreight(g:Graphics,kind:'depot'|'dock',season:Season,rand:()=>number){
+ const winter=season==='winter',roofTop=(x:number,y:number,w:number,d:number,z:number)=>{if(winter)polygon(g,[iso(x,y,z),iso(x+w,y,z),iso(x+w,y+d,z),iso(x,y+d,z)],SNOW,1);};
+ if(kind==='depot'){
+  lot3(g);
+  for(let k=0;k<5;k++){const a=iso(.25+k*.55,1.7),e=iso(.25+k*.55,2.85);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0xfdfaf2,width:1.1});}
+  const h=2*FLOOR,c=0xb9c6d6;block(g,.12,.12,2.76,1.3,0,h,c);roofTop(.12,.12,2.76,1.3,h);
+  for(let k=0;k<3;k++){const q=wallQuad('L',.12,1.42,.25+k*.9,.85+k*.9,0,26);polygon(g,q,0xd3d5e2,1.3);for(let z=4;z<26;z+=4.5){const a=iso(.12+.25+k*.9,1.42,z),e=iso(.12+.85+k*.9,1.42,z);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:.6,alpha:.5});}}
+  {const q=wallQuad('R',2.88,.12,.3,1.0,h-12,h-5);polygon(g,q,0xffe7a3,1.1);light(q);}
+  for(let k=0;k<3;k++)container(g,2.3,1.65+k*.0,k*9,false,BOXES[(k+Math.floor(rand()*5))%5]);
+  container(g,1.35,2.45,0,true,BOXES[Math.floor(rand()*5)]);
+  // A parked truck: cab and box.
+  block(g,.35,2.1,.7,.36,0,14,0xfdfaf2,1.2);block(g,1.05,2.12,.26,.32,0,10,0x8496c4,1.2);
+  return g;
+ }
+ // Dock: timber planks, bollards on the water side, the crane and its containers.
+ polygon(g,[iso(.06,.06),iso(2.94,.06),iso(2.94,2.94),iso(.06,2.94)],0xc9a57c,1.6);
+ for(let k=1;k<10;k++){const a=iso(.06,.06+k*.29),e=iso(2.94,.06+k*.29);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0x8c6a4a,width:.7,alpha:.6});}
+ for(const [bx,by] of [[.3,.3],[1.5,.3],[2.7,.3],[.3,2.7],[2.7,2.7]] as const){const p=iso(bx,by);g.roundRect(p.x-2,p.y-5,4,5,1.5).fill(DARK).stroke({color:INK,width:1});}
+ for(let k=0;k<4;k++)container(g,.35+k*.55,1.95,0,false,BOXES[(k+Math.floor(rand()*5))%5]);
+ container(g,.35,1.95,9,false,BOXES[2]);container(g,1.45,1.95,9,false,BOXES[0]);
+ // The office, and a gantry crane over the quay.
+ block(g,2.35,2.05,.5,.75,0,FLOOR,0xfdfaf2);roofTop(2.35,2.05,.5,.75,FLOOR);
+ {const q=wallQuad('L',2.35,2.8,.1,.4,8,15);polygon(g,q,0xffe7a3,1);light(q);}
+ const legs:[number,number][]=[[.35,.75],[2.05,.75],[.35,1.6],[2.05,1.6]],top=62,col=0xe8a15a;
+ for(const [x,y] of legs){const a=iso(x,y),e=iso(x,y,top);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:4.2,cap:'round'}).moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:col,width:2.6,cap:'round'});}
+ block(g,.25,.65,1.95,1.05,top,6,col,1.3);
+ {const a=iso(1.2,1.2,top),e=iso(1.2,1.2,top-26);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:1});container(g,.85,1.04,top-35,true,BOXES[1]);}
+ return g;
+}
 // City park (#78): a lawn with a pond and a pavilion, winding paths, benches and six trees; seasonal like the small park.
 function drawCityPark(g:Graphics,season:Season){
  const winter=season==='winter',m=.06;
@@ -645,7 +679,7 @@ function drawLandmark(g:Graphics,kind:'lighthouse'|'gallery'|'tvtower',season:Se
 type Tex={texture:Texture;x:number;y:number};
 // Season only changes trees and parks, so other buildings share one texture all year.
 // A shop's kind stands in for its colour (the kind sets the wall colour), so kinds add looks without multiplying keys by colours.
-export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);return [b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'?season:'',facade&&b.floors>=3?'F':''].join('/');};
+export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);return [b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='depot'||b.kind==='dock'?season:'',facade&&b.floors>=3?'F':''].join('/');};
 // Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.
 export class ArtCache {
  private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null;signs:Point[]}>();

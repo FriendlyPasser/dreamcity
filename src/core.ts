@@ -6,7 +6,7 @@ export const uniso = (x: number, y: number): Point => ({ x: x/64+y/32, y: y/32-x
 export const palette = ['#f5b3c1','#a3dabd','#b2c4f4','#f7d68a','#cdbbf2'];
 export type ServiceKind = 'utility' | 'police' | 'fire' | 'school' | 'clinic' | 'park';
 export type Kind = 'home' | 'shop' | 'tower' | 'tree' | 'decor' | 'factory' | 'cottage' | 'highrise' | 'mixed' | 'lab' | 'farm' | 'forest' | 'stop' | ServiceKind | 'lighthouse' | 'gallery' | 'tvtower'
- | 'highschool' | 'hospital' | 'policehq' | 'firehq' | 'citypark' | 'powerplant';
+ | 'highschool' | 'hospital' | 'policehq' | 'firehq' | 'citypark' | 'powerplant' | 'depot' | 'dock';
 export const SERVICE_KINDS: ServiceKind[] = ['utility','police','fire','school','clinic','park'];
 export const isService = (k: Kind): k is ServiceKind => (SERVICE_KINDS as string[]).includes(k);
 // occ: share of capacity in use (residents or workers), 0..1; missing means full.
@@ -22,7 +22,9 @@ export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}>
  lighthouse:{w:3,d:3,floors:6,label:'河港灯塔'}, gallery:{w:3,d:3,floors:2,label:'梦城美术馆'}, tvtower:{w:3,d:3,floors:12,label:'电视塔'},
  // Large facilities (#78, large.ts): 3×3, the big brother of one service each.
  highschool:{w:3,d:3,floors:3,label:'中学'}, hospital:{w:3,d:3,floors:5,label:'综合医院'}, policehq:{w:3,d:3,floors:3,label:'公安分局'},
- firehq:{w:3,d:3,floors:3,label:'消防总站'}, citypark:{w:3,d:3,floors:0,label:'城市公园'}, powerplant:{w:3,d:3,floors:2,label:'大型水电站'}
+ firehq:{w:3,d:3,floors:3,label:'消防总站'}, citypark:{w:3,d:3,floors:0,label:'城市公园'}, powerplant:{w:3,d:3,floors:2,label:'大型水电站'},
+ // Freight (#103 step 4, freight.ts): 3×3. A freight depot on an avenue, a dock on the water's edge.
+ depot:{w:3,d:3,floors:2,label:'货运站'}, dock:{w:3,d:3,floors:1,label:'码头'}
 };
 // Zones: 0 none, 1 residential (medium density), 2 commercial, 3 industrial, 4 low-density residential,
 // 5 high-density residential, 6 mixed-use (shops on the ground floor, homes above; medium density),
@@ -30,7 +32,7 @@ export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}>
 // jobs and grow on industrial demand.
 export type Zone = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 export const ZONE_NAME = ['', '中密度住宅区', '商业区', '工业区', '低密度住宅区', '高密度住宅区', '商住一体区', '科技园区', '农业区', '林业区'] as const;
-export const ZONE_OF: Record<Kind, Zone> = { home:1, tower:1, shop:2, factory:3, cottage:4, highrise:5, mixed:6, lab:7, farm:8, forest:9, tree:0, decor:0, stop:0, utility:0, police:0, fire:0, school:0, clinic:0, park:0, lighthouse:0, gallery:0, tvtower:0, highschool:0, hospital:0, policehq:0, firehq:0, citypark:0, powerplant:0 };
+export const ZONE_OF: Record<Kind, Zone> = { home:1, tower:1, shop:2, factory:3, cottage:4, highrise:5, mixed:6, lab:7, farm:8, forest:9, tree:0, decor:0, stop:0, utility:0, police:0, fire:0, school:0, clinic:0, park:0, lighthouse:0, gallery:0, tvtower:0, highschool:0, hospital:0, policehq:0, firehq:0, citypark:0, powerplant:0, depot:0, dock:0 };
 // Zones whose buildings house residents, and zones whose buildings offer jobs (mixed-use does both).
 export const housesPeople = (z: Zone) => z===1 || z===4 || z===5 || z===6;
 export const isIndustry = (z: Zone) => z===3 || z===7 || z===8 || z===9;
@@ -173,6 +175,9 @@ export function createDemo(dense=false,size=MAP_SIZE) {
  // A two-lane road out of town (#53): east from the annex for the demo, along the top street for the stress city.
  const out=dense?[4,5]:[67+o,68+o];
  for(const y of out)for(let x=dense?0:91+o;x<size;x++)if(dense?x<lo||x>=hi:true)city.roads[y*n+x]=1;
+ // The stress city's 140 000 people trade far more than one road out carries (#103 step 4: freight caps per lane), so every
+ // street of its grid runs on to the map edge on all four sides.
+ if(dense)for(let v=lo;v<hi;v++)if(roadLine(v))for(let u=0;u<size;u++)if(u<lo||u>=hi){city.roads[v*n+u]=1;city.roads[u*n+v]=1;}
  // Farmland along the way out (#53): the start of the food chain, partly planted, partly zoned to grow.
  if(!dense){const r=seeded(44);for(let y=64+o;y<72+o;y++)for(let x=93+o;x<107+o;x++)if(y<67+o||y>68+o)city.zones[y*n+x]=8;
   for(const y of [64+o,69+o])for(let x=93+o;x<107+o;x+=2)if(r()<.6)city.place('farm',x,y+(y===64+o?1:0),Math.floor(r()*5),Math.floor(r()*3));}

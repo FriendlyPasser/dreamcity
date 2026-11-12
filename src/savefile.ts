@@ -40,6 +40,9 @@
 //     and wages so far, and the days counted), ledger.taxR / wages, and want on each chain's flows. Tax moves from heads and
 //     jobs to income and value added. An older city gets an empty book (its first month is settled from the days counted after
 //     loading, scaled to 30), want = need (nobody was short of money), and zeroed totals filled on its first day.
+// 20  Freight (#103 step 4): 3×3 'depot' (货运站) and 'dock' (码头) buildings, sim.freight (the day's freight cap, goods in and
+//     out, what the cap kept out, trucks) and heldIn / heldOut on each chain's flows. A version-19 city had no cap: nothing
+//     was held (0), and its freight totals are zero until its first day fills them.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
@@ -57,7 +60,8 @@ import { checkAlbum, type AlbumPhoto } from './album';
 import { FLOW_KEYS, noChain } from './goods';
 import { NEED_RAMP } from './chains';
 import { noEcon } from './wages';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 19;
+import { isFreight, noFreight } from './freight';
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 20;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -138,6 +142,12 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
    ledger: isObj(sim.ledger) ? { taxR: 0, wages: 0, ...sim.ledger } : sim.ledger,
   } };
  },
+ // Freight (#103 step 4). Nothing was held at a city gate before the cap; the day's freight totals start at zero.
+ 19: raw => {
+  const sim = raw.sim; if (!isObj(sim)) return { ...raw, version: 20 };
+  const held = (f: unknown) => isObj(f) ? { heldIn: 0, heldOut: 0, ...f } : f;
+  return { ...raw, version: 20, sim: { freight: noFreight(), ...sim, food: held(sim.food), daily: held(sim.daily), appl: held(sim.appl) } };
+ },
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -197,6 +207,7 @@ function checkCity(raw: unknown): CityData {
   if (!int(o.color, 0, 255) || !int(o.variant, 0, 255)) corrupt(`${at} 的外观数据无效`);
   if (isLandmark(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的地标占地无效`);
   if (isLarge(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的大型设施占地无效`);
+  if (isFreight(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的货运设施占地无效`);
   if (o.kind === 'decor' && (!int(o.variant, 0, DECORS.length-1) || o.w !== 1 || o.d !== 1)) corrupt(`${at} 的装饰类型无效`);
   if (o.occ !== undefined && !(fin(o.occ) && (o.occ as number) >= 0 && (o.occ as number) <= 1)) corrupt(`${at} 的入住率无效`);
   const x = o.x as number, y = o.y as number, w = o.w as number, d = o.d as number;
@@ -230,6 +241,8 @@ function checkSim(raw: unknown): SimState {
  for (const k of ['tax', 'roads', 'services', 'trees', 'imports', 'exports', 'fares', 'transit', 'taxR', 'wages'] as const) if (!fin(s.ledger[k])) bad(`ledger.${k}`);
  if (raw.econ !== undefined && !isObj(raw.econ)) bad('econ');
  for (const [k, v] of Object.entries(s.econ)) if (!fin(v) || (k !== 'profit' && v < 0)) bad(`econ.${k}`);
+ if (raw.freight !== undefined && !isObj(raw.freight)) bad('freight');
+ for (const [k, v] of Object.entries(s.freight)) if (!fin(v) || v < 0) bad(`freight.${k}`);
  if (raw.book !== undefined && !isObj(raw.book)) bad('book');
  for (const k of ['r', 'b', 'w'] as const) if (!fin(s.book[k]) || s.book[k] < 0) bad(`book.${k}`);
  if (!int(s.book.days, 0, 1e9)) bad('book.days');

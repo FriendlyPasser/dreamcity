@@ -14,8 +14,10 @@ import { queueLetter, readLetter, isLetterTrigger, type LetterTrigger } from './
 import { DECORS } from './decor';
 import { isLandmark, LANDMARKS, landmarkIn, type LandmarkKind } from './landmarks';
 import { isLarge, LARGE, type LargeKind } from './large';
-// What the 公共 tool builds: a public service (2×2) or a landmark (#78, 3×3). Its footprint is specs[kind].
-export type Facility = ServiceKind | LandmarkKind | LargeKind;
+import { isFreight, FREIGHT_SITES, hasWater, sideTouches, type FreightKind } from './freight';
+// What the 公共 tool builds: a public service (2×2), a landmark or a large facility (#78, 3×3), or a freight depot or dock (#103
+// step 4, 3×3). Its footprint is specs[kind].
+export type Facility = ServiceKind | LandmarkKind | LargeKind | FreightKind;
 import { acceptWish, declineWish, MAX_WISHES, wishKey, type Wish } from './wishes';
 export type Edit =
  | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
@@ -175,14 +177,25 @@ export function landReason(city: City, p: Point, w = 1, d = 1) {
 }
 export const NOT_OPEN = '这块地还没开放：在「扩张」里买下它。';
 // A facility's spot: its whole footprint free, a road on one of its sides (corners do not count). For a landmark, also
-// none of its kind standing yet (one per city): taken is the one already built.
+// none of its kind standing yet (one per city): taken is the one already built. Freight (#103 step 4): a depot needs a 大道
+// along one side (avenue), a dock water along one side (shore) on a map that has water at all (wet).
 export function serviceSpot(city: City, sim: SimState, kind: Facility, p: Point) {
- const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d); let road = false;
- for (let y = p.y-1; y <= p.y+d; y++) for (let x = p.x-1; x <= p.x+w; x++) { const edge = (x===p.x-1||x===p.x+w)!==(y===p.y-1||y===p.y+d); if (edge && city.road(x, y)) road = true; }
+ const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d), road = sideTouches(city, p.x, p.y, w, d, (x, y) => city.road(x, y));
  const taken = isLandmark(kind) ? landmarkIn(city, kind) : undefined;
- const cost = facilityInfo(kind).cost; return { free, road, cost, taken, w, d, ok: free && road && !taken && cost<=sim.money && canUse(sim, kind) };
+ const need = isFreight(kind) ? FREIGHT_SITES[kind].need : null, wet = need !== 'water' || hasWater(city);
+ const avenue = need !== 'avenue' || sideTouches(city, p.x, p.y, w, d, (x, y) => city.level(x, y) === 3);
+ const shore = need !== 'water' || sideTouches(city, p.x, p.y, w, d, (x, y) => city.water(x, y) && !city.road(x, y));
+ const cost = facilityInfo(kind).cost; return { free, road, avenue, shore, wet, cost, taken, w, d, ok: free && road && avenue && shore && wet && !taken && cost<=sim.money && canUse(sim, kind) };
 }
-export const facilityInfo = (k: Facility): { label: string; cost: number; upkeep: number; desc: string } => isLandmark(k) ? { ...LANDMARKS[k], upkeep: 0 } : isLarge(k) ? LARGE[k] : SERVICES[k];
+export const facilityInfo = (k: Facility): { label: string; cost: number; upkeep: number; desc: string } => isLandmark(k) ? { ...LANDMARKS[k], upkeep: 0 } : isLarge(k) ? LARGE[k] : isFreight(k) ? FREIGHT_SITES[k] : SERVICES[k];
+// Why a freight site cannot stand here (#103 step 4), '' when it can. Shared by the edit and the cost tag.
+export function freightReason(s: Pick<ReturnType<typeof serviceSpot>, 'avenue' | 'shore' | 'wet' | 'road'>, kind: FreightKind, short = false) {
+ if (!s.wet) return short ? '这张地图没有水面' : '这张地图没有河，也没有海，建不了码头。';
+ if (!s.shore) return short ? '要挨着水边' : '码头要挨着水边，船才靠得了岸。往河边或海边挪一挪。';
+ if (!s.avenue) return short ? '要挨着大道' : '货运站要挨着大道：货车大，要走四车道。先把门前的路改成大道。';
+ if (!s.road) return short ? '需要临街' : `${FREIGHT_SITES[kind].label}也要临街，货才运得进城。`;
+ return '';
+}
 const fail = (msg: string): EditResult => ({ ok: false, msg, sound: 'error' });
 // The worker runs this too, so free build is enforced there: a free city's money is put back after every edit (nothing it
 // builds can run it out, and undo refunds nothing), and canUse lets it build every facility.
@@ -236,19 +249,22 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    sim.money -= TREE_COST; return { ok: true, sound: 'plant', msg: '种下一棵银杏，周边地价会慢慢上升。' };
   }
   case 'service': {
-   if (!Object.hasOwn(specs, e.kind) || !(isLandmark(e.kind) || isLarge(e.kind) || Object.hasOwn(SERVICES, e.kind))) return { ok: false };
+   if (!Object.hasOwn(specs, e.kind) || !(isLandmark(e.kind) || isLarge(e.kind) || isFreight(e.kind) || Object.hasOwn(SERVICES, e.kind))) return { ok: false };
    const s = serviceSpot(city, sim, e.kind, e.p), info = facilityInfo(e.kind), mark = isLandmark(e.kind);
    if (!canUse(sim, e.kind)) return fail(`${info.label}在居民达到 ${MILESTONES[unlockLevel(e.kind)].pop} 人时解锁。`);
    if (s.taken) return fail(`${info.label}每座城市只能有一座，已经建在 (${s.taken.x}, ${s.taken.y})。拆掉那座才能换地方。`);
    const land = landReason(city, e.p, s.w, s.d); if (land) return fail(land);
+   if (isFreight(e.kind) && !s.wet) return fail(freightReason(s, e.kind));
    if (!s.free) return fail(`这里放不下：需要 ${s.w}×${s.d} 的空地。`);
+   if (isFreight(e.kind)) { const why = freightReason(s, e.kind); if (why) return fail(why); }
    if (!s.road) return fail(mark ? `${info.label}需要临街，游客要能走到门口。` : `${info.label}需要临街，服务沿道路覆盖。`);
    if (!s.ok) return fail(`资金不够：需要 ${yuan(info.cost)}。`);
-   if (!city.place(e.kind, e.p.x, e.p.y, mark ? 0 : SERVICE_COLOR[isLarge(e.kind) ? LARGE[e.kind].base : e.kind as ServiceKind])) return { ok: false };
+   if (!city.place(e.kind, e.p.x, e.p.y, mark || isFreight(e.kind) ? 0 : SERVICE_COLOR[isLarge(e.kind) ? LARGE[e.kind].base : e.kind as ServiceKind])) return { ok: false };
    for (let y = e.p.y; y < e.p.y+s.d; y++) for (let x = e.p.x; x < e.p.x+s.w; x++) city.zones[y*n+x] = 0;
    sim.money -= info.cost;
    if (mark) return { ok: true, sound: 'build', msg: `${info.label}落成了。${LANDMARKS[e.kind as LandmarkKind].line}` };
    if (isLarge(e.kind)) return { ok: true, sound: 'build', msg: `${info.label}建好了。${LARGE[e.kind].line}月维护 ${yuan(info.upkeep)}。` };
+   if (isFreight(e.kind)) { const f = FREIGHT_SITES[e.kind]; return { ok: true, sound: 'build', msg: `${f.label}建好了。${f.line}这片路网每天多走 ${f.cap.toLocaleString('zh-CN')} 件货，运费便宜一些。月维护 ${yuan(f.upkeep)}。` }; }
    return { ok: true, sound: 'build', msg: `${info.label}建好了。${info.desc}。月维护 ${yuan(info.upkeep)}。` };
   }
   case 'stop': {

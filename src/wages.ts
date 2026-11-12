@@ -9,7 +9,7 @@
 //   no further (it never closes on its losses alone).
 import { ZONE_OF, housesPeople, offersJobs, uses, type City } from './core';
 import { CHAINS, type Chains } from './chains';
-import { importShare, shelfPrice, type ChainBalance, type ChainGroup } from './goods';
+import { importShare, shelfPrice, tradePrice, type ChainBalance, type ChainGroup } from './goods';
 import type { Employment } from './traffic';
 
 // Daily wage of one worker by job zone: 农田 / 林场 low, shops (and mixed-use's ground floor) and workshops in the middle,
@@ -70,6 +70,8 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
   const B = bs[ci], P = k.price;
   for (const [id, r] of B.role) {
    const g = groupOf(B, id)!, localSold = Math.min(g.sold, g.local), rawLocal = Math.min(g.raw, g.local), rawBought = g.local-rawLocal;
+   // Outside prices at this network's freight discount (#103 step 4: a depot or a dock makes imports cheaper, exports dearer).
+   const T = tradePrice(k, g);
    const h = r.need ? homes.get(id) : undefined;
    if (h) {
     const got = h.want[ci]*(B.share.get(id) ?? 1);
@@ -79,13 +81,13 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
    }
    if (r.retail && g.retail > 0) {
     const f = firm(id), s = r.retail/g.retail, units = g.sold*s;
-    f.turnover += units*shelfPrice(k, g); f.stock += (localSold*P.gate+(g.sold-localSold)*P.goodIn)*s; f.imported += importShare(g)*units;
+    f.turnover += units*shelfPrice(k, g); f.stock += (localSold*P.gate+(g.sold-localSold)*T.goodIn)*s; f.imported += importShare(g)*units;
    }
    if (r.proc && g.proc > 0) {
     const f = firm(id), s = r.proc/g.proc;
-    f.turnover += (localSold*P.gate+g.exported*P.goodOut)*s; f.stock += (rawLocal*P.farm+rawBought*P.rawIn)*s; f.imported += rawBought*s;
+    f.turnover += (localSold*P.gate+g.exported*T.goodOut)*s; f.stock += (rawLocal*P.farm+rawBought*T.rawIn)*s; f.imported += rawBought*s;
    }
-   if (r.raw && g.raw > 0) { const f = firm(id), s = r.raw/g.raw; f.turnover += (rawLocal*P.farm+g.rawOut*P.rawOut)*s; }
+   if (r.raw && g.raw > 0) { const f = firm(id), s = r.raw/g.raw; f.turnover += (rawLocal*P.farm+g.rawOut*T.rawOut)*s; }
   }
  });
  for (const [id, b] of city.buildings) {

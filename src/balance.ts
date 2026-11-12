@@ -98,6 +98,9 @@ export function facilityDistrict(blocks: number, floors = 3) {
  const n = 128, c = new City(n), O = 6, end = O+9*blocks-2;
  for (let v = O-2; v <= end; v++) if (roadLine(v)) for (let u = O-2; u <= end; u++) { c.roads[v*n+u] = 1; c.roads[u*n+v] = 1; }
  for (let x = end; x < n; x++) for (const y of [O-2, O-1]) c.roads[y*n+x] = 1;
+ // Freight (#103 step 4): every north–south street also runs on to the north edge, so the district's imports are never held
+ // at a city gate. This scenario compares facilities, not freight.
+ for (let u = O-2; u <= end; u++) if (roadLine(u)) for (let y = 0; y < O-2; y++) c.roads[y*n+u] = 1;
  const civic: { x: number; y: number }[] = []; let k = 0;
  const P = ['home', 'lab', 'home', 'shop', 'home', 'lab', 'home', 'home'] as const;
  for (let by = 0; by < blocks; by++) for (let bx = 0; bx < blocks; bx++) {
