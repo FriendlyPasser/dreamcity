@@ -9,9 +9,9 @@ import { economy, chainGaps, chainTrade, noChain, type ChainBalance, type ChainI
 import { FOOD_CHAIN } from './food';
 import type { City } from './core';
 // Daily goods: perPerson .5 a day; a 2×2 林场 grows 15 a tile (60 a day, ~120 medium-density residents) with 8 jobs, fewer than
-// a farm's 12. Workshops turn wood into goods at food's rate. Prices sit above food's per unit: importing what a 2000-person
-// city needs costs about as much as importing its food, local wood pays back the same way. short .06: a home with none at all
-// loses .06 mood (under a third of food's .25, #103).
+// a farm's 12. Workshops turn wood into goods at food's rate. Per unit a quarter of food's prices (.005 against .02 imported):
+// a resident needs half as much, so a city importing all of it pays about an eighth of its food bill on top, and local wood
+// pays back the same way. short .06: a home with none at all loses .06 mood (under a third of food's .25, #103).
 export const DAILY_CHAIN: Commodity = {
  id: 'daily', perPerson: .5, homes: [1, 5, 6],
  raw: { zone: 9, perTile: 15 }, proc: { zone: 3, perJob: 10 }, retailPerJob: 5,
@@ -22,7 +22,7 @@ export const DAILY_CHAIN: Commodity = {
 };
 // Appliances: perPerson .2 a day for high-density homes. Parts only come from outside (raw null); a tech-park job assembles 2 a
 // day, so a 2×2 one-floor park (16 jobs) makes 32, enough for ~160 residents, and its surplus is the best-paying export
-// (.05 a unit against .03 of parts). short .04.
+// (.012 a unit against .006 of parts, a margin of .006 against food's .002). short .04.
 export const APPL_CHAIN: Commodity = {
  id: 'appl', perPerson: .2, homes: [5],
  raw: null, proc: { zone: 7, perJob: 2 }, retailPerJob: 2,
