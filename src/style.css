@@ -492,3 +492,4 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 .album-list b{font-family:var(--serif);font-weight:500;font-size:var(--fs-body);color:var(--ink)}.album-list small{display:block;font-size:var(--fs-min);color:var(--muted);line-height:1.4}
 .album-acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 .export-album{align-items:center;gap:6px!important;font-size:var(--fs-min);color:var(--muted);margin-top:2px}.export-album>*{flex:none!important}
+.services .tile.freight{border-color:#8fb0cc}

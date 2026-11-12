@@ -9,7 +9,7 @@ import { claimReadyGoals, type GoalDef } from './goals';
 import { maybeQueueSoftEvent, liveTraces, type Trace } from './events';
 import { stepFestival, type FestivalNote } from './festivals';
 import { FOOD_CHAIN, type FoodBalance, type FoodStats } from './food';
-import { freightFlow, freightNets, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
+import { freightFlow, freightNets, netCargo, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
 import { balanceChains, chainPulls, needRamp, tradeNets, CHAINS, GROW_SUPPLY, NEED_RAMP, type Chains } from './chains';
 import { noChain, type ChainBalance, type ChainStats } from './goods';
 import { roadComponents } from './traffic';
@@ -355,7 +355,7 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
  // step 4) are on the roads when commuters pick their routes. A dock is a way out for goods (not for newcomers).
  const comp = roadComponents(city), nets = freightNets(city, comp, access);
  const gateOk = (r: number) => routes.dist[r] >= 0 || !!nets.get(comp[r])?.docks, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
- const first = balanceChains(city, comp, access, gateOk, canImport, undefined, nets), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), access, nets);
+ const first = balanceChains(city, comp, access, gateOk, canImport, undefined, nets), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), access, comp, nets);
  const plan = planTransit(city, s.lines, s.budget), traffic = computeTraffic(city, access, b => uses(b).r*occ(b), undefined, undefined, comp, plan, trucks.flow), anyJobs = [...city.buildings.values()].some(b => offersJobs(ZONE_OF[b.kind]));
  for (const b of city.buildings.values()) {
   if (!housesPeople(ZONE_OF[b.kind])) continue;
@@ -369,7 +369,7 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
  const budgets = homeBudgets(city, traffic.employment, first, taxes);
  const bal = budgets.afford.size ? balanceChains(city, comp, access, gateOk, canImport, budgets.afford, nets) : first;
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
- const freight: FreightInfo = { ...trucks, stats: { ...freightFlowStats(CHAINS.map(k => bal[k.id]), nets), trucks: trucks.stats.trucks } }, trade = tradeNets(bal);
+ const final = CHAINS.map(k => bal[k.id]), freight: FreightInfo = { ...trucks, stats: { ...freightFlowStats(final, nets), trucks: trucks.stats.trucks }, cargo: netCargo(final) }, trade = tradeNets(bal);
  const econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes);
  const supply = new Float32Array(N).fill(-1), ramp = needRamp(s);
  for (const k of CHAINS) for (const [id, v] of bal[k.id as keyof typeof bal].share) {

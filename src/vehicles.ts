@@ -1,5 +1,7 @@
 // Presentation-only cars and pedestrians, sampled from commute trips and routed with A*. Not saved, not simulated.
 // Moving vans (#53) carry the day's newcomers in from a city gate and leavers out to one; they never count as commuters.
+// Trucks (#103 step 4) are sampled from the day's freight trips (freight.ts): between the ways out, workshops and shops. Their
+// load on the roads is already in the traffic flow (in passenger cars); here they are only drawn.
 import type { Graphics } from 'pixi.js';
 import { iso, type City } from './core';
 import { findPath, type Traffic, type Trip } from './traffic';
@@ -7,7 +9,7 @@ import { roadSpec } from './roads';
 import { INK, faces } from './art';
 import type { TransitPlan } from './transit';
 // bus (#57): the line it runs and the path indices of its stops; it pauses at each and turns round at the ends.
-type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; van?: boolean; bus?: { line: number; stops: number[]; key: string } };
+type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; van?: boolean; truck?: boolean; bus?: { line: number; stops: number[]; key: string } };
 const CAR_COLORS = [0xf5b3c1, 0xa3dabd, 0xb2c4f4, 0xf7d68a, 0xcdbbf2, 0xfdfaf2, 0xdf8a86];
 // Lane slot id: tile, travel direction, and which half of the tile.
 function slot(path: number[], pos: number, n: number) {
@@ -15,6 +17,8 @@ function slot(path: number[], pos: number, n: number) {
  return a*8+dir*2+(pos-k < .5 ? 0 : 1);
 }
 const SHIRTS = [0xdf8a86, 0x8496c4, 0x76b094, 0xeabf6c, 0xa894cc];
+// Trucks drawn: one per TRUCKS_PER_DRAWN trucks a day, at most MAX_TRUCKS.
+export const MAX_TRUCKS = 36, TRUCKS_PER_DRAWN = 3;
 export const MAX_CARS = 260, MAX_VANS = 24, PEOPLE_PER_VAN = 6, MAX_BUSES_PER_LINE = 6, BUS_DWELL = 1.2;
 const lineKey = (path: number[]) => `${path.length}:${path[0]}:${path[path.length-1]}`;
 export class Vehicles {
@@ -50,9 +54,11 @@ export class Vehicles {
   return trips[lo];
  }
  get vans() { return this.movers.filter(m => m.van).length; }
+ get trucks() { return this.movers.filter(m => m.truck).length; }
  get buses() { return this.movers.filter(m => m.bus).length; }
- // dt in seconds; pace 0 pauses everything. moves: the day's gate ↔ home trips (Analysis.moves).
- update(city: City, traffic: Traffic | null, dt: number, pace: number, moves: Trip[] = [], transit?: TransitPlan) {
+ // dt in seconds; pace 0 pauses everything. moves: the day's gate ↔ home trips (Analysis.moves). freight: the day's truck
+ // trips and trucks a day (Analysis.freight).
+ update(city: City, traffic: Traffic | null, dt: number, pace: number, moves: Trip[] = [], transit?: TransitPlan, freight?: { trips: Trip[]; stats: { trucks: number } }) {
   if (traffic !== this.source) {
    this.source = traffic; this.cumulative = []; this.paths.clear();
    let s = 0; for (const t of traffic?.trips ?? []) this.cumulative.push(s += t.n);
@@ -63,7 +69,7 @@ export class Vehicles {
   const n = city.size;
   if (pace > 0 && traffic && traffic.trips.length) {
    // Keep the population of movers proportional to commuters; spawn a few per frame.
-   const target = Math.min(MAX_CARS, Math.round(traffic.commuters/7*(1+this.crowd))), commuting = () => this.movers.length-this.vans;
+   const target = Math.min(MAX_CARS, Math.round(traffic.commuters/7*(1+this.crowd))), commuting = () => this.movers.length-this.vans-this.trucks;
    for (let k = 0; k < 3 && commuting() < target; k++) {
     const t = this.pickTrip(traffic.trips), back = this.rand() < .5;
     const path = this.pathBetween(city, traffic.cost, back ? t.to : t.from, back ? t.from : t.to);
@@ -81,6 +87,19 @@ export class Vehicles {
     const t = moves[(this.rand()*moves.length)|0], path = this.pathBetween(city, traffic.cost, t.from, t.to);
     if (path && path.length >= 3 && !this.taken.has(slot(path, 0, n))) {
      this.movers.push({ path, pos: 0, walker: false, van: true, wait: 0, speed: 1.4+this.rand()*.3, color: CAR_COLORS[(this.rand()*CAR_COLORS.length)|0] });
+     this.taken.add(slot(path, 0, n));
+    }
+   }
+  }
+  // Trucks: weighted by the trips' trucks, either way along the trip, one more per frame while short of the day's share.
+  if (pace > 0 && traffic && freight?.trips.length) {
+   const want = Math.min(MAX_TRUCKS, Math.ceil(freight.stats.trucks/TRUCKS_PER_DRAWN));
+   if (this.trucks < want) {
+    const trips = freight.trips, total = trips.reduce((a, t) => a+t.n, 0); let r = this.rand()*total, t = trips[0];
+    for (const x of trips) { t = x; if ((r -= x.n) <= 0) break; }
+    const back = this.rand() < .5, path = this.pathBetween(city, traffic.cost, back ? t.to : t.from, back ? t.from : t.to);
+    if (path && path.length >= 3 && !this.taken.has(slot(path, 0, n))) {
+     this.movers.push({ path, pos: 0, walker: false, truck: true, wait: 0, speed: 1.1+this.rand()*.3, color: TRUCK_COLORS[(this.rand()*TRUCK_COLORS.length)|0] });
      this.taken.add(slot(path, 0, n));
     }
    }
@@ -130,7 +149,7 @@ export class Vehicles {
    return { m, x, y, alongX: dx!==0 };
   }).sort((p, q) => p.x+p.y-(q.x+q.y));
   this.walkers = [];
-  for (const p of placed) p.m.walker ? this.walkers.push({ x: p.x, y: p.y, color: p.m.color, walked: p.m.pos }) : p.m.bus ? bus(g, p.x, p.y, p.alongX, p.m.color) : p.m.van ? van(g, p.x, p.y, p.alongX, p.m.color) : car(g, p.x, p.y, p.alongX, p.m.color);
+  for (const p of placed) p.m.walker ? this.walkers.push({ x: p.x, y: p.y, color: p.m.color, walked: p.m.pos }) : p.m.bus ? bus(g, p.x, p.y, p.alongX, p.m.color) : p.m.truck ? truck(g, p.x, p.y, p.alongX, p.m.color) : p.m.van ? van(g, p.x, p.y, p.alongX, p.m.color) : car(g, p.x, p.y, p.alongX, p.m.color);
  }
 }
 type Faces = ReturnType<typeof faces>;
@@ -146,6 +165,15 @@ function van(g: Graphics, cx: number, cy: number, alongX: boolean, color: number
  const s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 12, 5).fill({ color: 0x7a6258, alpha: .18 });
  box(cx-hx, cy-hy, cx+hx, cy+hy, 1, 5, faces(color));
  box(cx-hx*.95, cy-hy*.95, cx+(alongX ? hx*.35 : hx*.95), cy+(alongX ? hy*.95 : hy*.35), 5, 13, faces(0xfdfaf2));
+}
+// A truck (#103 step 4): a long container in a soft colour behind a cream cab, a little larger than a van.
+const TRUCK_COLORS = [0xdf8a86, 0x8496c4, 0x76b094, 0xeabf6c, 0xe8a15a];
+function truck(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {
+ const box = boxer(g), hx = alongX ? .4 : .14, hy = alongX ? .14 : .4;
+ const s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 15, 6).fill({ color: 0x7a6258, alpha: .2 });
+ // The container fills the -x / -y end, the cab the +x / +y end.
+ box(cx-hx, cy-hy, alongX ? cx+hx*.4 : cx+hx, alongX ? cy+hy : cy+hy*.4, 1, 14, faces(color));
+ box(alongX ? cx+hx*.45 : cx-hx, alongX ? cy-hy : cy+hy*.45, cx+hx, cy+hy, 1, 9, { top: 0xfdfaf2, left: 0xf3ead8, right: 0xcfe3f7 });
 }
 // A bus (#57): a long body in its line's colour with a band of windows and a white roof.
 function bus(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {

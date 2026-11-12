@@ -81,8 +81,19 @@ function carry(city: City, t: ReturnType<typeof tree>, load: Float64Array, flow:
 export type FreightStats = { cap: number; cargoIn: number; cargoOut: number; heldIn: number; heldOut: number; trucks: number };
 export const noFreight = (): FreightStats => ({ cap: 0, cargoIn: 0, cargoOut: 0, heldIn: 0, heldOut: 0, trucks: 0 });
 // flow: truck PCE per road tile; trips: truck routes for the renderer (busiest MAX_FREIGHT_TRIPS), n in trucks a day;
-// trucks: trucks a day in all; nets: per road component (freightNets).
-export type FreightInfo = { flow: Float32Array; trips: Trip[]; stats: FreightStats; nets: Map<number, FreightNet> };
+// stats: the day's totals; nets: per road component (freightNets); cargo: per road component, goods in and out and what the
+// cap kept out; sites: per depot and dock, its road component (-1: no road), for its card.
+export type NetCargo = { in: number; out: number; heldIn: number; heldOut: number };
+export type FreightInfo = { flow: Float32Array; trips: Trip[]; stats: FreightStats; nets: Map<number, FreightNet>; cargo: Map<number, NetCargo>; sites: Map<number, number> };
+export function netCargo(bal: ChainBalance[]) {
+ const out = new Map<number, NetCargo>();
+ for (const B of bal) for (const g of B.groups) {
+  if (!g.outside) continue;
+  let c = out.get(g.comp); if (!c) out.set(g.comp, c = { in: 0, out: 0, heldIn: 0, heldOut: 0 });
+  c.in += g.rawIn+g.imported; c.out += g.exported+g.rawOut; c.heldIn += g.heldIn; c.heldOut += g.heldOut;
+ }
+ return out;
+}
 export const MAX_FREIGHT_TRIPS = 60;
 // The day's cap and goods in and out over every network (trucks 0: freightFlow counts them).
 export function freightStats(bal: ChainBalance[], nets: Map<number, FreightNet>): FreightStats {
@@ -93,7 +104,7 @@ export function freightStats(bal: ChainBalance[], nets: Map<number, FreightNet>)
 }
 // From a balance (chains order): the goods each building sends to or gets from the outside go to the nearest way out; the
 // local goods a shop sells and the raw material a raw site sells in town go to the nearest workshop or tech park.
-export function freightFlow(city: City, bal: ChainBalance[], access: Int32Array, nets: Map<number, FreightNet>): FreightInfo {
+export function freightFlow(city: City, bal: ChainBalance[], access: Int32Array, comp: Int32Array, nets: Map<number, FreightNet>): FreightInfo {
  const n = city.size, N = n*n, gate = new Float64Array(N), local = new Float64Array(N), stats = freightStats(bal, nets), procs = new Set<number>();
  const at = (b: Building) => buildingAccess(city, b, access);
  for (const B of bal) {
@@ -114,5 +125,7 @@ export function freightFlow(city: City, bal: ChainBalance[], access: Int32Array,
   const key = `${t.root[i]}>${i}`, o = trips.get(key); if (o) o.n += trucks; else trips.set(key, { from: t.root[i], to: i, n: trucks });
  }
  const list = [...trips.values()].sort((p, q) => q.n-p.n || p.from-q.from || p.to-q.to).slice(0, MAX_FREIGHT_TRIPS);
- return { flow, trips: list, stats, nets };
+ const sites = new Map<number, number>();
+ for (const [id, b] of city.buildings) if (isFreight(b.kind)) { const a = at(b); sites.set(id, a >= 0 ? comp[a] : -1); }
+ return { flow, trips: list, stats, nets, cargo: netCargo(bal), sites };
 }
