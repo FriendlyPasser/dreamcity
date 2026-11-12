@@ -6,7 +6,7 @@
 // line may ride. The share taking the bus falls off smoothly (logit) as the bus trip gets slower than the car: walk to the stop,
 // wait half a headway, ride, walk again, versus the congested car route. Each line carries at most its capacity a day; riders who
 // do not fit drive. Riders leave the road flow; each bus run adds BUS_PCU car equivalents on every tile of the line's path.
-import { City } from './core';
+import { City, lPath, type Point } from './core';
 import { findPath, MINUTES_PER_TILE, BASE_COMMUTE } from './traffic';
 import { roadSpec } from './roads';
 // vehicles (#108): the line's own vehicle count at budget 1; absent means the mode's default (every line before #108).
@@ -25,10 +25,11 @@ export type TransitMode = {
  maxShare: number; scale: number;   // most riders that switch on an equal trip; logit scale in minutes
  vehicles: number;                  // vehicles a line runs at budget 1
  usesRoad: boolean; pcu: number;    // whether it runs in road traffic, and the car equivalents a run puts on each tile of its path
+ jam: number;                       // share of a car's slowdown it feels in a jam (#108): 0 never slowed, 1 slowed like a car
 };
 export const MODES: Record<ModeKind, TransitMode> = {
  bus: { name: '公交', stopCost: 300, stopUpkeep: 5, vehicleUpkeep: 40, fare: 1, walkReach: 4, walkMinutes: 1.5, tileMinutes: .4, dwell: .5,
-  capacity: 40, peak: 90, maxShare: .7, scale: 3, vehicles: 2, usesRoad: true, pcu: 2 },
+  capacity: 40, peak: 90, maxShare: .7, scale: 3, vehicles: 2, usesRoad: true, pcu: 2, jam: .5 },
 };
 const BUS = MODES.bus;
 // The bus row under the names #57 used (shell, edits, inspect and tests read these).
@@ -53,7 +54,6 @@ export type LinePlan = {
  // road tile -> [stop index, walking steps] for the nearest stop of this line within walkReach.
  near: Map<number, [number, number]>;
 };
-export type TransitPlan = { lines: LinePlan[] };
 const neighbours = (i: number, n: number) => { const x = i%n, y = (i/n)|0; return [x>0?i-1:-1, x<n-1?i+1:-1, y>0?i-n:-1, y<n-1?i+n:-1]; };
 // The road tile a stop stands beside (first in a fixed order), -1 when none.
 export function stopRoad(city: City, id: number) {
@@ -94,36 +94,88 @@ export function planLine(city: City, line: BusLine, budget: number): LinePlan {
  });
  return { ...base, ok: true, at, path, buses, runs, capacity: runs*mode.capacity, headway, roundTrip, near };
 }
-export const planTransit = (city: City, lines: BusLine[] | undefined, budget = 1): TransitPlan => ({ lines: (lines ?? []).map(l => planLine(city, l, budget)) });
-// Minutes of the best bus trip between two road tiles, and which line; null when no line serves both ends.
-export function busTrip(plan: TransitPlan, from: number, to: number) {
- let best: { line: number; minutes: number } | null = null;
- plan.lines.forEach((l, k) => {
-  if (!l.ok) return; const a = l.near.get(from), b = l.near.get(to); if (!a || !b || a[0]===b[0]) return;
-  const m = l.mode, ride = Math.abs(l.at[b[0]]-l.at[a[0]])*m.tileMinutes+Math.abs(b[0]-a[0])*m.dwell;
-  const minutes = BASE_COMMUTE+(a[1]+b[1])*m.walkMinutes+l.headway/2+ride;
-  if (!best || minutes < best.minutes) best = { line: k, minutes };
- });
- return best as { line: number; minutes: number } | null;
+// lanes (#108): bus-lane road tiles, only those on a 大道 count. xfer: for lines A and B (index A*L+B), the stops where a rider
+// can change from A to B, as flat triples [stop index on A, stop index on B, walking steps between them].
+export type TransitPlan = { lines: LinePlan[]; lanes: number[]; xfer: number[][] };
+export const LANE_LEVEL = 3; // 大道
+export const LANE_COST = 15; // per tile of bus lane painted (no upkeep of its own)
+export function planTransit(city: City, lines: BusLine[] | undefined, budget = 1, lanes: readonly number[] = []): TransitPlan {
+ const ls = (lines ?? []).map(l => planLine(city, l, budget)), L = ls.length, xfer: number[][] = [];
+ for (let A = 0; A < L; A++) for (let B = 0; B < L; B++) {
+  const out: number[] = []; xfer.push(out);
+  if (A === B || !ls[A].ok || !ls[B].ok) continue;
+  ls[A].stopRoad.forEach((r, k) => { const e = ls[B].near.get(r); if (e) out.push(k, e[0], e[1]); });
+ }
+ return { lines: ls, lanes: lanes.filter(i => city.roads[i] === LANE_LEVEL), xfer };
 }
-// Share of a commute that would take the bus, given both trip times.
-export const busShare = (bus: number, car: number, mode: TransitMode = BUS) => mode.maxShare/(1+Math.exp((bus-car)/mode.scale));
+// A bus-lane drag (#108): the L-shaped path, its 大道 tiles, and whether it paints (add: tiles without a lane yet) or takes
+// lanes off (off: every 大道 tile on it already has one). Points are clamped by the caller.
+export type LanePlan = { path: Point[]; tiles: number[]; add: number[]; off: boolean; skipped: number };
+export function lanePlan(city: City, lanes: readonly number[], a: Point, b: Point): LanePlan {
+ const n = city.size, path = lPath(a, b), tiles = path.map(p => p.y*n+p.x).filter(i => city.roads[i] === LANE_LEVEL), have = new Set(lanes);
+ const add = tiles.filter(i => !have.has(i));
+ return { path, tiles, add, off: tiles.length > 0 && !add.length, skipped: path.length-tiles.length };
+}
+// The longest a commuter waits on a change (#108) beyond half the second line's headway: getting off, finding the stop.
+export const TRANSFER_MINUTES = 1;
+export type TransitTrip = { line: number; next: number; minutes: number }; // next: the line changed to, -1 for none
 // Per-allocation seat counter: each line's capacity, used up as riders board; reset for every allocation pass.
+// cost / roads (#108): today's congested cost per road tile; a vehicle that runs in traffic takes each tile of its path at
+// tileMinutes times the mode's share (jam) of that tile's slowdown (1 at free flow): a bus keeps to the curb lane and pulls in
+// at stops, so a jam costs it about half what it costs a car. On a bus lane it is never slowed. Without them every tile is free flow.
 export class Seats {
- left: number[]; riders: number[];
- constructor(readonly plan: TransitPlan) { this.left = plan.lines.map(l => l.ok ? l.capacity : 0); this.riders = plan.lines.map(() => 0); }
- // Of t commuters from road tile a to s (car route cost dist), how many ride and at what minutes. The rest drive.
+ left: number[]; riders: number[];  // per line: seats left, and riders who boarded it (a change boards two lines)
+ total = 0; transfers = 0;          // commuters who rode, and how many of them changed lines once
+ private cum: Float64Array[]; private trips = new Map<number, TransitTrip | null>();
+ constructor(readonly plan: TransitPlan, cost?: Float32Array, roads?: Uint8Array) {
+  this.left = plan.lines.map(l => l.ok ? l.capacity : 0); this.riders = plan.lines.map(() => 0);
+  const lane = new Set(plan.lanes);
+  this.cum = plan.lines.map(l => {
+   const c = new Float64Array(l.path.length);
+   for (let p = 1; p < l.path.length; p++) { const i = l.path[p], slow = cost && roads?.[i] && l.mode.usesRoad && !lane.has(i) ? 1+l.mode.jam*(cost[i]/roadSpec(roads[i]).time-1) : 1; c[p] = c[p-1]+l.mode.tileMinutes*slow; }
+   return c;
+  });
+ }
+ // Minutes riding line k from its stop i to its stop j, with the stops served on the way.
+ ride(k: number, i: number, j: number) { const l = this.plan.lines[k], c = this.cum[k]; return Math.abs(c[l.at[j]]-c[l.at[i]])+Math.abs(j-i)*l.mode.dwell; }
+ // The best trip between two road tiles: one line, or two with one change (#108). null when no line serves both ends.
+ trip(from: number, to: number): TransitTrip | null {
+  const key = from*(1 << 20)+to; if (this.trips.has(key)) return this.trips.get(key)!;
+  const ls = this.plan.lines, L = ls.length, starts: [number, [number, number]][] = [], ends: [number, [number, number]][] = [];
+  ls.forEach((l, k) => { if (!l.ok) return; const a = l.near.get(from), b = l.near.get(to); if (a) starts.push([k, a]); if (b) ends.push([k, b]); });
+  let best: TransitTrip | null = null;
+  for (const [k, a] of starts) { const l = ls[k], b = l.near.get(to); if (!b || a[0]===b[0]) continue;
+   const minutes = BASE_COMMUTE+(a[1]+b[1])*l.mode.walkMinutes+l.headway/2+this.ride(k, a[0], b[0]);
+   if (!best || minutes < best.minutes) best = { line: k, next: -1, minutes }; }
+  for (const [A, a] of starts) for (const [B, b] of ends) {
+   if (A === B) continue; const x = this.plan.xfer[A*L+B], la = ls[A], lb = ls[B];
+   const fixed = BASE_COMMUTE+a[1]*la.mode.walkMinutes+b[1]*lb.mode.walkMinutes+la.headway/2+lb.headway/2+TRANSFER_MINUTES;
+   for (let t = 0; t < x.length; t += 3) { const k = x[t], m = x[t+1]; if (k===a[0] || m===b[0]) continue;
+    const minutes = fixed+x[t+2]*la.mode.walkMinutes+this.ride(A, a[0], k)+this.ride(B, m, b[0]);
+    if (!best || minutes < best.minutes) best = { line: A, next: B, minutes }; }
+  }
+  this.trips.set(key, best); return best;
+ }
+ // Of t commuters from road tile a to s (car route cost dist), how many ride and at what minutes. The rest drive: a change
+ // needs a seat on both lines, so riders who do not fit on either stay in their cars, never vanish.
  board(a: number, s: number, t: number, dist: number) {
-  const trip = busTrip(this.plan, a, s); if (!trip) return null;
+  const trip = this.trip(a, s); if (!trip) return null;
   const car = BASE_COMMUTE+dist*MINUTES_PER_TILE, want = Math.floor(t*busShare(trip.minutes, car, this.plan.lines[trip.line].mode));
-  const n = Math.min(want, this.left[trip.line]); if (n <= 0) return null;
-  this.left[trip.line] -= n; this.riders[trip.line] += n;
-  return { n, minutes: trip.minutes, line: trip.line };
+  const n = Math.min(want, this.left[trip.line], trip.next >= 0 ? this.left[trip.next] : Infinity); if (n <= 0) return null;
+  this.left[trip.line] -= n; this.riders[trip.line] += n; this.total += n;
+  if (trip.next >= 0) { this.left[trip.next] -= n; this.riders[trip.next] += n; this.transfers += n; }
+  return { n, minutes: trip.minutes, line: trip.line, next: trip.next };
  }
 }
-// Car equivalents the buses add along their paths (both directions on the same tiles).
+// Minutes of the best trip on free-flowing roads, and its line(s); null when no line (or pair of lines) serves both ends.
+export const busTrip = (plan: TransitPlan, from: number, to: number) => new Seats(plan).trip(from, to);
+// Share of a commute that would take the bus, given both trip times.
+export const busShare = (bus: number, car: number, mode: TransitMode = BUS) => mode.maxShare/(1+Math.exp((bus-car)/mode.scale));
+// Car equivalents the buses add along their paths (both directions on the same tiles). A bus in its own lane (#108) leaves
+// the car lanes alone.
 export function busFlow(plan: TransitPlan, flow: Float32Array) {
- for (const l of plan.lines) if (l.ok && l.mode.usesRoad) for (const i of l.path) flow[i] += l.runs*l.mode.pcu;
+ const lane = new Set(plan.lanes);
+ for (const l of plan.lines) if (l.ok && l.mode.usesRoad) for (const i of l.path) if (!lane.has(i)) flow[i] += l.runs*l.mode.pcu;
 }
 // Walking catchment for the 公共交通 layer: 1 on a stop's road tile, fading to 0 at walkReach; only lines that run.
 export function transitCover(city: City, plan: TransitPlan, reach: number) {

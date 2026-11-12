@@ -49,6 +49,8 @@
 //     instead of rejecting an unknown letter or wish.
 // 22  Challenge maps (#84): sim.challenge (a challenge id, '' for none), chMonths (months on its clock) and chDone (1 once
 //     stamped). Every older save is a usual city ('' / 0 / 0): no rules, no clock, same money and days as before.
+// 23  Bus transfers, per-line vehicles and bus lanes (#108 step 1): sim.lanes (bus-lane road tiles, ascending) and an optional
+//     vehicles on each line (its own count at budget 1). A version-22 save has no lanes, and its lines run the old two buses.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
@@ -68,7 +70,7 @@ import { FLOW_KEYS, noChain } from './goods';
 import { NEED_RAMP } from './chains';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 22;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 23;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -159,6 +161,8 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  20: raw => ({ ...raw, version: 21 }),
  // Challenge maps (#84). Every older save is a usual city: no challenge, no clock, no stamp.
  21: raw => ({ ...raw, version: 22, sim: isObj(raw.sim) ? { ...raw.sim, challenge: '', chMonths: 0, chDone: 0 } : raw.sim }),
+ // #108: no bus lanes yet; lines keep no vehicles field, which reads as the old two buses per line.
+ 22: raw => ({ ...raw, version: 23, sim: isObj(raw.sim) ? { ...raw.sim, lanes: [] } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -293,6 +297,8 @@ function checkSim(raw: unknown): SimState {
   if (l.vehicles !== undefined && !int(l.vehicles, 1, MAX_VEHICLES)) bad('lines.vehicles');
   return l.vehicles === undefined ? { id: l.id, name: l.name, color: l.color, stops: [...l.stops] } : { id: l.id, name: l.name, color: l.color, stops: [...l.stops], vehicles: l.vehicles };
  });
+ if (!Array.isArray(s.lanes) || !s.lanes.every(i => int(i, 0, 2**31-1))) bad('lanes');
+ s.lanes = [...new Set(s.lanes)].sort((a, b) => a-b);
  // Like nextId: derived, so repaired rather than rejected.
  if (!int(s.nextLine, 1, 1e6) || [...ids].some(id => id >= s.nextLine)) s.nextLine = Math.max(0, ...ids)+1;
  if (!Array.isArray(s.streets)) bad('streets');

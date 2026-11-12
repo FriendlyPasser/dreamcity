@@ -99,7 +99,7 @@ test('challenge milestones: shoestring passes milestones but pays no reward; oth
 });
 
 test('save 22: a challenge round-trips; every older save loads as a usual city; a bad challenge is refused', () => {
- assert.equal(SAVE_VERSION, 22);
+ assert.ok(SAVE_VERSION >= 22);
  const { city, s } = start('island'); s.chMonths = 7; s.chDone = 1;
  const g = { city: city.serialize(), sim: structuredClone(s), savedAt: 1 };
  const back = readSave(structuredClone(toStored(g)));
@@ -108,7 +108,7 @@ test('save 22: a challenge round-trips; every older save loads as a usual city; 
  { const c2 = loadCity(back, city.size).city; assert.deepEqual([...c2.terrain], [...city.terrain]); assert.deepEqual([...c2.open], [...city.open]); }
  const u = newState(7), ug = { city: city.serialize(), sim: structuredClone(u), savedAt: 1 };
  const { challenge: _a, chMonths: _b, chDone: _c, ...oldSim } = structuredClone(u), old = { ...toStored(ug), version: 21, sim: oldSim };
- const up = migrate(structuredClone(old)); assert.equal(up.version, 22);
+ const up = migrate(structuredClone(old)); assert.equal(up.version, SAVE_VERSION);
  assert.deepEqual(up.sim, { ...oldSim, challenge: '', chMonths: 0, chDone: 0 }, 'only the three fields are added');
  const loaded = readSave(structuredClone(old)); assert.equal(loaded.sim.challenge, ''); assert.equal(loaded.sim.money, u.money);
  for (const bad of [{ challenge: 'moon' }, { challenge: '', chMonths: 3 }, { challenge: '', chDone: 1 }, { chDone: 2 }, { chMonths: -1 }, { free: 1 }]) {
