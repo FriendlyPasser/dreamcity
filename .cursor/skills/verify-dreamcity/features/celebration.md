@@ -21,12 +21,12 @@ The milestone's album picture ([Growth album](./album.md)) is taken when the pul
 
 ## Driving it with control-dreamcity
 
-Preconditions: healthy doctor. **`browser open --query "?celebrate"`**: the harness always adds `?e2e`, which turns the camera move off (tests click tiles through it); `?celebrate` turns it back on. Script: `/workspace/pr-review/m17-celeb.sh` (port 5197, under `flock /workspace/pr-review/.harness.lock`).
+Preconditions: healthy doctor. **`browser open --query "?celebrate"`**: the harness always adds `?e2e`, which turns the camera move off (tests click tiles through it); `?celebrate` turns it back on. Note: the box-local `/workspace/pr-review/m17-*` scripts are not in this repo and may be missing, so the steps below use `control-dreamcity` only.
 
 - **Big.** Grow to 小村 as in [album.md](./album.md); `wait --fn '() => window.dreamcity.celebration.phase === "out"'`, then `"hold"`, then `"party"`; screenshot each. Do not click, drag or press anything meanwhile: it skips.
 - **Skip.** At the next milestone, `wait --fn '() => window.dreamcity.celebration.moving'`, `click-tile`; `celebration.active` false, `#building-card` hidden, camera back.
 - **On demand.** `eval --expr 'd => d.party("big")'` (or `"small"`) starts one without a milestone: test hook, no banner, no album picture.
-- **Dense-city cost.** `/workspace/pr-review/m17-celeb-perf.sh` (port 5198) measures frame times idle, during a big and a small one, and after.
+- **Dense-city cost (box-local, optional).** `/workspace/pr-review/m17-celeb-perf.sh` (port 5198), when present, measures frame times idle, during a big and a small one, and after.
 
 ## Gotchas
 
