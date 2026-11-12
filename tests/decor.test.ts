@@ -88,7 +88,8 @@ test('save 13 → 14: an older save carries over unchanged; a bad decoration is 
  const old = { ...toStored({ city: c.serialize(), sim: s, savedAt: 9 }), version: 13 };
  const up = migrate(structuredClone(old));
  assert.equal(up.version, SAVE_VERSION);
- assert.deepEqual({ ...up, version: 13 }, structuredClone(old));
+ // Up to 17 nothing changes; 18 (#103) adds the new chains, checked in chains.test.ts.
+ assert.deepEqual({ ...migrate(structuredClone(old), 17), version: 13 }, structuredClone(old));
  const g = readSave(structuredClone(old));
  assert.equal(g.city.buildings.length, c.buildings.size);
  const bad = (b: Partial<Building>) => { const r = structuredClone(toStored({ city: createEmpty(32).serialize(), sim: newState(1), savedAt: 0 })) as any;

@@ -13,9 +13,9 @@ function industryCity() {
  c.place('utility', 34, 61);
  return c;
 }
-test('the 工业区 tool paints workshops, tech parks or farmland, all on industrial demand', () => {
- assert.deepEqual(INDUSTRIES.map(([z]) => z), [3, 7, 8]);
- for (const z of [3, 7, 8] as const) { assert.equal(zoneFor('zoneI', 1, z), z); assert.equal(demandOf({ r: 0, c: 0, i: .4 }, z), .4); }
+test('the 工业区 tool paints workshops, tech parks, farmland or forestry, all on industrial demand', () => {
+ assert.deepEqual(INDUSTRIES.map(([z]) => z), [3, 7, 8, 9]);
+ for (const z of [3, 7, 8, 9] as const) { assert.equal(zoneFor('zoneI', 1, z), z); assert.equal(demandOf({ r: 0, c: 0, i: .4 }, z), .4); }
  const lot = { w: 2, d: 2, floors: 2 };
  assert.deepEqual(uses({ ...lot, kind: 'lab' }), { r: 0, c: 0, i: 32 });
  assert.deepEqual(uses({ ...lot, kind: 'farm', floors: 1 }), { r: 0, c: 0, i: 12 });

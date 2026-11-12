@@ -81,11 +81,11 @@ test('free build: residents, commuting and food run exactly as in a usual city (
 });
 
 test('free build: the save flag (version 17) migrates older saves to usual cities and is checked', () => {
- assert.equal(SAVE_VERSION, 17);
+ assert.ok(SAVE_VERSION >= 17);
  const city = createDemo(), s = newState(7); for (let d = 0; d < 10; d++) step(city, s);
  const now = toStored({ city: city.serialize(), sim: structuredClone(s), savedAt: 1 });
  const { free: _f, ...oldSim } = now.sim, old = { ...now, version: 16, sim: oldSim };
- const up = migrate(structuredClone(old));
+ const up = migrate(structuredClone(old), 17);
  assert.equal(up.version, 17); assert.equal((up.sim as SimState).free, 0);
  assert.deepEqual({ ...up, version: 16, sim: { ...(up.sim as SimState), free: undefined } }, { ...structuredClone(old), sim: { ...oldSim, free: undefined } }, 'nothing else changes');
  const g = readSave(old); assert.equal(g.sim.free, 0); assert.equal(g.sim.money, s.money);

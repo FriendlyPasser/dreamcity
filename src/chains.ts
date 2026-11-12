@@ -15,7 +15,7 @@ import type { City } from './core';
 export const DAILY_CHAIN: Commodity = {
  id: 'daily', perPerson: .5, homes: [1, 5, 6],
  raw: { zone: 9, perTile: 15 }, proc: { zone: 3, perJob: 10 }, retailPerJob: 5,
- price: { goodIn: .03, rawIn: .012, goodOut: .015, rawOut: .006 },
+ price: { goodIn: .005, rawIn: .002, goodOut: .0025, rawOut: .001 },
  short: .06, gap: .5, floor: 40, fresh: true,
  keys: { short: 'noDaily', stock: 'noDailyStock', raw: 'noWood', imports: 'dailyImports' },
  words: { name: '日用品', goods: '家具杂货', raw: '木材', rawSite: '林场', rawZone: '林业区', procSite: '工坊', procZone: '工业区', unit: '件', out: '缺日用品', short: '缺日用品' },
@@ -26,7 +26,7 @@ export const DAILY_CHAIN: Commodity = {
 export const APPL_CHAIN: Commodity = {
  id: 'appl', perPerson: .2, homes: [5],
  raw: null, proc: { zone: 7, perJob: 2 }, retailPerJob: 2,
- price: { goodIn: .08, rawIn: .03, goodOut: .05, rawOut: 0 },
+ price: { goodIn: .02, rawIn: .006, goodOut: .012, rawOut: 0 },
  short: .04, gap: .5, floor: 40, fresh: true,
  keys: { short: 'noAppl', stock: 'noApplStock', raw: 'noParts', imports: 'applImports' },
  words: { name: '电器', goods: '电器', raw: '零件', rawSite: '城外', rawZone: '', procSite: '科技园', procZone: '科技园区', unit: '台', out: '缺电器', short: '缺电器' },

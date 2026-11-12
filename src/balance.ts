@@ -3,6 +3,7 @@
 import { createEmpty, City, ZONE_OF, housesPeople, roadLine, specs, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import { newState, step, analyze, census, effectiveCoverage, roadDistance, utilitySupply, uses, SERVICES, UTILITY_CAPACITY, type SimState } from './sim';
 import { LARGE, isLarge, largeOf, serviceOf } from './large';
+import { NEED_RAMP } from './chains';
 export type Housing = 'low' | 'medium' | 'high' | 'mixed';
 export const HOUSING_ZONE: Record<Housing, Zone> = { low: 4, medium: 1, high: 5, mixed: 6 };
 // twoSided: housing on both sides of the avenue (twice the homes for the same services); shops and industry move behind it.
@@ -38,7 +39,8 @@ export type MonthRow = {
  month: number; pop: number; jobs: number; employed: number; jobless: number; commute: number; happiness: number;
  utility: number; money: number; income: number; upkeep: number; homes: number; floors: number; occ: number; removed: number;
  school: number; clinic: number; // residents covered / capacity (service load), 0 without one
- fed: number; imports: number; exports: number; // #53: share of food need met; last month's food trade
+ fed: number; imports: number; exports: number; // #53: share of food need met; last month's trade (every chain since #103)
+ daily: number; appl: number; // #103: share of daily-goods and appliance need met
 };
 const loadOf = (l?: { residents: number; capacity: number }) => l && l.capacity ? l.residents/l.capacity : 0;
 export function runScenario(city: ReturnType<typeof densityScenario>['city'], s: SimState, months = 12): MonthRow[] {
@@ -53,13 +55,13 @@ export function runScenario(city: ReturnType<typeof densityScenario>['city'], s:
    floors: homes.length ? homes.reduce((t, b) => t+b.floors, 0)/homes.length : 0,
    occ: homes.length ? homes.reduce((t, b) => t+(b.occ ?? 1), 0)/homes.length : 0, removed,
    school: loadOf(last!.analysis.serviceLoad.school), clinic: loadOf(last!.analysis.serviceLoad.clinic),
-   fed: s.food.fed, imports: s.ledger.imports, exports: s.ledger.exports,
+   fed: s.food.fed, imports: s.ledger.imports, exports: s.ledger.exports, daily: s.daily.fed, appl: s.appl.fed,
   });
  }
  return rows;
 }
 // Food chain scenarios (#53), on the same 128 map: homes north of the avenue, shops south of it, and behind a back street
-// (row 71) workshops (x 40–55) and farmland (x 56–99). imports: homes and shops only, fed from outside. self: the whole chain.
+// (row 71) workshops (x 40–55), farmland (x 56–87) and forestry (x 88–99; farmland too for noMill). imports: homes and shops only, fed from outside. self: the whole chain.
 // noMill: farms but no workshops. cut: the whole chain, cut off from the map edge (no trade, no newcomers) by cutOff.
 export type FoodPlan = 'imports' | 'self' | 'noMill' | 'cut';
 // Cut the avenue short of the map edge: no more trade or newcomers.
@@ -69,7 +71,8 @@ export function foodScenario(plan: FoodPlan, seed = 7) {
  for (let x = 40; x < 100; x++) {
   for (const y of [60, 61, 62]) c.zones[y*N+x] = 1;
   if (x < 70) for (const y of [65, 66, 67]) c.zones[y*N+x] = 2;
-  if (plan !== 'imports') for (const y of [72, 73, 74]) { const z = x < 56 ? 3 : 8; if (z === 8 || plan !== 'noMill') c.zones[y*N+x] = z; }
+  // #103: the whole chain also grows its own wood (forestry x 88–99), so daily goods are local too.
+  if (plan !== 'imports') for (const y of [72, 73, 74]) { const z = x < 56 ? 3 : x >= 88 && plan !== 'noMill' ? 9 : 8; if (z !== 3 || plan !== 'noMill') c.zones[y*N+x] = z; }
  }
  if (plan !== 'imports') { for (let x = 39; x <= 100; x++) c.roads[71*N+x] = 1; for (const x of [39, 100]) for (let y = 65; y < 71; y++) c.roads[y*N+x] = 1; }
  for (let k = 0; k < 2; k++) c.place('utility', 30+k*3, 60);
@@ -161,4 +164,60 @@ export function facilityScenario(blocks: number, plan: FacilityPlan, months = 3,
  s.money = 1e6; for (let d = 0; d < months*30; d++) step(c, s);
  row.popAfter = s.pop; row.happinessAfter = s.happiness;
  return row;
+}
+
+// Industry scenarios (#103 step 2): a ~2000-resident district built in one go on the 9-tile road rhythm, run for months.
+// Blocks of nine 2×2 lots: medium homes (3 floors), one block of high-rises (5 floors), shops (3 floors), and civic blocks.
+// self: its own food, wood and appliances (two farm blocks, two forestry blocks, two workshop blocks, a tech-park block).
+// imports: the same homes and shops, the same tech parks (appliances only ever come from imported parts), and shops (2 floors)
+// in place of the farms, forestry and workshops, so both have about the same jobs. One street runs out to the east edge.
+// cut: self with its street to the map edge removed (no trade: no parts, so no appliances); cutNoWood: cut, and no forestry
+// either (no daily goods). They show what the two new shortages cost in mood.
+export type IndustryPlan = 'imports' | 'self' | 'cut' | 'cutNoWood';
+type BlockKind = 'home' | 'highrise' | 'shop' | 'shop2' | 'farm' | 'forest' | 'factory' | 'lab' | 'civic' | '';
+const INDUSTRY_GRID: Record<IndustryPlan, BlockKind[][]> = {
+ self: [['farm', 'farm', 'forest', 'forest', 'factory', 'factory'], ['lab', '', '', '', '', ''], ['civic', 'home', 'shop', 'home', 'civic'], ['civic', 'home', 'highrise', 'highrise', 'civic']],
+ cut: [['farm', 'farm', 'forest', 'forest', 'factory', 'factory'], ['lab', '', '', '', '', ''], ['civic', 'home', 'shop', 'home', 'civic'], ['civic', 'home', 'highrise', 'highrise', 'civic']],
+ cutNoWood: [['farm', 'farm', '', '', 'factory', 'factory'], ['lab', '', '', '', '', ''], ['civic', 'home', 'shop', 'home', 'civic'], ['civic', 'home', 'highrise', 'highrise', 'civic']],
+ imports: [['shop2', 'shop2', 'shop2', 'shop2', 'shop2', ''], ['lab', '', '', '', '', ''], ['civic', 'home', 'shop', 'home', 'civic'], ['civic', 'home', 'highrise', 'highrise', 'civic']],
+};
+const CIVIC: Kind[][] = [['utility', 'police', 'fire', 'park'], ['school', 'clinic', 'park', 'utility'], ['police', 'fire', 'park', 'school', 'clinic'], ['school', 'clinic', 'park', 'utility']];
+export function industryDistrict(plan: IndustryPlan) {
+ const n = N, c = new City(n), O = 6, grid = INDUSTRY_GRID[plan], rows = grid.length, cols = grid[0].length;
+ const endX = O+9*cols-2, endY = O+9*rows-2;
+ for (let v = O-2; v <= Math.max(endX, endY); v++) if (roadLine(v)) {
+  if (v <= endY) for (let u = O-2; u <= endX; u++) c.roads[v*n+u] = 1;
+  if (v <= endX) for (let u = O-2; u <= endY; u++) c.roads[u*n+v] = 1;
+ }
+ if (plan === 'imports' || plan === 'self') for (let x = endX; x < n; x++) for (const y of [O+9*2-2, O+9*2-1]) c.roads[y*n+x] = 1;
+ let civic = 0;
+ grid.forEach((row, by) => row.forEach((t, bx) => {
+  if (!t) return;
+  const x0 = O+9*bx, y0 = O+9*by, lots: [number, number][] = [];
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) lots.push([x0+i*2+(i === 2 ? 1 : 0), y0+j*2+(j === 2 ? 1 : 0)]);
+  if (t === 'civic') { for (const [k, kind] of CIVIC[civic++].entries()) c.place(kind, lots[k][0], lots[k][1], 0); return; }
+  const kind: Kind = t === 'shop2' ? 'shop' : t, floors = t === 'home' ? 3 : t === 'highrise' ? 5 : t === 'shop' ? 3 : t === 'shop2' ? 2 : 1;
+  for (const [x, y] of lots) {
+   for (let yy = y; yy < y+2; yy++) for (let xx = x; xx < x+2; xx++) c.zones[yy*n+xx] = ZONE_OF[kind];
+   const b = c.place(kind, x, y, (x+y)%5, 0, { w: 2, d: 2, floors }); if (b) b.occ = housesPeople(ZONE_OF[kind]) ? .9 : .8;
+  }
+ }));
+ const s = newState(7); s.milestone = 8;
+ return { city: c, sim: s };
+}
+export function industryScenario(plan: IndustryPlan, months = 6, seed = 7) {
+ const { city, sim } = industryDistrict(plan); sim.rng = seed|0;
+ return { rows: runScenario(city, sim, months), sim };
+}
+// Old saves (#103 step 2): a city saved before daily goods and appliances, loaded on day `at` of its run. mode: ramp (what
+// loading does: the new penalty ramps in over NEED_RAMP days), full (no buffer: the whole penalty at once) or none (as if the
+// new needs cost no mood). Returns the population at every month end after loading.
+export function oldSaveRun(make: () => { city: City; sim: SimState }, mode: 'ramp' | 'full' | 'none', at = 30, months = 4) {
+ const { city, sim } = make();
+ sim.needsFrom = 1e9; // before loading it ran on a version without the new needs
+ for (let d = 0; d < at; d++) step(city, sim);
+ sim.needsFrom = mode === 'ramp' ? sim.day : mode === 'full' ? -NEED_RAMP : 1e9;
+ const pops = [sim.pop], moods = [sim.happiness];
+ for (let m = 0; m < months; m++) { for (let d = 0; d < 30; d++) step(city, sim); pops.push(sim.pop); moods.push(sim.happiness); }
+ return { pops, moods, sim };
 }

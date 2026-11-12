@@ -126,10 +126,11 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
-export function migrate(raw: unknown): Raw {
+// to: stop at that version (tests check one step at a time); every load goes all the way.
+export function migrate(raw: unknown, to = SAVE_VERSION): Raw {
  let v = versionOf(raw), cur = raw as Raw;
  if (v > SAVE_VERSION) throw new SaveContentError('version', `存档版本 ${v}，当前游戏只支持到版本 ${SAVE_VERSION}`);
- while (v < SAVE_VERSION) {
+ while (v < to) {
   const step = MIGRATIONS[v]; if (!step) return corrupt(`无法从版本 ${v} 升级`);
   cur = step(cur); v++;
  }

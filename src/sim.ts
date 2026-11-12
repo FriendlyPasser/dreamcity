@@ -436,6 +436,12 @@ export function chainSupply(b: Building, a: Pick<Analysis, 'food' | 'daily' | 'a
 }
 // A home short of daily goods or appliances (#103) stays at its floors until supply returns.
 export const homeShort = (b: Building, a: Pick<Analysis, 'daily' | 'appl'>) => (a.daily.share.get(b.id) ?? 1) < GROW_SUPPLY || (a.appl.share.get(b.id) ?? 1) < GROW_SUPPLY;
+// Whether a building may add a floor today (before the day's dice): demand for its zone, mostly occupied, below its height
+// limits, on valuable enough land, and (a home) not short of daily goods or appliances.
+export function canAddFloor(b: Building, a: Pick<Analysis, 'daily' | 'appl' | 'landValue'>, s: Pick<SimState, 'demand' | 'milestone' | 'free'>) {
+ const z = ZONE_OF[b.kind], n = Math.round(Math.sqrt(a.landValue.length)), v = a.landValue[b.y*n+b.x];
+ return demandOf(s.demand, z) > .1 && occ(b) > .7 && !(housesPeople(z) && homeShort(b, a)) && b.floors < Math.min(maxFloors(b), floorCap(s.milestone, s.free)) && v > .38+b.floors*(z===5 ? .04 : .08);
+}
 // Farmland cleans the air around it (a belt of farms buffers homes from workshops): pollution removed at the plot, fading
 // out over radius tiles. A tree removes .08 over 2 tiles; a workshop adds .45 over 6.
 export const FARM_CLEAN = { radius: 5, amount: .15 };
@@ -533,8 +539,9 @@ export function step(city: City, s: SimState): StepResult {
  // Upgrades on valuable, well-occupied land with demand.
  const alive = list.filter(b => city.buildings.has(b.id));
  for (let k = 0; k < Math.min(2, alive.length); k++) {
-  const b = alive[Math.floor(rand(s)*alive.length)], z = ZONE_OF[b.kind], dem = demandOf(s.demand, z), v = a.landValue[b.y*n+b.x];
-  if (dem > .1 && occ(b) > .7 && !(housesPeople(z) && homeShort(b, a)) && b.floors < Math.min(maxFloors(b), floorCap(s.milestone, s.free)) && v > .38+b.floors*(z===5 ? .04 : .08) && rand(s) < .2) {
+  const b = alive[Math.floor(rand(s)*alive.length)];
+  if (canAddFloor(b, a, s) && rand(s) < .2) {
+   const z = ZONE_OF[b.kind];
    b.floors++; if (z===1 && b.floors>=4 && b.w*b.d>=2) b.kind = 'tower'; res.upgraded.push(b);
   }
  }
