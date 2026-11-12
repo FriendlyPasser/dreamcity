@@ -8,7 +8,7 @@ import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress
 import { claimReadyGoals, type GoalDef } from './goals';
 import { maybeQueueSoftEvent, liveTraces, type Trace } from './events';
 import { stepFestival, type FestivalNote } from './festivals';
-import { foodBalance, foodGaps, noFood, tradeMoney, FOOD, type FoodBalance, type FoodStats } from './food';
+import { foodBalance, foodGaps, noFood, tradeMoney, FOOD_CHAIN, type FoodBalance, type FoodStats } from './food';
 import { roadComponents } from './traffic';
 import { roadSpec } from './roads';
 import { planTransit, transitCover, TRANSIT, type BusLine, type TransitPlan } from './transit';
@@ -337,7 +337,7 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
  // Food (#53): a home short of food loses mood in proportion; imports need money in the bank.
  const food = foodBalance(city, comp, access, r => routes.dist[r] >= 0, (s.money ?? START_MONEY) > 0), supply = new Float32Array(N).fill(-1);
  for (const [id, v] of food.share) {
-  const b = city.buildings.get(id)!, pen = housesPeople(ZONE_OF[b.kind]) ? FOOD.hunger*(1-v) : 0;
+  const b = city.buildings.get(id)!, pen = housesPeople(ZONE_OF[b.kind]) ? FOOD_CHAIN.short*(1-v) : 0;
   for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) { const i = y*n+x; supply[i] = v; if (pen) happy[i] = clamp(happy[i]-pen, 0, 1); }
  }
  const transit: TransitInfo = { plan, riders: traffic.transit.lines, cover: transitCover(city, plan, ROAD_REACH) };
