@@ -61,7 +61,7 @@ import { isLandmark } from './landmarks';
 import { isLarge } from './large';
 import { MAX_WISHES, WISH_KINDS, type WishKind } from './wishes';
 import { MILESTONES } from './progress';
-import { MAX_LINES, MAX_LINE_STOPS } from './transit';
+import { MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES } from './transit';
 import { connectToEdge } from './traffic';
 import { checkAlbum, type AlbumPhoto } from './album';
 import { FLOW_KEYS, noChain } from './goods';
@@ -290,7 +290,8 @@ function checkSim(raw: unknown): SimState {
   if (typeof l.name !== 'string' || l.name.length > 24) bad('lines.name');
   if (!int(l.color, 0, 0xffffff)) bad('lines.color');
   if (!Array.isArray(l.stops) || l.stops.length > MAX_LINE_STOPS || !l.stops.every(id => int(id, 1, 2**31-1))) bad('lines.stops');
-  return { id: l.id, name: l.name, color: l.color, stops: [...l.stops] };
+  if (l.vehicles !== undefined && !int(l.vehicles, 1, MAX_VEHICLES)) bad('lines.vehicles');
+  return l.vehicles === undefined ? { id: l.id, name: l.name, color: l.color, stops: [...l.stops] } : { id: l.id, name: l.name, color: l.color, stops: [...l.stops], vehicles: l.vehicles };
  });
  // Like nextId: derived, so repaired rather than rejected.
  if (!int(s.nextLine, 1, 1e6) || [...ids].some(id => id >= s.nextLine)) s.nextLine = Math.max(0, ...ids)+1;

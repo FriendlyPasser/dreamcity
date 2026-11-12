@@ -1,6 +1,6 @@
 // The 公交 tool's pure helpers (#57): the line being drawn, the line list, and per-tile route colours for the layer. No DOM.
 import type { City } from './core';
-import { planLine, LINE_COLORS, MAX_LINE_STOPS, type BusLine, type LinePlan, type TransitPlan } from './transit';
+import { planLine, lineVehicles, LINE_COLORS, MAX_LINE_STOPS, MAX_VEHICLES, type BusLine, type LinePlan, type TransitPlan } from './transit';
 export type TransitMode = 'stop' | 'line';
 // A line being drawn or edited: id 0 for a new line.
 export type Draft = { id: number; stops: number[] };
@@ -24,12 +24,13 @@ export function draftText(d: Draft | null, p: LinePlan | null) {
 }
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-// One row per line: colour, name, riders today against capacity, edit and delete buttons.
+// One row per line: colour, name, riders today against capacity, its vehicles with − / + (#108), edit and delete buttons.
 export function lineListHtml(lines: BusLine[], plan: TransitPlan | null, riders: number[] | null) {
  return lines.map(l => {
   const k = plan?.lines.findIndex(p => p.id === l.id) ?? -1, p = k >= 0 ? plan!.lines[k] : null;
   const stat = !p ? `${l.stops.length} 站` : p.ok ? `${riders?.[k] ?? 0} / ${p.capacity} 人 · ${p.stops.length} 站` : `停运：${p.why}`;
-  return `<li><i style="background:${hex(l.color)}"></i><b>${esc(l.name)}</b><span>${stat}</span><button type="button" class="btn-text" data-line-edit="${l.id}">编辑</button><button type="button" class="btn-text" data-line-del="${l.id}">删除</button></li>`;
+  const v = lineVehicles(l), veh = `<span class="line-veh"><button type="button" class="btn-text" data-line-veh="${l.id}" data-n="${v-1}" aria-label="${esc(l.name)}减一辆车"${v <= 1 ? ' disabled' : ''}>−</button>${v} 辆<button type="button" class="btn-text" data-line-veh="${l.id}" data-n="${v+1}" aria-label="${esc(l.name)}加一辆车"${v >= MAX_VEHICLES ? ' disabled' : ''}>+</button></span>`;
+  return `<li><i style="background:${hex(l.color)}"></i><b>${esc(l.name)}</b><span>${stat}</span>${veh}<button type="button" class="btn-text" data-line-edit="${l.id}">编辑</button><button type="button" class="btn-text" data-line-del="${l.id}">删除</button></li>`;
  }).join('');
 }
 // Route colour per road tile for the 公交覆盖 layer (-1 none); a tile on several lines shows the first.

@@ -1,5 +1,6 @@
-// Bus lines (#57 part two). Pure and deterministic, like traffic.ts. A stop is a 1×1 building ('stop') beside a road; a line is
-// an ordered list of stop ids kept in the sim state (sim.lines). Buses run the line's road path out and back.
+// Public transit (#57, #108). Pure and deterministic, like traffic.ts. Each mode is a row of MODES; bus is the first.
+// A stop is a 1×1 building ('stop') beside a road; a line is an ordered list of stop ids kept in the sim state (sim.lines).
+// Buses run the line's road path out and back.
 //
 // Mode choice: a commuter whose home access road and job access road are both within WALK_REACH road steps of stops on the same
 // line may ride. The share taking the bus falls off smoothly (logit) as the bus trip gets slower than the car: walk to the stop,
@@ -8,7 +9,8 @@
 import { City } from './core';
 import { findPath, MINUTES_PER_TILE, BASE_COMMUTE } from './traffic';
 import { roadSpec } from './roads';
-export type BusLine = { id: number; name: string; color: number; stops: number[] };
+// vehicles (#108): the line's own vehicle count at budget 1; absent means the mode's default (every line before #108).
+export type BusLine = { id: number; name: string; color: number; stops: number[]; vehicles?: number };
 // Transit modes (#108 step 1): every number a mode needs, so later modes (tram, metro, ferry) are new rows, not new code.
 // Bus is the first, and its numbers are exactly the ones #57 shipped.
 export type ModeKind = 'bus';
@@ -36,7 +38,9 @@ export const TRANSIT = {
  capacity: BUS.capacity, peak: BUS.peak, maxShare: BUS.maxShare, scale: BUS.scale, pcu: BUS.pcu,
 } as const;
 export const LINE_COLORS = [0xe0735f, 0x4f8fd6, 0x58b27b, 0xe8b23d, 0x9b7ad0, 0x46b5b8];
-export const MAX_LINES = 12, MAX_LINE_STOPS = 24;
+export const MAX_LINES = 12, MAX_LINE_STOPS = 24, MAX_VEHICLES = 8;
+// A line's vehicle count at budget 1: its own (#108), or the mode's default.
+export const lineVehicles = (l: Pick<BusLine, 'vehicles'>, mode: TransitMode = BUS) => l.vehicles ?? mode.vehicles;
 // One line, planned on today's map. ok false (with why) when it has fewer than two standing stops or they are not connected.
 export type LinePlan = {
  id: number; name: string; color: number; ok: boolean; why: string;
@@ -64,7 +68,8 @@ export function stopSpot(city: City, p: { x: number; y: number }) {
  return { free, road, ok: free && road };
 }
 // Vehicles a line runs: the mode's count scaled by the service budget, at least one.
-export const vehiclesFor = (mode: TransitMode, budget: number) => Math.max(1, Math.round(mode.vehicles*budget));
+// The service budget stays a city-wide multiplier on every line's own count (#108).
+export const vehiclesFor = (mode: TransitMode, budget: number, base = mode.vehicles) => Math.max(1, Math.round(base*budget));
 export const busesFor = (budget: number) => vehiclesFor(BUS, budget);
 export function planLine(city: City, line: BusLine, budget: number): LinePlan {
  const mode = BUS, n = city.size, stops: number[] = [], stopRoadTiles: number[] = [];
@@ -78,7 +83,7 @@ export function planLine(city: City, line: BusLine, budget: number): LinePlan {
   if (!seg) return { ...base, why: '有两站之间没有道路相连' };
   path.push(...seg.slice(1)); at.push(path.length-1);
  }
- const buses = vehiclesFor(mode, budget), roundTrip = 2*(path.length*mode.tileMinutes+stops.length*mode.dwell);
+ const buses = vehiclesFor(mode, budget, lineVehicles(line, mode)), roundTrip = 2*(path.length*mode.tileMinutes+stops.length*mode.dwell);
  const runs = buses*Math.max(1, Math.floor(mode.peak/roundTrip)), headway = roundTrip/buses;
  const near = new Map<number, [number, number]>();
  stopRoadTiles.forEach((s, k) => {
