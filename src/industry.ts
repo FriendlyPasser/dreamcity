@@ -25,7 +25,7 @@ export function shortfalls(k: Chain, groups: readonly ChainGroup[]): Record<Shor
   if (g.heldIn >= 1) r.freight += gap;
   else if (g.outside) r.broke += gap; // a network with a way out imports what it lacks, unless the city cannot pay
   else if (!k.raw) r.cutoff += gap;
-  else r[g.raw < g.proc ? 'raw' : 'proc'] += gap;
+  else r[g.raw <= g.proc ? 'raw' : 'proc'] += gap; // the scarcer of the two holds the chain back
  }
  return r;
 }

@@ -11,13 +11,14 @@ import { cityNames, cn, streetAt, type CityNames } from './names';
 import { bridgeCount, thankLetter } from './letters';
 import { MOOD_BOOST_MAX } from './goals';
 import type { Analysis, SimState } from './sim';
+import { importShare } from './goods';
 
-export type WishKind = 'farm' | 'bridge' | 'bus' | 'expand' | 'park' | 'shop' | 'jam' | 'smoke';
+export type WishKind = 'farm' | 'bridge' | 'bus' | 'expand' | 'park' | 'shop' | 'jam' | 'smoke' | 'wood';
 // at: the tile to look at; ref: the building the wish is about (0 when it is about a place); n: a number remembered when
 // the wish was made (trees nearby for 'smoke'); day: the day it was made.
 export type Wish = { id: number; kind: WishKind; at: number; ref: number; n: number; day: number; accepted: boolean };
 export type WishDecline = { key: string; day: number };
-export const WISH_KINDS: WishKind[] = ['farm', 'bridge', 'bus', 'expand', 'park', 'shop', 'jam', 'smoke'];
+export const WISH_KINDS: WishKind[] = ['farm', 'bridge', 'bus', 'expand', 'park', 'shop', 'jam', 'smoke', 'wood'];
 // Systems a new player has not tried yet come up once, as a wish, before anything else (onboarding).
 export const ONBOARDING: WishKind[] = ['farm', 'bridge', 'bus', 'expand'];
 export const MAX_WISHES = 3, WISH_GAP = 10, DECLINE_GAP = 20, DECLINE_COOLDOWN = 90;
@@ -25,11 +26,13 @@ export const MAX_WISHES = 3, WISH_GAP = 10, DECLINE_GAP = 20, DECLINE_COOLDOWN =
 export const WISH = { effects: true };
 export const REWARD: Record<WishKind, { money?: number; mood?: number }> = {
  farm: { money: 500 }, bridge: { money: 1000 }, bus: { money: 800 }, expand: { money: 800 },
- park: { mood: .03 }, shop: { money: 600 }, jam: { mood: .02 }, smoke: { mood: .03 },
+ park: { mood: .03 }, shop: { money: 600 }, jam: { mood: .02 }, smoke: { mood: .03 }, wood: { money: 800 },
 };
 // Thresholds, each the plain reading of a number the card / analysis already shows.
 export const PARK_LOW = .15, PARK_OK = .3, SHOP_REACH = 8, SHOP_FEW = 40, SHOP_OK = 60, SHOP_MORE = 30, JAM = 1.2, JAM_OK = .9;
 export const SMOKE = .3, SMOKE_OK = .15, SMOKE_REACH = 8, TREE_REACH = 3, TREES_MORE = 3;
+// wood (#103 step 5): a home whose network's shops sell daily goods mostly from outside (over WOOD_ASK); done at WOOD_OK or less.
+export const WOOD_ASK = .6, WOOD_OK = .4;
 
 const wishRand = (s: SimState) => { s.wishRng = Math.imul(1664525, s.wishRng)+1013904223|0; return (s.wishRng>>>0)/4294967296; };
 export const wishKey = (w: Pick<Wish, 'kind' | 'at' | 'ref'>) => `${w.kind}:${w.ref || w.at}`;
@@ -65,6 +68,8 @@ const treesNear = (c: Ctx, b: Building) => near(c, b, TREE_REACH, o => o.kind ==
 const hasFarm = (c: Ctx) => { for (const b of c.city.buildings.values()) if (b.kind === 'farm') return true; return c.city.zones.includes(8); };
 const anyRoad = (c: Ctx) => c.city.roads.some(v => v > 0);
 const hasLine = (s: SimState) => s.lines.some(l => l.stops.length >= 2);
+// The share of a home's network's daily goods brought from outside (#103 step 5); null when it is not in the chain.
+const dailyImport = (c: Ctx, id: number) => { const d = c.a.daily, gi = d?.group.get(id); if (!d || gi === undefined || !(d.role.get(id)?.need)) return null; const g = d.groups[gi]; return g.sold >= 1 ? importShare(g) : null; };
 const home = (c: Ctx, w: Wish) => { const b = c.city.buildings.get(w.ref); return b && housesPeople(ZONE_OF[b.kind]) ? b : null; };
 
 const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wish) => Status }> = {
@@ -143,6 +148,12 @@ const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wi
   },
   status: (c, w) => !c.city.roads[w.at] ? 'gone' : loadOf(c.city.roads, c.a.traffic.flow, w.at) <= JAM_OK ? 'done' : 'open',
  },
+ // #103 step 5: a home that wants daily goods, in a network whose shops get them mostly from outside. Done when local wood and
+ // workshops make most of them (or the shops stop selling imported ones).
+ wood: {
+  find: c => { const addr = cityNames(c.city, c.s.streets).addr; return [...c.city.buildings.values()].filter(b => lived(b) && addr.has(b.id) && (dailyImport(c, b.id) ?? 0) > WOOD_ASK).sort((p, q) => p.id-q.id).slice(0, 4).map(b => ({ at: tileOf(c.n, b), ref: b.id })); },
+  status: (c, w) => { const b = home(c, w); if (!b) return 'gone'; const v = dailyImport(c, b.id); return v === null ? 'gone' : v <= WOOD_OK ? 'done' : 'open'; },
+ },
  // A home in workshop smoke. Done when a row of trees (three more within reach) is planted, or the air clears.
  smoke: {
   find: c => sorted([...c.city.buildings.values()].filter(b => lived(b) && c.a.pollution[tileOf(c.n, b)] > SMOKE && near(c, b, SMOKE_REACH, o => ZONE_OF[o.kind] === 3) > 0), b => -c.a.pollution[tileOf(c.n, b)]*1e6+b.id)
@@ -185,6 +196,7 @@ const thanks: Record<WishKind, string> = {
  shop: '最近店里常有熟客。傍晚的灯，可以晚一点再关了。',
  jam: '早上的路顺多了。到的时候，咖啡还是热的。',
  smoke: '树种上了。阳台上的衣服，又是太阳的味道。',
+ wood: '林场的木头做成了椅子。坐上去，还有一点树的味道。',
 };
 export const WISH_THANKS = thanks;
 
@@ -252,6 +264,7 @@ export function describeWish(city: City, s: Pick<SimState, 'streets'> & { free?:
   case 'park': return { place, reward, title: `${place}的住户想要一座公园`, body: '楼下没有可以坐一会儿的地方。附近要是有一片草地就好了。', hint: '在附近建一座街心公园' };
   case 'shop': return { place, reward, title: `${place}想要更多客人`, body: '傍晚店里总是很安静。周围再多几户人家，灯就不会那么早熄了。', hint: '在这家店附近划住宅区' };
   case 'jam': return { place: street || place, reward, title: `${street || '这条街'}早上太堵了`, body: '上班的时候，车在这里排成一列。要是再多一条路就好了。', hint: '加修一条平行的路，或把这段升级成大道' };
+  case 'wood': return { place, reward, title: '想买本地做的家具', body: '店里的桌椅都是城外运来的。附近要是有林场和工坊，木头就不用走那么远。', hint: '划一片林业区（工业区工具里的「林场」），同一片路网里留一片工坊' };
   case 'smoke': return { place, reward, title: '工坊的烟飘过来了', body: `${place}的阳台上，晾的衣服有一点烟的味道。中间要是有一排树就好了。`, hint: `在这栋楼周围种 ${TREES_MORE} 棵树` };
  }
 }

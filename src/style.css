@@ -518,10 +518,9 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 .ind-note .btn-text{margin:0;padding:2px 4px;color:var(--warn-text)}
 @media (max-width:600px){
  .industry-dialog{padding:20px 12px 12px}
- .ind-flow{gap:8px}
- .ind-node+.ind-node::before{left:-8px;font-size:9px}
- .ind-node button{padding:4px 3px;font-size:10px}
- .ind-node b{font-size:10px}
+ .ind-flow{gap:7px}
+ .ind-node+.ind-node::before{content:'';left:-5px;width:3px;height:3px;border-radius:50%;background:var(--soft)}
+ .ind-node button{padding:4px 3px;letter-spacing:-.2px}
 }
 @media (max-height:640px){
  .industry-dialog{padding-top:18px;padding-bottom:10px}

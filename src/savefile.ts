@@ -43,6 +43,10 @@
 // 20  Freight (#103 step 4): 3×3 'depot' (货运站) and 'dock' (码头) buildings, sim.freight (the day's freight cap, goods in and
 //     out, what the cap kept out, trucks) and heldIn / heldOut on each chain's flows. A version-19 city had no cap: nothing
 //     was held (0), and its freight totals are zero until its first day fills them.
+// 21  Industry letters and wish (#103 step 5): letters may carry the triggers 'hiring' (a workshop nearby is hiring) and
+//     'imports' (the shops' daily goods come from outside), and a wish may be 'wood' (local furniture). The shape is unchanged
+//     and older saves have none, so the step only relabels (as for 14); the bump makes an older game report a newer save
+//     instead of rejecting an unknown letter or wish.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
@@ -61,7 +65,7 @@ import { FLOW_KEYS, noChain } from './goods';
 import { NEED_RAMP } from './chains';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 20;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 21;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -148,6 +152,8 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   const held = (f: unknown) => isObj(f) ? { heldIn: 0, heldOut: 0, ...f } : f;
   return { ...raw, version: 20, sim: { freight: noFreight(), ...sim, food: held(sim.food), daily: held(sim.daily), appl: held(sim.appl) } };
  },
+ // Industry letters and wish (#103 step 5). Older saves have none: nothing to fill.
+ 20: raw => ({ ...raw, version: 21 }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -289,7 +295,7 @@ function checkSim(raw: unknown): SimState {
   return { at: p.at, axis: p.axis, name: p.name };
  });
  if (!Array.isArray(s.letters)) bad('letters');
- const TRIGGERS = new Set(['park','shop','snow','commute','food','bridge','transit','cutoff','wish','needs']);
+ const TRIGGERS = new Set(['park','shop','snow','commute','food','bridge','transit','cutoff','wish','needs','hiring','imports']);
  s.letters = s.letters.slice(-12).map(l => {
   if (!isObj(l) || typeof l.id !== 'string' || !l.id.length || l.id.length > 64) bad('letters');
   if (!TRIGGERS.has(l.trigger as string) || !int(l.day, 0, 1e9) || !int(l.at, 0, 2**31-1)) bad('letters');

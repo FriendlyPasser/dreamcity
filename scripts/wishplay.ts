@@ -61,6 +61,8 @@ function fix(city: City, s: SimState, w: Wish, ok: (e: Edit) => boolean) {
  switch (w.kind) {
   case 'farm': return ok({ t: 'zone', a: { x: 152, y: 129 }, b: { x: 158, y: 142 }, z: 8 }) || ok({ t: 'zone', a: { x: wx-6, y: wy+2 }, b: { x: wx, y: wy+6 }, z: 8 });
   case 'park': { const p = parkSpot(city, s, w); return !!p && ok({ t: 'service', kind: 'park', p }); }
+  // #103 step 5: a strip of forestry by the workshops, on the same roads.
+  case 'wood': return ok({ t: 'zone', a: { x: 152, y: 129 }, b: { x: 158, y: 142 }, z: 9 }) || ok({ t: 'zone', a: { x: 141, y: 129 }, b: { x: 149, y: 142 }, z: 9 }) || ok({ t: 'zone', a: { x: wx-6, y: wy+2 }, b: { x: wx, y: wy+6 }, z: 9 });
   case 'smoke': { let k = 0; ring(3, (x, y) => (ok({ t: 'tree', p: { x, y } }) && ++k >= 3)); return k > 0; }
   case 'expand': return ok({ t: 'expand', block: w.n });
   case 'jam': { // upgrade the congested run to 大道
