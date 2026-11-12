@@ -54,9 +54,18 @@ test('a second commodity runs through the same balancing with its own zones and 
  assert.deepEqual(run(FOOD_CHAIN, c).stats.need, 128, 'food on the same street is untouched by the other chain');
 });
 
-test('the demo district day by day: food chain, trade and demand pulls match main before #103', () => {
- // Fingerprint of 90 days of sim.food, sim.trade, the chain's demand pulls and mood, taken on main e31a5af before the rewrite.
+test('the demo district day by day: the food chain itself is exactly main before step 2 of #103', () => {
+ // 90 days of sim.food (under its old names), farm and mill pulls, hashed on main 1ddef7d before daily goods and appliances.
+ const c = createDemo(), s = newState(1), h = createHash('sha256');
+ const old = (f: typeof s.food) => ({ need: f.need, crops: f.raw, mill: f.proc, retail: f.retail, local: f.local, cropsIn: f.rawIn, imported: f.imported, exported: f.exported, cropsOut: f.rawOut, sold: f.sold });
+ for (let d = 0; d < 90; d++) { step(c, s); h.update(JSON.stringify([old(s.food), s.demand.farm, s.demand.mill])); }
+ assert.equal(h.digest('hex').slice(0, 16), '600d2b828776c6b1');
+});
+
+test('the demo district day by day: food, trade, demand pulls and mood are pinned', () => {
+ // Re-pinned for step 2 of #103 (was 6070dcbb557426dd on main): the demo now also buys daily goods, which moves trade and
+ // the shop pull; the food chain above is unchanged.
  const c = createDemo(), s = newState(1), h = createHash('sha256');
  for (let d = 0; d < 90; d++) { step(c, s); h.update(JSON.stringify([s.food, s.trade, s.demand.farm, s.demand.mill, s.demand.c, s.happiness])); }
- assert.equal(h.digest('hex').slice(0, 16), '6070dcbb557426dd');
+ assert.equal(h.digest('hex').slice(0, 16), '3675623b7dc9f626');
 });

@@ -125,12 +125,12 @@ test('festivals and events never move the sim rng or the wish stream; effects of
   try { const c = createDemo(), s = newState(7); return fingerprint(c, s, 90); } finally { FESTIVAL.effects = true; WISH.effects = true; }
  };
  const off = play(false), on = play(true);
- assert.deepEqual({ h: off.h, pop: off.pop, money: off.money, rng: off.rng }, { h: 772985296, pop: 827, money: 31820, rng: -572905870 });
+ assert.deepEqual({ h: off.h, pop: off.pop, money: off.money, rng: off.rng }, { h: 3163113752, pop: 827, money: 31653, rng: -572905870 });
  assert.deepEqual(on.rngs, off.rngs, 'the sim rng draws exactly the same numbers every day');
  assert.equal(on.wishRng, off.wishRng, 'and the wishes see the same stream');
  const first = on.moneys.findIndex((m, i) => m !== off.moneys[i]);
  assert.equal(first, firstDay('ginkgo'), 'the first difference is the first day of 银杏祭');
- assert.deepEqual({ h: on.h, pop: on.pop, money: on.money, rng: on.rng }, { h: 1043165131, pop: 827, money: 31995, rng: -572905870 });
+ assert.deepEqual({ h: on.h, pop: on.pop, money: on.money, rng: on.rng }, { h: 3692322289, pop: 827, money: 31828, rng: -572905870 });
 });
 
 test('answering every city event changes money and mood only, never the sim rng', () => {
