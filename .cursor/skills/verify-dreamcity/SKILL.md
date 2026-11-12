@@ -70,6 +70,7 @@ Harness: **`control-dreamcity browser …`** reconnects over CDP to the Chromium
 | `#cost-tag` `#toast` `#confirm-dialog` `#confirm-choices button` `#event-dialog [data-choice]` | Hover/drag preview, status line, confirms, 城市小事 |
 | `#btn-settings` `#cities` `#start-guided` `#start-demo` | Settings → 我的城市 → new / demo |
 | `#hud-money` `#drawer-finance` `#drawer-settings` | Finance / settings drawers |
+| `#rail-food` `#industry-dialog` `.ind-row[data-chain]` `.ind-node[data-stage]` `.ind-note` | 产业 panel (#103): rows per commodity, links, short-link note |
 | `.layer-btn[data-info="layer:police"]` | Coverage layers |
 | `#hide-ui` / key `h` | Hide chrome |
 | `window.dreamcity` | Read-only test hooks: `look` `screenOf` `tile` (incl. `water` / `open`) `land()` (`preset` `water` `open[]` `expandView`) `list` `sim` `worker` `buses`. `setMilestone` / `edit` / `queueEvent` are e2e setters, not proof paths |
@@ -98,6 +99,7 @@ Extra drive options:
 - `browser drag … --peek '#cost-tag'` reads the tag while the button is still down, before release.
 - `--audio` on `drag` / `click-tile` counts the Web Audio nodes created by the action through CDP (read-only). The error cue is `Oscillator: 2, AudioBufferSource: 0`, the zone cue is `1 / 1`, and a silent no-op is all zeros. Keep the sim paused while measuring.
 - `browser download --selector S --path P` clicks a button that saves a file (postcard, album collage) and writes that file under artifacts instead of the browser's downloads; it returns the file name and byte count.
+- `browser viewport --width W --height H` resizes the page (layout checks at 1280×800, 960×600, 390×844); `browser open` puts it back to 1440×900.
 - `browser wait --fn` accepts either an expression or a `() => …` function and polls until it is truthy.
 
 Follow the feature file under `features/` for the journey you are proving. Recipes act through the real canvas and DOM — do not call internal setters to fake a completed user action (hooks like `look` / `screenOf` are camera/read helpers only).
@@ -146,7 +148,7 @@ Invocation expects repo `node_modules/playwright` (declared in package.json). Pu
 
 ## Feature map
 
-See [`features/README.md`](features/README.md). Features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels, lot/building card, terrain/water/bridges, map expansion, bus lines, resident mailbox, resident wishes, photo mode and postcards, growth album, milestone celebration, growth touches, festivals and city events, street decorations, landmarks, free build, large facilities.
+See [`features/README.md`](features/README.md). Features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels, lot/building card, terrain/water/bridges, map expansion, bus lines, resident mailbox, resident wishes, photo mode and postcards, growth album, milestone celebration, growth touches, festivals and city events, street decorations, landmarks, free build, large facilities, industry panel.
 
 ## Isolation
 
