@@ -24,13 +24,32 @@ function rowHtml(r: IndustryRow) {
  return `<section class="ind-row${r.short ? ' warn' : ''}" data-chain="${r.id}"><header><button type="button" class="ind-name" data-layer="${CHAIN_LAYER[r.id]}">${esc(r.name)}<small>${r.want >= 1 ? `买到 ${Math.round(r.fed*100)}%` : '—'}</small></button></header>`
   +`<ol class="ind-flow">${nodes}</ol><p class="ind-note">${r.short ? `<button type="button" class="btn-text" data-layer="${r.layer}">${esc(r.note)} ›</button>` : esc(r.note)}</p></section>`;
 }
-let last = '';
+// Painted in place while the panel is open (the city keeps running behind it): text, marks and links change, the elements
+// stay, so a link under the pointer is never swapped out mid-click. The rows are built once per opening.
+function paintRow(el: HTMLElement, r: IndustryRow) {
+ el.classList.toggle('warn', !!r.short);
+ el.querySelector('.ind-name small')!.textContent = r.want >= 1 ? `买到 ${Math.round(r.fed*100)}%` : '—';
+ el.querySelectorAll<HTMLElement>('.ind-node').forEach((li, i) => {
+  const nd = r.nodes[i], b = li.querySelector('button')!;
+  li.classList.toggle('short', nd.short);
+  b.dataset.layer = nd.short ? r.layer : CHAIN_LAYER[r.id];
+  b.setAttribute('aria-label', `${r.name} · ${nd.label} · ${nd.value}${nd.short ? ' · 短了' : ''}`);
+  b.querySelector('small')!.textContent = nd.label; b.querySelector('b')!.textContent = nd.value;
+ });
+ const note = el.querySelector<HTMLElement>('.ind-note')!, btn = note.querySelector<HTMLButtonElement>('button');
+ if (r.short) {
+  const text = `${r.note} ›`;
+  if (btn) { if (btn.textContent !== text) btn.textContent = text; btn.dataset.layer = r.layer; }
+  else note.innerHTML = `<button type="button" class="btn-text" data-layer="${r.layer}">${esc(text)}</button>`;
+ } else if (btn || note.textContent !== r.note) note.textContent = r.note;
+}
 export function paintIndustry(input: IndustryInput) {
- const html = industryRows(input).map(rowHtml).join('');
- if (html === last) return;
- last = html; $('#industry-rows').innerHTML = html;
+ const rows = industryRows(input), box = $('#industry-rows'), els = box.querySelectorAll<HTMLElement>('.ind-row');
+ if (els.length !== rows.length) { box.innerHTML = rows.map(rowHtml).join(''); return; }
+ rows.forEach((r, i) => paintRow(els[i], r));
 }
 export function openIndustry(input: IndustryInput) {
- last = ''; paintIndustry(input);
+ $('#industry-rows').innerHTML = '';
+ paintIndustry(input);
  const d = industryDialog(); if (!d.open) d.showModal();
 }

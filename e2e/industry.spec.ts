@@ -46,8 +46,11 @@ test('产业面板：断了城外的路，日用品那一行标出短的一环�
   for (let i = 0; i < n; i++) for (const [x, y] of [[i, 0], [i, n-1], [0, i], [n-1, i]]) roads[y*n+x] = 0;
   g.city.roads = { '$bytes': roads.toString('base64') };
   await page.locator('#import-file').setInputFiles({ name: 'cut.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(g)) });
-  await expect.poll(() => game.dc(d => d.sim.daily.want > 0 && d.sim.daily.fed < .5), { timeout: 60_000 }).toBe(true);
+  await expect.poll(() => game.dc(d => { const n = d.mapSize; let k = 0; for (let i = 0; i < n; i++) for (const [x, y] of [[i, 0], [i, n-1], [0, i], [n-1, i]]) if (d.tile(x, y).road) k++; return k; })).toBe(0);
   await page.keyboard.press('Escape');
+  // Let a day or two pass so the day's totals follow the cut.
+  if (await game.speed() !== '3') await page.click('[data-speed="3"]');
+  await expect.poll(() => game.dc(d => d.sim.daily.want > 0 && d.sim.daily.fed < .5), { timeout: 60_000 }).toBe(true);
   await page.click('#rail-food');
   const row = page.locator('#industry-dialog .ind-row[data-chain="daily"]');
   await expect(row).toHaveClass(/warn/);
@@ -88,7 +91,7 @@ test('建筑卡：商店写今天的营业额、利润和货从哪里来；住�
     return '';
   };
   const shop = await read(['shop'], '货从哪里来');
-  expect(shop).toContain('今天营业额'); expect(shop).toContain('今天利润'); expect(shop).toMatch(/货从哪里来\s*\S*(本地|城外)/);
+  expect(shop).toContain('今天营业额'); expect(shop).toContain('今天利润'); expect(shop).toMatch(/货从哪里来\s*\S+ (本地|城外)/);
   const home = await read(['home', 'highrise', 'house'], '想买');
   expect(home).toMatch(/想买 \d+ 份\/天 · 买到 \d+%/);
   expect(home).toContain('收入');
@@ -97,9 +100,8 @@ test('建筑卡：商店写今天的营业额、利润和货从哪里来；住�
 test('来信：产业的两种来信能在信箱里读到', async ({ page, game }) => {
   await game.boot();
   await page.click('[data-speed="1"]'); await expect.poll(() => game.speed()).toBe('0');
-  for (const t of ['imports', 'hiring']) {
-    await game.dc((d: any) => d.queueLetter(t === 'imports' ? 'imports' : 'hiring'));
-  }
+  await game.dc(d => d.queueLetter('imports'));
+  await game.dc(d => d.queueLetter('hiring'));
   await page.locator('[data-alert="mail"]').click();
   const dlg = page.locator('#mail-dialog');
   await expect(dlg).toBeVisible();
