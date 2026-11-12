@@ -34,9 +34,10 @@ export const INDUSTRIES:[Zone,string,string,string][]=[[3,'工业','小工坊 ·
 export const ZONE_COLOR=[0,0x6cc497,0x86a5e8,0xf2b84b,0xaedb8c,0x3f9f86,0xb595dd,0x7cc6d6,0xa97c50,0x5e8c4a];
 // Info layers: value read from the analysis, and whether high is good.
 // supply (#53): how well each building is supplied in the food chain (fed homes, stocked shops, busy workshops and farms).
+// supplyDaily / supplyAppl (#103 step 5): the same for daily goods and appliances; reached from the industry panel.
 // transit (#57): walking catchment of bus stops, with each line's route drawn in its colour.
-export type Layer='none'|'traffic'|'happiness'|'pollution'|'noise'|'supply'|'transit'|Exclude<ServiceKind,'utility'>;
-export const LAYERS:[Layer,string][]=[['none','无'],['traffic','交通拥堵'],['happiness','满意度'],['pollution','污染'],['noise','噪音'],['supply','食物供应'],['transit','公交覆盖'],...SERVICE_KINDS.filter(k=>k!=='utility').map(k=>[k,`${SERVICES[k].label}覆盖`] as [Layer,string])];
+export type Layer='none'|'traffic'|'happiness'|'pollution'|'noise'|'supply'|'supplyDaily'|'supplyAppl'|'transit'|Exclude<ServiceKind,'utility'>;
+export const LAYERS:[Layer,string][]=[['none','无'],['traffic','交通拥堵'],['happiness','满意度'],['pollution','污染'],['noise','噪音'],['supply','食物供应'],['supplyDaily','日用品供应'],['supplyAppl','电器供应'],['transit','公交覆盖'],...SERVICE_KINDS.filter(k=>k!=='utility').map(k=>[k,`${SERVICES[k].label}覆盖`] as [Layer,string])];
 // Rail icons: one line-icon set (24×24, round 1.8px strokes in currentColor) so every entry reads alike.
 const svg=(d:string)=>`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 export const ICON={
@@ -54,12 +55,13 @@ export const ICON={
  tree:svg('<path d="M12 3.5 6 12h3l-3.5 5h13L15 12h3z"/><path d="M12 17v3.5"/>'),
  bus:svg('<rect x="5" y="3.5" width="14" height="14" rx="3"/><path d="M5 10.5h14M8 20.5v-3M16 20.5v-3"/><circle cx="8.5" cy="14" r=".8"/><circle cx="15.5" cy="14" r=".8"/>'),
  eye:svg('<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'),
+ factory:svg('<path d="M3.5 20V10l5 3V10l5 3V6.5h3V20z"/><path d="M3.5 20h17M17.5 6.5V4M7 16.5h1.5M12 16.5h1.5"/>'),
  eyeOff:svg('<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/><path d="M4 4l16 16"/>'),
 };
-export const LAYER_ICON:Record<Layer,string>={none:'',traffic:ICON.swap,happiness:ICON.heart,pollution:ICON.cloud,noise:ICON.sound,supply:ICON.bread,transit:ICON.bus,police:ICON.shield,fire:ICON.flame,school:ICON.book,clinic:ICON.cross,park:ICON.tree};
+export const LAYER_ICON:Record<Layer,string>={none:'',traffic:ICON.swap,happiness:ICON.heart,pollution:ICON.cloud,noise:ICON.sound,supply:ICON.bread,supplyDaily:ICON.factory,supplyAppl:ICON.bolt,transit:ICON.bus,police:ICON.shield,fire:ICON.flame,school:ICON.book,clinic:ICON.cross,park:ICON.tree};
 // Left info rail: [value id, icon, label, click action — a layer or nothing]. Below it, one compact button per remaining info layer.
-export const INFO_RAIL:[string,string,string,string][]=[['jobs',ICON.people,'居民 / 岗位供给',''],['mood',ICON.heart,'满意度 · 点击看图层','layer:happiness'],['commute',ICON.swap,'平均通勤 · 点击看交通','layer:traffic'],['power',ICON.bolt,'水电 · 需求 / 供给能力',''],['food',ICON.bread,'食物 · 居民买到 / 需要 · 点击看供应','layer:supply'],['bus',ICON.bus,'公交 · 坐公交上班的占比 · 点击看公交覆盖','layer:transit']];
-export const RAIL_LAYERS=LAYERS.filter(([k])=>!['none','happiness','traffic','supply','transit'].includes(k));
+export const INFO_RAIL:[string,string,string,string][]=[['jobs',ICON.people,'居民 / 岗位供给',''],['mood',ICON.heart,'满意度 · 点击看图层','layer:happiness'],['commute',ICON.swap,'平均通勤 · 点击看交通','layer:traffic'],['power',ICON.bolt,'水电 · 需求 / 供给能力',''],['food',ICON.factory,'产业 · 食物买到 / 需要 · 点击看产业面板','panel:industry'],['bus',ICON.bus,'公交 · 坐公交上班的占比 · 点击看公交覆盖','layer:transit']];
+export const RAIL_LAYERS=LAYERS.filter(([k])=>!['none','happiness','traffic','supply','supplyDaily','supplyAppl','transit'].includes(k));
 export const BAD_HIGH=new Set<Layer>(['pollution','noise','traffic']);
 // Which zone a tool paints; the 住宅区 and 工业区 tools paint the type picked in the tool bar (resZone, indZone).
 export const zoneFor = (t: Tool, resZone: Zone, indZone: Zone = 3): Zone | undefined => t==='zoneR' ? resZone : t==='zoneC' ? 2 : t==='zoneI' ? indZone : undefined;

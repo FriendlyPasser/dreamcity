@@ -8,8 +8,9 @@ import { CAL_START, monthOf, seasonOf, weatherOf } from './seasons'
 import { gateRoutes } from './traffic'
 import type { Analysis, SimState } from './sim'
 import { NEED_RAMP, needRamp } from './chains'
+import { importShare } from './goods'
 
-export type LetterTrigger = 'park' | 'shop' | 'snow' | 'commute' | 'food' | 'bridge' | 'transit' | 'cutoff' | 'wish' | 'needs'
+export type LetterTrigger = 'park' | 'shop' | 'snow' | 'commute' | 'food' | 'bridge' | 'transit' | 'cutoff' | 'wish' | 'needs' | 'hiring' | 'imports'
 export type Letter = {
  id: string
  trigger: LetterTrigger
@@ -24,6 +25,10 @@ export type Letter = {
 export const MAILBOX_CAP = 12, LETTERS_PER_MONTH = 2
 export const FOOD_COOLDOWN = 60, COMMUTE_COOLDOWN = 60, CUTOFF_COOLDOWN = 90
 export const COMMUTE_MIN = 8, COMMUTE_RISE = 2, FOOD_SHORT = .85
+// #103 step 5. hiring: a workshop or tech park still filling up (occupancy under HIRING_OCC) within WALK tiles of a home whose
+// workers have no job or a commute of HIRING_COMMUTE minutes or more; once per workplace. imports: a road network whose shops
+// sell daily goods mostly brought from outside (over IMPORTS_SHARE), at most once every IMPORTS_COOLDOWN days.
+export const HIRING_OCC = .9, WALK = 6, HIRING_COMMUTE = 15, IMPORTS_SHARE = .5, IMPORTS_COOLDOWN = 120, HIRING_LOOK = 32
 
 // Surnames in Chinese characters, in the same handbook tone as the street names. No given names, no kana.
 export const SURNAMES = [
@@ -82,6 +87,18 @@ export const LETTER_COPY: Record<LetterTrigger, string[]> = {
   '楼里有人买了新的电饭锅。听说以后，城里的店都会卖这些了。',
   '想添一张书桌。店里说，木头和零件要慢慢运来。不急，可以等一等。',
  ],
+ // #103 step 5: a workshop or tech park nearby is hiring, and someone in this home could walk there.
+ hiring: [
+  '工坊在招人。走路就能到，想去试试。',
+  '街口的厂房贴了招工的纸。不用挤车，早上可以多睡一会儿。',
+  '听说附近的工坊缺人手。下班的时候，路过看了一眼。',
+ ],
+ // #103 step 5: the shops' daily goods come mostly from outside.
+ imports: [
+  '家具店的木头，今天是从城外运来的。价钱贵了一点。',
+  '想买一张小凳子。店里说，木头要等城外的货车。',
+  '新书架是城外运来的。搬上楼的时候，邻居帮了一把。',
+ ],
  cutoff: [
   '这条街还没有接到城外的路。隔壁的空房子，窗帘一直没有挂上。',
   '路在街口就断了。搬家的车，大概还进不来。',
@@ -89,8 +106,8 @@ export const LETTER_COPY: Record<LetterTrigger, string[]> = {
  ],
 }
 
-const NEW_TRIGGERS: LetterTrigger[] = ['needs', 'snow', 'bridge', 'transit', 'park', 'shop']
-const PROBLEM_TRIGGERS: LetterTrigger[] = ['food', 'commute', 'cutoff']
+const NEW_TRIGGERS: LetterTrigger[] = ['needs', 'snow', 'bridge', 'transit', 'park', 'shop', 'hiring']
+const PROBLEM_TRIGGERS: LetterTrigger[] = ['food', 'commute', 'cutoff', 'imports']
 
 export const winterId = (day: number) => {
  const m = monthOf(day)
@@ -114,6 +131,8 @@ export const bridgeCount = (city: City) => {
 }
 
 const hasLine = (s: SimState) => s.lines.some(l => l.stops.length >= 2)
+// Workplaces that write a hiring letter (#103 step 5): workshops and tech parks.
+const hires = (b: Building) => ZONE_OF[b.kind] === 3 || ZONE_OF[b.kind] === 7
 
 export function worldMailKeys(city: City, s: SimState): string[] {
  const keys: string[] = [`bridges:${bridgeCount(city)}`]
@@ -121,6 +140,7 @@ export function worldMailKeys(city: City, s: SimState): string[] {
  for (const b of city.buildings.values()) {
   if (b.kind === 'park') keys.push(`park:${b.id}`)
   else if (hasShop(b.kind)) keys.push(`shop:${b.id}`)
+  else if (hires(b)) keys.push(`hiring:${b.id}`)
  }
  return keys
 }
@@ -222,6 +242,28 @@ function draftsFor(city: City, s: SimState, a: Analysis, names: CityNames): Draf
   const hungry = residents(city, names).find(b => (a.supply[b.y * n + b.x] >= 0 && a.supply[b.y * n + b.x] < FOOD_SHORT))
   const b = hungry ?? pickResident(city, names, seed, s.day + 11)
   if (b) out.push({ trigger: 'food', subject: 'food', x: b.x, y: b.y, writerHint: b.id })
+ }
+ // #103 step 5: a workplace still filling up, and a home within walking distance whose workers would gain from it.
+ const homesJob = a.traffic?.employment.homes
+ // At most HIRING_LOOK workplaces a day, so a big city with many workshops still filling up stays cheap.
+ const seen = homesJob ? new Set(s.mailSeen) : null
+ const open = seen ? [...city.buildings.values()].filter(b => hires(b) && (b.occ ?? 1) < HIRING_OCC && !seen.has(`hiring:${b.id}`)).sort((p, q) => p.id - q.id).slice(0, HIRING_LOOK) : []
+ const homes = open.length ? residents(city, names) : []
+ for (const w of open) {
+  const cx = w.x + w.w / 2, cy = w.y + w.d / 2
+  const near = homes.find(b => {
+   if (Math.abs(b.x + b.w / 2 - cx) + Math.abs(b.y + b.d / 2 - cy) > WALK + (w.w + b.w) / 2) return false
+   const h = homesJob!.get(b.id)
+   return !!h && (h.jobless > 0 || (isFinite(h.minutes) && h.minutes >= HIRING_COMMUTE))
+  })
+  if (near) { out.push({ trigger: 'hiring', subject: `hiring:${w.id}`, x: near.x, y: near.y, writerHint: near.id }); break }
+ }
+ // #103 step 5: shops selling daily goods mostly brought from outside. Signed by a home in that network that wants them.
+ const daily = a.daily
+ if (daily && s.day - lastLetterDay(s, 'imports') >= IMPORTS_COOLDOWN) {
+  const gi = daily.groups.findIndex(g => g.sold >= 1 && importShare(g) > IMPORTS_SHARE)
+  const b = gi < 0 ? undefined : residents(city, names).find(b => daily.group.get(b.id) === gi && (daily.role.get(b.id)?.need ?? 0) > 0)
+  if (b) out.push({ trigger: 'imports', subject: 'imports', x: b.x, y: b.y, writerHint: b.id })
  }
  const prev = s.history.length >= 2 ? s.history[s.history.length - 2].commute : s.history.at(-1)?.commute
  if (prev !== undefined && s.commute >= COMMUTE_MIN && s.commute >= prev + COMMUTE_RISE && s.day - lastLetterDay(s, 'commute') >= COMMUTE_COOLDOWN) {

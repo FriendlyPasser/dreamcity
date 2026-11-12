@@ -14,6 +14,8 @@ import { clearCutsOutside, stopCostTag, roadCostTag, zoneCostTag, eraseCostTag, 
 import { streetsOf, streetAt, NAME_ZOOM } from './names';
 import { primeMailbox, type Letter, type LetterTrigger } from './letters';
 import { wireMailbox, openMailbox, closeMailbox, mailboxChip, paintMailbox, mailDialog } from './mailui';
+import { wireIndustry, openIndustry, paintIndustry, industryDialog, type IndustryInput } from './industryui';
+import { industryRows, tradeByChain } from './industry';
 import { wireWishes, paintWishes, closeWishes } from './wishui';
 import { wirePhoto, enterPhoto, photoOn, photoState } from './photoui';
 import { wireAlbum, openAlbum, albumDialog, albumState } from './albumui';
@@ -162,12 +164,22 @@ let hudText='';
 function hudFrame(){const p=shownPop(),m=shownMoney(),t=`${p}|${Math.round(m)}|${sim.free}`;if(t===hudText)return;hudText=t;
  $('#pop').textContent=p.toLocaleString('zh-CN');$('#money').textContent=sim.free?'不限':yuan(m);$('#money').classList.toggle('negative',!sim.free&&m<0);}
 const kilo=(v:number)=>v>=1000?`${(v/1000).toFixed(v>=10000?0:1)}k`:String(v);
+// The industry panel's input (#103 step 5): today's balance per network when the worker has sent one, else the saved totals.
+const industryInput=():IndustryInput=>({food:{bal:analysis?.food,stats:sim.food},daily:{bal:analysis?.daily,stats:sim.daily},appl:{bal:analysis?.appl,stats:sim.appl}});
+// Finance drawer, below the city's own books (#103 step 5): last month's wages and the tax on them, and trade by commodity.
+// Shops and workshops pay for imports and keep export income themselves, so these rows are a record, not city money.
+function ledgerMore(){
+ const L=sim.ledger,rows=tradeByChain(industryInput()),u=(v:number)=>Math.round(v).toLocaleString('zh-CN');
+ const wage=sim.day>=30&&L.wages?`<em class="ledger-h">居民的钱 · 上月</em><span>工资总额</span><b>${yuan(L.wages)}</b><span>其中按收入交的税</span><b>${yuan(L.taxR)}</b>`:'';
+ const trade=rows.some(r=>r.unitsIn+r.unitsOut>=.5)?`<em class="ledger-h">进出口 · 今天（店铺和工坊自己付）</em>${rows.map(r=>`<span>${r.name} · 进 ${u(r.unitsIn)} / 出 ${u(r.unitsOut)}</span><b>−${yuan(Math.round(r.imports))} / +${yuan(Math.round(r.exports))}</b>`).join('')}${sim.day>=30&&L.wages?`<span>上月合计</span><b>−${yuan(L.imports)} / +${yuan(L.exports)}</b>`:''}`:'<em class="ledger-h">进出口</em><span>今天没有进出口</span><b>—</b>';
+ return wage+trade;
+}
 function updateHud(){
  $('#mood').textContent=sim.pop?`${Math.round(sim.happiness*100)}%`:'—';
  $('#commute').textContent=sim.commute?`${Math.round(sim.commute)}分`:'—';
  for(const k of ['r','c','i'] as const){$<HTMLInputElement>(`[data-tax="${k}"]`).value=String(sim.taxes[k]);$(`#tax-${k}`).textContent=`${sim.taxes[k]}%`;}
  $<HTMLInputElement>('#budget').value=String(Math.round(sim.budget*100));$('#budget-v').textContent=`${Math.round(sim.budget*100)}%`;
- const L=sim.ledger;$('#ledger').innerHTML=sim.day<30?'<span>第一个月结束后显示账目</span>':`${L.wages?`<span>住宅税（按收入）</span><b>+${yuan(L.taxR)}</b><span>商业和工业税</span><b>+${yuan(L.tax-L.taxR)}</b>`:`<span>税收</span><b>+${yuan(L.tax)}</b>`}<span>道路维护</span><b>−${yuan(L.roads)}</b><span>公共设施</span><b>−${yuan(L.services)}</b><span>绿化养护</span><b>−${yuan(L.trees)}</b>${!L.wages&&L.exports?`<span>食品出口</span><b>+${yuan(L.exports)}</b>`:''}${!L.wages&&L.imports?`<span>食品进口</span><b>−${yuan(L.imports)}</b>`:''}${L.fares?`<span>公交车费</span><b>+${yuan(L.fares)}</b>`:''}${L.transit?`<span>公交运营</span><b>−${yuan(L.transit)}</b>`:''}`;
+ const L=sim.ledger;$('#ledger').innerHTML=(sim.day<30?'<span>第一个月结束后显示账目</span>':`${L.wages?`<span>住宅税（按收入）</span><b>+${yuan(L.taxR)}</b><span>商业和工业税</span><b>+${yuan(L.tax-L.taxR)}</b>`:`<span>税收</span><b>+${yuan(L.tax)}</b>`}<span>道路维护</span><b>−${yuan(L.roads)}</b><span>公共设施</span><b>−${yuan(L.services)}</b><span>绿化养护</span><b>−${yuan(L.trees)}</b>${!L.wages&&L.exports?`<span>食品出口</span><b>+${yuan(L.exports)}</b>`:''}${!L.wages&&L.imports?`<span>食品进口</span><b>−${yuan(L.imports)}</b>`:''}${L.fares?`<span>公交车费</span><b>+${yuan(L.fares)}</b>`:''}${L.transit?`<span>公交运营</span><b>−${yuan(L.transit)}</b>`:''}`)+ledgerMore();
  hudFrame();
  {const on=sim.lines.length>0,all=analysis?.traffic.commuters??0,pct=all?Math.round(100*sim.riders/all):0,t=on?`公交 · 今日 ${sim.riders} 人坐公交上班，占通勤 ${pct}%，${sim.lines.length} 条线路。点击看公交覆盖`:'公交 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公交覆盖';$('#bus').textContent=on?`${pct}%`:'—';$('#rail-bus .info-tip').textContent=t;$('#rail-bus').setAttribute('aria-label',t);}
  if(tool==='transit')renderLines();
@@ -176,10 +188,11 @@ function updateHud(){
  $('.city-pop').title=analysis&&!analysis.gates?'没有道路通往地图边缘：城外的人搬不进来':`今日从城外迁入 ${sim.movedIn} 人`;
  {const t=jobsTip(sim.pop,analysis?.traffic.employment);$('#rail-jobs .info-tip').textContent=t;$('#rail-jobs').setAttribute('aria-label',t);}
  // #53: food residents got / food they need, per day; the tip breaks it down.
- {const f=sim.food,short=f.need>0&&f.fed<.98;$('#food').textContent=f.need?`${kilo(Math.round(f.sold))}/${kilo(Math.round(f.need))}`:'—';$('#rail-food').classList.toggle('warn',short);
-  // #103: the newer needs, one short clause each, when anyone has them.
-  const more=[DAILY_CHAIN,APPL_CHAIN].map(k=>{const c=sim[k.id as 'daily'|'appl'];return c&&c.need>=1?`${k.words.name}买到 ${Math.round(c.fed*100)}%`:'';}).filter(Boolean).map(x=>`${x}。`).join('');
-  const w=FOOD_CHAIN.words,t=f.need?`${w.name} · 居民每天需要 ${Math.round(f.need)} ${w.unit}，买到 ${Math.round(f.sold)} ${w.unit}（${Math.round(f.fed*100)}%）。本地加工 ${Math.round(f.local)}，进口 ${Math.round(f.imported)}，出口 ${Math.round(f.exported)}${f.rawIn?`，进口${w.raw} ${Math.round(f.rawIn)}`:''}。${more}点击看供应图层`:`${w.name} · 还没有居民。点击看供应图层`;$('#rail-food .info-tip').textContent=t;$('#rail-food').setAttribute('aria-label',t);}
+ {const f=sim.food,rows=industryRows(industryInput()),bad=rows.filter(r=>r.short&&r.short!=='out');$('#food').textContent=f.need?`${kilo(Math.round(f.sold))}/${kilo(Math.round(f.need))}`:'—';$('#rail-food').classList.toggle('warn',bad.length>0);
+  // #103: the rail entry opens the industry panel; its tip names each commodity's share met and the first short link.
+  const more=rows.filter(r=>r.want>=1).map(r=>`${r.name}买到 ${Math.round(r.fed*100)}%`).join('，');
+  const t=f.need?`产业 · ${more}。${bad.length?`${bad[0].name}：${bad[0].note}。`:''}点击看产业面板`:'产业 · 还没有居民。点击看产业面板';$('#rail-food .info-tip').textContent=t;$('#rail-food').setAttribute('aria-label',t);
+  if(industryDialog().open)paintIndustry(industryInput());}
  const u=analysis?.utility;$('#power').textContent=u?`${kilo(u.demand)}/${kilo(u.capacity)}`:'—';$('#rail-power').classList.toggle('warn',!!u&&u.demand>u.capacity);
  [sim.demand.r,sim.demand.c,sim.demand.i].forEach((v,i)=>{const e=$(`#d${i}`);e.style.width=`${Math.abs(v)*50}%`;e.style.left=v>=0?'50%':`${50-Math.abs(v)*50}%`;e.classList.toggle('neg',v<0);});
  const m=MILESTONES[sim.milestone],next=MILESTONES[sim.milestone+1];
@@ -538,7 +551,7 @@ function paintInfo(c:Chunk){
  const prev=isCov&&coveragePreview&&coveragePreview.kind===layer?coveragePreview:null;
  // 公交覆盖 (#57): stops' walking catchment, with each running line's route in its own colour on top.
  if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,c:routeColors(a.transit.plan,S*S)};
- const m=layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isCov?(prev?.cov??a?.coverage[layer as ServiceKind]??null):a?a[layer as 'happiness'|'pollution'|'noise'|'supply']:null;
+ const m=layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isCov?(prev?.cov??a?.coverage[layer as ServiceKind]??null):a?a[layer as 'happiness'|'pollution'|'noise'|'supply'|'supplyDaily'|'supplyAppl']:null;
  if(!m&&(layer!=='traffic'||!a))return;
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
   const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3)continue;
@@ -546,7 +559,7 @@ function paintInfo(c:Chunk){
   // Low values keep the rose end of the ramp (an uncovered block reads as red); cells the planned facility adds turn mint.
   else if(layer==='transit'&&routeOf&&routeOf.c[i]>=0)quad(g,x,y,x+1,y+1,routeOf.c[i],.9);
   else if(prev&&prev.gain[i])quad(g,x,y,x+1,y+1,0x6ec4a0,.75);
-  else if(m[i]>=0)quad(g,x,y,x+1,y+1,ramp(m[i],BAD_HIGH.has(layer)),.62); // supply is -1 off the food chain's buildings
+  else if(m[i]>=0)quad(g,x,y,x+1,y+1,ramp(m[i],BAD_HIGH.has(layer)),.62); // supply layers are -1 off their chain's buildings
  }
 }
 // Bad → middling → good: rose, butter, mint.
@@ -912,7 +925,7 @@ $('#reset').onclick=home;
 function setSpeed(s:number){speed=s;if(s)lastSpeed=s;link.speed(s);updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
 function replaceCity(next:City,nextSim:SimState){celeb.cancel();growth.clear();landed.clear();albumDue=[];glow=0;$('#banner-skip').hidden=true;if(expandView){expandView=false;$('#expand-bar').hidden=true;}city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();for(const t of streetPaint.texts)t.destroy();streetLayer.removeChildren();streetPaint={key:'',texts:[]};season=seasonOf(sim.day);
- loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();closeMailbox();closeWishes();mailKnown=new Set(sim.letters.map(l=>l.id));syncSoftEvent(true);}
+ loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();closeMailbox();closeWishes();if(industryDialog().open)industryDialog().close();mailKnown=new Set(sim.letters.map(l=>l.id));syncSoftEvent(true);}
 // The stress-test city is not kept (no id); leaving it opens 我的城市.
 $('#stress').onclick=async()=>{if(stress){stress=false;$('#stress').textContent='载入密集测试城';return openCities();}
  if(!(await switchCity(()=>{const c=createDemo(true);playCity(c,freshSim(c),null);})))return;
@@ -959,7 +972,7 @@ importInput.onchange=async()=>{const file=importInput.files?.[0];if(!file)return
 const DRAWER_BTNS:Record<string,string>={finance:'hud-money',settings:'btn-settings'};
 function closeDrawers(){for(const id of Object.keys(DRAWER_BTNS)){const d=$(`#drawer-${id}`);d.hidden=true;const b=$(`#${DRAWER_BTNS[id]}`);b.setAttribute('aria-pressed','false');}}
 function openDrawer(id:string){const d=$(`#drawer-${id}`),was= !d.hidden;closeDrawers();if(was)return;d.hidden=false;$(`#${DRAWER_BTNS[id]}`).setAttribute('aria-pressed','true');}
-document.querySelectorAll<HTMLButtonElement>('.info-btn').forEach(b=>{const [kind,arg]=(b.dataset.info??'').split(':');if(!kind)return b.classList.add('static');b.onclick=()=>{sound.click();clearServicePreview();setLayer(layer===arg?'none':arg as Layer,true);};});
+document.querySelectorAll<HTMLButtonElement>('.info-btn').forEach(b=>{const [kind,arg]=(b.dataset.info??'').split(':');if(!kind)return b.classList.add('static');b.onclick=kind==='panel'?()=>{sound.click();openIndustry(industryInput());}:()=>{sound.click();clearServicePreview();setLayer(layer===arg?'none':arg as Layer,true);};});
 $('#hud-money').onclick=()=>{sound.click();openDrawer('finance');};
 $('#btn-settings').onclick=()=>{sound.click();openDrawer('settings');};
 document.querySelectorAll('[data-close-drawer]').forEach(b=>(b as HTMLButtonElement).onclick=()=>closeDrawers());
@@ -1099,10 +1112,12 @@ volumeIn.oninput=()=>{sound.start();sound.setVolume(Number(volumeIn.value)/100);
 showVolume();
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?'☀ 一直白天':'☾ 昼夜交替';b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
-const dialogOpen=()=>albumDialog().open||dialog.open||welcome.open||confirmDlg.open||eventDlg.open||mailDialog().open;
+const dialogOpen=()=>albumDialog().open||dialog.open||welcome.open||confirmDlg.open||eventDlg.open||mailDialog().open||industryDialog().open;
 eventDlg.addEventListener('cancel',()=>{eventDeferred=sim.pendingEvent;status('这件城市小事先放一放：点提醒栏「✧ 城市小事待处理」随时回来处理（处理前不会有新的小事）。');queueMicrotask(updateAlerts);});
 // An event that arrived behind another dialog is announced once that one closes.
-for(const d of [welcome,dialog,confirmDlg,mailDialog()])d.addEventListener('close',()=>syncSoftEvent());
+for(const d of [welcome,dialog,confirmDlg,mailDialog(),industryDialog()])d.addEventListener('close',()=>syncSoftEvent());
+// The industry panel (#103 step 5): a link jumps to its commodity's supply layer (the freight cap to the traffic layer).
+wireIndustry(l=>{clearServicePreview();setLayer(l as Layer,true);});
 syncSoftEvent(true);
 function rememberMail(announce:boolean){
  const all=sim.letters.filter(l=>!mailKnown.has(l.id));

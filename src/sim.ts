@@ -296,7 +296,7 @@ export function effectiveCoverage(city: City, kind: ServiceKind, budget: number,
 // reach the map edge (or no road is in reach). gates: road tiles on the map edge. moves: today's newcomers (gate → home) and
 // leavers (home → gate), for the moving vans only; empty unless the analysis came from a step.
 // food: the day's food chain per road network (#53); supply: per tile, how well the building there is supplied (FoodBalance
-// share), -1 off buildings that take part.
+// share), -1 off buildings that take part. supplyDaily / supplyAppl (#103 step 5): the same for daily goods and appliances.
 // transit (#57): the day's bus plan, per-line riders, and the walking catchment of stops per tile (-1 off-road, unreached).
 export type TransitInfo = { plan: TransitPlan; riders: number[]; cover: Float32Array };
 // Land value next to water (#58): full bonus on the shore, fading out over reach tiles.
@@ -304,7 +304,7 @@ export const WATERSIDE = { reach: 4, value: .1 };
 // econ (#103 step 3): the day's household and business books (wages.ts).
 // freight (#103 step 4): the day's trucks, freight cap and totals (freight.ts); trade: the day's import cost and export income
 // at each network's freight discount.
-export type Analysis = { freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
+export type Analysis = { freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
 export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pick<SimState,'money'|'lines'|'day'|'needsFrom'>> = newState()): Analysis {
  const n = city.size, N = n*n, dist = roadDistance(city), access = roadAccess(city, ROAD_REACH), routes = gateRoutes(city), entry = new Int32Array(N);
  for (let i = 0; i < N; i++) entry[i] = access[i] >= 0 ? routes.dist[access[i]] : -1;
@@ -371,14 +371,15 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
  const final = CHAINS.map(k => bal[k.id]), freight: FreightInfo = { ...trucks, stats: { ...freightFlowStats(final, nets), trucks: trucks.stats.trucks }, cargo: netCargo(final) }, trade = tradeNets(bal);
  const econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes);
- const supply = new Float32Array(N).fill(-1), ramp = needRamp(s);
+ const supply = new Float32Array(N).fill(-1), supplyDaily = new Float32Array(N).fill(-1), supplyAppl = new Float32Array(N).fill(-1), ramp = needRamp(s);
+ const layerOf = { food: supply, daily: supplyDaily, appl: supplyAppl };
  for (const k of CHAINS) for (const [id, v] of bal[k.id as keyof typeof bal].share) {
-  const b = city.buildings.get(id)!, pen = housesPeople(ZONE_OF[b.kind]) ? k.short*(1-v)*(k.fresh ? ramp : 1) : 0;
-  for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) { const i = y*n+x; if (k === FOOD_CHAIN) supply[i] = v; if (pen) happy[i] = clamp(happy[i]-pen, 0, 1); }
+  const b = city.buildings.get(id)!, pen = housesPeople(ZONE_OF[b.kind]) ? k.short*(1-v)*(k.fresh ? ramp : 1) : 0, m = layerOf[k.id];
+  for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) { const i = y*n+x; m[i] = v; if (pen) happy[i] = clamp(happy[i]-pen, 0, 1); }
  }
  const { food, daily, appl } = bal;
  const transit: TransitInfo = { plan, riders: traffic.transit.lines, cover: transitCover(city, plan, ROAD_REACH) };
- return { econ, transit, food, daily, appl, supply, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness: happy, freight, trade };
+ return { econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness: happy, freight, trade };
 }
 // Up to 20 minutes is fine; beyond that every minute costs a little mood. No reachable job at all costs more.
 export const commutePenalty = (minutes: number, anyJobs: boolean) => !isFinite(minutes) ? (anyJobs ? .15 : 0) : clamp((minutes-20)*.012, 0, .3);
