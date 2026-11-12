@@ -146,10 +146,10 @@ test('bus lanes: only on avenues, toggled by a second drag, pruned with the aven
  assert.ok(applyEdit(c, f, { t: 'lane', a: { x: 0, y: 20 }, b: { x: 10, y: 20 } }).ok); assert.equal(f.money, m);
 });
 test('save 23: a version-22 save loads with no lanes and its lines run two buses, day by day as before', () => {
- assert.equal(SAVE_VERSION, 23);
+ assert.ok(SAVE_VERSION >= 23); // 24: trams (#108 step 2), see tests/transit-tram.test.ts
  const { c, a, b } = corridor(), s = town(); s.lines = [line([a, b])]; s.nextLine = 2;
  const { lanes: _l, ...oldSim } = structuredClone(s), old = { ...toStored({ city: c.serialize(), sim: s, savedAt: 1 }), version: 22, sim: oldSim };
- const up = migrate(structuredClone(old)); assert.equal(up.version, 23); assert.deepEqual((up.sim as SimState).lanes, []);
+ const up = migrate(structuredClone(old), 23); assert.equal(up.version, 23); assert.deepEqual((up.sim as SimState).lanes, []);
  const g = readSave(structuredClone(old)); assert.deepEqual(g.sim.lanes, []); assert.equal(g.sim.lines[0].vehicles, undefined);
  assert.equal(planTransit(c, g.sim.lines, g.sim.budget).lines[0].buses, busesFor(g.sim.budget));
 });

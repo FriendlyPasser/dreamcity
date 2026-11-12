@@ -14,7 +14,7 @@ import { FOOD_CHAIN } from './food';
 import { supplyShort, importShare, FREIGHT_SHARE, type ChainBalance, type Commodity } from './goods';
 import { DAILY_CHAIN, APPL_CHAIN, CHAINS } from './chains';
 import type { HomeBook } from './wages';
-import { stopRoad, stopSpot, TRANSIT } from './transit';
+import { stopRoad, stopSpot, tramStopSpot, TRANSIT, MODES } from './transit';
 import { voiceLine } from './voice';
 import { shopOf } from './shops';
 import { cityNames, type Address, type CityNames } from './names';
@@ -126,15 +126,26 @@ export function stopCostTag(city: City, sim: SimState, p: Point): CostTag {
  if (sim.money < TRANSIT.stopCost) return { text: `公交站 · 资金不够（需 ${yuan(TRANSIT.stopCost)}）`, bad: true };
  return { text: `公交站 · ${yuan(TRANSIT.stopCost)} · 月维护 ${yuan(TRANSIT.stopUpkeep)}`, bad: false };
 }
+// Tram stop (#108 step 2): beside a road that already has track.
+export function tramStopCostTag(city: City, sim: SimState, p: Point): CostTag {
+ const tram = MODES.tram;
+ if (!canUse(sim, 'tram')) return { text: `电车站 · 居民 ${MILESTONES[unlockLevel('tram')].pop} 人解锁`, bad: true };
+ const s = tramStopSpot(city, sim.tracks, p), land = landReason(city, p);
+ if (land) return { text: `电车站 · ${land.split('：')[0].replace(/。$/, '')}`, bad: true };
+ if (!s.free) return { text: '电车站 · 需要一格空地', bad: true };
+ if (!s.track) return { text: '电车站 · 要挨着铺了轨道的路', bad: true };
+ if (sim.money < tram.stopCost) return { text: `电车站 · 资金不够（需 ${yuan(tram.stopCost)}）`, bad: true };
+ return { text: `电车站 · ${yuan(tram.stopCost)} · 月维护 ${yuan(tram.stopUpkeep)}`, bad: false };
+}
 // Bus card rows (#57): for a stop, each line serving it; for a home, how many of its workers ride.
 export function transitRows(city: City, analysis: Analysis | null, b: Building, reasons: string[]): [string, string][] {
  if (!analysis) return [];
- if (b.kind === 'stop') {
-  const t = analysis.transit, rows: [string, string][] = [];
-  if (stopRoad(city, b.id) < 0) reasons.push('旁边没有道路了：公交车停不了这个站');
+ if (b.kind === 'stop' || b.kind === 'tramstop') {
+  const t = analysis.transit, rows: [string, string][] = [], tram = b.kind === 'tramstop';
+  if (stopRoad(city, b.id, new Set(t.plan.tracks)) < 0) reasons.push(tram ? '门前的路上没有轨道了：电车停不了这个站' : '旁边没有道路了：公交车停不了这个站');
   t.plan.lines.forEach((l, k) => { if (!l.stops.includes(b.id)) return;
    rows.push([l.name, l.ok ? `今日 ${t.riders[k] ?? 0} / ${l.capacity} 人 · ${l.buses} 辆车 · 约 ${Math.max(1, Math.round(l.headway))} 分钟一班` : `停运：${l.why}`]); });
-  if (!rows.length) reasons.push('还没有线路经过这里：用「公交」工具的「线路」把两个以上的站连起来');
+  if (!rows.length) reasons.push(tram ? '还没有电车线路经过这里：用「公交」工具的「线路」把两个以上的电车站连起来' : '还没有线路经过这里：用「公交」工具的「线路」把两个以上的站连起来');
   return rows;
  }
  const h = analysis.traffic.employment.homes.get(b.id);
@@ -365,6 +376,7 @@ function cardTitle(r: BuildingReport) {
 }
 function cardSub(r: BuildingReport) {
  if (r.kind==='stop') return '公共交通';
+ if (r.kind==='tramstop') return '公共交通 · 路面电车';
  if (isLandmark(r.kind)) return '地标';
  if (isFreight(r.kind)) return '货运 · 3×3';
  if (r.facility) return isLarge(r.kind) ? '大型公共设施 · 3×3' : '公共设施';
@@ -378,7 +390,7 @@ function cardSub(r: BuildingReport) {
 export function formatBuildingCard(r: BuildingReport): string {
  const lines: string[] = [], work = r.zone===2 || isIndustry(r.zone as Zone);
  lines.push(`<div class="panel-title">${cardTitle(r)}<small>${cardSub(r)}</small></div>`);
- if (r.kind==='stop') {
+ if (r.kind==='stop' || r.kind==='tramstop') {
   lines.push(...r.transit.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`));
   if (r.reasons.length) lines.push(`<ul class="reasons">${r.reasons.map(s => `<li>${s}</li>`).join('')}</ul>`);
   return lines.join('');

@@ -15,7 +15,7 @@ import { balanceChains, chainPulls, needRamp, tradeNets, CHAINS, GROW_SUPPLY, NE
 import { noChain, type ChainBalance, type ChainStats } from './goods';
 import { roadComponents } from './traffic';
 import { roadSpec } from './roads';
-import { planTransit, transitCover, TRANSIT, type BusLine, type TransitPlan } from './transit';
+import { planTransit, transitCover, TRANSIT, MODES, TRACK, type BusLine, type TransitPlan } from './transit';
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, WORKER_SHARE, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { maybeWriteLetters, type Letter } from './letters';
@@ -58,6 +58,8 @@ export type SimState = {
  lines: BusLine[]; nextLine: number; riders: number;
  // Bus lanes (#108): road tiles with a bus lane, ascending. Only tiles that are a 大道 count (planTransit).
  lanes: number[];
+ // Tram track (#108 step 2): road tiles with track, ascending. Only tiles on a 街道 or 大道 count (planTransit).
+ tracks: number[];
  // Player-renamed streets (#81): one stamp per renamed street, on a tile of that street. Auto names are not saved.
  streets: StreetStamp[];
  // Resident mailbox (#81): the letters themselves (resolved text, day, where to look). mailSeen remembers
@@ -127,7 +129,7 @@ export const newState = (seed = 1): SimState => ({
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3, farm: 0, mill: 0, forest: 0, lab: 0 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
  taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0, imports: 0, exports: 0, fares: 0, transit: 0, taxR: 0, wages: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, tutorial: -1, history: [], historyFrom: 0,
  cityName: '未命名街区', goalsDone: [], facade: 0, pendingEvent: null, eventDay: 0, moodBoost: 0, migrants: 0, movedIn: 0,
- food: noChain(), daily: noChain(), appl: noChain(), needsFrom: -NEED_RAMP, trade: { imports: 0, exports: 0 }, lines: [], nextLine: 1, riders: 0, lanes: [], streets: [],
+ food: noChain(), daily: noChain(), appl: noChain(), needsFrom: -NEED_RAMP, trade: { imports: 0, exports: 0 }, lines: [], nextLine: 1, riders: 0, lanes: [], tracks: [], streets: [],
  letters: [], mailSeen: [], mailBorn: 1,
  wishes: [], wishSeq: 1, wishRng: (seed^WISH_SALT)|0, wishNext: 0, wishDeclined: [], wishOnce: [],
  festLast: [0, 0, 0, 0], festGain: 0, eventRng: (seed^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [], free: 0, challenge: '', chMonths: 0, chDone: 0,
@@ -143,21 +145,22 @@ const clamp = (v: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
 const occ = (b: Building) => b.occ ?? 1;
 export { uses };
 export function capacity(b: Pick<Building,'w'|'d'|'floors'|'kind'>) { const u = uses(b); return u.r+u.c+u.i; }
-// Monthly bus upkeep: every stop, plus every running line's buses (their number follows the budget, see busesFor).
-export const transitUpkeep = (stops: number, plan: TransitPlan, budget: number) => stops*TRANSIT.stopUpkeep+plan.lines.reduce((a, l) => a+(l.ok ? l.buses*l.mode.vehicleUpkeep : 0), 0);
+// Monthly transit upkeep: every stop, plus every running line's vehicles (their number follows the budget, see busesFor).
+// Trams (#108 step 2): their stops cost more, and every tile of track that counts is kept up too.
+export const transitUpkeep = (stops: number, plan: TransitPlan, budget: number, tramStops = 0) => stops*TRANSIT.stopUpkeep+tramStops*MODES.tram.stopUpkeep+plan.tracks.length*TRACK.upkeep+plan.lines.reduce((a, l) => a+(l.ok ? l.buses*l.mode.vehicleUpkeep : 0), 0);
 export function census(city: City) {
- let pop = 0, cJobs = 0, iJobs = 0, trees = 0, roads = 0, roadUpkeep = 0, stops = 0;
+ let pop = 0, cJobs = 0, iJobs = 0, trees = 0, roads = 0, roadUpkeep = 0, stops = 0, tramStops = 0;
  const services: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  // serviceUpkeep: monthly upkeep of every facility at budget 1, small and large (#78).
  let serviceUpkeep = 0;
  for (const b of city.buildings.values()) {
   if (ZONE_OF[b.kind]) { const u = uses(b), o = occ(b); pop += Math.round(u.r*o); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o); }
   else if (isService(b.kind)) { services[b.kind]++; serviceUpkeep += SERVICES[b.kind].upkeep; }
-  else if (isLarge(b.kind)) serviceUpkeep += LARGE[b.kind].upkeep; else if (isFreight(b.kind)) serviceUpkeep += FREIGHT_SITES[b.kind].upkeep; else if (b.kind==='stop') stops++; else if (!isLandmark(b.kind)) trees++; // landmarks (#78): no upkeep
+  else if (isLarge(b.kind)) serviceUpkeep += LARGE[b.kind].upkeep; else if (isFreight(b.kind)) serviceUpkeep += FREIGHT_SITES[b.kind].upkeep; else if (b.kind==='stop') stops++; else if (b.kind==='tramstop') tramStops++; else if (!isLandmark(b.kind)) trees++; // landmarks (#78): no upkeep
  }
  // roads: road tiles of any level; roadUpkeep: their monthly upkeep by level (#57; 街道 ¥0.5 each, as before levels).
  for (const r of city.roads) if (r) { roads++; roadUpkeep += roadSpec(r).upkeep; }
- return { pop, cJobs, iJobs, trees, roads, roadUpkeep, services, serviceUpkeep, stops };
+ return { pop, cJobs, iJobs, trees, roads, roadUpkeep, services, serviceUpkeep, stops, tramStops };
 }
 // Residents want jobs; shops want shoppers; workshops want workers. Taxes and mood push all three.
 // Demand model coefficients, shared with the demand tooltip (explainDemand in inspect.ts) so the two cannot drift apart.
@@ -311,7 +314,7 @@ export const WATERSIDE = { reach: 4, value: .1 };
 // freight (#103 step 4): the day's trucks, freight cap and totals (freight.ts); trade: the day's import cost and export income
 // at each network's freight discount.
 export type Analysis = { freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
-export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pick<SimState,'money'|'lines'|'lanes'|'day'|'needsFrom'>> = newState()): Analysis {
+export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pick<SimState,'money'|'lines'|'lanes'|'tracks'|'day'|'needsFrom'>> = newState()): Analysis {
  const n = city.size, N = n*n, dist = roadDistance(city), access = roadAccess(city, ROAD_REACH), routes = gateRoutes(city), entry = new Int32Array(N);
  for (let i = 0; i < N; i++) entry[i] = access[i] >= 0 ? routes.dist[access[i]] : -1;
  const load: Partial<Record<ServiceKind, ServiceLoad>> = {};
@@ -346,6 +349,13 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
   else if (b.kind==='powerplant') stamp(noise, n, b, 4, .25);
   else if (b.kind==='citypark') { const l = LARGE.citypark; stamp(lv, n, b, l.reach!, l.value!); }
  }
+ // Transit is planned on the map alone, so it can lift land value before mood is read: a lot beside a running tram line
+ // (#108 step 2) gains a little, once however many lines pass. Without tram lines nothing changes.
+ const plan = planTransit(city, s.lines, s.budget, s.lanes, s.tracks);
+ if (plan.lines.some(l => l.ok && l.kind === 'tram')) {
+  const lifted = new Uint8Array(N);
+  for (const l of plan.lines) if (l.ok && l.kind === 'tram') for (const i of l.path) for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j] && !lifted[j]) { lifted[j] = 1; lv[j] += TRACK.value; }
+ }
  const c = coverage;
  // Waterside lots are worth more (#58); a dry map gets all zeros, so older cities are unchanged.
  const shore = nearWater(city, WATERSIDE.reach);
@@ -362,7 +372,7 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
  const comp = roadComponents(city), nets = freightNets(city, comp, access);
  const gateOk = (r: number) => routes.dist[r] >= 0 || !!nets.get(comp[r])?.docks, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
  const first = balanceChains(city, comp, access, gateOk, canImport, undefined, nets), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), access, comp, nets);
- const plan = planTransit(city, s.lines, s.budget, s.lanes), traffic = computeTraffic(city, access, b => uses(b).r*occ(b), undefined, undefined, comp, plan, trucks.flow), anyJobs = [...city.buildings.values()].some(b => offersJobs(ZONE_OF[b.kind]));
+ const traffic = computeTraffic(city, access, b => uses(b).r*occ(b), undefined, undefined, comp, plan, trucks.flow), anyJobs = [...city.buildings.values()].some(b => offersJobs(ZONE_OF[b.kind]));
  for (const b of city.buildings.values()) {
   if (!housesPeople(ZONE_OF[b.kind])) continue;
   const pen = homePenalty(traffic.employment.homes.get(b.id), anyJobs);
@@ -611,7 +621,7 @@ export function step(city: City, s: SimState): StepResult {
    tax: Math.round((s.book.r+s.book.b)*k), taxR: Math.round(s.book.r*k), wages: Math.round(s.book.w*k),
    roads: Math.round(c.roadUpkeep), services: Math.round(services), trees: Math.round(c.trees*.2),
    imports: Math.round(s.trade.imports), exports: Math.round(s.trade.exports),
-   fares: Math.round(s.riders*TRANSIT.fare), transit: Math.round(transitUpkeep(c.stops, a.transit.plan, s.budget)),
+   fares: Math.round(s.riders*TRANSIT.fare), transit: Math.round(transitUpkeep(c.stops, a.transit.plan, s.budget, c.tramStops)),
   };
   s.trade = { imports: 0, exports: 0 }; s.book = { r: 0, b: 0, w: 0, days: 0 };
   s.lastIncome = s.ledger.tax+s.ledger.fares; s.lastUpkeep = s.ledger.roads+s.ledger.services+s.ledger.trees+s.ledger.transit;
