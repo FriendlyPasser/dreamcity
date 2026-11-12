@@ -6,7 +6,7 @@ export const LANE_CAPACITY = ROAD_LEVELS[1].capacity; // 街道: commuters per r
 export const MINUTES_PER_TILE = .5, BASE_COMMUTE = 5, MAX_SLOWDOWN = 5;
 export type Trip = { from: number; to: number; n: number };
 export type Traffic = {
- flow: Float32Array;   // commuters crossing each road tile
+ flow: Float32Array;   // commuters crossing each road tile, plus the day's trucks in passenger cars (#103 step 4)
  cost: Float32Array;   // congested travel cost per road tile (1 = free flow)
  commute: Map<number, number>; // housing building id -> average minutes of its employed workers, Infinity when none has a job
  trips: Trip[];        // aggregated home→work road tiles, for sampling vehicles
@@ -191,7 +191,9 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
 }
 // Residents per building and job supply per workplace are passed in so the sim's occupancy drives the volumes.
 // comp: the road components, when the caller already has them (roadComponents). transit: planned bus lines (transit.ts).
-export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf, comp = roadComponents(city), transit?: TransitPlan): Traffic {
+// base (#103 step 4): traffic already on the roads before anyone commutes, per road tile in passenger cars (the day's trucks,
+// freight.ts). Commuters route around it, and it is part of the flow and cost returned.
+export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf, comp = roadComponents(city), transit?: TransitPlan, base?: Float32Array): Traffic {
  const n = city.size, N = n*n, homes: Home[] = [], works: Work[] = [];
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  let supply = 0;
@@ -202,14 +204,15 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
   if (offersJobs(z)) { const j = Math.max(0, Math.round(jobs(b))); supply += j; if (j > 0) works.push({ id, a, left: j, z }); }
  }
  const cost = new Float32Array(N), flow = new Float32Array(N), bus = transit?.lines.some(l => l.ok) ? transit : null;
- for (let i = 0; i < N; i++) if (city.roads[i]) cost[i] = roadSpec(city.roads[i]).time;
+ for (let i = 0; i < N; i++) if (city.roads[i]) cost[i] = base?.[i] ? congestedCost(base[i], city.roads[i]) : roadSpec(city.roads[i]).time;
  // Method of successive averages: reassign on congested costs and blend, so traffic spreads over parallel routes.
  for (let r = 1; r <= rounds; r++) {
   const round = new Float32Array(N);
   allocate(city, cost, homes, works, comp, round, FLOW_ALLOC_ROUNDS, bus ? new Seats(bus) : null);
   if (bus) busFlow(bus, round);
-  for (let i = 0; i < N; i++) { flow[i] += (round[i]-flow[i])/r; if (city.roads[i]) cost[i] = congestedCost(flow[i], city.roads[i]); }
+  for (let i = 0; i < N; i++) { flow[i] += (round[i]-flow[i])/r; if (city.roads[i]) cost[i] = congestedCost(base?.[i] ? flow[i]+base[i] : flow[i], city.roads[i]); }
  }
+ if (base) for (let i = 0; i < N; i++) if (base[i]) flow[i] += base[i];
  const seats = bus ? new Seats(bus) : null, final = allocate(city, cost, homes, works, comp, null, Infinity, seats);
  const commute = new Map<number, number>(), homeJobs = new Map<number, HomeJobs>();
  let total = 0, people = 0, internal = 0, noJob = 0, noRoute = 0, noRoad = 0, workers = 0;

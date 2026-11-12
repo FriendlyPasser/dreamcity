@@ -9,7 +9,8 @@ import { claimReadyGoals, type GoalDef } from './goals';
 import { maybeQueueSoftEvent, liveTraces, type Trace } from './events';
 import { stepFestival, type FestivalNote } from './festivals';
 import { FOOD_CHAIN, type FoodBalance, type FoodStats } from './food';
-import { balanceChains, chainPulls, needRamp, tradeAll, CHAINS, GROW_SUPPLY, NEED_RAMP, type Chains } from './chains';
+import { freightFlow, freightNets, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
+import { balanceChains, chainPulls, needRamp, tradeNets, CHAINS, GROW_SUPPLY, NEED_RAMP, type Chains } from './chains';
 import { noChain, type ChainBalance, type ChainStats } from './goods';
 import { roadComponents } from './traffic';
 import { roadSpec } from './roads';
@@ -77,6 +78,8 @@ export type SimState = {
  // far over the days counted. Tax is settled at month end from the days counted, scaled to 30 (a city loaded mid-month pays a
  // full month at the rate of its counted days).
  econ: EconStats; book: { r: number; b: number; w: number; days: number };
+ // Freight (#103 step 4): the day's freight cap, goods in and out, what the cap kept out, and trucks (freight.ts).
+ freight: FreightStats;
 };
 export const WISH_SALT = 0x2545f491, EVENT_SALT = 0x5bd1e995;
 // A month-end record. jobs is job supply (census); employed / jobless / stranded come from the same commute analysis as the
@@ -122,13 +125,13 @@ export const newState = (seed = 1): SimState => ({
  letters: [], mailSeen: [], mailBorn: 1,
  wishes: [], wishSeq: 1, wishRng: (seed^WISH_SALT)|0, wishNext: 0, wishDeclined: [], wishOnce: [],
  festLast: [0, 0, 0, 0], festGain: 0, eventRng: (seed^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [], free: 0,
- econ: noEcon(), book: { r: 0, b: 0, w: 0, days: 0 },
+ econ: noEcon(), book: { r: 0, b: 0, w: 0, days: 0 }, freight: noFreight(),
 });
 // Older saves predate taxes, budget and the ledger (M2) and milestones (M4); they keep the milestones their population already earned.
 // A state without history starts recording on its current day (see MonthPoint).
 // Food fields of a month point recorded before #53: nothing was eaten or traded, nobody went hungry.
 const MONTH_FOOD = { food: 0, fed: 1, imports: 0, exports: 0 };
-export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...s, history: s.history ? s.history.map(p => ({ ...MONTH_FOOD, ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger }, demand: { ...newState().demand, ...s.demand }, food: { ...noChain(), ...s.food }, daily: { ...noChain(), ...s.daily }, appl: { ...noChain(), ...s.appl }, trade: { ...newState().trade, ...s.trade }, lines: s.lines ? s.lines.map(l => ({ ...l, stops: [...l.stops] })) : [], streets: s.streets ? s.streets.map(p => ({ ...p })) : [], letters: s.letters ? s.letters.map(l => ({ ...l })) : [], mailSeen: s.mailSeen ? [...s.mailSeen] : [], mailBorn: s.mailBorn === 0 ? 0 : 1, wishes: s.wishes ? s.wishes.map(w => ({ ...w })) : [], wishRng: s.wishRng ?? ((s.rng ?? 1)^WISH_SALT)|0, wishDeclined: s.wishDeclined ? s.wishDeclined.map(d => ({ ...d })) : [], wishOnce: s.wishOnce ? [...s.wishOnce] : [], festLast: s.festLast ? [...s.festLast] : [0, 0, 0, 0], eventRng: s.eventRng ?? ((s.rng ?? 1)^EVENT_SALT)|0, eventOnce: s.eventOnce ? [...s.eventOnce] : [], traces: s.traces ? s.traces.map(t => ({ ...t })) : [], econ: { ...noEcon(), ...s.econ }, book: { ...newState().book, ...s.book } });
+export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...s, history: s.history ? s.history.map(p => ({ ...MONTH_FOOD, ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger }, demand: { ...newState().demand, ...s.demand }, food: { ...noChain(), ...s.food }, daily: { ...noChain(), ...s.daily }, appl: { ...noChain(), ...s.appl }, trade: { ...newState().trade, ...s.trade }, lines: s.lines ? s.lines.map(l => ({ ...l, stops: [...l.stops] })) : [], streets: s.streets ? s.streets.map(p => ({ ...p })) : [], letters: s.letters ? s.letters.map(l => ({ ...l })) : [], mailSeen: s.mailSeen ? [...s.mailSeen] : [], mailBorn: s.mailBorn === 0 ? 0 : 1, wishes: s.wishes ? s.wishes.map(w => ({ ...w })) : [], wishRng: s.wishRng ?? ((s.rng ?? 1)^WISH_SALT)|0, wishDeclined: s.wishDeclined ? s.wishDeclined.map(d => ({ ...d })) : [], wishOnce: s.wishOnce ? [...s.wishOnce] : [], festLast: s.festLast ? [...s.festLast] : [0, 0, 0, 0], eventRng: s.eventRng ?? ((s.rng ?? 1)^EVENT_SALT)|0, eventOnce: s.eventOnce ? [...s.eventOnce] : [], traces: s.traces ? s.traces.map(t => ({ ...t })) : [], econ: { ...noEcon(), ...s.econ }, book: { ...newState().book, ...s.book }, freight: { ...noFreight(), ...s.freight } });
 export function rand(s: SimState) { s.rng = Math.imul(1664525, s.rng)+1013904223|0; return (s.rng>>>0)/4294967296; }
 const clamp = (v: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
 const occ = (b: Building) => b.occ ?? 1;
@@ -144,7 +147,7 @@ export function census(city: City) {
  for (const b of city.buildings.values()) {
   if (ZONE_OF[b.kind]) { const u = uses(b), o = occ(b); pop += Math.round(u.r*o); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o); }
   else if (isService(b.kind)) { services[b.kind]++; serviceUpkeep += SERVICES[b.kind].upkeep; }
-  else if (isLarge(b.kind)) serviceUpkeep += LARGE[b.kind].upkeep; else if (b.kind==='stop') stops++; else if (!isLandmark(b.kind)) trees++; // landmarks (#78): no upkeep
+  else if (isLarge(b.kind)) serviceUpkeep += LARGE[b.kind].upkeep; else if (isFreight(b.kind)) serviceUpkeep += FREIGHT_SITES[b.kind].upkeep; else if (b.kind==='stop') stops++; else if (!isLandmark(b.kind)) trees++; // landmarks (#78): no upkeep
  }
  // roads: road tiles of any level; roadUpkeep: their monthly upkeep by level (#57; 街道 ¥0.5 each, as before levels).
  for (const r of city.roads) if (r) { roads++; roadUpkeep += roadSpec(r).upkeep; }
@@ -299,7 +302,9 @@ export type TransitInfo = { plan: TransitPlan; riders: number[]; cover: Float32A
 // Land value next to water (#58): full bonus on the shore, fading out over reach tiles.
 export const WATERSIDE = { reach: 4, value: .1 };
 // econ (#103 step 3): the day's household and business books (wages.ts).
-export type Analysis = { econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
+// freight (#103 step 4): the day's trucks, freight cap and totals (freight.ts); trade: the day's import cost and export income
+// at each network's freight discount.
+export type Analysis = { freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
 export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pick<SimState,'money'|'lines'|'day'|'needsFrom'>> = newState()): Analysis {
  const n = city.size, N = n*n, dist = roadDistance(city), access = roadAccess(city, ROAD_REACH), routes = gateRoutes(city), entry = new Int32Array(N);
  for (let i = 0; i < N; i++) entry[i] = access[i] >= 0 ? routes.dist[access[i]] : -1;
@@ -346,7 +351,12 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
   happy[i] = clamp(h*(.4+.6*c.utility[i]), 0, 1);
  }
  // Long commutes and joblessness sour a home's mood, in proportion to the workers they affect.
- const plan = planTransit(city, s.lines, s.budget), comp = roadComponents(city), traffic = computeTraffic(city, access, b => uses(b).r*occ(b), undefined, undefined, comp, plan), anyJobs = [...city.buildings.values()].some(b => offersJobs(ZONE_OF[b.kind]));
+ // Chains (#53, #103) balance before the commute: the first balance is on supply alone (no money yet), and its trucks (#103
+ // step 4) are on the roads when commuters pick their routes. A dock is a way out for goods (not for newcomers).
+ const comp = roadComponents(city), nets = freightNets(city, comp, access);
+ const gateOk = (r: number) => routes.dist[r] >= 0 || !!nets.get(comp[r])?.docks, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
+ const first = balanceChains(city, comp, access, gateOk, canImport, undefined, nets), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), access, nets);
+ const plan = planTransit(city, s.lines, s.budget), traffic = computeTraffic(city, access, b => uses(b).r*occ(b), undefined, undefined, comp, plan, trucks.flow), anyJobs = [...city.buildings.values()].some(b => offersJobs(ZONE_OF[b.kind]));
  for (const b of city.buildings.values()) {
   if (!housesPeople(ZONE_OF[b.kind])) continue;
   const pen = homePenalty(traffic.employment.homes.get(b.id), anyJobs);
@@ -356,9 +366,10 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
  // for a city saved before them, see needRamp); imports need money in the bank. supply (the layer) stays food's.
  // Wages (#103 step 3): balance once on supply alone, see what each home can pay for, and balance again when anyone is short
  // of money, so shops and imports follow what residents buy.
- const gateOk = (r: number) => routes.dist[r] >= 0, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
- const first = balanceChains(city, comp, access, gateOk, canImport), budgets = homeBudgets(city, traffic.employment, first, taxes);
- const bal = budgets.afford.size ? balanceChains(city, comp, access, gateOk, canImport, budgets.afford) : first;
+ const budgets = homeBudgets(city, traffic.employment, first, taxes);
+ const bal = budgets.afford.size ? balanceChains(city, comp, access, gateOk, canImport, budgets.afford, nets) : first;
+ // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
+ const freight: FreightInfo = { ...trucks, stats: { ...freightFlowStats(CHAINS.map(k => bal[k.id]), nets), trucks: trucks.stats.trucks } }, trade = tradeNets(bal);
  const econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes);
  const supply = new Float32Array(N).fill(-1), ramp = needRamp(s);
  for (const k of CHAINS) for (const [id, v] of bal[k.id as keyof typeof bal].share) {
@@ -367,7 +378,7 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
  }
  const { food, daily, appl } = bal;
  const transit: TransitInfo = { plan, riders: traffic.transit.lines, cover: transitCover(city, plan, ROAD_REACH) };
- return { econ, transit, food, daily, appl, supply, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness: happy };
+ return { econ, transit, food, daily, appl, supply, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness: happy, freight, trade };
 }
 // Up to 20 minutes is fine; beyond that every minute costs a little mood. No reachable job at all costs more.
 export const commutePenalty = (minutes: number, anyJobs: boolean) => !isFinite(minutes) ? (anyJobs ? .15 : 0) : clamp((minutes-20)*.012, 0, .3);
@@ -577,7 +588,8 @@ export function step(city: City, s: SimState): StepResult {
  s.food = { ...a.food.stats }; s.daily = { ...a.daily.stats }; s.appl = { ...a.appl.stats }; s.riders = a.traffic.transit.riders;
  // Wages (#103 step 3): the day's taxes and wages go into the month's book.
  s.econ = { ...a.econ.stats }; s.book = { r: s.book.r+a.econ.stats.taxR, b: s.book.b+a.econ.stats.taxB, w: s.book.w+a.econ.stats.wages, days: s.book.days+1 };
- { const t = tradeAll(s); s.trade = { imports: s.trade.imports+t.imports, exports: s.trade.exports+t.exports }; }
+ { const t = a.trade; s.trade = { imports: s.trade.imports+t.imports, exports: s.trade.exports+t.exports }; }
+ s.freight = { ...a.freight.stats };
  s.demand = computeDemand(c, s.taxes, s.happiness, s); s.pop = c.pop; s.jobs = c.cJobs+c.iJobs;
  res.milestones = advanceMilestone(s);
  res.goals = claimReadyGoals(city, s);
