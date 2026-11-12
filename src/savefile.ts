@@ -36,6 +36,10 @@
 //     new chains), demand.forest / lab, and sim.needsFrom. sim.food's flows are renamed to the neutral chain names (crops →
 //     raw, mill → proc, cropsIn → rawIn, cropsOut → rawOut). An older city gets empty new chains (filled on its first day) and
 //     needsFrom = its saved day, so the new needs' mood penalty ramps in over NEED_RAMP days instead of landing at once.
+// 19  Wages and spending (#103 step 3): sim.econ (the day's wages, spending and business totals), sim.book (this month's tax
+//     and wages so far, and the days counted), ledger.taxR / wages, and want on each chain's flows. Tax moves from heads and
+//     jobs to income and value added. An older city gets an empty book (its first month is settled from the days counted after
+//     loading, scaled to 30), want = need (nobody was short of money), and zeroed totals filled on its first day.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
@@ -52,7 +56,8 @@ import { connectToEdge } from './traffic';
 import { checkAlbum, type AlbumPhoto } from './album';
 import { FLOW_KEYS, noChain } from './goods';
 import { NEED_RAMP } from './chains';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 18;
+import { noEcon } from './wages';
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 19;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -123,6 +128,15 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
    demand: isObj(raw.sim.demand) ? { ...raw.sim.demand, forest: 0, lab: 0 } : raw.sim.demand,
    needsFrom: typeof raw.sim.day === 'number' ? raw.sim.day : 0,
   } : raw.sim }),
+ // Wages and spending (#103 step 3). An empty month book and zero totals; every chain wanted what it needed.
+ 18: raw => {
+  const sim = raw.sim; if (!isObj(sim)) return { ...raw, version: 19 };
+  const want = (f: unknown) => isObj(f) ? { ...f, want: f.need } : f;
+  return { ...raw, version: 19, sim: {
+   ...sim, econ: noEcon(), book: { r: 0, b: 0, w: 0, days: 0 }, food: want(sim.food), daily: want(sim.daily), appl: want(sim.appl),
+   ledger: isObj(sim.ledger) ? { ...sim.ledger, taxR: 0, wages: 0 } : sim.ledger,
+  } };
+ },
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -212,7 +226,12 @@ function checkSim(raw: unknown): SimState {
  if (s.happiness < 0 || s.happiness > 1) bad('happiness');
  if (s.budget <= 0 || s.budget > 3) bad('budget');
  for (const k of ['r', 'c', 'i'] as const) { if (!fin(s.taxes[k]) || s.taxes[k] < 0 || s.taxes[k] > 100) bad(`taxes.${k}`); if (!fin(s.demand[k])) bad(`demand.${k}`); }
- for (const k of ['tax', 'roads', 'services', 'trees', 'imports', 'exports', 'fares', 'transit'] as const) if (!fin(s.ledger[k])) bad(`ledger.${k}`);
+ for (const k of ['tax', 'roads', 'services', 'trees', 'imports', 'exports', 'fares', 'transit', 'taxR', 'wages'] as const) if (!fin(s.ledger[k])) bad(`ledger.${k}`);
+ if (raw.econ !== undefined && !isObj(raw.econ)) bad('econ');
+ for (const [k, v] of Object.entries(s.econ)) if (!fin(v) || (k !== 'profit' && v < 0)) bad(`econ.${k}`);
+ if (raw.book !== undefined && !isObj(raw.book)) bad('book');
+ for (const k of ['r', 'b', 'w'] as const) if (!fin(s.book[k]) || s.book[k] < 0) bad(`book.${k}`);
+ if (!int(s.book.days, 0, 1e9)) bad('book.days');
  for (const k of ['farm', 'mill', 'forest', 'lab'] as const) if (!fin(s.demand[k])) bad(`demand.${k}`);
  for (const c of ['food', 'daily', 'appl'] as const) {
   for (const k of FLOW_KEYS) if (!fin(s[c][k]) || s[c][k] < 0) bad(`${c}.${k}`);

@@ -12,6 +12,7 @@ import type { JobGap, Employment } from './traffic';
 import { FOOD_CHAIN } from './food';
 import { supplyShort, type ChainBalance, type Commodity } from './goods';
 import { DAILY_CHAIN, APPL_CHAIN } from './chains';
+import type { HomeBook } from './wages';
 import { stopRoad, stopSpot, TRANSIT } from './transit';
 import { voiceLine } from './voice';
 import { shopOf } from './shops';
@@ -140,7 +141,7 @@ export function transitRows(city: City, analysis: Analysis | null, b: Building, 
 // What each card reason is about, so the card can open with a sentence about the first one (#81). Parallel to reasons.
 export type Why = 'noFood' | 'noStock' | 'noCrops' | 'surplus' | 'noDaily' | 'noWood' | 'noAppl' | 'noParts' | 'noPower' | 'lowPower' | 'cutoff' | 'noMigrants'
  | 'safety' | 'police' | 'fire' | 'care' | 'school' | 'clinic' | 'overload' | 'park' | 'smog' | 'noise'
- | 'stranded' | 'noJob' | 'commute' | 'tax' | 'gloomy' | 'quiet' | 'smogShop' | 'taxShop' | 'movingIn' | 'vacant';
+ | 'stranded' | 'noJob' | 'commute' | 'tax' | 'gloomy' | 'quiet' | 'smogShop' | 'taxShop' | 'movingIn' | 'vacant' | 'poor' | 'loss';
 export type BuildingReport = {
  id: number; label: string; kind: Building['kind'];
  // The kind of shop (#81) of a shop or of a mixed-use building's ground floor; null for other buildings.
@@ -162,6 +163,8 @@ export type BuildingReport = {
  food: { label: string; value: string; share: number } | null;
  // Its rows in the newer chains (#103): daily goods, then appliances; empty when it takes part in neither.
  goods: { label: string; value: string; share: number }[];
+ // Money (#103 step 3): a home's income and tax; a business's turnover and profit today. Empty without an analysis.
+ books: [string, string][];
  // Bus rows (#57), see transitRows.
  transit: [string, string][];
  // A facility's rows (#78): its reach, its own capacity and how full its catchment is; null for other buildings.
@@ -182,8 +185,15 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  const named = names ?? cityNames(city, sim.streets);
  const reasons: string[] = [], why: Why[] = [], say = (w: Why, s: string) => { why.push(w); reasons.push(s); };
  // Bus stops are not zoned and get no sentence, so their untagged reasons never reach the voice line.
- const food = chainLine(FOOD_CHAIN, analysis?.food, sim, b, say);
- const goods = [chainLine(DAILY_CHAIN, analysis?.daily, sim, b, say), chainLine(APPL_CHAIN, analysis?.appl, sim, b, say)].filter(l => l !== null), transit = transitRows(city, analysis, b, reasons);
+ const hb = analysis?.econ?.homes.get(b.id), fb = analysis?.econ?.firms.get(b.id);
+ const food = chainLine(FOOD_CHAIN, 0, analysis?.food, sim, b, say, hb);
+ const goods = [chainLine(DAILY_CHAIN, 1, analysis?.daily, sim, b, say, hb), chainLine(APPL_CHAIN, 2, analysis?.appl, sim, b, say, hb)].filter(l => l !== null), transit = transitRows(city, analysis, b, reasons);
+ const books: [string, string][] = [];
+ if (hb && hb.income > 0) books.push(['收入', `每天 ${money(hb.income)}（工资 ${money(hb.wages)}）· 交税 ${money(hb.tax)}`]);
+ if (fb && offersJobs(z)) {
+  books.push(['今天营业额', money(fb.turnover)], ['今天利润', `${fb.profit < 0 ? '−' : '+'}${money(Math.abs(fb.profit))}`]);
+  if (fb.profit < 0 && z !== 6) say('loss', '最近在亏本：进货、工资和税比卖出去的多，入住率会慢慢降下来；生意好转就会回升');
+ }
  if (z > 0) {
   if (coverage.utility <= 0) say('noPower', '没有水电：需要临街并建好水电站，否则入住率上不去，附近同区空地也不会生长');
   else if (coverage.utility < 1) say('lowPower', `水电供给不足（只够 ${pct(coverage.utility)}）：再建一座水电站`);
@@ -236,7 +246,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   reasons, why,
   employment: job ? { workers: job.workers, employed: job.workers-job.jobless, internal: job.internal, jobless: job.jobless, gap: job.gap } : null,
   filled: analysis && offersJobs(z) ? analysis.traffic.employment.filled.get(b.id) ?? 0 : null,
-  food, goods, transit, facility: facilityRows(city, sim, analysis, b),
+  food, goods, books, transit, facility: facilityRows(city, sim, analysis, b),
  };
 }
 // Card rows of a facility (#78): coverage reach at today's budget, its own capacity, and its catchment's residents against the
@@ -262,17 +272,24 @@ function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building
 // outside the chain, and for a workshop whose whole capacity went to the other chain it processes.
 // Reasons per chain: [home short, processor short of raw material]; shops out of stock and raw sites with no buyer read alike.
 const CHAIN_WHY: Record<string, [Why, Why]> = { food: ['noFood', 'noCrops'], daily: ['noDaily', 'noWood'], appl: ['noAppl', 'noParts'] };
-function chainLine(k: Commodity, bal: ChainBalance | undefined, sim: SimState, b: Building, say: (w: Why, s: string) => void): BuildingReport['food'] {
+// Money on a card: whole yuan from ¥10, one decimal below.
+const money = (v: number) => `¥${v >= 10 ? Math.round(v).toLocaleString('zh-CN') : v.toFixed(1)}`;
+// ci: the chain's index in CHAINS (its slot in a home's book). hb: the home's book (#103 step 3), to tell 买不到 from 买不起.
+function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, sim: SimState, b: Building, say: (w: Why, s: string) => void, hb?: HomeBook): BuildingReport['food'] {
  const gi = bal?.group.get(b.id), r = bal?.role.get(b.id); if (!bal || gi === undefined || !r) return null;
  const g = bal.groups[gi], share = bal.share.get(b.id) ?? 1, n = (v: number) => Math.round(v), low = share < .95, w = k.words, u = w.unit;
  const [home, raw] = CHAIN_WHY[k.id] ?? CHAIN_WHY.food, fix = !k.raw || g.raw > g.proc ? `加工跟不上，增建${w.procSite}` : `缺${w.raw}，划${w.rawZone}`;
  if (r.need) {
+  // Money (#103 step 3): what the shops had but the home could not pay for is 买不起, said apart from 买不到.
+  const want = hb?.want[ci] ?? 0, noFind = want > 0 ? (want-hb!.find[ci])/want : 1-share, noPay = want > 0 ? (hb!.find[ci]-hb!.bought[ci])/want : 0;
+  const parts = [`买到 ${pct(share)}`, ...(noFind >= .01 ? [`买不到 ${pct(noFind)}`] : []), ...(noPay >= .01 ? [`买不起 ${pct(noPay)}`] : [])];
+  if (noPay >= .05) say('poor', `买不起足够的${w.name}（差 ${pct(noPay)}）：收入不够。附近有岗位、通勤短一些，就买得起了`);
   // Supply first: shops can only sell what the network has. Only when they sell all they can is it a shortage of shops.
-  if (low) say(home, !supplyShort(g) && g.retail < g.need ? `买不到足够的${w.name}（${pct(share)}）：附近商店不够，增建商业区`
-   : !g.outside ? (k.raw ? `${w.out}（${pct(share)}）：这片路网不通城外，${w.name}只能靠本地${g.raw > g.proc ? `${w.procSite}加工（增建${w.procSite}）` : `${w.rawSite}（划${w.rawZone}）`}`
-    : `${w.out}（${pct(share)}）：这片路网不通城外，${w.raw}运不进来`)
-   : sim.money <= 0 ? `${w.out}（${pct(share)}）：城市资金为负，进口不起${w.name}` : `${w.name}不足（${pct(share)}）`);
-  return { label: w.name, value: `每天 ${n(r.need)} ${u} · 买到 ${pct(share)}`, share };
+  if (noFind >= .05) say(home, !supplyShort(g) && g.retail < g.need ? `买不到足够的${w.name}（${pct(1-noFind)}）：附近商店不够，增建商业区`
+   : !g.outside ? (k.raw ? `${w.out}（${pct(1-noFind)}）：这片路网不通城外，${w.name}只能靠本地${g.raw > g.proc ? `${w.procSite}加工（增建${w.procSite}）` : `${w.rawSite}（划${w.rawZone}）`}`
+    : `${w.out}（${pct(1-noFind)}）：这片路网不通城外，${w.raw}运不进来`)
+   : sim.money <= 0 ? `${w.out}（${pct(1-noFind)}）：城市资金为负，进口不起${w.name}` : `${w.name}不足（${pct(1-noFind)}）`);
+  return { label: w.name, value: `每天 ${n(r.need)} ${u} · ${parts.join(' · ')}`, share };
  }
  if (r.retail) {
   if (low) say('noStock', `${w.goods}缺货（${pct(share)}）：这片路网的${w.goods}不够卖，${fix}${g.outside ? '' : '，或连通城外进口'}`);
@@ -337,6 +354,7 @@ export function formatBuildingCard(r: BuildingReport): string {
   if (e && e.workers) lines.push(`<div class="stat"><span>劳动力就业</span><b>${e.employed} / ${e.workers}${e.internal ? `（楼内 ${e.internal}）` : ''}${e.jobless ? ` · 待业 ${e.jobless}` : ''}</b></div>`);
   if (r.filled !== null && r.jobs) lines.push(`<div class="stat"><span>在岗 / 岗位</span><b>${r.filled} / ${r.jobs}</b></div>`);
   for (const l of [r.food, ...(r.goods ?? [])]) if (l) lines.push(`<div class="stat"><span>${l.label}</span><b>${l.value}</b></div>`);
+  for (const [k, v] of r.books ?? []) lines.push(`<div class="stat"><span>${k}</span><b>${v}</b></div>`);
   for (const [k, v] of r.transit) lines.push(`<div class="stat"><span>${k}</span><b>${v}</b></div>`);
   if (!work) lines.push(`<div class="stat"><span>满意度</span><b>${pct(r.happiness)}</b></div>`);
  }
