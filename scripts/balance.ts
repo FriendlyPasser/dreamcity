@@ -37,13 +37,35 @@ for (const [title, blocks] of [['约 8000 人（7×7 街区）', 7], ['约 2600 
 }
 // Industry chains (#103 step 2): a ~2000-resident district on pure imports, self-sufficient, and the self-sufficient one cut off
 // from the map edge (no parts: no appliances) and also without forestry (no daily goods either).
-import { industryScenario, oldSaveRun, industryDistrict, type IndustryPlan } from '../src/balance';
+import { industryScenario, oldSaveRun, oldSaveTax, industryDistrict, type IndustryPlan } from '../src/balance';
+import type { City } from '../src/core';
+import type { SimState } from '../src/sim';
 import { openDemo, newState } from '../src/sim';
 import { playWishes } from './wishplay';
 const indMonths = arg('--industry-months', 6);
 const IND_NAME: Record<IndustryPlan, string> = { imports: '纯进口（没有农田、林场、工坊）', self: '完全自给（农田、林场、工坊、科技园）', cut: '自给，但不通城外（没有零件）', cutNoWood: '不通城外，也没有林场' };
 console.log(`\n### 产业链：约 2000 人的街区（${seeds} 个种子平均，第 ${indMonths} 个月末）\n${head}`);
 for (const p of ['imports', 'self', 'cut', 'cutNoWood'] as IndustryPlan[]) console.log(line(IND_NAME[p], Array.from({ length: seeds }, (_, i) => industryScenario(p, indMonths, 7+i*11).rows[indMonths-1])));
+// Wages (#103 step 3): the same districts' money. Tax and its residential part (last month), what the old rule (by head and by
+// job) charges the same city, residents' daily income, shops' and workshops' daily profit, and goods found but not paid for.
+const mhead = '| 方案 | 月税收 | 其中住宅税 | 旧算法（同一座城） | 居民日收入 | 店铺和工厂日利润 | 买不起（件/天） | 月结余 |\n|---|---|---|---|---|---|---|---|';
+const mline = (name: string, r: MonthRow[]) => `| ${name} | ${f(avg(r, 'tax'))} | ${f(avg(r, 'taxR'))} | ${f(avg(r, 'oldTax'))} | ${f(avg(r, 'earn'))} | ${f(avg(r, 'profit'))} | ${f(avg(r, 'noAfford'))} | ${f(avg(r, 'income')-avg(r, 'upkeep'))} |`;
+console.log(`\n### 产业链的钱：工资、税和利润（${seeds} 个种子平均，第 ${indMonths} 个月末）\n${mhead}`);
+for (const p of ['imports', 'self', 'cut', 'cutNoWood'] as IndustryPlan[]) console.log(mline(IND_NAME[p], Array.from({ length: seeds }, (_, i) => industryScenario(p, indMonths, 7+i*11).rows[indMonths-1])));
+// Tax on income against the old rule (#103 step 3): the same city, months 3–12 summed (the first two are a new district filling
+// up), and month 12 on its own.
+{
+ const calRuns: [string, () => { city: City; sim: SimState }][] = [['示例街区', () => ({ city: openDemo(), sim: newState(7) })], ...(['low', 'medium', 'high', 'mixed'] as Housing[]).map(h => [`密度 · ${h}`, () => densityScenario(h, { seed: 7 })] as [string, () => { city: City; sim: SimState }])];
+ console.log(`\n### 按收入收税：和旧算法比（同一座城，种子 7，第 3–12 个月合计）\n| 城市 | 新税收 | 旧算法 | 差 | 第 12 个月 新 / 旧 |\n|---|---|---|---|---|`);
+ for (const [name, make] of calRuns) {
+  const { city, sim } = make(), rows = runScenario(city, sim, 12).slice(2), now = rows.reduce((t, r) => t+r.tax, 0), then = rows.reduce((t, r) => t+r.oldTax, 0);
+  console.log(`| ${name} | ${f(now)} | ${f(then)} | ${now >= then ? '+' : ''}${f((now/then-1)*100, 1)}% | ${f(rows.at(-1)!.tax)} / ${f(rows.at(-1)!.oldTax)} |`);
+ }
+ console.log('\n旧存档（第 45 天读入，账本从空开始）：读入后第一个月的税收，和旧算法在读入当天、月末的数字比');
+ for (const [name, make] of [['示例街区', () => ({ city: openDemo(), sim: newState(7) })], ['产业街区（纯进口）', () => industryDistrict('imports')], ['密度 · high', () => densityScenario('high', { seed: 7 })]] as [string, () => { city: City; sim: SimState }][]) {
+  const r = oldSaveTax(make); console.log(`- ${name}：${r.first}，旧算法 ${f(r.atLoad)} → ${f(r.atEnd)}（差 ${f((r.first/r.atEnd-1)*100, 1)}%）`);
+ }
+}
 // The standard opening (wishes' scripted player, #82): new needs must not keep an empty lot from becoming a town.
 { const { rows } = playWishes(12); console.log(`\n### 标准开局：从空地开始的脚本玩家（每月末人口 / 阶段）\n${rows.map(r => `${r.month} 月 ${r.pop}（${r.milestone}）`).join(' · ')}`); }
 // Old saves: loaded on day 30, then 4 months; ramp is what loading does.
