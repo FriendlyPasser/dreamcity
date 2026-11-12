@@ -175,6 +175,9 @@ export function createDemo(dense=false,size=MAP_SIZE) {
  // A two-lane road out of town (#53): east from the annex for the demo, along the top street for the stress city.
  const out=dense?[4,5]:[67+o,68+o];
  for(const y of out)for(let x=dense?0:91+o;x<size;x++)if(dense?x<lo||x>=hi:true)city.roads[y*n+x]=1;
+ // The stress city's 140 000 people trade far more than one road out carries (#103 step 4: freight caps per lane), so every
+ // street of its grid runs on to the map edge on all four sides.
+ if(dense)for(let v=lo;v<hi;v++)if(roadLine(v))for(let u=0;u<size;u++)if(u<lo||u>=hi){city.roads[v*n+u]=1;city.roads[u*n+v]=1;}
  // Farmland along the way out (#53): the start of the food chain, partly planted, partly zoned to grow.
  if(!dense){const r=seeded(44);for(let y=64+o;y<72+o;y++)for(let x=93+o;x<107+o;x++)if(y<67+o||y>68+o)city.zones[y*n+x]=8;
   for(const y of [64+o,69+o])for(let x=93+o;x<107+o;x+=2)if(r()<.6)city.place('farm',x,y+(y===64+o?1:0),Math.floor(r()*5),Math.floor(r()*3));}
