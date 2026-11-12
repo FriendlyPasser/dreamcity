@@ -184,7 +184,7 @@ test('wish: a home whose shops sell furniture from outside wishes for local furn
  assert.equal(wishCandidates(self.city, self.sim, self.a).some(w => w.kind === 'wood'), false);
 });
 test('save 21: industry letters and the wood wish load; an older save relabels; an unknown trigger is still refused', () => {
- assert.equal(SAVE_VERSION, 21);
+ assert.ok(SAVE_VERSION >= 21); // 22: challenge maps (#84), see tests/challenges.test.ts
  const { city, sim } = industryDistrict('imports'); primeMailbox(city, sim);
  for (let d = 0; d < 25; d++) step(city, sim);
  // The wish stream offered it in play (the open wishes after 25 days of the importing district).
@@ -194,7 +194,7 @@ test('save 21: industry letters and the wood wish load; an older save relabels; 
  const back = readSave(structuredClone(toStored(g)));
  assert.deepEqual(back.sim.letters, sim.letters); assert.deepEqual(back.sim.wishes, sim.wishes);
  const old = structuredClone({ ...toStored(g), version: 20 }) as any; old.sim.letters = old.sim.letters.filter((l: any) => l.trigger !== 'imports'); old.sim.wishes = [];
- assert.deepEqual(migrate(structuredClone(old)), { ...structuredClone(old), version: 21 });
+ assert.deepEqual(migrate(structuredClone(old), 21), { ...structuredClone(old), version: 21 });
  assert.doesNotThrow(() => readSave(structuredClone(old)));
  const bad = structuredClone(toStored(g)) as any; bad.sim.letters[0].trigger = 'rumour';
  assert.throws(() => readSave(bad), (e: unknown) => e instanceof SaveContentError);

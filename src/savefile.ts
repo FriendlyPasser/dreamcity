@@ -47,6 +47,8 @@
 //     'imports' (the shops' daily goods come from outside), and a wish may be 'wood' (local furniture). The shape is unchanged
 //     and older saves have none, so the step only relabels (as for 14); the bump makes an older game report a newer save
 //     instead of rejecting an unknown letter or wish.
+// 22  Challenge maps (#84): sim.challenge (a challenge id, '' for none), chMonths (months on its clock) and chDone (1 once
+//     stamped). Every older save is a usual city ('' / 0 / 0): no rules, no clock, same money and days as before.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
@@ -54,6 +56,7 @@ import { upgradeState, HISTORY_MONTHS, WISH_SALT, EVENT_SALT, type SimState, typ
 import { MAX_TRACES, TRACE_KINDS, SOFT_EVENTS } from './events';
 import { FESTIVALS } from './festivals';
 import { DECORS } from './decor';
+import { isChallengeId } from './challenges';
 import { isLandmark } from './landmarks';
 import { isLarge } from './large';
 import { MAX_WISHES, WISH_KINDS, type WishKind } from './wishes';
@@ -65,7 +68,7 @@ import { FLOW_KEYS, noChain } from './goods';
 import { NEED_RAMP } from './chains';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 21;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 22;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -154,6 +157,8 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  },
  // Industry letters and wish (#103 step 5). Older saves have none: nothing to fill.
  20: raw => ({ ...raw, version: 21 }),
+ // Challenge maps (#84). Every older save is a usual city: no challenge, no clock, no stamp.
+ 21: raw => ({ ...raw, version: 22, sim: isObj(raw.sim) ? { ...raw.sim, challenge: '', chMonths: 0, chDone: 0 } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -337,6 +342,10 @@ function checkSim(raw: unknown): SimState {
   return { kind: t.kind, at: t.at, until: t.until };
  });
  if (s.free !== 0 && s.free !== 1) bad('free');
+ if (typeof s.challenge !== 'string' || (s.challenge && !isChallengeId(s.challenge))) bad('challenge');
+ if (s.challenge && s.free) bad('challenge');
+ if (!int(s.chMonths, 0, 1e7) || (!s.challenge && s.chMonths)) bad('chMonths');
+ if (s.chDone !== 0 && s.chDone !== 1 || (!s.challenge && s.chDone)) bad('chDone');
  return s;
 }
 // Migrate and check a raw save. Throws SaveContentError ('version' for a newer game, 'corrupt' otherwise); never returns
