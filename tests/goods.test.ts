@@ -57,16 +57,18 @@ test('a second commodity runs through the same balancing with its own zones and 
 test('the demo district day by day: the food chain itself is pinned', () => {
  // 90 days of sim.food (under its old names), farm and mill pulls. Was 600d2b828776c6b1 on main 1ddef7d (food alone) through
  // step 2; re-pinned for step 3 (wages): what homes buy now follows their income, and shops' occupancy their books.
+ // Re-pinned for step 4 (freight): was 60763e0b30021f13; trucks add to the commute, which moves jobs and so the shelves.
  const c = createDemo(), s = newState(1), h = createHash('sha256');
  const old = (f: typeof s.food) => ({ need: f.need, crops: f.raw, mill: f.proc, retail: f.retail, local: f.local, cropsIn: f.rawIn, imported: f.imported, exported: f.exported, cropsOut: f.rawOut, sold: f.sold });
  for (let d = 0; d < 90; d++) { step(c, s); h.update(JSON.stringify([old(s.food), s.demand.farm, s.demand.mill])); }
- assert.equal(h.digest('hex').slice(0, 16), '60763e0b30021f13');
+ assert.equal(h.digest('hex').slice(0, 16), 'f21c3ce8af49913d');
 });
 
 test('the demo district day by day: food, trade, demand pulls and mood are pinned', () => {
  // Re-pinned for step 2 of #103 (was 6070dcbb557426dd on main): the demo now also buys daily goods, which moves trade and
  // the shop pull; the food chain above is unchanged. Re-pinned again for step 3 (wages): was 3675623b7dc9f626.
+ // Re-pinned for step 4 (freight): was 6dd72ebe39e5ad04; the flows also carry heldIn / heldOut, and trucks move the commute.
  const c = createDemo(), s = newState(1), h = createHash('sha256');
  for (let d = 0; d < 90; d++) { step(c, s); h.update(JSON.stringify([s.food, s.trade, s.demand.farm, s.demand.mill, s.demand.c, s.happiness])); }
- assert.equal(h.digest('hex').slice(0, 16), '6dd72ebe39e5ad04');
+ assert.equal(h.digest('hex').slice(0, 16), '35f8c268308b14cb');
 });

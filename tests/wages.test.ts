@@ -126,13 +126,13 @@ function asV18(c: City, s: SimState) {
  return { ...now, version: 18, sim: { ...sim, ledger, food: flows(sim.food), daily: flows(sim.daily), appl: flows(sim.appl) } };
 }
 test('saves: version 19 round-trips the books; a version-18 city starts an empty book and its first month stays in range', () => {
- assert.equal(SAVE_VERSION, 19);
+ assert.ok(SAVE_VERSION >= 19);
  const c = openDemo(), s = newState(7); for (let d = 0; d < 45; d++) step(c, s);
  const back = readSave(structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 2 })));
  assert.deepEqual(back.sim.econ, s.econ); assert.deepEqual(back.sim.book, s.book); assert.equal(back.sim.ledger.taxR, s.ledger.taxR);
  assert.throws(() => readSave({ ...toStored({ city: c.serialize(), sim: s, savedAt: 2 }), sim: { ...s, book: { ...s.book, days: -1 } } }), /book\.days/);
  assert.throws(() => readSave({ ...toStored({ city: c.serialize(), sim: s, savedAt: 2 }), sim: { ...s, econ: { ...s.econ, wages: Number.NaN } } }), /econ\.wages/);
- const old = asV18(c, s), m = migrate(structuredClone(old)) as { version: number; sim: SimState };
+ const old = asV18(c, s), m = migrate(structuredClone(old), 19) as { version: number; sim: SimState };
  assert.equal(m.version, 19); assert.deepEqual(m.sim.book, { r: 0, b: 0, w: 0, days: 0 }); assert.equal(m.sim.food.want, s.food.need);
  // Loaded mid-month (day 45): the month is settled from the 15 days counted, scaled to 30, and lands near the old figure.
  const g = readSave(structuredClone(old)), oc = City.from(g.city), os = g.sim;

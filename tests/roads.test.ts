@@ -30,11 +30,13 @@ test('road levels: cities of plain 街道 simulate day by day exactly as before 
  // rng: -2100615452 } (its towers now also want daily goods and appliances).
  // Re-pinned for step 3 of #103 (wages, tax on income, shop books): the demo was { h: 3163113752, pop: 827, money: 31653 } (same
  // rng), the high-density street { h: 4048988118, pop: 471, money: 30103, rng: 1692970694 }.
+ // Re-pinned for step 4 of #103 (freight: trucks count on the roads the commute uses): the demo was { h: 1056618398, pop: 839,
+ // money: 31539 } (same pop and rng), the high-density street { h: 2927827323, pop: 494, money: 29937, rng: 1199641138 }.
  FESTIVAL.effects = false;
  try {
-  assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 1056618398, pop: 839, money: 31539, rng: -572905870 });
+  assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 2766355291, pop: 839, money: 31537, rng: -572905870 });
   const d = densityScenario('high', { twoSided: true, seed: 7 });
-  assert.deepEqual(fingerprint(d.city, d.sim, 90), { h: 2927827323, pop: 494, money: 29937, rng: 1199641138 });
+  assert.deepEqual(fingerprint(d.city, d.sim, 90), { h: 775294987, pop: 501, money: 29946, rng: -1698127696 });
  } finally { FESTIVAL.effects = true; }
 });
 test('road levels: an old (version 6) save loads as all 街道 and keeps running day by day like the original', () => {

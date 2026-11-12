@@ -110,6 +110,6 @@ test('snapshots carry transferable analysis buffers and are detached from the ho
  const transfers: ArrayBuffer[][] = []; let clock = 0;
  const host = new SimHost((s, t) => transfers.push(t), () => clock++);
  host.handle({ type: 'load', seq: 1, city: zoned().serialize(), sim: newState(3) }); host.tick(0);
- assert.equal(transfers[0].length, 3+9+6, 'roads, zones, building ids, nine analysis maps (gate entry and food supply included) and six coverage maps');
+ assert.equal(transfers[0].length, 3+10+6, 'roads, zones, building ids, ten analysis maps (gate entry, food supply and the trucks of #103 step 4 included) and six coverage maps');
  assert.equal(new Set(transfers[0]).size, transfers[0].length, 'no buffer listed twice');
 });
