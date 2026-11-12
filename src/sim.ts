@@ -142,7 +142,7 @@ const occ = (b: Building) => b.occ ?? 1;
 export { uses };
 export function capacity(b: Pick<Building,'w'|'d'|'floors'|'kind'>) { const u = uses(b); return u.r+u.c+u.i; }
 // Monthly bus upkeep: every stop, plus every running line's buses (their number follows the budget, see busesFor).
-export const transitUpkeep = (stops: number, plan: TransitPlan, budget: number) => stops*TRANSIT.stopUpkeep+plan.lines.reduce((a, l) => a+(l.ok ? l.buses : 0), 0)*TRANSIT.busUpkeep;
+export const transitUpkeep = (stops: number, plan: TransitPlan, budget: number) => stops*TRANSIT.stopUpkeep+plan.lines.reduce((a, l) => a+(l.ok ? l.buses*l.mode.vehicleUpkeep : 0), 0);
 export function census(city: City) {
  let pop = 0, cJobs = 0, iJobs = 0, trees = 0, roads = 0, roadUpkeep = 0, stops = 0;
  const services: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
