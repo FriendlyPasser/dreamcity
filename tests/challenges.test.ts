@@ -9,6 +9,7 @@ import { readSave, toStored, migrate, SAVE_VERSION, SaveContentError } from '../
 import { SimHost, type FromHost } from '../src/simhost';
 import { cityLine } from '../src/saving';
 import { advanceMilestone, MILESTONES } from '../src/progress';
+import { playChallenge, PLAYS } from '../scripts/challengeplay';
 
 // Challenge maps (#84): fixed maps, rules the worker enforces, a month clock and a stamp.
 const fnv = (...arrs: ArrayLike<number>[]) => { let h = 0x811c9dc5; for (const a of arrs) for (let i = 0; i < a.length; i++) h = Math.imul(h^a[i], 0x01000193)>>>0; return h.toString(16); };
@@ -119,4 +120,18 @@ test('city list: a challenge city names its map; a stamped one shows the stamp a
  assert.equal(cityLine({ id: 'a', name: '岛', day: 90, pop: 300, savedAt: 0, challenge: 'island', chMonths: 3 }, date).startsWith('挑战「河心岛」 · 第 3 个月 · '), true);
  assert.equal(cityLine({ id: 'a', name: '岛', day: 400, pop: 2100, savedAt: 0, challenge: 'island', chMonths: 13, chDone: true }, date).startsWith('挑战「河心岛」 · 已完成 · 用了 13 个月 · '), true);
  assert.equal(challengeById('island')!.name, '河心岛');
+});
+
+// The balance run (scripts/challengeplay.ts, `npm run balance:challenges`): a scripted player builds each map from its start
+// under its rules, through applyEdit, and each one stamps. The months are the reference in docs/challenges.md; a sim change
+// that moves them has to update that table too.
+const REFERENCE: Record<ChallengeId, number> = { island: 20, nosmoke: 16, shoestring: 6, coast: 18, buses: 17 };
+test('challenge balance: the scripted player completes every map, in its reference months, without breaking a rule', () => {
+ for (const ch of CHALLENGES) {
+  const log: string[] = [], r = playChallenge(ch.id, PLAYS[ch.id], REFERENCE[ch.id]+2, log);
+  assert.equal(r.stamped, REFERENCE[ch.id], `${ch.id}: stamped in month ${r.stamped}`);
+  assert.equal(r.sim.chDone, 1); assert.ok(ch.ready(r.city, r.sim), ch.id);
+  // Nothing the plan tried was refused by a rule (the rules' messages all name the map).
+  assert.deepEqual(log.filter(l => l.includes(`「${ch.name}」`)), [], ch.id);
+ }
 });

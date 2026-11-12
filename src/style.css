@@ -444,6 +444,7 @@ dialog p{color:var(--muted)}
 .preset:has(input:checked){border-color:var(--ink);color:var(--ink)}
 @media (max-width:1000px){.preset small{display:none}}
 /* Challenge maps (#84): the map picker, its line, the settings note, a ruled tile and the stamp in the city list. */
+#challenge-row[hidden],#challenge-line[hidden],#preset-row[hidden],#challenge-note[hidden]{display:none}
 .challenge-row .preset{padding:4px 7px}
 .challenge-line{margin:2px 0 0;font-size:var(--fs-min);line-height:1.5;color:var(--muted)}
 .challenge-note{color:var(--ink)}

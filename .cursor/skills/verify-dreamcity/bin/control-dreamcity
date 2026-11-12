@@ -15,7 +15,7 @@
  *   control-dreamcity browser hover --x 100 --y 125 [--peek '#cost-tag']
  *   control-dreamcity browser click-tile --x 100 --y 125 [--audio]
  *   control-dreamcity browser settled
- *   control-dreamcity browser new-city [--preset plain|valley|bay] [--mode build|free]
+ *   control-dreamcity browser new-city [--preset plain|valley|bay] [--mode build|free|challenge] [--challenge island|nosmoke|shoestring|coast|buses]
  *   control-dreamcity browser press --key Control+z
  *   control-dreamcity browser fill --selector '#new-name' --value '晨光镇'
  *   control-dreamcity browser state
@@ -456,24 +456,30 @@ async function cmdBrowser(args) {
         const openSettings = async () => { if (await page.locator('#drawer-settings').isHidden()) await page.click('#btn-settings'); };
         await openSettings();
         try { await page.click('#cities', { timeout: 5_000 }); } catch { await openSettings(); await page.click('#cities'); }
-        // The terrain radio keeps its last choice within a page session, so always set it (default 平原).
-        const preset = args.preset || 'plain';
-        if (!['plain', 'valley', 'bay'].includes(preset)) die('--preset must be plain|valley|bay');
-        await page.locator(`input[name="new-preset"][value="${preset}"]`).check();
-        // 玩法 (#84) sticks the same way: always set it (default 经营).
+        // 玩法 (#84) keeps its last choice within a page session, like 地形: always set both (defaults 经营, 平原). Set the mode
+        // first: 挑战 hides the terrain row (its map is fixed) and shows the map row instead.
         const mode = args.mode || 'build';
-        if (!['build', 'free'].includes(mode)) die('--mode must be build|free');
+        if (!['build', 'free', 'challenge'].includes(mode)) die('--mode must be build|free|challenge');
         await page.locator(`input[name="new-mode"][value="${mode}"]`).check();
+        const challenge = mode === 'challenge' ? (args.challenge || 'island') : '';
+        if (challenge) {
+          if (!['island', 'nosmoke', 'shoestring', 'coast', 'buses'].includes(challenge)) die('--challenge must be island|nosmoke|shoestring|coast|buses');
+          await page.locator(`input[name="new-challenge"][value="${challenge}"]`).check();
+        } else {
+          const preset = args.preset || 'plain';
+          if (!['plain', 'valley', 'bay'].includes(preset)) die('--preset must be plain|valley|bay');
+          await page.locator(`input[name="new-preset"][value="${preset}"]`).check();
+        }
         await page.click('#start-guided');
         // Also wait for the picked mode: leaving one empty city for another would pass the emptiness check at once.
         await page.waitForFunction(
-          (free) => window.dreamcity.buildings === 0 && window.dreamcity.sim.pop === 0 && window.dreamcity.sim.free === free,
-          mode === 'free' ? 1 : 0,
+          ([free, ch]) => window.dreamcity.buildings === 0 && window.dreamcity.sim.pop === 0 && window.dreamcity.sim.free === free && window.dreamcity.sim.challenge === ch,
+          [mode === 'free' ? 1 : 0, challenge],
           { timeout: 30_000 },
         );
         const land = await page.evaluate(() => window.dreamcity.land().preset);
-        const free = await page.evaluate(() => window.dreamcity.sim.free);
-        return { ok: true, buildings: 0, pop: 0, preset: land, mode: free ? 'free' : 'build' };
+        const sim = await page.evaluate(() => ({ free: window.dreamcity.sim.free, challenge: window.dreamcity.sim.challenge }));
+        return { ok: true, buildings: 0, pop: 0, preset: land, mode: sim.challenge ? 'challenge' : sim.free ? 'free' : 'build', ...(sim.challenge ? { challenge: sim.challenge } : {}) };
       }
       case 'press': {
         if (!args.key) die('--key required');

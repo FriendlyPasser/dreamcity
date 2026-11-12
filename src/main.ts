@@ -1224,6 +1224,8 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  // Growth touches on demand (perf / harness): the first n visible buildings rise again, and up to `trees` visible trees sway. Picture only.
  regrow:(n:number,trees=0)=>{if(reducedMotion.matches)return 0;const now=performance.now();let k=0,t=0;for(const b of ordered){if(k<n&&b.kind!=='tree'){born.set(b.id,now);landed.delete(b.id);k++;}else if(t<trees&&b.kind==='tree'){growth.plant(b.id,now);t++;}}return k+t;},
  albumNow:()=>{const r=albumShot();return {bytes:r?dataBytes(r.image):0,ms:albumMs};},
+ // Send an edit as a front end would (#84 checks): main thread and worker each judge it with applyEdit, like any tool's edit.
+ act:(e:Edit)=>{const r=act(e);changed();refreshUnlocks();return r;},
  queueEvent:(id:string)=>edit({t:'queueEvent',id}),queueLetter:(trigger:LetterTrigger)=>{const r=edit({t:'queueLetter',trigger});if(r.msg)status(r.msg);rememberMail(false);return r;},setMilestone:(level:number)=>{edit({t:'milestone',level});refreshUnlocks();},
  look:(x:number,y:number,zoom:number)=>{const p=iso(x,y);camera={x:innerWidth/2-p.x*zoom,y:innerHeight/2-p.y*zoom,zoom};render();},
  // Browser regression tests (#11): where a tile's centre is on screen, what is on a tile, and which buildings exist — read-only, the tests still act through the real UI.
