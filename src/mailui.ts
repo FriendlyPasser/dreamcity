@@ -68,6 +68,8 @@ function openLetter(s: SimState, id: string) {
 }
 
 export function openMailbox(s: SimState) {
+ // The chip says there is an unread letter, so open on it rather than on the last one read.
+ if (s.letters.some(l => !l.read)) selected = null
  paintMailbox(s)
  const dlg = mailDialog()
  if (!dlg.open) dlg.showModal()
