@@ -26,8 +26,9 @@ export const FREIGHT_SITES: Record<FreightKind, FreightSite> = {
 };
 // Goods and raw material a day through one map-edge lane, each way, by road level.
 export const LANE_CARGO: Record<RoadLevel, number> = { 2: 800, 1: 2000, 3: 4000 };
-// load: goods a truck carries; pce: how many passenger cars a truck counts as on the road.
-export const TRUCK = { load: 40, pce: 2 } as const;
+// load: goods a truck carries; pce: how many passenger cars a truck counts as on the road; peak: the share of the day's trucks
+// on the road when commuters are (commute flow is one trip per worker at the rush hour; trucks run all day).
+export const TRUCK = { load: 50, pce: 2, peak: .3 } as const;
 const edge = (n: number, i: number) => { const x = i%n, y = (i/n)|0; return x===0 || y===0 || x===n-1 || y===n-1; };
 // Per road component with a way out: lanes (map-edge road tiles), docks, cap and ship.
 export type FreightNet = NetFreight & { lanes: number; docks: number; depots: number };
@@ -75,7 +76,7 @@ function tree(city: City, sources: number[]) {
 }
 // Carry the goods loaded on each tile down the tree to its root, adding the trucks to every tile they cross (in PCE).
 function carry(city: City, t: ReturnType<typeof tree>, load: Float64Array, flow: Float32Array) {
- const acc = Float64Array.from(load), k = TRUCK.pce/TRUCK.load;
+ const acc = Float64Array.from(load), k = TRUCK.pce*TRUCK.peak/TRUCK.load;
  for (let h = t.order.length-1; h >= 0; h--) { const i = t.order[h]; if (!acc[i]) continue; flow[i] += acc[i]*k; const p = t.parent[i]; if (p >= 0) acc[p] += acc[i]; }
 }
 export type FreightStats = { cap: number; cargoIn: number; cargoOut: number; heldIn: number; heldOut: number; trucks: number };

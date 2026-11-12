@@ -65,7 +65,8 @@ test('incremental snapshots merge into exactly the host buildings, in the host o
  host.tick(0); assert.equal(snaps[0].buildings.full, true, 'the first snapshot after a load is whole'); check('load');
  let sent = 0, total = 0;
  for (let d = 0; d < 120; d++) { host.tick(DAY_MS[1]); sent += snaps.at(-1)!.buildings.set.length; total += host.city.buildings.size; assert.equal(snaps.at(-1)!.buildings.full, false); check(`day ${d}`); }
- assert.ok(host.city.buildings.size > 20 && sent < total/3, `only changes are sent (${sent} of ${total})`);
+ // #103 step 4: trucks on the commute roads nudge a few more buildings each day (1247 → 1274 of 3792 sent); still about a third.
+ assert.ok(host.city.buildings.size > 20 && sent < total*.35, `only changes are sent (${sent} of ${total})`);
  // Nothing changed: an edit that does not touch buildings sends none.
  host.handle({ type: 'edit', seq: 2, edit: { t: 'rename', name: '增量' } }); assert.equal(snaps.at(-1)!.buildings.set.length, 0); check('rename');
  // Clearing removes buildings; undoing it restores them under the same ids, at the end of the host's map.
