@@ -10,7 +10,7 @@ import { isLandmark, LANDMARKS, landmarkIn } from './landmarks';
 import { serviceOf, isLarge, largeOf, LARGE_KINDS } from './large';
 import { isFreight, FREIGHT_KINDS } from './freight';
 import type { AckOutcome, EditAck, UndoEntry } from './confirm';
-import { clearCutsOutside, stopCostTag, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, facilityHint, freightHint, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
+import { clearCutsOutside, stopCostTag, tramStopCostTag, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, facilityHint, freightHint, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
 import { streetsOf, streetAt, NAME_ZOOM } from './names';
 import { primeMailbox, type Letter, type LetterTrigger } from './letters';
 import { wireMailbox, openMailbox, closeMailbox, mailboxChip, paintMailbox, mailDialog } from './mailui';
@@ -48,13 +48,14 @@ import { TOOLS, TOOL_INFO, SPEED_GLYPH, SPEED_LABEL, DENSITIES, INDUSTRIES, GREE
 import { mountShell } from './shell';
 import { createChallenge, startChallenge, challengeById, expandRule } from './challenges';
 import { wireWelcome, pickedMode, pickedChallenge, paintLocks, paintChallengeNote } from './challengeui';
-import { toggleStop, draftLine, draftPlan, draftText, lineListHtml, routeColors, laneCostTag, type Draft, type TransitMode } from './transitui';
-import { lanePlan, LANE_LEVEL } from './transit';
+import { toggleStop, draftLine, draftPlan, draftText, lineListHtml, routeColors, laneCostTag, trackCostTag, type Draft, type TransitMode } from './transitui';
+import { lanePlan, trackPlan, LANE_LEVEL, isTrackRoad, MODES as TRANSIT_MODES } from './transit';
 import type { LinePlan } from './transit';
 let resZone:Zone=1,indZone:Zone=3,roadLevel:RoadLevel=1;
 // The 树木 tool's option (#78): -1 a street tree, else a DECORS index.
 let green=-1;
 // 公交 tool (#57): building stops or drawing a line; the line being drawn and its plan on today's map.
+const TRAM_MODES:TransitMode[]=['tramstop','track'];
 let transitMode:TransitMode='stop',draft:Draft|null=null,draftP:LinePlan|null=null,layerBeforeTransit:Layer='none',routeOf:{a:Analysis|null;c:Int32Array}|null=null;
 const zoneFor=(t:Tool)=>zoneForTool(t,resZone,indZone);
 // The HTML shell (top bar, drawers, dock, dialogs) is built in shell.ts; everything below wires behaviour onto its ids.
@@ -187,7 +188,7 @@ function updateHud(){
  $<HTMLInputElement>('#budget').value=String(Math.round(sim.budget*100));$('#budget-v').textContent=`${Math.round(sim.budget*100)}%`;
  const L=sim.ledger;$('#ledger').innerHTML=(sim.day<30?'<span>第一个月结束后显示账目</span>':`${L.wages?`<span>住宅税（按收入）</span><b>+${yuan(L.taxR)}</b><span>商业和工业税</span><b>+${yuan(L.tax-L.taxR)}</b>`:`<span>税收</span><b>+${yuan(L.tax)}</b>`}<span>道路维护</span><b>−${yuan(L.roads)}</b><span>公共设施</span><b>−${yuan(L.services)}</b><span>绿化养护</span><b>−${yuan(L.trees)}</b>${!L.wages&&L.exports?`<span>食品出口</span><b>+${yuan(L.exports)}</b>`:''}${!L.wages&&L.imports?`<span>食品进口</span><b>−${yuan(L.imports)}</b>`:''}${L.fares?`<span>公交车费</span><b>+${yuan(L.fares)}</b>`:''}${L.transit?`<span>公交运营</span><b>−${yuan(L.transit)}</b>`:''}`)+ledgerMore();
  hudFrame();
- {const on=sim.lines.length>0,all=analysis?.traffic.commuters??0,pct=all?Math.round(100*sim.riders/all):0,xf=analysis?.traffic.transit.transfers??0,t=on?`公交 · 今日 ${sim.riders} 人坐公交上班，占通勤 ${pct}%${xf?`，其中 ${xf} 人换乘一次`:''}，${sim.lines.length} 条线路。点击看公交覆盖`:'公交 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公交覆盖';$('#bus').textContent=on?`${pct}%`:'—';$('#rail-bus .info-tip').textContent=t;$('#rail-bus').setAttribute('aria-label',t);}
+ {const on=sim.lines.length>0,all=analysis?.traffic.commuters??0,pct=all?Math.round(100*sim.riders/all):0,xf=analysis?.traffic.transit.transfers??0,trams=sim.lines.filter(l=>l.mode==='tram').length,t=on?`公共交通 · 今日 ${sim.riders} 人坐${trams?'公交或电车':'公交'}上班，占通勤 ${pct}%${xf?`，其中 ${xf} 人换乘一次`:''}，${sim.lines.length} 条线路${trams?`（电车 ${trams} 条）`:''}。点击看公共交通`:'公共交通 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公共交通';$('#bus').textContent=on?`${pct}%`:'—';$('#rail-bus .info-tip').textContent=t;$('#rail-bus').setAttribute('aria-label',t);}
  if(tool==='transit')renderLines();
  $('#date').textContent=dateLabel(sim.day);paintFestChip();$('#jobs').textContent=`${sim.pop}/${sim.jobs}`;
  // #53: residents arrive from outside over roads that reach the map edge.
@@ -343,7 +344,7 @@ function refreshUnlocks(){refreshExpand();
   b.querySelector('span')!.textContent=!open?`居民 ${MILESTONES[unlockLevel(k)].pop} 解锁`:built?'已建成 · 每城一座':`¥${info.cost.toLocaleString('zh-CN')}${info.upkeep?` · 月 ¥${info.upkeep}`:' · 3×3'}`;});
  // #78: the 标准 / 大型 switch appears once a large facility is unlocked (城区); before that the panel stays as it was.
  const big=LARGE_KINDS.some(k=>canUse(sim,k))||FREIGHT_KINDS.some(k=>canUse(sim,k));($('.svc-size') as HTMLElement).hidden=!big;if(!big&&serviceSize==='large')selectSize('small');
- const bus=canUse(sim,'bus');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus));
+ const bus=canUse(sim,'bus'),tram=canUse(sim,'tram');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus||(!tram&&TRAM_MODES.includes(b.dataset.transit as TransitMode))));
  if(tool==='transit')selectTransitMode(transitMode);
 }
 let bannerTimer=0;
@@ -431,7 +432,7 @@ function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
  const before=alongX?lane(0,-1):lane(-1,0),after=alongX?lane(0,1):lane(1,0);
  if(level===3){
   // Bus lane (#108): the curb-side lane painted a soft brick red, with a white edge line and a 「BUS」-like dash every other tile.
-  if(laneTiles[y*city.size+x]){const red=0xd9876a;
+  if(laneTiles[y*city.size+x]&1){const red=0xd9876a;
    if(alongX){if(!isRoad(x,y-1)){quad(ground,x,y,x+1,y+.33,red,.55);if(x%2===0)quad(ground,x+.3,y+.12,x+.7,y+.21,0xfdfbf5,.9);}if(!isRoad(x,y+1)){quad(ground,x,y+.67,x+1,y+1,red,.55);if(x%2===0)quad(ground,x+.3,y+.79,x+.7,y+.88,0xfdfbf5,.9);}}
    else{if(!isRoad(x-1,y)){quad(ground,x,y,x+.33,y+1,red,.55);if(y%2===0)quad(ground,x+.12,y+.3,x+.21,y+.7,0xfdfbf5,.9);}if(!isRoad(x+1,y)){quad(ground,x+.67,y,x+1,y+1,red,.55);if(y%2===0)quad(ground,x+.79,y+.3,x+.88,y+.7,0xfdfbf5,.9);}}
   }
@@ -445,6 +446,24 @@ function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
  else if(before)line(ground,alongX?iso(x+.2,y):iso(x,y+.2),alongX?iso(x+.7,y):iso(x,y+.7),0xfdfbf5,2.2);
  if(detail&&r()<.03*LITTER[season].n){const q=iso(x+r(),y+r());ground.ellipse(q.x,q.y,2,1.1).fill(LITTER[season].color);}
 }
+// Tram track (#108 step 2): a bed and two rails from the tile's centre towards each neighbour with track (along the road on a
+// straight, every way at a crossing or a bend). On a 街道 the rails sit in a band of grey setts; on a 大道 on a green median
+// with sleepers. Where the track crosses another road, a yellow box and white stripes mark the level crossing.
+function paintTrack(x:number,y:number,detail:boolean){
+ const S=city.size;if(!(laneTiles[y*S+x]&2))return;
+ const has=(dx:number,dy:number)=>city.inside(x+dx,y+dy)&&(laneTiles[(y+dy)*S+x+dx]&2)!==0;
+ const sh=roadShape(city,x,y),avenue=city.level(x,y)===3,open=sh.cross||(!sh.alongX&&!sh.alongY);
+ let dirs=([[1,0],[-1,0],[0,1],[0,-1]] as const).filter(([dx,dy])=>has(dx,dy)&&(open||(sh.alongX?dy===0:dx===0))).map(d=>[d[0],d[1]] as [number,number]);
+ if(!dirs.length)dirs=sh.alongY&&!sh.alongX?[[0,1],[0,-1]]:[[1,0],[-1,0]];
+ const w=avenue?.21:.15,bed=avenue?(season==='winter'?0xe3ebe2:season==='autumn'?0xc9cf8a:0x9fcf94):0xc2b9ad,cx=x+.5,cy=y+.5;
+ quad(ground,cx-w,cy-w,cx+w,cy+w,bed,.95);
+ for(const [dx,dy] of dirs)quad(ground,dx<0?x:dx>0?cx:cx-w,dy<0?y:dy>0?cy:cy-w,dx<0?cx:dx>0?x+1:cx+w,dy<0?cy:dy>0?y+1:cy+w,bed,.95);
+ for(const [dx,dy] of dirs){const px=-dy,py=dx;
+  if(detail)for(const t of avenue?[.12,.26,.4]:[.2,.4]){const sx=cx+dx*t,sy=cy+dy*t;line(ground,iso(sx+px*.13,sy+py*.13),iso(sx-px*.13,sy-py*.13),avenue?0x9b8068:0xa99f93,avenue?1.6:1);}
+  for(const o of [-.065,.065])line(ground,iso(cx+px*o,cy+py*o),iso(cx+dx*.5+px*o,cy+dy*.5+py*o),0x6f6560,1.3);}
+ if(sh.cross){const q=[iso(x+.1,y+.1),iso(x+.9,y+.1),iso(x+.9,y+.9),iso(x+.1,y+.9)];ground.poly(q.flatMap(t=>[t.x,t.y])).stroke({color:0xf2cf72,width:1.6,alpha:.95});
+  if(detail){const along=dirs.some(([dx])=>dx!==0);for(const k of [.2,.8])for(let j=0;j<3;j++){const t=.32+j*.14;along?quad(ground,x+k-.04,y+t,x+k+.04,y+t+.07,0xfdfbf5,.9):quad(ground,x+t,y+k-.04,x+t+.07,y+k+.04,0xfdfbf5,.9);}}}
+}
 // --- Ground chunks ----------------------------------------------------------------
 // The static ground (tiles, roads, lamp pools, sidewalk details) is painted once per 32×32 chunk and kept as retained geometry,
 // so panning only flips visibility. A chunk is repainted when a tile within 7 of it changes (the dissolve and road markings
@@ -453,7 +472,8 @@ function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
 type Lod={g:Graphics;l:Graphics;key:string;dirty:boolean};
 type Chunk={cx:number;cy:number;lod:[Lod,Lod];info:Graphics;infoOf:Analysis|null;infoLayer:Layer};
 let chunks:Chunk[]=[],chunkN=0,shadow=new Uint8Array(0),chunkBuilds=0,chunkMs=0,groundPending=false;
-// Bus lanes (#108) as a per-tile mask, and what the chunks last painted of it (the road code above has no bit to spare).
+// Bus lanes (bit 1) and tram track (bit 2, #108 step 2) as a per-tile mask, and what the chunks last painted of it (the road
+// code above has no bit to spare).
 let laneTiles=new Uint8Array(0),laneShadow=new Uint8Array(0);
 const MARGIN=7,CHUNK_BUDGET_MS=8;
 function resetChunks(){
@@ -468,7 +488,7 @@ function resetChunks(){
 // Diff a per-tile code (road, zone, occupied) against the last painted state; dirty every chunk within MARGIN of a change.
 function markChanges(){
  const S=city.size;let any=false;
- laneTiles=new Uint8Array(S*S);for(const i of sim.lanes)if(i<S*S)laneTiles[i]=1;
+ laneTiles=new Uint8Array(S*S);for(const i of sim.lanes)if(i<S*S)laneTiles[i]=1;for(const i of sim.tracks)if(i<S*S)laneTiles[i]|=2;
  // Bit 128: the tile's block is still closed (#58), so buying a block repaints its fog away.
  for(let i=0;i<S*S;i++){const code=city.roads[i]|city.zones[i]<<2|(city.cells[i]?64:0)|(city.open[city.blockOf(i%S,(i/S)|0)]?0:128);if(code===shadow[i]&&laneTiles[i]===laneShadow[i])continue;shadow[i]=code;laneShadow[i]=laneTiles[i];any=true;
   const x=i%S,y=(i/S)|0;
@@ -519,7 +539,7 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
    const q=[iso(x+.12,y+.12),iso(x+.88,y+.12),iso(x+.88,y+.88),iso(x+.12,y+.88)];ground.poly(q.flatMap(t=>[t.x,t.y])).stroke({color:ZONE_COLOR[zone],width:1.2,alpha:.7});
   }else if(dist===2&&!sidewalk&&!road){for(let k=0;k<10;k++){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,1.4).fill({color:0xfbf7ee,alpha:.9});}}
   if(grid)ground.poly(pts.flatMap(t=>[t.x,t.y])).stroke({color:0xc9bfa5,width:.6,alpha:.6});
-  if(road){paintRoad(x,y,r,detail);continue;}
+  if(road){paintRoad(x,y,r,detail);paintTrack(x,y,detail);continue;}
   if(sidewalk&&detail){
    // Paving seams and fallen ginkgo leaves.
    line(ground,iso(x+.5,y),iso(x+.5,y+1),0xe2cc9f,.8);line(ground,iso(x,y+.5),iso(x+1,y+.5),0xe2cc9f,.8);
@@ -552,7 +572,7 @@ function paintWater(x:number,y:number,r:()=>number,detail:boolean){
 function paintBridge(x:number,y:number,level:number,r:()=>number,detail:boolean){
  quad(ground,x,y+.05,x+1,y+.95,0x000000,.06);
  ground.poly([iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)].flatMap(t=>[t.x,t.y])).fill(ROAD_FILL[level]??0xe0d8cb);
- paintRoad(x,y,r,detail);
+ paintRoad(x,y,r,detail);paintTrack(x,y,detail);
  const rail=(a:Point,b:Point)=>{line(ground,a,b,0xa47e60,2);if(detail)for(const t of [.15,.5,.85]){const q={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t};line(ground,q,{x:q.x,y:q.y-4},0x8a6a4f,1.4);}};
  if(!isRoad(x,y-1))rail(iso(x,y+.06),iso(x+1,y+.06));
  if(!isRoad(x,y+1))rail(iso(x,y+.94),iso(x+1,y+.94));
@@ -565,13 +585,13 @@ function paintInfo(c:Chunk){
  const a=analysis;
  const isCov=!!(SERVICE_KINDS as string[]).includes(layer);
  const prev=isCov&&coveragePreview&&coveragePreview.kind===layer?coveragePreview:null;
- // 公交覆盖 (#57): stops' walking catchment, with each running line's route in its own colour on top.
+ // 公共交通 (#57, #108): stops' walking catchment, with each running line's route in its own colour on top.
  if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,c:routeColors(a.transit.plan,S*S)};
  const m=layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isCov?(prev?.cov??a?.coverage[layer as ServiceKind]??null):a?a[layer as 'happiness'|'pollution'|'noise'|'supply'|'supplyDaily'|'supplyAppl']:null;
  if(!m&&(layer!=='traffic'||!a))return;
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
   const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3)continue;
-  if(!m){if(city.roads[i])quad(g,x,y,x+1,y+1,ramp(loadOf(city.roads,a!.traffic.flow,i,laneTiles[i]===1)/1.2,true),.8);} // full = this level's own capacity (#57)
+  if(!m){if(city.roads[i])quad(g,x,y,x+1,y+1,ramp(loadOf(city.roads,a!.traffic.flow,i,(laneTiles[i]&1)===1)/1.2,true),.8);} // full = this level's own capacity (#57)
   // Low values keep the rose end of the ramp (an uncovered block reads as red); cells the planned facility adds turn mint.
   else if(layer==='transit'&&routeOf&&routeOf.c[i]>=0)quad(g,x,y,x+1,y+1,routeOf.c[i],.9);
   else if(prev&&prev.gain[i])quad(g,x,y,x+1,y+1,0x6ec4a0,.75);
@@ -762,27 +782,36 @@ function selectRoadLevel(l:RoadLevel){roadLevel=l;document.querySelectorAll<HTML
 document.querySelectorAll<HTMLButtonElement>('[data-road-level]').forEach(b=>b.onclick=()=>{sound.click();selectRoadLevel(Number(b.dataset.roadLevel) as RoadLevel);if(tool!=='road')selectTool('road');});
 // 公交 (#57). 建站: click a roadside tile. 线路: click stops in order (again to take one out), then 开通 / 保存.
 function selectTransitMode(m:TransitMode){transitMode=m;if(m!=='line'){draft=null;draftP=null;}document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>{const on=b.dataset.transit===m;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
- const open=canUse(sim,'bus');$('#tool-hint').textContent=!open?`公交在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人（小镇）时解锁`:m==='stop'?'点击路边的一格空地建公交站 · 住在站点 4 格路程内的居民可以步行去坐车':m==='lane'?'在大道上拖动，画出公交专用道 · 公交走这里不堵车，小汽车容量减半 · 拖过已有的专用道可以撤掉':'依次点击公交站连成线路，再点一次可去掉；选好后点「开通」';renderLines();paintHover();}
-function setDraft(d:Draft|null){draft=d;draftP=d&&d.stops.length>=2?draftPlan(city,d,sim.lines,sim.nextLine,sim.budget):null;renderLines();paintHover();}
+ const open=canUse(sim,'bus'),tramOpen=canUse(sim,'tram');$('#tool-hint').textContent=!open?`公交在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人（小镇）时解锁`:TRAM_MODES.includes(m)&&!tramOpen?`路面电车在居民达到 ${MILESTONES[unlockLevel('tram')].pop} 人（街区）时解锁`:m==='track'?'在街道或大道上拖动，铺电车轨道 · 不另占地，小路太窄铺不了 · 拖过已有的轨道可以拆掉':m==='tramstop'?'点击铺了轨道的路边一格空地建电车站 · 电车每趟载 120 人，不怕堵车':m==='stop'?'点击路边的一格空地建公交站 · 住在站点 4 格路程内的居民可以步行去坐车':m==='lane'?'在大道上拖动，画出公交专用道 · 公交走这里不堵车，小汽车容量减半 · 拖过已有的专用道可以撤掉':'依次点击公交站或电车站连成线路（一条线只走一种车），再点一次可去掉；选好后点「开通」';renderLines();paintHover();}
+function setDraft(d:Draft|null){draft=d;draftP=d&&d.stops.length>=2?draftPlan(city,d,sim.lines,sim.nextLine,sim.budget,sim.tracks):null;renderLines();paintHover();}
 let linesHtml='';
 function renderLines(){const html=lineListHtml(sim.lines,analysis?.transit.plan??null,analysis?.transit.riders??null);if(html!==linesHtml){linesHtml=html;$('#line-list').innerHTML=html;}
  $('#line-draft').hidden=!draft;$('#line-draft-text').textContent=draftText(draft,draftP);$('#line-save').textContent=draft?.id?'保存':'开通';$<HTMLButtonElement>('#line-save').disabled=!draftP?.ok;}
 function transitClick(c:Point,sx:number,sy:number){
  if(transitMode==='stop'){act({t:'stop',p:c});return;}
- const b=[hitBuilding(sx,sy),city.at(c.x,c.y)].find(o=>o?.kind==='stop');
- if(!b){status('点击公交站把它加入线路；没有站就先切到「建站」。');return;}
- setDraft(toggleStop(draft,b.id));
+ if(transitMode==='tramstop'){act({t:'stop',p:c,mode:'tram'});return;}
+ const b=[hitBuilding(sx,sy),city.at(c.x,c.y)].find(o=>o?.kind==='stop'||o?.kind==='tramstop');
+ if(!b){status('点击公交站或电车站把它加入线路；没有站就先切到「建站」或「电车站」。');return;}
+ // A line is one mode (#108 step 2): its first stop decides; a stop of the other kind is refused, gently.
+ const tram=b.kind==='tramstop',cur=draft&&draft.stops.length?draft.mode==='tram':null;
+ if(cur!==null&&cur!==tram){status(cur?'这是一条电车线路：只能连电车站。公交站请另开一条线。':'这是一条公交线路：只能连公交站。电车站请另开一条线。');return;}
+ const next=toggleStop(draft,b.id);if(!draft?.id){if(tram)next.mode='tram';else delete next.mode;}
+ setDraft(next);
 }
 function paintTransitHover(tile:(x:number,y:number,c:number,a?:number)=>void){
  if(draftP?.ok)for(const i of draftP.path)tile(i%city.size,(i/city.size)|0,draftLine(draft!,sim.lines,sim.nextLine).color,.55);
  if(draft)for(const id of draft.stops){const b=city.buildings.get(id);if(b)tile(b.x,b.y,0x2f7a62,.7);}
  if(!hover)return;
  if(transitMode==='stop'){const tag=stopCostTag(city,sim,hover);tile(hover.x,hover.y,tag.bad?0xdf9696:0x82b5a1,.55);showCostTag(tag);return;}
+ if(transitMode==='tramstop'){const tag=tramStopCostTag(city,sim,hover);tile(hover.x,hover.y,tag.bad?0xdf9696:0x6fb8ab,.55);showCostTag(tag);return;}
+ if(transitMode==='track'){const a=drag?clampCell(drag.start):hover,b=drag?clampCell(drag.end):hover,p=trackPlan(city,sim.tracks,a,b),S=city.size;
+  for(const q of p.path){const i=q.y*S+q.x;tile(q.x,q.y,!isTrackRoad(city.roads[i])?0xc9c3b8:p.off?0xe5a6a2:0x2f8f83,.5);}
+  showCostTag(trackCostTag(p,sim.money));return;}
  if(transitMode==='lane'){const a=drag?clampCell(drag.start):hover,b=drag?clampCell(drag.end):hover,p=lanePlan(city,sim.lanes,a,b),S=city.size;
   for(const q of p.path){const i=q.y*S+q.x;tile(q.x,q.y,city.roads[i]!==LANE_LEVEL?0xc9c3b8:p.off?0xe5a6a2:0xd9876a,.55);}
   showCostTag(laneCostTag(p,sim.money));return;}
- const o=city.at(hover.x,hover.y);if(o?.kind==='stop')tile(o.x,o.y,0xfff8ea,.75);
- showCostTag(o?.kind==='stop'?{text:draft?.stops.includes(o.id)?'再点一次：从线路中去掉':'点击：加入线路',bad:false}:null);
+ const o=city.at(hover.x,hover.y),st=o?.kind==='stop'||o?.kind==='tramstop';if(st)tile(o!.x,o!.y,0xfff8ea,.75);
+ showCostTag(st?{text:draft?.stops.includes(o!.id)?'再点一次：从线路中去掉':o!.kind==='tramstop'?'点击：加入电车线路':'点击：加入线路',bad:false}:null);
 }
 document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.onclick=()=>{sound.click();selectTransitMode(b.dataset.transit as TransitMode);if(tool!=='transit')selectTool('transit');});
 $('#line-save').onclick=()=>{if(!draft)return;const r=act({t:'line',line:draftLine(draft,sim.lines,sim.nextLine)});if(r.ok){if(r.msg)status(r.msg);setDraft(null);changed();}};
@@ -790,7 +819,7 @@ $('#line-cancel').onclick=()=>setDraft(null);
 $('#line-list').onclick=e=>{const t=(e.target as Element).closest<HTMLElement>('[data-line-edit],[data-line-del],[data-line-veh]');if(!t)return;sound.click();
  if(t.dataset.lineVeh){const r=act({t:'vehicles',id:Number(t.dataset.lineVeh),n:Number(t.dataset.n)});if(r.ok&&r.msg)status(r.msg);if(r.ok)changed();return;}
  if(t.dataset.lineDel){const r=act({t:'unline',id:Number(t.dataset.lineDel)});if(r.ok&&r.msg)status(r.msg);if(draft?.id===Number(t.dataset.lineDel))setDraft(null);changed();return;}
- const l=sim.lines.find(x=>x.id===Number(t.dataset.lineEdit));if(!l)return;transitMode='line';selectTransitMode('line');setDraft({id:l.id,stops:[...l.stops]});};
+ const l=sim.lines.find(x=>x.id===Number(t.dataset.lineEdit));if(!l)return;transitMode='line';selectTransitMode('line');setDraft({id:l.id,stops:[...l.stops],...(l.mode==='tram'?{mode:'tram' as const}:{})});};
 document.querySelectorAll<HTMLButtonElement>('[data-industry]').forEach(b=>b.onclick=()=>{sound.click();selectIndustry(Number(b.dataset.industry) as Zone);if(tool!=='zoneI')selectTool('zoneI');});
 document.querySelectorAll<HTMLButtonElement>('[data-green]').forEach(b=>b.onclick=()=>{sound.click();selectGreen(Number(b.dataset.green));if(tool!=='tree')selectTool('tree');});
 document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>b.onclick=()=>{sound.click();selectDensity(Number(b.dataset.density) as Zone);if(tool!=='zoneR')selectTool('zoneR');});
@@ -893,7 +922,7 @@ const changed=mapChanged;
 let down:{x:number;y:number;cx:number;cy:number;pan:boolean;button:number}|null=null,space=false,spaceDragged=false,moved=false;
 app.canvas.addEventListener('contextmenu',e=>e.preventDefault());
 app.canvas.addEventListener('pointerdown',e=>{if(e.button>2)return;if(space)spaceDragged=true;const pan=space||e.button!==0||tool==='select'||photoOn();down={x:e.clientX,y:e.clientY,cx:camera.x,cy:camera.y,pan,button:e.button};moved=false;app.canvas.setPointerCapture(e.pointerId);
- if(!pan&&(tool==='road'||tool==='erase'||zoneFor(tool)||(tool==='transit'&&transitMode==='lane'))){const c=cell(e.clientX,e.clientY);drag={start:c,end:c};paintHover();}});
+ if(!pan&&(tool==='road'||tool==='erase'||zoneFor(tool)||(tool==='transit'&&(transitMode==='lane'||transitMode==='track')))){const c=cell(e.clientX,e.clientY);drag={start:c,end:c};paintHover();}});
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;}
 function showBuildingCard(b:Building){selectedId=b.id;selectedLot=null;selectedStreet=null;const r=inspectBuilding(city,sim,analysis,b);$('#card-body').innerHTML=formatBuildingCard(r);const card=$('#building-card');card.hidden=false;placeBuildingCard();}
 // The guide card shares the top-left corner; while it is open the building card sits right below it instead of on top.
@@ -932,6 +961,7 @@ app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan,b
  else if(tool==='tree'&&!moved)act(green<0?{t:'tree',p:c}:{t:'tree',p:c,decor:green});
  else if(tool==='service'&&!moved)act({t:'service',kind:serviceKind,p:c});
  else if(tool==='transit'&&transitMode==='lane'&&d)act({t:'lane',a:clampCell(d.start),b:clampCell(c)});
+ else if(tool==='transit'&&transitMode==='track'&&d)act({t:'track',a:clampCell(d.start),b:clampCell(c)});
  else if(tool==='transit'&&!moved)transitClick(c,e.clientX,e.clientY);
  changed();showCostTag(null);});
 app.canvas.addEventListener('pointercancel',()=>{down=null;drag=null;showCostTag(null);});app.canvas.addEventListener('pointerleave',()=>{if(!down){hover=null;paintHover();showCostTag(null);}});
@@ -1225,7 +1255,7 @@ function panFromKeys(dt:number){
  camera.x+=dx*sp; camera.y+=dy*sp; render();
 }
 
-Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,trucks:vehicles.trucks,buses:vehicles.buses,pathStats:vehicles.pathStats,sim:{...sim},
+Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,trucks:vehicles.trucks,buses:vehicles.buses,trams:vehicles.trams,pathStats:vehicles.pathStats,sim:{...sim},
  counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq:ledger.sentSeq,inFlight:ledger.inFlight},
  festival:festivalOn(sim.day)?.fest.id??null,festive:{pieces:festive.pieces,marks:festive.marks,bursts:festive.bursts,sparks:festive.sparkCount,crowd:vehicles.crowd,reduced:reducedMotion.matches,chip:$('#fest').textContent},
  growth:{rising:born.size,puffs:growth.puffCount,flashes:growth.flashCount,sways:growth.swayCount,landings:growth.landings,flashed:growth.flashed,swayed:growth.swayed,maxLean:+growth.maxLean.toFixed(3),skipped:growth.skipped},celebration:{active:celeb.active,size:celeb.size,phase:celeb.phase,moving:celeb.moving,count:celeb.count,skipped:celeb.skipped,bursts:celeb.bursts,sparks:celeb.sparkCount,confetti:celeb.confettiCount,glow,flags:glow>0?[...sprites.values()].filter(s=>s.flag?.visible).length:0,albumDue:albumDue.length,still:stillWhy},photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,volume:sound.volume,persist:persistState,lit:[...sprites.values()].filter(s=>s.lit).length,

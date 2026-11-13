@@ -93,6 +93,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  if(b.kind==='farm')return drawFarm(g,b.w,b.d,b.color,b.variant,season,rand);
  if(b.kind==='forest')return drawForest(g,b.w,b.d,b.color,b.variant,season,rand);
  if(b.kind==='stop')return drawStop(g,season);
+ if(b.kind==='tramstop')return drawTramStop(g,season);
  const x0=.08,y0=.08,w=b.w-.16,d=b.d-.16,h=heightOf(b),xr=x0+w,yl=y0+d;
  // Cast shadow toward +x (light from upper left), then a soft contact shadow.
  const s=Math.min(1.1,h/70);
@@ -315,6 +316,20 @@ function drawStop(g:Graphics,season:Season){
  block(g,.18,.16,.4,.68,15,2.5,season==='winter'?0xfdfcf8:0x4f8fd6,1.3);
  const pole=iso(.8,.26);g.roundRect(pole.x-1,pole.y-24,2,24,1).fill(0x7d8794).stroke({color:INK,width:.8});
  g.circle(pole.x,pole.y-26,5).fill(0xfdfaf2).stroke({color:INK,width:1.2});g.circle(pole.x,pole.y-26,2.6).fill(0x4f8fd6);
+ return g;
+}
+// A tram stop (#108 step 2): a low stone platform with a yellow edge strip, a long slim canopy in tram green on two posts, a
+// bench, and a square sign on a pole. Longer and lower than the bus shelter, so the two read apart at a glance.
+function drawTramStop(g:Graphics,season:Season){
+ polygon(g,[iso(.04,.04),iso(.96,.04),iso(.96,.96),iso(.04,.96)],0xd9d1c2,1.2);
+ block(g,.1,.1,.8,.8,0,2.5,0xece5d8,1.1);
+ polygon(g,[iso(.1,.84,2.5),iso(.9,.84,2.5),iso(.9,.9,2.5),iso(.1,.9,2.5)],0xf2cf72,false);
+ polygon(g,[iso(.6,.2,2.5),iso(.86,.2,2.5),iso(.86,.32,2.5),iso(.6,.32,2.5)],SHADOW,false,.14);
+ for(const y of [.22,.7])block(g,.2,y,.05,.05,2.5,16,0x7d8794,.8);
+ block(g,.34,.36,.14,.36,2.5,5.5,0xc58a5c,1);
+ block(g,.14,.12,.42,.76,16,2,season==='winter'?0xfdfcf8:0x2f8f83,1.3);
+ const pole=iso(.82,.24,2.5);g.roundRect(pole.x-1,pole.y-24,2,24,1).fill(0x7d8794).stroke({color:INK,width:.8});
+ g.roundRect(pole.x-5,pole.y-31,10,9,2).fill(0xfdfaf2).stroke({color:INK,width:1.1});g.roundRect(pole.x-3,pole.y-29,6,5,1.2).fill(0x2f8f83);
  return g;
 }
 function drawPark(g:Graphics,w:number,d:number,season:Season){
@@ -679,7 +694,7 @@ function drawLandmark(g:Graphics,kind:'lighthouse'|'gallery'|'tvtower',season:Se
 type Tex={texture:Texture;x:number;y:number};
 // Season only changes trees and parks, so other buildings share one texture all year.
 // A shop's kind stands in for its colour (the kind sets the wall colour), so kinds add looks without multiplying keys by colours.
-export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);return [b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='depot'||b.kind==='dock'?season:'',facade&&b.floors>=3?'F':''].join('/');};
+export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);return [b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='depot'||b.kind==='dock'?season:'',facade&&b.floors>=3?'F':''].join('/');};
 // Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.
 export class ArtCache {
  private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null;signs:Point[]}>();

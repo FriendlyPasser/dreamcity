@@ -63,7 +63,7 @@ Harness: **`control-dreamcity browser …`** reconnects over CDP to the Chromium
 | `[data-road-level="1\|2\|3"]` | 街道 / 小路 / 大道 |
 | `[data-density]` / `[data-industry]` | Residential / industry sub-types |
 | `[data-green="-1\|0\|1\|2"]` | 树木 tool options: 银杏树 / 花坛 / 小广场 / 喷泉 |
-| `[data-transit="stop\|line"]` `#line-save` `#line-list` `[data-line-del="N"]` | Bus stops / lines |
+| `[data-transit="stop\|line\|lane\|tramstop\|track"]` `#line-save` `#line-list` `[data-line-del="N"]` | Bus / tram stops, lines, bus lanes, tram track |
 | `input[name="new-preset"][value="plain\|valley\|bay"]` | 地形 radios in the 新城市 dialog |
 | `input[name="new-mode"][value="build\|free\|challenge"]` `#go-free` | 玩法 radios (经营 / 自由建造 / 挑战) in the 新城市 dialog; convert-to-free in settings |
 | `input[name="new-challenge"][value="island\|nosmoke\|shoestring\|coast\|buses"]` `#challenge-row` `#challenge-line` `#challenge-note` `.stamp` | 挑战 map picker and its line; the challenge note in settings; the seal in 我的城市 |
@@ -74,7 +74,7 @@ Harness: **`control-dreamcity browser …`** reconnects over CDP to the Chromium
 | `#rail-food` `#industry-dialog` `.ind-row[data-chain]` `.ind-node[data-stage]` `.ind-note` | 产业 panel (#103): rows per commodity, links, short-link note |
 | `.layer-btn[data-info="layer:police"]` | Coverage layers |
 | `#hide-ui` / key `h` | Hide chrome |
-| `window.dreamcity` | Read-only test hooks: `look` `screenOf` `tile` (incl. `water` / `open`) `land()` (`preset` `water` `open[]` `expandView`) `list` `sim` `worker` `buses`. `setMilestone` / `edit` / `queueEvent` are e2e setters, not proof paths |
+| `window.dreamcity` | Read-only test hooks: `look` `screenOf` `tile` (incl. `water` / `open`) `land()` (`preset` `water` `open[]` `expandView`) `list` `sim` `worker` `buses` `trams`. `setMilestone` / `edit` / `queueEvent` are e2e setters, not proof paths |
 
 Common sequence:
 
