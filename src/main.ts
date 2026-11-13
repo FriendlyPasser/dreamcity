@@ -208,7 +208,7 @@ function updateHud(){
   if(industryDialog().open)paintIndustry(industryInput());}
  const u=analysis?.utility;$('#power').textContent=u?`${kilo(u.demand)}/${kilo(u.capacity)}`:'—';$('#rail-power').classList.toggle('warn',!!u&&u.demand>u.capacity);
  if(serviceDialog().open)paintServices(city,sim,analysis);
- if(peopleDialog().open)paintPeople(city,sim,analysis);
+ if(peopleDialog().open)paintPeople(city,sim,analysis,{id:selectedId,street:selectedStreet});
  if(ledgerDialog().open)paintLedger(city,sim,analysis);
  [sim.demand.r,sim.demand.c,sim.demand.i].forEach((v,i)=>{const e=$(`#d${i}`);e.style.width=`${Math.abs(v)*50}%`;e.style.left=v>=0?'50%':`${50-Math.abs(v)*50}%`;e.classList.toggle('neg',v<0);});
  const m=MILESTONES[sim.milestone],next=MILESTONES[sim.milestone+1];
@@ -626,7 +626,7 @@ function paintInfo(c:Chunk){
  const prev=isCov&&coveragePreview&&coveragePreview.kind===layer?coveragePreview:null;
  // 公共交通 (#57, #108): stops' walking catchment, with each running line's route in its own colour on top.
  if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,c:routeColors(a.transit.plan,S*S)};
- const m=layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isCov?(prev?.cov??a?.coverage[layer as ServiceKind]??null):a?a[layer as 'happiness'|'pollution'|'noise'|'supply'|'supplyDaily'|'supplyAppl']:null;
+ const m=layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isCov?(prev?.cov??a?.coverage[layer as ServiceKind]??null):a?a[layer as 'happiness'|'pollution'|'noise'|'supply'|'supplyDaily'|'supplyAppl'|'age']:null;
  if(!m&&(layer!=='traffic'||!a))return;
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
   const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3)continue;
@@ -794,7 +794,10 @@ function reportAck(o:Exclude<AckOutcome,{kind:'stale'}>){
  else if(p.ok)fail(`没有成功：${r.msg??'那里在这之前已经变了。'}`);
 }
 function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAll<HTMLElement>('.info-btn').forEach(b=>{const on=b.dataset.info===`layer:${next}`;b.classList.toggle('active',on);if(b.hasAttribute('aria-pressed'))b.setAttribute('aria-pressed',String(on));});
- const note=$('#layer-legend-note');note.textContent=next==='none'?'':BAD_HIGH.has(next)?'偏高更差':'偏高更好';$('#layer-legend-name').textContent=LAYERS.find(([k])=>k===next)?.[1]??'';$('#layer-legend').hidden=next==='none';
+ const isAge=next==='age';
+ $('#layer-legend-low').textContent=isAge?'老人多':'低';
+ $('#layer-legend-high').textContent=isAge?'儿童多':'高';
+ const note=$('#layer-legend-note');note.textContent=next==='none'?'':isAge?'年龄结构':BAD_HIGH.has(next)?'偏高更差':'偏高更好';$('#layer-legend-name').textContent=LAYERS.find(([k])=>k===next)?.[1]??'';$('#layer-legend').hidden=next==='none';
  if(announce&&next!=='none'){const name=LAYERS.find(([k])=>k===next)?.[1]??next;status(`信息图层：${name}`);}
  // Invalidate chunk info paint cache.
  for(const c of chunks){c.infoOf=null;}render();
@@ -1069,8 +1072,8 @@ importInput.onchange=async()=>{const file=importInput.files?.[0];if(!file)return
 const DRAWER_BTNS:Record<string,string>={finance:'hud-money',settings:'btn-settings'};
 function closeDrawers(){for(const id of Object.keys(DRAWER_BTNS)){const d=$(`#drawer-${id}`);d.hidden=true;const b=$(`#${DRAWER_BTNS[id]}`);b.setAttribute('aria-pressed','false');}}
 function openDrawer(id:string){const d=$(`#drawer-${id}`),was= !d.hidden;closeDrawers();if(was)return;d.hidden=false;$(`#${DRAWER_BTNS[id]}`).setAttribute('aria-pressed','true');}
-document.querySelectorAll<HTMLButtonElement>('.info-btn').forEach(b=>{const [kind,arg]=(b.dataset.info??'').split(':');if(!kind)return b.classList.add('static');b.onclick=kind==='panel'?()=>{sound.click();if(arg==='service')openServices(city,sim,analysis);else if(arg==='people')openPeople(city,sim,analysis);else openIndustry(industryInput());}:()=>{sound.click();clearServicePreview();setLayer(layer===arg?'none':arg as Layer,true);};});
-$('.city-pop').onclick=e=>{if((e.target as Element).closest('#wish-btn'))return;sound.click();openPeople(city,sim,analysis);};
+document.querySelectorAll<HTMLButtonElement>('.info-btn').forEach(b=>{const [kind,arg]=(b.dataset.info??'').split(':');if(!kind)return b.classList.add('static');b.onclick=kind==='panel'?()=>{sound.click();if(arg==='service')openServices(city,sim,analysis);else if(arg==='people')openPeople(city,sim,analysis,{id:selectedId,street:selectedStreet});else openIndustry(industryInput());}:()=>{sound.click();clearServicePreview();setLayer(layer===arg?'none':arg as Layer,true);};});
+$('.city-pop').onclick=e=>{if((e.target as Element).closest('#wish-btn'))return;sound.click();openPeople(city,sim,analysis,{id:selectedId,street:selectedStreet});};
 $('#hud-money').onclick=()=>{sound.click();openDrawer('finance');};
 $('#btn-settings').onclick=()=>{sound.click();openDrawer('settings');};
 document.querySelectorAll('[data-close-drawer]').forEach(b=>(b as HTMLButtonElement).onclick=()=>closeDrawers());

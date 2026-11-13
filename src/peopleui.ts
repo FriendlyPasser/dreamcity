@@ -1,8 +1,12 @@
-// Population, 5-need happiness breakdown, and monthly migration flow dialog (#111). Updates rows in place.
-import type { City } from './core';
+// Population, 5-need happiness breakdown, monthly migration flow, and age structure dialog (#111). Updates rows in place.
+import { ZONE_OF, housesPeople, specs, type Building, type City } from './core';
 import type { Spot } from './blockers';
 import type { Analysis, SimState } from './sim';
 import { NEED_KINDS, NEED_LABEL, peopleReport, type NeedKind, type NeedRow } from './people';
+import { ageSummary } from './age';
+import { addresses, streetAt, streetsOf } from './names';
+
+export type PopSelection = { id?: number | null; street?: { at: number; axis: 'x' | 'y' } | null };
 
 export const peopleDialog = () => document.querySelector<HTMLDialogElement>('#pop-dialog')!;
 
@@ -116,8 +120,70 @@ function updateRow(r: NeedRow) {
  }
 }
 
+function resolveDistrict(city: City, sim: SimState, sel?: PopSelection): { name: string; buildings: Building[] } | null {
+ if (!sel) return null;
+ const n = city.size;
+ if (sel.street) {
+  const map = streetsOf(city, sim.streets);
+  const s = streetAt(map, sel.street.at % n, (sel.street.at / n) | 0, n);
+  if (!s) return null;
+  const addr = addresses(city, map), list: Building[] = [];
+  for (const [bid, a] of addr) if (a.anchor === s.anchor && a.axis === s.axis) {
+   const b = city.buildings.get(bid);
+   if (b && housesPeople(ZONE_OF[b.kind])) list.push(b);
+  }
+  return { name: s.name, buildings: list };
+ }
+ if (sel.id != null) {
+  const b = city.buildings.get(sel.id);
+  if (!b) return null;
+  const map = streetsOf(city, sim.streets);
+  const addr = addresses(city, map);
+  const a = addr.get(b.id);
+  if (a) {
+   const list: Building[] = [];
+   for (const [bid, x] of addr) if (x.anchor === a.anchor && x.axis === a.axis) {
+    const rb = city.buildings.get(bid);
+    if (rb && housesPeople(ZONE_OF[rb.kind])) list.push(rb);
+   }
+   return { name: a.street, buildings: list };
+  }
+  const near: Building[] = [];
+  for (const x of city.buildings.values()) {
+   if (housesPeople(ZONE_OF[x.kind]) && Math.abs(x.x - b.x) <= 8 && Math.abs(x.y - b.y) <= 8) near.push(x);
+  }
+  if (near.length) return { name: `${specs[b.kind].label}周边`, buildings: near };
+ }
+ return null;
+}
+
+function makeAgeBar(label: string, share: readonly [number, number, number], pop: number) {
+ const row = document.createElement('div');
+ row.className = 'pop-age-row';
+ const head = document.createElement('div');
+ head.className = 'pop-age-head';
+ const title = document.createElement('span');
+ title.textContent = label;
+ const pcts = document.createElement('b');
+ if (pop > 0) {
+  const c = Math.round(share[0] * 100), a = Math.round(share[1] * 100), s = Math.max(0, 100 - c - a);
+  pcts.textContent = `儿童 ${c}% · 成年 ${a}% · 老人 ${s}%`;
+  const bar = document.createElement('div');
+  bar.className = 'pop-age-bar';
+  const seg = (cls: string, w: number) => { const el = document.createElement('i'); el.className = cls; el.style.width = `${w}%`; return el; };
+  bar.append(seg('age-c', share[0] * 100), seg('age-a', share[1] * 100), seg('age-s', share[2] * 100));
+  head.append(title, pcts);
+  row.append(head, bar);
+ } else {
+  pcts.textContent = '暂无住宅人口';
+  head.append(title, pcts);
+  row.append(head);
+ }
+ return row;
+}
+
 /** Repaint population dialog contents in place from the latest city, sim, and analysis. */
-export function paintPeople(city: City, sim: SimState, analysis: Analysis | null) {
+export function paintPeople(city: City, sim: SimState, analysis: Analysis | null, sel?: PopSelection) {
  const rep = peopleReport(city, sim, analysis);
  const sum = document.querySelector<HTMLElement>('#pop-summary')!;
  sum.textContent = `居民 ${rep.pop.toLocaleString('zh-CN')} 人 · 岗位 ${rep.jobs.toLocaleString('zh-CN')} · 在岗 ${rep.employed.toLocaleString('zh-CN')} · 幸福 ${Math.round(rep.happiness * 100)}%${rep.commute ? ` · 平均通勤 ${Math.round(rep.commute)} 分` : ''}`;
@@ -136,12 +202,26 @@ export function paintPeople(city: City, sim: SimState, analysis: Analysis | null
  }
  flow.append(counts, reasons);
 
+ const ageEl = document.querySelector<HTMLElement>('#pop-age')!;
+ ageEl.textContent = '';
+ const ageSum = ageSummary(city, sim, resolveDistrict(city, sim, sel));
+ const yr = document.createElement('div');
+ yr.className = 'pop-age-yr';
+ yr.textContent = ageSum.year.day >= 0
+  ? `3月1日自然结算：出生 +${ageSum.year.births} · 长大 ${ageSum.year.grewUp} · 老人离开 −${ageSum.year.left}`
+  : '每年 3 月 1 日结算出生、长大与老人离开';
+ ageEl.append(makeAgeBar('全城年龄', ageSum.city.share, ageSum.city.pop));
+ if (ageSum.selected && ageSum.selected.pop > 0) {
+  ageEl.append(makeAgeBar(`街区：${ageSum.selected.name}`, ageSum.selected.share, ageSum.selected.pop));
+ }
+ ageEl.append(yr);
+
  for (const r of rep.needs) updateRow(r);
 }
 
 /** Paint and open the population breakdown modal. */
-export function openPeople(city: City, sim: SimState, analysis: Analysis | null) {
- paintPeople(city, sim, analysis);
+export function openPeople(city: City, sim: SimState, analysis: Analysis | null, sel?: PopSelection) {
+ paintPeople(city, sim, analysis, sel);
  const dlg = peopleDialog();
  if (!dlg.open) dlg.showModal();
 }

@@ -22,6 +22,7 @@ import { maybeWriteLetters, type Letter } from './letters';
 import { stepWishes, type Wish, type WishDecline, type WishKind } from './wishes';
 import { homeBudgets, economyBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
 import { computeNeeds, noPopFlow, worstNeed, type NeedScores, type PopFlow } from './people';
+import { applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, settleAnnualAge, type AnnualPopStats } from './age';
 // farm / mill: extra demand for farmland and workshops from the food chain (#53), on top of i (see demandOf); forest / lab:
 // the same for forestry (wood for daily goods) and tech parks (appliances), #103. mill takes the larger of food's and daily
 // goods' workshop gaps.
@@ -53,7 +54,8 @@ export type SimState = {
  moodBoost: number;
  // migrants: today's room for newcomers from outside (#53); movedIn: how many of them actually moved in today.
  // popFlow (#111): month-to-date inflow/outflow and move-out totals attributed by worst need.
- migrants: number; movedIn: number; popFlow: PopFlow;
+ // popYear (#111 step 2): latest March 1 annual settlement totals (births, grewUp, left).
+ migrants: number; movedIn: number; popFlow: PopFlow; popYear: AnnualPopStats;
  // food: the day's food chain totals (#53); daily / appl: the same for daily goods and appliances (#103); trade: this month's
  // import cost and export income so far over every chain, settled at month end.
  food: FoodStats; daily: ChainStats; appl: ChainStats; trade: { imports: number; exports: number };
@@ -158,7 +160,7 @@ export function utilitySupply(city: City, budget = 1) {
 export const newState = (seed = 1): SimState => ({
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3, farm: 0, mill: 0, forest: 0, lab: 0 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
  taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, budgets: newBudgets(), happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0, imports: 0, exports: 0, fares: 0, transit: 0, taxR: 0, wages: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, tutorial: -1, history: [], historyFrom: 0,
- cityName: '未命名街区', goalsDone: [], facade: 0, pendingEvent: null, eventDay: 0, moodBoost: 0, migrants: 0, movedIn: 0, popFlow: noPopFlow(),
+ cityName: '未命名街区', goalsDone: [], facade: 0, pendingEvent: null, eventDay: 0, moodBoost: 0, migrants: 0, movedIn: 0, popFlow: noPopFlow(), popYear: noPopYear(),
  food: noChain(), daily: noChain(), appl: noChain(), trade: { imports: 0, exports: 0 }, lines: [], nextLine: 1, riders: 0, lanes: [], tracks: [], streets: [],
  letters: [], mailSeen: [], mailBorn: 1,
  wishes: [], wishSeq: 1, wishRng: (seed^WISH_SALT)|0, wishNext: 0, wishDeclined: [], wishOnce: [],
@@ -169,7 +171,7 @@ export const newState = (seed = 1): SimState => ({
 // A state without history starts recording on its current day (see MonthPoint).
 // Food fields of a month point recorded before #53: nothing was eaten or traded, nobody went hungry.
 const MONTH_FOOD = { food: 0, fed: 1, imports: 0, exports: 0 };
-export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...s, budgets: s.budgets ? { ...newBudgets(s.budget ?? 1), ...s.budgets } : newBudgets(s.budget ?? 1), popFlow: s.popFlow ? { movedIn: s.popFlow.movedIn ?? 0, movedOut: s.popFlow.movedOut ?? 0, reasons: { ...noPopFlow().reasons, ...s.popFlow.reasons } } : noPopFlow(), history: s.history ? s.history.map(p => ({ ...MONTH_FOOD, ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger }, demand: { ...newState().demand, ...s.demand }, food: { ...noChain(), ...s.food }, daily: { ...noChain(), ...s.daily }, appl: { ...noChain(), ...s.appl }, trade: { ...newState().trade, ...s.trade }, lines: s.lines ? s.lines.map(l => ({ ...l, stops: [...l.stops] })) : [], lanes: s.lanes ? [...s.lanes] : [], streets: s.streets ? s.streets.map(p => ({ ...p })) : [], letters: s.letters ? s.letters.map(l => ({ ...l })) : [], mailSeen: s.mailSeen ? [...s.mailSeen] : [], mailBorn: s.mailBorn === 0 ? 0 : 1, wishes: s.wishes ? s.wishes.map(w => ({ ...w })) : [], wishRng: s.wishRng ?? ((s.rng ?? 1)^WISH_SALT)|0, wishDeclined: s.wishDeclined ? s.wishDeclined.map(d => ({ ...d })) : [], wishOnce: s.wishOnce ? [...s.wishOnce] : [], festLast: s.festLast ? [...s.festLast] : [0, 0, 0, 0], eventRng: s.eventRng ?? ((s.rng ?? 1)^EVENT_SALT)|0, eventOnce: s.eventOnce ? [...s.eventOnce] : [], traces: s.traces ? s.traces.map(t => ({ ...t })) : [], econ: { ...noEcon(), ...s.econ }, book: { ...newState().book, ...s.book }, bookMore: { ...newState().bookMore, ...s.bookMore }, freight: { ...noFreight(), ...s.freight } });
+export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...s, budgets: s.budgets ? { ...newBudgets(s.budget ?? 1), ...s.budgets } : newBudgets(s.budget ?? 1), popFlow: s.popFlow ? { movedIn: s.popFlow.movedIn ?? 0, movedOut: s.popFlow.movedOut ?? 0, reasons: { ...noPopFlow().reasons, ...s.popFlow.reasons } } : noPopFlow(), popYear: s.popYear ? { day: s.popYear.day ?? -1, births: s.popYear.births ?? 0, grewUp: s.popYear.grewUp ?? 0, left: s.popYear.left ?? 0 } : noPopYear(), history: s.history ? s.history.map(p => ({ ...MONTH_FOOD, ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger }, demand: { ...newState().demand, ...s.demand }, food: { ...noChain(), ...s.food }, daily: { ...noChain(), ...s.daily }, appl: { ...noChain(), ...s.appl }, trade: { ...newState().trade, ...s.trade }, lines: s.lines ? s.lines.map(l => ({ ...l, stops: [...l.stops] })) : [], lanes: s.lanes ? [...s.lanes] : [], streets: s.streets ? s.streets.map(p => ({ ...p })) : [], letters: s.letters ? s.letters.map(l => ({ ...l })) : [], mailSeen: s.mailSeen ? [...s.mailSeen] : [], mailBorn: s.mailBorn === 0 ? 0 : 1, wishes: s.wishes ? s.wishes.map(w => ({ ...w })) : [], wishRng: s.wishRng ?? ((s.rng ?? 1)^WISH_SALT)|0, wishDeclined: s.wishDeclined ? s.wishDeclined.map(d => ({ ...d })) : [], wishOnce: s.wishOnce ? [...s.wishOnce] : [], festLast: s.festLast ? [...s.festLast] : [0, 0, 0, 0], eventRng: s.eventRng ?? ((s.rng ?? 1)^EVENT_SALT)|0, eventOnce: s.eventOnce ? [...s.eventOnce] : [], traces: s.traces ? s.traces.map(t => ({ ...t })) : [], econ: { ...noEcon(), ...s.econ }, book: { ...newState().book, ...s.book }, bookMore: { ...newState().bookMore, ...s.bookMore }, freight: { ...noFreight(), ...s.freight } });
 export function rand(s: SimState) { s.rng = Math.imul(1664525, s.rng)+1013904223|0; return (s.rng>>>0)/4294967296; }
 const clamp = (v: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
 export const occ = (b: Building) => b.occ ?? 1;
@@ -346,7 +348,7 @@ export const WATERSIDE = { reach: 4, value: .1 };
 // econ (#103 step 3): the day's household and business books (wages.ts).
 // freight (#103 step 4): the day's trucks, freight cap and totals (freight.ts); trade: the day's import cost and export income
 // at each network's freight discount.
-export type Analysis = { freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores };
+export type Analysis = { freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array };
 export type AnalyzeBreakdown = { roads: number; services: number; utility: number; stamps: number; transit: number; shore: number; chains1: number; traffic: number; chains2: number; total: number };
 type CachedService = { budget: number; sig: number[]; raw: Float32Array; label: Int32Array | null; ats: number[]; caps: number[] };
 type CachedStamps = { pollution: Float32Array; noise: Float32Array; lvBase: Float32Array; cheer: Float32Array };
@@ -673,8 +675,9 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
   traffic,
  });
  const transit: TransitInfo = { plan, riders: traffic.transit.lines, cover };
+ const age = computeAgeLayer(city);
  if (timing) { timing.chains2 = performance.now() - tChains20; timing.total = performance.now() - tStart; }
- return { econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness: happy, needs, freight, trade };
+ return { econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness: happy, needs, age, freight, trade };
 }
 // Up to 20 minutes is fine; beyond that every minute costs a little mood. No reachable job at all costs more.
 export const commutePenalty = (minutes: number, anyJobs: boolean) => !isFinite(minutes) ? (anyJobs ? .15 : 0) : clamp((minutes-20)*.012, 0, .3);
@@ -740,7 +743,7 @@ export function openDemo() {
  const city = createDemo(), s = newState();
  for (let k = 0; k < 4; k++) {
   const a = analyze(city, s), t = [...city.buildings.values()].filter(b => ZONE_OF[b.kind]>0).map(b => [b, targetOcc(b, a, s)] as const);
-  for (const [b, v] of t) b.occ = v;
+  for (const [b, v] of t) { b.occ = v; if (housesPeople(ZONE_OF[b.kind])) b.age = defaultAgeOf(b.kind); }
  }
  return city;
 }
@@ -829,7 +832,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
     const b = garden ? city.place('tree', x, y, rand(s) < .4 ? 1 : 3, Math.floor(rand(s)*3))
      : city.place(GROW_KIND[z], x, y, Math.floor(rand(s)*5), Math.floor(rand(s)*3), { w, d, floors });
     // New homes start empty and fill with newcomers from outside; shops and workshops open half staffed by residents.
-    if (b) { if (!garden) b.occ = housesPeople(z) ? 0 : .5; res.grown.push(b); }
+    if (b) { if (!garden) { b.occ = housesPeople(z) ? 0 : .5; if (housesPeople(z)) b.age = defaultAgeOf(b.kind); } res.grown.push(b); }
     break;
    }
   }
@@ -845,12 +848,17 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  for (const b of list) {
   const target = targets.get(b.id)!, o = occ(b), next = Math.abs(target-o) < .02 ? target : o+Math.sign(target-o)*.02;
   if (housesPeople(ZONE_OF[b.kind]) && next > o) { const e = buildingEntry(a.entry, n, b); if (e >= 0) want.push({ b, e, room: (next-o)*uses(b).r }); continue; }
-  if (housesPeople(ZONE_OF[b.kind]) && next < o) gone.set(b.id, (o-next)*uses(b).r);
+  if (housesPeople(ZONE_OF[b.kind]) && next < o) {
+   const lost = (o-next)*uses(b).r;
+   gone.set(b.id, lost);
+   applyOutMigration(b, lost);
+   continue;
+  }
   b.occ = next;
  }
  want.sort((p, q) => p.e-q.e || p.b.id-q.b.id);
  let room = s.migrants; const came = new Map<number, number>();
- for (const w of want) { if (room <= 0) break; const k = Math.min(room, w.room); room -= k; w.b.occ = occ(w.b)+k/uses(w.b).r; came.set(w.b.id, k); }
+ for (const w of want) { if (room <= 0) break; const k = Math.min(room, w.room); room -= k; applyInMigration(w.b, k); came.set(w.b.id, k); }
  s.movedIn = Math.round(s.migrants-room);
  s.popFlow.movedIn += s.movedIn;
  for (const [id, lost] of gone) {
@@ -858,6 +866,10 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
   s.popFlow.movedOut += lost;
   const k = worstNeed(a.needs, b.y * n + b.x);
   s.popFlow.reasons[k] = (s.popFlow.reasons[k] ?? 0) + lost;
+ }
+ if (isAnnualSettlementDay(s.day)) {
+  const yr = settleAnnualAge(city, a);
+  s.popYear = { day: s.day, ...yr };
  }
  a.moves = movingVans(city, a, came, gone);
  // Homes waiting for newcomers are not abandoned while anyone is coming at all.

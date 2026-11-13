@@ -58,9 +58,12 @@
 // 27  Population flow & need breakdown (#111): sim.popFlow records monthly movedIn/movedOut and move-out reasons.
 // 28  Detailed ledger & 36-month history (#112 step 1): HISTORY_MONTHS extended to 36, sim.bookMore tracks C/I tax and
 //     rewards for display, and MonthPoint.detail holds each settled month's reconciled breakdown (optional for older history).
+// 29  Age structure & annual settlement (#111 step 2): optional b.age ([children, adults, seniors]) on residential
+//     buildings and sim.popYear annual counts (births, grewUp, left). Older saves default residential age by zone.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
-import { City, BLOCK, LEGACY_SIZE, SERVICE_KINDS, specs, type Building, type CityData, type Kind, type ServiceKind } from './core';
+import { City, BLOCK, LEGACY_SIZE, SERVICE_KINDS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind } from './core';
+import { defaultAgeOf, noPopYear } from './age';
 import { upgradeState, newBudgets, HISTORY_MONTHS, WISH_SALT, EVENT_SALT, type SimState, type MonthPoint, type MonthBreakdown } from './sim';
 import { NEED_KINDS, noPopFlow } from './people';
 import { MAX_TRACES, TRACE_KINDS, SOFT_EVENTS } from './events';
@@ -77,7 +80,7 @@ import { checkAlbum, type AlbumPhoto } from './album';
 import { FLOW_KEYS, noChain } from './goods';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 28;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 29;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -190,6 +193,17 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   if (!isObj(raw.sim)) return { ...raw, version: 28 };
   return { ...raw, version: 28, sim: { bookMore: { c: 0, i: 0, rewards: 0 }, ...raw.sim } };
  },
+ 28: raw => {
+  const sim = isObj(raw.sim) ? { popYear: noPopYear(), ...raw.sim } : raw.sim;
+  const city = isObj(raw.city) && Array.isArray(raw.city.buildings) ? {
+   ...raw.city,
+   buildings: raw.city.buildings.map((b: unknown) => {
+    if (!isObj(b) || b.age !== undefined || typeof b.kind !== 'string' || !Object.hasOwn(specs, b.kind)) return b;
+    return housesPeople(ZONE_OF[b.kind as Kind]) ? { ...b, age: defaultAgeOf(b.kind as Kind) } : b;
+   }),
+  } : raw.city;
+  return { ...raw, version: 29, ...(city !== undefined ? { city } : {}), ...(sim !== undefined ? { sim } : {}) };
+ },
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -252,6 +266,17 @@ function checkCity(raw: unknown): CityData {
   if (isFreight(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的货运设施占地无效`);
   if (o.kind === 'decor' && (!int(o.variant, 0, DECORS.length-1) || o.w !== 1 || o.d !== 1)) corrupt(`${at} 的装饰类型无效`);
   if (o.occ !== undefined && !(fin(o.occ) && (o.occ as number) >= 0 && (o.occ as number) <= 1)) corrupt(`${at} 的入住率无效`);
+  let cleanAge: AgeShare | undefined;
+  if (o.age !== undefined) {
+   const rawAge = o.age;
+   if (!Array.isArray(rawAge) || rawAge.length !== 3) return corrupt(`${at} 的年龄比例无效`);
+   const [c, a, s] = rawAge as unknown[];
+   if (!fin(c) || !fin(a) || !fin(s)) return corrupt(`${at} 的年龄比例无效`);
+   if ((c as number) < 0 || (c as number) > 1 || (a as number) < 0 || (a as number) > 1 || (s as number) < 0 || (s as number) > 1) return corrupt(`${at} 的年龄比例无效`);
+   const ageSum = (c as number) + (a as number) + (s as number);
+   if (ageSum < 0.99 || ageSum > 1.01) return corrupt(`${at} 的年龄比例之和无效`);
+   cleanAge = [c as number, a as number, s as number];
+  }
   const x = o.x as number, y = o.y as number, w = o.w as number, d = o.d as number;
   for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) {
    const c = j*n+i; if (grid[c]) corrupt(`${at} 与建筑 #${grid[c]} 占地重叠`); grid[c] = id;
@@ -259,6 +284,7 @@ function checkCity(raw: unknown): CityData {
   if (terrain) for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) if (terrain[j*n+i]) corrupt(`${at} 建在水面上`);
   const clean: Building = { id, x, y, w, d, floors: o.floors as number, color: o.color as number, kind: o.kind as Kind, variant: o.variant as number };
   if (o.occ !== undefined) clean.occ = o.occ as number;
+  if (cleanAge) clean.age = cleanAge;
   buildings.push(clean);
  }
  // A next id at or below an existing id would hand out duplicates; it is derived data, so it is repaired, not rejected.
@@ -302,6 +328,9 @@ function checkSim(raw: unknown): SimState {
  if (!fin(s.popFlow.movedOut) || s.popFlow.movedOut < 0) bad('popFlow.movedOut');
  if (!isObj(s.popFlow.reasons)) bad('popFlow.reasons');
  for (const k of NEED_KINDS) if (!fin(s.popFlow.reasons[k]) || s.popFlow.reasons[k] < 0) bad(`popFlow.reasons.${k}`);
+ if (raw.popYear !== undefined && !isObj(raw.popYear)) bad('popYear');
+ if (!int(s.popYear.day, -1, 1e9)) bad('popYear.day');
+ for (const k of ['births', 'grewUp', 'left'] as const) if (!fin(s.popYear[k]) || s.popYear[k] < 0) bad(`popYear.${k}`);
  for (const k of ['r', 'c', 'i'] as const) { if (!fin(s.taxes[k]) || s.taxes[k] < 0 || s.taxes[k] > 100) bad(`taxes.${k}`); if (!fin(s.demand[k])) bad(`demand.${k}`); }
  for (const k of ['tax', 'roads', 'services', 'trees', 'imports', 'exports', 'fares', 'transit', 'taxR', 'wages'] as const) if (!fin(s.ledger[k])) bad(`ledger.${k}`);
  if (raw.econ !== undefined && !isObj(raw.econ)) bad('econ');

@@ -12,6 +12,10 @@ test('人口面板与建筑卡需求拆解：从信息条与左下角人口打�
  await expect(dlg.locator('.pop-need')).toHaveCount(5);
  await expect(page.locator('#pop-summary')).toContainText('居民');
  await expect(page.locator('#pop-flow')).toContainText('本月迁移');
+ const ageBox = page.locator('#pop-age');
+ await expect(ageBox).toContainText('全城年龄');
+ await expect(ageBox.locator('.pop-age-bar i')).toHaveCount(3);
+ await expect(ageBox).toContainText('3 月 1 日');
 
  const vp = viewport(page);
  const box = (await dlg.boundingBox())!;
@@ -40,4 +44,11 @@ test('人口面板与建筑卡需求拆解：从信息条与左下角人口打�
   await page.click('#pop-close');
   await expect(dlg).toBeHidden();
  }
+
+ // 4. Age structure layer in rail shows legend with 老人多 / 儿童多.
+ await page.locator('[data-info="layer:age"]').click();
+ await expect(page.locator('#layer-legend')).toBeVisible();
+ await expect(page.locator('#layer-legend-name')).toHaveText('年龄结构');
+ await expect(page.locator('#layer-legend-low')).toHaveText('老人多');
+ await expect(page.locator('#layer-legend-high')).toHaveText('儿童多');
 });

@@ -1,6 +1,6 @@
 // Player edits as plain commands. Pure and deterministic: the main thread applies them at once to its mirror for instant feedback,
 // the simulation worker applies the same command to the authoritative city, so both stay identical.
-import { City, lPath, specs, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type Point, type Zone, type ServiceKind } from './core';
+import { City, lPath, specs, cloneBuilding, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type Point, type Zone, type ServiceKind } from './core';
 import { TREE_COST, SERVICES, newBudgets, pinFree, type SimState, type Taxes } from './sim';
 import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
 import { canUse, MILESTONES, unlockLevel } from './progress';
@@ -96,7 +96,7 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
  for (const id of idsOn(city, [...set])) { const b = city.buildings.get(id)!; for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) set.add(y*n+x); }
  const cells = [...set];
  return { label: e.t==='tree' && e.decor !== undefined ? '摆装饰' : e.t==='service' && isLandmark(e.kind) ? '建地标' : e.t==='stop' && e.mode==='tram' ? '建电车站' : UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
-  buildings: [...idsOn(city, cells)].map(id => ({ ...city.buildings.get(id)! })),
+  buildings: [...idsOn(city, cells)].map(id => cloneBuilding(city.buildings.get(id)!)),
   lines: e.t==='line' || e.t==='unline' || e.t==='vehicles' ? { before: copyLines(sim.lines), next: sim.nextLine } : undefined,
   lanes: [...sim.lanes], tracks: [...sim.tracks],
   wish: wishBefore(sim, e),

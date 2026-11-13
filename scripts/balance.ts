@@ -37,7 +37,7 @@ for (const [title, blocks] of [['约 8000 人（7×7 街区）', 7], ['约 2600 
 }
 // Industry chains (#103 step 2): a ~2000-resident district on pure imports, self-sufficient, and the self-sufficient one cut off
 // from the map edge (no parts: no appliances) and also without forestry (no daily goods either).
-import { industryScenario, oldSaveTax, industryDistrict, type IndustryPlan } from '../src/balance';
+import { industryScenario, oldSaveTax, industryDistrict, ageScenario, type IndustryPlan } from '../src/balance';
 import type { City } from '../src/core';
 import type { SimState } from '../src/sim';
 import { openDemo, newState } from '../src/sim';
@@ -68,3 +68,15 @@ for (const p of ['imports', 'self', 'cut', 'cutNoWood'] as IndustryPlan[]) conso
 }
 // The standard opening (wishes' scripted player, #82): new needs must not keep an empty lot from becoming a town.
 { const { rows } = playWishes(12); console.log(`\n### 标准开局：从空地开始的脚本玩家（每月末人口 / 阶段）\n${rows.map(r => `${r.month} 月 ${r.pop}（${r.milestone}）`).join(' · ')}`); }
+
+{
+ const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
+ console.log('\n### 年龄结构 20 年跟踪：约 2,000 人街区（有小学 vs 无小学，每年 3 月 1 日结算后）');
+ for (const withSchool of [true, false]) {
+  const rows = ageScenario({ withSchool, years: 20 });
+  console.log(`\n${withSchool ? '有小学覆盖' : '无小学覆盖'}：\n| 年份 | 人口 | 满意度 | 儿童 | 成年 | 老人 | 出生 | 长大 | 老人离开 |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|`);
+  for (const r of rows) {
+   console.log(`| 第 ${r.year} 年 | ${r.pop} | ${pct(r.happy)} | ${pct(r.children)} | ${pct(r.adults)} | ${pct(r.seniors)} | +${r.births} | ${r.grewUp} | -${r.left} |`);
+  }
+ }
+}

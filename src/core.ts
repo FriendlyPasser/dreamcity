@@ -10,7 +10,10 @@ export type Kind = 'home' | 'shop' | 'tower' | 'tree' | 'decor' | 'factory' | 'c
 export const SERVICE_KINDS: ServiceKind[] = ['utility','police','fire','school','clinic','park'];
 export const isService = (k: Kind): k is ServiceKind => (SERVICE_KINDS as string[]).includes(k);
 // occ: share of capacity in use (residents or workers), 0..1; missing means full.
-export type Building = { id: number; x: number; y: number; w: number; d: number; floors: number; color: number; kind: Kind; variant: number; occ?: number };
+// age: [children, adults, seniors] proportions summing to 1 (#111 step 2), only on residential buildings.
+export type AgeShare = [number, number, number];
+export type Building = { id: number; x: number; y: number; w: number; d: number; floors: number; color: number; kind: Kind; variant: number; occ?: number; age?: AgeShare };
+export const cloneBuilding = (b: Building): Building => b.age ? { ...b, age: [...b.age] as AgeShare } : { ...b };
 export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}> = {
  home:{w:2,d:2,floors:2,label:'花园住宅'}, shop:{w:2,d:1,floors:1,label:'街角小店'},
  tower:{w:2,d:2,floors:4,label:'城市公寓'}, tree:{w:1,d:1,floors:0,label:'银杏树'}, decor:{w:1,d:1,floors:0,label:'街景装饰'},
@@ -102,11 +105,11 @@ export class City {
  // Put back a building exactly as it was (same id), e.g. when undoing a demolition. Fails if its footprint is taken.
  restore(b:Building) {
   if(this.buildings.has(b.id)||!this.canPlace(b.x,b.y,b.w,b.d))return false;
-  const c={...b};this.buildings.set(c.id,c);for(let j=c.y;j<c.y+c.d;j++)for(let i=c.x;i<c.x+c.w;i++)this.cells[j*this.size+i]=c.id;
+  const c=cloneBuilding(b);this.buildings.set(c.id,c);for(let j=c.y;j<c.y+c.d;j++)for(let i=c.x;i<c.x+c.w;i++)this.cells[j*this.size+i]=c.id;
   this.nextId=Math.max(this.nextId,c.id+1);return true;
  }
  at(x:number,y:number) { return this.inside(x,y)?this.buildings.get(this.cells[y*this.size+x]):undefined; }
- serialize():CityData { const d:CityData={version:1,size:this.size,roads:this.roads.slice(),zones:this.zones.slice(),buildings:[...this.buildings.values()].map(b=>({...b})),nextId:this.nextId};
+ serialize():CityData { const d:CityData={version:1,size:this.size,roads:this.roads.slice(),zones:this.zones.slice(),buildings:[...this.buildings.values()].map(cloneBuilding),nextId:this.nextId};
   // Flat, fully open maps (every save before #58, the demo and test cities) keep the old shape.
   if(this.terrain.some(v=>v!==0))d.terrain=this.terrain.slice();
   if(this.open.some(v=>v!==1))d.open=this.open.slice();
@@ -124,7 +127,7 @@ export class City {
   for(let y=0;y<from;y++){c.roads.set(data.roads.subarray(y*from,(y+1)*from),(y+o)*size+o);c.zones.set(data.zones.subarray(y*from,(y+1)*from),(y+o)*size+o);if(data.terrain)c.terrain.set(data.terrain.subarray(y*from,(y+1)*from),(y+o)*size+o);}
   if(data.open&&from===size)c.open.set(data.open);
   if(data.land)c.land={...data.land};
-  c.setBuildings(data.buildings.map(b=>({...b,x:b.x+o,y:b.y+o})),data.nextId);return c;
+  c.setBuildings(data.buildings.map(b=>({ ...cloneBuilding(b), x:b.x+o, y:b.y+o })),data.nextId);return c;
  }
 }
 // Back-to-front draw order of buildings (#78 part one). Sort by footprint centre; ties (same-shape lots offset diagonally) go by

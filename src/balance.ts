@@ -3,6 +3,7 @@
 import { createEmpty, City, ZONE_OF, housesPeople, roadLine, specs, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import { newState, step, analyze, census, effectiveCoverage, roadDistance, utilitySupply, uses, SERVICES, UTILITY_CAPACITY, type SimState } from './sim';
 import { LARGE, isLarge, largeOf, serviceOf } from './large';
+import { ageSummary, defaultAgeOf } from './age';
 export type Housing = 'low' | 'medium' | 'high' | 'mixed';
 export const HOUSING_ZONE: Record<Housing, Zone> = { low: 4, medium: 1, high: 5, mixed: 6 };
 // twoSided: housing on both sides of the avenue (twice the homes for the same services); shops and industry move behind it.
@@ -226,4 +227,55 @@ export function oldSaveTax(make: () => { city: City; sim: SimState }, at = 45) {
  const atLoad = oldTax(city, sim); sim.book = { r: 0, b: 0, w: 0, days: 0 };
  while (sim.day%30) step(city, sim);
  return { atLoad, atEnd: oldTax(city, sim), first: sim.ledger.tax };
+}
+
+export type AgeYearRow = {
+ year: number; pop: number; happy: number;
+ children: number; adults: number; seniors: number;
+ births: number; grewUp: number; left: number;
+};
+
+/** 20-year age-structure simulation on a ~2,000-resident city with vs without schools (#111 step 2). */
+export function ageScenario(opts: { withSchool: boolean; years?: number; seed?: number }): AgeYearRow[] {
+ const years = opts.years ?? 20;
+ const { city, civic } = facilityDistrict(4, 3);
+ const s = newState(opts.seed ?? 7);
+ s.free = 1;
+ const taken: { x: number; y: number; w: number; d: number }[] = [];
+ const placeOne = (kind: ServiceKind, cIdx: number) => {
+  const c = civic[cIdx % civic.length];
+  for (let dy = 0; dy <= 5; dy += 2) for (let dx = 0; dx <= 5; dx += 2) {
+   const x = c.x + dx, y = c.y + dy;
+   if (taken.some(t => x < t.x + t.w && t.x < x + 2 && y < t.y + t.d && t.y < y + 2)) continue;
+   if (city.place(kind, x, y, 2, 0)) { taken.push({ x, y, w: 2, d: 2 }); return; }
+  }
+ };
+ for (let i = 0; i < civic.length; i++) {
+  placeOne('utility', i);
+  placeOne('police', i);
+  placeOne('fire', i);
+  placeOne('clinic', i);
+  placeOne('park', i);
+  placeOne('park', i);
+  if (opts.withSchool) placeOne('school', i);
+ }
+ for (const b of city.buildings.values()) if (housesPeople(ZONE_OF[b.kind])) b.age = defaultAgeOf(b.kind);
+ for (let i = 0; i < 30; i++) step(city, s);
+ const rows: AgeYearRow[] = [];
+ for (let y = 1; y <= years; y++) {
+  for (let d = 0; d < 360; d++) step(city, s);
+  const sum = ageSummary(city, s);
+  rows.push({
+   year: y,
+   pop: sum.city.pop,
+   happy: s.happiness,
+   children: sum.city.share[0],
+   adults: sum.city.share[1],
+   seniors: sum.city.share[2],
+   births: sum.year.births,
+   grewUp: sum.year.grewUp,
+   left: sum.year.left,
+  });
+ }
+ return rows;
 }

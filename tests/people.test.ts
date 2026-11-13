@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { City, createDemo } from '../src/core';
-import { analyze, newState, step } from '../src/sim';
+import { City, createDemo, createEmpty, ZONE_OF, housesPeople } from '../src/core';
+import { analyze, newState, openDemo, step } from '../src/sim';
 import { formatBuildingCard, inspectBuilding } from '../src/inspect';
-import { SAVE_VERSION, migrate, readSave, toStored } from '../src/savefile';
+import { SAVE_VERSION, SaveContentError, decodeSaveFile, encodeSaveFile, migrate, readSave, toStored } from '../src/savefile';
 import { NEED_KINDS, peopleReport, worstNeed } from '../src/people';
+import { AGE_RATES, ageOf, ageSummary, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, settleAnnualAge } from '../src/age';
+import { BuildingMirror, SimHost, type Snapshot } from '../src/simhost';
 
 const stripRoad = (c: City, x0: number, y: number, x1: number) => {
  for (let x = x0; x <= x1; x++) c.roads[y * c.size + x] = 1;
@@ -102,4 +104,159 @@ test('save v26 without popFlow migrates cleanly and rejects invalid popFlow', ()
  const bad = toStored({ city: c.serialize(), sim: { ...s, popFlow: { ...s.popFlow, movedOut: -5 } }, savedAt: 1 });
  assert.throws(() => readSave(bad));
  assert.equal(typeof worstNeed, 'function');
+});
+
+test('age share migration: different residential densities carry distinct newcomer shares and weight move-outs', () => {
+ assert.ok(defaultAgeOf('cottage')[0] > defaultAgeOf('home')[0], 'low density cottage skews more child-heavy than medium home');
+ assert.ok(defaultAgeOf('highrise')[1] > defaultAgeOf('home')[1], 'highrise skews more adult-heavy than medium home');
+ assert.ok(defaultAgeOf('mixed')[1] > defaultAgeOf('cottage')[1], 'mixed-use skews more adult-heavy than cottage');
+
+ const home = new City(32).place('home', 10, 10, 0, 0, { w: 2, d: 2, floors: 2 })!;
+ home.occ = 0;
+ applyInMigration(home, 20);
+ assert.deepEqual(home.age, defaultAgeOf('home'));
+
+ // Senior-heavy starting household diluted cleanly by incoming default home cohort.
+ home.occ = 0.5;
+ home.age = [0.05, 0.25, 0.70];
+ applyInMigration(home, 20);
+ const mixed = ageOf(home);
+ assert.ok(Math.abs(mixed[0] + mixed[1] + mixed[2] - 1) < 1e-9);
+ assert.ok(mixed[2] < 0.70 && mixed[2] > defaultAgeOf('home')[2]);
+
+ // Move-outs shed adults faster than seniors so remaining senior share rises without negative components.
+ const outHome = new City(32).place('home', 12, 12, 0, 0, { w: 2, d: 2, floors: 3 })!;
+ outHome.occ = 1;
+ outHome.age = [0.22, 0.60, 0.18];
+ applyOutMigration(outHome, 24);
+ const afterOut = ageOf(outHome);
+ assert.ok(afterOut[2] > 0.18, 'senior share rises on move-outs');
+ assert.ok(afterOut[1] < 0.60, 'adult share falls on move-outs');
+ assert.ok(afterOut.every(v => v >= 0 && v <= 1));
+ assert.ok(Math.abs(afterOut[0] + afterOut[1] + afterOut[2] - 1) < 1e-9);
+});
+
+test('annual March 1 settlement: isolated district without newcomers ages, and school + preschool boost births cleanly', () => {
+ assert.equal(isAnnualSettlementDay(179), false);
+ assert.equal(isAnnualSettlementDay(180), true);
+ assert.equal(isAnnualSettlementDay(540), true);
+
+ // Isolated district (no road to map edge => zero newcomers over multiple years).
+ const iso = new City(64);
+ for (let x = 28; x <= 36; x++) iso.roads[32 * iso.size + x] = 1;
+ const h = iso.place('home', 30, 30, 0, 0, { w: 2, d: 2, floors: 2 })!;
+ h.occ = 1; h.age = defaultAgeOf('home');
+ iso.place('utility', 26, 30, 2, 0);
+ iso.place('police', 34, 30, 2, 0);
+ const sIso = newState(3); sIso.free = 1;
+ const initAge = ageOf(h);
+ for (let d = 0; d < 360 * 5; d++) step(iso, sIso);
+ const laterAge = ageOf(h);
+ assert.ok(laterAge[0] < initAge[0], `expected child share drop without newcomers (${laterAge[0]} < ${initAge[0]})`);
+ assert.ok(laterAge[2] > initAge[2], `expected senior share rise without newcomers (${laterAge[2]} > ${initAge[2]})`);
+ assert.ok(sIso.popYear.left >= 0 && sIso.popYear.day >= 180);
+ // Senior departures never mix into migration popFlow.movedOut.
+ const makeTownB = () => {
+  const ct = new City(64);
+  for (let i = 0; i < 6; i++) {
+   const b = ct.place('home', 20 + i * 3, 30, 0, 0, { w: 2, d: 2, floors: 3 })!;
+   b.occ = 0.85; b.age = [0.20, 0.50, 0.30];
+  }
+  return ct;
+ };
+ const b0 = makeTownB(), b1 = makeTownB(), b2 = makeTownB();
+ const n = b0.size;
+ const happyHigh = new Float32Array(n * n).fill(0.80);
+ const noSchool = new Float32Array(n * n).fill(0);
+ const withSchool = new Float32Array(n * n).fill(1);
+ const withPreschool = new Float32Array(n * n).fill(1);
+
+ const rNoSchool = settleAnnualAge(b0, { happiness: happyHigh, coverage: { police: noSchool, fire: noSchool, school: noSchool, clinic: noSchool, park: noSchool, utility: noSchool } });
+ const rSchool = settleAnnualAge(b1, { happiness: happyHigh, coverage: { police: noSchool, fire: noSchool, school: withSchool, clinic: noSchool, park: noSchool, utility: noSchool } });
+ const rPre = settleAnnualAge(b2, { happiness: happyHigh, coverage: { police: noSchool, fire: noSchool, school: withSchool, clinic: noSchool, park: noSchool, utility: noSchool } }, withPreschool);
+
+ assert.ok(rSchool.births > rNoSchool.births, 'school coverage raises births');
+ assert.ok(rPre.births > rSchool.births, 'optional preschool coverage hook raises births further');
+ assert.ok(AGE_RATES.birth > 0);
+});
+
+test('age replay determinism, popFlow isolation, free-build mode, computeAgeLayer, save v29 and SimHost cloning', () => {
+ const makeTown = () => {
+  const c = new City(64);
+  for (let x = 20; x < 64; x++) c.roads[32 * c.size + x] = 1;
+  c.place('utility', 22, 30, 2, 0);
+  c.place('school', 26, 30, 2, 0);
+  c.place('police', 28, 30, 2, 0);
+  c.place('fire', 30, 30, 2, 0);
+  c.place('clinic', 32, 30, 2, 0);
+  c.place('park', 34, 30, 2, 0);
+  c.place('shop', 36, 30, 0, 0, { w: 2, d: 2, floors: 2 })!.occ = 1;
+  c.place('factory', 38, 30, 0, 0, { w: 2, d: 2, floors: 1 })!.occ = 1;
+  for (const x of [24, 26, 28, 30, 32, 34]) {
+   const b = c.place('home', x, 33, 0, 0, { w: 2, d: 2, floors: 2 })!;
+   b.occ = 0.85; b.age = defaultAgeOf(b.kind);
+  }
+  return c;
+ };
+ const runCity = (freeBuild: boolean) => {
+  const c = makeTown(), s = newState(12);
+  if (freeBuild) s.free = 1;
+  for (let d = 0; d < 185; d++) {
+   step(c, s);
+   if (d === 180) {
+    assert.equal(s.popYear.day, 180);
+    assert.ok(s.popYear.left > 0);
+    // March 1 resets monthly popFlow (180 % 30 === 0), so movedOut tracks migration only, never popYear.left.
+    assert.ok(s.popFlow.movedOut === 0 || s.popFlow.movedOut !== s.popYear.left);
+   }
+  }
+  return { c, s };
+ };
+
+ const r1 = runCity(false), r2 = runCity(false), rFree = runCity(true);
+ assert.deepEqual(ageSummary(r1.c, r1.s), ageSummary(r2.c, r2.s), 'deterministic replay across March 1');
+ assert.equal(rFree.s.popYear.day, 180, 'free build runs March 1 settlement');
+ const layer = computeAgeLayer(r1.c);
+ const resHome = [...r1.c.buildings.values()].find(b => housesPeople(ZONE_OF[b.kind]))!;
+ assert.ok(layer[resHome.y * r1.c.size + resHome.x] >= 0);
+ assert.equal(layer[0], -1, 'non-residential cell is -1 in age layer');
+
+ // Save v28 -> v29 migration & validation.
+ assert.ok(SAVE_VERSION >= 29);
+ const stored = toStored({ city: r1.c.serialize(), sim: r1.s, savedAt: 100 });
+ const v28 = structuredClone(stored) as Record<string, any>;
+ v28.version = 28;
+ delete v28.sim.popYear;
+ for (const b of v28.city.buildings) delete b.age;
+ const mig = migrate(structuredClone(v28), SAVE_VERSION) as Record<string, any>;
+ assert.equal(mig.version, SAVE_VERSION);
+ assert.deepEqual(mig.sim.popYear, { day: -1, births: 0, grewUp: 0, left: 0 });
+ const loaded = readSave(structuredClone(v28));
+ const firstHome = loaded.city.buildings.find(b => housesPeople(ZONE_OF[b.kind]))!;
+ assert.deepEqual(firstHome.age, defaultAgeOf(firstHome.kind));
+
+ const decoded = decodeSaveFile(encodeSaveFile(stored));
+ assert.deepEqual(decoded.sim.popYear, r1.s.popYear);
+
+ for (const badAge of [[0.5, 0.5], [0.5, 0.5, 0.5], [-0.1, 0.6, 0.5], [Number.NaN, 0.5, 0.5]]) {
+  const bad = structuredClone(stored) as Record<string, any>;
+  bad.city.buildings.find((b: { kind: string }) => housesPeople(ZONE_OF[b.kind as keyof typeof ZONE_OF])).age = badAge;
+  assert.throws(() => readSave(bad), (e: unknown) => e instanceof SaveContentError);
+ }
+ const badYear = structuredClone(stored) as Record<string, any>;
+ badYear.sim.popYear = { day: 180, births: -1, grewUp: 0, left: 0 };
+ assert.throws(() => readSave(badYear), (e: unknown) => e instanceof SaveContentError);
+
+ // SimHost incremental delta + BuildingMirror cloning preserves age tuples independently.
+ const snaps: Snapshot[] = [];
+ const host = new SimHost(m => { if (m.type === 'state') snaps.push(structuredClone(m)); });
+ const cHost = openDemo();
+ host.handle({ type: 'load', seq: 1, city: cHost.serialize(), sim: newState(5) });
+ host.tick(0);
+ const bm = new BuildingMirror();
+ for (const sn of snaps) bm.apply(sn.buildings);
+ const synced = bm.list(snaps.at(-1)!.buildings).filter(b => housesPeople(ZONE_OF[b.kind]));
+ assert.ok(synced.every(b => Array.isArray(b.age) && b.age.length === 3));
+ assert.notEqual(synced[0].age, cHost.buildings.get(synced[0].id)?.age);
+ assert.notEqual(synced[0].age, host.city.buildings.get(synced[0].id)?.age);
 });
