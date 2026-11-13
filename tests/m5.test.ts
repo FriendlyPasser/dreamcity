@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, createEmpty, emptyRoads, MAP_SIZE, CHUNK } from '../src/core';
-import { newState, step, DAY_MS } from '../src/sim';
+import { newState, step, analyze, clearAnalysisCache, DAY_MS, type Analysis } from '../src/sim';
 import { applyEdit, type Edit } from '../src/edits';
 import { SimHost, BuildingMirror, type Snapshot } from '../src/simhost';
 import { counts, TUTORIAL } from '../src/progress';
@@ -112,4 +112,77 @@ test('snapshots carry transferable analysis buffers and are detached from the ho
  host.handle({ type: 'load', seq: 1, city: zoned().serialize(), sim: newState(3) }); host.tick(0);
  assert.equal(transfers[0].length, 3+12+6, 'roads, zones, building ids, twelve analysis maps (gate entry, the three supply layers of #103 step 5 and the trucks of #103 step 4 included) and six coverage maps');
  assert.equal(new Set(transfers[0]).size, transfers[0].length, 'no buffer listed twice');
+});
+function sameBuf(a: ArrayBufferView, b: ArrayBufferView, why: string) {
+ assert.equal(Buffer.compare(Buffer.from(a.buffer, a.byteOffset, a.byteLength), Buffer.from(b.buffer, b.byteOffset, b.byteLength)), 0, why);
+}
+function sameAnalysis(a: Analysis, b: Analysis, msg: string) {
+ for (const k of ['dist', 'entry', 'pollution', 'noise', 'landValue', 'happiness', 'supply', 'supplyDaily', 'supplyAppl'] as const) {
+  sameBuf(a[k], b[k], `${msg}: ${k}`);
+ }
+ for (const k of Object.keys(a.coverage) as (keyof typeof a.coverage)[]) {
+  sameBuf(a.coverage[k], b.coverage[k], `${msg}: coverage.${k}`);
+ }
+ sameBuf(a.traffic.flow, b.traffic.flow, `${msg}: traffic.flow`);
+ sameBuf(a.traffic.cost, b.traffic.cost, `${msg}: traffic.cost`);
+ sameBuf(a.freight.flow, b.freight.flow, `${msg}: freight.flow`);
+ sameBuf(a.transit.cover, b.transit.cover, `${msg}: transit.cover`);
+ assert.equal(a.gates, b.gates, `${msg}: gates`);
+ assert.deepEqual(a.utility, b.utility, `${msg}: utility`);
+ assert.deepEqual(a.trade, b.trade, `${msg}: trade`);
+ assert.deepEqual(a.serviceLoad, b.serviceLoad, `${msg}: serviceLoad`);
+ assert.deepEqual(a.transit.riders, b.transit.riders, `${msg}: transit.riders`);
+ assert.deepEqual(a.transit.plan.lanes, b.transit.plan.lanes, `${msg}: transit.lanes`);
+ assert.deepEqual(a.transit.plan.tracks, b.transit.plan.tracks, `${msg}: transit.tracks`);
+ assert.deepEqual(a.freight.stats, b.freight.stats, `${msg}: freight.stats`);
+ assert.deepEqual(a.freight.cargo, b.freight.cargo, `${msg}: freight.cargo`);
+}
+test('cached analyze stays bit-identical to uncached across 120 days of edits, undos and host reloads', () => {
+ const aCity = createDemo(false), bCity = City.from(structuredClone(aCity.serialize()));
+ const aSim = newState(17), bSim = structuredClone(aSim);
+ aSim.milestone = bSim.milestone = 3;
+ clearAnalysisCache(aCity);
+ const script = new Map<number, Edit[]>();
+ const pushAt = (day: number, ...edits: Edit[]) => script.set(day, [...(script.get(day) ?? []), ...edits]);
+ pushAt(3, { t: 'road', a: { x: 112, y: 120 }, b: { x: 112, y: 110 }, level: 3 });
+ pushAt(6, { t: 'service', kind: 'park', p: { x: 110, y: 115 } }, { t: 'budget', budget: .85 });
+ pushAt(12, { t: 'taxes', taxes: { r: 10, c: 9, i: 8 } });
+ pushAt(18, { t: 'lane', a: { x: 112, y: 120 }, b: { x: 112, y: 110 } }, { t: 'track', a: { x: 112, y: 120 }, b: { x: 112, y: 110 } });
+ pushAt(24, { t: 'clear', a: { x: 110, y: 115 }, b: { x: 111, y: 116 } });
+ pushAt(30, { t: 'stop', p: { x: 111, y: 119 } }, { t: 'stop', p: { x: 111, y: 112 } });
+ for (let d = 0; d < 120; d++) {
+  for (const e of script.get(d) ?? []) { applyEdit(aCity, aSim, e); applyEdit(bCity, bSim, e); }
+  if (d === 31) {
+   const s1 = aCity.at(111, 119)?.id, s2 = aCity.at(111, 112)?.id;
+   if (s1 && s2) {
+    const e: Edit = { t: 'line', line: { id: 0, name: '', color: 0, stops: [s1, s2] } };
+    applyEdit(aCity, aSim, e); applyEdit(bCity, bSim, e);
+   }
+  }
+  const ra = step(aCity, aSim, true), rb = step(bCity, bSim, false);
+  assert.deepEqual(aSim, bSim, `sim mismatch on day ${d}`);
+  assert.deepEqual([...aCity.buildings.values()], [...bCity.buildings.values()], `buildings mismatch on day ${d}`);
+  sameAnalysis(ra.analysis, rb.analysis, `analysis mismatch on day ${d}`);
+ }
+ // Verify cached SimHost + BuildingMirror replay matches direct uncached run after reload too.
+ const snaps: Snapshot[] = [], ack: { undo?: unknown }[] = []; let clock = 0;
+ const host = new SimHost(s => snaps.push(s), () => clock++, a => ack.push(a as never));
+ const mirror = new BuildingMirror();
+ host.handle({ type: 'load', seq: 1, city: aCity.serialize(), sim: structuredClone(aSim) });
+ const reloadSim = structuredClone(aSim), reloadCity = City.from(structuredClone(aCity.serialize()));
+ for (let d = 0; d < 20; d++) {
+  if (d === 5) {
+   host.handle({ type: 'edit', seq: 2, edit: { t: 'road', a: { x: 108, y: 120 }, b: { x: 108, y: 114 }, level: 2 } });
+   const undoRec = ack.at(-1)?.undo;
+   assert.ok(undoRec, 'road edit produced undo record');
+   host.handle({ type: 'edit', seq: 3, edit: { t: 'undo', rec: undoRec as never } });
+  }
+  host.tick(DAY_MS[1]);
+  step(reloadCity, reloadSim, false);
+  const last = snaps.at(-1)!;
+  for (const x of snaps.splice(0)) mirror.apply(x.buildings);
+  assert.deepEqual(mirror.list(last.buildings), [...reloadCity.buildings.values()], `host mirror buildings day ${d}`);
+  assert.deepEqual(last.sim, reloadSim, `host reload sim day ${d}`);
+  sameAnalysis(analyze(host.city, host.sim, true), analyze(reloadCity, reloadSim, false), `host cached vs uncached analysis day ${d}`);
+ }
 });
