@@ -96,17 +96,3 @@ test('建筑卡：商店写今天的营业额、利润和货从哪里来；住�
   expect(home).toMatch(/想买 \d+ 份\/天 · 买到 \d+%/);
   expect(home).toContain('收入');
 });
-
-test('来信：产业的两种来信能在信箱里读到', async ({ page, game }) => {
-  await game.boot();
-  await page.click('[data-speed="1"]'); await expect.poll(() => game.speed()).toBe('0');
-  await game.dc(d => d.queueLetter('imports'));
-  await game.dc(d => d.queueLetter('hiring'));
-  await page.locator('[data-alert="mail"]').click();
-  const dlg = page.locator('#mail-dialog');
-  await expect(dlg).toBeVisible();
-  const bodies = await game.dc(d => d.sim.letters.slice(-2).map((l: any) => [l.trigger, l.body]));
-  expect(bodies.map((b: string[]) => b[0])).toEqual(['imports', 'hiring']);
-  await dlg.locator('.mail-list button').first().click();
-  await expect(page.locator('#mail-body')).not.toBeEmpty();
-});

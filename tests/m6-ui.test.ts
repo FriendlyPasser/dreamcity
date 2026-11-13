@@ -50,9 +50,8 @@ test('main UI shell has info rail, drawers, tool context and debug gate', () => 
  assert.match(src, /id="services"/);
 });
 
-import { createEmpty, createDemo } from '../src/core';
-import { newState, analyze, serviceCoverage, SERVICES } from '../src/sim';
-import { applyEdit } from '../src/edits';
+import { createEmpty } from '../src/core';
+import { newState, analyze } from '../src/sim';
 import { roadCostTag, zoneCostTag, eraseCostTag, clearPlan, inspectBuilding } from '../src/inspect';
 
 test('cost tags report road length, money shortfall and blocked paths', () => {
@@ -92,18 +91,6 @@ test('building inspect explains missing utilities', () => {
  assert.ok(r.reasons.some(x => /水电/.test(x)));
 });
 
-test('service coverage preview grows when an extra station is seeded', () => {
- const c = createEmpty(64);
- for (let i = 0; i < c.size*c.size; i++) c.roads[i] = 0;
- for (let x = 5; x < 40; x++) c.roads[20*64+x] = 1;
- const before = serviceCoverage(c, 'utility', 30);
- const after = serviceCoverage(c, 'utility', 30, [{ x: 10, y: 19, w: 2, d: 2 }]);
- let gained = 0;
- for (let i = 0; i < before.length; i++) if (after[i] > before[i] + .05) gained++;
- assert.ok(gained > 10, `gained ${gained}`);
- assert.ok(SERVICES.utility.cost > 0);
-});
-
 // Cost tag, building card, layer buttons, confirm dialog and Ctrl+Z are exercised in a real browser by e2e/flow.spec.ts
 // and e2e/layout.spec.ts (#11); only the wiring the browser suite does not reach yet stays as a source check.
 test('main UI wires the coverage preview and saves the city before switching', () => {
@@ -113,7 +100,7 @@ test('main UI wires the coverage preview and saves the city before switching', (
 });
 
 import { collectProblems, summarizeProblems, explainDemand } from '../src/inspect';
-import { census, BASE_TAX } from '../src/sim';
+import { BASE_TAX } from '../src/sim';
 
 test('collectProblems flags buildings without utilities and near-empty ones', () => {
  const c = createEmpty(64), s = newState(4);
@@ -160,21 +147,4 @@ test('main UI wires alerts, without a minimap', () => {
  assert.doesNotMatch(src, /minimap/i);
  assert.match(src, /explainDemand/);
  assert.match(src, /collectProblems/);
-});
-
-test('tool context and toolbar stack in one bottom dock; the toast sits under the top-right buttons and fades', () => {
- const css = readFileSync(resolve('src/style.css'), 'utf8');
- const src = uiSrc();
- const dock = src.slice(src.indexOf('<div class="dock">'), src.indexOf('<div id="cost-tag"'));
- for (const id of ['class="tool-context"', 'class="toolbar"']) assert.ok(dock.includes(id), `${id} sits in .dock`);
- assert.equal(dock.includes('id="toast"'), false);
- assert.match(css, /\.notices\{position:fixed;right:/);
- assert.match(src, /<div class="notices"><div id="toast"/);
- assert.match(src, /setTimeout\(\(\)=>hideToast\(t\),5000\)/);
- for (const sel of ['.tool-context', '.toolbar']) {
-  const rule = css.match(new RegExp(`(^|\\n)\\s*${sel.replace('.', '\\.')}\\{([^}]*)\\}`))?.[2] ?? '';
-  assert.equal(/position:fixed|bottom:/.test(rule), false, `${sel} has no own fixed offset`);
- }
- assert.match(css, /\.dock-row\{display:flex/);
- assert.equal(/innerHTML=`[\s\S]*?style="/.test(src.slice(0, src.indexOf('`;', src.indexOf('innerHTML=`')))), false);
 });

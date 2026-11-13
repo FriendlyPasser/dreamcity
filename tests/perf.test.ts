@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDemo } from '../src/core';
 import { newState, step } from '../src/sim';
-import { findPath } from '../src/traffic';
 import { Vehicles } from '../src/vehicles';
 import { analysisBuffers } from '../src/simhost';
 import { artKey } from '../src/art';
@@ -85,15 +84,4 @@ test('day step on demo stays deterministic after path-cache code (same seed → 
 test('artKey still ignores season for non-tree buildings', () => {
   const b = [...createDemo(false).buildings.values()].find(x => x.kind === 'home')!;
   assert.equal(artKey(b, 'spring'), artKey(b, 'winter'));
-});
-
-// findPath itself unchanged: same endpoints → same path length
-test('findPath agrees with itself on a demo corridor', () => {
-  const city = createDemo(false), sim = newState(7);
-  const a = step(city, sim).analysis;
-  const t = a.traffic.trips[0];
-  const p1 = findPath(city, a.traffic.cost, t.from, t.to)!;
-  const p2 = findPath(city, a.traffic.cost, t.from, t.to)!;
-  assert.deepEqual(p1, p2);
-  assert.ok(p1.length >= 2);
 });

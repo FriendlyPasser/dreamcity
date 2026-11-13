@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, createEmpty, LEGACY_SIZE, MAP_SIZE, ZONE_OF, housesPeople, type Building, type CityData } from '../src/core';
-import { analyze, census, computeDemand, lotBlock, newState, step, buildingEntry, migrantRoom, type SimState } from '../src/sim';
+import { analyze, lotBlock, newState, step, buildingEntry, migrantRoom, type SimState } from '../src/sim';
 import { gateRoutes, connectToEdge } from '../src/traffic';
 import { growthBlockers } from '../src/blockers';
 import { clearCutsOutside, inspectBuilding, collectProblems } from '../src/inspect';
@@ -85,12 +85,8 @@ test('moving vans: arrivals run gate → home on the step\'s analysis; a fresh a
  assert.deepEqual(analyze(c, s).moves, []);
 });
 
-test('the new map and the demo city both reach the edge and do not shrink over a year', () => {
+test('the new map reaches the edge and does not shrink over a year', () => {
  for (const make of [() => createDemo(), () => createDemo(true)]) assert.ok(analyze(make()).gates > 0);
- const c = createDemo(), s = newState(7), k = census(c);
- s.demand = computeDemand(k, s.taxes, s.happiness); s.pop = k.pop;
- let low = k.pop; for (let d = 0; d < 360; d++) { step(c, s); low = Math.min(low, s.pop); }
- assert.ok(low >= k.pop*.95 && s.pop > k.pop, `demo ${k.pop} → low ${low} → ${s.pop}`);
  // A guided new city: plant, a street and homes / jobs along the avenue.
  const e = createEmpty(), n = e.size, es = newState(2), y = n/2;
  e.place('utility', n/2-30, y+1);

@@ -100,7 +100,6 @@ export function outsideShare(city: City) {
  return all ? out/all : 0;
 }
 
-export const goalById = (id: string) => GOALS.find(g => g.id === id);
 /** What a claimed goal tells the UI: plain data only, so it can cross postMessage (GoalDef carries a ready() function). */
 export type GoalNote = { id: GoalId; name: string; line: string; reward: number; facade: boolean };
 export const goalNote = (g: GoalDef): GoalNote => ({ id: g.id, name: g.name, line: g.line, reward: g.reward, facade: !!g.facade });

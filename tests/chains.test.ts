@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, ZONE_OF, uses, type Kind } from '../src/core';
 import { analyze, canAddFloor, chainSupply, computeDemand, demandOf, newState, openDemo, step, upgradeState, type SimState } from '../src/sim';
-import { balanceChains, chainPulls, tradeAll, APPL_CHAIN, CHAINS, DAILY_CHAIN, GROW_SUPPLY } from '../src/chains';
+import { balanceChains, chainPulls, tradeNets, APPL_CHAIN, CHAINS, DAILY_CHAIN, GROW_SUPPLY } from '../src/chains';
 import { FOOD, FOOD_CHAIN } from '../src/food';
 import { chainGaps, chainRole } from '../src/goods';
 import { roadAccess, roadComponents, gateRoutes } from '../src/traffic';
@@ -44,19 +44,19 @@ test('demand tiers: low density wants food only, medium and mixed-use daily good
 
 test('daily goods: forestry → workshop → shop → homes on one network, self-sufficient; surplus goods exported', () => {
  const { c, n, s } = street(true, [['home', 2], ['home', 2], ['home', 2], ['home', 2]], [['shop', 1], ['shop', 1], ['factory', 1], ['forest', 1], ['forest', 1], ['farm', 1], ['farm', 1], ['farm', 1]]);
- const d = bal(c).daily, g = d.groups[d.group.get(n[0].id)!];
+ const b = bal(c), d = b.daily, g = d.groups[d.group.get(n[0].id)!];
  assert.equal(g.need, 64, 'four medium homes of 32 want .5 each');
  assert.equal(g.raw, 120); assert.equal(g.imported, 0); assert.equal(g.sold, 64); assert.equal(d.stats.fed, 1);
  assert.ok(g.exported > 0, `exports ${g.exported}`);
- for (const b of [...n, s[0], s[3]]) assert.equal(d.share.get(b.id), 1);
- const t = tradeAll({ food: bal(c).food.stats, daily: d.stats, appl: bal(c).appl.stats });
+ for (const lot of [...n, s[0], s[3]]) assert.equal(d.share.get(lot.id), 1);
+ const t = tradeNets(b);
  assert.ok(t.exports > 0);
 });
 
 test('daily goods: no forestry → imported at the gate; forestry without workshops → wood sold raw; both lift the matching demand', () => {
- const imp = street(true, [['home', 2], ['home', 2]], [['shop', 1]]).c, a = bal(imp).daily.stats;
+ const imp = street(true, [['home', 2], ['home', 2]], [['shop', 1]]).c, b = bal(imp), a = b.daily.stats;
  assert.equal(a.imported, a.need); assert.equal(a.local, 0);
- assert.ok(tradeAll({ food: bal(imp).food.stats, daily: a, appl: bal(imp).appl.stats }).imports >= a.imported*DAILY_CHAIN.price.goodIn);
+ assert.ok(tradeNets(b).imports >= a.imported*DAILY_CHAIN.price.goodIn);
  const raw = street(true, [['home', 2]], [['shop', 1], ['forest', 1]]).c, r = bal(raw).daily.stats;
  assert.equal(r.rawOut, 60, 'no workshop: the wood is sold as it is'); assert.equal(r.imported, r.need);
  // Wood short: forestry grows faster than farms or tech parks; wood beyond the workshops: workshops grow faster.

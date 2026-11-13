@@ -4,7 +4,7 @@ import { City, createDemo } from '../src/core';
 import { newState, step, analyze, type SimState } from '../src/sim';
 import { computeTraffic, roadAccess, roadComponents } from '../src/traffic';
 import { applyEdit, beginUndo, finishUndo, type Edit } from '../src/edits';
-import { planTransit, planLine, busesFor, TRANSIT, LINE_COLORS, MAX_LINES } from '../src/transit';
+import { planTransit, planLine, vehiclesFor, MODES, TRANSIT, LINE_COLORS, MAX_LINES } from '../src/transit';
 import { toggleStop, draftLine, draftText, lineListHtml, routeColors } from '../src/transitui';
 import { readSave, loadCity, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { MILESTONES } from '../src/progress';
@@ -31,7 +31,7 @@ test('transit: a line along the corridor takes commuters off the road and shorte
  const { c, a, b } = corridor(), plan = ride(c, [a, b]);
  const l = plan.lines[0];
  assert.ok(l.ok, l.why); assert.equal(l.stops.length, 2); assert.equal(l.path[0], l.stopRoad[0]); assert.equal(l.path.at(-1), l.stopRoad[1]);
- assert.equal(l.buses, busesFor(1)); assert.equal(l.capacity, l.runs*TRANSIT.capacity);
+ assert.equal(l.buses, vehiclesFor(MODES.bus, 1)); assert.equal(l.capacity, l.runs*TRANSIT.capacity);
  const car = traffic(c), bus = traffic(c, plan), mid = 20*N+45;
  assert.ok(bus.transit.riders > 0, 'some commuters ride');
  assert.equal(bus.transit.riders, bus.transit.lines[0]);
@@ -96,7 +96,7 @@ test('transit: the month pays fares in and bus upkeep out, and the ledger adds u
  let riders = 0;
  for (let d = 0; d < 31; d++) { step(c, s); riders = Math.max(riders, s.riders); }
  assert.ok(riders > 0, 'people rode');
- assert.ok(s.ledger.transit >= 2*TRANSIT.stopUpkeep+busesFor(s.budget)*TRANSIT.busUpkeep-1, `${s.ledger.transit}`);
+ assert.ok(s.ledger.transit >= 2*TRANSIT.stopUpkeep+vehiclesFor(MODES.bus, s.budget)*TRANSIT.busUpkeep-1, `${s.ledger.transit}`);
  assert.ok(s.ledger.fares >= 0);
  // Trade is the shops' and workshops' since #103 step 3: the city's month is tax and fares in, upkeep out.
  assert.equal(s.lastIncome, s.ledger.tax+s.ledger.fares);

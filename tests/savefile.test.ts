@@ -6,7 +6,6 @@ import { newState, step, upgradeState, type SimState } from '../src/sim';
 import { SaveStore, SaveError, saveErrorText, MANUAL_SLOT, AUTO_SLOT, SAFETY_SLOT } from '../src/save';
 import { readSave, encodeSaveFile, decodeSaveFile, migrate, toStored, SAVE_VERSION, SAVE_FORMAT, SaveContentError, type SaveGame } from '../src/savefile';
 import { SaveManager } from '../src/saving';
-import { dateLabel } from '../src/sim';
 
 // A played demo city: some days stepped so occupancy, money and rng have moved.
 function played(days = 45): SaveGame {

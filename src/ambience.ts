@@ -42,7 +42,7 @@ export class Ambience {
   const k = this.pose ? 1 : running ? Math.min(1, dt*.25) : 0; // a pose shows its weather at once
   for (const key of ['cloud', 'rain', 'snow'] as const) this.mix[key] += (target[key]-this.mix[key])*k;
   if (running) this.step(dt, v);
-  this.draw(v);
+  this.draw();
  }
  private step(dt: number, v: AmbientView) {
   const w = v.world, night = this.light.night, wet = this.mix.rain+this.mix.snow;
@@ -81,7 +81,7 @@ export class Ambience {
   if (!this.clouds.length) for (let i = 0; i < 5; i++) this.clouds.push({ x: w.x0+this.rand()*(w.x1-w.x0), y: w.y0+this.rand()*(w.y1-w.y0), rx: 260+this.rand()*260, ry: 110+this.rand()*90 });
   for (const c of this.clouds) { c.x += dt*16; c.y += dt*5; if (c.x-c.rx > w.x1) { c.x = w.x0-c.rx; c.y = w.y0+this.rand()*(w.y1-w.y0); } if (c.y-c.ry > w.y1) c.y = w.y0-c.ry; }
  }
- private draw(v: AmbientView) {
+ private draw() {
   const g = this.fx, s = this.sky; g.clear(); s.clear();
   if (this.mix.cloud > .02) for (const c of this.clouds) { g.ellipse(c.x, c.y, c.rx, c.ry).fill({ color: 0x7d76b0, alpha: .035*this.mix.cloud }); g.ellipse(c.x+c.rx*.4, c.y-c.ry*.2, c.rx*.6, c.ry*.7).fill({ color: 0x7d76b0, alpha: .03*this.mix.cloud }); }
   for (const l of this.leaves) { const a = Math.sin(l.phase)*.9; g.ellipse(l.x, l.y, 2.4, 1.3+Math.abs(a)*.6).fill({ color: l.color, alpha: Math.min(1, l.life*1.5) }); }

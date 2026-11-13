@@ -8,7 +8,7 @@
 // wait half a headway, ride, walk again, versus the congested car route. Each line carries at most its capacity a day; riders who
 // do not fit drive. Riders leave the road flow; each bus run adds BUS_PCU car equivalents on every tile of the line's path.
 import { City, lPath, type Point } from './core';
-import { findPath, MINUTES_PER_TILE, BASE_COMMUTE } from './traffic';
+import { findPath, neighbours, MINUTES_PER_TILE, BASE_COMMUTE } from './traffic';
 import { roadSpec } from './roads';
 // vehicles (#108): the line's own vehicle count at budget 1; absent means the mode's default (every line before #108).
 // mode (#108 step 2): 'tram' for a tram line; absent is a bus line (every line before step 2).
@@ -72,7 +72,6 @@ export type LinePlan = {
  // road tile -> [stop index, walking steps] for the nearest stop of this line within walkReach.
  near: Map<number, [number, number]>;
 };
-const neighbours = (i: number, n: number) => { const x = i%n, y = (i/n)|0; return [x>0?i-1:-1, x<n-1?i+1:-1, y>0?i-n:-1, y<n-1?i+n:-1]; };
 // The road tile a stop stands beside (first in a fixed order), -1 when none. A tram stop (#108 step 2) needs a road tile with
 // track (tracks: valid track tiles).
 export function stopRoad(city: City, id: number, tracks?: ReadonlySet<number>) {
@@ -106,7 +105,6 @@ export function stopSpot(city: City, p: { x: number; y: number }) {
 // Vehicles a line runs: the mode's count scaled by the service budget, at least one.
 // The service budget stays a city-wide multiplier on every line's own count (#108).
 export const vehiclesFor = (mode: TransitMode, budget: number, base = mode.vehicles) => Math.max(1, Math.round(base*budget));
-export const busesFor = (budget: number) => vehiclesFor(BUS, budget);
 // tracks (#108 step 2): valid track tiles (planTransit filters them); only tram lines read them.
 export function planLine(city: City, line: BusLine, budget: number, tracks: ReadonlySet<number> = new Set()): LinePlan {
  const kind = lineMode(line), mode = MODES[kind], tram = kind === 'tram', n = city.size, stops: number[] = [], stopRoadTiles: number[] = [];
@@ -217,8 +215,6 @@ export class Seats {
   return { n, minutes: trip.minutes, line: trip.line, next: trip.next };
  }
 }
-// Minutes of the best trip on free-flowing roads, and its line(s); null when no line (or pair of lines) serves both ends.
-export const busTrip = (plan: TransitPlan, from: number, to: number) => new Seats(plan).trip(from, to);
 // Share of a commute that would take the bus, given both trip times.
 export const busShare = (bus: number, car: number, mode: TransitMode = BUS) => mode.maxShare/(1+Math.exp((bus-car)/mode.scale));
 // Car equivalents the buses add along their paths (both directions on the same tiles). A bus in its own lane (#108) leaves

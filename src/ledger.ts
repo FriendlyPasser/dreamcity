@@ -1,6 +1,6 @@
 // Understandable ledger breakdown, month-to-date tracking, 3-month cash forecast and largest-change summary (#112 step 1).
 // Pure module (no DOM): all displayed figures reconcile identically to SimState.ledger / MonthPoint and census(city).
-import { SERVICE_KINDS, type City, type ServiceKind } from './core';
+import { SERVICE_KINDS, yuan, type City, type ServiceKind } from './core';
 import { LARGE, largeOf } from './large';
 import { FREIGHT_SITES, isFreight } from './freight';
 import { ROAD_LEVELS, ROAD_ORDER, isLevel, roadSpec, type RoadLevel } from './roads';
@@ -103,7 +103,7 @@ function emptyBreakdown(): MonthBreakdown {
 }
 
 /** Synthesize a settled MonthBreakdown reconciled strictly to `s.ledger` when `history.at(-1)?.detail` is absent (pre-v28 save). */
-function fallbackBreakdown(city: City, s: SimState, analysis: Analysis | null | undefined, c: ReturnType<typeof census>, counts: CityCounts): MonthBreakdown {
+function fallbackBreakdown(s: SimState, analysis: Analysis | null | undefined, c: ReturnType<typeof census>, counts: CityCounts): MonthBreakdown {
  const L = s.ledger;
  const taxR = Math.min(L.tax, L.taxR);
  const cWeight = analysis?.econ?.stats?.taxC ?? c.cJobs * s.taxes.c;
@@ -147,7 +147,6 @@ export function cashForecast(s: Pick<SimState, 'history' | 'money' | 'day' | 'fr
 }
 
 const fmt = (v: number) => Math.round(v).toLocaleString('zh-CN');
-const yuan = (v: number) => `¥${fmt(v)}`;
 
 function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: number; c: number; i: number; fares: number; roads: number; svc: Record<ServiceKind, number>; freight: number; transit: number; trees: number }, projRewards: number): string {
  const h = s.history;
@@ -206,7 +205,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   ? emptyBreakdown()
   : lastPt?.detail && lastPt.income === s.lastIncome && lastPt.upkeep === s.lastUpkeep
    ? lastPt.detail
-   : fallbackBreakdown(city, s, analysis, c, counts);
+   : fallbackBreakdown(s, analysis, c, counts);
 
  const hist12 = s.history.slice(-12);
  const spark = (get: (d: MonthBreakdown) => number) =>
@@ -320,7 +319,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  const projFares = Math.round((analysis?.traffic.transit.riders ?? s.riders) * TRANSIT.fare);
  const rewardsSoFar = Math.round(bm.rewards);
  const curServices = sameBudget ? c.serviceUpkeep * s.budget : c.freightUpkeep * s.budget + SERVICE_KINDS.reduce((sum, k) => sum + c.upkeepByService[k] * serviceBudget(s, k), 0);
- const curTransit = transitUpkeep(c.stops, plan, s.budget, c.tramStops);
+ const curTransit = transitUpkeep(c.stops, plan, c.tramStops);
  const projRoads = Math.round(c.roadUpkeep);
  const projSvcTotal = Math.round(curServices);
  const projTrees = Math.round(c.trees * 0.2);

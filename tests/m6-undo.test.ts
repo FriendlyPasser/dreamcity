@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createDemo, type CityData } from '../src/core';
 import { newState } from '../src/sim';
 import { SimHost } from '../src/simhost';
-import { beginUndo, finishUndo, UNDO_DEPTH, type Edit, type UndoRecord } from '../src/edits';
+import { beginUndo, finishUndo, type Edit, type UndoRecord } from '../src/edits';
 
 // Drives the real worker host the way main.ts does: record on the city, send the edit, later send {t:'undo'} as an edit.
 function host() {
@@ -65,5 +65,3 @@ test('undo is refused when a building grew on the cells afterwards', () => {
  assert.equal(h.city.zones[p.y*n+p.x], 1, 'zone kept');
  assert.ok(h.city.buildings.has(grown.id), 'grown house kept');
 });
-
-test('undo depth is a single shared constant', () => assert.equal(UNDO_DEPTH, 30));

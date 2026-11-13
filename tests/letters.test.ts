@@ -3,7 +3,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, WATER } from '../src/core';
 import { analyze, newState, openDemo, step, census } from '../src/sim';
-import { applyEdit as edit } from '../src/edits';
 import { toStored, readSave, SAVE_VERSION, SAVE_FORMAT } from '../src/savefile';
 import { cityNames, addresses, streetsOf, nameSeed } from '../src/names';
 import {

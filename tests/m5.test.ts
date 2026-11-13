@@ -108,7 +108,7 @@ test('edits predicted on the main thread match the worker once acknowledged', ()
 });
 test('snapshots carry transferable analysis buffers and are detached from the host state', () => {
  const transfers: ArrayBuffer[][] = []; let clock = 0;
- const host = new SimHost((s, t) => transfers.push(t), () => clock++);
+ const host = new SimHost((_, t) => transfers.push(t), () => clock++);
  host.handle({ type: 'load', seq: 1, city: zoned().serialize(), sim: newState(3) }); host.tick(0);
  assert.equal(transfers[0].length, 3+13+6+5, 'roads, zones, building ids, thirteen analysis maps (gate entry, supply layers #103 step 5, trucks #103 step 4 and age #111 step 2 included), six coverage maps and five need maps (#111)');
  assert.equal(new Set(transfers[0]).size, transfers[0].length, 'no buffer listed twice');

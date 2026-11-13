@@ -150,7 +150,7 @@ test('demo: a small river with a bridge on the road out of town, away from every
  assert.ok(bridges >= 8, `${bridges} bridge tiles`); assert.ok(gateRoutes(d).gates > 0);
 });
 test('saves: an older city runs day by day exactly as on a flat map', () => {
- const a = createDemo(true, S), b = City.from(readSave(toStored({ city: a.serialize(), sim: newState(), savedAt: 1 })).city);
+ const a = createDemo(false, S), b = City.from(readSave(toStored({ city: a.serialize(), sim: newState(), savedAt: 1 })).city);
  const sa = { ...newState(), money: 1e5 }, sb = structuredClone(sa);
  for (let d = 0; d < 20; d++) { step(a, sa); step(b, sb); }
  assert.deepEqual(sb, sa); assert.deepEqual(b.serialize(), a.serialize());

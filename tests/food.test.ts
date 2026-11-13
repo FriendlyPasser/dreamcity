@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo } from '../src/core';
 import { analyze, census, computeDemand, demandOf, newState, step, upgradeState, type SimState } from '../src/sim';
-import { foodGaps, foodRole, tradeMoney, FOOD } from '../src/food';
+import { FOOD, FOOD_CHAIN } from '../src/food';
+import { chainGaps, chainRole, chainTrade } from '../src/goods';
 import { balanceChains } from '../src/chains';
 import { roadAccess, roadComponents, gateRoutes } from '../src/traffic';
 import { growthBlockers } from '../src/blockers';
@@ -29,13 +30,13 @@ function street(edge: boolean, o: { homes?: number; shops?: number; mills?: numb
 
 test('roles: residents eat, farms grow crops, workshops process, shops sell — all scaled by occupancy', () => {
  const home = { w: 2, d: 2, floors: 2, kind: 'home' as const };
- assert.equal(foodRole(home).need, 32*FOOD.perPerson);
- assert.equal(foodRole({ ...home, occ: .5 }).need, 16);
- assert.equal(foodRole({ w: 2, d: 2, floors: 1, kind: 'farm' }).raw, 4*FOOD.farmPerTile);
- assert.equal(foodRole({ w: 2, d: 2, floors: 1, kind: 'factory' }).proc, 40*FOOD.millPerJob);
- assert.equal(foodRole({ w: 2, d: 2, floors: 1, kind: 'shop' }).retail, 12*FOOD.shopPerJob);
- assert.deepEqual(foodRole({ w: 2, d: 2, floors: 1, kind: 'lab' }), { need: 0, raw: 0, proc: 0, retail: 0 }, 'tech parks are not in the chain');
- const mixed = foodRole({ w: 2, d: 2, floors: 3, kind: 'mixed' });
+ assert.equal(chainRole(FOOD_CHAIN, home).need, 32*FOOD.perPerson);
+ assert.equal(chainRole(FOOD_CHAIN, { ...home, occ: .5 }).need, 16);
+ assert.equal(chainRole(FOOD_CHAIN, { w: 2, d: 2, floors: 1, kind: 'farm' }).raw, 4*FOOD.farmPerTile);
+ assert.equal(chainRole(FOOD_CHAIN, { w: 2, d: 2, floors: 1, kind: 'factory' }).proc, 40*FOOD.millPerJob);
+ assert.equal(chainRole(FOOD_CHAIN, { w: 2, d: 2, floors: 1, kind: 'shop' }).retail, 12*FOOD.shopPerJob);
+ assert.deepEqual(chainRole(FOOD_CHAIN, { w: 2, d: 2, floors: 1, kind: 'lab' }), { need: 0, raw: 0, proc: 0, retail: 0 }, 'tech parks are not in the chain');
+ const mixed = chainRole(FOOD_CHAIN, { w: 2, d: 2, floors: 3, kind: 'mixed' });
  assert.ok(mixed.need > 0 && mixed.retail > 0, 'mixed-use eats and sells');
  // A 2×2 farm feeds about 120; a one-floor workshop processes about three farms; a small shop serves about 120.
  assert.equal(4*FOOD.farmPerTile, 120); assert.ok(40*FOOD.millPerJob/(4*FOOD.farmPerTile) > 3);
@@ -78,7 +79,7 @@ test('imports: homes and shops only are fed from outside while the city can pay;
  const { c, homes } = street(true, { homes: 4, shops: 2 });
  const f = balance(c), g = f.groups[0];
  assert.equal(g.imported, 128); assert.equal(f.stats.fed, 1);
- assert.deepEqual(tradeMoney(f.stats), { imports: 128*FOOD.importPrice, exports: 0 });
+ assert.deepEqual(chainTrade(FOOD_CHAIN, f.stats), { imports: 128*FOOD.importPrice, exports: 0 });
  const broke = balance(c, -5);
  assert.equal(broke.stats.fed, 0); assert.equal(broke.stats.imported, 0);
  const s = { ...newState(1), money: -5 }, a = analyze(c, s);
@@ -116,10 +117,10 @@ test('no workshops: crops pile up and are sold raw, food is imported, and the hi
 });
 
 test('demand: food gaps lift shops, farms and workshops, and never hold them back', () => {
- assert.deepEqual(foodGaps({ need: 0, raw: 0, proc: 0, retail: 0 }), { retail: 0, raw: 0, proc: 0 });
- const g = foodGaps({ need: 400, raw: 100, proc: 0, retail: 200 });
+ assert.deepEqual(chainGaps(FOOD_CHAIN, { need: 0, raw: 0, proc: 0, retail: 0 }), { retail: 0, raw: 0, proc: 0 });
+ const g = chainGaps(FOOD_CHAIN, { need: 400, raw: 100, proc: 0, retail: 200 });
  assert.ok(g.retail > 0 && g.raw > 0 && g.proc > 0);
- assert.deepEqual(foodGaps({ need: 100, raw: 500, proc: 900, retail: 900 }), { retail: 0, raw: 0, proc: 0 }, 'surpluses do not suppress');
+ assert.deepEqual(chainGaps(FOOD_CHAIN, { need: 100, raw: 500, proc: 900, retail: 900 }), { retail: 0, raw: 0, proc: 0 }, 'surpluses do not suppress');
  const k = { pop: 400, cJobs: 20, iJobs: 60 }, plain = computeDemand(k), fed = computeDemand(k, undefined, .5, { food: { need: 400, raw: 100, proc: 0, retail: 200 } });
  assert.ok(fed.c > plain.c);
  assert.ok(demandOf(fed, 8) > demandOf(fed, 7), 'farms grow faster than tech parks when crops are short');

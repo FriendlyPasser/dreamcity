@@ -1,12 +1,13 @@
 // Monthly trends (#28, #112): up to 36 month-end points kept in SimState.history, with 1-year / 3-year view for the finance drawer.
 // Pure (no DOM), so the numbers shown are tested against what the simulation recorded.
+import { yuan } from './core';
 import { monthOf, dateLabel } from './seasons';
 import type { MonthPoint, SimState } from './sim';
 import { FOOD_CHAIN } from './food';
 export type TrendLine = { label: string; values: number[]; dashed?: boolean };
 export type TrendRow = { key: string; title: string; latest: string; delta: string; trend: 'up' | 'down' | 'flat'; good: boolean | null; lines: TrendLine[]; note?: string };
 const sign = (v: number, f: (v: number) => string) => v > 0 ? `+${f(v)}` : v < 0 ? `−${f(-v)}` : '±0';
-const int = (v: number) => Math.round(v).toLocaleString('zh-CN'), yuan = (v: number) => `¥${int(v)}`;
+const int = (v: number) => Math.round(v).toLocaleString('zh-CN');
 const pct = (v: number) => `${Math.round(v*100)}%`, pts = (v: number) => `${Math.round(v*100)} 点`, min = (v: number) => `${v.toFixed(1)} 分`;
 // Month a point closes ("3 月"): the point is recorded on the first day after the month ends.
 export const monthLabel = (p: Pick<MonthPoint, 'day'>) => `${monthOf(p.day-1)+1} 月`;

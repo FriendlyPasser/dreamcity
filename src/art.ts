@@ -266,7 +266,6 @@ function pitchedRoof(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,c
 }
 const CREAM=0xfdf6ec,RED=0xdf8a86,BLUE=0x8496c4,GOLD=0xf6c343;
 function cross(g:Graphics,cx:number,cy:number,r:number,color:number){g.poly([cx-r*.35,cy-r,cx+r*.35,cy-r,cx+r*.35,cy-r*.35,cx+r,cy-r*.35,cx+r,cy+r*.35,cx+r*.35,cy+r*.35,cx+r*.35,cy+r,cx-r*.35,cy+r,cx-r*.35,cy+r*.35,cx-r,cy+r*.35,cx-r,cy-r*.35,cx-r*.35,cy-r*.35]).fill(color).stroke({color:INK,width:1.2});}
-function star(g:Graphics,cx:number,cy:number,r:number,color:number){const p:number[]=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,k=i%2?r*.45:r;p.push(cx+Math.cos(a)*k,cy+Math.sin(a)*k);}g.poly(p).fill(color).stroke({color:INK,width:1.1});}
 function drawService(g:Graphics,kind:ServiceKind,floors:number,x0:number,y0:number,w:number,d:number,h:number,c:number,rand:()=>number){
  const xr=x0+w,yl=y0+d,f=faces(c);
  windows(g,'L',x0,yl,w,floors,kind==='fire'||kind==='utility'?1:0,rand);

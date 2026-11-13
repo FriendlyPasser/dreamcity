@@ -3,7 +3,7 @@
 // parks for 花见, shopping streets and food for 夏日祭, ginkgo for 银杏祭, mood and waterside homes for 雪灯节. A livelier
 // festival lifts mood a little more and brings shops a little more income while it lasts (FESTIVAL.effects turns both off).
 // No randomness: the same city on the same day is always exactly as lively.
-import { WATER, ZONE_OF, housesPeople, residentsOf, type City } from './core';
+import { WATER, ZONE_OF, housesPeople, residentsOf, clamp01, type City } from './core';
 import { hasShop } from './shops';
 import { nearWater } from './terrain';
 import { CAL_START, type Season } from './seasons';
@@ -46,7 +46,6 @@ export function nextFestival(day: number): { fest: Festival; index: number; inDa
  return best;
 }
 
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 export type Liveliness = { live: number; parts: { label: string; have: number; full: number }[] };
 /** How lively a festival would be in this city today, 0..1, with the inputs behind it (for the tooltip and the tests). */
 export function liveliness(city: City, s: Pick<SimState, 'happiness' | 'food' | 'pop'>, id: FestivalId): Liveliness {

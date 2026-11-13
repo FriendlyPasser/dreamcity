@@ -1,7 +1,7 @@
 import { test, expect, expectClickable } from './fixtures';
 
 // #76: the volume slider in 存档与设置, kept on this machine beside the mute switch; M still mutes, also while the slider has focus.
-test('音量：设置里的滑块可见可拖，保存在本机，M 键照样静音 @layout', async ({ page, game }) => {
+test('音量：设置里的滑块可见可拖，保存在本机，M 键照样静音', async ({ page, game }) => {
   await game.boot();
   await game.openSettings();
   const slider = page.locator('#volume'), label = page.locator('#volume-v');

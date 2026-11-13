@@ -1,5 +1,5 @@
 // Happiness need breakdown (5 categories) and monthly population inflow/outflow analysis (#111). Pure, no DOM.
-import { City, ZONE_OF, housesPeople, uses, type Building, type ServiceKind } from './core';
+import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type Building, type ServiceKind } from './core';
 import { cityNames } from './names';
 import type { Spot } from './blockers';
 import type { Why } from './inspect';
@@ -82,9 +82,7 @@ export type NeedInput = {
  traffic: Traffic;
 };
 
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const BASE_TAX = 9;
-const occOf = (b: Building) => b.occ ?? 1;
 
 /** Pure display computation breaking residential satisfaction into 5 need categories without altering simulation values. */
 export function computeNeeds(city: City, inp: NeedInput): NeedScores {

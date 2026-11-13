@@ -45,7 +45,7 @@ export function unsafeEvalProblem(mainSrc: string): string | null {
 
 /** Characters a Windows code page can hold, from Node's own decoders (936 = GBK, a double-byte page). */
 const pageCache = new Map<number, Set<string>>();
-export function codePageChars(page: number): Set<string> | null {
+function codePageChars(page: number): Set<string> | null {
   const hit = pageCache.get(page); if (hit) return hit;
   const label = page === 936 ? 'gbk' : page >= 1250 && page <= 1258 ? `windows-${page}` : null;
   if (!label) return null;

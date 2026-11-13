@@ -1,5 +1,5 @@
 // Ledger & cash forecast modal dialog (#112 step 1). Updates DOM nodes in place so live ticks never detach controls.
-import type { City } from './core';
+import { yuan, type City } from './core';
 import { ledgerReport, type LedgerRow } from './ledger';
 import type { Analysis, SimState } from './sim';
 import { sparkPoints } from './trends';
@@ -20,8 +20,6 @@ type RowDom = {
 };
 const rowRefs = new Map<string, RowDom>();
 
-const int = (v: number) => Math.round(v).toLocaleString('zh-CN');
-const yuan = (v: number) => `¥${int(v)}`;
 const signedYuan = (v: number) => (v > 0 ? `+${yuan(v)}` : v < 0 ? `−${yuan(-v)}` : yuan(0));
 
 /** Attach dialog listeners once. */
