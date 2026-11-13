@@ -7,13 +7,12 @@ import { cityNames, cn, mixInt, nameSeed, type Address, type CityNames } from '.
 import { CAL_START, monthOf, seasonOf, weatherOf } from './seasons'
 import { gateRoutes } from './traffic'
 import type { Analysis, SimState } from './sim'
-import { NEED_RAMP, needRamp } from './chains'
 import { importShare } from './goods'
 
-export type LetterTrigger = 'park' | 'shop' | 'snow' | 'commute' | 'food' | 'bridge' | 'transit' | 'cutoff' | 'wish' | 'needs' | 'hiring' | 'imports'
+export type LetterTrigger = 'park' | 'shop' | 'snow' | 'commute' | 'food' | 'bridge' | 'transit' | 'cutoff' | 'wish' | 'hiring' | 'imports'
 export type Letter = {
  id: string
- trigger: LetterTrigger
+ trigger: LetterTrigger | 'needs'
  day: number
  at: number
  building: number
@@ -81,12 +80,6 @@ export const LETTER_COPY: Record<LetterTrigger, string[]> = {
   '想要的东西出现在了街上。路过的时候，会多看一眼。',
   '原来说出来的话，会有人听见。今天的风很舒服。',
  ],
- // #103 step 2: a city saved before daily goods and appliances, while their penalty ramps in (needRamp). Once.
- needs: [
-  '最近大家说起想换新家具。城里的店，开始进日用品和电器了。',
-  '楼里有人买了新的电饭锅。听说以后，城里的店都会卖这些了。',
-  '想添一张书桌。店里说，木头和零件要慢慢运来。不急，可以等一等。',
- ],
  // #103 step 5: a workshop or tech park nearby is hiring, and someone in this home could walk there.
  hiring: [
   '工坊在招人。走路就能到，想去试试。',
@@ -106,7 +99,7 @@ export const LETTER_COPY: Record<LetterTrigger, string[]> = {
  ],
 }
 
-const NEW_TRIGGERS: LetterTrigger[] = ['needs', 'snow', 'bridge', 'transit', 'park', 'shop', 'hiring']
+const NEW_TRIGGERS: LetterTrigger[] = ['snow', 'bridge', 'transit', 'park', 'shop', 'hiring']
 const PROBLEM_TRIGGERS: LetterTrigger[] = ['food', 'commute', 'cutoff', 'imports']
 
 export const winterId = (day: number) => {
@@ -212,10 +205,6 @@ function seenHas(s: SimState, key: string) { return s.mailSeen.includes(key) }
 function draftsFor(city: City, s: SimState, a: Analysis, names: CityNames): Draft[] {
  const n = city.size, seed = nameSeed(city), out: Draft[] = []
  const w = winterId(s.day)
- if (s.needsFrom > -NEED_RAMP && needRamp(s) < 1 && !seenHas(s, 'needs') && (s.daily.need > 0 || s.appl.need > 0)) {
-  const b = pickResident(city, names, seed, s.day + 5)
-  if (b) out.push({ trigger: 'needs', subject: 'needs', x: b.x, y: b.y, writerHint: b.id })
- }
  if (w !== null && isFirstSnow(s.day) && !seenHas(s, `snow:${w}`)) {
   const b = pickResident(city, names, seed, s.day)
   if (b) out.push({ trigger: 'snow', subject: `snow:${w}`, x: b.x, y: b.y })

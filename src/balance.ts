@@ -3,7 +3,6 @@
 import { createEmpty, City, ZONE_OF, housesPeople, roadLine, specs, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import { newState, step, analyze, census, effectiveCoverage, roadDistance, utilitySupply, uses, SERVICES, UTILITY_CAPACITY, type SimState } from './sim';
 import { LARGE, isLarge, largeOf, serviceOf } from './large';
-import { NEED_RAMP } from './chains';
 export type Housing = 'low' | 'medium' | 'high' | 'mixed';
 export const HOUSING_ZONE: Record<Housing, Zone> = { low: 4, medium: 1, high: 5, mixed: 6 };
 // twoSided: housing on both sides of the avenue (twice the homes for the same services); shops and industry move behind it.
@@ -217,18 +216,6 @@ export function industryDistrict(plan: IndustryPlan) {
 export function industryScenario(plan: IndustryPlan, months = 6, seed = 7) {
  const { city, sim } = industryDistrict(plan); sim.rng = seed|0;
  return { rows: runScenario(city, sim, months), sim };
-}
-// Old saves (#103 step 2): a city saved before daily goods and appliances, loaded on day `at` of its run. mode: ramp (what
-// loading does: the new penalty ramps in over NEED_RAMP days), full (no buffer: the whole penalty at once) or none (as if the
-// new needs cost no mood). Returns the population at every month end after loading.
-export function oldSaveRun(make: () => { city: City; sim: SimState }, mode: 'ramp' | 'full' | 'none', at = 30, months = 4) {
- const { city, sim } = make();
- sim.needsFrom = 1e9; // before loading it ran on a version without the new needs
- for (let d = 0; d < at; d++) step(city, sim);
- sim.needsFrom = mode === 'ramp' ? sim.day : mode === 'full' ? -NEED_RAMP : 1e9;
- const pops = [sim.pop], moods = [sim.happiness];
- for (let m = 0; m < months; m++) { for (let d = 0; d < 30; d++) step(city, sim); pops.push(sim.pop); moods.push(sim.happiness); }
- return { pops, moods, sim };
 }
 // Old saves and tax (#103 step 3): a city on the rules before step 3 is loaded on day `at` (mid-month), the way a version-18
 // save loads: an empty month book. Its first month's tax against what the old rule charges the same city on the load day

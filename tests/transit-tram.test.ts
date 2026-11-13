@@ -154,7 +154,7 @@ test('upkeep counts tram stops, track and tram cars; lots along a running tram l
  assert.equal(lifted[5*N+5], plain[5*N+5], 'far away: unchanged');
 });
 test('save 24: track, tram stops and tram lines are saved; a version-23 save loads with no track, its lines all buses', () => {
- assert.equal(SAVE_VERSION, 24);
+ assert.ok(SAVE_VERSION >= 24); // 25: drop needsFrom (#110), see tests/chains.test.ts
  const { c, ta, tb, tracks } = corridor(), s = { ...block(), lines: [tram([ta, tb], { vehicles: 3 })], nextLine: 2, tracks };
  const back = readSave(toStored({ city: c.serialize(), sim: s, savedAt: 1 }));
  assert.deepEqual(back.sim.tracks, tracks); assert.deepEqual(back.sim.lines, s.lines);

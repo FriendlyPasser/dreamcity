@@ -16,7 +16,7 @@ export const DAILY_CHAIN: Commodity = {
  id: 'daily', perPerson: .5, homes: [1, 5, 6],
  raw: { zone: 9, perTile: 15 }, proc: { zone: 3, perJob: 10 }, retailPerJob: 5,
  price: { goodIn: .19, rawIn: .09, goodOut: .12, rawOut: .04, shelf: .26, gate: .14, farm: .06 },
- short: .06, gap: .5, floor: 40, fresh: true,
+ short: .06, gap: .5, floor: 40,
  keys: { short: 'noDaily', stock: 'noDailyStock', raw: 'noWood', imports: 'dailyImports' },
  words: { name: '日用品', goods: '家具杂货', raw: '木材', rawSite: '林场', rawZone: '林业区', procSite: '工坊', procZone: '工业区', unit: '件', out: '缺日用品', short: '缺日用品' },
 };
@@ -27,7 +27,7 @@ export const APPL_CHAIN: Commodity = {
  id: 'appl', perPerson: .2, homes: [5],
  raw: null, proc: { zone: 7, perJob: 2 }, retailPerJob: 2,
  price: { goodIn: .6, rawIn: .1, goodOut: .48, rawOut: 0, shelf: .65, gate: .5, farm: 0 },
- short: .04, gap: .5, floor: 40, fresh: true,
+ short: .04, gap: .5, floor: 40,
  keys: { short: 'noAppl', stock: 'noApplStock', raw: 'noParts', imports: 'applImports' },
  words: { name: '电器', goods: '电器', raw: '零件', rawSite: '城外', rawZone: '', procSite: '科技园', procZone: '科技园区', unit: '台', out: '缺电器', short: '缺电器' },
 };
@@ -60,10 +60,5 @@ export function chainPulls(s: Partial<Chains<Pick<ChainStats, 'need' | 'raw' | '
  const f = g(FOOD_CHAIN), d = g(DAILY_CHAIN), a = g(APPL_CHAIN);
  return { retail: Math.max(f.retail, d.retail, a.retail), farm: f.raw, forest: d.raw, mill: Math.max(f.proc, d.proc), lab: a.proc };
 }
-// Old saves (#103 step 2): a city saved before daily goods and appliances existed gets their mood penalty ramped in linearly
-// over NEED_RAMP days from the day it was loaded (needsFrom), so it does not lose residents the day it opens. A new city
-// starts with needsFrom = -NEED_RAMP: full from day one.
-export const NEED_RAMP = 90;
-export const needRamp = (s: { day?: number; needsFrom?: number }) => Math.max(0, Math.min(1, ((s.day ?? 0)-(s.needsFrom ?? -NEED_RAMP))/NEED_RAMP));
 // A home short of daily goods or appliances does not add floors until supply returns (it still fills and empties by mood).
 export const GROW_SUPPLY = .9;

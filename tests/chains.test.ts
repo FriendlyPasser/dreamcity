@@ -1,17 +1,18 @@
 // #103 step 2: daily goods and appliances. Three chains on the same networks: workshops split their capacity between crops and
-// wood, tech parks assemble imported parts, homes want more the denser they are, and an old save eases into the new needs.
+// wood, tech parks assemble imported parts, and homes want more the denser they are.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, ZONE_OF, uses, type Kind } from '../src/core';
 import { analyze, canAddFloor, chainSupply, computeDemand, demandOf, newState, openDemo, step, upgradeState, type SimState } from '../src/sim';
-import { balanceChains, chainPulls, needRamp, tradeAll, APPL_CHAIN, CHAINS, DAILY_CHAIN, GROW_SUPPLY, NEED_RAMP } from '../src/chains';
+import { balanceChains, chainPulls, tradeAll, APPL_CHAIN, CHAINS, DAILY_CHAIN, GROW_SUPPLY } from '../src/chains';
 import { FOOD, FOOD_CHAIN } from '../src/food';
 import { chainGaps, chainRole } from '../src/goods';
 import { roadAccess, roadComponents, gateRoutes } from '../src/traffic';
 import { growthBlockers } from '../src/blockers';
 import { inspectBuilding } from '../src/inspect';
-import { readSave, toStored, migrate, SAVE_VERSION } from '../src/savefile';
-import { industryDistrict, industryScenario, oldSaveRun } from '../src/balance';
+import { readSave, toStored, migrate, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
+import { industryScenario } from '../src/balance';
+import { mailboxChip } from '../src/mailui';
 import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
 
 const N = 64;
@@ -106,20 +107,18 @@ test('workshops split their capacity between crops and wood by how much of each 
  assert.equal(chainSupply(cut.s[1], a), share, 'all capacity went to wood (no crops grown)');
 });
 
-test('shortage: daily goods and appliances cost less than a third of food\'s mood; the ramp scales them, not food', () => {
+test('shortage: daily goods and appliances cost less than a third of food\'s mood', () => {
  assert.ok(DAILY_CHAIN.short < FOOD_CHAIN.short/3 && APPL_CHAIN.short < FOOD_CHAIN.short/3);
  assert.ok(DAILY_CHAIN.short+APPL_CHAIN.short < FOOD_CHAIN.short/2, 'both together still well under food');
- assert.equal(FOOD_CHAIN.fresh, false); assert.ok(DAILY_CHAIN.fresh && APPL_CHAIN.fresh);
- // A cut-off high-rise with food but no daily goods or appliances: mood falls by exactly their penalties, ramped.
- const { c, n } = street(false, [['highrise', 3]], [['shop', 1], ['factory', 1], ['farm', 1], ['farm', 1], ['utility', 1], ['park', 0]]), i = 18*N+4;
- const at = (needsFrom: number, day = 0) => analyze(c, { ...newState(1), needsFrom, day } as SimState);
- const full = at(-NEED_RAMP), none = at(1e9), half = at(0, NEED_RAMP/2);
- assert.ok(full.happiness[i] > 0, 'not clamped');
- assert.equal(full.food.share.get(n[0].id), 1); assert.equal(full.daily.share.get(n[0].id), 0); assert.equal(full.appl.share.get(n[0].id), 0);
+ // A cut-off high-rise with food but no daily goods or appliances loses their full penalties right away.
+ const cut = street(false, [['highrise', 3]], [['shop', 1], ['factory', 1], ['farm', 1], ['farm', 1], ['utility', 1], ['park', 0]]);
+ const fed = street(true, [['highrise', 3]], [['shop', 1], ['factory', 1], ['farm', 1], ['farm', 1], ['utility', 1], ['park', 0]]);
+ const i = 18*N+4, s = newState(1), a = analyze(cut.c, s), b = analyze(fed.c, s);
+ assert.ok(a.happiness[i] > 0, 'not clamped');
+ assert.equal(a.food.share.get(cut.n[0].id), 1); assert.equal(a.daily.share.get(cut.n[0].id), 0); assert.equal(a.appl.share.get(cut.n[0].id), 0);
+ assert.equal(b.food.share.get(fed.n[0].id), 1); assert.equal(b.daily.share.get(fed.n[0].id), 1); assert.equal(b.appl.share.get(fed.n[0].id), 1);
  const pen = DAILY_CHAIN.short+APPL_CHAIN.short;
- assert.ok(Math.abs(none.happiness[i]-full.happiness[i]-pen) < 1e-6, `${none.happiness[i]} - ${full.happiness[i]}`);
- assert.ok(Math.abs(none.happiness[i]-half.happiness[i]-pen/2) < 1e-6);
- assert.deepEqual([needRamp({ day: 10, needsFrom: 10 }), needRamp({ day: 55, needsFrom: 10 }), needRamp({ day: 100, needsFrom: 10 }), needRamp({ day: 0, needsFrom: -NEED_RAMP })], [0, .5, 1, 1]);
+ assert.ok(Math.abs(b.happiness[i]-a.happiness[i]-pen) < 1e-6, `${b.happiness[i]} - ${a.happiness[i]}`);
 });
 
 test('a home short of daily goods or appliances adds no floors; it resumes once supply returns', () => {
@@ -147,47 +146,73 @@ test('林场: lifts land value around it, cleans a little air, changes colour wi
  assert.notEqual(artKey(f, 'spring'), artKey(f, 'autumn'), 'drawn per season');
 });
 
-test('saves: version 18 renames food\'s flows, starts the new chains empty and ramps their needs from the load day', () => {
- assert.ok(SAVE_VERSION >= 18);
+test('saves: version 17–20 migrate without needsFrom and take full shortage penalties on the load day', () => {
+ assert.equal(SAVE_VERSION, 25);
  const c = createDemo(), s = newState(7); for (let d = 0; d < 40; d++) step(c, s);
  const now = toStored({ city: c.serialize(), sim: structuredClone(s), savedAt: 1 });
- // What a version-17 save looked like: food under its old names, no new chains, no needsFrom, no forestry demand.
- const { daily: _d, appl: _a, needsFrom: _n, ...rest } = now.sim, f = rest.food;
+ // What a version-17 save looked like: food under its old names, no new chains, no forestry demand.
+ const { daily: _d, appl: _a, ...rest } = now.sim, f = rest.food;
  const oldFood = { need: f.need, crops: f.raw, mill: f.proc, retail: f.retail, local: f.local, cropsIn: f.rawIn, imported: f.imported, exported: f.exported, cropsOut: f.rawOut, sold: f.sold, fed: f.fed };
  const { forest: _x, lab: _y, ...oldDemand } = rest.demand;
- const old = { ...now, version: 17, sim: { ...rest, food: oldFood, demand: oldDemand } };
- const g = readSave(structuredClone(old));
- assert.deepEqual(g.sim.food, { ...s.food, want: s.food.need }, 'the same flows under the neutral names (want: #103 step 3)');
- assert.equal(g.sim.needsFrom, 40); assert.equal(g.sim.daily.need, 0); assert.equal(g.sim.demand.forest, 0);
- assert.equal(needRamp(g.sim), 0, 'no new penalty on the load day');
- assert.equal((migrate(structuredClone(old), 18) as { version: number }).version, 18);
- // A new city carries its own chains and full needs; it round-trips, forestry and zone 9 included.
+ const v17 = { ...now, version: 17, sim: { ...rest, food: oldFood, demand: oldDemand } };
+ const m18 = migrate(structuredClone(v17), 18) as { version: number; sim: Record<string, unknown> };
+ assert.equal(m18.version, 18);
+ assert.equal('needsFrom' in m18.sim, false);
+ // Versions 17, 18, 19 and 20 all migrate to SAVE_VERSION, drop needsFrom and can advance.
+ const { freight: _fr, ...sim19 } = structuredClone(now.sim) as Record<string, unknown>;
+ const flow18 = (fl: Record<string, unknown>) => { const { want: _w, heldIn: _hi, heldOut: _ho, ...o } = fl; return o; };
+ const { econ: _ec, book: _bk, ...sim18base } = structuredClone(sim19) as Record<string, unknown>;
+ const oldSaves = [
+  v17,
+  { ...now, version: 18, sim: { ...sim18base, needsFrom: 40, ledger: { ...now.sim.ledger }, food: flow18(now.sim.food), daily: flow18(now.sim.daily), appl: flow18(now.sim.appl) } },
+  { ...now, version: 19, sim: { ...sim19, needsFrom: 0 } },
+  { ...now, version: 20, sim: { ...structuredClone(now.sim), needsFrom: 40 } },
+ ];
+ for (const raw of oldSaves) {
+  const g = readSave(structuredClone(raw));
+  assert.equal('needsFrom' in g.sim, false, `v${raw.version} drops needsFrom`);
+  const json = encodeSaveFile(g);
+  assert.equal(json.includes('needsFrom'), false, `v${raw.version} export has no needsFrom`);
+  const back = decodeSaveFile(json);
+  assert.equal('needsFrom' in back.sim, false);
+  const loadedCity = City.from(back.city);
+  assert.doesNotThrow(() => step(loadedCity, back.sim));
+ }
+ const g17 = readSave(structuredClone(v17));
+ assert.deepEqual(g17.sim.food, { ...s.food, want: s.food.need }, 'the same flows under the neutral names (want: #103 step 3)');
+ assert.equal(g17.sim.daily.need, 0); assert.equal(g17.sim.demand.forest, 0);
+ // On the very first day after loading an old save of a cut-off city, shortage penalties land in full.
+ const cut = street(false, [['highrise', 3]], [['shop', 1], ['factory', 1], ['farm', 1], ['farm', 1], ['utility', 1], ['park', 0]]);
+ const fed = street(true, [['highrise', 3]], [['shop', 1], ['factory', 1], ['farm', 1], ['farm', 1], ['utility', 1], ['park', 0]]);
+ const cutV18 = { ...toStored({ city: cut.c.serialize(), sim: newState(1), savedAt: 1 }), version: 18, sim: { ...newState(1), day: 30, needsFrom: 30 } };
+ const gCut = readSave(cutV18);
+ const aCut = analyze(City.from(gCut.city), gCut.sim), aFed = analyze(fed.c, newState(1));
+ assert.ok(Math.abs(aFed.happiness[18*N+4]-aCut.happiness[18*N+4]-(DAILY_CHAIN.short+APPL_CHAIN.short)) < 1e-6);
+ // A new city carries its own chains; it round-trips, forestry and zone 9 included.
  c.zones[5*c.size+5] = 9; c.place('forest', 5, 5, 0, 0);
  const back = readSave(structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 2 })));
- assert.deepEqual(back.sim.daily, s.daily); assert.deepEqual(back.sim.appl, s.appl); assert.equal(back.sim.needsFrom, -NEED_RAMP);
+ assert.deepEqual(back.sim.daily, s.daily); assert.deepEqual(back.sim.appl, s.appl);
  assert.ok(back.city.buildings.some(b => b.kind === 'forest')); assert.equal(back.city.zones[5*c.size+5], 9);
  assert.throws(() => readSave({ ...toStored({ city: c.serialize(), sim: s, savedAt: 2 }), sim: { ...s, daily: { ...s.daily, sold: -1 } } }), /daily\.sold/);
- assert.equal(upgradeState({}).needsFrom, -NEED_RAMP);
+ assert.equal('needsFrom' in upgradeState({}), false);
 });
 
-test('old saves: during the 90-day buffer the demo district and a dense 2000-resident city lose nobody to the new needs', () => {
- // Each runs 30 days on the old rules, is loaded (needsFrom = load day), then 90 more days; compared with the same city where
- // the new needs never cost mood. Both import what they lack, so they stay supplied and nobody leaves for it.
- for (const [name, make] of [['demo', () => ({ city: openDemo(), sim: newState(7) })], ['dense', () => industryDistrict('imports')]] as const) {
-  const ramp = oldSaveRun(make, 'ramp', 30, 3), none = oldSaveRun(make, 'none', 30, 3);
-  for (let m = 0; m < ramp.pops.length; m++) assert.ok(ramp.pops[m] >= none.pops[m], `${name} month ${m}: ${ramp.pops[m]} vs ${none.pops[m]}`);
-  assert.ok(ramp.pops.at(-1)! >= ramp.pops[0]*.98, `${name}: ${ramp.pops.join(' ')}`);
- }
- // A city that cannot get them at all (cut off, no forestry) keeps everyone on the load day and eases down over the buffer,
- // instead of dropping at once.
- const make = () => industryDistrict('cutNoWood'), ramp = oldSaveRun(make, 'ramp', 30, 1), full = oldSaveRun(make, 'full', 30, 1);
- assert.ok(ramp.pops[1] > full.pops[1], `after a month: ${ramp.pops[1]} (buffered) > ${full.pops[1]}`);
-});
-
-test('old saves get one letter about the new needs during the buffer; a new city does not', () => {
- const run = (needsFrom: number) => { const c = openDemo(), s = newState(7); s.needsFrom = needsFrom; for (let d = 0; d < 90; d++) step(c, s); return s.letters.filter(l => l.trigger === 'needs'); };
- const old = run(0); assert.equal(old.length, 1); assert.ok(old[0].body.length > 0);
- assert.equal(run(-NEED_RAMP).length, 0);
+test('saves: an existing \'needs\' letter and mailSeen entry from an older save still load and show in the mailbox', () => {
+ const c = openDemo(), s = newState(7);
+ const body = '最近大家说起想换新家具。城里的店，开始进日用品和电器了。';
+ s.letters = [{ id: '12:needs', trigger: 'needs', day: 12, at: 100, building: 1, from: '绿町三丁目 · 小林', body, read: false }];
+ s.mailSeen = ['needs'];
+ const stored = { ...toStored({ city: c.serialize(), sim: s, savedAt: 1 }), version: 24, sim: { ...s, needsFrom: 10 } };
+ const g = readSave(stored);
+ assert.equal(g.sim.letters.length, 1);
+ assert.equal(g.sim.letters[0].trigger, 'needs');
+ assert.equal(g.sim.letters[0].body, body);
+ assert.ok(g.sim.mailSeen.includes('needs'));
+ assert.match(mailboxChip(g.sim), /1 封未读/);
+ // New cities no longer generate 'needs' letters.
+ const fresh = newState(7);
+ for (let d = 0; d < 90; d++) step(c, fresh);
+ assert.equal(fresh.letters.some(l => l.trigger === 'needs'), false);
 });
 
 test('balance: a self-sufficient 2000-resident district out-earns the same one on imports; the three chains are met', () => {

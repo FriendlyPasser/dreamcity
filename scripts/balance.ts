@@ -37,7 +37,7 @@ for (const [title, blocks] of [['约 8000 人（7×7 街区）', 7], ['约 2600 
 }
 // Industry chains (#103 step 2): a ~2000-resident district on pure imports, self-sufficient, and the self-sufficient one cut off
 // from the map edge (no parts: no appliances) and also without forestry (no daily goods either).
-import { industryScenario, oldSaveRun, oldSaveTax, industryDistrict, type IndustryPlan } from '../src/balance';
+import { industryScenario, oldSaveTax, industryDistrict, type IndustryPlan } from '../src/balance';
 import type { City } from '../src/core';
 import type { SimState } from '../src/sim';
 import { openDemo, newState } from '../src/sim';
@@ -68,7 +68,3 @@ for (const p of ['imports', 'self', 'cut', 'cutNoWood'] as IndustryPlan[]) conso
 }
 // The standard opening (wishes' scripted player, #82): new needs must not keep an empty lot from becoming a town.
 { const { rows } = playWishes(12); console.log(`\n### 标准开局：从空地开始的脚本玩家（每月末人口 / 阶段）\n${rows.map(r => `${r.month} 月 ${r.pop}（${r.milestone}）`).join(' · ')}`); }
-// Old saves: loaded on day 30, then 4 months; ramp is what loading does.
-console.log('\n### 旧存档读入后（第 30 天读入，之后每月末人口 · 最后满意度）');
-for (const [name, make] of [['示例街区', () => ({ city: openDemo(), sim: newState(7) })], ['密集街区（2000 人，不通城外）', () => industryDistrict('cutNoWood')]] as const)
- for (const mode of ['ramp', 'full', 'none'] as const) { const r = oldSaveRun(make as () => ReturnType<typeof industryDistrict>, mode); console.log(`- ${name} · ${{ ramp: '90 天缓冲', full: '不缓冲', none: '没有新需求' }[mode]}：${r.pops.join(' → ')} · ${f(r.moods.at(-1)!*100, 1)}%`); }
