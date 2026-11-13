@@ -21,7 +21,7 @@ export const FOOD_CHAIN: Commodity = {
  id: 'food', perPerson: FOOD.perPerson, homes: [1, 4, 5, 6],
  raw: { zone: 8, perTile: FOOD.farmPerTile }, proc: { zone: 3, perJob: FOOD.millPerJob }, retailPerJob: FOOD.shopPerJob,
  price: { goodIn: FOOD.importPrice, rawIn: FOOD.importCrop, goodOut: FOOD.exportFood, rawOut: FOOD.exportCrop, shelf: FOOD.shelf, gate: FOOD.gate, farm: FOOD.farmPrice },
- short: FOOD.hunger, gap: FOOD.gap, floor: FOOD.floor, fresh: false,
+ short: FOOD.hunger, gap: FOOD.gap, floor: FOOD.floor,
  keys: { short: 'noFood', stock: 'noGoods', raw: 'noCrops', imports: 'imports' },
  words: { name: '食物', goods: '食品', raw: '作物', rawSite: '农田', rawZone: '农业区', procSite: '工坊', procZone: '工业区', unit: '份', out: '断粮', short: '吃不饱' },
 };

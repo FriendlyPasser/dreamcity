@@ -33,9 +33,8 @@
 //     The shape is unchanged and older saves have none, so the step only relabels (as for 14).
 // 17  Free build (#84): sim.free (0 or 1). Every older save is a usual city (0): same money, unlocks and days as before.
 // 18  Daily goods and appliances (#103 step 2): zone 9 (林业区) and 'forest' buildings; sim.daily / sim.appl (the day's two
-//     new chains), demand.forest / lab, and sim.needsFrom. sim.food's flows are renamed to the neutral chain names (crops →
-//     raw, mill → proc, cropsIn → rawIn, cropsOut → rawOut). An older city gets empty new chains (filled on its first day) and
-//     needsFrom = its saved day, so the new needs' mood penalty ramps in over NEED_RAMP days instead of landing at once.
+//     new chains), and demand.forest / lab. sim.food's flows are renamed to the neutral chain names (crops → raw, mill →
+//     proc, cropsIn → rawIn, cropsOut → rawOut). An older city gets empty new chains, filled on its first day.
 // 19  Wages and spending (#103 step 3): sim.econ (the day's wages, spending and business totals), sim.book (this month's tax
 //     and wages so far, and the days counted), ledger.taxR / wages, and want on each chain's flows. Tax moves from heads and
 //     jobs to income and value added. An older city gets an empty book (its first month is settled from the days counted after
@@ -53,6 +52,8 @@
 //     vehicles on each line (its own count at budget 1). A version-22 save has no lanes, and its lines run the old two buses.
 // 24  Trams (#108 step 2): sim.tracks (tram-track road tiles, ascending), 'tramstop' buildings, and an optional mode 'tram' on a
 //     line. A version-23 save has no track, and every line in it is a bus line, so it runs day by day as before.
+// 25  Drop the 90-day buffer for old saves (#110): sim.needsFrom is removed from version 18–24 saves; daily goods and
+//     appliances count in full from the load day.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
@@ -69,10 +70,9 @@ import { MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, type BusLine } from './transit
 import { connectToEdge } from './traffic';
 import { checkAlbum, type AlbumPhoto } from './album';
 import { FLOW_KEYS, noChain } from './goods';
-import { NEED_RAMP } from './chains';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 24;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 25;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -135,13 +135,12 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  15: raw => ({ ...raw, version: 16 }),
  // Free build (#84). Older saves are usual cities.
  16: raw => ({ ...raw, version: 17, sim: isObj(raw.sim) ? { ...raw.sim, free: 0 } : raw.sim }),
- // Daily goods and appliances (#103). Food's flows get neutral names; the new chains start empty; the new needs ramp in.
+ // Daily goods and appliances (#103). Food's flows get neutral names; the new chains start empty.
  17: raw => ({ ...raw, version: 18, sim: isObj(raw.sim) ? {
    ...raw.sim,
    food: isObj(raw.sim.food) ? renameFlows(raw.sim.food) : raw.sim.food,
    daily: noChain(), appl: noChain(),
    demand: isObj(raw.sim.demand) ? { ...raw.sim.demand, forest: 0, lab: 0 } : raw.sim.demand,
-   needsFrom: typeof raw.sim.day === 'number' ? raw.sim.day : 0,
   } : raw.sim }),
  // Wages and spending (#103 step 3). An empty month book and zero totals; every chain wanted what it needed.
  18: raw => {
@@ -167,6 +166,12 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  22: raw => ({ ...raw, version: 23, sim: isObj(raw.sim) ? { ...raw.sim, lanes: [] } : raw.sim }),
  // #108 step 2: no tram track yet; lines without a mode are bus lines.
  23: raw => ({ ...raw, version: 24, sim: isObj(raw.sim) ? { ...raw.sim, tracks: [] } : raw.sim }),
+ // #110: drop sim.needsFrom from version 18–24 saves; daily goods and appliances count in full on load.
+ 24: raw => {
+  if (!isObj(raw.sim)) return { ...raw, version: 25 };
+  const { needsFrom: _, ...sim } = raw.sim;
+  return { ...raw, version: 25, sim };
+ },
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -250,6 +255,7 @@ function checkSim(raw: unknown): SimState {
  for (const k of ['taxes', 'ledger', 'demand', 'food', 'daily', 'appl', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
  if (raw.lines !== undefined && (!Array.isArray(raw.lines) || !raw.lines.every(isObj) || raw.lines.length > MAX_LINES)) corrupt('模拟状态 lines 无效');
  const s = upgradeState(structuredClone(raw) as Partial<SimState>), bad = (what: string) => corrupt(`模拟状态 ${what} 无效`);
+ delete (s as Raw).needsFrom;
  if (!int(s.day, 0, 1e9)) bad('day');
  for (const k of ['money', 'pop', 'jobs', 'lastIncome', 'lastUpkeep', 'commute', 'happiness', 'budget'] as const) if (!fin(s[k])) bad(k);
  if (!int(s.rng, -(2**31), 2**31-1)) bad('rng');
@@ -270,7 +276,6 @@ function checkSim(raw: unknown): SimState {
   for (const k of FLOW_KEYS) if (!fin(s[c][k]) || s[c][k] < 0) bad(`${c}.${k}`);
   if (!fin(s[c].fed) || s[c].fed < 0 || s[c].fed > 1) bad(`${c}.fed`);
  }
- if (!fin(s.needsFrom) || s.needsFrom < -NEED_RAMP || s.needsFrom > 1e9) bad('needsFrom');
  for (const k of ['imports', 'exports'] as const) if (!fin(s.trade[k]) || s.trade[k] < 0) bad(`trade.${k}`);
  if (!int(s.milestone, 0, MILESTONES.length-1)) bad('milestone');
  if (!int(s.tutorial, -1, 99)) bad('tutorial');

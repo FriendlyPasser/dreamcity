@@ -13,8 +13,7 @@ import { buildingAccess } from './traffic';
 // job sells a day. price: money per unit for goods and raw material bought from (In) and sold to (Out) the outside, and
 // (#103 step 3) inside the city: shelf, what residents pay for goods made in town; gate, what shops pay a local processor;
 // farm, what a processor pays a local raw site. Shops and processors pay for what they buy, imports included (wages.ts).
-// short: mood a home loses when it gets none at all. gap / floor: demand weights (see chainGaps). fresh: a need added in
-// #103 step 2, whose penalty ramps in over NEED_RAMP days for a city saved before it (see needRamp).
+// short: mood a home loses when it gets none at all. gap / floor: demand weights (see chainGaps).
 // keys: its blocker keys (residents short, shops short of stock, processors short of raw material, goods bought from outside).
 // words: how the chain is named on cards, tips and hints, so every chain reads the same way.
 export type Commodity = {
@@ -25,7 +24,7 @@ export type Commodity = {
  proc: { zone: number; perJob: number };
  retailPerJob: number;
  price: { goodIn: number; rawIn: number; goodOut: number; rawOut: number; shelf: number; gate: number; farm: number };
- short: number; gap: number; floor: number; fresh: boolean;
+ short: number; gap: number; floor: number;
  keys: { short: string; stock: string; raw: string; imports: string };
  words: ChainWords;
 };
