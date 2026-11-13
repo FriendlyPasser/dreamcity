@@ -2,7 +2,7 @@
 
 Small moments while the city grows (#83 part 5). A new building rises from the ground, overshoots to about 106 % at the landing, dips a little and settles at full height (rise time = one sim day, 250–1000 ms, then a quarter more to settle). Where it lands, a few puffs of dust drift out along its front edges. A new shop's signs (board, round, arch, blade and the tall corner sign) light up with two soft pulses and a small sparkle. A tree sways a few damped swings (about 1.4 s) when it is planted with the 树木 tool or grows in. Presentation only: nothing reaches the sim or the save. With **prefers-reduced-motion** none of it runs and new buildings appear at full height at once.
 
-Dust, flashes and sways are capped (90 puffs, 16 flashes, 40 swaying trees); past a cap the touch is skipped (`growth.skipped`). Nothing is started when zoomed out below 0.45 (too small to see). The album picture hides the dust layer.
+Dust, flashes and sways are capped (90 puffs, 16 flashes, 40 swaying trees); past a cap the touch is skipped (`growth.skipped`). Landing dust and shop flashes are not started when zoomed out below 0.45 (too small to see). The album picture hides the dust layer.
 
 ## Sub-features
 
@@ -19,7 +19,7 @@ Dust, flashes and sways are capped (90 puffs, 16 flashes, 40 swaying trees); pas
 
 ## Driving it with control-dreamcity
 
-Preconditions: healthy doctor; `browser open`; `browser new-city`; pause, then `look --x 106 --y 116 --zoom 1` (nothing starts below zoom 0.45).
+Preconditions: healthy doctor; `browser open`; `browser new-city`; pause, then `look --x 106 --y 116 --zoom 1` (landing dust and shop flashes start only at zoom ≥ 0.45; a 树木-tool 银杏树 still sways at any zoom).
 
 - **Counters (control-dreamcity).** The `growth` counters `landings`, `flashed`, `swayed` and `maxLean` only go up, so the CLI can read them after the fact. On a new city: `tool --name tree`, `click --selector '[data-green="-1"]'`, `click-tile` a free lot; `eval --expr 'd => JSON.stringify(d.growth)'` shows `swayed` +1 and `maxLean` about 0.1. Grow the city (see [album.md](./album.md)) and read it again: `landings` and `flashed` (after a shop) went up, `rising` / `puffs` / `flashes` / `sways` are back to 0.
 - **Frame-level (box-local, optional).** `/workspace/pr-review/m17-growth.sh` (port 5197, under `flock /workspace/pr-review/.harness.lock`): guided new city, zoom 1.6, ▶▶▶; `m17-growth-shots.mjs` screenshots the first frame with a rising building, dust and a sign flash over CDP; `m17-growth-tree.mjs` plants a tree with a real click; `m17-growth-reduced.mjs` emulates reduced motion and checks nothing moves while the city keeps growing.

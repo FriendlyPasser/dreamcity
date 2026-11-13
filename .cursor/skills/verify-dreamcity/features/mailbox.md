@@ -11,7 +11,7 @@ The ✉ chip in the reminder bar is the mailbox. Residents occasionally send a s
 
 ## How to get to it (user POV)
 
-- Wait for a city event that writes a letter (a newly built park or shop after a day passes, the first snow of winter, a new bridge, the first bus line, a longer commute, a food shortage, or a street that does not reach the map edge).
+- Wait for a city event that writes a letter (a newly built park or shop after a day passes, the first snow of winter, a new bridge, the first bus line, a longer commute, a food shortage, or a street that does not reach the map edge). Industry letters (`imports`, `hiring`) also arrive in this same mailbox; see [industry](./industry.md).
 - Click **✉ 封未读** or **✉ 信箱** in the top-right reminder bar.
 - Click the signature or **看这个地址**.
 - Press **Esc** to close the mailbox.

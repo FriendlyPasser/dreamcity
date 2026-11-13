@@ -1,14 +1,15 @@
 # Welcome and new city
 
-A first-time visitor must name a city before dismissing the welcome dialog; returning players can open 我的城市 to start from empty land (with the guide) or load the silver-ginkgo demo street.
+A first-time visitor cannot dismiss `#welcome` (title 欢迎来到梦城) with Escape or the close button; it stays until a start button (or Enter on `#new-name`, which clicks 从一片空地开始) runs. A blank name is allowed and becomes 未命名街区. Returning players open the same dialog as 我的城市: close is available, and they can start from empty land (with the 7-step guide), pick 玩法 经营 / 自由建造 / 挑战, or load 先逛逛银杏街区. After skipping or finishing the guide, 设置 has ✎ 新手引导 (`#guide-again`) to reopen it.
 
 ## Sub-features
 
-- `welcome-block-dismiss` keeps the welcome dialog open until a name is committed.
+- `welcome-block-dismiss` keeps the welcome dialog open until a start button runs (Escape does nothing; `#welcome-close` is hidden when there is no current city). A blank name becomes 未命名街区.
 - `welcome-name` creates the city from the name field (Enter or primary button).
 - `start-guided` starts an empty map and shows the 7-step guide.
 - `start-demo` loads the demo street instead of empty land.
-- `guide-skip` dismisses the guide card without blocking play.
+- `guide-skip` dismisses the guide card without blocking play (toast `已跳过引导。随时可以在顶栏「设置」里重新打开。`).
+- `guide-again` reopens a skipped or finished guide from 设置 → ✎ 新手引导 (`#guide-again`).
 
 ## How to get to it (user POV)
 
@@ -17,6 +18,7 @@ A first-time visitor must name a city before dismissing the welcome dialog; retu
 - Choose **先逛逛银杏街区** for the demo.
 - Open **设置 → ☰ 我的城市 · 新城市** later to start another city.
 - Click **跳过** on the guide card, or finish its steps.
+- 设置 → ✎ 新手引导 to reopen the guide. 玩法 → 挑战 hides 地形 and relabels the primary button 开始挑战 (no 7-step guide); see [challenge maps](./challenge-maps.md).
 
 ## Driving it with control-dreamcity
 
@@ -43,3 +45,4 @@ Preconditions:
 - Esc while the name field is focused may commit/blur depending on drawer state; assert `#welcome` open state, not focus.
 - `new-city` clicks `#start-guided` through settings; if a modal guide is mid-step, skip or finish it before asserting tool clicks.
 - Demo start leaves a populated map — do not use it as the baseline for build-loop proofs.
+- The 玩法 radios include 挑战; picking it is covered in [challenge-maps](./challenge-maps.md). A 挑战 start does not show the 7-step guide.
