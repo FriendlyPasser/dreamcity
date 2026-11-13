@@ -1,7 +1,7 @@
 // Player edits as plain commands. Pure and deterministic: the main thread applies them at once to its mirror for instant feedback,
 // the simulation worker applies the same command to the authoritative city, so both stay identical.
 import { City, lPath, specs, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type Point, type Zone, type ServiceKind } from './core';
-import { TREE_COST, SERVICES, pinFree, type SimState, type Taxes } from './sim';
+import { TREE_COST, SERVICES, newBudgets, pinFree, type SimState, type Taxes } from './sim';
 import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
 import { canUse, MILESTONES, unlockLevel } from './progress';
 import { normalizeCityName } from './goals';
@@ -36,7 +36,7 @@ export type Edit =
  | { t: 'track'; a: Point; b: Point }
  // Map expansion (#58): buy block k (row-major over the BLOCK grid).
  | { t: 'expand'; block: number }
- | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number } | { t: 'tutorial'; step: number } | { t: 'day'; day: number }
+ | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number; kind?: ServiceKind } | { t: 'tutorial'; step: number } | { t: 'day'; day: number }
  | { t: 'rename'; name: string } | { t: 'street'; at: number; axis: 'x' | 'y'; name: string } | { t: 'event'; choice: string }
  // Test hook (like 'day'): queue a city event as if a month end had drawn it.
  | { t: 'queueEvent'; id: string }
@@ -389,7 +389,10 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
   }
   case 'undo': return applyUndo(city, sim, e.rec);
   case 'taxes': sim.taxes = { ...e.taxes }; return { ok: true };
-  case 'budget': sim.budget = e.budget; return { ok: true };
+  case 'budget':
+   if (e.kind) sim.budgets = { ...sim.budgets, [e.kind]: e.budget };
+   else { sim.budget = e.budget; sim.budgets = newBudgets(e.budget); }
+   return { ok: true };
   case 'tutorial': sim.tutorial = e.step; return { ok: true };
   case 'day': sim.day = e.day; return { ok: true };
   case 'rename': {

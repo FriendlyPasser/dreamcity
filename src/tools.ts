@@ -60,7 +60,7 @@ export const ICON={
 };
 export const LAYER_ICON:Record<Layer,string>={none:'',traffic:ICON.swap,happiness:ICON.heart,pollution:ICON.cloud,noise:ICON.sound,supply:ICON.bread,supplyDaily:ICON.factory,supplyAppl:ICON.bolt,transit:ICON.bus,police:ICON.shield,fire:ICON.flame,school:ICON.book,clinic:ICON.cross,park:ICON.tree};
 // Left info rail: [value id, icon, label, click action — a layer or nothing]. Below it, one compact button per remaining info layer.
-export const INFO_RAIL:[string,string,string,string][]=[['jobs',ICON.people,'居民 / 岗位供给',''],['mood',ICON.heart,'满意度 · 点击看图层','layer:happiness'],['commute',ICON.swap,'平均通勤 · 点击看交通','layer:traffic'],['power',ICON.bolt,'水电 · 需求 / 供给能力',''],['food',ICON.factory,'产业 · 食物买到 / 需要 · 点击看产业面板','panel:industry'],['bus',ICON.bus,'公交 · 坐公交上班的占比 · 点击看公交覆盖','layer:transit']];
+export const INFO_RAIL:[string,string,string,string][]=[['jobs',ICON.people,'居民 / 岗位供给',''],['mood',ICON.heart,'满意度 · 点击看图层','layer:happiness'],['commute',ICON.swap,'平均通勤 · 点击看交通','layer:traffic'],['power',ICON.bolt,'水电与服务 · 点击看服务面板','panel:service'],['food',ICON.factory,'产业 · 食物买到 / 需要 · 点击看产业面板','panel:industry'],['bus',ICON.bus,'公交 · 坐公交上班的占比 · 点击看公交覆盖','layer:transit']];
 export const RAIL_LAYERS=LAYERS.filter(([k])=>!['none','happiness','traffic','supply','supplyDaily','supplyAppl','transit'].includes(k));
 export const BAD_HIGH=new Set<Layer>(['pollution','noise','traffic']);
 // Which zone a tool paints; the 住宅区 and 工业区 tools paint the type picked in the tool bar (resZone, indZone).
