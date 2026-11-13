@@ -1,0 +1,147 @@
+// Population, 5-need happiness breakdown, and monthly migration flow dialog (#111). Updates rows in place.
+import type { City } from './core';
+import type { Spot } from './blockers';
+import type { Analysis, SimState } from './sim';
+import { NEED_KINDS, NEED_LABEL, peopleReport, type NeedKind, type NeedRow } from './people';
+
+export const peopleDialog = () => document.querySelector<HTMLDialogElement>('#pop-dialog')!;
+
+export type PeopleUIHooks = {
+ onLayer: (layer: string) => void;
+ onLocate: (spot: Spot, what: string) => void;
+};
+
+const NEED_LAYER: Record<NeedKind, string> = {
+ living: 'landValue',
+ goods: 'food',
+ work: 'traffic',
+ safety: 'police',
+ joy: 'park',
+};
+
+type NeedDom = {
+ pct: HTMLElement;
+ fill: HTMLElement;
+ worstBtn: HTMLButtonElement;
+};
+
+let wired = false;
+const refs = new Map<NeedKind, NeedDom>();
+const worstSpots = new Map<NeedKind, Spot>();
+
+function buildRows(box: HTMLElement, hooks: PeopleUIHooks) {
+ if (refs.size) return;
+ box.textContent = '';
+ for (const kind of NEED_KINDS) {
+  const row = document.createElement('div');
+  row.className = 'pop-need';
+  row.dataset.need = kind;
+
+  const top = document.createElement('div');
+  top.className = 'pop-need-head';
+  const title = document.createElement('strong');
+  title.textContent = NEED_LABEL[kind];
+  const pct = document.createElement('b');
+  top.append(title, pct);
+
+  const meter = document.createElement('div');
+  meter.className = 'meter pop-meter';
+  const fill = document.createElement('i');
+  meter.append(fill);
+
+  const sub = document.createElement('div');
+  sub.className = 'pop-need-sub';
+  const desc = document.createElement('span');
+  const actions = document.createElement('div');
+  actions.className = 'pop-need-acts';
+
+  const worstBtn = document.createElement('button');
+  worstBtn.type = 'button';
+  worstBtn.className = 'pop-worst';
+  worstBtn.onclick = () => {
+   const spot = worstSpots.get(kind);
+   if (!spot) return;
+   peopleDialog().close();
+   hooks.onLocate(spot, `${NEED_LABEL[kind]}偏低的街区`);
+  };
+
+  const layerBtn = document.createElement('button');
+  layerBtn.type = 'button';
+  layerBtn.className = 'pop-layer';
+  layerBtn.textContent = '看图层';
+  layerBtn.onclick = () => {
+   peopleDialog().close();
+   hooks.onLayer(NEED_LAYER[kind]);
+  };
+
+  actions.append(worstBtn, layerBtn);
+  sub.append(desc, actions);
+  row.append(top, meter, sub);
+  box.append(row);
+  refs.set(kind, { pct, fill, worstBtn });
+  desc.dataset.role = 'desc';
+ }
+}
+
+/** Attach population panel listeners once. */
+export function wirePeople(hooks: PeopleUIHooks) {
+ if (wired) return;
+ wired = true;
+ const dlg = peopleDialog();
+ buildRows(document.querySelector<HTMLElement>('#pop-needs')!, hooks);
+ document.querySelector<HTMLButtonElement>('#pop-close')!.onclick = () => dlg.close();
+ dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
+}
+
+function updateRow(r: NeedRow) {
+ const dom = refs.get(r.kind);
+ if (!dom) return;
+ const rowEl = dom.pct.closest('.pop-need')!;
+ const desc = rowEl.querySelector<HTMLElement>('[data-role="desc"]');
+ if (desc) desc.textContent = r.desc;
+
+ const pct = r.hasPop ? Math.round(r.score * 100) : 0;
+ dom.pct.textContent = r.hasPop ? `${pct}%` : '—';
+ dom.fill.style.width = `${r.hasPop ? pct : 0}%`;
+ rowEl.classList.toggle('low', r.hasPop && r.score < 0.6);
+
+ if (r.worst) {
+  worstSpots.set(r.kind, r.worst.spot);
+  dom.worstBtn.disabled = false;
+  dom.worstBtn.textContent = `最差：${r.worst.name}（${Math.round(r.worst.score * 100)}%）`;
+ } else {
+  worstSpots.delete(r.kind);
+  dom.worstBtn.disabled = true;
+  dom.worstBtn.textContent = r.hasPop ? '最差：各街区均达标' : '最差：—';
+ }
+}
+
+/** Repaint population dialog contents in place from the latest city, sim, and analysis. */
+export function paintPeople(city: City, sim: SimState, analysis: Analysis | null) {
+ const rep = peopleReport(city, sim, analysis);
+ const sum = document.querySelector<HTMLElement>('#pop-summary')!;
+ sum.textContent = `居民 ${rep.pop.toLocaleString('zh-CN')} 人 · 岗位 ${rep.jobs.toLocaleString('zh-CN')} · 在岗 ${rep.employed.toLocaleString('zh-CN')} · 幸福 ${Math.round(rep.happiness * 100)}%${rep.commute ? ` · 平均通勤 ${Math.round(rep.commute)} 分` : ''}`;
+
+ const flow = document.querySelector<HTMLElement>('#pop-flow')!;
+ flow.textContent = '';
+ const counts = document.createElement('div');
+ counts.className = 'pop-flow-counts';
+ counts.textContent = `本月迁移：搬入 +${rep.movedIn} 人 · 搬出 −${rep.movedOut} 人`;
+ const reasons = document.createElement('div');
+ reasons.className = 'pop-flow-reasons';
+ if (rep.reasons.length) {
+  reasons.textContent = `主要搬出原因：${rep.reasons.map(r => `${r.label} ${r.count} 人`).join('、')}`;
+ } else {
+  reasons.textContent = rep.movedOut > 0 ? '主要搬出原因：零星调整' : '本月暂无居民搬出';
+ }
+ flow.append(counts, reasons);
+
+ for (const r of rep.needs) updateRow(r);
+}
+
+/** Paint and open the population breakdown modal. */
+export function openPeople(city: City, sim: SimState, analysis: Analysis | null) {
+ paintPeople(city, sim, analysis);
+ const dlg = peopleDialog();
+ if (!dlg.open) dlg.showModal();
+}

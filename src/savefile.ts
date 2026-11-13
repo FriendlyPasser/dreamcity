@@ -55,10 +55,12 @@
 // 25  Drop the 90-day buffer for old saves (#110): sim.needsFrom is removed from version 18–24 saves; daily goods and
 //     appliances count in full from the load day.
 // 26  Per-service budgets (#109): sim.budgets splits sim.budget across the 6 public services; older saves copy sim.budget.
+// 27  Population flow & need breakdown (#111): sim.popFlow records monthly movedIn/movedOut and move-out reasons.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, SERVICE_KINDS, specs, type Building, type CityData, type Kind } from './core';
 import { upgradeState, newBudgets, HISTORY_MONTHS, WISH_SALT, EVENT_SALT, type SimState, type MonthPoint } from './sim';
+import { NEED_KINDS, noPopFlow } from './people';
 import { MAX_TRACES, TRACE_KINDS, SOFT_EVENTS } from './events';
 import { FESTIVALS } from './festivals';
 import { DECORS } from './decor';
@@ -73,7 +75,7 @@ import { checkAlbum, type AlbumPhoto } from './album';
 import { FLOW_KEYS, noChain } from './goods';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 26;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 27;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -178,6 +180,10 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   const base = typeof raw.sim.budget === 'number' && Number.isFinite(raw.sim.budget) ? raw.sim.budget : 1;
   return { ...raw, version: 26, sim: { ...raw.sim, budgets: isObj(raw.sim.budgets) ? { ...newBudgets(base), ...raw.sim.budgets } : newBudgets(base) } };
  },
+ 26: raw => {
+  if (!isObj(raw.sim)) return { ...raw, version: 27 };
+  return { ...raw, version: 27, sim: { ...raw.sim, popFlow: noPopFlow() } };
+ },
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -270,6 +276,11 @@ function checkSim(raw: unknown): SimState {
  if (s.budget <= 0 || s.budget > 3) bad('budget');
  if (raw.budgets !== undefined && !isObj(raw.budgets)) bad('budgets');
  for (const k of SERVICE_KINDS) { const v = s.budgets[k]; if (!fin(v) || v <= 0 || v > 3) bad(`budgets.${k}`); }
+ if (raw.popFlow !== undefined && !isObj(raw.popFlow)) bad('popFlow');
+ if (!fin(s.popFlow.movedIn) || s.popFlow.movedIn < 0) bad('popFlow.movedIn');
+ if (!fin(s.popFlow.movedOut) || s.popFlow.movedOut < 0) bad('popFlow.movedOut');
+ if (!isObj(s.popFlow.reasons)) bad('popFlow.reasons');
+ for (const k of NEED_KINDS) if (!fin(s.popFlow.reasons[k]) || s.popFlow.reasons[k] < 0) bad(`popFlow.reasons.${k}`);
  for (const k of ['r', 'c', 'i'] as const) { if (!fin(s.taxes[k]) || s.taxes[k] < 0 || s.taxes[k] > 100) bad(`taxes.${k}`); if (!fin(s.demand[k])) bad(`demand.${k}`); }
  for (const k of ['tax', 'roads', 'services', 'trees', 'imports', 'exports', 'fares', 'transit', 'taxR', 'wages'] as const) if (!fin(s.ledger[k])) bad(`ledger.${k}`);
  if (raw.econ !== undefined && !isObj(raw.econ)) bad('econ');
