@@ -1,6 +1,6 @@
 # Photo mode and postcards
 
-**⎙ 拍照** in the settings drawer opens photo mode: the game UI goes away, the city pauses, and a small **写真馆** panel appears at the bottom. The player picks a time of day (此刻 / 清晨 / 正午 / 黄昏 / 夜晚), a season (当季 / 春夏秋冬), a weather (当天 / 晴 / 多云 / 小雨 / 小雪) and a frame (16:9, 4:3, 1:1, 9:16 竖); outside the frame the scene is dimmed. Dragging pans and the wheel zooms. **存成明信片** saves a PNG to this computer: the framed scene at twice the on-screen size on a cream card, with the city name, calendar date, residents and an optional line (≤30 characters) underneath. Leaving (Esc or 退出) restores the speed, the season of the sim date, the day's light and weather, and the tool overlays. The sim date and the save never change.
+**⎙ 拍照** in the settings drawer opens photo mode: the game UI goes away, the city pauses, and a small **写真馆** panel appears at the bottom. The player picks a time of day (此刻 / 清晨 / 正午 / 黄昏 / 夜晚), a season (当季 / 春夏秋冬), a weather (当天 / 晴 / 多云 / 小雨 / 小雪) and a frame (16:9, 4:3, 1:1, 9:16 竖); outside the frame the scene is dimmed. Dragging pans and the wheel zooms. **存成明信片** saves a PNG to this computer: the framed scene at twice the on-screen pixel size on a cream card, with the city name, calendar date, residents and an optional line (≤30 characters) underneath. Leaving (Esc or 退出) restores the speed, the season of the sim date, the day's light and weather, and the tool overlays. The sim date and the save never change.
 
 ## Sub-features
 
@@ -8,7 +8,7 @@
 - `photo-look`: `[data-photo-time|season|weather="…"]` change `dreamcity.time`, `season`, `weather` at once (`weatherMix` snaps to 1); the clock does not run while posed.
 - `photo-frame`: `[data-photo-aspect="16:9|4:3|1:1|9:16"]` resizes `#photo-frame` (`dreamcity.photo.frame`) to that ratio, above the panel.
 - `photo-keys`: only arrows / WASD (pan) and Esc work; P, H, Space, digits and Ctrl+Z do nothing while the panel is open.
-- `photo-postcard`: `#photo-save` downloads `城市名-明信片-建城第N年·M月D日.png` (`\ / : * ? " < > |` become `_`); toast `明信片已存到本机：… (W×H)`; `dreamcity.photo.saved` holds the file name and size.
+- `photo-postcard`: `#photo-save` downloads `城市名-明信片-建城第N年·M月D日.png` (`\ / : * ? " < > |` become `_`); toast `明信片已存到本机：… （W×H）。`; `dreamcity.photo.saved` holds the file name and pixel size.
 - `photo-exit`: Esc / `#photo-exit` removes `photo-mode`, restores speed, season, time and weather; `JSON.stringify(dreamcity.sim)` equals the value before entering.
 
 ## How to get to it (user POV)
@@ -24,7 +24,7 @@ Preconditions: healthy doctor; `browser open` on the demo; pause with `press --k
 - **Before.** `eval --expr 'd => { window.__before = JSON.stringify(d.sim); return d.sim.day }'`.
 - **Enter.** `click --selector '#btn-settings'`, `click --selector '#shot'`; `#photo` visible, `body.photo-mode`.
 - **Look.** `click --selector '[data-photo-time="night"]'`, `'[data-photo-season="winter"]'`, `'[data-photo-weather="snow"]'`, `'[data-photo-aspect="9:16"]'`, wait ~2 s; `eval --expr 'd => [d.season, d.weather, d.night > .9, d.photo.frame]'` reads `winter`, `snow`, `true` and a 9:16 rect. Screenshot `photo-postcard/9x16-night-winter-snow.png`.
-- **Postcard.** `fill --selector '#photo-note' --value '…'`; then `download --selector '#photo-save' --path photo-postcard/postcard.png` clicks 存成明信片 and writes the PNG under artifacts (it returns the file name and byte count). `dreamcity.photo.saved` gives the name and size (about twice the frame plus border).
+- **Postcard.** `fill --selector '#photo-note' --value '…'`; then `download --selector '#photo-save' --path photo-postcard/postcard.png` clicks 存成明信片 and writes the PNG under artifacts (it returns the file name and byte count). `dreamcity.photo.saved` gives the name and pixel size (about twice the frame plus border).
 - **Exit.** `press --key Escape`; `eval --expr 'd => JSON.stringify(d.sim) === window.__before'` is `true`; season, weather, time and speed match the values read before entering.
 
 ## Gotchas

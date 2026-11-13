@@ -1,6 +1,6 @@
 # Resident wishes
 
-The **心愿** tab beside the population and milestone in the bottom bar holds up to three small wishes from residents, each about a real place in the city (a home far from a park, a quiet shop, a congested street, a home in workshop smoke) or a system not used yet (farmland, a bridge, buses, expansion). The player can take a wish on (接下) or decline it (婉拒); both can be undone with Ctrl+Z. An accepted wish that comes true pays a small reward (money, or a short mood lift), says so in the status line and leaves a thank-you letter in the mailbox. A wish whose need goes away on its own, or that was never taken on, leaves the list quietly. There is no time limit.
+The **心愿** tab beside the population and milestone in the bottom bar holds up to three small wishes from residents, each about a real place in the city (a home far from a park, a quiet shop, a congested street, a home in workshop smoke) or a system not used yet (farmland, a bridge, buses, expansion), or the industry wish 想买本地做的家具 (see [industry](./industry.md)). The player can take a wish on (接下) or decline it (婉拒); both can be undone with Ctrl+Z. An accepted wish that comes true pays a small reward (money, or a short mood lift), toasts `心愿实现了：…。酬谢 ¥800，信箱里有一封谢信。` (or the mood-lift wording) and leaves a thank-you letter in the mailbox. A wish whose need goes away on its own, or that was never taken on, leaves the list quietly. There is no time limit.
 
 ## Sub-features
 

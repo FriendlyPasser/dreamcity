@@ -26,13 +26,16 @@ City events (城市小事, 11 kinds) are chosen by season and city state. The di
 
 Preconditions: healthy doctor; `browser open` on the demo; pause with `press --key p` (a festival lasts only ~3.5 s at 1×).
 
-- **Countdown.** `eval --expr 'dreamcity.setDay(56)'`; `#fest` reads `银杏祭 · 还有 6 天` with class `soon`; `festive.pieces` is 0.
-- **Festival day.** `eval --expr 'dreamcity.setDay(63)'`, `look 132 128 1.6`; `festival` is `ginkgo`, `#fest` reads `银杏祭 · 第 2 天`, `festive.pieces > 5`. Screenshot `festivals/ginkgo-day.png`. Other festivals: yuki day 160, hanami 211, natsu 320 (first year).
-- **Night.** `eval --expr 'dreamcity.setWeather("clear"); dreamcity.setTime(.03)'`, resume (`press --key p`), wait ~1 s, pause; `festive.bursts > 0`. Screenshot `festivals/ginkgo-night.png`.
+- **Countdown.** `eval --expr 'd => d.setDay(56)'`; `#fest` reads `银杏祭 · 还有 6 天` with class `soon`; `festive.pieces` is 0.
+- **Festival day.** `eval --expr 'd => d.setDay(63)'`, `look --x 132 --y 128 --zoom 1.6`; `festival` is `ginkgo`, `#fest` reads `银杏祭 · 第 2 天`, `festive.pieces > 5`. Screenshot `festivals/ginkgo-day.png`. Other festivals: yuki day 160, hanami 211, natsu 320 (first year).
+- **Night.** `eval --expr 'd => { d.setWeather("clear"); d.setTime(0.03) }'`, resume (`press --key p`), wait ~1 s, pause; `festive.bursts > 0`. Screenshot `festivals/ginkgo-night.png`.
 - **Summary.** Resume at 1× from day 63; `wait --fn '() => /今年的银杏祭来了/.test(document.querySelector("#toast").innerText)' --timeout 20000`. Then `festival` becomes null, `pieces` 0, `sim.festLast[3] > 0`.
-- **Event trace.** Paused: `eval --expr 'dreamcity.queueEvent("market")'`; click `[data-alert="event"]`, then `#event-choices [data-choice="host"]`; money +¥500, `sim.traces[0].kind` is `stalls`. `look` at `traces[0].at` (x = at % mapSize, y = at / mapSize) zoom 2; `festive.marks` is 1. Screenshot `festivals/event-trace.png`. `press --key Control+z`: trace gone, `sim.pendingEvent` is `market` again.
+- **Event trace.** Paused: `eval --expr 'd => d.queueEvent("market")'`; click `[data-alert="event"]`, then `#event-choices [data-choice="host"]`; money +¥500, `sim.traces[0].kind` is `stalls`. `look` at `traces[0].at` (x = at % mapSize, y = at / mapSize) zoom 2; `festive.marks` is 1. Screenshot `festivals/event-trace.png`. `press --key Control+z`: money and the trace go back, `sim.pendingEvent` is `market` again. Esc on the open dialog defers it (toast starts `这件城市小事先放一放`).
 
 ## Gotchas
+
+- A new 城市小事 toasts `城市小事「…」：点右上角提醒栏「✧ 城市小事待处理」来处理。` and shows the chip `✧ 城市小事待处理` (`[data-alert="event"]`). Esc on the dialog defers it: `这件城市小事先放一放：点提醒栏「✧ 城市小事待处理」随时回来处理（处理前不会有新的小事）。`.
+
 
 - Sim days (500 ms at 1×) and the visual day/night cycle (150 s, real time) are separate: `setTime` sets the look, not the sim date. Fireworks need night light (> .35) and an unpaused game; they freeze while paused.
 - Decorations are drawn only for the view (re-bucketed every 8 tiles) and at zoom ≥ .3; zoomed far out `pieces` is 0 even during a festival.
