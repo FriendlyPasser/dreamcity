@@ -1,0 +1,43 @@
+import { test, expect, inside, viewport } from './fixtures';
+
+// #111: population dialog, 5-need happiness breakdown, and residential building card .needs-bar.
+test('人口面板与建筑卡需求拆解：从信息条与左下角人口打开，完整可见，可跳图层并定位最差街区 @layout', async ({ page, game }) => {
+ await game.boot();
+ await expect.poll(() => game.dc(d => d.sim.pop)).toBeGreaterThan(0);
+
+ // 1. Open from info rail (#rail-jobs) and verify layout fits cleanly in viewport.
+ await page.click('#rail-jobs');
+ const dlg = page.locator('#pop-dialog');
+ await expect(dlg).toBeVisible();
+ await expect(dlg.locator('.pop-need')).toHaveCount(5);
+ await expect(page.locator('#pop-summary')).toContainText('居民');
+ await expect(page.locator('#pop-flow')).toContainText('本月迁移');
+
+ const vp = viewport(page);
+ const box = (await dlg.boundingBox())!;
+ expect(inside(box, vp), `panel inside viewport ${JSON.stringify(box)}`).toBe(true);
+ expect(await dlg.evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'no sideways overflow').toBe(true);
+ expect(await dlg.evaluate(e => e.scrollHeight <= e.clientHeight + 1), 'panel fits without scrollbars').toBe(true);
+
+ // 2. Layer shortcut closes dialog and activates overlay.
+ await dlg.locator('.pop-need[data-need="safety"] .pop-layer').click();
+ await expect(dlg).toBeHidden();
+ await expect(page.locator('#layer-legend-name')).toHaveText('派出所覆盖');
+
+ // 3. Clicking #pop in .city-pop opens #pop-dialog too (while #wish-btn stays independent).
+ await page.click('#pop');
+ await expect(dlg).toBeVisible();
+
+ const worstBtn = dlg.locator('.pop-worst:not([disabled])').first();
+ if (await worstBtn.count()) {
+  await worstBtn.click();
+  await expect(dlg).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('偏低的街区');
+  // Clicking a low residential district locates onto a home and opens its card with 5-cell .needs-bar.
+  const bar = page.locator('#building-card .needs-bar');
+  if (await bar.count()) await expect(bar.locator('.need-cell')).toHaveCount(5);
+ } else {
+  await page.click('#pop-close');
+  await expect(dlg).toBeHidden();
+ }
+});

@@ -16,6 +16,7 @@ import { DAILY_CHAIN, APPL_CHAIN, CHAINS } from './chains';
 import type { HomeBook } from './wages';
 import { stopRoad, stopSpot, tramStopSpot, TRANSIT, MODES } from './transit';
 import { voiceLine } from './voice';
+import { NEED_KINDS, NEED_LABEL, WHY_NEED, needsAt, worstNeed, type NeedKind } from './people';
 import { shopOf } from './shops';
 import { cityNames, type Address, type CityNames } from './names';
 
@@ -183,6 +184,7 @@ export type BuildingReport = {
  transit: [string, string][];
  // A facility's rows (#78): its reach, its own capacity and how full its catchment is; null for other buildings.
  facility: [string, string][] | null;
+ needs?: Record<NeedKind, number>; worstNeed?: NeedKind;
 };
 
 export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | null, b: Building, names?: CityNames): BuildingReport {
@@ -252,6 +254,14 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   if (occ < .35 && !reasons.length) say(housesPeople(z) ? 'movingIn' : 'vacant', housesPeople(z) ? '正在入住：新居民从城外陆续搬来' : '暂时空置：再等等，或提高周边地价');
  }
  const u = uses(b);
+ const needs = analysis && housesPeople(z) ? needsAt(analysis.needs, idx) : undefined;
+ const worst = analysis && housesPeople(z) ? worstNeed(analysis.needs, idx) : undefined;
+ if (worst && why.length > 1) {
+  const paired = why.map((w, k) => ({ w, r: reasons[k] }));
+  paired.sort((p, q) => (WHY_NEED[p.w] === worst ? 0 : 1) - (WHY_NEED[q.w] === worst ? 0 : 1));
+  why.splice(0, why.length, ...paired.map(p => p.w));
+  reasons.splice(0, reasons.length, ...paired.map(p => p.r));
+ }
  return {
   id: b.id, label: decorOf(b)?.label ?? specs[b.kind].label, decor: decorOf(b)?.line ?? (isLandmark(b.kind) ? LANDMARKS[b.kind].line : isLarge(b.kind) ? LARGE[b.kind].line : isFreight(b.kind) ? FREIGHT_SITES[b.kind].line : null), shop: shopOf(b)?.name ?? null, shopName: named.shops.get(b.id) ?? null,
   address: named.addr.get(b.id) ?? null, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs: Math.round((u.c+u.i)*occ),
@@ -262,6 +272,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   employment: job ? { workers: job.workers, employed: job.workers-job.jobless, internal: job.internal, jobless: job.jobless, gap: job.gap } : null,
   filled: analysis && offersJobs(z) ? analysis.traffic.employment.filled.get(b.id) ?? 0 : null,
   food, goods, books, transit, facility: facilityRows(city, sim, analysis, b),
+  needs, worstNeed: worst,
  };
 }
 // Where a business's goods come from and go to (#103 step 5), per chain it takes part in, from its network's balance: a shop's
@@ -390,6 +401,13 @@ function cardSub(r: BuildingReport) {
 export function formatBuildingCard(r: BuildingReport): string {
  const lines: string[] = [], work = r.zone===2 || isIndustry(r.zone as Zone);
  lines.push(`<div class="panel-title">${cardTitle(r)}<small>${cardSub(r)}</small></div>`);
+ if (r.needs) {
+  const cells = NEED_KINDS.map(k => {
+   const v = r.needs![k], cls = v < .55 ? (k === r.worstNeed ? 'need-cell low worst' : 'need-cell low') : 'need-cell ok';
+   return `<span class="${cls}" title="${NEED_LABEL[k]} ${Math.round(v*100)}%"><em>${NEED_LABEL[k]}</em><b>${Math.round(v*100)}%</b></span>`;
+  }).join('');
+  lines.push(`<div class="needs-bar" aria-label="居民需求满足度">${cells}</div>`);
+ }
  if (r.kind==='stop' || r.kind==='tramstop') {
   lines.push(...r.transit.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`));
   if (r.reasons.length) lines.push(`<ul class="reasons">${r.reasons.map(s => `<li>${s}</li>`).join('')}</ul>`);
