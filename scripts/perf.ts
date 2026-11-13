@@ -2,9 +2,9 @@
 // `npm run perf` — Node baseline for #29. Prints markdown tables; re-run after #26/#27 land to compare.
 import { hostname } from 'node:os';
 import { cpus, totalmem, arch } from 'node:os';
-import { measureSim, measurePaths, measureTextureKeys, measureCacheChurn, loadScenario, type ScenarioName } from '../src/perf.ts';
+import { measureSim, measureBreakdown, measurePaths, measureTextureKeys, measureCacheChurn, loadScenario, type ScenarioName } from '../src/perf.ts';
 
-const names: ScenarioName[] = ['demo', 'stress', 'mixed', 'bus'];
+const names: ScenarioName[] = ['demo', 'mixed', 'real', 'stress', 'bus'];
 const cpu = cpus()[0]?.model?.trim() ?? 'unknown';
 const mem = (totalmem() / 1e9).toFixed(1);
 const when = new Date().toISOString();
@@ -25,12 +25,21 @@ for (const name of names) {
 }
 
 console.log(`\n## 单日模拟（ms）\n`);
-console.log(`| 场景 | step p50 / p95 | analyze p50 / p95 | host.advance p50 / p95 | 快照发布 p50 / p95 | 快照里的建筑 | 分析缓冲 |`);
-console.log(`|---|---|---|---|---|---:|---:|`);
+console.log(`| 场景 | step p50 / p95 | analyze p50 / p95 | host.advance p50 / p95 | 快照发布 p50 / p95 | mirror合并 p50 | 快照里的建筑 | 分析缓冲 |`);
+console.log(`|---|---|---|---|---|---:|---:|---:|`);
 for (const name of names) {
   const m = measureSim(name);
   const mb = (m.snap.analysisBytes / 1e6).toFixed(2);
-  console.log(`| ${name} | ${m.step.p50} / ${m.step.p95} | ${m.analyze.p50} / ${m.analyze.p95} | ${m.advance.p50} / ${m.advance.p95} | ${m.publish.p50} / ${m.publish.p95} | ${m.snap.buildings} | ${mb} MB |`);
+  console.log(`| ${name} | ${m.step.p50} / ${m.step.p95} | ${m.analyze.p50} / ${m.analyze.p95} | ${m.advance.p50} / ${m.advance.p95} | ${m.publish.p50} / ${m.publish.p95} | ${m.merge.p50} | ${m.snap.buildings} | ${mb} MB |`);
+}
+
+console.log(`\n## analyze 分项 p50（ms，无缓存 / 缓存）\n`);
+console.log(`| 场景 | roads | services | utility | stamps | transit | shore | chains1 | traffic | chains2 | total |`);
+console.log(`|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|`);
+for (const name of ['real', 'stress', 'bus'] as ScenarioName[]) {
+  const off = measureBreakdown(name, false), on = measureBreakdown(name, true);
+  const f = (a: number, b: number) => `${a} / ${b}`;
+  console.log(`| ${name} | ${f(off.roads.p50, on.roads.p50)} | ${f(off.services.p50, on.services.p50)} | ${f(off.utility.p50, on.utility.p50)} | ${f(off.stamps.p50, on.stamps.p50)} | ${f(off.transit.p50, on.transit.p50)} | ${f(off.shore.p50, on.shore.p50)} | ${f(off.chains1.p50, on.chains1.p50)} | ${f(off.traffic.p50, on.traffic.p50)} | ${f(off.chains2.p50, on.chains2.p50)} | ${f(off.total.p50, on.total.p50)} |`);
 }
 
 console.log(`\n## 车辆寻路 findPath（ms / 次）\n`);

@@ -48,11 +48,14 @@ export class BuildingMirror {
   if (d.full) this.byId.clear();
   for (const b of d.set) this.byId.set(b.id, b);
  }
- // The host's buildings in the host's order. Drops the removed ones from the mirror on the way.
+ // The host's buildings in the host's order. Drops any removed ones from the mirror only when counts diverge.
  list(d: BuildingDelta): Building[] {
-  const out: Building[] = new Array(d.ids.length), next = new Map<number, Building>();
-  for (let i = 0; i < d.ids.length; i++) { const b = this.byId.get(d.ids[i])!; out[i] = b; next.set(b.id, b); }
-  this.byId = next;
+  const out: Building[] = new Array(d.ids.length);
+  for (let i = 0; i < d.ids.length; i++) out[i] = this.byId.get(d.ids[i])!;
+  if (this.byId.size > d.ids.length) {
+   const keep = new Set(d.ids);
+   for (const id of this.byId.keys()) if (!keep.has(id)) this.byId.delete(id);
+  }
   return out;
  }
 }

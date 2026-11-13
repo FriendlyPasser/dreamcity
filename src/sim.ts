@@ -311,12 +311,192 @@ export const WATERSIDE = { reach: 4, value: .1 };
 // freight (#103 step 4): the day's trucks, freight cap and totals (freight.ts); trade: the day's import cost and export income
 // at each network's freight discount.
 export type Analysis = { freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array };
-export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pick<SimState,'money'|'lines'|'lanes'|'tracks'|'day'>> = newState()): Analysis {
- const n = city.size, N = n*n, dist = roadDistance(city), access = roadAccess(city, ROAD_REACH), routes = gateRoutes(city), entry = new Int32Array(N);
- for (let i = 0; i < N; i++) entry[i] = access[i] >= 0 ? routes.dist[access[i]] : -1;
+export type AnalyzeBreakdown = { roads: number; services: number; utility: number; stamps: number; transit: number; shore: number; chains1: number; traffic: number; chains2: number; total: number };
+type CachedService = { budget: number; sig: number[]; raw: Float32Array; label: Int32Array | null; ats: number[]; caps: number[] };
+type CachedStamps = { pollution: Float32Array; noise: Float32Array; lvBase: Float32Array; cheer: Float32Array };
+type AnalysisCache = {
+ size: number;
+ roads: Uint8Array;
+ dist: ReturnType<typeof roadDistance>;
+ access: ReturnType<typeof roadAccess>;
+ routes: ReturnType<typeof gateRoutes>;
+ entry: Int32Array<ArrayBuffer>;
+ comp: ReturnType<typeof roadComponents>;
+ terrain: Uint8Array;
+ shore: Float32Array<ArrayBuffer> | null;
+ services: Partial<Record<ServiceKind, CachedService>>;
+ stampSig: number[];
+ stamps: CachedStamps | null;
+ transitKey: string;
+ transitPlan: TransitPlan | null;
+ coverZones: Uint8Array;
+ coverCells: Int32Array;
+ transitCover: ReturnType<typeof transitCover> | null;
+ freightSig: number[];
+ freightNets: ReturnType<typeof freightNets> | null;
+};
+const ANALYSIS_CACHE = new WeakMap<City, AnalysisCache>();
+const KIND_CODE = new Map<string, number>();
+const kindCode = (k: string) => { let c = KIND_CODE.get(k); if (c === undefined) { c = KIND_CODE.size + 1; KIND_CODE.set(k, c); } return c; };
+const CAPPED_SERVICES: ServiceKind[] = ['police', 'fire', 'school', 'clinic'];
+const SVC_KIND_SET = new Set<ServiceKind>(SERVICE_KINDS.filter(k => k !== 'utility'));
+const SVC_PARENT = new Map<Kind, ServiceKind>();
+for (const k of SVC_KIND_SET) { SVC_PARENT.set(k, k); SVC_PARENT.set(largeOf(k), k); }
+export function clearAnalysisCache(city?: City) { if (city) ANALYSIS_CACHE.delete(city); }
+function sameU8(a: Uint8Array, b: Uint8Array): boolean {
+ if (a.length !== b.length) return false;
+ if ((a.length & 3) === 0 && (a.byteOffset & 3) === 0 && (b.byteOffset & 3) === 0) {
+  const ua = new Uint32Array(a.buffer, a.byteOffset, a.length >>> 2), ub = new Uint32Array(b.buffer, b.byteOffset, b.length >>> 2);
+  for (let i = 0; i < ua.length; i++) if (ua[i] !== ub[i]) return false;
+  return true;
+ }
+ for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+ return true;
+}
+function sameI32(a: Int32Array, b: Int32Array): boolean {
+ if (a.length !== b.length) return false;
+ for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+ return true;
+}
+function sameNums(a: readonly number[], b: readonly number[]): boolean {
+ if (a.length !== b.length) return false;
+ for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+ return true;
+}
+function isStampBuilding(b: Building): boolean {
+ const z = ZONE_OF[b.kind];
+ return z===3||z===7||z===8||z===9||z===2||z===6||z===4 || b.kind==='tree' || isLandmark(b.kind) || b.kind==='decor' || b.kind==='utility' || b.kind==='powerplant' || b.kind==='citypark';
+}
+function transitSignature(city: City, s: Pick<SimState,'budget'> & Partial<Pick<SimState,'lines'|'lanes'|'tracks'>>): string {
+ const lines = (s.lines ?? []).map(l => `${l.id}:${l.mode ?? ''}:${l.name}:${l.color}:${l.vehicles ?? ''}:${l.stops.map(id => { const b = city.buildings.get(id); return b ? `${id}@${b.kind},${b.x},${b.y}` : `${id}@`; }).join(',')}`).join(';');
+ const lanes = (s.lanes ?? []).join(','), tracks = (s.tracks ?? []).join(',');
+ return `${s.budget}|${lines}|${lanes}|${tracks}`;
+}
+function staticCatchment(city: City, kind: ServiceKind, raw: Float32Array, dist: Uint8Array) {
+ const per = SERVICE_LOAD[kind]; if (!per) return null;
+ const big = largeOf(kind), bigPer = LARGE[big].capacity, n = city.size, N = n*n;
+ const label = new Int32Array(N).fill(-1), ats: number[] = [], caps: number[] = [], q: number[] = [];
+ for (let s = 0; s < N; s++) {
+  if (!(raw[s] > 0) || label[s] >= 0) continue;
+  const g = ats.length; ats.push(s); caps.push(0);
+  q.length = 0; q.push(s); label[s] = g;
+  for (let h = 0; h < q.length; h++) for (const j of neighbours(q[h], n)) if (j >= 0 && raw[j] > 0 && label[j] < 0) { label[j] = g; q.push(j); }
+ }
+ for (const b of city.buildings.values()) {
+  if (b.kind===kind || b.kind===big) { const g = b.x>=0&&b.y>=0&&b.x<n&&b.y<n ? label[b.y*n+b.x] : -1; if (g >= 0 && frontsStreet(n, dist, b)) caps[g] += b.kind===big ? bigPer : per; }
+ }
+ return { label, ats, caps };
+}
+export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pick<SimState,'money'|'lines'|'lanes'|'tracks'|'day'>> = newState(), useCache = true): Analysis {
+ return analyzeImpl(city, s, useCache);
+}
+export function analyzeTimed(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pick<SimState,'money'|'lines'|'lanes'|'tracks'|'day'>> = newState(), useCache = true): { analysis: Analysis; timing: AnalyzeBreakdown } {
+ const timing: AnalyzeBreakdown = { roads: 0, services: 0, utility: 0, stamps: 0, transit: 0, shore: 0, chains1: 0, traffic: 0, chains2: 0, total: 0 };
+ const analysis = analyzeImpl(city, s, useCache, timing);
+ return { analysis, timing };
+}
+function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pick<SimState,'money'|'lines'|'lanes'|'tracks'|'day'>>, useCache: boolean, timing?: AnalyzeBreakdown): Analysis {
+ const tStart = timing ? performance.now() : 0;
+ const n = city.size, N = n*n;
+ let cache = useCache ? ANALYSIS_CACHE.get(city) : undefined;
+ const roadsChanged = !cache || cache.size !== n || !sameU8(city.roads, cache.roads);
+ let dist: ReturnType<typeof roadDistance>, access: ReturnType<typeof roadAccess>, routes: ReturnType<typeof gateRoutes>, entry: Int32Array<ArrayBuffer>, comp: ReturnType<typeof roadComponents>;
+ const tRoads0 = timing ? performance.now() : 0;
+ if (useCache && !roadsChanged && cache) {
+  dist = cache.dist.slice(); access = cache.access; routes = cache.routes; entry = cache.entry.slice(); comp = cache.comp;
+ } else {
+  dist = roadDistance(city); access = roadAccess(city, ROAD_REACH); routes = gateRoutes(city); entry = new Int32Array(N);
+  for (let i = 0; i < N; i++) entry[i] = access[i] >= 0 ? routes.dist[access[i]] : -1;
+  comp = roadComponents(city);
+  if (useCache) {
+   const next: AnalysisCache = {
+    size: n, roads: city.roads.slice(), dist: dist.slice(), access, routes, entry: entry.slice(), comp,
+    terrain: new Uint8Array(0), shore: null, services: {},
+    stampSig: [], stamps: null, transitKey: '', transitPlan: null,
+    coverZones: new Uint8Array(0), coverCells: new Int32Array(0), transitCover: null,
+    freightSig: [], freightNets: null,
+   };
+   cache = next;
+   ANALYSIS_CACHE.set(city, next);
+  }
+ }
+ if (timing) timing.roads = performance.now() - tRoads0;
+
+ // Single pass over buildings when caching to match structural signatures without re-scanning per subsystem.
+ const tSvc0 = timing ? performance.now() : 0;
  const load: Partial<Record<ServiceKind, ServiceLoad>> = {};
- const coverage = Object.fromEntries(SERVICE_KINDS.filter(k => k!=='utility').map(k => { const e = effectiveCoverage(city, k, s.budget, dist); if (e.load) load[k] = e.load; return [k, e.cov]; })) as Record<ServiceKind, Float32Array>;
+ let coverage: Record<ServiceKind, Float32Array>;
+ let stampsHit = false, freightHit = false;
+ let stampNums: number[] | null = null, freightNums: number[] | null = null;
+ if (useCache && cache) {
+  const prevStamp = cache.stampSig, prevFreight = cache.freightSig;
+  const svcSigs: Partial<Record<ServiceKind, number[]>> = {};
+  for (const k of SVC_KIND_SET) svcSigs[k] = [];
+  const fNums: number[] = [];
+  let sMatch = !!cache.stamps, sk = 0;
+  if (!sMatch) stampNums = [];
+  for (const b of city.buildings.values()) {
+   const sv = SVC_PARENT.get(b.kind);
+   if (sv) svcSigs[sv]!.push(b.id, kindCode(b.kind), b.x, b.y, b.w, b.d);
+   if (isFreight(b.kind)) fNums.push(b.id, kindCode(b.kind), b.x, b.y, b.w, b.d);
+   if (isStampBuilding(b)) {
+    const kc = kindCode(b.kind);
+    if (sMatch && sk + 8 <= prevStamp.length && prevStamp[sk]===b.id && prevStamp[sk+1]===kc && prevStamp[sk+2]===b.x && prevStamp[sk+3]===b.y && prevStamp[sk+4]===b.w && prevStamp[sk+5]===b.d && prevStamp[sk+6]===b.floors && prevStamp[sk+7]===b.variant) {
+     sk += 8;
+    } else {
+     if (sMatch) { stampNums = prevStamp.slice(0, sk); sMatch = false; }
+     stampNums!.push(b.id, kc, b.x, b.y, b.w, b.d, b.floors, b.variant);
+    }
+   }
+  }
+  if (sMatch && sk === prevStamp.length) stampsHit = !roadsChanged;
+  else if (sMatch) stampNums = prevStamp.slice(0, sk);
+  freightNums = fNums;
+  freightHit = !roadsChanged && !!cache.freightNets && sameNums(prevFreight, fNums);
+
+  const sqrtB = Math.sqrt(s.budget);
+  const res: Partial<Record<ServiceKind, number[]>> = {};
+  for (const k of SVC_KIND_SET) {
+   const sig = svcSigs[k]!, cs = cache.services[k];
+   if (roadsChanged || !cs || cs.budget !== s.budget || !sameNums(cs.sig, sig)) {
+    const raw = serviceCoverage(city, k, Math.round(SERVICES[k].radius*sqrtB), [], true, Math.round(LARGE[largeOf(k)].radius*sqrtB));
+    const st = SERVICE_LOAD[k] ? staticCatchment(city, k, raw, dist) : null;
+    cache.services[k] = { budget: s.budget, sig, raw, label: st?.label ?? null, ats: st?.ats ?? [], caps: st?.caps ?? [] };
+   }
+   if (SERVICE_LOAD[k]) res[k] = new Array(cache.services[k]!.ats.length).fill(0);
+  }
+  for (const b of city.buildings.values()) {
+   if (!housesPeople(ZONE_OF[b.kind])) continue;
+   const idx = b.y*n+b.x, demand = uses(b).r*occ(b);
+   for (const k of CAPPED_SERVICES) {
+    const cs = cache.services[k]!;
+    if (cs.raw[idx] > SERVICE_CATCHMENT) res[k]![cs.label![idx]] += demand;
+   }
+  }
+  const covObj: Partial<Record<ServiceKind, Float32Array>> = {};
+  for (const k of SVC_KIND_SET) {
+   const cs = cache.services[k]!;
+   if (!SERVICE_LOAD[k]) { covObj[k] = cs.raw.slice(); continue; }
+   const rs = res[k]!, groups: CatchmentLoad[] = [], shares = new Float64Array(cs.ats.length);
+   let residents = 0, capacity = 0, share = 1;
+   for (let g = 0; g < cs.ats.length; g++) {
+    const cap = cs.caps[g], sh = shareOf(rs[g], cap), rd = Math.round(rs[g]);
+    shares[g] = sh; residents += rd; capacity += cap; share = Math.min(share, sh);
+    if (rd || cap) groups.push({ at: cs.ats[g], residents: rd, capacity: cap, share: sh });
+   }
+   load[k] = { residents, capacity, share, groups };
+   const cov = cs.raw.slice();
+   if (share < 1) for (let i = 0; i < N; i++) { const g = cs.label![i]; if (g >= 0) cov[i] *= shares[g]; }
+   covObj[k] = cov;
+  }
+  coverage = covObj as Record<ServiceKind, Float32Array>;
+ } else {
+  coverage = Object.fromEntries(SERVICE_KINDS.filter(k => k!=='utility').map(k => { const e = effectiveCoverage(city, k, s.budget, dist); if (e.load) load[k] = e.load; return [k, e.cov]; })) as Record<ServiceKind, Float32Array>;
+ }
+ if (timing) timing.services = performance.now() - tSvc0;
+
  // Utilities: any lot within reach of a street is connected; the share of demand the plants can meet is its supply.
+ const tUtil0 = timing ? performance.now() : 0;
  const utility = utilitySupply(city, s.budget), share = utility.capacity<=0 ? 0 : utility.demand<=utility.capacity ? 1 : utility.capacity/utility.demand;
  coverage.utility = new Float32Array(N); if (share>0) for (let i = 0; i < N; i++) if (dist[i]<=ROAD_REACH) coverage.utility[i] = share;
  // A building counts as street-front if any of its tiles is in reach, so its whole footprint is served.
@@ -325,39 +505,77 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
   for (let y = b.y; y < b.y+b.d && !front; y++) for (let x = b.x; x < b.x+b.w; x++) if (dist[y*n+x]<=ROAD_REACH) { front = true; break; }
   if (front) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) coverage.utility[y*n+x] = share;
  }
- const pollution = new Float32Array(N), noise = new Float32Array(N), lv = new Float32Array(N).fill(.3), happy = new Float32Array(N);
- // Landmarks (#78) lift mood around them directly as well as through land value; all zeros in a city without one.
- const cheer = new Float32Array(N);
- // Road noise by level (#57): 大道 roar, 小路 hum; a 小路 also lifts the value of the lots along it a little.
- for (let i = 0; i < N; i++) if (city.roads[i]) { const r = roadSpec(city.roads[i]); noise[i] += r.noise; for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) { noise[j] += r.side; lv[j] += r.value; } }
- for (const b of city.buildings.values()) {
-  const z = ZONE_OF[b.kind];
-  if (z===3) { stamp(pollution, n, b, 6, .45); stamp(noise, n, b, 4, .3); stamp(lv, n, b, 5, -.08); }
-  else if (z===7) { stamp(noise, n, b, 2, .1); stamp(pollution, n, b, 2, .05); } // tech park: clean, a little traffic hum
-  else if (z===8) { stamp(noise, n, b, 1, .05); stamp(pollution, n, b, FARM_CLEAN.radius, -FARM_CLEAN.amount); } // farmland soaks up pollution
- else if (z===9) { stamp(lv, n, b, FOREST_VALUE.reach, FOREST_VALUE.value); stamp(pollution, n, b, 3, -.08); } // forestry (#103): woods lift the land around them
-  else if (z===2) { stamp(noise, n, b, 2, .15); stamp(lv, n, b, 4, .025*b.floors); }
-  else if (z===6) { stamp(noise, n, b, 2, .1); stamp(lv, n, b, 4, .03); }
-  else if (z===4) stamp(lv, n, b, 2, .03); // garden lots
-  else if (b.kind==='tree') { stamp(lv, n, b, 3, .07); stamp(pollution, n, b, 2, -.08); }
-  else if (isLandmark(b.kind)) { const l = LANDMARKS[b.kind]; stamp(lv, n, b, l.reach, l.value); stamp(cheer, n, b, l.reach, l.cheer); }
-  else if (b.kind==='decor') { const d = decorOf(b); if (d) stamp(lv, n, b, d.reach, d.value); } // #78: no air cleaning
-  else if (b.kind==='utility') stamp(noise, n, b, 3, .2);
-  else if (b.kind==='powerplant') stamp(noise, n, b, 4, .25);
-  else if (b.kind==='citypark') { const l = LARGE.citypark; stamp(lv, n, b, l.reach!, l.value!); }
+ if (timing) timing.utility = performance.now() - tUtil0;
+
+ const tStamps0 = timing ? performance.now() : 0;
+ let pollution: Float32Array, noise: Float32Array, lv: Float32Array, cheer: Float32Array;
+ const happy = new Float32Array(N);
+ if (useCache && cache && stampsHit && cache.stamps) {
+  pollution = cache.stamps.pollution.slice(); noise = cache.stamps.noise.slice(); lv = cache.stamps.lvBase.slice(); cheer = cache.stamps.cheer;
+ } else {
+  pollution = new Float32Array(N); noise = new Float32Array(N); lv = new Float32Array(N).fill(.3); cheer = new Float32Array(N);
+  // Road noise by level (#57): 大道 roar, 小路 hum; a 小路 also lifts the value of the lots along it a little.
+  for (let i = 0; i < N; i++) if (city.roads[i]) { const r = roadSpec(city.roads[i]); noise[i] += r.noise; for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) { noise[j] += r.side; lv[j] += r.value; } }
+  for (const b of city.buildings.values()) {
+   const z = ZONE_OF[b.kind];
+   if (z===3) { stamp(pollution, n, b, 6, .45); stamp(noise, n, b, 4, .3); stamp(lv, n, b, 5, -.08); }
+   else if (z===7) { stamp(noise, n, b, 2, .1); stamp(pollution, n, b, 2, .05); } // tech park: clean, a little traffic hum
+   else if (z===8) { stamp(noise, n, b, 1, .05); stamp(pollution, n, b, FARM_CLEAN.radius, -FARM_CLEAN.amount); } // farmland soaks up pollution
+  else if (z===9) { stamp(lv, n, b, FOREST_VALUE.reach, FOREST_VALUE.value); stamp(pollution, n, b, 3, -.08); } // forestry (#103): woods lift the land around them
+   else if (z===2) { stamp(noise, n, b, 2, .15); stamp(lv, n, b, 4, .025*b.floors); }
+   else if (z===6) { stamp(noise, n, b, 2, .1); stamp(lv, n, b, 4, .03); }
+   else if (z===4) stamp(lv, n, b, 2, .03); // garden lots
+   else if (b.kind==='tree') { stamp(lv, n, b, 3, .07); stamp(pollution, n, b, 2, -.08); }
+   else if (isLandmark(b.kind)) { const l = LANDMARKS[b.kind]; stamp(lv, n, b, l.reach, l.value); stamp(cheer, n, b, l.reach, l.cheer); }
+   else if (b.kind==='decor') { const d = decorOf(b); if (d) stamp(lv, n, b, d.reach, d.value); } // #78: no air cleaning
+   else if (b.kind==='utility') stamp(noise, n, b, 3, .2);
+   else if (b.kind==='powerplant') stamp(noise, n, b, 4, .25);
+   else if (b.kind==='citypark') { const l = LARGE.citypark; stamp(lv, n, b, l.reach!, l.value!); }
+  }
+  for (let i = 0; i < N; i++) { pollution[i] = clamp(pollution[i], 0, 1); noise[i] = clamp(noise[i], 0, 1); }
+  if (useCache && cache && stampNums) {
+   cache.stampSig = stampNums;
+   cache.stamps = { pollution: pollution.slice(), noise: noise.slice(), lvBase: lv.slice(), cheer };
+  }
  }
+ if (timing) timing.stamps = performance.now() - tStamps0;
+
  // Transit is planned on the map alone, so it can lift land value before mood is read: a lot beside a running tram line
  // (#108 step 2) gains a little, once however many lines pass. Without tram lines nothing changes.
- const plan = planTransit(city, s.lines, s.budget, s.lanes, s.tracks);
+ const tTransit0 = timing ? performance.now() : 0;
+ let plan: TransitPlan, cover: Float32Array;
+ const tKey = useCache ? transitSignature(city, s) : '';
+ const planHit = useCache && !!cache && !roadsChanged && !!cache.transitPlan && cache.transitKey === tKey;
+ if (planHit && cache) {
+  plan = cache.transitPlan!;
+ } else {
+  plan = planTransit(city, s.lines, s.budget, s.lanes, s.tracks);
+  if (useCache && cache) { cache.transitKey = tKey; cache.transitPlan = plan; cache.transitCover = null; }
+ }
+ if (useCache && cache && planHit && cache.transitCover && sameU8(city.zones, cache.coverZones) && sameI32(city.cells, cache.coverCells)) {
+  cover = cache.transitCover.slice();
+ } else {
+  cover = transitCover(city, plan, ROAD_REACH);
+  if (useCache && cache) { cache.coverZones = city.zones.slice(); cache.coverCells = city.cells.slice(); cache.transitCover = cover.slice(); }
+ }
+ if (timing) timing.transit = performance.now() - tTransit0;
+
  if (plan.lines.some(l => l.ok && l.kind === 'tram')) {
   const lifted = new Uint8Array(N);
   for (const l of plan.lines) if (l.ok && l.kind === 'tram') for (const i of l.path) for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j] && !lifted[j]) { lifted[j] = 1; lv[j] += TRACK.value; }
  }
  const c = coverage;
  // Waterside lots are worth more (#58); a dry map gets all zeros, so older cities are unchanged.
- const shore = nearWater(city, WATERSIDE.reach);
+ const tShore0 = timing ? performance.now() : 0;
+ let shore: ReturnType<typeof nearWater>;
+ if (useCache && cache && cache.shore && sameU8(city.terrain, cache.terrain)) {
+  shore = cache.shore;
+ } else {
+  shore = nearWater(city, WATERSIDE.reach);
+  if (useCache && cache) { cache.terrain = city.terrain.slice(); cache.shore = shore; }
+ }
+ if (timing) timing.shore = performance.now() - tShore0;
  for (let i = 0; i < N; i++) {
-  pollution[i] = clamp(pollution[i], 0, 1); noise[i] = clamp(noise[i], 0, 1);
   const safety = (c.police[i]+c.fire[i])/2, care = (c.school[i]+c.clinic[i])/2;
   lv[i] = clamp(lv[i]+(dist[i]===1 ? .05 : 0)+shore[i]*WATERSIDE.value+c.park[i]*.2+safety*.12+care*.12-pollution[i]*.45-noise[i]*.12, 0, 1);
   const h = .32+safety*.2+care*.2+c.park[i]*.1+lv[i]*.15-pollution[i]*.45-noise[i]*.15-(s.taxes.r-BASE_TAX)*.025+cheer[i];
@@ -366,10 +584,21 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
  // Long commutes and joblessness sour a home's mood, in proportion to the workers they affect.
  // Chains (#53, #103) balance before the commute: the first balance is on supply alone (no money yet), and its trucks (#103
  // step 4) are on the roads when commuters pick their routes. A dock is a way out for goods (not for newcomers).
- const comp = roadComponents(city), nets = freightNets(city, comp, access);
+ const tChains10 = timing ? performance.now() : 0;
+ let nets: ReturnType<typeof freightNets>;
+ if (useCache && cache && freightHit && cache.freightNets) {
+  nets = cache.freightNets;
+ } else {
+  nets = freightNets(city, comp, access);
+  if (useCache && cache && freightNums) { cache.freightSig = freightNums; cache.freightNets = nets; }
+ }
  const gateOk = (r: number) => routes.dist[r] >= 0 || !!nets.get(comp[r])?.docks, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
  const first = balanceChains(city, comp, access, gateOk, canImport, undefined, nets), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), access, comp, nets);
+ if (timing) timing.chains1 = performance.now() - tChains10;
+
+ const tTraffic0 = timing ? performance.now() : 0;
  const traffic = computeTraffic(city, access, b => uses(b).r*occ(b), undefined, undefined, comp, plan, trucks.flow), anyJobs = [...city.buildings.values()].some(b => offersJobs(ZONE_OF[b.kind]));
+ if (timing) timing.traffic = performance.now() - tTraffic0;
  for (const b of city.buildings.values()) {
   if (!housesPeople(ZONE_OF[b.kind])) continue;
   const pen = homePenalty(traffic.employment.homes.get(b.id), anyJobs);
@@ -378,6 +607,7 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
  // Chains (#53, #103): a home short of food, daily goods or appliances loses mood in proportion; imports need money in the bank. supply (the layer) stays food's.
  // Wages (#103 step 3): balance once on supply alone, see what each home can pay for, and balance again when anyone is short
  // of money, so shops and imports follow what residents buy.
+ const tChains20 = timing ? performance.now() : 0;
  const budgets = homeBudgets(city, traffic.employment, first, taxes);
  const bal = budgets.afford.size ? balanceChains(city, comp, access, gateOk, canImport, budgets.afford, nets) : first;
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
@@ -390,7 +620,8 @@ export function analyze(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial
   for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) { const i = y*n+x; m[i] = v; if (pen) happy[i] = clamp(happy[i]-pen, 0, 1); }
  }
  const { food, daily, appl } = bal;
- const transit: TransitInfo = { plan, riders: traffic.transit.lines, cover: transitCover(city, plan, ROAD_REACH) };
+ const transit: TransitInfo = { plan, riders: traffic.transit.lines, cover };
+ if (timing) { timing.chains2 = performance.now() - tChains20; timing.total = performance.now() - tStart; }
  return { econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness: happy, freight, trade };
 }
 // Up to 20 minutes is fine; beyond that every minute costs a little mood. No reachable job at all costs more.
@@ -522,8 +753,8 @@ function movingVans(city: City, a: Analysis, came: Map<number, number>, gone: Ma
 export type StepResult = { challenge?: string; // id of a challenge stamped this day (#84)
   grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; goals: GoalDef[]; softEvent: string | null; wishes: Wish[]; festival: FestivalNote | null; analysis: Analysis };
 // One simulated day.
-export function step(city: City, s: SimState): StepResult {
- const a = analyze(city, s), n = city.size;
+export function step(city: City, s: SimState, useCache = true): StepResult {
+ const a = analyze(city, s, useCache), n = city.size;
  const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, milestones: [], goals: [], softEvent: null, wishes: [], festival: null, analysis: a };
  // Growth: sample empty, zoned, serviced lots within reach of a road.
  // New buildings only move in while the plants have spare capacity.
