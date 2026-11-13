@@ -134,6 +134,18 @@ test('新手引导：引导卡不挡工具栏和信息栏，打开设施选项�
     for (const o of others) expect(overlaps(g, o), `guide × ${o.s} (${step})`).toBe(false);
     await expectClickable(page, ['[data-tool]', '#guide-skip'], step);
   }
+  await page.click('#guide-skip');
+  await game.tool('select');
+  await game.dc(d => {
+    d.act({ t: 'road', a: { x: 102, y: 102 }, b: { x: 108, y: 102 }, level: 1 });
+    d.act({ t: 'service', kind: 'utility', p: { x: 102, y: 103 } });
+    d.act({ t: 'zone', z: 1, a: { x: 103, y: 100 }, b: { x: 107, y: 101 } });
+  });
+  await expect(page.locator('#guide-go')).toBeVisible({ timeout: 15_000 });
+  const [g, ...others] = await boxOf(page, ['#guide', '.toolbar', '.info-rail', '#hud-money', '.tool-context']);
+  expect(inside(g, vp), 'guide inside the viewport (contextual hint)').toBe(true);
+  for (const o of others) expect(overlaps(g, o), `guide × ${o.s} (contextual hint)`).toBe(false);
+  await expectClickable(page, ['[data-tool]', '#guide-skip', '#guide-go'], 'contextual hint');
 });
 
 test('信箱：打开后完整可见，Esc 关闭 @layout', async ({ page, game }) => {

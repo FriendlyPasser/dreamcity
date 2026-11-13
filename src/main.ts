@@ -41,6 +41,7 @@ import { FESTIVALS, FESTIVAL_DAYS, festivalChip, festivalOn, festivalSummary, li
 import { PanKeys, isModifier, isTypingTarget } from './keys';
 import { Sound } from './audio';
 import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts, canUse, levelFor, unlockLevel, type Milestone } from './progress';
+import { dueHints, type Hint } from './hints';
 import { GOALS, normalizeCityName, DEFAULT_CITY_NAME } from './goals';
 import { SOFT_EVENTS, softById } from './events';
 import './style.css';
@@ -153,8 +154,9 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  city.setBuildings(list,s.nextId);city.roads.set(s.roads);city.zones.set(s.zones);city.open.set(s.open);sim=s.sim;
  if(sim.milestone!==level)refreshUnlocks();
  if(s.analysis)analysis=s.analysis;
+ if(ev.days){const f=s.sim.food;if(f.need>0&&f.sold<f.need*.9)foodLowDays+=ev.days;else foodLowDays=0;}
  if(!photoOn()&&seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}
- mapChanged();refreshBuildingCard();simChanged();syncSoftEvent();rememberMail(!!ev.days&&!ev.wishes.length);paintWishes(city,sim);applyMs=performance.now()-now;
+ mapChanged();refreshBuildingCard();simChanged();syncSoftEvent();updateGuide();rememberMail(!!ev.days&&!ev.wishes.length);paintWishes(city,sim);applyMs=performance.now()-now;
 }
 const ease=(t:number)=>t>=1?1:1-(1-t)**3;
 const lerpT=()=>ease(Math.min(1,(performance.now()-lerp.at)/lerp.ms));
@@ -319,20 +321,38 @@ function hideDemandTip(){ demandTipFor=null; $('#demand-tip').hidden = true; }
 // not per frame or per render.
 function simChanged(){updateAlerts();refreshDemandTips();refreshTrends();refreshExpand();}
 
-// Tutorial card: advance through every step already done, then point at the tool for the next one.
+// Tutorial & contextual hint card (#77): advance tutorial steps when active; otherwise show at most one due hint with "带我去".
+const HINTS_KEY='dreamcity.hints';
+function readSeenHints():Set<string>{try{const raw=localStorage.getItem(HINTS_KEY);const a=raw?JSON.parse(raw):[];return new Set(Array.isArray(a)?a.filter((x):x is string=>typeof x==='string'):[]);}catch{return new Set();}}
+const seenHints=readSeenHints();
+const saveSeenHints=()=>{try{localStorage.setItem(HINTS_KEY,JSON.stringify([...seenHints]));}catch{}};
+let inDemo=true,foodLowDays=0,activeHint:Hint|null=null;
 function updateGuide(){guideStep();placeBuildingCard();}
 function guideStep(){
- const card=$('#guide');document.querySelectorAll('.guide-pulse').forEach(e=>e.classList.remove('guide-pulse'));
- if(sim.tutorial<0||sim.tutorial>=TUTORIAL.length){card.hidden=true;return;}
- const k=counts(city);let at=sim.tutorial;
- while(at<TUTORIAL.length&&TUTORIAL[at].done(k,sim))at++;
- if(at!==sim.tutorial){sound.coin();edit({t:'tutorial',step:at<TUTORIAL.length?at:-1});}
- if(at>=TUTORIAL.length){card.hidden=true;status('引导完成。剩下的，就按你喜欢的样子慢慢建吧。');return;}
- const t=TUTORIAL[sim.tutorial];card.hidden=false;
- $('#guide-step').textContent=`新手引导 ${sim.tutorial+1} / ${TUTORIAL.length}`;$('#guide-title').textContent=t.title;$('#guide-body').textContent=t.body;
- if(t.tool!=='select')document.querySelector(`[data-tool="${t.tool}"]`)?.classList.add('guide-pulse');
- if(t.service)document.querySelector(`[data-service="${t.service}"]`)?.classList.add('guide-pulse');
- if(t.waitForTime&&!speed)document.querySelector(`[data-speed="${lastSpeed}"]`)?.classList.add('guide-pulse');
+ const card=$('#guide'),actions=$('#guide-actions'),skip=$('#guide-skip');
+ document.querySelectorAll('.guide-pulse').forEach(e=>e.classList.remove('guide-pulse'));
+ if(sim.tutorial>=0&&sim.tutorial<TUTORIAL.length){
+  activeHint=null;actions.hidden=true;skip.textContent='跳过';skip.setAttribute('aria-label','跳过引导');
+  const k=counts(city);let at=sim.tutorial;
+  while(at<TUTORIAL.length&&TUTORIAL[at].done(k,sim))at++;
+  if(at!==sim.tutorial){sound.coin();edit({t:'tutorial',step:at<TUTORIAL.length?at:-1});}
+  if(at>=TUTORIAL.length){card.hidden=true;status('引导完成。剩下的，就按你喜欢的样子慢慢建吧。');return;}
+  const t=TUTORIAL[sim.tutorial];card.hidden=false;
+  $('#guide-step').textContent=`新手引导 ${sim.tutorial+1} / ${TUTORIAL.length}`;$('#guide-title').textContent=t.title;$('#guide-body').textContent=t.body;
+  if(t.tool!=='select')document.querySelector(`[data-tool="${t.tool}"]`)?.classList.add('guide-pulse');
+  if(t.service)document.querySelector(`[data-service="${t.service}"]`)?.classList.add('guide-pulse');
+  if(t.waitForTime&&!speed)document.querySelector(`[data-speed="${lastSpeed}"]`)?.classList.add('guide-pulse');
+  return;
+ }
+ const suppressed=inDemo||stress||photoOn()||celeb.active||expandView||!!sim.pendingEvent||document.querySelector('dialog[open]')!==null;
+ const next=suppressed?null:dueHints({city,sim,analysis,seen:seenHints,foodLowDays,demo:inDemo})[0]??null;
+ activeHint=next;
+ if(!next){card.hidden=true;actions.hidden=true;return;}
+ card.hidden=false;actions.hidden=false;skip.textContent='知道了';skip.setAttribute('aria-label','知道了，不再提示这条');
+ $('#guide-step').textContent='城市提示';$('#guide-title').textContent=next.title;$('#guide-body').textContent=next.body;$('#guide-go').textContent=`${next.goLabel} ›`;
+ if(next.target.tool&&next.target.tool!=='select')document.querySelector(`[data-tool="${next.target.tool}"]`)?.classList.add('guide-pulse');
+ if(next.target.service)document.querySelector(`[data-service="${next.target.service}"]`)?.classList.add('guide-pulse');
+ if(next.target.layer&&next.target.layer!=='none')document.querySelector(`.info-btn[data-info="layer:${next.target.layer}"]`)?.classList.add('guide-pulse');
 }
 
 function refreshUnlocks(){refreshExpand();
@@ -886,7 +906,7 @@ function paintExpand(){
 }
 function expandText(){const left=expandLeft(city,sim.milestone),all=city.blocks**2,n=openCount(city);
  return n>=all?'整张地图都已开放。':`已开放 ${n} / ${all} 块 · 扩张名额 ${left} · 下一块 ${yuan(expandPrice(city))}`;}
-function setExpandView(on:boolean){if(on&&tool!=='select')selectTool('select');expandView=on;$('#expand-bar').hidden=!on;refreshExpand();closeDrawers();paintHover();
+function setExpandView(on:boolean){if(on&&tool!=='select')selectTool('select');expandView=on;$('#expand-bar').hidden=!on;refreshExpand();closeDrawers();paintHover();updateGuide();
  if(on)status(openCount(city)>=city.blocks**2?'整张地图都已开放。':'扩张：点击绿色框里的地块买下它。Esc 或「完成」退出。');}
 function refreshExpand(){const t=expandRule(sim)||expandText();$('#expand-note').textContent=`地图扩张：${t}`;if(expandView)$('#expand-text').textContent=`扩张 · ${t}`;}
 async function expandClick(c:Point){const k=blockAt(c);if(k<0)return;
@@ -975,7 +995,7 @@ $('#reset').onclick=home;
 // No separate pause button: clicking the running speed pauses, and that button shows ⏸ until it is clicked again to resume.
 function setSpeed(s:number){speed=s;if(s)lastSpeed=s;link.speed(s);updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
-function replaceCity(next:City,nextSim:SimState){celeb.cancel();growth.clear();landed.clear();albumDue=[];glow=0;$('#banner-skip').hidden=true;if(expandView){expandView=false;$('#expand-bar').hidden=true;}city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();for(const t of streetPaint.texts)t.destroy();streetLayer.removeChildren();streetPaint={key:'',texts:[]};season=seasonOf(sim.day);
+function replaceCity(next:City,nextSim:SimState){celeb.cancel();growth.clear();landed.clear();albumDue=[];glow=0;$('#banner-skip').hidden=true;if(expandView){expandView=false;$('#expand-bar').hidden=true;}foodLowDays=0;activeHint=null;city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();for(const t of streetPaint.texts)t.destroy();streetLayer.removeChildren();streetPaint={key:'',texts:[]};season=seasonOf(sim.day);
  loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();closeMailbox();closeWishes();if(industryDialog().open)industryDialog().close();mailKnown=new Set(sim.letters.map(l=>l.id));syncSoftEvent(true);}
 // The stress-test city is not kept (no id); leaving it opens 我的城市.
 $('#stress').onclick=async()=>{if(stress){stress=false;$('#stress').textContent='载入密集测试城';return openCities();}
@@ -986,17 +1006,17 @@ const DEMO_NAME='银杏街区';
 // Play a city under an id (a new one unless it came from the list) and save it at once, so it shows in 我的城市.
 function playCity(c:City,s:SimState,id:string|null=newId()){replaceCity(c,s);cityId=id;if(id)saves.autoSave();}
 // A saved city; returns a note for the status line when an old save got its free road out of town (#53).
-function playSave(g:SaveGame,id?:string){const {city:c,linked}=loadCity(g,MAP_SIZE);if(!g.sim.mailBorn)primeMailbox(c,g.sim);playCity(c,g.sim,id);return linked?`为了让城外居民能搬进来，已免费修通 ${linked} 格道路到地图边缘。`:'';}
+function playSave(g:SaveGame,id?:string){const {city:c,linked}=loadCity(g,MAP_SIZE);if(!g.sim.mailBorn)primeMailbox(c,g.sim);inDemo=g.sim.cityName===DEMO_NAME;playCity(c,g.sim,id);return linked?`为了让城外居民能搬进来，已免费修通 ${linked} 格道路到地图边缘。`:'';}
 // The terrain preset picked in the new-city dialog; a fresh random seed every time (the seed is saved with the city).
 const pickedPreset=()=>(document.querySelector<HTMLInputElement>('input[name="new-preset"]:checked')?.value??'plain') as Preset;
 // The play mode picked in the new-city dialog (#84): 经营 (the usual city), 自由建造 or 挑战 (challengeui.ts).
 // A free-build city starts as a usual one and takes the same one-way edit a converted city takes (edits.ts), so both are one rule.
 // A challenge is its fixed map (challenges.ts), a fresh sim turned into its start, and no guide.
-function newCity(guided:boolean,name:string){const mode=pickedMode();
+function newCity(guided:boolean,name:string){const mode=pickedMode();inDemo=false;
  if(mode==='challenge'){const id=pickedChallenge(),ch=challengeById(id)!,c=createChallenge(id,MAP_SIZE),s=freshSim(c);startChallenge(s,id);s.tutorial=-1;s.cityName=normalizeCityName(name||ch.name);playCity(c,s);selectTool('road');
   status(`「${s.cityName}」：挑战「${ch.name}」。${ch.goal}月份从今天算起，设置里看进度。`);return;}
  const c=createNew(MAP_SIZE,{preset:pickedPreset(),seed:(Math.random()*2**31)>>>0}),s=freshSim(c),free=mode==='free';s.tutorial=guided?0:-1;s.cityName=normalizeCityName(name);if(free)applyEdit(c,s,{t:'freeBuild'});playCity(c,s);selectTool(guided?'service':'road');if(guided)selectService('utility');status(`「${s.cityName}」：一片新的${PRESET_LABEL[c.land!.preset]}${free?'，自由建造：资金不限，整张地图都开放':''}。先在大道边建一座水电站，再拖出第一条街吧。`);}
-function demoCity(name:string){const c=openDemo(),s=freshSim(c);s.cityName=normalizeCityName(name||DEMO_NAME);playCity(c,s);status(`欢迎来到「${s.cityName}」。铺路、划区，看城市慢慢长大。`);}
+function demoCity(name:string){const c=openDemo(),s=freshSim(c);s.cityName=normalizeCityName(name||DEMO_NAME);inDemo=true;playCity(c,s);status(`欢迎来到「${s.cityName}」。铺路、划区，看城市慢慢长大。`);}
 const confirmDlg=$<HTMLDialogElement>('#confirm-dialog');
 let confirmResolve:((choice:string)=>void)|null=null;
 // A modal with the given choices ([value, label, primary?]); Esc answers 'cancel'. The first choice gets focus.
@@ -1006,8 +1026,10 @@ function askChoice(title:string,body:string,choices:[string,string,boolean?][]){
 confirmDlg.addEventListener('cancel',()=>{confirmResolve?.('cancel');confirmResolve=null;});
 // Leaving a city saves it first (saveBeforeSwitch in saving.ts); nothing is lost, so there is no "are you sure".
 async function switchCity(go:()=>void){closeDrawers();if(!(await saveBeforeSwitch(saves,askChoice)))return false;go();return true;}
-$('#guide-skip').onclick=()=>{edit({t:'tutorial',step:-1});updateGuide();status('已跳过引导。随时可以在顶栏「设置」里重新打开。');};
+$('#guide-skip').onclick=()=>{if(sim.tutorial>=0&&sim.tutorial<TUTORIAL.length){edit({t:'tutorial',step:-1});updateGuide();status('已跳过引导。随时可以在顶栏「设置」里重新打开。');return;}if(activeHint){seenHints.add(activeHint.id);saveSeenHints();updateGuide();}};
+$('#guide-go').onclick=()=>{const h=activeHint;if(!h)return;seenHints.add(h.id);saveSeenHints();const t=h.target;if(t.tool)selectTool(t.tool);if(t.service)selectService(t.service);if(t.layer&&t.layer!=='none'){clearServicePreview();setLayer(t.layer,true);}if(t.expand)setExpandView(true);if(t.spot)locate(t.spot,t.what);else status(`已打开：${t.what}`);updateGuide();};
 $('#guide-again').onclick=()=>{if(sim.tutorial>=0)return;edit({t:'tutorial',step:0});updateGuide();status('新手引导已打开，已完成的步骤会自动跳过。');};
+$('#hints-again').onclick=()=>{seenHints.clear();saveSeenHints();updateGuide();status('已重置城市提示：接下来遇到相关情况会重新提醒。');};
 // Every load (city list, file) is migrated and checked first (savefile.ts); a damaged or too-new save is refused with its
 // reason and the current city stays.
 $('#export').onclick=async()=>{try{const d=await dumpWorker(),g=readSave(toStored(d.game)),name=saveFileName(g);
@@ -1172,7 +1194,8 @@ $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localS
 const dialogOpen=()=>albumDialog().open||dialog.open||welcome.open||confirmDlg.open||eventDlg.open||mailDialog().open||industryDialog().open;
 eventDlg.addEventListener('cancel',()=>{eventDeferred=sim.pendingEvent;status('这件城市小事先放一放：点提醒栏「✧ 城市小事待处理」随时回来处理（处理前不会有新的小事）。');queueMicrotask(updateAlerts);});
 // An event that arrived behind another dialog is announced once that one closes.
-for(const d of [welcome,dialog,confirmDlg,mailDialog(),industryDialog()])d.addEventListener('close',()=>syncSoftEvent());
+for(const d of [welcome,dialog,confirmDlg,mailDialog(),industryDialog()])d.addEventListener('close',()=>{syncSoftEvent();updateGuide();});
+eventDlg.addEventListener('close',()=>updateGuide());
 // The industry panel (#103 step 5): a link jumps to its commodity's supply layer (the freight cap to the traffic layer).
 wireIndustry(l=>{clearServicePreview();setLayer(l as Layer,true);});
 syncSoftEvent(true);
@@ -1276,6 +1299,7 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  screenOf:(x:number,y:number)=>{const p=iso(x+.5,y+.5);return {x:camera.x+p.x*camera.zoom,y:camera.y+p.y*camera.zoom};},
  tile:(x:number,y:number)=>({road:city.road(x,y),level:city.level(x,y),zone:city.zones[y*city.size+x],building:city.cells[y*city.size+x],kind:city.at(x,y)?.kind,variant:city.at(x,y)?.variant,water:city.water(x,y),open:city.isOpen(x,y)}),
  land:()=>({preset:city.land?.preset??null,water:city.terrain.reduce((a,v)=>a+v,0),open:[...city.open],expandView}),
+ hints:()=>({active:activeHint?.id??null,seen:[...seenHints],inDemo,foodLowDays}),
  list:()=>[...city.buildings.values()].map(({id,x,y,w,d,kind})=>({id,x,y,w,d,kind}))})});
 loadWorker();resetChunks();setSpeed(1);refreshUnlocks();home();selectTool('select');setLayer('none');
 // Start: carry old saves over once, then go straight back to the most recent city. A first visit asks for a name. Someone who

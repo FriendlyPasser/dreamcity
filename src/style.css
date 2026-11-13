@@ -238,6 +238,9 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 #guide p{margin:0;font-size:var(--fs-body);line-height:1.65}
 .guide-head{display:flex;justify-content:space-between;align-items:center;font-size:var(--fs-min);letter-spacing:1.5px;color:var(--warm-ink)}
 .guide-head .btn-text{letter-spacing:0;margin:-6px -8px -6px 0}
+.guide-foot{display:flex;justify-content:flex-end;margin-top:4px}
+.guide-foot[hidden]{display:none}
+#guide-go{color:var(--accent);font-weight:500}
 .guide-pulse{position:relative;animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 0 #f6c34300}50%{box-shadow:0 0 0 4px #f6c34366;background:var(--warm-glow)}}
 
