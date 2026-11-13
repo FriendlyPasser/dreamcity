@@ -11,8 +11,10 @@ import { PRESET_LABEL } from './core';
 import { CHALLENGES } from './challenges';
 const PRESET_HINT = { plain: '一整片平地', valley: '一条河穿过，要架桥', bay: '西南面临海' } as const;
 import { TOOLS, TOOL_INFO, SPEED_GLYPH, DENSITIES, INDUSTRIES, GREENS, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS } from './tools';
+import { helpParagraphs } from './hints';
 
 export function mountShell(root: HTMLElement = document.querySelector<HTMLElement>('#app')!) {
+ const help=helpParagraphs();
  root.innerHTML = `
  <main id="scene" aria-label="等距城市画布"></main>
  <header class="topbar"><div class="hud" role="group" aria-label="城市概况"><span id="date" class="date"></span><span id="fest" class="fest" title=""></span><span id="clock" class="clock" title="时间 · 季节 · 天气"></span>
@@ -38,11 +40,11 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <label class="row export-album" title="照片会让文件变大一些（每张几十 KB）"><input type="checkbox" id="export-album"> 导出时带上成长相册</label>
  <input type="file" id="import-file" accept=".json,application/json" hidden>
  <div class="row"><button id="grid" class="btn-text" aria-pressed="false">▦ 网格</button><button id="reset" class="btn-text">◎ 回到中心</button></div>
- <div class="row"><button id="daynight" class="btn-text" aria-pressed="true">☾ 昼夜交替</button><button id="guide-again" class="btn-text">✎ 新手引导</button></div>
+ <div class="row"><button id="daynight" class="btn-text" aria-pressed="true">☾ 昼夜交替</button><button id="guide-again" class="btn-text">✎ 新手引导</button><button id="hints-again" class="btn-text" title="重置已看过的城市提示">💡 重置提示</button></div>
  <label class="slider"><span>音量</span><input type="range" min="0" max="100" step="5" id="volume"><b id="volume-v"></b></label>
  <p class="note soft">换电脑时用「导出」带走城市，再在新电脑「导入」。</p></aside>
  <div id="debug-panel" hidden><div class="eyebrow">调试 · F3 关闭</div><p id="perf">正在测量…</p><button id="stress" class="btn-text">载入密集测试城</button></div>
- <section id="guide" hidden aria-live="polite"><div class="guide-head"><span id="guide-step"></span><button id="guide-skip" class="btn-text" aria-label="跳过引导">跳过</button></div><b id="guide-title"></b><p id="guide-body"></p></section>
+ <section id="guide" hidden aria-live="polite"><div class="guide-head"><span id="guide-step"></span><button id="guide-skip" class="btn-text" aria-label="跳过引导">跳过</button></div><b id="guide-title"></b><p id="guide-body"></p><div class="guide-foot" id="guide-actions" hidden><button id="guide-go" type="button" class="btn-text">带我去 ›</button></div></section>
  <div id="expand-bar" hidden role="status"><span id="expand-text"></span><button type="button" id="expand-done" class="btn-text">完成</button></div>
  <div id="banner" role="status" hidden><small>里程碑</small><b id="banner-name"></b><span id="banner-line"></span><em id="banner-reward"></em><small id="banner-skip" hidden>点一下或按任意键跳过</small></div>
  <div class="notices"><div id="toast" role="status" hidden></div><div id="alerts" class="alerts" hidden aria-live="polite"></div></div>
@@ -63,7 +65,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div id="demand-tip" class="demand-tip" hidden role="tooltip"></div>
  <aside id="building-card" hidden aria-live="polite"><button type="button" id="card-close" class="icon-btn close" aria-label="关闭">✕</button><div id="card-body"></div></aside>
  <dialog id="confirm-dialog"><h2 id="confirm-title">确认</h2><p id="confirm-body"></p><div class="choices" id="confirm-choices"></div></dialog>
- <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>新城市先在大道边建一座「水电站」（公共工具），没有水电的分区不会生长。水电沿道路送到所有临街建筑，每座水电站供给有限，需求超过供给时入住率和满意度下降、新建筑停止生长，需要再建一座。然后用「道路」拖出街道，用住宅、商业、工业刷子框选道路两侧 3 格内的空地。新居民从城外沿道路搬进来：通到地图边缘的道路就是城市出入口，没有连到出入口的住宅不会有人入住。居民要吃饭：农田（农业区）种作物，工坊（工业区）加工，商店卖给居民；连通城外时缺的食品可以进口，多的可以出口。左侧 🍞 显示食物供需，点击看供应图层。住宅区可选低密度（独栋小屋，最多 2 层）、中密度、高密度（高层公寓，最多 10 层）或商住一体（底层商铺、楼上住宅，同时带来居民和商业岗位）。</p><p>派出所、消防站、小学、诊所、公园沿道路网覆盖周边，覆盖越好地价和满意度越高；工业带来污染和噪音。满意度低时居民会搬走，长期空置的建筑会被废弃。左侧栏可直接切换污染、噪音、满意度和各设施覆盖图层，再点一次关闭；⚡ 显示水电需求 / 供给能力。</p><p>小镇（150 人）起可以开公交：「公交」工具先在路边建站，再依次点击两个以上的站连成线路。住在站点附近、上班地点也在同一条线附近的居民，觉得比开车快就会坐公交，路上的车会变少；车坐满了，其余的人照样开车。公交车按预算发车，收车费，也要付车辆与站点维护。</p><p>点击底栏右侧的「资金」可调住宅、商业、工业税率和服务预算：加税增加收入但压低需求和满意度，预算影响覆盖半径和维护费。每月按税收结算。</p><p>居民达到 50、150、400、1000、2000 人时到达新的里程碑，解锁派出所与消防站、小学诊所与公交、4 层以上的公寓，并获得一笔建设奖励。「树木」工具里除了银杏树，还能摆花坛、小广场和喷泉：不必临街，稍微抬高周边地价。街区之后会出现通勤、经营、绿化等非人口目标；设置里可改城市名，用「拍照」挑好时刻和季节，存一张明信片。</p><p>浏览工具拖动画面，点击建筑查看详情；其他工具下按住空格、右键或中键拖动。滚轮缩放。方向键或 WASD 平移。数字 1–9 切换工具，空格或 P 暂停，G 网格，M 静音，Ctrl+Z 撤销，Esc 浏览。地图上的 ⚡ / 🏚️ 标记没有水电或已空置的建筑，顶栏会汇总提醒。提醒栏的信封是信箱：居民偶尔会来一封短信，点开可以读，再点署名会把镜头移到那里，不影响城市的运转。悬停底栏左侧的需求条可看原因。城市会自动保存（每月底、改名、切换城市、离开页面时），下次打开直接回到上次的城市；设置里的「我的城市」可切换或新建。</p><button id="close-help" class="btn primary">开始建造</button></dialog>
+ <dialog id="help-dialog"><h2>欢迎来到梦城</h2><p>${help.lead}</p>${help.items.map(x=>`<p><strong>${x.title}</strong>：${x.body}</p>`).join('')}<p>${help.foot}</p><button id="close-help" class="btn primary">开始建造</button></dialog>
  <dialog id="welcome" aria-labelledby="welcome-title"><button type="button" id="welcome-close" class="icon-btn close" aria-label="关闭" hidden>✕</button><h2 id="welcome-title">欢迎来到梦城</h2><p id="welcome-intro">一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。</p>
  <section id="city-list-box" hidden><div class="eyebrow">我的城市</div><ul class="slots" id="city-list" aria-label="我的城市"></ul><p class="note soft" id="persist-note" hidden></p></section>
  <label class="row city-name-row">新城市名称 <input id="new-name" type="text" maxlength="24" placeholder="给城市起个名字" autocomplete="off"></label>

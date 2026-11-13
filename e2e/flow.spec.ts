@@ -318,3 +318,30 @@ test('公交：路边建两个站，连成线路开通，街上跑起公交车�
   await expect.poll(() => game.dc(d => d.sim.lines.length)).toBe(0);
   await expect.poll(() => game.dc(d => d.buses), { timeout: 30_000 }).toBe(0);
 });
+test('情景提示：跳过引导后孤立街区触发「道路要连着城外」，点「带我去」定位切工具且设置可重置', async ({ page, game }) => {
+  await game.boot({ welcome: true });
+  await page.click('#start-guided');
+  await expect(page.locator('#guide')).toBeVisible();
+  await page.click('#guide-skip');
+  await expect(page.locator('#guide')).toBeHidden();
+  await game.dc(d => {
+    d.act({ t: 'road', a: { x: 102, y: 102 }, b: { x: 108, y: 102 }, level: 1 });
+    d.act({ t: 'service', kind: 'utility', p: { x: 102, y: 103 } });
+    d.act({ t: 'zone', z: 1, a: { x: 103, y: 100 }, b: { x: 107, y: 101 } });
+  });
+  await expect.poll(() => game.dc(d => d.hints().active), { timeout: 15_000 }).toBe('outside');
+  await expect(page.locator('#guide')).toBeVisible();
+  await expect(page.locator('#guide-step')).toHaveText('城市提示');
+  await expect(page.locator('#guide-title')).toHaveText('道路要连着城外');
+  await expect(page.locator('#guide-go')).toBeVisible();
+  await page.click('#guide-go');
+  await expect(page.locator('#guide')).toBeHidden();
+  await expect(page.locator('[data-tool="road"]')).toHaveAttribute('aria-pressed', 'true');
+  const seenAfterGo = await page.evaluate(() => JSON.parse(localStorage.getItem('dreamcity.hints') || '[]'));
+  expect(seenAfterGo).toContain('outside');
+  await page.click('#btn-settings');
+  await page.click('#hints-again');
+  await page.click('#btn-settings');
+  await expect.poll(() => game.dc(d => d.hints().active), { timeout: 15_000 }).toBe('outside');
+  await expect(page.locator('#guide')).toBeVisible();
+});
