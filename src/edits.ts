@@ -107,6 +107,7 @@ function undoEvent(sim: SimState, u: UndoRecord, r: NonNullable<UndoRecord['even
  const k = r.trace ? sim.traces.findIndex(t => t.kind === r.trace!.kind && t.at === r.trace!.at && t.until === r.trace!.until) : -1;
  if (sim.pendingEvent || (r.trace && k < 0) || !softById(r.id)) return fail(`无法撤销${u.label}：之后城里又有了新的小事。`);
  sim.money -= r.money; sim.moodBoost = Math.max(0, sim.moodBoost-r.mood);
+ if (r.money > 0 && sim.bookMore) sim.bookMore.rewards = Math.max(0, sim.bookMore.rewards-r.money);
  if (k >= 0) sim.traces = sim.traces.filter((_, i) => i !== k);
  sim.pendingEvent = r.id; sim.eventAt = r.at; sim.eventDay = r.day;
  return { ok: true, msg: `已撤销${u.label}。这件小事又在等你决定了。` };
@@ -411,7 +412,9 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    forceEvent(city, sim, e.id); return { ok: true };
   }
   case 'event': {
+   const before = sim.money;
    const r = resolveSoftEvent(sim, e.choice, city);
+   if (r.ok && !sim.free && sim.money > before && sim.bookMore) sim.bookMore.rewards += sim.money-before;
    return r.ok ? { ok: true, msg: r.note, sound: 'build' } : fail('没有等待处理的城市小事。');
   }
   case 'queueLetter': {

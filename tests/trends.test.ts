@@ -20,19 +20,21 @@ function town() {
  return { c, s: newState(3) };
 }
 
-test('one history point per month end, matching the month\'s figures, and never more than 12', () => {
+test('one history point per month end, matching the month\'s figures, and never more than 36 (#112)', () => {
  const { c, s } = town();
  days(c, s, 29); assert.equal(s.history.length, 0);
  days(c, s, 1); assert.equal(s.history.length, 1);
  const p = s.history[0];
  assert.equal(p.day, 30); assert.equal(p.pop, s.pop); assert.equal(p.jobs, s.jobs); assert.equal(p.money, s.money);
  assert.equal(p.income, s.lastIncome); assert.equal(p.upkeep, s.lastUpkeep); assert.equal(p.employed, s.employed); assert.equal(p.jobless, s.jobless);
- days(c, s, 30*13);
+ days(c, s, 30*(HISTORY_MONTHS+1));
  assert.equal(s.history.length, HISTORY_MONTHS);
- assert.equal(s.history[HISTORY_MONTHS-1].day, 30*14); assert.equal(s.history[0].day, 30*3, 'oldest months drop off');
+ assert.equal(s.history[HISTORY_MONTHS-1].day, 30*(HISTORY_MONTHS+2)); assert.equal(s.history[0].day, 30*3, 'oldest months drop off');
  const rows = trendRows(s.history), pop = rows.find(r => r.key === 'pop')!;
  assert.deepEqual(pop.lines[0].values, s.history.map(h => h.pop));
- assert.equal(pop.latest, s.history[11].pop.toLocaleString('zh-CN'));
+ assert.equal(pop.latest, s.history[HISTORY_MONTHS-1].pop.toLocaleString('zh-CN'));
+ const y1 = formatTrends(s, 12), y3 = formatTrends(s, 36);
+ assert.match(y1, /共 12 个月/); assert.match(y3, new RegExp(`共 ${HISTORY_MONTHS} 个月`));
 });
 
 test('raising the residential tax shows up in the income trend the next month', () => {
@@ -119,13 +121,14 @@ test('an old (version 2) save loads with no invented history, and recorded histo
  assert.equal(newState().historyFrom, 0); assert.equal(historyNote(newState()), '第一个月结束后开始记录');
 });
 
-test('a save\'s history is checked: bad points are rejected, an over-long list is trimmed to 12', () => {
+test('a save\'s history is checked: bad points are rejected, an over-long list is trimmed to HISTORY_MONTHS', () => {
  const c = createDemo(), s = newState(7); days(c, s, 30*3);
  const raw = toStored({ city: c.serialize(), sim: s, savedAt: 1 });
  const bad = structuredClone(raw); (bad.sim.history[0] as { pop: unknown }).pop = 'many';
  assert.throws(() => readSave(bad), (e: unknown) => e instanceof SaveContentError && e.kind === 'corrupt' && /history\.pop/.test(e.detail));
- const long = structuredClone(raw); long.sim.history = Array.from({ length: 20 }, (_, i) => ({ ...s.history[0], day: 30*(i+1) }));
- const got = readSave(long).sim.history; assert.equal(got.length, 12); assert.equal(got[11].day, 600);
+ const total = HISTORY_MONTHS + 8;
+ const long = structuredClone(raw); long.sim.history = Array.from({ length: total }, (_, i) => ({ ...s.history[0], day: 30*(i+1) }));
+ const got = readSave(long).sim.history; assert.equal(got.length, HISTORY_MONTHS); assert.equal(got[HISTORY_MONTHS-1].day, 30*total);
 });
 
 test('spark lines span the box, and locating steps through spots and centres them at any zoom', () => {

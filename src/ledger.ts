@@ -1,0 +1,372 @@
+// Understandable ledger breakdown, month-to-date tracking, 3-month cash forecast and largest-change summary (#112 step 1).
+// Pure module (no DOM): all displayed figures reconcile identically to SimState.ledger / MonthPoint and census(city).
+import { SERVICE_KINDS, type City, type ServiceKind } from './core';
+import { LARGE, largeOf } from './large';
+import { FREIGHT_SITES, isFreight } from './freight';
+import { ROAD_LEVELS, ROAD_ORDER, isLevel, roadSpec, type RoadLevel } from './roads';
+import { monthOf } from './seasons';
+import {
+ apportion,
+ census,
+ serviceBudget,
+ SERVICES,
+ SVC_NAME,
+ transitUpkeep,
+ type Analysis,
+ type MonthBreakdown,
+ type SimState,
+} from './sim';
+import { MODES, planTransit, TRACK, TRANSIT } from './transit';
+
+export type LedgerItem = { label: string; meta: string; amount: number };
+export type LedgerRow = {
+ id: string;
+ kind: 'income' | 'expense';
+ label: string;
+ amount: number;
+ spark: number[];
+ items: LedgerItem[];
+};
+export type MonthToDate = {
+ elapsedDays: number;
+ totalDays: number;
+ incomeSoFar: number;
+ upkeepSoFar: number;
+ netSoFar: number;
+ projectedIncome: number;
+ projectedUpkeep: number;
+ projectedNet: number;
+ projectedEndMoney: number | null;
+};
+export type CashForecast = {
+ basedOnMonths: number;
+ avgNet: number | null;
+ projectedMoney6m: number | null;
+ alreadyOut: boolean;
+ depletionMonths: number | null;
+ depletionMonthLabel: string;
+ free: boolean;
+};
+export type LedgerReport = {
+ settled: boolean;
+ monthLabel: string;
+ recurringIncome: number;
+ rewardsIncome: number;
+ totalIncome: number;
+ totalExpense: number;
+ net: number;
+ incomeRows: LedgerRow[];
+ expenseRows: LedgerRow[];
+ mtd: MonthToDate;
+ forecast: CashForecast;
+ changeNote: string;
+};
+
+type CityCounts = {
+ roads: Record<RoadLevel, number>;
+ roadRaw: [number, number, number];
+ smallSvc: Record<ServiceKind, number>;
+ largeSvc: Record<ServiceKind, number>;
+ depots: number;
+ docks: number;
+};
+
+function countCityItems(city: City): CityCounts {
+ const roads: Record<RoadLevel, number> = { 1: 0, 2: 0, 3: 0 };
+ const roadRaw: [number, number, number] = [0, 0, 0];
+ for (const r of city.roads) {
+  if (!r) continue;
+  const lvl: RoadLevel = isLevel(r) ? r : 1;
+  roads[lvl]++;
+  roadRaw[lvl - 1] += roadSpec(lvl).upkeep;
+ }
+ const smallSvc: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
+ const largeSvc: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
+ let depots = 0, docks = 0;
+ for (const b of city.buildings.values()) {
+  if (b.kind in smallSvc) smallSvc[b.kind as ServiceKind]++;
+  else if (isFreight(b.kind)) { if (b.kind === 'depot') depots++; else docks++; }
+  else {
+   for (const k of SERVICE_KINDS) if (b.kind === largeOf(k)) { largeSvc[k]++; break; }
+  }
+ }
+ return { roads, roadRaw, smallSvc, largeSvc, depots, docks };
+}
+
+function emptyBreakdown(): MonthBreakdown {
+ return {
+  taxR: 0, taxC: 0, taxI: 0, fares: 0, rewards: 0,
+  roads: 0, roadByLevel: [0, 0, 0],
+  svc: { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 },
+  freight: 0, trees: 0, transit: 0,
+ };
+}
+
+/** Synthesize a settled MonthBreakdown reconciled strictly to `s.ledger` when `history.at(-1)?.detail` is absent (pre-v28 save). */
+function fallbackBreakdown(city: City, s: SimState, analysis: Analysis | null | undefined, c: ReturnType<typeof census>, counts: CityCounts): MonthBreakdown {
+ const L = s.ledger;
+ const taxR = Math.min(L.tax, L.taxR);
+ const cWeight = analysis?.econ?.stats?.taxC ?? c.cJobs * s.taxes.c;
+ const iWeight = analysis?.econ?.stats?.taxI ?? c.iJobs * s.taxes.i;
+ const [taxC, taxI] = apportion(L.tax - taxR, [cWeight, iWeight]);
+ const roadByLevel = apportion(L.roads, counts.roadRaw) as [number, number, number];
+ const sameBudget = SERVICE_KINDS.every(k => serviceBudget(s, k) === s.budget);
+ const svcWeights = [...SERVICE_KINDS.map(k => c.upkeepByService[k] * (sameBudget ? s.budget : serviceBudget(s, k))), c.freightUpkeep * s.budget];
+ const svcAlloc = apportion(L.services, svcWeights);
+ const svc = Object.fromEntries(SERVICE_KINDS.map((k, idx) => [k, svcAlloc[idx]])) as Record<ServiceKind, number>;
+ return {
+  taxR, taxC, taxI, fares: L.fares, rewards: 0,
+  roads: L.roads, roadByLevel, svc, freight: svcAlloc[SERVICE_KINDS.length],
+  trees: L.trees, transit: L.transit,
+ };
+}
+
+/** 3-month average cash forecast: expected balance in 6 months and depletion countdown when negative net drains cash. */
+export function cashForecast(s: Pick<SimState, 'history' | 'money' | 'day' | 'free'>): CashForecast {
+ const recent = s.history.slice(-3);
+ if (!recent.length) {
+  return { basedOnMonths: 0, avgNet: null, projectedMoney6m: null, alreadyOut: false, depletionMonths: null, depletionMonthLabel: '', free: !!s.free };
+ }
+ const avgNet = recent.reduce((a, p) => a + (p.income - p.upkeep), 0) / recent.length;
+ if (s.free) {
+  return { basedOnMonths: recent.length, avgNet, projectedMoney6m: null, alreadyOut: false, depletionMonths: null, depletionMonthLabel: '', free: true };
+ }
+ const projectedMoney6m = Math.round(s.money + avgNet * 6);
+ const alreadyOut = s.money <= 0;
+ let depletionMonths: number | null = null;
+ let depletionMonthLabel = '';
+ if (!alreadyOut && avgNet < -1e-6) {
+  const m = Math.ceil(s.money / (-avgNet));
+  if (m >= 1 && m <= 6) {
+   depletionMonths = m;
+   const baseMonthDay = s.day - (s.day % 30);
+   depletionMonthLabel = `${monthOf(baseMonthDay + m * 30 - 1) + 1} 月`;
+  }
+ }
+ return { basedOnMonths: recent.length, avgNet, projectedMoney6m, alreadyOut, depletionMonths, depletionMonthLabel, free: false };
+}
+
+const fmt = (v: number) => Math.round(v).toLocaleString('zh-CN');
+const yuan = (v: number) => `¥${fmt(v)}`;
+
+function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: number; c: number; i: number; fares: number; roads: number; svc: Record<ServiceKind, number>; freight: number; transit: number; trees: number }, projRewards: number): string {
+ const h = s.history;
+ const compare = (labelPrev: string, labelCur: string, a: MonthBreakdown, b: MonthBreakdown): string => {
+  const pairs: { name: string; prev: number; cur: number }[] = [
+   { name: '住宅税', prev: a.taxR, cur: b.taxR },
+   { name: '商业税', prev: a.taxC, cur: b.taxC },
+   { name: '工业税', prev: a.taxI, cur: b.taxI },
+   { name: '公交车费', prev: a.fares, cur: b.fares },
+   { name: '奖励', prev: a.rewards, cur: b.rewards },
+   { name: '道路维护', prev: a.roads, cur: b.roads },
+   ...SERVICE_KINDS.map(k => ({ name: `${SVC_NAME[k]}支出`, prev: a.svc[k], cur: b.svc[k] })),
+   { name: '货运支出', prev: a.freight, cur: b.freight },
+   { name: '公交运营', prev: a.transit, cur: b.transit },
+   { name: '绿化养护', prev: a.trees, cur: b.trees },
+  ];
+  let best: { name: string; prev: number; cur: number; abs: number; diff: number } | null = null;
+  for (const p of pairs) {
+   const diff = p.cur - p.prev, abs = Math.abs(diff);
+   if (abs > 0 && (!best || abs > best.abs)) best = { ...p, abs, diff };
+  }
+  if (!best) return `${labelCur}与${labelPrev}相比，各项收支基本持平。`;
+  const verb = best.diff > 0 ? '增长' : '减少';
+  const sign = best.diff > 0 ? `+${yuan(best.diff)}` : `−${yuan(-best.diff)}`;
+  return `${labelCur}与${labelPrev}相比，变化最大的是「${best.name}」：${sign}（由 ${yuan(best.prev)} ${verb}至 ${yuan(best.cur)}）。`;
+ };
+ if (h.length >= 2) {
+  const cur = h[h.length - 1], prev = h[h.length - 2];
+  if (cur.detail && prev.detail) return compare(`${monthOf(prev.day - 1) + 1} 月`, `${monthOf(cur.day - 1) + 1} 月`, prev.detail, cur.detail);
+  const dInc = cur.income - prev.income, dUp = cur.upkeep - prev.upkeep;
+  if (Math.abs(dInc) === 0 && Math.abs(dUp) === 0) return '近两个月总收支基本持平。';
+  return Math.abs(dInc) >= Math.abs(dUp)
+   ? `上月与前月相比，变化最大的是「月总收入」：${dInc >= 0 ? '+' : '−'}${yuan(Math.abs(dInc))}。`
+   : `上月与前月相比，变化最大的是「月总支出」：${dUp >= 0 ? '+' : '−'}${yuan(Math.abs(dUp))}。`;
+ }
+ if (h.length === 1 && s.book.days > 0 && h[0].detail) {
+  const projectedDetail: MonthBreakdown = {
+   taxR: projTax.r, taxC: projTax.c, taxI: projTax.i, fares: projTax.fares, rewards: projRewards,
+   roads: projTax.roads, roadByLevel: [0, 0, 0], svc: projTax.svc, freight: projTax.freight,
+   trees: projTax.trees, transit: projTax.transit,
+  };
+  return compare(`${monthOf(h[0].day - 1) + 1} 月`, '本月预计', h[0].detail, projectedDetail);
+ }
+ void curDetail;
+ return '满两个月后即可对照变化最大的一类收支。';
+}
+
+/** Build the complete categorized ledger report, month-to-date snapshot, 6-month forecast and change summary. */
+export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null): LedgerReport {
+ const c = census(city);
+ const counts = countCityItems(city);
+ const settled = s.day >= 30;
+ const lastPt = s.history.at(-1);
+ const monthLabel = settled ? `${monthOf((lastPt?.day ?? s.day) - 1) + 1} 月` : '首月进行中';
+ const detail: MonthBreakdown = !settled
+  ? emptyBreakdown()
+  : lastPt?.detail && lastPt.income === s.lastIncome && lastPt.upkeep === s.lastUpkeep
+   ? lastPt.detail
+   : fallbackBreakdown(city, s, analysis, c, counts);
+
+ const hist12 = s.history.slice(-12);
+ const spark = (get: (d: MonthBreakdown) => number) =>
+  hist12.map((p, idx) => p.detail ? get(p.detail) : (idx === hist12.length - 1 && settled ? get(detail) : 0));
+
+ const incomeRows: LedgerRow[] = [
+  {
+   id: 'taxR', kind: 'income', label: '住宅税', amount: detail.taxR, spark: spark(d => d.taxR),
+   items: [
+    { label: '居民收入按率征收', meta: `${fmt(s.pop)} 人 · 税率 ${s.taxes.r}%`, amount: detail.taxR },
+    ...(settled && s.ledger.wages > 0 ? [{ label: '居民工资总额（参考）', meta: '上月实际发放', amount: s.ledger.wages }] : []),
+   ],
+  },
+  {
+   id: 'taxC', kind: 'income', label: '商业税', amount: detail.taxC, spark: spark(d => d.taxC),
+   items: [{ label: '商店与商住混合商铺', meta: `${fmt(c.cJobs)} 岗 · 税率 ${s.taxes.c}%`, amount: detail.taxC }],
+  },
+  {
+   id: 'taxI', kind: 'income', label: '工业税', amount: detail.taxI, spark: spark(d => d.taxI),
+   items: [{ label: '工坊 / 科技园 / 农田 / 林场', meta: `${fmt(c.iJobs)} 岗 · 税率 ${s.taxes.i}%`, amount: detail.taxI }],
+  },
+  {
+   id: 'fares', kind: 'income', label: '公交车费', amount: detail.fares, spark: spark(d => d.fares),
+   items: [{ label: '乘客车票收入', meta: `单次 ¥${TRANSIT.fare} · 共 ${fmt(s.riders)} 客流`, amount: detail.fares }],
+  },
+  {
+   id: 'rewards', kind: 'income', label: '奖励', amount: detail.rewards, spark: spark(d => d.rewards),
+   items: [{ label: '里程碑 / 目标 / 心愿 / 节日与小事', meta: detail.rewards > 0 ? '一次性奖励（不计入预测基数）' : '上月无额外奖励', amount: detail.rewards }],
+  },
+ ];
+
+ const sameBudget = SERVICE_KINDS.every(k => serviceBudget(s, k) === s.budget);
+ const svcRows: LedgerRow[] = SERVICE_KINDS.map(kind => {
+  const bgt = sameBudget ? s.budget : serviceBudget(s, kind);
+  const bgtPct = Math.round(bgt * 100);
+  const sm = counts.smallSvc[kind], lg = counts.largeSvc[kind];
+  const lgKind = largeOf(kind);
+  const smRaw = sm * SERVICES[kind].upkeep * bgt, lgRaw = lg * LARGE[lgKind].upkeep * bgt;
+  const [smAmt, lgAmt] = apportion(detail.svc[kind], [smRaw, lgRaw]);
+  const items: LedgerItem[] = [];
+  if (sm > 0 || lg === 0) items.push({ label: SERVICES[kind].label, meta: `${sm} 座 × ¥${SERVICES[kind].upkeep}/月 · 预算 ${bgtPct}%`, amount: smAmt });
+  if (lg > 0) items.push({ label: LARGE[lgKind].label, meta: `${lg} 座 × ¥${LARGE[lgKind].upkeep}/月 · 预算 ${bgtPct}%`, amount: lgAmt });
+  return { id: kind, kind: 'expense', label: SVC_NAME[kind], amount: detail.svc[kind], spark: spark(d => d.svc[kind]), items };
+ });
+
+ const plan = analysis?.transit.plan ?? planTransit(city, s.lines, s.budget, s.lanes, s.tracks);
+ const [busStopAmt, tramStopAmt, trackAmt, busVehAmt] = apportion(detail.transit, [
+  c.stops * TRANSIT.stopUpkeep,
+  c.tramStops * MODES.tram.stopUpkeep,
+  plan.tracks.length * TRACK.upkeep,
+  plan.lines.reduce((a, l) => a + (l.ok ? l.buses * l.mode.vehicleUpkeep : 0), 0),
+ ]);
+ const activeLines = plan.lines.filter(l => l.ok);
+ const totalVehicles = activeLines.reduce((a, l) => a + l.buses, 0);
+
+ const expenseRows: LedgerRow[] = [
+  {
+   id: 'roads', kind: 'expense', label: '道路', amount: detail.roads, spark: spark(d => d.roads),
+   items: ROAD_ORDER.map(lvl => ({
+    label: ROAD_LEVELS[lvl].name,
+    meta: `${counts.roads[lvl]} 格 × ¥${ROAD_LEVELS[lvl].upkeep}/月`,
+    amount: detail.roadByLevel[lvl - 1],
+   })),
+  },
+  ...svcRows,
+ ];
+
+ if (detail.freight > 0 || spark(d => d.freight).some(v => v > 0)) {
+  const [depAmt, dockAmt] = apportion(detail.freight, [
+   counts.depots * FREIGHT_SITES.depot.upkeep,
+   counts.docks * FREIGHT_SITES.dock.upkeep,
+  ]);
+  expenseRows.push({
+   id: 'freight', kind: 'expense', label: '货运', amount: detail.freight, spark: spark(d => d.freight),
+   items: [
+    ...(counts.depots ? [{ label: FREIGHT_SITES.depot.label, meta: `${counts.depots} 座 × ¥${FREIGHT_SITES.depot.upkeep}/月`, amount: depAmt }] : []),
+    ...(counts.docks ? [{ label: FREIGHT_SITES.dock.label, meta: `${counts.docks} 座 × ¥${FREIGHT_SITES.dock.upkeep}/月`, amount: dockAmt }] : []),
+   ],
+  });
+ }
+
+ expenseRows.push(
+  {
+   id: 'transit', kind: 'expense', label: '公交', amount: detail.transit, spark: spark(d => d.transit),
+   items: [
+    { label: '公交站台', meta: `${c.stops} 座`, amount: busStopAmt },
+    ...(c.tramStops || plan.tracks.length ? [
+     { label: '电车站与轨道', meta: `${c.tramStops} 站 · ${plan.tracks.length} 格轨`, amount: tramStopAmt + trackAmt },
+    ] : []),
+    { label: '运营车辆', meta: `${activeLines.length} 条可用线 · ${totalVehicles} 辆`, amount: busVehAmt },
+   ],
+  },
+  {
+   id: 'trees', kind: 'expense', label: '树木', amount: detail.trees, spark: spark(d => d.trees),
+   items: [{ label: '行道与绿地树木', meta: `${fmt(c.trees)} 棵 × ¥0.2/月`, amount: detail.trees }],
+  },
+ );
+
+ const totalIncome = incomeRows.reduce((a, r) => a + r.amount, 0);
+ const recurringIncome = totalIncome - detail.rewards;
+ const totalExpense = expenseRows.reduce((a, r) => a + r.amount, 0);
+
+ // Month-to-date progress & projected month-end
+ const elapsedDays = s.day % 30;
+ const rate = elapsedDays / 30;
+ const scale = s.book.days ? 30 / s.book.days : 0;
+ const bm = s.bookMore ?? { c: 0, i: 0, rewards: 0 };
+ const projTaxR = s.book.days ? Math.round(s.book.r * scale) : Math.round((analysis?.econ?.stats?.taxR ?? 0) * 30);
+ const projTaxTotal = s.book.days ? Math.round((s.book.r + s.book.b) * scale) : Math.round(((analysis?.econ?.stats?.taxR ?? 0) + (analysis?.econ?.stats?.taxB ?? 0)) * 30);
+ const [projTaxC, projTaxI] = apportion(Math.max(0, projTaxTotal - projTaxR), [bm.c || (analysis?.econ?.stats?.taxC ?? 0), bm.i || (analysis?.econ?.stats?.taxI ?? 0)]);
+ const projFares = Math.round((analysis?.traffic.transit.riders ?? s.riders) * TRANSIT.fare);
+ const rewardsSoFar = Math.round(bm.rewards);
+ const curServices = sameBudget ? c.serviceUpkeep * s.budget : c.freightUpkeep * s.budget + SERVICE_KINDS.reduce((sum, k) => sum + c.upkeepByService[k] * serviceBudget(s, k), 0);
+ const curTransit = transitUpkeep(c.stops, plan, s.budget, c.tramStops);
+ const projRoads = Math.round(c.roadUpkeep);
+ const projSvcTotal = Math.round(curServices);
+ const projTrees = Math.round(c.trees * 0.2);
+ const projTransit = Math.round(curTransit);
+ const projSvcAlloc = apportion(projSvcTotal, [...SERVICE_KINDS.map(k => c.upkeepByService[k] * (sameBudget ? s.budget : serviceBudget(s, k))), c.freightUpkeep * s.budget]);
+ const projSvcMap = Object.fromEntries(SERVICE_KINDS.map((k, idx) => [k, projSvcAlloc[idx]])) as Record<ServiceKind, number>;
+
+ const projectedIncome = projTaxTotal + projFares;
+ const projectedUpkeep = projRoads + projSvcTotal + projTrees + projTransit;
+ const projectedNet = projectedIncome - projectedUpkeep;
+ const taxSoFar = Math.round(s.book.r + s.book.b);
+ const incomeSoFar = Math.round(taxSoFar + projFares * rate + rewardsSoFar);
+ const upkeepSoFar = Math.round(projectedUpkeep * rate);
+
+ const mtd: MonthToDate = {
+  elapsedDays,
+  totalDays: 30,
+  incomeSoFar,
+  upkeepSoFar,
+  netSoFar: incomeSoFar - upkeepSoFar,
+  projectedIncome,
+  projectedUpkeep,
+  projectedNet,
+  projectedEndMoney: s.free ? null : Math.round(s.money + projectedNet),
+ };
+
+ const forecast = cashForecast(s);
+ const changeNote = buildChangeNote(
+  s,
+  detail,
+  { r: projTaxR, c: projTaxC, i: projTaxI, fares: projFares, roads: projRoads, svc: projSvcMap, freight: projSvcAlloc[SERVICE_KINDS.length], transit: projTransit, trees: projTrees },
+  rewardsSoFar,
+ );
+
+ return {
+  settled,
+  monthLabel,
+  recurringIncome,
+  rewardsIncome: detail.rewards,
+  totalIncome,
+  totalExpense,
+  net: totalIncome - totalExpense,
+  incomeRows,
+  expenseRows,
+  mtd,
+  forecast,
+  changeNote,
+ };
+}

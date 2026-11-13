@@ -56,10 +56,12 @@
 //     appliances count in full from the load day.
 // 26  Per-service budgets (#109): sim.budgets splits sim.budget across the 6 public services; older saves copy sim.budget.
 // 27  Population flow & need breakdown (#111): sim.popFlow records monthly movedIn/movedOut and move-out reasons.
+// 28  Detailed ledger & 36-month history (#112 step 1): HISTORY_MONTHS extended to 36, sim.bookMore tracks C/I tax and
+//     rewards for display, and MonthPoint.detail holds each settled month's reconciled breakdown (optional for older history).
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
-import { City, BLOCK, LEGACY_SIZE, SERVICE_KINDS, specs, type Building, type CityData, type Kind } from './core';
-import { upgradeState, newBudgets, HISTORY_MONTHS, WISH_SALT, EVENT_SALT, type SimState, type MonthPoint } from './sim';
+import { City, BLOCK, LEGACY_SIZE, SERVICE_KINDS, specs, type Building, type CityData, type Kind, type ServiceKind } from './core';
+import { upgradeState, newBudgets, HISTORY_MONTHS, WISH_SALT, EVENT_SALT, type SimState, type MonthPoint, type MonthBreakdown } from './sim';
 import { NEED_KINDS, noPopFlow } from './people';
 import { MAX_TRACES, TRACE_KINDS, SOFT_EVENTS } from './events';
 import { FESTIVALS } from './festivals';
@@ -75,7 +77,7 @@ import { checkAlbum, type AlbumPhoto } from './album';
 import { FLOW_KEYS, noChain } from './goods';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 27;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 28;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -184,6 +186,10 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   if (!isObj(raw.sim)) return { ...raw, version: 27 };
   return { ...raw, version: 27, sim: { ...raw.sim, popFlow: noPopFlow() } };
  },
+ 27: raw => {
+  if (!isObj(raw.sim)) return { ...raw, version: 28 };
+  return { ...raw, version: 28, sim: { bookMore: { c: 0, i: 0, rewards: 0 }, ...raw.sim } };
+ },
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -262,6 +268,21 @@ function checkCity(raw: unknown): CityData {
  return out;
 }
 const MONTH_KEYS: (keyof MonthPoint)[] = ['day', 'pop', 'jobs', 'employed', 'jobless', 'stranded', 'income', 'upkeep', 'money', 'happiness', 'commute', 'food', 'fed', 'imports', 'exports'];
+const DETAIL_NUMS = ['taxR', 'taxC', 'taxI', 'fares', 'rewards', 'roads', 'freight', 'trees', 'transit'] as const;
+function checkMonthDetail(raw: unknown): MonthBreakdown {
+ if (!isObj(raw)) return corrupt('模拟状态 history.detail 无效');
+ for (const k of DETAIL_NUMS) if (!fin(raw[k]) || (raw[k] as number) < 0) corrupt(`模拟状态 history.detail.${k} 无效`);
+ const rl = raw.roadByLevel;
+ if (!Array.isArray(rl) || rl.length !== 3 || !rl.every(v => fin(v) && (v as number) >= 0)) return corrupt('模拟状态 history.detail.roadByLevel 无效');
+ if (!isObj(raw.svc)) return corrupt('模拟状态 history.detail.svc 无效');
+ for (const k of SERVICE_KINDS) if (!fin(raw.svc[k]) || (raw.svc[k] as number) < 0) corrupt(`模拟状态 history.detail.svc.${k} 无效`);
+ return {
+  taxR: raw.taxR as number, taxC: raw.taxC as number, taxI: raw.taxI as number, fares: raw.fares as number, rewards: raw.rewards as number,
+  roads: raw.roads as number, roadByLevel: [rl[0] as number, rl[1] as number, rl[2] as number],
+  svc: Object.fromEntries(SERVICE_KINDS.map(k => [k, (raw.svc as Raw)[k] as number])) as Record<ServiceKind, number>,
+  freight: raw.freight as number, trees: raw.trees as number, transit: raw.transit as number,
+ };
+}
 function checkSim(raw: unknown): SimState {
  if (!isObj(raw)) return corrupt('模拟状态缺失');
  for (const k of ['taxes', 'ledger', 'demand', 'food', 'daily', 'appl', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
@@ -290,6 +311,8 @@ function checkSim(raw: unknown): SimState {
  if (raw.book !== undefined && !isObj(raw.book)) bad('book');
  for (const k of ['r', 'b', 'w'] as const) if (!fin(s.book[k]) || s.book[k] < 0) bad(`book.${k}`);
  if (!int(s.book.days, 0, 1e9)) bad('book.days');
+ if (raw.bookMore !== undefined && !isObj(raw.bookMore)) bad('bookMore');
+ for (const k of ['c', 'i', 'rewards'] as const) if (!fin(s.bookMore[k]) || s.bookMore[k] < 0) bad(`bookMore.${k}`);
  for (const k of ['farm', 'mill', 'forest', 'lab'] as const) if (!fin(s.demand[k])) bad(`demand.${k}`);
  for (const c of ['food', 'daily', 'appl'] as const) {
   for (const k of FLOW_KEYS) if (!fin(s[c][k]) || s[c][k] < 0) bad(`${c}.${k}`);
@@ -304,7 +327,9 @@ function checkSim(raw: unknown): SimState {
  s.history = s.history.slice(-HISTORY_MONTHS).map((p: unknown) => {
   if (!isObj(p)) return bad('history');
   for (const k of MONTH_KEYS) if (!fin(p[k])) bad(`history.${k}`);
-  return Object.fromEntries(MONTH_KEYS.map(k => [k, p[k]])) as MonthPoint;
+  const out = Object.fromEntries(MONTH_KEYS.map(k => [k, p[k]])) as MonthPoint;
+  if (p.detail !== undefined) out.detail = checkMonthDetail(p.detail);
+  return out;
  });
  if (typeof s.cityName !== 'string' || s.cityName.length > 24) bad('cityName');
  if (!Array.isArray(s.goalsDone) || !s.goalsDone.every(id => typeof id === 'string')) bad('goalsDone');

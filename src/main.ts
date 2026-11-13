@@ -17,6 +17,8 @@ import { wireMailbox, openMailbox, closeMailbox, mailboxChip, paintMailbox, mail
 import { wireIndustry, openIndustry, paintIndustry, industryDialog, type IndustryInput } from './industryui';
 import { wireServices, openServices, paintServices, serviceDialog } from './serviceui';
 import { wirePeople, openPeople, paintPeople, peopleDialog } from './peopleui';
+import { cashForecast } from './ledger';
+import { wireLedger, openLedger, paintLedger, ledgerDialog } from './ledgerui';
 import { industryRows, tradeByChain } from './industry';
 import { wireWishes, paintWishes, closeWishes } from './wishui';
 import { wirePhoto, enterPhoto, photoOn, photoState } from './photoui';
@@ -207,6 +209,7 @@ function updateHud(){
  const u=analysis?.utility;$('#power').textContent=u?`${kilo(u.demand)}/${kilo(u.capacity)}`:'—';$('#rail-power').classList.toggle('warn',!!u&&u.demand>u.capacity);
  if(serviceDialog().open)paintServices(city,sim,analysis);
  if(peopleDialog().open)paintPeople(city,sim,analysis);
+ if(ledgerDialog().open)paintLedger(city,sim,analysis);
  [sim.demand.r,sim.demand.c,sim.demand.i].forEach((v,i)=>{const e=$(`#d${i}`);e.style.width=`${Math.abs(v)*50}%`;e.style.left=v>=0?'50%':`${50-Math.abs(v)*50}%`;e.classList.toggle('neg',v<0);});
  const m=MILESTONES[sim.milestone],next=MILESTONES[sim.milestone+1];
  $('#ms-name').textContent=m.name;$('.city-box').title=`${sim.cityName} · ${m.line}`;const nameEl=$('#city-name') as HTMLInputElement;if(nameEl && document.activeElement!==nameEl)nameEl.value=sim.cityName===DEFAULT_CITY_NAME?'':sim.cityName;
@@ -256,6 +259,11 @@ function updateAlerts(){
  if(sum.noUtility)bits.push(`<button type="button" class="chip warn" data-alert="noUtility" title="点击轮流定位每一处">⚡ ${sum.noUtility} 处无水电</button>`);
  if(sum.abandoned)bits.push(`<button type="button" class="chip bad" data-alert="abandoned" title="点击轮流定位每一处">🏚 ${sum.abandoned} 栋空置</button>`);
  const mail=mailboxChip(sim);if(mail)bits.push(mail);
+ const fc=cashForecast(sim);
+ if(!fc.free&&(fc.alreadyOut||fc.depletionMonths!==null)){
+  const t=fc.alreadyOut?'资金已见底':`预计 ${fc.depletionMonths} 个月后（${fc.depletionMonthLabel}）资金见底`;
+  bits.push(`<button type="button" class="chip bad" data-alert="cash" title="点击打开财政账本">${t}</button>`);
+ }
  if(ne)bits.push(`<button type="button" class="chip warn" data-alert="event" title="有一件城市小事等你决定，点击处理">✧ 城市小事待处理</button>`);
  const key=bits.join('');
  if(key!==problemKey){
@@ -266,6 +274,7 @@ function updateAlerts(){
    const kind=b.dataset.alert!;
    if(kind==='event'){reopenSoftEvent();return;}
    if(kind==='mail'){openMailbox(sim);return;}
+   if(kind==='cash'){closeDrawers();openLedger(city,sim,analysis);return;}
    const list=problems.filter(x=>x.kind===kind);if(!list.length)return;
    const i=step(`alert:${kind}`,list.length,1),p=list[i];
    locate(problemSpot(p),`${p.label} · ${kind==='noUtility'?'没有水电':'空置 / 废弃边缘'}（${i+1} / ${list.length}）`);
@@ -297,8 +306,14 @@ function paintProblems(){
 }
 window.setInterval(()=>{if(focus&&performance.now()-focus.at>=FOCUS_MS)paintProblems();},1000);
 // Monthly trends in the finance drawer: rebuilt only when a month is added (not per frame or per snapshot).
-let trendKey='';
-function refreshTrends(){const h=sim.history,k=`${h.length}|${h[h.length-1]?.day??-1}|${sim.historyFrom}|${cityVersion}`;if(k===trendKey)return;trendKey=k;$('#trend-body').innerHTML=formatTrends(sim);}
+let trendKey='',trendSpan:12|36=12;
+function refreshTrends(){const h=sim.history,k=`${h.length}|${h[h.length-1]?.day??-1}|${sim.historyFrom}|${cityVersion}|${trendSpan}`;if(k===trendKey)return;trendKey=k;$('#trend-body').innerHTML=formatTrends(sim,trendSpan);}
+document.querySelectorAll<HTMLButtonElement>('[data-trend-span]').forEach(b=>b.onclick=()=>{
+ sound.click();
+ trendSpan=Number(b.dataset.trendSpan)===36?36:12;
+ document.querySelectorAll<HTMLButtonElement>('[data-trend-span]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.trendSpan===String(trendSpan)?'true':'false'));
+ refreshTrends();
+});
 
 // Demand tips: titles refresh on each sim snapshot; an open tip refreshes with them. The tip lives outside the demand box
 // (whose backdrop-filter would clip it) and is placed with position:fixed above the demand box.
@@ -852,6 +867,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>b.oncl
 document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=()=>{edit({t:'taxes',taxes:{...sim.taxes,[i.dataset.tax as 'r'|'c'|'i']:Number(i.value)}});updateHud();});
 document.querySelectorAll<HTMLInputElement>('[data-budget]').forEach(i=>i.oninput=()=>{edit({t:'budget',kind:i.dataset.budget as ServiceKind,budget:Number(i.value)/100});updateHud();});
 $('#open-services').onclick=()=>{sound.click();closeDrawers();openServices(city,sim,analysis);};
+$('#open-ledger').onclick=()=>{sound.click();closeDrawers();openLedger(city,sim,analysis);};
 let drag:{start:Point;end:Point}|null=null,picked:Building|undefined;
 function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag');if(!tag){el.hidden=true;return;}el.hidden=false;el.textContent=tag.text;el.classList.toggle('bad',tag.bad);el.style.left=`${pointer.x+18}px`;el.style.top=`${pointer.y+18}px`;}
 // Recomputed only when the hovered cell (or tool / map / budget) changes. The preview is the coverage the simulation will have
@@ -1197,15 +1213,16 @@ volumeIn.oninput=()=>{sound.start();sound.setVolume(Number(volumeIn.value)/100);
 showVolume();
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?'☀ 一直白天':'☾ 昼夜交替';b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
-const dialogOpen=()=>albumDialog().open||dialog.open||welcome.open||confirmDlg.open||eventDlg.open||mailDialog().open||industryDialog().open||serviceDialog().open||peopleDialog().open;
+const dialogOpen=()=>albumDialog().open||dialog.open||welcome.open||confirmDlg.open||eventDlg.open||mailDialog().open||industryDialog().open||serviceDialog().open||peopleDialog().open||ledgerDialog().open;
 eventDlg.addEventListener('cancel',()=>{eventDeferred=sim.pendingEvent;status('这件城市小事先放一放：点提醒栏「✧ 城市小事待处理」随时回来处理（处理前不会有新的小事）。');queueMicrotask(updateAlerts);});
 // An event that arrived behind another dialog is announced once that one closes.
-for(const d of [welcome,dialog,confirmDlg,mailDialog(),industryDialog(),serviceDialog(),peopleDialog()])d.addEventListener('close',()=>{syncSoftEvent();updateGuide();});
+for(const d of [welcome,dialog,confirmDlg,mailDialog(),industryDialog(),serviceDialog(),peopleDialog(),ledgerDialog()])d.addEventListener('close',()=>{syncSoftEvent();updateGuide();});
 eventDlg.addEventListener('close',()=>updateGuide());
 // The industry panel (#103 step 5): a link jumps to its commodity's supply layer (the freight cap to the traffic layer).
 wireIndustry(l=>{clearServicePreview();setLayer(l as Layer,true);});
 wireServices({onBudget:(kind,budget)=>{edit({t:'budget',kind,budget});updateHud();},onLayer:l=>{clearServicePreview();setLayer(l as Layer,true);},onLocate:(spot,l)=>{clearServicePreview();if(l)setLayer(l as Layer,true);locate(spot,'服务缺口');}});
 wirePeople({onLayer:l=>{clearServicePreview();setLayer(l as Layer,true);},onLocate:(spot,what)=>{clearServicePreview();locate(spot,what);}});
+wireLedger();
 syncSoftEvent(true);
 function rememberMail(announce:boolean){
  const all=sim.letters.filter(l=>!mailKnown.has(l.id));
