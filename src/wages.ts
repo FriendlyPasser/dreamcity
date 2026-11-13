@@ -32,8 +32,9 @@ export const commutePay = (minutes: number) => !isFinite(minutes) ? 1 : 1-Math.m
 export type HomeBook = { income: number; wages: number; tax: number; spend: number; want: number[]; find: number[]; bought: number[] };
 export type FirmBook = { turnover: number; stock: number; wages: number; tax: number; profit: number; margin: number; imported: number };
 // The day's city totals. noFind / noAfford: units residents wanted and could not find, or found and could not pay for.
-export type EconStats = { income: number; wages: number; spend: number; taxR: number; taxB: number; turnover: number; profit: number; noFind: number; noAfford: number };
-export const noEcon = (): EconStats => ({ income: 0, wages: 0, spend: 0, taxR: 0, taxB: 0, turnover: 0, profit: 0, noFind: 0, noAfford: 0 });
+// taxC / taxI: commercial (zones 2, 6) and industrial (zones 3, 7, 8, 9) shares of taxB (#112).
+export type EconStats = { income: number; wages: number; spend: number; taxR: number; taxB: number; taxC?: number; taxI?: number; turnover: number; profit: number; noFind: number; noAfford: number };
+export const noEcon = (): EconStats => ({ income: 0, wages: 0, spend: 0, taxR: 0, taxB: 0, taxC: 0, taxI: 0, turnover: 0, profit: 0, noFind: 0, noAfford: 0 });
 export type Economy = { homes: Map<number, HomeBook>; firms: Map<number, FirmBook>; stats: EconStats };
 type Taxes = { r: number; c: number; i: number };
 const list = (bal: Chains<ChainBalance>) => CHAINS.map(k => bal[k.id]);
@@ -98,6 +99,7 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
   f.profit = f.turnover-f.stock-f.wages-f.tax;
   f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill)) : 0;
   st.turnover += f.turnover; st.profit += f.profit; st.taxB += f.tax;
+  if (z === 2 || z === 6) st.taxC = (st.taxC ?? 0) + f.tax; else st.taxI = (st.taxI ?? 0) + f.tax;
  }
  for (const h of homes.values()) {
   st.income += h.income; st.wages += h.wages; st.taxR += h.tax; st.spend += h.spend;

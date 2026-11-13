@@ -1,4 +1,4 @@
-// Monthly trends (#28): the last 12 month-end points kept in SimState.history, as compact rows for the finance drawer.
+// Monthly trends (#28, #112): up to 36 month-end points kept in SimState.history, with 1-year / 3-year view for the finance drawer.
 // Pure (no DOM), so the numbers shown are tested against what the simulation recorded.
 import { monthOf, dateLabel } from './seasons';
 import type { MonthPoint, SimState } from './sim';
@@ -36,24 +36,25 @@ export function trendRows(history: MonthPoint[], free = 0): TrendRow[] {
  ];
 }
 /** What the panel says about how much history there is (an old save's months before loading were never recorded). */
-export function historyNote(s: Pick<SimState, 'history' | 'historyFrom' | 'day'>): string {
- const h = s.history;
+export function historyNote(s: Pick<SimState, 'history' | 'historyFrom' | 'day'>, shown: MonthPoint[] = s.history): string {
+ const h = shown;
  if (!h.length) return s.historyFrom > 0 ? `旧存档：此前的月份没有记录，从 ${dateLabel(s.historyFrom)} 起开始记录，本月结束后显示第一个点` : '第一个月结束后开始记录';
  const span = `${monthLabel(h[0])}至${monthLabel(h[h.length-1])}，共 ${h.length} 个月`;
- return s.historyFrom > 0 && h[0].day-s.historyFrom < 30 ? `${span}（旧存档，从 ${dateLabel(s.historyFrom)} 起记录）` : span;
+ return s.historyFrom > 0 && h[0].day-s.historyFrom < 30 && h.length === s.history.length ? `${span}（旧存档，从 ${dateLabel(s.historyFrom)} 起记录）` : span;
 }
 /** SVG polyline points for values on a w×h box; all lines of a row share one scale (lo..hi). */
 export function sparkPoints(values: number[], w: number, h: number, lo = Math.min(...values), hi = Math.max(...values)) {
  const span = hi-lo || 1, dx = values.length > 1 ? w/(values.length-1) : 0;
  return values.map((v, i) => `${(values.length > 1 ? i*dx : w/2).toFixed(1)},${(h-1-(v-lo)/span*(h-2)).toFixed(1)}`).join(' ');
 }
-export function formatTrends(s: Pick<SimState, 'history' | 'historyFrom' | 'day'> & { free?: number }): string {
- const rows = trendRows(s.history, s.free), W = 96, H = 26;
+export function formatTrends(s: Pick<SimState, 'history' | 'historyFrom' | 'day'> & { free?: number }, months: 12 | 36 = 12): string {
+ const shown = s.history.slice(-months);
+ const rows = trendRows(shown, s.free), W = 96, H = 26;
  const body = rows.map(r => {
   const all = r.lines.flatMap(l => l.values), lo = Math.min(...all), hi = Math.max(...all);
   const svg = `<svg class="spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">${r.lines.map(l => `<polyline points="${sparkPoints(l.values, W, H, lo, hi)}"${l.dashed ? ' class="dashed"' : ''}/>`).join('')}</svg>`;
   const tone = r.good === null ? '' : r.good ? ' good' : ' bad';
-  return `<li class="trend" data-trend="${r.key}"><div class="trend-head"><span>${r.title}</span><b>${r.latest}</b><em class="delta${tone}" title="与 ${monthLabel(s.history[0])} 相比">${r.delta}</em></div>${svg}${r.note ? `<small>${r.note}</small>` : ''}</li>`;
+  return `<li class="trend" data-trend="${r.key}"><div class="trend-head"><span>${r.title}</span><b>${r.latest}</b><em class="delta${tone}" title="与 ${monthLabel(shown[0])} 相比">${r.delta}</em></div>${svg}${r.note ? `<small>${r.note}</small>` : ''}</li>`;
  }).join('');
- return `<p class="note soft" id="trend-note">${historyNote(s)}</p>${rows.length ? `<ul class="trends">${body}</ul>` : ''}`;
+ return `<p class="note soft" id="trend-note">${historyNote(s, shown)}</p>${rows.length ? `<ul class="trends">${body}</ul>` : ''}`;
 }
