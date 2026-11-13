@@ -127,7 +127,7 @@ test('city list: a challenge city names its map; a stamped one shows the stamp a
 // The balance run (scripts/challengeplay.ts, `npm run balance:challenges`): a scripted player builds each map from its start
 // under its rules, through applyEdit, and each one stamps. The months are the reference in docs/challenges.md; a sim change
 // that moves them has to update that table too.
-const REFERENCE: Record<ChallengeId, number> = { island: 20, nosmoke: 16, shoestring: 6, coast: 18, buses: 17 };
+const REFERENCE: Record<ChallengeId, number> = { island: 18, nosmoke: 16, shoestring: 6, coast: 18, buses: 15 };
 test('challenge balance: the scripted player completes every map, in its reference months, without breaking a rule', () => {
  for (const ch of CHALLENGES) {
   const log: string[] = [], r = playChallenge(ch.id, PLAYS[ch.id], REFERENCE[ch.id]+2, log);
