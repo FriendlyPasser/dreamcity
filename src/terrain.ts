@@ -1,6 +1,6 @@
 // Terrain and map expansion (#58). Pure and deterministic: the same preset and seed always give the same map.
 import { claimsAt } from './progress';
-import { City, BLOCK, WATER, MAP_SIZE, avenueStart, seeded, type Land, type Preset } from './core';
+import { City, BLOCK, WATER, MAP_SIZE, avenueStart, seeded, type Land } from './core';
 
 // Smooth 1D value noise in [-1, 1] from a seeded lattice, for meanders and coastlines.
 export function noise1(seed: number, step: number) {

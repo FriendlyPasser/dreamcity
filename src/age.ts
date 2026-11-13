@@ -1,6 +1,6 @@
 // Age structure ([children, adults, seniors]) and deterministic March 1 natural growth (#111 step 2).
 import { CAL_START } from './seasons';
-import { City, ZONE_OF, housesPeople, uses, type AgeShare, type Building, type Kind, type Zone } from './core';
+import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type AgeShare, type Building, type Kind, type Zone } from './core';
 import type { Analysis, SimState } from './sim';
 
 /** Default newcomer age proportions [children, adults, seniors] by residential zone density. */
@@ -25,8 +25,6 @@ export const AGE_RATES = {
 export type AnnualPopStats = { day: number; births: number; grewUp: number; left: number };
 export const noPopYear = (): AnnualPopStats => ({ day: -1, births: 0, grewUp: 0, left: 0 });
 
-const clamp01 = (v: number) => v < 0 ? 0 : v > 1 ? 1 : v;
-const occOf = (b: Pick<Building, 'occ'>) => b.occ ?? 1;
 
 /** Fresh tuple of default newcomer age shares for a building kind. */
 export function defaultAgeOf(kind: Kind): AgeShare {

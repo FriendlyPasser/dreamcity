@@ -126,5 +126,3 @@ export class SaveStore {
  private enqueue<T>(f: () => Promise<T>): Promise<T> { const job = this.queue.then(f); this.queue = job.catch(() => {}); return job; }
 }
 export const store = new SaveStore();
-export const saveGame = (slot: string, data: SaveGame) => store.put(slot, data);
-export const loadGame = (slot: string) => store.get(slot);

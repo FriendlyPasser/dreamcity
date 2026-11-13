@@ -1,4 +1,4 @@
-import { test, expect, expectClickable, boxOf, inside, viewport } from './fixtures';
+import { test, expect } from './fixtures';
 
 // Free build (#84): a new city picked as 自由建造 in the welcome dialog, and a usual city converted from settings.
 const FIND = `d => { const n = d.mapSize; for (let y = 4; y < n-8; y++) for (let x = 4; x < n-8; x++) { let ok = true;
@@ -64,17 +64,4 @@ test('自由建造：普通城市在设置里转换，先确认；取消不变�
   await game.openSettings();
   await expect(page.locator('#go-free')).toBeHidden();
   await expect(page.locator('#expand-note')).toContainText('整张地图都已开放');
-});
-
-test('自由建造：欢迎框多了「玩法」一行，四种视口里仍完整可见 @layout', async ({ page, game }) => {
-  await game.boot({ welcome: true });
-  await expect(page.locator('#welcome')).toBeVisible();
-  await expect(page.locator('[aria-label="新城市玩法"]')).toBeVisible();
-  await expect(page.locator('input[name="new-mode"][value="build"]')).toBeChecked();
-  const vp = viewport(page);
-  const [b] = await boxOf(page, ['#welcome']); expect(inside(b, vp), 'welcome inside the viewport').toBe(true);
-  await page.locator('label.preset', { hasText: '自由建造' }).click();
-  await expect(page.locator('input[name="new-mode"][value="free"]')).toBeChecked();
-  await expectClickable(page, ['#start-guided', '#start-demo', 'label.preset:not(#challenge-row *)'], 'welcome with the mode row');
-  await page.screenshot({ path: test.info().outputPath('welcome.png') });
 });

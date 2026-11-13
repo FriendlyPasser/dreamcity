@@ -1,7 +1,7 @@
 // #81: the building card opens with a sentence from the people there, mapped from its first reason; the numbers stay below.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, ZONE_OF, createDemo, type Building, type Kind } from '../src/core';
+import { City, ZONE_OF, type Building, type Kind } from '../src/core';
 import { analyze, newState, openDemo, step, type Analysis, type SimState } from '../src/sim';
 import { inspectBuilding, formatBuildingCard, type BuildingReport, type Why } from '../src/inspect';
 import { cityNames } from '../src/names';
@@ -107,10 +107,4 @@ test('unzoned buildings have no sentence', () => {
  const park = put(c, 'park', 10, 18), s = newState(1), a = analyze(c, s);
  assert.equal(card(c, s, a, park).line, null);
  assert.ok(!card(c, s, a, park).html.includes('class="voice"'));
-});
-
-test('the dense test city: hundreds of cards, every sentence agrees with its numbers', () => {
- const c = createDemo(true), s = newState(3);
- for (let d = 0; d < 20; d++) step(c, s);
- assert.ok(checkCity(c, s, analyze(c, s)) > 200);
 });

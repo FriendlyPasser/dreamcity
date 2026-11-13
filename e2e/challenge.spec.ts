@@ -33,7 +33,11 @@ test('挑战：欢迎框选「挑战」后换成地图选择，整个对话框�
   expect(await page.$eval('#welcome', d => d.scrollHeight <= d.clientHeight+1)).toBe(true);
   await expectClickable(page, ['label.preset:has(input[name="new-mode"])', 'label.preset:has(input[name="new-challenge"])', '#start-guided', '#start-demo', '#new-name']);
   await page.screenshot({ path: test.info().outputPath(`welcome-challenge-${vp.width}x${vp.height}.png`) });
-  // Back to 经营: the terrain row returns.
+  // Switching to 自由建造 keeps the terrain row while arming free build; back to 经营 keeps the starter button copy.
+  await expect(page.locator('[aria-label="新城市玩法"]')).toBeVisible();
+  await pick(page, 'free');
+  await expect(page.locator('input[name="new-mode"][value="free"]')).toBeChecked();
+  await expect(page.locator('#preset-row')).toBeVisible(); await expect(page.locator('#challenge-row')).toBeHidden();
   await pick(page, 'build');
   await expect(page.locator('#preset-row')).toBeVisible(); await expect(page.locator('#challenge-row')).toBeHidden();
   await expect(page.locator('#start-guided')).toContainText('从一片空地开始');

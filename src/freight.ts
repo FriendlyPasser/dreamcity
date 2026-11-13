@@ -55,7 +55,7 @@ export function portTiles(city: City, access: Int32Array) {
  return [...new Set(out)].sort((a, b) => a-b);
 }
 // Where a footprint touches something along a side (corners do not count).
-export function sideTouches(city: City, x0: number, y0: number, w: number, d: number, hit: (x: number, y: number) => boolean) {
+export function sideTouches(x0: number, y0: number, w: number, d: number, hit: (x: number, y: number) => boolean) {
  for (let y = y0-1; y <= y0+d; y++) for (let x = x0-1; x <= x0+w; x++) { const side = (x===x0-1||x===x0+w)!==(y===y0-1||y===y0+d); if (side && hit(x, y)) return true; }
  return false;
 }
@@ -75,7 +75,7 @@ function tree(city: City, sources: number[]) {
  return { parent, root, order };
 }
 // Carry the goods loaded on each tile down the tree to its root, adding the trucks to every tile they cross (in PCE).
-function carry(city: City, t: ReturnType<typeof tree>, load: Float64Array, flow: Float32Array) {
+function carry(t: ReturnType<typeof tree>, load: Float64Array, flow: Float32Array) {
  const acc = Float64Array.from(load), k = TRUCK.pce*TRUCK.peak/TRUCK.load;
  for (let h = t.order.length-1; h >= 0; h--) { const i = t.order[h]; if (!acc[i]) continue; flow[i] += acc[i]*k; const p = t.parent[i]; if (p >= 0) acc[p] += acc[i]; }
 }
@@ -118,7 +118,7 @@ export function freightFlow(city: City, bal: ChainBalance[], access: Int32Array,
   }
  }
  const flow = new Float32Array(N), trips = new Map<string, Trip>(), toPorts = tree(city, portTiles(city, access)), toProcs = tree(city, [...procs].sort((a, b) => a-b));
- carry(city, toPorts, gate, flow); carry(city, toProcs, local, flow);
+ carry(toPorts, gate, flow); carry(toProcs, local, flow);
  for (const [load, t] of [[gate, toPorts], [local, toProcs]] as const) for (let i = 0; i < N; i++) {
   if (!load[i] || t.root[i] < 0) continue;
   const trucks = load[i]/TRUCK.load; stats.trucks += trucks;

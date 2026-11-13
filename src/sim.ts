@@ -9,14 +9,14 @@ import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress
 import { claimReadyGoals, type GoalDef } from './goals';
 import { maybeQueueSoftEvent, liveTraces, type Trace } from './events';
 import { stepFestival, type FestivalNote } from './festivals';
-import { FOOD_CHAIN, type FoodBalance, type FoodStats } from './food';
+import type { FoodBalance, FoodStats } from './food';
 import { freightFlow, freightNets, netCargo, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
 import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains } from './chains';
 import { noChain, type ChainBalance, type ChainStats } from './goods';
-import { roadComponents } from './traffic';
+import { roadComponents, neighbours } from './traffic';
 import { roadSpec, isLevel } from './roads';
 import { planTransit, transitCover, TRANSIT, MODES, TRACK, type BusLine, type TransitPlan } from './transit';
-import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, WORKER_SHARE, type Building, type Kind, type Zone, type ServiceKind } from './core';
+import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, occOf, WORKER_SHARE, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { maybeWriteLetters, type Letter } from './letters';
 import { stepWishes, type Wish, type WishDecline, type WishKind } from './wishes';
@@ -154,7 +154,7 @@ export const UTILITY_CAPACITY = 2000;
 export function utilitySupply(city: City, budget = 1) {
  let demand = 0, plants = 0; // plants: total supply at budget 1
  // A large plant (#78) supplies LARGE.powerplant.capacity.
- for (const b of city.buildings.values()) { if (b.kind==='utility') plants += UTILITY_CAPACITY; else if (b.kind==='powerplant') plants += LARGE.powerplant.capacity; else { const u = uses(b); demand += (u.r+u.c+u.i*2)*occ(b); } }
+ for (const b of city.buildings.values()) { if (b.kind==='utility') plants += UTILITY_CAPACITY; else if (b.kind==='powerplant') plants += LARGE.powerplant.capacity; else { const u = uses(b); demand += (u.r+u.c+u.i*2)*occOf(b); } }
  return { demand: Math.round(demand), capacity: Math.round(plants*budget) };
 }
 export const newState = (seed = 1): SimState => ({
@@ -174,12 +174,11 @@ const MONTH_FOOD = { food: 0, fed: 1, imports: 0, exports: 0 };
 export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...s, budgets: s.budgets ? { ...newBudgets(s.budget ?? 1), ...s.budgets } : newBudgets(s.budget ?? 1), popFlow: s.popFlow ? { movedIn: s.popFlow.movedIn ?? 0, movedOut: s.popFlow.movedOut ?? 0, reasons: { ...noPopFlow().reasons, ...s.popFlow.reasons } } : noPopFlow(), popYear: s.popYear ? { day: s.popYear.day ?? -1, births: s.popYear.births ?? 0, grewUp: s.popYear.grewUp ?? 0, left: s.popYear.left ?? 0 } : noPopYear(), history: s.history ? s.history.map(p => ({ ...MONTH_FOOD, ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: { ...newState().taxes, ...s.taxes }, ledger: { ...newState().ledger, ...s.ledger }, demand: { ...newState().demand, ...s.demand }, food: { ...noChain(), ...s.food }, daily: { ...noChain(), ...s.daily }, appl: { ...noChain(), ...s.appl }, trade: { ...newState().trade, ...s.trade }, lines: s.lines ? s.lines.map(l => ({ ...l, stops: [...l.stops] })) : [], lanes: s.lanes ? [...s.lanes] : [], streets: s.streets ? s.streets.map(p => ({ ...p })) : [], letters: s.letters ? s.letters.map(l => ({ ...l })) : [], mailSeen: s.mailSeen ? [...s.mailSeen] : [], mailBorn: s.mailBorn === 0 ? 0 : 1, wishes: s.wishes ? s.wishes.map(w => ({ ...w })) : [], wishRng: s.wishRng ?? ((s.rng ?? 1)^WISH_SALT)|0, wishDeclined: s.wishDeclined ? s.wishDeclined.map(d => ({ ...d })) : [], wishOnce: s.wishOnce ? [...s.wishOnce] : [], festLast: s.festLast ? [...s.festLast] : [0, 0, 0, 0], eventRng: s.eventRng ?? ((s.rng ?? 1)^EVENT_SALT)|0, eventOnce: s.eventOnce ? [...s.eventOnce] : [], traces: s.traces ? s.traces.map(t => ({ ...t })) : [], econ: { ...noEcon(), ...s.econ }, book: { ...newState().book, ...s.book }, bookMore: { ...newState().bookMore, ...s.bookMore }, freight: { ...noFreight(), ...s.freight } });
 export function rand(s: SimState) { s.rng = Math.imul(1664525, s.rng)+1013904223|0; return (s.rng>>>0)/4294967296; }
 const clamp = (v: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
-export const occ = (b: Building) => b.occ ?? 1;
 export { uses };
 export function capacity(b: Pick<Building,'w'|'d'|'floors'|'kind'>) { const u = uses(b); return u.r+u.c+u.i; }
-// Monthly transit upkeep: every stop, plus every running line's vehicles (their number follows the budget, see busesFor).
+// Monthly transit upkeep: every stop, plus every running line's vehicles (their number follows the budget, see vehiclesFor).
 // Trams (#108 step 2): their stops cost more, and every tile of track that counts is kept up too.
-export const transitUpkeep = (stops: number, plan: TransitPlan, budget: number, tramStops = 0) => stops*TRANSIT.stopUpkeep+tramStops*MODES.tram.stopUpkeep+plan.tracks.length*TRACK.upkeep+plan.lines.reduce((a, l) => a+(l.ok ? l.buses*l.mode.vehicleUpkeep : 0), 0);
+export const transitUpkeep = (stops: number, plan: TransitPlan, tramStops = 0) => stops*TRANSIT.stopUpkeep+tramStops*MODES.tram.stopUpkeep+plan.tracks.length*TRACK.upkeep+plan.lines.reduce((a, l) => a+(l.ok ? l.buses*l.mode.vehicleUpkeep : 0), 0);
 export function census(city: City) {
  let pop = 0, cJobs = 0, iJobs = 0, trees = 0, roads = 0, roadUpkeep = 0, stops = 0, tramStops = 0, freightUpkeep = 0;
  const services: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
@@ -187,7 +186,7 @@ export function census(city: City) {
  // serviceUpkeep: monthly upkeep of every facility at budget 1, small and large (#78).
  let serviceUpkeep = 0;
  for (const b of city.buildings.values()) {
-  if (ZONE_OF[b.kind]) { const u = uses(b), o = occ(b); pop += Math.round(u.r*o); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o); }
+  if (ZONE_OF[b.kind]) { const u = uses(b), o = occOf(b); pop += Math.round(u.r*o); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o); }
   else if (isService(b.kind)) { services[b.kind]++; const u = SERVICES[b.kind].upkeep; upkeepByService[b.kind] += u; serviceUpkeep += u; }
   else if (isLarge(b.kind)) { const u = LARGE[b.kind].upkeep, k = serviceOf(b.kind)!; upkeepByService[k] += u; serviceUpkeep += u; }
   else if (isFreight(b.kind)) { const u = FREIGHT_SITES[b.kind].upkeep; freightUpkeep += u; serviceUpkeep += u; }
@@ -222,7 +221,6 @@ export function computeDemand(c: { pop: number; cJobs: number; iJobs: number }, 
 // MIXED_HOME_SHARE of residential demand), and a shop shortage lifts it.
 export const MIXED_HOME_SHARE = .6;
 export const demandOf = (d: Demand, z: Zone) => z===1||z===4||z===5 ? d.r : z===2 ? d.c : z===8 ? clamp(d.i+(d.farm ?? 0)) : z===3 ? clamp(d.i+(d.mill ?? 0)) : z===9 ? clamp(d.i+(d.forest ?? 0)) : z===7 ? clamp(d.i+(d.lab ?? 0)) : isIndustry(z) ? d.i : z===6 ? d.r*MIXED_HOME_SHARE+Math.max(0, d.c)*(1-MIXED_HOME_SHARE) : 0;
-const neighbours = (i: number, n: number) => { const x = i%n, y = (i/n)|0; return [x>0?i-1:-1, x<n-1?i+1:-1, y>0?i-n:-1, y<n-1?i+n:-1]; };
 // Grid distance to the nearest road, capped at ROAD_REACH+1.
 export function roadDistance(city: City) {
  const n = city.size, dist = new Uint8Array(n*n).fill(ROAD_REACH+1), q: number[] = [];
@@ -305,7 +303,7 @@ function catchments(city: City, kind: ServiceKind, raw: Float32Array, dist: Uint
  const groupAt = (x: number, y: number) => x>=0&&y>=0&&x<n&&y<n ? label[y*n+x] : -1;
  for (const b of city.buildings.values()) {
   if (b.kind===kind || b.kind===big) { const g = groupAt(b.x, b.y); if (g >= 0 && frontsStreet(n, dist, b)) groups[g].capacity += b.kind===big ? bigPer : per; }
-  else if (housesPeople(ZONE_OF[b.kind]) && raw[b.y*n+b.x] > SERVICE_CATCHMENT) groups[label[b.y*n+b.x]].residents += uses(b).r*occ(b);
+  else if (housesPeople(ZONE_OF[b.kind]) && raw[b.y*n+b.x] > SERVICE_CATCHMENT) groups[label[b.y*n+b.x]].residents += uses(b).r*occOf(b);
  }
  for (const e of extras) { const g = groupAt(e.x, e.y); if (g >= 0 && frontsStreet(n, dist, e)) groups[g].capacity += e.big ? bigPer : per; }
  let residents = 0, capacity = 0, share = 1;
@@ -505,7 +503,7 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
   }
   for (const b of city.buildings.values()) {
    if (!housesPeople(ZONE_OF[b.kind])) continue;
-   const idx = b.y*n+b.x, demand = uses(b).r*occ(b);
+   const idx = b.y*n+b.x, demand = uses(b).r*occOf(b);
    for (const k of CAPPED_SERVICES) {
     const cs = cache.services[k]!;
     if (cs.raw[idx] > SERVICE_CATCHMENT) res[k]![cs.label![idx]] += demand;
@@ -635,7 +633,7 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
  if (timing) timing.chains1 = performance.now() - tChains10;
 
  const tTraffic0 = timing ? performance.now() : 0;
- const traffic = computeTraffic(city, access, b => uses(b).r*occ(b), undefined, undefined, comp, plan, trucks.flow), anyJobs = [...city.buildings.values()].some(b => offersJobs(ZONE_OF[b.kind]));
+ const traffic = computeTraffic(city, access, b => uses(b).r*occOf(b), undefined, undefined, comp, plan, trucks.flow), anyJobs = [...city.buildings.values()].some(b => offersJobs(ZONE_OF[b.kind]));
  if (timing) timing.traffic = performance.now() - tTraffic0;
  for (const b of city.buildings.values()) {
   if (!housesPeople(ZONE_OF[b.kind])) continue;
@@ -769,7 +767,7 @@ export const homeShort = (b: Building, a: Pick<Analysis, 'daily' | 'appl'>) => (
 export const losing = (b: Building, a: Partial<Pick<Analysis, 'econ'>>) => (a.econ?.firms.get(b.id)?.profit ?? 0) < 0;
 export function canAddFloor(b: Building, a: Pick<Analysis, 'daily' | 'appl' | 'landValue'> & Partial<Pick<Analysis, 'econ'>>, s: Pick<SimState, 'demand' | 'milestone' | 'free'>) {
  const z = ZONE_OF[b.kind], n = Math.round(Math.sqrt(a.landValue.length)), v = a.landValue[b.y*n+b.x];
- return demandOf(s.demand, z) > .1 && occ(b) > .7 && !(housesPeople(z) && homeShort(b, a)) && !(offersJobs(z) && z !== 6 && losing(b, a)) && b.floors < Math.min(maxFloors(b), floorCap(s.milestone, s.free)) && v > .38+b.floors*(z===5 ? .04 : .08);
+ return demandOf(s.demand, z) > .1 && occOf(b) > .7 && !(housesPeople(z) && homeShort(b, a)) && !(offersJobs(z) && z !== 6 && losing(b, a)) && b.floors < Math.min(maxFloors(b), floorCap(s.milestone, s.free)) && v > .38+b.floors*(z===5 ? .04 : .08);
 }
 // Farmland cleans the air around it (a belt of farms buffers homes from workshops): pollution removed at the plot, fading
 // out over radius tiles. A tree removes .08 over 2 tiles; a workshop adds .45 over 6.
@@ -846,7 +844,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  s.migrants = migrantRoom(s, a.gates);
  const gone = new Map<number, number>();
  for (const b of list) {
-  const target = targets.get(b.id)!, o = occ(b), next = Math.abs(target-o) < .02 ? target : o+Math.sign(target-o)*.02;
+  const target = targets.get(b.id)!, o = occOf(b), next = Math.abs(target-o) < .02 ? target : o+Math.sign(target-o)*.02;
   if (housesPeople(ZONE_OF[b.kind]) && next > o) { const e = buildingEntry(a.entry, n, b); if (e >= 0) want.push({ b, e, room: (next-o)*uses(b).r }); continue; }
   if (housesPeople(ZONE_OF[b.kind]) && next < o) {
    const lost = (o-next)*uses(b).r;
@@ -875,7 +873,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  // Homes waiting for newcomers are not abandoned while anyone is coming at all.
  const waiting = new Set(s.migrants > 0 ? want.map(w => w.b.id) : []);
  for (const b of list) {
-  if (occ(b) < .2 && !waiting.has(b.id) && rand(s) < .01) {
+  if (occOf(b) < .2 && !waiting.has(b.id) && rand(s) < .01) {
    const dirty = (housesPeople(ZONE_OF[b.kind]) || ZONE_OF[b.kind]===2) && footprintPollution(a.pollution, n, b) >= POLLUTED_LOT;
    city.remove(b.id); res.removed.push(b);
    if (dirty) for (let j = b.y; j < b.y+b.d; j++) for (let i = b.x; i < b.x+b.w; i++) {
@@ -899,7 +897,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  res.festival = stepFestival(city, s, c.cJobs, c.pop);
  if (!s.free && s.money > moneyPreFest) bm.rewards += s.money - moneyPreFest;
  let weight = 0, mood = 0;
- for (const b of city.buildings.values()) if (housesPeople(ZONE_OF[b.kind])) { const w = uses(b).r*occ(b); weight += w; mood += w*a.happiness[b.y*n+b.x]; }
+ for (const b of city.buildings.values()) if (housesPeople(ZONE_OF[b.kind])) { const w = uses(b).r*occOf(b); weight += w; mood += w*a.happiness[b.y*n+b.x]; }
  s.happiness = weight ? mood/weight : .5;
  // An event's lift sits on top of the day's mood and fades (half-life about two weeks).
  if (s.moodBoost > 0) { s.happiness = clamp(s.happiness+s.moodBoost, 0, 1); s.moodBoost = s.moodBoost > .002 ? s.moodBoost*.95 : 0; }
@@ -927,7 +925,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
    tax: Math.round((s.book.r+s.book.b)*k), taxR: Math.round(s.book.r*k), wages: Math.round(s.book.w*k),
    roads: Math.round(c.roadUpkeep), services: Math.round(services), trees: Math.round(c.trees*.2),
    imports: Math.round(s.trade.imports), exports: Math.round(s.trade.exports),
-   fares: Math.round(s.riders*TRANSIT.fare), transit: Math.round(transitUpkeep(c.stops, a.transit.plan, s.budget, c.tramStops)),
+   fares: Math.round(s.riders*TRANSIT.fare), transit: Math.round(transitUpkeep(c.stops, a.transit.plan, c.tramStops)),
   };
   const [taxC, taxI] = apportion(s.ledger.tax-s.ledger.taxR, [bm.c, bm.i]);
   const roadRaw = [0, 0, 0];

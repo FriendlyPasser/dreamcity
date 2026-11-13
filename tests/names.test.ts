@@ -69,7 +69,7 @@ test('paving two streets together and cutting one: auto names follow the new lay
  road(c, 2, 10, 8, 10); road(c, 14, 10, 20, 10);
  const two = streetsOf(c).list.filter(s => s.axis === 'x');
  assert.equal(two.length, 2);
- const [left, right] = two.sort((p, q) => p.x0-q.x0);
+ const [left] = two.sort((p, q) => p.x0-q.x0);
  const joined = new City(N); road(joined, 2, 10, 20, 10);
  assert.equal(streetsOf(joined).list.filter(s => s.axis === 'x').length, 1);
  const again = new City(N); road(again, 2, 10, 20, 10);

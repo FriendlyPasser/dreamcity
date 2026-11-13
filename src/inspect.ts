@@ -1,6 +1,6 @@
 // Pure helpers for M6 batch-2 UI: cost tags, building cards, erase/zone plans. No DOM.
 import { DECORS, decorOf } from './decor';
-import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
+import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
@@ -20,7 +20,6 @@ import { NEED_KINDS, NEED_LABEL, WHY_NEED, needsAt, worstNeed, type NeedKind } f
 import { shopOf } from './shops';
 import { cityNames, type Address, type CityNames } from './names';
 
-const yuan = (n: number) => `¥${Math.round(n).toLocaleString('zh-CN')}`;
 const pct = (v: number) => `${Math.round(Math.max(0, Math.min(1, v))*100)}%`;
 
 export type CostTag = { text: string; bad: boolean };

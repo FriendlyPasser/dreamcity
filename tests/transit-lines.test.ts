@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { City } from '../src/core';
 import { newState, step, pinFree, type SimState } from '../src/sim';
 import { applyEdit, beginUndo, finishUndo, type Edit } from '../src/edits';
-import { planTransit, Seats, busFlow, busesFor, TRANSIT, MODES, TRANSFER_MINUTES, LANE_COST, LINE_COLORS, MAX_VEHICLES, type BusLine } from '../src/transit';
+import { planTransit, Seats, busFlow, vehiclesFor, TRANSIT, MODES, TRANSFER_MINUTES, LANE_COST, LINE_COLORS, MAX_VEHICLES, type BusLine } from '../src/transit';
 import { computeTraffic, roadAccess, roadComponents, congestedCost, carCapacity, BASE_COMMUTE } from '../src/traffic';
 import { ROAD_LEVELS } from '../src/roads';
 import { lineListHtml } from '../src/transitui';
@@ -151,7 +151,7 @@ test('save 23: a version-22 save loads with no lanes and its lines run two buses
  const { lanes: _l, ...oldSim } = structuredClone(s), old = { ...toStored({ city: c.serialize(), sim: s, savedAt: 1 }), version: 22, sim: oldSim };
  const up = migrate(structuredClone(old), 23); assert.equal(up.version, 23); assert.deepEqual((up.sim as SimState).lanes, []);
  const g = readSave(structuredClone(old)); assert.deepEqual(g.sim.lanes, []); assert.equal(g.sim.lines[0].vehicles, undefined);
- assert.equal(planTransit(c, g.sim.lines, g.sim.budget).lines[0].buses, busesFor(g.sim.budget));
+ assert.equal(planTransit(c, g.sim.lines, g.sim.budget).lines[0].buses, vehiclesFor(MODES.bus, g.sim.budget));
 });
 // Re-pinned for #108 step 1: buses now feel half of a jam, and riders can change lines once. On main (cef4ad8) this same
 // corridor town gave { h: 2068976017, pop: 81, money: 56195, rng: -1009497665 } over 60 days (about 31 riders a day; now 26).

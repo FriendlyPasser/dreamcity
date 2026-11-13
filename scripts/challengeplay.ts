@@ -2,24 +2,24 @@
 // (the same checks the worker runs), until the map stamps it. Pure and deterministic; `npm run balance:challenges` prints
 // the table (docs/challenges.md), and tests/challenges.test.ts checks the quick maps stamp.
 import { createChallenge, startChallenge, challengeById, type ChallengeId } from '../src/challenges';
-import { newState, step, census, computeDemand, utilitySupply, type SimState } from '../src/sim';
+import { newState, step, census, computeDemand, utilitySupply } from '../src/sim';
 import { applyEdit, type Edit } from '../src/edits';
 import { levelFor, MILESTONES } from '../src/progress';
 import { primeMailbox } from '../src/letters';
-import type { City, Zone, Point } from '../src/core';
+import type { Zone, Point } from '../src/core';
 import type { RoadLevel } from '../src/roads';
 
 // One step of a plan: an edit, done once the city has `pop` people (default 0) and the money for it. Steps run in order,
 // skipping those still waiting for people; a step the city cannot afford yet waits and holds the ones after it; a step refused
 // for another reason is dropped and logged.
-export type Step = { pop?: number; e: Edit; why?: string };
-export type ChallengeMonth = { month: number; pop: number; money: number; milestone: string; commute: number; riders: number; lines: number; balanced: boolean; progress: string };
+type Step = { pop?: number; e: Edit; why?: string };
+type ChallengeMonth = { month: number; pop: number; money: number; milestone: string; commute: number; riders: number; lines: number; balanced: boolean; progress: string };
 const P = (x: number, y: number): Point => ({ x, y });
-export const road = (x0: number, y0: number, x1: number, y1: number, level: RoadLevel = 1, pop = 0): Step => ({ pop, e: { t: 'road', a: P(x0, y0), b: P(x1, y1), level } });
-export const zone = (x0: number, y0: number, x1: number, y1: number, z: Zone, pop = 0): Step => ({ pop, e: { t: 'zone', a: P(x0, y0), b: P(x1, y1), z } });
-export const build = (kind: Extract<Edit, { t: 'service' }>['kind'], x: number, y: number, pop = 0): Step => ({ pop, e: { t: 'service', kind, p: P(x, y) } });
+const road = (x0: number, y0: number, x1: number, y1: number, level: RoadLevel = 1, pop = 0): Step => ({ pop, e: { t: 'road', a: P(x0, y0), b: P(x1, y1), level } });
+const zone = (x0: number, y0: number, x1: number, y1: number, z: Zone, pop = 0): Step => ({ pop, e: { t: 'zone', a: P(x0, y0), b: P(x1, y1), z } });
+const build = (kind: Extract<Edit, { t: 'service' }>['kind'], x: number, y: number, pop = 0): Step => ({ pop, e: { t: 'service', kind, p: P(x, y) } });
 // A street grid: lines every `pitch` tiles from (x0, y0), cols × rows cells; zones[j][i] paints cell (i, j) (0: none).
-export function grid(x0: number, y0: number, cols: number, rows: number, zones: (Zone | 0)[][], o: { pitch?: number; level?: RoadLevel; pop?: number } = {}): Step[] {
+function grid(x0: number, y0: number, cols: number, rows: number, zones: (Zone | 0)[][], o: { pitch?: number; level?: RoadLevel; pop?: number } = {}): Step[] {
  const p = o.pitch ?? 9, lv = o.level ?? 1, pop = o.pop ?? 0, out: Step[] = [], x1 = x0+cols*p, y1 = y0+rows*p;
  for (let j = 0; j <= rows; j++) out.push(road(x0, y0+j*p, x1, y0+j*p, lv, pop));
  for (let i = 0; i <= cols; i++) out.push(road(x0+i*p, y0, x0+i*p, y1, lv, pop));
@@ -28,7 +28,7 @@ export function grid(x0: number, y0: number, cols: number, rows: number, zones: 
 }
 const isMoney = (msg = '') => msg.startsWith('资金不够');
 
-export const clear = (x: number, y: number, pop = 0): Step => ({ pop, e: { t: 'clear', a: P(x, y), b: P(x, y) } });
+const clear = (x: number, y: number, pop = 0): Step => ({ pop, e: { t: 'clear', a: P(x, y), b: P(x, y) } });
 export type Play = { steps: Step[]; plants: Point[]; taxes?: { r: number; c: number; i: number }; budget?: number; lines?: { pop: number; stops: Point[] }[] };
 export function playChallenge(id: ChallengeId, play: Play, maxMonths = 60, log: string[] = []) {
  const city = createChallenge(id), ch = challengeById(id)!, s = newState(7), k = census(city);

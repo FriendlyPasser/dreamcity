@@ -2,7 +2,7 @@
 // concrete place. Pure and deterministic: candidates come from the day's analysis, and the only randomness is the wishes'
 // own stream (sim.wishRng), so the simulation's rng never moves. Accepting or declining is a player edit (edits.ts); an
 // accepted wish that comes true gives a small reward, the only way wishes touch the simulation (WISH.effects turns it off).
-import { BLOCK, WATER, ZONE_OF, housesPeople, residentsOf, type Building, type City } from './core';
+import { BLOCK, WATER, ZONE_OF, housesPeople, residentsOf, yuan, type Building, type City } from './core';
 import { loadOf } from './traffic';
 import { canUse } from './progress';
 import { bought, canExpand, expandLeft } from './terrain';
@@ -247,7 +247,6 @@ export function declineWish(s: SimState, id: number): string | null {
 
 // Copy (#81 tone: short, quiet, gentle about bad news). place: where the wish is, from #88's names.
 export type WishText = { title: string; body: string; hint: string; reward: string; place: string };
-const yuan = (v: number) => `¥${v.toLocaleString('zh-CN')}`;
 // Free build (#84) pays no money: a money wish is thanked with the letter alone.
 export const rewardText = (k: WishKind, free = 0) => { const r = REWARD[k]; return r.money ? (free ? '一封谢信' : yuan(r.money)) : '居民心情小升一阵'; };
 export function describeWish(city: City, s: Pick<SimState, 'streets'> & { free?: number }, w: Wish, names: CityNames = cityNames(city, s.streets)): WishText {

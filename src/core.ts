@@ -1,5 +1,5 @@
 // MAP_SIZE is the default for new maps; older saves were 128×128 (LEGACY_SIZE).
-export const TILE_W = 64, TILE_H = 32, MAP_SIZE = 256, LEGACY_SIZE = 128, CHUNK = 32;
+export const MAP_SIZE = 256, LEGACY_SIZE = 128, CHUNK = 32;
 export type Point = { x: number; y: number };
 export const iso = (x: number, y: number, z = 0): Point => ({ x: (x-y)*32, y: (x+y)*16-z });
 export const uniso = (x: number, y: number): Point => ({ x: x/64+y/32, y: y/32-x/64 });
@@ -54,10 +54,11 @@ export function uses(b: Pick<Building,'w'|'d'|'floors'|'kind'>) {
 // One definition of people and jobs, shared by the census, demand, traffic and the building card (#26):
 // residents and jobs scale with occupancy; WORKER_SHARE of residents look for a job.
 export const WORKER_SHARE = .55;
-const occOf = (b: Building) => b.occ ?? 1;
+export const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+export const yuan = (n: number) => `¥${Math.round(n).toLocaleString('zh-CN')}`;
+export const occOf = (b: Pick<Building, 'occ'>) => b.occ ?? 1;
 export const residentsOf = (b: Building) => Math.round(uses(b).r*occOf(b));
 export const jobsOf = (b: Building) => { const u = uses(b), o = occOf(b); return Math.round(u.c*o)+Math.round(u.i*o); };
-export const workersOf = (b: Building) => Math.round(residentsOf(b)*WORKER_SHARE);
 export const SERVICE_COLOR: Record<ServiceKind, number> = { utility:4, police:2, fire:0, school:3, clinic:1, park:1 };
 export function seeded(seed:number) { return () => { seed = Math.imul(1664525,seed)+1013904223|0; return (seed>>>0)/4294967296; }; }
 // Preset streets are two lanes wide on a 9-tile rhythm.

@@ -1,6 +1,6 @@
 // Player edits as plain commands. Pure and deterministic: the main thread applies them at once to its mirror for instant feedback,
 // the simulation worker applies the same command to the authoritative city, so both stay identical.
-import { City, lPath, specs, cloneBuilding, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type Point, type Zone, type ServiceKind } from './core';
+import { City, lPath, specs, cloneBuilding, yuan, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type Point, type Zone, type ServiceKind } from './core';
 import { TREE_COST, SERVICES, newBudgets, pinFree, type SimState, type Taxes } from './sim';
 import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
 import { canUse, MILESTONES, unlockLevel } from './progress';
@@ -11,7 +11,7 @@ import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './t
 import { BLOCK } from './core';
 import { stopSpot, tramStopSpot, TRANSIT, MODES, TRACK, STOP_KIND, colorsOf, lineMode, modeOf, isTrackRoad, trackPlan, trackRefusal, MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, LANE_LEVEL, LANE_COST, lanePlan, lineVehicles, type BusLine } from './transit';
 const validVehicles = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_VEHICLES;
-import { applyStreetName, type StreetStamp } from './names';
+import { applyStreetName } from './names';
 import { queueLetter, readLetter, isLetterTrigger, type LetterTrigger } from './letters';
 import { DECORS } from './decor';
 import { isLandmark, LANDMARKS, landmarkIn, type LandmarkKind } from './landmarks';
@@ -177,7 +177,6 @@ function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
  sim.money += u.spent;
  return { ok: true, sound: 'demolish', msg: u.spent ? `已撤销${u.label}，退回 ${yuan(u.spent)}。` : `已撤销${u.label}。` };
 }
-const yuan = (n: number) => `¥${Math.round(n).toLocaleString('zh-CN')}`;
 export const clampCell = (c: City, p: Point) => ({ x: Math.max(0, Math.min(c.size-1, p.x)), y: Math.max(0, Math.min(c.size-1, p.y)) });
 export const rect = (a: Point, b: Point) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });
 // Lay an L-shaped road of one level (#57). fresh: empty tiles to pave; changed: road tiles of another level to rebuild
@@ -203,11 +202,11 @@ export const NOT_OPEN = '这块地还没开放：在「扩张」里买下它。'
 // none of its kind standing yet (one per city): taken is the one already built. Freight (#103 step 4): a depot needs a 大道
 // along one side (avenue), a dock water along one side (shore) on a map that has water at all (wet).
 export function serviceSpot(city: City, sim: SimState, kind: Facility, p: Point) {
- const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d), road = sideTouches(city, p.x, p.y, w, d, (x, y) => city.road(x, y));
+ const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d), road = sideTouches(p.x, p.y, w, d, (x, y) => city.road(x, y));
  const taken = isLandmark(kind) ? landmarkIn(city, kind) : undefined;
  const need = isFreight(kind) ? FREIGHT_SITES[kind].need : null, wet = need !== 'water' || hasWater(city);
- const avenue = need !== 'avenue' || sideTouches(city, p.x, p.y, w, d, (x, y) => city.level(x, y) === 3);
- const shore = need !== 'water' || sideTouches(city, p.x, p.y, w, d, (x, y) => city.water(x, y) && !city.road(x, y));
+ const avenue = need !== 'avenue' || sideTouches(p.x, p.y, w, d, (x, y) => city.level(x, y) === 3);
+ const shore = need !== 'water' || sideTouches(p.x, p.y, w, d, (x, y) => city.water(x, y) && !city.road(x, y));
  const cost = facilityInfo(kind).cost; return { free, road, avenue, shore, wet, cost, taken, w, d, ok: free && road && avenue && shore && wet && !taken && cost<=sim.money && canUse(sim, kind) };
 }
 export const facilityInfo = (k: Facility): { label: string; cost: number; upkeep: number; desc: string } => isLandmark(k) ? { ...LANDMARKS[k], upkeep: 0 } : isLarge(k) ? LARGE[k] : isFreight(k) ? FREIGHT_SITES[k] : SERVICES[k];

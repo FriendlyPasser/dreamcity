@@ -24,7 +24,7 @@ export const carCapacity = (level: number, lane = false) => roadSpec(level).capa
 export const congestedCost = (flow: number, level = 1, lane = false) => { const r = roadSpec(level); return r.time*Math.min(MAX_SLOWDOWN, 1+.15*(flow/carCapacity(level, lane))**4); };
 // How full a road tile is relative to its own level's capacity (1 = at capacity).
 export const loadOf = (roads: Uint8Array, flow: Float32Array, i: number, lane = false) => flow[i]/carCapacity(roads[i], lane);
-const neighbours = (i: number, n: number) => { const x = i%n, y = (i/n)|0; return [x>0?i-1:-1, x<n-1?i+1:-1, y>0?i-n:-1, y<n-1?i+n:-1]; };
+export const neighbours = (i: number, n: number) => { const x = i%n, y = (i/n)|0; return [x>0?i-1:-1, x<n-1?i+1:-1, y>0?i-n:-1, y<n-1?i+n:-1]; };
 // Minimal binary heap keyed by cost.
 class Heap {
  private k: number[] = []; private v: number[] = [];

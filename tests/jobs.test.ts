@@ -106,7 +106,7 @@ test('mood: jobless share costs in proportion, employed workers only pay for lon
 });
 
 test('sim, building card, HUD tip and demand tip report employment apart from job supply', () => {
- const { c, residents, homes, shop } = towersAndOneShop();
+ const { c, homes, shop } = towersAndOneShop();
  put(c, 'utility', 30, 21);
  for (const h of homes) h.occ = 1; shop.occ = 1;
  const s = newState(7), a = analyze(c, s);

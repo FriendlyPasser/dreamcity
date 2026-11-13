@@ -23,7 +23,6 @@ export function addPhoto(list: AlbumPhoto[], p: AlbumPhoto): AlbumPhoto[] {
  while (next.length > ALBUM_MAX) next.splice(1, 1);
  return next;
 }
-export function hasPhoto(list: AlbumPhoto[], level: number) { return list.some(x => x.level === level); }
 
 /** Album entries from a file or the database: anything malformed or over the size cap is dropped, never fatal. */
 export function checkAlbum(raw: unknown): AlbumPhoto[] {

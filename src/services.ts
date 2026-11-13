@@ -1,8 +1,8 @@
 // Pure summary of the six municipal services: coverage, capacity, upkeep, and the most underserved district (#109). No DOM.
-import { City, SERVICE_KINDS, ZONE_OF, housesPeople, type Building, type ServiceKind } from './core';
+import { City, SERVICE_KINDS, ZONE_OF, housesPeople, occOf, type Building, type ServiceKind } from './core';
 import { isLarge, serviceOf } from './large';
 import { cityNames } from './names';
-import { occ, uses, census, serviceBudget, SERVICE_CATCHMENT, SERVICE_LOAD, SVC_NAME, type Analysis, type SimState } from './sim';
+import { uses, census, serviceBudget, SERVICE_CATCHMENT, SERVICE_LOAD, SVC_NAME, type Analysis, type SimState } from './sim';
 import type { Spot } from './blockers';
 import type { Layer } from './tools';
 
@@ -46,7 +46,7 @@ export function serviceRows(city: City, sim: SimState, a: Analysis | null): Serv
  for (const b of city.buildings.values()) {
   if (isLarge(b.kind)) { const k = serviceOf(b.kind); if (k) counts[k]++; }
   else if (housesPeople(ZONE_OF[b.kind])) {
-   const pop = Math.round(uses(b).r * occ(b));
+   const pop = Math.round(uses(b).r * occOf(b));
    if (pop <= 0) continue;
    total += pop;
    const ad = names.addr.get(b.id);

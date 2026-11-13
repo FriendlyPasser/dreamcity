@@ -1,6 +1,6 @@
 // Shop, street and house names (#81). Presentation only: auto names are computed from the city's terrain seed and
 // the layout, and are not saved. A street name the player has changed is stored as a stamp on one of its tiles.
-import { City, ZONE_OF, housesPeople, specs, type Building } from './core';
+import { City, ZONE_OF, housesPeople, type Building } from './core';
 import { shopOf, hasShop } from './shops';
 
 export const SHOP_NAMES: Record<string, string[]> = {
@@ -212,8 +212,6 @@ export function applyStreetName(city: City, stamps: StreetStamp[], at: number, a
  if (name && name !== street.auto) next.push({ at: street.anchor, axis: street.axis, name });
  return { stamps: next, ok: true, msg: name && name !== street.auto ? `这条街改名为「${name}」。` : `已恢复自动街名「${street.auto}」。` };
 }
-// For the card subtitle / title helpers that want a label plus floors.
-export const kindLabel = (b: Pick<Building, 'kind'>) => specs[b.kind].label;
 
 export type CityNames = { shops: Map<number, string>; addr: Map<number, Address>; streets: StreetMap };
 export function cityNames(city: City, stamps: StreetStamp[] = []): CityNames {

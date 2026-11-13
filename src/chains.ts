@@ -5,7 +5,7 @@
 // Workshops process crops and wood and split their capacity between the two (goods.ts economy). Tech parks only assemble
 // imported parts, so a network without a city gate gets no appliances made. Shops sell all three (one shop job sells each
 // chain's retailPerJob, ten resident-days of supply, so the same shops serve every tier).
-import { economy, chainGaps, chainTrade, noChain, type ChainBalance, type ChainId, type ChainStats, type Commodity, type NetFreight } from './goods';
+import { economy, chainGaps, chainTrade, type ChainBalance, type ChainId, type ChainStats, type Commodity, type NetFreight } from './goods';
 import { FOOD_CHAIN } from './food';
 import type { City } from './core';
 // Daily goods: perPerson .5 a day; a 2×2 林场 grows 15 a tile (60 a day, ~120 medium-density residents) with 8 jobs, fewer than
@@ -34,18 +34,11 @@ export const APPL_CHAIN: Commodity = {
 export type Chain = Commodity & { id: ChainId };
 export const CHAINS = [FOOD_CHAIN, DAILY_CHAIN, APPL_CHAIN] as readonly Chain[];
 export type Chains<T> = Record<ChainId, T>;
-export const noChains = (): Chains<ChainStats> => ({ food: noChain(), daily: noChain(), appl: noChain() });
 export function balanceChains(city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>): Chains<ChainBalance> {
  const [food, daily, appl] = economy(CHAINS, city, comp, access, gate, canImport, afford, freight);
  return { food, daily, appl };
 }
-// The day's trade money over every chain, at list prices.
-export function tradeAll(s: Chains<ChainStats>) {
- let imports = 0, exports = 0;
- for (const k of CHAINS) { const t = chainTrade(k, s[k.id]); imports += t.imports; exports += t.exports; }
- return { imports, exports };
-}
-// The same, network by network at each network's freight discount (#103 step 4): what the city's shops and workshops paid.
+// The day's trade money, network by network at each network's freight discount (#103 step 4): what the city's shops and workshops paid.
 export function tradeNets(bal: Chains<ChainBalance>) {
  let imports = 0, exports = 0;
  for (const k of CHAINS) for (const g of bal[k.id].groups) { const t = chainTrade(k, g); imports += t.imports; exports += t.exports; }

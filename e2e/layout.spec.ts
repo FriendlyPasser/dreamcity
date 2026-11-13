@@ -20,7 +20,8 @@ test('抽屉：财政与设置在视口内、不挡底部工具，Esc 与点外�
     const [box] = await boxOf(page, [drawer]);
     expect(inside(box, vp), `${drawer} inside ${JSON.stringify(box)}`).toBe(true);
     expect(await d.evaluate(e => e.scrollWidth <= e.clientWidth + 1), `${drawer} has no sideways overflow`).toBe(true);
-    await expectClickable(page, ['[data-tool]', `${drawer} [data-close-drawer]`], `${drawer} open`);
+    if (drawer === '#drawer-settings') await page.locator('#volume').scrollIntoViewIfNeeded();
+    await expectClickable(page, ['[data-tool]', `${drawer} [data-close-drawer]`, ...(drawer === '#drawer-settings' ? ['#volume'] : [])], `${drawer} open`);
     await page.keyboard.press('Escape');
     await expect(d).toBeHidden();
   }

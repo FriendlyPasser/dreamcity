@@ -114,7 +114,7 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   });
  }
  const inTotal = nets.map(() => 0);
- chains.forEach((k, ci) => {
+ chains.forEach((_, ci) => {
   const o = out[ci];
   for (const [id, r] of o.role) if (r.proc) o.role.set(id, { ...r, proc: r.proc*split[o.group.get(id)!][ci] });
   o.groups.forEach((g, gi) => {
@@ -136,7 +136,7 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   if (g.outside) { g.exported = Math.max(0, g.local-g.sold); g.rawOut = Math.max(0, g.raw-g.proc); outTotal[gi] += g.exported+g.rawOut; }
  }));
  const fout = share(outTotal);
- chains.forEach((k, ci) => {
+ chains.forEach((_, ci) => {
   const o = out[ci];
   o.groups.forEach((g, gi) => {
    const f = fout[gi]; g.heldOut = f < 1 ? (g.exported+g.rawOut)*(1-f) : 0;

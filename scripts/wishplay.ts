@@ -10,11 +10,11 @@ import { TRANSIT } from '../src/transit';
 import { WATER, type City, type Zone } from '../src/core';
 import { PARK_OK, type Wish } from '../src/wishes';
 
-export type WishMonth = { month: number; pop: number; milestone: string; offered: number; accepted: number; declined: number; done: number; withdrawn: number; open: number; minDoable: number; kinds: string };
+type WishMonth = { month: number; pop: number; milestone: string; offered: number; accepted: number; declined: number; done: number; withdrawn: number; open: number; minDoable: number; kinds: string };
 const REACT = 2, FIX = 15; // days before the player answers a new wish, and before it fixes one it took on
 
 // Whether the player could act on the wish today (unlocked, affordable, the place reachable).
-export function doable(city: City, s: SimState, w: Wish) {
+function doable(city: City, s: SimState, w: Wish) {
  switch (w.kind) {
   case 'park': return s.money >= SERVICES.park.cost && parkSpot(city, s, w) !== null;
   case 'bus': return isUnlocked(s.milestone, 'bus') && s.money >= 2*TRANSIT.stopCost;
@@ -37,7 +37,7 @@ function parkSpot(city: City, s: SimState, w: Wish) {
  spots.set(w.id, { day: s.day, p });
  return p;
 }
-function town(city: City, s: SimState, ok: (e: Edit) => boolean) {
+function town(ok: (e: Edit) => boolean) {
  const zone = (x0: number, y0: number, x1: number, y1: number, z: Zone) => ok({ t: 'zone', a: { x: x0, y: y0 }, b: { x: x1, y: y1 }, z });
  const road = (x0: number, y0: number, x1: number, y1: number) => ok({ t: 'road', a: { x: x0, y: y0 }, b: { x: x1, y: y1 } });
  ok({ t: 'service', kind: 'utility', p: { x: 100, y: 125 } });
@@ -45,7 +45,7 @@ function town(city: City, s: SimState, ok: (e: Edit) => boolean) {
  road(110, 112, 140, 112); road(110, 143, 140, 143);
  zone(111, 113, 139, 126, 1); zone(111, 129, 124, 142, 2); zone(126, 129, 139, 142, 3);
 }
-function grow(city: City, s: SimState, month: number, ok: (e: Edit) => boolean) {
+function grow(month: number, ok: (e: Edit) => boolean) {
  const road = (x0: number, y0: number, x1: number, y1: number) => ok({ t: 'road', a: { x: x0, y: y0 }, b: { x: x1, y: y1 } });
  const zone = (x0: number, y0: number, x1: number, y1: number, z: Zone) => ok({ t: 'zone', a: { x: x0, y: y0 }, b: { x: x1, y: y1 }, z });
  if (month === 3) { road(110, 100, 110, 111); road(120, 100, 120, 111); road(130, 100, 130, 111); road(110, 100, 130, 100); zone(111, 101, 129, 111, 1); }
@@ -91,11 +91,11 @@ export function playWishes(months = 12) {
  spots.clear();
  const city = createNew(256, { preset: 'valley', seed: 3 }), s = newState(7), rows: WishMonth[] = [];
  const ok = (e: Edit) => applyEdit(city, s, e).ok;
- town(city, s, ok);
+ town(ok);
  const seen = new Map<number, Wish>(), took = new Map<number, number>(), declined = new Set<number>(), done = new Set<number>(), fixed = new Set<number>();
  let zeroDays = 0, declinedJam = false;
  for (let m = 1; m <= months; m++) {
-  grow(city, s, m, ok);
+  grow(m, ok);
   const row: WishMonth = { month: m, pop: 0, milestone: '', offered: 0, accepted: 0, declined: 0, done: 0, withdrawn: 0, open: 0, minDoable: 99, kinds: '' };
   const kinds: string[] = [];
   for (let d = 0; d < 30; d++) {

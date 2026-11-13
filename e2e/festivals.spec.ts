@@ -49,6 +49,11 @@ test('城市小事：选择在那条街上留下痕迹，可以撤销', async ({
   await game.dc(d => d.queueEvent('market'));
   const chip = page.locator('[data-alert="event"]');
   await expect(chip).toBeVisible();
+  await expect(page.locator('#event-dialog')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('城市小事');
+  // The map and shortcuts keep working while it waits.
+  await page.keyboard.press('2');
+  await expect(page.locator('[data-tool="road"]')).toHaveAttribute('aria-pressed', 'true');
   await chip.click();
   await expect(page.locator('#event-title')).toHaveText('周末市集');
   // The dialog names the street the market would be on.
@@ -70,4 +75,7 @@ test('城市小事：选择在那条街上留下痕迹，可以撤销', async ({
   expect(await game.dc(d => ({ traces: d.sim.traces.length, money: d.sim.money }))).toEqual({ traces: 0, money });
   await expect.poll(() => game.dc(d => d.festive.marks)).toBe(0);
   await expect(chip).toBeVisible();
+  await chip.click();
+  await page.click('#event-choices [data-choice="skip"]');
+  await expect(chip).toHaveCount(0);
 });
