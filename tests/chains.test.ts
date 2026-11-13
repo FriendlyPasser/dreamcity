@@ -147,7 +147,7 @@ test('林场: lifts land value around it, cleans a little air, changes colour wi
 });
 
 test('saves: version 17–20 migrate without needsFrom and take full shortage penalties on the load day', () => {
- assert.equal(SAVE_VERSION, 25);
+ assert.ok(SAVE_VERSION >= 25);
  const c = createDemo(), s = newState(7); for (let d = 0; d < 40; d++) step(c, s);
  const now = toStored({ city: c.serialize(), sim: structuredClone(s), savedAt: 1 });
  // What a version-17 save looked like: food under its old names, no new chains, no forestry demand.

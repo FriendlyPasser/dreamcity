@@ -4,7 +4,7 @@ import { LANDMARK_KINDS, LANDMARKS } from './landmarks';
 import { LARGE_KINDS, LARGE } from './large';
 import { FREIGHT_KINDS, FREIGHT_SITES } from './freight';
 import { SERVICE_KINDS } from './core';
-import { SERVICES } from './sim';
+import { SERVICES, SVC_NAME } from './sim';
 import { ROAD_LEVELS, ROAD_ORDER } from './roads';
 import { TRANSIT, LANE_COST, MODES, TRACK } from './transit';
 import { PRESET_LABEL } from './core';
@@ -27,7 +27,8 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div class="layer-legend" id="layer-legend" hidden><b id="layer-legend-name"></b><span>低</span><i></i><span>高</span><small id="layer-legend-note"></small></div>
  <aside id="drawer-finance" class="drawer" hidden aria-label="财政"><div class="panel-title">财政 · 税率与预算</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
  ${(['r','c','i'] as const).map((k,i)=>`<label class="slider"><span>${['住宅税','商业税','工业税'][i]}</span><input type="range" min="0" max="20" step="1" data-tax="${k}"><b id="tax-${k}"></b></label>`).join('')}
- <label class="slider"><span>服务预算</span><input type="range" min="50" max="150" step="10" id="budget"><b id="budget-v"></b></label>
+ ${SERVICE_KINDS.map(k=>`<label class="slider"><span>${SVC_NAME[k]}预算</span><input type="range" min="50" max="150" step="10" data-budget="${k}"><b id="budget-${k}"></b></label>`).join('')}
+ <button type="button" id="open-services" class="btn-text drawer-link">服务详情与覆盖 →</button>
  <div class="ledger" id="ledger"></div>
  <details class="trends-box" id="trends"><summary>近 12 个月趋势</summary><div id="trend-body"></div></details></aside>
  <aside id="drawer-settings" class="drawer" hidden aria-label="存档与设置"><div class="panel-title">存档与设置</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
@@ -76,5 +77,6 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div class="choices"><button id="start-guided" class="btn primary">从一片空地开始 <small>带新手引导</small></button><button id="start-demo" class="btn">先逛逛银杏街区 <small>已经建好的示例</small></button></div></dialog>
  <dialog id="event-dialog"><small class="eyebrow">城市小事</small><h2 id="event-title"></h2><p id="event-body"></p><p id="event-place" class="event-place"></p><div class="choices" id="event-choices"></div></dialog>
  <aside id="wish-list" class="wish-pop" aria-label="居民心愿" hidden><small class="eyebrow">居民心愿</small><ul id="wish-items" class="wish-items"></ul></aside><dialog id="mail-dialog"><small class="eyebrow">信箱</small><p class="note" id="mail-empty" hidden>还没有来信。</p><ul id="mail-list" class="mail-list"></ul><article id="mail-read" hidden><button type="button" class="mail-from" id="mail-from"></button><time id="mail-date"></time><p id="mail-body"></p><button type="button" class="btn-text" id="mail-locate">看这个地址</button></article></dialog>
- <dialog id="industry-dialog" class="industry-dialog" aria-labelledby="industry-title"><button type="button" class="icon-btn close" id="industry-close" aria-label="关闭">✕</button><small class="eyebrow">产业</small><h2 id="industry-title">东西从哪里来</h2><p class="ind-sub">今天 · 原料 → 加工 → 商店，两头是城外。点一格，看那样东西的供应图层。</p><div id="industry-rows" class="ind-rows"></div></dialog>`;
+ <dialog id="industry-dialog" class="industry-dialog" aria-labelledby="industry-title"><button type="button" class="icon-btn close" id="industry-close" aria-label="关闭">✕</button><small class="eyebrow">产业</small><h2 id="industry-title">东西从哪里来</h2><p class="ind-sub">今天 · 原料 → 加工 → 商店，两头是城外。点一格，看那样东西的供应图层。</p><div id="industry-rows" class="ind-rows"></div></dialog>
+ <dialog id="service-dialog" class="service-dialog" aria-labelledby="service-title"><button type="button" class="icon-btn close" id="service-close" aria-label="关闭">✕</button><small class="eyebrow">公共服务</small><h2 id="service-title">设施预算与覆盖</h2><p class="ind-sub">各项服务的预算只影响该项覆盖与维护费；点「最缺」定位到最需要的街区。</p><div id="service-rows" class="svc-rows"></div></dialog>`;
 }

@@ -541,3 +541,35 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
  .ind-rows{gap:var(--sp-2)}
 }
 .ledger .ledger-h{grid-column:1/-1;font-style:normal;color:var(--soft);letter-spacing:1px;margin-top:var(--sp-2);padding-top:var(--sp-2);border-top:1px dashed var(--line)}
+.drawer-link{display:block;width:100%;text-align:right;margin:2px 0 6px;font-size:var(--fs-min)}
+/* Service panel (#109): 6 municipal services, coverage, capacity, upkeep, budget slider, and worst district jump. */
+.service-dialog{max-width:min(720px,calc(100vw - 24px));width:min(720px,calc(100vw - 24px));box-sizing:border-box;max-height:calc(100dvh - 24px);overflow:auto;padding:22px 22px 16px;line-height:1.4}
+.service-dialog .eyebrow{display:block;margin-bottom:.15rem}
+.service-dialog h2{margin:0 0 .15rem;font-size:var(--fs-title)}
+.service-dialog .close{top:14px;right:14px}
+.svc-rows{display:grid;gap:6px}
+.svc-row{border:1.5px solid var(--outline-soft);border-radius:var(--r-md);background:var(--raised);padding:6px 10px;display:grid;gap:3px}
+.svc-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:var(--fs-sm)}
+.svc-meta{font-size:var(--fs-min);color:var(--soft)}
+.svc-stats{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:var(--fs-min);color:var(--muted)}
+.svc-ctrl{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.svc-slider{display:flex;align-items:center;gap:8px;font-size:var(--fs-min);min-width:160px;flex:1 1 170px}
+.svc-slider input{flex:1;min-width:72px;accent-color:var(--accent)}
+.svc-slider b{min-width:38px;text-align:right;font-variant-numeric:tabular-nums}
+.svc-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.svc-actions button{border:1px solid var(--outline-soft);border-radius:var(--r-sm);background:var(--paper);padding:2px 8px;font-size:var(--fs-min);color:var(--ink);cursor:pointer;font-family:inherit;white-space:nowrap}
+.svc-actions button:hover:not(:disabled){border-color:var(--outline);background:var(--raised)}
+.svc-actions button:disabled{opacity:.6;cursor:default}
+@media (max-width:600px){
+ .service-dialog{padding:16px 12px 10px}
+ .service-dialog .ind-sub{margin-bottom:6px}
+ .svc-rows{gap:4px}
+ .svc-row{padding:4px 8px;gap:2px}
+ .svc-ctrl{gap:4px}
+ .svc-slider{min-width:130px;flex:1 1 130px}
+}
+@media (max-height:640px){
+ .service-dialog{padding:16px 18px 10px}
+ .svc-rows{gap:4px}
+ .svc-row{padding:5px 8px;gap:2px}
+}

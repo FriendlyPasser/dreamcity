@@ -2,7 +2,7 @@
 import { DECORS, decorOf } from './decor';
 import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
-import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, buildingEntry, type SimState, type Analysis } from './sim';
+import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { canUse, MILESTONES, unlockLevel } from './progress';
 import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, freightReason, type Facility } from './edits';
@@ -298,11 +298,11 @@ function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building
  const base = serviceOf(b.kind); if (!base) return null;
  const big = isLarge(b.kind) ? LARGE[b.kind] : null, rows: [string, string][] = [];
  if (base==='utility') {
-  rows.push(['供给', `${Math.round((big ? big.capacity : UTILITY_CAPACITY)*sim.budget)}`]);
+  rows.push(['供给', `${Math.round((big ? big.capacity : UTILITY_CAPACITY)*serviceBudget(sim, base))}`]);
   if (a) rows.push(['全城用量 / 供给', `${a.utility.demand} / ${a.utility.capacity}`]);
   return rows;
  }
- rows.push(['覆盖', `沿道路 ${Math.round((big ? big.radius : SERVICES[base].radius)*Math.sqrt(sim.budget))} 格`]);
+ rows.push(['覆盖', `沿道路 ${Math.round((big ? big.radius : SERVICES[base].radius)*Math.sqrt(serviceBudget(sim, base)))} 格`]);
  const per = big ? big.capacity : SERVICE_LOAD[base];
  if (per) {
   rows.push(['本座容量', `${per} 人`]);

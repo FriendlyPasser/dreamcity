@@ -54,10 +54,11 @@
 //     line. A version-23 save has no track, and every line in it is a bus line, so it runs day by day as before.
 // 25  Drop the 90-day buffer for old saves (#110): sim.needsFrom is removed from version 18–24 saves; daily goods and
 //     appliances count in full from the load day.
+// 26  Per-service budgets (#109): sim.budgets splits sim.budget across the 6 public services; older saves copy sim.budget.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
-import { City, BLOCK, LEGACY_SIZE, specs, type Building, type CityData, type Kind } from './core';
-import { upgradeState, HISTORY_MONTHS, WISH_SALT, EVENT_SALT, type SimState, type MonthPoint } from './sim';
+import { City, BLOCK, LEGACY_SIZE, SERVICE_KINDS, specs, type Building, type CityData, type Kind } from './core';
+import { upgradeState, newBudgets, HISTORY_MONTHS, WISH_SALT, EVENT_SALT, type SimState, type MonthPoint } from './sim';
 import { MAX_TRACES, TRACE_KINDS, SOFT_EVENTS } from './events';
 import { FESTIVALS } from './festivals';
 import { DECORS } from './decor';
@@ -72,7 +73,7 @@ import { checkAlbum, type AlbumPhoto } from './album';
 import { FLOW_KEYS, noChain } from './goods';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 25;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 26;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -172,6 +173,11 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   const { needsFrom: _, ...sim } = raw.sim;
   return { ...raw, version: 25, sim };
  },
+ 25: raw => {
+  if (!isObj(raw.sim)) return { ...raw, version: 26 };
+  const base = typeof raw.sim.budget === 'number' && Number.isFinite(raw.sim.budget) ? raw.sim.budget : 1;
+  return { ...raw, version: 26, sim: { ...raw.sim, budgets: isObj(raw.sim.budgets) ? { ...newBudgets(base), ...raw.sim.budgets } : newBudgets(base) } };
+ },
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -262,6 +268,8 @@ function checkSim(raw: unknown): SimState {
  if (s.pop < 0 || s.jobs < 0 || s.commute < 0) bad('人口 / 岗位 / 通勤');
  if (s.happiness < 0 || s.happiness > 1) bad('happiness');
  if (s.budget <= 0 || s.budget > 3) bad('budget');
+ if (raw.budgets !== undefined && !isObj(raw.budgets)) bad('budgets');
+ for (const k of SERVICE_KINDS) { const v = s.budgets[k]; if (!fin(v) || v <= 0 || v > 3) bad(`budgets.${k}`); }
  for (const k of ['r', 'c', 'i'] as const) { if (!fin(s.taxes[k]) || s.taxes[k] < 0 || s.taxes[k] > 100) bad(`taxes.${k}`); if (!fin(s.demand[k])) bad(`demand.${k}`); }
  for (const k of ['tax', 'roads', 'services', 'trees', 'imports', 'exports', 'fares', 'transit', 'taxR', 'wages'] as const) if (!fin(s.ledger[k])) bad(`ledger.${k}`);
  if (raw.econ !== undefined && !isObj(raw.econ)) bad('econ');
