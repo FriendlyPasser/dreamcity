@@ -698,8 +698,8 @@ export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);r
 export class ArtCache {
  private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null;signs:Point[]}>();
  private textures=0;
- constructor(private app:Application){}
- private bake(g:Graphics):Tex|null{const b=g.getLocalBounds();if(!b.width){g.destroy();return null;}const t={texture:this.app.renderer.generateTexture({target:g,frame:new Rectangle(b.x,b.y,b.width,b.height),resolution:2,antialias:true}),x:b.x,y:b.y};g.destroy();this.textures++;return t;}
+ constructor(private app:Application,private bakeOpts:{resolution?:number;antialias?:boolean}={}){}
+ private bake(g:Graphics):Tex|null{const b=g.getLocalBounds();if(!b.width){g.destroy();return null;}const t={texture:this.app.renderer.generateTexture({target:g,frame:new Rectangle(b.x,b.y,b.width,b.height),resolution:this.bakeOpts.resolution??2,antialias:this.bakeOpts.antialias??true}),x:b.x,y:b.y};g.destroy();this.textures++;return t;}
  get(b:Building,season:Season,facade=false){
   const key=artKey(b,season,facade);let v=this.cache.get(key);
   if(!v){const art=drawBuilding(b,season,facade),main=this.bake(art.g)!,f=art.flags.map(g=>this.bake(g));

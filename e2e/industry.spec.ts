@@ -77,8 +77,8 @@ test('财政抽屉：按商品列出今天的进出口，另列上月工资总�
 
 test('建筑卡：商店写今天的营业额、利润和货从哪里来；住宅写想买和买到的', async ({ page, game }) => {
   await game.boot();
-  await page.click('[data-speed="1"]'); await expect.poll(() => game.speed()).toBe('0');
   await expect.poll(() => game.dc(d => !!d.sim.econ && d.sim.econ.turnover > 0)).toBe(true);
+  await page.click('[data-speed="1"]'); await expect.poll(() => game.speed()).toBe('0');
   await game.tool('select');
   const list = await game.dc(d => d.list());
   const read = async (kinds: string[], want: string) => {

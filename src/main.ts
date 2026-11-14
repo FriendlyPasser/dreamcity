@@ -74,17 +74,18 @@ const evalAllowed=(()=>{try{return new Function('return true')()===true;}catch{r
 if(!evalAllowed)await import('pixi.js/unsafe-eval');
 // ?e2e (browser regression runs, e2e/fixtures.ts): no canvas MSAA. CI renders WebGL in software, where antialiasing every frame
 // is the main cost and makes each page step take seconds; the tests check state, not pixels.
-const app=new Application();await app.init({resizeTo:window,backgroundAlpha:0,antialias:!new URLSearchParams(location.search).has('e2e'),resolution:Math.min(devicePixelRatio,2),autoDensity:true});
+const E2E=new URLSearchParams(location.search).has('e2e');
+const app=new Application();await app.init({resizeTo:window,backgroundAlpha:0,antialias:!E2E,resolution:E2E?1:Math.min(devicePixelRatio,2),autoDensity:true});
 $('#scene').appendChild(app.canvas);
 // Cars sit between ground and buildings: buildings never stand on roads, so only shadows (correctly) fall over them.
 // Lamp light pools sit on the ground untinted, so they glow when the scene darkens; fx (birds, leaves, cloud shadows) floats above the city; sky (rain, snow) is in screen space.
 // Ground, lamp pools and info layers are cached per 32×32 chunk (see paintGround); `ground`/`lamps` point at the chunk being painted.
 const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),cars=new Graphics(),objects=new Container(),streetLayer=new Container(),fx=new Graphics(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,cars,streetLayer,objects,fx,overlay,markers);
 let ground=new Graphics(),lamps=new Graphics();
-const vehicles=new Vehicles(cars),ambience=new Ambience(fx,sky);app.stage.addChild(world,sky);
+const vehicles=new Vehicles(cars),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
 // Festivals and event traces (#82): stalls and people on the ground under the buildings, lanterns and bunting over them, their
 // night glow untinted (like lamp pools), fireworks in screen space under the rain.
-const festive=new Festive(app.renderer);world.addChildAt(festive.ground,world.getChildIndex(objects));world.addChildAt(festive.air,world.getChildIndex(objects)+1);world.addChildAt(festive.glow,world.getChildIndex(festive.air)+1);app.stage.addChildAt(festive.sky,app.stage.getChildIndex(sky));
+const festive=new Festive(app.renderer,E2E?{resolution:1,antialias:false}:undefined);world.addChildAt(festive.ground,world.getChildIndex(objects));world.addChildAt(festive.air,world.getChildIndex(objects)+1);world.addChildAt(festive.glow,world.getChildIndex(festive.air)+1);app.stage.addChildAt(festive.sky,app.stage.getChildIndex(sky));
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 // Celebrations (#83, celebrate.ts): fireworks and confetti in screen space over everything, under the HUD.
 const celebLayer=new Graphics(),celeb=new Celebration(celebLayer);app.stage.addChild(celebLayer);let glow=0;
@@ -92,7 +93,7 @@ const celebLayer=new Graphics(),celeb=new Celebration(celebLayer);app.stage.addC
 const growthLayer=new Graphics(),growth=new Growth(growthLayer);world.addChildAt(growthLayer,world.getChildIndex(objects)+1);
 const landed=new Set<number>();
 reducedMotion.addEventListener('change',()=>{if(reducedMotion.matches){growth.clear();born.clear();landed.clear();updateObjects();}});
-const cache=new ArtCache(app);
+const cache=new ArtCache(app,E2E?{resolution:1,antialias:false}:undefined);
 const facadeOf=()=>sim.facade===1;
 // expandView: the map-expansion view (#58) is open over the 浏览 tool.
 let expandView=false;
@@ -114,6 +115,7 @@ function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand
 // from before the latest load belong to the previous city and are dropped.
 const worker=new Worker(new URL('./sim.worker.ts',import.meta.url),{type:'module'});
 const link=new SimLink(worker,{ack:a=>onAck(a),snapshot:(s,use,list)=>onSnapshot(s,use,list)}),ledger=link.ledger;
+if(E2E)link.setDayMs([Infinity,500,80,20]);
 function edit(e:Edit,undoing?:UndoEntry):EditResult{const r=applyEdit(city,sim,e);link.send(e,r,undoing);if(cityId)saves.saveSoon();return r;}
 function loadWorker(){link.load(city,sim);}
 // Saves take the worker's authoritative state (every edit sent before the request applied or refused), not the mirror.
@@ -404,7 +406,7 @@ let albumDue:{id:string;level:number;name:string}[]=[];
 function builtBox(){let x0=city.size,y0=city.size,x1=0,y1=0;for(const b of city.buildings.values()){x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.w);y1=Math.max(y1,b.y+b.d);}return x1>x0?{x0,y0,x1,y1}:null;}
 // ?e2e runs keep the camera still (tests click tiles through it) unless ?celebrate asks for the full show.
 let stillWhy=''; // why the last celebration kept the camera still (harness / tests)
-const celebCamera=!new URLSearchParams(location.search).has('e2e')||new URLSearchParams(location.search).has('celebrate');
+const celebCamera=!E2E||new URLSearchParams(location.search).has('celebrate');
 function party(size:CelebSize){
  if(reducedMotion.matches){stillWhy='reduced';return;} // only the banner
  const box=builtBox();
@@ -1284,6 +1286,7 @@ window.addEventListener('keyup',e=>{if(isTypingTarget(e.target as HTMLElement|nu
 document.addEventListener('visibilitychange',()=>{if(document.hidden){space=false;panKeys.clear();if(cityId)saves.autoSave();}});
 let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;render();});
 // The simulation clock lives in the worker; each frame only animates, interpolates and reports.
+if(E2E)app.ticker.maxFPS=30;
 let frames:number[]=[];app.ticker.add(t=>{
  frames.push(t.elapsedMS);if(frames.length>300)frames.shift();
  if(frames.length%30===0){const avg=frames.reduce((a,b)=>a+b,0)/frames.length;$('#perf').textContent=`${Math.round(1000/avg)} FPS · ${ordered.length} 可见物件 · ${cache.size} 缓存纹理 · ${city.size}² 地图 · 模拟 ${workerStepMs.toFixed(0)} ms/天（后台线程）`;}

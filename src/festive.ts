@@ -48,13 +48,13 @@ export class Festive {
  private key = ''; private sparks: Spark[] = []; private wait = .5; private seed = 7;
  // Baked pieces: festival ones are dropped when the festival changes; event traces are kept.
  private stamps = new Map<string, Stamp>(); private stampFest: FestivalId | null = null;
- constructor(private renderer?: Renderer) {}
+ constructor(private renderer?: Renderer, private bakeOpts: { resolution?: number; antialias?: boolean } = {}) {}
  get textures() { return this.stamps.size; }
  private rand() { this.seed = Math.imul(1664525, this.seed)+1013904223|0; return (this.seed>>>0)/4294967296; }
  private bake(g: Graphics): Tex | null {
   const b = g.getLocalBounds();
   if (!b.width || !this.renderer) { g.destroy(); return null; }
-  const t = { texture: this.renderer.generateTexture({ target: g, frame: new Rectangle(b.x, b.y, b.width, b.height), resolution: 2, antialias: true }), x: b.x, y: b.y };
+  const t = { texture: this.renderer.generateTexture({ target: g, frame: new Rectangle(b.x, b.y, b.width, b.height), resolution: this.bakeOpts.resolution ?? 2, antialias: this.bakeOpts.antialias ?? true }), x: b.x, y: b.y };
   g.destroy(); return t;
  }
  private stamp(key: string, draw: (g: Graphics, a: Graphics, l: Graphics) => void): Stamp {

@@ -25,7 +25,7 @@ export class Ambience {
  private clouds: Cloud[] = [];
  private nextFlock = 4;
  private seed = 11;
- constructor(private fx: Graphics, private sky: Graphics) {}
+ constructor(private fx: Graphics, private sky: Graphics, private weatherRate = .25) {}
  private rand() { this.seed = Math.imul(1664525, this.seed)+1013904223|0; return (this.seed>>>0)/4294967296; }
  get time() { return this.pose?.time ?? (this.alwaysDay ? .46 : this.clock/DAY_SECONDS%1); }
  get posed() { return !!this.pose; }
@@ -39,7 +39,7 @@ export class Ambience {
   const day = Math.floor(this.clock/DAY_SECONDS);
   this.weather = this.pose?.weather ?? this.forced ?? weatherOf(day, v.season);
   const target = { cloud: this.weather==='clear' ? 0 : 1, rain: this.weather==='rain' ? 1 : 0, snow: this.weather==='snow' ? 1 : 0 };
-  const k = this.pose ? 1 : running ? Math.min(1, dt*.25) : 0; // a pose shows its weather at once
+  const k = this.pose ? 1 : running ? Math.min(1, dt * this.weatherRate) : 0; // a pose shows its weather at once
   for (const key of ['cloud', 'rain', 'snow'] as const) this.mix[key] += (target[key]-this.mix[key])*k;
   if (running) this.step(dt, v);
   this.draw();
