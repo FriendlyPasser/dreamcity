@@ -16,13 +16,13 @@ import { noChain, type ChainBalance, type ChainStats } from './goods';
 import { roadComponents, neighbours } from './traffic';
 import { roadSpec, isLevel } from './roads';
 import { planTransit, transitCover, TRANSIT, MODES, TRACK, type BusLine, type TransitPlan } from './transit';
-import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, occOf, WORKER_SHARE, type Building, type Kind, type Zone, type ServiceKind } from './core';
+import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, occOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { maybeWriteLetters, type Letter } from './letters';
 import { stepWishes, type Wish, type WishDecline, type WishKind } from './wishes';
 import { homeBudgets, economyBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
 import { computeNeeds, noPopFlow, worstNeed, type NeedScores, type PopFlow } from './people';
-import { applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, settleAnnualAge, type AnnualPopStats } from './age';
+import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, serviceDemandOf, settleAnnualAge, workersOf, type AnnualPopStats } from './age';
 import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity, type ActiveLoan, type AusterityState } from './loans';
 // farm / mill: extra demand for farmland and workshops from the food chain (#53), on top of i (see demandOf); forest / lab:
 // the same for forestry (wood for daily goods) and tech parks (appliances), #103. mill takes the larger of food's and daily
@@ -185,13 +185,14 @@ export function capacity(b: Pick<Building,'w'|'d'|'floors'|'kind'>) { const u = 
 // Trams (#108 step 2): their stops cost more, and every tile of track that counts is kept up too.
 export const transitUpkeep = (stops: number, plan: TransitPlan, tramStops = 0) => stops*TRANSIT.stopUpkeep+tramStops*MODES.tram.stopUpkeep+plan.tracks.length*TRACK.upkeep+plan.lines.reduce((a, l) => a+(l.ok ? l.buses*l.mode.vehicleUpkeep : 0), 0);
 export function census(city: City) {
- let pop = 0, cJobs = 0, iJobs = 0, trees = 0, roads = 0, roadUpkeep = 0, stops = 0, tramStops = 0, freightUpkeep = 0;
+ let pop = 0, workers = 0, cJobs = 0, iJobs = 0, trees = 0, roads = 0, roadUpkeep = 0, stops = 0, tramStops = 0, freightUpkeep = 0;
  const services: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  const upkeepByService: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  // serviceUpkeep: monthly upkeep of every facility at budget 1, small and large (#78).
  let serviceUpkeep = 0;
  for (const b of city.buildings.values()) {
-  if (ZONE_OF[b.kind]) { const u = uses(b), o = occOf(b); pop += Math.round(u.r*o); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o); }
+  const z = ZONE_OF[b.kind];
+  if (z) { const u = uses(b), o = occOf(b); pop += Math.round(u.r*o); if (housesPeople(z)) workers += workersOf(b); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o); }
   else if (isService(b.kind)) { services[b.kind]++; const u = SERVICES[b.kind].upkeep; upkeepByService[b.kind] += u; serviceUpkeep += u; }
   else if (isLarge(b.kind)) { const u = LARGE[b.kind].upkeep, k = serviceOf(b.kind)!; upkeepByService[k] += u; serviceUpkeep += u; }
   else if (isFreight(b.kind)) { const u = FREIGHT_SITES[b.kind].upkeep; freightUpkeep += u; serviceUpkeep += u; }
@@ -199,20 +200,22 @@ export function census(city: City) {
  }
  // roads: road tiles of any level; roadUpkeep: their monthly upkeep by level (#57; 街道 ¥0.5 each, as before levels).
  for (const r of city.roads) if (r) { roads++; roadUpkeep += roadSpec(r).upkeep; }
- return { pop, cJobs, iJobs, trees, roads, roadUpkeep, services, serviceUpkeep, upkeepByService, freightUpkeep, stops, tramStops };
+ return { pop, workers, cJobs, iJobs, trees, roads, roadUpkeep, services, serviceUpkeep, upkeepByService, freightUpkeep, stops, tramStops };
 }
 // Residents want jobs; shops want shoppers; workshops want workers. Taxes and mood push all three.
 // Demand model coefficients, shared with the demand tooltip (explainDemand in inspect.ts) so the two cannot drift apart.
 // workers / shoppers / industry: share of residents who hold a job, shop, or staff industry; base: demand with nothing built;
 // gap weights scale a supply/need gap; happiness pivots at happyPivot; each tax point above BASE_TAX costs taxWeight.
+export type DemandCensus = { pop: number; workers?: number; cJobs: number; iJobs: number };
 export const DEMAND = {
- workers: WORKER_SHARE, shoppers: .18, industry: .5, base: { r: .35, c: .15, i: .25 },
+ workers: BASELINE_WORKER_SHARE, shoppers: .18, industry: .5, base: { r: .35, c: .15, i: .25 },
  jobGap: .8, shopGap: .9, industryGap: .9, happyPivot: .45, happy: .6, tax: .035, floor: { r: 40, c: 30, i: 30 },
 } as const;
+export const demandWorkers = (c: Pick<DemandCensus, 'pop' | 'workers'>): number => c.workers ?? c.pop * DEMAND.workers;
 // chains: the day's chains (#53, #103); their gaps lift commercial demand (shops short of residents' need) and the farm,
 // forestry, workshop and tech-park shares of industrial demand (see chainPulls).
-export function computeDemand(c: { pop: number; cJobs: number; iJobs: number }, taxes: Taxes = { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, happiness = .5, chains: Partial<Chains<Pick<ChainStats, 'need' | 'raw' | 'proc' | 'retail'>>> = {}): Demand {
- const D = DEMAND, workers = c.pop*D.workers, jobs = c.cJobs+c.iJobs, shoppers = c.pop*D.shoppers, staff = workers*D.industry;
+export function computeDemand(c: DemandCensus, taxes: Taxes = { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, happiness = .5, chains: Partial<Chains<Pick<ChainStats, 'need' | 'raw' | 'proc' | 'retail'>>> = {}): Demand {
+ const D = DEMAND, workers = demandWorkers(c), jobs = c.cJobs+c.iJobs, shoppers = c.pop*D.shoppers, staff = workers*D.industry;
  const g = chainPulls(chains);
  return {
   farm: g.farm, mill: g.mill, forest: g.forest, lab: g.lab,
@@ -308,7 +311,7 @@ function catchments(city: City, kind: ServiceKind, raw: Float32Array, dist: Uint
  const groupAt = (x: number, y: number) => x>=0&&y>=0&&x<n&&y<n ? label[y*n+x] : -1;
  for (const b of city.buildings.values()) {
   if (b.kind===kind || b.kind===big) { const g = groupAt(b.x, b.y); if (g >= 0 && frontsStreet(n, dist, b)) groups[g].capacity += b.kind===big ? bigPer : per; }
-  else if (housesPeople(ZONE_OF[b.kind]) && raw[b.y*n+b.x] > SERVICE_CATCHMENT) groups[label[b.y*n+b.x]].residents += uses(b).r*occOf(b);
+  else if (housesPeople(ZONE_OF[b.kind]) && raw[b.y*n+b.x] > SERVICE_CATCHMENT) groups[label[b.y*n+b.x]].residents += serviceDemandOf(b, kind);
  }
  for (const e of extras) { const g = groupAt(e.x, e.y); if (g >= 0 && frontsStreet(n, dist, e)) groups[g].capacity += e.big ? bigPer : per; }
  let residents = 0, capacity = 0, share = 1;
@@ -508,10 +511,10 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
   }
   for (const b of city.buildings.values()) {
    if (!housesPeople(ZONE_OF[b.kind])) continue;
-   const idx = b.y*n+b.x, demand = uses(b).r*occOf(b);
+   const idx = b.y*n+b.x;
    for (const k of CAPPED_SERVICES) {
     const cs = cache.services[k]!;
-    if (cs.raw[idx] > SERVICE_CATCHMENT) res[k]![cs.label![idx]] += demand;
+    if (cs.raw[idx] > SERVICE_CATCHMENT) res[k]![cs.label![idx]] += serviceDemandOf(b, k);
    }
   }
   const covObj: Partial<Record<ServiceKind, Float32Array>> = {};

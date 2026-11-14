@@ -2,7 +2,7 @@
 import { DECORS, decorOf } from './decor';
 import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
-import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type SimState, type Analysis } from './sim';
+import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, demandWorkers, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type DemandCensus, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { canUse, MILESTONES, unlockLevel } from './progress';
 import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, freightReason, type Facility } from './edits';
@@ -502,14 +502,14 @@ export type DemandTip = { zone: 1 | 2 | 3; value: number; title: string; lines: 
 /** Explain residential / commercial / industrial demand drivers (jobs, tax, happiness). */
 export function explainDemand(
  zone: 1 | 2 | 3,
- c: { pop: number; cJobs: number; iJobs: number },
+ c: DemandCensus,
  taxes: { r: number; c: number; i: number },
  happiness: number,
  demand: { r: number; c: number; i: number },
  // Actual employment from the commute model; job supply alone does not mean everyone has a job.
  emp?: { employed: number; jobless: number },
 ): DemandTip {
- const workers = c.pop * DEMAND.workers, jobs = c.cJobs + c.iJobs;
+ const workers = demandWorkers(c), jobs = c.cJobs + c.iJobs;
  const names = { 1: '住宅', 2: '商业', 3: '工业' } as const;
  const value = zone === 1 ? demand.r : zone === 2 ? demand.c : demand.i;
  const lines: string[] = [];

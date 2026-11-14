@@ -1,9 +1,10 @@
 // #26: jobs have capacity; workers fill them by commute cost, and the rest are counted as jobless with a cause.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, WORKER_SHARE, type Building } from '../src/core';
+import { City, type Building } from '../src/core';
+import { BASELINE_WORKER_SHARE, workforceShareOf } from '../src/age';
 import { computeTraffic, roadAccess, type Traffic } from '../src/traffic';
-import { analyze, newState, step, homePenalty, commutePenalty } from '../src/sim';
+import { analyze, census, computeDemand, newState, step, homePenalty, commutePenalty } from '../src/sim';
 import { inspectBuilding, formatBuildingCard, explainDemand, jobsTip } from '../src/inspect';
 
 const N = 64;
@@ -12,14 +13,14 @@ const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for 
 const run = (c: City, residents: Record<number, number>, jobs: Record<number, number>) =>
  computeTraffic(c, roadAccess(c, 3), b => residents[b.id] ?? 0, 3, b => jobs[b.id] ?? 0);
 const put = (c: City, ...a: Parameters<City['place']>): Building => { const b = c.place(...a); assert.ok(b, `placed ${a[0]}`); return b; };
-const workersFor = (r: number) => Math.round(r*WORKER_SHARE);
+const workersFor = (r: number, b?: Pick<Building, 'kind' | 'age'>) => Math.round(r*(b ? workforceShareOf(b) : BASELINE_WORKER_SHARE));
 const sumTrips = (t: Traffic) => t.trips.reduce((s, x) => s+x.n, 0);
 const filledTotal = (t: Traffic) => [...t.employment.filled.values()].reduce((s, x) => s+x, 0);
 
-// Eight highrises on a street and one tiny shop: the issue's 880 workers / 3 jobs.
+// Eight Zone-1 residential blocks on a street and one tiny shop: 880 workers / 3 jobs.
 function towersAndOneShop() {
  const c = new City(N); road(c, 0, 20, N-1, 20);
- const homes: Building[] = []; for (let i = 0; i < 8; i++) homes.push(put(c, 'highrise', 2+i*3, 18, 0, 0, { w: 2, d: 2, floors: 10 }));
+ const homes: Building[] = []; for (let i = 0; i < 8; i++) homes.push(put(c, 'home', 2+i*3, 18, 0, 0, { w: 2, d: 2, floors: 10 }));
  const shop = put(c, 'shop', 40, 21, 0, 0, { w: 1, d: 1, floors: 1 });
  const residents: Record<number, number> = {}; for (const h of homes) residents[h.id] = 200; // 110 workers each, 880 in total
  return { c, homes, shop, residents, jobs: { [shop.id]: 3 } as Record<number, number> };
@@ -80,7 +81,7 @@ test('mixed-use residents take their own shop jobs first, without commuting', ()
  const c = new City(N); road(c, 0, 20, N-1, 20);
  const mixed = put(c, 'mixed', 10, 18, 0, 0, { w: 2, d: 2, floors: 3 }), home = put(c, 'home', 20, 18, 0, 0, { w: 2, d: 2, floors: 3 });
  const t = run(c, { [mixed.id]: 40, [home.id]: 40 }, { [mixed.id]: 12 }), m = t.employment.homes.get(mixed.id)!, h = t.employment.homes.get(home.id)!;
- assert.equal(m.internal, 12); assert.equal(m.commuting, 0); assert.equal(m.jobless, workersFor(40)-12);
+ assert.equal(m.internal, 12); assert.equal(m.commuting, 0); assert.equal(m.jobless, workersFor(40, mixed)-12);
  assert.equal(h.internal+h.commuting, 0, 'the shop is full with its own residents');
  assert.equal(t.commuters, 0); assert.equal(t.trips.length, 0);
  assert.equal(t.employment.employed, 12); assert.equal(t.employment.internal, 12);
@@ -161,11 +162,36 @@ test('replaying the same saved city gives the same employment day by day', async
 
 test('a big home among many small shops gets every reachable job, however many rounds that takes (PR #37 review)', () => {
  const M = 128, c = new City(M); for (let x = 0; x < M; x++) c.roads[20*M+x] = 1;
- const home = put(c, 'highrise', 2, 18, 0, 0, { w: 2, d: 2, floors: 10 });
+ const home = put(c, 'home', 2, 18, 0, 0, { w: 2, d: 2, floors: 10 });
  const jobs: Record<number, number> = {};
  for (let k = 0; k < 40; k++) jobs[put(c, 'shop', 6+k*2, 21, 0, 0, { w: 1, d: 1, floors: 1 }).id] = 3; // 120 jobs, one tile each
  const t = computeTraffic(c, roadAccess(c, 3), b => b.id === home.id ? 200 : 0, 3, b => jobs[b.id] ?? 0), e = t.employment;
- assert.equal(e.workers, workersFor(200)); // 110 workers: more than 24 shops' worth
+ assert.equal(e.workers, workersFor(200, home)); // 110 workers: more than 24 shops' worth
  assert.equal(e.employed, e.workers, `${e.noJob} counted jobless while ${e.jobs-e.employed} jobs are open`);
  assert.equal(e.noJob, 0);
+});
+
+test('adult-only workforce scales with building cohort across cottage, highrise, custom senior homes, and demand', () => {
+ const make = (kind: 'cottage' | 'highrise', age?: [number, number, number]) => {
+  const c = new City(N); road(c, 0, 20, N-1, 20); put(c, 'utility', 30, 21);
+  const h = put(c, kind, 4, 18, 0, 0, { w: 2, d: 2, floors: 2 }); h.occ = 1;
+  if (age) h.age = age;
+  const shop = put(c, 'shop', 10, 21, 0, 0, { w: 2, d: 2, floors: 1 }); shop.occ = 1;
+  const s = newState(7), a = analyze(c, s), cen = census(c);
+  return { c, s, h, a, cen, e: a.traffic.employment };
+ };
+ const cot = make('cottage'), hi = make('highrise');
+ assert.equal(cot.cen.workers, cot.e.workers);
+ assert.equal(hi.cen.workers, hi.e.workers);
+ assert.ok(workforceShareOf(cot.h) < BASELINE_WORKER_SHARE && workforceShareOf(hi.h) > BASELINE_WORKER_SHARE);
+
+ const adult = make('highrise', [0, 1, 0]), senior = make('highrise', [0, 0, 1]);
+ assert.equal(senior.cen.workers, 0);
+ assert.equal(senior.e.workers, 0);
+ assert.ok(adult.cen.workers > 0);
+ const dAdult = computeDemand(adult.cen, { r: 9, c: 9, i: 9 }, .5);
+ const dSenior = computeDemand(senior.cen, { r: 9, c: 9, i: 9 }, .5);
+ assert.ok(dSenior.r > dAdult.r, `fewer workers leaves more unfilled jobs: r ${dSenior.r} > ${dAdult.r}`);
+ assert.ok(dSenior.i < dAdult.i, `fewer workers lowers industrial staff demand: i ${dSenior.i} < ${dAdult.i}`);
+ assert.match(explainDemand(1, senior.cen, { r: 9, c: 9, i: 9 }, .5, dSenior, senior.s).lines[0] ?? '', /劳动力约 0/);
 });

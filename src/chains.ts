@@ -13,7 +13,7 @@ import type { City } from './core';
 // shops pay a workshop .14, a workshop pays .06 for wood; imported goods .19 and wood .09 (freight). short .06: a home with
 // none at all loses .06 mood (under a third of food's .25, #103).
 export const DAILY_CHAIN: Commodity = {
- id: 'daily', perPerson: .5, homes: [1, 5, 6],
+ id: 'daily', perPerson: .5, ageWeights: [0.45, 1.25, 0.65], homes: [1, 5, 6],
  raw: { zone: 9, perTile: 15 }, proc: { zone: 3, perJob: 10 }, retailPerJob: 5,
  price: { goodIn: .19, rawIn: .09, goodOut: .12, rawOut: .04, shelf: .26, gate: .14, farm: .06 },
  short: .06, gap: .5, floor: 40,
@@ -24,7 +24,7 @@ export const DAILY_CHAIN: Commodity = {
 // day, so a 2×2 one-floor park (16 jobs) makes 32, enough for ~160 residents, and its surplus is the best-paying export
 // (since #103 step 3: .48 a unit against .1 of parts; shops pay .5 for one made in town, residents .65). short .04.
 export const APPL_CHAIN: Commodity = {
- id: 'appl', perPerson: .2, homes: [5],
+ id: 'appl', perPerson: .2, ageWeights: [0.35, 1.30, 0.55], homes: [5],
  raw: null, proc: { zone: 7, perJob: 2 }, retailPerJob: 2,
  price: { goodIn: .6, rawIn: .1, goodOut: .48, rawOut: 0, shelf: .65, gate: .5, farm: 0 },
  short: .04, gap: .5, floor: 40,
