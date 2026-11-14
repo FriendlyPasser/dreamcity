@@ -1,5 +1,5 @@
 // Prints density scenarios (#27): `npm run balance` (add `-- --seeds 5` to average more seeds, `--months 24` for longer runs, `--service-months` for the service-limited block).
-import { densityScenario, runScenario, type Housing, type MonthRow, type ScenarioOpts } from '../src/balance';
+import { densityScenario, loanScenario, runScenario, type Housing, type MonthRow, type ScenarioOpts } from '../src/balance';
 const arg = (k: string, d: number) => { const i = process.argv.indexOf(k); return i > 0 ? Number(process.argv[i+1]) || d : d; };
 const seeds = arg('--seeds', 3), months = arg('--months', 12), serviceMonths = arg('--service-months', 24);
 const f = (v: number, d = 0) => v.toFixed(d);
@@ -79,4 +79,23 @@ for (const p of ['imports', 'self', 'cut', 'cutNoWood'] as IndustryPlan[]) conso
    console.log(`| 第 ${r.year} 年 | ${r.pop} | ${pct(r.happy)} | ${pct(r.children)} | ${pct(r.adults)} | ${pct(r.seniors)} | +${r.births} | ${r.grewUp} | -${r.left} |`);
   }
  }
+}
+
+// # --- #112 step 2: credit treasury loan calibration ---
+{
+ console.log('\n# --- #112 step 2: credit treasury loan calibration ---');
+ const res = loanScenario();
+ console.log('\n### 场景 A：12 个月对照（约 2,000 人街区 · 不借 vs 借 1 笔小额 ¥5,000）');
+ console.log('| 方案 | 借入本金 | 借入时授信 | 跟踪月数 | 期末人口 | 期末资金 | 期末授信 | 剩余贷款 | 累计利息 | 累计还本 | 紧缩月数 | 按期结清 |');
+ console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|');
+ const rowA = (label: string, r: typeof res.scenarioA.baseline) =>
+  `| ${label} | ${r.borrowedPrincipal} | ${r.creditLimitAtBorrow} | ${r.months} | ${r.pop} | ${r.money} | ${r.creditLimit} | ${r.loansLeft} | ${r.totalInterest} | ${r.totalPrincipalRepaid} | ${r.austerityMonths} | ${r.clearedWithinTerm ? '是' : '否'} |`;
+ console.log(rowA('对照组（不借款）', res.scenarioA.baseline));
+ console.log(rowA('试验组（借小额）', res.scenarioA.borrowSmall));
+
+ console.log('\n### 场景 B：满额授信承压测试（约 2,000 人街区 · 3 个月预热后借满授信，跟踪 36 个月）');
+ console.log('| 方案 | 借入本金 | 借入时授信 | 跟踪月数 | 期末人口 | 期末资金 | 期末授信 | 剩余贷款 | 累计利息 | 累计还本 | 紧缩月数 | 无紧缩且结清 |');
+ console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|');
+ const rB = res.scenarioB;
+ console.log(`| 借满额度（${rB.borrowedTiers.join('+')}） | ${rB.borrowedPrincipal} | ${rB.creditLimitAtBorrow} | ${rB.months} | ${rB.pop} | ${rB.money} | ${rB.creditLimit} | ${rB.loansLeft} | ${rB.totalInterest} | ${rB.totalPrincipalRepaid} | ${rB.austerityMonths} | ${rB.clearedWithinTerm && !rB.austerityTriggered ? '是' : '否'} |`);
 }

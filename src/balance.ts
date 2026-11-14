@@ -4,6 +4,8 @@ import { createEmpty, City, ZONE_OF, housesPeople, roadLine, specs, type Buildin
 import { newState, step, analyze, census, effectiveCoverage, roadDistance, utilitySupply, uses, SERVICES, UTILITY_CAPACITY, type SimState } from './sim';
 import { LARGE, isLarge, largeOf, serviceOf } from './large';
 import { ageSummary, defaultAgeOf } from './age';
+import { creditLimit, borrowCheck, LOAN_TIERS, type LoanTier } from './loans';
+import { applyEdit } from './edits';
 export type Housing = 'low' | 'medium' | 'high' | 'mixed';
 export const HOUSING_ZONE: Record<Housing, Zone> = { low: 4, medium: 1, high: 5, mixed: 6 };
 // twoSided: housing on both sides of the avenue (twice the homes for the same services); shops and industry move behind it.
@@ -278,4 +280,96 @@ export function ageScenario(opts: { withSchool: boolean; years?: number; seed?: 
   });
  }
  return rows;
+}
+
+// Loan treasury calibration scenarios (#112 step 2):
+// Pure, deterministic simulation of credit limits, loan borrowing, monthly amortizations,
+// and austerity stress tests on a ~2,000-resident balanced district.
+export type LoanScenarioRow = {
+ name: string;
+ borrowedTiers: LoanTier[];
+ borrowedPrincipal: number;
+ creditLimitAtBorrow: number;
+ months: number;
+ pop: number;
+ money: number;
+ creditLimit: number;
+ loansLeft: number;
+ totalInterest: number;
+ totalPrincipalRepaid: number;
+ austerityMonths: number;
+ austerityTriggered: boolean;
+ clearedWithinTerm: boolean;
+};
+
+export type LoanScenarioResult = {
+ scenarioA: {
+  baseline: LoanScenarioRow;
+  borrowSmall: LoanScenarioRow;
+ };
+ scenarioB: LoanScenarioRow;
+ rows: LoanScenarioRow[];
+};
+
+function runLoanTrack(
+ name: string,
+ warmupDays: number,
+ months: number,
+ borrowTiers: (s: SimState) => LoanTier[],
+ seed?: number,
+): LoanScenarioRow {
+ const { city: c, sim: s } = industryDistrict('self');
+ if (seed !== undefined) s.rng = seed;
+ for (let d = 0; d < warmupDays; d++) step(c, s);
+ const creditLimitAtBorrow = creditLimit(s);
+ const borrowedTiers: LoanTier[] = [];
+ let borrowedPrincipal = 0;
+ for (const tier of borrowTiers(s)) {
+  if (!borrowCheck(s, tier).ok) continue;
+  applyEdit(c, s, { t: 'borrow', tier });
+  borrowedTiers.push(tier);
+  borrowedPrincipal += LOAN_TIERS[tier].principal;
+ }
+ let totalInterest = 0, totalPrincipalRepaid = 0, austerityMonths = 0;
+ for (let d = 0; d < months * 30; d++) {
+  step(c, s);
+  if (s.day % 30 === 0) {
+   totalInterest += s.ledger.loanInterest;
+   totalPrincipalRepaid += s.ledger.loanRepay;
+   if (s.austerity.active) austerityMonths++;
+  }
+ }
+ return {
+  name,
+  borrowedTiers,
+  borrowedPrincipal,
+  creditLimitAtBorrow,
+  months,
+  pop: s.pop,
+  money: s.money,
+  creditLimit: creditLimit(s),
+  loansLeft: s.loans.length,
+  totalInterest,
+  totalPrincipalRepaid,
+  austerityMonths,
+  austerityTriggered: austerityMonths > 0 || s.austerity.active,
+  clearedWithinTerm: s.loans.length === 0,
+ };
+}
+
+export function loanScenario(opts: { seed?: number } = {}): LoanScenarioResult {
+ const baseline = runLoanTrack('baseline', 30, 12, () => [], opts.seed);
+ const borrowSmall = runLoanTrack('borrow_small', 30, 12, () => ['small'], opts.seed);
+ const scenarioB = runLoanTrack('max_credit_stress', 90, 36, s => {
+  const picked: LoanTier[] = [];
+  let left = creditLimit(s);
+  for (const tier of ['large', 'medium', 'small'] as const) {
+   while (picked.length < 3 && left >= LOAN_TIERS[tier].principal) {
+    picked.push(tier);
+    left -= LOAN_TIERS[tier].principal;
+   }
+  }
+  return picked;
+ }, opts.seed);
+ return { scenarioA: { baseline, borrowSmall }, scenarioB, rows: [baseline, borrowSmall, scenarioB] };
 }
