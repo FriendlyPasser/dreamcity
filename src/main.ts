@@ -17,7 +17,7 @@ import { wireServices, openServices, paintServices, serviceDialog } from './serv
 import { wirePeople, openPeople, paintPeople, peopleDialog } from './peopleui';
 import { cashForecast } from './ledger';
 import { wireLedger, openLedger, paintLedger, ledgerDialog, focusTreasury } from './ledgerui';
-import { creditLimit, LOAN_TIERS, type LoanTier } from './loans';
+import { creditLimit, LOAN_TIERS } from './loans';
 import { industryRows, tradeByChain } from './industry';
 import { wireWishes, paintWishes, closeWishes } from './wishui';
 import { wirePhoto, enterPhoto, photoOn, photoState } from './photoui';
@@ -1231,27 +1231,20 @@ eventDlg.addEventListener('close',()=>updateGuide());
 wireIndustry(l=>{clearServicePreview();setLayer(l as Layer,true);});
 wireServices({onBudget:(kind,budget)=>{edit({t:'budget',kind,budget});updateHud();},onLayer:l=>{clearServicePreview();setLayer(l as Layer,true);},onLocate:(spot,l)=>{clearServicePreview();if(l)setLayer(l as Layer,true);locate(spot,'服务缺口');}});
 wirePeople({onLayer:l=>{clearServicePreview();setLayer(l as Layer,true);},onLocate:(spot,what)=>{clearServicePreview();locate(spot,what);}});
+const finishLoanEdit = (msg: string) => {
+ status(msg);
+ lerp.fromMoney = sim.money;
+ updateHud();
+ updateAlerts();
+};
 wireLedger({
  onBorrow: tier => {
   const r = act({ t: 'borrow', tier });
-  if (r.ok) {
-   const spec = LOAN_TIERS[tier];
-   status(`已借入${spec.label} ${yuan(spec.principal)}`);
-   lerp.fromMoney = sim.money;
-   updateHud();
-   updateAlerts();
-   if (ledgerDialog().open) paintLedger(city, sim, analysis);
-  }
+  if (r.ok) finishLoanEdit(`已借入${LOAN_TIERS[tier].label} ${yuan(LOAN_TIERS[tier].principal)}`);
  },
  onRepay: id => {
   const r = act({ t: 'repay', id });
-  if (r.ok) {
-   status(`已提前还清贷款 #${id}`);
-   lerp.fromMoney = sim.money;
-   updateHud();
-   updateAlerts();
-   if (ledgerDialog().open) paintLedger(city, sim, analysis);
-  }
+  if (r.ok) finishLoanEdit(`已提前还清贷款 #${id}`);
  },
 });
 syncSoftEvent(true);
