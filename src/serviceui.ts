@@ -62,7 +62,8 @@ function buildRows(box: HTMLElement, hooks: ServiceUIHooks) {
   slider.setAttribute('aria-label', `${SVC_NAME[kind]}预算`);
   const pct = document.createElement('b');
   slider.oninput = () => {
-   const v = Number(slider.value);
+   const maxVal = Number(slider.max) || 150;
+   const v = Math.min(Number(slider.value), maxVal);
    pct.textContent = `${v}%`;
    hooks.onBudget(kind, v / 100);
   };
@@ -113,7 +114,7 @@ export function wireServices(hooks: ServiceUIHooks) {
  dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
 }
 
-function updateRow(r: ServiceRow) {
+function updateRow(r: ServiceRow, maxPct = 150) {
  const dom = refs.get(r.kind);
  if (!dom) return;
  dom.meta.textContent = `${r.count} 座`;
@@ -123,7 +124,8 @@ function updateRow(r: ServiceRow) {
  else dom.cap.textContent = '无容量上限';
  dom.upkeep.textContent = `维护 ¥${r.upkeep.toLocaleString('zh-CN')}/月`;
 
- const pct = Math.round(r.budget * 100);
+ dom.slider.max = String(maxPct);
+ const pct = Math.min(Math.round(r.budget * 100), maxPct);
  if (document.activeElement !== dom.slider) dom.slider.value = String(pct);
  dom.pct.textContent = `${pct}%`;
 
@@ -140,7 +142,8 @@ function updateRow(r: ServiceRow) {
 
 /** Repaint service dialog metrics in place from the latest city, sim, and analysis. */
 export function paintServices(city: City, sim: SimState, analysis: Analysis | null) {
- for (const r of serviceRows(city, sim, analysis)) updateRow(r);
+ const maxPct = !sim.free && sim.austerity.active ? 100 : 150;
+ for (const r of serviceRows(city, sim, analysis)) updateRow(r, maxPct);
 }
 
 /** Paint and open the service panel modal. */
