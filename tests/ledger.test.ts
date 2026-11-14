@@ -2,10 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, SERVICE_KINDS, type Building } from '../src/core';
-import { analyze, newState, step, type MonthPoint, type SimState } from '../src/sim';
+import { analyze, newState, step, type MonthBreakdown, type MonthPoint, type SimState } from '../src/sim';
 import { ROAD_LEVELS } from '../src/roads';
 import { ledgerReport, cashForecast } from '../src/ledger';
 import { readSave, toStored, migrate, encodeSaveFile, decodeSaveFile, SAVE_VERSION, SaveContentError } from '../src/savefile';
+import { applyEdit } from '../src/edits';
+import { LOAN_TIERS } from '../src/loans';
 
 const N = 64;
 const put = (c: City, ...a: Parameters<City['place']>): Building => { const b = c.place(...a); assert.ok(b); return b; };
@@ -144,4 +146,90 @@ test('SAVE_VERSION 28 migrates v27 saves cleanly and round-trips history.detail 
  const bad = structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 1 }));
  (bad.sim.history[0].detail as { roads: unknown }).roads = -5;
  assert.throws(() => readSave(bad), (e: unknown) => e instanceof SaveContentError && e.kind === 'corrupt' && /detail\.roads/.test(e.detail));
+});
+
+test('loan interest and loan principal rows reconcile strictly in ledgerReport with active loans and MTD forecast', () => {
+ const { c, s } = townWithVariety();
+ days(c, s, 30);
+ // Take out a loan
+ applyEdit(c, s, { t: 'borrow', tier: 'small' });
+ assert.equal(s.loans.length, 1);
+
+ // Before second month end: MTD should project pending loan payments
+ const midRep = ledgerReport(c, s, analyze(c, s));
+ assert.ok(midRep.mtd.projectedUpkeep > midRep.mtd.upkeepSoFar);
+
+ // Settle second month
+ days(c, s, 30);
+ const rep = ledgerReport(c, s, analyze(c, s));
+ assert.equal(rep.settled, true);
+ const expSum = rep.expenseRows.reduce((a, r) => a + r.amount, 0);
+ assert.equal(expSum, s.lastUpkeep);
+ assert.equal(expSum, rep.totalExpense);
+
+ const interestRow = rep.expenseRows.find(r => r.id === 'loanInterest');
+ const repayRow = rep.expenseRows.find(r => r.id === 'loanRepay');
+ assert.ok(interestRow, 'loanInterest row must exist');
+ assert.ok(repayRow, 'loanRepay row must exist');
+ assert.equal(interestRow.amount, s.ledger.loanInterest);
+ assert.equal(repayRow.amount, s.ledger.loanRepay);
+ assert.equal(interestRow.items.reduce((a, it) => a + it.amount, 0), interestRow.amount);
+ assert.equal(repayRow.items.reduce((a, it) => a + it.amount, 0), repayRow.amount);
+});
+
+test('SAVE_VERSION 30 migrates v29 saves cleanly, round-trips loans, and rejects invalid loan/detail data in readSave()', () => {
+ const c = createDemo(), s = newState(7);
+ days(c, s, 30);
+ applyEdit(c, s, { t: 'borrow', tier: 'small' });
+ days(c, s, 30);
+
+ const back = decodeSaveFile(encodeSaveFile({ city: c.serialize(), sim: s, savedAt: 1 }));
+ assert.deepEqual(back.sim.loans, s.loans);
+ assert.deepEqual(back.sim.austerity, s.austerity);
+
+ // v29 migration
+ const v29 = structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 1 }));
+ v29.version = 29;
+ delete (v29.sim as Partial<SimState>).loans;
+ delete (v29.sim as Partial<SimState>).nextLoanId;
+ delete (v29.sim as Partial<SimState>).austerity;
+ delete (v29.sim.ledger as Partial<typeof v29.sim.ledger>).loanInterest;
+ delete (v29.sim.ledger as Partial<typeof v29.sim.ledger>).loanRepay;
+ for (const pt of v29.sim.history) {
+  if (pt.detail) {
+   delete (pt.detail as Partial<MonthBreakdown>).loanInterest;
+   delete (pt.detail as Partial<MonthBreakdown>).loanRepay;
+  }
+ }
+ const migrated = migrate(v29, SAVE_VERSION) as { version: number; sim: SimState };
+ assert.equal(migrated.version, 30);
+ assert.deepEqual(migrated.sim.loans, []);
+ assert.equal(migrated.sim.nextLoanId, 1);
+ assert.deepEqual(migrated.sim.austerity, { active: false, deficitMonths: 0 });
+ assert.equal(migrated.sim.ledger.loanInterest, 0);
+ assert.equal(migrated.sim.ledger.loanRepay, 0);
+ assert.equal(migrated.sim.history[0].detail?.loanInterest, 0);
+
+ const loaded = readSave(v29);
+ assert.equal(loaded.sim.loans.length, 0);
+
+ // Invalid tier rejection
+ const badTier = structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 1 }));
+ (badTier.sim.loans as unknown[])[0] = { ...badTier.sim.loans[0], tier: 'super' };
+ assert.throws(() => readSave(badTier), (e: unknown) => e instanceof SaveContentError && /loans\.tier/.test(e.detail));
+
+ // Remaining > principal rejection
+ const badRem = structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 1 }));
+ badRem.sim.loans[0].remaining = 999999;
+ assert.throws(() => readSave(badRem), (e: unknown) => e instanceof SaveContentError && /loans\.remaining/.test(e.detail));
+
+ // Duplicate loan ids rejection
+ const badDup = structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 1 }));
+ badDup.sim.loans.push({ ...badDup.sim.loans[0] });
+ assert.throws(() => readSave(badDup), (e: unknown) => e instanceof SaveContentError && /loans\.id/.test(e.detail));
+
+ // Invalid detail.loanInterest < 0
+ const badDetail = structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 1 }));
+ badDetail.sim.history[0].detail!.loanInterest = -10;
+ assert.throws(() => readSave(badDetail), (e: unknown) => e instanceof SaveContentError && /detail\.loanInterest/.test(e.detail));
 });

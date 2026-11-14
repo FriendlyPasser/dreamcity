@@ -60,6 +60,8 @@
 //     rewards for display, and MonthPoint.detail holds each settled month's reconciled breakdown (optional for older history).
 // 29  Age structure & annual settlement (#111 step 2): optional b.age ([children, adults, seniors]) on residential
 //     buildings and sim.popYear annual counts (births, grewUp, left). Older saves default residential age by zone.
+// 30  Loans and austerity (#112 step 2): sim.loans (active loans, at most MAX_ACTIVE_LOANS), sim.nextLoanId, sim.austerity
+//     (austerity state), ledger.loanInterest / loanRepay, and loanInterest / loanRepay on month breakdown and details.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, SERVICE_KINDS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind } from './core';
@@ -80,7 +82,8 @@ import { checkAlbum, type AlbumPhoto } from './album';
 import { FLOW_KEYS, noChain } from './goods';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 29;
+import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 30;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -204,6 +207,20 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   } : raw.city;
   return { ...raw, version: 29, ...(city !== undefined ? { city } : {}), ...(sim !== undefined ? { sim } : {}) };
  },
+ 29: raw => ({
+  ...raw,
+  version: 30,
+  sim: isObj(raw.sim) ? {
+   ...raw.sim,
+   loans: Array.isArray(raw.sim.loans) ? raw.sim.loans : [],
+   nextLoanId: typeof raw.sim.nextLoanId === 'number' ? raw.sim.nextLoanId : 1,
+   austerity: isObj(raw.sim.austerity) ? raw.sim.austerity : noAusterity(),
+   ledger: isObj(raw.sim.ledger) ? { loanInterest: 0, loanRepay: 0, ...raw.sim.ledger } : raw.sim.ledger,
+   history: Array.isArray(raw.sim.history)
+    ? raw.sim.history.map(p => isObj(p) && isObj(p.detail) ? { ...p, detail: { loanInterest: 0, loanRepay: 0, ...p.detail } } : p)
+    : raw.sim.history,
+  } : raw.sim,
+ }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -294,7 +311,7 @@ function checkCity(raw: unknown): CityData {
  return out;
 }
 const MONTH_KEYS: (keyof MonthPoint)[] = ['day', 'pop', 'jobs', 'employed', 'jobless', 'stranded', 'income', 'upkeep', 'money', 'happiness', 'commute', 'food', 'fed', 'imports', 'exports'];
-const DETAIL_NUMS = ['taxR', 'taxC', 'taxI', 'fares', 'rewards', 'roads', 'freight', 'trees', 'transit'] as const;
+const DETAIL_NUMS = ['taxR', 'taxC', 'taxI', 'fares', 'rewards', 'roads', 'freight', 'trees', 'transit', 'loanInterest', 'loanRepay'] as const;
 function checkMonthDetail(raw: unknown): MonthBreakdown {
  if (!isObj(raw)) return corrupt('模拟状态 history.detail 无效');
  for (const k of DETAIL_NUMS) if (!fin(raw[k]) || (raw[k] as number) < 0) corrupt(`模拟状态 history.detail.${k} 无效`);
@@ -307,6 +324,7 @@ function checkMonthDetail(raw: unknown): MonthBreakdown {
   roads: raw.roads as number, roadByLevel: [rl[0] as number, rl[1] as number, rl[2] as number],
   svc: Object.fromEntries(SERVICE_KINDS.map(k => [k, (raw.svc as Raw)[k] as number])) as Record<ServiceKind, number>,
   freight: raw.freight as number, trees: raw.trees as number, transit: raw.transit as number,
+  loanInterest: raw.loanInterest as number, loanRepay: raw.loanRepay as number,
  };
 }
 function checkSim(raw: unknown): SimState {
@@ -332,7 +350,7 @@ function checkSim(raw: unknown): SimState {
  if (!int(s.popYear.day, -1, 1e9)) bad('popYear.day');
  for (const k of ['births', 'grewUp', 'left'] as const) if (!fin(s.popYear[k]) || s.popYear[k] < 0) bad(`popYear.${k}`);
  for (const k of ['r', 'c', 'i'] as const) { if (!fin(s.taxes[k]) || s.taxes[k] < 0 || s.taxes[k] > 100) bad(`taxes.${k}`); if (!fin(s.demand[k])) bad(`demand.${k}`); }
- for (const k of ['tax', 'roads', 'services', 'trees', 'imports', 'exports', 'fares', 'transit', 'taxR', 'wages'] as const) if (!fin(s.ledger[k])) bad(`ledger.${k}`);
+ for (const k of ['tax', 'roads', 'services', 'trees', 'imports', 'exports', 'fares', 'transit', 'taxR', 'wages', 'loanInterest', 'loanRepay'] as const) if (!fin(s.ledger[k]) || s.ledger[k] < 0) bad(`ledger.${k}`);
  if (raw.econ !== undefined && !isObj(raw.econ)) bad('econ');
  for (const [k, v] of Object.entries(s.econ)) if (!fin(v) || (k !== 'profit' && v < 0)) bad(`econ.${k}`);
  if (raw.freight !== undefined && !isObj(raw.freight)) bad('freight');
@@ -395,7 +413,7 @@ function checkSim(raw: unknown): SimState {
   return { at: p.at, axis: p.axis, name: p.name };
  });
  if (!Array.isArray(s.letters)) bad('letters');
- const TRIGGERS = new Set(['park','shop','snow','commute','food','bridge','transit','cutoff','wish','needs','hiring','imports']);
+ const TRIGGERS = new Set(['park','shop','snow','commute','food','bridge','transit','cutoff','wish','needs','hiring','imports','austerity']);
  s.letters = s.letters.slice(-12).map(l => {
   if (!isObj(l) || typeof l.id !== 'string' || !l.id.length || l.id.length > 64) bad('letters');
   if (!TRIGGERS.has(l.trigger as string) || !int(l.day, 0, 1e9) || !int(l.at, 0, 2**31-1)) bad('letters');
@@ -441,6 +459,27 @@ function checkSim(raw: unknown): SimState {
  if (s.challenge && s.free) bad('challenge');
  if (!int(s.chMonths, 0, 1e7) || (!s.challenge && s.chMonths)) bad('chMonths');
  if (s.chDone !== 0 && s.chDone !== 1 || (!s.challenge && s.chDone)) bad('chDone');
+ if (raw.loans !== undefined && !Array.isArray(raw.loans)) bad('loans');
+ if (!Array.isArray(s.loans) || s.loans.length > MAX_ACTIVE_LOANS) bad('loans');
+ const loanIds = new Set<number>();
+ s.loans = s.loans.map(l => {
+  if (!isObj(l)) bad('loans');
+  if (!int(l.id, 1, 1e9) || loanIds.has(l.id as number)) bad('loans.id');
+  loanIds.add(l.id as number);
+  if (typeof l.tier !== 'string' || !LOAN_TIER_ORDER.includes(l.tier as LoanTier)) bad('loans.tier');
+  const spec = LOAN_TIERS[l.tier as LoanTier];
+  if (!int(l.remaining, 1, spec.principal)) bad('loans.remaining');
+  if (!int(l.monthsLeft, 1, spec.months)) bad('loans.monthsLeft');
+  if (!int(l.borrowedDay, 0, 1e9)) bad('loans.borrowedDay');
+  return { id: l.id as number, tier: l.tier as LoanTier, remaining: l.remaining as number, monthsLeft: l.monthsLeft as number, borrowedDay: l.borrowedDay as number };
+ });
+ if (!int(s.nextLoanId, 1, 1e9) || [...loanIds].some(id => id >= s.nextLoanId)) {
+  s.nextLoanId = Math.max(0, ...loanIds) + 1;
+ }
+ if (!isObj(s.austerity)) bad('austerity');
+ if (typeof s.austerity.active !== 'boolean') bad('austerity.active');
+ if (!int(s.austerity.deficitMonths, 0, 1e9)) bad('austerity.deficitMonths');
+ s.austerity = { active: s.austerity.active, deficitMonths: s.austerity.deficitMonths };
  return s;
 }
 // Migrate and check a raw save. Throws SaveContentError ('version' for a newer game, 'corrupt' otherwise); never returns

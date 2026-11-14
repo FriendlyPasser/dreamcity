@@ -16,7 +16,8 @@ import { wireIndustry, openIndustry, paintIndustry, industryDialog, type Industr
 import { wireServices, openServices, paintServices, serviceDialog } from './serviceui';
 import { wirePeople, openPeople, paintPeople, peopleDialog } from './peopleui';
 import { cashForecast } from './ledger';
-import { wireLedger, openLedger, paintLedger, ledgerDialog } from './ledgerui';
+import { wireLedger, openLedger, paintLedger, ledgerDialog, focusTreasury } from './ledgerui';
+import { creditLimit, LOAN_TIERS } from './loans';
 import { industryRows, tradeByChain } from './industry';
 import { wireWishes, paintWishes, closeWishes } from './wishui';
 import { wirePhoto, enterPhoto, photoOn, photoState } from './photoui';
@@ -188,8 +189,11 @@ function updateHud(){
  $('#mood').textContent=sim.pop?`${Math.round(sim.happiness*100)}%`:'—';
  $('#commute').textContent=sim.commute?`${Math.round(sim.commute)}分`:'—';
  for(const k of ['r','c','i'] as const){$<HTMLInputElement>(`[data-tax="${k}"]`).value=String(sim.taxes[k]);$(`#tax-${k}`).textContent=`${sim.taxes[k]}%`;}
- for(const k of SERVICE_KINDS){const v=Math.round(serviceBudget(sim,k)*100);$<HTMLInputElement>(`[data-budget="${k}"]`).value=String(v);$(`#budget-${k}`).textContent=`${v}%`;}
- const L=sim.ledger;$('#ledger').innerHTML=(sim.day<30?'<span>第一个月结束后显示账目</span>':`${L.wages?`<span>住宅税（按收入）</span><b>+${yuan(L.taxR)}</b><span>商业和工业税</span><b>+${yuan(L.tax-L.taxR)}</b>`:`<span>税收</span><b>+${yuan(L.tax)}</b>`}<span>道路维护</span><b>−${yuan(L.roads)}</b><span>公共设施</span><b>−${yuan(L.services)}</b><span>绿化养护</span><b>−${yuan(L.trees)}</b>${!L.wages&&L.exports?`<span>食品出口</span><b>+${yuan(L.exports)}</b>`:''}${!L.wages&&L.imports?`<span>食品进口</span><b>−${yuan(L.imports)}</b>`:''}${L.fares?`<span>公交车费</span><b>+${yuan(L.fares)}</b>`:''}${L.transit?`<span>公交运营</span><b>−${yuan(L.transit)}</b>`:''}`)+ledgerMore();
+ const maxBudgetPct=!sim.free&&sim.austerity.active?100:150;
+ for(const k of SERVICE_KINDS){const v=Math.min(Math.round(serviceBudget(sim,k)*100),maxBudgetPct);const inp=$<HTMLInputElement>(`[data-budget="${k}"]`);inp.max=String(maxBudgetPct);inp.value=String(v);$(`#budget-${k}`).textContent=`${v}%`;}
+ const L=sim.ledger;$('#ledger').innerHTML=(sim.day<30?'<span>第一个月结束后显示账目</span>':`${L.wages?`<span>住宅税（按收入）</span><b>+${yuan(L.taxR)}</b><span>商业和工业税</span><b>+${yuan(L.tax-L.taxR)}</b>`:`<span>税收</span><b>+${yuan(L.tax)}</b>`}<span>道路维护</span><b>−${yuan(L.roads)}</b><span>公共设施</span><b>−${yuan(L.services)}</b><span>绿化养护</span><b>−${yuan(L.trees)}</b>${!L.wages&&L.exports?`<span>食品出口</span><b>+${yuan(L.exports)}</b>`:''}${!L.wages&&L.imports?`<span>食品进口</span><b>−${yuan(L.imports)}</b>`:''}${L.fares?`<span>公交车费</span><b>+${yuan(L.fares)}</b>`:''}${L.transit?`<span>公交运营</span><b>−${yuan(L.transit)}</b>`:''}${L.loanInterest?`<span>贷款利息</span><b>−${yuan(L.loanInterest)}</b>`:''}${L.loanRepay?`<span>贷款本金</span><b>−${yuan(L.loanRepay)}</b>`:''}`)+ledgerMore();
+ const tBox=$('#treasury-box');tBox.hidden=Boolean(sim.free);
+ if(!sim.free)$('#treasury-sum').textContent=`授信 ${yuan(creditLimit(sim))} · 在贷 ${sim.loans.length} 笔${sim.austerity.active?' · 紧缩中':''}`;
  hudFrame();
  {const on=sim.lines.length>0,all=analysis?.traffic.commuters??0,pct=all?Math.round(100*sim.riders/all):0,xf=analysis?.traffic.transit.transfers??0,trams=sim.lines.filter(l=>l.mode==='tram').length,t=on?`公共交通 · 今日 ${sim.riders} 人坐${trams?'公交或电车':'公交'}上班，占通勤 ${pct}%${xf?`，其中 ${xf} 人换乘一次`:''}，${sim.lines.length} 条线路${trams?`（电车 ${trams} 条）`:''}。点击看公共交通`:'公共交通 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公共交通';$('#bus').textContent=on?`${pct}%`:'—';$('#rail-bus .info-tip').textContent=t;$('#rail-bus').setAttribute('aria-label',t);}
  if(tool==='transit')renderLines();
@@ -253,6 +257,7 @@ function updateAlerts(){
  const box=$('#alerts');
  // Rebuilt only when the chips' markup changes (not on every snapshot), so a chip under the pointer stays clickable.
  const bits:string[]=[];
+ if(!sim.free&&sim.austerity.active)bits.push('<button type="button" class="chip bad" data-alert="austerity" title="连续 3 个月底资金为负触发紧缩：停批新建与新贷款、预算上限 100%，月底资金转正自动解除">⚠ 财政紧缩中</button>');
  if(sum.noUtility)bits.push(`<button type="button" class="chip warn" data-alert="noUtility" title="点击轮流定位每一处">⚡ ${sum.noUtility} 处无水电</button>`);
  if(sum.abandoned)bits.push(`<button type="button" class="chip bad" data-alert="abandoned" title="点击轮流定位每一处">🏚 ${sum.abandoned} 栋空置</button>`);
  const mail=mailboxChip(sim);if(mail)bits.push(mail);
@@ -271,6 +276,7 @@ function updateAlerts(){
    const kind=b.dataset.alert!;
    if(kind==='event'){reopenSoftEvent();return;}
    if(kind==='mail'){openMailbox(sim);return;}
+   if(kind==='austerity'){closeDrawers();openLedger(city,sim,analysis);focusTreasury();return;}
    if(kind==='cash'){closeDrawers();openLedger(city,sim,analysis);return;}
    const list=problems.filter(x=>x.kind===kind);if(!list.length)return;
    const i=step(`alert:${kind}`,list.length,1),p=list[i];
@@ -841,14 +847,15 @@ function paintTransitHover(tile:(x:number,y:number,c:number,a?:number)=>void){
  if(draftP?.ok)for(const i of draftP.path)tile(i%city.size,(i/city.size)|0,draftLine(draft!,sim.lines,sim.nextLine).color,.55);
  if(draft)for(const id of draft.stops){const b=city.buildings.get(id);if(b)tile(b.x,b.y,0x2f7a62,.7);}
  if(!hover)return;
+ const auster=!sim.free&&sim.austerity.active;
  if(transitMode==='stop'){const tag=stopCostTag(city,sim,hover);tile(hover.x,hover.y,tag.bad?0xdf9696:0x82b5a1,.55);showCostTag(tag);return;}
  if(transitMode==='tramstop'){const tag=tramStopCostTag(city,sim,hover);tile(hover.x,hover.y,tag.bad?0xdf9696:0x6fb8ab,.55);showCostTag(tag);return;}
  if(transitMode==='track'){const a=drag?clampCell(drag.start):hover,b=drag?clampCell(drag.end):hover,p=trackPlan(city,sim.tracks,a,b),S=city.size;
   for(const q of p.path){const i=q.y*S+q.x;tile(q.x,q.y,!isTrackRoad(city.roads[i])?0xc9c3b8:p.off?0xe5a6a2:0x2f8f83,.5);}
-  showCostTag(trackCostTag(p,sim.money));return;}
+  showCostTag(auster?{text:'财政紧缩中：暂停新建设施（请先扭亏转正或还款）',bad:true}:trackCostTag(p,sim.money));return;}
  if(transitMode==='lane'){const a=drag?clampCell(drag.start):hover,b=drag?clampCell(drag.end):hover,p=lanePlan(city,sim.lanes,a,b),S=city.size;
   for(const q of p.path){const i=q.y*S+q.x;tile(q.x,q.y,city.roads[i]!==LANE_LEVEL?0xc9c3b8:p.off?0xe5a6a2:0xd9876a,.55);}
-  showCostTag(laneCostTag(p,sim.money));return;}
+  showCostTag(auster?{text:'财政紧缩中：暂停新建设施（请先扭亏转正或还款）',bad:true}:laneCostTag(p,sim.money));return;}
  const o=city.at(hover.x,hover.y),st=o?.kind==='stop'||o?.kind==='tramstop';if(st)tile(o!.x,o!.y,0xfff8ea,.75);
  showCostTag(st?{text:draft?.stops.includes(o!.id)?'再点一次：从线路中去掉':o!.kind==='tramstop'?'点击：加入电车线路':'点击：加入线路',bad:false}:null);
 }
@@ -868,6 +875,7 @@ document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=(
 document.querySelectorAll<HTMLInputElement>('[data-budget]').forEach(i=>i.oninput=()=>{edit({t:'budget',kind:i.dataset.budget as ServiceKind,budget:Number(i.value)/100});updateHud();});
 $('#open-services').onclick=()=>{sound.click();closeDrawers();openServices(city,sim,analysis);};
 $('#open-ledger').onclick=()=>{sound.click();closeDrawers();openLedger(city,sim,analysis);};
+$('#open-treasury').onclick=()=>{sound.click();closeDrawers();openLedger(city,sim,analysis);focusTreasury();};
 let drag:{start:Point;end:Point}|null=null,picked:Building|undefined;
 function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag');if(!tag){el.hidden=true;return;}el.hidden=false;el.textContent=tag.text;el.classList.toggle('bad',tag.bad);el.style.left=`${pointer.x+18}px`;el.style.top=`${pointer.y+18}px`;}
 // Recomputed only when the hovered cell (or tool / map / budget) changes. The preview is the coverage the simulation will have
@@ -892,13 +900,14 @@ function repaintInfoChunks(ids:Set<number>){for(const k of ids){const c=chunks[k
 function paintHover(){overlay.clear();overlay.alpha=1;let tag:{text:string;bad:boolean}|null=null;
  if(expandView){paintExpand();return;}
  if(!hover){showCostTag(null);if(tool==='service')clearServicePreview();return;}
+ const auster=!sim.free&&sim.austerity.active;
  const tile=(x:number,y:number,c:number,a=.5)=>{const pts=[iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];overlay.poly(pts.flatMap(t=>[t.x,t.y])).fill({color:c,alpha:a}).stroke({color:INK,width:1,alpha:.35});};
- if(tool==='road'){const a=drag?drag.start:hover,b=drag?drag.end:hover,plan=roadPlan(a,b);tag=roadCostTag(city,sim.money,a,b,roadLevel);for(const p of plan.path)tile(p.x,p.y,plan.blocked||plan.cost>sim.money?0xdf9696:0x9e98d6,.55);showCostTag(tag);return;}
+ if(tool==='road'){const a=drag?drag.start:hover,b=drag?drag.end:hover,plan=roadPlan(a,b);tag=roadCostTag(city,sim.money,a,b,roadLevel,auster);for(const p of plan.path)tile(p.x,p.y,plan.blocked||plan.cost>sim.money?0xdf9696:0x9e98d6,.55);showCostTag(tag);return;}
  const z=zoneFor(tool);
  if(z||tool==='erase'){
   if(tool==='erase'&&!drag&&picked){const b=picked;tag=eraseCostTag(city,hover,hover,b);for(let y=b.y;y<b.y+b.d;y++)for(let x=b.x;x<b.x+b.w;x++)tile(x,y,0xe5a6a2,.6);showCostTag(tag);return;}
   const a=drag?clampCell(drag.start):hover,b=drag?clampCell(drag.end):hover,r=rect(a,b);
-  tag=z?zoneCostTag(city,a,b,z):eraseCostTag(city,a,b);
+  tag=z?zoneCostTag(city,a,b,z,auster):eraseCostTag(city,a,b);
   for(let y=r.y0;y<=r.y1;y++)for(let x=r.x0;x<=r.x1;x++)tile(x,y,z?ZONE_COLOR[z]:0xe5a6a2,.45);showCostTag(tag);return;
  }
  // The coverage layer under a facility is itself green/red, so the footprint gets a light fill and a haloed outline to stand out.
@@ -908,7 +917,7 @@ function paintHover(){overlay.clear();overlay.alpha=1;let tag:{text:string;bad:b
   overlay.poly(pts).stroke({color:ok?0x2f7a62:0xb53a36,width:2.5,alpha:1,join:'round'});
   updateServicePreview();showCostTag(tag);return;}
  if(tool==='transit'){paintTransitHover(tile);return;}
- if(tool==='tree'){const ok=city.canPlace(hover.x,hover.y,1,1);tag=treeCostTag(city,sim.money,hover,green<0?undefined:green);tile(hover.x,hover.y,ok?0x82b5a1:0xdf9696,.55);showCostTag(tag);return;}
+ if(tool==='tree'){const ok=city.canPlace(hover.x,hover.y,1,1);tag=treeCostTag(city,sim.money,hover,green<0?undefined:green,auster);tile(hover.x,hover.y,ok?0x82b5a1:0xdf9696,.55);showCostTag(tag);return;}
  showCostTag(null);
 }
 // --- Map expansion (#58) ---------------------------------------------------------
@@ -1222,7 +1231,22 @@ eventDlg.addEventListener('close',()=>updateGuide());
 wireIndustry(l=>{clearServicePreview();setLayer(l as Layer,true);});
 wireServices({onBudget:(kind,budget)=>{edit({t:'budget',kind,budget});updateHud();},onLayer:l=>{clearServicePreview();setLayer(l as Layer,true);},onLocate:(spot,l)=>{clearServicePreview();if(l)setLayer(l as Layer,true);locate(spot,'服务缺口');}});
 wirePeople({onLayer:l=>{clearServicePreview();setLayer(l as Layer,true);},onLocate:(spot,what)=>{clearServicePreview();locate(spot,what);}});
-wireLedger();
+const finishLoanEdit = (msg: string) => {
+ status(msg);
+ lerp.fromMoney = sim.money;
+ updateHud();
+ updateAlerts();
+};
+wireLedger({
+ onBorrow: tier => {
+  const r = act({ t: 'borrow', tier });
+  if (r.ok) finishLoanEdit(`已借入${LOAN_TIERS[tier].label} ${yuan(LOAN_TIERS[tier].principal)}`);
+ },
+ onRepay: id => {
+  const r = act({ t: 'repay', id });
+  if (r.ok) finishLoanEdit(`已提前还清贷款 #${id}`);
+ },
+});
 syncSoftEvent(true);
 function rememberMail(announce:boolean){
  const all=sim.letters.filter(l=>!mailKnown.has(l.id));

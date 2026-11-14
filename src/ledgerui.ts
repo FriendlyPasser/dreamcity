@@ -1,10 +1,32 @@
 // Ledger & cash forecast modal dialog (#112 step 1). Updates DOM nodes in place so live ticks never detach controls.
 import { yuan, type City } from './core';
 import { ledgerReport, type LedgerRow } from './ledger';
+import {
+ LOAN_TIERS,
+ LOAN_TIER_ORDER,
+ MAX_ACTIVE_LOANS,
+ creditLimit,
+ outstandingPrincipal,
+ borrowCheck,
+ installmentFor,
+ type LoanTier,
+} from './loans';
 import type { Analysis, SimState } from './sim';
 import { sparkPoints } from './trends';
 
 export const ledgerDialog = () => document.querySelector<HTMLDialogElement>('#ledger-dialog')!;
+
+export type LedgerUIHooks = {
+ onBorrow?: (tier: LoanTier) => void;
+ onRepay?: (id: number) => void;
+};
+
+let ledgerHooks: LedgerUIHooks = {};
+
+export function focusTreasury() {
+ const el = document.querySelector<HTMLElement>('#ledger-treasury');
+ el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const expanded = new Set<string>();
@@ -20,12 +42,252 @@ type RowDom = {
 };
 const rowRefs = new Map<string, RowDom>();
 
+type TreasuryTierDom = {
+ btn: HTMLButtonElement;
+ label: HTMLElement;
+ principal: HTMLElement;
+ meta: HTMLElement;
+ inst: HTMLElement;
+ reason: HTMLElement;
+};
+
+type TreasuryDom = {
+ freeNotice: HTMLElement;
+ content: HTMLElement;
+ austerity: HTMLElement;
+ limit: HTMLElement;
+ used: HTMLElement;
+ avail: HTMLElement;
+ count: HTMLElement;
+ tierBtns: Map<LoanTier, TreasuryTierDom>;
+ emptyNote: HTMLElement;
+ loansList: HTMLUListElement;
+};
+
+let treasuryRefs: TreasuryDom | null = null;
+
 const signedYuan = (v: number) => (v > 0 ? `+${yuan(v)}` : v < 0 ? `−${yuan(-v)}` : yuan(0));
 
+function ensureTreasuryDom(): TreasuryDom | null {
+ if (treasuryRefs) return treasuryRefs;
+ const host = document.querySelector<HTMLElement>('#ledger-treasury');
+ if (!host) return null;
+ host.textContent = '';
+
+ const freeNotice = document.createElement('div');
+ freeNotice.className = 'treasury-free';
+ freeNotice.textContent = '自由建造模式下资金不限，无需借贷。';
+ freeNotice.hidden = true;
+
+ const content = document.createElement('div');
+ content.className = 'treasury-content';
+
+ const austerity = document.createElement('div');
+ austerity.className = 'treasury-austerity';
+ austerity.hidden = true;
+
+ const head = document.createElement('header');
+ head.className = 'treasury-head';
+ const h3 = document.createElement('h3');
+ h3.textContent = '信用金库';
+ const stats = document.createElement('div');
+ stats.className = 'treasury-stats';
+
+ const mkStat = (lbl: string, id: string) => {
+  const sp = document.createElement('span');
+  sp.textContent = `${lbl} `;
+  const b = document.createElement('b');
+  b.id = id;
+  sp.append(b);
+  stats.append(sp);
+  return b;
+ };
+ const limit = mkStat('授信额度', 'treasury-limit');
+ const used = mkStat('在贷待还', 'treasury-used');
+ const avail = mkStat('可用额度', 'treasury-avail');
+ const count = mkStat('在贷笔数', 'treasury-count');
+ head.append(h3, stats);
+
+ const tiersBox = document.createElement('div');
+ tiersBox.className = 'treasury-tiers';
+ const tierBtns = new Map<LoanTier, TreasuryTierDom>();
+
+ for (const tier of LOAN_TIER_ORDER) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'treasury-tier';
+  btn.dataset.loanTier = tier;
+
+  const top = document.createElement('span');
+  top.className = 'tier-top';
+  const label = document.createElement('strong');
+  label.className = 'tier-label';
+  const principal = document.createElement('b');
+  principal.className = 'tier-principal';
+  top.append(label, principal);
+
+  const meta = document.createElement('span');
+  meta.className = 'tier-meta';
+  const inst = document.createElement('span');
+  inst.className = 'tier-inst';
+  const reason = document.createElement('small');
+  reason.className = 'tier-reason';
+  reason.hidden = true;
+
+  btn.append(top, meta, inst, reason);
+  btn.onclick = () => {
+   if (!btn.disabled) ledgerHooks.onBorrow?.(tier);
+  };
+  tiersBox.append(btn);
+  tierBtns.set(tier, { btn, label, principal, meta, inst, reason });
+ }
+
+ const loansBox = document.createElement('div');
+ loansBox.className = 'treasury-loans-box';
+ const loansHead = document.createElement('div');
+ loansHead.className = 'treasury-loans-head';
+ const loansTitle = document.createElement('strong');
+ loansTitle.textContent = '在贷记录';
+ const emptyNote = document.createElement('span');
+ emptyNote.className = 'treasury-empty';
+ emptyNote.id = 'treasury-loans-empty';
+ emptyNote.textContent = '当前无在贷记录';
+ loansHead.append(loansTitle, emptyNote);
+
+ const loansList = document.createElement('ul');
+ loansList.className = 'treasury-loans';
+ loansList.id = 'treasury-loans';
+ loansList.onclick = e => {
+  const target = (e.target as Element).closest<HTMLButtonElement>('[data-loan-repay]');
+  if (!target || target.disabled) return;
+  const id = Number(target.dataset.loanRepay);
+  if (!Number.isNaN(id)) ledgerHooks.onRepay?.(id);
+ };
+ loansBox.append(loansHead, loansList);
+
+ content.append(austerity, head, tiersBox, loansBox);
+ host.append(freeNotice, content);
+
+ treasuryRefs = {
+  freeNotice,
+  content,
+  austerity,
+  limit,
+  used,
+  avail,
+  count,
+  tierBtns,
+  emptyNote,
+  loansList,
+ };
+ return treasuryRefs;
+}
+
+function updateTreasuryDom(dom: TreasuryDom, sim: SimState) {
+ if (sim.free) {
+  dom.freeNotice.hidden = false;
+  dom.content.hidden = true;
+  return;
+ }
+ dom.freeNotice.hidden = true;
+ dom.content.hidden = false;
+
+ if (sim.austerity.active) {
+  dom.austerity.hidden = false;
+  dom.austerity.textContent = `⚠ 连续 ${sim.austerity.deficitMonths} 个月底资金为负触发财政紧缩：暂停新建设施与新贷款、预算上限 100%，月底资金转正（≥ ¥0）自动解除。`;
+ } else {
+  dom.austerity.hidden = true;
+  dom.austerity.textContent = '';
+ }
+
+ const lim = creditLimit(sim);
+ const out = outstandingPrincipal(sim.loans);
+ const av = Math.max(0, lim - out);
+ dom.limit.textContent = yuan(lim);
+ dom.used.textContent = yuan(out);
+ dom.avail.textContent = yuan(av);
+ dom.count.textContent = `${sim.loans.length} / ${MAX_ACTIVE_LOANS} 笔`;
+
+ for (const tier of LOAN_TIER_ORDER) {
+  const tDom = dom.tierBtns.get(tier);
+  if (!tDom) continue;
+  const spec = LOAN_TIERS[tier];
+  const chk = borrowCheck(sim, tier);
+  const inst0 = installmentFor({ id: 0, tier, remaining: spec.principal, monthsLeft: spec.months, borrowedDay: sim.day });
+
+  tDom.label.textContent = spec.label;
+  tDom.principal.textContent = `+${yuan(spec.principal)}`;
+  tDom.meta.textContent = `${spec.months} 个月 · 月息 ${(spec.monthlyRate * 100).toFixed(1)}%`;
+  tDom.inst.textContent = `首月预还 ${yuan(inst0.principal + inst0.interest)}（本 ${yuan(inst0.principal)} + 息 ${yuan(inst0.interest)}）`;
+  tDom.btn.disabled = !chk.ok;
+  if (!chk.ok) {
+   tDom.reason.hidden = false;
+   tDom.reason.textContent = chk.reason;
+  } else {
+   tDom.reason.hidden = true;
+   tDom.reason.textContent = '';
+  }
+ }
+
+ const loans = sim.loans;
+ dom.emptyNote.hidden = loans.length > 0;
+ dom.loansList.hidden = loans.length === 0;
+
+ while (dom.loansList.children.length > loans.length) {
+  dom.loansList.lastElementChild?.remove();
+ }
+ while (dom.loansList.children.length < loans.length) {
+  const li = document.createElement('li');
+  li.className = 'treasury-loan-item';
+
+  const info = document.createElement('div');
+  info.className = 'treasury-loan-info';
+  const tag = document.createElement('strong');
+  tag.className = 'treasury-loan-tag';
+  const rem = document.createElement('b');
+  rem.className = 'treasury-loan-rem';
+  const term = document.createElement('span');
+  term.className = 'treasury-loan-term';
+  const inst = document.createElement('span');
+  inst.className = 'treasury-loan-inst';
+  info.append(tag, rem, term, inst);
+
+  const repayBtn = document.createElement('button');
+  repayBtn.type = 'button';
+  repayBtn.className = 'treasury-repay-btn';
+
+  li.append(info, repayBtn);
+  dom.loansList.append(li);
+ }
+
+ loans.forEach((l, idx) => {
+  const li = dom.loansList.children[idx] as HTMLElement;
+  const tag = li.querySelector('.treasury-loan-tag')!;
+  const rem = li.querySelector('.treasury-loan-rem')!;
+  const term = li.querySelector('.treasury-loan-term')!;
+  const inst = li.querySelector('.treasury-loan-inst')!;
+  const btn = li.querySelector<HTMLButtonElement>('.treasury-repay-btn')!;
+
+  const spec = LOAN_TIERS[l.tier];
+  const instVal = installmentFor(l);
+
+  tag.textContent = `${spec.label} #${l.id}`;
+  rem.textContent = `待还 ${yuan(l.remaining)}`;
+  term.textContent = `剩余 ${l.monthsLeft} 期`;
+  inst.textContent = `下期 ${yuan(instVal.principal + instVal.interest)}（本金 ${yuan(instVal.principal)} + 息 ${yuan(instVal.interest)}）`;
+
+  btn.dataset.loanRepay = String(l.id);
+  btn.textContent = `提前还清 ${yuan(l.remaining)}`;
+  btn.disabled = sim.money < l.remaining;
+ });
+}
+
 /** Attach dialog listeners once. */
-export function wireLedger() {
+export function wireLedger(hooks?: LedgerUIHooks) {
+ if (hooks) ledgerHooks = hooks;
  if (wired) return;
  wired = true;
+ ensureTreasuryDom();
  const dlg = ledgerDialog();
  document.querySelector<HTMLButtonElement>('#ledger-close')!.onclick = () => dlg.close();
  dlg.onclick = e => {
@@ -167,6 +429,8 @@ function ensureSections(incomeRows: LedgerRow[], expenseRows: LedgerRow[]) {
 /** Paint the ledger dialog with current city, sim, and analysis data. */
 export function paintLedger(city: City, sim: SimState, analysis?: Analysis | null) {
  wireLedger();
+ const tDom = ensureTreasuryDom();
+ if (tDom) updateTreasuryDom(tDom, sim);
  const r = ledgerReport(city, sim, analysis);
  document.querySelector<HTMLElement>('#ledger-change')!.textContent = r.changeNote;
 

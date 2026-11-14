@@ -85,3 +85,152 @@ test('财政趋势切换三年与资金见底预警：超 12 个月历史可切�
  await fin.locator('[data-trend-span="36"]').click();
  await expect(fin.locator('#trend-note')).toContainText('共 15 个月');
 });
+
+test('信用金库面板：可开户借款与提前还清、实时更新账本与头寸、自由建造模式隐去金库 @layout', async ({ page, game }) => {
+ await game.boot();
+ await page.click('[data-speed="1"]');
+ await expect.poll(() => game.speed()).toBe('0');
+
+ // Open finance drawer and verify Credit Treasury summary entry exists.
+ await page.click('#hud-money');
+ const fin = page.locator('#drawer-finance');
+ await expect(fin).toBeVisible();
+ const tBox = fin.locator('#treasury-box');
+ await expect(tBox).toBeVisible();
+ await expect(fin.locator('#treasury-sum')).toContainText(/授信 ¥[\d,]+ · 在贷 0 笔/);
+
+ // Click open-treasury to open #ledger-dialog and bring treasury into view.
+ await page.click('#open-treasury');
+ const dlg = page.locator('#ledger-dialog');
+ await expect(dlg).toBeVisible();
+
+ const treasury = dlg.locator('#ledger-treasury');
+ await expect(treasury).toBeVisible();
+ await expect(dlg.locator('#treasury-limit')).toContainText('¥');
+ await expect(dlg.locator('#treasury-avail')).toContainText('¥');
+ await expect(dlg.locator('#treasury-count')).toContainText('0 / 3 笔');
+ await expect(dlg.locator('#treasury-loans-empty')).toBeVisible();
+
+ const initMoney = (await game.state()).money;
+ const smallBtn = dlg.locator('[data-loan-tier="small"]');
+ await expect(smallBtn).toBeEnabled();
+ await expect(smallBtn).toContainText('小额贷款');
+ await expect(smallBtn).toContainText('+¥5,000');
+
+ // Borrow small loan (+¥5,000). Money updates immediately.
+ await smallBtn.click();
+ await expect.poll(async () => (await game.state()).money).toBe(initMoney + 5_000);
+ await expect(dlg.locator('#treasury-count')).toContainText('1 / 3 笔');
+ await expect(dlg.locator('#treasury-loans-empty')).toBeHidden();
+
+ const loanItem = dlg.locator('.treasury-loan-item').first();
+ await expect(loanItem).toContainText('小额贷款 #1');
+ await expect(loanItem).toContainText('待还 ¥5,000');
+ await expect(loanItem).toContainText('剩余 12 期');
+
+ // Early repay button is clickable.
+ const repayBtn = loanItem.locator('[data-loan-repay="1"]');
+ await expect(repayBtn).toBeVisible();
+ await expect(repayBtn).toContainText('提前还清 ¥5,000');
+ await repayBtn.click();
+
+ // Loan is removed and money reverts back.
+ await expect.poll(async () => (await game.state()).money).toBe(initMoney);
+ await expect(dlg.locator('#treasury-count')).toContainText('0 / 3 笔');
+ await expect(dlg.locator('#treasury-loans-empty')).toBeVisible();
+
+ await page.click('#ledger-close');
+ await expect(dlg).toBeHidden();
+
+ // Turn into free build: verify #treasury-box is hidden and #ledger-treasury shows free notice.
+ await game.openSettings();
+ await page.click('#go-free');
+ await page.click('#confirm-choices [data-choice="ok"]');
+ await page.keyboard.press('Escape');
+
+ await page.click('#hud-money');
+ await expect(fin.locator('#treasury-box')).toBeHidden();
+ await page.click('#open-ledger');
+ await expect(dlg).toBeVisible();
+ await expect(dlg.locator('.treasury-free')).toBeVisible();
+ await expect(dlg.locator('.treasury-free')).toContainText('自由建造模式下资金不限，无需借贷。');
+ await expect(dlg.locator('.treasury-content')).toBeHidden();
+ await page.click('#ledger-close');
+});
+
+test('财政紧缩状态：赤字触发紧缩预警、禁发新建与新贷、预算强制上限 100%，视口无水平溢出 @layout', async ({ page, game }) => {
+ await game.boot();
+ await page.click('[data-speed="1"]');
+ await expect.poll(() => game.speed()).toBe('0');
+
+ // Export save and craft active austerity state with negative cash.
+ await game.openSettings();
+ const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
+ const raw = JSON.parse(await readFile(await dl.path(), 'utf8'));
+ raw.sim.money = -500;
+ raw.sim.austerity = { active: true, deficitMonths: 3 };
+ raw.sim.loans = [];
+ await page.locator('#import-file').setInputFiles({ name: 'ledger-austerity.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(raw)) });
+ await page.keyboard.press('Escape');
+
+ // Persistent austerity warning chip appears in alerts.
+ const chip = page.locator('#alerts [data-alert="austerity"]');
+ await expect(chip).toBeVisible();
+ await expect(chip).toContainText('⚠ 财政紧缩中');
+
+ const vp = viewport(page);
+ const chipBox = (await chip.boundingBox())!;
+ expect(inside(chipBox, vp), 'austerity alert inside viewport').toBe(true);
+
+ // Drawer budget sliders are capped to max="100".
+ await page.click('#hud-money');
+ const fin = page.locator('#drawer-finance');
+ await expect(fin).toBeVisible();
+ const finSliders = fin.locator('[data-budget]');
+ const finCount = await finSliders.count();
+ for (let i = 0; i < finCount; i++) {
+  expect(await finSliders.nth(i).getAttribute('max')).toBe('100');
+ }
+ expect(await fin.evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'finance drawer no horizontal overflow').toBe(true);
+
+ // Service dialog sliders are capped to max="100".
+ await page.click('#open-services');
+ const svcDlg = page.locator('#service-dialog');
+ await expect(svcDlg).toBeVisible();
+ const svcSliders = svcDlg.locator('.svc-slider input');
+ const svcCount = await svcSliders.count();
+ for (let i = 0; i < svcCount; i++) {
+  expect(await svcSliders.nth(i).getAttribute('max')).toBe('100');
+ }
+ await page.click('#service-close');
+
+ // Clicking austerity alert opens ledger dialog and displays austerity banner.
+ await chip.click();
+ const dlg = page.locator('#ledger-dialog');
+ await expect(dlg).toBeVisible();
+
+ const dlgBox = (await dlg.boundingBox())!;
+ expect(inside(dlgBox, vp), 'ledger dialog inside viewport').toBe(true);
+ expect(await dlg.evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'ledger dialog no horizontal overflow').toBe(true);
+
+ const banner = dlg.locator('.treasury-austerity');
+ await expect(banner).toBeVisible();
+ await expect(banner).toContainText('连续 3 个月底资金为负触发财政紧缩');
+
+ // Loan borrowing is frozen under austerity.
+ const tierBtns = dlg.locator('.treasury-tier');
+ const tierCount = await tierBtns.count();
+ for (let i = 0; i < tierCount; i++) {
+  await expect(tierBtns.nth(i)).toBeDisabled();
+ }
+ await page.click('#ledger-close');
+
+ // Construction is refused under austerity.
+ await game.tool('road');
+ await game.look(110, 120, 1);
+ const tilePt = await game.screenOf(104, 114);
+ await page.mouse.move(tilePt.x, tilePt.y);
+ await expect(page.locator('#cost-tag')).toContainText('紧缩');
+ await game.clickTile(104, 114);
+ await expect(page.locator('#toast')).toContainText('紧缩');
+});
