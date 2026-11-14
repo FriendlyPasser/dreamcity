@@ -127,13 +127,14 @@ test('festivals and events never move the sim rng or the wish stream; effects of
  // Re-pinned for #103 step 3 (wages): off was { h: 3163113752, pop: 827, money: 31653 }, on { h: 3692322289, pop: 827, money: 31828 }.
  // Re-pinned for #103 step 4 (trucks on the roads): off was { h: 1056618398, pop: 839, money: 31539 }, on { h: 3502968930, pop: 839,
  // money: 31735 }; same rng.
+ // Re-pinned for #111 step 3 (age-differentiated service loads, workforce, commodity demand, and 5-need happiness weights): off was { h: 2766355291, pop: 839, money: 31537 }, on { h: 4247425677, pop: 839, money: 31733 }; same rng.
  const off = play(false), on = play(true);
- assert.deepEqual({ h: off.h, pop: off.pop, money: off.money, rng: off.rng }, { h: 2766355291, pop: 839, money: 31537, rng: -572905870 });
+ assert.deepEqual({ h: off.h, pop: off.pop, money: off.money, rng: off.rng }, { h: 4017029987, pop: 843, money: 31541, rng: -572905870 });
  assert.deepEqual(on.rngs, off.rngs, 'the sim rng draws exactly the same numbers every day');
  assert.equal(on.wishRng, off.wishRng, 'and the wishes see the same stream');
  const first = on.moneys.findIndex((m, i) => m !== off.moneys[i]);
  assert.equal(first, firstDay('ginkgo'), 'the first difference is the first day of 银杏祭');
- assert.deepEqual({ h: on.h, pop: on.pop, money: on.money, rng: on.rng }, { h: 4247425677, pop: 839, money: 31733, rng: -572905870 });
+ assert.deepEqual({ h: on.h, pop: on.pop, money: on.money, rng: on.rng }, { h: 3439412378, pop: 843, money: 31737, rng: -572905870 });
 });
 
 test('answering every city event changes money and mood only, never the sim rng', () => {
