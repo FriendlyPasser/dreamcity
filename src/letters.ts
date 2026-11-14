@@ -9,7 +9,7 @@ import { gateRoutes } from './traffic'
 import type { Analysis, SimState } from './sim'
 import { importShare } from './goods'
 
-export type LetterTrigger = 'park' | 'shop' | 'snow' | 'commute' | 'food' | 'bridge' | 'transit' | 'cutoff' | 'wish' | 'hiring' | 'imports'
+export type LetterTrigger = 'park' | 'shop' | 'snow' | 'commute' | 'food' | 'bridge' | 'transit' | 'cutoff' | 'wish' | 'hiring' | 'imports' | 'austerity'
 export type Letter = {
  id: string
  trigger: LetterTrigger | 'needs'
@@ -22,7 +22,7 @@ export type Letter = {
 }
 
 export const MAILBOX_CAP = 12, LETTERS_PER_MONTH = 2
-export const FOOD_COOLDOWN = 60, COMMUTE_COOLDOWN = 60, CUTOFF_COOLDOWN = 90
+export const FOOD_COOLDOWN = 60, COMMUTE_COOLDOWN = 60, CUTOFF_COOLDOWN = 90, AUSTERITY_COOLDOWN = 90
 export const COMMUTE_MIN = 8, COMMUTE_RISE = 2, FOOD_SHORT = .85
 // #103 step 5. hiring: a workshop or tech park still filling up (occupancy under HIRING_OCC) within WALK tiles of a home whose
 // workers have no job or a commute of HIRING_COMMUTE minutes or more; once per workplace. imports: a road network whose shops
@@ -97,10 +97,15 @@ export const LETTER_COPY: Record<LetterTrigger, string[]> = {
   '路在街口就断了。搬家的车，大概还进不来。',
   '这条街还是尽头。晚上特别安静，像是在等什么。',
  ],
+ austerity: [
+  '街上的路灯比以前暗了一点。走夜路的时候，脚步也慢下来。',
+  '市政厅说要收紧开支。窗外的工程停了，四周安静了许多。',
+  '日子得精打细算着过。天凉的时候，厚衣服拿出来晒了晒。',
+ ],
 }
 
 const NEW_TRIGGERS: LetterTrigger[] = ['snow', 'bridge', 'transit', 'park', 'shop', 'hiring']
-const PROBLEM_TRIGGERS: LetterTrigger[] = ['food', 'commute', 'cutoff', 'imports']
+const PROBLEM_TRIGGERS: LetterTrigger[] = ['food', 'commute', 'cutoff', 'imports', 'austerity']
 
 export const winterId = (day: number) => {
  const m = monthOf(day)
@@ -269,6 +274,10 @@ function draftsFor(city: City, s: SimState, a: Analysis, names: CityNames): Draf
    const b = on[0] ?? pickResident(city, names, seed, street.anchor, street.x0, street.y0)
    if (b) out.push({ trigger: 'cutoff', subject: key, x: b.x, y: b.y, writerHint: b.id })
   }
+ }
+ if (!s.free && s.austerity?.active && s.day - lastLetterDay(s, 'austerity') >= AUSTERITY_COOLDOWN) {
+  const b = pickResident(city, names, seed, s.day + 13)
+  if (b) out.push({ trigger: 'austerity', subject: 'austerity', x: b.x, y: b.y, writerHint: b.id })
  }
  const rank = (t: LetterTrigger) => {
   const i = NEW_TRIGGERS.indexOf(t)

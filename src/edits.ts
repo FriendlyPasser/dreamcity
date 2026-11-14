@@ -21,6 +21,7 @@ import { isFreight, FREIGHT_SITES, hasWater, sideTouches, type FreightKind } fro
 // step 4, 3×3). Its footprint is specs[kind].
 export type Facility = ServiceKind | LandmarkKind | LargeKind | FreightKind;
 import { acceptWish, declineWish, MAX_WISHES, wishKey, type Wish } from './wishes';
+import { LOAN_TIERS, LOAN_TIER_ORDER, austerityBuildRefusal, borrowRefusal, canUndoBorrow, isConstructionEdit, noAusterity, type ActiveLoan, type LoanTier } from './loans';
 export type Edit =
  | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
  | { t: 'erase'; id: number } | { t: 'tree'; p: Point; decor?: number } | { t: 'service'; kind: Facility; p: Point }
@@ -45,6 +46,8 @@ export type Edit =
  | { t: 'queueLetter'; trigger: LetterTrigger } | { t: 'readLetter'; id: string }
  // Resident wishes (#82): take one on, or decline it politely.
  | { t: 'acceptWish'; id: number } | { t: 'declineWish'; id: number }
+ // Loans (#112 step 2): borrow a tiered loan or repay early to waive future interest.
+ | { t: 'borrow'; tier: LoanTier } | { t: 'repay'; id: number }
  // Free build (#84): turn this city into a free-build city. One way: nothing turns it back.
  | { t: 'freeBuild' };
 // sound names a cue in audio.ts; msg is the status line.
@@ -69,11 +72,13 @@ export type UndoRecord = {
  wish?: { w: Wish; next: number; accept: boolean };
  // City event choices (#82): the event as it was pending, and what the choice changed (money, mood lift, the trace it left).
  event?: { id: string; at: number; day: number; money: number; mood: number; trace: Trace | null };
+ // Loans (#112 step 2): borrowed loan record to undo before month-end settlement.
+ loan?: { id: number; tier: LoanTier; principal: number };
 };
 // Expansion is not undoable: the purchase is final (like a milestone).
-export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'vehicles', 'lane', 'track', 'acceptWish', 'declineWish', 'event']);
+export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'vehicles', 'lane', 'track', 'acceptWish', 'declineWish', 'event', 'borrow']);
 export const UNDO_DEPTH = 30;
-const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施', stop: '建公交站', line: '规划公交线', unline: '删除公交线', vehicles: '调整车辆', lane: '公交专用道', track: '铺电车轨道', acceptWish: '接下心愿', declineWish: '婉拒心愿', event: '城市小事的选择' };
+const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施', stop: '建公交站', line: '规划公交线', unline: '删除公交线', vehicles: '调整车辆', lane: '公交专用道', track: '铺电车轨道', acceptWish: '接下心愿', declineWish: '婉拒心愿', event: '城市小事的选择', borrow: '借入贷款' };
 function touchedCells(city: City, e: Edit): number[] {
  const n = city.size, out: number[] = [], box = (x0: number, y0: number, x1: number, y1: number) => {
   for (let y = Math.max(0, y0); y <= Math.min(n-1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(n-1, x1); x++) out.push(y*n+x);
@@ -100,7 +105,8 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
   lines: e.t==='line' || e.t==='unline' || e.t==='vehicles' ? { before: copyLines(sim.lines), next: sim.nextLine } : undefined,
   lanes: [...sim.lanes], tracks: [...sim.tracks],
   wish: wishBefore(sim, e),
-  event: e.t==='event' && sim.pendingEvent ? { id: sim.pendingEvent, at: sim.eventAt, day: sim.eventDay, mood: sim.moodBoost, last: sim.traces[sim.traces.length-1] as Trace | undefined } : undefined };
+  event: e.t==='event' && sim.pendingEvent ? { id: sim.pendingEvent, at: sim.eventAt, day: sim.eventDay, mood: sim.moodBoost, last: sim.traces[sim.traces.length-1] as Trace | undefined } : undefined,
+  loanIdsBefore: e.t === 'borrow' ? sim.loans.map(l => l.id) : undefined };
 }
 // Undo an event choice only while nothing came after it: no new event pending or answered, and its trace still on the map.
 function undoEvent(sim: SimState, u: UndoRecord, r: NonNullable<UndoRecord['event']>): EditResult {
@@ -146,11 +152,25 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
   lanes: sameList(pre.lanes, sim.lanes) ? undefined : { before: pre.lanes, after: [...sim.lanes] },
   tracks: sameList(pre.tracks, sim.tracks) ? undefined : { before: pre.tracks, after: [...sim.tracks] },
   wish: pre.wish,
-  event: pre.event ? { id: pre.event.id, at: pre.event.at, day: pre.event.day, money: sim.money-pre.money, mood: sim.moodBoost-pre.event.mood, trace: newTrace(sim, pre.event.last) } : undefined };
+  event: pre.event ? { id: pre.event.id, at: pre.event.at, day: pre.event.day, money: sim.money-pre.money, mood: sim.moodBoost-pre.event.mood, trace: newTrace(sim, pre.event.last) } : undefined,
+  loan: pre.loanIdsBefore !== undefined
+   ? (() => {
+      const beforeSet = new Set(pre.loanIdsBefore);
+      const added = sim.loans.find(l => !beforeSet.has(l.id));
+      return added ? { id: added.id, tier: added.tier, principal: LOAN_TIERS[added.tier].principal } : undefined;
+     })()
+   : undefined };
 }
 // The trace a choice left: resolveSoftEvent appends a fresh object, so a last trace that is not the one from before is new.
 const newTrace = (sim: SimState, before: Trace | undefined) => { const t = sim.traces[sim.traces.length-1]; return t && t !== before ? { ...t } : null; };
 function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
+ if (u.loan) {
+  const check = canUndoBorrow(sim, u.loan);
+  if (!check.ok) return fail(check.reason);
+  sim.loans = sim.loans.filter(l => l.id !== u.loan!.id);
+  sim.money -= u.loan.principal;
+  return { ok: true, sound: 'demolish', msg: `已撤销${u.label}，退还借款本金 ${yuan(u.loan.principal)}。` };
+ }
  if (u.wish) return undoWish(sim, u, u.wish);
  if (u.event) return undoEvent(sim, u, u.event);
  if (u.lines) {
@@ -243,6 +263,10 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
 }
 function edit(city: City, sim: SimState, e: Edit): EditResult {
  const n = city.size;
+ if (isConstructionEdit(e.t)) {
+  const why = austerityBuildRefusal(sim);
+  if (why) return fail(why);
+ }
  switch (e.t) {
   case 'road': {
    const level = e.level ?? 1, plan = roadPlan(city, sim.money, e.a, e.b, level), name = ROAD_LEVELS[level].name;
@@ -390,6 +414,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
   case 'undo': return applyUndo(city, sim, e.rec);
   case 'taxes': sim.taxes = { ...e.taxes }; return { ok: true };
   case 'budget':
+   if (!sim.free && sim.austerity.active && e.budget > 1) return fail('紧缩状态下，公共服务预算上限为 100%。');
    if (e.kind) sim.budgets = { ...sim.budgets, [e.kind]: e.budget };
    else { sim.budget = e.budget; sim.budgets = newBudgets(e.budget); }
    return { ok: true };
@@ -424,13 +449,40 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
   case 'readLetter': return readLetter(sim, e.id) ? { ok: true } : fail('找不到这封信。');
   case 'acceptWish': { const m = acceptWish(sim, e.id); return m ? fail(m) : { ok: true, msg: '接下了这个心愿。做到的时候，会收到一封信。', sound: 'build' }; }
   case 'declineWish': { const m = declineWish(sim, e.id); return m ? fail(m) : { ok: true, msg: '婉拒了这个心愿。过一阵子，会有新的。' }; }
+  case 'borrow': {
+   if (!LOAN_TIER_ORDER.includes(e.tier)) return { ok: false };
+   const why = borrowRefusal(sim, e.tier);
+   if (why) return fail(why);
+   const spec = LOAN_TIERS[e.tier];
+   const loan: ActiveLoan = {
+    id: sim.nextLoanId++,
+    tier: e.tier,
+    remaining: spec.principal,
+    monthsLeft: spec.months,
+    borrowedDay: sim.day,
+   };
+   sim.loans = [...sim.loans, loan];
+   sim.money += spec.principal;
+   return { ok: true, sound: 'build', msg: `借入${spec.label} ${yuan(spec.principal)}。期限 ${spec.months} 个月，月利率 ${(spec.monthlyRate * 100).toFixed(1)}%。` };
+  }
+  case 'repay': {
+   if (sim.free) return fail('自由建造模式无须偿还贷款。');
+   const loan = sim.loans.find(l => l.id === e.id);
+   if (!loan) return fail('找不到这笔贷款，可能已经结清。');
+   if (sim.money < loan.remaining) return fail(`资金不够：提前还清需要 ${yuan(loan.remaining)}。`);
+   const spec = LOAN_TIERS[loan.tier];
+   sim.money -= loan.remaining;
+   sim.loans = sim.loans.filter(l => l.id !== e.id);
+   return { ok: true, sound: 'build', msg: `已提前结清${spec.label}（#${loan.id}），偿还本金 ${yuan(loan.remaining)}。` };
+  }
   case 'freeBuild': {
    if (sim.free) return fail('这座城市已经是自由建造了。');
    if (challengeById(sim.challenge)) return fail('挑战城市不能改成自由建造。');
    sim.free = 1; city.open.fill(1);
+   sim.loans = []; sim.austerity = noAusterity();
    return { ok: true, sound: 'build', msg: `「${sim.cityName}」改成了自由建造：资金不限，设施全部解锁，整张地图都开放了。` };
   }
  }
 }
 // Edits that change the analysis (map, taxes, budget), as opposed to bookkeeping.
-export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='queueEvent' && e.t!=='queueLetter' && e.t!=='readLetter' && e.t!=='acceptWish' && e.t!=='declineWish';
+export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='queueEvent' && e.t!=='queueLetter' && e.t!=='readLetter' && e.t!=='acceptWish' && e.t!=='declineWish' && e.t!=='borrow' && e.t!=='repay';

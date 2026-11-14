@@ -61,8 +61,10 @@ export function zonePlan(city: City, a: Point, b: Point, z: Zone): ZonePlan {
  return { cells, label: ZONE_NAME[z], water, closed };
 }
 
-export function roadCostTag(city: City, money: number, a: Point, b: Point, level: RoadLevel = 1): CostTag {
- const plan = roadPlan(city, money, a, b, level), name = ROAD_LEVELS[level].name;
+export function roadCostTag(city: City, money: number, a: Point, b: Point, level: RoadLevel = 1, austerity = false): CostTag {
+ const name = ROAD_LEVELS[level].name;
+ if (austerity) return { text: `${name} · 紧缩中暂停新建`, bad: true };
+ const plan = roadPlan(city, money, a, b, level);
  if (plan.closed) return { text: '未开放的地块：先在「扩张」里买下', bad: true };
  if (plan.blocked) return { text: '被建筑挡住', bad: true };
  if (!plan.fresh.length && !plan.changed.length) return { text: `已是${name}`, bad: true };
@@ -71,8 +73,9 @@ export function roadCostTag(city: City, money: number, a: Point, b: Point, level
  return { text: `${what} · ${yuan(plan.cost)}`, bad: false };
 }
 
-export function zoneCostTag(city: City, a: Point, b: Point, z: Zone): CostTag {
+export function zoneCostTag(city: City, a: Point, b: Point, z: Zone, austerity = false): CostTag {
  const p = zonePlan(city, a, b, z);
+ if (austerity) return { text: `${p.label} · 紧缩中暂停新建`, bad: true };
  const skip = [p.water ? `${p.water} 格水面不能划区` : '', p.closed ? `${p.closed} 格未开放` : ''].filter(Boolean).join(' · ');
  if (!p.cells) return { text: skip || '没有可划空地', bad: true };
  return { text: `${p.cells} 格${p.label}${skip ? ` · ${skip}` : ''}`, bad: false };
@@ -93,6 +96,7 @@ export function eraseCostTag(city: City, a: Point, b: Point, building?: Building
 export function serviceCostTag(city: City, sim: SimState, kind: Facility, p: Point): CostTag {
  const s = serviceSpot(city, sim, kind, p), info = facilityInfo(kind);
  if (!canUse(sim, kind)) return { text: `${info.label} · 居民 ${MILESTONES[unlockLevel(kind)].pop} 人解锁`, bad: true };
+ if (!sim.free && sim.austerity?.active) return { text: `${info.label} · 紧缩中暂停新建`, bad: true };
  if (s.taken) return { text: `${info.label} · 每城一座，已建成`, bad: true };
  const land = landReason(city, p, s.w, s.d); if (land) return { text: `${info.label} · ${land.split('：')[0].replace(/。$/, '')}`, bad: true };
  if (isFreight(kind) && !s.wet) return { text: `${info.label} · ${freightReason(s, kind, true)}`, bad: true };
@@ -103,8 +107,9 @@ export function serviceCostTag(city: City, sim: SimState, kind: Facility, p: Poi
  return { text: info.upkeep ? `${info.label} · ${yuan(info.cost)} · 月 ${yuan(info.upkeep)}` : `${info.label} · ${yuan(info.cost)}`, bad: false };
 }
 
-export function treeCostTag(city: City, money: number, p: Point, decor?: number): CostTag {
+export function treeCostTag(city: City, money: number, p: Point, decor?: number, austerity = false): CostTag {
  const d = decor === undefined ? null : DECORS[decor];
+ if (austerity) return { text: `${d ? d.label : '种树'} · 紧缩中暂停新建`, bad: true };
  if (d) {
   if (money < d.cost) return { text: `${d.label} · 资金不够（需 ${yuan(d.cost)}）`, bad: true };
   const land = landReason(city, p); if (land) return { text: `${d.label} · ${land.split('：')[0].replace(/。$/, '')}`, bad: true };
@@ -119,6 +124,7 @@ export function treeCostTag(city: City, money: number, p: Point, decor?: number)
 
 export function stopCostTag(city: City, sim: SimState, p: Point): CostTag {
  if (!canUse(sim, 'bus')) return { text: `公交站 · 居民 ${MILESTONES[unlockLevel('bus')].pop} 人解锁`, bad: true };
+ if (!sim.free && sim.austerity?.active) return { text: '公交站 · 紧缩中暂停新建', bad: true };
  const s = stopSpot(city, p), land = landReason(city, p);
  if (land) return { text: `公交站 · ${land.split('：')[0].replace(/。$/, '')}`, bad: true };
  if (!s.free) return { text: '公交站 · 需要一格空地', bad: true };
@@ -130,6 +136,7 @@ export function stopCostTag(city: City, sim: SimState, p: Point): CostTag {
 export function tramStopCostTag(city: City, sim: SimState, p: Point): CostTag {
  const tram = MODES.tram;
  if (!canUse(sim, 'tram')) return { text: `电车站 · 居民 ${MILESTONES[unlockLevel('tram')].pop} 人解锁`, bad: true };
+ if (!sim.free && sim.austerity?.active) return { text: '电车站 · 紧缩中暂停新建', bad: true };
  const s = tramStopSpot(city, sim.tracks, p), land = landReason(city, p);
  if (land) return { text: `电车站 · ${land.split('：')[0].replace(/。$/, '')}`, bad: true };
  if (!s.free) return { text: '电车站 · 需要一格空地', bad: true };

@@ -92,3 +92,39 @@ test('a festival summary in the step events, an event answer and its undo record
  h.tick(1e6);
  cloneAll(posted);
 });
+
+test('loan borrow, borrow undo record, repay, and snapshot with active loans all clone (#112 step 2)', () => {
+ const { h, posted } = host();
+ const c = createDemo(), s = newState(5);
+ h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s });
+ h.tick(0);
+
+ // Borrow small loan
+ h.handle({ type: 'edit', seq: 2, edit: { t: 'borrow', tier: 'small' } });
+ const ack = [...posted].reverse().find(m => m.type==='ack') as Extract<FromHost, { type: 'ack' }>;
+ assert.ok(ack.result.ok && ack.undo?.loan);
+ assert.equal(ack.undo.loan.principal, 5000);
+ assert.equal(h.sim.loans.length, 1);
+ assert.equal(h.sim.loans[0].tier, 'small');
+
+ // State snapshot carrying active loans and austerity
+ h.advance();
+ const snap = posted.find((m): m is Snapshot => m.type==='state' && m.sim.loans?.length > 0);
+ assert.ok(snap, 'snapshot carries active loans');
+ assert.equal(snap!.sim.loans[0].remaining, 5000);
+
+ // Undo borrow
+ h.handle({ type: 'edit', seq: 3, edit: { t: 'undo', rec: ack.undo! } });
+ assert.equal(h.sim.loans.length, 0);
+
+ // Borrow again, then repay
+ h.handle({ type: 'edit', seq: 4, edit: { t: 'borrow', tier: 'small' } });
+ assert.equal(h.sim.loans.length, 1);
+ const loanId = h.sim.loans[0].id;
+ h.handle({ type: 'edit', seq: 5, edit: { t: 'repay', id: loanId } });
+ assert.equal(h.sim.loans.length, 0);
+
+ h.handle({ type: 'dump', id: 13 });
+ h.tick(1e6);
+ cloneAll(posted);
+});
