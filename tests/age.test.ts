@@ -67,7 +67,6 @@ test('school and clinic serviceLoad scale by cohort and match across cached and 
  const balanced = runCohort([0.22, 0.60, 0.18]);
  const seniors = runCohort([0.05, 0.25, 0.70]);
 
- // Cached and uncached analyze() compute identical school & clinic loads and coverages.
  for (const run of [children, balanced, seniors]) {
   assert.deepEqual(run.cached.serviceLoad.school, run.uncached.serviceLoad.school);
   assert.deepEqual(run.cached.serviceLoad.clinic, run.uncached.serviceLoad.clinic);

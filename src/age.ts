@@ -1,6 +1,6 @@
 // Age structure ([children, adults, seniors]) and deterministic March 1 natural growth (#111 step 2).
 import { CAL_START } from './seasons';
-import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type AgeShare, type Building, type Kind, type ServiceKind, type Zone } from './core';
+import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type AgeShare, type Building, type Kind, type ServiceKind } from './core';
 import type { Analysis, SimState } from './sim';
 import type { NeedKind } from './people';
 

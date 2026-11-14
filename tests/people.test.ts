@@ -296,7 +296,6 @@ test('age-differentiated satisfaction: child-heavy homes react more to joy/schoo
   const adultGain = withSchool.happiness[ia] - before.happiness[ia];
   assert.ok(childGain > adultGain, `child joy gain ${childGain.toFixed(4)} > adult ${adultGain.toFixed(4)}`);
 
-  // Overload the single school with many highrises full of children.
   for (let x = 30; x <= 44; x += 2) {
    const hr = c.place('home', x, 33, 0, 0, { w: 2, d: 2, floors: 6 })!;
    hr.occ = 1;
@@ -322,7 +321,6 @@ test('age-differentiated satisfaction: child-heavy homes react more to joy/schoo
   const is = seniorHome.y * c.size + seniorHome.x;
   const ia = adultHome.y * c.size + adultHome.x;
 
-  // No reachable jobs for adultHome; seniors stay immune.
   const noJobs = analyze(c, s, false);
   assert.equal(noJobs.needs.work[is], 1);
   assert.ok(noJobs.needs.work[ia] < 0.2, `adult work ${noJobs.needs.work[ia]} < 0.2 when jobless`);
@@ -338,7 +336,6 @@ test('age-differentiated satisfaction: child-heavy homes react more to joy/schoo
   const familyCard = inspectBuilding(c, s, analyze(c, s, false), familyHome);
   assert.ok(familyCard.reasons.some(r => /小学|教育/.test(r)), `family card shows school warning: ${familyCard.reasons.join(' | ')}`);
 
-  // Safety gain: clinic + police + fire lift seniors more than adults.
   const baseSaf = analyze(c, s, false);
   c.place('clinic', 18, 30, 0, 0);
   c.place('police', 16, 30, 0, 0);
@@ -348,7 +345,6 @@ test('age-differentiated satisfaction: child-heavy homes react more to joy/schoo
   const adultSafGain = withSaf.happiness[ia] - baseSaf.happiness[ia];
   assert.ok(seniorSafGain > adultSafGain, `senior safety gain ${seniorSafGain.toFixed(4)} > adult ${adultSafGain.toFixed(4)}`);
 
-  // Pollution & noise: adding factories hits senior living and happiness harder than adults.
   c.place('factory', 20, 33, 0, 0, { w: 2, d: 2, floors: 1 })!.occ = 1;
   c.place('factory', 24, 33, 0, 0, { w: 2, d: 2, floors: 1 })!.occ = 1;
   const polluted = analyze(c, s, false);

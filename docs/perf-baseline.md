@@ -370,4 +370,3 @@ bus 一行的差别里 analyze 也从 120 涨到 170（本分支没改 analyze�
 
 分析传输缓冲保持 `6.09 MB` 不变。孤立采样 `computeSatisfaction`（40 轮，Zero-alloc `readAge` + 两遍 `Float32Array` 扫描）：`demo`（129 栋）p50 / p95 `1.87 / 2.31 ms`、`mixed`（131 栋）`1.90 / 2.36 ms`、`real`（2,315 栋）`1.32 / 1.76 ms`、`stress`（12,574 栋）`2.41 / 2.78 ms`；全量 `step` / `analyze` / `services` / `chains2` 与 `main` 相比无明显退化，差异在单次运行波动范围内。
 
-
