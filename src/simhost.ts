@@ -12,6 +12,7 @@ export type ToHost =
  | { type: 'edit'; seq: number; edit: Edit }
  | { type: 'load'; seq: number; city: CityData; sim: SimState }
  | { type: 'speed'; speed: number }
+ | { type: 'dayMs'; dayMs: readonly number[] }
  // Ask for the authoritative city and state, e.g. to save it: answered with a DumpReply after every message sent before it.
  | { type: 'dump'; id: number };
 export type DumpReply = { type: 'dump'; id: number; seq: number; city: CityData; sim: SimState };
@@ -69,11 +70,13 @@ export function analysisBuffers(a: Analysis): ArrayBuffer[] {
 export class SimHost {
  city = new City(); sim = upgradeState({});
  seq = 0; speed = 1;
+ private dayMs: readonly number[] = DAY_MS;
  private acc = 0; private dirty = true; private sent = new Map<number, Building>(); private full = true; private pending = noEvents(); private stepMs = 0;
  // reply receives the authoritative result of every edit, in order, right after it is applied (see confirm.ts), and dumps.
  constructor(private post: (s: Snapshot, transfer: ArrayBuffer[]) => void, private now: () => number = () => performance.now(), private reply: (m: EditAck | DumpReply) => void = () => {}) {}
  handle(m: ToHost) {
   if (m.type==='speed') { this.speed = m.speed; return; }
+  if (m.type==='dayMs') { this.dayMs = m.dayMs; return; }
   if (m.type==='dump') { this.reply({ type: 'dump', id: m.id, seq: this.seq, city: this.city.serialize(), sim: structuredClone(this.sim) }); return; }
   this.seq = m.seq;
   if (m.type==='load') { this.city = City.from(m.city); this.sim = upgradeState(m.sim); this.acc = 0; this.dirty = true; this.full = true; return; }
@@ -85,7 +88,7 @@ export class SimHost {
  // Called on a fixed tick with the real milliseconds since the last call. At most one day per tick, so a slow day on a big map
  // stretches the calendar instead of piling up work. When nothing steps, a stale analysis is refreshed instead.
  tick(elapsed: number) {
-  const dayMs = DAY_MS[this.speed];
+  const dayMs = this.dayMs[this.speed];
   if (!isFinite(dayMs)) this.acc = 0;
   else this.acc = Math.min(this.acc+elapsed, dayMs*2);
   if (this.acc >= dayMs) { this.acc -= dayMs; this.advance(); return true; }
@@ -102,7 +105,7 @@ export class SimHost {
  }
  private publish(analysis: Analysis | null) {
   const c = this.city, buildings = this.delta(), snap: Snapshot = {
-   type: 'state', seq: this.seq, at: this.now(), dayMs: DAY_MS[this.speed], stepMs: this.stepMs,
+   type: 'state', seq: this.seq, at: this.now(), dayMs: this.dayMs[this.speed], stepMs: this.stepMs,
    size: c.size, buildings, nextId: c.nextId, roads: c.roads.slice(), zones: c.zones.slice(), open: c.open.slice(),
    sim: structuredClone(this.sim), analysis, events: this.pending,
   };

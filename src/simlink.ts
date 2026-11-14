@@ -24,6 +24,7 @@ export class SimLink {
  send(e: Edit, r: EditResult, undoing?: UndoEntry) { this.port.postMessage({ type: 'edit', seq: this.ledger.send(e, r, undoing), edit: e }); }
  load(city: City, sim: SimState) { this.port.postMessage({ type: 'load', seq: this.ledger.load(), city: city.serialize(), sim: structuredClone(sim) }); }
  speed(speed: number) { this.port.postMessage({ type: 'speed', speed }); }
+ setDayMs(dayMs: readonly number[]) { this.port.postMessage({ type: 'dayMs', dayMs }); }
  // The worker's authoritative city and state, after every message sent before this one.
  dump(timeoutMs = 8000): Promise<DumpReply> {
   const id = ++this.dumpId;

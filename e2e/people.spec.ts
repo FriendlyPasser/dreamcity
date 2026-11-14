@@ -4,6 +4,8 @@ import { test, expect, inside, viewport } from './fixtures';
 test('人口面板与建筑卡需求拆解：从信息条与左下角人口打开，完整可见，可跳图层并定位最差街区 @layout', async ({ page, game }) => {
  await game.boot();
  await expect.poll(() => game.dc(d => d.sim.pop)).toBeGreaterThan(0);
+ await page.click('[data-speed="1"]');
+ await expect.poll(() => game.speed()).toBe('0');
 
  // 1. Open from info rail (#rail-jobs) and verify layout fits cleanly in viewport.
  await page.click('#rail-jobs');

@@ -3,6 +3,12 @@ import { defineConfig } from '@playwright/test';
 // Browser regression suite (#11). Runs against the production build served by `vite preview`;
 // `npm run test:e2e` builds first. Layout checks (@layout) run at every viewport, flows only at 1440×900.
 const PORT = 4173;
+// Pixi needs WebGL, so force SwiftShader only on headless environments and let local GPUs use hardware rendering.
+const useSwiftShader = Boolean(
+  process.env.CI ||
+    process.env.PW_SWIFTSHADER ||
+    (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY),
+);
 export default defineConfig({
   testDir: 'e2e',
   // Generous: CI runners differ up to 2× in speed and render WebGL in software.
@@ -10,16 +16,18 @@ export default defineConfig({
   expect: { timeout: 30_000 },
   // Every test boots its own page, so CI shards split by test, not by file (see .github/workflows/ci.yml).
   fullyParallel: true,
-  workers: 1,
+  // Multiple SwiftShader WebGL instances contend on the CPU and slow down teardown; local hardware GPUs can run 2 workers.
+  workers: useSwiftShader ? 1 : 2,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
   outputDir: 'test-results',
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     screenshot: 'only-on-failure',
-    trace: 'retain-on-failure',
-    // Pixi needs WebGL; headless Chromium gets it from SwiftShader on machines without a GPU (CI).
-    launchOptions: { args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },
+    trace: 'on-first-retry',
+    launchOptions: useSwiftShader
+      ? { args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }
+      : undefined,
   },
   projects: [
     { name: '1440x900', use: { viewport: { width: 1440, height: 900 } } },
