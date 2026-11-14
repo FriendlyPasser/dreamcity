@@ -21,8 +21,8 @@ import type { StreetStamp } from './names';
 import { maybeWriteLetters, type Letter } from './letters';
 import { stepWishes, type Wish, type WishDecline, type WishKind } from './wishes';
 import { homeBudgets, economyBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
-import { computeNeeds, noPopFlow, worstNeed, type NeedScores, type PopFlow } from './people';
-import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, serviceDemandOf, settleAnnualAge, workersOf, type AnnualPopStats } from './age';
+import { computeSatisfaction, noPopFlow, worstNeed, type NeedScores, type PopFlow } from './people';
+import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, readAge, serviceDemandOf, settleAnnualAge, workersOf, type AnnualPopStats } from './age';
 import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity, type ActiveLoan, type AusterityState } from './loans';
 // farm / mill: extra demand for farmland and workshops from the food chain (#53), on top of i (see demandOf); forest / lab:
 // the same for forestry (wood for daily goods) and tech parks (appliances), #103. mill takes the larger of food's and daily
@@ -553,7 +553,6 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
 
  const tStamps0 = timing ? performance.now() : 0;
  let pollution: Float32Array, noise: Float32Array, lv: Float32Array, cheer: Float32Array;
- const happy = new Float32Array(N);
  if (useCache && cache && stampsHit && cache.stamps) {
   pollution = cache.stamps.pollution.slice(); noise = cache.stamps.noise.slice(); lv = cache.stamps.lvBase.slice(); cheer = cache.stamps.cheer;
  } else {
@@ -622,10 +621,7 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
  for (let i = 0; i < N; i++) {
   const safety = (c.police[i]+c.fire[i])/2, care = (c.school[i]+c.clinic[i])/2;
   lv[i] = clamp(lv[i]+(dist[i]===1 ? .05 : 0)+shore[i]*WATERSIDE.value+c.park[i]*.2+safety*.12+care*.12-pollution[i]*.45-noise[i]*.12, 0, 1);
-  const h = .32+safety*.2+care*.2+c.park[i]*.1+lv[i]*.15-pollution[i]*.45-noise[i]*.15-(s.taxes.r-BASE_TAX)*.025+cheer[i];
-  happy[i] = clamp(h*(.4+.6*c.utility[i]), 0, 1);
  }
- // Long commutes and joblessness sour a home's mood, in proportion to the workers they affect.
  // Chains (#53, #103) balance before the commute: the first balance is on supply alone (no money yet), and its trucks (#103
  // step 4) are on the roads when commuters pick their routes. A dock is a way out for goods (not for newcomers).
  const tChains10 = timing ? performance.now() : 0;
@@ -641,13 +637,8 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
  if (timing) timing.chains1 = performance.now() - tChains10;
 
  const tTraffic0 = timing ? performance.now() : 0;
- const traffic = computeTraffic(city, access, b => uses(b).r*occOf(b), undefined, undefined, comp, plan, trucks.flow), anyJobs = [...city.buildings.values()].some(b => offersJobs(ZONE_OF[b.kind]));
+ const traffic = computeTraffic(city, access, b => uses(b).r*occOf(b), undefined, undefined, comp, plan, trucks.flow);
  if (timing) timing.traffic = performance.now() - tTraffic0;
- for (const b of city.buildings.values()) {
-  if (!housesPeople(ZONE_OF[b.kind])) continue;
-  const pen = homePenalty(traffic.employment.homes.get(b.id), anyJobs);
-  if (pen) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) happy[y*n+x] = clamp(happy[y*n+x]-pen, 0, 1);
- }
  // Chains (#53, #103): a home short of food, daily goods or appliances loses mood in proportion; imports need money in the bank. supply (the layer) stays food's.
  // Wages (#103 step 3): balance once on supply alone, see what each home can pay for, and balance again when anyone is short
  // of money, so shops and imports follow what residents buy.
@@ -660,11 +651,11 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
  const supply = new Float32Array(N).fill(-1), supplyDaily = new Float32Array(N).fill(-1), supplyAppl = new Float32Array(N).fill(-1);
  const layerOf = { food: supply, daily: supplyDaily, appl: supplyAppl };
  for (const k of CHAINS) for (const [id, v] of bal[k.id as keyof typeof bal].share) {
-  const b = city.buildings.get(id)!, pen = housesPeople(ZONE_OF[b.kind]) ? k.short*(1-v) : 0, m = layerOf[k.id];
-  for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) { const i = y*n+x; m[i] = v; if (pen) happy[i] = clamp(happy[i]-pen, 0, 1); }
+  const b = city.buildings.get(id)!, m = layerOf[k.id];
+  for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) m[y*n+x] = v;
  }
  const { food, daily, appl } = bal;
- const needs = computeNeeds(city, {
+ const { needs, happiness } = computeSatisfaction(city, {
   taxesR: s.taxes.r,
   moodBoost: s.moodBoost ?? 0,
   coverage,
@@ -679,11 +670,12 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
   dailyFed: daily.stats.fed,
   applFed: appl.stats.fed,
   traffic,
+  transitCover: cover,
  });
  const transit: TransitInfo = { plan, riders: traffic.transit.lines, cover };
  const age = computeAgeLayer(city);
  if (timing) { timing.chains2 = performance.now() - tChains20; timing.total = performance.now() - tStart; }
- return { econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness: happy, needs, age, freight, trade };
+ return { econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness, needs, age, freight, trade };
 }
 // Up to 20 minutes is fine; beyond that every minute costs a little mood. No reachable job at all costs more.
 export const commutePenalty = (minutes: number, anyJobs: boolean) => !isFinite(minutes) ? (anyJobs ? .15 : 0) : clamp((minutes-20)*.012, 0, .3);
@@ -870,7 +862,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  for (const [id, lost] of gone) {
   const b = city.buildings.get(id); if (!b || lost <= 0) continue;
   s.popFlow.movedOut += lost;
-  const k = worstNeed(a.needs, b.y * n + b.x);
+  const k = worstNeed(a.needs, b.y * n + b.x, readAge(b));
   s.popFlow.reasons[k] = (s.popFlow.reasons[k] ?? 0) + lost;
  }
  if (isAnnualSettlementDay(s.day)) {

@@ -2,6 +2,21 @@
 import { CAL_START } from './seasons';
 import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type AgeShare, type Building, type Kind, type ServiceKind, type Zone } from './core';
 import type { Analysis, SimState } from './sim';
+import type { NeedKind } from './people';
+
+/** Age-specific weights across the 5 need categories; every row sums to 1.00 and keeps `goods` at 0.25. */
+export const NEED_WEIGHTS_BY_AGE = {
+ child:  { living: 0.22, goods: 0.25, work: 0.00, safety: 0.18, joy: 0.35 },
+ adult:  { living: 0.20, goods: 0.25, work: 0.27, safety: 0.16, joy: 0.12 },
+ senior: { living: 0.32, goods: 0.25, work: 0.00, safety: 0.30, joy: 0.13 },
+} as const satisfies Record<'child' | 'adult' | 'senior', Record<NeedKind, number>>;
+
+/** Extra senior environmental sensitivity (noise/pollution aversion) and public transit lift on `living`. */
+export const SENIOR_ENV = {
+ noiseWeight: 0.35,
+ pollutionWeight: 0.30,
+ transitLift: 0.18,
+} as const;
 
 /** Default newcomer age proportions [children, adults, seniors] by residential zone density. */
 export const DEFAULT_AGE_BY_ZONE: Readonly<Record<1 | 4 | 5 | 6, AgeShare>> = {

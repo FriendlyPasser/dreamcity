@@ -119,7 +119,8 @@ test('shortage: daily goods and appliances cost less than a third of food\'s moo
  assert.ok(a.happiness[i] > 0, 'not clamped');
  assert.equal(a.food.share.get(cut.n[0].id), 1); assert.equal(a.daily.share.get(cut.n[0].id), 0); assert.equal(a.appl.share.get(cut.n[0].id), 0);
  assert.equal(b.food.share.get(fed.n[0].id), 1); assert.equal(b.daily.share.get(fed.n[0].id), 1); assert.equal(b.appl.share.get(fed.n[0].id), 1);
- const pen = DAILY_CHAIN.short+APPL_CHAIN.short;
+ // Under unified goods satisfaction (w_goods = 0.25 across cohorts), zone 5 weights daily (0.20) + appl (0.15) -> 0.25 * 0.35 = 0.0875.
+ const pen = 0.25 * (0.20 + 0.15);
  assert.ok(Math.abs(b.happiness[i]-a.happiness[i]-pen) < 1e-6, `${b.happiness[i]} - ${a.happiness[i]}`);
 });
 
@@ -189,7 +190,7 @@ test('saves: version 17–20 migrate without needsFrom and take full shortage pe
  const cutV18 = { ...toStored({ city: cut.c.serialize(), sim: newState(1), savedAt: 1 }), version: 18, sim: { ...newState(1), day: 30, needsFrom: 30 } };
  const gCut = readSave(cutV18);
  const aCut = analyze(City.from(gCut.city), gCut.sim), aFed = analyze(fed.c, newState(1));
- assert.ok(Math.abs(aFed.happiness[18*N+4]-aCut.happiness[18*N+4]-(DAILY_CHAIN.short+APPL_CHAIN.short)) < 1e-6);
+ assert.ok(Math.abs(aFed.happiness[18*N+4]-aCut.happiness[18*N+4]-0.25*(0.20+0.15)) < 1e-6);
  // A new city carries its own chains; it round-trips, forestry and zone 9 included.
  c.zones[5*c.size+5] = 9; c.place('forest', 5, 5, 0, 0);
  const back = readSave(structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 2 })));
