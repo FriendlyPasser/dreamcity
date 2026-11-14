@@ -1,5 +1,6 @@
 // Happiness need breakdown (5 categories) and monthly population inflow/outflow analysis (#111). Pure, no DOM.
 import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type Building, type ServiceKind } from './core';
+import { DEFAULT_AGE_BY_ZONE, NEED_WEIGHTS_BY_AGE, SENIOR_ENV, readAge } from './age';
 import { cityNames } from './names';
 import type { Spot } from './blockers';
 import type { Why } from './inspect';
@@ -80,73 +81,152 @@ export type NeedInput = {
  dailyFed: number;
  applFed: number;
  traffic: Traffic;
+ transitCover?: Float32Array;
+};
+
+export type SatisfactionResult = {
+ needs: NeedScores;
+ happiness: Float32Array;
 };
 
 const BASE_TAX = 9;
+const SMOG_THRESHOLD = 0.35;
 
-/** Pure display computation breaking residential satisfaction into 5 need categories without altering simulation values. */
-export function computeNeeds(city: City, inp: NeedInput): NeedScores {
+function tileLiving(u: number, lv: number, pol: number, noise: number, tr: number, sr: number): number {
+ if (u <= 0) return 0;
+ const raw = 0.36 + 0.50 * lv - (0.55 + SENIOR_ENV.pollutionWeight * sr) * pol - (0.25 + SENIOR_ENV.noiseWeight * sr) * noise + SENIOR_ENV.transitLift * sr * tr;
+ return clamp01(raw * (0.15 + 0.85 * u));
+}
+
+const tileJoyRaw = (park: number, school: number, cheer: number): number =>
+ clamp01(0.20 + 0.22 * park + 0.45 * school + Math.min(0.20, cheer * 2));
+
+const tileSmogDrag = (pol: number, sr: number): number =>
+ pol > SMOG_THRESHOLD ? (pol - SMOG_THRESHOLD) * (0.65 + 0.25 * sr) : 0;
+
+function tileWork(taxScore: number, empShare: number, commuteMin: number): number {
+ if (empShare <= 0) return 0.15 * taxScore;
+ const comScore = !Number.isFinite(commuteMin) ? 0 : clamp01(1 - Math.max(0, commuteMin - 20) / 12);
+ return clamp01(taxScore * (0.15 + 0.85 * empShare * (0.05 + 0.95 * comScore)));
+}
+
+function weightedHappiness(
+ liv: number, gds: number, wrk: number, saf: number, joyRaw: number,
+ wLiv: number, wGds: number, wWrk: number, wSaf: number, wJoy: number,
+ smogDrag: number,
+): number {
+ // Stretch non-goods needs around a baseline so bare cities start near historical equilibrium while keeping goods sensitivity = wGds (0.25).
+ const nonGoods = wLiv * liv + wWrk * wrk + wSaf * saf + wJoy * joyRaw;
+ return clamp01(wGds * gds + 1.74 * nonGoods - 0.475 - smogDrag);
+}
+
+/** Compute the 5 residential need scores and age-weighted unboosted happiness in two zero-alloc passes. */
+export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionResult {
  const n = city.size, N = n * n;
  const living = new Float32Array(N);
  const goods = new Float32Array(N);
  const work = new Float32Array(N);
  const safety = new Float32Array(N);
  const joy = new Float32Array(N);
+ const happiness = new Float32Array(N);
 
  const taxScore = clamp01(1 - Math.max(0, inp.taxesR - BASE_TAX) * 0.06);
  const baseGoods = clamp01(inp.foodFed > 0 ? inp.foodFed * 0.7 + inp.dailyFed * 0.15 + inp.applFed * 0.15 : 1);
  const totalEmp = inp.traffic.employment;
  const cityEmpShare = totalEmp.workers > 0 ? clamp01(totalEmp.employed / totalEmp.workers) : 1;
- const cityCom = clamp01(1 - Math.max(0, inp.traffic.avgCommute - 15) / 35);
- const defaultWork = clamp01(taxScore * (0.15 + 0.85 * cityEmpShare * (0.65 + 0.35 * cityCom)));
+ const defaultWork = tileWork(taxScore, cityEmpShare, inp.traffic.avgCommute);
+
+ const [c0, a0, s0] = DEFAULT_AGE_BY_ZONE[1];
+ const chW = NEED_WEIGHTS_BY_AGE.child, adW = NEED_WEIGHTS_BY_AGE.adult, srW = NEED_WEIGHTS_BY_AGE.senior;
+ const wLiv0 = c0 * chW.living + a0 * adW.living + s0 * srW.living;
+ const wGds0 = c0 * chW.goods + a0 * adW.goods + s0 * srW.goods;
+ const wWrk0 = c0 * chW.work + a0 * adW.work + s0 * srW.work;
+ const wSaf0 = c0 * chW.safety + a0 * adW.safety + s0 * srW.safety;
+ const wJoy0 = c0 * chW.joy + a0 * adW.joy + s0 * srW.joy;
+ const trCov = inp.transitCover;
 
  for (let i = 0; i < N; i++) {
-  const u = inp.coverage.utility[i];
-  living[i] = u <= 0 ? 0 : clamp01((0.45 + 0.35 * inp.landValue[i] - 0.55 * inp.pollution[i] - 0.25 * inp.noise[i]) * (0.15 + 0.85 * u));
-  safety[i] = clamp01(0.15 + 0.35 * inp.coverage.police[i] + 0.25 * inp.coverage.fire[i] + 0.25 * inp.coverage.clinic[i]);
-  joy[i] = clamp01(0.15 + 0.4 * inp.coverage.park[i] + 0.25 * inp.coverage.school[i] + Math.min(0.25, inp.cheer[i] * 2) + inp.moodBoost);
+  const pol = inp.pollution[i];
+  const tr = trCov && trCov[i] > 0 ? trCov[i] : 0;
+  const liv = tileLiving(inp.coverage.utility[i], inp.landValue[i], pol, inp.noise[i], tr, s0);
+  const saf = clamp01(0.15 + 0.35 * inp.coverage.police[i] + 0.25 * inp.coverage.fire[i] + 0.25 * inp.coverage.clinic[i]);
+  const joyRaw = tileJoyRaw(inp.coverage.park[i], inp.coverage.school[i], inp.cheer[i]);
+
+  living[i] = liv;
+  safety[i] = saf;
+  joy[i] = clamp01(joyRaw + inp.moodBoost);
   goods[i] = baseGoods;
   work[i] = defaultWork;
+  happiness[i] = weightedHappiness(liv, baseGoods, defaultWork, saf, joyRaw, wLiv0, wGds0, wWrk0, wSaf0, wJoy0, tileSmogDrag(pol, s0));
  }
 
  for (const b of city.buildings.values()) {
   const z = ZONE_OF[b.kind];
   if (!housesPeople(z)) continue;
+  const [c, ad, sr] = readAge(b);
+  const wLiv = c * chW.living + ad * adW.living + sr * srW.living;
+  const wGds = c * chW.goods + ad * adW.goods + sr * srW.goods;
+  const wWrk = c * chW.work + ad * adW.work + sr * srW.work;
+  const wSaf = c * chW.safety + ad * adW.safety + sr * srW.safety;
+  const wJoy = c * chW.joy + ad * adW.joy + sr * srW.joy;
+
   const i0 = b.y * n + b.x;
   const f = inp.supply[i0] >= 0 ? inp.supply[i0] : baseGoods;
   const d = inp.supplyDaily[i0] >= 0 ? inp.supplyDaily[i0] : 1;
   const ap = inp.supplyAppl[i0] >= 0 ? inp.supplyAppl[i0] : 1;
   let gScore = f;
   if (f <= 0) gScore = 0;
-  else if (z === 5) gScore = clamp01(f * 0.65 + d * 0.2 + ap * 0.15);
-  else if (z === 4 || z === 6) gScore = clamp01(f * 0.75 + d * 0.25);
+  else if (z === 5) gScore = clamp01(f * 0.65 + d * 0.20 + ap * 0.15);
+  else if (z === 1 || z === 6) gScore = clamp01(f * 0.75 + d * 0.25);
 
-  const job = inp.traffic.employment.homes.get(b.id);
-  const empShare = job && job.workers > 0 ? clamp01((job.workers - job.jobless) / job.workers) : 1;
-  const cMin = inp.traffic.commute.get(b.id) ?? 0;
-  const comScore = !Number.isFinite(cMin) ? 0 : clamp01(1 - Math.max(0, cMin - 15) / 35);
-  const wScore = empShare <= 0 ? 0.15 * taxScore : clamp01(taxScore * (0.15 + 0.85 * empShare * (0.65 + 0.35 * comScore)));
+  let wScore = 1;
+  if (ad > 1e-6) {
+   const job = inp.traffic.employment.homes.get(b.id);
+   const empShare = job && job.workers > 0 ? clamp01((job.workers - job.jobless) / job.workers) : 1;
+   wScore = tileWork(taxScore, empShare, inp.traffic.commute.get(b.id) ?? 0);
+  }
 
   for (let y = b.y; y < b.y + b.d; y++) {
    for (let x = b.x; x < b.x + b.w; x++) {
     const i = y * n + x;
+    const pol = inp.pollution[i];
+    const tr = trCov && trCov[i] > 0 ? trCov[i] : 0;
+    const liv = tileLiving(inp.coverage.utility[i], inp.landValue[i], pol, inp.noise[i], tr, sr);
+    const joyRaw = tileJoyRaw(inp.coverage.park[i], inp.coverage.school[i], inp.cheer[i]);
+
+    living[i] = liv;
     goods[i] = gScore;
     work[i] = wScore;
+    happiness[i] = weightedHappiness(liv, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, tileSmogDrag(pol, sr));
    }
   }
  }
 
- return { living, goods, work, safety, joy };
+ return { needs: { living, goods, work, safety, joy }, happiness };
 }
 
-/** Return the need category with the lowest score at tile index `idx`. */
-export function worstNeed(needs: NeedScores, idx: number): NeedKind {
+/** Return the need category with the lowest score, or highest age-weighted deficit when `age` is supplied, at tile `idx`. */
+export function worstNeed(needs: NeedScores, idx: number, age?: readonly [number, number, number]): NeedKind {
+ if (!age) {
+  let best: NeedKind = NEED_KINDS[0];
+  let min = needs[best][idx];
+  for (let i = 1; i < NEED_KINDS.length; i++) {
+   const k = NEED_KINDS[i];
+   const v = needs[k][idx];
+   if (v < min) { min = v; best = k; }
+  }
+  return best;
+ }
+ const [c, ad, sr] = age;
+ const chW = NEED_WEIGHTS_BY_AGE.child, adW = NEED_WEIGHTS_BY_AGE.adult, srW = NEED_WEIGHTS_BY_AGE.senior;
  let best: NeedKind = NEED_KINDS[0];
- let min = needs[best][idx];
- for (let i = 1; i < NEED_KINDS.length; i++) {
+ let maxDeficit = -1;
+ for (let i = 0; i < NEED_KINDS.length; i++) {
   const k = NEED_KINDS[i];
-  const v = needs[k][idx];
-  if (v < min) { min = v; best = k; }
+  const w = c * chW[k] + ad * adW[k] + sr * srW[k];
+  if (w <= 0) continue;
+  const deficit = (1 - needs[k][idx]) * w;
+  if (deficit > maxDeficit) { maxDeficit = deficit; best = k; }
  }
  return best;
 }

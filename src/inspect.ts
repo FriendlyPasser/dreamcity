@@ -2,7 +2,7 @@
 import { DECORS, decorOf } from './decor';
 import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
-import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type SimState, type Analysis } from './sim';
+import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, demandWorkers, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type DemandCensus, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { canUse, MILESTONES, unlockLevel } from './progress';
 import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, freightReason, type Facility } from './edits';
@@ -17,6 +17,7 @@ import type { HomeBook } from './wages';
 import { stopRoad, stopSpot, tramStopSpot, TRANSIT, MODES } from './transit';
 import { voiceLine } from './voice';
 import { NEED_KINDS, NEED_LABEL, WHY_NEED, needsAt, worstNeed, type NeedKind } from './people';
+import { readAge } from './age';
 import { shopOf } from './shops';
 import { cityNames, type Address, type CityNames } from './names';
 
@@ -196,6 +197,8 @@ export type BuildingReport = {
 export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | null, b: Building, names?: CityNames): BuildingReport {
  const n = city.size, idx = b.y*n+b.x, z = ZONE_OF[b.kind], occ = b.occ ?? 1;
  const zero = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
+ const age = housesPeople(z) ? readAge(b) : undefined;
+ const hasChildren = age ? age[0] >= 0.02 : true;
  const coverage = analysis ? {
   utility: analysis.coverage.utility[idx], police: analysis.coverage.police[idx], fire: analysis.coverage.fire[idx],
   school: analysis.coverage.school[idx], clinic: analysis.coverage.clinic[idx], park: analysis.coverage.park[idx],
@@ -227,10 +230,15 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
    else if (analysis && occ < .9 && sim.migrants <= 0) say('noMigrants', '暂无新居民迁入：住宅需求不足（缺岗位、税率或满意度），城外的人不来');
    if (coverage.police < .2 && coverage.fire < .2) say('safety', '治安与消防覆盖不足');
    else { if (coverage.police < .2) say('police', '缺少派出所覆盖'); if (coverage.fire < .2) say('fire', '缺少消防站覆盖'); }
-   if (coverage.school < .2 && coverage.clinic < .2) say('care', '教育与医疗覆盖不足');
-   else { if (coverage.school < .2) say('school', '缺少小学覆盖'); if (coverage.clinic < .2) say('clinic', '缺少诊所覆盖'); }
+   if (hasChildren) {
+    if (coverage.school < .2 && coverage.clinic < .2) say('care', '教育与医疗覆盖不足');
+    else { if (coverage.school < .2) say('school', '缺少小学覆盖'); if (coverage.clinic < .2) say('clinic', '缺少诊所覆盖'); }
+   } else if (coverage.clinic < .2) {
+    say('clinic', '缺少诊所覆盖');
+   }
    // Over-capacity facilities (#27): name the overloaded service and the fix, for homes inside its catchment.
    if (analysis) for (const k of ['school', 'clinic', 'police', 'fire'] as const) {
+    if (k === 'school' && !hasChildren) continue;
     // Only the catchment this home lies in (PR #38 review): an overload across town is not this home's problem.
     const l = analysis.serviceLoad[k], g = l && l.share < 1 ? loadAt(l, analysis.coverage[k], n, idx) : undefined;
     // Once the large kind is unlocked, the fix may also be one big facility instead of more small ones (#78).
@@ -261,7 +269,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  }
  const u = uses(b);
  const needs = analysis && housesPeople(z) ? needsAt(analysis.needs, idx) : undefined;
- const worst = analysis && housesPeople(z) ? worstNeed(analysis.needs, idx) : undefined;
+ const worst = analysis && housesPeople(z) ? worstNeed(analysis.needs, idx, age) : undefined;
  if (worst && why.length > 1) {
   const paired = why.map((w, k) => ({ w, r: reasons[k] }));
   paired.sort((p, q) => (WHY_NEED[p.w] === worst ? 0 : 1) - (WHY_NEED[q.w] === worst ? 0 : 1));
@@ -502,14 +510,14 @@ export type DemandTip = { zone: 1 | 2 | 3; value: number; title: string; lines: 
 /** Explain residential / commercial / industrial demand drivers (jobs, tax, happiness). */
 export function explainDemand(
  zone: 1 | 2 | 3,
- c: { pop: number; cJobs: number; iJobs: number },
+ c: DemandCensus,
  taxes: { r: number; c: number; i: number },
  happiness: number,
  demand: { r: number; c: number; i: number },
  // Actual employment from the commute model; job supply alone does not mean everyone has a job.
  emp?: { employed: number; jobless: number },
 ): DemandTip {
- const workers = c.pop * DEMAND.workers, jobs = c.cJobs + c.iJobs;
+ const workers = demandWorkers(c), jobs = c.cJobs + c.iJobs;
  const names = { 1: '住宅', 2: '商业', 3: '工业' } as const;
  const value = zone === 1 ? demand.r : zone === 2 ? demand.c : demand.i;
  const lines: string[] = [];

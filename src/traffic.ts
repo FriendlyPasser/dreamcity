@@ -1,5 +1,6 @@
 // Commute traffic on the road network. Pure and deterministic; the renderer samples vehicles from the result.
-import { City, ZONE_OF, housesPeople, offersJobs, residentsOf, jobsOf, WORKER_SHARE, type Building } from './core';
+import { City, ZONE_OF, housesPeople, offersJobs, residentsOf, jobsOf, type Building } from './core';
+import { workforceShareOf } from './age';
 import { ROAD_LEVELS, roadSpec } from './roads';
 import { Seats, busFlow, type TransitPlan } from './transit';
 export const LANE_CAPACITY = ROAD_LEVELS[1].capacity; // 街道: commuters per road tile before it starts to slow down (levels: roads.ts)
@@ -136,7 +137,7 @@ export type JobGap = 'noRoad' | 'noRoute' | 'noJob';
 // home's income can follow which kind of job each worker holds.
 export type HomeJobs = { workers: number; internal: number; commuting: number; minutes: number; gap: JobGap | null; jobless: number; bus: number; by: number[] };
 export type Employment = {
- workers: number;   // residents looking for a job (WORKER_SHARE of residents)
+ workers: number;   // residents looking for a job (adult workforce share of residents)
  jobs: number;      // job supply: every workplace's jobs, reachable or not
  employed: number;  // workers who got a job (internal + commuters)
  internal: number;  // mixed-use residents working in their own building's ground-floor shops
@@ -203,7 +204,7 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  for (const id of ids) {
   const b = city.buildings.get(id)!, z = ZONE_OF[b.kind]; if (!z) continue;
   const a = buildingAccess(city, b, access);
-  if (housesPeople(z)) { const w = Math.round(residents(b)*WORKER_SHARE); if (w > 0) homes.push({ id, a, workers: w, left: w, comp: a >= 0 ? comp[a] : -1, minutes: 0, commuting: 0, internal: 0, bus: 0, by: [] }); }
+  if (housesPeople(z)) { const w = Math.round(residents(b)*workforceShareOf(b)); if (w > 0) homes.push({ id, a, workers: w, left: w, comp: a >= 0 ? comp[a] : -1, minutes: 0, commuting: 0, internal: 0, bus: 0, by: [] }); }
   if (offersJobs(z)) { const j = Math.max(0, Math.round(jobs(b))); supply += j; if (j > 0) works.push({ id, a, left: j, z }); }
  }
  const cost = new Float32Array(N), flow = new Float32Array(N), bus = transit?.lines.some(l => l.ok) ? transit : null;

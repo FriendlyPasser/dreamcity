@@ -9,12 +9,12 @@ import { densityScenario, runScenario, type Housing } from '../src/balance';
 
 const N = 64;
 const put = (c: City, ...a: Parameters<City['place']>): Building => { const b = c.place(...a); assert.ok(b, `placed ${a[0]}`); return b; };
-// A street with one school beside a row of full highrises (each 2×2 × 10 floors), all well inside its reach.
+// A street with one school beside a row of full 10-floor Zone-1 residential blocks (each 2×2 × 10 floors), all well inside its reach.
 function schoolStreet(towers: number) {
  const c = new City(N); for (let x = 0; x < N; x++) c.roads[20*N+x] = 1;
  put(c, 'utility', 0, 21, 0, 0); put(c, 'utility', 2, 21, 0, 0); put(c, 'utility', 4, 21, 0, 0);
  const school = put(c, 'school', 30, 21, 0, 0);
- const homes: Building[] = []; for (let i = 0; i < towers; i++) homes.push(put(c, 'highrise', 12+i*3, 18, 0, 0, { w: 2, d: 2, floors: 10 }));
+ const homes: Building[] = []; for (let i = 0; i < towers; i++) homes.push(put(c, 'home', 14+i*3, 18, 0, 0, { w: 2, d: 2, floors: 10 }));
  return { c, school, homes };
 }
 
@@ -65,7 +65,8 @@ test('same district, four housing types: each has its own strength', () => {
  assert.ok(high.pop > mid.pop && mid.pop > low.pop, `pop low ${low.pop} < medium ${mid.pop} < high ${high.pop}`);
  assert.ok(high.money > mid.money && mid.money > low.money, 'denser housing pays more tax');
  assert.ok(low.happiness > mid.happiness && mid.happiness > high.happiness, 'quieter housing is happier');
- assert.ok(low.utility < high.utility && low.school < high.school, 'low density loads utilities and schools least');
+ assert.ok(low.utility < high.utility && low.clinic < high.clinic, 'low density loads utilities and clinics least');
+ assert.ok(low.school > high.school, 'family cottages have a higher child share than single-heavy highrises');
  assert.ok(high.jobless > mid.jobless, 'high density leaves more workers without a job');
  assert.ok(mixed.commute < mid.commute, `mixed commute ${mixed.commute} < medium ${mid.commute}`);
  assert.ok(mixed.jobs > mid.jobs, 'mixed-use adds its own jobs');
@@ -84,9 +85,9 @@ test('a mixed-use-only district keeps growing and stays solvent for two years', 
  assert.ok(p.pop < rows[11].pop/4, `medium-only ${p.pop} vs mixed-only ${rows[11].pop}`);
 });
 
-test('two-sided high density overloads its one school; building another relieves it', () => {
+test('two-sided cottage district overloads its one school; building another relieves it', () => {
  const o = { twoSided: true, extraRoad: true };
- const one = densityScenario('high', o), two = densityScenario('high', { ...o, extra: ['school', 'clinic'] });
+ const one = densityScenario('low', o), two = densityScenario('low', { ...o, extra: ['school', 'clinic'] });
  const a = runScenario(one.city, one.sim, 24)[23], b = runScenario(two.city, two.sim, 24)[23];
  assert.ok(a.school > 1, `school load ${a.school.toFixed(2)} over capacity`);
  assert.ok(b.school < 1, `school load ${b.school.toFixed(2)} after a second school`);
@@ -100,7 +101,7 @@ test('load is pooled per catchment: a crowded district across town does not thin
  for (let x = 0; x < M; x++) { c.roads[20*M+x] = 1; c.roads[100*M+x] = 1; } // two streets far apart, not connected
  put(c, 'utility', 0, 21, 0, 0); put(c, 'utility', 0, 101, 0, 0);
  put(c, 'school', 30, 21, 0, 0); put(c, 'school', 30, 101, 0, 0);
- const busy: Building[] = []; for (let i = 0; i < 6; i++) busy.push(put(c, 'highrise', 12+i*3, 18, 0, 0, { w: 2, d: 2, floors: 10 }));
+ const busy: Building[] = []; for (let i = 0; i < 6; i++) busy.push(put(c, 'home', 14+i*3, 18, 0, 0, { w: 2, d: 2, floors: 10 }));
  const quiet = put(c, 'home', 32, 98, 0, 0, { w: 2, d: 2, floors: 2 });
  const s = newState(), a = analyze(c, s), l = a.serviceLoad.school!;
  assert.equal(l.groups.filter(g => g.capacity).length, 2, 'two separate catchments');

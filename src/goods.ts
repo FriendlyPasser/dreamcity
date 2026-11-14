@@ -5,6 +5,7 @@
 // of (while the city can pay) and exports what it cannot use. Step 2 runs three chains (chains.ts): food, daily goods and
 // appliances. Workshops process two of them and split their capacity between them (see economy).
 import { City, ZONE_OF, uses, type Building } from './core';
+import { dotAge, readAge } from './age';
 import { buildingAccess } from './traffic';
 
 // The numbers that make one chain. perPerson: units a resident wants a day. homes: the zones whose residents want it (demand
@@ -19,6 +20,7 @@ import { buildingAccess } from './traffic';
 export type Commodity = {
  id: string;
  perPerson: number;
+ ageWeights?: readonly [number, number, number];
  homes: readonly number[];
  raw: { zone: number; perTile: number } | null;
  proc: { zone: number; perJob: number };
@@ -56,10 +58,11 @@ export const noChain = (): ChainStats => ({ want: 0, need: 0, raw: 0, proc: 0, r
 export type ChainRole = { need: number; raw: number; proc: number; retail: number };
 // What each building puts into or takes from the chain at its current occupancy. proc is the building's full capacity; a
 // workshop shared with another chain gives this one only its split (ChainBalance.role holds the split values).
-export function chainRole(k: Commodity, b: Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ'>): ChainRole {
+export function chainRole(k: Commodity, b: Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age'>): ChainRole {
  const z = ZONE_OF[b.kind], u = uses(b), o = b.occ ?? 1;
+ const ageScale = k.ageWeights ? dotAge(readAge(b), k.ageWeights) : 1;
  return {
-  need: k.homes.includes(z) ? u.r*o*k.perPerson : 0,
+  need: k.homes.includes(z) ? u.r*o*k.perPerson*ageScale : 0,
   raw: k.raw && z===k.raw.zone ? b.w*b.d*k.raw.perTile*o : 0,
   proc: z===k.proc.zone ? u.i*o*k.proc.perJob : 0,
   retail: u.c*o*k.retailPerJob,

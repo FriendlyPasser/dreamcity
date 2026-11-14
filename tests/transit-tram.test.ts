@@ -166,6 +166,8 @@ test('save 24: track, tram stops and tram lines are saved; a version-23 save loa
  const g = readSave(structuredClone(old)); assert.deepEqual(g.sim.tracks, []); assert.equal(g.sim.lines[0].mode, undefined);
 });
 // New for #108 step 2: the corridor town with a tram line instead of the bus (transit-lines.test.ts pins the bus one).
+// Re-pinned for #111 step 3 (age-differentiated workforce, service loads, commodity demand, and 5-need happiness weights):
+// was { h: 4006968510, pop: 70, money: 49869, rng: 824466515 }.
 test('fingerprint: a corridor town with one tram line, 60 days', () => {
  FESTIVAL.effects = false;
  try {
@@ -174,6 +176,6 @@ test('fingerprint: a corridor town with one tram line, 60 days', () => {
   for (let d = 0; d < 60; d++) { step(c, s);
    const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
    for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; }
-  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 4006968510, pop: 70, money: 49869, rng: 824466515 });
+  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 3708320632, pop: 70, money: 49848, rng: -398659272 });
  } finally { FESTIVAL.effects = true; }
 });

@@ -98,7 +98,7 @@ test('the card says 大型公共设施, its reach, its own capacity and its catc
 test('an overloaded 小学 suggests a 中学 once it is unlocked', () => {
  const reasons = (level: number) => {
   const { c, s } = town(level); build(c, s, 'school', 4); build(c, s, 'utility', 40);
-  for (let k = 0; k < 6; k++) c.place('highrise', 8+k*2, 21, 0, 0, { w: 2, d: 2, floors: 10 });
+  for (let k = 0; k < 6; k++) c.place('home', 8+k*2, 21, 0, 0, { w: 2, d: 2, floors: 10 });
   return inspectBuilding(c, s, analyze(c, s), c.at(9, 22)!).reasons.join('|');
  };
  assert.match(reasons(3), /小学超负荷.*再建一座小学(?!，或)/); assert.match(reasons(4), /再建一座小学，或换成一座中学/);

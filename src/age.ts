@@ -1,7 +1,22 @@
 // Age structure ([children, adults, seniors]) and deterministic March 1 natural growth (#111 step 2).
 import { CAL_START } from './seasons';
-import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type AgeShare, type Building, type Kind, type Zone } from './core';
+import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type AgeShare, type Building, type Kind, type ServiceKind } from './core';
 import type { Analysis, SimState } from './sim';
+import type { NeedKind } from './people';
+
+/** Age-specific weights across the 5 need categories; every row sums to 1.00 and keeps `goods` at 0.25. */
+export const NEED_WEIGHTS_BY_AGE = {
+ child:  { living: 0.22, goods: 0.25, work: 0.00, safety: 0.18, joy: 0.35 },
+ adult:  { living: 0.20, goods: 0.25, work: 0.27, safety: 0.16, joy: 0.12 },
+ senior: { living: 0.32, goods: 0.25, work: 0.00, safety: 0.30, joy: 0.13 },
+} as const satisfies Record<'child' | 'adult' | 'senior', Record<NeedKind, number>>;
+
+/** Extra senior environmental sensitivity (noise/pollution aversion) and public transit lift on `living`. */
+export const SENIOR_ENV = {
+ noiseWeight: 0.35,
+ pollutionWeight: 0.30,
+ transitLift: 0.18,
+} as const;
 
 /** Default newcomer age proportions [children, adults, seniors] by residential zone density. */
 export const DEFAULT_AGE_BY_ZONE: Readonly<Record<1 | 4 | 5 | 6, AgeShare>> = {
@@ -25,16 +40,36 @@ export const AGE_RATES = {
 export type AnnualPopStats = { day: number; births: number; grewUp: number; left: number };
 export const noPopYear = (): AnnualPopStats => ({ day: -1, births: 0, grewUp: 0, left: 0 });
 
+/** Share of working-age adults participating in the labor force (`0.60 * 11 / 12 === 0.55`). */
+export const ADULT_LABOR_PARTICIPATION = 11 / 12;
+export const BASELINE_WORKER_SHARE = DEFAULT_AGE_BY_ZONE[1][1] * ADULT_LABOR_PARTICIPATION;
+
+export const RAW_CLINIC_WEIGHT = [0.80, 0.60, 2.50] as const;
+export const SCHOOL_LOAD_SCALE = 1 / DEFAULT_AGE_BY_ZONE[1][0];
+
+export const dotAge = (age: readonly [number, number, number], w: readonly [number, number, number]): number =>
+ age[0] * w[0] + age[1] * w[1] + age[2] * w[2];
+
+const clinicBaselineDot = dotAge(DEFAULT_AGE_BY_ZONE[1], RAW_CLINIC_WEIGHT);
+export const CLINIC_LOAD_WEIGHT: readonly [number, number, number] = [
+ RAW_CLINIC_WEIGHT[0] / clinicBaselineDot,
+ RAW_CLINIC_WEIGHT[1] / clinicBaselineDot,
+ RAW_CLINIC_WEIGHT[2] / clinicBaselineDot,
+];
+
+function defaultShareOf(kind: Kind): readonly [number, number, number] {
+ const z = ZONE_OF[kind];
+ return (z === 1 || z === 4 || z === 5 || z === 6) ? DEFAULT_AGE_BY_ZONE[z] : DEFAULT_AGE_BY_ZONE[1];
+}
 
 /** Fresh tuple of default newcomer age shares for a building kind. */
 export function defaultAgeOf(kind: Kind): AgeShare {
- const z = ZONE_OF[kind] as Zone;
- const d = (z === 1 || z === 4 || z === 5 || z === 6) ? DEFAULT_AGE_BY_ZONE[z] : DEFAULT_AGE_BY_ZONE[1];
+ const d = defaultShareOf(kind);
  return [d[0], d[1], d[2]];
 }
 
 /** Normalize any non-negative triple to sum to 1, falling back to `fallback`. */
-export function normalizeAge(c: number, a: number, s: number, fallback: AgeShare = DEFAULT_AGE_BY_ZONE[1]): AgeShare {
+export function normalizeAge(c: number, a: number, s: number, fallback: readonly [number, number, number] = DEFAULT_AGE_BY_ZONE[1]): AgeShare {
  const cc = Number.isFinite(c) && c > 0 ? c : 0;
  const aa = Number.isFinite(a) && a > 0 ? a : 0;
  const ss = Number.isFinite(s) && s > 0 ? s : 0;
@@ -44,10 +79,36 @@ export function normalizeAge(c: number, a: number, s: number, fallback: AgeShare
  return [nc, na, Math.max(0, 1 - nc - na)];
 }
 
-/** Read a residential building's normalized age share, defaulting by zone when missing. */
+/** Zero-alloc read of a building's normalized age share, defaulting by zone when missing. */
+export function readAge(b: Pick<Building, 'kind' | 'age'>): readonly [number, number, number] {
+ const a = b.age;
+ if (!a) return defaultShareOf(b.kind);
+ const c = a[0], ad = a[1], s = a[2];
+ if (Number.isFinite(c) && Number.isFinite(ad) && Number.isFinite(s) && c >= 0 && ad >= 0 && s >= 0 && Math.abs(c + ad + s - 1) < 1e-4) {
+  return a;
+ }
+ return normalizeAge(c, ad, s, defaultShareOf(b.kind));
+}
+
+/** Read a residential building's normalized age share as a fresh tuple, defaulting by zone when missing. */
 export function ageOf(b: Pick<Building, 'kind' | 'age'>): AgeShare {
  const d = defaultAgeOf(b.kind);
  return b.age ? normalizeAge(b.age[0], b.age[1], b.age[2], d) : d;
+}
+
+/** Share of residents in a building who participate in the workforce (adults only). */
+export const workforceShareOf = (b: Pick<Building, 'kind' | 'age'>): number => readAge(b)[1] * ADULT_LABOR_PARTICIPATION;
+
+/** Number of workers housed in a residential building. */
+export const workersOf = (b: Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age'>): number =>
+ Math.round(uses(b).r * occOf(b) * workforceShareOf(b));
+
+/** Age-weighted service load contributed by a residential building. */
+export function serviceDemandOf(b: Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age'>, kind: ServiceKind): number {
+ const pop = uses(b).r * occOf(b);
+ if (kind === 'school') return pop * readAge(b)[0] * SCHOOL_LOAD_SCALE;
+ if (kind === 'clinic') return pop * dotAge(readAge(b), CLINIC_LOAD_WEIGHT);
+ return pop;
 }
 
 /** Blend `arrivals` newcomers into a residential building using population-weighted averaging. */

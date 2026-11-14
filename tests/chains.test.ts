@@ -7,6 +7,7 @@ import { analyze, canAddFloor, chainSupply, computeDemand, demandOf, newState, o
 import { balanceChains, chainPulls, tradeNets, APPL_CHAIN, CHAINS, DAILY_CHAIN, GROW_SUPPLY } from '../src/chains';
 import { FOOD, FOOD_CHAIN } from '../src/food';
 import { chainGaps, chainRole } from '../src/goods';
+import { dotAge, readAge } from '../src/age';
 import { roadAccess, roadComponents, gateRoutes } from '../src/traffic';
 import { growthBlockers } from '../src/blockers';
 import { inspectBuilding } from '../src/inspect';
@@ -31,7 +32,7 @@ test('demand tiers: low density wants food only, medium and mixed-use daily good
   const b = { ...lot, kind }, r = uses(b).r;
   assert.equal(chainRole(FOOD_CHAIN, b).need, r*FOOD.perPerson, kind);
   assert.equal(chainRole(DAILY_CHAIN, b).need > 0, daily, `${kind} daily`); assert.equal(chainRole(APPL_CHAIN, b).need > 0, appl, `${kind} appl`);
-  if (daily) assert.equal(chainRole(DAILY_CHAIN, b).need, r*DAILY_CHAIN.perPerson);
+  if (daily) assert.equal(chainRole(DAILY_CHAIN, b).need, r*DAILY_CHAIN.perPerson*dotAge(readAge(b), DAILY_CHAIN.ageWeights!));
  }
  // A 2×2 林场 grows wood for ~120 medium-density residents with fewer jobs than a farm; tech parks assemble, nothing grows parts.
  const forest = { w: 2, d: 2, floors: 1, kind: 'forest' as const };
@@ -44,9 +45,9 @@ test('demand tiers: low density wants food only, medium and mixed-use daily good
 
 test('daily goods: forestry → workshop → shop → homes on one network, self-sufficient; surplus goods exported', () => {
  const { c, n, s } = street(true, [['home', 2], ['home', 2], ['home', 2], ['home', 2]], [['shop', 1], ['shop', 1], ['factory', 1], ['forest', 1], ['forest', 1], ['farm', 1], ['farm', 1], ['farm', 1]]);
- const b = bal(c), d = b.daily, g = d.groups[d.group.get(n[0].id)!];
- assert.equal(g.need, 64, 'four medium homes of 32 want .5 each');
- assert.equal(g.raw, 120); assert.equal(g.imported, 0); assert.equal(g.sold, 64); assert.equal(d.stats.fed, 1);
+ const b = bal(c), d = b.daily, g = d.groups[d.group.get(n[0].id)!], wantDaily = 64*dotAge(readAge(n[0]), DAILY_CHAIN.ageWeights!);
+ assert.equal(g.need, wantDaily, 'four Zone-1 homes of 32 want age-weighted daily goods');
+ assert.equal(g.raw, 120); assert.equal(g.imported, 0); assert.equal(g.sold, wantDaily); assert.equal(d.stats.fed, 1);
  assert.ok(g.exported > 0, `exports ${g.exported}`);
  for (const lot of [...n, s[0], s[3]]) assert.equal(d.share.get(lot.id), 1);
  const t = tradeNets(b);
@@ -72,7 +73,7 @@ test('daily goods: no forestry → imported at the gate; forestry without worksh
 
 test('appliances: tech parks assemble imported parts; surplus is exported; a network with no map exit makes none', () => {
  const on = street(true, [['highrise', 3], ['highrise', 3]], [['shop', 1], ['lab', 1]]), a = bal(on.c).appl, g = a.groups[0];
- assert.equal(g.need, 2*60*APPL_CHAIN.perPerson); assert.equal(g.rawIn, g.proc, 'every part bought'); assert.equal(g.local, g.proc);
+ assert.equal(g.need, 2*60*APPL_CHAIN.perPerson*dotAge(readAge(on.n[0]), APPL_CHAIN.ageWeights!)); assert.equal(g.rawIn, g.proc, 'every part bought'); assert.equal(g.local, g.proc);
  assert.equal(g.imported, 0); assert.ok(g.exported > 0); assert.equal(a.share.get(on.s[1].id), 1);
  assert.ok(APPL_CHAIN.price.goodOut-APPL_CHAIN.price.rawIn > FOOD.exportFood-FOOD.importCrop, 'the best margin of the three on export');
  const off = street(false, [['highrise', 3], ['highrise', 3]], [['shop', 1], ['lab', 1]]), b = bal(off.c).appl, h = b.groups[0];
@@ -100,7 +101,8 @@ test('workshops split their capacity between crops and wood by how much of each 
  assert.equal(o.food.groups[0].proc, cap); assert.equal(o.daily.groups[0].proc, 0); assert.equal(o.daily.role.get(only.at(6, 21)!.id)!.proc, 0, 'the workshop gives wood nothing');
  assert.equal(inspectBuilding(only, newState(1), analyze(only, newState(1)), only.at(6, 21)!).goods.length, 0, 'so its card has no daily-goods row');
  const none = street(true, [['home', 2], ['home', 2]], [['shop', 1], ['factory', 1]]).c, z = bal(none);
- assert.ok(Math.abs(z.food.groups[0].proc-cap*2/3) < 1e-9 && Math.abs(z.daily.groups[0].proc-cap/3) < 1e-9);
+ const fNeed = z.food.groups[0].need, dNeed = z.daily.groups[0].need, split = fNeed+dNeed;
+ assert.ok(Math.abs(z.food.groups[0].proc-cap*fNeed/split) < 1e-9 && Math.abs(z.daily.groups[0].proc-cap*dNeed/split) < 1e-9);
  // A workshop's occupancy follows the raw material of both chains, weighted by its split.
  const cut = street(false, [['home', 2], ['home', 2]], [['shop', 1], ['factory', 1], ['forest', 1]]), a = analyze(cut.c, newState(1));
  const share = a.daily.share.get(cut.s[1].id)!; assert.ok(share > 0 && share < 1);
@@ -117,7 +119,8 @@ test('shortage: daily goods and appliances cost less than a third of food\'s moo
  assert.ok(a.happiness[i] > 0, 'not clamped');
  assert.equal(a.food.share.get(cut.n[0].id), 1); assert.equal(a.daily.share.get(cut.n[0].id), 0); assert.equal(a.appl.share.get(cut.n[0].id), 0);
  assert.equal(b.food.share.get(fed.n[0].id), 1); assert.equal(b.daily.share.get(fed.n[0].id), 1); assert.equal(b.appl.share.get(fed.n[0].id), 1);
- const pen = DAILY_CHAIN.short+APPL_CHAIN.short;
+ // Under unified goods satisfaction (w_goods = 0.25 across cohorts), zone 5 weights daily (0.20) + appl (0.15) -> 0.25 * 0.35 = 0.0875.
+ const pen = 0.25 * (0.20 + 0.15);
  assert.ok(Math.abs(b.happiness[i]-a.happiness[i]-pen) < 1e-6, `${b.happiness[i]} - ${a.happiness[i]}`);
 });
 
@@ -187,7 +190,7 @@ test('saves: version 17–20 migrate without needsFrom and take full shortage pe
  const cutV18 = { ...toStored({ city: cut.c.serialize(), sim: newState(1), savedAt: 1 }), version: 18, sim: { ...newState(1), day: 30, needsFrom: 30 } };
  const gCut = readSave(cutV18);
  const aCut = analyze(City.from(gCut.city), gCut.sim), aFed = analyze(fed.c, newState(1));
- assert.ok(Math.abs(aFed.happiness[18*N+4]-aCut.happiness[18*N+4]-(DAILY_CHAIN.short+APPL_CHAIN.short)) < 1e-6);
+ assert.ok(Math.abs(aFed.happiness[18*N+4]-aCut.happiness[18*N+4]-0.25*(0.20+0.15)) < 1e-6);
  // A new city carries its own chains; it round-trips, forestry and zone 9 included.
  c.zones[5*c.size+5] = 9; c.place('forest', 5, 5, 0, 0);
  const back = readSave(structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 2 })));
@@ -218,7 +221,8 @@ test('saves: an existing \'needs\' letter and mailSeen entry from an older save 
 test('balance: a self-sufficient 2000-resident district out-earns the same one on imports; the three chains are met', () => {
  const self = industryScenario('self', 3), imports = industryScenario('imports', 3);
  const net = (r: typeof self) => r.rows.at(-1)!.income-r.rows.at(-1)!.upkeep;
- for (const r of [self, imports]) { const l = r.rows.at(-1)!; assert.ok(l.pop > 1800 && l.fed > .99 && l.daily > .99 && l.appl > .99, JSON.stringify(l)); }
+ // Under age-weighted adult appliance demand and adult-only workforce, imports still meets >98% of appl (~0.983 with 9 jobless).
+ for (const r of [self, imports]) { const l = r.rows.at(-1)!; assert.ok(l.pop > 1800 && l.fed > .99 && l.daily > .99 && l.appl > .98, JSON.stringify(l)); }
  assert.ok(net(self) > 0 && net(self) > net(imports), `${net(self)} > ${net(imports)}`);
  assert.ok(Math.abs(self.rows.at(-1)!.happiness-imports.rows.at(-1)!.happiness) < .03, 'same mood either way');
 });

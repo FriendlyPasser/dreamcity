@@ -47,7 +47,8 @@ test('the demo district day by day: food, trade, demand pulls and mood are pinne
  // Re-pinned for step 2 of #103 (was 6070dcbb557426dd on main): the demo now also buys daily goods, which moves trade and
  // the shop pull; the food chain above is unchanged. Re-pinned again for step 3 (wages): was 3675623b7dc9f626.
  // Re-pinned for step 4 (freight): was 6dd72ebe39e5ad04; the flows also carry heldIn / heldOut, and trucks move the commute.
+ // Re-pinned for #111 step 3 (age-differentiated workforce, service loads, commodity demand, and 5-need happiness weights): was 35f8c268308b14cb.
  const c = createDemo(), s = newState(1), h = createHash('sha256');
  for (let d = 0; d < 90; d++) { step(c, s); h.update(JSON.stringify([s.food, s.trade, s.demand.farm, s.demand.mill, s.demand.c, s.happiness])); }
- assert.equal(h.digest('hex').slice(0, 16), '35f8c268308b14cb');
+ assert.equal(h.digest('hex').slice(0, 16), 'b065566a4dd4bed6');
 });

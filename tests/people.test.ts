@@ -5,6 +5,7 @@ import { analyze, newState, openDemo, step } from '../src/sim';
 import { formatBuildingCard, inspectBuilding } from '../src/inspect';
 import { SAVE_VERSION, SaveContentError, decodeSaveFile, encodeSaveFile, migrate, readSave, toStored } from '../src/savefile';
 import { NEED_KINDS, peopleReport, worstNeed } from '../src/people';
+import { LINE_COLORS } from '../src/transit';
 import { AGE_RATES, ageOf, ageSummary, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, settleAnnualAge } from '../src/age';
 import { BuildingMirror, SimHost, type Snapshot } from '../src/simhost';
 
@@ -17,6 +18,8 @@ test('needs breakdown: identifies living when unpowered and goods when cut off f
  const c1 = new City(32);
  c1.open.fill(1);
  stripRoad(c1, 0, 16, 31);
+ const shop1 = c1.place('shop', 12, 14, 0, 0)!;
+ shop1.occ = 1;
  const h1 = c1.place('home', 10, 14, 0, 0)!;
  h1.occ = 1;
  const s1 = newState(1);
@@ -259,4 +262,126 @@ test('age replay determinism, popFlow isolation, free-build mode, computeAgeLaye
  assert.ok(synced.every(b => Array.isArray(b.age) && b.age.length === 3));
  assert.notEqual(synced[0].age, cHost.buildings.get(synced[0].id)?.age);
  assert.notEqual(synced[0].age, host.city.buildings.get(synced[0].id)?.age);
+});
+
+test('age-differentiated satisfaction: child-heavy homes react more to joy/schools, senior-heavy homes have work immunity and react more to safety, noise/pollution, and transit', () => {
+ const baseTown = () => {
+  const c = new City(64);
+  c.open.fill(1);
+  stripRoad(c, 0, 32, 63);
+  c.place('utility', 10, 30, 0, 0);
+  c.place('shop', 12, 30, 0, 0)!.occ = 1;
+  const hA = c.place('home', 20, 30, 0, 0, { w: 2, d: 2, floors: 2 })!;
+  const hB = c.place('home', 24, 30, 0, 0, { w: 2, d: 2, floors: 2 })!;
+  hA.occ = 1;
+  hB.occ = 1;
+  return { c, hA, hB };
+ };
+
+ // 1. Child-heavy [0.6, 0.3, 0.1] gains more happiness from park + school than adult-only [0, 1, 0],
+ //    and loses more when the school becomes overloaded.
+ {
+  const { c, hA: childHome, hB: adultHome } = baseTown();
+  childHome.age = [0.6, 0.3, 0.1];
+  adultHome.age = [0, 1, 0];
+  const s = newState(1);
+  const before = analyze(c, s, false);
+  const ic = childHome.y * c.size + childHome.x;
+  const ia = adultHome.y * c.size + adultHome.x;
+
+  c.place('park', 22, 33, 0, 0);
+  c.place('school', 26, 30, 0, 0);
+  const withSchool = analyze(c, s, false);
+  const childGain = withSchool.happiness[ic] - before.happiness[ic];
+  const adultGain = withSchool.happiness[ia] - before.happiness[ia];
+  assert.ok(childGain > adultGain, `child joy gain ${childGain.toFixed(4)} > adult ${adultGain.toFixed(4)}`);
+
+  for (let x = 30; x <= 44; x += 2) {
+   const hr = c.place('home', x, 33, 0, 0, { w: 2, d: 2, floors: 6 })!;
+   hr.occ = 1;
+   hr.age = [0.7, 0.3, 0];
+  }
+  const overloaded = analyze(c, s, false);
+  const childDrop = withSchool.happiness[ic] - overloaded.happiness[ic];
+  const adultDrop = withSchool.happiness[ia] - overloaded.happiness[ia];
+  assert.ok(childDrop > adultDrop, `child school-overload drop ${childDrop.toFixed(4)} > adult ${adultDrop.toFixed(4)}`);
+ }
+
+ // 2. Senior-only [0, 0, 1] is immune to joblessness/commute (work === 1, worstNeed !== 'work'),
+ //    benefits more from safety (clinic/police/fire), and loses more to pollution/noise.
+ {
+  const { c, hA: seniorHome, hB: adultHome } = baseTown();
+  seniorHome.age = [0, 0, 1];
+  adultHome.age = [0, 1, 0];
+  // Fill the nearby shop's jobs with an adjacent adult home so adultHome experiences full joblessness.
+  const drain = c.place('home', 14, 30, 0, 0, { w: 2, d: 2, floors: 6 })!;
+  drain.occ = 1;
+  drain.age = [0, 1, 0];
+  const s = newState(1);
+  const is = seniorHome.y * c.size + seniorHome.x;
+  const ia = adultHome.y * c.size + adultHome.x;
+
+  const noJobs = analyze(c, s, false);
+  assert.equal(noJobs.needs.work[is], 1);
+  assert.ok(noJobs.needs.work[ia] < 0.2, `adult work ${noJobs.needs.work[ia]} < 0.2 when jobless`);
+  assert.notEqual(worstNeed(noJobs.needs, is, seniorHome.age), 'work');
+  assert.ok(noJobs.happiness[is] > noJobs.happiness[ia], `senior ${noJobs.happiness[is]} > adult ${noJobs.happiness[ia]} under joblessness`);
+
+  // inspectBuilding skips elementary school missing & overload warnings when children share < 0.02.
+  const seniorCard = inspectBuilding(c, s, noJobs, seniorHome);
+  assert.ok(!seniorCard.reasons.some(r => /小学|学校|教育/.test(r)), `senior card skips school warning: ${seniorCard.reasons.join(' | ')}`);
+  const familyHome = c.place('home', 28, 30, 0, 0, { w: 2, d: 2, floors: 2 })!;
+  familyHome.occ = 1;
+  familyHome.age = [0.4, 0.5, 0.1];
+  const familyCard = inspectBuilding(c, s, analyze(c, s, false), familyHome);
+  assert.ok(familyCard.reasons.some(r => /小学|教育/.test(r)), `family card shows school warning: ${familyCard.reasons.join(' | ')}`);
+
+  const baseSaf = analyze(c, s, false);
+  c.place('clinic', 18, 30, 0, 0);
+  c.place('police', 16, 30, 0, 0);
+  c.place('fire', 18, 33, 0, 0);
+  const withSaf = analyze(c, s, false);
+  const seniorSafGain = withSaf.happiness[is] - baseSaf.happiness[is];
+  const adultSafGain = withSaf.happiness[ia] - baseSaf.happiness[ia];
+  assert.ok(seniorSafGain > adultSafGain, `senior safety gain ${seniorSafGain.toFixed(4)} > adult ${adultSafGain.toFixed(4)}`);
+
+  c.place('factory', 20, 33, 0, 0, { w: 2, d: 2, floors: 1 })!.occ = 1;
+  c.place('factory', 24, 33, 0, 0, { w: 2, d: 2, floors: 1 })!.occ = 1;
+  const polluted = analyze(c, s, false);
+  assert.ok(polluted.needs.living[is] < polluted.needs.living[ia], `senior living ${polluted.needs.living[is]} < adult ${polluted.needs.living[ia]} under pollution/noise`);
+  assert.ok(withSaf.happiness[is] - polluted.happiness[is] > withSaf.happiness[ia] - polluted.happiness[ia]);
+ }
+
+ // 3. Positive transit.cover lifts senior living & happiness strictly more than adults, and cover <= 0 adds no penalty.
+ {
+  const { c, hA: seniorHome, hB: adultHome } = baseTown();
+  seniorHome.age = [0, 0, 1];
+  adultHome.age = [0, 1, 0];
+  const offRoadHome = c.place('home', 40, 20, 0, 0, { w: 2, d: 2, floors: 1 })!;
+  offRoadHome.occ = 1;
+  offRoadHome.age = [0, 0, 1];
+  const sNoLine = newState(1);
+  const aNoLine = analyze(c, sNoLine, false);
+  const is = seniorHome.y * c.size + seniorHome.x;
+  const ia = adultHome.y * c.size + adultHome.x;
+  const io = offRoadHome.y * c.size + offRoadHome.x;
+
+  const s1 = c.place('stop', 22, 33, 0, 0)!;
+  const s2 = c.place('stop', 44, 33, 0, 0)!;
+  const sWithLine = { ...newState(1), milestone: 3, lines: [{ id: 1, name: '1 路', color: LINE_COLORS[0], stops: [s1.id, s2.id] }] };
+  const aWithLine = analyze(c, sWithLine, false);
+  assert.ok(aWithLine.transit.cover[is] > 0, `senior home covered by transit: ${aWithLine.transit.cover[is]}`);
+  assert.ok(aWithLine.transit.cover[io] <= 0, `off-road home has no transit cover: ${aWithLine.transit.cover[io]}`);
+  const seniorLivLift = aWithLine.needs.living[is] - aNoLine.needs.living[is];
+  const adultLivLift = aWithLine.needs.living[ia] - aNoLine.needs.living[ia];
+  assert.ok(seniorLivLift > 0 && seniorLivLift > adultLivLift, `senior transit lift ${seniorLivLift.toFixed(4)} > adult ${adultLivLift.toFixed(4)}`);
+  assert.ok(aWithLine.happiness[is] - aNoLine.happiness[is] > aWithLine.happiness[ia] - aNoLine.happiness[ia]);
+  assert.equal(aWithLine.needs.living[io], aNoLine.needs.living[io], 'off-road cover <= 0 never penalizes living');
+  assert.equal(aWithLine.happiness[io], aNoLine.happiness[io], 'off-road cover <= 0 never penalizes happiness');
+
+  // 4. moodBoost updates HUD needs.joy without double-counting into analyze().happiness (step adds moodBoost once).
+  const aBoost = analyze(c, { ...sNoLine, moodBoost: 0.1 }, false);
+  assert.ok(aBoost.needs.joy[is] > aNoLine.needs.joy[is]);
+  assert.equal(aBoost.happiness[is], aNoLine.happiness[is]);
+ }
 });

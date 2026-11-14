@@ -52,8 +52,7 @@ export function uses(b: Pick<Building,'w'|'d'|'floors'|'kind'>) {
  return u;
 }
 // One definition of people and jobs, shared by the census, demand, traffic and the building card (#26):
-// residents and jobs scale with occupancy; WORKER_SHARE of residents look for a job.
-export const WORKER_SHARE = .55;
+// residents and jobs scale with occupancy; adult workforce share is computed in age.ts (#111).
 export const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 export const yuan = (n: number) => `¥${Math.round(n).toLocaleString('zh-CN')}`;
 export const occOf = (b: Pick<Building, 'occ'>) => b.occ ?? 1;
