@@ -14,7 +14,7 @@ export default defineConfig({
   // Generous: CI runners differ up to 2× in speed and render WebGL in software.
   timeout: 180_000,
   expect: { timeout: 30_000 },
-  // Every test boots its own page, so CI shards split by test, not by file (see .github/workflows/ci.yml).
+  // Every test boots its own page, so parallel workers split by test, not by file.
   fullyParallel: true,
   // Multiple SwiftShader WebGL instances contend on the CPU and slow down teardown; local hardware GPUs can run 2 workers.
   workers: useSwiftShader ? 1 : 2,

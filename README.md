@@ -21,7 +21,7 @@ npm run dev
 
 打开终端显示的本地地址。`npm test` 运行数据和坐标测试，`npm run build` 做 TypeScript 检查并生成 `dist/`，`npm run preview` 预览生产构建。
 
-浏览器回归（Playwright，真实 DOM / Canvas 交互）：首次运行先 `npx playwright install chromium`（Linux 干净环境加 `--with-deps`），然后 `npm run test:e2e` 构建并在 1440×900、1280×800、960×600、390×844 四种视口跑 `e2e/` 下的用例；`npm run check` 依次跑 `npm test` 与浏览器回归。失败时截图和 trace 在 `test-results/`。推送和 PR 由 `.github/workflows/ci.yml` 自动跑同样的检查，失败时上传截图与日志。macOS 上 Cmd 吞掉原生 keyup 之类的平台行为仍需在真机手动核对，合成按键测试不能替代。
+浏览器回归（Playwright，真实 DOM / Canvas 交互）：首次运行先 `npx playwright install chromium`（Linux 干净环境加 `--with-deps`），然后 `npm run test:e2e` 构建并在 1440×900、1280×800、960×600、390×844 四种视口跑 `e2e/` 下的用例；`npm run check` 依次跑 `npm test` 与浏览器回归。失败时截图和 trace 在 `test-results/`。macOS 上 Cmd 吞掉原生 keyup 之类的平台行为仍需在真机手动核对，合成按键测试不能替代。
 
 性能基线（#29、#79）：`npm run perf` 在 Node 下对示例城 / 混合密度城 / 河谷真实中型城 / 密集城测量单日模拟（含 `analyze` 按输入缓存前后分项与 `BuildingMirror` 增量合并）、快照发布、寻路与纹理键；报告见 [docs/perf-baseline.md](docs/perf-baseline.md)。浏览器帧时间仍看 `?debug` 或 `dreamcity.frames`。
 
