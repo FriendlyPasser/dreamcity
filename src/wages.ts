@@ -11,6 +11,7 @@ import { ZONE_OF, housesPeople, offersJobs, uses, type City } from './core';
 import { CHAINS, type Chains } from './chains';
 import { importShare, shelfPrice, tradePrice, type ChainBalance, type ChainGroup } from './goods';
 import type { Employment } from './traffic';
+import { resTaxRate, wealthTierOf } from './wealth';
 
 // Daily wage of one worker by job zone: 农田 / 林场 low, shops (and mixed-use's ground floor) and workshops in the middle,
 // tech parks high.
@@ -29,14 +30,14 @@ export const PROFIT = { gain: .15, loss: .5, floor: .25, step: .25 } as const;
 
 export const commutePay = (minutes: number) => !isFinite(minutes) ? 1 : 1-Math.max(0, Math.min(ECON.commute.max, (minutes-ECON.commute.from)*ECON.commute.per));
 // want / find / bought: units per chain (chains order); find is what the network's shops could supply, bought what was paid for.
-export type HomeBook = { income: number; wages: number; tax: number; spend: number; want: number[]; find: number[]; bought: number[] };
+export type HomeBook = { income: number; wages: number; tax: number; spend: number; want: number[]; find: number[]; bought: number[]; savings: number; draw: number; net: number; pricePremium: number };
 export type FirmBook = { turnover: number; stock: number; wages: number; tax: number; profit: number; margin: number; imported: number };
 // The day's city totals. noFind / noAfford: units residents wanted and could not find, or found and could not pay for.
 // taxC / taxI: commercial (zones 2, 6) and industrial (zones 3, 7, 8, 9) shares of taxB (#112).
 export type EconStats = { income: number; wages: number; spend: number; taxR: number; taxB: number; taxC?: number; taxI?: number; turnover: number; profit: number; noFind: number; noAfford: number };
 export const noEcon = (): EconStats => ({ income: 0, wages: 0, spend: 0, taxR: 0, taxB: 0, taxC: 0, taxI: 0, turnover: 0, profit: 0, noFind: 0, noAfford: 0 });
 export type Economy = { homes: Map<number, HomeBook>; firms: Map<number, FirmBook>; stats: EconStats };
-type Taxes = { r: number; c: number; i: number };
+export type Taxes = { r: number; c: number; i: number };
 const list = (bal: Chains<ChainBalance>) => CHAINS.map(k => bal[k.id]);
 const groupOf = (b: ChainBalance, id: number): ChainGroup | undefined => { const g = b.group.get(id); return g === undefined ? undefined : b.groups[g]; };
 
@@ -48,8 +49,12 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
   const z = ZONE_OF[b.kind]; if (!housesPeople(z)) continue;
   const h = employment.homes.get(id), pay = h ? commutePay(h.minutes) : 1;
   let wages = 0; if (h?.by) for (let k = 0; k < h.by.length; k++) if (h.by[k]) wages += h.by[k]*(WAGE[k] ?? 0)*pay;
-  const income = uses(b).r*(b.occ ?? 1)*ECON.base+wages, tax = income*taxes.r*ECON.resTax;
-  let left = income-tax, short = false;
+  const pop = uses(b).r*(b.occ ?? 1);
+  const income = pop*ECON.base+wages;
+  const tier = wealthTierOf(b);
+  const tax = income*resTaxRate(taxes, tier, ECON.resTax);
+  const savings = city.savingsOf(id);
+  let left = Math.max(0, income-tax)+savings*pop, short = false;
   const want: number[] = [], find: number[] = [], bought: number[] = [];
   CHAINS.forEach((k, ci) => {
    const r = bs[ci].role.get(id), w = r?.need ?? 0, f = w*(bs[ci].share.get(id) ?? 1), p = shelfPrice(k, groupOf(bs[ci], id));
@@ -57,7 +62,7 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
    left = Math.max(0, left-got*p); want.push(w); find.push(f); bought.push(got);
    if (got < f-1e-9) short = true;
   });
-  homes.set(id, { income, wages, tax, spend: 0, want, find, bought });
+  homes.set(id, { income, wages, tax, spend: 0, want, find, bought, savings, draw: 0, net: 0, pricePremium: 0 });
   if (short) afford.set(id, find.map((f, ci) => f > 0 ? bought[ci]/f : 1));
  }
  return { homes, afford };
@@ -66,6 +71,8 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
 // and spent; businesses their turnover, stock, wages, tax and profit.
 export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<number, HomeBook>, employment: Employment, taxes: Taxes): Economy {
  const firms = new Map<number, FirmBook>(), bs = list(bal), st = noEcon();
+ const localCost = new Map<number, number>();
+ const homePop = (id: number) => { const b = city.buildings.get(id); return b ? uses(b).r*(b.occ ?? 1) : 0; };
  const firm = (id: number) => { let f = firms.get(id); if (!f) firms.set(id, f = { turnover: 0, stock: 0, wages: 0, tax: 0, profit: 0, margin: 0, imported: 0 }); return f; };
  CHAINS.forEach((k, ci) => {
   const B = bs[ci], P = k.price;
@@ -75,10 +82,24 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
    const T = tradePrice(k, g);
    const h = r.need ? homes.get(id) : undefined;
    if (h) {
+    const price = shelfPrice(k, g);
     const got = h.want[ci]*(B.share.get(id) ?? 1);
-    // What the final balance could not supply after all counts as not found.
-    if (got < h.bought[ci]) { h.find[ci] -= h.bought[ci]-got; h.bought[ci] = got; }
-    h.spend += got*shelfPrice(k, g);
+    const avail = Math.max(0, h.income-h.tax)+h.savings*homePop(id);
+    const wasShort = h.bought[ci] < h.find[ci]-1e-9;
+    // What the final balance could not supply after all counts as not found; guard Pass-2 against overshooting avail.
+    if (got < h.bought[ci]) {
+     h.find[ci] -= h.bought[ci]-got;
+     h.bought[ci] = got;
+    } else if (wasShort) {
+     const cap = price > 0 ? Math.max(0, avail-h.spend)/price : h.bought[ci];
+     h.bought[ci] = Math.min(h.bought[ci], cap);
+    } else {
+     const cap = price > 0 ? Math.max(0, avail-h.spend)/price : got;
+     h.find[ci] = Math.max(h.find[ci], got);
+     h.bought[ci] = Math.min(got, cap);
+    }
+    h.spend += h.bought[ci]*price;
+    localCost.set(id, (localCost.get(id) ?? 0)+h.bought[ci]*k.price.shelf);
    }
    if (r.retail && g.retail > 0) {
     const f = firm(id), s = r.retail/g.retail, units = g.sold*s;
@@ -101,7 +122,13 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
   st.turnover += f.turnover; st.profit += f.profit; st.taxB += f.tax;
   if (z === 2 || z === 6) st.taxC = (st.taxC ?? 0) + f.tax; else st.taxI = (st.taxI ?? 0) + f.tax;
  }
- for (const h of homes.values()) {
+ for (const [id, h] of homes) {
+  const pop = homePop(id);
+  const disp = Math.max(0, h.income-h.tax);
+  h.draw = Math.min(h.savings*pop, Math.max(0, h.spend-disp));
+  h.net = pop > 1e-9 ? (h.income-h.tax-h.spend)/pop : 0;
+  const lc = localCost.get(id) ?? 0;
+  h.pricePremium = lc > 1e-9 ? Math.max(0, (h.spend-lc)/lc) : 0;
   st.income += h.income; st.wages += h.wages; st.taxR += h.tax; st.spend += h.spend;
   for (let ci = 0; ci < h.want.length; ci++) { st.noFind += h.want[ci]-h.find[ci]; st.noAfford += h.find[ci]-h.bought[ci]; }
  }

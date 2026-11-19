@@ -32,25 +32,24 @@ export type WealthModifiers = {
  transitLift: number;
  busBiasMin: number;
  busMaxShareDelta: number;
- applZ5: number;
- applOther: number;
+ applMult: number;
 };
 
 export const WEALTH_EFFECTS = {
  poor: {
-  taxMult: 1.00, noiseMult: 0.85, parkBonus: 0, greenBonus: 0, shoreBonus: 0,
+  taxMult: 1.00, noiseMult: 1.00, parkBonus: 0, greenBonus: 0, shoreBonus: 0,
   taxSens: 1.50, priceSens: 0.85, shortageMult: 1.35, transitLift: 0.10, busBiasMin: 3.0, busMaxShareDelta: 0.12,
-  applZ5: 0.75, applOther: 0,
+  applMult: 1.00,
  },
  mid: {
   taxMult: 1.00, noiseMult: 1.00, parkBonus: 0, greenBonus: 0, shoreBonus: 0,
   taxSens: 1.00, priceSens: 0, shortageMult: 1.00, transitLift: 0, busBiasMin: 0, busMaxShareDelta: 0,
-  applZ5: 1.00, applOther: 0,
+  applMult: 1.00,
  },
  rich: {
-  taxMult: 1.25, noiseMult: 1.45, parkBonus: 0.08, greenBonus: 0.10, shoreBonus: 0.12,
+  taxMult: 1.15, noiseMult: 1.35, parkBonus: 0.08, greenBonus: 0.10, shoreBonus: 0.12,
   taxSens: 0.85, priceSens: 0, shortageMult: 1.00, transitLift: 0, busBiasMin: -2.5, busMaxShareDelta: -0.10,
-  applZ5: 1.25, applOther: 0.35,
+  applMult: 1.35,
  },
 } as const satisfies Readonly<Record<WealthTier, WealthModifiers>>;
 
@@ -122,9 +121,9 @@ export function nextWealthTier(cur: WealthTier, savings: number, net: number, no
 export const resTaxRate = (taxes: { r: number }, tier: WealthTier, baseRate: number): number =>
  taxes.r * WEALTH_EFFECTS[tier].taxMult * baseRate;
 
-/** Appliance demand multiplier by zone and wealth tier (0 outside residential zones). */
+/** Appliance demand multiplier by zone and wealth tier (0 outside Zone 5). */
 export const applianceWealthScale = (zone: number, tier: WealthTier): number =>
- zone === 5 ? WEALTH_EFFECTS[tier].applZ5 : (zone === 1 || zone === 4 || zone === 6) ? WEALTH_EFFECTS[tier].applOther : 0;
+ zone === 5 ? WEALTH_EFFECTS[tier].applMult : 0;
 
 const netPerCapita = (h: WealthHomeLedger, pop: number): number =>
  h.net ?? (h.income - h.tax - h.spend) / pop;

@@ -202,7 +202,7 @@ test('SAVE_VERSION 30 migrates v29 saves cleanly, round-trips loans, and rejects
   }
  }
  const migrated = migrate(v29, SAVE_VERSION) as { version: number; sim: SimState };
- assert.equal(migrated.version, 30);
+ assert.equal(migrated.version, SAVE_VERSION);
  assert.deepEqual(migrated.sim.loans, []);
  assert.equal(migrated.sim.nextLoanId, 1);
  assert.deepEqual(migrated.sim.austerity, { active: false, deficitMonths: 0 });

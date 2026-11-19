@@ -1,11 +1,12 @@
 // Happiness need breakdown (5 categories) and monthly population inflow/outflow analysis (#111). Pure, no DOM.
-import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type Building, type ServiceKind } from './core';
+import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type Building, type ServiceKind, type WealthTier } from './core';
 import { DEFAULT_AGE_BY_ZONE, NEED_WEIGHTS_BY_AGE, SENIOR_ENV, readAge } from './age';
 import { cityNames } from './names';
 import type { Spot } from './blockers';
 import type { Why } from './inspect';
 import type { Traffic } from './traffic';
 import type { Analysis, SimState } from './sim';
+import { WEALTH_EFFECTS, wealthTierOf, type WealthHomeInput, type WealthModifiers } from './wealth';
 
 export type NeedKind = 'living' | 'goods' | 'work' | 'safety' | 'joy';
 export const NEED_KINDS: readonly NeedKind[] = ['living', 'goods', 'work', 'safety', 'joy'];
@@ -82,6 +83,9 @@ export type NeedInput = {
  applFed: number;
  traffic: Traffic;
  transitCover?: Float32Array;
+ shore?: Float32Array;
+ green?: Float32Array;
+ homes?: ReadonlyMap<number, WealthHomeInput>;
 };
 
 export type SatisfactionResult = {
@@ -92,14 +96,14 @@ export type SatisfactionResult = {
 const BASE_TAX = 9;
 const SMOG_THRESHOLD = 0.35;
 
-function tileLiving(u: number, lv: number, pol: number, noise: number, tr: number, sr: number): number {
+function tileLiving(u: number, lv: number, pol: number, noise: number, tr: number, sr: number, wEff: WealthModifiers = WEALTH_EFFECTS.mid, shore = 0): number {
  if (u <= 0) return 0;
- const raw = 0.36 + 0.50 * lv - (0.55 + SENIOR_ENV.pollutionWeight * sr) * pol - (0.25 + SENIOR_ENV.noiseWeight * sr) * noise + SENIOR_ENV.transitLift * sr * tr;
+ const raw = 0.36 + 0.50 * lv - (0.55 + SENIOR_ENV.pollutionWeight * sr) * pol - (0.25 * wEff.noiseMult + SENIOR_ENV.noiseWeight * sr) * noise + (SENIOR_ENV.transitLift * sr + wEff.transitLift) * tr + wEff.shoreBonus * shore;
  return clamp01(raw * (0.15 + 0.85 * u));
 }
 
-const tileJoyRaw = (park: number, school: number, cheer: number): number =>
- clamp01(0.20 + 0.22 * park + 0.45 * school + Math.min(0.20, cheer * 2));
+const tileJoyRaw = (park: number, school: number, cheer: number, wEff: WealthModifiers = WEALTH_EFFECTS.mid, green = 0): number =>
+ clamp01(0.20 + (0.22 + wEff.parkBonus) * park + wEff.greenBonus * green + 0.45 * school + Math.min(0.20, cheer * 2));
 
 const tileSmogDrag = (pol: number, sr: number): number =>
  pol > SMOG_THRESHOLD ? (pol - SMOG_THRESHOLD) * (0.65 + 0.25 * sr) : 0;
@@ -148,9 +152,11 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
  for (let i = 0; i < N; i++) {
   const pol = inp.pollution[i];
   const tr = trCov && trCov[i] > 0 ? trCov[i] : 0;
-  const liv = tileLiving(inp.coverage.utility[i], inp.landValue[i], pol, inp.noise[i], tr, s0);
+  const sh = inp.shore ? inp.shore[i] : 0;
+  const gr = inp.green ? inp.green[i] : 0;
+  const liv = tileLiving(inp.coverage.utility[i], inp.landValue[i], pol, inp.noise[i], tr, s0, WEALTH_EFFECTS.mid, sh);
   const saf = clamp01(0.15 + 0.35 * inp.coverage.police[i] + 0.25 * inp.coverage.fire[i] + 0.25 * inp.coverage.clinic[i]);
-  const joyRaw = tileJoyRaw(inp.coverage.park[i], inp.coverage.school[i], inp.cheer[i]);
+  const joyRaw = tileJoyRaw(inp.coverage.park[i], inp.coverage.school[i], inp.cheer[i], WEALTH_EFFECTS.mid, gr);
 
   living[i] = liv;
   safety[i] = saf;
@@ -170,20 +176,26 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
   const wSaf = c * chW.safety + ad * adW.safety + sr * srW.safety;
   const wJoy = c * chW.joy + ad * adW.joy + sr * srW.joy;
 
+  const tier: WealthTier = wealthTierOf(b);
+  const wEff: WealthModifiers = WEALTH_EFFECTS[tier];
+  const hb = inp.homes?.get(b.id);
+
   const i0 = b.y * n + b.x;
   const f = inp.supply[i0] >= 0 ? inp.supply[i0] : baseGoods;
   const d = inp.supplyDaily[i0] >= 0 ? inp.supplyDaily[i0] : 1;
   const ap = inp.supplyAppl[i0] >= 0 ? inp.supplyAppl[i0] : 1;
-  let gScore = f;
-  if (f <= 0) gScore = 0;
-  else if (z === 5) gScore = clamp01(f * 0.65 + d * 0.20 + ap * 0.15);
-  else if (z === 1 || z === 6) gScore = clamp01(f * 0.75 + d * 0.25);
+  let rawGoods = f;
+  if (f <= 0) rawGoods = 0;
+  else if (z === 5) rawGoods = clamp01(f * 0.65 + d * 0.20 + ap * 0.15);
+  else if (z === 1 || z === 6) rawGoods = clamp01(f * 0.75 + d * 0.25);
+  const gScore = clamp01(1 - (1 - rawGoods) * wEff.shortageMult - (hb?.pricePremium ?? 0) * wEff.priceSens);
 
+  const taxScoreHome = clamp01(1 - Math.max(0, inp.taxesR - BASE_TAX) * 0.06 * wEff.taxSens);
   let wScore = 1;
   if (ad > 1e-6) {
    const job = inp.traffic.employment.homes.get(b.id);
    const empShare = job && job.workers > 0 ? clamp01((job.workers - job.jobless) / job.workers) : 1;
-   wScore = tileWork(taxScore, empShare, inp.traffic.commute.get(b.id) ?? 0);
+   wScore = tileWork(taxScoreHome, empShare, inp.traffic.commute.get(b.id) ?? 0);
   }
 
   for (let y = b.y; y < b.y + b.d; y++) {
@@ -191,12 +203,15 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
     const i = y * n + x;
     const pol = inp.pollution[i];
     const tr = trCov && trCov[i] > 0 ? trCov[i] : 0;
-    const liv = tileLiving(inp.coverage.utility[i], inp.landValue[i], pol, inp.noise[i], tr, sr);
-    const joyRaw = tileJoyRaw(inp.coverage.park[i], inp.coverage.school[i], inp.cheer[i]);
+    const sh = inp.shore ? inp.shore[i] : 0;
+    const gr = inp.green ? inp.green[i] : 0;
+    const liv = tileLiving(inp.coverage.utility[i], inp.landValue[i], pol, inp.noise[i], tr, sr, wEff, sh);
+    const joyRaw = tileJoyRaw(inp.coverage.park[i], inp.coverage.school[i], inp.cheer[i], wEff, gr);
 
     living[i] = liv;
     goods[i] = gScore;
     work[i] = wScore;
+    joy[i] = clamp01(joyRaw + inp.moodBoost);
     happiness[i] = weightedHappiness(liv, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, tileSmogDrag(pol, sr));
    }
   }

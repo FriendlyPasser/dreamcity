@@ -7,9 +7,10 @@
 // line may ride. The share taking the bus falls off smoothly (logit) as the bus trip gets slower than the car: walk to the stop,
 // wait half a headway, ride, walk again, versus the congested car route. Each line carries at most its capacity a day; riders who
 // do not fit drive. Riders leave the road flow; each bus run adds BUS_PCU car equivalents on every tile of the line's path.
-import { City, lPath, type Point } from './core';
+import { City, lPath, type Point, type WealthTier } from './core';
 import { findPath, neighbours, MINUTES_PER_TILE, BASE_COMMUTE } from './traffic';
 import { roadSpec } from './roads';
+import { WEALTH_EFFECTS } from './wealth';
 // vehicles (#108): the line's own vehicle count at budget 1; absent means the mode's default (every line before #108).
 // mode (#108 step 2): 'tram' for a tram line; absent is a bus line (every line before step 2).
 export type BusLine = { id: number; name: string; color: number; stops: number[]; vehicles?: number; mode?: 'tram' };
@@ -206,9 +207,10 @@ export class Seats {
  }
  // Of t commuters from road tile a to s (car route cost dist), how many ride and at what minutes. The rest drive: a change
  // needs a seat on both lines, so riders who do not fit on either stay in their cars, never vanish.
- board(a: number, s: number, t: number, dist: number) {
+ board(a: number, s: number, t: number, dist: number, tier?: WealthTier) {
   const trip = this.trip(a, s); if (!trip) return null;
-  const car = BASE_COMMUTE+dist*MINUTES_PER_TILE, want = Math.floor(t*busShare(trip.minutes, car, this.plan.lines[trip.line].mode));
+  const eff = WEALTH_EFFECTS[tier ?? 'mid'];
+  const car = BASE_COMMUTE+dist*MINUTES_PER_TILE, want = Math.floor(t*busShare(trip.minutes, car, this.plan.lines[trip.line].mode, eff.busBiasMin, eff.busMaxShareDelta));
   const n = Math.min(want, this.left[trip.line], trip.next >= 0 ? this.left[trip.next] : Infinity); if (n <= 0) return null;
   this.left[trip.line] -= n; this.riders[trip.line] += n; this.total += n;
   if (trip.next >= 0) { this.left[trip.next] -= n; this.riders[trip.next] += n; this.transfers += n; }
@@ -216,7 +218,8 @@ export class Seats {
  }
 }
 // Share of a commute that would take the bus, given both trip times.
-export const busShare = (bus: number, car: number, mode: TransitMode = BUS) => mode.maxShare/(1+Math.exp((bus-car)/mode.scale));
+export const busShare = (bus: number, car: number, mode: TransitMode = BUS, biasMinutes = 0, maxShareDelta = 0) =>
+ Math.max(0.1, Math.min(0.92, mode.maxShare+maxShareDelta))/(1+Math.exp((bus-biasMinutes-car)/mode.scale));
 // Car equivalents the buses add along their paths (both directions on the same tiles). A bus in its own lane (#108) leaves
 // the car lanes alone.
 export function busFlow(plan: TransitPlan, flow: Float32Array) {

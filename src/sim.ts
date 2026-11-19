@@ -24,6 +24,7 @@ import { homeBudgets, economyBooks, profitTarget, noEcon, type Economy, type Eco
 import { computeSatisfaction, noPopFlow, worstNeed, type NeedScores, type PopFlow } from './people';
 import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, readAge, serviceDemandOf, settleAnnualAge, workersOf, type AnnualPopStats } from './age';
 import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity, type ActiveLoan, type AusterityState } from './loans';
+import { computeWealthLayer, diluteSavingsOnArrival, seedSteadyWealth, settleDailySavings, syncWealthTiers } from './wealth';
 // farm / mill: extra demand for farmland and workshops from the food chain (#53), on top of i (see demandOf); forest / lab:
 // the same for forestry (wood for daily goods) and tech parks (appliances), #103. mill takes the larger of food's and daily
 // goods' workshop gaps.
@@ -354,10 +355,10 @@ export const WATERSIDE = { reach: 4, value: .1 };
 // econ (#103 step 3): the day's household and business books (wages.ts).
 // freight (#103 step 4): the day's trucks, freight cap and totals (freight.ts); trade: the day's import cost and export income
 // at each network's freight discount.
-export type Analysis = { freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array };
+export type Analysis = { freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array; wealth: Float32Array };
 export type AnalyzeBreakdown = { roads: number; services: number; utility: number; stamps: number; transit: number; shore: number; chains1: number; traffic: number; chains2: number; total: number };
 type CachedService = { budget: number; sig: number[]; raw: Float32Array; label: Int32Array | null; ats: number[]; caps: number[] };
-type CachedStamps = { pollution: Float32Array; noise: Float32Array; lvBase: Float32Array; cheer: Float32Array };
+type CachedStamps = { pollution: Float32Array; noise: Float32Array; lvBase: Float32Array; cheer: Float32Array; green: Float32Array };
 type AnalysisCache = {
  size: number;
  roads: Uint8Array;
@@ -552,11 +553,11 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
  if (timing) timing.utility = performance.now() - tUtil0;
 
  const tStamps0 = timing ? performance.now() : 0;
- let pollution: Float32Array, noise: Float32Array, lv: Float32Array, cheer: Float32Array;
+ let pollution: Float32Array, noise: Float32Array, lv: Float32Array, cheer: Float32Array, green: Float32Array;
  if (useCache && cache && stampsHit && cache.stamps) {
-  pollution = cache.stamps.pollution.slice(); noise = cache.stamps.noise.slice(); lv = cache.stamps.lvBase.slice(); cheer = cache.stamps.cheer;
+  pollution = cache.stamps.pollution.slice(); noise = cache.stamps.noise.slice(); lv = cache.stamps.lvBase.slice(); cheer = cache.stamps.cheer; green = cache.stamps.green;
  } else {
-  pollution = new Float32Array(N); noise = new Float32Array(N); lv = new Float32Array(N).fill(.3); cheer = new Float32Array(N);
+  pollution = new Float32Array(N); noise = new Float32Array(N); lv = new Float32Array(N).fill(.3); cheer = new Float32Array(N); green = new Float32Array(N);
   // Road noise by level (#57): 大道 roar, 小路 hum; a 小路 also lifts the value of the lots along it a little.
   for (let i = 0; i < N; i++) if (city.roads[i]) { const r = roadSpec(city.roads[i]); noise[i] += r.noise; for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) { noise[j] += r.side; lv[j] += r.value; } }
   for (const b of city.buildings.values()) {
@@ -564,21 +565,21 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
    if (z===3) { stamp(pollution, n, b, 6, .45); stamp(noise, n, b, 4, .3); stamp(lv, n, b, 5, -.08); }
    else if (z===7) { stamp(noise, n, b, 2, .1); stamp(pollution, n, b, 2, .05); } // tech park: clean, a little traffic hum
    else if (z===8) { stamp(noise, n, b, 1, .05); stamp(pollution, n, b, FARM_CLEAN.radius, -FARM_CLEAN.amount); } // farmland soaks up pollution
-  else if (z===9) { stamp(lv, n, b, FOREST_VALUE.reach, FOREST_VALUE.value); stamp(pollution, n, b, 3, -.08); } // forestry (#103): woods lift the land around them
+  else if (z===9) { stamp(lv, n, b, FOREST_VALUE.reach, FOREST_VALUE.value); stamp(pollution, n, b, 3, -.08); stamp(green, n, b, FOREST_VALUE.reach, 0.25); } // forestry (#103): woods lift the land around them
    else if (z===2) { stamp(noise, n, b, 2, .15); stamp(lv, n, b, 4, .025*b.floors); }
    else if (z===6) { stamp(noise, n, b, 2, .1); stamp(lv, n, b, 4, .03); }
    else if (z===4) stamp(lv, n, b, 2, .03); // garden lots
-   else if (b.kind==='tree') { stamp(lv, n, b, 3, .07); stamp(pollution, n, b, 2, -.08); }
+   else if (b.kind==='tree') { stamp(lv, n, b, 3, .07); stamp(pollution, n, b, 2, -.08); stamp(green, n, b, 3, 0.25); }
    else if (isLandmark(b.kind)) { const l = LANDMARKS[b.kind]; stamp(lv, n, b, l.reach, l.value); stamp(cheer, n, b, l.reach, l.cheer); }
-   else if (b.kind==='decor') { const d = decorOf(b); if (d) stamp(lv, n, b, d.reach, d.value); } // #78: no air cleaning
+   else if (b.kind==='decor') { const d = decorOf(b); if (d) { stamp(lv, n, b, d.reach, d.value); if (d.id === 'bed') stamp(green, n, b, d.reach, 0.18); } } // #78: no air cleaning
    else if (b.kind==='utility') stamp(noise, n, b, 3, .2);
    else if (b.kind==='powerplant') stamp(noise, n, b, 4, .25);
-   else if (b.kind==='citypark') { const l = LARGE.citypark; stamp(lv, n, b, l.reach!, l.value!); }
+   else if (b.kind==='citypark') { const l = LARGE.citypark; stamp(lv, n, b, l.reach!, l.value!); stamp(green, n, b, 6, 0.35); }
   }
-  for (let i = 0; i < N; i++) { pollution[i] = clamp(pollution[i], 0, 1); noise[i] = clamp(noise[i], 0, 1); }
+  for (let i = 0; i < N; i++) { pollution[i] = clamp(pollution[i], 0, 1); noise[i] = clamp(noise[i], 0, 1); green[i] = clamp(green[i], 0, 1); }
   if (useCache && cache && stampNums) {
    cache.stampSig = stampNums;
-   cache.stamps = { pollution: pollution.slice(), noise: noise.slice(), lvBase: lv.slice(), cheer };
+   cache.stamps = { pollution: pollution.slice(), noise: noise.slice(), lvBase: lv.slice(), cheer, green };
   }
  }
  if (timing) timing.stamps = performance.now() - tStamps0;
@@ -671,11 +672,15 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
   applFed: appl.stats.fed,
   traffic,
   transitCover: cover,
+  shore,
+  green,
+  homes: econ.homes,
  });
  const transit: TransitInfo = { plan, riders: traffic.transit.lines, cover };
  const age = computeAgeLayer(city);
+ const wealth = computeWealthLayer(city);
  if (timing) { timing.chains2 = performance.now() - tChains20; timing.total = performance.now() - tStart; }
- return { econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness, needs, age, freight, trade };
+ return { econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness, needs, age, wealth, freight, trade };
 }
 // Up to 20 minutes is fine; beyond that every minute costs a little mood. No reachable job at all costs more.
 export const commutePenalty = (minutes: number, anyJobs: boolean) => !isFinite(minutes) ? (anyJobs ? .15 : 0) : clamp((minutes-20)*.012, 0, .3);
@@ -743,6 +748,9 @@ export function openDemo() {
   const a = analyze(city, s), t = [...city.buildings.values()].filter(b => ZONE_OF[b.kind]>0).map(b => [b, targetOcc(b, a, s)] as const);
   for (const [b, v] of t) { b.occ = v; if (housesPeople(ZONE_OF[b.kind])) b.age = defaultAgeOf(b.kind); }
  }
+ seedSteadyWealth(city, analyze(city, s).econ.homes);
+ const a = analyze(city, s), t = [...city.buildings.values()].filter(b => ZONE_OF[b.kind]>0).map(b => [b, targetOcc(b, a, s)] as const);
+ for (const [b, v] of t) b.occ = v;
  return city;
 }
 // How well a working building is supplied in its chain (0..1): shops (and mixed-use's ground floor) by their food stock, as
@@ -809,6 +817,7 @@ export type StepResult = { challenge?: string; // id of a challenge stamped this
 export function step(city: City, s: SimState, useCache = true): StepResult {
  if (s.day > 0 && s.day % 30 === 0) s.popFlow = noPopFlow();
  const a = analyze(city, s, useCache), n = city.size;
+ settleDailySavings(city, a.econ.homes);
  const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, milestones: [], goals: [], softEvent: null, wishes: [], festival: null, analysis: a };
  // Growth: sample empty, zoned, serviced lots within reach of a road.
  // New buildings only move in while the plants have spare capacity.
@@ -856,7 +865,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  }
  want.sort((p, q) => p.e-q.e || p.b.id-q.b.id);
  let room = s.migrants; const came = new Map<number, number>();
- for (const w of want) { if (room <= 0) break; const k = Math.min(room, w.room); room -= k; applyInMigration(w.b, k); came.set(w.b.id, k); }
+ for (const w of want) { if (room <= 0) break; const k = Math.min(room, w.room); room -= k; const oldPop = occOf(w.b)*uses(w.b).r; applyInMigration(w.b, k); diluteSavingsOnArrival(city, w.b, oldPop, k); came.set(w.b.id, k); }
  s.movedIn = Math.round(s.migrants-room);
  s.popFlow.movedIn += s.movedIn;
  for (const [id, lost] of gone) {
@@ -869,6 +878,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
   const yr = settleAnnualAge(city, a);
   s.popYear = { day: s.day, ...yr };
  }
+ syncWealthTiers(city, a.econ.homes);
  a.moves = movingVans(city, a, came, gone);
  // Homes waiting for newcomers are not abandoned while anyone is coming at all.
  const waiting = new Set(s.migrants > 0 ? want.map(w => w.b.id) : []);

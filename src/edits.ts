@@ -60,7 +60,7 @@ export type EditResult = { ok: boolean; msg?: string; sound?: 'road'|'zone'|'dem
 // (see confirm.ts) until the next Ctrl+Z gives it up.
 export type UndoRecord = {
  label: string; cells: number[]; spent: number; keep: number[];
- before: { roads: number[]; zones: number[]; buildings: Building[] };
+ before: { roads: number[]; zones: number[]; buildings: Building[]; savings?: [number, number][] };
  after: { roads: number[]; zones: number[]; ids: number[] };
  // Line edits (#57) touch no cells: they keep the whole line list before and after instead.
  lines?: { before: BusLine[]; after: BusLine[]; next: number };
@@ -100,8 +100,14 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
  const n = city.size, set = new Set(touchedCells(city, e));
  for (const id of idsOn(city, [...set])) { const b = city.buildings.get(id)!; for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) set.add(y*n+x); }
  const cells = [...set];
+ const buildings = [...idsOn(city, cells)].map(id => cloneBuilding(city.buildings.get(id)!));
+ const savings: [number, number][] = [];
+ for (const b of buildings) {
+  const s = city.savingsOf(b.id);
+  if (s > 0) savings.push([b.id, s]);
+ }
  return { label: e.t==='tree' && e.decor !== undefined ? '摆装饰' : e.t==='service' && isLandmark(e.kind) ? '建地标' : e.t==='stop' && e.mode==='tram' ? '建电车站' : UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
-  buildings: [...idsOn(city, cells)].map(id => cloneBuilding(city.buildings.get(id)!)),
+  buildings, savings,
   lines: e.t==='line' || e.t==='unline' || e.t==='vehicles' ? { before: copyLines(sim.lines), next: sim.nextLine } : undefined,
   lanes: [...sim.lanes], tracks: [...sim.tracks],
   wish: wishBefore(sim, e),
@@ -145,8 +151,10 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
  const ids = idsOn(city, pre.cells);
  // Buildings that were there before and are still there were not touched by the edit; leave them alone on undo.
  const keep = pre.buildings.filter(b => ids.has(b.id)).map(b => b.id);
+ const keepSet = new Set(keep);
+ const savings = pre.savings.filter(([id]) => !keepSet.has(id));
  return { label: pre.label, cells: pre.cells, keep, spent: Math.max(0, pre.money - sim.money),
-  before: { roads: pre.roads, zones: pre.zones, buildings: pre.buildings.filter(b => !keep.includes(b.id)) },
+  before: { roads: pre.roads, zones: pre.zones, buildings: pre.buildings.filter(b => !keepSet.has(b.id)), ...(savings.length > 0 ? { savings } : {}) },
   after: { roads: pre.cells.map(i => city.roads[i]), zones: pre.cells.map(i => city.zones[i]), ids: [...ids].filter(id => !keep.includes(id)) },
   lines: pre.lines ? { before: pre.lines.before, after: copyLines(sim.lines), next: pre.lines.next } : undefined,
   lanes: sameList(pre.lanes, sim.lanes) ? undefined : { before: pre.lanes, after: [...sim.lanes] },
@@ -191,7 +199,8 @@ function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
  { const rule = cellsRule(city, sim, u.cells, u.before.roads, u.before.zones); if (rule) return fail(`无法撤销${u.label}：${rule}`); }
  for (const id of u.after.ids) city.remove(id);
  for (let k = 0; k < u.cells.length; k++) { city.roads[u.cells[k]] = u.before.roads[k]; city.zones[u.cells[k]] = u.before.zones[k]; }
- for (const b of u.before.buildings) city.restore(b);
+ const savMap = new Map(u.before.savings);
+ for (const b of u.before.buildings) city.restore(b, savMap.get(b.id) ?? 0);
  if (u.lanes) sim.lanes = [...u.lanes.before];
  if (u.tracks) sim.tracks = [...u.tracks.before];
  sim.money += u.spent;

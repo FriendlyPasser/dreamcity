@@ -4,6 +4,7 @@ import { createEmpty, createDemo } from '../src/core';
 import { newState } from '../src/sim';
 import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
 import { GOALS } from '../src/goals';
+import { setWealthTier } from '../src/wealth';
 
 // The worker hands every message to postMessage, which structured-clones it: a function anywhere (e.g. GoalDef.ready) throws
 // DataCloneError and the snapshot never arrives (#43 review). Clone every shape the host posts, with a goal completing.
@@ -125,6 +126,41 @@ test('loan borrow, borrow undo record, repay, and snapshot with active loans all
  assert.equal(h.sim.loans.length, 0);
 
  h.handle({ type: 'dump', id: 13 });
+ h.tick(1e6);
+ cloneAll(posted);
+});
+
+test('wealth snapshots (Analysis.wealth, HomeBook fields, Building.wealth) and clear+undo ack with savings survive structuredClone', () => {
+ const { h, posted } = host();
+ const c = createDemo(), s = newState(5);
+ const home = [...c.buildings.values()].find(b => b.kind === 'home')!;
+ setWealthTier(home, 'rich');
+ c.setSavings(home.id, 24.5);
+
+ h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s });
+ h.advance();
+ const snap = posted.find((m): m is Snapshot => m.type === 'state' && !!m.analysis);
+ assert.ok(snap, 'snapshot with analysis emitted');
+ assert.ok(snap.analysis!.wealth instanceof Float32Array, 'Analysis.wealth is a Float32Array');
+ const hb = snap.analysis!.econ.homes.get(home.id);
+ assert.ok(hb, 'HomeBook exists for home');
+ assert.equal(typeof hb.savings, 'number');
+ assert.equal(typeof hb.draw, 'number');
+ assert.equal(typeof hb.net, 'number');
+ assert.equal(typeof hb.pricePremium, 'number');
+ assert.equal(snap.buildings.set.find(b => b.id === home.id)?.wealth, 'rich');
+
+ h.handle({
+  type: 'edit',
+  seq: 2,
+  edit: { t: 'clear', a: { x: home.x, y: home.y }, b: { x: home.x + home.w - 1, y: home.y + home.d - 1 } },
+ });
+ const ack = [...posted].reverse().find(m => m.type === 'ack') as Extract<FromHost, { type: 'ack' }>;
+ assert.ok(ack.result.ok && ack.undo?.before.savings?.length);
+ h.handle({ type: 'edit', seq: 3, edit: { t: 'undo', rec: structuredClone(ack.undo!) } });
+ assert.equal(h.city.buildings.get(home.id)?.wealth, 'rich');
+ assert.ok(h.city.savingsOf(home.id) > 0);
+ h.handle({ type: 'dump', id: 15 });
  h.tick(1e6);
  cloneAll(posted);
 });

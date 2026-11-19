@@ -7,13 +7,27 @@ import {
  SAVINGS_CAP,
  SAVINGS_RAW_MAX,
  SAVINGS_SCALE,
+ WATER,
  cloneBuilding,
+ createDemo,
 } from '../src/core';
 import { SimHost, type FromHost, type Snapshot } from '../src/simhost';
-import { newState } from '../src/sim';
+import { FREE_MONEY, analyze, newState, openDemo, step } from '../src/sim';
+import { ECON } from '../src/wages';
+import { LINE_COLORS, MODES, busShare } from '../src/transit';
+import {
+ SAVE_VERSION,
+ SaveContentError,
+ decodeSaveFile,
+ encodeSaveFile,
+ migrate,
+ readSave,
+ toStored,
+} from '../src/savefile';
 import {
  SAVINGS_DECAY,
  WEALTH_BANDS,
+ WEALTH_EFFECTS,
  WEALTH_LABEL,
  applianceWealthScale,
  computeWealthLayer,
@@ -150,15 +164,15 @@ test('SimHost delta detects Building.wealth changes across snapshots', () => {
 test('wealth modifiers scale residential taxes and appliance demand by zone and tier', () => {
  assert.equal(resTaxRate({ r: 10 }, 'poor', 0.006), 10 * 1.0 * 0.006);
  assert.equal(resTaxRate({ r: 10 }, 'mid', 0.006), 10 * 1.0 * 0.006);
- assert.equal(resTaxRate({ r: 10 }, 'rich', 0.006), 10 * 1.25 * 0.006);
+ assert.equal(resTaxRate({ r: 10 }, 'rich', 0.006), 10 * 1.15 * 0.006);
 
- assert.equal(applianceWealthScale(5, 'poor'), 0.75);
+ assert.equal(applianceWealthScale(5, 'poor'), 1.0);
  assert.equal(applianceWealthScale(5, 'mid'), 1.0);
- assert.equal(applianceWealthScale(5, 'rich'), 1.25);
+ assert.equal(applianceWealthScale(5, 'rich'), 1.35);
  assert.equal(applianceWealthScale(1, 'mid'), 0);
- assert.equal(applianceWealthScale(1, 'rich'), 0.35);
- assert.equal(applianceWealthScale(4, 'rich'), 0.35);
- assert.equal(applianceWealthScale(6, 'rich'), 0.35);
+ assert.equal(applianceWealthScale(1, 'rich'), 0);
+ assert.equal(applianceWealthScale(4, 'rich'), 0);
+ assert.equal(applianceWealthScale(6, 'rich'), 0);
  assert.equal(applianceWealthScale(2, 'rich'), 0, 'non-residential zones get 0 appliance scale');
 });
 
@@ -411,4 +425,405 @@ test('computeWealthLayer, wealthSummary, and explainWealth produce band-aligned 
  assert.equal(nullAnalysis.draw, 0);
  assert.equal(nullAnalysis.reason, '工资偏低，积蓄不多');
  assert.ok(WEALTH_BANDS.midToPoor < WEALTH_BANDS.poorToMid);
+});
+
+const stripRoad = (c: City, x0: number, y: number, x1: number) => {
+ for (let x = x0; x <= x1; x++) c.roads[y * c.size + x] = 1;
+};
+
+const putBuilding = (
+ c: City,
+ kind: Parameters<City['place']>[0],
+ x: number,
+ y: number,
+ floors = 2,
+ occ = 1,
+) => {
+ const b = c.place(kind, x, y, 0, 0, { w: 2, d: 2, floors });
+ assert.ok(b, `placed ${kind} at (${x},${y})`);
+ b.occ = occ;
+ return b;
+};
+
+const idxOf = (c: City, b: { x: number; y: number }) => b.y * c.size + b.x;
+
+test('high-wage short-commute lot reaches rich tier, pays 1.15x tax, raises appl demand, and amplifies noise/green/shore effects', () => {
+ const c = new City(64);
+ stripRoad(c, 0, 32, 63);
+ c.place('utility', 8, 30, 0, 0);
+ putBuilding(c, 'shop', 10, 30, 2, 1);
+ putBuilding(c, 'lab', 16, 30, 4, 1);
+ putBuilding(c, 'lab', 20, 30, 4, 1);
+ c.place('police', 26, 30, 0, 0);
+ c.place('fire', 28, 30, 0, 0);
+ c.place('school', 30, 30, 0, 0);
+ c.place('clinic', 32, 30, 0, 0);
+ putBuilding(c, 'farm', 42, 30, 1, 1);
+ putBuilding(c, 'forest', 44, 30, 1, 1);
+ putBuilding(c, 'factory', 46, 30, 1, 1);
+ const home = putBuilding(c, 'home', 18, 30, 2, 1);
+ const hr = putBuilding(c, 'highrise', 22, 30, 2, 1);
+ const s = newState(3);
+ s.milestone = 3;
+
+ for (let d = 0; d < 300; d++) step(c, s);
+ assert.equal(wealthTierOf(home), 'rich', 'high-wage home accumulates savings into rich tier');
+ assert.ok(c.savingsOf(home.id) >= WEALTH_BANDS.midToRich, `savings ${c.savingsOf(home.id)} >= ${WEALTH_BANDS.midToRich}`);
+ assert.equal(wealthTierOf(hr), 'rich', 'high-wage highrise accumulates savings into rich tier');
+
+ const aRich = analyze(c, s, false);
+ const hbRich = aRich.econ.homes.get(home.id)!;
+ assert.ok(
+  Math.abs(hbRich.tax - hbRich.income * s.taxes.r * ECON.resTax * 1.15) < 1e-6,
+  'rich residential lot pays 1.15x residential income tax',
+ );
+
+ const cMid = City.from(structuredClone(c.serialize()));
+ setWealthTier(cMid.buildings.get(home.id)!, 'mid');
+ setWealthTier(cMid.buildings.get(hr.id)!, 'mid');
+ const aMid = analyze(cMid, s, false);
+ assert.equal(aRich.appl.role.get(home.id)?.need ?? 0, 0, 'rich Zone-1 home generates zero appliance demand');
+ assert.equal(aMid.appl.role.get(home.id)?.need ?? 0, 0, 'mid Zone-1 home generates zero appliance demand');
+ assert.ok(
+  Math.abs((aRich.appl.role.get(hr.id)?.need ?? 0) / (aMid.appl.role.get(hr.id)?.need ?? 1) - 1.35) < 1e-6,
+  'rich highrise generates 1.35x appliance demand of mid highrise',
+ );
+
+ const iHome = idxOf(c, home);
+ {
+  const richNoisy = City.from(structuredClone(c.serialize()));
+  const midNoisy = City.from(structuredClone(cMid.serialize()));
+  richNoisy.place('powerplant', 18, 33, 0, 0);
+  midNoisy.place('powerplant', 18, 33, 0, 0);
+  const aRN = analyze(richNoisy, s, false);
+  const aMN = analyze(midNoisy, s, false);
+  const richNoiseDrop = aRich.needs.living[iHome] - aRN.needs.living[iHome];
+  const midNoiseDrop = aMid.needs.living[iHome] - aMN.needs.living[iHome];
+  assert.ok(richNoiseDrop > midNoiseDrop, `rich noise penalty ${richNoiseDrop} > mid ${midNoiseDrop}`);
+ }
+
+ {
+  const richGreen = City.from(structuredClone(c.serialize()));
+  const midGreen = City.from(structuredClone(cMid.serialize()));
+  for (const target of [richGreen, midGreen]) {
+   target.place('park', 18, 33, 0, 0);
+   target.place('tree', 20, 30, 0, 0);
+   target.place('tree', 20, 31, 0, 0);
+  }
+  const aRG = analyze(richGreen, s, false);
+  const aMG = analyze(midGreen, s, false);
+  const richJoyGain = aRG.needs.joy[iHome] - aRich.needs.joy[iHome];
+  const midJoyGain = aMG.needs.joy[iHome] - aMid.needs.joy[iHome];
+  assert.ok(richJoyGain > midJoyGain, `rich park/tree joy gain ${richJoyGain} > mid ${midJoyGain}`);
+ }
+
+ {
+  const richShore = City.from(structuredClone(c.serialize()));
+  const midShore = City.from(structuredClone(cMid.serialize()));
+  for (const target of [richShore, midShore]) {
+   for (let y = 27; y <= 29; y++) for (let x = 18; x <= 20; x++) target.terrain[y * target.size + x] = WATER;
+  }
+  const aRS = analyze(richShore, s, false);
+  const aMS = analyze(midShore, s, false);
+  const richShoreGain = aRS.needs.living[iHome] - aRich.needs.living[iHome];
+  const midShoreGain = aMS.needs.living[iHome] - aMid.needs.living[iHome];
+  assert.ok(richShoreGain > midShoreGain, `rich waterfront living gain ${richShoreGain} > mid ${midShoreGain}`);
+ }
+});
+
+test('cash-strapped lot draws savings before noAfford, becomes poor, and amplifies tax/price/shortage penalties and transit riders', () => {
+ const c = new City(64);
+ stripRoad(c, 0, 32, 63);
+ c.place('utility', 8, 30, 0, 0);
+ putBuilding(c, 'shop', 10, 30, 2, 1);
+ const hr = putBuilding(c, 'highrise', 16, 30, 3, 1);
+ c.setSavings(hr.id, 0.25);
+
+ const s = newState(4);
+ const aDay0 = analyze(c, s, false);
+ const hb0 = aDay0.econ.homes.get(hr.id)!;
+ assert.ok(hb0.draw > 0, `savings drawdown covers deficit on day 0 (draw=${hb0.draw})`);
+ assert.equal(aDay0.econ.stats.noAfford, 0, 'noAfford stays 0 while savings cushion covers shortfall');
+
+ for (let d = 0; d < 15; d++) step(c, s);
+ assert.ok(c.savingsOf(hr.id) < 0.01, `savings drained to ${c.savingsOf(hr.id)}`);
+ assert.equal(wealthTierOf(hr), 'poor', 'depleted cash-strapped home transitions to poor');
+
+ const aPoorNow = analyze(c, s, false);
+ assert.ok(aPoorNow.econ.stats.noAfford > 0, 'noAfford becomes positive after savings run out');
+
+ const makeTwinMid = (src: City) => {
+  const m = City.from(structuredClone(src.serialize()));
+  setWealthTier(m.buildings.get(hr.id)!, 'mid');
+  return m;
+ };
+
+ const iHr = idxOf(c, hr);
+ {
+  const cPoorTax = City.from(structuredClone(c.serialize()));
+  putBuilding(cPoorTax, 'shop', 18, 30, 2, 1);
+  const cMidTax = makeTwinMid(cPoorTax);
+  const sHighTax = { ...newState(4), taxes: { r: 15, c: 9, i: 9 } };
+  const aPT = analyze(cPoorTax, sHighTax, false);
+  const aMT = analyze(cMidTax, sHighTax, false);
+  assert.ok(aPT.needs.work[iHr] < aMT.needs.work[iHr], `poor work score ${aPT.needs.work[iHr]} < mid ${aMT.needs.work[iHr]} under high tax`);
+ }
+
+ {
+  const cPoorImp = City.from(structuredClone(c.serialize()));
+  cPoorImp.setSavings(hr.id, 5);
+  const cMidImp = makeTwinMid(cPoorImp);
+  const aPI = analyze(cPoorImp, s, false);
+  const aMI = analyze(cMidImp, s, false);
+  assert.ok((aPI.econ.homes.get(hr.id)?.pricePremium ?? 0) > 0, 'import-fed shops charge a shelf price premium');
+  assert.ok(aPI.needs.goods[iHr] < aMI.needs.goods[iHr], `poor goods score ${aPI.needs.goods[iHr]} < mid ${aMI.needs.goods[iHr]} under import price premium`);
+ }
+
+ {
+  const cPoorShort = new City(64);
+  stripRoad(cPoorShort, 4, 32, 40);
+  cPoorShort.place('utility', 8, 30, 0, 0);
+  putBuilding(cPoorShort, 'shop', 10, 30, 2, 1);
+  const smallFarm = cPoorShort.place('farm', 12, 30, 0, 0, { w: 1, d: 1, floors: 1 })!;
+  smallFarm.occ = 1;
+  putBuilding(cPoorShort, 'factory', 14, 30, 1, 1);
+  const pHome = putBuilding(cPoorShort, 'home', 16, 30, 2, 1);
+  setWealthTier(pHome, 'poor');
+  cPoorShort.setSavings(pHome.id, 5);
+  const cMidShort = City.from(structuredClone(cPoorShort.serialize()));
+  setWealthTier(cMidShort.buildings.get(pHome.id)!, 'mid');
+
+  const aPS = analyze(cPoorShort, s, false);
+  const aMS = analyze(cMidShort, s, false);
+  const iP = idxOf(cPoorShort, pHome);
+  assert.ok(aPS.food.share.get(pHome.id)! < 1, 'isolated network creates partial food shortage');
+  assert.ok(aPS.needs.goods[iP] < aMS.needs.goods[iP], `poor goods ${aPS.needs.goods[iP]} < mid ${aMS.needs.goods[iP]} under supply shortage`);
+ }
+
+ {
+  assert.ok(
+   busShare(20, 20, MODES.bus, WEALTH_EFFECTS.poor.busBiasMin, WEALTH_EFFECTS.poor.busMaxShareDelta) > busShare(20, 20, MODES.bus),
+   'busShare is strictly higher for poor tier',
+  );
+  const cBusPoor = new City(64);
+  stripRoad(cBusPoor, 0, 32, 63);
+  cBusPoor.place('utility', 6, 30, 0, 0);
+  const bHome = putBuilding(cBusPoor, 'highrise', 10, 30, 3, 1);
+  setWealthTier(bHome, 'poor');
+  putBuilding(cBusPoor, 'lab', 46, 30, 4, 1);
+  const s1 = cBusPoor.place('stop', 10, 33, 0, 0)!;
+  const s2 = cBusPoor.place('stop', 46, 33, 0, 0)!;
+  const sBus = {
+   ...newState(4),
+   milestone: 3,
+   lines: [{ id: 1, name: '1 路', color: LINE_COLORS[0], stops: [s1.id, s2.id], vehicles: 4 }],
+  };
+  const cBusMid = City.from(structuredClone(cBusPoor.serialize()));
+  setWealthTier(cBusMid.buildings.get(bHome.id)!, 'mid');
+  const aPoorBus = analyze(cBusPoor, sBus, false);
+  const aMidBus = analyze(cBusMid, sBus, false);
+  assert.ok(
+   aPoorBus.traffic.transit.riders > aMidBus.traffic.transit.riders,
+   `poor transit riders ${aPoorBus.traffic.transit.riders} > mid ${aMidBus.traffic.transit.riders}`,
+  );
+ }
+});
+
+test('near-threshold simulation stepping holds hysteresis bands without adjacent-day tier oscillation', () => {
+ const c = new City(64);
+ stripRoad(c, 0, 32, 63);
+ c.place('utility', 8, 30, 0, 0);
+ c.place('police', 24, 30, 0, 0);
+ c.place('fire', 26, 30, 0, 0);
+ c.place('school', 28, 30, 0, 0);
+ c.place('clinic', 30, 30, 0, 0);
+ putBuilding(c, 'shop', 10, 30, 2, 1);
+ putBuilding(c, 'farm', 12, 30, 1, 1);
+ putBuilding(c, 'forest', 14, 30, 1, 1);
+ putBuilding(c, 'factory', 16, 30, 2, 1);
+ const nearLowA = putBuilding(c, 'home', 18, 30, 2, 1);
+ const nearLowB = putBuilding(c, 'home', 20, 30, 2, 1);
+ const nearHighA = putBuilding(c, 'home', 32, 30, 2, 1);
+ const nearHighB = putBuilding(c, 'home', 34, 30, 2, 1);
+
+ setWealthTier(nearLowA, 'poor');
+ c.setSavings(nearLowA.id, 8.5);
+ setWealthTier(nearLowB, 'mid');
+ c.setSavings(nearLowB.id, 8.5);
+
+ setWealthTier(nearHighA, 'mid');
+ c.setSavings(nearHighA.id, 20.0);
+ setWealthTier(nearHighB, 'rich');
+ c.setSavings(nearHighB.id, 20.0);
+
+ const tracked = [nearLowA, nearLowB, nearHighA, nearHighB];
+ const history = new Map<number, string[]>(tracked.map(b => [b.id, [wealthTierOf(b)]]));
+ const s = newState(7);
+ s.milestone = 3;
+
+ for (let d = 0; d < 30; d++) {
+  s.taxes.r = d % 2 === 0 ? 8 : 13;
+  step(c, s);
+  for (const b of tracked) {
+   history.get(b.id)!.push(wealthTierOf(b));
+  }
+ }
+ for (const [id, seq] of history) {
+  let changes = 0;
+  for (let i = 1; i < seq.length; i++) if (seq[i] !== seq[i - 1]) changes++;
+  assert.ok(changes <= 1, `building #${id} changes tier at most once (monotonically), never oscillating: ${seq.join(',')}`);
+ }
+});
+
+test('free-build mode runs identical wealth and savings simulation as normal mode', () => {
+ const cNorm = openDemo();
+ const cFree = City.from(structuredClone(cNorm.serialize()));
+ const sNorm = newState(9);
+ sNorm.milestone = 3;
+ const sFree = { ...newState(9), milestone: 3, free: 1, money: FREE_MONEY };
+
+ for (let d = 0; d < 30; d++) {
+  const rNorm = step(cNorm, sNorm);
+  const rFree = step(cFree, sFree);
+  assert.deepEqual([...cFree.savings.entries()], [...cNorm.savings.entries()], `day ${d} free-build savings match normal mode`);
+  assert.deepEqual(wealthSummary(cFree), wealthSummary(cNorm), `day ${d} free-build wealth summary matches normal mode`);
+  assert.equal(Buffer.compare(Buffer.from(rFree.analysis.wealth.buffer), Buffer.from(rNorm.analysis.wealth.buffer)), 0, `day ${d} wealth overlay matches`);
+ }
+});
+
+test('SAVE_VERSION 31 migrates v30 cleanly, round-trips savings/wealth, validates bounds, and supports clear + undo via SimHost', () => {
+ assert.ok(SAVE_VERSION >= 31);
+ const c = createDemo();
+ const s = newState(11);
+ for (let d = 0; d < 40; d++) step(c, s);
+
+ const homes = [...c.buildings.values()].filter(b => b.kind === 'home' || b.kind === 'tower');
+ assert.ok(homes.length >= 2);
+ const bRich = homes[0];
+ const bPoor = homes[1];
+ setWealthTier(bRich, 'rich');
+ c.setSavings(bRich.id, 27.345);
+ setWealthTier(bPoor, 'poor');
+ c.setSavings(bPoor.id, 2.5);
+
+ // v30 -> v31 migration starts at savings = 0, omits 'wealth' -> 'mid', and steps deterministically with no grace period.
+ const v30 = structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 1 })) as Record<string, any>;
+ v30.version = 30;
+ delete v30.city.savings;
+ for (const b of v30.city.buildings) delete b.wealth;
+ const migrated = migrate(structuredClone(v30), SAVE_VERSION) as { version: number };
+ assert.equal(migrated.version, SAVE_VERSION);
+
+ const loadedOld = readSave(structuredClone(v30));
+ assert.equal(loadedOld.city.savings, undefined, 'v30 migration leaves city.savings empty');
+ for (const b of loadedOld.city.buildings) {
+  assert.equal(Object.hasOwn(b, 'wealth'), false, 'v30 migration keeps building.wealth omitted (mid)');
+ }
+
+ const cOldA = City.from(loadedOld.city, MAP_SIZE);
+ const sOldA = structuredClone(loadedOld.sim);
+ const loadedOldB = readSave(structuredClone(v30));
+ const cOldB = City.from(loadedOldB.city, MAP_SIZE);
+ const sOldB = loadedOldB.sim;
+ step(cOldA, sOldA);
+ step(cOldB, sOldB);
+ assert.ok([...cOldA.savings.values()].some(v => v > 0), 'v30 save settles savings immediately on day 1 (no grace period)');
+ for (let d = 0; d < 15; d++) {
+  step(cOldA, sOldA);
+  step(cOldB, sOldB);
+ }
+ assert.deepEqual([...cOldA.savings.entries()], [...cOldB.savings.entries()], 'v30 migration steps deterministically');
+ assert.equal(sOldA.money, sOldB.money);
+ assert.equal(sOldA.rng, sOldB.rng);
+
+ // v31 save/load + encodeSaveFile/decodeSaveFile roundtrip preserves exact city.savings and b.wealth.
+ const stored = toStored({ city: c.serialize(), sim: s, savedAt: 123456 });
+ const encoded = encodeSaveFile({ city: c.serialize(), sim: s, savedAt: 123456 });
+ const decoded = decodeSaveFile(encoded);
+ const cBack = City.from(decoded.city, MAP_SIZE);
+ assert.deepEqual([...cBack.savings.entries()], [...c.savings.entries()], 'encode/decode roundtrip preserves exact savings millis');
+ assert.equal(cBack.buildings.get(bRich.id)?.wealth, 'rich');
+ assert.equal(cBack.buildings.get(bPoor.id)?.wealth, 'poor');
+
+ // Explicit 'mid' in raw save JSON is normalized (omitted) by checkCity.
+ const explicitMid = structuredClone(stored) as Record<string, any>;
+ explicitMid.city.buildings[0].wealth = 'mid';
+ const normMid = readSave(explicitMid);
+ assert.equal(Object.hasOwn(normMid.city.buildings[0], 'wealth'), false, 'explicit mid wealth is omitted after checkCity');
+
+ // Corrupt o.wealth and invalid raw.savings throw SaveContentError.
+ const badWealth = structuredClone(stored) as Record<string, any>;
+ badWealth.city.buildings[0].wealth = 'billionaire';
+ assert.throws(
+  () => readSave(badWealth),
+  (e: unknown) => e instanceof SaveContentError && e.kind === 'corrupt' && /富裕档位无效/.test(e.detail),
+ );
+
+ const badLen = structuredClone(stored) as Record<string, any>;
+ badLen.city.savings = new Uint8Array(7);
+ assert.throws(
+  () => readSave(badLen),
+  (e: unknown) => e instanceof SaveContentError && e.kind === 'corrupt' && /居民积蓄数据长度无效/.test(e.detail),
+ );
+
+ const badId = structuredClone(stored) as Record<string, any>;
+ badId.city.savings = new Uint8Array(8);
+ new DataView(badId.city.savings.buffer).setUint32(0, 0, true);
+ new DataView(badId.city.savings.buffer).setUint32(4, 1000, true);
+ assert.throws(
+  () => readSave(badId),
+  (e: unknown) => e instanceof SaveContentError && e.kind === 'corrupt' && /居民积蓄数据无效/.test(e.detail),
+ );
+
+ const overCap = structuredClone(stored) as Record<string, any>;
+ overCap.city.savings = new Uint8Array(8);
+ new DataView(overCap.city.savings.buffer).setUint32(0, bRich.id, true);
+ new DataView(overCap.city.savings.buffer).setUint32(4, SAVINGS_RAW_MAX + 1, true);
+ assert.throws(
+  () => readSave(overCap),
+  (e: unknown) => e instanceof SaveContentError && e.kind === 'corrupt' && /居民积蓄数据无效/.test(e.detail),
+ );
+
+ const badByteArray = structuredClone(stored) as Record<string, any>;
+ badByteArray.city.savings = [1, 0, 0, 0, 256, 0, 0, 0];
+ assert.throws(
+  () => readSave(badByteArray),
+  (e: unknown) => e instanceof SaveContentError && e.kind === 'corrupt' && /居民积蓄数据无效/.test(e.detail),
+ );
+
+ // Plain number[] of valid 8-byte savings records is accepted.
+ const validArray = structuredClone(stored) as Record<string, any>;
+ validArray.city.savings = [bRich.id & 0xff, (bRich.id >> 8) & 0xff, 0, 0, 0xe8, 0x03, 0, 0];
+ const loadedArr = readSave(validArray);
+ assert.equal(City.from(loadedArr.city, MAP_SIZE).savingsOf(bRich.id), 1);
+
+ // Demolition (clear) + undo restores BOTH b.wealth and city.savingsOf(b.id) through SimHost ack.
+ const posted: FromHost[] = [];
+ let t = 0;
+ const host = new SimHost((snap: Snapshot) => posted.push(snap), () => (t += 1), m => posted.push(m));
+ host.handle({ type: 'load', seq: 1, city: c.serialize(), sim: structuredClone(s) });
+ host.tick(0);
+
+ host.handle({
+  type: 'edit',
+  seq: 2,
+  edit: { t: 'clear', a: { x: bRich.x, y: bRich.y }, b: { x: bRich.x + bRich.w - 1, y: bRich.y + bRich.d - 1 } },
+ });
+ const clearAck = posted.find(
+  (m): m is Extract<FromHost, { type: 'ack' }> => m.type === 'ack' && m.seq === 2,
+ );
+ assert.ok(clearAck?.result.ok && clearAck.undo, 'clear edit succeeded and returned undo record');
+ assert.equal(host.city.buildings.has(bRich.id), false, 'cleared building removed');
+ assert.equal(host.city.savings.has(bRich.id), false, 'cleared building savings removed');
+ assert.deepEqual(clearAck.undo.before.savings, [[bRich.id, 27.345]], 'undo record snapshots removed building savings');
+ assert.equal(host.city.savingsOf(bPoor.id), 2.5, 'untouched building savings stay intact');
+
+ host.handle({ type: 'edit', seq: 3, edit: { t: 'undo', rec: structuredClone(clearAck.undo) } });
+ const undoAck = posted.find(
+  (m): m is Extract<FromHost, { type: 'ack' }> => m.type === 'ack' && m.seq === 3,
+ );
+ assert.ok(undoAck?.result.ok, 'undo clear succeeded');
+ assert.equal(host.city.buildings.get(bRich.id)?.wealth, 'rich', 'undo restores building wealth tier');
+ assert.equal(host.city.savingsOf(bRich.id), 27.345, 'undo restores building savings');
+ assert.equal(host.city.savingsOf(bPoor.id), 2.5, 'untouched building keeps its savings');
 });
