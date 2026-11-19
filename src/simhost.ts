@@ -34,14 +34,14 @@ export type Snapshot = {
 // starts over. Ids no longer in the order were removed. Merge with BuildingMirror.
 export type BuildingDelta = { full: boolean; set: Building[]; ids: Int32Array };
 // Every field of Building: when one is added the type check below fails. Add it here and to sameBuilding.
-const FIELDS = ['id', 'x', 'y', 'w', 'd', 'floors', 'color', 'kind', 'variant', 'occ', 'age'] as const satisfies readonly (keyof Building)[];
+const FIELDS = ['id', 'x', 'y', 'w', 'd', 'floors', 'color', 'kind', 'variant', 'occ', 'age', 'wealth'] as const satisfies readonly (keyof Building)[];
 type Missing = Exclude<keyof Building, typeof FIELDS[number]>;
 const allFields: Missing extends never ? true : Missing = true; void allFields;
 const sameAge = (a?: Building['age'], b?: Building['age']) =>
  a === b || (!!a && !!b && a[0]===b[0] && a[1]===b[1] && a[2]===b[2]);
 // Spelled out: a loop over FIELDS is several times slower on 12 000 buildings (keyed property access).
 const sameBuilding = (a: Building, b: Building) =>
- a.x===b.x && a.y===b.y && a.floors===b.floors && a.occ===b.occ && a.kind===b.kind && a.color===b.color && a.variant===b.variant && a.w===b.w && a.d===b.d && a.id===b.id && sameAge(a.age, b.age);
+ a.x===b.x && a.y===b.y && a.floors===b.floors && a.occ===b.occ && a.kind===b.kind && a.color===b.color && a.variant===b.variant && a.w===b.w && a.d===b.d && a.id===b.id && sameAge(a.age, b.age) && a.wealth===b.wealth;
 // The receiving side: apply every snapshot's delta in order, stale ones included (later deltas build on them), then read the
 // list when the snapshot is used. Building objects are shared with whatever list() returned, so they must not be mutated in
 // place (the main thread never does: edits place, remove or restore copies).

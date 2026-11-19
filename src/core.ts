@@ -11,8 +11,14 @@ export const SERVICE_KINDS: ServiceKind[] = ['utility','police','fire','school',
 export const isService = (k: Kind): k is ServiceKind => (SERVICE_KINDS as string[]).includes(k);
 // occ: share of capacity in use (residents or workers), 0..1; missing means full.
 // age: [children, adults, seniors] proportions summing to 1 (#111 step 2), only on residential buildings.
+// wealth: omitted when 'mid' so baseline buildings carry no extra field (#111 step 4).
 export type AgeShare = [number, number, number];
-export type Building = { id: number; x: number; y: number; w: number; d: number; floors: number; color: number; kind: Kind; variant: number; occ?: number; age?: AgeShare };
+export type WealthTier = 'poor' | 'mid' | 'rich';
+export const WEALTH_TIERS = ['poor', 'mid', 'rich'] as const satisfies readonly WealthTier[];
+export const SAVINGS_SCALE = 1000;
+export const SAVINGS_CAP = 40;
+export const SAVINGS_RAW_MAX = SAVINGS_CAP * SAVINGS_SCALE;
+export type Building = { id: number; x: number; y: number; w: number; d: number; floors: number; color: number; kind: Kind; variant: number; occ?: number; age?: AgeShare; wealth?: WealthTier };
 export const cloneBuilding = (b: Building): Building => b.age ? { ...b, age: [...b.age] as AgeShare } : { ...b };
 export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}> = {
  home:{w:2,d:2,floors:2,label:'花园住宅'}, shop:{w:2,d:1,floors:1,label:'街角小店'},
@@ -63,7 +69,7 @@ export function seeded(seed:number) { return () => { seed = Math.imul(1664525,se
 // Preset streets are two lanes wide on a 9-tile rhythm.
 export const roadLine = (v:number) => v%9===4||v%9===5;
 // size is missing on saves made before M5 (always 128). terrain / open / land are missing before #58: flat, every block open.
-export type CityData = { version: 1; size?: number; roads: Uint8Array; zones: Uint8Array; buildings: Building[]; nextId: number; terrain?: Uint8Array; open?: Uint8Array; land?: Land };
+export type CityData = { version: 1; size?: number; roads: Uint8Array; zones: Uint8Array; buildings: Building[]; nextId: number; terrain?: Uint8Array; open?: Uint8Array; land?: Land; savings?: Uint8Array };
 // Terrain (#58): 0 flat land, 1 water. A road on water is a bridge.
 export const WATER = 1;
 export type Preset = 'plain' | 'valley' | 'bay';
@@ -75,8 +81,16 @@ export const BLOCK = 32;
 export class City {
  readonly cells: Int32Array; readonly roads: Uint8Array; readonly zones: Uint8Array; readonly terrain: Uint8Array; readonly open: Uint8Array;
  readonly buildings = new Map<number,Building>();
+ readonly savings = new Map<number,number>();
  nextId=1; land:Land|null=null;
  constructor(readonly size=MAP_SIZE){const N=size*size,B=Math.ceil(size/BLOCK);this.cells=new Int32Array(N);this.roads=new Uint8Array(N);this.zones=new Uint8Array(N);this.terrain=new Uint8Array(N);this.open=new Uint8Array(B*B).fill(1);}
+ savingsOf(id: number): number { return (this.savings.get(id) ?? 0) / SAVINGS_SCALE; }
+ setSavings(id: number, yuan: number): void {
+  const clamped = Number.isFinite(yuan) ? Math.max(0, Math.min(SAVINGS_CAP, yuan)) : 0;
+  const raw = Math.round(clamped * SAVINGS_SCALE);
+  if (raw <= 0) this.savings.delete(id);
+  else this.savings.set(id, raw);
+ }
  get blocks(){return Math.ceil(this.size/BLOCK);}
  water(x:number,y:number){return this.inside(x,y)&&this.terrain[y*this.size+x]===WATER;}
  blockOf(x:number,y:number){return Math.floor(y/BLOCK)*this.blocks+Math.floor(x/BLOCK);}
@@ -100,12 +114,13 @@ export class City {
  remove(id:number) {
   const b=this.buildings.get(id);if(!b)return null;
   for(let j=b.y;j<b.y+b.d;j++)for(let i=b.x;i<b.x+b.w;i++)this.cells[j*this.size+i]=0;
-  this.buildings.delete(id);return b;
+  this.buildings.delete(id);this.savings.delete(id);return b;
  }
  // Put back a building exactly as it was (same id), e.g. when undoing a demolition. Fails if its footprint is taken.
- restore(b:Building) {
+ restore(b:Building, savedYuan=0) {
   if(this.buildings.has(b.id)||!this.canPlace(b.x,b.y,b.w,b.d))return false;
   const c=cloneBuilding(b);this.buildings.set(c.id,c);for(let j=c.y;j<c.y+c.d;j++)for(let i=c.x;i<c.x+c.w;i++)this.cells[j*this.size+i]=c.id;
+  if(savedYuan>0)this.setSavings(c.id,savedYuan);else this.savings.delete(c.id);
   this.nextId=Math.max(this.nextId,c.id+1);return true;
  }
  at(x:number,y:number) { return this.inside(x,y)?this.buildings.get(this.cells[y*this.size+x]):undefined; }
@@ -114,11 +129,18 @@ export class City {
   if(this.terrain.some(v=>v!==0))d.terrain=this.terrain.slice();
   if(this.open.some(v=>v!==1))d.open=this.open.slice();
   if(this.land)d.land={...this.land};
+  if(this.savings.size>0){
+   const entries=[...this.savings.entries()].sort((a,b)=>a[0]-b[0]);
+   const buf=new Uint8Array(entries.length*8),view=new DataView(buf.buffer);
+   for(let i=0;i<entries.length;i++){view.setUint32(i*8,entries[i][0],true);view.setUint32(i*8+4,entries[i][1],true);}
+   d.savings=buf;
+  }
   return d; }
  // Replace all buildings (e.g. with a simulation snapshot) and rebuild the occupancy grid.
  setBuildings(list:Building[],nextId:number) {
   this.buildings.clear();this.cells.fill(0);
   for(const b of list){this.buildings.set(b.id,b);for(let j=b.y;j<b.y+b.d;j++)for(let i=b.x;i<b.x+b.w;i++)this.cells[j*this.size+i]=b.id;}
+  if(this.savings.size>0)for(const id of this.savings.keys())if(!this.buildings.has(id))this.savings.delete(id);
   this.nextId=nextId;
  }
  // A smaller map (an old 128×128 save) is centred inside a map of at least minSize.
@@ -127,7 +149,15 @@ export class City {
   for(let y=0;y<from;y++){c.roads.set(data.roads.subarray(y*from,(y+1)*from),(y+o)*size+o);c.zones.set(data.zones.subarray(y*from,(y+1)*from),(y+o)*size+o);if(data.terrain)c.terrain.set(data.terrain.subarray(y*from,(y+1)*from),(y+o)*size+o);}
   if(data.open&&from===size)c.open.set(data.open);
   if(data.land)c.land={...data.land};
-  c.setBuildings(data.buildings.map(b=>({ ...cloneBuilding(b), x:b.x+o, y:b.y+o })),data.nextId);return c;
+  c.setBuildings(data.buildings.map(b=>({ ...cloneBuilding(b), x:b.x+o, y:b.y+o })),data.nextId);
+  if(data.savings&&data.savings.byteLength%8===0){
+   const view=new DataView(data.savings.buffer,data.savings.byteOffset,data.savings.byteLength);
+   for(let off=0;off<data.savings.byteLength;off+=8){
+    const id=view.getUint32(off,true),raw=view.getUint32(off+4,true);
+    if(c.buildings.has(id)&&raw>0)c.savings.set(id,Math.min(SAVINGS_RAW_MAX,raw));
+   }
+  }
+  return c;
  }
 }
 // Back-to-front draw order of buildings (#78 part one). Sort by footprint centre; ties (same-shape lots offset diagonally) go by
