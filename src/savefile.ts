@@ -62,9 +62,11 @@
 //     buildings and sim.popYear annual counts (births, grewUp, left). Older saves default residential age by zone.
 // 30  Loans and austerity (#112 step 2): sim.loans (active loans, at most MAX_ACTIVE_LOANS), sim.nextLoanId, sim.austerity
 //     (austerity state), ledger.loanInterest / loanRepay, and loanInterest / loanRepay on month breakdown and details.
+// 31  Residential wealth tiers and savings (#111 step 4): optional b.wealth ('poor' | 'rich'; omitted when 'mid') and sparse
+//     packed city.savings. Older saves start at savings = 0 ('mid'), no grace period.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
-import { City, BLOCK, LEGACY_SIZE, SERVICE_KINDS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind } from './core';
+import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
 import { defaultAgeOf, noPopYear } from './age';
 import { upgradeState, newBudgets, HISTORY_MONTHS, WISH_SALT, EVENT_SALT, type SimState, type MonthPoint, type MonthBreakdown } from './sim';
 import { NEED_KINDS, noPopFlow } from './people';
@@ -83,7 +85,7 @@ import { FLOW_KEYS, noChain } from './goods';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 30;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 31;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -221,6 +223,8 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     : raw.sim.history,
   } : raw.sim,
  }),
+ // Residential wealth tiers and savings (#111 step 4): older saves start at savings = 0 ('mid'), no grace period.
+ 30: raw => ({ ...raw, version: 31 }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -238,6 +242,26 @@ const ROAD_MAX = 3; // highest road level (roads.ts)
 const MAX_SIZE = 1024, MIN_SIZE = 8, MAX_FLOORS = 40, MAX_SIDE = 4, ZONES = 9;
 const int = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
 const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+const isByte = (v: unknown): v is number => int(v, 0, 255);
+const isWealthTier = (v: unknown): v is WealthTier => WEALTH_TIERS.some(t => t === v);
+function checkSavings(v: unknown): Uint8Array {
+ let out: Uint8Array;
+ if (v instanceof Uint8Array) out = v.slice();
+ else if (Array.isArray(v)) {
+  if (!v.every(isByte)) corrupt('居民积蓄数据无效');
+  out = Uint8Array.from(v);
+ } else {
+  return corrupt('居民积蓄数据无效');
+ }
+ if (out.byteLength % 8 !== 0) return corrupt('居民积蓄数据长度无效');
+ const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+ for (let off = 0; off < out.byteLength; off += 8) {
+  const id = view.getUint32(off, true);
+  const raw = view.getUint32(off + 4, true);
+  if (id < 1 || raw > SAVINGS_RAW_MAX) return corrupt('居民积蓄数据无效');
+ }
+ return out;
+}
 // Accepts a Uint8Array or (older hand-made / JSON saves) a plain number array; returns a fresh Uint8Array.
 function bytes(v: unknown, n: number, max: number, what: string): Uint8Array {
  let out: Uint8Array;
@@ -257,6 +281,7 @@ function checkCity(raw: unknown): CityData {
  // #58: terrain and open blocks are optional (older saves: flat and fully open).
  const terrain = raw.terrain === undefined ? undefined : bytes(raw.terrain, N, 1, '地形数据');
  const B = Math.ceil(n/BLOCK), open = raw.open === undefined ? undefined : bytes(raw.open, B*B, 1, '地块开放数据');
+ const cleanSavings = raw.savings === undefined ? undefined : checkSavings(raw.savings);
  let land: CityData['land'];
  if (raw.land !== undefined) {
   const l = raw.land as Raw;
@@ -294,6 +319,11 @@ function checkCity(raw: unknown): CityData {
    if (ageSum < 0.99 || ageSum > 1.01) return corrupt(`${at} 的年龄比例之和无效`);
    cleanAge = [c as number, a as number, s as number];
   }
+  let cleanWealth: WealthTier | undefined;
+  if (o.wealth !== undefined) {
+   if (!isWealthTier(o.wealth)) return corrupt(`${at} 的富裕档位无效`);
+   if (o.wealth !== 'mid') cleanWealth = o.wealth;
+  }
   const x = o.x as number, y = o.y as number, w = o.w as number, d = o.d as number;
   for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) {
    const c = j*n+i; if (grid[c]) corrupt(`${at} 与建筑 #${grid[c]} 占地重叠`); grid[c] = id;
@@ -302,12 +332,14 @@ function checkCity(raw: unknown): CityData {
   const clean: Building = { id, x, y, w, d, floors: o.floors as number, color: o.color as number, kind: o.kind as Kind, variant: o.variant as number };
   if (o.occ !== undefined) clean.occ = o.occ as number;
   if (cleanAge) clean.age = cleanAge;
+  if (cleanWealth) clean.wealth = cleanWealth;
   buildings.push(clean);
  }
  // A next id at or below an existing id would hand out duplicates; it is derived data, so it is repaired, not rejected.
  const nextId = int(raw.nextId, 1, 2**31-1) && (raw.nextId as number) > maxId ? raw.nextId as number : maxId+1;
  const out: CityData = { version: 1, size: n, roads, zones, buildings, nextId };
  if (terrain) out.terrain = terrain; if (open) out.open = open; if (land) out.land = land;
+ if (cleanSavings && cleanSavings.byteLength > 0) out.savings = cleanSavings;
  return out;
 }
 const MONTH_KEYS: (keyof MonthPoint)[] = ['day', 'pop', 'jobs', 'employed', 'jobless', 'stranded', 'income', 'upkeep', 'money', 'happiness', 'commute', 'food', 'fed', 'imports', 'exports'];

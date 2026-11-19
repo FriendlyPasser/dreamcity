@@ -34,14 +34,14 @@ export type Snapshot = {
 // starts over. Ids no longer in the order were removed. Merge with BuildingMirror.
 export type BuildingDelta = { full: boolean; set: Building[]; ids: Int32Array };
 // Every field of Building: when one is added the type check below fails. Add it here and to sameBuilding.
-const FIELDS = ['id', 'x', 'y', 'w', 'd', 'floors', 'color', 'kind', 'variant', 'occ', 'age'] as const satisfies readonly (keyof Building)[];
+const FIELDS = ['id', 'x', 'y', 'w', 'd', 'floors', 'color', 'kind', 'variant', 'occ', 'age', 'wealth'] as const satisfies readonly (keyof Building)[];
 type Missing = Exclude<keyof Building, typeof FIELDS[number]>;
 const allFields: Missing extends never ? true : Missing = true; void allFields;
 const sameAge = (a?: Building['age'], b?: Building['age']) =>
  a === b || (!!a && !!b && a[0]===b[0] && a[1]===b[1] && a[2]===b[2]);
 // Spelled out: a loop over FIELDS is several times slower on 12 000 buildings (keyed property access).
 const sameBuilding = (a: Building, b: Building) =>
- a.x===b.x && a.y===b.y && a.floors===b.floors && a.occ===b.occ && a.kind===b.kind && a.color===b.color && a.variant===b.variant && a.w===b.w && a.d===b.d && a.id===b.id && sameAge(a.age, b.age);
+ a.x===b.x && a.y===b.y && a.floors===b.floors && a.occ===b.occ && a.kind===b.kind && a.color===b.color && a.variant===b.variant && a.w===b.w && a.d===b.d && a.id===b.id && sameAge(a.age, b.age) && a.wealth===b.wealth;
 // The receiving side: apply every snapshot's delta in order, stale ones included (later deltas build on them), then read the
 // list when the snapshot is used. Building objects are shared with whatever list() returned, so they must not be mutated in
 // place (the main thread never does: edits place, remove or restore copies).
@@ -65,7 +65,7 @@ export class BuildingMirror {
 const noEvents = (): StepEvents => ({ days: 0, grown: 0, upgraded: 0, removed: 0, milestones: [], goals: [], softEvent: null, monthEnd: false, wishes: [], festival: null, challenge: null });
 // Every typed array in an analysis is freshly allocated, so it can be transferred instead of copied.
 export function analysisBuffers(a: Analysis): ArrayBuffer[] {
- return [a.supply, a.supplyDaily, a.supplyAppl, a.entry, a.dist, a.pollution, a.noise, a.landValue, a.happiness, a.age, a.traffic.flow, a.traffic.cost, a.freight.flow, ...Object.values(a.coverage), ...Object.values(a.needs)].map(v => v.buffer as ArrayBuffer);
+ return [a.supply, a.supplyDaily, a.supplyAppl, a.entry, a.dist, a.pollution, a.noise, a.landValue, a.happiness, a.age, a.wealth, a.traffic.flow, a.traffic.cost, a.freight.flow, ...Object.values(a.coverage), ...Object.values(a.needs)].map(v => v.buffer as ArrayBuffer);
 }
 export class SimHost {
  city = new City(); sim = upgradeState({});

@@ -14,6 +14,8 @@ test('人口面板与建筑卡需求拆解：从信息条与左下角人口打�
  await expect(dlg.locator('.pop-need')).toHaveCount(5);
  await expect(page.locator('#pop-summary')).toContainText('居民');
  await expect(page.locator('#pop-flow')).toContainText('本月迁移');
+ await expect(page.locator('#pop-flow')).toContainText('富裕程度');
+ await expect(page.locator('#pop-flow .pop-wealth-line')).toContainText(/均蓄 ¥\d+\.\d/);
  const ageBox = page.locator('#pop-age');
  await expect(ageBox).toContainText('全城年龄');
  await expect(ageBox.locator('.pop-age-bar i')).toHaveCount(3);
@@ -53,4 +55,27 @@ test('人口面板与建筑卡需求拆解：从信息条与左下角人口打�
  await expect(page.locator('#layer-legend-name')).toHaveText('年龄结构');
  await expect(page.locator('#layer-legend-low')).toHaveText('老人多');
  await expect(page.locator('#layer-legend-high')).toHaveText('儿童多');
+
+ await page.locator('[data-info="layer:wealth"]').click();
+ await expect(page.locator('#layer-legend')).toBeVisible();
+ await expect(page.locator('#layer-legend-name')).toHaveText('富裕程度');
+ await expect(page.locator('#layer-legend-low')).toHaveText('拮据');
+ await expect(page.locator('#layer-legend-high')).toHaveText('宽裕');
+ await expect(page.locator('#layer-legend-note')).toHaveText('人均积蓄');
+
+ const card = page.locator('#building-card');
+ if (await card.isVisible()) await page.click('#card-close');
+ const home = await game.dc(d =>
+  d.list().find((b: { kind: string; x: number; y: number; w: number; d: number; wealth?: string }) => b.kind === 'home' || b.kind === 'cottage'),
+ );
+ expect(home, 'demo district has a residential home').toBeTruthy();
+ expect(['poor', 'mid', 'rich']).toContain(home.wealth);
+ const tileInfo = await game.tile(home.x, home.y);
+ expect(tileInfo.wealth).toBe(home.wealth);
+ expect(typeof tileInfo.savings).toBe('number');
+ await game.look(home.x + home.w / 2, home.y + home.d / 2, 1.2);
+ await page.mouse.click(vp.width / 2, vp.height / 2);
+ await expect(card).toBeVisible();
+ await expect(card).toContainText('富裕程度');
+ await expect(card.locator('.wealth-pill')).toHaveText(/^(拮据|小康|宽裕)$/);
 });

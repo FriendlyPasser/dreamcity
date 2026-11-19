@@ -157,6 +157,7 @@ test('save 23: a version-22 save loads with no lanes and its lines run two buses
 // corridor town gave { h: 2068976017, pop: 81, money: 56195, rng: -1009497665 } over 60 days (about 31 riders a day; now 26).
 // Re-pinned for #111 step 3 (age-differentiated workforce, service loads, commodity demand, and 5-need happiness weights):
 // was { h: 4026940046, pop: 81, money: 56179, rng: -1009497665 }.
+// Re-pinned for #111 step 4 (household savings drawdown and wealth tier modifiers): was { h: 835597093, pop: 70, money: 56159, rng: 1889988605 }.
 test('fingerprint: a corridor town with one bus line, 60 days', () => {
  FESTIVAL.effects = false;
  try {
@@ -165,6 +166,6 @@ test('fingerprint: a corridor town with one bus line, 60 days', () => {
   for (let d = 0; d < 60; d++) { step(c, s);
    const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
    for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; }
-  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 835597093, pop: 70, money: 56159, rng: 1889988605 });
+  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 4022494217, pop: 70, money: 56164, rng: 1889988605 });
  } finally { FESTIVAL.effects = true; }
 });

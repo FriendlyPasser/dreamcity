@@ -18,6 +18,7 @@ import { stopRoad, stopSpot, tramStopSpot, TRANSIT, MODES } from './transit';
 import { voiceLine } from './voice';
 import { NEED_KINDS, NEED_LABEL, WHY_NEED, needsAt, worstNeed, type NeedKind } from './people';
 import { readAge } from './age';
+import { explainWealth, type WealthCardInfo } from './wealth';
 import { shopOf } from './shops';
 import { cityNames, type Address, type CityNames } from './names';
 
@@ -192,6 +193,7 @@ export type BuildingReport = {
  // A facility's rows (#78): its reach, its own capacity and how full its catchment is; null for other buildings.
  facility: [string, string][] | null;
  needs?: Record<NeedKind, number>; worstNeed?: NeedKind;
+ wealth?: WealthCardInfo;
 };
 
 export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | null, b: Building, names?: CityNames): BuildingReport {
@@ -287,6 +289,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   filled: analysis && offersJobs(z) ? analysis.traffic.employment.filled.get(b.id) ?? 0 : null,
   food, goods, books, transit, facility: facilityRows(city, sim, analysis, b),
   needs, worstNeed: worst,
+  wealth: housesPeople(z) ? explainWealth(b, city, analysis, sim) : undefined,
  };
 }
 // Where a business's goods come from and go to (#103 step 5), per chain it takes part in, from its network's balance: a shop's
@@ -445,6 +448,7 @@ export function formatBuildingCard(r: BuildingReport): string {
   if (r.filled !== null && r.jobs) lines.push(`<div class="stat"><span>在岗 / 岗位</span><b>${r.filled} / ${r.jobs}</b></div>`);
   for (const l of [r.food, ...(r.goods ?? [])]) if (l) lines.push(`<div class="stat"><span>${l.label}</span><b>${l.value}</b></div>`);
   for (const [k, v] of r.books ?? []) lines.push(`<div class="stat"><span>${k}</span><b>${v}</b></div>`);
+  if (r.wealth) lines.push(`<div class="stat"><span>富裕程度</span><b><span class="wealth-pill ${r.wealth.tier}">${r.wealth.label}</span>人均 ¥${r.wealth.savings.toFixed(1)} · ${r.wealth.reason}</b></div>`);
   for (const [k, v] of r.transit) lines.push(`<div class="stat"><span>${k}</span><b>${v}</b></div>`);
   if (!work) lines.push(`<div class="stat"><span>满意度</span><b>${pct(r.happiness)}</b></div>`);
  }
