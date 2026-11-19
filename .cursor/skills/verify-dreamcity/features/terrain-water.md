@@ -34,6 +34,7 @@ Preconditions:
 
 ## Gotchas
 
+- During fiscal austerity, construction hover and toast become `... · 紧缩中暂停新建` / `紧缩状态下暂停新建...` and hide the usual refuse strings. See [ledger, loans, and austerity](./ledger.md).
 - The 地形 radio keeps its last choice for the rest of the page session. `new-city` without `--preset` sets 平原 explicitly; drive the radios by hand only if you are testing them.
 - `[data-road-level]` also keeps its last choice for the rest of the page session (including after switching cities). The bridge numbers above assume 街道; click `[data-road-level="1"]` before the drag or the tag/toast will say 小路 / 大道 with a different ¥ total.
 - The terrain seed is random for every new city, so river and lake positions change. Find water with `tile()` reads instead of hard-coding tiles in a new city. The demo river is fixed.

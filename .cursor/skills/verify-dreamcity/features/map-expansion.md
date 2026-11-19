@@ -32,6 +32,7 @@ Preconditions:
 
 ## Gotchas
 
+- During fiscal austerity, construction hover and toast become `... · 紧缩中暂停新建` / `紧缩状态下暂停新建...` and hide the usual refuse strings. See [ledger, loans, and austerity](./ledger.md).
 - A non-adjacent closed block hovers `只能买和已开放区域相邻的地块`.
 
 - `window.dreamcity.setMilestone(n)` is an e2e test hook that skips the population requirement. Don't use it for a verification proof; reach the milestone by playing (or report `buy` as unreached with the pop you got to).

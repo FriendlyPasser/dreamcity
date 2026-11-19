@@ -38,6 +38,7 @@ Preconditions:
 
 ## Gotchas
 
+- During fiscal austerity, construction hover and toast become `... · 紧缩中暂停新建` / `紧缩状态下暂停新建...` and hide the usual refuse strings. See [ledger, loans, and austerity](./ledger.md).
 - The hovered tile is the landmark's back (top-left) corner, not its centre.
 - A building in front still takes the click on tiles it covers (same as decorations); click a tile of the landmark that is not covered, or its tall part above the roofs.
 - `setMilestone` skips milestone rewards; the demo cannot afford the gallery or tower without the stress city.

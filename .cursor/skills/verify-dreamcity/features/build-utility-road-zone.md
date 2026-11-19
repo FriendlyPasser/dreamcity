@@ -33,6 +33,7 @@ Preconditions:
 
 ## Gotchas
 
+- During fiscal austerity, construction hover and toast become `... · 紧缩中暂停新建` / `紧缩状态下暂停新建...` and hide the usual refuse strings. See [ledger, loans, and austerity](./ledger.md).
 - Tiles are chosen next to the **starter two-lane avenue**; random far tiles often fail placement (not adjacent to road / no edge access).
 - Growth needs power: without 水电站, zones do not grow — a zero-building wait is a failed journey, not a flaky timeout.
 - Always `settled` after edits before reading `tile` / money; the worker ack lags the optimistic mirror.

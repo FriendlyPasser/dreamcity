@@ -1,6 +1,6 @@
 # Welcome and new city
 
-A first-time visitor cannot dismiss `#welcome` (title 欢迎来到梦城) with Escape or the close button; it stays until a start button (or Enter on `#new-name`, which clicks 从一片空地开始) runs. A blank name is allowed and becomes 未命名街区. Returning players open the same dialog as 我的城市: close is available, and they can start from empty land (with the 7-step guide), pick 玩法 经营 / 自由建造 / 挑战, or load 先逛逛银杏街区. After skipping or finishing the guide, 设置 has ✎ 新手引导 (`#guide-again`) to reopen it.
+A first-time visitor cannot dismiss `#welcome` (title 欢迎来到梦城) with Escape or the close button; it stays until a start button (or Enter on `#new-name`, which clicks 从一片空地开始) runs. A blank name is allowed and becomes 未命名街区. Returning players open the same dialog as 我的城市: close is available, and they can start from empty land (with the 7-step guide), pick 玩法 经营 / 自由建造 / 挑战, or load 先逛逛银杏街区. After skipping or finishing the guide, 设置 has ✎ 新手引导 (`#guide-again`) to reopen it. Mid-play 城市提示 (带我去 / 💡 重置提示) are a separate card on the same `#guide` element; see [contextual city hints](./hints.md).
 
 ## Sub-features
 

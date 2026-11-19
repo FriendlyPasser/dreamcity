@@ -33,6 +33,7 @@ Preconditions:
 
 ## Gotchas
 
+- During fiscal austerity, construction hover and toast become `... · 紧缩中暂停新建` / `紧缩状态下暂停新建...` and hide the usual refuse strings. See [ledger, loans, and austerity](./ledger.md).
 - The hovered tile is the facility's back (top-left) corner, not its centre.
 - A hidden tile (`hidden`) cannot be clicked: press the matching size first.
 - A large facility shares the small kind's coverage layer (中学 → 小学覆盖); there is no separate layer.
