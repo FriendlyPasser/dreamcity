@@ -1,0 +1,36 @@
+# Service budget and coverage
+
+**水电与服务** on the left rail, or **服务详情与覆盖 →** in the finance drawer, opens `#service-dialog` (title 设施预算与覆盖). One row per service (水电, 治安, 消防, 教育, 医疗, 公园) shows how many buildings, who is covered, capacity or load, monthly upkeep, and a budget slider (50%–150% in a usual city). Each slider only changes that service's coverage and upkeep. **看图层** closes the dialog and opens that service's coverage layer; **最缺** pans to the district that needs it most. The finance drawer also has the same six `[data-budget]` sliders.
+
+## Sub-features
+
+- `open-rail` opens `#service-dialog` from `#rail-power`. There are six `.svc-row[data-svc]` (utility / police / fire / school / clinic / park).
+- `open-drawer` opens the same dialog from `#open-services` in `#drawer-finance`. The drawer itself has six `input[data-budget]`.
+- `budget-slider` drags `.svc-row[data-svc="police"] input[type="range"]` to 140. `sim.budgets.police` becomes 1.4; `sim.budgets.fire` stays 1.0.
+- `service-layer` clicks `.svc-row[data-svc="police"] .svc-layer` (看图层): the dialog closes and `#layer-legend-name` is 派出所覆盖.
+- `service-worst` clicks an enabled `.svc-worst`: the dialog closes and `#toast` contains 服务缺口.
+
+## How to get to it (user POV)
+
+- Click **水电与服务** on the left rail.
+- Click the **资金** chip, then **服务详情与覆盖 →**, or move a 预算 slider in the drawer.
+- In the dialog, move a budget slider, or click **看图层** / **最缺：…**.
+
+## Driving it with control-dreamcity
+
+Preconditions:
+
+- Healthy doctor; `browser open` on the demo district (or any city with residents). A brand-new empty city still opens the dialog (rows say 暂无居民) but has no 最缺 target.
+
+- **Open from the rail.** `click --selector '#rail-power'`. `#service-dialog` is open; `#service-title` is 设施预算与覆盖; `.svc-row` counts 6.
+- **Independent budget.** In the police row, set the range input to 140 (fill / input). `eval --expr 'd => d.sim.budgets.police'` is about 1.4; `d.sim.budgets.fire` stays about 1.0. The row's percent label reads 140%.
+- **Layer shortcut.** `click --selector '.svc-row[data-svc="police"] .svc-layer'`. Dialog hidden; `#layer-legend-name` is 派出所覆盖.
+- **Worst (if enabled).** Reopen with `#rail-power`. If `.svc-worst:not([disabled])` exists, click it; `#toast` contains 服务缺口. Otherwise close with `#service-close`.
+- **Drawer.** `click --selector '#hud-money'`. `#drawer-finance` shows six `input[data-budget]`. `click --selector '#open-services'` opens the dialog again.
+- **Proof.** `screenshot --path services/dialog.png` with the six rows visible; `snapshot --path services/dialog.json` recording `sim.budgets`.
+
+## Gotchas
+
+- During austerity the sliders' `max` is `100` in both the dialog and the finance drawer; 140% cannot be set until austerity lifts. See [ledger, loans, and austerity](./ledger.md).
+- The 公共 tool's 标准 / 大型 switch and placing a facility are [large facilities](./large-facilities.md), not this panel. This panel only budgets and explains coverage of facilities already in the city.
+- Coverage radius on a facility card also follows that service's budget, so a card that used to say a fixed 26 格 will change if you move the slider.

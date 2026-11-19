@@ -1,0 +1,43 @@
+# Ledger, loans, and austerity
+
+The **资金** chip opens the finance drawer (税率、分项预算、简要 `#ledger` 和月度趋势). From there, **账本明细与预测** opens `#ledger-dialog` (title 收支明细与资金预测): month-to-date and a 6-month cash forecast, expandable income and expense rows, and the **信用金库** where the player can borrow or repay a loan. A cash-risk chip and the **⚠ 财政紧缩中** chip open this same dialog. Three consecutive negative month-ends trigger austerity: no new construction, no new loans, and budget sliders cap at 100%, until month-end money is back to ≥ ¥0. Free build hides the treasury (资金不限，无需借贷).
+
+## Sub-features
+
+- `open-ledger` opens `#ledger-dialog` from `#open-ledger` in `#drawer-finance`. The title is 收支明细与资金预测; `#led-mtd` reads 本月进行中; after the first month `#led-forecast` reads 6 个月后预计 (before that, 等待首月结算).
+- `expand-row` expands a category with `[data-led-toggle]` (e.g. `roads`): `aria-expanded` becomes `true` and `.led-items` lists the line items (街道 / 小路 / 大道).
+- `trends` opens `#trends` in the finance drawer; `[data-trend-span="12"]` is pressed by default (近 1 年) and `[data-trend-span="36"]` switches to 近 3 年.
+- `treasury` shows `#treasury-box` in the drawer (`授信 ¥… · 在贷 N 笔`) on a usual city. `#open-treasury` opens the same dialog and scrolls to `#ledger-treasury` (授信额度 / 在贷待还 / 可用额度 / 在贷笔数 `0 / 3 笔`).
+- `borrow` clicks `[data-loan-tier="small"]` (小额贷款 +¥5,000, 12 months, monthly 0.5%). Money rises by ¥5,000; `#treasury-count` reads `1 / 3 笔`; a row 小额贷款 #1 appears with 待还 ¥5,000, 剩余 12 期, and **提前还清 ¥5,000**. Medium and large are ¥15,000 / 24 months / 0.8% and ¥40,000 / 36 months / 1.2%. At most 3 loans at once.
+- `repay` clicks `[data-loan-repay]` and clears that loan; money returns the remaining principal; the toast reads `已提前还清贷款 #N`.
+- `cash-chip` shows `#alerts [data-alert="cash"]` when money is already gone or the forecast says it will run out; the chip opens `#ledger-dialog`, and `#led-forecast .led-warn` repeats the wording (资金已见底 or 预计 N 个月后…资金见底).
+- `austerity` after three negative month-ends shows `#alerts [data-alert="austerity"]` (⚠ 财政紧缩中). The chip opens the dialog, scrolls to the treasury, and `.treasury-austerity` reads `连续 N 个月底资金为负触发财政紧缩`. Loan tier buttons are disabled; budget sliders `max` is `100`; construction hover reads `… · 紧缩中暂停新建` and the toast refuses the edit. It lifts when month-end money is ≥ ¥0.
+- `free-hides-treasury` hides `#treasury-box` in free build; `#ledger-treasury .treasury-free` reads `自由建造模式下资金不限，无需借贷。`
+
+## How to get to it (user POV)
+
+- Click the **资金** chip, then **账本明细与预测 →**, or **信用金库 ›**.
+- Click a **资金见底** or **⚠ 财政紧缩中** reminder chip.
+- In the dialog, expand a row, borrow or repay in 信用金库, close with ✕ (`#ledger-close`) or Escape.
+- 设置 → ∞ 转为自由建造 hides the treasury.
+
+## Driving it with control-dreamcity
+
+Preconditions:
+
+- Healthy doctor; `browser open` on the demo district (or any usual city with money). Pause the sim (`[data-speed]` so `state.speed` is 0) before borrowing, so a month end does not start repayment mid-check.
+
+- **Finance drawer and trends.** `click --selector '#hud-money'`. `#drawer-finance` is visible; `#treasury-box` is visible and `#treasury-sum` matches `授信 ¥… · 在贷 0 笔`. `click --selector '#trends summary'`, then `click --selector '[data-trend-span="36"]'` so that button is `aria-pressed="true"`.
+- **Open the ledger.** `click --selector '#open-ledger'`. `#ledger-dialog` is open; `#ledger-title` is 收支明细与资金预测; `#led-mtd` contains 本月进行中. Close with `click --selector '#ledger-close'`.
+- **Treasury and borrow.** `click --selector '#hud-money'`, then `click --selector '#open-treasury'`. `#ledger-treasury` is in view; `#treasury-count` is `0 / 3 笔`; `#treasury-loans-empty` is visible. Record money from `state`. `click --selector '[data-loan-tier="small"]'`. Money is ¥5,000 higher; `#treasury-count` is `1 / 3 笔`; `.treasury-loan-item` contains 小额贷款 #1 and 待还 ¥5,000; toast reads `借入小额贷款 ¥5,000。期限 12 个月，月利率 0.5%。`.
+- **Repay.** `click --selector '[data-loan-repay="1"]'`. Money is back; `#treasury-count` is `0 / 3 笔`; toast is `已提前还清贷款 #1`. Close the dialog.
+- **Free build hides treasury.** From 设置, `click --selector '#go-free'` and confirm `#confirm-choices [data-choice="ok"]`. `click --selector '#hud-money'`: `#treasury-box` is hidden. `click --selector '#open-ledger'`: `.treasury-free` contains `自由建造模式下资金不限，无需借贷。`
+- **Proof.** `screenshot --path ledger/treasury.png` with the treasury visible (after a borrow, or empty); `snapshot --path ledger/treasury.json` recording money and `sim.loans`. For austerity, only prove the chip and banner if the city actually has `sim.austerity.active` (three negative month-ends); do not import a crafted save to stand in for play.
+
+## Gotchas
+
+- `#ledger` in the finance drawer is the short month-end summary (税收、维护, and 贷款利息 / 贷款本金 when a loan exists). The detailed book is `#ledger-dialog`. See [industry](./industry.md) for the trade rows still listed in `#ledger`.
+- The first month has no forecast sample: `#led-forecast` reads 等待首月结算, not 6 个月后预计. Speed to day 31 if you need the forecast card.
+- Austerity rewrites construction hover and toast on roads, zones, trees, services, stops, track, and expansion. If a recipe asserts a specific refuse string (水面不能建造, 小路太窄, …) and the city is in austerity, the austerity wording wins. Wait until month-end money is ≥ ¥0, or start a new usual city.
+- Free-build conversion is one-way. Do it last, or start a fresh city afterwards.
+- Do not use `edit` to inject loans or austerity. Borrow and repay through the treasury buttons.

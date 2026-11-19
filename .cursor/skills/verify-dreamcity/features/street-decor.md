@@ -34,6 +34,7 @@ Preconditions:
 
 ## Gotchas
 
+- During fiscal austerity, construction hover and toast become `... · 紧缩中暂停新建` / `紧缩状态下暂停新建...` and hide the usual refuse strings. See [ledger, loans, and austerity](./ledger.md).
 - A decoration behind a taller building is hidden and its click opens that building's card instead; pick a spot with nothing in front.
 - `list()` does not carry `variant`; read it from `tile`.
 - `setDay` is a test hook for the calendar look only; do not use it to stand in for play elsewhere.

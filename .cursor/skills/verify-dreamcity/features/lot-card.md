@@ -1,6 +1,6 @@
 # Lot and building card
 
-With the 浏览 tool (toolbar label; harness `tool --name select`), clicking a building opens its card (a shop's generated name or a home's street address as the title, the kind and floors in the subtitle, one sentence from the people who live or work there, then coverage, land value, why it is vacant or not growing). Clicking a named road opens a street card whose name can be edited. Clicking an empty zoned lot opens a lot card titled `<区> · 空地` that says why the lot is not growing, and, when the lot's road network has residents short of food, one more line naming the gap (missing shops, farms, or workshops) and whether this lot is the fix.
+With the 浏览 tool (toolbar label; harness `tool --name select`), clicking a building opens its card (a shop's generated name or a home's street address as the title, the kind and floors in the subtitle, one sentence from the people who live or work there, then coverage, land value, why it is vacant or not growing. A home also shows a five-cell `.needs-bar` (住 / 食与物 / 工作 / 安心 / 乐); see [population](./people.md).) Clicking a named road opens a street card whose name can be edited. Clicking an empty zoned lot opens a lot card titled `<区> · 空地` that says why the lot is not growing, and, when the lot's road network has residents short of food, one more line naming the gap (missing shops, farms, or workshops) and whether this lot is the fix.
 
 ## Sub-features
 
@@ -13,6 +13,7 @@ With the 浏览 tool (toolbar label; harness `tool --name select`), clicking a b
 - `lot-card` shows `<区> · 空地`, a small subtitle `x, y`, plus 为什么不生长 or 可以生长 and one reason line.
 - `lot-food` adds the food-gap line for whichever gap is worst on the lot's road network (retail / farm / mill). Retail worst: non-shop zones get `这片路网缺商店，居民买不到足够的食物：附近划商业区`; 商业区 / 商住一体区 get `这片路网的商店不够，居民买不到足够的食物：这块地长出商店正好补上`. Farm worst: most zones get `这片路网缺农田（作物 X / 需要 Y 份）：附近划农业区`; 农业区 gets `这片路网缺作物：农田在这里会长得更快`. Mill worst: most zones get `这片路网缺工坊…：附近划工业区`; 工业区 gets the「工坊在这里会长得更快」form.
 - `close` hides the card with Escape or `#card-close`.
+- `needs-bar` on a residential building card shows five `.need-cell` (住 / 食与物 / 工作 / 安心 / 乐).
 
 ## How to get to it (user POV)
 
@@ -33,6 +34,7 @@ Preconditions:
 - **Home address.** `look --x 123 --y 119 --zoom 2.5`, `click-tile` a 花园住宅 that fronts a road: the title matches `…町…丁目 … 号` (or `…通/坂/小路 … 号`) and the subtitle is `花园住宅 · 2 层`.
 - **Street name and rename.** `look --x 130 --y 132 --zoom 1.6`: road labels such as `月见町` are visible on the asphalt. `click-tile` a road tile (not a building); the card title is the street name and `#street-name` is an input. Set it to `夕烧小路`, then `press --key Tab` or blur it, and reopen the card: the title is `夕烧小路`. Leave it empty to restore the auto name.
 - **Card sentence.** On the demo (`browser open`, pause with `click --selector '[data-speed="1"]'`), `tool --name select`, `look --x 135 --y 119 --zoom 1.6`, `click-tile --x 135 --y 119` (a 花园住宅 with 公园 0%). `eval --expr '() => document.querySelector("#card-body .voice")?.textContent'` returns a sentence about having nowhere to walk, and the card's reason list starts with `附近缺少公园`. Click a 小工坊 (`153,119`) or 农场 (`158,130`) for a workshop or farm sentence; `121,121` (水电站) has no `.voice`. For a problem every card shares, `tool --name erase`, `click-tile --x 121 --y 121` (the only 水电站), `settled`: homes and shops then open with a 水电 sentence and list `没有水电` first.
+- **Needs bar.** On the demo, `tool --name select`, click a 花园住宅 (e.g. `135,119`): `#building-card .needs-bar .need-cell` counts 5, labelled 住 / 食与物 / 工作 / 安心 / 乐.
 - **Close.** `press --key Escape` or `click --selector '#card-close'`; `#building-card` is `hidden`.
 - **Proof.** `screenshot --path lot-card/food-gap.png` and `snapshot --path lot-card/food-gap.json` with the card open, plus the card text from `eval`.
 

@@ -36,6 +36,8 @@ Preconditions:
 
 ## Gotchas
 
+- If any saved line is a tram, the `#rail-bus` tip reads `坐公交或电车上班` and may append `（电车 N 条）`, not the bus-only sentence.
+- During fiscal austerity, construction hover and toast become `... · 紧缩中暂停新建` / `紧缩状态下暂停新建...` and hide the usual refuse strings. See [ledger, loans, and austerity](./ledger.md).
 - The demo keeps growing while it runs, so a building can take a roadside lot; clear it first (above).
 - Clicking a stop that is already in the draft removes it from the draft.
 - The first drag right after `look` plus a tool switch sometimes lands as a click on one tile; check `tile().level` / `sim.lanes.length` after every drag and repeat it if needed.

@@ -32,6 +32,7 @@ Preconditions:
 
 ## Gotchas
 
+- During fiscal austerity, construction hover and toast become `... · 紧缩中暂停新建` / `紧缩状态下暂停新建...` and hide the usual refuse strings. See [ledger, loans, and austerity](./ledger.md).
 - The transit panel is tall with five tiles: a drag that starts under it selects page text instead of drawing. Keep drags in the upper half of the canvas.
 - The demo keeps growing while it runs, so a building can take a roadside lot; clear it first.
 - A tram stop needs track on the road tile right beside it (four-neighbour), not just any road.

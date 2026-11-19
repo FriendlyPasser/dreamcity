@@ -1,31 +1,33 @@
 {
   "title": "梦城 Dreamcity · 慢慢建一座城",
-  "date": "建城第 1 年 · 1 月 18 日",
-  "clock": "☀ 16:08 · 冬 · 多云",
-  "pop": "72",
-  "money": "¥13,320",
-  "toolName": "公共",
-  "toast": "信息图层：派出所覆盖",
-  "guide": "建一座水电站",
+  "date": "建城第 1 年 · 10 月 23 日",
+  "clock": "☀ 11:17 · 秋 · 多云",
+  "pop": "751",
+  "money": "¥19,745",
+  "toolName": "浏览",
+  "toast": "信息图层：年龄结构",
+  "guide": "",
   "welcomeOpen": false,
   "welcomeVisible": false,
   "toolsPressed": [
-    "service"
+    "select"
   ],
-  "speedPressed": [],
+  "speedPressed": [
+    "1"
+  ],
   "layersPressed": [
-    "layer:police"
+    "layer:age"
   ],
   "drawers": {
     "settings": false,
     "finance": false
   },
   "dreamcity": {
-    "buildings": 13,
-    "pop": 72,
-    "day": 137,
-    "money": 13320,
-    "cityName": "未命名街区",
-    "tool": "service"
+    "buildings": 129,
+    "pop": 753,
+    "day": 52,
+    "money": 19745,
+    "cityName": "银杏街区",
+    "tool": "select"
   }
 }
