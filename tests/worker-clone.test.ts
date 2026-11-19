@@ -155,9 +155,9 @@ test('wealth snapshots (Analysis.wealth, HomeBook fields, Building.wealth) and c
   seq: 2,
   edit: { t: 'clear', a: { x: home.x, y: home.y }, b: { x: home.x + home.w - 1, y: home.y + home.d - 1 } },
  });
- const ack = [...posted].reverse().find(m => m.type === 'ack') as Extract<FromHost, { type: 'ack' }>;
- assert.ok(ack.result.ok && ack.undo?.before.savings?.length);
- h.handle({ type: 'edit', seq: 3, edit: { t: 'undo', rec: structuredClone(ack.undo!) } });
+ const ack = [...posted].reverse().find((m): m is Extract<FromHost, { type: 'ack' }> => m.type === 'ack');
+ assert.ok(ack && ack.result.ok && ack.undo?.before.savings?.length);
+ h.handle({ type: 'edit', seq: 3, edit: { t: 'undo', rec: structuredClone(ack.undo) } });
  assert.equal(h.city.buildings.get(home.id)?.wealth, 'rich');
  assert.ok(h.city.savingsOf(home.id) > 0);
  h.handle({ type: 'dump', id: 15 });

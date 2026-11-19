@@ -624,15 +624,16 @@ function paintBridge(x:number,y:number,level:number,r:()=>number,detail:boolean)
  if(!isRoad(x-1,y))rail(iso(x+.06,y),iso(x+.06,y+1));
  if(!isRoad(x+1,y))rail(iso(x+.94,y),iso(x+.94,y+1));
 }
+const isServiceLayer=(l:Layer):l is Exclude<ServiceKind,'utility'>=>SERVICE_KINDS.some(k=>k!=='utility'&&k===l);
 // Info layer tint for one chunk, from the latest analysis the worker sent.
 function paintInfo(c:Chunk){
  const g=c.info,S=city.size;g.clear();
+ if(layer==='none')return;
  const a=analysis;
- const isCov=!!(SERVICE_KINDS as string[]).includes(layer);
- const prev=isCov&&coveragePreview&&coveragePreview.kind===layer?coveragePreview:null;
+ const prev=isServiceLayer(layer)&&coveragePreview&&coveragePreview.kind===layer?coveragePreview:null;
  // 公共交通 (#57, #108): stops' walking catchment, with each running line's route in its own colour on top.
  if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,c:routeColors(a.transit.plan,S*S)};
- const m=layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isCov?(prev?.cov??a?.coverage[layer as ServiceKind]??null):a?a[layer as 'happiness'|'pollution'|'noise'|'supply'|'supplyDaily'|'supplyAppl'|'age'|'wealth']:null;
+ const m=layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isServiceLayer(layer)?(prev?.cov??a?.coverage[layer]??null):a?a[layer]:null;
  if(!m&&(layer!=='traffic'||!a))return;
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
   const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3)continue;

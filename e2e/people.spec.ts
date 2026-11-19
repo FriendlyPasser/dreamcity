@@ -56,7 +56,6 @@ test('人口面板与建筑卡需求拆解：从信息条与左下角人口打�
  await expect(page.locator('#layer-legend-low')).toHaveText('老人多');
  await expect(page.locator('#layer-legend-high')).toHaveText('儿童多');
 
- // 5. Wealth layer in rail shows legend with 拮据 / 宽裕 / 人均积蓄.
  await page.locator('[data-info="layer:wealth"]').click();
  await expect(page.locator('#layer-legend')).toBeVisible();
  await expect(page.locator('#layer-legend-name')).toHaveText('富裕程度');
@@ -64,10 +63,11 @@ test('人口面板与建筑卡需求拆解：从信息条与左下角人口打�
  await expect(page.locator('#layer-legend-high')).toHaveText('宽裕');
  await expect(page.locator('#layer-legend-note')).toHaveText('人均积蓄');
 
- // 6. Clicking a residential home opens #building-card with 富裕程度 and .wealth-pill.
  const card = page.locator('#building-card');
  if (await card.isVisible()) await page.click('#card-close');
- const home = await game.dc(d => d.list().find((b: any) => b.kind === 'home' || b.kind === 'cottage'));
+ const home = await game.dc(d =>
+  d.list().find((b: { kind: string; x: number; y: number; w: number; d: number; wealth?: string }) => b.kind === 'home' || b.kind === 'cottage'),
+ );
  expect(home, 'demo district has a residential home').toBeTruthy();
  expect(['poor', 'mid', 'rich']).toContain(home.wealth);
  const tileInfo = await game.tile(home.x, home.y);

@@ -10,9 +10,11 @@ import {
  WATER,
  cloneBuilding,
  createDemo,
+ type Building,
+ type CityData,
 } from '../src/core';
 import { SimHost, type FromHost, type Snapshot } from '../src/simhost';
-import { FREE_MONEY, analyze, newState, openDemo, step } from '../src/sim';
+import { FREE_MONEY, analyze, newState, openDemo, step, type SimState } from '../src/sim';
 import { ECON } from '../src/wages';
 import { LINE_COLORS, MODES, busShare } from '../src/transit';
 import {
@@ -23,6 +25,7 @@ import {
  migrate,
  readSave,
  toStored,
+ type StoredSave,
 } from '../src/savefile';
 import { artKey, drawBuilding } from '../src/art';
 import { formatBuildingCard, inspectBuilding } from '../src/inspect';
@@ -71,7 +74,6 @@ test('City.savings serializes bit-exactly across recentering, omits when empty, 
  setWealthTier(h3, 'rich');
  assert.equal(Object.hasOwn(h2, 'wealth'), false, 'mid wealth omits own wealth property');
 
- // Insert out of id order and include boundary rounding / clamping cases.
  legacy.setSavings(h3.id, 28.456);
  legacy.setSavings(h1.id, 3.001);
  legacy.setSavings(h2.id, 0.0004);
@@ -101,7 +103,6 @@ test('City.savings serializes bit-exactly across recentering, omits when empty, 
  assert.equal(Object.hasOwn(recentered.buildings.get(h2.id)!, 'wealth'), false, 'mid tier stays omitted after City.from');
  assert.equal(recentered.buildings.get(h3.id)!.wealth, 'rich', 'rich tier survives City.from');
 
- // Unpacking skips unknown IDs, truncates over-cap raw values, and ignores malformed byte lengths.
  const orphanBuf = new Uint8Array(16);
  const ov = new DataView(orphanBuf.buffer);
  ov.setUint32(0, 999999, true);
@@ -114,7 +115,6 @@ test('City.savings serializes bit-exactly across recentering, omits when empty, 
  const badLenCity = City.from({ ...packed, savings: new Uint8Array(7) }, MAP_SIZE);
  assert.equal(badLenCity.savings.size, 0, 'malformed non-8-byte savings buffer is ignored');
 
- // remove / restore / setBuildings lifecycle.
  const snapH3 = cloneBuilding(h3);
  assert.ok(legacy.remove(h3.id), 'remove deletes existing building');
  assert.equal(legacy.savings.has(h3.id), false, 'remove clears building savings');
@@ -149,7 +149,6 @@ test('SimHost delta detects Building.wealth changes across snapshots', () => {
  assert.equal(second.buildings.full, false, 'subsequent snapshot is incremental');
  assert.equal(second.buildings.set.find(b => b.id === h.id)?.wealth, 'rich', 'incremental delta includes building whose wealth changed');
 
- // Unchanged wealth emits no building in incremental delta; resetting to mid emits building without wealth.
  host.handle({ type: 'edit', seq: 3, edit: { t: 'taxes', taxes: { r: 11, c: 9, i: 9 } } });
  assert.equal(host.tick(0), true, 'dirty host publishes third snapshot');
  const snaps3 = posted.filter((m): m is Snapshot => m.type === 'state');
@@ -197,7 +196,6 @@ test('nextWealthTier hysteresis prevents adjacent-day oscillation across poor/mi
  assert.equal(nextWealthTier('rich', 18.0, 0.0, 0), 'mid', 'rich demotes to mid at 18.0');
  assert.equal(nextWealthTier('rich', 7.0, 0.05, 0), 'poor', 'rich demotes directly to poor on severe crash');
 
- // Daily oscillation of +-0.8 around mid-band boundaries does not flip tiers back and forth.
  let tLow = nextWealthTier('poor', 8.5, 0.1, 0);
  for (let d = 0; d < 20; d++) {
   const sav = d % 2 === 0 ? 7.7 : 9.3;
@@ -222,7 +220,6 @@ test('exponential savings equilibrium separates poor, mid, and rich homes monoto
  setWealthTier(emptyHome, 'rich');
  c.setSavings(emptyHome.id, 15);
 
- // Daily net values: 0.04 -> eq 4.0 (poor), 0.14 -> eq 14.0 (mid), 0.28 -> eq 28.0 (rich).
  const book = (b: typeof poorHome, netPerPerson: number) => {
   const pop = b.w * b.d * b.floors * 4;
   return { income: pop * (1 + netPerPerson), tax: pop * 0.2, spend: pop * 0.8, find: [1], bought: [1] };
@@ -264,7 +261,6 @@ test('exponential savings equilibrium separates poor, mid, and rich homes monoto
  assert.deepEqual([...tailTiers[midHome.id]], ['mid'], 'mid home settles without limit cycles');
  assert.deepEqual([...tailTiers[richHome.id]], ['rich'], 'rich home settles without limit cycles');
 
- // seedSteadyWealth matches the analytical steady state immediately.
  const seeded = new City(64);
  const sPoor = putHome(seeded, 4, 4);
  const sMid = putHome(seeded, 8, 4);
@@ -336,7 +332,6 @@ test('computeWealthLayer, wealthSummary, and explainWealth produce band-aligned 
  assert.ok(Math.abs(overridden.avgSavings - (5 + 14.5 + 36) / 3) < 1e-6, 'wealthSummary prefers homes override savings');
  assert.deepEqual(wealthSummary(new City(32)), { poor: 0, mid: 0, rich: 0, pop: 0, avgSavings: 0 });
 
- // explainWealth reason coverage across high wage, long commute, high price, savings draw, and unaffordable goods.
  const simLowTax = { taxes: { r: 9 } };
  const simHighTax = { taxes: { r: 14 } };
 
@@ -711,13 +706,23 @@ test('SAVE_VERSION 31 migrates v30 cleanly, round-trips savings/wealth, validate
  setWealthTier(bPoor, 'poor');
  c.setSavings(bPoor.id, 2.5);
 
- // v30 -> v31 migration starts at savings = 0, omits 'wealth' -> 'mid', and steps deterministically with no grace period.
- const v30 = structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 1 })) as Record<string, any>;
+ type MutSave = {
+  format: string;
+  version: number;
+  savedAt: number;
+  city: Omit<CityData, 'savings' | 'buildings'> & {
+   savings?: unknown;
+   buildings: (Omit<Building, 'wealth'> & { wealth?: unknown })[];
+  };
+  sim: SimState;
+ };
+ const cloneMut = (storedSave: StoredSave): MutSave => structuredClone(storedSave);
+
+ const v30 = cloneMut(toStored({ city: c.serialize(), sim: s, savedAt: 1 }));
  v30.version = 30;
  delete v30.city.savings;
  for (const b of v30.city.buildings) delete b.wealth;
- const migrated = migrate(structuredClone(v30), SAVE_VERSION) as { version: number };
- assert.equal(migrated.version, SAVE_VERSION);
+ assert.equal(migrate(structuredClone(v30), SAVE_VERSION).version, SAVE_VERSION);
 
  const loadedOld = readSave(structuredClone(v30));
  assert.equal(loadedOld.city.savings, undefined, 'v30 migration leaves city.savings empty');
@@ -741,7 +746,6 @@ test('SAVE_VERSION 31 migrates v30 cleanly, round-trips savings/wealth, validate
  assert.equal(sOldA.money, sOldB.money);
  assert.equal(sOldA.rng, sOldB.rng);
 
- // v31 save/load + encodeSaveFile/decodeSaveFile roundtrip preserves exact city.savings and b.wealth.
  const stored = toStored({ city: c.serialize(), sim: s, savedAt: 123456 });
  const encoded = encodeSaveFile({ city: c.serialize(), sim: s, savedAt: 123456 });
  const decoded = decodeSaveFile(encoded);
@@ -750,59 +754,57 @@ test('SAVE_VERSION 31 migrates v30 cleanly, round-trips savings/wealth, validate
  assert.equal(cBack.buildings.get(bRich.id)?.wealth, 'rich');
  assert.equal(cBack.buildings.get(bPoor.id)?.wealth, 'poor');
 
- // Explicit 'mid' in raw save JSON is normalized (omitted) by checkCity.
- const explicitMid = structuredClone(stored) as Record<string, any>;
+ const explicitMid = cloneMut(stored);
  explicitMid.city.buildings[0].wealth = 'mid';
  const normMid = readSave(explicitMid);
  assert.equal(Object.hasOwn(normMid.city.buildings[0], 'wealth'), false, 'explicit mid wealth is omitted after checkCity');
 
- // Corrupt o.wealth and invalid raw.savings throw SaveContentError.
- const badWealth = structuredClone(stored) as Record<string, any>;
+ const badWealth = cloneMut(stored);
  badWealth.city.buildings[0].wealth = 'billionaire';
  assert.throws(
   () => readSave(badWealth),
   (e: unknown) => e instanceof SaveContentError && e.kind === 'corrupt' && /富裕档位无效/.test(e.detail),
  );
 
- const badLen = structuredClone(stored) as Record<string, any>;
+ const badLen = cloneMut(stored);
  badLen.city.savings = new Uint8Array(7);
  assert.throws(
   () => readSave(badLen),
   (e: unknown) => e instanceof SaveContentError && e.kind === 'corrupt' && /居民积蓄数据长度无效/.test(e.detail),
  );
 
- const badId = structuredClone(stored) as Record<string, any>;
- badId.city.savings = new Uint8Array(8);
- new DataView(badId.city.savings.buffer).setUint32(0, 0, true);
- new DataView(badId.city.savings.buffer).setUint32(4, 1000, true);
+ const badId = cloneMut(stored);
+ const badIdBuf = new Uint8Array(8);
+ new DataView(badIdBuf.buffer).setUint32(0, 0, true);
+ new DataView(badIdBuf.buffer).setUint32(4, 1000, true);
+ badId.city.savings = badIdBuf;
  assert.throws(
   () => readSave(badId),
   (e: unknown) => e instanceof SaveContentError && e.kind === 'corrupt' && /居民积蓄数据无效/.test(e.detail),
  );
 
- const overCap = structuredClone(stored) as Record<string, any>;
- overCap.city.savings = new Uint8Array(8);
- new DataView(overCap.city.savings.buffer).setUint32(0, bRich.id, true);
- new DataView(overCap.city.savings.buffer).setUint32(4, SAVINGS_RAW_MAX + 1, true);
+ const overCap = cloneMut(stored);
+ const overCapBuf = new Uint8Array(8);
+ new DataView(overCapBuf.buffer).setUint32(0, bRich.id, true);
+ new DataView(overCapBuf.buffer).setUint32(4, SAVINGS_RAW_MAX + 1, true);
+ overCap.city.savings = overCapBuf;
  assert.throws(
   () => readSave(overCap),
   (e: unknown) => e instanceof SaveContentError && e.kind === 'corrupt' && /居民积蓄数据无效/.test(e.detail),
  );
 
- const badByteArray = structuredClone(stored) as Record<string, any>;
+ const badByteArray = cloneMut(stored);
  badByteArray.city.savings = [1, 0, 0, 0, 256, 0, 0, 0];
  assert.throws(
   () => readSave(badByteArray),
   (e: unknown) => e instanceof SaveContentError && e.kind === 'corrupt' && /居民积蓄数据无效/.test(e.detail),
  );
 
- // Plain number[] of valid 8-byte savings records is accepted.
- const validArray = structuredClone(stored) as Record<string, any>;
+ const validArray = cloneMut(stored);
  validArray.city.savings = [bRich.id & 0xff, (bRich.id >> 8) & 0xff, 0, 0, 0xe8, 0x03, 0, 0];
  const loadedArr = readSave(validArray);
  assert.equal(City.from(loadedArr.city, MAP_SIZE).savingsOf(bRich.id), 1);
 
- // Demolition (clear) + undo restores BOTH b.wealth and city.savingsOf(b.id) through SimHost ack.
  const posted: FromHost[] = [];
  let t = 0;
  const host = new SimHost((snap: Snapshot) => posted.push(snap), () => (t += 1), m => posted.push(m));
@@ -899,7 +901,6 @@ test('drawBuilding renders three distinct wealth tiers cleanly across residentia
    counts[0] > counts[1] && counts[2] > counts[1],
    `${base.kind} ${base.w}x${base.d}f${base.floors} poor (${counts[0]}) and rich (${counts[2]}) add detail over mid (${counts[1]})`,
   );
-  // Night glow relies only on the building's deterministic seed, never on wealth tier.
   const glowCounts = arts.map(({ art }) => art.glow.context.instructions.length);
   assert.equal(glowCounts[0], glowCounts[1], `${base.kind}: poor glow matches mid`);
   assert.equal(glowCounts[2], glowCounts[1], `${base.kind}: rich glow matches mid`);
@@ -937,7 +938,6 @@ test('wealth layer catalog and building card show tier pill, per-capita savings,
 
  const c = createDemo();
  const s = newState(1);
- const a = analyze(c, s, false);
  const homes = [...c.buildings.values()].filter(b => b.kind === 'home' || b.kind === 'tower');
  assert.ok(homes.length >= 2);
  const richHome = homes[0];
@@ -946,10 +946,9 @@ test('wealth layer catalog and building card show tier pill, per-capita savings,
  c.setSavings(richHome.id, 28.4);
  setWealthTier(poorHome, 'poor');
  c.setSavings(poorHome.id, 3.2);
- // Keep analyzer economy map aligned with updated savings/tier.
- const a2 = analyze(c, s, false);
+ const a = analyze(c, s, false);
 
- const rRich = inspectBuilding(c, s, a2, richHome);
+ const rRich = inspectBuilding(c, s, a, richHome);
  assert.ok(rRich.wealth);
  assert.equal(rRich.wealth.tier, 'rich');
  assert.equal(rRich.wealth.label, '宽裕');
@@ -963,14 +962,14 @@ test('wealth layer catalog and building card show tier pill, per-capita savings,
   assert.ok(htmlRich.indexOf('<span>收入</span>') < htmlRich.indexOf('<span>富裕程度</span>'));
  }
 
- const rPoor = inspectBuilding(c, s, a2, poorHome);
+ const rPoor = inspectBuilding(c, s, a, poorHome);
  assert.ok(rPoor.wealth);
  const htmlPoor = formatBuildingCard(rPoor);
  assert.match(htmlPoor, new RegExp(`<span class="wealth-pill poor">拮据</span>人均 ¥${rPoor.wealth.savings.toFixed(1)} · ${rPoor.wealth.reason}`));
 
  const mixed = [...c.buildings.values()].find(b => b.kind === 'mixed');
  if (mixed) {
-  const rMixed = inspectBuilding(c, s, a2, mixed);
+  const rMixed = inspectBuilding(c, s, a, mixed);
   assert.ok(rMixed.wealth);
   assert.match(formatBuildingCard(rMixed), /富裕程度/);
  }

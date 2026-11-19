@@ -243,7 +243,7 @@ const MAX_SIZE = 1024, MIN_SIZE = 8, MAX_FLOORS = 40, MAX_SIDE = 4, ZONES = 9;
 const int = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
 const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
 const isByte = (v: unknown): v is number => int(v, 0, 255);
-const isWealthTier = (v: unknown): v is WealthTier => typeof v === 'string' && (WEALTH_TIERS as readonly string[]).includes(v);
+const isWealthTier = (v: unknown): v is WealthTier => WEALTH_TIERS.some(t => t === v);
 function checkSavings(v: unknown): Uint8Array {
  let out: Uint8Array;
  if (v instanceof Uint8Array) out = v.slice();

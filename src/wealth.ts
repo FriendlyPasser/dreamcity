@@ -91,10 +91,8 @@ export type WealthCardInfo = {
  reason: string;
 };
 
-/** Read a building's wealth tier, defaulting omitted field to `'mid'`. */
 export const wealthTierOf = (b: Pick<Building, 'wealth'>): WealthTier => b.wealth ?? 'mid';
 
-/** Set a building's wealth tier while keeping `'mid'` omitted from the object. */
 export function setWealthTier(b: Building, tier: WealthTier): void {
  if (tier === 'mid') delete b.wealth;
  else b.wealth = tier;
@@ -117,11 +115,9 @@ export function nextWealthTier(cur: WealthTier, savings: number, net: number, no
  }
 }
 
-/** Effective residential tax rate on household income for a given wealth tier. */
 export const resTaxRate = (taxes: { r: number }, tier: WealthTier, baseRate: number): number =>
  taxes.r * WEALTH_EFFECTS[tier].taxMult * baseRate;
 
-/** Appliance demand multiplier by zone and wealth tier (0 outside Zone 5). */
 export const applianceWealthScale = (zone: number, tier: WealthTier): number =>
  zone === 5 ? WEALTH_EFFECTS[tier].applMult : 0;
 
