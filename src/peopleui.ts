@@ -4,6 +4,7 @@ import type { Spot } from './blockers';
 import type { Analysis, SimState } from './sim';
 import { NEED_KINDS, NEED_LABEL, peopleReport, type NeedKind, type NeedRow } from './people';
 import { ageSummary } from './age';
+import { wealthSummary } from './wealth';
 import { addresses, streetAt, streetsOf } from './names';
 
 export type PopSelection = { id?: number | null; street?: { at: number; axis: 'x' | 'y' } | null };
@@ -200,7 +201,18 @@ export function paintPeople(city: City, sim: SimState, analysis: Analysis | null
  } else {
   reasons.textContent = rep.movedOut > 0 ? '主要搬出原因：零星调整' : '本月暂无居民搬出';
  }
- flow.append(counts, reasons);
+ const ws = wealthSummary(city, analysis?.econ?.homes);
+ const wealthLine = document.createElement('div');
+ wealthLine.className = 'pop-wealth-line';
+ if (ws.pop > 0) {
+  const pPoor = Math.round((ws.poor / ws.pop) * 100);
+  const pRich = Math.round((ws.rich / ws.pop) * 100);
+  const pMid = Math.max(0, 100 - pPoor - pRich);
+  wealthLine.textContent = `富裕程度：拮据 ${pPoor}% · 小康 ${pMid}% · 宽裕 ${pRich}%（均蓄 ¥${ws.avgSavings.toFixed(1)}）`;
+ } else {
+  wealthLine.textContent = '富裕程度：暂无住宅人口';
+ }
+ flow.append(counts, reasons, wealthLine);
 
  const ageEl = document.querySelector<HTMLElement>('#pop-age')!;
  ageEl.textContent = '';

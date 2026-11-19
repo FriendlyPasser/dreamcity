@@ -185,6 +185,7 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .layer-btn[data-info="layer:police"].active .info-icon{--sw:var(--wall-c);--sw-side:var(--wall-c-side)}
 .layer-btn[data-info="layer:fire"].active .info-icon{--sw:var(--wall-rose);--sw-side:var(--wall-rose-side)}
 .layer-btn[data-info="layer:school"].active .info-icon{--sw:var(--wall-i);--sw-side:var(--wall-i-side)}
+.layer-btn[data-info="layer:wealth"].active .info-icon{--sw:var(--wall-i);--sw-side:var(--wall-i-side)}
 .layer-btn[data-info="layer:clinic"].active .info-icon,.layer-btn[data-info="layer:park"].active .info-icon{--sw:var(--wall-r);--sw-side:var(--wall-r-side)}
 .info-icon{font-size:var(--fs-title);line-height:1.2}
 .info-btn b{font-size:var(--fs-min);font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -192,6 +193,11 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .rail-sep{border:0;border-top:1.5px dashed var(--outline-soft);margin:6px 6px}
 .layer-btn{padding:5px 4px}
 .layer-btn .info-icon svg{width:16px;height:16px}
+.rail-layers{display:grid;grid-template-columns:repeat(2,25px);gap:2px}
+.rail-layers .layer-btn{min-width:0;padding:3px 0}
+.rail-layers .layer-btn .info-icon{width:22px;height:20px}
+.rail-layers .layer-btn .info-icon svg{width:14px;height:14px}
+.rail-layers .layer-btn:nth-child(odd) .info-tip{left:calc(200% + 12px)}
 .info-btn:hover .info-tip,.info-btn:focus-visible .info-tip{opacity:1}
 /* 矮窗口里侧栏会伸到底栏后面；悬停或聚焦时整条侧栏提到底栏之上，提示才不会被盖住 */
 .info-rail:hover,.info-rail:focus-within{z-index:21}
@@ -234,6 +240,11 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 #building-card .city-name-row{margin:var(--sp-3) 0 var(--sp-2);gap:8px}
 #building-card #street-name{flex:1;min-width:0}
 #building-card .note{margin:0;color:var(--muted);line-height:1.55}
+#building-card .stat>span{white-space:nowrap;flex-shrink:0}
+.wealth-pill{display:inline-block;padding:0 6px;border-radius:999px;font-size:11px;line-height:1.45;margin-right:4px;border:1px solid var(--outline-soft);white-space:nowrap;vertical-align:1px}
+.wealth-pill.poor{background:#fce9e7;color:#9c3c37}
+.wealth-pill.mid{background:var(--wall-cream);color:var(--ink)}
+.wealth-pill.rich{background:#e4f4eb;color:#286b4a}
 
 #guide{position:fixed;left:calc(var(--edge) + 76px);top:var(--top);width:260px;padding:calc(var(--sp-4) + 10px) 18px var(--sp-4);border-radius:var(--r-lg);font-size:var(--fs-min);color:var(--muted);line-height:1.7;z-index:17}
 #guide[hidden]{display:none}
@@ -363,6 +374,10 @@ dialog p{color:var(--muted)}
   .layer-btn{padding:0 4px}
   .layer-btn .info-icon{width:24px;height:17px}
   .layer-btn .info-icon svg{width:14px;height:14px}
+  .rail-layers{grid-template-columns:repeat(2,25px);gap:1px 2px}
+  .rail-layers .layer-btn{min-width:0;padding:1px 0}
+  .rail-layers .layer-btn .info-icon{width:22px;height:17px}
+  .rail-layers .layer-btn .info-icon svg{width:13px;height:13px}
   .rail-sep{margin:2px 6px}
 }
 @media(max-width:760px){
@@ -395,6 +410,10 @@ dialog p{color:var(--muted)}
   .info-rail .info-icon svg{width:15px;height:15px}
   .layer-btn{padding:2px 2px}
   .layer-btn .info-icon{width:24px;height:17px}
+  .rail-layers{grid-template-columns:repeat(2,21px);gap:2px}
+  .rail-layers .layer-btn{min-width:0;padding:1px 0}
+  .rail-layers .layer-btn .info-icon{width:19px;height:17px}
+  .rail-layers .layer-btn .info-icon svg{width:13px;height:13px}
   .rail-sep{margin:2px 6px}
   .tool-group{gap:2px}
   .tool:last-child{margin-left:2px}
@@ -602,6 +621,7 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 .pop-flow,.pop-age{border:1.5px solid var(--outline-soft);border-radius:var(--r-md);background:var(--raised);padding:7px 10px;font-size:var(--fs-min);display:grid;gap:3px;align-content:start}
 .pop-flow-counts{font-weight:600;color:var(--ink)}
 .pop-flow-reasons,.pop-age-yr{color:var(--muted)}
+.pop-wealth-line{font-size:var(--fs-min);color:var(--muted)}
 .pop-age-row{display:grid;gap:3px}
 .pop-age-head{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
 .pop-age-head span{font-weight:600;color:var(--ink);white-space:nowrap}

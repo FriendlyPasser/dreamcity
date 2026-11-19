@@ -25,8 +25,10 @@ import {
  toStored,
 } from '../src/savefile';
 import { artKey, drawBuilding } from '../src/art';
+import { formatBuildingCard, inspectBuilding } from '../src/inspect';
 import { measureTextureKeys } from '../src/perf';
 import { SHOPS } from '../src/shops';
+import { BAD_HIGH, LAYER_ICON, LAYERS, RAIL_LAYERS } from '../src/tools';
 import {
  SAVINGS_DECAY,
  WEALTH_BANDS,
@@ -924,5 +926,62 @@ test('drawBuilding renders three distinct wealth tiers cleanly across residentia
    art.glow.destroy();
    for (const f of art.flags) f.destroy();
   }
+ }
+});
+
+test('wealth layer catalog and building card show tier pill, per-capita savings, and driver reason only on residential buildings', () => {
+ assert.ok(LAYERS.some(([k, label]) => k === 'wealth' && label === '富裕程度'));
+ assert.ok(RAIL_LAYERS.some(([k, label]) => k === 'wealth' && label === '富裕程度'));
+ assert.match(LAYER_ICON.wealth, /^<svg /);
+ assert.equal(BAD_HIGH.has('wealth'), false);
+
+ const c = createDemo();
+ const s = newState(1);
+ const a = analyze(c, s, false);
+ const homes = [...c.buildings.values()].filter(b => b.kind === 'home' || b.kind === 'tower');
+ assert.ok(homes.length >= 2);
+ const richHome = homes[0];
+ const poorHome = homes[1];
+ setWealthTier(richHome, 'rich');
+ c.setSavings(richHome.id, 28.4);
+ setWealthTier(poorHome, 'poor');
+ c.setSavings(poorHome.id, 3.2);
+ // Keep analyzer economy map aligned with updated savings/tier.
+ const a2 = analyze(c, s, false);
+
+ const rRich = inspectBuilding(c, s, a2, richHome);
+ assert.ok(rRich.wealth);
+ assert.equal(rRich.wealth.tier, 'rich');
+ assert.equal(rRich.wealth.label, '宽裕');
+ const htmlRich = formatBuildingCard(rRich);
+ assert.match(htmlRich, /<span>富裕程度<\/span>/);
+ assert.match(htmlRich, new RegExp(`<span class="wealth-pill rich">宽裕</span>人均 ¥${rRich.wealth.savings.toFixed(1)} · ${rRich.wealth.reason}`));
+ assert.ok(htmlRich.indexOf('class="needs-bar"') < htmlRich.indexOf('<p class="voice">'));
+ assert.ok(htmlRich.indexOf('<p class="voice">') < htmlRich.indexOf('<div class="stat">'));
+ assert.ok(htmlRich.indexOf('富裕程度') < htmlRich.indexOf('<span>满意度</span>'));
+ if (htmlRich.includes('<span>收入</span>')) {
+  assert.ok(htmlRich.indexOf('<span>收入</span>') < htmlRich.indexOf('<span>富裕程度</span>'));
+ }
+
+ const rPoor = inspectBuilding(c, s, a2, poorHome);
+ assert.ok(rPoor.wealth);
+ const htmlPoor = formatBuildingCard(rPoor);
+ assert.match(htmlPoor, new RegExp(`<span class="wealth-pill poor">拮据</span>人均 ¥${rPoor.wealth.savings.toFixed(1)} · ${rPoor.wealth.reason}`));
+
+ const mixed = [...c.buildings.values()].find(b => b.kind === 'mixed');
+ if (mixed) {
+  const rMixed = inspectBuilding(c, s, a2, mixed);
+  assert.ok(rMixed.wealth);
+  assert.match(formatBuildingCard(rMixed), /富裕程度/);
+ }
+
+ const shop = [...c.buildings.values()].find(b => b.kind === 'shop')!;
+ const factory = [...c.buildings.values()].find(b => b.kind === 'factory' || b.kind === 'lab' || b.kind === 'farm')!;
+ for (const nonRes of [shop, factory]) {
+  const r = inspectBuilding(c, s, a, nonRes);
+  assert.equal(r.wealth, undefined, `${nonRes.kind} omits wealth report`);
+  const html = formatBuildingCard(r);
+  assert.equal(html.includes('富裕程度'), false, `${nonRes.kind} card omits 富裕程度`);
+  assert.equal(html.includes('wealth-pill'), false, `${nonRes.kind} card omits .wealth-pill`);
  }
 });

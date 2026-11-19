@@ -1,6 +1,6 @@
 import { Application, Container, Graphics, Rectangle, Sprite, Text, type Texture } from 'pixi.js';
 import { createNew, canExpand, expandPrice, expandLeft, blockInfo, openCount } from './terrain';
-import { BLOCK, PRESET_LABEL, type Preset, City, createDemo, iso, uniso, zoomAt, seeded, roadShape, drawOrder, depthKey, SERVICE_KINDS, CHUNK, MAP_SIZE, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
+import { BLOCK, PRESET_LABEL, type Preset, City, createDemo, iso, uniso, zoomAt, seeded, roadShape, drawOrder, depthKey, SERVICE_KINDS, CHUNK, MAP_SIZE, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ArtCache, artKey, heightOf, INK, mix } from './art';
 import { newState, openDemo, census, computeDemand, dateLabel, effectiveCoverage, roadDistance, serviceBudget, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
@@ -49,6 +49,7 @@ import { normalizeCityName, DEFAULT_CITY_NAME } from './goals';
 import { softById } from './events';
 import './style.css';
 import { TOOLS, TOOL_INFO, SPEED_GLYPH, SPEED_LABEL, DENSITIES, INDUSTRIES, GREENS, ZONE_COLOR, LAYERS, ICON, BAD_HIGH, zoneFor as zoneForTool, type Tool, type Layer } from './tools';
+import { wealthTierOf } from './wealth';
 import { mountShell } from './shell';
 import { createChallenge, startChallenge, challengeById, expandRule } from './challenges';
 import { wireWelcome, pickedMode, pickedChallenge, paintLocks, paintChallengeNote } from './challengeui';
@@ -631,7 +632,7 @@ function paintInfo(c:Chunk){
  const prev=isCov&&coveragePreview&&coveragePreview.kind===layer?coveragePreview:null;
  // 公共交通 (#57, #108): stops' walking catchment, with each running line's route in its own colour on top.
  if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,c:routeColors(a.transit.plan,S*S)};
- const m=layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isCov?(prev?.cov??a?.coverage[layer as ServiceKind]??null):a?a[layer as 'happiness'|'pollution'|'noise'|'supply'|'supplyDaily'|'supplyAppl'|'age']:null;
+ const m=layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isCov?(prev?.cov??a?.coverage[layer as ServiceKind]??null):a?a[layer as 'happiness'|'pollution'|'noise'|'supply'|'supplyDaily'|'supplyAppl'|'age'|'wealth']:null;
  if(!m&&(layer!=='traffic'||!a))return;
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
   const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3)continue;
@@ -798,11 +799,16 @@ function reportAck(o:Exclude<AckOutcome,{kind:'stale'}>){
  if(o.kind==='confirmed'){if(r.msg)status(r.msg);if(!p.ok)playSound(r);}
  else if(p.ok)fail(`没有成功：${r.msg??'那里在这之前已经变了。'}`);
 }
+const LAYER_LEGEND:Partial<Record<Layer,{low:string;high:string;note:string}>>={
+ age:{low:'老人多',high:'儿童多',note:'年龄结构'},
+ wealth:{low:'拮据',high:'宽裕',note:'人均积蓄'},
+};
 function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAll<HTMLElement>('.info-btn').forEach(b=>{const on=b.dataset.info===`layer:${next}`;b.classList.toggle('active',on);if(b.hasAttribute('aria-pressed'))b.setAttribute('aria-pressed',String(on));});
- const isAge=next==='age';
- $('#layer-legend-low').textContent=isAge?'老人多':'低';
- $('#layer-legend-high').textContent=isAge?'儿童多':'高';
- const note=$('#layer-legend-note');note.textContent=next==='none'?'':isAge?'年龄结构':BAD_HIGH.has(next)?'偏高更差':'偏高更好';$('#layer-legend-name').textContent=LAYERS.find(([k])=>k===next)?.[1]??'';$('#layer-legend').hidden=next==='none';
+ const leg=LAYER_LEGEND[next]??{low:'低',high:'高',note:next==='none'?'':BAD_HIGH.has(next)?'偏高更差':'偏高更好'};
+ $('#layer-legend-low').textContent=leg.low;
+ $('#layer-legend-high').textContent=leg.high;
+ $('#layer-legend-note').textContent=leg.note;
+ $('#layer-legend-name').textContent=LAYERS.find(([k])=>k===next)?.[1]??'';$('#layer-legend').hidden=next==='none';
  if(announce&&next!=='none'){const name=LAYERS.find(([k])=>k===next)?.[1]??next;status(`信息图层：${name}`);}
  // Invalidate chunk info paint cache.
  for(const c of chunks){c.infoOf=null;}render();
@@ -1349,10 +1355,10 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  look:(x:number,y:number,zoom:number)=>{const p=iso(x,y);camera={x:innerWidth/2-p.x*zoom,y:innerHeight/2-p.y*zoom,zoom};render();},
  // Browser regression tests (#11): where a tile's centre is on screen, what is on a tile, and which buildings exist — read-only, the tests still act through the real UI.
  screenOf:(x:number,y:number)=>{const p=iso(x+.5,y+.5);return {x:camera.x+p.x*camera.zoom,y:camera.y+p.y*camera.zoom};},
- tile:(x:number,y:number)=>({road:city.road(x,y),level:city.level(x,y),zone:city.zones[y*city.size+x],building:city.cells[y*city.size+x],kind:city.at(x,y)?.kind,variant:city.at(x,y)?.variant,water:city.water(x,y),open:city.isOpen(x,y)}),
+ tile:(x:number,y:number)=>{const b=city.at(x,y);return {road:city.road(x,y),level:city.level(x,y),zone:city.zones[y*city.size+x],building:city.cells[y*city.size+x],kind:b?.kind,variant:b?.variant,water:city.water(x,y),open:city.isOpen(x,y),...(b&&housesPeople(ZONE_OF[b.kind])?{wealth:wealthTierOf(b),savings:analysis?.econ?.homes.get(b.id)?.savings??city.savingsOf(b.id)}:{})};},
  land:()=>({preset:city.land?.preset??null,water:city.terrain.reduce((a,v)=>a+v,0),open:[...city.open],expandView}),
  hints:()=>({active:activeHint?.id??null,seen:[...seenHints],inDemo,foodLowDays}),
- list:()=>[...city.buildings.values()].map(({id,x,y,w,d,kind})=>({id,x,y,w,d,kind}))})});
+ list:()=>[...city.buildings.values()].map(b=>({id:b.id,x:b.x,y:b.y,w:b.w,d:b.d,kind:b.kind,...(housesPeople(ZONE_OF[b.kind])?{wealth:wealthTierOf(b)}:{})}))})});
 loadWorker();resetChunks();setSpeed(1);refreshUnlocks();home();selectTool('select');setLayer('none');
 // Start: carry old saves over once, then go straight back to the most recent city. A first visit asks for a name. Someone who
 // already played without any saved city keeps the demo shown, now kept as a city of its own; a city that will not load opens
