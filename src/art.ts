@@ -1,7 +1,7 @@
 import { isLandmark } from './landmarks';
 import { isLarge, type LargeKind } from './large';
 import { Graphics, Rectangle, type Application, type Texture } from 'pixi.js';
-import { iso, palette, seeded, isService, type Building, type Point, type ServiceKind } from './core';
+import { iso, palette, seeded, isService, ZONE_OF, housesPeople, type Building, type Point, type ServiceKind, type WealthTier } from './core';
 import type { Season } from './seasons';
 import { SHOPS, shopIndex, type Shop } from './shops';
 // Style tokens: soft warm-brown ink (not black) and three-tone faces (top lightest, left base, right darkest),
@@ -47,8 +47,33 @@ function awning(g:Graphics,side:'L'|'R',x:number,y:number,u0:number,u1:number,z:
  // Scalloped valance.
  for(let i=0;i<n;i++){const p=side==='L'?iso(x+u0+(i+.5)*step,y+out,z):iso(x+out,y+u0+(i+.5)*step,z);g.circle(p.x,p.y,2.2).fill(pair[i%2]).stroke({color:INK,width:1});}
 }
+const BOX_BLOOMS = [0xf08aa0, 0xfdfaf2, 0xf6c343] as const;
+const wallPt = (side: 'L' | 'R', x: number, y: number, u: number, out: number, z: number): Point =>
+ side === 'L' ? iso(x + u, y + out, z) : iso(x + out, y + u, z);
+function flowerBox(g: Graphics, side: 'L' | 'R', x: number, y: number, u0: number, u1: number, z: number, rich: boolean) {
+ polygon(
+  g,
+  [wallPt(side, x, y, u0, 0, z), wallPt(side, x, y, u1, 0, z), wallPt(side, x, y, u1, 0.08, z - 4), wallPt(side, x, y, u0, 0.08, z - 4)],
+  0xc58a5c,
+  1,
+ );
+ if (rich) {
+  polygon(
+   g,
+   [wallPt(side, x, y, u0, 0.04, z + 2.2), wallPt(side, x, y, u1, 0.04, z + 2.2), wallPt(side, x, y, u1, 0.04, z - 0.4), wallPt(side, x, y, u0, 0.04, z - 0.4)],
+   0x4e9f6d,
+   false,
+  );
+ }
+ const r = rich ? 1.9 : 1.6, zBloom = rich ? z + 1.4 : z + 1;
+ for (let k = 0; k < 3; k++) {
+  const t = rich ? 0.18 + k * 0.32 : 0.2 + k * 0.3;
+  const p = wallPt(side, x, y, u0 + (u1 - u0) * t, 0.04, zBloom);
+  g.circle(p.x, p.y, r).fill(BOX_BLOOMS[k]);
+ }
+}
 // Windows lit by day stay lit; about half the rest light up after dusk. Mid-rise fronts get balconies, low ones flower boxes.
-function windows(g:Graphics,side:'L'|'R',x:number,y:number,len:number,floors:number,from:number,rand:()=>number,extras=0){
+function windows(g:Graphics,side:'L'|'R',x:number,y:number,len:number,floors:number,from:number,rand:()=>number,extras=0,wealth:WealthTier='mid'){
  const cols=Math.max(1,Math.round(len*1.5)),ww=.26,gap=len/cols;
  for(let f=from;f<floors;f++)for(let i=0;i<cols;i++){
   const z=BASE+f*FLOOR+5,u=(i+.5)*gap-ww/2,r=rand();
@@ -56,10 +81,16 @@ function windows(g:Graphics,side:'L'|'R',x:number,y:number,len:number,floors:num
   polygon(g,wallQuad(side,x,y,u,u+ww,z,z+11),glass,1.4);
   if(r>=.16&&r<.5){const a=wallQuad(side,x,y,u+.05,u+.11,z+3,z+9);polygon(g,a,0xffffff,false,.75);} // glint
   if(r<.6)light(wallQuad(side,x,y,u,u+ww,z,z+11));
-  if(r>.82){const p=side==='L'?iso(x+u+ww/2,y+.05,z+2):iso(x+.05,y+u+ww/2,z+2);g.ellipse(p.x,p.y,4.5,2.6).fill(0x6dbf8b).stroke({color:INK,width:1});}
+  if(r>.82&&wealth!=='poor'){const p=side==='L'?iso(x+u+ww/2,y+.05,z+2):iso(x+.05,y+u+ww/2,z+2);g.ellipse(p.x,p.y,4.5,2.6).fill(0x6dbf8b).stroke({color:INK,width:1});}
   const s=wallQuad(side,x,y,u-.03,u+ww+.03,z-1.5,z);polygon(g,s,0xfdfaf2,1);
-  if(side==='L'&&extras===1&&f>0&&(i+f)%2===0)balcony(g,x+u-.05,y,ww+.1,z-2);
-  else if(side==='L'&&extras===2&&r>.55&&r<.82){polygon(g,[iso(x+u-.02,y,z),iso(x+u+ww+.02,y,z),iso(x+u+ww+.02,y+.08,z-4),iso(x+u-.02,y+.08,z-4)],0xc58a5c,1);for(let k=0;k<3;k++){const p=iso(x+u+ww*(.2+k*.3),y+.04,z+1);g.circle(p.x,p.y,1.6).fill([0xf08aa0,0xfdfaf2,0xf6c343][k]);}}
+  if(side==='L'&&extras===1&&f>0&&(i+f)%2===0){
+   balcony(g,x+u-.05,y,ww+.1,z-2);
+   if(wealth==='rich')flowerBox(g,'L',x,y+.16,u-.02,u+ww+.02,z+5,true);
+  }else if(wealth==='rich'){
+   flowerBox(g,side,x,y,u-.02,u+ww+.02,z,true);
+  }else if(side==='L'&&extras===2&&r>.55&&r<.82&&wealth!=='poor'){
+   flowerBox(g,'L',x,y,u-.02,u+ww+.02,z,false);
+  }
  }
 }
 // A slab with a railing, sticking out of the +y wall.
@@ -72,7 +103,7 @@ function balcony(g:Graphics,x:number,y:number,len:number,z:number){
 // signs: centres of a shop's signs in the art's local space (the opening flash, #83 part 5).
 export type BuildingArt={g:Graphics;glow:Graphics;flags:Graphics[];signs:Point[]};
 // id picks the shop kind of shops and mixed-use buildings (#81); without it they get the plain storefront.
-type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number};
+type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number;wealth?:WealthTier};
 export function drawBuilding(b:Look,season:Season='autumn',facade=false):BuildingArt{
  const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()],signs:[]};
  glow=out.glow;flags=out.flags;signs=out.signs;
@@ -99,7 +130,10 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  const s=Math.min(1.1,h/70);
  polygon(g,[iso(xr,y0+.25),iso(xr+s,y0+.25+s*.15),iso(xr+s,yl+s*.15),iso(xr,yl)],SHADOW,false,.16);
  polygon(g,[iso(x0-.04,yl),iso(xr,yl),iso(xr+.06,yl+.06),iso(x0,yl+.06)],SHADOW,false,.12);
- block(g,x0,y0,w,d,0,h,c);
+ const isRes=housesPeople(ZONE_OF[b.kind]);
+ const wealth:WealthTier=isRes?(b.wealth??'mid'):'mid';
+ const wallCol=wealth==='rich'?mix(c,0xfffaf0,.22):wealth==='poor'?mix(c,0x9b8e84,.28):c;
+ block(g,x0,y0,w,d,0,h,wallCol);
  if(b.kind==='factory')return drawFactory(g,x0,y0,w,d,h,c,rand);
  if(b.kind==='lab')return drawLab(g,x0,y0,w,d,h,b.floors,rand);
  if(isService(b.kind))return drawService(g,b.kind,b.floors,x0,y0,w,d,h,c,rand);
@@ -107,8 +141,9 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  // Mixed-use always has shops on the ground floor; cottages never do.
  const shopFront=b.kind==='shop'||b.kind==='mixed'||(b.variant===1&&b.kind!=='cottage'),corner=(b.kind==='shop'||b.kind==='mixed')&&b.variant===2&&d>.7;
  const gable=(b.kind==='home'&&b.floors<=2&&b.variant===2)||b.kind==='cottage',extras=b.floors>=3?1:2;
- windows(g,'L',x0,yl,w,b.floors,shopFront?1:0,rand,extras);
- windows(g,'R',xr,y0,d,b.floors,corner?1:0,rand);
+ if(wealth==='poor')drawPatches(g,x0,y0,w,d,h,wallCol,shopFront,corner,gable,b.color*31+b.variant*7+b.floors);
+ windows(g,'L',x0,yl,w,b.floors,shopFront?1:0,rand,extras,wealth);
+ windows(g,'R',xr,y0,d,b.floors,corner?1:0,rand,0,wealth);
  const awn=(b.color+b.variant+b.w)%3,stripes=STRIPES[(b.color+b.variant)%STRIPES.length];
  // Ground floor: storefront band + awning, or a simple door.
  if(shop){
@@ -132,7 +167,12 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
   polygon(g,wallQuad('L',x0,yl,u-.06,u+.34,15,17),0xfdfaf2,1.2);
   const p=iso(x0+u+.36,yl+.02,13);g.circle(p.x,p.y,1.8).fill(0xfdfaf2).stroke({color:INK,width:.8});glow?.circle(p.x,p.y,4).fill({color:LIT,alpha:.55});
  }
- if(gable)return pitchedRoof(g,x0,y0,w,d,h,c,b.color,rand);
+ if(wealth==='poor')drawLaundry(g,x0,y0,w,d,b.floors,shopFront,corner,extras,b.color*17+b.variant*13);
+ if(gable)return pitchedRoof(g,x0,y0,w,d,h,wallCol,b.color,rand);
+ if(wealth==='rich'){
+  polygon(g,wallQuad('L',x0,yl,0,w,h-2.5,h),0xfdfaf2,.8);
+  polygon(g,wallQuad('R',xr,y0,0,d,h-2.5,h),0xfdfaf2,.8);
+ }
  // Roof: inner parapet line, then props.
  const ins=.1,R=(px:number,py:number)=>iso(px,py,h);
  g.poly([R(x0+ins,y0+ins),R(xr-ins,y0+ins),R(xr-ins,yl-ins),R(x0+ins,yl-ins)].flatMap(p=>[p.x,p.y])).stroke({color:INK,width:1,alpha:.35});
@@ -157,6 +197,95 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  }
  // Bunting strung along the front roof edge, in two frames so it can flutter.
  if(b.variant!==1||tower)bunting(x0,xr,yl,h,w,b.color);
+}
+type PatchRect=readonly[number,number,number,number];
+const rectsOverlap=(a:PatchRect,b:PatchRect)=>a[0]<b[1]&&b[0]<a[1]&&a[2]<b[3]&&b[2]<a[3];
+function pickPatchRects(len:number,zMin:number,zMax:number,hasDoor:boolean,seed:number):PatchRect[]{
+ const cols=Math.max(1,Math.round(len*1.5)),gap=len/cols;
+ const uBays:[number,number][]=[[0.03,Math.min(0.29,len-0.03)]];
+ for(let k=1;k<cols;k++){const c=k*gap;uBays.push([Math.max(0.03,c-0.15),Math.min(len-0.03,c+0.15)]);}
+ uBays.push([Math.max(0.03,len-0.29),len-0.03]);
+ const zBands:[number,number][]=[];
+ if(zMin<=4.5&&zMax>=10)zBands.push([4.3,9.7]);
+ const maxFloor=Math.ceil((zMax-BASE)/FLOOR);
+ for(let f=0;f<maxFloor;f++){
+  const z0=Math.max(zMin,22.8+f*FLOOR),z1=Math.min(zMax,29.0+f*FLOOR);
+  if(z1-z0>=5)zBands.push([z0,z1]);
+ }
+ for(let f=0;f<maxFloor;f++){
+  const z0=Math.max(zMin,13.0+f*FLOOR),z1=Math.min(zMax,19.2+f*FLOOR);
+  if(z1-z0>=5)zBands.push([z0,z1]);
+ }
+ if(hasDoor&&zMin<=17&&zMax>=22)zBands.push([17.0,22.0]);
+ if(!zBands.length)return[];
+ const door:PatchRect=[len*0.62-0.06,len*0.62+0.34,0,17];
+ const target=zMax-zMin>=20||len>=1.2?4:3;
+ const picked:PatchRect[]=[];
+ const total=zBands.length*uBays.length,shift=Math.abs(seed);
+ for(let k=0;k<total&&picked.length<target;k++){
+  const idx=(k+shift)%total,zi=idx%zBands.length,ui=(Math.floor(idx/zBands.length)+zi+(shift&1))%uBays.length;
+  const [u0,u1]=uBays[ui],[z0,z1]=zBands[zi];
+  if(u1-u0<0.24||z1-z0<5)continue;
+  const rect:PatchRect=[u0,u1,z0,z1];
+  if(hasDoor&&rectsOverlap(rect,door))continue;
+  if(picked.every(p=>!rectsOverlap(p,rect)))picked.push(rect);
+ }
+ return picked;
+}
+function drawPatches(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,wallCol:number,shopFront:boolean,corner:boolean,gable:boolean,seed:number){
+ const xr=x0+w,yl=y0+d;
+ if(!shopFront&&!gable){
+  const plinth=mix(wallCol,SHADE,.22);
+  polygon(g,wallQuad('L',x0,yl,.01,w-.01,0,3.5),plinth,false);
+  polygon(g,wallQuad('R',xr,y0,.01,d-.01,0,3.5),plinth,false);
+  for(const [a,e]of[[iso(x0,yl,3.5),iso(xr,yl,3.5)],[iso(xr,y0,3.5),iso(xr,yl,3.5)]]as const){
+   g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:.8,alpha:.45});
+  }
+ }
+ const tones=[mix(wallCol,0xcac2b8,.55),mix(wallCol,0x7c6f68,.35)]as const;
+ const zMax=h-4;
+ const drawSide=(side:'L'|'R',x:number,y:number,len:number,hasFront:boolean,hasDoor:boolean,s:number)=>{
+  const zMin=hasFront?FLOOR+4:4;
+  if(len<0.35||zMax-zMin<5)return;
+  const patches=pickPatchRects(len,zMin,zMax,hasDoor,s);
+  for(let i=0;i<patches.length;i++){
+   const [u0,u1,z0,z1]=patches[i];
+   const pts=wallQuad(side,x,y,u0,u1,z0,z1);
+   g.poly(pts.flatMap(p=>[p.x,p.y])).fill({color:tones[(i+s)&1]}).stroke({color:INK,width:.9,alpha:.65,join:'round'});
+  }
+ };
+ drawSide('L',x0,yl,w,shopFront,!shopFront,seed);
+ drawSide('R',xr,y0,d,corner,false,seed+5);
+}
+const GARMENTS=[0xfdfaf2,0x8fb3d9,0xe39b8d,0xe8cf82,0x9bc4a8]as const;
+const GARMENT_SHAPES:readonly[number,number,number][]=[[1.6,1.6,4.6],[1.3,1.8,5.2],[1.5,1.4,5.0],[1.6,1.6,4.2]];
+function hangLine(g:Graphics,side:'L'|'R',x:number,yWall:number,yOut:number,u0:number,u1:number,zLine:number,seed:number){
+ const p0=wallPt(side,x,yWall,u0,0,zLine),p1=wallPt(side,x,yWall,u1,0,zLine);
+ const a=wallPt(side,x,yWall,u0,yOut,zLine),e=wallPt(side,x,yWall,u1,yOut,zLine);
+ g.moveTo(p0.x,p0.y).lineTo(a.x,a.y).moveTo(p1.x,p1.y).lineTo(e.x,e.y).stroke({color:INK,width:1});
+ const span=u1-u0,sag=Math.min(7,Math.max(4,span*4));
+ g.moveTo(a.x,a.y).quadraticCurveTo((a.x+e.x)/2,(a.y+e.y)/2+sag,e.x,e.y).stroke({color:INK,width:1.1});
+ const count=span>=1.2?5:span>=0.75?4:3;
+ for(let k=0;k<count;k++){
+  const t=0.14+(0.72*k)/Math.max(1,count-1);
+  const px=a.x+(e.x-a.x)*t,py=a.y+(e.y-a.y)*t+sag*2*t*(1-t);
+  const [hw,bw,gh]=GARMENT_SHAPES[(k+seed)%GARMENT_SHAPES.length];
+  const col=GARMENTS[(k*2+seed)%GARMENTS.length];
+  g.poly([px-hw,py,px+hw,py,px+bw,py+gh,px-bw,py+gh]).fill(col).stroke({color:INK,width:.9,join:'round'});
+ }
+}
+function drawLaundry(g:Graphics,x0:number,y0:number,w:number,d:number,floors:number,shopFront:boolean,corner:boolean,extras:number,seed:number){
+ const xr=x0+w,yl=y0+d,from=shopFront?1:0,to=Math.min(floors,shopFront?3:2);
+ for(let f=from;f<to;f++){
+  const hasDoorBand=!shopFront&&f===0,u0=hasDoorBand?0.08:0.14,u1=hasDoorBand?w*0.60:w-0.14;
+  if(u1-u0<0.3)continue;
+  const yOut=extras===1&&f>0?0.19:0.10;
+  hangLine(g,'L',x0,yl,yOut,u0,u1,BASE+f*FLOOR+14,seed+f*3);
+ }
+ if(d>=1){
+  const rFrom=corner?1:0;
+  if(rFrom<floors&&d-0.32>=0.3)hangLine(g,'R',xr,y0,0.10,0.16,d-0.16,BASE+rFrom*FLOOR+14,seed+7);
+ }
 }
 // —— Shop kinds (#81): sign, doorstep props and a tall sign, all on the front (+y) wall. Signs and lanterns light up at night.
 function shopSign(g:Graphics,s:Shop,x0:number,yl:number,w:number,top:number){
@@ -693,7 +822,21 @@ function drawLandmark(g:Graphics,kind:'lighthouse'|'gallery'|'tvtower',season:Se
 type Tex={texture:Texture;x:number;y:number};
 // Season only changes trees and parks, so other buildings share one texture all year.
 // A shop's kind stands in for its colour (the kind sets the wall colour), so kinds add looks without multiplying keys by colours.
-export const artKey=(b:Look,season:Season,facade=false)=>{const s=shopIndex(b);return [b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='depot'||b.kind==='dock'?season:'',facade&&b.floors>=3?'F':''].join('/');};
+function wealthKey(b:Look):''|'W0'|'W2'{
+ if(!housesPeople(ZONE_OF[b.kind])||b.wealth===undefined)return '';
+ switch(b.wealth){
+  case 'poor':return 'W0';
+  case 'mid':return '';
+  case 'rich':return 'W2';
+  default:{const _exhaustive:never=b.wealth;return _exhaustive;}
+ }
+}
+export const artKey=(b:Look,season:Season,facade=false)=>{
+ const s=shopIndex(b),wk=wealthKey(b);
+ const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='depot'||b.kind==='dock'?season:'',facade&&b.floors>=3?'F':''];
+ if(wk)parts.push(wk);
+ return parts.join('/');
+};
 // Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.
 export class ArtCache {
  private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null;signs:Point[]}>();

@@ -24,6 +24,9 @@ import {
  readSave,
  toStored,
 } from '../src/savefile';
+import { artKey, drawBuilding } from '../src/art';
+import { measureTextureKeys } from '../src/perf';
+import { SHOPS } from '../src/shops';
 import {
  SAVINGS_DECAY,
  WEALTH_BANDS,
@@ -826,4 +829,100 @@ test('SAVE_VERSION 31 migrates v30 cleanly, round-trips savings/wealth, validate
  assert.equal(host.city.buildings.get(bRich.id)?.wealth, 'rich', 'undo restores building wealth tier');
  assert.equal(host.city.savingsOf(bRich.id), 27.345, 'undo restores building savings');
  assert.equal(host.city.savingsOf(bPoor.id), 2.5, 'untouched building keeps its savings');
+});
+
+test('artKey distinguishes poor/mid/rich only on residential kinds and preserves stress texture budget', () => {
+ const resKinds = [
+  { kind: 'cottage', w: 2, d: 2, floors: 1 },
+  { kind: 'home', w: 2, d: 2, floors: 2 },
+  { kind: 'tower', w: 2, d: 2, floors: 4 },
+  { kind: 'highrise', w: 2, d: 2, floors: 3 },
+  { kind: 'mixed', w: 2, d: 2, floors: 3, id: 7 },
+ ] as const;
+ for (const spec of resKinds) {
+  const base = { ...spec, color: 2, variant: 0 };
+  const kUndef = artKey(base, 'autumn', false);
+  const kMid = artKey({ ...base, wealth: 'mid' }, 'autumn', false);
+  const kPoor = artKey({ ...base, wealth: 'poor' }, 'autumn', false);
+  const kRich = artKey({ ...base, wealth: 'rich' }, 'autumn', false);
+  assert.equal(kMid, kUndef, `${spec.kind}: mid keeps identical key to undefined`);
+  assert.equal(new Set([kPoor, kMid, kRich]).size, 3, `${spec.kind}: poor/mid/rich produce 3 distinct keys`);
+  assert.notEqual(
+   artKey({ ...base, wealth: 'rich' }, 'autumn', true),
+   artKey({ ...base, wealth: 'poor' }, 'autumn', true),
+   `${spec.kind}: facade mode preserves wealth distinction`,
+  );
+ }
+
+ for (const kind of ['shop', 'factory', 'lab'] as const) {
+  const base = { kind, w: 2, d: kind === 'shop' ? 1 : 2, floors: 2, color: 1, variant: 0, id: 5 };
+  const kUndef = artKey(base, 'spring');
+  assert.equal(artKey({ ...base, wealth: 'poor' }, 'spring'), kUndef, `${kind}: poor ignored`);
+  assert.equal(artKey({ ...base, wealth: 'mid' }, 'spring'), kUndef, `${kind}: mid ignored`);
+  assert.equal(artKey({ ...base, wealth: 'rich' }, 'spring'), kUndef, `${kind}: rich ignored`);
+ }
+
+ const t = measureTextureKeys('stress');
+ assert.ok(
+  t.keysPerSeason.every(k => k <= 66 + SHOPS.length * 3 - 15),
+  `stress keysPerSeason stays within <= 81 budget: ${t.keysPerSeason.join(',')}`,
+ );
+});
+
+test('drawBuilding renders three distinct wealth tiers cleanly across residential kinds and leaves non-residential unchanged', () => {
+ const cases = [
+  { kind: 'cottage', w: 2, d: 2, floors: 1, color: 0, variant: 0 },
+  { kind: 'cottage', w: 1, d: 1, floors: 1, color: 1, variant: 1 },
+  { kind: 'home', w: 2, d: 2, floors: 2, color: 2, variant: 0 },
+  { kind: 'home', w: 2, d: 2, floors: 2, color: 3, variant: 2 },
+  { kind: 'home', w: 1, d: 1, floors: 1, color: 2, variant: 1 },
+  { kind: 'home', w: 1, d: 2, floors: 1, color: 4, variant: 1 },
+  { kind: 'highrise', w: 2, d: 2, floors: 3, color: 1, variant: 0 },
+  { kind: 'tower', w: 2, d: 2, floors: 4, color: 3, variant: 1 },
+  { kind: 'mixed', w: 2, d: 2, floors: 3, color: 0, variant: 2, id: 12 },
+  { kind: 'mixed', w: 2, d: 1, floors: 2, color: 2, variant: 0 },
+ ] as const;
+
+ for (const base of cases) {
+  const arts = (['poor', 'mid', 'rich'] as const).map(wealth => ({
+   wealth,
+   art: drawBuilding({ ...base, wealth }, 'autumn', base.floors >= 3),
+  }));
+  const bounds = arts.map(({ art }) => art.g.getLocalBounds());
+  for (const [idx, bb] of bounds.entries()) {
+   assert.ok(bb.width > 0 && bb.height > 0, `${base.kind} ${base.w}x${base.d} ${arts[idx].wealth} draws non-empty bounds`);
+  }
+  const counts = arts.map(({ art }) => art.g.context.instructions.length);
+  assert.ok(
+   counts[0] > counts[1] && counts[2] > counts[1],
+   `${base.kind} ${base.w}x${base.d}f${base.floors} poor (${counts[0]}) and rich (${counts[2]}) add detail over mid (${counts[1]})`,
+  );
+  // Night glow relies only on the building's deterministic seed, never on wealth tier.
+  const glowCounts = arts.map(({ art }) => art.glow.context.instructions.length);
+  assert.equal(glowCounts[0], glowCounts[1], `${base.kind}: poor glow matches mid`);
+  assert.equal(glowCounts[2], glowCounts[1], `${base.kind}: rich glow matches mid`);
+  for (const { art } of arts) {
+   art.g.destroy();
+   art.glow.destroy();
+   for (const f of art.flags) f.destroy();
+  }
+ }
+
+ for (const nonRes of [
+  { kind: 'shop', w: 2, d: 1, floors: 2, color: 0, variant: 0, id: 4 },
+  { kind: 'factory', w: 2, d: 2, floors: 1, color: 2, variant: 1 },
+ ] as const) {
+  const poor = drawBuilding({ ...nonRes, wealth: 'poor' }, 'autumn');
+  const mid = drawBuilding({ ...nonRes, wealth: 'mid' }, 'autumn');
+  const rich = drawBuilding({ ...nonRes, wealth: 'rich' }, 'autumn');
+  assert.equal(poor.g.context.instructions.length, mid.g.context.instructions.length, `${nonRes.kind}: poor matches mid`);
+  assert.equal(rich.g.context.instructions.length, mid.g.context.instructions.length, `${nonRes.kind}: rich matches mid`);
+  assert.deepEqual(poor.g.getLocalBounds(), mid.g.getLocalBounds());
+  assert.deepEqual(rich.g.getLocalBounds(), mid.g.getLocalBounds());
+  for (const art of [poor, mid, rich]) {
+   art.g.destroy();
+   art.glow.destroy();
+   for (const f of art.flags) f.destroy();
+  }
+ }
 });
