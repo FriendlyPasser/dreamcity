@@ -71,7 +71,7 @@ Harness: **`control-dreamcity browser …`** reconnects over CDP to the Chromium
 | `#cost-tag` `#toast` `#confirm-dialog` `#confirm-choices button` `#event-dialog [data-choice]` | Hover/drag preview, status line, confirms, 城市小事 |
 | `#btn-settings` `#cities` `#start-guided` `#start-demo` `#guide-again` `#hints-again` `#guide-go` | Settings → 我的城市 → new / demo; 新手引导 / 城市提示 |
 | `#hud-money` `#drawer-finance` `#drawer-settings` `#open-ledger` `#open-services` `#open-treasury` `#ledger-dialog` `#pop-dialog` `#service-dialog` | Finance / settings drawers; 账本 / 人口 / 服务 dialogs |
-| `#rail-food` `#industry-dialog` `.ind-row[data-chain]` `.ind-node[data-stage]` `.ind-note` | 产业 panel (#103): rows per commodity, links, short-link note |
+| `#rail-food` `#industry-dialog` `.ind-row[data-chain]` `.ind-node[data-stage]` `.ind-band[data-flow]` `.ind-short[data-reason]` | 产业 panel (#103): quantity-scaled flow cards, supply-layer stations and bottleneck icons |
 | `.layer-btn[data-info="layer:police"]` `.layer-btn[data-info="layer:age"]` `.layer-btn[data-info="layer:wealth"]` `#rail-jobs` `#rail-power` | Coverage layers (年龄结构 and 富裕程度 in the two-column `.rail-layers` grid); rail panel openers for 人口 / 服务 |
 | `#hide-ui` / key `h` | Hide chrome |
 | `window.dreamcity` | Read-only test hooks: `look` `screenOf` `tile` (incl. `water` / `open` / `wealth` / `savings`) `land()` (`preset` `water` `open[]` `expandView`) `list` (incl. `wealth`) `sim` `worker` `buses` `trams`. `setMilestone` / `edit` / `queueEvent` are e2e setters, not proof paths |
