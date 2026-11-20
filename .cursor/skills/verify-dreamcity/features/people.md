@@ -1,21 +1,23 @@
 # Population, happiness, and age
 
-Clicking **居民与岗位** on the left rail, or the resident count in the bottom-left city box (not the 心愿 button), opens `#pop-dialog` (eyebrow 人口与民生, title 居民生活得怎么样). The dialog shows a one-line summary (居民 / 岗位 / 在岗 / 幸福, and 平均通勤 when it exists), this month's 搬入 / 搬出, the city-wide age mix (儿童 / 成年 / 老人) plus the 3 月 1 日 natural-growth note, and five need rows: 住, 食与物, 工作, 安心, 乐. **看图层** closes the dialog and opens that need's coverage layer; **最差** pans to the weakest residential block. The **年龄结构** layer on the rail colours the map (legend 老人多 / 儿童多). A home's building card also has a five-cell `.needs-bar`.
+Clicking **居民与岗位** on the left rail, or the resident count in the bottom-left city box (not the 心愿 button), opens `#pop-dialog` (eyebrow 人口与民生, title 居民生活得怎么样). The dialog shows a one-line summary (居民 / 岗位 / 在岗 / 幸福, and 平均通勤 when it exists), this month's 搬入 / 搬出, a `.pop-wealth-line` (`富裕程度：拮据 X% · 小康 Y% · 宽裕 Z%（均蓄 ¥N.N）`, or `富裕程度：暂无住宅人口` when nobody lives there), the city-wide age mix (儿童 / 成年 / 老人) plus the 3 月 1 日 natural-growth note, and five need rows: 住, 食与物, 工作, 安心, 乐. **看图层** closes the dialog and opens that need's coverage layer; **最差** pans to the weakest residential block. The rail also has **年龄结构** (legend 老人多 / 儿童多) and **富裕程度** (legend 拮据 / 宽裕, note 人均积蓄); see [layers and HUD](./layers-hud.md). A home's building card has a five-cell `.needs-bar` and a 富裕程度 row; see [lot and building card](./lot-card.md).
 
 ## Sub-features
 
-- `open-rail` opens `#pop-dialog` from `#rail-jobs`. `#pop-summary` contains 居民; `#pop-flow` contains 本月迁移; `#pop-age` contains 全城年龄 and 3 月 1 日; `.pop-need` has five rows (`living` / `goods` / `work` / `safety` / `joy`).
+- `open-rail` opens `#pop-dialog` from `#rail-jobs`. `#pop-summary` contains 居民; `#pop-flow` contains 本月迁移 and `.pop-wealth-line`; `#pop-age` contains 全城年龄 and 3 月 1 日; `.pop-need` has five rows (`living` / `goods` / `work` / `safety` / `joy`).
 - `open-pop` opens the same dialog from `#pop` inside `.city-pop` (clicking `#wish-btn` must not open it).
 - `need-layer` clicks `.pop-need[data-need="safety"] .pop-layer` (看图层): the dialog closes and `#layer-legend-name` is 派出所覆盖.
 - `need-worst` clicks an enabled `.pop-worst`: the dialog closes, `#toast` contains 偏低的街区, and a home card may show `.needs-bar` with five `.need-cell`.
 - `age-layer` clicks `.layer-btn[data-info="layer:age"]`: `#layer-legend-name` is 年龄结构; `#layer-legend-low` is 老人多; `#layer-legend-high` is 儿童多.
+- `wealth-line` shows `#pop-flow .pop-wealth-line` as `富裕程度：拮据 …% · 小康 …% · 宽裕 …%（均蓄 ¥…）` when `sim.pop > 0`.
+- `wealth-layer` clicks `.layer-btn[data-info="layer:wealth"]`: `#layer-legend-name` is 富裕程度; `#layer-legend-low` is 拮据; `#layer-legend-high` is 宽裕; `#layer-legend-note` is 人均积蓄.
 
 ## How to get to it (user POV)
 
 - Click **居民与岗位** on the left rail, or the **居民** number in the bottom-left box.
 - In the dialog, click **看图层** or **最差：…**.
-- Click **年龄结构** on the lower part of the left rail.
-- Click a home with the 浏览 tool to see the five-need bar on the building card (see [lot and building card](./lot-card.md)).
+- Click **年龄结构** or **富裕程度** on the two-column layer strip on the left rail.
+- Click a home with the 浏览 tool to see the five-need bar and the 富裕程度 row on the building card (see [lot and building card](./lot-card.md)).
 
 ## Driving it with control-dreamcity
 
@@ -23,16 +25,17 @@ Preconditions:
 
 - Healthy doctor; `browser open` on the demo district (or any city with `sim.pop > 0`). Pause the sim so the numbers stay still.
 
-- **Open from the rail.** `click --selector '#rail-jobs'`. `#pop-dialog` is open; `#pop-title` is 居民生活得怎么样; there are five `.pop-need`; `#pop-age` contains 全城年龄 and 3 月 1 日.
+- **Open from the rail.** `click --selector '#rail-jobs'`. `#pop-dialog` is open; `#pop-title` is 居民生活得怎么样; there are five `.pop-need`; `#pop-flow .pop-wealth-line` matches `富裕程度：拮据 …% · 小康 …% · 宽裕 …%（均蓄 ¥…）`; `#pop-age` contains 全城年龄 and 3 月 1 日.
 - **Layer shortcut.** `click --selector '.pop-need[data-need="safety"] .pop-layer'`. Dialog hidden; `#layer-legend-name` is 派出所覆盖.
 - **Open from the city box.** `click --selector '#pop'`. Dialog open again.
 - **Worst block (if enabled).** `click --selector '.pop-worst:not([disabled])'` when such a button exists. Dialog hidden; `#toast` contains 偏低的街区. Optional: `#building-card .needs-bar .need-cell` counts 5.
 - **Age layer.** `click --selector '.layer-btn[data-info="layer:age"]'`. `#layer-legend` visible; name 年龄结构; low 老人多; high 儿童多.
-- **Proof.** `screenshot --path people/dialog.png` with the dialog open; `snapshot --path people/dialog.json` recording `#pop-summary` text and `sim.pop`.
+- **Wealth layer.** `click --selector '.layer-btn[data-info="layer:wealth"]'`. `#layer-legend-name` is 富裕程度; low 拮据; high 宽裕; note 人均积蓄. The layer buttons live in a two-column `.rail-layers` grid.
+- **Proof.** `screenshot --path people/dialog.png` with the dialog open (wealth line visible); `snapshot --path people/dialog.json` recording `#pop-summary` text, `.pop-wealth-line`, and `sim.pop`.
 
 ## Gotchas
 
 - `#wish-btn` sits inside `.city-pop`. Click `#pop` or the people icon, not 心愿, when opening this dialog.
-- An empty new city has `暂无住宅人口` and disabled 最差 buttons. Use the demo, or grow at least one home, before asserting the bars.
+- An empty new city has disabled 最差 buttons, and `.pop-wealth-line` reads `富裕程度：暂无住宅人口`. Use the demo, or grow at least one home, before asserting the bars or the percentage wealth line.
 - Need rows map to layers: 住 → 地价, 食与物 → 食物供应, 工作 → 交通拥堵, 安心 → 派出所覆盖, 乐 → 公园覆盖.
 - Natural growth (children becoming adults, births, seniors leaving) runs once a year on 3 月 1 日. The dialog explains that; do not expect the mix to change on a random day.

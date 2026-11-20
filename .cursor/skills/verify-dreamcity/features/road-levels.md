@@ -1,6 +1,6 @@
 # Road levels
 
-Roads come in three grades — 街道, 小路, 大道 — picked in the tool context strip. Dragging over empty ground paves; dragging over existing road upgrades or downgrades and charges only the cost difference.
+Roads come in three grades — 街道, 小路, 大道 — picked in the tool context strip. Dragging over empty ground paves; dragging over existing road upgrades or downgrades. An upgrade charges only the cost difference; a downgrade is free and does not refund. The tool hint still says 升级或降级，只收差价.
 
 ## Sub-features
 

@@ -26,7 +26,7 @@ City events (城市小事, 11 kinds) are chosen by season and city state. The di
 
 Preconditions: healthy doctor; `browser open` on the demo; pause with `press --key p` (a festival lasts only ~3.5 s at 1×).
 
-- **Countdown.** `eval --expr 'd => d.setDay(56)'`; `#fest` reads `银杏祭 · 还有 6 天` with class `soon`; `festive.pieces` is 0.
+- **Countdown.** `eval --expr 'd => d.setDay(56)'`; `#fest` reads `银杏祭 · 还有 6 天` with class `soon`; `festive.pieces` is 0. The last day of the countdown (`setDay(61)` for 银杏祭) reads `明天是银杏祭`, not `银杏祭 · 还有 1 天`.
 - **Festival day.** `eval --expr 'd => d.setDay(63)'`, `look --x 132 --y 128 --zoom 1.6`; `festival` is `ginkgo`, `#fest` reads `银杏祭 · 第 2 天`, `festive.pieces > 5`. Screenshot `festivals/ginkgo-day.png`. Other festivals: yuki day 160, hanami 211, natsu 320 (first year).
 - **Night.** `eval --expr 'd => { d.setWeather("clear"); d.setTime(0.03) }'`, resume (`press --key p`), wait ~1 s, pause; `festive.bursts > 0`. Screenshot `festivals/ginkgo-night.png`.
 - **Summary.** Resume at 1× from day 63; `wait --fn '() => /今年的银杏祭来了/.test(document.querySelector("#toast").innerText)' --timeout 20000`. Then `festival` becomes null, `pieces` 0, `sim.festLast[3] > 0`.

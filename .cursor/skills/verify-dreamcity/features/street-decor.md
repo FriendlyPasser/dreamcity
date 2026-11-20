@@ -29,7 +29,7 @@ Preconditions:
 - **Refuse.** With 喷泉 chosen, `hover` the bed's tile: `这里放不下喷泉`.
 - **Undo.** Place one more fountain, `press --key Control+z`, `settled`: the tile is empty, money is back, `#toast` `已撤销摆装饰，退回 ¥200。`
 - **Card.** `tool --name select`, `click-tile` the fountain: `#card-body` starts `喷泉 地景`, then `街角的小喷泉…`, then 地价. Screenshot `street-decor/card.png`.
-- **Looks.** `eval 'd => d.setTime(.5)'` / `.02` for day and night; `d.setDay(120|210|300)` for winter / spring / summer (camera-side only). Screenshots `street-decor/day-*.png`, `night.png`.
+- **Looks.** `eval 'd => d.setTime(.5)'` / `.02` for day and night; `d.setDay(120|210|300)` for winter / spring / summer (this writes `sim.day`, not a camera-only pose; `setTime` / `setWeather` stay presentation-only). Screenshots `street-decor/day-*.png`, `night.png`.
 - **Persist.** Note decorations via `tile` reads; `new-city`; reopen the parked city from `#cities` → `#city-list li:not(.current) [data-open]`; the same tiles read `kind: "decor"` with the same variants.
 
 ## Gotchas
@@ -37,5 +37,5 @@ Preconditions:
 - During fiscal austerity, construction hover and toast become `... · 紧缩中暂停新建` / `紧缩状态下暂停新建...` and hide the usual refuse strings. See [ledger, loans, and austerity](./ledger.md).
 - A decoration behind a taller building is hidden and its click opens that building's card instead; pick a spot with nothing in front.
 - `list()` does not carry `variant`; read it from `tile`.
-- `setDay` is a test hook for the calendar look only; do not use it to stand in for play elsewhere.
+- `setDay` is a test hook that changes the sim date (and therefore the calendar season). Do not treat it as a camera-only pose, and do not use it to stand in for play elsewhere.
 - Unlike a street tree, a decoration blocks a road plan across it and is skipped by zoning drags; the 拆除 tool (click or drag) removes it like any building.

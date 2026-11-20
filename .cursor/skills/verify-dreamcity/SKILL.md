@@ -72,9 +72,9 @@ Harness: **`control-dreamcity browser …`** reconnects over CDP to the Chromium
 | `#btn-settings` `#cities` `#start-guided` `#start-demo` `#guide-again` `#hints-again` `#guide-go` | Settings → 我的城市 → new / demo; 新手引导 / 城市提示 |
 | `#hud-money` `#drawer-finance` `#drawer-settings` `#open-ledger` `#open-services` `#open-treasury` `#ledger-dialog` `#pop-dialog` `#service-dialog` | Finance / settings drawers; 账本 / 人口 / 服务 dialogs |
 | `#rail-food` `#industry-dialog` `.ind-row[data-chain]` `.ind-node[data-stage]` `.ind-note` | 产业 panel (#103): rows per commodity, links, short-link note |
-| `.layer-btn[data-info="layer:police"]` `.layer-btn[data-info="layer:age"]` `#rail-jobs` `#rail-power` | Coverage layers (年龄结构 included); rail panel openers for 人口 / 服务 |
+| `.layer-btn[data-info="layer:police"]` `.layer-btn[data-info="layer:age"]` `.layer-btn[data-info="layer:wealth"]` `#rail-jobs` `#rail-power` | Coverage layers (年龄结构 and 富裕程度 in the two-column `.rail-layers` grid); rail panel openers for 人口 / 服务 |
 | `#hide-ui` / key `h` | Hide chrome |
-| `window.dreamcity` | Read-only test hooks: `look` `screenOf` `tile` (incl. `water` / `open`) `land()` (`preset` `water` `open[]` `expandView`) `list` `sim` `worker` `buses` `trams`. `setMilestone` / `edit` / `queueEvent` are e2e setters, not proof paths |
+| `window.dreamcity` | Read-only test hooks: `look` `screenOf` `tile` (incl. `water` / `open` / `wealth` / `savings`) `land()` (`preset` `water` `open[]` `expandView`) `list` (incl. `wealth`) `sim` `worker` `buses` `trams`. `setMilestone` / `edit` / `queueEvent` are e2e setters, not proof paths |
 
 Common sequence:
 
@@ -149,7 +149,7 @@ Invocation expects repo `node_modules/playwright` (declared in package.json). Pu
 
 ## Feature map
 
-See [`features/README.md`](features/README.md). Features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels, lot/building card, terrain/water/bridges, map expansion, bus lines (including vehicles, lanes, transfers), trams, resident mailbox, resident wishes, photo mode and postcards, growth album, milestone celebration, growth touches, festivals and city events, street decorations, landmarks, free build, challenge maps, large facilities, industry panel, ledger/loans/austerity, population/happiness/age, service budgets, contextual city hints.
+See [`features/README.md`](features/README.md). Features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels, lot/building card, terrain/water/bridges, map expansion, bus lines (including vehicles, lanes, transfers), trams, resident mailbox, resident wishes, photo mode and postcards, growth album, milestone celebration, growth touches, festivals and city events, street decorations, landmarks, free build, challenge maps, large facilities, industry panel, ledger/loans/austerity, population/happiness/age/wealth, service budgets, contextual city hints.
 
 ## Isolation
 

@@ -1,19 +1,29 @@
 {
-  "list": [
-    "home@107,117",
-    "home@107,119",
-    "home@107,125",
-    "home@108,126",
-    "home@109,116",
-    "home@110,125",
-    "home@111,124",
-    "home@113,125",
-    "shop@103,113",
-    "shop@103,114",
-    "shop@103,117",
-    "tree@92,118",
-    "utility@100,125"
+  "title": "梦城 Dreamcity · 慢慢建一座城",
+  "date": "建城第 1 年 · 10 月 13 日",
+  "clock": "☀ 10:27 · 秋 · 多云",
+  "pop": "726",
+  "money": "¥19,832",
+  "toolName": "公共",
+  "toast": null,
+  "guide": "建一座水电站",
+  "welcomeOpen": false,
+  "welcomeVisible": false,
+  "toolsPressed": [
+    "service"
   ],
-  "day": 137,
-  "money": 13320
+  "speedPressed": [],
+  "layersPressed": [],
+  "drawers": {
+    "settings": false,
+    "finance": false
+  },
+  "dreamcity": {
+    "buildings": 129,
+    "pop": 726,
+    "day": 42,
+    "money": 19832,
+    "cityName": "银杏街区",
+    "tool": "service"
+  }
 }
