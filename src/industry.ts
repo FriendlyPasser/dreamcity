@@ -4,8 +4,8 @@
 import { CHAINS } from './chains';
 import { chainTrade, type ChainBalance, type ChainGroup, type ChainId, type ChainStats, type Commodity } from './goods';
 
-export type Stage = 'import' | 'raw' | 'proc' | 'sell' | 'export';
-export const STAGES: Stage[] = ['import', 'raw', 'proc', 'sell', 'export'];
+export const STAGES = ['import', 'raw', 'proc', 'sell', 'want'] as const;
+export type Stage = typeof STAGES[number] | 'export';
 // Why a chain falls short, worst first: residents' money, too few shops, the freight cap, raw material, processing, no way to
 // the outside (parts, or a network with no gate), the city out of money for imports. out: exports the freight cap held back.
 export type Short = 'poor' | 'shops' | 'freight' | 'raw' | 'proc' | 'cutoff' | 'broke' | 'out';
@@ -46,9 +46,17 @@ export const SHORT_TEXT: Record<Short, (k: Commodity) => string> = {
  broke: k => `城市资金为负，进口不起${k.words.name}`,
  out: () => '出城货运满了，有货运不出去：把出城的路改成大道，或建一座货运站',
 };
-export type Node = { stage: Stage; label: string; value: string; short: boolean };
-export type IndustryRow = { id: ChainId; name: string; unit: string; layer: string; nodes: Node[]; short: Short | null; note: string; fed: number; want: number };
-const n = (v: number) => Math.round(v).toLocaleString('zh-CN');
+// Keep a positive sub-unit flow distinguishable from zero (e.g. 0.45 imported appliances).
+export const industryNumber = (v: number) => v > 0 && v < 1
+ ? Number(v.toPrecision(2)).toLocaleString('zh-CN', { maximumFractionDigits: 20 })
+ : Math.round(v).toLocaleString('zh-CN');
+export type Node = { stage: Stage; label: string; value: number; capacity: number | null; short: boolean };
+export type IndustryRow = {
+ id: ChainId; name: string; unit: string; rawName: string; goodsName: string; layer: string;
+ nodes: Node[]; short: Short | null; shortText: string; fed: number;
+ rawLocal: number; rawIn: number; rawOut: number; local: number; proc: number;
+ imported: number; exported: number; sold: number; want: number;
+};
 // One row per chain. bal: today's balance from the analysis (per network); stats: the saved day totals, used as a single
 // network when there is no analysis yet (right after loading).
 export function industryRows(chains: Record<ChainId, { bal?: ChainBalance | null; stats: ChainStats }>): IndustryRow[] {
@@ -57,14 +65,20 @@ export function industryRows(chains: Record<ChainId, { bal?: ChainBalance | null
   const groups: ChainGroup[] = bal?.groups ?? [{ ...s, comp: 0, outside: s.imported+s.rawIn+s.exported+s.rawOut > 0, ship: 0 }];
   const short = s.want >= 1 || s.heldOut >= 1 ? worstShort(shortfalls(k, groups), Math.max(1, .02*s.want)) : null, at = short ? STAGE_OF[short] : null;
   const nodes: Node[] = [
-   { stage: 'import', label: '进口', value: s.imported+s.rawIn >= .5 ? `${w.goods} ${n(s.imported)} · ${w.raw} ${n(s.rawIn)}` : '没有', short: at === 'import' },
-   { stage: 'raw', label: k.raw ? `${w.raw} · ${w.rawSite}` : w.raw, value: k.raw ? `${n(s.raw)} ${u}` : '只能从城外运来', short: at === 'raw' },
-   { stage: 'proc', label: `${w.procSite}${k.raw ? '加工' : '组装'}`, value: `${n(s.local)} / ${n(s.proc)} ${u}`, short: at === 'proc' },
-   { stage: 'sell', label: '商店卖出', value: `${n(s.sold)} / ${n(s.want)} ${u}`, short: at === 'sell' },
-   { stage: 'export', label: '出口', value: s.exported+s.rawOut >= .5 ? `${w.goods} ${n(s.exported)}${k.raw ? ` · ${w.raw} ${n(s.rawOut)}` : ''}` : '没有', short: at === 'export' },
+   { stage: 'import', label: '城外运进', value: s.rawIn+s.imported, capacity: null, short: at === 'import' },
+   { stage: 'raw', label: k.raw ? `${w.raw} · ${w.rawSite}` : w.raw, value: k.raw ? s.raw : s.rawIn, capacity: null, short: at === 'raw' },
+   { stage: 'proc', label: `${w.procSite}${k.raw ? '加工' : '组装'}`, value: s.local, capacity: s.proc, short: at === 'proc' },
+   { stage: 'sell', label: '商店卖出', value: s.sold, capacity: null, short: at === 'sell' },
+   { stage: 'want', label: '居民想要', value: s.sold, capacity: s.want, short: false },
+   { stage: 'export', label: '运出城', value: s.exported+s.rawOut, capacity: null, short: at === 'export' },
   ];
-  const note = short ? SHORT_TEXT[short](k) : s.want < 1 ? `还没有人家要${w.name}` : `${w.name}够用。居民买到 ${Math.round(s.fed*100)}%`;
-  return { id: k.id, name: w.name, unit: u, layer: short === 'freight' || short === 'out' ? 'traffic' : CHAIN_LAYER[k.id], nodes, short, note, fed: s.fed, want: s.want };
+  return {
+   id: k.id, name: w.name, unit: u, rawName: w.raw, goodsName: w.goods,
+   layer: short === 'freight' || short === 'out' ? 'traffic' : CHAIN_LAYER[k.id],
+   nodes, short, shortText: short ? SHORT_TEXT[short](k) : '', fed: s.fed,
+   rawLocal: s.raw, rawIn: s.rawIn, rawOut: s.rawOut, local: s.local, proc: s.proc,
+   imported: s.imported, exported: s.exported, sold: s.sold, want: s.want,
+  };
  });
 }
 // Today's import cost and export income per commodity, at each network's freight discount (the money shops and workshops paid

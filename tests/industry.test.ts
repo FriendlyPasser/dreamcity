@@ -24,29 +24,30 @@ function run(plan: Parameters<typeof industryDistrict>[0], days = 40) {
 }
 const byKind = (c: City, k: Kind) => [...c.buildings.values()].filter(b => b.kind === k).sort((p, q) => p.id-q.id);
 
-test('industry panel: one row per commodity, five links from imports to exports, nothing marked in a city that has it all', () => {
+test('industry panel: one row per commodity, five stations from imports to residents, nothing marked in a city that has it all', () => {
  const { rows, sim } = run('self');
  assert.deepEqual(rows.map(r => r.name), ['食物', '日用品', '电器']);
  for (const r of rows) {
-  assert.deepEqual(r.nodes.map(n => n.stage), STAGES);
-  assert.equal(r.short, null, `${r.name}: ${r.note}`); assert.ok(r.nodes.every(n => !n.short));
-  assert.match(r.note, /够用。居民买到 \d+%/);
+  assert.deepEqual(r.nodes.filter(n => n.stage !== 'export').map(n => n.stage), STAGES);
+  assert.equal(r.short, null, `${r.name}: ${r.shortText}`); assert.ok(r.nodes.every(n => !n.short));
+  assert.equal(r.shortText, '');
  }
  // The numbers are the day's totals: raw grown, goods made over capacity, sold over wanted.
  const food = rows[0];
- assert.equal(food.nodes[1].value, `${Math.round(sim.food.raw).toLocaleString('zh-CN')} 份`);
- assert.equal(food.nodes[3].value, `${Math.round(sim.food.sold).toLocaleString('zh-CN')} / ${Math.round(sim.food.want).toLocaleString('zh-CN')} 份`);
+ assert.equal(food.nodes[1].value, sim.food.raw);
+ assert.equal(food.nodes[3].value, sim.food.sold);
  // Appliances have no raw site: parts only come from outside.
- assert.equal(rows[2].nodes[1].value, '只能从城外运来');
+ assert.equal(rows[2].nodes[1].value, sim.appl.rawIn);
+ assert.equal(food.nodes[4].capacity, sim.food.want);
  assert.deepEqual(rows.map(r => r.layer), ['supply', 'supplyDaily', 'supplyAppl']);
 });
 test('industry panel: the short link is marked and points at its layer (no gate: parts; no forestry: wood)', () => {
  const cut = run('cutNoWood').rows;
  const daily = cut[1], appl = cut[2];
  assert.equal(daily.short, 'raw'); assert.ok(daily.nodes.find(n => n.stage === 'raw')!.short);
- assert.match(daily.note, /木材不够：划一片林业区/); assert.equal(daily.layer, 'supplyDaily');
+ assert.match(daily.shortText, /木材不够：划一片林业区/); assert.equal(daily.layer, 'supplyDaily');
  assert.equal(appl.short, 'cutoff'); assert.ok(appl.nodes.find(n => n.stage === 'import')!.short);
- assert.match(appl.note, /零件只能从城外运来/); assert.equal(appl.layer, 'supplyAppl');
+ assert.match(appl.shortText, /零件只能从城外运来/); assert.equal(appl.layer, 'supplyAppl');
  // A city with wood but no gate: daily goods are fine, appliances still short.
  const wood = run('cut').rows;
  assert.equal(wood[1].short, null); assert.equal(wood[2].short, 'cutoff');
@@ -65,12 +66,12 @@ test('industry panel: too few shops, residents short of money, the freight cap a
  assert.equal(industryRows({ food: { stats: big }, daily: { stats: { ...big, want: 0, need: 0, sold: 0, imported: 0, retail: 0 } }, appl: { stats: { ...big, want: 0, need: 0, sold: 0, imported: 0, retail: 0 } } })[0].short, null);
  // The freight cap jumps to the traffic layer, where the trucks are.
  const freight = industryRows({ food: { bal: { groups: [g({ imported: 50, heldIn: 50, sold: 50 })] } as any, stats: { ...big, want: 100, need: 100, sold: 50, imported: 50, heldIn: 50, fed: .5 } }, daily: { stats: big }, appl: { stats: big } })[0];
- assert.equal(freight.short, 'freight'); assert.equal(freight.layer, 'traffic'); assert.match(freight.note, /货运站/);
+ assert.equal(freight.short, 'freight'); assert.equal(freight.layer, 'traffic'); assert.match(freight.shortText, /货运站/);
 });
 test('industry panel: without an analysis (just loaded) it reads the saved day totals', () => {
  const { sim } = run('cut');
  const rows = industryRows(input(null, sim));
- assert.equal(rows[2].short, 'cutoff'); assert.equal(rows[0].nodes[3].value, `${Math.round(sim.food.sold).toLocaleString('zh-CN')} / ${Math.round(sim.food.want).toLocaleString('zh-CN')} 份`);
+ assert.equal(rows[2].short, 'cutoff'); assert.equal(rows[0].nodes[3].value, sim.food.sold);
 });
 test('supply layers: one per commodity, -1 off its buildings, each building its share in that chain', () => {
  const { city, a } = run('self'), n = city.size;

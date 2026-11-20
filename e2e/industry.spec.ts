@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 
 // #103 step 5: the industry panel. Opens from the 产业 entry on the info rail; one row per commodity, fully visible at every
 // viewport (@layout: 1440×900, 1280×800, 960×600, 390×844); a link jumps to that commodity's supply layer.
-test('产业面板：三种商品各一行，在视口内完整可见，点一格跳到对应的供应图层 @layout', async ({ page, game }) => {
+test('产业面板：三种商品各一张流量卡，在视口内完整可见，点一格跳到对应的供应图层 @layout', async ({ page, game }) => {
   await game.boot();
   await expect.poll(() => game.dc(d => d.sim.food.want)).toBeGreaterThan(0);
   const vp = viewport(page);
@@ -15,12 +15,31 @@ test('产业面板：三种商品各一行，在视口内完整可见，点一�
   const [box] = await boxOf(page, ['#industry-dialog']);
   expect(inside(box, vp), `panel inside the viewport ${JSON.stringify(box)}`).toBe(true);
   expect(await dlg.evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'no sideways overflow').toBe(true);
-  // Fully visible: the dialog does not scroll, and every row, node and note is on screen and not covered.
+  // Fully visible: the dialog does not scroll, and every card and station is on screen and not covered.
   expect(await dlg.evaluate(e => e.scrollHeight <= e.clientHeight + 1), 'the whole panel fits without scrolling').toBe(true);
-  await expectClickable(page, ['#industry-dialog .ind-name', '#industry-dialog .ind-node button', '#industry-close'], 'industry panel');
-  const notes = await boxOf(page, ['.ind-row:nth-child(1) .ind-note', '.ind-row:nth-child(2) .ind-note', '.ind-row:nth-child(3) .ind-note']);
-  for (const b of notes) expect(inside(b, vp), `${b.s} inside`).toBe(true);
-  for (const node of await dlg.locator('.ind-node button').all()) expect(await node.evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'node text fits its box').toBe(true);
+  await expectClickable(page, ['#industry-dialog .ind-name', '#industry-dialog .ind-node:not([hidden]) button', '#industry-close'], 'industry panel');
+  await expect(dlg.locator('#industry-title')).toHaveText('产业');
+  await expect(dlg.locator('.ind-note, .ind-sub')).toHaveCount(0);
+  for (const row of await dlg.locator('.ind-row').all()) {
+    await expect(row.locator('.ind-node:not([data-stage="export"])')).toHaveCount(5);
+    await expect(row.locator('.ind-fed')).toContainText('买到');
+    for (const path of await row.locator('.ind-band').all()) {
+      expect(Number(await path.getAttribute('data-amount'))).toBeGreaterThanOrEqual(0);
+      expect(await path.getAttribute('d')).toMatch(/^M .* C /);
+    }
+  }
+  for (const node of await dlg.locator('.ind-node:not([hidden]) button').all()) {
+    expect(await node.evaluate(e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1), 'station text fits without clipping').toBe(true);
+    const sizes = await node.evaluate(e => Array.from(e.querySelectorAll('b, .ind-amount, .ind-capacity, .ind-unit')).map(n => parseFloat(getComputedStyle(n).fontSize)));
+    expect(Math.min(...sizes), 'station font never below 11px').toBeGreaterThanOrEqual(11);
+  }
+  if (vp.width < 600) for (const label of await dlg.locator('.ind-label, .ind-parts').all()) await expect(label).toBeHidden();
+  const station = await dlg.locator('[data-chain="daily"] [data-stage="proc"]').elementHandle();
+  const band = await dlg.locator('[data-chain="daily"] [data-flow="stock"]').elementHandle();
+  const snapshots = await game.dc(d => d.worker.snapshots);
+  await expect.poll(() => game.dc(d => d.worker.snapshots)).toBeGreaterThan(snapshots+1);
+  expect(await station!.evaluate(e => e === document.querySelector('[data-chain="daily"] [data-stage="proc"]')), 'station survives live refresh').toBe(true);
+  expect(await band!.evaluate(e => e === document.querySelector('[data-chain="daily"] [data-flow="stock"]')), 'ribbon survives live refresh').toBe(true);
   // 日用品 row, its processing link: the daily-goods supply layer.
   await dlg.locator('.ind-row[data-chain="daily"] .ind-node[data-stage="proc"] button').click();
   await expect(dlg).toBeHidden();
@@ -32,6 +51,59 @@ test('产业面板：三种商品各一行，在视口内完整可见，点一�
   await page.click('#rail-food');
   await page.keyboard.press('Escape');
   await expect(dlg).toBeHidden();
+});
+
+test('产业流量图：空城无假流量，自由建造的大数量保留完整数字且不溢出 @layout', async ({ page, game }) => {
+  await game.boot();
+  await game.newCity();
+  if (await page.locator('#guide-skip').isVisible()) await page.click('#guide-skip');
+  // Guided starts leave the utility picker open; close it before using the rail on a phone.
+  await game.tool('select');
+  if (await game.speed() !== '0') await page.click(`[data-speed="${await game.speed()}"]`);
+  await expect.poll(() => game.speed()).toBe('0');
+  await page.click('#rail-food');
+  const dlg = page.locator('#industry-dialog');
+  await expect(dlg).toBeVisible();
+  for (const band of await dlg.locator('.ind-band').all()) {
+    await expect(band).toHaveAttribute('data-amount', '0');
+    expect(await band.evaluate(e => getComputedStyle(e).display)).toBe('none');
+  }
+  for (const meter of await dlg.locator('[data-stage="proc"] .ind-meter i').all())
+    expect(await meter.evaluate(e => e.style.width)).toBe('0%');
+  await page.keyboard.press('Escape');
+  await game.openSettings();
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
+  // A valid saved-day snapshot with deliberately large balanced amounts: imports must not be sent through processing.
+  const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const g: unknown = JSON.parse(await readFile((await dl.path())!, 'utf8'));
+  if (!object(g) || !object(g.sim)) throw new Error('export did not contain a simulation');
+  const sim = g.sim;
+  Object.assign(sim, { free:1, money:1_000_000_000, cityName:'大数量流量校验' });
+  for (const id of ['food', 'daily', 'appl']) {
+    const stats = sim[id];
+    if (!object(stats)) throw new Error(`missing saved ${id} totals`);
+    Object.assign(stats, {
+    raw: 1_500_000, rawIn: 200_000, local: 1_700_000, proc: 2_000_000, rawOut: 0,
+    exported: 500_000, imported: 1_000_000, sold: 2_200_000, want: 3_000_000, need: 3_000_000,
+    retail: 3_000_000, fed: 2_200_000/3_000_000,
+    });
+  }
+  await page.locator('#import-file').setInputFiles({ name:'large-flow.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(g)) });
+  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('大数量流量校验');
+  await expect(page.locator('#money')).toHaveText('不限');
+  await page.click('#rail-food');
+  await expect(dlg).toBeVisible();
+  expect(await dlg.evaluate(e => e.scrollHeight <= e.clientHeight+1 && e.scrollWidth <= e.clientWidth+1)).toBe(true);
+  for (const node of await dlg.locator('.ind-node:not([hidden]) button').all()) {
+    const dimensions = await node.evaluate(e => ({label:e.getAttribute('aria-label'),width:e.clientWidth,scrollWidth:e.scrollWidth,height:e.clientHeight,scrollHeight:e.scrollHeight}));
+    expect(dimensions.scrollHeight <= dimensions.height+1 && dimensions.scrollWidth <= dimensions.width+1, `large numbers stay complete: ${JSON.stringify(dimensions)}`).toBe(true);
+  }
+  await expect(dlg.locator('[data-chain="food"] [data-stage="want"] .ind-amount')).toHaveText('2,200,000');
+  await expect(dlg.locator('[data-chain="food"] [data-stage="want"] .ind-capacity')).toContainText('3,000,000');
+  await expect(dlg.locator('[data-chain="food"] [data-flow="imported"]')).toHaveAttribute('data-amount','1000000');
+  await expect(dlg.locator('[data-chain="food"] [data-flow="exported"]')).toHaveAttribute('data-amount','500000');
+  await expect(dlg.locator('[data-chain="food"] [data-flow="gap"]')).toHaveAttribute('data-amount','800000');
+  await expect(dlg.locator('.ind-note, .ind-sub')).toHaveCount(0);
 });
 
 test('产业面板：断了城外的路，日用品那一行标出短的一环（没有林场），点击跳到日用品供应图层', async ({ page, game }) => {
@@ -56,8 +128,12 @@ test('产业面板：断了城外的路，日用品那一行标出短的一环�
   await expect(row).toHaveClass(/warn/);
   await expect(row.locator('.ind-node.short')).toHaveCount(1);
   await expect(row.locator('.ind-node.short[data-stage="raw"]')).toHaveCount(1);
-  await expect(row.locator('.ind-note')).toContainText('木材不够：划一片林业区');
-  await row.locator('.ind-note button').click();
+  await expect(row.locator('.ind-node.short .ind-short')).toHaveAttribute('aria-label', '原料不够');
+  await expect(row.locator('.ind-node.short button')).toHaveAttribute('aria-label', /木材不够：划一片林业区/);
+  await expect(row.locator('.ind-note')).toHaveCount(0);
+  expect(await row.locator('.ind-node.short button').evaluate(e => e.scrollWidth <= e.clientWidth+1 && e.scrollHeight <= e.clientHeight+1), 'shortage badge must not overflow station text').toBe(true);
+  await expect(row.locator('[data-flow="gap"]')).toHaveAttribute('data-amount', /[1-9]/);
+  await row.locator('.ind-node.short button').click();
   await expect(page.locator('#industry-dialog')).toBeHidden();
   await expect(page.locator('#layer-legend-name')).toHaveText('日用品供应');
 });

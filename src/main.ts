@@ -203,9 +203,9 @@ function updateHud(){
  {const t=jobsTip(sim.pop,analysis?.traffic.employment);$('#rail-jobs .info-tip').textContent=t;$('#rail-jobs').setAttribute('aria-label',t);}
  // #53: food residents got / food they need, per day; the tip breaks it down.
  {const f=sim.food,rows=industryRows(industryInput()),bad=rows.filter(r=>r.short&&r.short!=='out');$('#food').textContent=f.need?`${kilo(Math.round(f.sold))}/${kilo(Math.round(f.need))}`:'—';$('#rail-food').classList.toggle('warn',bad.length>0);
-  // #103: the rail entry opens the industry panel; its tip names each commodity's share met and the first short link.
+  // The rail entry opens the flow diagram; detailed bottleneck reasons belong to its stations.
   const more=rows.filter(r=>r.want>=1).map(r=>`${r.name}买到 ${Math.round(r.fed*100)}%`).join('，');
-  const t=f.need?`产业 · ${more}。${bad.length?`${bad[0].name}：${bad[0].note}。`:''}点击看产业面板`:'产业 · 还没有居民。点击看产业面板';$('#rail-food .info-tip').textContent=t;$('#rail-food').setAttribute('aria-label',t);
+  const t=f.need?`产业 · ${more}。点击看产业面板`:'产业 · 还没有居民。点击看产业面板';$('#rail-food .info-tip').textContent=t;$('#rail-food').setAttribute('aria-label',t);
   if(industryDialog().open)paintIndustry(industryInput());}
  const u=analysis?.utility;$('#power').textContent=u?`${kilo(u.demand)}/${kilo(u.capacity)}`:'—';$('#rail-power').classList.toggle('warn',!!u&&u.demand>u.capacity);
  if(serviceDialog().open)paintServices(city,sim,analysis);
