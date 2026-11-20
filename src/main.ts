@@ -1,7 +1,7 @@
 import { Application, Container, Graphics, Rectangle, Sprite, Text, type Texture } from 'pixi.js';
 import { createNew, canExpand, expandPrice, expandLeft, blockInfo, openCount } from './terrain';
 import { BLOCK, PRESET_LABEL, type Preset, City, createDemo, iso, uniso, zoomAt, seeded, roadShape, drawOrder, depthKey, SERVICE_KINDS, CHUNK, MAP_SIZE, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
-import { ArtCache, artKey, heightOf, INK, mix } from './art';
+import { ArtCache, artKey, isSeamlessPlot, plotMaskOf, heightOf, INK, mix } from './art';
 import { newState, openDemo, census, computeDemand, dateLabel, effectiveCoverage, roadDistance, serviceBudget, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, LANDMARKS, landmarkIn } from './landmarks';
@@ -656,23 +656,27 @@ function person(px:number,py:number,r:()=>number){
 // Visible buildings back to front; each may carry a bunting sprite and a night-window sprite drawn right above it.
 // Visible buildings back to front. The full order is sorted once per city change; panning only filters it.
 let cityVersion=0,objectsKey='',sortedKey='',sortedAll:Building[]=[];
+const lookOf=(b:Building)=>isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(city,b)}:b;
 function updateObjects(){
  const b=visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${season}|${night>0||glow>0}`;
  if(key===objectsKey){applyLight();return;}objectsKey=key;
  if(sortedKey!==`${cityVersion}|${season}`){sortedKey=`${cityVersion}|${season}`;
   // Footprint-centre order (core.ts drawOrder), checked up to 3×3 / 4×4 in tests/occlusion.test.ts.
   sortedAll=[...city.buildings.values()].sort(drawOrder);
-  for(const [id,s]of sprites){const bb=city.buildings.get(id);if(!bb||artKey(bb,season,facadeOf())!==s.key){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();sprites.delete(id);}}
+  for(const [id,s]of sprites){const bb=city.buildings.get(id);if(!bb||artKey(lookOf(bb),season,facadeOf())!==s.key){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();sprites.delete(id);}}
   // Season / city change drops old art keys; keep only textures still referenced by remaining sprites (#29).
   cache.retain(new Set([...sprites.values()].map(s=>s.key)));}
  ordered=[];
  for(const e of sortedAll)if(e.x+e.w>=b.x0&&e.x<=b.x1&&e.y+e.d>=b.y0&&e.y<=b.y1)ordered.push(e);
  const list:Sprite[]=[];
  for(const bd of ordered){
-  let s=sprites.get(bd.id);const o=iso(bd.x,bd.y);
-  if(!s){const art=cache.get(bd,season,facadeOf());s={sprite:new Sprite(art.texture),flag:null,flags:null,lit:null,key:artKey(bd,season,facadeOf()),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height};s.sprite.position.set(o.x+art.x,o.y+art.y);
-   if(art.flags){s.flags=[art.flags[0].texture,art.flags[1].texture];s.flag=new Sprite(s.flags[0]);s.flag.position.set(o.x+art.flags[0].x,o.y+art.flags[0].y);}sprites.set(bd.id,s);}
-  if(!s.lit&&(night>0||glow>0)){const lit=cache.lit(bd,season,facadeOf());if(lit){s.lit=new Sprite(lit.texture);s.lit.position.set(o.x+lit.x,o.y+lit.y);}}
+  let s=sprites.get(bd.id);
+  if(!s||(!s.lit&&(night>0||glow>0))){
+   const o=iso(bd.x,bd.y),look=lookOf(bd);
+   if(!s){const art=cache.get(look,season,facadeOf());s={sprite:new Sprite(art.texture),flag:null,flags:null,lit:null,key:artKey(look,season,facadeOf()),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height};s.sprite.position.set(o.x+art.x,o.y+art.y);
+    if(art.flags){s.flags=[art.flags[0].texture,art.flags[1].texture];s.flag=new Sprite(s.flags[0]);s.flag.position.set(o.x+art.flags[0].x,o.y+art.flags[0].y);}sprites.set(bd.id,s);}
+   if(!s.lit&&(night>0||glow>0)){const lit=cache.lit(look,season,facadeOf());if(lit){s.lit=new Sprite(lit.texture);s.lit.position.set(o.x+lit.x,o.y+lit.y);}}
+  }
   list.push(s.sprite);if(s.flag)list.push(s.flag);if(s.lit)list.push(s.lit);
  }
  const kids=objects.children;
@@ -704,7 +708,7 @@ function placeWalkers(){
 // zoomed in enough to see it; the caps in growth.ts keep a burst of growth cheap.
 function landing(bd:Building){
  if(camera.zoom<.45||reducedMotion.matches)return;
- const o=iso(bd.x,bd.y),art=cache.get(bd,season,facadeOf());
+ const o=iso(bd.x,bd.y),art=cache.get(lookOf(bd),season,facadeOf());
  growth.land([iso(bd.x,bd.y+bd.d),iso(bd.x+bd.w,bd.y+bd.d),iso(bd.x+bd.w,bd.y)],art.signs.map(p=>({x:o.x+p.x,y:o.y+p.y})));
  if(bd.kind==='tree')growth.plant(bd.id,performance.now());
 }

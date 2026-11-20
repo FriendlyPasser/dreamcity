@@ -5,7 +5,7 @@ import { createDemo, City, ZONE_OF, isService, housesPeople, MAP_SIZE, type Kind
 import { newState, step, analyze, analyzeTimed, clearAnalysisCache, type SimState, type Analysis, type AnalyzeBreakdown } from './sim';
 import { SimHost, BuildingMirror } from './simhost';
 import { findPath } from './traffic';
-import { artKey } from './art';
+import { artKey, isSeamlessPlot, plotMaskOf } from './art';
 import type { Season } from './seasons';
 import { stopSpot, planLine, LINE_COLORS } from './transit';
 import { createNew } from './terrain';
@@ -223,7 +223,7 @@ export function measureTextureKeys(name: ScenarioName): { buildings: number; key
   const keysPerSeason: number[] = [];
   for (const season of seasons) {
     const keys = new Set<string>();
-    for (const b of city.buildings.values()) { const k = artKey(b, season); keys.add(k); all.add(k); }
+    for (const b of city.buildings.values()) { const k = artKey(isSeamlessPlot(b.kind) ? { ...b, plotMask: plotMaskOf(city, b) } : b, season); keys.add(k); all.add(k); }
     keysPerSeason.push(keys.size);
   }
   return { buildings: city.buildings.size, keysPerSeason, uniqueKeys: all.size };
@@ -238,10 +238,10 @@ export function measureCacheChurn(swaps = 6): { withoutClear: number[]; withClea
   for (let i = 0; i < swaps; i++) {
     const city = i % 2 === 0 ? createDemo(false) : createDemo(true);
     const season: Season = (['spring', 'summer', 'autumn', 'winter'] as Season[])[i % 4];
-    for (const b of city.buildings.values()) retained.add(artKey(b, season));
+    for (const b of city.buildings.values()) retained.add(artKey(isSeamlessPlot(b.kind) ? { ...b, plotMask: plotMaskOf(city, b) } : b, season));
     withoutClear.push(retained.size);
     const fresh = new Set<string>();
-    for (const b of city.buildings.values()) fresh.add(artKey(b, season));
+    for (const b of city.buildings.values()) fresh.add(artKey(isSeamlessPlot(b.kind) ? { ...b, plotMask: plotMaskOf(city, b) } : b, season));
     withClear.push(fresh.size);
   }
   return { withoutClear, withClear };

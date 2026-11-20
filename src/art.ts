@@ -1,7 +1,7 @@
 import { isLandmark } from './landmarks';
 import { isLarge, type LargeKind } from './large';
 import { Graphics, Rectangle, type Application, type Texture } from 'pixi.js';
-import { iso, palette, seeded, isService, ZONE_OF, housesPeople, type Building, type Point, type ServiceKind, type WealthTier } from './core';
+import { iso, palette, seeded, isService, ZONE_OF, housesPeople, type Building, type City, type Kind, type Point, type ServiceKind, type WealthTier } from './core';
 import type { Season } from './seasons';
 import { SHOPS, shopIndex, type Shop } from './shops';
 // Style tokens: soft warm-brown ink (not black) and three-tone faces (top lightest, left base, right darkest),
@@ -103,7 +103,39 @@ function balcony(g:Graphics,x:number,y:number,len:number,z:number){
 // signs: centres of a shop's signs in the art's local space (the opening flash, #83 part 5).
 export type BuildingArt={g:Graphics;glow:Graphics;flags:Graphics[];signs:Point[]};
 // id picks the shop kind of shops and mixed-use buildings (#81); without it they get the plain storefront.
-type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number;wealth?:WealthTier};
+export type PlotKind = 'farm' | 'forest';
+export const isSeamlessPlot = (k: Kind): k is PlotKind => k === 'farm' || k === 'forest';
+export type PlotMask = number;
+/**
+ * Perimeter same-kind neighbour bitmask for a w×d farm or forest plot:
+ * - bits [0 .. w-1]:           N edge (-y), tiles (x + i, y - 1)
+ * - bits [w .. 2w-1]:          S edge (+y), tiles (x + i, y + d)
+ * - bits [2w .. 2w+d-1]:       W edge (-x), tiles (x - 1, y + j)
+ * - bits [2w+d .. 2w+2d-1]:    E edge (+x), tiles (x + w, y + j)
+ * - bits [2w+2d .. 2w+2d+3]:   NW, NE, SW, SE outer corners (each set only when both incident edge tiles match)
+ */
+export function plotMaskOf(city: Pick<City, 'at'>, b: Pick<Building, 'x' | 'y' | 'w' | 'd' | 'kind'>): PlotMask {
+ if (!isSeamlessPlot(b.kind)) return 0;
+ const { x, y, w, d, kind } = b;
+ if (2 * w + 2 * d + 4 > 30) return 0;
+ const same = (gx: number, gy: number) => city.at(gx, gy)?.kind === kind;
+ let mask = 0;
+ for (let i = 0; i < w; i++) {
+  if (same(x + i, y - 1)) mask |= 1 << i;
+  if (same(x + i, y + d)) mask |= 1 << (w + i);
+ }
+ for (let j = 0; j < d; j++) {
+  if (same(x - 1, y + j)) mask |= 1 << (2 * w + j);
+  if (same(x + w, y + j)) mask |= 1 << (2 * w + d + j);
+ }
+ const c = 2 * w + 2 * d;
+ if ((mask & 1) && (mask & (1 << (2 * w))) && same(x - 1, y - 1)) mask |= 1 << c;
+ if ((mask & (1 << (w - 1))) && (mask & (1 << (2 * w + d))) && same(x + w, y - 1)) mask |= 1 << (c + 1);
+ if ((mask & (1 << w)) && (mask & (1 << (2 * w + d - 1))) && same(x - 1, y + d)) mask |= 1 << (c + 2);
+ if ((mask & (1 << (2 * w - 1))) && (mask & (1 << (2 * w + 2 * d - 1))) && same(x + w, y + d)) mask |= 1 << (c + 3);
+ return mask;
+}
+export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number;wealth?:WealthTier;plotMask?:PlotMask};
 export function drawBuilding(b:Look,season:Season='autumn',facade=false):BuildingArt{
  const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()],signs:[]};
  glow=out.glow;flags=out.flags;signs=out.signs;
@@ -121,8 +153,8 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  if(isLarge(b.kind))return drawLarge(g,b.kind,season,c,rand);
  if(b.kind==='depot'||b.kind==='dock')return drawFreight(g,b.kind,season,rand);
  if(b.kind==='park')return drawPark(g,b.w,b.d,season);
- if(b.kind==='farm')return drawFarm(g,b.w,b.d,b.color,b.variant,season,rand);
- if(b.kind==='forest')return drawForest(g,b.w,b.d,b.color,b.variant,season,rand);
+ if(b.kind==='farm')return drawFarm(g,b.w,b.d,b.color,b.variant,season,rand,b.plotMask??0);
+ if(b.kind==='forest')return drawForest(g,b.w,b.d,b.color,b.variant,season,rand,b.plotMask??0);
  if(b.kind==='stop')return drawStop(g,season);
  if(b.kind==='tramstop')return drawTramStop(g,season);
  const x0=.08,y0=.08,w=b.w-.16,d=b.d-.16,h=heightOf(b),xr=x0+w,yl=y0+d;
@@ -637,27 +669,126 @@ const CROPS:Crop[]=[
  {spring:[0xf4a3b6,0xfdf6ec],summer:[0x6dbf6b,0xe0525a],autumn:[0xd98a5a,null]}, // flowers / strawberries
 ];
 const SOIL=[0x8a6a4a,0x9a7656,0x7d5f45];
-function drawFarm(g:Graphics,w:number,d:number,color:number,variant:number,season:Season,rand:()=>number){
- const x0=.04,y0=.04,xr=w-.04,yl=d-.04,winter=season==='winter';
+const PLOT_M=.04,PLOT_IN=.02,PLOT_BLEED=.04;
+function runs(len:number,pred:(k:number)=>boolean):[number,number][]{
+ const out:[number,number][]=[];let start=-1;
+ for(let k=0;k<len;k++){if(pred(k)){if(start<0)start=k;}else if(start>=0){out.push([start,k-1]);start=-1;}}
+ if(start>=0)out.push([start,len-1]);
+ return out;
+}
+function fillQuad(g:Graphics,x0:number,y0:number,x1:number,y1:number,col:number){
+ polygon(g,[iso(x0,y0),iso(x1,y0),iso(x1,y1),iso(x0,y1)],col,false);
+}
+function drawSeamlessGround(g:Graphics,w:number,d:number,fill:number,mask:PlotMask){
+ const M=PLOT_M,IN=PLOT_IN,BLEED=PLOT_BLEED;
+ const hasPeer=(lx:number,ly:number):boolean=>{
+  if(lx>=0&&lx<w&&ly>=0&&ly<d)return true;
+  if(!mask)return false;
+  if(ly===-1&&lx>=0&&lx<w)return (mask&(1<<lx))!==0;
+  if(ly===d&&lx>=0&&lx<w)return (mask&(1<<(w+lx)))!==0;
+  if(lx===-1&&ly>=0&&ly<d)return (mask&(1<<(2*w+ly)))!==0;
+  if(lx===w&&ly>=0&&ly<d)return (mask&(1<<(2*w+d+ly)))!==0;
+  const c=2*w+2*d;
+  if(lx===-1&&ly===-1)return (mask&(1<<c))!==0;
+  if(lx===w&&ly===-1)return (mask&(1<<(c+1)))!==0;
+  if(lx===-1&&ly===d)return (mask&(1<<(c+2)))!==0;
+  if(lx===w&&ly===d)return (mask&(1<<(c+3)))!==0;
+  return false;
+ };
+ const inkLine=(x0:number,y0:number,x1:number,y1:number)=>{const a=iso(x0,y0),e=iso(x1,y1);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:1.2,cap:'round'});};
+
+ // 1. Ground fill: core + connected bands; +x/+y bleed sits underneath later-drawn neighbours to avoid AA seams.
+ fillQuad(g,M,M,w-M,d-M,fill);
+ const connN=runs(w,i=>hasPeer(i,-1)),connS=runs(w,i=>hasPeer(i,d)),connW=runs(d,j=>hasPeer(-1,j)),connE=runs(d,j=>hasPeer(w,j));
+ for(const [i0,i1] of connN){
+  const xa=hasPeer(i0-1,0)&&hasPeer(i0-1,-1)?i0:i0+M,xb=hasPeer(i1+1,0)&&hasPeer(i1+1,-1)?i1+1:i1+1-M;
+  fillQuad(g,xa,0,xb,M+IN,fill);
+ }
+ for(const [i0,i1] of connS){
+  const xa=hasPeer(i0-1,d-1)&&hasPeer(i0-1,d)?i0:i0+M,openSe=hasPeer(i1+1,d-1)&&hasPeer(i1+1,d);
+  const xb=openSe?i1+1+(i1===w-1?BLEED:0):i1+1-M;
+  fillQuad(g,xa,d-M-IN,xb,d+BLEED,fill);
+ }
+ for(const [j0,j1] of connW){
+  const ya=hasPeer(0,j0-1)&&hasPeer(-1,j0-1)?j0:j0+M,yb=hasPeer(0,j1+1)&&hasPeer(-1,j1+1)?j1+1:j1+1-M;
+  fillQuad(g,0,ya,M+IN,yb,fill);
+ }
+ for(const [j0,j1] of connE){
+  const ya=hasPeer(w-1,j0-1)&&hasPeer(w,j0-1)?j0:j0+M,openSe=hasPeer(w-1,j1+1)&&hasPeer(w,j1+1);
+  const yb=openSe?j1+1+(j1===d-1?BLEED:0):j1+1-M;
+  fillQuad(g,w-M-IN,ya,w+BLEED,yb,fill);
+ }
+
+ // 2. Outer INK borders on non-matching edges + concave corner stubs.
+ const openN=runs(w,i=>!hasPeer(i,-1)),openS=runs(w,i=>!hasPeer(i,d)),openW=runs(d,j=>!hasPeer(-1,j)),openE=runs(d,j=>!hasPeer(w,j));
+ for(const [i0,i1] of openN)inkLine(i0===0?(hasPeer(-1,0)?0:M):i0-M,M,i1===w-1?(hasPeer(w,0)?w:w-M):i1+1+M,M);
+ for(const [i0,i1] of openS)inkLine(i0===0?(hasPeer(-1,d-1)?0:M):i0-M,d-M,i1===w-1?(hasPeer(w,d-1)?w:w-M):i1+1+M,d-M);
+ for(const [j0,j1] of openW)inkLine(M,j0===0?(hasPeer(0,-1)?0:M):j0-M,M,j1===d-1?(hasPeer(0,d)?d:d-M):j1+1+M);
+ for(const [j0,j1] of openE)inkLine(w-M,j0===0?(hasPeer(w-1,-1)?0:M):j0-M,w-M,j1===d-1?(hasPeer(w-1,d)?d:d-M):j1+1+M);
+ for(const [i0,i1] of connN){
+  if(i0>0||(hasPeer(-1,0)&&!hasPeer(-1,-1)))inkLine(i0+M,0,i0+M,M);
+  if(i1<w-1||(hasPeer(w,0)&&!hasPeer(w,-1)))inkLine(i1+1-M,0,i1+1-M,M);
+ }
+ for(const [i0,i1] of connS){
+  if(i0>0||(hasPeer(-1,d-1)&&!hasPeer(-1,d)))inkLine(i0+M,d-M,i0+M,d);
+  if(i1<w-1||(hasPeer(w,d-1)&&!hasPeer(w,d)))inkLine(i1+1-M,d-M,i1+1-M,d);
+ }
+ for(const [j0,j1] of connW){
+  if(j0>0||(hasPeer(0,-1)&&!hasPeer(-1,-1)))inkLine(0,j0+M,M,j0+M);
+  if(j1<d-1||(hasPeer(0,d)&&!hasPeer(-1,d)))inkLine(0,j1+1-M,M,j1+1-M);
+ }
+ for(const [j0,j1] of connE){
+  if(j0>0||(hasPeer(w-1,-1)&&!hasPeer(w,-1)))inkLine(w-M,j0+M,w,j0+M);
+  if(j1<d-1||(hasPeer(w-1,d)&&!hasPeer(w,d)))inkLine(w-M,j1+1-M,w,j1+1-M);
+ }
+ return {hasPeer,openN,openS,openW,openE};
+}
+function drawFarm(g:Graphics,w:number,d:number,color:number,variant:number,season:Season,rand:()=>number,mask:PlotMask=0){
+ const M=PLOT_M,winter=season==='winter';
  const [crop,speck]=winter?[0xf4f6fb,null]:CROPS[color%CROPS.length][season],soil=winter?0xd9dbe6:SOIL[variant%SOIL.length];
- polygon(g,[iso(x0,y0),iso(xr,y0),iso(xr,yl),iso(x0,yl)],soil,1.2);
- // Furrows: crop strips alternating with soil, along x or along y.
- const alongX=variant%2===0,len=alongX?d:w,n=Math.round(len*4);
- for(let i=0;i<n;i++){const a=(alongX?y0:x0)+i*((alongX?yl-y0:xr-x0)/n)+.04,b=a+(alongX?yl-y0:xr-x0)/n*.55;
-  polygon(g,alongX?[iso(x0+.06,a),iso(xr-.06,a),iso(xr-.06,b),iso(x0+.06,b)]:[iso(a,y0+.06),iso(b,y0+.06),iso(b,yl-.06),iso(a,yl-.06)],crop,false);
-  if(speck!==null)for(let k=0;k<3;k++)if(rand()<.7){const t=(alongX?x0:y0)+.15+rand()*((alongX?xr-x0:yl-y0)-.3),p=alongX?iso(t,(a+b)/2):iso((a+b)/2,t);g.circle(p.x,p.y-1,1.5).fill(speck);}}
- // Fence posts along the front edge.
- for(let i=0,k=Math.round(w*3);i<=k;i++){const t=x0+i*(xr-x0)/k,a=iso(t,yl),e=iso(t,yl,6);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0x9a7656,width:1.2});}
- {const a=iso(x0,yl,4),e=iso(xr,yl,4);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0x9a7656,width:1});}
+ const {hasPeer,openN,openS,openW,openE}=drawSeamlessGround(g,w,d,soil,mask);
+
+ // 3. Furrows: per-tile slices along x or y so rows align across seams without crossing concave/open edges.
+ const alongX=variant%2===0;
+ const allN=openN.length===0,allS=openS.length===0,allW=openW.length===0,allE=openE.length===0;
+ if(alongX){
+  for(let j=0;j<d;j++){
+   const fx0=hasPeer(-1,j)?M:M+.06,fx1=hasPeer(w,j)?w-M:w-M-.06;
+   const ya=j===0&&!allN?M:j,yb=j===d-1&&!allS?d-M:j+1,step=(yb-ya)/4;
+   for(let r=0;r<4;r++){
+    const a=ya+r*step+step*.225,b=a+step*.55;
+    fillQuad(g,fx0,a,fx1,b,crop);
+    if(speck!==null)for(let k=0;k<3;k++)if(rand()<.7){const t=fx0+.08+rand()*(fx1-fx0-.16),p=iso(t,(a+b)/2);g.circle(p.x,p.y-1,1.5).fill(speck);}
+   }
+  }
+ }else{
+  for(let i=0;i<w;i++){
+   const fy0=hasPeer(i,-1)?M:M+.06,fy1=hasPeer(i,d)?d-M:d-M-.06;
+   const xa=i===0&&!allW?M:i,xb=i===w-1&&!allE?w-M:i+1,step=(xb-xa)/4;
+   for(let r=0;r<4;r++){
+    const a=xa+r*step+step*.225,b=a+step*.55;
+    fillQuad(g,a,fy0,b,fy1,crop);
+    if(speck!==null)for(let k=0;k<3;k++)if(rand()<.7){const t=fy0+.08+rand()*(fy1-fy0-.16),p=iso((a+b)/2,t);g.circle(p.x,p.y-1,1.5).fill(speck);}
+   }
+  }
+ }
+
+ // 4. Fence posts and rail along open front (+y) runs only.
+ for(const [i0,i1] of openS){
+  const xa=i0===0?(hasPeer(-1,d-1)?0:M):i0-M,xb=i1===w-1?(hasPeer(w,d-1)?w:w-M):i1+1+M;
+  const k=Math.max(1,Math.round((xb-xa)*3));
+  for(let i=0;i<=k;i++){const t=xa+i*(xb-xa)/k,a=iso(t,d-M),e=iso(t,d-M,6);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0x9a7656,width:1.2});}
+  const a=iso(xa,d-M,4),e=iso(xb,d-M,4);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0x9a7656,width:1});
+ }
  return g;
 }
 // Forestry (#103): a stand of trees on mossy ground, planted in rows, with a log pile by the road. Broadleaf crowns follow the
 // season (fresh green, deep green, gold and red, bare); the firs keep their green and wear snow in winter. color picks how
 // many of the trees are firs, so a forestry district reads as mixed woods.
 const WOOD_CROWN:Record<Season,number[]>={spring:[0xa8d98a,0x8fcf7e,0xc4e08a],summer:[0x5fa864,0x4f9a5a,0x6cb86a],autumn:[0xe8a24a,0xd9734a,0xf0c75a],winter:[]};
-function drawForest(g:Graphics,w:number,d:number,color:number,variant:number,season:Season,rand:()=>number){
- const x0=.04,y0=.04,xr=w-.04,yl=d-.04,winter=season==='winter',firs=.25+(color%3)*.2;
- polygon(g,[iso(x0,y0),iso(xr,y0),iso(xr,yl),iso(x0,yl)],winter?0xe4e8ee:variant%2?0x9fbf78:0x8fb56e,1.2);
+function drawForest(g:Graphics,w:number,d:number,color:number,variant:number,season:Season,rand:()=>number,mask:PlotMask=0){
+ const winter=season==='winter',firs=.25+(color%3)*.2;
+ drawSeamlessGround(g,w,d,winter?0xe4e8ee:variant%2?0x9fbf78:0x8fb56e,mask);
  const k=3,spots:[number,number,boolean,number][]=[];
  for(let j=0;j<d*k;j++)for(let i=0;i<w*k;i++)if(rand()<.85)spots.push([(i+.5+(rand()-.5)*.5)/k,(j+.5+(rand()-.5)*.5)/k,rand()<firs,rand()]);
  spots.sort((p,q)=>(p[0]+p[1])-(q[0]+q[1]));
@@ -672,7 +803,7 @@ function drawForest(g:Graphics,w:number,d:number,color:number,variant:number,sea
   else for(const dx of [-3,3])g.moveTo(p.x,p.y-h*.45).lineTo(p.x+dx,p.y-h*.75).stroke({color:0x7a5a3e,width:1});
  }
  // Logs stacked by the front edge.
- const a=iso(xr-.45,yl-.12);for(let t=0;t<3;t++){const y=a.y-t*2.6,x=a.x+(t%2)*2;g.ellipse(x,y,5,1.6).fill(0xc99a6b).stroke({color:INK,width:.8});g.circle(x+5,y,1.6).fill(0xe8c79a).stroke({color:INK,width:.6});}
+ const a=iso(w-.49,d-.16);for(let t=0;t<3;t++){const y=a.y-t*2.6,x=a.x+(t%2)*2;g.ellipse(x,y,5,1.6).fill(0xc99a6b).stroke({color:INK,width:.8});g.circle(x+5,y,1.6).fill(0xe8c79a).stroke({color:INK,width:.6});}
  return g;
 }
 const CROWNS=[0xf4a3b6,0x6cc497,0x86b9e8,0xf6c343,0xc3a5ec];
@@ -835,6 +966,7 @@ export const artKey=(b:Look,season:Season,facade=false)=>{
  const s=shopIndex(b),wk=wealthKey(b);
  const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='depot'||b.kind==='dock'?season:'',facade&&b.floors>=3?'F':''];
  if(wk)parts.push(wk);
+ if(isSeamlessPlot(b.kind)&&b.plotMask)parts.push(`m${b.plotMask.toString(36)}`);
  return parts.join('/');
 };
 // Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.
@@ -843,13 +975,13 @@ export class ArtCache {
  private textures=0;
  constructor(private app:Application,private bakeOpts:{resolution?:number;antialias?:boolean}={}){}
  private bake(g:Graphics):Tex|null{const b=g.getLocalBounds();if(!b.width){g.destroy();return null;}const t={texture:this.app.renderer.generateTexture({target:g,frame:new Rectangle(b.x,b.y,b.width,b.height),resolution:this.bakeOpts.resolution??2,antialias:this.bakeOpts.antialias??true}),x:b.x,y:b.y};g.destroy();this.textures++;return t;}
- get(b:Building,season:Season,facade=false){
+ get(b:Look,season:Season,facade=false){
   const key=artKey(b,season,facade);let v=this.cache.get(key);
   if(!v){const art=drawBuilding(b,season,facade),main=this.bake(art.g)!,f=art.flags.map(g=>this.bake(g));
    v={...main,flags:f[0]&&f[1]?[f[0],f[1]]:null,glow:art.glow,lit:null,signs:art.signs};this.cache.set(key,v);}
   return v;
  }
- lit(b:Building,season:Season,facade=false){const v=this.get(b,season,facade);if(v.glow){v.lit=this.bake(v.glow);v.glow=null;}return v.lit;}
+ lit(b:Look,season:Season,facade=false){const v=this.get(b,season,facade);if(v.glow){v.lit=this.bake(v.glow);v.glow=null;}return v.lit;}
  get size(){return this.textures;}
  get keys(){return this.cache.size;}
  // Drop every baked texture. Call after sprites that used them are destroyed (replaceCity / long season loops).
