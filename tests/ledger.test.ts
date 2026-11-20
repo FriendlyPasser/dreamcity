@@ -1,17 +1,25 @@
-// #112 step 1: understandable ledger, exact category reconciliation, MTD projection, 3-month forecast & depletion alert, and v28 save migration.
+// #112 step 1: understandable ledger, exact category reconciliation, MTD projection, 3-month forecast & depletion alert, and v28 save migration;
+// plus the first unsettled month, the fallback breakdown for history without (or with stale) detail, and change notes without detail.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, SERVICE_KINDS, type Building } from '../src/core';
 import { analyze, newState, step, type MonthBreakdown, type MonthPoint, type SimState } from '../src/sim';
 import { ROAD_LEVELS } from '../src/roads';
-import { ledgerReport, cashForecast } from '../src/ledger';
+import { ledgerReport, cashForecast, type LedgerReport, type LedgerRow } from '../src/ledger';
 import { readSave, toStored, migrate, encodeSaveFile, decodeSaveFile, SAVE_VERSION, SaveContentError } from '../src/savefile';
 import { applyEdit } from '../src/edits';
 import { LOAN_TIERS } from '../src/loans';
+import { LINE_COLORS } from '../src/transit';
 
 const N = 64;
 const put = (c: City, ...a: Parameters<City['place']>): Building => { const b = c.place(...a); assert.ok(b); return b; };
 const days = (c: City, s: SimState, n: number) => { for (let i = 0; i < n; i++) step(c, s); };
+const sum = (xs: { amount: number }[]) => xs.reduce((a, x) => a + x.amount, 0);
+const rowOf = (rows: LedgerRow[], id: string): LedgerRow => { const r = rows.find(x => x.id === id); assert.ok(r, `row ${id}`); return r; };
+const makePt = (day: number, income: number, upkeep: number): MonthPoint => ({
+ day, pop: 50, jobs: 40, employed: 40, jobless: 0, stranded: 0,
+ income, upkeep, money: 5000, happiness: 0.7, commute: 5, food: 50, fed: 1, imports: 0, exports: 0,
+});
 
 function townWithVariety() {
  const c = new City(N);
@@ -77,10 +85,6 @@ test('month-to-date tracks accrued tax/days and projects month-end balance', () 
 });
 
 test('3-month average forecast projects 6-month balance and flags depletion within 6 months (excluding free build)', () => {
- const makePt = (day: number, income: number, upkeep: number): MonthPoint => ({
-  day, pop: 50, jobs: 40, employed: 40, jobless: 0, stranded: 0,
-  income, upkeep, money: 5000, happiness: 0.7, commute: 5, food: 50, fed: 1, imports: 0, exports: 0,
- });
  const s = newState(1);
  s.day = 90;
  s.money = 1000;
@@ -134,7 +138,7 @@ test('SAVE_VERSION 28 migrates v27 saves cleanly and round-trips history.detail 
  const v27 = structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 1 }));
  v27.version = 27;
  delete (v27.sim as Partial<SimState>).bookMore;
- (v27.sim.history[0] as MonthPoint).detail = undefined;
+ for (const p of v27.sim.history) delete (p as MonthPoint).detail;
  const migrated = migrate(v27, SAVE_VERSION) as { version: number; sim: SimState };
  assert.equal(migrated.version, SAVE_VERSION);
  const loaded = readSave(v27);
@@ -232,4 +236,113 @@ test('SAVE_VERSION 30 migrates v29 saves cleanly, round-trips loans, and rejects
  const badDetail = structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 1 }));
  badDetail.sim.history[0].detail!.loanInterest = -10;
  assert.throws(() => readSave(badDetail), (e: unknown) => e instanceof SaveContentError && /detail\.loanInterest/.test(e.detail));
+});
+
+// townWithVariety plus a freight depot, a bus line and a small loan taken at the first month end, so freight, transit and
+// loan rows are non-zero. Snapshots: day 10 (unsettled), day 31 (one settled month, projection running), day 60 (settled).
+type Snap = { c: City; s: SimState };
+let progression: { d10: Snap; d31: Snap; d60: Snap } | undefined;
+function busyTown() {
+ if (progression) return progression;
+ const { c, s } = townWithVariety();
+ put(c, 'depot', 46, 31);
+ const a = put(c, 'stop', 7, 29, 2), b = put(c, 'stop', 37, 31, 2);
+ s.lines = [{ id: 1, name: '1 路', color: LINE_COLORS[0], stops: [a.id, b.id] }]; s.nextLine = 2;
+ const snap = (): Snap => ({ c: City.from(c.serialize()), s: structuredClone(s) });
+ days(c, s, 10); const d10 = snap();
+ days(c, s, 20); assert.ok(applyEdit(c, s, { t: 'borrow', tier: 'small' }).ok);
+ days(c, s, 1); const d31 = snap();
+ days(c, s, 29);
+ return progression = { d10, d31, d60: snap() };
+}
+const at = (k: keyof NonNullable<typeof progression>): Snap => { const p = busyTown()[k]; return { c: City.from(p.c.serialize()), s: structuredClone(p.s) }; };
+const report = ({ c, s }: Snap, withAnalysis = true) => ledgerReport(c, s, withAnalysis ? analyze(c, s) : null);
+const amounts = (rows: LedgerRow[]) => Object.fromEntries(rows.map(r => [r.id, r.amount]));
+const items = (rows: LedgerRow[], id: string) => rowOf(rows, id).items.map(it => it.amount);
+function assertReconciles(rep: LedgerReport, s: SimState) {
+ assert.equal(rep.rewardsIncome, 0, 'fallback has no rewards breakdown');
+ assert.equal(sum(rep.incomeRows), s.lastIncome);
+ assert.equal(rep.totalExpense, s.lastUpkeep);
+ assert.equal(sum(rep.expenseRows), s.lastUpkeep);
+ for (const r of [...rep.incomeRows, ...rep.expenseRows]) assert.equal(sum(r.items.filter(it => it.label !== '居民工资总额（参考）')), r.amount, `${r.id} items sum to the row`);
+ assert.equal(SERVICE_KINDS.reduce((a, k) => a + rowOf(rep.expenseRows, k).amount, 0) + rowOf(rep.expenseRows, 'freight').amount, s.ledger.services);
+}
+const withoutDetail = (snap: Snap): Snap => { for (const p of snap.s.history) delete p.detail; return snap; };
+
+test('first month is unsettled: zero breakdown, "首月进行中", and the wait-two-months change note', () => {
+ const rep = report(at('d10'));
+ assert.equal(rep.settled, false);
+ assert.equal(rep.monthLabel, '首月进行中');
+ assert.deepEqual([rep.totalIncome, rep.totalExpense, rep.net], [0, 0, 0]);
+ for (const r of [...rep.incomeRows, ...rep.expenseRows]) assert.equal(r.amount, 0, r.id);
+ assert.equal(rep.mtd.elapsedDays, 10);
+ assert.equal(rep.changeNote, '满两个月后即可对照变化最大的一类收支。');
+});
+
+test('after one settled month the change note compares it with this month\'s projection', () => {
+ const d31 = at('d31');
+ assert.equal(d31.s.history.length, 1);
+ assert.ok(d31.s.book.days > 0);
+ assert.equal(report(d31).changeNote, '本月预计与9 月相比，变化最大的是「奖励」：−¥2,000（由 ¥2,000 减少至 ¥0）。');
+ // Without the one-off reward the largest change comes from the projection itself (the new loan's first instalment).
+ d31.s.history[0].detail!.rewards = 0;
+ assert.equal(report(d31).changeNote, '本月预计与9 月相比，变化最大的是「贷款本金」：+¥416（由 ¥0 增长至 ¥416）。');
+});
+
+test('history without detail (pre-v28 saves) falls back to a breakdown split from s.ledger', () => {
+ const d60 = at('d60'), s = d60.s;
+ const detailed = report(d60);
+ withoutDetail(d60);
+ s.ledger.fares = 37; s.lastIncome += 37;
+ for (const withAnalysis of [true, false]) {
+  const rep = report(d60, withAnalysis);
+  assert.equal(rep.settled, true);
+  assertReconciles(rep, s);
+  const inc = amounts(rep.incomeRows), exp = amounts(rep.expenseRows);
+  assert.deepEqual([inc.taxR, inc.fares, inc.rewards], [129, 37, 0]);
+  // Commercial vs industrial tax is weighted by the analysis when there is one, otherwise by jobs × tax rate.
+  assert.deepEqual([inc.taxC, inc.taxI], withAnalysis ? [18, 34] : [12, 40]);
+  assert.deepEqual(exp, { roads: 41, utility: 700, police: 140, fire: 100, school: 120, clinic: 130, park: 28, freight: 200, transit: 90, trees: 2, loanInterest: 25, loanRepay: 416 });
+  assert.deepEqual(items(rep.expenseRows, 'roads'), [6, 12, 23]);
+  assert.deepEqual(items(rep.expenseRows, 'utility'), [200, 500]);
+  for (const id of ['taxR', 'taxC', 'taxI', 'fares']) assert.deepEqual(rowOf(rep.incomeRows, id).spark, [0, inc[id]], `${id}: no detail sparks 0, the last month sparks the fallback`);
+  for (const r of rep.expenseRows) assert.deepEqual(r.spark, [0, r.amount], `${r.id} spark`);
+ }
+ // Every category except the tax split and fares (changed above) matches the detailed report.
+ assert.deepEqual(amounts(report(d60).expenseRows), amounts(detailed.expenseRows));
+});
+
+test('a resident tax share above total tax is clamped: all tax goes to 住宅税', () => {
+ const d60 = withoutDetail(at('d60'));
+ d60.s.ledger.taxR = d60.s.ledger.tax + 50;
+ const inc = amounts(report(d60).incomeRows);
+ assert.deepEqual([inc.taxR, inc.taxC, inc.taxI], [d60.s.ledger.tax, 0, 0]);
+});
+
+test('stale detail is ignored when either total no longer matches lastIncome / lastUpkeep', () => {
+ const income = at('d60');
+ income.s.ledger.tax += 120; income.s.ledger.taxR += 40; income.s.lastIncome += 120;
+ const r1 = report(income);
+ assertReconciles(r1, income.s);
+ assert.equal(rowOf(r1.incomeRows, 'taxR').amount, income.s.ledger.taxR);
+
+ const upkeep = at('d60');
+ upkeep.s.ledger.roads += 30; upkeep.s.lastUpkeep += 30;
+ const r2 = report(upkeep);
+ assertReconciles(r2, upkeep.s);
+ assert.equal(rowOf(r2.expenseRows, 'roads').amount, upkeep.s.ledger.roads);
+});
+
+test('change note without detail on both months compares month totals', () => {
+ const c = new City(N), s = newState(1), detail = at('d60').s.history[0].detail!;
+ s.day = 60;
+ const note = (a: MonthPoint, b: MonthPoint) => { s.history = [a, b]; return ledgerReport(c, s).changeNote; };
+ assert.equal(note(makePt(30, 500, 300), makePt(60, 500, 300)), '近两个月总收支基本持平。');
+ assert.equal(note(makePt(30, 500, 300), makePt(60, 1700, 400)), '上月与前月相比，变化最大的是「月总收入」：+¥1,200。');
+ assert.equal(note(makePt(30, 2000, 300), makePt(60, 500, 300)), '上月与前月相比，变化最大的是「月总收入」：−¥1,500。');
+ assert.equal(note(makePt(30, 500, 300), makePt(60, 450, 2300)), '上月与前月相比，变化最大的是「月总支出」：+¥2,000。');
+ assert.equal(note(makePt(30, 500, 2300), makePt(60, 450, 300)), '上月与前月相比，变化最大的是「月总支出」：−¥2,000。');
+ // Only one of the two months has detail: still compared by totals.
+ assert.equal(note({ ...makePt(30, 500, 300), detail }, makePt(60, 500, 1100)), '上月与前月相比，变化最大的是「月总支出」：+¥800。');
+ assert.equal(note(makePt(30, 500, 300), { ...makePt(60, 500, 1100), detail }), '上月与前月相比，变化最大的是「月总支出」：+¥800。');
 });
