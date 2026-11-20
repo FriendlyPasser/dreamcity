@@ -438,20 +438,6 @@ dialog p{color:var(--muted)}
 #event-dialog .event-place{font-size:12px;color:var(--faint);margin-top:.3rem}
 #event-dialog .event-place:empty{display:none}
 #event-dialog .choices{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.8rem}
-#mail-dialog{max-width:22rem;max-height:min(70vh,32rem);padding:28px 26px 22px;overflow:auto}
-#mail-dialog .eyebrow{display:block;margin-bottom:.4rem}
-#mail-dialog #mail-empty{margin:.2rem 0 0}
-.mail-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
-.mail-list button{display:block;width:100%;text-align:left;border:0;background:transparent;color:inherit;font:inherit;padding:6px 8px;border-radius:8px;cursor:pointer;line-height:1.5}
-.mail-list button:hover,.mail-list button[aria-current="true"]{background:var(--hover)}
-.mail-list button.unread{font-weight:600}
-.mail-list small{display:block;color:var(--muted);font-weight:400;font-size:var(--fs-min)}
-#mail-read{margin-top:.8rem;padding-top:.7rem;border-top:1px solid var(--outline)}
-#mail-read .mail-from{display:block;border:0;background:transparent;color:var(--ink);font:inherit;font-weight:600;padding:0;cursor:pointer;text-align:left}
-#mail-read .mail-from:hover{text-decoration:underline}
-#mail-read #mail-date{display:block;color:var(--muted);font-size:var(--fs-min);margin:.15rem 0 .5rem}
-#mail-read #mail-body{margin:0 0 .7rem;line-height:1.8}
-#mail-read #mail-locate{padding:0}
 /* 欢迎 / 我的城市 */
 #welcome{position:fixed;width:min(520px,calc(100vw - 32px))}
 #welcome .close{top:14px;right:14px}#welcome .close[hidden]{display:none}

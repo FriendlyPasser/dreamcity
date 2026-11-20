@@ -63,7 +63,7 @@ test('free build: milestones are passed and announced, with no reward; month end
  for (let d = 0; d < 60; d++) { const r = step(city, s); passed.push(...r.milestones.map(m => m.name)); assert.equal(s.money, FREE_MONEY); }
  assert.ok(passed.length >= 3, `milestones still come: ${passed.join(' ')}`);
  assert.ok(s.history.every(p => p.money === FREE_MONEY), 'month points say no limit too');
- assert.equal(rewardText('bus', s.free), '一封谢信'); assert.equal(rewardText('park', s.free), '居民心情小升一阵');
+ assert.equal(rewardText('bus', s.free), '一句谢谢'); assert.equal(rewardText('park', s.free), '居民心情小升一阵');
 });
 
 test('free build: residents, commuting and food run exactly as in a usual city (only the money differs)', () => {

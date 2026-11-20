@@ -8,7 +8,6 @@ import { canUse } from './progress';
 import { bought, canExpand, expandLeft } from './terrain';
 import { hasShop } from './shops';
 import { cityNames, cn, streetAt, type CityNames } from './names';
-import { bridgeCount, thankLetter } from './letters';
 import { MOOD_BOOST_MAX } from './goals';
 import type { Analysis, SimState } from './sim';
 import { importShare } from './goods';
@@ -17,6 +16,7 @@ export type WishKind = 'farm' | 'bridge' | 'bus' | 'expand' | 'park' | 'shop' | 
 // at: the tile to look at; ref: the building the wish is about (0 when it is about a place); n: a number remembered when
 // the wish was made (trees nearby for 'smoke'); day: the day it was made.
 export type Wish = { id: number; kind: WishKind; at: number; ref: number; n: number; day: number; accepted: boolean };
+export type FulfilledWish = Wish & { thanks: string };
 export type WishDecline = { key: string; day: number };
 export const WISH_KINDS: WishKind[] = ['farm', 'bridge', 'bus', 'expand', 'park', 'shop', 'jam', 'smoke', 'wood'];
 // Systems a new player has not tried yet come up once, as a wish, before anything else (onboarding).
@@ -36,6 +36,13 @@ export const WOOD_ASK = .6, WOOD_OK = .4;
 
 const wishRand = (s: SimState) => { s.wishRng = Math.imul(1664525, s.wishRng)+1013904223|0; return (s.wishRng>>>0)/4294967296; };
 export const wishKey = (w: Pick<Wish, 'kind' | 'at' | 'ref'>) => `${w.kind}:${w.ref || w.at}`;
+
+// Count road tiles on water for the bridge wish, without any presentation state.
+const bridgeCount = (city: City) => {
+ let n = 0;
+ for (let i = 0; i < city.terrain.length; i++) if (city.terrain[i] === WATER && city.roads[i]) n++;
+ return n;
+};
 
 type Ctx = { city: City; s: SimState; a: Analysis; n: number; res?: { m: number; sum: Float64Array } };
 type Found = { at: number; ref?: number; n?: number };
@@ -207,14 +214,14 @@ function reward(s: SimState, w: Wish) {
  if (r.mood) s.moodBoost = Math.min(MOOD_BOOST_MAX, s.moodBoost+r.mood);
 }
 
-/** One day of wishes, at the end of step(): fulfilled accepted wishes pay out and send a thank-you letter, wishes that no
+/** One day of wishes, at the end of step(): fulfilled accepted wishes pay out and return their thanks, wishes that no
  * longer apply are withdrawn quietly, and a new one may come. Returns the wishes that came true today. */
-export function stepWishes(city: City, s: SimState, a: Analysis): Wish[] {
- const n = city.size, done: Wish[] = [], keep: Wish[] = [];
+export function stepWishes(city: City, s: SimState, a: Analysis): FulfilledWish[] {
+ const done: FulfilledWish[] = [], keep: Wish[] = [];
  for (const w of s.wishes) {
   const st = wishStatus(city, s, a, w);
   if (st === 'open') keep.push(w);
-  else if (st === 'done' && w.accepted) { done.push(w); reward(s, w); thankLetter(city, s, w.at%n, (w.at/n)|0, thanks[w.kind], `${w.id}`); }
+  else if (st === 'done' && w.accepted) { done.push({ ...w, thanks: thanks[w.kind] }); reward(s, w); }
  }
  s.wishes = keep;
  const last = keep.reduce((m, w) => Math.max(m, w.day), -1e9);
@@ -247,8 +254,8 @@ export function declineWish(s: SimState, id: number): string | null {
 
 // Copy (#81 tone: short, quiet, gentle about bad news). place: where the wish is, from #88's names.
 export type WishText = { title: string; body: string; hint: string; reward: string; place: string };
-// Free build (#84) pays no money: a money wish is thanked with the letter alone.
-export const rewardText = (k: WishKind, free = 0) => { const r = REWARD[k]; return r.money ? (free ? '一封谢信' : yuan(r.money)) : '居民心情小升一阵'; };
+// Free build (#84) pays no money: a money wish is thanked in the completion notice alone.
+export const rewardText = (k: WishKind, free = 0) => { const r = REWARD[k]; return r.money ? (free ? '一句谢谢' : yuan(r.money)) : '居民心情小升一阵'; };
 export function describeWish(city: City, s: Pick<SimState, 'streets'> & { free?: number }, w: Wish, names: CityNames = cityNames(city, s.streets)): WishText {
  const n = city.size, x = w.at%n, y = (w.at/n)|0, addr = names.addr.get(w.ref);
  const chome = addr ? (/町$/.test(addr.street) && !/通$/.test(addr.street) ? `${addr.street}${cn(addr.chome)}丁目` : addr.street) : '';

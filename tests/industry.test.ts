@@ -1,18 +1,17 @@
 // #103 step 5: let the player understand the industry loop. The industry panel (one row per commodity, the short link marked
 // and pointing at a layer), a supply layer per commodity, where a business's goods come from on its card, trade by commodity in
-// the finance drawer, and the industry letters and wish, which come in play.
+// the finance drawer, and the industry wish, which come in play.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, ZONE_OF, createDemo, type Kind } from '../src/core';
+import { City, createDemo, type Kind } from '../src/core';
 import { analyze, newState, step, type Analysis, type SimState } from '../src/sim';
 import { industryDistrict } from '../src/balance';
 import { industryRows, shortfalls, worstShort, tradeByChain, CHAIN_LAYER, STAGES } from '../src/industry';
 import { CHAINS, DAILY_CHAIN, APPL_CHAIN } from '../src/chains';
 import { FOOD_CHAIN } from '../src/food';
 import { inspectBuilding, sourceRows } from '../src/inspect';
-import { LETTER_COPY, primeMailbox, worldMailKeys } from '../src/letters';
 import { wishCandidates, wishStatus, describeWish, acceptWish, stepWishes, WISH_THANKS, REWARD, WISH } from '../src/wishes';
-import { readSave, toStored, migrate, SAVE_VERSION, SaveContentError } from '../src/savefile';
+import { readSave, toStored, migrate, SAVE_VERSION } from '../src/savefile';
 import { SimHost, analysisBuffers, type Snapshot, type FromHost } from '../src/simhost';
 import { LAYERS } from '../src/tools';
 
@@ -129,34 +128,6 @@ test('finance drawer: trade by commodity adds up to the day\'s trade, at each ne
  const { a, sim } = run('imports'), t = tradeByChain(input(a, sim));
  assert.ok(t[0].imports > 0 && t[1].imports > 0 && t[2].imports > 0, 'an importing city pays for all three');
 });
-test('letters: shops selling daily goods from outside, and a workshop hiring within a walk, write in play', () => {
- const { city, sim } = industryDistrict('imports'); primeMailbox(city, sim);
- for (let d = 0; d < 130; d++) step(city, sim);
- const imp = sim.letters.filter(l => l.trigger === 'imports');
- assert.equal(imp.length, 2, 'once, then again after the cooldown');
- assert.ok(imp[1].day-imp[0].day >= 120);
- for (const l of imp) { assert.ok(LETTER_COPY.imports.includes(l.body)); assert.ok(housesPeople(city, l.building)); }
- assert.ok(LETTER_COPY.imports.includes('家具店的木头，今天是从城外运来的。价钱贵了一点。'));
- // A self-sufficient city does not write it.
- const self = industryDistrict('self'); primeMailbox(self.city, self.sim);
- for (let d = 0; d < 130; d++) step(self.city, self.sim);
- assert.equal(self.sim.letters.filter(l => l.trigger === 'imports').length, 0);
- // Hiring: three towers whose workers have no job, and a workshop opening next door.
- const N = 64, c = new City(N); for (let x = 0; x <= 60; x++) c.roads[20*N+x] = 1;
- const put = (k: Kind, x: number, y: number, floors = 1, occ = 1) => { const b = c.place(k, x, y, 0, 0, { w: 2, d: 2, floors })!; b.occ = occ; return b; };
- [4, 6, 8].forEach(x => put('highrise', x, 18, 3)); [4, 6].forEach(x => put('shop', x, 21));
- const s = newState(1); primeMailbox(c, s);
- const mill = put('factory', 10, 21, 1, .3);
- step(c, s); step(c, s);
- const hire = s.letters.filter(l => l.trigger === 'hiring');
- assert.equal(hire.length, 1); assert.ok(LETTER_COPY.hiring.includes(hire[0].body)); assert.ok(LETTER_COPY.hiring.includes('工坊在招人。走路就能到，想去试试。'));
- assert.ok(s.mailSeen.includes(`hiring:${mill.id}`), 'once per workplace');
- for (let d = 0; d < 40; d++) step(c, s);
- assert.equal(s.letters.filter(l => l.trigger === 'hiring').length, 1);
- // Workshops already there when a city is opened do not write (the mailbox is primed with them).
- assert.ok(worldMailKeys(c, s).includes(`hiring:${mill.id}`));
-});
-function housesPeople(c: City, id: number) { const b = c.buildings.get(id); return !!b && [1, 4, 5, 6].includes(ZONE_OF[b.kind]); }
 test('wish: a home whose shops sell furniture from outside wishes for local furniture; workshops on its roads fulfil it', () => {
  const { city, sim } = industryDistrict('imports');
  for (let d = 0; d < 20; d++) step(city, sim);
@@ -178,33 +149,30 @@ test('wish: a home whose shops sell furniture from outside wishes for local furn
  assert.equal(wishStatus(city, sim, a, sim.wishes[0]), 'done');
  const money = sim.money, done = stepWishes(city, sim, a);
  assert.equal(done.length, 1); assert.equal(sim.money, money+(WISH.effects ? REWARD.wood.money! : 0));
- assert.ok(sim.letters.some(l => l.trigger === 'wish' && l.body === WISH_THANKS.wood));
+ assert.equal(done[0].thanks, WISH_THANKS.wood);
  // A self-sufficient city never asks.
  const self = run('self', 20);
  assert.equal(wishCandidates(self.city, self.sim, self.a).some(w => w.kind === 'wood'), false);
 });
-test('save 21: industry letters and the wood wish load; an older save relabels; an unknown trigger is still refused', () => {
+test('save 21: the wood wish loads and an older save relabels', () => {
  assert.ok(SAVE_VERSION >= 21); // 22: challenge maps (#84), see tests/challenges.test.ts
- const { city, sim } = industryDistrict('imports'); primeMailbox(city, sim);
+ const { city, sim } = industryDistrict('imports');
  for (let d = 0; d < 25; d++) step(city, sim);
  // The wish stream offered it in play (the open wishes after 25 days of the importing district).
  assert.ok(sim.wishes.some(w => w.kind === 'wood'), JSON.stringify(sim.wishes));
- assert.ok(sim.letters.some(l => l.trigger === 'imports'));
  const g = { city: city.serialize(), sim: structuredClone(sim), savedAt: 1 };
  const back = readSave(structuredClone(toStored(g)));
- assert.deepEqual(back.sim.letters, sim.letters); assert.deepEqual(back.sim.wishes, sim.wishes);
- const old = structuredClone({ ...toStored(g), version: 20 }) as any; old.sim.letters = old.sim.letters.filter((l: any) => l.trigger !== 'imports'); old.sim.wishes = [];
+ assert.deepEqual(back.sim.wishes, sim.wishes);
+ const old = structuredClone({ ...toStored(g), version: 20 }) as any; old.sim.wishes = [];
  assert.deepEqual(migrate(structuredClone(old), 21), { ...structuredClone(old), version: 21 });
  assert.doesNotThrow(() => readSave(structuredClone(old)));
- const bad = structuredClone(toStored(g)) as any; bad.sim.letters[0].trigger = 'rumour';
- assert.throws(() => readSave(bad), (e: unknown) => e instanceof SaveContentError);
 });
-test('presentation only: the panel, layers, cards and letters leave the day-by-day simulation as it was', () => {
+test('presentation only: the panel, layers, and cards leave the day-by-day simulation as it was', () => {
  // Two demos, one read through the panel and cards every day: same money, population and rng.
  const run2 = (look: boolean) => {
   const c = createDemo(), s = newState(7);
   for (let d = 0; d < 60; d++) { step(c, s); if (look) { const a = analyze(c, s); industryRows(input(a, s)); tradeByChain(input(a, s)); for (const b of [...c.buildings.values()].slice(0, 40)) inspectBuilding(c, s, a, b); } }
-  return { pop: s.pop, money: s.money, rng: s.rng, letters: s.letters.length };
+  return { pop: s.pop, money: s.money, rng: s.rng };
  };
  assert.deepEqual(run2(true), run2(false));
  assert.equal(CHAINS.length, 3);

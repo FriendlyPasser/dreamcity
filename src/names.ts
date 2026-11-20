@@ -176,8 +176,7 @@ function formatAddress(street: string, chome: number, number: number) {
 }
 /** House numbers for every building that fronts a named street. Unique on that street; odd/even follow the two sides. */
 // Each building is checked only against the streets on the tiles around it (a tile index), not against every street:
-// the result is the same, but the dense test city's addresses take milliseconds instead of a second (letters and wishes
-// read them every simulated day).
+// the result is the same, but the dense test city's addresses take milliseconds instead of a second.
 export function addresses(city: City, map: StreetMap) {
  const n = city.size, out = new Map<number, Address>();
  const homes = [...city.buildings.values()].filter(b => housesPeople(ZONE_OF[b.kind]) || hasShop(b.kind));

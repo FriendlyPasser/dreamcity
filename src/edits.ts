@@ -12,7 +12,6 @@ import { BLOCK } from './core';
 import { stopSpot, tramStopSpot, TRANSIT, MODES, TRACK, STOP_KIND, colorsOf, lineMode, modeOf, isTrackRoad, trackPlan, trackRefusal, MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, LANE_LEVEL, LANE_COST, lanePlan, lineVehicles, type BusLine } from './transit';
 const validVehicles = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_VEHICLES;
 import { applyStreetName } from './names';
-import { queueLetter, readLetter, isLetterTrigger, type LetterTrigger } from './letters';
 import { DECORS } from './decor';
 import { isLandmark, LANDMARKS, landmarkIn, type LandmarkKind } from './landmarks';
 import { isLarge, LARGE, type LargeKind } from './large';
@@ -43,7 +42,6 @@ export type Edit =
  | { t: 'queueEvent'; id: string }
  // Test hook (like 'day'): jump to a milestone without its reward, e.g. to get expansion claims in a browser test.
  | { t: 'milestone'; level: number }
- | { t: 'queueLetter'; trigger: LetterTrigger } | { t: 'readLetter'; id: string }
  // Resident wishes (#82): take one on, or decline it politely.
  | { t: 'acceptWish'; id: number } | { t: 'declineWish'; id: number }
  // Loans (#112 step 2): borrow a tiered loan or repay early to waive future interest.
@@ -450,13 +448,8 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (r.ok && !sim.free && sim.money > before && sim.bookMore) sim.bookMore.rewards += sim.money-before;
    return r.ok ? { ok: true, msg: r.note, sound: 'build' } : fail('没有等待处理的城市小事。');
   }
-  case 'queueLetter': {
-   if (!isLetterTrigger(e.trigger)) return fail('没有这种来信。');
-   const r = queueLetter(city, sim, e.trigger);
-   return r.ok ? { ok: true, msg: r.msg } : fail(r.msg);
-  }
-  case 'readLetter': return readLetter(sim, e.id) ? { ok: true } : fail('找不到这封信。');
-  case 'acceptWish': { const m = acceptWish(sim, e.id); return m ? fail(m) : { ok: true, msg: '接下了这个心愿。做到的时候，会收到一封信。', sound: 'build' }; }
+
+  case 'acceptWish': { const m = acceptWish(sim, e.id); return m ? fail(m) : { ok: true, msg: '接下了这个心愿。做到的时候，居民会当面说声谢谢。', sound: 'build' }; }
   case 'declineWish': { const m = declineWish(sim, e.id); return m ? fail(m) : { ok: true, msg: '婉拒了这个心愿。过一阵子，会有新的。' }; }
   case 'borrow': {
    if (!LOAN_TIER_ORDER.includes(e.tier)) return { ok: false };
@@ -494,4 +487,4 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
  }
 }
 // Edits that change the analysis (map, taxes, budget), as opposed to bookkeeping.
-export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='queueEvent' && e.t!=='queueLetter' && e.t!=='readLetter' && e.t!=='acceptWish' && e.t!=='declineWish' && e.t!=='borrow' && e.t!=='repay';
+export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='queueEvent' && e.t!=='acceptWish' && e.t!=='declineWish' && e.t!=='borrow' && e.t!=='repay';
