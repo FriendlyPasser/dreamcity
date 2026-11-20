@@ -24,7 +24,6 @@ import {
 } from '../src/loans';
 import { newState, step, type SimState, type MonthPoint } from '../src/sim';
 import { applyEdit, beginUndo, finishUndo } from '../src/edits';
-import { primeMailbox } from '../src/letters';
 import { roadCostTag, zoneCostTag, serviceCostTag, treeCostTag, stopCostTag, tramStopCostTag } from '../src/inspect';
 import { loanScenario } from '../src/balance';
 
@@ -208,7 +207,6 @@ test('borrow undo: works before month-end settlement, fails after payment, repai
 test('austerity state machine: enters after 3 consecutive negative month-ends, clamps budgets, blocks construction & borrowing, clears on positive', () => {
   const c = createDemo();
   const s = newState(2);
-  primeMailbox(c, s);
   s.money = -50000;
   s.budget = 1.5;
   s.budgets.police = 1.8;
@@ -307,10 +305,6 @@ test('austerity state machine: enters after 3 consecutive negative month-ends, c
   assert.equal(stopCostTag(c, s, { x: 5, y: 5 }).bad, true);
   assert.equal(tramStopCostTag(c, s, { x: 5, y: 5 }).bad, true);
 
-  // Writes austerity letter
-  const austLetters = s.letters.filter(l => l.trigger === 'austerity');
-  assert.ok(austLetters.length >= 1, 'should have received an austerity letter');
-  assert.match(austLetters[0].body, /(路灯|市政厅|精打细算)/);
 
   // Month 4 positive -> automatically clears austerity
   s.money = 5000;

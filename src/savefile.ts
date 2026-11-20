@@ -64,6 +64,7 @@
 //     (austerity state), ledger.loanInterest / loanRepay, and loanInterest / loanRepay on month breakdown and details.
 // 31  Residential wealth tiers and savings (#111 step 4): optional b.wealth ('poor' | 'rich'; omitted when 'mid') and sparse
 //     packed city.savings. Older saves start at savings = 0 ('mid'), no grace period.
+// 32  Remove resident mail (#134): discard letters, mailSeen and mailBorn; completion notices carry residents’ thanks.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
@@ -85,7 +86,7 @@ import { FLOW_KEYS, noChain } from './goods';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 31;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 32;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -225,6 +226,11 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  }),
  // Residential wealth tiers and savings (#111 step 4): older saves start at savings = 0 ('mid'), no grace period.
  30: raw => ({ ...raw, version: 31 }),
+ 31: raw => {
+  if (!isObj(raw.sim)) return { ...raw, version: 32 };
+  const { letters, mailSeen, mailBorn, ...sim } = raw.sim;
+  return { ...raw, version: 32, sim };
+ },
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -444,18 +450,6 @@ function checkSim(raw: unknown): SimState {
   if (!int(p.at, 0, 2**31-1) || (p.axis !== 'x' && p.axis !== 'y') || typeof p.name !== 'string' || !p.name.length || p.name.length > 16) bad('streets');
   return { at: p.at, axis: p.axis, name: p.name };
  });
- if (!Array.isArray(s.letters)) bad('letters');
- const TRIGGERS = new Set(['park','shop','snow','commute','food','bridge','transit','cutoff','wish','needs','hiring','imports','austerity']);
- s.letters = s.letters.slice(-12).map(l => {
-  if (!isObj(l) || typeof l.id !== 'string' || !l.id.length || l.id.length > 64) bad('letters');
-  if (!TRIGGERS.has(l.trigger as string) || !int(l.day, 0, 1e9) || !int(l.at, 0, 2**31-1)) bad('letters');
-  if (!int(l.building, 0, 2**31-1) || typeof l.from !== 'string' || !l.from.length || l.from.length > 48) bad('letters');
-  if (typeof l.body !== 'string' || !l.body.length || l.body.length > 200) bad('letters');
-  return { id: l.id, trigger: l.trigger, day: l.day, at: l.at, building: l.building, from: l.from, body: l.body, read: !!l.read };
- });
- if (!Array.isArray(s.mailSeen) || !s.mailSeen.every(k => typeof k === 'string' && k.length > 0 && k.length <= 40)) bad('mailSeen');
- s.mailSeen = [...s.mailSeen];
- if (s.mailBorn !== 0 && s.mailBorn !== 1) bad('mailBorn');
  const kinds = new Set<string>(WISH_KINDS);
  if (!Array.isArray(s.wishes) || s.wishes.length > MAX_WISHES) bad('wishes');
  s.wishes = s.wishes.map(w => {

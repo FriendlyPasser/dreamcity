@@ -6,7 +6,7 @@ import { applyEdit, affectsAnalysis, beginUndo, finishUndo, type Edit } from './
 import type { EditAck } from './confirm';
 import type { Milestone } from './progress';
 import { goalNote, type GoalNote } from './goals';
-import type { Wish } from './wishes';
+import type { FulfilledWish } from './wishes';
 import type { FestivalNote } from './festivals';
 export type ToHost =
  | { type: 'edit'; seq: number; edit: Edit }
@@ -17,7 +17,7 @@ export type ToHost =
  | { type: 'dump'; id: number };
 export type DumpReply = { type: 'dump'; id: number; seq: number; city: CityData; sim: SimState };
 // Everything here is posted from the worker, so it must survive structuredClone: no functions, no class instances (#43 review).
-export type StepEvents = { days: number; grown: number; upgraded: number; removed: number; milestones: Milestone[]; goals: GoalNote[]; softEvent: string | null; monthEnd: boolean; wishes: Wish[]; festival: FestivalNote | null;
+export type StepEvents = { days: number; grown: number; upgraded: number; removed: number; milestones: Milestone[]; goals: GoalNote[]; softEvent: string | null; monthEnd: boolean; wishes: FulfilledWish[]; festival: FestivalNote | null;
  // A challenge stamped in these days (#84): its id.
  challenge: string | null };
 export type FromHost = Snapshot | EditAck | DumpReply;

@@ -112,7 +112,7 @@ test('挑战：小本经营真的做到后，月底盖章，城市列表显示�
   const refused = await page.evaluate(es => es.map(e => (window as any).dreamcity.act(e)).filter((r: any) => !r.ok && !/已经是/.test(r.msg ?? '')).map((r: any) => r.msg), plan);
   expect(refused).toEqual([]);
   await game.settled();
-  // Every status line, kept: at 三倍速 a letter or a festival notice can take the toast a moment after the stamp.
+  // Every status line, kept: at 三倍速 a festival notice can take the toast a moment after the stamp.
   await page.evaluate(() => { const w = window as any; w.__toasts = []; new MutationObserver(recs => { for (const r of recs) r.addedNodes.forEach(n => w.__toasts.push(n.textContent)); }).observe(document.querySelector('#toast')!, { childList: true, characterData: true, subtree: true }); });
   await page.click('[data-speed="3"]');
   await page.waitForFunction(() => (window as any).dreamcity.sim.chDone === 1, null, { timeout: 180_000 });

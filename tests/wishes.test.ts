@@ -7,7 +7,7 @@ import { applyEdit, beginUndo, finishUndo, type Edit } from '../src/edits';
 import { stopSpot } from '../src/transit';
 import { readSave, loadCity, toStored, SAVE_VERSION } from '../src/savefile';
 import { cityNames } from '../src/names';
-import { WISH, WISH_GAP, DECLINE_GAP, MAX_WISHES, REWARD, ONBOARDING, SHOP_MORE, TREES_MORE, wishCandidates, wishStatus, stepWishes, nextWish, describeWish, type Wish, type WishKind } from '../src/wishes';
+import { WISH, WISH_THANKS, WISH_GAP, DECLINE_GAP, MAX_WISHES, REWARD, ONBOARDING, SHOP_MORE, TREES_MORE, wishCandidates, wishStatus, stepWishes, nextWish, describeWish, type Wish, type WishKind } from '../src/wishes';
 import { playWishes } from '../scripts/wishplay';
 import { FESTIVAL } from '../src/festivals';
 
@@ -149,7 +149,7 @@ test('smoke: a home in workshop smoke asks; trees planted around it (or clean ai
  assert.equal(status(c, s, w, a), 'gone');
 });
 
-test('a fulfilled accepted wish pays its reward once, writes a thank-you letter, and is gone from the list', () => {
+test('a fulfilled accepted wish pays its reward once, returns the resident’s thanks, and is gone from the list', () => {
  const { c, s } = lot();
  c.place('home', 10, 29);
  const w = { ...offer(c, s, 'park'), accepted: true };
@@ -158,7 +158,7 @@ test('a fulfilled accepted wish pays its reward once, writes a thank-you letter,
  const done = stepWishes(c, s, analyze(c, s));
  assert.deepEqual(done.map(x => x.id), [w.id]);
  assert.ok(Math.abs(s.moodBoost-mood-REWARD.park.mood!) < 1e-9);
- assert.equal(s.letters.at(-1)?.trigger, 'wish');
+ assert.equal(done[0].thanks, WISH_THANKS.park);
  assert.ok(!s.wishes.some(x => x.id === w.id));
  // Money kinds pay money; with the effects switch off nothing is paid.
  const { c: c2, s: s2 } = lot(); s2.wishOnce = []; s2.milestone = 1;
@@ -249,10 +249,10 @@ test('save: wishes round-trip; a version-11 save migrates to an empty list with 
 });
 
 // Same hash as tests/roads.test.ts, plus the per-day series (pop|money|rng|happiness) to find the first difference.
-function fingerprint(c: City, s: SimState, days: number, each?: (d: number) => void) {
+function fingerprint(c: City, s: SimState, days: number, each?: (d: number) => void, after?: (d: number, result: ReturnType<typeof step>) => void) {
  let h = 0; const series: string[] = [];
  for (let d = 0; d < days; d++) {
-  each?.(d); step(c, s);
+  each?.(d); const result = step(c, s); after?.(d, result);
   const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
   for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   series.push(`${s.pop}|${Math.round(s.money)}|${s.rng}|${s.happiness.toFixed(6)}`);
@@ -288,7 +288,8 @@ test('with effects on, the only difference is the reward: identical until the bu
      for (let y = 0; y < c.size && ids.length < 2; y++) for (let x = 0; x < c.size && ids.length < 2; x += 7) if (stopSpot(c, { x, y }).ok && applyEdit(c, s, { t: 'stop', p: { x, y } }).ok) ids.push(c.at(x, y)!.id);
      assert.ok(applyEdit(c, s, { t: 'line', line: { id: 0, name: '', color: 0, stops: ids } }).ok);
     }
-    if (paid < 0 && s.letters.some(l => l.trigger === 'wish')) paid = d;
+   }, (d, result) => {
+    if (paid < 0 && result.wishes.length) paid = d;
    });
    return { f, paid };
   } finally { WISH.effects = true; FESTIVAL.effects = true; }

@@ -13,7 +13,6 @@ import { growthBlockers } from '../src/blockers';
 import { inspectBuilding } from '../src/inspect';
 import { readSave, toStored, migrate, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { industryScenario } from '../src/balance';
-import { mailboxChip } from '../src/mailui';
 import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
 
 const N = 64;
@@ -200,22 +199,31 @@ test('saves: version 17–20 migrate without needsFrom and take full shortage pe
  assert.equal('needsFrom' in upgradeState({}), false);
 });
 
-test('saves: an existing \'needs\' letter and mailSeen entry from an older save still load and show in the mailbox', () => {
+test('saves: old needs letters load, with obsolete mail fields removed', () => {
  const c = openDemo(), s = newState(7);
- const body = '最近大家说起想换新家具。城里的店，开始进日用品和电器了。';
- s.letters = [{ id: '12:needs', trigger: 'needs', day: 12, at: 100, building: 1, from: '绿町三丁目 · 小林', body, read: false }];
- s.mailSeen = ['needs'];
- const stored = { ...toStored({ city: c.serialize(), sim: s, savedAt: 1 }), version: 24, sim: { ...s, needsFrom: 10 } };
+ const stored = { ...toStored({ city: c.serialize(), sim: s, savedAt: 1 }), version: 24, sim: {
+  ...s, needsFrom: 10, mailBorn: 1, mailSeen: ['needs'],
+  letters: [{ id: '12:needs', trigger: 'needs', day: 12, at: 100, building: 1, from: '绿町三丁目 · 小林', body: '最近大家说起想换新家具。', read: false }],
+ } };
  const g = readSave(stored);
- assert.equal(g.sim.letters.length, 1);
- assert.equal(g.sim.letters[0].trigger, 'needs');
- assert.equal(g.sim.letters[0].body, body);
- assert.ok(g.sim.mailSeen.includes('needs'));
- assert.match(mailboxChip(g.sim), /1 封未读/);
- // New cities no longer generate 'needs' letters.
- const fresh = newState(7);
- for (let d = 0; d < 90; d++) step(c, fresh);
- assert.equal(fresh.letters.some(l => l.trigger === 'needs'), false);
+ for (const key of ['letters', 'mailSeen', 'mailBorn', 'needsFrom']) assert.equal(key in g.sim, false);
+ assert.doesNotThrow(() => step(City.from(g.city), g.sim));
+});
+
+test('save 31 → 32: twelve letters are discarded and every other value survives load and re-save', () => {
+ const c = openDemo(), s = newState(7);
+ for (let d = 0; d < 5; d++) step(c, s);
+ const expected = toStored({ city: c.serialize(), sim: s, savedAt: 123 });
+ const old = { ...structuredClone(expected), version: 31, sim: {
+  ...structuredClone(s), mailBorn: 1, mailSeen: ['needs', 'hiring:1'],
+  letters: Array.from({ length: 12 }, (_, i) => ({ id: `${i}:needs`, trigger: 'needs', day: i, at: 100, building: 1, from: '绿町三丁目 · 小林', body: '旧来信', read: i % 2 === 0 })),
+ } };
+ const original = structuredClone(old);
+ const back = readSave(old), again = toStored(back);
+ assert.deepEqual(again, expected);
+ assert.deepEqual(readSave(again), back);
+ assert.deepEqual(old, original, 'loading does not mutate the source save');
+ for (const key of ['letters', 'mailSeen', 'mailBorn']) assert.equal(key in again.sim, false);
 });
 
 test('balance: a self-sufficient 2000-resident district out-earns the same one on imports; the three chains are met', () => {

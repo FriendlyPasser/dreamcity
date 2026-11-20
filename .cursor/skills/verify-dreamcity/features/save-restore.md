@@ -1,6 +1,6 @@
 # Save and restore cities
 
-Cities autosave on month end, rename, city switch, tab hide, and ~1s after edits (`saveSoon(1000)` edit-idle debounce). Starting another city parks the current one under 我的城市; reopening it restores buildings, day, money, and each home's 富裕程度 tier plus 积蓄. A named first city reloads after refresh. Older city files migrate silently: every home starts 小康 with ¥0 积蓄, then tiers evolve in play.
+Cities autosave on month end, rename, city switch, tab hide, and ~1s after edits (`saveSoon(1000)` edit-idle debounce). Starting another city parks the current one under 我的城市; reopening it restores buildings, day, money, and each home's 富裕程度 tier plus 积蓄. A named first city reloads after refresh. Older city files migrate silently: every home starts 小康 with ¥0 积蓄, then tiers evolve in play. Version 32 also drops old `letters`, `mailSeen`, and `mailBorn`: there is no mailbox after loading, and a subsequent export contains none of those fields.
 
 ## Sub-features
 

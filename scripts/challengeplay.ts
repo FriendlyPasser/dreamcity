@@ -5,7 +5,6 @@ import { createChallenge, startChallenge, challengeById, type ChallengeId } from
 import { newState, step, census, computeDemand, utilitySupply } from '../src/sim';
 import { applyEdit, type Edit } from '../src/edits';
 import { levelFor, MILESTONES } from '../src/progress';
-import { primeMailbox } from '../src/letters';
 import type { Zone, Point } from '../src/core';
 import type { RoadLevel } from '../src/roads';
 
@@ -32,7 +31,7 @@ const clear = (x: number, y: number, pop = 0): Step => ({ pop, e: { t: 'clear', 
 export type Play = { steps: Step[]; plants: Point[]; taxes?: { r: number; c: number; i: number }; budget?: number; lines?: { pop: number; stops: Point[] }[] };
 export function playChallenge(id: ChallengeId, play: Play, maxMonths = 60, log: string[] = []) {
  const city = createChallenge(id), ch = challengeById(id)!, s = newState(7), k = census(city);
- s.demand = computeDemand(k, s.taxes, s.happiness); s.milestone = levelFor(k.pop); primeMailbox(city, s); s.cityName = ch.name;
+ s.demand = computeDemand(k, s.taxes, s.happiness); s.milestone = levelFor(k.pop); s.cityName = ch.name;
  startChallenge(s, id);
  if (play.taxes) applyEdit(city, s, { t: 'taxes', taxes: play.taxes });
  if (play.budget) applyEdit(city, s, { t: 'budget', budget: play.budget });

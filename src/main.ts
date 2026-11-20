@@ -10,8 +10,6 @@ import { isFreight, FREIGHT_KINDS } from './freight';
 import type { AckOutcome, EditAck, UndoEntry } from './confirm';
 import { clearCutsOutside, stopCostTag, tramStopCostTag, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, facilityHint, freightHint, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
 import { streetsOf, streetAt, NAME_ZOOM } from './names';
-import { primeMailbox, type Letter, type LetterTrigger } from './letters';
-import { wireMailbox, openMailbox, closeMailbox, mailboxChip, paintMailbox, mailDialog } from './mailui';
 import { wireIndustry, openIndustry, paintIndustry, industryDialog, type IndustryInput } from './industryui';
 import { wireServices, openServices, paintServices, serviceDialog } from './serviceui';
 import { wirePeople, openPeople, paintPeople, peopleDialog } from './peopleui';
@@ -108,7 +106,7 @@ let camera={x:innerWidth*.5,y:innerHeight*.52-city.size*16,zoom:1};
 type Shown={sprite:Sprite;flag:Sprite|null;flags:Texture[]|null;lit:Sprite|null;key:string;bx:number;by:number;h:number};
 const sprites=new Map<number,Shown>();let ordered:Building[]=[];
 let season:Season=seasonOf(0),tint=0xffffff,night=0;
-function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand(k,s.taxes,s.happiness);s.pop=k.pop;s.jobs=k.cJobs+k.iJobs;s.milestone=levelFor(s.pop);primeMailbox(c,s);return s;}
+function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand(k,s.taxes,s.happiness);s.pop=k.pop;s.jobs=k.cJobs+k.iJobs;s.milestone=levelFor(s.pop);return s;}
 // --- Simulation worker --------------------------------------------------------
 // The worker owns the authoritative city and steps it on a fixed tick. Edits apply here at once (prediction) and are sent along;
 // the worker answers each with its own result (EditAck, see confirm.ts), which decides the status line and the undo history.
@@ -132,7 +130,6 @@ const saves=new SaveManager(saveStore,dumpWorker,()=>ledger.loadSeq,reportSave);
 const lerp={pop:0,money:0,fromPop:0,fromMoney:0,at:0,ms:500};
 const born=new Map<number,number>();
 let workerStepMs=0,snapshots=0,applyMs=0;
-let mailKnown=new Set<string>();
 // Snapshots older than the last edit we sent are stale: only their events (sounds, milestones, the auto-save) count.
 function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  const ev=s.events;snapshots++;
@@ -141,13 +138,13 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  for(const g of ev.goals){status(`目标「${g.name}」达成：${g.line}${s.sim.free?'':`（+¥${g.reward.toLocaleString('zh-CN')}）`}`);sound.milestone();party('small');if(g.facade){for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();changed();}}
  if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
  if(ev.monthEnd)paintChallengeNote(city,s.sim);
- // A wish that came true (#82): its reward, said once, with the thank-you letter waiting in the mailbox.
+ // A wish that came true (#82): its reward, said once, with the resident’s thanks said on the spot.
  // Festivals (#82): a notice a week ahead, a word when one starts, and the summary when it ends.
  if(ev.festival){status(festivalSummary(ev.festival));sound.milestone();}else if(ev.days)festNotice(s.sim.day);
- for(const w of ev.wishes){status(`心愿实现了：${describeWish(city,s.sim,w).title}。酬谢 ${rewardText(w.kind,s.sim.free)}${s.sim.free?'':'，信箱里有一封谢信'}。`);sound.coin();}
+ for(const w of ev.wishes){status(`心愿实现了：${describeWish(city,s.sim,w).title}。酬谢 ${rewardText(w.kind,s.sim.free)}。「${w.thanks}」`);sound.coin();}
  // A month end in any snapshot of this city makes an auto-save due, even when the snapshot itself is stale (see saving.ts).
  if(ev.monthEnd)saves.autoSave();
- // A challenge met (#84): said once and last (a letter or festival line in the same days would hide it), with the stamp in the city list.
+ // A challenge met (#84): said once and last (a wish or festival line in the same days would hide it), with the stamp in the city list.
  if(ev.challenge){const ch=challengeById(ev.challenge);if(ch){status(`挑战「${ch.name}」完成了，用了 ${s.sim.chMonths} 个月。城市列表里盖上了章。`);sound.milestone();party('small');}}
  if(use==='stale'||!list)return;
  workerStepMs=s.stepMs;
@@ -162,7 +159,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  if(s.analysis)analysis=s.analysis;
  if(ev.days){const f=s.sim.food;if(f.need>0&&f.sold<f.need*.9)foodLowDays+=ev.days;else foodLowDays=0;}
  if(!photoOn()&&seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}
- mapChanged();refreshBuildingCard();simChanged();syncSoftEvent();updateGuide();rememberMail(!!ev.days&&!ev.wishes.length);paintWishes(city,sim);applyMs=performance.now()-now;
+ mapChanged();refreshBuildingCard();simChanged();syncSoftEvent();updateGuide();updateAlerts();paintWishes(city,sim);applyMs=performance.now()-now;
 }
 const ease=(t:number)=>t>=1?1:1-(1-t)**3;
 const lerpT=()=>ease(Math.min(1,(performance.now()-lerp.at)/lerp.ms));
@@ -263,7 +260,6 @@ function updateAlerts(){
  if(!sim.free&&sim.austerity.active)bits.push('<button type="button" class="chip bad" data-alert="austerity" title="连续 3 个月底资金为负触发紧缩：停批新建与新贷款、预算上限 100%，月底资金转正自动解除">⚠ 财政紧缩中</button>');
  if(sum.noUtility)bits.push(`<button type="button" class="chip warn" data-alert="noUtility" title="点击轮流定位每一处">⚡ ${sum.noUtility} 处无水电</button>`);
  if(sum.abandoned)bits.push(`<button type="button" class="chip bad" data-alert="abandoned" title="点击轮流定位每一处">🏚 ${sum.abandoned} 栋空置</button>`);
- const mail=mailboxChip(sim);if(mail)bits.push(mail);
  const fc=cashForecast(sim);
  if(!fc.free&&(fc.alreadyOut||fc.depletionMonths!==null)){
   const t=fc.alreadyOut?'资金已见底':`预计 ${fc.depletionMonths} 个月后（${fc.depletionMonthLabel}）资金见底`;
@@ -278,7 +274,6 @@ function updateAlerts(){
   box.querySelectorAll<HTMLButtonElement>('[data-alert]').forEach(b=>b.onclick=()=>{
    const kind=b.dataset.alert!;
    if(kind==='event'){reopenSoftEvent();return;}
-   if(kind==='mail'){openMailbox(sim);return;}
    if(kind==='austerity'){closeDrawers();openLedger(city,sim,analysis);focusTreasury();return;}
    if(kind==='cash'){closeDrawers();openLedger(city,sim,analysis);return;}
    const list=problems.filter(x=>x.kind===kind);if(!list.length)return;
@@ -1039,7 +1034,7 @@ $('#reset').onclick=home;
 function setSpeed(s:number){speed=s;if(s)lastSpeed=s;link.speed(s);updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
 function replaceCity(next:City,nextSim:SimState){celeb.cancel();growth.clear();landed.clear();albumDue=[];glow=0;$('#banner-skip').hidden=true;if(expandView){expandView=false;$('#expand-bar').hidden=true;}foodLowDays=0;activeHint=null;city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();for(const t of streetPaint.texts)t.destroy();streetLayer.removeChildren();streetPaint={key:'',texts:[]};season=seasonOf(sim.day);
- loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();closeMailbox();closeWishes();if(industryDialog().open)industryDialog().close();if(serviceDialog().open)serviceDialog().close();if(peopleDialog().open)peopleDialog().close();mailKnown=new Set(sim.letters.map(l=>l.id));syncSoftEvent(true);}
+ loadWorker();setSpeed(speed);resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();closeWishes();if(industryDialog().open)industryDialog().close();if(serviceDialog().open)serviceDialog().close();if(peopleDialog().open)peopleDialog().close();syncSoftEvent(true);}
 // The stress-test city is not kept (no id); leaving it opens 我的城市.
 $('#stress').onclick=async()=>{if(stress){stress=false;$('#stress').textContent='载入密集测试城';return openCities();}
  if(!(await switchCity(()=>{const c=createDemo(true);playCity(c,freshSim(c),null);})))return;
@@ -1049,7 +1044,7 @@ const DEMO_NAME='银杏街区';
 // Play a city under an id (a new one unless it came from the list) and save it at once, so it shows in 我的城市.
 function playCity(c:City,s:SimState,id:string|null=newId()){replaceCity(c,s);cityId=id;if(id)saves.autoSave();}
 // A saved city; returns a note for the status line when an old save got its free road out of town (#53).
-function playSave(g:SaveGame,id?:string){const {city:c,linked}=loadCity(g,MAP_SIZE);if(!g.sim.mailBorn)primeMailbox(c,g.sim);inDemo=g.sim.cityName===DEMO_NAME;playCity(c,g.sim,id);return linked?`为了让城外居民能搬进来，已免费修通 ${linked} 格道路到地图边缘。`:'';}
+function playSave(g:SaveGame,id?:string){const {city:c,linked}=loadCity(g,MAP_SIZE);inDemo=g.sim.cityName===DEMO_NAME;playCity(c,g.sim,id);return linked?`为了让城外居民能搬进来，已免费修通 ${linked} 格道路到地图边缘。`:'';}
 // The terrain preset picked in the new-city dialog; a fresh random seed every time (the seed is saved with the city).
 const pickedPreset=()=>(document.querySelector<HTMLInputElement>('input[name="new-preset"]:checked')?.value??'plain') as Preset;
 // The play mode picked in the new-city dialog (#84): 经营 (the usual city), 自由建造 or 挑战 (challengeui.ts).
@@ -1191,7 +1186,7 @@ nameInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();
 // season and weather are a look only. Leaving restores the light, the season of the sim date, the overlays and the speed.
 let photoKeep:{speed:number;grid:boolean}|null=null;
 wirePhoto({
- enter:()=>{photoKeep={speed,grid};setSpeed(0);closeDrawers();hideBuildingCard();closeWishes();closeMailbox();if(grid)toggleGrid();overlay.visible=markers.visible=infoLayer.visible=false;},
+ enter:()=>{photoKeep={speed,grid};setSpeed(0);closeDrawers();hideBuildingCard();closeWishes();if(grid)toggleGrid();overlay.visible=markers.visible=infoLayer.visible=false;},
  exit:()=>{const k=photoKeep!;photoKeep=null;ambience.release();overlay.visible=markers.visible=infoLayer.visible=true;if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);changed();}if(k.grid)toggleGrid();setSpeed(k.speed);},
  pose:p=>{ambience.hold(p.time,p.weather);const s=p.season??seasonOf(sim.day);if(s!==season){season=s;changed();}},
  capture:async(f,scale)=>({image:app.renderer.extract.canvas({target:app.stage,frame:new Rectangle(f.x,f.y,f.w,f.h),resolution:scale}) as HTMLCanvasElement,bg:[mul(SCENE[0],tint),mul(SCENE[1],mix(tint,0xffffff,.1))]}),
@@ -1235,10 +1230,10 @@ volumeIn.oninput=()=>{sound.start();sound.setVolume(Number(volumeIn.value)/100);
 showVolume();
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?'☀ 一直白天':'☾ 昼夜交替';b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
-const dialogOpen=()=>albumDialog().open||dialog.open||welcome.open||confirmDlg.open||eventDlg.open||mailDialog().open||industryDialog().open||serviceDialog().open||peopleDialog().open||ledgerDialog().open;
+const dialogOpen=()=>albumDialog().open||dialog.open||welcome.open||confirmDlg.open||eventDlg.open||industryDialog().open||serviceDialog().open||peopleDialog().open||ledgerDialog().open;
 eventDlg.addEventListener('cancel',()=>{eventDeferred=sim.pendingEvent;status('这件城市小事先放一放：点提醒栏「✧ 城市小事待处理」随时回来处理（处理前不会有新的小事）。');queueMicrotask(updateAlerts);});
 // An event that arrived behind another dialog is announced once that one closes.
-for(const d of [welcome,dialog,confirmDlg,mailDialog(),industryDialog(),serviceDialog(),peopleDialog(),ledgerDialog()])d.addEventListener('close',()=>{syncSoftEvent();updateGuide();});
+for(const d of [welcome,dialog,confirmDlg,industryDialog(),serviceDialog(),peopleDialog(),ledgerDialog()])d.addEventListener('close',()=>{syncSoftEvent();updateGuide();});
 eventDlg.addEventListener('close',()=>updateGuide());
 // The industry panel (#103 step 5): a link jumps to its commodity's supply layer (the freight cap to the traffic layer).
 wireIndustry(l=>{clearServicePreview();setLayer(l as Layer,true);});
@@ -1261,21 +1256,6 @@ wireLedger({
  },
 });
 syncSoftEvent(true);
-function rememberMail(announce:boolean){
- const all=sim.letters.filter(l=>!mailKnown.has(l.id));
- for(const l of all)mailKnown.add(l.id);
- // A wish's thank-you letter is announced with the wish itself (onSnapshot).
- const fresh=all.filter(l=>l.trigger!=='wish');
- if(announce&&fresh.length)status(fresh.length===1?`收到一封来自${fresh[0].from}的信。`:`收到 ${fresh.length} 封居民来信。`);
- if(mailDialog().open)paintMailbox(sim);
- updateAlerts();
-}
-function locateLetter(l:Letter){
- const n=city.size,x=l.at%n,y=(l.at/n)|0,b=l.building?city.buildings.get(l.building):undefined;
- const spot:Spot=b?{x:b.x,y:b.y,w:b.w,d:b.d,tx:b.x,ty:b.y,id:b.id,tiles:1}:{x,y,w:1,d:1,tx:x,ty:y,tiles:1};
- closeMailbox();locate(spot,l.from);
-}
-wireMailbox({locate:locateLetter,read:id=>{edit({t:'readLetter',id});updateAlerts();}});
 function locateWish(w:Wish,title:string){
  const n=city.size,x=w.at%n,y=(w.at/n)|0,b=w.ref?city.buildings.get(w.ref):undefined;
  const spot:Spot=b?{x:b.x,y:b.y,w:b.w,d:b.d,tx:b.x,ty:b.y,id:b.id,tiles:1}:{x,y,w:1,d:1,tx:x,ty:y,tiles:1};
@@ -1356,7 +1336,7 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  albumNow:()=>{const r=albumShot();return {bytes:r?dataBytes(r.image):0,ms:albumMs};},
  // Send an edit as a front end would (#84 checks): main thread and worker each judge it with applyEdit, like any tool's edit.
  act:(e:Edit)=>{const r=act(e);changed();refreshUnlocks();return r;},
- queueEvent:(id:string)=>edit({t:'queueEvent',id}),queueLetter:(trigger:LetterTrigger)=>{const r=edit({t:'queueLetter',trigger});if(r.msg)status(r.msg);rememberMail(false);return r;},setMilestone:(level:number)=>{edit({t:'milestone',level});refreshUnlocks();},
+ queueEvent:(id:string)=>edit({t:'queueEvent',id}),setMilestone:(level:number)=>{edit({t:'milestone',level});refreshUnlocks();},
  look:(x:number,y:number,zoom:number)=>{const p=iso(x,y);camera={x:innerWidth/2-p.x*zoom,y:innerHeight/2-p.y*zoom,zoom};render();},
  // Browser regression tests (#11): where a tile's centre is on screen, what is on a tile, and which buildings exist — read-only, the tests still act through the real UI.
  screenOf:(x:number,y:number)=>{const p=iso(x+.5,y+.5);return {x:camera.x+p.x*camera.zoom,y:camera.y+p.y*camera.zoom};},
