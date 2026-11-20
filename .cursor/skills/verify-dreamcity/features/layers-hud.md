@@ -1,18 +1,19 @@
 # Layers and HUD
 
-The left info rail toggles coverage / traffic / happiness layers with a legend; the money chip opens the finance drawer (and from there the ledger, service, and treasury dialogs); H or the eye button hides all chrome and restores it.
+The left info rail toggles coverage / traffic / happiness / age / wealth layers with a legend. Layer icons sit in a two-column `.rail-layers` grid (污染, 噪音, 年龄结构, 富裕程度, then the service-coverage layers). The money chip opens the finance drawer (and from there the ledger, service, and treasury dialogs); H or the eye button hides all chrome and restores it.
 
 ## Sub-features
 
 - `layer-toggle` opens and closes a layer via `.layer-btn` and shows `#layer-legend`.
 - `rail-shortcut` opens a layer from a rail metric button (`#rail-mood` → 满意度, `#rail-commute` → 交通拥堵, `#rail-bus` → 公共交通). `#rail-food` opens `#industry-dialog`; `#rail-jobs` opens `#pop-dialog` (see [population](./people.md)); `#rail-power` opens `#service-dialog` (see [services](./services.md)).
 - `age-layer` opens the 年龄结构 layer via `.layer-btn[data-info="layer:age"]`; the legend low/high labels are 老人多 / 儿童多.
+- `wealth-layer` opens the 富裕程度 layer via `.layer-btn[data-info="layer:wealth"]`; the legend is name 富裕程度, low 拮据, high 宽裕, note 人均积蓄.
 - `finance-drawer` opens `#drawer-finance` from `#hud-money`. From the drawer, `#open-ledger` (账本明细与预测 →) and `#open-treasury` (信用金库 ›) open `#ledger-dialog` (see [ledger](./ledger.md)); `#open-services` (服务详情与覆盖 →) opens `#service-dialog`.
 - `hide-ui` hides toolbars/drawers via `#hide-ui` or key `h`, then restores.
 
 ## How to get to it (user POV)
 
-- Click a layer icon on the left rail (派出所图层, etc.).
+- Click a layer icon on the two-column strip on the left rail (派出所图层, 富裕程度图层, etc.).
 - Click 满意度 / 平均通勤 / 公交 rail buttons to open those layers (公交 opens 公共交通, not a label that says 公交覆盖). The 产业 rail button opens the industry panel; 居民与岗位 opens the population dialog; 水电与服务 opens the service dialog.
 - Click the **资金** chip, then optionally 账本明细与预测 / 服务详情与覆盖 / 信用金库.
 - Press **H** or click the eye chip in the top-right.
@@ -28,6 +29,7 @@ Preconditions:
 - **Close layer.** Click the same button again. `aria-pressed` is `false`; legend hidden.
 - **Rail shortcut.** Run `click --selector '#rail-commute'`. Legend name is 交通拥堵. Optional: `#rail-mood`; `#rail-bus` should show 公共交通 (not 公交覆盖). Do not use `#rail-food`, `#rail-jobs`, or `#rail-power` as layer shortcuts — they open the 产业 / 人口 / 服务 dialogs.
 - **Age layer.** Run `click --selector '.layer-btn[data-info="layer:age"]'`. `#layer-legend-name` is 年龄结构; `#layer-legend-low` is 老人多; `#layer-legend-high` is 儿童多.
+- **Wealth layer.** Run `click --selector '.layer-btn[data-info="layer:wealth"]'`. `#layer-legend-name` is 富裕程度; `#layer-legend-low` is 拮据; `#layer-legend-high` is 宽裕; `#layer-legend-note` is 人均积蓄.
 - **Finance.** Run `click --selector '#hud-money'`. `#drawer-finance` visible. `#open-ledger`, `#open-services`, and `#open-treasury` are in the drawer (prove the dialogs in their own feature files). Close with `click --selector '#drawer-finance [data-close-drawer]'`.
 - **Hide UI.** Run `press --key h` (or click `#hide-ui`). `body` has class `ui-hidden`; `.toolbar` hidden. Press `h` again to restore; toolbar visible and tools clickable.
 - **Proof.** `screenshot --path layers-hud/legend.png` while a layer is open; `snapshot --path layers-hud/legend.json` recording `layersPressed` and `drawers`.

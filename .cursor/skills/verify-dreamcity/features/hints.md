@@ -13,7 +13,7 @@ After the 7-step novice guide is skipped or finished, the same `#guide` card can
 ## How to get to it (user POV)
 
 - Play a usual (non-demo) city after skipping or finishing 新手引导, until one of the eight situations is true.
-- Click **带我去 ›** (or the specific go-label), or **跳过** to dismiss just that hint.
+- Click **带我去 ›** (or the specific go-label), or **知道了** to dismiss just that hint.
 - 设置 → 💡 重置提示 to see a due hint again.
 - 设置 → ✎ 新手引导 is the 7-step guide, not these hints — see [welcome and new city](./welcome-new-city.md).
 

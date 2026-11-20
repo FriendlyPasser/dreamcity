@@ -1,10 +1,10 @@
 # Welcome and new city
 
-A first-time visitor cannot dismiss `#welcome` (title 欢迎来到梦城) with Escape or the close button; it stays until a start button (or Enter on `#new-name`, which clicks 从一片空地开始) runs. A blank name is allowed and becomes 未命名街区. Returning players open the same dialog as 我的城市: close is available, and they can start from empty land (with the 7-step guide), pick 玩法 经营 / 自由建造 / 挑战, or load 先逛逛银杏街区. After skipping or finishing the guide, 设置 has ✎ 新手引导 (`#guide-again`) to reopen it. Mid-play 城市提示 (带我去 / 💡 重置提示) are a separate card on the same `#guide` element; see [contextual city hints](./hints.md).
+A first-time visitor cannot dismiss `#welcome` (title 欢迎来到梦城) with Escape or the close button; it stays until a start button (or Enter on `#new-name`, which clicks 从一片空地开始) runs. A blank name is allowed and becomes 未命名街区 on 经营 / 自由建造; a 挑战 start with a blank name uses the map name instead (河心岛, 没有烟囱, …). Returning players open the same dialog as 我的城市: close is available, and they can start from empty land (with the 7-step guide), pick 玩法 经营 / 自由建造 / 挑战, or load 先逛逛银杏街区. After skipping or finishing the guide, 设置 has ✎ 新手引导 (`#guide-again`) to reopen it. Mid-play 城市提示 (带我去 / 💡 重置提示) are a separate card on the same `#guide` element; see [contextual city hints](./hints.md).
 
 ## Sub-features
 
-- `welcome-block-dismiss` keeps the welcome dialog open until a start button runs (Escape does nothing; `#welcome-close` is hidden when there is no current city). A blank name becomes 未命名街区.
+- `welcome-block-dismiss` keeps the welcome dialog open until a start button runs (Escape does nothing; `#welcome-close` is hidden when there is no current city). A blank name becomes 未命名街区 on 经营 / 自由建造, or the map name on 挑战.
 - `welcome-name` creates the city from the name field (Enter or primary button).
 - `start-guided` starts an empty map and shows the 7-step guide.
 - `start-demo` loads the demo street instead of empty land.
@@ -40,7 +40,7 @@ Preconditions:
 - Until a name is committed, the in-memory default is still the demo (`openDemo()`) under the modal (`cityId` is null). `browser open --welcome` / `doctor` may report demo building/pop counts; assert `#welcome` open state and the post-name `cityName`, not those counts.
 - Before the Escape check, run `wait --fn '() => document.querySelector("#welcome").open'`; in one run, a read straight after a relaunch saw the dialog still closed.
 - The dialog also holds the 地形 radios (平原 / 河谷 / 海湾, default 平原); terrain is covered in [terrain-water](./terrain-water.md).
-- It also holds the 玩法 radios (经营 / 自由建造, default 经营); free build is covered in [free-build](./free-build.md). `new-city` sets both.
+- It also holds the 玩法 radios (经营 / 自由建造 / 挑战, default 经营); free build is covered in [free-build](./free-build.md). `new-city` sets the mode (and 挑战 map) as well as the terrain.
 - `browser open` refuses while a browser from this run is alive (`browser already open`). Run `cleanup` and `launch` before `open --welcome`.
 - Esc while the name field is focused may commit/blur depending on drawer state; assert `#welcome` open state, not focus.
 - `new-city` clicks `#start-guided` through settings; if a modal guide is mid-step, skip or finish it before asserting tool clicks.

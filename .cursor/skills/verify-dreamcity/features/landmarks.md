@@ -33,7 +33,7 @@ Preconditions:
 - **Undo.** `press --key Control+z`, `settled`: the 9 tiles are empty, money back, `#toast` `已撤销建地标，退回 ¥12,000。`
 - **Card.** `tool --name select`, `click-tile` one of its tiles: `#card-body` reads `河港灯塔 地标 …影响范围 周边 8 格的地价与满意度…地价`.
 - **Goal.** With all three built, resume for a day: `#toast` `目标「三座地标」达成…（+¥15,000）`.
-- **Looks.** `eval 'd => d.setTime(.5)'` / `.02`; `d.setDay(120)` for winter (camera-side only); `look --zoom .45` for far. Screenshots `landmarks/*-day|night|winter.png`.
+- **Looks.** `eval 'd => d.setTime(.5)'` / `.02`; `d.setDay(120)` for winter (this writes `sim.day`; `setTime` stays presentation-only); `look --zoom .45` for far. Screenshots `landmarks/*-day|night|winter.png`.
 - **Persist.** `new-city`, reopen the parked city from `#cities` → `#city-list li:not(.current) [data-open]`; the same tiles read the landmark kind.
 
 ## Gotchas

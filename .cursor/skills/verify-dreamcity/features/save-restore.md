@@ -1,12 +1,12 @@
 # Save and restore cities
 
-Cities autosave on month end, rename, city switch, tab hide, and ~1s after edits (`saveSoon(1000)` edit-idle debounce). Starting another city parks the current one under 我的城市; reopening it restores buildings, day, and money. A named first city reloads after refresh.
+Cities autosave on month end, rename, city switch, tab hide, and ~1s after edits (`saveSoon(1000)` edit-idle debounce). Starting another city parks the current one under 我的城市; reopening it restores buildings, day, money, and each home's 富裕程度 tier plus 积蓄. A named first city reloads after refresh. Older city files migrate silently: every home starts 小康 with ¥0 积蓄, then tiers evolve in play.
 
 ## Sub-features
 
 - `autosave-edit-idle` debounces a quiet save ~1s after each successful edit (`saveSoon(1000)`).
 - `autosave-on-switch` writes the current city when starting another.
-- `reopen-city` loads a parked city from the city list.
+- `reopen-city` loads a parked city from the city list, including each home's `wealth` tier and `savings`.
 - `reload-welcome-back` shows 欢迎回到「…」 after a full page reload of a named city.
 - `export-import` round-trips a city file (optional deeper check).
 
@@ -24,10 +24,10 @@ Preconditions:
 - A mutated city exists (run the build-utility-road-zone happy path at least through paving a road) so restore has a distinguishable footprint.
 - Pause before the fingerprint (`click` the pressed `[data-speed]` until none is pressed). Speed is global, not saved per city: a running city keeps adding days and spending upkeep between the fingerprint and the switch, so `day` / `money` won't match.
 
-- **Capture fingerprint.** After builds and `settled`, run `browser eval --expr 'd => ({ list: d.list().map(b => `${b.kind}@${b.x},${b.y}`).sort(), day: d.sim.day, money: d.sim.money })'` and keep the JSON.
+- **Capture fingerprint.** After builds and `settled`, run `browser eval --expr` with a function that records `list` (`kind@x,y`), `day`, `money`, and each home/cottage `{id,x,y,wealth,savings}` with `savings` rounded to one decimal (`+d.tile(b.x,b.y).savings.toFixed(1)`). Keep the JSON.
 - **Switch away.** Run `browser new-city`. `state` shows `buildings: 0`.
 - **Reopen.** Run `click --selector '#btn-settings'` (if needed), `click --selector '#cities'`, then click the non-current `#city-list li:not(.current) [data-open]` (use `browser eval` / a click selector that matches the parked 未命名街区 / named row). Wait until `list()` matches the fingerprint.
-- **Proof.** Snapshot and screenshot the restored city; assert day/money/list equal the fingerprint. Artifact folder: `artifacts/save-restore/`.
+- **Proof.** Snapshot and screenshot the restored city; assert day, money, building list, and each fingerprinted home's `wealth` equal the fingerprint. Compare `savings` at one decimal (the card's 人均 ¥N.N), not raw floats. Artifact folder: `artifacts/save-restore/`.
 
 ## Gotchas
 
