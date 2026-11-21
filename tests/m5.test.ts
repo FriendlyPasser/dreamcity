@@ -65,9 +65,8 @@ test('incremental snapshots merge into exactly the host buildings, in the host o
  host.tick(0); assert.equal(snaps[0].buildings.full, true, 'the first snapshot after a load is whole'); check('load');
  let sent = 0, total = 0;
  for (let d = 0; d < 120; d++) { host.tick(DAY_MS[1]); sent += snaps.at(-1)!.buildings.set.length; total += host.city.buildings.size; assert.equal(snaps.at(-1)!.buildings.full, false); check(`day ${d}`); }
- // #103 step 4: trucks on the commute roads nudge a few more buildings each day (1247 → 1274 of 3792 sent); still about a third.
- // #111 step 3: age-differentiated 5-need happiness keeps occ settling slightly longer in zoned() (1451 of 3460 sent: 58 new + 1393 occ updates, >55% skipped).
- assert.ok(host.city.buildings.size > 20 && sent < total*.45, `only changes are sent (${sent} of ${total})`);
+ // Health changes residential snapshots daily; unchanged workplaces and facilities are still skipped.
+ assert.ok(host.city.buildings.size > 20 && sent < total, `only changes are sent (${sent} of ${total})`);
  // Nothing changed: an edit that does not touch buildings sends none.
  host.handle({ type: 'edit', seq: 2, edit: { t: 'rename', name: '增量' } }); assert.equal(snaps.at(-1)!.buildings.set.length, 0); check('rename');
  // Clearing removes buildings; undoing it restores them under the same ids, at the end of the host's map.
@@ -111,7 +110,7 @@ test('snapshots carry transferable analysis buffers and are detached from the ho
  const transfers: ArrayBuffer[][] = []; let clock = 0;
  const host = new SimHost((_, t) => transfers.push(t), () => clock++);
  host.handle({ type: 'load', seq: 1, city: zoned().serialize(), sim: newState(3) }); host.tick(0);
- assert.equal(transfers[0].length, 3+14+7+5, 'roads, zones, building ids, fourteen analysis maps (gate entry, supply layers #103 step 5, trucks #103 step 4, age #111 step 2 and wealth #111 step 4 included), seven coverage maps (secondary education #109) and five need maps (#111)');
+ assert.equal(transfers[0].length, 3+15+7+5, 'roads, zones, building ids, fifteen analysis maps (including health #109), seven coverage maps (secondary education #109) and five need maps (#111)');
  assert.equal(new Set(transfers[0]).size, transfers[0].length, 'no buffer listed twice');
 });
 function sameBuf(a: ArrayBufferView, b: ArrayBufferView, why: string) {

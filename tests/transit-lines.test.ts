@@ -166,6 +166,6 @@ test('fingerprint: a corridor town with one bus line, 60 days', () => {
   for (let d = 0; d < 60; d++) { step(c, s);
    const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
    for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; }
-  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 4022494217, pop: 70, money: 56164, rng: 1889988605 });
+  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 1759018300, pop: 70, money: 56143, rng: 1889988605 });
  } finally { FESTIVAL.effects = true; }
 });

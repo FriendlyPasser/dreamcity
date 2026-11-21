@@ -9,6 +9,7 @@ import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, freig
 import { isFreight, FREIGHT_SITES, LANE_CARGO, type FreightKind } from './freight';
 import { isLandmark, LANDMARKS, type LandmarkKind } from './landmarks';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
+import { attendanceOf, healthOf, healthTarget } from './health';
 import { CLEAN, CULTURE, NURSERY, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_ATTRACTION, WIND_EXPOSED } from './neighborhood';
 import { educationOf, techWorkers } from './education';
 import { festivalOn } from './festivals';
@@ -230,6 +231,12 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  if (housesPeople(z)) {
   const edu = educationOf(b), nursery = nurseryCoverage(city).get(idx) ?? 0, workforce = workersOf(b, nursery);
   books.push(['受教育程度', `${edu < .3 ? '低' : edu < .7 ? '中等' : '高'} · ${pct(edu)}`]);
+  books.push(['健康度', `${pct(healthOf(b))} · 出勤系数 ${pct(attendanceOf(b))}（工资最多减少 15%，基本收入不变）`]);
+  if (analysis) {
+   const factors = [coverage.clinic < .2 ? '缺少诊所 / 医院覆盖' : `医疗覆盖 ${pct(coverage.clinic)}`, coverage.park < .15 ? '缺少公园' : `公园覆盖 ${pct(coverage.park)}`, `污染 ${pct(pollution)}`, `噪音 ${pct(noise)}`];
+   books.push(['健康因素', `${factors.join(' · ')}；当前环境目标 ${pct(healthTarget(coverage.clinic, coverage.park, pollution, noise))}，每天向目标恢复 / 调整 2.5% 差距`]);
+   if (hb) books.push(['健康与收入', `今日工资系数 ${pct(hb.attendance ?? attendanceOf(b))} · 工资减少 ${money(hb.wages/(hb.attendance ?? attendanceOf(b))-hb.wages)} / 天（在购买和积蓄结算前计入）`]);
+  }
   books.push(['教育与收入', `科技园在岗 ${job?.by[7] ?? 0} 人 · 最多 ${techWorkers(workforce, edu)} / ${workforce} 劳动力（未受教育 ${techWorkers(workforce, 0)} 人）；科技园日薪 ¥${WAGE[7].toFixed(2)}，工坊 ¥${WAGE[3].toFixed(2)}（通勤前）`]);
   if (nursery > 0) books.push(['保育园托育', `覆盖 ${pct(nursery)} · 成人出勤意愿 ${pct(participationOf(0))} → ${pct(participationOf(nursery))} · 劳动力 +${workforce-workersOf(b)} 人`]);
  }

@@ -299,7 +299,7 @@ test('history without detail (pre-v28 saves) falls back to a breakdown split fro
   assert.equal(rep.settled, true);
   assertReconciles(rep, s);
   const inc = amounts(rep.incomeRows), exp = amounts(rep.expenseRows);
-  assert.deepEqual([inc.taxR, inc.fares, inc.rewards], [129, 37, 0]);
+  assert.deepEqual([inc.taxR, inc.fares, inc.rewards], [125, 37, 0]);
   // Commercial vs industrial tax is weighted by the analysis when there is one, otherwise by jobs × tax rate.
   assert.deepEqual([inc.taxC, inc.taxI], withAnalysis ? [18, 34] : [12, 40]);
   assert.deepEqual(exp, { roads: 41, utility: 700, police: 140, fire: 100, school: 120, clinic: 130, park: 28, freight: 200, transit: 90, trees: 2, loanInterest: 25, loanRepay: 416 });

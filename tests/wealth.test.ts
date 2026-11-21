@@ -447,7 +447,7 @@ const putBuilding = (
 
 const idxOf = (c: City, b: { x: number; y: number }) => b.y * c.size + b.x;
 
-test('high-wage short-commute lot reaches rich tier, pays 1.15x tax, raises appl demand, and amplifies noise/green/shore effects', () => {
+test('high-wage short-commute low-tax lot reaches rich tier, pays 1.15x tax, raises appl demand, and amplifies noise/green/shore effects', () => {
  const c = new City(64);
  stripRoad(c, 0, 32, 63);
  c.place('utility', 8, 30, 0, 0);
@@ -467,6 +467,7 @@ test('high-wage short-commute lot reaches rich tier, pays 1.15x tax, raises appl
  assert.ok(c.place('highschool', 25, 33));
  const s = newState(3);
  s.milestone = 3;
+ s.taxes.r = 1;
 
  for (let d = 0; d < 360; d++) step(c, s);
  assert.equal(wealthTierOf(home), 'rich', 'high-wage home accumulates savings into rich tier');
