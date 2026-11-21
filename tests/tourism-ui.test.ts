@@ -4,8 +4,8 @@ import { Graphics } from 'pixi.js';
 import { City, WATER } from '../src/core';
 import { newState } from '../src/sim';
 import { serviceCostTag, inspectBuilding, formatBuildingCard, passengerHint } from '../src/inspect';
-import { drawBuilding, artKey } from '../src/art';
-import { Vehicles } from '../src/vehicles';
+import { drawBuilding, artKey, STATION_RAIL } from '../src/art';
+import { Vehicles, trainVisit } from '../src/vehicles';
 import { planTransit, FERRY_COLORS } from '../src/transit';
 import { touristVoice, touristShopVoice, voiceLine, TOURIST_VOICE_THRESHOLD } from '../src/voice';
 import { readFileSync } from 'node:fs';
@@ -68,6 +68,20 @@ test('ferry boats run over water, pause and move; trains visit edge stations per
  c.terrain.fill(0); v.update(c, null, 0, 0, [], plan); assert.equal(v.ferries, 0);
  v.clear(); assert.equal(v.trains, 0); assert.equal(v.ferries, 0);
  g.destroy(); rail.destroy();
+});
+test('each edge station keeps both train cars on its rails throughout arrivals and departures', () => {
+ for (const [x, y] of [[0, 20], [61, 20], [20, 0], [20, 61]]) {
+  const b = { id: 1, x, y, w: 3, d: 3 };
+  for (let time = 0; time < 26; time += .25) {
+   const v = trainVisit(b, 64, time);
+   if (!v) continue;
+   const along = v.alongX ? v.x-x : v.y-y, across = v.alongX ? v.y-y : v.x-x;
+   assert.ok(along-.93 >= 0 && along+.93 <= 3);
+   assert.ok(Math.abs(across-STATION_RAIL) < 1e-9);
+  }
+  assert.equal(trainVisit(b, 64, 16), null);
+  assert.notDeepEqual(trainVisit(b, 64, 0), trainVisit(b, 64, 3));
+ }
 });
 test('tourist HUD and finance row are visible chrome, with no labels below 11px', () => {
  const shell = readFileSync('src/shell.ts', 'utf8'), main = readFileSync('src/main.ts', 'utf8'), css = readFileSync('src/style.css', 'utf8');

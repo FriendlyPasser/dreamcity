@@ -387,6 +387,7 @@ dialog p{color:var(--muted)}
   .chip.round{padding:0}
   .info-rail{gap:1px;padding:4px 5px}
   .info-btn{min-width:44px;padding:2px 2px;gap:1px}
+  #tourists{max-width:40px;font-size:var(--fs-min);line-height:1.2;overflow-wrap:anywhere}
   .info-icon{font-size:var(--fs-body)}
   .layer-legend{left:calc(var(--edge) + 64px);width:auto}
   .drawer{left:var(--edge);width:auto;max-height:calc(100vh - 260px)}

@@ -9,6 +9,7 @@ import { SHOPS, shopIndex, type Shop } from './shops';
 export const INK=0x76625f, LINE=1.6;
 export const SHADE=0x8a6a5c, SHADOW=0x7a6258, DARK=0x6e5e66;
 export const FLOOR=20, BASE=6;
+export const STATION_RAIL=2.55;
 export const heightOf=(b:Pick<Building,'floors'>)=>b.floors*FLOOR+BASE;
 const hex=(s:string)=>parseInt(s.slice(1),16);
 export function mix(a:number,b:number,t:number){const m=(s:number)=>Math.round(((a>>s)&255)*(1-t)+((b>>s)&255)*t);return m(16)<<16|m(8)<<8|m(0);}
@@ -576,14 +577,14 @@ function drawPassenger(g:Graphics,b:Look,season:Season){
  const line=(x:number,y:number,x1:number,y1:number,c:number,width=1)=>{const a=p(x,y),e=p(x1,y1);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:c,width});};
  polygon(g,[p(0,0),p(size,0),p(size,size),p(0,size)],station?0xd9d3c5:0xc9a57c);
  if(station){
-  for(let x=.12;x<3;x+=.23)line(x,.22,x,1.05,0x9a7d65,2);
-  line(0,.38,3,.38,0x6e5e66,2);line(0,.9,3,.9,0x6e5e66,2);
-  box(.05,1.1,2.9,.36,0,4,0xe9d7b8);
-  for(const x of [.3,1.5,2.7])box(x,1.16,.06,.06,4,25,0x769e99);
-  box(.12,.95,2.76,.65,29,4,season==='winter'?SNOW:0x6eaaa2);
-  box(.35,1.78,2.3,1.02,0,25,0xf3dfbd);box(.26,1.68,2.48,1.22,25,7,season==='winter'?SNOW:0xc77e68);
-  for(let x=.55;x<2.5;x+=.52){const q=[p(x,2.81,18),p(x+.28,2.81,18),p(x+.28,2.81,8),p(x,2.81,8)];polygon(g,q,0xcfe3e3,1);light(q);}
-  const clock=p(1.5,2.83,23);g.circle(clock.x,clock.y,5).fill(0xfff8ec).stroke({color:INK,width:1});g.moveTo(clock.x,clock.y-3).lineTo(clock.x,clock.y).lineTo(clock.x+2,clock.y).stroke({color:INK,width:1});
+  for(let x=.12;x<3;x+=.23)line(x,STATION_RAIL-.42,x,STATION_RAIL+.41,0x9a7d65,2);
+  line(0,STATION_RAIL-.26,3,STATION_RAIL-.26,0x6e5e66,2);line(0,STATION_RAIL+.26,3,STATION_RAIL+.26,0x6e5e66,2);
+  box(.35,.15,2.3,1.02,0,25,0xf3dfbd);box(.26,.05,2.48,1.22,25,7,season==='winter'?SNOW:0xc77e68);
+  for(let x=.55;x<2.5;x+=.52){const q=[p(x,1.18,18),p(x+.28,1.18,18),p(x+.28,1.18,8),p(x,1.18,8)];polygon(g,q,0xcfe3e3,1);light(q);}
+  const clock=p(1.5,1.2,23);g.circle(clock.x,clock.y,5).fill(0xfff8ec).stroke({color:INK,width:1});g.moveTo(clock.x,clock.y-3).lineTo(clock.x,clock.y).lineTo(clock.x+2,clock.y).stroke({color:INK,width:1});
+  box(.05,1.65,2.9,.36,0,4,0xe9d7b8);
+  for(const x of [.3,1.5,2.7])box(x,1.71,.06,.06,4,25,0x769e99);
+  box(.12,1.5,2.76,.65,29,4,season==='winter'?SNOW:0x6eaaa2);
  }else{
   for(let y=.1;y<2;y+=.2)line(.05,y,1.95,y,0x927352,.7);
   box(.2,.15,1.25,.85,0,18,0xf3dfbd);box(.12,.08,1.42,1.0,18,5,season==='winter'?SNOW:0x7c9fbc);

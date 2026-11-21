@@ -3,10 +3,10 @@
 // Trucks (#103 step 4) are sampled from the day's freight trips (freight.ts): between the ways out, workshops and shops. Their
 // load on the roads is already in the traffic flow (in passenger cars); here they are only drawn.
 import type { Graphics } from 'pixi.js';
-import { iso, WATER, type City } from './core';
+import { iso, WATER, type City, type Building } from './core';
 import { findPath, type Traffic, type Trip } from './traffic';
 import { roadSpec } from './roads';
-import { INK, faces } from './art';
+import { INK, faces, STATION_RAIL } from './art';
 import type { TransitPlan } from './transit';
 // bus (#57): the line it runs and the path indices of its stops; it pauses at each and turns round at the ends.
 // tram (#108 step 2): a bus mover that runs on rails: down the middle, never slowed by the cars, drawn as a two-car tram.
@@ -22,6 +22,12 @@ const SHIRTS = [0xdf8a86, 0x8496c4, 0x76b094, 0xeabf6c, 0xa894cc];
 export const MAX_TRUCKS = 36, TRUCKS_PER_DRAWN = 3;
 export const MAX_CARS = 260, MAX_VANS = 24, PEOPLE_PER_VAN = 6, MAX_BUSES_PER_LINE = 6, BUS_DWELL = 1.2;
 const lineKey = (path: number[]) => `${path.length}:${path[0]}:${path[path.length-1]}`;
+export function trainVisit(b: Pick<Building, 'id' | 'x' | 'y' | 'w' | 'd'>, n: number, time: number) {
+ const alongX = b.x === 0 || b.x+b.w === n, far = alongX ? b.x > 0 : b.y > 0, phase = (time+b.id*3)%26;
+ if (phase >= 18) return null;
+ const t = phase < 5 ? phase/5 : phase < 12 ? 1 : 1-(phase-12)/6, at = .95+1.1*t, pos = far ? 3-at : at;
+ return { x: b.x+(alongX ? pos : STATION_RAIL), y: b.y+(alongX ? STATION_RAIL : pos), alongX };
+}
 export class Vehicles {
  private movers: Mover[] = [];
  private source: Traffic | null = null;
@@ -146,10 +152,8 @@ export class Vehicles {
   this.railTime += dt*pace;
   this.railCars = [];
   for (const b of city.buildings.values()) if (b.kind === 'station') {
-   const alongX = b.x === 0 || b.x+b.w === n, far = alongX ? b.x > 0 : b.y > 0, phase = (this.railTime+b.id*3)%26;
-   if (phase >= 18) continue;
-   const t = phase < 5 ? phase/5 : phase < 12 ? 1 : 1-(phase-12)/6, at = -2+3.5*t, pos = far ? 3-at : at;
-   this.railCars.push({ x: b.x+(alongX ? pos : .64), y: b.y+(alongX ? .64 : pos), alongX });
+   const visit = trainVisit(b, n, this.railTime);
+   if (visit) this.railCars.push(visit);
   }
   this.draw(n);
  }
