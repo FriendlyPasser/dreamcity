@@ -1,7 +1,7 @@
 import { City, ZONE_OF, uses, type Kind } from './core';
 import { LANDMARKS } from './landmarks';
 import { festivalOn, liveliness, watersideHomes } from './festivals';
-import { buildingAccess, roadAccess, type Trip } from './traffic';
+import { buildingAccess, roadAccess, towardJobs, type Trip } from './traffic';
 import type { SimState } from './sim';
 import { ECON, WAGE, type Economy } from './wages';
 import { noChain } from './goods';
@@ -43,9 +43,14 @@ export function touristTrips(city: City, s: TouristMood, access: Int32Array, com
  const tourists = cap ? Math.floor(Math.min(touristWant(city, s).want, cap)+1e-9) : 0, trips: Trip[] = [];
  if (!tourists) return { tourists, trips };
  const targets = [...city.buildings.values()].filter(b => ZONE_OF[b.kind] === 2 || ZONE_OF[b.kind] === 6 || Object.hasOwn(LANDMARKS, b.kind)).sort((a, b) => a.id-b.id);
+ const cost = new Float32Array(city.size*city.size).fill(1);
  const sampled = sites.slice().sort((a, b) => b.cap-a.cap || a.road-b.road).slice(0, TOURIST.maxTrips), sampledCap = sampled.reduce((n, s) => n+s.cap, 0);
  for (const site of sampled) {
-  const roads = targets.map(b => buildingAccess(city, b, access)).filter(r => r >= 0 && comp[r] === comp[site.road]).slice(0, Math.max(1, Math.floor(TOURIST.maxTrips/Math.max(1, sampled.length))));
+  const dist = towardJobs(city, cost, [site.road]).dist;
+  const roads = targets.map(b => ({ id: b.id, road: buildingAccess(city, b, access), landmark: Object.hasOwn(LANDMARKS, b.kind) }))
+   .filter(t => t.road >= 0 && comp[t.road] === comp[site.road])
+   .sort((a, b) => Number(b.landmark)-Number(a.landmark) || dist[a.road]-dist[b.road] || a.id-b.id)
+   .slice(0, Math.max(1, Math.floor(TOURIST.maxTrips/Math.max(1, sampled.length)))).map(t => t.road);
   for (const to of roads) trips.push({ from: site.road, to, n: tourists*site.cap/sampledCap/roads.length*TOURIST.peak });
  }
  return { tourists, trips };

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { City, WATER } from '../src/core';
 import { analyze, census, migrantRoom, newState, step, pinFree } from '../src/sim';
 import { applyEdit, beginUndo, finishUndo, serviceSpot, passengerReason } from '../src/edits';
-import { touristWant, touristCap, TOURIST } from '../src/tourism';
+import { touristWant, touristCap, touristTrips, TOURIST } from '../src/tourism';
 import { festivalOn, festivalSummary, stepFestival } from '../src/festivals';
 import { ledgerReport } from '../src/ledger';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
@@ -82,6 +82,18 @@ test('many road gates allow only a tiny whole-person trickle without a passenger
  const a = analyze(c, s);
  assert.ok(a.tourists >= 1 && a.tourists < 3);
  assert.ok(a.touristTax > 0);
+});
+test('each arrival site picks nearest landmarks first, then nearest shops, not lowest building ids', () => {
+ const c = new City(128), s = newState();
+ for (let x = 0; x < 128; x++) c.roads[20*128+x] = 1;
+ for (let x = 90; x >= 10; x--) c.place('shop', x, 21, 0, 0, { w: 1, d: 1, floors: 1 });
+ c.place('gallery', 100, 19, 0, 0, { w: 1, d: 1, floors: 1 });
+ c.place('gallery', 4, 19, 0, 0, { w: 1, d: 1, floors: 1 });
+ c.place('station', 0, 17);
+ const trips = touristTrips(c, s, roadAccess(c, 3), roadComponents(c)).trips.filter(t => t.from === 20*128);
+ assert.deepEqual(trips.slice(0, 2).map(t => t.to), [20*128+4, 20*128+100]);
+ assert.equal(trips[2].to, 20*128+10);
+ assert.ok(!trips.some(t => t.to === 20*128+90));
 });
 test('festival counts tourists without rng and includes them in its summary', () => {
  const { c, s } = town(true); s.tourists = 31;
