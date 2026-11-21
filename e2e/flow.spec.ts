@@ -233,7 +233,7 @@ test('路面电车（#108）：小路铺不了轨道，街道上拖动铺轨、�
     d.act({ t: 'road', a: { x: 100, y: 126 }, b: { x: 100, y: 116 }, level: 2 }); });
   await game.settled();
   await game.tool('transit');
-  await expect(page.locator('[data-transit]')).toHaveCount(5);
+  expect(await page.locator('[data-transit]').evaluateAll(es => es.map(e => (e as HTMLElement).dataset.transit))).toEqual(['stop', 'line', 'ferry', 'lane', 'tramstop', 'track']);
   await page.click('[data-transit="track"]');
   await expect(page.locator('#tool-hint')).toContainText('小路太窄');
   let tag = '';

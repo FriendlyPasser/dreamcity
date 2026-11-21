@@ -29,7 +29,8 @@ test('财政账本面板：分类明细可展开、含本月进行中与预测�
 
  await expect(page.locator('#led-mtd')).toContainText('本月进行中');
  await expect(page.locator('#led-forecast')).toContainText('6 个月后预计');
- await expect(dlg.locator('.led-row')).toHaveCount(14);
+ await expect(dlg.locator('.led-row')).toHaveCount(15);
+ await expect(dlg.locator('[data-led-row="touristTax"]')).toContainText('游客消费');
  await expect(dlg.locator('.led-spark').first()).toBeVisible();
 
  // Expand road and utility categories to reveal specific road levels / facilities.
