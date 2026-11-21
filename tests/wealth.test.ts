@@ -463,10 +463,12 @@ test('high-wage short-commute lot reaches rich tier, pays 1.15x tax, raises appl
  putBuilding(c, 'factory', 46, 30, 1, 1);
  const home = putBuilding(c, 'home', 18, 30, 2, 1);
  const hr = putBuilding(c, 'highrise', 22, 30, 2, 1);
+ assert.ok(c.place('school', 22, 33));
+ assert.ok(c.place('highschool', 25, 33));
  const s = newState(3);
  s.milestone = 3;
 
- for (let d = 0; d < 300; d++) step(c, s);
+ for (let d = 0; d < 360; d++) step(c, s);
  assert.equal(wealthTierOf(home), 'rich', 'high-wage home accumulates savings into rich tier');
  assert.ok(c.savingsOf(home.id) >= WEALTH_BANDS.midToRich, `savings ${c.savingsOf(home.id)} >= ${WEALTH_BANDS.midToRich}`);
  assert.equal(wealthTierOf(hr), 'rich', 'high-wage highrise accumulates savings into rich tier');

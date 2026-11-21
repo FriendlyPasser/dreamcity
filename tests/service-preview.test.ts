@@ -4,6 +4,7 @@ import { City, createDemo, SERVICE_KINDS } from '../src/core';
 import { analyze, newState, roadDistance, serviceCoverage, kindLoad, SERVICE_MIN_SHARE } from '../src/sim';
 import { servicePreview } from '../src/inspect';
 import { serviceSpot } from '../src/edits';
+import { LAYERS } from '../src/tools';
 
 // One street, one school, a row of tall homes along it: 2400 residents in the school's catchment.
 function overloaded() {
@@ -43,6 +44,22 @@ test('reviewer case: one overloaded school is cut to 50%, a second lifts it to a
  const after = analyze(c, s);
  assert.ok(Math.abs(after.serviceLoad.school!.share-2/3) < .01);
  for (let i = 0; i < p.cov.length; i++) assert.ok(near(p.cov[i], after.coverage.school[i]), `cell ${i}: ${p.cov[i]} vs ${after.coverage.school[i]}`);
+});
+
+test('secondary preview uses its own coverage channel and leaves primary coverage untouched', () => {
+ const c = new City(64), s = newState(1);
+ for (let x = 0; x < 64; x++) c.roads[20*64+x] = 1;
+ c.place('school', 4, 18);
+ const a = analyze(c, s), primary = a.coverage.school.slice();
+ const p = servicePreview(c, 'highschool', 1, a.dist, { x: 42, y: 17 }, a.coverage.highschool);
+ assert.equal(p.kind, 'highschool');
+ assert.equal(LAYERS.find(([kind]) => kind === p.kind)![1], '中学覆盖');
+ assert.deepEqual(a.coverage.school, primary);
+ assert.ok(primary[18*64+4] > p.cov[18*64+4]);
+ c.place('highschool', 42, 17);
+ const after = analyze(c, s);
+ assert.deepEqual(after.coverage.school, primary);
+ assert.deepEqual(p.cov, after.coverage.highschool);
 });
 
 test('preview equals the simulated coverage after placement, for every capped service on the demo city', () => {

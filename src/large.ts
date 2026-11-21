@@ -1,5 +1,5 @@
 // Large facilities (#78, part 2): one 3×3 big brother per service, unlocked by the population milestones from 城区 to 新城.
-// Each serves the same need as its small kind (base): its coverage counts toward that service's coverage map, its capacity
+// Except for secondary education, each serves the same need as its small kind (base): its coverage counts toward that service's coverage map, its capacity
 // toward that service's load. A large one reaches further along the roads and holds more people for its upkeep, but costs
 // several small ones up front and needs a 3×3 lot on a street. A city park has no capacity: it reaches further and lifts
 // land value around it a little more. The big plant just supplies more water and power.
@@ -12,7 +12,7 @@ export const isLarge = (k: Kind): k is LargeKind => (LARGE_KINDS as string[]).in
 // the plant, supply (as UTILITY_CAPACITY); 0 for the park. value / reach: the city park's extra land-value stamp.
 export type Large = { base: ServiceKind; label: string; cost: number; upkeep: number; radius: number; capacity: number; desc: string; line: string; value?: number; reach?: number };
 export const LARGE: Record<LargeKind, Large> = {
- highschool: { base: 'school', label: '中学', cost: 6500, upkeep: 260, radius: 26, capacity: 2400, desc: '一所中学顶三所小学，操场上总有人在跑步',
+ highschool: { base: 'school', label: '中学', cost: 6500, upkeep: 260, radius: 26, capacity: 2400, desc: '小学打好基础，再来这里继续读书，操场上总有人在跑步',
   line: '放学铃一响，校门口的文具店和面包房就忙起来了。' },
  hospital: { base: 'clinic', label: '综合医院', cost: 7000, upkeep: 280, radius: 26, capacity: 2400, desc: '科室齐全的大医院，夜里也亮着灯',
   line: '住院部的窗口能看见半座城，探病的人顺手带一束花。' },

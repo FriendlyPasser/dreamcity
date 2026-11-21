@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createEmpty, createDemo } from '../src/core';
 import { newState } from '../src/sim';
-import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
+import { BuildingMirror, SimHost, type Snapshot, type FromHost } from '../src/simhost';
 import { GOALS } from '../src/goals';
 import { setWealthTier } from '../src/wealth';
 
@@ -15,6 +15,35 @@ function host() {
  return { h, posted };
 }
 const cloneAll = (posted: FromHost[]) => { for (const m of posted) assert.doesNotThrow(() => structuredClone(m), `${m.type} must be clonable`); };
+
+test('education survives full and incremental worker snapshots, dump, demolition and undo', () => {
+ const { h, posted } = host(), c = createEmpty(32), s = newState();
+ h.handle({ type: 'speed', speed: 0 });
+ const home = c.place('home', 4, 4)!; home.edu = .6;
+ h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s });
+ h.tick(0);
+ const mirror = new BuildingMirror();
+ const snapshots = () => posted.filter((m): m is Snapshot => m.type === 'state');
+ for (const snap of snapshots()) mirror.apply(structuredClone(snap.buildings));
+ assert.equal(mirror.list(snapshots().at(-1)!.buildings)[0].edu, .6);
+ h.city.buildings.get(home.id)!.edu = .7;
+ h.handle({ type: 'edit', seq: 2, edit: { t: 'day', day: 1 } });
+ h.tick(1000);
+ const delta = snapshots().at(-1)!;
+ assert.equal(delta.buildings.full, false);
+ assert.equal(delta.buildings.set.find(b => b.id === home.id)!.edu, .7);
+ mirror.apply(structuredClone(delta.buildings));
+ assert.equal(mirror.list(delta.buildings)[0].edu, .7);
+ h.handle({ type: 'edit', seq: 3, edit: { t: 'clear', a: { x: 4, y: 4 }, b: { x: 5, y: 5 } } });
+ const ack = [...posted].reverse().find((m): m is Extract<FromHost, { type: 'ack' }> => m.type === 'ack');
+ assert.ok(ack?.result.ok && ack.undo);
+ h.handle({ type: 'edit', seq: 4, edit: { t: 'undo', rec: structuredClone(ack.undo) } });
+ assert.equal(h.city.buildings.get(home.id)!.edu, .7);
+ h.handle({ type: 'dump', id: 1 });
+ const dump = posted.find(m => m.type === 'dump'); assert.ok(dump?.type === 'dump');
+ assert.equal(dump.city.buildings.find(b => b.id === home.id)!.edu, .7);
+ cloneAll(posted);
+});
 
 test('settlement-year reports, previous year, notice dismissal and dumps clone cleanly', () => {
  const { h, posted } = host();

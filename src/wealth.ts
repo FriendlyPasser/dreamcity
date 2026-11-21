@@ -1,6 +1,7 @@
 // Household wealth tiers, savings accumulation, hysteresis transitions, and diagnostics (#111 step 4). Pure, no DOM.
 import { City, SAVINGS_CAP, ZONE_OF, clamp01, housesPeople, occOf, uses, type Building, type WealthTier } from './core';
 import { workforceShareOf } from './age';
+import { nurseryCoverage } from './neighborhood';
 
 /** Daily proportional attrition on savings (`1%/day`), giving interior steady state `S* = dailyNet / SAVINGS_DECAY`. */
 export const SAVINGS_DECAY = 0.01;
@@ -321,7 +322,7 @@ export function explainWealth(
 
  let workers = 0;
  if (emp) for (let i = 0; i < emp.by.length; i++) workers += emp.by[i];
- const workforce = Math.round(pop * workforceShareOf(b));
+ const workforce = Math.round(pop * workforceShareOf(b, nurseryCoverage(city).get(b.y*city.size+b.x)));
  const jobless = !!empMap && pop > 1e-9 && (workforce > 0 ? workers < workforce * 0.6 : false);
  const commuteLow = !!emp && Number.isFinite(emp.minutes) && emp.minutes >= COMMUTE_LOW_MIN;
  const avgWage = workers > 0 && hb ? hb.wages / workers : 0;

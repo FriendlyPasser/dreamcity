@@ -64,7 +64,7 @@ export function serviceRows(city: City, sim: SimState, a: Analysis | null): Serv
   if (a) {
    const covMap = a.coverage[kind];
    for (const h of homes) {
-    const cov = Math.max(0, Math.min(1, covMap[h.idx]));
+    const cov = Math.max(0, Math.min(1, kind === 'school' ? Math.max(covMap[h.idx], a.coverage.highschool[h.idx]) : covMap[h.idx]));
     if (kind === 'utility') covered += cov > 0 ? Math.round(h.pop * cov) : 0;
     else if (cov > SERVICE_CATCHMENT) covered += h.pop;
 
@@ -87,7 +87,13 @@ export function serviceRows(city: City, sim: SimState, a: Analysis | null): Serv
    if (!worst || d.lackPop > worst.lackPop) worst = { name, lackPop: Math.round(d.lackPop), spot: d.spot };
   }
 
-  const load = SERVICE_LOAD[kind] ? a?.serviceLoad[kind] : undefined;
+  const primary = SERVICE_LOAD[kind] ? a?.serviceLoad[kind] : undefined;
+  const secondary = kind === 'school' ? a?.serviceLoad.highschool : undefined;
+  const load = primary && secondary ? {
+   capacity: primary.capacity+secondary.capacity,
+   residents: primary.residents+secondary.residents,
+   share: Math.min(primary.share, secondary.share),
+  } : primary ?? secondary;
   return {
    kind,
    label: SVC_NAME[kind],
