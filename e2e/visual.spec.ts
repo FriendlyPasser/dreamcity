@@ -90,7 +90,9 @@ test('3×3 大型设施在示例街区：近景白天、夜晚、冬天', async 
       if (ok && [0, 1, 2].some(i => d.tile(x+i, y-1).road || d.tile(x+i, y+3).road || d.tile(x-1, y+i).road || d.tile(x+3, y+i).road)) return { x, y }; } return null; });
     if (!at) break;
     await page.click(`[data-service="${k}"]`);
-    await game.look(at.x+1, at.y+1, 1.4);
+    await game.look(at.x+4, at.y+4, 1.4);
+    const target = await game.screenOf(at.x, at.y);
+    expect(await page.evaluate(p => document.elementFromPoint(p.x, p.y)?.tagName, target)).toBe('CANVAS');
     await game.clickTile(at.x, at.y); await game.settled();
     if ((await game.tile(at.x+1, at.y+1)).kind === k) placed.push(k);
   }
