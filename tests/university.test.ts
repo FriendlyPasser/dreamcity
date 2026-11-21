@@ -48,9 +48,9 @@ test('university: bounded 20% tech output, no bonus without campus or when its f
  assert.equal(analyze(c, s).appl.role.get(lab.id)!.proc, capacity);
  c.remove(campus.id); assert.equal(analyze(c, s).appl.role.get(lab.id)!.proc, capacity);
 });
-test('university: monthly upkeep uses education budget but creates no primary or secondary school capacity', () => {
+test('university: monthly upkeep uses education budget counts as one education facility', () => {
  const { c, s } = street(); c.place('university', 4, 21); s.budgets.school = 1.5; s.day = 29;
- assert.equal(census(c).services.school, 0); step(c, s);
+ assert.equal(census(c).services.school, 1); step(c, s);
  assert.equal(s.ledger.services, UNIVERSITY.upkeep*1.5);
 });
 test('university absent: original demo daily golden fingerprint remains unchanged', () => {
