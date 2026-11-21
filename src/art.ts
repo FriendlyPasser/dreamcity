@@ -1,9 +1,10 @@
 import { isLandmark } from './landmarks';
 import { isLarge, type LargeKind } from './large';
 import { Graphics, Rectangle, type Application, type Texture } from 'pixi.js';
-import { iso, palette, seeded, isService, ZONE_OF, housesPeople, type Building, type City, type Kind, type Point, type ServiceKind, type WealthTier } from './core';
+import { iso, palette, seeded, isService, ZONE_OF, housesPeople, type Building, type City, type CleanKind, type CultureKind, type Kind, type Point, type ServiceKind, type WealthTier } from './core';
 import type { Season } from './seasons';
 import { SHOPS, shopIndex, type Shop } from './shops';
+import { isClean, isCulture } from './neighborhood';
 // Style tokens: soft warm-brown ink (not black) and three-tone faces (top lightest, left base, right darkest),
 // shaded toward warm brown rather than purple so the city reads gentle and warm.
 export const INK=0x76625f, LINE=1.6;
@@ -154,6 +155,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  if(isLarge(b.kind))return drawLarge(g,b.kind,season,c,rand);
  if(b.kind==='depot'||b.kind==='dock')return drawFreight(g,b.kind,season,rand);
  if(b.kind==='station'||b.kind==='pier')return drawPassenger(g,b,season);
+ if(isCulture(b.kind)||isClean(b.kind))return drawNeighborhood(g,b.kind,season,rand);
  if(b.kind==='park')return drawPark(g,b.w,b.d,season);
  if(b.kind==='farm')return drawFarm(g,b.w,b.d,b.color,b.variant,season,rand,b.plotMask??0);
  if(b.kind==='forest')return drawForest(g,b.w,b.d,b.color,b.variant,season,rand,b.plotMask??0);
@@ -513,6 +515,86 @@ function drawPark(g:Graphics,w:number,d:number,season:Season){
   g.ellipse(p.x-5,p.y-25,2.8,2).fill({color:0xffffff,alpha:.6});
  }
  return g;
+}
+function drawNeighborhood(g:Graphics,kind:CultureKind|CleanKind,season:Season,rand:()=>number){
+ const winter=season==='winter',snow=0xf4f6f4;
+ const fill=kind==='shrine'?0xd8c3a2:kind==='windmill'?0xd4e0bc:PAVING;
+ const size=kind==='solar'?1:2;
+ polygon(g,[iso(.035,.035),iso(size-.035,.035),iso(size-.035,size-.035),iso(.035,size-.035)],winter?snow:fill,1.1);
+ if(kind==='solar'){
+  block(g,.13,.19,.73,.63,0,4,0xada9a6,1);
+  const plate=(x:number,y:number)=>iso(x,y,18-(y-.14)*12);
+  for(let y=0;y<3;y++)for(let x=0;x<3;x++){
+   const u=.12+x*.255,v=.14+y*.24;
+   polygon(g,[plate(u,v),plate(u+.255,v),plate(u+.255,v+.24),plate(u,v+.24)],(x+y)%2?0x426487:0x536fa0,.7);
+  }
+  return;
+ }
+ if(kind==='windmill'){
+  block(g,.54,.58,.9,.84,0,5,0xada9a6,1);
+  const cx=.98,cy=1;
+  const base=[iso(cx-.20,cy+.17,5),iso(cx+.18,cy+.17,5),iso(cx+.18,cy-.17,5)];
+  const cap=[iso(cx-.09,cy+.08,63),iso(cx+.08,cy+.08,63),iso(cx+.08,cy-.08,63)];
+  polygon(g,[base[0],base[1],cap[1],cap[0]],0xeee9df,1.1);
+  polygon(g,[base[1],base[2],cap[2],cap[1]],0xc6cbd1,1.1);
+  block(g,.83,.86,.36,.32,61,10,0xf1eae4,1);
+  const hub=iso(cx,cy+.19,66);
+  for(let i=0;i<3;i++){
+   const a=i*Math.PI*2/3-.4,pt=(r:number,d:number)=>({x:hub.x+Math.sin(a)*r+Math.cos(a)*d,y:hub.y+Math.cos(a)*r-Math.sin(a)*d});
+   polygon(g,[pt(1,-2),pt(13,-3),pt(30,1),pt(13,4),pt(1,2)],0xf4f1e8,1);
+   polygon(g,[pt(24,-.5),pt(30,1),pt(24,2.1)],0xd98172,false);
+  }
+  g.circle(hub.x,hub.y,3.8).fill(0xd1dce4).stroke({color:INK,width:1});
+  return;
+ }
+ if(kind==='shrine'){
+  polygon(g,[iso(.68,.23),iso(1.32,.23),iso(1.32,1.98),iso(.68,1.98)],winter?STONE:0xe8dfcb,1);
+  block(g,.29,.23,1.42,.83,0,6,STONE,1);
+  block(g,.35,.27,1.30,.73,6,18,0xbd5542);
+  const roof=(y:number,z:number)=>[iso(.19,y,z),iso(1.81,y,z)];
+  polygon(g,[...roof(.13,22),...roof(.61,40).reverse()],0x4c5961,1.3);
+  polygon(g,[iso(1.7,.24,24),iso(1.7,.61,38),iso(1.7,1.04,24)],0x977057,1.2);
+  polygon(g,[...roof(.61,40),...roof(1.14,22).reverse()],winter?snow:0x697b76,1.3);
+  for(const [y,z] of [[.72,34],[.86,29],[1.04,24]]){const [a,b]=roof(y,z);g.moveTo(a.x,a.y).lineTo(b.x,b.y).stroke({color:0x4c5961,width:1});}
+  block(g,.14,.56,1.72,.1,40,3,0x4c5961,.9);
+  const door=wallQuad('L',.73,1.005,0,.54,6,20);
+  polygon(g,door,0x71433d,1);light(door);
+  const red=0xd55c48,gate=1.54;
+  for(const x of [.52,1.37]){
+   block(g,x,gate,.105,.12,0,33,red,1);
+   block(g,x-.02,gate-.02,.14,.15,0,5,0x494750,.8);
+  }
+  block(g,.42,gate,1.10,.105,24,3,red,.9);
+  block(g,.35,gate-.02,1.28,.14,33,4,red,.9);
+  block(g,.29,gate-.04,1.40,.18,37,2.5,0x55515d,.9);
+  block(g,.94,gate+.02,.16,.13,27,6,0xae784d,.8);
+  return;
+ }
+ const bath=kind==='bathhouse',color=bath?0xe8d3ab:0xe5c8ad;
+ block(g,.17,.22,1.63,1.39,0,28,color);
+ pitchedRoof(g,.13,.18,1.71,1.48,28,color,bath?1:2,rand);
+ if(winter)snowTop(g,.22,.88,1.54,.12,46);
+ if(bath){
+  block(g,1.36,.46,.25,.25,33,21,0x9e9094,1);
+  block(g,1.34,.44,.29,.29,54,3,0x786b74,1);
+  const x=.72,y=1.62;
+  awning(g,'L',x,y,0,.70,13,[0x736492,0x8875a4],2);
+  const p=iso(x+.35,y+.32,14);
+  g.circle(p.x,p.y,5.5).fill(0xf6ead3);
+  for(const dx of [-2.5,0,2.5])g.moveTo(p.x+dx,p.y+2).quadraticCurveTo(p.x+dx-2,p.y-.4,p.x+dx,p.y-2.6).stroke({color:0xa04f53,width:.9});
+ }else{
+  const door=wallQuad('L',.78,1.615,0,.42,4,20);
+  polygon(g,door,0x7d8d82,1);light(door);
+  block(g,.25,1.72,.43,.17,0,5,0xad7e64,1);
+  block(g,1.28,1.72,.46,.17,0,5,0xad7e64,1);
+  const board=wallQuad('L',.27,1.618,0,.42,9,19);
+  polygon(g,board,0xf4e9cf,1);
+  for(const dx of [.33,.46,.59]){const p=iso(dx,1.62,15);g.rect(p.x-1,p.y-1,3,4).fill(0xcc8b72);}
+ }
+ for(const x of bath?[.27,1.42]:[1.42]){
+  const pane=wallQuad('L',x,1.613,0,.25,7,21);
+  polygon(g,pane,0x9cabb7,1.2);light(pane);
+ }
 }
 // Large facilities (#78), 3×3: each on a paved lot, built from the small kind's look (drawService) plus what makes it big —
 // a sports ground, a ward wing, a car park, a drill tower, a pond, a cooling tower. Windows glow at night like the rest.
@@ -991,7 +1073,7 @@ function wealthKey(b:Look):''|'W0'|'W2'{
 }
 export const artKey=(b:Look,season:Season,facade=false)=>{
  const s=shopIndex(b),wk=wealthKey(b);
- const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'?season:'',facade&&b.floors>=3?'F':''];
+ const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'||isCulture(b.kind)||isClean(b.kind)?season:'',facade&&b.floors>=3?'F':''];
  if(b.kind==='station')parts.push(b.railAxis??'x');
  if(wk)parts.push(wk);
  if(isSeamlessPlot(b.kind)&&b.plotMask)parts.push(`m${b.plotMask.toString(36)}`);

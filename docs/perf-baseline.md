@@ -423,3 +423,12 @@ bus 一行的差别里 analyze 也从 120 涨到 170（本分支没改 analyze�
 node --import tsx --input-type=module -e "import {loadScenario,statsOf} from './src/perf.ts'; import {City} from './src/core.ts'; import {step} from './src/sim.ts'; const base=loadScenario('stress'), samples=[]; for(let i=0;i<12;i++){const city=City.from(base.city.serialize()),sim=structuredClone(base.sim);sim.day=180;const t=performance.now();step(city,sim);samples.push(performance.now()-t);} console.log(statsOf(samples));"
 ```
 
+## #109 第 5 步前半：文化与清洁能源
+
+同机 `devin-box`，Node v22.12.0，`npm run perf` 的 stress 场景（预热 10 天、采样 40 天）。单位为 ms（p50 / p95）。
+
+| 场景 | step（前 → 后） | host.advance（前 → 后） | 分析缓冲 |
+|---|---|---|---|
+| stress | 392.29 / 589.66 → 1248.54 / 2540.21 | 458.01 / 652.86 → 1462.62 / 2280.48 | 6.36 MB → 6.36 MB |
+
+改动后的这轮与单测、软件 WebGL 浏览器同时运行；同轮 demo 的 step 中位数也从 24.78 ms 升到 126.78 ms。这组耗时不具备同负载可比性，不据此判断改动本身的开销。原始日志为 `/home/ubuntu/dreamcity-step5-perf-{before,after}.log`。

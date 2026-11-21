@@ -5,6 +5,7 @@ import { buildingAccess, roadAccess, roadComponents, towardJobs, type Trip } fro
 import type { SimState } from './sim';
 import { ECON, WAGE, type Economy } from './wages';
 import { noChain } from './goods';
+import { cultureOpen, SHRINE_ATTRACTION } from './neighborhood';
 
 type TouristMood = Partial<Pick<SimState, 'day' | 'pop' | 'happiness' | 'food'>>;
 
@@ -15,14 +16,16 @@ export const PASSENGER_SITES = {
  pier: { label: '客运码头', cost: 9000, upkeep: 220, cap: 300, desc: '水边的小码头，旅客从这里上岸' },
 } as const;
 export const TOURIST = { gate: .1, spend: 2, peak: .15, migrants: 240, maxTrips: 60 } as const;
+const attraction = (city: City, b: Building) => Object.hasOwn(LANDMARKS, b.kind) || (b.kind === 'shrine' && cultureOpen(city, b));
 export function touristWant(city: City, s: TouristMood) {
- let landmarks = 0, parks = 0;
+ let landmarks = 0, parks = 0, shrines = 0;
  for (const b of city.buildings.values()) {
   if (Object.hasOwn(LANDMARKS, b.kind)) landmarks += 180;
   if (b.kind === 'park') parks += 12;
   if (b.kind === 'citypark') parks += 60;
+  if (b.kind === 'shrine' && cultureOpen(city, b)) shrines += SHRINE_ATTRACTION;
  }
- const parts = { landmarks, parks, waterside: watersideHomes(city)*8, happiness: Math.max(0, s.happiness ?? .5)*40 };
+ const parts = { landmarks, parks, shrines, waterside: watersideHomes(city)*8, happiness: Math.max(0, s.happiness ?? .5)*40 };
  const on = festivalOn(s.day ?? 0), factor = on ? 1.5+liveliness(city, { pop: s.pop ?? 0, happiness: s.happiness ?? .5, food: s.food ?? noChain() }, on.fest.id).live : 1;
  return { want: Math.round(Object.values(parts).reduce((a, b) => a+b, 0)*factor), parts };
 }
@@ -42,12 +45,12 @@ export function touristTrips(city: City, s: TouristMood, access: Int32Array, com
  const sites = arrivalSites(city, access), cap = sites.reduce((n, s) => n+s.cap, 0);
  const tourists = cap ? Math.floor(Math.min(touristWant(city, s).want, cap)+1e-9) : 0, trips: Trip[] = [];
  if (!tourists) return { tourists, trips };
- const targets = [...city.buildings.values()].filter(b => ZONE_OF[b.kind] === 2 || ZONE_OF[b.kind] === 6 || Object.hasOwn(LANDMARKS, b.kind)).sort((a, b) => a.id-b.id);
+ const targets = [...city.buildings.values()].filter(b => ZONE_OF[b.kind] === 2 || ZONE_OF[b.kind] === 6 || attraction(city, b)).sort((a, b) => a.id-b.id);
  const cost = new Float32Array(city.size*city.size).fill(1);
  const sampled = sites.slice().sort((a, b) => b.cap-a.cap || a.road-b.road).slice(0, TOURIST.maxTrips), sampledCap = sampled.reduce((n, s) => n+s.cap, 0);
  for (const site of sampled) {
   const dist = towardJobs(city, cost, [site.road]).dist;
-  const reachable = targets.map(b => ({ id: b.id, road: buildingAccess(city, b, access), landmark: Object.hasOwn(LANDMARKS, b.kind) }))
+  const reachable = targets.map(b => ({ id: b.id, road: buildingAccess(city, b, access), landmark: attraction(city, b) }))
    .filter(t => t.road >= 0 && comp[t.road] === comp[site.road])
    .sort((a, b) => Number(b.landmark)-Number(a.landmark) || dist[a.road]-dist[b.road] || a.id-b.id);
   const selected = reachable.slice(0, Math.max(1, Math.floor(TOURIST.maxTrips/Math.max(1, sampled.length)))), shop = reachable.find(t => !t.landmark);

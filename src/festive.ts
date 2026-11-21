@@ -8,7 +8,8 @@ import { Container, Graphics, Rectangle, Sprite, type Renderer, type Texture } f
 import { iso, ZONE_OF, housesPeople, type Building, type City } from './core';
 import { INK } from './art';
 import { hasShop } from './shops';
-import { festivalOn, type FestivalId } from './festivals';
+import { festivalOn, localFestivalLive, type FestivalId } from './festivals';
+import { cultureOpen, shrineCoverage } from './neighborhood';
 import type { Trace, TraceKind } from './events';
 
 type Theme = { lantern: number[]; flag: number[]; roof: number; spark: number[] };
@@ -87,7 +88,7 @@ export class Festive {
    this.put(this.stamp(`t|${t.kind}|${lk}`, (g, a, l) => drawTrace(g, a, l, t.kind, 0, 0, h)), P(x, y)); this.marks++;
   }
   if (!on || v.zoom < .3) return;
-  const th = THEME[on.fest.id], share = .35+.65*v.live, list: Building[] = [], id = on.fest.id;
+  const th = THEME[on.fest.id], list: Building[] = [], id = on.fest.id, shrine = shrineCoverage(v.city);
   for (const bd of v.city.buildings.values()) if (inView(bd.x, bd.y)) list.push(bd);
   list.sort((p, q2) => p.y+p.x-(q2.y+q2.x) || p.id-q2.id);
   // The streets that dress up: the ones in front of shops and parks, and each festival's own (cherry or ginkgo rows, homes
@@ -96,12 +97,19 @@ export class Festive {
   const draws = (bd: Building) => bd.kind === 'park' || hasShop(bd.kind) || (id === 'hanami' && bd.kind === 'tree' && bd.color === 1)
    || (id === 'ginkgo' && bd.kind === 'tree' && bd.color === 3) || (id === 'yuki' && housesPeople(ZONE_OF[bd.kind]));
   const sites = new Map<number, Building>();
+  for (const bd of list) if (bd.kind === 'shrine' && cultureOpen(v.city, bd) && this.pieces < MAX_PIECES) {
+   this.pieces++;
+   this.put(this.stamp(`sh|${id}`, (_g, a, l) => {
+    string(a, l, P(.60, 1.69, 33), P(1.42, 1.69, 33), th.lantern, false, 0, 5);
+    stall(a, a, l, P(1.69, 1.74), th, 2);
+   }), P(bd.x, bd.y));
+  }
   for (const bd of list) {
    if (bd.kind === 'park' && this.pieces < MAX_PIECES) {
     this.pieces++; const lk = bd.id%2;
     this.put(this.stamp(`p|${id}|${bd.w}|${bd.d}|${lk}`, (_g, a, l) => parkLanterns(a, l, { ...bd, x: 0, y: 0, id: lk }, th)), P(bd.x, bd.y));
    }
-   if (id === 'hanami' && bd.kind === 'tree' && bd.color === 1 && (hash(bd.id)%1000)/1000 < share*.5 && this.pieces < MAX_PIECES) {
+   if (id === 'hanami' && bd.kind === 'tree' && bd.color === 1 && (hash(bd.id)%1000)/1000 < (.35+.65*v.live)*.5 && this.pieces < MAX_PIECES) {
     this.pieces++; const lk = hash(bd.id)%3;
     this.put(this.stamp(`m|${lk}`, g => mat(g, 0, 0, look(lk))), P(bd.x, bd.y));
    }
@@ -110,6 +118,7 @@ export class Festive {
   const spans = new Set<string>();
   for (const [t, bd] of [...sites].sort((p, q2) => p[0]-q2[0])) {
    if (this.pieces >= MAX_PIECES) break;
+   const share = .35+.65*localFestivalLive(v.live, shrine?.get(t) ?? 0);
    const h = hash(t), pick = (h%1000)/1000; if (pick >= share) continue;
    this.pieces++;
    const x = t%n, y = (t/n)|0, cx = bd.x+bd.w/2-x-.5, cy = bd.y+bd.d/2-y-.5, alongY = Math.abs(cx) > Math.abs(cy);

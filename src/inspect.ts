@@ -9,6 +9,8 @@ import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, freig
 import { isFreight, FREIGHT_SITES, LANE_CARGO, type FreightKind } from './freight';
 import { isLandmark, LANDMARKS, type LandmarkKind } from './landmarks';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
+import { CLEAN, CULTURE, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_ATTRACTION, WIND_EXPOSED } from './neighborhood';
+import { festivalOn } from './festivals';
 import type { JobGap, Employment } from './traffic';
 import { FOOD_CHAIN } from './food';
 import { supplyShort, importShare, FREIGHT_SHARE, type ChainBalance, type Commodity } from './goods';
@@ -108,9 +110,10 @@ export function serviceCostTag(city: City, sim: SimState, kind: Facility, p: Poi
  if (isFreight(kind)) { const why = freightReason(s, kind, true); if (why) return { text: `${info.label} · ${why}`, bad: true }; }
  if (isPassenger(kind)) { const why = passengerReason(s, kind); if (why) return { text: `${info.label} · ${why}`, bad: true }; }
  if (!s.road) return { text: `${info.label} · 需要临街`, bad: true };
- if (sim.free && isPassenger(kind)) return { text: `${info.label} · 自由建造 · 免费`, bad: false };
+ const supply = isClean(kind) ? ` · 供给 ${Math.round(cleanCapacity(city, kind, p)*serviceBudget(sim, 'utility'))}` : '';
+ if (sim.free && (isPassenger(kind) || isClean(kind) || isCulture(kind))) return { text: `${info.label}${supply} · 自由建造 · 免费`, bad: false };
  if (info.cost > sim.money) return { text: `${info.label} · 资金不够（需 ${yuan(info.cost)}）`, bad: true };
- return { text: info.upkeep ? `${info.label} · ${yuan(info.cost)} · 月 ${yuan(info.upkeep)}` : `${info.label} · ${yuan(info.cost)}`, bad: false };
+ return { text: info.upkeep ? `${info.label}${supply} · ${yuan(info.cost)} · 月 ${yuan(info.upkeep)}` : `${info.label} · ${yuan(info.cost)}`, bad: false };
 }
 
 export function treeCostTag(city: City, money: number, p: Point, decor?: number, austerity = false): CostTag {
@@ -332,6 +335,27 @@ export function sourceRows(a: Pick<Analysis, 'food' | 'daily' | 'appl'>, id: num
 // Card rows of a facility (#78): coverage reach at today's budget, its own capacity, and its catchment's residents against the
 // capacity of every facility sharing it (the same numbers the overload reason uses); for a plant, its supply and the city's.
 function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building): [string, string][] | null {
+ if (isCulture(b.kind)) {
+  const f = CULTURE[b.kind], open = cultureOpen(city, b), rows: [string, string][] = [
+   ['覆盖', open ? `周边 ${f.reach} 格` : '没有临街，暂未开放'],
+   ['月维护', sim.free ? '自由建造 · 免费' : yuan(f.upkeep*serviceBudget(sim, 'park'))],
+  ];
+  if (b.kind === 'shrine') {
+   rows.push(['节日会场', !open ? '等门前接上路再开张' : festivalOn(sim.day)?.fest.name ?? '等下一场节日，鸟居前再挂灯笼']);
+   rows.push(['游客吸引力', open ? `+${SHRINE_ATTRACTION}` : '0']);
+  } else if (open) rows.push(['街坊心情', '离得越近，满意度加成越高']);
+  return rows;
+ }
+ if (isClean(b.kind)) {
+  const cap = cleanCapacity(city, b.kind, b), budget = serviceBudget(sim, 'utility'), rows: [string, string][] = [
+   ['水电供给', String(Math.round(cap*budget))],
+   ['月维护', sim.free ? '自由建造 · 免费' : yuan(CLEAN[b.kind].upkeep*budget)],
+   ['环境', '无污染 · 无噪音'],
+  ];
+  if (b.kind === 'windmill') rows.push(['风况', cap > CLEAN.windmill.capacity ? '水边或地图边缘 · 迎风' : '内陆 · 普通']);
+  if (a) rows.push(['全城用量 / 供给', `${a.utility.demand} / ${a.utility.capacity}`]);
+  return rows;
+ }
  if (isFreight(b.kind)) return freightRows(a, b.id, b.kind);
  if (isPassenger(b.kind)) {
   const access = roadAccess(city, 3), road = buildingAccess(city, b, access), cap = touristCap(city, access);
@@ -620,7 +644,13 @@ export function passengerHint(k: PassengerKind): string {
  const f = PASSENGER_SITES[k];
  return `${f.desc} · ${k === 'station' ? '3×3 · 贴地图边缘并临街' : '2×2 · 临水也临街'} · 游客上限 ${f.cap} 人/天 · ¥${f.cost.toLocaleString('zh-CN')} · 月维护 ¥${f.upkeep}`;
 }
-export function facilityHint(k: Exclude<Facility, LandmarkKind | FreightKind | PassengerKind>, budget: number): string {
+export function facilityHint(k: Exclude<Facility, LandmarkKind | FreightKind | PassengerKind>, budget: number, free = false): string {
+ if (isCulture(k) || isClean(k)) {
+  const info = facilityInfo(k), { w, d } = specs[k];
+  const effect = isCulture(k) ? `临街 · 周边 ${CULTURE[k].reach} 格 · 公园预算`
+   : `供给 ${Math.round(CLEAN[k].capacity*budget)}${k === 'windmill' ? `（迎风 ${Math.round(CLEAN[k].capacity*WIND_EXPOSED*budget)}）` : ''} · 水电预算`;
+  return [info.desc, `${w}×${d}`, effect, free ? '自由建造 · 免费' : `${yuan(info.cost)} · 月维护 ${yuan(info.upkeep*budget)}`].join(' · ');
+ }
  const big = isLarge(k) ? LARGE[k] : null, base = serviceOf(k)!, info = facilityInfo(k), cap = big ? big.capacity : SERVICE_LOAD[base] ?? 0;
  const reach = base==='utility' ? `供给 ${Math.round((big ? cap : UTILITY_CAPACITY)*budget)} · 沿道路送到所有临街建筑`
   : `覆盖沿道路 ${big ? big.radius : SERVICES[base].radius} 格${cap ? ` · 容量 ${cap} 人` : ''}`;

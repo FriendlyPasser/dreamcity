@@ -8,6 +8,7 @@ import { hasShop } from './shops';
 import { nearWater } from './terrain';
 import { CAL_START, type Season } from './seasons';
 import { MOOD_BOOST_MAX } from './goals';
+import { shrineCoverage, SHRINE_FESTIVAL_BOOST } from './neighborhood';
 import type { SimState } from './sim';
 
 export type FestivalId = 'hanami' | 'natsu' | 'ginkgo' | 'yuki';
@@ -47,8 +48,21 @@ export function nextFestival(day: number): { fest: Festival; index: number; inDa
 }
 
 export type Liveliness = { live: number; parts: { label: string; have: number; full: number }[] };
+export const localFestivalLive = (live: number, shrine: number) => live+(1-live)*SHRINE_FESTIVAL_BOOST*shrine;
 /** How lively a festival would be in this city today, 0..1, with the inputs behind it (for the tooltip and the tests). */
 export function liveliness(city: City, s: Pick<SimState, 'happiness' | 'food' | 'pop'>, id: FestivalId): Liveliness {
+ const base = festivalInputs(city, s, id), coverage = shrineCoverage(city);
+ if (!coverage) return base;
+ let reached = 0, total = 0;
+ for (const b of city.buildings.values()) if (housesPeople(ZONE_OF[b.kind])) {
+  const pop = residentsOf(b);
+  total += pop;
+  reached += pop*(coverage.get(b.y*city.size+b.x) ?? 0);
+ }
+ const share = total ? reached/total : 0;
+ return { live: localFestivalLive(base.live, share), parts: [...base.parts, { label: '神社覆盖 %', have: Math.round(share*100), full: 100 }] };
+}
+function festivalInputs(city: City, s: Pick<SimState, 'happiness' | 'food' | 'pop'>, id: FestivalId): Liveliness {
  let cherry = 0, ginkgo = 0, parks = 0, shops = 0;
  for (const b of city.buildings.values()) {
   if (b.kind === 'tree') { if (b.color === 1) cherry++; else if (b.color === 3) ginkgo++; }

@@ -91,13 +91,13 @@ test('borrowing, undo across settlement, early repayment and monthly repayment o
 });
 
 test('v33 migration, validation, import/export and replay preserve reports without inventing old counters', () => {
- assert.equal(SAVE_VERSION, 34);
+ assert.equal(SAVE_VERSION, 35);
  const c = new City(16), s = newState(7); s.day = 180; step(c, s);
  const game = { city: c.serialize(), sim: s, savedAt: 123 };
  const back = decodeSaveFile(encodeSaveFile(game)); assert.deepEqual(back.sim, s);
  const raw = { ...toStored(game), version: 33 };
  const old = readSave(raw); assert.deepEqual(old.sim.yearFlow, noYearFlow()); assert.equal(old.sim.yearReport, null); assert.equal(old.sim.yearPrev, null);
- assert.equal(migrate(raw).version, 34);
+ assert.equal(migrate(raw).version, 35);
  for (const mutate of [
   (v: typeof s) => { v.yearFlow.movedIn = -1; },
   (v: typeof s) => { v.yearReport!.income = NaN; },

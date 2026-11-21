@@ -12,14 +12,16 @@ import { MOOD_BOOST_MAX } from './goals';
 import type { Analysis, SimState } from './sim';
 import { importShare } from './goods';
 import { CHILD_DISTRICT_SHARE, ELDER_DISTRICT_SHARE, DISTRICT_GROUP_MIN, districtAges, districtKey } from './life';
+import { nextFestival } from './festivals';
+import { shrineCoverage } from './neighborhood';
 
-export type WishKind = 'farm' | 'bridge' | 'bus' | 'expand' | 'park' | 'shop' | 'jam' | 'smoke' | 'wood' | 'elder';
+export type WishKind = 'farm' | 'bridge' | 'bus' | 'expand' | 'park' | 'shop' | 'jam' | 'smoke' | 'wood' | 'elder' | 'shrine';
 // at: the tile to look at; ref: the building the wish is about (0 when it is about a place); n: a number remembered when
 // the wish was made (trees nearby for 'smoke'); day: the day it was made.
 export type Wish = { id: number; kind: WishKind; at: number; ref: number; n: number; day: number; accepted: boolean };
 export type FulfilledWish = Wish & { thanks: string };
 export type WishDecline = { key: string; day: number };
-export const WISH_KINDS: WishKind[] = ['farm', 'bridge', 'bus', 'expand', 'park', 'shop', 'jam', 'smoke', 'wood', 'elder'];
+export const WISH_KINDS: WishKind[] = ['farm', 'bridge', 'bus', 'expand', 'park', 'shop', 'jam', 'smoke', 'wood', 'elder', 'shrine'];
 // Systems a new player has not tried yet come up once, as a wish, before anything else (onboarding).
 export const ONBOARDING: WishKind[] = ['farm', 'bridge', 'bus', 'expand'];
 export const MAX_WISHES = 3, WISH_GAP = 10, DECLINE_GAP = 20, DECLINE_COOLDOWN = 90;
@@ -29,6 +31,7 @@ export const REWARD: Record<WishKind, { money?: number; mood?: number }> = {
  farm: { money: 500 }, bridge: { money: 1000 }, bus: { money: 800 }, expand: { money: 800 },
  park: { mood: .03 }, shop: { money: 600 }, jam: { mood: .02 }, smoke: { mood: .03 }, wood: { money: 800 },
  elder: { mood: .03 },
+ shrine: { mood: .025 },
 };
 // Thresholds, each the plain reading of a number the card / analysis already shows.
 export const PARK_LOW = .15, PARK_OK = .3, SHOP_REACH = 8, SHOP_FEW = 40, SHOP_OK = 60, SHOP_MORE = 30, JAM = 1.2, JAM_OK = .9;
@@ -156,6 +159,18 @@ const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wi
    .map(b => ({ at: tileOf(c.n, b), ref: b.id })); },
   status: (c, w) => { const b = home(c, w); return !b ? 'gone' : c.a.coverage.park[tileOf(c.n, b)] >= PARK_OK ? 'done' : 'open'; },
  },
+ shrine: {
+  find: c => {
+   if (!canUse(c.s, 'shrine') || nextFestival(c.s.day).inDays > 7) return [];
+   const coverage = shrineCoverage(c.city), addr = cityNames(c.city, c.s.streets).addr;
+   return sorted([...c.city.buildings.values()].filter(b => lived(b) && addr.has(b.id) && !coverage?.has(tileOf(c.n, b))), b => b.id)
+    .map(b => ({ at: tileOf(c.n, b), ref: b.id }));
+  },
+  status: (c, w) => {
+   const b = home(c, w);
+   return !b ? 'gone' : shrineCoverage(c.city)?.has(tileOf(c.n, b)) ? 'done' : 'open';
+  },
+ },
  // A shop with few homes around it. Done at SHOP_OK residents nearby, or SHOP_MORE more than when it asked.
  shop: {
   find: c => {
@@ -217,6 +232,7 @@ export function nextWish(city: City, s: SimState, a: Analysis): Draft | null {
 }
 
 const thanks: Record<WishKind, string> = {
+ shrine: '鸟居立起来了。下次过节，大家就约在这儿见吧。谢谢。',
  elder: '出门看病、等车，近了一些。可以慢慢走过去了。谢谢。',
  farm: '早市上有了本地的菜。番茄还带着露水。',
  bridge: '桥通了。第一次走到对岸，回头看见自己家的窗。',
@@ -292,6 +308,7 @@ export function describeWish(city: City, s: Pick<SimState, 'streets'> & { free?:
   case 'bus': return { place, reward, title: '我们想坐公交上班', body: '早上出门的人越来越多。路口要是有一个站，就可以在车上看看书。', hint: '建两个公交站，再连成一条线' };
   case 'expand': return { place, reward, title: '想去城边那块地看看', body: '城边的草长得很高。听说那边也可以盖房子。', hint: '在「扩张地图」里买下相邻的一块地' };
   case 'park': return { place, reward, title: `${place}的住户想要一座公园`, body: '楼下没有可以坐一会儿的地方。附近要是有一片草地就好了。', hint: '在附近建一座街心公园' };
+  case 'shrine': return { place, reward, title: `${place}的街坊想在鸟居前过节`, body: '过节那天，一出门就和邻居碰面，一起看灯笼就好了。', hint: '在附近的路旁建一座神社' };
   case 'shop': return { place, reward, title: `${place}想要更多客人`, body: '傍晚店里总是很安静。周围再多几户人家，灯就不会那么早熄了。', hint: '在这家店附近划住宅区' };
   case 'jam': return { place: street || place, reward, title: `${street || '这条街'}早上太堵了`, body: '上班的时候，车在这里排成一列。要是再多一条路就好了。', hint: '加修一条平行的路，或把这段升级成大道' };
   case 'wood': return { place, reward, title: '想买本地做的家具', body: '店里的桌椅都是城外运来的。附近要是有林场和工坊，木头就不用走那么远。', hint: '划一片林业区（工业区工具里的「林场」），同一片路网里留一片工坊' };
