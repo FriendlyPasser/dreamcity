@@ -1,0 +1,84 @@
+import { City, ZONE_OF, uses, type Building, type Kind } from './core';
+import { LANDMARKS } from './landmarks';
+import { festivalOn, liveliness, watersideHomes } from './festivals';
+import { buildingAccess, roadAccess, roadComponents, towardJobs, type Trip } from './traffic';
+import type { SimState } from './sim';
+import { ECON, WAGE, type Economy } from './wages';
+import { noChain } from './goods';
+
+type TouristMood = Partial<Pick<SimState, 'day' | 'pop' | 'happiness' | 'food'>>;
+
+export type PassengerKind = 'station' | 'pier';
+export const isPassenger = (k: Kind): k is PassengerKind => k === 'station' || k === 'pier';
+export const PASSENGER_SITES = {
+ station: { label: '火车站', cost: 12000, upkeep: 300, cap: 600, desc: '紧贴地图边缘的车站，带来旅客和新邻居' },
+ pier: { label: '客运码头', cost: 9000, upkeep: 220, cap: 300, desc: '水边的小码头，旅客从这里上岸' },
+} as const;
+export const TOURIST = { gate: .1, spend: 2, peak: .15, migrants: 240, maxTrips: 60 } as const;
+export function touristWant(city: City, s: TouristMood) {
+ let landmarks = 0, parks = 0;
+ for (const b of city.buildings.values()) {
+  if (Object.hasOwn(LANDMARKS, b.kind)) landmarks += 180;
+  if (b.kind === 'park') parks += 12;
+  if (b.kind === 'citypark') parks += 60;
+ }
+ const parts = { landmarks, parks, waterside: watersideHomes(city)*8, happiness: Math.max(0, s.happiness ?? .5)*40 };
+ const on = festivalOn(s.day ?? 0), factor = on ? 1.5+liveliness(city, { pop: s.pop ?? 0, happiness: s.happiness ?? .5, food: s.food ?? noChain() }, on.fest.id).live : 1;
+ return { want: Math.round(Object.values(parts).reduce((a, b) => a+b, 0)*factor), parts };
+}
+export function arrivalSites(city: City, access?: Int32Array) {
+ const out: { road: number; cap: number; station: boolean }[] = [];
+ const n = city.size;
+ for (let i = 0; i < n*n; i++) if (city.roads[i] && (i%n === 0 || i%n === n-1 || i < n || i >= n*(n-1))) out.push({ road: i, cap: TOURIST.gate, station: false });
+ for (const b of [...city.buildings.values()].sort((a, b) => a.id-b.id)) if (isPassenger(b.kind)) {
+  access ??= roadAccess(city, 3);
+  const road = buildingAccess(city, b, access);
+  if (road >= 0) out.push({ road, cap: PASSENGER_SITES[b.kind].cap, station: b.kind === 'station' });
+ }
+ return out;
+}
+export const touristCap = (city: City, access?: Int32Array) => arrivalSites(city, access).reduce((n, s) => n+s.cap, 0);
+export function touristTrips(city: City, s: TouristMood, access: Int32Array, comp: Int32Array) {
+ const sites = arrivalSites(city, access), cap = sites.reduce((n, s) => n+s.cap, 0);
+ const tourists = cap ? Math.floor(Math.min(touristWant(city, s).want, cap)+1e-9) : 0, trips: Trip[] = [];
+ if (!tourists) return { tourists, trips };
+ const targets = [...city.buildings.values()].filter(b => ZONE_OF[b.kind] === 2 || ZONE_OF[b.kind] === 6 || Object.hasOwn(LANDMARKS, b.kind)).sort((a, b) => a.id-b.id);
+ const cost = new Float32Array(city.size*city.size).fill(1);
+ const sampled = sites.slice().sort((a, b) => b.cap-a.cap || a.road-b.road).slice(0, TOURIST.maxTrips), sampledCap = sampled.reduce((n, s) => n+s.cap, 0);
+ for (const site of sampled) {
+  const dist = towardJobs(city, cost, [site.road]).dist;
+  const reachable = targets.map(b => ({ id: b.id, road: buildingAccess(city, b, access), landmark: Object.hasOwn(LANDMARKS, b.kind) }))
+   .filter(t => t.road >= 0 && comp[t.road] === comp[site.road])
+   .sort((a, b) => Number(b.landmark)-Number(a.landmark) || dist[a.road]-dist[b.road] || a.id-b.id);
+  const selected = reachable.slice(0, Math.max(1, Math.floor(TOURIST.maxTrips/Math.max(1, sampled.length)))), shop = reachable.find(t => !t.landmark);
+  if (shop && !selected.some(t => !t.landmark)) selected[selected.length-1] = shop;
+  const roads = selected.map(t => t.road);
+  for (const to of roads) trips.push({ from: site.road, to, n: tourists*site.cap/sampledCap/roads.length*TOURIST.peak });
+ }
+ return { tourists, trips };
+}
+export function touristSpending(city: City, econ: Economy, tourists: number, taxes: number, access = roadAccess(city, 3), comp = roadComponents(city)) {
+ if (!tourists) return 0;
+ const sites = arrivalSites(city, access), cap = sites.reduce((n, s) => n+s.cap, 0), capacities = new Map<number, number>();
+ if (!cap) return 0;
+ for (const site of sites) { const net = comp[site.road]; capacities.set(net, (capacities.get(net) ?? 0)+site.cap); }
+ const shops = new Map<number, Building[]>();
+ for (const b of [...city.buildings.values()].sort((a, b) => a.id-b.id)) {
+  if ((ZONE_OF[b.kind] !== 2 && ZONE_OF[b.kind] !== 6) || !econ.firms.has(b.id)) continue;
+  const road = buildingAccess(city, b, access), net = road >= 0 ? comp[road] : -1;
+  if (!capacities.has(net)) continue;
+  const list = shops.get(net) ?? []; list.push(b); shops.set(net, list);
+ }
+ let tax = 0;
+ for (const [net, targets] of shops) {
+  const spend = tourists*(capacities.get(net)!/cap)*TOURIST.spend/targets.length;
+  for (const b of targets) {
+   const f = econ.firms.get(b.id)!, t = spend*ECON.bizTax*taxes;
+   f.turnover += spend; f.tax += t; f.profit += spend-t;
+   const u = uses(b), bill = (u.c*WAGE[2]+u.i*(WAGE[ZONE_OF[b.kind]] ?? 0))*(b.occ ?? 1);
+   f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill)) : 0;
+   econ.stats.turnover += spend; econ.stats.profit += spend-t; econ.stats.taxB += t; econ.stats.taxC = (econ.stats.taxC ?? 0)+t; tax += t;
+  }
+ }
+ return tax;
+}

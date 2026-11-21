@@ -50,6 +50,7 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Map expansion](./map-expansion.md) covers closed blocks, milestone claims, the 扩张地图 view, buying and pricing a block, and persistence.
 - [Bus lines](./bus-lines.md) covers bus stops, drafting and saving a line, adding or removing vehicles, bus lanes on 大道, buses running, transfers in the 公交 rail tip, and deleting the line.
 - [Trams](./trams.md) covers laying tram track on 街道 / 大道 (and the 小路 refusal), tram stops, a tram line, trams running, and track going with a torn-up road.
+- [Tourism and ferries](./tourism.md) covers station edge refusals and undo, passenger piers, water-only ferry commuting, tourist counts and spending, and day/night passenger art.
 - [Resident wishes](./wishes.md) covers the 心愿 tab in the bottom bar, the wish list, accepting / declining (and undoing), jumping to a wish's place, and the reward when an accepted wish comes true.
 - [Photo mode and postcards](./photo-postcard.md) covers the 拍照 button, the 写真馆 panel (time, season, weather, frame), saving a postcard, and leaving with the date and save unchanged.
 - [Growth album](./album.md) covers the milestone pictures, the 相册 button in 我的城市, the collage export, carrying the album in a city file, and deleting it with the city.

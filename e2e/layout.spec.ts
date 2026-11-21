@@ -1,9 +1,16 @@
-import { test, expect, expectClickable, inside, overlaps, viewport, boxOf } from './fixtures';
+import { test, expect, expectClickable, inside, overlaps, viewport, boxOf, type Game } from './fixtures';
 
 // @layout: runs at 1440×900, 1280×800, the 960×600 minimum desktop window and a 390px web viewport.
 
+async function pause(game: Game) {
+  const speed = await game.speed();
+  if (speed !== '0') await game.page.click(`[data-speed="${speed}"]`);
+  await game.settled();
+}
+
 test('主界面：关键控件都在视口内、可点击且互不重叠 @layout', async ({ page, game }) => {
   await game.boot();
+  await pause(game);
   await expect(page.locator('[data-alert="mail"], #mail-dialog')).toHaveCount(0);
   await expectClickable(page, ['[data-speed]', '#btn-settings', '#hide-ui', '.info-rail .info-btn', '[data-tool]', '#hud-money', '.demand-box', '.city-box']);
   const boxes = await boxOf(page, ['.topbar', '.info-rail', '.toolbar', '.tool-context', '#hud-money', '.demand-box', '.city-box']);
@@ -13,6 +20,7 @@ test('主界面：关键控件都在视口内、可点击且互不重叠 @layout
 
 test('抽屉：财政与设置在视口内、不挡底部工具，Esc 与点外部可关闭 @layout', async ({ page, game }) => {
   await game.boot();
+  await pause(game);
   const vp = viewport(page);
   for (const [btn, drawer] of [['#hud-money', '#drawer-finance'], ['#btn-settings', '#drawer-settings']]) {
     await page.click(btn);
@@ -41,6 +49,7 @@ test('抽屉：财政与设置在视口内、不挡底部工具，Esc 与点外�
 
 test('工具选项：住宅密度与公共设施选项完整可见，工具仍可点 @layout', async ({ page, game }) => {
   await game.boot();
+  await pause(game);
   await game.tool('zoneR');
   await expect(page.locator('#densities')).toBeVisible();
   await expectClickable(page, ['[data-density]', '[data-tool]'], 'density options');
@@ -59,6 +68,7 @@ test('工具选项：住宅密度与公共设施选项完整可见，工具仍�
 
 test('工具选项：道路等级（小路 / 街道 / 大道）完整可见、可点 @layout', async ({ page, game }) => {
   await game.boot();
+  await pause(game);
   await game.tool('road');
   await expect(page.locator('#roadlevels')).toBeVisible();
   await expect(page.locator('[data-road-level]')).toHaveCount(3);
@@ -71,11 +81,12 @@ test('工具选项：道路等级（小路 / 街道 / 大道）完整可见、�
   await expect(page.locator('#roadlevels')).toBeHidden();
 });
 
-test('工具选项：公交（建站 / 线路 / 专用道 / 电车站 / 铺轨）完整可见、可点，切换时打开公共交通图层 @layout', async ({ page, game }) => {
+test('工具选项：公交（建站 / 线路 / 专用道 / 电车站 / 铺轨 / 渡轮）完整可见、可点，切换时打开公共交通图层 @layout', async ({ page, game }) => {
   await game.boot();
+  await pause(game);
   await game.tool('transit');
   await expect(page.locator('#transit')).toBeVisible();
-  await expect(page.locator('[data-transit]')).toHaveCount(5);
+  await expect(page.locator('[data-transit]')).toHaveCount(6);
   await expectClickable(page, ['[data-transit]', '[data-tool]'], 'transit options');
   await expect(page.locator('[data-transit="stop"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#layer-legend-name')).toHaveText('公共交通');
@@ -93,6 +104,7 @@ test('工具选项：公交（建站 / 线路 / 专用道 / 电车站 / 铺轨�
 
 test('需求浮层：悬停每一项需求都在视口内显示说明 @layout', async ({ page, game }) => {
   await game.boot();
+  await pause(game);
   const vp = viewport(page);
   for (const z of [1, 2, 3]) {
     await page.locator(`.bar[data-z="${z}"]`).hover();
@@ -106,6 +118,7 @@ test('需求浮层：悬停每一项需求都在视口内显示说明 @layout', 
 
 test('建筑卡：点击建筑弹出，不挡工具栏，Esc 关闭 @layout', async ({ page, game }) => {
   await game.boot();
+  await pause(game);
   const b = await game.dc(d => d.list().find((b: any) => b.kind === 'home' || b.kind === 'cottage'));
   expect(b, 'the demo district has a home').toBeTruthy();
   await game.look(b.x + b.w / 2, b.y + b.d / 2, 1.2);
@@ -125,6 +138,7 @@ test('新手引导：引导卡不挡工具栏和信息栏，打开设施选项�
   await game.boot({ welcome: true });
   await expect(page.locator('#welcome')).toBeVisible();
   await page.click('#start-guided');
+  await pause(game);
   const guide = page.locator('#guide');
   await expect(guide).toBeVisible();
   await expect(page.locator('#guide-title')).not.toBeEmpty();

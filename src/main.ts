@@ -6,9 +6,10 @@ import { newState, openDemo, census, computeDemand, dateLabel, effectiveCoverage
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, LANDMARKS, landmarkIn } from './landmarks';
 import { serviceOf, isLarge, largeOf, LARGE_KINDS } from './large';
+import { isPassenger } from './tourism';
 import { isFreight, FREIGHT_KINDS } from './freight';
 import type { AckOutcome, EditAck, UndoEntry } from './confirm';
-import { clearCutsOutside, stopCostTag, tramStopCostTag, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, facilityHint, freightHint, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
+import { clearCutsOutside, stopCostTag, tramStopCostTag, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, facilityHint, freightHint, passengerHint, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
 import { streetsOf, streetAt, NAME_ZOOM } from './names';
 import { wireIndustry, openIndustry, paintIndustry, industryDialog, type IndustryInput } from './industryui';
 import { wireServices, openServices, paintServices, serviceDialog } from './serviceui';
@@ -79,9 +80,9 @@ $('#scene').appendChild(app.canvas);
 // Cars sit between ground and buildings: buildings never stand on roads, so only shadows (correctly) fall over them.
 // Lamp light pools sit on the ground untinted, so they glow when the scene darkens; fx (birds, leaves, cloud shadows) floats above the city; sky (rain, snow) is in screen space.
 // Ground, lamp pools and info layers are cached per 32×32 chunk (see paintGround); `ground`/`lamps` point at the chunk being painted.
-const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),cars=new Graphics(),objects=new Container(),streetLayer=new Container(),fx=new Graphics(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,cars,streetLayer,objects,fx,overlay,markers);
+const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),fx=new Graphics(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,cars,streetLayer,objects,trainLayer,fx,overlay,markers);
 let ground=new Graphics(),lamps=new Graphics();
-const vehicles=new Vehicles(cars),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
+const vehicles=new Vehicles(cars,trainLayer),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
 // Festivals and event traces (#82): stalls and people on the ground under the buildings, lanterns and bunting over them, their
 // night glow untinted (like lamp pools), fireworks in screen space under the rain.
 const festive=new Festive(app.renderer,E2E?{resolution:1,antialias:false}:undefined);world.addChildAt(festive.ground,world.getChildIndex(objects));world.addChildAt(festive.air,world.getChildIndex(objects)+1);world.addChildAt(festive.glow,world.getChildIndex(festive.air)+1);app.stage.addChildAt(festive.sky,app.stage.getChildIndex(sky));
@@ -191,11 +192,13 @@ function updateHud(){
  for(const k of ['r','c','i'] as const){$<HTMLInputElement>(`[data-tax="${k}"]`).value=String(sim.taxes[k]);$(`#tax-${k}`).textContent=`${sim.taxes[k]}%`;}
  const maxBudgetPct=!sim.free&&sim.austerity.active?100:150;
  for(const k of SERVICE_KINDS){const v=Math.min(Math.round(serviceBudget(sim,k)*100),maxBudgetPct);const inp=$<HTMLInputElement>(`[data-budget="${k}"]`);inp.max=String(maxBudgetPct);inp.value=String(v);$(`#budget-${k}`).textContent=`${v}%`;}
- const L=sim.ledger;$('#ledger').innerHTML=(sim.day<30?'<span>第一个月结束后显示账目</span>':`${L.wages?`<span>住宅税（按收入）</span><b>+${yuan(L.taxR)}</b><span>商业和工业税</span><b>+${yuan(L.tax-L.taxR)}</b>`:`<span>税收</span><b>+${yuan(L.tax)}</b>`}<span>道路维护</span><b>−${yuan(L.roads)}</b><span>公共设施</span><b>−${yuan(L.services)}</b><span>绿化养护</span><b>−${yuan(L.trees)}</b>${!L.wages&&L.exports?`<span>食品出口</span><b>+${yuan(L.exports)}</b>`:''}${!L.wages&&L.imports?`<span>食品进口</span><b>−${yuan(L.imports)}</b>`:''}${L.fares?`<span>公交车费</span><b>+${yuan(L.fares)}</b>`:''}${L.transit?`<span>公交运营</span><b>−${yuan(L.transit)}</b>`:''}${L.loanInterest?`<span>贷款利息</span><b>−${yuan(L.loanInterest)}</b>`:''}${L.loanRepay?`<span>贷款本金</span><b>−${yuan(L.loanRepay)}</b>`:''}`)+ledgerMore();
+ $('#tourists').textContent=`游客 ${sim.tourists ?? 0}/天`;
+ const touristIncome=sim.day>=30?(sim.history.at(-1)?.detail?.touristTax??0):(sim.touristTax??0);
+ const L=sim.ledger;$('#ledger').innerHTML=(sim.day<30?'<em class="ledger-h">第一个月结束后显示账目</em>':`${L.wages?`<span>住宅税（按收入）</span><b>+${yuan(L.taxR)}</b><span>商业和工业税</span><b>+${yuan(L.tax-L.taxR-touristIncome)}</b>`:`<span>税收</span><b>+${yuan(L.tax-touristIncome)}</b>`}<span>道路维护</span><b>−${yuan(L.roads)}</b><span>公共设施</span><b>−${yuan(L.services)}</b><span>绿化养护</span><b>−${yuan(L.trees)}</b>${!L.wages&&L.exports?`<span>食品出口</span><b>+${yuan(L.exports)}</b>`:''}${!L.wages&&L.imports?`<span>食品进口</span><b>−${yuan(L.imports)}</b>`:''}${L.fares?`<span>公交车费</span><b>+${yuan(L.fares)}</b>`:''}${L.transit?`<span>公交运营</span><b>−${yuan(L.transit)}</b>`:''}${L.loanInterest?`<span>贷款利息</span><b>−${yuan(L.loanInterest)}</b>`:''}${L.loanRepay?`<span>贷款本金</span><b>−${yuan(L.loanRepay)}</b>`:''}`)+`<span>游客消费</span><b>+${yuan(touristIncome)}</b>`+ledgerMore();
  const tBox=$('#treasury-box');tBox.hidden=Boolean(sim.free);
  if(!sim.free)$('#treasury-sum').textContent=`授信 ${yuan(creditLimit(sim))} · 在贷 ${sim.loans.length} 笔${sim.austerity.active?' · 紧缩中':''}`;
  hudFrame();
- {const on=sim.lines.length>0,all=analysis?.traffic.commuters??0,pct=all?Math.round(100*sim.riders/all):0,xf=analysis?.traffic.transit.transfers??0,trams=sim.lines.filter(l=>l.mode==='tram').length,t=on?`公共交通 · 今日 ${sim.riders} 人坐${trams?'公交或电车':'公交'}上班，占通勤 ${pct}%${xf?`，其中 ${xf} 人换乘一次`:''}，${sim.lines.length} 条线路${trams?`（电车 ${trams} 条）`:''}。点击看公共交通`:'公共交通 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公共交通';$('#bus').textContent=on?`${pct}%`:'—';$('#rail-bus .info-tip').textContent=t;$('#rail-bus').setAttribute('aria-label',t);}
+ {const on=sim.lines.length>0,all=analysis?.traffic.commuters??0,riders=analysis?.traffic.transit.residentRiders??0,pct=all?Math.round(100*riders/all):0,xf=analysis?.traffic.transit.transfers??0,trams=sim.lines.filter(l=>l.mode==='tram').length,t=on?`公共交通 · 今日 ${riders} 人乘公共交通上班，占通勤 ${pct}%${xf?`，其中 ${xf} 人换乘一次`:''}，${sim.lines.length} 条线路${trams?`（电车 ${trams} 条）`:''}。点击看公共交通`:'公共交通 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公共交通';$('#bus').textContent=on?`${pct}%`:'—';$('#rail-bus .info-tip').textContent=t;$('#rail-bus').setAttribute('aria-label',t);}
  if(tool==='transit')renderLines();
  $('#date').textContent=dateLabel(sim.day);paintFestChip();$('#jobs').textContent=`${sim.pop}/${sim.jobs}`;
  // #53: residents arrive from outside over roads that reach the map edge.
@@ -384,7 +387,7 @@ function refreshUnlocks(){refreshExpand();
   b.querySelector('span')!.textContent=!open?`居民 ${MILESTONES[unlockLevel(k)].pop} 解锁`:built?'已建成 · 每城一座':`¥${info.cost.toLocaleString('zh-CN')}${info.upkeep?` · 月 ¥${info.upkeep}`:' · 3×3'}`;});
  // #78: the 标准 / 大型 switch appears once a large facility is unlocked (城区); before that the panel stays as it was.
  const big=LARGE_KINDS.some(k=>canUse(sim,k))||FREIGHT_KINDS.some(k=>canUse(sim,k));($('.svc-size') as HTMLElement).hidden=!big;if(!big&&serviceSize==='large')selectSize('small');
- const bus=canUse(sim,'bus'),tram=canUse(sim,'tram');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus||(!tram&&TRAM_MODES.includes(b.dataset.transit as TransitMode))));
+ const bus=canUse(sim,'bus'),tram=canUse(sim,'tram');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus||(!tram&&TRAM_MODES.includes(b.dataset.transit as TransitMode))||(b.dataset.transit==='ferry'&&!canUse(sim,'ferry'))));
  if(tool==='transit')selectTransitMode(transitMode);
 }
 let bannerTimer=0;
@@ -631,7 +634,7 @@ function paintInfo(c:Chunk){
  const m=layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isServiceLayer(layer)?(prev?.cov??a?.coverage[layer]??null):a?a[layer]:null;
  if(!m&&(layer!=='traffic'||!a))return;
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
-  const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3)continue;
+  const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3&&!(layer==='transit'&&routeOf&&routeOf.c[i]>=0))continue;
   if(!m){if(city.roads[i])quad(g,x,y,x+1,y+1,ramp(loadOf(city.roads,a!.traffic.flow,i,(laneTiles[i]&1)===1)/1.2,true),.8);} // full = this level's own capacity (#57)
   // Low values keep the rose end of the ramp (an uncovered block reads as red); cells the planned facility adds turn mint.
   else if(layer==='transit'&&routeOf&&routeOf.c[i]>=0)quad(g,x,y,x+1,y+1,routeOf.c[i],.9);
@@ -651,7 +654,7 @@ function person(px:number,py:number,r:()=>number){
 // Visible buildings back to front; each may carry a bunting sprite and a night-window sprite drawn right above it.
 // Visible buildings back to front. The full order is sorted once per city change; panning only filters it.
 let cityVersion=0,objectsKey='',sortedKey='',sortedAll:Building[]=[];
-const lookOf=(b:Building)=>isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(city,b)}:b;
+const lookOf=(b:Building)=>b.kind==='station'?{...b,railAxis:(b.x===0||b.x+b.w===city.size?'x':'y') as 'x'|'y'}:isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(city,b)}:b;
 function updateObjects(){
  const b=visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${season}|${night>0||glow>0}`;
  if(key===objectsKey){applyLight();return;}objectsKey=key;
@@ -709,7 +712,7 @@ function landing(bd:Building){
 }
 const brighten=(c:number,k:number)=>{const m=(s:number)=>Math.round(((c>>s)&255)*(1-k)+255*k);return m(16)<<16|m(8)<<8|m(0);};
 function applyLight(){
- groundLayer.tint=tint;cars.tint=tint;fx.tint=tint;lampLayer.alpha=night;festive.ground.tint=tint;festive.air.tint=tint;festive.glow.alpha=night;festive.glow.visible=night>0;
+ groundLayer.tint=tint;cars.tint=tint;trainLayer.tint=tint;fx.tint=tint;lampLayer.alpha=night;festive.ground.tint=tint;festive.air.tint=tint;festive.glow.alpha=night;festive.glow.visible=night>0;
  // A celebration's flash (#83) also brightens the bunting toward its daytime colour and sets it waving at every zoom.
  const flutter=camera.zoom>=.45||glow>0,rate=glow>0?7:2.2,ms=performance.now(),now=ms/1000,flagTint=glow>0?brighten(tint,Math.min(1,glow)):tint;
  const swaying=growth.swayCount>0;
@@ -817,12 +820,12 @@ function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAl
 // to the same service's other size; selecting a facility of the other size flips the switch.
 let serviceSize:'small'|'large'='small';
 function showSize(z:'small'|'large'){serviceSize=z;document.querySelectorAll<HTMLButtonElement>('[data-size]').forEach(b=>{const on=b.dataset.size===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
- document.querySelectorAll<HTMLButtonElement>('#services [data-service]').forEach(b=>{const k=b.dataset.service as Facility;if(!isLandmark(k))b.hidden=isFreight(k)?z!=='large':isLarge(k)!==(z==='large');});}
+ document.querySelectorAll<HTMLButtonElement>('#services [data-service]').forEach(b=>{const k=b.dataset.service as Facility;if(!isLandmark(k))b.hidden=(isFreight(k)||isPassenger(k))?z!=='large':isLarge(k)!==(z==='large');});}
 // Landmarks and freight sites (#103 step 4) show under both sizes.
 // Landmarks show under both sizes; freight sites (3×3) only under 大型, which also keeps the early panel to its old rows.
-const anySize=(k:Facility)=>isLandmark(k)||isFreight(k);
-function selectSize(z:'small'|'large'){showSize(z);if(isFreight(serviceKind)&&z==='small'){selectService('utility');return;}if(!anySize(serviceKind)&&isLarge(serviceKind)!==(z==='large')){const base=serviceOf(serviceKind)!;selectService(z==='large'?largeOf(base):base);}}
-function selectService(k:Facility){serviceKind=k;if(isFreight(k)&&serviceSize!=='large')showSize('large');if(!anySize(k)&&isLarge(k)!==(serviceSize==='large'))showSize(isLarge(k)?'large':'small');document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const on=b.dataset.service===k;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#tool-hint').textContent=isLandmark(k)?`${LANDMARKS[k].desc} · 3×3 · 临街 · 每城一座 · 抬高周边 ${LANDMARKS[k].reach} 格的地价和满意度 · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:isFreight(k)?freightHint(k):facilityHint(k,serviceBudget(sim,serviceOf(k)!));if(tool==='service'){setLayer(isFreight(k)?'traffic':k==='utility'||k==='powerplant'||isLandmark(k)?'none':serviceOf(k) as Layer);updateServicePreview();}paintHover();}
+const anySize=(k:Facility)=>isLandmark(k)||isFreight(k)||isPassenger(k);
+function selectSize(z:'small'|'large'){showSize(z);if((isFreight(serviceKind)||isPassenger(serviceKind))&&z==='small'){selectService('utility');return;}if(!anySize(serviceKind)&&isLarge(serviceKind)!==(z==='large')){const base=serviceOf(serviceKind)!;selectService(z==='large'?largeOf(base):base);}}
+function selectService(k:Facility){serviceKind=k;if((isFreight(k)||isPassenger(k))&&serviceSize!=='large')showSize('large');if(!anySize(k)&&isLarge(k)!==(serviceSize==='large'))showSize(isLarge(k)?'large':'small');document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const on=b.dataset.service===k;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#tool-hint').textContent=isLandmark(k)?`${LANDMARKS[k].desc} · 3×3 · 临街 · 每城一座 · 抬高周边 ${LANDMARKS[k].reach} 格的地价和满意度 · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:isPassenger(k)?passengerHint(k):isFreight(k)?freightHint(k):facilityHint(k,serviceBudget(sim,serviceOf(k)!));if(tool==='service'){setLayer(isFreight(k)?'traffic':k==='utility'||k==='powerplant'||isLandmark(k)||isPassenger(k)?'none':serviceOf(k) as Layer);updateServicePreview();}paintHover();}
 function selectDensity(z:Zone){resZone=z;document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>{const on=Number(b.dataset.density)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
  const [,n,,d]=DENSITIES.find(([k])=>k===z)!;$('#tool-hint').textContent=`${n} · ${d}`;paintHover();}
 function selectIndustry(z:Zone){indZone=z;document.querySelectorAll<HTMLButtonElement>('[data-industry]').forEach(b=>{const on=Number(b.dataset.industry)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
@@ -834,8 +837,8 @@ function selectRoadLevel(l:RoadLevel){roadLevel=l;document.querySelectorAll<HTML
  const r=ROAD_LEVELS[l];$('#tool-hint').textContent=`${r.name} · ${r.desc} · ¥${r.cost}/格 · 拖过已有道路可升级或降级，只收差价`;paintHover();}
 document.querySelectorAll<HTMLButtonElement>('[data-road-level]').forEach(b=>b.onclick=()=>{sound.click();selectRoadLevel(Number(b.dataset.roadLevel) as RoadLevel);if(tool!=='road')selectTool('road');});
 // 公交 (#57). 建站: click a roadside tile. 线路: click stops in order (again to take one out), then 开通 / 保存.
-function selectTransitMode(m:TransitMode){transitMode=m;if(m!=='line'){draft=null;draftP=null;}document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>{const on=b.dataset.transit===m;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
- const open=canUse(sim,'bus'),tramOpen=canUse(sim,'tram');$('#tool-hint').textContent=!open?`公交在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人（小镇）时解锁`:TRAM_MODES.includes(m)&&!tramOpen?`路面电车在居民达到 ${MILESTONES[unlockLevel('tram')].pop} 人（街区）时解锁`:m==='track'?'在街道或大道上拖动，铺电车轨道 · 不另占地，小路太窄铺不了 · 拖过已有的轨道可以拆掉':m==='tramstop'?'点击铺了轨道的路边一格空地建电车站 · 电车每趟载 120 人，不怕堵车':m==='stop'?'点击路边的一格空地建公交站 · 住在站点 4 格路程内的居民可以步行去坐车':m==='lane'?'在大道上拖动，画出公交专用道 · 公交走这里不堵车，小汽车容量减半 · 拖过已有的专用道可以撤掉':'依次点击公交站或电车站连成线路（一条线只走一种车），再点一次可去掉；选好后点「开通」';renderLines();paintHover();}
+function selectTransitMode(m:TransitMode){transitMode=m;if(m!=='line'&&m!=='ferry'){draft=null;draftP=null;}else if(m==='ferry'&&draft?.mode!=='ferry'){draft=null;draftP=null;}document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>{const on=b.dataset.transit===m;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
+ const open=canUse(sim,'bus'),tramOpen=canUse(sim,'tram');$('#tool-hint').textContent=!open?`公交在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人（小镇）时解锁`:TRAM_MODES.includes(m)&&!tramOpen?`路面电车在居民达到 ${MILESTONES[unlockLevel('tram')].pop} 人（街区）时解锁`:m==='ferry'&&!canUse(sim,'ferry')?`渡轮在居民达到 ${MILESTONES[unlockLevel('ferry')].pop} 人（河港）时解锁`:m==='ferry'?'依次点击客运码头连成渡轮线路，再点「开通」 · 水路相连即可，无需桥梁':m==='track'?'在街道或大道上拖动，铺电车轨道 · 不另占地，小路太窄铺不了 · 拖过已有的轨道可以拆掉':m==='tramstop'?'点击铺了轨道的路边一格空地建电车站 · 电车每趟载 120 人，不怕堵车':m==='stop'?'点击路边的一格空地建公交站 · 住在站点 4 格路程内的居民可以步行去坐车':m==='lane'?'在大道上拖动，画出公交专用道 · 公交走这里不堵车，小汽车容量减半 · 拖过已有的专用道可以撤掉':'依次点击公交站、电车站或客运码头连成线路（一条线只走一种车），再点一次可去掉；选好后点「开通」';renderLines();paintHover();}
 function setDraft(d:Draft|null){draft=d;draftP=d&&d.stops.length>=2?draftPlan(city,d,sim.lines,sim.nextLine,sim.budget,sim.tracks):null;renderLines();paintHover();}
 let linesHtml='';
 function renderLines(){const html=lineListHtml(sim.lines,analysis?.transit.plan??null,analysis?.transit.riders??null);if(html!==linesHtml){linesHtml=html;$('#line-list').innerHTML=html;}
@@ -843,12 +846,13 @@ function renderLines(){const html=lineListHtml(sim.lines,analysis?.transit.plan?
 function transitClick(c:Point,sx:number,sy:number){
  if(transitMode==='stop'){act({t:'stop',p:c});return;}
  if(transitMode==='tramstop'){act({t:'stop',p:c,mode:'tram'});return;}
- const b=[hitBuilding(sx,sy),city.at(c.x,c.y)].find(o=>o?.kind==='stop'||o?.kind==='tramstop');
- if(!b){status('点击公交站或电车站把它加入线路；没有站就先切到「建站」或「电车站」。');return;}
+ const b=[hitBuilding(sx,sy),city.at(c.x,c.y)].find(o=>o?.kind==='stop'||o?.kind==='tramstop'||o?.kind==='pier');
+ if(!b){status('点击公交站、电车站或客运码头把它加入线路。');return;}
  // A line is one mode (#108 step 2): its first stop decides; a stop of the other kind is refused, gently.
- const tram=b.kind==='tramstop',cur=draft&&draft.stops.length?draft.mode==='tram':null;
- if(cur!==null&&cur!==tram){status(cur?'这是一条电车线路：只能连电车站。公交站请另开一条线。':'这是一条公交线路：只能连公交站。电车站请另开一条线。');return;}
- const next=toggleStop(draft,b.id);if(!draft?.id){if(tram)next.mode='tram';else delete next.mode;}
+ const mode=b.kind==='pier'?'ferry':b.kind==='tramstop'?'tram':'bus',cur=draft?.stops.length?(draft.mode??'bus'):transitMode==='ferry'?'ferry':null;
+ if(cur!==null&&cur!==mode){status('一条线路只能连接同一种站点；渡轮请连接客运码头。');return;}
+ if(!canUse(sim,mode)){status(`${mode==='ferry'?'渡轮':mode==='tram'?'电车':'公交'}线路在居民达到 ${MILESTONES[unlockLevel(mode)].pop} 人时解锁。`);return;}
+ const next=toggleStop(draft,b.id);if(!draft?.id){if(mode!=='bus')next.mode=mode;else delete next.mode;}
  setDraft(next);
 }
 function paintTransitHover(tile:(x:number,y:number,c:number,a?:number)=>void){
@@ -864,8 +868,8 @@ function paintTransitHover(tile:(x:number,y:number,c:number,a?:number)=>void){
  if(transitMode==='lane'){const a=drag?clampCell(drag.start):hover,b=drag?clampCell(drag.end):hover,p=lanePlan(city,sim.lanes,a,b),S=city.size;
   for(const q of p.path){const i=q.y*S+q.x;tile(q.x,q.y,city.roads[i]!==LANE_LEVEL?0xc9c3b8:p.off?0xe5a6a2:0xd9876a,.55);}
   showCostTag(auster?{text:'财政紧缩中：暂停新建设施（请先扭亏转正或还款）',bad:true}:laneCostTag(p,sim.money));return;}
- const o=city.at(hover.x,hover.y),st=o?.kind==='stop'||o?.kind==='tramstop';if(st)tile(o!.x,o!.y,0xfff8ea,.75);
- showCostTag(st?{text:draft?.stops.includes(o!.id)?'再点一次：从线路中去掉':o!.kind==='tramstop'?'点击：加入电车线路':'点击：加入线路',bad:false}:null);
+ const o=city.at(hover.x,hover.y),st=o?.kind==='stop'||o?.kind==='tramstop'||o?.kind==='pier';if(st)tile(o!.x,o!.y,0xfff8ea,.75);
+ showCostTag(st?{text:draft?.stops.includes(o!.id)?'再点一次：从线路中去掉':o!.kind==='pier'?'点击：加入渡轮线路':o!.kind==='tramstop'?'点击：加入电车线路':'点击：加入线路',bad:false}:null);
 }
 document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.onclick=()=>{sound.click();selectTransitMode(b.dataset.transit as TransitMode);if(tool!=='transit')selectTool('transit');});
 $('#line-save').onclick=()=>{if(!draft)return;const r=act({t:'line',line:draftLine(draft,sim.lines,sim.nextLine)});if(r.ok){if(r.msg)status(r.msg);setDraft(null);changed();}};
@@ -873,7 +877,7 @@ $('#line-cancel').onclick=()=>setDraft(null);
 $('#line-list').onclick=e=>{const t=(e.target as Element).closest<HTMLElement>('[data-line-edit],[data-line-del],[data-line-veh]');if(!t)return;sound.click();
  if(t.dataset.lineVeh){const r=act({t:'vehicles',id:Number(t.dataset.lineVeh),n:Number(t.dataset.n)});if(r.ok&&r.msg)status(r.msg);if(r.ok)changed();return;}
  if(t.dataset.lineDel){const r=act({t:'unline',id:Number(t.dataset.lineDel)});if(r.ok&&r.msg)status(r.msg);if(draft?.id===Number(t.dataset.lineDel))setDraft(null);changed();return;}
- const l=sim.lines.find(x=>x.id===Number(t.dataset.lineEdit));if(!l)return;transitMode='line';selectTransitMode('line');setDraft({id:l.id,stops:[...l.stops],...(l.mode==='tram'?{mode:'tram' as const}:{})});};
+ const l=sim.lines.find(x=>x.id===Number(t.dataset.lineEdit));if(!l)return;transitMode='line';selectTransitMode('line');setDraft({id:l.id,stops:[...l.stops],...(l.mode?{mode:l.mode}:{})});};
 document.querySelectorAll<HTMLButtonElement>('[data-industry]').forEach(b=>b.onclick=()=>{sound.click();selectIndustry(Number(b.dataset.industry) as Zone);if(tool!=='zoneI')selectTool('zoneI');});
 document.querySelectorAll<HTMLButtonElement>('[data-green]').forEach(b=>b.onclick=()=>{sound.click();selectGreen(Number(b.dataset.green));if(tool!=='tree')selectTool('tree');});
 document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>b.onclick=()=>{sound.click();selectDensity(Number(b.dataset.density) as Zone);if(tool!=='zoneR')selectTool('zoneR');});
@@ -892,7 +896,7 @@ function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag')
 // whose cells change (now or on the previous cell) repaint their info layer.
 let previewBase:{key:string;dist:Uint8Array;cur:Float32Array}|null=null;
 function updateServicePreview(){
- if(tool!=='service'||!hover||serviceKind==='utility'||serviceKind==='powerplant'||isLandmark(serviceKind)||isFreight(serviceKind)){clearServicePreview();return;}
+ if(tool!=='service'||!hover||serviceKind==='utility'||serviceKind==='powerplant'||isLandmark(serviceKind)||isFreight(serviceKind)||isPassenger(serviceKind)){clearServicePreview();return;}
  const kind=serviceOf(serviceKind)!,bgt=serviceBudget(sim,kind);
  const key=`${serviceKind}:${hover.x},${hover.y}:${cityVersion}:${bgt}`;if(key===previewKey)return;previewKey=key;
  const bk=`${serviceKind}:${cityVersion}:${bgt}`;
@@ -1321,7 +1325,7 @@ function panFromKeys(dt:number){
  camera.x+=dx*sp; camera.y+=dy*sp; render();
 }
 
-Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,trucks:vehicles.trucks,buses:vehicles.buses,trams:vehicles.trams,pathStats:vehicles.pathStats,sim:{...sim},
+Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,trucks:vehicles.trucks,buses:vehicles.buses,ferries:vehicles.ferries,trains:vehicles.trains,trams:vehicles.trams,pathStats:vehicles.pathStats,sim:{...sim},
  counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq:ledger.sentSeq,inFlight:ledger.inFlight},
  festival:festivalOn(sim.day)?.fest.id??null,festive:{pieces:festive.pieces,marks:festive.marks,bursts:festive.bursts,sparks:festive.sparkCount,crowd:vehicles.crowd,reduced:reducedMotion.matches,chip:$('#fest').textContent},
  growth:{rising:born.size,puffs:growth.puffCount,flashes:growth.flashCount,sways:growth.swayCount,landings:growth.landings,flashed:growth.flashed,swayed:growth.swayed,maxLean:+growth.maxLean.toFixed(3),skipped:growth.skipped},celebration:{active:celeb.active,size:celeb.size,phase:celeb.phase,moving:celeb.moving,count:celeb.count,skipped:celeb.skipped,bursts:celeb.bursts,sparks:celeb.sparkCount,confetti:celeb.confettiCount,glow,flags:glow>0?[...sprites.values()].filter(s=>s.flag?.visible).length:0,albumDue:albumDue.length,still:stillWhy},photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,volume:sound.volume,persist:persistState,lit:[...sprites.values()].filter(s=>s.lit).length,

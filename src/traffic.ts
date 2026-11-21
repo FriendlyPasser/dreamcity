@@ -15,9 +15,9 @@ export type Traffic = {
  // commuters: workers travelling to a job elsewhere; stranded: jobless because no road or no workplace on their network.
  avgCommute: number; commuters: number; stranded: number;
  employment: Employment;
- // Bus riders (#57): commuters who took a bus today, in total and per line of the plan (same order; a rider who changed
- // lines once (#108) counts on both lines, once in riders, and once in transfers).
- transit: { riders: number; transfers: number; lines: number[] };
+ // Riders count all passengers; residentRiders and transfers describe resident commuters.
+ // A transfer counts on both lines; each passenger counts once in riders.
+ transit: { riders: number; residentRiders: number; transfers: number; lines: number[] };
 };
 // BPR volume-delay: free flow until near capacity, then steeply slower, capped at stop-and-go. level: the tile's road level
 // (#57) — its capacity sets where the slowdown starts, its free-flow time scales the whole curve (街道 = 1).
@@ -97,10 +97,11 @@ export function roadComponents(city: City) {
 }
 // City gates (#53): every road tile on the map edge leads out of town. dist: road steps from the nearest gate for every road
 // tile on a network that reaches one, -1 elsewhere (off-road or a network cut off from the outside); gates: edge road tiles.
-export function gateRoutes(city: City) {
+export function gateRoutes(city: City, sources: number[] = []) {
  const n = city.size, dist = new Int32Array(n*n).fill(-1), q: number[] = [];
  for (let i = 0; i < n*n; i++) { const x = i%n, y = (i/n)|0; if (city.roads[i] && (x===0 || y===0 || x===n-1 || y===n-1)) { dist[i] = 0; q.push(i); } }
  const gates = q.length;
+ for (const i of sources) if (dist[i] < 0) { dist[i] = 0; q.push(i); }
  for (let h = 0; h < q.length; h++) for (const j of neighbours(q[h], n)) if (j>=0 && city.roads[j] && dist[j] < 0) { dist[j] = dist[q[h]]+1; q.push(j); }
  return { dist, gates };
 }
@@ -189,6 +190,18 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
   }
   if (!filledNow) break;
  }
+ if (seats?.plan.lines.some(l => l.ok && l.kind === 'ferry')) for (const h of homes) {
+  if (h.a < 0 || !h.left) continue;
+  const targets = [...byTile.keys()].filter(a => comp[a] !== h.comp && tileLeft(a) > 0)
+   .map(a => ({ a, trip: seats.trip(h.a, a) })).filter(t => t.trip)
+   .sort((a, b) => a.trip!.minutes-b.trip!.minutes || a.a-b.a);
+  for (const { a } of targets) for (const w of byTile.get(a)!) {
+   const room = left.get(w.id)!; if (!room || !h.left) continue;
+   const bus = seats.board(h.a, a, Math.min(room, h.left), Infinity, h.wealth); if (!bus) continue;
+   left.set(w.id, room-bus.n); h.left -= bus.n; h.commuting += bus.n; h.by[w.z] += bus.n;
+   h.minutes += bus.minutes*bus.n; h.bus += bus.n;
+  }
+ }
  const filled = new Map<number, number>(); for (const w of works) filled.set(w.id, w.left-left.get(w.id)!);
  // Which road networks have any workplace on them at all (open or full): without one, jobless workers are cut off, not short of jobs.
  const served = new Set<number>(); for (const w of works) if (w.a >= 0 && w.left > 0) served.add(comp[w.a]);
@@ -198,7 +211,7 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
 // comp: the road components, when the caller already has them (roadComponents). transit: planned bus lines (transit.ts).
 // base (#103 step 4): traffic already on the roads before anyone commutes, per road tile in passenger cars (the day's trucks,
 // freight.ts). Commuters route around it, and it is part of the flow and cost returned.
-export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf, comp = roadComponents(city), transit?: TransitPlan, base?: Float32Array): Traffic {
+export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf, comp = roadComponents(city), transit?: TransitPlan, base?: Float32Array, visitors: Trip[] = []): Traffic {
  const n = city.size, N = n*n, homes: Home[] = [], works: Work[] = [];
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  let supply = 0;
@@ -208,18 +221,30 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
   if (housesPeople(z)) { const w = Math.round(residents(b)*workforceShareOf(b)); if (w > 0) homes.push({ id, a, workers: w, left: w, comp: a >= 0 ? comp[a] : -1, minutes: 0, commuting: 0, internal: 0, bus: 0, by: [], wealth: wealthTierOf(b) }); }
   if (offersJobs(z)) { const j = Math.max(0, Math.round(jobs(b))); supply += j; if (j > 0) works.push({ id, a, left: j, z }); }
  }
+ const carryVisitors = (seats: Seats | null, cost: Float32Array, flow: Float32Array | null) => {
+  for (const t of visitors) {
+   const route = towardJobs(city, cost, [t.to], new Set([t.from]));
+   if (!isFinite(route.dist[t.from])) continue;
+   const boarded = seats?.board(t.from, t.to, t.n, route.dist[t.from])?.n ?? 0;
+   if (flow) for (let i = t.from; i >= 0; i = route.next[i]) flow[i] += t.n-boarded;
+  }
+ };
  const cost = new Float32Array(N), flow = new Float32Array(N), bus = transit?.lines.some(l => l.ok) ? transit : null;
  const lane = new Uint8Array(N); for (const i of transit?.lanes ?? []) lane[i] = 1;
  for (let i = 0; i < N; i++) if (city.roads[i]) cost[i] = base?.[i] ? congestedCost(base[i], city.roads[i], lane[i]===1) : roadSpec(city.roads[i]).time;
  // Method of successive averages: reassign on congested costs and blend, so traffic spreads over parallel routes.
  for (let r = 1; r <= rounds; r++) {
   const round = new Float32Array(N);
-  allocate(city, cost, homes, works, comp, round, FLOW_ALLOC_ROUNDS, bus ? new Seats(bus, cost, city.roads) : null);
+  const seats = bus ? new Seats(bus, cost, city.roads) : null;
+  allocate(city, cost, homes, works, comp, round, FLOW_ALLOC_ROUNDS, seats);
+  carryVisitors(seats, cost, round);
   if (bus) busFlow(bus, round);
   for (let i = 0; i < N; i++) { flow[i] += (round[i]-flow[i])/r; if (city.roads[i]) cost[i] = congestedCost(base?.[i] ? flow[i]+base[i] : flow[i], city.roads[i], lane[i]===1); }
  }
  if (base) for (let i = 0; i < N; i++) if (base[i]) flow[i] += base[i];
  const seats = bus ? new Seats(bus, cost, city.roads) : null, final = allocate(city, cost, homes, works, comp, null, Infinity, seats);
+ const residentRiders = seats?.total ?? 0, residentTransfers = seats?.transfers ?? 0;
+ carryVisitors(seats, cost, null);
  const commute = new Map<number, number>(), homeJobs = new Map<number, HomeJobs>();
  let total = 0, people = 0, internal = 0, noJob = 0, noRoute = 0, noRoad = 0, workers = 0;
  for (const h of homes) {
@@ -234,5 +259,5 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  }
  const employment: Employment = { workers, jobs: supply, employed: people+internal, internal, noJob, noRoute, noRoad, homes: homeJobs, filled: final.filled };
  return { flow, cost, commute, trips: final.trips, avgCommute: people ? total/people : 0, commuters: people, stranded: noRoute+noRoad, employment,
-  transit: { riders: seats?.total ?? 0, transfers: seats?.transfers ?? 0, lines: transit ? transit.lines.map((_, k) => seats?.riders[k] ?? 0) : [] } };
+  transit: { riders: seats?.total ?? 0, residentRiders, transfers: residentTransfers, lines: transit ? transit.lines.map((_, k) => seats?.riders[k] ?? 0) : [] } };
 }

@@ -38,7 +38,7 @@ export function densityScenario(h: Housing, o: ScenarioOpts = {}) {
  return { city: c, sim: newState(o.seed ?? 7) };
 }
 export type MonthRow = {
- month: number; pop: number; jobs: number; employed: number; jobless: number; commute: number; happiness: number;
+ month: number; pop: number; jobs: number; employed: number; jobless: number; commute: number; happiness: number; tourists: number;
  utility: number; money: number; income: number; upkeep: number; homes: number; floors: number; occ: number; removed: number;
  school: number; clinic: number; // residents covered / capacity (service load), 0 without one
  fed: number; imports: number; exports: number; // #53: share of food need met; last month's trade (every chain since #103)
@@ -57,7 +57,7 @@ export function runScenario(city: ReturnType<typeof densityScenario>['city'], s:
   for (let d = 0; d < 30; d++) { last = step(city, s); removed += last.removed.filter(b => housesPeople(ZONE_OF[b.kind])).length; }
   const homes = [...city.buildings.values()].filter(b => housesPeople(ZONE_OF[b.kind])), u = last!.analysis.utility;
   rows.push({
-   month: m, pop: s.pop, jobs: s.jobs, employed: s.employed, jobless: s.jobless, commute: s.commute, happiness: s.happiness,
+   month: m, pop: s.pop, jobs: s.jobs, employed: s.employed, jobless: s.jobless, commute: s.commute, happiness: s.happiness, tourists: s.tourists,
    utility: u.capacity ? u.demand/u.capacity : 0, money: s.money, income: s.lastIncome, upkeep: s.lastUpkeep, homes: homes.length,
    floors: homes.length ? homes.reduce((t, b) => t+b.floors, 0)/homes.length : 0,
    occ: homes.length ? homes.reduce((t, b) => t+(b.occ ?? 1), 0)/homes.length : 0, removed,

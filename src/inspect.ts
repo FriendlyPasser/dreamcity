@@ -5,7 +5,7 @@ import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, demandWorkers, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type DemandCensus, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { canUse, MILESTONES, unlockLevel } from './progress';
-import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, freightReason, type Facility } from './edits';
+import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, freightReason, passengerReason, type Facility } from './edits';
 import { isFreight, FREIGHT_SITES, LANE_CARGO, type FreightKind } from './freight';
 import { isLandmark, LANDMARKS, type LandmarkKind } from './landmarks';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
@@ -15,7 +15,9 @@ import { supplyShort, importShare, FREIGHT_SHARE, type ChainBalance, type Commod
 import { DAILY_CHAIN, APPL_CHAIN, CHAINS } from './chains';
 import type { HomeBook } from './wages';
 import { stopRoad, stopSpot, tramStopSpot, TRANSIT, MODES } from './transit';
-import { voiceLine } from './voice';
+import { isPassenger, PASSENGER_SITES, TOURIST, touristCap, type PassengerKind } from './tourism';
+import { buildingAccess, roadAccess } from './traffic';
+import { voiceLine, touristVoice } from './voice';
 import { NEED_KINDS, NEED_LABEL, WHY_NEED, needsAt, worstNeed, type NeedKind } from './people';
 import { readAge } from './age';
 import { explainWealth, type WealthCardInfo } from './wealth';
@@ -104,7 +106,9 @@ export function serviceCostTag(city: City, sim: SimState, kind: Facility, p: Poi
  if (isFreight(kind) && !s.wet) return { text: `${info.label} · ${freightReason(s, kind, true)}`, bad: true };
  if (!s.free) return { text: `${info.label} · 需要 ${s.w}×${s.d} 空地`, bad: true };
  if (isFreight(kind)) { const why = freightReason(s, kind, true); if (why) return { text: `${info.label} · ${why}`, bad: true }; }
+ if (isPassenger(kind)) { const why = passengerReason(s, kind); if (why) return { text: `${info.label} · ${why}`, bad: true }; }
  if (!s.road) return { text: `${info.label} · 需要临街`, bad: true };
+ if (sim.free && isPassenger(kind)) return { text: `${info.label} · 自由建造 · 免费`, bad: false };
  if (info.cost > sim.money) return { text: `${info.label} · 资金不够（需 ${yuan(info.cost)}）`, bad: true };
  return { text: info.upkeep ? `${info.label} · ${yuan(info.cost)} · 月 ${yuan(info.upkeep)}` : `${info.label} · ${yuan(info.cost)}`, bad: false };
 }
@@ -192,6 +196,7 @@ export type BuildingReport = {
  transit: [string, string][];
  // A facility's rows (#78): its reach, its own capacity and how full its catchment is; null for other buildings.
  facility: [string, string][] | null;
+ tourists?: number;
  needs?: Record<NeedKind, number>; worstNeed?: NeedKind;
  wealth?: WealthCardInfo;
 };
@@ -279,12 +284,12 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   reasons.splice(0, reasons.length, ...paired.map(p => p.r));
  }
  return {
-  id: b.id, label: decorOf(b)?.label ?? specs[b.kind].label, decor: decorOf(b)?.line ?? (isLandmark(b.kind) ? LANDMARKS[b.kind].line : isLarge(b.kind) ? LARGE[b.kind].line : isFreight(b.kind) ? FREIGHT_SITES[b.kind].line : null), shop: shopOf(b)?.name ?? null, shopName: named.shops.get(b.id) ?? null,
+  id: b.id, label: decorOf(b)?.label ?? specs[b.kind].label, decor: decorOf(b)?.line ?? (isLandmark(b.kind) ? LANDMARKS[b.kind].line : isLarge(b.kind) ? LARGE[b.kind].line : isFreight(b.kind) ? FREIGHT_SITES[b.kind].line : isPassenger(b.kind) ? touristVoice(analysis?.tourists ?? sim.tourists) : null), shop: shopOf(b)?.name ?? null, shopName: named.shops.get(b.id) ?? null,
   address: named.addr.get(b.id) ?? null, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs: Math.round((u.c+u.i)*occ),
   coverage, landValue, pollution, noise, happiness,
   tax: z===2 || z===6 ? { label: '商业税', rate: sim.taxes.c } : isIndustry(z) ? { label: '工业税', rate: sim.taxes.i } : null,
   commute: commute !== null && isFinite(commute) ? commute : (commute === null ? null : Infinity),
-  reasons, why,
+  reasons, why, tourists: analysis?.tourists ?? sim.tourists,
   employment: job ? { workers: job.workers, employed: job.workers-job.jobless, internal: job.internal, jobless: job.jobless, gap: job.gap } : null,
   filled: analysis && offersJobs(z) ? analysis.traffic.employment.filled.get(b.id) ?? 0 : null,
   food, goods, books, transit, facility: facilityRows(city, sim, analysis, b),
@@ -323,6 +328,14 @@ export function sourceRows(a: Pick<Analysis, 'food' | 'daily' | 'appl'>, id: num
 // capacity of every facility sharing it (the same numbers the overload reason uses); for a plant, its supply and the city's.
 function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building): [string, string][] | null {
  if (isFreight(b.kind)) return freightRows(a, b.id, b.kind);
+ if (isPassenger(b.kind)) {
+  const access = roadAccess(city, 3), road = buildingAccess(city, b, access), cap = touristCap(city, access);
+  const arrivals = road >= 0 && cap ? Math.round((a?.tourists ?? sim.tourists)*PASSENGER_SITES[b.kind].cap/cap) : 0;
+  const rows: [string, string][] = [['游客 / 天', `约 ${arrivals} 人 · 上限 ${PASSENGER_SITES[b.kind].cap}`]];
+  if (b.kind === 'station') rows.push(['新增迁入容量', `${road >= 0 ? TOURIST.migrants : 0} 人/天`]);
+  else rows.push(['渡轮线路', sim.lines.filter(l => l.mode === 'ferry' && l.stops.includes(b.id)).map(l => l.name.replace(/[<>&"]/g, '')).join('、') || '还没有线路']);
+  return rows;
+ }
  const base = serviceOf(b.kind); if (!base) return null;
  const big = isLarge(b.kind) ? LARGE[b.kind] : null, rows: [string, string][] = [];
  if (base==='utility') {
@@ -598,7 +611,11 @@ export function freightHint(k: FreightKind): string {
 // What each map-edge lane carries a day (#103 step 4), for hints: 小路 / 街道 / 大道.
 export const laneCargoText = () => ([2, 1, 3] as RoadLevel[]).map(l => `${ROAD_LEVELS[l].name} ${LANE_CARGO[l].toLocaleString('zh-CN')}`).join(' · ');
 // The tool hint of a facility button (#78): what it does, its reach or supply, capacity, price and upkeep. Large ones say 3×3.
-export function facilityHint(k: Exclude<Facility, LandmarkKind | FreightKind>, budget: number): string {
+export function passengerHint(k: PassengerKind): string {
+ const f = PASSENGER_SITES[k];
+ return `${f.desc} · ${k === 'station' ? '3×3 · 贴地图边缘并临街' : '2×2 · 临水也临街'} · 游客上限 ${f.cap} 人/天 · ¥${f.cost.toLocaleString('zh-CN')} · 月维护 ¥${f.upkeep}`;
+}
+export function facilityHint(k: Exclude<Facility, LandmarkKind | FreightKind | PassengerKind>, budget: number): string {
  const big = isLarge(k) ? LARGE[k] : null, base = serviceOf(k)!, info = facilityInfo(k), cap = big ? big.capacity : SERVICE_LOAD[base] ?? 0;
  const reach = base==='utility' ? `供给 ${Math.round((big ? cap : UTILITY_CAPACITY)*budget)} · 沿道路送到所有临街建筑`
   : `覆盖沿道路 ${big ? big.radius : SERVICES[base].radius} 格${cap ? ` · 容量 ${cap} 人` : ''}`;
