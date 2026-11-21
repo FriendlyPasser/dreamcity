@@ -138,11 +138,29 @@ test('tourists share transit seats; every passenger unable to board remains on t
  const run = (trips: { from: number; to: number; n: number }[], transit = true) => computeTraffic(c, access, undefined, undefined, undefined, comp, transit ? plan : undefined, undefined, trips);
  const empty = run([]), drive = run([{ from, to, n }], false), mixed = run([{ from, to, n }]);
  const mid = 20*96+40;
- assert.equal(drive.flow[mid], n); assert.ok(mixed.transit.riders > 0);
- assert.ok(mixed.transit.riders <= plan.lines[0].capacity);
- assert.ok(Math.abs(mixed.flow[mid]-empty.flow[mid]+mixed.transit.riders-n) < 1);
- assert.equal(run([{ from, to: 80*96, n }]).transit.riders, 0);
+ assert.equal(empty.transit.riders, 0); assert.equal(empty.transit.lines[0], 0);
+ assert.equal(drive.flow[mid], n); assert.ok(mixed.transit.lines[0] > 0);
+ assert.equal(mixed.transit.riders, 0); assert.equal(mixed.transit.transfers, 0);
+ assert.ok(mixed.transit.lines[0] <= plan.lines[0].capacity);
+ assert.ok(Math.abs(mixed.flow[mid]-empty.flow[mid]+mixed.transit.lines[0]-n) < 1);
+ assert.equal(run([{ from, to: 80*96, n }]).transit.lines[0], 0);
  assert.equal(s.rng, newState().rng);
+});
+test('tourist boardings stay in line totals without inflating the resident commute share', () => {
+ const c = new City(96), s = newState();
+ for (let x = 0; x < 80; x++) c.roads[20*96+x] = 1;
+ c.place('station', 0, 17);
+ c.place('home', 3, 21, 0, 0, { w: 1, d: 1, floors: 4 });
+ c.place('factory', 72, 21, 0, 0, { w: 1, d: 1, floors: 3 });
+ c.place('gallery', 70, 21, 0, 0, { w: 1, d: 1, floors: 1 });
+ const a = c.place('stop', 3, 19)!, b = c.place('stop', 70, 19)!;
+ s.lines = [{ id: 1, name: '游客与居民', color: 0, stops: [a.id, b.id], vehicles: 8 }]; s.nextLine = 2;
+ const { analysis } = step(c, s), traffic = analysis.traffic;
+ assert.ok(s.tourists > 0, 'tourists arrive'); assert.ok(traffic.commuters > 0, 'residents commute'); assert.ok(s.riders > 0, 'residents board transit');
+ assert.ok(traffic.transit.lines[0] > traffic.commuters, 'combined line boardings exceed the resident commuter count');
+ assert.equal(s.riders, traffic.transit.riders);
+ assert.ok(100*s.riders/traffic.commuters <= 100, 'the resident commute share stays within 100%');
+ assert.ok(traffic.transit.transfers <= s.riders, 'transfers count residents only');
 });
 test('tourism is deterministic and survives v32 migration, import/export and undo', () => {
  const a = town(true), b = town(true);

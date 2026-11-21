@@ -15,8 +15,8 @@ export type Traffic = {
  // commuters: workers travelling to a job elsewhere; stranded: jobless because no road or no workplace on their network.
  avgCommute: number; commuters: number; stranded: number;
  employment: Employment;
- // Bus riders (#57): commuters who took a bus today, in total and per line of the plan (same order; a rider who changed
- // lines once (#108) counts on both lines, once in riders, and once in transfers).
+ // Totals count resident commuters; per-line boardings also include tourists.
+ // A transfer counts on both lines, once in riders and once in transfers.
  transit: { riders: number; transfers: number; lines: number[] };
 };
 // BPR volume-delay: free flow until near capacity, then steeply slower, capped at stop-and-go. level: the tile's road level
@@ -243,6 +243,7 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  }
  if (base) for (let i = 0; i < N; i++) if (base[i]) flow[i] += base[i];
  const seats = bus ? new Seats(bus, cost, city.roads) : null, final = allocate(city, cost, homes, works, comp, null, Infinity, seats);
+ const residentRiders = seats?.total ?? 0, residentTransfers = seats?.transfers ?? 0;
  carryVisitors(seats, cost, null);
  const commute = new Map<number, number>(), homeJobs = new Map<number, HomeJobs>();
  let total = 0, people = 0, internal = 0, noJob = 0, noRoute = 0, noRoad = 0, workers = 0;
@@ -258,5 +259,5 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  }
  const employment: Employment = { workers, jobs: supply, employed: people+internal, internal, noJob, noRoute, noRoad, homes: homeJobs, filled: final.filled };
  return { flow, cost, commute, trips: final.trips, avgCommute: people ? total/people : 0, commuters: people, stranded: noRoute+noRoad, employment,
-  transit: { riders: seats?.total ?? 0, transfers: seats?.transfers ?? 0, lines: transit ? transit.lines.map((_, k) => seats?.riders[k] ?? 0) : [] } };
+  transit: { riders: residentRiders, transfers: residentTransfers, lines: transit ? transit.lines.map((_, k) => seats?.riders[k] ?? 0) : [] } };
 }
