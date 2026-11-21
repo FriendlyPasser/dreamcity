@@ -10,6 +10,7 @@ import { decodeSaveFile, encodeSaveFile, readSave, toStored, SAVE_VERSION } from
 import { analyze, census, demandWorkers, FREE_MONEY, newState, step } from '../src/sim';
 import { computeTraffic, roadAccess } from '../src/traffic';
 import { wishCandidates, describeWish, wishStatus, type Wish } from '../src/wishes';
+import { serviceRows } from '../src/services';
 
 const street = (c: City, y = 10) => c.roads.fill(1, y*c.size, (y+1)*c.size);
 const fixture = () => {
@@ -48,6 +49,20 @@ test('nursery raises local adult participation only, shared by allocation, censu
  assert.equal(census(city).workers, original.workers);
  assert.equal(workersOf({ ...near, age: [1, 0, 0] }, 1), 0, 'children do not become workers');
  assert.ok(residentsOf(near) > workersOf(near, 1));
+});
+
+test('nurseries count as education facilities alongside primary and secondary schools', () => {
+ const { city, sim } = fixture();
+ const row = () => serviceRows(city, sim, analyze(city, sim)).find(r => r.kind === 'school')!;
+ assert.equal(census(city).services.school, 0);
+ assert.equal(row().count, 0);
+ city.place('nursery', 4, 8);
+ assert.equal(census(city).services.school, 1);
+ assert.equal(row().count, 1);
+ assert.equal(row().upkeep, NURSERY.upkeep);
+ city.place('school', 8, 8);
+ city.place('highschool', 16, 7);
+ assert.equal(row().count, 3);
 });
 
 test('nursery placement, town unlock, cost, school-budget upkeep, undo and free build', () => {
