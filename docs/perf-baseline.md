@@ -423,3 +423,15 @@ bus 一行的差别里 analyze 也从 120 涨到 170（本分支没改 analyze�
 node --import tsx --input-type=module -e "import {loadScenario,statsOf} from './src/perf.ts'; import {City} from './src/core.ts'; import {step} from './src/sim.ts'; const base=loadScenario('stress'), samples=[]; for(let i=0;i<12;i++){const city=City.from(base.city.serialize()),sim=structuredClone(base.sim);sim.day=180;const t=performance.now();step(city,sim);samples.push(performance.now()-t);} console.log(statsOf(samples));"
 ```
 
+## #109 第 5 步前半：文化与清洁能源
+
+同机 `devin-box`，Node v22.12.0，`npm run perf` 的 stress 场景（预热 10 天、采样 40 天）。关闭开发服务器、浏览器和其他测试后，按「前、后、后、前」顺序各跑两次。前为 `origin/main`（`cc4ef57`），后为 `c6077eb`。耗时单位为 ms（p50 / p95）。
+
+| stress | step | analyze | host.advance | 分析缓冲 |
+|---|---|---|---|---|
+| 前 1 | 355.12 / 471.48 | 346.71 / 444.50 | 393.87 / 473.21 | 6.36 MB |
+| 后 1 | 399.43 / 505.38 | 380.76 / 480.07 | 463.44 / 547.33 | 6.36 MB |
+| 后 2 | 403.93 / 527.48 | 383.55 / 543.80 | 453.09 / 566.57 | 6.36 MB |
+| 前 2 | 436.61 / 608.47 | 396.17 / 523.78 | 467.32 / 550.30 | 6.36 MB |
+
+第一对的 step 和 host.advance 中位数分别增加约 12% 和 18%，第二对分别降低约 7% 和 3%；两轮中位数取平均后分别增加约 1.5% 和 6.4%，未复现整体超过 10% 的退化。分项中，无缓存 stamps 的 p50 从 6.79 / 7.54 ms 升到 12.79 / 12.97 ms；有缓存时四次均为 0.11–0.13 ms。浏览器渲染未计入。

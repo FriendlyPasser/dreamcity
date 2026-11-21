@@ -38,7 +38,7 @@ test('大型设施：「大型」切换显示六种 3×3 设施，未解锁时�
 
   const at = await page.evaluate(`(${FIND})(window.dreamcity)`) as { x: number; y: number } | null;
   expect(at).not.toBeNull();
-  await game.look(at!.x+1, at!.y+1, 1.6);
+  await game.look(at!.x+3, at!.y+3, 1.6);
   const p = await game.screenOf(at!.x, at!.y); await page.mouse.move(p.x, p.y+6); await page.mouse.move(p.x, p.y);
   await expect(page.locator('#cost-tag')).toHaveText('中学 · ¥6,500 · 月 ¥260');
   const money = (await game.state()).money;

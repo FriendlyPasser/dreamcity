@@ -9,7 +9,8 @@ import { stepChallenge, limitsOf } from './challenges';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
 import { claimReadyGoals, type GoalDef } from './goals';
 import { maybeQueueSoftEvent, liveTraces, type Trace } from './events';
-import { stepFestival, type FestivalNote } from './festivals';
+import { festivalOn, stepFestival, type FestivalNote } from './festivals';
+import { CLEAN, CULTURE, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_FESTIVAL_BOOST } from './neighborhood';
 import type { FoodBalance, FoodStats } from './food';
 import { freightFlow, freightNets, netCargo, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
 import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains } from './chains';
@@ -158,7 +159,7 @@ export const UTILITY_CAPACITY = 2000;
 export function utilitySupply(city: City, budget = 1) {
  let demand = 0, plants = 0; // plants: total supply at budget 1
  // A large plant (#78) supplies LARGE.powerplant.capacity.
- for (const b of city.buildings.values()) { if (b.kind==='utility') plants += UTILITY_CAPACITY; else if (b.kind==='powerplant') plants += LARGE.powerplant.capacity; else { const u = uses(b); demand += (u.r+u.c+u.i*2)*occOf(b); } }
+ for (const b of city.buildings.values()) { if (b.kind==='utility') plants += UTILITY_CAPACITY; else if (b.kind==='powerplant') plants += LARGE.powerplant.capacity; else if (isClean(b.kind)) plants += cleanCapacity(city, b.kind, b); else { const u = uses(b); demand += (u.r+u.c+u.i*2)*occOf(b); } }
  return { demand: Math.round(demand), capacity: Math.round(plants*budget) };
 }
 export const newState = (seed = 1): SimState => ({
@@ -194,6 +195,8 @@ export function census(city: City) {
   const z = ZONE_OF[b.kind];
   if (z) { const u = uses(b), o = occOf(b); pop += Math.round(u.r*o); if (housesPeople(z)) workers += workersOf(b); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o); }
   else if (isService(b.kind)) { services[b.kind]++; const u = SERVICES[b.kind].upkeep; upkeepByService[b.kind] += u; serviceUpkeep += u; }
+  else if (isClean(b.kind)) { services.utility++; upkeepByService.utility += CLEAN[b.kind].upkeep; serviceUpkeep += CLEAN[b.kind].upkeep; }
+  else if (isCulture(b.kind)) { services.park++; upkeepByService.park += CULTURE[b.kind].upkeep; serviceUpkeep += CULTURE[b.kind].upkeep; }
   else if (isLarge(b.kind)) { const u = LARGE[b.kind].upkeep, k = serviceOf(b.kind)!; upkeepByService[k] += u; serviceUpkeep += u; }
   else if (isPassenger(b.kind)) { const u = PASSENGER_SITES[b.kind].upkeep; freightUpkeep += u; serviceUpkeep += u; }
   else if (isFreight(b.kind)) { const u = FREIGHT_SITES[b.kind].upkeep; freightUpkeep += u; serviceUpkeep += u; }
@@ -276,10 +279,11 @@ function reach(city: City, radius: number, lots: Lot[]) {
  return cov;
 }
 // Box stamp with linear falloff by Chebyshev distance.
-function stamp(map: Float32Array, n: number, b: Building, r: number, v: number) {
+function stamp(map: Float32Array, n: number, b: Building, r: number, v: number, strongest = false) {
  for (let y = Math.max(0, b.y-r); y < Math.min(n, b.y+b.d+r); y++) for (let x = Math.max(0, b.x-r); x < Math.min(n, b.x+b.w+r); x++) {
   const dx = x<b.x ? b.x-x : x>=b.x+b.w ? x-b.x-b.w+1 : 0, dy = y<b.y ? b.y-y : y>=b.y+b.d ? y-b.y-b.d+1 : 0;
-  map[y*n+x] += v*(1-Math.max(dx, dy)/(r+1));
+  const i = y*n+x, amount = v*(1-Math.max(dx, dy)/(r+1));
+  map[i] = strongest ? Math.max(map[i], amount) : map[i]+amount;
  }
 }
 // Service load (#27): each police / fire station, school and clinic serves a limited number of residents: everyone living where
@@ -358,7 +362,7 @@ export const WATERSIDE = { reach: 4, value: .1 };
 export type Analysis = { tourists: number; touristTax: number; freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array; wealth: Float32Array };
 export type AnalyzeBreakdown = { roads: number; services: number; utility: number; stamps: number; transit: number; shore: number; chains1: number; traffic: number; chains2: number; total: number };
 type CachedService = { budget: number; sig: number[]; raw: Float32Array; label: Int32Array | null; ats: number[]; caps: number[] };
-type CachedStamps = { pollution: Float32Array; noise: Float32Array; lvBase: Float32Array; cheer: Float32Array; green: Float32Array };
+type CachedStamps = { pollution: Float32Array; noise: Float32Array; lvBase: Float32Array; cheer: Float32Array; green: Float32Array; culture?: Float32Array; shrine?: Float32Array };
 type AnalysisCache = {
  size: number;
  roads: Uint8Array;
@@ -410,7 +414,7 @@ function sameNums(a: readonly number[], b: readonly number[]): boolean {
 }
 function isStampBuilding(b: Building): boolean {
  const z = ZONE_OF[b.kind];
- return b.kind==='station' || z===3||z===7||z===8||z===9||z===2||z===6||z===4 || b.kind==='tree' || isLandmark(b.kind) || b.kind==='decor' || b.kind==='utility' || b.kind==='powerplant' || b.kind==='citypark';
+ return b.kind==='station' || z===3||z===7||z===8||z===9||z===2||z===6||z===4 || b.kind==='tree' || isLandmark(b.kind) || b.kind==='decor' || b.kind==='utility' || b.kind==='powerplant' || b.kind==='citypark' || isCulture(b.kind);
 }
 function transitSignature(city: City, s: Pick<SimState,'budget'> & Partial<Pick<SimState,'lines'|'lanes'|'tracks'>>): string {
  const lines = (s.lines ?? []).map(l => `${l.id}:${l.mode ?? ''}:${l.name}:${l.color}:${l.vehicles ?? ''}:${l.stops.map(id => { const b = city.buildings.get(id); return b ? `${id}@${b.kind},${b.x},${b.y}` : `${id}@`; }).join(',')}`).join(';');
@@ -554,8 +558,10 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
 
  const tStamps0 = timing ? performance.now() : 0;
  let pollution: Float32Array, noise: Float32Array, lv: Float32Array, cheer: Float32Array, green: Float32Array;
+ let culture: Float32Array | undefined, shrine: Float32Array | undefined;
  if (useCache && cache && stampsHit && cache.stamps) {
   pollution = cache.stamps.pollution.slice(); noise = cache.stamps.noise.slice(); lv = cache.stamps.lvBase.slice(); cheer = cache.stamps.cheer; green = cache.stamps.green;
+  ({ culture, shrine } = cache.stamps);
  } else {
   pollution = new Float32Array(N); noise = new Float32Array(N); lv = new Float32Array(N).fill(.3); cheer = new Float32Array(N); green = new Float32Array(N);
   // Road noise by level (#57): 大道 roar, 小路 hum; a 小路 also lifts the value of the lots along it a little.
@@ -575,13 +581,23 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
    else if (b.kind==='station') stamp(lv, n, b, 6, .08);
    else if (b.kind==='utility') stamp(noise, n, b, 3, .2);
    else if (b.kind==='powerplant') stamp(noise, n, b, 4, .25);
+   else if (isCulture(b.kind) && cultureOpen(city, b)) {
+    const f = CULTURE[b.kind];
+    stamp(b.kind === 'shrine' ? (shrine ??= new Float32Array(N)) : (culture ??= new Float32Array(N)), n, b, f.reach, f.cheer, true);
+   }
    else if (b.kind==='citypark') { const l = LARGE.citypark; stamp(lv, n, b, l.reach!, l.value!); stamp(green, n, b, 6, 0.35); }
   }
   for (let i = 0; i < N; i++) { pollution[i] = clamp(pollution[i], 0, 1); noise[i] = clamp(noise[i], 0, 1); green[i] = clamp(green[i], 0, 1); }
   if (useCache && cache && stampNums) {
    cache.stampSig = stampNums;
-   cache.stamps = { pollution: pollution.slice(), noise: noise.slice(), lvBase: lv.slice(), cheer, green };
+   cache.stamps = { pollution: pollution.slice(), noise: noise.slice(), lvBase: lv.slice(), cheer, green, culture, shrine };
   }
+ }
+ const festival = shrine && festivalOn(s.day ?? 0);
+ if (culture || festival) {
+  const budget = serviceBudget(s, 'park');
+  cheer = cheer.slice();
+  for (let i = 0; i < N; i++) cheer[i] += ((culture?.[i] ?? 0)+(festival ? shrine![i]*(1+SHRINE_FESTIVAL_BOOST) : 0))*budget;
  }
  if (timing) timing.stamps = performance.now() - tStamps0;
 

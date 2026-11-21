@@ -67,6 +67,7 @@
 // 32  Remove resident mail (#134): discard letters, mailSeen and mailBorn; completion notices carry residents’ thanks.
 // 33  Passenger sites and tourists (#108 step 4).
 // 34  Settlement-year reports (#111 step 5): observation counters, current/previous reports and dismissed notice day.
+// 35  Culture and clean energy (#109 step 5): five building kinds and the shrine wish; older cities need no new fields.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
@@ -89,7 +90,9 @@ import { FLOW_KEYS, noChain } from './goods';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 34;
+import { isClean, isCulture } from './neighborhood';
+
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 35;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -236,6 +239,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  },
  32: raw => ({ ...raw, version: 33, sim: isObj(raw.sim) ? { ...raw.sim, tourists: 0, touristTax: 0, festTourists: 0 } : raw.sim }),
  33: raw => ({ ...raw, version: 34, sim: isObj(raw.sim) ? { ...raw.sim, yearFlow: noYearFlow(), yearReport: null, yearPrev: null, yearSeen: -1 } : raw.sim }),
+ 34: raw => ({ ...raw, version: 35 }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -318,6 +322,8 @@ function checkCity(raw: unknown): CityData {
   if (isLarge(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的大型设施占地无效`);
   if ((o.kind === 'station' || o.kind === 'pier') && (o.w !== specs[o.kind].w || o.d !== specs[o.kind].d)) corrupt(`${at} 的客运设施占地无效`);
   if (isFreight(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的货运设施占地无效`);
+  const kind = o.kind as Kind;
+  if ((isCulture(kind) || isClean(kind)) && (o.w !== specs[kind].w || o.d !== specs[kind].d)) corrupt(`${at} 的文化或清洁能源设施占地无效`);
   if (o.kind === 'decor' && (!int(o.variant, 0, DECORS.length-1) || o.w !== 1 || o.d !== 1)) corrupt(`${at} 的装饰类型无效`);
   if (o.occ !== undefined && !(fin(o.occ) && (o.occ as number) >= 0 && (o.occ as number) <= 1)) corrupt(`${at} 的入住率无效`);
   let cleanAge: AgeShare | undefined;

@@ -6,6 +6,7 @@ import { newState, openDemo, census, computeDemand, dateLabel, effectiveCoverage
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, LANDMARKS, landmarkIn } from './landmarks';
 import { serviceOf, isLarge, largeOf, LARGE_KINDS } from './large';
+import { CLEAN_KINDS, CULTURE_KINDS, isClean, isCulture } from './neighborhood';
 import { isPassenger } from './tourism';
 import { isFreight, FREIGHT_KINDS } from './freight';
 import type { AckOutcome, EditAck, UndoEntry } from './confirm';
@@ -398,7 +399,9 @@ function refreshUnlocks(){refreshExpand();
   const built=isLandmark(k)&&!!landmarkIn(city,k);b.classList.toggle('built',built);
   b.querySelector('span')!.textContent=!open?`居民 ${MILESTONES[unlockLevel(k)].pop} 解锁`:built?'已建成 · 每城一座':`¥${info.cost.toLocaleString('zh-CN')}${info.upkeep?` · 月 ¥${info.upkeep}`:' · 3×3'}`;});
  // #78: the 标准 / 大型 switch appears once a large facility is unlocked (城区); before that the panel stays as it was.
- const big=LARGE_KINDS.some(k=>canUse(sim,k))||FREIGHT_KINDS.some(k=>canUse(sim,k));($('.svc-size') as HTMLElement).hidden=!big;if(!big&&serviceSize==='large')selectSize('small');
+ if(!largeFacilitiesAvailable()&&serviceSize==='large')serviceSize='small';
+ if(!canUse(sim,serviceKind)&&(isLarge(serviceKind)||isFreight(serviceKind)||isPassenger(serviceKind))&&!largeFacilitiesAvailable())selectService('utility');
+ else paintFacilityGroups();
  const bus=canUse(sim,'bus'),tram=canUse(sim,'tram');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus||(!tram&&TRAM_MODES.includes(b.dataset.transit as TransitMode))||(b.dataset.transit==='ferry'&&!canUse(sim,'ferry'))));
  if(tool==='transit')selectTransitMode(transitMode);
 }
@@ -832,13 +835,36 @@ function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAl
 // #78: the 标准 / 大型 switch shows one size of facility tiles (landmarks under both). Switching it carries the selection over
 // to the same service's other size; selecting a facility of the other size flips the switch.
 let serviceSize:'small'|'large'='small';
-function showSize(z:'small'|'large'){serviceSize=z;document.querySelectorAll<HTMLButtonElement>('[data-size]').forEach(b=>{const on=b.dataset.size===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
- document.querySelectorAll<HTMLButtonElement>('#services [data-service]').forEach(b=>{const k=b.dataset.service as Facility;if(!isLandmark(k))b.hidden=(isFreight(k)||isPassenger(k))?z!=='large':isLarge(k)!==(z==='large');});}
-// Landmarks and freight sites (#103 step 4) show under both sizes.
-// Landmarks show under both sizes; freight sites (3×3) only under 大型, which also keeps the early panel to its old rows.
-const anySize=(k:Facility)=>isLandmark(k)||isFreight(k)||isPassenger(k);
-function selectSize(z:'small'|'large'){showSize(z);if((isFreight(serviceKind)||isPassenger(serviceKind))&&z==='small'){selectService('utility');return;}if(!anySize(serviceKind)&&isLarge(serviceKind)!==(z==='large')){const base=serviceOf(serviceKind)!;selectService(z==='large'?largeOf(base):base);}}
-function selectService(k:Facility){serviceKind=k;if((isFreight(k)||isPassenger(k))&&serviceSize!=='large')showSize('large');if(!anySize(k)&&isLarge(k)!==(serviceSize==='large'))showSize(isLarge(k)?'large':'small');document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const on=b.dataset.service===k;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});$('#tool-hint').textContent=isLandmark(k)?`${LANDMARKS[k].desc} · 3×3 · 临街 · 每城一座 · 抬高周边 ${LANDMARKS[k].reach} 格的地价和满意度 · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:isPassenger(k)?passengerHint(k):isFreight(k)?freightHint(k):facilityHint(k,serviceBudget(sim,serviceOf(k)!));if(tool==='service'){setLayer(isFreight(k)?'traffic':k==='utility'||k==='powerplant'||isLandmark(k)||isPassenger(k)?'none':serviceOf(k) as Layer);updateServicePreview();}paintHover();}
+const facilityGroup=(k:Facility)=>isCulture(k)?'culture':isClean(k)?'energy':'services';
+const largeFacilitiesAvailable=()=>LARGE_KINDS.some(k=>canUse(sim,k))||FREIGHT_KINDS.some(k=>canUse(sim,k));
+function paintFacilityGroups(){
+ const group=facilityGroup(serviceKind);
+ $<HTMLElement>('.svc-size').hidden=group!=='services'||!largeFacilitiesAvailable();
+ document.querySelectorAll<HTMLButtonElement>('[data-facility-group]').forEach(b=>{const on=b.dataset.facilityGroup===group;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
+ document.querySelectorAll<HTMLButtonElement>('[data-size]').forEach(b=>{const on=b.dataset.size===serviceSize;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
+ document.querySelectorAll<HTMLButtonElement>('#services [data-service]').forEach(b=>{
+  const k=b.dataset.service as Facility,on=k===serviceKind;
+  b.hidden=facilityGroup(k)!==group||(group==='services'&&!isLandmark(k)&&((isLarge(k)||isFreight(k)||isPassenger(k))!==(serviceSize==='large')));
+  b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));
+ });
+}
+function selectSize(z:'small'|'large'){
+ serviceSize=z;
+ const base=serviceOf(serviceKind);
+ if(base)selectService(z==='large'?largeOf(base):base);
+ else if((isFreight(serviceKind)||isPassenger(serviceKind))&&z==='small')selectService('utility');
+ else paintFacilityGroups();
+}
+function selectService(k:Facility){
+ serviceKind=k;
+ const base=serviceOf(k);
+ if(isLarge(k)||isFreight(k)||isPassenger(k))serviceSize='large';
+ else if(base)serviceSize='small';
+ paintFacilityGroups();
+ $('#tool-hint').textContent=isLandmark(k)?`${LANDMARKS[k].desc} · 3×3 · 临街 · 每城一座 · 抬高周边 ${LANDMARKS[k].reach} 格的地价和满意度 · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:isPassenger(k)?passengerHint(k):isFreight(k)?freightHint(k):facilityHint(k,serviceBudget(sim,base??(isCulture(k)?'park':'utility')),!!sim.free);
+ if(tool==='service'){setLayer(isCulture(k)?'happiness':isFreight(k)?'traffic':base&&base!=='utility'?base:'none');updateServicePreview();}
+ paintHover();
+}
 function selectDensity(z:Zone){resZone=z;document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>{const on=Number(b.dataset.density)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
  const [,n,,d]=DENSITIES.find(([k])=>k===z)!;$('#tool-hint').textContent=`${n} · ${d}`;paintHover();}
 function selectIndustry(z:Zone){indZone=z;document.querySelectorAll<HTMLButtonElement>('[data-industry]').forEach(b=>{const on=Number(b.dataset.industry)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
@@ -895,6 +921,10 @@ document.querySelectorAll<HTMLButtonElement>('[data-industry]').forEach(b=>b.onc
 document.querySelectorAll<HTMLButtonElement>('[data-green]').forEach(b=>b.onclick=()=>{sound.click();selectGreen(Number(b.dataset.green));if(tool!=='tree')selectTool('tree');});
 document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>b.onclick=()=>{sound.click();selectDensity(Number(b.dataset.density) as Zone);if(tool!=='zoneR')selectTool('zoneR');});
 document.querySelectorAll<HTMLButtonElement>('[data-size]').forEach(b=>b.onclick=()=>{sound.click();selectSize(b.dataset.size as 'small'|'large');});
+document.querySelectorAll<HTMLButtonElement>('[data-facility-group]').forEach(b=>b.onclick=()=>{
+ const group=b.dataset.facilityGroup;if(group===facilityGroup(serviceKind))return;sound.click();
+ selectService(group==='culture'?CULTURE_KINDS[0]:group==='energy'?CLEAN_KINDS[0]:serviceSize==='large'?largeOf('utility'):'utility');
+});
 document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>b.onclick=()=>{sound.click();selectService(b.dataset.service as Facility);if(tool!=='service')selectTool('service');});
 document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=()=>{edit({t:'taxes',taxes:{...sim.taxes,[i.dataset.tax as 'r'|'c'|'i']:Number(i.value)}});updateHud();});
 document.querySelectorAll<HTMLInputElement>('[data-budget]').forEach(i=>i.oninput=()=>{edit({t:'budget',kind:i.dataset.budget as ServiceKind,budget:Number(i.value)/100});updateHud();});
@@ -909,8 +939,9 @@ function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag')
 // whose cells change (now or on the previous cell) repaint their info layer.
 let previewBase:{key:string;dist:Uint8Array;cur:Float32Array}|null=null;
 function updateServicePreview(){
- if(tool!=='service'||!hover||serviceKind==='utility'||serviceKind==='powerplant'||isLandmark(serviceKind)||isFreight(serviceKind)||isPassenger(serviceKind)){clearServicePreview();return;}
- const kind=serviceOf(serviceKind)!,bgt=serviceBudget(sim,kind);
+ const kind=serviceOf(serviceKind);
+ if(tool!=='service'||!hover||!kind||kind==='utility'){clearServicePreview();return;}
+ const bgt=serviceBudget(sim,kind);
  const key=`${serviceKind}:${hover.x},${hover.y}:${cityVersion}:${bgt}`;if(key===previewKey)return;previewKey=key;
  const bk=`${serviceKind}:${cityVersion}:${bgt}`;
  if(previewBase?.key!==bk){const dist=previewBase&&previewBase.key.endsWith(`:${cityVersion}:${bgt}`)?previewBase.dist:roadDistance(city);previewBase={key:bk,dist,cur:effectiveCoverage(city,kind,bgt,dist).cov};}
