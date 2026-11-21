@@ -122,7 +122,14 @@ test('产业面板：断了城外的路，日用品那一行标出短的一环�
   await page.keyboard.press('Escape');
   // Let a day or two pass so the day's totals follow the cut.
   if (await game.speed() !== '3') await page.click('[data-speed="3"]');
-  await expect.poll(() => game.dc(d => d.sim.daily.want > 0 && d.sim.daily.fed < .5), { timeout: 60_000 }).toBe(true);
+  await page.waitForFunction(() => {
+    const s = (window as any).dreamcity.sim.daily;
+    if (!(s.want > 0 && s.fed < .5)) return false;
+    document.querySelector<HTMLButtonElement>('[data-speed="3"]')!.click();
+    return true;
+  }, null, { timeout: 60_000 });
+  await expect.poll(() => game.speed()).toBe('0');
+  await game.settled();
   await page.click('#rail-food');
   const row = page.locator('#industry-dialog .ind-row[data-chain="daily"]');
   await expect(row).toHaveClass(/warn/);

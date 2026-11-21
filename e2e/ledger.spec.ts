@@ -5,7 +5,13 @@ import { test, expect, inside, viewport } from './fixtures';
 test('财政账本面板：分类明细可展开、含本月进行中与预测、1年/3年趋势切换，在四端视口内完整可见 @layout', async ({ page, game }) => {
  await game.boot();
  await page.click('[data-speed="3"]');
- await expect.poll(() => game.dc(d => d.sim.day), { timeout: 60_000 }).toBeGreaterThanOrEqual(31);
+ await page.waitForFunction(() => {
+  if ((window as any).dreamcity.sim.day < 31) return false;
+  document.querySelector<HTMLButtonElement>('[data-speed="3"]')!.click();
+  return true;
+ }, null, { timeout: 60_000 });
+ await expect.poll(() => game.speed()).toBe('0');
+ await game.settled();
  // Open trends drawer section and toggle between 1 year / 3 years.
  await page.click('#hud-money');
  const fin = page.locator('#drawer-finance');
