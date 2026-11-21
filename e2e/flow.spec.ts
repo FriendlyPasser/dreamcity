@@ -31,8 +31,11 @@ test('新城市：建水电站 → 铺路 → 划区 → 生长 → 存档 → �
   expect((await game.state()).money).toBeLessThan(money0);
 
   await page.click('[data-speed="3"]');
-  await expect.poll(() => game.dc(d => d.list().filter((b: any) => b.kind !== 'utility').length), { timeout: 60_000, message: 'zoned lots grow' }).toBeGreaterThanOrEqual(2);
-  await page.click('[data-speed="3"]'); // pause
+  await page.waitForFunction(() => {
+    if ((window as any).dreamcity.list().filter((b: any) => b.kind !== 'utility').length < 2) return false;
+    document.querySelector<HTMLButtonElement>('[data-speed="3"]')!.click();
+    return true;
+  }, null, { timeout: 60_000 });
   await expect.poll(() => game.speed()).toBe('0');
   await game.settled();
   const saved = await game.dc(d => ({ list: d.list().map((b: any) => `${b.kind}@${b.x},${b.y}`).sort(), day: d.sim.day, money: d.sim.money }));
@@ -233,7 +236,7 @@ test('路面电车（#108）：小路铺不了轨道，街道上拖动铺轨、�
     d.act({ t: 'road', a: { x: 100, y: 126 }, b: { x: 100, y: 116 }, level: 2 }); });
   await game.settled();
   await game.tool('transit');
-  await expect(page.locator('[data-transit]')).toHaveCount(5);
+  expect(await page.locator('[data-transit]').evaluateAll(es => es.map(e => (e as HTMLElement).dataset.transit))).toEqual(['stop', 'line', 'ferry', 'lane', 'tramstop', 'track']);
   await page.click('[data-transit="track"]');
   await expect(page.locator('#tool-hint')).toContainText('小路太窄');
   let tag = '';

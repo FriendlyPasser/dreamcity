@@ -115,8 +115,12 @@ test('挑战：小本经营真的做到后，月底盖章，城市列表显示�
   // Every status line, kept: at 三倍速 a festival notice can take the toast a moment after the stamp.
   await page.evaluate(() => { const w = window as any; w.__toasts = []; new MutationObserver(recs => { for (const r of recs) r.addedNodes.forEach(n => w.__toasts.push(n.textContent)); }).observe(document.querySelector('#toast')!, { childList: true, characterData: true, subtree: true }); });
   await page.click('[data-speed="3"]');
-  await page.waitForFunction(() => (window as any).dreamcity.sim.chDone === 1, null, { timeout: 180_000 });
-  await page.click('[data-speed="3"]');
+  await page.waitForFunction(() => {
+    if ((window as any).dreamcity.sim.chDone !== 1) return false;
+    document.querySelector<HTMLButtonElement>('[data-speed="3"]')!.click();
+    return true;
+  }, null, { timeout: 180_000 });
+  await expect.poll(() => game.speed()).toBe('0');
   const months = await game.dc(d => d.sim.chMonths);
   expect(months).toBeGreaterThanOrEqual(3); expect(months).toBeLessThanOrEqual(12);
   await expect.poll(() => page.evaluate(() => [...new Set((window as any).__toasts.filter((t: string) => t.includes('挑战「小本经营」完成了')))])).toEqual([`挑战「小本经营」完成了，用了 ${months} 个月。城市列表里盖上了章。`]);

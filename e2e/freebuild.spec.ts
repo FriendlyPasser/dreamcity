@@ -28,7 +28,9 @@ test('自由建造：新城市选「自由建造」，资金显示不限、整�
   await expect(tv).toBeEnabled(); await tv.click();
   const at = await page.evaluate(`(${FIND})(window.dreamcity)`) as { x: number; y: number } | null;
   expect(at).not.toBeNull();
-  await game.look(at!.x+1, at!.y+1, 1.4);
+  await game.look(at!.x+4, at!.y+4, 1.4);
+  const target = await game.screenOf(at!.x, at!.y);
+  expect(await page.evaluate(p => document.elementFromPoint(p.x, p.y)?.tagName, target)).toBe('CANVAS');
   await game.clickTile(at!.x, at!.y); await game.settled();
   expect((await game.tile(at!.x+1, at!.y+1)).kind).toBe('tvtower');
   await expect(page.locator('#toast')).toContainText('电视塔落成了');

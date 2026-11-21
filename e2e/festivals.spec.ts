@@ -16,17 +16,26 @@ test('节庆：日期旁倒计时，节日当天挂灯笼摆屋台，夜里放�
   await expect.poll(() => game.dc(d => d.festival)).toBe('ginkgo');
   await expect.poll(() => game.dc(d => d.festive.pieces)).toBeGreaterThan(5);
   expect(await chip.getAttribute('title')).toContain('银杏树');
+  // Hold the worker calendar while the independent, frame-driven visual clock runs.
+  // In e2e a sim day is only 500 ms; the festival can end before a firework's first .5 s of animation.
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   // Night: fireworks go up while the game runs.
   await game.dc(d => { d.setWeather('clear'); d.setTime(.03); });
   await page.click('[data-speed="1"]');
   await expect.poll(() => game.dc(d => d.festive.bursts), { timeout: 10_000 }).toBeGreaterThan(0);
   await expect.poll(() => game.dc(d => d.festive.crowd)).toBeGreaterThan(.3);
+  expect(await game.dc(d => d.sim.day)).toBe(63);
   // The last day ends with the summary; then the decorations come down.
+  await page.click('[data-speed="1"]'); await expect.poll(() => game.speed()).toBe('0');
+  await game.dc(d => { d.setDay(68); d.setDayMs([Infinity, 500, 80, 20]); });
+  await game.settled();
+  await page.click('[data-speed="1"]');
   await expect(page.locator('#toast')).toContainText('今年的银杏祭来了', { timeout: 20_000 });
   await expect(page.locator('#toast')).toContainText('这是城里第一次办');
   await expect.poll(() => game.dc(d => d.festival), { timeout: 10_000 }).toBe(null);
   await page.click('[data-speed="1"]');
   await expect.poll(() => game.dc(d => d.festive.pieces)).toBe(0);
+  await expect.poll(() => game.dc(d => d.festive.crowd)).toBe(0);
   expect(await game.dc(d => d.sim.festLast[3])).toBeGreaterThan(0);
 });
 
