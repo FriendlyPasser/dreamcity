@@ -167,8 +167,8 @@ export class City {
 }
 // Back-to-front draw order of buildings (#78 part one). Sort by footprint centre; ties (same-shape lots offset diagonally) go by
 // the axis the lot is long on. tests/occlusion.test.ts checks it against the footprint rule (a box is behind another when it
-// lies wholly on the lower side of one axis and not wholly on the higher side of the other) for every pair of 1×1, 2×1, 1×2,
-// 2×2, 3×3 and 4×4 footprints that overlap on screen. Mixed non-square sizes beyond these (e.g. 3×2) are not covered.
+// lies wholly on the lower side of one axis and not wholly on the higher side of the other) for every pair of
+// squares through 8×8 and existing 2×1 / 1×2 footprints that overlap on screen. Other rectangles (e.g. 3×2, 4×3) are unsupported.
 type Box = Pick<Building,'x'|'y'|'w'|'d'>;
 export const depthKey = (b: Box) => 2*(b.x+b.y)+b.w+b.d;
 export const drawOrder = (a: Box, b: Box) => depthKey(a)-depthKey(b) || (a.x*a.d+a.y*a.w)-(b.x*b.d+b.y*b.w);
