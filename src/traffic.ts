@@ -3,6 +3,7 @@ import { City, ZONE_OF, housesPeople, offersJobs, residentsOf, jobsOf, type Buil
 import { workforceShareOf } from './age';
 import { ROAD_LEVELS, roadSpec } from './roads';
 import { Seats, busFlow, type TransitPlan } from './transit';
+import type { Funding } from './funding';
 import { wealthTierOf } from './wealth';
 export const LANE_CAPACITY = ROAD_LEVELS[1].capacity; // 街道: commuters per road tile before it starts to slow down (levels: roads.ts)
 export const MINUTES_PER_TILE = .5, BASE_COMMUTE = 5, MAX_SLOWDOWN = 5;
@@ -17,7 +18,7 @@ export type Traffic = {
  employment: Employment;
  // Riders count all passengers; residentRiders and transfers describe resident commuters.
  // A transfer counts on both lines; each passenger counts once in riders.
- transit: { riders: number; residentRiders: number; transfers: number; lines: number[] };
+ transit: { riders: number; busRiders: number; residentRiders: number; transfers: number; lines: number[] };
 };
 // BPR volume-delay: free flow until near capacity, then steeply slower, capped at stop-and-go. level: the tile's road level
 // (#57) — its capacity sets where the slowdown starts, its free-flow time scales the whole curve (街道 = 1).
@@ -211,7 +212,7 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
 // comp: the road components, when the caller already has them (roadComponents). transit: planned bus lines (transit.ts).
 // base (#103 step 4): traffic already on the roads before anyone commutes, per road tile in passenger cars (the day's trucks,
 // freight.ts). Commuters route around it, and it is part of the flow and cost returned.
-export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf, comp = roadComponents(city), transit?: TransitPlan, base?: Float32Array, visitors: Trip[] = []): Traffic {
+export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf, comp = roadComponents(city), transit?: TransitPlan, base?: Float32Array, visitors: Trip[] = [], fare?: Funding['fare']): Traffic {
  const n = city.size, N = n*n, homes: Home[] = [], works: Work[] = [];
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  let supply = 0;
@@ -235,14 +236,14 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  // Method of successive averages: reassign on congested costs and blend, so traffic spreads over parallel routes.
  for (let r = 1; r <= rounds; r++) {
   const round = new Float32Array(N);
-  const seats = bus ? new Seats(bus, cost, city.roads) : null;
+  const seats = bus ? new Seats(bus, cost, city.roads, fare) : null;
   allocate(city, cost, homes, works, comp, round, FLOW_ALLOC_ROUNDS, seats);
   carryVisitors(seats, cost, round);
   if (bus) busFlow(bus, round);
   for (let i = 0; i < N; i++) { flow[i] += (round[i]-flow[i])/r; if (city.roads[i]) cost[i] = congestedCost(base?.[i] ? flow[i]+base[i] : flow[i], city.roads[i], lane[i]===1); }
  }
  if (base) for (let i = 0; i < N; i++) if (base[i]) flow[i] += base[i];
- const seats = bus ? new Seats(bus, cost, city.roads) : null, final = allocate(city, cost, homes, works, comp, null, Infinity, seats);
+ const seats = bus ? new Seats(bus, cost, city.roads, fare) : null, final = allocate(city, cost, homes, works, comp, null, Infinity, seats);
  const residentRiders = seats?.total ?? 0, residentTransfers = seats?.transfers ?? 0;
  carryVisitors(seats, cost, null);
  const commute = new Map<number, number>(), homeJobs = new Map<number, HomeJobs>();
@@ -259,5 +260,5 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  }
  const employment: Employment = { workers, jobs: supply, employed: people+internal, internal, noJob, noRoute, noRoad, homes: homeJobs, filled: final.filled };
  return { flow, cost, commute, trips: final.trips, avgCommute: people ? total/people : 0, commuters: people, stranded: noRoute+noRoad, employment,
-  transit: { riders: seats?.total ?? 0, residentRiders, transfers: residentTransfers, lines: transit ? transit.lines.map((_, k) => seats?.riders[k] ?? 0) : [] } };
+  transit: { riders: seats?.total ?? 0, busRiders: seats?.busRiders ?? 0, residentRiders, transfers: residentTransfers, lines: transit ? transit.lines.map((_, k) => seats?.riders[k] ?? 0) : [] } };
 }

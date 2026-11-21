@@ -1,8 +1,22 @@
 // Prints density scenarios (#27): `npm run balance` (add `-- --seeds 5` to average more seeds, `--months 24` for longer runs, `--service-months` for the service-limited block).
-import { densityScenario, loanScenario, runScenario, type Housing, type MonthRow, type ScenarioOpts } from '../src/balance';
+import { densityScenario, fundingScenario, loanScenario, runScenario, type Housing, type MonthRow, type ScenarioOpts } from '../src/balance';
+import { FUNDING_KEYS, fundingExpenseLabel } from '../src/funding';
 const arg = (k: string, d: number) => { const i = process.argv.indexOf(k); return i > 0 ? Number(process.argv[i+1]) || d : d; };
 const seeds = arg('--seeds', 3), months = arg('--months', 12), serviceMonths = arg('--service-months', 24);
 const f = (v: number, d = 0) => v.toFixed(d);
+function printFunding() {
+ console.log('\n### 补贴与经费：同一产业街区，默认档 vs 最高支出档（12 个月）');
+ const base = fundingScenario(false), high = fundingScenario(true);
+ console.log('| 建城月 | 默认月结余 | 最高支出档月结余 | 差额 |\n|---|---:|---:|---:|');
+ for (const [i, net] of base.net.entries()) console.log(`| ${i+1} | ${net} | ${high.net[i]} | ${high.net[i]-net} |`);
+ console.log('\n| 支出项目 | 12 个月累计 |\n|---|---:|');
+ for (const k of FUNDING_KEYS) console.log(`| ${fundingExpenseLabel(k)} | ${high.spend[k]} |`);
+ console.log('\n| 效果 | 默认 | 最高支出档 |\n|---|---:|---:|');
+ for (const [key, name] of Object.entries({ bus: '公交日客流', tourists: '日游客', happiness: '平均满意度（0–1）', attendance: '节日到访', profit: '企业日利润', income: '家庭日收入', births: '年度出生' }) as [keyof Omit<typeof base, 'net' | 'spend'>, string][]) {
+  console.log(`| ${name} | ${f(base[key], 2)} | ${f(high[key], 2)} |`);
+ }
+}
+if (process.argv.includes('--funding-only')) { printFunding(); process.exit(0); }
 const avg = (rows: MonthRow[], k: keyof MonthRow) => rows.reduce((t, r) => t+r[k], 0)/rows.length;
 const run = (h: Housing, o: ScenarioOpts, m: number) => Array.from({ length: seeds }, (_, i) => { const { city, sim } = densityScenario(h, { ...o, seed: 7+i*11 }); return runScenario(city, sim, m)[m-1]; });
 const head = '| 类型 | 人口 | 岗位 | 就业 | 待业 | 通勤(分) | 满意度 | 水电负荷 | 小学负荷 | 诊所负荷 | 资金 | 月收入 | 平均层数 | 入住率 | 废弃 | 食物满足 | 日用品满足 | 电器满足 | 进口 | 出口 | 月结余 | 游客/天 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|';
@@ -99,3 +113,5 @@ for (const p of ['imports', 'self', 'cut', 'cutNoWood'] as IndustryPlan[]) conso
  const rB = res.scenarioB;
  console.log(`| 借满额度（${rB.borrowedTiers.join('+')}） | ${rB.borrowedPrincipal} | ${rB.creditLimitAtBorrow} | ${rB.months} | ${rB.pop} | ${rB.money} | ${rB.creditLimit} | ${rB.loansLeft} | ${rB.totalInterest} | ${rB.totalPrincipalRepaid} | ${rB.austerityMonths} | ${rB.clearedWithinTerm && !rB.austerityTriggered ? '是' : '否'} |`);
 }
+
+printFunding();

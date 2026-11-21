@@ -18,6 +18,7 @@ import { isLarge, LARGE, type LargeKind } from './large';
 import { isFreight, FREIGHT_SITES, hasWater, sideTouches, type FreightKind } from './freight';
 import { isPassenger, PASSENGER_SITES, type PassengerKind } from './tourism';
 import { CLEAN, CULTURE, isClean, isCulture } from './neighborhood';
+import { FUNDING_LABELS, isFundingChoice, type Funding, type FundingKey } from './funding';
 // What the 公共 tool builds: a public service (2×2), a landmark or a large facility (#78, 3×3), or a freight depot or dock (#103
 // step 4, 3×3). Its footprint is specs[kind].
 export type Facility = PassengerKind | ServiceKind | LandmarkKind | LargeKind | FreightKind | CultureKind | CleanKind;
@@ -39,6 +40,7 @@ export type Edit =
  // Map expansion (#58): buy block k (row-major over the BLOCK grid).
  | { t: 'expand'; block: number }
  | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number; kind?: ServiceKind } | { t: 'tutorial'; step: number } | { t: 'day'; day: number }
+ | { t: 'funding'; key: FundingKey; tier: Funding[FundingKey] }
  | { t: 'rename'; name: string } | { t: 'street'; at: number; axis: 'x' | 'y'; name: string } | { t: 'event'; choice: string }
  // Test hook (like 'day'): queue a city event as if a month end had drawn it.
  | { t: 'queueEvent'; id: string }
@@ -75,9 +77,10 @@ export type UndoRecord = {
  event?: { id: string; at: number; day: number; money: number; mood: number; trace: Trace | null };
  // Loans (#112 step 2): borrowed loan record to undo before month-end settlement.
  loan?: { id: number; tier: LoanTier; principal: number; yearDay?: number };
+ funding?: { key: FundingKey; before: Funding[FundingKey]; after: Funding[FundingKey] };
 };
 // Expansion is not undoable: the purchase is final (like a milestone).
-export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'vehicles', 'lane', 'track', 'acceptWish', 'declineWish', 'event', 'borrow']);
+export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'vehicles', 'lane', 'track', 'acceptWish', 'declineWish', 'event', 'borrow', 'funding']);
 export const UNDO_DEPTH = 30;
 const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施', stop: '建公交站', line: '规划公交线', unline: '删除公交线', vehicles: '调整车辆', lane: '公交专用道', track: '铺电车轨道', acceptWish: '接下心愿', declineWish: '婉拒心愿', event: '城市小事的选择', borrow: '借入贷款' };
 function touchedCells(city: City, e: Edit): number[] {
@@ -107,13 +110,14 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
   const s = city.savingsOf(b.id);
   if (s > 0) savings.push([b.id, s]);
  }
- return { label: e.t==='tree' && e.decor !== undefined ? '摆装饰' : e.t==='service' && isLandmark(e.kind) ? '建地标' : e.t==='stop' && e.mode==='tram' ? '建电车站' : UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
+ return { label: e.t==='tree' && e.decor !== undefined ? '摆装饰' : e.t==='service' && isLandmark(e.kind) ? '建地标' : e.t==='stop' && e.mode==='tram' ? '建电车站' : e.t==='funding' ? `调整${FUNDING_LABELS[e.key]}` : UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
   buildings, savings,
   lines: e.t==='line' || e.t==='unline' || e.t==='vehicles' ? { before: copyLines(sim.lines), next: sim.nextLine } : undefined,
   lanes: [...sim.lanes], tracks: [...sim.tracks],
   wish: wishBefore(sim, e),
   event: e.t==='event' && sim.pendingEvent ? { id: sim.pendingEvent, at: sim.eventAt, day: sim.eventDay, mood: sim.moodBoost, last: sim.traces[sim.traces.length-1] as Trace | undefined } : undefined,
-  loanIdsBefore: e.t === 'borrow' ? sim.loans.map(l => l.id) : undefined };
+  loanIdsBefore: e.t === 'borrow' ? sim.loans.map(l => l.id) : undefined,
+  funding: e.t === 'funding' ? { key: e.key, before: sim.funding[e.key], after: e.tier } : undefined };
 }
 // Undo an event choice only while nothing came after it: no new event pending or answered, and its trace still on the map.
 function undoEvent(sim: SimState, u: UndoRecord, r: NonNullable<UndoRecord['event']>): EditResult {
@@ -161,6 +165,7 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
   lanes: sameList(pre.lanes, sim.lanes) ? undefined : { before: pre.lanes, after: [...sim.lanes] },
   tracks: sameList(pre.tracks, sim.tracks) ? undefined : { before: pre.tracks, after: [...sim.tracks] },
   wish: pre.wish,
+  funding: pre.funding,
   event: pre.event ? { id: pre.event.id, at: pre.event.at, day: pre.event.day, money: sim.money-pre.money, mood: sim.moodBoost-pre.event.mood, trace: newTrace(sim, pre.event.last) } : undefined,
   loan: pre.loanIdsBefore !== undefined
    ? (() => {
@@ -173,6 +178,12 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
 // The trace a choice left: resolveSoftEvent appends a fresh object, so a last trace that is not the one from before is new.
 const newTrace = (sim: SimState, before: Trace | undefined) => { const t = sim.traces[sim.traces.length-1]; return t && t !== before ? { ...t } : null; };
 function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
+ if (u.funding) {
+  const { key, before, after } = u.funding;
+  if (sim.funding[key] !== after) return fail(`无法撤销${u.label}：档位之后又改过了。`);
+  const result = setFunding(sim, key, before);
+  return result.ok ? { ok: true, sound: 'demolish', msg: `已撤销${u.label}。` } : result;
+ }
  if (u.loan) {
   const check = canUndoBorrow(sim, u.loan);
   if (!check.ok) return fail(check.reason);
@@ -281,6 +292,14 @@ export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
  if (r.ok && sim.tracks.some(i => !isTrackRoad(city.roads[i]))) sim.tracks = sim.tracks.filter(i => isTrackRoad(city.roads[i]));
  return r;
 }
+function setFunding(sim: SimState, key: FundingKey, tier: Funding[FundingKey]): EditResult {
+ if (!isFundingChoice(key, tier)) return fail('没有这个档位。');
+ if (sim.austerity.active) return fail('财政紧缩期间，票价回到原价，暂停补贴与经费。');
+ if (sim.funding[key] === tier) return { ok: false };
+ sim.funding = { ...sim.funding, [key]: tier };
+ return { ok: true };
+}
+
 function edit(city: City, sim: SimState, e: Edit): EditResult {
  const n = city.size;
  if (isConstructionEdit(e.t)) {
@@ -435,6 +454,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
   }
   case 'undo': return applyUndo(city, sim, e.rec);
   case 'taxes': sim.taxes = { ...e.taxes }; return { ok: true };
+  case 'funding': return setFunding(sim, e.key, e.tier);
   case 'budget':
    if (!sim.free && sim.austerity.active && e.budget > 1) return fail('紧缩状态下，公共服务预算上限为 100%。');
    if (e.kind) sim.budgets = { ...sim.budgets, [e.kind]: e.budget };

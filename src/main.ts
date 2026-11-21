@@ -18,6 +18,7 @@ import { wirePeople, openPeople, paintPeople, peopleDialog } from './peopleui';
 import { cashForecast } from './ledger';
 import { wireLedger, openLedger, paintLedger, ledgerDialog, focusTreasury } from './ledgerui';
 import { creditLimit, LOAN_TIERS } from './loans';
+import { FESTIVAL_FUND, FUNDING_KEYS, fundingExpenseLabel, fundingOf, type Funding, type FundingKey } from './funding';
 import { industryRows, tradeByChain } from './industry';
 import { wireWishes, paintWishes, closeWishes } from './wishui';
 import { wirePhoto, enterPhoto, photoOn, photoState } from './photoui';
@@ -196,9 +197,13 @@ function updateHud(){
  const maxBudgetPct=!sim.free&&sim.austerity.active?100:150;
  for(const k of SERVICE_KINDS){const v=Math.min(Math.round(serviceBudget(sim,k)*100),maxBudgetPct);const inp=$<HTMLInputElement>(`[data-budget="${k}"]`);inp.max=String(maxBudgetPct);inp.value=String(v);$(`#budget-${k}`).textContent=`${v}%`;}
  $('#tourists').textContent=`游客 ${sim.tourists ?? 0}/天`;
+ const funding=fundingOf(sim);
+ for(const k of FUNDING_KEYS){const sel=$<HTMLSelectElement>(`[data-funding="${k}"]`);sel.value=funding[k];sel.disabled=sim.austerity.active;}
+ $('#funding-status').hidden=!sim.austerity.active;
  const touristIncome=sim.day>=30?(sim.history.at(-1)?.detail?.touristTax??0):(sim.touristTax??0);
  const L=sim.ledger;$('#ledger').innerHTML=(sim.day<30?'<em class="ledger-h">第一个月结束后显示账目</em>':`${L.wages?`<span>住宅税（按收入）</span><b>+${yuan(L.taxR)}</b><span>商业和工业税</span><b>+${yuan(L.tax-L.taxR-touristIncome)}</b>`:`<span>税收</span><b>+${yuan(L.tax-touristIncome)}</b>`}<span>道路维护</span><b>−${yuan(L.roads)}</b><span>公共设施</span><b>−${yuan(L.services)}</b><span>绿化养护</span><b>−${yuan(L.trees)}</b>${!L.wages&&L.exports?`<span>食品出口</span><b>+${yuan(L.exports)}</b>`:''}${!L.wages&&L.imports?`<span>食品进口</span><b>−${yuan(L.imports)}</b>`:''}${L.fares?`<span>公交车费</span><b>+${yuan(L.fares)}</b>`:''}${L.transit?`<span>公交运营</span><b>−${yuan(L.transit)}</b>`:''}${L.loanInterest?`<span>贷款利息</span><b>−${yuan(L.loanInterest)}</b>`:''}${L.loanRepay?`<span>贷款本金</span><b>−${yuan(L.loanRepay)}</b>`:''}`)+`<span>游客消费</span><b>+${yuan(touristIncome)}</b>`+ledgerMore();
  const tBox=$('#treasury-box');tBox.hidden=Boolean(sim.free);
+ if (sim.day>=30 && L.funding) $('#ledger').insertAdjacentHTML('beforeend', FUNDING_KEYS.filter(k=>L.funding![k]>0).map(k=>`<span>${fundingExpenseLabel(k)}</span><b>−${yuan(L.funding![k])}</b>`).join(''));
  if(!sim.free)$('#treasury-sum').textContent=`授信 ${yuan(creditLimit(sim))} · 在贷 ${sim.loans.length} 笔${sim.austerity.active?' · 紧缩中':''}`;
  hudFrame();
  {const on=sim.lines.length>0,all=analysis?.traffic.commuters??0,riders=analysis?.traffic.transit.residentRiders??0,pct=all?Math.round(100*riders/all):0,xf=analysis?.traffic.transit.transfers??0,trams=sim.lines.filter(l=>l.mode==='tram').length,t=on?`公共交通 · 今日 ${riders} 人乘公共交通上班，占通勤 ${pct}%${xf?`，其中 ${xf} 人换乘一次`:''}，${sim.lines.length} 条线路${trams?`（电车 ${trams} 条）`:''}。点击看公共交通`:'公共交通 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公共交通';$('#bus').textContent=on?`${pct}%`:'—';$('#rail-bus .info-tip').textContent=t;$('#rail-bus').setAttribute('aria-label',t);}
@@ -244,9 +249,10 @@ function problemSpot(p:Problem):Spot{return {x:p.x,y:p.y,w:p.w,d:p.d,tx:p.x,ty:p
 // The next festival beside the date (#82): its countdown, a notice when it is a week away, and what makes it lively.
 let festChipKey='';
 function paintFestChip(){
- const key=`${sim.day}|${cityVersion}|${sim.festLast.join(',')}`;if(key===festChipKey)return;festChipKey=key;
+ const tier=fundingOf(sim).festival;
+ const key=`${sim.day}|${cityVersion}|${sim.festLast.join(',')}|${tier}`;if(key===festChipKey)return;festChipKey=key;
  const c=festivalChip(sim.day),on=festivalOn(sim.day),f=on?.fest??nextFestival(sim.day).fest,i=FESTIVALS.indexOf(f),L=liveliness(city,sim,f.id);
- const last=sim.festLast[i],tip=`${f.name}（${f.month} 月 ${f.date} 日起，${FESTIVAL_DAYS} 天）看${f.looks}：${L.parts.map(p=>`${p.label} ${p.have} / ${p.full}`).join('，')}。${last?`上一次来了 ${last.toLocaleString('zh-CN')} 人。`:'还没有办过。'}`;
+ const last=sim.festLast[i],tip=`${f.name}（${f.month} 月 ${f.date} 日起，${FESTIVAL_DAYS} 天）看${f.looks}：${L.parts.map(p=>`${p.label} ${p.have} / ${p.full}`).join('，')}。${tier==='none'?'':`节日经费：${FESTIVAL_FUND[tier].label}。`}${last?`上一次来了 ${last.toLocaleString('zh-CN')} 人。`:'还没有办过。'}`;
  const e=$('#fest');e.textContent=c.text;e.classList.toggle('soon',c.soon);e.classList.toggle('on',c.on);e.title=tip;e.setAttribute('aria-label',`${c.text}。${tip}`);
 }
 let festSaid='';
@@ -772,7 +778,7 @@ function paintStreetNames(force=false){
 function render(){paintSky();infoLayer.alpha=1;objects.alpha=layer==='none'?1:layer==='traffic'?.6:.35;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);paintGround();paintStreetNames();updateObjects();paintFestive();paintHover();updateHud();}
 // How lively today's festival is (#82), recomputed once per festival day and city change.
 let liveKey='',liveNow=0;
-function festLive(){const on=festivalOn(sim.day);if(!on)return 0;const k=`${sim.day}|${cityVersion}`;if(k!==liveKey){liveKey=k;liveNow=liveliness(city,sim,on.fest.id).live;}return liveNow;}
+function festLive(){const on=festivalOn(sim.day);if(!on)return 0;const k=`${sim.day}|${cityVersion}|${fundingOf(sim).festival}`;if(k!==liveKey){liveKey=k;liveNow=liveliness(city,sim,on.fest.id).live;}return liveNow;}
 function paintFestive(){festive.update({city,day:sim.day,traces:sim.traces,bounds:visibleBounds(),version:cityVersion,live:festLive(),zoom:camera.zoom});festive.ground.alpha=festive.air.alpha=objects.alpha;}
 function screenWorld(x:number,y:number){return {x:(x-camera.x)/camera.zoom,y:(y-camera.y)/camera.zoom};}
 function cell(x:number,y:number){const p=screenWorld(x,y),q=uniso(p.x,p.y);return {x:Math.floor(q.x),y:Math.floor(q.y)};}
@@ -928,6 +934,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-facility-group]').forEach(b=
 document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>b.onclick=()=>{sound.click();selectService(b.dataset.service as Facility);if(tool!=='service')selectTool('service');});
 document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=()=>{edit({t:'taxes',taxes:{...sim.taxes,[i.dataset.tax as 'r'|'c'|'i']:Number(i.value)}});updateHud();});
 document.querySelectorAll<HTMLInputElement>('[data-budget]').forEach(i=>i.oninput=()=>{edit({t:'budget',kind:i.dataset.budget as ServiceKind,budget:Number(i.value)/100});updateHud();});
+document.querySelectorAll<HTMLSelectElement>('[data-funding]').forEach(i=>i.onchange=()=>{sound.click();act({t:'funding',key:i.dataset.funding as FundingKey,tier:i.value as Funding[FundingKey]});updateHud();});
 $('#open-services').onclick=()=>{sound.click();closeDrawers();openServices(city,sim,analysis);};
 $('#open-ledger').onclick=()=>{sound.click();closeDrawers();openLedger(city,sim,analysis);};
 $('#open-treasury').onclick=()=>{sound.click();closeDrawers();openLedger(city,sim,analysis);focusTreasury();};

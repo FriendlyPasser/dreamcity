@@ -68,6 +68,7 @@
 // 33  Passenger sites and tourists (#108 step 4).
 // 34  Settlement-year reports (#111 step 5): observation counters, current/previous reports and dismissed notice day.
 // 35  Culture and clean energy (#109 step 5): five building kinds and the shrine wish; older cities need no new fields.
+// 36  Finance policies (#112 step 4): neutral tiers, no accrued policy expenses, and no separately counted bus riders on old saves.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
@@ -77,6 +78,7 @@ import { upgradeState, newBudgets, HISTORY_MONTHS, WISH_SALT, EVENT_SALT, type S
 import { NEED_KINDS, noPopFlow } from './people';
 import { MAX_TRACES, TRACE_KINDS, SOFT_EVENTS } from './events';
 import { FESTIVALS } from './festivals';
+import { FUNDING_KEYS, isFundingChoice, newFunding, noFundingSpend, type FundingSpend } from './funding';
 import { DECORS } from './decor';
 import { isChallengeId } from './challenges';
 import { isLandmark } from './landmarks';
@@ -92,7 +94,7 @@ import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
 
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 35;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 36;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -240,6 +242,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  32: raw => ({ ...raw, version: 33, sim: isObj(raw.sim) ? { ...raw.sim, tourists: 0, touristTax: 0, festTourists: 0 } : raw.sim }),
  33: raw => ({ ...raw, version: 34, sim: isObj(raw.sim) ? { ...raw.sim, yearFlow: noYearFlow(), yearReport: null, yearPrev: null, yearSeen: -1 } : raw.sim }),
  34: raw => ({ ...raw, version: 35 }),
+ 35: raw => ({ ...raw, version: 36, sim: isObj(raw.sim) ? { ...raw.sim, funding: newFunding(), fundingBook: noFundingSpend(), busRiders: 0 } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -362,6 +365,11 @@ function checkCity(raw: unknown): CityData {
 }
 const MONTH_KEYS: (keyof MonthPoint)[] = ['day', 'pop', 'jobs', 'employed', 'jobless', 'stranded', 'income', 'upkeep', 'money', 'happiness', 'commute', 'food', 'fed', 'imports', 'exports'];
 const DETAIL_NUMS = ['taxR', 'taxC', 'taxI', 'fares', 'rewards', 'roads', 'freight', 'trees', 'transit', 'loanInterest', 'loanRepay'] as const;
+function checkFundingSpend(raw: unknown, field: string): FundingSpend {
+ if (!isObj(raw)) return corrupt(`模拟状态 ${field} 无效`);
+ for (const k of FUNDING_KEYS) if (!fin(raw[k]) || (raw[k] as number) < 0) corrupt(`模拟状态 ${field}.${k} 无效`);
+ return Object.fromEntries(FUNDING_KEYS.map(k => [k, raw[k]])) as FundingSpend;
+}
 function checkMonthDetail(raw: unknown): MonthBreakdown {
  if (!isObj(raw)) return corrupt('模拟状态 history.detail 无效');
  for (const k of DETAIL_NUMS) if (!fin(raw[k]) || (raw[k] as number) < 0) corrupt(`模拟状态 history.detail.${k} 无效`);
@@ -377,13 +385,19 @@ function checkMonthDetail(raw: unknown): MonthBreakdown {
   svc: Object.fromEntries(SERVICE_KINDS.map(k => [k, (raw.svc as Raw)[k] as number])) as Record<ServiceKind, number>,
   freight: raw.freight as number, trees: raw.trees as number, transit: raw.transit as number,
   loanInterest: raw.loanInterest as number, loanRepay: raw.loanRepay as number,
+  ...(raw.funding === undefined ? {} : { funding: checkFundingSpend(raw.funding, 'history.detail.funding') }),
  };
 }
 function checkSim(raw: unknown): SimState {
  if (!isObj(raw)) return corrupt('模拟状态缺失');
+ if (!isObj(raw.funding) || !FUNDING_KEYS.every(k => isFundingChoice(k, (raw.funding as Raw)[k]))) corrupt('模拟状态 funding 无效');
+ const fundingBook = checkFundingSpend(raw.fundingBook, 'fundingBook');
  for (const k of ['taxes', 'ledger', 'demand', 'food', 'daily', 'appl', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
  if (raw.lines !== undefined && (!Array.isArray(raw.lines) || !raw.lines.every(isObj) || raw.lines.length > MAX_LINES)) corrupt('模拟状态 lines 无效');
  const s = upgradeState(structuredClone(raw) as Partial<SimState>), bad = (what: string) => corrupt(`模拟状态 ${what} 无效`);
+ s.fundingBook = fundingBook;
+ if (!int(s.busRiders, 0, s.riders)) bad('busRiders');
+ if (s.ledger.funding !== undefined) s.ledger.funding = checkFundingSpend(s.ledger.funding, 'ledger.funding');
  delete (s as Raw).needsFrom;
  if (!int(s.day, 0, 1e9)) bad('day');
  if (!isObj(s.yearFlow)) bad('yearFlow');

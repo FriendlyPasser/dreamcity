@@ -7,7 +7,7 @@ import { ECON, WAGE, type Economy } from './wages';
 import { noChain } from './goods';
 import { cultureOpen, SHRINE_ATTRACTION } from './neighborhood';
 
-type TouristMood = Partial<Pick<SimState, 'day' | 'pop' | 'happiness' | 'food'>>;
+type TouristMood = Partial<Pick<SimState, 'day' | 'pop' | 'happiness' | 'food' | 'funding' | 'austerity'>>;
 
 export type PassengerKind = 'station' | 'pier';
 export const isPassenger = (k: Kind): k is PassengerKind => k === 'station' || k === 'pier';
@@ -26,7 +26,7 @@ export function touristWant(city: City, s: TouristMood) {
   if (b.kind === 'shrine' && cultureOpen(city, b)) shrines += SHRINE_ATTRACTION;
  }
  const parts = { landmarks, parks, shrines, waterside: watersideHomes(city)*8, happiness: Math.max(0, s.happiness ?? .5)*40 };
- const on = festivalOn(s.day ?? 0), factor = on ? 1.5+liveliness(city, { pop: s.pop ?? 0, happiness: s.happiness ?? .5, food: s.food ?? noChain() }, on.fest.id).live : 1;
+ const on = festivalOn(s.day ?? 0), factor = on ? 1.5+liveliness(city, { ...s, pop: s.pop ?? 0, happiness: s.happiness ?? .5, food: s.food ?? noChain() }, on.fest.id).live : 1;
  return { want: Math.round(Object.values(parts).reduce((a, b) => a+b, 0)*factor), parts };
 }
 export function arrivalSites(city: City, access?: Int32Array) {
@@ -79,7 +79,7 @@ export function touristSpending(city: City, econ: Economy, tourists: number, tax
    const f = econ.firms.get(b.id)!, t = spend*ECON.bizTax*taxes;
    f.turnover += spend; f.tax += t; f.profit += spend-t;
    const u = uses(b), bill = (u.c*WAGE[2]+u.i*(WAGE[ZONE_OF[b.kind]] ?? 0))*(b.occ ?? 1);
-   f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill)) : 0;
+   f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill-(f.grantMargin ?? 0))) : 0;
    econ.stats.turnover += spend; econ.stats.profit += spend-t; econ.stats.taxB += t; econ.stats.taxC = (econ.stats.taxC ?? 0)+t; tax += t;
   }
  }

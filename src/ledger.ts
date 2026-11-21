@@ -19,6 +19,7 @@ import {
 } from './sim';
 import { MODES, planTransit, TRACK, TRANSIT } from './transit';
 import { LOAN_TIERS, installmentFor, settleLoansMonthEnd } from './loans';
+import { busFares, FESTIVAL_FUND, FUNDING_KEYS, fundingExpenseLabel, fundingOf, monthFunding, totalFunding, type FundingSpend } from './funding';
 
 export type LedgerItem = { label: string; meta: string; amount: number };
 export type LedgerRow = {
@@ -125,6 +126,7 @@ function fallbackBreakdown(s: SimState, analysis: Analysis | null | undefined, c
   roads: L.roads, roadByLevel, svc, freight: svcAlloc[SERVICE_KINDS.length],
   trees: L.trees, transit: L.transit,
   loanInterest: L.loanInterest ?? 0, loanRepay: L.loanRepay ?? 0,
+  funding: L.funding,
  };
 }
 
@@ -155,7 +157,7 @@ export function cashForecast(s: Pick<SimState, 'history' | 'money' | 'day' | 'fr
 
 const fmt = (v: number) => Math.round(v).toLocaleString('zh-CN');
 
-function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: number; c: number; i: number; fares: number; roads: number; svc: Record<ServiceKind, number>; freight: number; transit: number; trees: number; loanInterest: number; loanRepay: number }, projRewards: number): string {
+function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: number; c: number; i: number; fares: number; roads: number; svc: Record<ServiceKind, number>; freight: number; transit: number; trees: number; loanInterest: number; loanRepay: number; funding: FundingSpend }, projRewards: number): string {
  const h = s.history;
  const compare = (labelPrev: string, labelCur: string, a: MonthBreakdown, b: MonthBreakdown): string => {
   const pairs: { name: string; prev: number; cur: number }[] = [
@@ -171,6 +173,7 @@ function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: n
    { name: '绿化养护', prev: a.trees, cur: b.trees },
    { name: '贷款利息', prev: a.loanInterest, cur: b.loanInterest },
    { name: '贷款本金', prev: a.loanRepay, cur: b.loanRepay },
+   ...FUNDING_KEYS.map(k => ({ name: fundingExpenseLabel(k), prev: a.funding?.[k] ?? 0, cur: b.funding?.[k] ?? 0 })),
   ];
   let best: { name: string; prev: number; cur: number; abs: number; diff: number } | null = null;
   for (const p of pairs) {
@@ -197,6 +200,7 @@ function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: n
    roads: projTax.roads, roadByLevel: [0, 0, 0], svc: projTax.svc, freight: projTax.freight,
    trees: projTax.trees, transit: projTax.transit,
    loanInterest: projTax.loanInterest, loanRepay: projTax.loanRepay,
+   funding: projTax.funding,
   };
   return compare(`${monthOf(h[0].day - 1) + 1} 月`, '本月预计', h[0].detail, projectedDetail);
  }
@@ -243,7 +247,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   },
   {
    id: 'fares', kind: 'income', label: '公交车费', amount: detail.fares, spark: spark(d => d.fares),
-   items: [{ label: '乘客车票收入', meta: `单次 ¥${TRANSIT.fare} · 共 ${fmt(s.riders)} 客流`, amount: detail.fares }],
+   items: [{ label: '乘客车票收入', meta: '按结算时的客流和票价计入', amount: detail.fares }],
   },
   {
    id: 'rewards', kind: 'income', label: '奖励', amount: detail.rewards, spark: spark(d => d.rewards),
@@ -354,6 +358,14 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   });
  }
 
+ for (const key of FUNDING_KEYS) {
+  const label = fundingExpenseLabel(key), amount = detail.funding?.[key] ?? 0, history = spark(d => d.funding?.[key] ?? 0);
+  if (amount > 0 || history.some(v => v > 0)) expenseRows.push({
+   id: `funding-${key}`, kind: 'expense', label, amount, spark: history,
+   items: [{ label, meta: '按实际补贴或拨款结算', amount }],
+  });
+ }
+
  const totalIncome = incomeRows.reduce((a, r) => a + r.amount, 0);
  const recurringIncome = totalIncome - detail.rewards;
  const totalExpense = expenseRows.reduce((a, r) => a + r.amount, 0);
@@ -366,7 +378,16 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  const projTaxR = s.book.days ? Math.round(s.book.r * scale) : Math.round((analysis?.econ?.stats?.taxR ?? 0) * 30);
  const projTaxTotal = s.book.days ? Math.round((s.book.r + s.book.b) * scale) : Math.round(((analysis?.econ?.stats?.taxR ?? 0) + (analysis?.econ?.stats?.taxB ?? 0)) * 30);
  const [projTaxC, projTaxI] = apportion(Math.max(0, projTaxTotal - projTaxR), [bm.c || (analysis?.econ?.stats?.taxC ?? 0), bm.i || (analysis?.econ?.stats?.taxI ?? 0)]);
- const projFares = Math.round((analysis?.traffic.transit.riders ?? s.riders) * TRANSIT.fare);
+ const policy = fundingOf(s);
+ const projectedFare = busFares(analysis?.traffic.transit.riders ?? s.riders, analysis?.traffic.transit.busRiders ?? s.busRiders, policy.fare, TRANSIT.fare);
+ const projFares = projectedFare.income, remainingDays = 30 - elapsedDays;
+ const projectedFundingBook = { ...s.fundingBook };
+ for (const key of FUNDING_KEYS) {
+  const daily = analysis?.econ.grants?.[key] ?? (elapsedDays > 0 ? s.fundingBook[key]/elapsedDays : 0);
+  projectedFundingBook[key] += daily*remainingDays;
+ }
+ projectedFundingBook.festival = s.fundingBook.festival + FESTIVAL_FUND[policy.festival].daily*remainingDays;
+ const projFunding = monthFunding(projectedFundingBook, projectedFare.subsidy);
  const rewardsSoFar = Math.round(bm.rewards);
  const curServices = sameBudget ? c.serviceUpkeep * s.budget : c.freightUpkeep * s.budget + SERVICE_KINDS.reduce((sum, k) => sum + c.upkeepByService[k] * serviceBudget(s, k), 0);
  const curTransit = transitUpkeep(c.stops, plan, c.tramStops);
@@ -381,11 +402,11 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  const projLoanRepay = pendingLoans.principalPaid;
 
  const projectedIncome = projTaxTotal + projFares;
- const projectedUpkeep = projRoads + projSvcTotal + projTrees + projTransit + projLoanInterest + projLoanRepay;
+ const projectedUpkeep = projRoads + projSvcTotal + projTrees + projTransit + projLoanInterest + projLoanRepay + totalFunding(projFunding);
  const projectedNet = projectedIncome - projectedUpkeep;
  const taxSoFar = Math.round(s.book.r + s.book.b);
  const incomeSoFar = Math.round(taxSoFar + projFares * rate + rewardsSoFar);
- const upkeepSoFar = Math.round((projRoads + projSvcTotal + projTrees + projTransit) * rate);
+ const upkeepSoFar = Math.round((projRoads + projSvcTotal + projTrees + projTransit + projectedFare.subsidy) * rate + totalFunding(s.fundingBook));
 
  const mtd: MonthToDate = {
   elapsedDays,
@@ -403,7 +424,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  const changeNote = buildChangeNote(
   s,
   detail,
-  { r: projTaxR, c: projTaxC, i: projTaxI, fares: projFares, roads: projRoads, svc: projSvcMap, freight: projSvcAlloc[SERVICE_KINDS.length], transit: projTransit, trees: projTrees, loanInterest: projLoanInterest, loanRepay: projLoanRepay },
+  { r: projTaxR, c: projTaxC, i: projTaxI, fares: projFares, roads: projRoads, svc: projSvcMap, freight: projSvcAlloc[SERVICE_KINDS.length], transit: projTransit, trees: projTrees, loanInterest: projLoanInterest, loanRepay: projLoanRepay, funding: projFunding },
   rewardsSoFar,
  );
 

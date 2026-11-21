@@ -6,6 +6,7 @@ import { LARGE, isLarge, largeOf, serviceOf } from './large';
 import { ageSummary, defaultAgeOf } from './age';
 import { creditLimit, borrowCheck, LOAN_TIERS, type LoanTier } from './loans';
 import { applyEdit } from './edits';
+import { FUNDING_KEYS, noFundingSpend } from './funding';
 export type Housing = 'low' | 'medium' | 'high' | 'mixed';
 export const HOUSING_ZONE: Record<Housing, Zone> = { low: 4, medium: 1, high: 5, mixed: 6 };
 // twoSided: housing on both sides of the avenue (twice the homes for the same services); shops and industry move behind it.
@@ -219,6 +220,29 @@ export function industryDistrict(plan: IndustryPlan) {
 export function industryScenario(plan: IndustryPlan, months = 6, seed = 7) {
  const { city, sim } = industryDistrict(plan); sim.rng = seed|0;
  return { rows: runScenario(city, sim, months), sim };
+}
+
+export function fundingScenario(maximum: boolean) {
+ const { city, sim } = industryDistrict('self');
+ const a = city.place('stop', 37, 33)!, b = city.place('stop', 55, 6)!;
+ city.place('station', 125, 19);
+ city.place('gallery', 44, 18);
+ sim.lines = [{ id: 1, name: '环城路', color: 0, stops: [a.id, b.id], vehicles: 8 }];
+ if (maximum) sim.funding = { fare: 'free', festival: 'high', childcare: 'high', shops: 'high', works: 'high', tech: 'high', farm: 'high', forest: 'high' };
+ let bus = 0, tourists = 0, happiness = 0, profit = 0, income = 0;
+ const spend = noFundingSpend();
+ for (let i = 0; i < 360; i++) {
+  if (step(city, sim).monthEnd) {
+   for (const key of FUNDING_KEYS) spend[key] += sim.ledger.funding?.[key] ?? 0;
+  }
+  bus += sim.busRiders; tourists += sim.tourists; happiness += sim.happiness;
+  profit += sim.econ.profit; income += sim.econ.income;
+ }
+ return {
+  net: sim.history.map(p => p.income-p.upkeep), spend, bus: bus/360, tourists: tourists/360,
+  happiness: happiness/360, profit: profit/360, income: income/360, births: sim.popYear.births,
+  attendance: sim.festLast.reduce((sum, n) => sum+n, 0),
+ };
 }
 // Old saves and tax (#103 step 3): a city on the rules before step 3 is loaded on day `at` (mid-month), the way a version-18
 // save loads: an empty month book. Its first month's tax against what the old rule charges the same city on the load day
