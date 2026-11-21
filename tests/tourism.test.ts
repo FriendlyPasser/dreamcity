@@ -192,7 +192,7 @@ test('tourism is deterministic and survives v32 migration, import/export and und
  for (let i = 0; i < 4; i++) { step(a.c, a.s); step(b.c, b.s); }
  assert.deepEqual(a.s, b.s); assert.deepEqual(a.c.serialize(), b.c.serialize());
  const g = { city: a.c.serialize(), sim: a.s, savedAt: 1 };
- assert.equal(SAVE_VERSION, 33); assert.deepEqual(decodeSaveFile(encodeSaveFile(g)).sim, a.s);
+ assert.equal(SAVE_VERSION, 34); assert.deepEqual(decodeSaveFile(encodeSaveFile(g)).sim, a.s);
  const raw = toStored(g); raw.version = 32;
  const old = readSave(raw); assert.equal(old.sim.tourists, 0); assert.equal(old.sim.touristTax, 0); assert.equal(old.sim.festTourists, 0);
  const { c, s } = town(), edit = { t: 'service', kind: 'station', p: { x: 0, y: 17 } } as const;

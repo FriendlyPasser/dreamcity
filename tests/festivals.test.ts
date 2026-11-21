@@ -6,7 +6,7 @@ import { seasonOf } from '../src/seasons';
 import { applyEdit, beginUndo, finishUndo } from '../src/edits';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { FESTIVALS, FESTIVAL, FESTIVAL_DAYS, FEST_BOOST, FULL, festivalOn, nextFestival, festivalChip, liveliness, stepFestival, festivalSummary, attendance, yearDay, type FestivalId } from '../src/festivals';
-import { SOFT_EVENTS, TRACE_KINDS, TRACE_DAYS, EVENT_COOLDOWN, eventCandidates, maybeQueueSoftEvent, resolveSoftEvent, forceEvent, type SoftEventId } from '../src/events';
+import { SOFT_EVENTS, TRACE_KINDS, TRACE_DAYS, EVENT_COOLDOWN, AGE_EVENT, eventCandidates, maybeQueueSoftEvent, resolveSoftEvent, forceEvent, type SoftEventId } from '../src/events';
 import { WISH } from '../src/wishes';
 
 // Sim day of a festival's first day in the first year (day 0 is 1 September).
@@ -153,6 +153,8 @@ test('more than ten events, each picked by season and city state; every choice l
  }
  // A town with everything: homes, shops, cherry and ginkgo trees, a farm, a bridge and a bus line.
  const c = createDemo(), n = c.size, s = newState(3);
+ for (const b of c.buildings.values()) if (b.kind === 'home') b.age = b.x < 128 ? [.2, .8, 0] : [.1, .2, .7];
+ s.popYear.grewUp = AGE_EVENT.grewUp;
  const road = c.roads.findIndex(v => v > 0); c.terrain[road] = WATER;
  const farm = c.place('farm', 2, 2)!; c.roads[2*n+4] = 1;
  const ids = [...c.buildings.values()].filter(b => b.kind === 'home').slice(0, 2).map(b => b.id);

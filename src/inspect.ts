@@ -1,6 +1,6 @@
 // Pure helpers for M6 batch-2 UI: cost tags, building cards, erase/zone plans. No DOM.
 import { DECORS, decorOf } from './decor';
-import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
+import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, yuan, type AgeShare, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, demandWorkers, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type DemandCensus, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
@@ -199,6 +199,7 @@ export type BuildingReport = {
  tourists?: number;
  needs?: Record<NeedKind, number>; worstNeed?: NeedKind;
  wealth?: WealthCardInfo;
+ age?: Readonly<AgeShare>; recentMoveIn?: boolean;
 };
 
 export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | null, b: Building, names?: CityNames): BuildingReport {
@@ -286,7 +287,11 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  return {
   id: b.id, label: decorOf(b)?.label ?? specs[b.kind].label, decor: decorOf(b)?.line ?? (isLandmark(b.kind) ? LANDMARKS[b.kind].line : isLarge(b.kind) ? LARGE[b.kind].line : isFreight(b.kind) ? FREIGHT_SITES[b.kind].line : isPassenger(b.kind) ? touristVoice(analysis?.tourists ?? sim.tourists) : null), shop: shopOf(b)?.name ?? null, shopName: named.shops.get(b.id) ?? null,
   address: named.addr.get(b.id) ?? null, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs: Math.round((u.c+u.i)*occ),
-  coverage, landValue, pollution, noise, happiness,
+  coverage, landValue, pollution, noise, happiness, age,
+  recentMoveIn: !!(age && age[1] >= .7 && analysis?.moves.length && (() => {
+   const access = buildingAccess(city, b, roadAccess(city, 3));
+   return analysis.moves.some(t => t.n > 0 && t.to === access);
+  })()),
   tax: z===2 || z===6 ? { label: '商业税', rate: sim.taxes.c } : isIndustry(z) ? { label: '工业税', rate: sim.taxes.i } : null,
   commute: commute !== null && isFinite(commute) ? commute : (commute === null ? null : Infinity),
   reasons, why, tourists: analysis?.tourists ?? sim.tourists,

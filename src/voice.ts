@@ -314,9 +314,17 @@ export function voiceOf(zone: number, why?: Why): Voice | null {
 export const TOURIST_VOICE_THRESHOLD = 50;
 export const touristVoice = (tourists: number) => tourists > TOURIST_VOICE_THRESHOLD ? '车窗外的河面闪着光。下次，也想在这里多住一晚。' : null;
 export const touristShopVoice = (tourists: number) => tourists > TOURIST_VOICE_THRESHOLD ? '今天多了些拿着车票的客人。多烤的一盘面包，午后也卖完了。' : null;
-export function voiceLine(r: Pick<BuildingReport, 'id' | 'zone' | 'why'> & Partial<Pick<BuildingReport, 'shop' | 'shopName' | 'tourists'>>): string | null {
+export function voiceLine(r: Pick<BuildingReport, 'id' | 'zone' | 'why'> & Partial<Pick<BuildingReport, 'shop' | 'shopName' | 'tourists' | 'age' | 'recentMoveIn'>>): string | null {
  const why = r.why[0] as Why | undefined, v = voiceOf(r.zone, why);
  if (!v) return null;
+ const age = r.age, resident = v === 'home' || v === 'mixed';
+ const speaker = resident && age ? age[0] >= .3 ? 'child' : age[2] >= .4 ? 'elder' : age[1] >= .7 && r.recentMoveIn ? 'couple' : null : null;
+ if (speaker) {
+  const voices = AGE_VOICES[speaker], said = why ? SAYS[why] : null;
+  const reason = said ? Array.isArray(said) ? said : said.home : null;
+  const line = reason?.length ? reason[r.id%reason.length] : voices.lines[r.id%voices.lines.length];
+  return `${line} ——${voices.signature}`;
+ }
  if (!why && (v === 'shop' || v === 'mixed') && touristShopVoice(r.tourists ?? 0)) return touristShopVoice(r.tourists ?? 0);
  if (v === 'mixed' && r.shop && DOWNSTAIRS[r.shop]) {
   const line = DOWNSTAIRS[r.shop];
@@ -325,3 +333,8 @@ export function voiceLine(r: Pick<BuildingReport, 'id' | 'zone' | 'why'> & Parti
  const said = why ? SAYS[why] : GOOD[v], lines = Array.isArray(said) ? said : said[v] ?? [];
  return lines.length ? lines[r.id % lines.length] : null;
 }
+export const AGE_VOICES = {
+ child: { signature: '放学路上的孩子', lines: ['今天和同学一起走回家。书包里装着一片落叶。', '放学以后，想在公园多玩一会儿。'] },
+ couple: { signature: '刚搬来的年轻夫妇', lines: ['纸箱还没拆完。窗边先摆了一盆花。', '第一次一起在这条街买菜。慢慢记住了店主的脸。'] },
+ elder: { signature: '住了很多年的老人', lines: ['在这里住了很多年。树荫又长大了一点。', '午后坐一会儿。街上的脚步声，都很熟悉。'] },
+};

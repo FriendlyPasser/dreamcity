@@ -393,4 +393,33 @@ bus 一行的差别里 analyze 也从 120 涨到 170（本分支没改 analyze�
 - **分析传输缓冲**：`6.09 MB → 6.36 MB`（`+0.27 MB`，对应新增 `256×256` `Float32Array` 的 `wealth` 图层）。
 - **纹理键**：未步进基准 `stress` 单季键保持 `81/81/81/81`（四季去重 `129`、反复换城每次清空 `49 → 81` 均不变）；成熟河谷城 `real`（2,315 栋）因住宅分层花箱、补丁与晾衣变为 `216/216/216/216`（`main` 为 `188/188/188/188`，四季去重 `293 → 321`）。
 
+## #111 第 5 步：年度小结与生活年龄（M22，2026-11-21）
+
+同机 `devin-box`（Linux x64 · Intel Xeon · 8.3 GB · Node v22.12.0）顺序采样。前为 Part 1 和空账本文案修正后、Part 2 前（`0d440fd`），后为 Part 2；因此这组不是年度报告功能相对于无报告版本的独立开销测量。前命令 `npm run perf -- --stress`，后命令 `npm run perf`；现有脚本不解析 `--stress`，两次都实际运行全部五场景，包括 12,574 栋的 stress 和 12,606 栋的 bus，没有缩小样本。预热 10 天、采样 40 天，单位为 ms（p50 / p95）：
+
+| 场景 | step（前 → 后） | analyze（前 → 后） | host.advance（前 → 后） |
+|---|---|---|---|
+| demo | 21.64 / 52.73 → 16.82 / 49.81 | 21.08 / 50.30 → 16.25 / 44.68 | 24.06 / 48.35 → 18.95 / 49.83 |
+| mixed | 14.24 / 26.62 → 13.37 / 20.04 | 12.39 / 37.63 → 12.27 / 19.41 | 17.96 / 47.41 → 15.26 / 23.94 |
+| real | 69.06 / 110.04 → 70.18 / 110.95 | 61.45 / 95.79 → 64.73 / 94.50 | 83.25 / 154.14 → 82.22 / 126.80 |
+| stress | 311.65 / 370.47 → 337.21 / 474.02 | 294.71 / 419.11 → 314.99 / 463.40 | 356.15 / 497.82 → 367.02 / 476.99 |
+| bus | 326.73 / 500.49 → 350.50 / 663.29 | 308.41 / 410.52 → 335.72 / 488.35 | 364.73 / 429.42 → 386.07 / 649.55 |
+
+分析传输缓冲保持 **6.36 MB**。stress 四季单季纹理键保持 **81/81/81/81**、四季去重 **129**。这些 Node 指标不包括呈现小人的道路采样、排序或 WebGL 绘制；小人没有进入 worker，也没有新增分析 TypedArray。
+
+另对 3 月 1 日做 12 次 stress 单步采样，城市复制在计时外，计时内包括正常分析、自然增长、年度报告和其余一天结算；不是只量 `buildYearReport`：
+
+| stress 春季结算日 step | 前 | 后 |
+|---|---:|---:|
+| mean | 461.06 | 649.89 |
+| p50 | 439.34 | 533.50 |
+| p95 / max | 635.74 | 1126.54 |
+
+后一次结算日采样与演示城市的 18 个月 fixture 生成有短暂 CPU 竞争，因此该行是含竞争的实测，不可用来声称年度报告本身增加了这些毫秒；也不把 p95 超过一秒隐去。完整基准里 stress / bus 的单独 `analyze` 也分别上抬约 7% / 9%，而 real 与小城变化较小。只有一轮前后数据，不能区分共享主机波动、GC 与新增年龄候选扫描的贡献；没有据此宣称「无性能退化」。真实 GPU 帧率与桌面 Tauri 未测。
+
+原始日志保存在 `/home/ubuntu/yearbook-perf-{before,after}.log`、`/home/ubuntu/yearbook-annual-{before,after}.log`。后一次结算日复现（无其他重任务时更便于比较）：
+
+```sh
+node --import tsx --input-type=module -e "import {loadScenario,statsOf} from './src/perf.ts'; import {City} from './src/core.ts'; import {step} from './src/sim.ts'; const base=loadScenario('stress'), samples=[]; for(let i=0;i<12;i++){const city=City.from(base.city.serialize()),sim=structuredClone(base.sim);sim.day=180;const t=performance.now();step(city,sim);samples.push(performance.now()-t);} console.log(statsOf(samples));"
+```
 

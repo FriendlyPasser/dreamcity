@@ -11,14 +11,15 @@ import { cityNames, cn, streetAt, type CityNames } from './names';
 import { MOOD_BOOST_MAX } from './goals';
 import type { Analysis, SimState } from './sim';
 import { importShare } from './goods';
+import { CHILD_DISTRICT_SHARE, ELDER_DISTRICT_SHARE, DISTRICT_GROUP_MIN, districtAges, districtKey } from './life';
 
-export type WishKind = 'farm' | 'bridge' | 'bus' | 'expand' | 'park' | 'shop' | 'jam' | 'smoke' | 'wood';
+export type WishKind = 'farm' | 'bridge' | 'bus' | 'expand' | 'park' | 'shop' | 'jam' | 'smoke' | 'wood' | 'elder';
 // at: the tile to look at; ref: the building the wish is about (0 when it is about a place); n: a number remembered when
 // the wish was made (trees nearby for 'smoke'); day: the day it was made.
 export type Wish = { id: number; kind: WishKind; at: number; ref: number; n: number; day: number; accepted: boolean };
 export type FulfilledWish = Wish & { thanks: string };
 export type WishDecline = { key: string; day: number };
-export const WISH_KINDS: WishKind[] = ['farm', 'bridge', 'bus', 'expand', 'park', 'shop', 'jam', 'smoke', 'wood'];
+export const WISH_KINDS: WishKind[] = ['farm', 'bridge', 'bus', 'expand', 'park', 'shop', 'jam', 'smoke', 'wood', 'elder'];
 // Systems a new player has not tried yet come up once, as a wish, before anything else (onboarding).
 export const ONBOARDING: WishKind[] = ['farm', 'bridge', 'bus', 'expand'];
 export const MAX_WISHES = 3, WISH_GAP = 10, DECLINE_GAP = 20, DECLINE_COOLDOWN = 90;
@@ -27,12 +28,14 @@ export const WISH = { effects: true };
 export const REWARD: Record<WishKind, { money?: number; mood?: number }> = {
  farm: { money: 500 }, bridge: { money: 1000 }, bus: { money: 800 }, expand: { money: 800 },
  park: { mood: .03 }, shop: { money: 600 }, jam: { mood: .02 }, smoke: { mood: .03 }, wood: { money: 800 },
+ elder: { mood: .03 },
 };
 // Thresholds, each the plain reading of a number the card / analysis already shows.
 export const PARK_LOW = .15, PARK_OK = .3, SHOP_REACH = 8, SHOP_FEW = 40, SHOP_OK = 60, SHOP_MORE = 30, JAM = 1.2, JAM_OK = .9;
 export const SMOKE = .3, SMOKE_OK = .15, SMOKE_REACH = 8, TREE_REACH = 3, TREES_MORE = 3;
 // wood (#103 step 5): a home whose network's shops sell daily goods mostly from outside (over WOOD_ASK); done at WOOD_OK or less.
 export const WOOD_ASK = .6, WOOD_OK = .4;
+export const ELDER_CLINIC_LOW = .2, ELDER_STOP_REACH = 4;
 
 const wishRand = (s: SimState) => { s.wishRng = Math.imul(1664525, s.wishRng)+1013904223|0; return (s.wishRng>>>0)/4294967296; };
 export const wishKey = (w: Pick<Wish, 'kind' | 'at' | 'ref'>) => `${w.kind}:${w.ref || w.at}`;
@@ -78,8 +81,20 @@ const hasLine = (s: SimState) => s.lines.some(l => l.stops.length >= 2);
 // The share of a home's network's daily goods brought from outside (#103 step 5); null when it is not in the chain.
 const dailyImport = (c: Ctx, id: number) => { const d = c.a.daily, gi = d?.group.get(id); if (!d || gi === undefined || !(d.role.get(id)?.need)) return null; const g = d.groups[gi]; return g.sold >= 1 ? importShare(g) : null; };
 const home = (c: Ctx, w: Wish) => { const b = c.city.buildings.get(w.ref); return b && housesPeople(ZONE_OF[b.kind]) ? b : null; };
+const elderServed = (c: Ctx, b: Building) => c.a.coverage.clinic[tileOf(c.n, b)] >= ELDER_CLINIC_LOW || near(c, b, ELDER_STOP_REACH, o => o.kind === 'stop' || o.kind === 'tramstop') > 0;
 
 const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wish) => Status }> = {
+ elder: {
+  find: c => {
+   const districts = districtAges(c.city);
+   return [...c.city.buildings.values()].filter(b => {
+    if (!lived(b)) return false;
+    const d = districts.get(districtKey(c.city, b.x, b.y));
+    return d && d.seniors >= DISTRICT_GROUP_MIN && d.seniors/d.population >= ELDER_DISTRICT_SHARE && !elderServed(c, b);
+   }).sort((a, b) => a.id-b.id).map(b => ({ at: tileOf(c.n, b), ref: b.id }));
+  },
+  status: (c, w) => { const b = home(c, w); return !b ? 'gone' : elderServed(c, b) ? 'done' : 'open'; },
+ },
  // Onboarding: farmland. Points at the first road tile on the map edge, where the food would come in from.
  farm: {
   find: c => {
@@ -134,7 +149,10 @@ const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wi
  },
  // A home with a street address, far from any park (park coverage, as on the building card).
  park: {
-  find: c => { const addr = cityNames(c.city, c.s.streets).addr; return sorted([...c.city.buildings.values()].filter(b => lived(b) && addr.has(b.id) && c.a.coverage.park[tileOf(c.n, b)] < PARK_LOW), b => c.a.coverage.park[tileOf(c.n, b)]*1e6+b.id)
+  find: c => { const addr = cityNames(c.city, c.s.streets).addr, districts = districtAges(c.city); return sorted([...c.city.buildings.values()].filter(b => lived(b) && addr.has(b.id) && c.a.coverage.park[tileOf(c.n, b)] < PARK_LOW), b => {
+   const d = districts.get(districtKey(c.city, b.x, b.y));
+   return (d && d.children >= DISTRICT_GROUP_MIN && d.children/d.population >= CHILD_DISTRICT_SHARE ? -1e9 : 0)+c.a.coverage.park[tileOf(c.n, b)]*1e6+b.id;
+  })
    .map(b => ({ at: tileOf(c.n, b), ref: b.id })); },
   status: (c, w) => { const b = home(c, w); return !b ? 'gone' : c.a.coverage.park[tileOf(c.n, b)] >= PARK_OK ? 'done' : 'open'; },
  },
@@ -191,10 +209,15 @@ export function nextWish(city: City, s: SimState, a: Analysis): Draft | null {
  const pick = wishCandidates(city, s, a);
  if (!pick.length) return null;
  const first = pick.find(p => ONBOARDING.includes(p.kind));
- return first ?? pick[Math.floor(wishRand(s)*pick.length)];
+ if (first) return first;
+ const park = pick.find(p => p.kind === 'park'), districts = park ? districtAges(city) : null;
+ const d = park ? districts?.get(districtKey(city, park.at%city.size, Math.floor(park.at/city.size))) : null;
+ const weighted = d && d.children >= DISTRICT_GROUP_MIN && d.children/d.population >= CHILD_DISTRICT_SHARE ? [...pick, park!] : pick;
+ return weighted[Math.floor(wishRand(s)*weighted.length)];
 }
 
 const thanks: Record<WishKind, string> = {
+ elder: '出门看病、等车，近了一些。可以慢慢走过去了。谢谢。',
  farm: '早市上有了本地的菜。番茄还带着露水。',
  bridge: '桥通了。第一次走到对岸，回头看见自己家的窗。',
  bus: '今天坐上了第一班车。窗外的街，看起来有点不一样。',
@@ -263,6 +286,7 @@ export function describeWish(city: City, s: Pick<SimState, 'streets'> & { free?:
  const place = w.kind === 'shop' ? names.shops.get(w.ref) ?? '街角的小店' : chome || street || (w.kind === 'bridge' ? '河边' : w.kind === 'expand' ? '城边' : '这一带');
  const reward = rewardText(w.kind, s.free);
  switch (w.kind) {
+  case 'elder': return { place, reward, title: `${place}的老人想走得近一些`, body: '这一带住着不少老人。附近要是有诊所，或一个可以歇脚等车的站，就不用走那么远了。', hint: '在附近建一座诊所或公交站' };
   case 'farm': return { place, reward, title: '想吃到本地种的菜', body: '菜都是从城外运来的。路边要是有一片田，早上就能买到刚摘的。', hint: '在路边划一片农业区（工业区工具里的「农田」）' };
   case 'bridge': return { place, reward, title: '河对岸的人想要一座桥', body: '隔着水能看见那边的灯。要是有一座桥，散步就能走过去。', hint: '用道路工具跨河铺一段路' };
   case 'bus': return { place, reward, title: '我们想坐公交上班', body: '早上出门的人越来越多。路口要是有一个站，就可以在车上看看书。', hint: '建两个公交站，再连成一条线' };
