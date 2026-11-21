@@ -26,5 +26,5 @@
 - `node --import tsx --test tests/occlusion.test.ts`：3 passed，0 failed。
 - `npm run build`：TypeScript 与 Vite 成功；保留现有的 >500 kB chunk 提醒。
 - `PW_SWIFTSHADER=1 npx playwright test e2e/occlusion.spec.ts`：1 passed（55.9s）。
-- `PW_SWIFTSHADER=1 npm run check`：单测 552 passed / 0 failed；浏览器 154 passed / 5 failed（1.3h）。失败为相册流程被 `event-dialog` 拦截、种树最大倾角 0.045 未超过 0.05、960×600 产业对话框未关闭，以及 960×600 / 390×844 引导卡与工具上下文条重叠。完整日志 `/home/ubuntu/occlusion-check.log`。这些不在本步修改范围内，没有修改断言来消除失败。
-- 独立 worktree `92334c5` 原版构建后，同机复查上述失败对应的测试：`PW_SWIFTSHADER=1 npx playwright test album.spec.ts:19 growth.spec.ts:13 industry.spec.ts:6 layout.spec.ts:137`，7 passed / 3 failed（13.7m）。相册同样被事件对话框拦截，两个窄屏引导重叠同样失败；种树与产业在这次原版复查通过，其失败是否为时序波动尚未确认，不把完整检查说成全绿。原版日志 `/home/ubuntu/occlusion-base-e2e.log`。
+- `PW_SWIFTSHADER=1 npm run check`：单测 552 passed / 0 failed；浏览器 154 passed / 5 failed（1.3h）。失败为相册流程被 `event-dialog` 拦截、种树最大倾角 0.045 未超过 0.05、960×600 产业对话框未关闭，以及 960×600 / 390×844 引导卡与工具上下文条重叠。这些不在本步修改范围内，没有修改断言来消除失败。
+- `92334c5` 原版构建后复查上述失败对应的测试：`PW_SWIFTSHADER=1 npx playwright test album.spec.ts:19 growth.spec.ts:13 industry.spec.ts:6 layout.spec.ts:137`，7 passed / 3 failed（13.7m）。相册同样被事件对话框拦截，两个窄屏引导重叠同样失败；种树与产业在这次原版复查通过，其失败是否为时序波动尚未确认，不把完整检查说成全绿。
