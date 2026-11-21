@@ -4,6 +4,8 @@ With the 浏览 tool (toolbar label; harness `tool --name select`), clicking a b
 
 ## Sub-features
 
+- `education-row`: 住宅卡显示受教育程度（低 / 中等 / 高 + %）和教育与收入（科技园在岗、教育上限 / 零教育上限、科技园与工坊日薪对照）。非住宅不显示。覆盖临街保育园时还显示保育园托育、成人参与率提高和新增劳动力；远处住宅没有托育行。截图 `education-nursery/education-home-card.png`。
+
 - `building-card` shows `#building-card` for a clicked building.
 - `shop-kind`: a shop's subtitle reads `<floors> 层 · <kind>` and a mixed-use building's `<floors> 层 · 底层<kind>`, with one of 面包房 食堂 拉面店 书店 花店 喫茶店 杂货铺 青果店 理发店 汤屋. The kind is fixed by the building id; on the map it shows as the shop's sign picture, awning and doorstep props (signs and lanterns glow at night). A mixed-use home on a good day says `楼下是<shop name>。…` (or `楼下是<kind>。…` if the name is missing).
 - `shop-name`: a shop's (and mixed-use building's) card title is a generated shop name such as `森之面包房` or `月见书店`, fixed by the city seed and the building id. Auto names are not saved.

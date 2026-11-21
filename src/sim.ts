@@ -11,7 +11,7 @@ import { claimReadyGoals, type GoalDef } from './goals';
 import { maybeQueueSoftEvent, liveTraces, type Trace } from './events';
 import { festivalOn, stepFestival, type FestivalNote } from './festivals';
 import { busFares, FESTIVAL_FUND, FUNDING_KEYS, fundingOf, monthFunding, newFunding, noFundingSpend, totalFunding, type Funding, type FundingSpend } from './funding';
-import { CLEAN, CULTURE, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_FESTIVAL_BOOST } from './neighborhood';
+import { CLEAN, CULTURE, NURSERY, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_FESTIVAL_BOOST } from './neighborhood';
 import type { FoodBalance, FoodStats } from './food';
 import { freightFlow, freightNets, netCargo, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
 import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains } from './chains';
@@ -28,6 +28,7 @@ import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeL
 import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity, type ActiveLoan, type AusterityState } from './loans';
 import { computeWealthLayer, diluteSavingsOnArrival, seedSteadyWealth, settleDailySavings, syncWealthTiers } from './wealth';
 import { buildYearReport, schoolEntrants, noYearFlow, type YearFlow, type YearReport } from './yearbook';
+import { settleEducation } from './education';
 // farm / mill: extra demand for farmland and workshops from the food chain (#53), on top of i (see demandOf); forest / lab:
 // the same for forestry (wood for daily goods) and tech parks (appliances), #103. mill takes the larger of food's and daily
 // goods' workshop gaps.
@@ -190,6 +191,7 @@ export function capacity(b: Pick<Building,'w'|'d'|'floors'|'kind'>) { const u = 
 // Trams (#108 step 2): their stops cost more, and every tile of track that counts is kept up too.
 export const transitUpkeep = (stops: number, plan: TransitPlan, tramStops = 0) => stops*TRANSIT.stopUpkeep+tramStops*MODES.tram.stopUpkeep+plan.tracks.length*TRACK.upkeep+plan.lines.reduce((a, l) => a+(l.ok ? l.buses*l.mode.vehicleUpkeep : 0), 0);
 export function census(city: City) {
+ const nursery = nurseryCoverage(city);
  let pop = 0, workers = 0, cJobs = 0, iJobs = 0, trees = 0, roads = 0, roadUpkeep = 0, stops = 0, tramStops = 0, freightUpkeep = 0;
  const services: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  const upkeepByService: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
@@ -197,7 +199,8 @@ export function census(city: City) {
  let serviceUpkeep = 0;
  for (const b of city.buildings.values()) {
   const z = ZONE_OF[b.kind];
-  if (z) { const u = uses(b), o = occOf(b); pop += Math.round(u.r*o); if (housesPeople(z)) workers += workersOf(b); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o); }
+  if (z) { const u = uses(b), o = occOf(b); pop += Math.round(u.r*o); if (housesPeople(z)) workers += workersOf(b, nursery.get(b.y*city.size+b.x)); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o); }
+  else if (b.kind === 'nursery') { upkeepByService.school += NURSERY.upkeep; serviceUpkeep += NURSERY.upkeep; }
   else if (isService(b.kind)) { services[b.kind]++; const u = SERVICES[b.kind].upkeep; upkeepByService[b.kind] += u; serviceUpkeep += u; }
   else if (isClean(b.kind)) { services.utility++; upkeepByService.utility += CLEAN[b.kind].upkeep; serviceUpkeep += CLEAN[b.kind].upkeep; }
   else if (isCulture(b.kind)) { services.park++; upkeepByService.park += CULTURE[b.kind].upkeep; serviceUpkeep += CULTURE[b.kind].upkeep; }
@@ -252,8 +255,10 @@ export function roadDistance(city: City) {
 // Large facilities (#78) of the kind reach bigRadius instead: their reach is walked on its own and the two maps are combined
 // by their max (coverage from several sources is the max of each). A city without one walks once, exactly as before.
 // An extra with big set is a planned large facility.
-export function serviceCoverage(city: City, kind: ServiceKind, radius: number, extras: Lot[] = [], existing = true, bigRadius = radius) {
- const big = largeOf(kind), small: Lot[] = [], large: Lot[] = [];
+export type CoverageKind = ServiceKind | 'highschool';
+const coverageLarge = (kind: CoverageKind) => kind === 'school' || kind === 'highschool' ? undefined : largeOf(kind);
+export function serviceCoverage(city: City, kind: CoverageKind, radius: number, extras: Lot[] = [], existing = true, bigRadius = radius) {
+ const big = coverageLarge(kind), small: Lot[] = [], large: Lot[] = [];
  if (existing) for (const b of city.buildings.values()) { if (b.kind===kind) small.push(b); else if (b.kind===big) large.push(b); }
  for (const e of extras) (e.big ? large : small).push(e);
  const cov = reach(city, radius, small); if (!large.length) return cov;
@@ -295,7 +300,7 @@ function stamp(map: Float32Array, n: number, b: Building, r: number, v: number, 
 // districts feel crowded services until another facility is built. Parks have no capacity.
 // Load is pooled per catchment, not city-wide (PR #38 review): a catchment is one connected patch of covered tiles, so facilities
 // whose reach touches share their capacity, while a crowded district does not thin out a quiet one across town.
-export const SERVICE_LOAD: Partial<Record<ServiceKind, number>> = { police: 1500, fire: 1500, school: 800, clinic: 800 };
+export const SERVICE_LOAD: Partial<Record<CoverageKind, number>> = { police: 1500, fire: 1500, school: 800, highschool: 2400, clinic: 800 };
 export const SERVICE_MIN_SHARE = .5, SERVICE_CATCHMENT = .1;
 // at: the catchment's lowest tile index, which names it (see loadAt).
 export type CatchmentLoad = { at: number; residents: number; capacity: number; share: number };
@@ -307,9 +312,9 @@ const frontsStreet = (n: number, dist: Uint8Array, b: Lot) => { for (let y = b.y
 const shareOf = (residents: number, capacity: number) => residents <= capacity || !capacity ? 1 : Math.max(SERVICE_MIN_SHARE, capacity/residents);
 // Catchments of one capped service from its raw (unscaled) coverage: label holds each covered tile's group index, -1 elsewhere.
 // extras: planned facilities counted as if already built.
-function catchments(city: City, kind: ServiceKind, raw: Float32Array, dist: Uint8Array, extras: Lot[] = []) {
+function catchments(city: City, kind: CoverageKind, raw: Float32Array, dist: Uint8Array, extras: Lot[] = []) {
  const per = SERVICE_LOAD[kind]; if (!per) return undefined;
- const big = largeOf(kind), bigPer = LARGE[big].capacity;
+ const big = coverageLarge(kind), bigPer = big ? LARGE[big].capacity : per;
  const n = city.size, N = n*n, label = new Int32Array(N).fill(-1), groups: CatchmentLoad[] = [], q: number[] = [];
  for (let s = 0; s < N; s++) {
   if (!(raw[s] > 0) || label[s] >= 0) continue;
@@ -328,12 +333,12 @@ function catchments(city: City, kind: ServiceKind, raw: Float32Array, dist: Uint
  const load: ServiceLoad = { residents, capacity, share, groups: groups.filter(g => g.residents || g.capacity) };
  return { load, label, groups };
 }
-export function kindLoad(city: City, kind: ServiceKind, raw: Float32Array, dist: Uint8Array, extras: Lot[] = []): ServiceLoad | undefined {
+export function kindLoad(city: City, kind: CoverageKind, raw: Float32Array, dist: Uint8Array, extras: Lot[] = []): ServiceLoad | undefined {
  return catchments(city, kind, raw, dist, extras)?.load;
 }
-export function serviceLoad(city: City, coverage: Record<ServiceKind, Float32Array>, dist = roadDistance(city)) {
- const out: Partial<Record<ServiceKind, ServiceLoad>> = {};
- for (const k of Object.keys(SERVICE_LOAD) as ServiceKind[]) out[k] = kindLoad(city, k, coverage[k], dist);
+export function serviceLoad(city: City, coverage: Record<ServiceKind, Float32Array> & Partial<Record<'highschool', Float32Array>>, dist = roadDistance(city)) {
+ const out: Partial<Record<CoverageKind, ServiceLoad>> = {};
+ for (const k of Object.keys(SERVICE_LOAD) as CoverageKind[]) { const cov = coverage[k]; if (cov) out[k] = kindLoad(city, k, cov, dist); }
  return out;
 }
 // The catchment tile i lies in, given that service's coverage (scaled or raw: both are > 0 on the same tiles). Walks the
@@ -346,8 +351,9 @@ export function loadAt(l: ServiceLoad, cov: Float32Array, n: number, i: number):
 }
 // Effective (load-scaled) coverage of one service, exactly as analyze() computes it. With extras it answers "what if these
 // facilities were built": their reach and their capacity both count, so a preview can show relief under the old facilities too (#27).
-export function effectiveCoverage(city: City, kind: ServiceKind, budget: number, dist: Uint8Array, extras: Lot[] = []) {
- const k = Math.sqrt(budget), cov = serviceCoverage(city, kind, Math.round(SERVICES[kind].radius*k), extras, true, Math.round(LARGE[largeOf(kind)].radius*k)), c = catchments(city, kind, cov, dist, extras);
+export function effectiveCoverage(city: City, kind: CoverageKind, budget: number, dist: Uint8Array, extras: Lot[] = []) {
+ const k = Math.sqrt(budget), radius = kind === 'highschool' ? LARGE.highschool.radius : SERVICES[kind].radius;
+ const big = coverageLarge(kind), cov = serviceCoverage(city, kind, Math.round(radius*k), extras, true, Math.round((big ? LARGE[big].radius : radius)*k)), c = catchments(city, kind, cov, dist, extras);
  if (c && c.load.share < 1) for (let i = 0; i < cov.length; i++) { const g = c.label[i]; if (g >= 0) cov[i] *= c.groups[g].share; }
  return { cov, load: c?.load };
 }
@@ -363,7 +369,7 @@ export const WATERSIDE = { reach: 4, value: .1 };
 // econ (#103 step 3): the day's household and business books (wages.ts).
 // freight (#103 step 4): the day's trucks, freight cap and totals (freight.ts); trade: the day's import cost and export income
 // at each network's freight discount.
-export type Analysis = { tourists: number; touristTax: number; freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<ServiceKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<ServiceKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array; wealth: Float32Array };
+export type Analysis = { tourists: number; touristTax: number; freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<CoverageKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<CoverageKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array; wealth: Float32Array };
 export type AnalyzeBreakdown = { roads: number; services: number; utility: number; stamps: number; transit: number; shore: number; chains1: number; traffic: number; chains2: number; total: number };
 type CachedService = { budget: number; sig: number[]; raw: Float32Array; label: Int32Array | null; ats: number[]; caps: number[] };
 type CachedStamps = { pollution: Float32Array; noise: Float32Array; lvBase: Float32Array; cheer: Float32Array; green: Float32Array; culture?: Float32Array; shrine?: Float32Array };
@@ -427,7 +433,7 @@ function transitSignature(city: City, s: Pick<SimState,'budget'> & Partial<Pick<
 }
 function staticCatchment(city: City, kind: ServiceKind, raw: Float32Array, dist: Uint8Array) {
  const per = SERVICE_LOAD[kind]; if (!per) return null;
- const big = largeOf(kind), bigPer = LARGE[big].capacity, n = city.size, N = n*n;
+ const big = coverageLarge(kind), bigPer = big ? LARGE[big].capacity : per, n = city.size, N = n*n;
  const label = new Int32Array(N).fill(-1), ats: number[] = [], caps: number[] = [], q: number[] = [];
  for (let s = 0; s < N; s++) {
   if (!(raw[s] > 0) || label[s] >= 0) continue;
@@ -478,7 +484,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
 
  // Single pass over buildings when caching to match structural signatures without re-scanning per subsystem.
  const tSvc0 = timing ? performance.now() : 0;
- const load: Partial<Record<ServiceKind, ServiceLoad>> = {};
+ const load: Partial<Record<CoverageKind, ServiceLoad>> = {};
  let coverage: Record<ServiceKind, Float32Array>;
  let stampsHit = false, freightHit = false;
  let stampNums: number[] | null = null, freightNums: number[] | null = null;
@@ -547,6 +553,9 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  } else {
   coverage = Object.fromEntries(SERVICE_KINDS.filter(k => k!=='utility').map(k => { const e = effectiveCoverage(city, k, serviceBudget(s, k), dist); if (e.load) load[k] = e.load; return [k, e.cov]; })) as Record<ServiceKind, Float32Array>;
  }
+ const secondary = effectiveCoverage(city, 'highschool', serviceBudget(s, 'school'), dist);
+ load.highschool = secondary.load;
+ const educationCoverage = coverage.school.map((p, i) => Math.max(p, secondary.cov[i]));
  if (timing) timing.services = performance.now() - tSvc0;
 
  // Utilities: any lot within reach of a street is connected; the share of demand the plants can meet is its supply.
@@ -647,7 +656,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  }
  if (timing) timing.shore = performance.now() - tShore0;
  for (let i = 0; i < N; i++) {
-  const safety = (c.police[i]+c.fire[i])/2, care = (c.school[i]+c.clinic[i])/2;
+  const safety = (c.police[i]+c.fire[i])/2, care = (educationCoverage[i]+c.clinic[i])/2;
   lv[i] = clamp(lv[i]+(dist[i]===1 ? .05 : 0)+shore[i]*WATERSIDE.value+c.park[i]*.2+safety*.12+care*.12-pollution[i]*.45-noise[i]*.12, 0, 1);
  }
  // Chains (#53, #103) balance before the commute: the first balance is on supply alone (no money yet), and its trucks (#103
@@ -690,7 +699,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const { needs, happiness } = computeSatisfaction(city, {
   taxesR: s.taxes.r,
   moodBoost: s.moodBoost ?? 0,
-  coverage,
+  coverage: { ...coverage, school: educationCoverage },
   pollution,
   noise,
   landValue: lv,
@@ -711,7 +720,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const age = computeAgeLayer(city);
  const wealth = computeWealthLayer(city);
  if (timing) { timing.chains2 = performance.now() - tChains20; timing.total = performance.now() - tStart; }
- return { tourists: visitors.tourists, touristTax, econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage, utility, pollution, noise, landValue: lv, happiness, needs, age, wealth, freight, trade };
+ return { tourists: visitors.tourists, touristTax, econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage: { ...coverage, highschool: secondary.cov }, utility, pollution, noise, landValue: lv, happiness, needs, age, wealth, freight, trade };
 }
 // Up to 20 minutes is fine; beyond that every minute costs a little mood. No reachable job at all costs more.
 export const commutePenalty = (minutes: number, anyJobs: boolean) => !isFinite(minutes) ? (anyJobs ? .15 : 0) : clamp((minutes-20)*.012, 0, .3);
@@ -849,6 +858,7 @@ export type StepResult = { challenge?: string; // id of a challenge stamped this
 export function step(city: City, s: SimState, useCache = true): StepResult {
  if (s.day > 0 && s.day % 30 === 0) s.popFlow = noPopFlow();
  const a = analyze(city, s, useCache), n = city.size;
+ settleEducation(city, a.coverage.school, a.coverage.highschool);
  const policy = fundingOf(s);
  settleDailySavings(city, a.econ.homes);
  s.tourists = a.tourists; s.touristTax += a.touristTax;

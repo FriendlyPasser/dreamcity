@@ -138,7 +138,7 @@ export type FacilityRow = {
 export function facilityScenario(blocks: number, plan: FacilityPlan, months = 3, seed = 7, floors = 3): FacilityRow {
  const { city: c, civic } = facilityDistrict(blocks, floors), n = c.size;
  const homes = [...c.buildings.values()].filter(b => housesPeople(ZONE_OF[b.kind])), pop = homes.reduce((t, b) => t+uses(b).r, 0);
- const free = lotsOf(civic, plan), taken: { x: number; y: number; w: number; d: number }[] = [];
+ const free = lotsOf(civic, plan === 'large' ? 'mixed' : plan), taken: { x: number; y: number; w: number; d: number }[] = [];
  const fits = (l: Lot) => { const w = l.big ? 3 : 2; return !taken.some(t => l.x < t.x+t.w && t.x < l.x+w && l.y < t.y+t.d && t.y < l.y+w); };
  const put = (kind: Kind, l: Lot) => { c.place(kind, l.x, l.y, 0); taken.push({ x: l.x, y: l.y, w: l.big ? 3 : 2, d: l.big ? 3 : 2 }); };
  const dist = roadDistance(c);
@@ -153,6 +153,7 @@ export function facilityScenario(blocks: number, plan: FacilityPlan, months = 3,
    const now = effectiveCoverage(c, k, 1, dist); if (served(now.cov) >= SERVED_TARGET && (!now.load || now.load.share >= 1)) break;
    const base = score(now.cov); let best: Lot | null = null, gain = 0;
    for (const l of free) {
+    if (k === 'school' ? l.big : plan === 'large' && !l.big) continue;
     if (!fits(l)) continue;
     const g = (score(effectiveCoverage(c, k, 1, dist, [{ x: l.x, y: l.y, w: l.big ? 3 : 2, d: l.big ? 3 : 2, big: l.big }]).cov)-base)/(plan === 'mixed' ? (l.big ? LARGE[largeOf(k)].upkeep : SERVICES[k].upkeep) : 1);
     if (g > gain+1e-9) { gain = g; best = l; }

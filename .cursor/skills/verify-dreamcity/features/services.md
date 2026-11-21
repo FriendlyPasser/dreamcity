@@ -4,6 +4,9 @@
 
 ## Sub-features
 
+- `nursery`: 公共 → 公共服务 → 保育园 (`[data-service="nursery"]`，紧邻小学)。小镇解锁，2×2、临街、¥1,200 / 月 ¥45；周边 4 格托育提高成人劳动参与率，最高 99%，不代替小学。自由建造免费。选择后在 1440×900、1280×800、960×600、390×844 检查整个提示与选择面板可见；建造后卡片显示覆盖、托育、月维护。截图 `education-nursery/nursery-picker-<视口>.png`。
+- `two-level-school`: 小学 800、中学独立 2400，不合并容量。只有小学时教育逐渐趋近 50%，两级齐备趋近 100%；只有中学不产生基础教育，但保留满意度 / 地价便利。
+
 - `open-rail` opens `#service-dialog` from `#rail-power`. There are six `.svc-row[data-svc]` (utility / police / fire / school / clinic / park).
 - `open-drawer` opens the same dialog from `#open-services` in `#drawer-finance`. The drawer itself has six `input[data-budget]`.
 - `budget-slider` drags `.svc-row[data-svc="police"] input[type="range"]` to 140. `sim.budgets.police` becomes 1.4; `sim.budgets.fire` stays 1.0.

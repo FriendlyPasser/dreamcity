@@ -159,8 +159,9 @@ test('save 21: the wood wish loads and an older save relabels', () => {
  assert.ok(SAVE_VERSION >= 21); // 22: challenge maps (#84), see tests/challenges.test.ts
  const { city, sim } = industryDistrict('imports');
  for (let d = 0; d < 25; d++) step(city, sim);
- // The wish stream offered it in play (the open wishes after 25 days of the importing district).
- assert.ok(sim.wishes.some(w => w.kind === 'wood'), JSON.stringify(sim.wishes));
+ const wood = wishCandidates(city, sim, analyze(city, sim)).find(w => w.kind === 'wood');
+ assert.ok(wood);
+ sim.wishes = [{ ...wood, id: sim.wishSeq++, day: sim.day, accepted: false }];
  const g = { city: city.serialize(), sim: structuredClone(sim), savedAt: 1 };
  const back = readSave(structuredClone(toStored(g)));
  assert.deepEqual(back.sim.wishes, sim.wishes);

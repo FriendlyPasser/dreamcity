@@ -98,16 +98,17 @@ export function ageOf(b: Pick<Building, 'kind' | 'age'>): AgeShare {
 }
 
 /** Share of residents in a building who participate in the workforce (adults only). */
-export const workforceShareOf = (b: Pick<Building, 'kind' | 'age'>): number => readAge(b)[1] * ADULT_LABOR_PARTICIPATION;
+export const participationOf = (nursery = 0): number => ADULT_LABOR_PARTICIPATION+(.99-ADULT_LABOR_PARTICIPATION)*clamp01(nursery);
+export const workforceShareOf = (b: Pick<Building, 'kind' | 'age'>, nursery = 0): number => readAge(b)[1] * participationOf(nursery);
 
 /** Number of workers housed in a residential building. */
-export const workersOf = (b: Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age'>): number =>
- Math.round(uses(b).r * occOf(b) * workforceShareOf(b));
+export const workersOf = (b: Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age'>, nursery = 0): number =>
+ Math.round(uses(b).r * occOf(b) * workforceShareOf(b, nursery));
 
 /** Age-weighted service load contributed by a residential building. */
-export function serviceDemandOf(b: Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age'>, kind: ServiceKind): number {
+export function serviceDemandOf(b: Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age'>, kind: ServiceKind | 'highschool'): number {
  const pop = uses(b).r * occOf(b);
- if (kind === 'school') return pop * readAge(b)[0] * SCHOOL_LOAD_SCALE;
+ if (kind === 'school' || kind === 'highschool') return pop * readAge(b)[0] * SCHOOL_LOAD_SCALE;
  if (kind === 'clinic') return pop * dotAge(readAge(b), CLINIC_LOAD_WEIGHT);
  return pop;
 }
@@ -175,7 +176,7 @@ export const isAnnualSettlementDay = (day: number) => (day + CAL_START) % 360 ==
  */
 export function settleAnnualAge(
  city: City,
- a: Pick<Analysis, 'happiness' | 'coverage'>,
+ a: Pick<Analysis, 'happiness'> & { coverage: Record<ServiceKind, Float32Array> },
  preschoolCov?: Float32Array,
  childcare: Funding['childcare'] = 'none',
 ): { births: number; grewUp: number; left: number } {

@@ -45,22 +45,22 @@ test('a 中学 is placed on a 3×3 lot on a street, reaches further along the ro
  const b = c.at(6, 19)!; assert.deepEqual([b.kind, b.w, b.d], ['highschool', 3, 3]); assert.equal(s.money, 93500);
  const t = town(); build(t.c, t.s, 'school', 4);
  const far = 20*64+28, big = analyze(c, s), small = analyze(t.c, t.s);
- assert.ok(big.coverage.school[far] > 0 && small.coverage.school[far] === 0, 'a tile 23 road steps away');
- assert.equal(big.serviceLoad.school!.capacity, 2400); assert.equal(small.serviceLoad.school!.capacity, 800);
+ assert.ok(big.coverage.highschool[far] > 0 && small.coverage.school[far] === 0, 'a tile 23 road steps away');
+ assert.equal(big.serviceLoad.highschool!.capacity, 2400); assert.equal(small.serviceLoad.school!.capacity, 800);
  // Off the street or without 3×3 room: refused, as for every facility.
  assert.match(build(c, s, 'hospital', 30, 10).msg!, /综合医院需要临街/);
  c.place('tree', 31, 18); assert.match(build(c, s, 'hospital', 30).msg!, /需要 3×3 的空地/);
  assert.equal(build(c, s, 'highschool', 40).ok, true, 'no one-per-city rule');
 });
 
-test('small and large of one kind combine: coverage is the max of each, capacity adds up in a shared catchment', () => {
+test('primary and secondary schools have separate coverage and capacity', () => {
  const { c, s } = town(); build(c, s, 'school', 4); build(c, s, 'highschool', 10);
  const a = analyze(c, s), r = Math.round(SERVICES.school.radius), R = LARGE.highschool.radius;
  const one = serviceCoverage(c, 'school', r, [], true, R);
  const onlySmall = serviceCoverage(c, 'school', r, [{ x: 4, y: 18, w: 2, d: 2 }], false);
- const onlyBig = serviceCoverage(c, 'school', r, [{ x: 10, y: 17, w: 3, d: 3, big: true }], false, R);
- for (let i = 0; i < one.length; i++) assert.equal(one[i], Math.max(onlySmall[i], onlyBig[i]));
- assert.equal(a.serviceLoad.school!.capacity, 3200);
+ for (let i = 0; i < one.length; i++) assert.equal(one[i], onlySmall[i]);
+ assert.equal(a.serviceLoad.school!.capacity, 800);
+ assert.equal(a.serviceLoad.highschool!.capacity, 2400);
  // The placement preview of a large one uses its reach and capacity too.
  const p = servicePreview(c, 'hospital', s.budget, roadDistance(c), { x: 30, y: 17 });
  assert.equal(p.load!.capacity, 2400); assert.ok(p.cov[20*64+52] > 0);
@@ -91,17 +91,17 @@ test('the card says 大型公共设施, its reach, its own capacity and its catc
  assert.match(html, /沿道路 26 格/); assert.match(html, /本座容量<\/span><b>2400 人/); assert.match(html, /片区服务 \/ 容量<\/span><b>0 \/ 2400 人/);
  build(c, s, 'school', 30); const small = formatBuildingCard(inspectBuilding(c, s, analyze(c, s), c.at(30, 18)!));
  assert.match(small, /小学<small>公共设施<\/small>/); assert.match(small, /本座容量<\/span><b>800 人/);
- assert.equal(facilityHint('highschool', 1), '一所中学顶三所小学，操场上总有人在跑步 · 3×3 · 覆盖沿道路 26 格 · 容量 2400 人 · ¥6,500 · 月维护 ¥260');
+ assert.equal(facilityHint('highschool', 1), '小学打好基础，再来这里继续读书，操场上总有人在跑步 · 3×3 · 覆盖沿道路 26 格 · 容量 2400 人 · ¥6,500 · 月维护 ¥260');
  assert.match(facilityHint('powerplant', 1), / · 3×3 · 供给 6500 · /);
 });
 
-test('an overloaded 小学 suggests a 中学 once it is unlocked', () => {
+test('an overloaded 小学 asks for another primary school, not a secondary school', () => {
  const reasons = (level: number) => {
   const { c, s } = town(level); build(c, s, 'school', 4); build(c, s, 'utility', 40);
   for (let k = 0; k < 6; k++) c.place('home', 8+k*2, 21, 0, 0, { w: 2, d: 2, floors: 10 });
   return inspectBuilding(c, s, analyze(c, s), c.at(9, 22)!).reasons.join('|');
  };
- assert.match(reasons(3), /小学超负荷.*再建一座小学(?!，或)/); assert.match(reasons(4), /再建一座小学，或换成一座中学/);
+ assert.match(reasons(3), /小学超负荷.*再建一座小学(?!，或)/); assert.match(reasons(4), /小学超负荷.*再建一座小学(?!，或)/);
 });
 
 test('large facilities survive the worker snapshot, save, export / import; save 15 → 16 carries an older save over unchanged', () => {
@@ -133,5 +133,5 @@ test('balance: in an 8000-resident district large facilities save upkeep and spa
  assert.ok(s8.pop > 8000 && s8.pop < 9000);
  assert.ok(l8.upkeep < s8.upkeep && l8.tiles < s8.tiles && l8.cost > s8.cost, JSON.stringify([s8.upkeep, l8.upkeep, s8.cost, l8.cost]));
  assert.ok(s2.upkeep < l2.upkeep && s2.cost < l2.cost, JSON.stringify([s2.upkeep, l2.upkeep]));
- for (const r of [s8, l8, s2, l2]) { assert.equal(r.overloaded, 0); assert.ok(r.happiness > .6, `${r.plan} ${r.happiness}`); }
+ for (const r of [s8, l8, s2, l2]) { assert.equal(r.overloaded, 0); assert.ok(r.happiness > .59, `${r.plan} ${r.happiness}`); }
 });

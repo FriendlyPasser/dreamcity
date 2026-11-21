@@ -5,6 +5,8 @@ import { ROAD_LEVELS, roadSpec } from './roads';
 import { Seats, busFlow, type TransitPlan } from './transit';
 import type { Funding } from './funding';
 import { wealthTierOf } from './wealth';
+import { educationOf, techWorkers } from './education';
+import { nurseryCoverage } from './neighborhood';
 export const LANE_CAPACITY = ROAD_LEVELS[1].capacity; // 街道: commuters per road tile before it starts to slow down (levels: roads.ts)
 export const MINUTES_PER_TILE = .5, BASE_COMMUTE = 5, MAX_SLOWDOWN = 5;
 export type Trip = { from: number; to: number; n: number };
@@ -152,7 +154,7 @@ export type Employment = {
 // until no job is filled. That always ends: every round with a claim fills at least one job, and either fills every claimant
 // or empties at least one workplace.
 const FLOW_ALLOC_ROUNDS = 24;
-type Home = { id: number; a: number; workers: number; left: number; comp: number; minutes: number; commuting: number; internal: number; bus: number; by: number[]; wealth: WealthTier };
+type Home = { id: number; a: number; workers: number; left: number; comp: number; minutes: number; commuting: number; internal: number; bus: number; by: number[]; wealth: WealthTier; edu: number };
 type Work = { id: number; a: number; left: number; z: number };
 // Fill jobs on the given travel costs. Deterministic: homes are visited by building id; each round every unfilled workplace
 // pulls the homes whose nearest open workplace it is, closest first (ties by id), until its jobs run out; full workplaces drop
@@ -171,36 +173,72 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
   if (!sources.length) break;
   const want = new Set<number>(); for (const h of homes) if (h.left > 0 && h.a >= 0) want.add(h.a);
   if (!want.size) break;
-  const route = towardJobs(city, cost, sources, want), claims = new Map<number, Home[]>();
-  for (const h of homes) if (h.left > 0 && h.a >= 0 && isFinite(route.dist[h.a])) { const s = route.src[h.a], l = claims.get(s); if (l) l.push(h); else claims.set(s, [h]); }
+  const route = towardJobs(city, cost, sources, want);
+  const capped = homes.some(h => h.left > 0 && h.a >= 0 && h.by[7] >= techWorkers(h.workers, h.edu));
+  const otherSources = capped ? sources.filter(a => byTile.get(a)!.some(w => w.z !== 7 && left.get(w.id)! > 0)) : sources;
+  const otherRoute = otherSources.length === sources.length ? route : towardJobs(city, cost, otherSources, want), claims = new Map<number, Home[]>();
+  const routeOf = (h: Home) => h.by[7] < techWorkers(h.workers, h.edu) ? route : otherRoute;
+  for (const h of homes) {
+   const r = routeOf(h);
+   if (h.left > 0 && h.a >= 0 && isFinite(r.dist[h.a])) { const s = r.src[h.a], l = claims.get(s); if (l) l.push(h); else claims.set(s, [h]); }
+  }
   if (!claims.size) break;
   let filledNow = 0;
   for (const [s, list] of claims) {
-   list.sort((p, q) => route.dist[p.a]-route.dist[q.a] || p.id-q.id);
-   for (const h of list) {
-    for (const w of byTile.get(s)!) {
+   const worksHere = byTile.get(s)!, pairs: { h: Home; w: Work; r: ReturnType<typeof towardJobs> }[] = [];
+   const routes = new Map(list.map(h => [h.id, routeOf(h)]));
+   const byDistance = (p: Home, q: Home) => routes.get(p.id)!.dist[p.a]-routes.get(q.id)!.dist[q.a] || p.id-q.id;
+   if (worksHere.some(w => w.z === 7 && left.get(w.id)! > 0)) {
+    const educated = [...list].sort((p, q) => Math.floor(q.edu*10)-Math.floor(p.edu*10) || byDistance(p, q));
+    for (const w of worksHere) if (w.z === 7) for (const h of educated) pairs.push({ h, w, r: routes.get(h.id)! });
+   }
+   for (const h of list.sort(byDistance)) for (const w of worksHere) if (w.z !== 7) pairs.push({ h, w, r: routes.get(h.id)! });
+   for (const { h, w, r } of pairs) {
      const room = left.get(w.id)!; if (!room || !h.left) continue;
-     const t = Math.min(room, h.left); left.set(w.id, room-t); h.left -= t; h.commuting += t; h.by[w.z] += t; filledNow += t;
-     const minutes = BASE_COMMUTE+route.dist[h.a]*MINUTES_PER_TILE, bus = seats?.board(h.a, s, t, route.dist[h.a], h.wealth), drive = t-(bus?.n ?? 0);
+     const t = Math.min(room, h.left, w.z === 7 ? techWorkers(h.workers, h.edu)-h.by[7] : Infinity); if (t <= 0) continue;
+     left.set(w.id, room-t); h.left -= t; h.commuting += t; h.by[w.z] += t; filledNow += t;
+     const minutes = BASE_COMMUTE+r.dist[h.a]*MINUTES_PER_TILE, bus = seats?.board(h.a, s, t, r.dist[h.a], h.wealth), drive = t-(bus?.n ?? 0);
      h.minutes += minutes*drive; if (bus) { h.minutes += bus.minutes*bus.n; h.bus += bus.n; }
      if (!drive) continue;
      const key = `${h.a}>${s}`, trip = trips.get(key); if (trip) trip.n += drive; else trips.set(key, { from: h.a, to: s, n: drive });
-     if (flow) for (let x = h.a; x >= 0; x = route.next[x]) flow[x] += drive;
-    }
+     if (flow) for (let x = h.a; x >= 0; x = r.next[x]) flow[x] += drive;
    }
   }
   if (!filledNow) break;
  }
- if (seats?.plan.lines.some(l => l.ok && l.kind === 'ferry')) for (const h of homes) {
-  if (h.a < 0 || !h.left) continue;
-  const targets = [...byTile.keys()].filter(a => comp[a] !== h.comp && tileLeft(a) > 0)
-   .map(a => ({ a, trip: seats.trip(h.a, a) })).filter(t => t.trip)
-   .sort((a, b) => a.trip!.minutes-b.trip!.minutes || a.a-b.a);
-  for (const { a } of targets) for (const w of byTile.get(a)!) {
-   const room = left.get(w.id)!; if (!room || !h.left) continue;
-   const bus = seats.board(h.a, a, Math.min(room, h.left), Infinity, h.wealth); if (!bus) continue;
-   left.set(w.id, room-bus.n); h.left -= bus.n; h.commuting += bus.n; h.by[w.z] += bus.n;
-   h.minutes += bus.minutes*bus.n; h.bus += bus.n;
+ if (seats?.plan.lines.some(l => l.ok && l.kind === 'ferry')) {
+  const claims = new Map<number, { h: Home; minutes: number }[]>();
+  for (const h of homes) {
+   if (h.a < 0 || !h.left || h.by[7] >= techWorkers(h.workers, h.edu)) continue;
+   const targets = [...byTile.keys()].filter(a => comp[a] !== h.comp && byTile.get(a)!.some(w => w.z === 7 && left.get(w.id)! > 0))
+    .map(a => ({ a, trip: seats.trip(h.a, a) })).filter(t => t.trip)
+    .sort((a, b) => a.trip!.minutes-b.trip!.minutes || a.a-b.a);
+   for (const target of targets) {
+    const list = claims.get(target.a) ?? []; list.push({ h, minutes: target.trip!.minutes }); claims.set(target.a, list);
+   }
+  }
+  for (const [a, list] of claims) for (const w of byTile.get(a)!) {
+   if (w.z !== 7) continue;
+   list.sort((p, q) => Math.floor(q.h.edu*10)-Math.floor(p.h.edu*10) || p.minutes-q.minutes || p.h.id-q.h.id);
+   for (const { h } of list) {
+    const count = Math.min(left.get(w.id)!, h.left, techWorkers(h.workers, h.edu)-h.by[7]); if (count <= 0) continue;
+    const bus = seats.board(h.a, a, count, Infinity, h.wealth); if (!bus) continue;
+    left.set(w.id, left.get(w.id)!-bus.n); h.left -= bus.n; h.commuting += bus.n; h.by[7] += bus.n;
+    h.minutes += bus.minutes*bus.n; h.bus += bus.n;
+   }
+  }
+  for (const h of homes) {
+   if (h.a < 0 || !h.left) continue;
+   const targets = [...byTile.keys()].filter(a => comp[a] !== h.comp && tileLeft(a) > 0)
+    .map(a => ({ a, trip: seats.trip(h.a, a) })).filter(t => t.trip)
+    .sort((a, b) => a.trip!.minutes-b.trip!.minutes || a.a-b.a);
+   for (const { a } of targets) for (const w of byTile.get(a)!) {
+    if (w.z === 7) continue;
+    const room = left.get(w.id)!; if (!room || !h.left) continue;
+    const bus = seats.board(h.a, a, Math.min(room, h.left), Infinity, h.wealth); if (!bus) continue;
+    left.set(w.id, room-bus.n); h.left -= bus.n; h.commuting += bus.n; h.by[w.z] += bus.n;
+    h.minutes += bus.minutes*bus.n; h.bus += bus.n;
+   }
   }
  }
  const filled = new Map<number, number>(); for (const w of works) filled.set(w.id, w.left-left.get(w.id)!);
@@ -214,12 +252,13 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
 // freight.ts). Commuters route around it, and it is part of the flow and cost returned.
 export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf, comp = roadComponents(city), transit?: TransitPlan, base?: Float32Array, visitors: Trip[] = [], fare?: Funding['fare']): Traffic {
  const n = city.size, N = n*n, homes: Home[] = [], works: Work[] = [];
+ const nursery = nurseryCoverage(city);
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  let supply = 0;
  for (const id of ids) {
   const b = city.buildings.get(id)!, z = ZONE_OF[b.kind]; if (!z) continue;
   const a = buildingAccess(city, b, access);
-  if (housesPeople(z)) { const w = Math.round(residents(b)*workforceShareOf(b)); if (w > 0) homes.push({ id, a, workers: w, left: w, comp: a >= 0 ? comp[a] : -1, minutes: 0, commuting: 0, internal: 0, bus: 0, by: [], wealth: wealthTierOf(b) }); }
+  if (housesPeople(z)) { const w = Math.round(residents(b)*workforceShareOf(b, nursery.get(b.y*n+b.x))); if (w > 0) homes.push({ id, a, workers: w, left: w, comp: a >= 0 ? comp[a] : -1, minutes: 0, commuting: 0, internal: 0, bus: 0, by: [], wealth: wealthTierOf(b), edu: educationOf(b) }); }
   if (offersJobs(z)) { const j = Math.max(0, Math.round(jobs(b))); supply += j; if (j > 0) works.push({ id, a, left: j, z }); }
  }
  const carryVisitors = (seats: Seats | null, cost: Float32Array, flow: Float32Array | null) => {

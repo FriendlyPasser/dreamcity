@@ -15,6 +15,7 @@ export const CLEAN = {
  windmill: { label: specs.windmill.label, cost: 1500, upkeep: 95, capacity: 420, desc: '在水边或地图边缘迎风转，水电供给更足' },
 } as const;
 export const WIND_EXPOSED = 1.5;
+export const NURSERY = { label: specs.nursery.label, cost: 1200, upkeep: 45, reach: 4, desc: '把小手交给老师，街坊也能安心出门上班' } as const;
 export const SHRINE_FESTIVAL_BOOST = .25;
 export const SHRINE_ATTRACTION = 45;
 export const cultureOpen = (city: City, b: Pick<Building, 'x' | 'y' | 'w' | 'd'>) =>
@@ -29,6 +30,19 @@ export const cultureAt = (b: Pick<Building, 'x' | 'y' | 'w' | 'd'>, p: Point, re
  const dx = Math.max(0, b.x-p.x, p.x-b.x-b.w+1), dy = Math.max(0, b.y-p.y, p.y-b.y-b.d+1);
  return Math.max(0, 1-Math.max(dx, dy)/(reach+1));
 };
+
+export function nurseryCoverage(city: City) {
+ const coverage = new Map<number, number>(), n = city.size;
+ for (const b of city.buildings.values()) if (b.kind === 'nursery' && cultureOpen(city, b)) {
+  for (let y = Math.max(0, b.y-NURSERY.reach); y < Math.min(n, b.y+b.d+NURSERY.reach); y++) {
+   for (let x = Math.max(0, b.x-NURSERY.reach); x < Math.min(n, b.x+b.w+NURSERY.reach); x++) {
+    const i = y*n+x, strength = cultureAt(b, { x, y }, NURSERY.reach);
+    coverage.set(i, Math.max(coverage.get(i) ?? 0, strength));
+   }
+  }
+ }
+ return coverage;
+}
 
 export function shrineCoverage(city: City) {
  const shrines = [...city.buildings.values()].filter(b => b.kind === 'shrine' && cultureOpen(city, b));
