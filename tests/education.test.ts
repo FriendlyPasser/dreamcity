@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { City, WATER, cloneBuilding } from '../src/core';
 import { EDUCATION, educationOf, settleEducation, techWorkers } from '../src/education';
 import { analyze, newState, step } from '../src/sim';
-import { computeTraffic, roadAccess, roadComponents } from '../src/traffic';
-import { planTransit, type BusLine } from '../src/transit';
+import { buildingAccess, computeTraffic, roadAccess, roadComponents } from '../src/traffic';
+import { Seats, planTransit, type BusLine } from '../src/transit';
 import { decodeSaveFile, encodeSaveFile, migrate, readSave, SAVE_VERSION, toStored } from '../src/savefile';
 
 const street = (c: City, y = 20) => c.roads.fill(1, y*c.size, (y+1)*c.size);
@@ -116,6 +116,28 @@ test('ferry-only tech allocation prefers educated homes and caps total tech empl
  const h = run().employment.homes.get(low.id)!;
  assert.ok(h.by[7] <= techWorkers(h.workers, 0));
  assert.ok(h.by[3] > 0, 'remaining workers ride to ordinary jobs');
+});
+
+test('ferry tech claimants choose their own nearest lab, not the first homes target order', () => {
+ const c = new City(128), n = c.size;
+ for (let y = 0; y < n; y++) for (let x = 40; x < 80; x++) c.terrain[y*n+x] = WATER;
+ for (const y of [20, 64]) for (let x = 0; x < n; x++) if (x < 40 || x >= 80) c.roads[y*n+x] = 1;
+ for (let y = 20; y <= 64; y++) for (const x of [34, 84]) c.roads[y*n+x] = 1;
+ const p = c.place('pier', 38, 21)!, q = c.place('pier', 80, 21)!;
+ const r = c.place('pier', 38, 65)!, s = c.place('pier', 80, 65)!;
+ const first = c.place('home', 34, 18)!, later = c.place('home', 34, 65)!;
+ first.edu = later.edu = 1;
+ const top = c.place('lab', 84, 18)!, bottom = c.place('lab', 84, 65)!;
+ const lines: BusLine[] = [{ id: 1, name: '渡轮', color: 1, mode: 'ferry', stops: [p.id, q.id, s.id, r.id], vehicles: 4 }];
+ const plan = planTransit(c, lines), access = roadAccess(c, 3), seats = new Seats(plan);
+ assert.ok(plan.lines.every(l => l.ok));
+ const home = buildingAccess(c, later, access);
+ const near = seats.trip(home, buildingAccess(c, bottom, access))!.minutes;
+ const far = seats.trip(home, buildingAccess(c, top, access))!.minutes;
+ assert.ok(near < far);
+ const traffic = computeTraffic(c, access, () => 10, 3, () => 100, roadComponents(c), plan);
+ assert.ok(traffic.employment.homes.get(later.id)!.by[7] > 0);
+ assert.ok(Math.abs(traffic.employment.homes.get(later.id)!.minutes-near) < 1e-6, JSON.stringify({ near, far, home: traffic.employment.homes.get(later.id) }));
 });
 
 test('v36 migrates homes to zero; education roundtrips, replays and rejects invalid values', () => {

@@ -207,22 +207,22 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
   if (!filledNow) break;
  }
  if (seats?.plan.lines.some(l => l.ok && l.kind === 'ferry')) {
-  const claims = new Map<number, { h: Home; minutes: number }[]>();
+  const claims: { h: Home; a: number; minutes: number }[] = [];
   for (const h of homes) {
    if (h.a < 0 || !h.left || h.by[7] >= techWorkers(h.workers, h.edu)) continue;
    const targets = [...byTile.keys()].filter(a => comp[a] !== h.comp && byTile.get(a)!.some(w => w.z === 7 && left.get(w.id)! > 0))
     .map(a => ({ a, trip: seats.trip(h.a, a) })).filter(t => t.trip)
     .sort((a, b) => a.trip!.minutes-b.trip!.minutes || a.a-b.a);
    for (const target of targets) {
-    const list = claims.get(target.a) ?? []; list.push({ h, minutes: target.trip!.minutes }); claims.set(target.a, list);
+    claims.push({ h, a: target.a, minutes: target.trip!.minutes });
    }
   }
-  for (const [a, list] of claims) for (const w of byTile.get(a)!) {
+  claims.sort((p, q) => Math.floor(q.h.edu*10)-Math.floor(p.h.edu*10) || p.minutes-q.minutes || p.h.id-q.h.id || p.a-q.a);
+  for (const { h, a } of claims) for (const w of byTile.get(a)!) {
    if (w.z !== 7) continue;
-   list.sort((p, q) => Math.floor(q.h.edu*10)-Math.floor(p.h.edu*10) || p.minutes-q.minutes || p.h.id-q.h.id);
-   for (const { h } of list) {
-    const count = Math.min(left.get(w.id)!, h.left, techWorkers(h.workers, h.edu)-h.by[7]); if (count <= 0) continue;
-    const bus = seats.board(h.a, a, count, Infinity, h.wealth); if (!bus) continue;
+   while (true) {
+    const count = Math.min(left.get(w.id)!, h.left, techWorkers(h.workers, h.edu)-h.by[7]); if (count <= 0) break;
+    const bus = seats.board(h.a, a, count, Infinity, h.wealth); if (!bus) break;
     left.set(w.id, left.get(w.id)!-bus.n); h.left -= bus.n; h.commuting += bus.n; h.by[7] += bus.n;
     h.minutes += bus.minutes*bus.n; h.bus += bus.n;
    }
