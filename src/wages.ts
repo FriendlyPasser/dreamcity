@@ -14,6 +14,7 @@ import type { Employment } from './traffic';
 import { resTaxRate, wealthTierOf } from './wealth';
 import { attendanceOf } from './health';
 import { readAge } from './age';
+import { universityCustom, workingUniversity } from './university';
 import { BASE_TAX } from './sim';
 import { childcarePay, INDUSTRY_GRANTS, industryGrantOf, industryPay, noFundingSpend, type Funding, type FundingSpend, type IndustryGrant } from './funding';
 
@@ -125,9 +126,11 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
    if (r.raw && g.raw > 0) { const f = firm(id), s = r.raw/g.raw; f.turnover += (rawLocal*P.farm+g.rawOut*T.rawOut)*s; }
   }
  });
+ const campus = workingUniversity(city);
  for (const [id, b] of city.buildings) {
   const z = ZONE_OF[b.kind]; if (!offersJobs(z)) continue;
   const f = firm(id), wage = WAGE[z] ?? 0, u = uses(b), bill = u.c*(b.occ ?? 1)*(WAGE[2] ?? 0)+u.i*(b.occ ?? 1)*wage;
+  if (campus && (z === 2 || z === 6)) f.turnover *= 1+universityCustom(campus, b);
   f.wages = (employment.filled.get(id) ?? 0)*wage;
   const jobs = (u.c+u.i)*(b.occ ?? 1), taxBase = Math.max(0, f.turnover-f.stock)*ECON.bizTax+jobs*ECON.jobTax;
   f.tax = taxBase*(z === 2 || z === 6 ? taxes.c : taxes.i);

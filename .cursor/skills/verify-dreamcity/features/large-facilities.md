@@ -11,6 +11,7 @@ From 城区 on, the **公共** tool has a 标准 / 大型 switch above the facil
 - `facility-card` with the browse tool on any of its tiles: `中学 大型公共设施 · 3×3`, its line, `覆盖 沿道路 26 格`, `本座容量 2400 人`, `片区服务 / 容量 N / M 人`, 地价. A small facility's card now reads `公共设施` with the same rows (小学: 800 人). A plant shows 供给 and 全城用量 / 供给.
 - `facility-tip` on a home inside an overloaded 小学 / 诊所 / 派出所 / 消防站 catchment: the reason ends `再建一座小学，或换成一座中学` once the large kind is unlocked.
 - `facility-look` draws each by day, night (windows) and in winter (snow on the park and the cooling tower).
+- `university` adds the one-per-city 4×4 campus under 大型 at 新城; see [university](./university.md).
 
 ## How to get to it (user POV)
 

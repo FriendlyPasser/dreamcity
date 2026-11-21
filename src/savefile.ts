@@ -71,6 +71,7 @@
 // 36  Finance policies (#112 step 4): neutral tiers, no accrued policy expenses, and no separately counted bus riders on old saves.
 // 37  Residence education (#109 step 2): older homes start at zero; secondary coverage, nursery kind and education/nursery wishes.
 // 38  Residence health (#109 step 3): older homes start at zero.
+// 39  University (#109 step 2): one street-fronting 4×4 campus per city; older saves only change version.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
@@ -96,7 +97,7 @@ import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
 
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 38;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 39;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -247,6 +248,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  35: raw => ({ ...raw, version: 36, sim: isObj(raw.sim) ? { ...raw.sim, funding: newFunding(), fundingBook: noFundingSpend(), busRiders: 0 } : raw.sim }),
  36: raw => ({ ...raw, version: 37, city: isObj(raw.city) && Array.isArray(raw.city.buildings) ? { ...raw.city, buildings: raw.city.buildings.map(b => isObj(b) && housesPeople(ZONE_OF[b.kind as Kind]) ? { ...b, edu: b.edu ?? 0 } : b) } : raw.city }),
  37: raw => ({ ...raw, version: 38, city: isObj(raw.city) && Array.isArray(raw.city.buildings) ? { ...raw.city, buildings: raw.city.buildings.map(b => isObj(b) && housesPeople(ZONE_OF[b.kind as Kind]) ? { ...b, health: b.health ?? 0 } : b) } : raw.city }),
+ 38: raw => ({ ...raw, version: 39 }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -330,6 +332,10 @@ function checkCity(raw: unknown): CityData {
   if ((o.kind === 'station' || o.kind === 'pier') && (o.w !== specs[o.kind].w || o.d !== specs[o.kind].d)) corrupt(`${at} 的客运设施占地无效`);
   if (isFreight(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的货运设施占地无效`);
   const kind = o.kind as Kind;
+  if (kind === 'university') {
+   if (o.w !== 4 || o.d !== 4) corrupt(`${at} 的大学占地无效`);
+   if (buildings.some(b => b.kind === 'university')) corrupt('大学每座城市只能有一座');
+  }
   if ((kind === 'library' || kind === 'nursery' || isCulture(kind) || isClean(kind)) && (o.w !== specs[kind].w || o.d !== specs[kind].d)) corrupt(`${at} 的街区设施占地无效`);
   if (o.kind === 'decor' && (!int(o.variant, 0, DECORS.length-1) || o.w !== 1 || o.d !== 1)) corrupt(`${at} 的装饰类型无效`);
   if (o.occ !== undefined && !(fin(o.occ) && (o.occ as number) >= 0 && (o.occ as number) <= 1)) corrupt(`${at} 的入住率无效`);

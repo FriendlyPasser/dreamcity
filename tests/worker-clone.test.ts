@@ -16,6 +16,26 @@ function host() {
 }
 const cloneAll = (posted: FromHost[]) => { for (const m of posted) assert.doesNotThrow(() => structuredClone(m), `${m.type} must be clonable`); };
 
+test('university kind and 4×4 footprint survive full and incremental worker snapshots and dump', () => {
+ const { h, posted } = host(), c = createEmpty(32), s = newState(); s.free = 1;
+ for (let x = 0; x < 32; x++) c.roads[10*32+x] = 1;
+ h.handle({ type: 'speed', speed: 0 });
+ h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s }); h.tick(0);
+ const mirror = new BuildingMirror(), snaps = () => posted.filter((m): m is Snapshot => m.type === 'state');
+ mirror.apply(structuredClone(snaps().at(-1)!.buildings));
+ h.handle({ type: 'edit', seq: 2, edit: { t: 'service', kind: 'university', p: { x: 4, y: 11 } } }); h.tick(1000);
+ const delta = snaps().at(-1)!; assert.equal(delta.buildings.full, false); mirror.apply(structuredClone(delta.buildings));
+ const b = mirror.list(delta.buildings).find(b => b.kind === 'university')!;
+ assert.ok(b); assert.deepEqual([b.w, b.d], [4, 4]);
+ h.handle({ type: 'dump', id: 3 });
+ const dump = posted.find((m): m is Extract<FromHost, { type: 'dump' }> => m.type === 'dump')!;
+ assert.equal(dump.city.buildings.find(b => b.kind === 'university')!.w, 4);
+ const fresh = host(); fresh.h.handle({ type: 'speed', speed: 0 }); fresh.h.handle({ type: 'load', seq: 1, city: dump.city, sim: dump.sim }); fresh.h.tick(0);
+ const full = fresh.posted.find((m): m is Snapshot => m.type === 'state')!;
+ assert.equal(full.buildings.full, true); assert.ok(full.buildings.set.some(b => b.kind === 'university'));
+ cloneAll(posted); cloneAll(fresh.posted);
+});
+
 test('education and health survive full and incremental worker snapshots, dump, demolition and undo', () => {
  const { h, posted } = host(), c = createEmpty(32), s = newState();
  h.handle({ type: 'speed', speed: 0 });
