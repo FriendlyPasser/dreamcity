@@ -103,7 +103,7 @@ const facadeOf=()=>sim.facade===1;
 let expandView=false;
 let city=openDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,lastSpeed=1,stress=false;
 let serviceKind:Facility='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
-let coveragePreview:{kind:ServiceKind;cov:Float32Array;gain:Float32Array}|null=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null,selectedStreet:{at:number,axis:'x'|'y'}|null=null;
+let coveragePreview:{kind:ServiceKind|'highschool';cov:Float32Array;gain:Float32Array}|null=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null,selectedStreet:{at:number,axis:'x'|'y'}|null=null;
 let pointer:{x:number;y:number}={x:0,y:0};
 
 let camera={x:innerWidth*.5,y:innerHeight*.52-city.size*16,zoom:1};
@@ -643,7 +643,7 @@ function paintBridge(x:number,y:number,level:number,r:()=>number,detail:boolean)
  if(!isRoad(x-1,y))rail(iso(x+.06,y),iso(x+.06,y+1));
  if(!isRoad(x+1,y))rail(iso(x+.94,y),iso(x+.94,y+1));
 }
-const isServiceLayer=(l:Layer):l is Exclude<ServiceKind,'utility'>=>SERVICE_KINDS.some(k=>k!=='utility'&&k===l);
+const isServiceLayer=(l:Layer):l is Exclude<ServiceKind,'utility'>|'highschool'=>l==='highschool'||SERVICE_KINDS.some(k=>k!=='utility'&&k===l);
 // Info layer tint for one chunk, from the latest analysis the worker sent.
 function paintInfo(c:Chunk){
  const g=c.info,S=city.size;g.clear();
@@ -868,7 +868,7 @@ function selectService(k:Facility){
  else if(base)serviceSize='small';
  paintFacilityGroups();
  $('#tool-hint').textContent=isLandmark(k)?`${LANDMARKS[k].desc} · 3×3 · 临街 · 每城一座 · 抬高周边 ${LANDMARKS[k].reach} 格的地价和满意度 · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:isPassenger(k)?passengerHint(k):isFreight(k)?freightHint(k):facilityHint(k,serviceBudget(sim,base??(k==='nursery'?'school':isCulture(k)?'park':'utility')),!!sim.free);
- if(tool==='service'){setLayer(isCulture(k)?'happiness':isFreight(k)?'traffic':base&&base!=='utility'?base:'none');updateServicePreview();}
+ if(tool==='service'){setLayer(k==='highschool'?'highschool':isCulture(k)?'happiness':isFreight(k)?'traffic':base&&base!=='utility'?base:'none');updateServicePreview();}
  paintHover();
 }
 function selectDensity(z:Zone){resZone=z;document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>{const on=Number(b.dataset.density)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
@@ -946,15 +946,15 @@ function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag')
 // whose cells change (now or on the previous cell) repaint their info layer.
 let previewBase:{key:string;dist:Uint8Array;cur:Float32Array}|null=null;
 function updateServicePreview(){
- const kind=serviceOf(serviceKind);
+ const kind=serviceKind==='highschool'?'highschool':serviceOf(serviceKind);
  if(tool!=='service'||!hover||!kind||kind==='utility'){clearServicePreview();return;}
- const bgt=serviceBudget(sim,kind);
+ const bgt=serviceBudget(sim,kind==='highschool'?'school':kind);
  const key=`${serviceKind}:${hover.x},${hover.y}:${cityVersion}:${bgt}`;if(key===previewKey)return;previewKey=key;
  const bk=`${serviceKind}:${cityVersion}:${bgt}`;
  if(previewBase?.key!==bk){const dist=previewBase&&previewBase.key.endsWith(`:${cityVersion}:${bgt}`)?previewBase.dist:roadDistance(city);previewBase={key:bk,dist,cur:effectiveCoverage(city,kind,bgt,dist).cov};}
  const m=servicePreview(city,serviceKind,bgt,previewBase.dist,hover,previewBase.cur);
  const gain=new Float32Array(m.cov.length);for(const i of m.gain)gain[i]=1;
- coveragePreview={kind,cov:m.cov,gain};
+ coveragePreview={kind:m.kind,cov:m.cov,gain};
  const touched=new Set<number>(),S=city.size;for(const i of m.changed)touched.add(((((i/S)|0)/CHUNK)|0)*chunkN+(((i%S)/CHUNK)|0));
  repaintInfoChunks(new Set([...previewChunks,...touched]));previewChunks=touched;
 }

@@ -631,11 +631,11 @@ export function safetyLabel(save: { sim: { day: number }; savedAt: number } | un
 // kind may be a large facility (#78): the preview is its base service's coverage with a 3×3 planned site of the large reach.
 export function servicePreview(city: City, kind: Facility, budget: number, dist: Uint8Array, at: Point, current?: Float32Array | null) {
  const base = kind === 'highschool' ? 'highschool' : serviceOf(kind)!, big = isLarge(kind) && kind !== 'highschool', { w, d } = specs[kind];
- const cur = (kind === 'highschool' ? null : current) ?? effectiveCoverage(city, base, budget, dist).cov;
+ const cur = current ?? effectiveCoverage(city, base, budget, dist).cov;
  const { cov, load } = effectiveCoverage(city, base, budget, dist, [{ x: at.x, y: at.y, w, d, big }]);
  const gain: number[] = [], changed: number[] = [];
  for (let i = 0; i < cov.length; i++) { const d = cov[i]-cur[i]; if (d > .08) gain.push(i); if (Math.abs(d) > 1e-4) changed.push(i); }
- return { cov, gain, changed, load };
+ return { kind: base, cov, gain, changed, load } as const;
 }
 
 /** HUD tooltip for 居民 / 岗位供给: keeps job supply apart from actual employment (#26). Workforce, supply and employment
