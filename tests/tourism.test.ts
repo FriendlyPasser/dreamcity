@@ -9,7 +9,7 @@ import { ledgerReport } from '../src/ledger';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
 import { roadAccess, roadComponents, computeTraffic } from '../src/traffic';
-import { planTransit } from '../src/transit';
+import { planTransit, TRANSIT } from '../src/transit';
 import { canUse, MILESTONES, unlockLevel } from '../src/progress';
 
 function town(station = false) {
@@ -140,13 +140,14 @@ test('tourists share transit seats; every passenger unable to board remains on t
  const mid = 20*96+40;
  assert.equal(empty.transit.riders, 0); assert.equal(empty.transit.lines[0], 0);
  assert.equal(drive.flow[mid], n); assert.ok(mixed.transit.lines[0] > 0);
- assert.equal(mixed.transit.riders, 0); assert.equal(mixed.transit.transfers, 0);
+ assert.equal(mixed.transit.residentRiders, 0); assert.equal(mixed.transit.transfers, 0);
+ assert.equal(mixed.transit.riders, mixed.transit.lines[0]);
  assert.ok(mixed.transit.lines[0] <= plan.lines[0].capacity);
  assert.ok(Math.abs(mixed.flow[mid]-empty.flow[mid]+mixed.transit.lines[0]-n) < 1);
  assert.equal(run([{ from, to: 80*96, n }]).transit.lines[0], 0);
  assert.equal(s.rng, newState().rng);
 });
-test('tourist boardings stay in line totals without inflating the resident commute share', () => {
+test('tourist boardings pay fares and enter forecasts without inflating the resident commute share', () => {
  const c = new City(96), s = newState();
  for (let x = 0; x < 80; x++) c.roads[20*96+x] = 1;
  c.place('station', 0, 17);
@@ -155,12 +156,17 @@ test('tourist boardings stay in line totals without inflating the resident commu
  c.place('gallery', 70, 21, 0, 0, { w: 1, d: 1, floors: 1 });
  const a = c.place('stop', 3, 19)!, b = c.place('stop', 70, 19)!;
  s.lines = [{ id: 1, name: '游客与居民', color: 0, stops: [a.id, b.id], vehicles: 8 }]; s.nextLine = 2;
- const { analysis } = step(c, s), traffic = analysis.traffic;
- assert.ok(s.tourists > 0, 'tourists arrive'); assert.ok(traffic.commuters > 0, 'residents commute'); assert.ok(s.riders > 0, 'residents board transit');
+ s.day = 29;
+ const { analysis, monthEnd } = step(c, s), traffic = analysis.traffic, resident = traffic.transit.residentRiders;
+ assert.ok(s.tourists > 0, 'tourists arrive'); assert.ok(traffic.commuters > 0, 'residents commute'); assert.ok(resident > 0, 'residents board transit');
  assert.ok(traffic.transit.lines[0] > traffic.commuters, 'combined line boardings exceed the resident commuter count');
  assert.equal(s.riders, traffic.transit.riders);
- assert.ok(100*s.riders/traffic.commuters <= 100, 'the resident commute share stays within 100%');
- assert.ok(traffic.transit.transfers <= s.riders, 'transfers count residents only');
+ assert.ok(100*resident/traffic.commuters <= 100, 'the resident commute share stays within 100%');
+ assert.ok(traffic.transit.transfers <= resident, 'transfers count residents only');
+ assert.equal(monthEnd, true); assert.equal(s.ledger.fares, Math.round(s.riders*TRANSIT.fare));
+ assert.ok(s.ledger.fares > resident*TRANSIT.fare, 'tourists add fare revenue');
+ const report = ledgerReport(c, s, analysis), residentOnly = ledgerReport(c, s, { ...analysis, traffic: { ...traffic, transit: { ...traffic.transit, riders: resident } } });
+ assert.equal(report.mtd.projectedIncome-residentOnly.mtd.projectedIncome, (s.riders-resident)*TRANSIT.fare);
 });
 test('tourism is deterministic and survives v32 migration, import/export and undo', () => {
  const a = town(true), b = town(true);

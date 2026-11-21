@@ -198,7 +198,7 @@ function updateHud(){
  const tBox=$('#treasury-box');tBox.hidden=Boolean(sim.free);
  if(!sim.free)$('#treasury-sum').textContent=`授信 ${yuan(creditLimit(sim))} · 在贷 ${sim.loans.length} 笔${sim.austerity.active?' · 紧缩中':''}`;
  hudFrame();
- {const on=sim.lines.length>0,all=analysis?.traffic.commuters??0,pct=all?Math.round(100*sim.riders/all):0,xf=analysis?.traffic.transit.transfers??0,trams=sim.lines.filter(l=>l.mode==='tram').length,t=on?`公共交通 · 今日 ${sim.riders} 人乘公共交通上班，占通勤 ${pct}%${xf?`，其中 ${xf} 人换乘一次`:''}，${sim.lines.length} 条线路${trams?`（电车 ${trams} 条）`:''}。点击看公共交通`:'公共交通 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公共交通';$('#bus').textContent=on?`${pct}%`:'—';$('#rail-bus .info-tip').textContent=t;$('#rail-bus').setAttribute('aria-label',t);}
+ {const on=sim.lines.length>0,all=analysis?.traffic.commuters??0,riders=analysis?.traffic.transit.residentRiders??0,pct=all?Math.round(100*riders/all):0,xf=analysis?.traffic.transit.transfers??0,trams=sim.lines.filter(l=>l.mode==='tram').length,t=on?`公共交通 · 今日 ${riders} 人乘公共交通上班，占通勤 ${pct}%${xf?`，其中 ${xf} 人换乘一次`:''}，${sim.lines.length} 条线路${trams?`（电车 ${trams} 条）`:''}。点击看公共交通`:'公共交通 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公共交通';$('#bus').textContent=on?`${pct}%`:'—';$('#rail-bus .info-tip').textContent=t;$('#rail-bus').setAttribute('aria-label',t);}
  if(tool==='transit')renderLines();
  $('#date').textContent=dateLabel(sim.day);paintFestChip();$('#jobs').textContent=`${sim.pop}/${sim.jobs}`;
  // #53: residents arrive from outside over roads that reach the map edge.
