@@ -164,6 +164,32 @@ test('新手引导：引导卡不挡工具栏和信息栏，打开设施选项�
   await expectClickable(page, ['[data-tool]', '#guide-skip', '#guide-go'], 'contextual hint');
 });
 
+test('设施选项：长引导与大型客货运设施不重叠，滚动可达末项 @layout', async ({ page, game }) => {
+  test.skip(viewport(page).width > 760 && viewport(page).height > 720, 'compact picker viewports');
+  await game.boot({ welcome: true });
+  await page.click('#start-guided');
+  await pause(game);
+  await game.dc(d => d.setMilestone(6));
+  await page.click('[data-size="large"]');
+  await page.locator('#guide-body').evaluate(e => { e.textContent = '先沿着大道规划城市，让居民能走到公共设施。'.repeat(5); });
+  const context = page.locator('.tool-context');
+  await expect.poll(async () => {
+    const [g, c] = await boxOf(page, ['#guide', '.tool-context']);
+    return c.y - g.y - g.height;
+  }).toBeGreaterThanOrEqual(11);
+  for (const selector of ['.toolbar', '#hud-money', '.city-box', '.demand-box']) {
+    const [c, b] = await boxOf(page, ['.tool-context', selector]);
+    expect(overlaps(c, b), `picker × ${selector}`).toBe(false);
+  }
+  await expect.poll(() => context.evaluate(e => e.scrollHeight > e.clientHeight)).toBe(true);
+  const tiles = page.locator('#services [data-service]:not([hidden])');
+  await expect(page.locator('[data-service="station"]')).not.toHaveAttribute('hidden');
+  await expect(page.locator('[data-service="depot"]')).not.toHaveAttribute('hidden');
+  await tiles.last().scrollIntoViewIfNeeded();
+  await expectClickable(page, [`[data-service="${await tiles.last().getAttribute('data-service')}"]`, '[data-tool]', '#guide-skip']);
+  await expect(context).toBeInViewport();
+});
+
 test('居民心愿：入口在里程碑旁可点，列表完整可见，Esc 关闭 @layout', async ({ page, game }) => {
   await game.boot();
   await expect.poll(() => game.dc(d => d.sim.wishes.length), { timeout: 15000 }).toBeGreaterThan(0);

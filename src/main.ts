@@ -1108,7 +1108,9 @@ window.addEventListener('keyup',e=>{if(isTypingTarget(e.target as HTMLElement|nu
 // A hidden tab gets no keyup either (and blur does not always fire first).
 // Leaving the page (tab hidden, window closed, app quit) saves the city; hidden comes first, while the page can still finish.
 document.addEventListener('visibilitychange',()=>{if(document.hidden){space=false;panKeys.clear();if(cityId)saves.autoSave();}});
-let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;render();});
+function sizeToolDock(){const guide=$('#guide'),top=guide.hidden?parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top')):guide.getBoundingClientRect().bottom+12;$('.dock').style.setProperty('--dock-top',`${top}px`);}
+const dockObserver=new ResizeObserver(sizeToolDock);dockObserver.observe($('#guide'));
+let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;sizeToolDock();render();});
 // The simulation clock lives in the worker; each frame only animates, interpolates and reports.
 if(E2E)app.ticker.maxFPS=30;
 let frames:number[]=[];app.ticker.add(t=>{
