@@ -9,7 +9,7 @@ import { districtAges, districtKey } from './life';
 import { hasShop } from './shops';
 import { monthOf, seasonOf, type Season } from './seasons';
 import { MOOD_BOOST_MAX } from './goals';
-import { serviceCoverage, SERVICES, type SimState } from './sim';
+import { effectiveCoverage, roadDistance, serviceBudget, serviceCoverage, SERVICES, type SimState } from './sim';
 
 export type TraceKind = 'table' | 'lamps' | 'benches' | 'umbrellas' | 'stalls' | 'poster' | 'snowman' | 'shovel' | 'crates' | 'stand'
  | 'ribbon' | 'lanterns' | 'bunting' | 'flowers' | 'mats' | 'chimes' | 'leaves' | 'leafpile' | 'boxes';
@@ -56,11 +56,19 @@ const bridges = (c: Ctx) => { const out: number[] = []; for (let i = 0; i < c.ci
 
 export const SOFT_EVENTS: SoftEvent[] = [
  { id: 'school_entry', title: '入学式', body: '校门口的新书包排成了小队。老师想给第一次上学的孩子留一张合影。',
-  spots: c => monthOf(c.s.day) !== 3 ? [] : each(c, b => b.kind === 'school' || b.kind === 'highschool').filter(school => {
-   const radius = school.kind === 'highschool' ? LARGE.highschool.radius : SERVICES.school.radius;
-   const cov = serviceCoverage(c.city, 'school', radius, [school], false);
-   return each(c, lived).reduce((sum, b) => sum + (cov[b.y*c.n+b.x] > .1 ? residentsOf(b)*readAge(b)[0] : 0), 0) >= AGE_EVENT.schoolChildren;
-  }).map(b => b.y*c.n+b.x),
+  spots: c => {
+   if (monthOf(c.s.day) !== 3) return [];
+   const budget = serviceBudget(c.s, 'school'), k = Math.sqrt(budget);
+   const effective = effectiveCoverage(c.city, 'school', budget, roadDistance(c.city)).cov;
+   return each(c, b => b.kind === 'school' || b.kind === 'highschool').filter(school => {
+    const radius = Math.round((school.kind === 'highschool' ? LARGE.highschool.radius : SERVICES.school.radius)*k);
+    const cov = serviceCoverage(c.city, 'school', radius, [school], false);
+    return each(c, lived).reduce((sum, b) => {
+     const i = b.y*c.n+b.x;
+     return sum + (cov[i] > .1 && effective[i] > .1 ? residentsOf(b)*readAge(b)[0] : 0);
+    }, 0) >= AGE_EVENT.schoolChildren;
+   }).map(b => b.y*c.n+b.x);
+  },
   choices: [
    { id: 'photo', label: '留下合影', note: '照片贴在了教室门边。每个名字，都认真写好了。', trace: 'poster', money: -100, mood: .03 },
    { id: 'flowers', label: '送一束花', note: '讲台上放了一束花。新的学期开始了。', trace: 'flowers', mood: .02 },

@@ -29,6 +29,23 @@ test('入学式 needs April and enough children in this school catchment', () =>
  home.occ = 1; city.remove(school.id); city.place('school', 50, 29);
  assert.ok(!eligible(city, s, 'school_entry'), 'children elsewhere do not count');
 });
+test('入学式 uses the education budget to shrink each school catchment', () => {
+ const { city, s, home, school } = town([.8, .2, 0]); s.day = 210;
+ city.remove(school.id);
+ const far = city.place('school', 26, 29)!;
+ const i = home.y*city.size+home.x;
+ assert.ok(analyze(city, s).coverage.school[i] > .1);
+ assert.ok(eligible(city, s, 'school_entry'));
+ s.budgets.school = .5;
+ assert.equal(analyze(city, s).coverage.school[i], 0);
+ assert.ok(!eligible(city, s, 'school_entry'), 'children outside the reduced reach do not count');
+ city.place('school', 16, 29);
+ const spots = eventCandidates(city, s).find(v => v.e.id === 'school_entry')!.spots;
+ assert.ok(spots.length > 0);
+ assert.ok(!spots.includes(far.y*city.size+far.x), 'another school cannot supply this school with children');
+ s.budgets.school = 1;
+ assert.ok(eventCandidates(city, s).find(v => v.e.id === 'school_entry')!.spots.includes(far.y*city.size+far.x));
+});
 test('成人式 needs January, adults and last settlement grown-ups', () => {
  const { city, s, home } = town([0, 1, 0]); s.day = 120; s.popYear.grewUp = AGE_EVENT.grewUp;
  assert.ok(eligible(city, s, 'coming_age'));
