@@ -86,7 +86,7 @@ import { FLOW_KEYS, noChain } from './goods';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 32;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 33;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -231,6 +231,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   const { letters, mailSeen, mailBorn, ...sim } = raw.sim;
   return { ...raw, version: 32, sim };
  },
+ 32: raw => ({ ...raw, version: 33, sim: isObj(raw.sim) ? { ...raw.sim, tourists: 0, touristTax: 0, festTourists: 0 } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -311,6 +312,7 @@ function checkCity(raw: unknown): CityData {
   if (!int(o.color, 0, 255) || !int(o.variant, 0, 255)) corrupt(`${at} 的外观数据无效`);
   if (isLandmark(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的地标占地无效`);
   if (isLarge(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的大型设施占地无效`);
+  if ((o.kind === 'station' || o.kind === 'pier') && (o.w !== specs[o.kind].w || o.d !== specs[o.kind].d)) corrupt(`${at} 的客运设施占地无效`);
   if (isFreight(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的货运设施占地无效`);
   if (o.kind === 'decor' && (!int(o.variant, 0, DECORS.length-1) || o.w !== 1 || o.d !== 1)) corrupt(`${at} 的装饰类型无效`);
   if (o.occ !== undefined && !(fin(o.occ) && (o.occ as number) >= 0 && (o.occ as number) <= 1)) corrupt(`${at} 的入住率无效`);
@@ -353,11 +355,13 @@ const DETAIL_NUMS = ['taxR', 'taxC', 'taxI', 'fares', 'rewards', 'roads', 'freig
 function checkMonthDetail(raw: unknown): MonthBreakdown {
  if (!isObj(raw)) return corrupt('模拟状态 history.detail 无效');
  for (const k of DETAIL_NUMS) if (!fin(raw[k]) || (raw[k] as number) < 0) corrupt(`模拟状态 history.detail.${k} 无效`);
+ if (raw.touristTax !== undefined && (!fin(raw.touristTax) || (raw.touristTax as number) < 0 || (raw.touristTax as number) > (raw.taxC as number))) corrupt('模拟状态 history.detail.touristTax 无效');
  const rl = raw.roadByLevel;
  if (!Array.isArray(rl) || rl.length !== 3 || !rl.every(v => fin(v) && (v as number) >= 0)) return corrupt('模拟状态 history.detail.roadByLevel 无效');
  if (!isObj(raw.svc)) return corrupt('模拟状态 history.detail.svc 无效');
  for (const k of SERVICE_KINDS) if (!fin(raw.svc[k]) || (raw.svc[k] as number) < 0) corrupt(`模拟状态 history.detail.svc.${k} 无效`);
  return {
+  touristTax: fin(raw.touristTax) && (raw.touristTax as number) >= 0 ? raw.touristTax as number : 0,
   taxR: raw.taxR as number, taxC: raw.taxC as number, taxI: raw.taxI as number, fares: raw.fares as number, rewards: raw.rewards as number,
   roads: raw.roads as number, roadByLevel: [rl[0] as number, rl[1] as number, rl[2] as number],
   svc: Object.fromEntries(SERVICE_KINDS.map(k => [k, (raw.svc as Raw)[k] as number])) as Record<ServiceKind, number>,
@@ -469,6 +473,7 @@ function checkSim(raw: unknown): SimState {
  s.wishOnce = [...new Set(s.wishOnce as WishKind[])];
  if (!Array.isArray(s.festLast) || s.festLast.length !== FESTIVALS.length || !s.festLast.every(v => int(v, 0, 1e9))) bad('festLast');
  if (!int(s.festGain, 0, 1e12)) bad('festGain');
+ for (const k of ['tourists', 'touristTax', 'festTourists'] as const) if (!fin(s[k]) || s[k] < 0) bad(k);
  if (!int(s.eventRng, -(2**31), 2**31-1)) bad('eventRng');
  if (!int(s.eventAt, -1, 2**31-1)) bad('eventAt');
  const events = new Set<string>(SOFT_EVENTS.map(e => e.id)), traces = new Set<string>(TRACE_KINDS);

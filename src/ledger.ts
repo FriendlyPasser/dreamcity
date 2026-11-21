@@ -3,6 +3,7 @@
 import { SERVICE_KINDS, yuan, type City, type ServiceKind } from './core';
 import { LARGE, largeOf } from './large';
 import { FREIGHT_SITES, isFreight } from './freight';
+import { PASSENGER_SITES } from './tourism';
 import { ROAD_LEVELS, ROAD_ORDER, isLevel, roadSpec, type RoadLevel } from './roads';
 import { monthOf } from './seasons';
 import {
@@ -70,6 +71,7 @@ type CityCounts = {
  largeSvc: Record<ServiceKind, number>;
  depots: number;
  docks: number;
+ stations: number; piers: number;
 };
 
 function countCityItems(city: City): CityCounts {
@@ -83,15 +85,17 @@ function countCityItems(city: City): CityCounts {
  }
  const smallSvc: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  const largeSvc: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
- let depots = 0, docks = 0;
+ let depots = 0, docks = 0, stations = 0, piers = 0;
  for (const b of city.buildings.values()) {
-  if (b.kind in smallSvc) smallSvc[b.kind as ServiceKind]++;
+  if (b.kind === 'station') stations++;
+  else if (b.kind === 'pier') piers++;
+  else if (b.kind in smallSvc) smallSvc[b.kind as ServiceKind]++;
   else if (isFreight(b.kind)) { if (b.kind === 'depot') depots++; else docks++; }
   else {
    for (const k of SERVICE_KINDS) if (b.kind === largeOf(k)) { largeSvc[k]++; break; }
   }
  }
- return { roads, roadRaw, smallSvc, largeSvc, depots, docks };
+ return { roads, roadRaw, smallSvc, largeSvc, depots, docks, stations, piers };
 }
 
 function emptyBreakdown(): MonthBreakdown {
@@ -226,8 +230,12 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
    ],
   },
   {
-   id: 'taxC', kind: 'income', label: '商业税', amount: detail.taxC, spark: spark(d => d.taxC),
-   items: [{ label: '商店与商住混合商铺', meta: `${fmt(c.cJobs)} 岗 · 税率 ${s.taxes.c}%`, amount: detail.taxC }],
+   id: 'taxC', kind: 'income', label: '商业税', amount: detail.taxC-(detail.touristTax ?? 0), spark: spark(d => d.taxC-(d.touristTax ?? 0)),
+   items: [{ label: '商店与商住混合商铺', meta: `${fmt(c.cJobs)} 岗 · 税率 ${s.taxes.c}%`, amount: detail.taxC-(detail.touristTax ?? 0) }],
+  },
+  {
+   id: 'touristTax', kind: 'income', label: '游客消费', amount: detail.touristTax ?? 0, spark: spark(d => d.touristTax ?? 0),
+   items: [{ label: '游客消费带来的商业税', meta: `税率 ${s.taxes.c}%`, amount: detail.touristTax ?? 0 }],
   },
   {
    id: 'taxI', kind: 'income', label: '工业税', amount: detail.taxI, spark: spark(d => d.taxI),
@@ -280,14 +288,18 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  ];
 
  if (detail.freight > 0 || spark(d => d.freight).some(v => v > 0)) {
-  const [depAmt, dockAmt] = apportion(detail.freight, [
+  const [depAmt, dockAmt, stationAmt, pierAmt] = apportion(detail.freight, [
    counts.depots * FREIGHT_SITES.depot.upkeep,
    counts.docks * FREIGHT_SITES.dock.upkeep,
+   counts.stations * PASSENGER_SITES.station.upkeep,
+   counts.piers * PASSENGER_SITES.pier.upkeep,
   ]);
   expenseRows.push({
-   id: 'freight', kind: 'expense', label: '货运', amount: detail.freight, spark: spark(d => d.freight),
+   id: 'freight', kind: 'expense', label: counts.stations || counts.piers ? '对外运输' : '货运', amount: detail.freight, spark: spark(d => d.freight),
    items: [
     ...(counts.depots ? [{ label: FREIGHT_SITES.depot.label, meta: `${counts.depots} 座 × ¥${FREIGHT_SITES.depot.upkeep}/月`, amount: depAmt }] : []),
+    ...(counts.stations ? [{ label: PASSENGER_SITES.station.label, meta: `${counts.stations} 座 × ¥${PASSENGER_SITES.station.upkeep}/月`, amount: stationAmt }] : []),
+    ...(counts.piers ? [{ label: PASSENGER_SITES.pier.label, meta: `${counts.piers} 座 × ¥${PASSENGER_SITES.pier.upkeep}/月`, amount: pierAmt }] : []),
     ...(counts.docks ? [{ label: FREIGHT_SITES.dock.label, meta: `${counts.docks} 座 × ¥${FREIGHT_SITES.dock.upkeep}/月`, amount: dockAmt }] : []),
    ],
   });

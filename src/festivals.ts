@@ -80,18 +80,19 @@ export function watersideHomes(city: City) {
 export const attendance = (pop: number, live: number) => Math.round(pop*(.2+.6*live)/10)*10;
 
 // What the summary says when a festival ends. last: the same festival's attendance a year before (0: first time).
-export type FestivalNote = { index: number; people: number; last: number; income: number };
+export type FestivalNote = { index: number; people: number; last: number; income: number; tourists?: number };
 const num = (v: number) => v.toLocaleString('zh-CN');
 export function festivalSummary(n: FestivalNote) {
  const f = FESTIVALS[n.index], head = `今年的${f.name}来了 ${num(n.people)} 人`;
  const diff = n.people-n.last, cmp = !n.last ? '这是城里第一次办。' : Math.abs(diff) <= Math.max(10, n.last*.05) ? '和去年差不多。' : diff > 0 ? `比去年多了 ${num(diff)} 人。` : `比去年少了 ${num(-diff)} 人。`;
- return `${head}，${cmp}${n.income > 0 ? `商店街多了 ¥${num(n.income)} 进账。` : ''}`;
+ return `${head}，${n.tourists ? `其中游客 ${num(n.tourists)} 人。` : ''}${cmp}${n.income > 0 ? `商店街多了 ¥${num(n.income)} 进账。` : ''}`;
 }
 
 /** One sim day of festivals, called by step() after the census (cJobs / pop: today's shop jobs and residents): during a festival, lift mood and add shop income by how
  * lively it is; on its last day, record who came and return the summary. Touches no rng. */
 export function stepFestival(city: City, s: SimState, cJobs: number, pop = s.pop): FestivalNote | null {
  const on = festivalOn(s.day); if (!on) return null;
+ s.festTourists = (s.festTourists ?? 0)+(s.tourists ?? 0);
  const { live } = liveliness(city, s, on.fest.id);
  if (FESTIVAL.effects) {
   s.moodBoost = Math.min(MOOD_BOOST_MAX, Math.max(s.moodBoost, FEST_BOOST.mood*live));
@@ -99,9 +100,9 @@ export function stepFestival(city: City, s: SimState, cJobs: number, pop = s.pop
   s.money += gain; s.festGain += gain;
  }
  if (on.dayOf < FESTIVAL_DAYS) return null;
- const note: FestivalNote = { index: on.index, people: attendance(pop, live), last: s.festLast[on.index] ?? 0, income: s.festGain };
+ const note: FestivalNote = { index: on.index, people: attendance(pop, live)+s.festTourists, ...(s.festTourists ? { tourists: s.festTourists } : {}), last: s.festLast[on.index] ?? 0, income: s.festGain };
  s.festLast = s.festLast.map((v, i) => i === on.index ? note.people : v);
- s.festGain = 0;
+ s.festGain = 0; s.festTourists = 0;
  return note;
 }
 

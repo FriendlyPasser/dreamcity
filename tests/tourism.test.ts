@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { City, WATER } from '../src/core';
+import { analyze, census, migrantRoom, newState, step, pinFree } from '../src/sim';
+import { applyEdit, beginUndo, finishUndo, serviceSpot, passengerReason } from '../src/edits';
+import { touristWant, touristCap, TOURIST } from '../src/tourism';
+import { festivalOn, festivalSummary, stepFestival } from '../src/festivals';
+import { ledgerReport } from '../src/ledger';
+import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
+import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
+import { roadAccess, roadComponents, computeTraffic } from '../src/traffic';
+import { planTransit } from '../src/transit';
+import { canUse, MILESTONES, unlockLevel } from '../src/progress';
+
+function town(station = false) {
+ const c = new City(64), s = newState(9); s.milestone = 8; s.money = 1e6;
+ for (let x = 0; x < 64; x++) c.roads[20*64+x] = 1;
+ c.place('shop', 40, 21); c.place('park', 30, 21); c.place('gallery', 50, 21);
+ if (station) assert.ok(applyEdit(c, s, { t: 'service', kind: 'station', p: { x: 0, y: 17 } }).ok);
+ return { c, s };
+}
+test('station and pier placement: edge, side road, side water, clear Chinese refusals', () => {
+ const { c, s } = town();
+ let spot = serviceSpot(c, s, 'station', { x: 8, y: 17 });
+ assert.match(passengerReason(spot, 'station'), /地图边缘/);
+ assert.equal(applyEdit(c, s, { t: 'service', kind: 'station', p: { x: 8, y: 17 } }).ok, false);
+ spot = serviceSpot(c, s, 'station', { x: 0, y: 4 }); assert.match(passengerReason(spot, 'station'), /一侧临街/);
+ assert.ok(serviceSpot(c, s, 'station', { x: 0, y: 17 }).ok);
+ let p = serviceSpot(c, s, 'pier', { x: 10, y: 18 }); assert.match(passengerReason(p, 'pier'), /没有河/);
+ c.terrain[17*64+9] = WATER;
+ p = serviceSpot(c, s, 'pier', { x: 10, y: 18 }); assert.match(passengerReason(p, 'pier'), /一侧挨着水边/);
+ c.terrain[17*64+10] = WATER;
+ assert.ok(applyEdit(c, s, { t: 'service', kind: 'pier', p: { x: 10, y: 18 } }).ok);
+ assert.equal(census(c).serviceUpkeep, 220+40);
+});
+test('passenger unlocks and free build use the existing paths', () => {
+ const { c, s } = town(); s.milestone = 0;
+ assert.equal(canUse(s, 'station'), false); assert.equal(canUse(s, 'pier'), false);
+ assert.equal(MILESTONES[unlockLevel('station')].pop, 1000);
+ assert.equal(MILESTONES[unlockLevel('pier')].pop, 3000);
+ assert.equal(MILESTONES[unlockLevel('ferry')].pop, 3000);
+ s.free = 1; pinFree(s); const money = s.money;
+ assert.ok(applyEdit(c, s, { t: 'service', kind: 'station', p: { x: 0, y: 17 } }).ok);
+ assert.equal(s.money, money);
+});
+test('no passenger transport means zero tourists; connected station/pier add capacity and festivals attract more', () => {
+ const { c, s } = town(); assert.equal(analyze(c, s).tourists, 0); assert.equal(touristCap(c), .2);
+ const base = touristWant(c, s).want;
+ s.day = Array.from({ length: 360 }, (_, i) => i).find(i => festivalOn(i))!;
+ assert.ok(touristWant(c, s).want > base);
+ const ordinary = town(true); assert.equal(touristCap(ordinary.c), 600.2);
+ assert.ok(analyze(ordinary.c, ordinary.s).tourists > 0);
+ ordinary.s.day = s.day; assert.ok(analyze(ordinary.c, ordinary.s).tourists > analyze(town(true).c, town(true).s).tourists);
+ for (let x = 0; x < 64; x++) ordinary.c.roads[20*64+x] = 0;
+ assert.equal(analyze(ordinary.c, ordinary.s).tourists, 0);
+});
+test('tourist spending reaches shop turnover, business tax, the month book and a reconciled ledger row', () => {
+ const { c, s } = town(), before = analyze(c, s);
+ assert.ok(applyEdit(c, s, { t: 'service', kind: 'station', p: { x: 0, y: 17 } }).ok);
+ const after = analyze(c, s), shop = [...c.buildings.values()].find(b => b.kind === 'shop')!;
+ assert.ok(after.econ.firms.get(shop.id)!.turnover > before.econ.firms.get(shop.id)!.turnover);
+ assert.ok(after.touristTax > 0); assert.ok(after.econ.stats.taxB > before.econ.stats.taxB);
+ s.day = 29; step(c, s);
+ assert.ok(s.tourists > 0); assert.equal(s.touristTax, 0);
+ const report = ledgerReport(c, s), row = report.incomeRows.find(r => r.label === '游客消费')!;
+ assert.ok(row.amount > 0);
+ assert.equal(report.incomeRows.reduce((n, r) => n+r.amount, 0), report.totalIncome);
+});
+test('tourists add road flow; migrants, station-area land value and commercial demand rise', () => {
+ const a = town(), b = town(true), ordinary = analyze(a.c, a.s), rail = analyze(b.c, b.s);
+ assert.ok(rail.traffic.flow.some((v, i) => v > ordinary.traffic.flow[i]));
+ assert.ok(rail.landValue[18*64+4] > ordinary.landValue[18*64+4]);
+ a.s.demand.r = b.s.demand.r = 10;
+ assert.ok(migrantRoom(b.s, 2, 1) > migrantRoom(a.s, 2));
+ assert.equal(TOURIST.migrants, 240);
+ step(a.c, a.s); step(b.c, b.s); assert.ok(b.s.demand.c > a.s.demand.c);
+});
+test('many road gates allow only a tiny whole-person trickle without a passenger facility', () => {
+ const { c, s } = town();
+ for (let x = 1; x < 20; x++) for (let y = 0; y < 20; y++) c.roads[y*64+x] = 1;
+ assert.ok(touristCap(c) >= 1 && touristCap(c) < 3);
+ const a = analyze(c, s);
+ assert.ok(a.tourists >= 1 && a.tourists < 3);
+ assert.ok(a.touristTax > 0);
+});
+test('festival counts tourists without rng and includes them in its summary', () => {
+ const { c, s } = town(true); s.tourists = 31;
+ s.day = Array.from({ length: 360 }, (_, i) => i).find(i => festivalOn(i)?.dayOf === 1)!;
+ let note = null;
+ for (let i = 0; i < 7; i++, s.day++) note = stepFestival(c, s, 10);
+ assert.equal(note?.tourists, 217); assert.match(festivalSummary(note!), /其中游客 217 人/); assert.equal(s.festTourists, 0);
+});
+test('tourists share transit seats; every passenger unable to board remains on the road', () => {
+ const c = new City(96), s = newState();
+ for (let x = 0; x < 80; x++) c.roads[20*96+x] = 1;
+ const a = c.place('stop', 5, 19)!, b = c.place('stop', 70, 19)!;
+ const access = roadAccess(c, 3), comp = roadComponents(c), from = 20*96+5, to = 20*96+70, n = 100000;
+ const plan = planTransit(c, [{ id: 1, name: '旅客线', color: 0, stops: [a.id, b.id] }], 1);
+ assert.ok(plan.lines[0].ok);
+ const run = (trips: { from: number; to: number; n: number }[], transit = true) => computeTraffic(c, access, undefined, undefined, undefined, comp, transit ? plan : undefined, undefined, trips);
+ const empty = run([]), drive = run([{ from, to, n }], false), mixed = run([{ from, to, n }]);
+ const mid = 20*96+40;
+ assert.equal(drive.flow[mid], n); assert.ok(mixed.transit.riders > 0);
+ assert.ok(mixed.transit.riders <= plan.lines[0].capacity);
+ assert.ok(Math.abs(mixed.flow[mid]-empty.flow[mid]+mixed.transit.riders-n) < 1);
+ assert.equal(run([{ from, to: 80*96, n }]).transit.riders, 0);
+ assert.equal(s.rng, newState().rng);
+});
+test('tourism is deterministic and survives v32 migration, import/export and undo', () => {
+ const a = town(true), b = town(true);
+ for (let i = 0; i < 4; i++) { step(a.c, a.s); step(b.c, b.s); }
+ assert.deepEqual(a.s, b.s); assert.deepEqual(a.c.serialize(), b.c.serialize());
+ const g = { city: a.c.serialize(), sim: a.s, savedAt: 1 };
+ assert.equal(SAVE_VERSION, 33); assert.deepEqual(decodeSaveFile(encodeSaveFile(g)).sim, a.s);
+ const raw = toStored(g); raw.version = 32;
+ const old = readSave(raw); assert.equal(old.sim.tourists, 0); assert.equal(old.sim.touristTax, 0); assert.equal(old.sim.festTourists, 0);
+ const { c, s } = town(), edit = { t: 'service', kind: 'station', p: { x: 0, y: 17 } } as const;
+ const pre = beginUndo(c, s, edit)!; assert.ok(applyEdit(c, s, edit).ok); const undo = finishUndo(c, s, pre);
+ assert.ok(applyEdit(c, s, { t: 'undo', rec: undo }).ok); assert.equal(touristCap(c), .2);
+ const broken = toStored(g); broken.sim = { ...a.s, tourists: -1 }; assert.throws(() => readSave(broken), /tourists/);
+});
+test('Worker edits acknowledge passenger sites and snapshots carry tourist state', () => {
+ const states: Snapshot[] = [], replies: FromHost[] = [], host = new SimHost(m => states.push(structuredClone(m)), () => 0, m => replies.push(structuredClone(m)));
+ const { c, s } = town(); host.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s });
+ host.handle({ type: 'edit', seq: 2, edit: { t: 'service', kind: 'station', p: { x: 0, y: 17 } } });
+ host.advance(); host.handle({ type: 'dump', id: 1 });
+ assert.ok(replies.some(m => m.type === 'ack' && m.seq === 2));
+ assert.ok(states.at(-1)?.buildings.set.some(b => b.kind === 'station'));
+ assert.ok(states.at(-1)?.analysis!.tourists! > 0);
+});
