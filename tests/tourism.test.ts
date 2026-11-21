@@ -121,6 +121,25 @@ test('tourist spending is zero without arrivals or reachable shops and respects 
  assert.equal(touristSpending(townWithStation.c, a.econ, a.tourists, 0), 0);
  assert.equal(a.econ.stats.turnover-before, a.tourists*TOURIST.spend);
 });
+test('disconnected shops receive only their own gate share, not a shopless station network budget', () => {
+ const c = new City(64), s = newState();
+ for (let x = 0; x <= 30; x++) c.roads[20*64+x] = 1;
+ for (let x = 45; x < 64; x++) c.roads[45*64+x] = 1;
+ c.place('station', 0, 17);
+ c.place('gallery', 20, 21, 0, 0, { w: 1, d: 1, floors: 1 });
+ const shop = c.place('shop', 55, 46, 0, 0, { w: 1, d: 1, floors: 1 })!, a = analyze(c, s);
+ const expected = a.tourists*(TOURIST.gate/touristCap(c))*TOURIST.spend;
+ assert.ok(a.tourists > 100, 'station tourists arrive'); assert.ok(a.touristTax > 0 && a.touristTax < 1, 'only the tiny gate share is taxed');
+ const before = a.econ.stats.turnover, shopBefore = a.econ.firms.get(shop.id)!.turnover;
+ touristSpending(c, a.econ, a.tourists, 1);
+ assert.ok(Math.abs(a.econ.stats.turnover-before-expected) < 1e-9, 'spending follows the gate capacity share');
+ assert.ok(Math.abs(a.econ.firms.get(shop.id)!.turnover-shopBefore-expected) < 1e-9, 'only the local shop receives that share');
+ c.roads[45*64+63] = 0;
+ const isolated = analyze(c, s, false), unchanged = isolated.econ.stats.turnover;
+ assert.ok(isolated.tourists > 100, 'the other network still receives tourists'); assert.equal(isolated.touristTax, 0);
+ assert.equal(touristSpending(c, isolated.econ, isolated.tourists, 1), 0);
+ assert.equal(isolated.econ.stats.turnover, unchanged);
+});
 test('festival counts tourists without rng and includes them in its summary', () => {
  const { c, s } = town(true); s.tourists = 31;
  s.day = Array.from({ length: 360 }, (_, i) => i).find(i => festivalOn(i)?.dayOf === 1)!;

@@ -1,4 +1,4 @@
-import { City, ZONE_OF, uses, type Kind } from './core';
+import { City, ZONE_OF, uses, type Building, type Kind } from './core';
 import { LANDMARKS } from './landmarks';
 import { festivalOn, liveliness, watersideHomes } from './festivals';
 import { buildingAccess, roadAccess, roadComponents, towardJobs, type Trip } from './traffic';
@@ -59,21 +59,26 @@ export function touristTrips(city: City, s: TouristMood, access: Int32Array, com
 }
 export function touristSpending(city: City, econ: Economy, tourists: number, taxes: number, access = roadAccess(city, 3), comp = roadComponents(city)) {
  if (!tourists) return 0;
- const arrivals = new Set(arrivalSites(city, access).map(s => comp[s.road]));
- const shops = [...city.buildings.values()].filter(b => {
-  if ((ZONE_OF[b.kind] !== 2 && ZONE_OF[b.kind] !== 6) || !econ.firms.has(b.id)) return false;
-  const road = buildingAccess(city, b, access);
-  return road >= 0 && arrivals.has(comp[road]);
- }).sort((a, b) => a.id-b.id);
- if (!shops.length) return 0;
- const spend = tourists*TOURIST.spend/shops.length;
+ const sites = arrivalSites(city, access), cap = sites.reduce((n, s) => n+s.cap, 0), capacities = new Map<number, number>();
+ if (!cap) return 0;
+ for (const site of sites) { const net = comp[site.road]; capacities.set(net, (capacities.get(net) ?? 0)+site.cap); }
+ const shops = new Map<number, Building[]>();
+ for (const b of [...city.buildings.values()].sort((a, b) => a.id-b.id)) {
+  if ((ZONE_OF[b.kind] !== 2 && ZONE_OF[b.kind] !== 6) || !econ.firms.has(b.id)) continue;
+  const road = buildingAccess(city, b, access), net = road >= 0 ? comp[road] : -1;
+  if (!capacities.has(net)) continue;
+  const list = shops.get(net) ?? []; list.push(b); shops.set(net, list);
+ }
  let tax = 0;
- for (const b of shops) {
-  const f = econ.firms.get(b.id)!, t = spend*ECON.bizTax*taxes;
-  f.turnover += spend; f.tax += t; f.profit += spend-t;
-  const u = uses(b), bill = (u.c*WAGE[2]+u.i*(WAGE[ZONE_OF[b.kind]] ?? 0))*(b.occ ?? 1);
-  f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill)) : 0;
-  econ.stats.turnover += spend; econ.stats.profit += spend-t; econ.stats.taxB += t; econ.stats.taxC = (econ.stats.taxC ?? 0)+t; tax += t;
+ for (const [net, targets] of shops) {
+  const spend = tourists*(capacities.get(net)!/cap)*TOURIST.spend/targets.length;
+  for (const b of targets) {
+   const f = econ.firms.get(b.id)!, t = spend*ECON.bizTax*taxes;
+   f.turnover += spend; f.tax += t; f.profit += spend-t;
+   const u = uses(b), bill = (u.c*WAGE[2]+u.i*(WAGE[ZONE_OF[b.kind]] ?? 0))*(b.occ ?? 1);
+   f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill)) : 0;
+   econ.stats.turnover += spend; econ.stats.profit += spend-t; econ.stats.taxB += t; econ.stats.taxC = (econ.stats.taxC ?? 0)+t; tax += t;
+  }
  }
  return tax;
 }
