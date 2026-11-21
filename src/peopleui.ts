@@ -6,6 +6,7 @@ import { NEED_KINDS, NEED_LABEL, peopleReport, type NeedKind, type NeedRow } fro
 import { ageSummary } from './age';
 import { wealthSummary } from './wealth';
 import { addresses, streetAt, streetsOf } from './names';
+import { yearParagraph, type YearReport } from './yearbook';
 
 export type PopSelection = { id?: number | null; street?: { at: number; axis: 'x' | 'y' } | null };
 
@@ -188,6 +189,7 @@ export function paintPeople(city: City, sim: SimState, analysis: Analysis | null
  const rep = peopleReport(city, sim, analysis);
  const sum = document.querySelector<HTMLElement>('#pop-summary')!;
  sum.textContent = `居民 ${rep.pop.toLocaleString('zh-CN')} 人 · 岗位 ${rep.jobs.toLocaleString('zh-CN')} · 在岗 ${rep.employed.toLocaleString('zh-CN')} · 幸福 ${Math.round(rep.happiness * 100)}%${rep.commute ? ` · 平均通勤 ${Math.round(rep.commute)} 分` : ''}`;
+ paintYearbook(sim);
 
  const flow = document.querySelector<HTMLElement>('#pop-flow')!;
  flow.textContent = '';
@@ -229,6 +231,42 @@ export function paintPeople(city: City, sim: SimState, analysis: Analysis | null
  ageEl.append(yr);
 
  for (const r of rep.needs) updateRow(r);
+}
+
+function paintYearbook(sim: SimState) {
+ let section = document.querySelector<HTMLElement>('#pop-yearbook');
+ if (!section) {
+  section = document.createElement('section'); section.id = 'pop-yearbook';
+  document.querySelector('#pop-summary')!.after(section);
+ }
+ const now = sim.yearReport, prev = sim.yearPrev;
+ section.hidden = !now;
+ if (!now) return;
+ section.textContent = '';
+ const title = document.createElement('h3'); title.textContent = '年度小结';
+ const paragraph = document.createElement('p'); paragraph.textContent = yearParagraph(now, prev);
+ const note = document.createElement('p'); note.className = 'yearbook-note';
+ note.textContent = '每年 3 月 1 日记下。入学按结算前儿童的十二分之一估算；收支只计已结算月份及提前还本，借款另记。';
+ const table = document.createElement('table');
+ const head = table.createTHead().insertRow();
+ for (const label of ['这一年的记录', '今年', '去年']) { const th = document.createElement('th'); th.scope = 'col'; th.textContent = label; head.append(th); }
+ const body = table.createTBody();
+ const numeric: [string, keyof YearReport][] = [['出生', 'births'], ['入学', 'entrants'], ['长大', 'grewUp'], ['老人离开', 'left'], ['搬入', 'movedIn'], ['搬出', 'movedOut'], ['现有人口', 'population'], ['收入', 'income'], ['支出', 'spend'], ['借入', 'borrowed'], ['偿还本金', 'repaid']];
+ const money = new Set(['income', 'spend', 'borrowed', 'repaid']);
+ const row = (label: string, a: string, b: string) => {
+  const tr = body.insertRow(), th = document.createElement('th'); th.scope = 'row'; th.textContent = label; tr.append(th);
+  for (const text of [a, b]) tr.insertCell().textContent = text;
+ };
+ for (const [label, key] of numeric) {
+  const format = (r: YearReport) => `${money.has(key) ? '¥' : ''}${Math.round(r[key] as number).toLocaleString('zh-CN')}`;
+  row(label, format(now), prev ? format(prev) : '—');
+ }
+ for (const [label, key] of [['主要收入', 'biggestIncome'], ['主要支出', 'biggestSpend']] as const) {
+  const format = (r: YearReport) => `${r[key].label} ¥${Math.round(r[key].amount).toLocaleString('zh-CN')}`;
+  row(label, format(now), prev ? format(prev) : '—');
+ }
+ row('已结算月份', `${now.months} 个月`, prev ? `${prev.months} 个月` : '—');
+ section.append(title, paragraph, table, note);
 }
 
 /** Paint and open the population breakdown modal. */

@@ -1,0 +1,38 @@
+import { test, expect, inside, viewport } from './fixtures';
+
+test('年度小结：春天结算后提醒常驻，点击看两年的记录，也可以收起 @layout', async ({ page, game }, info) => {
+ await game.boot();
+ await page.click('[data-speed="1"]'); await expect.poll(() => game.speed()).toBe('0');
+ const notice = page.locator('[data-alert="yearbook"]');
+ await expect(notice).toHaveCount(0);
+ await game.dc(d => d.setDay(180));
+ await page.click('[data-speed="1"]');
+ await expect(notice).toBeVisible();
+ await page.click('[data-speed="1"]'); await expect.poll(() => game.speed()).toBe('0');
+ await page.waitForTimeout(5500);
+ await expect(notice).toBeVisible();
+ await notice.click();
+ const dialog = page.locator('#pop-dialog'), section = page.locator('#pop-yearbook');
+ await expect(dialog).toBeVisible(); await expect(section).toContainText('年度小结');
+ await expect(section).toContainText('还没有去年的记录可以比较');
+ await expect(section.locator('thead')).toContainText('今年'); await expect(section.locator('thead')).toContainText('去年');
+ await expect(section).toContainText('入学'); await expect(section).toContainText('偿还本金');
+ await expect(notice).toHaveCount(0);
+ expect(inside((await dialog.boundingBox())!, viewport(page))).toBe(true);
+ expect(await dialog.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+ await page.screenshot({ path: info.outputPath('yearbook-first.png') });
+ await page.click('#pop-close');
+ await game.dc(d => d.setDay(540));
+ await page.click('[data-speed="1"]'); await expect(notice).toBeVisible();
+ await page.click('[data-speed="1"]'); await expect.poll(() => game.speed()).toBe('0');
+ await notice.click();
+ await expect(section).not.toContainText('还没有去年的记录可以比较');
+ await expect(section).toContainText(/比去年|和去年一样/);
+ await page.screenshot({ path: info.outputPath('yearbook-comparison.png') });
+ await page.click('#pop-close');
+ await game.dc(d => d.setDay(900));
+ await page.click('[data-speed="1"]'); await expect(notice).toBeVisible();
+ await page.click('[data-speed="1"]');
+ await page.getByRole('button', { name: '收起年度小结提醒' }).click();
+ await expect(notice).toHaveCount(0); await expect(dialog).toBeHidden();
+});

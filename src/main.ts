@@ -33,7 +33,8 @@ import { persistOnce, PERSIST_NOTE, type PersistState } from './persist';
 import { SaveManager, saveBeforeSwitch, migrateLegacy, saveText, cityLine, type Dump, type SaveReport } from './saving';
 import { inspectLot, cycle, centerOn, type Spot } from './blockers';
 import { formatTrends } from './trends';
-import { Vehicles, drawWalker } from './vehicles';
+import { Vehicles } from './vehicles';
+import { Pedestrians, drawLifeWalker, type LifeWalker } from './pedestrians';
 import { loadOf } from './traffic';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { seasonOf, clockLabel, DAY_SECONDS, SEASON_LABEL, WEATHER_LABEL, type Season, type Weather } from './seasons';
@@ -83,6 +84,7 @@ $('#scene').appendChild(app.canvas);
 const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),fx=new Graphics(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,cars,streetLayer,objects,trainLayer,fx,overlay,markers);
 let ground=new Graphics(),lamps=new Graphics();
 const vehicles=new Vehicles(cars,trainLayer),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
+const pedestrians=new Pedestrians();
 // Festivals and event traces (#82): stalls and people on the ground under the buildings, lanterns and bunting over them, their
 // night glow untinted (like lamp pools), fireworks in screen space under the rain.
 const festive=new Festive(app.renderer,E2E?{resolution:1,antialias:false}:undefined);world.addChildAt(festive.ground,world.getChildIndex(objects));world.addChildAt(festive.air,world.getChildIndex(objects)+1);world.addChildAt(festive.glow,world.getChildIndex(festive.air)+1);app.stage.addChildAt(festive.sky,app.stage.getChildIndex(sky));
@@ -260,6 +262,10 @@ function updateAlerts(){
  const box=$('#alerts');
  // Rebuilt only when the chips' markup changes (not on every snapshot), so a chip under the pointer stays clickable.
  const bits:string[]=[];
+ if(sim.yearReport&&sim.yearSeen!==sim.yearReport.day){
+  bits.push('<button type="button" class="chip" data-alert="yearbook">✧ 年度小结，写好了</button>');
+  bits.push('<button type="button" class="chip" data-alert="yearDismiss" aria-label="收起年度小结提醒">✕</button>');
+ }
  if(!sim.free&&sim.austerity.active)bits.push('<button type="button" class="chip bad" data-alert="austerity" title="连续 3 个月底资金为负触发紧缩：停批新建与新贷款、预算上限 100%，月底资金转正自动解除">⚠ 财政紧缩中</button>');
  if(sum.noUtility)bits.push(`<button type="button" class="chip warn" data-alert="noUtility" title="点击轮流定位每一处">⚡ ${sum.noUtility} 处无水电</button>`);
  if(sum.abandoned)bits.push(`<button type="button" class="chip bad" data-alert="abandoned" title="点击轮流定位每一处">🏚 ${sum.abandoned} 栋空置</button>`);
@@ -276,6 +282,12 @@ function updateAlerts(){
   box.hidden=!bits.length;
   box.querySelectorAll<HTMLButtonElement>('[data-alert]').forEach(b=>b.onclick=()=>{
    const kind=b.dataset.alert!;
+   if(kind==='yearbook'||kind==='yearDismiss'){
+    const day=sim.yearReport?.day;
+    if(day!==undefined)edit({t:'yearSeen',day});
+    if(kind==='yearbook')openPeople(city,sim,analysis,{id:selectedId,street:selectedStreet});
+    updateAlerts();saves.autoSave();return;
+   }
    if(kind==='event'){reopenSoftEvent();return;}
    if(kind==='austerity'){closeDrawers();openLedger(city,sim,analysis);focusTreasury();return;}
    if(kind==='cash'){closeDrawers();openLedger(city,sim,analysis);return;}
@@ -687,16 +699,17 @@ let litShown=false;
 // Walkers stand up to ~15px tall, so drawn flat under the buildings (like cars) a lawn or wall behind them hides their bodies.
 // Each frame they are slotted into the building order by the same depth key as the building sort, one Graphics per gap.
 const walkerPool:Graphics[]=[];
+function lifeWalkers(){return pedestrians.walkers.filter(w=>{const p=iso(w.x,w.y),x=camera.x+p.x*camera.zoom,y=camera.y+p.y*camera.zoom;return x>=0&&x<=innerWidth&&y>=20&&y<=innerHeight;});}
 function placeWalkers(){
  for(const g of walkerPool){g.clear();g.parent?.removeChild(g);}
- const spots=vehicles.walkers;if(!spots.length)return;
+ const spots:LifeWalker[]=[...vehicles.walkers,...lifeWalkers()].sort((a,b)=>(a.x+a.y)-(b.x+b.y));if(!spots.length)return;
  const keys=ordered.map(depthKey);
  for(let start=0,used=0;start<spots.length;used++){
   const depth=2*(spots[start].x+spots[start].y);let lo=0,hi=keys.length;
   while(lo<hi){const m=(lo+hi)>>1;if(keys[m]<=depth)lo=m+1;else hi=m;}
   const limit=lo<keys.length?keys[lo]:Infinity;let end=start+1;while(end<spots.length&&2*(spots[end].x+spots[end].y)<limit)end++;
   const g=walkerPool[used]??(walkerPool[used]=new Graphics());g.tint=tint;
-  for(let k=start;k<end;k++){const w=spots[k];drawWalker(g,w.x,w.y,w.color,w.walked);}
+  for(let k=start;k<end;k++)drawLifeWalker(g,spots[k]);
   const next=lo<ordered.length?sprites.get(ordered[lo].id)?.sprite:undefined;
   if(next?.parent===objects)objects.addChildAt(g,objects.getChildIndex(next));else objects.addChild(g);
   start=end;
@@ -1288,6 +1301,7 @@ let frames:number[]=[];app.ticker.add(t=>{
  const dt=Math.min(t.elapsedMS,100)/1000;
  panFromKeys(dt);
  vehicles.update(city,speed?analysis?.traffic??null:null,dt,[0,1,1.5,2][speed],analysis?.moves,analysis?.transit.plan,analysis?.freight);
+ pedestrians.update(city,cityVersion,ambience.time,dt,speed>0,reducedMotion.matches);
  placeWalkers();
  celebrationFrame(dt);
  growth.frame(dt);
@@ -1326,6 +1340,8 @@ function panFromKeys(dt:number){
 }
 
 Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,trucks:vehicles.trucks,buses:vehicles.buses,ferries:vehicles.ferries,trains:vehicles.trains,trams:vehicles.trams,pathStats:vehicles.pathStats,sim:{...sim},
+ pedestrians:Object.freeze({child:lifeWalkers().filter(w=>w.kind==='child').length,elder:lifeWalkers().filter(w=>w.kind==='elder').length,adult:lifeWalkers().filter(w=>w.kind==='adult').length}),
+ pedestrianSpots:pedestrians.walkers.map(w=>Object.freeze({kind:w.kind,x:w.x,y:w.y})),
  counts:counts(city),chunks:{total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs},worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq:ledger.sentSeq,inFlight:ledger.inFlight},
  festival:festivalOn(sim.day)?.fest.id??null,festive:{pieces:festive.pieces,marks:festive.marks,bursts:festive.bursts,sparks:festive.sparkCount,crowd:vehicles.crowd,reduced:reducedMotion.matches,chip:$('#fest').textContent},
  growth:{rising:born.size,puffs:growth.puffCount,flashes:growth.flashCount,sways:growth.swayCount,landings:growth.landings,flashed:growth.flashed,swayed:growth.swayed,maxLean:+growth.maxLean.toFixed(3),skipped:growth.skipped},celebration:{active:celeb.active,size:celeb.size,phase:celeb.phase,moving:celeb.moving,count:celeb.count,skipped:celeb.skipped,bursts:celeb.bursts,sparks:celeb.sparkCount,confetti:celeb.confettiCount,glow,flags:glow>0?[...sprites.values()].filter(s=>s.flag?.visible).length:0,albumDue:albumDue.length,still:stillWhy},photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,volume:sound.volume,persist:persistState,lit:[...sprites.values()].filter(s=>s.lit).length,

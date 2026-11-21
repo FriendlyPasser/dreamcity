@@ -65,10 +65,13 @@
 // 31  Residential wealth tiers and savings (#111 step 4): optional b.wealth ('poor' | 'rich'; omitted when 'mid') and sparse
 //     packed city.savings. Older saves start at savings = 0 ('mid'), no grace period.
 // 32  Remove resident mail (#134): discard letters, mailSeen and mailBorn; completion notices carry residents’ thanks.
+// 33  Passenger sites and tourists (#108 step 4).
+// 34  Settlement-year reports (#111 step 5): observation counters, current/previous reports and dismissed notice day.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
 import { defaultAgeOf, noPopYear } from './age';
+import { noYearFlow } from './yearbook';
 import { upgradeState, newBudgets, HISTORY_MONTHS, WISH_SALT, EVENT_SALT, type SimState, type MonthPoint, type MonthBreakdown } from './sim';
 import { NEED_KINDS, noPopFlow } from './people';
 import { MAX_TRACES, TRACE_KINDS, SOFT_EVENTS } from './events';
@@ -86,7 +89,7 @@ import { FLOW_KEYS, noChain } from './goods';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 33;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 34;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -232,6 +235,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   return { ...raw, version: 32, sim };
  },
  32: raw => ({ ...raw, version: 33, sim: isObj(raw.sim) ? { ...raw.sim, tourists: 0, touristTax: 0, festTourists: 0 } : raw.sim }),
+ 33: raw => ({ ...raw, version: 34, sim: isObj(raw.sim) ? { ...raw.sim, yearFlow: noYearFlow(), yearReport: null, yearPrev: null, yearSeen: -1 } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -376,6 +380,20 @@ function checkSim(raw: unknown): SimState {
  const s = upgradeState(structuredClone(raw) as Partial<SimState>), bad = (what: string) => corrupt(`模拟状态 ${what} 无效`);
  delete (s as Raw).needsFrom;
  if (!int(s.day, 0, 1e9)) bad('day');
+ if (!isObj(s.yearFlow)) bad('yearFlow');
+ for (const k of ['movedIn', 'movedOut', 'borrowed', 'earlyRepaid'] as const) if (!fin(s.yearFlow[k]) || s.yearFlow[k] < 0) bad(`yearFlow.${k}`);
+ if (!int(s.yearSeen, -1, 1e9)) bad('yearSeen');
+ for (const k of ['yearReport', 'yearPrev'] as const) {
+  const r = s[k];
+  if (r === null) continue;
+  if (!isObj(r)) bad(k);
+  for (const field of ['day', 'births', 'entrants', 'grewUp', 'left', 'movedIn', 'movedOut', 'population', 'income', 'spend', 'borrowed', 'repaid', 'months'] as const) if (!fin(r![field]) || r![field] < 0) bad(`${k}.${field}`);
+  if (!int(r!.day, 0, 1e9) || !int(r!.months, 0, 12)) bad(k);
+  for (const field of ['biggestIncome', 'biggestSpend'] as const) {
+   const category = r![field];
+   if (!isObj(category) || typeof category.label !== 'string' || category.label.length > 40 || !fin(category.amount) || category.amount < 0) bad(`${k}.${field}`);
+  }
+ }
  for (const k of ['money', 'pop', 'jobs', 'lastIncome', 'lastUpkeep', 'commute', 'happiness', 'budget'] as const) if (!fin(s[k])) bad(k);
  if (!int(s.rng, -(2**31), 2**31-1)) bad('rng');
  if (s.pop < 0 || s.jobs < 0 || s.commute < 0) bad('人口 / 岗位 / 通勤');

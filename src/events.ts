@@ -2,11 +2,14 @@
 // that fits the season and what the city has (snow, a harvest, a new bridge, the first bus). Each has two choices; whichever is
 // picked leaves a trace on the map for a while (a market on that street, snowmen by the road), drawn by the presentation layer
 // from sim.traces. Events roll on their own stream (sim.eventRng), never the simulation's rng or the wishes' stream.
-import { WATER, ZONE_OF, housesPeople, type Building, type City } from './core';
+import { WATER, ZONE_OF, housesPeople, residentsOf, type Building, type City } from './core';
+import { readAge } from './age';
+import { LARGE } from './large';
+import { districtAges, districtKey } from './life';
 import { hasShop } from './shops';
-import { seasonOf, type Season } from './seasons';
+import { monthOf, seasonOf, type Season } from './seasons';
 import { MOOD_BOOST_MAX } from './goals';
-import type { SimState } from './sim';
+import { effectiveCoverage, roadDistance, serviceBudget, serviceCoverage, SERVICES, type SimState } from './sim';
 
 export type TraceKind = 'table' | 'lamps' | 'benches' | 'umbrellas' | 'stalls' | 'poster' | 'snowman' | 'shovel' | 'crates' | 'stand'
  | 'ribbon' | 'lanterns' | 'bunting' | 'flowers' | 'mats' | 'chimes' | 'leaves' | 'leafpile' | 'boxes';
@@ -14,7 +17,8 @@ export const TRACE_KINDS: TraceKind[] = ['table', 'lamps', 'benches', 'umbrellas
 // A choice's mark on the map: what, on which tile, until which day.
 export type Trace = { kind: TraceKind; at: number; until: number };
 export const TRACE_DAYS = 20, MAX_TRACES = 6, EVENT_COOLDOWN = 60, EVENT_CHANCE = .35;
-export type SoftEventId = 'neighbor' | 'rain_day' | 'market' | 'snow_day' | 'harvest' | 'bridge_open' | 'first_bus' | 'picnic' | 'cool_night' | 'leaves' | 'newcomers';
+export type SoftEventId = 'neighbor' | 'rain_day' | 'market' | 'snow_day' | 'harvest' | 'bridge_open' | 'first_bus' | 'picnic' | 'cool_night' | 'leaves' | 'newcomers' | 'school_entry' | 'coming_age' | 'wedding' | 'golden_wedding';
+export const AGE_EVENT = { schoolChildren: 24, ceremonyAdults: 60, grewUp: 8, weddingShare: .75, weddingAdults: 16, seniorShare: .45, seniors: 8 };
 export type EventChoice = { id: string; label: string; note: string; trace: TraceKind; money?: number; mood?: number };
 type Ctx = { city: City; s: SimState; n: number; season: Season };
 export type SoftEvent = {
@@ -51,6 +55,49 @@ const trees = (c: Ctx, color: number) => each(c, b => b.kind === 'tree' && b.col
 const bridges = (c: Ctx) => { const out: number[] = []; for (let i = 0; i < c.city.roads.length; i++) if (c.city.roads[i] && c.city.terrain[i] === WATER) out.push(i); return out; };
 
 export const SOFT_EVENTS: SoftEvent[] = [
+ { id: 'school_entry', title: '入学式', body: '校门口的新书包排成了小队。老师想给第一次上学的孩子留一张合影。',
+  spots: c => {
+   if (monthOf(c.s.day) !== 3) return [];
+   const budget = serviceBudget(c.s, 'school'), k = Math.sqrt(budget);
+   const effective = effectiveCoverage(c.city, 'school', budget, roadDistance(c.city)).cov;
+   return each(c, b => b.kind === 'school' || b.kind === 'highschool').filter(school => {
+    const radius = Math.round((school.kind === 'highschool' ? LARGE.highschool.radius : SERVICES.school.radius)*k);
+    const cov = serviceCoverage(c.city, 'school', radius, [school], false);
+    return each(c, lived).reduce((sum, b) => {
+     const i = b.y*c.n+b.x;
+     return sum + (cov[i] > .1 && effective[i] > .1 ? residentsOf(b)*readAge(b)[0] : 0);
+    }, 0) >= AGE_EVENT.schoolChildren;
+   }).map(b => b.y*c.n+b.x);
+  },
+  choices: [
+   { id: 'photo', label: '留下合影', note: '照片贴在了教室门边。每个名字，都认真写好了。', trace: 'poster', money: -100, mood: .03 },
+   { id: 'flowers', label: '送一束花', note: '讲台上放了一束花。新的学期开始了。', trace: 'flowers', mood: .02 },
+  ] },
+ { id: 'coming_age', title: '成人式', body: '今年长大的孩子，穿着整齐的衣服回到街区。想和从前的邻居再坐一会儿。',
+  spots: c => monthOf(c.s.day) === 0 && c.s.popYear.grewUp >= AGE_EVENT.grewUp && each(c, lived).reduce((sum, b) => sum+residentsOf(b)*readAge(b)[1], 0) >= AGE_EVENT.ceremonyAdults ? homes(c) : [],
+  choices: [
+   { id: 'gather', label: '摆一张长桌', note: '长桌边，说起了小时候的事。', trace: 'table', money: -150, mood: .04 },
+   { id: 'card', label: '写一张贺卡', note: '贺卡放进衣袋。往后的路，慢慢走。', trace: 'poster', mood: .02 },
+  ] },
+ { id: 'wedding', title: '街区里的婚礼', body: '街角的一对年轻人要办婚礼。邻居想把门前那一小段路装点起来。',
+  spots: c => {
+   if (c.season !== 'spring' && c.season !== 'autumn') return [];
+   const districts = districtAges(c.city);
+   return streets(c, each(c, b => {
+    const d = districts.get(districtKey(c.city, b.x, b.y));
+    return lived(b) && !!d && d.adults/d.population >= AGE_EVENT.weddingShare && d.adults >= AGE_EVENT.weddingAdults;
+   }));
+  },
+  choices: [
+   { id: 'flowers', label: '摆上鲜花', note: '鲜花摆到门口。路过的人都轻声说了祝福。', trace: 'flowers', money: -100, mood: .03 },
+   { id: 'ribbon', label: '系上彩带', note: '彩带在风里轻轻动。今天的街角很温柔。', trace: 'ribbon', mood: .02 },
+  ] },
+ { id: 'golden_wedding', title: '金婚纪念', body: '楼里两位老人一起走过了很多年。邻居想陪他们在门口坐一坐，听听从前的街。',
+  spots: c => streets(c, each(c, b => lived(b) && readAge(b)[2] >= AGE_EVENT.seniorShare && residentsOf(b)*readAge(b)[2] >= AGE_EVENT.seniors)),
+  choices: [
+   { id: 'tea', label: '泡一壶茶', note: '茶慢慢凉了，故事还没说完。', trace: 'table', money: -80, mood: .03 },
+   { id: 'bench', label: '搬来长椅', note: '两个人并肩坐着，看街上的人来来往往。', trace: 'benches', mood: .02 },
+  ] },
  { id: 'neighbor', title: '邻里小聚', body: '几户人家想在街口摆一张长桌，分享刚烤好的面包。要不要帮他们挪开路边的花箱？',
   spots: c => c.season === 'winter' ? [] : homes(c),
   choices: [
