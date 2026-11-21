@@ -48,7 +48,8 @@ export type Edit =
  // Loans (#112 step 2): borrow a tiered loan or repay early to waive future interest.
  | { t: 'borrow'; tier: LoanTier } | { t: 'repay'; id: number }
  // Free build (#84): turn this city into a free-build city. One way: nothing turns it back.
- | { t: 'freeBuild' };
+ | { t: 'freeBuild' }
+ | { t: 'yearSeen'; day: number };
 // sound names a cue in audio.ts; msg is the status line.
 export type EditResult = { ok: boolean; msg?: string; sound?: 'road'|'zone'|'demolish'|'plant'|'build'|'error'; n?: number };
 // Undo works on cells, not whole-city snapshots: a record keeps only the roads/zones of the touched cells and the buildings
@@ -72,7 +73,7 @@ export type UndoRecord = {
  // City event choices (#82): the event as it was pending, and what the choice changed (money, mood lift, the trace it left).
  event?: { id: string; at: number; day: number; money: number; mood: number; trace: Trace | null };
  // Loans (#112 step 2): borrowed loan record to undo before month-end settlement.
- loan?: { id: number; tier: LoanTier; principal: number };
+ loan?: { id: number; tier: LoanTier; principal: number; yearDay?: number };
 };
 // Expansion is not undoable: the purchase is final (like a milestone).
 export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'vehicles', 'lane', 'track', 'acceptWish', 'declineWish', 'event', 'borrow']);
@@ -164,7 +165,7 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
    ? (() => {
       const beforeSet = new Set(pre.loanIdsBefore);
       const added = sim.loans.find(l => !beforeSet.has(l.id));
-      return added ? { id: added.id, tier: added.tier, principal: LOAN_TIERS[added.tier].principal } : undefined;
+      return added ? { id: added.id, tier: added.tier, principal: LOAN_TIERS[added.tier].principal, yearDay: sim.yearReport?.day ?? -1 } : undefined;
      })()
    : undefined };
 }
@@ -176,6 +177,8 @@ function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
   if (!check.ok) return fail(check.reason);
   sim.loans = sim.loans.filter(l => l.id !== u.loan!.id);
   sim.money -= u.loan.principal;
+  if ((u.loan.yearDay ?? -1) === (sim.yearReport?.day ?? -1)) sim.yearFlow.borrowed = Math.max(0, sim.yearFlow.borrowed - u.loan.principal);
+  else if (sim.yearReport) sim.yearReport.borrowed = Math.max(0, sim.yearReport.borrowed - u.loan.principal);
   return { ok: true, sound: 'demolish', msg: `已撤销${u.label}，退还借款本金 ${yuan(u.loan.principal)}。` };
  }
  if (u.wish) return undoWish(sim, u, u.wish);
@@ -476,6 +479,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    };
    sim.loans = [...sim.loans, loan];
    sim.money += spec.principal;
+   sim.yearFlow.borrowed += spec.principal;
    return { ok: true, sound: 'build', msg: `借入${spec.label} ${yuan(spec.principal)}。期限 ${spec.months} 个月，月利率 ${(spec.monthlyRate * 100).toFixed(1)}%。` };
   }
   case 'repay': {
@@ -485,8 +489,14 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (sim.money < loan.remaining) return fail(`资金不够：提前还清需要 ${yuan(loan.remaining)}。`);
    const spec = LOAN_TIERS[loan.tier];
    sim.money -= loan.remaining;
+   sim.yearFlow.earlyRepaid += loan.remaining;
    sim.loans = sim.loans.filter(l => l.id !== e.id);
    return { ok: true, sound: 'build', msg: `已提前结清${spec.label}（#${loan.id}），偿还本金 ${yuan(loan.remaining)}。` };
+  }
+  case 'yearSeen': {
+   if (!sim.yearReport || e.day !== sim.yearReport.day) return { ok: false };
+   sim.yearSeen = e.day;
+   return { ok: true };
   }
   case 'freeBuild': {
    if (sim.free) return fail('这座城市已经是自由建造了。');
@@ -498,4 +508,4 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
  }
 }
 // Edits that change the analysis (map, taxes, budget), as opposed to bookkeeping.
-export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='queueEvent' && e.t!=='acceptWish' && e.t!=='declineWish' && e.t!=='borrow' && e.t!=='repay';
+export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='queueEvent' && e.t!=='acceptWish' && e.t!=='declineWish' && e.t!=='borrow' && e.t!=='repay' && e.t!=='yearSeen';

@@ -25,6 +25,7 @@ import { computeSatisfaction, noPopFlow, worstNeed, type NeedScores, type PopFlo
 import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, readAge, serviceDemandOf, settleAnnualAge, workersOf, type AnnualPopStats } from './age';
 import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity, type ActiveLoan, type AusterityState } from './loans';
 import { computeWealthLayer, diluteSavingsOnArrival, seedSteadyWealth, settleDailySavings, syncWealthTiers } from './wealth';
+import { buildYearReport, schoolEntrants, noYearFlow, type YearFlow, type YearReport } from './yearbook';
 // farm / mill: extra demand for farmland and workshops from the food chain (#53), on top of i (see demandOf); forest / lab:
 // the same for forestry (wood for daily goods) and tech parks (appliances), #103. mill takes the larger of food's and daily
 // goods' workshop gaps.
@@ -40,6 +41,7 @@ export const SVC_NAME: Record<ServiceKind, string> = { utility: '水电', police
 export const newBudgets = (v = 1): Budgets => ({ utility: v, police: v, fire: v, school: v, clinic: v, park: v });
 export const serviceBudget = (s: Pick<SimState, 'budget'> & Partial<Pick<SimState, 'budgets'>>, k: ServiceKind): number => s.budgets?.[k] ?? s.budget ?? 1;
 export type SimState = {
+ yearFlow: YearFlow; yearReport: YearReport | null; yearPrev: YearReport | null; yearSeen: number;
  day: number; money: number; rng: number; demand: Demand; pop: number; jobs: number; lastIncome: number; lastUpkeep: number;
  taxes: Taxes; budget: number; budgets: Budgets; happiness: number; ledger: Ledger; commute: number;
  // employed / jobless: workers with and without a job (no road, no route or too few jobs), from the day's commute analysis
@@ -163,6 +165,7 @@ export const newState = (seed = 1): SimState => ({
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3, farm: 0, mill: 0, forest: 0, lab: 0 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
  taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, budgets: newBudgets(), happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0, imports: 0, exports: 0, fares: 0, transit: 0, taxR: 0, wages: 0, loanInterest: 0, loanRepay: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, tutorial: -1, history: [], historyFrom: 0,
  cityName: '未命名街区', goalsDone: [], facade: 0, pendingEvent: null, eventDay: 0, moodBoost: 0, migrants: 0, movedIn: 0, popFlow: noPopFlow(), popYear: noPopYear(),
+ yearFlow: noYearFlow(), yearReport: null, yearPrev: null, yearSeen: -1,
  food: noChain(), daily: noChain(), appl: noChain(), trade: { imports: 0, exports: 0 }, lines: [], nextLine: 1, riders: 0, lanes: [], tracks: [], streets: [],
  wishes: [], wishSeq: 1, wishRng: (seed^WISH_SALT)|0, wishNext: 0, wishDeclined: [], wishOnce: [],
  festLast: [0, 0, 0, 0], festGain: 0, tourists: 0, touristTax: 0, festTourists: 0, eventRng: (seed^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [], free: 0, challenge: '', chMonths: 0, chDone: 0,
@@ -825,6 +828,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  settleDailySavings(city, a.econ.homes);
  s.tourists = a.tourists; s.touristTax += a.touristTax;
  const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, milestones: [], goals: [], softEvent: null, wishes: [], festival: null, analysis: a };
+ let entrants: number | null = null;
  // Growth: sample empty, zoned, serviced lots within reach of a road.
  // New buildings only move in while the plants have spare capacity.
  const lots: number[][] = [[], [], [], [], [], [], [], [], [], []];
@@ -873,14 +877,17 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  let room = s.migrants; const came = new Map<number, number>();
  for (const w of want) { if (room <= 0) break; const k = Math.min(room, w.room); room -= k; const oldPop = occOf(w.b)*uses(w.b).r; applyInMigration(w.b, k); diluteSavingsOnArrival(city, w.b, oldPop, k); came.set(w.b.id, k); }
  s.movedIn = Math.round(s.migrants-room);
+ s.yearFlow.movedIn += s.movedIn;
  s.popFlow.movedIn += s.movedIn;
  for (const [id, lost] of gone) {
   const b = city.buildings.get(id); if (!b || lost <= 0) continue;
   s.popFlow.movedOut += lost;
+  s.yearFlow.movedOut += lost;
   const k = worstNeed(a.needs, b.y * n + b.x, readAge(b));
   s.popFlow.reasons[k] = (s.popFlow.reasons[k] ?? 0) + lost;
  }
  if (isAnnualSettlementDay(s.day)) {
+  entrants = schoolEntrants(city);
   const yr = settleAnnualAge(city, a);
   s.popYear = { day: s.day, ...yr };
  }
@@ -990,6 +997,11 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  const moneyPreWish = s.money;
  res.wishes = stepWishes(city, s, a);
  if (!s.free && s.money > moneyPreWish) s.bookMore.rewards += s.money - moneyPreWish;
+ if (entrants !== null) {
+  s.yearPrev = s.yearReport;
+  s.yearReport = buildYearReport(s, s.popYear, entrants, s.pop);
+  s.yearFlow = noYearFlow();
+ }
  pinFree(s); // goals and wishes may have paid out
  return res;
 }

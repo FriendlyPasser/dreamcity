@@ -16,6 +16,22 @@ function host() {
 }
 const cloneAll = (posted: FromHost[]) => { for (const m of posted) assert.doesNotThrow(() => structuredClone(m), `${m.type} must be clonable`); };
 
+test('settlement-year reports, previous year, notice dismissal and dumps clone cleanly', () => {
+ const { h, posted } = host();
+ const c = createEmpty(16), s = newState(7); s.day = 180;
+ h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s });
+ h.advance();
+ assert.equal(h.sim.yearReport?.day, 180);
+ h.handle({ type: 'edit', seq: 2, edit: { t: 'yearSeen', day: 180 } });
+ assert.equal(h.sim.yearSeen, 180);
+ h.handle({ type: 'edit', seq: 3, edit: { t: 'day', day: 540 } });
+ h.advance();
+ assert.equal(h.sim.yearPrev?.day, 180);
+ assert.equal(h.sim.yearReport?.day, 540);
+ h.handle({ type: 'dump', id: 17 });
+ cloneAll(posted);
+});
+
 test('snapshots with a completed goal, acks and dumps all survive structuredClone', () => {
  const { h, posted } = host();
  const c = createEmpty(64);

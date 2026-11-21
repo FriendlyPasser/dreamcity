@@ -260,6 +260,10 @@ function updateAlerts(){
  const box=$('#alerts');
  // Rebuilt only when the chips' markup changes (not on every snapshot), so a chip under the pointer stays clickable.
  const bits:string[]=[];
+ if(sim.yearReport&&sim.yearSeen!==sim.yearReport.day){
+  bits.push('<button type="button" class="chip" data-alert="yearbook">✧ 年度小结，写好了</button>');
+  bits.push('<button type="button" class="chip" data-alert="yearDismiss" aria-label="收起年度小结提醒">✕</button>');
+ }
  if(!sim.free&&sim.austerity.active)bits.push('<button type="button" class="chip bad" data-alert="austerity" title="连续 3 个月底资金为负触发紧缩：停批新建与新贷款、预算上限 100%，月底资金转正自动解除">⚠ 财政紧缩中</button>');
  if(sum.noUtility)bits.push(`<button type="button" class="chip warn" data-alert="noUtility" title="点击轮流定位每一处">⚡ ${sum.noUtility} 处无水电</button>`);
  if(sum.abandoned)bits.push(`<button type="button" class="chip bad" data-alert="abandoned" title="点击轮流定位每一处">🏚 ${sum.abandoned} 栋空置</button>`);
@@ -276,6 +280,12 @@ function updateAlerts(){
   box.hidden=!bits.length;
   box.querySelectorAll<HTMLButtonElement>('[data-alert]').forEach(b=>b.onclick=()=>{
    const kind=b.dataset.alert!;
+   if(kind==='yearbook'||kind==='yearDismiss'){
+    const day=sim.yearReport?.day;
+    if(day!==undefined)edit({t:'yearSeen',day});
+    if(kind==='yearbook')openPeople(city,sim,analysis,{id:selectedId,street:selectedStreet});
+    updateAlerts();saves.autoSave();return;
+   }
    if(kind==='event'){reopenSoftEvent();return;}
    if(kind==='austerity'){closeDrawers();openLedger(city,sim,analysis);focusTreasury();return;}
    if(kind==='cash'){closeDrawers();openLedger(city,sim,analysis);return;}

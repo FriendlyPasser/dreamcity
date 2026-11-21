@@ -645,6 +645,13 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 .pop-dialog .eyebrow{display:block;margin-bottom:.15rem}
 .pop-dialog h2{margin:0 0 .2rem;font-size:var(--fs-title)}
 .pop-dialog .close{top:14px;right:14px}
+#pop-yearbook{margin:8px 0 12px;font-size:var(--fs-min);overflow-wrap:anywhere}
+#pop-yearbook h3{margin:0 0 5px}
+#pop-yearbook p{margin:5px 0 8px;line-height:1.6}
+#pop-yearbook table{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}
+#pop-yearbook th,#pop-yearbook td{padding:3px 5px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+#pop-yearbook th:first-child{text-align:left;width:30%}
+#pop-yearbook .yearbook-note{color:var(--muted)}
 .pop-sum{font-size:var(--fs-min);color:var(--muted);margin:0 0 8px}
 .pop-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px;margin-bottom:8px;align-items:stretch}
 .pop-flow,.pop-age{border:1.5px solid var(--outline-soft);border-radius:var(--r-md);background:var(--raised);padding:7px 10px;font-size:var(--fs-min);display:grid;gap:3px;align-content:start}
