@@ -653,7 +653,7 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
  const final = CHAINS.map(k => bal[k.id]), freight: FreightInfo = { ...trucks, stats: { ...freightFlowStats(final, nets), trucks: trucks.stats.trucks }, cargo: netCargo(final) }, trade = tradeNets(bal);
  const econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes);
- const touristTax = touristSpending(city, econ, visitors.trips, taxes.c);
+ const touristTax = touristSpending(city, econ, visitors.tourists, taxes.c, access, comp);
  const supply = new Float32Array(N).fill(-1), supplyDaily = new Float32Array(N).fill(-1), supplyAppl = new Float32Array(N).fill(-1);
  const layerOf = { food: supply, daily: supplyDaily, appl: supplyAppl };
  for (const k of CHAINS) for (const [id, v] of bal[k.id as keyof typeof bal].share) {

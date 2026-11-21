@@ -1,7 +1,7 @@
 import { City, ZONE_OF, uses, type Kind } from './core';
 import { LANDMARKS } from './landmarks';
 import { festivalOn, liveliness, watersideHomes } from './festivals';
-import { buildingAccess, roadAccess, towardJobs, type Trip } from './traffic';
+import { buildingAccess, roadAccess, roadComponents, towardJobs, type Trip } from './traffic';
 import type { SimState } from './sim';
 import { ECON, WAGE, type Economy } from './wages';
 import { noChain } from './goods';
@@ -47,38 +47,33 @@ export function touristTrips(city: City, s: TouristMood, access: Int32Array, com
  const sampled = sites.slice().sort((a, b) => b.cap-a.cap || a.road-b.road).slice(0, TOURIST.maxTrips), sampledCap = sampled.reduce((n, s) => n+s.cap, 0);
  for (const site of sampled) {
   const dist = towardJobs(city, cost, [site.road]).dist;
-  const roads = targets.map(b => ({ id: b.id, road: buildingAccess(city, b, access), landmark: Object.hasOwn(LANDMARKS, b.kind) }))
+  const reachable = targets.map(b => ({ id: b.id, road: buildingAccess(city, b, access), landmark: Object.hasOwn(LANDMARKS, b.kind) }))
    .filter(t => t.road >= 0 && comp[t.road] === comp[site.road])
-   .sort((a, b) => Number(b.landmark)-Number(a.landmark) || dist[a.road]-dist[b.road] || a.id-b.id)
-   .slice(0, Math.max(1, Math.floor(TOURIST.maxTrips/Math.max(1, sampled.length)))).map(t => t.road);
+   .sort((a, b) => Number(b.landmark)-Number(a.landmark) || dist[a.road]-dist[b.road] || a.id-b.id);
+  const selected = reachable.slice(0, Math.max(1, Math.floor(TOURIST.maxTrips/Math.max(1, sampled.length)))), shop = reachable.find(t => !t.landmark);
+  if (shop && !selected.some(t => !t.landmark)) selected[selected.length-1] = shop;
+  const roads = selected.map(t => t.road);
   for (const to of roads) trips.push({ from: site.road, to, n: tourists*site.cap/sampledCap/roads.length*TOURIST.peak });
  }
  return { tourists, trips };
 }
-export function touristSpending(city: City, econ: Economy, trips: Trip[], taxes: number) {
- if (!trips.length) return 0;
- const shops = [...city.buildings.values()].filter(b => (ZONE_OF[b.kind] === 2 || ZONE_OF[b.kind] === 6) && econ.firms.has(b.id));
- const access = roadAccess(city, 3);
- const fronts = new Map<number, typeof shops>();
- for (const b of shops) {
-  const road = buildingAccess(city, b, access), list = fronts.get(road) ?? [];
-  list.push(b); fronts.set(road, list);
- }
- const totals = new Map<number, { all: number; shops: number }>();
- for (const trip of trips) {
-  const n = totals.get(trip.from) ?? { all: 0, shops: 0 };
-  n.all += trip.n; if (fronts.has(trip.to)) n.shops += trip.n; totals.set(trip.from, n);
- }
+export function touristSpending(city: City, econ: Economy, tourists: number, taxes: number, access = roadAccess(city, 3), comp = roadComponents(city)) {
+ if (!tourists) return 0;
+ const arrivals = new Set(arrivalSites(city, access).map(s => comp[s.road]));
+ const shops = [...city.buildings.values()].filter(b => {
+  if ((ZONE_OF[b.kind] !== 2 && ZONE_OF[b.kind] !== 6) || !econ.firms.has(b.id)) return false;
+  const road = buildingAccess(city, b, access);
+  return road >= 0 && arrivals.has(comp[road]);
+ }).sort((a, b) => a.id-b.id);
+ if (!shops.length) return 0;
+ const spend = tourists*TOURIST.spend/shops.length;
  let tax = 0;
- for (const trip of trips) {
-  const targets = fronts.get(trip.to) ?? [], total = totals.get(trip.from)!;
-  for (const b of targets) {
-   const f = econ.firms.get(b.id)!, spend = trip.n/total.shops*total.all/TOURIST.peak*TOURIST.spend/targets.length, t = spend*ECON.bizTax*taxes;
-   f.turnover += spend; f.tax += t; f.profit += spend-t;
-   const u = uses(b), bill = (u.c*WAGE[2]+u.i*(WAGE[ZONE_OF[b.kind]] ?? 0))*(b.occ ?? 1);
-   f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill)) : 0;
-   econ.stats.turnover += spend; econ.stats.profit += spend-t; econ.stats.taxB += t; econ.stats.taxC = (econ.stats.taxC ?? 0)+t; tax += t;
-  }
+ for (const b of shops) {
+  const f = econ.firms.get(b.id)!, t = spend*ECON.bizTax*taxes;
+  f.turnover += spend; f.tax += t; f.profit += spend-t;
+  const u = uses(b), bill = (u.c*WAGE[2]+u.i*(WAGE[ZONE_OF[b.kind]] ?? 0))*(b.occ ?? 1);
+  f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill)) : 0;
+  econ.stats.turnover += spend; econ.stats.profit += spend-t; econ.stats.taxB += t; econ.stats.taxC = (econ.stats.taxC ?? 0)+t; tax += t;
  }
  return tax;
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { City, WATER } from '../src/core';
 import { analyze, census, migrantRoom, newState, step, pinFree } from '../src/sim';
 import { applyEdit, beginUndo, finishUndo, serviceSpot, passengerReason } from '../src/edits';
-import { touristWant, touristCap, touristTrips, TOURIST } from '../src/tourism';
+import { touristWant, touristCap, touristTrips, touristSpending, TOURIST } from '../src/tourism';
 import { festivalOn, festivalSummary, stepFestival } from '../src/festivals';
 import { ledgerReport } from '../src/ledger';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
@@ -94,6 +94,32 @@ test('each arrival site picks nearest landmarks first, then nearest shops, not l
  assert.deepEqual(trips.slice(0, 2).map(t => t.to), [20*128+4, 20*128+100]);
  assert.equal(trips[2].to, 20*128+10);
  assert.ok(!trips.some(t => t.to === 20*128+90));
+});
+test('many arrival gates reserve shop trips and spend the whole day budget beyond sampled destinations', () => {
+ const c = new City(64), s = newState();
+ for (let x = 1; x <= 31; x++) c.roads[x] = 1;
+ for (let y = 0; y <= 20; y++) c.roads[y*64+1] = 1;
+ for (let x = 1; x <= 50; x++) c.roads[20*64+x] = 1;
+ c.place('gallery', 5, 21, 0, 0, { w: 1, d: 1, floors: 1 });
+ const shops = [40, 45].map(x => c.place('shop', x, 21, 0, 0, { w: 1, d: 1, floors: 1 })!);
+ for (let x = 30; x <= 45; x++) c.roads[50*64+x] = 1;
+ const isolated = c.place('shop', 40, 51, 0, 0, { w: 1, d: 1, floors: 1 })!;
+ const access = roadAccess(c, 3), comp = roadComponents(c), visitors = touristTrips(c, s, access, comp), a = analyze(c, s);
+ assert.equal(visitors.tourists, 3); assert.equal(visitors.trips.length, 31);
+ assert.ok(visitors.trips.every(t => t.to === 20*64+40));
+ assert.ok(a.touristTax > 0);
+ const before = shops.map(b => a.econ.firms.get(b.id)!.turnover), untouched = a.econ.firms.get(isolated.id)!.turnover;
+ assert.ok(touristSpending(c, a.econ, visitors.tourists, 1, access, comp) > 0);
+ for (const [i, b] of shops.entries()) assert.equal(a.econ.firms.get(b.id)!.turnover-before[i], visitors.tourists*TOURIST.spend/shops.length);
+ assert.equal(a.econ.firms.get(isolated.id)!.turnover, untouched);
+});
+test('tourist spending is zero without arrivals or reachable shops and respects a zero business tax rate', () => {
+ const c = new City(64), s = newState(), econ = analyze(c, s).econ;
+ assert.equal(touristSpending(c, econ, 0, 1), 0);
+ assert.equal(touristSpending(c, econ, 10, 1), 0);
+ const townWithStation = town(true), a = analyze(townWithStation.c, townWithStation.s), before = a.econ.stats.turnover;
+ assert.equal(touristSpending(townWithStation.c, a.econ, a.tourists, 0), 0);
+ assert.equal(a.econ.stats.turnover-before, a.tourists*TOURIST.spend);
 });
 test('festival counts tourists without rng and includes them in its summary', () => {
  const { c, s } = town(true); s.tourists = 31;
