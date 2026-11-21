@@ -330,7 +330,7 @@ function checkCity(raw: unknown): CityData {
   if ((o.kind === 'station' || o.kind === 'pier') && (o.w !== specs[o.kind].w || o.d !== specs[o.kind].d)) corrupt(`${at} 的客运设施占地无效`);
   if (isFreight(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的货运设施占地无效`);
   const kind = o.kind as Kind;
-  if ((kind === 'nursery' || isCulture(kind) || isClean(kind)) && (o.w !== specs[kind].w || o.d !== specs[kind].d)) corrupt(`${at} 的街区设施占地无效`);
+  if ((kind === 'library' || kind === 'nursery' || isCulture(kind) || isClean(kind)) && (o.w !== specs[kind].w || o.d !== specs[kind].d)) corrupt(`${at} 的街区设施占地无效`);
   if (o.kind === 'decor' && (!int(o.variant, 0, DECORS.length-1) || o.w !== 1 || o.d !== 1)) corrupt(`${at} 的装饰类型无效`);
   if (o.occ !== undefined && !(fin(o.occ) && (o.occ as number) >= 0 && (o.occ as number) <= 1)) corrupt(`${at} 的入住率无效`);
   if (o.edu !== undefined && !(fin(o.edu) && (o.edu as number) >= 0 && (o.edu as number) <= 1)) corrupt(`${at} 的受教育程度无效`);

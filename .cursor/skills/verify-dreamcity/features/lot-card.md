@@ -45,6 +45,8 @@ Preconditions:
 
 ## Gotchas
 
+- **图书馆助学（#109）**：真实选择器建造图书馆后，浏览该馆应解释教育上升最高 2×、满意度最高 +2 个百分点、无学校不能提高教育。附近住宅的「图书馆助学」显示非零覆盖、每天弥合差距比例与倍率；只加快上升，不改变目标 / 回落。证据 `artifacts/library/library-card.png`、`artifacts/library/library-home-card.png`。
+
 - Click an empty tile with the **浏览** tool; with a zone tool active the click paints instead of inspecting.
 - The food line is absent while the network feeds itself or nobody lives there yet (the demo 银杏街区 feeds itself, so its lots show no food line). A new city with no residents also shows none.
 - On a lot with no water/power the reason line is `…没有水电…` and the food line can still follow; assert by substring, not the whole card.

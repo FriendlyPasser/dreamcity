@@ -2,14 +2,14 @@
 // fixing each one a while after taking it on. Pure and deterministic; `npm run balance:wishes` prints the table, and
 // tests/wishes.test.ts checks that a doable wish is always on the list.
 import { createNew, expandPrice, expandLeft } from '../src/terrain';
-import { newState, step, serviceCoverage, SERVICES, TREE_COST, type SimState } from '../src/sim';
+import { newState, step, serviceBudget, serviceCoverage, SERVICES, TREE_COST, type SimState } from '../src/sim';
 import { facilityInfo, serviceSpot } from '../src/edits';
 import { applyEdit, type Edit } from '../src/edits';
 import { isUnlocked, MILESTONES } from '../src/progress';
 import { TRANSIT } from '../src/transit';
 import { WATER, type City, type Zone } from '../src/core';
 import { PARK_OK, type Wish } from '../src/wishes';
-import { cultureAt, NURSERY } from '../src/neighborhood';
+import { cultureAt, NURSERY, libraryCoverage } from '../src/neighborhood';
 
 type WishMonth = { month: number; pop: number; milestone: string; offered: number; accepted: number; declined: number; done: number; withdrawn: number; open: number; minDoable: number; kinds: string };
 const REACT = 2, FIX = 15; // days before the player answers a new wish, and before it fixes one it took on
@@ -17,7 +17,7 @@ const REACT = 2, FIX = 15; // days before the player answers a new wish, and bef
 // Whether the player could act on the wish today (unlocked, affordable, the place reachable).
 function doable(city: City, s: SimState, w: Wish) {
  switch (w.kind) {
-  case 'park': case 'school': case 'nursery': return s.money >= facilityInfo(w.kind).cost && facilitySpot(city, s, w, w.kind) !== null;
+  case 'park': case 'school': case 'nursery': case 'library': return s.money >= facilityInfo(w.kind).cost && facilitySpot(city, s, w, w.kind) !== null;
   case 'bus': return isUnlocked(s.milestone, 'bus') && s.money >= 2*TRANSIT.stopCost;
   case 'expand': return expandLeft(city, s.milestone) > 0 && s.money >= expandPrice(city);
   case 'smoke': return s.money >= 3*TREE_COST;
@@ -28,7 +28,7 @@ function doable(city: City, s: SimState, w: Wish) {
 // The nearest free roadside spot whose hover preview reaches the home (the player reads the coverage preview). Looked up
 // again at most every 10 days per wish, since the town changes slowly.
 const spots = new Map<number, { day: number; p: { x: number; y: number } | null }>();
-function facilitySpot(city: City, s: SimState, w: Wish, kind: 'park' | 'school' | 'nursery') {
+function facilitySpot(city: City, s: SimState, w: Wish, kind: 'park' | 'school' | 'nursery' | 'library') {
  const hit = spots.get(w.id);
  if (hit && s.day-hit.day < 10 && (!hit.p || serviceSpot(city, s, kind, hit.p).free)) return hit.p;
  const n = city.size, wx = w.at%n, wy = (w.at/n)|0;
@@ -36,7 +36,7 @@ function facilitySpot(city: City, s: SimState, w: Wish, kind: 'park' | 'school' 
  for (let d = 1; d <= 14 && !p; d++) for (let y = wy-d; y <= wy+d && !p; y++) for (let x = wx-d; x <= wx+d && !p; x++)
   if (Math.max(Math.abs(x-wx), Math.abs(y-wy)) === d) {
    const sp = serviceSpot(city, { ...s, money: 1e9 }, kind, { x, y }), b = { x, y, w: 2, d: 2 };
-   if (sp.ok && (kind === 'nursery' ? cultureAt(b, { x: wx, y: wy }, NURSERY.reach) >= .3 : serviceCoverage(city, kind, SERVICES[kind].radius, [b], false)[w.at] >= (kind === 'school' ? .6 : PARK_OK))) p = { x, y };
+   if (sp.ok && (kind === 'library' ? (libraryCoverage(city, serviceBudget(s, 'school'), b).get(w.at) ?? 0) >= .3 : kind === 'nursery' ? cultureAt(b, { x: wx, y: wy }, NURSERY.reach) >= .3 : serviceCoverage(city, kind, SERVICES[kind].radius, [b], false)[w.at] >= (kind === 'school' ? .6 : PARK_OK))) p = { x, y };
   }
  spots.set(w.id, { day: s.day, p });
  return p;
@@ -64,7 +64,7 @@ function fix(city: City, s: SimState, w: Wish, ok: (e: Edit) => boolean) {
  const ring = (r: number, f: (x: number, y: number) => boolean) => { for (let d = 1; d <= r; d++) for (let y = wy-d; y <= wy+d; y++) for (let x = wx-d; x <= wx+d; x++) if (Math.max(Math.abs(x-wx), Math.abs(y-wy)) === d && f(x, y)) return true; return false; };
  switch (w.kind) {
   case 'farm': return ok({ t: 'zone', a: { x: 152, y: 129 }, b: { x: 158, y: 142 }, z: 8 }) || ok({ t: 'zone', a: { x: wx-6, y: wy+2 }, b: { x: wx, y: wy+6 }, z: 8 });
-  case 'park': case 'school': case 'nursery': { const p = facilitySpot(city, s, w, w.kind); return !!p && ok({ t: 'service', kind: w.kind, p }); }
+  case 'park': case 'school': case 'nursery': case 'library': { const p = facilitySpot(city, s, w, w.kind); return !!p && ok({ t: 'service', kind: w.kind, p }); }
   // #103 step 5: a strip of forestry by the workshops, on the same roads.
   case 'wood': return ok({ t: 'zone', a: { x: 152, y: 129 }, b: { x: 158, y: 142 }, z: 9 }) || ok({ t: 'zone', a: { x: 141, y: 129 }, b: { x: 149, y: 142 }, z: 9 }) || ok({ t: 'zone', a: { x: wx-6, y: wy+2 }, b: { x: wx, y: wy+6 }, z: 9 });
   case 'smoke': { let k = 0; ring(3, (x, y) => (ok({ t: 'tree', p: { x, y } }) && ++k >= 3)); return k > 0; }

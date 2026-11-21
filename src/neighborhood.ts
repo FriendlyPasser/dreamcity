@@ -16,6 +16,7 @@ export const CLEAN = {
 } as const;
 export const WIND_EXPOSED = 1.5;
 export const NURSERY = { label: specs.nursery.label, cost: 1200, upkeep: 45, reach: 4, desc: '把小手交给老师，街坊也能安心出门上班' } as const;
+export const LIBRARY = { label: specs.library.label, cost: 1500, upkeep: 50, reach: 5, bonus: .02, desc: '借一本书，在窗边坐一会儿；读书让学习更快，也让街坊更开心' } as const;
 export const SHRINE_FESTIVAL_BOOST = .25;
 export const SHRINE_ATTRACTION = 45;
 export const cultureOpen = (city: City, b: Pick<Building, 'x' | 'y' | 'w' | 'd'>) =>
@@ -42,6 +43,30 @@ export function nurseryCoverage(city: City) {
   }
  }
  return coverage;
+}
+
+export function libraryCoverage(city: City, budget = 1, planned?: Pick<Building, 'x' | 'y' | 'w' | 'd'>) {
+ const coverage = new Map<number, number>();
+ if (budget <= 0) return coverage;
+ const reach = LIBRARY.reach*Math.sqrt(budget), radius = Math.ceil(reach), n = city.size;
+ const add = (b: Pick<Building, 'x' | 'y' | 'w' | 'd'>) => {
+  if (!cultureOpen(city, b)) return;
+  for (let y = Math.max(0, b.y-radius); y < Math.min(n, b.y+b.d+radius); y++) {
+   for (let x = Math.max(0, b.x-radius); x < Math.min(n, b.x+b.w+radius); x++) {
+    const i = y*n+x, strength = Math.min(1, budget)*cultureAt(b, { x, y }, reach);
+    if (strength > (coverage.get(i) ?? 0)) coverage.set(i, strength);
+   }
+  }
+ };
+ for (const b of city.buildings.values()) if (b.kind === 'library') add(b);
+ if (planned) add(planned);
+ return coverage;
+}
+
+export function libraryLayer(city: City, budget = 1, planned?: Pick<Building, 'x' | 'y' | 'w' | 'd'>) {
+ const layer = new Float32Array(city.size*city.size);
+ for (const [i, strength] of libraryCoverage(city, budget, planned)) layer[i] = strength;
+ return layer;
 }
 
 export function shrineCoverage(city: City) {
