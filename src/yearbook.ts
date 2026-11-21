@@ -47,6 +47,8 @@ const compare = (now: number, prev: number, unit: string) => now === prev ? '和
 export function yearParagraph(now: YearReport, prev: YearReport | null): string {
  return `这一年，${num(now.births)} 个孩子出生，${num(now.entrants)} 个孩子入学，${num(now.grewUp)} 个孩子长大，${num(now.left)} 位老人离开了。` +
   `搬来 ${num(now.movedIn)} 人，搬走 ${num(now.movedOut)} 人，如今城里有 ${num(now.population)} 人${prev ? `，${compare(now.population, prev.population, ' 人')}` : '，还没有去年的记录可以比较'}。` +
-  `已结算的 ${now.months} 个月，收入 ¥${num(now.income)}${prev ? `（${compare(now.income, prev.income, ' 元')}）` : ''}，支出 ¥${num(now.spend)}${prev ? `（${compare(now.spend, prev.spend, ' 元')}）` : ''}。` +
-  `${now.biggestIncome.amount > 0 ? `收入最多的是${now.biggestIncome.label}（¥${num(now.biggestIncome.amount)}）` : '还没有收入记录'}，${now.biggestSpend.amount > 0 ? `支出最多的是${now.biggestSpend.label}（¥${num(now.biggestSpend.amount)}）` : '还没有支出记录'}；借入 ¥${num(now.borrowed)}，偿还本金 ¥${num(now.repaid)}。`;
+  (now.months === 0 ? '账本里还没有结算过的月份，等月底再来看看。' :
+   `已结算的 ${now.months} 个月，收入 ¥${num(now.income)}${prev ? `（${compare(now.income, prev.income, ' 元')}）` : ''}，支出 ¥${num(now.spend)}${prev ? `（${compare(now.spend, prev.spend, ' 元')}）` : ''}。` +
+   `${now.biggestIncome.amount > 0 ? `收入最多的是${now.biggestIncome.label}（¥${num(now.biggestIncome.amount)}）` : '还没有收入记录'}，${now.biggestSpend.amount > 0 ? `支出最多的是${now.biggestSpend.label}（¥${num(now.biggestSpend.amount)}）` : '还没有支出记录'}。`) +
+  (now.borrowed || now.repaid ? `借入 ¥${num(now.borrowed)}，偿还本金 ¥${num(now.repaid)}。` : '');
 }

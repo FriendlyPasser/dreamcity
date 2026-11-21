@@ -46,6 +46,16 @@ test('paragraph covers first year, gains, losses and unchanged values', () => {
  assert.match(yearParagraph(r, r), /和去年一样/);
 });
 
+test('unsettled ledger is quiet and zero debt is omitted', () => {
+ const r = { ...report(), months: 0, income: 0, spend: 0, borrowed: 0, repaid: 0 };
+ const text = yearParagraph(r, report());
+ assert.match(text, /账本里还没有结算过的月份/);
+ assert.doesNotMatch(text, /已结算的|收入|支出|借入|偿还本金/);
+ assert.match(yearParagraph({ ...r, borrowed: 5000 }, null), /借入 ¥5,000/);
+ assert.match(yearParagraph({ ...r, repaid: 100 }, null), /偿还本金 ¥100/);
+ assert.doesNotMatch(yearParagraph({ ...r, months: 12 }, null), /借入|偿还本金/);
+});
+
 test('daily flows are accumulated, settlement matches natural totals and retains the previous report', () => {
  const c = new City(16); c.open.fill(1); c.place('home', 4, 4);
  const s = newState(7); s.day = 179;
