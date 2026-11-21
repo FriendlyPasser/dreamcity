@@ -8,14 +8,15 @@ import { drawOrder, depthKey } from '../src/core';
 type Box = { x: number; y: number; w: number; d: number };
 const behind = (a: Box, b: Box) => (a.x+a.w <= b.x && !(b.y+b.d <= a.y)) || (a.y+a.d <= b.y && !(b.x+b.w <= a.x));
 const screenOverlap = (a: Box, b: Box) => a.x-(a.y+a.d) < b.x+b.w-b.y && b.x-(b.y+b.d) < a.x+a.w-a.y;
-const SIZES: [number, number][] = [[1, 1], [2, 1], [1, 2], [2, 2], [3, 3], [4, 4]];
+const SQUARES = Array.from({ length: 8 }, (_, i) => i+1);
+const SIZES: [number, number][] = [...SQUARES.map((s): [number, number] => [s, s]), [2, 1], [1, 2]];
 
-test('draw order puts every pair of footprints up to 3×3 and 4×4 back to front', () => {
+test('draw order puts squares through 8×8 and existing 2×1 / 1×2 footprints back to front', () => {
  let pairs = 0;
  const wrong: string[] = [];
  for (const [w, d] of SIZES) {
   const a = { x: 0, y: 0, w, d };
-  for (const [bw, bd] of SIZES) for (let x = -9; x <= 9; x++) for (let y = -9; y <= 9; y++) {
+  for (const [bw, bd] of SIZES) for (let x = -18; x <= 18; x++) for (let y = -18; y <= 18; y++) {
    const b = { x, y, w: bw, d: bd };
    if (x < w && 0 < x+bw && y < d && 0 < y+bd) continue; // overlapping footprints never happen
    if (!screenOverlap(a, b)) continue;
@@ -25,7 +26,7 @@ test('draw order puts every pair of footprints up to 3×3 and 4×4 back to front
    if (ab ? c >= 0 : c <= 0) wrong.push(JSON.stringify({ a, b }));
   }
  }
- assert.ok(pairs > 4000, `pairs checked: ${pairs}`);
+ assert.ok(pairs > 40000, `pairs checked: ${pairs}`);
  assert.deepEqual(wrong, []);
 });
 
@@ -37,13 +38,13 @@ test('the order is a total order on the same footprints (consistent sort)', () =
  }
 });
 
-// Walkers and cars stand on streets, never inside a footprint. main.ts slots a walker at (px, py) after every building whose
+// Walkers stand on streets, never inside a footprint. main.ts slots a walker at (px, py) after every building whose
 // depthKey is at most 2(px+py); that must match the same rule, for a point.
-test('walkers passing a 1×1 … 4×4 building on any side are drawn behind or in front of it correctly', () => {
+test('walkers passing a 1×1 … 8×8 building on any side are drawn behind or in front of it correctly', () => {
  const wrong: string[] = [];
- for (const s of [1, 2, 3, 4]) {
+ for (const s of SQUARES) {
   const R = { x: 0, y: 0, w: s, d: s };
-  for (let i = -24; i <= 40; i++) for (let j = -24; j <= 40; j++) {
+  for (let i = -24; i <= (s+3)*8; i++) for (let j = -24; j <= (s+3)*8; j++) {
    const px = i/8, py = j/8;
    if (px > 0 && px < s && py > 0 && py < s) continue;
    if (!(px-py > -s && px-py < s)) continue;

@@ -85,6 +85,7 @@ $('#scene').appendChild(app.canvas);
 // Ground, lamp pools and info layers are cached per 32×32 chunk.
 const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),fx=new Graphics(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,cars,streetLayer,objects,trainLayer,fx,overlay,markers);
 const vehicles=new Vehicles(cars,trainLayer),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
+let occlusionTraffic:Analysis['traffic']|null=null;
 const pedestrians=new Pedestrians();
 // Festivals and event traces (#82): stalls and people on the ground under the buildings, lanterns and bunting over them, their
 // night glow untinted (like lamp pools), fireworks in screen space under the rain.
@@ -457,7 +458,7 @@ function updateObjects(){
  const b=visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${season}|${night>0||glow>0}`;
  if(key===objectsKey){applyLight();return;}objectsKey=key;
  if(sortedKey!==`${cityVersion}|${season}`){sortedKey=`${cityVersion}|${season}`;
-  // Footprint-centre order (core.ts drawOrder), checked up to 3×3 / 4×4 in tests/occlusion.test.ts.
+  // Footprint-centre order (core.ts drawOrder), checked for squares through 8×8 in tests/occlusion.test.ts; other large rectangles unsupported.
   sortedAll=[...city.buildings.values()].sort(drawOrder);
   for(const [id,s]of sprites){const bb=city.buildings.get(id);if(!bb||artKey(lookOf(bb),season,facadeOf())!==s.key){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();sprites.delete(id);}}
   // Season / city change drops old art keys; keep only textures still referenced by remaining sprites (#29).
@@ -867,7 +868,7 @@ $('#reset').onclick=home;
 function setSpeed(s:number){speed=s;if(s)lastSpeed=s;link.speed(s);updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===speed?0:n);});
 function replaceCity(next:City,nextSim:SimState){celeb.cancel();growth.clear();landed.clear();albumDue=[];glow=0;$('#banner-skip').hidden=true;if(expandView){expandView=false;$('#expand-bar').hidden=true;}foodLowDays=0;activeHint=null;city=next;sim=nextSim;analysis=null;focus=null;cursor.clear();selectedLot=null;coveragePreview=null;previewKey='';previewChunks=new Set();born.clear();selectedId=null;hideBuildingCard();lerp.fromPop=sim.pop;lerp.fromMoney=sim.money;vehicles.clear();ambience.reset();for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();cache.clear();for(const t of streetPaint.texts)t.destroy();streetLayer.removeChildren();streetPaint={key:'',texts:[]};season=seasonOf(sim.day);
- loadWorker();setSpeed(speed);groundChunks.resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();closeWishes();if(industryDialog().open)industryDialog().close();if(serviceDialog().open)serviceDialog().close();if(peopleDialog().open)peopleDialog().close();syncSoftEvent(true);}
+ occlusionTraffic=null;loadWorker();setSpeed(speed);groundChunks.resetChunks();cityVersion++;refreshUnlocks();home();eventDeferred=null;eventAnnounced=null;if(eventDlg.open)eventDlg.close();closeWishes();if(industryDialog().open)industryDialog().close();if(serviceDialog().open)serviceDialog().close();if(peopleDialog().open)peopleDialog().close();syncSoftEvent(true);}
 // The stress-test city is not kept (no id); leaving it opens 我的城市.
 $('#stress').onclick=async()=>{if(stress){stress=false;$('#stress').textContent='载入密集测试城';return openCities();}
  if(!(await switchCity(()=>{const c=createDemo(true);playCity(c,freshSim(c),null);})))return;
@@ -1116,7 +1117,7 @@ let frames:number[]=[];app.ticker.add(t=>{
  if(frames.length%30===0){const avg=frames.reduce((a,b)=>a+b,0)/frames.length;$('#perf').textContent=`${Math.round(1000/avg)} FPS · ${ordered.length} 可见物件 · ${cache.size} 缓存纹理 · ${city.size}² 地图 · 模拟 ${workerStepMs.toFixed(0)} ms/天（后台线程）`;}
  const dt=Math.min(t.elapsedMS,100)/1000;
  panFromKeys(dt);
- vehicles.update(city,speed?analysis?.traffic??null:null,dt,[0,1,1.5,2][speed],analysis?.moves,analysis?.transit.plan,analysis?.freight);
+ vehicles.update(city,occlusionTraffic??(speed?analysis?.traffic??null:null),dt,occlusionTraffic?1:[0,1,1.5,2][speed],analysis?.moves,analysis?.transit.plan,analysis?.freight);
  pedestrians.update(city,cityVersion,ambience.time,dt,speed>0,reducedMotion.matches);
  placeWalkers();
  celebrationFrame(dt);
@@ -1163,7 +1164,15 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  growth:{rising:born.size,puffs:growth.puffCount,flashes:growth.flashCount,sways:growth.swayCount,landings:growth.landings,flashed:growth.flashed,swayed:growth.swayed,maxLean:+growth.maxLean.toFixed(3),skipped:growth.skipped},celebration:{active:celeb.active,size:celeb.size,phase:celeb.phase,moving:celeb.moving,count:celeb.count,skipped:celeb.skipped,bursts:celeb.bursts,sparks:celeb.sparkCount,confetti:celeb.confettiCount,glow,flags:glow>0?[...sprites.values()].filter(s=>s.flag?.visible).length:0,albumDue:albumDue.length,still:stillWhy},photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,volume:sound.volume,persist:persistState,lit:[...sprites.values()].filter(s=>s.lit).length,
  panKeys:panKeys.size,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
- ...(E2E?{setDayMs:(ms:readonly number[])=>link.setDayMs(ms)}:{}),
+ ...(E2E?{setDayMs:(ms:readonly number[])=>link.setDayMs(ms),
+  occlusionFixture:async(size:4|6|8)=>{
+   if(![4,6,8].includes(size))throw new Error('Expected a 4×4, 6×6 or 8×8 square');
+   const {occlusionFixture}=await import('./occlusion-fixture');
+   const fixture=occlusionFixture(size);cityId=null;setSpeed(0);replaceCity(fixture.city,freshSim(fixture.city));
+   occlusionTraffic=fixture.traffic;ambience.hold(.5,'clear');
+   const p=iso(120+size/2,120+size/2);camera={x:innerWidth/2-p.x,y:innerHeight/2-p.y,zoom:1};render();
+  },occlusionNight:(on:boolean)=>ambience.hold(on ? .02 : .5,'clear'),
+  occlusionWalkers:()=>vehicles.walkers.map(w=>({x:w.x,y:w.y}))} :{}),
  setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},undo:undoLast,undoDepth:()=>ledger.depth,
  // Centre the camera on a tile at a zoom (benchmarks).
  // Take an album picture now without storing it (perf checks): its size in bytes and the time it took.

@@ -133,4 +133,4 @@ Vite + TypeScript + PixiJS v8。256×256 地块（M4 之前的 128×128 存档�
 - `e2e/`：浏览器回归。`layout.spec.ts`（@layout，四种视口）检查关键控件在视口内、未被遮挡、互不重叠，以及抽屉、密度 / 设施选项、需求浮层、建筑卡、引导卡；`flow.spec.ts` 覆盖建水电站 → 铺路 → 划区 → 生长 → 存档 → 读档、拆除 / 撤销与费用预览、图层、隐藏界面；`input.spec.ts` 覆盖 WASD、修饰键、Mac Cmd 序列、空格轻按 / 按住拖动、Esc；`visual.spec.ts` 附白天、夜晚、雨、雪和密集城的截图。
 - 验收记录：[M0](docs/m0-validation.md) · [M1](docs/m1-validation.md) · [M2](docs/m2-validation.md) · [M3](docs/m3-validation.md) · [M4](docs/m4-validation.md) · [M5](docs/m5-validation.md) · [M6](docs/m6-validation.md)。
 
-目前按建筑前沿的 x+y 排序；适用于现有 1×1 到 2×2 的矩形建筑。新增大型、不规则或可穿行建筑时需要重新验证遮挡。
+目前按占地中心深度键 `2(x+y)+w+d` 排序；已验证 1×1…8×8 正方形及现有 2×1 / 1×2，占地外行人共用深度键插入建筑序列，车辆仍在建筑下方的地面层。其他矩形（如 3×2、4×3、5×4、6×3、8×2）、不规则或可穿行建筑不支持此遮挡保证；新增时必须重新验证。见[大占地遮挡验收](docs/occlusion-validation.md)。
