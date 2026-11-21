@@ -1108,8 +1108,8 @@ window.addEventListener('keyup',e=>{if(isTypingTarget(e.target as HTMLElement|nu
 // A hidden tab gets no keyup either (and blur does not always fire first).
 // Leaving the page (tab hidden, window closed, app quit) saves the city; hidden comes first, while the page can still finish.
 document.addEventListener('visibilitychange',()=>{if(document.hidden){space=false;panKeys.clear();if(cityId)saves.autoSave();}});
-function sizeToolDock(){const guide=$('#guide'),top=guide.hidden?parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top')):guide.getBoundingClientRect().bottom+12;$('.dock').style.setProperty('--dock-top',`${top}px`);}
-const dockObserver=new ResizeObserver(sizeToolDock);dockObserver.observe($('#guide'));
+function sizeToolDock(){const guide=$('#guide'),dock=$('.dock'),top=guide.hidden?parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top')):guide.getBoundingClientRect().bottom+12;dock.style.setProperty('--dock-top',`${top}px`);dock.style.setProperty('--dock-row-height',`${$('.dock-row').getBoundingClientRect().height}px`);}
+const dockObserver=new ResizeObserver(sizeToolDock);dockObserver.observe($('#guide'));dockObserver.observe($('.dock-row'));
 let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;sizeToolDock();render();});
 // The simulation clock lives in the worker; each frame only animates, interpolates and reports.
 if(E2E)app.ticker.maxFPS=30;

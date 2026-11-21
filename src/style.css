@@ -361,9 +361,9 @@ dialog p{color:var(--muted)}
 
 /* ===== 响应式 ===== */
 @media(max-height:720px),(max-width:760px){
-  .dock{max-height:calc(100dvh - var(--dock-top,var(--top)) - 16px)}
+  .dock{--dock-bottom:16px}
   .dock-row{flex-shrink:0}
-  .tool-context{min-height:0;overflow-y:auto;overscroll-behavior:contain;flex-shrink:1}
+  .tool-context{max-height:max(0px,calc(100dvh - var(--dock-top,var(--top)) - var(--dock-row-height,0px) - var(--dock-bottom) - 6px));min-height:0;overflow-y:auto;overscroll-behavior:contain;flex-shrink:1}
   #services{gap:4px;margin-top:6px}
   #services .tile{padding:3px 8px}
 }
@@ -415,7 +415,7 @@ dialog p{color:var(--muted)}
   .densities{grid-template-columns:repeat(2,1fr)}
   .industries{grid-template-columns:repeat(2,1fr)}
   .roadlevels{grid-template-columns:repeat(3,1fr)}
-  .dock{bottom:12px;max-height:calc(100dvh - var(--dock-top,var(--top)) - 12px)}
+  .dock{bottom:12px;--dock-bottom:12px}
   .tool{width:38px;padding:var(--sp-2) 1px}
   .toolbar{padding:4px}
   .tool-icon{width:32px;height:28px;font-size:16px}

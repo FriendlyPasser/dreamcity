@@ -188,6 +188,14 @@ test('设施选项：长引导与大型客货运设施不重叠，滚动可达�
   await tiles.last().scrollIntoViewIfNeeded();
   await expectClickable(page, [`[data-service="${await tiles.last().getAttribute('data-service')}"]`, '[data-tool]', '#guide-skip']);
   await expect(context).toBeInViewport();
+  await page.setViewportSize({ width: 568, height: 320 });
+  await expect.poll(async () => {
+    const [row] = await boxOf(page, ['.dock-row']);
+    return inside(row, viewport(page));
+  }).toBe(true);
+  await expectClickable(page, ['[data-tool]', '#hud-money'], 'landscape phone');
+  await page.click('#hud-money');
+  await expect(page.locator('#drawer-finance')).toBeVisible();
 });
 
 test('居民心愿：入口在里程碑旁可点，列表完整可见，Esc 关闭 @layout', async ({ page, game }) => {
