@@ -1,0 +1,61 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Container } from 'pixi.js';
+import { City } from '../src/core';
+import { newState } from '../src/sim';
+import { GroundChunks } from '../src/ground';
+import type { Season } from '../src/seasons';
+
+function setup(size=64){
+ const state={city:new City(size),sim:newState(1),analysis:null,season:'spring' as Season,grid:false,layer:'none' as const,coveragePreview:null,camera:{zoom:1}};
+ const layers=[new Container(),new Container(),new Container()] as const;
+ const ground=GroundChunks(...layers,()=>state,()=>({x0:0,y0:0,x1:state.city.size-1,y1:state.city.size-1}));
+ const paint=()=>{do{ground.paintGround();}while(ground.pending);};
+ ground.resetChunks();return {state,layers,ground,paint};
+}
+
+test('chunk keys use row-major order, including partial edge chunks',()=>{
+ const {ground}=setup(65);
+ assert.equal(ground.stats.total,9);
+ assert.equal(ground.chunkKey(0),0);
+ assert.equal(ground.chunkKey(32),1);
+ assert.equal(ground.chunkKey(32*65),3);
+ assert.equal(ground.chunkKey(64*65+64),8);
+ assert.doesNotThrow(()=>ground.repaintInfoChunks(new Set([-1,9])));
+});
+
+test('empty ground retains both LODs and keys season and grid separately',()=>{
+ const {ground,state,paint}=setup();paint();
+ assert.equal(ground.stats.builds,4);assert.equal(ground.stats.visible,4);
+ paint();assert.equal(ground.stats.builds,4);
+ state.camera.zoom=.49;paint();assert.equal(ground.stats.builds,8);
+ state.camera.zoom=.5;paint();assert.equal(ground.stats.builds,8);
+ state.grid=true;paint();assert.equal(ground.stats.builds,12);
+ state.grid=false;paint();assert.equal(ground.stats.builds,16);
+ state.season='winter';paint();assert.equal(ground.stats.builds,20);
+ ground.invalidateInfo();ground.repaintInfoChunks(new Set());
+ assert.equal(ground.pending,false);
+});
+
+test('changes dirty nearby chunks in both LODs, unchanged maps do not rebuild',()=>{
+ const {ground,state,paint}=setup();paint();
+ state.camera.zoom=.4;paint();
+ ground.markChanges();paint();assert.equal(ground.stats.builds,8);
+ state.city.roads[0]=1;ground.markChanges();paint();assert.equal(ground.stats.builds,9);
+ state.camera.zoom=1;paint();assert.equal(ground.stats.builds,10);
+ state.city.zones[31*64+31]=1;ground.markChanges();paint();assert.equal(ground.stats.builds,14);
+ state.sim.lanes=[0];ground.markChanges();paint();assert.equal(ground.stats.builds,15);
+ state.sim.tracks=[0];ground.markChanges();paint();assert.equal(ground.stats.builds,16);
+ state.city.cells[0]=1;ground.markChanges();paint();assert.equal(ground.stats.builds,17);
+ state.city.open[0]=0;ground.markChanges();paint();assert.equal(ground.stats.builds,21);
+ ground.markChanges();paint();assert.equal(ground.stats.builds,21);
+});
+
+test('reset destroys old chunk geometry and reads the replacement city',()=>{
+ const {ground,state,layers,paint}=setup();paint();
+ const old=layers.flatMap(l=>[...l.children]);
+ state.city=new City(32);ground.resetChunks();paint();
+ assert.ok(old.every(c=>c.destroyed));
+ assert.equal(ground.stats.total,1);assert.equal(ground.stats.visible,1);
+ assert.deepEqual(layers.map(l=>l.children.length),[2,2,1]);
+});
