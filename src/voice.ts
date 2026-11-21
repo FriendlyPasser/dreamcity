@@ -311,9 +311,13 @@ export function voiceOf(zone: number, why?: Why): Voice | null {
 
 /** The card's opening sentence: about its first (most important) reason, or a good day when it has none. Fixed per
  * building and reason (rotates by building id), so reopening the card says the same thing. null for unzoned buildings. */
-export function voiceLine(r: Pick<BuildingReport, 'id' | 'zone' | 'why'> & Partial<Pick<BuildingReport, 'shop' | 'shopName'>>): string | null {
+export const TOURIST_VOICE_THRESHOLD = 50;
+export const touristVoice = (tourists: number) => tourists > TOURIST_VOICE_THRESHOLD ? '车窗外的河面闪着光。下次，也想在这里多住一晚。' : null;
+export const touristShopVoice = (tourists: number) => tourists > TOURIST_VOICE_THRESHOLD ? '今天多了些拿着车票的客人。多烤的一盘面包，午后也卖完了。' : null;
+export function voiceLine(r: Pick<BuildingReport, 'id' | 'zone' | 'why'> & Partial<Pick<BuildingReport, 'shop' | 'shopName' | 'tourists'>>): string | null {
  const why = r.why[0] as Why | undefined, v = voiceOf(r.zone, why);
  if (!v) return null;
+ if (!why && (v === 'shop' || v === 'mixed') && touristShopVoice(r.tourists ?? 0)) return touristShopVoice(r.tourists ?? 0);
  if (v === 'mixed' && r.shop && DOWNSTAIRS[r.shop]) {
   const line = DOWNSTAIRS[r.shop];
   return r.shopName ? line.replace(`楼下是${r.shop}`, `楼下是${r.shopName}`) : line;

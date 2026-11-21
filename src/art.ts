@@ -135,7 +135,7 @@ export function plotMaskOf(city: Pick<City, 'at'>, b: Pick<Building, 'x' | 'y' |
  if ((mask & (1 << (2 * w - 1))) && (mask & (1 << (2 * w + 2 * d - 1))) && same(x + w, y + d)) mask |= 1 << (c + 3);
  return mask;
 }
-export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number;wealth?:WealthTier;plotMask?:PlotMask};
+export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number;wealth?:WealthTier;plotMask?:PlotMask;railAxis?:'x'|'y'};
 export function drawBuilding(b:Look,season:Season='autumn',facade=false):BuildingArt{
  const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()],signs:[]};
  glow=out.glow;flags=out.flags;signs=out.signs;
@@ -152,6 +152,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  if(isLandmark(b.kind))return drawLandmark(g,b.kind,season);
  if(isLarge(b.kind))return drawLarge(g,b.kind,season,c,rand);
  if(b.kind==='depot'||b.kind==='dock')return drawFreight(g,b.kind,season,rand);
+ if(b.kind==='station'||b.kind==='pier')return drawPassenger(g,b,season);
  if(b.kind==='park')return drawPark(g,b.w,b.d,season);
  if(b.kind==='farm')return drawFarm(g,b.w,b.d,b.color,b.variant,season,rand,b.plotMask??0);
  if(b.kind==='forest')return drawForest(g,b.w,b.d,b.color,b.variant,season,rand,b.plotMask??0);
@@ -568,6 +569,31 @@ function drawLarge(g:Graphics,kind:LargeKind,season:Season,c:number,rand:()=>num
 // truck on the yard in front. A dock: a timber quay with bollards, a gantry crane over a row of containers and a small office.
 const BOXES=[0xdf8a86,0x8496c4,0x76b094,0xeabf6c,0xcdbbf2];
 function container(g:Graphics,x:number,y:number,z:number,along:boolean,col:number){block(g,x,y,along?.78:.32,along?.32:.78,z,9,col,1.1);}
+function drawPassenger(g:Graphics,b:Look,season:Season){
+ const station=b.kind==='station',axis=b.railAxis??'x',size=station?3:2;
+ const p=(x:number,y:number,z=0)=>station&&axis==='y'?iso(y,x,z):iso(x,y,z);
+ const box=(x:number,y:number,w:number,d:number,z:number,h:number,c:number)=>station&&axis==='y'?block(g,y,x,d,w,z,h,c):block(g,x,y,w,d,z,h,c);
+ const line=(x:number,y:number,x1:number,y1:number,c:number,width=1)=>{const a=p(x,y),e=p(x1,y1);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:c,width});};
+ polygon(g,[p(0,0),p(size,0),p(size,size),p(0,size)],station?0xd9d3c5:0xc9a57c);
+ if(station){
+  for(let x=.12;x<3;x+=.23)line(x,.22,x,1.05,0x9a7d65,2);
+  line(0,.38,3,.38,0x6e5e66,2);line(0,.9,3,.9,0x6e5e66,2);
+  box(.05,1.1,2.9,.36,0,4,0xe9d7b8);
+  for(const x of [.3,1.5,2.7])box(x,1.16,.06,.06,4,25,0x769e99);
+  box(.12,.95,2.76,.65,29,4,season==='winter'?SNOW:0x6eaaa2);
+  box(.35,1.78,2.3,1.02,0,25,0xf3dfbd);box(.26,1.68,2.48,1.22,25,7,season==='winter'?SNOW:0xc77e68);
+  for(let x=.55;x<2.5;x+=.52){const q=[p(x,2.81,18),p(x+.28,2.81,18),p(x+.28,2.81,8),p(x,2.81,8)];polygon(g,q,0xcfe3e3,1);light(q);}
+  const clock=p(1.5,2.83,23);g.circle(clock.x,clock.y,5).fill(0xfff8ec).stroke({color:INK,width:1});g.moveTo(clock.x,clock.y-3).lineTo(clock.x,clock.y).lineTo(clock.x+2,clock.y).stroke({color:INK,width:1});
+ }else{
+  for(let y=.1;y<2;y+=.2)line(.05,y,1.95,y,0x927352,.7);
+  box(.2,.15,1.25,.85,0,18,0xf3dfbd);box(.12,.08,1.42,1.0,18,5,season==='winter'?SNOW:0x7c9fbc);
+  const q=[p(.42,1.01,14),p(1.2,1.01,14),p(1.2,1.01,6),p(.42,1.01,6)];polygon(g,q,0xcfe3e3,1);light(q);
+  box(.35,1.35,1.5,.22,0,3,0xf4e6cf);
+  for(const [x,y] of [[.15,1.8],[.9,1.8],[1.8,1.8],[1.8,.3]])box(x,y,.08,.08,0,6,0x76625f);
+  const flag=p(1.72,.8,24),foot=p(1.72,.8);g.moveTo(foot.x,foot.y).lineTo(flag.x,flag.y).stroke({color:INK,width:1.5});polygon(g,[flag,{x:flag.x+12,y:flag.y+3},{x:flag.x,y:flag.y+7}],0xe3a06c,1);
+ }
+ return g;
+}
 function drawFreight(g:Graphics,kind:'depot'|'dock',season:Season,rand:()=>number){
  const winter=season==='winter',roofTop=(x:number,y:number,w:number,d:number,z:number)=>{if(winter)polygon(g,[iso(x,y,z),iso(x+w,y,z),iso(x+w,y+d,z),iso(x,y+d,z)],SNOW,1);};
  if(kind==='depot'){
@@ -964,7 +990,8 @@ function wealthKey(b:Look):''|'W0'|'W2'{
 }
 export const artKey=(b:Look,season:Season,facade=false)=>{
  const s=shopIndex(b),wk=wealthKey(b);
- const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='depot'||b.kind==='dock'?season:'',facade&&b.floors>=3?'F':''];
+ const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'?season:'',facade&&b.floors>=3?'F':''];
+ if(b.kind==='station')parts.push(b.railAxis??'x');
  if(wk)parts.push(wk);
  if(isSeamlessPlot(b.kind)&&b.plotMask)parts.push(`m${b.plotMask.toString(36)}`);
  return parts.join('/');

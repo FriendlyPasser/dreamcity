@@ -773,3 +773,4 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
  .ledger-treasury{padding:6px 8px;gap:4px;margin-bottom:6px}
  .treasury-tier{padding:5px 8px}
 }
+#tourists{font-size:11px;line-height:1.3;white-space:nowrap;color:var(--soft)}

@@ -71,11 +71,11 @@ test('工具选项：道路等级（小路 / 街道 / 大道）完整可见、�
   await expect(page.locator('#roadlevels')).toBeHidden();
 });
 
-test('工具选项：公交（建站 / 线路 / 专用道 / 电车站 / 铺轨）完整可见、可点，切换时打开公共交通图层 @layout', async ({ page, game }) => {
+test('工具选项：公交（建站 / 线路 / 专用道 / 电车站 / 铺轨 / 渡轮）完整可见、可点，切换时打开公共交通图层 @layout', async ({ page, game }) => {
   await game.boot();
   await game.tool('transit');
   await expect(page.locator('#transit')).toBeVisible();
-  await expect(page.locator('[data-transit]')).toHaveCount(5);
+  await expect(page.locator('[data-transit]')).toHaveCount(6);
   await expectClickable(page, ['[data-transit]', '[data-tool]'], 'transit options');
   await expect(page.locator('[data-transit="stop"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#layer-legend-name')).toHaveText('公共交通');

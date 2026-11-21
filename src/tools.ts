@@ -12,7 +12,7 @@ export const TOOL_INFO:Record<Tool,{icon:string;label:string;desc:string;hint:st
  zoneC:{icon:'▤',label:'商业区',desc:'商业区',hint:'拖动框选 · 居民多了，小店就会开张'},
  zoneI:{icon:'⚙',label:'工业区',desc:'工业区',hint:'拖动框选 · 提供岗位；可选工业、科技园或农业'},
  service:{icon:'⚑',label:'公共',desc:'公共设施',hint:'选一种设施，点击临路空地建造 · 2×2'},
- transit:{icon:'⊟',label:'公交',desc:'公交、电车与线路',hint:'建站：点击路边空地 · 线路：依次点击车站，再点「开通」 · 街区起可以铺电车轨道'},
+ transit:{icon:'⊟',label:'公交',desc:'公交、电车、渡轮与线路',hint:'建站：点击路边空地 · 线路：依次点击车站，再点「开通」 · 街区起可以铺电车轨道 · 河港起可连接客运码头'},
  tree:{icon:'♧',label:'树木',desc:'树木与街景装饰',hint:`点击种树或摆装饰 · 不必临街 · 提升周边地价`},
  erase:{icon:'⌫',label:'拆除',desc:'拆除',hint:'点击建筑拆除，拖动清空道路与分区'},
 };
