@@ -79,7 +79,7 @@ export function touristSpending(city: City, econ: Economy, tourists: number, tax
    const f = econ.firms.get(b.id)!, t = spend*ECON.bizTax*taxes;
    f.turnover += spend; f.tax += t; f.profit += spend-t;
    const u = uses(b), bill = (u.c*WAGE[2]+u.i*(WAGE[ZONE_OF[b.kind]] ?? 0))*(b.occ ?? 1);
-   f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill-(f.grantMargin ?? 0))) : 0;
+   f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill)) : 0;
    econ.stats.turnover += spend; econ.stats.profit += spend-t; econ.stats.taxB += t; econ.stats.taxC = (econ.stats.taxC ?? 0)+t; tax += t;
   }
  }

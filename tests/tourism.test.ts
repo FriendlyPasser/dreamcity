@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, WATER } from '../src/core';
+import { City, occOf, uses, WATER } from '../src/core';
 import { analyze, census, migrantRoom, newState, step, pinFree } from '../src/sim';
 import { applyEdit, beginUndo, finishUndo, serviceSpot, passengerReason } from '../src/edits';
 import { touristWant, touristCap, touristTrips, touristSpending, TOURIST } from '../src/tourism';
@@ -11,6 +11,7 @@ import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
 import { roadAccess, roadComponents, computeTraffic } from '../src/traffic';
 import { planTransit, TRANSIT } from '../src/transit';
 import { canUse, MILESTONES, unlockLevel } from '../src/progress';
+import { industryPay } from '../src/funding';
 
 function town(station = false) {
  const c = new City(64), s = newState(9); s.milestone = 8; s.money = 1e6;
@@ -186,6 +187,20 @@ test('tourist boardings pay fares and enter forecasts without inflating the resi
  assert.ok(s.ledger.fares > resident*TRANSIT.fare, 'tourists add fare revenue');
  const report = ledgerReport(c, s, analysis), residentOnly = ledgerReport(c, s, { ...analysis, traffic: { ...traffic, transit: { ...traffic.transit, riders: resident } } });
  assert.equal(report.mtd.projectedIncome-residentOnly.mtd.projectedIncome, (s.riders-resident)*TRANSIT.fare);
+});
+test('commercial grants use the final tax cap including tourist sales', () => {
+ const { c, s } = town(true), shop = c.at(40, 21)!;
+ const baseline = analyze(c, s), firm = baseline.econ.firms.get(shop.id)!;
+ const jobs = uses(shop).c*occOf(shop), taxBeforeTourists = firm.tax-baseline.touristTax;
+ const beforeCap = industryPay(jobs, taxBeforeTourists, taxBeforeTourists, 'high');
+ const afterCap = industryPay(jobs, firm.tax, firm.tax, 'high');
+ assert.ok(beforeCap < afterCap, 'the tourist sales must lift the binding cap');
+ s.funding.shops = 'high';
+ const funded = analyze(c, s), fundedFirm = funded.econ.firms.get(shop.id)!;
+ assert.equal(fundedFirm.tax, firm.tax);
+ assert.equal(funded.econ.grants!.shops, afterCap);
+ assert.equal(fundedFirm.profit, firm.profit+afterCap);
+ assert.equal(funded.econ.stats.profit, baseline.econ.stats.profit+afterCap);
 });
 test('tourism is deterministic and survives v32 migration, import/export and undo', () => {
  const a = town(true), b = town(true);

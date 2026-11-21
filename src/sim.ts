@@ -22,7 +22,7 @@ import { planTransit, transitCover, TRANSIT, MODES, TRACK, type BusLine, type Tr
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, occOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { stepWishes, type Wish, type FulfilledWish, type WishDecline, type WishKind } from './wishes';
-import { homeBudgets, economyBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
+import { applyIndustryGrants, homeBudgets, economyBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
 import { computeSatisfaction, noPopFlow, worstNeed, type NeedScores, type PopFlow } from './people';
 import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, readAge, serviceDemandOf, settleAnnualAge, workersOf, type AnnualPopStats } from './age';
 import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity, type ActiveLoan, type AusterityState } from './loans';
@@ -677,8 +677,9 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const bal = budgets.afford.size ? balanceChains(city, comp, access, gateOk, canImport, budgets.afford, nets) : first;
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
  const final = CHAINS.map(k => bal[k.id]), freight: FreightInfo = { ...trucks, stats: { ...freightFlowStats(final, nets), trucks: trucks.stats.trucks }, cargo: netCargo(final) }, trade = tradeNets(bal);
- const econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, funding, budgets.childSpend);
+ const econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend);
  const touristTax = touristSpending(city, econ, visitors.tourists, taxes.c, access, comp);
+ applyIndustryGrants(city, econ, taxes, funding);
  const supply = new Float32Array(N).fill(-1), supplyDaily = new Float32Array(N).fill(-1), supplyAppl = new Float32Array(N).fill(-1);
  const layerOf = { food: supply, daily: supplyDaily, appl: supplyAppl };
  for (const k of CHAINS) for (const [id, v] of bal[k.id as keyof typeof bal].share) {
