@@ -95,6 +95,28 @@ test('save v25 without budgets migrates to unified budget across all services', 
  assert.throws(() => readSave(bad));
 });
 
+test('serviceRows: education includes secondary coverage and capacity without double counting covered homes', () => {
+ const c = new City(64), s = newState(1);
+ stripRoad(c, 0, 20, 63);
+ const h = c.place('home', 18, 18)!; h.occ = 1;
+ c.place('highschool', 12, 17);
+ const row = () => serviceRows(c, s, analyze(c, s, false)).find(r => r.kind === 'school')!;
+ const secondary = row();
+ assert.equal(secondary.count, 1);
+ assert.equal(secondary.capacity, 2400);
+ assert.equal(secondary.covered, secondary.total);
+ assert.ok(secondary.loadResidents! > 0);
+ c.place('school', 20, 18);
+ const both = row();
+ assert.equal(both.count, 2);
+ assert.equal(both.capacity, 3200);
+ assert.equal(both.covered, secondary.covered);
+ const empty = serviceRows(new City(32), s, null).find(r => r.kind === 'school')!;
+ assert.equal(empty.count, 0);
+ assert.equal(empty.covered, 0);
+ assert.equal(empty.capacity, null);
+});
+
 test('serviceRows: reports coverage, capacity/upkeep, and locates underserved district', () => {
  const c = new City(64);
  c.open.fill(1);
