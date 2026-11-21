@@ -7,7 +7,7 @@ The **公共** tool lists three 3×3 landmarks after the services: **河港灯�
 - `landmark-locked` shows a locked landmark button disabled with `居民 3000 解锁` (etc.).
 - `landmark-picker` shows `#services [data-service="lighthouse|gallery|tvtower"]` with `¥12,000 · 3×3`; pressing one sets `#tool-hint` to `… · 3×3 · 临街 · 每城一座 · 抬高周边 N 格的地价和满意度 · ¥…`.
 - `landmark-place` hovers a 3×3 outline from the hovered tile (the tile is the back corner), `#cost-tag` `河港灯塔 · ¥12,000`; click builds it: money drops by the price, `#toast` `河港灯塔落成了。…`, the button reads `已建成 · 每城一座`.
-- `landmark-refuse` on a second lot reads `#cost-tag` `河港灯塔 · 每城一座，已建成` and the click toasts `河港灯塔每座城市只能有一座，已经建在 (x, y)。…`; a lot without 3×3 room reads `需要 3×3 空地`; without a street, `需要临街，游客要能走到门口。`
+- `landmark-refuse` on a second lot reads `#cost-tag` `河港灯塔 · 每城一座，已建成` and the click toasts `河港灯塔每座城市只能有一座，已经建在 (x, y)。…`; a lot without 3×3 room has `#cost-tag` `河港灯塔 · 需要 3×3 空地` and the click toasts `这里放不下：需要 3×3 的空地。`; without a street, `#cost-tag` is `河港灯塔 · 需要临街` and the click toasts `河港灯塔需要临街，游客要能走到门口。`
 - `landmark-undo` with Ctrl+Z: `已撤销建地标，退回 ¥12,000。`
 - `landmark-card` with the browse tool on any of its 9 tiles (or on its tall part): `河港灯塔 地标`, its line, `影响范围 周边 8 格的地价与满意度`, 地价.
 - `landmark-look` draws each landmark by day, night (lights, the lighthouse beam, the tower's red beacon) and in winter (snow); buildings nearer the viewer hide its base and it hides the ones behind it.

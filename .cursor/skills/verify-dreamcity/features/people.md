@@ -1,6 +1,6 @@
 # Population, happiness, and age
 
-Clicking **居民与岗位** on the left rail, or the resident count in the bottom-left city box (not the 心愿 button), opens `#pop-dialog` (eyebrow 人口与民生, title 居民生活得怎么样). The dialog shows a one-line summary (居民 / 岗位 / 在岗 / 幸福, and 平均通勤 when it exists), this month's 搬入 / 搬出, a `.pop-wealth-line` (`富裕程度：拮据 X% · 小康 Y% · 宽裕 Z%（均蓄 ¥N.N）`, or `富裕程度：暂无住宅人口` when nobody lives there), the city-wide age mix (儿童 / 成年 / 老人) plus the 3 月 1 日 natural-growth note, and five need rows: 住, 食与物, 工作, 安心, 乐. **看图层** closes the dialog and opens that need's coverage layer; **最差** pans to the weakest residential block. The rail also has **年龄结构** (legend 老人多 / 儿童多) and **富裕程度** (legend 拮据 / 宽裕, note 人均积蓄); see [layers and HUD](./layers-hud.md). A home's building card has a five-cell `.needs-bar` and a 富裕程度 row; see [lot and building card](./lot-card.md).
+Clicking **居民与岗位** on the left rail, or the resident count in the bottom-left city box (not the 心愿 button), opens `#pop-dialog` (eyebrow 人口与民生, title 居民生活得怎么样). The dialog shows a one-line summary (居民 / 岗位 / 在岗 / 幸福, and 平均通勤 when it exists), this month's 搬入 / 搬出, a `.pop-wealth-line` (`富裕程度：拮据 X% · 小康 Y% · 宽裕 Z%（均蓄 ¥N.N）`, or `富裕程度：暂无住宅人口` when nobody lives there), the city-wide age mix (儿童 / 成年 / 老人) plus the 3 月 1 日 natural-growth note, and five need rows: 住, 食与物, 工作, 安心, 乐. **看图层** closes the dialog and, for 工作 / 安心 / 乐, opens that need's coverage layer (交通拥堵 / 派出所覆盖 / 公园覆盖); **最差** pans to the weakest residential block. 住 and 食与物 also close the dialog, but they currently call layer ids that are not in `LAYERS`, so `#layer-legend-name` stays blank (a product gap, not expected UI). The rail also has **年龄结构** (legend 老人多 / 儿童多) and **富裕程度** (legend 拮据 / 宽裕, note 人均积蓄); see [layers and HUD](./layers-hud.md). A home's building card has a five-cell `.needs-bar` and a 富裕程度 row; see [lot and building card](./lot-card.md).
 
 ## Sub-features
 
@@ -37,5 +37,5 @@ Preconditions:
 
 - `#wish-btn` sits inside `.city-pop`. Click `#pop` or the people icon, not 心愿, when opening this dialog.
 - An empty new city has disabled 最差 buttons, and `.pop-wealth-line` reads `富裕程度：暂无住宅人口`. Use the demo, or grow at least one home, before asserting the bars or the percentage wealth line.
-- Need rows map to layers: 住 → 地价, 食与物 → 食物供应, 工作 → 交通拥堵, 安心 → 派出所覆盖, 乐 → 公园覆盖.
+- Need rows that have a real layer: 工作 → 交通拥堵 (`traffic`), 安心 → 派出所覆盖 (`police`), 乐 → 公园覆盖 (`park`). 住 and 食与物 are wired in `src/peopleui.ts` to `landValue` and `food`, which are not `Layer` values, so 看图层 leaves `#layer-legend-name` blank (食与物 should be `supply` / 食物供应; there is no 地价 layer). Treat that as a product gap, not as a pass.
 - Natural growth (children becoming adults, births, seniors leaving) runs once a year on 3 月 1 日. The dialog explains that; do not expect the mix to change on a random day.
