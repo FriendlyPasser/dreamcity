@@ -2,18 +2,18 @@
 // concrete place. Pure and deterministic: candidates come from the day's analysis, and the only randomness is the wishes'
 // own stream (sim.wishRng), so the simulation's rng never moves. Accepting or declining is a player edit (edits.ts); an
 // accepted wish that comes true gives a small reward, the only way wishes touch the simulation (WISH.effects turns it off).
-import { BLOCK, WATER, ZONE_OF, housesPeople, residentsOf, yuan, type Building, type City } from './core';
+import { BLOCK, WATER, ZONE_OF, housesPeople, residentsOf, specs, yuan, type Building, type City } from './core';
 import { loadOf } from './traffic';
 import { canUse } from './progress';
 import { bought, canExpand, expandLeft } from './terrain';
 import { hasShop } from './shops';
 import { cityNames, cn, streetAt, type CityNames } from './names';
 import { MOOD_BOOST_MAX } from './goals';
-import type { Analysis, SimState } from './sim';
+import { serviceBudget, type Analysis, type SimState } from './sim';
 import { importShare } from './goods';
 import { CHILD_DISTRICT_SHARE, ELDER_DISTRICT_SHARE, DISTRICT_GROUP_MIN, districtAges, districtKey } from './life';
 import { nextFestival } from './festivals';
-import { nurseryCoverage, shrineCoverage } from './neighborhood';
+import { LIBRARY, cultureAt, cultureOpen, nurseryCoverage, shrineCoverage } from './neighborhood';
 
 export type WishKind = 'farm' | 'bridge' | 'bus' | 'expand' | 'park' | 'shop' | 'jam' | 'smoke' | 'wood' | 'elder' | 'shrine' | 'school' | 'nursery' | 'library';
 // at: the tile to look at; ref: the building the wish is about (0 when it is about a place); n: a number remembered when
@@ -85,6 +85,18 @@ const hasLine = (s: SimState) => s.lines.some(l => l.stops.length >= 2);
 const dailyImport = (c: Ctx, id: number) => { const d = c.a.daily, gi = d?.group.get(id); if (!d || gi === undefined || !(d.role.get(id)?.need)) return null; const g = d.groups[gi]; return g.sold >= 1 ? importShare(g) : null; };
 const home = (c: Ctx, w: Wish) => { const b = c.city.buildings.get(w.ref); return b && housesPeople(ZONE_OF[b.kind]) ? b : null; };
 const elderServed = (c: Ctx, b: Building) => c.a.coverage.clinic[tileOf(c.n, b)] >= ELDER_CLINIC_LOW || near(c, b, ELDER_STOP_REACH, o => o.kind === 'stop' || o.kind === 'tramstop') > 0;
+function hasLibrarySite(c: Ctx, b: Building) {
+ const budget = serviceBudget(c.s, 'school'), strength = Math.min(1, budget);
+ if (strength < .3) return false;
+ const reach = LIBRARY.reach*Math.sqrt(budget), radius = Math.ceil(reach), { w, d } = specs.library;
+ for (let y = Math.max(0, b.y-radius-d+1); y <= Math.min(c.n-d, b.y+radius); y++) {
+  for (let x = Math.max(0, b.x-radius-w+1); x <= Math.min(c.n-w, b.x+radius); x++) {
+   const p = { x, y, w, d };
+   if (strength*cultureAt(p, b, reach) >= .3 && c.city.canPlace(x, y, w, d) && c.city.openRect(x, y, x+w-1, y+d-1) && cultureOpen(c.city, p)) return true;
+  }
+ }
+ return false;
+}
 
 const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wish) => Status }> = {
  school: {
@@ -94,7 +106,7 @@ const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wi
  library: {
   find: c => {
    if (!canUse(c.s, 'library')) return [];
-   return [...c.city.buildings.values()].filter(b => lived(b) && c.a.coverage.school[tileOf(c.n, b)] > .1 && (c.a.library.get(tileOf(c.n, b)) ?? 0) < .15).sort((a, b) => a.id-b.id).map(b => ({ at: tileOf(c.n, b), ref: b.id }));
+   return [...c.city.buildings.values()].filter(b => lived(b) && c.a.coverage.school[tileOf(c.n, b)] > .1 && (c.a.library.get(tileOf(c.n, b)) ?? 0) < .15 && hasLibrarySite(c, b)).sort((a, b) => a.id-b.id).map(b => ({ at: tileOf(c.n, b), ref: b.id }));
   },
   status: (c, w) => { const b = home(c, w); return !b ? 'gone' : (c.a.library.get(tileOf(c.n, b)) ?? 0) >= .3 ? 'done' : 'open'; },
  },
