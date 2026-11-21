@@ -18,10 +18,11 @@ import { isLarge, LARGE, type LargeKind } from './large';
 import { isFreight, FREIGHT_SITES, hasWater, sideTouches, type FreightKind } from './freight';
 import { isPassenger, PASSENGER_SITES, type PassengerKind } from './tourism';
 import { CLEAN, CULTURE, NURSERY, LIBRARY, isClean, isCulture } from './neighborhood';
+import { UNIVERSITY, universityIn } from './university';
 import { FUNDING_LABELS, isFundingChoice, type Funding, type FundingKey } from './funding';
 // What the 公共 tool builds: a public service (2×2), a landmark or a large facility (#78, 3×3), or a freight depot or dock (#103
 // step 4, 3×3). Its footprint is specs[kind].
-export type Facility = PassengerKind | ServiceKind | LandmarkKind | LargeKind | FreightKind | CultureKind | CleanKind | 'nursery' | 'library';
+export type Facility = PassengerKind | ServiceKind | LandmarkKind | LargeKind | FreightKind | CultureKind | CleanKind | 'nursery' | 'library' | 'university';
 import { acceptWish, declineWish, MAX_WISHES, wishKey, type Wish } from './wishes';
 import { LOAN_TIERS, LOAN_TIER_ORDER, austerityBuildRefusal, borrowRefusal, canUndoBorrow, isConstructionEdit, noAusterity, type ActiveLoan, type LoanTier } from './loans';
 export type Edit =
@@ -246,14 +247,14 @@ export const NOT_OPEN = '这块地还没开放：在「扩张」里买下它。'
 // along one side (avenue), a dock water along one side (shore) on a map that has water at all (wet).
 export function serviceSpot(city: City, sim: SimState, kind: Facility, p: Point) {
  const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d), road = isClean(kind) || sideTouches(p.x, p.y, w, d, (x, y) => city.road(x, y));
- const taken = isLandmark(kind) ? landmarkIn(city, kind) : undefined;
+ const taken = kind === 'university' ? universityIn(city) : isLandmark(kind) ? landmarkIn(city, kind) : undefined;
  const need = isFreight(kind) ? FREIGHT_SITES[kind].need : kind === 'pier' ? 'water' : null, wet = need !== 'water' || hasWater(city);
  const avenue = need !== 'avenue' || sideTouches(p.x, p.y, w, d, (x, y) => city.level(x, y) === 3);
  const shore = need !== 'water' || sideTouches(p.x, p.y, w, d, (x, y) => city.water(x, y) && !city.road(x, y));
  const edge = kind !== 'station' || p.x === 0 || p.y === 0 || p.x+w === city.size || p.y+d === city.size;
  const cost = facilityInfo(kind).cost; return { free, road, avenue, shore, wet, edge, cost, taken, w, d, ok: edge && free && road && avenue && shore && wet && !taken && (!!sim.free || cost<=sim.money) && canUse(sim, kind) };
 }
-export const facilityInfo = (k: Facility): { label: string; cost: number; upkeep: number; desc: string } => k === 'library' ? LIBRARY : k === 'nursery' ? NURSERY : isCulture(k) ? CULTURE[k] : isClean(k) ? CLEAN[k] : isPassenger(k) ? PASSENGER_SITES[k] : isLandmark(k) ? { ...LANDMARKS[k], upkeep: 0 } : isLarge(k) ? LARGE[k] : isFreight(k) ? FREIGHT_SITES[k] : SERVICES[k];
+export const facilityInfo = (k: Facility): { label: string; cost: number; upkeep: number; desc: string } => k === 'university' ? UNIVERSITY : k === 'library' ? LIBRARY : k === 'nursery' ? NURSERY : isCulture(k) ? CULTURE[k] : isClean(k) ? CLEAN[k] : isPassenger(k) ? PASSENGER_SITES[k] : isLandmark(k) ? { ...LANDMARKS[k], upkeep: 0 } : isLarge(k) ? LARGE[k] : isFreight(k) ? FREIGHT_SITES[k] : SERVICES[k];
 // Why a freight site cannot stand here (#103 step 4), '' when it can. Shared by the edit and the cost tag.
 export function freightReason(s: Pick<ReturnType<typeof serviceSpot>, 'avenue' | 'shore' | 'wet' | 'road'>, kind: FreightKind, short = false) {
  if (!s.wet) return short ? '这张地图没有水面' : '这张地图没有河，也没有海，建不了码头。';
@@ -354,7 +355,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    sim.money -= TREE_COST; return { ok: true, sound: 'plant', msg: '种下一棵银杏，周边地价会慢慢上升。' };
   }
   case 'service': {
-   if (!Object.hasOwn(specs, e.kind) || !(e.kind === 'library' || e.kind === 'nursery' || isCulture(e.kind) || isClean(e.kind) || isLandmark(e.kind) || isLarge(e.kind) || isFreight(e.kind) || isPassenger(e.kind) || Object.hasOwn(SERVICES, e.kind))) return { ok: false };
+   if (!Object.hasOwn(specs, e.kind) || !(e.kind === 'university' || e.kind === 'library' || e.kind === 'nursery' || isCulture(e.kind) || isClean(e.kind) || isLandmark(e.kind) || isLarge(e.kind) || isFreight(e.kind) || isPassenger(e.kind) || Object.hasOwn(SERVICES, e.kind))) return { ok: false };
    const s = serviceSpot(city, sim, e.kind, e.p), info = facilityInfo(e.kind), mark = isLandmark(e.kind);
    if (!canUse(sim, e.kind)) return fail(`${info.label}在居民达到 ${MILESTONES[unlockLevel(e.kind)].pop} 人时解锁。`);
    if (s.taken) return fail(`${info.label}每座城市只能有一座，已经建在 (${s.taken.x}, ${s.taken.y})。拆掉那座才能换地方。`);
@@ -363,9 +364,9 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (!s.free) return fail(`这里放不下：需要 ${s.w}×${s.d} 的空地。`);
    if (isPassenger(e.kind)) { const why = passengerReason(s, e.kind); if (why) return fail(why); }
    if (isFreight(e.kind)) { const why = freightReason(s, e.kind); if (why) return fail(why); }
-   if (!s.road) return fail(mark ? `${info.label}需要临街，游客要能走到门口。` : isCulture(e.kind) ? `${info.label}需要临街，大家才走得到门口。` : `${info.label}需要临街，服务沿道路覆盖。`);
+   if (!s.road) return fail(mark ? `${info.label}需要临街，游客要能走到门口。` : e.kind === 'university' || isCulture(e.kind) ? `${info.label}需要临街，大家才走得到门口。` : `${info.label}需要临街，服务沿道路覆盖。`);
    if (!s.ok) return fail(`资金不够：需要 ${yuan(info.cost)}。`);
-   if (!city.place(e.kind, e.p.x, e.p.y, e.kind === 'library' || e.kind === 'nursery' || mark || isFreight(e.kind) || isPassenger(e.kind) || isCulture(e.kind) || isClean(e.kind) ? 0 : SERVICE_COLOR[isLarge(e.kind) ? LARGE[e.kind].base : e.kind as ServiceKind])) return { ok: false };
+   if (!city.place(e.kind, e.p.x, e.p.y, e.kind === 'university' || e.kind === 'library' || e.kind === 'nursery' || mark || isFreight(e.kind) || isPassenger(e.kind) || isCulture(e.kind) || isClean(e.kind) ? 0 : SERVICE_COLOR[isLarge(e.kind) ? LARGE[e.kind].base : e.kind as ServiceKind])) return { ok: false };
    for (let y = e.p.y; y < e.p.y+s.d; y++) for (let x = e.p.x; x < e.p.x+s.w; x++) city.zones[y*n+x] = 0;
    sim.money -= info.cost;
    if (mark) return { ok: true, sound: 'build', msg: `${info.label}落成了。${LANDMARKS[e.kind as LandmarkKind].line}` };

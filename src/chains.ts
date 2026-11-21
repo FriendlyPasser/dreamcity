@@ -8,6 +8,7 @@
 import { economy, chainGaps, chainTrade, type ChainBalance, type ChainId, type ChainStats, type Commodity, type NetFreight } from './goods';
 import { FOOD_CHAIN } from './food';
 import type { City } from './core';
+import { UNIVERSITY, workingUniversity } from './university';
 // Daily goods: perPerson .5 a day; a 2×2 林场 grows 15 a tile (60 a day, ~120 medium-density residents) with 8 jobs, fewer than
 // a farm's 12. Workshops turn wood into goods at food's rate. Prices (#103 step 3): residents pay .26 a unit made in town,
 // shops pay a workshop .14, a workshop pays .06 for wood; imported goods .19 and wood .09 (freight). short .06: a home with
@@ -35,7 +36,8 @@ export type Chain = Commodity & { id: ChainId };
 export const CHAINS = [FOOD_CHAIN, DAILY_CHAIN, APPL_CHAIN] as readonly Chain[];
 export type Chains<T> = Record<ChainId, T>;
 export function balanceChains(city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>): Chains<ChainBalance> {
- const [food, daily, appl] = economy(CHAINS, city, comp, access, gate, canImport, afford, freight);
+ const chains = workingUniversity(city) ? [FOOD_CHAIN, DAILY_CHAIN, { ...APPL_CHAIN, proc: { ...APPL_CHAIN.proc, perJob: APPL_CHAIN.proc.perJob*(1+UNIVERSITY.output) } }] : CHAINS;
+ const [food, daily, appl] = economy(chains, city, comp, access, gate, canImport, afford, freight);
  return { food, daily, appl };
 }
 // The day's trade money, network by network at each network's freight discount (#103 step 4): what the city's shops and workshops paid.

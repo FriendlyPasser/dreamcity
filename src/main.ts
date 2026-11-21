@@ -5,6 +5,7 @@ import { ArtCache, artKey, isSeamlessPlot, plotMaskOf, heightOf, INK, mix } from
 import { newState, openDemo, census, computeDemand, dateLabel, effectiveCoverage, roadDistance, serviceBudget, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, LANDMARKS, landmarkIn } from './landmarks';
+import { universityIn } from './university';
 import { serviceOf, isLarge, largeOf, LARGE_KINDS } from './large';
 import { libraryLayer, CLEAN_KINDS, CULTURE_KINDS, isClean, isCulture } from './neighborhood';
 import { isPassenger } from './tourism';
@@ -402,7 +403,7 @@ function refreshUnlocks(){refreshExpand();
  {const f=paintLocks(sim,indZone,roadLevel);indZone=f.indZone;roadLevel=f.roadLevel;}paintChallengeNote(city,sim);
  document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const k=b.dataset.service as Facility,open=canUse(sim,k),info=facilityInfo(k);b.disabled=!open;b.classList.toggle('locked',!open);
   // Landmarks (#78): no upkeep, one per city.
-  const built=isLandmark(k)&&!!landmarkIn(city,k);b.classList.toggle('built',built);
+  const built=k==='university'?!!universityIn(city):isLandmark(k)&&!!landmarkIn(city,k);b.classList.toggle('built',built);
   b.querySelector('span')!.textContent=!open?`居民 ${MILESTONES[unlockLevel(k)].pop} 解锁`:built?'已建成 · 每城一座':`¥${info.cost.toLocaleString('zh-CN')}${info.upkeep?` · 月 ¥${info.upkeep}`:' · 3×3'}`;});
  // #78: the 标准 / 大型 switch appears once a large facility is unlocked (城区); before that the panel stays as it was.
  if(!largeFacilitiesAvailable()&&serviceSize==='large')serviceSize='small';
@@ -629,7 +630,7 @@ function paintFacilityGroups(){
  document.querySelectorAll<HTMLButtonElement>('[data-size]').forEach(b=>{const on=b.dataset.size===serviceSize;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
  document.querySelectorAll<HTMLButtonElement>('#services [data-service]').forEach(b=>{
   const k=b.dataset.service as Facility,on=k===serviceKind;
-  b.hidden=facilityGroup(k)!==group||(group==='services'&&!isLandmark(k)&&((isLarge(k)||isFreight(k)||isPassenger(k))!==(serviceSize==='large')));
+  b.hidden=facilityGroup(k)!==group||(group==='services'&&!isLandmark(k)&&((k==='university'||isLarge(k)||isFreight(k)||isPassenger(k))!==(serviceSize==='large')));
   b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));
  });
 }
@@ -637,16 +638,16 @@ function selectSize(z:'small'|'large'){
  serviceSize=z;
  const base=serviceOf(serviceKind)??(serviceKind==='library'&&z==='large'?'school':undefined);
  if(base)selectService(z==='large'?largeOf(base):base);
- else if((isFreight(serviceKind)||isPassenger(serviceKind))&&z==='small')selectService('utility');
+ else if((serviceKind==='university'||isFreight(serviceKind)||isPassenger(serviceKind))&&z==='small')selectService('utility');
  else paintFacilityGroups();
 }
 function selectService(k:Facility){
  serviceKind=k;
  const base=serviceOf(k);
- if(isLarge(k)||isFreight(k)||isPassenger(k))serviceSize='large';
+ if(k==='university'||isLarge(k)||isFreight(k)||isPassenger(k))serviceSize='large';
  else if(base)serviceSize='small';
  paintFacilityGroups();
- $('#tool-hint').textContent=isLandmark(k)?`${LANDMARKS[k].desc} · 3×3 · 临街 · 每城一座 · 抬高周边 ${LANDMARKS[k].reach} 格的地价和满意度 · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:isPassenger(k)?passengerHint(k):isFreight(k)?freightHint(k):facilityHint(k,serviceBudget(sim,base??(k==='nursery'||k==='library'?'school':isCulture(k)?'park':'utility')),!!sim.free);
+ $('#tool-hint').textContent=isLandmark(k)?`${LANDMARKS[k].desc} · 3×3 · 临街 · 每城一座 · 抬高周边 ${LANDMARKS[k].reach} 格的地价和满意度 · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:isPassenger(k)?passengerHint(k):isFreight(k)?freightHint(k):facilityHint(k,serviceBudget(sim,base??(k==='university'||k==='nursery'||k==='library'?'school':isCulture(k)?'park':'utility')),!!sim.free);
  if(tool==='service'){setLayer(k==='library'?'library':k==='highschool'?'highschool':isCulture(k)?'happiness':isFreight(k)?'traffic':base&&base!=='utility'?base:'none');updateServicePreview();}
  paintHover();
 }

@@ -152,6 +152,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  if(b.kind==='tree')return drawTree(g,b.color,b.variant,season);
  if(b.kind==='decor')return drawDecor(g,b.variant,season);
  if(isLandmark(b.kind))return drawLandmark(g,b.kind,season);
+ if(b.kind==='university')return drawUniversity(g,season,rand);
  if(isLarge(b.kind))return drawLarge(g,b.kind,season,c,rand);
  if(b.kind==='depot'||b.kind==='dock')return drawFreight(g,b.kind,season,rand);
  if(b.kind==='station'||b.kind==='pier')return drawPassenger(g,b,season);
@@ -1079,6 +1080,36 @@ function drawLandmark(g:Graphics,kind:'lighthouse'|'gallery'|'tvtower',season:Se
  return g;
 }
 type Tex={texture:Texture;x:number;y:number};
+function drawUniversity(g:Graphics,season:Season,rand:()=>number){
+ const winter=season==='winter';
+ polygon(g,[iso(.06,.06),iso(3.94,.06),iso(3.94,3.94),iso(.06,3.94)],PAVING,1.6);
+ polygon(g,[iso(.2,2.35),iso(3.8,2.35),iso(3.8,3.8),iso(.2,3.8)],winter?0xeef1f7:0xa6dcae,1);
+ polygon(g,[iso(1.65,2.2),iso(2.35,2.2),iso(2.35,3.94),iso(1.65,3.94)],STONE,1);
+ for(const [x,y,w,d] of [[.25,.25,3.5,1.25],[.25,1.5,.8,.65],[2.95,1.5,.8,.65]]){
+  const h=BASE+2*FLOOR;
+  block(g,x,y,w,d,0,h,0xe9d8bd);
+  windows(g,'L',x,y+d,w,2,0,rand);windows(g,'R',x+w,y,d,2,0,rand);
+  polygon(g,[iso(x-.05,y-.05,h),iso(x+w+.05,y-.05,h),iso(x+w+.05,y+d+.05,h),iso(x-.05,y+d+.05,h)],0x7b9b96,1.6);
+  if(winter)snowTop(g,x-.05,y-.05,w+.1,d+.1,h);
+ }
+ block(g,1.55,1.05,.9,.9,0,100,0xe9d8bd);
+ for(const side of ['L','R'] as const){
+  const cx=side==='L'?1.55:2.45,cy=side==='L'?1.95:1.05;
+  const q=wallQuad(side,cx,cy,.23,.67,73,91);polygon(g,q,0xfdf6ec,1.4);light(q);
+  const p=side==='L'?iso(2,1.96,82):iso(2.46,1.5,82);
+  g.moveTo(p.x,p.y-5).lineTo(p.x,p.y).lineTo(p.x+4,p.y+2).stroke({color:INK,width:1.5});
+ }
+ const peak=iso(2,1.5,121);
+ polygon(g,[iso(1.45,.95,100),peak,iso(2.55,.95,100),iso(2.55,2.05,100),iso(1.45,2.05,100)],winter?SNOW:0x647e80,1.6);
+ polygon(g,wallQuad('L',1.55,1.97,.22,.68,0,24),0x9b7256,1.4);
+ for(const [x,y] of [[.6,3.15],[3.4,3.15]]){
+  const p=iso(x,y);g.ellipse(p.x,p.y,10,5).fill({color:SHADOW,alpha:.12});
+  block(g,x-.23,y-.14,.46,.28,0,5,STONE);
+  const a=iso(x,y,5);g.circle(a.x,a.y-7,8).fill(winter?SNOW:0x78a985).stroke({color:INK,width:1});
+ }
+ lamp(g,1.35,3.65);lamp(g,2.65,3.65);
+ return g;
+}
 // Season only changes trees and parks, so other buildings share one texture all year.
 // A shop's kind stands in for its colour (the kind sets the wall colour), so kinds add looks without multiplying keys by colours.
 function wealthKey(b:Look):''|'W0'|'W2'{
@@ -1092,7 +1123,7 @@ function wealthKey(b:Look):''|'W0'|'W2'{
 }
 export const artKey=(b:Look,season:Season,facade=false)=>{
  const s=shopIndex(b),wk=wealthKey(b);
- const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'||b.kind==='library'||b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind)?season:'',facade&&b.floors>=3?'F':''];
+ const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='university'||b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'||b.kind==='library'||b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind)?season:'',facade&&b.floors>=3?'F':''];
  if(b.kind==='station')parts.push(b.railAxis??'x');
  if(wk)parts.push(wk);
  if(isSeamlessPlot(b.kind)&&b.plotMask)parts.push(`m${b.plotMask.toString(36)}`);
