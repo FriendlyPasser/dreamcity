@@ -4,6 +4,8 @@ The left info rail toggles coverage / traffic / happiness / age / wealth layers 
 
 ## Sub-features
 
+- `health-layer`: 信息栏 `.layer-btn[data-info="layer:health"]` 打开「健康」；图例「欠佳 / 健康」，只给住宅着色。检查四视口整个两列图层网格可点击；导入带诊所、工坊的对照街区，比较环境良好和污染侧住宅。证据 `health/health-layer.png`。
+
 - `layer-toggle` opens and closes a layer via `.layer-btn` and shows `#layer-legend`.
 - `rail-shortcut` opens a layer from a rail metric button (`#rail-mood` → 满意度, `#rail-commute` → 交通拥堵, `#rail-bus` → 公共交通). `#rail-food` opens `#industry-dialog`; `#rail-jobs` opens `#pop-dialog` (see [population](./people.md)); `#rail-power` opens `#service-dialog` (see [services](./services.md)).
 - `age-layer` opens the 年龄结构 layer via `.layer-btn[data-info="layer:age"]`; the legend low/high labels are 老人多 / 儿童多.

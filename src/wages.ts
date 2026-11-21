@@ -12,6 +12,7 @@ import { CHAINS, type Chains } from './chains';
 import { importShare, shelfPrice, tradePrice, type ChainBalance, type ChainGroup } from './goods';
 import type { Employment } from './traffic';
 import { resTaxRate, wealthTierOf } from './wealth';
+import { attendanceOf } from './health';
 import { readAge } from './age';
 import { BASE_TAX } from './sim';
 import { childcarePay, INDUSTRY_GRANTS, industryGrantOf, industryPay, noFundingSpend, type Funding, type FundingSpend, type IndustryGrant } from './funding';
@@ -35,7 +36,7 @@ export const PROFIT = { gain: .15, loss: .5, floor: .25, step: .25 } as const;
 
 export const commutePay = (minutes: number) => !isFinite(minutes) ? 1 : 1-Math.max(0, Math.min(ECON.commute.max, (minutes-ECON.commute.from)*ECON.commute.per));
 // want / find / bought: units per chain (chains order); find is what the network's shops could supply, bought what was paid for.
-export type HomeBook = { income: number; wages: number; tax: number; spend: number; want: number[]; find: number[]; bought: number[]; savings: number; draw: number; net: number; pricePremium: number };
+export type HomeBook = { income: number; wages: number; attendance?: number; tax: number; spend: number; want: number[]; find: number[]; bought: number[]; savings: number; draw: number; net: number; pricePremium: number };
 export type FirmBook = { turnover: number; stock: number; wages: number; tax: number; profit: number; margin: number; imported: number; grantMargin?: number };
 // The day's city totals. noFind / noAfford: units residents wanted and could not find, or found and could not pay for.
 // taxC / taxI: commercial (zones 2, 6) and industrial (zones 3, 7, 8, 9) shares of taxB (#112).
@@ -55,6 +56,7 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
   const z = ZONE_OF[b.kind]; if (!housesPeople(z)) continue;
   const h = employment.homes.get(id), pay = h ? commutePay(h.minutes) : 1;
   let wages = 0; if (h?.by) for (let k = 0; k < h.by.length; k++) if (h.by[k]) wages += h.by[k]*(WAGE[k] ?? 0)*pay;
+  const attendance = attendanceOf(b); wages *= attendance;
   const pop = uses(b).r*(b.occ ?? 1);
   const earned = pop*ECON.base+wages;
   const childPay = childcare === 'none' ? 0 : childcarePay(pop*readAge(b)[0], childcare);
@@ -71,7 +73,7 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
    left = Math.max(0, left-got*p); want.push(w); find.push(f); bought.push(got);
    if (got < f-1e-9) short = true;
   });
-  homes.set(id, { income, wages, tax, spend: 0, want, find, bought, savings, draw: 0, net: 0, pricePremium: 0 });
+  homes.set(id, { income, wages, attendance, tax, spend: 0, want, find, bought, savings, draw: 0, net: 0, pricePremium: 0 });
   if (short) afford.set(id, find.map((f, ci) => f > 0 ? bought[ci]/f : 1));
  }
  return { homes, afford, childSpend };

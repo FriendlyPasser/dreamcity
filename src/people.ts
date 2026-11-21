@@ -7,6 +7,7 @@ import type { Why } from './inspect';
 import type { Traffic } from './traffic';
 import type { Analysis, SimState } from './sim';
 import { WEALTH_EFFECTS, wealthTierOf, type WealthHomeInput, type WealthModifiers } from './wealth';
+import { healthBonus } from './health';
 
 export type NeedKind = 'living' | 'goods' | 'work' | 'safety' | 'joy';
 export const NEED_KINDS: readonly NeedKind[] = ['living', 'goods', 'work', 'safety', 'joy'];
@@ -212,7 +213,7 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
     goods[i] = gScore;
     work[i] = wScore;
     joy[i] = clamp01(joyRaw + inp.moodBoost);
-    happiness[i] = weightedHappiness(liv, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, tileSmogDrag(pol, sr));
+    happiness[i] = clamp01(weightedHappiness(liv, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, tileSmogDrag(pol, sr))+healthBonus(b));
    }
   }
  }

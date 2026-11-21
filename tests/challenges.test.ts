@@ -128,7 +128,7 @@ test('city list: a challenge city names its map; a stamped one shows the stamp a
 // under its rules, through applyEdit, and each one stamps. The months are the reference in docs/challenges.md; a sim change
 // that moves them has to update that table too.
 // Re-pinned for #111 step 4 (household savings drawdown and wealth tier modifiers; was { island: 19, nosmoke: 17, shoestring: 7, coast: 10, buses: 14 }).
-const REFERENCE: Record<ChallengeId, number> = { island: 18, nosmoke: 16, shoestring: 6, coast: 14, buses: 12 };
+const REFERENCE: Record<ChallengeId, number> = { island: 19, nosmoke: 17, shoestring: 6, coast: 11, buses: 11 };
 test('challenge balance: the scripted player completes every map, in its reference months, without breaking a rule', () => {
  for (const ch of CHALLENGES) {
   const log: string[] = [], r = playChallenge(ch.id, PLAYS[ch.id], REFERENCE[ch.id]+2, log);

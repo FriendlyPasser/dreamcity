@@ -827,6 +827,7 @@ function reportAck(o:Exclude<AckOutcome,{kind:'stale'}>){
 const LAYER_LEGEND:Partial<Record<Layer,{low:string;high:string;note:string}>>={
  age:{low:'老人多',high:'儿童多',note:'年龄结构'},
  wealth:{low:'拮据',high:'宽裕',note:'人均积蓄'},
+ health:{low:'欠佳',high:'健康',note:'住宅健康度 · 医疗、公园、污染与噪音'},
 };
 function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAll<HTMLElement>('.info-btn').forEach(b=>{const on=b.dataset.info===`layer:${next}`;b.classList.toggle('active',on);if(b.hasAttribute('aria-pressed'))b.setAttribute('aria-pressed',String(on));});
  const leg=LAYER_LEGEND[next]??{low:'低',high:'高',note:next==='none'?'':BAD_HIGH.has(next)?'偏高更差':'偏高更好'};

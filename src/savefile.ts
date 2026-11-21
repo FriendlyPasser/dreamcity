@@ -70,6 +70,7 @@
 // 35  Culture and clean energy (#109 step 5): five building kinds and the shrine wish; older cities need no new fields.
 // 36  Finance policies (#112 step 4): neutral tiers, no accrued policy expenses, and no separately counted bus riders on old saves.
 // 37  Residence education (#109 step 2): older homes start at zero; secondary coverage, nursery kind and education/nursery wishes.
+// 38  Residence health (#109 step 3): older homes start at zero.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
@@ -95,7 +96,7 @@ import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
 
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 37;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 38;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -245,6 +246,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  34: raw => ({ ...raw, version: 35 }),
  35: raw => ({ ...raw, version: 36, sim: isObj(raw.sim) ? { ...raw.sim, funding: newFunding(), fundingBook: noFundingSpend(), busRiders: 0 } : raw.sim }),
  36: raw => ({ ...raw, version: 37, city: isObj(raw.city) && Array.isArray(raw.city.buildings) ? { ...raw.city, buildings: raw.city.buildings.map(b => isObj(b) && housesPeople(ZONE_OF[b.kind as Kind]) ? { ...b, edu: b.edu ?? 0 } : b) } : raw.city }),
+ 37: raw => ({ ...raw, version: 38, city: isObj(raw.city) && Array.isArray(raw.city.buildings) ? { ...raw.city, buildings: raw.city.buildings.map(b => isObj(b) && housesPeople(ZONE_OF[b.kind as Kind]) ? { ...b, health: b.health ?? 0 } : b) } : raw.city }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -332,6 +334,7 @@ function checkCity(raw: unknown): CityData {
   if (o.kind === 'decor' && (!int(o.variant, 0, DECORS.length-1) || o.w !== 1 || o.d !== 1)) corrupt(`${at} 的装饰类型无效`);
   if (o.occ !== undefined && !(fin(o.occ) && (o.occ as number) >= 0 && (o.occ as number) <= 1)) corrupt(`${at} 的入住率无效`);
   if (o.edu !== undefined && !(fin(o.edu) && (o.edu as number) >= 0 && (o.edu as number) <= 1)) corrupt(`${at} 的受教育程度无效`);
+  if (o.health !== undefined && !(fin(o.health) && (o.health as number) >= 0 && (o.health as number) <= 1)) corrupt(`${at} 的健康度无效`);
   let cleanAge: AgeShare | undefined;
   if (o.age !== undefined) {
    const rawAge = o.age;
@@ -358,6 +361,7 @@ function checkCity(raw: unknown): CityData {
   if (cleanAge) clean.age = cleanAge;
   if (cleanWealth) clean.wealth = cleanWealth;
   if (housesPeople(ZONE_OF[kind]) && o.edu !== undefined) clean.edu = o.edu as number;
+  if (housesPeople(ZONE_OF[kind]) && o.health !== undefined) clean.health = o.health as number;
   buildings.push(clean);
  }
  // A next id at or below an existing id would hand out duplicates; it is derived data, so it is repaired, not rejected.

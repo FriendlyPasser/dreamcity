@@ -4,6 +4,8 @@ With the 浏览 tool (toolbar label; harness `tool --name select`), clicking a b
 
 ## Sub-features
 
+- `health-row`: 住宅卡显示「健康度」百分比、出勤系数（最低 85%）、「健康因素」的医疗 / 公园覆盖与污染 / 噪音，以及「健康与收入」当天工资减少额；非住宅没有健康行。经画布点击工坊旁住宅，截图 `health/health-card.png`。
+
 - `education-row`: 住宅卡显示受教育程度（低 / 中等 / 高 + %）和教育与收入（科技园在岗、教育上限 / 零教育上限、科技园与工坊日薪对照）。非住宅不显示。覆盖临街保育园时还显示保育园托育、成人参与率提高和新增劳动力；远处住宅没有托育行。截图 `education-nursery/education-home-card.png`。
 
 - `building-card` shows `#building-card` for a clicked building.
