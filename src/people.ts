@@ -7,6 +7,7 @@ import type { Why } from './inspect';
 import type { Traffic } from './traffic';
 import type { Analysis, SimState } from './sim';
 import { WEALTH_EFFECTS, wealthTierOf, type WealthHomeInput, type WealthModifiers } from './wealth';
+import { LIBRARY } from './neighborhood';
 import { healthBonus } from './health';
 
 export type NeedKind = 'living' | 'goods' | 'work' | 'safety' | 'joy';
@@ -69,6 +70,7 @@ export const WHY_NEED: Partial<Record<Why, NeedKind>> = {
 };
 
 export type NeedInput = {
+ library?: ReadonlyMap<number, number>;
  taxesR: number;
  moodBoost: number;
  coverage: Record<ServiceKind, Float32Array>;
@@ -213,7 +215,7 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
     goods[i] = gScore;
     work[i] = wScore;
     joy[i] = clamp01(joyRaw + inp.moodBoost);
-    happiness[i] = clamp01(weightedHappiness(liv, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, tileSmogDrag(pol, sr))+healthBonus(b));
+    happiness[i] = clamp01(weightedHappiness(liv, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, tileSmogDrag(pol, sr))+healthBonus(b)+LIBRARY.bonus*(inp.library?.get(i0) ?? 0));
    }
   }
  }

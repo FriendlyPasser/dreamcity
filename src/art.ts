@@ -155,7 +155,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  if(isLarge(b.kind))return drawLarge(g,b.kind,season,c,rand);
  if(b.kind==='depot'||b.kind==='dock')return drawFreight(g,b.kind,season,rand);
  if(b.kind==='station'||b.kind==='pier')return drawPassenger(g,b,season);
- if(b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind))return drawNeighborhood(g,b.kind,season,rand);
+ if(b.kind==='library'||b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind))return drawNeighborhood(g,b.kind,season,rand);
  if(b.kind==='park')return drawPark(g,b.w,b.d,season);
  if(b.kind==='farm')return drawFarm(g,b.w,b.d,b.color,b.variant,season,rand,b.plotMask??0);
  if(b.kind==='forest')return drawForest(g,b.w,b.d,b.color,b.variant,season,rand,b.plotMask??0);
@@ -516,7 +516,7 @@ function drawPark(g:Graphics,w:number,d:number,season:Season){
  }
  return g;
 }
-function drawNeighborhood(g:Graphics,kind:CultureKind|CleanKind|'nursery',season:Season,rand:()=>number){
+function drawNeighborhood(g:Graphics,kind:CultureKind|CleanKind|'nursery'|'library',season:Season,rand:()=>number){
  const winter=season==='winter',snow=0xf4f6f4;
  const fill=kind==='shrine'?0xd8c3a2:kind==='windmill'?0xd4e0bc:PAVING;
  const size=kind==='solar'?1:2;
@@ -570,9 +570,9 @@ function drawNeighborhood(g:Graphics,kind:CultureKind|CleanKind|'nursery',season
   block(g,.94,gate+.02,.16,.13,27,6,0xae784d,.8);
   return;
  }
- const bath=kind==='bathhouse',nursery=kind==='nursery',color=nursery?0xf0d7ab:bath?0xe8d3ab:0xe5c8ad;
+ const bath=kind==='bathhouse',nursery=kind==='nursery',library=kind==='library',color=library?0xd6d1b9:nursery?0xf0d7ab:bath?0xe8d3ab:0xe5c8ad;
  block(g,.17,.22,1.63,1.39,0,28,color);
- pitchedRoof(g,.13,.18,1.71,1.48,28,color,bath?1:nursery?3:2,rand);
+ pitchedRoof(g,.13,.18,1.71,1.48,28,color,library?0:bath?1:nursery?3:2,rand);
  if(winter)snowTop(g,.22,.88,1.54,.12,46);
  if(bath){
   block(g,1.36,.46,.25,.25,33,21,0x9e9094,1);
@@ -582,6 +582,17 @@ function drawNeighborhood(g:Graphics,kind:CultureKind|CleanKind|'nursery',season
   const p=iso(x+.35,y+.32,14);
   g.circle(p.x,p.y,5.5).fill(0xf6ead3);
   for(const dx of [-2.5,0,2.5])g.moveTo(p.x+dx,p.y+2).quadraticCurveTo(p.x+dx-2,p.y-.4,p.x+dx,p.y-2.6).stroke({color:0xa04f53,width:.9});
+ }else if(library){
+  const door=wallQuad('L',.78,1.615,0,.42,4,22);
+  polygon(g,door,0x728c83,1);light(door);
+  awning(g,'L',.28,1.62,0,1.38,24,[0x8fa597,0xd8dfc9],4);
+  for(const x of [.30,1.30]){
+   block(g,x,1.72,.34,.16,0,11,0x94765e,1);
+   for(let j=0;j<4;j++)block(g,x+.035+j*.07,1.735,.045,.10,3,5,[0xb36e59,0x789582,0xc1a15f,0x818f9c][j],1);
+  }
+  const sign=wallQuad('L',.81,1.625,0,.35,25,32);
+  polygon(g,sign,0xf1e7cb,1);
+  for(const x of [.88,1.02]){const p=iso(x,1.63,29);g.moveTo(p.x,p.y-2).lineTo(p.x,p.y+2).stroke({color:0x52695f,width:1.2});}
  }else if(nursery){
   const door=wallQuad('L',.82,1.615,0,.35,3,19);
   polygon(g,door,0x8ca99b,1);light(door);
@@ -1081,7 +1092,7 @@ function wealthKey(b:Look):''|'W0'|'W2'{
 }
 export const artKey=(b:Look,season:Season,facade=false)=>{
  const s=shopIndex(b),wk=wealthKey(b);
- const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'||b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind)?season:'',facade&&b.floors>=3?'F':''];
+ const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'||b.kind==='library'||b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind)?season:'',facade&&b.floors>=3?'F':''];
  if(b.kind==='station')parts.push(b.railAxis??'x');
  if(wk)parts.push(wk);
  if(isSeamlessPlot(b.kind)&&b.plotMask)parts.push(`m${b.plotMask.toString(36)}`);

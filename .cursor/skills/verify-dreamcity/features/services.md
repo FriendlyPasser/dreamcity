@@ -34,6 +34,9 @@ Preconditions:
 
 ## Gotchas
 
+- **图书馆（#109）**：小镇（150 人，同保育园）解锁，公共 → 公共服务 → 保育园旁的图书馆；2×2、临街、¥1,500 / 月 ¥50，计入教育设施数量和教育经费。悬停显示独立「图书馆覆盖」预览，不覆盖小学或中学数据；降低教育经费会缩小 / 减弱助学覆盖。自由建造免费。四视口检查选择器完整可点，证据 `artifacts/library/library-picker-*.png`。
+- 紧凑视口中选择器会挡住画布中心；选好设施后可按 H 临时隐藏界面来落位，再按 H 恢复并浏览建筑卡。
+
 - During austerity the sliders' `max` is `100` in both the dialog and the finance drawer; 140% cannot be set until austerity lifts. See [ledger, loans, and austerity](./ledger.md).
 - The 公共 tool's 标准 / 大型 switch and placing a facility are [large facilities](./large-facilities.md), not this panel. This panel only budgets and explains coverage of facilities already in the city.
 - Coverage radius on a facility card also follows that service's budget, so a card that used to say a fixed 26 格 will change if you move the slider.

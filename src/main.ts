@@ -6,7 +6,7 @@ import { newState, openDemo, census, computeDemand, dateLabel, effectiveCoverage
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, LANDMARKS, landmarkIn } from './landmarks';
 import { serviceOf, isLarge, largeOf, LARGE_KINDS } from './large';
-import { CLEAN_KINDS, CULTURE_KINDS, isClean, isCulture } from './neighborhood';
+import { libraryLayer, CLEAN_KINDS, CULTURE_KINDS, isClean, isCulture } from './neighborhood';
 import { isPassenger } from './tourism';
 import { isFreight, FREIGHT_KINDS } from './freight';
 import type { AckOutcome, EditAck, UndoEntry } from './confirm';
@@ -103,7 +103,7 @@ const facadeOf=()=>sim.facade===1;
 let expandView=false;
 let city=openDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,lastSpeed=1,stress=false;
 let serviceKind:Facility='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
-let coveragePreview:{kind:ServiceKind|'highschool';cov:Float32Array;gain:Float32Array}|null=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null,selectedStreet:{at:number,axis:'x'|'y'}|null=null;
+let coveragePreview:{kind:ServiceKind|'highschool'|'library';cov:Float32Array;gain:Float32Array}|null=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null,selectedStreet:{at:number,axis:'x'|'y'}|null=null;
 let pointer:{x:number;y:number}={x:0,y:0};
 
 let camera={x:innerWidth*.5,y:innerHeight*.52-city.size*16,zoom:1};
@@ -649,14 +649,16 @@ function paintInfo(c:Chunk){
  const g=c.info,S=city.size;g.clear();
  if(layer==='none')return;
  const a=analysis;
- const prev=isServiceLayer(layer)&&coveragePreview&&coveragePreview.kind===layer?coveragePreview:null;
+ const prev=(layer==='library'||isServiceLayer(layer))&&coveragePreview&&coveragePreview.kind===layer?coveragePreview:null;
+ const library=layer==='library'?a?.library:null;
  // 公共交通 (#57, #108): stops' walking catchment, with each running line's route in its own colour on top.
  if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,c:routeColors(a.transit.plan,S*S)};
- const m=layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isServiceLayer(layer)?(prev?.cov??a?.coverage[layer]??null):a?a[layer]:null;
- if(!m&&(layer!=='traffic'||!a))return;
+ const m=layer==='library'?(prev?.cov??null):layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isServiceLayer(layer)?(prev?.cov??a?.coverage[layer]??null):a?a[layer]:null;
+ if(!m&&!library&&(layer!=='traffic'||!a))return;
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
   const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3&&!(layer==='transit'&&routeOf&&routeOf.c[i]>=0))continue;
-  if(!m){if(city.roads[i])quad(g,x,y,x+1,y+1,ramp(loadOf(city.roads,a!.traffic.flow,i,(laneTiles[i]&1)===1)/1.2,true),.8);} // full = this level's own capacity (#57)
+  if(library&&!prev)quad(g,x,y,x+1,y+1,ramp(library.get(i)??0,false),.62);
+  else if(!m){if(city.roads[i])quad(g,x,y,x+1,y+1,ramp(loadOf(city.roads,a!.traffic.flow,i,(laneTiles[i]&1)===1)/1.2,true),.8);} // full = this level's own capacity (#57)
   // Low values keep the rose end of the ramp (an uncovered block reads as red); cells the planned facility adds turn mint.
   else if(layer==='transit'&&routeOf&&routeOf.c[i]>=0)quad(g,x,y,x+1,y+1,routeOf.c[i],.9);
   else if(prev&&prev.gain[i])quad(g,x,y,x+1,y+1,0x6ec4a0,.75);
@@ -857,7 +859,7 @@ function paintFacilityGroups(){
 }
 function selectSize(z:'small'|'large'){
  serviceSize=z;
- const base=serviceOf(serviceKind);
+ const base=serviceOf(serviceKind)??(serviceKind==='library'&&z==='large'?'school':undefined);
  if(base)selectService(z==='large'?largeOf(base):base);
  else if((isFreight(serviceKind)||isPassenger(serviceKind))&&z==='small')selectService('utility');
  else paintFacilityGroups();
@@ -868,8 +870,8 @@ function selectService(k:Facility){
  if(isLarge(k)||isFreight(k)||isPassenger(k))serviceSize='large';
  else if(base)serviceSize='small';
  paintFacilityGroups();
- $('#tool-hint').textContent=isLandmark(k)?`${LANDMARKS[k].desc} · 3×3 · 临街 · 每城一座 · 抬高周边 ${LANDMARKS[k].reach} 格的地价和满意度 · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:isPassenger(k)?passengerHint(k):isFreight(k)?freightHint(k):facilityHint(k,serviceBudget(sim,base??(k==='nursery'?'school':isCulture(k)?'park':'utility')),!!sim.free);
- if(tool==='service'){setLayer(k==='highschool'?'highschool':isCulture(k)?'happiness':isFreight(k)?'traffic':base&&base!=='utility'?base:'none');updateServicePreview();}
+ $('#tool-hint').textContent=isLandmark(k)?`${LANDMARKS[k].desc} · 3×3 · 临街 · 每城一座 · 抬高周边 ${LANDMARKS[k].reach} 格的地价和满意度 · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:isPassenger(k)?passengerHint(k):isFreight(k)?freightHint(k):facilityHint(k,serviceBudget(sim,base??(k==='nursery'||k==='library'?'school':isCulture(k)?'park':'utility')),!!sim.free);
+ if(tool==='service'){setLayer(k==='library'?'library':k==='highschool'?'highschool':isCulture(k)?'happiness':isFreight(k)?'traffic':base&&base!=='utility'?base:'none');updateServicePreview();}
  paintHover();
 }
 function selectDensity(z:Zone){resZone=z;document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>{const on=Number(b.dataset.density)===z;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
@@ -947,12 +949,12 @@ function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag')
 // whose cells change (now or on the previous cell) repaint their info layer.
 let previewBase:{key:string;dist:Uint8Array;cur:Float32Array}|null=null;
 function updateServicePreview(){
- const kind=serviceKind==='highschool'?'highschool':serviceOf(serviceKind);
+ const kind=serviceKind==='library'?'library':serviceKind==='highschool'?'highschool':serviceOf(serviceKind);
  if(tool!=='service'||!hover||!kind||kind==='utility'){clearServicePreview();return;}
- const bgt=serviceBudget(sim,kind==='highschool'?'school':kind);
+ const bgt=serviceBudget(sim,kind==='highschool'||kind==='library'?'school':kind);
  const key=`${serviceKind}:${hover.x},${hover.y}:${cityVersion}:${bgt}`;if(key===previewKey)return;previewKey=key;
  const bk=`${serviceKind}:${cityVersion}:${bgt}`;
- if(previewBase?.key!==bk){const dist=previewBase&&previewBase.key.endsWith(`:${cityVersion}:${bgt}`)?previewBase.dist:roadDistance(city);previewBase={key:bk,dist,cur:effectiveCoverage(city,kind,bgt,dist).cov};}
+ if(previewBase?.key!==bk){const dist=previewBase&&previewBase.key.endsWith(`:${cityVersion}:${bgt}`)?previewBase.dist:roadDistance(city);previewBase={key:bk,dist,cur:kind==='library'?libraryLayer(city,bgt):effectiveCoverage(city,kind,bgt,dist).cov};}
  const m=servicePreview(city,serviceKind,bgt,previewBase.dist,hover,previewBase.cur);
  const gain=new Float32Array(m.cov.length);for(const i of m.gain)gain[i]=1;
  coveragePreview={kind:m.kind,cov:m.cov,gain};

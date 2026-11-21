@@ -10,7 +10,7 @@ import { isFreight, FREIGHT_SITES, LANE_CARGO, type FreightKind } from './freigh
 import { isLandmark, LANDMARKS, type LandmarkKind } from './landmarks';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
 import { attendanceOf, healthOf, healthTarget } from './health';
-import { CLEAN, CULTURE, NURSERY, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_ATTRACTION, WIND_EXPOSED } from './neighborhood';
+import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryLayer, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_ATTRACTION, WIND_EXPOSED } from './neighborhood';
 import { educationOf, techWorkers } from './education';
 import { festivalOn } from './festivals';
 import type { JobGap, Employment } from './traffic';
@@ -113,7 +113,7 @@ export function serviceCostTag(city: City, sim: SimState, kind: Facility, p: Poi
  if (isPassenger(kind)) { const why = passengerReason(s, kind); if (why) return { text: `${info.label} · ${why}`, bad: true }; }
  if (!s.road) return { text: `${info.label} · 需要临街`, bad: true };
  const supply = isClean(kind) ? ` · 供给 ${Math.round(cleanCapacity(city, kind, p)*serviceBudget(sim, 'utility'))}` : '';
- if (sim.free && (kind === 'nursery' || isPassenger(kind) || isClean(kind) || isCulture(kind))) return { text: `${info.label}${supply} · 自由建造 · 免费`, bad: false };
+ if (sim.free && (kind === 'library' || kind === 'nursery' || isPassenger(kind) || isClean(kind) || isCulture(kind))) return { text: `${info.label}${supply} · 自由建造 · 免费`, bad: false };
  if (info.cost > sim.money) return { text: `${info.label} · 资金不够（需 ${yuan(info.cost)}）`, bad: true };
  return { text: info.upkeep ? `${info.label}${supply} · ${yuan(info.cost)} · 月 ${yuan(info.upkeep)}` : `${info.label} · ${yuan(info.cost)}`, bad: false };
 }
@@ -230,6 +230,8 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  if (hb && hb.income > 0) books.push(['收入', `每天 ${money(hb.income)}（工资 ${money(hb.wages)}）· 交税 ${money(hb.tax)}`]);
  if (housesPeople(z)) {
   const edu = educationOf(b), nursery = nurseryCoverage(city).get(idx) ?? 0, workforce = workersOf(b, nursery);
+  const library = analysis?.library.get(idx) ?? libraryCoverage(city, serviceBudget(sim, 'school')).get(idx) ?? 0;
+  books.push(['图书馆助学', `覆盖 ${pct(library)} · 教育增长 ${(3.5*(1+library)).toFixed(1)}% 差距 / 天（${(1+library).toFixed(2)}×）；只加快上升，不改变学校目标或回落速度 · 满意度 +${(2*library).toFixed(1)} 个百分点`]);
   books.push(['受教育程度', `${edu < .3 ? '低' : edu < .7 ? '中等' : '高'} · ${pct(edu)}`]);
   books.push(['健康度', `${pct(healthOf(b))} · 出勤系数 ${pct(attendanceOf(b))}（工资最多减少 15%，基本收入不变）`]);
   if (analysis) {
@@ -349,6 +351,12 @@ export function sourceRows(a: Pick<Analysis, 'food' | 'daily' | 'appl'>, id: num
 // Card rows of a facility (#78): coverage reach at today's budget, its own capacity, and its catchment's residents against the
 // capacity of every facility sharing it (the same numbers the overload reason uses); for a plant, its supply and the city's.
 function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building): [string, string][] | null {
+ if (b.kind === 'library') return [
+  ['覆盖', cultureOpen(city, b) ? `周边 ${(LIBRARY.reach*Math.sqrt(serviceBudget(sim, 'school'))).toFixed(1)} 格 · 距离衰减 · 按教育经费调整` : '没有临街，暂未开放'],
+  ['助学', '教育增长速度最高 2×（3.5% → 7% 差距 / 天）；不改变教育目标或回落速度，没有学校不会提高教育程度'],
+  ['街坊心情', '满意度最高 +2 个百分点 · 重叠不叠加'],
+  ['月维护', sim.free ? '自由建造 · 免费' : yuan(LIBRARY.upkeep*serviceBudget(sim, 'school'))],
+ ];
  if (b.kind === 'nursery') return [
   ['覆盖', cultureOpen(city, b) ? `周边 ${NURSERY.reach} 格 · 越近托育越足` : '没有临街，暂未开放'],
   ['托育', '成人劳动参与率从 91.7% 逐渐提高，最多 99% · 不代替小学'],
@@ -637,6 +645,12 @@ export function safetyLabel(save: { sim: { day: number }; savedAt: number } | un
 // relieves an overload); changed lists every cell whose value moves, so the caller repaints exactly those chunks.
 // kind may be a large facility (#78): the preview is its base service's coverage with a 3×3 planned site of the large reach.
 export function servicePreview(city: City, kind: Facility, budget: number, dist: Uint8Array, at: Point, current?: Float32Array | null) {
+ if (kind === 'library') {
+  const cur = current ?? libraryLayer(city, budget), cov = libraryLayer(city, budget, { ...at, ...specs.library });
+  const gain: number[] = [], changed: number[] = [];
+  for (let i = 0; i < cov.length; i++) { const delta = cov[i]-cur[i]; if (delta > .08) gain.push(i); if (Math.abs(delta) > 1e-4) changed.push(i); }
+  return { kind: 'library', cov, gain, changed, load: undefined } as const;
+ }
  const base = kind === 'highschool' ? 'highschool' : serviceOf(kind)!, big = isLarge(kind) && kind !== 'highschool', { w, d } = specs[kind];
  const cur = current ?? effectiveCoverage(city, base, budget, dist).cov;
  const { cov, load } = effectiveCoverage(city, base, budget, dist, [{ x: at.x, y: at.y, w, d, big }]);
@@ -665,6 +679,7 @@ export function passengerHint(k: PassengerKind): string {
  return `${f.desc} · ${k === 'station' ? '3×3 · 贴地图边缘并临街' : '2×2 · 临水也临街'} · 游客上限 ${f.cap} 人/天 · ¥${f.cost.toLocaleString('zh-CN')} · 月维护 ¥${f.upkeep}`;
 }
 export function facilityHint(k: Exclude<Facility, LandmarkKind | FreightKind | PassengerKind>, budget: number, free = false): string {
+ if (k === 'library') return `${LIBRARY.desc} · 2×2 · 临街 · 周边 ${(LIBRARY.reach*Math.sqrt(budget)).toFixed(1)} 格 · 教育增长最高 2× · 满意度最高 +2 个百分点 · ${free ? '自由建造 · 免费' : `${yuan(LIBRARY.cost)} · 月维护 ${yuan(LIBRARY.upkeep*budget)}`}`;
  if (k === 'nursery') return `${NURSERY.desc} · 2×2 · 临街 · 周边 ${NURSERY.reach} 格 · 成人劳动参与率最高 99% · ${free ? '自由建造 · 免费' : `${yuan(NURSERY.cost)} · 月维护 ${yuan(NURSERY.upkeep*budget)}`}`;
  if (isCulture(k) || isClean(k)) {
   const info = facilityInfo(k), { w, d } = specs[k];

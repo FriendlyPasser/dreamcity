@@ -465,3 +465,16 @@ node --import tsx --input-type=module -e "import {loadScenario,statsOf} from './
 两轮 p50 的平均值：step **376.795 → 389.430 ms（+3.4%）**，analyze **355.745 → 356.015 ms（+0.1%）**，host.advance **414.555 → 442.235 ms（+6.7%）**。这是分位数的两轮平均，不是合并样本的分位数。单轮 step 变化为 **-0.04% / +6.8%**；均值低于约 5% 的 step 优化触发线，但单轮和 host.advance 仍有可见开销，不宣称没有性能回退。两轮 p95 均值 step **474.340 → 487.660 ms（+2.8%）**、host.advance **519.515 → 542.340 ms（+4.4%）**。本轮没有为低于触发线的均值引入推测性缓存 / 数组池改动。
 
 健康数组另加 **0.26 MB**（6.62 → 6.88 MB）；中学覆盖图已在基线中。stress 的日快照建筑增量为 main **1,894**、健康 **3,781**；这是测得的额外传输，不将 host.advance 的全部差值归因于它。日更健康循环没有逐住宅分配对象；新图层缓冲按快照独立分配并通过 Worker 转移，不能不加所有权管理就跨快照复用。Node 结果不含 WebGL / 浏览器帧率 / Tauri，也不是只测健康公式的微基准，包含健康造成的后续城市状态差异。原始日志：`/home/ubuntu/health-isolated-perf-{main,branch}-{1,2}.log`。
+
+## 图书馆：与 main `4c06c7c` 串行交错（2026-11-21）
+
+Node 22.12.0，两份独立 worktree；完整 `npm run perf` 按 main → library → main → library，各退出 0；无其它浏览器、构建、测试或模拟并行。stress，毫秒 p50 / p95：
+
+| 运行 | step | analyze | host.advance |
+|---|---:|---:|---:|
+| main 1 | 376.38 / 523.73 | 364.45 / 486.42 | 427.34 / 589.90 |
+| library 1 | 411.29 / 536.72 | 366.55 / 439.64 | 438.18 / 566.22 |
+| main 2 | 363.27 / 457.51 | 333.65 / 434.96 | 407.25 / 514.93 |
+| library 2 | 373.98 / 499.23 | 342.68 / 440.86 | 408.90 / 554.51 |
+
+两次 p50 均值：**step +6.2%**（369.825 → 392.635 ms）、analyze +1.6%、host.advance +1.5%；step p95 均值 +5.6%。单对 step p50 为 +9.3% / +2.9%；这不是热点定位结果，未进行推测性优化。标准 fixture 不预置图书馆，未覆盖大量图书馆或浏览器帧时间。TypedArray 仍 6.88 MB；新增稀疏 Map 通过 structuredClone 克隆，不在 TypedArray 字节计数内。详见 [图书馆验收](library-validation.md)。原始日志 `/home/ubuntu/library-perf-{main,branch}-{1,2}.log`。

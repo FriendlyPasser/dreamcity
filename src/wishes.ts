@@ -15,13 +15,13 @@ import { CHILD_DISTRICT_SHARE, ELDER_DISTRICT_SHARE, DISTRICT_GROUP_MIN, distric
 import { nextFestival } from './festivals';
 import { nurseryCoverage, shrineCoverage } from './neighborhood';
 
-export type WishKind = 'farm' | 'bridge' | 'bus' | 'expand' | 'park' | 'shop' | 'jam' | 'smoke' | 'wood' | 'elder' | 'shrine' | 'school' | 'nursery';
+export type WishKind = 'farm' | 'bridge' | 'bus' | 'expand' | 'park' | 'shop' | 'jam' | 'smoke' | 'wood' | 'elder' | 'shrine' | 'school' | 'nursery' | 'library';
 // at: the tile to look at; ref: the building the wish is about (0 when it is about a place); n: a number remembered when
 // the wish was made (trees nearby for 'smoke'); day: the day it was made.
 export type Wish = { id: number; kind: WishKind; at: number; ref: number; n: number; day: number; accepted: boolean };
 export type FulfilledWish = Wish & { thanks: string };
 export type WishDecline = { key: string; day: number };
-export const WISH_KINDS: WishKind[] = ['farm', 'bridge', 'bus', 'expand', 'park', 'shop', 'jam', 'smoke', 'wood', 'elder', 'shrine', 'school', 'nursery'];
+export const WISH_KINDS: WishKind[] = ['farm', 'bridge', 'bus', 'expand', 'park', 'shop', 'jam', 'smoke', 'wood', 'elder', 'shrine', 'school', 'nursery', 'library'];
 // Systems a new player has not tried yet come up once, as a wish, before anything else (onboarding).
 export const ONBOARDING: WishKind[] = ['farm', 'bridge', 'bus', 'expand'];
 export const MAX_WISHES = 3, WISH_GAP = 10, DECLINE_GAP = 20, DECLINE_COOLDOWN = 90;
@@ -31,7 +31,7 @@ export const REWARD: Record<WishKind, { money?: number; mood?: number }> = {
  farm: { money: 500 }, bridge: { money: 1000 }, bus: { money: 800 }, expand: { money: 800 },
  park: { mood: .03 }, shop: { money: 600 }, jam: { mood: .02 }, smoke: { mood: .03 }, wood: { money: 800 },
  elder: { mood: .03 },
- shrine: { mood: .025 }, school: { mood: .025 }, nursery: { mood: .025 },
+ shrine: { mood: .025 }, school: { mood: .025 }, nursery: { mood: .025 }, library: { mood: .02 },
 };
 // Thresholds, each the plain reading of a number the card / analysis already shows.
 export const PARK_LOW = .15, PARK_OK = .3, SHOP_REACH = 8, SHOP_FEW = 40, SHOP_OK = 60, SHOP_MORE = 30, JAM = 1.2, JAM_OK = .9;
@@ -90,6 +90,13 @@ const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wi
  school: {
   find: c => !canUse(c.s, 'school') ? [] : [...c.city.buildings.values()].filter(b => lived(b) && c.a.coverage.school[tileOf(c.n, b)] < .15).sort((a, b) => a.id-b.id).map(b => ({ at: tileOf(c.n, b), ref: b.id })),
   status: (c, w) => { const b = home(c, w); return !b ? 'gone' : c.a.coverage.school[tileOf(c.n, b)] >= .3 ? 'done' : 'open'; },
+ },
+ library: {
+  find: c => {
+   if (!canUse(c.s, 'library')) return [];
+   return [...c.city.buildings.values()].filter(b => lived(b) && c.a.coverage.school[tileOf(c.n, b)] > .1 && (c.a.library.get(tileOf(c.n, b)) ?? 0) < .15).sort((a, b) => a.id-b.id).map(b => ({ at: tileOf(c.n, b), ref: b.id }));
+  },
+  status: (c, w) => { const b = home(c, w); return !b ? 'gone' : (c.a.library.get(tileOf(c.n, b)) ?? 0) >= .3 ? 'done' : 'open'; },
  },
  nursery: {
   find: c => {
@@ -245,6 +252,7 @@ export function nextWish(city: City, s: SimState, a: Analysis): Draft | null {
 
 const thanks: Record<WishKind, string> = {
  school: '书包里装上了新课本。走过路口，就到学校了。谢谢。',
+ library: '借来的书翻开了新的一页。放学以后，也有地方读书了。谢谢。',
  nursery: '早上把孩子送到老师手里，再安心赶去上班。谢谢。',
  shrine: '鸟居立起来了。下次过节，大家就约在这儿见吧。谢谢。',
  elder: '出门看病、等车，近了一些。可以慢慢走过去了。谢谢。',
@@ -317,6 +325,7 @@ export function describeWish(city: City, s: Pick<SimState, 'streets'> & { free?:
  const reward = rewardText(w.kind, s.free);
  switch (w.kind) {
   case 'school': return { place, reward, title: `${place}的孩子想在附近上学`, body: '想背上书包，和街坊的孩子一起走去学校。中学很好，不过得先学会读写。', hint: '在附近的路旁建一所小学' };
+  case 'library': return { place, reward, title: `${place}的居民想借书读`, body: '学校教会了我们读书，街坊还想有个安静借书的地方。', hint: '在附近的路旁建一座图书馆，帮助学习也改善心情' };
   case 'nursery': return { place, reward, title: `${place}的家长想安心上班`, body: '白天有人照看孩子，就能多一位大人出门工作了。', hint: '在附近的路旁建一座保育园' };
   case 'elder': return { place, reward, title: `${place}的老人想走得近一些`, body: '这一带住着不少老人。附近要是有诊所，或一个可以歇脚等车的站，就不用走那么远了。', hint: '在附近建一座诊所或公交站' };
   case 'farm': return { place, reward, title: '想吃到本地种的菜', body: '菜都是从城外运来的。路边要是有一片田，早上就能买到刚摘的。', hint: '在路边划一片农业区（工业区工具里的「农田」）' };

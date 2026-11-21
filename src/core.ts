@@ -8,7 +8,7 @@ export type ServiceKind = 'utility' | 'police' | 'fire' | 'school' | 'clinic' | 
 export type CultureKind = 'shrine' | 'bathhouse' | 'community';
 export type CleanKind = 'solar' | 'windmill';
 export type Kind = 'home' | 'shop' | 'tower' | 'tree' | 'decor' | 'factory' | 'cottage' | 'highrise' | 'mixed' | 'lab' | 'farm' | 'forest' | 'stop' | 'tramstop' | ServiceKind | 'lighthouse' | 'gallery' | 'tvtower'
- | 'nursery' | 'highschool' | 'hospital' | 'policehq' | 'firehq' | 'citypark' | 'powerplant' | 'depot' | 'dock' | 'station' | 'pier' | CultureKind | CleanKind;
+ | 'library' | 'nursery' | 'highschool' | 'hospital' | 'policehq' | 'firehq' | 'citypark' | 'powerplant' | 'depot' | 'dock' | 'station' | 'pier' | CultureKind | CleanKind;
 export const SERVICE_KINDS: ServiceKind[] = ['utility','police','fire','school','clinic','park'];
 export const isService = (k: Kind): k is ServiceKind => (SERVICE_KINDS as string[]).includes(k);
 // occ: share of capacity in use (residents or workers), 0..1; missing means full.
@@ -28,7 +28,7 @@ export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}>
  factory:{w:2,d:2,floors:1,label:'小工坊'}, lab:{w:2,d:2,floors:1,label:'科技厂房'}, farm:{w:2,d:2,floors:1,label:'农场'}, forest:{w:2,d:2,floors:1,label:'林场'}, stop:{w:1,d:1,floors:0,label:'公交站'}, tramstop:{w:1,d:1,floors:0,label:'电车站'},
  cottage:{w:2,d:2,floors:1,label:'独栋小屋'}, highrise:{w:2,d:2,floors:3,label:'高层公寓'}, mixed:{w:2,d:2,floors:2,label:'商住楼'},
  utility:{w:2,d:2,floors:1,label:'水电站'}, police:{w:2,d:2,floors:2,label:'派出所'}, fire:{w:2,d:2,floors:2,label:'消防站'},
- school:{w:2,d:2,floors:2,label:'小学'}, nursery:{w:2,d:2,floors:1,label:'保育园'}, clinic:{w:2,d:2,floors:3,label:'社区诊所'}, park:{w:2,d:2,floors:0,label:'街心公园'},
+ school:{w:2,d:2,floors:2,label:'小学'}, library:{w:2,d:2,floors:1,label:'图书馆'}, nursery:{w:2,d:2,floors:1,label:'保育园'}, clinic:{w:2,d:2,floors:3,label:'社区诊所'}, park:{w:2,d:2,floors:0,label:'街心公园'},
  shrine:{w:2,d:2,floors:2,label:'神社'}, bathhouse:{w:2,d:2,floors:2,label:'澡堂'}, community:{w:2,d:2,floors:2,label:'社区中心'},
  solar:{w:1,d:1,floors:1,label:'太阳能板'}, windmill:{w:2,d:2,floors:5,label:'风车'},
  // Landmarks (#78, landmarks.ts): 3×3. floors only sets the click box height (art.ts draws them taller or lower).
@@ -46,7 +46,7 @@ export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}>
 // jobs and grow on industrial demand.
 export type Zone = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 export const ZONE_NAME = ['', '中密度住宅区', '商业区', '工业区', '低密度住宅区', '高密度住宅区', '商住一体区', '科技园区', '农业区', '林业区'] as const;
-export const ZONE_OF: Record<Kind, Zone> = { home:1, tower:1, shop:2, factory:3, cottage:4, highrise:5, mixed:6, lab:7, farm:8, forest:9, tree:0, decor:0, stop:0, tramstop:0, utility:0, police:0, fire:0, school:0, nursery:0, clinic:0, park:0, lighthouse:0, gallery:0, tvtower:0, highschool:0, hospital:0, policehq:0, firehq:0, citypark:0, powerplant:0, depot:0, dock:0, station:0, pier:0, shrine:0, bathhouse:0, community:0, solar:0, windmill:0 };
+export const ZONE_OF: Record<Kind, Zone> = { home:1, tower:1, shop:2, factory:3, cottage:4, highrise:5, mixed:6, lab:7, farm:8, forest:9, tree:0, decor:0, stop:0, tramstop:0, utility:0, police:0, fire:0, school:0, nursery:0, library:0, clinic:0, park:0, lighthouse:0, gallery:0, tvtower:0, highschool:0, hospital:0, policehq:0, firehq:0, citypark:0, powerplant:0, depot:0, dock:0, station:0, pier:0, shrine:0, bathhouse:0, community:0, solar:0, windmill:0 };
 // Zones whose buildings house residents, and zones whose buildings offer jobs (mixed-use does both).
 export const housesPeople = (z: Zone) => z===1 || z===4 || z===5 || z===6;
 export const isIndustry = (z: Zone) => z===3 || z===7 || z===8 || z===9;
