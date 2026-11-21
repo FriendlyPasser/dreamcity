@@ -7,7 +7,7 @@ import { ECON, WAGE, type Economy } from './wages';
 import { noChain } from './goods';
 import { cultureOpen, SHRINE_ATTRACTION } from './neighborhood';
 
-type TouristMood = Partial<Pick<SimState, 'day' | 'pop' | 'happiness' | 'food'>>;
+type TouristMood = Partial<Pick<SimState, 'day' | 'pop' | 'happiness' | 'food' | 'funding' | 'austerity'>>;
 
 export type PassengerKind = 'station' | 'pier';
 export const isPassenger = (k: Kind): k is PassengerKind => k === 'station' || k === 'pier';
@@ -26,7 +26,7 @@ export function touristWant(city: City, s: TouristMood) {
   if (b.kind === 'shrine' && cultureOpen(city, b)) shrines += SHRINE_ATTRACTION;
  }
  const parts = { landmarks, parks, shrines, waterside: watersideHomes(city)*8, happiness: Math.max(0, s.happiness ?? .5)*40 };
- const on = festivalOn(s.day ?? 0), factor = on ? 1.5+liveliness(city, { pop: s.pop ?? 0, happiness: s.happiness ?? .5, food: s.food ?? noChain() }, on.fest.id).live : 1;
+ const on = festivalOn(s.day ?? 0), factor = on ? 1.5+liveliness(city, { ...s, pop: s.pop ?? 0, happiness: s.happiness ?? .5, food: s.food ?? noChain() }, on.fest.id).live : 1;
  return { want: Math.round(Object.values(parts).reduce((a, b) => a+b, 0)*factor), parts };
 }
 export function arrivalSites(city: City, access?: Int32Array) {

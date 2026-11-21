@@ -5,7 +5,7 @@ import { applyEdit } from '../src/edits';
 import { liveliness, localFestivalLive } from '../src/festivals';
 import { inspectBuilding, serviceCostTag } from '../src/inspect';
 import { CLEAN, CLEAN_KINDS, CULTURE, CULTURE_KINDS, cleanCapacity, shrineCoverage } from '../src/neighborhood';
-import { decodeSaveFile, encodeSaveFile, migrate, readSave, toStored } from '../src/savefile';
+import { decodeSaveFile, encodeSaveFile, migrate, readSave, SAVE_VERSION, toStored } from '../src/savefile';
 import { analyze, census, FREE_MONEY, newState, SERVICES, step, UTILITY_CAPACITY, utilitySupply } from '../src/sim';
 import { BuildingMirror, SimHost, type FromHost } from '../src/simhost';
 import { touristWant, touristTrips } from '../src/tourism';
@@ -108,7 +108,7 @@ test('all five kinds unlock and build free, survive worker deltas, undo and save
  const c = new City(32), s = newState(); street(c, 8);
  const g = { city: c.serialize(), sim: s, savedAt: 1 }, old = { ...toStored(g), version: 34 };
  assert.deepEqual(readSave(old), g);
- assert.equal(migrate(old).version, 35);
+ assert.equal(migrate(old).version, SAVE_VERSION);
  const edits = [...CULTURE_KINDS, ...CLEAN_KINDS].map((kind, i) => ({ t: 'service', kind, p: { x: 4+i*3, y: 9 } } as const));
  for (const e of edits) assert.equal(applyEdit(c, s, e).ok, false);
  assert.ok(applyEdit(c, s, { t: 'freeBuild' }).ok);

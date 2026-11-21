@@ -5,6 +5,7 @@ import { newState, step, census, type MonthPoint } from '../src/sim';
 import { buildYearReport, ENTRY_SHARE, noYearFlow, schoolEntrants, yearParagraph } from '../src/yearbook';
 import { applyEdit, beginUndo, finishUndo } from '../src/edits';
 import { decodeSaveFile, encodeSaveFile, migrate, readSave, SAVE_VERSION, toStored } from '../src/savefile';
+import { noFundingSpend } from '../src/funding';
 
 const point = (day: number): MonthPoint => ({ day, pop: 20, jobs: 0, employed: 0, jobless: 0, stranded: 0, income: 100, upkeep: 60, money: 1000, happiness: .5, commute: 0, food: 0, fed: 1, imports: 0, exports: 0,
  detail: { taxR: 30, taxC: 40, taxI: 20, fares: 10, rewards: 5, roads: 10, roadByLevel: [10, 0, 0], svc: { utility: 20, police: 0, fire: 0, school: 0, clinic: 0, park: 0 }, freight: 5, trees: 5, transit: 5, loanInterest: 5, loanRepay: 10 } });
@@ -35,6 +36,21 @@ test('finance sums only the last settlement year, reconciles categories and keep
  assert.equal(buildYearReport(s, { ...annual, day: 180 }, 0, 0).income, 100);
  assert.equal(buildYearReport(s, { ...annual, day: 180 }, 0, 0).biggestIncome.label, '未分类收入');
  assert.equal(buildYearReport(newState(), annual, 0, 0).biggestSpend.label, '暂无');
+});
+
+test('annual finance ranks funded expenses by their separate ledger categories', () => {
+ const s = newState();
+ s.history = [point(180), point(210), point(240)];
+ for (const [i, month] of s.history.entries()) {
+  const festival = i === 0 ? 0 : 45, childcare = i === 0 ? 500 : 15;
+  month.detail!.funding = { ...noFundingSpend(), festival, childcare };
+  month.upkeep += festival+childcare;
+ }
+ const r = buildYearReport(s, annual, 0, 0);
+ assert.equal(r.months, 2);
+ assert.equal(r.spend, 240);
+ assert.deepEqual(r.biggestSpend, { label: '节日经费', amount: 90 });
+ assert.match(yearParagraph(r, null), /支出最多的是节日经费（¥90）/);
 });
 
 test('paragraph covers first year, gains, losses and unchanged values', () => {
@@ -91,13 +107,13 @@ test('borrowing, undo across settlement, early repayment and monthly repayment o
 });
 
 test('v33 migration, validation, import/export and replay preserve reports without inventing old counters', () => {
- assert.equal(SAVE_VERSION, 35);
  const c = new City(16), s = newState(7); s.day = 180; step(c, s);
  const game = { city: c.serialize(), sim: s, savedAt: 123 };
+ assert.equal(toStored(game).version, SAVE_VERSION);
  const back = decodeSaveFile(encodeSaveFile(game)); assert.deepEqual(back.sim, s);
  const raw = { ...toStored(game), version: 33 };
  const old = readSave(raw); assert.deepEqual(old.sim.yearFlow, noYearFlow()); assert.equal(old.sim.yearReport, null); assert.equal(old.sim.yearPrev, null);
- assert.equal(migrate(raw).version, 35);
+ assert.equal(migrate(raw).version, SAVE_VERSION);
  for (const mutate of [
   (v: typeof s) => { v.yearFlow.movedIn = -1; },
   (v: typeof s) => { v.yearReport!.income = NaN; },

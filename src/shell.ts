@@ -14,6 +14,9 @@ const PRESET_HINT = { plain: '一整片平地', valley: '一条河穿过，要�
 import { TOOLS, TOOL_INFO, SPEED_GLYPH, DENSITIES, INDUSTRIES, GREENS, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS } from './tools';
 import { helpParagraphs } from './hints';
 import { CLEAN, CLEAN_KINDS, CULTURE, CULTURE_KINDS, isCulture } from './neighborhood';
+import { FUNDING_KEYS, FUNDING_LABELS, fundingOptions, type FundingKey } from './funding';
+
+const fundingControl = (k: FundingKey) => `<label><span>${FUNDING_LABELS[k]}</span><select data-funding="${k}">${Object.entries(fundingOptions(k)).map(([tier, { label }]) => `<option value="${tier}">${label}</option>`).join('')}</select></label>`;
 
 export function mountShell(root: HTMLElement = document.querySelector<HTMLElement>('#app')!) {
  const help=helpParagraphs();
@@ -28,6 +31,16 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <hr class="rail-sep"><div class="rail-layers">${RAIL_LAYERS.map(([k,n])=>`<button type="button" class="info-btn layer-btn" data-info="layer:${k}" aria-pressed="false" aria-label="${n}图层"><span class="info-icon" aria-hidden="true">${LAYER_ICON[k]}</span><span class="info-tip">${n}</span></button>`).join('')}</div></nav>
  <div class="layer-legend" id="layer-legend" hidden><b id="layer-legend-name"></b><span id="layer-legend-low">低</span><i></i><span id="layer-legend-high">高</span><small id="layer-legend-note"></small></div>
  <aside id="drawer-finance" class="drawer" hidden aria-label="财政"><div class="panel-title">财政 · 税率与预算</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
+ <details class="funding-box" id="funding-policies">
+ <summary>补贴与经费</summary>
+ <p class="note" id="funding-status" hidden>财政紧缩中：公交恢复原价，补贴与经费暂停。</p>
+ <p class="note">公交降价吸引乘客，但会少收车费、多付补贴。节日经费让庆典更热闹。</p>
+ ${FUNDING_KEYS.slice(0, 2).map(fundingControl).join('')}
+ <fieldset><legend>产业补贴</legend><p class="note">按岗位补一点钱，帮助招满；不超过该产业的税额。</p>
+ ${FUNDING_KEYS.slice(2, -1).map(fundingControl).join('')}</fieldset>
+ ${fundingControl('childcare')}
+ <p class="note">育儿补贴增加有孩子的家庭收入，也鼓励新生儿。各笔支出月底入账。</p>
+ </details>
  ${(['r','c','i'] as const).map((k,i)=>`<label class="slider"><span>${['住宅税','商业税','工业税'][i]}</span><input type="range" min="0" max="20" step="1" data-tax="${k}"><b id="tax-${k}"></b></label>`).join('')}
  ${SERVICE_KINDS.map(k=>`<label class="slider"><span>${SVC_NAME[k]}预算</span><input type="range" min="50" max="150" step="10" data-budget="${k}"><b id="budget-${k}"></b></label>`).join('')}
  <div class="drawer-links"><button type="button" id="open-ledger" class="btn-text drawer-link">账本明细与预测 →</button><button type="button" id="open-services" class="btn-text drawer-link">服务详情与覆盖 →</button></div>

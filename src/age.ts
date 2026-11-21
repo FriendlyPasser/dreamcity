@@ -3,6 +3,7 @@ import { CAL_START } from './seasons';
 import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type AgeShare, type Building, type Kind, type ServiceKind } from './core';
 import type { Analysis, SimState } from './sim';
 import type { NeedKind } from './people';
+import { birthFactor, type Funding } from './funding';
 
 /** Age-specific weights across the 5 need categories; every row sums to 1.00 and keeps `goods` at 0.25. */
 export const NEED_WEIGHTS_BY_AGE = {
@@ -176,6 +177,7 @@ export function settleAnnualAge(
  city: City,
  a: Pick<Analysis, 'happiness' | 'coverage'>,
  preschoolCov?: Float32Array,
+ childcare: Funding['childcare'] = 'none',
 ): { births: number; grewUp: number; left: number } {
  const n = city.size;
  let totBirths = 0, totGrewUp = 0, totLeft = 0;
@@ -203,7 +205,7 @@ export function settleAnnualAge(
   const happyFactor = clamp01((happy - 0.20) / 0.55);
   const careFactor = 0.25 + 0.75 * clamp01(school) + 0.25 * clamp01(preschool);
   const room = Math.max(0, cap - (c1 + ad1 + sr1));
-  const births = Math.min(room, ad * AGE_RATES.birth * happyFactor * careFactor);
+  const births = Math.min(room, ad * AGE_RATES.birth * happyFactor * careFactor * birthFactor(childcare));
 
   const c2 = c1 + births;
   const newPop = c2 + ad1 + sr1;

@@ -1,5 +1,6 @@
 import { housesPeople, ZONE_OF, uses, occOf, type City } from './core';
 import { readAge, type AnnualPopStats } from './age';
+import { FUNDING_KEYS, fundingExpenseLabel } from './funding';
 import type { SimState } from './sim';
 
 // One twelfth of children start school each settlement year; an observation, not a cohort transition.
@@ -36,6 +37,10 @@ export function buildYearReport(s: SimState, annual: AnnualPopStats, entrants: n
   spend['道路'] += d.roads; spend['公共设施'] += Object.values(d.svc).reduce((a, b) => a + b, 0);
   spend['货运设施'] += d.freight; spend['绿化'] += d.trees; spend['公共交通'] += d.transit;
   spend['贷款利息'] += d.loanInterest; spend['偿还本金'] += d.loanRepay;
+  if (d.funding) for (const key of FUNDING_KEYS) {
+   const label = fundingExpenseLabel(key);
+   spend[label] = (spend[label] ?? 0)+d.funding[key];
+  }
   repaid += d.loanRepay;
  }
  return { ...annual, entrants, movedIn: Math.round(s.yearFlow.movedIn), movedOut: Math.round(s.yearFlow.movedOut), population,

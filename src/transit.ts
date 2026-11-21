@@ -11,6 +11,7 @@ import { City, WATER, lPath, type Point, type WealthTier } from './core';
 import { findPath, neighbours, MINUTES_PER_TILE, BASE_COMMUTE } from './traffic';
 import { roadSpec } from './roads';
 import { WEALTH_EFFECTS } from './wealth';
+import { FARE, type Funding } from './funding';
 // vehicles (#108): the line's own vehicle count at budget 1; absent means the mode's default (every line before #108).
 // mode (#108 step 2): 'tram' for a tram line; absent is a bus line (every line before step 2).
 export type BusLine = { id: number; name: string; color: number; stops: number[]; vehicles?: number; mode?: 'tram' | 'ferry' };
@@ -209,8 +210,9 @@ export type TransitTrip = { line: number; next: number; minutes: number }; // ne
 export class Seats {
  left: number[]; riders: number[];  // per line: seats left, and riders who boarded it (a change boards two lines)
  total = 0; transfers = 0;          // commuters who rode, and how many of them changed lines once
+ busRiders = 0;
  private cum: Float64Array[]; private trips = new Map<number, TransitTrip | null>();
- constructor(readonly plan: TransitPlan, cost?: Float32Array, roads?: Uint8Array) {
+ constructor(readonly plan: TransitPlan, cost?: Float32Array, roads?: Uint8Array, private fare: Funding['fare'] = 'full') {
   this.left = plan.lines.map(l => l.ok ? l.capacity : 0); this.riders = plan.lines.map(() => 0);
   const lane = new Set(plan.lanes);
   this.cum = plan.lines.map(l => {
@@ -244,9 +246,13 @@ export class Seats {
  board(a: number, s: number, t: number, dist: number, tier?: WealthTier) {
   const trip = this.trip(a, s); if (!trip) return null;
   const eff = WEALTH_EFFECTS[tier ?? 'mid'];
-  const car = BASE_COMMUTE+dist*MINUTES_PER_TILE, want = Math.floor(t*busShare(trip.minutes, car, this.plan.lines[trip.line].mode, eff.busBiasMin, eff.busMaxShareDelta));
+  const byBus = this.plan.lines[trip.line].kind === 'bus' || (trip.next >= 0 && this.plan.lines[trip.next].kind === 'bus');
+  const car = BASE_COMMUTE+dist*MINUTES_PER_TILE;
+  const share = busShare(trip.minutes, car, this.plan.lines[trip.line].mode, eff.busBiasMin, eff.busMaxShareDelta);
+  const want = Math.floor(t*Math.min(1, share*(byBus ? FARE[this.fare].ridership : 1)));
   const n = Math.min(want, this.left[trip.line], trip.next >= 0 ? this.left[trip.next] : Infinity); if (n <= 0) return null;
   this.left[trip.line] -= n; this.riders[trip.line] += n; this.total += n;
+  if (byBus) this.busRiders += n;
   if (trip.next >= 0) { this.left[trip.next] -= n; this.riders[trip.next] += n; this.transfers += n; }
   return { n, minutes: trip.minutes, line: trip.line, next: trip.next };
  }

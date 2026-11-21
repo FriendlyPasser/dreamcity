@@ -10,6 +10,7 @@ import { readSave, loadCity, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERS
 import { MILESTONES } from '../src/progress';
 import { SimHost, BuildingMirror, type Snapshot } from '../src/simhost';
 import { DAY_MS } from '../src/sim';
+import { busFares } from '../src/funding';
 
 // Buses (#57). Homes on the west end of a long street, workshops on the east end, a stop at each end.
 const N = 128;
@@ -47,6 +48,23 @@ test('transit: riders never exceed a line\'s seats; the rest drive', () => {
  const t = traffic(c, plan);
  assert.ok(t.transit.lines[0] <= 12 && t.transit.lines[0] > 0, `${t.transit.lines[0]}`);
  assert.ok(t.transit.riders < t.commuters);
+});
+test('bus fare tiers change boardings and receipts; the subsidy is a separate expense', () => {
+ const { c, a, b } = corridor(), access = roadAccess(c, 3);
+ const plan = planTransit(c, [{ id: 1, name: '1 路', color: LINE_COLORS[0], stops: [a, b], vehicles: 8 }]);
+ const rows = (['free', 'half', 'full', 'raised'] as const).map(fare => {
+  const { busRiders, riders } = computeTraffic(c, access, residents, 0, undefined, undefined, plan, undefined, [], fare).transit;
+  assert.equal(busRiders, riders);
+  return { busRiders, ...busFares(riders, busRiders, fare, TRANSIT.fare) };
+ });
+ for (let i = 1; i < rows.length; i++) {
+  assert.ok(rows[i-1].busRiders > rows[i].busRiders);
+  assert.ok(rows[i-1].income < rows[i].income);
+ }
+ assert.equal(rows[0].income, 0);
+ assert.equal(rows[0].subsidy, rows[0].busRiders);
+ assert.equal(rows[1].subsidy, rows[1].income);
+ assert.equal(rows[2].subsidy + rows[3].subsidy, 0);
 });
 test('transit: no lines, or lines that cannot run, leave traffic exactly as without transit', () => {
  const { c, a } = corridor(), base = traffic(c);

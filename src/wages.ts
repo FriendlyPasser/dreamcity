@@ -12,6 +12,11 @@ import { CHAINS, type Chains } from './chains';
 import { importShare, shelfPrice, tradePrice, type ChainBalance, type ChainGroup } from './goods';
 import type { Employment } from './traffic';
 import { resTaxRate, wealthTierOf } from './wealth';
+import { readAge } from './age';
+import { BASE_TAX } from './sim';
+import { childcarePay, INDUSTRY_GRANTS, industryGrantOf, industryPay, noFundingSpend, type Funding, type FundingSpend, type IndustryGrant } from './funding';
+
+const INDUSTRY_GRANT_KEYS = Object.keys(INDUSTRY_GRANTS) as IndustryGrant[];
 
 // Daily wage of one worker by job zone: 农田 / 林场 low, shops (and mixed-use's ground floor) and workshops in the middle,
 // tech parks high.
@@ -31,28 +36,32 @@ export const PROFIT = { gain: .15, loss: .5, floor: .25, step: .25 } as const;
 export const commutePay = (minutes: number) => !isFinite(minutes) ? 1 : 1-Math.max(0, Math.min(ECON.commute.max, (minutes-ECON.commute.from)*ECON.commute.per));
 // want / find / bought: units per chain (chains order); find is what the network's shops could supply, bought what was paid for.
 export type HomeBook = { income: number; wages: number; tax: number; spend: number; want: number[]; find: number[]; bought: number[]; savings: number; draw: number; net: number; pricePremium: number };
-export type FirmBook = { turnover: number; stock: number; wages: number; tax: number; profit: number; margin: number; imported: number };
+export type FirmBook = { turnover: number; stock: number; wages: number; tax: number; profit: number; margin: number; imported: number; grantMargin?: number };
 // The day's city totals. noFind / noAfford: units residents wanted and could not find, or found and could not pay for.
 // taxC / taxI: commercial (zones 2, 6) and industrial (zones 3, 7, 8, 9) shares of taxB (#112).
 export type EconStats = { income: number; wages: number; spend: number; taxR: number; taxB: number; taxC?: number; taxI?: number; turnover: number; profit: number; noFind: number; noAfford: number };
 export const noEcon = (): EconStats => ({ income: 0, wages: 0, spend: 0, taxR: 0, taxB: 0, taxC: 0, taxI: 0, turnover: 0, profit: 0, noFind: 0, noAfford: 0 });
-export type Economy = { homes: Map<number, HomeBook>; firms: Map<number, FirmBook>; stats: EconStats };
+export type Economy = { homes: Map<number, HomeBook>; firms: Map<number, FirmBook>; stats: EconStats; grants?: FundingSpend };
 export type Taxes = { r: number; c: number; i: number };
 const list = (bal: Chains<ChainBalance>) => CHAINS.map(k => bal[k.id]);
 const groupOf = (b: ChainBalance, id: number): ChainGroup | undefined => { const g = b.group.get(id); return g === undefined ? undefined : b.groups[g]; };
 
 // Step one: what each home earns and what it can pay for, given the first balance (supply before money). afford holds, per
 // home short of money, the share of what it could find that it pays for (balanceChains' afford).
-export function homeBudgets(city: City, employment: Employment, bal: Chains<ChainBalance>, taxes: Taxes) {
+export function homeBudgets(city: City, employment: Employment, bal: Chains<ChainBalance>, taxes: Taxes, childcare: Funding['childcare'] = 'none') {
  const homes = new Map<number, HomeBook>(), afford = new Map<number, number[]>(), bs = list(bal);
+ let childSpend = 0;
  for (const [id, b] of city.buildings) {
   const z = ZONE_OF[b.kind]; if (!housesPeople(z)) continue;
   const h = employment.homes.get(id), pay = h ? commutePay(h.minutes) : 1;
   let wages = 0; if (h?.by) for (let k = 0; k < h.by.length; k++) if (h.by[k]) wages += h.by[k]*(WAGE[k] ?? 0)*pay;
   const pop = uses(b).r*(b.occ ?? 1);
-  const income = pop*ECON.base+wages;
+  const earned = pop*ECON.base+wages;
+  const childPay = childcare === 'none' ? 0 : childcarePay(pop*readAge(b)[0], childcare);
+  childSpend += childPay;
+  const income = earned+childPay;
   const tier = wealthTierOf(b);
-  const tax = income*resTaxRate(taxes, tier, ECON.resTax);
+  const tax = earned*resTaxRate(taxes, tier, ECON.resTax);
   const savings = city.savingsOf(id);
   let left = Math.max(0, income-tax)+savings*pop, short = false;
   const want: number[] = [], find: number[] = [], bought: number[] = [];
@@ -65,11 +74,13 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
   homes.set(id, { income, wages, tax, spend: 0, want, find, bought, savings, draw: 0, net: 0, pricePremium: 0 });
   if (short) afford.set(id, find.map((f, ci) => f > 0 ? bought[ci]/f : 1));
  }
- return { homes, afford };
+ return { homes, afford, childSpend };
 }
 // Step two: books from the final balance (the second one when anyone was short of money). Homes get what they finally bought
 // and spent; businesses their turnover, stock, wages, tax and profit.
-export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<number, HomeBook>, employment: Employment, taxes: Taxes): Economy {
+export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<number, HomeBook>, employment: Employment, taxes: Taxes, childSpend = 0): Economy {
+ const grants = noFundingSpend();
+ grants.childcare = childSpend;
  const firms = new Map<number, FirmBook>(), bs = list(bal), st = noEcon();
  const localCost = new Map<number, number>();
  const homePop = (id: number) => { const b = city.buildings.get(id); return b ? uses(b).r*(b.occ ?? 1) : 0; };
@@ -116,7 +127,8 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
   const z = ZONE_OF[b.kind]; if (!offersJobs(z)) continue;
   const f = firm(id), wage = WAGE[z] ?? 0, u = uses(b), bill = u.c*(b.occ ?? 1)*(WAGE[2] ?? 0)+u.i*(b.occ ?? 1)*wage;
   f.wages = (employment.filled.get(id) ?? 0)*wage;
-  f.tax = (Math.max(0, f.turnover-f.stock)*ECON.bizTax+(u.c+u.i)*(b.occ ?? 1)*ECON.jobTax)*(z === 2 || z === 6 ? taxes.c : taxes.i);
+  const jobs = (u.c+u.i)*(b.occ ?? 1), taxBase = Math.max(0, f.turnover-f.stock)*ECON.bizTax+jobs*ECON.jobTax;
+  f.tax = taxBase*(z === 2 || z === 6 ? taxes.c : taxes.i);
   f.profit = f.turnover-f.stock-f.wages-f.tax;
   f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill)) : 0;
   st.turnover += f.turnover; st.profit += f.profit; st.taxB += f.tax;
@@ -132,7 +144,24 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
   st.income += h.income; st.wages += h.wages; st.taxR += h.tax; st.spend += h.spend;
   for (let ci = 0; ci < h.want.length; ci++) { st.noFind += h.want[ci]-h.find[ci]; st.noAfford += h.find[ci]-h.bought[ci]; }
  }
- return { homes, firms, stats: st };
+ return { homes, firms, stats: st, grants };
+}
+export function applyIndustryGrants(city: City, econ: Economy, taxes: Taxes, funding: Funding) {
+ if (!econ.grants || INDUSTRY_GRANT_KEYS.every(key => funding[key] === 'none')) return;
+ for (const [id, f] of econ.firms) {
+  const b = city.buildings.get(id)!, z = ZONE_OF[b.kind], key = industryGrantOf(z);
+  if (!key || funding[key] === 'none') continue;
+  const rate = key === 'shops' ? taxes.c : taxes.i;
+  if (rate <= 0) continue;
+  const u = uses(b), occ = b.occ ?? 1;
+  const pay = industryPay((u.c+u.i)*occ, f.tax, f.tax*(BASE_TAX/rate), funding[key]);
+  if (pay <= 0) continue;
+  econ.grants[key] += pay;
+  f.profit += pay;
+  econ.stats.profit += pay;
+  const bill = u.c*occ*(WAGE[2] ?? 0)+u.i*occ*(WAGE[z] ?? 0);
+  if (bill > 1e-6) f.grantMargin = pay/bill;
+ }
 }
 // Where profit moves a business's occupancy target t (see PROFIT). The margin counts in steps of PROFIT.step, so a business
 // whose books wobble a little from day to day keeps a steady target (and its occupancy settles).
