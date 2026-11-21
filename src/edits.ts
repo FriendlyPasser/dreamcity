@@ -9,7 +9,7 @@ import { resolveSoftEvent, forceEvent, softById, type Trace } from './events';
 import { zoneRule, roadRule, bridgeRule, expandRule, cellsRule, challengeById } from './challenges';
 import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './terrain';
 import { BLOCK } from './core';
-import { stopSpot, tramStopSpot, TRANSIT, MODES, TRACK, STOP_KIND, colorsOf, lineMode, modeOf, isTrackRoad, trackPlan, trackRefusal, MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, LANE_LEVEL, LANE_COST, lanePlan, lineVehicles, type BusLine } from './transit';
+import { stopSpot, tramStopSpot, planLine, TRANSIT, MODES, TRACK, STOP_KIND, colorsOf, lineMode, modeOf, isTrackRoad, trackPlan, trackRefusal, MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, LANE_LEVEL, LANE_COST, lanePlan, lineVehicles, type BusLine } from './transit';
 const validVehicles = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_VEHICLES;
 import { applyStreetName } from './names';
 import { DECORS } from './decor';
@@ -364,15 +364,16 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
   }
   case 'line': {
    // A line keeps its mode (#108 step 2): an edited line takes the mode it has, a new one the mode it asks for.
-   const at = sim.lines.findIndex(l => l.id===e.line.id), kind = lineMode(at >= 0 ? sim.lines[at] : e.line), tram = kind === 'tram';
-   if (!canUse(sim, kind)) return fail(`${tram ? '电车' : '公交'}线路在居民达到 ${MILESTONES[unlockLevel(kind)].pop} 人时解锁。`);
+   const at = sim.lines.findIndex(l => l.id===e.line.id), kind = lineMode(at >= 0 ? sim.lines[at] : e.line), tram = kind === 'tram', ferry = kind === 'ferry';
+   if (!canUse(sim, kind)) return fail(`${ferry ? '渡轮' : tram ? '电车' : '公交'}线路在居民达到 ${MILESTONES[unlockLevel(kind)].pop} 人时解锁。`);
    const stops = e.line.stops.filter((id, k, a) => a.indexOf(id)===k && city.buildings.get(id)?.kind===STOP_KIND[kind]).slice(0, MAX_LINE_STOPS);
-   if (stops.length < 2) return fail(tram ? '一条电车线路至少要连两个电车站。' : '一条线路至少要连两个公交站。');
+   if (stops.length < 2) return fail(ferry ? '至少要两个客运码头' : tram ? '一条电车线路至少要连两个电车站。' : '一条线路至少要连两个公交站。');
    if (e.line.id && at < 0) return fail('这条线路已经不在了。');
    if (at < 0 && sim.lines.length >= MAX_LINES) return fail(`最多 ${MAX_LINES} 条线路。`);
-   const id = at >= 0 ? e.line.id : sim.nextLine, name = (e.line.name || '').trim().slice(0, 12) || (tram ? `电车 ${id} 号线` : `${id} 路`), colors = colorsOf(kind);
+   const id = at >= 0 ? e.line.id : sim.nextLine, name = (e.line.name || '').trim().slice(0, 12) || (ferry ? `渡轮 ${id} 号线` : tram ? `电车 ${id} 号线` : `${id} 路`), colors = colorsOf(kind);
    const line: BusLine = { id, name, color: colors.includes(e.line.color) ? e.line.color : colors[(id-1)%colors.length], stops };
-   if (tram) line.mode = 'tram';
+   if (kind !== 'bus') line.mode = kind;
+   if (ferry) { const p = planLine(city, line, sim.budget); if (!p.ok) return fail(p.why); }
    // An edited line keeps its vehicles (#108); a new one may bring a count, else it runs the mode's default.
    const veh = at >= 0 ? sim.lines[at].vehicles : e.line.vehicles; if (veh !== undefined && validVehicles(veh)) line.vehicles = veh;
    if (at >= 0) sim.lines = sim.lines.map((l, k) => k===at ? line : l); else { sim.lines = [...sim.lines, line]; sim.nextLine = id+1; }

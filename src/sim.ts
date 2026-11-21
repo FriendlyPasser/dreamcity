@@ -587,7 +587,7 @@ function analyzeImpl(city: City, s: Pick<SimState,'budget'|'taxes'> & Partial<Pi
  const tTransit0 = timing ? performance.now() : 0;
  let plan: TransitPlan, cover: Float32Array;
  const tKey = useCache ? transitSignature(city, s) : '';
- const planHit = useCache && !!cache && !roadsChanged && !!cache.transitPlan && cache.transitKey === tKey;
+ const planHit = useCache && !!cache && !roadsChanged && !!cache.transitPlan && cache.transitKey === tKey && (!(s.lines ?? []).some(l => l.mode === 'ferry') || sameU8(city.terrain, cache.terrain));
  if (planHit && cache) {
   plan = cache.transitPlan!;
  } else {

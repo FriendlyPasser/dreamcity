@@ -195,7 +195,7 @@ function updateHud(){
  const tBox=$('#treasury-box');tBox.hidden=Boolean(sim.free);
  if(!sim.free)$('#treasury-sum').textContent=`授信 ${yuan(creditLimit(sim))} · 在贷 ${sim.loans.length} 笔${sim.austerity.active?' · 紧缩中':''}`;
  hudFrame();
- {const on=sim.lines.length>0,all=analysis?.traffic.commuters??0,pct=all?Math.round(100*sim.riders/all):0,xf=analysis?.traffic.transit.transfers??0,trams=sim.lines.filter(l=>l.mode==='tram').length,t=on?`公共交通 · 今日 ${sim.riders} 人坐${trams?'公交或电车':'公交'}上班，占通勤 ${pct}%${xf?`，其中 ${xf} 人换乘一次`:''}，${sim.lines.length} 条线路${trams?`（电车 ${trams} 条）`:''}。点击看公共交通`:'公共交通 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公共交通';$('#bus').textContent=on?`${pct}%`:'—';$('#rail-bus .info-tip').textContent=t;$('#rail-bus').setAttribute('aria-label',t);}
+ {const on=sim.lines.length>0,all=analysis?.traffic.commuters??0,pct=all?Math.round(100*sim.riders/all):0,xf=analysis?.traffic.transit.transfers??0,trams=sim.lines.filter(l=>l.mode==='tram').length,t=on?`公共交通 · 今日 ${sim.riders} 人乘公共交通上班，占通勤 ${pct}%${xf?`，其中 ${xf} 人换乘一次`:''}，${sim.lines.length} 条线路${trams?`（电车 ${trams} 条）`:''}。点击看公共交通`:'公共交通 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公共交通';$('#bus').textContent=on?`${pct}%`:'—';$('#rail-bus .info-tip').textContent=t;$('#rail-bus').setAttribute('aria-label',t);}
  if(tool==='transit')renderLines();
  $('#date').textContent=dateLabel(sim.day);paintFestChip();$('#jobs').textContent=`${sim.pop}/${sim.jobs}`;
  // #53: residents arrive from outside over roads that reach the map edge.
@@ -384,7 +384,7 @@ function refreshUnlocks(){refreshExpand();
   b.querySelector('span')!.textContent=!open?`居民 ${MILESTONES[unlockLevel(k)].pop} 解锁`:built?'已建成 · 每城一座':`¥${info.cost.toLocaleString('zh-CN')}${info.upkeep?` · 月 ¥${info.upkeep}`:' · 3×3'}`;});
  // #78: the 标准 / 大型 switch appears once a large facility is unlocked (城区); before that the panel stays as it was.
  const big=LARGE_KINDS.some(k=>canUse(sim,k))||FREIGHT_KINDS.some(k=>canUse(sim,k));($('.svc-size') as HTMLElement).hidden=!big;if(!big&&serviceSize==='large')selectSize('small');
- const bus=canUse(sim,'bus'),tram=canUse(sim,'tram');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus||(!tram&&TRAM_MODES.includes(b.dataset.transit as TransitMode))));
+ const bus=canUse(sim,'bus'),tram=canUse(sim,'tram');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus||(!tram&&TRAM_MODES.includes(b.dataset.transit as TransitMode))||(b.dataset.transit==='ferry'&&!canUse(sim,'ferry'))));
  if(tool==='transit')selectTransitMode(transitMode);
 }
 let bannerTimer=0;
@@ -834,8 +834,8 @@ function selectRoadLevel(l:RoadLevel){roadLevel=l;document.querySelectorAll<HTML
  const r=ROAD_LEVELS[l];$('#tool-hint').textContent=`${r.name} · ${r.desc} · ¥${r.cost}/格 · 拖过已有道路可升级或降级，只收差价`;paintHover();}
 document.querySelectorAll<HTMLButtonElement>('[data-road-level]').forEach(b=>b.onclick=()=>{sound.click();selectRoadLevel(Number(b.dataset.roadLevel) as RoadLevel);if(tool!=='road')selectTool('road');});
 // 公交 (#57). 建站: click a roadside tile. 线路: click stops in order (again to take one out), then 开通 / 保存.
-function selectTransitMode(m:TransitMode){transitMode=m;if(m!=='line'){draft=null;draftP=null;}document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>{const on=b.dataset.transit===m;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
- const open=canUse(sim,'bus'),tramOpen=canUse(sim,'tram');$('#tool-hint').textContent=!open?`公交在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人（小镇）时解锁`:TRAM_MODES.includes(m)&&!tramOpen?`路面电车在居民达到 ${MILESTONES[unlockLevel('tram')].pop} 人（街区）时解锁`:m==='track'?'在街道或大道上拖动，铺电车轨道 · 不另占地，小路太窄铺不了 · 拖过已有的轨道可以拆掉':m==='tramstop'?'点击铺了轨道的路边一格空地建电车站 · 电车每趟载 120 人，不怕堵车':m==='stop'?'点击路边的一格空地建公交站 · 住在站点 4 格路程内的居民可以步行去坐车':m==='lane'?'在大道上拖动，画出公交专用道 · 公交走这里不堵车，小汽车容量减半 · 拖过已有的专用道可以撤掉':'依次点击公交站或电车站连成线路（一条线只走一种车），再点一次可去掉；选好后点「开通」';renderLines();paintHover();}
+function selectTransitMode(m:TransitMode){transitMode=m;if(m!=='line'&&m!=='ferry'){draft=null;draftP=null;}else if(m==='ferry'&&draft?.mode!=='ferry'){draft=null;draftP=null;}document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>{const on=b.dataset.transit===m;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
+ const open=canUse(sim,'bus'),tramOpen=canUse(sim,'tram');$('#tool-hint').textContent=!open?`公交在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人（小镇）时解锁`:TRAM_MODES.includes(m)&&!tramOpen?`路面电车在居民达到 ${MILESTONES[unlockLevel('tram')].pop} 人（街区）时解锁`:m==='ferry'&&!canUse(sim,'ferry')?`渡轮在居民达到 ${MILESTONES[unlockLevel('ferry')].pop} 人（河港）时解锁`:m==='ferry'?'依次点击客运码头连成渡轮线路，再点「开通」 · 水路相连即可，无需桥梁':m==='track'?'在街道或大道上拖动，铺电车轨道 · 不另占地，小路太窄铺不了 · 拖过已有的轨道可以拆掉':m==='tramstop'?'点击铺了轨道的路边一格空地建电车站 · 电车每趟载 120 人，不怕堵车':m==='stop'?'点击路边的一格空地建公交站 · 住在站点 4 格路程内的居民可以步行去坐车':m==='lane'?'在大道上拖动，画出公交专用道 · 公交走这里不堵车，小汽车容量减半 · 拖过已有的专用道可以撤掉':'依次点击公交站、电车站或客运码头连成线路（一条线只走一种车），再点一次可去掉；选好后点「开通」';renderLines();paintHover();}
 function setDraft(d:Draft|null){draft=d;draftP=d&&d.stops.length>=2?draftPlan(city,d,sim.lines,sim.nextLine,sim.budget,sim.tracks):null;renderLines();paintHover();}
 let linesHtml='';
 function renderLines(){const html=lineListHtml(sim.lines,analysis?.transit.plan??null,analysis?.transit.riders??null);if(html!==linesHtml){linesHtml=html;$('#line-list').innerHTML=html;}
@@ -843,12 +843,13 @@ function renderLines(){const html=lineListHtml(sim.lines,analysis?.transit.plan?
 function transitClick(c:Point,sx:number,sy:number){
  if(transitMode==='stop'){act({t:'stop',p:c});return;}
  if(transitMode==='tramstop'){act({t:'stop',p:c,mode:'tram'});return;}
- const b=[hitBuilding(sx,sy),city.at(c.x,c.y)].find(o=>o?.kind==='stop'||o?.kind==='tramstop');
- if(!b){status('点击公交站或电车站把它加入线路；没有站就先切到「建站」或「电车站」。');return;}
+ const b=[hitBuilding(sx,sy),city.at(c.x,c.y)].find(o=>o?.kind==='stop'||o?.kind==='tramstop'||o?.kind==='pier');
+ if(!b){status('点击公交站、电车站或客运码头把它加入线路。');return;}
  // A line is one mode (#108 step 2): its first stop decides; a stop of the other kind is refused, gently.
- const tram=b.kind==='tramstop',cur=draft&&draft.stops.length?draft.mode==='tram':null;
- if(cur!==null&&cur!==tram){status(cur?'这是一条电车线路：只能连电车站。公交站请另开一条线。':'这是一条公交线路：只能连公交站。电车站请另开一条线。');return;}
- const next=toggleStop(draft,b.id);if(!draft?.id){if(tram)next.mode='tram';else delete next.mode;}
+ const mode=b.kind==='pier'?'ferry':b.kind==='tramstop'?'tram':'bus',cur=draft?.stops.length?(draft.mode??'bus'):transitMode==='ferry'?'ferry':null;
+ if(cur!==null&&cur!==mode){status('一条线路只能连接同一种站点；渡轮请连接客运码头。');return;}
+ if(!canUse(sim,mode)){status(`${mode==='ferry'?'渡轮':mode==='tram'?'电车':'公交'}线路在居民达到 ${MILESTONES[unlockLevel(mode)].pop} 人时解锁。`);return;}
+ const next=toggleStop(draft,b.id);if(!draft?.id){if(mode!=='bus')next.mode=mode;else delete next.mode;}
  setDraft(next);
 }
 function paintTransitHover(tile:(x:number,y:number,c:number,a?:number)=>void){
@@ -864,8 +865,8 @@ function paintTransitHover(tile:(x:number,y:number,c:number,a?:number)=>void){
  if(transitMode==='lane'){const a=drag?clampCell(drag.start):hover,b=drag?clampCell(drag.end):hover,p=lanePlan(city,sim.lanes,a,b),S=city.size;
   for(const q of p.path){const i=q.y*S+q.x;tile(q.x,q.y,city.roads[i]!==LANE_LEVEL?0xc9c3b8:p.off?0xe5a6a2:0xd9876a,.55);}
   showCostTag(auster?{text:'财政紧缩中：暂停新建设施（请先扭亏转正或还款）',bad:true}:laneCostTag(p,sim.money));return;}
- const o=city.at(hover.x,hover.y),st=o?.kind==='stop'||o?.kind==='tramstop';if(st)tile(o!.x,o!.y,0xfff8ea,.75);
- showCostTag(st?{text:draft?.stops.includes(o!.id)?'再点一次：从线路中去掉':o!.kind==='tramstop'?'点击：加入电车线路':'点击：加入线路',bad:false}:null);
+ const o=city.at(hover.x,hover.y),st=o?.kind==='stop'||o?.kind==='tramstop'||o?.kind==='pier';if(st)tile(o!.x,o!.y,0xfff8ea,.75);
+ showCostTag(st?{text:draft?.stops.includes(o!.id)?'再点一次：从线路中去掉':o!.kind==='pier'?'点击：加入渡轮线路':o!.kind==='tramstop'?'点击：加入电车线路':'点击：加入线路',bad:false}:null);
 }
 document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.onclick=()=>{sound.click();selectTransitMode(b.dataset.transit as TransitMode);if(tool!=='transit')selectTool('transit');});
 $('#line-save').onclick=()=>{if(!draft)return;const r=act({t:'line',line:draftLine(draft,sim.lines,sim.nextLine)});if(r.ok){if(r.msg)status(r.msg);setDraft(null);changed();}};
@@ -873,7 +874,7 @@ $('#line-cancel').onclick=()=>setDraft(null);
 $('#line-list').onclick=e=>{const t=(e.target as Element).closest<HTMLElement>('[data-line-edit],[data-line-del],[data-line-veh]');if(!t)return;sound.click();
  if(t.dataset.lineVeh){const r=act({t:'vehicles',id:Number(t.dataset.lineVeh),n:Number(t.dataset.n)});if(r.ok&&r.msg)status(r.msg);if(r.ok)changed();return;}
  if(t.dataset.lineDel){const r=act({t:'unline',id:Number(t.dataset.lineDel)});if(r.ok&&r.msg)status(r.msg);if(draft?.id===Number(t.dataset.lineDel))setDraft(null);changed();return;}
- const l=sim.lines.find(x=>x.id===Number(t.dataset.lineEdit));if(!l)return;transitMode='line';selectTransitMode('line');setDraft({id:l.id,stops:[...l.stops],...(l.mode==='tram'?{mode:'tram' as const}:{})});};
+ const l=sim.lines.find(x=>x.id===Number(t.dataset.lineEdit));if(!l)return;transitMode='line';selectTransitMode('line');setDraft({id:l.id,stops:[...l.stops],...(l.mode?{mode:l.mode}:{})});};
 document.querySelectorAll<HTMLButtonElement>('[data-industry]').forEach(b=>b.onclick=()=>{sound.click();selectIndustry(Number(b.dataset.industry) as Zone);if(tool!=='zoneI')selectTool('zoneI');});
 document.querySelectorAll<HTMLButtonElement>('[data-green]').forEach(b=>b.onclick=()=>{sound.click();selectGreen(Number(b.dataset.green));if(tool!=='tree')selectTool('tree');});
 document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>b.onclick=()=>{sound.click();selectDensity(Number(b.dataset.density) as Zone);if(tool!=='zoneR')selectTool('zoneR');});

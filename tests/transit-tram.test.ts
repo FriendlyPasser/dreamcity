@@ -34,7 +34,7 @@ test('tram numbers: three buses a run, a little faster, never slowed by cars, de
  assert.equal(t.capacity, 120); assert.ok(t.tileMinutes < b.tileMinutes); assert.equal(t.jam, 0); assert.ok(t.pcu > 0 && t.usesRoad);
  assert.ok(t.stopCost > b.stopCost && t.vehicleUpkeep > b.vehicleUpkeep && TRACK.cost > 0 && TRACK.upkeep > 0);
  assert.equal(MILESTONES[unlockLevel('tram')].name, '街区'); assert.equal(MILESTONES[unlockLevel('tram')].pop, 400);
- assert.deepEqual(STOP_KIND, { bus: 'stop', tram: 'tramstop' });
+ assert.deepEqual(STOP_KIND, { bus: 'stop', tram: 'tramstop', ferry: 'pier' });
 });
 test('acceptance: on the same jammed corridor, a tram instead of the bus carries clearly more and shortens the commute', () => {
  const { c, a, b, ta, tb, tracks } = corridor();

@@ -190,6 +190,18 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
   }
   if (!filledNow) break;
  }
+ if (seats?.plan.lines.some(l => l.ok && l.kind === 'ferry')) for (const h of homes) {
+  if (h.a < 0 || !h.left) continue;
+  const targets = [...byTile.keys()].filter(a => comp[a] !== h.comp && tileLeft(a) > 0)
+   .map(a => ({ a, trip: seats.trip(h.a, a) })).filter(t => t.trip)
+   .sort((a, b) => a.trip!.minutes-b.trip!.minutes || a.a-b.a);
+  for (const { a } of targets) for (const w of byTile.get(a)!) {
+   const room = left.get(w.id)!; if (!room || !h.left) continue;
+   const bus = seats.board(h.a, a, Math.min(room, h.left), Infinity, h.wealth); if (!bus) continue;
+   left.set(w.id, room-bus.n); h.left -= bus.n; h.commuting += bus.n; h.by[w.z] += bus.n;
+   h.minutes += bus.minutes*bus.n; h.bus += bus.n;
+  }
+ }
  const filled = new Map<number, number>(); for (const w of works) filled.set(w.id, w.left-left.get(w.id)!);
  // Which road networks have any workplace on them at all (open or full): without one, jobless workers are cut off, not short of jobs.
  const served = new Set<number>(); for (const w of works) if (w.a >= 0 && w.left > 0) served.add(comp[w.a]);

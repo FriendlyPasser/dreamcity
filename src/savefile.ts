@@ -437,10 +437,10 @@ function checkSim(raw: unknown): SimState {
   if (!int(l.color, 0, 0xffffff)) bad('lines.color');
   if (!Array.isArray(l.stops) || l.stops.length > MAX_LINE_STOPS || !l.stops.every(id => int(id, 1, 2**31-1))) bad('lines.stops');
   if (l.vehicles !== undefined && !int(l.vehicles, 1, MAX_VEHICLES)) bad('lines.vehicles');
-  if (l.mode !== undefined && l.mode !== 'tram') bad('lines.mode');
+  if (l.mode !== undefined && l.mode !== 'tram' && l.mode !== 'ferry') bad('lines.mode');
   const out: BusLine = { id: l.id, name: l.name, color: l.color, stops: [...l.stops] };
   if (l.vehicles !== undefined) out.vehicles = l.vehicles;
-  if (l.mode === 'tram') out.mode = 'tram';
+  if (l.mode === 'tram' || l.mode === 'ferry') out.mode = l.mode;
   return out;
  });
  if (!Array.isArray(s.lanes) || !s.lanes.every(i => int(i, 0, 2**31-1))) bad('lanes');
