@@ -119,6 +119,19 @@ test('building cards: a home says what it wants and gets; a shop where its goods
  // A home has no source rows.
  assert.deepEqual(sourceRows(self.a, byKind(self.city, 'highrise')[0].id), []);
 });
+
+test('home purchase segments use final books rather than the pre-cap balance share', () => {
+ const { city, sim, a } = run('self'), home = byKind(city, 'highrise')[0], hb = a.econ.homes.get(home.id)!;
+ a.food.share.set(home.id, .9);
+ hb.want[0] = 100; hb.find[0] = 80; hb.bought[0] = 50;
+ const p = inspectBuilding(city, sim, a, home).food!.purchase!;
+ assert.equal(p.short, .2); assert.equal(p.poor, .3); assert.equal(p.bought, .5);
+ assert.equal(p.bought+p.short+p.poor, 1);
+ hb.want[0] = 0;
+ const fallback = inspectBuilding(city, sim, a, home).food!.purchase!;
+ assert.equal(fallback.bought+fallback.short+fallback.poor, 1);
+ assert.equal(fallback.bought, .9);
+});
 test('finance drawer: trade by commodity adds up to the day\'s trade, at each network\'s freight discount', () => {
  for (const plan of ['imports', 'self'] as const) {
   const { a, sim } = run(plan), t = tradeByChain(input(a, sim));

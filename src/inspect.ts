@@ -14,8 +14,8 @@ import { isLandmark, LANDMARKS, type LandmarkKind } from './landmarks';
 import { UNIVERSITY, universityCustom, workingUniversity } from './university';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
 import { attendanceOf, healthOf, healthTarget } from './health';
-import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryLayer, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_ATTRACTION, WIND_EXPOSED } from './neighborhood';
-import { educationOf, techWorkers } from './education';
+import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryGrowthMultiplier, libraryLayer, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_ATTRACTION, WIND_EXPOSED } from './neighborhood';
+import { EDUCATION, educationOf, techWorkers } from './education';
 import { festivalOn } from './festivals';
 import type { JobGap, Employment } from './traffic';
 import { FOOD_CHAIN } from './food';
@@ -241,7 +241,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  if (housesPeople(z)) {
   const edu = educationOf(b), nursery = nurseryCoverage(city).get(idx) ?? 0, workforce = workersOf(b, nursery);
   const library = analysis?.library.get(idx) ?? libraryCoverage(city, serviceBudget(sim, 'school')).get(idx) ?? 0;
-  books.push(['图书馆助学', `覆盖 ${pct(library)} · 教育增长 ${(3.5*(1+library)).toFixed(1)}% 差距 / 天（${(1+library).toFixed(2)}×）；只加快上升，不改变学校目标或回落速度 · 满意度 +${(2*library).toFixed(1)} 个百分点`]);
+  books.push(['图书馆助学', `覆盖 ${pct(library)} · 教育增长 ${(100*EDUCATION.rise*libraryGrowthMultiplier(library)).toFixed(1)}% 差距 / 天（${libraryGrowthMultiplier(library).toFixed(2)}×）；只加快上升，不改变学校目标或回落速度 · 满意度 +${(100*LIBRARY.bonus*library).toFixed(1)} 个百分点`]);
   books.push(['受教育程度', `${edu < .3 ? '低' : edu < .7 ? '中等' : '高'} · ${pct(edu)}`]);
   books.push(['健康度', `${pct(healthOf(b))} · 出勤系数 ${pct(attendanceOf(b))}（工资最多减少 15%，基本收入不变）`]);
   if (analysis) {
@@ -467,14 +467,15 @@ function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, sim:
  if (r.need) {
   // Money (#103 step 3): what the shops had but the home could not pay for is 买不起, said apart from 买不到.
   const want = hb?.want[ci] ?? 0, noFind = want > 0 ? (want-hb!.find[ci])/want : 1-share, noPay = want > 0 ? (hb!.find[ci]-hb!.bought[ci])/want : 0;
-  const parts = [`买到 ${pct(share)}`, ...(noFind >= .01 ? [`买不到 ${pct(noFind)}`] : []), ...(noPay >= .01 ? [`买不起 ${pct(noPay)}`] : [])];
+  const bought = 1-noFind-noPay;
+  const parts = [`买到 ${pct(bought)}`, ...(noFind >= .01 ? [`买不到 ${pct(noFind)}`] : []), ...(noPay >= .01 ? [`买不起 ${pct(noPay)}`] : [])];
   if (noPay >= .05) say('poor', `买不起足够的${w.name}（差 ${pct(noPay)}）：收入不够。附近有岗位、通勤短一些，就买得起了`);
   // Supply first: shops can only sell what the network has. Only when they sell all they can is it a shortage of shops.
   if (noFind >= .05) say(home, !supplyShort(g) && g.retail < g.need ? `买不到足够的${w.name}（${pct(1-noFind)}）：附近商店不够，增建商业区`
    : !g.outside ? (k.raw ? `${w.out}（${pct(1-noFind)}）：这片路网不通城外，${w.name}只能靠本地${g.raw > g.proc ? `${w.procSite}加工（增建${w.procSite}）` : `${w.rawSite}（划${w.rawZone}）`}`
     : `${w.out}（${pct(1-noFind)}）：这片路网不通城外，${w.raw}运不进来`)
    : sim.money <= 0 ? `${w.out}（${pct(1-noFind)}）：城市资金为负，进口不起${w.name}` : `${w.name}不足（${pct(1-noFind)}）`);
-  return { label: w.name, value: `想买 ${n(r.need)} ${u}/天 · ${parts.join(' · ')}`, share, purchase: { good: k.id, demand: `${n(r.need)}${u}/天`, bought: share, short: noFind, poor: noPay } };
+  return { label: w.name, value: `想买 ${n(r.need)} ${u}/天 · ${parts.join(' · ')}`, share, purchase: { good: k.id, demand: `${n(r.need)}${u}/天`, bought, short: noFind, poor: noPay } };
  }
  if (r.retail) {
   // Freight (#103 step 4): imports the cap kept out are a full road out of town, said as that.
@@ -564,7 +565,7 @@ export function formatBuildingCard(r: BuildingReport): string {
   for (const [k, v] of r.books ?? []) {
    if (k === '收入' && r.homeMoney) continue;
    if (k === '图书馆助学' && r.library !== undefined) {
-    lines.push(`<section class="home-library" data-library><div class="stat"><span>图书馆助学</span><b>覆盖 ${pct(r.library)}</b></div><progress aria-label="图书馆助学覆盖率" max="1" value="${r.library}"></progress><div class="library-bonus"><span>增长 <b>${(1+r.library).toFixed(2)}×</b></span><span>满意度 <b>+${(2*r.library).toFixed(1)} 点</b></span></div><details><summary>计算说明</summary><p>${v}</p></details></section>`);
+    lines.push(`<section class="home-library" data-library><div class="stat"><span>图书馆助学</span><b>覆盖 ${pct(r.library)}</b></div><progress aria-label="图书馆助学覆盖率" max="1" value="${r.library}"></progress><div class="library-bonus"><span>增长 <b>${libraryGrowthMultiplier(r.library).toFixed(2)}×</b></span><span>满意度 <b>+${(100*LIBRARY.bonus*r.library).toFixed(1)} 点</b></span></div><details><summary>计算说明</summary><p>${v}</p></details></section>`);
    } else lines.push(`<div class="stat"><span>${k}</span><b>${v}</b></div>`);
   }
   if (r.wealth) lines.push(`<div class="stat"><span>富裕程度</span><b><span class="wealth-pill ${r.wealth.tier}">${r.wealth.label}</span>人均 ¥${r.wealth.savings.toFixed(1)} · ${r.wealth.reason}</b></div>`);
