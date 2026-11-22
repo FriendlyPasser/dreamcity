@@ -46,7 +46,7 @@ test('wages: cut a residential area off its jobs and its income, spending and th
  assert.deepEqual(hb.find, hb.want, 'nothing missing on the shelves');
  assert.ok(hb.bought[2] < hb.find[2], 'but not every appliance was paid for');
  const card = formatBuildingCard(inspectBuilding(c, s, after.a, homes[0]));
- assert.match(card, /买不起/); assert.doesNotMatch(card, /买不到/); assert.match(card, /收入/);
+ assert.match(card, /买不起/); assert.match(card, /缺货（买不到） 0%/); assert.match(card, /收入/);
  assert.ok(after.a.econ.stats.noAfford > 0 && after.a.econ.stats.noFind === 0);
 });
 
@@ -99,7 +99,8 @@ test('profit: a long-losing shop empties slowly and is not gone within a month; 
  const s = newState(1), a = analyze(c, s), b = shops.at(-1)!;
  assert.ok(a.econ.firms.get(b.id)!.profit < 0, 'losing');
  assert.ok(targetOcc(b, a, s) < targetOcc(b, { ...a, econ: { ...a.econ, firms: new Map() } }, s), 'losses lower the target');
- assert.match(formatBuildingCard(inspectBuilding(c, s, a, b)), /亏本/);
+ assert.ok(inspectBuilding(c, s, a, b).why.includes('loss'));
+ assert.doesNotMatch(formatBuildingCard(inspectBuilding(c, s, a, b)), /最近在亏本|入住率会慢慢降下来/);
  const start = b.occ!;
  for (let d = 0; d < 30; d++) step(c, s);
  assert.ok(c.buildings.has(b.id), 'still open after a month');

@@ -50,7 +50,8 @@ test('imports above the cap stay outside: shops run short and say why; an avenue
  assert.ok(st.heldIn > 1000, `${st.heldIn} held`);
  assert.ok(a.food.stats.fed < .9, `fed ${a.food.stats.fed}`);
  const shop = [...lane.c.buildings.values()].find(b => b.kind === 'shop')!;
- assert.match(formatBuildingCard(inspectBuilding(lane.c, lane.s, a, shop)), /出入口的货运满了，进城的货排不上/);
+ assert.ok(inspectBuilding(lane.c, lane.s, a, shop).why.includes('noStock'));
+ assert.doesNotMatch(formatBuildingCard(inspectBuilding(lane.c, lane.s, a, shop)), /出入口的货运满了，进城的货排不上/);
  const wide = hungry(3), w = analyze(wide.c, wide.s);
  assert.equal(cargo(w).heldIn, 0); assert.ok(w.food.stats.fed > .99);
  assert.ok(cargo(w).cargoIn > st.cargoIn);

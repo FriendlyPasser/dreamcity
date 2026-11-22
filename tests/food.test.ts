@@ -68,9 +68,9 @@ test('cut off from the map edge: no trade; short stages show in shares, mood, th
  assert.equal(a.supply[i], 0); assert.equal(b.supply[i], 1); assert.equal(a.supply[30*N+30], -1, 'off the chain');
  const card = inspectBuilding(c, s, a, homes[0]);
  assert.ok(card.food && /买到 0%/.test(card.food.value), card.food?.value);
- assert.ok(card.reasons.some(r => /不通城外/.test(r)), card.reasons.join(' / '));
- assert.ok(inspectBuilding(c, s, a, shops[0]).reasons.some(r => /缺货/.test(r)));
- assert.ok(inspectBuilding(c, s, a, mills[0]).reasons.some(r => /缺原料/.test(r)));
+ assert.ok(card.why.includes('cutoff'), card.why.join(' / '));
+ assert.ok(inspectBuilding(c, s, a, shops[0]).why.includes('noStock'));
+ assert.ok(inspectBuilding(c, s, a, mills[0]).why.includes('noCrops'));
  const keys = growthBlockers(c, s, a).map(x => x.key);
  for (const k of ['noFood', 'noGoods', 'noCrops'] as const) assert.ok(keys.includes(k), `${k} in ${keys.join()}`);
 });
@@ -83,7 +83,7 @@ test('imports: homes and shops only are fed from outside while the city can pay;
  const broke = balance(c, -5);
  assert.equal(broke.stats.fed, 0); assert.equal(broke.stats.imported, 0);
  const s = { ...newState(1), money: -5 }, a = analyze(c, s);
- assert.ok(inspectBuilding(c, s, a, homes[0]).reasons.some(r => /进口不起/.test(r)));
+ assert.ok(inspectBuilding(c, s, a, homes[0]).why.includes('noFood'));
  assert.ok(growthBlockers(c, s, a).some(b => b.key === 'noFood' && /资金为负/.test(b.hint)));
  // A month of imports shows up in the ledger and the month point. Since #103 step 3 the shops pay for it, not the city.
  const t = newState(2); days(c, t, 30);
@@ -98,11 +98,11 @@ test('too few shops: residents cannot buy enough even when food is plentiful', (
  const f = balance(c);
  assert.equal(f.stats.sold, 120); assert.ok(Math.abs(f.share.get(homes[0].id)!-120/192) < 1e-9);
  const s = newState(1), a = analyze(c, s);
- assert.ok(inspectBuilding(c, s, a, homes[0]).reasons.some(r => /商店不够/.test(r)));
+ assert.ok(inspectBuilding(c, s, a, homes[0]).why.includes('noFood'));
  assert.ok(growthBlockers(c, s, a).some(b => b.key === 'noFood' && /增建商业区/.test(b.hint)));
  // With no food at all, more shops would not help: the card blames the supply, not the shops.
- const bare = street(false, { homes: 6, shops: 1 }), ab = analyze(bare.c, s), why = inspectBuilding(bare.c, s, ab, bare.homes[0]).reasons.join(' / ');
- assert.ok(/断粮/.test(why) && !/商店不够/.test(why), why);
+ const bare = street(false, { homes: 6, shops: 1 }), ab = analyze(bare.c, s), why = inspectBuilding(bare.c, s, ab, bare.homes[0]).why.join(' / ');
+ assert.ok(why.includes('noFood'), why);
  assert.ok(!growthBlockers(bare.c, s, ab).some(b => b.key === 'noFood' && /增建商业区/.test(b.hint)));
 });
 

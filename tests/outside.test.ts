@@ -45,7 +45,7 @@ test('a road network without a way out: homes neither grow nor fill, and the blo
  days(c, s, 30);
  assert.ok((c.buildings.get(home.id)?.occ ?? 0) <= .3+1e-9, 'occupancy does not rise');
  const card = inspectBuilding(c, s, analyze(c, s), c.buildings.get(home.id) ?? home);
- assert.ok(card.reasons.some(r => /不通城外/.test(r)), card.reasons.join(' / '));
+ assert.ok(card.why.includes('cutoff'), card.why.join(' / '));
  assert.ok(growthBlockers(c, s, analyze(c, s)).some(x => x.key === 'cutoff'));
 });
 

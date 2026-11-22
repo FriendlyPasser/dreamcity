@@ -88,7 +88,7 @@ test('building inspect explains missing utilities', () => {
  const a = analyze(c, s);
  const r = inspectBuilding(c, s, a, b);
  assert.ok(r.coverage.utility <= 0);
- assert.ok(r.reasons.some(x => /水电/.test(x)));
+ assert.ok(r.why.includes('noPower'));
 });
 
 // Cost tag, building card, layer buttons, confirm dialog and Ctrl+Z are exercised in a real browser by e2e/flow.spec.ts

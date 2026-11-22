@@ -28,7 +28,6 @@ function checkCity(c: City, s: SimState, a: Analysis) {
  for (const b of c.buildings.values()) {
   const { r, html, line } = card(c, s, a, b, names), v = voiceOf(r.zone, r.why[0]);
   if (!v) { assert.equal(line, null, `${b.kind} has no voice`); continue; }
-  assert.equal(r.why.length, r.reasons.length, 'one tag per reason');
   assert.ok(line && (linesOf(r.why[0], v).includes(line) || v === 'mixed' && r.shop && (line === DOWNSTAIRS[r.shop] || line === DOWNSTAIRS[r.shop].replace(`楼下是${r.shop}`, `楼下是${r.shopName}`))), `${b.kind} #${b.id}: "${line}" for ${r.why[0] ?? 'good'}`);
   const claim = r.why[0] && CLAIM[r.why[0]];
   if (claim) assert.ok(claim(r), `${b.kind} #${b.id} says ${r.why[0]} but the numbers disagree`);
@@ -56,17 +55,37 @@ test('every reason and every kind of building has at least three lines, in the #
  }
 });
 
+test('details omit diagnostic tips and placeholders without changing the remaining content', () => {
+ const c = new City(N), s = newState(2), b = put(c, 'lab', 10, 10);
+ b.occ = .5;
+ const a = analyze(c, s), idx = b.y*N+b.x;
+ a.coverage.utility[idx] = 1;
+ a.landValue[idx] = .1;
+ a.pollution[idx] = .8;
+ a.econ.firms.set(b.id, { turnover: 10, stock: 0, wages: 30, tax: 0, profit: -20, margin: -20, imported: 0 });
+ const r = inspectBuilding(c, s, a, b);
+ for (const w of ['loss', 'quiet', 'smog'] as Why[]) assert.ok(r.why.includes(w));
+ const html = formatBuildingCard(r);
+ for (const text of ['今天营业额', '今天利润', '−¥20', '入住率', '地价', '污染', '工业税']) assert.ok(html.includes(text), text);
+ assert.equal(voiceLine(r), null);
+ assert.doesNotMatch(html, /class="voice"/);
+ assert.ok(html.endsWith('<div class="stat"><span>工业税</span><b>9%</b></div>'));
+ for (const report of [r, { ...r, why: [] }, inspectBuilding(c, s, null, b)]) {
+  assert.doesNotMatch(formatBuildingCard(report), /<ul|<li|空置或不生长|状态尚可|ok-line|最近在亏本|周边吸引力不足|污染偏高，科技企业不愿入驻/);
+ }
+});
+
 test('a home without utilities opens with a sentence about it; the sentence is fixed per building', () => {
  // The street reaches the map edge and has a shop, so food (listed first when short) is not the problem here.
  const c = new City(N); road(c, 0, 12, 29, 12);
  const b = put(c, 'home', 10, 10); b.occ = .2; put(c, 'shop', 14, 13, 1).occ = 1;
  const s = newState(2), a = analyze(c, s), { r, html, line } = card(c, s, a, b);
- assert.equal(r.why[0], 'noPower'); assert.match(r.reasons[0], /没有水电/);
+ assert.equal(r.why[0], 'noPower');
  assert.equal(line, linesOf('noPower', 'home')[b.id % 3]);
  assert.equal(voiceLine(inspectBuilding(c, s, analyze(c, s), b)), line, 'reopening says the same thing');
- // The numbers are all still there, below it, and the reason list still leads with the same problem.
+ // The numbers are all still there, below it, and there is no diagnostic list.
  for (const t of ['入住率', '服务覆盖', '水电', '满意度', '地价', '污染 / 噪音']) assert.ok(html.indexOf(t) > html.indexOf(line!), t);
- assert.match(html, /<ul class="reasons"><li>没有水电/);
+ assert.doesNotMatch(html, /class="reasons"|空置或不生长|状态尚可/);
 });
 
 test('cut off from the map edge: homes, shops and workshops each say what they lack, in their own voice', () => {
@@ -96,10 +115,10 @@ test('the demo district: good days in every voice, and every sentence agrees wit
  const mill = [...c.buildings.values()].find(b => b.kind === 'factory')!;
  assert.equal(card(c, s, a, mill).r.why[0], 'quiet');
  assert.ok(linesOf('quiet', 'mill').includes(card(c, s, a, mill).line!));
- // A thriving home still ends with the old summary line under its numbers.
+ // A thriving home keeps its voice without a summary placeholder.
  const home = [...c.buildings.values()].find(b => b.kind === 'home' && !card(c, s, a, b).r.why.length)!;
  const { html, line } = card(c, s, a, home);
- assert.ok(GOOD.home.includes(line!)); assert.match(html, /状态尚可/);
+ assert.ok(GOOD.home.includes(line!)); assert.doesNotMatch(html, /状态尚可|ok-line/);
 });
 
 test('tech parks have no sentence in any state; workshops keep their shared lines', () => {
