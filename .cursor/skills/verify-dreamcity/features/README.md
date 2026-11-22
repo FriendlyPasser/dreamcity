@@ -43,7 +43,7 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Welcome and new city](./welcome-new-city.md) covers first-visit naming, guided empty start, demo start, and skipping the guide.
 - [Build utility, road, and zones](./build-utility-road-zone.md) covers the core grow loop on a new city.
 - [Save and restore cities](./save-restore.md) covers autosave, city switch, and reload, including each home's 富裕程度 and 积蓄.
-- [Layers and HUD](./layers-hud.md) covers info layers (including 富裕程度 in the two-column layer strip), finance drawer, and hide-UI.
+- [Layers and HUD](./layers-hud.md) covers info layers (including 富裕程度 and 健康 in the two-column layer strip), finance drawer, and hide-UI.
 - [Road levels](./road-levels.md) covers 小路 / 街道 / 大道 pave, upgrade-with-diff pricing, and free downgrades with no refund.
 - [Lot and building card](./lot-card.md) covers the 浏览-tool card for buildings and empty lots, including the building card's opening sentence, the food-gap line, and the home-card 富裕程度 row.
 - [Terrain, water, and bridges](./terrain-water.md) covers the 平原 / 河谷 / 海湾 presets, refusals on water (with the error sound), zone drags that skip water, and bridge pricing.
@@ -51,19 +51,22 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Bus lines](./bus-lines.md) covers bus stops, drafting and saving a line, adding or removing vehicles, bus lanes on 大道, buses running, transfers in the 公交 rail tip, and deleting the line.
 - [Trams](./trams.md) covers laying tram track on 街道 / 大道 (and the 小路 refusal), tram stops, a tram line, trams running, and track going with a torn-up road.
 - [Tourism and ferries](./tourism.md) covers station edge refusals and undo, passenger piers, water-only ferry commuting, tourist counts and spending, and day/night passenger art.
+- [University](./university.md) covers the one-per-city 4×4 campus under 公共 → 大型 · 客运 (新城 / 5000), street frontage, the research and shop-custom bonuses, undo, and day / night / winter looks.
+- [Local airport](./airport.md) covers the one-per-city 6×6 地方小机场 under 公共 → 大型 · 客运 (都会 / 8000), the card (tourists, air freight, noise, upkeep), runway looks, planes, and the ledger rows.
+- [Neighborhood culture and clean energy](./neighborhood.md) covers the 公共 groups 文化 / 清洁能源: 神社、澡堂、社区中心, 太阳能板 and 风车, frontage refusals, supply on an exposed windmill, and persistence.
 - [Resident wishes](./wishes.md) covers the 心愿 tab in the bottom bar, the wish list, accepting / declining (and undoing), jumping to a wish's place, and the reward when an accepted wish comes true.
 - [Photo mode and postcards](./photo-postcard.md) covers the 拍照 button, the 写真馆 panel (time, season, weather, frame), saving a postcard, and leaving with the date and save unchanged.
 - [Growth album](./album.md) covers the milestone pictures, the 相册 button in 我的城市, the collage export, carrying the album in a city file, and deleting it with the city.
 - [Milestone celebration](./celebration.md) covers the fireworks, confetti, window flash and whole-city camera move at a milestone, the small version for goals / landmarks / festivals, skipping, reduced motion, and the album picture taken during the hold.
 - [Growth touches](./growth.md) covers a new building's settle bounce and landing dust, a new shop's sign flash, a planted tree's sway, their caps, and reduced motion turning them off.
-- [Festivals and city events](./festivals.md) covers the 节庆 countdown chip (including 明天是银杏祭 on the last day), festival decorations, fireworks and summary, and city-event (城市小事) traces and undo.
+- [Festivals and city events](./festivals.md) covers the 节庆 countdown chip (including 明天是银杏祭 on the last day), festival decorations, fireworks and summary, and city-event (城市小事, 15 kinds including 入学式 / 成人式 / 婚礼 / 金婚) traces and undo.
 - [Street decorations](./street-decor.md) covers the 树木 tool's options (银杏树 / 花坛 / 小广场 / 喷泉), placing, refusals, undo, the decoration card, day / night / season looks and keeping them through a city switch.
 - [Landmarks](./landmarks.md) covers the three 3×3 landmarks in the 公共 tool (locked until their milestone), placing one, the one-per-city refusal, undo, the landmark card, day / night / winter looks with buildings in front correctly hiding the base, and keeping them through a city switch.
 - [Free build](./free-build.md) covers 玩法 → 自由建造 in the new-city dialog (money 不限, everything unlocked, whole map open), converting a usual city from settings after a confirm (one way), the 自由建造 mark in 我的城市, and milestones without rewards.
 - [Challenge maps](./challenge-maps.md) covers 玩法 → 挑战 and the five-map picker (one screen at every viewport), the tool-bar locks with their reasons and the refusal of a forbidden edit (including 河心岛's 渡口-only bridges), the challenge note in settings, the unstamped / stamped lines in 我的城市, and the month-end stamp with its seal.
-- [Large facilities](./large-facilities.md) covers the 标准 / 大型 switch in the 公共 tool, the six 3×3 facilities (locked until 城区 / 梦城 / 河港 / 新城), placing one with its hint, cost tag and coverage preview, undo, the facility card's reach and capacity rows, the overload tip on homes, and day / night / winter looks.
+- [Large facilities](./large-facilities.md) covers the 标准 / 大型 · 客运 switch under 公共 → 公共服务, the six 3×3 facilities (locked until 城区 / 梦城 / 河港 / 新城), placing one with its hint, cost tag and coverage preview, undo, the facility card's reach and capacity rows, the overload tip on homes, and day / night / winter looks.
 - [Industry panel](./industry.md) covers the 产业 panel (one quantity-scaled flow card per commodity, direct finished imports, export branches, and bottleneck icons linked to their layers), the 日用品供应 / 电器供应 layers, the 林场 tile in the 工业区 tool, 货运站 / 码头 under 公共 → 大型, where goods come from on building cards (including the home 收入 row), trade and wages in the finance drawer, and the industry wish.
-- [Ledger, loans, and austerity](./ledger.md) covers the 财政账本 dialog (month-to-date, 6-month forecast, expandable rows), the 信用金库 (borrow / repay), cash-risk chips, and 财政紧缩.
-- [Population, happiness, and age](./people.md) covers the 人口 panel (five needs, migration, wealth mix, age mix), the 年龄结构 and 富裕程度 layers, and the home card's needs bar and 富裕程度 row.
+- [Ledger, loans, and austerity](./ledger.md) covers the 财政账本 dialog (month-to-date, 6-month forecast, expandable rows), 补贴与经费 in the finance drawer, the 信用金库 (borrow / repay), cash-risk chips, and 财政紧缩.
+- [Population, happiness, and age](./people.md) covers the 人口 panel (five needs, migration, wealth mix, age mix, and 年度小结), the 年龄结构, 富裕程度 and 健康 layers, and the home card's needs bar and 富裕程度 row.
 - [Service budget and coverage](./services.md) covers the 设施预算与覆盖 dialog and the per-service budget sliders in the finance drawer.
 - [Contextual city hints](./hints.md) covers mid-play 城市提示, 带我去, and 💡 重置提示.

@@ -1,9 +1,10 @@
 # Ledger, loans, and austerity
 
-The **资金** chip opens the finance drawer (税率、分项预算、简要 `#ledger` 和月度趋势). From there, **账本明细与预测** opens `#ledger-dialog` (title 收支明细与资金预测): month-to-date and a 6-month cash forecast, expandable income and expense rows, and the **信用金库** where the player can borrow or repay a loan. A cash-risk chip and the **⚠ 财政紧缩中** chip open this same dialog. Three consecutive negative month-ends trigger austerity: no new construction, no new loans, and budget sliders cap at 100%, until month-end money is back to ≥ ¥0. Free build hides the treasury (资金不限，无需借贷).
+The **资金** chip opens the finance drawer (税率、分项预算、**补贴与经费** `#funding-policies`、简要 `#ledger` 和月度趋势). From there, **账本明细与预测** opens `#ledger-dialog` (title 收支明细与资金预测): month-to-date and a 6-month cash forecast, expandable income and expense rows, and the **信用金库** where the player can borrow or repay a loan. A cash-risk chip and the **⚠ 财政紧缩中** chip open this same dialog. Three consecutive negative month-ends trigger austerity: no new construction, no new loans, and budget sliders cap at 100%, until month-end money is back to ≥ ¥0. Free build hides the treasury (资金不限，无需借贷).
 
 ## Sub-features
 
+- `funding-policies` opens `#funding-policies` (summary 补贴与经费) in the finance drawer. The selects are `[data-funding="fare"]` 公交票价 (免费 / 半价 / 原价 / 加价), `festival` 节日经费 (不拨 / 少量 / 充足), the 产业补贴 fieldset (`works` 工坊, `tech` 科技园, `farm` 农田, `forest` 林场, `shops` 商业: 无 / 低 / 高), and `childcare` 育儿补贴 (无 / 低 / 高). Changing a select is a player edit; amounts post at month end and show as ledger expense rows (公交票价补贴, 节日经费, 工坊补贴, …). During austerity the selects are disabled and `#funding-status` reads `财政紧缩中：公交恢复原价，补贴与经费暂停。`
 - `open-ledger` opens `#ledger-dialog` from `#open-ledger` in `#drawer-finance`. The title is 收支明细与资金预测; `#led-mtd` reads 本月进行中; after the first month `#led-forecast` reads 6 个月后预计 (before that, 等待首月结算).
 - `expand-row` expands a category with `[data-led-toggle]` (e.g. `roads`): `aria-expanded` becomes `true` and `.led-items` lists the line items (街道 / 小路 / 大道).
 - `trends` opens `#trends` in the finance drawer; `[data-trend-span="12"]` is pressed by default (近 1 年) and `[data-trend-span="36"]` switches to 近 3 年.
@@ -16,7 +17,7 @@ The **资金** chip opens the finance drawer (税率、分项预算、简要 `#l
 
 ## How to get to it (user POV)
 
-- Click the **资金** chip, then **账本明细与预测 →**, or **信用金库 ›**.
+- Click the **资金** chip, open **补贴与经费**, and change a fare, festival, industry or childcare policy. Then **账本明细与预测 →**, or **信用金库 ›**.
 - Click a **资金见底** or **⚠ 财政紧缩中** reminder chip.
 - In the dialog, expand a row, borrow or repay in 信用金库, close with ✕ (`#ledger-close`) or Escape.
 - 设置 → ∞ 转为自由建造 hides the treasury.
@@ -27,7 +28,7 @@ Preconditions:
 
 - Healthy doctor; `browser open` on the demo district (or any usual city with money). Pause the sim (`[data-speed]` so `state.speed` is 0) before borrowing, so a month end does not start repayment mid-check.
 
-- **Finance drawer and trends.** `click --selector '#hud-money'`. `#drawer-finance` is visible; `#treasury-box` is visible and `#treasury-sum` matches `授信 ¥… · 在贷 0 笔`. `click --selector '#trends summary'`, then `click --selector '[data-trend-span="36"]'` so that button is `aria-pressed="true"`.
+- **Finance drawer and trends.** `click --selector '#hud-money'`. `#drawer-finance` is visible; `#treasury-box` is visible and `#treasury-sum` matches `授信 ¥… · 在贷 0 笔`. `click --selector '#funding-policies summary'`: `#funding-policies` is open; `[data-funding]` counts 8. Set `[data-funding="fare"]` to `half` (半价); `eval --expr 'd => d.sim.funding.fare'` is `half`. `click --selector '#trends summary'`, then `click --selector '[data-trend-span="36"]'` so that button is `aria-pressed="true"`. Screenshot `ledger/funding.png`.
 - **Open the ledger.** `click --selector '#open-ledger'`. `#ledger-dialog` is open; `#ledger-title` is 收支明细与资金预测; `#led-mtd` contains 本月进行中. Close with `click --selector '#ledger-close'`.
 - **Treasury and borrow.** `click --selector '#hud-money'`, then `click --selector '#open-treasury'`. `#ledger-treasury` is in view; `#treasury-count` is `0 / 3 笔`; `#treasury-loans-empty` is visible. Record money from `state`. `click --selector '[data-loan-tier="small"]'`. Money is ¥5,000 higher; `#treasury-count` is `1 / 3 笔`; `.treasury-loan-item` contains 小额贷款 #1 and 待还 ¥5,000; toast reads `借入小额贷款 ¥5,000。期限 12 个月，月利率 0.5%。`.
 - **Repay.** `click --selector '[data-loan-repay="1"]'`. Money is back; `#treasury-count` is `0 / 3 笔`; toast is `已提前还清贷款 #1`. Close the dialog.
