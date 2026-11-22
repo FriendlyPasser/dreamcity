@@ -41,16 +41,11 @@ export function setResRate(t: Taxes, tier: WealthTier, v: number): Taxes {
  res[tier] = v;
  return tidy({ ...t, res });
 }
-// Weighted by who pays: residents by tier, industrial jobs by kind. With no group (or nobody yet) it is the master itself.
+// Weighted by who pays: residents by tier. With no group it is the master itself; with nobody yet, the 小康 rate.
 export function blendedRes(t: Taxes, pop?: Partial<Record<WealthTier, number>>) {
  if (!t.res) return t.r;
  let w = 0, sum = 0; for (const k of RES_TAX_KEYS) { const p = pop?.[k] ?? 0; w += p; sum += p*t.res[k]; }
  return w > 0 ? sum/w : resRate(t, 'mid');
-}
-export function blendedInd(t: Taxes, jobs?: Partial<Record<IndTaxKey, number>>) {
- if (!t.ind) return t.i;
- let w = 0, sum = 0; for (const k of IND_TAX_KEYS) { const p = jobs?.[k] ?? 0; w += p; sum += p*t.ind[k]; }
- return w > 0 ? sum/w : IND_TAX_KEYS.reduce((s, k) => s+t.ind![k], 0)/IND_TAX_KEYS.length;
 }
 export const isTaxRate = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100;
 // A taxes object from an edit or a save: three masters and optional complete sub-rate groups.

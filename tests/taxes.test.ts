@@ -5,7 +5,7 @@ import { BASE_TAX, newState, analyze, census, computeDemand, demandOf, openDemo,
 import { applyEdit } from '../src/edits';
 import { SimHost, type FromHost } from '../src/simhost';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
-import { IND_TAX_KEYS, RES_TAX_KEYS, bizRate, blendedInd, blendedRes, indTaxKeyOf, setIndRate, setMaster, setResRate, type Taxes } from '../src/taxes';
+import { RES_TAX_KEYS, bizRate, blendedRes, indTaxKeyOf, setIndRate, setMaster, setResRate, type Taxes } from '../src/taxes';
 import { resTaxRate, setWealthTier } from '../src/wealth';
 import { ECON } from '../src/wages';
 
@@ -58,9 +58,11 @@ test('one industrial sub-rate changes only its own kind: business tax, demand an
  assert.ok(demandOf(d1, z(other)) >= demandOf(d0, z(other)), 'the other kind is no worse off');
  const b = city.buildings.get(kinds.get('works')!)!;
  assert.ok(targetOcc(b, hi, sim) <= targetOcc(b, flat, { ...sim, taxes: base }));
- // Same coefficient as the old single rate: a 6-point rise on workshop jobs only is weighted by their share.
- const share = (c.indJobs!.works ?? 0)/IND_TAX_KEYS.reduce((s, k) => s+(c.indJobs![k] ?? 0), 0);
- assert.ok(Math.abs(blendedInd(sim.taxes, c.indJobs)-(BASE_TAX+6*share)) < 1e-9);
+ assert.equal(d1.i, d0.i, 'the industrial base stays on the master');
+ assert.equal(demandOf(d1, z(other)), demandOf(d0, z(other)));
+ // Same coefficient as the old single rate, and a cut on one kind never slows another even when d.i is capped.
+ const capped = { ...c, iJobs: 0 }, cut = computeDemand(capped, setIndRate(base, 'farm', 0)), flatCap = computeDemand(capped, base);
+ assert.equal(cut.mill, flatCap.mill); assert.equal(cut.i, flatCap.i); assert.ok(cut.farm! > flatCap.farm!);
 });
 
 test('residential tiers pay and feel their own rate', () => {
