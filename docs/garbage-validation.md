@@ -33,7 +33,7 @@
 
 ## 三策略平衡
 
-完整 `npm run balance` 测于重基前；下表已在重基到 **3834020** 后用 `npm run balance -- --garbage-only` 重跑，所有数值逐列不变。`src/balance.ts::garbageScenario` 从同一个 `industryDistrict('self')` 开始，种子 7，正常税 / 预算，经营 12×30 天。共同保留六个垃圾站，把处理设施放在同一远端路段；只改处理组合及分类，垃圾设施的实际建设费从初始 ¥30,000 扣除。每个月断言有正结余，期末人口 >1,800。不是给定收入的静态测算。
+完整 `npm run balance` 测于重基前；下表已在重基到 **b2fc5ea** 后用 `npm run balance -- --garbage-only` 重跑，所有数值逐列不变。`src/balance.ts::garbageScenario` 从同一个 `industryDistrict('self')` 开始，种子 7，正常税 / 预算，经营 12×30 天。共同保留六个垃圾站，把处理设施放在同一远端路段；只改处理组合及分类，垃圾设施的实际建设费从初始 ¥30,000 扣除。每个月断言有正结余，期末人口 >1,800。不是给定收入的静态测算。
 
 | 策略 | 组合（另有共同六站） | 期末人口 | 造价 | 垃圾月维护 | 12 个月最低结余 | 第 12 月结余 | 全图污染 Σ |
 |---|---|---:|---:|---:|---:|---:|---:|
@@ -119,3 +119,29 @@ PW_SWIFTSHADER=1 npx playwright test e2e/garbage.spec.ts e2e/services.spec.ts
 ```
 
 构建保留既有 >500 kB chunk 提示。中间一次全套出现 `perf.test.ts:62` 的 `m.cached.mean <= m.uncached.mean + 0.05` 耗时断言失败；未改测试或阈值，独立 `tests/perf.test.ts` **9 / 9** 通过，随后最终完整单测 **631 / 631** 通过。这是路径缓存单测，不是重跑 `npm run perf` 基准。
+
+## 再次重基到 b2fc5ea（#158 分方式票价）
+
+- #158 **没有提高 main 的 SAVE_VERSION**：main 仍为 43，垃圾仍为 **44**，41→42→43→44 迁移链不变，复现存档无需再次升级。
+- 唯一文本冲突在 `src/balance.ts` 的 import：保留 main 的 `transitFares` 和垃圾策略所需的 `WASTE / isWaste / garbageGeneration`。自动合并保留分方式票价、客流价格响应及财政预测；没有覆盖成旧的 `busFares` 路径。
+- 首轮完整单测 **639 / 639** 全绿（比上轮多 main 新增的 8 个用例），**没有需要重新固定的金样或挑战月数**；共享 demo / 公交心愿指纹及全部挑战参考值均原样通过。
+- `npm run balance -- --garbage-only` 退出 0：上表已标记最新基线为 b2fc5ea，三行所有数值不变。人口仍为 **2001 / 2003 / 1970**，最低月结余 **+471 / +119 / +58**，污染 Σ **578.44 / 410.29 / 520.12**。没有调常数、布局、预算或断言阈值。
+- 完整性能基准、开局比较与人工截图未重跑，仍是先前明确标注的历史证据。
+
+本次检查摘要：
+
+```text
+npm test
+# tests 639
+# pass 639
+# fail 0
+# duration_ms 179483.298745
+
+npm run build
+✓ built in 4.44s
+
+PW_SWIFTSHADER=1 npx playwright test e2e/garbage.spec.ts e2e/services.spec.ts
+  9 passed (2.2m)
+```
+
+构建仍只有既有 >500 kB chunk 提示。首次浏览器执行为 8 passed / 1 failed：满填埋场用例等待 `#landfill-park` 可见超时（locator 存在但 hidden）。未改运行代码或测试、未放宽断言，原命令完整再跑为上面的 9 passed；该次隐藏状态的根因未确认，不把重跑成功说成已定位或修复问题。
