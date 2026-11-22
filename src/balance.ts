@@ -124,7 +124,7 @@ export function densityScenario(h: Housing, o: ScenarioOpts = {}) {
  // Services sit north of the homes, reached through short spurs from the back lane / a stub so their coverage walks the roads.
  // Extra facilities (at most two) stand one row further north, each with its own spur.
  const spurs: [number, number][] = [53, 61, 71, 81, 91].map(x => [x, 57]);
- for (const [i, k] of (o.extra ?? []).slice(0, 2).entries()) { const x = [56, 84][i]; c.place(k, x, 54); spurs.push([x+1, 56]); }
+ for (const [i, k] of (o.extra ?? []).slice(0, 2).entries()) { const x = [56, 82][i]; c.place(k, x, 54); spurs.push([x+1, 56]); }
  for (const [x, y0] of spurs) for (let y = y0; y < 63; y++) c.roads[y*N+x] = 1;
  if (o.services !== false) stripGarbage(c);
  return { city: c, sim: newState(o.seed ?? 7) };
