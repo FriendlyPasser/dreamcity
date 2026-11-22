@@ -4,7 +4,7 @@ import { dateLabel, monthOf } from '../src/seasons';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 // Source checks follow the UI wiring across the entrypoint, input, markup and catalogs.
-const uiSrc = () => ['src/main.ts', 'src/shell.ts', 'src/tools.ts', 'src/input.ts'].map(p => readFileSync(resolve(p), 'utf8')).join('\n');
+const uiSrc = () => ['src/main.ts', 'src/shell.ts', 'src/tools.ts', 'src/input.ts', 'src/hud.ts'].map(p => readFileSync(resolve(p), 'utf8')).join('\n');
 
 test('date label reads as founding-year wording without changing the calendar', () => {
  assert.equal(dateLabel(0), '建城第 1 年 · 9 月 1 日');

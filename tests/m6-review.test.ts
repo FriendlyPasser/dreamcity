@@ -55,7 +55,10 @@ test('demand tip lives outside the dock panels and alerts run per snapshot', asy
  const dock = shell.slice(shell.indexOf('<div class="dock">'), shell.indexOf('<div id="cost-tag"'));
  assert.ok(!dock.includes('demand-tip'), 'tip is not nested in the blurred dock panels');
  assert.match(css, /\.demand-tip\{position:fixed/);
- const hud = main.slice(main.indexOf('function updateHud'), main.indexOf('\nfunction', main.indexOf('function updateHud')+10));
+ const hudSrc = readFileSync(new URL('../src/hud.ts', import.meta.url), 'utf8');
+ const hud = hudSrc.slice(hudSrc.indexOf('function updateHud')).split(/\n function /)[0];
+ assert.match(hud, /function updateHud/);
  assert.doesNotMatch(hud, /updateAlerts|refreshDemandTips|refreshTrends/);
- assert.match(main, /function simChanged\(\)\{updateAlerts\(\);refreshDemandTips\(\);refreshTrends\(\);refreshExpand\(\);\}/); // #28 trends, #58 the expansion bar refresh per snapshot too
+ assert.match(hudSrc, /function update\(\)\{updateAlerts\(\);refreshDemandTips\(\);refreshTrends\(\);\}/);
+ assert.match(main, /hud\.update\(\);refreshExpand\(\);/); // #28 trends, #58 the expansion bar refresh per snapshot too
 });
