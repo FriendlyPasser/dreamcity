@@ -50,6 +50,13 @@ test('产业面板：三种商品各一张流量卡，在视口内完整可见�
   await expect(page.locator('#layer-legend-name')).toHaveText('日用品供应');
   await page.click('#rail-food');
   await expect(dlg).toBeVisible();
+  const keyboardNode = dlg.locator('.ind-row[data-chain="daily"] .ind-node[data-stage="proc"] button');
+  await keyboardNode.focus();
+  await expect(dlg.locator('.ind-detail')).toContainText('加工');
+  await page.keyboard.press('Enter');
+  await expect(dlg).toBeHidden();
+  await expect(page.locator('#layer-legend-name')).toHaveText('日用品供应');
+  await page.click('#rail-food');
   await dlg.locator('.ind-row[data-chain="appl"] .ind-name').click();
   await expect(page.locator('#layer-legend-name')).toHaveText('电器供应');
   await page.click('#rail-food');
@@ -120,6 +127,9 @@ test('产业流量图：空城无假流量，自由建造的大数量保留完�
   await expect(dlg.locator('[data-chain="food"] [data-flow="exported"]')).toHaveAttribute('data-amount','500000');
   await expect(dlg.locator('[data-chain="food"] [data-flow="gap"]')).toHaveAttribute('data-amount','800000');
   await expect(dlg.locator('.ind-note, .ind-sub')).toHaveCount(0);
+  await dlg.locator('[data-chain="appl"] [data-stage="want"] button').tap();
+  await expect(dlg).toBeHidden();
+  await expect(page.locator('#layer-legend-name')).toHaveText('电器供应');
 });
 });
 

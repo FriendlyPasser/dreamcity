@@ -42,9 +42,19 @@ export function wireIndustry(onJump: (layer: string) => void) {
  legend.insertAdjacentHTML('beforebegin', `<div class="ind-stages" aria-label="工序图例">${(['import','raw','proc','sell','want','export'] as Stage[]).map((stage,i) => `<span><i class="ind-icon" aria-hidden="true">${nodeIcon(sample,stage)}</i>${['进口','原料','加工','商店','居民','出口'][i]}</span>`).join('')}</div>`);
  legend.insertAdjacentHTML('afterend', '<div class="ind-detail" aria-live="polite"><span>悬停或点按节点、流量带查看数量</span> <button type="button" hidden>查看供应图层 →</button></div>');
  const detail = document.querySelector<HTMLElement>('.ind-detail')!;
+ let shownTarget: Element | null = null, activatedTarget: Element | null = null;
+ industryDialog().addEventListener('close', () => { shownTarget = null; activatedTarget = null; });
  const show = (e: Event) => {
   const target = e.target instanceof Element ? e.target.closest<HTMLElement>('.ind-node button, .ind-band') : null;
   if (!target) return;
+  const activation = e.type === 'click' || e.type === 'keydown';
+  const keyboard = e.type === 'keydown' || (e instanceof MouseEvent && e.detail === 0);
+  if (activation && shownTarget === target && target.dataset.layer && (keyboard || activatedTarget === target)) {
+   industryDialog().close(); jump(target.dataset.layer); return;
+  }
+  if (shownTarget !== target) activatedTarget = null;
+  shownTarget = target;
+  if (activation) activatedTarget = target;
   detail.querySelector('span')!.textContent = target.getAttribute('aria-label') || target.querySelector('title')?.textContent || '';
   const link = detail.querySelector('button')!;
   link.hidden = !target.dataset.layer;
@@ -53,6 +63,11 @@ export function wireIndustry(onJump: (layer: string) => void) {
  $('#industry-rows').addEventListener('pointerover', show);
  $('#industry-rows').addEventListener('focusin', show);
  $('#industry-rows').addEventListener('click', show);
+ $('#industry-rows').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target instanceof Element && e.target.matches('.ind-band')) {
+   e.preventDefault(); show(e);
+  }
+ });
  $('#industry-close').onclick = () => industryDialog().close();
  $('#industry-rows').onclick = e => {
   const t = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-layer]') : null;
