@@ -1,12 +1,94 @@
 // Density balance scenarios (#27): the same district with only the housing type changed, run for months and measured.
 // Pure and deterministic; used by tests and by `npm run balance` to print the before/after numbers.
 import { createEmpty, City, ZONE_OF, housesPeople, roadLine, specs, type Building, type Kind, type Zone, type ServiceKind } from './core';
-import { newState, step, analyze, census, effectiveCoverage, roadDistance, utilitySupply, uses, SERVICES, UTILITY_CAPACITY, type SimState } from './sim';
+import { newState, step, analyze, census, effectiveCoverage, roadDistance, utilitySupply, uses, SERVICES, UTILITY_CAPACITY, transitUpkeep, maxFloors, type SimState } from './sim';
 import { LARGE, isLarge, largeOf, serviceOf } from './large';
 import { ageSummary, defaultAgeOf } from './age';
 import { creditLimit, borrowCheck, LOAN_TIERS, type LoanTier } from './loans';
 import { applyEdit } from './edits';
 import { FUNDING_KEYS, noFundingSpend } from './funding';
+import { colorsOf, STOP_KIND, TRACK, TUNNEL, MODES, type ModeKind } from './transit';
+import { ledgerReport } from './ledger';
+import { carCapacity } from './traffic';
+
+export type TransitSetup = 'bus' | 'tram' | 'metro';
+export const TRANSIT_POPULATIONS = [2000, 5000, 8000] as const;
+export const TRANSIT_SETUPS: TransitSetup[] = ['bus', 'tram', 'metro'];
+export const TRANSIT_SETUP_NAMES: Record<TransitSetup, string> = { bus: '只有公交', tram: '加电车', metro: '加地铁' };
+
+export function transitDistrict(population: number, setup: TransitSetup) {
+ if (!Number.isInteger(population) || population < 1 || population > 8000) throw new RangeError('population must be 1..8000');
+ const city = new City(128), sim = newState(31), n = city.size;
+ for (let y = 16; y <= 88; y += 8) for (let x = 16; x <= 104; x++) city.roads[y*n+x] = 1;
+ for (let x = 16; x <= 104; x += 8) for (let y = 16; y <= 88; y++) city.roads[y*n+x] = 1;
+ for (let x = 104; x < n; x++) city.roads[48*n+x] = 1;
+ const feeders = [24, 48, 72, 96].map(x => [17, 33, 49, 65, 81].map(y => [x+1, y] as [number, number]));
+ const busLots = feeders.flat();
+ const floors = Math.ceil(population/1600); let home = 0;
+ for (let y = 17; y <= 89; y += 8) for (const x of [18, 21, 26, 29, 34, 37, 42, 45, 50, 53]) {
+  const b = city.place('home', x, y, 0, 0, { w: 2, d: 2, floors })!;
+  b.occ = (Math.floor(population/100)+(home++ < population%100 ? 1 : 0))/(16*floors);
+ }
+ for (const y of [33, 35, 37, 73, 75, 77]) for (const x of [65, 67, 69, 73, 75, 77, 81, 83, 85, 89, 91, 93, 97, 99, 101]) {
+  if (busLots.some(([sx, sy]) => sx >= x && sx < x+2 && sy >= y && sy < y+2)) continue;
+  const kind = x%8 === 1 ? 'shop' : 'factory', floors = maxFloors({ kind, w: 2, d: 2 });
+  const b = city.place(kind, x, y, 0, 0, { w: 2, d: 2, floors })!;
+  b.occ = population/8000;
+ }
+ for (const y of [19, 43, 83]) for (const x of [18, 42, 66, 90]) {
+  city.place('utility', x, y); city.place('school', x+3, y); city.place('clinic', x, y+3); city.place('park', x+3, y+3);
+ }
+ const vehicles = Math.max(2, Math.ceil(population/2000));
+ const add = (mode: ModeKind, points: [number, number][]) => {
+  const id = sim.nextLine++, stops = points.map(([x, y]) => {
+   const b = city.place(STOP_KIND[mode], x, y);
+   if (!b) throw new Error(`occupied transit stop: ${x},${y}`);
+   return b.id;
+  });
+  sim.lines.push({ id, name: `${MODES[mode].name} ${id}`, color: colorsOf(mode)[id%6], stops, vehicles: mode === 'metro' ? 2 : vehicles, ...(mode === 'bus' ? {} : { mode }) });
+ };
+ for (const stops of feeders) add('bus', stops);
+ for (const y of [32, 72]) {
+  const mode = setup === 'bus' ? 'bus' : 'tram';
+  add(mode, [18, 26, 34, 42, 50, 58, 66, 74, 82, 90, 98].map(x => [x, y-1]));
+  if (mode === 'tram') for (let x = 18; x <= 98; x++) sim.tracks.push(y*n+x);
+  if (setup === 'metro') {
+   add('metro', [22, 38, 54, 70, 86, 102].map(x => [x, y-2]));
+   for (let x = 22; x <= 102; x++) sim.tunnels.push((y-2)*n+x);
+  }
+ }
+ sim.tracks.sort((a, b) => a-b); sim.tunnels.sort((a, b) => a-b);
+ const counts = census(city);
+ sim.pop = counts.pop; sim.jobs = counts.cJobs+counts.iJobs; sim.money = 1_000_000; sim.milestone = 7;
+ return { city, sim };
+}
+
+export function transitBalance(population: number, setup: TransitSetup) {
+ const { city, sim } = transitDistrict(population, setup), a = analyze(city, sim), t = a.traffic, plan = a.transit.plan;
+ if (plan.lines.some(l => !l.ok)) throw new Error(plan.lines.filter(l => !l.ok).map(l => l.why).join('; '));
+ const report = ledgerReport(city, sim, a), c = census(city);
+ let pcuTiles = 0, peakLoad = 0, congested = 0;
+ for (let i = 0; i < city.roads.length; i++) if (city.roads[i]) {
+  pcuTiles += t.flow[i]; const load = t.flow[i]/carCapacity(city.roads[i]);
+  peakLoad = Math.max(peakLoad, load); if (load > 1) congested++;
+ }
+ const fares = t.transit.riders, upkeep = transitUpkeep(c.stops, plan, c.tramStops, c.metroStops);
+ const capital = c.stops*MODES.bus.stopCost+c.tramStops*MODES.tram.stopCost+c.metroStops*MODES.metro.stopCost+sim.tracks.length*TRACK.cost+sim.tunnels.length*TUNNEL.cost;
+ return { population: c.pop, setup, commuters: t.commuters, riders: t.transit.residentRiders, transfers: t.transit.transfers,
+  share: t.commuters ? t.transit.residentRiders/t.commuters : 0, commute: t.avgCommute, pcuTiles, peakLoad, congested,
+  fares, upkeep, operatingNet: fares-upkeep, monthlyNet: report.mtd.projectedNet, capital,
+  lineRiders: t.transit.lines, lines: plan.lines.length, vehicles: plan.lines.reduce((sum, l) => sum+l.buses, 0) };
+}
+export function transitMonth(population: number, setup: TransitSetup) {
+ const { city, sim } = transitDistrict(population, setup);
+ let commute = 0, riders = 0, transfers = 0;
+ for (let day = 0; day < 30; day++) {
+  const { analysis } = step(city, sim);
+  commute += analysis.traffic.avgCommute; riders += analysis.traffic.transit.riders; transfers += analysis.traffic.transit.transfers;
+ }
+ return { population, setup, endPopulation: sim.pop, commute: commute/30, riders: riders/30, transfers: transfers/30,
+  monthlyNet: sim.lastIncome-sim.lastUpkeep, fares: sim.ledger.fares, upkeep: sim.ledger.transit };
+}
 export type Housing = 'low' | 'medium' | 'high' | 'mixed';
 export const HOUSING_ZONE: Record<Housing, Zone> = { low: 4, medium: 1, high: 5, mixed: 6 };
 // twoSided: housing on both sides of the avenue (twice the homes for the same services); shops and industry move behind it.
