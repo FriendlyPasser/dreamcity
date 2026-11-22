@@ -97,7 +97,7 @@ import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
 
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 39;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 40;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -249,6 +249,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  36: raw => ({ ...raw, version: 37, city: isObj(raw.city) && Array.isArray(raw.city.buildings) ? { ...raw.city, buildings: raw.city.buildings.map(b => isObj(b) && housesPeople(ZONE_OF[b.kind as Kind]) ? { ...b, edu: b.edu ?? 0 } : b) } : raw.city }),
  37: raw => ({ ...raw, version: 38, city: isObj(raw.city) && Array.isArray(raw.city.buildings) ? { ...raw.city, buildings: raw.city.buildings.map(b => isObj(b) && housesPeople(ZONE_OF[b.kind as Kind]) ? { ...b, health: b.health ?? 0 } : b) } : raw.city }),
  38: raw => ({ ...raw, version: 39 }),
+ 39: raw => ({ ...raw, version: 40 }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -323,13 +324,15 @@ function checkCity(raw: unknown): CityData {
   if (seen.has(id)) corrupt(`建筑 id ${id} 重复`);
   seen.add(id); maxId = Math.max(maxId, id);
   if (typeof o.kind !== 'string' || !Object.hasOwn(specs, o.kind)) corrupt(`${at} 的类型「${String(o.kind)}」未知`);
-  if (!int(o.w, 1, MAX_SIDE) || !int(o.d, 1, MAX_SIDE)) corrupt(`${at} 的占地尺寸无效`);
+  const maxSide = o.kind === 'airport' ? 6 : MAX_SIDE;
+  if (!int(o.w, 1, maxSide) || !int(o.d, 1, maxSide)) corrupt(`${at} 的占地尺寸无效`);
   if (!int(o.x, 0, n-1) || !int(o.y, 0, n-1) || (o.x as number)+(o.w as number) > n || (o.y as number)+(o.d as number) > n) corrupt(`${at} 的占地超出地图`);
   if (!int(o.floors, 0, MAX_FLOORS)) corrupt(`${at} 的层数无效`);
   if (!int(o.color, 0, 255) || !int(o.variant, 0, 255)) corrupt(`${at} 的外观数据无效`);
   if (isLandmark(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的地标占地无效`);
   if (isLarge(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的大型设施占地无效`);
-  if ((o.kind === 'station' || o.kind === 'pier') && (o.w !== specs[o.kind].w || o.d !== specs[o.kind].d)) corrupt(`${at} 的客运设施占地无效`);
+  if ((o.kind === 'station' || o.kind === 'pier' || o.kind === 'airport') && (o.w !== specs[o.kind].w || o.d !== specs[o.kind].d)) corrupt(`${at} 的客运设施占地无效`);
+  if (o.kind === 'airport' && buildings.some(b => b.kind === 'airport')) corrupt('地方小机场每座城市只能有一座');
   if (isFreight(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的货运设施占地无效`);
   const kind = o.kind as Kind;
   if (kind === 'university') {

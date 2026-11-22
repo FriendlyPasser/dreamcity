@@ -13,6 +13,7 @@ import { importShare, shelfPrice, tradePrice, type ChainBalance, type ChainGroup
 import type { Employment } from './traffic';
 import { resTaxRate, wealthTierOf } from './wealth';
 import { attendanceOf } from './health';
+import { airportAir } from './airport';
 import { readAge } from './age';
 import { universityCustom, workingUniversity } from './university';
 import { BASE_TAX } from './sim';
@@ -78,6 +79,20 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
   if (short) afford.set(id, find.map((f, ci) => f > 0 ? bought[ci]/f : 1));
  }
  return { homes, afford, childSpend };
+}
+export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, tax: number, comp: Int32Array) {
+ const air = airportAir(city, appl, comp);
+ if (!air.amount || !air.group?.proc) return air;
+ for (const [id, role] of appl.role) {
+  if (!role.proc || appl.groups[appl.group.get(id)!] !== air.group) continue;
+  const f = econ.firms.get(id); if (!f) continue;
+  const b = city.buildings.get(id)!, u = uses(b), bill = (u.c*WAGE[2]+u.i*(WAGE[ZONE_OF[b.kind]] ?? 0))*(b.occ ?? 1);
+  const extra = air.premium*role.proc/air.group.proc, levy = extra*ECON.bizTax*tax;
+  f.turnover += extra; f.tax += levy; f.profit += extra-levy;
+  f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill)) : 0;
+  econ.stats.turnover += extra; econ.stats.taxB += levy; econ.stats.taxI = (econ.stats.taxI ?? 0)+levy; econ.stats.profit += extra-levy;
+ }
+ return air;
 }
 // Step two: books from the final balance (the second one when anyone was short of money). Homes get what they finally bought
 // and spent; businesses their turnover, stock, wages, tax and profit.

@@ -7,7 +7,8 @@ import { City, createDemo, type Kind } from '../src/core';
 import { analyze, newState, step, type Analysis, type SimState } from '../src/sim';
 import { industryDistrict } from '../src/balance';
 import { industryRows, shortfalls, worstShort, tradeByChain, CHAIN_LAYER, STAGES } from '../src/industry';
-import { CHAINS, DAILY_CHAIN, APPL_CHAIN } from '../src/chains';
+import { CHAINS, DAILY_CHAIN, APPL_CHAIN, tradeNets } from '../src/chains';
+import { AIRPORT } from '../src/airport';
 import { FOOD_CHAIN } from '../src/food';
 import { inspectBuilding, sourceRows } from '../src/inspect';
 import { wishCandidates, wishStatus, describeWish, acceptWish, stepWishes, WISH_THANKS, REWARD, WISH } from '../src/wishes';
@@ -128,6 +129,24 @@ test('finance drawer: trade by commodity adds up to the day\'s trade, at each ne
  }
  const { a, sim } = run('imports'), t = tradeByChain(input(a, sim));
  assert.ok(t[0].imports > 0 && t[1].imports > 0 && t[2].imports > 0, 'an importing city pays for all three');
+});
+test('finance drawer: airport premium belongs to daily appliance exports and agrees with the monthly books', () => {
+ const city = new City(64), sim = newState(9);
+ for (let x = 0; x < 64; x++) city.roads[20*64+x] = 1;
+ city.place('lab', 30, 21); const airport = city.place('airport', 8, 21)!;
+ sim.day = 29; const a = step(city, sim).analysis;
+ const ordinary = tradeByChain(input(a, sim)), premium = a.trade.exports-tradeNets(a).exports;
+ const rows = tradeByChain(input(a, sim), { appl: premium });
+ assert.ok(Math.abs(premium-AIRPORT.cargo*AIRPORT.premium) < 1e-9);
+ assert.ok(Math.abs(rows[2].exports-ordinary[2].exports-premium) < 1e-9);
+ assert.ok(Math.abs(rows.reduce((sum, r) => sum+r.exports, 0)-a.trade.exports) < 1e-9);
+ assert.equal(Math.round(rows.reduce((sum, r) => sum+r.exports, 0)), sim.ledger.exports);
+ assert.deepEqual(rows.slice(0, 2), ordinary.slice(0, 2));
+ assert.deepEqual(rows.map(r => [r.imports, r.unitsIn, r.unitsOut]), ordinary.map(r => [r.imports, r.unitsIn, r.unitsOut]));
+ city.remove(airport.id); const absent = analyze(city, sim);
+ assert.deepEqual(tradeByChain(input(absent, sim), { appl: absent.trade.exports-tradeNets(absent).exports }), tradeByChain(input(absent, sim)));
+ const empty = analyze(new City(64), newState());
+ assert.ok(tradeByChain(input(empty, newState()), { appl: empty.trade.exports-tradeNets(empty).exports }).every(r => r.imports === 0 && r.exports === 0));
 });
 test('wish: a home whose shops sell furniture from outside wishes for local furniture; workshops on its roads fulfil it', () => {
  const { city, sim } = industryDistrict('imports');
