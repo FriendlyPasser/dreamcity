@@ -58,6 +58,13 @@ test('tunnels cross water, roads and buildings; a metro line runs beneath the ri
  assert.match(broken.lines[0].why, /没有隧道相连/);
  assert.equal(applyEdit(c, { ...s, lines: [] }, { t: 'line', line: metro([ma]) }).ok, false);
 });
+test('a stray tunnel under one corner of a station does not cut off its connected tunnel', () => {
+ const { c, ma, mb, tunnels } = corridor();
+ const fed = [...tunnels.filter(i => i !== 21*N+22 && i !== 21*N+23), 22*N+23, 22*N+24].sort((a, b) => a-b);
+ assert.equal(planTransit(c, [metro([ma, mb])], 1, [], [], fed).lines[0].ok, true);
+ const stray = [...fed, 21*N+22].sort((a, b) => a-b), p = planTransit(c, [metro([ma, mb])], 1, [], [], stray).lines[0];
+ assert.equal(p.ok, true, p.why); assert.equal(p.path[0], 22*N+23);
+});
 test('station refusals: locked, occupied, no road, no tunnel, money; free build', () => {
  const c = new City(32), s = state(), e: Edit = { t: 'stop', p: { x: 5, y: 5 }, mode: 'metro' };
  const refuse = (re: RegExp) => { const r = applyEdit(c, s, e); assert.equal(r.ok, false); assert.match(r.msg!, re); };

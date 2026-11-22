@@ -98,10 +98,18 @@ export function tunnelPlan(city: City, tunnels: readonly number[], a: Point, b: 
  const add = tiles.filter(i => !have.has(i)), closed = path.some(p => !city.inside(p.x, p.y) || !city.openRect(p.x, p.y, p.x, p.y));
  return { tiles, add, off: tiles.length > 0 && !add.length, closed };
 }
-export function stationTunnel(city: City, id: number, tunnels: ReadonlySet<number>) {
- const b = city.buildings.get(id); if (!b) return -1;
- for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) if (tunnels.has(y*city.size+x)) return y*city.size+x;
- return -1;
+export function stationTunnels(city: City, id: number, tunnels: ReadonlySet<number>) {
+ const b = city.buildings.get(id), out: number[] = []; if (!b) return out;
+ for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) if (tunnels.has(y*city.size+x)) out.push(y*city.size+x);
+ return out;
+}
+// Shortest tunnel run from any of `from` to any of `to` (breadth-first, fixed neighbour order), null when none.
+function tunnelPath(n: number, tunnels: ReadonlySet<number>, from: readonly number[], to: readonly number[]) {
+ const goal = new Set(to), prev = new Map<number, number>(from.map(i => [i, -1])), q = [...from];
+ for (let h = 0; h < q.length; h++) { const i = q[h];
+  if (goal.has(i)) { const path = [i]; for (let p = prev.get(i)!; p >= 0; p = prev.get(p)!) path.push(p); return path.reverse(); }
+  for (const j of neighbours(i, n)) if (j>=0 && tunnels.has(j) && !prev.has(j)) { prev.set(j, i); q.push(j); } }
+ return null;
 }
 export function metroStopSpot(city: City, tunnels: readonly number[], p: Point) {
  const free = city.canPlace(p.x, p.y, 2, 2), have = new Set(tunnels), n = city.size;
@@ -172,12 +180,14 @@ export function planLine(city: City, line: BusLine, budget: number, tracks: Read
  if (!metro && !tram && !ferry) { free = new Float32Array(n*n); for (let i = 0; i < n*n; i++) if (city.roads[i]) free[i] = roadSpec(city.roads[i]).time; }
  const water = ferry ? ferryPath(city, stops) : null;
  if (ferry && !water) return { ...base, why: '有两个码头之间没有水路相连' };
- const train = metro ? stops.map(id => stationTunnel(city, id, tunnels)) : stopRoadTiles;
- if (metro && train.some(i => i < 0)) return { ...base, why: '地铁站下方需要先铺隧道' };
- const path: number[] = water?.path ?? [train[0]], at = water?.at ?? [0];
+ const under = metro ? stops.map(id => stationTunnels(city, id, tunnels)) : [];
+ if (under.some(t => !t.length)) return { ...base, why: '地铁站下方需要先铺隧道' };
+ const path: number[] = water?.path ?? (metro ? [] : [stopRoadTiles[0]]), at = water?.at ?? [0];
  for (let k = 1; !ferry && k < stops.length; k++) {
-  const seg = free ? findPath(city, free, stopRoadTiles[k-1], stopRoadTiles[k]) : trackPath(n, metro ? tunnels : tracks, train[k-1], train[k]);
+  const seg = free ? findPath(city, free, stopRoadTiles[k-1], stopRoadTiles[k])
+   : metro ? tunnelPath(n, tunnels, k === 1 ? under[0] : [path[path.length-1]], under[k]) : trackPath(n, tracks, stopRoadTiles[k-1], stopRoadTiles[k]);
   if (!seg) return { ...base, why: metro ? '有两站之间没有隧道相连' : tram ? '有两站之间没有轨道相连' : '有两站之间没有道路相连' };
+  if (!path.length) path.push(seg[0]);
   path.push(...seg.slice(1)); at.push(path.length-1);
  }
  const buses = vehiclesFor(mode, budget, lineVehicles(line, mode)), roundTrip = 2*(path.length*mode.tileMinutes+stops.length*mode.dwell);
