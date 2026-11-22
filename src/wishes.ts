@@ -3,13 +3,14 @@
 // own stream (sim.wishRng), so the simulation's rng never moves. Accepting or declining is a player edit (edits.ts); an
 // accepted wish that comes true gives a small reward, the only way wishes touch the simulation (WISH.effects turns it off).
 import { BLOCK, WATER, ZONE_OF, housesPeople, residentsOf, specs, yuan, type Building, type City } from './core';
-import { loadOf } from './traffic';
+import { loadOf, roadComponents } from './traffic';
+import { sideTouches } from './freight';
 import { canUse } from './progress';
 import { bought, canExpand, expandLeft } from './terrain';
 import { hasShop } from './shops';
 import { cityNames, cn, streetAt, type CityNames } from './names';
 import { MOOD_BOOST_MAX } from './goals';
-import { serviceBudget, type Analysis, type SimState } from './sim';
+import { serviceBudget, ROAD_REACH, type Analysis, type SimState } from './sim';
 import { importShare } from './goods';
 import { CHILD_DISTRICT_SHARE, ELDER_DISTRICT_SHARE, DISTRICT_GROUP_MIN, districtAges, districtKey } from './life';
 import { nextFestival } from './festivals';
@@ -102,6 +103,14 @@ function hasLibrarySite(c: Ctx, b: Building) {
  return false;
 }
 
+function garbageSiteStride(sites: number) {
+ for(let stride=GARBAGE_WISH_PROBES;;stride++){
+  let a=stride,b=sites;
+  while(b){const r=a%b;a=b;b=r;}
+  if(a===1)return stride;
+ }
+}
+
 const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wish) => Status }> = {
  garbage: {
   find: c => {
@@ -109,17 +118,24 @@ const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wi
    const radius=Math.round(GARBAGE.radius*Math.sqrt(serviceBudget(c.s,'garbage')));
    const homes=[...c.city.buildings.values()].filter(b=>lived(b)&&trashRatio(b)>.25).sort((a,b)=>a.id-b.id);
    if(!homes.length)return [];
-   const first=c.s.day%homes.length,turn=Math.floor(c.s.day/homes.length);
+   const count=Math.min(GARBAGE_WISH_HOMES,homes.length),first=c.s.day*count%homes.length,comp=roadComponents(c.city);
+   const perHome=Math.floor(GARBAGE_WISH_PROBES/count);
    let probes=0;
-   return Array.from({length:Math.min(GARBAGE_WISH_HOMES,homes.length)},(_,i)=>homes[(first+i)%homes.length]).filter(b=>{
+   return Array.from({length:count},(_,i)=>homes[(first+i)%homes.length]).filter(b=>{
     if(probes>=GARBAGE_WISH_PROBES)return false;
+    const networks=new Set<number>();
+    for(let y=Math.max(0,b.y-ROAD_REACH);y<=Math.min(c.n-1,b.y+ROAD_REACH);y++)for(let x=Math.max(0,b.x-ROAD_REACH);x<=Math.min(c.n-1,b.x+ROAD_REACH);x++){
+     if(Math.abs(x-b.x)+Math.abs(y-b.y)<=ROAD_REACH&&comp[y*c.n+x]>=0)networks.add(comp[y*c.n+x]);
+    }
+    if(!networks.size)return false;
     const x0=Math.max(0,b.x-radius),y0=Math.max(0,b.y-radius),width=Math.min(c.n-2,b.x+radius)-x0+1;
-    const sites=width*(Math.min(c.n-2,b.y+radius)-y0+1);
+    const sites=width*(Math.min(c.n-2,b.y+radius)-y0+1),start=c.s.day*garbageSiteStride(sites)%sites;
+    let tried=0;
     for(let i=0;i<sites;i++){
-     const at=(turn*GARBAGE_WISH_PROBES+i)%sites,x=x0+at%width,y=y0+Math.floor(at/width);
-     if(!c.city.canPlace(x,y,2,2)||!c.city.openRect(x,y,x+1,y+1)||!cultureOpen(c.city,{x,y,w:2,d:2}))continue;
-     if(probes>=GARBAGE_WISH_PROBES)return false;
-     probes++;
+     const at=(start+i)%sites,x=x0+at%width,y=y0+Math.floor(at/width);
+     if(!c.city.canPlace(x,y,2,2)||!c.city.openRect(x,y,x+1,y+1)||!sideTouches(x,y,2,2,(rx,ry)=>rx>=0&&ry>=0&&rx<c.n&&ry<c.n&&networks.has(comp[ry*c.n+rx])))continue;
+     if(probes>=GARBAGE_WISH_PROBES||tried>=perHome)return false;
+     probes++;tried++;
      if(serviceCoverage(c.city,'garbage',radius,[{x,y,w:2,d:2}],false)[tileOf(c.n,b)]>0)return true;
     }return false;
    }).map(b=>({at:tileOf(c.n,b),ref:b.id}));

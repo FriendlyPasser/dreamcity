@@ -68,21 +68,21 @@ test('garbage wish site search is bounded even when thousands of unserved homes 
  const a=analyze(city,sim),canPlace=city.canPlace.bind(city);let checks=0;
  city.canPlace=(...args)=>{checks++;return canPlace(...args);};
  const run=()=>{checks=0;const drafts=wishCandidates(city,sim,a);assert.equal(drafts.some(w=>w.kind==='garbage'),false);return checks;};
- const small=run();assert.ok(small>0);
+ const small=run();assert.equal(small,0);
  for(let y=40;y<180;y+=2)for(let x=8;x<180;x+=2){const b=city.place('home',x,y);if(b)b.trash=100;}
  assert.ok(city.buildings.size>5000);
  assert.equal(run(),small);
 });
 
-test('bounded garbage wish retries advance past disconnected lots without changing the neighborhood',()=>{
+test('bounded garbage wish skips disconnected lots without changing the neighborhood',()=>{
  const city=new City(64),sim=newState();sim.milestone=2;sim.wishOnce=[...ONBOARDING];
  for(const y of [10,32])for(let x=10;x<=50;x++)city.roads[y*64+x]=1;
  const home=city.place('home',30,30)!;home.trash=100;
  const site={x:32,y:30,w:2,d:2};assert.ok(city.canPlace(site.x,site.y,2,2));
  assert.ok(serviceCoverage(city,'garbage',GARBAGE.radius,[site],false)[home.y*64+home.x]>0);
  const a=analyze(city,sim),initial=wishCandidates(city,sim,a),before=city.serialize(),rng=sim.rng;
- assert.equal(initial.some(w=>w.kind==='garbage'),false);
- sim.wishDeclined=initial.map(w=>({key:wishKey(w),day:0}));
+ assert.ok(initial.some(w=>w.kind==='garbage'));
+ sim.wishDeclined=initial.filter(w=>w.kind!=='garbage').map(w=>({key:wishKey(w),day:0}));
  for(let day=0;day<10&&!sim.wishes.some(w=>w.kind==='garbage');day++){
   sim.day=day;
   const wishRng=sim.wishRng,drafts=wishCandidates(city,sim,a);
@@ -100,6 +100,29 @@ test('bounded garbage wish retries rotate homes as well as lots',()=>{
  const home=city.place('home',28,28)!;home.trash=100;
  const a=analyze(city,sim);
  assert.equal(wishCandidates(city,sim,a).some(w=>w.kind==='garbage'),false);
- sim.day=GARBAGE_WISH_HOMES;
+ sim.day=1;
  assert.equal(wishCandidates(city,sim,a).find(w=>w.kind==='garbage')?.ref,home.id);
+});
+
+test('many dirty homes and a disconnected street cannot delay a garbage wish beyond 20 days',t=>{
+ let worst=0;
+ for(const count of [51,96])for(const prefix of [false,true]){
+  const city=new City(256),sim=newState();sim.milestone=2;sim.wishOnce=[...ONBOARDING];
+  for(const y of [100,122])for(let x=0;x<240;x++)city.roads[y*256+x]=1;
+  for(let i=0;i<count;i++)city.place('home',30+i*2,prefix&&i<count-1?70:120)!.trash=100;
+  const a=analyze(city,sim),rng=sim.rng,wishRng=sim.wishRng,before=city.serialize();
+  for(let start=0;start<20;start++){
+   let delay=0;
+   for(;delay<=20;delay++){
+    sim.day=start+delay;
+    const drafts=wishCandidates(city,sim,a);
+    assert.deepEqual(wishCandidates(city,sim,a),drafts);
+    if(drafts.some(w=>w.kind==='garbage'))break;
+   }
+   assert.ok(delay<=20,`${count} homes, prefix=${prefix}, start=${start}: delay ${delay}`);
+   worst=Math.max(worst,delay);
+  }
+  assert.equal(sim.rng,rng);assert.equal(sim.wishRng,wishRng);assert.deepEqual(city.serialize(),before);
+ }
+ t.diagnostic(`worst garbage wish delay: ${worst} days (51/96 homes, 20 start phases)`);
 });
