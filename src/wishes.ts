@@ -103,12 +103,14 @@ function hasLibrarySite(c: Ctx, b: Building) {
  return false;
 }
 
-function garbageSiteStride(sites: number) {
- for(let stride=GARBAGE_WISH_PROBES;;stride++){
-  let a=stride,b=sites;
-  while(b){const r=a%b;a=b;b=r;}
-  if(a===1)return stride;
- }
+/** Consecutive visits take consecutive blocks: a fixed lot set is exhausted in ceil(lots/quota) visits. */
+export function garbageWishProbeLots(day: number, homeCount: number, homeIndex: number, lotCount: number): number[] {
+ if(!homeCount||!lotCount)return [];
+ const count=Math.min(GARBAGE_WISH_HOMES,homeCount),quota=Math.floor(GARBAGE_WISH_PROBES/count);
+ const first=day*count,slot=(homeIndex-first%homeCount+homeCount)%homeCount;
+ if(slot>=count)return [];
+ const visit=Math.floor((first+slot)/homeCount);
+ return Array.from({length:Math.min(quota,lotCount)},(_,i)=>(visit*quota+i)%lotCount);
 }
 
 const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wish) => Status }> = {
@@ -119,25 +121,21 @@ const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wi
    const homes=[...c.city.buildings.values()].filter(b=>lived(b)&&trashRatio(b)>.25).sort((a,b)=>a.id-b.id);
    if(!homes.length)return [];
    const count=Math.min(GARBAGE_WISH_HOMES,homes.length),first=c.s.day*count%homes.length,comp=roadComponents(c.city);
-   const perHome=Math.floor(GARBAGE_WISH_PROBES/count);
-   let probes=0;
-   return Array.from({length:count},(_,i)=>homes[(first+i)%homes.length]).filter(b=>{
-    if(probes>=GARBAGE_WISH_PROBES)return false;
+   return Array.from({length:count},(_,i)=>homes[(first+i)%homes.length]).filter((b,slot)=>{
     const networks=new Set<number>();
     for(let y=Math.max(0,b.y-ROAD_REACH);y<=Math.min(c.n-1,b.y+ROAD_REACH);y++)for(let x=Math.max(0,b.x-ROAD_REACH);x<=Math.min(c.n-1,b.x+ROAD_REACH);x++){
      if(Math.abs(x-b.x)+Math.abs(y-b.y)<=ROAD_REACH&&comp[y*c.n+x]>=0)networks.add(comp[y*c.n+x]);
     }
     if(!networks.size)return false;
     const x0=Math.max(0,b.x-radius),y0=Math.max(0,b.y-radius),width=Math.min(c.n-2,b.x+radius)-x0+1;
-    const sites=width*(Math.min(c.n-2,b.y+radius)-y0+1),start=c.s.day*garbageSiteStride(sites)%sites;
-    let tried=0;
+    const sites=width*(Math.min(c.n-2,b.y+radius)-y0+1),lots:{x:number;y:number;w:number;d:number}[]=[];
     for(let i=0;i<sites;i++){
-     const at=(start+i)%sites,x=x0+at%width,y=y0+Math.floor(at/width);
-     if(!c.city.canPlace(x,y,2,2)||!c.city.openRect(x,y,x+1,y+1)||!sideTouches(x,y,2,2,(rx,ry)=>rx>=0&&ry>=0&&rx<c.n&&ry<c.n&&networks.has(comp[ry*c.n+rx])))continue;
-     if(probes>=GARBAGE_WISH_PROBES||tried>=perHome)return false;
-     probes++;tried++;
-     if(serviceCoverage(c.city,'garbage',radius,[{x,y,w:2,d:2}],false)[tileOf(c.n,b)]>0)return true;
-    }return false;
+     const x=x0+i%width,y=y0+Math.floor(i/width);
+     if(!c.city.canPlace(x,y,2,2)||!c.city.openRect(x,y,x+1,y+1)||!sideTouches(x,y,2,2,(rx,ry)=>rx>=0&&ry>=0&&rx<c.n&&ry<c.n&&networks.has(comp[ry*c.n+rx])&&Math.abs(rx-b.x)+Math.abs(ry-b.y)<=radius+ROAD_REACH))continue;
+     lots.push({x,y,w:2,d:2});
+    }
+    return garbageWishProbeLots(c.s.day,homes.length,(first+slot)%homes.length,lots.length)
+     .some(i=>serviceCoverage(c.city,'garbage',radius,[lots[i]],false)[tileOf(c.n,b)]>0);
    }).map(b=>({at:tileOf(c.n,b),ref:b.id}));
   },
   status: (c,w)=>{const b=home(c,w);return !b?'gone':c.a.coverage.garbage[tileOf(c.n,b)]>0?'done':'open';},

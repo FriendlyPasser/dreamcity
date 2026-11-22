@@ -8,7 +8,7 @@ import { artKey, drawBuilding } from '../src/art';
 import { inspectBuilding, formatBuildingCard, serviceCostTag } from '../src/inspect';
 import { Vehicles } from '../src/vehicles';
 import { Graphics } from 'pixi.js';
-import { wishCandidates, wishStatus, describeWish, stepWishes, wishKey, GARBAGE_WISH_HOMES, ONBOARDING, type Wish } from '../src/wishes';
+import { wishCandidates, wishStatus, describeWish, stepWishes, wishKey, garbageWishProbeLots, GARBAGE_WISH_HOMES, GARBAGE_WISH_PROBES, ONBOARDING, type Wish } from '../src/wishes';
 
 function town() {
  const city=new City(64),sim=newState();sim.milestone=4;sim.money=1e5;
@@ -125,4 +125,30 @@ test('many dirty homes and a disconnected street cannot delay a garbage wish bey
   assert.equal(sim.rng,rng);assert.equal(sim.wishRng,wishRng);assert.deepEqual(city.serialize(),before);
  }
  t.diagnostic(`worst garbage wish delay: ${worst} days (51/96 homes, 20 start phases)`);
+});
+
+test('every home exhausts its lot set within the probe bound, regardless of shared factors',()=>{
+ assert.deepEqual(garbageWishProbeLots(0,0,0,12),[]);
+ assert.deepEqual(garbageWishProbeLots(0,12,0,0),[]);
+ for(const lotCount of [12,16,24,30,225])for(const homeCount of [...Array.from({length:15},(_,i)=>i+2),24,32]){
+  const count=Math.min(GARBAGE_WISH_HOMES,homeCount),quota=Math.floor(GARBAGE_WISH_PROBES/count);
+  const bound=Math.ceil(lotCount/quota),days=Math.ceil(bound*homeCount/count);
+  for(const start of [0,1,7,43]){
+   const plans:number[][][]=Array.from({length:homeCount},()=>[]);
+   for(let day=start;day<start+days;day++){
+    let homes=0,probes=0;
+    for(let home=0;home<homeCount;home++){
+     const lots=garbageWishProbeLots(day,homeCount,home,lotCount);
+     assert.ok(lots.length<=quota);
+     assert.ok(lots.every(i=>i>=0&&i<lotCount));
+     if(lots.length){homes++;probes+=lots.length;plans[home].push(lots);}
+    }
+    assert.ok(homes<=GARBAGE_WISH_HOMES);assert.ok(probes<=GARBAGE_WISH_PROBES);
+   }
+   for(let home=0;home<homeCount;home++)for(let working=0;working<lotCount;working++){
+    const visit=plans[home].findIndex(lots=>lots.some(i=>i===working))+1;
+    assert.ok(visit>0&&visit<=bound,`${homeCount} homes, ${lotCount} lots, home ${home}, only lot ${working} works, start ${start}: visit ${visit}/${bound}`);
+   }
+  }
+ }
 });
