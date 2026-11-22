@@ -7,7 +7,7 @@ import { ageSummary, defaultAgeOf } from './age';
 import { creditLimit, borrowCheck, LOAN_TIERS, type LoanTier } from './loans';
 import { applyEdit } from './edits';
 import { FUNDING_KEYS, noFundingSpend } from './funding';
-import { colorsOf, STOP_KIND, TRACK, TUNNEL, MODES, type ModeKind } from './transit';
+import { colorsOf, STOP_KIND, TRACK, TUNNEL, MODES, transitFares, type ModeKind } from './transit';
 import { ledgerReport } from './ledger';
 import { carCapacity } from './traffic';
 
@@ -17,23 +17,24 @@ export const TRANSIT_SETUPS: TransitSetup[] = ['bus', 'tram', 'metro'];
 export const TRANSIT_SETUP_NAMES: Record<TransitSetup, string> = { bus: '只有公交', tram: '加电车', metro: '加地铁' };
 
 export function transitDistrict(population: number, setup: TransitSetup) {
- if (!Number.isInteger(population) || population < 1 || population > 8000) throw new RangeError('population must be 1..8000');
+ if (!Number.isInteger(population) || population < 1 || population > 8800) throw new RangeError('population must be 1..8800');
  const city = new City(128), sim = newState(31), n = city.size;
  for (let y = 16; y <= 88; y += 8) for (let x = 16; x <= 104; x++) city.roads[y*n+x] = 1;
  for (let x = 16; x <= 104; x += 8) for (let y = 16; y <= 88; y++) city.roads[y*n+x] = 1;
  for (let x = 104; x < n; x++) city.roads[48*n+x] = 1;
  const feeders = [24, 48, 72, 96].map(x => [17, 33, 49, 65, 81].map(y => [x+1, y] as [number, number]));
  const busLots = feeders.flat();
- const floors = Math.ceil(population/1600); let home = 0;
- for (let y = 17; y <= 89; y += 8) for (const x of [18, 21, 26, 29, 34, 37, 42, 45, 50, 53]) {
+ const xs = [18, 21, 26, 29, 34, 37, 42, 45, 50, 53, ...(population > 8000 ? [58] : [])];
+ const homes = xs.length*10, floors = Math.min(5, Math.ceil(population/(homes*16))); let home = 0;
+ for (let y = 17; y <= 89; y += 8) for (const x of xs) {
   const b = city.place('home', x, y, 0, 0, { w: 2, d: 2, floors })!;
-  b.occ = (Math.floor(population/100)+(home++ < population%100 ? 1 : 0))/(16*floors);
+  b.occ = (Math.floor(population/homes)+(home++ < population%homes ? 1 : 0))/(16*floors);
  }
  for (const y of [33, 35, 37, 73, 75, 77]) for (const x of [65, 67, 69, 73, 75, 77, 81, 83, 85, 89, 91, 93, 97, 99, 101]) {
   if (busLots.some(([sx, sy]) => sx >= x && sx < x+2 && sy >= y && sy < y+2)) continue;
   const kind = x%8 === 1 ? 'shop' : 'factory', floors = maxFloors({ kind, w: 2, d: 2 });
   const b = city.place(kind, x, y, 0, 0, { w: 2, d: 2, floors })!;
-  b.occ = population/8000;
+  b.occ = Math.min(1, population/8000);
  }
  for (const y of [19, 43, 83]) for (const x of [18, 42, 66, 90]) {
   city.place('utility', x, y); city.place('school', x+3, y); city.place('clinic', x, y+3); city.place('park', x+3, y+3);
@@ -45,7 +46,7 @@ export function transitDistrict(population: number, setup: TransitSetup) {
    if (!b) throw new Error(`occupied transit stop: ${x},${y}`);
    return b.id;
   });
-  sim.lines.push({ id, name: `${MODES[mode].name} ${id}`, color: colorsOf(mode)[id%6], stops, vehicles: mode === 'metro' ? 2 : vehicles, ...(mode === 'bus' ? {} : { mode }) });
+  sim.lines.push({ id, name: `${MODES[mode].name} ${id}`, color: colorsOf(mode)[id%6], stops, vehicles, ...(mode === 'bus' ? {} : { mode }) });
  };
  for (const stops of feeders) add('bus', stops);
  for (const y of [32, 72]) {
@@ -72,7 +73,7 @@ export function transitBalance(population: number, setup: TransitSetup) {
   pcuTiles += t.flow[i]; const load = t.flow[i]/carCapacity(city.roads[i]);
   peakLoad = Math.max(peakLoad, load); if (load > 1) congested++;
  }
- const fares = t.transit.riders, upkeep = transitUpkeep(c.stops, plan, c.tramStops, c.metroStops);
+ const fares = transitFares(plan, t.transit.riders, t.transit.lines, sim.funding.fare).income, upkeep = transitUpkeep(c.stops, plan, c.tramStops, c.metroStops);
  const capital = c.stops*MODES.bus.stopCost+c.tramStops*MODES.tram.stopCost+c.metroStops*MODES.metro.stopCost+sim.tracks.length*TRACK.cost+sim.tunnels.length*TUNNEL.cost;
  return { population: c.pop, setup, commuters: t.commuters, riders: t.transit.residentRiders, transfers: t.transit.transfers,
   share: t.commuters ? t.transit.residentRiders/t.commuters : 0, commute: t.avgCommute, pcuTiles, peakLoad, congested,

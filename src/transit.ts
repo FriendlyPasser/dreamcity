@@ -22,7 +22,7 @@ export type TransitMode = {
  name: string;                      // 公交
  stopCost: number; stopUpkeep: number; // per stop: build price and monthly upkeep
  vehicleUpkeep: number;             // per vehicle a month at budget 1 (scales with the budget, like the vehicle count)
- fare: number;                      // money per daily rider a month
+ fare: number;                      // monthly surcharge per daily boarding, on top of the journey base
  walkReach: number; walkMinutes: number; // road steps a rider walks to a stop, and minutes per step
  tileMinutes: number; dwell: number; // minutes per tile of the path, and per stop served on the way
  capacity: number; peak: number;    // riders per run; minutes of peak service each way
@@ -32,15 +32,15 @@ export type TransitMode = {
  jam: number;                       // share of a car's slowdown it feels in a jam (#108): 0 never slowed, 1 slowed like a car
 };
 export const MODES: Record<ModeKind, TransitMode> = {
- bus: { name: '公交', stopCost: 300, stopUpkeep: 5, vehicleUpkeep: 40, fare: 1, walkReach: 4, walkMinutes: 1.5, tileMinutes: .4, dwell: .5,
+ bus: { name: '公交', stopCost: 300, stopUpkeep: 5, vehicleUpkeep: 40, fare: 0, walkReach: 4, walkMinutes: 1.5, tileMinutes: .4, dwell: .5,
   capacity: 40, peak: 90, maxShare: .7, scale: 3, vehicles: 2, usesRoad: true, pcu: 2, jam: .5 },
  // Tram (#108 step 2): three buses' worth a run, a little faster, never slowed by cars (it keeps to its rails), but each run
  // still takes PCU of the street it shares. Dearer stops and cars; the track itself costs TRACK.
- tram: { name: '电车', stopCost: 800, stopUpkeep: 10, vehicleUpkeep: 100, fare: 1, walkReach: 4, walkMinutes: 1.5, tileMinutes: .32, dwell: .5,
+ tram: { name: '电车', stopCost: 800, stopUpkeep: 10, vehicleUpkeep: 100, fare: 5, walkReach: 4, walkMinutes: 1.5, tileMinutes: .32, dwell: .5,
   capacity: 120, peak: 90, maxShare: .75, scale: 3, vehicles: 2, usesRoad: true, pcu: 3, jam: 0 },
- metro: { name: '地铁', stopCost: 6000, stopUpkeep: 120, vehicleUpkeep: 250, fare: 1, walkReach: 7, walkMinutes: 1.5, tileMinutes: .2, dwell: .5,
+ metro: { name: '地铁', stopCost: 6000, stopUpkeep: 120, vehicleUpkeep: 250, fare: 33, walkReach: 7, walkMinutes: 1.5, tileMinutes: .2, dwell: .5,
   capacity: 320, peak: 90, maxShare: .8, scale: 3, vehicles: 2, usesRoad: false, pcu: 0, jam: 0 },
- ferry: { name: '渡轮', stopCost: 9000, stopUpkeep: 220, vehicleUpkeep: 120, fare: 1, walkReach: 4, walkMinutes: 1.5, tileMinutes: .6, dwell: 1,
+ ferry: { name: '渡轮', stopCost: 9000, stopUpkeep: 220, vehicleUpkeep: 120, fare: 0, walkReach: 4, walkMinutes: 1.5, tileMinutes: .6, dwell: 1,
   capacity: 80, peak: 90, maxShare: .7, scale: 3, vehicles: 2, usesRoad: false, pcu: 0, jam: 0 },
 };
 // The building each mode's stops are, and a line's mode.
@@ -55,7 +55,7 @@ export const isTrackRoad = (v: number) => v === 1 || v === 3;
 const BUS = MODES.bus;
 // The bus row under the names #57 used (shell, edits, inspect and tests read these).
 export const TRANSIT = {
- stopCost: BUS.stopCost, stopUpkeep: BUS.stopUpkeep, busUpkeep: BUS.vehicleUpkeep, fare: BUS.fare,
+ stopCost: BUS.stopCost, stopUpkeep: BUS.stopUpkeep, busUpkeep: BUS.vehicleUpkeep, fare: 1,
  walkReach: BUS.walkReach, walkMinutes: BUS.walkMinutes, busMinutes: BUS.tileMinutes, dwell: BUS.dwell,
  capacity: BUS.capacity, peak: BUS.peak, maxShare: BUS.maxShare, scale: BUS.scale, pcu: BUS.pcu,
 } as const;
@@ -66,6 +66,28 @@ export const FERRY_COLORS = [0x287ca6, 0x347c91, 0x526db4, 0x288b9e, 0x637dba, 0
 export const METRO_COLORS = [0x7056b8, 0xb14c92, 0x425bb0, 0x9955b3, 0x5651a2, 0xa24f75];
 export const colorsOf = (mode: ModeKind) => mode === 'metro' ? METRO_COLORS : mode === 'ferry' ? FERRY_COLORS : mode === 'tram' ? TRAM_COLORS : LINE_COLORS;
 export const MAX_LINES = 12, MAX_LINE_STOPS = 24, MAX_VEHICLES = 8;
+export const journeyFare = (modes: readonly ModeKind[], policy: Funding['fare'] = 'full') =>
+ modes.length ? TRANSIT.fare*FARE[policy].multiplier+modes.reduce((sum, mode) => sum+MODES[mode].fare, 0) : 0;
+
+export function fareRidership(price: number) {
+ if (!Number.isFinite(price) || price < 0) throw new RangeError('fare must be finite and nonnegative');
+ const anchors = [FARE.free, FARE.half, FARE.full, FARE.raised];
+ for (let i = 0; i < anchors.length; i++) {
+  const a = anchors[i], cost = a.multiplier*TRANSIT.fare;
+  if (price === cost) return a.ridership;
+  if (price < cost && i > 0) {
+   const prev = anchors[i-1], from = prev.multiplier*TRANSIT.fare;
+   return prev.ridership+(a.ridership-prev.ridership)*(price-from)/(cost-from);
+  }
+ }
+ return FARE.raised.ridership/(1+.01*(price-TRANSIT.fare*FARE.raised.multiplier));
+}
+
+export function transitFares(plan: TransitPlan, riders: number, boardings: readonly number[], policy: Funding['fare']) {
+ const base = riders*TRANSIT.fare, multiplier = FARE[policy].multiplier;
+ const surcharge = plan.lines.reduce((sum, l, i) => sum+(l.ok ? (boardings[i] ?? 0)*l.mode.fare : 0), 0);
+ return { income: Math.round(base*multiplier+surcharge), subsidy: Math.round(base*Math.max(0, 1-multiplier)) };
+}
 // A line's vehicle count at budget 1: its own (#108), or the mode's default.
 export const lineVehicles = (l: Pick<BusLine, 'vehicles' | 'mode'>, mode: TransitMode = modeOf(l)) => l.vehicles ?? mode.vehicles;
 // One line, planned on today's map. ok false (with why) when it has fewer than two standing stops or they are not connected.
@@ -283,7 +305,8 @@ export class Seats {
   const byBus = this.plan.lines[trip.line].kind === 'bus' || (trip.next >= 0 && this.plan.lines[trip.next].kind === 'bus');
   const car = BASE_COMMUTE+dist*MINUTES_PER_TILE;
   const share = busShare(trip.minutes, car, this.plan.lines[trip.line].mode, eff.busBiasMin, eff.busMaxShareDelta);
-  const want = Math.floor(t*Math.min(1, share*(byBus ? FARE[this.fare].ridership : 1)));
+  const modes = [this.plan.lines[trip.line].kind]; if (trip.next >= 0) modes.push(this.plan.lines[trip.next].kind);
+  const want = Math.floor(t*Math.min(1, share*fareRidership(journeyFare(modes, this.fare))));
   const n = Math.min(want, this.left[trip.line], trip.next >= 0 ? this.left[trip.next] : Infinity); if (n <= 0) return null;
   this.left[trip.line] -= n; this.riders[trip.line] += n; this.total += n;
   if (byBus) this.busRiders += n;

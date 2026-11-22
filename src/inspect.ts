@@ -164,7 +164,7 @@ export function transitRows(city: City, analysis: Analysis | null, b: Building, 
   const t = analysis.transit, rows: [string, string][] = [], tram = b.kind === 'tramstop', metro = b.kind === 'metrostation';
   if (stopRoad(city, b.id, new Set(t.plan.tracks)) < 0) reasons.push(metro ? '旁边没有道路了：邻居走不到地铁入口' : tram ? '门前的路上没有轨道了：电车停不了这个站' : '旁边没有道路了：公交车停不了这个站');
   t.plan.lines.forEach((l, k) => { if (!l.stops.includes(b.id)) return;
-   rows.push([l.name, l.ok ? `今日 ${t.riders[k] ?? 0} / ${l.capacity} 人 · ${l.buses} 辆车 · 约 ${Math.max(1, Math.round(l.headway))} 分钟一班` : `停运：${l.why}`]); });
+   rows.push([l.name, l.ok ? `今日 ${t.riders[k] ?? 0} / ${l.capacity} 人 · ${l.buses} 辆车 · 约 ${Math.max(1, Math.round(l.headway))} 分钟一班 · 月票附加 ¥${l.mode.fare}/段（基础票只收一次）` : `停运：${l.why}`]); });
   if (!rows.length) reasons.push(metro ? '还没有地铁线路经过这里：用「线路」把两个以上的地铁站连起来' : tram ? '还没有电车线路经过这里：用「公交」工具的「线路」把两个以上的电车站连起来' : '还没有线路经过这里：用「公交」工具的「线路」把两个以上的站连起来');
   return rows;
  }

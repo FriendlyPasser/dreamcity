@@ -20,6 +20,13 @@ function printTransit() {
   const r = transitMonth(population, setup);
   console.log(`| ${r.population} | ${TRANSIT_SETUP_NAMES[setup]} | ${r.endPopulation} | ${f(r.commute, 2)} | ${f(r.riders, 1)} | ${f(r.transfers, 1)} | ${r.upkeep} | ${r.fares} | ${r.monthlyNet} |`);
  }
+ console.log('\n### 公共交通：±10% 人口探针（固定人口预测，非额外通过条件）');
+ console.log('| 人口 | 只有公交 | 加电车 | 加地铁 | 最佳方案 |\n|---|---:|---:|---:|---|');
+ for (const population of [1800, 2200, 4500, 5500, 7200, 8800]) {
+  const rows = TRANSIT_SETUPS.map(setup => transitBalance(population, setup));
+  const winner = rows.reduce((a, b) => a.monthlyNet > b.monthlyNet ? a : b);
+  console.log(`| ${population} | ${rows.map(r => r.monthlyNet).join(' | ')} | ${TRANSIT_SETUP_NAMES[winner.setup]} |`);
+ }
 }
 if (process.argv.includes('--transit-only')) { printTransit(); process.exit(0); }
 function printFunding() {

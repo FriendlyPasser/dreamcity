@@ -36,7 +36,9 @@ test('tram numbers: three buses a run, a little faster, never slowed by cars, de
  assert.equal(MILESTONES[unlockLevel('tram')].name, '街区'); assert.equal(MILESTONES[unlockLevel('tram')].pop, 400);
  assert.deepEqual(STOP_KIND, { bus: 'stop', tram: 'tramstop', ferry: 'pier', metro: 'metrostation' });
 });
-test('acceptance: on the same jammed corridor, a tram instead of the bus carries clearly more and shortens the commute', () => {
+test('acceptance: at equal fares on the same jammed corridor, a tram carries clearly more and shortens the commute', () => {
+ const surcharge = MODES.tram.fare; MODES.tram.fare = MODES.bus.fare;
+ try {
  const { c, a, b, ta, tb, tracks } = corridor();
  const none = commute(c), withBus = commute(c, planTransit(c, [bus([a, b])], 1, [], tracks)), withTram = commute(c, planTransit(c, [tram([ta, tb])], 1, [], tracks));
  let jam = 0; for (const v of none.flow) jam = Math.max(jam, v); assert.ok(jam > 80*1.5, `the street is jammed (${jam})`);
@@ -44,6 +46,7 @@ test('acceptance: on the same jammed corridor, a tram instead of the bus carries
  assert.ok(withTram.transit.riders >= withBus.transit.riders*1.15, `riders: tram ${withTram.transit.riders} vs bus ${withBus.transit.riders}`);
  assert.ok(withTram.avgCommute <= withBus.avgCommute*.9, `commute: tram ${withTram.avgCommute} vs bus ${withBus.avgCommute}`);
  assert.ok(withBus.avgCommute < none.avgCommute);
+ } finally { MODES.tram.fare = surcharge; }
 });
 test('a tram is not slowed by a jam, but each run takes its share of the street, even on a bus lane', () => {
  const { c, ta, tb, tracks } = corridor(), plan = planTransit(c, [tram([ta, tb])], 1, [], tracks), l = plan.lines[0];
@@ -177,6 +180,6 @@ test('fingerprint: a corridor town with one tram line, 60 days', () => {
   for (let d = 0; d < 60; d++) { step(c, s);
    const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
    for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; }
-  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 1137921695, pop: 70, money: 49832, rng: -398659272 });
+  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 3797670344, pop: 70, money: 49938, rng: -398659272 });
  } finally { FESTIVAL.effects = true; }
 });

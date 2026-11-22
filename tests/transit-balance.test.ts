@@ -7,10 +7,10 @@ import { ledgerReport } from '../src/ledger';
 import { loadScenario, measureSim } from '../src/perf';
 
 test('transit districts hold exact populations, deterministic land use and usable networks', () => {
- for (const population of TRANSIT_POPULATIONS) for (const setup of TRANSIT_SETUPS) {
+ for (const population of [...TRANSIT_POPULATIONS, 8800]) for (const setup of TRANSIT_SETUPS) {
   const { city, sim } = transitDistrict(population, setup), other = transitDistrict(population, setup);
   assert.equal(census(city).pop, population);
-  assert.ok([...city.buildings.values()].filter(b => ['home', 'factory', 'shop'].includes(b.kind)).every(b => b.floors <= maxFloors(b)));
+  assert.ok([...city.buildings.values()].filter(b => ['home', 'factory', 'shop'].includes(b.kind)).every(b => b.floors <= maxFloors(b) && (b.occ ?? 0) <= 1));
   assert.deepEqual(city.serialize(), other.city.serialize()); assert.deepEqual(sim, other.sim);
   const plan = planTransit(city, sim.lines, sim.budget, sim.lanes, sim.tracks, sim.tunnels);
   assert.ok(plan.lines.every(l => l.ok), plan.lines.map(l => l.why).join('; '));
@@ -61,6 +61,16 @@ test('natural month reports actual settled surplus and daily-average commutes', 
 });
 
 test('transit district rejects invalid populations and supports a small non-round population', () => {
- for (const population of [0, -1, 8001, NaN, Infinity, 2000.5]) assert.throws(() => transitDistrict(population, 'bus'), RangeError);
+ for (const population of [0, -1, 8801, NaN, Infinity, 2000.5]) assert.throws(() => transitDistrict(population, 'bus'), RangeError);
  assert.equal(census(transitDistrict(101, 'bus').city).pop, 101);
+});
+
+test('cost rotation: bus at 2000, tram at 5000, metro at 8000 win by at least 300 or 5%', () => {
+ for (const [i, population] of TRANSIT_POPULATIONS.entries()) {
+  const nets = TRANSIT_SETUPS.map(setup => transitBalance(population, setup).monthlyNet), winner = nets[i];
+  for (const [k, net] of nets.entries()) if (k !== i) {
+   const required = Math.max(300, .05*Math.max(Math.abs(winner), Math.abs(net)));
+   assert.ok(winner-net >= required, `${population}: ${winner} - ${net} >= ${required}`);
+  }
+ }
 });
