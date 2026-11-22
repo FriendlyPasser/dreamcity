@@ -166,14 +166,15 @@ export function measureSim(name: ScenarioName, warm = 10, samples = 40, useCache
   // inside host.advance, so advance times include what a day costs to send (#59).
   const host = new SimHost((s, transfer) => {
     let analysisBytes = 0;
-    for (const buf of transfer.slice(3)) analysisBytes += buf.byteLength;
+    const numeric = s.buildings.numeric, changedBuildings = s.buildings.set.length+((numeric?.length ?? 0)/8);
+    for (const buf of transfer.slice(3)) if (buf !== numeric?.buffer) analysisBytes += buf.byteLength;
     const roadBytes = s.roads.byteLength, zoneBytes = s.zones.byteLength;
     const m0 = performance.now();
     mirror.apply(s.buildings); mirror.list(s.buildings);
     lastMerge = performance.now() - m0;
     structuredClone(s, { transfer });
     // Keep the numbers of a day snapshot (with its analysis), not of the rename snapshots in between.
-    if (transfer.length > 3 || !snap.transfer) snap = { buildings: s.buildings.set.length, roadBytes, zoneBytes, analysisBytes, transfer: transfer.length };
+    if (transfer.length > 3 || !snap.transfer) snap = { buildings: changedBuildings, roadBytes, zoneBytes, analysisBytes, transfer: transfer.length };
   }, () => performance.now());
   host.handle({ type: 'load', seq: 1, city: city.serialize(), sim: structuredClone(sim) });
   host.tick(0);

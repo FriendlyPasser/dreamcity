@@ -4,7 +4,7 @@ import { City, createDemo, ZONE_OF, housesPeople } from '../src/core';
 import { analyze, newState, openDemo, step } from '../src/sim';
 import { formatBuildingCard, inspectBuilding } from '../src/inspect';
 import { SAVE_VERSION, SaveContentError, decodeSaveFile, encodeSaveFile, migrate, readSave, toStored } from '../src/savefile';
-import { NEED_KINDS, peopleReport, worstNeed } from '../src/people';
+import { NEED_KINDS, computeSatisfaction, peopleReport, worstNeed } from '../src/people';
 import { LINE_COLORS } from '../src/transit';
 import { AGE_RATES, ageOf, ageSummary, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, settleAnnualAge } from '../src/age';
 import { BuildingMirror, SimHost, type Snapshot } from '../src/simhost';
@@ -12,6 +12,22 @@ import { BuildingMirror, SimHost, type Snapshot } from '../src/simhost';
 const stripRoad = (c: City, x0: number, y: number, x1: number) => {
  for (let x = x0; x <= x1; x++) c.roads[y * c.size + x] = 1;
 };
+
+test('default need tiles retain Float32 values, ignore powerless shore/green, and recalculate covered tiles', () => {
+ const c = new City(16), a = analyze(c, newState());
+ const input = { ...a, cheer: new Float32Array(256), taxesR: 9, moodBoost: .1, foodFed: 0, dailyFed: 0, applFed: 0 };
+ const base = computeSatisfaction(c, input), ones = new Float32Array(256).fill(1);
+ assert.deepEqual(computeSatisfaction(c, { ...input, shore: ones, green: ones }), base);
+ assert.ok(base.needs.living.every(v => v === 0));
+ assert.ok(base.needs.safety.every(v => v === Math.fround(.15)));
+ assert.ok(base.needs.joy.every(v => v === Math.fround(.20+.1)));
+ input.coverage.park[3] = 1;
+ input.coverage.utility[7] = 1; input.landValue[7] = .5;
+ const changed = computeSatisfaction(c, input);
+ assert.ok(changed.needs.joy[3] > base.needs.joy[3]);
+ assert.ok(changed.needs.living[7] > 0);
+ assert.equal(changed.happiness[2], base.happiness[2]);
+});
 
 test('needs breakdown: identifies living when unpowered and goods when cut off from supply', () => {
  // Unpowered home -> living is 0 and worstNeed is 'living'.

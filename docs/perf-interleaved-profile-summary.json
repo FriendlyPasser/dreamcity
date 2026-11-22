@@ -1,0 +1,116 @@
+[
+  {
+    "scenario": "demo",
+    "side": "old",
+    "sha256": "7466f0876b25269a6aea4e8c7b7f70dbcfb9b978107831011f757033583e830c",
+    "sampledMs": 3843.4369999999976,
+    "towardJobsSelfMs": {
+      "residentAllocation": 944.2369999999996,
+      "touristDestinations": 0,
+      "visitorFlow": 0,
+      "other": 0
+    },
+    "inclusiveMs": {
+      "computeSatisfaction": 0,
+      "touristTrips": 0,
+      "allocate": 1068.2449999999983
+    },
+    "transitModuleSelfMs": 33.32,
+    "gcSelfMs": 554.3549999999998
+  },
+  {
+    "scenario": "demo",
+    "side": "main",
+    "sha256": "04eb3f4f8b9e912233f7feed3739db1a51fe09158a4df3325803e2fec93d5096",
+    "sampledMs": 5283.796000000013,
+    "towardJobsSelfMs": {
+      "residentAllocation": 1054.5089999999982,
+      "touristDestinations": 0,
+      "visitorFlow": 0,
+      "other": 0
+    },
+    "inclusiveMs": {
+      "computeSatisfaction": 1270.9939999999972,
+      "touristTrips": 225.00400000000022,
+      "allocate": 1187.9709999999982
+    },
+    "transitModuleSelfMs": 3.9190000000000005,
+    "gcSelfMs": 569.952
+  },
+  {
+    "scenario": "mixed",
+    "side": "old",
+    "sha256": "9b8f376d255e8175e182e9839477750555b1f331d223b954b444fa8bf8018711",
+    "sampledMs": 3173.2999999999997,
+    "towardJobsSelfMs": {
+      "residentAllocation": 792.8709999999998,
+      "touristDestinations": 0,
+      "visitorFlow": 0,
+      "other": 0
+    },
+    "inclusiveMs": {
+      "computeSatisfaction": 0,
+      "touristTrips": 0,
+      "allocate": 871.1660000000005
+    },
+    "transitModuleSelfMs": 26.353000000000005,
+    "gcSelfMs": 457.717
+  },
+  {
+    "scenario": "mixed",
+    "side": "main",
+    "sha256": "e9f29ca4ec36ffe05c2b08b6956a0c941d7a2503a7edb7d96b4ac821a9f75700",
+    "sampledMs": 4515.6169999999975,
+    "towardJobsSelfMs": {
+      "residentAllocation": 906.2100000000004,
+      "touristDestinations": 0,
+      "visitorFlow": 0,
+      "other": 0
+    },
+    "inclusiveMs": {
+      "computeSatisfaction": 1174.786000000001,
+      "touristTrips": 200.629,
+      "allocate": 1045.6580000000001
+    },
+    "transitModuleSelfMs": 1.045,
+    "gcSelfMs": 411.9820000000003
+  },
+  {
+    "scenario": "stress",
+    "side": "old",
+    "sha256": "78ac2d8d2c4915a2c0938dd9b241743bc8e97921129be445fe0518e6ece93a26",
+    "sampledMs": 24945.451000000932,
+    "towardJobsSelfMs": {
+      "residentAllocation": 7893.477000000006,
+      "touristDestinations": 0,
+      "visitorFlow": 0,
+      "other": 0
+    },
+    "inclusiveMs": {
+      "computeSatisfaction": 0,
+      "touristTrips": 0,
+      "allocate": 9732.847999999976
+    },
+    "transitModuleSelfMs": 309.518,
+    "gcSelfMs": 2249.3079999999986
+  },
+  {
+    "scenario": "stress",
+    "side": "main",
+    "sha256": "ea1bf7a0e9aed80150075d17376dbee3f83aac412f2b9d89a341470ad7e3815c",
+    "sampledMs": 53639.57500000084,
+    "towardJobsSelfMs": {
+      "residentAllocation": 7862.200999999988,
+      "touristDestinations": 19223.832000000464,
+      "visitorFlow": 2430.513999999999,
+      "other": 1.066
+    },
+    "inclusiveMs": {
+      "computeSatisfaction": 2489.451999999987,
+      "touristTrips": 21851.844000000754,
+      "allocate": 11528.9119999999
+    },
+    "transitModuleSelfMs": 12.902,
+    "gcSelfMs": 3121.0079999999953
+  }
+]
