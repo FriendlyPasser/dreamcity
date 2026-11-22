@@ -16,6 +16,39 @@ function host() {
 }
 const cloneAll = (posted: FromHost[]) => { for (const m of posted) assert.doesNotThrow(() => structuredClone(m), `${m.type} must be clonable`); };
 
+test('university kind and 4×4 footprint survive full and incremental worker snapshots and dump', () => {
+ const { h, posted } = host(), c = createEmpty(32), s = newState(); s.free = 1;
+ for (let x = 0; x < 32; x++) c.roads[10*32+x] = 1;
+ h.handle({ type: 'speed', speed: 0 });
+ h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s }); h.tick(0);
+ const mirror = new BuildingMirror(), snaps = () => posted.filter((m): m is Snapshot => m.type === 'state');
+ mirror.apply(structuredClone(snaps().at(-1)!.buildings));
+ h.handle({ type: 'edit', seq: 2, edit: { t: 'service', kind: 'university', p: { x: 4, y: 11 } } }); h.tick(1000);
+ const delta = snaps().at(-1)!; assert.equal(delta.buildings.full, false); mirror.apply(structuredClone(delta.buildings));
+ const b = mirror.list(delta.buildings).find(b => b.kind === 'university')!;
+ assert.ok(b); assert.deepEqual([b.w, b.d], [4, 4]);
+ h.handle({ type: 'dump', id: 3 });
+ const dump = posted.find((m): m is Extract<FromHost, { type: 'dump' }> => m.type === 'dump')!;
+ assert.equal(dump.city.buildings.find(b => b.kind === 'university')!.w, 4);
+ const fresh = host(); fresh.h.handle({ type: 'speed', speed: 0 }); fresh.h.handle({ type: 'load', seq: 1, city: dump.city, sim: dump.sim }); fresh.h.tick(0);
+ const full = fresh.posted.find((m): m is Snapshot => m.type === 'state')!;
+ assert.equal(full.buildings.full, true); assert.ok(full.buildings.set.some(b => b.kind === 'university'));
+ cloneAll(posted); cloneAll(fresh.posted);
+});
+
+test('airport survives worker full and incremental snapshots, structured clone and dump', () => {
+ const {h,posted}=host(),c=createEmpty(32),s=newState();c.roads.fill(1,10*32,11*32);s.free=1;
+ const b=c.place('airport',4,4)!;h.handle({type:'speed',speed:0});h.handle({type:'load',seq:1,city:c.serialize(),sim:s});h.tick(0);
+ const states=()=>posted.filter((m):m is Snapshot=>m.type==='state'),mirror=new BuildingMirror();
+ mirror.apply(structuredClone(states().at(-1)!.buildings));assert.equal(mirror.list(states().at(-1)!.buildings).find(x=>x.id===b.id)!.w,6);
+ h.handle({type:'edit',seq:2,edit:{t:'day',day:1}});h.tick(1000);mirror.apply(structuredClone(states().at(-1)!.buildings));
+ assert.equal(mirror.list(states().at(-1)!.buildings).find(x=>x.id===b.id)!.kind,'airport');
+ h.handle({type:'dump',id:3});cloneAll(posted);
+ const dump=posted.find((m):m is Extract<FromHost,{type:'dump'}>=>m.type==='dump');assert.ok(dump);
+ const fresh=host();fresh.h.handle({type:'load',seq:3,city:structuredClone(dump.city),sim:structuredClone(dump.sim)});fresh.h.tick(0);
+ const loaded=fresh.posted.find((m):m is Snapshot=>m.type==='state')!;
+ assert.equal(loaded.buildings.set.find(x=>x.id===b.id)!.w,6);assert.equal(loaded.buildings.set.find(x=>x.id===b.id)!.kind,'airport');cloneAll(fresh.posted);
+});
 test('education and health survive full and incremental worker snapshots, dump, demolition and undo', () => {
  const { h, posted } = host(), c = createEmpty(32), s = newState();
  h.handle({ type: 'speed', speed: 0 });

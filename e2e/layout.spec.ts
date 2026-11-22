@@ -169,7 +169,7 @@ test('设施选项：长引导与大型客货运设施不重叠，滚动可达�
   await game.boot({ welcome: true });
   await page.click('#start-guided');
   await pause(game);
-  await game.dc(d => d.setMilestone(6));
+  await game.dc(d => d.setMilestone(8));
   await page.click('[data-size="large"]');
   await page.locator('#guide-body').evaluate(e => { e.textContent = '先沿着大道规划城市，让居民能走到公共设施。'.repeat(5); });
   const context = page.locator('.tool-context');
@@ -185,6 +185,10 @@ test('设施选项：长引导与大型客货运设施不重叠，滚动可达�
   const tiles = page.locator('#services [data-service]:not([hidden])');
   await expect(page.locator('[data-service="station"]')).not.toHaveAttribute('hidden');
   await expect(page.locator('[data-service="depot"]')).not.toHaveAttribute('hidden');
+  for (const kind of ['university', 'airport']) {
+    await expect(page.locator(`[data-service="${kind}"]`)).not.toHaveAttribute('hidden');
+    await expect(page.locator(`[data-service="${kind}"]`)).toBeEnabled();
+  }
   await tiles.last().scrollIntoViewIfNeeded();
   await expectClickable(page, [`[data-service="${await tiles.last().getAttribute('data-service')}"]`, '[data-tool]', '#guide-skip']);
   await expect(context).toBeInViewport();

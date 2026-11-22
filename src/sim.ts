@@ -2,6 +2,8 @@
 import { arrivalSites, touristTrips, touristSpending, isPassenger, PASSENGER_SITES, TOURIST } from './tourism';
 import { decorOf } from './decor';
 import { isLandmark, LANDMARKS } from './landmarks';
+import { UNIVERSITY } from './university';
+import { AIRPORT } from './airport';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
 import { nearWater } from './terrain';
 import { computeTraffic, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type HomeJobs, type Trip } from './traffic';
@@ -22,7 +24,7 @@ import { planTransit, transitCover, TRANSIT, MODES, TRACK, type BusLine, type Tr
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, occOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { stepWishes, type Wish, type FulfilledWish, type WishDecline, type WishKind } from './wishes';
-import { applyIndustryGrants, homeBudgets, economyBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
+import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
 import { computeSatisfaction, noPopFlow, worstNeed, type NeedScores, type PopFlow } from './people';
 import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, readAge, serviceDemandOf, settleAnnualAge, workersOf, type AnnualPopStats } from './age';
 import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity, type ActiveLoan, type AusterityState } from './loans';
@@ -201,6 +203,7 @@ export function census(city: City) {
  for (const b of city.buildings.values()) {
   const z = ZONE_OF[b.kind];
   if (z) { const u = uses(b), o = occOf(b); pop += Math.round(u.r*o); if (housesPeople(z)) workers += workersOf(b, nursery.get(b.y*city.size+b.x)); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o); }
+  else if (b.kind === 'university') { services.school++; upkeepByService.school += UNIVERSITY.upkeep; serviceUpkeep += UNIVERSITY.upkeep; }
   else if (b.kind === 'library') { services.school++; upkeepByService.school += LIBRARY.upkeep; serviceUpkeep += LIBRARY.upkeep; }
   else if (b.kind === 'nursery') { services.school++; upkeepByService.school += NURSERY.upkeep; serviceUpkeep += NURSERY.upkeep; }
   else if (isService(b.kind)) { services[b.kind]++; const u = SERVICES[b.kind].upkeep; upkeepByService[b.kind] += u; serviceUpkeep += u; }
@@ -426,7 +429,7 @@ function sameNums(a: readonly number[], b: readonly number[]): boolean {
 }
 function isStampBuilding(b: Building): boolean {
  const z = ZONE_OF[b.kind];
- return b.kind==='station' || z===3||z===7||z===8||z===9||z===2||z===6||z===4 || b.kind==='tree' || isLandmark(b.kind) || b.kind==='decor' || b.kind==='utility' || b.kind==='powerplant' || b.kind==='citypark' || isCulture(b.kind);
+ return b.kind==='airport' || b.kind==='station' || z===3||z===7||z===8||z===9||z===2||z===6||z===4 || b.kind==='tree' || isLandmark(b.kind) || b.kind==='decor' || b.kind==='utility' || b.kind==='powerplant' || b.kind==='citypark' || isCulture(b.kind);
 }
 function transitSignature(city: City, s: Pick<SimState,'budget'> & Partial<Pick<SimState,'lines'|'lanes'|'tracks'>>): string {
  const lines = (s.lines ?? []).map(l => `${l.id}:${l.mode ?? ''}:${l.name}:${l.color}:${l.vehicles ?? ''}:${l.stops.map(id => { const b = city.buildings.get(id); return b ? `${id}@${b.kind},${b.x},${b.y}` : `${id}@`; }).join(',')}`).join(';');
@@ -595,6 +598,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
    else if (isLandmark(b.kind)) { const l = LANDMARKS[b.kind]; stamp(lv, n, b, l.reach, l.value); stamp(cheer, n, b, l.reach, l.cheer); }
    else if (b.kind==='decor') { const d = decorOf(b); if (d) { stamp(lv, n, b, d.reach, d.value); if (d.id === 'bed') stamp(green, n, b, d.reach, 0.18); } } // #78: no air cleaning
    else if (b.kind==='station') stamp(lv, n, b, 6, .08);
+   else if (b.kind==='airport') stamp(noise, n, b, AIRPORT.noiseReach, AIRPORT.noise);
    else if (b.kind==='utility') stamp(noise, n, b, 3, .2);
    else if (b.kind==='powerplant') stamp(noise, n, b, 4, .25);
    else if (isCulture(b.kind) && cultureOpen(city, b)) {
@@ -689,6 +693,10 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
  const final = CHAINS.map(k => bal[k.id]), freight: FreightInfo = { ...trucks, stats: { ...freightFlowStats(final, nets), trucks: trucks.stats.trucks }, cargo: netCargo(final) }, trade = tradeNets(bal);
  const econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend);
+ if (city.buildings.size) {
+  const air = airExportBooks(city, bal.appl, econ, taxes.i, comp);
+  trade.exports += air.premium;
+ }
  const touristTax = touristSpending(city, econ, visitors.tourists, taxes.c, access, comp);
  applyIndustryGrants(city, econ, taxes, funding);
  const supply = new Float32Array(N).fill(-1), supplyDaily = new Float32Array(N).fill(-1), supplyAppl = new Float32Array(N).fill(-1);

@@ -8,7 +8,7 @@ export type ServiceKind = 'utility' | 'police' | 'fire' | 'school' | 'clinic' | 
 export type CultureKind = 'shrine' | 'bathhouse' | 'community';
 export type CleanKind = 'solar' | 'windmill';
 export type Kind = 'home' | 'shop' | 'tower' | 'tree' | 'decor' | 'factory' | 'cottage' | 'highrise' | 'mixed' | 'lab' | 'farm' | 'forest' | 'stop' | 'tramstop' | ServiceKind | 'lighthouse' | 'gallery' | 'tvtower'
- | 'library' | 'nursery' | 'highschool' | 'hospital' | 'policehq' | 'firehq' | 'citypark' | 'powerplant' | 'depot' | 'dock' | 'station' | 'pier' | CultureKind | CleanKind;
+ | 'airport' | 'university' | 'library' | 'nursery' | 'highschool' | 'hospital' | 'policehq' | 'firehq' | 'citypark' | 'powerplant' | 'depot' | 'dock' | 'station' | 'pier' | CultureKind | CleanKind;
 export const SERVICE_KINDS: ServiceKind[] = ['utility','police','fire','school','clinic','park'];
 export const isService = (k: Kind): k is ServiceKind => (SERVICE_KINDS as string[]).includes(k);
 // occ: share of capacity in use (residents or workers), 0..1; missing means full.
@@ -23,6 +23,8 @@ export const SAVINGS_RAW_MAX = SAVINGS_CAP * SAVINGS_SCALE;
 export type Building = { id: number; x: number; y: number; w: number; d: number; floors: number; color: number; kind: Kind; variant: number; occ?: number; age?: AgeShare; wealth?: WealthTier; edu?: number; health?: number };
 export const cloneBuilding = (b: Building): Building => b.age ? { ...b, age: [...b.age] as AgeShare } : { ...b };
 export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}> = {
+ university:{w:4,d:4,floors:4,label:'大学'},
+ airport:{w:6,d:6,floors:2,label:'地方小机场'},
  home:{w:2,d:2,floors:2,label:'花园住宅'}, shop:{w:2,d:1,floors:1,label:'街角小店'},
  tower:{w:2,d:2,floors:4,label:'城市公寓'}, tree:{w:1,d:1,floors:0,label:'银杏树'}, decor:{w:1,d:1,floors:0,label:'街景装饰'},
  factory:{w:2,d:2,floors:1,label:'小工坊'}, lab:{w:2,d:2,floors:1,label:'科技厂房'}, farm:{w:2,d:2,floors:1,label:'农场'}, forest:{w:2,d:2,floors:1,label:'林场'}, stop:{w:1,d:1,floors:0,label:'公交站'}, tramstop:{w:1,d:1,floors:0,label:'电车站'},
@@ -46,7 +48,7 @@ export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}>
 // jobs and grow on industrial demand.
 export type Zone = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 export const ZONE_NAME = ['', '中密度住宅区', '商业区', '工业区', '低密度住宅区', '高密度住宅区', '商住一体区', '科技园区', '农业区', '林业区'] as const;
-export const ZONE_OF: Record<Kind, Zone> = { home:1, tower:1, shop:2, factory:3, cottage:4, highrise:5, mixed:6, lab:7, farm:8, forest:9, tree:0, decor:0, stop:0, tramstop:0, utility:0, police:0, fire:0, school:0, nursery:0, library:0, clinic:0, park:0, lighthouse:0, gallery:0, tvtower:0, highschool:0, hospital:0, policehq:0, firehq:0, citypark:0, powerplant:0, depot:0, dock:0, station:0, pier:0, shrine:0, bathhouse:0, community:0, solar:0, windmill:0 };
+export const ZONE_OF: Record<Kind, Zone> = { home:1, tower:1, shop:2, factory:3, cottage:4, highrise:5, mixed:6, lab:7, farm:8, forest:9, tree:0, decor:0, stop:0, tramstop:0, utility:0, police:0, fire:0, school:0, nursery:0, library:0, airport:0, university:0, clinic:0, park:0, lighthouse:0, gallery:0, tvtower:0, highschool:0, hospital:0, policehq:0, firehq:0, citypark:0, powerplant:0, depot:0, dock:0, station:0, pier:0, shrine:0, bathhouse:0, community:0, solar:0, windmill:0 };
 // Zones whose buildings house residents, and zones whose buildings offer jobs (mixed-use does both).
 export const housesPeople = (z: Zone) => z===1 || z===4 || z===5 || z===6;
 export const isIndustry = (z: Zone) => z===3 || z===7 || z===8 || z===9;
@@ -167,8 +169,8 @@ export class City {
 }
 // Back-to-front draw order of buildings (#78 part one). Sort by footprint centre; ties (same-shape lots offset diagonally) go by
 // the axis the lot is long on. tests/occlusion.test.ts checks it against the footprint rule (a box is behind another when it
-// lies wholly on the lower side of one axis and not wholly on the higher side of the other) for every pair of 1×1, 2×1, 1×2,
-// 2×2, 3×3 and 4×4 footprints that overlap on screen. Mixed non-square sizes beyond these (e.g. 3×2) are not covered.
+// lies wholly on the lower side of one axis and not wholly on the higher side of the other) for every pair of
+// squares through 8×8 and existing 2×1 / 1×2 footprints that overlap on screen. Other rectangles (e.g. 3×2, 4×3) are unsupported.
 type Box = Pick<Building,'x'|'y'|'w'|'d'>;
 export const depthKey = (b: Box) => 2*(b.x+b.y)+b.w+b.d;
 export const drawOrder = (a: Box, b: Box) => depthKey(a)-depthKey(b) || (a.x*a.d+a.y*a.w)-(b.x*b.d+b.y*b.w);

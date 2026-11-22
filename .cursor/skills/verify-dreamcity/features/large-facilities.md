@@ -4,6 +4,8 @@ From 城区 on, the **公共** tool has a 标准 / 大型 switch above the facil
 
 ## Sub-features
 
+- [地方小机场](airport.md)：都会 8000 人解锁，6×6 正方形，公共 → 大型 · 客运，每城一座。
+
 - `facility-switch` presses `[data-size="large"]`: `[data-service="highschool|hospital|policehq|firehq|citypark|powerplant"]` show and the small six hide (`hidden`); `[data-service="depot"]` 货运站 and `[data-service="dock"]` 码头 also show under 大型 only (see [industry](./industry.md)). `[data-size="small"]` swaps back. With a service selected, the switch selects the same service's other size; picking a freight tile forces 大型.
 - `facility-locked` shows `.svc-size` hidden before 城区; after it, a still-locked large button is disabled with `居民 2000 解锁` (etc.).
 - `facility-place` with 中学 selected: `#tool-hint` reads `… · 3×3 · 覆盖沿道路 26 格 · 容量 2400 人 · ¥6,500 · 月维护 ¥260`; hovering a lot shows the 3×3 outline and `#cost-tag` `中学 · ¥6,500 · 月 ¥260`, plus the coverage preview of the 小学 layer; click builds it: money drops by 6,500, `#toast` `中学建好了。…月维护 ¥260。`
@@ -11,6 +13,7 @@ From 城区 on, the **公共** tool has a 标准 / 大型 switch above the facil
 - `facility-card` with the browse tool on any of its tiles: `中学 大型公共设施 · 3×3`, its line, `覆盖 沿道路 26 格`, `本座容量 2400 人`, `片区服务 / 容量 N / M 人`, 地价. A small facility's card now reads `公共设施` with the same rows (小学: 800 人). A plant shows 供给 and 全城用量 / 供给.
 - `facility-tip` on a home inside an overloaded 小学 / 诊所 / 派出所 / 消防站 catchment: the reason ends `再建一座小学，或换成一座中学` once the large kind is unlocked.
 - `facility-look` draws each by day, night (windows) and in winter (snow on the park and the cooling tower).
+- `university` adds the one-per-city 4×4 campus under 大型 at 新城; see [university](./university.md).
 
 ## How to get to it (user POV)
 

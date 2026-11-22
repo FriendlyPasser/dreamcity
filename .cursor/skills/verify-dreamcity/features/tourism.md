@@ -1,5 +1,7 @@
 # Tourism and ferries
 
+都会 8000 人还可建 [地方小机场](airport.md)，游客运力 1500 人/天，高于火车站的 600；每城一座，另有噪音与精选电器空运。
+
 公共 → 大型 · 客运 builds an edge-side 火车站 (城区 / 1000 residents) or a waterside 客运码头 (河港 / 3000), both roadside; free build unlocks both without charging. Tourists visit landmarks and shops, contribute commercial tax, and appear beside the population rail. 公交 → 渡轮线路 joins passenger piers over connected water, including commuting between banks with no road bridge.
 
 ## Sub-features
