@@ -75,6 +75,7 @@
 // 41  Metro (#108 step 3): sim.tunnels, metrostation buildings and mode 'metro' lines.
 // 42  Finer taxes (#112 step 3): optional sim.taxes.ind (工坊/科技园/农田/林场) and sim.taxes.res (拮据/小康/宽裕); absent = follows the master.
 // 43  Project installments and reserve interest (#112 step 5): old cities have no payment plans.
+// 44  Garbage (#109 step 4): zero trash, sorting off, independent garbage budget and historical expense.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { isTaxes } from './taxes';

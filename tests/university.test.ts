@@ -62,7 +62,7 @@ test('university absent: original demo daily golden fingerprint remains unchange
    const value = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
    for (const ch of value) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
   }
-  assert.deepEqual({ hash, pop: s.pop, money: s.money, rng: s.rng }, { hash: 3459594271, pop: 831, money: 30426, rng: -1683171937 });
+  assert.deepEqual({ hash, pop: s.pop, money: s.money, rng: s.rng }, { hash: 4144314231, pop: 831, money: 30433, rng: -1683171937 });
  } finally { FESTIVAL.effects = true; }
 });
 test('university: local shop custom falls linearly, outside ten tiles and disconnected campus unchanged', () => {

@@ -269,7 +269,7 @@ test('wishes never touch the sim rng: with effects off the old golden fingerprin
   // Re-pinned for #103 step 3 (wages): was { h: 3163113752, pop: 827, money: 31653 }, the same as roads.test.ts.
   // Re-pinned for #103 step 4 (trucks): was { h: 1056618398, pop: 839, money: 31539 }.
   // Re-pinned for #111 step 3 (age-differentiated service loads, workforce, commodity demand, and 5-need happiness weights): was { h: 2766355291, pop: 839, money: 31537 }.
-  assert.deepEqual({ h: f.h, pop: f.pop, money: f.money, rng: f.rng }, { h: 3459594271, pop: 831, money: 30426, rng: -1683171937 });
+  assert.deepEqual({ h: f.h, pop: f.pop, money: f.money, rng: f.rng }, { h: 4144314231, pop: 831, money: 30433, rng: -1683171937 });
  } finally { WISH.effects = true; FESTIVAL.effects = true; }
 });
 
@@ -304,7 +304,7 @@ test('with effects on, the only difference is the reward: identical until the bu
  // Re-pinned for #103 step 3 (wages): was { h: 901259475, pop: 831, money: 31676 }.
  // Re-pinned for #103 step 4 (trucks on the roads): was { h: 2917688851, pop: 839, money: 31558 }.
  // Re-pinned for #111 step 3 (age-differentiated service loads, workforce, commodity demand, and 5-need happiness weights): was { h: 1544448550, pop: 832, money: 31554 }.
- assert.deepEqual({ h: on.f.h, pop: on.f.pop, money: on.f.money, rng: on.f.rng }, { h: 3583815727, pop: 825, money: 30442, rng: -1683171937 });
+ assert.deepEqual({ h: on.f.h, pop: on.f.pop, money: on.f.money, rng: on.f.rng }, { h: 3967628579, pop: 825, money: 30451, rng: -1683171937 });
 });
 
 test('deterministic: the same save replays to the same wishes in the same order', () => {

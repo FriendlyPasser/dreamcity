@@ -38,7 +38,7 @@ test('road levels: cities of plain 街道 simulate day by day exactly as before 
  // the high-density street was { h: 897131367, pop: 456, money: 30177, rng: -1042736382 }.
  FESTIVAL.effects = false;
  try {
-  assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 3459594271, pop: 831, money: 30426, rng: -1683171937 });
+  assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 4144314231, pop: 831, money: 30433, rng: -1683171937 });
   const d = densityScenario('high', { twoSided: true, seed: 7 });
   assert.deepEqual(fingerprint(d.city, d.sim, 90), { h: 3752986188, pop: 418, money: 28891, rng: 1013998535 });
  } finally { FESTIVAL.effects = true; }

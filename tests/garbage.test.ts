@@ -168,15 +168,27 @@ test('facility placement enforces unlock/frontage, freebuild bypasses price; sor
  sim.free = 1; sim.milestone = 0; sim.money = 0; assert.ok(applyEdit(city, sim, { t: 'service', kind: 'incinerator', p: { x: 4, y: 21 } }).ok);
 });
 
-test('v41 migration fills garbage defaults and historical budgets; v42 validates state and steps after roundtrip', () => {
+test('v41–43 migration fills garbage defaults and historical budgets; v44 validates state and steps after roundtrip', () => {
  const { city, sim, home, station, landfill } = waste(); home.trash = 12; station.store = 30; landfill.fill = 55; sim.sorting = true;
  sim.day = 29; step(city, sim);
  const game = () => ({ city: city.serialize(), sim, savedAt: 1 });
- assert.equal(SAVE_VERSION, 42); const back = decodeSaveFile(encodeSaveFile(game())); assert.deepEqual(back.city, game().city); assert.equal(back.sim.sorting, true);
+ assert.equal(SAVE_VERSION, 44); const back = decodeSaveFile(encodeSaveFile(game())); assert.deepEqual(back.city, game().city); assert.equal(back.sim.sorting, true);
  const old = structuredClone(toStored(game())); old.version = 41; delete (old.sim as Partial<typeof sim>).sorting; delete (old.sim.budgets as Partial<typeof sim.budgets>).garbage;
  for (const b of old.city.buildings) { delete b.trash; delete b.store; delete b.fill; }
  for (const p of old.sim.history) if (p.detail) delete (p.detail.svc as Partial<typeof p.detail.svc>).garbage;
+ for (const version of [41,42,43]) {
+  const migrated=readSave({...structuredClone(old),version});
+  assert.equal(toStored(migrated).version,44);assert.equal(migrated.sim.sorting,false);assert.equal(migrated.sim.budgets.garbage,1);
+  assert.deepEqual(migrated.sim.installments,[]);assert.equal(migrated.sim.nextInstallmentId,1);
+  assert.equal(migrated.sim.history[0].detail!.svc.garbage,0);
+  assert.doesNotThrow(()=>step(City.from(migrated.city),migrated.sim));
+ }
  const loaded = readSave(old); assert.equal(loaded.sim.sorting, false); assert.equal(loaded.sim.budgets.garbage, 1); assert.equal(loaded.city.buildings.find(b => b.id === home.id)!.trash, 0);
+ const current=structuredClone(old);current.version=43;
+ current.sim.taxes.ind={works:3,tech:4,farm:5,forest:6};current.sim.taxes.res={poor:4,mid:5,rich:6};
+ current.sim.installments=[{id:1,label:'城市公园',total:2808,remaining:2574,monthsLeft:11}];current.sim.nextInstallmentId=2;
+ const upgraded=readSave(current);
+ assert.deepEqual(upgraded.sim.taxes,current.sim.taxes);assert.deepEqual(upgraded.sim.installments,current.sim.installments);assert.equal(upgraded.sim.nextInstallmentId,2);
  assert.ok(loaded.sim.history.length > 0); assert.equal(loaded.sim.history[0].detail!.svc.garbage, 0);
  assert.doesNotThrow(() => step(City.from(loaded.city), loaded.sim));
  for (const [id, field, bad] of [[home.id, 'trash', -1], [home.id, 'trash', Infinity], [home.id, 'store', 1], [station.id, 'store', 601], [landfill.id, 'fill', GARBAGE.landfillCap+1]] as const) {
