@@ -1,5 +1,6 @@
 // The 公交 tool's pure helpers (#57): the line being drawn, the line list, and per-tile route colours for the layer. No DOM.
-import type { City } from './core';
+import { iso, type City } from './core';
+import { MODES, transitModeCover, type ModeKind } from './transit';
 import { planLine, lineVehicles, modeOf, LANE_COST, TRACK, colorsOf, trackRefusal, type LanePlan, type TrackPlan, MAX_LINE_STOPS, MAX_VEHICLES, type BusLine, type LinePlan, type TransitPlan } from './transit';
 // tramstop / track (#108 step 2): the tram's stops and track; 'line' draws a line of either mode.
 export type TransitMode = 'stop' | 'line' | 'lane' | 'tramstop' | 'track' | 'ferry' | 'metrostation' | 'tunnel';
@@ -43,6 +44,34 @@ export function routeColors(plan: TransitPlan, N: number) {
  const c = new Int32Array(N).fill(-1);
  for (const tram of [true, false]) for (const l of plan.lines) if (l.ok && (l.kind === 'tram') === tram) for (const i of l.path) if (c[i] < 0) c[i] = l.color;
  return c;
+}
+export const TRANSIT_INK: Record<ModeKind, number> = { bus: 0xb77b30, tram: 0x278e7c, metro: 0x8c60c0, ferry: 0x347fb6 };
+export const FLOW_TOP = 200;
+export const flowWidth = (riders: number) => 2+6*Math.min(1, Math.max(0, riders)/FLOW_TOP);
+export function transitLegendHtml() {
+ return `<div class="transit-keys">${(Object.keys(TRANSIT_INK) as ModeKind[]).map(k => `<span><em style="background:${hex(TRANSIT_INK[k])}"></em>${MODES[k].name} · ${MODES[k].walkReach} 格</span>`).join('')}</div><div class="transit-scale">线宽 · 人次/日${[0, 100, FLOW_TOP].map(n => `<span><em style="height:${flowWidth(n)}px"></em>${n}${n === FLOW_TOP ? '+' : ''}</span>`).join('')}</div><small>淡色：步行覆盖 · 圆点：站点 · 客流双向合计</small>`;
+}
+type LayerEdge = { x0: number; y0: number; x1: number; y1: number; color: number; width: number };
+export function transitLayerData(city: City, plan: TransitPlan, loads: readonly Uint32Array[], reach: number) {
+ const covers = transitModeCover(city, plan, reach), edges = new Map<number, LayerEdge[]>(), stops = new Map<number, { color: number; offset: number }[]>();
+ const colors = new Int32Array(city.size*city.size).fill(-1), strength = new Float32Array(colors.length);
+ // Equal-strength overlaps favour metro, then tram, ferry and bus; every mode remains visible on routes and stops.
+ for (const kind of ['metro', 'tram', 'ferry', 'bus'] as const) {
+  const cover = covers[kind]; if (!cover) continue;
+  for (let i = 0; i < cover.length; i++) if (cover[i] > strength[i]) { strength[i] = cover[i]; colors[i] = TRANSIT_INK[kind]; }
+ }
+ plan.lines.forEach((l, k) => {
+  if (!l.ok) return;
+  const color = TRANSIT_INK[l.kind], offset = (k%3-1)*3;
+  for (const i of l.stopRoad) { const a = stops.get(i) ?? []; a.push({ color, offset }); stops.set(i, a); }
+  for (let p = 0; p+1 < l.path.length; p++) {
+   const i = l.path[p], j = l.path[p+1], a = iso(i%city.size+.5, Math.floor(i/city.size)+.5), b = iso(j%city.size+.5, Math.floor(j/city.size)+.5);
+   const len = Math.hypot(b.x-a.x, b.y-a.y); if (!len) continue;
+   const dx = -(b.y-a.y)/len*offset, dy = (b.x-a.x)/len*offset, rows = edges.get(i) ?? [];
+   rows.push({ x0: a.x+dx, y0: a.y+dy, x1: b.x+dx, y1: b.y+dy, color, width: flowWidth(loads[k]?.[p] ?? 0) }); edges.set(i, rows);
+  }
+ });
+ return { colors, strength, edges, stops };
 }
 // The cost tag under the pointer while dragging a bus lane (#108).
 export function laneCostTag(p: LanePlan, money: number) {

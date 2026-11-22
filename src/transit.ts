@@ -50,6 +50,25 @@ export const modeOf = (l: Pick<BusLine, 'mode'>) => MODES[lineMode(l)];
 // Tram track (#108 step 2), per road tile: laid on 街道 (1) and 大道 (3), never on a 小路 (too narrow). value: land value it
 // adds to each lot beside a running tram line (quiet, and the shops near a stop do well).
 export const TRACK = { cost: 40, upkeep: .4, value: .03 };
+export const TRAM_QUIET_CAP = .3;
+
+// Ridden trams replace noisier bus-equivalent road space; discount raw stamped noise before clamping.
+export function tramQuiet(city: City, plan: TransitPlan, boardings: readonly number[], noise: Float32Array) {
+ if (!plan.lines.some(l => l.ok && l.kind === 'tram')) return;
+ const saved = new Map<number, number>();
+ for (let k = 0; k < plan.lines.length; k++) {
+  const l = plan.lines[k];
+  if (!l.ok || l.kind !== 'tram' || !(boardings[k] > 0)) continue;
+  const pcu = boardings[k]*Math.max(0, MODES.bus.pcu/MODES.bus.capacity-l.mode.pcu/l.mode.capacity);
+  for (const i of new Set(l.path)) saved.set(i, (saved.get(i) ?? 0)+pcu);
+ }
+ for (const [i, pcu] of saved) {
+  if (!city.roads[i]) continue;
+  const r = roadSpec(city.roads[i]), share = Math.min(TRAM_QUIET_CAP, pcu/r.capacity);
+  noise[i] = Math.max(0, noise[i]-r.noise*share);
+  for (const j of neighbours(i, city.size)) if (j >= 0 && !city.roads[j]) noise[j] = Math.max(0, noise[j]-r.side*share);
+ }
+}
 export const TUNNEL = { cost: 250, upkeep: 6 };
 export const isTrackRoad = (v: number) => v === 1 || v === 3;
 const BUS = MODES.bus;
@@ -258,7 +277,7 @@ export function lanePlan(city: City, lanes: readonly number[], a: Point, b: Poin
 }
 // The longest a commuter waits on a change (#108) beyond half the second line's headway: getting off, finding the stop.
 export const TRANSFER_MINUTES = 1;
-export type TransitTrip = { line: number; next: number; minutes: number }; // next: the line changed to, -1 for none
+export type TransitTrip = { line: number; next: number; minutes: number; legs?: [number, number, number, number] }; // next: the line changed to, -1 for none; legs: stop indices on each line
 // Per-allocation seat counter: each line's capacity, used up as riders board; reset for every allocation pass.
 // cost / roads (#108): today's congested cost per road tile; a vehicle that runs in traffic takes each tile of its path at
 // tileMinutes times the mode's share (jam) of that tile's slowdown (1 at free flow): a bus keeps to the curb lane and pulls in
@@ -268,8 +287,10 @@ export class Seats {
  total = 0; transfers = 0;          // commuters who rode, and how many of them changed lines once
  busRiders = 0;
  private cum: Float64Array[]; private trips = new Map<number, TransitTrip | null>();
- constructor(readonly plan: TransitPlan, cost?: Float32Array, roads?: Uint8Array, private fare: Funding['fare'] = 'full') {
+ private segmentDeltas: Float64Array[];
+ constructor(readonly plan: TransitPlan, cost?: Float32Array, roads?: Uint8Array, private fare: Funding['fare'] = 'full', recordSegments = true) {
   this.left = plan.lines.map(l => l.ok ? l.capacity : 0); this.riders = plan.lines.map(() => 0);
+  this.segmentDeltas = recordSegments ? plan.lines.map(l => new Float64Array(l.path.length)) : [];
   const lane = new Set(plan.lanes);
   this.cum = plan.lines.map(l => {
    const c = new Float64Array(l.path.length);
@@ -284,17 +305,24 @@ export class Seats {
   const key = from*(1 << 20)+to; if (this.trips.has(key)) return this.trips.get(key)!;
   const ls = this.plan.lines, L = ls.length, starts: [number, [number, number]][] = [], ends: [number, [number, number]][] = [];
   ls.forEach((l, k) => { if (!l.ok) return; const a = l.near.get(from), b = l.near.get(to); if (a) starts.push([k, a]); if (b) ends.push([k, b]); });
-  let best: TransitTrip | null = null;
+  let best: TransitTrip | null = null, boardFrom = -1, boardTo = -1, nextFrom = -1, nextTo = -1;
   for (const [k, a] of starts) { const l = ls[k], b = l.near.get(to); if (!b || a[0]===b[0]) continue;
    const minutes = BASE_COMMUTE+(a[1]+b[1])*l.mode.walkMinutes+l.headway/2+this.ride(k, a[0], b[0]);
-   if (!best || minutes < best.minutes) best = { line: k, next: -1, minutes }; }
+   if (!best || minutes < best.minutes) {
+    best = { line: k, next: -1, minutes };
+    if (this.segmentDeltas.length) { boardFrom = a[0]; boardTo = b[0]; nextFrom = nextTo = -1; }
+   } }
   for (const [A, a] of starts) for (const [B, b] of ends) {
    if (A === B) continue; const x = this.plan.xfer[A*L+B], la = ls[A], lb = ls[B];
    const fixed = BASE_COMMUTE+a[1]*la.mode.walkMinutes+b[1]*lb.mode.walkMinutes+la.headway/2+lb.headway/2+TRANSFER_MINUTES;
    for (let t = 0; t < x.length; t += 3) { const k = x[t], m = x[t+1]; if (k===a[0] || m===b[0]) continue;
     const minutes = fixed+x[t+2]*la.mode.walkMinutes+this.ride(A, a[0], k)+this.ride(B, m, b[0]);
-    if (!best || minutes < best.minutes) best = { line: A, next: B, minutes }; }
+    if (!best || minutes < best.minutes) {
+     best = { line: A, next: B, minutes };
+     if (this.segmentDeltas.length) { boardFrom = a[0]; boardTo = k; nextFrom = m; nextTo = b[0]; }
+    } }
   }
+  if (best && this.segmentDeltas.length) best.legs = [boardFrom, boardTo, nextFrom, nextTo];
   this.trips.set(key, best); return best;
  }
  // Of t commuters from road tile a to s (car route cost dist), how many ride and at what minutes. The rest drive: a change
@@ -311,7 +339,25 @@ export class Seats {
   this.left[trip.line] -= n; this.riders[trip.line] += n; this.total += n;
   if (byBus) this.busRiders += n;
   if (trip.next >= 0) { this.left[trip.next] -= n; this.riders[trip.next] += n; this.transfers += n; }
+  if (trip.legs) {
+   this.loadLeg(trip.line, trip.legs[0], trip.legs[1], n);
+   if (trip.next >= 0) this.loadLeg(trip.next, trip.legs[2], trip.legs[3], n);
+  }
   return { n, minutes: trip.minutes, line: trip.line, next: trip.next };
+ }
+ private loadLeg(line: number, from: number, to: number, n: number) {
+  const d = this.segmentDeltas[line], at = this.plan.lines[line].at, a = at[from], b = at[to];
+  d[Math.min(a, b)] += n; d[Math.max(a, b)] -= n;
+ }
+ // Edge p joins path[p] to path[p+1]; both directions and visitor boardings count, without counting intermediate assignment rounds.
+ get segments() {
+  const data = new Uint32Array(this.plan.lines.reduce((sum, l) => sum+Math.max(0, l.path.length-1), 0));
+  let offset = 0;
+  return this.plan.lines.map((l, k) => {
+   const length = Math.max(0, l.path.length-1), out = data.subarray(offset, offset+length), d = this.segmentDeltas[k]; offset += length;
+   if (d) { let n = 0; for (let p = 0; p < out.length; p++) { n += d[p]; out[p] = n; } }
+   return out;
+  });
  }
 }
 // Share of a commute that would take the bus, given both trip times.
@@ -326,13 +372,28 @@ export function busFlow(plan: TransitPlan, flow: Float32Array) {
 }
 // Walking catchment for the 公共交通 layer: 1 on a stop's road tile, fading to 0 at walkReach; only lines that run.
 export function transitCover(city: City, plan: TransitPlan, reach: number) {
- const n = city.size, N = n*n, cover = new Float32Array(N).fill(-1), access = new Int32Array(N).fill(-1);
- // Lots take the catchment of their nearest road tile within reach (as homes and jobs do).
- const q: number[] = [], d = new Uint8Array(N).fill(255);
- for (let i = 0; i < N; i++) if (city.roads[i]) { access[i] = i; d[i] = 0; q.push(i); }
- for (let h = 0; h < q.length; h++) { const i = q[h], k = d[i]+1; if (k > reach) continue; for (const j of neighbours(i, n)) if (j>=0 && d[j]===255) { d[j] = k; access[j] = access[i]; q.push(j); } }
+ const N = city.size*city.size, cover = new Float32Array(N).fill(-1), access = catchmentAccess(city, reach);
  const road = new Float32Array(N);
  for (const l of plan.lines) if (l.ok) for (const [i, [, w]] of l.near) road[i] = Math.max(road[i], 1-w/(l.mode.walkReach+1));
  for (let i = 0; i < N; i++) if (access[i] >= 0 && (city.roads[i] || city.zones[i] || city.cells[i])) cover[i] = road[access[i]];
  return cover;
+}
+function catchmentAccess(city: City, reach: number) {
+ const n = city.size, N = n*n, access = new Int32Array(N).fill(-1);
+ // Lots take the catchment of their nearest road tile within reach (as homes and jobs do).
+ const q = new Int32Array(N), d = new Uint8Array(N).fill(255); let tail = 0;
+ for (let i = 0; i < N; i++) if (city.roads[i]) { access[i] = i; d[i] = 0; q[tail++] = i; }
+ for (let h = 0; h < tail; h++) { const i = q[h], k = d[i]+1; if (k > reach) continue; for (const j of neighbours(i, n)) if (j>=0 && d[j]===255) { d[j] = k; access[j] = access[i]; q[tail++] = j; } }
+ return access;
+}
+export function transitModeCover(city: City, plan: TransitPlan, reach: number) {
+ const out: Partial<Record<ModeKind, Float32Array>> = {}, N = city.size*city.size;
+ for (const l of plan.lines) if (l.ok) {
+  const road = out[l.kind] ??= new Float32Array(N).fill(-1);
+  for (const [i, [, w]] of l.near) road[i] = Math.max(road[i], 1-w/(l.mode.walkReach+1));
+ }
+ if (!Object.keys(out).length) return out;
+ const access = catchmentAccess(city, reach);
+ for (const cover of Object.values(out)) for (let i = 0; i < N; i++) if (access[i] >= 0 && (city.roads[i] || city.zones[i] || city.cells[i])) cover[i] = Math.max(0, cover[access[i]]);
+ return out;
 }

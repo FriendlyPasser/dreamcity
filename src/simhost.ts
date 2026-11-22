@@ -83,7 +83,12 @@ export class BuildingMirror {
 const noEvents = (): StepEvents => ({ days: 0, grown: 0, upgraded: 0, removed: 0, milestones: [], goals: [], softEvent: null, monthEnd: false, wishes: [], festival: null, challenge: null });
 // Every typed array in an analysis is freshly allocated, so it can be transferred instead of copied.
 export function analysisBuffers(a: Analysis): ArrayBuffer[] {
- return [a.garbage.flow, a.supply, a.supplyDaily, a.supplyAppl, a.entry, a.dist, a.pollution, a.noise, a.landValue, a.happiness, a.age, a.wealth, a.health, a.traffic.flow, a.traffic.cost, a.freight.flow, ...Object.values(a.coverage), ...Object.values(a.needs)].map(v => v.buffer as ArrayBuffer);
+ const buffers = [a.garbage.flow, a.supply, a.supplyDaily, a.supplyAppl, a.entry, a.dist, a.pollution, a.noise, a.landValue, a.happiness, a.age, a.wealth, a.health, a.traffic.flow, a.traffic.cost, a.freight.flow, ...Object.values(a.coverage), ...Object.values(a.needs)].map(v => v.buffer as ArrayBuffer);
+ if (a.traffic.transit.segments.length) {
+  const seen = new Set(buffers);
+  for (const v of a.traffic.transit.segments) if (!seen.has(v.buffer as ArrayBuffer)) { seen.add(v.buffer as ArrayBuffer); buffers.push(v.buffer as ArrayBuffer); }
+ }
+ return buffers;
 }
 export class SimHost {
  city = new City(); sim = upgradeState({});

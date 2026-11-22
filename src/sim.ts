@@ -21,7 +21,7 @@ import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains 
 import { noChain, type ChainBalance, type ChainStats } from './goods';
 import { roadComponents, neighbours } from './traffic';
 import { roadSpec, isLevel } from './roads';
-import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, transitFares, type BusLine, type TransitPlan } from './transit';
+import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, transitFares, tramQuiet, type BusLine, type TransitPlan } from './transit';
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, occOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { stepWishes, type Wish, type FulfilledWish, type WishDecline, type WishKind } from './wishes';
@@ -629,7 +629,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
    }
    else if (b.kind==='citypark') { const l = LARGE.citypark; stamp(lv, n, b, l.reach!, l.value!); stamp(green, n, b, 6, 0.35); }
   }
-  for (let i = 0; i < N; i++) { pollution[i] = clamp(pollution[i], 0, 1); noise[i] = clamp(noise[i], 0, 1); green[i] = clamp(green[i], 0, 1); }
+  for (let i = 0; i < N; i++) { pollution[i] = clamp(pollution[i], 0, 1); green[i] = clamp(green[i], 0, 1); }
   if (useCache && cache && stampNums) {
    cache.stampSig = stampNums;
    cache.stamps = { pollution: pollution.slice(), noise: noise.slice(), lvBase: lv.slice(), cheer, green, culture, shrine };
@@ -683,10 +683,6 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   if (useCache && cache) { cache.terrain = city.terrain.slice(); cache.shore = shore; }
  }
  if (timing) timing.shore = performance.now() - tShore0;
- for (let i = 0; i < N; i++) {
-  const safety = (c.police[i]+c.fire[i])/2, care = (educationCoverage[i]+c.clinic[i])/2;
-  lv[i] = clamp(lv[i]+(dist[i]===1 ? .05 : 0)+shore[i]*WATERSIDE.value+c.park[i]*.2+safety*.12+care*.12-pollution[i]*.45-noise[i]*.12, 0, 1);
- }
  // Chains (#53, #103) balance before the commute: the first balance is on supply alone (no money yet), and its trucks (#103
  // step 4) are on the roads when commuters pick their routes. A dock is a way out for goods (not for newcomers).
  const tChains10 = timing ? performance.now() : 0;
@@ -707,6 +703,12 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const visitors = touristTrips(city, s, access, comp);
  const traffic = computeTraffic(city, access, b => uses(b).r*occOf(b), undefined, undefined, comp, plan, trucks.flow, visitors.trips, funding.fare);
  if (timing) timing.traffic = performance.now() - tTraffic0;
+ tramQuiet(city, plan, traffic.transit.lines, noise);
+ for (let i = 0; i < N; i++) {
+  noise[i] = clamp(noise[i], 0, 1);
+  const safety = (c.police[i]+c.fire[i])/2, care = (educationCoverage[i]+c.clinic[i])/2;
+  lv[i] = clamp(lv[i]+(dist[i]===1 ? .05 : 0)+shore[i]*WATERSIDE.value+c.park[i]*.2+safety*.12+care*.12-pollution[i]*.45-noise[i]*.12, 0, 1);
+ }
  // Chains (#53, #103): a home short of food, daily goods or appliances loses mood in proportion; imports need money in the bank. supply (the layer) stays food's.
  // Wages (#103 step 3): balance once on supply alone, see what each home can pay for, and balance again when anyone is short
  // of money, so shops and imports follow what residents buy.

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// node scripts/perf-interleaved.mjs OLD_TREE MAIN_TREE OUTPUT_DIR [ROUNDS=8]
+// node scripts/perf-interleaved.mjs [--multimodal] OLD_TREE MAIN_TREE OUTPUT_DIR [ROUNDS=8]
 // Add --profile before the paths to capture one CPU profile per revision/scenario instead.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -36,7 +36,7 @@ export function compare(a, b, draws = 20000) {
     ci95Percent: [deltas[Math.floor(draws * .025)], deltas[Math.floor(draws * .975)]] };
 }
 
-export function sharedHarness(source) {
+export function sharedHarness(source, multimodal = false) {
   const between = (from, to) => {
     const a = source.indexOf(from), b = source.indexOf(to, a + from.length);
     assert.ok(a >= 0 && b > a, `main perf harness changed: ${from}`);
@@ -49,11 +49,12 @@ export function sharedHarness(source) {
   return [
     between('export type Stats', '/** Same footprint'),
     between('export function createMixed(', '/** Realistic'),
-    `function loadBaseScenario(name: ScenarioName): Scenario {\n${loader.slice(demoStart, busStart)}${loader.slice(mixedStart)}`,
+    `function loadBaseScenario(name: ScenarioName): Scenario {\n${multimodal ? loader.slice(loader.indexOf("  if (name === 'multimodal')"), demoStart) : ''}${loader.slice(demoStart, busStart)}${loader.slice(mixedStart)}`,
     `let initial;
 function loadScenario(name) {
   const s = loadBaseScenario(name);
-  if (s.sim.lines.length) throw new Error('no-lines scenario contains transit lines');
+  if (name !== 'multimodal' && s.sim.lines.length) throw new Error('no-lines scenario contains transit lines');
+  if (name === 'multimodal' && !s.sim.lines.length) throw new Error('multimodal scenario has no lines');
   initial = { size: s.city.size, buildings: s.city.buildings.size, pop: s.sim.pop, jobs: s.sim.jobs,
     day: s.sim.day, lines: s.sim.lines.length };
   return s;
@@ -65,35 +66,38 @@ function loadScenario(name) {
 }
 
 function run(args) {
-  const profile = args[0] === '--profile';
-  if (profile) args = args.slice(1);
+  const profile = args.includes('--profile'), multimodal = args.includes('--multimodal');
+  args = args.filter(a => a !== '--profile' && a !== '--multimodal');
   assert.ok(args.length >= 3 && args.length <= 4,
-    'usage: node scripts/perf-interleaved.mjs [--profile] OLD_TREE MAIN_TREE OUTPUT_DIR [ROUNDS=8]');
+    'usage: node scripts/perf-interleaved.mjs [--profile] [--multimodal] OLD_TREE MAIN_TREE OUTPUT_DIR [ROUNDS=8]');
   const [old, main, output] = args.slice(0, 3).map(p => resolve(p)), rounds = Number(args[3] ?? 8);
-  assert.ok(Number.isInteger(rounds) && rounds >= 8, 'expected at least eight rounds per revision');
+  assert.ok(Number.isInteger(rounds) && rounds >= 4, 'expected at least four rounds per revision');
   mkdirSync(output, { recursive: true });
-  const source = readFileSync(join(main, 'src/perf.ts'), 'utf8'), body = sharedHarness(source);
+  const source = readFileSync(join(main, 'src/perf.ts'), 'utf8'), body = sharedHarness(source, multimodal);
+  const scenarios = ['demo', 'mixed', 'stress', ...(multimodal ? ['multimodal'] : [])];
+  if (multimodal) assert.equal(readFileSync(join(old, 'src/balance.ts'), 'utf8'), readFileSync(join(main, 'src/balance.ts'), 'utf8'), 'multimodal fixture source differs');
   const sha256 = s => createHash('sha256').update(s).digest('hex');
   const git = (root, ...argv) => execFileSync('git', ['-C', root, ...argv], { encoding: 'utf8' }).trim();
   const metadata = { started: new Date().toISOString(), node: process.version, hostname: hostname(), arch: arch(),
     cpu: cpus()[0]?.model, memoryBytes: totalmem(), old: git(old, 'rev-parse', 'HEAD'), main: git(main, 'rev-parse', 'HEAD'),
     sourcePerfSha256: sha256(source), sharedHarnessSha256: sha256(body), warm: 10, samples: 40, rounds,
     runtimeSources: Object.fromEntries([['old', old], ['main', main]].map(([side, root]) => [side,
-      Object.fromEntries(['tourism', 'traffic', 'people', 'simhost'].map(name => [name, existsSync(join(root, `src/${name}.ts`)) ? sha256(readFileSync(join(root, `src/${name}.ts`))) : null]))])),
-    order: 'for each round: demo A/B, mixed A/B, stress A/B; A=old, B=main', bootstrapDraws: 20000, bootstrapSeed: 108,
+      Object.fromEntries(['tourism', 'traffic', 'people', 'simhost', 'transit', 'balance'].map(name => [name, existsSync(join(root, `src/${name}.ts`)) ? sha256(readFileSync(join(root, `src/${name}.ts`))) : null]))])),
+    order: `for each round: ${scenarios.map(s => `${s} A/B`).join(', ')}; A=old, B=main`, bootstrapDraws: 20000, bootstrapSeed: 108,
     processBefore: execFileSync('ps', ['-eo', 'pid,pcpu,comm,args', '--sort=-pcpu'], { encoding: 'utf8' }).split('\n').slice(0, 16) };
   const workers = [old, main].map((root, i) => {
     const module = name => JSON.stringify(pathToFileURL(join(root, `src/${name}.ts`)).href);
     const worker = join(output, `${i ? 'main' : 'old'}-worker.ts`);
     writeFileSync(worker, `import { createDemo, City, ZONE_OF, isService, housesPeople, type Kind } from ${module('core')};
 import { newState, step, analyze, type SimState } from ${module('sim')};
-import { SimHost, BuildingMirror } from ${module('simhost')};\n${body}`);
+import { SimHost, BuildingMirror } from ${module('simhost')};
+${multimodal ? `import { transitDistrict } from ${module('balance')};` : ''}\n${body}`);
     return worker;
   });
   const results = [], summaries = {};
   const persist = () => writeFileSync(join(output, profile ? 'profiles.json' : 'results.json'), JSON.stringify({ metadata, results, summaries }, null, 2) + '\n');
   for (let round = 1; round <= (profile ? 1 : rounds); round++) {
-    for (const scenario of ['demo', 'mixed', 'stress']) {
+    for (const scenario of scenarios) {
       for (const [i, root] of [old, main].entries()) {
         const side = i ? 'main' : 'old', started = new Date().toISOString(), load = loadavg();
         console.log(`${started} round=${round} ${scenario} ${side} starting`);
@@ -107,7 +111,7 @@ import { SimHost, BuildingMirror } from ${module('simhost')};\n${body}`);
       }
     }
   }
-  if (!profile) for (const scenario of ['demo', 'mixed', 'stress']) {
+  if (!profile) for (const scenario of scenarios) {
     summaries[scenario] = {};
     for (const metric of ['step', 'analyze', 'advance']) {
       const values = side => results.filter(r => r.scenario === scenario && r.side === side).map(r => r.result[metric].p50);

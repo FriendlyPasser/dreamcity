@@ -17,14 +17,15 @@ import { nextFestival } from './festivals';
 import { GARBAGE, trashRatio } from './garbage';
 import { serviceCoverage } from './sim';
 import { LIBRARY, cultureAt, cultureOpen, nurseryCoverage, shrineCoverage } from './neighborhood';
+import { isPassenger } from './tourism';
 
-export type WishKind = 'farm' | 'bridge' | 'bus' | 'expand' | 'park' | 'shop' | 'jam' | 'smoke' | 'wood' | 'elder' | 'shrine' | 'school' | 'nursery' | 'library' | 'garbage';
+export type WishKind = 'farm' | 'bridge' | 'bus' | 'expand' | 'park' | 'shop' | 'jam' | 'smoke' | 'wood' | 'elder' | 'shrine' | 'school' | 'nursery' | 'library' | 'garbage' | 'tourist';
 // at: the tile to look at; ref: the building the wish is about (0 when it is about a place); n: a number remembered when
 // the wish was made (trees nearby for 'smoke'); day: the day it was made.
 export type Wish = { id: number; kind: WishKind; at: number; ref: number; n: number; day: number; accepted: boolean };
 export type FulfilledWish = Wish & { thanks: string };
 export type WishDecline = { key: string; day: number };
-export const WISH_KINDS: WishKind[] = ['farm', 'bridge', 'bus', 'expand', 'park', 'shop', 'jam', 'smoke', 'wood', 'elder', 'shrine', 'school', 'nursery', 'library', 'garbage'];
+export const WISH_KINDS: WishKind[] = ['farm', 'bridge', 'bus', 'expand', 'park', 'shop', 'jam', 'smoke', 'wood', 'elder', 'shrine', 'school', 'nursery', 'library', 'garbage', 'tourist'];
 // Systems a new player has not tried yet come up once, as a wish, before anything else (onboarding).
 export const ONBOARDING: WishKind[] = ['farm', 'bridge', 'bus', 'expand'];
 export const MAX_WISHES = 3, WISH_GAP = 10, DECLINE_GAP = 20, DECLINE_COOLDOWN = 90;
@@ -36,6 +37,7 @@ export const REWARD: Record<WishKind, { money?: number; mood?: number }> = {
  park: { mood: .03 }, shop: { money: 600 }, jam: { mood: .02 }, smoke: { mood: .03 }, wood: { money: 800 },
  elder: { mood: .03 },
  shrine: { mood: .025 }, school: { mood: .025 }, nursery: { mood: .025 }, library: { mood: .02 },
+ tourist: { mood: .02 },
 };
 // Thresholds, each the plain reading of a number the card / analysis already shows.
 export const PARK_LOW = .15, PARK_OK = .3, SHOP_REACH = 8, SHOP_FEW = 40, SHOP_OK = 60, SHOP_MORE = 30, JAM = 1.2, JAM_OK = .9;
@@ -43,6 +45,7 @@ export const SMOKE = .3, SMOKE_OK = .15, SMOKE_REACH = 8, TREE_REACH = 3, TREES_
 // wood (#103 step 5): a home whose network's shops sell daily goods mostly from outside (over WOOD_ASK); done at WOOD_OK or less.
 export const WOOD_ASK = .6, WOOD_OK = .4;
 export const ELDER_CLINIC_LOW = .2, ELDER_STOP_REACH = 4;
+export const TOURIST_FEW = 20, TOURIST_OK = 60;
 export const GARBAGE_WISH_HOMES = 8, GARBAGE_WISH_PROBES = 16;
 
 const wishRand = (s: SimState) => { s.wishRng = Math.imul(1664525, s.wishRng)+1013904223|0; return (s.wishRng>>>0)/4294967296; };
@@ -86,6 +89,7 @@ const treesNear = (c: Ctx, b: Building) => near(c, b, TREE_REACH, o => o.kind ==
 const hasFarm = (c: Ctx) => { for (const b of c.city.buildings.values()) if (b.kind === 'farm') return true; return c.city.zones.includes(8); };
 const anyRoad = (c: Ctx) => c.city.roads.some(v => v > 0);
 const hasLine = (s: SimState) => s.lines.some(l => l.stops.length >= 2);
+const hasPassenger = (c: Ctx) => [...c.city.buildings.values()].some(b => isPassenger(b.kind));
 // The share of a home's network's daily goods brought from outside (#103 step 5); null when it is not in the chain.
 const dailyImport = (c: Ctx, id: number) => { const d = c.a.daily, gi = d?.group.get(id); if (!d || gi === undefined || !(d.role.get(id)?.need)) return null; const g = d.groups[gi]; return g.sold >= 1 ? importShare(g) : null; };
 const home = (c: Ctx, w: Wish) => { const b = c.city.buildings.get(w.ref); return b && housesPeople(ZONE_OF[b.kind]) ? b : null; };
@@ -114,6 +118,17 @@ export function garbageWishProbeLots(day: number, homeCount: number, homeIndex: 
 }
 
 const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wish) => Status }> = {
+ tourist: {
+  find: c => {
+   if (!canUse(c.s, 'station') || c.a.tourists >= TOURIST_FEW || hasPassenger(c)) return [];
+   const addr = cityNames(c.city, c.s.streets).addr;
+   return [...c.city.buildings.values()].filter(b => hasShop(b.kind) && (b.occ ?? 1) > 0 && addr.has(b.id)).sort((a, b) => a.id-b.id).map(b => ({ at: tileOf(c.n, b), ref: b.id }));
+  },
+  status: (c, w) => {
+   const b = c.city.buildings.get(w.ref);
+   return !b || !hasShop(b.kind) ? 'gone' : hasPassenger(c) || c.a.tourists >= TOURIST_OK ? 'done' : 'open';
+  },
+ },
  garbage: {
   find: c => {
    if(!canUse(c.s,'garbage')||[...c.city.buildings.values()].some(b=>b.kind==='garbage'))return [];
@@ -304,6 +319,7 @@ export function nextWish(city: City, s: SimState, a: Analysis): Draft | null {
 }
 
 const thanks: Record<WishKind, string> = {
+ tourist: '店里的灯想再多亮一会儿。也给远道来的客人留个座位。谢谢。',
  garbage: '清晨的小车把袋子收走了。巷口又能闻见面包香。谢谢。',
  school: '书包里装上了新课本。走过路口，就到学校了。谢谢。',
  library: '借来的书翻开了新的一页。放学以后，也有地方读书了。谢谢。',
@@ -375,9 +391,10 @@ export function describeWish(city: City, s: Pick<SimState, 'streets'> & { free?:
  const n = city.size, x = w.at%n, y = (w.at/n)|0, addr = names.addr.get(w.ref);
  const chome = addr ? (/町$/.test(addr.street) && !/通$/.test(addr.street) ? `${addr.street}${cn(addr.chome)}丁目` : addr.street) : '';
  const street = streetAt(names.streets, x, y, n)?.name ?? '';
- const place = w.kind === 'shop' ? names.shops.get(w.ref) ?? '街角的小店' : chome || street || (w.kind === 'bridge' ? '河边' : w.kind === 'expand' ? '城边' : '这一带');
+ const place = w.kind === 'shop' || w.kind === 'tourist' ? names.shops.get(w.ref) ?? '街角的小店' : chome || street || (w.kind === 'bridge' ? '河边' : w.kind === 'expand' ? '城边' : '这一带');
  const reward = rewardText(w.kind, s.free);
  switch (w.kind) {
+  case 'tourist': return { place, reward, title: `${place}想见见远道来的客人`, body: '街坊常来坐坐，也想听听城外的故事。城边要是有座火车站，旅人就能来这里逛一逛。', hint: `建一座火车站，或让每日游客达到 ${TOURIST_OK} 人；客运码头或机场也能迎客` };
   case 'garbage': return { place,reward,title:`${place}想有一辆收运小车`,body:'纸袋在巷口等了几天。要是清晨有人来收，出门就清爽了。',hint:'在临街空地建垃圾站，并在同一路网建填埋场或其他处理设施' };
   case 'school': return { place, reward, title: `${place}的孩子想在附近上学`, body: '想背上书包，和街坊的孩子一起走去学校。中学很好，不过得先学会读写。', hint: '在附近的路旁建一所小学' };
   case 'library': return { place, reward, title: `${place}的居民想借书读`, body: '学校教会了我们读书，街坊还想有个安静借书的地方。', hint: '在附近的路旁建一座图书馆，帮助学习也改善心情' };

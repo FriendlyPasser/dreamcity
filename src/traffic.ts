@@ -20,7 +20,7 @@ export type Traffic = {
  employment: Employment;
  // Riders count all passengers; residentRiders and transfers describe resident commuters.
  // A transfer counts on both lines; each passenger counts once in riders.
- transit: { riders: number; busRiders: number; residentRiders: number; transfers: number; lines: number[] };
+ transit: { riders: number; busRiders: number; residentRiders: number; transfers: number; lines: number[]; segments: Uint32Array[] };
 };
 // BPR volume-delay: free flow until near capacity, then steeply slower, capped at stop-and-go. level: the tile's road level
 // (#57) — its capacity sets where the slowdown starts, its free-flow time scales the whole curve (街道 = 1).
@@ -295,7 +295,7 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  // Method of successive averages: reassign on congested costs and blend, so traffic spreads over parallel routes.
  for (let r = 1; r <= rounds; r++) {
   const round = new Float32Array(N);
-  const seats = bus ? new Seats(bus, cost, city.roads, fare) : null;
+  const seats = bus ? new Seats(bus, cost, city.roads, fare, false) : null;
   allocate(city, cost, homes, works, comp, round, FLOW_ALLOC_ROUNDS, seats);
   carryVisitors(seats, cost, round);
   if (bus) busFlow(bus, round);
@@ -319,5 +319,5 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  }
  const employment: Employment = { workers, jobs: supply, employed: people+internal, internal, noJob, noRoute, noRoad, homes: homeJobs, filled: final.filled };
  return { flow, cost, commute, trips: final.trips, avgCommute: people ? total/people : 0, commuters: people, stranded: noRoute+noRoad, employment,
-  transit: { riders: seats?.total ?? 0, busRiders: seats?.busRiders ?? 0, residentRiders, transfers: residentTransfers, lines: transit ? transit.lines.map((_, k) => seats?.riders[k] ?? 0) : [] } };
+  transit: { riders: seats?.total ?? 0, busRiders: seats?.busRiders ?? 0, residentRiders, transfers: residentTransfers, lines: transit ? transit.lines.map((_, k) => seats?.riders[k] ?? 0) : [], segments: seats?.segments ?? transit?.lines.map(l => new Uint32Array(Math.max(0, l.path.length-1))) ?? [] } };
 }
