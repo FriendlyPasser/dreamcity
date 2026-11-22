@@ -12,14 +12,14 @@ import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, freig
 import { isFreight, FREIGHT_SITES, LANE_CARGO, type FreightKind } from './freight';
 import { isLandmark, LANDMARKS, type LandmarkKind } from './landmarks';
 import { UNIVERSITY, universityCustom, workingUniversity } from './university';
-import { isLarge, LARGE, largeOf, serviceOf } from './large';
+import { isLarge, LARGE, serviceOf } from './large';
 import { attendanceOf, healthOf, healthTarget } from './health';
 import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryLayer, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_ATTRACTION, WIND_EXPOSED } from './neighborhood';
 import { educationOf, techWorkers } from './education';
 import { festivalOn } from './festivals';
 import type { JobGap, Employment } from './traffic';
 import { FOOD_CHAIN } from './food';
-import { supplyShort, importShare, FREIGHT_SHARE, type ChainBalance, type Commodity } from './goods';
+import { importShare, FREIGHT_SHARE, type ChainBalance, type Commodity } from './goods';
 import { DAILY_CHAIN, APPL_CHAIN, CHAINS } from './chains';
 import { WAGE, type HomeBook } from './wages';
 import { stopRoad, stopSpot, tramStopSpot, TRANSIT, MODES } from './transit';
@@ -178,7 +178,7 @@ export function transitRows(city: City, analysis: Analysis | null, b: Building, 
  return h?.bus ? [['公交通勤', `${h.bus} 人`]] : [];
 }
 
-// What each card reason is about, so the card can open with a sentence about the first one (#81). Parallel to reasons.
+// Conditions used by the opening voice line (#81).
 export type Why = 'noFood' | 'noStock' | 'noCrops' | 'surplus' | 'noDaily' | 'noWood' | 'noAppl' | 'noParts' | 'noPower' | 'lowPower' | 'cutoff' | 'noMigrants'
  | 'safety' | 'police' | 'fire' | 'care' | 'school' | 'clinic' | 'overload' | 'park' | 'smog' | 'noise'
  | 'stranded' | 'noJob' | 'commute' | 'tax' | 'gloomy' | 'quiet' | 'smogShop' | 'taxShop' | 'movingIn' | 'vacant' | 'poor' | 'loss';
@@ -194,7 +194,9 @@ export type BuildingReport = {
  landValue: number; pollution: number; noise: number; happiness: number;
  // The tax rate on this building's own trade (commercial for shops and mixed-use, industrial for workshops); null for homes.
  tax: { label: string; rate: number } | null;
- commute: number | null; reasons: string[]; why: Why[];
+ commute: number | null;
+ // Transit stop notices; zoned building conditions only feed the voice line.
+ reasons: string[]; why: Why[];
  // Homes: how many of its workers have a job (internal = in their own building's shops) and why the rest do not.
  employment: { workers: number; employed: number; internal: number; jobless: number; gap: JobGap | null } | null;
  // Workplaces: jobs actually taken by commuting or in-house workers.
@@ -229,11 +231,11 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  const commute = analysis && housesPeople(z) ? (analysis.traffic.commute.get(b.id) ?? null) : null;
  const job = analysis && housesPeople(z) ? analysis.traffic.employment.homes.get(b.id) : undefined;
  const named = names ?? cityNames(city, sim.streets);
- const reasons: string[] = [], why: Why[] = [], say = (w: Why, s: string) => { why.push(w); reasons.push(s); };
+ const reasons: string[] = [], why: Why[] = [], say = (w: Why) => { why.push(w); };
  // Bus stops are not zoned and get no sentence, so their untagged reasons never reach the voice line.
  const hb = analysis?.econ?.homes.get(b.id), fb = analysis?.econ?.firms.get(b.id);
- const food = chainLine(FOOD_CHAIN, 0, analysis?.food, sim, b, say, hb);
- const goods = [chainLine(DAILY_CHAIN, 1, analysis?.daily, sim, b, say, hb), chainLine(APPL_CHAIN, 2, analysis?.appl, sim, b, say, hb)].filter(l => l !== null), transit = transitRows(city, analysis, b, reasons);
+ const food = chainLine(FOOD_CHAIN, 0, analysis?.food, b, say, hb);
+ const goods = [chainLine(DAILY_CHAIN, 1, analysis?.daily, b, say, hb), chainLine(APPL_CHAIN, 2, analysis?.appl, b, say, hb)].filter(l => l !== null), transit = transitRows(city, analysis, b, reasons);
  const books: [string, string][] = [];
  if (hb && hb.income > 0) books.push(['收入', `每天 ${money(hb.income)}（工资 ${money(hb.wages)}）· 交税 ${money(hb.tax)}`]);
  if (housesPeople(z)) {
@@ -256,64 +258,59 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   if (campus && (z === 2 || z === 6)) books.push(['大学客流', `营业额 +${(universityCustom(campus, b)*100).toFixed(1)}% · 周边 ${UNIVERSITY.reach} 格内距离衰减`]);
   if (campus && z === 7) books.push(['大学研究', `电器产能 +${UNIVERSITY.output*100}% · 仍需零件与货运容量`]);
   if (analysis) books.push(...sourceRows(analysis, b.id));
-  if (fb.profit < 0 && z !== 6) say('loss', '最近在亏本：进货、工资和税比卖出去的多，入住率会慢慢降下来；生意好转就会回升');
+  if (fb.profit < 0 && z !== 6) say('loss');
  }
  if(trashSource(b))books.push(['楼前垃圾',`${(b.trash??0).toFixed(1)} / ${GARBAGE.trashCap} · 等待沿街收运`]);
  if (z > 0) {
-  if (coverage.utility <= 0) say('noPower', '没有水电：需要临街并建好水电站，否则入住率上不去，附近同区空地也不会生长');
-  else if (coverage.utility < 1) say('lowPower', `水电供给不足（只够 ${pct(coverage.utility)}）：再建一座水电站`);
+  if (coverage.utility <= 0) say('noPower');
+  else if (coverage.utility < 1) say('lowPower');
   if (housesPeople(z)) {
    // #53: residents only arrive from outside, over a road that reaches the map edge.
    const cut = analysis ? buildingEntry(analysis.entry, n, b) < 0 : false;
-   if (cut) say('cutoff', '不通城外：这片路网没有通往地图边缘的道路，没人能搬进来');
-   else if (analysis && occ < .9 && sim.migrants <= 0) say('noMigrants', '暂无新居民迁入：住宅需求不足（缺岗位、税率或满意度），城外的人不来');
-   if (coverage.police < .2 && coverage.fire < .2) say('safety', '治安与消防覆盖不足');
-   else { if (coverage.police < .2) say('police', '缺少派出所覆盖'); if (coverage.fire < .2) say('fire', '缺少消防站覆盖'); }
+   if (cut) say('cutoff');
+   else if (analysis && occ < .9 && sim.migrants <= 0) say('noMigrants');
+   if (coverage.police < .2 && coverage.fire < .2) say('safety');
+   else { if (coverage.police < .2) say('police'); if (coverage.fire < .2) say('fire'); }
    if (hasChildren) {
-    if (coverage.school < .2 && coverage.clinic < .2) say('care', '教育与医疗覆盖不足');
-    else { if (coverage.school < .2) say('school', '缺少小学覆盖'); if (coverage.clinic < .2) say('clinic', '缺少诊所覆盖'); }
+    if (coverage.school < .2 && coverage.clinic < .2) say('care');
+    else { if (coverage.school < .2) say('school'); if (coverage.clinic < .2) say('clinic'); }
    } else if (coverage.clinic < .2) {
-    say('clinic', '缺少诊所覆盖');
+    say('clinic');
    }
-   // Over-capacity facilities (#27): name the overloaded service and the fix, for homes inside its catchment.
+   // Over-capacity facilities (#27), for homes inside the catchment.
    if (analysis) for (const k of ['school', 'clinic', 'police', 'fire'] as const) {
     if (k === 'school' && !hasChildren) continue;
     // Only the catchment this home lies in (PR #38 review): an overload across town is not this home's problem.
     const l = analysis.serviceLoad[k], g = l && l.share < 1 ? loadAt(l, analysis.coverage[k], n, idx) : undefined;
-    // Once the large kind is unlocked, the fix may also be one big facility instead of more small ones (#78).
-    const big = k !== 'school' && canUse(sim, largeOf(k)) ? `，或换成一座${LARGE[largeOf(k)].label}` : '';
-    if (g && g.share < 1) say('overload', `${SERVICES[k].label}超负荷：覆盖约 ${g.residents} 人，容量 ${g.capacity} 人，服务被摊薄，再建一座${SERVICES[k].label}${big}`);
+    if (g && g.share < 1) say('overload');
    }
-   if (coverage.park < .15) say('park', '附近缺少公园');
-   if (pollution > .35) say('smog', '污染偏高，居民不愿久留');
-   if (noise > .4) say('noise', '噪音偏高');
-   if (job?.gap === 'noRoad') say('stranded', `不临路：${job.jobless} 名劳动力无法通勤上班`);
-   else if (job?.gap === 'noRoute') say('stranded', `道路不连通：${job.jobless} 名劳动力到不了任何岗位，把道路接到商业 / 工业区`);
-   else if (job?.gap === 'noJob') say('noJob', `岗位不足：${job.jobless} 名劳动力待业，可达岗位已满，可增建商业 / 工业区`);
-   else if (commute !== null && !isFinite(commute)) say('stranded', '通勤不到岗位');
-   if (commute !== null && isFinite(commute) && commute > 25) say('commute', `通勤偏长（约 ${Math.round(commute)} 分钟）`);
-   { const t = wealthTierOf(b), r = resRate(sim.taxes, t); if (r > BASE_TAX+3) say('tax', sim.taxes.res ? `住宅税率偏高（${RES_TAX[t]}档 ${r}%）` : `住宅税率偏高（${r}%）`); }
-   if (occ < .45 && happiness < .45) say('gloomy', '满意度偏低，入住率难以上升');
+   if (coverage.park < .15) say('park');
+   if (pollution > .35) say('smog');
+   if (noise > .4) say('noise');
+   if (job?.gap === 'noRoad') say('stranded');
+   else if (job?.gap === 'noRoute') say('stranded');
+   else if (job?.gap === 'noJob') say('noJob');
+   else if (commute !== null && !isFinite(commute)) say('stranded');
+   if (commute !== null && isFinite(commute) && commute > 25) say('commute');
+   { const t = wealthTierOf(b), r = resRate(sim.taxes, t); if (r > BASE_TAX+3) say('tax'); }
+   if (occ < .45 && happiness < .45) say('gloomy');
   }
   if (z===2 || z===6) {
-   if (landValue < .35) say('quiet', z===6 ? '地价偏低，底层商铺难开张' : '地价偏低，店铺难开张');
-   if (pollution > .4) say('smogShop', '污染影响客流');
-   if (sim.taxes.c > BASE_TAX+3) say('taxShop', `商业税率偏高（${sim.taxes.c}%）`);
+   if (landValue < .35) say('quiet');
+   if (pollution > .4) say('smogShop');
+   if (sim.taxes.c > BASE_TAX+3) say('taxShop');
   } else if (isIndustry(z)) {
-   if (landValue < .3) say('quiet', '周边吸引力不足');
-   if (z!==3 && pollution > .4) say('smog', z===8 ? '污染影响收成' : '污染偏高，科技企业不愿入驻');
-   { const k = indTaxKeyOf(z), r = bizRate(sim.taxes, z); if (r > BASE_TAX+3) say('tax', sim.taxes.ind && k ? `${IND_TAX[k]}税率偏高（${r}%）` : `工业税率偏高（${r}%）`); }
+   if (landValue < .3) say('quiet');
+   if (z!==3 && pollution > .4) say('smog');
+   if (bizRate(sim.taxes, z) > BASE_TAX+3) say('tax');
   }
-  if (occ < .35 && !reasons.length) say(housesPeople(z) ? 'movingIn' : 'vacant', housesPeople(z) ? '正在入住：新居民从城外陆续搬来' : '暂时空置：再等等，或提高周边地价');
+  if (occ < .35 && !why.length) say(housesPeople(z) ? 'movingIn' : 'vacant');
  }
  const u = uses(b);
  const needs = analysis && housesPeople(z) ? needsAt(analysis.needs, idx) : undefined;
  const worst = analysis && housesPeople(z) ? worstNeed(analysis.needs, idx, age) : undefined;
  if (worst && why.length > 1) {
-  const paired = why.map((w, k) => ({ w, r: reasons[k] }));
-  paired.sort((p, q) => (WHY_NEED[p.w] === worst ? 0 : 1) - (WHY_NEED[q.w] === worst ? 0 : 1));
-  why.splice(0, why.length, ...paired.map(p => p.w));
-  reasons.splice(0, reasons.length, ...paired.map(p => p.r));
+  why.sort((p, q) => (WHY_NEED[p] === worst ? 0 : 1) - (WHY_NEED[q] === worst ? 0 : 1));
  }
  return {
   id: b.id, label: decorOf(b)?.label ?? specs[b.kind].label, decor: decorOf(b)?.line ?? (b.kind === 'university' ? UNIVERSITY.line : isLandmark(b.kind) ? LANDMARKS[b.kind].line : isLarge(b.kind) ? LARGE[b.kind].line : isFreight(b.kind) ? FREIGHT_SITES[b.kind].line : isPassenger(b.kind) ? touristVoice(analysis?.tourists ?? sim.tourists) : null), shop: shopOf(b)?.name ?? null, shopName: named.shops.get(b.id) ?? null,
@@ -456,35 +453,28 @@ const CHAIN_WHY: Record<string, [Why, Why]> = { food: ['noFood', 'noCrops'], dai
 // Money on a card: whole yuan from ¥10, one decimal below.
 const money = (v: number) => `¥${v >= 10 ? Math.round(v).toLocaleString('zh-CN') : v.toFixed(1)}`;
 // ci: the chain's index in CHAINS (its slot in a home's book). hb: the home's book (#103 step 3), to tell 买不到 from 买不起.
-function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, sim: SimState, b: Building, say: (w: Why, s: string) => void, hb?: HomeBook): BuildingReport['food'] {
+function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, b: Building, say: (w: Why) => void, hb?: HomeBook): BuildingReport['food'] {
  const gi = bal?.group.get(b.id), r = bal?.role.get(b.id); if (!bal || gi === undefined || !r) return null;
  const g = bal.groups[gi], share = bal.share.get(b.id) ?? 1, n = (v: number) => Math.round(v), low = share < .95, w = k.words, u = w.unit;
- const [home, raw] = CHAIN_WHY[k.id] ?? CHAIN_WHY.food, fix = !k.raw || g.raw > g.proc ? `加工跟不上，增建${w.procSite}` : `缺${w.raw}，划${w.rawZone}`;
+ const [home, raw] = CHAIN_WHY[k.id] ?? CHAIN_WHY.food;
  if (r.need) {
   // Money (#103 step 3): what the shops had but the home could not pay for is 买不起, said apart from 买不到.
   const want = hb?.want[ci] ?? 0, noFind = want > 0 ? (want-hb!.find[ci])/want : 1-share, noPay = want > 0 ? (hb!.find[ci]-hb!.bought[ci])/want : 0;
   const parts = [`买到 ${pct(share)}`, ...(noFind >= .01 ? [`买不到 ${pct(noFind)}`] : []), ...(noPay >= .01 ? [`买不起 ${pct(noPay)}`] : [])];
-  if (noPay >= .05) say('poor', `买不起足够的${w.name}（差 ${pct(noPay)}）：收入不够。附近有岗位、通勤短一些，就买得起了`);
-  // Supply first: shops can only sell what the network has. Only when they sell all they can is it a shortage of shops.
-  if (noFind >= .05) say(home, !supplyShort(g) && g.retail < g.need ? `买不到足够的${w.name}（${pct(1-noFind)}）：附近商店不够，增建商业区`
-   : !g.outside ? (k.raw ? `${w.out}（${pct(1-noFind)}）：这片路网不通城外，${w.name}只能靠本地${g.raw > g.proc ? `${w.procSite}加工（增建${w.procSite}）` : `${w.rawSite}（划${w.rawZone}）`}`
-    : `${w.out}（${pct(1-noFind)}）：这片路网不通城外，${w.raw}运不进来`)
-   : sim.money <= 0 ? `${w.out}（${pct(1-noFind)}）：城市资金为负，进口不起${w.name}` : `${w.name}不足（${pct(1-noFind)}）`);
+  if (noPay >= .05) say('poor');
+  if (noFind >= .05) say(home);
   return { label: w.name, value: `想买 ${n(r.need)} ${u}/天 · ${parts.join(' · ')}`, share };
  }
  if (r.retail) {
-  // Freight (#103 step 4): imports the cap kept out are a full road out of town, said as that.
-  if (low && g.heldIn >= 1) say('noStock', `${w.goods}缺货（${pct(share)}）：出入口的货运满了，进城的货排不上。把出城的路改成大道，或建一座货运站`);
-  else if (low) say('noStock', `${w.goods}缺货（${pct(share)}）：这片路网的${w.goods}不够卖，${fix}${g.outside ? '' : '，或连通城外进口'}`);
+  if (low) say('noStock');
   return { label: `${w.goods}零售`, value: `最多 ${n(r.retail)} ${u}/天 · 货源 ${pct(share)}`, share };
  }
  if (r.proc) {
-  if (low) say(raw, k.raw ? `缺原料（${pct(share)}）：同一路网的${w.rawSite}不够${g.outside ? '' : `，连通城外可进口${w.raw}`}`
-   : `缺${w.raw}（${pct(share)}）：${w.raw}只能从城外运来，这片路网不通城外`);
+  if (low) say(raw);
   return { label: `${k.raw ? '加工' : '组装'}${w.goods}`, value: `${n(r.proc)} ${u}/天 · ${w.raw} ${pct(share)}${g.heldOut >= 1 ? ' · 出城货运满了，有货运不出去' : ''}`, share };
  }
  if (!r.raw) return null;
- if (low) say('surplus', `${w.raw}用不完（${pct(share)}）：同一路网没有足够的${w.procSite}加工，也不通城外出口`);
+ if (low) say('surplus');
  return { label: `${w.raw}产出`, value: `${n(r.raw)} ${u}/天${g.outside && g.raw > g.proc ? ` · 富余${w.raw}出口` : ''}`, share };
 }
 
@@ -560,7 +550,6 @@ export function formatBuildingCard(r: BuildingReport): string {
   lines.push(`<div class="stat"><span>地价</span><b>${pct(r.landValue)}</b></div>`);
   if (r.zone===2 || r.zone===7 || r.zone===8 || r.zone===9) lines.push(`<div class="stat"><span>污染</span><b>${pct(r.pollution)}</b></div>`);
   lines.push(`<div class="stat"><span>${r.tax!.label}</span><b>${r.tax!.rate}%</b></div>`);
-  pushReasons(lines, r);
   return lines.join('');
  }
  const cov = ([['水电', r.coverage.utility], ['治安', r.coverage.police], ['消防', r.coverage.fire], ['教育', r.coverage.school], ['医疗', r.coverage.clinic], ['公园', r.coverage.park]] as const)
@@ -570,14 +559,8 @@ export function formatBuildingCard(r: BuildingReport): string {
  lines.push(`<div class="stat"><span>污染 / 噪音</span><b>${pct(r.pollution)} / ${pct(r.noise)}</b></div>`);
  if (r.tax) lines.push(`<div class="stat"><span>${r.tax.label}</span><b>${r.tax.rate}%</b></div>`);
  if (r.commute !== null) lines.push(`<div class="stat"><span>通勤</span><b>${isFinite(r.commute) ? `${Math.round(r.commute)} 分钟` : GAP_TEXT[r.employment?.gap ?? 'noRoute']}</b></div>`);
- pushReasons(lines, r);
  return lines.join('');
 }
-function pushReasons(lines: string[], r: BuildingReport) {
- if (r.reasons.length) lines.push(`<div class="eyebrow">空置或不生长</div><ul class="reasons">${r.reasons.map(s => `<li>${s}</li>`).join('')}</ul>`);
- else if (r.zone > 0) lines.push(`<p class="ok-line">状态尚可：继续改善周边会更好。</p>`);
-}
-
 // Re-export ROAD_COST for callers that only need inspect.
 export { ROAD_COST, TREE_COST, yuan, pct };
 

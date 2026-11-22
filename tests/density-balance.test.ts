@@ -52,15 +52,6 @@ test('a school with no street does not add capacity', () => {
  assert.equal(after.capacity, base.capacity);
 });
 
-test('the inspect card names the overloaded school and the fix', () => {
- const { c, homes } = schoolStreet(6), s = newState(), a = analyze(c, s);
- const r = inspectBuilding(c, s, a, homes[0]);
- assert.ok(r.reasons.some(t => t.includes('小学超负荷') && t.includes('再建一座小学')), r.reasons.join(' | '));
- put(c, 'school', 40, 21, 0, 0); put(c, 'school', 10, 21, 0, 0);
- const ok = inspectBuilding(c, s, analyze(c, s), homes[0]);
- assert.ok(!ok.reasons.some(t => t.includes('超负荷')), ok.reasons.join(' | '));
-});
-
 test('mixed-use demand follows homes even when its own shops out-supply shoppers', () => {
  assert.ok(demandOf({ r: 1, c: -1, i: 0 }, 6) > 0, 'a shop surplus no longer stalls mixed-use');
  assert.equal(demandOf({ r: 1, c: -1, i: 0 }, 6), MIXED_HOME_SHARE);
@@ -150,6 +141,6 @@ test('load is pooled per catchment: a crowded district across town does not thin
  const q = quiet.y*M+quiet.x, raw = serviceCoverage(c, 'school', Math.round(SERVICES.school.radius));
  assert.ok(Math.abs(a.coverage.school[q]-raw[q]) < 1e-6, 'the quiet street keeps its full coverage');
  const b = busy[0].y*M+busy[0].x; assert.ok(a.coverage.school[b] < raw[b], 'the busy street is thinned');
- assert.ok(!inspectBuilding(c, s, a, quiet).reasons.some(t => t.includes('超负荷')), 'no overload warning on the quiet street');
- assert.ok(inspectBuilding(c, s, a, busy[0]).reasons.some(t => t.includes('小学超负荷')));
+ assert.ok(!inspectBuilding(c, s, a, quiet).why.includes('overload'), 'no overload warning on the quiet street');
+ assert.ok(inspectBuilding(c, s, a, busy[0]).why.includes('overload'));
 });

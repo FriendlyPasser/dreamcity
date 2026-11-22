@@ -95,15 +95,6 @@ test('the card says 大型公共设施, its reach, its own capacity and its catc
  assert.match(facilityHint('powerplant', 1), / · 3×3 · 供给 6500 · /);
 });
 
-test('an overloaded 小学 asks for another primary school, not a secondary school', () => {
- const reasons = (level: number) => {
-  const { c, s } = town(level); build(c, s, 'school', 4); build(c, s, 'utility', 40);
-  for (let k = 0; k < 6; k++) c.place('home', 8+k*2, 21, 0, 0, { w: 2, d: 2, floors: 10 });
-  return inspectBuilding(c, s, analyze(c, s), c.at(9, 22)!).reasons.join('|');
- };
- assert.match(reasons(3), /小学超负荷.*再建一座小学(?!，或)/); assert.match(reasons(4), /小学超负荷.*再建一座小学(?!，或)/);
-});
-
 test('large facilities survive the worker snapshot, save, export / import; save 15 → 16 carries an older save over unchanged', () => {
  const posted: FromHost[] = [], h = new SimHost(x => posted.push(x), () => 0, m => posted.push(m));
  const { c, s } = town();

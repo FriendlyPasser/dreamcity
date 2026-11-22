@@ -345,12 +345,12 @@ test('age-differentiated satisfaction: child-heavy homes react more to joy/schoo
 
   // inspectBuilding skips elementary school missing & overload warnings when children share < 0.02.
   const seniorCard = inspectBuilding(c, s, noJobs, seniorHome);
-  assert.ok(!seniorCard.reasons.some(r => /小学|学校|教育/.test(r)), `senior card skips school warning: ${seniorCard.reasons.join(' | ')}`);
+  assert.ok(!seniorCard.why.some(w => w === 'school' || w === 'care' || w === 'overload'), `senior card skips school warning: ${seniorCard.why.join(' | ')}`);
   const familyHome = c.place('home', 28, 30, 0, 0, { w: 2, d: 2, floors: 2 })!;
   familyHome.occ = 1;
   familyHome.age = [0.4, 0.5, 0.1];
   const familyCard = inspectBuilding(c, s, analyze(c, s, false), familyHome);
-  assert.ok(familyCard.reasons.some(r => /小学|教育/.test(r)), `family card shows school warning: ${familyCard.reasons.join(' | ')}`);
+  assert.ok(familyCard.why.some(w => w === 'school' || w === 'care'), `family card shows school warning: ${familyCard.why.join(' | ')}`);
 
   const baseSaf = analyze(c, s, false);
   c.place('clinic', 18, 30, 0, 0);

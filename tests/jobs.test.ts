@@ -115,7 +115,7 @@ test('sim, building card, HUD tip and demand tip report employment apart from jo
  assert.ok(e.jobs > 0 && e.jobs < e.workers, `${e.jobs} jobs for ${e.workers} workers`);
  const r = inspectBuilding(c, s, a, homes[0]);
  assert.equal(r.employment!.workers, e.homes.get(homes[0].id)!.workers);
- assert.ok(r.reasons.some(x => x.startsWith('岗位不足')), r.reasons.join('|'));
+ assert.ok(r.why.includes('noJob'), r.why.join('|'));
  const card = formatBuildingCard(r);
  assert.match(card, /劳动力就业/); assert.match(card, /待业/);
  const shopCard = formatBuildingCard(inspectBuilding(c, s, a, shop));

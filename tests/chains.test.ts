@@ -81,7 +81,7 @@ test('appliances: tech parks assemble imported parts; surplus is exported; a net
  // The tech park's supply (its occupancy cap) and its card follow; the blockers point at the map edge.
  const s = newState(1), x = analyze(off.c, s);
  assert.equal(chainSupply(off.s[1], x), 0);
- assert.ok(inspectBuilding(off.c, s, x, off.s[1]).reasons.some(r => /零件只能从城外运来/.test(r)));
+ assert.ok(inspectBuilding(off.c, s, x, off.s[1]).why.includes('noParts'));
  assert.ok(inspectBuilding(off.c, s, x, off.n[0]).goods.some(l => l.label === '电器' && l.share === 0));
  assert.ok(growthBlockers(off.c, s, x).some(b => b.key === 'noAppl') && growthBlockers(off.c, s, x).some(b => b.key === 'noParts' && /地图边缘/.test(b.hint)));
  // Cards: the high-rise lists food, daily goods and appliances.
