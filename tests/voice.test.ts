@@ -102,6 +102,21 @@ test('the demo district: good days in every voice, and every sentence agrees wit
  assert.ok(GOOD.home.includes(line!)); assert.match(html, /状态尚可/);
 });
 
+test('tech parks have no sentence in any state; workshops keep their shared lines', () => {
+ const c = new City(N), b = put(c, 'lab', 10, 18), s = newState(1);
+ const r = inspectBuilding(c, s, analyze(c, s), b);
+ for (const why of [[], ...Object.keys(SAYS).map(w => [w as Why])]) {
+  const report = { ...r, why };
+  assert.equal(voiceOf(report.zone, why[0]), null);
+  assert.equal(voiceLine(report), null);
+  const html = formatBuildingCard(report);
+  assert.doesNotMatch(html, /class="voice"/);
+  assert.match(html, /^<div class="panel-title">科技厂房<small>2 层<\/small><\/div><div class="stat">/);
+ }
+ assert.equal(voiceOf(3, 'quiet'), 'mill');
+ assert.ok(linesOf('quiet', 'mill').includes(voiceLine({ id: 2, zone: 3, why: ['quiet'] })!));
+});
+
 test('unzoned buildings have no sentence', () => {
  const c = new City(N); road(c, 2, 20, 60, 20);
  const park = put(c, 'park', 10, 18), s = newState(1), a = analyze(c, s);
