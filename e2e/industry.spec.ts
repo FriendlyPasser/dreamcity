@@ -30,8 +30,9 @@ test('产业面板：三种商品各一张流量卡，在视口内完整可见�
   }
   for (const node of await dlg.locator('.ind-node:not([hidden]) button').all()) {
     expect(await node.evaluate(e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1), 'station text fits without clipping').toBe(true);
-    const sizes = await node.evaluate(e => Array.from(e.querySelectorAll('b, .ind-amount, .ind-capacity, .ind-unit')).map(n => parseFloat(getComputedStyle(n).fontSize)));
-    expect(Math.min(...sizes), 'station font never below 11px').toBeGreaterThanOrEqual(11);
+    const bounds = await node.boundingBox();
+    expect(bounds!.width).toBe(32); expect(bounds!.height).toBe(32);
+    await expect(node.locator('.ind-label')).toBeHidden();
   }
   if (vp.width < 600) for (const label of await dlg.locator('.ind-label, .ind-parts').all()) await expect(label).toBeHidden();
   const station = await dlg.locator('[data-chain="daily"] [data-stage="proc"]').elementHandle();
@@ -42,6 +43,9 @@ test('产业面板：三种商品各一张流量卡，在视口内完整可见�
   expect(await band!.evaluate(e => e === document.querySelector('[data-chain="daily"] [data-flow="stock"]')), 'ribbon survives live refresh').toBe(true);
   // 日用品 row, its processing link: the daily-goods supply layer.
   await dlg.locator('.ind-row[data-chain="daily"] .ind-node[data-stage="proc"] button').click();
+  await expect(dlg.locator('.ind-detail')).toContainText('加工');
+  await expect(dlg).toBeVisible();
+  await dlg.locator('.ind-detail button').click();
   await expect(dlg).toBeHidden();
   await expect(page.locator('#layer-legend-name')).toHaveText('日用品供应');
   await page.click('#rail-food');
@@ -53,6 +57,8 @@ test('产业面板：三种商品各一张流量卡，在视口内完整可见�
   await expect(dlg).toBeHidden();
 });
 
+test.describe('触屏流量详情', () => {
+test.use({ hasTouch: true });
 test('产业流量图：空城无假流量，自由建造的大数量保留完整数字且不溢出 @layout', async ({ page, game }) => {
   await game.boot();
   await game.newCity();
@@ -98,12 +104,23 @@ test('产业流量图：空城无假流量，自由建造的大数量保留完�
     const dimensions = await node.evaluate(e => ({label:e.getAttribute('aria-label'),width:e.clientWidth,scrollWidth:e.scrollWidth,height:e.clientHeight,scrollHeight:e.scrollHeight}));
     expect(dimensions.scrollHeight <= dimensions.height+1 && dimensions.scrollWidth <= dimensions.width+1, `large numbers stay complete: ${JSON.stringify(dimensions)}`).toBe(true);
   }
-  await expect(dlg.locator('[data-chain="food"] [data-stage="want"] .ind-amount')).toHaveText('2,200,000');
-  await expect(dlg.locator('[data-chain="food"] [data-stage="want"] .ind-capacity')).toContainText('3,000,000');
+  await expect(dlg.locator('[data-chain="food"] [data-stage="want"] button')).toHaveAttribute('aria-label', /2,200,000 \/ 3,000,000 份/);
+  await expect(dlg.locator('.ind-label').first()).toBeHidden();
+  await expect(dlg.locator('.ind-stages')).toContainText('居民');
+  if (process.env.SHOTS174 && viewport(page).width === 1440) {
+    await page.screenshot({ path:'/home/ubuntu/shots174/industry-flow.png' });
+  }
+  await dlg.locator('[data-chain="appl"] [data-stage="want"] button').tap();
+  await expect(dlg.locator('.ind-detail')).toContainText('2,200,000 / 3,000,000');
+  await expect(dlg.locator('.ind-detail')).toContainText('台');
+  if (process.env.SHOTS174 && viewport(page).width === 1440) {
+    await page.screenshot({ path:'/home/ubuntu/shots174/industry-detail.png' });
+  }
   await expect(dlg.locator('[data-chain="food"] [data-flow="imported"]')).toHaveAttribute('data-amount','1000000');
   await expect(dlg.locator('[data-chain="food"] [data-flow="exported"]')).toHaveAttribute('data-amount','500000');
   await expect(dlg.locator('[data-chain="food"] [data-flow="gap"]')).toHaveAttribute('data-amount','800000');
   await expect(dlg.locator('.ind-note, .ind-sub')).toHaveCount(0);
+});
 });
 
 test('产业面板：断了城外的路，日用品那一行标出短的一环（没有林场），点击跳到日用品供应图层', async ({ page, game }) => {
@@ -141,6 +158,8 @@ test('产业面板：断了城外的路，日用品那一行标出短的一环�
   expect(await row.locator('.ind-node.short button').evaluate(e => e.scrollWidth <= e.clientWidth+1 && e.scrollHeight <= e.clientHeight+1), 'shortage badge must not overflow station text').toBe(true);
   await expect(row.locator('[data-flow="gap"]')).toHaveAttribute('data-amount', /[1-9]/);
   await row.locator('.ind-node.short button').click();
+  await expect(page.locator('.ind-detail')).toContainText('木材不够');
+  await page.locator('.ind-detail button').click();
   await expect(page.locator('#industry-dialog')).toBeHidden();
   await expect(page.locator('#layer-legend-name')).toHaveText('日用品供应');
 });

@@ -18,7 +18,7 @@ const SHORT_ICON: Record<Short, { name: string; d: string }> = {
  broke: { name: '城市没钱进口', d: 'M4 7h16v13H4zM4 7l12-4v4M14 12h6v4h-6zM8 12v3m-2-1.5h4' },
  out: { name: '出城货运满了', d: 'M2 6h11v10H2zM13 10h4l3 3v3h-7M5 18h1m10 0h1M19 4v3m3-3v6' },
 };
-const nodeIcon = (r: IndustryRow, stage: Stage) => {
+const nodeIcon = (r: Pick<IndustryRow, 'id'>, stage: Stage) => {
  switch (stage) {
   case 'import': case 'export': return ICON.swap;
   case 'raw': return r.id === 'daily' ? ICON.tree : r.id === 'food' ? ICON.bread : ICON.bolt;
@@ -37,10 +37,26 @@ let jump: (layer: string) => void = () => {};
 let latest: IndustryInput | null = null;
 export function wireIndustry(onJump: (layer: string) => void) {
  jump = onJump;
+ const legend = document.querySelector('.ind-legend')!;
+ const sample = { id: 'food' as const };
+ legend.insertAdjacentHTML('beforebegin', `<div class="ind-stages" aria-label="工序图例">${(['import','raw','proc','sell','want','export'] as Stage[]).map((stage,i) => `<span><i class="ind-icon" aria-hidden="true">${nodeIcon(sample,stage)}</i>${['进口','原料','加工','商店','居民','出口'][i]}</span>`).join('')}</div>`);
+ legend.insertAdjacentHTML('afterend', '<div class="ind-detail" aria-live="polite"><span>悬停或点按节点、流量带查看数量</span> <button type="button" hidden>查看供应图层 →</button></div>');
+ const detail = document.querySelector<HTMLElement>('.ind-detail')!;
+ const show = (e: Event) => {
+  const target = e.target instanceof Element ? e.target.closest<HTMLElement>('.ind-node button, .ind-band') : null;
+  if (!target) return;
+  detail.querySelector('span')!.textContent = target.getAttribute('aria-label') || target.querySelector('title')?.textContent || '';
+  const link = detail.querySelector('button')!;
+  link.hidden = !target.dataset.layer;
+  link.onclick = () => { industryDialog().close(); jump(target.dataset.layer!); };
+ };
+ $('#industry-rows').addEventListener('pointerover', show);
+ $('#industry-rows').addEventListener('focusin', show);
+ $('#industry-rows').addEventListener('click', show);
  $('#industry-close').onclick = () => industryDialog().close();
  $('#industry-rows').onclick = e => {
   const t = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-layer]') : null;
-  if (!t) return;
+  if (!t || t.closest('.ind-node')) return;
   industryDialog().close(); jump(t.dataset.layer!);
  };
  let width = 0;
@@ -69,6 +85,7 @@ function paintRow(el: HTMLElement, r: IndustryRow) {
   path.style.display = band.amount > 0 && (band.to !== 'export' || geometry.nodes.some(n => n.stage === 'export' && n.visible)) ? '' : 'none';
   path.dataset.amount = `${band.amount}`; path.dataset.from = band.from; path.dataset.to = band.to;
   path.querySelector('title')!.textContent = band.title;
+  path.setAttribute('aria-label', band.title); path.setAttribute('tabindex', band.amount > 0 ? '0' : '-1');
  }
  const gap = svg.querySelector<SVGTextElement>('.ind-gap-number')!;
  gap.setAttribute('x', `${geometry.gapLabel.x}`); gap.setAttribute('y', `${geometry.gapLabel.y}`);
