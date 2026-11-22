@@ -185,10 +185,9 @@ export function planLine(city: City, line: BusLine, budget: number, tracks: Read
  const path: number[] = water?.path ?? (metro ? [] : [stopRoadTiles[0]]), at = water?.at ?? [0];
  for (let k = 1; !ferry && k < stops.length; k++) {
   const seg = free ? findPath(city, free, stopRoadTiles[k-1], stopRoadTiles[k])
-   : metro ? tunnelPath(n, tunnels, k === 1 ? under[0] : [path[path.length-1]], under[k]) : trackPath(n, tracks, stopRoadTiles[k-1], stopRoadTiles[k]);
+   : metro ? tunnelPath(n, tunnels, under[k-1], under[k]) : trackPath(n, tracks, stopRoadTiles[k-1], stopRoadTiles[k]);
   if (!seg) return { ...base, why: metro ? '有两站之间没有隧道相连' : tram ? '有两站之间没有轨道相连' : '有两站之间没有道路相连' };
-  if (!path.length) path.push(seg[0]);
-  path.push(...seg.slice(1)); at.push(path.length-1);
+  path.push(...(path[path.length-1] === seg[0] ? seg.slice(1) : seg)); at.push(path.length-1);
  }
  const buses = vehiclesFor(mode, budget, lineVehicles(line, mode)), roundTrip = 2*(path.length*mode.tileMinutes+stops.length*mode.dwell);
  const runs = buses*Math.max(1, Math.floor(mode.peak/roundTrip)), headway = roundTrip/buses;

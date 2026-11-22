@@ -65,6 +65,15 @@ test('a stray tunnel under one corner of a station does not cut off its connecte
  const stray = [...fed, 21*N+22].sort((a, b) => a-b), p = planTransit(c, [metro([ma, mb])], 1, [], [], stray).lines[0];
  assert.equal(p.ok, true, p.why); assert.equal(p.path[0], 22*N+23);
 });
+test('a middle station reached on one corner can leave from another corner', () => {
+ const c = new City(N);
+ for (let x = 0; x <= 60; x++) c.roads[10*N+x] = 1;
+ const [a, m, z] = [5, 30, 55].map(x => c.place('metrostation', x, 11)!.id);
+ const row = (y: number, x0: number, x1: number) => Array.from({ length: x1-x0+1 }, (_, i) => y*N+x0+i);
+ const tunnels = [...row(11, 5, 30), ...row(12, 5, 29), ...row(12, 31, 55)].sort((p, q) => p-q);
+ const p = planTransit(c, [metro([a, m, z])], 1, [], [], tunnels).lines[0];
+ assert.equal(p.ok, true, p.why); assert.equal(p.at.length, 3);
+});
 test('station refusals: locked, occupied, no road, no tunnel, money; free build', () => {
  const c = new City(32), s = state(), e: Edit = { t: 'stop', p: { x: 5, y: 5 }, mode: 'metro' };
  const refuse = (re: RegExp) => { const r = applyEdit(c, s, e); assert.equal(r.ok, false); assert.match(r.msg!, re); };
