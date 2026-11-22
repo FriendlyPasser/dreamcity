@@ -7,6 +7,7 @@ import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, demandWorkers, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type DemandCensus, type SimState, type Analysis } from './sim';
 import { dateLabel } from './seasons';
 import { canUse, MILESTONES, unlockLevel } from './progress';
+import { roadPlanRule } from './challenges';
 import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, freightReason, passengerReason, type Facility } from './edits';
 import { isFreight, FREIGHT_SITES, LANE_CARGO, type FreightKind } from './freight';
 import { isLandmark, LANDMARKS, type LandmarkKind } from './landmarks';
@@ -74,11 +75,13 @@ export function zonePlan(city: City, a: Point, b: Point, z: Zone): ZonePlan {
  return { cells, label: ZONE_NAME[z], water, closed };
 }
 
-export function roadCostTag(city: City, money: number, a: Point, b: Point, level: RoadLevel = 1, austerity = false): CostTag {
+// `rules`: the city's challenge, so a drag that breaks a map rule says so before it is let go (#84).
+export function roadCostTag(city: City, money: number, a: Point, b: Point, level: RoadLevel = 1, austerity = false, rules?: Pick<SimState, 'challenge'>): CostTag {
  const name = ROAD_LEVELS[level].name;
  if (austerity) return { text: `${name} · 紧缩中暂停新建`, bad: true };
  const plan = roadPlan(city, money, a, b, level);
  if (plan.closed) return { text: '未开放的地块：先在「扩张」里买下', bad: true };
+ const rule = rules ? roadPlanRule(city, rules, plan, level) : ''; if (rule) return { text: rule, bad: true };
  if (plan.blocked) return { text: '被建筑挡住', bad: true };
  if (!plan.fresh.length && !plan.changed.length) return { text: `已是${name}`, bad: true };
  const what = [plan.fresh.length ? `${plan.fresh.length} 格${name}` : '', plan.bridges ? `含 ${plan.bridges} 格桥` : '', plan.changed.length ? `改建 ${plan.changed.length} 格` : ''].filter(Boolean).join(' · ');

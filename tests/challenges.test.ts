@@ -10,6 +10,9 @@ import { SimHost, type FromHost } from '../src/simhost';
 import { cityLine } from '../src/saving';
 import { advanceMilestone, MILESTONES } from '../src/progress';
 import { playChallenge, PLAYS } from '../scripts/challengeplay';
+import { createDemo } from '../src/core';
+import { roadCostTag } from '../src/inspect';
+import { SAME_START } from '../src/challengeui';
 
 // Challenge maps (#84): fixed maps, rules the worker enforces, a month clock and a stamp.
 const fnv = (...arrs: ArrayLike<number>[]) => { let h = 0x811c9dc5; for (const a of arrs) for (let i = 0; i < a.length; i++) h = Math.imul(h^a[i], 0x01000193)>>>0; return h.toString(16); };
@@ -115,6 +118,28 @@ test('save 22: a challenge round-trips; every older save loads as a usual city; 
   const r = structuredClone(toStored(g)) as any; Object.assign(r.sim, bad);
   assert.throws(() => readSave(r), (e: unknown) => e instanceof SaveContentError, JSON.stringify(bad));
  }
+});
+
+test('save 22: an old (version 21) save loads as a usual city and runs day by day exactly as before', () => {
+ const city = createDemo(), s = newState(7); for (let d = 0; d < 20; d++) step(city, s);
+ const now = toStored({ city: city.serialize(), sim: structuredClone(s), savedAt: 1 });
+ const { challenge: _a, chMonths: _b, chDone: _c, ...oldSim } = now.sim, old = { ...now, version: 21, sim: oldSim };
+ const g = readSave(structuredClone(old)), c2 = loadCity(g, city.size).city, s2 = g.sim;
+ const a: string[] = [], b: string[] = [];
+ for (let d = 0; d < 60; d++) { step(city, s); step(c2, s2); a.push(`${s.pop}|${s.money}|${s.rng}|${s.milestone}|${city.buildings.size}`); b.push(`${s2.pop}|${s2.money}|${s2.rng}|${s2.milestone}|${c2.buildings.size}`); }
+ assert.equal(s2.challenge, ''); assert.equal(s2.chMonths, 0); assert.deepEqual(b, a);
+});
+
+test('challenge previews: a road drag that breaks a map rule says why before it is let go; a usual city is not told', () => {
+ const { city, s } = start('island');
+ const south = roadCostTag(city, s.money, { x: 128, y: 160 }, { x: 128, y: 180 }, 1, false, s);
+ assert.deepEqual(south, { text: '「河心岛」只能在渡口架桥。', bad: true });
+ const f = ISLAND_FORDS[0], ford = roadCostTag(city, s.money, { x: f.x0+2, y: f.y0-4 }, { x: f.x0+2, y: f.y1+4 }, 1, false, s);
+ assert.equal(ford.bad, false); assert.match(ford.text, /桥/);
+ assert.equal(roadCostTag(city, s.money, { x: 128, y: 160 }, { x: 128, y: 180 }, 1, false, newState(7)).bad, false);
+ const b = start('buses'), avenue = roadCostTag(b.city, b.s.money, { x: 110, y: 110 }, { x: 120, y: 110 }, 3, false, b.s);
+ assert.deepEqual(avenue, { text: '「公交之城」不能修这种路。', bad: true });
+ assert.match(SAME_START, /同一个开局.*月份/);
 });
 
 test('city list: a challenge city names its map; a stamped one shows the stamp and its months', () => {

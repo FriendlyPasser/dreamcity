@@ -136,6 +136,10 @@ export function bridgeRule(city: City, s: Pick<SimState, 'challenge'>, tiles: { 
  const f = limitsOf(s).fords; if (!f) return '';
  return tiles.some(p => city.water(p.x, p.y) && !f.some(b => inBox(b, p.x, p.y))) ? `「${challengeById(s.challenge)!.name}」只能在渡口架桥。` : '';
 }
+// The rule a road drag breaks, or '': the preview and applyEdit ask the same question.
+export function roadPlanRule(city: City, s: Pick<SimState, 'challenge'>, plan: { fresh: { x: number; y: number }[]; changed: unknown[] }, level: RoadLevel) {
+ return (plan.changed.length || plan.fresh.length ? roadRule(s, level) : '') || bridgeRule(city, s, plan.fresh);
+}
 export function expandRule(s: Pick<SimState, 'challenge'>) {
  return limitsOf(s).noExpand ? `「${challengeById(s.challenge)!.name}」不能扩张地图。` : '';
 }
