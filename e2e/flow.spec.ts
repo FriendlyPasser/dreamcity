@@ -116,6 +116,44 @@ test('覆盖图层：侧栏按钮打开 / 关闭图层与图例', async ({ page,
   await expect(page.locator('#layer-legend')).toBeVisible();
 });
 
+test('覆盖图层：从派出所图例按名称切换，再一键返回普通地图且不移动相机 @layout', async ({ page, game }) => {
+  await game.boot();
+  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('银杏街区');
+  await game.settled();
+  await game.look(125, 130, 1.2);
+  const camera = await game.dc(d => d.camera);
+  const police = page.locator('[data-info="layer:police"]');
+  const picker = page.getByRole('combobox', { name: '切换图层' });
+  const back = page.getByRole('button', { name: '返回普通地图' });
+  const legend = page.locator('#layer-legend');
+  await police.click();
+  await expect(page.locator('#layer-legend-name')).toHaveText('派出所覆盖');
+  await expect(picker.locator('option:checked')).toHaveText('派出所覆盖');
+  await expectClickable(page, ['#layer-picker', '#layer-return']);
+
+  await picker.selectOption({ label: '电器供应' });
+  await expect(page.locator('#layer-legend-name')).toHaveText('电器供应');
+  await expect(police).toHaveAttribute('aria-pressed', 'false');
+  await expect(picker.locator('option:checked')).toHaveText('电器供应');
+  expect(await game.dc(d => d.camera)).toEqual(camera);
+
+  await picker.selectOption({ label: '公共交通' });
+  await expect(page.locator('#transit-legend')).toBeVisible();
+  await expect(page.locator('#rail-bus')).toHaveClass(/\bactive\b/);
+  await expectClickable(page, ['#layer-picker', '#layer-return']);
+  await back.click();
+  await expect(legend).toBeHidden();
+  await expect(page.locator('#rail-bus')).not.toHaveClass(/\bactive\b/);
+  expect(await game.dc(d => d.camera)).toEqual(camera);
+
+  await police.click();
+  const speed = await game.speed();
+  await back.press('Space');
+  await expect(legend).toBeHidden();
+  await expect(police).toBeFocused();
+  expect(await game.speed()).toBe(speed);
+});
+
 test('隐藏界面：H 与按钮都能隐藏并恢复，恢复后控件可用', async ({ page, game }) => {
   await game.boot();
   await page.click('#hud-money');
