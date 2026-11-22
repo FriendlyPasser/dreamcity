@@ -675,3 +675,48 @@ A 仍为 `cef4ad83f1d1dc781048465b042acc314efea6ec`。B 是 `ce0d829` 上本次�
 正确性验证：与未优化 `ce0d829` 独立 worktree 对比，demo / mixed / stress 各额外运行 **20 天**，每天精确比较序列化 City、完整 SimState，以及 traffic / needs / happiness / economy / 三条商品链 / freight / tourists / age / wealth / health 等输出，全部一致。新增测试用原逐入口 Dijkstra 对照缓存结果，覆盖道路断开 / 恢复、跨 City、空图、目标编辑、入口名额变化；加权路线比较覆盖同目的地、多目的地、等距、重复 trip、断网及权重变化，并保留原始 trip 顺序。
 
 `npx tsc --noEmit` exit 0；相关测试 **88/88**，完整 `npm test` **612/612**。**没有修改任何既有 golden 指纹期望，没有新增持久状态或存档版本。** 本轮止于这些可验证的精确优化；stress host.advance 的严格不退化验收仍未完成，后续应继续检查游客加权路由和快照增量开销，而非隐藏残余或削减模拟。
+
+## #108 合入 #158 / #159 后：发布传输优化与 8 轮复测
+
+**按本任务“回到噪声内”的测量口径，本轮达到目标：三场景的 step / host.advance 均未检出显著变慢。** stress 的点估计仍为 step **+2.3%**、advance **+3.5%**，但配对 bootstrap 区间均包含 0。不能把“未检出差异”写成严格等价性证明，也没有证明新功能完全没有开销。上一节显著的 advance 退化在本轮不再显著。
+
+### 合并与改动
+
+先以普通 merge 合入 `origin/main` **`b2fc5ea1ced1a41d17c12c308c257bb87896e6b5`**（已含 #158 票价与 #159 分期），合并提交 **`f5952b81facecd00f2cddb6ac3405ca319d2d5b4`**；无冲突，保留 main 的全部 golden 期望。
+
+分析层原本已由 `analysisBuffers` 转移所有新分配的缓冲，不能为减小数字而删掉年龄 / 财富 / 健康等层。本轮改 `simhost.ts` 的建筑增量：
+
+- 小批量、首次全量、新建、形状 / 楼层 / 外观 / 财富档位变化仍发送普通 Building 对象。
+- 一批至少 32 个变化时，已有建筑若只变占用率、年龄、教育或健康，编码为 **Float64Array**，每行 8 个数：id、presence 位、occ、age 三项、edu、health；加入 transfer list，不再重复 structured-clone 整个建筑对象。
+- presence 区分字段不存在、显式 undefined、有值；Float64 不降低数值精度。host 内仅更新私有比较基线，receiver 的 BuildingMirror 重建新对象，不修改先前快照中的对象 / 年龄数组；完整快照仍清空旧基线。
+- 原有 seq、过期快照依次合并、建筑 id 顺序、删除 / 撤销 / 重载流程不变。不是游戏存档格式变更，没有新存档状态。
+- `perf.ts` 计数同时涵盖普通对象与数值行，必须在 transfer 脱离缓冲之前读取；建筑数值缓冲不计入 analysisBytes。两端共用同一份修改后的测量主体，runner 额外记录 `simhost.ts` 的源码哈希。
+
+单独对照同一 stress 第 13 天的主线程收到的数据：main 为 **4,938 个 Building 对象**，优化后为 **0 个 Building 对象 + 4,938 行 / 316,032 字节可转移数值**。重建后整张快照完全相同，未丢弃任何建筑状态。这是具体负载验证，不是每次采样都固定有 4,938 个变化。
+
+### 交错复测
+
+A 仍为 `cef4ad83f1d1dc781048465b042acc314efea6ec`，B 为上述 merge 上的本轮工作树。2026-11-22 **04:55:57–05:04:30 UTC**，同一 Node 22.12.0 / 主机，8 个 demo A/B → mixed A/B → stress A/B 轮次，共 **48 个独立进程，均 0 线路**。类型检查、完整单测与诊断 profile 先结束，计时没有并行运行本任务的其它构建 / 测试；平台后台服务仍在，启动快照与每次 load average 一并保留。
+
+继续 10 天预热、40 天采样；共同测量主体 SHA-256 为 **`f6abf67cb82a8a098aa1095c90dd1e8ca69b21c294b2e52bdeb269b168bca35b`**。与上一轮相比，只改了上述快照统计；step、advance 的计时边界、场景、样本定义及 bootstrap 20,000 次 / seed 108 不变。下面为每轮 p50 的中位数，括号为 8 次 p50 的 min–max，单位 ms。
+
+| 场景 | 指标 | A（范围） | B（范围） | B/A 差值 | 配对 bootstrap 95% 区间 |
+|---|---|---:|---:|---:|---:|
+| demo | step | 16.505（15.47–20.52） | 15.495（14.46–16.78） | **−6.1%** | −13.6%～−3.6% |
+| demo | host.advance | 18.755（16.86–20.73） | 16.735（15.39–18.79） | **−10.8%** | −13.5%～−4.6% |
+| mixed | step | 15.350（13.62–19.25） | 14.460（12.28–15.47） | **−5.8%** | −17.6%～0.0% |
+| mixed | host.advance | 19.010（16.63–20.41） | 15.705（14.33–17.65） | **−17.4%** | −22.9%～−8.4% |
+| stress | step | 168.290（162.42–176.25） | 172.095（166.22–174.97） | **+2.3%** | −1.1%～+5.8% |
+| stress | host.advance | 199.980（194.08–225.03） | 206.915（199.11–214.94） | **+3.5%** | −3.2%～+7.3% |
+
+原始记录：[perf-interleaved-publish-results.json](perf-interleaved-publish-results.json)。已验证 48 条记录、每场景每端 8 条、零线路、四份运行时源码哈希、共享测量主体哈希及全部 9 项统计汇总。固定先 A 后 B、样本只有 8 对、自然状态演进和共享主机等限制仍然适用。
+
+### Profile、剩余开销与正确性
+
+最终诊断 profile 聚合：[perf-interleaved-publish-profiles.json](perf-interleaved-publish-profiles.json)。stress 的 structuredClone self 为 **A 1,162 / B 1,164 ms**，已没有明显高于旧版的 clone self；publish inclusive 仍为 **A 1,426 / B 1,503 ms**，其中 delta 为 **105 / 215 ms**，BuildingMirror.apply 为 **16 / 29 ms**。这些是一次独立 profile 的采样窗口，不应直接当成每帧成本或与不同时间的旧 profile 做单因素因果归因。原始 profile 保存在本机 `/home/ubuntu/transit-perf-packed-final-profiles/`，未提交大文件。
+
+分析缓冲仍为 **4.52 → 6.88 MB**，游客加权路线、人口 / 经济 / 幸福等新增功能的计算也没有关闭。数值打包减少的是建筑对象的克隆与重复静态字段传输，不是减少分析内容；receiver 重建及 sender 编码也有成本。当前没有统计显著的残余退化需要宣称“固有成本无法修复”；正的 stress 点估计可能含真实新功能成本，也可能含本轮噪声，尚未隔离，**不能断言不可避免**。
+
+`npx tsc --noEmit` exit 0；相关测试 **38/38**，完整 `npm test` **633/633**。与 updated main 的独立 worktree 比较，demo / mixed / stress / multimodal 各 **20 天**的 City、SimState 和检查的分析输出均精确一致。另用真实 structuredClone + transfer 比较 stress 的首次全量及连续 **3 次日快照**，镜像重建后所有 analysis、sim、events、roads、zones、open、建筑及元数据完全一致。新增协议测试覆盖大批数值更新、字段 presence、历史快照独立性、混合普通 / 数值增量、无变化、空图重载、截断行及缺少基线的错误。
+
+**main 的 golden 全部保留，未改期望值；没有行为、确定性或存档版本变更。** 本轮达到的是这个 Node 基准的噪声内不退化，未验证浏览器 / Tauri 性能，也不是对所有硬件的零开销承诺。

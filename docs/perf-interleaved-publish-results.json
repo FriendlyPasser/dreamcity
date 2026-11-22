@@ -1,0 +1,3720 @@
+{
+  "metadata": {
+    "started": "2026-11-22T04:55:57.830Z",
+    "node": "v22.12.0",
+    "hostname": "devin-box",
+    "arch": "x64",
+    "cpu": "Intel(R) Xeon(R) Processor",
+    "memoryBytes": 8328228864,
+    "old": "cef4ad83f1d1dc781048465b042acc314efea6ec",
+    "main": "f5952b81facecd00f2cddb6ac3405ca319d2d5b4",
+    "sourcePerfSha256": "8bb2884e6f2e43189cebba651178396b24a8bf77a4b57f0d19fdfb5de5903064",
+    "sharedHarnessSha256": "f6abf67cb82a8a098aa1095c90dd1e8ca69b21c294b2e52bdeb269b168bca35b",
+    "warm": 10,
+    "samples": 40,
+    "rounds": 8,
+    "runtimeSources": {
+      "old": {
+        "tourism": null,
+        "traffic": "91b6dd31d36b85f1427be57dd60f2473fc0da9ebd8134585858e46c3c5304819",
+        "people": null,
+        "simhost": "8497dc6460d3aff2d85d1e6d060d8eb3358cd5ac15ab5b331b84740306ee9f96"
+      },
+      "main": {
+        "tourism": "36b3115eaaf80e630649b0a3f4be1e9a3f813297c5baf854e16a2d977997068c",
+        "traffic": "beb0302779606796905d97f74dbeaad68a58e2cf5299a61fadba78b2314681cb",
+        "people": "a5cdea801fb8d5e0be6d9b13966b07292e20df1d0282493728617dc6ce2e3490",
+        "simhost": "d41bf990341b2ec9675464c5b894927e45fc38e31ba341f19cd0911571d73879"
+      }
+    },
+    "order": "for each round: demo A/B, mixed A/B, stress A/B; A=old, B=main",
+    "bootstrapDraws": 20000,
+    "bootstrapSeed": 108,
+    "processBefore": [
+      "    PID %CPU COMMAND         COMMAND",
+      "  76449  1.2 amazon-ssm-agen /snap/amazon-ssm-agent/13349/amazon-ssm-agent",
+      "     50  0.4 kswapd0         [kswapd0]",
+      "   1320  0.4 devin-remote    /mnt/host_share/devin-remote",
+      "    407  0.3 snapd           /snap/snapd/current/usr/lib/snapd/snapd",
+      "   1395  0.1 pulseaudio      pulseaudio --start --exit-idle-time=-1",
+      "   1644  0.1 Xtigervnc       /usr/bin/Xtigervnc :0 -localhost=1 -desktop devin-box:0 (ubuntu) -rfbport 5901 -PasswordFile /opt/.devin/package/vnc_client/passwd -SecurityTypes VncAuth -auth /home/ubuntu/.Xauthority -SendPrimary=0 -geometry 2560x1920 -depth 24 -dpi 192",
+      "   2976  0.1 chrome          /opt/.devin/chrome/chrome/linux-156.0.8078.47/chrome-linux64/chrome --disable-field-trial-config --disable-background-networking --enable-features=NetworkService,NetworkServiceInProcess --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-features=ImprovedCookieControls,LazyFrameLoading,GlobalMediaControls,DestroyProfileOnBrowserClose,MediaRouter,DialMediaRouteProvider,AcceptCHFrame,AutoExpandDetailsElement,CertificateTransparencyComponentUpdater,AvoidUnnecessaryBeforeUnloadCheckSync,Translate,HttpsUpgrades,PaintHolding --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --enable-automation --disable-infobars --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --disable-blink-features=AutomationControlled --use-angle=swiftshader-webgl --noerrdialogs --auto-accept-browser-signin-for-tests --force-device-scale-factor=2 --ozone-override-screen-size=1280,928 --window-size=1280,928 --window-position=0,0 --start-maximized --disable-gpu --user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36; Devin/1.0; +devin.ai --remote-debugging-port=29229 --load-extension=/opt/.devin/package/chrome_extensions/adblock --user-data-dir=/home/ubuntu/.browser_data_dir",
+      "      1  0.0 systemd         /sbin/init",
+      "      2  0.0 kthreadd        [kthreadd]",
+      "      3  0.0 pool_workqueue_ [pool_workqueue_release]",
+      "      4  0.0 kworker/R-rcu_g [kworker/R-rcu_g]",
+      "      5  0.0 kworker/R-rcu_p [kworker/R-rcu_p]",
+      "      6  0.0 kworker/R-slub_ [kworker/R-slub_]",
+      "      7  0.0 kworker/R-netns [kworker/R-netns]",
+      "      9  0.0 kworker/0:0H-ev [kworker/0:0H-events_highpri]"
+    ],
+    "finished": "2026-11-22T05:04:30.280Z"
+  },
+  "results": [
+    {
+      "round": 1,
+      "scenario": "demo",
+      "side": "old",
+      "started": "2026-11-22T04:55:57.844Z",
+      "finished": "2026-11-22T04:56:02.234Z",
+      "load": [
+        2.8,
+        2.29,
+        1.77
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 708,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 826,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 21.29,
+          "p50": 18.99,
+          "p95": 40.69,
+          "p99": 45.25,
+          "max": 45.25
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 18.65,
+          "p50": 17.47,
+          "p95": 33.08,
+          "p99": 48.52,
+          "max": 48.52
+        },
+        "advance": {
+          "n": 40,
+          "mean": 23.2,
+          "p50": 20.73,
+          "p95": 45.99,
+          "p99": 56.05,
+          "max": 56.05
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.24,
+          "p50": 0.19,
+          "p95": 0.51,
+          "p99": 1.02,
+          "max": 1.02
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.02,
+          "p50": 0.02,
+          "p95": 0.03,
+          "p99": 0.04,
+          "max": 0.04
+        },
+        "snap": {
+          "buildings": 5,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 1,
+      "scenario": "demo",
+      "side": "main",
+      "started": "2026-11-22T04:56:02.235Z",
+      "finished": "2026-11-22T04:56:06.716Z",
+      "load": [
+        2.97,
+        2.34,
+        1.78
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 713,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 830,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 20.43,
+          "p50": 16.78,
+          "p95": 50.93,
+          "p99": 81.23,
+          "max": 81.23
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 18.78,
+          "p50": 14.8,
+          "p95": 43.96,
+          "p99": 56.4,
+          "max": 56.4
+        },
+        "advance": {
+          "n": 40,
+          "mean": 21.43,
+          "p50": 18.23,
+          "p95": 54.4,
+          "p99": 56.08,
+          "max": 56.08
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.27,
+          "p50": 0.21,
+          "p95": 0.68,
+          "p99": 1.64,
+          "max": 1.64
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.01,
+          "p50": 0.01,
+          "p95": 0.02,
+          "p99": 0.03,
+          "max": 0.03
+        },
+        "snap": {
+          "buildings": 19,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 30
+        }
+      }
+    },
+    {
+      "round": 1,
+      "scenario": "mixed",
+      "side": "old",
+      "started": "2026-11-22T04:56:06.716Z",
+      "finished": "2026-11-22T04:56:09.809Z",
+      "load": [
+        3.05,
+        2.37,
+        1.8
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 524,
+          "jobs": 903,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 620,
+        "jobs": 587,
+        "step": {
+          "n": 40,
+          "mean": 18.64,
+          "p50": 15.53,
+          "p95": 37.91,
+          "p99": 72.96,
+          "max": 72.96
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 14.2,
+          "p50": 13.3,
+          "p95": 22.07,
+          "p99": 24.89,
+          "max": 24.89
+        },
+        "advance": {
+          "n": 40,
+          "mean": 19.63,
+          "p50": 19.03,
+          "p95": 32.64,
+          "p99": 35.16,
+          "max": 35.16
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.22,
+          "p50": 0.17,
+          "p95": 0.53,
+          "p99": 0.95,
+          "max": 0.95
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.06,
+          "p50": 0.02,
+          "p95": 0.05,
+          "p99": 1.6,
+          "max": 1.6
+        },
+        "snap": {
+          "buildings": 26,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 1,
+      "scenario": "mixed",
+      "side": "main",
+      "started": "2026-11-22T04:56:09.809Z",
+      "finished": "2026-11-22T04:56:13.564Z",
+      "load": [
+        2.89,
+        2.34,
+        1.79
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 546,
+          "jobs": 904,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 638,
+        "jobs": 572,
+        "step": {
+          "n": 40,
+          "mean": 21.59,
+          "p50": 15.47,
+          "p95": 64.22,
+          "p99": 102.59,
+          "max": 102.59
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 18.76,
+          "p50": 15.69,
+          "p95": 51.27,
+          "p99": 72.92,
+          "max": 72.92
+        },
+        "advance": {
+          "n": 40,
+          "mean": 22.22,
+          "p50": 16.85,
+          "p95": 48.88,
+          "p99": 97.99,
+          "max": 97.99
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.37,
+          "p50": 0.22,
+          "p95": 1.99,
+          "p99": 2.02,
+          "max": 2.02
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.04,
+          "p50": 0.03,
+          "p95": 0.08,
+          "p99": 0.09,
+          "max": 0.09
+        },
+        "snap": {
+          "buildings": 50,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    },
+    {
+      "round": 1,
+      "scenario": "stress",
+      "side": "old",
+      "started": "2026-11-22T04:56:13.564Z",
+      "finished": "2026-11-22T04:56:39.376Z",
+      "load": [
+        2.89,
+        2.34,
+        1.79
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 75334,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 188.14,
+          "p50": 174.86,
+          "p95": 294.99,
+          "p99": 424.49,
+          "max": 424.49
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 150.05,
+          "p50": 142.72,
+          "p95": 190.85,
+          "p99": 214.64,
+          "max": 214.64
+        },
+        "advance": {
+          "n": 40,
+          "mean": 225.46,
+          "p50": 225.03,
+          "p95": 279.5,
+          "p99": 284.77,
+          "max": 284.77
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.98,
+          "p50": 3.02,
+          "p95": 4.13,
+          "p99": 4.78,
+          "max": 4.78
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.75,
+          "p50": 1.68,
+          "p95": 3.07,
+          "p99": 3.18,
+          "max": 3.18
+        },
+        "snap": {
+          "buildings": 0,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 1,
+      "scenario": "stress",
+      "side": "main",
+      "started": "2026-11-22T04:56:39.376Z",
+      "finished": "2026-11-22T04:57:05.900Z",
+      "load": [
+        2.57,
+        2.31,
+        1.8
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 69068,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 188.6,
+          "p50": 173.91,
+          "p95": 349.83,
+          "p99": 488.59,
+          "max": 488.59
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 161.76,
+          "p50": 152.38,
+          "p95": 241.35,
+          "p99": 287.79,
+          "max": 287.79
+        },
+        "advance": {
+          "n": 40,
+          "mean": 224.1,
+          "p50": 214.94,
+          "p95": 338.45,
+          "p99": 338.6,
+          "max": 338.6
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.47,
+          "p50": 2.05,
+          "p95": 4.69,
+          "p99": 10.65,
+          "max": 10.65
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.38,
+          "p50": 1.16,
+          "p95": 2.49,
+          "p99": 4.64,
+          "max": 4.64
+        },
+        "snap": {
+          "buildings": 3781,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    },
+    {
+      "round": 2,
+      "scenario": "demo",
+      "side": "old",
+      "started": "2026-11-22T04:57:05.900Z",
+      "finished": "2026-11-22T04:57:09.823Z",
+      "load": [
+        2.15,
+        2.24,
+        1.79
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 708,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 826,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 22.07,
+          "p50": 20.52,
+          "p95": 36.32,
+          "p99": 61.9,
+          "max": 61.9
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 16.17,
+          "p50": 15.55,
+          "p95": 20.48,
+          "p99": 50.63,
+          "max": 50.63
+        },
+        "advance": {
+          "n": 40,
+          "mean": 20.59,
+          "p50": 19.12,
+          "p95": 32.12,
+          "p99": 33.69,
+          "max": 33.69
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.23,
+          "p50": 0.17,
+          "p95": 0.76,
+          "p99": 0.91,
+          "max": 0.91
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.02,
+          "p50": 0.02,
+          "p95": 0.03,
+          "p99": 0.05,
+          "max": 0.05
+        },
+        "snap": {
+          "buildings": 5,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 2,
+      "scenario": "demo",
+      "side": "main",
+      "started": "2026-11-22T04:57:09.823Z",
+      "finished": "2026-11-22T04:57:14.195Z",
+      "load": [
+        2.38,
+        2.28,
+        1.81
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 713,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 830,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 20.59,
+          "p50": 16.19,
+          "p95": 58.2,
+          "p99": 79.32,
+          "max": 79.32
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 19.03,
+          "p50": 15.94,
+          "p95": 40.61,
+          "p99": 60.33,
+          "max": 60.33
+        },
+        "advance": {
+          "n": 40,
+          "mean": 20.1,
+          "p50": 17.12,
+          "p95": 40.6,
+          "p99": 49.58,
+          "max": 49.58
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.35,
+          "p50": 0.2,
+          "p95": 1.36,
+          "p99": 2.69,
+          "max": 2.69
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.01,
+          "p50": 0.01,
+          "p95": 0.02,
+          "p99": 0.03,
+          "max": 0.03
+        },
+        "snap": {
+          "buildings": 19,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 30
+        }
+      }
+    },
+    {
+      "round": 2,
+      "scenario": "mixed",
+      "side": "old",
+      "started": "2026-11-22T04:57:14.195Z",
+      "finished": "2026-11-22T04:57:17.453Z",
+      "load": [
+        2.27,
+        2.26,
+        1.8
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 524,
+          "jobs": 903,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 620,
+        "jobs": 587,
+        "step": {
+          "n": 40,
+          "mean": 20.27,
+          "p50": 19.25,
+          "p95": 30.34,
+          "p99": 83.98,
+          "max": 83.98
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 16.4,
+          "p50": 15.89,
+          "p95": 23.47,
+          "p99": 26.78,
+          "max": 26.78
+        },
+        "advance": {
+          "n": 40,
+          "mean": 20.54,
+          "p50": 20.41,
+          "p95": 28.38,
+          "p99": 28.41,
+          "max": 28.41
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.22,
+          "p50": 0.17,
+          "p95": 0.53,
+          "p99": 0.93,
+          "max": 0.93
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.02,
+          "p50": 0.02,
+          "p95": 0.07,
+          "p99": 0.09,
+          "max": 0.09
+        },
+        "snap": {
+          "buildings": 26,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 2,
+      "scenario": "mixed",
+      "side": "main",
+      "started": "2026-11-22T04:57:17.454Z",
+      "finished": "2026-11-22T04:57:20.672Z",
+      "load": [
+        2.27,
+        2.26,
+        1.8
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 546,
+          "jobs": 904,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 638,
+        "jobs": 572,
+        "step": {
+          "n": 40,
+          "mean": 19.14,
+          "p50": 14.76,
+          "p95": 40.33,
+          "p99": 123.31,
+          "max": 123.31
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 15.85,
+          "p50": 14.28,
+          "p95": 22.45,
+          "p99": 58.51,
+          "max": 58.51
+        },
+        "advance": {
+          "n": 40,
+          "mean": 18.75,
+          "p50": 16.02,
+          "p95": 48.68,
+          "p99": 65.71,
+          "max": 65.71
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.3,
+          "p50": 0.18,
+          "p95": 1.32,
+          "p99": 2.22,
+          "max": 2.22
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.03,
+          "p50": 0.03,
+          "p95": 0.04,
+          "p99": 0.05,
+          "max": 0.05
+        },
+        "snap": {
+          "buildings": 50,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    },
+    {
+      "round": 2,
+      "scenario": "stress",
+      "side": "old",
+      "started": "2026-11-22T04:57:20.673Z",
+      "finished": "2026-11-22T04:57:45.079Z",
+      "load": [
+        2.17,
+        2.24,
+        1.8
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 75334,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 177.66,
+          "p50": 169.12,
+          "p95": 236.27,
+          "p99": 328.54,
+          "max": 328.54
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 146.09,
+          "p50": 140.35,
+          "p95": 183.31,
+          "p99": 209.08,
+          "max": 209.08
+        },
+        "advance": {
+          "n": 40,
+          "mean": 208.67,
+          "p50": 201.29,
+          "p95": 250.8,
+          "p99": 379.05,
+          "max": 379.05
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.7,
+          "p50": 2.64,
+          "p95": 4.35,
+          "p99": 4.63,
+          "max": 4.63
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.95,
+          "p50": 1.6,
+          "p95": 2.86,
+          "p99": 12.61,
+          "max": 12.61
+        },
+        "snap": {
+          "buildings": 0,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 2,
+      "scenario": "stress",
+      "side": "main",
+      "started": "2026-11-22T04:57:45.083Z",
+      "finished": "2026-11-22T04:58:10.710Z",
+      "load": [
+        1.77,
+        2.14,
+        1.77
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 69068,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 182.41,
+          "p50": 174.97,
+          "p95": 319.8,
+          "p99": 392.59,
+          "max": 392.59
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 153.8,
+          "p50": 144.47,
+          "p95": 221.6,
+          "p99": 264.43,
+          "max": 264.43
+        },
+        "advance": {
+          "n": 40,
+          "mean": 217.92,
+          "p50": 213.29,
+          "p95": 316.62,
+          "p99": 353.82,
+          "max": 353.82
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.11,
+          "p50": 1.76,
+          "p95": 5,
+          "p99": 8.9,
+          "max": 8.9
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.22,
+          "p50": 1.07,
+          "p95": 2.46,
+          "p99": 3.86,
+          "max": 3.86
+        },
+        "snap": {
+          "buildings": 3781,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    },
+    {
+      "round": 3,
+      "scenario": "demo",
+      "side": "old",
+      "started": "2026-11-22T04:58:10.711Z",
+      "finished": "2026-11-22T04:58:14.477Z",
+      "load": [
+        2.06,
+        2.19,
+        1.8
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 708,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 826,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 17.78,
+          "p50": 16.73,
+          "p95": 30.83,
+          "p99": 33.55,
+          "max": 33.55
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 15.96,
+          "p50": 14.35,
+          "p95": 29.12,
+          "p99": 39.61,
+          "max": 39.61
+        },
+        "advance": {
+          "n": 40,
+          "mean": 20.29,
+          "p50": 18.85,
+          "p95": 32.69,
+          "p99": 41.96,
+          "max": 41.96
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.24,
+          "p50": 0.16,
+          "p95": 0.92,
+          "p99": 2.31,
+          "max": 2.31
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.02,
+          "p50": 0.02,
+          "p95": 0.03,
+          "p99": 0.03,
+          "max": 0.03
+        },
+        "snap": {
+          "buildings": 5,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 3,
+      "scenario": "demo",
+      "side": "main",
+      "started": "2026-11-22T04:58:14.477Z",
+      "finished": "2026-11-22T04:58:18.500Z",
+      "load": [
+        2.3,
+        2.24,
+        1.82
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 713,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 830,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 18.32,
+          "p50": 15.2,
+          "p95": 36.97,
+          "p99": 53.38,
+          "max": 53.38
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 18.04,
+          "p50": 13.96,
+          "p95": 45.69,
+          "p99": 48.1,
+          "max": 48.1
+        },
+        "advance": {
+          "n": 40,
+          "mean": 18.88,
+          "p50": 15.39,
+          "p95": 42.21,
+          "p99": 47.96,
+          "max": 47.96
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.27,
+          "p50": 0.2,
+          "p95": 1.32,
+          "p99": 1.4,
+          "max": 1.4
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.01,
+          "p50": 0.01,
+          "p95": 0.02,
+          "p99": 0.03,
+          "max": 0.03
+        },
+        "snap": {
+          "buildings": 19,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 30
+        }
+      }
+    },
+    {
+      "round": 3,
+      "scenario": "mixed",
+      "side": "old",
+      "started": "2026-11-22T04:58:18.500Z",
+      "finished": "2026-11-22T04:58:21.653Z",
+      "load": [
+        2.3,
+        2.24,
+        1.82
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 524,
+          "jobs": 903,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 620,
+        "jobs": 587,
+        "step": {
+          "n": 40,
+          "mean": 18.65,
+          "p50": 15.17,
+          "p95": 30.49,
+          "p99": 95.13,
+          "max": 95.13
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 15.18,
+          "p50": 13.82,
+          "p95": 24.91,
+          "p99": 36.15,
+          "max": 36.15
+        },
+        "advance": {
+          "n": 40,
+          "mean": 19.92,
+          "p50": 19.05,
+          "p95": 30.82,
+          "p99": 32.01,
+          "max": 32.01
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.19,
+          "p50": 0.16,
+          "p95": 0.53,
+          "p99": 0.86,
+          "max": 0.86
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.05,
+          "p50": 0.02,
+          "p95": 0.03,
+          "p99": 1.33,
+          "max": 1.33
+        },
+        "snap": {
+          "buildings": 26,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 3,
+      "scenario": "mixed",
+      "side": "main",
+      "started": "2026-11-22T04:58:21.653Z",
+      "finished": "2026-11-22T04:58:24.699Z",
+      "load": [
+        2.28,
+        2.23,
+        1.82
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 546,
+          "jobs": 904,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 638,
+        "jobs": 572,
+        "step": {
+          "n": 40,
+          "mean": 18.31,
+          "p50": 14.23,
+          "p95": 51.75,
+          "p99": 104.62,
+          "max": 104.62
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 14.33,
+          "p50": 12.85,
+          "p95": 28.88,
+          "p99": 51.65,
+          "max": 51.65
+        },
+        "advance": {
+          "n": 40,
+          "mean": 17.68,
+          "p50": 14.91,
+          "p95": 50.16,
+          "p99": 58.9,
+          "max": 58.9
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.23,
+          "p50": 0.18,
+          "p95": 0.62,
+          "p99": 1.35,
+          "max": 1.35
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.03,
+          "p50": 0.03,
+          "p95": 0.05,
+          "p99": 0.12,
+          "max": 0.12
+        },
+        "snap": {
+          "buildings": 50,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    },
+    {
+      "round": 3,
+      "scenario": "stress",
+      "side": "old",
+      "started": "2026-11-22T04:58:24.699Z",
+      "finished": "2026-11-22T04:58:49.856Z",
+      "load": [
+        2.49,
+        2.28,
+        1.84
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 75334,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 186.8,
+          "p50": 169.44,
+          "p95": 297.55,
+          "p99": 328.06,
+          "max": 328.06
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 149.18,
+          "p50": 138.54,
+          "p95": 209.3,
+          "p99": 359.84,
+          "max": 359.84
+        },
+        "advance": {
+          "n": 40,
+          "mean": 219.15,
+          "p50": 214.97,
+          "p95": 318.48,
+          "p99": 329.86,
+          "max": 329.86
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.65,
+          "p50": 2.26,
+          "p95": 5.33,
+          "p99": 6.05,
+          "max": 6.05
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.68,
+          "p50": 1.48,
+          "p95": 3.72,
+          "p99": 4.08,
+          "max": 4.08
+        },
+        "snap": {
+          "buildings": 0,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 3,
+      "scenario": "stress",
+      "side": "main",
+      "started": "2026-11-22T04:58:49.857Z",
+      "finished": "2026-11-22T04:59:14.666Z",
+      "load": [
+        2.1,
+        2.21,
+        1.82
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 69068,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 176.52,
+          "p50": 166.22,
+          "p95": 304.88,
+          "p99": 380.38,
+          "max": 380.38
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 150.18,
+          "p50": 143.25,
+          "p95": 202.34,
+          "p99": 265.43,
+          "max": 265.43
+        },
+        "advance": {
+          "n": 40,
+          "mean": 205.17,
+          "p50": 199.11,
+          "p95": 288.17,
+          "p99": 288.18,
+          "max": 288.18
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.05,
+          "p50": 1.66,
+          "p95": 4.23,
+          "p99": 7.14,
+          "max": 7.14
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.16,
+          "p50": 1.01,
+          "p95": 2.39,
+          "p99": 3.79,
+          "max": 3.79
+        },
+        "snap": {
+          "buildings": 3781,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    },
+    {
+      "round": 4,
+      "scenario": "demo",
+      "side": "old",
+      "started": "2026-11-22T04:59:14.666Z",
+      "finished": "2026-11-22T04:59:18.395Z",
+      "load": [
+        2.22,
+        2.23,
+        1.84
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 708,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 826,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 18.44,
+          "p50": 16.39,
+          "p95": 36.19,
+          "p99": 61.89,
+          "max": 61.89
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 15.36,
+          "p50": 14.56,
+          "p95": 21.97,
+          "p99": 47.07,
+          "max": 47.07
+        },
+        "advance": {
+          "n": 40,
+          "mean": 19.07,
+          "p50": 18.33,
+          "p95": 30.39,
+          "p99": 37.34,
+          "max": 37.34
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.19,
+          "p50": 0.15,
+          "p95": 0.47,
+          "p99": 0.88,
+          "max": 0.88
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.01,
+          "p50": 0.01,
+          "p95": 0.03,
+          "p99": 0.03,
+          "max": 0.03
+        },
+        "snap": {
+          "buildings": 5,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 4,
+      "scenario": "demo",
+      "side": "main",
+      "started": "2026-11-22T04:59:18.395Z",
+      "finished": "2026-11-22T04:59:22.408Z",
+      "load": [
+        2.22,
+        2.23,
+        1.84
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 713,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 830,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 17.58,
+          "p50": 14.96,
+          "p95": 38.42,
+          "p99": 44.98,
+          "max": 44.98
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 18.46,
+          "p50": 14.57,
+          "p95": 38.26,
+          "p99": 65.02,
+          "max": 65.02
+        },
+        "advance": {
+          "n": 40,
+          "mean": 19.61,
+          "p50": 16.51,
+          "p95": 35.64,
+          "p99": 62.77,
+          "max": 62.77
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.31,
+          "p50": 0.2,
+          "p95": 1.28,
+          "p99": 2.36,
+          "max": 2.36
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.03,
+          "p50": 0.01,
+          "p95": 0.02,
+          "p99": 0.57,
+          "max": 0.57
+        },
+        "snap": {
+          "buildings": 19,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 30
+        }
+      }
+    },
+    {
+      "round": 4,
+      "scenario": "mixed",
+      "side": "old",
+      "started": "2026-11-22T04:59:22.409Z",
+      "finished": "2026-11-22T04:59:25.558Z",
+      "load": [
+        2.37,
+        2.26,
+        1.86
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 524,
+          "jobs": 903,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 620,
+        "jobs": 587,
+        "step": {
+          "n": 40,
+          "mean": 18.75,
+          "p50": 15.73,
+          "p95": 26.6,
+          "p99": 84.55,
+          "max": 84.55
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 15.16,
+          "p50": 14.86,
+          "p95": 20.58,
+          "p99": 24.99,
+          "max": 24.99
+        },
+        "advance": {
+          "n": 40,
+          "mean": 20.27,
+          "p50": 19.82,
+          "p95": 33.17,
+          "p99": 39.71,
+          "max": 39.71
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.19,
+          "p50": 0.17,
+          "p95": 0.46,
+          "p99": 0.96,
+          "max": 0.96
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.02,
+          "p50": 0.02,
+          "p95": 0.03,
+          "p99": 0.04,
+          "max": 0.04
+        },
+        "snap": {
+          "buildings": 26,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 4,
+      "scenario": "mixed",
+      "side": "main",
+      "started": "2026-11-22T04:59:25.558Z",
+      "finished": "2026-11-22T04:59:28.470Z",
+      "load": [
+        2.18,
+        2.23,
+        1.85
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 546,
+          "jobs": 904,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 638,
+        "jobs": 572,
+        "step": {
+          "n": 40,
+          "mean": 17.29,
+          "p50": 12.28,
+          "p95": 48.14,
+          "p99": 129.49,
+          "max": 129.49
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 13.65,
+          "p50": 11.91,
+          "p95": 28.97,
+          "p99": 43.16,
+          "max": 43.16
+        },
+        "advance": {
+          "n": 40,
+          "mean": 16.1,
+          "p50": 14.33,
+          "p95": 27.48,
+          "p99": 33.36,
+          "max": 33.36
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.22,
+          "p50": 0.17,
+          "p95": 0.54,
+          "p99": 1.27,
+          "max": 1.27
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.03,
+          "p50": 0.03,
+          "p95": 0.04,
+          "p99": 0.05,
+          "max": 0.05
+        },
+        "snap": {
+          "buildings": 50,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    },
+    {
+      "round": 4,
+      "scenario": "stress",
+      "side": "old",
+      "started": "2026-11-22T04:59:28.470Z",
+      "finished": "2026-11-22T04:59:52.779Z",
+      "load": [
+        2.18,
+        2.23,
+        1.85
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 75334,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 179.2,
+          "p50": 176.25,
+          "p95": 229.5,
+          "p99": 257.9,
+          "max": 257.9
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 145.18,
+          "p50": 141.87,
+          "p95": 194.3,
+          "p99": 243.77,
+          "max": 243.77
+        },
+        "advance": {
+          "n": 40,
+          "mean": 211.64,
+          "p50": 199.54,
+          "p95": 287.54,
+          "p99": 327.59,
+          "max": 327.59
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.59,
+          "p50": 2.3,
+          "p95": 4.37,
+          "p99": 8.33,
+          "max": 8.33
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.52,
+          "p50": 1.47,
+          "p95": 2.26,
+          "p99": 2.63,
+          "max": 2.63
+        },
+        "snap": {
+          "buildings": 0,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 4,
+      "scenario": "stress",
+      "side": "main",
+      "started": "2026-11-22T04:59:52.779Z",
+      "finished": "2026-11-22T05:00:18.226Z",
+      "load": [
+        2.15,
+        2.22,
+        1.86
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 69068,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 183.32,
+          "p50": 171.82,
+          "p95": 297.19,
+          "p99": 500.59,
+          "max": 500.59
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 151.86,
+          "p50": 142.26,
+          "p95": 215.3,
+          "p99": 253.48,
+          "max": 253.48
+        },
+        "advance": {
+          "n": 40,
+          "mean": 219.11,
+          "p50": 214.9,
+          "p95": 337.87,
+          "p99": 365.5,
+          "max": 365.5
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.35,
+          "p50": 1.68,
+          "p95": 7.08,
+          "p99": 13.44,
+          "max": 13.44
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.21,
+          "p50": 0.99,
+          "p95": 3.47,
+          "p99": 3.85,
+          "max": 3.85
+        },
+        "snap": {
+          "buildings": 3781,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    },
+    {
+      "round": 5,
+      "scenario": "demo",
+      "side": "old",
+      "started": "2026-11-22T05:00:18.226Z",
+      "finished": "2026-11-22T05:00:21.819Z",
+      "load": [
+        1.74,
+        2.12,
+        1.83
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 708,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 826,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 17.81,
+          "p50": 16.58,
+          "p95": 34.86,
+          "p99": 42.18,
+          "max": 42.18
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 15.19,
+          "p50": 14.36,
+          "p95": 23.22,
+          "p99": 33.7,
+          "max": 33.7
+        },
+        "advance": {
+          "n": 40,
+          "mean": 19.04,
+          "p50": 18.83,
+          "p95": 29.28,
+          "p99": 35.72,
+          "max": 35.72
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.23,
+          "p50": 0.16,
+          "p95": 0.92,
+          "p99": 1.28,
+          "max": 1.28
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.01,
+          "p50": 0.02,
+          "p95": 0.03,
+          "p99": 0.03,
+          "max": 0.03
+        },
+        "snap": {
+          "buildings": 5,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 5,
+      "scenario": "demo",
+      "side": "main",
+      "started": "2026-11-22T05:00:21.819Z",
+      "finished": "2026-11-22T05:00:25.875Z",
+      "load": [
+        1.76,
+        2.12,
+        1.83
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 713,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 830,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 18.77,
+          "p50": 15.98,
+          "p95": 39.79,
+          "p99": 83.86,
+          "max": 83.86
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 18.17,
+          "p50": 16.25,
+          "p95": 41.59,
+          "p99": 45.72,
+          "max": 45.72
+        },
+        "advance": {
+          "n": 40,
+          "mean": 20.62,
+          "p50": 18.79,
+          "p95": 40,
+          "p99": 43.52,
+          "max": 43.52
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.3,
+          "p50": 0.21,
+          "p95": 0.65,
+          "p99": 3.31,
+          "max": 3.31
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.01,
+          "p50": 0.01,
+          "p95": 0.02,
+          "p99": 0.02,
+          "max": 0.02
+        },
+        "snap": {
+          "buildings": 19,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 30
+        }
+      }
+    },
+    {
+      "round": 5,
+      "scenario": "mixed",
+      "side": "old",
+      "started": "2026-11-22T05:00:25.876Z",
+      "finished": "2026-11-22T05:00:28.981Z",
+      "load": [
+        1.78,
+        2.12,
+        1.83
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 524,
+          "jobs": 903,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 620,
+        "jobs": 587,
+        "step": {
+          "n": 40,
+          "mean": 19.11,
+          "p50": 17.44,
+          "p95": 40.58,
+          "p99": 74.89,
+          "max": 74.89
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 14.03,
+          "p50": 13.28,
+          "p95": 21.51,
+          "p99": 25.18,
+          "max": 25.18
+        },
+        "advance": {
+          "n": 40,
+          "mean": 19.92,
+          "p50": 18.77,
+          "p95": 32.93,
+          "p99": 33.96,
+          "max": 33.96
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.2,
+          "p50": 0.16,
+          "p95": 0.45,
+          "p99": 0.99,
+          "max": 0.99
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.02,
+          "p50": 0.02,
+          "p95": 0.04,
+          "p99": 0.07,
+          "max": 0.07
+        },
+        "snap": {
+          "buildings": 26,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 5,
+      "scenario": "mixed",
+      "side": "main",
+      "started": "2026-11-22T05:00:28.981Z",
+      "finished": "2026-11-22T05:00:32.170Z",
+      "load": [
+        1.8,
+        2.12,
+        1.83
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 546,
+          "jobs": 904,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 638,
+        "jobs": 572,
+        "step": {
+          "n": 40,
+          "mean": 19.3,
+          "p50": 13.99,
+          "p95": 61.09,
+          "p99": 104.55,
+          "max": 104.55
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 15.58,
+          "p50": 13.3,
+          "p95": 31.07,
+          "p99": 47.21,
+          "max": 47.21
+        },
+        "advance": {
+          "n": 40,
+          "mean": 18.3,
+          "p50": 14.98,
+          "p95": 40.26,
+          "p99": 46.36,
+          "max": 46.36
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.24,
+          "p50": 0.18,
+          "p95": 0.65,
+          "p99": 1.32,
+          "max": 1.32
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.03,
+          "p50": 0.03,
+          "p95": 0.05,
+          "p99": 0.05,
+          "max": 0.05
+        },
+        "snap": {
+          "buildings": 50,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    },
+    {
+      "round": 5,
+      "scenario": "stress",
+      "side": "old",
+      "started": "2026-11-22T05:00:32.171Z",
+      "finished": "2026-11-22T05:00:55.573Z",
+      "load": [
+        1.8,
+        2.12,
+        1.83
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 75334,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 166.83,
+          "p50": 167.46,
+          "p95": 191.68,
+          "p99": 221.99,
+          "max": 221.99
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 140.71,
+          "p50": 136.38,
+          "p95": 197.29,
+          "p99": 238.18,
+          "max": 238.18
+        },
+        "advance": {
+          "n": 40,
+          "mean": 204.23,
+          "p50": 194.19,
+          "p95": 271.72,
+          "p99": 278.53,
+          "max": 278.53
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.43,
+          "p50": 2.25,
+          "p95": 4.01,
+          "p99": 6.51,
+          "max": 6.51
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.43,
+          "p50": 1.38,
+          "p95": 1.61,
+          "p99": 2.92,
+          "max": 2.92
+        },
+        "snap": {
+          "buildings": 0,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 5,
+      "scenario": "stress",
+      "side": "main",
+      "started": "2026-11-22T05:00:55.573Z",
+      "finished": "2026-11-22T05:01:21.083Z",
+      "load": [
+        1.85,
+        2.09,
+        1.83
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 69068,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 178.6,
+          "p50": 168.13,
+          "p95": 291.93,
+          "p99": 356.8,
+          "max": 356.8
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 155.21,
+          "p50": 149.95,
+          "p95": 219.43,
+          "p99": 287.54,
+          "max": 287.54
+        },
+        "advance": {
+          "n": 40,
+          "mean": 215.5,
+          "p50": 206.11,
+          "p95": 319.94,
+          "p99": 341.1,
+          "max": 341.1
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.16,
+          "p50": 1.88,
+          "p95": 6.15,
+          "p99": 6.16,
+          "max": 6.16
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.28,
+          "p50": 1.09,
+          "p95": 2.49,
+          "p99": 2.49,
+          "max": 2.49
+        },
+        "snap": {
+          "buildings": 3781,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    },
+    {
+      "round": 6,
+      "scenario": "demo",
+      "side": "old",
+      "started": "2026-11-22T05:01:21.083Z",
+      "finished": "2026-11-22T05:01:24.743Z",
+      "load": [
+        1.8,
+        2.07,
+        1.83
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 708,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 826,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 17.18,
+          "p50": 15.47,
+          "p95": 27.24,
+          "p99": 55.6,
+          "max": 55.6
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 15.15,
+          "p50": 13.79,
+          "p95": 34.65,
+          "p99": 46.2,
+          "max": 46.2
+        },
+        "advance": {
+          "n": 40,
+          "mean": 17.2,
+          "p50": 16.86,
+          "p95": 25.32,
+          "p99": 26.34,
+          "max": 26.34
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.19,
+          "p50": 0.16,
+          "p95": 0.4,
+          "p99": 0.93,
+          "max": 0.93
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.02,
+          "p50": 0.02,
+          "p95": 0.03,
+          "p99": 0.03,
+          "max": 0.03
+        },
+        "snap": {
+          "buildings": 5,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 6,
+      "scenario": "demo",
+      "side": "main",
+      "started": "2026-11-22T05:01:24.744Z",
+      "finished": "2026-11-22T05:01:29.599Z",
+      "load": [
+        2.05,
+        2.11,
+        1.85
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 713,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 830,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 18.38,
+          "p50": 14.46,
+          "p95": 46.93,
+          "p99": 64.48,
+          "max": 64.48
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 18.57,
+          "p50": 15.58,
+          "p95": 44.76,
+          "p99": 51.41,
+          "max": 51.41
+        },
+        "advance": {
+          "n": 40,
+          "mean": 19.83,
+          "p50": 16.43,
+          "p95": 40.99,
+          "p99": 42.79,
+          "max": 42.79
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.25,
+          "p50": 0.2,
+          "p95": 0.56,
+          "p99": 1.47,
+          "max": 1.47
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.01,
+          "p50": 0.01,
+          "p95": 0.02,
+          "p99": 0.02,
+          "max": 0.02
+        },
+        "snap": {
+          "buildings": 19,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 30
+        }
+      }
+    },
+    {
+      "round": 6,
+      "scenario": "mixed",
+      "side": "old",
+      "started": "2026-11-22T05:01:29.599Z",
+      "finished": "2026-11-22T05:01:32.539Z",
+      "load": [
+        2.05,
+        2.11,
+        1.85
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 524,
+          "jobs": 903,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 620,
+        "jobs": 587,
+        "step": {
+          "n": 40,
+          "mean": 16.59,
+          "p50": 13.62,
+          "p95": 24.13,
+          "p99": 72.43,
+          "max": 72.43
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 13.99,
+          "p50": 12.68,
+          "p95": 26.59,
+          "p99": 27.2,
+          "max": 27.2
+        },
+        "advance": {
+          "n": 40,
+          "mean": 17.61,
+          "p50": 16.63,
+          "p95": 27.32,
+          "p99": 42.56,
+          "max": 42.56
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.19,
+          "p50": 0.15,
+          "p95": 0.46,
+          "p99": 1.04,
+          "max": 1.04
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.02,
+          "p50": 0.02,
+          "p95": 0.03,
+          "p99": 0.04,
+          "max": 0.04
+        },
+        "snap": {
+          "buildings": 26,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 6,
+      "scenario": "mixed",
+      "side": "main",
+      "started": "2026-11-22T05:01:32.539Z",
+      "finished": "2026-11-22T05:01:36.047Z",
+      "load": [
+        2.05,
+        2.11,
+        1.85
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 546,
+          "jobs": 904,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 638,
+        "jobs": 572,
+        "step": {
+          "n": 40,
+          "mean": 21.34,
+          "p50": 15.47,
+          "p95": 46.89,
+          "p99": 107.41,
+          "max": 107.41
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 18.37,
+          "p50": 15.52,
+          "p95": 42.96,
+          "p99": 57.45,
+          "max": 57.45
+        },
+        "advance": {
+          "n": 40,
+          "mean": 21.33,
+          "p50": 17.65,
+          "p95": 47.33,
+          "p99": 57.71,
+          "max": 57.71
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.3,
+          "p50": 0.19,
+          "p95": 0.8,
+          "p99": 2.33,
+          "max": 2.33
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.07,
+          "p50": 0.03,
+          "p95": 0.14,
+          "p99": 1.32,
+          "max": 1.32
+        },
+        "snap": {
+          "buildings": 50,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    },
+    {
+      "round": 6,
+      "scenario": "stress",
+      "side": "old",
+      "started": "2026-11-22T05:01:36.047Z",
+      "finished": "2026-11-22T05:01:59.383Z",
+      "load": [
+        2.29,
+        2.16,
+        1.87
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 75334,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 171.31,
+          "p50": 163.08,
+          "p95": 209.6,
+          "p99": 299.92,
+          "max": 299.92
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 139.84,
+          "p50": 136.98,
+          "p95": 189.16,
+          "p99": 189.63,
+          "max": 189.63
+        },
+        "advance": {
+          "n": 40,
+          "mean": 198.37,
+          "p50": 194.21,
+          "p95": 228.62,
+          "p99": 256.1,
+          "max": 256.1
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.35,
+          "p50": 2.14,
+          "p95": 3.5,
+          "p99": 7.9,
+          "max": 7.9
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.43,
+          "p50": 1.4,
+          "p95": 1.64,
+          "p99": 2.94,
+          "max": 2.94
+        },
+        "snap": {
+          "buildings": 0,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 6,
+      "scenario": "stress",
+      "side": "main",
+      "started": "2026-11-22T05:01:59.384Z",
+      "finished": "2026-11-22T05:02:24.329Z",
+      "load": [
+        1.96,
+        2.1,
+        1.85
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 69068,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 177.38,
+          "p50": 169.4,
+          "p95": 324.06,
+          "p99": 423.92,
+          "max": 423.92
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 149.87,
+          "p50": 144.27,
+          "p95": 192.25,
+          "p99": 242.94,
+          "max": 242.94
+        },
+        "advance": {
+          "n": 40,
+          "mean": 210.56,
+          "p50": 199.72,
+          "p95": 318.34,
+          "p99": 322.1,
+          "max": 322.1
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.13,
+          "p50": 1.63,
+          "p95": 7.03,
+          "p99": 11.77,
+          "max": 11.77
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.09,
+          "p50": 0.89,
+          "p95": 2.45,
+          "p99": 4.8,
+          "max": 4.8
+        },
+        "snap": {
+          "buildings": 3781,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    },
+    {
+      "round": 7,
+      "scenario": "demo",
+      "side": "old",
+      "started": "2026-11-22T05:02:24.329Z",
+      "finished": "2026-11-22T05:02:28.063Z",
+      "load": [
+        1.8,
+        2.06,
+        1.84
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 708,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 826,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 17.63,
+          "p50": 16.43,
+          "p95": 29.16,
+          "p99": 31.03,
+          "max": 31.03
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 16.19,
+          "p50": 14.07,
+          "p95": 27.08,
+          "p99": 42.42,
+          "max": 42.42
+        },
+        "advance": {
+          "n": 40,
+          "mean": 19.34,
+          "p50": 18.6,
+          "p95": 34.09,
+          "p99": 34.91,
+          "max": 34.91
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.21,
+          "p50": 0.17,
+          "p95": 0.41,
+          "p99": 1.27,
+          "max": 1.27
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.02,
+          "p50": 0.02,
+          "p95": 0.04,
+          "p99": 0.05,
+          "max": 0.05
+        },
+        "snap": {
+          "buildings": 5,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 7,
+      "scenario": "demo",
+      "side": "main",
+      "started": "2026-11-22T05:02:28.064Z",
+      "finished": "2026-11-22T05:02:32.216Z",
+      "load": [
+        1.8,
+        2.06,
+        1.84
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 713,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 830,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 21.09,
+          "p50": 15.79,
+          "p95": 61.38,
+          "p99": 71.59,
+          "max": 71.59
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 17.81,
+          "p50": 15.14,
+          "p95": 36.43,
+          "p99": 47.6,
+          "max": 47.6
+        },
+        "advance": {
+          "n": 40,
+          "mean": 20.86,
+          "p50": 16.96,
+          "p95": 37,
+          "p99": 47.97,
+          "max": 47.97
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.38,
+          "p50": 0.19,
+          "p95": 3.42,
+          "p99": 3.59,
+          "max": 3.59
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.01,
+          "p50": 0.01,
+          "p95": 0.02,
+          "p99": 0.03,
+          "max": 0.03
+        },
+        "snap": {
+          "buildings": 19,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 30
+        }
+      }
+    },
+    {
+      "round": 7,
+      "scenario": "mixed",
+      "side": "old",
+      "started": "2026-11-22T05:02:32.217Z",
+      "finished": "2026-11-22T05:02:35.322Z",
+      "load": [
+        2.06,
+        2.1,
+        1.86
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 524,
+          "jobs": 903,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 620,
+        "jobs": 587,
+        "step": {
+          "n": 40,
+          "mean": 18.39,
+          "p50": 15.08,
+          "p95": 33.06,
+          "p99": 65.76,
+          "max": 65.76
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 15.16,
+          "p50": 14.64,
+          "p95": 25.04,
+          "p99": 25.47,
+          "max": 25.47
+        },
+        "advance": {
+          "n": 40,
+          "mean": 20.05,
+          "p50": 18.99,
+          "p95": 40.29,
+          "p99": 41.42,
+          "max": 41.42
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.2,
+          "p50": 0.15,
+          "p95": 0.52,
+          "p99": 0.89,
+          "max": 0.89
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.02,
+          "p50": 0.02,
+          "p95": 0.03,
+          "p99": 0.04,
+          "max": 0.04
+        },
+        "snap": {
+          "buildings": 26,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 7,
+      "scenario": "mixed",
+      "side": "main",
+      "started": "2026-11-22T05:02:35.323Z",
+      "finished": "2026-11-22T05:02:38.605Z",
+      "load": [
+        2.3,
+        2.15,
+        1.88
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 546,
+          "jobs": 904,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 638,
+        "jobs": 572,
+        "step": {
+          "n": 40,
+          "mean": 18.98,
+          "p50": 13.57,
+          "p95": 53.64,
+          "p99": 127.55,
+          "max": 127.55
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 17.11,
+          "p50": 15.93,
+          "p95": 49.39,
+          "p99": 55.03,
+          "max": 55.03
+        },
+        "advance": {
+          "n": 40,
+          "mean": 18.14,
+          "p50": 16.16,
+          "p95": 39.52,
+          "p99": 42.06,
+          "max": 42.06
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.23,
+          "p50": 0.17,
+          "p95": 0.6,
+          "p99": 1.31,
+          "max": 1.31
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.08,
+          "p50": 0.03,
+          "p95": 0.12,
+          "p99": 2.07,
+          "max": 2.07
+        },
+        "snap": {
+          "buildings": 50,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    },
+    {
+      "round": 7,
+      "scenario": "stress",
+      "side": "old",
+      "started": "2026-11-22T05:02:38.605Z",
+      "finished": "2026-11-22T05:03:02.012Z",
+      "load": [
+        2.3,
+        2.15,
+        1.88
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 75334,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 172.78,
+          "p50": 162.42,
+          "p95": 220.8,
+          "p99": 277.75,
+          "max": 277.75
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 140.39,
+          "p50": 137.07,
+          "p95": 170.1,
+          "p99": 192.6,
+          "max": 192.6
+        },
+        "advance": {
+          "n": 40,
+          "mean": 199.51,
+          "p50": 194.08,
+          "p95": 245.11,
+          "p99": 265.85,
+          "max": 265.85
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.45,
+          "p50": 2.39,
+          "p95": 3.85,
+          "p99": 4.48,
+          "max": 4.48
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.46,
+          "p50": 1.41,
+          "p95": 1.73,
+          "p99": 2.7,
+          "max": 2.7
+        },
+        "snap": {
+          "buildings": 0,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 7,
+      "scenario": "stress",
+      "side": "main",
+      "started": "2026-11-22T05:03:02.012Z",
+      "finished": "2026-11-22T05:03:27.605Z",
+      "load": [
+        1.99,
+        2.09,
+        1.87
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 69068,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 187.77,
+          "p50": 174.37,
+          "p95": 304.83,
+          "p99": 409.11,
+          "max": 409.11
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 154.25,
+          "p50": 147.41,
+          "p95": 245.46,
+          "p99": 286.87,
+          "max": 286.87
+        },
+        "advance": {
+          "n": 40,
+          "mean": 218.1,
+          "p50": 203.94,
+          "p95": 334.12,
+          "p99": 350.13,
+          "max": 350.13
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.13,
+          "p50": 1.77,
+          "p95": 5.94,
+          "p99": 8.57,
+          "max": 8.57
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.28,
+          "p50": 1.06,
+          "p95": 3.26,
+          "p99": 4.18,
+          "max": 4.18
+        },
+        "snap": {
+          "buildings": 3781,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    },
+    {
+      "round": 8,
+      "scenario": "demo",
+      "side": "old",
+      "started": "2026-11-22T05:03:27.606Z",
+      "finished": "2026-11-22T05:03:31.233Z",
+      "load": [
+        1.65,
+        2,
+        1.84
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 708,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 826,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 17.29,
+          "p50": 15.93,
+          "p95": 28.61,
+          "p99": 32.58,
+          "max": 32.58
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 15.65,
+          "p50": 13.73,
+          "p95": 39.69,
+          "p99": 48.34,
+          "max": 48.34
+        },
+        "advance": {
+          "n": 40,
+          "mean": 19.29,
+          "p50": 18.68,
+          "p95": 33.01,
+          "p99": 42.15,
+          "max": 42.15
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.26,
+          "p50": 0.17,
+          "p95": 0.9,
+          "p99": 2,
+          "max": 2
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.02,
+          "p50": 0.02,
+          "p95": 0.03,
+          "p99": 0.03,
+          "max": 0.03
+        },
+        "snap": {
+          "buildings": 5,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 8,
+      "scenario": "demo",
+      "side": "main",
+      "started": "2026-11-22T05:03:31.234Z",
+      "finished": "2026-11-22T05:03:35.129Z",
+      "load": [
+        1.92,
+        2.05,
+        1.86
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 129,
+          "pop": 713,
+          "jobs": 468,
+          "day": 30,
+          "lines": 0
+        },
+        "name": "demo",
+        "buildings": 129,
+        "pop": 830,
+        "jobs": 485,
+        "step": {
+          "n": 40,
+          "mean": 17.37,
+          "p50": 14.52,
+          "p95": 49.58,
+          "p99": 51.76,
+          "max": 51.76
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 16.86,
+          "p50": 14.54,
+          "p95": 34.53,
+          "p99": 44.41,
+          "max": 44.41
+        },
+        "advance": {
+          "n": 40,
+          "mean": 18.78,
+          "p50": 16.17,
+          "p95": 37.26,
+          "p99": 57.78,
+          "max": 57.78
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.24,
+          "p50": 0.2,
+          "p95": 0.56,
+          "p99": 1.31,
+          "max": 1.31
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.01,
+          "p50": 0.01,
+          "p95": 0.02,
+          "p99": 0.02,
+          "max": 0.02
+        },
+        "snap": {
+          "buildings": 19,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 30
+        }
+      }
+    },
+    {
+      "round": 8,
+      "scenario": "mixed",
+      "side": "old",
+      "started": "2026-11-22T05:03:35.130Z",
+      "finished": "2026-11-22T05:03:38.084Z",
+      "load": [
+        1.85,
+        2.04,
+        1.85
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 524,
+          "jobs": 903,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 620,
+        "jobs": 587,
+        "step": {
+          "n": 40,
+          "mean": 18.04,
+          "p50": 15.15,
+          "p95": 35.95,
+          "p99": 50.09,
+          "max": 50.09
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 14.53,
+          "p50": 12.91,
+          "p95": 26.3,
+          "p99": 51.66,
+          "max": 51.66
+        },
+        "advance": {
+          "n": 40,
+          "mean": 18.2,
+          "p50": 17.14,
+          "p95": 30.22,
+          "p99": 31.75,
+          "max": 31.75
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.25,
+          "p50": 0.15,
+          "p95": 0.42,
+          "p99": 3.04,
+          "max": 3.04
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.02,
+          "p50": 0.02,
+          "p95": 0.04,
+          "p99": 0.04,
+          "max": 0.04
+        },
+        "snap": {
+          "buildings": 26,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 8,
+      "scenario": "mixed",
+      "side": "main",
+      "started": "2026-11-22T05:03:38.084Z",
+      "finished": "2026-11-22T05:03:41.191Z",
+      "load": [
+        1.85,
+        2.04,
+        1.85
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 131,
+          "pop": 546,
+          "jobs": 904,
+          "day": 10,
+          "lines": 0
+        },
+        "name": "mixed",
+        "buildings": 131,
+        "pop": 638,
+        "jobs": 572,
+        "step": {
+          "n": 40,
+          "mean": 18.59,
+          "p50": 14.69,
+          "p95": 46.57,
+          "p99": 101.05,
+          "max": 101.05
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 15.94,
+          "p50": 13.03,
+          "p95": 30.77,
+          "p99": 52.06,
+          "max": 52.06
+        },
+        "advance": {
+          "n": 40,
+          "mean": 18.98,
+          "p50": 15.39,
+          "p95": 45.2,
+          "p99": 48.85,
+          "max": 48.85
+        },
+        "publish": {
+          "n": 40,
+          "mean": 0.32,
+          "p50": 0.18,
+          "p95": 2.2,
+          "p99": 3.3,
+          "max": 3.3
+        },
+        "merge": {
+          "n": 40,
+          "mean": 0.03,
+          "p50": 0.03,
+          "p95": 0.04,
+          "p99": 0.05,
+          "max": 0.05
+        },
+        "snap": {
+          "buildings": 50,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    },
+    {
+      "round": 8,
+      "scenario": "stress",
+      "side": "old",
+      "started": "2026-11-22T05:03:41.191Z",
+      "finished": "2026-11-22T05:04:04.487Z",
+      "load": [
+        1.94,
+        2.05,
+        1.86
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 75334,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 169.52,
+          "p50": 164.67,
+          "p95": 234.44,
+          "p99": 282.45,
+          "max": 282.45
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 139.53,
+          "p50": 137.05,
+          "p95": 174.75,
+          "p99": 203.09,
+          "max": 203.09
+        },
+        "advance": {
+          "n": 40,
+          "mean": 200.47,
+          "p50": 200.42,
+          "p95": 226.82,
+          "p99": 264.34,
+          "max": 264.34
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.25,
+          "p50": 2.12,
+          "p95": 3.33,
+          "p99": 5.7,
+          "max": 5.7
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.42,
+          "p50": 1.38,
+          "p95": 2.56,
+          "p99": 2.86,
+          "max": 2.86
+        },
+        "snap": {
+          "buildings": 0,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 4521984,
+          "transfer": 21
+        }
+      }
+    },
+    {
+      "round": 8,
+      "scenario": "stress",
+      "side": "main",
+      "started": "2026-11-22T05:04:04.488Z",
+      "finished": "2026-11-22T05:04:30.064Z",
+      "load": [
+        1.67,
+        1.98,
+        1.84
+      ],
+      "result": {
+        "initial": {
+          "size": 256,
+          "buildings": 12574,
+          "pop": 0,
+          "jobs": 0,
+          "day": 0,
+          "lines": 0
+        },
+        "name": "stress",
+        "buildings": 12574,
+        "pop": 69068,
+        "jobs": 6931,
+        "step": {
+          "n": 40,
+          "mean": 181.5,
+          "p50": 172.37,
+          "p95": 331.95,
+          "p99": 398.26,
+          "max": 398.26
+        },
+        "analyze": {
+          "n": 40,
+          "mean": 157.79,
+          "p50": 150.96,
+          "p95": 240.42,
+          "p99": 249.98,
+          "max": 249.98
+        },
+        "advance": {
+          "n": 40,
+          "mean": 217.18,
+          "p50": 207.72,
+          "p95": 300.9,
+          "p99": 323.32,
+          "max": 323.32
+        },
+        "publish": {
+          "n": 40,
+          "mean": 2.12,
+          "p50": 1.88,
+          "p95": 5.35,
+          "p99": 5.37,
+          "max": 5.37
+        },
+        "merge": {
+          "n": 40,
+          "mean": 1.29,
+          "p50": 1.13,
+          "p95": 2.39,
+          "p99": 5.92,
+          "max": 5.92
+        },
+        "snap": {
+          "buildings": 3781,
+          "roadBytes": 65536,
+          "zoneBytes": 65536,
+          "analysisBytes": 6881280,
+          "transfer": 31
+        }
+      }
+    }
+  ],
+  "summaries": {
+    "demo": {
+      "step": {
+        "old": {
+          "median": 16.505,
+          "min": 15.47,
+          "max": 20.52
+        },
+        "main": {
+          "median": 15.495,
+          "min": 14.46,
+          "max": 16.78
+        },
+        "deltaPercent": -6.119357770372613,
+        "ci95Percent": [
+          -13.637583892617444,
+          -3.6188178528347326
+        ]
+      },
+      "analyze": {
+        "old": {
+          "median": 14.355,
+          "min": 13.73,
+          "max": 17.47
+        },
+        "main": {
+          "median": 14.97,
+          "min": 13.96,
+          "max": 16.25
+        },
+        "deltaPercent": 4.28422152560084,
+        "ci95Percent": [
+          -2.3151125401929207,
+          11.002785515320346
+        ]
+      },
+      "advance": {
+        "old": {
+          "median": 18.755,
+          "min": 16.86,
+          "max": 20.73
+        },
+        "main": {
+          "median": 16.735,
+          "min": 15.39,
+          "max": 18.79
+        },
+        "deltaPercent": -10.770461210343907,
+        "ci95Percent": [
+          -13.527851458885943,
+          -4.6468401486988835
+        ]
+      }
+    },
+    "mixed": {
+      "step": {
+        "old": {
+          "median": 15.35,
+          "min": 13.62,
+          "max": 19.25
+        },
+        "main": {
+          "median": 14.46,
+          "min": 12.28,
+          "max": 15.47
+        },
+        "deltaPercent": -5.79804560260585,
+        "ci95Percent": [
+          -17.57454128440368,
+          0
+        ]
+      },
+      "analyze": {
+        "old": {
+          "median": 13.56,
+          "min": 12.68,
+          "max": 15.89
+        },
+        "main": {
+          "median": 13.79,
+          "min": 11.91,
+          "max": 15.93
+        },
+        "deltaPercent": 1.6961651917404064,
+        "ci95Percent": [
+          -10.745762711864415,
+          17.969924812030058
+        ]
+      },
+      "advance": {
+        "old": {
+          "median": 19.009999999999998,
+          "min": 16.63,
+          "max": 20.41
+        },
+        "main": {
+          "median": 15.705,
+          "min": 14.33,
+          "max": 17.65
+        },
+        "deltaPercent": -17.385586533403462,
+        "ci95Percent": [
+          -22.922562387445332,
+          -8.372228704784135
+        ]
+      }
+    },
+    "stress": {
+      "step": {
+        "old": {
+          "median": 168.29000000000002,
+          "min": 162.42,
+          "max": 176.25
+        },
+        "main": {
+          "median": 172.095,
+          "min": 166.22,
+          "max": 174.97
+        },
+        "deltaPercent": 2.260978073563469,
+        "ci95Percent": [
+          -1.1409127301841515,
+          5.750895730855654
+        ]
+      },
+      "analyze": {
+        "old": {
+          "median": 137.805,
+          "min": 136.38,
+          "max": 142.72
+        },
+        "main": {
+          "median": 145.94,
+          "min": 142.26,
+          "max": 152.38
+        },
+        "deltaPercent": 5.9032691121512215,
+        "ci95Percent": [
+          2.171819835241262,
+          9.78110178766871
+        ]
+      },
+      "advance": {
+        "old": {
+          "median": 199.98,
+          "min": 194.08,
+          "max": 225.03
+        },
+        "main": {
+          "median": 206.91500000000002,
+          "min": 199.11,
+          "max": 214.94
+        },
+        "deltaPercent": 3.4678467846784855,
+        "ci95Percent": [
+          -3.1734973333973904,
+          7.294276836724478
+        ]
+      }
+    }
+  }
+}

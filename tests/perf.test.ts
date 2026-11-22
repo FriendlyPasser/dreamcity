@@ -33,6 +33,14 @@ test('measureSim returns finite stats and a transferred analysis buffer on stres
   assert.equal(m.snap.transfer, 3 + analysisBuffers(step(createDemo(false), newState(7)).analysis).length);
 });
 
+test('stress counters include packed changes before transfer without counting their bytes as analysis', () => {
+  const m = measureSim('stress', 2, 2);
+  const buffers = analysisBuffers(step(createDemo(true), newState(7)).analysis);
+  assert.ok(m.snap.buildings > 1000);
+  assert.equal(m.snap.analysisBytes, buffers.reduce((sum, b) => sum+b.byteLength, 0));
+  assert.equal(m.snap.transfer, 4+buffers.length);
+});
+
 test('path cache in Vehicles reuses findPath results while Traffic is unchanged', () => {
   const city = createDemo(false), sim = newState(7);
   let last = step(city, sim);

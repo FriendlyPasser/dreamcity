@@ -79,7 +79,7 @@ function run(args) {
     cpu: cpus()[0]?.model, memoryBytes: totalmem(), old: git(old, 'rev-parse', 'HEAD'), main: git(main, 'rev-parse', 'HEAD'),
     sourcePerfSha256: sha256(source), sharedHarnessSha256: sha256(body), warm: 10, samples: 40, rounds,
     runtimeSources: Object.fromEntries([['old', old], ['main', main]].map(([side, root]) => [side,
-      Object.fromEntries(['tourism', 'traffic', 'people'].map(name => [name, existsSync(join(root, `src/${name}.ts`)) ? sha256(readFileSync(join(root, `src/${name}.ts`))) : null]))])),
+      Object.fromEntries(['tourism', 'traffic', 'people', 'simhost'].map(name => [name, existsSync(join(root, `src/${name}.ts`)) ? sha256(readFileSync(join(root, `src/${name}.ts`))) : null]))])),
     order: 'for each round: demo A/B, mixed A/B, stress A/B; A=old, B=main', bootstrapDraws: 20000, bootstrapSeed: 108,
     processBefore: execFileSync('ps', ['-eo', 'pid,pcpu,comm,args', '--sort=-pcpu'], { encoding: 'utf8' }).split('\n').slice(0, 16) };
   const workers = [old, main].map((root, i) => {
