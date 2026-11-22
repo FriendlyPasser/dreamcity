@@ -97,6 +97,28 @@ test('station undo restores its whole footprint and money', () => {
  assert.equal(applyEdit(c, s, { t: 'undo', rec: u }).ok, true); assert.equal(c.buildings.size, 0); assert.equal(s.money, 100000);
  for (let y = 5; y < 7; y++) for (let x = 5; x < 7; x++) assert.equal(c.cells[y*32+x], 0);
 });
+test('metro carries cross-river workers without a road connection, including limited seats and tech jobs', () => {
+ const c = new City(64), n = c.size;
+ for (let y = 0; y < n; y++) for (let x = 25; x < 30; x++) c.terrain[y*n+x] = WATER;
+ for (let x = 18; x < 25; x++) c.roads[20*n+x] = 1;
+ for (let x = 30; x < 40; x++) c.roads[20*n+x] = 1;
+ c.place('home', 21, 21, 0, 0, { w: 2, d: 2, floors: 4 });
+ c.place('factory', 32, 21); c.place('lab', 35, 21);
+ const a = c.place('metrostation', 21, 18)!, b = c.place('metrostation', 32, 18)!;
+ const tunnels = Array.from({ length: 12 }, (_, x) => 18*n+x+21), comp = roadComponents(c), access = roadAccess(c, 3);
+ const run = (lines: BusLine[], residents = 100) => computeTraffic(c, access, () => residents, 3, () => residents, comp, planTransit(c, lines, 1, [], [], tunnels));
+ const empty = run([]), line = metro([a.id, b.id], { vehicles: 1 }), rail = run([line]);
+ assert.equal(empty.transit.riders, 0); assert.equal(empty.commuters, 0); assert.ok(empty.employment.noRoute > 0);
+ assert.ok(rail.transit.riders > 0); assert.equal(rail.commuters, rail.transit.riders);
+ assert.ok((rail.employment.filled.get([...c.buildings.values()].find(b => b.kind === 'lab')!.id) ?? 0) > 0);
+ assert.equal(rail.flow.some(Boolean), false);
+ const overflow = run([line], 100000);
+ assert.ok(overflow.transit.riders > 0); assert.ok(overflow.employment.noRoute > 0);
+ assert.equal(overflow.employment.workers, overflow.employment.employed+overflow.employment.noRoute);
+ assert.equal(overflow.flow.some(Boolean), false);
+ const broken = run([metro([a.id])]);
+ assert.equal(broken.transit.riders, 0); assert.equal(broken.commuters, 0);
+});
 test('metro beats a bus on a congested corridor; overflow riders still drive', () => {
  const { c, a, b, ma, mb, tunnels } = corridor();
  const run = (line: BusLine, residents = 60) => computeTraffic(c, roadAccess(c, 3), () => residents, 3, undefined, roadComponents(c), planTransit(c, [line], 1, [], [], tunnels));
