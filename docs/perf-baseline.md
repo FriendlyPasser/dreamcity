@@ -563,3 +563,61 @@ Node 22.12.0，两份独立 worktree；完整 `npm run perf` 按 main → librar
 stress 的 step p50 **+4.5%**、p95 **+7.7%**；analyze p50 −3.3%、host.advance p50 +0.4%。real 的 step p50 **+13.8%**、analyze p50 +13.9%、host.advance p50 +12.6%；bus step p50 +4.7%。只测了一对，不能据此声称零退化，也未建立 real 差值的根因或稳定性；没有以单次结果作推测性优化。
 
 标准场景不预置机场，主要覆盖无机场路径的新增扫描/分支，不代表有机场后的经济变化或 WebGL 帧时间。stress 的分析 TypedArray 均 **6.88 MB**，日增量建筑均 **3781**；机场没有新增 Worker 分析缓冲。浏览器地面 shadow 由 Uint8 升到 Uint16，256×256 增加 64 KiB，不在 Node 表内。视觉、确定性和单机场行为见 [机场验收](airport-validation.md)。
+
+## #108 无线路城市：8 轮串行交错复测（2026-11-22）
+
+**结论：相对 #108 开始前的整段版本比较，三个无线路场景均有超出本轮噪声的退化，「没有线路的城市不比之前慢」未通过。** 这替代此前单对计时「无法区分噪声」的状态，不撤回那些原始记录。这里没有修改或优化模拟代码，也没有把差值全部归给公交 / 电车 / 地铁：两端之间还合入了 #109 / #111 / #112 等功能。
+
+### 版本、方法与复现
+
+- A：**`cef4ad83f1d1dc781048465b042acc314efea6ec`**，第一条 #108 PR **#115** 的合并提交 `50efe0c48d3dabb036c8088f98b3fc385078c6d0` 的父提交。用 `git show -s --format='%H %P %s' 50efe0c` 核对；这不是仅地铁之前的版本。
+- B：开跑时的 `origin/main` **`746c49200eb50e1812ca2dc517ddd7beb2767968`**。独立 worktree 分支 `devin/1795319488-perf-interleaved`；不包含仍在审查的 #158，也没有改动其工作区。
+- devin-box · Linux x64 · Intel Xeon · 8.33 GB · Node **v22.12.0**；两边共享同一份已安装的依赖 / tsx loader。生产预览和验证浏览器已关闭；进程检查无并行构建、测试或其它基准。系统服务与平台自带空闲浏览器仍在，不能保证共享宿主机绝对无干扰；原始记录保留进程快照及每次运行的 load average。
+- **8 个 A/B 配对轮次**，每轮顺序为 `demo A → demo B → mixed A → mixed B → stress A → stress B`，全程串行，共 **48 个新 Node 进程**（03:53:39–04:06:04 UTC）。每个版本、每个场景各 8 次；没有另起构建或单测抢占计时。
+- `scripts/perf-interleaved.mjs` 从 B 的 `src/perf.ts` 提取 `statsOf`、`createMixed` 和 **原样的 `measureSim`**，加载器仅保留 demo / mixed / stress。生成的两个 worker 只有指向目标树的 import 路径不同，测量主体 SHA-256 同为 **`f2fbc1ab02824018b8dec9efa197acd43a737761ed68fd847ebb9b85275baffc`**；不能直接用旧版 perf runner（它缺少 main 的 mirror 合并计时）。
+- 继续沿用 main 的样本定义：demo 先自然运行 30 天、mixed 先运行 10 天、stress 不预推进，然后预热 10 天、连续采样 40 天。每个采样依次测 `step`、独立 `analyze`、`host.advance`（含增量建筑合并及 structuredClone / transfer），另测 rename 发布。每次构造场景都断言 **0 条线路**。
+- `createDemo` 源码在两端完全相同，混合密度布局也共用 B 的函数；不是重画旧版地图。但这是**自然演进**而非相同存档的冻结微基准：新旧机制导致人口、健康等状态不同。比如第 1 轮结束的 stress 人口为 A 75,334 / B 69,068，建筑均 12,574；demo 为 826 / 830，mixed 为 620 / 638。这些差异不被隐藏或强行抹平。
+
+复现（先建立对应 SHA 的两份 worktree、安装或链接相同依赖，且不并行运行其它重任务）：
+
+```sh
+node scripts/perf-interleaved.mjs /path/to/cef4ad8 /path/to/746c492 /path/to/persistent-results 8
+node scripts/perf-interleaved.mjs --profile /path/to/cef4ad8 /path/to/746c492 /path/to/persistent-profiles
+node --import tsx --test tests/perf-interleaved.test.ts tests/perf.test.ts
+```
+
+原始 48 次结果、主机信息、每次 p50 / p95 / p99、初始与最终规模、快照大小及统计汇总：[perf-interleaved-results.json](perf-interleaved-results.json)。运行脚本每次完成一个子进程就保存检查点；本机工作文件在 `/home/ubuntu/transit-perf-interleaved/`。
+
+### 每轮 p50 的中位数与波动
+
+单位 ms；括号是 **8 次 p50 的 min–max**，不是 320 个日样本的范围。中位数按 8 次统计值的中间两项取平均；相对差值是 `median(B p50) / median(A p50) - 1`，不是日样本混合后的分位数。
+
+| 场景 | 指标 | A 中位数（范围） | B 中位数（范围） | 相对差值 | 配对 bootstrap 95% 区间 |
+|---|---|---:|---:|---:|---:|
+| demo | step | 16.430（15.39–18.21） | 23.750（22.01–25.68） | **+44.6%** | +34.7%–+56.9% |
+| demo | host.advance | 18.570（17.95–22.61） | 25.165（23.47–28.36） | **+35.5%** | +28.0%–+40.8% |
+| mixed | step | 14.845（14.40–17.62） | 22.015（20.33–23.72） | **+48.3%** | +34.0%–+56.1% |
+| mixed | host.advance | 18.805（16.63–20.05） | 23.660（22.00–25.42） | **+25.8%** | +16.8%–+31.8% |
+| stress | step | 164.010（160.70–175.28） | 370.615（365.79–383.06） | **+126.0%** | +119.4%–+131.7% |
+| stress | host.advance | 202.805（192.90–217.16） | 416.175（406.36–422.45） | **+105.2%** | +97.9%–+114.6% |
+
+置信区间：固定种子 108，将同轮 A/B 当成一对，配对重采样 20,000 次，每次重新计算中位数比值，取 2.5% / 97.5% 分位。**所有六项在全部 8 对中均为 B > A，且区间不含 0**；本轮不能再用随机起伏解释这个版本跨度的差值。只有 8 对、固定先 A 后 B（没有随机化或反向配对），区间是本机的描述性不确定性，不证明所有硬件都如此，也不单独定位某个 PR 的因果效应。
+
+独立 `analyze` 的 p50 中位数也增加：demo **14.585 → 23.210 ms（+59.1%）**，mixed **13.810 → 22.550 ms（+63.3%）**，stress **138.485 → 350.010 ms（+152.7%）**，说明需要定位分析侧，而不是只追 snapshot 复制。
+
+### CPU profile：先定位，不改代码
+
+计时完成后，另串行跑一对三场景的 `--cpu-prof`。**profile 运行不混入上述 8 轮**。采样窗口包含进程启动、场景自然推进、预热及全部测量，不是「每一天耗时」；下面只用它找执行热点。聚合值与原始 profile 的 SHA-256：[perf-interleaved-profile-summary.json](perf-interleaved-profile-summary.json)；六个原文件在 `/home/ubuntu/transit-perf-interleaved-profiles/{demo,mixed,stress}-{old,main}.cpuprofile`，可导入 DevTools。
+
+**stress 的主热点可达性与反证：**
+
+1. `sim.ts:analyzeImpl` 无条件调用 `tourism.ts:touristTrips`，再把 `visitors.trips` 传给 `traffic.ts:computeTraffic`。无线路不等于无游客：用相同场景预热 10 天后读取，stress 有 **224 个道路边界入口、22 名游客、60 条聚合游客出行**，`sim.lines.length === 0`，没有靠设置游客数造负载。
+2. `touristTrips` 对最多 60 个 sampled 入口分别调用 `towardJobs(city, cost, [site.road])`，没有目标集合的提前终止。CPU 调用栈 **`towardJobs ← touristTrips ← analyzeImpl`** 的 self 采样约 **19,224 ms**（B 全进程采样 53,640 ms 的 35.8%），A 没有此路径。
+3. `computeTraffic` 中 `bus === null`，所以没有 `Seats` 可用，但 `carryVisitors` 仍在三轮拥堵分配及最终轮中执行；栈 **`towardJobs ← anonymous(carryVisitors) ← computeTraffic`** 另有约 **2,431 ms**。两条游客寻路栈共 **21,654 ms**；这是主进程采样窗口里的热点证据，不是承诺优化后每天可省这些毫秒。
+4. 特意检查「只是普通居民配工 / 教育路线变重」这个替代解释：`towardJobs ← allocate` 的 self 采样为 **A 7,893 / B 7,862 ms**，几乎不变；全部 `towardJobs` 的增加不是居民配工路径增加导致。`transit.ts` 整个模块的 self 采样为 A 310 / B 13 ms，也不支持把 stress 退化首先归为无线路仍在做地铁 / 换乘寻路。GC 为 A 2,249 / B 3,121 ms，增加远小于游客寻路热点。
+
+**demo / mixed 不能照搬 stress 的解释：**同样的预热检查均为 **2 个入口、0 游客、0 游客出行**；profile 也没有游客 `towardJobs` 调用栈，因此游客路线不能解释它们的整体退化。B 的 `computeSatisfaction` inclusive 采样为 demo **1,271 / 5,284 ms（24.1%）**、mixed **1,175 / 4,516 ms（26.0%）**，全图需要 / 年龄 / 富裕度幸福计算是主要新增执行热点；源码 `analyzeImpl → computeSatisfaction` 和 `people.ts` 的全图循环均不受线路存在与否控制。A 的幸福计算内联在 `analyze` 中，不能把 B 这个函数的全部时间当成可消除的净增量。即使最终游客数为 0，`cap = 0.2` 仍使 `touristTrips → touristWant → watersideHomes → nearWater` 执行，B 的 `touristTrips` inclusive 采样为 demo 225 / mixed 201 ms；这条较小的扫描路径也实际可达。尚未用单独移除某项机制的实验分解小城全部差值，不声称每项根因已隔离。
+
+快照另有实际负载变化：分析缓冲 **4.52 → 6.88 MB**，stress 采样中的建筑增量 **0 → 3,781**。它们和 `host.advance` 开销有关，但分析侧已经明显变慢，不能只靠减少传输来解释或解决全部退化。
+
+**下一步建议：**先单独审查游客入口 / 目的地的重复 Dijkstra，以及无游客时仍执行的需求 / 水边扫描，再独立审查小城全图幸福计算；任何缓存或批量路由方案都须保持游客、拥堵与确定性语义。不要为了性能验收在无线路城市关闭游客。本次仅记录基线、统计与热点，**没有做修复，没有宣布 #108 的这项验收通过**。不含 WebGL、浏览器帧率或 Tauri。
