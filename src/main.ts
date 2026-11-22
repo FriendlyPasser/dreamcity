@@ -3,7 +3,7 @@ import { IND_TAX_KEYS, RES_TAX_KEYS, indRate, resRate, setIndRate, setMaster, se
 import type { WealthTier } from './core';
 import { createNew, canExpand, expandPrice, expandLeft, blockInfo, openCount } from './terrain';
 import { BLOCK, PRESET_LABEL, type Preset, City, createDemo, lPath, iso, uniso, zoomAt, seeded, drawOrder, depthKey, SERVICE_KINDS, MAP_SIZE, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
-import { ArtCache, artKey, isSeamlessPlot, plotMaskOf, heightOf, INK, mix } from './art';
+import { ArtCache, artKey, isSeamlessPlot, plotMaskOf, INK, mix } from './art';
 import { newState, openDemo, census, computeDemand, dateLabel, effectiveCoverage, roadDistance, ROAD_REACH, serviceBudget, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, LANDMARKS, landmarkIn } from './landmarks';
@@ -52,7 +52,7 @@ import { seasonOf, clockLabel, DAY_SECONDS, SEASON_LABEL, WEATHER_LABEL, type Se
 import { Ambience } from './ambience';
 import { Festive } from './festive';
 import { FESTIVALS, FESTIVAL_DAYS, festivalChip, festivalOn, festivalSummary, liveliness, nextFestival } from './festivals';
-import { PanKeys, isModifier, isTypingTarget } from './keys';
+import { Input, bindCelebrationInput, screenWorld as pickWorld, cell as pickCell, hitBuilding as pickBuilding } from './input';
 import { Sound } from './audio';
 import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts, canUse, levelFor, unlockLevel, type Milestone } from './progress';
 import { dueHints, type Hint } from './hints';
@@ -449,7 +449,7 @@ const celebCamera=!E2E||new URLSearchParams(location.search).has('celebrate');
 function party(size:CelebSize){
  if(reducedMotion.matches){stillWhy='reduced';return;} // only the banner
  const box=builtBox();
- stillWhy=size==='small'?'small':!celebCamera?'e2e':!box?'empty':photoOn()?'photo':expandView?'expand':down?'drag':dialogOpen()?'dialog':'';
+ stillWhy=size==='small'?'small':!celebCamera?'e2e':!box?'empty':photoOn()?'photo':expandView?'expand':input.gesture.down?'drag':dialogOpen()?'dialog':'';
  const move=!stillWhy;
  celeb.start(size,{...camera},move?wholeCity(box!,{w:innerWidth,h:innerHeight},camera,iso):null);
  $('#banner-skip').hidden=!celeb.moving;
@@ -464,9 +464,7 @@ function celebrationFrame(dt:number){
 }
 // Any click, wheel or key skips. A click on the map while the camera is moving is swallowed (it would land somewhere the
 // player did not aim); Esc only skips.
-window.addEventListener('pointerdown',e=>{if(!celeb.active)return;const moving=celeb.moving;endParty();if(moving&&e.target===app.canvas){e.stopPropagation();e.preventDefault();}},{capture:true});
-window.addEventListener('wheel',()=>{if(celeb.active)endParty();},{capture:true,passive:true});
-window.addEventListener('keydown',e=>{if(!celeb.active||isModifier(e))return;endParty();if(e.key==='Escape'){e.stopPropagation();e.preventDefault();}},{capture:true});
+bindCelebrationInput(app.canvas,()=>celeb,endParty);
 const groundChunks=GroundChunks(groundLayer,lampLayer,infoLayer,()=>({city,sim,analysis,season,grid,layer,coveragePreview,camera}),visibleBounds);
 function visibleBounds(){const p=[uniso(-camera.x/camera.zoom,-camera.y/camera.zoom),uniso((innerWidth-camera.x)/camera.zoom,-camera.y/camera.zoom),uniso(-camera.x/camera.zoom,(innerHeight-camera.y+180)/camera.zoom),uniso((innerWidth-camera.x)/camera.zoom,(innerHeight-camera.y+180)/camera.zoom)];return {x0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.x)))-3),x1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.x)))+3),y0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.y)))-3),y1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.y)))+3)};}
 // Visible buildings back to front; each may carry a bunting sprite and a night-window sprite drawn right above it.
@@ -587,17 +585,10 @@ function render(){paintTrashBags();paintSky();infoLayer.alpha=underground.on?0:1
 let liveKey='',liveNow=0;
 function festLive(){const on=festivalOn(sim.day);if(!on)return 0;const k=`${sim.day}|${cityVersion}|${fundingOf(sim).festival}`;if(k!==liveKey){liveKey=k;liveNow=liveliness(city,sim,on.fest.id).live;}return liveNow;}
 function paintFestive(){festive.update({city,day:sim.day,traces:sim.traces,bounds:visibleBounds(),version:cityVersion,live:festLive(),zoom:camera.zoom});festive.ground.alpha=festive.air.alpha=objects.alpha;}
-function screenWorld(x:number,y:number){return {x:(x-camera.x)/camera.zoom,y:(y-camera.y)/camera.zoom};}
-function cell(x:number,y:number){const p=screenWorld(x,y),q=uniso(p.x,p.y);return {x:Math.floor(q.x),y:Math.floor(q.y)};}
+const screenWorld=(x:number,y:number)=>pickWorld(camera,x,y);
+const cell=(x:number,y:number)=>pickCell(camera,x,y);
 const clampCell=(p:Point)=>clampTo(city,p);
-function hitBuilding(x:number,y:number){const p=screenWorld(x,y);for(let i=ordered.length-1;i>=0;i--){const b=ordered[i],o=iso(b.x,b.y),lx=p.x-o.x,ly=p.y-o.y;
- if(b.kind==='tree'){if(Math.abs(lx)<24&&ly>-55&&ly<20)return b;continue;}
- if(b.kind==='decor'){if(Math.abs(lx)<30&&ly>-30&&ly<32)return b;continue;}
- const h=heightOf(b),w=b.w,d=b.d;
- const poly=[iso(0,0,h),iso(w,0,h),iso(w,0),iso(w,d),iso(0,d),iso(0,d,h)];let inside=false;
- for(let j=0,k=poly.length-1;j<poly.length;k=j++){const a=poly[j],v=poly[k];if((a.y>ly)!==(v.y>ly)&&lx<(v.x-a.x)*(ly-a.y)/(v.y-a.y)+a.x)inside=!inside;}
- if(inside)return b;
- }return undefined;}
+const hitBuilding=(x:number,y:number)=>pickBuilding(camera,ordered,x,y);
 // --- Tools -----------------------------------------------------------------
 const roadPlan=(a:Point,b:Point)=>planRoad(city,sim.money,a,b,roadLevel);
 const placementSim=()=>payInParts&&canInstall(sim,placementCost())?{...sim,money:Math.max(sim.money,placementCost())}:sim;
@@ -860,10 +851,6 @@ document.querySelectorAll<HTMLElement>('.demand .bar').forEach(el=>{
 // After any change to the mirrored city: repaint dirty ground chunks and rebuild the draw list.
 function mapChanged(){cityVersion++;groundChunks.markChanges();if(tool==='service')refreshUnlocks();render();}
 const changed=mapChanged;
-let down:{x:number;y:number;cx:number;cy:number;pan:boolean;button:number}|null=null,space=false,spaceDragged=false,moved=false;
-app.canvas.addEventListener('contextmenu',e=>e.preventDefault());
-app.canvas.addEventListener('pointerdown',e=>{if(e.button>2)return;if(space)spaceDragged=true;const pan=space||e.button!==0||tool==='select'||photoOn();down={x:e.clientX,y:e.clientY,cx:camera.x,cy:camera.y,pan,button:e.button};moved=false;app.canvas.setPointerCapture(e.pointerId);
- if(!pan&&(tool==='road'||tool==='erase'||zoneFor(tool)||(tool==='transit'&&(transitMode==='lane'||transitMode==='track'||transitMode==='tunnel')))){const c=cell(e.clientX,e.clientY);drag={start:c,end:c};paintHover();}});
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;}
 function showBuildingCard(b:Building){selectedId=b.id;selectedLot=null;selectedStreet=null;const r=inspectBuilding(city,sim,analysis,b);$('#card-body').innerHTML=formatBuildingCard(r)+(b.kind==='landfill'&&(b.fill??0)>=GARBAGE.landfillCap?`<button type="button" id="landfill-park" class="btn-text">改造成公园 · ${sim.free?'免费':`¥${GARBAGE.conversion}`}</button>`:'');const convert=document.querySelector<HTMLButtonElement>('#landfill-park');if(convert)convert.onclick=()=>{const result=act({t:'landfillPark',id:b.id});if(result.ok){changed();showBuildingCard(city.at(b.x,b.y)!);}else fail(result.msg??'暂时无法改造。');};const card=$('#building-card');card.hidden=false;placeBuildingCard();}
 // The guide card shares the top-left corner; while it is open the building card sits right below it instead of on top.
@@ -886,16 +873,21 @@ function showStreetCard(x:number,y:number){
 }
 function refreshBuildingCard(){if(selectedStreet){if(document.activeElement?.id==='street-name')return;const n=city.size,s=selectedStreet;if(!showStreetCard(s.at%n,(s.at/n)|0))hideBuildingCard();return;}if(selectedLot){if(!showLotCard(selectedLot.x,selectedLot.y)){const b=city.buildings.get(city.cells[selectedLot.y*city.size+selectedLot.x]);if(b)showBuildingCard(b);else hideBuildingCard();}return;}if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}showBuildingCard(b);}
 $('#card-close').onclick=()=>hideBuildingCard();
-app.canvas.addEventListener('pointermove',e=>{pointer={x:e.clientX,y:e.clientY};if(down){const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>5)moved=true;if(down.pan){camera.x=down.cx+dx;camera.y=down.cy+dy;render();}}
- hover=cell(e.clientX,e.clientY);if(drag)drag.end=hover;picked=tool==='erase'?hitBuilding(e.clientX,e.clientY):undefined;paintHover();});
-app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan,button=down.button;down=null;
+const input=new Input({
+ camera:()=>camera,panMode:()=>tool==='select'||photoOn(),
+ dragMode:()=>!!(tool==='road'||tool==='erase'||zoneFor(tool)||(tool==='transit'&&(transitMode==='lane'||transitMode==='track'||transitMode==='tunnel'))),
+ dialogOpen:()=>dialogOpen(),toolCount:TOOLS.length,
+ pointer:p=>{pointer=p;},pan:p=>{camera.x=p.x;camera.y=p.y;render();},
+ hover:(p,screen)=>{hover=p;if(drag)drag.end=hover;picked=tool==='erase'?hitBuilding(screen.x,screen.y):undefined;paintHover();},
+ dragStart:p=>{drag={start:p,end:p};paintHover();},
+ release:(_p,screen,{pan,button,moved,space})=>{
  // Only a plain left click opens the building card; right / middle drags just pan.
- if(pan){if(photoOn())return;if(expandView&&!moved&&button===0&&!space){void expandClick(cell(e.clientX,e.clientY));return;}
-  if(tool==='select'&&!moved&&button===0&&!space){const b=hitBuilding(e.clientX,e.clientY);if(b)showBuildingCard(b);else{const c=cell(e.clientX,e.clientY);if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&(showLotCard(c.x,c.y)||showStreetCard(c.x,c.y))))hideBuildingCard();}}return;}
- const c=cell(e.clientX,e.clientY),d=drag;drag=null;
+ if(pan){if(photoOn())return;if(expandView&&!moved&&button===0&&!space){void expandClick(cell(screen.x,screen.y));return;}
+  if(tool==='select'&&!moved&&button===0&&!space){const b=hitBuilding(screen.x,screen.y);if(b)showBuildingCard(b);else{const c=cell(screen.x,screen.y);if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&(showLotCard(c.x,c.y)||showStreetCard(c.x,c.y))))hideBuildingCard();}}return;}
+ const c=cell(screen.x,screen.y),d=drag;drag=null;
  if(tool==='road'&&d)act({t:'road',a:clampCell(d.start),b:clampCell(c),level:roadLevel});
  else if(zoneFor(tool)&&d)act({t:'zone',a:d.start,b:c,z:zoneFor(tool)!});
- else if(tool==='erase'&&d){const b=!moved?hitBuilding(e.clientX,e.clientY):undefined,clear:Edit={t:'clear',a:d.start,b:c};
+ else if(tool==='erase'&&d){const b=!moved?hitBuilding(screen.x,screen.y):undefined,clear:Edit={t:'clear',a:d.start,b:c};
   // Removing the last road to the map edge silently stops all moving in (#53), so that one demolition asks first.
   if(!b&&clearCutsOutside(city,d.start,c))void askChoice('拆掉最后一个城外出入口？','这是最后一段通到地图边缘的道路。拆掉后没人能从城外搬进来，住宅会停止增长。',[['cancel','保留',true],['ok','仍然拆除']]).then(v=>{if(v==='ok'){act(clear);changed();}});
   else act(b?{t:'erase',id:b.id}:clear);}
@@ -904,11 +896,25 @@ app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan,b
  else if(tool==='transit'&&transitMode==='lane'&&d)act({t:'lane',a:clampCell(d.start),b:clampCell(c)});
  else if(tool==='transit'&&transitMode==='tunnel'&&d)act({t:'tunnel',a:clampCell(d.start),b:clampCell(c)});
  else if(tool==='transit'&&transitMode==='track'&&d)act({t:'track',a:clampCell(d.start),b:clampCell(c)});
- else if(tool==='transit'&&!moved)transitClick(c,e.clientX,e.clientY);
- changed();showCostTag(null);});
-app.canvas.addEventListener('pointercancel',()=>{down=null;drag=null;showCostTag(null);});app.canvas.addEventListener('pointerleave',()=>{if(!down){hover=null;paintHover();showCostTag(null);}});
+ else if(tool==='transit'&&!moved)transitClick(c,screen.x,screen.y);
+ changed();showCostTag(null);},
+ cancel:()=>{drag=null;showCostTag(null);},
+ leave:()=>{hover=null;paintHover();showCostTag(null);},
+ blur:()=>{drag=null;},hidden:()=>{if(cityId)saves.autoSave();},
+ zoom,tool:index=>selectTool(TOOLS[index]),
+ command:command=>{switch(command){
+  case 'undo':undoLast();break;
+  case 'debug':setDebug(!debugMode,true);break;
+  case 'escape':if(expandView){setExpandView(false);return;}if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');break;
+  case 'sound':toggleSound();break;
+  case 'ui':toggleUI();break;
+  case 'underground':underground.toggle();setUnderground();break;
+  case 'grid':toggleGrid();break;
+  case 'pause':setSpeed(speed?0:lastSpeed);break;
+ }}
+});
+input.bindPointer(app.canvas);
 function zoom(value:number,x=innerWidth/2,y=innerHeight/2){camera=zoomAt(camera,{x,y},Math.max(.3,Math.min(2.5,value)));render();}
-app.canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(camera.zoom*Math.exp(-e.deltaY*.0012),e.clientX,e.clientY);},{passive:false});
 function toggleGrid(){grid=!grid;const b=$('#grid');b.textContent=grid?'▦ 隐藏网格':'▦ 网格';b.setAttribute('aria-pressed',String(grid));groundChunks.paintGround();}
 $('#grid').onclick=toggleGrid;
 function home(){const z=Math.min(.82,Math.max(.35,(innerWidth-80)/1250));camera={x:innerWidth*.51,y:innerHeight*.50-city.size*16*z,zoom:z};render();}
@@ -1148,17 +1154,14 @@ function locateWish(w:Wish,title:string){
 const wishEdit=(e:Edit)=>{const r=edit(e);if(r.msg)(r.ok?status:fail)(r.msg);paintWishes(city,sim);};
 wireWishes({locate:locateWish,accept:id=>wishEdit({t:'acceptWish',id}),decline:id=>wishEdit({t:'declineWish',id})});
 
-window.addEventListener('keydown',e=>{if(isModifier(e)){panKeys.clear();space=false;}if(dialogOpen())return;
- // Typing in the city name (or any field) keeps every key: H, P, G, M, digits, space, WASD, Ctrl+Z all edit the text. Esc leaves the field.
- if(isTypingTarget(e.target as HTMLElement|null)){if(e.key==='Escape')(e.target as HTMLElement).blur();return;}
- if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(expandView){setExpandView(false);return;}if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')toggleSound();if(e.key.toLowerCase()==='h'&&!e.repeat)toggleUI();if(e.code==='Space'){if(!e.repeat){space=true;spaceDragged=false;}e.preventDefault();}const k=e.key.toLowerCase();if(k==='u'&&!e.repeat){underground.toggle();setUnderground();}if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:lastSpeed);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
+input.bindKeyboard();
 // HUD buttons clicked with the mouse give up focus, so a later shortcut key (Space, P, 1–8) doesn't light up the keyboard focus ring on them.
 document.addEventListener('click',e=>{const b=(e.target as HTMLElement).closest?.('.topbar button,.info-rail button,.dock button');if(b instanceof HTMLElement&&e.detail>0)b.blur();});
 // A tap of Space toggles pause; holding it while pressing the mouse pans instead.
-window.addEventListener('keyup',e=>{if(isTypingTarget(e.target as HTMLElement|null)){space=false;panKeys.up(e);return;}if(isModifier(e))space=false;if(e.code==='Space'){if(space&&!spaceDragged&&!dialogOpen()){e.preventDefault();setSpeed(speed?0:lastSpeed);}space=false;}panKeys.up(e);});window.addEventListener('blur',()=>{space=false;panKeys.clear();down=null;drag=null;});
+input.bindKeyRelease();
 // A hidden tab gets no keyup either (and blur does not always fire first).
 // Leaving the page (tab hidden, window closed, app quit) saves the city; hidden comes first, while the page can still finish.
-document.addEventListener('visibilitychange',()=>{if(document.hidden){space=false;panKeys.clear();if(cityId)saves.autoSave();}});
+input.bindVisibility();
 function sizeToolDock(){const guide=$('#guide'),dock=$('.dock'),top=guide.hidden?parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top')):guide.getBoundingClientRect().bottom+12;dock.style.setProperty('--dock-top',`${top}px`);dock.style.setProperty('--dock-row-height',`${$('.dock-row').getBoundingClientRect().height}px`);}
 const dockObserver=new ResizeObserver(sizeToolDock);dockObserver.observe($('#guide'));dockObserver.observe($('.dock-row'));
 let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;sizeToolDock();render();});
@@ -1168,7 +1171,7 @@ let frames:number[]=[];app.ticker.add(t=>{
  frames.push(t.elapsedMS);if(frames.length>300)frames.shift();
  if(frames.length%30===0){const avg=frames.reduce((a,b)=>a+b,0)/frames.length;$('#perf').textContent=`${Math.round(1000/avg)} FPS · ${ordered.length} 可见物件 · ${cache.size} 缓存纹理 · ${city.size}² 地图 · 模拟 ${workerStepMs.toFixed(0)} ms/天（后台线程）`;}
  const dt=Math.min(t.elapsedMS,100)/1000;
- panFromKeys(dt);
+ input.panFrame(dt);
  vehicles.update(city,occlusionTraffic??(speed?analysis?.traffic??null:null),dt,occlusionTraffic?1:[0,1,1.5,2][speed],analysis?.moves,analysis?.transit.plan,analysis?.freight,analysis?.garbage.trips);
  paintTrashBags();
  pedestrians.update(city,cityVersion,ambience.time,dt,speed>0,reducedMotion.matches);
@@ -1196,19 +1199,6 @@ function ambientFrame(dt:number){
 }
 // Read-only diagnostics used by manual/browser acceptance checks.
 
-// Arrow keys / WASD pan (screen space). Held keys applied each frame.
-// Held-key rules (incl. dropping keys whose keyup the browser swallows) live in keys.ts.
-const panKeys=new PanKeys();
-function panFromKeys(dt:number){
- if(!panKeys.size) return;
- // A dialog opened while a key was held: its keyup may go to the dialog, so stop panning now rather than drift behind it.
- if(dialogOpen()){panKeys.clear();space=false;return;}
- const {dx,dy}=panKeys.direction();
- if(!dx&&!dy) return;
- const sp=420*dt;
- camera.x+=dx*sp; camera.y+=dy*sp; render();
-}
-
 Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,trucks:vehicles.trucks,garbageTrucks:vehicles.garbageTrucks,buses:vehicles.buses,ferries:vehicles.ferries,trains:vehicles.trains,trams:vehicles.trams,metros:vehicles.metros,underground:underground.on,pathStats:vehicles.pathStats,sim:{...sim},
  planes:vehicles.planes,
  pedestrians:Object.freeze({child:lifeWalkers().filter(w=>w.kind==='child').length,elder:lifeWalkers().filter(w=>w.kind==='elder').length,adult:lifeWalkers().filter(w=>w.kind==='adult').length}),
@@ -1216,7 +1206,7 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  counts:counts(city),chunks:groundChunks.stats,worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq:ledger.sentSeq,inFlight:ledger.inFlight},
  festival:festivalOn(sim.day)?.fest.id??null,festive:{pieces:festive.pieces,marks:festive.marks,bursts:festive.bursts,sparks:festive.sparkCount,crowd:vehicles.crowd,reduced:reducedMotion.matches,chip:$('#fest').textContent},
  growth:{rising:born.size,puffs:growth.puffCount,flashes:growth.flashCount,sways:growth.swayCount,landings:growth.landings,flashed:growth.flashed,swayed:growth.swayed,maxLean:+growth.maxLean.toFixed(3),skipped:growth.skipped},celebration:{active:celeb.active,size:celeb.size,phase:celeb.phase,moving:celeb.moving,count:celeb.count,skipped:celeb.skipped,bursts:celeb.bursts,sparks:celeb.sparkCount,confetti:celeb.confettiCount,glow,flags:glow>0?[...sprites.values()].filter(s=>s.flag?.visible).length:0,albumDue:albumDue.length,still:stillWhy},photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,volume:sound.volume,persist:persistState,lit:[...sprites.values()].filter(s=>s.lit).length,
- panKeys:panKeys.size,
+ panKeys:input.panKeys.size,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
  ...(E2E?{ready:startupReady,setDayMs:(ms:readonly number[])=>link.setDayMs(ms),
   sampleTreeSway:(x:number,y:number,ages:readonly number[])=>{const b=city.at(x,y);if(reducedMotion.matches||b?.kind!=='tree'||!sprites.has(b.id))return [];
