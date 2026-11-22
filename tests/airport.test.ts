@@ -66,6 +66,23 @@ test('air export is a bounded premium on actual local exports, never duplicated 
  assert.equal(airportAir(c, analyze(c, s).appl).amount, 0);
  const empty = town(); empty.c.place('airport', 8, 21); assert.equal(airportAir(empty.c, analyze(empty.c, empty.s).appl).amount, 0);
 });
+test('air export uses a direct frontage, not a separate network near the back corner', () => {
+ const c = new City(64), s = newState(9);
+ for (let x = 0; x < 64; x++) c.roads[27*64+x] = 1;
+ for (let x = 0; x < 8; x++) c.roads[20*64+x] = 1;
+ const front = c.place('lab', 30, 28)!, back = c.place('lab', 1, 21)!;
+ const before = analyze(c, s);
+ c.place('airport', 8, 21);
+ const a = analyze(c, s), air = airportAir(c, a.appl), frontGroup = a.appl.groups[a.appl.group.get(front.id)!], backGroup = a.appl.groups[a.appl.group.get(back.id)!];
+ assert.notEqual(frontGroup.comp, backGroup.comp); assert.ok(frontGroup.exported > AIRPORT.cargo && backGroup.exported > AIRPORT.cargo);
+ assert.equal(air.group, frontGroup); assert.equal(air.amount, AIRPORT.cargo);
+ assert.ok(Math.abs(a.econ.firms.get(front.id)!.turnover-before.econ.firms.get(front.id)!.turnover-air.premium) < 1e-9);
+ assert.equal(a.econ.firms.get(back.id)!.turnover, before.econ.firms.get(back.id)!.turnover);
+ front.occ = 0;
+ const empty = analyze(c, s); assert.ok(empty.appl.stats.exported > 0); assert.equal(airportAir(c, empty.appl).amount, 0);
+ for (let x = 8; x < 14; x++) c.roads[27*64+x] = 0;
+ assert.equal(airportAir(c, analyze(c, s).appl).amount, 0);
+});
 test('airport saves migrate 38 and 39 to 40, round trip, reject duplicate and rectangular lots; card and ledger show numbers', () => {
  const { c, s } = town(), b = c.place('airport', 8, 21)!;
  const game = { city: c.serialize(), sim: s, savedAt: 1 }, raw = toStored(game);

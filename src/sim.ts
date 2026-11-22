@@ -694,7 +694,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const final = CHAINS.map(k => bal[k.id]), freight: FreightInfo = { ...trucks, stats: { ...freightFlowStats(final, nets), trucks: trucks.stats.trucks }, cargo: netCargo(final) }, trade = tradeNets(bal);
  const econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend);
  if (city.buildings.size) {
-  const air = airExportBooks(city, bal.appl, econ, taxes.i, access, comp);
+  const air = airExportBooks(city, bal.appl, econ, taxes.i, comp);
   trade.exports += air.premium;
  }
  const touristTax = touristSpending(city, econ, visitors.tourists, taxes.c, access, comp);

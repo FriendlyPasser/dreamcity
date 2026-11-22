@@ -80,8 +80,8 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
  }
  return { homes, afford, childSpend };
 }
-export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, tax: number, access: Int32Array, comp: Int32Array) {
- const air = airportAir(city, appl, access, comp);
+export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, tax: number, comp: Int32Array) {
+ const air = airportAir(city, appl, comp);
  if (!air.amount || !air.group?.proc) return air;
  for (const [id, role] of appl.role) {
   if (!role.proc || appl.groups[appl.group.get(id)!] !== air.group) continue;
