@@ -91,11 +91,13 @@ test('real importing, exporting and cut-off districts expose the exact daily tot
  }
 });
 
-test('large amounts stay finite; each card has its own scale, 28px gaps, and a 36px short-window cap', () => {
+test('large amounts stay finite; small nodes leave continuous bands visible with a 36px short-window cap', () => {
  for (const width of [326,850,1050]) for (const cap of [36,52]) {
   const r = row({ imported: 1e7, sold: 1e7+717, want: 1e7+717 });
   const g = industryFlow(r,width,cap), main=g.nodes.filter(n=>n.stage!=='export');
-  main.forEach((n,i)=>{ assert.ok(n.x>=0 && n.x+n.width<=width+.01); if(i) near(n.x-main[i-1].x-main[i-1].width,28); });
+  main.forEach((n,i)=>{ assert.ok(n.x>=0 && n.x+n.width<=width+.01); near(n.width,32); near(n.height,32); if(i) assert.ok(n.x-main[i-1].x-main[i-1].width>=40); });
+  const gap=g.bands.find(b=>b.key==='gap')!;
+  assert.ok(gap.d.startsWith(`M ${main[4].x+16-Math.min(60,(width-32)/4*.6)}`));
   assert.ok(g.bands.every(b=>Number.isFinite(b.width) && b.width<=cap+.01 && !/NaN|Infinity/.test(b.d)));
   const scaled=industryFlow({...r, imported:r.imported*2, sold:r.sold*2, want:r.want*2},width,cap);
   near(scaled.bands.find(b=>b.key==='sold')!.width,g.bands.find(b=>b.key==='sold')!.width);

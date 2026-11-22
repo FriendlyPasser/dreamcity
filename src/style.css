@@ -602,11 +602,11 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 .ind-paper{fill:var(--paper)}.ind-stripe{fill:var(--ind-color)}.ind-pink{fill:var(--wall-rose-side)}
 .ind-gap-number{fill:var(--bad-ink);font-size:11px;font-family:var(--sans)}
 .ind-node{position:absolute;min-width:0}
-.ind-node button{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;width:100%;height:100%;box-sizing:border-box;padding:4px 5px;border-radius:var(--r-sm);background:var(--paper);border:1px solid var(--outline-soft);box-shadow:0 2px 0 var(--extrude);text-align:center;font-size:12px;color:var(--muted);line-height:1.25}
+.ind-node button{position:relative;display:flex;justify-content:center;align-items:center;width:100%;height:100%;box-sizing:border-box;padding:2px;border-radius:50%;background:var(--paper);border:1px solid var(--outline-soft);color:var(--ink)}
 .ind-node button:hover{background:var(--hover);border-color:var(--outline)}
 .ind-node-head{display:flex;align-items:center;justify-content:center;gap:4px;max-width:100%}
 .ind-icon,.ind-icon svg{display:block;width:16px;height:16px;flex:none}
-.ind-node b{font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums;font-size:12px;max-width:100%;overflow-wrap:anywhere}
+.ind-node b,.ind-node .ind-label,.ind-node .ind-parts,.ind-node .ind-meter{display:none!important}
 .ind-meter{display:block;width:100%;height:3px;background:var(--track);border-radius:3px;overflow:hidden}
 .ind-meter i{height:100%;display:block;background:var(--ind-deep)}
 .ind-node[data-stage="want"] .ind-meter i{background:var(--accent-strong)}
@@ -631,6 +631,11 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 .ind-flow.compact .ind-node[data-stage="export"] button{flex-direction:column;gap:0}
 .ind-flow.compact .ind-node[data-stage="export"] .ind-icon,.ind-flow.compact .ind-node[data-stage="export"] svg{width:12px;height:12px}
 .ind-node[hidden],.ind-short[hidden],.ind-meter[hidden],.ind-parts[hidden]{display:none}
+.ind-stages{display:flex;flex-wrap:wrap;gap:8px 18px;margin:8px 0;font-size:var(--fs-min);color:var(--muted)}
+.ind-stages span{display:flex;align-items:center;gap:5px}
+.ind-detail{font-size:var(--fs-min);min-height:36px;margin-bottom:6px;overflow-wrap:anywhere}
+.ind-detail button{color:var(--accent-strong);text-decoration:underline}
+.ind-band:focus{outline:none;filter:brightness(.8)}
 @media (max-width:600px){
  .industry-dialog{padding:14px 10px 12px}
  .ind-row{padding:4px 6px}
