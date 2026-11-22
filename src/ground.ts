@@ -6,6 +6,7 @@ import type { Season } from './seasons';
 import { ZONE_COLOR, BAD_HIGH, type Layer } from './tools';
 import { routeColors } from './transitui';
 import { loadOf } from './traffic';
+import { airportIn } from './airport';
 
 export type CoveragePreview={kind:ServiceKind|'highschool'|'library';cov:Float32Array;gain:Float32Array}|null;
 type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;layer:Layer;coveragePreview:CoveragePreview;camera:{zoom:number}};
@@ -102,14 +103,14 @@ function paintTrack(x:number,y:number,detail:boolean){
 // Each chunk keeps a detailed and a far-zoom version, so zooming across the 50% threshold does not throw the cache away.
 type Lod={g:Graphics;l:Graphics;key:string;dirty:boolean};
 type Chunk={cx:number;cy:number;lod:[Lod,Lod];info:Graphics;infoOf:Analysis|null;infoLayer:Layer};
-let chunks:Chunk[]=[],chunkN=0,shadow=new Uint8Array(0),chunkBuilds=0,chunkMs=0,groundPending=false;
+let chunks:Chunk[]=[],chunkN=0,shadow=new Uint16Array(0),chunkBuilds=0,chunkMs=0,groundPending=false;
 // Bus lanes (bit 1) and tram track (bit 2, #108 step 2) as a per-tile mask, and what the chunks last painted of it (the road
 // code above has no bit to spare).
 let laneTiles=new Uint8Array(0),laneShadow=new Uint8Array(0);
 const MARGIN=7,CHUNK_BUDGET_MS=8;
 function resetChunks(){
  for(const c of chunks){for(const v of c.lod){v.g.destroy();v.l.destroy();}c.info.destroy();}
- chunkN=Math.ceil(city.size/CHUNK);chunks=[];shadow=new Uint8Array(city.size*city.size).fill(255);laneShadow=new Uint8Array(city.size*city.size).fill(255);
+ chunkN=Math.ceil(city.size/CHUNK);chunks=[];shadow=new Uint16Array(city.size*city.size).fill(65535);laneShadow=new Uint8Array(city.size*city.size).fill(255);
  const lod=():Lod=>{const v={g:new Graphics(),l:new Graphics(),key:'',dirty:true};v.g.visible=v.l.visible=false;return v;};
  for(let cy=0;cy<chunkN;cy++)for(let cx=0;cx<chunkN;cx++){const c:Chunk={cx,cy,lod:[lod(),lod()],info:new Graphics(),infoOf:null,infoLayer:'none'};c.info.visible=false;chunks.push(c);}
  // Back to front, so details overhanging a chunk edge sit under the chunk in front.
@@ -118,10 +119,10 @@ function resetChunks(){
 }
 // Diff a per-tile code (road, zone, occupied) against the last painted state; dirty every chunk within MARGIN of a change.
 function markChanges(){
- const S=city.size;let any=false;
+ const S=city.size,airport=airportIn(city);let any=false;
  laneTiles=new Uint8Array(S*S);for(const i of sim.lanes)if(i<S*S)laneTiles[i]=1;for(const i of sim.tracks)if(i<S*S)laneTiles[i]|=2;
  // Bit 128: the tile's block is still closed (#58), so buying a block repaints its fog away.
- for(let i=0;i<S*S;i++){const code=city.roads[i]|city.zones[i]<<2|(city.cells[i]?64:0)|(city.open[city.blockOf(i%S,(i/S)|0)]?0:128);if(code===shadow[i]&&laneTiles[i]===laneShadow[i])continue;shadow[i]=code;laneShadow[i]=laneTiles[i];any=true;
+ for(let i=0;i<S*S;i++){const code=city.roads[i]|city.zones[i]<<2|(city.cells[i]?64:0)|(city.open[city.blockOf(i%S,(i/S)|0)]?0:128)|(airport&&city.cells[i]===airport.id?256:0);if(code===shadow[i]&&laneTiles[i]===laneShadow[i])continue;shadow[i]=code;laneShadow[i]=laneTiles[i];any=true;
   const x=i%S,y=(i/S)|0;
   for(let cy=Math.max(0,((y-MARGIN)/CHUNK)|0);cy<=Math.min(chunkN-1,((y+MARGIN)/CHUNK)|0);cy++)for(let cx=Math.max(0,((x-MARGIN)/CHUNK)|0);cx<=Math.min(chunkN-1,((x+MARGIN)/CHUNK)|0);cx++)for(const v of chunks[cy*chunkN+cx].lod)v.dirty=true;}
  if(any)computeDev();
@@ -164,6 +165,21 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
   }
   const sidewalk=!road&&!zone&&(isRoad(x+1,y)||isRoad(x-1,y)||isRoad(x,y+1)||isRoad(x,y-1));
   ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(road?ROAD_FILL[road]??0xe0d8cb:sidewalk?L.walk:L.ground);
+  const lot=city.buildings.get(city.cells[i]);
+  if(lot?.kind==='airport'){
+   quad(ground,x,y,x+1,y+1,season==='winter'?0xf1f2e9:0xa6bc96);
+   const dx=x-lot.x,dy=y-lot.y;
+   if(dy<3)quad(ground,x,y,x+1,y+1,season==='winter'?0xe2e0d9:0xd4cdbb);
+   if(dy===3||dy===4){
+    quad(ground,Math.max(x,lot.x+.35),Math.max(y,lot.y+3.25),Math.min(x+1,lot.x+5.65),Math.min(y+1,lot.y+4.75),0x8f9697);
+    if(dy===4){
+     quad(ground,x+.23,y+.02,x+.68,y+.08,0xfaf5df);
+     for(const off of[-.78,.78]){const q=iso(x+.5,lot.y+4+off);ground.circle(q.x,q.y,1.7).fill(0xffe9ad);lamps.circle(q.x,q.y,3.5).fill({color:0xfff0b7,alpha:.85});}
+    }
+    if((dx===0||dx===5)&&dy===3)for(let k=0;k<3;k++)quad(ground,x+.4+k*.08,y+.4,x+.45+k*.08,y+.9,0xf6f0df);
+   }
+   continue;
+  }
   if(zone&&!road&&!city.cells[i]){
    // Empty zoned lot: soft tint with an inset outline.
    quad(ground,x,y,x+1,y+1,ZONE_COLOR[zone],.22);

@@ -17,6 +17,7 @@ import { isLandmark, LANDMARKS, landmarkIn, type LandmarkKind } from './landmark
 import { isLarge, LARGE, type LargeKind } from './large';
 import { isFreight, FREIGHT_SITES, hasWater, sideTouches, type FreightKind } from './freight';
 import { isPassenger, PASSENGER_SITES, type PassengerKind } from './tourism';
+import { airportIn } from './airport';
 import { CLEAN, CULTURE, NURSERY, LIBRARY, isClean, isCulture } from './neighborhood';
 import { UNIVERSITY, universityIn } from './university';
 import { FUNDING_LABELS, isFundingChoice, type Funding, type FundingKey } from './funding';
@@ -247,7 +248,7 @@ export const NOT_OPEN = '这块地还没开放：在「扩张」里买下它。'
 // along one side (avenue), a dock water along one side (shore) on a map that has water at all (wet).
 export function serviceSpot(city: City, sim: SimState, kind: Facility, p: Point) {
  const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d), road = isClean(kind) || sideTouches(p.x, p.y, w, d, (x, y) => city.road(x, y));
- const taken = kind === 'university' ? universityIn(city) : isLandmark(kind) ? landmarkIn(city, kind) : undefined;
+ const taken = kind === 'airport' ? airportIn(city) : kind === 'university' ? universityIn(city) : isLandmark(kind) ? landmarkIn(city, kind) : undefined;
  const need = isFreight(kind) ? FREIGHT_SITES[kind].need : kind === 'pier' ? 'water' : null, wet = need !== 'water' || hasWater(city);
  const avenue = need !== 'avenue' || sideTouches(p.x, p.y, w, d, (x, y) => city.level(x, y) === 3);
  const shore = need !== 'water' || sideTouches(p.x, p.y, w, d, (x, y) => city.water(x, y) && !city.road(x, y));

@@ -6,12 +6,14 @@ import type { SimState } from './sim';
 import { ECON, WAGE, type Economy } from './wages';
 import { noChain } from './goods';
 import { cultureOpen, SHRINE_ATTRACTION } from './neighborhood';
+import { AIRPORT } from './airport';
 
 type TouristMood = Partial<Pick<SimState, 'day' | 'pop' | 'happiness' | 'food' | 'funding' | 'austerity'>>;
 
-export type PassengerKind = 'station' | 'pier';
-export const isPassenger = (k: Kind): k is PassengerKind => k === 'station' || k === 'pier';
+export type PassengerKind = 'station' | 'pier' | 'airport';
+export const isPassenger = (k: Kind): k is PassengerKind => k === 'station' || k === 'pier' || k === 'airport';
 export const PASSENGER_SITES = {
+ airport: { label: '地方小机场', cost: AIRPORT.cost, upkeep: AIRPORT.upkeep, cap: AIRPORT.cap, desc: '远方的旅客在小航站楼下机，精选电器搭上回程航班' },
  station: { label: '火车站', cost: 12000, upkeep: 300, cap: 600, desc: '紧贴地图边缘的车站，带来旅客和新邻居' },
  pier: { label: '客运码头', cost: 9000, upkeep: 220, cap: 300, desc: '水边的小码头，旅客从这里上岸' },
 } as const;
@@ -34,6 +36,7 @@ export function arrivalSites(city: City, access?: Int32Array) {
  const n = city.size;
  for (let i = 0; i < n*n; i++) if (city.roads[i] && (i%n === 0 || i%n === n-1 || i < n || i >= n*(n-1))) out.push({ road: i, cap: TOURIST.gate, station: false });
  for (const b of [...city.buildings.values()].sort((a, b) => a.id-b.id)) if (isPassenger(b.kind)) {
+  if (b.kind === 'airport' && !cultureOpen(city, b)) continue;
   access ??= roadAccess(city, 3);
   const road = buildingAccess(city, b, access);
   if (road >= 0) out.push({ road, cap: PASSENGER_SITES[b.kind].cap, station: b.kind === 'station' });

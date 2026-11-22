@@ -97,9 +97,9 @@ test('library town unlock, cost, frontage, school-budget census/upkeep, undo and
  assert.match(facilityHint('library', 1, true), /2×2.*2×.*免费/);
 });
 
-test('library kind round-trips at save version 39, invalid footprint fails, cards and preview explain its own coverage', () => {
+test('library kind round-trips at save version 40, invalid footprint fails, cards and preview explain its own coverage', () => {
  const { city, sim, near, at } = fixture(), idx = near.y*32+near.x;
- assert.equal(SAVE_VERSION, 39);
+ assert.equal(SAVE_VERSION, 40);
  const dist = new Uint8Array(32*32), primary = analyze(city, sim).coverage.school.slice();
  const preview = servicePreview(city, 'library', 1, dist, at);
  assert.equal(preview.kind, 'library'); assert.ok(preview.gain.includes(idx));

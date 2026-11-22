@@ -6,9 +6,10 @@ import { newState, openDemo, census, computeDemand, dateLabel, effectiveCoverage
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, LANDMARKS, landmarkIn } from './landmarks';
 import { universityIn } from './university';
+import { airportIn } from './airport';
 import { serviceOf, isLarge, largeOf, LARGE_KINDS } from './large';
 import { libraryLayer, CLEAN_KINDS, CULTURE_KINDS, isClean, isCulture } from './neighborhood';
-import { isPassenger } from './tourism';
+import { isPassenger, PASSENGER_SITES } from './tourism';
 import { isFreight, FREIGHT_KINDS } from './freight';
 import type { AckOutcome, EditAck, UndoEntry } from './confirm';
 import { clearCutsOutside, stopCostTag, tramStopCostTag, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, facilityHint, freightHint, passengerHint, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
@@ -198,6 +199,7 @@ function updateHud(){
  const maxBudgetPct=!sim.free&&sim.austerity.active?100:150;
  for(const k of SERVICE_KINDS){const v=Math.min(Math.round(serviceBudget(sim,k)*100),maxBudgetPct);const inp=$<HTMLInputElement>(`[data-budget="${k}"]`);inp.max=String(maxBudgetPct);inp.value=String(v);$(`#budget-${k}`).textContent=`${v}%`;}
  $('#tourists').textContent=`游客 ${sim.tourists ?? 0}/天`;
+ $('#tourists').title=airportIn(city)?`含机场客运 · 运力上限 ${PASSENGER_SITES.airport.cap} 人/天（实际受景点吸引力限制）`:'每天来城里逛逛的旅客';
  const funding=fundingOf(sim);
  for(const k of FUNDING_KEYS){const sel=$<HTMLSelectElement>(`[data-funding="${k}"]`);sel.value=funding[k];sel.disabled=sim.austerity.active;}
  $('#funding-status').hidden=!sim.austerity.active;
@@ -403,7 +405,7 @@ function refreshUnlocks(){refreshExpand();
  {const f=paintLocks(sim,indZone,roadLevel);indZone=f.indZone;roadLevel=f.roadLevel;}paintChallengeNote(city,sim);
  document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const k=b.dataset.service as Facility,open=canUse(sim,k),info=facilityInfo(k);b.disabled=!open;b.classList.toggle('locked',!open);
   // Landmarks (#78): no upkeep, one per city.
-  const built=k==='university'?!!universityIn(city):isLandmark(k)&&!!landmarkIn(city,k);b.classList.toggle('built',built);
+  const built=k==='airport'?!!airportIn(city):k==='university'?!!universityIn(city):isLandmark(k)&&!!landmarkIn(city,k);b.classList.toggle('built',built);
   b.querySelector('span')!.textContent=!open?`居民 ${MILESTONES[unlockLevel(k)].pop} 解锁`:built?'已建成 · 每城一座':`¥${info.cost.toLocaleString('zh-CN')}${info.upkeep?` · 月 ¥${info.upkeep}`:' · 3×3'}`;});
  // #78: the 标准 / 大型 switch appears once a large facility is unlocked (城区); before that the panel stays as it was.
  if(!largeFacilitiesAvailable()&&serviceSize==='large')serviceSize='small';
@@ -1158,6 +1160,7 @@ function panFromKeys(dt:number){
 }
 
 Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,trucks:vehicles.trucks,buses:vehicles.buses,ferries:vehicles.ferries,trains:vehicles.trains,trams:vehicles.trams,pathStats:vehicles.pathStats,sim:{...sim},
+ planes:vehicles.planes,
  pedestrians:Object.freeze({child:lifeWalkers().filter(w=>w.kind==='child').length,elder:lifeWalkers().filter(w=>w.kind==='elder').length,adult:lifeWalkers().filter(w=>w.kind==='adult').length}),
  pedestrianSpots:pedestrians.walkers.map(w=>Object.freeze({kind:w.kind,x:w.x,y:w.y})),
  counts:counts(city),chunks:groundChunks.stats,worker:{stepMs:workerStepMs,applyMs,snapshots,sentSeq:ledger.sentSeq,inFlight:ledger.inFlight},

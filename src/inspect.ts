@@ -21,6 +21,7 @@ import { DAILY_CHAIN, APPL_CHAIN, CHAINS } from './chains';
 import { WAGE, type HomeBook } from './wages';
 import { stopRoad, stopSpot, tramStopSpot, TRANSIT, MODES } from './transit';
 import { isPassenger, PASSENGER_SITES, TOURIST, touristCap, type PassengerKind } from './tourism';
+import { AIRPORT, airportAir } from './airport';
 import { buildingAccess, roadAccess } from './traffic';
 import { voiceLine, touristVoice } from './voice';
 import { NEED_KINDS, NEED_LABEL, WHY_NEED, needsAt, worstNeed, type NeedKind } from './people';
@@ -399,11 +400,17 @@ function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building
  }
  if (isFreight(b.kind)) return freightRows(a, b.id, b.kind);
  if (isPassenger(b.kind)) {
-  const access = roadAccess(city, 3), road = buildingAccess(city, b, access), cap = touristCap(city, access);
+  const access = roadAccess(city, 3), road = b.kind === 'airport' && !cultureOpen(city, b) ? -1 : buildingAccess(city, b, access), cap = touristCap(city, access);
   const arrivals = road >= 0 && cap ? Math.round((a?.tourists ?? sim.tourists)*PASSENGER_SITES[b.kind].cap/cap) : 0;
   const rows: [string, string][] = [['游客 / 天', `约 ${arrivals} 人 · 上限 ${PASSENGER_SITES[b.kind].cap}`]];
   if (b.kind === 'station') rows.push(['新增迁入容量', `${road >= 0 ? TOURIST.migrants : 0} 人/天`]);
-  else rows.push(['渡轮线路', sim.lines.filter(l => l.mode === 'ferry' && l.stops.includes(b.id)).map(l => l.name.replace(/[<>&"]/g, '')).join('、') || '还没有线路']);
+  else if (b.kind === 'airport') {
+   const air = a ? airportAir(city, a.appl) : null;
+   rows.push(['机场', '6×6 · 临街 · 每城一座'], ['精选空运', `从本路网已出口电器中优先空运，最多 ${AIRPORT.cargo} 台/天 · 每台额外 ¥${AIRPORT.premium.toFixed(2)}`],
+    ['今天空运', `${(air?.amount ?? 0).toFixed(1)} 台 · 出口溢价 ¥${(air?.premium ?? 0).toFixed(2)}`],
+    ['噪音', `周边 ${AIRPORT.noiseReach} 格 · 最高 ${Math.round(AIRPORT.noise*100)}% · 降低地价和心情`],
+    ['月维护', sim.free ? '自由建造 · 免费' : yuan(AIRPORT.upkeep)]);
+  } else rows.push(['渡轮线路', sim.lines.filter(l => l.mode === 'ferry' && l.stops.includes(b.id)).map(l => l.name.replace(/[<>&"]/g, '')).join('、') || '还没有线路']);
   return rows;
  }
  const base = serviceOf(b.kind); if (!base) return null;
@@ -691,6 +698,7 @@ export const laneCargoText = () => ([2, 1, 3] as RoadLevel[]).map(l => `${ROAD_L
 // The tool hint of a facility button (#78): what it does, its reach or supply, capacity, price and upkeep. Large ones say 3×3.
 export function passengerHint(k: PassengerKind): string {
  const f = PASSENGER_SITES[k];
+ if (k === 'airport') return `${f.desc} · 6×6 · 临街 · 每城一座 · 游客上限 ${f.cap} 人/天 · 电器精选空运 ≤${AIRPORT.cargo} 台/天，每台溢价 ¥${AIRPORT.premium.toFixed(2)} · 噪音 ${AIRPORT.noiseReach} 格 · ¥${f.cost.toLocaleString('zh-CN')} · 月维护 ¥${f.upkeep}`;
  return `${f.desc} · ${k === 'station' ? '3×3 · 贴地图边缘并临街' : '2×2 · 临水也临街'} · 游客上限 ${f.cap} 人/天 · ¥${f.cost.toLocaleString('zh-CN')} · 月维护 ¥${f.upkeep}`;
 }
 export function facilityHint(k: Exclude<Facility, LandmarkKind | FreightKind | PassengerKind>, budget: number, free = false): string {

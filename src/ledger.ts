@@ -72,7 +72,7 @@ type CityCounts = {
  largeSvc: Record<ServiceKind, number>;
  depots: number;
  docks: number;
- stations: number; piers: number;
+ stations: number; piers: number; airports: number;
 };
 
 function countCityItems(city: City): CityCounts {
@@ -86,17 +86,18 @@ function countCityItems(city: City): CityCounts {
  }
  const smallSvc: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  const largeSvc: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
- let depots = 0, docks = 0, stations = 0, piers = 0;
+ let depots = 0, docks = 0, stations = 0, piers = 0, airports = 0;
  for (const b of city.buildings.values()) {
   if (b.kind === 'station') stations++;
   else if (b.kind === 'pier') piers++;
+  else if (b.kind === 'airport') airports++;
   else if (b.kind in smallSvc) smallSvc[b.kind as ServiceKind]++;
   else if (isFreight(b.kind)) { if (b.kind === 'depot') depots++; else docks++; }
   else {
    for (const k of SERVICE_KINDS) if (b.kind === largeOf(k)) { largeSvc[k]++; break; }
   }
  }
- return { roads, roadRaw, smallSvc, largeSvc, depots, docks, stations, piers };
+ return { roads, roadRaw, smallSvc, largeSvc, depots, docks, stations, piers, airports };
 }
 
 function emptyBreakdown(): MonthBreakdown {
@@ -292,18 +293,20 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  ];
 
  if (detail.freight > 0 || spark(d => d.freight).some(v => v > 0)) {
-  const [depAmt, dockAmt, stationAmt, pierAmt] = apportion(detail.freight, [
+  const [depAmt, dockAmt, stationAmt, pierAmt, airportAmt] = apportion(detail.freight, [
    counts.depots * FREIGHT_SITES.depot.upkeep,
    counts.docks * FREIGHT_SITES.dock.upkeep,
    counts.stations * PASSENGER_SITES.station.upkeep,
    counts.piers * PASSENGER_SITES.pier.upkeep,
+   counts.airports * PASSENGER_SITES.airport.upkeep,
   ]);
   expenseRows.push({
-   id: 'freight', kind: 'expense', label: counts.stations || counts.piers ? '对外运输' : '货运', amount: detail.freight, spark: spark(d => d.freight),
+   id: 'freight', kind: 'expense', label: counts.stations || counts.piers || counts.airports ? '对外运输' : '货运', amount: detail.freight, spark: spark(d => d.freight),
    items: [
     ...(counts.depots ? [{ label: FREIGHT_SITES.depot.label, meta: `${counts.depots} 座 × ¥${FREIGHT_SITES.depot.upkeep}/月`, amount: depAmt }] : []),
     ...(counts.stations ? [{ label: PASSENGER_SITES.station.label, meta: `${counts.stations} 座 × ¥${PASSENGER_SITES.station.upkeep}/月`, amount: stationAmt }] : []),
     ...(counts.piers ? [{ label: PASSENGER_SITES.pier.label, meta: `${counts.piers} 座 × ¥${PASSENGER_SITES.pier.upkeep}/月`, amount: pierAmt }] : []),
+    ...(counts.airports ? [{ label: PASSENGER_SITES.airport.label, meta: `${counts.airports} 座 × ¥${PASSENGER_SITES.airport.upkeep}/月`, amount: airportAmt }] : []),
     ...(counts.docks ? [{ label: FREIGHT_SITES.dock.label, meta: `${counts.docks} 座 × ¥${FREIGHT_SITES.dock.upkeep}/月`, amount: dockAmt }] : []),
    ],
   });

@@ -499,3 +499,20 @@ Node 22.12.0，两份独立 worktree；完整 `npm run perf` 按 main → librar
 | library 2 | 373.98 / 499.23 | 342.68 / 440.86 | 408.90 / 554.51 |
 
 两次 p50 均值：**step +6.2%**（369.825 → 392.635 ms）、analyze +1.6%、host.advance +1.5%；step p95 均值 +5.6%。单对 step p50 为 +9.3% / +2.9%；这不是热点定位结果，未进行推测性优化。标准 fixture 不预置图书馆，未覆盖大量图书馆或浏览器帧时间。TypedArray 仍 6.88 MB；新增稀疏 Map 通过 structuredClone 克隆，不在 TypedArray 字节计数内。详见 [图书馆验收](library-validation.md)。原始日志 `/home/ubuntu/library-perf-{main,branch}-{1,2}.log`。
+
+## 地方小机场：相对大学合并后 main b5b8e05（2026-11-22）
+
+同机 devin-box · x64 · Intel Xeon · 8.3 GB · Node v22.12.0，两份工作区。先停止本次浏览器/服务器和其它检查，再完整 `npm run perf` **机场分支 → main** 串行各一次，均退出 0；未筛选场景，预热 10 天、采样 40 天。下表为毫秒 p50 / p95：
+
+| 场景 / 版本 | step | analyze | host.advance |
+|---|---:|---:|---:|
+| real · main | 124.90 / 166.38 | 123.94 / 153.34 | 141.64 / 178.58 |
+| real · airport | 142.19 / 202.22 | 141.16 / 215.26 | 159.42 / 216.66 |
+| stress · main | 387.44 / 546.96 | 373.18 / 567.58 | 445.58 / 720.17 |
+| stress · airport | 404.71 / 589.00 | 360.81 / 535.92 | 447.39 / 605.52 |
+| bus · main | 384.04 / 542.27 | 374.49 / 482.27 | 449.41 / 592.04 |
+| bus · airport | 402.22 / 497.55 | 361.37 / 494.88 | 435.65 / 633.25 |
+
+stress 的 step p50 **+4.5%**、p95 **+7.7%**；analyze p50 −3.3%、host.advance p50 +0.4%。real 的 step p50 **+13.8%**、analyze p50 +13.9%、host.advance p50 +12.6%；bus step p50 +4.7%。只测了一对，不能据此声称零退化，也未建立 real 差值的根因或稳定性；没有以单次结果作推测性优化。
+
+标准场景不预置机场，主要覆盖无机场路径的新增扫描/分支，不代表有机场后的经济变化或 WebGL 帧时间。stress 的分析 TypedArray 均 **6.88 MB**，日增量建筑均 **3781**；机场没有新增 Worker 分析缓冲。浏览器地面 shadow 由 Uint8 升到 Uint16，256×256 增加 64 KiB，不在 Node 表内。视觉、确定性和单机场行为见 [机场验收](airport-validation.md)。
