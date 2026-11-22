@@ -480,8 +480,14 @@ input.bindKeyRelease();
 // A hidden tab gets no keyup either (and blur does not always fire first).
 // Leaving the page (tab hidden, window closed, app quit) saves the city; hidden comes first, while the page can still finish.
 input.bindVisibility();
-function sizeToolDock(){const guide=$('#guide'),dock=$('.dock'),top=guide.hidden?parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top')):guide.getBoundingClientRect().bottom+12;dock.style.setProperty('--dock-top',`${top}px`);dock.style.setProperty('--dock-row-height',`${$('.dock-row').getBoundingClientRect().height}px`);}
-const dockObserver=new ResizeObserver(sizeToolDock);dockObserver.observe($('#guide'));dockObserver.observe($('.dock-row'));
+function sizeToolDock(){
+ const legendHeight=$('#layer-legend').offsetHeight;
+ document.documentElement.style.setProperty('--layer-legend-space',`${legendHeight ? legendHeight+12 : 0}px`);
+ const guide=$('#guide'),dock=$('.dock'),top=guide.hidden?parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top')):guide.getBoundingClientRect().bottom+12;
+ dock.style.setProperty('--dock-top',`${top}px`);dock.style.setProperty('--dock-row-height',`${$('.dock-row').getBoundingClientRect().height}px`);
+ placeBuildingCard();
+}
+const dockObserver=new ResizeObserver(sizeToolDock);dockObserver.observe($('#guide'));dockObserver.observe($('.dock-row'));dockObserver.observe($('#layer-legend'));
 let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;sizeToolDock();render();});
 // The simulation clock lives in the worker; each frame only animates, interpolates and reports.
 if(E2E)app.ticker.maxFPS=30;

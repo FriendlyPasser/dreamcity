@@ -14,7 +14,7 @@ import { TRANSIT, LANE_COST, MODES, TRACK, TUNNEL } from './transit';
 import { PRESET_LABEL } from './core';
 import { CHALLENGES } from './challenges';
 const PRESET_HINT = { plain: '一整片平地', valley: '一条河穿过，要架桥', bay: '西南面临海' } as const;
-import { TOOLS, TOOL_INFO, SPEED_GLYPH, DENSITIES, INDUSTRIES, GREENS, ICON, LAYER_ICON, INFO_RAIL, RAIL_LAYERS } from './tools';
+import { TOOLS, TOOL_INFO, SPEED_GLYPH, DENSITIES, INDUSTRIES, GREENS, ICON, LAYERS, LAYER_ICON, INFO_RAIL, RAIL_LAYERS } from './tools';
 import { helpParagraphs } from './hints';
 import { CLEAN, CLEAN_KINDS, CULTURE, CULTURE_KINDS, NURSERY, LIBRARY, isCulture } from './neighborhood';
 import { FUNDING_KEYS, FUNDING_LABELS, fundingOptions, type FundingKey } from './funding';
@@ -37,7 +37,12 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <button id="sound" class="chip round" aria-label="声音" aria-pressed="true">♪</button><button id="help" class="chip round" aria-label="操作说明">?</button><button id="hide-ui" class="chip round" aria-label="隐藏界面 · H" title="隐藏界面 · H" aria-pressed="false">${ICON.eye}</button></div></header>
  <nav class="info-rail" aria-label="城市信息">${INFO_RAIL.map(([id,icon,label,act])=>`<button type="button" id="rail-${id}" class="info-btn" data-info="${act}" aria-label="${label}"><span class="info-icon" aria-hidden="true">${icon}</span><b id="${id}">—</b>${id==='jobs'?'<small id="tourists">游客 0/天</small>':''}<span class="info-tip">${label}</span></button>`).join('')}
  <hr class="rail-sep"><div class="rail-layers">${RAIL_LAYERS.map(([k,n])=>`<button type="button" class="info-btn layer-btn" data-info="layer:${k}" aria-pressed="false" aria-label="${n}图层"><span class="info-icon" aria-hidden="true">${LAYER_ICON[k]}</span><span class="info-tip">${n}</span></button>`).join('')}</div></nav>
- <div class="layer-legend" id="layer-legend" hidden><b id="layer-legend-name"></b><span id="layer-legend-low">低</span><i></i><span id="layer-legend-high">高</span><small id="layer-legend-note"></small><div id="transit-legend" hidden></div></div>
+ <div class="layer-legend" id="layer-legend" hidden>
+ <b id="layer-legend-name"></b>
+ <div class="layer-scale"><span id="layer-legend-low">低</span><i></i><span id="layer-legend-high">高</span><small id="layer-legend-note"></small></div>
+ <div id="transit-legend" hidden></div>
+ <div class="layer-actions"><label for="layer-picker">切换图层</label><select id="layer-picker">${LAYERS.filter(([k])=>k!=='none').map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select>
+ <button type="button" id="layer-return">返回普通地图</button></div></div>
  <aside id="drawer-finance" class="drawer" hidden aria-label="财政"><div class="panel-title">财政 · 税率与预算</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
  <details class="funding-box" id="funding-policies">
  <summary>补贴与经费</summary>

@@ -143,16 +143,25 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   garbage:{low:'干净',high:'积存',note:'楼前未收走的垃圾 · 越高越需要收运'},
   health:{low:'欠佳',high:'健康',note:'住宅健康度 · 医疗、公园、污染与噪音'},
  };
+ const layerPicker=$<HTMLSelectElement>('#layer-picker');
+ const layerReturn=$<HTMLButtonElement>('#layer-return');
+ layerPicker.onchange=()=>{view.sound.click();clearServicePreview();setLayer(layerPicker.value as Layer,true);};
+ layerReturn.onkeydown=e=>{if(e.code==='Space')e.stopPropagation();};
+ layerReturn.onclick=()=>{
+  const focusTarget=document.querySelector<HTMLButtonElement>(`[data-info="layer:${view.layer}"]`)??$(`[data-tool="${view.tool}"]`);
+  view.sound.click();clearServicePreview();setLayer('none');focusTarget.focus({preventScroll:true});
+ };
  function setLayer(next:Layer,announce=false){view.layer=next;document.querySelectorAll<HTMLElement>('.info-btn').forEach(b=>{const on=b.dataset.info===`layer:${next}`;b.classList.toggle('active',on);if(b.hasAttribute('aria-pressed'))b.setAttribute('aria-pressed',String(on));});
   const leg=LAYER_LEGEND[next]??{low:'低',high:'高',note:next==='none'?'':BAD_HIGH.has(next)?'偏高更差':'偏高更好'};
   $('#layer-legend-low').textContent=leg.low;
   $('#layer-legend-high').textContent=leg.high;
   $('#layer-legend-note').textContent=leg.note;
-  $('#layer-legend-name').textContent=LAYERS.find(([k])=>k===next)?.[1]??'';$('#layer-legend').hidden=next==='none';
+  const name=LAYERS.find(([k])=>k===next)?.[1]??next;
+  $('#layer-legend-name').textContent=name;$('#layer-legend').hidden=next==='none';layerPicker.value=next;
   $('#layer-legend').classList.toggle('transit-legend',next==='transit');
   $('#transit-legend').hidden=next!=='transit';
   if(next==='transit')$('#transit-legend').innerHTML=transitLegendHtml();
-  if(announce&&next!=='none'){const name=LAYERS.find(([k])=>k===next)?.[1]??next;actions.status(`信息图层：${name}`);}
+  if(announce&&next!=='none')actions.status(`信息图层：${name}`);
   // Invalidate chunk info paint cache.
   view.groundChunks.invalidateInfo();actions.render();
  }
