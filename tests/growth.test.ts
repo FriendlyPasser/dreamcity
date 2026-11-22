@@ -79,7 +79,7 @@ test('growth touches never reach the simulation, and reduced motion turns them o
  assert.doesNotMatch(src, /from '\.\/(sim|edits|core|worker|simhost|savefile)'/);
  const main = readFileSync('src/main.ts', 'utf8');
  const scene = readFileSync('src/scene.ts', 'utf8'), tools = readFileSync('src/toolsui.ts', 'utf8');
- assert.match(main, /if\(!reducedMotion\.matches\)for\(const b of list\)if\(!city\.buildings\.has\(b\.id\)\)born\.set/, 'no rise with reduced motion');
+ assert.match(main, /recordAppearances\(city\.buildings,list,born,now,ev.days>0,reducedMotion\.matches\)/, 'snapshot growth respects reduced motion');
  assert.match(scene, /function landing\(bd:Building\)\{\s+if\(view\.camera\.zoom<\.45\|\|view\.reducedMotion\.matches\)return;/, 'no dust, flash or sway with reduced motion or zoomed out');
  assert.match(main, /reducedMotion\.addEventListener\('change',\(\)=>\{if\(reducedMotion\.matches\)\{growth\.clear\(\);born\.clear\(\);/);
  assert.match(tools, /e\.t==='tree'&&e\.decor===undefined&&!view\.reducedMotion\.matches/);
