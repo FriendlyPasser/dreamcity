@@ -8,6 +8,17 @@ import { inspectBuilding } from '../src/inspect';
 import { densityScenario, runScenario, type Housing } from '../src/balance';
 
 const N = 64;
+test('extra service lots in the density comparison do not overlap station access roads', () => {
+ for (const h of ['medium', 'high'] as const) {
+  const { city } = densityScenario(h, { twoSided: true, extraRoad: true, extra: ['school', 'clinic'] });
+  const extras = [...city.buildings.values()].filter(b => b.y === 54);
+  assert.deepEqual(extras.map(b => b.kind), ['school', 'clinic']);
+  for (const b of extras) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) {
+   assert.equal(city.roads[y*city.size+x], 0, `${b.kind} overlaps a road at ${x},${y}`);
+  }
+ }
+});
+
 const put = (c: City, ...a: Parameters<City['place']>): Building => { const b = c.place(...a); assert.ok(b, `placed ${a[0]}`); return b; };
 // A street with one school beside a row of full 10-floor Zone-1 residential blocks (each 2×2 × 10 floors), all well inside its reach.
 function schoolStreet(towers: number) {

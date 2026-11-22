@@ -80,6 +80,7 @@ export type ChainBalance = {
 const blank = (comp: number, outside: boolean, ship: number): ChainGroup => ({ comp, outside, want: 0, need: 0, raw: 0, proc: 0, retail: 0, local: 0, rawIn: 0, imported: 0, exported: 0, rawOut: 0, sold: 0, heldIn: 0, heldOut: 0, ship });
 // A road network's freight (#103 step 4, freight.ts): cap, the goods and raw material a day that may come in through its way out
 // and, separately, go out; ship, its freight discount (0..1).
+export type ExtraRaw = ReadonlyMap<number, Partial<Record<ChainId, number>>>;
 export type NetFreight = { cap: number; ship: number };
 // comp: road component per tile (roadComponents); access: nearest road per tile; gate: road tile → reaches a gate.
 // canImport: the city can pay for imports (money above zero).
@@ -87,24 +88,28 @@ export type NetFreight = { cap: number; ship: number };
 // pay for all of it. A home's share is then what it got of its whole want.
 // Every chain is balanced on the same networks. Chains that process in the same zone (workshops: food and daily goods) split
 // each network's capacity by how much of each raw material the network grows; with none grown at all, by how much of each
-// its residents want. A chain whose raw material only comes from outside (parts) makes nothing on a network without a gate.
+// its residents want. Recycled raw supplements those weights where imports can fill gaps. A chain whose raw material only
+// comes from outside (parts) makes nothing on a network without a gate.
 // freight (#103 step 4): per road component, its freight cap and discount; a network not listed trades without a cap. Every
 // chain on a network shares its cap: when the day's imports (goods and raw material) are more than the cap, each is cut by the
 // same share, and the same for exports.
-export function economy(chains: readonly Commodity[], city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>): ChainBalance[] {
+export function economy(chains: readonly Commodity[], city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>, extraRaw?: ExtraRaw): ChainBalance[] {
  const index = new Map<number, number>(), nets: { comp: number; outside: boolean }[] = [];
+ const supplement: number[][] = [];
  const out: ChainBalance[] = chains.map(() => ({ groups: [], stats: noChain(), group: new Map(), share: new Map(), role: new Map() }));
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  for (const id of ids) {
-  const b = city.buildings.get(id)!; if (!ZONE_OF[b.kind]) continue;
-  const roles = chains.map(k => chainRole(k, b));
+  const b = city.buildings.get(id)!; if (!ZONE_OF[b.kind] && !extraRaw?.has(id)) continue;
+  const extra = extraRaw?.get(id);
+  const roles = chains.map(k => { const r = chainRole(k, b); return { ...r, raw: r.raw+(extra?.[k.id as ChainId] ?? 0) }; });
   if (roles.every(r => !r.need && !r.raw && !r.proc && !r.retail)) continue;
   const road = buildingAccess(city, b, access), c = road >= 0 ? comp[road] : -1;
   let g = index.get(c);
-  if (g === undefined) { g = nets.length; index.set(c, g); nets.push({ comp: c, outside: road >= 0 && gate(road) }); for (const o of out) o.groups.push(blank(c, nets[g].outside, freight?.get(c)?.ship ?? 0)); }
+  if (g === undefined) { g = nets.length; index.set(c, g); nets.push({ comp: c, outside: road >= 0 && gate(road) }); supplement.push(chains.map(() => 0)); for (const o of out) o.groups.push(blank(c, nets[g].outside, freight?.get(c)?.ship ?? 0)); }
   roles.forEach((r, k) => {
    if (!r.need && !r.raw && !r.proc && !r.retail) return;
    const G = out[k].groups[g!]; G.want += r.need; G.need += r.need*(afford?.get(id)?.[k] ?? 1); G.raw += r.raw; G.proc += r.proc; G.retail += r.retail;
+   supplement[g!][k] += extra?.[chains[k].id as ChainId] ?? 0;
    out[k].group.set(id, g!); out[k].role.set(id, r);
   });
  }
@@ -114,7 +119,9 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   const ks = chains.map((k, i) => k.proc.zone === z ? i : -1).filter(i => i >= 0); if (ks.length < 2) continue;
   nets.forEach((_, g) => {
    const raw = ks.map(i => out[i].groups[g].raw), need = ks.map(i => out[i].groups[g].need);
-   const w = raw.some(v => v > 0) ? raw : need.some(v => v > 0) ? need : ks.map(() => 1), sum = w.reduce((a, v) => a+v, 0);
+   const extra = ks.map(i => supplement[g][i]), primary = raw.map((v, j) => Math.max(0, v-extra[j]));
+   const base = primary.some(v => v > 0) ? primary : need.some(v => v > 0) ? need : ks.map(() => 1);
+   const w = nets[g].outside && canImport ? base.map((v, j) => v+extra[j]) : raw.some(v => v > 0) ? raw : base, sum = w.reduce((a, v) => a+v, 0);
    ks.forEach((i, j) => { split[g][i] = w[j]/sum; out[i].groups[g].proc *= w[j]/sum; });
   });
  }

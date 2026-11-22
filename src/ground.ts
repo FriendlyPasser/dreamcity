@@ -6,6 +6,7 @@ import type { Season } from './seasons';
 import { ZONE_COLOR, BAD_HIGH, type Layer } from './tools';
 import { routeColors } from './transitui';
 import { loadOf } from './traffic';
+import { trashRatio, trashSource } from './garbage';
 import { airportIn } from './airport';
 
 export type CoveragePreview={kind:ServiceKind|'highschool'|'library';cov:Float32Array;gain:Float32Array}|null;
@@ -265,7 +266,8 @@ function paintInfo(c:Chunk){
  if(!m&&!library&&(layer!=='traffic'||!a))return;
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
   const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3&&!(layer==='transit'&&routeOf&&routeOf.c[i]>=0))continue;
-  if(library&&!prev)quad(g,x,y,x+1,y+1,ramp(library.get(i)??0,false),.62);
+  if(layer==='garbage'){const b=city.at(x,y);if(b&&trashSource(b))quad(g,x,y,x+1,y+1,ramp(trashRatio(b),true),.62);}
+  else if(library&&!prev)quad(g,x,y,x+1,y+1,ramp(library.get(i)??0,false),.62);
   else if(!m){if(city.roads[i])quad(g,x,y,x+1,y+1,ramp(loadOf(city.roads,a!.traffic.flow,i,(laneTiles[i]&1)===1)/1.2,true),.8);} // full = this level's own capacity (#57)
   // Low values keep the rose end of the ramp (an uncovered block reads as red); cells the planned facility adds turn mint.
   else if(layer==='transit'&&routeOf&&routeOf.c[i]>=0)quad(g,x,y,x+1,y+1,routeOf.c[i],.9);

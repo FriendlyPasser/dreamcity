@@ -8,7 +8,7 @@ import { decodeSaveFile, encodeSaveFile, migrate, readSave, SAVE_VERSION, toStor
 import { noFundingSpend } from '../src/funding';
 
 const point = (day: number): MonthPoint => ({ day, pop: 20, jobs: 0, employed: 0, jobless: 0, stranded: 0, income: 100, upkeep: 60, money: 1000, happiness: .5, commute: 0, food: 0, fed: 1, imports: 0, exports: 0,
- detail: { taxR: 30, taxC: 40, taxI: 20, fares: 10, rewards: 5, roads: 10, roadByLevel: [10, 0, 0], svc: { utility: 20, police: 0, fire: 0, school: 0, clinic: 0, park: 0 }, freight: 5, trees: 5, transit: 5, loanInterest: 5, loanRepay: 10 } });
+ detail: { taxR: 30, taxC: 40, taxI: 20, fares: 10, rewards: 5, roads: 10, roadByLevel: [10, 0, 0], svc: { garbage: 0, utility: 20, police: 0, fire: 0, school: 0, clinic: 0, park: 0 }, freight: 5, trees: 5, transit: 5, loanInterest: 5, loanRepay: 10 } });
 const annual = { day: 540, births: 3, grewUp: 4, left: 2 };
 function report() {
  const s = newState(7); s.history = Array.from({ length: 14 }, (_, i) => point(150 + i * 30));

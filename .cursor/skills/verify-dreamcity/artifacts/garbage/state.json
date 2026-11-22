@@ -1,0 +1,125 @@
+{
+  "entry": "services / lot-card / layers-hud; 公共 → 垃圾 → 垃圾站 → canvas (112,129)",
+  "actions": [
+    "import initial prepared neighborhood via #import-file",
+    "real picker and canvas construction of station",
+    "run two simulated days; pause and freeze calendar",
+    "real sorting checkbox, service layer button, canvas landfill card",
+    "real settings export; visual day/night/winter clock only"
+  ],
+  "metrics": "垃圾\n4 座 · 收运与处理\n产生 0.0 / 天 · 收运 120.0 / 天 · 处理 120.0 / 天\n站内暂存 120.0 · 填埋剩余 90000.0\n维护 ¥560/月\n100%\n最缺：银杏町十六丁目（差 9 人）\n看图层\n垃圾分类\n\n把瓶罐和纸盒分开放。可回收比例 25% → 60%，需要回收中心；居民心情暂减 1 个百分点。\n\n回收中心 · 116, 129\n日处理能力 100.0 / 天 · 今天处理 72.0 / 天 · 再生木材 43.2 / 天 · 再生零件 21.6 / 天\n焚烧厂 · 120, 129\n日处理能力 480.0 / 天 · 今天处理 48.0 / 天 · 余热水电 144.0 / 天 · 周边环境 烟囱带来污染与噪音，请离住宅远一些\n填埋场 · 124, 129\n日处理能力 180.0 / 天 · 今天处理 0.0 / 天 · 累计填埋 90000.0 / 180000 · 剩余容量 90000.0\n垃圾站 · 112, 129\n日收运能力 120.0 / 天 · 沿道路 20 格 · 今天收运 120.0 / 天 · 站内暂存 120.0 / 600",
+  "city": "清晨收运町",
+  "day": 90,
+  "sorting": true,
+  "budget": 1,
+  "season": "winter",
+  "weather": "snow",
+  "camera": {
+    "x": 1292,
+    "y": -7563.5,
+    "zoom": 2
+  },
+  "garbageTrucks": 3,
+  "buildings": [
+    {
+      "id": 1,
+      "x": 112,
+      "y": 126,
+      "w": 2,
+      "d": 2,
+      "kind": "home",
+      "wealth": "mid"
+    },
+    {
+      "id": 2,
+      "x": 116,
+      "y": 126,
+      "w": 2,
+      "d": 2,
+      "kind": "home",
+      "wealth": "mid"
+    },
+    {
+      "id": 3,
+      "x": 120,
+      "y": 126,
+      "w": 2,
+      "d": 2,
+      "kind": "home",
+      "wealth": "mid"
+    },
+    {
+      "id": 4,
+      "x": 124,
+      "y": 126,
+      "w": 2,
+      "d": 1,
+      "kind": "shop"
+    },
+    {
+      "id": 5,
+      "x": 128,
+      "y": 126,
+      "w": 2,
+      "d": 2,
+      "kind": "factory"
+    },
+    {
+      "id": 6,
+      "x": 132,
+      "y": 126,
+      "w": 2,
+      "d": 2,
+      "kind": "utility"
+    },
+    {
+      "id": 7,
+      "x": 116,
+      "y": 129,
+      "w": 3,
+      "d": 3,
+      "kind": "recycler"
+    },
+    {
+      "id": 8,
+      "x": 120,
+      "y": 129,
+      "w": 3,
+      "d": 3,
+      "kind": "incinerator"
+    },
+    {
+      "id": 9,
+      "x": 124,
+      "y": 129,
+      "w": 3,
+      "d": 3,
+      "kind": "landfill"
+    },
+    {
+      "id": 10,
+      "x": 112,
+      "y": 129,
+      "w": 2,
+      "d": 2,
+      "kind": "garbage"
+    }
+  ],
+  "station": {
+    "road": false,
+    "level": 0,
+    "zone": 0,
+    "building": 10,
+    "kind": "garbage",
+    "variant": 0,
+    "water": false,
+    "open": true
+  },
+  "worker": {
+    "stepMs": 100.6000000005588,
+    "applyMs": 6.900000000372529,
+    "snapshots": 30,
+    "sentSeq": 6,
+    "inFlight": 0
+  }
+}

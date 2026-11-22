@@ -1,5 +1,6 @@
 // Understandable ledger breakdown, month-to-date tracking, 3-month cash forecast and largest-change summary (#112 step 1).
 // Pure module (no DOM): all displayed figures reconcile identically to SimState.ledger / MonthPoint and census(city).
+import { WASTE_KINDS, WASTE, isWaste } from './garbage';
 import { SERVICE_KINDS, yuan, type City, type ServiceKind } from './core';
 import { LARGE, largeOf } from './large';
 import { FREIGHT_SITES, isFreight } from './freight';
@@ -87,8 +88,8 @@ function countCityItems(city: City): CityCounts {
   roads[lvl]++;
   roadRaw[lvl - 1] += roadSpec(lvl).upkeep;
  }
- const smallSvc: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
- const largeSvc: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
+ const smallSvc: Record<ServiceKind, number> = { garbage: 0, utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
+ const largeSvc: Record<ServiceKind, number> = { garbage: 0, utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  let depots = 0, docks = 0, stations = 0, piers = 0, airports = 0;
  for (const b of city.buildings.values()) {
   if (b.kind === 'station') stations++;
@@ -107,7 +108,7 @@ function emptyBreakdown(): MonthBreakdown {
  return {
   taxR: 0, taxC: 0, taxI: 0, fares: 0, rewards: 0,
   roads: 0, roadByLevel: [0, 0, 0],
-  svc: { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 },
+  svc: { garbage: 0, utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 },
   freight: 0, trees: 0, transit: 0,
   loanInterest: 0, loanRepay: 0,
  };
@@ -268,6 +269,11 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   const bgt = sameBudget ? s.budget : serviceBudget(s, kind);
   const bgtPct = Math.round(bgt * 100);
   const sm = counts.smallSvc[kind], lg = counts.largeSvc[kind];
+  if (kind === 'garbage') {
+   const facilities = [...city.buildings.values()].filter(b => isWaste(b.kind));
+   const amounts = apportion(detail.svc[kind], WASTE_KINDS.map(k => facilities.filter(b => b.kind === k).length*WASTE[k].upkeep));
+   return { id: kind, kind: 'expense', label: SVC_NAME[kind], amount: detail.svc[kind], spark: spark(d => d.svc[kind]), items: WASTE_KINDS.map((k, i) => ({ label: WASTE[k].label, meta: `${facilities.filter(b => b.kind === k).length} 座 · 预算 ${bgtPct}%`, amount: amounts[i] })) };
+  }
   const lgKind = largeOf(kind);
   const smRaw = sm * SERVICES[kind].upkeep * bgt, lgRaw = lg * LARGE[lgKind].upkeep * bgt;
   const [smAmt, lgAmt] = apportion(detail.svc[kind], [smRaw, lgRaw]);

@@ -80,5 +80,5 @@ test('preview equals the simulated coverage after placement, for every capped se
   for (let i = 0; i < p.cov.length; i++) if (!near(p.cov[i], after.coverage[kind][i])) assert.fail(`${kind} cell ${i}: ${p.cov[i]} vs ${after.coverage[kind][i]}`);
   checked++;
  }
- assert.equal(checked, 5);
+ assert.equal(checked, 6);
 });

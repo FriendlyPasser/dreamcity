@@ -2,11 +2,14 @@
 import { SERVICE_KINDS, type City, type ServiceKind } from './core';
 import type { Spot } from './blockers';
 import { SVC_NAME, type Analysis, type SimState } from './sim';
+import { garbageSummary, wasteRows } from './garbageview';
+import { WASTE, isWaste } from './garbage';
 import { serviceRows, type ServiceRow } from './services';
 
 export const serviceDialog = () => document.querySelector<HTMLDialogElement>('#service-dialog')!;
 
 export type ServiceUIHooks = {
+ onSorting: (on: boolean) => void;
  onBudget: (kind: ServiceKind, budget: number) => void;
  onLayer: (layer: string) => void;
  onLocate: (spot: Spot, layer: string | null) => void;
@@ -98,6 +101,14 @@ function buildRows(box: HTMLElement, hooks: ServiceUIHooks) {
 
   ctrl.append(label, actions);
   row.append(head, stats, ctrl);
+  if(kind==='garbage'){
+   const toggle=document.createElement('label');toggle.className='garbage-sorting';
+   toggle.innerHTML='<input type="checkbox" id="garbage-sorting"> 垃圾分类';
+   toggle.querySelector('input')!.onchange=e=>hooks.onSorting((e.target as HTMLInputElement).checked);
+   const note=document.createElement('p');note.className='note';note.textContent='把瓶罐和纸盒分开放。可回收比例 25% → 60%，需要回收中心；居民心情暂减 1 个百分点。';
+   const detail=document.createElement('div');detail.id='garbage-facilities';
+   row.append(toggle,note,detail);
+  }
   box.append(row);
   refs.set(kind, { meta, cover, cap, upkeep, slider, pct, worstBtn, layerBtn });
  }
@@ -144,6 +155,15 @@ function updateRow(r: ServiceRow, maxPct = 150) {
 export function paintServices(city: City, sim: SimState, analysis: Analysis | null) {
  const maxPct = !sim.free && sim.austerity.active ? 100 : 150;
  for (const r of serviceRows(city, sim, analysis)) updateRow(r, maxPct);
+ const r=refs.get('garbage'),detail=document.querySelector<HTMLElement>('#garbage-facilities');
+ if(r&&detail){
+  const s=garbageSummary(city,sim,analysis);
+  r.meta.textContent=`${s.facilities.length} 座 · 收运与处理`;
+  r.cover.textContent=`产生 ${s.generated.toFixed(1)} / 天 · 收运 ${s.collected.toFixed(1)} / 天 · 处理 ${s.processed.toFixed(1)} / 天`;
+  r.cap.textContent=`站内暂存 ${s.stored.toFixed(1)} · 填埋剩余 ${s.remaining.toFixed(1)}`;
+  detail.innerHTML=s.facilities.map(b=>`<div class="garbage-facility" data-waste-id="${b.id}"><b>${isWaste(b.kind)?WASTE[b.kind].label:''} · ${b.x}, ${b.y}</b><span>${wasteRows(b,sim,analysis).filter(([k])=>k!=='月维护').map(([k,v])=>k+' '+v).join(' · ')}</span></div>`).join('')||'<p class="note">还没有垃圾设施。小镇起，可在公共 → 垃圾里建设。</p>';
+  document.querySelector<HTMLInputElement>('#garbage-sorting')!.checked=sim.sorting;
+ }
 }
 
 /** Paint and open the service panel modal. */

@@ -1,9 +1,20 @@
 // Prints density scenarios (#27): `npm run balance` (add `-- --seeds 5` to average more seeds, `--months 24` for longer runs, `--service-months` for the service-limited block).
-import { densityScenario, fundingScenario, loanScenario, runScenario, transitBalance, transitMonth, TRANSIT_POPULATIONS, TRANSIT_SETUPS, TRANSIT_SETUP_NAMES, type Housing, type MonthRow, type ScenarioOpts } from '../src/balance';
+import { densityScenario, fundingScenario, garbageScenario, loanScenario, runScenario, transitBalance, transitMonth, TRANSIT_POPULATIONS, TRANSIT_SETUPS, TRANSIT_SETUP_NAMES, type GarbageStrategy, type Housing, type MonthRow, type ScenarioOpts } from '../src/balance';
 import { FUNDING_KEYS, fundingExpenseLabel } from '../src/funding';
 const arg = (k: string, d: number) => { const i = process.argv.indexOf(k); return i > 0 ? Number(process.argv[i+1]) || d : d; };
 const seeds = arg('--seeds', 3), months = arg('--months', 12), serviceMonths = arg('--service-months', 24);
 const f = (v: number, d = 0) => v.toFixed(d);
+function printGarbage() {
+ console.log('\n### 垃圾三策略：同一约 2000 人产业街区，种子 7，经营 12 个月（正常税率 / 预算，建设费已扣）');
+ console.log('| 策略 | 期末人口 | 造价 | 垃圾月维护 | 最低月结余 | 第12月结余 | 全图污染 Σ | 产生/收运/处理 每天 | 填埋 每天/累计 | 木材/零件 每天 | 余热水电 |');
+ console.log('|---|---:|---:|---:|---:|---:|---:|---|---|---|---:|');
+ for (const [strategy,label] of [['landfill','只填埋'],['incinerator','焚烧'],['sorting','回收加分类']] as [GarbageStrategy,string][]) {
+  const r=garbageScenario(strategy), last=r.rows.at(-1)!, min=Math.min(...r.rows.map(m=>m.income-m.upkeep));
+  console.log(`| ${label} | ${last.pop} | ${r.cost} | ${r.wasteUpkeep} | ${min} | ${last.income-last.upkeep} | ${f(r.pollution,2)} | ${[r.generated,r.collected,r.processed].map(n=>f(n,1)).join('/')} | ${f(r.landfill,1)}/${f(r.fill)} | ${f(r.wood,1)}/${f(r.parts,1)} | ${f(r.power,1)} |`);
+  if (min<=0 || last.pop<1800) throw new Error(`${label}: must keep a monthly surplus and a populated district`);
+ }
+}
+if (process.argv.includes('--garbage-only')) { printGarbage(); process.exit(0); }
 function printTransit() {
  console.log('\n### 公共交通：固定人口与用地的月度预测（#108）');
  console.log('同一网格城，西侧住宅、东侧就业；公交接驳，主干升级电车，再加地铁。固定占用率，不推进日历；月结余是财政抽屉的 30 日预测，非自然增长后的实结。');
@@ -140,4 +151,5 @@ for (const p of ['imports', 'self', 'cut', 'cutNoWood'] as IndustryPlan[]) conso
 }
 
 printFunding();
+printGarbage();
 printTransit();
