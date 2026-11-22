@@ -83,11 +83,12 @@ export function industryRows(chains: Record<ChainId, { bal?: ChainBalance | null
 }
 // Today's import cost and export income per commodity, at each network's freight discount (the money shops and workshops paid
 // and earned, as in the day's books). Falls back to list prices on the saved totals.
-export function tradeByChain(chains: Record<ChainId, { bal?: ChainBalance | null; stats: ChainStats }>) {
+export function tradeByChain(chains: Record<ChainId, { bal?: ChainBalance | null; stats: ChainStats }>, exportPremium: Partial<Record<ChainId, number>> = {}) {
  return CHAINS.map(k => {
   const { bal, stats } = chains[k.id];
   let imports = 0, exports = 0;
   for (const g of bal?.groups ?? [stats]) { const t = chainTrade(k, g); imports += t.imports; exports += t.exports; }
+  exports += exportPremium[k.id] ?? 0;
   return { id: k.id, name: k.words.name, imports, exports, unitsIn: stats.imported+stats.rawIn, unitsOut: stats.exported+stats.rawOut };
  });
 }

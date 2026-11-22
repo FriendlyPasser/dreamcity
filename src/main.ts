@@ -10,6 +10,7 @@ import { airportIn } from './airport';
 import { serviceOf, isLarge, largeOf, LARGE_KINDS } from './large';
 import { libraryLayer, CLEAN_KINDS, CULTURE_KINDS, isClean, isCulture } from './neighborhood';
 import { isPassenger, PASSENGER_SITES } from './tourism';
+import { tradeNets } from './chains';
 import { isFreight, FREIGHT_KINDS } from './freight';
 import type { AckOutcome, EditAck, UndoEntry } from './confirm';
 import { clearCutsOutside, stopCostTag, tramStopCostTag, roadCostTag, zoneCostTag, eraseCostTag, serviceCostTag, treeCostTag, inspectBuilding, formatBuildingCard, servicePreview, facilityHint, freightHint, passengerHint, collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
@@ -187,7 +188,7 @@ const industryInput=():IndustryInput=>({food:{bal:analysis?.food,stats:sim.food}
 // Finance drawer, below the city's own books (#103 step 5): last month's wages and the tax on them, and trade by commodity.
 // Shops and workshops pay for imports and keep export income themselves, so these rows are a record, not city money.
 function ledgerMore(){
- const L=sim.ledger,rows=tradeByChain(industryInput()),u=(v:number)=>Math.round(v).toLocaleString('zh-CN');
+ const L=sim.ledger,rows=tradeByChain(industryInput(),analysis?{appl:analysis.trade.exports-tradeNets(analysis).exports}:undefined),u=(v:number)=>Math.round(v).toLocaleString('zh-CN');
  const wage=sim.day>=30&&L.wages?`<em class="ledger-h">居民的钱 · 上月</em><span>工资总额</span><b>${yuan(L.wages)}</b><span>其中按收入交的税</span><b>${yuan(L.taxR)}</b>`:'';
  const trade=rows.some(r=>r.unitsIn+r.unitsOut>=.5)?`<em class="ledger-h">进出口 · 今天（店铺和工坊自己付）</em>${rows.map(r=>`<span>${r.name} · 进 ${u(r.unitsIn)} / 出 ${u(r.unitsOut)}</span><b>−${yuan(Math.round(r.imports))} / +${yuan(Math.round(r.exports))}</b>`).join('')}${sim.day>=30&&L.wages?`<span>上月合计</span><b>−${yuan(L.imports)} / +${yuan(L.exports)}</b>`:''}`:'<em class="ledger-h">进出口</em><span>今天没有进出口</span><b>—</b>';
  return wage+trade;
