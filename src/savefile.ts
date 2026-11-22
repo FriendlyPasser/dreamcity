@@ -72,6 +72,7 @@
 // 37  Residence education (#109 step 2): older homes start at zero; secondary coverage, nursery kind and education/nursery wishes.
 // 38  Residence health (#109 step 3): older homes start at zero.
 // 39  University (#109 step 2): one street-fronting 4×4 campus per city; older saves only change version.
+// 41  Metro (#108 step 3): sim.tunnels, metrostation buildings and mode 'metro' lines.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
@@ -97,7 +98,7 @@ import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
 
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 40;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 41;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -250,6 +251,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  37: raw => ({ ...raw, version: 38, city: isObj(raw.city) && Array.isArray(raw.city.buildings) ? { ...raw.city, buildings: raw.city.buildings.map(b => isObj(b) && housesPeople(ZONE_OF[b.kind as Kind]) ? { ...b, health: b.health ?? 0 } : b) } : raw.city }),
  38: raw => ({ ...raw, version: 39 }),
  39: raw => ({ ...raw, version: 40 }),
+ 40: raw => ({ ...raw, version: 41, sim: isObj(raw.sim) ? { ...raw.sim, tunnels: [] } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -492,16 +494,18 @@ function checkSim(raw: unknown): SimState {
   if (!int(l.color, 0, 0xffffff)) bad('lines.color');
   if (!Array.isArray(l.stops) || l.stops.length > MAX_LINE_STOPS || !l.stops.every(id => int(id, 1, 2**31-1))) bad('lines.stops');
   if (l.vehicles !== undefined && !int(l.vehicles, 1, MAX_VEHICLES)) bad('lines.vehicles');
-  if (l.mode !== undefined && l.mode !== 'tram' && l.mode !== 'ferry') bad('lines.mode');
+  if (l.mode !== undefined && l.mode !== 'tram' && l.mode !== 'ferry' && l.mode !== 'metro') bad('lines.mode');
   const out: BusLine = { id: l.id, name: l.name, color: l.color, stops: [...l.stops] };
   if (l.vehicles !== undefined) out.vehicles = l.vehicles;
-  if (l.mode === 'tram' || l.mode === 'ferry') out.mode = l.mode;
+  if (l.mode === 'tram' || l.mode === 'ferry' || l.mode === 'metro') out.mode = l.mode;
   return out;
  });
  if (!Array.isArray(s.lanes) || !s.lanes.every(i => int(i, 0, 2**31-1))) bad('lanes');
  s.lanes = [...new Set(s.lanes)].sort((a, b) => a-b);
  if (!Array.isArray(s.tracks) || !s.tracks.every(i => int(i, 0, 2**31-1))) bad('tracks');
  s.tracks = [...new Set(s.tracks)].sort((a, b) => a-b);
+ if (!Array.isArray(s.tunnels) || !s.tunnels.every(i => int(i, 0, 2**31-1))) bad('tunnels');
+ s.tunnels = [...new Set(s.tunnels)].sort((a, b) => a-b);
  // Like nextId: derived, so repaired rather than rejected.
  if (!int(s.nextLine, 1, 1e6) || [...ids].some(id => id >= s.nextLine)) s.nextLine = Math.max(0, ...ids)+1;
  if (!Array.isArray(s.streets)) bad('streets');
@@ -573,7 +577,10 @@ function checkSim(raw: unknown): SimState {
 export function readSave(raw: unknown): SaveGame {
  const m = migrate(raw), gateFix = versionOf(raw) < 5;
  const savedAt = fin(m.savedAt) ? m.savedAt as number : 0;
- return { city: checkCity(m.city), sim: checkSim(m.sim), savedAt, ...(gateFix ? { gateFix } : {}) };
+ const city = checkCity(m.city), sim = checkSim(m.sim);
+ const size = city.size ?? LEGACY_SIZE;
+ if (sim.tunnels.some(i => i >= size*size)) corrupt('模拟状态 tunnels 无效');
+ return { city, sim, savedAt, ...(gateFix ? { gateFix } : {}) };
 }
 // The city a save loads into; older, smaller maps are centred (City.from). A save from before city gates gets its free road
 // to the map edge here, after centring, so it lands on the real edge; linked: the road tiles laid (0 when none were needed).

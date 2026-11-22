@@ -284,7 +284,10 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .greens{grid-template-columns:repeat(4,1fr)}
 .roadlevels{grid-template-columns:repeat(3,1fr)}
 .transit-box[hidden]{display:none}
-.transitmodes{grid-template-columns:repeat(5,minmax(0,1fr))}
+.transitmodes{grid-template-columns:repeat(4,minmax(0,1fr))}
+.underground-toggle{font-size:var(--fs-min);margin:0 0 5px;padding:4px 8px;border-radius:6px}
+.underground-toggle[aria-pressed="true"]{background:#e7def4;color:#59418f}
+.line-mode.metro{font-style:normal;font-size:var(--fs-min);padding:0 4px;border-radius:4px;background:#e7def4;color:#59418f;flex:none}
 .line-list li.tram em.line-mode{font-style:normal;font-size:var(--fs-min);padding:0 4px;border-radius:4px;background:#d9efe9;color:#2f6f66;flex:none}
 .line-draft{display:flex;align-items:center;gap:var(--sp-2);margin-top:6px;font-size:var(--fs-min);color:var(--muted)}
 .line-draft[hidden]{display:none}.line-draft span{flex:1}.line-draft .btn-text{margin:0;flex:none}

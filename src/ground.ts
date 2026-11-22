@@ -12,6 +12,31 @@ export type CoveragePreview={kind:ServiceKind|'highschool'|'library';cov:Float32
 type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;layer:Layer;coveragePreview:CoveragePreview;camera:{zoom:number}};
 type Bounds={x0:number;x1:number;y0:number;y1:number};
 
+export function paintUnderground(g:Graphics,city:City,sim:SimState,analysis:Analysis|null,bounds:Bounds,on:boolean){
+ g.clear();g.visible=on;if(!on)return;
+ const n=city.size,have=new Set(sim.tunnels),point=(i:number)=>iso(i%n+.5,Math.floor(i/n)+.5);
+ const stroke=(a:Point,b:Point,color:number,width:number,alpha=1)=>g.moveTo(a.x,a.y).lineTo(b.x,b.y).stroke({color,width,alpha,cap:'round'});
+ const quad=(x:number,y:number,w:number,d:number,color:number,alpha:number)=>g.poly([iso(x,y),iso(x+w,y),iso(x+w,y+d),iso(x,y+d)].flatMap(p=>[p.x,p.y])).fill({color,alpha});
+ const x0=Math.max(0,bounds.x0),y0=Math.max(0,bounds.y0),x1=Math.min(n,bounds.x1+1),y1=Math.min(n,bounds.y1+1);
+ quad(x0,y0,x1-x0,y1-y0,0x273549,.78);
+ for(let y=y0;y<=y1;y++)stroke(iso(x0,y),iso(x1,y),0xb9c9df,.7,.09);
+ for(let x=x0;x<=x1;x++)stroke(iso(x,y0),iso(x,y1),0xb9c9df,.7,.09);
+ const visible=(i:number)=>i%n>=x0-1&&i%n<=x1&&Math.floor(i/n)>=y0-1&&Math.floor(i/n)<=y1;
+ for(const i of sim.tunnels){if(!visible(i))continue;const p=point(i),x=i%n,y=Math.floor(i/n);
+  const dirs=([[1,0],[-1,0],[0,1],[0,-1]] as const).filter(([dx,dy])=>city.inside(x+dx,y+dy)&&have.has(i+dy*n+dx));
+  g.circle(p.x,p.y,8).fill(0x101d30).stroke({color:0x8b9bb6,width:1});
+  for(const [dx,dy]of dirs){const end=iso(x+.5+dx*.5,y+.5+dy*.5);stroke(p,end,0xa2b1cb,18);stroke(p,end,0x17253a,14);stroke(p,end,0x62728d,1);}
+ }
+ for(const l of analysis?.transit.plan.lines??[])if(l.kind==='metro'&&l.ok){
+  for(let k=1;k<l.path.length;k++)if(visible(l.path[k])||visible(l.path[k-1]))stroke(point(l.path[k-1]),point(l.path[k]),l.color,5,.95);
+ }
+ for(const b of city.buildings.values())if(b.kind==='metrostation'){
+  const color=analysis?.transit.plan.lines.find(l=>l.kind==='metro'&&l.stops.includes(b.id))?.color??0x9c88d6;
+  quad(b.x,b.y,b.w,b.d,color,.4);
+  g.poly([iso(b.x,b.y),iso(b.x+b.w,b.y),iso(b.x+b.w,b.y+b.d),iso(b.x,b.y+b.d)].flatMap(p=>[p.x,p.y])).stroke({color:0xe1d5ff,width:2});
+ }
+}
+
 export function GroundChunks(groundLayer:Container,lampLayer:Container,infoLayer:Container,read:()=>GroundState,visibleBounds:()=>Bounds){
 let city:City,sim:SimState,analysis:Analysis|null,season:Season,grid:boolean,layer:Layer,coveragePreview:CoveragePreview,camera:{zoom:number};
 function sync(){({city,sim,analysis,season,grid,layer,coveragePreview,camera}=read());}

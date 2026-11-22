@@ -2,9 +2,9 @@
 import type { City } from './core';
 import { planLine, lineVehicles, LANE_COST, TRACK, colorsOf, trackRefusal, type LanePlan, type TrackPlan, MAX_LINE_STOPS, MAX_VEHICLES, type BusLine, type LinePlan, type TransitPlan } from './transit';
 // tramstop / track (#108 step 2): the tram's stops and track; 'line' draws a line of either mode.
-export type TransitMode = 'stop' | 'line' | 'lane' | 'tramstop' | 'track' | 'ferry';
+export type TransitMode = 'stop' | 'line' | 'lane' | 'tramstop' | 'track' | 'ferry' | 'metrostation' | 'tunnel';
 // A line being drawn or edited: id 0 for a new line. mode 'tram' (#108 step 2): a tram line (set by the first stop clicked).
-export type Draft = { id: number; stops: number[]; mode?: 'tram' | 'ferry' };
+export type Draft = { id: number; stops: number[]; mode?: BusLine['mode'] };
 // Clicking a stop adds it to the end of the draft; clicking one already in it takes it out.
 export function toggleStop(d: Draft | null, id: number): Draft {
  const cur = d ?? { id: 0, stops: [] };
@@ -17,11 +17,11 @@ export function draftLine(d: Draft, lines: BusLine[], nextLine: number): BusLine
  if (mode) l.mode = mode;
  return l;
 }
-export const draftPlan = (city: City, d: Draft, lines: BusLine[], nextLine: number, budget: number, tracks: readonly number[] = []): LinePlan => planLine(city, draftLine(d, lines, nextLine), budget, new Set(tracks));
+export const draftPlan = (city: City, d: Draft, lines: BusLine[], nextLine: number, budget: number, tracks: readonly number[] = [], tunnels: readonly number[] = []): LinePlan => planLine(city, draftLine(d, lines, nextLine), budget, new Set(tracks), new Set(tunnels));
 export function draftText(d: Draft | null, p: LinePlan | null) {
  if (!d) return '';
- const ferry = d.mode === 'ferry', tram = d.mode === 'tram', head = d.id ? `编辑 ${d.id} ${tram ? '号线' : '路'}` : ferry ? '新渡轮线路' : tram ? '新电车线路' : '新线路';
- if (d.stops.length < 2 || !p) return `${head}：已选 ${d.stops.length} 站，再点${ferry ? '客运码头' : tram ? '电车站' : '公交站'}加入（至少两站）`;
+ const metro = d.mode === 'metro', ferry = d.mode === 'ferry', tram = d.mode === 'tram', head = d.id ? `编辑 ${d.id} ${tram || metro ? '号线' : '路'}` : metro ? '新地铁线路' : ferry ? '新渡轮线路' : tram ? '新电车线路' : '新线路';
+ if (d.stops.length < 2 || !p) return `${head}：已选 ${d.stops.length} 站，再点${metro ? '地铁站' : ferry ? '客运码头' : tram ? '电车站' : '公交站'}加入（至少两站）`;
  if (!p.ok) return `${head}：${p.why}`;
  return `${head}：${p.stops.length} 站 · ${p.path.length} 格 · ${p.buses} 辆车 · 约 ${Math.max(1, Math.round(p.headway))} 分钟一班 · 每天可载 ${p.capacity} 人`;
 }
@@ -33,7 +33,7 @@ export function lineListHtml(lines: BusLine[], plan: TransitPlan | null, riders:
   const k = plan?.lines.findIndex(p => p.id === l.id) ?? -1, p = k >= 0 ? plan!.lines[k] : null;
   const stat = !p ? `${l.stops.length} 站` : p.ok ? `${riders?.[k] ?? 0} / ${p.capacity} 人 · ${p.stops.length} 站` : `停运：${p.why}`;
   const v = lineVehicles(l), veh = `<span class="line-veh"><button type="button" class="btn-text" data-line-veh="${l.id}" data-n="${v-1}" aria-label="${esc(l.name)}减一辆车"${v <= 1 ? ' disabled' : ''}>−</button>${v} 辆<button type="button" class="btn-text" data-line-veh="${l.id}" data-n="${v+1}" aria-label="${esc(l.name)}加一辆车"${v >= MAX_VEHICLES ? ' disabled' : ''}>+</button></span>`;
-  const tag = l.mode === 'ferry' ? '<em class="line-mode">渡轮</em>' : l.mode === 'tram' ? '<em class="line-mode">电车</em>' : '';
+  const tag = l.mode === 'metro' ? '<em class="line-mode metro">地铁</em>' : l.mode === 'ferry' ? '<em class="line-mode">渡轮</em>' : l.mode === 'tram' ? '<em class="line-mode">电车</em>' : '';
   return `<li${l.mode === 'tram' ? ' class="tram"' : ''}><i style="background:${hex(l.color)}"></i><b>${esc(l.name)}</b>${tag}<span>${stat}</span>${veh}<button type="button" class="btn-text" data-line-edit="${l.id}">编辑</button><button type="button" class="btn-text" data-line-del="${l.id}">删除</button></li>`;
  }).join('');
 }

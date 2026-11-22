@@ -17,7 +17,7 @@ import {
  type MonthBreakdown,
  type SimState,
 } from './sim';
-import { MODES, planTransit, TRACK, TRANSIT } from './transit';
+import { MODES, planTransit, TUNNEL, TRACK, TRANSIT } from './transit';
 import { LOAN_TIERS, installmentFor, settleLoansMonthEnd } from './loans';
 import { busFares, FESTIVAL_FUND, FUNDING_KEYS, fundingExpenseLabel, fundingOf, monthFunding, totalFunding, type FundingSpend } from './funding';
 
@@ -270,12 +270,13 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   return { id: kind, kind: 'expense', label: SVC_NAME[kind], amount: detail.svc[kind], spark: spark(d => d.svc[kind]), items };
  });
 
- const plan = analysis?.transit.plan ?? planTransit(city, s.lines, s.budget, s.lanes, s.tracks);
- const [busStopAmt, tramStopAmt, trackAmt, busVehAmt] = apportion(detail.transit, [
+ const plan = analysis?.transit.plan ?? planTransit(city, s.lines, s.budget, s.lanes, s.tracks, s.tunnels);
+ const [busStopAmt, tramStopAmt, trackAmt, busVehAmt, metroAmt] = apportion(detail.transit, [
   c.stops * TRANSIT.stopUpkeep,
   c.tramStops * MODES.tram.stopUpkeep,
   plan.tracks.length * TRACK.upkeep,
   plan.lines.reduce((a, l) => a + (l.ok ? l.buses * l.mode.vehicleUpkeep : 0), 0),
+  c.metroStops * MODES.metro.stopUpkeep + plan.tunnels.length * TUNNEL.upkeep,
  ]);
  const activeLines = plan.lines.filter(l => l.ok);
  const totalVehicles = activeLines.reduce((a, l) => a + l.buses, 0);
@@ -320,6 +321,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
     ...(c.tramStops || plan.tracks.length ? [
      { label: '电车站与轨道', meta: `${c.tramStops} 站 · ${plan.tracks.length} 格轨`, amount: tramStopAmt + trackAmt },
     ] : []),
+    ...(c.metroStops || plan.tunnels.length ? [{ label: '地铁站与隧道', meta: `${c.metroStops} 站 · ${plan.tunnels.length} 格隧道`, amount: metroAmt }] : []),
     { label: '运营车辆', meta: `${activeLines.length} 条可用线 · ${totalVehicles} 辆`, amount: busVehAmt },
    ],
   },
@@ -393,7 +395,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  const projFunding = monthFunding(projectedFundingBook, projectedFare.subsidy);
  const rewardsSoFar = Math.round(bm.rewards);
  const curServices = sameBudget ? c.serviceUpkeep * s.budget : c.freightUpkeep * s.budget + SERVICE_KINDS.reduce((sum, k) => sum + c.upkeepByService[k] * serviceBudget(s, k), 0);
- const curTransit = transitUpkeep(c.stops, plan, c.tramStops);
+ const curTransit = transitUpkeep(c.stops, plan, c.tramStops, c.metroStops);
  const projRoads = Math.round(c.roadUpkeep);
  const projSvcTotal = Math.round(curServices);
  const projTrees = Math.round(c.trees * 0.2);

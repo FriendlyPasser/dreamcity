@@ -206,7 +206,7 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
   }
   if (!filledNow) break;
  }
- if (seats?.plan.lines.some(l => l.ok && l.kind === 'ferry')) {
+ if (seats?.plan.lines.some(l => l.ok && (l.kind === 'ferry' || l.kind === 'metro'))) {
   const claims: { h: Home; a: number; minutes: number }[] = [];
   for (const h of homes) {
    if (h.a < 0 || !h.left || h.by[7] >= techWorkers(h.workers, h.edu)) continue;

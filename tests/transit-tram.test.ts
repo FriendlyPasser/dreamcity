@@ -34,7 +34,7 @@ test('tram numbers: three buses a run, a little faster, never slowed by cars, de
  assert.equal(t.capacity, 120); assert.ok(t.tileMinutes < b.tileMinutes); assert.equal(t.jam, 0); assert.ok(t.pcu > 0 && t.usesRoad);
  assert.ok(t.stopCost > b.stopCost && t.vehicleUpkeep > b.vehicleUpkeep && TRACK.cost > 0 && TRACK.upkeep > 0);
  assert.equal(MILESTONES[unlockLevel('tram')].name, '街区'); assert.equal(MILESTONES[unlockLevel('tram')].pop, 400);
- assert.deepEqual(STOP_KIND, { bus: 'stop', tram: 'tramstop', ferry: 'pier' });
+ assert.deepEqual(STOP_KIND, { bus: 'stop', tram: 'tramstop', ferry: 'pier', metro: 'metrostation' });
 });
 test('acceptance: on the same jammed corridor, a tram instead of the bus carries clearly more and shortens the commute', () => {
  const { c, a, b, ta, tb, tracks } = corridor();
@@ -160,7 +160,7 @@ test('save 24: track, tram stops and tram lines are saved; a version-23 save loa
  assert.deepEqual(back.sim.tracks, tracks); assert.deepEqual(back.sim.lines, s.lines);
  assert.equal(back.city.buildings.find(x => x.id === ta)?.kind, 'tramstop');
  assert.throws(() => readSave(toStored({ city: c.serialize(), sim: { ...s, tracks: [-1] }, savedAt: 1 })));
- assert.throws(() => readSave(toStored({ city: c.serialize(), sim: { ...s, lines: [{ ...s.lines[0], mode: 'metro' as 'tram' }] }, savedAt: 1 })));
+ assert.throws(() => readSave(toStored({ city: c.serialize(), sim: { ...s, lines: [{ ...s.lines[0], mode: 'airplane' as 'tram' }] }, savedAt: 1 })));
  const { tracks: _t, ...oldSim } = structuredClone({ ...s, lines: [bus([ta, tb])] }), old = { ...toStored({ city: c.serialize(), sim: s, savedAt: 1 }), version: 23, sim: oldSim };
  const up = migrate(structuredClone(old), 24); assert.equal(up.version, 24); assert.deepEqual((up.sim as SimState).tracks, []);
  const g = readSave(structuredClone(old)); assert.deepEqual(g.sim.tracks, []); assert.equal(g.sim.lines[0].mode, undefined);

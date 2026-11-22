@@ -14,10 +14,10 @@ import { WEALTH_EFFECTS } from './wealth';
 import { FARE, type Funding } from './funding';
 // vehicles (#108): the line's own vehicle count at budget 1; absent means the mode's default (every line before #108).
 // mode (#108 step 2): 'tram' for a tram line; absent is a bus line (every line before step 2).
-export type BusLine = { id: number; name: string; color: number; stops: number[]; vehicles?: number; mode?: 'tram' | 'ferry' };
+export type BusLine = { id: number; name: string; color: number; stops: number[]; vehicles?: number; mode?: 'tram' | 'ferry' | 'metro' };
 // Transit modes (#108 step 1): every number a mode needs, so later modes (tram, metro, ferry) are new rows, not new code.
 // Bus is the first, and its numbers are exactly the ones #57 shipped.
-export type ModeKind = 'bus' | 'tram' | 'ferry';
+export type ModeKind = 'bus' | 'tram' | 'ferry' | 'metro';
 export type TransitMode = {
  name: string;                      // 公交
  stopCost: number; stopUpkeep: number; // per stop: build price and monthly upkeep
@@ -38,16 +38,19 @@ export const MODES: Record<ModeKind, TransitMode> = {
  // still takes PCU of the street it shares. Dearer stops and cars; the track itself costs TRACK.
  tram: { name: '电车', stopCost: 800, stopUpkeep: 10, vehicleUpkeep: 100, fare: 1, walkReach: 4, walkMinutes: 1.5, tileMinutes: .32, dwell: .5,
   capacity: 120, peak: 90, maxShare: .75, scale: 3, vehicles: 2, usesRoad: true, pcu: 3, jam: 0 },
+ metro: { name: '地铁', stopCost: 6000, stopUpkeep: 120, vehicleUpkeep: 250, fare: 1, walkReach: 7, walkMinutes: 1.5, tileMinutes: .2, dwell: .5,
+  capacity: 320, peak: 90, maxShare: .8, scale: 3, vehicles: 2, usesRoad: false, pcu: 0, jam: 0 },
  ferry: { name: '渡轮', stopCost: 9000, stopUpkeep: 220, vehicleUpkeep: 120, fare: 1, walkReach: 4, walkMinutes: 1.5, tileMinutes: .6, dwell: 1,
   capacity: 80, peak: 90, maxShare: .7, scale: 3, vehicles: 2, usesRoad: false, pcu: 0, jam: 0 },
 };
 // The building each mode's stops are, and a line's mode.
-export const STOP_KIND = { bus: 'stop', tram: 'tramstop', ferry: 'pier' } as const satisfies Record<ModeKind, string>;
-export const lineMode = (l: Pick<BusLine, 'mode'>): ModeKind => l.mode === 'ferry' ? 'ferry' : l.mode === 'tram' ? 'tram' : 'bus';
+export const STOP_KIND = { bus: 'stop', tram: 'tramstop', ferry: 'pier', metro: 'metrostation' } as const satisfies Record<ModeKind, string>;
+export const lineMode = (l: Pick<BusLine, 'mode'>): ModeKind => l.mode === 'metro' ? 'metro' : l.mode === 'ferry' ? 'ferry' : l.mode === 'tram' ? 'tram' : 'bus';
 export const modeOf = (l: Pick<BusLine, 'mode'>) => MODES[lineMode(l)];
 // Tram track (#108 step 2), per road tile: laid on 街道 (1) and 大道 (3), never on a 小路 (too narrow). value: land value it
 // adds to each lot beside a running tram line (quiet, and the shops near a stop do well).
 export const TRACK = { cost: 40, upkeep: .4, value: .03 };
+export const TUNNEL = { cost: 250, upkeep: 6 };
 export const isTrackRoad = (v: number) => v === 1 || v === 3;
 const BUS = MODES.bus;
 // The bus row under the names #57 used (shell, edits, inspect and tests read these).
@@ -60,7 +63,8 @@ export const LINE_COLORS = [0xe0735f, 0x4f8fd6, 0x58b27b, 0xe8b23d, 0x9b7ad0, 0x
 // Tram lines draw from their own palette (#108 step 2), deeper tones, so the 公共交通 layer tells the modes apart.
 export const TRAM_COLORS = [0x2f8f83, 0xc9733a, 0x7c5fa8, 0x3b6fb0, 0xb8506a, 0x6f9a3a];
 export const FERRY_COLORS = [0x287ca6, 0x347c91, 0x526db4, 0x288b9e, 0x637dba, 0x397eaa];
-export const colorsOf = (mode: ModeKind) => mode === 'ferry' ? FERRY_COLORS : mode === 'tram' ? TRAM_COLORS : LINE_COLORS;
+export const METRO_COLORS = [0x7056b8, 0xb14c92, 0x425bb0, 0x9955b3, 0x5651a2, 0xa24f75];
+export const colorsOf = (mode: ModeKind) => mode === 'metro' ? METRO_COLORS : mode === 'ferry' ? FERRY_COLORS : mode === 'tram' ? TRAM_COLORS : LINE_COLORS;
 export const MAX_LINES = 12, MAX_LINE_STOPS = 24, MAX_VEHICLES = 8;
 // A line's vehicle count at budget 1: its own (#108), or the mode's default.
 export const lineVehicles = (l: Pick<BusLine, 'vehicles' | 'mode'>, mode: TransitMode = modeOf(l)) => l.vehicles ?? mode.vehicles;
@@ -80,14 +84,41 @@ export type LinePlan = {
 // The road tile a stop stands beside (first in a fixed order), -1 when none. A tram stop (#108 step 2) needs a road tile with
 // track (tracks: valid track tiles).
 export function stopRoad(city: City, id: number, tracks?: ReadonlySet<number>) {
- const b = city.buildings.get(id); if (!b || (b.kind!=='stop' && b.kind!=='tramstop' && b.kind!=='pier')) return -1;
+ const b = city.buildings.get(id); if (!b || (b.kind!=='stop' && b.kind!=='tramstop' && b.kind!=='pier' && b.kind!=='metrostation')) return -1;
  const n = city.size, tram = b.kind==='tramstop';
- if (b.kind === 'pier') {
+ if (b.kind === 'pier' || b.kind === 'metrostation') {
   for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) for (const j of neighbours(y*n+x, n)) if (j >= 0 && city.roads[j]) return j;
   return -1;
  }
  for (const j of neighbours(b.y*n+b.x, n)) if (j>=0 && city.roads[j] && (!tram || tracks?.has(j))) return j;
  return -1;
+}
+export function tunnelPlan(city: City, tunnels: readonly number[], a: Point, b: Point) {
+ const path = lPath(a, b), tiles = path.map(p => p.y*city.size+p.x), have = new Set(tunnels);
+ const add = tiles.filter(i => !have.has(i)), closed = path.some(p => !city.inside(p.x, p.y) || !city.openRect(p.x, p.y, p.x, p.y));
+ return { tiles, add, off: tiles.length > 0 && !add.length, closed };
+}
+export function stationTunnels(city: City, id: number, tunnels: ReadonlySet<number>) {
+ const b = city.buildings.get(id), out: number[] = []; if (!b) return out;
+ for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) if (tunnels.has(y*city.size+x)) out.push(y*city.size+x);
+ return out;
+}
+// Shortest tunnel run from any of `from` to any of `to` (breadth-first, fixed neighbour order), null when none.
+function tunnelPath(n: number, tunnels: ReadonlySet<number>, from: readonly number[], to: readonly number[]) {
+ const goal = new Set(to), prev = new Map<number, number>(from.map(i => [i, -1])), q = [...from];
+ for (let h = 0; h < q.length; h++) { const i = q[h];
+  if (goal.has(i)) { const path = [i]; for (let p = prev.get(i)!; p >= 0; p = prev.get(p)!) path.push(p); return path.reverse(); }
+  for (const j of neighbours(i, n)) if (j>=0 && tunnels.has(j) && !prev.has(j)) { prev.set(j, i); q.push(j); } }
+ return null;
+}
+export function metroStopSpot(city: City, tunnels: readonly number[], p: Point) {
+ const free = city.canPlace(p.x, p.y, 2, 2), have = new Set(tunnels), n = city.size;
+ let road = false, tunnel = false;
+ for (let y = p.y; y < p.y+2; y++) for (let x = p.x; x < p.x+2; x++) {
+  if (have.has(y*n+x)) tunnel = true;
+  if (x >= 0 && y >= 0 && x < n && y < n && neighbours(y*n+x, n).some(j => j >= 0 && city.roads[j])) road = true;
+ }
+ return { free, road, tunnel, ok: free && road && tunnel };
 }
 // A spot for a tram stop: an empty 1×1 tile with a tracked road tile beside it.
 export function tramStopSpot(city: City, tracks: readonly number[], p: { x: number; y: number }) {
@@ -140,20 +171,23 @@ function ferryPath(city: City, stops: number[]) {
  }
  return null;
 }
-export function planLine(city: City, line: BusLine, budget: number, tracks: ReadonlySet<number> = new Set()): LinePlan {
- const kind = lineMode(line), mode = MODES[kind], tram = kind === 'tram', ferry = kind === 'ferry', n = city.size, stops: number[] = [], stopRoadTiles: number[] = [];
+export function planLine(city: City, line: BusLine, budget: number, tracks: ReadonlySet<number> = new Set(), tunnels: ReadonlySet<number> = new Set()): LinePlan {
+ const kind = lineMode(line), mode = MODES[kind], metro = kind === 'metro', tram = kind === 'tram', ferry = kind === 'ferry', n = city.size, stops: number[] = [], stopRoadTiles: number[] = [];
  for (const id of line.stops) { if (city.buildings.get(id)?.kind !== STOP_KIND[kind]) continue; const r = stopRoad(city, id, tracks); if (r >= 0 && !stops.includes(id)) { stops.push(id); stopRoadTiles.push(r); } }
  const base: LinePlan = { id: line.id, name: line.name, color: line.color, ok: false, why: '', mode, kind, stops, stopRoad: stopRoadTiles, at: [], path: [], buses: 0, runs: 0, capacity: 0, headway: 0, roundTrip: 0, near: new Map() };
- if (stops.length < 2) return { ...base, why: ferry ? '至少要两个客运码头' : tram ? '至少要两个挨着轨道的电车站' : '至少要两个临街的站' };
+ if (stops.length < 2) return { ...base, why: metro ? '至少要两个地铁站' : ferry ? '至少要两个客运码头' : tram ? '至少要两个挨着轨道的电车站' : '至少要两个临街的站' };
  let free: Float32Array | null = null;
- if (!tram && !ferry) { free = new Float32Array(n*n); for (let i = 0; i < n*n; i++) if (city.roads[i]) free[i] = roadSpec(city.roads[i]).time; }
+ if (!metro && !tram && !ferry) { free = new Float32Array(n*n); for (let i = 0; i < n*n; i++) if (city.roads[i]) free[i] = roadSpec(city.roads[i]).time; }
  const water = ferry ? ferryPath(city, stops) : null;
  if (ferry && !water) return { ...base, why: '有两个码头之间没有水路相连' };
- const path: number[] = water?.path ?? [stopRoadTiles[0]], at = water?.at ?? [0];
+ const under = metro ? stops.map(id => stationTunnels(city, id, tunnels)) : [];
+ if (under.some(t => !t.length)) return { ...base, why: '地铁站下方需要先铺隧道' };
+ const path: number[] = water?.path ?? (metro ? [] : [stopRoadTiles[0]]), at = water?.at ?? [0];
  for (let k = 1; !ferry && k < stops.length; k++) {
-  const seg = free ? findPath(city, free, stopRoadTiles[k-1], stopRoadTiles[k]) : trackPath(n, tracks, stopRoadTiles[k-1], stopRoadTiles[k]);
-  if (!seg) return { ...base, why: tram ? '有两站之间没有轨道相连' : '有两站之间没有道路相连' };
-  path.push(...seg.slice(1)); at.push(path.length-1);
+  const seg = free ? findPath(city, free, stopRoadTiles[k-1], stopRoadTiles[k])
+   : metro ? tunnelPath(n, tunnels, under[k-1], under[k]) : trackPath(n, tracks, stopRoadTiles[k-1], stopRoadTiles[k]);
+  if (!seg) return { ...base, why: metro ? '有两站之间没有隧道相连' : tram ? '有两站之间没有轨道相连' : '有两站之间没有道路相连' };
+  path.push(...(path[path.length-1] === seg[0] ? seg.slice(1) : seg)); at.push(path.length-1);
  }
  const buses = vehiclesFor(mode, budget, lineVehicles(line, mode)), roundTrip = 2*(path.length*mode.tileMinutes+stops.length*mode.dwell);
  const runs = buses*Math.max(1, Math.floor(mode.peak/roundTrip)), headway = roundTrip/buses;
@@ -169,18 +203,18 @@ export function planLine(city: City, line: BusLine, budget: number, tracks: Read
 // lanes (#108): bus-lane road tiles, only those on a 大道 count. xfer: for lines A and B (index A*L+B), the stops where a rider
 // can change from A to B, as flat triples [stop index on A, stop index on B, walking steps between them].
 // tracks (#108 step 2): tram-track road tiles that count (on a 街道 or 大道), ascending.
-export type TransitPlan = { lines: LinePlan[]; lanes: number[]; xfer: number[][]; tracks: number[] };
+export type TransitPlan = { lines: LinePlan[]; lanes: number[]; xfer: number[][]; tracks: number[]; tunnels: number[] };
 export const LANE_LEVEL = 3; // 大道
 export const LANE_COST = 15; // per tile of bus lane painted (no upkeep of its own)
-export function planTransit(city: City, lines: BusLine[] | undefined, budget = 1, lanes: readonly number[] = [], tracks: readonly number[] = []): TransitPlan {
- const track = tracks.filter(i => isTrackRoad(city.roads[i])), set = new Set(track);
- const ls = (lines ?? []).map(l => planLine(city, l, budget, set)), L = ls.length, xfer: number[][] = [];
+export function planTransit(city: City, lines: BusLine[] | undefined, budget = 1, lanes: readonly number[] = [], tracks: readonly number[] = [], tunnels: readonly number[] = []): TransitPlan {
+ const track = tracks.filter(i => isTrackRoad(city.roads[i])), set = new Set(track), underground = new Set(tunnels);
+ const ls = (lines ?? []).map(l => planLine(city, l, budget, set, underground)), L = ls.length, xfer: number[][] = [];
  for (let A = 0; A < L; A++) for (let B = 0; B < L; B++) {
   const out: number[] = []; xfer.push(out);
   if (A === B || !ls[A].ok || !ls[B].ok) continue;
   ls[A].stopRoad.forEach((r, k) => { const e = ls[B].near.get(r); if (e) out.push(k, e[0], e[1]); });
  }
- return { lines: ls, lanes: lanes.filter(i => city.roads[i] === LANE_LEVEL), xfer, tracks: track };
+ return { lines: ls, lanes: lanes.filter(i => city.roads[i] === LANE_LEVEL), xfer, tracks: track, tunnels: [...tunnels] };
 }
 // A track drag (#108 step 2), like a bus lane: the L-shaped path, its 街道 / 大道 tiles, the ones without track yet (add), and
 // whether it takes track up instead (off: every such tile already has track). lanes: 小路 tiles on the path (refused).
