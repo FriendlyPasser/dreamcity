@@ -114,7 +114,7 @@ test('tax on income: the same city pays about what it paid by head and by job (w
   for (let m = 0; m < 6; m++) { for (let d = 0; d < 30; d++) step(c, s); if (m >= 2) { now += s.ledger.tax; then += old(c, s); } }
   assert.ok(Math.abs(now/then-1) <= .15, `${name}: ${Math.round(now)} vs ${Math.round(then)}`);
   assert.ok(s.ledger.taxR > 0 && s.ledger.taxR < s.ledger.tax && s.ledger.wages > 0);
-  assert.equal(s.lastIncome, s.ledger.tax+s.ledger.fares, 'trade is the shops\' and workshops\', not the city\'s');
+  assert.equal(s.lastIncome, s.ledger.tax+s.ledger.fares+(s.ledger.reserveInterest ?? 0), 'trade is the shops\' and workshops\', not the city\'s');
  }
 });
 

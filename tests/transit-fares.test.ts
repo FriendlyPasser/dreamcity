@@ -1,3 +1,4 @@
+import { reserveInterest } from '../src/installments';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City } from '../src/core';
@@ -70,10 +71,10 @@ test('fare settlement equals projection and charges the last day, across all far
   const { city, sim } = transitDistrict(5000, setup); sim.day = 29; sim.funding.fare = policy;
   const { analysis } = step(city, sim), t = analysis.traffic.transit;
   assert.equal(sim.ledger.fares, transitFares(analysis.transit.plan, t.riders, t.lines, policy).income);
-  assert.equal(ledgerReport(city, sim, analysis).mtd.projectedIncome, sim.ledger.tax+sim.ledger.fares);
+  assert.equal(ledgerReport(city, sim, analysis).mtd.projectedIncome, sim.ledger.tax+sim.ledger.fares+reserveInterest(sim.money, sim.free));
  }
  const { city, sim } = transitDistrict(5000, 'metro'), a = analyze(city, sim);
- assert.equal(ledgerReport(city, sim).mtd.projectedIncome, transitFares(a.transit.plan, a.traffic.transit.riders, a.traffic.transit.lines, sim.funding.fare).income);
+ assert.equal(ledgerReport(city, sim).mtd.projectedIncome, transitFares(a.transit.plan, a.traffic.transit.riders, a.traffic.transit.lines, sim.funding.fare).income+reserveInterest(sim.money, sim.free));
 });
 
 test('line and station cards display the boarding surcharge for each mode', () => {
