@@ -21,7 +21,12 @@ test('种树：种下的树晃一晃再停住；新楼落地扬起尘土、新�
   expect(await game.tile(at!.x, at!.y)).toMatchObject({ kind: 'tree' });
   const g0 = await gr(game);
   expect(g0.swayed).toBe(1);
-  await expect.poll(() => gr(game).then((g: any) => g.sways), { timeout: 5_000 }).toBe(0);
+  const lean = await page.evaluate(({ x, y }) => (window as any).dreamcity.sampleTreeSway(x, y, [0, .12, .4, 1.4]), at!);
+  expect(lean[0]).toBe(0);
+  expect(lean[1], 'the tree sprite really leaned').toBeGreaterThan(.05);
+  expect(lean[2], 'the tree sprite swung back').toBeLessThan(0);
+  expect(lean[3], 'the tree sprite came to rest').toBe(0);
+  expect((await gr(game)).sways).toBe(0);
   expect((await gr(game)).maxLean, 'the tree sprite really leaned').toBeGreaterThan(.05);
 
   await game.tool('select');

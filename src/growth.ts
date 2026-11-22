@@ -14,6 +14,12 @@ export function settle(u: number) {
  const k = (u-LAND_AT)/(SETTLE_END-LAND_AT);
  return 1+OVERSHOOT*Math.cos(Math.PI*1.5*k)*(1-k);
 }
+export function advanceRise(id: number, u: number, born: Map<number, number>, landed: Set<number>, land: () => void) {
+ if (!born.has(id)) return 1;
+ if (u >= LAND_AT && !landed.has(id)) { landed.add(id); land(); }
+ if (u >= SETTLE_END) { born.delete(id); landed.delete(id); }
+ return settle(u);
+}
 /** A planted tree's lean in radians, t seconds after planting: a few damped swings, exactly 0 after SWAY_S. */
 export const SWAY_S = 1.4;
 export function swayAt(t: number) { if (t <= 0 || t >= SWAY_S) return 0; const k = t/SWAY_S; return .13*Math.sin(t*Math.PI*2*1.8)*(1-k)**2; }
