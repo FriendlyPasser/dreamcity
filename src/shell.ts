@@ -7,6 +7,7 @@ import { PASSENGER_SITES } from './tourism';
 import { FREIGHT_KINDS, FREIGHT_SITES } from './freight';
 import { SERVICE_KINDS } from './core';
 import { SERVICES, SVC_NAME } from './sim';
+import { IND_TAX, RES_TAX, TAX_MAX } from './taxes';
 import { ROAD_LEVELS, ROAD_ORDER } from './roads';
 import { TRANSIT, LANE_COST, MODES, TRACK, TUNNEL } from './transit';
 import { PRESET_LABEL } from './core';
@@ -18,6 +19,11 @@ import { CLEAN, CLEAN_KINDS, CULTURE, CULTURE_KINDS, NURSERY, LIBRARY, isCulture
 import { FUNDING_KEYS, FUNDING_LABELS, fundingOptions, type FundingKey } from './funding';
 
 const fundingControl = (k: FundingKey) => `<label><span>${FUNDING_LABELS[k]}</span><select data-funding="${k}">${Object.entries(fundingOptions(k)).map(([tier, { label }]) => `<option value="${tier}">${label}</option>`).join('')}</select></label>`;
+
+// #112 step 3: sub-rates under a master tax slider, folded away by default.
+const taxSplit = (k: 'r' | 'i', title: string, labels: Record<string, string>, group: 'res' | 'ind') =>
+ `<details class="tax-split" id="tax-split-${k}"><summary>${title}<span id="tax-split-${k}-note"></span></summary>${Object.entries(labels).map(([sub, name]) =>
+  `<label class="slider sub"><span>${name}</span><input type="range" min="0" max="${TAX_MAX}" step="1" data-tax-${group}="${sub}" aria-label="${name}税率"><b id="tax-${group}-${sub}"></b></label>`).join('')}</details>`;
 
 export function mountShell(root: HTMLElement = document.querySelector<HTMLElement>('#app')!) {
  const help=helpParagraphs();
@@ -42,7 +48,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  ${fundingControl('childcare')}
  <p class="note">育儿补贴增加有孩子的家庭收入，也鼓励新生儿。各笔支出月底入账。</p>
  </details>
- ${(['r','c','i'] as const).map((k,i)=>`<label class="slider"><span>${['住宅税','商业税','工业税'][i]}</span><input type="range" min="0" max="20" step="1" data-tax="${k}"><b id="tax-${k}"></b></label>`).join('')}
+ ${(['r','c','i'] as const).map((k,i)=>`<label class="slider"><span>${['住宅税','商业税','工业税'][i]}</span><input type="range" min="0" max="${TAX_MAX}" step="1" data-tax="${k}"><b id="tax-${k}"></b></label>${k==='r'?taxSplit('r','按富裕程度细分',RES_TAX,'res'):k==='i'?taxSplit('i','按产业细分',IND_TAX,'ind'):''}`).join('')}
  ${SERVICE_KINDS.map(k=>`<label class="slider"><span>${SVC_NAME[k]}预算</span><input type="range" min="50" max="150" step="10" data-budget="${k}"><b id="budget-${k}"></b></label>`).join('')}
  <div class="drawer-links"><button type="button" id="open-ledger" class="btn-text drawer-link">账本明细与预测 →</button><button type="button" id="open-services" class="btn-text drawer-link">服务详情与覆盖 →</button></div>
  <div id="treasury-box" class="treasury-box" hidden><span id="treasury-sum"></span><button type="button" id="open-treasury" class="btn-text drawer-link">信用金库 ›</button></div>

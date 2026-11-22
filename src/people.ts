@@ -72,6 +72,7 @@ export const WHY_NEED: Partial<Record<Why, NeedKind>> = {
 export type NeedInput = {
  library?: ReadonlyMap<number, number>;
  taxesR: number;
+ taxesRes?: Partial<Record<WealthTier, number>>; // #112 step 3: per-tier residential rates; absent = taxesR
  moodBoost: number;
  coverage: Record<ServiceKind, Float32Array>;
  pollution: Float32Array;
@@ -193,7 +194,7 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
   else if (z === 1 || z === 6) rawGoods = clamp01(f * 0.75 + d * 0.25);
   const gScore = clamp01(1 - (1 - rawGoods) * wEff.shortageMult - (hb?.pricePremium ?? 0) * wEff.priceSens);
 
-  const taxScoreHome = clamp01(1 - Math.max(0, inp.taxesR - BASE_TAX) * 0.06 * wEff.taxSens);
+  const taxScoreHome = clamp01(1 - Math.max(0, (inp.taxesRes?.[tier] ?? inp.taxesR) - BASE_TAX) * 0.06 * wEff.taxSens);
   let wScore = 1;
   if (ad > 1e-6) {
    const job = inp.traffic.employment.homes.get(b.id);

@@ -2,6 +2,7 @@
 import { City, SAVINGS_CAP, ZONE_OF, clamp01, housesPeople, occOf, uses, type Building, type WealthTier } from './core';
 import { workforceShareOf } from './age';
 import { nurseryCoverage } from './neighborhood';
+import { resRate, type Taxes } from './taxes';
 
 /** Daily proportional attrition on savings (`1%/day`), giving interior steady state `S* = dailyNet / SAVINGS_DECAY`. */
 export const SAVINGS_DECAY = 0.01;
@@ -116,8 +117,8 @@ export function nextWealthTier(cur: WealthTier, savings: number, net: number, no
  }
 }
 
-export const resTaxRate = (taxes: { r: number }, tier: WealthTier, baseRate: number): number =>
- taxes.r * WEALTH_EFFECTS[tier].taxMult * baseRate;
+export const resTaxRate = (taxes: Pick<Taxes, 'r' | 'res'>, tier: WealthTier, baseRate: number): number =>
+ resRate(taxes, tier) * WEALTH_EFFECTS[tier].taxMult * baseRate;
 
 export const applianceWealthScale = (zone: number, tier: WealthTier): number =>
  zone === 5 ? WEALTH_EFFECTS[tier].applMult : 0;
@@ -308,7 +309,7 @@ export function explainWealth(
   econ?: { homes: ReadonlyMap<number, WealthHomeInput> };
   traffic?: { employment?: { homes: ReadonlyMap<number, { by: number[]; minutes: number }> } };
  } | null,
- sim: { taxes: { r: number } },
+ sim: { taxes: Pick<Taxes, 'r' | 'res'> },
 ): WealthCardInfo {
  const hb = analysis?.econ?.homes.get(b.id);
  const empMap = analysis?.traffic?.employment?.homes;
@@ -328,7 +329,7 @@ export function explainWealth(
  const avgWage = workers > 0 && hb ? hb.wages / workers : 0;
  const highWage = avgWage >= HIGH_WAGE_AVG;
  const priceHigh = (hb?.pricePremium ?? 0) >= PRICE_HIGH_PREMIUM;
- const highTax = sim.taxes.r >= HIGH_RES_TAX;
+ const highTax = resRate(sim.taxes, tier) >= HIGH_RES_TAX;
 
  return {
   tier,
