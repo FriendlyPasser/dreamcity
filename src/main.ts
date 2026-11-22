@@ -62,7 +62,7 @@ import { wealthTierOf } from './wealth';
 import { mountShell } from './shell';
 import { createChallenge, startChallenge, challengeById, expandRule } from './challenges';
 import { wireWelcome, pickedMode, pickedChallenge, paintLocks, paintChallengeNote } from './challengeui';
-import { toggleStop, draftLine, draftPlan, draftText, lineListHtml, laneCostTag, trackCostTag, type Draft, type TransitMode } from './transitui';
+import { toggleStop, draftLine, draftPlan, draftText, lineListHtml, laneCostTag, trackCostTag, transitLegendHtml, type Draft, type TransitMode } from './transitui';
 import { lanePlan, trackPlan, LANE_LEVEL, isTrackRoad, MODES } from './transit';
 import type { LinePlan } from './transit';
 let resZone:Zone=1,indZone:Zone=3,roadLevel:RoadLevel=1;
@@ -638,6 +638,9 @@ function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAl
  $('#layer-legend-high').textContent=leg.high;
  $('#layer-legend-note').textContent=leg.note;
  $('#layer-legend-name').textContent=LAYERS.find(([k])=>k===next)?.[1]??'';$('#layer-legend').hidden=next==='none';
+ $('#layer-legend').classList.toggle('transit-legend',next==='transit');
+ $('#transit-legend').hidden=next!=='transit';
+ if(next==='transit')$('#transit-legend').innerHTML=transitLegendHtml();
  if(announce&&next!=='none'){const name=LAYERS.find(([k])=>k===next)?.[1]??next;status(`信息图层：${name}`);}
  // Invalidate chunk info paint cache.
  groundChunks.invalidateInfo();render();

@@ -1,10 +1,10 @@
 import { Container, Graphics } from 'pixi.js';
 import { CHUNK, SERVICE_KINDS, iso, seeded, roadShape, type City, type Point, type ServiceKind } from './core';
 import { INK } from './art';
-import type { Analysis, SimState } from './sim';
+import { ROAD_REACH, type Analysis, type SimState } from './sim';
 import type { Season } from './seasons';
 import { ZONE_COLOR, BAD_HIGH, type Layer } from './tools';
-import { routeColors } from './transitui';
+import { transitLayerData } from './transitui';
 import { loadOf } from './traffic';
 import { airportIn } from './airport';
 
@@ -41,7 +41,7 @@ export function GroundChunks(groundLayer:Container,lampLayer:Container,infoLayer
 let city:City,sim:SimState,analysis:Analysis|null,season:Season,grid:boolean,layer:Layer,coveragePreview:CoveragePreview,camera:{zoom:number};
 function sync(){({city,sim,analysis,season,grid,layer,coveragePreview,camera}=read());}
 let ground=new Graphics(),lamps=new Graphics();
-let routeOf:{a:Analysis|null;c:Int32Array}|null=null;
+let routeOf:{a:Analysis;data:ReturnType<typeof transitLayerData>}|null=null;
 // Distance (in tiles, capped) from roads, zones or buildings; drives sidewalks and the noise dissolve around the district.
 let dev=new Uint8Array(0);
 function computeDev(){
@@ -260,17 +260,22 @@ function paintInfo(c:Chunk){
  const prev=(layer==='library'||isServiceLayer(layer))&&coveragePreview&&coveragePreview.kind===layer?coveragePreview:null;
  const library=layer==='library'?a?.library:null;
  // 公共交通 (#57, #108): stops' walking catchment, with each running line's route in its own colour on top.
- if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,c:routeColors(a.transit.plan,S*S)};
+ if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,data:transitLayerData(city,a.transit.plan,a.traffic.transit.segments,ROAD_REACH)};
  const m=layer==='library'?(prev?.cov??null):layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isServiceLayer(layer)?(prev?.cov??a?.coverage[layer]??null):a?a[layer]:null;
  if(!m&&!library&&(layer!=='traffic'||!a))return;
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
-  const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3&&!(layer==='transit'&&routeOf&&routeOf.c[i]>=0))continue;
+  const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3&&!(layer==='transit'&&routeOf?.data.edges.has(i)))continue;
+  if(layer==='transit'){const d=routeOf?.data;if(d&&d.colors[i]>=0)quad(g,x,y,x+1,y+1,d.colors[i],.18+.3*d.strength[i]);continue;}
   if(library&&!prev)quad(g,x,y,x+1,y+1,ramp(library.get(i)??0,false),.62);
   else if(!m){if(city.roads[i])quad(g,x,y,x+1,y+1,ramp(loadOf(city.roads,a!.traffic.flow,i,(laneTiles[i]&1)===1)/1.2,true),.8);} // full = this level's own capacity (#57)
   // Low values keep the rose end of the ramp (an uncovered block reads as red); cells the planned facility adds turn mint.
-  else if(layer==='transit'&&routeOf&&routeOf.c[i]>=0)quad(g,x,y,x+1,y+1,routeOf.c[i],.9);
   else if(prev&&prev.gain[i])quad(g,x,y,x+1,y+1,0x6ec4a0,.75);
   else if(m[i]>=0)quad(g,x,y,x+1,y+1,ramp(m[i],BAD_HIGH.has(layer)),.62); // supply layers are -1 off their chain's buildings
+ }
+ if(layer==='transit'&&routeOf)for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
+  const i=y*S+x,d=routeOf.data;
+  for(const e of d.edges.get(i)??[]){g.moveTo(e.x0,e.y0).lineTo(e.x1,e.y1).stroke({color:0xfff9ec,width:e.width+2,alpha:.9,cap:'round'});g.moveTo(e.x0,e.y0).lineTo(e.x1,e.y1).stroke({color:e.color,width:e.width,cap:'round'});}
+  for(const s of d.stops.get(i)??[]){const p=iso(x+.5,y+.5);g.circle(p.x+s.offset,p.y,3.5).fill(s.color).stroke({color:0xfff9ec,width:1.5});}
  }
 }
 // Bad → middling → good: rose, butter, mint.
