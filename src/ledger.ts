@@ -20,6 +20,7 @@ import {
 import { MODES, planTransit, TUNNEL, TRACK, TRANSIT } from './transit';
 import { IND_TAX, IND_TAX_KEYS, RES_TAX, RES_TAX_KEYS } from './taxes';
 import { LOAN_TIERS, installmentFor, settleLoansMonthEnd } from './loans';
+import { reserveInterest, settleInstallments } from './installments';
 import { busFares, FESTIVAL_FUND, FUNDING_KEYS, fundingExpenseLabel, fundingOf, monthFunding, totalFunding, type FundingSpend } from './funding';
 
 export type LedgerItem = { label: string; meta: string; amount: number };
@@ -128,6 +129,7 @@ function fallbackBreakdown(s: SimState, analysis: Analysis | null | undefined, c
   roads: L.roads, roadByLevel, svc, freight: svcAlloc[SERVICE_KINDS.length],
   trees: L.trees, transit: L.transit,
   loanInterest: L.loanInterest ?? 0, loanRepay: L.loanRepay ?? 0,
+  installments: L.installments ?? 0, reserveInterest: L.reserveInterest ?? 0,
   funding: L.funding,
  };
 }
@@ -159,7 +161,7 @@ export function cashForecast(s: Pick<SimState, 'history' | 'money' | 'day' | 'fr
 
 const fmt = (v: number) => Math.round(v).toLocaleString('zh-CN');
 
-function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: number; c: number; i: number; fares: number; roads: number; svc: Record<ServiceKind, number>; freight: number; transit: number; trees: number; loanInterest: number; loanRepay: number; funding: FundingSpend }, projRewards: number): string {
+function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: number; c: number; i: number; fares: number; roads: number; svc: Record<ServiceKind, number>; freight: number; transit: number; trees: number; loanInterest: number; loanRepay: number; installments: number; reserveInterest: number; funding: FundingSpend }, projRewards: number): string {
  const h = s.history;
  const compare = (labelPrev: string, labelCur: string, a: MonthBreakdown, b: MonthBreakdown): string => {
   const pairs: { name: string; prev: number; cur: number }[] = [
@@ -175,6 +177,8 @@ function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: n
    { name: '绿化养护', prev: a.trees, cur: b.trees },
    { name: '贷款利息', prev: a.loanInterest, cur: b.loanInterest },
    { name: '贷款本金', prev: a.loanRepay, cur: b.loanRepay },
+   { name: '工程分期', prev: a.installments ?? 0, cur: b.installments ?? 0 },
+   { name: '储备金利息', prev: a.reserveInterest ?? 0, cur: b.reserveInterest ?? 0 },
    ...FUNDING_KEYS.map(k => ({ name: fundingExpenseLabel(k), prev: a.funding?.[k] ?? 0, cur: b.funding?.[k] ?? 0 })),
   ];
   let best: { name: string; prev: number; cur: number; abs: number; diff: number } | null = null;
@@ -202,6 +206,7 @@ function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: n
    roads: projTax.roads, roadByLevel: [0, 0, 0], svc: projTax.svc, freight: projTax.freight,
    trees: projTax.trees, transit: projTax.transit,
    loanInterest: projTax.loanInterest, loanRepay: projTax.loanRepay,
+   installments: projTax.installments, reserveInterest: projTax.reserveInterest,
    funding: projTax.funding,
   };
   return compare(`${monthOf(h[0].day - 1) + 1} 月`, '本月预计', h[0].detail, projectedDetail);
@@ -372,6 +377,13 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   });
  }
 
+ for (const [id, label, kind] of [['installments', '工程分期', 'expense'], ['reserveInterest', '储备金利息', 'income']] as const) {
+  const amount = detail[id] ?? 0, history = spark(d => d[id] ?? 0);
+  if (amount > 0 || history.some(v => v > 0)) (kind === 'income' ? incomeRows : expenseRows).push({
+   id, label, kind, amount, spark: history,
+   items: [{ label, amount, meta: id === 'installments' ? '每月如约付一点，拆除后仍照常还款' : '月底结算前，三万元以上的部分生一点利息' }],
+  });
+ }
  const totalIncome = incomeRows.reduce((a, r) => a + r.amount, 0);
  const recurringIncome = totalIncome - detail.rewards;
  const totalExpense = expenseRows.reduce((a, r) => a + r.amount, 0);
@@ -407,8 +419,8 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  const projLoanInterest = pendingLoans.interestPaid;
  const projLoanRepay = pendingLoans.principalPaid;
 
- const projectedIncome = projTaxTotal + projFares;
- const projectedUpkeep = projRoads + projSvcTotal + projTrees + projTransit + projLoanInterest + projLoanRepay + totalFunding(projFunding);
+ const projectedIncome = projTaxTotal + projFares + reserveInterest(s.money, s.free);
+ const projectedUpkeep = projRoads + projSvcTotal + projTrees + projTransit + projLoanInterest + projLoanRepay + totalFunding(projFunding) + settleInstallments(s.free ? [] : s.installments).paid;
  const projectedNet = projectedIncome - projectedUpkeep;
  const taxSoFar = Math.round(s.book.r + s.book.b);
  const incomeSoFar = Math.round(taxSoFar + projFares * rate + rewardsSoFar);
@@ -430,7 +442,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  const changeNote = buildChangeNote(
   s,
   detail,
-  { r: projTaxR, c: projTaxC, i: projTaxI, fares: projFares, roads: projRoads, svc: projSvcMap, freight: projSvcAlloc[SERVICE_KINDS.length], transit: projTransit, trees: projTrees, loanInterest: projLoanInterest, loanRepay: projLoanRepay, funding: projFunding },
+  { r: projTaxR, c: projTaxC, i: projTaxI, fares: projFares, roads: projRoads, svc: projSvcMap, freight: projSvcAlloc[SERVICE_KINDS.length], transit: projTransit, trees: projTrees, loanInterest: projLoanInterest, loanRepay: projLoanRepay, installments: settleInstallments(s.free ? [] : s.installments).paid, reserveInterest: reserveInterest(s.money, s.free), funding: projFunding },
   rewardsSoFar,
  );
 

@@ -52,6 +52,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  ${SERVICE_KINDS.map(k=>`<label class="slider"><span>${SVC_NAME[k]}预算</span><input type="range" min="50" max="150" step="10" data-budget="${k}"><b id="budget-${k}"></b></label>`).join('')}
  <div class="drawer-links"><button type="button" id="open-ledger" class="btn-text drawer-link">账本明细与预测 →</button><button type="button" id="open-services" class="btn-text drawer-link">服务详情与覆盖 →</button></div>
  <div id="treasury-box" class="treasury-box" hidden><span id="treasury-sum"></span><button type="button" id="open-treasury" class="btn-text drawer-link">信用金库 ›</button></div>
+ <section id="installment-plans" hidden aria-label="待付工程分期"><b>慢慢付，也记得住</b><ul id="installment-list"></ul></section>
  <div class="ledger" id="ledger"></div>
  <details class="trends-box" id="trends"><summary>月度趋势</summary><div class="trend-span" role="group" aria-label="趋势时间范围"><button type="button" data-trend-span="12" aria-pressed="true">近 1 年</button><button type="button" data-trend-span="36" aria-pressed="false">近 3 年</button></div><div id="trend-body"></div></details></aside>
  <aside id="drawer-settings" class="drawer" hidden aria-label="存档与设置"><div class="panel-title">存档与设置</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
@@ -74,6 +75,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div class="notices"><div id="toast" role="status" hidden></div><div id="alerts" class="alerts" hidden aria-live="polite"></div></div>
  <div class="dock">
  <section class="tool-context" aria-label="当前工具"><div class="tool-context-head"><b id="tool-name">浏览</b><span id="tool-hint">拖动画面探索</span></div>
+ <label id="installment-option" hidden><input id="installment-toggle" type="checkbox"> <span id="installment-price"></span></label>
  <div class="services densities" id="densities" hidden>${DENSITIES.map(([z,n,d])=>`<button class="tile" data-density="${z}" aria-pressed="false"><b><i class="swatch z${z}"></i>${n}</b><span>${d}</span></button>`).join('')}</div>
  <div class="services densities roadlevels" id="roadlevels" hidden>${ROAD_ORDER.map(l=>`<button class="tile" data-road-level="${l}" aria-pressed="false"><b><i class="swatch road${l}"></i>${ROAD_LEVELS[l].name}</b><span>${ROAD_LEVELS[l].short} · ¥${ROAD_LEVELS[l].cost}/格</span></button>`).join('')}</div>
  <div class="services densities greens" id="greens" hidden>${GREENS.map(([v,n,d])=>`<button class="tile" data-green="${v}" aria-pressed="false"><b>${n}</b><span>${d}</span></button>`).join('')}</div>

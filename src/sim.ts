@@ -28,6 +28,7 @@ import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitT
 import { computeSatisfaction, noPopFlow, worstNeed, type NeedScores, type PopFlow } from './people';
 import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, readAge, serviceDemandOf, settleAnnualAge, workersOf, type AnnualPopStats } from './age';
 import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity, type ActiveLoan, type AusterityState } from './loans';
+import { reserveInterest, settleInstallments, type InstallmentPlan } from './installments';
 import { computeWealthLayer, diluteSavingsOnArrival, seedSteadyWealth, settleDailySavings, syncWealthTiers, wealthTierOf } from './wealth';
 import type { WealthTier } from './core';
 import { buildYearReport, schoolEntrants, noYearFlow, type YearFlow, type YearReport } from './yearbook';
@@ -43,7 +44,7 @@ import { blendedRes, bizRate, cloneTaxes, indRate, type IndTaxKey, type Taxes } 
 // not the city, so it is a record only. fares / transit: bus fares and the bus service's upkeep (#57). taxR: the part of tax
 // paid by residents on their income; wages: the month's wages (a record, #103 step 3). Income is tax + fares, upkeep roads,
 // services, trees and transit.
-export type Ledger = { tax: number; roads: number; services: number; trees: number; imports: number; exports: number; fares: number; transit: number; taxR: number; wages: number; loanInterest: number; loanRepay: number; funding?: FundingSpend };
+export type Ledger = { tax: number; roads: number; services: number; trees: number; imports: number; exports: number; fares: number; transit: number; taxR: number; wages: number; loanInterest: number; loanRepay: number; installments?: number; reserveInterest?: number; funding?: FundingSpend };
 export type Budgets = Record<ServiceKind, number>;
 export const SVC_NAME: Record<ServiceKind, string> = { utility: '水电', police: '治安', fire: '消防', school: '教育', clinic: '医疗', park: '公园' };
 export const newBudgets = (v = 1): Budgets => ({ utility: v, police: v, fire: v, school: v, clinic: v, park: v });
@@ -107,6 +108,7 @@ export type SimState = {
  challenge: string; chMonths: number; chDone: number;
  // Loans and austerity (#112 step 2): active loans (at most MAX_ACTIVE_LOANS), next loan id, and consecutive deficit austerity state.
  loans: ActiveLoan[]; nextLoanId: number; austerity: AusterityState;
+ installments: InstallmentPlan[]; nextInstallmentId: number;
  funding: Funding; fundingBook: FundingSpend; busRiders: number;
 };
 export const WISH_SALT = 0x2545f491, EVENT_SALT = 0x5bd1e995;
@@ -116,6 +118,7 @@ export type MonthBreakdown = {
  roads: number; roadByLevel: [number, number, number];
  svc: Record<ServiceKind, number>; freight: number; trees: number; transit: number;
  loanInterest: number; loanRepay: number;
+ installments?: number; reserveInterest?: number;
  funding?: FundingSpend;
 };
 // A month-end record. jobs is job supply (census); employed / jobless / stranded come from the same commute analysis as the
@@ -182,13 +185,14 @@ export const newState = (seed = 1): SimState => ({
  festLast: [0, 0, 0, 0], festGain: 0, tourists: 0, touristTax: 0, festTourists: 0, eventRng: (seed^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [], free: 0, challenge: '', chMonths: 0, chDone: 0,
  econ: noEcon(), book: { r: 0, b: 0, w: 0, days: 0 }, bookMore: { c: 0, i: 0, rewards: 0 }, freight: noFreight(),
  loans: [], nextLoanId: 1, austerity: noAusterity(),
+ installments: [], nextInstallmentId: 1,
  funding: newFunding(), fundingBook: noFundingSpend(), busRiders: 0,
 });
 // Older saves predate taxes, budget and the ledger (M2) and milestones (M4); they keep the milestones their population already earned.
 // A state without history starts recording on its current day (see MonthPoint).
 // Food fields of a month point recorded before #53: nothing was eaten or traded, nobody went hungry.
 const MONTH_FOOD = { food: 0, fed: 1, imports: 0, exports: 0 };
-export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...s, budgets: s.budgets ? { ...newBudgets(s.budget ?? 1), ...s.budgets } : newBudgets(s.budget ?? 1), popFlow: s.popFlow ? { movedIn: s.popFlow.movedIn ?? 0, movedOut: s.popFlow.movedOut ?? 0, reasons: { ...noPopFlow().reasons, ...s.popFlow.reasons } } : noPopFlow(), popYear: s.popYear ? { day: s.popYear.day ?? -1, births: s.popYear.births ?? 0, grewUp: s.popYear.grewUp ?? 0, left: s.popYear.left ?? 0 } : noPopYear(), history: s.history ? s.history.map(p => ({ ...MONTH_FOOD, ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: cloneTaxes({ ...newState().taxes, ...s.taxes }), ledger: { ...newState().ledger, ...s.ledger }, demand: { ...newState().demand, ...s.demand }, food: { ...noChain(), ...s.food }, daily: { ...noChain(), ...s.daily }, appl: { ...noChain(), ...s.appl }, trade: { ...newState().trade, ...s.trade }, lines: s.lines ? s.lines.map(l => ({ ...l, stops: [...l.stops] })) : [], lanes: s.lanes ? [...s.lanes] : [], streets: s.streets ? s.streets.map(p => ({ ...p })) : [], wishes: s.wishes ? s.wishes.map(w => ({ ...w })) : [], wishRng: s.wishRng ?? ((s.rng ?? 1)^WISH_SALT)|0, wishDeclined: s.wishDeclined ? s.wishDeclined.map(d => ({ ...d })) : [], wishOnce: s.wishOnce ? [...s.wishOnce] : [], festLast: s.festLast ? [...s.festLast] : [0, 0, 0, 0], eventRng: s.eventRng ?? ((s.rng ?? 1)^EVENT_SALT)|0, eventOnce: s.eventOnce ? [...s.eventOnce] : [], traces: s.traces ? s.traces.map(t => ({ ...t })) : [], econ: { ...noEcon(), ...s.econ }, book: { ...newState().book, ...s.book }, bookMore: { ...newState().bookMore, ...s.bookMore }, freight: { ...noFreight(), ...s.freight }, loans: s.loans ? s.loans.map(l => ({ ...l })) : [], nextLoanId: s.nextLoanId ?? 1, austerity: s.austerity ? { ...s.austerity } : noAusterity() });
+export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...s, budgets: s.budgets ? { ...newBudgets(s.budget ?? 1), ...s.budgets } : newBudgets(s.budget ?? 1), popFlow: s.popFlow ? { movedIn: s.popFlow.movedIn ?? 0, movedOut: s.popFlow.movedOut ?? 0, reasons: { ...noPopFlow().reasons, ...s.popFlow.reasons } } : noPopFlow(), popYear: s.popYear ? { day: s.popYear.day ?? -1, births: s.popYear.births ?? 0, grewUp: s.popYear.grewUp ?? 0, left: s.popYear.left ?? 0 } : noPopYear(), history: s.history ? s.history.map(p => ({ ...MONTH_FOOD, ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: cloneTaxes({ ...newState().taxes, ...s.taxes }), ledger: { ...newState().ledger, ...s.ledger }, demand: { ...newState().demand, ...s.demand }, food: { ...noChain(), ...s.food }, daily: { ...noChain(), ...s.daily }, appl: { ...noChain(), ...s.appl }, trade: { ...newState().trade, ...s.trade }, lines: s.lines ? s.lines.map(l => ({ ...l, stops: [...l.stops] })) : [], lanes: s.lanes ? [...s.lanes] : [], streets: s.streets ? s.streets.map(p => ({ ...p })) : [], wishes: s.wishes ? s.wishes.map(w => ({ ...w })) : [], wishRng: s.wishRng ?? ((s.rng ?? 1)^WISH_SALT)|0, wishDeclined: s.wishDeclined ? s.wishDeclined.map(d => ({ ...d })) : [], wishOnce: s.wishOnce ? [...s.wishOnce] : [], festLast: s.festLast ? [...s.festLast] : [0, 0, 0, 0], eventRng: s.eventRng ?? ((s.rng ?? 1)^EVENT_SALT)|0, eventOnce: s.eventOnce ? [...s.eventOnce] : [], traces: s.traces ? s.traces.map(t => ({ ...t })) : [], econ: { ...noEcon(), ...s.econ }, book: { ...newState().book, ...s.book }, bookMore: { ...newState().bookMore, ...s.bookMore }, freight: { ...noFreight(), ...s.freight }, installments: (s.installments ?? []).map(p => ({ ...p })), nextInstallmentId: s.nextInstallmentId ?? 1, loans: s.loans ? s.loans.map(l => ({ ...l })) : [], nextLoanId: s.nextLoanId ?? 1, austerity: s.austerity ? { ...s.austerity } : noAusterity() });
 export function rand(s: SimState) { s.rng = Math.imul(1664525, s.rng)+1013904223|0; return (s.rng>>>0)/4294967296; }
 const clamp = (v: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
 export { uses };
@@ -1012,6 +1016,9 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
   // Tax on income and on value added (#103 step 3), from the days counted this month, scaled to 30.
   const k = s.book.days ? 30/s.book.days : 0;
   const settledLoans = s.free ? { remaining: [], principalPaid: 0, interestPaid: 0 } : settleLoansMonthEnd(s.loans);
+  const installments = settleInstallments(s.free ? [] : s.installments);
+  const reserve = reserveInterest(s.money, s.free);
+  s.installments = installments.remaining;
   const fare = busFares(s.riders, s.busRiders, policy.fare, TRANSIT.fare);
   const funding = monthFunding(s.fundingBook, fare.subsidy);
   if (s.free) s.loans = [];
@@ -1022,6 +1029,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
    imports: Math.round(s.trade.imports), exports: Math.round(s.trade.exports),
    fares: fare.income, transit: Math.round(transitUpkeep(c.stops, a.transit.plan, c.tramStops, c.metroStops)),
    loanInterest: settledLoans.interestPaid, loanRepay: settledLoans.principalPaid,
+   installments: installments.paid, reserveInterest: reserve,
    ...(totalFunding(funding) ? { funding } : {}),
   };
   const [taxC, taxI] = apportion(s.ledger.tax-s.ledger.taxR, [bm.c, bm.i]);
@@ -1036,13 +1044,14 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
    roads: s.ledger.roads, roadByLevel, svc, freight: svcAlloc[SERVICE_KINDS.length],
    trees: s.ledger.trees, transit: s.ledger.transit,
    loanInterest: s.ledger.loanInterest, loanRepay: s.ledger.loanRepay,
+   installments: s.ledger.installments, reserveInterest: s.ledger.reserveInterest,
    ...(s.ledger.funding ? { funding: s.ledger.funding } : {}),
   };
   s.trade = { imports: 0, exports: 0 }; s.book = { r: 0, b: 0, w: 0, days: 0 };
   s.bookMore = { c: 0, i: 0, rewards: 0 }; s.touristTax = 0;
   s.fundingBook = noFundingSpend();
-  s.lastIncome = s.ledger.tax+s.ledger.fares;
-  s.lastUpkeep = s.ledger.roads+s.ledger.services+s.ledger.trees+s.ledger.transit+s.ledger.loanInterest+s.ledger.loanRepay+totalFunding(s.ledger.funding);
+  s.lastIncome = s.ledger.tax+s.ledger.fares+reserve;
+  s.lastUpkeep = s.ledger.roads+s.ledger.services+s.ledger.trees+s.ledger.transit+s.ledger.loanInterest+s.ledger.loanRepay+totalFunding(s.ledger.funding)+installments.paid;
   s.money += s.lastIncome-s.lastUpkeep; pinFree(s);
   const austerityStep = stepAusterity(s.austerity, s.money, s.free);
   s.austerity = austerityStep.next;

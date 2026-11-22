@@ -23,6 +23,7 @@ import { wirePeople, openPeople, paintPeople, peopleDialog } from './peopleui';
 import { cashForecast } from './ledger';
 import { wireLedger, openLedger, paintLedger, ledgerDialog, focusTreasury } from './ledgerui';
 import { creditLimit, LOAN_TIERS } from './loans';
+import { canInstall, installmentPart, installmentTotal, INSTALLMENT_MONTHS, INSTALLMENT_MARKUP } from './installments';
 import { FESTIVAL_FUND, FUNDING_KEYS, fundingExpenseLabel, fundingOf, type Funding, type FundingKey } from './funding';
 import { industryRows, tradeByChain } from './industry';
 import { wireWishes, paintWishes, closeWishes } from './wishui';
@@ -62,7 +63,7 @@ import { mountShell } from './shell';
 import { createChallenge, startChallenge, challengeById, expandRule } from './challenges';
 import { wireWelcome, pickedMode, pickedChallenge, paintLocks, paintChallengeNote } from './challengeui';
 import { toggleStop, draftLine, draftPlan, draftText, lineListHtml, laneCostTag, trackCostTag, type Draft, type TransitMode } from './transitui';
-import { lanePlan, trackPlan, LANE_LEVEL, isTrackRoad } from './transit';
+import { lanePlan, trackPlan, LANE_LEVEL, isTrackRoad, MODES } from './transit';
 import type { LinePlan } from './transit';
 let resZone:Zone=1,indZone:Zone=3,roadLevel:RoadLevel=1;
 // The 树木 tool's option (#78): -1 a street tree, else a DECORS index.
@@ -71,6 +72,7 @@ let green=-1;
 const underground=new UndergroundView();
 const TRAM_MODES:TransitMode[]=['tramstop','track'];
 let transitMode:TransitMode='stop',draft:Draft|null=null,draftP:LinePlan|null=null,layerBeforeTransit:Layer='none';
+let payInParts=false;
 const zoneFor=(t:Tool)=>zoneForTool(t,resZone,indZone);
 // The HTML shell (top bar, drawers, dock, dialogs) is built in shell.ts; everything below wires behaviour onto its ids.
 mountShell();
@@ -195,7 +197,8 @@ function ledgerMore(){
  const L=sim.ledger,rows=tradeByChain(industryInput(),analysis?{appl:analysis.trade.exports-tradeNets(analysis).exports}:undefined),u=(v:number)=>Math.round(v).toLocaleString('zh-CN');
  const wage=sim.day>=30&&L.wages?`<em class="ledger-h">居民的钱 · 上月</em><span>工资总额</span><b>${yuan(L.wages)}</b><span>其中按收入交的税</span><b>${yuan(L.taxR)}</b>`:'';
  const trade=rows.some(r=>r.unitsIn+r.unitsOut>=.5)?`<em class="ledger-h">进出口 · 今天（店铺和工坊自己付）</em>${rows.map(r=>`<span>${r.name} · 进 ${u(r.unitsIn)} / 出 ${u(r.unitsOut)}</span><b>−${yuan(Math.round(r.imports))} / +${yuan(Math.round(r.exports))}</b>`).join('')}${sim.day>=30&&L.wages?`<span>上月合计</span><b>−${yuan(L.imports)} / +${yuan(L.exports)}</b>`:''}`:'<em class="ledger-h">进出口</em><span>今天没有进出口</span><b>—</b>';
- return wage+trade;
+ const finance=`${L.installments?`<span>工程分期</span><b>−${yuan(L.installments)}</b>`:''}${L.reserveInterest?`<span>储备金利息</span><b>+${yuan(L.reserveInterest)}</b>`:''}`;
+ return finance+wage+trade;
 }
 function updateHud(){
  $('#mood').textContent=sim.pop?`${Math.round(sim.happiness*100)}%`:'—';
@@ -216,6 +219,9 @@ function updateHud(){
  const tBox=$('#treasury-box');tBox.hidden=Boolean(sim.free);
  if (sim.day>=30 && L.funding) $('#ledger').insertAdjacentHTML('beforeend', FUNDING_KEYS.filter(k=>L.funding![k]>0).map(k=>`<span>${fundingExpenseLabel(k)}</span><b>−${yuan(L.funding![k])}</b>`).join(''));
  if(!sim.free)$('#treasury-sum').textContent=`授信 ${yuan(creditLimit(sim))} · 在贷 ${sim.loans.length} 笔${sim.austerity.active?' · 紧缩中':''}`;
+ $('#installment-plans').hidden=!!sim.free||!sim.installments.length;
+ const plans=$('#installment-list');plans.replaceChildren(...sim.installments.map(p=>{const li=document.createElement('li');li.textContent=`${p.label} · 余 ${p.monthsLeft} 个月 · ${yuan(p.remaining)}`;return li;}));
+ updateInstallmentOption();
  hudFrame();
  {const on=sim.lines.length>0,all=analysis?.traffic.commuters??0,riders=analysis?.traffic.transit.residentRiders??0,pct=all?Math.round(100*riders/all):0,xf=analysis?.traffic.transit.transfers??0,trams=sim.lines.filter(l=>l.mode==='tram').length,t=on?`公共交通 · 今日 ${riders} 人乘公共交通上班，占通勤 ${pct}%${xf?`，其中 ${xf} 人换乘一次`:''}，${sim.lines.length} 条线路${trams?`（电车 ${trams} 条）`:''}。点击看公共交通`:'公共交通 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公共交通';$('#bus').textContent=on?`${pct}%`:'—';$('#rail-bus .info-tip').textContent=t;$('#rail-bus').setAttribute('aria-label',t);}
  if(tool==='transit')renderLines();
@@ -581,7 +587,16 @@ function hitBuilding(x:number,y:number){const p=screenWorld(x,y);for(let i=order
  }return undefined;}
 // --- Tools -----------------------------------------------------------------
 const roadPlan=(a:Point,b:Point)=>planRoad(city,sim.money,a,b,roadLevel);
-const serviceSpot=(p:Point)=>spotFor(city,sim,serviceKind,p);
+const placementSim=()=>payInParts&&canInstall(sim,placementCost())?{...sim,money:Math.max(sim.money,placementCost())}:sim;
+const serviceSpot=(p:Point)=>spotFor(city,placementSim(),serviceKind,p);
+function placementCost(){return tool==='service'?facilityInfo(serviceKind).cost:tool==='transit'&&transitMode==='metrostation'?MODES.metro.stopCost:0;}
+function updateInstallmentOption(){
+ const cost=placementCost(),available=canInstall(sim,cost);
+ $('#installment-option').hidden=!available;
+ $('#installment-price').textContent=`分 ${INSTALLMENT_MONTHS} 个月付 · 每月约 ${yuan(installmentPart({remaining:installmentTotal(cost),monthsLeft:INSTALLMENT_MONTHS}))} · 总价 ${yuan(installmentTotal(cost))}（含 ${INSTALLMENT_MARKUP*100}%）`;
+ ($('#installment-toggle') as HTMLInputElement).checked=payInParts;
+}
+$('#installment-toggle').onchange=()=>{payInParts=($('#installment-toggle') as HTMLInputElement).checked;paintHover();};
 // Undo stack: cell-level records (see edits.ts). Undo is sent to the worker as an ordinary edit, so time keeps running
 // and untouched lots are never rolled back.
 // The records live in the ledger and come from the worker's acks, so they always describe the authoritative city.
@@ -680,7 +695,7 @@ let linesHtml='';
 function renderLines(){const html=lineListHtml(sim.lines,analysis?.transit.plan??null,analysis?.transit.riders??null);if(html!==linesHtml){linesHtml=html;$('#line-list').innerHTML=html;}
  $('#line-draft').hidden=!draft;$('#line-draft-text').textContent=draftText(draft,draftP);$('#line-save').textContent=draft?.id?'保存':'开通';$<HTMLButtonElement>('#line-save').disabled=!draftP?.ok;}
 function transitClick(c:Point,sx:number,sy:number){
- if(transitMode==='metrostation'){act({t:'stop',p:c,mode:'metro'});return;}
+ if(transitMode==='metrostation'){act({t:'stop',p:c,mode:'metro',installments:payInParts&&canInstall(sim,placementCost())});return;}
  if(transitMode==='stop'){act({t:'stop',p:c});return;}
  if(transitMode==='tramstop'){act({t:'stop',p:c,mode:'tram'});return;}
  const b=[hitBuilding(sx,sy),city.at(c.x,c.y)].find(o=>o?.kind==='stop'||o?.kind==='tramstop'||o?.kind==='pier'||o?.kind==='metrostation');
@@ -697,7 +712,7 @@ function paintTransitHover(tile:(x:number,y:number,c:number,a?:number)=>void){
  if(draft)for(const id of draft.stops){const b=city.buildings.get(id);if(b)tile(b.x,b.y,0x2f7a62,.7);}
  if(!hover)return;
  const auster=!sim.free&&sim.austerity.active;
- if(transitMode==='metrostation'||transitMode==='tunnel'){const a=drag?clampCell(drag.start):hover,b=drag?clampCell(drag.end):hover,station=transitMode==='metrostation',tag=station?metroStationCostTag(city,sim,hover):tunnelCostTag(city,sim,a,b);for(const p of station?[hover,{x:hover.x+1,y:hover.y},{x:hover.x,y:hover.y+1},{x:hover.x+1,y:hover.y+1}]:lPath(a,b))tile(p.x,p.y,tag.bad?0xdf9696:0x9c88d6,.55);showCostTag(tag);return;}
+ if(transitMode==='metrostation'||transitMode==='tunnel'){const a=drag?clampCell(drag.start):hover,b=drag?clampCell(drag.end):hover,station=transitMode==='metrostation',tag=station?metroStationCostTag(city,placementSim(),hover):tunnelCostTag(city,sim,a,b);for(const p of station?[hover,{x:hover.x+1,y:hover.y},{x:hover.x,y:hover.y+1},{x:hover.x+1,y:hover.y+1}]:lPath(a,b))tile(p.x,p.y,tag.bad?0xdf9696:0x9c88d6,.55);showCostTag(tag);return;}
  if(transitMode==='stop'){const tag=stopCostTag(city,sim,hover);tile(hover.x,hover.y,tag.bad?0xdf9696:0x82b5a1,.55);showCostTag(tag);return;}
  if(transitMode==='tramstop'){const tag=tramStopCostTag(city,sim,hover);tile(hover.x,hover.y,tag.bad?0xdf9696:0x6fb8ab,.55);showCostTag(tag);return;}
  if(transitMode==='track'){const a=drag?clampCell(drag.start):hover,b=drag?clampCell(drag.end):hover,p=trackPlan(city,sim.tracks,a,b),S=city.size;
@@ -734,7 +749,7 @@ $('#open-services').onclick=()=>{sound.click();closeDrawers();openServices(city,
 $('#open-ledger').onclick=()=>{sound.click();closeDrawers();openLedger(city,sim,analysis);};
 $('#open-treasury').onclick=()=>{sound.click();closeDrawers();openLedger(city,sim,analysis);focusTreasury();};
 let drag:{start:Point;end:Point}|null=null,picked:Building|undefined;
-function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag');if(!tag){el.hidden=true;return;}el.hidden=false;el.textContent=tag.text;el.classList.toggle('bad',tag.bad);el.style.left=`${pointer.x+18}px`;el.style.top=`${pointer.y+18}px`;}
+function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag');if(!tag){el.hidden=true;return;}el.hidden=false;el.textContent=tag.text+(payInParts&&canInstall(sim,placementCost())?` · 分12个月 · 约${yuan(installmentPart({remaining:installmentTotal(placementCost()),monthsLeft:12}))}/月`:``);el.classList.toggle('bad',tag.bad);el.style.left=`${pointer.x+18}px`;el.style.top=`${pointer.y+18}px`;}
 // Recomputed only when the hovered cell (or tool / map / budget) changes. The preview is the coverage the simulation will have
 // once the facility stands: same load-scaled function, with the planned site's reach and capacity (servicePreview). The current
 // coverage and road distances it compares against are cached per map version, so a hover costs one coverage pass; only chunks
@@ -769,7 +784,7 @@ function paintHover(){overlay.clear();overlay.alpha=1;let tag:{text:string;bad:b
   for(let y=r.y0;y<=r.y1;y++)for(let x=r.x0;x<=r.x1;x++)tile(x,y,z?ZONE_COLOR[z]:0xe5a6a2,.45);showCostTag(tag);return;
  }
  // The coverage layer under a facility is itself green/red, so the footprint gets a light fill and a haloed outline to stand out.
- if(tool==='service'){const spot=serviceSpot(hover),ok=spot.ok,{x,y}=hover,{w,d}=spot;tag=serviceCostTag(city,sim,serviceKind,hover);
+ if(tool==='service'){const spot=serviceSpot(hover),ok=spot.ok,{x,y}=hover,{w,d}=spot;tag=serviceCostTag(city,placementSim(),serviceKind,hover);
   const pts=[iso(x,y),iso(x+w,y),iso(x+w,y+d),iso(x,y+d)].flatMap(t=>[t.x,t.y]);
   overlay.poly(pts).fill({color:ok?0xfff8ea:0xd9534f,alpha:ok?.6:.55}).stroke({color:0xffffff,width:6,alpha:.95,join:'round'});
   overlay.poly(pts).stroke({color:ok?0x2f7a62:0xb53a36,width:2.5,alpha:1,join:'round'});
@@ -806,6 +821,7 @@ $('#expand-open').onclick=()=>setExpandView(true);
 $('#expand-done').onclick=()=>setExpandView(false);
 function selectTool(t:Tool){
  if(t!=='select'&&expandView){expandView=false;$('#expand-bar').hidden=true;}
+ if(t!==tool)payInParts=false;
  if(tool==='service'&&t!=='service'){clearServicePreview();setLayer(layerBeforeService);}
  if(t==='service'&&tool!=='service')layerBeforeService=layer;
  if(tool==='transit'&&t!=='transit'){underground.tool(false);vehicles.underground=underground.on;$('#underground').setAttribute('aria-pressed',String(underground.on));draft=null;draftP=null;setLayer(layerBeforeTransit);}
@@ -867,7 +883,7 @@ app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan,b
   if(!b&&clearCutsOutside(city,d.start,c))void askChoice('拆掉最后一个城外出入口？','这是最后一段通到地图边缘的道路。拆掉后没人能从城外搬进来，住宅会停止增长。',[['cancel','保留',true],['ok','仍然拆除']]).then(v=>{if(v==='ok'){act(clear);changed();}});
   else act(b?{t:'erase',id:b.id}:clear);}
  else if(tool==='tree'&&!moved)act(green<0?{t:'tree',p:c}:{t:'tree',p:c,decor:green});
- else if(tool==='service'&&!moved)act({t:'service',kind:serviceKind,p:c});
+ else if(tool==='service'&&!moved)act({t:'service',kind:serviceKind,p:c,installments:payInParts&&canInstall(sim,placementCost())});
  else if(tool==='transit'&&transitMode==='lane'&&d)act({t:'lane',a:clampCell(d.start),b:clampCell(c)});
  else if(tool==='transit'&&transitMode==='tunnel'&&d)act({t:'tunnel',a:clampCell(d.start),b:clampCell(c)});
  else if(tool==='transit'&&transitMode==='track'&&d)act({t:'track',a:clampCell(d.start),b:clampCell(c)});
