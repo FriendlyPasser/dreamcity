@@ -95,6 +95,18 @@ test('v42 saves migrate without plans; plans and ledger survive export/import an
  const corrupt = toStored(back) as any; corrupt.sim.installments[0].remaining = -1;
  assert.throws(() => readSave(corrupt));
 });
+test('imported plans paid off before their final month remain saveable after settlement', () => {
+ const { c, s } = town();
+ s.installments = [{ id: 1, label: '城市公园', total: 2808, remaining: 1, monthsLeft: 2 }];
+ s.nextInstallmentId = 2; s.day = 29;
+ const imported = decodeSaveFile(encodeSaveFile({ city: c.serialize(), sim: s, savedAt: 0 }));
+ assert.equal(imported.sim.installments[0].remaining, 1);
+ step(c, imported.sim);
+ assert.equal(imported.sim.ledger.installments, 1);
+ assert.deepEqual(imported.sim.installments, []);
+ const reopened = decodeSaveFile(encodeSaveFile({ ...imported, sim: imported.sim }));
+ assert.deepEqual(reopened.sim, imported.sim);
+});
 test('reserve interest has its own deterministic daily golden fingerprint', () => {
  const c = createDemo(), s = newState(7); let hash = 0;
  FESTIVAL.effects = false;

@@ -20,7 +20,7 @@ export function settleInstallments(plans: readonly InstallmentPlan[]) {
  let paid = 0;
  const remaining = plans.flatMap(p => {
   const part = installmentPart(p); paid += part;
-  return p.monthsLeft > 1 ? [{ ...p, remaining: p.remaining - part, monthsLeft: p.monthsLeft - 1 }] : [];
+  return p.monthsLeft > 1 && p.remaining > part ? [{ ...p, remaining: p.remaining - part, monthsLeft: p.monthsLeft - 1 }] : [];
  });
  return { paid, remaining };
 }
