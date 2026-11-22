@@ -1,11 +1,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City } from '../src/core';
-import { newState } from '../src/sim';
+import { City, type Kind } from '../src/core';
+import { newState, analyze, POLLUTED_LOT, POLLUTION_EMISSIONS } from '../src/sim';
 import { applyEdit } from '../src/edits';
 import { autoStep } from '../src/autobuild';
 
 function setup(){const city=new City(16),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};for(let x=0;x<8;x++)city.roads[8*16+x]=1;return {city,sim};}
+test('industry stays beyond the full pollution reach of homes and reserved mixed land',()=>{
+ for(const built of [false,true]){
+  const city=new City(32),sim=newState(1);sim.money=10000;sim.demand={r:0,c:0,i:1};
+  for(let x=0;x<32;x++)city.roads[16*32+x]=1;
+  if(built)city.place('home',20,14,1);else for(let y=14;y<16;y++)for(let x=20;x<22;x++)city.zones[y*32+x]=6;
+  const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,'zone');
+  if(r.edit.t!=='zone')continue;assert.equal(r.edit.z,3);
+  assert.ok(r.edit.b.x<20-POLLUTION_EMISSIONS.factory!.radius || r.edit.a.x>21+POLLUTION_EMISSIONS.factory!.radius);
+  city.place('factory',r.edit.a.x,r.edit.a.y,1);
+  const a=analyze(city,sim);for(let y=14;y<16;y++)for(let x=20;x<22;x++)assert.ok(a.pollution[y*32+x]<POLLUTED_LOT);
+ }
+});
+test('homes avoid existing polluters and industrial land that has not grown yet',()=>{
+ for(const kind of ['factory','lab','landfill','incinerator',null] as (Kind|null)[]){
+  const city=new City(32),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};
+  for(let x=0;x<32;x++)city.roads[16*32+x]=1;
+  if(kind)city.place(kind,20,13,1);else city.zones[15*32+20]=3;
+  const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,'zone');
+  if(r.edit.t!=='zone')continue;assert.equal(r.edit.z,1);
+  const a=analyze(city,sim);for(let y=r.edit.a.y;y<=r.edit.b.y;y++)for(let x=r.edit.a.x;x<=r.edit.b.x;x++)assert.ok(a.pollution[y*32+x]<POLLUTED_LOT);
+  const radius=POLLUTION_EMISSIONS[kind??'factory']!.radius;
+  const b=kind?city.at(20,13)!:{x:20,y:15,w:1,d:1};
+  assert.ok(r.edit.b.x<b.x-radius || r.edit.a.x>b.x+b.w-1+radius || r.edit.b.y<b.y-radius || r.edit.a.y>b.y+b.d-1+radius);
+ }
+});
+test('falls back to commercial demand when no industrial patch is safe',()=>{
+ const {city,sim}=setup();for(let x=8;x<16;x++)city.roads[8*16+x]=1;
+ city.zones[7*16+7]=6;city.zones[7*16+8]=6;sim.demand={r:.4,c:.5,i:1};
+ const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,'zone');if(r.edit.t==='zone')assert.equal(r.edit.z,2);
+});
 test('grows beside the existing town instead of the edge gate',()=>{
  const city=new City(32),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};
  for(let x=0;x<32;x++)city.roads[16*32+x]=1;
