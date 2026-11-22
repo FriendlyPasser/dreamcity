@@ -2,7 +2,7 @@
 
 Four seasonal festivals run on fixed calendar dates for 7 days each: **雪灯节** (2/10), **花见** (4/1), **夏日祭** (7/20) and **银杏祭** (11/3). The chip `#fest` beside the date counts down to the next one, turns warm (`.soon`) in the last 7 days, and reads `X · 第 N 天` (`.on`) while it runs. During a festival the map gets lantern and flag strings across the streets, a small 櫓 with strings to the corners in every park, 屋台 stalls, crowds, more pedestrians, and fireworks at night. The decorations come down when it ends. None of this is saved: it is all drawn from the sim date. How lively a festival is depends on the city (花见: cherry trees and parks; 夏日祭: shops and food supply; 银杏祭: ginkgo trees; 雪灯节: mood and homes near water). Livelier means more decorations, a bigger mood lift and more shop income. On the last day a toast sums it up in one line against last year.
 
-City events (城市小事, 11 kinds) are chosen by season and city state. The dialog names the street (`#event-place`, 「地点：…」); each answer leaves a small trace on that street for about 20 days (a table, stalls, a snowman, leaf piles…) and the camera pans there. Answers can be undone with Ctrl+Z.
+City events (城市小事, 15 kinds, including the age events 入学式, 成人式, 街区里的婚礼 and 金婚纪念) are chosen by season and city state. The dialog names the street (`#event-place`, 「地点：…」); each answer leaves a small trace on that street for about 20 days (a table, stalls, a snowman, leaf piles…) and the camera pans there. Answers can be undone with Ctrl+Z.
 
 ## Sub-features
 

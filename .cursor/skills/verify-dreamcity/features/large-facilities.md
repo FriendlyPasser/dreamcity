@@ -1,6 +1,6 @@
 # Large facilities
 
-From 城区 on, the **公共** tool has a 标准 / 大型 switch above the facility tiles (hidden before any large facility is unlocked, so the early panel is unchanged). 大型 swaps the six 2×2 facilities for their 3×3 versions: **中学** and **综合医院** (unlocked at 城区 / 1000 residents), **公安分局** and **消防总站** (梦城 / 2000), **城市公园** (河港 / 3000) and **大型水电站** (新城 / 5000). The landmarks stay visible under both. 货运站 and 码头 also appear under 大型 (hidden under 标准); they are covered in [industry](./industry.md). Each large one counts toward the same service as its small kind: it reaches further along the roads, holds more people (中学 / 综合医院 2400, 分局 / 总站 4500; the plant supplies 6500) and costs less upkeep per resident, but costs about three small ones up front. They need a free 3×3 lot with a street along one side, have no one-per-city limit, are undoable, and are saved with the city.
+From 城区 on, **公共 → 公共服务** has a 标准 / 大型 · 客运 switch above the facility tiles (hidden before any large facility is unlocked, so the early panel is unchanged). 文化 and 清洁能源 are separate groups; see [neighborhood culture and clean energy](./neighborhood.md). 大型 · 客运 swaps the six 2×2 facilities for their 3×3 versions: **中学** and **综合医院** (unlocked at 城区 / 1000 residents), **公安分局** and **消防总站** (梦城 / 2000), **城市公园** (河港 / 3000) and **大型水电站** (新城 / 5000). The landmarks stay visible under both. 货运站 and 码头 also appear under 大型 (hidden under 标准); they are covered in [industry](./industry.md). Each large one counts toward the same service as its small kind: it reaches further along the roads, holds more people (中学 / 综合医院 2400, 分局 / 总站 4500; the plant supplies 6500) and costs less upkeep per resident, but costs about three small ones up front. They need a free 3×3 lot with a street along one side, have no one-per-city limit, are undoable, and are saved with the city.
 
 ## Sub-features
 
@@ -17,7 +17,7 @@ From 城区 on, the **公共** tool has a 标准 / 大型 switch above the facil
 
 ## How to get to it (user POV)
 
-- Grow the city to 城区 (1000 residents) or later; press **公共** (key 6), then **大型 · 3×3** above the tiles.
+- Grow the city to 城区 (1000 residents) or later; press **公共** (key 6), stay on **公共服务**, then **大型 · 客运** above the tiles.
 - Click one, hover a lot beside a street, click to build. Ctrl+Z to undo; 拆除 to remove.
 
 ## Driving it with control-dreamcity

@@ -1,10 +1,11 @@
 # Population, happiness, and age
 
-Clicking **居民与岗位** on the left rail, or the resident count in the bottom-left city box (not the 心愿 button), opens `#pop-dialog` (eyebrow 人口与民生, title 居民生活得怎么样). The dialog shows a one-line summary (居民 / 岗位 / 在岗 / 幸福, and 平均通勤 when it exists), this month's 搬入 / 搬出, a `.pop-wealth-line` (`富裕程度：拮据 X% · 小康 Y% · 宽裕 Z%（均蓄 ¥N.N）`, or `富裕程度：暂无住宅人口` when nobody lives there), the city-wide age mix (儿童 / 成年 / 老人) plus the 3 月 1 日 natural-growth note, and five need rows: 住, 食与物, 工作, 安心, 乐. **看图层** closes the dialog and, for 工作 / 安心 / 乐, opens that need's coverage layer (交通拥堵 / 派出所覆盖 / 公园覆盖); **最差** pans to the weakest residential block. 住 and 食与物 also close the dialog, but they currently call layer ids that are not in `LAYERS`, so `#layer-legend-name` stays blank (a product gap, not expected UI). The rail also has **年龄结构** (legend 老人多 / 儿童多) and **富裕程度** (legend 拮据 / 宽裕, note 人均积蓄); see [layers and HUD](./layers-hud.md). A home's building card has a five-cell `.needs-bar` and a 富裕程度 row; see [lot and building card](./lot-card.md).
+Clicking **居民与岗位** on the left rail, or the resident count in the bottom-left city box (not the 心愿 button), opens `#pop-dialog` (eyebrow 人口与民生, title 居民生活得怎么样). The dialog shows a one-line summary (居民 / 岗位 / 在岗 / 幸福, and 平均通勤 when it exists), the **年度小结** block `#pop-yearbook` when a 3 月 1 日 report exists, this month's 搬入 / 搬出, a `.pop-wealth-line` (`富裕程度：拮据 X% · 小康 Y% · 宽裕 Z%（均蓄 ¥N.N）`, or `富裕程度：暂无住宅人口` when nobody lives there), the city-wide age mix (儿童 / 成年 / 老人) plus the 3 月 1 日 natural-growth note, and five need rows: 住, 食与物, 工作, 安心, 乐. **看图层** closes the dialog and, for 工作 / 安心 / 乐, opens that need's coverage layer (交通拥堵 / 派出所覆盖 / 公园覆盖); **最差** pans to the weakest residential block. 住 and 食与物 also close the dialog, but they currently call layer ids that are not in `LAYERS`, so `#layer-legend-name` stays blank (a product gap, not expected UI). The rail also has **年龄结构** (legend 老人多 / 儿童多) and **富裕程度** (legend 拮据 / 宽裕, note 人均积蓄); see [layers and HUD](./layers-hud.md). A home's building card has a five-cell `.needs-bar` and a 富裕程度 row; see [lot and building card](./lot-card.md).
 
 ## Sub-features
 
-- `open-rail` opens `#pop-dialog` from `#rail-jobs`. `#pop-summary` contains 居民; `#pop-flow` contains 本月迁移 and `.pop-wealth-line`; `#pop-age` contains 全城年龄 and 3 月 1 日; `.pop-need` has five rows (`living` / `goods` / `work` / `safety` / `joy`).
+- `yearbook` after a 3 月 1 日 settlement shows the alert chip `[data-alert="yearbook"]` (✧ 年度小结，写好了); clicking it opens `#pop-dialog` with `#pop-yearbook` (heading 年度小结, a paragraph, a 今年 / 去年 table, and the note that the report is written on 3 月 1 日). `[data-alert="yearDismiss"]` hides the chip without opening the dialog. The section is hidden when `sim.yearReport` is missing (a city that has not yet reached 3 月 1 日).
+- `open-rail` opens `#pop-dialog` from `#rail-jobs`. `#pop-summary` contains 居民; `#pop-flow` contains 本月迁移 and `.pop-wealth-line`; `#pop-age` contains 全城年龄 and 3 月 1 日; `.pop-need` has five rows (`living` / `goods` / `work` / `safety` / `joy`). If a report exists, `#pop-yearbook` is visible and not `hidden`.
 - `open-pop` opens the same dialog from `#pop` inside `.city-pop` (clicking `#wish-btn` must not open it).
 - `need-layer` clicks `.pop-need[data-need="safety"] .pop-layer` (看图层): the dialog closes and `#layer-legend-name` is 派出所覆盖.
 - `need-worst` clicks an enabled `.pop-worst`: the dialog closes, `#toast` contains 偏低的街区, and a home card may show `.needs-bar` with five `.need-cell`.
@@ -14,7 +15,7 @@ Clicking **居民与岗位** on the left rail, or the resident count in the bott
 
 ## How to get to it (user POV)
 
-- Click **居民与岗位** on the left rail, or the **居民** number in the bottom-left box.
+- Click **居民与岗位** on the left rail, or the **居民** number in the bottom-left box. After 3 月 1 日, click **✧ 年度小结，写好了** in the alert strip to open the same dialog at 年度小结.
 - In the dialog, click **看图层** or **最差：…**.
 - Click **年龄结构** or **富裕程度** on the two-column layer strip on the left rail.
 - Click a home with the 浏览 tool to see the five-need bar and the 富裕程度 row on the building card (see [lot and building card](./lot-card.md)).
@@ -25,7 +26,7 @@ Preconditions:
 
 - Healthy doctor; `browser open` on the demo district (or any city with `sim.pop > 0`). Pause the sim so the numbers stay still.
 
-- **Open from the rail.** `click --selector '#rail-jobs'`. `#pop-dialog` is open; `#pop-title` is 居民生活得怎么样; there are five `.pop-need`; `#pop-flow .pop-wealth-line` matches `富裕程度：拮据 …% · 小康 …% · 宽裕 …%（均蓄 ¥…）`; `#pop-age` contains 全城年龄 and 3 月 1 日.
+- **Open from the rail.** `click --selector '#rail-jobs'`. `#pop-dialog` is open; `#pop-title` is 居民生活得怎么样; there are five `.pop-need`; `#pop-flow .pop-wealth-line` matches `富裕程度：拮据 …% · 小康 …% · 宽裕 …%（均蓄 ¥…）`; `#pop-age` contains 全城年龄 and 3 月 1 日. If `[data-alert="yearbook"]` is visible, close the dialog, click that chip, and prove `#pop-yearbook` contains 年度小结 and a 今年 column; screenshot `people/yearbook.png`. To reach the first report on a mid-year city, `eval --expr 'd => d.setDay(180)'` is a date hook (same idea as the festival recipes), then resume until the chip appears and pause; do not treat setDay as proof that March 1 ran in ordinary play. On a city with no report yet, `#pop-yearbook` is `hidden` or absent of that heading.
 - **Layer shortcut.** `click --selector '.pop-need[data-need="safety"] .pop-layer'`. Dialog hidden; `#layer-legend-name` is 派出所覆盖.
 - **Open from the city box.** `click --selector '#pop'`. Dialog open again.
 - **Worst block (if enabled).** `click --selector '.pop-worst:not([disabled])'` when such a button exists. Dialog hidden; `#toast` contains 偏低的街区. Optional: `#building-card .needs-bar .need-cell` counts 5.

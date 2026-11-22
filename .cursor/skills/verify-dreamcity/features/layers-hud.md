@@ -1,6 +1,6 @@
 # Layers and HUD
 
-The left info rail toggles coverage / traffic / happiness / age / wealth layers with a legend. Layer icons sit in a two-column `.rail-layers` grid (污染, 噪音, 年龄结构, 富裕程度, then the service-coverage layers). The money chip opens the finance drawer (and from there the ledger, service, and treasury dialogs); H or the eye button hides all chrome and restores it.
+The left info rail toggles coverage / traffic / happiness / age / wealth / health layers with a legend. Layer icons sit in a two-column `.rail-layers` grid (污染, 噪音, 年龄结构, 富裕程度, 健康, then the service-coverage layers). 中学覆盖 and 图书馆覆盖 exist as layers but are not in the rail; open them from a facility hover or card. The money chip opens the finance drawer (and from there the ledger, service, and treasury dialogs); H or the eye button hides all chrome and restores it.
 
 ## 垃圾图层（#109）
 
