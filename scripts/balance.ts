@@ -57,7 +57,8 @@ const avg = (rows: MonthRow[], k: keyof MonthRow) => rows.reduce((t, r) => t+r[k
 const run = (h: Housing, o: ScenarioOpts, m: number) => Array.from({ length: seeds }, (_, i) => { const { city, sim } = densityScenario(h, { ...o, seed: 7+i*11 }); return runScenario(city, sim, m)[m-1]; });
 const head = '| 类型 | 人口 | 岗位 | 就业 | 待业 | 通勤(分) | 满意度 | 水电负荷 | 小学负荷 | 诊所负荷 | 资金 | 月收入 | 平均层数 | 入住率 | 废弃 | 食物满足 | 日用品满足 | 电器满足 | 进口 | 出口 | 月结余 | 游客/天 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|';
 const line = (name: string, r: MonthRow[]) => `| ${name} | ${f(avg(r, 'pop'))} | ${f(avg(r, 'jobs'))} | ${f(avg(r, 'employed'))} | ${f(avg(r, 'jobless'))} | ${f(avg(r, 'commute'), 1)} | ${f(avg(r, 'happiness')*100)}% | ${f(avg(r, 'utility')*100)}% | ${f(avg(r, 'school')*100)}% | ${f(avg(r, 'clinic')*100)}% | ${f(avg(r, 'money'))} | ${f(avg(r, 'income'))} | ${f(avg(r, 'floors'), 1)} | ${f(avg(r, 'occ')*100)}% | ${f(avg(r, 'removed'), 1)} | ${f(avg(r, 'fed')*100)}% | ${f(avg(r, 'daily')*100)}% | ${f(avg(r, 'appl')*100)}% | ${f(avg(r, 'imports'))} | ${f(avg(r, 'exports'))} | ${f(avg(r, 'income')-avg(r, 'upkeep'))} | ${f(avg(r, 'tourists'), 1)} |`;
-for (const [title, o] of [['同条件', {}], ['加一条后街', { extraRoad: true }]] as [string, ScenarioOpts][]) {
+console.log('\n密度比较采用充足垃圾维护：150% 垃圾预算、现有产业后街增设三个站点；不改变道路或住宅分区。');
+for (const [title, o] of [['同条件', { maintainedGarbage: true }], ['加一条后街', { extraRoad: true, maintainedGarbage: true }]] as [string, ScenarioOpts][]) {
  console.log(`\n### ${title}（${seeds} 个种子平均，第 ${months} 个月末）\n${head}`);
  for (const h of ['low', 'medium', 'high', 'mixed'] as Housing[]) console.log(line(h, run(h, o, months)));
 }

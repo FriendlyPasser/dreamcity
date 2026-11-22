@@ -21,7 +21,7 @@ export type GarbagePlan = {
  raw: Map<number, { daily: number; appl: number }>; power: number; flow: Float32Array; trips: GarbageTrip[];
 };
 
-export function planGarbage(city: City, budget: number, sorting: boolean, access: Int32Array, comp: Int32Array, reach: (b: Building, radius: number) => Float32Array): GarbagePlan {
+export function planGarbage(city: City, budget: number, sorting: boolean, access: Int32Array, comp: Int32Array, coverage: Float32Array, walkReach: number, reach: (b: Building, radius: number) => Float32Array): GarbagePlan {
  const out: GarbagePlan = { processed: new Map(), consumed: new Map(), collected: new Map(), removed: new Map(), recyclable: new Map(), raw: new Map(), power: 0, flow: new Float32Array(city.size*city.size), trips: [] };
  const share = sorting ? .6 : .25;
  const buildings = [...city.buildings.values()].sort((a, b) => a.id-b.id), stations = buildings.filter(b => b.kind === 'garbage');
@@ -60,10 +60,23 @@ export function planGarbage(city: City, budget: number, sorting: boolean, access
   for (const root of roots) parent[root] = root;
   for (let h = 0; h < queue.length; h++) for (const j of neighbours(queue[h], city.size)) if (j >= 0 && city.roads[j] && cov[j] > 0 && parent[j] < 0) { parent[j] = queue[h]; queue.push(j); }
   for (const b of buildings) {
-   if (!trashSource(b) || cov[b.y*city.size+b.x] <= 0) continue;
+   const at = b.y*city.size+b.x, covered = cov[at] > 0;
+   if (!trashSource(b) || !covered && coverage[at] <= 0) continue;
    let road = -1;
-   for (let y = b.y; y < b.y+b.d && road < 0; y++) for (let x = b.x; x < b.x+b.w; x++) {
+   if (covered) for (let y = b.y; y < b.y+b.d && road < 0; y++) for (let x = b.x; x < b.x+b.w; x++) {
     const r = access[y*city.size+x]; if (r >= 0 && parent[r] >= 0) { road = r; break; }
+   }
+   if (road < 0) {
+    const nearby = [b.y*city.size+b.x], seen = new Set(nearby);
+    for (let d = 0, head = 0; d <= walkReach && road < 0; d++) {
+     const end = nearby.length;
+     for (; head < end; head++) {
+      const i = nearby[head];
+      if (parent[i] >= 0) { road = i; break; }
+      if (d === walkReach) continue;
+      for (const j of neighbours(i, city.size)) if (j >= 0 && (cov[j] > 0 || coverage[j] > 0) && !seen.has(j) && (!city.roads[j] || parent[j] >= 0)) { seen.add(j); nearby.push(j); }
+     }
+    }
    }
    if (road < 0) continue;
    const amount = Math.min(room, Math.max(0, (b.trash ?? 0)-(out.removed.get(b.id) ?? 0))); if (amount <= 0) continue;

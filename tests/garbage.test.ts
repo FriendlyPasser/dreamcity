@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, type Building } from '../src/core';
-import { analyze, census, newState, serviceBudget, step } from '../src/sim';
-import { GARBAGE, WASTE, WASTE_KINDS, garbageGeneration, settleGarbage } from '../src/garbage';
+import { City, createDemo, type Building } from '../src/core';
+import { analyze, census, newState, ROAD_REACH, serviceBudget, step } from '../src/sim';
+import { GARBAGE, WASTE, WASTE_KINDS, garbageGeneration, isWaste, settleGarbage, trashSource } from '../src/garbage';
 import { applyEdit, beginUndo, finishUndo, type Edit } from '../src/edits';
 import { levelFor } from '../src/progress';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { TRUCK } from '../src/freight';
+import { buildingAccess, neighbours, roadAccess } from '../src/traffic';
+import { garbageScenario } from '../src/balance';
 
 function fixture() {
  const city = new City(64), sim = newState(7);
@@ -141,6 +143,69 @@ test('collection can use a covered frontage even when a home prefers another dis
  assert.ok(a.coverage.garbage[home.y*64+home.x] > 0);
  assert.equal(a.garbage.removed.get(home.id), 40);
  assert.ok(a.garbage.trips[0].path.every(i => Math.floor(i/64) === 32));
+});
+
+test('pickup uses station coverage when every home access tile prefers an uncovered street', () => {
+ for (const kind of ['home', 'shop', 'factory', 'lab'] as const) {
+  const city = new City(64), sim = newState(); sim.milestone = levelFor(150);
+  for (const y of [29, 33]) for (let x = 16; x <= 40; x++) city.roads[y*64+x] = 1;
+  const station = city.place('garbage', 30, 34)!, b = city.place(kind, 24, 30)!;
+  const connected = city.place('landfill', 34, 34)!, disconnected = city.place('landfill', 34, 26)!;
+  b.trash = 40; station.store = 100;
+  const access = roadAccess(city, ROAD_REACH), before = access.slice(), road = buildingAccess(city, b, access);
+  assert.equal(Math.floor(road/64), 29);
+  if (kind === 'home') for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) assert.equal(Math.floor(access[y*64+x]/64), 29);
+  const a = analyze(city, sim);
+  assert.ok(a.coverage.garbage[b.y*64+b.x] > 0); assert.equal(a.garbage.removed.get(b.id), 40);
+  assert.equal(a.garbage.collected.get(station.id), 40);
+  assert.equal(a.garbage.processed.get(connected.id), 100); assert.equal(a.garbage.processed.get(disconnected.id) ?? 0, 0);
+  assert.ok(a.garbage.trips.every(t => t.path.every(i => city.roads[i] && Math.floor(i/64) === 33)));
+  assert.deepEqual(roadAccess(city, ROAD_REACH), before);
+  settleGarbage(city, a, false); assert.equal(b.trash, 0); assert.equal(station.store, 40);
+ }
+});
+
+test('every covered trash source in demo and maintained cities gets pickup when capacity is spare', t => {
+ let checked = 0;
+ for (const make of [() => ({ city: createDemo(false), sim: newState(7) }), () => ({ city: createDemo(false, 128), sim: newState(7) }), () => garbageScenario('landfill', 1)]) {
+  const { city, sim } = make(), sources = [...city.buildings.values()].filter(trashSource);
+  const trash = GARBAGE.collect*.25/(sources.length+1);
+  for (const budget of [.5, 1, 1.5]) {
+   sim.budgets.garbage = budget;
+   for (const b of city.buildings.values()) {
+    if (trashSource(b)) b.trash = trash;
+    if (b.kind === 'garbage') { b.store = 0; b.recyclable = 0; }
+    if (b.kind === 'landfill') b.fill = 0;
+   }
+   const a = analyze(city, sim); let covered = 0;
+   for (const b of sources) {
+    const served = a.coverage.garbage[b.y*city.size+b.x] > 0;
+    const removed = a.garbage.removed.get(b.id) ?? 0;
+    assert.ok(removed >= 0 && removed <= trash);
+    if (served) assert.equal(removed, trash, `${city.size}, budget ${budget}, ${b.kind} #${b.id} (${b.x},${b.y})`);
+    if (served) covered++;
+   }
+   assert.ok(covered > 0); checked += covered;
+   const stations = [...city.buildings.values()].filter(b => b.kind === 'garbage');
+   const frontages = new Set<number>();
+   for (const b of stations) {
+    assert.ok((a.garbage.collected.get(b.id) ?? 0) < GARBAGE.collect*budget);
+    for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) for (const j of neighbours(y*city.size+x, city.size)) if (j >= 0 && city.roads[j]) frontages.add(j);
+   }
+   for (const trip of a.garbage.trips) {
+    assert.ok(frontages.has(trip.from)); assert.equal(trip.path[0], trip.from); assert.equal(trip.path.at(-1), trip.to);
+    for (let i = 0; i < trip.path.length; i++) {
+     assert.ok(city.roads[trip.path[i]]);
+     if (i) assert.ok(neighbours(trip.path[i-1], city.size).includes(trip.path[i]));
+    }
+   }
+   assert.ok(Math.abs(sum(a.garbage.collected)-sum(a.garbage.removed)) < 1e-8);
+   settleGarbage(city, a, false);
+   for (const b of sources) assert.equal(b.trash, trash-(a.garbage.removed.get(b.id) ?? 0));
+   assert.ok([...city.buildings.values()].filter(b => isWaste(b.kind)).every(b => (b.store ?? 0) <= GARBAGE.storeCap));
+  }
+ }
+ t.diagnostic(`covered building/budget checks: ${checked}`);
 });
 
 test('recycling never reclassifies stored residue, including after sorting changes and a save reload', () => {
