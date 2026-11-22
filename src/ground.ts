@@ -1,22 +1,48 @@
 import { Container, Graphics } from 'pixi.js';
 import { CHUNK, SERVICE_KINDS, iso, seeded, roadShape, type City, type Point, type ServiceKind } from './core';
 import { INK } from './art';
-import type { Analysis, SimState } from './sim';
+import { ROAD_REACH, type Analysis, type SimState } from './sim';
 import type { Season } from './seasons';
 import { ZONE_COLOR, BAD_HIGH, type Layer } from './tools';
-import { routeColors } from './transitui';
+import { transitLayerData } from './transitui';
 import { loadOf } from './traffic';
+import { trashRatio, trashSource } from './garbage';
 import { airportIn } from './airport';
 
 export type CoveragePreview={kind:ServiceKind|'highschool'|'library';cov:Float32Array;gain:Float32Array}|null;
 type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;layer:Layer;coveragePreview:CoveragePreview;camera:{zoom:number}};
 type Bounds={x0:number;x1:number;y0:number;y1:number};
 
+export function paintUnderground(g:Graphics,city:City,sim:SimState,analysis:Analysis|null,bounds:Bounds,on:boolean){
+ g.clear();g.visible=on;if(!on)return;
+ const n=city.size,have=new Set(sim.tunnels),point=(i:number)=>iso(i%n+.5,Math.floor(i/n)+.5);
+ const stroke=(a:Point,b:Point,color:number,width:number,alpha=1)=>g.moveTo(a.x,a.y).lineTo(b.x,b.y).stroke({color,width,alpha,cap:'round'});
+ const quad=(x:number,y:number,w:number,d:number,color:number,alpha:number)=>g.poly([iso(x,y),iso(x+w,y),iso(x+w,y+d),iso(x,y+d)].flatMap(p=>[p.x,p.y])).fill({color,alpha});
+ const x0=Math.max(0,bounds.x0),y0=Math.max(0,bounds.y0),x1=Math.min(n,bounds.x1+1),y1=Math.min(n,bounds.y1+1);
+ quad(x0,y0,x1-x0,y1-y0,0x273549,.78);
+ for(let y=y0;y<=y1;y++)stroke(iso(x0,y),iso(x1,y),0xb9c9df,.7,.09);
+ for(let x=x0;x<=x1;x++)stroke(iso(x,y0),iso(x,y1),0xb9c9df,.7,.09);
+ const visible=(i:number)=>i%n>=x0-1&&i%n<=x1&&Math.floor(i/n)>=y0-1&&Math.floor(i/n)<=y1;
+ for(const i of sim.tunnels){if(!visible(i))continue;const p=point(i),x=i%n,y=Math.floor(i/n);
+  const dirs=([[1,0],[-1,0],[0,1],[0,-1]] as const).filter(([dx,dy])=>city.inside(x+dx,y+dy)&&have.has(i+dy*n+dx));
+  g.circle(p.x,p.y,8).fill(0x101d30).stroke({color:0x8b9bb6,width:1});
+  for(const [dx,dy]of dirs){const end=iso(x+.5+dx*.5,y+.5+dy*.5);stroke(p,end,0xa2b1cb,18);stroke(p,end,0x17253a,14);stroke(p,end,0x62728d,1);}
+ }
+ for(const l of analysis?.transit.plan.lines??[])if(l.kind==='metro'&&l.ok){
+  for(let k=1;k<l.path.length;k++)if(visible(l.path[k])||visible(l.path[k-1]))stroke(point(l.path[k-1]),point(l.path[k]),l.color,5,.95);
+ }
+ for(const b of city.buildings.values())if(b.kind==='metrostation'){
+  const color=analysis?.transit.plan.lines.find(l=>l.kind==='metro'&&l.stops.includes(b.id))?.color??0x9c88d6;
+  quad(b.x,b.y,b.w,b.d,color,.4);
+  g.poly([iso(b.x,b.y),iso(b.x+b.w,b.y),iso(b.x+b.w,b.y+b.d),iso(b.x,b.y+b.d)].flatMap(p=>[p.x,p.y])).stroke({color:0xe1d5ff,width:2});
+ }
+}
+
 export function GroundChunks(groundLayer:Container,lampLayer:Container,infoLayer:Container,read:()=>GroundState,visibleBounds:()=>Bounds){
 let city:City,sim:SimState,analysis:Analysis|null,season:Season,grid:boolean,layer:Layer,coveragePreview:CoveragePreview,camera:{zoom:number};
 function sync(){({city,sim,analysis,season,grid,layer,coveragePreview,camera}=read());}
 let ground=new Graphics(),lamps=new Graphics();
-let routeOf:{a:Analysis|null;c:Int32Array}|null=null;
+let routeOf:{a:Analysis;data:ReturnType<typeof transitLayerData>}|null=null;
 // Distance (in tiles, capped) from roads, zones or buildings; drives sidewalks and the noise dissolve around the district.
 let dev=new Uint8Array(0);
 function computeDev(){
@@ -235,17 +261,23 @@ function paintInfo(c:Chunk){
  const prev=(layer==='library'||isServiceLayer(layer))&&coveragePreview&&coveragePreview.kind===layer?coveragePreview:null;
  const library=layer==='library'?a?.library:null;
  // 公共交通 (#57, #108): stops' walking catchment, with each running line's route in its own colour on top.
- if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,c:routeColors(a.transit.plan,S*S)};
+ if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,data:transitLayerData(city,a.transit.plan,a.traffic.transit.segments,ROAD_REACH)};
  const m=layer==='library'?(prev?.cov??null):layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isServiceLayer(layer)?(prev?.cov??a?.coverage[layer]??null):a?a[layer]:null;
  if(!m&&!library&&(layer!=='traffic'||!a))return;
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
-  const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3&&!(layer==='transit'&&routeOf&&routeOf.c[i]>=0))continue;
-  if(library&&!prev)quad(g,x,y,x+1,y+1,ramp(library.get(i)??0,false),.62);
+  const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3&&!(layer==='transit'&&routeOf?.data.edges.has(i)))continue;
+  if(layer==='transit'){const d=routeOf?.data;if(d&&d.colors[i]>=0)quad(g,x,y,x+1,y+1,d.colors[i],.18+.3*d.strength[i]);continue;}
+  if(layer==='garbage'){const b=city.at(x,y);if(b&&trashSource(b))quad(g,x,y,x+1,y+1,ramp(trashRatio(b),true),.62);}
+  else if(library&&!prev)quad(g,x,y,x+1,y+1,ramp(library.get(i)??0,false),.62);
   else if(!m){if(city.roads[i])quad(g,x,y,x+1,y+1,ramp(loadOf(city.roads,a!.traffic.flow,i,(laneTiles[i]&1)===1)/1.2,true),.8);} // full = this level's own capacity (#57)
   // Low values keep the rose end of the ramp (an uncovered block reads as red); cells the planned facility adds turn mint.
-  else if(layer==='transit'&&routeOf&&routeOf.c[i]>=0)quad(g,x,y,x+1,y+1,routeOf.c[i],.9);
   else if(prev&&prev.gain[i])quad(g,x,y,x+1,y+1,0x6ec4a0,.75);
   else if(m[i]>=0)quad(g,x,y,x+1,y+1,ramp(m[i],BAD_HIGH.has(layer)),.62); // supply layers are -1 off their chain's buildings
+ }
+ if(layer==='transit'&&routeOf)for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
+  const i=y*S+x,d=routeOf.data;
+  for(const e of d.edges.get(i)??[]){g.moveTo(e.x0,e.y0).lineTo(e.x1,e.y1).stroke({color:0xfff9ec,width:e.width+2,alpha:.9,cap:'round'});g.moveTo(e.x0,e.y0).lineTo(e.x1,e.y1).stroke({color:e.color,width:e.width,cap:'round'});}
+  for(const s of d.stops.get(i)??[]){const p=iso(x+.5,y+.5);g.circle(p.x+s.offset,p.y,3.5).fill(s.color).stroke({color:0xfff9ec,width:1.5});}
  }
 }
 // Bad → middling → good: rose, butter, mint.

@@ -1,14 +1,21 @@
 # Service budget and coverage
 
-**水电与服务** on the left rail, or **服务详情与覆盖 →** in the finance drawer, opens `#service-dialog` (title 设施预算与覆盖). One row per service (水电, 治安, 消防, 教育, 医疗, 公园) shows how many buildings, who is covered, capacity or load, monthly upkeep, and a budget slider (50%–150% in a usual city). Each slider only changes that service's coverage and upkeep. **看图层** closes the dialog and opens that service's coverage layer; **最缺** pans to the district that needs it most. The finance drawer also has the same six `[data-budget]` sliders.
+**水电与服务** on the left rail, or **服务详情与覆盖 →** in the finance drawer, opens `#service-dialog` (title 设施预算与覆盖). One row per service (水电, 治安, 消防, 教育, 医疗, 公园, 垃圾) shows how many buildings, who is covered, capacity or load, monthly upkeep, and a budget slider (50%–150% in a usual city). Each slider only changes that service's coverage and upkeep. **看图层** closes the dialog and opens that service's coverage layer; **最缺** pans to the district that needs it most. The finance drawer also has the same seven `[data-budget]` sliders.
+
+## 垃圾（#109）
+
+- 公共 → `[data-facility-group="garbage"]`：`[data-service="garbage|landfill|incinerator|recycler"]` 四种设施。垃圾站 / 填埋场小镇解锁，回收中心街区解锁，焚烧厂城区解锁；自由建造全部免费可用。
+- 面板 `.svc-row[data-svc="garbage"]`：产生 / 收运 / 处理每日报表、站内暂存、填埋剩余、`#garbage-facilities` 逐设施实际产出。紧凑视口可上下滚动，不可横向溢出。
+- `#garbage-sorting` 是城市级分类开关，worker 确认后 `sim.sorting` 改变；Ctrl+Z 撤销。垃圾预算滑块只改 `sim.budgets.garbage`。
+- 冻结日历 `dreamcity.setDayMs([Infinity,Infinity,Infinity,Infinity])` 后再导入测试存档；四视口检查选择器、分类、预算、图层按钮可点。证据见 `e2e/garbage.spec.ts` 的 `garbage-picker/services/card.png`。
 
 ## Sub-features
 
 - `nursery`: 公共 → 公共服务 → 保育园 (`[data-service="nursery"]`，紧邻小学)。小镇解锁，2×2、临街、¥1,200 / 月 ¥45；周边 4 格托育提高成人劳动参与率，最高 99%，不代替小学。自由建造免费。选择后在 1440×900、1280×800、960×600、390×844 检查整个提示与选择面板可见；建造后卡片显示覆盖、托育、月维护。截图 `education-nursery/nursery-picker-<视口>.png`。
 - `two-level-school`: 小学 800、中学独立 2400，不合并容量。只有小学时教育逐渐趋近 50%，两级齐备趋近 100%；只有中学不产生基础教育，但保留满意度 / 地价便利。
 
-- `open-rail` opens `#service-dialog` from `#rail-power`. There are six `.svc-row[data-svc]` (utility / police / fire / school / clinic / park).
-- `open-drawer` opens the same dialog from `#open-services` in `#drawer-finance`. The drawer itself has six `input[data-budget]`.
+- `open-rail` opens `#service-dialog` from `#rail-power`. There are seven `.svc-row[data-svc]` (utility / police / fire / school / clinic / park / garbage).
+- `open-drawer` opens the same dialog from `#open-services` in `#drawer-finance`. The drawer itself has seven `input[data-budget]`.
 - `budget-slider` drags `.svc-row[data-svc="police"] input[type="range"]` to 140. `sim.budgets.police` becomes 1.4; `sim.budgets.fire` stays 1.0.
 - `service-layer` clicks `.svc-row[data-svc="police"] .svc-layer` (看图层): the dialog closes and `#layer-legend-name` is 派出所覆盖.
 - `service-worst` clicks an enabled `.svc-worst`: the dialog closes and `#toast` contains 服务缺口.
@@ -25,12 +32,12 @@ Preconditions:
 
 - Healthy doctor; `browser open` on the demo district (or any city with residents). A brand-new empty city still opens the dialog (rows say 暂无居民) but has no 最缺 target.
 
-- **Open from the rail.** `click --selector '#rail-power'`. `#service-dialog` is open; `#service-title` is 设施预算与覆盖; `.svc-row` counts 6.
+- **Open from the rail.** `click --selector '#rail-power'`. `#service-dialog` is open; `#service-title` is 设施预算与覆盖; `.svc-row` counts 7.
 - **Independent budget.** In the police row, set the range input to 140 (fill / input). `eval --expr 'd => d.sim.budgets.police'` is about 1.4; `d.sim.budgets.fire` stays about 1.0. The row's percent label reads 140%.
 - **Layer shortcut.** `click --selector '.svc-row[data-svc="police"] .svc-layer'`. Dialog hidden; `#layer-legend-name` is 派出所覆盖.
 - **Worst (if enabled).** Reopen with `#rail-power`. If `.svc-worst:not([disabled])` exists, click it; `#toast` contains 服务缺口. Otherwise close with `#service-close`.
-- **Drawer.** `click --selector '#hud-money'`. `#drawer-finance` shows six `input[data-budget]`. `click --selector '#open-services'` opens the dialog again.
-- **Proof.** `screenshot --path services/dialog.png` with the six rows visible; `snapshot --path services/dialog.json` recording `sim.budgets`.
+- **Drawer.** `click --selector '#hud-money'`. `#drawer-finance` shows seven `input[data-budget]`. `click --selector '#open-services'` opens the dialog again.
+- **Proof.** `screenshot --path services/dialog.png` with the service rows visible (scroll on compact viewports); `snapshot --path services/dialog.json` recording `sim.budgets`.
 
 ## Gotchas
 

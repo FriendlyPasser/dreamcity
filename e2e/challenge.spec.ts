@@ -25,6 +25,7 @@ test('挑战：欢迎框选「挑战」后换成地图选择，整个对话框�
   await expect(page.locator('#preset-row')).toBeHidden();
   await expect(page.locator('#start-guided')).toContainText('开始挑战');
   await expect(page.locator('#challenge-line')).toContainText('目标：做到 2,000 人');
+  await expect(page.locator('#challenge-line')).toContainText('同一个开局，可以和朋友比谁用的月份少');
   await pickMap(page, 'coast');
   await expect(page.locator('#challenge-line')).toContainText('平均通勤不超过 12 分钟');
   const vp = viewport(page), [box] = await boxOf(page, ['#welcome']);
@@ -96,6 +97,38 @@ test('挑战：三种玩法都能开新城；挑战城的工具条锁定写明�
   await start('build');
   await game.tool('road'); await expect(page.locator('[data-road-level="3"]')).toBeEnabled();
   await game.openSettings(); await expect(page.locator('#expand-open')).toBeEnabled(); await expect(page.locator('#challenge-note')).toBeHidden();
+});
+
+test('挑战：河心岛渡口外架桥，拖动时就写明不行，松手也不修；渡口里可以修', async ({ page, game }) => {
+  test.setTimeout(120_000);
+  await game.boot();
+  await game.openSettings(); await page.click('#cities');
+  await pick(page, 'challenge'); await pickMap(page, 'island');
+  await page.click('#start-guided');
+  await page.waitForFunction(() => (window as any).dreamcity.sim.challenge === 'island', null, { timeout: 30_000 });
+  await game.settled();
+  await game.tool('road');
+  // Across the south of the ring, away from the fords.
+  await game.look(128, 170, 1.2);
+  let tag = '', bad = false;
+  await game.drag([128, 162], [128, 178], async () => {
+    await expect(page.locator('#cost-tag')).toBeVisible();
+    tag = await page.locator('#cost-tag').innerText(); bad = await page.locator('#cost-tag').evaluate(e => e.classList.contains('bad'));
+    await page.screenshot({ path: test.info().outputPath('island-bridge-refused.png') });
+  });
+  expect(tag).toBe('「河心岛」只能在渡口架桥。'); expect(bad).toBe(true);
+  await game.settled();
+  expect((await game.tile(128, 170)).road).toBeFalsy();
+  await expect(page.locator('#toast')).toContainText('只能在渡口架桥');
+  // At the north ford (x 118–122) the same drag is a priced bridge and is built.
+  await game.look(120, 87, 1.2);
+  await game.drag([120, 80], [120, 94], async () => {
+    tag = await page.locator('#cost-tag').innerText(); bad = await page.locator('#cost-tag').evaluate(e => e.classList.contains('bad'));
+  });
+  expect(tag).toMatch(/含 \d+ 格桥 · ¥/); expect(bad).toBe(false);
+  await game.settled();
+  expect((await game.tile(120, 85)).road).toBeTruthy();
+  await page.screenshot({ path: test.info().outputPath('island-ford-bridge.png') });
 });
 
 test('挑战：小本经营真的做到后，月底盖章，城市列表显示章和用了几个月', async ({ page, game }) => {

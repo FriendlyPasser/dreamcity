@@ -5,6 +5,7 @@ import { iso, palette, seeded, isService, ZONE_OF, housesPeople, type Building, 
 import type { Season } from './seasons';
 import { SHOPS, shopIndex, type Shop } from './shops';
 import { isClean, isCulture } from './neighborhood';
+import { GARBAGE, isWaste, type WasteKind } from './garbage';
 // Style tokens: soft warm-brown ink (not black) and three-tone faces (top lightest, left base, right darkest),
 // shaded toward warm brown rather than purple so the city reads gentle and warm.
 export const INK=0x76625f, LINE=1.6;
@@ -137,7 +138,7 @@ export function plotMaskOf(city: Pick<City, 'at'>, b: Pick<Building, 'x' | 'y' |
  if ((mask & (1 << (2 * w - 1))) && (mask & (1 << (2 * w + 2 * d - 1))) && same(x + w, y + d)) mask |= 1 << (c + 3);
  return mask;
 }
-export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number;wealth?:WealthTier;plotMask?:PlotMask;railAxis?:'x'|'y'};
+export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number;wealth?:WealthTier;plotMask?:PlotMask;railAxis?:'x'|'y';fill?:number};
 export function drawBuilding(b:Look,season:Season='autumn',facade=false):BuildingArt{
  const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()],signs:[]};
  glow=out.glow;flags=out.flags;signs=out.signs;
@@ -152,6 +153,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  if(b.kind==='tree')return drawTree(g,b.color,b.variant,season);
  if(b.kind==='decor')return drawDecor(g,b.variant,season);
  if(isLandmark(b.kind))return drawLandmark(g,b.kind,season);
+ if(isWaste(b.kind))return drawWaste(g,b.kind,season,b.fill??0);
  if(b.kind==='university')return drawUniversity(g,season,rand);
  if(isLarge(b.kind))return drawLarge(g,b.kind,season,c,rand);
  if(b.kind==='depot'||b.kind==='dock')return drawFreight(g,b.kind,season,rand);
@@ -163,6 +165,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  if(b.kind==='forest')return drawForest(g,b.w,b.d,b.color,b.variant,season,rand,b.plotMask??0);
  if(b.kind==='stop')return drawStop(g,season);
  if(b.kind==='tramstop')return drawTramStop(g,season);
+ if(b.kind==='metrostation')return drawMetroStation(g,season);
  const x0=.08,y0=.08,w=b.w-.16,d=b.d-.16,h=heightOf(b),xr=x0+w,yl=y0+d;
  // Cast shadow toward +x (light from upper left), then a soft contact shadow.
  const s=Math.min(1.1,h/70);
@@ -484,6 +487,28 @@ function drawStop(g:Graphics,season:Season){
  g.circle(pole.x,pole.y-26,5).fill(0xfdfaf2).stroke({color:INK,width:1.2});g.circle(pole.x,pole.y-26,2.6).fill(0x4f8fd6);
  return g;
 }
+function drawMetroStation(g:Graphics,season:Season){
+ const purple=0x7056b8,stone=season==='winter'?0xf3f0ec:0xe3ded6;
+ polygon(g,[iso(.04,.04),iso(1.96,.04),iso(1.96,1.96),iso(.04,1.96)],stone,1.4);
+ for(const x of [.55,1,1.45]){const a=iso(x,.08),b=iso(x,1.92);g.moveTo(a.x,a.y).lineTo(b.x,b.y).stroke({color:0xc6beb7,width:.65});}
+ polygon(g,[iso(.38,.42),iso(1.48,.42),iso(1.48,1.5),iso(.38,1.5)],0x344253,1.2);
+ for(let k=0;k<6;k++){const y=.5+k*.15;polygon(g,[iso(.43,y),iso(1.43,y),iso(1.43,y+.1),iso(.43,y+.1)],0x8995a5,false);}
+ for(const x of [.32,1.5])block(g,x,.36,.055,1.2,0,12,0xb0bfcd,.8);
+ block(g,.28,.3,1.3,.08,12,15,purple,1);
+ block(g,.28,1.54,1.3,.08,12,15,purple,1);
+ polygon(g,[iso(.25,.26,28),iso(1.62,.26,28),iso(1.62,1.66,19),iso(.25,1.66,19)],season==='winter'?0xf8faf9:0xbcdbe4,1.4);
+ const pane=[iso(.32,.35,28),iso(1.52,.35,28),iso(1.52,1.53,20),iso(.32,1.53,20)];
+ polygon(g,pane,0xc6e6ee,1);
+ light([iso(.43,1.5,4),iso(1.43,1.5,4),iso(1.43,1.5,12),iso(.43,1.5,12)]);
+ glow?.poly(pane.flatMap(p=>[p.x,p.y])).fill({color:0xc6e6ee,alpha:.22});
+ for(const x of [.6,1.2]){const a=iso(x,.3,28),b=iso(x,1.6,19);g.moveTo(a.x,a.y).lineTo(b.x,b.y).stroke({color:0x73859d,width:1.4});}
+ block(g,1.7,.4,.045,.045,0,33,0x7d8794,.8);
+ const p=iso(1.72,.42,36);g.circle(p.x,p.y,8).fill(purple).stroke({color:INK,width:1.2});
+ g.moveTo(p.x-4,p.y+3).lineTo(p.x-4,p.y-3).lineTo(p.x,p.y+1).lineTo(p.x+4,p.y-3).lineTo(p.x+4,p.y+3).stroke({color:0xffffff,width:1.7,join:'round'});
+ glow?.circle(p.x,p.y,11).fill({color:0xc7b7ff,alpha:.35});
+ block(g,.2,1.75,.6,.14,0,4,0xc58a5c,1);
+ return g;
+}
 // A tram stop (#108 step 2): a low stone platform with a yellow edge strip, a long slim canopy in tram green on two posts, a
 // bench, and a square sign on a pole. Longer and lower than the bus shelter, so the two read apart at a glance.
 function drawTramStop(g:Graphics,season:Season){
@@ -517,6 +542,23 @@ function drawPark(g:Graphics,w:number,d:number,season:Season){
   g.ellipse(p.x-5,p.y-25,2.8,2).fill({color:0xffffff,alpha:.6});
  }
  return g;
+}
+export const landfillStage=(fill:number)=>Math.min(4,Math.floor(Math.max(0,fill)/GARBAGE.landfillCap*4));
+function drawWaste(g:Graphics,kind:WasteKind,season:Season,fill:number){
+ const n=kind==='garbage'?2:3,winter=season==='winter',roof=winter?0xf4f6f4:kind==='incinerator'?0xa38988:0x79a896;
+ polygon(g,[iso(.04,.04),iso(n-.04,.04),iso(n-.04,n-.04),iso(.04,n-.04)],winter?0xe7ece8:PAVING,1);
+ if(kind==='landfill'){
+  block(g,.15,.15,2.7,2.1,0,5,0xbda68b);
+  for(let j=0;j<=landfillStage(fill);j++)block(g,.35+j*.08,.4+j*.08,2.2-j*.18,1.5-j*.1,5+j*3,4,winter?0xeeeae1:j%2?0xa69a83:0x9cae8b,1);
+  block(g,.2,2.3,.8,.5,0,15,0xe2d7bd);block(g,.15,2.25,.9,.6,15,3,roof);
+ }else{
+  const h=kind==='incinerator'?32:kind==='recycler'?25:19;
+  block(g,.2,.25,n-.4,n-.7,0,h,0xeee4ce);block(g,.12,.17,n-.24,n-.54,h,4,roof);
+  for(let x=.45;x<n-.4;x+=.6){polygon(g,wallQuad('L',0,n-.45,x,x+.35,9,15),0xa4bdc3,1);light(wallQuad('L',0,n-.45,x,x+.35,9,15));}
+  if(kind==='incinerator'){block(g,2.1,.45,.4,.4,0,61,0xc9b3a1);block(g,2.07,.42,.46,.46,52,5,0xb9837b);}
+  if(kind==='recycler')for(let x=.4;x<2.5;x+=.65)block(g,x,2.6,.45,.28,0,8,x<1?0x86a0b5:x<2?0xdab877:0x87ad8b,1);
+  if(kind==='garbage'){block(g,.3,1.65,.55,.25,0,7,0x86a0b5,1);block(g,1,1.65,.55,.25,0,7,0x87ad8b,1);}
+ }
 }
 function drawNeighborhood(g:Graphics,kind:CultureKind|CleanKind|'nursery'|'library',season:Season,rand:()=>number){
  const winter=season==='winter',snow=0xf4f6f4;
@@ -1139,9 +1181,10 @@ function wealthKey(b:Look):''|'W0'|'W2'{
 }
 export const artKey=(b:Look,season:Season,facade=false)=>{
  const s=shopIndex(b),wk=wealthKey(b);
- const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='university'||b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'||b.kind==='library'||b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind)?season:'',facade&&b.floors>=3?'F':''];
+ const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='university'||b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='metrostation'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'||b.kind==='library'||b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind)?season:'',facade&&b.floors>=3?'F':''];
  if(b.kind==='station')parts.push(b.railAxis??'x');
  if(b.kind==='airport')parts.push(season);
+ if(isWaste(b.kind))parts.push(season,b.kind==='landfill'?landfillStage(b.fill??0):'');
  if(wk)parts.push(wk);
  if(isSeamlessPlot(b.kind)&&b.plotMask)parts.push(`m${b.plotMask.toString(36)}`);
  return parts.join('/');

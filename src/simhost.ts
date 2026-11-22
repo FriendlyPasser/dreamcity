@@ -32,16 +32,20 @@ export type Snapshot = {
 // Buildings go out as a change list (#59): the ones added or changed since the last snapshot, plus the id order of all of
 // them (an Int32Array, transferred). full: the first snapshot after a load, which carries every building; the receiver
 // starts over. Ids no longer in the order were removed. Merge with BuildingMirror.
-export type BuildingDelta = { full: boolean; set: Building[]; ids: Int32Array };
+export type BuildingDelta = { full: boolean; set: Building[]; ids: Int32Array; numeric?: Float64Array };
+// Numeric rows: id, two presence bits per optional field, occupancy, age[0..2], education, health.
+const NUMERIC_STRIDE = 8, NUMERIC_BATCH = 32;
+const presence = (b: Building, key: 'occ' | 'age' | 'edu' | 'health') => Object.hasOwn(b, key) ? b[key] === undefined ? 1 : 2 : 0;
+const sameShape = (a: Building, b: Building) => a.id===b.id && a.x===b.x && a.y===b.y && a.w===b.w && a.d===b.d && a.floors===b.floors && a.color===b.color && a.kind===b.kind && a.variant===b.variant && a.wealth===b.wealth && Object.hasOwn(a, 'wealth')===Object.hasOwn(b, 'wealth') && a.trash===b.trash && a.store===b.store && a.recyclable===b.recyclable && a.fill===b.fill;
 // Every field of Building: when one is added the type check below fails. Add it here and to sameBuilding.
-const FIELDS = ['id', 'x', 'y', 'w', 'd', 'floors', 'color', 'kind', 'variant', 'occ', 'age', 'wealth', 'edu', 'health'] as const satisfies readonly (keyof Building)[];
+const FIELDS = ['id', 'x', 'y', 'w', 'd', 'floors', 'color', 'kind', 'variant', 'occ', 'age', 'wealth', 'edu', 'health', 'trash', 'store', 'recyclable', 'fill'] as const satisfies readonly (keyof Building)[];
 type Missing = Exclude<keyof Building, typeof FIELDS[number]>;
 const allFields: Missing extends never ? true : Missing = true; void allFields;
 const sameAge = (a?: Building['age'], b?: Building['age']) =>
  a === b || (!!a && !!b && a[0]===b[0] && a[1]===b[1] && a[2]===b[2]);
 // Spelled out: a loop over FIELDS is several times slower on 12 000 buildings (keyed property access).
 const sameBuilding = (a: Building, b: Building) =>
- a.x===b.x && a.y===b.y && a.floors===b.floors && a.occ===b.occ && a.kind===b.kind && a.color===b.color && a.variant===b.variant && a.w===b.w && a.d===b.d && a.id===b.id && sameAge(a.age, b.age) && a.wealth===b.wealth && a.edu===b.edu && a.health===b.health;
+ a.x===b.x && a.y===b.y && a.floors===b.floors && a.occ===b.occ && a.kind===b.kind && a.color===b.color && a.variant===b.variant && a.w===b.w && a.d===b.d && a.id===b.id && sameAge(a.age, b.age) && a.wealth===b.wealth && a.edu===b.edu && a.health===b.health && a.trash===b.trash && a.store===b.store && a.recyclable===b.recyclable && a.fill===b.fill;
 // The receiving side: apply every snapshot's delta in order, stale ones included (later deltas build on them), then read the
 // list when the snapshot is used. Building objects are shared with whatever list() returned, so they must not be mutated in
 // place (the main thread never does: edits place, remove or restore copies).
@@ -50,6 +54,20 @@ export class BuildingMirror {
  apply(d: BuildingDelta) {
   if (d.full) this.byId.clear();
   for (const b of d.set) this.byId.set(b.id, b);
+  const data = d.numeric;
+  if (data) {
+   if (data.length%NUMERIC_STRIDE) throw new Error('invalid numeric building delta');
+   for (let i = 0; i < data.length; i += NUMERIC_STRIDE) {
+    const old = this.byId.get(data[i]);
+    if (!old) throw new Error('numeric building delta without base');
+    const b = { ...old }, flags = data[i+1];
+    if ((flags&3) === 0) delete b.occ; else b.occ = (flags&3) === 1 ? undefined : data[i+2];
+    if ((flags&12) === 0) delete b.age; else b.age = (flags&12) === 4 ? undefined : [data[i+3], data[i+4], data[i+5]];
+    if ((flags&48) === 0) delete b.edu; else b.edu = (flags&48) === 16 ? undefined : data[i+6];
+    if ((flags&192) === 0) delete b.health; else b.health = (flags&192) === 64 ? undefined : data[i+7];
+    this.byId.set(b.id, b);
+   }
+  }
  }
  // The host's buildings in the host's order. Drops any removed ones from the mirror only when counts diverge.
  list(d: BuildingDelta): Building[] {
@@ -65,7 +83,12 @@ export class BuildingMirror {
 const noEvents = (): StepEvents => ({ days: 0, grown: 0, upgraded: 0, removed: 0, milestones: [], goals: [], softEvent: null, monthEnd: false, wishes: [], festival: null, challenge: null });
 // Every typed array in an analysis is freshly allocated, so it can be transferred instead of copied.
 export function analysisBuffers(a: Analysis): ArrayBuffer[] {
- return [a.supply, a.supplyDaily, a.supplyAppl, a.entry, a.dist, a.pollution, a.noise, a.landValue, a.happiness, a.age, a.wealth, a.health, a.traffic.flow, a.traffic.cost, a.freight.flow, ...Object.values(a.coverage), ...Object.values(a.needs)].map(v => v.buffer as ArrayBuffer);
+ const buffers = [a.garbage.flow, a.supply, a.supplyDaily, a.supplyAppl, a.entry, a.dist, a.pollution, a.noise, a.landValue, a.happiness, a.age, a.wealth, a.health, a.traffic.flow, a.traffic.cost, a.freight.flow, ...Object.values(a.coverage), ...Object.values(a.needs)].map(v => v.buffer as ArrayBuffer);
+ if (a.traffic.transit.segments.length) {
+  const seen = new Set(buffers);
+  for (const v of a.traffic.transit.segments) if (!seen.has(v.buffer as ArrayBuffer)) { seen.add(v.buffer as ArrayBuffer); buffers.push(v.buffer as ArrayBuffer); }
+ }
+ return buffers;
 }
 export class SimHost {
  city = new City(); sim = upgradeState({});
@@ -110,22 +133,31 @@ export class SimHost {
    sim: structuredClone(this.sim), analysis, events: this.pending,
   };
   this.pending = noEvents();
-  this.post(snap, [snap.roads.buffer as ArrayBuffer, snap.zones.buffer as ArrayBuffer, buildings.ids.buffer as ArrayBuffer, ...(analysis ? analysisBuffers(analysis) : [])]);
+  this.post(snap, [snap.roads.buffer as ArrayBuffer, snap.zones.buffer as ArrayBuffer, buildings.ids.buffer as ArrayBuffer, ...(analysis ? analysisBuffers(analysis) : []), ...(buildings.numeric ? [buildings.numeric.buffer as ArrayBuffer] : [])]);
  }
  // What changed since the last snapshot, by comparing every building with the copy sent then (cheap next to cloning them all).
  private delta(): BuildingDelta {
-  const full = this.full, set: Building[] = [], all = this.city.buildings, ids = new Int32Array(all.size), sent = this.sent;
+  const full = this.full, set: Building[] = [], changed: Building[] = [], numeric: number[] = [], all = this.city.buildings, ids = new Int32Array(all.size), sent = this.sent;
   if (full) sent.clear();
   let i = 0;
   for (const b of all.values()) {
    ids[i++] = b.id;
    const old = sent.get(b.id);
    if (old && sameBuilding(old, b)) continue;
-   set.push(cloneBuilding(b)); sent.set(b.id, cloneBuilding(b));
+   changed.push(b);
+  }
+  for (const b of changed) {
+   const old = sent.get(b.id);
+   if (changed.length >= NUMERIC_BATCH && old && sameShape(old, b)) {
+    numeric.push(b.id, presence(b, 'occ') | presence(b, 'age')<<2 | presence(b, 'edu')<<4 | presence(b, 'health')<<6,
+     b.occ ?? 0, b.age?.[0] ?? 0, b.age?.[1] ?? 0, b.age?.[2] ?? 0, b.edu ?? 0, b.health ?? 0);
+    old.occ = b.occ; old.edu = b.edu; old.health = b.health;
+    if (!sameAge(old.age, b.age)) old.age = b.age ? [...b.age] : undefined;
+   } else { set.push(cloneBuilding(b)); sent.set(b.id, cloneBuilding(b)); }
   }
   // More sent than there are now: some were removed. Forget them, so one put back later (an undo) is sent again.
   if (sent.size > all.size) for (const id of sent.keys()) if (!all.has(id)) sent.delete(id);
   this.full = false;
-  return { full, set, ids };
+  return numeric.length ? { full, set, ids, numeric: new Float64Array(numeric) } : { full, set, ids };
  }
 }

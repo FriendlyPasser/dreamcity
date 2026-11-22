@@ -1,7 +1,7 @@
 import { City, ZONE_OF, uses, type Building, type Kind } from './core';
 import { LANDMARKS } from './landmarks';
 import { festivalOn, liveliness, watersideHomes } from './festivals';
-import { buildingAccess, roadAccess, roadComponents, towardJobs, type Trip } from './traffic';
+import { buildingAccess, roadAccess, roadComponents, type Trip } from './traffic';
 import type { SimState } from './sim';
 import { ECON, WAGE, type Economy } from './wages';
 import { noChain } from './goods';
@@ -19,6 +19,34 @@ export const PASSENGER_SITES = {
 } as const;
 export const TOURIST = { gate: .1, spend: 2, peak: .15, migrants: 240, maxTrips: 60 } as const;
 const attraction = (city: City, b: Building) => Object.hasOwn(LANDMARKS, b.kind) || (b.kind === 'shrine' && cultureOpen(city, b));
+type Destination = { id: number; road: number; landmark: boolean };
+type TouristRoads = { roads: Uint8Array; distances: Map<number, Int32Array>; queue: Int32Array; targets: Destination[]; choices: Map<number, { slots: number; roads: number[] }> };
+const touristRoads = new WeakMap<City, TouristRoads>();
+function destinationDistances(city: City) {
+ let cache = touristRoads.get(city);
+ if (cache) for (let i = 0; i < city.roads.length; i++) if (cache.roads[i] !== city.roads[i]) { cache = undefined; break; }
+ if (!cache) {
+  cache = { roads: city.roads.slice(), distances: new Map(), queue: new Int32Array(city.size*city.size), targets: [], choices: new Map() };
+  touristRoads.set(city, cache);
+ }
+ const { roads, distances, queue } = cache, n = city.size;
+ const distanceFrom = (from: number) => {
+  const hit = distances.get(from); if (hit) return hit;
+  const dist = new Int32Array(roads.length).fill(-1); dist[from] = 0; queue[0] = from;
+  for (let head = 0, tail = 1; head < tail; head++) {
+   const i = queue[head], x = i%n;
+   for (let k = 0; k < 4; k++) {
+    const j = k===0 ? (x>0 ? i-1 : -1) : k===1 ? (x<n-1 ? i+1 : -1) : k===2 ? i-n : i+n;
+    if (j<0 || j>=roads.length || !roads[j] || dist[j]>=0) continue;
+    dist[j] = dist[i]+1; queue[tail++] = j;
+   }
+  }
+  if (distances.size >= TOURIST.maxTrips) distances.delete(distances.keys().next().value!);
+  distances.set(from, dist);
+  return dist;
+ };
+ return { distanceFrom, cache };
+}
 export function touristWant(city: City, s: TouristMood) {
  let landmarks = 0, parks = 0, shrines = 0;
  for (const b of city.buildings.values()) {
@@ -35,7 +63,7 @@ export function arrivalSites(city: City, access?: Int32Array) {
  const out: { road: number; cap: number; station: boolean }[] = [];
  const n = city.size;
  for (let i = 0; i < n*n; i++) if (city.roads[i] && (i%n === 0 || i%n === n-1 || i < n || i >= n*(n-1))) out.push({ road: i, cap: TOURIST.gate, station: false });
- for (const b of [...city.buildings.values()].sort((a, b) => a.id-b.id)) if (isPassenger(b.kind)) {
+ for (const b of [...city.buildings.values()].filter(b => isPassenger(b.kind)).sort((a, b) => a.id-b.id)) if (isPassenger(b.kind)) {
   if (b.kind === 'airport' && !cultureOpen(city, b)) continue;
   access ??= roadAccess(city, 3);
   const road = buildingAccess(city, b, access);
@@ -46,19 +74,29 @@ export function arrivalSites(city: City, access?: Int32Array) {
 export const touristCap = (city: City, access?: Int32Array) => arrivalSites(city, access).reduce((n, s) => n+s.cap, 0);
 export function touristTrips(city: City, s: TouristMood, access: Int32Array, comp: Int32Array) {
  const sites = arrivalSites(city, access), cap = sites.reduce((n, s) => n+s.cap, 0);
- const tourists = cap ? Math.floor(Math.min(touristWant(city, s).want, cap)+1e-9) : 0, trips: Trip[] = [];
+ const tourists = cap+1e-9 >= 1 ? Math.floor(Math.min(touristWant(city, s).want, cap)+1e-9) : 0, trips: Trip[] = [];
  if (!tourists) return { tourists, trips };
- const targets = [...city.buildings.values()].filter(b => ZONE_OF[b.kind] === 2 || ZONE_OF[b.kind] === 6 || attraction(city, b)).sort((a, b) => a.id-b.id);
- const cost = new Float32Array(city.size*city.size).fill(1);
+ const targets = [...city.buildings.values()].filter(b => ZONE_OF[b.kind] === 2 || ZONE_OF[b.kind] === 6 || attraction(city, b)).sort((a, b) => a.id-b.id)
+  .map(b => ({ id: b.id, road: buildingAccess(city, b, access), landmark: attraction(city, b) })).filter(t => t.road >= 0);
+ const { distanceFrom, cache } = destinationDistances(city);
+ if (targets.length !== cache.targets.length || targets.some((t, i) => t.id !== cache.targets[i].id || t.road !== cache.targets[i].road || t.landmark !== cache.targets[i].landmark)) {
+  cache.targets = targets; cache.choices.clear();
+ }
  const sampled = sites.slice().sort((a, b) => b.cap-a.cap || a.road-b.road).slice(0, TOURIST.maxTrips), sampledCap = sampled.reduce((n, s) => n+s.cap, 0);
  for (const site of sampled) {
-  const dist = towardJobs(city, cost, [site.road]).dist;
-  const reachable = targets.map(b => ({ id: b.id, road: buildingAccess(city, b, access), landmark: attraction(city, b) }))
-   .filter(t => t.road >= 0 && comp[t.road] === comp[site.road])
-   .sort((a, b) => Number(b.landmark)-Number(a.landmark) || dist[a.road]-dist[b.road] || a.id-b.id);
-  const selected = reachable.slice(0, Math.max(1, Math.floor(TOURIST.maxTrips/Math.max(1, sampled.length)))), shop = reachable.find(t => !t.landmark);
-  if (shop && !selected.some(t => !t.landmark)) selected[selected.length-1] = shop;
-  const roads = selected.map(t => t.road);
+  const slots = Math.max(1, Math.floor(TOURIST.maxTrips/Math.max(1, sampled.length)));
+  let choice = cache.choices.get(site.road);
+  if (!choice || choice.slots !== slots) {
+   const dist = distanceFrom(site.road);
+   const reachable = targets.filter(t => comp[t.road] === comp[site.road])
+    .sort((a, b) => Number(b.landmark)-Number(a.landmark) || (dist[a.road]<0 ? Infinity : dist[a.road])-(dist[b.road]<0 ? Infinity : dist[b.road]) || a.id-b.id);
+   const selected = reachable.slice(0, slots), shop = reachable.find(t => !t.landmark);
+   if (shop && !selected.some(t => !t.landmark)) selected[selected.length-1] = shop;
+   choice = { slots, roads: selected.map(t => t.road) };
+   if (cache.choices.size >= TOURIST.maxTrips) cache.choices.delete(cache.choices.keys().next().value!);
+   cache.choices.set(site.road, choice);
+  }
+  const { roads } = choice;
   for (const to of roads) trips.push({ from: site.road, to, n: tourists*site.cap/sampledCap/roads.length*TOURIST.peak });
  }
  return { tourists, trips };

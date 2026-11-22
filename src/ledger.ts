@@ -1,5 +1,6 @@
 // Understandable ledger breakdown, month-to-date tracking, 3-month cash forecast and largest-change summary (#112 step 1).
 // Pure module (no DOM): all displayed figures reconcile identically to SimState.ledger / MonthPoint and census(city).
+import { WASTE_KINDS, WASTE, isWaste } from './garbage';
 import { SERVICE_KINDS, yuan, type City, type ServiceKind } from './core';
 import { LARGE, largeOf } from './large';
 import { FREIGHT_SITES, isFreight } from './freight';
@@ -8,6 +9,7 @@ import { ROAD_LEVELS, ROAD_ORDER, isLevel, roadSpec, type RoadLevel } from './ro
 import { monthOf } from './seasons';
 import {
  apportion,
+ analyze,
  census,
  serviceBudget,
  SERVICES,
@@ -17,9 +19,11 @@ import {
  type MonthBreakdown,
  type SimState,
 } from './sim';
-import { MODES, planTransit, TRACK, TRANSIT } from './transit';
+import { MODES, planTransit, TUNNEL, TRACK, TRANSIT, transitFares } from './transit';
+import { IND_TAX, IND_TAX_KEYS, RES_TAX, RES_TAX_KEYS } from './taxes';
 import { LOAN_TIERS, installmentFor, settleLoansMonthEnd } from './loans';
-import { busFares, FESTIVAL_FUND, FUNDING_KEYS, fundingExpenseLabel, fundingOf, monthFunding, totalFunding, type FundingSpend } from './funding';
+import { reserveInterest, settleInstallments } from './installments';
+import { FESTIVAL_FUND, FUNDING_KEYS, fundingExpenseLabel, fundingOf, monthFunding, totalFunding, type FundingSpend } from './funding';
 
 export type LedgerItem = { label: string; meta: string; amount: number };
 export type LedgerRow = {
@@ -84,8 +88,8 @@ function countCityItems(city: City): CityCounts {
   roads[lvl]++;
   roadRaw[lvl - 1] += roadSpec(lvl).upkeep;
  }
- const smallSvc: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
- const largeSvc: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
+ const smallSvc: Record<ServiceKind, number> = { garbage: 0, utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
+ const largeSvc: Record<ServiceKind, number> = { garbage: 0, utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  let depots = 0, docks = 0, stations = 0, piers = 0, airports = 0;
  for (const b of city.buildings.values()) {
   if (b.kind === 'station') stations++;
@@ -104,7 +108,7 @@ function emptyBreakdown(): MonthBreakdown {
  return {
   taxR: 0, taxC: 0, taxI: 0, fares: 0, rewards: 0,
   roads: 0, roadByLevel: [0, 0, 0],
-  svc: { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 },
+  svc: { garbage: 0, utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 },
   freight: 0, trees: 0, transit: 0,
   loanInterest: 0, loanRepay: 0,
  };
@@ -127,6 +131,7 @@ function fallbackBreakdown(s: SimState, analysis: Analysis | null | undefined, c
   roads: L.roads, roadByLevel, svc, freight: svcAlloc[SERVICE_KINDS.length],
   trees: L.trees, transit: L.transit,
   loanInterest: L.loanInterest ?? 0, loanRepay: L.loanRepay ?? 0,
+  installments: L.installments ?? 0, reserveInterest: L.reserveInterest ?? 0,
   funding: L.funding,
  };
 }
@@ -158,7 +163,7 @@ export function cashForecast(s: Pick<SimState, 'history' | 'money' | 'day' | 'fr
 
 const fmt = (v: number) => Math.round(v).toLocaleString('zh-CN');
 
-function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: number; c: number; i: number; fares: number; roads: number; svc: Record<ServiceKind, number>; freight: number; transit: number; trees: number; loanInterest: number; loanRepay: number; funding: FundingSpend }, projRewards: number): string {
+function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: number; c: number; i: number; fares: number; roads: number; svc: Record<ServiceKind, number>; freight: number; transit: number; trees: number; loanInterest: number; loanRepay: number; installments: number; reserveInterest: number; funding: FundingSpend }, projRewards: number): string {
  const h = s.history;
  const compare = (labelPrev: string, labelCur: string, a: MonthBreakdown, b: MonthBreakdown): string => {
   const pairs: { name: string; prev: number; cur: number }[] = [
@@ -174,6 +179,8 @@ function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: n
    { name: '绿化养护', prev: a.trees, cur: b.trees },
    { name: '贷款利息', prev: a.loanInterest, cur: b.loanInterest },
    { name: '贷款本金', prev: a.loanRepay, cur: b.loanRepay },
+   { name: '工程分期', prev: a.installments ?? 0, cur: b.installments ?? 0 },
+   { name: '储备金利息', prev: a.reserveInterest ?? 0, cur: b.reserveInterest ?? 0 },
    ...FUNDING_KEYS.map(k => ({ name: fundingExpenseLabel(k), prev: a.funding?.[k] ?? 0, cur: b.funding?.[k] ?? 0 })),
   ];
   let best: { name: string; prev: number; cur: number; abs: number; diff: number } | null = null;
@@ -201,6 +208,7 @@ function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: n
    roads: projTax.roads, roadByLevel: [0, 0, 0], svc: projTax.svc, freight: projTax.freight,
    trees: projTax.trees, transit: projTax.transit,
    loanInterest: projTax.loanInterest, loanRepay: projTax.loanRepay,
+   installments: projTax.installments, reserveInterest: projTax.reserveInterest,
    funding: projTax.funding,
   };
   return compare(`${monthOf(h[0].day - 1) + 1} 月`, '本月预计', h[0].detail, projectedDetail);
@@ -230,7 +238,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   {
    id: 'taxR', kind: 'income', label: '住宅税', amount: detail.taxR, spark: spark(d => d.taxR),
    items: [
-    { label: '居民收入按率征收', meta: `${fmt(s.pop)} 人 · 税率 ${s.taxes.r}%`, amount: detail.taxR },
+    { label: '居民收入按率征收', meta: `${fmt(s.pop)} 人 · 税率 ${s.taxes.res ? RES_TAX_KEYS.map(t => `${RES_TAX[t]} ${s.taxes.res![t]}%`).join(' / ') : `${s.taxes.r}%`}`, amount: detail.taxR },
     ...(settled && s.ledger.wages > 0 ? [{ label: '居民工资总额（参考）', meta: '上月实际发放', amount: s.ledger.wages }] : []),
    ],
   },
@@ -244,7 +252,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   },
   {
    id: 'taxI', kind: 'income', label: '工业税', amount: detail.taxI, spark: spark(d => d.taxI),
-   items: [{ label: '工坊 / 科技园 / 农田 / 林场', meta: `${fmt(c.iJobs)} 岗 · 税率 ${s.taxes.i}%`, amount: detail.taxI }],
+   items: [{ label: '工坊 / 科技园 / 农田 / 林场', meta: `${fmt(c.iJobs)} 岗 · 税率 ${s.taxes.ind ? IND_TAX_KEYS.map(k => `${IND_TAX[k]} ${s.taxes.ind![k]}%`).join(' / ') : `${s.taxes.i}%`}`, amount: detail.taxI }],
   },
   {
    id: 'fares', kind: 'income', label: '公交车费', amount: detail.fares, spark: spark(d => d.fares),
@@ -261,6 +269,11 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   const bgt = sameBudget ? s.budget : serviceBudget(s, kind);
   const bgtPct = Math.round(bgt * 100);
   const sm = counts.smallSvc[kind], lg = counts.largeSvc[kind];
+  if (kind === 'garbage') {
+   const facilities = [...city.buildings.values()].filter(b => isWaste(b.kind));
+   const amounts = apportion(detail.svc[kind], WASTE_KINDS.map(k => facilities.filter(b => b.kind === k).length*WASTE[k].upkeep));
+   return { id: kind, kind: 'expense', label: SVC_NAME[kind], amount: detail.svc[kind], spark: spark(d => d.svc[kind]), items: WASTE_KINDS.map((k, i) => ({ label: WASTE[k].label, meta: `${facilities.filter(b => b.kind === k).length} 座 · 预算 ${bgtPct}%`, amount: amounts[i] })) };
+  }
   const lgKind = largeOf(kind);
   const smRaw = sm * SERVICES[kind].upkeep * bgt, lgRaw = lg * LARGE[lgKind].upkeep * bgt;
   const [smAmt, lgAmt] = apportion(detail.svc[kind], [smRaw, lgRaw]);
@@ -270,12 +283,13 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   return { id: kind, kind: 'expense', label: SVC_NAME[kind], amount: detail.svc[kind], spark: spark(d => d.svc[kind]), items };
  });
 
- const plan = analysis?.transit.plan ?? planTransit(city, s.lines, s.budget, s.lanes, s.tracks);
- const [busStopAmt, tramStopAmt, trackAmt, busVehAmt] = apportion(detail.transit, [
+ const plan = analysis?.transit.plan ?? planTransit(city, s.lines, s.budget, s.lanes, s.tracks, s.tunnels);
+ const [busStopAmt, tramStopAmt, trackAmt, busVehAmt, metroAmt] = apportion(detail.transit, [
   c.stops * TRANSIT.stopUpkeep,
   c.tramStops * MODES.tram.stopUpkeep,
   plan.tracks.length * TRACK.upkeep,
   plan.lines.reduce((a, l) => a + (l.ok ? l.buses * l.mode.vehicleUpkeep : 0), 0),
+  c.metroStops * MODES.metro.stopUpkeep + plan.tunnels.length * TUNNEL.upkeep,
  ]);
  const activeLines = plan.lines.filter(l => l.ok);
  const totalVehicles = activeLines.reduce((a, l) => a + l.buses, 0);
@@ -320,6 +334,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
     ...(c.tramStops || plan.tracks.length ? [
      { label: '电车站与轨道', meta: `${c.tramStops} 站 · ${plan.tracks.length} 格轨`, amount: tramStopAmt + trackAmt },
     ] : []),
+    ...(c.metroStops || plan.tunnels.length ? [{ label: '地铁站与隧道', meta: `${c.metroStops} 站 · ${plan.tunnels.length} 格隧道`, amount: metroAmt }] : []),
     { label: '运营车辆', meta: `${activeLines.length} 条可用线 · ${totalVehicles} 辆`, amount: busVehAmt },
    ],
   },
@@ -369,6 +384,13 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   });
  }
 
+ for (const [id, label, kind] of [['installments', '工程分期', 'expense'], ['reserveInterest', '储备金利息', 'income']] as const) {
+  const amount = detail[id] ?? 0, history = spark(d => d[id] ?? 0);
+  if (amount > 0 || history.some(v => v > 0)) (kind === 'income' ? incomeRows : expenseRows).push({
+   id, label, kind, amount, spark: history,
+   items: [{ label, amount, meta: id === 'installments' ? '每月如约付一点，拆除后仍照常还款' : '月底结算前，三万元以上的部分生一点利息' }],
+  });
+ }
  const totalIncome = incomeRows.reduce((a, r) => a + r.amount, 0);
  const recurringIncome = totalIncome - detail.rewards;
  const totalExpense = expenseRows.reduce((a, r) => a + r.amount, 0);
@@ -382,7 +404,8 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  const projTaxTotal = s.book.days ? Math.round((s.book.r + s.book.b) * scale) : Math.round(((analysis?.econ?.stats?.taxR ?? 0) + (analysis?.econ?.stats?.taxB ?? 0)) * 30);
  const [projTaxC, projTaxI] = apportion(Math.max(0, projTaxTotal - projTaxR), [bm.c || (analysis?.econ?.stats?.taxC ?? 0), bm.i || (analysis?.econ?.stats?.taxI ?? 0)]);
  const policy = fundingOf(s);
- const projectedFare = busFares(analysis?.traffic.transit.riders ?? s.riders, analysis?.traffic.transit.busRiders ?? s.busRiders, policy.fare, TRANSIT.fare);
+ const fareAnalysis = analysis ?? (plan.lines.some(l => l.mode.fare > 0) ? analyze(city, s) : null);
+ const projectedFare = transitFares(plan, fareAnalysis?.traffic.transit.riders ?? s.riders, fareAnalysis?.traffic.transit.lines ?? [], policy.fare);
  const projFares = projectedFare.income, remainingDays = 30 - elapsedDays;
  const projectedFundingBook = { ...s.fundingBook };
  for (const key of FUNDING_KEYS) {
@@ -393,7 +416,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  const projFunding = monthFunding(projectedFundingBook, projectedFare.subsidy);
  const rewardsSoFar = Math.round(bm.rewards);
  const curServices = sameBudget ? c.serviceUpkeep * s.budget : c.freightUpkeep * s.budget + SERVICE_KINDS.reduce((sum, k) => sum + c.upkeepByService[k] * serviceBudget(s, k), 0);
- const curTransit = transitUpkeep(c.stops, plan, c.tramStops);
+ const curTransit = transitUpkeep(c.stops, plan, c.tramStops, c.metroStops);
  const projRoads = Math.round(c.roadUpkeep);
  const projSvcTotal = Math.round(curServices);
  const projTrees = Math.round(c.trees * 0.2);
@@ -404,8 +427,8 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  const projLoanInterest = pendingLoans.interestPaid;
  const projLoanRepay = pendingLoans.principalPaid;
 
- const projectedIncome = projTaxTotal + projFares;
- const projectedUpkeep = projRoads + projSvcTotal + projTrees + projTransit + projLoanInterest + projLoanRepay + totalFunding(projFunding);
+ const projectedIncome = projTaxTotal + projFares + reserveInterest(s.money, s.free);
+ const projectedUpkeep = projRoads + projSvcTotal + projTrees + projTransit + projLoanInterest + projLoanRepay + totalFunding(projFunding) + settleInstallments(s.free ? [] : s.installments).paid;
  const projectedNet = projectedIncome - projectedUpkeep;
  const taxSoFar = Math.round(s.book.r + s.book.b);
  const incomeSoFar = Math.round(taxSoFar + projFares * rate + rewardsSoFar);
@@ -427,7 +450,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  const changeNote = buildChangeNote(
   s,
   detail,
-  { r: projTaxR, c: projTaxC, i: projTaxI, fares: projFares, roads: projRoads, svc: projSvcMap, freight: projSvcAlloc[SERVICE_KINDS.length], transit: projTransit, trees: projTrees, loanInterest: projLoanInterest, loanRepay: projLoanRepay, funding: projFunding },
+  { r: projTaxR, c: projTaxC, i: projTaxI, fares: projFares, roads: projRoads, svc: projSvcMap, freight: projSvcAlloc[SERVICE_KINDS.length], transit: projTransit, trees: projTrees, loanInterest: projLoanInterest, loanRepay: projLoanRepay, installments: settleInstallments(s.free ? [] : s.installments).paid, reserveInterest: reserveInterest(s.money, s.free), funding: projFunding },
   rewardsSoFar,
  );
 

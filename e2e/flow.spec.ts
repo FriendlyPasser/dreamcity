@@ -6,6 +6,7 @@ import { test, expect, expectClickable } from './fixtures';
 test('新城市：建水电站 → 铺路 → 划区 → 生长 → 存档 → 换城 → 读档恢复', async ({ page, game }) => {
   test.setTimeout(480_000);
   await game.boot();
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   await game.newCity();
   await game.look(106, 121, 1.2);
   const money0 = (await game.state()).money;
@@ -30,9 +31,11 @@ test('新城市：建水电站 → 铺路 → 划区 → 生长 → 存档 → �
   expect((await game.tile(108, 120)).zone, 'residential zone painted').toBeGreaterThan(0);
   expect((await game.state()).money).toBeLessThan(money0);
 
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, 500]));
   await page.click('[data-speed="3"]');
   await page.waitForFunction(() => {
     if ((window as any).dreamcity.list().filter((b: any) => b.kind !== 'utility').length < 2) return false;
+    (window as any).dreamcity.setDayMs([Infinity, Infinity, Infinity, Infinity]);
     document.querySelector<HTMLButtonElement>('[data-speed="3"]')!.click();
     return true;
   }, null, { timeout: 60_000 });
@@ -190,7 +193,7 @@ test('道路等级：铺一条小路，再拖成大道只收差价，撤销回�
 test('公交（#108）：大道上画专用道，再拖一次撤掉；线路面板加车，撤销回到原来的车数', async ({ page, game }) => {
   await game.boot();
   await game.newCity();
-  await game.look(106, 118, 1.2);
+  await game.look(106, 122, 1.2);
   await page.mouse.click(720, 300);
   await page.keyboard.press('Space');
   await expect.poll(() => game.speed()).toBe('0');
@@ -228,7 +231,7 @@ test('公交（#108）：大道上画专用道，再拖一次撤掉；线路面�
 test('路面电车（#108）：小路铺不了轨道，街道上拖动铺轨、建电车站、连成电车线路，电车开起来；拆路连轨道一起撤销', async ({ page, game }) => {
   await game.boot();
   await game.newCity();
-  await game.look(106, 118, 1.2);
+  await game.look(106, 122, 1.2);
   await page.mouse.click(720, 300);
   await page.keyboard.press('Space');
   await expect.poll(() => game.speed()).toBe('0');
@@ -236,7 +239,7 @@ test('路面电车（#108）：小路铺不了轨道，街道上拖动铺轨、�
     d.act({ t: 'road', a: { x: 100, y: 126 }, b: { x: 100, y: 116 }, level: 2 }); });
   await game.settled();
   await game.tool('transit');
-  expect(await page.locator('[data-transit]').evaluateAll(es => es.map(e => (e as HTMLElement).dataset.transit))).toEqual(['stop', 'line', 'ferry', 'lane', 'tramstop', 'track']);
+  expect(await page.locator('[data-transit]').evaluateAll(es => es.map(e => (e as HTMLElement).dataset.transit))).toEqual(['stop', 'line', 'ferry', 'lane', 'tramstop', 'track', 'metrostation', 'tunnel']);
   await page.click('[data-transit="track"]');
   await expect(page.locator('#tool-hint')).toContainText('小路太窄');
   let tag = '';

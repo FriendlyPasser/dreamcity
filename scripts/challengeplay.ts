@@ -3,9 +3,10 @@
 // the table (docs/challenges.md), and tests/challenges.test.ts checks the quick maps stamp.
 import { createChallenge, startChallenge, challengeById, type ChallengeId } from '../src/challenges';
 import { newState, step, census, computeDemand, utilitySupply } from '../src/sim';
-import { applyEdit, type Edit } from '../src/edits';
+import { applyEdit, serviceSpot, type Edit } from '../src/edits';
 import { levelFor, MILESTONES } from '../src/progress';
-import type { Zone, Point } from '../src/core';
+import { ZONE_OF, housesPeople, lPath, specs, type Zone, type Point } from '../src/core';
+import { GARBAGE, WASTE } from '../src/garbage';
 import type { RoadLevel } from '../src/roads';
 
 // One step of a plan: an edit, done once the city has `pop` people (default 0) and the money for it. Steps run in order,
@@ -36,7 +37,41 @@ export function playChallenge(id: ChallengeId, play: Play, maxMonths = 60, log: 
  if (play.taxes) applyEdit(city, s, { t: 'taxes', taxes: play.taxes });
  if (play.budget) applyEdit(city, s, { t: 'budget', budget: play.budget });
  const queue = [...play.steps], plants = [...play.plants], lines = [...(play.lines ?? [])], rows: ChallengeMonth[] = [];
+ const reserved = new Uint8Array(city.size*city.size);
+ const reserve = (p: Point, w: number, d = w) => { for (let y = p.y; y < p.y+d; y++) for (let x = p.x; x < p.x+w; x++) reserved[y*city.size+x] = 1; };
+ for (const { e } of queue) {
+  if (e.t === 'road') for (const p of lPath(e.a, e.b)) reserve(p, 1);
+  else if (e.t === 'zone') reserve({ x: Math.min(e.a.x, e.b.x), y: Math.min(e.a.y, e.b.y) }, Math.abs(e.a.x-e.b.x)+1, Math.abs(e.a.y-e.b.y)+1);
+  else if (e.t === 'service') reserve(e.p, specs[e.kind].w, specs[e.kind].d);
+ }
+ for (const p of plants) reserve(p, 2);
+ for (const l of lines) for (const p of l.stops) reserve(p, 1);
  const act = (e: Edit) => applyEdit(city, s, e);
+ const wasteService = () => {
+  if (s.milestone < levelFor(150)) return;
+  const homes = [...city.buildings.values()].filter(b => housesPeople(ZONE_OF[b.kind]));
+  const stations = [...city.buildings.values()].filter(b => b.kind === 'garbage');
+  const landfills = [...city.buildings.values()].filter(b => b.kind === 'landfill' && (b.fill ?? 0) < GARBAGE.landfillCap);
+  const kind = landfills.length < Math.ceil(s.pop/1000) ? 'landfill' : stations.length < Math.ceil(s.pop/500) ? 'garbage' : null;
+  if (!kind || s.money < WASTE[kind].cost+1000) return;
+  let best: Point | null = null, score = -Infinity;
+  for (let y = 1; y < city.size-3; y++) for (let x = 1; x < city.size-3; x++) {
+   const p = { x, y }, n = city.size;
+   if (!(city.roads[(y-1)*n+x] || city.roads[y*n+x-1] || city.roads[(y+2)*n+x] || city.roads[y*n+x+2] || city.roads[(y+3)*n+x] || city.roads[y*n+x+3])) continue;
+   if (!serviceSpot(city, s, kind, p).ok) continue;
+   const w = kind === 'garbage' ? 2 : 3;
+   let zoned = false; for (let yy = y; yy < y+w; yy++) for (let xx = x; xx < x+w; xx++) if (city.zones[yy*city.size+xx] || reserved[yy*city.size+xx]) zoned = true;
+   if (zoned) continue;
+   const distance = (b: Point) => Math.abs(b.x-x)+Math.abs(b.y-y);
+   const nearest = homes.reduce((m, b) => Math.min(m, distance(b)), Infinity);
+   const value = kind === 'landfill' ? -Math.abs(nearest-14) : homes.reduce((sum, b) => {
+    const old = stations.reduce((m, st) => Math.min(m, Math.abs(st.x-b.x)+Math.abs(st.y-b.y)), Infinity);
+    return sum+Math.max(0, Math.min(old, GARBAGE.radius)-distance(b));
+   }, 0);
+   if (value > score) { score = value; best = p; }
+  }
+  if (best) act({ t: 'service', kind, p: best });
+ };
  const tick = () => {
   // Water and power: one more plant when demand passes 85% of what the plants give.
   const u = utilitySupply(city, s.budget);
@@ -55,6 +90,7 @@ export function playChallenge(id: ChallengeId, play: Play, maxMonths = 60, log: 
    const r = act({ t: 'line', line: { id: 0, name: '', color: 0, stops: ids } }); if (!r.ok) { if (isMoney(r.msg)) break; log.push(`day ${s.day}: line: ${r.msg}`); }
    lines.shift();
   }
+  wasteService();
  };
  let stamped = 0;
  for (let m = 1; m <= maxMonths && !stamped; m++) {

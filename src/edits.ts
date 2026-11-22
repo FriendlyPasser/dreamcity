@@ -1,15 +1,17 @@
 // Player edits as plain commands. Pure and deterministic: the main thread applies them at once to its mirror for instant feedback,
 // the simulation worker applies the same command to the authoritative city, so both stay identical.
+import { GARBAGE, WASTE, isWaste, type WasteKind } from './garbage';
 import { City, lPath, specs, cloneBuilding, yuan, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type CleanKind, type CultureKind, type Point, type Zone, type ServiceKind } from './core';
 import { TREE_COST, SERVICES, newBudgets, pinFree, type SimState, type Taxes } from './sim';
 import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
 import { canUse, MILESTONES, unlockLevel } from './progress';
 import { normalizeCityName } from './goals';
 import { resolveSoftEvent, forceEvent, softById, type Trace } from './events';
-import { zoneRule, roadRule, bridgeRule, expandRule, cellsRule, challengeById } from './challenges';
+import { zoneRule, roadRule, bridgeRule, roadPlanRule, expandRule, cellsRule, challengeById } from './challenges';
 import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './terrain';
 import { BLOCK } from './core';
-import { stopSpot, tramStopSpot, planLine, TRANSIT, MODES, TRACK, STOP_KIND, colorsOf, lineMode, modeOf, isTrackRoad, trackPlan, trackRefusal, MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, LANE_LEVEL, LANE_COST, lanePlan, lineVehicles, type BusLine } from './transit';
+import { cloneTaxes, isTaxes } from './taxes';
+import { stopSpot, tramStopSpot, metroStopSpot, tunnelPlan, TUNNEL, planLine, TRANSIT, MODES, TRACK, STOP_KIND, colorsOf, lineMode, modeOf, isTrackRoad, trackPlan, trackRefusal, MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, LANE_LEVEL, LANE_COST, lanePlan, lineVehicles, type BusLine } from './transit';
 const validVehicles = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_VEHICLES;
 import { applyStreetName } from './names';
 import { DECORS } from './decor';
@@ -23,15 +25,16 @@ import { UNIVERSITY, universityIn } from './university';
 import { FUNDING_LABELS, isFundingChoice, type Funding, type FundingKey } from './funding';
 // What the 公共 tool builds: a public service (2×2), a landmark or a large facility (#78, 3×3), or a freight depot or dock (#103
 // step 4, 3×3). Its footprint is specs[kind].
-export type Facility = PassengerKind | ServiceKind | LandmarkKind | LargeKind | FreightKind | CultureKind | CleanKind | 'nursery' | 'library' | 'university';
+export type Facility = WasteKind | PassengerKind | ServiceKind | LandmarkKind | LargeKind | FreightKind | CultureKind | CleanKind | 'nursery' | 'library' | 'university';
 import { acceptWish, declineWish, MAX_WISHES, wishKey, type Wish } from './wishes';
 import { LOAN_TIERS, LOAN_TIER_ORDER, austerityBuildRefusal, borrowRefusal, canUndoBorrow, isConstructionEdit, noAusterity, type ActiveLoan, type LoanTier } from './loans';
+import { addInstallment, canInstall } from './installments';
 export type Edit =
  | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
- | { t: 'erase'; id: number } | { t: 'tree'; p: Point; decor?: number } | { t: 'service'; kind: Facility; p: Point }
+ | { t: 'erase'; id: number } | { t: 'tree'; p: Point; decor?: number } | { t: 'service'; kind: Facility; p: Point; installments?: boolean }
  | { t: 'undo'; rec: UndoRecord }
  // Bus (#57): a stop on a roadside tile; a line created (id 0) or replaced by id; a line removed.
- | { t: 'stop'; p: Point; mode?: 'tram' } | { t: 'line'; line: BusLine } | { t: 'unline'; id: number }
+ | { t: 'stop'; p: Point; mode?: 'tram' | 'metro'; installments?: boolean } | { t: 'line'; line: BusLine } | { t: 'unline'; id: number }
  // #108: a line's own vehicle count (1..MAX_VEHICLES at budget 1).
  | { t: 'vehicles'; id: number; n: number }
  // #108: paint a bus lane on the 大道 tiles of an L-shaped drag; a drag over lanes that are all there already takes them off.
@@ -39,9 +42,11 @@ export type Edit =
  // #108 step 2: lay tram track on the 街道 / 大道 tiles of an L-shaped drag (a drag over track that is all there takes it up);
  // a stop with mode 'tram' is a tram stop beside a tracked road; a line with mode 'tram' joins tram stops.
  | { t: 'track'; a: Point; b: Point }
+ | { t: 'tunnel'; a: Point; b: Point }
  // Map expansion (#58): buy block k (row-major over the BLOCK grid).
  | { t: 'expand'; block: number }
  | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number; kind?: ServiceKind } | { t: 'tutorial'; step: number } | { t: 'day'; day: number }
+ | { t: 'sorting'; on: boolean } | { t: 'landfillPark'; id: number }
  | { t: 'funding'; key: FundingKey; tier: Funding[FundingKey] }
  | { t: 'rename'; name: string } | { t: 'street'; at: number; axis: 'x' | 'y'; name: string } | { t: 'event'; choice: string }
  // Test hook (like 'day'): queue a city event as if a month end had drawn it.
@@ -73,18 +78,21 @@ export type UndoRecord = {
  lanes?: { before: number[]; after: number[] };
  // Tram track (#108 step 2), the same way: laid or taken up, or pruned because the road under it went away or became a 小路.
  tracks?: { before: number[]; after: number[] };
+ tunnels?: { before: number[]; after: number[] };
  // Wish edits (#82) touch no cells either: they keep the wish as it was and the decline hold before the edit.
  wish?: { w: Wish; next: number; accept: boolean };
  // City event choices (#82): the event as it was pending, and what the choice changed (money, mood lift, the trace it left).
  event?: { id: string; at: number; day: number; money: number; mood: number; trace: Trace | null };
  // Loans (#112 step 2): borrowed loan record to undo before month-end settlement.
  loan?: { id: number; tier: LoanTier; principal: number; yearDay?: number };
+ installment?: { id: number; total: number };
+ sorting?: { before: boolean; after: boolean };
  funding?: { key: FundingKey; before: Funding[FundingKey]; after: Funding[FundingKey] };
 };
 // Expansion is not undoable: the purchase is final (like a milestone).
-export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'vehicles', 'lane', 'track', 'acceptWish', 'declineWish', 'event', 'borrow', 'funding']);
+export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'vehicles', 'lane', 'track', 'tunnel', 'acceptWish', 'declineWish', 'event', 'borrow', 'funding', 'sorting', 'landfillPark']);
 export const UNDO_DEPTH = 30;
-const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施', stop: '建公交站', line: '规划公交线', unline: '删除公交线', vehicles: '调整车辆', lane: '公交专用道', track: '铺电车轨道', acceptWish: '接下心愿', declineWish: '婉拒心愿', event: '城市小事的选择', borrow: '借入贷款' };
+const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { sorting: '垃圾分类', landfillPark: '改造成公园', road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施', stop: '建公交站', line: '规划公交线', unline: '删除公交线', vehicles: '调整车辆', lane: '公交专用道', track: '铺电车轨道', tunnel: '铺隧道', acceptWish: '接下心愿', declineWish: '婉拒心愿', event: '城市小事的选择', borrow: '借入贷款' };
 function touchedCells(city: City, e: Edit): number[] {
  const n = city.size, out: number[] = [], box = (x0: number, y0: number, x1: number, y1: number) => {
   for (let y = Math.max(0, y0); y <= Math.min(n-1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(n-1, x1); x++) out.push(y*n+x);
@@ -92,10 +100,10 @@ function touchedCells(city: City, e: Edit): number[] {
  switch (e.t) {
   case 'road': for (const p of lPath(clampCell(city, e.a), clampCell(city, e.b))) out.push(p.y*n+p.x); break;
   case 'zone': case 'clear': { const r = rect(clampCell(city, e.a), clampCell(city, e.b)); box(r.x0, r.y0, r.x1, r.y1); break; }
-  case 'erase': { const b = city.buildings.get(e.id); if (b) box(b.x, b.y, b.x+b.w-1, b.y+b.d-1); break; }
+  case 'landfillPark': case 'erase': { const b = city.buildings.get(e.id); if (b) box(b.x, b.y, b.x+b.w-1, b.y+b.d-1); break; }
   case 'tree': box(e.p.x, e.p.y, e.p.x, e.p.y); break;
   case 'service': { const s = specs[e.kind]; box(e.p.x, e.p.y, e.p.x+s.w-1, e.p.y+s.d-1); break; }
-  case 'stop': box(e.p.x, e.p.y, e.p.x, e.p.y); break;
+  case 'stop': box(e.p.x, e.p.y, e.p.x+(e.mode==='metro' ? 1 : 0), e.p.y+(e.mode==='metro' ? 1 : 0)); break;
  }
  return out;
 }
@@ -112,13 +120,14 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
   const s = city.savingsOf(b.id);
   if (s > 0) savings.push([b.id, s]);
  }
- return { label: e.t==='tree' && e.decor !== undefined ? '摆装饰' : e.t==='service' && isLandmark(e.kind) ? '建地标' : e.t==='stop' && e.mode==='tram' ? '建电车站' : e.t==='funding' ? `调整${FUNDING_LABELS[e.key]}` : UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
-  buildings, savings,
+ return { label: e.t==='tree' && e.decor !== undefined ? '摆装饰' : e.t==='service' && isLandmark(e.kind) ? '建地标' : e.t==='stop' && e.mode==='metro' ? '建地铁站' : e.t==='stop' && e.mode==='tram' ? '建电车站' : e.t==='funding' ? `调整${FUNDING_LABELS[e.key]}` : UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
+  buildings, savings, installmentId: sim.nextInstallmentId,
   lines: e.t==='line' || e.t==='unline' || e.t==='vehicles' ? { before: copyLines(sim.lines), next: sim.nextLine } : undefined,
-  lanes: [...sim.lanes], tracks: [...sim.tracks],
+  lanes: [...sim.lanes], tracks: [...sim.tracks], tunnels: [...sim.tunnels],
   wish: wishBefore(sim, e),
   event: e.t==='event' && sim.pendingEvent ? { id: sim.pendingEvent, at: sim.eventAt, day: sim.eventDay, mood: sim.moodBoost, last: sim.traces[sim.traces.length-1] as Trace | undefined } : undefined,
   loanIdsBefore: e.t === 'borrow' ? sim.loans.map(l => l.id) : undefined,
+  sorting: e.t === 'sorting' ? { before: sim.sorting, after: e.on } : undefined,
   funding: e.t === 'funding' ? { key: e.key, before: sim.funding[e.key], after: e.tier } : undefined };
 }
 // Undo an event choice only while nothing came after it: no new event pending or answered, and its trace still on the map.
@@ -160,14 +169,17 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
  const keep = pre.buildings.filter(b => ids.has(b.id)).map(b => b.id);
  const keepSet = new Set(keep);
  const savings = pre.savings.filter(([id]) => !keepSet.has(id));
+ const plan = sim.installments.find(p => p.id === pre.installmentId);
  return { label: pre.label, cells: pre.cells, keep, spent: Math.max(0, pre.money - sim.money),
+  installment: plan ? { id: plan.id, total: plan.total } : undefined,
   before: { roads: pre.roads, zones: pre.zones, buildings: pre.buildings.filter(b => !keepSet.has(b.id)), ...(savings.length > 0 ? { savings } : {}) },
   after: { roads: pre.cells.map(i => city.roads[i]), zones: pre.cells.map(i => city.zones[i]), ids: [...ids].filter(id => !keep.includes(id)) },
   lines: pre.lines ? { before: pre.lines.before, after: copyLines(sim.lines), next: pre.lines.next } : undefined,
   lanes: sameList(pre.lanes, sim.lanes) ? undefined : { before: pre.lanes, after: [...sim.lanes] },
   tracks: sameList(pre.tracks, sim.tracks) ? undefined : { before: pre.tracks, after: [...sim.tracks] },
+  tunnels: sameList(pre.tunnels, sim.tunnels) ? undefined : { before: pre.tunnels, after: [...sim.tunnels] },
   wish: pre.wish,
-  funding: pre.funding,
+  sorting: pre.sorting, funding: pre.funding,
   event: pre.event ? { id: pre.event.id, at: pre.event.at, day: pre.event.day, money: sim.money-pre.money, mood: sim.moodBoost-pre.event.mood, trace: newTrace(sim, pre.event.last) } : undefined,
   loan: pre.loanIdsBefore !== undefined
    ? (() => {
@@ -180,6 +192,10 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
 // The trace a choice left: resolveSoftEvent appends a fresh object, so a last trace that is not the one from before is new.
 const newTrace = (sim: SimState, before: Trace | undefined) => { const t = sim.traces[sim.traces.length-1]; return t && t !== before ? { ...t } : null; };
 function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
+ if (u.sorting) {
+  if (sim.sorting !== u.sorting.after) return fail('垃圾分类之后又改过了。');
+  sim.sorting = u.sorting.before; return { ok: true };
+ }
  if (u.funding) {
   const { key, before, after } = u.funding;
   if (sim.funding[key] !== after) return fail(`无法撤销${u.label}：档位之后又改过了。`);
@@ -203,6 +219,7 @@ function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
   return { ok: true, sound: 'demolish', msg: `已撤销${u.label}。` };
  }
  if (u.lanes && !sameList(sim.lanes, u.lanes.after)) return fail(`无法撤销${u.label}：公交专用道之后又改过了。`);
+ if (u.tunnels && !sameList(sim.tunnels, u.tunnels.after)) return fail(`无法撤销${u.label}：隧道之后又改过了。`);
  if (u.tracks && !sameList(sim.tracks, u.tracks.after)) return fail(`无法撤销${u.label}：电车轨道之后又改过了。`);
  for (let k = 0; k < u.cells.length; k++) {
   const i = u.cells[k];
@@ -218,9 +235,16 @@ function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
  const savMap = new Map(u.before.savings);
  for (const b of u.before.buildings) city.restore(b, savMap.get(b.id) ?? 0);
  if (u.lanes) sim.lanes = [...u.lanes.before];
+ if (u.tunnels) sim.tunnels = [...u.tunnels.before];
  if (u.tracks) sim.tracks = [...u.tracks.before];
- sim.money += u.spent;
- return { ok: true, sound: 'demolish', msg: u.spent ? `已撤销${u.label}，退回 ${yuan(u.spent)}。` : `已撤销${u.label}。` };
+ let refund = u.spent;
+ if (u.installment) {
+  const plan = sim.installments.find(p => p.id === u.installment!.id);
+  refund += u.installment.total - (plan?.remaining ?? 0);
+  sim.installments = sim.installments.filter(p => p.id !== u.installment!.id);
+ }
+ sim.money += refund;
+ return { ok: true, sound: 'demolish', msg: refund ? `已撤销${u.label}，退回 ${yuan(refund)}。` : `已撤销${u.label}。` };
 }
 export const clampCell = (c: City, p: Point) => ({ x: Math.max(0, Math.min(c.size-1, p.x)), y: Math.max(0, Math.min(c.size-1, p.y)) });
 export const rect = (a: Point, b: Point) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });
@@ -255,7 +279,7 @@ export function serviceSpot(city: City, sim: SimState, kind: Facility, p: Point)
  const edge = kind !== 'station' || p.x === 0 || p.y === 0 || p.x+w === city.size || p.y+d === city.size;
  const cost = facilityInfo(kind).cost; return { free, road, avenue, shore, wet, edge, cost, taken, w, d, ok: edge && free && road && avenue && shore && wet && !taken && (!!sim.free || cost<=sim.money) && canUse(sim, kind) };
 }
-export const facilityInfo = (k: Facility): { label: string; cost: number; upkeep: number; desc: string } => k === 'university' ? UNIVERSITY : k === 'library' ? LIBRARY : k === 'nursery' ? NURSERY : isCulture(k) ? CULTURE[k] : isClean(k) ? CLEAN[k] : isPassenger(k) ? PASSENGER_SITES[k] : isLandmark(k) ? { ...LANDMARKS[k], upkeep: 0 } : isLarge(k) ? LARGE[k] : isFreight(k) ? FREIGHT_SITES[k] : SERVICES[k];
+export const facilityInfo = (k: Facility): { label: string; cost: number; upkeep: number; desc: string } => isWaste(k) ? WASTE[k] : k === 'university' ? UNIVERSITY : k === 'library' ? LIBRARY : k === 'nursery' ? NURSERY : isCulture(k) ? CULTURE[k] : isClean(k) ? CLEAN[k] : isPassenger(k) ? PASSENGER_SITES[k] : isLandmark(k) ? { ...LANDMARKS[k], upkeep: 0 } : isLarge(k) ? LARGE[k] : isFreight(k) ? FREIGHT_SITES[k] : SERVICES[k];
 // Why a freight site cannot stand here (#103 step 4), '' when it can. Shared by the edit and the cost tag.
 export function freightReason(s: Pick<ReturnType<typeof serviceSpot>, 'avenue' | 'shore' | 'wet' | 'road'>, kind: FreightKind, short = false) {
  if (!s.wet) return short ? '这张地图没有水面' : '这张地图没有河，也没有海，建不了码头。';
@@ -313,7 +337,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    const level = e.level ?? 1, plan = roadPlan(city, sim.money, e.a, e.b, level), name = ROAD_LEVELS[level].name;
    if (plan.closed) return fail(NOT_OPEN);
    // Challenge rules (#84): a road level the map does not allow, or a bridge away from the fords.
-   const rule = (plan.changed.length || plan.fresh.length ? roadRule(sim, level) : '') || bridgeRule(city, sim, plan.fresh); if (rule) return fail(rule);
+   const rule = roadPlanRule(city, sim, plan, level); if (rule) return fail(rule);
    if (plan.blocked) return fail('道路被建筑挡住了，先拆除或换一条线。');
    if (!plan.fresh.length && !plan.changed.length) return { ok: false, msg: `这里已经是${name}了。` };
    if (plan.cost > sim.money) return fail(`资金不够：需要 ${yuan(plan.cost)}。`);
@@ -356,7 +380,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    sim.money -= TREE_COST; return { ok: true, sound: 'plant', msg: '种下一棵银杏，周边地价会慢慢上升。' };
   }
   case 'service': {
-   if (!Object.hasOwn(specs, e.kind) || !(e.kind === 'university' || e.kind === 'library' || e.kind === 'nursery' || isCulture(e.kind) || isClean(e.kind) || isLandmark(e.kind) || isLarge(e.kind) || isFreight(e.kind) || isPassenger(e.kind) || Object.hasOwn(SERVICES, e.kind))) return { ok: false };
+   if (!Object.hasOwn(specs, e.kind) || !(isWaste(e.kind) || e.kind === 'university' || e.kind === 'library' || e.kind === 'nursery' || isCulture(e.kind) || isClean(e.kind) || isLandmark(e.kind) || isLarge(e.kind) || isFreight(e.kind) || isPassenger(e.kind) || Object.hasOwn(SERVICES, e.kind))) return { ok: false };
    const s = serviceSpot(city, sim, e.kind, e.p), info = facilityInfo(e.kind), mark = isLandmark(e.kind);
    if (!canUse(sim, e.kind)) return fail(`${info.label}在居民达到 ${MILESTONES[unlockLevel(e.kind)].pop} 人时解锁。`);
    if (s.taken) return fail(`${info.label}每座城市只能有一座，已经建在 (${s.taken.x}, ${s.taken.y})。拆掉那座才能换地方。`);
@@ -366,16 +390,35 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (isPassenger(e.kind)) { const why = passengerReason(s, e.kind); if (why) return fail(why); }
    if (isFreight(e.kind)) { const why = freightReason(s, e.kind); if (why) return fail(why); }
    if (!s.road) return fail(mark ? `${info.label}需要临街，游客要能走到门口。` : e.kind === 'university' || isCulture(e.kind) ? `${info.label}需要临街，大家才走得到门口。` : `${info.label}需要临街，服务沿道路覆盖。`);
-   if (!s.ok) return fail(`资金不够：需要 ${yuan(info.cost)}。`);
-   if (!city.place(e.kind, e.p.x, e.p.y, e.kind === 'university' || e.kind === 'library' || e.kind === 'nursery' || mark || isFreight(e.kind) || isPassenger(e.kind) || isCulture(e.kind) || isClean(e.kind) ? 0 : SERVICE_COLOR[isLarge(e.kind) ? LARGE[e.kind].base : e.kind as ServiceKind])) return { ok: false };
+   if (e.installments && !canInstall(sim, info.cost)) return fail('这项工程不用分期，按原价付就好。');
+   if (!sim.free && !e.installments && sim.money < info.cost) return fail(`资金不够：需要 ${yuan(info.cost)}。`);
+   if (!city.place(e.kind, e.p.x, e.p.y, isWaste(e.kind) || e.kind === 'university' || e.kind === 'library' || e.kind === 'nursery' || mark || isFreight(e.kind) || isPassenger(e.kind) || isCulture(e.kind) || isClean(e.kind) ? 0 : SERVICE_COLOR[isLarge(e.kind) ? LARGE[e.kind].base : e.kind as ServiceKind])) return { ok: false };
    for (let y = e.p.y; y < e.p.y+s.d; y++) for (let x = e.p.x; x < e.p.x+s.w; x++) city.zones[y*n+x] = 0;
-   sim.money -= info.cost;
+   if (e.installments) addInstallment(sim, info.label, info.cost);
+   else sim.money -= info.cost;
    if (mark) return { ok: true, sound: 'build', msg: `${info.label}落成了。${LANDMARKS[e.kind as LandmarkKind].line}` };
    if (isLarge(e.kind)) return { ok: true, sound: 'build', msg: `${info.label}建好了。${LARGE[e.kind].line}月维护 ${yuan(info.upkeep)}。` };
    if (isFreight(e.kind)) { const f = FREIGHT_SITES[e.kind]; return { ok: true, sound: 'build', msg: `${f.label}建好了。${f.line}这片路网每天多走 ${f.cap.toLocaleString('zh-CN')} 件货，运费便宜一些。月维护 ${yuan(f.upkeep)}。` }; }
    return { ok: true, sound: 'build', msg: `${info.label}建好了。${info.desc}。月维护 ${yuan(info.upkeep)}。` };
   }
   case 'stop': {
+   if (e.mode === 'metro') {
+    if (!canUse(sim, 'metro')) return fail(`地铁站在居民达到 ${MILESTONES[unlockLevel('metro')].pop} 人（梦城）时解锁。`);
+    const land = landReason(city, e.p, 2, 2); if (land) return fail(land);
+    const spot = metroStopSpot(city, sim.tunnels, e.p);
+    if (!spot.free) return fail('这里放不下地铁站：需要 2×2 的空地。');
+    if (!spot.road) return fail('地铁站需要临街，邻居才走得到入口。');
+    if (!spot.tunnel) return fail('地铁站下方需要先铺隧道。');
+    const m = MODES.metro;
+    if (e.installments && !canInstall(sim, m.stopCost)) return fail('自由建造不需要分期。');
+    if (!sim.free && !e.installments && sim.money < m.stopCost) return fail(`资金不够：需要 ${yuan(m.stopCost)}。`);
+    if (!city.place('metrostation', e.p.x, e.p.y, 2)) return { ok: false };
+    for (let y = e.p.y; y < e.p.y+2; y++) for (let x = e.p.x; x < e.p.x+2; x++) city.zones[y*n+x] = 0;
+    if (e.installments) addInstallment(sim, '地铁站', m.stopCost);
+    else sim.money -= m.stopCost;
+    return { ok: true, sound: 'build', msg: `地铁站建好了。地下的列车，把远处的街区也带近了。月维护 ${yuan(m.stopUpkeep)}。` };
+   }
+   if (e.installments) return fail('小站按原价付就好，不用分期。');
    if (e.mode === 'tram') return tramStop(city, sim, e.p);
    const s = stopSpot(city, e.p);
    if (!canUse(sim, 'bus')) return fail(`公交站在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人时解锁。`);
@@ -389,16 +432,16 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
   }
   case 'line': {
    // A line keeps its mode (#108 step 2): an edited line takes the mode it has, a new one the mode it asks for.
-   const at = sim.lines.findIndex(l => l.id===e.line.id), kind = lineMode(at >= 0 ? sim.lines[at] : e.line), tram = kind === 'tram', ferry = kind === 'ferry';
-   if (!canUse(sim, kind)) return fail(`${ferry ? '渡轮' : tram ? '电车' : '公交'}线路在居民达到 ${MILESTONES[unlockLevel(kind)].pop} 人时解锁。`);
+   const at = sim.lines.findIndex(l => l.id===e.line.id), kind = lineMode(at >= 0 ? sim.lines[at] : e.line), metro = kind === 'metro', tram = kind === 'tram', ferry = kind === 'ferry';
+   if (!canUse(sim, kind)) return fail(`${metro ? '地铁' : ferry ? '渡轮' : tram ? '电车' : '公交'}线路在居民达到 ${MILESTONES[unlockLevel(kind)].pop} 人时解锁。`);
    const stops = e.line.stops.filter((id, k, a) => a.indexOf(id)===k && city.buildings.get(id)?.kind===STOP_KIND[kind]).slice(0, MAX_LINE_STOPS);
-   if (stops.length < 2) return fail(ferry ? '至少要两个客运码头' : tram ? '一条电车线路至少要连两个电车站。' : '一条线路至少要连两个公交站。');
+   if (stops.length < 2) return fail(metro ? '至少要两个地铁站' : ferry ? '至少要两个客运码头' : tram ? '一条电车线路至少要连两个电车站。' : '一条线路至少要连两个公交站。');
    if (e.line.id && at < 0) return fail('这条线路已经不在了。');
    if (at < 0 && sim.lines.length >= MAX_LINES) return fail(`最多 ${MAX_LINES} 条线路。`);
-   const id = at >= 0 ? e.line.id : sim.nextLine, name = (e.line.name || '').trim().slice(0, 12) || (ferry ? `渡轮 ${id} 号线` : tram ? `电车 ${id} 号线` : `${id} 路`), colors = colorsOf(kind);
+   const id = at >= 0 ? e.line.id : sim.nextLine, name = (e.line.name || '').trim().slice(0, 12) || (metro ? `地铁 ${id} 号线` : ferry ? `渡轮 ${id} 号线` : tram ? `电车 ${id} 号线` : `${id} 路`), colors = colorsOf(kind);
    const line: BusLine = { id, name, color: colors.includes(e.line.color) ? e.line.color : colors[(id-1)%colors.length], stops };
    if (kind !== 'bus') line.mode = kind;
-   if (ferry) { const p = planLine(city, line, sim.budget); if (!p.ok) return fail(p.why); }
+   if (ferry || metro) { const p = planLine(city, line, sim.budget, new Set(sim.tracks), new Set(sim.tunnels)); if (!p.ok) return fail(p.why); }
    // An edited line keeps its vehicles (#108); a new one may bring a count, else it runs the mode's default.
    const veh = at >= 0 ? sim.lines[at].vehicles : e.line.vehicles; if (veh !== undefined && validVehicles(veh)) line.vehicles = veh;
    if (at >= 0) sim.lines = sim.lines.map((l, k) => k===at ? line : l); else { sim.lines = [...sim.lines, line]; sim.nextLine = id+1; }
@@ -425,6 +468,19 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (sim.money < cost) return fail(`资金不够：需要 ${yuan(cost)}。`);
    sim.lanes = [...sim.lanes, ...p.add].sort((x, y) => x-y); sim.money -= cost;
    return { ok: true, sound: 'road', msg: `画好 ${p.add.length} 格公交专用道${p.skipped ? '，不是大道的格子跳过了' : ''}。公交在这里不再堵车，这段大道留给小汽车的容量少了一半。` };
+  }
+  case 'tunnel': {
+   if (!canUse(sim, 'metro')) return fail(`隧道在居民达到 ${MILESTONES[unlockLevel('metro')].pop} 人（梦城）时解锁。`);
+   const { tiles, add, off, closed } = tunnelPlan(city, sim.tunnels, clampCell(city, e.a), clampCell(city, e.b));
+   if (closed) return fail('隧道只能铺在已开放的地块下方：先在「扩张」里买下这块地。');
+   if (off) {
+    const off = new Set(tiles); sim.tunnels = sim.tunnels.filter(i => !off.has(i));
+    return { ok: true, sound: 'demolish', msg: `拆掉了 ${tiles.length} 格隧道。地面还是原来的模样。` };
+   }
+   const cost = add.length*TUNNEL.cost;
+   if (!sim.free && sim.money < cost) return fail(`资金不够：需要 ${yuan(cost)}。`);
+   sim.tunnels = [...sim.tunnels, ...add].sort((a, b) => a-b); sim.money -= cost;
+   return { ok: true, sound: 'road', n: add.length, msg: `铺好 ${add.length} 格隧道。河流和街区下方，都能静静通过。月维护 ${yuan(add.length*TUNNEL.upkeep)}。` };
   }
   case 'track': {
    if (!canUse(sim, 'tram')) return fail(`电车轨道在居民达到 ${MILESTONES[unlockLevel('tram')].pop} 人（街区）时解锁。`);
@@ -455,7 +511,18 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    return { ok: true, sound: 'build', msg: `买下了一块 ${BLOCK}×${BLOCK} 的新地，花费 ${yuan(price)}。已开放 ${openCount(city)} 块。` };
   }
   case 'undo': return applyUndo(city, sim, e.rec);
-  case 'taxes': sim.taxes = { ...e.taxes }; return { ok: true };
+  case 'taxes': if (!isTaxes(e.taxes)) return { ok: false }; sim.taxes = cloneTaxes(e.taxes); return { ok: true };
+  case 'sorting':
+   if (typeof e.on !== 'boolean') return fail('垃圾分类设置无效。');
+   sim.sorting = e.on; return { ok: true };
+  case 'landfillPark': {
+   const b = city.buildings.get(e.id);
+   if (b?.kind !== 'landfill' || (b.fill ?? 0) < GARBAGE.landfillCap) return fail('填埋场填满后才能改造成公园。');
+   if (!sim.free && sim.money < GARBAGE.conversion) return fail('改造资金不够。');
+   const { x, y } = b; city.remove(b.id);
+   city.place('citypark', x, y, 1); sim.money -= GARBAGE.conversion;
+   return { ok: true, sound: 'build', msg: '旧填埋场变成了街坊的公园。' };
+  }
   case 'funding': return setFunding(sim, e.key, e.tier);
   case 'budget':
    if (!sim.free && sim.austerity.active && e.budget > 1) return fail('紧缩状态下，公共服务预算上限为 100%。');
@@ -525,7 +592,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (sim.free) return fail('这座城市已经是自由建造了。');
    if (challengeById(sim.challenge)) return fail('挑战城市不能改成自由建造。');
    sim.free = 1; city.open.fill(1);
-   sim.loans = []; sim.austerity = noAusterity();
+   sim.loans = []; sim.installments = []; sim.austerity = noAusterity();
    return { ok: true, sound: 'build', msg: `「${sim.cityName}」改成了自由建造：资金不限，设施全部解锁，整张地图都开放了。` };
   }
  }

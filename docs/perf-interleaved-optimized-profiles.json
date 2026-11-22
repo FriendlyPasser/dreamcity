@@ -1,0 +1,442 @@
+{
+  "stages": {
+    "routing": {
+      "demo": {
+        "old": {
+          "sha256": "29c2fa741a6b708ca3cc92368f59436f1c95ff41f92f61dcfc35ab0ed4fa023f",
+          "sampledMs": 4031.134,
+          "inclusiveMs": {
+            "computeSatisfaction": 0,
+            "touristTrips": 0
+          },
+          "dijkstraSelfMs": {
+            "resident": 961.017,
+            "visitor": 0,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 961.017,
+            "(garbage collector) ": 561.05,
+            "analyze src/sim.ts": 444.265,
+            "computeTraffic src/traffic.ts": 207.495,
+            "get src/core.ts": 153.05,
+            "collectRuns src/names.ts": 145.562,
+            "step src/sim.ts": 142.721,
+            " src/names.ts": 129.238
+          }
+        },
+        "main": {
+          "sha256": "e6b1aaffbebf39c686a1b13f76e0ef747a112515fd72368fb2e580973acbcd0d",
+          "sampledMs": 5434.307,
+          "inclusiveMs": {
+            "computeSatisfaction": 1265.918,
+            "touristTrips": 254.626
+          },
+          "dijkstraSelfMs": {
+            "resident": 1026.283,
+            "visitor": 0,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 1026.283,
+            "get src/core.ts": 786.696,
+            "analyzeImpl src/sim.ts": 624.055,
+            "(garbage collector) ": 618.683,
+            "computeSatisfaction src/people.ts": 350.978,
+            "computeTraffic src/traffic.ts": 221.204,
+            "analyze src/sim.ts": 154.902,
+            "allocate src/traffic.ts": 111.742
+          }
+        }
+      },
+      "mixed": {
+        "old": {
+          "sha256": "20b7af23dcc7ac159020b42c5cbdc18afaaf0e168d1e536254058b89d866166e",
+          "sampledMs": 3313.827,
+          "inclusiveMs": {
+            "computeSatisfaction": 0,
+            "touristTrips": 0
+          },
+          "dijkstraSelfMs": {
+            "resident": 827.388,
+            "visitor": 0,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 827.388,
+            "(garbage collector) ": 427.58,
+            "analyze src/sim.ts": 374.622,
+            "computeTraffic src/traffic.ts": 168.718,
+            "get src/core.ts": 136.093,
+            " src/names.ts": 119.953,
+            "collectRuns src/names.ts": 110.721,
+            "step src/sim.ts": 108.207
+          }
+        },
+        "main": {
+          "sha256": "b79b0a6e4ab1de292593fdb43fc5cf59bd567be46743915151098983b1aac989",
+          "sampledMs": 4142.388,
+          "inclusiveMs": {
+            "computeSatisfaction": 1050.005,
+            "touristTrips": 217.583
+          },
+          "dijkstraSelfMs": {
+            "resident": 790.63,
+            "visitor": 0,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 790.63,
+            "get src/core.ts": 636.859,
+            "analyzeImpl src/sim.ts": 418.011,
+            "(garbage collector) ": 332.751,
+            "computeSatisfaction src/people.ts": 289.394,
+            "computeTraffic src/traffic.ts": 198.995,
+            "analyze src/sim.ts": 111.415,
+            "get src/wealth.ts": 89.954
+          }
+        }
+      },
+      "stress": {
+        "old": {
+          "sha256": "91ff5618b75d51798a35ba257001cf1c099e2e1d77bf5184907ff91cf2eace2f",
+          "sampledMs": 24333.381,
+          "inclusiveMs": {
+            "computeSatisfaction": 0,
+            "touristTrips": 0
+          },
+          "dijkstraSelfMs": {
+            "resident": 7664.52,
+            "visitor": 0,
+            "other": 1.065
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 7665.585,
+            "(garbage collector) ": 2212.218,
+            "allocate src/traffic.ts": 1396.538,
+            "get src/core.ts": 1038.524,
+            "structuredClone worker/js_transferable": 1021.539,
+            "analyze src/sim.ts": 964.593,
+            " src/traffic.ts": 921.245,
+            "reach src/sim.ts": 786.9
+          }
+        },
+        "main": {
+          "sha256": "4ef04ac5dabf7449568e192fd6da8b9ec479110f266d85dc7ab797784a7f6eaf",
+          "sampledMs": 31986.854,
+          "inclusiveMs": {
+            "computeSatisfaction": 2409.561,
+            "touristTrips": 2892.157
+          },
+          "dijkstraSelfMs": {
+            "resident": 7907.735,
+            "visitor": 1172.574,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 9080.309,
+            "allocate src/traffic.ts": 2555.406,
+            "get src/core.ts": 2190.761,
+            "(garbage collector) ": 1993.031,
+            " src/tourism.ts": 1495.098,
+            " src/traffic.ts": 1370.062,
+            "analyzeImpl src/sim.ts": 1337.916,
+            "structuredClone worker/js_transferable": 1185.306
+          }
+        }
+      }
+    },
+    "scans": {
+      "demo": {
+        "old": {
+          "sha256": "a0c0677a2439f78156c70d6650ff7ebcb6db0ab2a6ffcac897ab6333bfc2e4d9",
+          "sampledMs": 4295.525,
+          "inclusiveMs": {
+            "computeSatisfaction": 0,
+            "touristTrips": 0
+          },
+          "dijkstraSelfMs": {
+            "resident": 1064.629,
+            "visitor": 0,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 1064.629,
+            "(garbage collector) ": 568.902,
+            "analyze src/sim.ts": 473.986,
+            "computeTraffic src/traffic.ts": 223.058,
+            "get src/core.ts": 155.028,
+            "step src/sim.ts": 145.041,
+            " src/names.ts": 140.341,
+            "collectRuns src/names.ts": 125.861
+          }
+        },
+        "main": {
+          "sha256": "c71b27a2e53fbb8069fe9767f6301dbcba508e52aa0d8a3acdf0931bd1bf8c4a",
+          "sampledMs": 4649.322,
+          "inclusiveMs": {
+            "computeSatisfaction": 203.444,
+            "touristTrips": 21.642
+          },
+          "dijkstraSelfMs": {
+            "resident": 1234.093,
+            "visitor": 0,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 1234.093,
+            "analyzeImpl src/sim.ts": 660.527,
+            "(garbage collector) ": 597.992,
+            "computeTraffic src/traffic.ts": 282.902,
+            "analyze src/sim.ts": 191.442,
+            "computeSatisfaction src/people.ts": 189.49,
+            " src/sim.ts": 149.821,
+            "allocate src/traffic.ts": 127.025
+          }
+        }
+      },
+      "mixed": {
+        "old": {
+          "sha256": "ec3df9735f0ff8a2efdba1294f63f54afac51f951b6842c658277e096604dfaa",
+          "sampledMs": 3315.838,
+          "inclusiveMs": {
+            "computeSatisfaction": 0,
+            "touristTrips": 0
+          },
+          "dijkstraSelfMs": {
+            "resident": 847.901,
+            "visitor": 0,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 847.901,
+            "(garbage collector) ": 436.828,
+            "analyze src/sim.ts": 368.5,
+            "computeTraffic src/traffic.ts": 202.131,
+            "get src/core.ts": 131.127,
+            " src/names.ts": 109.647,
+            "collectRuns src/names.ts": 103.982,
+            "catchments src/sim.ts": 76.584
+          }
+        },
+        "main": {
+          "sha256": "02f6177e34bcb3d6a9d5b50d22e76d708e80ebb17bf3dae9206da23fd93b0578",
+          "sampledMs": 3252.401,
+          "inclusiveMs": {
+            "computeSatisfaction": 123.297,
+            "touristTrips": 10.107
+          },
+          "dijkstraSelfMs": {
+            "resident": 930.314,
+            "visitor": 0,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 930.314,
+            "analyzeImpl src/sim.ts": 438.88,
+            "(garbage collector) ": 403.129,
+            "computeTraffic src/traffic.ts": 214.265,
+            "computeSatisfaction src/people.ts": 110.416,
+            "allocate src/traffic.ts": 87.761,
+            "analyze src/sim.ts": 80.639,
+            " src/sim.ts": 80.521
+          }
+        }
+      },
+      "stress": {
+        "old": {
+          "sha256": "3cdd47c5db02599193b05a93058772d9d285e02f1a0121ca298a4c4c586b717b",
+          "sampledMs": 24358.548,
+          "inclusiveMs": {
+            "computeSatisfaction": 0,
+            "touristTrips": 0
+          },
+          "dijkstraSelfMs": {
+            "resident": 7709.355,
+            "visitor": 0,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 7709.355,
+            "(garbage collector) ": 2244.568,
+            "allocate src/traffic.ts": 1367.915,
+            "get src/core.ts": 1041.507,
+            "structuredClone worker/js_transferable": 1033.261,
+            "analyze src/sim.ts": 955.418,
+            " src/traffic.ts": 900.419,
+            "reach src/sim.ts": 844.118
+          }
+        },
+        "main": {
+          "sha256": "7cd79267be1ee471ecdc0224e552438858f845ce22000fdd5f5c5284e27cc23e",
+          "sampledMs": 29904.446,
+          "inclusiveMs": {
+            "computeSatisfaction": 952.325,
+            "touristTrips": 428.127
+          },
+          "dijkstraSelfMs": {
+            "resident": 8385.785,
+            "visitor": 1273.306,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 9659.091,
+            "allocate src/traffic.ts": 2713.682,
+            "(garbage collector) ": 2330.952,
+            "get src/core.ts": 1537.909,
+            " src/traffic.ts": 1411.878,
+            "analyzeImpl src/sim.ts": 1365.66,
+            "structuredClone worker/js_transferable": 1277.887,
+            "computeTraffic src/traffic.ts": 937.499
+          }
+        }
+      }
+    },
+    "final": {
+      "demo": {
+        "old": {
+          "sha256": "a00950f059781f49d79d577bff18f9d2f31eb26ef272a30653ee32054f242185",
+          "sampledMs": 4095.903,
+          "inclusiveMs": {
+            "computeSatisfaction": 0,
+            "touristTrips": 0
+          },
+          "dijkstraSelfMs": {
+            "resident": 1044.986,
+            "visitor": 0,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 1044.986,
+            "(garbage collector) ": 543.283,
+            "analyze src/sim.ts": 463.507,
+            "computeTraffic src/traffic.ts": 209.081,
+            "get src/core.ts": 147.007,
+            "step src/sim.ts": 145.817,
+            "collectRuns src/names.ts": 137.02,
+            " src/names.ts": 118.745
+          }
+        },
+        "main": {
+          "sha256": "bcd10d33876598ff2d1cc86871c03857625e998f4f6aa57fc49b4ba643ad0d9b",
+          "sampledMs": 4007.481,
+          "inclusiveMs": {
+            "computeSatisfaction": 158.445,
+            "touristTrips": 11.758
+          },
+          "dijkstraSelfMs": {
+            "resident": 1047.974,
+            "visitor": 0,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 1047.974,
+            "analyzeImpl src/sim.ts": 548.522,
+            "(garbage collector) ": 533.956,
+            "computeTraffic src/traffic.ts": 243.888,
+            "analyze src/sim.ts": 158.299,
+            "computeSatisfaction src/people.ts": 152.706,
+            " src/sim.ts": 152.108,
+            "allocate src/traffic.ts": 85.307
+          }
+        }
+      },
+      "mixed": {
+        "old": {
+          "sha256": "895f6182cf5f294270e87051e4309fb34e8afb2e271dafe0b3fb7a39188264fd",
+          "sampledMs": 3021.534,
+          "inclusiveMs": {
+            "computeSatisfaction": 0,
+            "touristTrips": 0
+          },
+          "dijkstraSelfMs": {
+            "resident": 741.778,
+            "visitor": 0,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 741.778,
+            "(garbage collector) ": 359.033,
+            "analyze src/sim.ts": 336.37,
+            "computeTraffic src/traffic.ts": 160.805,
+            "get src/core.ts": 144.996,
+            "collectRuns src/names.ts": 100.323,
+            " src/names.ts": 97.665,
+            "allocate src/traffic.ts": 80.775
+          }
+        },
+        "main": {
+          "sha256": "67b7f8fc10759b0a2eeefefdc82a2779637c8611a22a2807b5d8a16b1e6bfcdc",
+          "sampledMs": 3276.409,
+          "inclusiveMs": {
+            "computeSatisfaction": 127.471,
+            "touristTrips": 15.976
+          },
+          "dijkstraSelfMs": {
+            "resident": 880.301,
+            "visitor": 0,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 880.301,
+            "analyzeImpl src/sim.ts": 395.649,
+            "(garbage collector) ": 366.302,
+            "computeTraffic src/traffic.ts": 206.045,
+            "computeSatisfaction src/people.ts": 112.901,
+            "allocate src/traffic.ts": 103.058,
+            "analyze src/sim.ts": 91.468,
+            " src/sim.ts": 82.856
+          }
+        }
+      },
+      "stress": {
+        "old": {
+          "sha256": "74b58919cdd6968e0f345853106a92f42d5ae91719b71be8271da52ce8e4454f",
+          "sampledMs": 24401.511,
+          "inclusiveMs": {
+            "computeSatisfaction": 0,
+            "touristTrips": 0
+          },
+          "dijkstraSelfMs": {
+            "resident": 7658.209,
+            "visitor": 0,
+            "other": 1.234
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 7659.443,
+            "(garbage collector) ": 2210.877,
+            "allocate src/traffic.ts": 1407.046,
+            "get src/core.ts": 1111.942,
+            "structuredClone worker/js_transferable": 1050.509,
+            "analyze src/sim.ts": 1014.998,
+            " src/traffic.ts": 849.668,
+            "reach src/sim.ts": 806.874
+          }
+        },
+        "main": {
+          "sha256": "9aaef77e4dc4bf54ea19ba0aab7f9356a7cef37d21ba68dd40b7c60cc9171973",
+          "sampledMs": 26691.773,
+          "inclusiveMs": {
+            "computeSatisfaction": 865.978,
+            "touristTrips": 438.044
+          },
+          "dijkstraSelfMs": {
+            "resident": 7885.577,
+            "visitor": 1082.381,
+            "other": 0
+          },
+          "topSelfMs": {
+            "towardJobs src/traffic.ts": 8967.958,
+            "(garbage collector) ": 2188.609,
+            "get src/core.ts": 1435.47,
+            "allocate src/traffic.ts": 1421.764,
+            " src/traffic.ts": 1316.443,
+            "analyzeImpl src/sim.ts": 1263.701,
+            "structuredClone worker/js_transferable": 1212.561,
+            "computeTraffic src/traffic.ts": 601.55
+          }
+        }
+      }
+    }
+  }
+}

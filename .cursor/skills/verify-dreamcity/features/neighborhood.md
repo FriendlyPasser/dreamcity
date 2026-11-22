@@ -1,6 +1,6 @@
 # Neighborhood culture and clean energy
 
-The **公共** tool has three groups in `.svc-groups`, switched with `[data-facility-group]`: **公共服务**, **文化**, and **清洁能源**. 标准 / 大型 · 客运 only applies to 公共服务 (see [large facilities](./large-facilities.md), [tourism](./tourism.md), [university](./university.md), [airport](./airport.md)).
+The **公共** tool has four groups in `.svc-groups`, switched with `[data-facility-group]`: **公共服务**, **文化**, **清洁能源**, and **垃圾** (see [service budget and coverage](./services.md) for 垃圾). 标准 / 大型 · 客运 only applies to 公共服务 (see [large facilities](./large-facilities.md), [tourism](./tourism.md), [university](./university.md), [airport](./airport.md)).
 
 **文化** (小镇 / 150 residents): **神社**, **澡堂**, and **社区中心** (`[data-service="shrine|bathhouse|community"]`). Each is 2×2 and needs a street along one side; without frontage the hover tag is `需要临街` and the card says `没有临街，暂未开放`. Upkeep follows the park budget. Cheer reaches 8 / 4 / 5 tiles. Several of each may be built; overlapping shrines keep the strongest coverage. A shrine also lifts festival liveliness and tourist attraction; during a festival the torii gets lanterns and stalls.
 

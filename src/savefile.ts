@@ -72,8 +72,14 @@
 // 37  Residence education (#109 step 2): older homes start at zero; secondary coverage, nursery kind and education/nursery wishes.
 // 38  Residence health (#109 step 3): older homes start at zero.
 // 39  University (#109 step 2): one street-fronting 4×4 campus per city; older saves only change version.
+// 41  Metro (#108 step 3): sim.tunnels, metrostation buildings and mode 'metro' lines.
+// 42  Finer taxes (#112 step 3): optional sim.taxes.ind (工坊/科技园/农田/林场) and sim.taxes.res (拮据/小康/宽裕); absent = follows the master.
+// 43  Project installments and reserve interest (#112 step 5): old cities have no payment plans.
+// 44  Garbage (#109 step 4): zero trash, sorting off, independent garbage budget and historical expense.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
+import { isTaxes } from './taxes';
+import { GARBAGE, isWaste, trashSource } from './garbage';
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
 import { defaultAgeOf, noPopYear } from './age';
 import { noYearFlow } from './yearbook';
@@ -97,7 +103,7 @@ import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
 
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 40;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 44;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -250,6 +256,11 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  37: raw => ({ ...raw, version: 38, city: isObj(raw.city) && Array.isArray(raw.city.buildings) ? { ...raw.city, buildings: raw.city.buildings.map(b => isObj(b) && housesPeople(ZONE_OF[b.kind as Kind]) ? { ...b, health: b.health ?? 0 } : b) } : raw.city }),
  38: raw => ({ ...raw, version: 39 }),
  39: raw => ({ ...raw, version: 40 }),
+ 43: raw => ({ ...raw, version: 44, city: isObj(raw.city) && Array.isArray(raw.city.buildings) ? { ...raw.city, buildings: raw.city.buildings.map(b => isObj(b) && trashSource(b as unknown as Building) ? { ...b, trash: b.trash ?? 0 } : b) } : raw.city,
+  sim: isObj(raw.sim) ? { ...raw.sim, sorting: false, budgets: { ...(isObj(raw.sim.budgets) ? raw.sim.budgets : newBudgets()), garbage: 1 }, history: Array.isArray(raw.sim.history) ? raw.sim.history.map(p => isObj(p) && isObj(p.detail) && isObj(p.detail.svc) ? { ...p, detail: { ...p.detail, svc: { ...p.detail.svc, garbage: 0 } } } : p) : raw.sim.history } : raw.sim }),
+ 40: raw => ({ ...raw, version: 41, sim: isObj(raw.sim) ? { ...raw.sim, tunnels: [] } : raw.sim }),
+ 41: raw => ({ ...raw, version: 42 }),
+ 42: raw => ({ ...raw, version: 43, sim: isObj(raw.sim) ? { ...raw.sim, installments: [], nextInstallmentId: 1 } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -340,6 +351,10 @@ function checkCity(raw: unknown): CityData {
    if (buildings.some(b => b.kind === 'university')) corrupt('大学每座城市只能有一座');
   }
   if ((kind === 'library' || kind === 'nursery' || isCulture(kind) || isClean(kind)) && (o.w !== specs[kind].w || o.d !== specs[kind].d)) corrupt(`${at} 的街区设施占地无效`);
+  if (isWaste(kind) && (o.w !== specs[kind].w || o.d !== specs[kind].d)) corrupt(`${at} 的垃圾设施占地无效`);
+  for (const [key, allowed, cap] of [['trash', trashSource({ kind }), GARBAGE.trashCap], ['store', kind === 'garbage', GARBAGE.storeCap], ['recyclable', kind === 'garbage', typeof o.store === 'number' ? o.store : 0], ['fill', kind === 'landfill', GARBAGE.landfillCap]] as const) {
+   if (o[key] !== undefined && (!allowed || !fin(o[key]) || (o[key] as number) < 0 || (o[key] as number) > cap)) corrupt(`${at} 的 ${key} 无效`);
+  }
   if (o.kind === 'decor' && (!int(o.variant, 0, DECORS.length-1) || o.w !== 1 || o.d !== 1)) corrupt(`${at} 的装饰类型无效`);
   if (o.occ !== undefined && !(fin(o.occ) && (o.occ as number) >= 0 && (o.occ as number) <= 1)) corrupt(`${at} 的入住率无效`);
   if (o.edu !== undefined && !(fin(o.edu) && (o.edu as number) >= 0 && (o.edu as number) <= 1)) corrupt(`${at} 的受教育程度无效`);
@@ -371,6 +386,10 @@ function checkCity(raw: unknown): CityData {
   if (cleanWealth) clean.wealth = cleanWealth;
   if (housesPeople(ZONE_OF[kind]) && o.edu !== undefined) clean.edu = o.edu as number;
   if (housesPeople(ZONE_OF[kind]) && o.health !== undefined) clean.health = o.health as number;
+  if (o.trash !== undefined) clean.trash = o.trash as number;
+  if (o.store !== undefined) clean.store = o.store as number;
+  if (o.recyclable !== undefined) clean.recyclable = o.recyclable as number;
+  if (o.fill !== undefined) clean.fill = o.fill as number;
   buildings.push(clean);
  }
  // A next id at or below an existing id would hand out duplicates; it is derived data, so it is repaired, not rejected.
@@ -389,6 +408,7 @@ function checkFundingSpend(raw: unknown, field: string): FundingSpend {
 }
 function checkMonthDetail(raw: unknown): MonthBreakdown {
  if (!isObj(raw)) return corrupt('模拟状态 history.detail 无效');
+ for (const k of ['installments', 'reserveInterest'] as const) if (raw[k] !== undefined && (!fin(raw[k]) || (raw[k] as number) < 0)) corrupt(`模拟状态 history.detail.${k} 无效`);
  for (const k of DETAIL_NUMS) if (!fin(raw[k]) || (raw[k] as number) < 0) corrupt(`模拟状态 history.detail.${k} 无效`);
  if (raw.touristTax !== undefined && (!fin(raw.touristTax) || (raw.touristTax as number) < 0 || (raw.touristTax as number) > (raw.taxC as number))) corrupt('模拟状态 history.detail.touristTax 无效');
  const rl = raw.roadByLevel;
@@ -402,11 +422,14 @@ function checkMonthDetail(raw: unknown): MonthBreakdown {
   svc: Object.fromEntries(SERVICE_KINDS.map(k => [k, (raw.svc as Raw)[k] as number])) as Record<ServiceKind, number>,
   freight: raw.freight as number, trees: raw.trees as number, transit: raw.transit as number,
   loanInterest: raw.loanInterest as number, loanRepay: raw.loanRepay as number,
+  ...(raw.installments === undefined ? {} : { installments: raw.installments as number }),
+  ...(raw.reserveInterest === undefined ? {} : { reserveInterest: raw.reserveInterest as number }),
   ...(raw.funding === undefined ? {} : { funding: checkFundingSpend(raw.funding, 'history.detail.funding') }),
  };
 }
 function checkSim(raw: unknown): SimState {
  if (!isObj(raw)) return corrupt('模拟状态缺失');
+ if (raw.installments !== undefined && (!Array.isArray(raw.installments) || !raw.installments.every(isObj))) corrupt('模拟状态 installments 无效');
  if (!isObj(raw.funding) || !FUNDING_KEYS.every(k => isFundingChoice(k, (raw.funding as Raw)[k]))) corrupt('模拟状态 funding 无效');
  const fundingBook = checkFundingSpend(raw.fundingBook, 'fundingBook');
  for (const k of ['taxes', 'ledger', 'demand', 'food', 'daily', 'appl', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
@@ -435,6 +458,7 @@ function checkSim(raw: unknown): SimState {
  if (!int(s.rng, -(2**31), 2**31-1)) bad('rng');
  if (s.pop < 0 || s.jobs < 0 || s.commute < 0) bad('人口 / 岗位 / 通勤');
  if (s.happiness < 0 || s.happiness > 1) bad('happiness');
+ if (raw.sorting !== undefined && typeof raw.sorting !== 'boolean') bad('sorting');
  if (s.budget <= 0 || s.budget > 3) bad('budget');
  if (raw.budgets !== undefined && !isObj(raw.budgets)) bad('budgets');
  for (const k of SERVICE_KINDS) { const v = s.budgets[k]; if (!fin(v) || v <= 0 || v > 3) bad(`budgets.${k}`); }
@@ -447,6 +471,7 @@ function checkSim(raw: unknown): SimState {
  if (!int(s.popYear.day, -1, 1e9)) bad('popYear.day');
  for (const k of ['births', 'grewUp', 'left'] as const) if (!fin(s.popYear[k]) || s.popYear[k] < 0) bad(`popYear.${k}`);
  for (const k of ['r', 'c', 'i'] as const) { if (!fin(s.taxes[k]) || s.taxes[k] < 0 || s.taxes[k] > 100) bad(`taxes.${k}`); if (!fin(s.demand[k])) bad(`demand.${k}`); }
+ if (!isTaxes(s.taxes)) bad('taxes');
  for (const k of ['tax', 'roads', 'services', 'trees', 'imports', 'exports', 'fares', 'transit', 'taxR', 'wages', 'loanInterest', 'loanRepay'] as const) if (!fin(s.ledger[k]) || s.ledger[k] < 0) bad(`ledger.${k}`);
  if (raw.econ !== undefined && !isObj(raw.econ)) bad('econ');
  for (const [k, v] of Object.entries(s.econ)) if (!fin(v) || (k !== 'profit' && v < 0)) bad(`econ.${k}`);
@@ -492,16 +517,18 @@ function checkSim(raw: unknown): SimState {
   if (!int(l.color, 0, 0xffffff)) bad('lines.color');
   if (!Array.isArray(l.stops) || l.stops.length > MAX_LINE_STOPS || !l.stops.every(id => int(id, 1, 2**31-1))) bad('lines.stops');
   if (l.vehicles !== undefined && !int(l.vehicles, 1, MAX_VEHICLES)) bad('lines.vehicles');
-  if (l.mode !== undefined && l.mode !== 'tram' && l.mode !== 'ferry') bad('lines.mode');
+  if (l.mode !== undefined && l.mode !== 'tram' && l.mode !== 'ferry' && l.mode !== 'metro') bad('lines.mode');
   const out: BusLine = { id: l.id, name: l.name, color: l.color, stops: [...l.stops] };
   if (l.vehicles !== undefined) out.vehicles = l.vehicles;
-  if (l.mode === 'tram' || l.mode === 'ferry') out.mode = l.mode;
+  if (l.mode === 'tram' || l.mode === 'ferry' || l.mode === 'metro') out.mode = l.mode;
   return out;
  });
  if (!Array.isArray(s.lanes) || !s.lanes.every(i => int(i, 0, 2**31-1))) bad('lanes');
  s.lanes = [...new Set(s.lanes)].sort((a, b) => a-b);
  if (!Array.isArray(s.tracks) || !s.tracks.every(i => int(i, 0, 2**31-1))) bad('tracks');
  s.tracks = [...new Set(s.tracks)].sort((a, b) => a-b);
+ if (!Array.isArray(s.tunnels) || !s.tunnels.every(i => int(i, 0, 2**31-1))) bad('tunnels');
+ s.tunnels = [...new Set(s.tunnels)].sort((a, b) => a-b);
  // Like nextId: derived, so repaired rather than rejected.
  if (!int(s.nextLine, 1, 1e6) || [...ids].some(id => id >= s.nextLine)) s.nextLine = Math.max(0, ...ids)+1;
  if (!Array.isArray(s.streets)) bad('streets');
@@ -547,6 +574,19 @@ function checkSim(raw: unknown): SimState {
  if (s.chDone !== 0 && s.chDone !== 1 || (!s.challenge && s.chDone)) bad('chDone');
  if (raw.loans !== undefined && !Array.isArray(raw.loans)) bad('loans');
  if (!Array.isArray(s.loans) || s.loans.length > MAX_ACTIVE_LOANS) bad('loans');
+ if (!Array.isArray(s.installments)) bad('installments');
+ const planIds = new Set<number>();
+ s.installments = s.installments.map(p => {
+  if (!isObj(p) || !int(p.id, 1, 1e9) || planIds.has(p.id as number)) bad('installments.id');
+  planIds.add(p.id as number);
+  if (typeof p.label !== 'string' || !p.label.length || p.label.length > 80) bad('installments.label');
+  if (!int(p.total, 1, 1e9) || !int(p.remaining, 1, p.total as number) || !int(p.monthsLeft, 1, 12)) bad('installments.amount');
+  return { id: p.id as number, label: p.label as string, total: p.total as number, remaining: p.remaining as number, monthsLeft: p.monthsLeft as number };
+ });
+ if (!int(s.nextInstallmentId, 1, 1e9) || [...planIds].some(id => id >= s.nextInstallmentId)) bad('nextInstallmentId');
+ for (const key of ['installments', 'reserveInterest'] as const) {
+  if (s.ledger[key] !== undefined && (!fin(s.ledger[key]) || s.ledger[key]! < 0)) bad(`ledger.${key}`);
+ }
  const loanIds = new Set<number>();
  s.loans = s.loans.map(l => {
   if (!isObj(l)) bad('loans');
@@ -573,7 +613,10 @@ function checkSim(raw: unknown): SimState {
 export function readSave(raw: unknown): SaveGame {
  const m = migrate(raw), gateFix = versionOf(raw) < 5;
  const savedAt = fin(m.savedAt) ? m.savedAt as number : 0;
- return { city: checkCity(m.city), sim: checkSim(m.sim), savedAt, ...(gateFix ? { gateFix } : {}) };
+ const city = checkCity(m.city), sim = checkSim(m.sim);
+ const size = city.size ?? LEGACY_SIZE;
+ if (sim.tunnels.some(i => i >= size*size)) corrupt('模拟状态 tunnels 无效');
+ return { city, sim, savedAt, ...(gateFix ? { gateFix } : {}) };
 }
 // The city a save loads into; older, smaller maps are centred (City.from). A save from before city gates gets its free road
 // to the map edge here, after centring, so it lands on the real edge; linked: the road tiles laid (0 when none were needed).

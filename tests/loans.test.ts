@@ -54,7 +54,7 @@ test('credit limit: new city starts with ¥5,000 base, scales with 12x 3-month a
     food: 1000, fed: 1, imports: 0, exports: 0,
     detail: {
       taxR, taxC, taxI, fares: 0, rewards: 0, roads: 200, roadByLevel: [200, 0, 0],
-      svc: { utility: 100, police: 100, fire: 100, school: 100, clinic: 100, park: 100 },
+      svc: { garbage: 0, utility: 100, police: 100, fire: 100, school: 100, clinic: 100, park: 100 },
       freight: 0, trees: 0, transit: 0, loanInterest: 0, loanRepay: 0,
     },
   });

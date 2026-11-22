@@ -38,9 +38,9 @@ test('road levels: cities of plain 街道 simulate day by day exactly as before 
  // the high-density street was { h: 897131367, pop: 456, money: 30177, rng: -1042736382 }.
  FESTIVAL.effects = false;
  try {
-  assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 2440844481, pop: 843, money: 31453, rng: -572905870 });
+  assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 245989885, pop: 831, money: 30433, rng: -1683171937 });
   const d = densityScenario('high', { twoSided: true, seed: 7 });
-  assert.deepEqual(fingerprint(d.city, d.sim, 90), { h: 1959915522, pop: 492, money: 30038, rng: 1625886702 });
+  assert.deepEqual(fingerprint(d.city, d.sim, 90), { h: 2295135056, pop: 420, money: 28891, rng: 1013998535 });
  } finally { FESTIVAL.effects = true; }
 });
 test('road levels: an old (version 6) save loads as all 街道 and keeps running day by day like the original', () => {

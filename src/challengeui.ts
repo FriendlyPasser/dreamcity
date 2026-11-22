@@ -11,11 +11,13 @@ export type NewMode = 'build' | 'free' | 'challenge';
 export const pickedMode = () => (document.querySelector<HTMLInputElement>('input[name="new-mode"]:checked')?.value ?? 'build') as NewMode;
 export const pickedChallenge = () => (document.querySelector<HTMLInputElement>('input[name="new-challenge"]:checked')?.value ?? 'island') as ChallengeId;
 const START_LABEL = '从一片空地开始 <small>带新手引导</small>', CHALLENGE_LABEL = '开始挑战 <small>月份从今天算起</small>';
+// Every player who picks a map gets the same city, so months can be compared (no online board).
+export const SAME_START = '谁选这张图都是同一个开局，可以和朋友比谁用的月份少。';
 // The welcome dialog: 挑战 swaps the terrain row for the map row and says what the picked map asks.
 export function syncWelcome() {
  const on = pickedMode() === 'challenge', ch = challengeById(pickedChallenge())!;
  $('#challenge-row').hidden = !on; $('#challenge-line').hidden = !on; $('#preset-row').hidden = on;
- $('#challenge-line').textContent = on ? `${ch.line}目标：${ch.goal}` : '';
+ $('#challenge-line').textContent = on ? `${ch.line}目标：${ch.goal}${SAME_START}` : '';
  $('#start-guided').innerHTML = on ? CHALLENGE_LABEL : START_LABEL;
 }
 export function wireWelcome() {

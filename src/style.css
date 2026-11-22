@@ -222,6 +222,9 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .slider{display:grid;grid-template-columns:56px 1fr 36px;gap:var(--sp-2);align-items:center;font-size:var(--fs-min);color:var(--muted);margin:10px 0}
 .slider input{accent-color:var(--focus);width:100%}
 .slider b{font-weight:500;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+.tax-split{margin:-6px 0 6px 12px;font-size:var(--fs-min);color:var(--muted)}
+.tax-split summary{cursor:pointer}
+.tax-split .slider.sub{margin:6px 0}
 .funding-box{margin:8px 0;border-bottom:1px solid var(--line);padding-bottom:8px;font-size:var(--fs-min)}
 .funding-box summary{cursor:pointer;padding:5px 0;font-weight:600;color:var(--ink)}
 .funding-box fieldset{margin:8px 0;padding:4px 8px;border:1px solid var(--line);border-radius:var(--r-lg);min-width:0}
@@ -234,6 +237,14 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .layer-legend b{color:var(--ink);font-weight:600;white-space:nowrap}
 .layer-legend i{flex:1;height:7px;border-radius:var(--r-pill);box-shadow:inset 0 0 0 1px var(--outline-soft);background:linear-gradient(90deg,var(--ramp-low),var(--ramp-mid),var(--zone-r))}
 .layer-legend small{color:var(--soft);margin-left:var(--sp-1)}
+.layer-legend.transit-legend{display:block;width:300px;max-width:calc(100vw - 110px);border-radius:14px}
+.transit-legend>#layer-legend-low,.transit-legend>i,.transit-legend>#layer-legend-high,.transit-legend>#layer-legend-note{display:none}
+.transit-keys{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;margin:6px 0}
+.transit-keys span,.transit-scale,.transit-scale span{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.transit-keys em{width:12px;height:12px;border-radius:3px}
+.transit-scale{gap:9px;color:var(--ink);margin:6px 0}
+.transit-scale em{display:inline-block;width:18px;background:var(--muted);border-radius:4px}
+#transit-legend small{display:block;margin:0;white-space:normal}
 
 /* ===== 左侧：建筑卡、引导、调试 ===== */
 #building-card{position:fixed;left:calc(var(--edge) + 76px);top:var(--top);width:280px;max-height:calc(100vh - 220px);overflow-y:auto;padding:calc(var(--sp-4) + 10px) 18px var(--sp-4);border-radius:var(--r-lg);background-color:var(--paper);z-index:19;font-size:var(--fs-min);color:var(--muted)}
@@ -284,7 +295,10 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .greens{grid-template-columns:repeat(4,1fr)}
 .roadlevels{grid-template-columns:repeat(3,1fr)}
 .transit-box[hidden]{display:none}
-.transitmodes{grid-template-columns:repeat(5,minmax(0,1fr))}
+.transitmodes{grid-template-columns:repeat(4,minmax(0,1fr))}
+.underground-toggle{font-size:var(--fs-min);margin:0 0 5px;padding:4px 8px;border-radius:6px}
+.underground-toggle[aria-pressed="true"]{background:#e7def4;color:#59418f}
+.line-mode.metro{font-style:normal;font-size:var(--fs-min);padding:0 4px;border-radius:4px;background:#e7def4;color:#59418f;flex:none}
 .line-list li.tram em.line-mode{font-style:normal;font-size:var(--fs-min);padding:0 4px;border-radius:4px;background:#d9efe9;color:#2f6f66;flex:none}
 .line-draft{display:flex;align-items:center;gap:var(--sp-2);margin-top:6px;font-size:var(--fs-min);color:var(--muted)}
 .line-draft[hidden]{display:none}.line-draft span{flex:1}.line-draft .btn-text{margin:0;flex:none}
@@ -360,6 +374,13 @@ dialog p{color:var(--muted)}
 .choices .btn{justify-content:space-between;align-items:baseline;text-align:left;padding:var(--sp-3) var(--sp-4)}
 
 /* ===== 响应式 ===== */
+@media(max-height:720px),(max-width:760px){
+  .dock{--dock-bottom:16px}
+  .dock-row{flex-shrink:0}
+  .tool-context{max-height:max(0px,calc(100dvh - var(--dock-top,var(--top)) - var(--dock-row-height,0px) - var(--dock-bottom) - 6px));min-height:0;overflow-y:auto;overscroll-behavior:contain;flex-shrink:1}
+  #services{gap:4px;margin-top:6px}
+  #services .tile{padding:3px 8px}
+}
 @media(max-width:1100px){
   :root{--edge:16px}
   .drawer{width:240px}
@@ -395,6 +416,8 @@ dialog p{color:var(--muted)}
   #tourists{max-width:40px;font-size:var(--fs-min);line-height:1.2;overflow-wrap:anywhere}
   .info-icon{font-size:var(--fs-body)}
   .layer-legend{left:calc(var(--edge) + 64px);width:auto}
+  .layer-legend.transit-legend{left:calc(var(--edge) + 80px)}
+  .layer-legend.transit-legend:not([hidden])~.notices{top:calc(var(--top) + 130px)}
   .drawer{left:var(--edge);width:auto;max-height:calc(100vh - 260px)}
   .dock-row{flex-direction:column;gap:0}
   .dock-left{margin-bottom:var(--sp-2)}
@@ -408,7 +431,7 @@ dialog p{color:var(--muted)}
   .densities{grid-template-columns:repeat(2,1fr)}
   .industries{grid-template-columns:repeat(2,1fr)}
   .roadlevels{grid-template-columns:repeat(3,1fr)}
-  .dock{bottom:12px}
+  .dock{bottom:12px;--dock-bottom:12px}
   .tool{width:38px;padding:var(--sp-2) 1px}
   .toolbar{padding:4px}
   .tool-icon{width:32px;height:28px;font-size:16px}
@@ -611,6 +634,11 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 .service-dialog h2{margin:0 0 .15rem;font-size:var(--fs-title)}
 .service-dialog .close{top:14px;right:14px}
 .svc-rows{display:grid;gap:6px}
+.garbage-facility{display:grid;gap:2px;border-top:1px solid var(--outline-soft);padding:6px 0;font-size:var(--fs-min);overflow-wrap:anywhere}
+.garbage-facility span{color:var(--muted)}
+.garbage-sorting{display:flex;align-items:center;gap:6px}
+.svc-groups{flex-wrap:wrap}
+.svc-groups .tile{min-width:70px}
 .svc-row{border:1.5px solid var(--outline-soft);border-radius:var(--r-md);background:var(--raised);padding:6px 10px;display:grid;gap:3px}
 .svc-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:var(--fs-sm)}
 .svc-meta{font-size:var(--fs-min);color:var(--soft)}
@@ -756,6 +784,10 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 .tier-reason{font-size:var(--fs-min);color:var(--warn-text);line-height:1.3;margin-top:2px}
 .tier-reason[hidden]{display:none}
 .treasury-loans-box{display:grid;gap:4px}
+#installment-option{font-size:var(--fs-min);color:var(--muted);padding:4px 0;align-items:center;gap:6px}
+#installment-option:not([hidden]){display:flex}
+#installment-plans{font-size:var(--fs-min);padding:8px 0;color:var(--muted)}
+#installment-list{margin:6px 0;padding-left:18px;display:grid;gap:5px}
 .treasury-loans-head{display:flex;justify-content:space-between;align-items:baseline;font-size:var(--fs-min);color:var(--muted)}
 .treasury-loans-head strong{color:var(--ink)}
 .treasury-empty{font-size:var(--fs-min);color:var(--soft)}

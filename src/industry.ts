@@ -24,7 +24,7 @@ export function shortfalls(k: Commodity, groups: readonly ChainGroup[]): Record<
   if (gap < 1e-6) continue;
   if (g.heldIn >= 1) r.freight += gap;
   else if (g.outside) r.broke += gap; // a network with a way out imports what it lacks, unless the city cannot pay
-  else if (!k.raw) r.cutoff += gap;
+  else if (!k.raw && g.raw <= 0) r.cutoff += gap;
   else r[g.raw <= g.proc ? 'raw' : 'proc'] += gap; // the scarcer of the two holds the chain back
  }
  return r;
@@ -66,7 +66,7 @@ export function industryRows(chains: Record<ChainId, { bal?: ChainBalance | null
   const short = s.want >= 1 || s.heldOut >= 1 ? worstShort(shortfalls(k, groups), Math.max(1, .02*s.want)) : null, at = short ? STAGE_OF[short] : null;
   const nodes: Node[] = [
    { stage: 'import', label: '城外运进', value: s.rawIn+s.imported, capacity: null, short: at === 'import' },
-   { stage: 'raw', label: k.raw ? `${w.raw} · ${w.rawSite}` : w.raw, value: k.raw ? s.raw : s.rawIn, capacity: null, short: at === 'raw' },
+   { stage: 'raw', label: k.raw ? `${w.raw} · ${w.rawSite}` : w.raw, value: k.raw ? s.raw : s.raw+s.rawIn, capacity: null, short: at === 'raw' },
    { stage: 'proc', label: `${w.procSite}${k.raw ? '加工' : '组装'}`, value: s.local, capacity: s.proc, short: at === 'proc' },
    { stage: 'sell', label: '商店卖出', value: s.sold, capacity: null, short: at === 'sell' },
    { stage: 'want', label: '居民想要', value: s.sold, capacity: s.want, short: false },

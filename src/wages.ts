@@ -45,7 +45,8 @@ export type FirmBook = { turnover: number; stock: number; wages: number; tax: nu
 export type EconStats = { income: number; wages: number; spend: number; taxR: number; taxB: number; taxC?: number; taxI?: number; turnover: number; profit: number; noFind: number; noAfford: number };
 export const noEcon = (): EconStats => ({ income: 0, wages: 0, spend: 0, taxR: 0, taxB: 0, taxC: 0, taxI: 0, turnover: 0, profit: 0, noFind: 0, noAfford: 0 });
 export type Economy = { homes: Map<number, HomeBook>; firms: Map<number, FirmBook>; stats: EconStats; grants?: FundingSpend };
-export type Taxes = { r: number; c: number; i: number };
+export type { Taxes } from './taxes';
+import { bizRate, type Taxes } from './taxes';
 const list = (bal: Chains<ChainBalance>) => CHAINS.map(k => bal[k.id]);
 const groupOf = (b: ChainBalance, id: number): ChainGroup | undefined => { const g = b.group.get(id); return g === undefined ? undefined : b.groups[g]; };
 
@@ -80,14 +81,14 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
  }
  return { homes, afford, childSpend };
 }
-export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, tax: number, comp: Int32Array) {
+export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, taxes: Taxes, comp: Int32Array) {
  const air = airportAir(city, appl, comp);
  if (!air.amount || !air.group?.proc) return air;
  for (const [id, role] of appl.role) {
   if (!role.proc || appl.groups[appl.group.get(id)!] !== air.group) continue;
   const f = econ.firms.get(id); if (!f) continue;
   const b = city.buildings.get(id)!, u = uses(b), bill = (u.c*WAGE[2]+u.i*(WAGE[ZONE_OF[b.kind]] ?? 0))*(b.occ ?? 1);
-  const extra = air.premium*role.proc/air.group.proc, levy = extra*ECON.bizTax*tax;
+  const extra = air.premium*role.proc/air.group.proc, levy = extra*ECON.bizTax*bizRate(taxes, ZONE_OF[b.kind]);
   f.turnover += extra; f.tax += levy; f.profit += extra-levy;
   f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill)) : 0;
   econ.stats.turnover += extra; econ.stats.taxB += levy; econ.stats.taxI = (econ.stats.taxI ?? 0)+levy; econ.stats.profit += extra-levy;
@@ -138,7 +139,7 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
     const f = firm(id), s = r.proc/g.proc;
     f.turnover += (localSold*P.gate+g.exported*T.goodOut)*s; f.stock += (rawLocal*P.farm+rawBought*T.rawIn)*s; f.imported += rawBought*s;
    }
-   if (r.raw && g.raw > 0) { const f = firm(id), s = r.raw/g.raw; f.turnover += (rawLocal*P.farm+g.rawOut*T.rawOut)*s; }
+   if (r.raw && g.raw > 0 && ZONE_OF[city.buildings.get(id)!.kind]) { const f = firm(id), s = r.raw/g.raw; f.turnover += (rawLocal*P.farm+g.rawOut*T.rawOut)*s; }
   }
  });
  const campus = workingUniversity(city);
@@ -148,7 +149,7 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
   if (campus && (z === 2 || z === 6)) f.turnover *= 1+universityCustom(campus, b);
   f.wages = (employment.filled.get(id) ?? 0)*wage;
   const jobs = (u.c+u.i)*(b.occ ?? 1), taxBase = Math.max(0, f.turnover-f.stock)*ECON.bizTax+jobs*ECON.jobTax;
-  f.tax = taxBase*(z === 2 || z === 6 ? taxes.c : taxes.i);
+  f.tax = taxBase*bizRate(taxes, z);
   f.profit = f.turnover-f.stock-f.wages-f.tax;
   f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill)) : 0;
   st.turnover += f.turnover; st.profit += f.profit; st.taxB += f.tax;
@@ -171,7 +172,7 @@ export function applyIndustryGrants(city: City, econ: Economy, taxes: Taxes, fun
  for (const [id, f] of econ.firms) {
   const b = city.buildings.get(id)!, z = ZONE_OF[b.kind], key = industryGrantOf(z);
   if (!key || funding[key] === 'none') continue;
-  const rate = key === 'shops' ? taxes.c : taxes.i;
+  const rate = bizRate(taxes, z);
   if (rate <= 0) continue;
   const u = uses(b), occ = b.occ ?? 1;
   const pay = industryPay((u.c+u.i)*occ, f.tax, f.tax*(BASE_TAX/rate), funding[key]);

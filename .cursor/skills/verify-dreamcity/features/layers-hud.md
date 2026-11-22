@@ -2,6 +2,12 @@
 
 The left info rail toggles coverage / traffic / happiness / age / wealth / health layers with a legend. Layer icons sit in a two-column `.rail-layers` grid (污染, 噪音, 年龄结构, 富裕程度, 健康, then the service-coverage layers). 中学覆盖 and 图书馆覆盖 exist as layers but are not in the rail; open them from a facility hover or card. The money chip opens the finance drawer (and from there the ledger, service, and treasury dialogs); H or the eye button hides all chrome and restores it.
 
+## 垃圾图层（#109）
+
+- `.layer-btn[data-info="layer:garbage"]` 切换「垃圾」，图例「干净 / 积存」。按楼前垃圾 / 上限着色，只着色垃圾源建筑，不是垃圾站的覆盖图。
+- 从服务面板垃圾行「看图层」也能打开；四视口确认按钮完整可点，点击后 `aria-pressed="true"`，再次点击关闭。
+- 收运小车为薄荷绿色车厢、浅色驾驶室与圆形标记；只沿站点当天收运覆盖路径行驶。`dreamcity.garbageTrucks` 是只读展示数量，不是额外模拟车流。
+
 ## Sub-features
 
 - `health-layer`: 信息栏 `.layer-btn[data-info="layer:health"]` 打开「健康」；图例「欠佳 / 健康」，只给住宅着色。检查四视口整个两列图层网格可点击；导入带诊所、工坊的对照街区，比较环境良好和污染侧住宅。证据 `health/health-layer.png`。

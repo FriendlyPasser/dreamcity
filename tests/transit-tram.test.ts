@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { City } from '../src/core';
 import { newState, step, pinFree, analyze, type SimState } from '../src/sim';
 import { applyEdit, beginUndo, finishUndo, type Edit } from '../src/edits';
-import { planTransit, Seats, busFlow, MODES, TRACK, TRAM_COLORS, LINE_COLORS, STOP_KIND, type BusLine } from '../src/transit';
+import { planTransit, Seats, busFlow, MODES, TRACK, tramQuiet, TRAM_QUIET_CAP, TRAM_COLORS, LINE_COLORS, STOP_KIND, type BusLine } from '../src/transit';
 import { computeTraffic, roadAccess, roadComponents } from '../src/traffic';
 import { lineListHtml, draftLine, draftText, trackCostTag, routeColors } from '../src/transitui';
 import { trackPlan } from '../src/transit';
@@ -29,14 +29,60 @@ const bus = (stops: number[], extra: Partial<BusLine> = {}): BusLine => ({ id: 1
 const tram = (stops: number[], extra: Partial<BusLine> = {}): BusLine => ({ id: 1, name: '电车 1 号线', color: TRAM_COLORS[0], stops, mode: 'tram', ...extra });
 const commute = (c: City, plan?: ReturnType<typeof planTransit>, residents = 60) => computeTraffic(c, roadAccess(c, 3), () => residents, 3, undefined, roadComponents(c), plan);
 
+test('same riders on the same corridor: tram lowers road and roadside noise, but bus and unused track do not', () => {
+ const { c, a, b, ta, tb, tracks } = corridor(), base = analyze(c, block()).noise;
+ const bp = planTransit(c, [bus([a, b])]), tp = planTransit(c, [tram([ta, tb])], 1, [], tracks);
+ const busNoise = base.slice(), tramNoise = base.slice();
+ tramQuiet(c, bp, [80], busNoise); tramQuiet(c, tp, [80], tramNoise);
+ assert.deepEqual(busNoise, base);
+ for (const i of tp.lines[0].path) assert.ok(tramNoise[i] < busNoise[i]);
+ const i = 20*N+40;
+ assert.ok(tramNoise[i-N] < busNoise[i-N]);
+ assert.equal(tramNoise[0], base[0]);
+ for (const [p, riders] of [[tp, 0], [planTransit(c, [tram([ta, tb])]), 80]] as const) {
+  const quiet = base.slice(); tramQuiet(c, p, [riders], quiet); assert.deepEqual(quiet, base);
+ }
+ const loud = base.slice(); tramQuiet(c, tp, [1e9], loud);
+ assert.ok(loud[i] >= base[i]-.25*TRAM_QUIET_CAP-1e-7);
+ const s = block(); s.lines = [tram([ta, tb])]; s.tracks = tracks;
+ const active = analyze(c, s);
+ assert.ok(active.traffic.transit.lines[0] > 0);
+ assert.ok(active.noise[i] < base[i]);
+ assert.deepEqual(analyze(c, s).noise, active.noise, 'cached stamps do not accumulate discounts');
+ s.lines = []; assert.deepEqual(analyze(c, s).noise, base);
+});
+
+test('ridden trams leave saturated airport noise at one while discounting an unsaturated route tile', () => {
+ const { c, ta, tb, tracks } = corridor(), airport = c.place('airport', 40, 21)!;
+ assert.ok(airport); assert.ok(c.place('incinerator', 41, 17)); assert.ok(c.place('factory', 38, 21));
+ const buildings = City.from(c.serialize()); buildings.roads.fill(0);
+ const buildingNoise = analyze(buildings, block()).noise;
+ const bare = block(), s = { ...bare, lines: [tram([ta, tb])], tracks };
+ const plain = analyze(c, bare), active = analyze(c, s);
+ assert.ok(active.traffic.transit.lines[0] > 0);
+ for (const i of [airport.y*N+airport.x+1, (airport.y-1)*N+airport.x+1]) {
+  assert.equal(buildingNoise[i], 1, 'buildings alone saturate the airport area');
+  assert.equal(plain.noise[i], 1);
+  assert.equal(active.noise[i], 1, 'road savings cannot reduce saturated building noise');
+ }
+ const quiet = 20*N+24;
+ assert.ok(plain.noise[quiet] > 0 && plain.noise[quiet] < 1);
+ assert.ok(active.noise[quiet] < plain.noise[quiet]);
+ assert.deepEqual(analyze(c, s).noise, active.noise, 'cache retains the unclamped stamped sum');
+ assert.deepEqual(analyze(c, s, false).noise, active.noise);
+ assert.deepEqual(analyze(c, bare).noise, plain.noise, 'removing the line restores the original noise');
+});
+
 test('tram numbers: three buses a run, a little faster, never slowed by cars, dearer, unlocked at 街区', () => {
  const t = MODES.tram, b = MODES.bus;
  assert.equal(t.capacity, 120); assert.ok(t.tileMinutes < b.tileMinutes); assert.equal(t.jam, 0); assert.ok(t.pcu > 0 && t.usesRoad);
  assert.ok(t.stopCost > b.stopCost && t.vehicleUpkeep > b.vehicleUpkeep && TRACK.cost > 0 && TRACK.upkeep > 0);
  assert.equal(MILESTONES[unlockLevel('tram')].name, '街区'); assert.equal(MILESTONES[unlockLevel('tram')].pop, 400);
- assert.deepEqual(STOP_KIND, { bus: 'stop', tram: 'tramstop', ferry: 'pier' });
+ assert.deepEqual(STOP_KIND, { bus: 'stop', tram: 'tramstop', ferry: 'pier', metro: 'metrostation' });
 });
-test('acceptance: on the same jammed corridor, a tram instead of the bus carries clearly more and shortens the commute', () => {
+test('acceptance: at equal fares on the same jammed corridor, a tram carries clearly more and shortens the commute', () => {
+ const surcharge = MODES.tram.fare; MODES.tram.fare = MODES.bus.fare;
+ try {
  const { c, a, b, ta, tb, tracks } = corridor();
  const none = commute(c), withBus = commute(c, planTransit(c, [bus([a, b])], 1, [], tracks)), withTram = commute(c, planTransit(c, [tram([ta, tb])], 1, [], tracks));
  let jam = 0; for (const v of none.flow) jam = Math.max(jam, v); assert.ok(jam > 80*1.5, `the street is jammed (${jam})`);
@@ -44,6 +90,7 @@ test('acceptance: on the same jammed corridor, a tram instead of the bus carries
  assert.ok(withTram.transit.riders >= withBus.transit.riders*1.15, `riders: tram ${withTram.transit.riders} vs bus ${withBus.transit.riders}`);
  assert.ok(withTram.avgCommute <= withBus.avgCommute*.9, `commute: tram ${withTram.avgCommute} vs bus ${withBus.avgCommute}`);
  assert.ok(withBus.avgCommute < none.avgCommute);
+ } finally { MODES.tram.fare = surcharge; }
 });
 test('a tram is not slowed by a jam, but each run takes its share of the street, even on a bus lane', () => {
  const { c, ta, tb, tracks } = corridor(), plan = planTransit(c, [tram([ta, tb])], 1, [], tracks), l = plan.lines[0];
@@ -149,9 +196,10 @@ test('upkeep counts tram stops, track and tram cars; lots along a running tram l
  const stops = 2*MODES.tram.stopUpkeep+2*MODES.bus.stopUpkeep;
  assert.equal(bare, Math.round(stops)); assert.equal(laid, Math.round(stops+tracks.length*TRACK.upkeep));
  assert.equal(run, Math.round(stops+tracks.length*TRACK.upkeep+2*MODES.tram.vehicleUpkeep));
- const s = block(), plain = analyze(c, s).landValue, lifted = analyze(c, { ...s, lines: [tram([ta, tb])], tracks }).landValue;
- const lot = 19*N+45; assert.ok(Math.abs(lifted[lot]-plain[lot]-TRACK.value) < 1e-6, `${plain[lot]} → ${lifted[lot]}`);
- assert.equal(lifted[5*N+5], plain[5*N+5], 'far away: unchanged');
+ const s = block(), plain = analyze(c, s), lifted = analyze(c, { ...s, lines: [tram([ta, tb])], tracks });
+ const lot = 19*N+45, quietValue = (plain.noise[lot]-lifted.noise[lot])*.12;
+ assert.ok(Math.abs(lifted.landValue[lot]-plain.landValue[lot]-TRACK.value-quietValue) < 1e-6);
+ assert.equal(lifted.landValue[5*N+5], plain.landValue[5*N+5], 'far away: unchanged');
 });
 test('save 24: track, tram stops and tram lines are saved; a version-23 save loads with no track, its lines all buses', () => {
  assert.ok(SAVE_VERSION >= 24); // 25: drop needsFrom (#110), see tests/chains.test.ts
@@ -160,7 +208,7 @@ test('save 24: track, tram stops and tram lines are saved; a version-23 save loa
  assert.deepEqual(back.sim.tracks, tracks); assert.deepEqual(back.sim.lines, s.lines);
  assert.equal(back.city.buildings.find(x => x.id === ta)?.kind, 'tramstop');
  assert.throws(() => readSave(toStored({ city: c.serialize(), sim: { ...s, tracks: [-1] }, savedAt: 1 })));
- assert.throws(() => readSave(toStored({ city: c.serialize(), sim: { ...s, lines: [{ ...s.lines[0], mode: 'metro' as 'tram' }] }, savedAt: 1 })));
+ assert.throws(() => readSave(toStored({ city: c.serialize(), sim: { ...s, lines: [{ ...s.lines[0], mode: 'airplane' as 'tram' }] }, savedAt: 1 })));
  const { tracks: _t, ...oldSim } = structuredClone({ ...s, lines: [bus([ta, tb])] }), old = { ...toStored({ city: c.serialize(), sim: s, savedAt: 1 }), version: 23, sim: oldSim };
  const up = migrate(structuredClone(old), 24); assert.equal(up.version, 24); assert.deepEqual((up.sim as SimState).tracks, []);
  const g = readSave(structuredClone(old)); assert.deepEqual(g.sim.tracks, []); assert.equal(g.sim.lines[0].mode, undefined);
@@ -177,6 +225,7 @@ test('fingerprint: a corridor town with one tram line, 60 days', () => {
   for (let d = 0; d < 60; d++) { step(c, s);
    const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
    for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; }
-  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 1137921695, pop: 70, money: 49832, rng: -398659272 });
+ // #112 step 5: above-¥30,000 balances now earn reserve interest; population and RNG stay unchanged; #108 tram surcharge adds fares.
+  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 1589000077, pop: 70, money: 50018, rng: -398659272 });
  } finally { FESTIVAL.effects = true; }
 });

@@ -1,10 +1,11 @@
 // The 公交 tool's pure helpers (#57): the line being drawn, the line list, and per-tile route colours for the layer. No DOM.
-import type { City } from './core';
-import { planLine, lineVehicles, LANE_COST, TRACK, colorsOf, trackRefusal, type LanePlan, type TrackPlan, MAX_LINE_STOPS, MAX_VEHICLES, type BusLine, type LinePlan, type TransitPlan } from './transit';
+import { iso, type City } from './core';
+import { MODES, transitModeCover, type ModeKind } from './transit';
+import { planLine, lineVehicles, modeOf, LANE_COST, TRACK, colorsOf, trackRefusal, type LanePlan, type TrackPlan, MAX_LINE_STOPS, MAX_VEHICLES, type BusLine, type LinePlan, type TransitPlan } from './transit';
 // tramstop / track (#108 step 2): the tram's stops and track; 'line' draws a line of either mode.
-export type TransitMode = 'stop' | 'line' | 'lane' | 'tramstop' | 'track' | 'ferry';
+export type TransitMode = 'stop' | 'line' | 'lane' | 'tramstop' | 'track' | 'ferry' | 'metrostation' | 'tunnel';
 // A line being drawn or edited: id 0 for a new line. mode 'tram' (#108 step 2): a tram line (set by the first stop clicked).
-export type Draft = { id: number; stops: number[]; mode?: 'tram' | 'ferry' };
+export type Draft = { id: number; stops: number[]; mode?: BusLine['mode'] };
 // Clicking a stop adds it to the end of the draft; clicking one already in it takes it out.
 export function toggleStop(d: Draft | null, id: number): Draft {
  const cur = d ?? { id: 0, stops: [] };
@@ -17,11 +18,11 @@ export function draftLine(d: Draft, lines: BusLine[], nextLine: number): BusLine
  if (mode) l.mode = mode;
  return l;
 }
-export const draftPlan = (city: City, d: Draft, lines: BusLine[], nextLine: number, budget: number, tracks: readonly number[] = []): LinePlan => planLine(city, draftLine(d, lines, nextLine), budget, new Set(tracks));
+export const draftPlan = (city: City, d: Draft, lines: BusLine[], nextLine: number, budget: number, tracks: readonly number[] = [], tunnels: readonly number[] = []): LinePlan => planLine(city, draftLine(d, lines, nextLine), budget, new Set(tracks), new Set(tunnels));
 export function draftText(d: Draft | null, p: LinePlan | null) {
  if (!d) return '';
- const ferry = d.mode === 'ferry', tram = d.mode === 'tram', head = d.id ? `编辑 ${d.id} ${tram ? '号线' : '路'}` : ferry ? '新渡轮线路' : tram ? '新电车线路' : '新线路';
- if (d.stops.length < 2 || !p) return `${head}：已选 ${d.stops.length} 站，再点${ferry ? '客运码头' : tram ? '电车站' : '公交站'}加入（至少两站）`;
+ const metro = d.mode === 'metro', ferry = d.mode === 'ferry', tram = d.mode === 'tram', head = d.id ? `编辑 ${d.id} ${tram || metro ? '号线' : '路'}` : metro ? '新地铁线路' : ferry ? '新渡轮线路' : tram ? '新电车线路' : '新线路';
+ if (d.stops.length < 2 || !p) return `${head}：已选 ${d.stops.length} 站，再点${metro ? '地铁站' : ferry ? '客运码头' : tram ? '电车站' : '公交站'}加入（至少两站）`;
  if (!p.ok) return `${head}：${p.why}`;
  return `${head}：${p.stops.length} 站 · ${p.path.length} 格 · ${p.buses} 辆车 · 约 ${Math.max(1, Math.round(p.headway))} 分钟一班 · 每天可载 ${p.capacity} 人`;
 }
@@ -31,9 +32,9 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 export function lineListHtml(lines: BusLine[], plan: TransitPlan | null, riders: number[] | null) {
  return lines.map(l => {
   const k = plan?.lines.findIndex(p => p.id === l.id) ?? -1, p = k >= 0 ? plan!.lines[k] : null;
-  const stat = !p ? `${l.stops.length} 站` : p.ok ? `${riders?.[k] ?? 0} / ${p.capacity} 人 · ${p.stops.length} 站` : `停运：${p.why}`;
+  const stat = (!p ? `${l.stops.length} 站` : p.ok ? `${riders?.[k] ?? 0} / ${p.capacity} 人 · ${p.stops.length} 站` : `停运：${p.why}`)+` · 月票 +¥${modeOf(l).fare}/段`;
   const v = lineVehicles(l), veh = `<span class="line-veh"><button type="button" class="btn-text" data-line-veh="${l.id}" data-n="${v-1}" aria-label="${esc(l.name)}减一辆车"${v <= 1 ? ' disabled' : ''}>−</button>${v} 辆<button type="button" class="btn-text" data-line-veh="${l.id}" data-n="${v+1}" aria-label="${esc(l.name)}加一辆车"${v >= MAX_VEHICLES ? ' disabled' : ''}>+</button></span>`;
-  const tag = l.mode === 'ferry' ? '<em class="line-mode">渡轮</em>' : l.mode === 'tram' ? '<em class="line-mode">电车</em>' : '';
+  const tag = l.mode === 'metro' ? '<em class="line-mode metro">地铁</em>' : l.mode === 'ferry' ? '<em class="line-mode">渡轮</em>' : l.mode === 'tram' ? '<em class="line-mode">电车</em>' : '';
   return `<li${l.mode === 'tram' ? ' class="tram"' : ''}><i style="background:${hex(l.color)}"></i><b>${esc(l.name)}</b>${tag}<span>${stat}</span>${veh}<button type="button" class="btn-text" data-line-edit="${l.id}">编辑</button><button type="button" class="btn-text" data-line-del="${l.id}">删除</button></li>`;
  }).join('');
 }
@@ -43,6 +44,34 @@ export function routeColors(plan: TransitPlan, N: number) {
  const c = new Int32Array(N).fill(-1);
  for (const tram of [true, false]) for (const l of plan.lines) if (l.ok && (l.kind === 'tram') === tram) for (const i of l.path) if (c[i] < 0) c[i] = l.color;
  return c;
+}
+export const TRANSIT_INK: Record<ModeKind, number> = { bus: 0xb77b30, tram: 0x278e7c, metro: 0x8c60c0, ferry: 0x347fb6 };
+export const FLOW_TOP = 200;
+export const flowWidth = (riders: number) => 2+6*Math.min(1, Math.max(0, riders)/FLOW_TOP);
+export function transitLegendHtml() {
+ return `<div class="transit-keys">${(Object.keys(TRANSIT_INK) as ModeKind[]).map(k => `<span><em style="background:${hex(TRANSIT_INK[k])}"></em>${MODES[k].name} · ${MODES[k].walkReach} 格</span>`).join('')}</div><div class="transit-scale">线宽 · 人次/日${[0, 100, FLOW_TOP].map(n => `<span><em style="height:${flowWidth(n)}px"></em>${n}${n === FLOW_TOP ? '+' : ''}</span>`).join('')}</div><small>淡色：步行覆盖 · 圆点：站点 · 客流双向合计</small>`;
+}
+type LayerEdge = { x0: number; y0: number; x1: number; y1: number; color: number; width: number };
+export function transitLayerData(city: City, plan: TransitPlan, loads: readonly Uint32Array[], reach: number) {
+ const covers = transitModeCover(city, plan, reach), edges = new Map<number, LayerEdge[]>(), stops = new Map<number, { color: number; offset: number }[]>();
+ const colors = new Int32Array(city.size*city.size).fill(-1), strength = new Float32Array(colors.length);
+ // Equal-strength overlaps favour metro, then tram, ferry and bus; every mode remains visible on routes and stops.
+ for (const kind of ['metro', 'tram', 'ferry', 'bus'] as const) {
+  const cover = covers[kind]; if (!cover) continue;
+  for (let i = 0; i < cover.length; i++) if (cover[i] > strength[i]) { strength[i] = cover[i]; colors[i] = TRANSIT_INK[kind]; }
+ }
+ plan.lines.forEach((l, k) => {
+  if (!l.ok) return;
+  const color = TRANSIT_INK[l.kind], offset = (k%3-1)*3;
+  for (const i of l.stopRoad) { const a = stops.get(i) ?? []; a.push({ color, offset }); stops.set(i, a); }
+  for (let p = 0; p+1 < l.path.length; p++) {
+   const i = l.path[p], j = l.path[p+1], a = iso(i%city.size+.5, Math.floor(i/city.size)+.5), b = iso(j%city.size+.5, Math.floor(j/city.size)+.5);
+   const len = Math.hypot(b.x-a.x, b.y-a.y); if (!len) continue;
+   const dx = -(b.y-a.y)/len*offset, dy = (b.x-a.x)/len*offset, rows = edges.get(i) ?? [];
+   rows.push({ x0: a.x+dx, y0: a.y+dy, x1: b.x+dx, y1: b.y+dy, color, width: flowWidth(loads[k]?.[p] ?? 0) }); edges.set(i, rows);
+  }
+ });
+ return { colors, strength, edges, stops };
 }
 // The cost tag under the pointer while dragging a bus lane (#108).
 export function laneCostTag(p: LanePlan, money: number) {

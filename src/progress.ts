@@ -4,17 +4,17 @@ import type { LandmarkKind } from './landmarks';
 import type { LargeKind } from './large';
 import type { FreightKind } from './freight';
 import type { PassengerKind } from './tourism';
-export type Unlock = PassengerKind | 'ferry' | ServiceKind | 'nursery' | 'library' | 'university' | 'tower' | 'bus' | 'tram' | LandmarkKind | LargeKind | FreightKind | CultureKind | CleanKind;
-export const UNLOCK_LABEL: Record<Unlock, string> = { airport: '地方小机场', university: specs.university.label, library: specs.library.label, nursery: specs.nursery.label, station: '火车站', pier: '客运码头', ferry: '渡轮', utility: '水电站', police: '派出所', fire: '消防站', school: '小学', clinic: '社区诊所', park: '街心公园', tower: '城市公寓（4 层以上）', bus: '公交站与公交线路', tram: '路面电车', lighthouse: '地标：河港灯塔', gallery: '地标：梦城美术馆', tvtower: '地标：电视塔', highschool: '中学', hospital: '综合医院', policehq: '公安分局', firehq: '消防总站', citypark: '城市公园', powerplant: '大型水电站', depot: '货运站', dock: '码头（临水）', shrine: specs.shrine.label, bathhouse: specs.bathhouse.label, community: specs.community.label, solar: specs.solar.label, windmill: specs.windmill.label };
+export type Unlock = 'landfill' | 'incinerator' | 'recycler' | PassengerKind | 'ferry' | 'metro' | ServiceKind | 'nursery' | 'library' | 'university' | 'tower' | 'bus' | 'tram' | LandmarkKind | LargeKind | FreightKind | CultureKind | CleanKind;
+export const UNLOCK_LABEL: Record<Unlock, string> = { garbage: '垃圾站', landfill: '填埋场', incinerator: '焚烧厂', recycler: '回收中心', airport: '地方小机场', university: specs.university.label, library: specs.library.label, nursery: specs.nursery.label, station: '火车站', pier: '客运码头', ferry: '渡轮', metro: '地铁', utility: '水电站', police: '派出所', fire: '消防站', school: '小学', clinic: '社区诊所', park: '街心公园', tower: '城市公寓（4 层以上）', bus: '公交站与公交线路', tram: '路面电车', lighthouse: '地标：河港灯塔', gallery: '地标：梦城美术馆', tvtower: '地标：电视塔', highschool: '中学', hospital: '综合医院', policehq: '公安分局', firehq: '消防总站', citypark: '城市公园', powerplant: '大型水电站', depot: '货运站', dock: '码头（临水）', shrine: specs.shrine.label, bathhouse: specs.bathhouse.label, community: specs.community.label, solar: specs.solar.label, windmill: specs.windmill.label };
 // claims (#58): map blocks this milestone lets the player buy (on top of the earlier ones).
 export type Milestone = { pop: number; name: string; reward: number; unlocks: Unlock[]; line: string; claims: number };
 export const MILESTONES: Milestone[] = [
  { pop: 0, name: '空地', reward: 0, unlocks: ['utility', 'park'], claims: 0, line: '一条从城外接来的大道，一片空地。' },
  { pop: 50, name: '小村', reward: 2000, unlocks: ['police', 'fire'], claims: 1, line: '第一批邻居互相认识了。城边的一块地可以买下来了。' },
- { pop: 150, name: '小镇', reward: 4000, unlocks: ['school', 'nursery', 'library', 'clinic', 'bus', 'shrine', 'bathhouse', 'community', 'solar'], claims: 1, line: '孩子们需要一所学校，第一条公交线也可以开了。' },
- { pop: 400, name: '街区', reward: 6000, unlocks: ['tower', 'tram', 'windmill'], claims: 2, line: '街道热闹起来，楼可以盖得更高了。街上也可以铺轨，跑起路面电车。' },
- { pop: 1000, name: '城区', reward: 10000, unlocks: ['highschool', 'hospital', 'depot', 'station'], claims: 2, line: '傍晚的灯一盏接一盏亮起。小学和诊所挤不下了，可以建一所中学和一座综合医院。大道边也能建货运站了，城边可以建火车站迎接旅客。' },
- { pop: 2000, name: '梦城', reward: 15000, unlocks: ['policehq', 'firehq'], claims: 2, line: '这是一座会做梦的城市。公安分局和消防总站可以照看一大片街区了。' },
+ { pop: 150, name: '小镇', reward: 4000, unlocks: ['garbage', 'landfill', 'school', 'nursery', 'library', 'clinic', 'bus', 'shrine', 'bathhouse', 'community', 'solar'], claims: 1, line: '孩子们需要一所学校，第一条公交线也可以开了。' },
+ { pop: 400, name: '街区', reward: 6000, unlocks: ['recycler', 'tower', 'tram', 'windmill'], claims: 2, line: '街道热闹起来，楼可以盖得更高了。街上也可以铺轨，跑起路面电车。' },
+ { pop: 1000, name: '城区', reward: 10000, unlocks: ['incinerator', 'highschool', 'hospital', 'depot', 'station'], claims: 2, line: '傍晚的灯一盏接一盏亮起。小学和诊所挤不下了，可以建一所中学和一座综合医院。大道边也能建货运站了，城边可以建火车站迎接旅客。' },
+ { pop: 2000, name: '梦城', reward: 15000, unlocks: ['policehq', 'firehq', 'metro'], claims: 2, line: '这是一座会做梦的城市。公安分局和消防总站可以照看一大片街区了。地铁也能从地下，把远处的街区连在一起。' },
  { pop: 3000, name: '河港', reward: 18000, unlocks: ['lighthouse', 'citypark', 'dock', 'pier', 'ferry'], claims: 3, line: '城市越过了第一道河岸，新的街区沿水展开。河口可以立一座灯塔，水边可以修码头和客运码头、开渡轮，城里也放得下一座城市公园了。' },
  { pop: 5000, name: '新城', reward: 24000, unlocks: ['gallery', 'powerplant', 'university'], claims: 3, line: '一片新城在老城旁边长了出来。城里终于盖得起美术馆、大型水电站和大学了；大学的研究室给科技园带来新点子。' },
  { pop: 8000, name: '都会', reward: 32000, unlocks: ['tvtower', 'airport'], claims: 4, line: '整张地图都可以是你的梦了。电视塔照看全城，小机场把远方的旅客带到这里。' },

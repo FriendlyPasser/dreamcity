@@ -86,8 +86,8 @@ test('工具选项：公交（建站 / 线路 / 专用道 / 电车站 / 铺轨 /
   await pause(game);
   await game.tool('transit');
   await expect(page.locator('#transit')).toBeVisible();
-  await expect(page.locator('[data-transit]')).toHaveCount(6);
-  await expectClickable(page, ['[data-transit]', '[data-tool]'], 'transit options');
+  await expect(page.locator('[data-transit]')).toHaveCount(8);
+  await expectClickable(page, ['[data-transit]', '#underground', '[data-tool]'], 'transit options');
   await expect(page.locator('[data-transit="stop"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#layer-legend-name')).toHaveText('公共交通');
   await page.click('[data-transit="line"]');
@@ -97,6 +97,21 @@ test('工具选项：公交（建站 / 线路 / 专用道 / 电车站 / 铺轨 /
   await expect(page.locator('#tool-hint')).toContainText('大道');
   await page.click('[data-transit="track"]');
   await expect(page.locator('#tool-hint')).toContainText('轨道');
+  await page.click('[data-transit="tunnel"]');
+  await expect(page.locator('#underground')).toHaveAttribute('aria-pressed', 'true');
+  await page.click('[data-transit="metrostation"]');
+  await expect(page.locator('#underground')).toHaveAttribute('aria-pressed', 'true');
+  await expectClickable(page, ['#underground', '[data-transit="tunnel"]', '[data-transit="metrostation"]', '[data-tool]'], 'underground tools');
+  const controls = await boxOf(page, ['#underground', '[data-transit="tunnel"]', '[data-transit="metrostation"]']);
+  for (const b of controls) expect(inside(b, viewport(page)), b.s).toBe(true);
+  for (let i = 0; i < controls.length; i++) for (let j = i+1; j < controls.length; j++) expect(overlaps(controls[i], controls[j])).toBe(false);
+  expect(await page.locator('#underground').evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(11);
+  await page.click('[data-transit="line"]');
+  await expect(page.locator('#underground')).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('u');
+  await expect(page.locator('#underground')).toHaveAttribute('aria-pressed', 'true');
+  await page.click('#underground');
+  await expect(page.locator('#underground')).toHaveAttribute('aria-pressed', 'false');
   await game.tool('zoneR');
   await expect(page.locator('#transit')).toBeHidden();
   await expect(page.locator('#layer-legend')).toBeHidden();
@@ -162,6 +177,44 @@ test('新手引导：引导卡不挡工具栏和信息栏，打开设施选项�
   expect(inside(g, vp), 'guide inside the viewport (contextual hint)').toBe(true);
   for (const o of others) expect(overlaps(g, o), `guide × ${o.s} (contextual hint)`).toBe(false);
   await expectClickable(page, ['[data-tool]', '#guide-skip', '#guide-go'], 'contextual hint');
+});
+
+test('设施选项：长引导与大型客货运设施不重叠，滚动可达末项 @layout', async ({ page, game }) => {
+  test.skip(viewport(page).width > 760 && viewport(page).height > 720, 'compact picker viewports');
+  await game.boot({ welcome: true });
+  await page.click('#start-guided');
+  await pause(game);
+  await game.dc(d => d.setMilestone(8));
+  await page.click('[data-size="large"]');
+  await page.locator('#guide-body').evaluate(e => { e.textContent = '先沿着大道规划城市，让居民能走到公共设施。'.repeat(5); });
+  const context = page.locator('.tool-context');
+  await expect.poll(async () => {
+    const [g, c] = await boxOf(page, ['#guide', '.tool-context']);
+    return c.y - g.y - g.height;
+  }).toBeGreaterThanOrEqual(11);
+  for (const selector of ['.toolbar', '#hud-money', '.city-box', '.demand-box']) {
+    const [c, b] = await boxOf(page, ['.tool-context', selector]);
+    expect(overlaps(c, b), `picker × ${selector}`).toBe(false);
+  }
+  await expect.poll(() => context.evaluate(e => e.scrollHeight > e.clientHeight)).toBe(true);
+  const tiles = page.locator('#services [data-service]:not([hidden])');
+  await expect(page.locator('[data-service="station"]')).not.toHaveAttribute('hidden');
+  await expect(page.locator('[data-service="depot"]')).not.toHaveAttribute('hidden');
+  for (const kind of ['university', 'airport']) {
+    await expect(page.locator(`[data-service="${kind}"]`)).not.toHaveAttribute('hidden');
+    await expect(page.locator(`[data-service="${kind}"]`)).toBeEnabled();
+  }
+  await tiles.last().scrollIntoViewIfNeeded();
+  await expectClickable(page, [`[data-service="${await tiles.last().getAttribute('data-service')}"]`, '[data-tool]', '#guide-skip']);
+  await expect(context).toBeInViewport();
+  await page.setViewportSize({ width: 568, height: 320 });
+  await expect.poll(async () => {
+    const [row] = await boxOf(page, ['.dock-row']);
+    return inside(row, viewport(page));
+  }).toBe(true);
+  await expectClickable(page, ['[data-tool]', '#hud-money'], 'landscape phone');
+  await page.click('#hud-money');
+  await expect(page.locator('#drawer-finance')).toBeVisible();
 });
 
 test('居民心愿：入口在里程碑旁可点，列表完整可见，Esc 关闭 @layout', async ({ page, game }) => {

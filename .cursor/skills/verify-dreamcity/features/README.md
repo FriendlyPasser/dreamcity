@@ -50,6 +50,7 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Map expansion](./map-expansion.md) covers closed blocks, milestone claims, the 扩张地图 view, buying and pricing a block, and persistence.
 - [Bus lines](./bus-lines.md) covers bus stops, drafting and saving a line, adding or removing vehicles, bus lanes on 大道, buses running, transfers in the 公交 rail tip, and deleting the line.
 - [Trams](./trams.md) covers laying tram track on 街道 / 大道 (and the 小路 refusal), tram stops, a tram line, trams running, and track going with a torn-up road.
+- [Metro and underground view](./metro.md) covers tunnels under water and owned land, 2×2 station refusals and undo, metro lines and real cross-river commuters, the underground toggle / U shortcut, three-car trains, station cards and seasonal entrances.
 - [Tourism and ferries](./tourism.md) covers station edge refusals and undo, passenger piers, water-only ferry commuting, tourist counts and spending, and day/night passenger art.
 - [University](./university.md) covers the one-per-city 4×4 campus under 公共 → 大型 · 客运 (新城 / 5000), street frontage, the research and shop-custom bonuses, undo, and day / night / winter looks.
 - [Local airport](./airport.md) covers the one-per-city 6×6 地方小机场 under 公共 → 大型 · 客运 (都会 / 8000), the card (tourists, air freight, noise, upkeep), runway looks, planes, and the ledger rows.

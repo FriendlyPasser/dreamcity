@@ -1,17 +1,107 @@
 // Density balance scenarios (#27): the same district with only the housing type changed, run for months and measured.
 // Pure and deterministic; used by tests and by `npm run balance` to print the before/after numbers.
 import { createEmpty, City, ZONE_OF, housesPeople, roadLine, specs, type Building, type Kind, type Zone, type ServiceKind } from './core';
-import { newState, step, analyze, census, effectiveCoverage, roadDistance, utilitySupply, uses, SERVICES, UTILITY_CAPACITY, type SimState } from './sim';
+import { newState, step, analyze, census, effectiveCoverage, roadDistance, utilitySupply, uses, SERVICES, UTILITY_CAPACITY, transitUpkeep, maxFloors, type SimState } from './sim';
 import { LARGE, isLarge, largeOf, serviceOf } from './large';
 import { ageSummary, defaultAgeOf } from './age';
 import { creditLimit, borrowCheck, LOAN_TIERS, type LoanTier } from './loans';
 import { applyEdit } from './edits';
 import { FUNDING_KEYS, noFundingSpend } from './funding';
+import { WASTE, isWaste, garbageGeneration, trashSource, type WasteKind } from './garbage';
+import { colorsOf, STOP_KIND, TRACK, TUNNEL, MODES, transitFares, type ModeKind } from './transit';
+import { ledgerReport } from './ledger';
+import { carCapacity } from './traffic';
+
+export type TransitSetup = 'bus' | 'tram' | 'metro';
+export const TRANSIT_POPULATIONS = [2000, 5000, 8000] as const;
+export const TRANSIT_SETUPS: TransitSetup[] = ['bus', 'tram', 'metro'];
+export const TRANSIT_SETUP_NAMES: Record<TransitSetup, string> = { bus: '只有公交', tram: '加电车', metro: '加地铁' };
+
+export function transitDistrict(population: number, setup: TransitSetup) {
+ if (!Number.isInteger(population) || population < 1 || population > 8800) throw new RangeError('population must be 1..8800');
+ const city = new City(128), sim = newState(31), n = city.size;
+ for (let y = 16; y <= 88; y += 8) for (let x = 16; x <= 104; x++) city.roads[y*n+x] = 1;
+ for (let x = 16; x <= 104; x += 8) for (let y = 16; y <= 88; y++) city.roads[y*n+x] = 1;
+ for (let x = 104; x < n; x++) city.roads[48*n+x] = 1;
+ const feeders = [24, 48, 72, 96].map(x => [17, 33, 49, 65, 81].map(y => [x+1, y] as [number, number]));
+ const busLots = feeders.flat();
+ const xs = [18, 21, 26, 29, 34, 37, 42, 45, 50, 53, ...(population > 8000 ? [58] : [])];
+ const homes = xs.length*10, floors = Math.min(5, Math.ceil(population/(homes*16))); let home = 0;
+ for (let y = 17; y <= 89; y += 8) for (const x of xs) {
+  const b = city.place('home', x, y, 0, 0, { w: 2, d: 2, floors })!;
+  b.occ = (Math.floor(population/homes)+(home++ < population%homes ? 1 : 0))/(16*floors);
+ }
+ for (const y of [33, 35, 37, 73, 75, 77]) for (const x of [65, 67, 69, 73, 75, 77, 81, 83, 85, 89, 91, 93, 97, 99, 101]) {
+  if (busLots.some(([sx, sy]) => sx >= x && sx < x+2 && sy >= y && sy < y+2)) continue;
+  const kind = x%8 === 1 ? 'shop' : 'factory', floors = maxFloors({ kind, w: 2, d: 2 });
+  const b = city.place(kind, x, y, 0, 0, { w: 2, d: 2, floors })!;
+  b.occ = Math.min(1, population/8000);
+ }
+ for (const y of [19, 43, 83]) for (const x of [18, 42, 66, 90]) {
+  city.place('utility', x, y); city.place('school', x+3, y); city.place('clinic', x, y+3); city.place('park', x+3, y+3);
+ }
+ const vehicles = Math.max(2, Math.ceil(population/2000));
+ const add = (mode: ModeKind, points: [number, number][]) => {
+  const id = sim.nextLine++, stops = points.map(([x, y]) => {
+   const b = city.place(STOP_KIND[mode], x, y);
+   if (!b) throw new Error(`occupied transit stop: ${x},${y}`);
+   return b.id;
+  });
+  sim.lines.push({ id, name: `${MODES[mode].name} ${id}`, color: colorsOf(mode)[id%6], stops, vehicles, ...(mode === 'bus' ? {} : { mode }) });
+ };
+ for (const stops of feeders) add('bus', stops);
+ for (const y of [32, 72]) {
+  const mode = setup === 'bus' ? 'bus' : 'tram';
+  add(mode, [18, 26, 34, 42, 50, 58, 66, 74, 82, 90, 98].map(x => [x, y-1]));
+  if (mode === 'tram') for (let x = 18; x <= 98; x++) sim.tracks.push(y*n+x);
+  if (setup === 'metro') {
+   add('metro', [22, 38, 54, 70, 86, 102].map(x => [x, y-2]));
+   for (let x = 22; x <= 102; x++) sim.tunnels.push((y-2)*n+x);
+  }
+ }
+ sim.tracks.sort((a, b) => a-b); sim.tunnels.sort((a, b) => a-b);
+ const counts = census(city);
+ sim.pop = counts.pop; sim.jobs = counts.cJobs+counts.iJobs; sim.money = 1_000_000; sim.milestone = 7;
+ return { city, sim };
+}
+
+export function transitBalance(population: number, setup: TransitSetup) {
+ const { city, sim } = transitDistrict(population, setup), a = analyze(city, sim), t = a.traffic, plan = a.transit.plan;
+ if (plan.lines.some(l => !l.ok)) throw new Error(plan.lines.filter(l => !l.ok).map(l => l.why).join('; '));
+ const report = ledgerReport(city, sim, a), c = census(city);
+ let pcuTiles = 0, peakLoad = 0, congested = 0;
+ for (let i = 0; i < city.roads.length; i++) if (city.roads[i]) {
+  pcuTiles += t.flow[i]; const load = t.flow[i]/carCapacity(city.roads[i]);
+  peakLoad = Math.max(peakLoad, load); if (load > 1) congested++;
+ }
+ const fares = transitFares(plan, t.transit.riders, t.transit.lines, sim.funding.fare).income, upkeep = transitUpkeep(c.stops, plan, c.tramStops, c.metroStops);
+ const capital = c.stops*MODES.bus.stopCost+c.tramStops*MODES.tram.stopCost+c.metroStops*MODES.metro.stopCost+sim.tracks.length*TRACK.cost+sim.tunnels.length*TUNNEL.cost;
+ return { population: c.pop, setup, commuters: t.commuters, riders: t.transit.residentRiders, transfers: t.transit.transfers,
+  share: t.commuters ? t.transit.residentRiders/t.commuters : 0, commute: t.avgCommute, pcuTiles, peakLoad, congested,
+  fares, upkeep, operatingNet: fares-upkeep, monthlyNet: report.mtd.projectedNet, capital,
+  lineRiders: t.transit.lines, lines: plan.lines.length, vehicles: plan.lines.reduce((sum, l) => sum+l.buses, 0) };
+}
+export function transitMonth(population: number, setup: TransitSetup) {
+ const { city, sim } = transitDistrict(population, setup);
+ let commute = 0, riders = 0, transfers = 0;
+ for (let day = 0; day < 30; day++) {
+  const { analysis } = step(city, sim);
+  commute += analysis.traffic.avgCommute; riders += analysis.traffic.transit.riders; transfers += analysis.traffic.transit.transfers;
+ }
+ return { population, setup, endPopulation: sim.pop, commute: commute/30, riders: riders/30, transfers: transfers/30,
+  monthlyNet: sim.lastIncome-sim.lastUpkeep, fares: sim.ledger.fares, upkeep: sim.ledger.transit };
+}
 export type Housing = 'low' | 'medium' | 'high' | 'mixed';
 export const HOUSING_ZONE: Record<Housing, Zone> = { low: 4, medium: 1, high: 5, mixed: 6 };
 // twoSided: housing on both sides of the avenue (twice the homes for the same services); shops and industry move behind it.
-export type ScenarioOpts = { seed?: number; jobs?: boolean; services?: boolean; plants?: number; extraRoad?: boolean; extra?: ServiceKind[]; twoSided?: boolean };
+export type ScenarioOpts = { seed?: number; jobs?: boolean; services?: boolean; plants?: number; extraRoad?: boolean; extra?: ServiceKind[]; twoSided?: boolean; maintainedGarbage?: boolean };
 const N = 128;
+function stripGarbage(c: City) {
+ for (const x of [44, 64, 84]) { c.place('garbage', x, 51, 0); for (let y = 53; y < 63; y++) c.roads[y*N+x] = 1; }
+ for (let y = 65; y <= 86; y++) c.roads[y*N+37] = 1;
+ for (let x = 37; x <= 40; x++) c.roads[64*N+x] = 1;
+ for (const y of [79, 83]) c.place('landfill', 34, y, 0);
+}
 // North of the avenue (rows 63–64): a 60×3 housing strip. South: a 60×3 shop strip; industry sits behind a back street (row 71)
 // so its pollution does not reach the homes. Services stand at fixed spots, so every housing type gets the same coverage.
 export function densityScenario(h: Housing, o: ScenarioOpts = {}) {
@@ -34,14 +124,23 @@ export function densityScenario(h: Housing, o: ScenarioOpts = {}) {
  // Services sit north of the homes, reached through short spurs from the back lane / a stub so their coverage walks the roads.
  // Extra facilities (at most two) stand one row further north, each with its own spur.
  const spurs: [number, number][] = [53, 61, 71, 81, 91].map(x => [x, 57]);
- for (const [i, k] of (o.extra ?? []).slice(0, 2).entries()) { const x = [56, 84][i]; c.place(k, x, 54); spurs.push([x+1, 56]); }
+ for (const [i, k] of (o.extra ?? []).slice(0, 2).entries()) { const x = [56, 82][i]; c.place(k, x, 54); spurs.push([x+1, 56]); }
  for (const [x, y0] of spurs) for (let y = y0; y < 63; y++) c.roads[y*N+x] = 1;
- return { city: c, sim: newState(o.seed ?? 7) };
+ const sim = newState(o.seed ?? 7);
+ if (o.services !== false) {
+  stripGarbage(c);
+  if (o.maintainedGarbage) sim.budgets.garbage = 1.5;
+  if (o.maintainedGarbage && o.jobs !== false) for (const x of [X0, 71, X1-2]) {
+   if (!c.place('garbage', x, 69, 0)) throw new Error(`density garbage station does not fit: ${x},69`);
+  }
+ }
+ return { city: c, sim };
 }
 export type MonthRow = {
  month: number; pop: number; jobs: number; employed: number; jobless: number; commute: number; happiness: number; tourists: number;
  utility: number; money: number; income: number; upkeep: number; homes: number; floors: number; occ: number; removed: number;
  school: number; clinic: number; // residents covered / capacity (service load), 0 without one
+ trash: number; homeTrash: number; // peak daily mean stock per building in the month
  fed: number; imports: number; exports: number; // #53: share of food need met; last month's trade (every chain since #103)
  daily: number; appl: number; // #103: share of daily-goods and appliance need met
  // #103 step 3: last month's tax and its residential part; the same month by the old rule (by head and by job, on this month
@@ -54,15 +153,23 @@ const loadOf = (l?: { residents: number; capacity: number }) => l && l.capacity 
 export function runScenario(city: ReturnType<typeof densityScenario>['city'], s: SimState, months = 12): MonthRow[] {
  const rows: MonthRow[] = []; let removed = 0;
  for (let m = 1; m <= months; m++) {
-  let last: ReturnType<typeof step> | null = null;
-  for (let d = 0; d < 30; d++) { last = step(city, s); removed += last.removed.filter(b => housesPeople(ZONE_OF[b.kind])).length; }
+  let last: ReturnType<typeof step> | null = null, trash = 0, homeTrash = 0;
+  for (let d = 0; d < 30; d++) {
+   last = step(city, s); removed += last.removed.filter(b => housesPeople(ZONE_OF[b.kind])).length;
+   let sources = 0, homes = 0, stock = 0, homeStock = 0;
+   for (const b of city.buildings.values()) if (trashSource(b)) {
+    sources++; stock += b.trash ?? 0;
+    if (housesPeople(ZONE_OF[b.kind])) { homes++; homeStock += b.trash ?? 0; }
+   }
+   trash = Math.max(trash, sources ? stock/sources : 0); homeTrash = Math.max(homeTrash, homes ? homeStock/homes : 0);
+  }
   const homes = [...city.buildings.values()].filter(b => housesPeople(ZONE_OF[b.kind])), u = last!.analysis.utility;
   rows.push({
    month: m, pop: s.pop, jobs: s.jobs, employed: s.employed, jobless: s.jobless, commute: s.commute, happiness: s.happiness, tourists: s.tourists,
    utility: u.capacity ? u.demand/u.capacity : 0, money: s.money, income: s.lastIncome, upkeep: s.lastUpkeep, homes: homes.length,
    floors: homes.length ? homes.reduce((t, b) => t+b.floors, 0)/homes.length : 0,
    occ: homes.length ? homes.reduce((t, b) => t+(b.occ ?? 1), 0)/homes.length : 0, removed,
-   school: loadOf(last!.analysis.serviceLoad.school), clinic: loadOf(last!.analysis.serviceLoad.clinic),
+   school: loadOf(last!.analysis.serviceLoad.school), clinic: loadOf(last!.analysis.serviceLoad.clinic), trash, homeTrash,
    fed: s.food.fed, imports: s.ledger.imports, exports: s.ledger.exports, daily: s.daily.fed, appl: s.appl.fed,
    tax: s.ledger.tax, taxR: s.ledger.taxR, oldTax: oldTax(city, s), earn: s.econ.income, profit: s.econ.profit, noAfford: s.econ.noAfford,
   });
@@ -87,6 +194,12 @@ export function foodScenario(plan: FoodPlan, seed = 7) {
  for (let k = 0; k < 2; k++) c.place('utility', 30+k*3, 60);
  c.place('police', 52, 56); c.place('fire', 60, 56); c.place('school', 70, 56); c.place('clinic', 80, 56); c.place('park', 90, 56);
  for (const x of [53, 61, 71, 81, 91]) for (let y = 58; y < 63; y++) c.roads[y*N+x] = 1;
+ stripGarbage(c);
+ if (plan === 'self' || plan === 'cut') {
+  for (let x = 39; x <= 48; x++) c.roads[75*N+x] = 1;
+  for (let y = 72; y < 75; y++) c.roads[y*N+39] = 1;
+  for (let x = 40; x < 48; x++) for (let y = 76; y < 78; y++) c.zones[y*N+x] = 3;
+ }
  return { city: c, sim: newState(seed) };
 }
 // Large facilities (#78): one district served two ways, small facilities only or large ones only (and a mix), placed greedily
@@ -169,7 +282,7 @@ export function facilityScenario(blocks: number, plan: FacilityPlan, months = 3,
  const row: FacilityRow = {
   plan, pop, facilities: facs.length, large: facs.filter(b => isLarge(b.kind)).length,
   cost: facs.reduce((t, b) => t+info(b).cost, 0), upkeep: census(c).serviceUpkeep, tiles: facs.reduce((t, b) => t+b.w*b.d, 0),
-  served: { police: served(a.coverage.police), fire: served(a.coverage.fire), school: served(a.coverage.school), clinic: served(a.coverage.clinic), park: served(a.coverage.park) },
+  served: { police: served(a.coverage.police), fire: served(a.coverage.fire), school: served(a.coverage.school), clinic: served(a.coverage.clinic), park: served(a.coverage.park), garbage: served(a.coverage.garbage) },
   overloaded: Object.values(a.serviceLoad).filter(l => l && l.share < 1).length,
   happiness: hw(a.happiness), landValue: hw(a.landValue), utility: a.utility.capacity ? a.utility.demand/a.utility.capacity : 0,
   kinds: [...count].map(([k, v]) => `${k}×${v}`).join(' '), months, popAfter: 0, happinessAfter: 0,
@@ -215,12 +328,37 @@ export function industryDistrict(plan: IndustryPlan) {
    const b = c.place(kind, x, y, (x+y)%5, 0, { w: 2, d: 2, floors }); if (b) b.occ = housesPeople(ZONE_OF[kind]) ? .9 : .8;
   }
  }));
+ for (const [x, y] of [[15, 17], [33, 17], [51, 17], [8, 38], [42, 38], [47, 38]]) c.place('garbage', x, y, 0);
+ for (let y = 40; y <= 54; y++) c.roads[y*n+4] = 1;
+ for (const x of [5, 9, 13]) { c.place('landfill', x, 52, 0); for (let xx = 4; xx <= x+2; xx++) c.roads[51*n+xx] = 1; }
  const s = newState(7); s.milestone = 8;
  return { city: c, sim: s };
 }
 export function industryScenario(plan: IndustryPlan, months = 6, seed = 7) {
  const { city, sim } = industryDistrict(plan); sim.rng = seed|0;
  return { rows: runScenario(city, sim, months), sim };
+}
+
+export type GarbageStrategy = 'landfill' | 'incinerator' | 'sorting';
+export function garbageScenario(strategy: GarbageStrategy, months = 12) {
+ const { city, sim } = industryDistrict('self');
+ for (const b of [...city.buildings.values()]) if (isWaste(b.kind) && b.kind !== 'garbage') city.remove(b.id);
+ for (let x = 4; x <= 27; x++) city.roads[51*city.size+x] = 1;
+ const kinds: WasteKind[] = strategy === 'landfill' ? ['landfill','landfill','landfill'] : strategy === 'incinerator' ? ['incinerator','incinerator'] : ['recycler','recycler','recycler','landfill','landfill'];
+ kinds.forEach((kind,i) => { if (!city.place(kind,5+i*4,52)) throw new Error(`garbage scenario: ${kind} does not fit`); });
+ sim.sorting = strategy === 'sorting';
+ const facilities = [...city.buildings.values()].filter(b => isWaste(b.kind));
+ const cost = facilities.reduce((n,b) => n+WASTE[b.kind as WasteKind].cost,0);
+ sim.money -= cost;
+ const rows = runScenario(city,sim,months), a = analyze(city,sim);
+ const sum = (m: ReadonlyMap<number,number>) => [...m.values()].reduce((n,v) => n+v,0);
+ const processed = (kind: WasteKind) => sum(new Map([...a.garbage.processed].filter(([id]) => city.buildings.get(id)?.kind === kind)));
+ return { strategy, city, sim, rows, cost, wasteUpkeep: facilities.reduce((n,b) => n+WASTE[b.kind as WasteKind].upkeep,0),
+  generated: sum(garbageGeneration(city,a)), collected: sum(a.garbage.collected), processed: sum(a.garbage.processed),
+  pollution: a.pollution.reduce((n,v) => n+v,0), landfill: processed('landfill'), power: a.garbage.power,
+  wood: [...a.garbage.raw.values()].reduce((n,r) => n+r.daily,0), parts: [...a.garbage.raw.values()].reduce((n,r) => n+r.appl,0),
+  fill: facilities.reduce((n,b) => n+(b.fill??0),0),
+ };
 }
 
 export function fundingScenario(maximum: boolean) {

@@ -5,6 +5,7 @@ import { newState } from '../src/sim';
 import { BuildingMirror, SimHost, type Snapshot, type FromHost } from '../src/simhost';
 import { GOALS } from '../src/goals';
 import { setWealthTier } from '../src/wealth';
+import { GARBAGE } from '../src/garbage';
 
 // The worker hands every message to postMessage, which structured-clones it: a function anywhere (e.g. GoalDef.ready) throws
 // DataCloneError and the snapshot never arrives (#43 review). Clone every shape the host posts, with a goal completing.
@@ -15,6 +16,72 @@ function host() {
  return { h, posted };
 }
 const cloneAll = (posted: FromHost[]) => { for (const m of posted) assert.doesNotThrow(() => structuredClone(m), `${m.type} must be clonable`); };
+
+test('installment placement acknowledgement, full/incremental snapshots and dump retain independent plans', () => {
+ const { h, posted } = host(), c = createEmpty(32), s = newState(); s.milestone = 6;
+ c.roads.fill(1, 10*32, 11*32);
+ h.handle({ type: 'speed', speed: 0 });
+ h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s }); h.tick(0);
+ h.handle({ type: 'edit', seq: 2, edit: { t: 'service', kind: 'citypark', p: { x: 4, y: 11 }, installments: true } }); h.tick(0);
+ const ack = posted.find(m => m.type === 'ack' && m.seq === 2);
+ assert.ok(ack?.type === 'ack' && ack.result.ok && ack.undo?.installment);
+ const states = () => posted.filter((m): m is Snapshot => m.type === 'state');
+ const before = states().at(-1)!; assert.equal(before.buildings.full, false);
+ assert.equal(before.sim.installments[0].remaining, 2808);
+ h.sim.day = 29; h.advance();
+ const after = states().at(-1)!;
+ assert.equal(after.sim.installments[0].monthsLeft, 11);
+ assert.equal(before.sim.installments[0].monthsLeft, 12);
+ h.handle({ type: 'dump', id: 9 });
+ const dump = posted.find((m): m is Extract<FromHost, { type: 'dump' }> => m.type === 'dump')!;
+ const fresh = host(); fresh.h.handle({ type: 'load', seq: 3, city: dump.city, sim: dump.sim }); fresh.h.tick(0);
+ assert.deepEqual(fresh.h.sim.installments, after.sim.installments);
+ assert.equal(fresh.posted.find((m): m is Snapshot => m.type === 'state')!.buildings.full, true);
+ cloneAll(posted); cloneAll(fresh.posted);
+});
+
+test('garbage scalars, sorting, conversion and undo survive worker full/delta snapshots and dumps', () => {
+ const { h, posted } = host(), c = createEmpty(64), s = newState(); s.free = 1;
+ c.roads.fill(1, 20*64, 21*64);
+ const home = c.place('home', 8, 18)!, station = c.place('garbage', 12, 21)!, landfill = c.place('landfill', 16, 21)!;
+ home.trash = 12; station.store = 34; station.recyclable = 8; landfill.fill = 56;
+ h.handle({ type: 'speed', speed: 0 }); h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s }); h.tick(0);
+ const snapshots = () => posted.filter((m): m is Snapshot => m.type === 'state'), mirror = new BuildingMirror();
+ mirror.apply(structuredClone(snapshots().at(-1)!.buildings));
+ const check = (trash: number, store: number, fill: number) => {
+  const buildings = mirror.list(snapshots().at(-1)!.buildings);
+  assert.equal(buildings.find(b => b.id === home.id)!.trash, trash);
+  assert.equal(buildings.find(b => b.id === station.id)!.store, store);
+  assert.equal(buildings.find(b => b.id === station.id)!.recyclable, 8);
+  assert.equal(buildings.find(b => b.id === landfill.id)!.fill, fill);
+ };
+ check(12, 34, 56);
+ h.city.buildings.get(home.id)!.trash = 13; h.city.buildings.get(station.id)!.store = 35; h.city.buildings.get(landfill.id)!.fill = GARBAGE.landfillCap;
+ h.handle({ type: 'edit', seq: 2, edit: { t: 'sorting', on: true } }); h.tick(1000);
+ const delta = snapshots().at(-1)!; assert.equal(delta.buildings.full, false); assert.equal(delta.buildings.set.length, 3);
+ mirror.apply(structuredClone(delta.buildings)); check(13, 35, GARBAGE.landfillCap); assert.equal(delta.sim.sorting, true);
+ const sortingAck = posted.find((m): m is Extract<FromHost, { type: 'ack' }> => m.type === 'ack' && m.seq === 2)!;
+ assert.ok(sortingAck.undo); h.handle({ type: 'edit', seq: 3, edit: { t: 'undo', rec: structuredClone(sortingAck.undo) } }); assert.equal(h.sim.sorting, false);
+ h.handle({ type: 'edit', seq: 4, edit: { t: 'landfillPark', id: landfill.id } });
+ const conversion = posted.find((m): m is Extract<FromHost, { type: 'ack' }> => m.type === 'ack' && m.seq === 4)!;
+ assert.ok(conversion.result.ok && conversion.undo); assert.equal(h.city.at(16, 21)!.kind, 'citypark');
+ h.handle({ type: 'edit', seq: 5, edit: { t: 'undo', rec: structuredClone(conversion.undo) } }); assert.equal(h.city.at(16, 21)!.fill, GARBAGE.landfillCap);
+ h.handle({ type: 'edit', seq: 6, edit: { t: 'erase', id: station.id } });
+ const erase = posted.find((m): m is Extract<FromHost, { type: 'ack' }> => m.type === 'ack' && m.seq === 6)!;
+ assert.ok(erase.undo); h.handle({ type: 'edit', seq: 7, edit: { t: 'undo', rec: structuredClone(erase.undo) } }); assert.equal(h.city.buildings.get(station.id)!.store, 35);
+ h.tick(1500);
+ h.city.buildings.get(station.id)!.recyclable = 10;
+ h.handle({ type: 'edit', seq: 8, edit: { t: 'day', day: 1 } }); h.tick(2000);
+ const recyclableDelta = snapshots().at(-1)!.buildings;
+ assert.equal(recyclableDelta.full, false); assert.equal(recyclableDelta.set.length, 1);
+ mirror.apply(structuredClone(recyclableDelta)); assert.equal(mirror.list(recyclableDelta).find(b => b.id === station.id)!.recyclable, 10);
+ h.handle({ type: 'dump', id: 8 });
+ const dump = posted.find((m): m is Extract<FromHost, { type: 'dump' }> => m.type === 'dump')!;
+ const fresh = host(); fresh.h.handle({ type: 'load', seq: 1, city: structuredClone(dump.city), sim: structuredClone(dump.sim) }); fresh.h.tick(0);
+ assert.equal(fresh.h.city.buildings.get(home.id)!.trash, 13); assert.equal(fresh.h.city.buildings.get(station.id)!.store, 35); assert.equal(fresh.h.city.buildings.get(landfill.id)!.fill, GARBAGE.landfillCap);
+ assert.equal(fresh.h.city.buildings.get(station.id)!.recyclable, 10);
+ cloneAll(posted); cloneAll(fresh.posted);
+});
 
 test('university kind and 4×4 footprint survive full and incremental worker snapshots and dump', () => {
  const { h, posted } = host(), c = createEmpty(32), s = newState(); s.free = 1;

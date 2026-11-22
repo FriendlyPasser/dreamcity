@@ -146,7 +146,7 @@ export function clampAusterityBudgets(sim: Pick<SimState, 'budget' | 'budgets'>)
 }
 
 export const CONSTRUCTION_EDITS: ReadonlySet<string> = new Set([
-  'road', 'zone', 'tree', 'service', 'stop', 'lane', 'track', 'expand',
+  'road', 'zone', 'tree', 'service', 'stop', 'lane', 'track', 'tunnel', 'expand',
 ]);
 
 export function isConstructionEdit(t: string): boolean {
