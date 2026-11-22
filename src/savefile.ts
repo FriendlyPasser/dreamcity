@@ -74,6 +74,7 @@
 // 39  University (#109 step 2): one street-fronting 4×4 campus per city; older saves only change version.
 // 41  Metro (#108 step 3): sim.tunnels, metrostation buildings and mode 'metro' lines.
 // 42  Finer taxes (#112 step 3): optional sim.taxes.ind (工坊/科技园/农田/林场) and sim.taxes.res (拮据/小康/宽裕); absent = follows the master.
+// 43  Project installments and reserve interest (#112 step 5): old cities have no payment plans.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { isTaxes } from './taxes';
@@ -100,7 +101,7 @@ import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
 
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 42;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 43;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -255,6 +256,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  39: raw => ({ ...raw, version: 40 }),
  40: raw => ({ ...raw, version: 41, sim: isObj(raw.sim) ? { ...raw.sim, tunnels: [] } : raw.sim }),
  41: raw => ({ ...raw, version: 42 }),
+ 42: raw => ({ ...raw, version: 43, sim: isObj(raw.sim) ? { ...raw.sim, installments: [], nextInstallmentId: 1 } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -394,6 +396,7 @@ function checkFundingSpend(raw: unknown, field: string): FundingSpend {
 }
 function checkMonthDetail(raw: unknown): MonthBreakdown {
  if (!isObj(raw)) return corrupt('模拟状态 history.detail 无效');
+ for (const k of ['installments', 'reserveInterest'] as const) if (raw[k] !== undefined && (!fin(raw[k]) || (raw[k] as number) < 0)) corrupt(`模拟状态 history.detail.${k} 无效`);
  for (const k of DETAIL_NUMS) if (!fin(raw[k]) || (raw[k] as number) < 0) corrupt(`模拟状态 history.detail.${k} 无效`);
  if (raw.touristTax !== undefined && (!fin(raw.touristTax) || (raw.touristTax as number) < 0 || (raw.touristTax as number) > (raw.taxC as number))) corrupt('模拟状态 history.detail.touristTax 无效');
  const rl = raw.roadByLevel;
@@ -407,11 +410,14 @@ function checkMonthDetail(raw: unknown): MonthBreakdown {
   svc: Object.fromEntries(SERVICE_KINDS.map(k => [k, (raw.svc as Raw)[k] as number])) as Record<ServiceKind, number>,
   freight: raw.freight as number, trees: raw.trees as number, transit: raw.transit as number,
   loanInterest: raw.loanInterest as number, loanRepay: raw.loanRepay as number,
+  ...(raw.installments === undefined ? {} : { installments: raw.installments as number }),
+  ...(raw.reserveInterest === undefined ? {} : { reserveInterest: raw.reserveInterest as number }),
   ...(raw.funding === undefined ? {} : { funding: checkFundingSpend(raw.funding, 'history.detail.funding') }),
  };
 }
 function checkSim(raw: unknown): SimState {
  if (!isObj(raw)) return corrupt('模拟状态缺失');
+ if (raw.installments !== undefined && (!Array.isArray(raw.installments) || !raw.installments.every(isObj))) corrupt('模拟状态 installments 无效');
  if (!isObj(raw.funding) || !FUNDING_KEYS.every(k => isFundingChoice(k, (raw.funding as Raw)[k]))) corrupt('模拟状态 funding 无效');
  const fundingBook = checkFundingSpend(raw.fundingBook, 'fundingBook');
  for (const k of ['taxes', 'ledger', 'demand', 'food', 'daily', 'appl', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
@@ -555,6 +561,19 @@ function checkSim(raw: unknown): SimState {
  if (s.chDone !== 0 && s.chDone !== 1 || (!s.challenge && s.chDone)) bad('chDone');
  if (raw.loans !== undefined && !Array.isArray(raw.loans)) bad('loans');
  if (!Array.isArray(s.loans) || s.loans.length > MAX_ACTIVE_LOANS) bad('loans');
+ if (!Array.isArray(s.installments)) bad('installments');
+ const planIds = new Set<number>();
+ s.installments = s.installments.map(p => {
+  if (!isObj(p) || !int(p.id, 1, 1e9) || planIds.has(p.id as number)) bad('installments.id');
+  planIds.add(p.id as number);
+  if (typeof p.label !== 'string' || !p.label.length || p.label.length > 80) bad('installments.label');
+  if (!int(p.total, 1, 1e9) || !int(p.remaining, 1, p.total as number) || !int(p.monthsLeft, 1, 12)) bad('installments.amount');
+  return { id: p.id as number, label: p.label as string, total: p.total as number, remaining: p.remaining as number, monthsLeft: p.monthsLeft as number };
+ });
+ if (!int(s.nextInstallmentId, 1, 1e9) || [...planIds].some(id => id >= s.nextInstallmentId)) bad('nextInstallmentId');
+ for (const key of ['installments', 'reserveInterest'] as const) {
+  if (s.ledger[key] !== undefined && (!fin(s.ledger[key]) || s.ledger[key]! < 0)) bad(`ledger.${key}`);
+ }
  const loanIds = new Set<number>();
  s.loans = s.loans.map(l => {
   if (!isObj(l)) bad('loans');

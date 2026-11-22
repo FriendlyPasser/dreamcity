@@ -129,12 +129,14 @@ test('festivals and events never move the sim rng or the wish stream; effects of
  // money: 31735 }; same rng.
  // Re-pinned for #111 step 3 (age-differentiated service loads, workforce, commodity demand, and 5-need happiness weights): off was { h: 2766355291, pop: 839, money: 31537 }, on { h: 4247425677, pop: 839, money: 31733 }; same rng.
  const off = play(false), on = play(true);
- assert.deepEqual({ h: off.h, pop: off.pop, money: off.money, rng: off.rng }, { h: 2440844481, pop: 843, money: 31453, rng: -572905870 });
+ // #112 step 5: reserve interest adds ¥10 to this above-¥30,000 demo; population and RNG are unchanged.
+ assert.deepEqual({ h: off.h, pop: off.pop, money: off.money, rng: off.rng }, { h: 3791121038, pop: 843, money: 31463, rng: -572905870 });
  assert.deepEqual(on.rngs, off.rngs, 'the sim rng draws exactly the same numbers every day');
  assert.equal(on.wishRng, off.wishRng, 'and the wishes see the same stream');
  const first = on.moneys.findIndex((m, i) => m !== off.moneys[i]);
  assert.equal(first, firstDay('ginkgo'), 'the first difference is the first day of 银杏祭');
- assert.deepEqual({ h: on.h, pop: on.pop, money: on.money, rng: on.rng }, { h: 3397007036, pop: 843, money: 31649, rng: -572905870 });
+ // Reserve interest adds the same ¥10 with festivals enabled (¥4, ¥3, ¥3).
+ assert.deepEqual({ h: on.h, pop: on.pop, money: on.money, rng: on.rng }, { h: 2690292021, pop: 843, money: 31659, rng: -572905870 });
 });
 
 test('answering every city event changes money and mood only, never the sim rng', () => {
