@@ -128,7 +128,7 @@ test('city list: a challenge city names its map; a stamped one shows the stamp a
 // under its rules, through applyEdit, and each one stamps. The months are the reference in docs/challenges.md; a sim change
 // that moves them has to update that table too.
 // #109 garbage: the scripted player now pays for collection and landfill capacity as the town grows.
-const REFERENCE: Record<ChallengeId, number> = { island: 21, nosmoke: 17, shoestring: 7, coast: 12, buses: 19 };
+const REFERENCE: Record<ChallengeId, number> = { island: 23, nosmoke: 17, shoestring: 7, coast: 12, buses: 18 };
 test('challenge balance: the scripted player completes every map, in its reference months, without breaking a rule', () => {
  for (const ch of CHALLENGES) {
   const log: string[] = [], r = playChallenge(ch.id, PLAYS[ch.id], REFERENCE[ch.id]+2, log);

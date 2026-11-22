@@ -70,6 +70,7 @@ test('填埋场已满：从卡片改造成公园并撤销',async({page,game})=>{
  const landfill=await game.dc(d=>d.list().find((b:any)=>b.kind==='landfill'));
  await game.tool('select');await game.look(landfill.x+1.5,landfill.y+1.5,1.2);await page.mouse.click(720,450);
  await expect(page.locator('#landfill-park')).toBeVisible();
+ expect(await game.dc(d=>d.ready)).toBe(false);
  await page.evaluate(()=>(window as any).releaseStartup());
  await page.waitForFunction(()=>(window as any).dreamcity.ready);
  expect(await game.dc(d=>d.sim.day)).toBe(0);
