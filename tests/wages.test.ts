@@ -46,7 +46,7 @@ test('wages: cut a residential area off its jobs and its income, spending and th
  assert.deepEqual(hb.find, hb.want, 'nothing missing on the shelves');
  assert.ok(hb.bought[2] < hb.find[2], 'but not every appliance was paid for');
  const card = formatBuildingCard(inspectBuilding(c, s, after.a, homes[0]));
- assert.match(card, /买不起/); assert.doesNotMatch(card, /买不到/); assert.match(card, /收入/);
+ assert.match(card, /买不起/); assert.match(card, /缺货（买不到） 0%/); assert.match(card, /收入/);
  assert.ok(after.a.econ.stats.noAfford > 0 && after.a.econ.stats.noFind === 0);
 });
 

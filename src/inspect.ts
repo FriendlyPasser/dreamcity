@@ -14,8 +14,8 @@ import { isLandmark, LANDMARKS, type LandmarkKind } from './landmarks';
 import { UNIVERSITY, universityCustom, workingUniversity } from './university';
 import { isLarge, LARGE, serviceOf } from './large';
 import { attendanceOf, healthOf, healthTarget } from './health';
-import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryLayer, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_ATTRACTION, WIND_EXPOSED } from './neighborhood';
-import { educationOf, techWorkers } from './education';
+import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryGrowthMultiplier, libraryLayer, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_ATTRACTION, WIND_EXPOSED } from './neighborhood';
+import { EDUCATION, educationOf, techWorkers } from './education';
 import { festivalOn } from './festivals';
 import type { JobGap, Employment } from './traffic';
 import { FOOD_CHAIN } from './food';
@@ -202,9 +202,11 @@ export type BuildingReport = {
  // Workplaces: jobs actually taken by commuting or in-house workers.
  filled: number | null;
  // Its place in the food chain (#53): label and value of one card row, and how well it is supplied (0..1).
- food: { label: string; value: string; share: number } | null;
+ food: { label: string; value: string; share: number; purchase?: { good: string; demand: string; bought: number; short: number; poor: number } } | null;
  // Its rows in the newer chains (#103): daily goods, then appliances; empty when it takes part in neither.
- goods: { label: string; value: string; share: number }[];
+ goods: NonNullable<BuildingReport['food']>[];
+ homeMoney?: { income: number; wages: number; tax: number };
+ library?: number;
  // Money (#103 step 3): a home's income and tax; a business's turnover and profit today. Empty without an analysis.
  books: [string, string][];
  // Bus rows (#57), see transitRows.
@@ -241,7 +243,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  if (housesPeople(z)) {
   const edu = educationOf(b), nursery = nurseryCoverage(city).get(idx) ?? 0, workforce = workersOf(b, nursery);
   const library = analysis?.library.get(idx) ?? libraryCoverage(city, serviceBudget(sim, 'school')).get(idx) ?? 0;
-  books.push(['图书馆助学', `覆盖 ${pct(library)} · 教育增长 ${(3.5*(1+library)).toFixed(1)}% 差距 / 天（${(1+library).toFixed(2)}×）；只加快上升，不改变学校目标或回落速度 · 满意度 +${(2*library).toFixed(1)} 个百分点`]);
+  books.push(['图书馆助学', `覆盖 ${pct(library)} · 教育增长 ${(100*EDUCATION.rise*libraryGrowthMultiplier(library)).toFixed(1)}% 差距 / 天（${libraryGrowthMultiplier(library).toFixed(2)}×）；只加快上升，不改变学校目标或回落速度 · 满意度 +${(100*LIBRARY.bonus*library).toFixed(1)} 个百分点`]);
   books.push(['受教育程度', `${edu < .3 ? '低' : edu < .7 ? '中等' : '高'} · ${pct(edu)}`]);
   books.push(['健康度', `${pct(healthOf(b))} · 出勤系数 ${pct(attendanceOf(b))}（工资最多减少 15%，基本收入不变）`]);
   if (analysis) {
@@ -326,6 +328,8 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   employment: job ? { workers: job.workers, employed: job.workers-job.jobless, internal: job.internal, jobless: job.jobless, gap: job.gap } : null,
   filled: analysis && offersJobs(z) ? analysis.traffic.employment.filled.get(b.id) ?? 0 : null,
   food, goods, books, transit, facility: facilityRows(city, sim, analysis, b),
+  homeMoney: hb ? { income: hb.income, wages: hb.wages, tax: hb.tax } : undefined,
+  library: housesPeople(z) ? analysis?.library.get(idx) ?? libraryCoverage(city, serviceBudget(sim, 'school')).get(idx) ?? 0 : undefined,
   needs, worstNeed: worst,
   wealth: housesPeople(z) ? explainWealth(b, city, analysis, sim) : undefined,
  };
@@ -460,10 +464,11 @@ function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, b: B
  if (r.need) {
   // Money (#103 step 3): what the shops had but the home could not pay for is 买不起, said apart from 买不到.
   const want = hb?.want[ci] ?? 0, noFind = want > 0 ? (want-hb!.find[ci])/want : 1-share, noPay = want > 0 ? (hb!.find[ci]-hb!.bought[ci])/want : 0;
-  const parts = [`买到 ${pct(share)}`, ...(noFind >= .01 ? [`买不到 ${pct(noFind)}`] : []), ...(noPay >= .01 ? [`买不起 ${pct(noPay)}`] : [])];
+  const bought = 1-noFind-noPay;
+  const parts = [`买到 ${pct(bought)}`, ...(noFind >= .01 ? [`买不到 ${pct(noFind)}`] : []), ...(noPay >= .01 ? [`买不起 ${pct(noPay)}`] : [])];
   if (noPay >= .05) say('poor');
   if (noFind >= .05) say(home);
-  return { label: w.name, value: `想买 ${n(r.need)} ${u}/天 · ${parts.join(' · ')}`, share };
+  return { label: w.name, value: `想买 ${n(r.need)} ${u}/天 · ${parts.join(' · ')}`, share, purchase: { good: k.id, demand: `${n(r.need)}${u}/天`, bought, short: noFind, poor: noPay } };
  }
  if (r.retail) {
   if (low) say('noStock');
@@ -537,8 +542,22 @@ export function formatBuildingCard(r: BuildingReport): string {
   const e = r.employment;
   if (e && e.workers) lines.push(`<div class="stat"><span>劳动力就业</span><b>${e.employed} / ${e.workers}${e.internal ? `（楼内 ${e.internal}）` : ''}${e.jobless ? ` · 待业 ${e.jobless}` : ''}</b></div>`);
   if (r.filled !== null && r.jobs) lines.push(`<div class="stat"><span>在岗 / 岗位</span><b>${r.filled} / ${r.jobs}</b></div>`);
-  for (const l of [r.food, ...(r.goods ?? [])]) if (l) lines.push(`<div class="stat"><span>${l.label}</span><b>${l.value}</b></div>`);
-  for (const [k, v] of r.books ?? []) lines.push(`<div class="stat"><span>${k}</span><b>${v}</b></div>`);
+  const chains = [r.food, ...(r.goods ?? [])].filter(l => l !== null);
+  if (chains.some(l => l.purchase)) {
+   lines.push(`<div class="purchase-grid">${chains.filter(l => l.purchase).map(l => {
+    const p = l.purchase!, labels = { bought: '买到', short: '缺货（买不到）', poor: '钱不够（买不起）' };
+    const description = (Object.keys(labels) as (keyof typeof labels)[]).map(k => `${labels[k]} ${pct(p[k])}`).join(' · ');
+    return `<div class="purchase-row" data-good="${p.good}"><span>${l.label}</span><div class="purchase-bar" role="img" aria-label="${l.label}：${description}" title="${description}">${(Object.keys(labels) as (keyof typeof labels)[]).map(k => `<i data-seg="${k}" style="width:${Math.max(0, Math.min(1, p[k]))*100}%"></i>`).join('')}</div><b>${p.demand}</b></div>`;
+   }).join('')}</div><div class="purchase-legend"><span data-seg="bought">买到</span><span data-seg="short">缺货</span><span data-seg="poor">钱不够</span></div>`);
+  }
+  for (const l of chains) if (!l.purchase) lines.push(`<div class="stat"><span>${l.label}</span><b>${l.value}</b></div>`);
+  if (r.homeMoney) lines.push(`<div class="home-money">${([['收入', '◈', r.homeMoney.income], ['工资', '⚒', r.homeMoney.wages], ['税款', '▤', r.homeMoney.tax]] as const).map(([label, icon, amount]) => `<span title="${label} / 天"><small>${icon} ${label}</small><b>${money(amount)}</b></span>`).join('')}</div>`);
+  for (const [k, v] of r.books ?? []) {
+   if (k === '收入' && r.homeMoney) continue;
+   if (k === '图书馆助学' && r.library !== undefined) {
+    lines.push(`<section class="home-library" data-library><div class="stat"><span>图书馆助学</span><b>覆盖 ${pct(r.library)}</b></div><progress aria-label="图书馆助学覆盖率" max="1" value="${r.library}"></progress><div class="library-bonus"><span>增长 <b>${libraryGrowthMultiplier(r.library).toFixed(2)}×</b></span><span>满意度 <b>+${(100*LIBRARY.bonus*r.library).toFixed(1)} 点</b></span></div><details><summary>计算说明</summary><p>${v}</p></details></section>`);
+   } else lines.push(`<div class="stat"><span>${k}</span><b>${v}</b></div>`);
+  }
   if (r.wealth) lines.push(`<div class="stat"><span>富裕程度</span><b><span class="wealth-pill ${r.wealth.tier}">${r.wealth.label}</span>人均 ¥${r.wealth.savings.toFixed(1)} · ${r.wealth.reason}</b></div>`);
   for (const [k, v] of r.transit) lines.push(`<div class="stat"><span>${k}</span><b>${v}</b></div>`);
   if (!work) lines.push(`<div class="stat"><span>满意度</span><b>${pct(r.happiness)}</b></div>`);

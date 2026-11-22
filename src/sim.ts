@@ -14,7 +14,7 @@ import { claimReadyGoals, type GoalDef } from './goals';
 import { maybeQueueSoftEvent, liveTraces, type Trace } from './events';
 import { festivalOn, stepFestival, type FestivalNote } from './festivals';
 import { FESTIVAL_FUND, FUNDING_KEYS, fundingOf, monthFunding, newFunding, noFundingSpend, totalFunding, type Funding, type FundingSpend } from './funding';
-import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_FESTIVAL_BOOST } from './neighborhood';
+import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryGrowthMultiplier, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_FESTIVAL_BOOST } from './neighborhood';
 import type { FoodBalance, FoodStats } from './food';
 import { freightFlow, freightNets, netCargo, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
 import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains } from './chains';
@@ -607,8 +607,10 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   for (let i = 0; i < N; i++) if (city.roads[i]) { const r = roadSpec(city.roads[i]); noise[i] += r.noise; for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) { noise[j] += r.side; lv[j] += r.value; } }
   for (const b of city.buildings.values()) {
    const z = ZONE_OF[b.kind];
-   if (z===3) { stamp(pollution, n, b, 6, .45); stamp(noise, n, b, 4, .3); stamp(lv, n, b, 5, -.08); }
-   else if (z===7) { stamp(noise, n, b, 2, .1); stamp(pollution, n, b, 2, .05); } // tech park: clean, a little traffic hum
+   const emission = POLLUTION_EMISSIONS[b.kind];
+   if (emission) stamp(pollution, n, b, emission.radius, emission.amount);
+   if (z===3) { stamp(noise, n, b, 4, .3); stamp(lv, n, b, 5, -.08); }
+   else if (z===7) stamp(noise, n, b, 2, .1); // tech park: clean, a little traffic hum
    else if (z===8) { stamp(noise, n, b, 1, .05); stamp(pollution, n, b, FARM_CLEAN.radius, -FARM_CLEAN.amount); } // farmland soaks up pollution
   else if (z===9) { stamp(lv, n, b, FOREST_VALUE.reach, FOREST_VALUE.value); stamp(pollution, n, b, 3, -.08); stamp(green, n, b, FOREST_VALUE.reach, 0.25); } // forestry (#103): woods lift the land around them
    else if (z===2) { stamp(noise, n, b, 2, .15); stamp(lv, n, b, 4, .025*b.floors); }
@@ -619,8 +621,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
    else if (b.kind==='decor') { const d = decorOf(b); if (d) { stamp(lv, n, b, d.reach, d.value); if (d.id === 'bed') stamp(green, n, b, d.reach, 0.18); } } // #78: no air cleaning
    else if (b.kind==='station') stamp(lv, n, b, 6, .08);
    else if (b.kind==='airport') stamp(noise, n, b, AIRPORT.noiseReach, AIRPORT.noise);
-   else if (b.kind==='landfill') stamp(pollution, n, b, 7, .65);
-   else if (b.kind==='incinerator') { stamp(pollution, n, b, 5, .3); stamp(noise, n, b, 5, .35); }
+   else if (b.kind==='incinerator') stamp(noise, n, b, 5, .35);
    else if (b.kind==='utility') stamp(noise, n, b, 3, .2);
    else if (b.kind==='powerplant') stamp(noise, n, b, 4, .25);
    else if (isCulture(b.kind) && cultureOpen(city, b)) {
@@ -863,6 +864,10 @@ export function canAddFloor(b: Building, a: Pick<Analysis, 'daily' | 'appl' | 'l
 // Farmland cleans the air around it (a belt of farms buffers homes from workshops): pollution removed at the plot, fading
 // out over radius tiles. A tree removes .08 over 2 tiles; a workshop adds .45 over 6.
 export const FARM_CLEAN = { radius: 5, amount: .15 };
+export const POLLUTION_EMISSIONS: Partial<Record<Building['kind'], { radius: number; amount: number }>> = {
+ factory: { radius: 6, amount: .45 }, lab: { radius: 2, amount: .05 },
+ landfill: { radius: 7, amount: .65 }, incinerator: { radius: 5, amount: .3 },
+};
 // A 林场 (#103) lifts land value around it like a stand of trees (a street tree: .07 over 3), a little wider.
 export const FOREST_VALUE = { reach: 4, value: .06 };
 // Average pollution over a building's footprint at or above this marks the lot as polluted.
@@ -900,7 +905,7 @@ export type StepResult = { challenge?: string; // id of a challenge stamped this
 export function step(city: City, s: SimState, useCache = true): StepResult {
  if (s.day > 0 && s.day % 30 === 0) s.popFlow = noPopFlow();
  const a = analyze(city, s, useCache), n = city.size;
- settleEducation(city, a.coverage.school, a.coverage.highschool, b => 1+(a.library.get(b.y*city.size+b.x) ?? 0));
+ settleEducation(city, a.coverage.school, a.coverage.highschool, b => libraryGrowthMultiplier(a.library.get(b.y*city.size+b.x) ?? 0));
  settleHealth(city, a.coverage.clinic, a.coverage.park, a.pollution, a.noise);
  settleGarbage(city, a, s.milestone >= levelFor(150));
  const policy = fundingOf(s);

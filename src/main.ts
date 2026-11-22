@@ -1,4 +1,5 @@
 import { Application, Container, Graphics, Rectangle } from 'pixi.js';
+import { AutoBuildUI } from './autobuildui';
 
 import { City, iso, uniso, zoomAt, seeded, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone } from './core';
 import { ArtCache, mix } from './art';
@@ -27,6 +28,7 @@ import { wirePhoto, enterPhoto, photoOn, photoState } from './photoui';
 import { wireAlbum, albumDialog, albumState } from './albumui';
 import { Celebration, wholeCity, type Size as CelebSize } from './celebrate';
 import { Growth } from './growth';
+import { recordAppearances } from './appearance';
 import { ALBUM_FRAME, ALBUM_ZOOM, THUMB, PHOTO_MAX_BYTES, dataBytes } from './album';
 import { describeWish, rewardText, type Wish } from './wishes';
 import type { Snapshot } from './simhost';
@@ -122,10 +124,11 @@ function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand
 // Snapshots older than the last edit we sent are stale, so only their events (sounds, milestones) are used; snapshots and acks
 // from before the latest load belong to the previous city and are dropped.
 const worker=new Worker(new URL('./sim.worker.ts',import.meta.url),{type:'module'});
-const link=new SimLink(worker,{ack:a=>toolsUI.onAck(a),snapshot:(s,use,list)=>onSnapshot(s,use,list)}),ledger=link.ledger;
+let autoBuild:ReturnType<typeof AutoBuildUI>;
+const link=new SimLink(worker,{ack:a=>toolsUI.onAck(autoBuild.ack(a)),snapshot:(s,use,list)=>onSnapshot(s,use,list)}),ledger=link.ledger;
 if(E2E)link.setDayMs([Infinity,500,80,20]);
 function edit(e:Edit,undoing?:UndoEntry):EditResult{const r=applyEdit(city,sim,e);link.send(e,r,undoing);if(cityId)saves.saveSoon();return r;}
-function loadWorker(){link.load(city,sim);}
+function loadWorker(){autoBuild?.stop();link.load(city,sim);}
 // Saves take the worker's authoritative state (every edit sent before the request applied or refused), not the mirror.
 // cityId: the city being played, its id in 我的城市; null before one is chosen (first visit) and for the stress-test city.
 let cityId:string|null=null;
@@ -164,12 +167,13 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  workerStepMs=s.stepMs;
  const now=performance.now();
  // New buildings rise and settle (growth.ts); with reduced motion they appear at full height at once.
- if(ev.days){if(!reducedMotion.matches)for(const b of list)if(!city.buildings.has(b.id))born.set(b.id,now);}
+ recordAppearances(city.buildings,list,born,now,ev.days>0,reducedMotion.matches);
  hud.snapshot(s,now);
  const level=sim.milestone;
  city.setBuildings(list,s.nextId);city.roads.set(s.roads);city.zones.set(s.zones);city.open.set(s.open);sim=s.sim;
  if(sim.milestone!==level)refreshUnlocks();
  if(s.analysis)analysis=s.analysis;
+ autoBuild.tick();
  hud.foodDays(ev.days);
  if(!photoOn()&&seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}
  mapChanged();refreshBuildingCard();hud.update();toolsUI.refreshExpand();cityUI.syncSoftEvent();updateGuide();updateAlerts();paintWishes(city,sim);applyMs=performance.now()-now;
@@ -287,6 +291,7 @@ const toolsUI=ToolsUI({
 });
 hud.bindDemandTips();
 // After any change to the mirrored city: repaint dirty ground chunks and rebuild the draw list.
+autoBuild=AutoBuildUI(()=>({city,sim,speed,seq:ledger.sentSeq}),edit);
 function mapChanged(){scene.cityVersion++;groundChunks.markChanges();if(tool==='service')refreshUnlocks();render();}
 const changed=mapChanged;
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;}
@@ -479,8 +484,14 @@ input.bindKeyRelease();
 // A hidden tab gets no keyup either (and blur does not always fire first).
 // Leaving the page (tab hidden, window closed, app quit) saves the city; hidden comes first, while the page can still finish.
 input.bindVisibility();
-function sizeToolDock(){const guide=$('#guide'),dock=$('.dock'),top=guide.hidden?parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top')):guide.getBoundingClientRect().bottom+12;dock.style.setProperty('--dock-top',`${top}px`);dock.style.setProperty('--dock-row-height',`${$('.dock-row').getBoundingClientRect().height}px`);}
-const dockObserver=new ResizeObserver(sizeToolDock);dockObserver.observe($('#guide'));dockObserver.observe($('.dock-row'));
+function sizeToolDock(){
+ const legendHeight=$('#layer-legend').offsetHeight;
+ document.documentElement.style.setProperty('--layer-legend-space',`${legendHeight ? legendHeight+12 : 0}px`);
+ const guide=$('#guide'),dock=$('.dock'),top=guide.hidden?parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top')):guide.getBoundingClientRect().bottom+12;
+ dock.style.setProperty('--dock-top',`${top}px`);dock.style.setProperty('--dock-row-height',`${$('.dock-row').getBoundingClientRect().height}px`);
+ placeBuildingCard();
+}
+const dockObserver=new ResizeObserver(sizeToolDock);dockObserver.observe($('#guide'));dockObserver.observe($('.dock-row'));dockObserver.observe($('#layer-legend'));
 let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;sizeToolDock();render();});
 // The simulation clock lives in the worker; each frame only animates, interpolates and reports.
 if(E2E)app.ticker.maxFPS=30;
@@ -526,6 +537,8 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  panKeys:input.panKeys.size,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
  ...(E2E?{ready:startupReady,setDayMs:(ms:readonly number[])=>link.setDayMs(ms),
+  sampleHouseAppearance:(id:number,age:number)=>{const t0=born.get(id),s=sprites.get(id);if(t0===undefined||!s||city.buildings.get(id)?.kind!=='home')return null;
+   scene.applyLight(t0+age);app.render();return {x:s.sprite.x,y:s.sprite.y,scale:s.sprite.scale.x};},
   sampleTreeSway:(x:number,y:number,ages:readonly number[])=>{const b=city.at(x,y);if(reducedMotion.matches||b?.kind!=='tree'||!sprites.has(b.id))return [];
    const now=performance.now();growth.plant(b.id,now);
    return ages.map(age=>{scene.applyLight(now+age*1000);return sprites.get(b.id)!.sprite.skew.x;});},

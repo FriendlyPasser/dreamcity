@@ -183,8 +183,8 @@ test('建筑卡：商店写今天的营业额、利润和货从哪里来；住�
   expect(shop).toContain('今天营业额'); expect(shop).toContain('今天利润'); expect(shop).toMatch(/货从哪里来\s*\S+ (本地|城外)/);
   await expect(page.locator('#card-body .reasons, #card-body .ok-line')).toHaveCount(0);
   expect(shop).not.toMatch(/空置或不生长|状态尚可/);
-  const home = await read(['home', 'highrise', 'house'], '想买');
-  expect(home).toMatch(/想买 \d+ 份\/天 · 买到 \d+%/);
+  const home = await read(['home', 'highrise', 'house'], '钱不够');
+  await expect(page.locator('[data-good="food"] .purchase-bar')).toHaveAttribute('aria-label', /买到 \d+%.*缺货.*钱不够/);
   expect(home).toContain('收入');
   await expect(page.locator('#card-body .reasons, #card-body .ok-line')).toHaveCount(0);
   expect(home).not.toMatch(/空置或不生长|状态尚可/);

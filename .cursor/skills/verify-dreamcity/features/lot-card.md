@@ -11,6 +11,8 @@ With the 浏览 tool (toolbar label; harness `tool --name select`), clicking a b
 
 ## Sub-features
 
+- `home-purchases` (#170): `.purchase-grid` aligns equal-width bars for `[data-good="food|daily|appl"]`, with daily demand beside each. `[data-seg="bought|short|poor"]` represents 买到 / 缺货 / 钱不够; legend and bar titles/accessible labels distinguish stock from affordability. `.home-money` shows income, wages and tax per day with icons. `[data-library] progress` shows coverage, compact growth and satisfaction bonuses; `details` starts closed and opens via 计算说明. Verify food 100% bought, daily goods partly unaffordable, appliances 100% unaffordable at 1440×900 and 390×844; bars must align without horizontal overflow. Deterministic rendering fixture: `e2e/house-detail.spec.ts`.
+
 - `health-row`: 住宅卡显示「健康度」百分比、出勤系数（最低 85%）、「健康因素」的医疗 / 公园覆盖与污染 / 噪音，以及「健康与收入」当天工资减少额；非住宅没有健康行。经画布点击工坊旁住宅，截图 `health/health-card.png`。
 
 - `education-row`: 住宅卡显示受教育程度（低 / 中等 / 高 + %）和教育与收入（科技园在岗、教育上限 / 零教育上限、科技园与工坊日薪对照）。非住宅不显示。覆盖临街保育园时还显示保育园托育、成人参与率提高和新增劳动力；远处住宅没有托育行。截图 `education-nursery/education-home-card.png`。

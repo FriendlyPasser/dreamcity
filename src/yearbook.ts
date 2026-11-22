@@ -14,6 +14,22 @@ export type YearReport = {
  income: number; spend: number; biggestIncome: YearCategory; biggestSpend: YearCategory;
  borrowed: number; repaid: number; months: number;
 };
+export function compareYears(now: YearReport, prev: YearReport | null) {
+ const reports = prev ? [now, prev] : [now];
+ const group = (keys: ('births' | 'entrants' | 'grewUp' | 'left' | 'movedIn' | 'movedOut' | 'income' | 'spend')[]) => {
+  const scale = Math.max(1, ...reports.flatMap(r => keys.map(k => r[k])));
+  return keys.map(key => ({ key, values: reports.map(r => ({ value: r[key], percent: r[key] / scale * 100 })) }));
+ };
+ return {
+  population: group(['births', 'entrants', 'grewUp', 'left']),
+  migration: group(['movedIn', 'movedOut']),
+  finance: group(['income', 'spend']),
+  years: reports.map((r, i) => ({ label: i === 0 ? '今年' : '去年', months: r.months,
+   net: r.movedIn - r.movedOut, topIncome: r.biggestIncome, topSpend: r.biggestSpend,
+   borrowed: r.borrowed, repaid: r.repaid })),
+  populationChange: { from: prev?.population ?? null, to: now.population },
+ };
+}
 export function schoolEntrants(city: City): number {
  let children = 0;
  for (const b of city.buildings.values()) if (housesPeople(ZONE_OF[b.kind])) children += uses(b).r * occOf(b) * readAge(b)[0];

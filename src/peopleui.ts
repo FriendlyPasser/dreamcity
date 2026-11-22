@@ -6,7 +6,7 @@ import { NEED_KINDS, NEED_LABEL, peopleReport, type NeedKind, type NeedRow } fro
 import { ageSummary } from './age';
 import { wealthSummary } from './wealth';
 import { addresses, streetAt, streetsOf } from './names';
-import { yearParagraph, type YearReport } from './yearbook';
+import { compareYears, yearParagraph } from './yearbook';
 
 export type PopSelection = { id?: number | null; street?: { at: number; axis: 'x' | 'y' } | null };
 
@@ -247,26 +247,45 @@ function paintYearbook(sim: SimState) {
  const paragraph = document.createElement('p'); paragraph.textContent = yearParagraph(now, prev);
  const note = document.createElement('p'); note.className = 'yearbook-note';
  note.textContent = '每年 3 月 1 日记下。入学按结算前儿童的十二分之一估算；收支只计已结算月份及提前还本，借款另记。';
- const table = document.createElement('table');
- const head = table.createTHead().insertRow();
- for (const label of ['这一年的记录', '今年', '去年']) { const th = document.createElement('th'); th.scope = 'col'; th.textContent = label; head.append(th); }
- const body = table.createTBody();
- const numeric: [string, keyof YearReport][] = [['出生', 'births'], ['入学', 'entrants'], ['长大', 'grewUp'], ['老人离开', 'left'], ['搬入', 'movedIn'], ['搬出', 'movedOut'], ['现有人口', 'population'], ['收入', 'income'], ['支出', 'spend'], ['借入', 'borrowed'], ['偿还本金', 'repaid']];
- const money = new Set(['income', 'spend', 'borrowed', 'repaid']);
- const row = (label: string, a: string, b: string) => {
-  const tr = body.insertRow(), th = document.createElement('th'); th.scope = 'row'; th.textContent = label; tr.append(th);
-  for (const text of [a, b]) tr.insertCell().textContent = text;
+ const data = compareYears(now, prev);
+ const el = (tag: string, text: string, cls = '') => {
+  const node = document.createElement(tag); node.textContent = text; node.className = cls; return node;
  };
- for (const [label, key] of numeric) {
-  const format = (r: YearReport) => `${money.has(key) ? '¥' : ''}${Math.round(r[key] as number).toLocaleString('zh-CN')}`;
-  row(label, format(now), prev ? format(prev) : '—');
- }
- for (const [label, key] of [['主要收入', 'biggestIncome'], ['主要支出', 'biggestSpend']] as const) {
-  const format = (r: YearReport) => `${r[key].label} ¥${Math.round(r[key].amount).toLocaleString('zh-CN')}`;
-  row(label, format(now), prev ? format(prev) : '—');
- }
- row('已结算月份', `${now.months} 个月`, prev ? `${prev.months} 个月` : '—');
- section.append(title, paragraph, table, note);
+ const number = (n: number) => Math.round(n).toLocaleString('zh-CN');
+ const signed = (n: number) => `${n < 0 ? '−' : n > 0 ? '+' : ''}${number(Math.abs(n))}`;
+ const legend = el('div', '', 'yearbook-legend');
+ data.years.forEach((y, i) => legend.append(el('span', `${y.label} · 已结算 ${y.months} 个月`, `yearbook-year yearbook-y${i}`)));
+ if (!prev) legend.append(el('span', '去年 · 暂无记录', 'yearbook-note'));
+ const labels = { births: '出生', entrants: '入学', grewUp: '长大', left: '老人离开', movedIn: '搬入', movedOut: '搬出', income: '收入', spend: '支出' };
+ const charts = el('div', '', 'yearbook-charts');
+ const group = (title: string, rows: typeof data.population, money = false) => {
+  const block = el('div', '', 'yearbook-group'); block.append(el('h4', title));
+  rows.forEach(row => {
+   const metric = el('div', '', 'yearbook-metric'); metric.dataset.metric = row.key;
+   metric.append(el('strong', labels[row.key]));
+   row.values.forEach((v, i) => {
+    const line = el('div', '', `yearbook-bar-row yearbook-y${i}`);
+    const track = el('span', '', 'yearbook-track');
+    const bar = el('span', '', 'yearbook-bar'); bar.style.width = `${v.percent}%`; track.append(bar); track.setAttribute('aria-hidden', 'true');
+    line.append(el('span', data.years[i].label), track, el('span', money ? `¥${number(v.value)}` : `${number(v.value)} 人`, 'yearbook-value'));
+    metric.append(line);
+   });
+   if (money) data.years.forEach((y, i) => {
+    const top = row.key === 'income' ? y.topIncome : y.topSpend;
+    metric.append(el('div', `${y.label}主要${labels[row.key]}：${top.label} ¥${number(top.amount)}`, `yearbook-top yearbook-y${i}`));
+   });
+   block.append(metric);
+  });
+  charts.append(block); return block;
+ };
+ group('人口 · 同一刻度', data.population);
+ const migration = group('迁移 · 搬入搬出同一刻度', data.migration);
+ data.years.forEach((y, i) => migration.append(el('div', `${y.label}净迁移 ${signed(y.net)} 人 · ${y.net > 0 ? '净迁入' : y.net < 0 ? '净迁出' : '迁入迁出持平'}`, `yearbook-net yearbook-y${i}`)));
+ const population = el('p', `现有人口：${data.populationChange.from === null ? '' : `${number(data.populationChange.from)} → `}${number(data.populationChange.to)} 人${prev ? `（${signed(now.population - prev.population)} 人）` : '（首年记录）'}`, 'yearbook-population');
+ group('财政 · 收入支出同一刻度', data.finance, true);
+ const debt = el('div', '', 'yearbook-debt');
+ data.years.forEach((y, i) => debt.append(el('div', `${y.label}：借入 ¥${number(y.borrowed)} · 偿还本金 ¥${number(y.repaid)}`, `yearbook-y${i}`)));
+ section.append(title, legend, charts, population, debt, paragraph, note);
 }
 
 /** Paint and open the population breakdown modal. */

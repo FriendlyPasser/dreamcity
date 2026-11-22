@@ -67,7 +67,8 @@ test('details omit diagnostic tips and placeholders without changing the remaini
  for (const w of ['loss', 'quiet', 'smog'] as Why[]) assert.ok(r.why.includes(w));
  const html = formatBuildingCard(r);
  for (const text of ['今天营业额', '今天利润', '−¥20', '入住率', '地价', '污染', '工业税']) assert.ok(html.includes(text), text);
- assert.ok(html.includes(voiceLine(r)!));
+ assert.equal(voiceLine(r), null);
+ assert.doesNotMatch(html, /class="voice"/);
  assert.ok(html.endsWith('<div class="stat"><span>工业税</span><b>9%</b></div>'));
  for (const report of [r, { ...r, why: [] }, inspectBuilding(c, s, null, b)]) {
   assert.doesNotMatch(formatBuildingCard(report), /<ul|<li|空置或不生长|状态尚可|ok-line|最近在亏本|周边吸引力不足|污染偏高，科技企业不愿入驻/);
@@ -118,6 +119,21 @@ test('the demo district: good days in every voice, and every sentence agrees wit
  const home = [...c.buildings.values()].find(b => b.kind === 'home' && !card(c, s, a, b).r.why.length)!;
  const { html, line } = card(c, s, a, home);
  assert.ok(GOOD.home.includes(line!)); assert.doesNotMatch(html, /状态尚可|ok-line/);
+});
+
+test('tech parks have no sentence in any state; workshops keep their shared lines', () => {
+ const c = new City(N), b = put(c, 'lab', 10, 18), s = newState(1);
+ const r = inspectBuilding(c, s, analyze(c, s), b);
+ for (const why of [[], ...Object.keys(SAYS).map(w => [w as Why])]) {
+  const report = { ...r, why };
+  assert.equal(voiceOf(report.zone, why[0]), null);
+  assert.equal(voiceLine(report), null);
+  const html = formatBuildingCard(report);
+  assert.doesNotMatch(html, /class="voice"/);
+  assert.match(html, /^<div class="panel-title">科技厂房<small>2 层<\/small><\/div><div class="stat">/);
+ }
+ assert.equal(voiceOf(3, 'quiet'), 'mill');
+ assert.ok(linesOf('quiet', 'mill').includes(voiceLine({ id: 2, zone: 3, why: ['quiet'] })!));
 });
 
 test('unzoned buildings have no sentence', () => {
