@@ -87,6 +87,24 @@ export function towardJobs(city: City, cost: Float32Array, sources: number[], ta
  }
  return { dist, next, src };
 }
+export function visitorPaths(city: City, cost: Float32Array, trips: readonly Trip[]) {
+ const groups = new Map<number, { starts: Set<number>; indices: number[] }>();
+ trips.forEach((t, i) => {
+  let group = groups.get(t.to);
+  if (!group) { group = { starts: new Set(), indices: [] }; groups.set(t.to, group); }
+  group.starts.add(t.from); group.indices.push(i);
+ });
+ const paths: { distance: number; tiles: number[] }[] = new Array(trips.length);
+ for (const [to, group] of groups) {
+  const route = towardJobs(city, cost, [to], group.starts);
+  for (const i of group.indices) {
+   const distance = route.dist[trips[i].from], tiles: number[] = [];
+   if (isFinite(distance)) for (let j = trips[i].from; j >= 0; j = route.next[j]) tiles.push(j);
+   paths[i] = { distance, tiles };
+  }
+ }
+ return paths;
+}
 // Road network components (4-neighbour), -1 off-road. Two road tiles connect iff they share a label.
 export function roadComponents(city: City) {
  const n = city.size, label = new Int32Array(n*n).fill(-1); let next = 0;
@@ -177,7 +195,7 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
   const capped = homes.some(h => h.left > 0 && h.a >= 0 && h.by[7] >= techWorkers(h.workers, h.edu));
   const otherSources = capped ? sources.filter(a => byTile.get(a)!.some(w => w.z !== 7 && left.get(w.id)! > 0)) : sources;
   const otherRoute = otherSources.length === sources.length ? route : towardJobs(city, cost, otherSources, want), claims = new Map<number, Home[]>();
-  const routeOf = (h: Home) => h.by[7] < techWorkers(h.workers, h.edu) ? route : otherRoute;
+  const routeOf = otherRoute === route ? (_h: Home) => route : (h: Home) => h.by[7] < techWorkers(h.workers, h.edu) ? route : otherRoute;
   for (const h of homes) {
    const r = routeOf(h);
    if (h.left > 0 && h.a >= 0 && isFinite(r.dist[h.a])) { const s = r.src[h.a], l = claims.get(s); if (l) l.push(h); else claims.set(s, [h]); }
@@ -185,24 +203,24 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
   if (!claims.size) break;
   let filledNow = 0;
   for (const [s, list] of claims) {
-   const worksHere = byTile.get(s)!, pairs: { h: Home; w: Work; r: ReturnType<typeof towardJobs> }[] = [];
-   const routes = new Map(list.map(h => [h.id, routeOf(h)]));
-   const byDistance = (p: Home, q: Home) => routes.get(p.id)!.dist[p.a]-routes.get(q.id)!.dist[q.a] || p.id-q.id;
-   if (worksHere.some(w => w.z === 7 && left.get(w.id)! > 0)) {
-    const educated = [...list].sort((p, q) => Math.floor(q.edu*10)-Math.floor(p.edu*10) || byDistance(p, q));
-    for (const w of worksHere) if (w.z === 7) for (const h of educated) pairs.push({ h, w, r: routes.get(h.id)! });
-   }
-   for (const h of list.sort(byDistance)) for (const w of worksHere) if (w.z !== 7) pairs.push({ h, w, r: routes.get(h.id)! });
-   for (const { h, w, r } of pairs) {
-     const room = left.get(w.id)!; if (!room || !h.left) continue;
-     const t = Math.min(room, h.left, w.z === 7 ? techWorkers(h.workers, h.edu)-h.by[7] : Infinity); if (t <= 0) continue;
+   const worksHere = byTile.get(s)!;
+   const routes = otherRoute === route ? null : new Map(list.map(h => [h.id, routeOf(h)]));
+   const byDistance = (p: Home, q: Home) => (routes?.get(p.id) ?? route).dist[p.a]-(routes?.get(q.id) ?? route).dist[q.a] || p.id-q.id;
+   const educated = worksHere.some(w => w.z === 7 && left.get(w.id)! > 0) ? [...list].sort((p, q) => Math.floor(q.edu*10)-Math.floor(p.edu*10) || byDistance(p, q)) : null;
+   list.sort(byDistance);
+   const assign = (h: Home, w: Work) => {
+     const room = left.get(w.id)!; if (!room || !h.left) return;
+     const t = Math.min(room, h.left, w.z === 7 ? techWorkers(h.workers, h.edu)-h.by[7] : Infinity); if (t <= 0) return;
+     const r = routes?.get(h.id) ?? route;
      left.set(w.id, room-t); h.left -= t; h.commuting += t; h.by[w.z] += t; filledNow += t;
      const minutes = BASE_COMMUTE+r.dist[h.a]*MINUTES_PER_TILE, bus = seats?.board(h.a, s, t, r.dist[h.a], h.wealth), drive = t-(bus?.n ?? 0);
      h.minutes += minutes*drive; if (bus) { h.minutes += bus.minutes*bus.n; h.bus += bus.n; }
-     if (!drive) continue;
+     if (!drive) return;
      const key = `${h.a}>${s}`, trip = trips.get(key); if (trip) trip.n += drive; else trips.set(key, { from: h.a, to: s, n: drive });
      if (flow) for (let x = h.a; x >= 0; x = r.next[x]) flow[x] += drive;
-   }
+   };
+   if (educated) for (const w of worksHere) if (w.z === 7) for (const h of educated) assign(h, w);
+   for (const h of list) for (const w of worksHere) if (w.z !== 7) assign(h, w);
   }
   if (!filledNow) break;
  }
@@ -262,11 +280,13 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
   if (offersJobs(z)) { const j = Math.max(0, Math.round(jobs(b))); supply += j; if (j > 0) works.push({ id, a, left: j, z }); }
  }
  const carryVisitors = (seats: Seats | null, cost: Float32Array, flow: Float32Array | null) => {
-  for (const t of visitors) {
-   const route = towardJobs(city, cost, [t.to], new Set([t.from]));
-   if (!isFinite(route.dist[t.from])) continue;
-   const boarded = seats?.board(t.from, t.to, t.n, route.dist[t.from])?.n ?? 0;
-   if (flow) for (let i = t.from; i >= 0; i = route.next[i]) flow[i] += t.n-boarded;
+  if (!visitors.length) return;
+  const paths = visitorPaths(city, cost, visitors);
+  for (let k = 0; k < visitors.length; k++) {
+   const t = visitors[k], route = paths[k];
+   if (!isFinite(route.distance)) continue;
+   const boarded = seats?.board(t.from, t.to, t.n, route.distance)?.n ?? 0;
+   if (flow) for (const i of route.tiles) flow[i] += t.n-boarded;
   }
  };
  const cost = new Float32Array(N), flow = new Float32Array(N), bus = transit?.lines.some(l => l.ok) ? transit : null;
