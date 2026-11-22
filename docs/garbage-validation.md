@@ -145,3 +145,11 @@ PW_SWIFTSHADER=1 npx playwright test e2e/garbage.spec.ts e2e/services.spec.ts
 ```
 
 构建仍只有既有 >500 kB chunk 提示。首次浏览器执行为 8 passed / 1 failed：满填埋场用例等待 `#landfill-park` 可见超时（locator 存在但 hidden）。未改运行代码或测试、未放宽断言，原命令完整再跑为上面的 9 passed；该次隐藏状态的根因未确认，不把重跑成功说成已定位或修复问题。
+
+## 满填埋场卡片竞态定位
+
+独立生产构建探针复现了实际隐藏链路：3954.8 ms 画布点击打开满填埋场卡片，4050.3 ms 启动恢复存档的异步回调又调用 `playSave → playCity → replaceCity → hideBuildingCard`，4052.8 ms 发出第三次 Worker load，同一城市的镜头由 zoom 1.2 重置为 0.82。探针记录全程 day=0，且按钮先已显示，排除了 500 ms 日历推进和“填埋量尚未更新”的解释。
+
+根因是启动的 `migrateLegacy → listCities → getCity` 尚未完成时，测试（真实用户也可）已导入并开始操作另一座城市；启动逻辑后来把刚导入且已自动保存的城市再次当作最近存档恢复。修复在应用：启动恢复在每个异步读取后检查原始 load generation，显式切城后不再覆盖现场。没有用重试点击或加长 timeout 掩盖问题。
+
+满场转换用例现在有意挂起首次 IndexedDB 只读事务，在导入、冻结日历、打开卡片后释放启动读取，并等待启动完成，再断言 day=0、镜头仍为 1.2、改公园按钮仍可见，最后执行转换与撤销。定向生产构建回归：`1 passed (10.8s)`。

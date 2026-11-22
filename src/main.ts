@@ -145,7 +145,7 @@ const saves=new SaveManager(saveStore,dumpWorker,()=>ledger.loadSeq,reportSave);
 // Render-side interpolation between fixed ticks: HUD numbers ease from the previous day's values, new buildings grow in.
 const lerp={pop:0,money:0,fromPop:0,fromMoney:0,at:0,ms:500};
 const born=new Map<number,number>();
-let workerStepMs=0,snapshots=0,applyMs=0;
+let workerStepMs=0,snapshots=0,applyMs=0,startupReady=false;
 // Snapshots older than the last edit we sent are stale: only their events (sounds, milestones, the auto-save) count.
 function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  const ev=s.events;snapshots++;
@@ -1215,7 +1215,7 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  growth:{rising:born.size,puffs:growth.puffCount,flashes:growth.flashCount,sways:growth.swayCount,landings:growth.landings,flashed:growth.flashed,swayed:growth.swayed,maxLean:+growth.maxLean.toFixed(3),skipped:growth.skipped},celebration:{active:celeb.active,size:celeb.size,phase:celeb.phase,moving:celeb.moving,count:celeb.count,skipped:celeb.skipped,bursts:celeb.bursts,sparks:celeb.sparkCount,confetti:celeb.confettiCount,glow,flags:glow>0?[...sprites.values()].filter(s=>s.flag?.visible).length:0,albumDue:albumDue.length,still:stillWhy},photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,volume:sound.volume,persist:persistState,lit:[...sprites.values()].filter(s=>s.lit).length,
  panKeys:panKeys.size,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
- ...(E2E?{setDayMs:(ms:readonly number[])=>link.setDayMs(ms),
+ ...(E2E?{ready:startupReady,setDayMs:(ms:readonly number[])=>link.setDayMs(ms),
   sampleTreeSway:(x:number,y:number,ages:readonly number[])=>{const b=city.at(x,y);if(reducedMotion.matches||b?.kind!=='tree'||!sprites.has(b.id))return [];
    const now=performance.now();growth.plant(b.id,now);
    return ages.map(age=>{applyLight(now+age*1000);return sprites.get(b.id)!.sprite.skew.x;});},
@@ -1248,11 +1248,12 @@ loadWorker();groundChunks.resetChunks();setSpeed(1);refreshUnlocks();home();sele
 // Start: carry old saves over once, then go straight back to the most recent city. A first visit asks for a name. Someone who
 // already played without any saved city keeps the demo shown, now kept as a city of its own; a city that will not load opens
 // the list with the reason.
-(async()=>{let list:CityMeta[]=[];
- try{list=await migrateLegacy(saveStore,newId);}catch(e){fail(`读取城市列表失败：${saveErrorText(e)}。`);}
+(async()=>{const seq=ledger.loadSeq;let list:CityMeta[]=[];
+ try{list=await migrateLegacy(saveStore,newId);}catch(e){if(ledger.loadSeq!==seq)return;fail(`读取城市列表失败：${saveErrorText(e)}。`);}
+ if(ledger.loadSeq!==seq)return;
  if(!localStorage.getItem('dreamcity.welcomed'))return openCities();
  const last=list[0];
  if(!last){cityId=newId();edit({t:'rename',name:DEMO_NAME});saves.autoSave();return;}
- try{const g=await saveStore.getCity(last.id);if(g){const note=playSave(g,last.id);return status(`欢迎回到「${g.sim.cityName}」：${dateLabel(g.sim.day)}。${note}`);}}
- catch(e){fail(`读取「${last.name}」失败：${saveErrorText(e)}。`);}
- openCities();})();
+ try{const g=await saveStore.getCity(last.id);if(ledger.loadSeq!==seq)return;if(g){const note=playSave(g,last.id);return status(`欢迎回到「${g.sim.cityName}」：${dateLabel(g.sim.day)}。${note}`);}}
+ catch(e){if(ledger.loadSeq!==seq)return;fail(`读取「${last.name}」失败：${saveErrorText(e)}。`);}
+ openCities();})().finally(()=>{startupReady=true;});

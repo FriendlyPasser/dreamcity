@@ -49,11 +49,31 @@ test('垃圾：分类、预算、图层、四种设施与卡片 @layout',async({
  }
 });
 test('填埋场已满：从卡片改造成公园并撤销',async({page,game})=>{
+ await page.addInitScript(()=>{
+  let release!:()=>void,held=false;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  (window as any).releaseStartup=()=>release();
+  const transaction=IDBDatabase.prototype.transaction;
+  const complete=Object.getOwnPropertyDescriptor(IDBTransaction.prototype,'oncomplete')!;
+  IDBDatabase.prototype.transaction=function(...args:Parameters<IDBDatabase['transaction']>){
+   const tx=transaction.apply(this,args);
+   if(args[1]==='readonly'&&!held){
+    held=true;
+    Object.defineProperty(tx,'oncomplete',{set(handler){complete.set!.call(tx,(event:Event)=>{void gate.then(()=>handler.call(tx,event));});}});
+   }
+   return tx;
+  };
+ });
  await game.boot();await game.dc(d=>d.setDayMs([Infinity,Infinity,Infinity,Infinity]));
  await page.locator('#import-file').setInputFiles({name:'full-landfill.json',mimeType:'application/json',buffer:Buffer.from(wasteTown(true))});
  await expect.poll(()=>game.dc(d=>d.sim.cityName)).toBe('清晨收运町');await game.settled();
  const landfill=await game.dc(d=>d.list().find((b:any)=>b.kind==='landfill'));
  await game.tool('select');await game.look(landfill.x+1.5,landfill.y+1.5,1.2);await page.mouse.click(720,450);
+ await expect(page.locator('#landfill-park')).toBeVisible();
+ await page.evaluate(()=>(window as any).releaseStartup());
+ await page.waitForFunction(()=>(window as any).dreamcity.ready);
+ expect(await game.dc(d=>d.sim.day)).toBe(0);
+ expect(await game.dc(d=>d.camera.zoom)).toBe(1.2);
  await expect(page.locator('#landfill-park')).toBeVisible();
  await page.click('#landfill-park');await game.settled();expect((await game.tile(landfill.x,landfill.y)).kind).toBe('citypark');
  await page.keyboard.press('Control+z');await game.settled();expect((await game.tile(landfill.x,landfill.y)).kind).toBe('landfill');
