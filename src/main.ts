@@ -1,4 +1,5 @@
 import { Application, Container, Graphics, Rectangle } from 'pixi.js';
+import { AutoBuildUI } from './autobuildui';
 
 import { City, iso, uniso, zoomAt, seeded, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone } from './core';
 import { ArtCache, mix } from './art';
@@ -123,10 +124,11 @@ function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand
 // Snapshots older than the last edit we sent are stale, so only their events (sounds, milestones) are used; snapshots and acks
 // from before the latest load belong to the previous city and are dropped.
 const worker=new Worker(new URL('./sim.worker.ts',import.meta.url),{type:'module'});
-const link=new SimLink(worker,{ack:a=>toolsUI.onAck(a),snapshot:(s,use,list)=>onSnapshot(s,use,list)}),ledger=link.ledger;
+let autoBuild:ReturnType<typeof AutoBuildUI>;
+const link=new SimLink(worker,{ack:a=>toolsUI.onAck(autoBuild.ack(a)),snapshot:(s,use,list)=>onSnapshot(s,use,list)}),ledger=link.ledger;
 if(E2E)link.setDayMs([Infinity,500,80,20]);
 function edit(e:Edit,undoing?:UndoEntry):EditResult{const r=applyEdit(city,sim,e);link.send(e,r,undoing);if(cityId)saves.saveSoon();return r;}
-function loadWorker(){link.load(city,sim);}
+function loadWorker(){autoBuild?.stop();link.load(city,sim);}
 // Saves take the worker's authoritative state (every edit sent before the request applied or refused), not the mirror.
 // cityId: the city being played, its id in 我的城市; null before one is chosen (first visit) and for the stress-test city.
 let cityId:string|null=null;
@@ -171,6 +173,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  city.setBuildings(list,s.nextId);city.roads.set(s.roads);city.zones.set(s.zones);city.open.set(s.open);sim=s.sim;
  if(sim.milestone!==level)refreshUnlocks();
  if(s.analysis)analysis=s.analysis;
+ autoBuild.tick();
  hud.foodDays(ev.days);
  if(!photoOn()&&seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}
  mapChanged();refreshBuildingCard();hud.update();toolsUI.refreshExpand();cityUI.syncSoftEvent();updateGuide();updateAlerts();paintWishes(city,sim);applyMs=performance.now()-now;
@@ -288,6 +291,7 @@ const toolsUI=ToolsUI({
 });
 hud.bindDemandTips();
 // After any change to the mirrored city: repaint dirty ground chunks and rebuild the draw list.
+autoBuild=AutoBuildUI(()=>({city,sim,speed,seq:ledger.sentSeq}),edit);
 function mapChanged(){scene.cityVersion++;groundChunks.markChanges();if(tool==='service')refreshUnlocks();render();}
 const changed=mapChanged;
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;}
