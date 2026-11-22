@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, specs } from '../src/core';
-import { analyze, newState } from '../src/sim';
+import { analyze, newState, serviceCoverage } from '../src/sim';
 import { GARBAGE, WASTE_KINDS } from '../src/garbage';
 import { garbageSummary, wasteRows } from '../src/garbageview';
 import { artKey, drawBuilding } from '../src/art';
 import { inspectBuilding, formatBuildingCard, serviceCostTag } from '../src/inspect';
 import { Vehicles } from '../src/vehicles';
 import { Graphics } from 'pixi.js';
-import { wishCandidates, wishStatus, describeWish, GARBAGE_WISH_HOMES, ONBOARDING, type Wish } from '../src/wishes';
+import { wishCandidates, wishStatus, describeWish, stepWishes, wishKey, GARBAGE_WISH_HOMES, ONBOARDING, type Wish } from '../src/wishes';
 
 function town() {
  const city=new City(64),sim=newState();sim.milestone=4;sim.money=1e5;
@@ -72,4 +72,34 @@ test('garbage wish site search is bounded even when thousands of unserved homes 
  for(let y=40;y<180;y+=2)for(let x=8;x<180;x+=2){const b=city.place('home',x,y);if(b)b.trash=100;}
  assert.ok(city.buildings.size>5000);
  assert.equal(run(),small);
+});
+
+test('bounded garbage wish retries advance past disconnected lots without changing the neighborhood',()=>{
+ const city=new City(64),sim=newState();sim.milestone=2;sim.wishOnce=[...ONBOARDING];
+ for(const y of [10,32])for(let x=10;x<=50;x++)city.roads[y*64+x]=1;
+ const home=city.place('home',30,30)!;home.trash=100;
+ const site={x:32,y:30,w:2,d:2};assert.ok(city.canPlace(site.x,site.y,2,2));
+ assert.ok(serviceCoverage(city,'garbage',GARBAGE.radius,[site],false)[home.y*64+home.x]>0);
+ const a=analyze(city,sim),initial=wishCandidates(city,sim,a),before=city.serialize(),rng=sim.rng;
+ assert.equal(initial.some(w=>w.kind==='garbage'),false);
+ sim.wishDeclined=initial.map(w=>({key:wishKey(w),day:0}));
+ for(let day=0;day<10&&!sim.wishes.some(w=>w.kind==='garbage');day++){
+  sim.day=day;
+  const wishRng=sim.wishRng,drafts=wishCandidates(city,sim,a);
+  assert.deepEqual(wishCandidates(city,sim,a),drafts);assert.equal(sim.wishRng,wishRng);
+  stepWishes(city,sim,a);
+ }
+ assert.equal(sim.wishes.find(w=>w.kind==='garbage')?.ref,home.id);
+ assert.deepEqual(city.serialize(),before);assert.equal(sim.rng,rng);
+});
+
+test('bounded garbage wish retries rotate homes as well as lots',()=>{
+ const city=new City(64),sim=newState();sim.milestone=2;sim.wishOnce=[...ONBOARDING];
+ city.roads.fill(1,30*64,31*64);
+ for(let i=0;i<GARBAGE_WISH_HOMES;i++)city.place('home',8+i*2,10)!.trash=100;
+ const home=city.place('home',28,28)!;home.trash=100;
+ const a=analyze(city,sim);
+ assert.equal(wishCandidates(city,sim,a).some(w=>w.kind==='garbage'),false);
+ sim.day=GARBAGE_WISH_HOMES;
+ assert.equal(wishCandidates(city,sim,a).find(w=>w.kind==='garbage')?.ref,home.id);
 });

@@ -107,10 +107,16 @@ const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wi
   find: c => {
    if(!canUse(c.s,'garbage')||[...c.city.buildings.values()].some(b=>b.kind==='garbage'))return [];
    const radius=Math.round(GARBAGE.radius*Math.sqrt(serviceBudget(c.s,'garbage')));
+   const homes=[...c.city.buildings.values()].filter(b=>lived(b)&&trashRatio(b)>.25).sort((a,b)=>a.id-b.id);
+   if(!homes.length)return [];
+   const first=c.s.day%homes.length,turn=Math.floor(c.s.day/homes.length);
    let probes=0;
-   return [...c.city.buildings.values()].filter(b=>lived(b)&&trashRatio(b)>.25).sort((a,b)=>a.id-b.id).slice(0,GARBAGE_WISH_HOMES).filter(b=>{
+   return Array.from({length:Math.min(GARBAGE_WISH_HOMES,homes.length)},(_,i)=>homes[(first+i)%homes.length]).filter(b=>{
     if(probes>=GARBAGE_WISH_PROBES)return false;
-    for(let y=Math.max(0,b.y-radius);y<=Math.min(c.n-2,b.y+radius);y++)for(let x=Math.max(0,b.x-radius);x<=Math.min(c.n-2,b.x+radius);x++){
+    const x0=Math.max(0,b.x-radius),y0=Math.max(0,b.y-radius),width=Math.min(c.n-2,b.x+radius)-x0+1;
+    const sites=width*(Math.min(c.n-2,b.y+radius)-y0+1);
+    for(let i=0;i<sites;i++){
+     const at=(turn*GARBAGE_WISH_PROBES+i)%sites,x=x0+at%width,y=y0+Math.floor(at/width);
      if(!c.city.canPlace(x,y,2,2)||!c.city.openRect(x,y,x+1,y+1)||!cultureOpen(c.city,{x,y,w:2,d:2}))continue;
      if(probes>=GARBAGE_WISH_PROBES)return false;
      probes++;
