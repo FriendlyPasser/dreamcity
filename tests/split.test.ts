@@ -36,3 +36,12 @@ test('architecture note documents ownership', () => {
   assert.match(doc, /shell\.ts/);
   assert.match(doc, /#10/);
 });
+
+test('entrypoint stays within 600 lines and focused UI modules never import it', () => {
+  const main = readFileSync(resolve('src/main.ts'), 'utf8');
+  assert.ok(main.trimEnd().split('\n').length <= 600);
+  for (const name of ['toolsui', 'scene', 'cityui']) {
+    assert.match(main, new RegExp(`from './${name}'`));
+    assert.doesNotMatch(readFileSync(resolve(`src/${name}.ts`), 'utf8'), /from ['"]\.\/main['"]/);
+  }
+});

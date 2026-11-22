@@ -60,5 +60,5 @@ test('demand tip lives outside the dock panels and alerts run per snapshot', asy
  assert.match(hud, /function updateHud/);
  assert.doesNotMatch(hud, /updateAlerts|refreshDemandTips|refreshTrends/);
  assert.match(hudSrc, /function update\(\)\{updateAlerts\(\);refreshDemandTips\(\);refreshTrends\(\);\}/);
- assert.match(main, /hud\.update\(\);refreshExpand\(\);/); // #28 trends, #58 the expansion bar refresh per snapshot too
+ assert.match(main, /hud\.update\(\);toolsUI\.refreshExpand\(\);/); // #28 trends, #58 the expansion bar refresh per snapshot too
 });
