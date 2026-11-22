@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { dateLabel, monthOf } from '../src/seasons';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-// The UI lives in main.ts (behaviour), shell.ts (markup) and tools.ts (catalogs) since #30; source checks read all three.
-const uiSrc = () => ['src/main.ts', 'src/shell.ts', 'src/tools.ts'].map(p => readFileSync(resolve(p), 'utf8')).join('\n');
+// Source checks follow the UI wiring across the entrypoint, input, markup and catalogs.
+const uiSrc = () => ['src/main.ts', 'src/shell.ts', 'src/tools.ts', 'src/input.ts'].map(p => readFileSync(resolve(p), 'utf8')).join('\n');
 
 test('date label reads as founding-year wording without changing the calendar', () => {
  assert.equal(dateLabel(0), '建城第 1 年 · 9 月 1 日');
