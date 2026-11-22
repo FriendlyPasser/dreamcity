@@ -14,7 +14,7 @@ import { claimReadyGoals, type GoalDef } from './goals';
 import { maybeQueueSoftEvent, liveTraces, type Trace } from './events';
 import { festivalOn, stepFestival, type FestivalNote } from './festivals';
 import { FESTIVAL_FUND, FUNDING_KEYS, fundingOf, monthFunding, newFunding, noFundingSpend, totalFunding, type Funding, type FundingSpend } from './funding';
-import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_FESTIVAL_BOOST } from './neighborhood';
+import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryGrowthMultiplier, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_FESTIVAL_BOOST } from './neighborhood';
 import type { FoodBalance, FoodStats } from './food';
 import { freightFlow, freightNets, netCargo, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
 import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains } from './chains';
@@ -900,7 +900,7 @@ export type StepResult = { challenge?: string; // id of a challenge stamped this
 export function step(city: City, s: SimState, useCache = true): StepResult {
  if (s.day > 0 && s.day % 30 === 0) s.popFlow = noPopFlow();
  const a = analyze(city, s, useCache), n = city.size;
- settleEducation(city, a.coverage.school, a.coverage.highschool, b => 1+(a.library.get(b.y*city.size+b.x) ?? 0));
+ settleEducation(city, a.coverage.school, a.coverage.highschool, b => libraryGrowthMultiplier(a.library.get(b.y*city.size+b.x) ?? 0));
  settleHealth(city, a.coverage.clinic, a.coverage.park, a.pollution, a.noise);
  settleGarbage(city, a, s.milestone >= levelFor(150));
  const policy = fundingOf(s);

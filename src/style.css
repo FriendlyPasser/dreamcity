@@ -264,6 +264,27 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 #building-card #street-name{flex:1;min-width:0}
 #building-card .note{margin:0;color:var(--muted);line-height:1.55}
 #building-card .stat>span{white-space:nowrap;flex-shrink:0}
+.purchase-grid{display:grid;grid-template-columns:3em minmax(0,1fr) max-content;gap:8px;margin:12px 0 6px}
+.purchase-row{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;font-variant-numeric:tabular-nums}
+.purchase-row>b{font-size:12px;white-space:nowrap}
+.purchase-bar{display:flex;height:12px;overflow:hidden;border-radius:4px;background:var(--outline-soft)}
+.purchase-bar i{height:100%;flex-shrink:0}
+[data-seg="bought"]{--seg-color:#37876b}
+[data-seg="short"]{--seg-color:#d59a32}
+[data-seg="poor"]{--seg-color:#b15e81}
+.purchase-bar i{background:var(--seg-color)}
+.purchase-legend{display:flex;justify-content:flex-end;gap:10px;font-size:11px;margin-bottom:12px;white-space:nowrap}
+.purchase-legend span:before{content:'';display:inline-block;width:7px;height:7px;background:var(--seg-color);margin-right:3px;border-radius:2px}
+.home-money{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:12px}
+.home-money span{display:grid;gap:4px;min-width:0}
+.home-money small{font-size:11px}
+.home-money b{color:var(--ink);font-size:12px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.home-library{margin-bottom:12px}
+.home-library .stat{margin-bottom:4px}
+.home-library progress{width:100%;height:10px;accent-color:#37876b}
+.library-bonus{display:flex;justify-content:space-between;gap:8px;margin:6px 0;font-size:12px;white-space:nowrap}
+.home-library summary{cursor:pointer;font-size:12px}
+.home-library details p{line-height:1.6;margin:6px 0;overflow-wrap:anywhere}
 .wealth-pill{display:inline-block;padding:0 6px;border-radius:999px;font-size:11px;line-height:1.45;margin-right:4px;border:1px solid var(--outline-soft);white-space:nowrap;vertical-align:1px}
 .wealth-pill.poor{background:#fce9e7;color:#9c3c37}
 .wealth-pill.mid{background:var(--wall-cream);color:var(--ink)}

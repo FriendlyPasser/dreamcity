@@ -17,6 +17,7 @@ export const CLEAN = {
 export const WIND_EXPOSED = 1.5;
 export const NURSERY = { label: specs.nursery.label, cost: 1200, upkeep: 45, reach: 4, desc: '把小手交给老师，街坊也能安心出门上班' } as const;
 export const LIBRARY = { label: specs.library.label, cost: 1500, upkeep: 50, reach: 5, bonus: .02, desc: '借一本书，在窗边坐一会儿；读书让学习更快，也让街坊更开心' } as const;
+export const libraryGrowthMultiplier = (coverage: number): number => 1+coverage;
 export const SHRINE_FESTIVAL_BOOST = .25;
 export const SHRINE_ATTRACTION = 45;
 export const cultureOpen = (city: City, b: Pick<Building, 'x' | 'y' | 'w' | 'd'>) =>
