@@ -50,6 +50,25 @@ export const modeOf = (l: Pick<BusLine, 'mode'>) => MODES[lineMode(l)];
 // Tram track (#108 step 2), per road tile: laid on 街道 (1) and 大道 (3), never on a 小路 (too narrow). value: land value it
 // adds to each lot beside a running tram line (quiet, and the shops near a stop do well).
 export const TRACK = { cost: 40, upkeep: .4, value: .03 };
+export const TRAM_QUIET_CAP = .3;
+
+// Ridden trams replace noisier bus-equivalent road space; only the road's own hum is discounted.
+export function tramQuiet(city: City, plan: TransitPlan, boardings: readonly number[], noise: Float32Array) {
+ if (!plan.lines.some(l => l.ok && l.kind === 'tram')) return;
+ const saved = new Map<number, number>();
+ for (let k = 0; k < plan.lines.length; k++) {
+  const l = plan.lines[k];
+  if (!l.ok || l.kind !== 'tram' || !(boardings[k] > 0)) continue;
+  const pcu = boardings[k]*Math.max(0, MODES.bus.pcu/MODES.bus.capacity-l.mode.pcu/l.mode.capacity);
+  for (const i of new Set(l.path)) saved.set(i, (saved.get(i) ?? 0)+pcu);
+ }
+ for (const [i, pcu] of saved) {
+  if (!city.roads[i]) continue;
+  const r = roadSpec(city.roads[i]), share = Math.min(TRAM_QUIET_CAP, pcu/r.capacity);
+  noise[i] = Math.max(0, noise[i]-r.noise*share);
+  for (const j of neighbours(i, city.size)) if (j >= 0 && !city.roads[j]) noise[j] = Math.max(0, noise[j]-r.side*share);
+ }
+}
 export const TUNNEL = { cost: 250, upkeep: 6 };
 export const isTrackRoad = (v: number) => v === 1 || v === 3;
 const BUS = MODES.bus;
