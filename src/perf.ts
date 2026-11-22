@@ -9,10 +9,11 @@ import { artKey, isSeamlessPlot, plotMaskOf } from './art';
 import type { Season } from './seasons';
 import { stopSpot, planLine, LINE_COLORS } from './transit';
 import { createNew } from './terrain';
+import { transitDistrict } from './balance';
 
 export type Stats = { n: number; mean: number; p50: number; p95: number; p99: number; max: number };
-export type ScenarioName = 'demo' | 'stress' | 'mixed' | 'bus' | 'real';
-export type Scenario = { name: ScenarioName; city: City; sim: SimState; label: string };
+export type ScenarioName = 'demo' | 'stress' | 'mixed' | 'bus' | 'real' | 'multimodal';
+export type Scenario = { name: ScenarioName; city: City; sim: SimState; label: string; fixed?: boolean };
 
 export function statsOf(samples: number[]): Stats {
   if (!samples.length) return { n: 0, mean: 0, p50: 0, p95: 0, p99: 0, max: 0 };
@@ -111,6 +112,10 @@ export function createReal(size = MAP_SIZE): City {
 }
 
 export function loadScenario(name: ScenarioName): Scenario {
+  if (name === 'multimodal') {
+    const { city, sim } = transitDistrict(5000, 'metro');
+    return { name, city, sim, fixed: true, label: '多方式换乘（固定 5000 人快照 · 公交接驳 + 电车主干 + 地铁）' };
+  }
   if (name === 'demo') {
     const city = createDemo(false), sim = newState(7);
     for (let d = 0; d < 30; d++) step(city, sim);
@@ -144,8 +149,15 @@ export type SimMeasure = {
 
 /** Warm then sample day-step, standalone analyze, and SimHost.advance (step + publish + mirror merge). */
 export function measureSim(name: ScenarioName, warm = 10, samples = 40, useCache = true): SimMeasure {
-  const { city, sim } = loadScenario(name);
-  for (let i = 0; i < warm; i++) step(city, sim, useCache);
+  const scenario = loadScenario(name);
+  let { city, sim } = scenario;
+  const saved = scenario.fixed ? { city: city.serialize(), sim: structuredClone(sim) } : null;
+  const reset = () => {
+    if (!saved) return;
+    city = City.from(saved.city); sim = structuredClone(saved.sim);
+    analyze(city, sim, useCache);
+  };
+  for (let i = 0; i < warm; i++) { reset(); step(city, sim, useCache); }
   const stepMs: number[] = [], analyzeMs: number[] = [], advanceMs: number[] = [], publishMs: number[] = [], mergeMs: number[] = [];
   let snap = { buildings: 0, roadBytes: 0, zoneBytes: 0, analysisBytes: 0, transfer: 0 };
   const mirror = new BuildingMirror();
@@ -166,6 +178,8 @@ export function measureSim(name: ScenarioName, warm = 10, samples = 40, useCache
   host.handle({ type: 'load', seq: 1, city: city.serialize(), sim: structuredClone(sim) });
   host.tick(0);
   for (let i = 0; i < samples; i++) {
+    reset();
+    if (saved) { host.handle({ type: 'load', seq: 1, city: saved.city, sim: structuredClone(saved.sim) }); host.tick(0); }
     let t0 = performance.now(); step(city, sim, useCache); stepMs.push(performance.now() - t0);
     t0 = performance.now(); analyze(city, sim, useCache); analyzeMs.push(performance.now() - t0);
     t0 = performance.now(); host.advance(); advanceMs.push(performance.now() - t0);

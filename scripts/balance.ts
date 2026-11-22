@@ -1,9 +1,27 @@
 // Prints density scenarios (#27): `npm run balance` (add `-- --seeds 5` to average more seeds, `--months 24` for longer runs, `--service-months` for the service-limited block).
-import { densityScenario, fundingScenario, loanScenario, runScenario, type Housing, type MonthRow, type ScenarioOpts } from '../src/balance';
+import { densityScenario, fundingScenario, loanScenario, runScenario, transitBalance, transitMonth, TRANSIT_POPULATIONS, TRANSIT_SETUPS, TRANSIT_SETUP_NAMES, type Housing, type MonthRow, type ScenarioOpts } from '../src/balance';
 import { FUNDING_KEYS, fundingExpenseLabel } from '../src/funding';
 const arg = (k: string, d: number) => { const i = process.argv.indexOf(k); return i > 0 ? Number(process.argv[i+1]) || d : d; };
 const seeds = arg('--seeds', 3), months = arg('--months', 12), serviceMonths = arg('--service-months', 24);
 const f = (v: number, d = 0) => v.toFixed(d);
+function printTransit() {
+ console.log('\n### 公共交通：固定人口与用地的月度预测（#108）');
+ console.log('同一网格城，西侧住宅、东侧就业；公交接驳，主干升级电车，再加地铁。固定占用率，不推进日历；月结余是财政抽屉的 30 日预测，非自然增长后的实结。');
+ console.log('| 人口 | 方案 | 车辆 | 通勤人数 | 日乘客 | 换乘 | 分担率 | 平均通勤(分) | PCU·格 | 最大负荷 | 超容量路格 | 月维护 | 月票收 | 交通月净额 | 全城月结余预测 | 建设费 |');
+ console.log('|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+ for (const population of TRANSIT_POPULATIONS) for (const setup of TRANSIT_SETUPS) {
+  const r = transitBalance(population, setup);
+  console.log(`| ${r.population} | ${TRANSIT_SETUP_NAMES[setup]} | ${r.vehicles} | ${f(r.commuters)} | ${f(r.riders)} | ${f(r.transfers)} | ${f(r.share*100, 1)}% | ${f(r.commute, 2)} | ${f(r.pcuTiles)} | ${f(r.peakLoad, 2)} | ${r.congested} | ${f(r.upkeep)} | ${f(r.fares)} | ${f(r.operatingNet)} | ${r.monthlyNet} | ${r.capital} |`);
+ }
+ console.log('\n### 公共交通：自然运行首月（每日样本平均，不固定入住率）');
+ console.log('| 初始人口 | 方案 | 月末人口 | 平均通勤(分) | 日均乘客 | 日均换乘 | 实结月维护 | 实结月票收 | 全城实结月结余 |');
+ console.log('|---|---|---:|---:|---:|---:|---:|---:|---:|');
+ for (const population of TRANSIT_POPULATIONS) for (const setup of TRANSIT_SETUPS) {
+  const r = transitMonth(population, setup);
+  console.log(`| ${r.population} | ${TRANSIT_SETUP_NAMES[setup]} | ${r.endPopulation} | ${f(r.commute, 2)} | ${f(r.riders, 1)} | ${f(r.transfers, 1)} | ${r.upkeep} | ${r.fares} | ${r.monthlyNet} |`);
+ }
+}
+if (process.argv.includes('--transit-only')) { printTransit(); process.exit(0); }
 function printFunding() {
  console.log('\n### 补贴与经费：同一产业街区，默认档 vs 最高支出档（12 个月）');
  const base = fundingScenario(false), high = fundingScenario(true);
@@ -115,3 +133,4 @@ for (const p of ['imports', 'self', 'cut', 'cutNoWood'] as IndustryPlan[]) conso
 }
 
 printFunding();
+printTransit();

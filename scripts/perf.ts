@@ -4,7 +4,7 @@ import { hostname } from 'node:os';
 import { cpus, totalmem, arch } from 'node:os';
 import { measureSim, measureBreakdown, measurePaths, measureTextureKeys, measureCacheChurn, loadScenario, type ScenarioName } from '../src/perf.ts';
 
-const names: ScenarioName[] = ['demo', 'mixed', 'real', 'stress', 'bus'];
+const names: ScenarioName[] = ['demo', 'mixed', 'real', 'stress', 'bus', 'multimodal'];
 const cpu = cpus()[0]?.model?.trim() ?? 'unknown';
 const mem = (totalmem() / 1e9).toFixed(1);
 const when = new Date().toISOString();
@@ -15,6 +15,7 @@ console.log(`- 主机：${hostname()} · ${arch()} · ${cpu} · ${mem} GB`);
 console.log(`- 运行时：Node ${process.version}（不含浏览器渲染 / WebGL）`);
 console.log(`- 脚本：\`scripts/perf.ts\` / \`src/perf.ts\``);
 console.log(`- 样本：预热 10 天，采样 40 天；寻路 200 次\n`);
+console.log('- multimodal：每个单日样本重置到相同 5000 人快照并预分析，重置不计时；避免自然流失把换乘负载变成空线。其它场景仍连续运行。\n');
 
 console.log(`## 场景规模\n`);
 console.log(`| 场景 | 建筑 | 人口 | 岗位 |`);
