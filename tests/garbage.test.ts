@@ -1,0 +1,187 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { City, type Building } from '../src/core';
+import { analyze, census, newState, serviceBudget, step } from '../src/sim';
+import { GARBAGE, WASTE, WASTE_KINDS, garbageGeneration, settleGarbage } from '../src/garbage';
+import { applyEdit, beginUndo, finishUndo, type Edit } from '../src/edits';
+import { levelFor } from '../src/progress';
+import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
+import { TRUCK } from '../src/freight';
+
+function fixture() {
+ const city = new City(64), sim = newState(7);
+ city.roads.fill(1, 20*64, 21*64); sim.milestone = levelFor(150); sim.money = 100000;
+ const home = city.place('home', 12, 18)!, shop = city.place('shop', 16, 18)!, factory = city.place('factory', 20, 18)!, lab = city.place('lab', 24, 18)!;
+ city.place('utility', 8, 18); home.health = 1;
+ return { city, sim, home, shop, factory, lab };
+}
+const sum = (m: ReadonlyMap<number, number>) => [...m.values()].reduce((s, n) => s+n, 0);
+function waste() {
+ const f = fixture(), station = f.city.place('garbage', 12, 21)!, recycler = f.city.place('recycler', 16, 21)!, incinerator = f.city.place('incinerator', 20, 21)!, landfill = f.city.place('landfill', 24, 21)!;
+ return { ...f, station, recycler, incinerator, landfill };
+}
+function undoable(city: City, sim: ReturnType<typeof newState>, e: Edit) {
+ const before = beginUndo(city, sim, e)!; assert.ok(before); assert.ok(applyEdit(city, sim, e).ok);
+ return finishUndo(city, sim, before);
+}
+
+test('generation follows final bought/sold/produced units, not demand or capacity; analyze is pure', () => {
+ const { city, sim, home, shop, factory, lab } = fixture();
+ const a = analyze(city, sim), gen = garbageGeneration(city, a), h = a.econ.homes.get(home.id)!;
+ assert.ok(h.bought.reduce((s, n) => s+n, 0) > 0);
+ assert.equal(gen.get(home.id), h.bought.reduce((s, n) => s+n, 0)*GARBAGE.home);
+ for (const b of [shop, factory, lab]) {
+  let units = 0;
+  for (const bal of [a.food, a.daily, a.appl]) {
+   const r = bal.role.get(b.id); if (!r) continue;
+   const g = bal.groups[bal.group.get(b.id)!];
+   units += b === shop ? g.sold*r.retail/g.retail*GARBAGE.shop : g.proc > 0 ? g.local*r.proc/g.proc*GARBAGE.industry : 0;
+  }
+  assert.equal(gen.get(b.id), units); assert.ok(units > 0);
+ }
+ const before = city.serialize(); analyze(city, sim); assert.deepEqual(city.serialize(), before);
+ const scaled = structuredClone(a); for (const b of scaled.econ.homes.values()) b.bought = b.bought.map(v => v/2);
+ assert.equal(garbageGeneration(city, scaled).get(home.id), gen.get(home.id)!/2);
+ settleGarbage(city, a, true); assert.equal(home.trash, gen.get(home.id));
+ for (const h of a.econ.homes.values()) h.bought.fill(0);
+ assert.equal(garbageGeneration(city, a).get(home.id), 0);
+ assert.equal(garbageGeneration(new City(16), analyze(new City(16), newState())).size, 0);
+});
+
+test('attained town milestone gates generation; trash accumulates without collection and is bounded', () => {
+ const { city, sim, home } = fixture(); sim.milestone = levelFor(50);
+ for (let d = 0; d < 4; d++) step(city, sim);
+ assert.equal(home.trash ?? 0, 0); assert.ok(sim.milestone < levelFor(150));
+ sim.milestone = levelFor(150); step(city, sim); assert.ok(home.trash! > 0);
+ const a = analyze(city, sim); home.trash = GARBAGE.trashCap;
+ settleGarbage(city, a, true); assert.equal(home.trash, GARBAGE.trashCap);
+});
+
+test('total isolated satisfaction loss including land value is at most .08; sorting costs .01', () => {
+ const { city, sim, home } = fixture();
+ city.place('police', 2, 18); city.place('fire', 4, 18); city.place('clinic', 6, 21); city.place('school', 8, 21); city.place('park', 10, 21);
+ for (const ratio of [0, .1, .5, 1]) {
+  home.trash = 0; const clean = analyze(city, sim), i = home.y*64+home.x;
+  home.trash = GARBAGE.trashCap*ratio; const dirty = analyze(city, sim);
+  const loss = clean.happiness[i]-dirty.happiness[i]; assert.ok(loss >= -1e-7 && loss <= .08*ratio+1e-7, `${ratio}: ${loss}`);
+  assert.ok(clean.landValue[i]-dirty.landValue[i] <= GARBAGE.landPenalty*ratio+1e-7);
+  assert.ok(dirty.landValue[i] <= clean.landValue[i]);
+  sim.sorting = true; const sorted = analyze(city, sim); sim.sorting = false;
+  assert.ok(dirty.happiness[i]-sorted.happiness[i] <= .0100001);
+ }
+});
+
+test('station collects along its road catchment, stops at storage cap, and adds exact truck PCE', () => {
+ const { city, sim, home, station } = waste(); home.trash = 80;
+ const a = analyze(city, sim); assert.equal(a.garbage.collected.get(station.id), 80);
+ const road = 20*64+12; assert.ok(a.traffic.flow[road] >= a.garbage.flow[road]);
+ assert.ok(Math.abs(a.garbage.flow[road]-80/TRUCK.load*TRUCK.pce*TRUCK.peak) < 1e-6);
+ settleGarbage(city, a, false); assert.equal(home.trash, 0); assert.equal(station.store, 80);
+ city.remove([...city.buildings.values()].find(b => b.kind === 'recycler')!.id);
+ city.remove([...city.buildings.values()].find(b => b.kind === 'incinerator')!.id);
+ city.remove([...city.buildings.values()].find(b => b.kind === 'landfill')!.id);
+ station.store = GARBAGE.storeCap; home.trash = 80;
+ assert.equal(sum(analyze(city, sim).garbage.collected), 0);
+ station.store = GARBAGE.storeCap-10; const partial = analyze(city, sim); assert.equal(sum(partial.garbage.collected), 10);
+ settleGarbage(city, partial, false); assert.equal(station.store, GARBAGE.storeCap); assert.equal(home.trash, 70);
+ const far = city.place('home', 55, 18)!; far.trash = 50; station.store = 0; home.trash = 0;
+ assert.equal(sum(analyze(city, sim).garbage.collected), 0);
+ city.roads[20*64+14] = 0; home.trash = 30;
+ assert.equal(analyze(city, sim).garbage.removed.get(home.id), 30, 'station and home remain on the same side of the break');
+});
+
+test('each processor has bounded throughput; landfill is dirty and finite, recycler clean, incinerator powers actual processing', () => {
+ for (const kind of ['landfill', 'incinerator', 'recycler'] as const) {
+  const { city, sim } = fixture(), station = city.place('garbage', 12, 21)!, p = city.place(kind, 20, 21)!;
+  const empty = analyze(city, sim); assert.equal(empty.garbage.processed.size, 0); assert.equal(empty.garbage.power, 0);
+  station.store = 600; const a = analyze(city, sim), i = p.y*64+p.x;
+  const expected = kind === 'recycler' ? 100 : WASTE[kind].throughput;
+  assert.equal(a.garbage.processed.get(p.id), expected);
+  if (kind === 'landfill') { assert.ok(a.pollution[i] >= .65); assert.equal(a.garbage.power, 0); assert.equal(a.garbage.raw.size, 0); }
+  if (kind === 'incinerator') {
+   assert.ok(a.pollution[i] >= .3 && a.noise[i] >= .35); assert.equal(a.garbage.power, expected*GARBAGE.power);
+   assert.equal(a.utility.capacity-empty.utility.capacity, expected*GARBAGE.power);
+   sim.budgets.utility = 1.5; const boosted = analyze(city, sim); assert.equal(boosted.utility.capacity-a.utility.capacity, 1000);
+  }
+  if (kind === 'recycler') { assert.equal(a.pollution[i], empty.pollution[i]); assert.equal(a.garbage.raw.get(p.id)!.daily, expected*GARBAGE.wood); }
+  settleGarbage(city, a, false); assert.equal(station.store, 600-expected);
+  if (kind === 'landfill') {
+   assert.equal(p.fill, expected); p.fill = GARBAGE.landfillCap-3; station.store = 100;
+   const last = analyze(city, sim); assert.equal(last.garbage.processed.get(p.id), 3); settleGarbage(city, last, false);
+   assert.equal(p.fill, GARBAGE.landfillCap); assert.equal(sum(analyze(city, sim).garbage.processed), 0); assert.equal(station.store, 97);
+  }
+ }
+});
+
+test('recycled wood and parts enter balances on their own component, including a network without a gate', () => {
+ const { city, sim, station, recycler } = waste(); station.store = 400;
+ city.roads[20*64] = 0; city.roads[20*64+63] = 0;
+ const a = analyze(city, sim), amount = a.garbage.processed.get(recycler.id)!;
+ assert.equal(a.daily.role.get(recycler.id)!.raw, amount*GARBAGE.wood);
+ assert.equal(a.appl.role.get(recycler.id)!.raw, amount*GARBAGE.parts);
+ assert.equal(a.daily.stats.raw, amount*GARBAGE.wood); assert.equal(a.appl.stats.raw, amount*GARBAGE.parts);
+ assert.ok(a.daily.stats.local > 0 && a.appl.stats.local > 0); assert.equal(a.appl.stats.rawIn, 0);
+ const detached = city.place('recycler', 40, 40)!; assert.ok(!a.appl.role.has(detached.id));
+ const replay = City.from(city.serialize()), state = structuredClone(sim);
+ step(city, sim); step(replay, state); assert.deepEqual(city.serialize(), replay.serialize()); assert.deepEqual(sim, state);
+});
+
+test('sorting increases recycling and reduces incineration then landfill; all accepted quantities conserve storage', () => {
+ const { city, sim, station, recycler, incinerator, landfill } = waste(); station.store = 600; sim.budgets.garbage = .5;
+ const off = analyze(city, sim).garbage;
+ // More recycler capacity exposes the composition split rather than its throughput cap.
+ city.place('recycler', 28, 21); city.place('recycler', 32, 21); city.place('recycler', 36, 21);
+ city.place('recycler', 40, 21); city.place('recycler', 44, 21); city.place('recycler', 48, 21);
+ const before = analyze(city, sim).garbage; sim.sorting = true; const after = analyze(city, sim).garbage;
+ const recycling = (p: typeof after) => [...p.processed].filter(([id]) => city.buildings.get(id)!.kind === 'recycler').reduce((s, [, n]) => s+n, 0);
+ assert.ok(recycling(after) > recycling(before)); assert.ok((after.processed.get(landfill.id) ?? 0) < (before.processed.get(landfill.id) ?? 0));
+ assert.equal(after.processed.get(incinerator.id), before.processed.get(incinerator.id));
+ station.store = 100; sim.sorting = false; const lowOff = analyze(city, sim).garbage; sim.sorting = true; const lowOn = analyze(city, sim).garbage;
+ assert.ok((lowOn.processed.get(incinerator.id) ?? 0) < (lowOff.processed.get(incinerator.id) ?? 0));
+ assert.equal(sum(lowOn.processed), sum(lowOn.consumed)); assert.equal(sum(lowOn.processed), 100);
+ assert.ok(off.processed.has(recycler.id));
+});
+
+test('garbage budget scales only waste collection/processing/upkeep, not other service coverage', () => {
+ const { city, sim, home, station, landfill, recycler, incinerator } = waste(); station.store = 600; home.trash = 100;
+ city.remove(recycler.id); city.remove(incinerator.id);
+ const other = city.place('home', 14, 18)!; other.trash = 100;
+ sim.budgets.garbage = .5; const low = analyze(city, sim); sim.budgets.garbage = 1.5; const high = analyze(city, sim);
+ assert.equal(high.garbage.processed.get(landfill.id)!/low.garbage.processed.get(landfill.id)!, 3);
+ assert.ok(sum(high.garbage.collected) > sum(low.garbage.collected));
+ for (const k of ['utility', 'police', 'fire', 'school', 'clinic', 'park'] as const) assert.deepEqual(high.coverage[k], low.coverage[k]);
+ assert.equal(census(city).upkeepByService.garbage, WASTE.garbage.upkeep+WASTE.landfill.upkeep);
+});
+
+test('facility placement enforces unlock/frontage, freebuild bypasses price; sorting and park conversion undo safely', () => {
+ const city = new City(64), sim = newState(); city.roads.fill(1, 20*64, 21*64); sim.money = 100000;
+ for (const [kind, population] of [['garbage', 150], ['landfill', 150], ['recycler', 400], ['incinerator', 1000]] as const) {
+  sim.milestone = levelFor(population)-1; assert.equal(applyEdit(city, sim, { t: 'service', kind, p: { x: 4, y: 21 } }).ok, false);
+  sim.milestone++; assert.equal(applyEdit(city, sim, { t: 'service', kind, p: { x: 4, y: 30 } }).ok, false);
+  const undo = undoable(city, sim, { t: 'service', kind, p: { x: 4, y: 21 } }); assert.ok(applyEdit(city, sim, { t: 'undo', rec: undo }).ok);
+ }
+ const policy = undoable(city, sim, { t: 'sorting', on: true }); assert.equal(sim.sorting, true); assert.ok(applyEdit(city, sim, { t: 'undo', rec: policy }).ok); assert.equal(sim.sorting, false);
+ const landfill = city.place('landfill', 8, 21)!; assert.equal(applyEdit(city, sim, { t: 'landfillPark', id: landfill.id }).ok, false);
+ landfill.fill = GARBAGE.landfillCap; const money = sim.money, rec = undoable(city, sim, { t: 'landfillPark', id: landfill.id });
+ const park = city.at(8, 21)!; assert.equal(park.kind, 'citypark'); assert.deepEqual([park.w, park.d], [3, 3]); assert.equal(sim.money, money-GARBAGE.conversion);
+ assert.ok(applyEdit(city, sim, { t: 'undo', rec }).ok); assert.equal(city.at(8, 21)!.fill, GARBAGE.landfillCap); assert.equal(sim.money, money);
+ sim.free = 1; sim.milestone = 0; sim.money = 0; assert.ok(applyEdit(city, sim, { t: 'service', kind: 'incinerator', p: { x: 4, y: 21 } }).ok);
+});
+
+test('v41 migration fills garbage defaults and historical budgets; v42 validates state and steps after roundtrip', () => {
+ const { city, sim, home, station, landfill } = waste(); home.trash = 12; station.store = 30; landfill.fill = 55; sim.sorting = true;
+ sim.day = 29; step(city, sim);
+ const game = () => ({ city: city.serialize(), sim, savedAt: 1 });
+ assert.equal(SAVE_VERSION, 42); const back = decodeSaveFile(encodeSaveFile(game())); assert.deepEqual(back.city, game().city); assert.equal(back.sim.sorting, true);
+ const old = structuredClone(toStored(game())); old.version = 41; delete (old.sim as Partial<typeof sim>).sorting; delete (old.sim.budgets as Partial<typeof sim.budgets>).garbage;
+ for (const b of old.city.buildings) { delete b.trash; delete b.store; delete b.fill; }
+ for (const p of old.sim.history) if (p.detail) delete (p.detail.svc as Partial<typeof p.detail.svc>).garbage;
+ const loaded = readSave(old); assert.equal(loaded.sim.sorting, false); assert.equal(loaded.sim.budgets.garbage, 1); assert.equal(loaded.city.buildings.find(b => b.id === home.id)!.trash, 0);
+ assert.ok(loaded.sim.history.length > 0); assert.equal(loaded.sim.history[0].detail!.svc.garbage, 0);
+ assert.doesNotThrow(() => step(City.from(loaded.city), loaded.sim));
+ for (const [id, field, bad] of [[home.id, 'trash', -1], [home.id, 'trash', Infinity], [home.id, 'store', 1], [station.id, 'store', 601], [landfill.id, 'fill', GARBAGE.landfillCap+1]] as const) {
+  const broken = toStored(game()); (broken.city.buildings.find(b => b.id === id)! as Building)[field] = bad; assert.throws(() => readSave(broken));
+ }
+ const badSorting = toStored(game()); (badSorting.sim as unknown as { sorting: unknown }).sorting = 1; assert.throws(() => readSave(badSorting));
+ assert.equal(serviceBudget(loaded.sim, 'garbage'), 1);
+});

@@ -1,4 +1,5 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
+import { GARBAGE, WASTE, isWaste, trashRatio, planGarbage, settleGarbage, type GarbagePlan } from './garbage';
 import { arrivalSites, touristTrips, touristSpending, isPassenger, PASSENGER_SITES, TOURIST } from './tourism';
 import { decorOf } from './decor';
 import { isLandmark, LANDMARKS } from './landmarks';
@@ -46,10 +47,11 @@ import { blendedRes, bizRate, cloneTaxes, indRate, type IndTaxKey, type Taxes } 
 // services, trees and transit.
 export type Ledger = { tax: number; roads: number; services: number; trees: number; imports: number; exports: number; fares: number; transit: number; taxR: number; wages: number; loanInterest: number; loanRepay: number; installments?: number; reserveInterest?: number; funding?: FundingSpend };
 export type Budgets = Record<ServiceKind, number>;
-export const SVC_NAME: Record<ServiceKind, string> = { utility: '水电', police: '治安', fire: '消防', school: '教育', clinic: '医疗', park: '公园' };
-export const newBudgets = (v = 1): Budgets => ({ utility: v, police: v, fire: v, school: v, clinic: v, park: v });
+export const SVC_NAME: Record<ServiceKind, string> = { garbage: '垃圾', utility: '水电', police: '治安', fire: '消防', school: '教育', clinic: '医疗', park: '公园' };
+export const newBudgets = (v = 1): Budgets => ({ garbage: v, utility: v, police: v, fire: v, school: v, clinic: v, park: v });
 export const serviceBudget = (s: Pick<SimState, 'budget'> & Partial<Pick<SimState, 'budgets'>>, k: ServiceKind): number => s.budgets?.[k] ?? s.budget ?? 1;
 export type SimState = {
+ sorting: boolean;
  yearFlow: YearFlow; yearReport: YearReport | null; yearPrev: YearReport | null; yearSeen: number;
  day: number; money: number; rng: number; demand: Demand; pop: number; jobs: number; lastIncome: number; lastUpkeep: number;
  taxes: Taxes; budget: number; budgets: Budgets; happiness: number; ledger: Ledger; commute: number;
@@ -159,6 +161,7 @@ export const ROAD_COST = 20, TREE_COST = 30, START_MONEY = 20000, ROAD_REACH = 3
 export const MAX_FLOORS: Record<Zone, number> = { 0: 0, 1: 5, 2: 3, 3: 2, 4: 2, 5: 10, 6: 4, 7: 3, 8: 1, 9: 1 };
 export const SERVICES: Record<ServiceKind, { label: string; cost: number; upkeep: number; radius: number; desc: string }> = {
  // utility has no radius: it feeds every street-front lot through the roads, up to its capacity (see utilitySupply).
+ garbage: { ...WASTE.garbage, radius: GARBAGE.radius },
  utility: { label: '水电站', cost: 3000, upkeep: 200, radius: 0, desc: '没有水电，分区不会生长，居民也住不久' },
  police: { label: '派出所', cost: 2000, upkeep: 100, radius: 16, desc: '治安让居民安心' },
  fire: { label: '消防站', cost: 2000, upkeep: 100, radius: 16, desc: '消防覆盖让居民安心' },
@@ -179,7 +182,7 @@ export const newState = (seed = 1): SimState => ({
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3, farm: 0, mill: 0, forest: 0, lab: 0 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
  taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, budgets: newBudgets(), happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0, imports: 0, exports: 0, fares: 0, transit: 0, taxR: 0, wages: 0, loanInterest: 0, loanRepay: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, tutorial: -1, history: [], historyFrom: 0,
  cityName: '未命名街区', goalsDone: [], facade: 0, pendingEvent: null, eventDay: 0, moodBoost: 0, migrants: 0, movedIn: 0, popFlow: noPopFlow(), popYear: noPopYear(),
- yearFlow: noYearFlow(), yearReport: null, yearPrev: null, yearSeen: -1,
+ sorting: false, yearFlow: noYearFlow(), yearReport: null, yearPrev: null, yearSeen: -1,
  food: noChain(), daily: noChain(), appl: noChain(), trade: { imports: 0, exports: 0 }, lines: [], nextLine: 1, riders: 0, lanes: [], tracks: [], tunnels: [], streets: [],
  wishes: [], wishSeq: 1, wishRng: (seed^WISH_SALT)|0, wishNext: 0, wishDeclined: [], wishOnce: [],
  festLast: [0, 0, 0, 0], festGain: 0, tourists: 0, touristTax: 0, festTourists: 0, eventRng: (seed^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [], free: 0, challenge: '', chMonths: 0, chDone: 0,
@@ -192,7 +195,7 @@ export const newState = (seed = 1): SimState => ({
 // A state without history starts recording on its current day (see MonthPoint).
 // Food fields of a month point recorded before #53: nothing was eaten or traded, nobody went hungry.
 const MONTH_FOOD = { food: 0, fed: 1, imports: 0, exports: 0 };
-export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...s, budgets: s.budgets ? { ...newBudgets(s.budget ?? 1), ...s.budgets } : newBudgets(s.budget ?? 1), popFlow: s.popFlow ? { movedIn: s.popFlow.movedIn ?? 0, movedOut: s.popFlow.movedOut ?? 0, reasons: { ...noPopFlow().reasons, ...s.popFlow.reasons } } : noPopFlow(), popYear: s.popYear ? { day: s.popYear.day ?? -1, births: s.popYear.births ?? 0, grewUp: s.popYear.grewUp ?? 0, left: s.popYear.left ?? 0 } : noPopYear(), history: s.history ? s.history.map(p => ({ ...MONTH_FOOD, ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: cloneTaxes({ ...newState().taxes, ...s.taxes }), ledger: { ...newState().ledger, ...s.ledger }, demand: { ...newState().demand, ...s.demand }, food: { ...noChain(), ...s.food }, daily: { ...noChain(), ...s.daily }, appl: { ...noChain(), ...s.appl }, trade: { ...newState().trade, ...s.trade }, lines: s.lines ? s.lines.map(l => ({ ...l, stops: [...l.stops] })) : [], lanes: s.lanes ? [...s.lanes] : [], streets: s.streets ? s.streets.map(p => ({ ...p })) : [], wishes: s.wishes ? s.wishes.map(w => ({ ...w })) : [], wishRng: s.wishRng ?? ((s.rng ?? 1)^WISH_SALT)|0, wishDeclined: s.wishDeclined ? s.wishDeclined.map(d => ({ ...d })) : [], wishOnce: s.wishOnce ? [...s.wishOnce] : [], festLast: s.festLast ? [...s.festLast] : [0, 0, 0, 0], eventRng: s.eventRng ?? ((s.rng ?? 1)^EVENT_SALT)|0, eventOnce: s.eventOnce ? [...s.eventOnce] : [], traces: s.traces ? s.traces.map(t => ({ ...t })) : [], econ: { ...noEcon(), ...s.econ }, book: { ...newState().book, ...s.book }, bookMore: { ...newState().bookMore, ...s.bookMore }, freight: { ...noFreight(), ...s.freight }, installments: (s.installments ?? []).map(p => ({ ...p })), nextInstallmentId: s.nextInstallmentId ?? 1, loans: s.loans ? s.loans.map(l => ({ ...l })) : [], nextLoanId: s.nextLoanId ?? 1, austerity: s.austerity ? { ...s.austerity } : noAusterity() });
+export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...s, budgets: s.budgets ? { ...newBudgets(s.budget ?? 1), ...s.budgets, garbage: s.budgets.garbage ?? 1 } : newBudgets(s.budget ?? 1), popFlow: s.popFlow ? { movedIn: s.popFlow.movedIn ?? 0, movedOut: s.popFlow.movedOut ?? 0, reasons: { ...noPopFlow().reasons, ...s.popFlow.reasons } } : noPopFlow(), popYear: s.popYear ? { day: s.popYear.day ?? -1, births: s.popYear.births ?? 0, grewUp: s.popYear.grewUp ?? 0, left: s.popYear.left ?? 0 } : noPopYear(), history: s.history ? s.history.map(p => ({ ...MONTH_FOOD, ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: cloneTaxes({ ...newState().taxes, ...s.taxes }), ledger: { ...newState().ledger, ...s.ledger }, demand: { ...newState().demand, ...s.demand }, food: { ...noChain(), ...s.food }, daily: { ...noChain(), ...s.daily }, appl: { ...noChain(), ...s.appl }, trade: { ...newState().trade, ...s.trade }, lines: s.lines ? s.lines.map(l => ({ ...l, stops: [...l.stops] })) : [], lanes: s.lanes ? [...s.lanes] : [], streets: s.streets ? s.streets.map(p => ({ ...p })) : [], wishes: s.wishes ? s.wishes.map(w => ({ ...w })) : [], wishRng: s.wishRng ?? ((s.rng ?? 1)^WISH_SALT)|0, wishDeclined: s.wishDeclined ? s.wishDeclined.map(d => ({ ...d })) : [], wishOnce: s.wishOnce ? [...s.wishOnce] : [], festLast: s.festLast ? [...s.festLast] : [0, 0, 0, 0], eventRng: s.eventRng ?? ((s.rng ?? 1)^EVENT_SALT)|0, eventOnce: s.eventOnce ? [...s.eventOnce] : [], traces: s.traces ? s.traces.map(t => ({ ...t })) : [], econ: { ...noEcon(), ...s.econ }, book: { ...newState().book, ...s.book }, bookMore: { ...newState().bookMore, ...s.bookMore }, freight: { ...noFreight(), ...s.freight }, installments: (s.installments ?? []).map(p => ({ ...p })), nextInstallmentId: s.nextInstallmentId ?? 1, loans: s.loans ? s.loans.map(l => ({ ...l })) : [], nextLoanId: s.nextLoanId ?? 1, austerity: s.austerity ? { ...s.austerity } : noAusterity() });
 export function rand(s: SimState) { s.rng = Math.imul(1664525, s.rng)+1013904223|0; return (s.rng>>>0)/4294967296; }
 const clamp = (v: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
 export { uses };
@@ -204,8 +207,8 @@ export function census(city: City) {
  const nursery = nurseryCoverage(city);
  const resPop: Partial<Record<WealthTier, number>> = {};
  let pop = 0, workers = 0, cJobs = 0, iJobs = 0, trees = 0, roads = 0, roadUpkeep = 0, stops = 0, tramStops = 0, metroStops = 0, freightUpkeep = 0;
- const services: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
- const upkeepByService: Record<ServiceKind, number> = { utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
+ const services: Record<ServiceKind, number> = { garbage: 0, utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
+ const upkeepByService: Record<ServiceKind, number> = { garbage: 0, utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  // serviceUpkeep: monthly upkeep of every facility at budget 1, small and large (#78).
  let serviceUpkeep = 0;
  for (const b of city.buildings.values()) {
@@ -215,6 +218,7 @@ export function census(city: City) {
   else if (b.kind === 'university') { services.school++; upkeepByService.school += UNIVERSITY.upkeep; serviceUpkeep += UNIVERSITY.upkeep; }
   else if (b.kind === 'library') { services.school++; upkeepByService.school += LIBRARY.upkeep; serviceUpkeep += LIBRARY.upkeep; }
   else if (b.kind === 'nursery') { services.school++; upkeepByService.school += NURSERY.upkeep; serviceUpkeep += NURSERY.upkeep; }
+  else if (isWaste(b.kind)) { services.garbage++; upkeepByService.garbage += WASTE[b.kind].upkeep; serviceUpkeep += WASTE[b.kind].upkeep; }
   else if (isService(b.kind)) { services[b.kind]++; const u = SERVICES[b.kind].upkeep; upkeepByService[b.kind] += u; serviceUpkeep += u; }
   else if (isClean(b.kind)) { services.utility++; upkeepByService.utility += CLEAN[b.kind].upkeep; serviceUpkeep += CLEAN[b.kind].upkeep; }
   else if (isCulture(b.kind)) { services.park++; upkeepByService.park += CULTURE[b.kind].upkeep; serviceUpkeep += CULTURE[b.kind].upkeep; }
@@ -284,7 +288,7 @@ export function serviceCoverage(city: City, kind: CoverageKind, radius: number, 
  const far = reach(city, bigRadius, large); for (let i = 0; i < cov.length; i++) if (far[i] > cov[i]) cov[i] = far[i];
  return cov;
 }
-function reach(city: City, radius: number, lots: Lot[]) {
+export function reach(city: City, radius: number, lots: Lot[]) {
  const n = city.size, rd = new Int16Array(n*n).fill(-1), cov = new Float32Array(n*n), q: number[] = [];
  const seed = (x0: number, y0: number, w: number, d: number) => {
   for (let y = y0; y < y0+d; y++) for (let x = x0; x < x0+w; x++) {
@@ -388,7 +392,7 @@ export const WATERSIDE = { reach: 4, value: .1 };
 // econ (#103 step 3): the day's household and business books (wages.ts).
 // freight (#103 step 4): the day's trucks, freight cap and totals (freight.ts); trade: the day's import cost and export income
 // at each network's freight discount.
-export type Analysis = { tourists: number; touristTax: number; freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<CoverageKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<CoverageKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array; wealth: Float32Array; health: Float32Array; library: Map<number, number> };
+export type Analysis = { garbage: GarbagePlan; tourists: number; touristTax: number; freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<CoverageKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<CoverageKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array; wealth: Float32Array; health: Float32Array; library: Map<number, number> };
 export type AnalyzeBreakdown = { roads: number; services: number; utility: number; stamps: number; transit: number; shore: number; chains1: number; traffic: number; chains2: number; total: number };
 type CachedService = { budget: number; sig: number[]; raw: Float32Array; label: Int32Array | null; ats: number[]; caps: number[] };
 type CachedStamps = { pollution: Float32Array; noise: Float32Array; lvBase: Float32Array; cheer: Float32Array; green: Float32Array; culture?: Float32Array; shrine?: Float32Array };
@@ -419,7 +423,7 @@ const kindCode = (k: string) => { let c = KIND_CODE.get(k); if (c === undefined)
 const CAPPED_SERVICES: ServiceKind[] = ['police', 'fire', 'school', 'clinic'];
 const SVC_KIND_SET = new Set<ServiceKind>(SERVICE_KINDS.filter(k => k !== 'utility'));
 const SVC_PARENT = new Map<Kind, ServiceKind>();
-for (const k of SVC_KIND_SET) { SVC_PARENT.set(k, k); SVC_PARENT.set(largeOf(k), k); }
+for (const k of SVC_KIND_SET) { SVC_PARENT.set(k, k); if (largeOf(k)) SVC_PARENT.set(largeOf(k), k); }
 export function clearAnalysisCache(city?: City) { if (city) ANALYSIS_CACHE.delete(city); }
 function sameU8(a: Uint8Array, b: Uint8Array): boolean {
  if (a.length !== b.length) return false;
@@ -443,7 +447,7 @@ function sameNums(a: readonly number[], b: readonly number[]): boolean {
 }
 function isStampBuilding(b: Building): boolean {
  const z = ZONE_OF[b.kind];
- return b.kind==='airport' || b.kind==='station' || z===3||z===7||z===8||z===9||z===2||z===6||z===4 || b.kind==='tree' || isLandmark(b.kind) || b.kind==='decor' || b.kind==='utility' || b.kind==='powerplant' || b.kind==='citypark' || isCulture(b.kind);
+ return b.kind==='landfill' || b.kind==='incinerator' || b.kind==='airport' || b.kind==='station' || z===3||z===7||z===8||z===9||z===2||z===6||z===4 || b.kind==='tree' || isLandmark(b.kind) || b.kind==='decor' || b.kind==='utility' || b.kind==='powerplant' || b.kind==='citypark' || isCulture(b.kind);
 }
 function transitSignature(city: City, s: Pick<SimState,'budget'> & Partial<Pick<SimState,'lines'|'lanes'|'tracks'|'tunnels'>>): string {
  const lines = (s.lines ?? []).map(l => `${l.id}:${l.mode ?? ''}:${l.name}:${l.color}:${l.vehicles ?? ''}:${l.stops.map(id => { const b = city.buildings.get(id); return b ? `${id}@${b.kind},${b.x},${b.y}` : `${id}@`; }).join(',')}`).join(';');
@@ -465,7 +469,7 @@ function staticCatchment(city: City, kind: ServiceKind, raw: Float32Array, dist:
  }
  return { label, ats, caps };
 }
-type AnalysisState = Pick<SimState,'budget'|'taxes'> & Partial<Pick<SimState,'budgets'|'moodBoost'|'money'|'lines'|'lanes'|'tracks'|'tunnels'|'day'|'pop'|'happiness'|'food'|'funding'|'austerity'>>;
+type AnalysisState = Pick<SimState,'budget'|'taxes'> & Partial<Pick<SimState,'budgets'|'moodBoost'|'money'|'lines'|'lanes'|'tracks'|'tunnels'|'day'|'pop'|'happiness'|'food'|'funding'|'austerity'|'sorting'>>;
 export function analyze(city: City, s: AnalysisState = newState(), useCache = true): Analysis {
  return analyzeImpl(city, s, useCache);
 }
@@ -538,7 +542,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
    const bgt = serviceBudget(s, k), sqrtB = Math.sqrt(bgt);
    const sig = svcSigs[k]!, cs = cache.services[k];
    if (roadsChanged || !cs || cs.budget !== bgt || !sameNums(cs.sig, sig)) {
-    const raw = serviceCoverage(city, k, Math.round(SERVICES[k].radius*sqrtB), [], true, Math.round(LARGE[largeOf(k)].radius*sqrtB));
+    const raw = serviceCoverage(city, k, Math.round(SERVICES[k].radius*sqrtB), [], true, Math.round((LARGE[largeOf(k)]?.radius ?? SERVICES[k].radius)*sqrtB));
     const st = SERVICE_LOAD[k] ? staticCatchment(city, k, raw, dist) : null;
     cache.services[k] = { budget: bgt, sig, raw, label: st?.label ?? null, ats: st?.ats ?? [], caps: st?.caps ?? [] };
    }
@@ -579,7 +583,9 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
 
  // Utilities: any lot within reach of a street is connected; the share of demand the plants can meet is its supply.
  const tUtil0 = timing ? performance.now() : 0;
- const utility = utilitySupply(city, serviceBudget(s, 'utility')), share = utility.capacity<=0 ? 0 : utility.demand<=utility.capacity ? 1 : utility.capacity/utility.demand;
+ const garbage = planGarbage(city, serviceBudget(s, 'garbage'), s.sorting ?? false, access, comp, (b, radius) => reach(city, radius, [b]));
+ const utility = utilitySupply(city, serviceBudget(s, 'utility')); utility.capacity += garbage.power;
+ const share = utility.capacity<=0 ? 0 : utility.demand<=utility.capacity ? 1 : utility.capacity/utility.demand;
  coverage.utility = new Float32Array(N); if (share>0) for (let i = 0; i < N; i++) if (dist[i]<=ROAD_REACH) coverage.utility[i] = share;
  // A building counts as street-front if any of its tiles is in reach, so its whole footprint is served.
  if (share>0) for (const b of city.buildings.values()) {
@@ -613,6 +619,8 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
    else if (b.kind==='decor') { const d = decorOf(b); if (d) { stamp(lv, n, b, d.reach, d.value); if (d.id === 'bed') stamp(green, n, b, d.reach, 0.18); } } // #78: no air cleaning
    else if (b.kind==='station') stamp(lv, n, b, 6, .08);
    else if (b.kind==='airport') stamp(noise, n, b, AIRPORT.noiseReach, AIRPORT.noise);
+   else if (b.kind==='landfill') stamp(pollution, n, b, 7, .65);
+   else if (b.kind==='incinerator') { stamp(pollution, n, b, 5, .3); stamp(noise, n, b, 5, .35); }
    else if (b.kind==='utility') stamp(noise, n, b, 3, .2);
    else if (b.kind==='powerplant') stamp(noise, n, b, 4, .25);
    else if (isCulture(b.kind) && cultureOpen(city, b)) {
@@ -690,11 +698,12 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   if (useCache && cache && freightNums) { cache.freightSig = freightNums; cache.freightNets = nets; }
  }
  const gateOk = (r: number) => routes.dist[r] >= 0 || !!nets.get(comp[r])?.docks, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
- const first = balanceChains(city, comp, access, gateOk, canImport, undefined, nets), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), access, comp, nets);
+ const first = balanceChains(city, comp, access, gateOk, canImport, undefined, nets, garbage.raw), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), access, comp, nets);
  if (timing) timing.chains1 = performance.now() - tChains10;
 
  const tTraffic0 = timing ? performance.now() : 0;
  const funding = fundingOf(s);
+ for (let i = 0; i < N; i++) trucks.flow[i] += garbage.flow[i];
  const visitors = touristTrips(city, s, access, comp);
  const traffic = computeTraffic(city, access, b => uses(b).r*occOf(b), undefined, undefined, comp, plan, trucks.flow, visitors.trips, funding.fare);
  if (timing) timing.traffic = performance.now() - tTraffic0;
@@ -703,7 +712,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  // of money, so shops and imports follow what residents buy.
  const tChains20 = timing ? performance.now() : 0;
  const budgets = homeBudgets(city, traffic.employment, first, taxes, funding.childcare);
- const bal = budgets.afford.size ? balanceChains(city, comp, access, gateOk, canImport, budgets.afford, nets) : first;
+ const bal = budgets.afford.size ? balanceChains(city, comp, access, gateOk, canImport, budgets.afford, nets, garbage.raw) : first;
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
  const final = CHAINS.map(k => bal[k.id]), freight: FreightInfo = { ...trucks, stats: { ...freightFlowStats(final, nets), trucks: trucks.stats.trucks }, cargo: netCargo(final) }, trade = tradeNets(bal);
  const econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend);
@@ -721,6 +730,8 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  }
  const { food, daily, appl } = bal;
  const library = libraryCoverage(city, serviceBudget(s, 'school'));
+ const garbageLand = new Float32Array(N);
+ for (const b of city.buildings.values()) if ((b.trash ?? 0) > 0) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) { const i = y*n+x, before = lv[i]; lv[i] = Math.max(0, before-GARBAGE.landPenalty*trashRatio(b)); garbageLand[i] = before; }
  const { needs, happiness } = computeSatisfaction(city, {
   library,
   taxesR: s.taxes.r,
@@ -730,6 +741,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   pollution,
   noise,
   landValue: lv,
+  garbageLand, sorting: s.sorting,
   cheer,
   supply,
   supplyDaily,
@@ -748,7 +760,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const wealth = computeWealthLayer(city);
  const health = computeHealthLayer(city);
  if (timing) { timing.chains2 = performance.now() - tChains20; timing.total = performance.now() - tStart; }
- return { tourists: visitors.tourists, touristTax, econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage: { ...coverage, highschool: secondary.cov }, utility, pollution, noise, landValue: lv, happiness, needs, age, wealth, health, library, freight, trade };
+ return { garbage, tourists: visitors.tourists, touristTax, econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage: { ...coverage, highschool: secondary.cov }, utility, pollution, noise, landValue: lv, happiness, needs, age, wealth, health, library, freight, trade };
 }
 // Up to 20 minutes is fine; beyond that every minute costs a little mood. No reachable job at all costs more.
 export const commutePenalty = (minutes: number, anyJobs: boolean) => !isFinite(minutes) ? (anyJobs ? .15 : 0) : clamp((minutes-20)*.012, 0, .3);
@@ -888,6 +900,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  const a = analyze(city, s, useCache), n = city.size;
  settleEducation(city, a.coverage.school, a.coverage.highschool, b => 1+(a.library.get(b.y*city.size+b.x) ?? 0));
  settleHealth(city, a.coverage.clinic, a.coverage.park, a.pollution, a.noise);
+ settleGarbage(city, a, s.milestone >= levelFor(150));
  const policy = fundingOf(s);
  settleDailySavings(city, a.econ.homes);
  s.tourists = a.tourists; s.touristTax += a.touristTax;

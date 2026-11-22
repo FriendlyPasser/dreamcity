@@ -1,5 +1,6 @@
 // Player edits as plain commands. Pure and deterministic: the main thread applies them at once to its mirror for instant feedback,
 // the simulation worker applies the same command to the authoritative city, so both stay identical.
+import { GARBAGE, WASTE, isWaste, type WasteKind } from './garbage';
 import { City, lPath, specs, cloneBuilding, yuan, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type CleanKind, type CultureKind, type Point, type Zone, type ServiceKind } from './core';
 import { TREE_COST, SERVICES, newBudgets, pinFree, type SimState, type Taxes } from './sim';
 import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
@@ -24,7 +25,7 @@ import { UNIVERSITY, universityIn } from './university';
 import { FUNDING_LABELS, isFundingChoice, type Funding, type FundingKey } from './funding';
 // What the 公共 tool builds: a public service (2×2), a landmark or a large facility (#78, 3×3), or a freight depot or dock (#103
 // step 4, 3×3). Its footprint is specs[kind].
-export type Facility = PassengerKind | ServiceKind | LandmarkKind | LargeKind | FreightKind | CultureKind | CleanKind | 'nursery' | 'library' | 'university';
+export type Facility = WasteKind | PassengerKind | ServiceKind | LandmarkKind | LargeKind | FreightKind | CultureKind | CleanKind | 'nursery' | 'library' | 'university';
 import { acceptWish, declineWish, MAX_WISHES, wishKey, type Wish } from './wishes';
 import { LOAN_TIERS, LOAN_TIER_ORDER, austerityBuildRefusal, borrowRefusal, canUndoBorrow, isConstructionEdit, noAusterity, type ActiveLoan, type LoanTier } from './loans';
 import { addInstallment, canInstall } from './installments';
@@ -45,6 +46,7 @@ export type Edit =
  // Map expansion (#58): buy block k (row-major over the BLOCK grid).
  | { t: 'expand'; block: number }
  | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number; kind?: ServiceKind } | { t: 'tutorial'; step: number } | { t: 'day'; day: number }
+ | { t: 'sorting'; on: boolean } | { t: 'landfillPark'; id: number }
  | { t: 'funding'; key: FundingKey; tier: Funding[FundingKey] }
  | { t: 'rename'; name: string } | { t: 'street'; at: number; axis: 'x' | 'y'; name: string } | { t: 'event'; choice: string }
  // Test hook (like 'day'): queue a city event as if a month end had drawn it.
@@ -84,12 +86,13 @@ export type UndoRecord = {
  // Loans (#112 step 2): borrowed loan record to undo before month-end settlement.
  loan?: { id: number; tier: LoanTier; principal: number; yearDay?: number };
  installment?: { id: number; total: number };
+ sorting?: { before: boolean; after: boolean };
  funding?: { key: FundingKey; before: Funding[FundingKey]; after: Funding[FundingKey] };
 };
 // Expansion is not undoable: the purchase is final (like a milestone).
-export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'vehicles', 'lane', 'track', 'tunnel', 'acceptWish', 'declineWish', 'event', 'borrow', 'funding']);
+export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'vehicles', 'lane', 'track', 'tunnel', 'acceptWish', 'declineWish', 'event', 'borrow', 'funding', 'sorting', 'landfillPark']);
 export const UNDO_DEPTH = 30;
-const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施', stop: '建公交站', line: '规划公交线', unline: '删除公交线', vehicles: '调整车辆', lane: '公交专用道', track: '铺电车轨道', tunnel: '铺隧道', acceptWish: '接下心愿', declineWish: '婉拒心愿', event: '城市小事的选择', borrow: '借入贷款' };
+const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { sorting: '垃圾分类', landfillPark: '改造成公园', road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施', stop: '建公交站', line: '规划公交线', unline: '删除公交线', vehicles: '调整车辆', lane: '公交专用道', track: '铺电车轨道', tunnel: '铺隧道', acceptWish: '接下心愿', declineWish: '婉拒心愿', event: '城市小事的选择', borrow: '借入贷款' };
 function touchedCells(city: City, e: Edit): number[] {
  const n = city.size, out: number[] = [], box = (x0: number, y0: number, x1: number, y1: number) => {
   for (let y = Math.max(0, y0); y <= Math.min(n-1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(n-1, x1); x++) out.push(y*n+x);
@@ -97,7 +100,7 @@ function touchedCells(city: City, e: Edit): number[] {
  switch (e.t) {
   case 'road': for (const p of lPath(clampCell(city, e.a), clampCell(city, e.b))) out.push(p.y*n+p.x); break;
   case 'zone': case 'clear': { const r = rect(clampCell(city, e.a), clampCell(city, e.b)); box(r.x0, r.y0, r.x1, r.y1); break; }
-  case 'erase': { const b = city.buildings.get(e.id); if (b) box(b.x, b.y, b.x+b.w-1, b.y+b.d-1); break; }
+  case 'landfillPark': case 'erase': { const b = city.buildings.get(e.id); if (b) box(b.x, b.y, b.x+b.w-1, b.y+b.d-1); break; }
   case 'tree': box(e.p.x, e.p.y, e.p.x, e.p.y); break;
   case 'service': { const s = specs[e.kind]; box(e.p.x, e.p.y, e.p.x+s.w-1, e.p.y+s.d-1); break; }
   case 'stop': box(e.p.x, e.p.y, e.p.x+(e.mode==='metro' ? 1 : 0), e.p.y+(e.mode==='metro' ? 1 : 0)); break;
@@ -124,6 +127,7 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
   wish: wishBefore(sim, e),
   event: e.t==='event' && sim.pendingEvent ? { id: sim.pendingEvent, at: sim.eventAt, day: sim.eventDay, mood: sim.moodBoost, last: sim.traces[sim.traces.length-1] as Trace | undefined } : undefined,
   loanIdsBefore: e.t === 'borrow' ? sim.loans.map(l => l.id) : undefined,
+  sorting: e.t === 'sorting' ? { before: sim.sorting, after: e.on } : undefined,
   funding: e.t === 'funding' ? { key: e.key, before: sim.funding[e.key], after: e.tier } : undefined };
 }
 // Undo an event choice only while nothing came after it: no new event pending or answered, and its trace still on the map.
@@ -175,7 +179,7 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
   tracks: sameList(pre.tracks, sim.tracks) ? undefined : { before: pre.tracks, after: [...sim.tracks] },
   tunnels: sameList(pre.tunnels, sim.tunnels) ? undefined : { before: pre.tunnels, after: [...sim.tunnels] },
   wish: pre.wish,
-  funding: pre.funding,
+  sorting: pre.sorting, funding: pre.funding,
   event: pre.event ? { id: pre.event.id, at: pre.event.at, day: pre.event.day, money: sim.money-pre.money, mood: sim.moodBoost-pre.event.mood, trace: newTrace(sim, pre.event.last) } : undefined,
   loan: pre.loanIdsBefore !== undefined
    ? (() => {
@@ -188,6 +192,10 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
 // The trace a choice left: resolveSoftEvent appends a fresh object, so a last trace that is not the one from before is new.
 const newTrace = (sim: SimState, before: Trace | undefined) => { const t = sim.traces[sim.traces.length-1]; return t && t !== before ? { ...t } : null; };
 function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
+ if (u.sorting) {
+  if (sim.sorting !== u.sorting.after) return fail('垃圾分类之后又改过了。');
+  sim.sorting = u.sorting.before; return { ok: true };
+ }
  if (u.funding) {
   const { key, before, after } = u.funding;
   if (sim.funding[key] !== after) return fail(`无法撤销${u.label}：档位之后又改过了。`);
@@ -271,7 +279,7 @@ export function serviceSpot(city: City, sim: SimState, kind: Facility, p: Point)
  const edge = kind !== 'station' || p.x === 0 || p.y === 0 || p.x+w === city.size || p.y+d === city.size;
  const cost = facilityInfo(kind).cost; return { free, road, avenue, shore, wet, edge, cost, taken, w, d, ok: edge && free && road && avenue && shore && wet && !taken && (!!sim.free || cost<=sim.money) && canUse(sim, kind) };
 }
-export const facilityInfo = (k: Facility): { label: string; cost: number; upkeep: number; desc: string } => k === 'university' ? UNIVERSITY : k === 'library' ? LIBRARY : k === 'nursery' ? NURSERY : isCulture(k) ? CULTURE[k] : isClean(k) ? CLEAN[k] : isPassenger(k) ? PASSENGER_SITES[k] : isLandmark(k) ? { ...LANDMARKS[k], upkeep: 0 } : isLarge(k) ? LARGE[k] : isFreight(k) ? FREIGHT_SITES[k] : SERVICES[k];
+export const facilityInfo = (k: Facility): { label: string; cost: number; upkeep: number; desc: string } => isWaste(k) ? WASTE[k] : k === 'university' ? UNIVERSITY : k === 'library' ? LIBRARY : k === 'nursery' ? NURSERY : isCulture(k) ? CULTURE[k] : isClean(k) ? CLEAN[k] : isPassenger(k) ? PASSENGER_SITES[k] : isLandmark(k) ? { ...LANDMARKS[k], upkeep: 0 } : isLarge(k) ? LARGE[k] : isFreight(k) ? FREIGHT_SITES[k] : SERVICES[k];
 // Why a freight site cannot stand here (#103 step 4), '' when it can. Shared by the edit and the cost tag.
 export function freightReason(s: Pick<ReturnType<typeof serviceSpot>, 'avenue' | 'shore' | 'wet' | 'road'>, kind: FreightKind, short = false) {
  if (!s.wet) return short ? '这张地图没有水面' : '这张地图没有河，也没有海，建不了码头。';
@@ -372,7 +380,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    sim.money -= TREE_COST; return { ok: true, sound: 'plant', msg: '种下一棵银杏，周边地价会慢慢上升。' };
   }
   case 'service': {
-   if (!Object.hasOwn(specs, e.kind) || !(e.kind === 'university' || e.kind === 'library' || e.kind === 'nursery' || isCulture(e.kind) || isClean(e.kind) || isLandmark(e.kind) || isLarge(e.kind) || isFreight(e.kind) || isPassenger(e.kind) || Object.hasOwn(SERVICES, e.kind))) return { ok: false };
+   if (!Object.hasOwn(specs, e.kind) || !(isWaste(e.kind) || e.kind === 'university' || e.kind === 'library' || e.kind === 'nursery' || isCulture(e.kind) || isClean(e.kind) || isLandmark(e.kind) || isLarge(e.kind) || isFreight(e.kind) || isPassenger(e.kind) || Object.hasOwn(SERVICES, e.kind))) return { ok: false };
    const s = serviceSpot(city, sim, e.kind, e.p), info = facilityInfo(e.kind), mark = isLandmark(e.kind);
    if (!canUse(sim, e.kind)) return fail(`${info.label}在居民达到 ${MILESTONES[unlockLevel(e.kind)].pop} 人时解锁。`);
    if (s.taken) return fail(`${info.label}每座城市只能有一座，已经建在 (${s.taken.x}, ${s.taken.y})。拆掉那座才能换地方。`);
@@ -384,7 +392,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (!s.road) return fail(mark ? `${info.label}需要临街，游客要能走到门口。` : e.kind === 'university' || isCulture(e.kind) ? `${info.label}需要临街，大家才走得到门口。` : `${info.label}需要临街，服务沿道路覆盖。`);
    if (e.installments && !canInstall(sim, info.cost)) return fail('这项工程不用分期，按原价付就好。');
    if (!sim.free && !e.installments && sim.money < info.cost) return fail(`资金不够：需要 ${yuan(info.cost)}。`);
-   if (!city.place(e.kind, e.p.x, e.p.y, e.kind === 'university' || e.kind === 'library' || e.kind === 'nursery' || mark || isFreight(e.kind) || isPassenger(e.kind) || isCulture(e.kind) || isClean(e.kind) ? 0 : SERVICE_COLOR[isLarge(e.kind) ? LARGE[e.kind].base : e.kind as ServiceKind])) return { ok: false };
+   if (!city.place(e.kind, e.p.x, e.p.y, isWaste(e.kind) || e.kind === 'university' || e.kind === 'library' || e.kind === 'nursery' || mark || isFreight(e.kind) || isPassenger(e.kind) || isCulture(e.kind) || isClean(e.kind) ? 0 : SERVICE_COLOR[isLarge(e.kind) ? LARGE[e.kind].base : e.kind as ServiceKind])) return { ok: false };
    for (let y = e.p.y; y < e.p.y+s.d; y++) for (let x = e.p.x; x < e.p.x+s.w; x++) city.zones[y*n+x] = 0;
    if (e.installments) addInstallment(sim, info.label, info.cost);
    else sim.money -= info.cost;
@@ -504,6 +512,17 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
   }
   case 'undo': return applyUndo(city, sim, e.rec);
   case 'taxes': if (!isTaxes(e.taxes)) return { ok: false }; sim.taxes = cloneTaxes(e.taxes); return { ok: true };
+  case 'sorting':
+   if (typeof e.on !== 'boolean') return fail('垃圾分类设置无效。');
+   sim.sorting = e.on; return { ok: true };
+  case 'landfillPark': {
+   const b = city.buildings.get(e.id);
+   if (b?.kind !== 'landfill' || (b.fill ?? 0) < GARBAGE.landfillCap) return fail('填埋场填满后才能改造成公园。');
+   if (!sim.free && sim.money < GARBAGE.conversion) return fail('改造资金不够。');
+   const { x, y } = b; city.remove(b.id);
+   city.place('citypark', x, y, 1); sim.money -= GARBAGE.conversion;
+   return { ok: true, sound: 'build', msg: '旧填埋场变成了街坊的公园。' };
+  }
   case 'funding': return setFunding(sim, e.key, e.tier);
   case 'budget':
    if (!sim.free && sim.austerity.active && e.budget > 1) return fail('紧缩状态下，公共服务预算上限为 100%。');

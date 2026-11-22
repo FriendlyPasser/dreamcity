@@ -78,6 +78,7 @@
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { isTaxes } from './taxes';
+import { GARBAGE, isWaste, trashSource } from './garbage';
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
 import { defaultAgeOf, noPopYear } from './age';
 import { noYearFlow } from './yearbook';
@@ -101,7 +102,7 @@ import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
 
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 43;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 44;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -254,6 +255,8 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  37: raw => ({ ...raw, version: 38, city: isObj(raw.city) && Array.isArray(raw.city.buildings) ? { ...raw.city, buildings: raw.city.buildings.map(b => isObj(b) && housesPeople(ZONE_OF[b.kind as Kind]) ? { ...b, health: b.health ?? 0 } : b) } : raw.city }),
  38: raw => ({ ...raw, version: 39 }),
  39: raw => ({ ...raw, version: 40 }),
+ 43: raw => ({ ...raw, version: 44, city: isObj(raw.city) && Array.isArray(raw.city.buildings) ? { ...raw.city, buildings: raw.city.buildings.map(b => isObj(b) && trashSource(b as unknown as Building) ? { ...b, trash: b.trash ?? 0 } : b) } : raw.city,
+  sim: isObj(raw.sim) ? { ...raw.sim, sorting: false, budgets: { ...(isObj(raw.sim.budgets) ? raw.sim.budgets : newBudgets()), garbage: 1 }, history: Array.isArray(raw.sim.history) ? raw.sim.history.map(p => isObj(p) && isObj(p.detail) && isObj(p.detail.svc) ? { ...p, detail: { ...p.detail, svc: { ...p.detail.svc, garbage: 0 } } } : p) : raw.sim.history } : raw.sim }),
  40: raw => ({ ...raw, version: 41, sim: isObj(raw.sim) ? { ...raw.sim, tunnels: [] } : raw.sim }),
  41: raw => ({ ...raw, version: 42 }),
  42: raw => ({ ...raw, version: 43, sim: isObj(raw.sim) ? { ...raw.sim, installments: [], nextInstallmentId: 1 } : raw.sim }),
@@ -347,6 +350,10 @@ function checkCity(raw: unknown): CityData {
    if (buildings.some(b => b.kind === 'university')) corrupt('大学每座城市只能有一座');
   }
   if ((kind === 'library' || kind === 'nursery' || isCulture(kind) || isClean(kind)) && (o.w !== specs[kind].w || o.d !== specs[kind].d)) corrupt(`${at} 的街区设施占地无效`);
+  if (isWaste(kind) && (o.w !== specs[kind].w || o.d !== specs[kind].d)) corrupt(`${at} 的垃圾设施占地无效`);
+  for (const [key, allowed, cap] of [['trash', trashSource({ kind }), GARBAGE.trashCap], ['store', kind === 'garbage', GARBAGE.storeCap], ['fill', kind === 'landfill', GARBAGE.landfillCap]] as const) {
+   if (o[key] !== undefined && (!allowed || !fin(o[key]) || (o[key] as number) < 0 || (o[key] as number) > cap)) corrupt(`${at} 的 ${key} 无效`);
+  }
   if (o.kind === 'decor' && (!int(o.variant, 0, DECORS.length-1) || o.w !== 1 || o.d !== 1)) corrupt(`${at} 的装饰类型无效`);
   if (o.occ !== undefined && !(fin(o.occ) && (o.occ as number) >= 0 && (o.occ as number) <= 1)) corrupt(`${at} 的入住率无效`);
   if (o.edu !== undefined && !(fin(o.edu) && (o.edu as number) >= 0 && (o.edu as number) <= 1)) corrupt(`${at} 的受教育程度无效`);
@@ -378,6 +385,9 @@ function checkCity(raw: unknown): CityData {
   if (cleanWealth) clean.wealth = cleanWealth;
   if (housesPeople(ZONE_OF[kind]) && o.edu !== undefined) clean.edu = o.edu as number;
   if (housesPeople(ZONE_OF[kind]) && o.health !== undefined) clean.health = o.health as number;
+  if (o.trash !== undefined) clean.trash = o.trash as number;
+  if (o.store !== undefined) clean.store = o.store as number;
+  if (o.fill !== undefined) clean.fill = o.fill as number;
   buildings.push(clean);
  }
  // A next id at or below an existing id would hand out duplicates; it is derived data, so it is repaired, not rejected.
@@ -446,6 +456,7 @@ function checkSim(raw: unknown): SimState {
  if (!int(s.rng, -(2**31), 2**31-1)) bad('rng');
  if (s.pop < 0 || s.jobs < 0 || s.commute < 0) bad('人口 / 岗位 / 通勤');
  if (s.happiness < 0 || s.happiness > 1) bad('happiness');
+ if (raw.sorting !== undefined && typeof raw.sorting !== 'boolean') bad('sorting');
  if (s.budget <= 0 || s.budget > 3) bad('budget');
  if (raw.budgets !== undefined && !isObj(raw.budgets)) bad('budgets');
  for (const k of SERVICE_KINDS) { const v = s.budgets[k]; if (!fin(v) || v <= 0 || v > 3) bad(`budgets.${k}`); }

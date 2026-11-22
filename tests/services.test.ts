@@ -86,10 +86,10 @@ test('save v25 without budgets migrates to unified budget across all services', 
  const v25 = { ...stored, version: 25, sim: sim25 };
  const migrated = migrate(v25, SAVE_VERSION) as { version: number; sim: typeof s };
  assert.equal(migrated.version, SAVE_VERSION);
- for (const k of SERVICE_KINDS) assert.equal(serviceBudget(migrated.sim, k), 1.2);
+ for (const k of SERVICE_KINDS) assert.equal(serviceBudget(migrated.sim, k), k === 'garbage' ? 1 : 1.2);
 
  const checked = readSave(v25);
- for (const k of SERVICE_KINDS) assert.equal(checked.sim.budgets[k], 1.2);
+ for (const k of SERVICE_KINDS) assert.equal(checked.sim.budgets[k], k === 'garbage' ? 1 : 1.2);
 
  const bad = toStored({ city: c.serialize(), sim: { ...s, budgets: { ...s.budgets, police: 99 } }, savedAt: 1 });
  assert.throws(() => readSave(bad));

@@ -24,6 +24,7 @@ export type ServiceRow = {
 };
 
 export const SVC_LAYER: Record<ServiceKind, Layer | null> = {
+ garbage: null,
  utility: null,
  police: 'police',
  fire: 'fire',

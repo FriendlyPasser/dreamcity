@@ -302,7 +302,7 @@ test('history without detail (pre-v28 saves) falls back to a breakdown split fro
   assert.deepEqual([inc.taxR, inc.fares, inc.rewards], [125, 37, 0]);
   // Commercial vs industrial tax is weighted by the analysis when there is one, otherwise by jobs × tax rate.
   assert.deepEqual([inc.taxC, inc.taxI], withAnalysis ? [18, 34] : [12, 40]);
-  assert.deepEqual(exp, { roads: 41, utility: 700, police: 140, fire: 100, school: 120, clinic: 130, park: 28, freight: 200, transit: 90, trees: 2, loanInterest: 25, loanRepay: 416 });
+  assert.deepEqual(exp, { garbage: 0, roads: 41, utility: 700, police: 140, fire: 100, school: 120, clinic: 130, park: 28, freight: 200, transit: 90, trees: 2, loanInterest: 25, loanRepay: 416 });
   assert.deepEqual(items(rep.expenseRows, 'roads'), [6, 12, 23]);
   assert.deepEqual(items(rep.expenseRows, 'utility'), [200, 500]);
   for (const id of ['taxR', 'taxC', 'taxI', 'fares']) assert.deepEqual(rowOf(rep.incomeRows, id).spark, [0, inc[id]], `${id}: no detail sparks 0, the last month sparks the fallback`);

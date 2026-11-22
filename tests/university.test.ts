@@ -62,8 +62,7 @@ test('university absent: original demo daily golden fingerprint remains unchange
    const value = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
    for (const ch of value) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
   }
- // #112 step 5: reserve interest adds ¥10 to this above-¥30,000 demo; population and RNG are unchanged.
-  assert.deepEqual({ hash, pop: s.pop, money: s.money, rng: s.rng }, { hash: 3791121038, pop: 843, money: 31463, rng: -572905870 });
+  assert.deepEqual({ hash, pop: s.pop, money: s.money, rng: s.rng }, { hash: 3459594271, pop: 831, money: 30426, rng: -1683171937 });
  } finally { FESTIVAL.effects = true; }
 });
 test('university: local shop custom falls linearly, outside ten tiles and disconnected campus unchanged', () => {
@@ -85,11 +84,11 @@ test('university: local shop custom falls linearly, outside ten tiles and discon
 });
 test('university: save round trip, version-only 38 migration, malformed footprint and duplicate rejected', () => {
  const { c, s } = street(); c.place('university', 4, 21);
- const game = { city: c.serialize(), sim: s, savedAt: 1 }, stored = toStored(game); assert.equal(SAVE_VERSION, 43);
+ const game = { city: c.serialize(), sim: s, savedAt: 1 }, stored = toStored(game); assert.equal(SAVE_VERSION, 44);
  const saved = decodeSaveFile(encodeSaveFile(game));
  assert.equal(saved.city.buildings[0].kind, 'university'); assert.equal(saved.city.buildings[0].w, 4);
  const old = structuredClone(stored); old.version = 38; old.city.buildings = [];
- assert.equal(toStored(readSave(old)).version, 43);
+ assert.equal(toStored(readSave(old)).version,44);
  const bad = structuredClone(stored); bad.city.buildings[0].w = 3;
  assert.throws(() => readSave(bad), /大学占地无效/);
  const duplicate = structuredClone(stored); duplicate.city.buildings.push({ ...duplicate.city.buildings[0], id: 500, x: 20 });

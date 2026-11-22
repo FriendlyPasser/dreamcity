@@ -80,6 +80,7 @@ export type ChainBalance = {
 const blank = (comp: number, outside: boolean, ship: number): ChainGroup => ({ comp, outside, want: 0, need: 0, raw: 0, proc: 0, retail: 0, local: 0, rawIn: 0, imported: 0, exported: 0, rawOut: 0, sold: 0, heldIn: 0, heldOut: 0, ship });
 // A road network's freight (#103 step 4, freight.ts): cap, the goods and raw material a day that may come in through its way out
 // and, separately, go out; ship, its freight discount (0..1).
+export type ExtraRaw = ReadonlyMap<number, Partial<Record<ChainId, number>>>;
 export type NetFreight = { cap: number; ship: number };
 // comp: road component per tile (roadComponents); access: nearest road per tile; gate: road tile → reaches a gate.
 // canImport: the city can pay for imports (money above zero).
@@ -91,13 +92,13 @@ export type NetFreight = { cap: number; ship: number };
 // freight (#103 step 4): per road component, its freight cap and discount; a network not listed trades without a cap. Every
 // chain on a network shares its cap: when the day's imports (goods and raw material) are more than the cap, each is cut by the
 // same share, and the same for exports.
-export function economy(chains: readonly Commodity[], city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>): ChainBalance[] {
+export function economy(chains: readonly Commodity[], city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>, extraRaw?: ExtraRaw): ChainBalance[] {
  const index = new Map<number, number>(), nets: { comp: number; outside: boolean }[] = [];
  const out: ChainBalance[] = chains.map(() => ({ groups: [], stats: noChain(), group: new Map(), share: new Map(), role: new Map() }));
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  for (const id of ids) {
-  const b = city.buildings.get(id)!; if (!ZONE_OF[b.kind]) continue;
-  const roles = chains.map(k => chainRole(k, b));
+  const b = city.buildings.get(id)!; if (!ZONE_OF[b.kind] && !extraRaw?.has(id)) continue;
+  const roles = chains.map(k => { const r = chainRole(k, b); return { ...r, raw: r.raw+(extraRaw?.get(id)?.[k.id as ChainId] ?? 0) }; });
   if (roles.every(r => !r.need && !r.raw && !r.proc && !r.retail)) continue;
   const road = buildingAccess(city, b, access), c = road >= 0 ? comp[road] : -1;
   let g = index.get(c);

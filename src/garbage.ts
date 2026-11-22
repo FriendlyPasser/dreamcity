@@ -1,0 +1,86 @@
+import { ZONE_OF, housesPeople, type Building, type City } from './core';
+import { buildingAccess, neighbours } from './traffic';
+import { TRUCK } from './freight';
+import type { Analysis } from './sim';
+
+export type WasteKind = 'garbage' | 'landfill' | 'incinerator' | 'recycler';
+export const WASTE_KINDS: WasteKind[] = ['garbage', 'landfill', 'incinerator', 'recycler'];
+export const isWaste = (k: string): k is WasteKind => (WASTE_KINDS as string[]).includes(k);
+export const GARBAGE = { home: .06, shop: .025, industry: .035, trashCap: 100, storeCap: 600, collect: 120, radius: 20, landfillCap: 180000, wood: .6, parts: .3, power: 3, landPenalty: .01, happyPenalty: .04, sortingPenalty: .01, conversion: 1200 } as const;
+export const WASTE: Record<WasteKind, { label: string; cost: number; upkeep: number; throughput: number; desc: string }> = {
+ garbage: { label: '垃圾站', cost: 1200, upkeep: 60, throughput: 0, desc: '沿街收集垃圾，暂存后送往处理设施' },
+ landfill: { label: '填埋场', cost: 1800, upkeep: 70, throughput: 180, desc: '处理便宜，填满后可以改造成公园' },
+ incinerator: { label: '焚烧厂', cost: 8500, upkeep: 280, throughput: 480, desc: '焚烧垃圾，余热供应一点水电' },
+ recycler: { label: '回收中心', cost: 4500, upkeep: 150, throughput: 100, desc: '把可回收垃圾变成木材和零件' },
+};
+export const trashSource = (b: Pick<Building, 'kind'>) => housesPeople(ZONE_OF[b.kind]) || ['shop', 'factory', 'lab'].includes(b.kind);
+export const trashRatio = (b: Pick<Building, 'trash'>) => Math.max(0, Math.min(1, (b.trash ?? 0)/GARBAGE.trashCap));
+export type GarbagePlan = {
+ processed: Map<number, number>; consumed: Map<number, number>; collected: Map<number, number>; removed: Map<number, number>;
+ raw: Map<number, { daily: number; appl: number }>; power: number; flow: Float32Array;
+};
+
+export function planGarbage(city: City, budget: number, sorting: boolean, access: Int32Array, comp: Int32Array, reach: (b: Building, radius: number) => Float32Array): GarbagePlan {
+ const out: GarbagePlan = { processed: new Map(), consumed: new Map(), collected: new Map(), removed: new Map(), raw: new Map(), power: 0, flow: new Float32Array(city.size*city.size) };
+ const buildings = [...city.buildings.values()].sort((a, b) => a.id-b.id), stations = buildings.filter(b => b.kind === 'garbage');
+ if (!stations.length) return out;
+ const net = (b: Building) => { const r = buildingAccess(city, b, access); return r < 0 ? -1 : comp[r]; };
+ const processors = buildings.filter(b => isWaste(b.kind) && b.kind !== 'garbage' && net(b) >= 0);
+ for (const station of stations) {
+  const network = net(station); if (network < 0) continue;
+  const stored = station.store ?? 0; let left = stored;
+  const send = (kind: 'recycler' | 'incinerator' | 'landfill', limit: number) => {
+   let sent = 0;
+   for (const b of processors) {
+    if (b.kind !== kind || net(b) !== network) continue;
+    const before = out.processed.get(b.id) ?? 0;
+    const capacity = Math.max(0, Math.min(WASTE[kind].throughput*budget-before, kind === 'landfill' ? GARBAGE.landfillCap-(b.fill ?? 0)-before : Infinity));
+    const amount = Math.min(left, limit-sent, capacity); if (amount <= 0) continue;
+    out.processed.set(b.id, before+amount); left -= amount; sent += amount;
+    if (kind === 'recycler') out.raw.set(b.id, { daily: (before+amount)*GARBAGE.wood, appl: (before+amount)*GARBAGE.parts });
+    if (kind === 'incinerator') out.power += amount*GARBAGE.power;
+   }
+  };
+  send('recycler', stored*(sorting ? .6 : .25)); send('incinerator', left); send('landfill', left);
+  out.consumed.set(station.id, stored-left);
+  let room = Math.min(GARBAGE.collect*budget, GARBAGE.storeCap-left), collected = 0;
+  if (room <= 0) continue;
+  const cov = reach(station, Math.round(GARBAGE.radius*Math.sqrt(budget)));
+  const root = buildingAccess(city, station, access), parent = new Int32Array(city.size*city.size).fill(-1), queue = [root]; parent[root] = root;
+  for (let h = 0; h < queue.length; h++) for (const j of neighbours(queue[h], city.size)) if (j >= 0 && city.roads[j] && cov[j] > 0 && parent[j] < 0) { parent[j] = queue[h]; queue.push(j); }
+  for (const b of buildings) {
+   if (!trashSource(b) || cov[b.y*city.size+b.x] <= 0 || net(b) !== network) continue;
+   const road = buildingAccess(city, b, access); if (road < 0 || parent[road] < 0) continue;
+   const amount = Math.min(room, Math.max(0, (b.trash ?? 0)-(out.removed.get(b.id) ?? 0))); if (amount <= 0) continue;
+   out.removed.set(b.id, (out.removed.get(b.id) ?? 0)+amount); room -= amount; collected += amount;
+   for (let i = road;; i = parent[i]) { out.flow[i] += amount/TRUCK.load*TRUCK.pce*TRUCK.peak; if (i === root) break; }
+  }
+  out.collected.set(station.id, collected);
+ }
+ return out;
+}
+
+export function garbageGeneration(city: City, a: Pick<Analysis, 'econ' | 'food' | 'daily' | 'appl'>): Map<number, number> {
+ const generated = new Map<number, number>();
+ const add = (id: number, v: number) => generated.set(id, (generated.get(id) ?? 0)+v);
+ for (const [id, h] of a.econ.homes) add(id, h.bought.reduce((s, n) => s+n, 0)*GARBAGE.home);
+ for (const balance of [a.food, a.daily, a.appl]) for (const [id, r] of balance.role) {
+  const b = city.buildings.get(id); if (!b || !trashSource(b)) continue;
+  const g = balance.groups[balance.group.get(id)!];
+  if (r.retail && g.retail > 0) add(id, g.sold*r.retail/g.retail*GARBAGE.shop);
+  if (r.proc && g.proc > 0) add(id, g.local*r.proc/g.proc*GARBAGE.industry);
+ }
+ return generated;
+}
+
+export function settleGarbage(city: City, a: Analysis, enabled: boolean) {
+ const p = a.garbage;
+ for (const [id, amount] of p.processed) { const b = city.buildings.get(id); if (b?.kind === 'landfill') b.fill = Math.min(GARBAGE.landfillCap, (b.fill ?? 0)+amount); }
+ for (const b of city.buildings.values()) {
+  if (b.kind === 'garbage') b.store = Math.max(0, (b.store ?? 0)-(p.consumed.get(b.id) ?? 0)+(p.collected.get(b.id) ?? 0));
+  if (trashSource(b)) b.trash = Math.max(0, (b.trash ?? 0)-(p.removed.get(b.id) ?? 0));
+ }
+ if (enabled) for (const [id, amount] of garbageGeneration(city, a)) {
+  const b = city.buildings.get(id); if (b && amount > 0) b.trash = Math.min(GARBAGE.trashCap, (b.trash ?? 0)+amount);
+ }
+}

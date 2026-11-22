@@ -661,7 +661,7 @@ function paintFacilityGroups(){
 function selectSize(z:'small'|'large'){
  serviceSize=z;
  const base=serviceOf(serviceKind)??(serviceKind==='library'&&z==='large'?'school':undefined);
- if(base)selectService(z==='large'?largeOf(base):base);
+ if(base)selectService(z==='large'?(largeOf(base)??'utility'):base);
  else if((serviceKind==='university'||isFreight(serviceKind)||isPassenger(serviceKind))&&z==='small')selectService('utility');
  else paintFacilityGroups();
 }
