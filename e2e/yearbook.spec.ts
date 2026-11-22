@@ -15,7 +15,8 @@ test('年度小结：春天结算后提醒常驻，点击看两年的记录，�
  const dialog = page.locator('#pop-dialog'), section = page.locator('#pop-yearbook');
  await expect(dialog).toBeVisible(); await expect(section).toContainText('年度小结');
  await expect(section).toContainText('还没有去年的记录可以比较');
- await expect(section.locator('thead')).toContainText('今年'); await expect(section.locator('thead')).toContainText('去年');
+ await expect(section.locator('.yearbook-legend')).toContainText('今年'); await expect(section.locator('.yearbook-legend')).toContainText('去年');
+ await expect(section.locator('[data-metric="income"] .yearbook-bar-row')).toHaveCount(1);
  await expect(section).toContainText('入学'); await expect(section).toContainText('偿还本金');
  await expect(notice).toHaveCount(0);
  expect(inside((await dialog.boundingBox())!, viewport(page))).toBe(true);
@@ -27,6 +28,9 @@ test('年度小结：春天结算后提醒常驻，点击看两年的记录，�
  await page.click('[data-speed="1"]'); await expect.poll(() => game.speed()).toBe('0');
  await notice.click();
  await expect(section).not.toContainText('还没有去年的记录可以比较');
+ await expect(section.locator('[data-metric="income"] .yearbook-bar-row')).toHaveCount(2);
+ await expect(section.locator('.yearbook-net')).toHaveCount(2);
+ await expect(section.locator('.yearbook-population')).toContainText('→');
  await expect(section).toContainText(/比去年|和去年一样/);
  await page.screenshot({ path: info.outputPath('yearbook-comparison.png') });
  await page.click('#pop-close');
