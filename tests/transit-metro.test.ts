@@ -8,6 +8,7 @@ import { computeTraffic, roadAccess, roadComponents } from '../src/traffic';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { SimHost, BuildingMirror, type FromHost, type Snapshot } from '../src/simhost';
 import { unlockLevel, MILESTONES } from '../src/progress';
+import { FESTIVAL } from '../src/festivals';
 
 const N = 128;
 const state = () => ({ ...newState(), money: 100000, milestone: unlockLevel('metro') });
@@ -35,6 +36,18 @@ function corridor() {
  tunnels.push(20*N+97, 19*N+97, 18*N+97); tunnels.sort((a, b) => a-b);
  return { c, a: a.id, b: b.id, ma: ma.id, mb: mb.id, tunnels };
 }
+test('fingerprint: a corridor town with one metro line, 60 days', () => {
+ FESTIVAL.effects = false;
+ try {
+  const { c, ma, mb, tunnels } = corridor(), s = { ...newState(7), money: 50000, milestone: 3, lines: [metro([ma, mb])], nextLine: 2, tunnels };
+  let h = 0;
+  for (let d = 0; d < 60; d++) { step(c, s);
+   const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
+   for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  }
+  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 3070225148, pop: 70, money: 48987, rng: 1009497494 });
+ } finally { FESTIVAL.effects = true; }
+});
 test('metro numbers and 梦城 unlock', () => {
  assert.equal(MODES.metro.capacity, 320); assert.equal(MODES.metro.tileMinutes, .2);
  assert.equal(MODES.metro.usesRoad, false); assert.equal(MODES.metro.pcu, 0); assert.equal(MODES.metro.jam, 0);

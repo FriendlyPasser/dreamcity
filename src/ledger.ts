@@ -8,6 +8,7 @@ import { ROAD_LEVELS, ROAD_ORDER, isLevel, roadSpec, type RoadLevel } from './ro
 import { monthOf } from './seasons';
 import {
  apportion,
+ analyze,
  census,
  serviceBudget,
  SERVICES,
@@ -17,11 +18,11 @@ import {
  type MonthBreakdown,
  type SimState,
 } from './sim';
-import { MODES, planTransit, TUNNEL, TRACK, TRANSIT } from './transit';
+import { MODES, planTransit, TUNNEL, TRACK, TRANSIT, transitFares } from './transit';
 import { IND_TAX, IND_TAX_KEYS, RES_TAX, RES_TAX_KEYS } from './taxes';
 import { LOAN_TIERS, installmentFor, settleLoansMonthEnd } from './loans';
 import { reserveInterest, settleInstallments } from './installments';
-import { busFares, FESTIVAL_FUND, FUNDING_KEYS, fundingExpenseLabel, fundingOf, monthFunding, totalFunding, type FundingSpend } from './funding';
+import { FESTIVAL_FUND, FUNDING_KEYS, fundingExpenseLabel, fundingOf, monthFunding, totalFunding, type FundingSpend } from './funding';
 
 export type LedgerItem = { label: string; meta: string; amount: number };
 export type LedgerRow = {
@@ -397,7 +398,8 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  const projTaxTotal = s.book.days ? Math.round((s.book.r + s.book.b) * scale) : Math.round(((analysis?.econ?.stats?.taxR ?? 0) + (analysis?.econ?.stats?.taxB ?? 0)) * 30);
  const [projTaxC, projTaxI] = apportion(Math.max(0, projTaxTotal - projTaxR), [bm.c || (analysis?.econ?.stats?.taxC ?? 0), bm.i || (analysis?.econ?.stats?.taxI ?? 0)]);
  const policy = fundingOf(s);
- const projectedFare = busFares(analysis?.traffic.transit.riders ?? s.riders, analysis?.traffic.transit.busRiders ?? s.busRiders, policy.fare, TRANSIT.fare);
+ const fareAnalysis = analysis ?? (plan.lines.some(l => l.mode.fare > 0) ? analyze(city, s) : null);
+ const projectedFare = transitFares(plan, fareAnalysis?.traffic.transit.riders ?? s.riders, fareAnalysis?.traffic.transit.lines ?? [], policy.fare);
  const projFares = projectedFare.income, remainingDays = 30 - elapsedDays;
  const projectedFundingBook = { ...s.fundingBook };
  for (const key of FUNDING_KEYS) {

@@ -12,7 +12,7 @@ import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress
 import { claimReadyGoals, type GoalDef } from './goals';
 import { maybeQueueSoftEvent, liveTraces, type Trace } from './events';
 import { festivalOn, stepFestival, type FestivalNote } from './festivals';
-import { busFares, FESTIVAL_FUND, FUNDING_KEYS, fundingOf, monthFunding, newFunding, noFundingSpend, totalFunding, type Funding, type FundingSpend } from './funding';
+import { FESTIVAL_FUND, FUNDING_KEYS, fundingOf, monthFunding, newFunding, noFundingSpend, totalFunding, type Funding, type FundingSpend } from './funding';
 import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_FESTIVAL_BOOST } from './neighborhood';
 import type { FoodBalance, FoodStats } from './food';
 import { freightFlow, freightNets, netCargo, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
@@ -20,7 +20,7 @@ import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains 
 import { noChain, type ChainBalance, type ChainStats } from './goods';
 import { roadComponents, neighbours } from './traffic';
 import { roadSpec, isLevel } from './roads';
-import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, type BusLine, type TransitPlan } from './transit';
+import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, transitFares, type BusLine, type TransitPlan } from './transit';
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, occOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { stepWishes, type Wish, type FulfilledWish, type WishDecline, type WishKind } from './wishes';
@@ -1019,7 +1019,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
   const installments = settleInstallments(s.free ? [] : s.installments);
   const reserve = reserveInterest(s.money, s.free);
   s.installments = installments.remaining;
-  const fare = busFares(s.riders, s.busRiders, policy.fare, TRANSIT.fare);
+  const fare = transitFares(a.transit.plan, s.riders, a.traffic.transit.lines, policy.fare);
   const funding = monthFunding(s.fundingBook, fare.subsidy);
   if (s.free) s.loans = [];
   else s.loans = settledLoans.remaining;
