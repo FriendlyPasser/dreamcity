@@ -172,6 +172,23 @@ test('sorting increases recycling and reduces incineration then landfill; all ac
  assert.ok(off.processed.has(recycler.id));
 });
 
+test('recycled wood supplements workshops without replacing all food production from imported crops', () => {
+ const { city, sim, station, factory } = waste();
+ const before = analyze(city, sim); assert.ok(before.food.stats.rawIn > 0);
+ station.store = 400;
+ const after = analyze(city, sim);
+ assert.ok(after.garbage.raw.size > 0);
+ assert.ok(after.food.role.get(factory.id)!.proc > 0);
+ assert.ok(after.food.stats.rawIn > 0 && after.food.stats.local > 0);
+ assert.ok(after.daily.role.get(factory.id)!.proc > before.daily.role.get(factory.id)!.proc);
+ assert.ok(Math.abs(after.food.stats.proc+after.daily.stats.proc-before.food.stats.proc-before.daily.stats.proc) < 1e-9);
+ city.roads[20*64] = 0; city.roads[20*64+63] = 0;
+ const closed = analyze(city, sim);
+ assert.equal(closed.food.stats.rawIn, 0); assert.equal(closed.food.stats.local, 0);
+ assert.equal(closed.daily.stats.proc, after.food.stats.proc+after.daily.stats.proc);
+ assert.ok(closed.daily.stats.local > 0);
+});
+
 test('garbage budget scales only waste collection/processing/upkeep, not other service coverage', () => {
  const { city, sim, home, station, landfill, recycler, incinerator } = waste(); station.store = 600; home.trash = 100;
  city.remove(recycler.id); city.remove(incinerator.id);
