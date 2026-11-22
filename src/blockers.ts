@@ -97,7 +97,8 @@ function chainBlockers(k: Commodity, f: ChainBalance, city: City, money: number,
  const hungry: Spot[] = [], goods: Spot[] = [], crops: Spot[] = [], shops: Spot[] = [], short = new Set<ChainGroup>(), w = k.words;
  let unfed = 0;
  for (const [id, share] of f.share) {
-  const b = city.buildings.get(id)!, g = f.groups[f.group.get(id)!], r = f.role.get(id)!, spot = (tiles: number): Spot => ({ x: b.x, y: b.y, w: b.w, d: b.d, tx: b.x, ty: b.y, id, tiles });
+  const b = city.buildings.get(id); if (!b) continue;
+  const g = f.groups[f.group.get(id)!], r = f.role.get(id)!, spot = (tiles: number): Spot => ({ x: b.x, y: b.y, w: b.w, d: b.d, tx: b.x, ty: b.y, id, tiles });
   if (r.need) { if (share < SHORT) { const n = Math.round(r.need*(1-share)); unfed += n; hungry.push(spot(n)); short.add(g); } }
   else if (r.retail) { if (share < SHORT) goods.push(spot(1)); if (g.imported > 0) shops.push(spot(1)); }
   else if (r.proc && share < SHORT) crops.push(spot(1));
