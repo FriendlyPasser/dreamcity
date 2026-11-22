@@ -139,6 +139,7 @@ export function plotMaskOf(city: Pick<City, 'at'>, b: Pick<Building, 'x' | 'y' |
  return mask;
 }
 export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number;wealth?:WealthTier;plotMask?:PlotMask;railAxis?:'x'|'y';fill?:number};
+export const factoryStyle=(b:Pick<Look,'id'|'variant'>)=>(Math.abs(b.id??0)+b.variant)%4;
 export function drawBuilding(b:Look,season:Season='autumn',facade=false):BuildingArt{
  const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()],signs:[]};
  glow=out.glow;flags=out.flags;signs=out.signs;
@@ -175,7 +176,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  const wealth:WealthTier=isRes?(b.wealth??'mid'):'mid';
  const wallCol=wealth==='rich'?mix(c,0xfffaf0,.22):wealth==='poor'?mix(c,0x9b8e84,.28):c;
  block(g,x0,y0,w,d,0,h,wallCol);
- if(b.kind==='factory')return drawFactory(g,x0,y0,w,d,h,c,rand);
+ if(b.kind==='factory')return drawFactory(g,x0,y0,w,d,h,c,rand,factoryStyle(b));
  if(b.kind==='lab')return drawLab(g,x0,y0,w,d,h,b.floors,rand);
  if(isService(b.kind))return drawService(g,b.kind,b.floors,x0,y0,w,d,h,c,rand);
  // Looks by height: cottages (1–2 floors) get flower boxes and sometimes a pitched roof, mid-rise (3) balconies, towers (4–5) rooftop machinery.
@@ -806,7 +807,7 @@ function drawCityPark(g:Graphics,season:Season){
  }
  return g;
 }
-function drawFactory(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,c:number,rand:()=>number){
+function drawFactory(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,c:number,rand:()=>number,style:number){
  const xr=x0+w,yl=y0+d,f=faces(c);
  // Roller door and a high clerestory strip.
  const u=w*.15,dw=Math.min(.8,w*.5);
@@ -815,16 +816,31 @@ function drawFactory(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,c
  const band=(side:'L'|'R',x:number,y:number,len:number)=>{for(let i=0,n=Math.max(1,Math.round(len*2.2));i<n;i++){const a=.12+i*(len-.24)/n;const q=wallQuad(side,x,y,a,a+(len-.24)/n-.06,h-11,h-5);polygon(g,q,rand()<.2?0xffe7a3:0xc9daf5,1.2);light(q);}};
  if(w>1.2)band('L',x0+u+dw,yl,w-u-dw);band('R',xr,y0,d);
  // Sawtooth roof: each shed rises along x, glazed face toward +x.
- const n=Math.max(1,Math.round(w*1.5)),step=w/n,ya=y0+.06,yb=yl-.06,rise=9;
+ const n=Math.max(1,Math.round(w*1.5)),step=w/n,ya=y0+.06,yb=yl-.06,rise=style===1?18:9;
+ if(style===0||style===1){
  for(let i=0;i<n;i++){const xa=x0+i*step,xb=xa+step;
   polygon(g,[iso(xa,ya,h),iso(xb,ya,h+rise),iso(xb,yb,h+rise),iso(xa,yb,h)],f.top,1.4);
   polygon(g,[iso(xb,ya,h+rise),iso(xb,yb,h+rise),iso(xb,yb,h),iso(xb,ya,h)],0xb4c8ee,1.4);
   polygon(g,[iso(xa,yb,h),iso(xb,yb,h+rise),iso(xb,yb,h)],f.left,1.4);
  }
+ }
+ if(style===1)return g;
+ if(style===3){
+  // Twin steel silos with curved caps, hoops and a connecting pipe.
+  for(const t of [.3,.7]){
+   const p=iso(x0+w*t,y0+d*.45,h),r=Math.min(w*.19*32,d*.23*32),sh=38;
+   g.roundRect(p.x-r,p.y-sh,2*r,sh,r*.4).fill(0xb4c5cc).stroke({color:INK,width:1.6});
+   for(const z of [6,18,30])g.ellipse(p.x,p.y-z,r,r*.38).stroke({color:INK,width:1});
+   g.ellipse(p.x,p.y-sh,r,r*.48).fill(0xe6eeee).stroke({color:INK,width:1.6});
+   const q=iso(x0+w*t,y0+d*.8,h);g.moveTo(p.x,p.y-sh+4).lineTo(q.x,q.y-sh+4).lineTo(q.x,q.y).stroke({color:INK,width:3});
+  }
+  return g;
+ }
  // Striped chimney with a soft puff.
- const cx=x0+.2,cy=y0+.2;block(g,cx,cy,.24,.24,h,34,0xf3f1ee,1.6);
- for(const z of [h+20,h+28]){polygon(g,wallQuad('L',cx,cy+.24,0,.24,z,z+4),0xdf8a86,1);polygon(g,wallQuad('R',cx+.24,cy,0,.24,z,z+4),mix(0xdf8a86,SHADE,.24),1);}
- const top=iso(cx+.12,cy+.12,h+34);
+ const cx=x0+.2,cy=y0+.2,ch=style===2?72:34,cw=style===2?.36:.24;
+ block(g,cx,cy,cw,cw,h,ch,style===2?0xbf826d:0xf3f1ee,1.6);
+ for(const z of [h+ch-14,h+ch-6]){polygon(g,wallQuad('L',cx,cy+cw,0,cw,z,z+4),0xdf8a86,1);polygon(g,wallQuad('R',cx+cw,cy,0,cw,z,z+4),mix(0xdf8a86,SHADE,.24),1);}
+ const top=iso(cx+cw/2,cy+cw/2,h+ch);
  for(const [dx,dy,r] of [[3,-8,5],[10,-15,6.5],[19,-20,5]])g.circle(top.x+dx,top.y+dy,r).fill({color:0xffffff,alpha:.85}).stroke({color:INK,width:1,alpha:.35});
  return g;
 }
@@ -1183,6 +1199,7 @@ export const artKey=(b:Look,season:Season,facade=false)=>{
  const s=shopIndex(b),wk=wealthKey(b);
  const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='university'||b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='metrostation'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'||b.kind==='library'||b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind)?season:'',facade&&b.floors>=3?'F':''];
  if(b.kind==='station')parts.push(b.railAxis??'x');
+ if(b.kind==='factory')parts.push(factoryStyle(b));
  if(b.kind==='airport')parts.push(season);
  if(isWaste(b.kind))parts.push(season,b.kind==='landfill'?landfillStage(b.fill??0):'');
  if(wk)parts.push(wk);
