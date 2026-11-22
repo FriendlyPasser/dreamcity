@@ -66,3 +66,28 @@ test('numeric deltas reject truncated rows and missing base buildings', () => {
  assert.throws(() => mirror.apply({ full: true, set: [], ids: new Int32Array(), numeric: new Float64Array(7) }), /invalid numeric/);
  assert.throws(() => mirror.apply({ full: false, set: [], ids: new Int32Array([9]), numeric: new Float64Array([9, 0, 0, 0, 0, 0, 0, 0]) }), /without base/);
 });
+
+test('mixed numeric batches retain garbage scalars outside the numeric row format', () => {
+ const c = new City(64), states: Snapshot[] = [];
+ for (let i = 0; i < 40; i++) c.place('home', 2+(i%8)*4, 2+Math.floor(i/8)*4)!.trash = 0;
+ const station = c.place('garbage', 40, 40)!, recycling = c.place('garbage', 44, 40)!, landfill = c.place('landfill', 48, 40)!;
+ station.store = 50; recycling.store = 100; recycling.recyclable = 25; landfill.fill = 100;
+ const h = new SimHost((s, transfer) => states.push(structuredClone(s, { transfer })), () => 0);
+ h.handle({ type: 'speed', speed: 0 });
+ h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: newState(7) }); h.tick(0);
+ const mirror = new BuildingMirror(); mirror.apply(states.at(-1)!.buildings);
+ let i = 0;
+ for (const b of h.city.buildings.values()) if (b.kind === 'home') { b.occ = .75; if (i++ < 8) b.trash = 20; }
+ h.city.buildings.get(station.id)!.store = 60;
+ h.city.buildings.get(recycling.id)!.recyclable = 10;
+ h.city.buildings.get(landfill.id)!.fill = 120;
+ h.handle({ type: 'edit', seq: 2, edit: { t: 'day', day: 1 } }); h.tick(0);
+ const mixed = states.at(-1)!.buildings;
+ assert.equal(mixed.set.length, 11); assert.equal(mixed.numeric!.length, 32*8);
+ mirror.apply(mixed); assert.deepEqual(mirror.list(mixed), [...h.city.buildings.values()]);
+ for (const b of h.city.buildings.values()) if (b.kind === 'home') b.occ = .7;
+ h.handle({ type: 'edit', seq: 3, edit: { t: 'day', day: 2 } }); h.tick(0);
+ const numeric = states.at(-1)!.buildings;
+ assert.equal(numeric.set.length, 0); assert.equal(numeric.numeric!.length, 40*8);
+ mirror.apply(numeric); assert.deepEqual(mirror.list(numeric), [...h.city.buildings.values()]);
+});

@@ -36,16 +36,16 @@ export type BuildingDelta = { full: boolean; set: Building[]; ids: Int32Array; n
 // Numeric rows: id, two presence bits per optional field, occupancy, age[0..2], education, health.
 const NUMERIC_STRIDE = 8, NUMERIC_BATCH = 32;
 const presence = (b: Building, key: 'occ' | 'age' | 'edu' | 'health') => Object.hasOwn(b, key) ? b[key] === undefined ? 1 : 2 : 0;
-const sameShape = (a: Building, b: Building) => a.id===b.id && a.x===b.x && a.y===b.y && a.w===b.w && a.d===b.d && a.floors===b.floors && a.color===b.color && a.kind===b.kind && a.variant===b.variant && a.wealth===b.wealth && Object.hasOwn(a, 'wealth')===Object.hasOwn(b, 'wealth');
+const sameShape = (a: Building, b: Building) => a.id===b.id && a.x===b.x && a.y===b.y && a.w===b.w && a.d===b.d && a.floors===b.floors && a.color===b.color && a.kind===b.kind && a.variant===b.variant && a.wealth===b.wealth && Object.hasOwn(a, 'wealth')===Object.hasOwn(b, 'wealth') && a.trash===b.trash && a.store===b.store && a.recyclable===b.recyclable && a.fill===b.fill;
 // Every field of Building: when one is added the type check below fails. Add it here and to sameBuilding.
-const FIELDS = ['id', 'x', 'y', 'w', 'd', 'floors', 'color', 'kind', 'variant', 'occ', 'age', 'wealth', 'edu', 'health'] as const satisfies readonly (keyof Building)[];
+const FIELDS = ['id', 'x', 'y', 'w', 'd', 'floors', 'color', 'kind', 'variant', 'occ', 'age', 'wealth', 'edu', 'health', 'trash', 'store', 'recyclable', 'fill'] as const satisfies readonly (keyof Building)[];
 type Missing = Exclude<keyof Building, typeof FIELDS[number]>;
 const allFields: Missing extends never ? true : Missing = true; void allFields;
 const sameAge = (a?: Building['age'], b?: Building['age']) =>
  a === b || (!!a && !!b && a[0]===b[0] && a[1]===b[1] && a[2]===b[2]);
 // Spelled out: a loop over FIELDS is several times slower on 12 000 buildings (keyed property access).
 const sameBuilding = (a: Building, b: Building) =>
- a.x===b.x && a.y===b.y && a.floors===b.floors && a.occ===b.occ && a.kind===b.kind && a.color===b.color && a.variant===b.variant && a.w===b.w && a.d===b.d && a.id===b.id && sameAge(a.age, b.age) && a.wealth===b.wealth && a.edu===b.edu && a.health===b.health;
+ a.x===b.x && a.y===b.y && a.floors===b.floors && a.occ===b.occ && a.kind===b.kind && a.color===b.color && a.variant===b.variant && a.w===b.w && a.d===b.d && a.id===b.id && sameAge(a.age, b.age) && a.wealth===b.wealth && a.edu===b.edu && a.health===b.health && a.trash===b.trash && a.store===b.store && a.recyclable===b.recyclable && a.fill===b.fill;
 // The receiving side: apply every snapshot's delta in order, stale ones included (later deltas build on them), then read the
 // list when the snapshot is used. Building objects are shared with whatever list() returned, so they must not be mutated in
 // place (the main thread never does: edits place, remove or restore copies).
@@ -83,7 +83,7 @@ export class BuildingMirror {
 const noEvents = (): StepEvents => ({ days: 0, grown: 0, upgraded: 0, removed: 0, milestones: [], goals: [], softEvent: null, monthEnd: false, wishes: [], festival: null, challenge: null });
 // Every typed array in an analysis is freshly allocated, so it can be transferred instead of copied.
 export function analysisBuffers(a: Analysis): ArrayBuffer[] {
- const buffers = [a.supply, a.supplyDaily, a.supplyAppl, a.entry, a.dist, a.pollution, a.noise, a.landValue, a.happiness, a.age, a.wealth, a.health, a.traffic.flow, a.traffic.cost, a.freight.flow, ...Object.values(a.coverage), ...Object.values(a.needs)].map(v => v.buffer as ArrayBuffer);
+ const buffers = [a.garbage.flow, a.supply, a.supplyDaily, a.supplyAppl, a.entry, a.dist, a.pollution, a.noise, a.landValue, a.happiness, a.age, a.wealth, a.health, a.traffic.flow, a.traffic.cost, a.freight.flow, ...Object.values(a.coverage), ...Object.values(a.needs)].map(v => v.buffer as ArrayBuffer);
  if (a.traffic.transit.segments.length) {
   const seen = new Set(buffers);
   for (const v of a.traffic.transit.segments) if (!seen.has(v.buffer as ArrayBuffer)) { seen.add(v.buffer as ArrayBuffer); buffers.push(v.buffer as ArrayBuffer); }

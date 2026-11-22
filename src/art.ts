@@ -5,6 +5,7 @@ import { iso, palette, seeded, isService, ZONE_OF, housesPeople, type Building, 
 import type { Season } from './seasons';
 import { SHOPS, shopIndex, type Shop } from './shops';
 import { isClean, isCulture } from './neighborhood';
+import { GARBAGE, isWaste, type WasteKind } from './garbage';
 // Style tokens: soft warm-brown ink (not black) and three-tone faces (top lightest, left base, right darkest),
 // shaded toward warm brown rather than purple so the city reads gentle and warm.
 export const INK=0x76625f, LINE=1.6;
@@ -137,7 +138,7 @@ export function plotMaskOf(city: Pick<City, 'at'>, b: Pick<Building, 'x' | 'y' |
  if ((mask & (1 << (2 * w - 1))) && (mask & (1 << (2 * w + 2 * d - 1))) && same(x + w, y + d)) mask |= 1 << (c + 3);
  return mask;
 }
-export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number;wealth?:WealthTier;plotMask?:PlotMask;railAxis?:'x'|'y'};
+export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number;wealth?:WealthTier;plotMask?:PlotMask;railAxis?:'x'|'y';fill?:number};
 export function drawBuilding(b:Look,season:Season='autumn',facade=false):BuildingArt{
  const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()],signs:[]};
  glow=out.glow;flags=out.flags;signs=out.signs;
@@ -152,6 +153,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  if(b.kind==='tree')return drawTree(g,b.color,b.variant,season);
  if(b.kind==='decor')return drawDecor(g,b.variant,season);
  if(isLandmark(b.kind))return drawLandmark(g,b.kind,season);
+ if(isWaste(b.kind))return drawWaste(g,b.kind,season,b.fill??0);
  if(b.kind==='university')return drawUniversity(g,season,rand);
  if(isLarge(b.kind))return drawLarge(g,b.kind,season,c,rand);
  if(b.kind==='depot'||b.kind==='dock')return drawFreight(g,b.kind,season,rand);
@@ -540,6 +542,23 @@ function drawPark(g:Graphics,w:number,d:number,season:Season){
   g.ellipse(p.x-5,p.y-25,2.8,2).fill({color:0xffffff,alpha:.6});
  }
  return g;
+}
+export const landfillStage=(fill:number)=>Math.min(4,Math.floor(Math.max(0,fill)/GARBAGE.landfillCap*4));
+function drawWaste(g:Graphics,kind:WasteKind,season:Season,fill:number){
+ const n=kind==='garbage'?2:3,winter=season==='winter',roof=winter?0xf4f6f4:kind==='incinerator'?0xa38988:0x79a896;
+ polygon(g,[iso(.04,.04),iso(n-.04,.04),iso(n-.04,n-.04),iso(.04,n-.04)],winter?0xe7ece8:PAVING,1);
+ if(kind==='landfill'){
+  block(g,.15,.15,2.7,2.1,0,5,0xbda68b);
+  for(let j=0;j<=landfillStage(fill);j++)block(g,.35+j*.08,.4+j*.08,2.2-j*.18,1.5-j*.1,5+j*3,4,winter?0xeeeae1:j%2?0xa69a83:0x9cae8b,1);
+  block(g,.2,2.3,.8,.5,0,15,0xe2d7bd);block(g,.15,2.25,.9,.6,15,3,roof);
+ }else{
+  const h=kind==='incinerator'?32:kind==='recycler'?25:19;
+  block(g,.2,.25,n-.4,n-.7,0,h,0xeee4ce);block(g,.12,.17,n-.24,n-.54,h,4,roof);
+  for(let x=.45;x<n-.4;x+=.6){polygon(g,wallQuad('L',0,n-.45,x,x+.35,9,15),0xa4bdc3,1);light(wallQuad('L',0,n-.45,x,x+.35,9,15));}
+  if(kind==='incinerator'){block(g,2.1,.45,.4,.4,0,61,0xc9b3a1);block(g,2.07,.42,.46,.46,52,5,0xb9837b);}
+  if(kind==='recycler')for(let x=.4;x<2.5;x+=.65)block(g,x,2.6,.45,.28,0,8,x<1?0x86a0b5:x<2?0xdab877:0x87ad8b,1);
+  if(kind==='garbage'){block(g,.3,1.65,.55,.25,0,7,0x86a0b5,1);block(g,1,1.65,.55,.25,0,7,0x87ad8b,1);}
+ }
 }
 function drawNeighborhood(g:Graphics,kind:CultureKind|CleanKind|'nursery'|'library',season:Season,rand:()=>number){
  const winter=season==='winter',snow=0xf4f6f4;
@@ -1165,6 +1184,7 @@ export const artKey=(b:Look,season:Season,facade=false)=>{
  const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='university'||b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='metrostation'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'||b.kind==='library'||b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind)?season:'',facade&&b.floors>=3?'F':''];
  if(b.kind==='station')parts.push(b.railAxis??'x');
  if(b.kind==='airport')parts.push(season);
+ if(isWaste(b.kind))parts.push(season,b.kind==='landfill'?landfillStage(b.fill??0):'');
  if(wk)parts.push(wk);
  if(isSeamlessPlot(b.kind)&&b.plotMask)parts.push(`m${b.plotMask.toString(36)}`);
  return parts.join('/');

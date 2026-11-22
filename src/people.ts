@@ -8,6 +8,7 @@ import type { Traffic } from './traffic';
 import type { Analysis, SimState } from './sim';
 import { WEALTH_EFFECTS, wealthTierOf, type WealthHomeInput, type WealthModifiers } from './wealth';
 import { LIBRARY } from './neighborhood';
+import { GARBAGE, trashRatio } from './garbage';
 import { healthBonus } from './health';
 
 export type NeedKind = 'living' | 'goods' | 'work' | 'safety' | 'joy';
@@ -70,6 +71,7 @@ export const WHY_NEED: Partial<Record<Why, NeedKind>> = {
 };
 
 export type NeedInput = {
+ garbageLand?: Float32Array; sorting?: boolean;
  library?: ReadonlyMap<number, number>;
  taxesR: number;
  taxesRes?: Partial<Record<WealthTier, number>>; // #112 step 3: per-tier residential rates; absent = taxesR
@@ -189,7 +191,7 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
   const hb = inp.homes?.get(b.id);
 
   const i0 = b.y * n + b.x;
-  const health = healthBonus(b), library = LIBRARY.bonus*(inp.library?.get(i0) ?? 0);
+  const bonus = healthBonus(b)+LIBRARY.bonus*(inp.library?.get(i0) ?? 0);
   const f = inp.supply[i0] >= 0 ? inp.supply[i0] : baseGoods;
   const d = inp.supplyDaily[i0] >= 0 ? inp.supplyDaily[i0] : 1;
   const ap = inp.supplyAppl[i0] >= 0 ? inp.supplyAppl[i0] : 1;
@@ -221,7 +223,12 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
     goods[i] = gScore;
     work[i] = wScore;
     joy[i] = clamp01(joyRaw + inp.moodBoost);
-    happiness[i] = clamp(weightedHappiness(liv, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, tileSmogDrag(pol, sr))+health+library);
+    const baseValue = inp.garbageLand?.[i] || inp.landValue[i];
+    const cleanLiving = tileLiving(inp.coverage.utility[i], baseValue, pol, inp.noise[i], tr, sr, wEff, sh);
+    const cleanHappy = clamp(weightedHappiness(cleanLiving, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, tileSmogDrag(pol, sr))+bonus);
+    const dirtyHappy = clamp(weightedHappiness(liv, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, tileSmogDrag(pol, sr))+bonus);
+    const penalty = GARBAGE.happyPenalty*trashRatio(b), landDrag = Math.max(0, cleanHappy-dirtyHappy);
+    happiness[i] = clamp(dirtyHappy-Math.max(0, penalty-landDrag)-(inp.sorting ? GARBAGE.sortingPenalty : 0));
    }
   }
  }

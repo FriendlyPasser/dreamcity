@@ -634,6 +634,11 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 .service-dialog h2{margin:0 0 .15rem;font-size:var(--fs-title)}
 .service-dialog .close{top:14px;right:14px}
 .svc-rows{display:grid;gap:6px}
+.garbage-facility{display:grid;gap:2px;border-top:1px solid var(--outline-soft);padding:6px 0;font-size:var(--fs-min);overflow-wrap:anywhere}
+.garbage-facility span{color:var(--muted)}
+.garbage-sorting{display:flex;align-items:center;gap:6px}
+.svc-groups{flex-wrap:wrap}
+.svc-groups .tile{min-width:70px}
 .svc-row{border:1.5px solid var(--outline-soft);border-radius:var(--r-md);background:var(--raised);padding:6px 10px;display:grid;gap:3px}
 .svc-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:var(--fs-sm)}
 .svc-meta{font-size:var(--fs-min);color:var(--soft)}

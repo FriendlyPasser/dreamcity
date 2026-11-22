@@ -190,9 +190,9 @@ test('annual March 1 settlement: isolated district without newcomers ages, and s
  const withSchool = new Float32Array(n * n).fill(1);
  const withPreschool = new Float32Array(n * n).fill(1);
 
- const rNoSchool = settleAnnualAge(b0, { happiness: happyHigh, coverage: { police: noSchool, fire: noSchool, school: noSchool, clinic: noSchool, park: noSchool, utility: noSchool } });
- const rSchool = settleAnnualAge(b1, { happiness: happyHigh, coverage: { police: noSchool, fire: noSchool, school: withSchool, clinic: noSchool, park: noSchool, utility: noSchool } });
- const rPre = settleAnnualAge(b2, { happiness: happyHigh, coverage: { police: noSchool, fire: noSchool, school: withSchool, clinic: noSchool, park: noSchool, utility: noSchool } }, withPreschool);
+ const rNoSchool = settleAnnualAge(b0, { happiness: happyHigh, coverage: { garbage: noSchool, police: noSchool, fire: noSchool, school: noSchool, clinic: noSchool, park: noSchool, utility: noSchool } });
+ const rSchool = settleAnnualAge(b1, { happiness: happyHigh, coverage: { garbage: noSchool, police: noSchool, fire: noSchool, school: withSchool, clinic: noSchool, park: noSchool, utility: noSchool } });
+ const rPre = settleAnnualAge(b2, { happiness: happyHigh, coverage: { garbage: noSchool, police: noSchool, fire: noSchool, school: withSchool, clinic: noSchool, park: noSchool, utility: noSchool } }, withPreschool);
 
  assert.ok(rSchool.births > rNoSchool.births, 'school coverage raises births');
  assert.ok(rPre.births > rSchool.births, 'optional preschool coverage hook raises births further');

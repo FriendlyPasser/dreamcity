@@ -4,12 +4,14 @@ import type { WealthTier } from './core';
 import { createNew, canExpand, expandPrice, expandLeft, blockInfo, openCount } from './terrain';
 import { BLOCK, PRESET_LABEL, type Preset, City, createDemo, lPath, iso, uniso, zoomAt, seeded, drawOrder, depthKey, SERVICE_KINDS, MAP_SIZE, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ArtCache, artKey, isSeamlessPlot, plotMaskOf, heightOf, INK, mix } from './art';
-import { newState, openDemo, census, computeDemand, dateLabel, effectiveCoverage, roadDistance, serviceBudget, type SimState, type Analysis } from './sim';
+import { newState, openDemo, census, computeDemand, dateLabel, effectiveCoverage, roadDistance, ROAD_REACH, serviceBudget, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, LANDMARKS, landmarkIn } from './landmarks';
 import { universityIn } from './university';
 import { airportIn } from './airport';
 import { serviceOf, isLarge, largeOf, LARGE_KINDS } from './large';
+import { GARBAGE, isWaste, trashRatio, trashSource } from './garbage';
+import { buildingAccess, roadAccess } from './traffic';
 import { libraryLayer, CLEAN_KINDS, CULTURE_KINDS, isClean, isCulture } from './neighborhood';
 import { isPassenger, PASSENGER_SITES } from './tourism';
 import { tradeNets } from './chains';
@@ -92,7 +94,7 @@ $('#scene').appendChild(app.canvas);
 // Cars sit between ground and buildings: buildings never stand on roads, so only shadows (correctly) fall over them.
 // Lamp light pools sit on the ground untinted, so they glow when the scene darkens; fx (birds, leaves, cloud shadows) floats above the city; sky (rain, snow) is in screen space.
 // Ground, lamp pools and info layers are cached per 32×32 chunk.
-const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),undergroundLayer=new Graphics(),metroTrains=new Graphics(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),fx=new Graphics(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,undergroundLayer,cars,streetLayer,objects,trainLayer,metroTrains,fx,overlay,markers);
+const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),trashBags=new Graphics(),undergroundLayer=new Graphics(),metroTrains=new Graphics(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),fx=new Graphics(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,undergroundLayer,trashBags,cars,streetLayer,objects,trainLayer,metroTrains,fx,overlay,markers);
 const vehicles=new Vehicles(cars,trainLayer,metroTrains),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
 let occlusionTraffic:Analysis['traffic']|null=null;
 const pedestrians=new Pedestrians();
@@ -143,7 +145,7 @@ const saves=new SaveManager(saveStore,dumpWorker,()=>ledger.loadSeq,reportSave);
 // Render-side interpolation between fixed ticks: HUD numbers ease from the previous day's values, new buildings grow in.
 const lerp={pop:0,money:0,fromPop:0,fromMoney:0,at:0,ms:500};
 const born=new Map<number,number>();
-let workerStepMs=0,snapshots=0,applyMs=0;
+let workerStepMs=0,snapshots=0,applyMs=0,startupReady=false;
 // Snapshots older than the last edit we sent are stale: only their events (sounds, milestones, the auto-save) count.
 function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  const ev=s.events;snapshots++;
@@ -420,7 +422,7 @@ function refreshUnlocks(){refreshExpand();
  document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>{const k=b.dataset.service as Facility,open=canUse(sim,k),info=facilityInfo(k);b.disabled=!open;b.classList.toggle('locked',!open);
   // Landmarks (#78): no upkeep, one per city.
   const built=k==='airport'?!!airportIn(city):k==='university'?!!universityIn(city):isLandmark(k)&&!!landmarkIn(city,k);b.classList.toggle('built',built);
-  b.querySelector('span')!.textContent=!open?`居民 ${MILESTONES[unlockLevel(k)].pop} 解锁`:built?'已建成 · 每城一座':`¥${info.cost.toLocaleString('zh-CN')}${info.upkeep?` · 月 ¥${info.upkeep}`:' · 3×3'}`;});
+  b.querySelector('span')!.textContent=!open?`居民 ${MILESTONES[unlockLevel(k)].pop} 解锁`:built?'已建成 · 每城一座':sim.free&&isWaste(k)?'自由建造 · 免费':`¥${info.cost.toLocaleString('zh-CN')}${info.upkeep?` · 月 ¥${info.upkeep}`:' · 3×3'}`;});
  // #78: the 标准 / 大型 switch appears once a large facility is unlocked (城区); before that the panel stays as it was.
  if(!largeFacilitiesAvailable()&&serviceSize==='large')serviceSize='small';
  if(!canUse(sim,serviceKind)&&(isLarge(serviceKind)||isFreight(serviceKind)||isPassenger(serviceKind))&&!largeFacilitiesAvailable())selectService('utility');
@@ -569,7 +571,18 @@ function paintStreetNames(force=false){
   }
  }
 }
-function render(){paintSky();infoLayer.alpha=underground.on?0:1;objects.alpha=underground.on?1:layer==='none'?1:layer==='traffic'?.6:.35;cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);groundChunks.paintGround();paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on);paintStreetNames();updateObjects();paintFestive();paintHover();updateHud();}
+let trashRoads:{version:number;access:Int32Array}|null=null;
+function paintTrashBags(){
+ trashBags.clear();trashBags.visible=!underground.on;if(!analysis||camera.zoom<.4)return;
+ if(trashRoads?.version!==cityVersion)trashRoads={version:cityVersion,access:roadAccess(city,ROAD_REACH)};
+ for(const b of ordered){
+  if(!trashSource(b)||trashRatio(b)<.08)continue;
+  const road=buildingAccess(city,b,trashRoads.access);if(road<0)continue;
+  const x=road%city.size+.5,y=Math.floor(road/city.size)+.5,dx=b.x+b.w/2-x,dy=b.y+b.d/2-y,len=Math.hypot(dx,dy)||1;
+  for(let k=0;k<Math.ceil(trashRatio(b)*3);k++){const p=iso(x+dx/len*.35+k*.13,y+dy/len*.35-k*.13);trashBags.ellipse(p.x,p.y-3,4,4).fill(0x536d67).stroke({color:INK,width:.7});trashBags.circle(p.x,p.y-7,1.4).fill(0xd1d9bc);}
+ }
+}
+function render(){paintTrashBags();paintSky();infoLayer.alpha=underground.on?0:1;objects.alpha=underground.on?1:layer==='none'?1:layer==='traffic'?.6:.35;cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);groundChunks.paintGround();paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on);paintStreetNames();updateObjects();paintFestive();paintHover();updateHud();}
 // How lively today's festival is (#82), recomputed once per festival day and city change.
 let liveKey='',liveNow=0;
 function festLive(){const on=festivalOn(sim.day);if(!on)return 0;const k=`${sim.day}|${cityVersion}|${fundingOf(sim).festival}`;if(k!==liveKey){liveKey=k;liveNow=liveliness(city,sim,on.fest.id).live;}return liveNow;}
@@ -630,6 +643,7 @@ function reportAck(o:Exclude<AckOutcome,{kind:'stale'}>){
 const LAYER_LEGEND:Partial<Record<Layer,{low:string;high:string;note:string}>>={
  age:{low:'老人多',high:'儿童多',note:'年龄结构'},
  wealth:{low:'拮据',high:'宽裕',note:'人均积蓄'},
+ garbage:{low:'干净',high:'积存',note:'楼前未收走的垃圾 · 越高越需要收运'},
  health:{low:'欠佳',high:'健康',note:'住宅健康度 · 医疗、公园、污染与噪音'},
 };
 function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAll<HTMLElement>('.info-btn').forEach(b=>{const on=b.dataset.info===`layer:${next}`;b.classList.toggle('active',on);if(b.hasAttribute('aria-pressed'))b.setAttribute('aria-pressed',String(on));});
@@ -648,7 +662,7 @@ function setLayer(next:Layer,announce=false){layer=next;document.querySelectorAl
 // #78: the 标准 / 大型 switch shows one size of facility tiles (landmarks under both). Switching it carries the selection over
 // to the same service's other size; selecting a facility of the other size flips the switch.
 let serviceSize:'small'|'large'='small';
-const facilityGroup=(k:Facility)=>isCulture(k)?'culture':isClean(k)?'energy':'services';
+const facilityGroup=(k:Facility)=>isWaste(k)?'garbage':isCulture(k)?'culture':isClean(k)?'energy':'services';
 const largeFacilitiesAvailable=()=>LARGE_KINDS.some(k=>canUse(sim,k))||FREIGHT_KINDS.some(k=>canUse(sim,k));
 function paintFacilityGroups(){
  const group=facilityGroup(serviceKind);
@@ -664,7 +678,7 @@ function paintFacilityGroups(){
 function selectSize(z:'small'|'large'){
  serviceSize=z;
  const base=serviceOf(serviceKind)??(serviceKind==='library'&&z==='large'?'school':undefined);
- if(base)selectService(z==='large'?largeOf(base):base);
+ if(base)selectService(z==='large'?(largeOf(base)??'utility'):base);
  else if((serviceKind==='university'||isFreight(serviceKind)||isPassenger(serviceKind))&&z==='small')selectService('utility');
  else paintFacilityGroups();
 }
@@ -674,7 +688,7 @@ function selectService(k:Facility){
  if(k==='university'||isLarge(k)||isFreight(k)||isPassenger(k))serviceSize='large';
  else if(base)serviceSize='small';
  paintFacilityGroups();
- $('#tool-hint').textContent=isLandmark(k)?`${LANDMARKS[k].desc} · 3×3 · 临街 · 每城一座 · 抬高周边 ${LANDMARKS[k].reach} 格的地价和满意度 · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:isPassenger(k)?passengerHint(k):isFreight(k)?freightHint(k):facilityHint(k,serviceBudget(sim,base??(k==='university'||k==='nursery'||k==='library'?'school':isCulture(k)?'park':'utility')),!!sim.free);
+ $('#tool-hint').textContent=isLandmark(k)?`${LANDMARKS[k].desc} · 3×3 · 临街 · 每城一座 · 抬高周边 ${LANDMARKS[k].reach} 格的地价和满意度 · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:isPassenger(k)?passengerHint(k):isFreight(k)?freightHint(k):facilityHint(k,serviceBudget(sim,base??(isWaste(k)?'garbage':k==='university'||k==='nursery'||k==='library'?'school':isCulture(k)?'park':'utility')),!!sim.free);
  if(tool==='service'){setLayer(k==='library'?'library':k==='highschool'?'highschool':isCulture(k)?'happiness':isFreight(k)?'traffic':base&&base!=='utility'?base:'none');updateServicePreview();}
  paintHover();
 }
@@ -740,7 +754,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-density]').forEach(b=>b.oncl
 document.querySelectorAll<HTMLButtonElement>('[data-size]').forEach(b=>b.onclick=()=>{sound.click();selectSize(b.dataset.size as 'small'|'large');});
 document.querySelectorAll<HTMLButtonElement>('[data-facility-group]').forEach(b=>b.onclick=()=>{
  const group=b.dataset.facilityGroup;if(group===facilityGroup(serviceKind))return;sound.click();
- selectService(group==='culture'?CULTURE_KINDS[0]:group==='energy'?CLEAN_KINDS[0]:serviceSize==='large'?largeOf('utility'):'utility');
+ selectService(group==='garbage'?'garbage':group==='culture'?CULTURE_KINDS[0]:group==='energy'?CLEAN_KINDS[0]:serviceSize==='large'?largeOf('utility'):'utility');
 });
 document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>b.onclick=()=>{sound.click();selectService(b.dataset.service as Facility);if(tool!=='service')selectTool('service');});
 document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=()=>{edit({t:'taxes',taxes:setMaster(sim.taxes,i.dataset.tax as 'r'|'c'|'i',Number(i.value))});updateHud();});
@@ -851,7 +865,7 @@ app.canvas.addEventListener('contextmenu',e=>e.preventDefault());
 app.canvas.addEventListener('pointerdown',e=>{if(e.button>2)return;if(space)spaceDragged=true;const pan=space||e.button!==0||tool==='select'||photoOn();down={x:e.clientX,y:e.clientY,cx:camera.x,cy:camera.y,pan,button:e.button};moved=false;app.canvas.setPointerCapture(e.pointerId);
  if(!pan&&(tool==='road'||tool==='erase'||zoneFor(tool)||(tool==='transit'&&(transitMode==='lane'||transitMode==='track'||transitMode==='tunnel')))){const c=cell(e.clientX,e.clientY);drag={start:c,end:c};paintHover();}});
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;}
-function showBuildingCard(b:Building){selectedId=b.id;selectedLot=null;selectedStreet=null;const r=inspectBuilding(city,sim,analysis,b);$('#card-body').innerHTML=formatBuildingCard(r);const card=$('#building-card');card.hidden=false;placeBuildingCard();}
+function showBuildingCard(b:Building){selectedId=b.id;selectedLot=null;selectedStreet=null;const r=inspectBuilding(city,sim,analysis,b);$('#card-body').innerHTML=formatBuildingCard(r)+(b.kind==='landfill'&&(b.fill??0)>=GARBAGE.landfillCap?`<button type="button" id="landfill-park" class="btn-text">改造成公园 · ${sim.free?'免费':`¥${GARBAGE.conversion}`}</button>`:'');const convert=document.querySelector<HTMLButtonElement>('#landfill-park');if(convert)convert.onclick=()=>{const result=act({t:'landfillPark',id:b.id});if(result.ok){changed();showBuildingCard(city.at(b.x,b.y)!);}else fail(result.msg??'暂时无法改造。');};const card=$('#building-card');card.hidden=false;placeBuildingCard();}
 // The guide card shares the top-left corner; while it is open the building card sits right below it instead of on top.
 function placeBuildingCard(){const card=$('#building-card'),g=$('#guide');if(card.hidden)return;if(g.hidden||innerWidth<=760){card.style.top='';card.style.maxHeight='';return;}
  const top=Math.round(g.getBoundingClientRect().bottom+12);card.style.top=`${top}px`;card.style.maxHeight=`${Math.max(160,innerHeight-top-140)}px`;}
@@ -1107,7 +1121,7 @@ for(const d of [welcome,dialog,confirmDlg,industryDialog(),serviceDialog(),peopl
 eventDlg.addEventListener('close',()=>updateGuide());
 // The industry panel (#103 step 5): a link jumps to its commodity's supply layer (the freight cap to the traffic layer).
 wireIndustry(l=>{clearServicePreview();setLayer(l as Layer,true);});
-wireServices({onBudget:(kind,budget)=>{edit({t:'budget',kind,budget});updateHud();},onLayer:l=>{clearServicePreview();setLayer(l as Layer,true);},onLocate:(spot,l)=>{clearServicePreview();if(l)setLayer(l as Layer,true);locate(spot,'服务缺口');}});
+wireServices({onSorting:on=>{act({t:'sorting',on});updateHud();},onBudget:(kind,budget)=>{edit({t:'budget',kind,budget});updateHud();},onLayer:l=>{clearServicePreview();setLayer(l as Layer,true);},onLocate:(spot,l)=>{clearServicePreview();if(l)setLayer(l as Layer,true);locate(spot,'服务缺口');}});
 wirePeople({onLayer:l=>{clearServicePreview();setLayer(l as Layer,true);},onLocate:(spot,what)=>{clearServicePreview();locate(spot,what);}});
 const finishLoanEdit = (msg: string) => {
  status(msg);
@@ -1155,7 +1169,8 @@ let frames:number[]=[];app.ticker.add(t=>{
  if(frames.length%30===0){const avg=frames.reduce((a,b)=>a+b,0)/frames.length;$('#perf').textContent=`${Math.round(1000/avg)} FPS · ${ordered.length} 可见物件 · ${cache.size} 缓存纹理 · ${city.size}² 地图 · 模拟 ${workerStepMs.toFixed(0)} ms/天（后台线程）`;}
  const dt=Math.min(t.elapsedMS,100)/1000;
  panFromKeys(dt);
- vehicles.update(city,occlusionTraffic??(speed?analysis?.traffic??null:null),dt,occlusionTraffic?1:[0,1,1.5,2][speed],analysis?.moves,analysis?.transit.plan,analysis?.freight);
+ vehicles.update(city,occlusionTraffic??(speed?analysis?.traffic??null:null),dt,occlusionTraffic?1:[0,1,1.5,2][speed],analysis?.moves,analysis?.transit.plan,analysis?.freight,analysis?.garbage.trips);
+ paintTrashBags();
  pedestrians.update(city,cityVersion,ambience.time,dt,speed>0,reducedMotion.matches);
  placeWalkers();
  celebrationFrame(dt);
@@ -1194,7 +1209,7 @@ function panFromKeys(dt:number){
  camera.x+=dx*sp; camera.y+=dy*sp; render();
 }
 
-Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,trucks:vehicles.trucks,buses:vehicles.buses,ferries:vehicles.ferries,trains:vehicles.trains,trams:vehicles.trams,metros:vehicles.metros,underground:underground.on,pathStats:vehicles.pathStats,sim:{...sim},
+Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,trucks:vehicles.trucks,garbageTrucks:vehicles.garbageTrucks,buses:vehicles.buses,ferries:vehicles.ferries,trains:vehicles.trains,trams:vehicles.trams,metros:vehicles.metros,underground:underground.on,pathStats:vehicles.pathStats,sim:{...sim},
  planes:vehicles.planes,
  pedestrians:Object.freeze({child:lifeWalkers().filter(w=>w.kind==='child').length,elder:lifeWalkers().filter(w=>w.kind==='elder').length,adult:lifeWalkers().filter(w=>w.kind==='adult').length}),
  pedestrianSpots:pedestrians.walkers.map(w=>Object.freeze({kind:w.kind,x:w.x,y:w.y})),
@@ -1203,7 +1218,7 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  growth:{rising:born.size,puffs:growth.puffCount,flashes:growth.flashCount,sways:growth.swayCount,landings:growth.landings,flashed:growth.flashed,swayed:growth.swayed,maxLean:+growth.maxLean.toFixed(3),skipped:growth.skipped},celebration:{active:celeb.active,size:celeb.size,phase:celeb.phase,moving:celeb.moving,count:celeb.count,skipped:celeb.skipped,bursts:celeb.bursts,sparks:celeb.sparkCount,confetti:celeb.confettiCount,glow,flags:glow>0?[...sprites.values()].filter(s=>s.flag?.visible).length:0,albumDue:albumDue.length,still:stillWhy},photo:photoState(),album:{...albumState(),shots:albumShots,ms:albumMs},season,time:ambience.time,night,tint,weather:ambience.weather,weatherMix:{...ambience.mix},muted:sound.muted,volume:sound.volume,persist:persistState,lit:[...sprites.values()].filter(s=>s.lit).length,
  panKeys:panKeys.size,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
- ...(E2E?{setDayMs:(ms:readonly number[])=>link.setDayMs(ms),
+ ...(E2E?{ready:startupReady,setDayMs:(ms:readonly number[])=>link.setDayMs(ms),
   sampleTreeSway:(x:number,y:number,ages:readonly number[])=>{const b=city.at(x,y);if(reducedMotion.matches||b?.kind!=='tree'||!sprites.has(b.id))return [];
    const now=performance.now();growth.plant(b.id,now);
    return ages.map(age=>{applyLight(now+age*1000);return sprites.get(b.id)!.sprite.skew.x;});},
@@ -1236,11 +1251,12 @@ loadWorker();groundChunks.resetChunks();setSpeed(1);refreshUnlocks();home();sele
 // Start: carry old saves over once, then go straight back to the most recent city. A first visit asks for a name. Someone who
 // already played without any saved city keeps the demo shown, now kept as a city of its own; a city that will not load opens
 // the list with the reason.
-(async()=>{let list:CityMeta[]=[];
- try{list=await migrateLegacy(saveStore,newId);}catch(e){fail(`读取城市列表失败：${saveErrorText(e)}。`);}
+(async()=>{const seq=ledger.loadSeq;let list:CityMeta[]=[];
+ try{list=await migrateLegacy(saveStore,newId);}catch(e){if(ledger.loadSeq!==seq)return;fail(`读取城市列表失败：${saveErrorText(e)}。`);}
+ if(ledger.loadSeq!==seq)return;
  if(!localStorage.getItem('dreamcity.welcomed'))return openCities();
  const last=list[0];
  if(!last){cityId=newId();edit({t:'rename',name:DEMO_NAME});saves.autoSave();return;}
- try{const g=await saveStore.getCity(last.id);if(g){const note=playSave(g,last.id);return status(`欢迎回到「${g.sim.cityName}」：${dateLabel(g.sim.day)}。${note}`);}}
- catch(e){fail(`读取「${last.name}」失败：${saveErrorText(e)}。`);}
- openCities();})();
+ try{const g=await saveStore.getCity(last.id);if(ledger.loadSeq!==seq)return;if(g){const note=playSave(g,last.id);return status(`欢迎回到「${g.sim.cityName}」：${dateLabel(g.sim.day)}。${note}`);}}
+ catch(e){if(ledger.loadSeq!==seq)return;fail(`读取「${last.name}」失败：${saveErrorText(e)}。`);}
+ openCities();})().finally(()=>{startupReady=true;});

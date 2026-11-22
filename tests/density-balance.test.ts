@@ -6,8 +6,20 @@ import { City, type Building } from '../src/core';
 import { analyze, newState, demandOf, serviceLoad, serviceCoverage, SERVICES, SERVICE_LOAD, SERVICE_MIN_SHARE, MIXED_HOME_SHARE } from '../src/sim';
 import { inspectBuilding } from '../src/inspect';
 import { densityScenario, runScenario, type Housing } from '../src/balance';
+import { GARBAGE } from '../src/garbage';
 
 const N = 64;
+test('extra service lots in the density comparison do not overlap station access roads', () => {
+ for (const h of ['medium', 'high'] as const) {
+  const { city } = densityScenario(h, { twoSided: true, extraRoad: true, extra: ['school', 'clinic'] });
+  const extras = [...city.buildings.values()].filter(b => b.y === 54);
+  assert.deepEqual(extras.map(b => b.kind), ['school', 'clinic']);
+  for (const b of extras) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) {
+   assert.equal(city.roads[y*city.size+x], 0, `${b.kind} overlaps a road at ${x},${y}`);
+  }
+ }
+});
+
 const put = (c: City, ...a: Parameters<City['place']>): Building => { const b = c.place(...a); assert.ok(b, `placed ${a[0]}`); return b; };
 // A street with one school beside a row of full 10-floor Zone-1 residential blocks (each 2×2 × 10 floors), all well inside its reach.
 function schoolStreet(towers: number) {
@@ -57,8 +69,37 @@ test('mixed-use demand follows homes even when its own shops out-supply shoppers
 });
 
 // One 12-month run per type on the same district (same roads, services, plants, seed).
-const month12 = new Map<Housing, ReturnType<typeof runScenario>[number]>();
-const at12 = (h: Housing) => { if (!month12.has(h)) { const { city, sim } = densityScenario(h); month12.set(h, runScenario(city, sim, 12)[11]); } return month12.get(h)!; };
+const year = new Map<Housing, ReturnType<typeof runScenario>>();
+const at12 = (h: Housing) => { if (!year.has(h)) { const { city, sim } = densityScenario(h, { maintainedGarbage: true }); year.set(h, runScenario(city, sim, 12)); } return year.get(h)![11]; };
+
+test('density comparisons keep average trash below five percent of the cap every day of the year', t => {
+ for (const h of ['low', 'medium', 'high', 'mixed'] as const) {
+  const last = at12(h), rows = year.get(h)!;
+  for (const r of rows) {
+   assert.ok(r.trash < GARBAGE.trashCap*.05, `${h} month ${r.month}: city trash peak ${r.trash}`);
+   assert.ok(r.homeTrash < GARBAGE.trashCap*.05, `${h} month ${r.month}: home trash peak ${r.homeTrash}`);
+  }
+  t.diagnostic(`${h}: peak city trash ${Math.max(...rows.map(r => r.trash))}, peak home trash ${Math.max(...rows.map(r => r.homeTrash))}, commute ${last.commute}`);
+ }
+});
+
+test('maintained density pairs retain the same roads and housing zoning', () => {
+ for (const extraRoad of [false, true]) for (const twoSided of [false, true]) {
+  const mid = densityScenario('medium', { extraRoad, twoSided, maintainedGarbage: true }), mixed = densityScenario('mixed', { extraRoad, twoSided, maintainedGarbage: true });
+  assert.deepEqual(mid.city.roads, mixed.city.roads);
+  for (let i = 0; i < mid.city.zones.length; i++) assert.equal(mixed.city.zones[i], mid.city.zones[i] === 1 ? 6 : mid.city.zones[i]);
+  for (const { city, sim } of [mid, mixed]) {
+   assert.equal(sim.budgets.garbage, 1.5); assert.equal(sim.budget, 1);
+   const stations = [...city.buildings.values()].filter(b => b.kind === 'garbage'); assert.equal(stations.length, 6);
+   for (const b of stations) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) assert.equal(city.roads[y*city.size+x], 0);
+  }
+ }
+});
+
+test('an empty scenario has zero trash peaks', () => {
+ const r = runScenario(new City(64), newState(), 1)[0];
+ assert.equal(r.trash, 0); assert.equal(r.homeTrash, 0);
+});
 
 test('same district, four housing types: each has its own strength', () => {
  const low = at12('low'), mid = at12('medium'), high = at12('high'), mixed = at12('mixed');

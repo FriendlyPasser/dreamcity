@@ -139,7 +139,7 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
     const f = firm(id), s = r.proc/g.proc;
     f.turnover += (localSold*P.gate+g.exported*T.goodOut)*s; f.stock += (rawLocal*P.farm+rawBought*T.rawIn)*s; f.imported += rawBought*s;
    }
-   if (r.raw && g.raw > 0) { const f = firm(id), s = r.raw/g.raw; f.turnover += (rawLocal*P.farm+g.rawOut*T.rawOut)*s; }
+   if (r.raw && g.raw > 0 && ZONE_OF[city.buildings.get(id)!.kind]) { const f = firm(id), s = r.raw/g.raw; f.turnover += (rawLocal*P.farm+g.rawOut*T.rawOut)*s; }
   }
  });
  const campus = workingUniversity(city);

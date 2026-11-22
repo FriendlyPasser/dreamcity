@@ -2,6 +2,13 @@
 
 With the 浏览 tool (toolbar label; harness `tool --name select`), clicking a building opens its card (a shop's generated name or a home's street address as the title, the kind and floors in the subtitle, one sentence from the people who live or work there, then coverage, land value, why it is vacant or not growing. A home also shows a five-cell `.needs-bar` (住 / 食与物 / 工作 / 安心 / 乐) and a 富裕程度 row (`.wealth-pill` 拮据 / 小康 / 宽裕, then `人均 ¥N.N ·` a short reason such as 收支平稳 or 工资高、通勤近，结余充裕); see [population](./people.md). 宽裕 homes draw paler walls, window flower boxes and a white cornice; 拮据 homes draw dingier walls, façade patches and laundry. Shops, services and empty lots have no wealth row.) Clicking a named road opens a street card whose name can be edited. Clicking an empty zoned lot opens a lot card titled `<区> · 空地` that says why the lot is not growing, and, when the lot's road network has residents short of food, one more line naming the gap (missing shops, farms, or workshops) and whether this lot is the fix.
 
+## 垃圾设施与楼前垃圾（#109）
+
+- 住宅 / 商店卡显示「楼前垃圾」数量与上限。道路旁袋子只在积存超过 8% 时出现，是独立叠加图形，不进入建筑纹理键。
+- 四设施卡显示日能力、今天收运或处理、站内暂存 / 累计填埋 / 剩余容量；回收中心有再生木材与零件，焚烧厂有实际余热水电。
+- 填埋已满时 `#landfill-park` 显示「改造成公园」，点击后同址变成 3×3 大公园；Ctrl+Z 恢复填埋量与资金。未满不显示按钮。经营模式需 ¥1,200，自由建造免费。
+- 证据：四视口 `garbage-card.png`；实际按钮与撤销由 `e2e/garbage.spec.ts` 覆盖。
+
 ## Sub-features
 
 - `health-row`: 住宅卡显示「健康度」百分比、出勤系数（最低 85%）、「健康因素」的医疗 / 公园覆盖与污染 / 噪音，以及「健康与收入」当天工资减少额；非住宅没有健康行。经画布点击工坊旁住宅，截图 `health/health-card.png`。
