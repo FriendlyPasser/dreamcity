@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { City, specs } from '../src/core';
+import { analyze, newState } from '../src/sim';
+import { GARBAGE, WASTE_KINDS } from '../src/garbage';
+import { garbageSummary, wasteRows } from '../src/garbageview';
+import { artKey, drawBuilding } from '../src/art';
+import { inspectBuilding, formatBuildingCard, serviceCostTag } from '../src/inspect';
+import { Vehicles } from '../src/vehicles';
+import { Graphics } from 'pixi.js';
+import { wishCandidates, wishStatus, describeWish, type Wish } from '../src/wishes';
+
+function town() {
+ const city=new City(64),sim=newState();sim.milestone=4;sim.money=1e5;
+ city.roads.fill(1,20*64,21*64);
+ const home=city.place('home',8,18)!;home.trash=80;
+ city.place('shop',16,18);city.place('utility',4,18);
+ const station=city.place('garbage',12,21)!;station.store=600;
+ city.place('recycler',16,21);city.place('incinerator',20,21);city.place('landfill',24,21);
+ return {city,sim,home,station};
+}
+test('waste art is season-aware, fill is quantized, and daily trash does not enter the texture key',()=>{
+ for(const kind of WASTE_KINDS){
+  const b={...specs[kind],kind,color:1,variant:0,trash:10};
+  assert.notEqual(artKey(b,'winter'),artKey(b,'summer'));
+  assert.equal(artKey(b,'summer'),artKey({...b,trash:99} as typeof b,'summer'));
+  for(const season of ['summer','winter'] as const){const art=drawBuilding(b,season);assert.ok(art.g.getLocalBounds().width>0);art.g.destroy();art.glow.destroy();for(const f of art.flags)f.destroy();}
+ }
+ const b={...specs.landfill,kind:'landfill' as const,color:1,variant:0};
+ assert.equal(artKey({...b,fill:1},'summer'),artKey({...b,fill:2},'summer'));
+ assert.notEqual(artKey({...b,fill:0},'summer'),artKey({...b,fill:GARBAGE.landfillCap},'summer'));
+});
+test('summary and cards report actual outputs, storage, empty analysis and free building',()=>{
+ const {city,sim,home}=town(),a=analyze(city,sim),s=garbageSummary(city,sim,a);
+ assert.equal(s.facilities.length,4);assert.equal(s.stored,600);assert.equal(s.collected,80);assert.ok(s.processed>0&&s.generated>0);
+ assert.equal(s.remaining,GARBAGE.landfillCap);
+ assert.equal(garbageSummary(new City(16),newState(),null).processed,0);
+ for(const b of s.facilities){assert.ok(wasteRows(b,sim,a).length>=3);assert.match(formatBuildingCard(inspectBuilding(city,sim,a,b)),/今天/);}
+ assert.match(formatBuildingCard(inspectBuilding(city,sim,a,home)),/楼前垃圾/);
+ sim.free=1;assert.match(serviceCostTag(city,sim,'recycler',{x:30,y:21}).text,/免费/);
+ assert.ok(wasteRows(s.facilities[0],sim,null).every(([,v])=>!v.includes('NaN')));
+ const landfill=s.facilities.find(b=>b.kind==='landfill')!;landfill.fill=GARBAGE.landfillCap;
+ assert.match(wasteRows(landfill,sim,a).map(r=>r.join(' ')).join(' '),/已满/);
+});
+test('collection trips animate distinct trucks without changing the city or simulation RNG',()=>{
+ const {city,sim}=town(),a=analyze(city,sim),before=city.serialize(),rng=sim.rng;
+ assert.ok(a.garbage.trips.length>0);const g=new Graphics(),v=new Vehicles(g);
+ for(let i=0;i<40;i++)v.update(city,a.traffic,1/60,1,[],undefined,undefined,a.garbage.trips);
+ assert.ok(v.garbageTrucks>0);assert.deepEqual(city.serialize(),before);assert.equal(sim.rng,rng);
+ v.clear();v.update(city,a.traffic,1/60,1);assert.equal(v.garbageTrucks,0);g.destroy();
+});
+test('first garbage station wish is deterministic, buildable, unlocked, fulfilled and withdrawn',()=>{
+ const {city,sim,home,station}=town();city.remove(station.id);
+ const candidates=()=>wishCandidates(city,sim,analyze(city,sim));
+ const draft=candidates().find(w=>w.kind==='garbage');assert.ok(draft);assert.deepEqual(candidates(),candidates());
+ const w:Wish={...draft,id:1,day:0,accepted:true};assert.equal(wishStatus(city,sim,analyze(city,sim),w),'open');
+ assert.match(describeWish(city,sim,w).hint,/垃圾站/);
+ city.place('garbage',12,21);assert.equal(wishStatus(city,sim,analyze(city,sim),w),'done');
+ assert.equal(candidates().some(w=>w.kind==='garbage'),false);
+ city.remove(home.id);assert.equal(wishStatus(city,sim,analyze(city,sim),w),'gone');
+ const empty=new City(16);assert.equal(wishCandidates(empty,newState(),analyze(empty,newState())).some(w=>w.kind==='garbage'),false);
+});

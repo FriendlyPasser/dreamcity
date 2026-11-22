@@ -1,6 +1,7 @@
 // Pure helpers for M6 batch-2 UI: cost tags, building cards, erase/zone plans. No DOM.
+import { wasteRows } from './garbageview';
 import { DECORS, decorOf } from './decor';
-import { WASTE, isWaste } from './garbage';
+import { GARBAGE, WASTE, isWaste, trashSource } from './garbage';
 import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, yuan, type AgeShare, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, demandWorkers, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type DemandCensus, type SimState, type Analysis } from './sim';
@@ -117,7 +118,7 @@ export function serviceCostTag(city: City, sim: SimState, kind: Facility, p: Poi
  if (isPassenger(kind)) { const why = passengerReason(s, kind); if (why) return { text: `${info.label} · ${why}`, bad: true }; }
  if (!s.road) return { text: `${info.label} · 需要临街`, bad: true };
  const supply = isClean(kind) ? ` · 供给 ${Math.round(cleanCapacity(city, kind, p)*serviceBudget(sim, 'utility'))}` : '';
- if (sim.free && (kind === 'university' || kind === 'library' || kind === 'nursery' || isPassenger(kind) || isClean(kind) || isCulture(kind))) return { text: `${info.label}${supply} · 自由建造 · 免费`, bad: false };
+ if (sim.free && (kind === 'university' || kind === 'library' || kind === 'nursery' || isPassenger(kind) || isWaste(kind) || isClean(kind) || isCulture(kind))) return { text: `${info.label}${supply} · 自由建造 · 免费`, bad: false };
  if (info.cost > sim.money) return { text: `${info.label} · 资金不够（需 ${yuan(info.cost)}）`, bad: true };
  return { text: info.upkeep ? `${info.label}${supply} · ${yuan(info.cost)} · 月 ${yuan(info.upkeep)}` : `${info.label} · ${yuan(info.cost)}`, bad: false };
 }
@@ -231,6 +232,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  const food = chainLine(FOOD_CHAIN, 0, analysis?.food, sim, b, say, hb);
  const goods = [chainLine(DAILY_CHAIN, 1, analysis?.daily, sim, b, say, hb), chainLine(APPL_CHAIN, 2, analysis?.appl, sim, b, say, hb)].filter(l => l !== null), transit = transitRows(city, analysis, b, reasons);
  const books: [string, string][] = [];
+ if(trashSource(b))books.push(['楼前垃圾',`${(b.trash??0).toFixed(1)} / ${GARBAGE.trashCap} · 等待沿街收运`]);
  if (hb && hb.income > 0) books.push(['收入', `每天 ${money(hb.income)}（工资 ${money(hb.wages)}）· 交税 ${money(hb.tax)}`]);
  if (housesPeople(z)) {
   const edu = educationOf(b), nursery = nurseryCoverage(city).get(idx) ?? 0, workforce = workersOf(b, nursery);
@@ -358,6 +360,7 @@ export function sourceRows(a: Pick<Analysis, 'food' | 'daily' | 'appl'>, id: num
 // Card rows of a facility (#78): coverage reach at today's budget, its own capacity, and its catchment's residents against the
 // capacity of every facility sharing it (the same numbers the overload reason uses); for a plant, its supply and the city's.
 function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building): [string, string][] | null {
+ if(isWaste(b.kind))return wasteRows(b,sim,a);
  if (b.kind === 'university') {
   const open = !!workingUniversity(city);
   return [

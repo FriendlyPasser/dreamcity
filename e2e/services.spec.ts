@@ -5,17 +5,18 @@ test('服务面板：开局可从信息条与财政抽屉打开，滑块独立�
  await game.boot();
  await expect.poll(() => game.dc(d => d.sim.pop)).toBeGreaterThan(0);
 
- // 1. Open from info rail (#rail-power) and verify all 6 rows fit cleanly in viewport (@layout).
+ // 1. Open from info rail (#rail-power); all seven services are reachable inside the scrolling dialog.
  await page.click('#rail-power');
  const dlg = page.locator('#service-dialog');
  await expect(dlg).toBeVisible();
- await expect(dlg.locator('.svc-row')).toHaveCount(6);
+ await expect(dlg.locator('.svc-row')).toHaveCount(7);
 
  const vp = viewport(page);
  const box = (await dlg.boundingBox())!;
  expect(inside(box, vp), `panel inside viewport ${JSON.stringify(box)}`).toBe(true);
  expect(await dlg.evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'no sideways overflow').toBe(true);
- expect(await dlg.evaluate(e => e.scrollHeight <= e.clientHeight + 1), 'panel fits without scrollbars').toBe(true);
+ await dlg.locator('[data-svc="garbage"]').scrollIntoViewIfNeeded();
+ await expect(dlg.locator('#garbage-sorting')).toBeInViewport();
 
  // 2. Adjusting a per-service slider in the dialog updates only that service budget.
  const polSlider = dlg.locator('.svc-row[data-svc="police"] input[type="range"]');
@@ -42,11 +43,11 @@ test('服务面板：开局可从信息条与财政抽屉打开，滑块独立�
   await expect(dlg).toBeHidden();
  }
 
- // 5. Finance drawer exposes all 6 per-service budget sliders + service panel shortcut.
+ // 5. Finance drawer exposes all seven per-service budget sliders + service panel shortcut.
  await page.click('#hud-money');
  const fin = page.locator('#drawer-finance');
  await expect(fin).toBeVisible();
- await expect(fin.locator('input[data-budget]')).toHaveCount(6);
+ await expect(fin.locator('input[data-budget]')).toHaveCount(7);
  const schoolSlider = fin.locator('input[data-budget="school"]');
  await schoolSlider.fill('80');
  await schoolSlider.dispatchEvent('input');

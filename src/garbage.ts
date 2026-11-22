@@ -1,5 +1,5 @@
 import { ZONE_OF, housesPeople, type Building, type City } from './core';
-import { buildingAccess, neighbours } from './traffic';
+import { buildingAccess, neighbours, type Trip } from './traffic';
 import { TRUCK } from './freight';
 import type { Analysis } from './sim';
 
@@ -15,13 +15,14 @@ export const WASTE: Record<WasteKind, { label: string; cost: number; upkeep: num
 };
 export const trashSource = (b: Pick<Building, 'kind'>) => housesPeople(ZONE_OF[b.kind]) || ['shop', 'factory', 'lab'].includes(b.kind);
 export const trashRatio = (b: Pick<Building, 'trash'>) => Math.max(0, Math.min(1, (b.trash ?? 0)/GARBAGE.trashCap));
+export type GarbageTrip = Trip & { path: number[] };
 export type GarbagePlan = {
  processed: Map<number, number>; consumed: Map<number, number>; collected: Map<number, number>; removed: Map<number, number>;
- raw: Map<number, { daily: number; appl: number }>; power: number; flow: Float32Array;
+ raw: Map<number, { daily: number; appl: number }>; power: number; flow: Float32Array; trips: GarbageTrip[];
 };
 
 export function planGarbage(city: City, budget: number, sorting: boolean, access: Int32Array, comp: Int32Array, reach: (b: Building, radius: number) => Float32Array): GarbagePlan {
- const out: GarbagePlan = { processed: new Map(), consumed: new Map(), collected: new Map(), removed: new Map(), raw: new Map(), power: 0, flow: new Float32Array(city.size*city.size) };
+ const out: GarbagePlan = { processed: new Map(), consumed: new Map(), collected: new Map(), removed: new Map(), raw: new Map(), power: 0, flow: new Float32Array(city.size*city.size), trips: [] };
  const buildings = [...city.buildings.values()].sort((a, b) => a.id-b.id), stations = buildings.filter(b => b.kind === 'garbage');
  if (!stations.length) return out;
  const net = (b: Building) => { const r = buildingAccess(city, b, access); return r < 0 ? -1 : comp[r]; };
@@ -53,7 +54,9 @@ export function planGarbage(city: City, budget: number, sorting: boolean, access
    const road = buildingAccess(city, b, access); if (road < 0 || parent[road] < 0) continue;
    const amount = Math.min(room, Math.max(0, (b.trash ?? 0)-(out.removed.get(b.id) ?? 0))); if (amount <= 0) continue;
    out.removed.set(b.id, (out.removed.get(b.id) ?? 0)+amount); room -= amount; collected += amount;
-   for (let i = road;; i = parent[i]) { out.flow[i] += amount/TRUCK.load*TRUCK.pce*TRUCK.peak; if (i === root) break; }
+   const path: number[] = [];
+   for (let i = road;; i = parent[i]) { path.push(i); out.flow[i] += amount/TRUCK.load*TRUCK.pce*TRUCK.peak; if (i === root) break; }
+   out.trips.push({from:root,to:road,n:amount/TRUCK.load,path:path.reverse()});
   }
   out.collected.set(station.id, collected);
  }
