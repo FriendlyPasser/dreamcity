@@ -26,7 +26,8 @@ import { buildingAccess, roadAccess } from './traffic';
 import { voiceLine, touristVoice } from './voice';
 import { NEED_KINDS, NEED_LABEL, WHY_NEED, needsAt, worstNeed, type NeedKind } from './people';
 import { participationOf, readAge, workersOf } from './age';
-import { explainWealth, type WealthCardInfo } from './wealth';
+import { explainWealth, wealthTierOf, type WealthCardInfo } from './wealth';
+import { IND_TAX, IND_TAX_KEYS, RES_TAX, RES_TAX_KEYS, bizRate, indTaxKeyOf, resRate, type Taxes } from './taxes';
 import { shopOf } from './shops';
 import { cityNames, type Address, type CityNames } from './names';
 
@@ -285,7 +286,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
    else if (job?.gap === 'noJob') say('noJob', `岗位不足：${job.jobless} 名劳动力待业，可达岗位已满，可增建商业 / 工业区`);
    else if (commute !== null && !isFinite(commute)) say('stranded', '通勤不到岗位');
    if (commute !== null && isFinite(commute) && commute > 25) say('commute', `通勤偏长（约 ${Math.round(commute)} 分钟）`);
-   if (sim.taxes.r > BASE_TAX+3) say('tax', `住宅税率偏高（${sim.taxes.r}%）`);
+   { const t = wealthTierOf(b), r = resRate(sim.taxes, t); if (r > BASE_TAX+3) say('tax', sim.taxes.res ? `住宅税率偏高（${RES_TAX[t]}档 ${r}%）` : `住宅税率偏高（${r}%）`); }
    if (occ < .45 && happiness < .45) say('gloomy', '满意度偏低，入住率难以上升');
   }
   if (z===2 || z===6) {
@@ -295,7 +296,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   } else if (isIndustry(z)) {
    if (landValue < .3) say('quiet', '周边吸引力不足');
    if (z!==3 && pollution > .4) say('smog', z===8 ? '污染影响收成' : '污染偏高，科技企业不愿入驻');
-   if (sim.taxes.i > BASE_TAX+3) say('tax', `工业税率偏高（${sim.taxes.i}%）`);
+   { const k = indTaxKeyOf(z), r = bizRate(sim.taxes, z); if (r > BASE_TAX+3) say('tax', sim.taxes.ind && k ? `${IND_TAX[k]}税率偏高（${r}%）` : `工业税率偏高（${r}%）`); }
   }
   if (occ < .35 && !reasons.length) say(housesPeople(z) ? 'movingIn' : 'vacant', housesPeople(z) ? '正在入住：新居民从城外陆续搬来' : '暂时空置：再等等，或提高周边地价');
  }
@@ -316,7 +317,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
    const access = buildingAccess(city, b, roadAccess(city, 3));
    return analysis.moves.some(t => t.n > 0 && t.to === access);
   })()),
-  tax: z===2 || z===6 ? { label: '商业税', rate: sim.taxes.c } : isIndustry(z) ? { label: '工业税', rate: sim.taxes.i } : null,
+  tax: z===2 || z===6 ? { label: '商业税', rate: sim.taxes.c } : isIndustry(z) ? { label: sim.taxes.ind && indTaxKeyOf(z) ? `${IND_TAX[indTaxKeyOf(z)!]}税` : '工业税', rate: bizRate(sim.taxes, z) } : null,
   commute: commute !== null && isFinite(commute) ? commute : (commute === null ? null : Infinity),
   reasons, why, tourists: analysis?.tourists ?? sim.tourists,
   employment: job ? { workers: job.workers, employed: job.workers-job.jobless, internal: job.internal, jobless: job.jobless, gap: job.gap } : null,
@@ -608,7 +609,7 @@ export type DemandTip = { zone: 1 | 2 | 3; value: number; title: string; lines: 
 export function explainDemand(
  zone: 1 | 2 | 3,
  c: DemandCensus,
- taxes: { r: number; c: number; i: number },
+ taxes: Taxes,
  happiness: number,
  demand: { r: number; c: number; i: number },
  // Actual employment from the commute model; job supply alone does not mean everyone has a job.
@@ -631,6 +632,7 @@ export function explainDemand(
   if (taxes.r > BASE_TAX) lines.push(`住宅税率 ${taxes.r}%（基准 ${BASE_TAX}%），每高 1 点需求约降 ${DEMAND.tax}`);
   else if (taxes.r < BASE_TAX) lines.push(`住宅税率 ${taxes.r}% 低于基准，有利于迁入`);
   else lines.push(`住宅税率 ${taxes.r}%（基准）`);
+  if (taxes.res) lines.push(`按富裕程度细分：${RES_TAX_KEYS.map(t => `${RES_TAX[t]} ${taxes.res![t]}%`).join(' · ')}`);
  } else if (zone === 2) {
   const shoppers = c.pop * DEMAND.shoppers, gap = shoppers - c.cJobs;
   if (gap > 5) lines.push(`客流大于店铺岗位（约 ${Math.round(shoppers)} 对 ${Math.round(c.cJobs)}），商业需求偏高`);
@@ -648,6 +650,7 @@ export function explainDemand(
   if (taxes.i > BASE_TAX) lines.push(`工业税率 ${taxes.i}% 偏高，压低建厂意愿`);
   else if (taxes.i < BASE_TAX) lines.push(`工业税率 ${taxes.i}% 低于基准，利于建厂`);
   else lines.push(`工业税率 ${taxes.i}%（基准）`);
+  if (taxes.ind) lines.push(`按产业细分：${IND_TAX_KEYS.map(k => `${IND_TAX[k]} ${taxes.ind![k]}%`).join(' · ')}（各自需求随自身税率增减）`);
   lines.push(`工业带来岗位，但会拉高污染与噪音`);
  }
  const tone = value > .15 ? '偏强' : value < -.05 ? '偏弱 / 负需求' : '平稳';

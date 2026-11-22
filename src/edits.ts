@@ -9,6 +9,7 @@ import { resolveSoftEvent, forceEvent, softById, type Trace } from './events';
 import { zoneRule, roadRule, bridgeRule, expandRule, cellsRule, challengeById } from './challenges';
 import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './terrain';
 import { BLOCK } from './core';
+import { cloneTaxes, isTaxes } from './taxes';
 import { stopSpot, tramStopSpot, metroStopSpot, tunnelPlan, TUNNEL, planLine, TRANSIT, MODES, TRACK, STOP_KIND, colorsOf, lineMode, modeOf, isTrackRoad, trackPlan, trackRefusal, MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, LANE_LEVEL, LANE_COST, lanePlan, lineVehicles, type BusLine } from './transit';
 const validVehicles = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_VEHICLES;
 import { applyStreetName } from './names';
@@ -487,7 +488,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    return { ok: true, sound: 'build', msg: `买下了一块 ${BLOCK}×${BLOCK} 的新地，花费 ${yuan(price)}。已开放 ${openCount(city)} 块。` };
   }
   case 'undo': return applyUndo(city, sim, e.rec);
-  case 'taxes': sim.taxes = { ...e.taxes }; return { ok: true };
+  case 'taxes': if (!isTaxes(e.taxes)) return { ok: false }; sim.taxes = cloneTaxes(e.taxes); return { ok: true };
   case 'funding': return setFunding(sim, e.key, e.tier);
   case 'budget':
    if (!sim.free && sim.austerity.active && e.budget > 1) return fail('紧缩状态下，公共服务预算上限为 100%。');

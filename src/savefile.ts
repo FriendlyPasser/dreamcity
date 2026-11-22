@@ -73,8 +73,10 @@
 // 38  Residence health (#109 step 3): older homes start at zero.
 // 39  University (#109 step 2): one street-fronting 4×4 campus per city; older saves only change version.
 // 41  Metro (#108 step 3): sim.tunnels, metrostation buildings and mode 'metro' lines.
+// 42  Finer taxes (#112 step 3): optional sim.taxes.ind (工坊/科技园/农田/林场) and sim.taxes.res (拮据/小康/宽裕); absent = follows the master.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
+import { isTaxes } from './taxes';
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
 import { defaultAgeOf, noPopYear } from './age';
 import { noYearFlow } from './yearbook';
@@ -98,7 +100,7 @@ import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
 
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 41;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 42;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -252,6 +254,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  38: raw => ({ ...raw, version: 39 }),
  39: raw => ({ ...raw, version: 40 }),
  40: raw => ({ ...raw, version: 41, sim: isObj(raw.sim) ? { ...raw.sim, tunnels: [] } : raw.sim }),
+ 41: raw => ({ ...raw, version: 42 }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -449,6 +452,7 @@ function checkSim(raw: unknown): SimState {
  if (!int(s.popYear.day, -1, 1e9)) bad('popYear.day');
  for (const k of ['births', 'grewUp', 'left'] as const) if (!fin(s.popYear[k]) || s.popYear[k] < 0) bad(`popYear.${k}`);
  for (const k of ['r', 'c', 'i'] as const) { if (!fin(s.taxes[k]) || s.taxes[k] < 0 || s.taxes[k] > 100) bad(`taxes.${k}`); if (!fin(s.demand[k])) bad(`demand.${k}`); }
+ if (!isTaxes(s.taxes)) bad('taxes');
  for (const k of ['tax', 'roads', 'services', 'trees', 'imports', 'exports', 'fares', 'transit', 'taxR', 'wages', 'loanInterest', 'loanRepay'] as const) if (!fin(s.ledger[k]) || s.ledger[k] < 0) bad(`ledger.${k}`);
  if (raw.econ !== undefined && !isObj(raw.econ)) bad('econ');
  for (const [k, v] of Object.entries(s.econ)) if (!fin(v) || (k !== 'profit' && v < 0)) bad(`econ.${k}`);

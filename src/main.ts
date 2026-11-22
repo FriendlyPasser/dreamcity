@@ -1,4 +1,6 @@
 import { Application, Container, Graphics, Rectangle, Sprite, Text, type Texture } from 'pixi.js';
+import { IND_TAX_KEYS, RES_TAX_KEYS, indRate, resRate, setIndRate, setMaster, setResRate, type IndTaxKey } from './taxes';
+import type { WealthTier } from './core';
 import { createNew, canExpand, expandPrice, expandLeft, blockInfo, openCount } from './terrain';
 import { BLOCK, PRESET_LABEL, type Preset, City, createDemo, lPath, iso, uniso, zoomAt, seeded, drawOrder, depthKey, SERVICE_KINDS, MAP_SIZE, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ArtCache, artKey, isSeamlessPlot, plotMaskOf, heightOf, INK, mix } from './art';
@@ -199,6 +201,9 @@ function updateHud(){
  $('#mood').textContent=sim.pop?`${Math.round(sim.happiness*100)}%`:'—';
  $('#commute').textContent=sim.commute?`${Math.round(sim.commute)}分`:'—';
  for(const k of ['r','c','i'] as const){$<HTMLInputElement>(`[data-tax="${k}"]`).value=String(sim.taxes[k]);$(`#tax-${k}`).textContent=`${sim.taxes[k]}%`;}
+ for(const t of RES_TAX_KEYS){const v=resRate(sim.taxes,t);$<HTMLInputElement>(`[data-tax-res="${t}"]`).value=String(v);$(`#tax-res-${t}`).textContent=`${v}%`;}
+ for(const k of IND_TAX_KEYS){const v=indRate(sim.taxes,k);$<HTMLInputElement>(`[data-tax-ind="${k}"]`).value=String(v);$(`#tax-ind-${k}`).textContent=`${v}%`;}
+ $('#tax-split-r-note').textContent=sim.taxes.res?'（已细分）':'';$('#tax-split-i-note').textContent=sim.taxes.ind?'（已细分）':'';
  const maxBudgetPct=!sim.free&&sim.austerity.active?100:150;
  for(const k of SERVICE_KINDS){const v=Math.min(Math.round(serviceBudget(sim,k)*100),maxBudgetPct);const inp=$<HTMLInputElement>(`[data-budget="${k}"]`);inp.max=String(maxBudgetPct);inp.value=String(v);$(`#budget-${k}`).textContent=`${v}%`;}
  $('#tourists').textContent=`游客 ${sim.tourists ?? 0}/天`;
@@ -720,7 +725,9 @@ document.querySelectorAll<HTMLButtonElement>('[data-facility-group]').forEach(b=
  selectService(group==='culture'?CULTURE_KINDS[0]:group==='energy'?CLEAN_KINDS[0]:serviceSize==='large'?largeOf('utility'):'utility');
 });
 document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>b.onclick=()=>{sound.click();selectService(b.dataset.service as Facility);if(tool!=='service')selectTool('service');});
-document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=()=>{edit({t:'taxes',taxes:{...sim.taxes,[i.dataset.tax as 'r'|'c'|'i']:Number(i.value)}});updateHud();});
+document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=()=>{edit({t:'taxes',taxes:setMaster(sim.taxes,i.dataset.tax as 'r'|'c'|'i',Number(i.value))});updateHud();});
+document.querySelectorAll<HTMLInputElement>('[data-tax-res]').forEach(i=>i.oninput=()=>{edit({t:'taxes',taxes:setResRate(sim.taxes,i.dataset.taxRes as WealthTier,Number(i.value))});updateHud();});
+document.querySelectorAll<HTMLInputElement>('[data-tax-ind]').forEach(i=>i.oninput=()=>{edit({t:'taxes',taxes:setIndRate(sim.taxes,i.dataset.taxInd as IndTaxKey,Number(i.value))});updateHud();});
 document.querySelectorAll<HTMLInputElement>('[data-budget]').forEach(i=>i.oninput=()=>{edit({t:'budget',kind:i.dataset.budget as ServiceKind,budget:Number(i.value)/100});updateHud();});
 document.querySelectorAll<HTMLSelectElement>('[data-funding]').forEach(i=>i.onchange=()=>{sound.click();act({t:'funding',key:i.dataset.funding as FundingKey,tier:i.value as Funding[FundingKey]});updateHud();});
 $('#open-services').onclick=()=>{sound.click();closeDrawers();openServices(city,sim,analysis);};

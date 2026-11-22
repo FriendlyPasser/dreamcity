@@ -19,6 +19,7 @@ import {
  type SimState,
 } from './sim';
 import { MODES, planTransit, TUNNEL, TRACK, TRANSIT, transitFares } from './transit';
+import { IND_TAX, IND_TAX_KEYS, RES_TAX, RES_TAX_KEYS } from './taxes';
 import { LOAN_TIERS, installmentFor, settleLoansMonthEnd } from './loans';
 import { FESTIVAL_FUND, FUNDING_KEYS, fundingExpenseLabel, fundingOf, monthFunding, totalFunding, type FundingSpend } from './funding';
 
@@ -231,7 +232,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   {
    id: 'taxR', kind: 'income', label: '住宅税', amount: detail.taxR, spark: spark(d => d.taxR),
    items: [
-    { label: '居民收入按率征收', meta: `${fmt(s.pop)} 人 · 税率 ${s.taxes.r}%`, amount: detail.taxR },
+    { label: '居民收入按率征收', meta: `${fmt(s.pop)} 人 · 税率 ${s.taxes.res ? RES_TAX_KEYS.map(t => `${RES_TAX[t]} ${s.taxes.res![t]}%`).join(' / ') : `${s.taxes.r}%`}`, amount: detail.taxR },
     ...(settled && s.ledger.wages > 0 ? [{ label: '居民工资总额（参考）', meta: '上月实际发放', amount: s.ledger.wages }] : []),
    ],
   },
@@ -245,7 +246,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   },
   {
    id: 'taxI', kind: 'income', label: '工业税', amount: detail.taxI, spark: spark(d => d.taxI),
-   items: [{ label: '工坊 / 科技园 / 农田 / 林场', meta: `${fmt(c.iJobs)} 岗 · 税率 ${s.taxes.i}%`, amount: detail.taxI }],
+   items: [{ label: '工坊 / 科技园 / 农田 / 林场', meta: `${fmt(c.iJobs)} 岗 · 税率 ${s.taxes.ind ? IND_TAX_KEYS.map(k => `${IND_TAX[k]} ${s.taxes.ind![k]}%`).join(' / ') : `${s.taxes.i}%`}`, amount: detail.taxI }],
   },
   {
    id: 'fares', kind: 'income', label: '公交车费', amount: detail.fares, spark: spark(d => d.fares),
