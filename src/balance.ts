@@ -7,6 +7,7 @@ import { ageSummary, defaultAgeOf } from './age';
 import { creditLimit, borrowCheck, LOAN_TIERS, type LoanTier } from './loans';
 import { applyEdit } from './edits';
 import { FUNDING_KEYS, noFundingSpend } from './funding';
+import { WASTE, isWaste, garbageGeneration, type WasteKind } from './garbage';
 import { colorsOf, STOP_KIND, TRACK, TUNNEL, MODES, transitFares, type ModeKind } from './transit';
 import { ledgerReport } from './ledger';
 import { carCapacity } from './traffic';
@@ -320,6 +321,28 @@ export function industryDistrict(plan: IndustryPlan) {
 export function industryScenario(plan: IndustryPlan, months = 6, seed = 7) {
  const { city, sim } = industryDistrict(plan); sim.rng = seed|0;
  return { rows: runScenario(city, sim, months), sim };
+}
+
+export type GarbageStrategy = 'landfill' | 'incinerator' | 'sorting';
+export function garbageScenario(strategy: GarbageStrategy, months = 12) {
+ const { city, sim } = industryDistrict('self');
+ for (const b of [...city.buildings.values()]) if (isWaste(b.kind) && b.kind !== 'garbage') city.remove(b.id);
+ for (let x = 4; x <= 27; x++) city.roads[51*city.size+x] = 1;
+ const kinds: WasteKind[] = strategy === 'landfill' ? ['landfill','landfill','landfill'] : strategy === 'incinerator' ? ['incinerator','incinerator'] : ['recycler','recycler','recycler','landfill','landfill'];
+ kinds.forEach((kind,i) => { if (!city.place(kind,5+i*4,52)) throw new Error(`garbage scenario: ${kind} does not fit`); });
+ sim.sorting = strategy === 'sorting';
+ const facilities = [...city.buildings.values()].filter(b => isWaste(b.kind));
+ const cost = facilities.reduce((n,b) => n+WASTE[b.kind as WasteKind].cost,0);
+ sim.money -= cost;
+ const rows = runScenario(city,sim,months), a = analyze(city,sim);
+ const sum = (m: ReadonlyMap<number,number>) => [...m.values()].reduce((n,v) => n+v,0);
+ const processed = (kind: WasteKind) => sum(new Map([...a.garbage.processed].filter(([id]) => city.buildings.get(id)?.kind === kind)));
+ return { strategy, city, sim, rows, cost, wasteUpkeep: facilities.reduce((n,b) => n+WASTE[b.kind as WasteKind].upkeep,0),
+  generated: sum(garbageGeneration(city,a)), collected: sum(a.garbage.collected), processed: sum(a.garbage.processed),
+  pollution: a.pollution.reduce((n,v) => n+v,0), landfill: processed('landfill'), power: a.garbage.power,
+  wood: [...a.garbage.raw.values()].reduce((n,r) => n+r.daily,0), parts: [...a.garbage.raw.values()].reduce((n,r) => n+r.appl,0),
+  fill: facilities.reduce((n,b) => n+(b.fill??0),0),
+ };
 }
 
 export function fundingScenario(maximum: boolean) {

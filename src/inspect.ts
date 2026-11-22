@@ -232,7 +232,6 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  const food = chainLine(FOOD_CHAIN, 0, analysis?.food, sim, b, say, hb);
  const goods = [chainLine(DAILY_CHAIN, 1, analysis?.daily, sim, b, say, hb), chainLine(APPL_CHAIN, 2, analysis?.appl, sim, b, say, hb)].filter(l => l !== null), transit = transitRows(city, analysis, b, reasons);
  const books: [string, string][] = [];
- if(trashSource(b))books.push(['楼前垃圾',`${(b.trash??0).toFixed(1)} / ${GARBAGE.trashCap} · 等待沿街收运`]);
  if (hb && hb.income > 0) books.push(['收入', `每天 ${money(hb.income)}（工资 ${money(hb.wages)}）· 交税 ${money(hb.tax)}`]);
  if (housesPeople(z)) {
   const edu = educationOf(b), nursery = nurseryCoverage(city).get(idx) ?? 0, workforce = workersOf(b, nursery);
@@ -256,6 +255,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   if (analysis) books.push(...sourceRows(analysis, b.id));
   if (fb.profit < 0 && z !== 6) say('loss', '最近在亏本：进货、工资和税比卖出去的多，入住率会慢慢降下来；生意好转就会回升');
  }
+ if(trashSource(b))books.push(['楼前垃圾',`${(b.trash??0).toFixed(1)} / ${GARBAGE.trashCap} · 等待沿街收运`]);
  if (z > 0) {
   if (coverage.utility <= 0) say('noPower', '没有水电：需要临街并建好水电站，否则入住率上不去，附近同区空地也不会生长');
   else if (coverage.utility < 1) say('lowPower', `水电供给不足（只够 ${pct(coverage.utility)}）：再建一座水电站`);
