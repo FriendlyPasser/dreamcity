@@ -143,4 +143,13 @@ npm test
 # duration_ms 367862.195331
 ```
 
-`npm run balance -- --transit-only` 退出 0，三张输出表见上；未重复运行整套历史长周期 balance 场景。线路和站卡的小幅文案修改只做纯函数测试，视觉与 Playwright 未验收；没有重跑性能计时，不把旧 perf 数字当成新票价 / 新车数组合的成绩。
+`npm run balance -- --transit-only` 退出 0，三张输出表见上；未重复运行整套历史长周期 balance 场景。没有重跑性能计时，不把旧 perf 数字当成新票价 / 新车数组合的成绩。
+
+### 月票站卡截图
+
+按 `verify-dreamcity` 用 `control-dreamcity launch` 构建生产包并启动 Vite preview，再用 harness Chromium 导入多方式存档，冻结日历，通过「浏览」点击站点。1440×900 截图已逐张查看：附加票价和「基础票只收一次」均完整可读，无裁切。
+
+- [电车站月票附加 ¥5/段](transit-tram-fare-inspect.png)：今日 90 人。
+- [地铁站月票附加 ¥33/段](transit-metro-fare-inspect.png)：今日 45 人。
+
+截图存档由 `transitDistrict(5000, 'metro')` 生成：先用 `City.from(city.serialize(), 256)` 整体居中扩图，同时把轨道和隧道索引从 128 网格平移到 256 网格，再自然计算一天并导入；不注入乘客或卡片文字。这是 UI 展示场景，不用于替换上方固定人口平衡表。此次只验收这两张站卡，未重跑完整 Playwright 套件；没有修改游戏源码。
