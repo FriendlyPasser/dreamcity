@@ -1,6 +1,6 @@
 import { Application, Container, Graphics, Rectangle, Sprite, Text, type Texture } from 'pixi.js';
 import { createNew, canExpand, expandPrice, expandLeft, blockInfo, openCount } from './terrain';
-import { BLOCK, PRESET_LABEL, type Preset, City, createDemo, iso, uniso, zoomAt, seeded, drawOrder, depthKey, SERVICE_KINDS, MAP_SIZE, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
+import { BLOCK, PRESET_LABEL, type Preset, City, createDemo, lPath, iso, uniso, zoomAt, seeded, drawOrder, depthKey, SERVICE_KINDS, MAP_SIZE, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ArtCache, artKey, isSeamlessPlot, plotMaskOf, heightOf, INK, mix } from './art';
 import { newState, openDemo, census, computeDemand, dateLabel, effectiveCoverage, roadDistance, serviceBudget, type SimState, type Analysis } from './sim';
 import { applyEdit, clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
@@ -32,7 +32,8 @@ import { ALBUM_FRAME, ALBUM_ZOOM, THUMB, PHOTO_MAX_BYTES, dataBytes, type AlbumP
 import { describeWish, rewardText, type Wish } from './wishes';
 import type { Snapshot } from './simhost';
 import { SimLink } from './simlink';
-import { GroundChunks, type CoveragePreview } from './ground';
+import { METRO_TOOLS, UndergroundView, metroHint, metroStationCostTag, tunnelCostTag } from './metroui';
+import { GroundChunks, paintUnderground, type CoveragePreview } from './ground';
 import { store as saveStore, saveErrorText, type CityMeta } from './save';
 import { readSave, loadCity, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
 import { persistOnce, PERSIST_NOTE, type PersistState } from './persist';
@@ -65,6 +66,7 @@ let resZone:Zone=1,indZone:Zone=3,roadLevel:RoadLevel=1;
 // The 树木 tool's option (#78): -1 a street tree, else a DECORS index.
 let green=-1;
 // 公交 tool (#57): building stops or drawing a line; the line being drawn and its plan on today's map.
+const underground=new UndergroundView();
 const TRAM_MODES:TransitMode[]=['tramstop','track'];
 let transitMode:TransitMode='stop',draft:Draft|null=null,draftP:LinePlan|null=null,layerBeforeTransit:Layer='none';
 const zoneFor=(t:Tool)=>zoneForTool(t,resZone,indZone);
@@ -86,8 +88,8 @@ $('#scene').appendChild(app.canvas);
 // Cars sit between ground and buildings: buildings never stand on roads, so only shadows (correctly) fall over them.
 // Lamp light pools sit on the ground untinted, so they glow when the scene darkens; fx (birds, leaves, cloud shadows) floats above the city; sky (rain, snow) is in screen space.
 // Ground, lamp pools and info layers are cached per 32×32 chunk.
-const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),fx=new Graphics(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,cars,streetLayer,objects,trainLayer,fx,overlay,markers);
-const vehicles=new Vehicles(cars,trainLayer),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
+const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),undergroundLayer=new Graphics(),metroTrains=new Graphics(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),fx=new Graphics(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,undergroundLayer,cars,streetLayer,objects,trainLayer,metroTrains,fx,overlay,markers);
+const vehicles=new Vehicles(cars,trainLayer,metroTrains),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
 let occlusionTraffic:Analysis['traffic']|null=null;
 const pedestrians=new Pedestrians();
 // Festivals and event traces (#82): stalls and people on the ground under the buildings, lanterns and bunting over them, their
@@ -412,7 +414,7 @@ function refreshUnlocks(){refreshExpand();
  if(!largeFacilitiesAvailable()&&serviceSize==='large')serviceSize='small';
  if(!canUse(sim,serviceKind)&&(isLarge(serviceKind)||isFreight(serviceKind)||isPassenger(serviceKind))&&!largeFacilitiesAvailable())selectService('utility');
  else paintFacilityGroups();
- const bus=canUse(sim,'bus'),tram=canUse(sim,'tram');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus||(!tram&&TRAM_MODES.includes(b.dataset.transit as TransitMode))||(b.dataset.transit==='ferry'&&!canUse(sim,'ferry'))));
+ const bus=canUse(sim,'bus'),tram=canUse(sim,'tram');document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.classList.toggle('locked',!bus||(!tram&&TRAM_MODES.includes(b.dataset.transit as TransitMode))||(METRO_TOOLS.has(b.dataset.transit!)&&!canUse(sim,'metro'))||(b.dataset.transit==='ferry'&&!canUse(sim,'ferry'))));
  if(tool==='transit')selectTransitMode(transitMode);
 }
 let bannerTimer=0;
@@ -520,15 +522,15 @@ function applyLight(){
  // A celebration's flash (#83) also brightens the bunting toward its daytime colour and sets it waving at every zoom.
  const flutter=camera.zoom>=.45||glow>0,rate=glow>0?7:2.2,ms=performance.now(),now=ms/1000,flagTint=glow>0?brighten(tint,Math.min(1,glow)):tint;
  const swaying=growth.swayCount>0;
- for(const bd of ordered){const s=sprites.get(bd.id);if(!s)continue;s.sprite.tint=tint;
+ for(const bd of ordered){const s=sprites.get(bd.id);if(!s)continue;s.sprite.tint=tint;s.sprite.alpha=underground.on&&bd.kind!=='metrostation'?.12:1;
   let grow=1,up=true;const t0=born.get(bd.id);
   if(t0!==undefined){const u=(ms-t0)/lerp.ms;
    if(u>=SETTLE_END){born.delete(bd.id);landed.delete(bd.id);}
    else{grow=settle(u);up=false;if(u>=LAND_AT&&!landed.has(bd.id)){landed.add(bd.id);landing(bd);}}
    s.sprite.scale.y=Math.max(.05,grow);s.sprite.y=s.by+s.h*(1-s.sprite.scale.y);}
   if(swaying&&bd.kind==='tree'){const a=growth.lean(bd.id,ms);if(a||s.sprite.skew.x){s.sprite.skew.x=a;s.sprite.x=s.bx-Math.sin(a)*s.h;}}
-  if(s.flag){s.flag.visible=up;s.flag.tint=flagTint;const f=flutter?((now*rate+bd.id*.37)|0)%2:0;if(s.flag.texture!==s.flags![f])s.flag.texture=s.flags![f];}
-  if(s.lit)s.lit.alpha=up?Math.max(night,glow):0;}
+  if(s.flag){s.flag.alpha=underground.on&&bd.kind!=='metrostation'?.12:1;s.flag.visible=up;s.flag.tint=flagTint;const f=flutter?((now*rate+bd.id*.37)|0)%2:0;if(s.flag.texture!==s.flags![f])s.flag.texture=s.flags![f];}
+  if(s.lit)s.lit.alpha=up?Math.max(night,glow)*(underground.on&&bd.kind!=='metrostation'?.12:1):0;}
 }
 const SCENE=[0xfdfaf3,0xf7f2e6],hexs=(n:number)=>'#'+n.toString(16).padStart(6,'0');
 const mul=(a:number,b:number)=>{const m=(s:number)=>Math.round(((a>>s)&255)*((b>>s)&255)/255);return m(16)<<16|m(8)<<8|m(0);};
@@ -557,7 +559,7 @@ function paintStreetNames(force=false){
   }
  }
 }
-function render(){paintSky();infoLayer.alpha=1;objects.alpha=layer==='none'?1:layer==='traffic'?.6:.35;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);groundChunks.paintGround();paintStreetNames();updateObjects();paintFestive();paintHover();updateHud();}
+function render(){paintSky();infoLayer.alpha=underground.on?0:1;objects.alpha=underground.on?1:layer==='none'?1:layer==='traffic'?.6:.35;cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);groundChunks.paintGround();paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on);paintStreetNames();updateObjects();paintFestive();paintHover();updateHud();}
 // How lively today's festival is (#82), recomputed once per festival day and city change.
 let liveKey='',liveNow=0;
 function festLive(){const on=festivalOn(sim.day);if(!on)return 0;const k=`${sim.day}|${cityVersion}|${fundingOf(sim).festival}`;if(k!==liveKey){liveKey=k;liveNow=liveliness(city,sim,on.fest.id).live;}return liveNow;}
@@ -665,21 +667,24 @@ function selectRoadLevel(l:RoadLevel){roadLevel=l;document.querySelectorAll<HTML
  const r=ROAD_LEVELS[l];$('#tool-hint').textContent=`${r.name} · ${r.desc} · ¥${r.cost}/格 · 拖过已有道路可升级或降级，只收差价`;paintHover();}
 document.querySelectorAll<HTMLButtonElement>('[data-road-level]').forEach(b=>b.onclick=()=>{sound.click();selectRoadLevel(Number(b.dataset.roadLevel) as RoadLevel);if(tool!=='road')selectTool('road');});
 // 公交 (#57). 建站: click a roadside tile. 线路: click stops in order (again to take one out), then 开通 / 保存.
-function selectTransitMode(m:TransitMode){transitMode=m;if(m!=='line'&&m!=='ferry'){draft=null;draftP=null;}else if(m==='ferry'&&draft?.mode!=='ferry'){draft=null;draftP=null;}document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>{const on=b.dataset.transit===m;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
- const open=canUse(sim,'bus'),tramOpen=canUse(sim,'tram');$('#tool-hint').textContent=!open?`公交在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人（小镇）时解锁`:TRAM_MODES.includes(m)&&!tramOpen?`路面电车在居民达到 ${MILESTONES[unlockLevel('tram')].pop} 人（街区）时解锁`:m==='ferry'&&!canUse(sim,'ferry')?`渡轮在居民达到 ${MILESTONES[unlockLevel('ferry')].pop} 人（河港）时解锁`:m==='ferry'?'依次点击客运码头连成渡轮线路，再点「开通」 · 水路相连即可，无需桥梁':m==='track'?'在街道或大道上拖动，铺电车轨道 · 不另占地，小路太窄铺不了 · 拖过已有的轨道可以拆掉':m==='tramstop'?'点击铺了轨道的路边一格空地建电车站 · 电车每趟载 120 人，不怕堵车':m==='stop'?'点击路边的一格空地建公交站 · 住在站点 4 格路程内的居民可以步行去坐车':m==='lane'?'在大道上拖动，画出公交专用道 · 公交走这里不堵车，小汽车容量减半 · 拖过已有的专用道可以撤掉':'依次点击公交站、电车站或客运码头连成线路（一条线只走一种车），再点一次可去掉；选好后点「开通」';renderLines();paintHover();}
-function setDraft(d:Draft|null){draft=d;draftP=d&&d.stops.length>=2?draftPlan(city,d,sim.lines,sim.nextLine,sim.budget,sim.tracks):null;renderLines();paintHover();}
+function setUnderground(){vehicles.underground=underground.on;$('#underground').setAttribute('aria-pressed',String(underground.on));render();}
+$('#underground').onclick=()=>{sound.click();underground.toggle();setUnderground();};
+function selectTransitMode(m:TransitMode){underground.tool(METRO_TOOLS.has(m));transitMode=m;if(m!=='line'&&m!=='ferry'){draft=null;draftP=null;}else if(m==='ferry'&&draft?.mode!=='ferry'){draft=null;draftP=null;}document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>{const on=b.dataset.transit===m;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
+ const open=canUse(sim,'bus'),tramOpen=canUse(sim,'tram');$('#tool-hint').textContent=metroHint(m,sim)??(!open?`公交在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人（小镇）时解锁`:TRAM_MODES.includes(m)&&!tramOpen?`路面电车在居民达到 ${MILESTONES[unlockLevel('tram')].pop} 人（街区）时解锁`:m==='ferry'&&!canUse(sim,'ferry')?`渡轮在居民达到 ${MILESTONES[unlockLevel('ferry')].pop} 人（河港）时解锁`:m==='ferry'?'依次点击客运码头连成渡轮线路，再点「开通」 · 水路相连即可，无需桥梁':m==='track'?'在街道或大道上拖动，铺电车轨道 · 不另占地，小路太窄铺不了 · 拖过已有的轨道可以拆掉':m==='tramstop'?'点击铺了轨道的路边一格空地建电车站 · 电车每趟载 120 人，不怕堵车':m==='stop'?'点击路边的一格空地建公交站 · 住在站点 4 格路程内的居民可以步行去坐车':m==='lane'?'在大道上拖动，画出公交专用道 · 公交走这里不堵车，小汽车容量减半 · 拖过已有的专用道可以撤掉':'依次点击公交站、电车站、地铁站或客运码头连成线路（一条线只走一种车），再点一次可去掉；选好后点「开通」');setUnderground();renderLines();paintHover();}
+function setDraft(d:Draft|null){draft=d;draftP=d&&d.stops.length>=2?draftPlan(city,d,sim.lines,sim.nextLine,sim.budget,sim.tracks,sim.tunnels):null;renderLines();paintHover();}
 let linesHtml='';
 function renderLines(){const html=lineListHtml(sim.lines,analysis?.transit.plan??null,analysis?.transit.riders??null);if(html!==linesHtml){linesHtml=html;$('#line-list').innerHTML=html;}
  $('#line-draft').hidden=!draft;$('#line-draft-text').textContent=draftText(draft,draftP);$('#line-save').textContent=draft?.id?'保存':'开通';$<HTMLButtonElement>('#line-save').disabled=!draftP?.ok;}
 function transitClick(c:Point,sx:number,sy:number){
+ if(transitMode==='metrostation'){act({t:'stop',p:c,mode:'metro'});return;}
  if(transitMode==='stop'){act({t:'stop',p:c});return;}
  if(transitMode==='tramstop'){act({t:'stop',p:c,mode:'tram'});return;}
- const b=[hitBuilding(sx,sy),city.at(c.x,c.y)].find(o=>o?.kind==='stop'||o?.kind==='tramstop'||o?.kind==='pier');
- if(!b){status('点击公交站、电车站或客运码头把它加入线路。');return;}
+ const b=[hitBuilding(sx,sy),city.at(c.x,c.y)].find(o=>o?.kind==='stop'||o?.kind==='tramstop'||o?.kind==='pier'||o?.kind==='metrostation');
+ if(!b){status('点击公交站、电车站、地铁站或客运码头把它加入线路。');return;}
  // A line is one mode (#108 step 2): its first stop decides; a stop of the other kind is refused, gently.
- const mode=b.kind==='pier'?'ferry':b.kind==='tramstop'?'tram':'bus',cur=draft?.stops.length?(draft.mode??'bus'):transitMode==='ferry'?'ferry':null;
+ const mode=b.kind==='metrostation'?'metro':b.kind==='pier'?'ferry':b.kind==='tramstop'?'tram':'bus',cur=draft?.stops.length?(draft.mode??'bus'):transitMode==='ferry'?'ferry':null;
  if(cur!==null&&cur!==mode){status('一条线路只能连接同一种站点；渡轮请连接客运码头。');return;}
- if(!canUse(sim,mode)){status(`${mode==='ferry'?'渡轮':mode==='tram'?'电车':'公交'}线路在居民达到 ${MILESTONES[unlockLevel(mode)].pop} 人时解锁。`);return;}
+ if(!canUse(sim,mode)){status(`${mode==='metro'?'地铁':mode==='ferry'?'渡轮':mode==='tram'?'电车':'公交'}线路在居民达到 ${MILESTONES[unlockLevel(mode)].pop} 人时解锁。`);return;}
  const next=toggleStop(draft,b.id);if(!draft?.id){if(mode!=='bus')next.mode=mode;else delete next.mode;}
  setDraft(next);
 }
@@ -688,6 +693,7 @@ function paintTransitHover(tile:(x:number,y:number,c:number,a?:number)=>void){
  if(draft)for(const id of draft.stops){const b=city.buildings.get(id);if(b)tile(b.x,b.y,0x2f7a62,.7);}
  if(!hover)return;
  const auster=!sim.free&&sim.austerity.active;
+ if(transitMode==='metrostation'||transitMode==='tunnel'){const a=drag?clampCell(drag.start):hover,b=drag?clampCell(drag.end):hover,station=transitMode==='metrostation',tag=station?metroStationCostTag(city,sim,hover):tunnelCostTag(city,sim,a,b);for(const p of station?[hover,{x:hover.x+1,y:hover.y},{x:hover.x,y:hover.y+1},{x:hover.x+1,y:hover.y+1}]:lPath(a,b))tile(p.x,p.y,tag.bad?0xdf9696:0x9c88d6,.55);showCostTag(tag);return;}
  if(transitMode==='stop'){const tag=stopCostTag(city,sim,hover);tile(hover.x,hover.y,tag.bad?0xdf9696:0x82b5a1,.55);showCostTag(tag);return;}
  if(transitMode==='tramstop'){const tag=tramStopCostTag(city,sim,hover);tile(hover.x,hover.y,tag.bad?0xdf9696:0x6fb8ab,.55);showCostTag(tag);return;}
  if(transitMode==='track'){const a=drag?clampCell(drag.start):hover,b=drag?clampCell(drag.end):hover,p=trackPlan(city,sim.tracks,a,b),S=city.size;
@@ -696,8 +702,8 @@ function paintTransitHover(tile:(x:number,y:number,c:number,a?:number)=>void){
  if(transitMode==='lane'){const a=drag?clampCell(drag.start):hover,b=drag?clampCell(drag.end):hover,p=lanePlan(city,sim.lanes,a,b),S=city.size;
   for(const q of p.path){const i=q.y*S+q.x;tile(q.x,q.y,city.roads[i]!==LANE_LEVEL?0xc9c3b8:p.off?0xe5a6a2:0xd9876a,.55);}
   showCostTag(auster?{text:'财政紧缩中：暂停新建设施（请先扭亏转正或还款）',bad:true}:laneCostTag(p,sim.money));return;}
- const o=city.at(hover.x,hover.y),st=o?.kind==='stop'||o?.kind==='tramstop'||o?.kind==='pier';if(st)tile(o!.x,o!.y,0xfff8ea,.75);
- showCostTag(st?{text:draft?.stops.includes(o!.id)?'再点一次：从线路中去掉':o!.kind==='pier'?'点击：加入渡轮线路':o!.kind==='tramstop'?'点击：加入电车线路':'点击：加入线路',bad:false}:null);
+ const o=city.at(hover.x,hover.y),st=o?.kind==='stop'||o?.kind==='tramstop'||o?.kind==='pier'||o?.kind==='metrostation';if(st)tile(o!.x,o!.y,0xfff8ea,.75);
+ showCostTag(st?{text:draft?.stops.includes(o!.id)?'再点一次：从线路中去掉':o!.kind==='metrostation'?'点击：加入地铁线路':o!.kind==='pier'?'点击：加入渡轮线路':o!.kind==='tramstop'?'点击：加入电车线路':'点击：加入线路',bad:false}:null);
 }
 document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.onclick=()=>{sound.click();selectTransitMode(b.dataset.transit as TransitMode);if(tool!=='transit')selectTool('transit');});
 $('#line-save').onclick=()=>{if(!draft)return;const r=act({t:'line',line:draftLine(draft,sim.lines,sim.nextLine)});if(r.ok){if(r.msg)status(r.msg);setDraft(null);changed();}};
@@ -796,7 +802,7 @@ function selectTool(t:Tool){
  if(t!=='select'&&expandView){expandView=false;$('#expand-bar').hidden=true;}
  if(tool==='service'&&t!=='service'){clearServicePreview();setLayer(layerBeforeService);}
  if(t==='service'&&tool!=='service')layerBeforeService=layer;
- if(tool==='transit'&&t!=='transit'){draft=null;draftP=null;setLayer(layerBeforeTransit);}
+ if(tool==='transit'&&t!=='transit'){underground.tool(false);vehicles.underground=underground.on;$('#underground').setAttribute('aria-pressed',String(underground.on));draft=null;draftP=null;setLayer(layerBeforeTransit);}
  if(t==='transit'&&tool!=='transit'){layerBeforeTransit=layer;setLayer('transit');}
  tool=t;document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>{const active=b.dataset.tool===t;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
  $('#tool-name').textContent=TOOL_INFO[t].label;$('#tool-hint').textContent=TOOL_INFO[t].hint;$('#services').hidden=t!=='service';$('#densities').hidden=t!=='zoneR';$('#industries').hidden=t!=='zoneI';$('#roadlevels').hidden=t!=='road';$('#greens').hidden=t!=='tree';$('#transit').hidden=t!=='transit';
@@ -818,7 +824,7 @@ const changed=mapChanged;
 let down:{x:number;y:number;cx:number;cy:number;pan:boolean;button:number}|null=null,space=false,spaceDragged=false,moved=false;
 app.canvas.addEventListener('contextmenu',e=>e.preventDefault());
 app.canvas.addEventListener('pointerdown',e=>{if(e.button>2)return;if(space)spaceDragged=true;const pan=space||e.button!==0||tool==='select'||photoOn();down={x:e.clientX,y:e.clientY,cx:camera.x,cy:camera.y,pan,button:e.button};moved=false;app.canvas.setPointerCapture(e.pointerId);
- if(!pan&&(tool==='road'||tool==='erase'||zoneFor(tool)||(tool==='transit'&&(transitMode==='lane'||transitMode==='track')))){const c=cell(e.clientX,e.clientY);drag={start:c,end:c};paintHover();}});
+ if(!pan&&(tool==='road'||tool==='erase'||zoneFor(tool)||(tool==='transit'&&(transitMode==='lane'||transitMode==='track'||transitMode==='tunnel')))){const c=cell(e.clientX,e.clientY);drag={start:c,end:c};paintHover();}});
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;}
 function showBuildingCard(b:Building){selectedId=b.id;selectedLot=null;selectedStreet=null;const r=inspectBuilding(city,sim,analysis,b);$('#card-body').innerHTML=formatBuildingCard(r);const card=$('#building-card');card.hidden=false;placeBuildingCard();}
 // The guide card shares the top-left corner; while it is open the building card sits right below it instead of on top.
@@ -857,6 +863,7 @@ app.canvas.addEventListener('pointerup',e=>{if(!down)return;const pan=down.pan,b
  else if(tool==='tree'&&!moved)act(green<0?{t:'tree',p:c}:{t:'tree',p:c,decor:green});
  else if(tool==='service'&&!moved)act({t:'service',kind:serviceKind,p:c});
  else if(tool==='transit'&&transitMode==='lane'&&d)act({t:'lane',a:clampCell(d.start),b:clampCell(c)});
+ else if(tool==='transit'&&transitMode==='tunnel'&&d)act({t:'tunnel',a:clampCell(d.start),b:clampCell(c)});
  else if(tool==='transit'&&transitMode==='track'&&d)act({t:'track',a:clampCell(d.start),b:clampCell(c)});
  else if(tool==='transit'&&!moved)transitClick(c,e.clientX,e.clientY);
  changed();showCostTag(null);});
@@ -1105,7 +1112,7 @@ wireWishes({locate:locateWish,accept:id=>wishEdit({t:'acceptWish',id}),decline:i
 window.addEventListener('keydown',e=>{if(isModifier(e)){panKeys.clear();space=false;}if(dialogOpen())return;
  // Typing in the city name (or any field) keeps every key: H, P, G, M, digits, space, WASD, Ctrl+Z all edit the text. Esc leaves the field.
  if(isTypingTarget(e.target as HTMLElement|null)){if(e.key==='Escape')(e.target as HTMLElement).blur();return;}
- if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(expandView){setExpandView(false);return;}if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')toggleSound();if(e.key.toLowerCase()==='h'&&!e.repeat)toggleUI();if(e.code==='Space'){if(!e.repeat){space=true;spaceDragged=false;}e.preventDefault();}const k=e.key.toLowerCase();if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:lastSpeed);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoLast();return;}if(e.key==='F3'){e.preventDefault();setDebug(!debugMode,true);return;}if(e.key==='Escape'){if(expandView){setExpandView(false);return;}if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){closeDrawers();return;}selectTool('select');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')toggleSound();if(e.key.toLowerCase()==='h'&&!e.repeat)toggleUI();if(e.code==='Space'){if(!e.repeat){space=true;spaceDragged=false;}e.preventDefault();}const k=e.key.toLowerCase();if(k==='u'&&!e.repeat){underground.toggle();setUnderground();}if(k==='g')toggleGrid();if(k==='p')setSpeed(speed?0:lastSpeed);const n=Number(e.key);if(n>=1&&n<=TOOLS.length)selectTool(TOOLS[n-1]);});
 // HUD buttons clicked with the mouse give up focus, so a later shortcut key (Space, P, 1–8) doesn't light up the keyboard focus ring on them.
 document.addEventListener('click',e=>{const b=(e.target as HTMLElement).closest?.('.topbar button,.info-rail button,.dock button');if(b instanceof HTMLElement&&e.detail>0)b.blur();});
 // A tap of Space toggles pause; holding it while pressing the mouse pans instead.
@@ -1139,7 +1146,7 @@ function ambientFrame(dt:number){
  ambience.update(dt,speed>0,{world:{x0:tl.x,y0:tl.y,x1:br.x,y1:br.y},screen:{w:innerWidth,h:innerHeight},zoom:camera.zoom,season,trees});
  const l=ambience.light;tint=l.tint;night=l.night;
  festive.frame(dt,speed>0,night,{w:innerWidth,h:innerHeight},reducedMotion.matches);vehicles.crowd=festive.festival?.4+.6*festLive():0;
- if(night>0&&!litShown){litShown=true;updateObjects();}
+ if((night>0)!==litShown){litShown=night>0;updateObjects();}
  applyLight();paintSky();
  sound.ambient({night,rain:ambience.mix.rain,traffic:speed?analysis?.traffic.commuters??0:0,running:speed>0});
  const text=`${night>.5?'☾':ambience.mix.rain>.5?'☂':ambience.mix.snow>.5?'❄':'☀'} ${clockLabel(ambience.time)} · ${SEASON_LABEL[season]} · ${WEATHER_LABEL[ambience.weather]}`;
@@ -1160,7 +1167,7 @@ function panFromKeys(dt:number){
  camera.x+=dx*sp; camera.y+=dy*sp; render();
 }
 
-Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,trucks:vehicles.trucks,buses:vehicles.buses,ferries:vehicles.ferries,trains:vehicles.trains,trams:vehicles.trams,pathStats:vehicles.pathStats,sim:{...sim},
+Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,trucks:vehicles.trucks,buses:vehicles.buses,ferries:vehicles.ferries,trains:vehicles.trains,trams:vehicles.trams,metros:vehicles.metros,underground:underground.on,pathStats:vehicles.pathStats,sim:{...sim},
  planes:vehicles.planes,
  pedestrians:Object.freeze({child:lifeWalkers().filter(w=>w.kind==='child').length,elder:lifeWalkers().filter(w=>w.kind==='elder').length,adult:lifeWalkers().filter(w=>w.kind==='adult').length}),
  pedestrianSpots:pedestrians.walkers.map(w=>Object.freeze({kind:w.kind,x:w.x,y:w.y})),

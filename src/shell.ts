@@ -8,7 +8,7 @@ import { FREIGHT_KINDS, FREIGHT_SITES } from './freight';
 import { SERVICE_KINDS } from './core';
 import { SERVICES, SVC_NAME } from './sim';
 import { ROAD_LEVELS, ROAD_ORDER } from './roads';
-import { TRANSIT, LANE_COST, MODES, TRACK } from './transit';
+import { TRANSIT, LANE_COST, MODES, TRACK, TUNNEL } from './transit';
 import { PRESET_LABEL } from './core';
 import { CHALLENGES } from './challenges';
 const PRESET_HINT = { plain: '一整片平地', valley: '一条河穿过，要架桥', bay: '西南面临海' } as const;
@@ -72,7 +72,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div class="services densities roadlevels" id="roadlevels" hidden>${ROAD_ORDER.map(l=>`<button class="tile" data-road-level="${l}" aria-pressed="false"><b><i class="swatch road${l}"></i>${ROAD_LEVELS[l].name}</b><span>${ROAD_LEVELS[l].short} · ¥${ROAD_LEVELS[l].cost}/格</span></button>`).join('')}</div>
  <div class="services densities greens" id="greens" hidden>${GREENS.map(([v,n,d])=>`<button class="tile" data-green="${v}" aria-pressed="false"><b>${n}</b><span>${d}</span></button>`).join('')}</div>
  <div class="services densities industries" id="industries" hidden>${INDUSTRIES.map(([z,n,d])=>`<button class="tile" data-industry="${z}" aria-pressed="false"><b><i class="swatch z${z}"></i>${n}</b><span>${d}</span></button>`).join('')}</div>
- <div class="transit-box" id="transit" hidden><div class="services densities transitmodes">${([['stop','建站',`路边一格 · ¥${TRANSIT.stopCost} · 月 ¥${TRANSIT.stopUpkeep}`],['line','线路','依次点站 · 再点开通'],['ferry','渡轮线路','依次点客运码头 · 再点开通'],['lane','专用道',`拖过大道 · ¥${LANE_COST}/格`],['tramstop','电车站',`轨道旁一格 · ¥${MODES.tram.stopCost}`],['track','铺轨',`拖过街道 / 大道 · ¥${TRACK.cost}/格`]] as const).map(([k,n,d])=>`<button class="tile" data-transit="${k}" aria-pressed="false"><b>${n}</b><span>${d}</span></button>`).join('')}</div>
+ <div class="transit-box" id="transit" hidden><button id="underground" class="btn-text underground-toggle" aria-pressed="false" title="地下视图 · U">◉ 地下视图 <kbd>U</kbd></button><div class="services densities transitmodes">${([['stop','建站',`路边一格 · ¥${TRANSIT.stopCost} · 月 ¥${TRANSIT.stopUpkeep}`],['line','线路','依次点站 · 再点开通'],['ferry','渡轮线路','依次点客运码头 · 再点开通'],['lane','专用道',`拖过大道 · ¥${LANE_COST}/格`],['tramstop','电车站',`轨道旁一格 · ¥${MODES.tram.stopCost}`],['track','铺轨',`拖过街道 / 大道 · ¥${TRACK.cost}/格`],['metrostation','地铁站',`2×2 · 临街 · 隧道上方 · ¥${MODES.metro.stopCost}`],['tunnel','隧道',`拖动 · ¥${TUNNEL.cost}/格`]] as const).map(([k,n,d])=>`<button class="tile" data-transit="${k}" aria-pressed="false"><b>${n}</b><span>${d}</span></button>`).join('')}</div>
  <div class="line-draft" id="line-draft" hidden><span id="line-draft-text"></span><button type="button" id="line-save" class="btn-text">开通</button><button type="button" id="line-cancel" class="btn-text">取消</button></div>
  <ul class="line-list" id="line-list" aria-label="公交线路"></ul></div>
  <div class="services" id="services" hidden><div class="svc-groups" role="group" aria-label="公共设施类别">${([['services','公共服务'],['culture','文化'],['energy','清洁能源']] as const).map(([k,label],i)=>`<button type="button" class="tile${i?'':' active'}" data-facility-group="${k}" aria-pressed="${!i}"><b>${label}</b></button>`).join('')}</div>

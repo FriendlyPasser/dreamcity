@@ -9,7 +9,7 @@ import { resolveSoftEvent, forceEvent, softById, type Trace } from './events';
 import { zoneRule, roadRule, bridgeRule, expandRule, cellsRule, challengeById } from './challenges';
 import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './terrain';
 import { BLOCK } from './core';
-import { stopSpot, tramStopSpot, metroStopSpot, TUNNEL, planLine, TRANSIT, MODES, TRACK, STOP_KIND, colorsOf, lineMode, modeOf, isTrackRoad, trackPlan, trackRefusal, MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, LANE_LEVEL, LANE_COST, lanePlan, lineVehicles, type BusLine } from './transit';
+import { stopSpot, tramStopSpot, metroStopSpot, tunnelPlan, TUNNEL, planLine, TRANSIT, MODES, TRACK, STOP_KIND, colorsOf, lineMode, modeOf, isTrackRoad, trackPlan, trackRefusal, MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, LANE_LEVEL, LANE_COST, lanePlan, lineVehicles, type BusLine } from './transit';
 const validVehicles = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_VEHICLES;
 import { applyStreetName } from './names';
 import { DECORS } from './decor';
@@ -382,7 +382,8 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
   }
   case 'stop': {
    if (e.mode === 'metro') {
-    if (!canUse(sim, 'metro')) return fail('地铁站在居民达到 2000 人（梦城）时解锁。');
+    if (!canUse(sim, 'metro')) return fail(`地铁站在居民达到 ${MILESTONES[unlockLevel('metro')].pop} 人（梦城）时解锁。`);
+    const land = landReason(city, e.p, 2, 2); if (land) return fail(land);
     const spot = metroStopSpot(city, sim.tunnels, e.p);
     if (!spot.free) return fail('这里放不下地铁站：需要 2×2 的空地。');
     if (!spot.road) return fail('地铁站需要临街，邻居才走得到入口。');
@@ -445,13 +446,14 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    return { ok: true, sound: 'road', msg: `画好 ${p.add.length} 格公交专用道${p.skipped ? '，不是大道的格子跳过了' : ''}。公交在这里不再堵车，这段大道留给小汽车的容量少了一半。` };
   }
   case 'tunnel': {
-   if (!canUse(sim, 'metro')) return fail('隧道在居民达到 2000 人（梦城）时解锁。');
-   const tiles = lPath(clampCell(city, e.a), clampCell(city, e.b)).map(p => p.y*n+p.x), have = new Set(sim.tunnels);
-   if (tiles.every(i => have.has(i))) {
+   if (!canUse(sim, 'metro')) return fail(`隧道在居民达到 ${MILESTONES[unlockLevel('metro')].pop} 人（梦城）时解锁。`);
+   const { tiles, add, off, closed } = tunnelPlan(city, sim.tunnels, clampCell(city, e.a), clampCell(city, e.b));
+   if (closed) return fail('隧道只能铺在已开放的地块下方：先在「扩张」里买下这块地。');
+   if (off) {
     const off = new Set(tiles); sim.tunnels = sim.tunnels.filter(i => !off.has(i));
     return { ok: true, sound: 'demolish', msg: `拆掉了 ${tiles.length} 格隧道。地面还是原来的模样。` };
    }
-   const add = tiles.filter(i => !have.has(i)), cost = add.length*TUNNEL.cost;
+   const cost = add.length*TUNNEL.cost;
    if (!sim.free && sim.money < cost) return fail(`资金不够：需要 ${yuan(cost)}。`);
    sim.tunnels = [...sim.tunnels, ...add].sort((a, b) => a-b); sim.money -= cost;
    return { ok: true, sound: 'road', n: add.length, msg: `铺好 ${add.length} 格隧道。河流和街区下方，都能静静通过。月维护 ${yuan(add.length*TUNNEL.upkeep)}。` };

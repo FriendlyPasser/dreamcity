@@ -12,6 +12,17 @@ import { unlockLevel, MILESTONES } from '../src/progress';
 const N = 128;
 const state = () => ({ ...newState(), money: 100000, milestone: unlockLevel('metro') });
 const metro = (stops: number[], extra: Partial<BusLine> = {}): BusLine => ({ id: 1, name: '', color: METRO_COLORS[0], mode: 'metro', stops, ...extra });
+test('metro construction stays inside bought blocks, including the whole station footprint', () => {
+ const c = new City(64), s = state(); c.open.fill(0); c.open[0] = 1;
+ const money = s.money, e: Edit = { t: 'tunnel', a: { x: 30, y: 5 }, b: { x: 33, y: 5 } };
+ assert.match(applyEdit(c, s, e).msg!, /已开放/); assert.deepEqual(s.tunnels, []); assert.equal(s.money, money);
+ c.roads[4*64+31] = 1; s.tunnels = [5*64+31];
+ assert.match(applyEdit(c, s, { t: 'stop', mode: 'metro', p: { x: 31, y: 5 } }).msg!, /还没开放/);
+ assert.equal(c.buildings.size, 0);
+ c.open[1] = 1;
+ assert.equal(applyEdit(c, s, e).ok, true);
+ assert.equal(applyEdit(c, s, { t: 'stop', mode: 'metro', p: { x: 31, y: 5 } }).ok, true);
+});
 function corridor() {
  const c = new City(N);
  for (let x = 0; x <= 100; x++) c.roads[20*N+x] = 1;

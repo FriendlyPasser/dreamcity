@@ -93,6 +93,11 @@ export function stopRoad(city: City, id: number, tracks?: ReadonlySet<number>) {
  for (const j of neighbours(b.y*n+b.x, n)) if (j>=0 && city.roads[j] && (!tram || tracks?.has(j))) return j;
  return -1;
 }
+export function tunnelPlan(city: City, tunnels: readonly number[], a: Point, b: Point) {
+ const path = lPath(a, b), tiles = path.map(p => p.y*city.size+p.x), have = new Set(tunnels);
+ const add = tiles.filter(i => !have.has(i)), closed = path.some(p => !city.inside(p.x, p.y) || !city.openRect(p.x, p.y, p.x, p.y));
+ return { tiles, add, off: tiles.length > 0 && !add.length, closed };
+}
 export function stationTunnel(city: City, id: number, tunnels: ReadonlySet<number>) {
  const b = city.buildings.get(id); if (!b) return -1;
  for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) if (tunnels.has(y*city.size+x)) return y*city.size+x;

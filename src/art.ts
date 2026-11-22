@@ -163,6 +163,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  if(b.kind==='forest')return drawForest(g,b.w,b.d,b.color,b.variant,season,rand,b.plotMask??0);
  if(b.kind==='stop')return drawStop(g,season);
  if(b.kind==='tramstop')return drawTramStop(g,season);
+ if(b.kind==='metrostation')return drawMetroStation(g,season);
  const x0=.08,y0=.08,w=b.w-.16,d=b.d-.16,h=heightOf(b),xr=x0+w,yl=y0+d;
  // Cast shadow toward +x (light from upper left), then a soft contact shadow.
  const s=Math.min(1.1,h/70);
@@ -482,6 +483,28 @@ function drawStop(g:Graphics,season:Season){
  block(g,.18,.16,.4,.68,15,2.5,season==='winter'?0xfdfcf8:0x4f8fd6,1.3);
  const pole=iso(.8,.26);g.roundRect(pole.x-1,pole.y-24,2,24,1).fill(0x7d8794).stroke({color:INK,width:.8});
  g.circle(pole.x,pole.y-26,5).fill(0xfdfaf2).stroke({color:INK,width:1.2});g.circle(pole.x,pole.y-26,2.6).fill(0x4f8fd6);
+ return g;
+}
+function drawMetroStation(g:Graphics,season:Season){
+ const purple=0x7056b8,stone=season==='winter'?0xf3f0ec:0xe3ded6;
+ polygon(g,[iso(.04,.04),iso(1.96,.04),iso(1.96,1.96),iso(.04,1.96)],stone,1.4);
+ for(const x of [.55,1,1.45]){const a=iso(x,.08),b=iso(x,1.92);g.moveTo(a.x,a.y).lineTo(b.x,b.y).stroke({color:0xc6beb7,width:.65});}
+ polygon(g,[iso(.38,.42),iso(1.48,.42),iso(1.48,1.5),iso(.38,1.5)],0x344253,1.2);
+ for(let k=0;k<6;k++){const y=.5+k*.15;polygon(g,[iso(.43,y),iso(1.43,y),iso(1.43,y+.1),iso(.43,y+.1)],0x8995a5,false);}
+ for(const x of [.32,1.5])block(g,x,.36,.055,1.2,0,12,0xb0bfcd,.8);
+ block(g,.28,.3,1.3,.08,12,15,purple,1);
+ block(g,.28,1.54,1.3,.08,12,15,purple,1);
+ polygon(g,[iso(.25,.26,28),iso(1.62,.26,28),iso(1.62,1.66,19),iso(.25,1.66,19)],season==='winter'?0xf8faf9:0xbcdbe4,1.4);
+ const pane=[iso(.32,.35,28),iso(1.52,.35,28),iso(1.52,1.53,20),iso(.32,1.53,20)];
+ polygon(g,pane,0xc6e6ee,1);
+ light([iso(.43,1.5,4),iso(1.43,1.5,4),iso(1.43,1.5,12),iso(.43,1.5,12)]);
+ glow?.poly(pane.flatMap(p=>[p.x,p.y])).fill({color:0xc6e6ee,alpha:.22});
+ for(const x of [.6,1.2]){const a=iso(x,.3,28),b=iso(x,1.6,19);g.moveTo(a.x,a.y).lineTo(b.x,b.y).stroke({color:0x73859d,width:1.4});}
+ block(g,1.7,.4,.045,.045,0,33,0x7d8794,.8);
+ const p=iso(1.72,.42,36);g.circle(p.x,p.y,8).fill(purple).stroke({color:INK,width:1.2});
+ g.moveTo(p.x-4,p.y+3).lineTo(p.x-4,p.y-3).lineTo(p.x,p.y+1).lineTo(p.x+4,p.y-3).lineTo(p.x+4,p.y+3).stroke({color:0xffffff,width:1.7,join:'round'});
+ glow?.circle(p.x,p.y,11).fill({color:0xc7b7ff,alpha:.35});
+ block(g,.2,1.75,.6,.14,0,4,0xc58a5c,1);
  return g;
 }
 // A tram stop (#108 step 2): a low stone platform with a yellow edge strip, a long slim canopy in tram green on two posts, a
@@ -1139,7 +1162,7 @@ function wealthKey(b:Look):''|'W0'|'W2'{
 }
 export const artKey=(b:Look,season:Season,facade=false)=>{
  const s=shopIndex(b),wk=wealthKey(b);
- const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='university'||b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'||b.kind==='library'||b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind)?season:'',facade&&b.floors>=3?'F':''];
+ const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='university'||b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='metrostation'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'||b.kind==='library'||b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind)?season:'',facade&&b.floors>=3?'F':''];
  if(b.kind==='station')parts.push(b.railAxis??'x');
  if(b.kind==='airport')parts.push(season);
  if(wk)parts.push(wk);

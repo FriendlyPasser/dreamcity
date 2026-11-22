@@ -160,12 +160,12 @@ export function tramStopCostTag(city: City, sim: SimState, p: Point): CostTag {
 // Bus card rows (#57): for a stop, each line serving it; for a home, how many of its workers ride.
 export function transitRows(city: City, analysis: Analysis | null, b: Building, reasons: string[]): [string, string][] {
  if (!analysis) return [];
- if (b.kind === 'stop' || b.kind === 'tramstop') {
-  const t = analysis.transit, rows: [string, string][] = [], tram = b.kind === 'tramstop';
-  if (stopRoad(city, b.id, new Set(t.plan.tracks)) < 0) reasons.push(tram ? '门前的路上没有轨道了：电车停不了这个站' : '旁边没有道路了：公交车停不了这个站');
+ if (b.kind === 'stop' || b.kind === 'tramstop' || b.kind === 'metrostation') {
+  const t = analysis.transit, rows: [string, string][] = [], tram = b.kind === 'tramstop', metro = b.kind === 'metrostation';
+  if (stopRoad(city, b.id, new Set(t.plan.tracks)) < 0) reasons.push(metro ? '旁边没有道路了：邻居走不到地铁入口' : tram ? '门前的路上没有轨道了：电车停不了这个站' : '旁边没有道路了：公交车停不了这个站');
   t.plan.lines.forEach((l, k) => { if (!l.stops.includes(b.id)) return;
    rows.push([l.name, l.ok ? `今日 ${t.riders[k] ?? 0} / ${l.capacity} 人 · ${l.buses} 辆车 · 约 ${Math.max(1, Math.round(l.headway))} 分钟一班` : `停运：${l.why}`]); });
-  if (!rows.length) reasons.push(tram ? '还没有电车线路经过这里：用「公交」工具的「线路」把两个以上的电车站连起来' : '还没有线路经过这里：用「公交」工具的「线路」把两个以上的站连起来');
+  if (!rows.length) reasons.push(metro ? '还没有地铁线路经过这里：用「线路」把两个以上的地铁站连起来' : tram ? '还没有电车线路经过这里：用「公交」工具的「线路」把两个以上的电车站连起来' : '还没有线路经过这里：用「公交」工具的「线路」把两个以上的站连起来');
   return rows;
  }
  const h = analysis.traffic.employment.homes.get(b.id);
@@ -497,6 +497,7 @@ function cardSub(r: BuildingReport) {
  if (r.kind==='university') return '大型公共设施 · 4×4 · 每城一座';
  if (r.kind==='stop') return '公共交通';
  if (r.kind==='tramstop') return '公共交通 · 路面电车';
+ if (r.kind==='metrostation') return '公共交通 · 地铁 · 2×2';
  if (isLandmark(r.kind)) return '地标';
  if (isFreight(r.kind)) return '货运 · 3×3';
  if (r.facility) return isLarge(r.kind) ? '大型公共设施 · 3×3' : '公共设施';
@@ -517,7 +518,7 @@ export function formatBuildingCard(r: BuildingReport): string {
   }).join('');
   lines.push(`<div class="needs-bar" aria-label="居民需求满足度">${cells}</div>`);
  }
- if (r.kind==='stop' || r.kind==='tramstop') {
+ if (r.kind==='stop' || r.kind==='tramstop' || r.kind==='metrostation') {
   lines.push(...r.transit.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`));
   if (r.reasons.length) lines.push(`<ul class="reasons">${r.reasons.map(s => `<li>${s}</li>`).join('')}</ul>`);
   return lines.join('');
