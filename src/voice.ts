@@ -302,7 +302,7 @@ export const DOWNSTAIRS: Record<string, string> = {
 const SHOP_FLOOR = new Set<Why>(['noStock', 'quiet', 'smogShop', 'taxShop', 'vacant']);
 export function voiceOf(zone: number, why?: Why): Voice | null {
  if (zone === 2) return 'shop';
- if (zone === 3 || zone === 7) return 'mill';
+ if (zone === 3) return 'mill';
  if (zone === 8) return 'farm';
  if (zone === 9) return 'forest';
  if (zone === 6) return why && SHOP_FLOOR.has(why) ? 'shop' : why ? 'home' : 'mixed';
