@@ -352,7 +352,7 @@ function checkCity(raw: unknown): CityData {
   }
   if ((kind === 'library' || kind === 'nursery' || isCulture(kind) || isClean(kind)) && (o.w !== specs[kind].w || o.d !== specs[kind].d)) corrupt(`${at} 的街区设施占地无效`);
   if (isWaste(kind) && (o.w !== specs[kind].w || o.d !== specs[kind].d)) corrupt(`${at} 的垃圾设施占地无效`);
-  for (const [key, allowed, cap] of [['trash', trashSource({ kind }), GARBAGE.trashCap], ['store', kind === 'garbage', GARBAGE.storeCap], ['fill', kind === 'landfill', GARBAGE.landfillCap]] as const) {
+  for (const [key, allowed, cap] of [['trash', trashSource({ kind }), GARBAGE.trashCap], ['store', kind === 'garbage', GARBAGE.storeCap], ['recyclable', kind === 'garbage', typeof o.store === 'number' ? o.store : 0], ['fill', kind === 'landfill', GARBAGE.landfillCap]] as const) {
    if (o[key] !== undefined && (!allowed || !fin(o[key]) || (o[key] as number) < 0 || (o[key] as number) > cap)) corrupt(`${at} 的 ${key} 无效`);
   }
   if (o.kind === 'decor' && (!int(o.variant, 0, DECORS.length-1) || o.w !== 1 || o.d !== 1)) corrupt(`${at} 的装饰类型无效`);
@@ -388,6 +388,7 @@ function checkCity(raw: unknown): CityData {
   if (housesPeople(ZONE_OF[kind]) && o.health !== undefined) clean.health = o.health as number;
   if (o.trash !== undefined) clean.trash = o.trash as number;
   if (o.store !== undefined) clean.store = o.store as number;
+  if (o.recyclable !== undefined) clean.recyclable = o.recyclable as number;
   if (o.fill !== undefined) clean.fill = o.fill as number;
   buildings.push(clean);
  }

@@ -17,19 +17,20 @@ export const trashSource = (b: Pick<Building, 'kind'>) => housesPeople(ZONE_OF[b
 export const trashRatio = (b: Pick<Building, 'trash'>) => Math.max(0, Math.min(1, (b.trash ?? 0)/GARBAGE.trashCap));
 export type GarbageTrip = Trip & { path: number[] };
 export type GarbagePlan = {
- processed: Map<number, number>; consumed: Map<number, number>; collected: Map<number, number>; removed: Map<number, number>;
+ processed: Map<number, number>; consumed: Map<number, number>; collected: Map<number, number>; removed: Map<number, number>; recyclable: Map<number, number>;
  raw: Map<number, { daily: number; appl: number }>; power: number; flow: Float32Array; trips: GarbageTrip[];
 };
 
 export function planGarbage(city: City, budget: number, sorting: boolean, access: Int32Array, comp: Int32Array, reach: (b: Building, radius: number) => Float32Array): GarbagePlan {
- const out: GarbagePlan = { processed: new Map(), consumed: new Map(), collected: new Map(), removed: new Map(), raw: new Map(), power: 0, flow: new Float32Array(city.size*city.size), trips: [] };
+ const out: GarbagePlan = { processed: new Map(), consumed: new Map(), collected: new Map(), removed: new Map(), recyclable: new Map(), raw: new Map(), power: 0, flow: new Float32Array(city.size*city.size), trips: [] };
+ const share = sorting ? .6 : .25;
  const buildings = [...city.buildings.values()].sort((a, b) => a.id-b.id), stations = buildings.filter(b => b.kind === 'garbage');
  if (!stations.length) return out;
  const net = (b: Building) => { const r = buildingAccess(city, b, access); return r < 0 ? -1 : comp[r]; };
  const processors = buildings.filter(b => isWaste(b.kind) && b.kind !== 'garbage' && net(b) >= 0);
  for (const station of stations) {
   const network = net(station); if (network < 0) continue;
-  const stored = station.store ?? 0; let left = stored;
+  const stored = station.store ?? 0; let left = stored, recyclable = Math.min(stored, station.recyclable ?? stored*share);
   const send = (kind: 'recycler' | 'incinerator' | 'landfill', limit: number) => {
    let sent = 0;
    for (const b of processors) {
@@ -37,13 +38,16 @@ export function planGarbage(city: City, budget: number, sorting: boolean, access
     const before = out.processed.get(b.id) ?? 0;
     const capacity = Math.max(0, Math.min(WASTE[kind].throughput*budget-before, kind === 'landfill' ? GARBAGE.landfillCap-(b.fill ?? 0)-before : Infinity));
     const amount = Math.min(left, limit-sent, capacity); if (amount <= 0) continue;
-    out.processed.set(b.id, before+amount); left -= amount; sent += amount;
+    out.processed.set(b.id, before+amount);
+    recyclable = kind === 'recycler' ? Math.max(0, recyclable-amount) : recyclable*(left-amount)/left;
+    left -= amount; sent += amount;
     if (kind === 'recycler') out.raw.set(b.id, { daily: (before+amount)*GARBAGE.wood, appl: (before+amount)*GARBAGE.parts });
     if (kind === 'incinerator') out.power += amount*GARBAGE.power;
    }
   };
-  send('recycler', stored*(sorting ? .6 : .25)); send('incinerator', left); send('landfill', left);
+  send('recycler', recyclable); send('incinerator', left); send('landfill', left);
   out.consumed.set(station.id, stored-left);
+  out.recyclable.set(station.id, recyclable);
   let room = Math.min(GARBAGE.collect*budget, GARBAGE.storeCap-left), collected = 0;
   if (room <= 0) continue;
   const cov = reach(station, Math.round(GARBAGE.radius*Math.sqrt(budget)));
@@ -59,6 +63,7 @@ export function planGarbage(city: City, budget: number, sorting: boolean, access
    out.trips.push({from:root,to:road,n:amount/TRUCK.load,path:path.reverse()});
   }
   out.collected.set(station.id, collected);
+  out.recyclable.set(station.id, recyclable+collected*share);
  }
  return out;
 }
@@ -80,7 +85,10 @@ export function settleGarbage(city: City, a: Analysis, enabled: boolean) {
  const p = a.garbage;
  for (const [id, amount] of p.processed) { const b = city.buildings.get(id); if (b?.kind === 'landfill') b.fill = Math.min(GARBAGE.landfillCap, (b.fill ?? 0)+amount); }
  for (const b of city.buildings.values()) {
-  if (b.kind === 'garbage') b.store = Math.max(0, (b.store ?? 0)-(p.consumed.get(b.id) ?? 0)+(p.collected.get(b.id) ?? 0));
+  if (b.kind === 'garbage') {
+   b.store = Math.max(0, (b.store ?? 0)-(p.consumed.get(b.id) ?? 0)+(p.collected.get(b.id) ?? 0));
+   if (p.recyclable.has(b.id)) b.recyclable = Math.min(b.store, p.recyclable.get(b.id)!);
+  }
   if (trashSource(b)) b.trash = Math.max(0, (b.trash ?? 0)-(p.removed.get(b.id) ?? 0));
  }
  if (enabled) for (const [id, amount] of garbageGeneration(city, a)) {

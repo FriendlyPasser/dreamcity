@@ -113,6 +113,36 @@ test('each processor has bounded throughput; landfill is dirty and finite, recyc
  }
 });
 
+test('recycling never reclassifies stored residue, including after sorting changes and a save reload', () => {
+ for (const sorting of [false, true]) {
+  const { city, sim, station, recycler, incinerator, landfill, home } = waste();
+  city.remove(incinerator.id); city.remove(landfill.id); station.store = 400; sim.sorting = sorting;
+  let processed = 0;
+  for (let day = 0; day < 8; day++) {
+   const a = analyze(city, sim); processed += a.garbage.processed.get(recycler.id) ?? 0;
+   settleGarbage(city, a, false);
+  }
+  assert.equal(processed, 400*(sorting ? .6 : .25));
+  assert.equal(station.store, 400-processed); assert.equal(station.recyclable, 0);
+  sim.sorting = !sorting;
+  const loaded = readSave(toStored({ city: city.serialize(), sim, savedAt: 1 }));
+  assert.equal(loaded.city.buildings.find(b => b.id === station.id)!.recyclable, 0);
+  assert.equal(sum(analyze(City.from(loaded.city), loaded.sim).garbage.processed), 0);
+  assert.equal(sum(analyze(city, sim).garbage.processed), 0);
+  home.trash = 100;
+  settleGarbage(city, analyze(city, sim), false);
+  const fresh = 100*(sim.sorting ? .6 : .25);
+  assert.equal(station.recyclable, fresh);
+  const next = analyze(city, sim); assert.equal(next.garbage.processed.get(recycler.id), fresh);
+  settleGarbage(city, next, false); assert.equal(station.store, 500-processed-fresh);
+ }
+ const { city, sim, station, recycler } = waste(); station.store = 100; sim.budgets.garbage = 0;
+ const stopped = analyze(city, sim); assert.equal(sum(stopped.garbage.processed), 0);
+ settleGarbage(city, stopped, false); assert.equal(station.store, 100); assert.equal(station.recyclable, 25);
+ city.remove(recycler.id); settleGarbage(city, analyze(city, sim), false);
+ assert.equal(station.recyclable, 25);
+});
+
 test('recycled wood and parts enter balances on their own component, including a network without a gate', () => {
  const { city, sim, station, recycler } = waste(); station.store = 400;
  city.roads[20*64] = 0; city.roads[20*64+63] = 0;
@@ -174,7 +204,7 @@ test('v41–43 migration fills garbage defaults and historical budgets; v44 vali
  const game = () => ({ city: city.serialize(), sim, savedAt: 1 });
  assert.equal(SAVE_VERSION, 44); const back = decodeSaveFile(encodeSaveFile(game())); assert.deepEqual(back.city, game().city); assert.equal(back.sim.sorting, true);
  const old = structuredClone(toStored(game())); old.version = 41; delete (old.sim as Partial<typeof sim>).sorting; delete (old.sim.budgets as Partial<typeof sim.budgets>).garbage;
- for (const b of old.city.buildings) { delete b.trash; delete b.store; delete b.fill; }
+ for (const b of old.city.buildings) { delete b.trash; delete b.store; delete b.recyclable; delete b.fill; }
  for (const p of old.sim.history) if (p.detail) delete (p.detail.svc as Partial<typeof p.detail.svc>).garbage;
  for (const version of [41,42,43]) {
   const migrated=readSave({...structuredClone(old),version});
@@ -191,7 +221,7 @@ test('v41–43 migration fills garbage defaults and historical budgets; v44 vali
  assert.deepEqual(upgraded.sim.taxes,current.sim.taxes);assert.deepEqual(upgraded.sim.installments,current.sim.installments);assert.equal(upgraded.sim.nextInstallmentId,2);
  assert.ok(loaded.sim.history.length > 0); assert.equal(loaded.sim.history[0].detail!.svc.garbage, 0);
  assert.doesNotThrow(() => step(City.from(loaded.city), loaded.sim));
- for (const [id, field, bad] of [[home.id, 'trash', -1], [home.id, 'trash', Infinity], [home.id, 'store', 1], [station.id, 'store', 601], [landfill.id, 'fill', GARBAGE.landfillCap+1]] as const) {
+ for (const [id, field, bad] of [[home.id, 'trash', -1], [home.id, 'trash', Infinity], [home.id, 'store', 1], [station.id, 'store', 601], [station.id, 'recyclable', 601], [station.id, 'recyclable', -1], [station.id, 'recyclable', Infinity], [home.id, 'recyclable', 1], [landfill.id, 'fill', GARBAGE.landfillCap+1]] as const) {
   const broken = toStored(game()); (broken.city.buildings.find(b => b.id === id)! as Building)[field] = bad; assert.throws(() => readSave(broken));
  }
  const badSorting = toStored(game()); (badSorting.sim as unknown as { sorting: unknown }).sorting = 1; assert.throws(() => readSave(badSorting));

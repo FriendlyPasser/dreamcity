@@ -20,7 +20,7 @@ export const WEALTH_TIERS = ['poor', 'mid', 'rich'] as const satisfies readonly 
 export const SAVINGS_SCALE = 1000;
 export const SAVINGS_CAP = 40;
 export const SAVINGS_RAW_MAX = SAVINGS_CAP * SAVINGS_SCALE;
-export type Building = { id: number; x: number; y: number; w: number; d: number; floors: number; color: number; kind: Kind; variant: number; occ?: number; age?: AgeShare; wealth?: WealthTier; edu?: number; health?: number; trash?: number; store?: number; fill?: number };
+export type Building = { id: number; x: number; y: number; w: number; d: number; floors: number; color: number; kind: Kind; variant: number; occ?: number; age?: AgeShare; wealth?: WealthTier; edu?: number; health?: number; trash?: number; store?: number; recyclable?: number; fill?: number };
 export const cloneBuilding = (b: Building): Building => b.age ? { ...b, age: [...b.age] as AgeShare } : { ...b };
 export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}> = {
  university:{w:4,d:4,floors:4,label:'大学'},

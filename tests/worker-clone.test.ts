@@ -44,7 +44,7 @@ test('garbage scalars, sorting, conversion and undo survive worker full/delta sn
  const { h, posted } = host(), c = createEmpty(64), s = newState(); s.free = 1;
  c.roads.fill(1, 20*64, 21*64);
  const home = c.place('home', 8, 18)!, station = c.place('garbage', 12, 21)!, landfill = c.place('landfill', 16, 21)!;
- home.trash = 12; station.store = 34; landfill.fill = 56;
+ home.trash = 12; station.store = 34; station.recyclable = 8; landfill.fill = 56;
  h.handle({ type: 'speed', speed: 0 }); h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s }); h.tick(0);
  const snapshots = () => posted.filter((m): m is Snapshot => m.type === 'state'), mirror = new BuildingMirror();
  mirror.apply(structuredClone(snapshots().at(-1)!.buildings));
@@ -52,6 +52,7 @@ test('garbage scalars, sorting, conversion and undo survive worker full/delta sn
   const buildings = mirror.list(snapshots().at(-1)!.buildings);
   assert.equal(buildings.find(b => b.id === home.id)!.trash, trash);
   assert.equal(buildings.find(b => b.id === station.id)!.store, store);
+  assert.equal(buildings.find(b => b.id === station.id)!.recyclable, 8);
   assert.equal(buildings.find(b => b.id === landfill.id)!.fill, fill);
  };
  check(12, 34, 56);
@@ -68,10 +69,17 @@ test('garbage scalars, sorting, conversion and undo survive worker full/delta sn
  h.handle({ type: 'edit', seq: 6, edit: { t: 'erase', id: station.id } });
  const erase = posted.find((m): m is Extract<FromHost, { type: 'ack' }> => m.type === 'ack' && m.seq === 6)!;
  assert.ok(erase.undo); h.handle({ type: 'edit', seq: 7, edit: { t: 'undo', rec: structuredClone(erase.undo) } }); assert.equal(h.city.buildings.get(station.id)!.store, 35);
+ h.tick(1500);
+ h.city.buildings.get(station.id)!.recyclable = 10;
+ h.handle({ type: 'edit', seq: 8, edit: { t: 'day', day: 1 } }); h.tick(2000);
+ const recyclableDelta = snapshots().at(-1)!.buildings;
+ assert.equal(recyclableDelta.full, false); assert.equal(recyclableDelta.set.length, 1);
+ mirror.apply(structuredClone(recyclableDelta)); assert.equal(mirror.list(recyclableDelta).find(b => b.id === station.id)!.recyclable, 10);
  h.handle({ type: 'dump', id: 8 });
  const dump = posted.find((m): m is Extract<FromHost, { type: 'dump' }> => m.type === 'dump')!;
  const fresh = host(); fresh.h.handle({ type: 'load', seq: 1, city: structuredClone(dump.city), sim: structuredClone(dump.sim) }); fresh.h.tick(0);
  assert.equal(fresh.h.city.buildings.get(home.id)!.trash, 13); assert.equal(fresh.h.city.buildings.get(station.id)!.store, 35); assert.equal(fresh.h.city.buildings.get(landfill.id)!.fill, GARBAGE.landfillCap);
+ assert.equal(fresh.h.city.buildings.get(station.id)!.recyclable, 10);
  cloneAll(posted); cloneAll(fresh.posted);
 });
 
