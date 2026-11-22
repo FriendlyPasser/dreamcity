@@ -583,7 +583,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
 
  // Utilities: any lot within reach of a street is connected; the share of demand the plants can meet is its supply.
  const tUtil0 = timing ? performance.now() : 0;
- const garbage = planGarbage(city, serviceBudget(s, 'garbage'), s.sorting ?? false, access, comp, (b, radius) => reach(city, radius, [b]));
+ const garbage = planGarbage(city, serviceBudget(s, 'garbage'), s.sorting ?? false, access, comp, coverage.garbage, ROAD_REACH, (b, radius) => reach(city, radius, [b]));
  const utility = utilitySupply(city, serviceBudget(s, 'utility')); utility.capacity += garbage.power;
  const share = utility.capacity<=0 ? 0 : utility.demand<=utility.capacity ? 1 : utility.capacity/utility.demand;
  coverage.utility = new Float32Array(N); if (share>0) for (let i = 0; i < N; i++) if (dist[i]<=ROAD_REACH) coverage.utility[i] = share;

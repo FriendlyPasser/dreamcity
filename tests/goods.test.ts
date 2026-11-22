@@ -50,5 +50,5 @@ test('the demo district day by day: food, trade, demand pulls and mood are pinne
  // Re-pinned for #111 step 3 (age-differentiated workforce, service loads, commodity demand, and 5-need happiness weights): was 35f8c268308b14cb.
  const c = createDemo(), s = newState(1), h = createHash('sha256');
  for (let d = 0; d < 90; d++) { step(c, s); h.update(JSON.stringify([s.food, s.trade, s.demand.farm, s.demand.mill, s.demand.c, s.happiness])); }
- assert.equal(h.digest('hex').slice(0, 16), '88b102b6b32f818a');
+ assert.equal(h.digest('hex').slice(0, 16), 'a2c7602b9b47d9fc');
 });

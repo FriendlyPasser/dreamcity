@@ -7,7 +7,7 @@ import { ageSummary, defaultAgeOf } from './age';
 import { creditLimit, borrowCheck, LOAN_TIERS, type LoanTier } from './loans';
 import { applyEdit } from './edits';
 import { FUNDING_KEYS, noFundingSpend } from './funding';
-import { WASTE, isWaste, garbageGeneration, type WasteKind } from './garbage';
+import { WASTE, isWaste, garbageGeneration, trashSource, type WasteKind } from './garbage';
 import { colorsOf, STOP_KIND, TRACK, TUNNEL, MODES, transitFares, type ModeKind } from './transit';
 import { ledgerReport } from './ledger';
 import { carCapacity } from './traffic';
@@ -94,7 +94,7 @@ export function transitMonth(population: number, setup: TransitSetup) {
 export type Housing = 'low' | 'medium' | 'high' | 'mixed';
 export const HOUSING_ZONE: Record<Housing, Zone> = { low: 4, medium: 1, high: 5, mixed: 6 };
 // twoSided: housing on both sides of the avenue (twice the homes for the same services); shops and industry move behind it.
-export type ScenarioOpts = { seed?: number; jobs?: boolean; services?: boolean; plants?: number; extraRoad?: boolean; extra?: ServiceKind[]; twoSided?: boolean };
+export type ScenarioOpts = { seed?: number; jobs?: boolean; services?: boolean; plants?: number; extraRoad?: boolean; extra?: ServiceKind[]; twoSided?: boolean; maintainedGarbage?: boolean };
 const N = 128;
 function stripGarbage(c: City) {
  for (const x of [44, 64, 84]) { c.place('garbage', x, 51, 0); for (let y = 53; y < 63; y++) c.roads[y*N+x] = 1; }
@@ -126,13 +126,21 @@ export function densityScenario(h: Housing, o: ScenarioOpts = {}) {
  const spurs: [number, number][] = [53, 61, 71, 81, 91].map(x => [x, 57]);
  for (const [i, k] of (o.extra ?? []).slice(0, 2).entries()) { const x = [56, 82][i]; c.place(k, x, 54); spurs.push([x+1, 56]); }
  for (const [x, y0] of spurs) for (let y = y0; y < 63; y++) c.roads[y*N+x] = 1;
- if (o.services !== false) stripGarbage(c);
- return { city: c, sim: newState(o.seed ?? 7) };
+ const sim = newState(o.seed ?? 7);
+ if (o.services !== false) {
+  stripGarbage(c);
+  if (o.maintainedGarbage) sim.budgets.garbage = 1.5;
+  if (o.maintainedGarbage && o.jobs !== false) for (const x of [X0, 71, X1-2]) {
+   if (!c.place('garbage', x, 69, 0)) throw new Error(`density garbage station does not fit: ${x},69`);
+  }
+ }
+ return { city: c, sim };
 }
 export type MonthRow = {
  month: number; pop: number; jobs: number; employed: number; jobless: number; commute: number; happiness: number; tourists: number;
  utility: number; money: number; income: number; upkeep: number; homes: number; floors: number; occ: number; removed: number;
  school: number; clinic: number; // residents covered / capacity (service load), 0 without one
+ trash: number; homeTrash: number; // peak daily mean stock per building in the month
  fed: number; imports: number; exports: number; // #53: share of food need met; last month's trade (every chain since #103)
  daily: number; appl: number; // #103: share of daily-goods and appliance need met
  // #103 step 3: last month's tax and its residential part; the same month by the old rule (by head and by job, on this month
@@ -145,15 +153,23 @@ const loadOf = (l?: { residents: number; capacity: number }) => l && l.capacity 
 export function runScenario(city: ReturnType<typeof densityScenario>['city'], s: SimState, months = 12): MonthRow[] {
  const rows: MonthRow[] = []; let removed = 0;
  for (let m = 1; m <= months; m++) {
-  let last: ReturnType<typeof step> | null = null;
-  for (let d = 0; d < 30; d++) { last = step(city, s); removed += last.removed.filter(b => housesPeople(ZONE_OF[b.kind])).length; }
+  let last: ReturnType<typeof step> | null = null, trash = 0, homeTrash = 0;
+  for (let d = 0; d < 30; d++) {
+   last = step(city, s); removed += last.removed.filter(b => housesPeople(ZONE_OF[b.kind])).length;
+   let sources = 0, homes = 0, stock = 0, homeStock = 0;
+   for (const b of city.buildings.values()) if (trashSource(b)) {
+    sources++; stock += b.trash ?? 0;
+    if (housesPeople(ZONE_OF[b.kind])) { homes++; homeStock += b.trash ?? 0; }
+   }
+   trash = Math.max(trash, sources ? stock/sources : 0); homeTrash = Math.max(homeTrash, homes ? homeStock/homes : 0);
+  }
   const homes = [...city.buildings.values()].filter(b => housesPeople(ZONE_OF[b.kind])), u = last!.analysis.utility;
   rows.push({
    month: m, pop: s.pop, jobs: s.jobs, employed: s.employed, jobless: s.jobless, commute: s.commute, happiness: s.happiness, tourists: s.tourists,
    utility: u.capacity ? u.demand/u.capacity : 0, money: s.money, income: s.lastIncome, upkeep: s.lastUpkeep, homes: homes.length,
    floors: homes.length ? homes.reduce((t, b) => t+b.floors, 0)/homes.length : 0,
    occ: homes.length ? homes.reduce((t, b) => t+(b.occ ?? 1), 0)/homes.length : 0, removed,
-   school: loadOf(last!.analysis.serviceLoad.school), clinic: loadOf(last!.analysis.serviceLoad.clinic),
+   school: loadOf(last!.analysis.serviceLoad.school), clinic: loadOf(last!.analysis.serviceLoad.clinic), trash, homeTrash,
    fed: s.food.fed, imports: s.ledger.imports, exports: s.ledger.exports, daily: s.daily.fed, appl: s.appl.fed,
    tax: s.ledger.tax, taxR: s.ledger.taxR, oldTax: oldTax(city, s), earn: s.econ.income, profit: s.econ.profit, noAfford: s.econ.noAfford,
   });

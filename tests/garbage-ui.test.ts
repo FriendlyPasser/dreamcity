@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, specs } from '../src/core';
 import { analyze, newState, serviceCoverage } from '../src/sim';
-import { GARBAGE, WASTE_KINDS } from '../src/garbage';
+import { GARBAGE, WASTE_KINDS, settleGarbage, trashRatio } from '../src/garbage';
 import { garbageSummary, wasteRows } from '../src/garbageview';
 import { artKey, drawBuilding } from '../src/art';
 import { inspectBuilding, formatBuildingCard, serviceCostTag } from '../src/inspect';
@@ -41,6 +41,18 @@ test('summary and cards report actual outputs, storage, empty analysis and free 
  assert.ok(wasteRows(s.facilities[0],sim,null).every(([,v])=>!v.includes('NaN')));
  const landfill=s.facilities.find(b=>b.kind==='landfill')!;landfill.fill=GARBAGE.landfillCap;
  assert.match(wasteRows(landfill,sim,a).map(r=>r.join(' ')).join(' '),/已满/);
+});
+test('midway pickup updates the trash layer value, home card and service metrics together',()=>{
+ const city=new City(64),sim=newState();sim.milestone=2;
+ for(const y of [29,33])for(let x=16;x<=40;x++)city.roads[y*64+x]=1;
+ const station=city.place('garbage',30,34)!,home=city.place('home',24,30)!;home.trash=40;
+ const a=analyze(city,sim);assert.ok(a.coverage.garbage[30*64+24]>0);
+ assert.equal(garbageSummary(city,sim,a).collected,40);
+ settleGarbage(city,a,false);
+ assert.equal(trashRatio(home),0);
+ assert.equal(inspectBuilding(city,sim,a,home).books.find(([label])=>label==='楼前垃圾')?.[1],'0.0 / 100 · 等待沿街收运');
+ assert.equal(garbageSummary(city,sim,a).stored,40);assert.equal(station.store,40);
+ assert.ok(wasteRows(station,sim,a).some(([label,value])=>label==='今天收运'&&value==='40.0 / 天'));
 });
 test('collection trips animate distinct trucks without changing the city or simulation RNG',()=>{
  const {city,sim}=town(),a=analyze(city,sim),before=city.serialize(),rng=sim.rng;
