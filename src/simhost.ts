@@ -36,7 +36,7 @@ export type BuildingDelta = { full: boolean; set: Building[]; ids: Int32Array; n
 // Numeric rows: id, two presence bits per optional field, occupancy, age[0..2], education, health.
 const NUMERIC_STRIDE = 8, NUMERIC_BATCH = 32;
 const presence = (b: Building, key: 'occ' | 'age' | 'edu' | 'health') => Object.hasOwn(b, key) ? b[key] === undefined ? 1 : 2 : 0;
-const sameShape = (a: Building, b: Building) => a.id===b.id && a.x===b.x && a.y===b.y && a.w===b.w && a.d===b.d && a.floors===b.floors && a.color===b.color && a.kind===b.kind && a.variant===b.variant && a.wealth===b.wealth && Object.hasOwn(a, 'wealth')===Object.hasOwn(b, 'wealth');
+const sameShape = (a: Building, b: Building) => a.id===b.id && a.x===b.x && a.y===b.y && a.w===b.w && a.d===b.d && a.floors===b.floors && a.color===b.color && a.kind===b.kind && a.variant===b.variant && a.wealth===b.wealth && Object.hasOwn(a, 'wealth')===Object.hasOwn(b, 'wealth') && a.trash===b.trash && a.store===b.store && a.recyclable===b.recyclable && a.fill===b.fill;
 // Every field of Building: when one is added the type check below fails. Add it here and to sameBuilding.
 const FIELDS = ['id', 'x', 'y', 'w', 'd', 'floors', 'color', 'kind', 'variant', 'occ', 'age', 'wealth', 'edu', 'health', 'trash', 'store', 'recyclable', 'fill'] as const satisfies readonly (keyof Building)[];
 type Missing = Exclude<keyof Building, typeof FIELDS[number]>;
