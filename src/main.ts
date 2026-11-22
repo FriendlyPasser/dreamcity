@@ -27,6 +27,7 @@ import { wirePhoto, enterPhoto, photoOn, photoState } from './photoui';
 import { wireAlbum, albumDialog, albumState } from './albumui';
 import { Celebration, wholeCity, type Size as CelebSize } from './celebrate';
 import { Growth } from './growth';
+import { recordAppearances } from './appearance';
 import { ALBUM_FRAME, ALBUM_ZOOM, THUMB, PHOTO_MAX_BYTES, dataBytes } from './album';
 import { describeWish, rewardText, type Wish } from './wishes';
 import type { Snapshot } from './simhost';
@@ -164,7 +165,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  workerStepMs=s.stepMs;
  const now=performance.now();
  // New buildings rise and settle (growth.ts); with reduced motion they appear at full height at once.
- if(ev.days){if(!reducedMotion.matches)for(const b of list)if(!city.buildings.has(b.id))born.set(b.id,now);}
+ recordAppearances(city.buildings,list,born,now,ev.days>0,reducedMotion.matches);
  hud.snapshot(s,now);
  const level=sim.milestone;
  city.setBuildings(list,s.nextId);city.roads.set(s.roads);city.zones.set(s.zones);city.open.set(s.open);sim=s.sim;
@@ -526,6 +527,8 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  panKeys:input.panKeys.size,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
  ...(E2E?{ready:startupReady,setDayMs:(ms:readonly number[])=>link.setDayMs(ms),
+  sampleHouseAppearance:(id:number,age:number)=>{const t0=born.get(id),s=sprites.get(id);if(t0===undefined||!s||city.buildings.get(id)?.kind!=='home')return null;
+   scene.applyLight(t0+age);app.render();return {x:s.sprite.x,y:s.sprite.y,scale:s.sprite.scale.x};},
   sampleTreeSway:(x:number,y:number,ages:readonly number[])=>{const b=city.at(x,y);if(reducedMotion.matches||b?.kind!=='tree'||!sprites.has(b.id))return [];
    const now=performance.now();growth.plant(b.id,now);
    return ages.map(age=>{scene.applyLight(now+age*1000);return sprites.get(b.id)!.sprite.skew.x;});},

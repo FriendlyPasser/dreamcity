@@ -6,6 +6,7 @@ import { trashRatio, trashSource } from './garbage';
 import { buildingAccess, roadAccess } from './traffic';
 import { streetsOf, NAME_ZOOM } from './names';
 import { Growth, advanceRise, SETTLE_END } from './growth';
+import { APPEAR_MS, appearanceScale } from './appearance';
 import { UndergroundView } from './metroui';
 import { Vehicles } from './vehicles';
 import { Pedestrians, drawLifeWalker, type LifeWalker } from './pedestrians';
@@ -121,12 +122,23 @@ export function Scene(view:SceneView,actions:SceneActions){
   const swaying=view.growth.swayCount>0;
   for(const bd of view.ordered){const s=view.sprites.get(bd.id);if(!s)continue;s.sprite.tint=view.tint;s.sprite.alpha=view.underground.on&&bd.kind!=='metrostation'?.12:1;
    let grow=1,up=true;const t0=view.born.get(bd.id);
-   if(t0!==undefined){const u=(ms-t0)/view.numberDuration;
+   if(t0!==undefined&&bd.kind==='home'){
+    grow=appearanceScale(ms-t0);up=ms-t0>=APPEAR_MS;
+    if(up){view.born.delete(bd.id);view.landed.delete(bd.id);landing(bd);}
+   }else if(t0!==undefined){const u=(ms-t0)/view.numberDuration;
     grow=advanceRise(bd.id,u,view.born,view.landed,()=>landing(bd));up=u>=SETTLE_END;
-    s.sprite.scale.y=Math.max(.05,grow);s.sprite.y=s.by+s.h*(1-s.sprite.scale.y);}
+   }
+   if(t0!==undefined||s.sprite.scale.x!==1||s.sprite.scale.y!==1){
+    s.sprite.scale.set(bd.kind==='home'?grow:1,Math.max(.05,grow));
+    const base=bd.kind==='home'?iso(bd.x+bd.w/2,bd.y+bd.d/2):{x:s.bx,y:s.by+s.h};
+    s.sprite.x=s.bx+(base.x-s.bx)*(1-s.sprite.scale.x);
+    s.sprite.y=s.by+(base.y-s.by)*(1-s.sprite.scale.y);
+   }
    if(swaying&&bd.kind==='tree'){const a=view.growth.lean(bd.id,ms);if(a||s.sprite.skew.x){s.sprite.skew.x=a;s.sprite.x=s.bx-Math.sin(a)*s.h;}}
    if(s.flag){s.flag.alpha=view.underground.on&&bd.kind!=='metrostation'?.12:1;s.flag.visible=up;s.flag.tint=flagTint;const f=flutter?((now*rate+bd.id*.37)|0)%2:0;if(s.flag.texture!==s.flags![f])s.flag.texture=s.flags![f];}
    if(s.lit)s.lit.alpha=up?Math.max(view.night,view.glow)*(view.underground.on&&bd.kind!=='metrostation'?.12:1):0;}
+  if(view.born.size){const visible=new Set(view.ordered.map(b=>b.id));
+   for(const [id,t0] of view.born)if(!visible.has(id)&&ms-t0>=Math.max(APPEAR_MS,view.numberDuration*SETTLE_END)){view.born.delete(id);view.landed.delete(id);}}
  }
 
 
