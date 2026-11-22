@@ -37,7 +37,25 @@ test('a transfer loads only the actual legs of both selected lines', () => {
  const seats = new Seats(plan), a = plan.lines[0], b = plan.lines[1];
  const trip = seats.board(a.stopRoad[0], b.stopRoad[1], 100, Infinity)!;
  assert.ok(trip.n > 0); assert.equal(trip.next, 1);
- assert.ok(seats.segments.every(row => row.length > 0 && row.every(v => v === trip.n)));
+ const rows = seats.segments;
+ assert.ok(rows.every(row => row.length > 0 && row.every(v => v === trip.n)));
+ assert.equal(rows[0].buffer, rows[1].buffer);
+ assert.notEqual(rows[0].byteOffset, rows[1].byteOffset);
+ const analysis = analyze(c, newState()); analysis.traffic.transit.segments = rows;
+ const buffers = analysisBuffers(analysis), expected = rows.map(row => Array.from(row));
+ assert.equal(buffers.filter(b => b === rows[0].buffer).length, 1);
+ const wire = structuredClone(analysis, { transfer: buffers });
+ assert.deepEqual(wire.traffic.transit.segments.map(row => Array.from(row)), expected);
+});
+
+test('intermediate traffic passes skip leg records without changing boardings', () => {
+ const { plan } = corridor(), l = plan.lines[0], final = new Seats(plan), round = new Seats(plan, undefined, undefined, 'full', false);
+ for (const [a, b] of [[0, 1], [2, 1], [0, 2]]) {
+  assert.deepEqual(round.board(l.stopRoad[a], l.stopRoad[b], 50, Infinity), final.board(l.stopRoad[a], l.stopRoad[b], 50, Infinity));
+  assert.equal(round.trip(l.stopRoad[a], l.stopRoad[b])!.legs, undefined);
+ }
+ assert.deepEqual(round.riders, final.riders); assert.deepEqual(round.left, final.left);
+ assert.ok(round.segments[0].every(n => n === 0)); assert.ok(final.segments[0].some(n => n > 0));
 });
 
 test('published visitor loads use the final allocation only and survive transfer', () => {

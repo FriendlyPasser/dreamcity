@@ -37,6 +37,17 @@ test('shared worker extracts main measurement code verbatim and excludes line-be
   assert.ok(worker.includes('const city = createMixed()'));
   assert.ok(!worker.includes('transitDistrict('));
   assert.ok(!worker.includes('addBusLines('));
-  assert.ok(worker.includes('if (s.sim.lines.length) throw'));
+  assert.ok(worker.includes("name !== 'multimodal' && s.sim.lines.length"));
   assert.throws(() => sharedHarness(''));
+});
+
+test('optional multimodal extraction keeps the fixed fixture and the same timing body', () => {
+  const source = readFileSync(new URL('../src/perf.ts', import.meta.url), 'utf8');
+  const worker = sharedHarness(source, true);
+  assert.ok(worker.includes("transitDistrict(5000, 'metro')"));
+  assert.ok(worker.includes('fixed: true'));
+  assert.ok(worker.includes(source.slice(source.indexOf('export function measureSim('), source.indexOf('export type BreakdownMeasure'))));
+  assert.ok(!worker.includes('addBusLines('));
+  assert.ok(worker.includes("name === 'multimodal' && !s.sim.lines.length"));
+  assert.deepEqual(compare([1, 2, 3, 4], [1, 2, 3, 4]).ci95Percent, [0, 0]);
 });
