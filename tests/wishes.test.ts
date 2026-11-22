@@ -1,15 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, createEmpty, createDemo, WATER } from '../src/core';
+import { City, createEmpty, createDemo, WATER, specs } from '../src/core';
 import { newState, step, analyze, WISH_SALT, type Analysis, type SimState } from '../src/sim';
 import { createNew } from '../src/terrain';
 import { applyEdit, beginUndo, finishUndo, type Edit } from '../src/edits';
 import { stopSpot } from '../src/transit';
 import { readSave, loadCity, toStored, SAVE_VERSION } from '../src/savefile';
 import { cityNames } from '../src/names';
-import { WISH, WISH_THANKS, WISH_GAP, DECLINE_GAP, MAX_WISHES, REWARD, ONBOARDING, SHOP_MORE, TREES_MORE, wishCandidates, wishStatus, stepWishes, nextWish, describeWish, type Wish, type WishKind } from '../src/wishes';
+import { WISH, WISH_THANKS, WISH_GAP, DECLINE_GAP, MAX_WISHES, REWARD, ONBOARDING, SHOP_MORE, TREES_MORE, TOURIST_FEW, TOURIST_OK, wishCandidates, wishStatus, stepWishes, nextWish, describeWish, type Wish, type WishKind } from '../src/wishes';
 import { playWishes } from '../scripts/wishplay';
 import { FESTIVAL } from '../src/festivals';
+import { unlockLevel } from '../src/progress';
 
 // A 64-tile lot: the avenue on rows 31–32, every onboarding wish already offered so each test sees only its own kind.
 function lot() {
@@ -27,6 +28,56 @@ const offer = (c: City, s: SimState, kind: WishKind, a = analyze(c, s)): Wish =>
 const status = (c: City, s: SimState, w: Wish, a = analyze(c, s)) => wishStatus(c, s, a, w);
 // An analysis with one field swapped, for conditions read from traffic or pollution.
 const withField = (a: Analysis, patch: Partial<Analysis>): Analysis => ({ ...a, ...patch });
+
+test('tourist: an unlocked town with a street shop and few tourists asks for passenger access', () => {
+ const { c, s } = lot();
+ assert.ok(!kinds(c, s).includes('tourist'));
+ s.milestone = unlockLevel('station');
+ assert.ok(!kinds(c, s).includes('tourist'), 'empty city has no shopkeeper');
+ const shop = c.place('shop', 20, 30)!;
+ const low = withField(analyze(c, s), { tourists: TOURIST_FEW-1 });
+ const w = offer(c, s, 'tourist', low);
+ assert.equal(w.ref, shop.id); assert.equal(w.at, at(c, shop.x, shop.y));
+ assert.equal(status(c, s, w, low), 'open');
+ assert.ok(!kinds(c, s, withField(low, { tourists: TOURIST_FEW })).includes('tourist'));
+ shop.occ = 0; assert.ok(!kinds(c, s, low).includes('tourist')); shop.occ = 1;
+ s.milestone = unlockLevel('station')-1; assert.ok(!kinds(c, s, low).includes('tourist'));
+ s.milestone++;
+ const offStreet = c.place('shop', 4, 4)!; c.remove(shop.id);
+ assert.ok(!kinds(c, s, low).includes('tourist'), 'a shop without an address does not ask');
+ c.remove(offStreet.id);
+});
+
+test('tourist: a station, pier, airport or enough visitors fulfils it; a missing shop withdraws it', () => {
+ for (const facility of ['station', 'pier', 'airport'] as const) {
+  const { c, s } = lot(); s.milestone = unlockLevel('station');
+  const shop = c.place('shop', 20, 30)!;
+  const low = withField(analyze(c, s), { tourists: 0 }), w = offer(c, s, 'tourist', low);
+  assert.equal(status(c, s, w, withField(low, { tourists: TOURIST_OK-1 })), 'open');
+  assert.equal(status(c, s, w, withField(low, { tourists: TOURIST_OK })), 'done');
+  const b = c.place(facility, 0, 31-specs[facility].d)!; assert.ok(b);
+  assert.equal(status(c, s, w, low), 'done');
+  assert.ok(!kinds(c, s, low).includes('tourist'), 'existing passenger facility suppresses a fresh request');
+  c.remove(b.id); c.remove(shop.id); assert.equal(status(c, s, w, low), 'gone');
+ }
+});
+
+test('tourist: accepted wishes round-trip and give the normal thanks and mood reward once', () => {
+ const { c, s } = lot(); s.milestone = unlockLevel('station');
+ c.place('shop', 20, 30);
+ const a = withField(analyze(c, s), { tourists: 0 }), w = offer(c, s, 'tourist', a);
+ s.wishes = [w]; assert.ok(applyEdit(c, s, { t: 'acceptWish', id: w.id }).ok);
+ const stored = toStored({ city: c.serialize(), sim: s, savedAt: 1 }), g = readSave(stored);
+ assert.equal(stored.version, SAVE_VERSION); assert.deepEqual(g.sim.wishes, s.wishes);
+ const text = describeWish(c, s, w);
+ assert.equal(text.place, cityNames(c, []).shops.get(w.ref));
+ assert.match(text.hint, /火车站/); assert.match(text.hint, new RegExp(String(TOURIST_OK)));
+ const before = g.sim.moodBoost; g.sim.wishNext = 1e9;
+ const done = stepWishes(c, g.sim, withField(a, { tourists: TOURIST_OK }));
+ assert.equal(done.length, 1); assert.equal(done[0].thanks, WISH_THANKS.tourist);
+ assert.equal(g.sim.moodBoost, before+REWARD.tourist.mood!);
+ assert.deepEqual(stepWishes(c, g.sim, a), []); assert.equal(g.sim.moodBoost, before+REWARD.tourist.mood!);
+});
 
 test('park: an addressed home with no park nearby asks; a park in reach fulfils it; a demolished home withdraws it', () => {
  const { c, s } = lot();
