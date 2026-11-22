@@ -4,7 +4,7 @@ import { planLine, lineVehicles, LANE_COST, TRACK, colorsOf, trackRefusal, type 
 // tramstop / track (#108 step 2): the tram's stops and track; 'line' draws a line of either mode.
 export type TransitMode = 'stop' | 'line' | 'lane' | 'tramstop' | 'track' | 'ferry';
 // A line being drawn or edited: id 0 for a new line. mode 'tram' (#108 step 2): a tram line (set by the first stop clicked).
-export type Draft = { id: number; stops: number[]; mode?: 'tram' | 'ferry' };
+export type Draft = { id: number; stops: number[]; mode?: BusLine['mode'] };
 // Clicking a stop adds it to the end of the draft; clicking one already in it takes it out.
 export function toggleStop(d: Draft | null, id: number): Draft {
  const cur = d ?? { id: 0, stops: [] };

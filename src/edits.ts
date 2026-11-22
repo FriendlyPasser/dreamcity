@@ -9,7 +9,7 @@ import { resolveSoftEvent, forceEvent, softById, type Trace } from './events';
 import { zoneRule, roadRule, bridgeRule, expandRule, cellsRule, challengeById } from './challenges';
 import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './terrain';
 import { BLOCK } from './core';
-import { stopSpot, tramStopSpot, planLine, TRANSIT, MODES, TRACK, STOP_KIND, colorsOf, lineMode, modeOf, isTrackRoad, trackPlan, trackRefusal, MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, LANE_LEVEL, LANE_COST, lanePlan, lineVehicles, type BusLine } from './transit';
+import { stopSpot, tramStopSpot, metroStopSpot, TUNNEL, planLine, TRANSIT, MODES, TRACK, STOP_KIND, colorsOf, lineMode, modeOf, isTrackRoad, trackPlan, trackRefusal, MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, LANE_LEVEL, LANE_COST, lanePlan, lineVehicles, type BusLine } from './transit';
 const validVehicles = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_VEHICLES;
 import { applyStreetName } from './names';
 import { DECORS } from './decor';
@@ -31,7 +31,7 @@ export type Edit =
  | { t: 'erase'; id: number } | { t: 'tree'; p: Point; decor?: number } | { t: 'service'; kind: Facility; p: Point }
  | { t: 'undo'; rec: UndoRecord }
  // Bus (#57): a stop on a roadside tile; a line created (id 0) or replaced by id; a line removed.
- | { t: 'stop'; p: Point; mode?: 'tram' } | { t: 'line'; line: BusLine } | { t: 'unline'; id: number }
+ | { t: 'stop'; p: Point; mode?: 'tram' | 'metro' } | { t: 'line'; line: BusLine } | { t: 'unline'; id: number }
  // #108: a line's own vehicle count (1..MAX_VEHICLES at budget 1).
  | { t: 'vehicles'; id: number; n: number }
  // #108: paint a bus lane on the 大道 tiles of an L-shaped drag; a drag over lanes that are all there already takes them off.
@@ -39,6 +39,7 @@ export type Edit =
  // #108 step 2: lay tram track on the 街道 / 大道 tiles of an L-shaped drag (a drag over track that is all there takes it up);
  // a stop with mode 'tram' is a tram stop beside a tracked road; a line with mode 'tram' joins tram stops.
  | { t: 'track'; a: Point; b: Point }
+ | { t: 'tunnel'; a: Point; b: Point }
  // Map expansion (#58): buy block k (row-major over the BLOCK grid).
  | { t: 'expand'; block: number }
  | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number; kind?: ServiceKind } | { t: 'tutorial'; step: number } | { t: 'day'; day: number }
@@ -73,6 +74,7 @@ export type UndoRecord = {
  lanes?: { before: number[]; after: number[] };
  // Tram track (#108 step 2), the same way: laid or taken up, or pruned because the road under it went away or became a 小路.
  tracks?: { before: number[]; after: number[] };
+ tunnels?: { before: number[]; after: number[] };
  // Wish edits (#82) touch no cells either: they keep the wish as it was and the decline hold before the edit.
  wish?: { w: Wish; next: number; accept: boolean };
  // City event choices (#82): the event as it was pending, and what the choice changed (money, mood lift, the trace it left).
@@ -82,9 +84,9 @@ export type UndoRecord = {
  funding?: { key: FundingKey; before: Funding[FundingKey]; after: Funding[FundingKey] };
 };
 // Expansion is not undoable: the purchase is final (like a milestone).
-export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'vehicles', 'lane', 'track', 'acceptWish', 'declineWish', 'event', 'borrow', 'funding']);
+export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'vehicles', 'lane', 'track', 'tunnel', 'acceptWish', 'declineWish', 'event', 'borrow', 'funding']);
 export const UNDO_DEPTH = 30;
-const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施', stop: '建公交站', line: '规划公交线', unline: '删除公交线', vehicles: '调整车辆', lane: '公交专用道', track: '铺电车轨道', acceptWish: '接下心愿', declineWish: '婉拒心愿', event: '城市小事的选择', borrow: '借入贷款' };
+const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { road: '铺路', zone: '划区', clear: '拆除', erase: '拆除', tree: '种树', service: '建设施', stop: '建公交站', line: '规划公交线', unline: '删除公交线', vehicles: '调整车辆', lane: '公交专用道', track: '铺电车轨道', tunnel: '铺隧道', acceptWish: '接下心愿', declineWish: '婉拒心愿', event: '城市小事的选择', borrow: '借入贷款' };
 function touchedCells(city: City, e: Edit): number[] {
  const n = city.size, out: number[] = [], box = (x0: number, y0: number, x1: number, y1: number) => {
   for (let y = Math.max(0, y0); y <= Math.min(n-1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(n-1, x1); x++) out.push(y*n+x);
@@ -95,7 +97,7 @@ function touchedCells(city: City, e: Edit): number[] {
   case 'erase': { const b = city.buildings.get(e.id); if (b) box(b.x, b.y, b.x+b.w-1, b.y+b.d-1); break; }
   case 'tree': box(e.p.x, e.p.y, e.p.x, e.p.y); break;
   case 'service': { const s = specs[e.kind]; box(e.p.x, e.p.y, e.p.x+s.w-1, e.p.y+s.d-1); break; }
-  case 'stop': box(e.p.x, e.p.y, e.p.x, e.p.y); break;
+  case 'stop': box(e.p.x, e.p.y, e.p.x+(e.mode==='metro' ? 1 : 0), e.p.y+(e.mode==='metro' ? 1 : 0)); break;
  }
  return out;
 }
@@ -112,10 +114,10 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
   const s = city.savingsOf(b.id);
   if (s > 0) savings.push([b.id, s]);
  }
- return { label: e.t==='tree' && e.decor !== undefined ? '摆装饰' : e.t==='service' && isLandmark(e.kind) ? '建地标' : e.t==='stop' && e.mode==='tram' ? '建电车站' : e.t==='funding' ? `调整${FUNDING_LABELS[e.key]}` : UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
+ return { label: e.t==='tree' && e.decor !== undefined ? '摆装饰' : e.t==='service' && isLandmark(e.kind) ? '建地标' : e.t==='stop' && e.mode==='metro' ? '建地铁站' : e.t==='stop' && e.mode==='tram' ? '建电车站' : e.t==='funding' ? `调整${FUNDING_LABELS[e.key]}` : UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
   buildings, savings,
   lines: e.t==='line' || e.t==='unline' || e.t==='vehicles' ? { before: copyLines(sim.lines), next: sim.nextLine } : undefined,
-  lanes: [...sim.lanes], tracks: [...sim.tracks],
+  lanes: [...sim.lanes], tracks: [...sim.tracks], tunnels: [...sim.tunnels],
   wish: wishBefore(sim, e),
   event: e.t==='event' && sim.pendingEvent ? { id: sim.pendingEvent, at: sim.eventAt, day: sim.eventDay, mood: sim.moodBoost, last: sim.traces[sim.traces.length-1] as Trace | undefined } : undefined,
   loanIdsBefore: e.t === 'borrow' ? sim.loans.map(l => l.id) : undefined,
@@ -166,6 +168,7 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
   lines: pre.lines ? { before: pre.lines.before, after: copyLines(sim.lines), next: pre.lines.next } : undefined,
   lanes: sameList(pre.lanes, sim.lanes) ? undefined : { before: pre.lanes, after: [...sim.lanes] },
   tracks: sameList(pre.tracks, sim.tracks) ? undefined : { before: pre.tracks, after: [...sim.tracks] },
+  tunnels: sameList(pre.tunnels, sim.tunnels) ? undefined : { before: pre.tunnels, after: [...sim.tunnels] },
   wish: pre.wish,
   funding: pre.funding,
   event: pre.event ? { id: pre.event.id, at: pre.event.at, day: pre.event.day, money: sim.money-pre.money, mood: sim.moodBoost-pre.event.mood, trace: newTrace(sim, pre.event.last) } : undefined,
@@ -203,6 +206,7 @@ function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
   return { ok: true, sound: 'demolish', msg: `已撤销${u.label}。` };
  }
  if (u.lanes && !sameList(sim.lanes, u.lanes.after)) return fail(`无法撤销${u.label}：公交专用道之后又改过了。`);
+ if (u.tunnels && !sameList(sim.tunnels, u.tunnels.after)) return fail(`无法撤销${u.label}：隧道之后又改过了。`);
  if (u.tracks && !sameList(sim.tracks, u.tracks.after)) return fail(`无法撤销${u.label}：电车轨道之后又改过了。`);
  for (let k = 0; k < u.cells.length; k++) {
   const i = u.cells[k];
@@ -218,6 +222,7 @@ function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
  const savMap = new Map(u.before.savings);
  for (const b of u.before.buildings) city.restore(b, savMap.get(b.id) ?? 0);
  if (u.lanes) sim.lanes = [...u.lanes.before];
+ if (u.tunnels) sim.tunnels = [...u.tunnels.before];
  if (u.tracks) sim.tracks = [...u.tracks.before];
  sim.money += u.spent;
  return { ok: true, sound: 'demolish', msg: u.spent ? `已撤销${u.label}，退回 ${yuan(u.spent)}。` : `已撤销${u.label}。` };
@@ -376,6 +381,19 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    return { ok: true, sound: 'build', msg: `${info.label}建好了。${info.desc}。月维护 ${yuan(info.upkeep)}。` };
   }
   case 'stop': {
+   if (e.mode === 'metro') {
+    if (!canUse(sim, 'metro')) return fail('地铁站在居民达到 2000 人（梦城）时解锁。');
+    const spot = metroStopSpot(city, sim.tunnels, e.p);
+    if (!spot.free) return fail('这里放不下地铁站：需要 2×2 的空地。');
+    if (!spot.road) return fail('地铁站需要临街，邻居才走得到入口。');
+    if (!spot.tunnel) return fail('地铁站下方需要先铺隧道。');
+    const m = MODES.metro;
+    if (!sim.free && sim.money < m.stopCost) return fail(`资金不够：需要 ${yuan(m.stopCost)}。`);
+    if (!city.place('metrostation', e.p.x, e.p.y, 2)) return { ok: false };
+    for (let y = e.p.y; y < e.p.y+2; y++) for (let x = e.p.x; x < e.p.x+2; x++) city.zones[y*n+x] = 0;
+    sim.money -= m.stopCost;
+    return { ok: true, sound: 'build', msg: `地铁站建好了。地下的列车，把远处的街区也带近了。月维护 ${yuan(m.stopUpkeep)}。` };
+   }
    if (e.mode === 'tram') return tramStop(city, sim, e.p);
    const s = stopSpot(city, e.p);
    if (!canUse(sim, 'bus')) return fail(`公交站在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人时解锁。`);
@@ -389,16 +407,16 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
   }
   case 'line': {
    // A line keeps its mode (#108 step 2): an edited line takes the mode it has, a new one the mode it asks for.
-   const at = sim.lines.findIndex(l => l.id===e.line.id), kind = lineMode(at >= 0 ? sim.lines[at] : e.line), tram = kind === 'tram', ferry = kind === 'ferry';
-   if (!canUse(sim, kind)) return fail(`${ferry ? '渡轮' : tram ? '电车' : '公交'}线路在居民达到 ${MILESTONES[unlockLevel(kind)].pop} 人时解锁。`);
+   const at = sim.lines.findIndex(l => l.id===e.line.id), kind = lineMode(at >= 0 ? sim.lines[at] : e.line), metro = kind === 'metro', tram = kind === 'tram', ferry = kind === 'ferry';
+   if (!canUse(sim, kind)) return fail(`${metro ? '地铁' : ferry ? '渡轮' : tram ? '电车' : '公交'}线路在居民达到 ${MILESTONES[unlockLevel(kind)].pop} 人时解锁。`);
    const stops = e.line.stops.filter((id, k, a) => a.indexOf(id)===k && city.buildings.get(id)?.kind===STOP_KIND[kind]).slice(0, MAX_LINE_STOPS);
-   if (stops.length < 2) return fail(ferry ? '至少要两个客运码头' : tram ? '一条电车线路至少要连两个电车站。' : '一条线路至少要连两个公交站。');
+   if (stops.length < 2) return fail(metro ? '至少要两个地铁站' : ferry ? '至少要两个客运码头' : tram ? '一条电车线路至少要连两个电车站。' : '一条线路至少要连两个公交站。');
    if (e.line.id && at < 0) return fail('这条线路已经不在了。');
    if (at < 0 && sim.lines.length >= MAX_LINES) return fail(`最多 ${MAX_LINES} 条线路。`);
-   const id = at >= 0 ? e.line.id : sim.nextLine, name = (e.line.name || '').trim().slice(0, 12) || (ferry ? `渡轮 ${id} 号线` : tram ? `电车 ${id} 号线` : `${id} 路`), colors = colorsOf(kind);
+   const id = at >= 0 ? e.line.id : sim.nextLine, name = (e.line.name || '').trim().slice(0, 12) || (metro ? `地铁 ${id} 号线` : ferry ? `渡轮 ${id} 号线` : tram ? `电车 ${id} 号线` : `${id} 路`), colors = colorsOf(kind);
    const line: BusLine = { id, name, color: colors.includes(e.line.color) ? e.line.color : colors[(id-1)%colors.length], stops };
    if (kind !== 'bus') line.mode = kind;
-   if (ferry) { const p = planLine(city, line, sim.budget); if (!p.ok) return fail(p.why); }
+   if (ferry || metro) { const p = planLine(city, line, sim.budget, new Set(sim.tracks), new Set(sim.tunnels)); if (!p.ok) return fail(p.why); }
    // An edited line keeps its vehicles (#108); a new one may bring a count, else it runs the mode's default.
    const veh = at >= 0 ? sim.lines[at].vehicles : e.line.vehicles; if (veh !== undefined && validVehicles(veh)) line.vehicles = veh;
    if (at >= 0) sim.lines = sim.lines.map((l, k) => k===at ? line : l); else { sim.lines = [...sim.lines, line]; sim.nextLine = id+1; }
@@ -425,6 +443,18 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (sim.money < cost) return fail(`资金不够：需要 ${yuan(cost)}。`);
    sim.lanes = [...sim.lanes, ...p.add].sort((x, y) => x-y); sim.money -= cost;
    return { ok: true, sound: 'road', msg: `画好 ${p.add.length} 格公交专用道${p.skipped ? '，不是大道的格子跳过了' : ''}。公交在这里不再堵车，这段大道留给小汽车的容量少了一半。` };
+  }
+  case 'tunnel': {
+   if (!canUse(sim, 'metro')) return fail('隧道在居民达到 2000 人（梦城）时解锁。');
+   const tiles = lPath(clampCell(city, e.a), clampCell(city, e.b)).map(p => p.y*n+p.x), have = new Set(sim.tunnels);
+   if (tiles.every(i => have.has(i))) {
+    const off = new Set(tiles); sim.tunnels = sim.tunnels.filter(i => !off.has(i));
+    return { ok: true, sound: 'demolish', msg: `拆掉了 ${tiles.length} 格隧道。地面还是原来的模样。` };
+   }
+   const add = tiles.filter(i => !have.has(i)), cost = add.length*TUNNEL.cost;
+   if (!sim.free && sim.money < cost) return fail(`资金不够：需要 ${yuan(cost)}。`);
+   sim.tunnels = [...sim.tunnels, ...add].sort((a, b) => a-b); sim.money -= cost;
+   return { ok: true, sound: 'road', n: add.length, msg: `铺好 ${add.length} 格隧道。河流和街区下方，都能静静通过。月维护 ${yuan(add.length*TUNNEL.upkeep)}。` };
   }
   case 'track': {
    if (!canUse(sim, 'tram')) return fail(`电车轨道在居民达到 ${MILESTONES[unlockLevel('tram')].pop} 人（街区）时解锁。`);
