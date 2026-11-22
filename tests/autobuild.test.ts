@@ -6,6 +6,14 @@ import { applyEdit } from '../src/edits';
 import { autoStep } from '../src/autobuild';
 
 function setup(){const city=new City(16),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};for(let x=0;x<8;x++)city.roads[8*16+x]=1;return {city,sim};}
+test('grows beside the existing town instead of the edge gate',()=>{
+ const city=new City(32),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};
+ for(let x=0;x<32;x++)city.roads[16*32+x]=1;
+ city.zones[15*32+25]=1;city.place('home',25,14,1);
+ const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,'zone');
+ if(r.edit.t==='zone'){assert.ok(r.edit.a.x>=23);assert.ok(Math.abs(r.edit.a.y-16)<=3);}
+ assert.deepEqual(autoStep(city,sim),r);
+});
 test('zones residential land by an outside-connected road without mutation',()=>{
  const {city,sim}=setup(), before=city.serialize(),r=autoStep(city,sim);
  assert.deepEqual(city.serialize(),before);assert.ok('edit' in r);assert.equal(r.edit.t,'zone');

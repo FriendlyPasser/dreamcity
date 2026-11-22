@@ -17,11 +17,20 @@ export function autoStep(city: City, sim: SimState): { edit: Edit } | { pause: s
  const access = roadAccess(city, 3);
  const empty = (x:number,y:number) => city.inside(x,y) && !landReason(city,{x,y}) && !city.roads[y*n+x] && !city.zones[y*n+x] && !city.at(x,y);
  const available = (x:number,y:number) => empty(x,y) && access[y*n+x]>=0 && !!connected[access[y*n+x]];
+ let cx=0,cy=0,count=0;
+ for(let i=0;i<n*n;i++)if(city.zones[i]){cx+=i%n;cy+=(i/n)|0;count++;}
+ for(const b of city.buildings.values())if(b.kind!=='tree' && b.kind!=='decor'){cx+=b.x+(b.w-1)/2;cy+=b.y+(b.d-1)/2;count++;}
+ if(!count)for(const i of roads){cx+=i%n;cy+=(i/n)|0;count++;}
+ cx/=count||1;cy/=count||1;
+ const distance=(x:number,y:number)=>(x-cx)**2+(y-cy)**2;
+ let best=-1,score=Infinity;
  for (let i=0; i<n*n; i++) {
   const x=i%n,y=(i/n)|0;
   if (!available(x,y) || !available(x+1,y) || !available(x,y+1) || !available(x+1,y+1)) continue;
-  return { edit: {t:'zone',z,a:{x,y},b:{x:x+1,y:y+1}} };
+  const d=distance(x+.5,y+.5);if(d<score){score=d;best=i;}
  }
+ if(best>=0){const x=best%n,y=(best/n)|0;return {edit:{t:'zone',z,a:{x,y},b:{x:x+1,y:y+1}}};}
+ roads.sort((a,b)=>distance(a%n,(a/n)|0)-distance(b%n,(b/n)|0) || a-b);
  let poor=false;
  for (const i of roads) for (const [dx,dy] of [[1,0],[0,1],[-1,0],[0,-1]]) {
   const x=i%n,y=(i/n)|0, a={x:x+dx,y:y+dy};
