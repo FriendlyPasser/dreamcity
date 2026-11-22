@@ -691,10 +691,10 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 .yearbook-group:last-child{grid-column:1/-1}
 .yearbook-group h4{margin:0 0 7px;font-size:inherit}
 .yearbook-metric{margin:0 0 9px}
-.yearbook-bar-row{display:grid;grid-template-columns:2em minmax(0,1fr) max-content;align-items:center;gap:6px;margin-top:3px}
+.yearbook-bar-row{display:grid;grid-template-columns:2em minmax(0,1fr) 7em;align-items:center;gap:6px;margin-top:3px}
 .yearbook-track{background:var(--line);height:9px;border-radius:2px;overflow:hidden}
 .yearbook-bar{display:block;height:100%;background:var(--year-color)}
-.yearbook-value{min-width:5em;text-align:right}
+.yearbook-value{white-space:nowrap;text-align:right}
 .yearbook-top{margin-top:3px;color:var(--muted)}
 .yearbook-net{font-weight:600;border-left:3px solid var(--year-color);padding-left:6px;margin-top:5px}
 .yearbook-population{font-weight:600}
