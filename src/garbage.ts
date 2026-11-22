@@ -29,12 +29,17 @@ export function planGarbage(city: City, budget: number, sorting: boolean, access
  const net = (b: Building) => { const r = buildingAccess(city, b, access); return r < 0 ? -1 : comp[r]; };
  const processors = buildings.filter(b => isWaste(b.kind) && b.kind !== 'garbage' && net(b) >= 0);
  for (const station of stations) {
-  const network = net(station); if (network < 0) continue;
+  const roots = new Set<number>();
+  for (let y = station.y; y < station.y+station.d; y++) for (let x = station.x; x < station.x+station.w; x++) {
+   for (const j of neighbours(y*city.size+x, city.size)) if (j >= 0 && city.roads[j]) roots.add(j);
+  }
+  if (!roots.size) continue;
+  const networks = new Set([...roots].map(i => comp[i]));
   const stored = station.store ?? 0; let left = stored, recyclable = Math.min(stored, station.recyclable ?? stored*share);
   const send = (kind: 'recycler' | 'incinerator' | 'landfill', limit: number) => {
    let sent = 0;
    for (const b of processors) {
-    if (b.kind !== kind || net(b) !== network) continue;
+    if (b.kind !== kind || !networks.has(net(b))) continue;
     const before = out.processed.get(b.id) ?? 0;
     const capacity = Math.max(0, Math.min(WASTE[kind].throughput*budget-before, kind === 'landfill' ? GARBAGE.landfillCap-(b.fill ?? 0)-before : Infinity));
     const amount = Math.min(left, limit-sent, capacity); if (amount <= 0) continue;
@@ -51,16 +56,21 @@ export function planGarbage(city: City, budget: number, sorting: boolean, access
   let room = Math.min(GARBAGE.collect*budget, GARBAGE.storeCap-left), collected = 0;
   if (room <= 0) continue;
   const cov = reach(station, Math.round(GARBAGE.radius*Math.sqrt(budget)));
-  const root = buildingAccess(city, station, access), parent = new Int32Array(city.size*city.size).fill(-1), queue = [root]; parent[root] = root;
+  const parent = new Int32Array(city.size*city.size).fill(-1), queue = [...roots];
+  for (const root of roots) parent[root] = root;
   for (let h = 0; h < queue.length; h++) for (const j of neighbours(queue[h], city.size)) if (j >= 0 && city.roads[j] && cov[j] > 0 && parent[j] < 0) { parent[j] = queue[h]; queue.push(j); }
   for (const b of buildings) {
-   if (!trashSource(b) || cov[b.y*city.size+b.x] <= 0 || net(b) !== network) continue;
-   const road = buildingAccess(city, b, access); if (road < 0 || parent[road] < 0) continue;
+   if (!trashSource(b) || cov[b.y*city.size+b.x] <= 0) continue;
+   let road = -1;
+   for (let y = b.y; y < b.y+b.d && road < 0; y++) for (let x = b.x; x < b.x+b.w; x++) {
+    const r = access[y*city.size+x]; if (r >= 0 && parent[r] >= 0) { road = r; break; }
+   }
+   if (road < 0) continue;
    const amount = Math.min(room, Math.max(0, (b.trash ?? 0)-(out.removed.get(b.id) ?? 0))); if (amount <= 0) continue;
    out.removed.set(b.id, (out.removed.get(b.id) ?? 0)+amount); room -= amount; collected += amount;
    const path: number[] = [];
-   for (let i = road;; i = parent[i]) { path.push(i); out.flow[i] += amount/TRUCK.load*TRUCK.pce*TRUCK.peak; if (i === root) break; }
-   out.trips.push({from:root,to:road,n:amount/TRUCK.load,path:path.reverse()});
+   for (let i = road;; i = parent[i]) { path.push(i); out.flow[i] += amount/TRUCK.load*TRUCK.pce*TRUCK.peak; if (parent[i] === i) break; }
+   out.trips.push({from:path[path.length-1],to:road,n:amount/TRUCK.load,path:path.reverse()});
   }
   out.collected.set(station.id, collected);
   out.recyclable.set(station.id, recyclable+collected*share);

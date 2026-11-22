@@ -113,6 +113,36 @@ test('each processor has bounded throughput; landfill is dirty and finite, recyc
  }
 });
 
+test('a station collects and sends waste through both disconnected street frontages, matching coverage', () => {
+ const city = new City(64), sim = newState(); sim.milestone = levelFor(150);
+ for (const y of [29, 32]) for (let x = 16; x <= 40; x++) city.roads[y*64+x] = 1;
+ const station = city.place('garbage', 30, 30)!, landfill = city.place('landfill', 34, 33)!;
+ const homes = [city.place('home', 24, 27)!, city.place('home', 24, 33)!];
+ for (const b of homes) b.trash = 40;
+ station.store = 100;
+ const a = analyze(city, sim);
+ for (const b of homes) { assert.ok(a.coverage.garbage[b.y*64+b.x] > 0); assert.equal(a.garbage.removed.get(b.id), 40); }
+ assert.equal(a.garbage.collected.get(station.id), 80);
+ assert.equal(a.garbage.processed.get(landfill.id), 100);
+ assert.deepEqual(new Set(a.garbage.trips.map(t => Math.floor(t.from/64))), new Set([29, 32]));
+ for (const t of a.garbage.trips) {
+  assert.equal(t.path[0], t.from); assert.equal(t.path.at(-1), t.to);
+  assert.ok(t.path.every(i => city.roads[i] && Math.floor(i/64) === Math.floor(t.from/64)));
+ }
+ settleGarbage(city, a, false); assert.equal(station.store, 80); assert.equal(landfill.fill, 100);
+});
+
+test('collection can use a covered frontage even when a home prefers another disconnected street', () => {
+ const city = new City(64), sim = newState(); sim.milestone = levelFor(150);
+ for (const y of [29, 32]) for (let x = 16; x <= 40; x++) city.roads[y*64+x] = 1;
+ city.place('garbage', 30, 33);
+ const home = city.place('home', 24, 30)!; home.trash = 40;
+ const a = analyze(city, sim);
+ assert.ok(a.coverage.garbage[home.y*64+home.x] > 0);
+ assert.equal(a.garbage.removed.get(home.id), 40);
+ assert.ok(a.garbage.trips[0].path.every(i => Math.floor(i/64) === 32));
+});
+
 test('recycling never reclassifies stored residue, including after sorting changes and a save reload', () => {
  for (const sorting of [false, true]) {
   const { city, sim, station, recycler, incinerator, landfill, home } = waste();
