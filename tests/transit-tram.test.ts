@@ -177,6 +177,7 @@ test('fingerprint: a corridor town with one tram line, 60 days', () => {
   for (let d = 0; d < 60; d++) { step(c, s);
    const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
    for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; }
-  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 1137921695, pop: 70, money: 49832, rng: -398659272 });
+ // #112 step 5: above-¥30,000 balances now earn reserve interest; population and RNG stay unchanged.
+  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 1547630824, pop: 70, money: 49912, rng: -398659272 });
  } finally { FESTIVAL.effects = true; }
 });

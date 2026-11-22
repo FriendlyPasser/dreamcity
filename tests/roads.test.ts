@@ -38,7 +38,8 @@ test('road levels: cities of plain 街道 simulate day by day exactly as before 
  // the high-density street was { h: 897131367, pop: 456, money: 30177, rng: -1042736382 }.
  FESTIVAL.effects = false;
  try {
-  assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 2440844481, pop: 843, money: 31453, rng: -572905870 });
+ // #112 step 5: reserve interest adds ¥10 to this above-¥30,000 demo; population and RNG are unchanged.
+  assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 3791121038, pop: 843, money: 31463, rng: -572905870 });
   const d = densityScenario('high', { twoSided: true, seed: 7 });
   assert.deepEqual(fingerprint(d.city, d.sim, 90), { h: 1959915522, pop: 492, money: 30038, rng: 1625886702 });
  } finally { FESTIVAL.effects = true; }

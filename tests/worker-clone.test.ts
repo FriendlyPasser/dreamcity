@@ -16,6 +16,29 @@ function host() {
 }
 const cloneAll = (posted: FromHost[]) => { for (const m of posted) assert.doesNotThrow(() => structuredClone(m), `${m.type} must be clonable`); };
 
+test('installment placement acknowledgement, full/incremental snapshots and dump retain independent plans', () => {
+ const { h, posted } = host(), c = createEmpty(32), s = newState(); s.milestone = 6;
+ c.roads.fill(1, 10*32, 11*32);
+ h.handle({ type: 'speed', speed: 0 });
+ h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s }); h.tick(0);
+ h.handle({ type: 'edit', seq: 2, edit: { t: 'service', kind: 'citypark', p: { x: 4, y: 11 }, installments: true } }); h.tick(0);
+ const ack = posted.find(m => m.type === 'ack' && m.seq === 2);
+ assert.ok(ack?.type === 'ack' && ack.result.ok && ack.undo?.installment);
+ const states = () => posted.filter((m): m is Snapshot => m.type === 'state');
+ const before = states().at(-1)!; assert.equal(before.buildings.full, false);
+ assert.equal(before.sim.installments[0].remaining, 2808);
+ h.sim.day = 29; h.advance();
+ const after = states().at(-1)!;
+ assert.equal(after.sim.installments[0].monthsLeft, 11);
+ assert.equal(before.sim.installments[0].monthsLeft, 12);
+ h.handle({ type: 'dump', id: 9 });
+ const dump = posted.find((m): m is Extract<FromHost, { type: 'dump' }> => m.type === 'dump')!;
+ const fresh = host(); fresh.h.handle({ type: 'load', seq: 3, city: dump.city, sim: dump.sim }); fresh.h.tick(0);
+ assert.deepEqual(fresh.h.sim.installments, after.sim.installments);
+ assert.equal(fresh.posted.find((m): m is Snapshot => m.type === 'state')!.buildings.full, true);
+ cloneAll(posted); cloneAll(fresh.posted);
+});
+
 test('university kind and 4×4 footprint survive full and incremental worker snapshots and dump', () => {
  const { h, posted } = host(), c = createEmpty(32), s = newState(); s.free = 1;
  for (let x = 0; x < 32; x++) c.roads[10*32+x] = 1;
