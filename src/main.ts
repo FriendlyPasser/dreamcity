@@ -62,7 +62,7 @@ import './style.css';
 import { TOOLS, TOOL_INFO, SPEED_GLYPH, SPEED_LABEL, DENSITIES, INDUSTRIES, GREENS, ZONE_COLOR, LAYERS, ICON, BAD_HIGH, zoneFor as zoneForTool, type Tool, type Layer } from './tools';
 import { wealthTierOf } from './wealth';
 import { mountShell } from './shell';
-import { createChallenge, startChallenge, challengeById, expandRule } from './challenges';
+import { createChallenge, startChallenge, challengeById, expandRule, roadPlanRule } from './challenges';
 import { wireWelcome, pickedMode, pickedChallenge, paintLocks, paintChallengeNote } from './challengeui';
 import { toggleStop, draftLine, draftPlan, draftText, lineListHtml, laneCostTag, trackCostTag, transitLegendHtml, type Draft, type TransitMode } from './transitui';
 import { lanePlan, trackPlan, LANE_LEVEL, isTrackRoad, MODES } from './transit';
@@ -792,7 +792,7 @@ function paintHover(){overlay.clear();overlay.alpha=1;let tag:{text:string;bad:b
  if(!hover){showCostTag(null);if(tool==='service')clearServicePreview();return;}
  const auster=!sim.free&&sim.austerity.active;
  const tile=(x:number,y:number,c:number,a=.5)=>{const pts=[iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];overlay.poly(pts.flatMap(t=>[t.x,t.y])).fill({color:c,alpha:a}).stroke({color:INK,width:1,alpha:.35});};
- if(tool==='road'){const a=drag?drag.start:hover,b=drag?drag.end:hover,plan=roadPlan(a,b);tag=roadCostTag(city,sim.money,a,b,roadLevel,auster);for(const p of plan.path)tile(p.x,p.y,plan.blocked||plan.cost>sim.money?0xdf9696:0x9e98d6,.55);showCostTag(tag);return;}
+ if(tool==='road'){const a=drag?drag.start:hover,b=drag?drag.end:hover,plan=roadPlan(a,b),ruled=!!roadPlanRule(city,sim,plan,roadLevel);tag=roadCostTag(city,sim.money,a,b,roadLevel,auster,sim);for(const p of plan.path)tile(p.x,p.y,ruled||plan.blocked||plan.cost>sim.money?0xdf9696:0x9e98d6,.55);showCostTag(tag);return;}
  const z=zoneFor(tool);
  if(z||tool==='erase'){
   if(tool==='erase'&&!drag&&picked){const b=picked;tag=eraseCostTag(city,hover,hover,b);for(let y=b.y;y<b.y+b.d;y++)for(let x=b.x;x<b.x+b.w;x++)tile(x,y,0xe5a6a2,.6);showCostTag(tag);return;}

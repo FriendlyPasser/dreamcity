@@ -7,7 +7,7 @@ import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
 import { canUse, MILESTONES, unlockLevel } from './progress';
 import { normalizeCityName } from './goals';
 import { resolveSoftEvent, forceEvent, softById, type Trace } from './events';
-import { zoneRule, roadRule, bridgeRule, expandRule, cellsRule, challengeById } from './challenges';
+import { zoneRule, roadRule, bridgeRule, roadPlanRule, expandRule, cellsRule, challengeById } from './challenges';
 import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './terrain';
 import { BLOCK } from './core';
 import { cloneTaxes, isTaxes } from './taxes';
@@ -337,7 +337,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    const level = e.level ?? 1, plan = roadPlan(city, sim.money, e.a, e.b, level), name = ROAD_LEVELS[level].name;
    if (plan.closed) return fail(NOT_OPEN);
    // Challenge rules (#84): a road level the map does not allow, or a bridge away from the fords.
-   const rule = (plan.changed.length || plan.fresh.length ? roadRule(sim, level) : '') || bridgeRule(city, sim, plan.fresh); if (rule) return fail(rule);
+   const rule = roadPlanRule(city, sim, plan, level); if (rule) return fail(rule);
    if (plan.blocked) return fail('道路被建筑挡住了，先拆除或换一条线。');
    if (!plan.fresh.length && !plan.changed.length) return { ok: false, msg: `这里已经是${name}了。` };
    if (plan.cost > sim.money) return fail(`资金不够：需要 ${yuan(plan.cost)}。`);
