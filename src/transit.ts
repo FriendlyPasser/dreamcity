@@ -52,7 +52,7 @@ export const modeOf = (l: Pick<BusLine, 'mode'>) => MODES[lineMode(l)];
 export const TRACK = { cost: 40, upkeep: .4, value: .03 };
 export const TRAM_QUIET_CAP = .3;
 
-// Ridden trams replace noisier bus-equivalent road space; only the road's own hum is discounted.
+// Ridden trams replace noisier bus-equivalent road space; discount raw stamped noise before clamping.
 export function tramQuiet(city: City, plan: TransitPlan, boardings: readonly number[], noise: Float32Array) {
  if (!plan.lines.some(l => l.ok && l.kind === 'tram')) return;
  const saved = new Map<number, number>();

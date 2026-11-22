@@ -52,6 +52,27 @@ test('same riders on the same corridor: tram lowers road and roadside noise, but
  s.lines = []; assert.deepEqual(analyze(c, s).noise, base);
 });
 
+test('ridden trams leave saturated airport noise at one while discounting an unsaturated route tile', () => {
+ const { c, ta, tb, tracks } = corridor(), airport = c.place('airport', 40, 21)!;
+ assert.ok(airport); assert.ok(c.place('incinerator', 41, 17)); assert.ok(c.place('factory', 38, 21));
+ const buildings = City.from(c.serialize()); buildings.roads.fill(0);
+ const buildingNoise = analyze(buildings, block()).noise;
+ const bare = block(), s = { ...bare, lines: [tram([ta, tb])], tracks };
+ const plain = analyze(c, bare), active = analyze(c, s);
+ assert.ok(active.traffic.transit.lines[0] > 0);
+ for (const i of [airport.y*N+airport.x+1, (airport.y-1)*N+airport.x+1]) {
+  assert.equal(buildingNoise[i], 1, 'buildings alone saturate the airport area');
+  assert.equal(plain.noise[i], 1);
+  assert.equal(active.noise[i], 1, 'road savings cannot reduce saturated building noise');
+ }
+ const quiet = 20*N+24;
+ assert.ok(plain.noise[quiet] > 0 && plain.noise[quiet] < 1);
+ assert.ok(active.noise[quiet] < plain.noise[quiet]);
+ assert.deepEqual(analyze(c, s).noise, active.noise, 'cache retains the unclamped stamped sum');
+ assert.deepEqual(analyze(c, s, false).noise, active.noise);
+ assert.deepEqual(analyze(c, bare).noise, plain.noise, 'removing the line restores the original noise');
+});
+
 test('tram numbers: three buses a run, a little faster, never slowed by cars, dearer, unlocked at 街区', () => {
  const t = MODES.tram, b = MODES.bus;
  assert.equal(t.capacity, 120); assert.ok(t.tileMinutes < b.tileMinutes); assert.equal(t.jam, 0); assert.ok(t.pcu > 0 && t.usesRoad);
