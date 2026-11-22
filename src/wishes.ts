@@ -42,6 +42,7 @@ export const SMOKE = .3, SMOKE_OK = .15, SMOKE_REACH = 8, TREE_REACH = 3, TREES_
 // wood (#103 step 5): a home whose network's shops sell daily goods mostly from outside (over WOOD_ASK); done at WOOD_OK or less.
 export const WOOD_ASK = .6, WOOD_OK = .4;
 export const ELDER_CLINIC_LOW = .2, ELDER_STOP_REACH = 4;
+export const GARBAGE_WISH_HOMES = 8, GARBAGE_WISH_PROBES = 16;
 
 const wishRand = (s: SimState) => { s.wishRng = Math.imul(1664525, s.wishRng)+1013904223|0; return (s.wishRng>>>0)/4294967296; };
 export const wishKey = (w: Pick<Wish, 'kind' | 'at' | 'ref'>) => `${w.kind}:${w.ref || w.at}`;
@@ -106,9 +107,14 @@ const SPEC: Record<WishKind, { find: (c: Ctx) => Found[]; status: (c: Ctx, w: Wi
   find: c => {
    if(!canUse(c.s,'garbage')||[...c.city.buildings.values()].some(b=>b.kind==='garbage'))return [];
    const radius=Math.round(GARBAGE.radius*Math.sqrt(serviceBudget(c.s,'garbage')));
-   return [...c.city.buildings.values()].filter(b=>lived(b)&&trashRatio(b)>.25).sort((a,b)=>a.id-b.id).filter(b=>{
+   let probes=0;
+   return [...c.city.buildings.values()].filter(b=>lived(b)&&trashRatio(b)>.25).sort((a,b)=>a.id-b.id).slice(0,GARBAGE_WISH_HOMES).filter(b=>{
+    if(probes>=GARBAGE_WISH_PROBES)return false;
     for(let y=Math.max(0,b.y-radius);y<=Math.min(c.n-2,b.y+radius);y++)for(let x=Math.max(0,b.x-radius);x<=Math.min(c.n-2,b.x+radius);x++){
-     if(c.city.canPlace(x,y,2,2)&&c.city.openRect(x,y,x+1,y+1)&&cultureOpen(c.city,{x,y,w:2,d:2})&&serviceCoverage(c.city,'garbage',radius,[{x,y,w:2,d:2}],false)[tileOf(c.n,b)]>0)return true;
+     if(!c.city.canPlace(x,y,2,2)||!c.city.openRect(x,y,x+1,y+1)||!cultureOpen(c.city,{x,y,w:2,d:2}))continue;
+     if(probes>=GARBAGE_WISH_PROBES)return false;
+     probes++;
+     if(serviceCoverage(c.city,'garbage',radius,[{x,y,w:2,d:2}],false)[tileOf(c.n,b)]>0)return true;
     }return false;
    }).map(b=>({at:tileOf(c.n,b),ref:b.id}));
   },

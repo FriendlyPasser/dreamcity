@@ -8,7 +8,7 @@ import { artKey, drawBuilding } from '../src/art';
 import { inspectBuilding, formatBuildingCard, serviceCostTag } from '../src/inspect';
 import { Vehicles } from '../src/vehicles';
 import { Graphics } from 'pixi.js';
-import { wishCandidates, wishStatus, describeWish, type Wish } from '../src/wishes';
+import { wishCandidates, wishStatus, describeWish, GARBAGE_WISH_HOMES, ONBOARDING, type Wish } from '../src/wishes';
 
 function town() {
  const city=new City(64),sim=newState();sim.milestone=4;sim.money=1e5;
@@ -59,4 +59,17 @@ test('first garbage station wish is deterministic, buildable, unlocked, fulfille
  assert.equal(candidates().some(w=>w.kind==='garbage'),false);
  city.remove(home.id);assert.equal(wishStatus(city,sim,analyze(city,sim),w),'gone');
  const empty=new City(16);assert.equal(wishCandidates(empty,newState(),analyze(empty,newState())).some(w=>w.kind==='garbage'),false);
+});
+
+test('garbage wish site search is bounded even when thousands of unserved homes cannot reach a street',()=>{
+ const city=new City(256),sim=newState();sim.milestone=2;sim.wishOnce=[...ONBOARDING];
+ city.roads.fill(1,30*256,31*256);
+ for(let i=0;i<GARBAGE_WISH_HOMES;i++){const b=city.place('home',8+i*2,10)!;b.trash=100;}
+ const a=analyze(city,sim),canPlace=city.canPlace.bind(city);let checks=0;
+ city.canPlace=(...args)=>{checks++;return canPlace(...args);};
+ const run=()=>{checks=0;const drafts=wishCandidates(city,sim,a);assert.equal(drafts.some(w=>w.kind==='garbage'),false);return checks;};
+ const small=run();assert.ok(small>0);
+ for(let y=40;y<180;y+=2)for(let x=8;x<180;x+=2){const b=city.place('home',x,y);if(b)b.trash=100;}
+ assert.ok(city.buildings.size>5000);
+ assert.equal(run(),small);
 });
