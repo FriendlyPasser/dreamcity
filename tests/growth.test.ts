@@ -1,13 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Growth, settle, swayAt, flashAt, LAND_AT, SETTLE_END, SWAY_S, FLASH_S, OVERSHOOT, MAX_PUFFS, MAX_FLASHES, MAX_SWAYS, PUFFS_PER_LANDING } from '../src/growth';
+import { Growth, advanceRise, settle, swayAt, flashAt, LAND_AT, SETTLE_END, SWAY_S, FLASH_S, OVERSHOOT, MAX_PUFFS, MAX_FLASHES, MAX_SWAYS, PUFFS_PER_LANDING } from '../src/growth';
 import { drawBuilding } from '../src/art';
 
 // #83 part 5: small growth touches. Presentation only, capped, off with reduced motion.
 
 const g = (): any => new Proxy({}, { get: () => function (this: any) { return this; } });
 const base = [{ x: 0, y: 0 }, { x: 32, y: 16 }, { x: 64, y: 0 }];
+
+test('a rise lands exactly once before removal, even when a frame skips past settling', () => {
+ for (const ages of [[0, LAND_AT, LAND_AT+.1, SETTLE_END, 5], [0, SETTLE_END+1, 5]]) {
+  const born = new Map([[7, 0]]), landed = new Set<number>(); let landings = 0;
+  for (const u of ages) {
+   const scale = advanceRise(7, u, born, landed, () => {
+    assert.ok(born.has(7), 'landing happens before removal');
+    landings++;
+   });
+   assert.equal(scale, settle(u));
+  }
+  assert.equal(landings, 1);
+  assert.equal(born.size, 0); assert.equal(landed.size, 0);
+ }
+ const born = new Map<number, number>(), landed = new Set<number>();
+ assert.equal(advanceRise(7, 0, born, landed, () => assert.fail('no rise to land')), 1);
+});
 
 test('a rising building overshoots a little at the landing, dips, and settles at exactly full height', () => {
  assert.equal(settle(0), 0);

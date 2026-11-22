@@ -27,7 +27,7 @@ import { wireWishes, paintWishes, closeWishes } from './wishui';
 import { wirePhoto, enterPhoto, photoOn, photoState } from './photoui';
 import { wireAlbum, openAlbum, albumDialog, albumState } from './albumui';
 import { Celebration, wholeCity, type Size as CelebSize } from './celebrate';
-import { Growth, settle, LAND_AT, SETTLE_END } from './growth';
+import { Growth, advanceRise, SETTLE_END } from './growth';
 import { ALBUM_FRAME, ALBUM_ZOOM, THUMB, PHOTO_MAX_BYTES, dataBytes, type AlbumPhoto } from './album';
 import { describeWish, rewardText, type Wish } from './wishes';
 import type { Snapshot } from './simhost';
@@ -515,16 +515,15 @@ function landing(bd:Building){
  if(bd.kind==='tree')growth.plant(bd.id,performance.now());
 }
 const brighten=(c:number,k:number)=>{const m=(s:number)=>Math.round(((c>>s)&255)*(1-k)+255*k);return m(16)<<16|m(8)<<8|m(0);};
-function applyLight(){
+function applyLight(ms=performance.now()){
  groundLayer.tint=tint;cars.tint=tint;trainLayer.tint=tint;fx.tint=tint;lampLayer.alpha=night;festive.ground.tint=tint;festive.air.tint=tint;festive.glow.alpha=night;festive.glow.visible=night>0;
  // A celebration's flash (#83) also brightens the bunting toward its daytime colour and sets it waving at every zoom.
- const flutter=camera.zoom>=.45||glow>0,rate=glow>0?7:2.2,ms=performance.now(),now=ms/1000,flagTint=glow>0?brighten(tint,Math.min(1,glow)):tint;
+ const flutter=camera.zoom>=.45||glow>0,rate=glow>0?7:2.2,now=ms/1000,flagTint=glow>0?brighten(tint,Math.min(1,glow)):tint;
  const swaying=growth.swayCount>0;
  for(const bd of ordered){const s=sprites.get(bd.id);if(!s)continue;s.sprite.tint=tint;
   let grow=1,up=true;const t0=born.get(bd.id);
   if(t0!==undefined){const u=(ms-t0)/lerp.ms;
-   if(u>=SETTLE_END){born.delete(bd.id);landed.delete(bd.id);}
-   else{grow=settle(u);up=false;if(u>=LAND_AT&&!landed.has(bd.id)){landed.add(bd.id);landing(bd);}}
+   grow=advanceRise(bd.id,u,born,landed,()=>landing(bd));up=u>=SETTLE_END;
    s.sprite.scale.y=Math.max(.05,grow);s.sprite.y=s.by+s.h*(1-s.sprite.scale.y);}
   if(swaying&&bd.kind==='tree'){const a=growth.lean(bd.id,ms);if(a||s.sprite.skew.x){s.sprite.skew.x=a;s.sprite.x=s.bx-Math.sin(a)*s.h;}}
   if(s.flag){s.flag.visible=up;s.flag.tint=flagTint;const f=flutter?((now*rate+bd.id*.37)|0)%2:0;if(s.flag.texture!==s.flags![f])s.flag.texture=s.flags![f];}
@@ -1113,7 +1112,9 @@ window.addEventListener('keyup',e=>{if(isTypingTarget(e.target as HTMLElement|nu
 // A hidden tab gets no keyup either (and blur does not always fire first).
 // Leaving the page (tab hidden, window closed, app quit) saves the city; hidden comes first, while the page can still finish.
 document.addEventListener('visibilitychange',()=>{if(document.hidden){space=false;panKeys.clear();if(cityId)saves.autoSave();}});
-let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;render();});
+function sizeToolDock(){const guide=$('#guide'),dock=$('.dock'),top=guide.hidden?parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top')):guide.getBoundingClientRect().bottom+12;dock.style.setProperty('--dock-top',`${top}px`);dock.style.setProperty('--dock-row-height',`${$('.dock-row').getBoundingClientRect().height}px`);}
+const dockObserver=new ResizeObserver(sizeToolDock);dockObserver.observe($('#guide'));dockObserver.observe($('.dock-row'));
+let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;sizeToolDock();render();});
 // The simulation clock lives in the worker; each frame only animates, interpolates and reports.
 if(E2E)app.ticker.maxFPS=30;
 let frames:number[]=[];app.ticker.add(t=>{
@@ -1170,6 +1171,9 @@ Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.siz
  panKeys:panKeys.size,
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
  ...(E2E?{setDayMs:(ms:readonly number[])=>link.setDayMs(ms),
+  sampleTreeSway:(x:number,y:number,ages:readonly number[])=>{const b=city.at(x,y);if(reducedMotion.matches||b?.kind!=='tree'||!sprites.has(b.id))return [];
+   const now=performance.now();growth.plant(b.id,now);
+   return ages.map(age=>{applyLight(now+age*1000);return sprites.get(b.id)!.sprite.skew.x;});},
   occlusionFixture:async(size:4|6|8)=>{
    if(![4,6,8].includes(size))throw new Error('Expected a 4×4, 6×6 or 8×8 square');
    const {occlusionFixture}=await import('./occlusion-fixture');

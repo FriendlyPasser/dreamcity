@@ -27,6 +27,7 @@ test('成长相册：里程碑自动拍照，刷新后还在，可导出拼图�
   await game.dc(d => d.setMilestone(0));
   await game.page.click('[data-speed="3"]');
   await expect.poll(() => game.dc(d => d.album.shots), { timeout: 60_000 }).toBeGreaterThanOrEqual(2);
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   await page.keyboard.press('p');
   const ms = await game.dc(d => d.album.ms);
   await test.info().attach('album-shot-ms', { body: String(ms), contentType: 'text/plain' });
@@ -52,6 +53,8 @@ test('成长相册：里程碑自动拍照，刷新后还在，可导出拼图�
   // Reload: the city comes back with its album.
   await page.reload();
   await page.waitForFunction(() => (window as any).dreamcity?.worker?.snapshots > 0);
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
+  await expect(page.locator('#toast')).toContainText('欢迎回到');
   if (await page.locator('#event-dialog').isVisible()) await page.keyboard.press('Escape');
   // The city resumes on load; pause so a festival notice does not cover the export notes below.
   if (await game.speed() !== '0') await page.keyboard.press('p');
