@@ -148,7 +148,13 @@ test('产业面板：断了城外的路，日用品那一行标出短的一环�
 test('财政抽屉：按商品列出今天的进出口，另列上月工资总额和按收入交的税', async ({ page, game }) => {
   await game.boot();
   await page.click('[data-speed="3"]');
-  await expect.poll(() => game.dc(d => d.sim.day), { timeout: 90_000 }).toBeGreaterThanOrEqual(31);
+  await page.waitForFunction(() => {
+    if ((window as any).dreamcity.sim.day < 31) return false;
+    document.querySelector<HTMLButtonElement>('[data-speed="3"]')!.click();
+    return true;
+  }, null, { timeout: 90_000 });
+  await expect.poll(() => game.speed()).toBe('0');
+  await game.settled();
   await page.click('#hud-money');
   const L = page.locator('#ledger');
   await expect(L).toContainText('进出口 · 今天');
