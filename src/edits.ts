@@ -248,8 +248,8 @@ export const NOT_OPEN = '这块地还没开放：在「扩张」里买下它。'
 // A facility's spot: its whole footprint free, a road on one of its sides (corners do not count). For a landmark, also
 // none of its kind standing yet (one per city): taken is the one already built. Freight (#103 step 4): a depot needs a 大道
 // along one side (avenue), a dock water along one side (shore) on a map that has water at all (wet).
-export function serviceSpot(city: City, sim: SimState, kind: Facility, p: Point, roadAt = (x: number, y: number) => city.road(x, y)) {
- const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d), road = isClean(kind) || sideTouches(p.x, p.y, w, d, roadAt);
+export function serviceSpot(city: City, sim: SimState, kind: Facility, p: Point) {
+ const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d), road = isClean(kind) || sideTouches(p.x, p.y, w, d, (x, y) => city.road(x, y));
  const taken = kind === 'airport' ? airportIn(city) : kind === 'university' ? universityIn(city) : isLandmark(kind) ? landmarkIn(city, kind) : undefined;
  const need = isFreight(kind) ? FREIGHT_SITES[kind].need : kind === 'pier' ? 'water' : null, wet = need !== 'water' || hasWater(city);
  const avenue = need !== 'avenue' || sideTouches(p.x, p.y, w, d, (x, y) => city.level(x, y) === 3);

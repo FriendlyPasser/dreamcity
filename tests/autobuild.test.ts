@@ -4,6 +4,7 @@ import { City, type Kind } from '../src/core';
 import { newState, analyze, step, utilitySupply, GROW_MIN_DEMAND, POLLUTED_LOT, POLLUTION_EMISSIONS, lotBlock } from '../src/sim';
 import { applyEdit, roadPlan, serviceSpot } from '../src/edits';
 import { autoStep } from '../src/autobuild';
+import { developmentRoad, roadReservations } from '../src/autobuildroads';
 import { autoBuildCity } from '../e2e/autobuild-city';
 import { createNew } from '../src/terrain';
 import { roadAccess } from '../src/traffic';
@@ -301,6 +302,55 @@ test('opens the only utility site when it touches a single tile at a street dead
  assert.equal([city.road(11,12),city.road(12,12),city.road(10,13),city.road(10,14),city.road(13,13),city.road(13,14),city.road(11,15),city.road(12,15)].filter(Boolean).length,1);
  const plant=autoStep(city,sim);assert.ok('edit' in plant);assert.deepEqual(plant.edit,{t:'service',kind:'utility',p});
  assert.ok(applyEdit(city,sim,plant.edit).ok);assert.deepEqual(city.zones,before.zones);
+});
+
+test('rejects prospective utility roads whose sites fail the actual next-pass finder',()=>{
+ for(const mode of ['continuation','disconnected'] as const){
+  const city=new City(32),sim=newState(1);city.terrain.fill(1);sim.money=3500;sim.demand={r:0,c:0,i:0};
+  for(let y=0;y<=20;y++){city.terrain[y*32+6]=0;city.roads[y*32+6]=1;}
+  city.zones[11*32+5]=1;city.terrain[11*32+5]=0;
+  for(let x=7;x<=(mode==='continuation'?11:9);x++)city.terrain[12*32+x]=0;
+  if(mode==='continuation')for(let x=10;x<12;x++)city.terrain[13*32+x]=0;
+  else{
+   for(let y=13;y<15;y++)for(let x=9;x<11;x++)city.terrain[y*32+x]=0;
+   city.roads[13*32+11]=1;city.terrain[13*32+11]=0;
+  }
+  const before=city.serialize(),state=structuredClone(sim),r=autoStep(city,sim);
+  assert.ok('pause' in r);assert.equal(r.pause,'缺水电');assert.deepEqual(city.serialize(),before);assert.deepEqual(sim,state);
+  assert.ok(applyEdit(city,sim,{t:'road',a:{x:7,y:12},b:{x:9,y:12},level:1}).ok);
+  assert.ok(serviceSpot(city,sim,'utility',mode==='continuation'?{x:10,y:12}:{x:9,y:13}).ok);
+  if(mode==='continuation'){
+   const roads=Array.from(city.roads.keys()).filter(i=>city.roads[i]);
+   const reserved=roadReservations(city,roads,(x,y)=>city.inside(x,y) && !city.terrain[y*32+x] && !city.roads[y*32+x] && !city.zones[y*32+x]);
+   assert.equal(reserved[12*32+10],1);
+  }else assert.equal(roadAccess(city,3)[13*32+10],13*32+11);
+  const after=autoStep(city,sim);assert.ok('pause' in after);assert.equal(after.pause,'缺水电');
+ }
+});
+
+test('caps expensive prospective-road validation at the best eight candidates',()=>{
+ const city=new City(32),sim=newState(1);sim.money=10000;city.roads[16*32]=1;let checked=0;
+ const empty=(x:number,y:number)=>city.inside(x,y) && !city.road(x,y);
+ const r=developmentRoad(city,sim,[16*32],empty,()=>false,()=>true,new Uint8Array(32*32),()=>0,3200,()=>{checked++;return false;});
+ assert.equal(checked,8);assert.equal(r.edit,undefined);
+});
+
+test('prospective utility roads on a 256 map stay below a 50 ms CPU budget',t=>{
+ const city=new City(256),sim=newState(1);sim.money=3500;sim.demand={r:0,c:0,i:0};
+ for(let x=0;x<33;x++)city.roads[128*256+x]=1;
+ const access=roadAccess(city,3);
+ for(let i=0;i<access.length;i++)if(access[i]>=0 && !city.roads[i])city.zones[i]=1;
+ for(let x=33;x<45;x++)city.zones[128*256+x]=0;
+ const before=city.serialize(),state=structuredClone(sim);autoStep(city,sim);
+ const cpu:number[]=[],wall:number[]=[];
+ for(let k=0;k<3;k++){
+  const start=process.cpuUsage(),at=performance.now(),r=autoStep(city,sim),used=process.cpuUsage(start);
+  cpu.push((used.user+used.system)/1000);wall.push(performance.now()-at);
+  assert.ok('edit' in r);assert.equal(r.edit.t,'road');
+ }
+ assert.deepEqual(city.serialize(),before);assert.deepEqual(sim,state);
+ t.diagnostic(`utility-road step best of 3: ${Math.min(...cpu).toFixed(1)} ms CPU, ${Math.min(...wall).toFixed(1)} ms wall`);
+ assert.ok(Math.min(...cpu)<50,`${cpu.join(', ')} ms CPU`);
 });
 
 test('every short pause reason describes its matching city state without mutation',()=>{
