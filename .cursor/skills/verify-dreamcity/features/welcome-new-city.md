@@ -45,4 +45,4 @@ Preconditions:
 - Esc while the name field is focused may commit/blur depending on drawer state; assert `#welcome` open state, not focus.
 - `new-city` clicks `#start-guided` through settings; if a modal guide is mid-step, skip or finish it before asserting tool clicks.
 - Demo start leaves a populated map — do not use it as the baseline for build-loop proofs.
-- The 玩法 radios include 挑战; picking it is covered in [challenge-maps](./challenge-maps.md). A 挑战 start does not show the 7-step guide.
+- The 玩法 radios include 挑战; picking it is covered in [challenge-maps](./challenge-maps.md). A 挑战 start does not show the 7-step guide. `#challenge-line` appends 谁选这张图都是同一个开局，可以和朋友比谁用的月份少。 and `#start-guided` becomes `开始挑战 <small>月份从今天算起</small>`.
