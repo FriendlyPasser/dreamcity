@@ -4,7 +4,8 @@ import { ArtCache, artKey, isSeamlessPlot, plotMaskOf, INK, mix } from './art';
 import { ROAD_REACH, type SimState, type Analysis } from './sim';
 import { trashRatio, trashSource } from './garbage';
 import { buildingAccess, roadAccess } from './traffic';
-import { streetsOf, NAME_ZOOM } from './names';
+import { streetsOf, NAME_ZOOM, type Street } from './names';
+import { THRIVING_DAYS, shoppingClusters, type ShoppingCluster } from './shoppingstreet';
 import { Growth, advanceRise, SETTLE_END } from './growth';
 import { APPEAR_MS, appearanceScale } from './appearance';
 import { UndergroundView } from './metroui';
@@ -28,6 +29,7 @@ type SceneView={
  readonly trainLayer:Graphics;
  readonly objects:Container;
  readonly streetLayer:Container;
+ readonly shoppingSigns:Container;
  readonly fx:Graphics;
  readonly vehicles:Vehicles;
  readonly pedestrians:Pedestrians;
@@ -62,7 +64,7 @@ export function Scene(view:SceneView,actions:SceneActions){
  // Visible buildings back to front; each may carry a bunting sprite and a night-window sprite drawn right above it.
  // Visible buildings back to front. The full order is sorted once per city change; panning only filters it.
  let cityVersion=0,objectsKey='',sortedKey='',sortedAll:Building[]=[];
- const lookOf=(b:Building)=>b.kind==='station'?{...b,railAxis:(b.x===0||b.x+b.w===view.city.size?'x':'y') as 'x'|'y'}:isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(view.city,b)}:b;
+ const lookOf=(b:Building)=>b.kind==='station'?{...b,railAxis:(b.x===0||b.x+b.w===view.city.size?'x':'y') as 'x'|'y'}:isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(view.city,b)}:(b.thrivingDays??0)>=THRIVING_DAYS&&streetLayout(false).fronts.has(b.id)?{...b,shoppingFront:true}:b;
  function updateObjects(){
   const previousSeason=lastSeason,seasonChanged=lastSeason!==view.season;lastSeason=view.season;
   for(const [id,s]of old)if(!view.sprites.has(id)||view.sprites.get(id)!.sprite.destroyed)fades.finish(id);
@@ -175,26 +177,56 @@ export function Scene(view:SceneView,actions:SceneActions){
  function paintSky(){if(sceneTint===view.tint)return;sceneTint=view.tint;$('#scene').style.background=`radial-gradient(ellipse at 52% 53%,${hexs(mul(SCENE[0],view.tint))} 0,${hexs(mul(SCENE[1],mix(view.tint,0xffffff,.1)))} 75%)`;}
 
  // Street names (#81) sit on the road surface and only appear when zoomed in close. Rebuilt when the roads or a rename change.
- let streetPaint={key:'',texts:[] as Text[]};
+ let streetPaint={key:'',texts:[] as Container[]};
+ let streetLayoutVersion=-1,streetLayoutStamps:SimState['streets']|null=null;
+ let layout={streets:[] as Street[],clusters:[] as ShoppingCluster[],fronts:new Set<number>(),mapped:false};
+ function streetLayout(showNames:boolean){
+  if(streetLayoutVersion!==cityVersion||streetLayoutStamps!==view.sim.streets||(showNames&&!layout.mapped)){
+   streetLayoutVersion=cityVersion;streetLayoutStamps=view.sim.streets;
+   let ready=0;
+   for(const b of view.city.buildings.values())if((b.thrivingDays??0)>=THRIVING_DAYS&&++ready===3)break;
+   const mapped=showNames||ready>=3;
+   const streets=mapped?streetsOf(view.city,view.sim.streets).list:[],clusters=ready>=3?shoppingClusters(view.city,streets):[];
+   layout={streets,clusters,fronts:new Set(clusters.flatMap(c=>c.shops)),mapped};
+  }
+  return layout;
+ }
  const STREET_FONT=['Source Han Serif SC','Noto Serif SC','Songti SC','Hiragino Mincho ProN','serif'];
+ function paintShoppingSign(c:ShoppingCluster){
+  const n=view.city.size,p=iso(c.tile%n+.5,Math.floor(c.tile/n)+.5),y=-41;
+  const t=new Text({text:c.street.name,style:{fontFamily:STREET_FONT,fontSize:15,fontWeight:'bold',fill:0xfff4d1}});
+  t.anchor.set(.5);t.position.set(p.x,p.y+y);
+  const w=t.width/2+12,g=new Graphics();
+  g.position.set(p.x,p.y);
+  g.roundRect(-w,y-9,w*2,26,6).fill({color:INK,alpha:.25});
+  g.poly([-5,y+12,5,y+12,0,y+19]).fill(0xdcae69);
+  g.roundRect(-w,y-13,w*2,26,6).fill(0x315d50).stroke({color:0xdcae69,width:2});
+  for(const x of [-w-4,w+4])g.ellipse(x,y+6,4,6).fill(0xffc65c).stroke({color:0x8b4947,width:1.2});
+  view.shoppingSigns.addChild(g,t);streetPaint.texts.push(g,t);
+ }
  function paintStreetNames(force=false){
-  const show=view.camera.zoom>=NAME_ZOOM;view.streetLayer.visible=show;if(!show)return;
-  const key=`${cityVersion}|${view.sim.streets.map(p=>p.at+p.axis+p.name).join(',')}`;
+  const showNames=view.camera.zoom>=NAME_ZOOM,show=view.camera.zoom>=.8;
+  view.streetLayer.visible=showNames;view.shoppingSigns.visible=show&&!view.underground.on;if(!show)return;
+  const key=`${cityVersion}|${showNames}|${JSON.stringify(view.sim.streets)}`;
   if(!force&&key===streetPaint.key)return;
   for(const t of streetPaint.texts)t.destroy();view.streetLayer.removeChildren();streetPaint={key,texts:[]};
-  const map=streetsOf(view.city,view.sim.streets),style={fontFamily:STREET_FONT,fontSize:13,fill:INK,align:'center' as const,fontWeight:'500' as const};
-  for(const s of map.list){
+  const {streets,clusters}=streetLayout(showNames),style={fontFamily:STREET_FONT,fontSize:13,fill:INK,align:'center' as const,fontWeight:'500' as const};
+  const byStreet=new Map<Street,ShoppingCluster[]>();
+  for(const c of clusters){const row=byStreet.get(c.street);if(row)row.push(c);else byStreet.set(c.street,[c]);}
+  if(showNames)for(const s of streets){
    const mid=s.axis==='x'?(s.y0+s.y1+1)/2:(s.x0+s.x1+1)/2, len=(s.axis==='x'?s.x1-s.x0:s.y1-s.y0)+1;
    const angle=s.axis==='x'?Math.atan2(16,32):Math.atan2(-16,32);
    const spots:number[]=[];
    if(len<8)spots.push((s.axis==='x'?s.x0+s.x1:s.y0+s.y1)/2);
    else for(let t=4;t<len-1;t+=12)spots.push((s.axis==='x'?s.x0:s.y0)+t);
    for(const a of spots){
+    if(byStreet.get(s)?.some(c=>a>=c.first-1&&a<=c.last+1))continue;
     const p=s.axis==='x'?iso(a+.5,mid):iso(mid,a+.5);
     const t=new Text({text:s.name,style});t.anchor.set(.5,.5);t.position.set(p.x,p.y);t.rotation=angle;t.alpha=.55;
     view.streetLayer.addChild(t);streetPaint.texts.push(t);
    }
   }
+  for(const c of clusters)paintShoppingSign(c);
  }
  let trashRoads:{version:number;access:Int32Array}|null=null;
  function paintTrashBags(){

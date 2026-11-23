@@ -91,7 +91,7 @@ $('#scene').appendChild(app.canvas);
 // Cars sit between ground and buildings: buildings never stand on roads, so only shadows (correctly) fall over them.
 // Lamp light pools sit on the ground untinted, so they glow when the scene darkens; fx (birds, leaves, cloud shadows) floats above the city; sky (rain, snow) is in screen space.
 // Ground, lamp pools and info layers are cached per 32×32 chunk.
-const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),trashBags=new Graphics(),undergroundLayer=new Graphics(),metroTrains=new Graphics(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),fx=new Graphics(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,undergroundLayer,trashBags,cars,streetLayer,objects,trainLayer,metroTrains,fx,overlay,markers);
+const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),trashBags=new Graphics(),undergroundLayer=new Graphics(),metroTrains=new Graphics(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),shoppingSigns=new Container(),fx=new Graphics(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,undergroundLayer,trashBags,cars,streetLayer,objects,trainLayer,metroTrains,fx,shoppingSigns,overlay,markers);
 const vehicles=new Vehicles(cars,trainLayer,metroTrains),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
 let occlusionTraffic:Analysis['traffic']|null=null;
 const pedestrians=new Pedestrians();
@@ -243,7 +243,7 @@ const scene=Scene({
  get underground(){return underground;},get groundLayer(){return groundLayer;},
  get lampLayer(){return lampLayer;},get trashBags(){return trashBags;},
  get cars(){return cars;},get trainLayer(){return trainLayer;},
- get objects(){return objects;},get streetLayer(){return streetLayer;},
+ get objects(){return objects;},get streetLayer(){return streetLayer;},get shoppingSigns(){return shoppingSigns;},
  get fx(){return fx;},get vehicles(){return vehicles;},
  get pedestrians(){return pedestrians;},get festive(){return festive;},
  get reducedMotion(){return reducedMotion;},get glow(){return glow;},

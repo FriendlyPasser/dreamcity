@@ -35,19 +35,19 @@ export type Snapshot = {
 // them (an Int32Array, transferred). full: the first snapshot after a load, which carries every building; the receiver
 // starts over. Ids no longer in the order were removed. Merge with BuildingMirror.
 export type BuildingDelta = { full: boolean; set: Building[]; ids: Int32Array; numeric?: Float64Array };
-// Numeric rows: id, two presence bits per optional field, occupancy, age[0..2], education, health.
-const NUMERIC_STRIDE = 8, NUMERIC_BATCH = 32;
-const presence = (b: Building, key: 'occ' | 'age' | 'edu' | 'health') => Object.hasOwn(b, key) ? b[key] === undefined ? 1 : 2 : 0;
+// Numeric rows: id, two presence bits per optional field, occupancy, age[0..2], education, health, thriving days.
+const NUMERIC_STRIDE = 9, NUMERIC_BATCH = 32;
+const presence = (b: Building, key: 'occ' | 'age' | 'edu' | 'health' | 'thrivingDays') => Object.hasOwn(b, key) ? b[key] === undefined ? 1 : 2 : 0;
 const sameShape = (a: Building, b: Building) => a.id===b.id && a.x===b.x && a.y===b.y && a.w===b.w && a.d===b.d && a.floors===b.floors && a.color===b.color && a.kind===b.kind && a.variant===b.variant && a.wealth===b.wealth && Object.hasOwn(a, 'wealth')===Object.hasOwn(b, 'wealth') && a.trash===b.trash && a.store===b.store && a.recyclable===b.recyclable && a.fill===b.fill && a.wild===b.wild;
 // Every field of Building: when one is added the type check below fails. Add it here and to sameBuilding.
-const FIELDS = ['id', 'x', 'y', 'w', 'd', 'floors', 'color', 'kind', 'variant', 'wild', 'occ', 'age', 'wealth', 'edu', 'health', 'trash', 'store', 'recyclable', 'fill'] as const satisfies readonly (keyof Building)[];
+const FIELDS = ['id', 'x', 'y', 'w', 'd', 'floors', 'color', 'kind', 'variant', 'wild', 'occ', 'age', 'wealth', 'edu', 'health', 'trash', 'store', 'recyclable', 'fill', 'thrivingDays'] as const satisfies readonly (keyof Building)[];
 type Missing = Exclude<keyof Building, typeof FIELDS[number]>;
 const allFields: Missing extends never ? true : Missing = true; void allFields;
 const sameAge = (a?: Building['age'], b?: Building['age']) =>
  a === b || (!!a && !!b && a[0]===b[0] && a[1]===b[1] && a[2]===b[2]);
 // Spelled out: a loop over FIELDS is several times slower on 12 000 buildings (keyed property access).
 const sameBuilding = (a: Building, b: Building) =>
- a.x===b.x && a.y===b.y && a.floors===b.floors && a.occ===b.occ && a.kind===b.kind && a.color===b.color && a.variant===b.variant && a.w===b.w && a.d===b.d && a.id===b.id && sameAge(a.age, b.age) && a.wealth===b.wealth && a.edu===b.edu && a.health===b.health && a.trash===b.trash && a.store===b.store && a.recyclable===b.recyclable && a.fill===b.fill && a.wild===b.wild;
+ a.x===b.x && a.y===b.y && a.floors===b.floors && a.occ===b.occ && a.kind===b.kind && a.color===b.color && a.variant===b.variant && a.w===b.w && a.d===b.d && a.id===b.id && sameAge(a.age, b.age) && a.wealth===b.wealth && a.edu===b.edu && a.health===b.health && a.trash===b.trash && a.store===b.store && a.recyclable===b.recyclable && a.fill===b.fill && a.wild===b.wild && a.thrivingDays===b.thrivingDays;
 // The receiving side: apply every snapshot's delta in order, stale ones included (later deltas build on them), then read the
 // list when the snapshot is used. Building objects are shared with whatever list() returned, so they must not be mutated in
 // place (the main thread never does: edits place, remove or restore copies).
@@ -67,6 +67,7 @@ export class BuildingMirror {
     if ((flags&12) === 0) delete b.age; else b.age = (flags&12) === 4 ? undefined : [data[i+3], data[i+4], data[i+5]];
     if ((flags&48) === 0) delete b.edu; else b.edu = (flags&48) === 16 ? undefined : data[i+6];
     if ((flags&192) === 0) delete b.health; else b.health = (flags&192) === 64 ? undefined : data[i+7];
+    if ((flags&768) === 0) delete b.thrivingDays; else b.thrivingDays = (flags&768) === 256 ? undefined : data[i+8];
     this.byId.set(b.id, b);
    }
   }
@@ -156,9 +157,9 @@ export class SimHost {
   for (const b of changed) {
    const old = sent.get(b.id);
    if (changed.length >= NUMERIC_BATCH && old && sameShape(old, b)) {
-    numeric.push(b.id, presence(b, 'occ') | presence(b, 'age')<<2 | presence(b, 'edu')<<4 | presence(b, 'health')<<6,
-     b.occ ?? 0, b.age?.[0] ?? 0, b.age?.[1] ?? 0, b.age?.[2] ?? 0, b.edu ?? 0, b.health ?? 0);
-    old.occ = b.occ; old.edu = b.edu; old.health = b.health;
+    numeric.push(b.id, presence(b, 'occ') | presence(b, 'age')<<2 | presence(b, 'edu')<<4 | presence(b, 'health')<<6 | presence(b, 'thrivingDays')<<8,
+     b.occ ?? 0, b.age?.[0] ?? 0, b.age?.[1] ?? 0, b.age?.[2] ?? 0, b.edu ?? 0, b.health ?? 0, b.thrivingDays ?? 0);
+    old.occ = b.occ; old.edu = b.edu; old.health = b.health; old.thrivingDays = b.thrivingDays;
     if (!sameAge(old.age, b.age)) old.age = b.age ? [...b.age] : undefined;
    } else { set.push(cloneBuilding(b)); sent.set(b.id, cloneBuilding(b)); }
   }
