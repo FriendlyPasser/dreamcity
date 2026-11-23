@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, WATER } from '../src/core';
 import { maxFloors, newState, ROAD_REACH, step, uses, type SimState } from '../src/sim';
-import { applyEdit, type Edit, type EditResult } from '../src/edits';
+import { applyEdit, beginUndo, finishUndo, type Edit, type EditResult } from '../src/edits';
 import { expandLeft, openCount } from '../src/terrain';
 import { CHALLENGES, ISLAND_FORDS, COAST_ROW, createChallenge, startChallenge, stepChallenge, challengeById, limitsOf, balancedRun, type ChallengeId } from '../src/challenges';
 import { readSave, toStored, migrate, loadCity, SAVE_VERSION, SaveContentError } from '../src/savefile';
@@ -70,6 +70,25 @@ test('island: even optimistically using every reachable lot, 2,000 residents req
  const tower = { kind: 'highrise', w: 2, d: 2 } as const;
  const perTile = uses({ ...tower, floors: maxFloors(tower) }).r/4;
  assert.ok(lots > 0 && lots*perTile < 2000, `${lots} reachable tiles at most ${perTile} residents per tile`);
+});
+
+for (const recovery of ['rebuild', 'undo'] as const) test(`island: ${recovery} restores the starting crossing after demolition`, () => {
+ const { city, s } = start('island');
+ const p = { x: 157, y: 127 }, islandRoad = 127*city.size+153;
+ const clear: Edit = { t: 'clear', a: p, b: p };
+ assert.ok(city.water(p.x, p.y) && city.road(p.x, p.y));
+ assert.ok(gateRoutes(city).dist[islandRoad] >= 0);
+ const before = beginUndo(city, s, clear)!;
+ assert.ok(applyEdit(city, s, clear).ok);
+ assert.equal(gateRoutes(city).dist[islandRoad], -1);
+ const edit: Edit = recovery === 'undo'
+  ? { t: 'undo', rec: finishUndo(city, s, before) }
+  : { t: 'road', a: p, b: p };
+ const result = applyEdit(city, s, edit);
+ assert.ok(result.ok, result.msg);
+ assert.ok(gateRoutes(city).dist[islandRoad] >= 0);
+ const beside = { x: p.x, y: p.y-1 };
+ assert.match(applyEdit(city, s, { t: 'road', a: beside, b: beside }).msg!, /只能在渡口架桥/);
 });
 
 test('island: a saved original map still accepts roads across its original north ford', () => {

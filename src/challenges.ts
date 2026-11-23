@@ -39,13 +39,14 @@ const blocksIn = (city: City, b0: number, b1: number, c0 = b0, c1 = b1) => { con
 
 const ISLAND: Box = { x0: 148, y0: 124, x1: 153, y1: 129 };
 const ISLAND_GATE_ROW = 127;
+const ISLAND_EAST_BANK = 160;
 export const ISLAND_FORDS: Box[] = [{ x0: 148, y0: 119, x1: 153, y1: 123 }, { x0: 142, y0: 124, x1: 147, y1: 129 }];
 const LEGACY_ISLAND_FORDS: Box[] = [{ x0: 118, y0: 84, x1: 122, y1: 90 }, { x0: 84, y0: 100, x1: 90, y1: 104 }];
 function islandShape(city: City) {
  const n = city.size, wob = noise1(8401, 11);
  city.terrain.fill(0);
  city.roads.fill(0);
- for (let x = 132; x < 160; x++) {
+ for (let x = 132; x < ISLAND_EAST_BANK; x++) {
   const north = 119;
   const south = 137+Math.round(wob(x+50)*2);
   for (let y = north; y < south; y++) {
@@ -137,9 +138,10 @@ export function roadRule(s: Pick<SimState, 'challenge'>, level: RoadLevel) {
 export const inBox = (b: Box, x: number, y: number) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
 export function bridgeRule(city: City, s: Pick<SimState, 'challenge'>, tiles: { x: number; y: number }[]) {
  let f = limitsOf(s).fords; if (!f) return '';
- // An old save still has dry land here, even when its roads have changed.
- if (s.challenge === 'island' && !city.water(ISLAND.x1+1, ISLAND_GATE_ROW)) f = LEGACY_ISLAND_FORDS;
- return tiles.some(p => city.water(p.x, p.y) && !f.some(b => inBox(b, p.x, p.y))) ? `「${challengeById(s.challenge)!.name}」只能在渡口架桥。` : '';
+ const newIsland = s.challenge === 'island' && city.water(ISLAND.x1+1, ISLAND_GATE_ROW);
+ if (s.challenge === 'island' && !newIsland) f = LEGACY_ISLAND_FORDS;
+ const startingCrossing = ({ x, y }: { x: number; y: number }) => newIsland && y === ISLAND_GATE_ROW && x > ISLAND.x1 && x < ISLAND_EAST_BANK;
+ return tiles.some(p => city.water(p.x, p.y) && !startingCrossing(p) && !f.some(b => inBox(b, p.x, p.y))) ? `「${challengeById(s.challenge)!.name}」只能在渡口架桥。` : '';
 }
 // The rule a road drag breaks, or '': the preview and applyEdit ask the same question.
 export function roadPlanRule(city: City, s: Pick<SimState, 'challenge'>, plan: { fresh: { x: number; y: number }[]; changed: unknown[] }, level: RoadLevel) {
