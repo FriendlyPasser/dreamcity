@@ -22,13 +22,15 @@ export function roadReservations(city:City, roads:number[], empty:(x:number,y:nu
 }
 
 export function developmentRoad(city:City,sim:SimState,roads:number[],empty:(x:number,y:number)=>boolean,
- available:(x:number,y:number)=>boolean,safe:(patch:number[])=>boolean,reserved:Uint8Array,distance:(x:number,y:number)=>number,reserve:number){
+ available:(x:number,y:number)=>boolean,safe:(patch:number[])=>boolean,reserved:Uint8Array,distance:(x:number,y:number)=>number,reserve:number,
+ accept?:(path:readonly Point[],cost:number)=>boolean){
  const n=city.size,origins:{a:Point;dx:number;dy:number}[]=[];
  for(const i of roads)for(const [dx,dy] of DIRECTIONS)origins.push({a:{x:i%n+dx,y:((i/n)|0)+dy},dx,dy});
  if(!roads.length)for(let k=0;k<n;k++){
   origins.push({a:{x:0,y:k},dx:1,dy:0},{a:{x:n-1,y:k},dx:-1,dy:0},{a:{x:k,y:0},dx:0,dy:1},{a:{x:k,y:n-1},dx:0,dy:-1});
  }
- let best:Edit|undefined,score=0,needed=Infinity,water=false,closed=false;
+ const candidates:{edit:Edit;score:number;path:Point[];cost:number}[]=[];
+ let needed=Infinity,water=false,closed=false;
  for(const {a,dx,dy} of origins){
   const path:number[]=[];
   for(let k=0;k<STREET_LENGTH;k++){
@@ -62,10 +64,13 @@ export function developmentRoad(city:City,sim:SimState,roads:number[],empty:(x:n
    const cost=plan.cost+reserve+Math.ceil(length*ROAD_LEVELS[1].upkeep);
    if(cost>sim.money){needed=Math.min(needed,cost);continue;}
    const value=usable.size/(1+distance((a.x+b.x)/2,(a.y+b.y)/2)/256);
-   if(value>score){score=value;best={t:'road',a,b,level:1};}
+   if(!candidates.length || value>candidates[candidates.length-1].score || candidates.length<(accept?8:1)){
+    candidates.push({edit:{t:'road',a,b,level:1},score:value,path:plan.path,cost:plan.cost});
+    candidates.sort((a,b)=>b.score-a.score);candidates.length=Math.min(candidates.length,accept?8:1);
+   }
   }
  }
- return {edit:best,needed,water,closed};
+ return {edit:candidates.find(c=>!accept || accept(c.path,c.cost))?.edit,needed,water,closed};
 }
 
 export function repairRoad(city:City,sim:SimState,roads:number[],connected:Uint8Array,comp:Int32Array,empty:(x:number,y:number)=>boolean,reserve:number,powerReserve=reserve):Edit|undefined {
