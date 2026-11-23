@@ -1,6 +1,6 @@
 // #103 step 5: let the player understand the industry loop. The industry panel (one row per commodity, the short link marked
 // and pointing at a layer), a supply layer per commodity, where a business's goods come from on its card, trade by commodity in
-// the finance drawer, and the industry wish, which come in play.
+// the finance drawer, which come in play.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, type Kind } from '../src/core';
@@ -11,7 +11,6 @@ import { CHAINS, DAILY_CHAIN, APPL_CHAIN, tradeNets } from '../src/chains';
 import { AIRPORT } from '../src/airport';
 import { FOOD_CHAIN } from '../src/food';
 import { inspectBuilding, sourceRows } from '../src/inspect';
-import { wishCandidates, wishStatus, describeWish, acceptWish, stepWishes, WISH_THANKS, REWARD, WISH } from '../src/wishes';
 import { readSave, toStored, migrate, SAVE_VERSION } from '../src/savefile';
 import { SimHost, analysisBuffers, type Snapshot, type FromHost } from '../src/simhost';
 import { LAYERS } from '../src/tools';
@@ -160,46 +159,6 @@ test('finance drawer: airport premium belongs to daily appliance exports and agr
  assert.deepEqual(tradeByChain(input(absent, sim), { appl: absent.trade.exports-tradeNets(absent).exports }), tradeByChain(input(absent, sim)));
  const empty = analyze(new City(64), newState());
  assert.ok(tradeByChain(input(empty, newState()), { appl: empty.trade.exports-tradeNets(empty).exports }).every(r => r.imports === 0 && r.exports === 0));
-});
-test('wish: a home whose shops sell furniture from outside wishes for local furniture; workshops on its roads fulfil it', () => {
- const { city, sim } = industryDistrict('imports');
- for (let d = 0; d < 20; d++) step(city, sim);
- let a = analyze(city, sim);
- const draft = wishCandidates(city, sim, a).find(w => w.kind === 'wood');
- assert.ok(draft, 'offered');
- const t = describeWish(city, sim, { ...draft!, id: 1, day: 0, accepted: false });
- assert.equal(t.title, '想买本地做的家具'); assert.match(t.hint, /林业区/); assert.equal(t.reward, `¥${REWARD.wood.money!.toLocaleString('zh-CN')}`);
- sim.wishes = [{ ...draft!, id: 99, day: sim.day, accepted: false }]; acceptWish(sim, 99);
- assert.equal(wishStatus(city, sim, a, sim.wishes[0]), 'open');
- // Workshops on the same roads make the furniture in town.
- const n = city.size;
- for (const bx of [1, 2, 3]) for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
-  const x = 6+9*bx+i*2+(i === 2 ? 1 : 0), y = 15+j*2+(j === 2 ? 1 : 0);
-  for (let yy = y; yy < y+2; yy++) for (let xx = x; xx < x+2; xx++) city.zones[yy*n+xx] = 3;
-  const b = city.place('factory', x, y, 0, 0, { w: 2, d: 2, floors: 1 }); if (b) b.occ = .8;
- }
- a = analyze(city, sim);
- assert.equal(wishStatus(city, sim, a, sim.wishes[0]), 'done');
- const money = sim.money, done = stepWishes(city, sim, a);
- assert.equal(done.length, 1); assert.equal(sim.money, money+(WISH.effects ? REWARD.wood.money! : 0));
- assert.equal(done[0].thanks, WISH_THANKS.wood);
- // A self-sufficient city never asks.
- const self = run('self', 20);
- assert.equal(wishCandidates(self.city, self.sim, self.a).some(w => w.kind === 'wood'), false);
-});
-test('save 21: the wood wish loads and an older save relabels', () => {
- assert.ok(SAVE_VERSION >= 21); // 22: challenge maps (#84), see tests/challenges.test.ts
- const { city, sim } = industryDistrict('imports');
- for (let d = 0; d < 25; d++) step(city, sim);
- const wood = wishCandidates(city, sim, analyze(city, sim)).find(w => w.kind === 'wood');
- assert.ok(wood);
- sim.wishes = [{ ...wood, id: sim.wishSeq++, day: sim.day, accepted: false }];
- const g = { city: city.serialize(), sim: structuredClone(sim), savedAt: 1 };
- const back = readSave(structuredClone(toStored(g)));
- assert.deepEqual(back.sim.wishes, sim.wishes);
- const old = structuredClone({ ...toStored(g), version: 20 }) as any; old.sim.wishes = [];
- assert.deepEqual(migrate(structuredClone(old), 21), { ...structuredClone(old), version: 21 });
- assert.doesNotThrow(() => readSave(structuredClone(old)));
 });
 test('presentation only: the panel, layers, and cards leave the day-by-day simulation as it was', () => {
  // Two demos, one read through the panel and cards every day: same money, population and rng.

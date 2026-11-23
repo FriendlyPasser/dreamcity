@@ -9,7 +9,6 @@ import { canUse } from '../src/progress';
 import { decodeSaveFile, encodeSaveFile, readSave, SAVE_VERSION, toStored } from '../src/savefile';
 import { facilityHint, formatBuildingCard, inspectBuilding, serviceCostTag, servicePreview } from '../src/inspect';
 import { analysisBuffers } from '../src/simhost';
-import { describeWish, wishCandidates, wishStatus, type Wish } from '../src/wishes';
 import { serviceRows } from '../src/services';
 
 function fixture() {
@@ -99,7 +98,7 @@ test('library town unlock, cost, frontage, school-budget census/upkeep, undo and
 
 test('library kind round-trips at save version 40, invalid footprint fails, cards and preview explain its own coverage', () => {
  const { city, sim, near, at } = fixture(), idx = near.y*32+near.x;
- assert.equal(SAVE_VERSION, 44);
+ assert.equal(SAVE_VERSION, 45);
  const dist = new Uint8Array(32*32), primary = analyze(city, sim).coverage.school.slice();
  const preview = servicePreview(city, 'library', 1, dist, at);
  assert.equal(preview.kind, 'library'); assert.ok(preview.gain.includes(idx));
@@ -120,64 +119,4 @@ test('library kind round-trips at save version 40, invalid footprint fails, card
  assert.doesNotThrow(() => inspectBuilding(city, sim, null, near));
  assert.equal(specs.library.label, '图书馆');
  assert.equal(serviceBudget(sim, 'school'), 1);
-});
-
-test('library wishes target schooled underserved homes and fulfill, persist or disappear correctly', () => {
- const { city, sim, at } = fixture();
- const candidates = () => wishCandidates(city, sim, analyze(city, sim));
- assert.equal(candidates().filter(w => w.kind === 'library').length, 0);
- city.place('school', 10, 11);
- const draft = candidates().find(w => w.kind === 'library'); assert.ok(draft);
- const w: Wish = { ...draft, id: 1, day: 0, accepted: true };
- assert.match(describeWish(city, sim, w).hint, /图书馆/);
- assert.equal(wishStatus(city, sim, analyze(city, sim), w), 'open');
- city.place('library', at.x, at.y);
- assert.equal(wishStatus(city, sim, analyze(city, sim), w), 'done');
- assert.equal(wishStatus(city, sim, analyze(city, sim), { ...w, ref: 99999 }), 'gone');
- const back = decodeSaveFile(encodeSaveFile({ city: city.serialize(), sim: { ...sim, wishes: [w] }, savedAt: 1 }));
- assert.equal(back.sim.wishes[0].kind, 'library');
-});
-
-test('demo library wish skips a home after a nursery blocks every qualifying plot', () => {
- const city = openDemo(), sim = newState(); sim.milestone = 2; sim.money = 100000;
- const candidates = () => wishCandidates(city, sim, analyze(city, sim)).filter(w => w.kind === 'library');
- const request = candidates()[0]; assert.ok(request);
- const home = city.buildings.get(request.ref)!;
- const sites = () => {
-  const found: { x: number; y: number }[] = [];
-  for (let y = home.y-8; y <= home.y+8; y++) for (let x = home.x-8; x <= home.x+8; x++) {
-   if (serviceSpot(city, sim, 'library', { x, y }).ok && city.openRect(x, y, x+1, y+1) && (libraryCoverage(city, 1, { x, y, ...specs.library }).get(request.at) ?? 0) >= .3) found.push({ x, y });
-  }
-  return found;
- };
- const available = sites(); assert.ok(available.length > 0);
- const blocking = available.find(q => available.every(p => p.x < q.x+2 && q.x < p.x+2 && p.y < q.y+2 && q.y < p.y+2));
- assert.ok(blocking);
- const placed = applyEdit(city, sim, { t: 'service', kind: 'nursery', p: blocking }); assert.ok(placed.ok);
- assert.deepEqual(sites(), []);
- const next = candidates();
- assert.ok(next.length > 0, 'other homes with available plots can still ask');
- assert.ok(next.every(w => w.ref !== request.ref));
- city.remove(city.at(blocking.x, blocking.y)!.id);
- assert.equal(candidates()[0].ref, request.ref, 'freeing the plot restores the request');
-});
-
-test('library wish requires an open street-fronting plot that reaches fulfillment at the education budget', () => {
- const city = new City(64), sim = newState(); sim.milestone = 2;
- city.terrain.fill(WATER); city.roads.fill(1, 30*64, 31*64);
- for (const x of [30, 32, 34]) for (let y = 31; y <= 32; y++) for (let dx = 0; dx < 2; dx++) city.terrain[y*64+x+dx] = 0;
- const home = city.place('home', 32, 31)!; city.place('school', 34, 31);
- const requests = () => {
-  const a = analyze(city, sim);
-  assert.ok(a.coverage.school[home.y*64+home.x] > .1);
-  return wishCandidates(city, sim, a).filter(w => w.kind === 'library');
- };
- assert.equal(requests()[0].ref, home.id);
- sim.budgets.school = .2; assert.deepEqual(requests(), []);
- sim.budgets.school = 1; assert.equal(requests().length, 1);
- city.open[0] = 0; assert.deepEqual(requests(), []);
- city.open[0] = 1; assert.equal(requests().length, 1);
- city.roads[30*64+30] = city.roads[30*64+31] = 0;
- assert.deepEqual(requests(), []);
- city.roads[30*64+30] = 1; assert.equal(requests().length, 1);
 });

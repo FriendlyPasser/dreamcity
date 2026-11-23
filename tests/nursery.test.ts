@@ -9,7 +9,6 @@ import { canUse } from '../src/progress';
 import { decodeSaveFile, encodeSaveFile, readSave, toStored, SAVE_VERSION } from '../src/savefile';
 import { analyze, census, demandWorkers, FREE_MONEY, newState, step } from '../src/sim';
 import { computeTraffic, roadAccess } from '../src/traffic';
-import { wishCandidates, describeWish, wishStatus, type Wish } from '../src/wishes';
 import { serviceRows } from '../src/services';
 
 const street = (c: City, y = 10) => c.roads.fill(1, y*c.size, (y+1)*c.size);
@@ -101,7 +100,7 @@ test('nursery placement, town unlock, cost, school-budget upkeep, undo and free 
 test('nursery kind and education survive v40 saves; invalid nursery footprints fail', () => {
  const { city, sim, near } = fixture(); city.place('nursery', 4, 11); near.edu = .65;
  const game = { city: city.serialize(), sim, savedAt: 1 };
- assert.equal(SAVE_VERSION, 44);
+ assert.equal(SAVE_VERSION, 45);
  const back = decodeSaveFile(encodeSaveFile(game));
  assert.equal(back.city.buildings.find(b => b.kind === 'nursery')!.w, 2);
  assert.equal(back.city.buildings.find(b => b.id === near.id)!.edu, .65);
@@ -126,22 +125,4 @@ test('residence cards explain education, tech income and local nursery uplift; f
  assert.match(formatBuildingCard(nursery), /最多 99%/);
  assert.doesNotMatch(formatBuildingCard(nursery), /受教育程度/);
  assert.doesNotThrow(() => inspectBuilding(city, sim, null, near));
-});
-
-test('school and nursery wishes point to underserved homes, fulfill locally and disappear when homes leave', () => {
- const { city, sim, near } = fixture();
- const candidates = wishCandidates(city, sim, analyze(city, sim));
- for (const kind of ['school', 'nursery'] as const) {
-  const draft = candidates.find(w => w.kind === kind)!; assert.ok(draft);
-  const w: Wish = { ...draft, id: 1, day: 0, accepted: true };
-  assert.equal(w.ref, near.id);
-  assert.equal(wishStatus(city, sim, analyze(city, sim), w), 'open');
-  assert.ok(describeWish(city, sim, w).hint.includes(kind === 'school' ? '小学' : '保育园'));
-  city.place(kind, kind === 'school' ? 8 : 4, 11);
-  assert.equal(wishStatus(city, sim, analyze(city, sim), w), 'done');
-  const back = decodeSaveFile(encodeSaveFile({ city: city.serialize(), sim: { ...sim, wishes: [w] }, savedAt: 1 }));
-  assert.equal(back.sim.wishes[0].kind, kind);
-  assert.equal(wishStatus(city, sim, analyze(city, sim), { ...w, ref: 9999 }), 'gone');
- }
- assert.deepEqual(wishCandidates(new City(16), newState(), analyze(new City(16), newState())).filter(w => w.kind === 'school' || w.kind === 'nursery'), []);
 });

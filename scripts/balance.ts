@@ -92,7 +92,6 @@ import { industryScenario, oldSaveTax, industryDistrict, ageScenario, type Indus
 import type { City } from '../src/core';
 import type { SimState } from '../src/sim';
 import { openDemo, newState } from '../src/sim';
-import { playWishes } from './wishplay';
 const indMonths = arg('--industry-months', 6);
 const IND_NAME: Record<IndustryPlan, string> = { imports: '纯进口（没有农田、林场、工坊）', self: '完全自给（农田、林场、工坊、科技园）', cut: '自给，但不通城外（没有零件）', cutNoWood: '不通城外，也没有林场' };
 console.log(`\n### 产业链：约 2000 人的街区（${seeds} 个种子平均，第 ${indMonths} 个月末）\n${head}`);
@@ -117,8 +116,6 @@ for (const p of ['imports', 'self', 'cut', 'cutNoWood'] as IndustryPlan[]) conso
   const r = oldSaveTax(make); console.log(`- ${name}：${r.first}，旧算法 ${f(r.atLoad)} → ${f(r.atEnd)}（差 ${f((r.first/r.atEnd-1)*100, 1)}%）`);
  }
 }
-// The standard opening (wishes' scripted player, #82): new needs must not keep an empty lot from becoming a town.
-{ const { rows } = playWishes(12); console.log(`\n### 标准开局：从空地开始的脚本玩家（每月末人口 / 阶段）\n${rows.map(r => `${r.month} 月 ${r.pop}（${r.milestone}）`).join(' · ')}`); }
 
 {
  const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
