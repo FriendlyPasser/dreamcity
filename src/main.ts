@@ -1,6 +1,7 @@
 import { zh, LOCALE, lang, shown, paren, ENUM, isEn } from './i18n';
 import { cityShown } from './goals';
-import { Application, Container, Graphics, Rectangle } from 'pixi.js';
+import { Application, Container, Graphics, Rectangle, RendererType, canvasUtils } from 'pixi.js';
+import { boundTintCaches } from './canvastint';
 import { AutoBuildUI } from './autobuildui';
 
 import { City, iso, uniso, zoomAt, seeded, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone } from './core';
@@ -88,6 +89,7 @@ if(!evalAllowed)await import('pixi.js/unsafe-eval');
 // is the main cost and makes each page step take seconds; the tests check state, not pixels.
 const E2E=new URLSearchParams(location.search).has('e2e');
 const app=new Application();await app.init({resizeTo:window,backgroundAlpha:0,antialias:!E2E,resolution:E2E?1:Math.min(devicePixelRatio,2),autoDensity:true});
+if(app.renderer.type===RendererType.CANVAS)boundTintCaches(canvasUtils as never);
 $('#scene').appendChild(app.canvas);
 // Cars sit between ground and buildings: buildings never stand on roads, so only shadows (correctly) fall over them.
 // Lamp light pools sit on the ground untinted, so they glow when the scene darkens; fx (birds, leaves, cloud shadows) floats above the city; sky (rain, snow) is in screen space.
@@ -544,7 +546,7 @@ function ambientFrame(dt:number){
 }
 // Read-only diagnostics used by manual/browser acceptance checks.
 
-Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,trucks:vehicles.trucks,garbageTrucks:vehicles.garbageTrucks,buses:vehicles.buses,ferries:vehicles.ferries,trains:vehicles.trains,trams:vehicles.trams,metros:vehicles.metros,underground:underground.on,pathStats:vehicles.pathStats,sim:{...sim},
+Object.defineProperty(window,'dreamcity',{get:()=>({renderer:app.renderer.name,buildings:city.buildings.size,visible:ordered.length,textures:cache.size,camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,trucks:vehicles.trucks,garbageTrucks:vehicles.garbageTrucks,buses:vehicles.buses,ferries:vehicles.ferries,trains:vehicles.trains,trams:vehicles.trams,metros:vehicles.metros,underground:underground.on,pathStats:vehicles.pathStats,sim:{...sim},
  planes:vehicles.planes,
  pedestrians:Object.freeze({child:scene.lifeWalkers().filter(w=>w.kind==='child').length,elder:scene.lifeWalkers().filter(w=>w.kind==='elder').length,adult:scene.lifeWalkers().filter(w=>w.kind==='adult').length}),
  pedestrianSpots:pedestrians.walkers.map(w=>Object.freeze({kind:w.kind,x:w.x,y:w.y})),
