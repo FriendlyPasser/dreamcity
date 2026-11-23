@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures';
+import { settleBuildingCards } from './monthstats';
 
 test('大学：新城解锁、真实公共工具建造4×4、唯一拒绝与退款、昼夜冬季和建筑卡', async ({ page, game }, info) => {
  test.setTimeout(240_000);
@@ -34,6 +35,7 @@ test('大学：新城解锁、真实公共工具建造4×4、唯一拒绝与退�
  expect((await game.tile(b.x, b.y)).kind).toBeUndefined();
  await page.keyboard.press('Control+z'); await game.settled(); expect((await game.state()).money).toBe(money);
  await game.clickTile(b.x, b.y); await game.settled(); expect((await game.tile(b.x+3, b.y+3)).kind).toBe('university');
+ await settleBuildingCards(page);
  await page.keyboard.press('h'); await game.tool('select'); await game.clickTile(b.x+1, b.y+1);
  for (const text of ['大学', '4×4', '+20%', '+15%', '10 格', '¥600']) await expect(page.locator('#card-body')).toContainText(text);
  await page.screenshot({ path: info.outputPath('university-card.png') });

@@ -1,4 +1,5 @@
 import { test, expect, expectClickable, inside, viewport } from './fixtures';
+import { settleBuildingCards } from './monthstats';
 
 test('图书馆切换大型设施时不会继续放置隐藏的图书馆', async ({ page, game }) => {
  await game.boot();
@@ -54,6 +55,7 @@ test('图书馆：公共服务选择器、实建与住宅助学卡适配四种�
  await game.clickTile(site.x, site.y); await game.settled();
  expect((await game.tile(site.x, site.y)).kind).toBe('library');
  expect(money-(await game.state()).money).toBe(1500);
+ await settleBuildingCards(page);
  if (compact) await page.keyboard.press('h');
  await game.tool('select'); await game.clickTile(site.x, site.y);
  await expect(page.locator('#card-body')).toContainText('没有学校不会提高教育程度');

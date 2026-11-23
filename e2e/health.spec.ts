@@ -1,9 +1,11 @@
 import { test, expect, expectClickable } from './fixtures';
+import { settleBuildingCards } from './monthstats';
 
 test('健康图层：信息栏按钮可见，图例和住宅卡解释医疗与环境 @layout', async ({ page, game }, info) => {
  await game.boot();
  await page.locator('[data-speed="1"]').click();
  await expect.poll(() => game.speed()).toBe('0');
+ await settleBuildingCards(page);
  const button = page.locator('[data-info="layer:health"]');
  await expect(button).toBeVisible();
  await expectClickable(page, ['.rail-layers .layer-btn'], 'health layer grid fits');

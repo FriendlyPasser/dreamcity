@@ -4,6 +4,7 @@ import { FESTIVALS, YEAR, type FestivalId } from '../src/festivals';
 import { encodeSaveFile } from '../src/savefile';
 import { CAL_START } from '../src/seasons';
 import { newState } from '../src/sim';
+import { settleBuildingCards } from './monthstats';
 
 const group = (name: string) => `[data-facility-group="${name}"]`;
 const tile = (kind: string) => `[data-service="${kind}"]`;
@@ -62,6 +63,7 @@ test('在实际地图上建造五种小设施，节日会场与迎风供给可�
  await page.keyboard.press('Control+z'); await game.settled();
  expect((await game.tile(135,129)).kind).toBeUndefined();
  await game.clickTile(134,128); await game.settled();
+ await settleBuildingCards(page);
  await game.tool('select');
  await game.look(128.5, 130, 1.65);
  await page.screenshot({ path: info.outputPath('day-all-five.png') });
@@ -76,10 +78,11 @@ test('在实际地图上建造五种小设施，节日会场与迎风供给可�
  await game.dc(d => d.setTime(.04));
  await game.look(123.5, 128.5, 2.55);
  await expect.poll(() => game.dc(d => d.festive.pieces)).toBeGreaterThan(0);
+ await expect.poll(() => game.dc(d => d.festival)).toBe('natsu');
  await expect(page.locator('#fest')).toHaveAttribute('title', /神社覆盖/);
  await game.clickTile(122,129);
  await expect(page.locator('#card-body')).toContainText('节日会场');
- await expect(page.locator('#card-body')).toContainText('夏日祭');
+ await expect(page.locator('#card-body')).toContainText('等下一场节日');
  await page.screenshot({ path: info.outputPath('shrine-festival-night.png') });
  await page.keyboard.press('Escape');
  await page.evaluate(day => (window as typeof window & { dreamcity: { setDay(day: number): void } }).dreamcity.setDay(day), winter);

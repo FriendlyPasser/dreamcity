@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures';
+import { settleBuildingCards } from './monthstats';
 
 // Landmarks (#78) through the 公共 tool on the demo district. The milestone is jumped with the e2e setter (the demo is far
 // from 3000 residents); building, the one-per-city refusal, undo and the card go through the real tool bar and canvas.
@@ -24,7 +25,7 @@ test('地标：未解锁时锁定并写明条件；河港后建一座灯塔，�
   const [a, b] = spots;
   await lh.click();
   await expect(page.locator('#tool-hint')).toContainText('每城一座');
-  await game.look(a.x+1, a.y+1, 1.6);
+  await game.look(a.x+3, a.y+3, 1.6);
   const p = await game.screenOf(a.x, a.y); await page.mouse.move(p.x, p.y+6); await page.mouse.move(p.x, p.y);
   await expect(page.locator('#cost-tag')).toHaveText('河港灯塔 · ¥12,000');
   const money = (await game.state()).money;
@@ -35,7 +36,7 @@ test('地标：未解锁时锁定并写明条件；河港后建一座灯塔，�
   await expect(lh).toContainText('已建成');
 
   // A second one is refused, with where the first stands.
-  await game.look(b.x+1, b.y+1, 1.6);
+  await game.look(b.x+3, b.y+3, 1.6);
   const q = await game.screenOf(b.x, b.y); await page.mouse.move(q.x, q.y+6); await page.mouse.move(q.x, q.y);
   await expect(page.locator('#cost-tag')).toHaveText('河港灯塔 · 每城一座，已建成');
   await game.clickTile(b.x, b.y); await game.settled();
@@ -50,6 +51,7 @@ test('地标：未解锁时锁定并写明条件；河港后建一座灯塔，�
   await game.clickTile(b.x, b.y); await game.settled();
   expect((await game.tile(b.x+1, b.y+1)).kind).toBe('lighthouse');
 
+  await settleBuildingCards(page);
   await game.tool('select');
   await game.clickTile(b.x+1, b.y);
   await expect(page.locator('#card-body')).toContainText('河港灯塔');

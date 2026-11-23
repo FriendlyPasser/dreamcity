@@ -1,7 +1,6 @@
 import { test, expect, expectClickable } from './fixtures';
 import { City } from '../src/core';
-import { newState, census, computeDemand, analyze } from '../src/sim';
-import { captureMonthStats } from '../src/monthstats';
+import { newState, census, computeDemand, step } from '../src/sim';
 import { encodeSaveFile } from '../src/savefile';
 import { GARBAGE } from '../src/garbage';
 
@@ -14,7 +13,7 @@ function wasteTown(full=false){
  city.place('recycler',16,21);city.place('incinerator',20,21);
  const landfill=city.place('landfill',24,21)!;landfill.fill=full?GARBAGE.landfillCap:GARBAGE.landfillCap*.5;
  const counts=census(city);sim.pop=counts.pop;sim.jobs=counts.cJobs+counts.iJobs;sim.demand=computeDemand(counts,sim.taxes,sim.happiness);
- sim.day=30;sim.monthStats=captureMonthStats(city,sim,analyze(city,sim));
+ for(let day=0;day<30;day++)step(city,sim);
  return encodeSaveFile({city:city.serialize(),sim,savedAt:1});
 }
 test('垃圾：分类、预算、图层、四种设施与卡片 @layout',async({page,game},info)=>{
