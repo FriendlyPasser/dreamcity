@@ -36,6 +36,7 @@ export class Input {
  readonly panKeys=new PanKeys();
  space=false;
  private spaceDragged=false;
+ private spaceOnButton=false;
  constructor(private callbacks:InputCallbacks){}
  bindPointer(canvas:HTMLCanvasElement){const c=this.callbacks;
   canvas.addEventListener('contextmenu',e=>e.preventDefault());
@@ -49,11 +50,22 @@ export class Input {
  bindKeyboard(){const c=this.callbacks;
   window.addEventListener('keydown',e=>{if(isModifier(e)){this.panKeys.clear();this.space=false;}if(c.dialogOpen())return;
    if(isTypingTarget(e.target as HTMLElement|null)){if(e.key==='Escape')(e.target as HTMLElement).blur();return;}
-   if(e.code==='Space'&&e.target instanceof HTMLButtonElement)return;
-   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();c.command('undo');return;}if(e.key==='F3'){e.preventDefault();c.command('debug');return;}if(e.key==='Escape'){c.command('escape');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&this.panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')c.command('sound');if(e.key.toLowerCase()==='h'&&!e.repeat)c.command('ui');if(e.code==='Space'){if(!e.repeat){this.space=true;this.spaceDragged=false;}e.preventDefault();}const k=e.key.toLowerCase();if(k==='u'&&!e.repeat)c.command('underground');if(k==='g')c.command('grid');if(k==='p')c.command('pause');const n=Number(e.key);if(n>=1&&n<=c.toolCount)c.tool(n-1);});
+   if(e.code==='Space'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+    if(!e.repeat){this.space=true;this.spaceDragged=false;this.spaceOnButton=e.target instanceof HTMLButtonElement||e.target instanceof HTMLElement&&e.target.tagName==='SUMMARY';}
+    if(!this.spaceOnButton)e.preventDefault();
+    return;
+   }
+   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();c.command('undo');return;}if(e.key==='F3'){e.preventDefault();c.command('debug');return;}if(e.key==='Escape'){c.command('escape');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&this.panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')c.command('sound');if(e.key.toLowerCase()==='h'&&!e.repeat)c.command('ui');const k=e.key.toLowerCase();if(k==='u'&&!e.repeat)c.command('underground');if(k==='g')c.command('grid');if(k==='p')c.command('pause');const n=Number(e.key);if(n>=1&&n<=c.toolCount)c.tool(n-1);});
  }
  bindKeyRelease(){const c=this.callbacks;
-  window.addEventListener('keyup',e=>{if(isTypingTarget(e.target as HTMLElement|null)){this.space=false;this.panKeys.up(e);return;}if(isModifier(e))this.space=false;if(e.code==='Space'){if(this.space&&!this.spaceDragged&&!c.dialogOpen()){e.preventDefault();c.command('pause');}this.space=false;}this.panKeys.up(e);});
+  window.addEventListener('keyup',e=>{if(isTypingTarget(e.target as HTMLElement|null)){this.space=false;this.panKeys.up(e);return;}if(isModifier(e))this.space=false;
+   if(e.code==='Space'){
+    if(this.space&&this.spaceDragged)e.preventDefault();
+    else if(this.space&&!this.spaceOnButton&&!c.dialogOpen()){e.preventDefault();c.command('pause');}
+    this.space=false;
+   }
+   this.panKeys.up(e);
+  });
   window.addEventListener('blur',()=>{this.space=false;this.panKeys.clear();this.gesture.down=null;c.blur();});
  }
  bindVisibility(){document.addEventListener('visibilitychange',()=>{if(document.hidden){this.space=false;this.panKeys.clear();this.callbacks.hidden();}});}
