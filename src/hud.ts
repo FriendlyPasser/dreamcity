@@ -208,7 +208,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
   paintProblems();
  }
 
- // Static markers in world space (they pan and zoom with the map), redrawn only when a snapshot changes the problem list.
+ // Static markers pan and zoom with the map; redraw them when their list or the camera facing changes.
  // The located spot gets an outline for a few seconds so it can be found even when zoomed out.
  const FOCUS_MS=4000;
  function paintProblems(){const {camera}=state(),iso=project(camera.facing);
