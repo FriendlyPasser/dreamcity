@@ -20,11 +20,32 @@ test('industry snapshot keeps the closing day rates, flows and network shortages
  assert.ok(sim.monthStats!.industry.some(r => r.want > 0));
  assert.deepEqual(sim.monthStats!.people, peopleReport(city, sim, a));
  assert.deepEqual(sim.monthStats!.age, ageSummary(city, sim).city);
- assert.deepEqual(sim.monthStats!.wealth, wealthSummary(city, a.econ.homes));
+ assert.deepEqual(sim.monthStats!.wealth, wealthSummary(city));
  assert.deepEqual(sim.monthStats!.services, serviceRows(city, sim, a));
  const copy = structuredClone(sim.monthStats);
  sim.food.sold = 0; a.food.stats.sold = 0;
  assert.deepEqual(sim.monthStats, copy);
+});
+
+test('monthly wealth uses settled savings alongside the closing day wealth tiers', () => {
+ const city = new City(32), sim = newState(7), home = city.place('home', 2, 2)!;
+ home.occ = 1;
+ city.setSavings(home.id, 21.99);
+ sim.day = 29;
+ const { analysis } = step(city, sim);
+ assert.equal(home.wealth, 'rich');
+ assert.equal(analysis.econ.homes.get(home.id)!.savings, 21.99);
+ assert.equal(city.savingsOf(home.id), 22.196);
+ const wealth = sim.monthStats!.wealth;
+ assert.equal(wealth.rich, wealth.pop);
+ assert.ok(wealth.pop > 0);
+ assert.equal(wealth.avgSavings, city.savingsOf(home.id));
+ assert.deepEqual(wealth, wealthSummary(city));
+ assert.notEqual(wealth.avgSavings, wealthSummary(city, analysis.econ.homes).avgSavings);
+ const frozen = structuredClone(wealth);
+ step(city, sim);
+ assert.notEqual(city.savingsOf(home.id), frozen.avgSavings);
+ assert.deepEqual(sim.monthStats!.wealth, frozen);
 });
 
 test('monthly migration survives the next day reset; captured garbage is compact and independent of buildings', () => {
