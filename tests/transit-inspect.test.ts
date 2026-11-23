@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, WATER } from '../src/core';
-import { ROAD_REACH } from '../src/sim';
+import { newState, pinFree, ROAD_REACH, step } from '../src/sim';
+import { applyEdit, beginUndo, finishUndo, type Edit } from '../src/edits';
+import { decodeSaveFile, encodeSaveFile } from '../src/savefile';
 import { computeTraffic, roadAccess } from '../src/traffic';
 import { planTransit } from '../src/transit';
 import { emptyLine, inspectLine } from '../src/transitinspect';
@@ -14,10 +16,10 @@ function scenario() {
  const work = city.place('shop', 34, 21, 0, 0, { w: 2, d: 2, floors: 1 })!;
  const [first, far, near] = [5, 40, 36].map(x => city.place('stop', x, 19)!.id);
  const line = { id: 7, name: '空驶测试线', color: 0, vehicles: 1, stops: [first, far] };
- const inspect = (stops: number[]) => {
+ const inspect = (stops: number[], utility = new Float32Array(n*n).fill(1), day = 0, stopEditDay?: number) => {
   const plan = planTransit(city, [{ ...line, stops }]);
   const traffic = computeTraffic(city, roadAccess(city, ROAD_REACH), undefined, 0, undefined, undefined, plan);
-  return { plan, traffic, data: inspectLine(city, plan, 0, traffic, ROAD_REACH) };
+  return { plan, traffic, data: inspectLine(city, plan, 0, traffic, ROAD_REACH, utility, day, { ...line, stops, stopEditDay }) };
  };
  return { city, road, home, work, line, first, far, near, inspect };
 }
@@ -53,4 +55,47 @@ test('the direct line is compared only against an observed commute, with an unkn
  const unknown = { ...data, example: null };
  assert.match(inspectionHtml(unknown), /现有通勤数据不足以解释/);
  assert.equal(emptyLine({ ...plan, lines: plan.lines.map(l => ({ ...l, ok: false })) }, traffic.transit.lines, 7), -1);
+});
+
+test('few jobs, no utilities, and a same-day stop edit appear together', () => {
+ const { city, road, home, work, first, near, inspect } = scenario();
+ home.floors = 3;
+ work.occ = .15;
+ const vacant = city.place('home', 37, 21)!;
+ vacant.occ = 0;
+ const utility = new Float32Array(city.size**2).fill(1);
+ utility[road(vacant.x, vacant.y)] = 0;
+ utility[road(work.x, work.y)] = 0;
+ utility[road(home.x, home.y)] = .5;
+ const today = inspect([first, near], utility, 5, 5).data;
+ assert.equal(today.jobs, 2);
+ assert.equal(today.unserved, 2);
+ assert.equal(today.editedToday, true);
+ assert.match(inspectionHtml(today), /刚改站 · 未过一天[\s\S]*岗位少 2[\s\S]*缺水电 2/);
+ assert.doesNotMatch(inspectionHtml(today), /原因不明/);
+ const tomorrow = inspect([first, near], utility, 6, 5).data;
+ assert.doesNotMatch(inspectionHtml(tomorrow), /刚改站/);
+ assert.match(inspectionHtml(tomorrow), /岗位少 2[\s\S]*缺水电 2/);
+});
+
+test('only a stop change records its day; it survives saving and undo records the new change', () => {
+ const { city, line, first, near, far } = scenario(), sim = newState();
+ sim.free = 1; pinFree(sim);
+ sim.lines = [line]; sim.nextLine = 8;
+ const unchanged: Edit = { t: 'line', line };
+ assert.equal(applyEdit(city, sim, unchanged).ok, true);
+ assert.equal(sim.lines[0].stopEditDay, undefined);
+ const move: Edit = { t: 'line', line: { ...line, stops: [first, near] } };
+ const pre = beginUndo(city, sim, move)!;
+ assert.equal(applyEdit(city, sim, move).ok, true);
+ const rec = finishUndo(city, sim, pre);
+ assert.equal(sim.lines[0].stopEditDay, sim.day);
+ const saved = decodeSaveFile(encodeSaveFile({ city: city.serialize(), sim, savedAt: 1 }));
+ assert.equal(saved.sim.lines[0].stopEditDay, sim.day);
+ step(city, sim);
+ assert.equal(applyEdit(city, sim, move).ok, true);
+ assert.notEqual(sim.lines[0].stopEditDay, sim.day);
+ assert.equal(applyEdit(city, sim, { t: 'undo', rec }).ok, true);
+ assert.deepEqual(sim.lines[0].stops, [first, far]);
+ assert.equal(sim.lines[0].stopEditDay, sim.day);
 });

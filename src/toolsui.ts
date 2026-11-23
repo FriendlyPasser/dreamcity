@@ -163,7 +163,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   $('#layer-legend-name').textContent=name;$('#layer-legend').hidden=next==='none';layerPicker.value=next;
   $('#layer-legend').classList.toggle('transit-legend',next==='transit');
   $('#transit-legend').hidden=next!=='transit';
-  if(next==='transit')$('#transit-legend').innerHTML=transitLegendHtml()+' <small>'+transitInspectHint()+'</small>';
+  if(next==='transit')$('#transit-legend').innerHTML=transitLegendHtml()+transitInspectHint();
   if(announce&&next!=='none')actions.status(zh`信息图层：${name}`);
   // Invalidate chunk info paint cache.
   view.groundChunks.invalidateInfo();actions.render();
@@ -232,7 +232,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   if(!on){paintedLine=null;return;}
   if(paintedLine===inspected&&inspectionAnalysis===a&&inspectionVersion===view.cityVersion)return;
   paintedLine=inspected;inspectionAnalysis=a;inspectionVersion=view.cityVersion;
-  const city=view.city, n=city.size, data=inspectLine(city,a!.transit.plan,k,a!.traffic,ROAD_REACH);
+  const city=view.city, n=city.size, data=inspectLine(city,a!.transit.plan,k,a!.traffic,ROAD_REACH,a!.coverage.utility,view.sim.day,view.sim.lines.find(l=>l.id===inspected));
   const html=inspectionHtml(data);if(inspectionDetail.innerHTML!==html)inspectionDetail.innerHTML=html;
   catchment.clear();
   for(const label of stopLabels.removeChildren())label.destroy();
