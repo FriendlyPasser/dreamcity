@@ -83,7 +83,7 @@ export function transitLegendHtml() {
  return `<div class="transit-keys">${(Object.keys(TRANSIT_INK) as ModeKind[]).map(k => `<span><em style="background:${hex(TRANSIT_INK[k])}"></em>${zh`${MODES[k].name} · ${MODES[k].walkReach} 格`}</span>`).join('')}</div><div class="transit-scale">${zh`线宽 · 人次/日${[0, 100, FLOW_TOP].map(n => `<span><em style="height:${flowWidth(n)}px"></em>${n}${n === FLOW_TOP ? '+' : ''}</span>`).join('')}`}</div><small>${zh`淡色：步行覆盖 · 圆点：站点 · 灰线：空驶（调整站点） · 客流双向合计`}</small>`;
 }
 type LayerEdge = { x0: number; y0: number; x1: number; y1: number; color: number; width: number };
-export function transitLayerData(city: City, plan: TransitPlan, loads: readonly Uint32Array[], reach: number) {
+export function transitLayerData(city: City, plan: TransitPlan, loads: readonly Uint32Array[], reach: number, project = iso) {
  const covers = transitModeCover(city, plan, reach), edges = new Map<number, LayerEdge[]>(), stops = new Map<number, { color: number; offset: number }[]>();
  const colors = new Int32Array(city.size*city.size).fill(-1), strength = new Float32Array(colors.length);
  // Equal-strength overlaps favour metro, then tram, ferry and bus; every mode remains visible on routes and stops.
@@ -96,7 +96,7 @@ export function transitLayerData(city: City, plan: TransitPlan, loads: readonly 
   const color = loads[k]?.some(n => n > 0) ? TRANSIT_INK[l.kind] : 0x9b9b9b, offset = (k%3-1)*3;
   for (const i of l.stopRoad) { const a = stops.get(i) ?? []; a.push({ color, offset }); stops.set(i, a); }
   for (let p = 0; p+1 < l.path.length; p++) {
-   const i = l.path[p], j = l.path[p+1], a = iso(i%city.size+.5, Math.floor(i/city.size)+.5), b = iso(j%city.size+.5, Math.floor(j/city.size)+.5);
+   const i = l.path[p], j = l.path[p+1], a = project(i%city.size+.5, Math.floor(i/city.size)+.5), b = project(j%city.size+.5, Math.floor(j/city.size)+.5);
    const len = Math.hypot(b.x-a.x, b.y-a.y); if (!len) continue;
    const dx = -(b.y-a.y)/len*offset, dy = (b.x-a.x)/len*offset, rows = edges.get(i) ?? [];
    rows.push({ x0: a.x+dx, y0: a.y+dy, x1: b.x+dx, y1: b.y+dy, color, width: flowWidth(loads[k]?.[p] ?? 0) }); edges.set(i, rows);

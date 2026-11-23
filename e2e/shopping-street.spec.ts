@@ -89,4 +89,9 @@ test('a foreground high-rise cannot hide the mature street name', async ({ page,
  await expect(page.locator('body')).toHaveClass(/ui-hidden/);
  const image = await page.screenshot({ path: info.outputPath('foreground-highrise.png') });
  expect(await signPixels(page, image, await game.screenOf(x, y), 150)).toBeGreaterThan(250);
+ for (const facing of [1, 2, 3]) {
+  await page.keyboard.press('e');
+  await expect.poll(() => game.dc(d => d.camera.facing)).toBe(facing);
+  expect(await signPixels(page, await page.screenshot(), await game.screenOf(x, y), 300), `sign at facing ${facing}`).toBeGreaterThan(250);
+ }
 });

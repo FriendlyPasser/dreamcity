@@ -156,7 +156,7 @@ export function lotChain(k: Commodity, bal: ChainBalance, city: City, x: number,
 export const cycle = (i: number, n: number, dir: 1 | -1) => n ? ((i+dir)%n+n)%n : 0;
 /** Camera that puts a spot's centre in the middle of the visible area (view: the screen rect not covered by bars and docks),
  * zoomed in to at least minZoom so a target found from far out is big enough to see. */
-export function centerOn(spot: Pick<Spot, 'x' | 'y' | 'w' | 'd'>, view: { x0: number; y0: number; x1: number; y1: number }, zoom: number, minZoom = .9) {
- const z = Math.max(zoom, minZoom), q = iso(spot.x+spot.w/2, spot.y+spot.d/2);
+export function centerOn(spot: Pick<Spot, 'x' | 'y' | 'w' | 'd'>, view: { x0: number; y0: number; x1: number; y1: number }, zoom: number, minZoom = .9, project = iso) {
+ const z = Math.max(zoom, minZoom), q = project(spot.x+spot.w/2, spot.y+spot.d/2);
  return { x: (view.x0+view.x1)/2-q.x*z, y: (view.y0+view.y1)/2-q.y*z, zoom: z };
 }

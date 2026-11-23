@@ -13,7 +13,7 @@ test('主界面：关键控件都在视口内、可点击且互不重叠 @layout
   await game.boot();
   await pause(game);
   await expect(page.locator('[data-alert="mail"], #mail-dialog')).toHaveCount(0);
-  await expectClickable(page, ['[data-speed]', '#btn-settings', '#hide-ui', '.info-rail .info-btn', '[data-tool]', '#hud-money', '.demand-box', '.city-box']);
+  await expectClickable(page, ['[data-speed]', '.top-actions [data-turn]', '#btn-settings', '#hide-ui', '.info-rail .info-btn', '[data-tool]', '#hud-money', '.demand-box', '.city-box']);
   const boxes = await boxOf(page, ['.topbar', '.info-rail', '.toolbar', '.tool-context', '#hud-money', '.demand-box', '.city-box']);
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++)
     expect(overlaps(boxes[i], boxes[j]), `${boxes[i].s} × ${boxes[j].s}`).toBe(false);

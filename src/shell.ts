@@ -1,3 +1,4 @@
+import { rotationButtons } from './photoui';
 // DOM chrome for the game shell: top bar, drawers, tool dock, dialogs (#30). Catalogs live in tools.ts; this file only
 // builds the markup, once at boot. main.ts wires behaviour onto these ids.
 import { zh, LOCALE, COLON, LANGS, pick } from './i18n';
@@ -35,6 +36,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <header class="topbar"><div class="hud" role="group" aria-label="${zh`城市概况`}"><span id="date" class="date"></span><span id="fest" class="fest" title=""></span><span id="clock" class="clock" title="${zh`时间 · 季节 · 天气`}"></span>
  <div class="speeds seg" role="group" aria-label="${zh`游戏速度`}">${[1,2,3].map(i=>`<button data-speed="${i}" aria-pressed="${i===1}" class="${i===1?'active':''}">${SPEED_GLYPH[i]}</button>`).join('')}</div></div>
  <div class="top-actions">
+ ${rotationButtons()}
  <button id="btn-settings" class="chip" aria-pressed="false" aria-controls="drawer-settings">${zh`设置`}</button>
  <button id="sound" class="chip round" aria-label="${zh`声音`}" aria-pressed="true">♪</button><button id="help" class="chip round" aria-label="${zh`操作说明`}">?</button><button id="hide-ui" class="chip round" aria-label="${zh`隐藏界面 · H`}" title="${zh`隐藏界面 · H`}" aria-pressed="false">${ICON.eye}</button></div></header>
  <nav class="info-rail" aria-label="${zh`城市信息`}">${INFO_RAIL.map(([id,icon,label,act])=>`<button type="button" id="rail-${id}" class="info-btn" data-info="${act}" aria-label="${label}"><span class="info-icon" aria-hidden="true">${icon}</span><b id="${id}">—</b>${id==='jobs'?zh('<small id="tourists">游客 0/天</small>'):''}<span class="info-tip">${label}</span></button>`).join('')}

@@ -24,6 +24,11 @@ test('空驶地铁：在地图上查步行覆盖，换站后更新住宅与岗�
  await page.locator('#line-inspection-close').press('Space');
  await expect(details).toBeHidden();
  expect(await game.speed()).toBe(inspectionSpeed);
+ await page.keyboard.press('e');
+ await game.clickTile(159, 125);
+ await expect(details).toContainText('地铁 1 号线 · 空驶 · 0 人');
+ await page.keyboard.press('q');
+ await expect(details).toBeVisible();
  await game.tool('transit');
  await page.locator('[data-line-inspect="1"]').press('Space');
  await expect(details).toBeVisible();

@@ -5,7 +5,8 @@
 // change. Each piece (a stall, a string of lanterns, a trace) is drawn once into a texture, like the buildings in art.ts, and
 // placed as sprites: hundreds of small vector shapes per frame cost a dense city about a fifth of its frame time (#82 perf).
 import { Container, Graphics, Rectangle, Sprite, type Renderer, type Texture } from 'pixi.js';
-import { iso, ZONE_OF, housesPeople, type Building, type City } from './core';
+import { project, viewDepth, type Facing, type Project } from './camera';
+import { ZONE_OF, housesPeople, type Building, type City } from './core';
 import { INK } from './art';
 import { hasShop } from './shops';
 import { festivalOn, localFestivalLive, type FestivalId } from './festivals';
@@ -22,7 +23,7 @@ const THEME: Record<FestivalId, Theme> = {
 const SHIRTS = [0xdf8a86, 0x8496c4, 0x76b094, 0xeabf6c, 0xa894cc, 0xf2a7bd];
 const hash = (v: number) => { let h = Math.imul(v+0x9e37, 2654435761)>>>0; h ^= h>>>15; h = Math.imul(h, 2246822519)>>>0; return (h^(h>>>13))>>>0; };
 export type Bounds = { x0: number; y0: number; x1: number; y1: number };
-export type FestiveView = { city: City; day: number; traces: Trace[]; bounds: Bounds; version: number; live: number; zoom: number };
+export type FestiveView = { city: City; day: number; traces: Trace[]; bounds: Bounds; version: number; live: number; zoom: number; facing?: Facing };
 type Spark = { x: number; y: number; vx: number; vy: number; life: number; color: number };
 // At most this many festival pieces in view: enough to fill a screen, few enough that a dense city keeps its frame time.
 export const MAX_PIECES = 320;
@@ -64,33 +65,35 @@ export class Festive {
   return st;
  }
  private put(st: Stamp, o: { x: number; y: number }) { this.gl.put(st.g, o.x, o.y); this.al.put(st.a, o.x, o.y); this.ll.put(st.l, o.x, o.y); }
- private dropFestival(id: FestivalId | null) {
-  if (id === this.stampFest) return;
-  for (const [k, st] of this.stamps) if (!k.startsWith('t|')) { for (const t of [st.g, st.a, st.l]) t?.texture.destroy(true); this.stamps.delete(k); }
-  this.stampFest = id;
+ private stampFacing:Facing=0;
+ private dropFestival(id: FestivalId | null, facing: Facing) {
+  const turned=facing!==this.stampFacing;
+  if (!turned&&id === this.stampFest) return;
+  for (const [k, st] of this.stamps) if (turned||!k.startsWith('t|')) { for (const t of [st.g, st.a, st.l]) t?.texture.destroy(true); this.stamps.delete(k); }
+  this.stampFest = id;this.stampFacing=facing;
  }
  /** Lay out the static parts when anything they depend on changed. Cheap to call every frame. */
  update(v: FestiveView) {
-  const on = festivalOn(v.day), b = v.bounds, q = (k: number) => Math.floor(k/8);
-  const key = `${on?.fest.id ?? '-'}|${v.version}|${q(b.x0)},${q(b.y0)},${q(b.x1)},${q(b.y1)}|${v.traces.map(t => `${t.kind}${t.at}`).join(',')}|${Math.round(v.live*10)}|${v.zoom >= .3}`;
+  const facing=v.facing??0,on = festivalOn(v.day), b = v.bounds, q = (k: number) => Math.floor(k/8);
+  const key = `${facing}|${on?.fest.id ?? '-'}|${v.version}|${q(b.x0)},${q(b.y0)},${q(b.x1)},${q(b.y1)}|${v.traces.map(t => `${t.kind}${t.at}`).join(',')}|${Math.round(v.live*10)}|${v.zoom >= .3}`;
   if (key === this.key) return;
-  this.key = key; this.festival = on?.fest.id ?? null; this.dropFestival(this.festival);
-  this.gl.reset(); this.al.reset(); this.ll.reset(); this.pieces = 0; this.marks = 0;
+  this.key = key; this.festival = on?.fest.id ?? null; this.gl.reset(); this.al.reset(); this.ll.reset();
+  this.dropFestival(this.festival,facing); this.pieces = 0; this.marks = 0;
   try { this.layout(v, on); } finally { this.gl.finish(); this.al.finish(); this.ll.finish(); }
  }
  private layout(v: FestiveView, on: ReturnType<typeof festivalOn>) {
   if (!on && !v.traces.length) return;
-  const b = v.bounds, n = v.city.size, x0 = Math.max(0, b.x0-8), y0 = Math.max(0, b.y0-8), x1 = Math.min(n-1, b.x1+8), y1 = Math.min(n-1, b.y1+8);
+  const f=v.facing??0,P=project(f),b = v.bounds, n = v.city.size, x0 = Math.max(0, b.x0-8), y0 = Math.max(0, b.y0-8), x1 = Math.min(n-1, b.x1+8), y1 = Math.min(n-1, b.y1+8);
   const inView = (x: number, y: number) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
   for (const t of v.traces) {
    const x = t.at%n, y = (t.at/n)|0; if (!inView(x, y)) continue;
    const lk = hash(t.at)%3, h = look(lk);
-   this.put(this.stamp(`t|${t.kind}|${lk}`, (g, a, l) => drawTrace(g, a, l, t.kind, 0, 0, h)), P(x, y)); this.marks++;
+   this.put(this.stamp(`t|${t.kind}|${lk}`, (g, a, l) => drawTrace(g, a, l, t.kind, 0, 0, h,P)), P(x, y)); this.marks++;
   }
   if (!on || v.zoom < .3) return;
   const th = THEME[on.fest.id], list: Building[] = [], id = on.fest.id, shrine = shrineCoverage(v.city);
   for (const bd of v.city.buildings.values()) if (inView(bd.x, bd.y)) list.push(bd);
-  list.sort((p, q2) => p.y+p.x-(q2.y+q2.x) || p.id-q2.id);
+  list.sort((p, q2) => viewDepth(p.x,p.y,f)-viewDepth(q2.x,q2.y,f) || p.id-q2.id);
   // The streets that dress up: the ones in front of shops and parks, and each festival's own (cherry or ginkgo rows, homes
   // for the snow lanterns). Every such street tile gets a string of lanterns or flags along the kerb on the building's side;
   // a lively festival dresses more of them and puts a stall or a knot of people on many.
@@ -107,11 +110,11 @@ export class Festive {
   for (const bd of list) {
    if (bd.kind === 'park' && this.pieces < MAX_PIECES) {
     this.pieces++; const lk = bd.id%2;
-    this.put(this.stamp(`p|${id}|${bd.w}|${bd.d}|${lk}`, (_g, a, l) => parkLanterns(a, l, { ...bd, x: 0, y: 0, id: lk }, th)), P(bd.x, bd.y));
+    this.put(this.stamp(`p|${id}|${bd.w}|${bd.d}|${lk}`, (_g, a, l) => parkLanterns(a, l, { ...bd, x: 0, y: 0, id: lk }, th,P)), P(bd.x, bd.y));
    }
    if (id === 'hanami' && bd.kind === 'tree' && bd.color === 1 && (hash(bd.id)%1000)/1000 < (.35+.65*v.live)*.5 && this.pieces < MAX_PIECES) {
     this.pieces++; const lk = hash(bd.id)%3;
-    this.put(this.stamp(`m|${lk}`, g => mat(g, 0, 0, look(lk))), P(bd.x, bd.y));
+    this.put(this.stamp(`m|${lk}`, g => mat(g, 0, 0, look(lk),P)), P(bd.x, bd.y));
    }
    if (draws(bd)) for (const t of streetsAround(v.city, bd)) if (!sites.has(t)) sites.set(t, bd);
   }
@@ -123,14 +126,14 @@ export class Festive {
    this.pieces++;
    const x = t%n, y = (t/n)|0, cx = bd.x+bd.w/2-x-.5, cy = bd.y+bd.d/2-y-.5, alongY = Math.abs(cx) > Math.abs(cy);
    // A string of lanterns or flags across the street, kerb to kerb (once per street and tile row).
-   const sp = acrossStreet(v.city, x, y, alongY);
+   const sp = acrossStreet(v.city, x, y, alongY,P);
    if (sp && !spans.has(sp.key)) {
     spans.add(sp.key);
     const flags = (h>>3)%3 === 0, seed = h%3, d = alongY ? P(sp.w, 0) : P(0, sp.w);
     this.put(this.stamp(`s|${id}|${alongY}|${sp.w}|${flags}|${seed}`, (_g, a, l) => string(a, l, pole(a, 0, 0, 34), pole(a, d.x, d.y, 34), flags ? th.flag : th.lantern, flags, seed, 7)), sp.p);
    }
    const k = (h>>6)%4, sx = x+.5+(alongY ? Math.sign(cx)*.22 : 0), sy = y+.5+(alongY ? 0 : Math.sign(cy)*.22), lk = (h>>9)%LOOKS, hv = look(lk);
-   if (id === 'yuki' && k < 3) this.put(this.stamp(`y|${lk%2}`, (g, _a, l) => snowLantern(g, l, 0, 0, hv)), P(x, y));
+   if (id === 'yuki' && k < 3) this.put(this.stamp(`y|${lk%2}`, (g, _a, l) => snowLantern(g, l, 0, 0, hv,P)), P(x, y));
    else if (k <= 1) this.put(this.stamp(`b|${id}|${lk}`, (g, a, l) => stall(g, a, l, { x: 0, y: 0 }, th, hv)), P(sx, sy));
    else this.put(this.stamp(`c|${lk}`, g => crowd(g, { x: 0, y: 0 }, hv)), P(x+.5, y+.5));
   }
@@ -155,7 +158,7 @@ export class Festive {
 }
 
 // The street a tile belongs to, crossed at this tile: kerb to kerb across the road (up to three lanes); w is its width in tiles.
-function acrossStreet(city: City, x: number, y: number, alongY: boolean) {
+function acrossStreet(city: City, x: number, y: number, alongY: boolean,P:Project) {
  const n = city.size, road = (i: number, j: number) => i >= 0 && j >= 0 && i < n && j < n && city.roads[j*n+i] > 0;
  if (alongY) { let a = x, b = x; while (a > x-3 && road(a-1, y)) a--; while (b < x+3 && road(b+1, y)) b++; return { key: `y${a},${y}`, p: P(a, y+.5), w: b+1-a }; }
  let a = y, b = y; while (a > y-3 && road(x, a-1)) a--; while (b < y+3 && road(x, b+1)) b++;
@@ -168,7 +171,6 @@ function streetsAround(city: City, b: Building) {
  for (let y = b.y; y < b.y+b.d; y++) { add(b.x-1, y); add(b.x+b.w, y); }
  return out;
 }
-const P = (x: number, y: number, z = 0) => iso(x, y, z);
 const person = (g: Graphics, x: number, y: number, shirt: number) => {
  g.ellipse(x+1.5, y, 3, 1.3).fill({ color: 0x7a6258, alpha: .18 });
  g.roundRect(x-1.8, y-7, 3.6, 7, 1).fill(0x6e5e66);
@@ -193,7 +195,7 @@ function string(a: Graphics, l: Graphics, p: { x: number; y: number }, q: { x: n
 const pole = (a: Graphics, x: number, y: number, h: number) => { a.rect(x-.8, y-h, 1.6, h).fill(0x8c5d43).stroke({ color: INK, width: .6 }); return { x, y: y-h }; };
 // The park becomes the festival ground: a small 櫓 (stage tower) in the middle, strings of lanterns and flags from its roof
 // to poles at the four corners.
-function parkLanterns(a: Graphics, l: Graphics, b: Building, th: Theme) {
+function parkLanterns(a: Graphics, l: Graphics, b: Building, th: Theme,P:Project) {
  const c = [P(b.x+.1, b.y+.1), P(b.x+b.w-.1, b.y+.1), P(b.x+b.w-.1, b.y+b.d-.1), P(b.x+.1, b.y+b.d-.1)].map(p => pole(a, p.x, p.y, 26));
  const m = P(b.x+b.w/2, b.y+b.d/2), top = { x: m.x, y: m.y-44 };
  for (const [dx, dy] of [[-9, 0], [9, 0], [0, -4.5], [0, 4.5]]) a.rect(m.x+dx-1, m.y+dy-30, 2, 30).fill(0x8c5d43).stroke({ color: INK, width: .6 });
@@ -220,13 +222,13 @@ function stall(g: Graphics, a: Graphics, l: Graphics, p: { x: number; y: number 
 function crowd(g: Graphics, p: { x: number; y: number }, h: number) {
  for (let i = 0; i < 4; i++) person(g, p.x-10+i*6+((h>>(i*2))%4), p.y-4+((h>>(i*3+1))%9), SHIRTS[(h>>(i*4+2))%SHIRTS.length]);
 }
-function mat(g: Graphics, x: number, y: number, h: number) {
+function mat(g: Graphics, x: number, y: number, h: number,P:Project) {
  const p = P(x+.75, y+.85), c = [0x7fb3e0, 0xf2a7bd, 0xf3d36b][h%3];
  g.poly([p.x-12, p.y, p.x, p.y-6, p.x+12, p.y, p.x, p.y+6]).fill(c).stroke({ color: INK, width: .8 });
  g.poly([p.x-6, p.y-3, p.x, p.y-6, p.x+6, p.y-3, p.x, p.y]).fill({ color: 0xffffff, alpha: .45 });
  person(g, p.x-4, p.y+2, SHIRTS[h%SHIRTS.length]); person(g, p.x+5, p.y+1, SHIRTS[(h>>3)%SHIRTS.length]);
 }
-function snowLantern(g: Graphics, l: Graphics, x: number, y: number, h: number) {
+function snowLantern(g: Graphics, l: Graphics, x: number, y: number, h: number,P:Project) {
  for (let i = 0; i < 2; i++) {
   const p = P(x+.25+i*.5, y+.25+((h>>i)%2)*.5);
   g.ellipse(p.x, p.y, 5, 2.4).fill(0xfdfcf8).stroke({ color: INK, width: .6 });
@@ -237,7 +239,7 @@ function snowLantern(g: Graphics, l: Graphics, x: number, y: number, h: number) 
 }
 
 // The marks city events leave (events.ts). Each is a few strokes on the street tile the event happened on.
-function drawTrace(g: Graphics, a: Graphics, l: Graphics, k: TraceKind, x: number, y: number, h: number) {
+function drawTrace(g: Graphics, a: Graphics, l: Graphics, k: TraceKind, x: number, y: number, h: number,P:Project) {
  const c = P(x+.5, y+.5);
  switch (k) {
   case 'table': g.poly([c.x-16, c.y, c.x, c.y-8, c.x+16, c.y, c.x, c.y+8]).fill(0xc99a6b).stroke({ color: INK, width: .9 }); g.poly([c.x-12, c.y, c.x, c.y-6, c.x+12, c.y, c.x, c.y+6]).fill(0xfdfaf2);
@@ -258,7 +260,7 @@ function drawTrace(g: Graphics, a: Graphics, l: Graphics, k: TraceKind, x: numbe
   case 'ribbon': case 'bunting': { const p = pole(a, c.x-16, c.y-6, 22), q = pole(a, c.x+16, c.y+6, 22); string(a, l, p, q, [0xe8705f, 0xf6d36b, 0x5f9fd8, 0xfdfaf2], true, h); break; }
   case 'lanterns': { const p = pole(a, c.x-16, c.y-6, 22), q = pole(a, c.x+16, c.y+6, 22); string(a, l, p, q, [0xf3b45a, 0xfdfaf2, 0xe8705f], false, h); break; }
   case 'flowers': for (const d of [-9, 0, 9]) { g.poly([c.x+d-3, c.y+d*.4-4, c.x+d+3, c.y+d*.4-4, c.x+d+2, c.y+d*.4, c.x+d-2, c.y+d*.4]).fill(0xc9805a).stroke({ color: INK, width: .7 }); for (const e of [-2, 0, 2]) g.circle(c.x+d+e, c.y+d*.4-6-Math.abs(e)*.3, 1.6).fill([0xf2a7bd, 0xf6d36b, 0xe8705f][(h+d+e+30)%3]); } break;
-  case 'mats': mat(g, x, y, h); break;
+  case 'mats': mat(g, x, y, h,P); break;
   case 'chimes': for (const d of [-8, 8]) { const top = pole(a, c.x+d, c.y+d*.5, 16); a.moveTo(top.x, top.y).lineTo(top.x, top.y+4).stroke({ color: INK, width: .6 }); a.ellipse(top.x, top.y+6, 2.4, 2).fill(0xbfe0ff).stroke({ color: INK, width: .6 }); a.rect(top.x-1.5, top.y+8, 3, 4).fill(0xfdfaf2); } break;
   case 'leaves': for (let i = 0; i < 16; i++) { const r = hash(h+i); g.ellipse(c.x+(r%40)-20, c.y+((r>>8)%20)-10, 2.2, 1.2).fill([0xf6c343, 0xeaa92e][i&1]); } g.ellipse(c.x, c.y, 18, 8).fill({ color: 0xf6c343, alpha: .35 }); break;
   case 'leafpile': for (const d of [-10, 8]) g.ellipse(c.x+d, c.y+d*.4-2, 7, 4).fill(0xeaa92e).stroke({ color: INK, width: .7 }); g.moveTo(c.x, c.y-3).lineTo(c.x+1, c.y-12).stroke({ color: 0xcfcfcf, width: 2, alpha: .5 }); person(g, c.x+2, c.y+6, SHIRTS[h%6]); break;

@@ -1,5 +1,6 @@
 import { Container, Graphics, Matrix, RenderTexture, Sprite, type Renderer } from 'pixi.js';
-import { CHUNK, SERVICE_KINDS, iso, seeded, roadShape, type City, type Point, type ServiceKind } from './core';
+import { CHUNK, SERVICE_KINDS, iso as defaultIso, seeded, roadShape, type City, type Point, type ServiceKind } from './core';
+import { project, viewDepth, type Facing, type Project } from './camera';
 import { INK } from './art';
 import { ROAD_REACH, type Analysis, type SimState } from './sim';
 import type { Season } from './seasons';
@@ -12,10 +13,10 @@ import { Fades } from './transitions';
 import { wildGround } from './terrain';
 
 export type CoveragePreview={kind:ServiceKind|'highschool'|'library';cov:Float32Array;gain:Float32Array}|null;
-type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;layer:Layer;coveragePreview:CoveragePreview;camera:{zoom:number}};
+type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;layer:Layer;coveragePreview:CoveragePreview;camera:{zoom:number;facing?:Facing}};
 type Bounds={x0:number;x1:number;y0:number;y1:number};
 
-export function paintUnderground(g:Graphics,city:City,sim:SimState,analysis:Analysis|null,bounds:Bounds,on:boolean){
+export function paintUnderground(g:Graphics,city:City,sim:SimState,analysis:Analysis|null,bounds:Bounds,on:boolean,iso:Project=defaultIso){
  g.clear();g.visible=on;if(!on)return;
  const n=city.size,have=new Set(sim.tunnels),point=(i:number)=>iso(i%n+.5,Math.floor(i/n)+.5);
  const stroke=(a:Point,b:Point,color:number,width:number,alpha=1)=>g.moveTo(a.x,a.y).lineTo(b.x,b.y).stroke({color,width,alpha,cap:'round'});
@@ -43,8 +44,9 @@ export function paintUnderground(g:Graphics,city:City,sim:SimState,analysis:Anal
 export function GroundChunks(groundLayer:Container,lampLayer:Container,infoLayer:Container,read:()=>GroundState,visibleBounds:()=>Bounds,renderer?:Pick<Renderer,'render'>){
 let transitionMs=0,lastDetail=-1;
 const fades=new Fades<Lod>(),old=new Map<Lod,{g:Graphics;l:Graphics}>();
-let city:City,sim:SimState,analysis:Analysis|null,season:Season,grid:boolean,layer:Layer,coveragePreview:CoveragePreview,camera:{zoom:number};
-function sync(){({city,sim,analysis,season,grid,layer,coveragePreview,camera}=read());}
+let city:City,sim:SimState,analysis:Analysis|null,season:Season,grid:boolean,layer:Layer,coveragePreview:CoveragePreview,camera:{zoom:number;facing?:Facing};
+let iso=defaultIso;
+function sync(){({city,sim,analysis,season,grid,layer,coveragePreview,camera}=read());iso=project(camera.facing);}
 let ground=new Graphics(),lamps=new Graphics();
 let routeOf:{a:Analysis;data:ReturnType<typeof transitLayerData>}|null=null;
 // Distance (in tiles, capped) from roads, zones or buildings; drives sidewalks and the noise dissolve around the district.
@@ -183,9 +185,23 @@ function resetChunks(){
  chunkN=Math.ceil(city.size/CHUNK);chunks=[];shadow=new Uint16Array(city.size*city.size).fill(65535);laneShadow=new Uint8Array(city.size*city.size).fill(255);
  const lod=():Lod=>{const v={g:new Graphics(),l:new Graphics(),key:'',dirty:true,rasterAfter:0};v.g.visible=v.l.visible=false;return v;};
  for(let cy=0;cy<chunkN;cy++)for(let cx=0;cx<chunkN;cx++){const c:Chunk={cx,cy,lod:[lod(),lod()],info:new Graphics(),infoOf:null,infoLayer:'none'};c.info.visible=false;chunks.push(c);}
- // Back to front, so details overhanging a chunk edge sit under the chunk in front.
- for(const c of [...chunks].sort((a,b)=>a.cx+a.cy-(b.cx+b.cy))){for(const v of c.lod){groundLayer.addChild(v.g);lampLayer.addChild(v.l);}infoLayer.addChild(c.info);}
+ orderChunks();
  markChanges();
+}
+function orderChunks(){
+ const f=camera.facing??0;
+ // Put details overhanging a chunk edge behind the next chunk in view space.
+ for(const c of [...chunks].sort((a,b)=>viewDepth(a.cx,a.cy,f)-viewDepth(b.cx,b.cy,f))){
+  for(const v of c.lod){groundLayer.addChild(v.g);lampLayer.addChild(v.l);}infoLayer.addChild(c.info);
+ }
+}
+function reorient(){
+ fades.finishAll();routeOf=null;
+ for(const c of chunks){
+  c.infoLayer='none';
+  for(const v of c.lod){releaseRaster(v);v.g.clear();v.l.clear();v.key='';v.dirty=true;}
+ }
+ orderChunks();
 }
 // Diff a per-tile code (road, zone, occupied) against the last painted state; dirty every chunk within MARGIN of a change.
 function markChanges(){
@@ -199,7 +215,7 @@ function markChanges(){
 }
 // Repaints at most CHUNK_BUDGET_MS per call, nearest the view centre first; the ticker finishes the rest on later frames.
 // Until then a chunk shows whatever it last painted (or its other detail level), never a hole.
-function paintGround(){
+function paintGround(eager=false){
  const b=visibleBounds(),detail=camera.zoom>=.5?1:0,t0=performance.now();
  if(detail!==lastDetail){
   for(const c of chunks){const v=c.lod[detail];if(v.key.split('|')[0]!==season)v.key='';}
@@ -219,7 +235,7 @@ function paintGround(){
  }
  todo.sort((p,q)=>Math.hypot(p.cx-mx,p.cy-my)-Math.hypot(q.cx-mx,q.cy-my));
  let k=0;
- for(;k<todo.length&&(k===0||performance.now()-t0<CHUNK_BUDGET_MS);k++){
+ for(;k<todo.length&&(eager||k===0||performance.now()-t0<CHUNK_BUDGET_MS);k++){
   const c=todo[k],v=c.lod[detail];
   const seasonal=!!v.key&&v.key.split('|')[0]!==season&&v.g.visible&&transitionMs>0;
   fades.finish(v);
@@ -335,7 +351,7 @@ function paintInfo(c:Chunk){
  const prev=(layer==='library'||isServiceLayer(layer))&&coveragePreview&&coveragePreview.kind===layer?coveragePreview:null;
  const library=layer==='library'?a?.library:null;
  // 公共交通 (#57, #108): stops' walking catchment, with each running line's route in its own colour on top.
- if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,data:transitLayerData(city,a.transit.plan,a.traffic.transit.segments,ROAD_REACH)};
+ if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,data:transitLayerData(city,a.transit.plan,a.traffic.transit.segments,ROAD_REACH,iso)};
  const m=layer==='library'?(prev?.cov??null):layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isServiceLayer(layer)?(prev?.cov??a?.coverage[layer]??null):a?a[layer]:null;
  if(!m&&!library&&(layer!=='traffic'||!a))return;
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
@@ -373,7 +389,8 @@ return {
  finishTransitions(){sync();do{paintGround();}while(groundPending);fades.finishAll();},
  resetChunks(){sync();resetChunks();},
  markChanges(){sync();markChanges();},
- paintGround(){sync();paintGround();},
+ reorient(){sync();reorient();},
+ paintGround(eager=false){sync();paintGround(eager);},
  rasterFrame(now=performance.now()){rasterFrame(now);},
  invalidateInfo,repaintInfoChunks,
  chunkKey(i:number){const S=read().city.size;return ((((i/S)|0)/CHUNK)|0)*chunkN+(((i%S)/CHUNK)|0);},

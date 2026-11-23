@@ -1,5 +1,6 @@
 import type { Graphics } from 'pixi.js';
-import { iso, type Building, type City } from './core';
+import type { Building, City } from './core';
+import { project, type Facing } from './camera';
 import { zh } from './i18n';
 import type { Employment } from './traffic';
 import { LONG_COMMUTE, WORK_ISSUES, workAccessHomes, type WorkIssue } from './workaccess';
@@ -17,6 +18,7 @@ export const WORK_ACCESS_WAIT = zh('正在获取当前就业数据。');
 export function WorkAccessOverlay(graphics: Graphics, locate: (b: Building) => void) {
  const status = document.querySelector<HTMLElement>('#work-access-status')!;
  let groups: ReturnType<typeof workAccessHomes> | null = null, lastCity: City | null = null, lastEmployment: Employment | null = null;
+ let lastFacing: Facing = 0;
  let next = { unreachable: 0, long: 0, noVacancy: 0 };
  const buttons = WORK_ISSUES.map((key, i) => {
   const button = document.createElement('button');
@@ -37,10 +39,10 @@ export function WorkAccessOverlay(graphics: Graphics, locate: (b: Building) => v
  });
  document.querySelector('#work-access-keys')!.append(...buttons.map(x => x.button));
 
- function paint(city: City, employment: Employment | null) {
-  if (lastCity === city && lastEmployment === employment) return;
+ function paint(city: City, employment: Employment | null, facing: Facing = 0) {
+  if (lastCity === city && lastEmployment === employment && lastFacing === facing) return;
   if (lastCity !== city) next = { unreachable: 0, long: 0, noVacancy: 0 };
-  lastCity = city; lastEmployment = employment;
+  lastCity = city; lastEmployment = employment; lastFacing = facing;
   groups = employment ? workAccessHomes(city, employment) : null;
   graphics.clear();
   const marks = new Map<Building, WorkIssue[]>();
@@ -55,11 +57,12 @@ export function WorkAccessOverlay(graphics: Graphics, locate: (b: Building) => v
    }
   });
   status.textContent = !employment ? WORK_ACCESS_WAIT : marks.size ? zh('点击图例可逐栋定位。') : WORK_ACCESS_CLEAR;
+  const iso = project(facing);
   for (const [b, issues] of marks) {
    const corners = [iso(b.x, b.y), iso(b.x+b.w, b.y), iso(b.x+b.w, b.y+b.d), iso(b.x, b.y+b.d)];
    const color = COLORS[issues[0]];
    graphics.poly(corners.flatMap(p => [p.x, p.y])).fill({ color, alpha: .14 }).stroke({ color, width: 3 });
-   const { x, y } = iso(b.x+b.w, b.y+b.d);
+   const { x, y } = corners.reduce((front, p) => p.y > front.y ? p : front);
    issues.forEach((key, i) => {
     const cx = x + (i - (issues.length - 1)/2)*19, cy = y + 2;
     graphics.circle(cx, cy, 8).fill(COLORS[key]).stroke({ color: 0xfffbef, width: 1.75 });

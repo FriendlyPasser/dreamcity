@@ -450,8 +450,12 @@ dialog p{color:var(--muted)}
   .rail-sep{margin:2px 6px}
 }
 @media(max-width:760px){
-  :root{--edge:10px;--top:78px}
-  .topbar{top:12px}
+  :root{--edge:10px;--top:84px}
+  .topbar{top:12px;gap:6px}
+  .top-actions{gap:4px}
+  .hud{padding-inline:6px}
+  .speeds{border-left:0;padding-left:0}
+  .speeds button{min-width:32px;padding-inline:5px}
   .chip{padding:0 var(--sp-2)}
   .chip.round{padding:0}
   .info-rail{gap:1px;padding:4px 5px}

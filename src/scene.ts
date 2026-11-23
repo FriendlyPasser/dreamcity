@@ -1,5 +1,6 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
-import { City, iso, uniso, drawOrder, depthKey, type Building } from './core';
+import { City, uniso, type Building } from './core';
+import { project, orderBuildings, viewDepth, viewFootprint, type Camera } from './camera';
 import { ArtCache, artKey, isSeamlessPlot, plotMaskOf, INK, mix } from './art';
 import { ROAD_REACH, type SimState, type Analysis } from './sim';
 import { trashRatio, trashSource } from './garbage';
@@ -43,7 +44,7 @@ type SceneView={
  readonly sim:SimState;
  readonly city:City;
  readonly analysis:Analysis | null;
- readonly camera:{ x: number; y: number; zoom: number; };
+ readonly camera:Camera;
  readonly sprites:Map<number, Shown>;
  ordered:Building[];
  readonly season:Season;
@@ -56,6 +57,8 @@ type SceneActions={
  visibleBounds:() => { x0: number; x1: number; y0: number; y1: number; };
 };
 export function Scene(view:SceneView,actions:SceneActions){
+ const iso=(x:number,y:number,z?:number)=>project(view.camera.facing)(x,y,z);
+ const depth=(x:number,y:number)=>viewDepth(x,y,view.camera.facing??0);
  let transitionMs=0,lastSeason=view.season,needsPrune=false;
  const fades=new Fades<number>(),old=new Map<number,Shown>(),blending=new Map<number,number>();
  const destroy=(s:Shown)=>{s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();};
@@ -68,17 +71,17 @@ export function Scene(view:SceneView,actions:SceneActions){
  function updateObjects(){
   const previousSeason=lastSeason,seasonChanged=lastSeason!==view.season;lastSeason=view.season;
   for(const [id,s]of old)if(!view.sprites.has(id)||view.sprites.get(id)!.sprite.destroyed)fades.finish(id);
-  const b=actions.visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${view.season}|${view.night>0||view.glow>0}`;
+  const facing=view.camera.facing??0,b=actions.visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${view.season}|${facing}|${view.night>0||view.glow>0}`;
   if(key===objectsKey){applyLight();return;}objectsKey=key;
-  if(sortedKey!==`${cityVersion}|${view.season}`){sortedKey=`${cityVersion}|${view.season}`;
+  if(sortedKey!==`${cityVersion}|${view.season}|${facing}`){sortedKey=`${cityVersion}|${view.season}|${facing}`;
    // Footprint-centre order (core.ts drawOrder), checked for squares through 8×8 in tests/occlusion.test.ts; other large rectangles unsupported.
-   sortedAll=[...view.city.buildings.values()].sort(drawOrder);
+   sortedAll=orderBuildings([...view.city.buildings.values()],facing);
    for(const [id,s]of view.sprites){
     const bb=view.city.buildings.get(id);
-    if(bb&&artKey(lookOf(bb),view.season,actions.facadeOf())===s.key)continue;
+    if(bb&&artKey(lookOf(bb),view.season,actions.facadeOf(),view.camera.facing)===s.key)continue;
     fades.finish(id);
-    if(bb&&seasonChanged&&transitionMs>0&&artKey(lookOf(bb),previousSeason,actions.facadeOf())===s.key&&bb.x+bb.w>=b.x0&&bb.x<=b.x1&&bb.y+bb.d>=b.y0&&bb.y<=b.y1){
-     if(!s.lit){const lit=view.cache.lit(lookOf(bb),previousSeason,actions.facadeOf());if(lit){const p=iso(bb.x,bb.y);s.lit=new Sprite(lit.texture);s.lit.position.set(p.x+lit.x,p.y+lit.y);}}
+    if(bb&&seasonChanged&&transitionMs>0&&artKey(lookOf(bb),previousSeason,actions.facadeOf(),view.camera.facing)===s.key&&bb.x+bb.w>=b.x0&&bb.x<=b.x1&&bb.y+bb.d>=b.y0&&bb.y<=b.y1){
+     if(!s.lit){const lit=view.cache.lit(lookOf(bb),previousSeason,actions.facadeOf(),view.camera.facing);if(lit){const p=iso(bb.x,bb.y);s.lit=new Sprite(lit.texture);s.lit.position.set(p.x+lit.x,p.y+lit.y);}}
      old.set(id,s);
     }else destroy(s);
     view.sprites.delete(id);
@@ -92,9 +95,9 @@ export function Scene(view:SceneView,actions:SceneActions){
    let s=view.sprites.get(bd.id);
    if(!s||(!s.lit&&(view.night>0||view.glow>0))){
     const o=iso(bd.x,bd.y),look=lookOf(bd);
-    if(!s){const art=view.cache.get(look,view.season,actions.facadeOf());s={sprite:new Sprite(art.texture),flag:null,flags:null,lit:null,key:artKey(look,view.season,actions.facadeOf()),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height};s.sprite.position.set(o.x+art.x,o.y+art.y);
+    if(!s){const art=view.cache.get(look,view.season,actions.facadeOf(),view.camera.facing);s={sprite:new Sprite(art.texture),flag:null,flags:null,lit:null,key:artKey(look,view.season,actions.facadeOf(),view.camera.facing),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height};s.sprite.position.set(o.x+art.x,o.y+art.y);
      if(art.flags){s.flags=[art.flags[0].texture,art.flags[1].texture];s.flag=new Sprite(s.flags[0]);s.flag.position.set(o.x+art.flags[0].x,o.y+art.flags[0].y);}view.sprites.set(bd.id,s);}
-    if(!s.lit&&(view.night>0||view.glow>0)){const lit=view.cache.lit(look,view.season,actions.facadeOf());if(lit){s.lit=new Sprite(lit.texture);s.lit.position.set(o.x+lit.x,o.y+lit.y);}}
+    if(!s.lit&&(view.night>0||view.glow>0)){const lit=view.cache.lit(look,view.season,actions.facadeOf(),view.camera.facing);if(lit){s.lit=new Sprite(lit.texture);s.lit.position.set(o.x+lit.x,o.y+lit.y);}}
    }
    const previous=old.get(bd.id);
    if(previous){
@@ -116,14 +119,14 @@ export function Scene(view:SceneView,actions:SceneActions){
  function lifeWalkers(){return view.pedestrians.walkers.filter(w=>{const p=iso(w.x,w.y),x=view.camera.x+p.x*view.camera.zoom,y=view.camera.y+p.y*view.camera.zoom;return x>=0&&x<=innerWidth&&y>=20&&y<=innerHeight;});}
  function placeWalkers(){
   for(const g of walkerPool){g.clear();g.parent?.removeChild(g);}
-  const spots:LifeWalker[]=[...view.vehicles.walkers,...lifeWalkers()].sort((a,b)=>(a.x+a.y)-(b.x+b.y));if(!spots.length)return;
-  const keys=view.ordered.map(depthKey);
+  const spots:LifeWalker[]=[...view.vehicles.walkers,...lifeWalkers()].sort((a,b)=>depth(a.x,a.y)-depth(b.x,b.y));if(!spots.length)return;
+  const keys=view.ordered.map(b=>depth(b.x+b.w/2,b.y+b.d/2));
   for(let start=0,used=0;start<spots.length;used++){
-   const depth=2*(spots[start].x+spots[start].y);let lo=0,hi=keys.length;
-   while(lo<hi){const m=(lo+hi)>>1;if(keys[m]<=depth)lo=m+1;else hi=m;}
-   const limit=lo<keys.length?keys[lo]:Infinity;let end=start+1;while(end<spots.length&&2*(spots[end].x+spots[end].y)<limit)end++;
+   const walkerDepth=depth(spots[start].x,spots[start].y);let lo=0,hi=keys.length;
+   while(lo<hi){const m=(lo+hi)>>1;if(keys[m]<=walkerDepth)lo=m+1;else hi=m;}
+   const limit=lo<keys.length?keys[lo]:Infinity;let end=start+1;while(end<spots.length&&depth(spots[end].x,spots[end].y)<limit)end++;
    const g=walkerPool[used]??(walkerPool[used]=new Graphics());g.tint=view.tint;
-   for(let k=start;k<end;k++)drawLifeWalker(g,spots[k]);
+   for(let k=start;k<end;k++)drawLifeWalker(g,spots[k],project(view.camera.facing));
    const id=lo<view.ordered.length?view.ordered[lo].id:undefined;
    const next=id===undefined?undefined:(old.get(id)??view.sprites.get(id))?.sprite;
    if(next?.parent===view.objects)view.objects.addChildAt(g,view.objects.getChildIndex(next));else view.objects.addChild(g);
@@ -134,8 +137,9 @@ export function Scene(view:SceneView,actions:SceneActions){
  // zoomed in enough to see it; the caps in growth.ts keep a burst of growth cheap.
  function landing(bd:Building){
   if(view.camera.zoom<.45||view.reducedMotion.matches)return;
-  const o=iso(bd.x,bd.y),art=view.cache.get(lookOf(bd),view.season,actions.facadeOf());
-  view.growth.land([iso(bd.x,bd.y+bd.d),iso(bd.x+bd.w,bd.y+bd.d),iso(bd.x+bd.w,bd.y)],art.signs.map(p=>({x:o.x+p.x,y:o.y+p.y})));
+  const o=iso(bd.x,bd.y),art=view.cache.get(lookOf(bd),view.season,actions.facadeOf(),view.camera.facing);
+  const box=viewFootprint(bd,view.camera.facing??0),p=project();
+  view.growth.land([p(box.x,box.y+box.d),p(box.x+box.w,box.y+box.d),p(box.x+box.w,box.y)],art.signs.map(p=>({x:o.x+p.x,y:o.y+p.y})));
   if(bd.kind==='tree')view.growth.plant(bd.id,performance.now());
  }
 
@@ -192,8 +196,11 @@ export function Scene(view:SceneView,actions:SceneActions){
   return layout;
  }
  const STREET_FONT=['Source Han Serif SC','Noto Serif SC','Songti SC','Hiragino Mincho ProN','serif'];
- const streetAngle=(axis:Street['axis'])=>Math.atan2(axis==='x'?16:-16,32);
- type Obstacle={building:Building;top:number;height:number};
+ const streetAngle=(axis:Street['axis'])=>{
+  const v=iso(axis==='x'?1:0,axis==='y'?1:0);
+  return Math.atan2(v.y*Math.sign(v.x),Math.abs(v.x));
+ };
+ type Obstacle={footprint:ReturnType<typeof viewFootprint>;top:number;height:number};
  function signPosition(c:ShoppingCluster,angle:number,width:number,obstacles:Obstacle[]){
   const n=view.city.size,axis=c.street.axis,along=(t:number)=>axis==='x'?t%n:Math.floor(t/n),mid=along(c.tile);
   const tiles=c.street.tiles.filter(t=>along(t)>=c.first-3&&along(t)<=c.last+3)
@@ -206,7 +213,7 @@ export function Scene(view:SceneView,actions:SceneActions){
    const hits=(y:number)=>{
     const at=uniso(p.x,y);
     // In screen projection a vertical ray moves equally along both ground axes.
-    return obstacles.filter(({building:b,top,height})=>top<=y+halfHeight&&samples.some(d=>{
+    return obstacles.filter(({footprint:b,top,height})=>top<=y+halfHeight&&samples.some(d=>{
      const x=at.x+d.x,y=at.y+d.y;
      return Math.max(0,b.x-x,b.y-y)<Math.min(height/32,b.x+b.w-x,b.y+b.d-y);
     }));
@@ -236,7 +243,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   const showNames=view.camera.zoom>=NAME_ZOOM,show=view.camera.zoom>=.8;
   view.streetLayer.visible=showNames;view.shoppingSigns.visible=show&&!view.underground.on;if(!show)return;
   const {streets,clusters}=streetLayout(showNames);
-  const key=`${cityVersion}|${showNames}|${JSON.stringify(view.sim.streets)}|${clusters.length?objectsKey:''}`;
+  const facing=view.camera.facing??0,key=`${cityVersion}|${facing}|${showNames}|${JSON.stringify(view.sim.streets)}|${clusters.length?objectsKey:''}`;
   if(!force&&key===streetPaint.key)return;
   for(const t of streetPaint.texts)t.destroy();view.streetLayer.removeChildren();streetPaint={key,texts:[]};
   const style={fontFamily:STREET_FONT,fontSize:13,fill:INK,align:'center' as const,fontWeight:'500' as const};
@@ -258,7 +265,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   if(clusters.length){
    const obstacles:Obstacle[]=[];
    for(const b of view.ordered)for(const s of [view.sprites.get(b.id),old.get(b.id)]){
-    if(s)obstacles.push({building:b,top:s.by,height:iso(b.x,b.y).y-s.by+5});
+    if(s)obstacles.push({footprint:viewFootprint(b,facing),top:s.by,height:iso(b.x,b.y).y-s.by+5});
    }
    for(const c of clusters)paintShoppingSign(c,obstacles);
   }
