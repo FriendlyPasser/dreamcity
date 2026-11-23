@@ -2021,4 +2021,5 @@ export const EN: Record<string, string> = {
   "汤屋": "bathhouse",
   "语言": "Language",
   "梦城 Dreamcity · 慢慢建一座城": "Dreamcity · Build a town, slowly",
+  "岛上只有一小片地。经北边或西边的渡口架桥，才能到对岸建城。": "The island has only a small patch of land. Bridge over from the north or west ford to build on the far bank.",
 };

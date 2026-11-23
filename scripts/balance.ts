@@ -1,9 +1,26 @@
 // Prints density scenarios (#27): `npm run balance` (add `-- --seeds 5` to average more seeds, `--months 24` for longer runs, `--service-months` for the service-limited block).
-import { densityScenario, fundingScenario, garbageScenario, loanScenario, runScenario, transitBalance, transitMonth, TRANSIT_POPULATIONS, TRANSIT_SETUPS, TRANSIT_SETUP_NAMES, type GarbageStrategy, type Housing, type MonthRow, type ScenarioOpts } from '../src/balance';
+import { commuteDistrict, densityScenario, fundingScenario, garbageScenario, loanScenario, runScenario, transitBalance, transitMonth, TRANSIT_POPULATIONS, TRANSIT_SETUPS, TRANSIT_SETUP_NAMES, type GarbageStrategy, type Housing, type MonthRow, type ScenarioOpts } from '../src/balance';
 import { FUNDING_KEYS, fundingExpenseLabel } from '../src/funding';
+import { step } from '../src/sim';
 const arg = (k: string, d: number) => { const i = process.argv.indexOf(k); return i > 0 ? Number(process.argv[i+1]) || d : d; };
 const seeds = arg('--seeds', 3), months = arg('--months', 12), serviceMonths = arg('--service-months', 24);
 const f = (v: number, d = 0) => v.toFixed(d);
+function printGrowth() {
+ console.log('\n### 通勤与增长（#199；调整前基准：05e2437，同一布局、种子 7）');
+ const { city, sim } = densityScenario('low', { maintainedGarbage: true });
+ console.log('| 小城人口 | 第 1 月 | 第 2 月 | 第 3 月 | 第 4 月 | 第 5 月 | 第 6 月 |\n|---|---:|---:|---:|---:|---:|---:|');
+ console.log('| 调整前 | 44 | 165 | 234 | 301 | 325 | 350 |');
+ console.log(`| 调整后 | ${runScenario(city, sim, 6).map(r => r.pop).join(' | ')} |`);
+ console.log('\n同一座 3,600 人的城：三个东西向通勤走廊，有公交时每个走廊设四站、六辆车。比较首日，人口和用地从同一状态起步。');
+ console.log('| 版本 | 公交线 | 通勤(分) | 满意度 | 公交乘客/天 | 首日迁入名额 |\n|---|---:|---:|---:|---:|---:|');
+ console.log('| 调整前 | 0 | 57.74 | 30.50% | 0 | 26 |\n| 调整前 | 3 | 47.50 | 30.79% | 588 | 26 |');
+ for (const bus of [false, true]) {
+  const { city, sim } = commuteDistrict(bus);
+  step(city, sim);
+  console.log(`| 调整后 | ${sim.lines.length} | ${f(sim.commute, 2)} | ${f(sim.happiness*100, 2)}% | ${sim.busRiders} | ${sim.migrants} |`);
+ }
+}
+if (process.argv.includes('--growth-only')) { printGrowth(); process.exit(0); }
 function printGarbage() {
  console.log('\n### 垃圾三策略：同一约 2000 人产业街区，种子 7，经营 12 个月（正常税率 / 预算，建设费已扣）');
  console.log('| 策略 | 期末人口 | 造价 | 垃圾月维护 | 最低月结余 | 第12月结余 | 全图污染 Σ | 产生/收运/处理 每天 | 填埋 每天/累计 | 木材/零件 每天 | 余热水电 |');
@@ -57,6 +74,7 @@ const avg = (rows: MonthRow[], k: keyof MonthRow) => rows.reduce((t, r) => t+r[k
 const run = (h: Housing, o: ScenarioOpts, m: number) => Array.from({ length: seeds }, (_, i) => { const { city, sim } = densityScenario(h, { ...o, seed: 7+i*11 }); return runScenario(city, sim, m)[m-1]; });
 const head = '| 类型 | 人口 | 岗位 | 就业 | 待业 | 通勤(分) | 满意度 | 水电负荷 | 小学负荷 | 诊所负荷 | 资金 | 月收入 | 平均层数 | 入住率 | 废弃 | 食物满足 | 日用品满足 | 电器满足 | 进口 | 出口 | 月结余 | 游客/天 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|';
 const line = (name: string, r: MonthRow[]) => `| ${name} | ${f(avg(r, 'pop'))} | ${f(avg(r, 'jobs'))} | ${f(avg(r, 'employed'))} | ${f(avg(r, 'jobless'))} | ${f(avg(r, 'commute'), 1)} | ${f(avg(r, 'happiness')*100)}% | ${f(avg(r, 'utility')*100)}% | ${f(avg(r, 'school')*100)}% | ${f(avg(r, 'clinic')*100)}% | ${f(avg(r, 'money'))} | ${f(avg(r, 'income'))} | ${f(avg(r, 'floors'), 1)} | ${f(avg(r, 'occ')*100)}% | ${f(avg(r, 'removed'), 1)} | ${f(avg(r, 'fed')*100)}% | ${f(avg(r, 'daily')*100)}% | ${f(avg(r, 'appl')*100)}% | ${f(avg(r, 'imports'))} | ${f(avg(r, 'exports'))} | ${f(avg(r, 'income')-avg(r, 'upkeep'))} | ${f(avg(r, 'tourists'), 1)} |`;
+printGrowth();
 console.log('\n密度比较采用充足垃圾维护：150% 垃圾预算、现有产业后街增设三个站点；不改变道路或住宅分区。');
 for (const [title, o] of [['同条件', { maintainedGarbage: true }], ['加一条后街', { extraRoad: true, maintainedGarbage: true }]] as [string, ScenarioOpts][]) {
  console.log(`\n### ${title}（${seeds} 个种子平均，第 ${months} 个月末）\n${head}`);

@@ -77,6 +77,7 @@ export type NeedInput = {
  taxesR: number;
  taxesRes?: Partial<Record<WealthTier, number>>; // #112 step 3: per-tier residential rates; absent = taxesR
  moodBoost: number;
+ commutePressure?: number;
  coverage: Record<ServiceKind, Float32Array>;
  pollution: Float32Array;
  noise: Float32Array;
@@ -122,14 +123,17 @@ function tileWork(taxScore: number, empShare: number, commuteMin: number): numbe
  return clamp(taxScore * (0.15 + 0.85 * empShare * (0.05 + 0.95 * comScore)));
 }
 
+export const commutePenalty = (minutes: number, anyJobs: boolean) =>
+ Number.isFinite(minutes) ? Math.min(.24, Math.max(0, minutes-14)*.005) : (anyJobs ? .15 : 0);
+
 function weightedHappiness(
  liv: number, gds: number, wrk: number, saf: number, joyRaw: number,
  wLiv: number, wGds: number, wWrk: number, wSaf: number, wJoy: number,
- smogDrag: number,
+ drag: number,
 ): number {
  // Stretch non-goods needs around a baseline so bare cities start near historical equilibrium while keeping goods sensitivity = wGds (0.25).
  const nonGoods = wLiv * liv + wWrk * wrk + wSaf * saf + wJoy * joyRaw;
- return clamp(wGds * gds + 1.74 * nonGoods - 0.475 - smogDrag);
+ return clamp(wGds * gds + 1.74 * nonGoods - 0.475 - drag);
 }
 
 /** Compute the 5 residential need scores and age-weighted unboosted happiness in two zero-alloc passes. */
@@ -146,7 +150,9 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
  const baseGoods = clamp01(inp.foodFed > 0 ? inp.foodFed * 0.7 + inp.dailyFed * 0.15 + inp.applFed * 0.15 : 1);
  const totalEmp = inp.traffic.employment;
  const cityEmpShare = totalEmp.workers > 0 ? clamp01(totalEmp.employed / totalEmp.workers) : 1;
+ const pressure = inp.commutePressure ?? 0;
  const defaultWork = tileWork(taxScore, cityEmpShare, inp.traffic.avgCommute);
+ const defaultDrag = commutePenalty(inp.traffic.avgCommute, false)*cityEmpShare*pressure;
 
  const [c0, a0, s0] = DEFAULT_AGE_BY_ZONE[1];
  const chW = NEED_WEIGHTS_BY_AGE.child, adW = NEED_WEIGHTS_BY_AGE.adult, srW = NEED_WEIGHTS_BY_AGE.senior;
@@ -159,7 +165,7 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
  const mid = wealthEffects.mid;
  const defaultJoy = tileJoyRaw(0, 0, 0, mid, 0), defaultSafety = clamp(0.15);
  safety.fill(defaultSafety); joy.fill(clamp(defaultJoy+inp.moodBoost)); goods.fill(baseGoods); work.fill(defaultWork);
- happiness.fill(weightedHappiness(0, baseGoods, defaultWork, defaultSafety, defaultJoy, wLiv0, wGds0, wWrk0, wSaf0, wJoy0, 0));
+ happiness.fill(weightedHappiness(0, baseGoods, defaultWork, defaultSafety, defaultJoy, wLiv0, wGds0, wWrk0, wSaf0, wJoy0, defaultDrag));
 
  for (let i = 0; i < N; i++) {
   if (inp.coverage.utility[i] === 0 && inp.coverage.police[i] === 0 && inp.coverage.fire[i] === 0 && inp.coverage.clinic[i] === 0 && inp.coverage.park[i] === 0 && inp.coverage.school[i] === 0 && inp.cheer[i] === 0 && inp.pollution[i] === 0) continue;
@@ -174,7 +180,7 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
   living[i] = liv;
   safety[i] = saf;
   joy[i] = clamp(joyRaw + inp.moodBoost);
-  happiness[i] = weightedHappiness(liv, baseGoods, defaultWork, saf, joyRaw, wLiv0, wGds0, wWrk0, wSaf0, wJoy0, tileSmogDrag(pol, s0));
+  happiness[i] = weightedHappiness(liv, baseGoods, defaultWork, saf, joyRaw, wLiv0, wGds0, wWrk0, wSaf0, wJoy0, tileSmogDrag(pol, s0)+defaultDrag);
  }
 
  for (const b of city.buildings.values()) {
@@ -203,11 +209,13 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
   const gScore = clamp01(1 - (1 - rawGoods) * wEff.shortageMult - (hb?.pricePremium ?? 0) * wEff.priceSens);
 
   const taxScoreHome = clamp01(1 - Math.max(0, (inp.taxesRes?.[tier] ?? inp.taxesR) - BASE_TAX) * 0.06 * wEff.taxSens);
-  let wScore = 1;
+  let wScore = 1, commute = 0;
   if (ad > 1e-6) {
    const job = inp.traffic.employment.homes.get(b.id);
    const empShare = job && job.workers > 0 ? clamp01((job.workers - job.jobless) / job.workers) : 1;
-   wScore = tileWork(taxScoreHome, empShare, inp.traffic.commute.get(b.id) ?? 0);
+   const minutes = inp.traffic.commute.get(b.id) ?? 0;
+   wScore = tileWork(taxScoreHome, empShare, minutes);
+   commute = commutePenalty(minutes, false)*empShare*pressure;
   }
 
   for (let y = b.y; y < b.y + b.d; y++) {
@@ -226,8 +234,9 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
     joy[i] = clamp01(joyRaw + inp.moodBoost);
     const baseValue = inp.garbageLand?.[i] || inp.landValue[i];
     const cleanLiving = tileLiving(inp.coverage.utility[i], baseValue, pol, inp.noise[i], tr, sr, wEff, sh);
-    const cleanHappy = clamp(weightedHappiness(cleanLiving, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, tileSmogDrag(pol, sr))+bonus);
-    const dirtyHappy = clamp(weightedHappiness(liv, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, tileSmogDrag(pol, sr))+bonus);
+    const drag = tileSmogDrag(pol, sr)+commute;
+    const cleanHappy = clamp(weightedHappiness(cleanLiving, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, drag)+bonus);
+    const dirtyHappy = clamp(weightedHappiness(liv, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, drag)+bonus);
     const penalty = GARBAGE.happyPenalty*trashRatio(b), landDrag = Math.max(0, cleanHappy-dirtyHappy);
     happiness[i] = clamp(dirtyHappy-Math.max(0, penalty-landDrag)-(inp.sorting ? GARBAGE.sortingPenalty : 0));
    }

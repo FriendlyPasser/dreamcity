@@ -92,6 +92,28 @@ export function transitMonth(population: number, setup: TransitSetup) {
  return { population, setup, endPopulation: sim.pop, commute: commute/30, riders: riders/30, transfers: transfers/30,
   monthlyNet: sim.lastIncome-sim.lastUpkeep, fares: sim.ledger.fares, upkeep: sim.ledger.transit };
 }
+
+export function commuteDistrict(withBus: boolean) {
+ const city = new City(128), sim = newState(7), n = city.size;
+ for (let y = 32; y <= 64; y++) city.roads[y*n+70] = 1;
+ for (let x = 70; x < n; x++) city.roads[48*n+x] = 1;
+ for (const y of [32, 48, 64]) {
+  for (let x = 20; x <= 70; x++) city.roads[y*n+x] = 1;
+  for (const side of [-2, 1]) {
+   for (const x of [24, 26, 28, 34, 36, 38]) city.place('highrise', x, y+side, 0, 0, { w: 2, d: 2, floors: 6 })!.occ = 5/6;
+   for (const x of [50, 52, 54, 60, 62, 64]) city.place(x%4 === 0 ? 'shop' : 'lab', x, y+side, 0, 0, { w: 2, d: 2, floors: 3 })!.occ = .85;
+  }
+  for (const x of [21, 41, 67]) city.place('utility', x, y+1);
+  city.place('school', 21, y-2); city.place('clinic', 41, y-2);
+  city.place('police', 30, y-2); city.place('fire', 32, y-2); city.place('park', 32, y+1);
+  if (withBus) {
+   const stops = [30, 40, 56, 66].map(x => city.place('stop', x, y+1)!.id), id = sim.nextLine++;
+   sim.lines.push({ id, name: `通勤线 ${id}`, color: sim.lines.length, stops, vehicles: 6 });
+  }
+ }
+ sim.pop = census(city).pop; sim.money = 50_000; sim.milestone = 6;
+ return { city, sim };
+}
 export type Housing = 'low' | 'medium' | 'high' | 'mixed';
 export const HOUSING_ZONE: Record<Housing, Zone> = { low: 4, medium: 1, high: 5, mixed: 6 };
 // twoSided: housing on both sides of the avenue (twice the homes for the same services); shops and industry move behind it.
