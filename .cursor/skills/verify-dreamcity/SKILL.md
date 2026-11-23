@@ -58,6 +58,7 @@ Harness: **`control-dreamcity browser …`** reconnects over CDP to the Chromium
 | Handle | Meaning |
 | --- | --- |
 | `[data-tool="road"]` etc. | Toolbar tools: `select` `road` `zoneR` `zoneC` `zoneI` `service` `transit` `tree` `erase` |
+| `#auto-build` `#auto-build-note` | Construction-toolbar 自动建设 / 停止自动建设 (`aria-pressed`) and its 11px status note |
 | `[data-speed="1\|2\|3"]` | Speed; pressed speed is paused when clicked again → `aria-pressed` of none / `0` via state |
 | `[data-facility-group="services\|culture\|energy\|garbage"]` `[data-service="utility"]` etc. | Public facility groups (公共服务 / 文化 / 清洁能源 / 垃圾) and tiles (水电站; 文化: `shrine` / `bathhouse` / `community`; 清洁能源: `solar` / `windmill`; 大型 · 客运 also 货运站 / 码头: `depot` / `dock`, 火车站 / 客运码头 / 大学 / 地方小机场: `station` / `pier` / `university` / `airport`) |
 | `[data-road-level="1\|2\|3"]` | 街道 / 小路 / 大道 |
@@ -72,9 +73,9 @@ Harness: **`control-dreamcity browser …`** reconnects over CDP to the Chromium
 | `#expand-open` `#expand-note` `#expand-bar` `#expand-text` `#expand-done` | Map expansion (in settings) |
 | `#cost-tag` `#toast` `#confirm-dialog` `#confirm-choices button` `#event-dialog [data-choice]` | Hover/drag preview, status line, confirms, 城市小事 |
 | `#btn-settings` `#cities` `#start-guided` `#start-demo` `#guide-again` `#hints-again` `#guide-go` | Settings → 我的城市 → new / demo; 新手引导 / 城市提示 |
-| `#hud-money` `#drawer-finance` `#funding-policies` `[data-funding]` `#drawer-settings` `#open-ledger` `#open-services` `#open-treasury` `#ledger-dialog` `#pop-dialog` `#pop-yearbook` `#service-dialog` | Finance / settings drawers; 补贴与经费; 账本 / 人口 (含年度小结) / 服务 dialogs |
-| `#rail-food` `#industry-dialog` `.ind-row[data-chain]` `.ind-node[data-stage]` `.ind-band[data-flow]` `.ind-short[data-reason]` | 产业 panel (#103): quantity-scaled flow cards, supply-layer stations and bottleneck icons |
-| `.layer-btn[data-info="layer:police"]` `.layer-btn[data-info="layer:age"]` `.layer-btn[data-info="layer:wealth"]` `.layer-btn[data-info="layer:health"]` `#rail-jobs` `#rail-power` | Coverage layers (年龄结构, 富裕程度 and 健康 in the two-column `.rail-layers` grid; 中学覆盖 / 图书馆覆盖 are not on the rail); rail panel openers for 人口 / 服务 |
+| `#hud-money` `#drawer-finance` `#funding-policies` `[data-funding]` `#tax-split-r` `#tax-split-i` `#installment-plans` `#installment-option` `#installment-toggle` `#drawer-settings` `#open-ledger` `#open-services` `#open-treasury` `#ledger-dialog` `#pop-dialog` `#pop-yearbook` `#service-dialog` | Finance / settings drawers; 补贴与经费; tax splits; 12-month installments; 账本 / 人口 (含年度小结 charts) / 服务 dialogs |
+| `#rail-food` `#industry-dialog` `.ind-row[data-chain]` `.ind-node[data-stage]` `.ind-band[data-flow]` `.ind-short[data-reason]` `.ind-stages` `.ind-detail` | 产业 panel: quantity-scaled flow cards, icon-only stage nodes, 工序图例, `.ind-detail` amounts, supply-layer stations and bottleneck icons |
+| `.layer-btn[data-info="layer:police"]` `.layer-btn[data-info="layer:age"]` `.layer-btn[data-info="layer:wealth"]` `.layer-btn[data-info="layer:health"]` `#layer-picker` `#layer-return` `#rail-jobs` `#rail-power` | Coverage layers (年龄结构, 富裕程度 and 健康 in the two-column `.rail-layers` grid; 中学覆盖 / 图书馆覆盖 are not on the rail but are in `#layer-picker`); legend 返回普通地图; rail panel openers for 人口 / 服务 |
 | `#hide-ui` / key `h` | Hide chrome |
 | `window.dreamcity` | Read-only test hooks: `look` `screenOf` `tile` (incl. `water` / `open` / `wealth` / `savings`) `land()` (`preset` `water` `open[]` `expandView`) `list` (incl. `wealth`) `sim` `worker` `buses` `trams`. `setMilestone` / `edit` / `queueEvent` are e2e setters, not proof paths |
 
@@ -151,7 +152,7 @@ Invocation expects repo `node_modules/playwright` (declared in package.json). Pu
 
 ## Feature map
 
-See [`features/README.md`](features/README.md). Features: welcome/new city, build utility→road→zone, save/restore, layers/HUD, road levels, lot/building card, terrain/water/bridges, map expansion, bus lines (including vehicles, lanes, transfers), trams, [metro and underground view](features/metro.md), [tourism and ferries](features/tourism.md), [university](features/university.md), [local airport](features/airport.md), [neighborhood culture and clean energy](features/neighborhood.md), resident wishes, photo mode and postcards, growth album, milestone celebration, growth touches, festivals and city events, street decorations, landmarks, free build, challenge maps, large facilities, industry panel, ledger/loans/austerity (including 补贴与经费), population/happiness/age/wealth (including 年度小结), service budgets, contextual city hints.
+See [`features/README.md`](features/README.md). Features: welcome/new city, build utility→road→zone, [auto-build](features/auto-build.md), save/restore, layers/HUD (including the legend picker), road levels, lot/building card, terrain/water/bridges, map expansion, bus lines (including vehicles, lanes, transfers, fare suffix), trams, [metro and underground view](features/metro.md), [tourism and ferries](features/tourism.md), [university](features/university.md), [local airport](features/airport.md), [neighborhood culture and clean energy](features/neighborhood.md), resident wishes, photo mode and postcards, growth album, milestone celebration, growth touches, festivals and city events, street decorations, landmarks, free build, challenge maps, large facilities, industry panel, ledger/loans/austerity (including 补贴与经费, tax splits, installments and reserve interest), population/happiness/age/wealth (including 年度小结 charts), service budgets, contextual city hints.
 
 ## Isolation
 

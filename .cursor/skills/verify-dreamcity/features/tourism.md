@@ -9,7 +9,7 @@
 - `station` refuses an off-edge footprint, builds a 3×3 station at the edge, and undoes with Ctrl+Z.
 - `tourists` shows `游客 N/天` in `#tourists`; station inspection shows `游客 / 天` and `新增迁入容量`.
 - `pier` builds 2×2 terminals with both a water side and a road side; inspection lists ferry lines.
-- `ferry` saves a two-pier water route; actual `sim.riders > 0` and a moving `ferries > 0` prove service, not just a drawn line.
+- `ferry` saves a two-pier water route; `#line-list` appends ` · 月票 +¥0/段` (ferry fare is 0). Actual `sim.riders > 0` and a moving `ferries > 0` prove service, not just a drawn line.
 - `spending` opens finance and shows the separately labelled `游客消费` tax without double-counting commercial tax.
 - `art` shows trains on the station rails, wooden passenger piers, boats on water, and lit terminal windows at night.
 
