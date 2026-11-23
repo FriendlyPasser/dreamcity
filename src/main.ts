@@ -1,7 +1,7 @@
 import { zh, LOCALE, lang, shown, paren, ENUM, isEn } from './i18n';
 import { cityShown } from './goals';
-import { Application, Container, Graphics, Rectangle, RendererType, canvasUtils } from 'pixi.js';
-import { boundTintCaches } from './canvastint';
+import { Application, Container, Graphics, Rectangle } from 'pixi.js';
+import { boundPixiCaches } from './graphicspool';
 import { AutoBuildUI } from './autobuildui';
 import { project, unproject, rotateCamera, cameraTurnFade, screenL, type Camera, type Facing } from './camera';
 import { City, iso as defaultIso, zoomAt, seeded, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone } from './core';
@@ -88,7 +88,7 @@ if(!evalAllowed)await import('pixi.js/unsafe-eval');
 // is the main cost and makes each page step take seconds; the tests check state, not pixels.
 const E2E=new URLSearchParams(location.search).has('e2e');
 const app=new Application();await app.init({resizeTo:window,backgroundAlpha:0,antialias:!E2E,resolution:E2E?1:Math.min(devicePixelRatio,2),autoDensity:true});
-if(app.renderer.type===RendererType.CANVAS)boundTintCaches(canvasUtils as never);
+boundPixiCaches(app.renderer);
 $('#scene').appendChild(app.canvas);
 // Cars sit between ground and buildings: buildings never stand on roads, so only shadows (correctly) fall over them.
 // Lamp light pools sit on the ground untinted, so they glow when the scene darkens; fx (birds, leaves, cloud shadows) floats above the city; sky (rain, snow) is in screen space.
