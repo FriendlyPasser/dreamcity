@@ -133,8 +133,8 @@ test('incinerators only replace utility construction when actual waste power exc
   if(r.edit.t==='service'){assert.equal(r.edit.kind,'utility');assert.ok(applyEdit(city,sim,r.edit).ok);}
  }
 });
-test('repairs waste-power connections before reserving money for an unnecessary utility plant',()=>{
- for(const end of [28,32])for(const width of [1,2])for(const money of [width*20-1,width*20,100,10000]){
+test('repairs waste-power connections while reserving maintenance instead of an unnecessary utility plant',()=>{
+ for(const end of [28,32])for(const width of [1,2])for(const money of [width*20,200+width*20,200+width*20+1,10000]){
   const city=new City(32),sim=newState(1);sim.money=money;sim.demand={r:1,c:0,i:0};
   for(let x=0;x<end;x++)city.roads[16*32+x]=1;
   city.place('home',8,14,1);city.place('garbage',14,14,1)!.store=100;city.place('incinerator',20,13,1);
@@ -144,12 +144,33 @@ test('repairs waste-power connections before reserving money for an unnecessary 
   assert.equal(analyze(city,sim).utility.capacity,0);
   assert.equal(lotBlock(city,analyze(city,sim),sim,lot),'utility');
   const before=city.serialize(),r=autoStep(city,sim);assert.deepEqual(city.serialize(),before);
-  if(money<width*20){assert.ok('pause' in r);assert.match(r.pause,/修复道路/);continue;}
+  if(money<200+width*20+1){assert.ok('pause' in r);assert.match(r.pause,/资金/);continue;}
   assert.ok('edit' in r);assert.equal(r.edit.t,'road');assert.ok(applyEdit(city,sim,r.edit).ok);
   const restored=analyze(city,sim);assert.ok(restored.utility.capacity>restored.utility.demand);
   assert.equal(lotBlock(city,restored,sim,lot),null);
   assert.equal([...city.buildings.values()].some(b=>b.kind==='utility'),false);
   if(money===10000){const next=autoStep(city,sim);assert.ok('edit' in next);assert.equal(next.edit.t,'zone');}
+ }
+});
+test('an unaffordable reconnection falls through to zoning on ready lots',()=>{
+ const city=new City(32),sim=newState(1);sim.money=220;sim.demand={r:1,c:0,i:0};
+ for(const [a,b] of [[0,8],[20,28]])for(let x=a;x<b;x++)city.roads[16*32+x]=1;
+ city.place('utility',0,14,1);
+ const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,'zone');assert.ok(applyEdit(city,sim,r.edit).ok);
+});
+test('a reconnection cannot spend funds reserved for a needed utility plant',()=>{
+ const city=new City(32),sim=newState(1);sim.money=3200;sim.demand={r:1,c:0,i:0};
+ for(const [a,b] of [[0,8],[11,16]])for(let x=a;x<b;x++)city.roads[16*32+x]=1;
+ const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,'service');
+ if(r.edit.t==='service')assert.equal(r.edit.kind,'utility');assert.ok(applyEdit(city,sim,r.edit).ok);assert.equal(sim.money,200);
+});
+test('a reconnection with no growable lots or power benefit does not take priority',()=>{
+ for(const plant of ['utility','incinerator'] as const){
+  const city=new City(32),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};
+  for(let y=0;y<32;y++)for(let x=17;x<32;x++)city.terrain[y*32+x]=1;
+  for(let x=0;x<28;x++){city.terrain[16*32+x]=0;if(x<8 || x>=20)city.roads[16*32+x]=1;}
+  city.place(plant,0,13,1);
+  const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,plant==='utility'?'zone':'service');
  }
 });
 test('does not lay a parallel stub into a one-tile strip with no developable lots',()=>{

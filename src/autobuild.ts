@@ -1,9 +1,9 @@
-import { City, ZONE_OF, housesPeople, yuan, specs, type Zone } from './core';
+import { City, ZONE_OF, housesPeople, yuan, specs, type Point, type Zone } from './core';
 import { analyze, demandOf, POLLUTION_EMISSIONS, SERVICES, utilitySupply, serviceBudget, type SimState } from './sim';
-import { landReason, serviceSpot, type Edit } from './edits';
+import { applyEdit, landReason, serviceSpot, type Edit } from './edits';
 import { zoneRule } from './challenges';
 import { austerityBuildRefusal } from './loans';
-import { neighbours, roadAccess } from './traffic';
+import { neighbours, roadAccess, roadComponents } from './traffic';
 import { developmentRoad, roadReservations } from './autobuildroads';
 
 function buffer(n:number) {
@@ -51,12 +51,34 @@ export function autoStep(city: City, sim: SimState): { edit: Edit } | { pause: s
  cx/=count||1;cy/=count||1;
  const distance=(x:number,y:number)=>(x-cx)**2+(y-cy)**2;
  const safe=(patch:number[])=>zones.some(z=>patch.every(i=>z===3?!unsafeIndustry[i]:z===1?!unsafeHome[i]:true));
- const repair=developmentRoad(city,sim,roads,empty,available,safe,reserved,distance,0,true);
- if(repair.edit)return {edit:repair.edit};
- if(Number.isFinite(repair.needed))return moneyPause(repair.needed,'修复道路');
- const supply=[...city.buildings.values()].some(b=>b.kind==='incinerator')?analyze(city,sim).utility:utilitySupply(city,serviceBudget(sim,'utility'));
+ const wastePower=[...city.buildings.values()].some(b=>b.kind==='incinerator');
+ const supply=wastePower?analyze(city,sim).utility:utilitySupply(city,serviceBudget(sim,'utility'));
  const needsUtility=supply.capacity<=supply.demand;
  const reserve=SERVICES.utility.upkeep+(needsUtility?SERVICES.utility.cost:0);
+ const comp=roadComponents(city),growth=new Set<number>();
+ for(let i=0;i<n*n;i++){
+  const root=access[i];if(root<0 || connected[root])continue;
+  const x=i%n,y=(i/n)|0,z=city.zones[i] as Zone;
+  if(z && demandOf(sim.demand,z)>.1 && !city.cells[i] && !landReason(city,{x,y}))growth.add(comp[root]);
+  if(x+1>=n || y+1>=n)continue;
+  const patch=[i,i+1,i+n,i+n+1];
+  if(safe(patch) && patch.every(j=>empty(j%n,(j/n)|0) && !reserved[j] && access[j]>=0 && comp[access[j]]===comp[root]))growth.add(comp[root]);
+ }
+ const repairReserve=(a:Point,b:Point,joined:ReadonlySet<number>)=>{
+  const connectsLots=[...joined].some(i=>growth.has(comp[i]));
+  if(!connectsLots && !(wastePower && needsUtility))return;
+  let nextSupply=supply;
+  if(wastePower && needsUtility){
+   const trial=City.from(city.serialize());
+   if(!applyEdit(trial,{...sim},{t:'road',a,b,level:1}).ok)return;
+   nextSupply=analyze(trial,sim).utility;
+  }
+  const needsPlant=nextSupply.capacity<=nextSupply.demand;
+  if(!connectsLots && needsPlant)return;
+  return SERVICES.utility.upkeep+(needsPlant?SERVICES.utility.cost:0);
+ };
+ const repair=developmentRoad(city,sim,roads,empty,available,safe,reserved,distance,reserve,repairReserve);
+ if(repair.edit)return {edit:repair.edit};
  if(sim.money<reserve)return moneyPause(reserve,needsUtility?'水电站及维护':'水电维护');
  if(needsUtility && serviceBudget(sim,'utility')<=0)return {pause:'水电经费为零，请先恢复水电经费'};
  const freshStreet=!!city.land && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
