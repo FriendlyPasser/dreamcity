@@ -310,6 +310,7 @@ export function explainWealth(
   traffic?: { employment?: { homes: ReadonlyMap<number, { by: number[]; minutes: number }> } };
  } | null,
  sim: { taxes: Pick<Taxes, 'r' | 'res'> },
+ nursery: ReadonlyMap<number, number> = nurseryCoverage(city),
 ): WealthCardInfo {
  const hb = analysis?.econ?.homes.get(b.id);
  const empMap = analysis?.traffic?.employment?.homes;
@@ -323,7 +324,7 @@ export function explainWealth(
 
  let workers = 0;
  if (emp) for (let i = 0; i < emp.by.length; i++) workers += emp.by[i];
- const workforce = Math.round(pop * workforceShareOf(b, nurseryCoverage(city).get(b.y*city.size+b.x)));
+ const workforce = Math.round(pop * workforceShareOf(b, nursery.get(b.y*city.size+b.x)));
  const jobless = !!empMap && pop > 1e-9 && (workforce > 0 ? workers < workforce * 0.6 : false);
  const commuteLow = !!emp && Number.isFinite(emp.minutes) && emp.minutes >= COMMUTE_LOW_MIN;
  const avgWage = workers > 0 && hb ? hb.wages / workers : 0;

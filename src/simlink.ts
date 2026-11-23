@@ -14,6 +14,7 @@ export type LinkEvents = {
  snapshot(s: Snapshot, use: 'stale' | 'current', buildings: Building[] | null): void;
 };
 export class SimLink {
+ private buildingMonth: SimState['buildingMonth'] = null;
  readonly ledger = new EditLedger();
  private mirror = new BuildingMirror(); private dumps = new Map<number, (d: DumpReply) => void>(); private dumpId = 0;
  constructor(private port: Port, private on: LinkEvents, private timers: { set(f: () => void, ms: number): number; clear(id: number): void } =
@@ -39,6 +40,8 @@ export class SimLink {
   if (m.type === 'dump') { this.dumps.get(m.id)?.(m); this.dumps.delete(m.id); return; }
   const use = this.ledger.snapshot(m.seq);
   if (use === 'old-city') return;
+  if (m.buildingMonth !== undefined) this.buildingMonth = m.buildingMonth;
+  m.sim.buildingMonth = this.buildingMonth;
   // Every delta of this city is merged, stale ones included: later ones build on it.
   this.mirror.apply(m.buildings);
   this.on.snapshot(m, use, use === 'current' ? this.mirror.list(m.buildings) : null);

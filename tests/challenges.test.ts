@@ -130,7 +130,7 @@ test('bus ridership saves: current streak round-trips, legacy starts unobserved,
  s.lines = [{ id: 1, name: '1 路', color: 0, stops: [], riderDays: 6 }];
  const raw = toStored({ city: city.serialize(), sim: s, savedAt: 1 });
  assert.equal(readSave(structuredClone(raw)).sim.lines[0].riderDays, 6);
- for (const version of [44, 45]) assert.equal(readSave({ ...structuredClone(raw), version }).sim.lines[0].riderDays, undefined);
+ for (const version of [44, 45, 46]) assert.equal(readSave({ ...structuredClone(raw), version }).sim.lines[0].riderDays, undefined);
  for (const riderDays of [-1, 8, .5, '7']) {
   const bad = structuredClone(raw) as any; bad.sim.lines[0].riderDays = riderDays;
   assert.throws(() => readSave(bad), SaveContentError);

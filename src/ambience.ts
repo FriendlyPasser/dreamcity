@@ -2,7 +2,7 @@
 // Nothing here touches the simulation or the save.
 import type { Graphics } from 'pixi.js';
 import { DAY_SECONDS, daylight, weatherOf, weatherTint, type Season, type Weather } from './seasons';
-import { INK } from './art';
+import { INK, mix } from './art';
 type Rect = { x0: number; y0: number; x1: number; y1: number };
 type Bird = { x: number; y: number; vx: number; vy: number; phase: number };
 type Leaf = { x: number; y: number; ground: number; vx: number; phase: number; color: number; life: number };
@@ -12,7 +12,13 @@ export type AmbientView = { world: Rect; screen: { w: number; h: number }; zoom:
 const LEAF: Partial<Record<Season, number[]>> = { autumn: [0xf6c343, 0xeaa92e, 0xf2bb3e], spring: [0xf6b9cb, 0xfbd5df, 0xfdfaf2] };
 export class Ambience {
  clock = DAY_SECONDS*.3; // start the first visit at about 07:00
- alwaysDay = false;
+ private dayOverride = false;
+ lightTransitionMs = 1000;
+ private lightFrom: ReturnType<typeof daylight> | null = null;
+ private lightElapsed = 0;
+ get alwaysDay(){return this.dayOverride;}
+ set alwaysDay(on:boolean){if(on===this.dayOverride)return;this.lightFrom=this.light;this.lightElapsed=0;this.dayOverride=on;}
+ lightFrame(dt:number){if(this.lightFrom){this.lightElapsed+=Math.max(0,dt)*1000;if(this.lightElapsed>=this.lightTransitionMs)this.lightFrom=null;}}
  weather: Weather = 'clear';
  forced: Weather | null = null; // acceptance checks only
  // Photo mode (#83): a held time of day and weather. The clock stops, particles keep moving, and release() puts the light back.
@@ -31,7 +37,12 @@ export class Ambience {
  get posed() { return !!this.pose; }
  hold(time: number | null, weather: Weather | null) { this.pose = { time, weather, mix: this.pose?.mix ?? { ...this.mix } }; }
  release() { if (this.pose) this.mix = this.pose.mix; this.pose = null; }
- get light() { const d = daylight(this.time); return { ...d, tint: weatherTint(d.tint, this.mix) }; }
+ get light() {
+  const d=daylight(this.time),target={...d,tint:weatherTint(d.tint,this.mix)};
+  if(!this.lightFrom||this.pose||this.lightTransitionMs<=0)return target;
+  const t=Math.min(1,this.lightElapsed/this.lightTransitionMs),k=t*t*(3-2*t),from=this.lightFrom;
+  return {night:from.night+(target.night-from.night)*k,dusk:from.dusk+(target.dusk-from.dusk)*k,tint:mix(from.tint,target.tint,k)};
+ }
  // dt in seconds; running is false while paused (the clock and particles freeze).
  update(dt: number, running: boolean, v: AmbientView) {
   if (this.pose) running = true; // a posed scene stays alive (rain falls, birds fly) on a stopped clock
