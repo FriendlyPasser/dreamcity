@@ -64,7 +64,15 @@ test('工具选项：住宅密度与公共设施选项完整可见，工具仍�
   // #78: from 城区 the 大型 switch swaps in the six 3×3 facilities.
   await game.dc(d => d.setMilestone(4));
   await page.click('[data-size="large"]');
-  await expectClickable(page, ['[data-service]:not([hidden])', '[data-size]', '[data-tool]'], 'large service options');
+  // Compact pickers intentionally scroll; each facility must be reachable, not visible all at once.
+  const largeServices = page.locator('[data-service]:not([hidden])');
+  for (let i = 0; i < await largeServices.count(); i++) {
+    const service = largeServices.nth(i);
+    await service.scrollIntoViewIfNeeded();
+    await expectClickable(page, [`[data-service="${await service.getAttribute('data-service')}"]`, '[data-tool]'], 'large service options');
+  }
+  await page.locator('[data-size="large"]').scrollIntoViewIfNeeded();
+  await expectClickable(page, ['[data-size]', '[data-tool]'], 'service size options');
 });
 
 test('工具选项：道路等级（小路 / 街道 / 大道）完整可见、可点 @layout', async ({ page, game }) => {
