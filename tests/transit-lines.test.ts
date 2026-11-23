@@ -24,6 +24,17 @@ function corridor(len = 70) {
 const town = (money = 50000): SimState => ({ ...newState(), money, milestone: 2 });
 const line = (stops: number[], extra: Partial<BusLine> = {}): BusLine => ({ id: 1, name: '1 路', color: LINE_COLORS[0], stops, ...extra });
 
+test('undoing line deletion after a day restores stops but not stale rider days', () => {
+ const { c, a, b } = corridor(), s = town();
+ s.lines = [line([a, b], { riderDays: 7 })]; s.nextLine = 2;
+ const e: Edit = { t: 'unline', id: 1 }, pre = beginUndo(c, s, e)!;
+ assert.ok(applyEdit(c, s, e).ok); const rec = finishUndo(c, s, pre);
+ step(c, s);
+ assert.ok(applyEdit(c, s, { t: 'undo', rec }).ok);
+ assert.deepEqual(s.lines[0].stops, [a, b]);
+ assert.equal(s.lines[0].riderDays, undefined);
+});
+
 test('vehicles: a line with more vehicles carries more and costs more, at every budget', () => {
  const { c, a, b } = corridor();
  for (const budget of [.5, 1, 1.5]) {

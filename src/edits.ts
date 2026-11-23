@@ -215,7 +215,10 @@ function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
  if (u.event) return undoEvent(sim, u, u.event);
  if (u.lines) {
   if (!sameLines(sim.lines, u.lines.after)) return fail(`无法撤销${u.label}：公交线路之后又改过了。`);
-  sim.lines = copyLines(u.lines.before); sim.nextLine = u.lines.next;
+  sim.lines = copyLines(u.lines.before).map(({ riderDays: _, ...line }) => {
+   const current = sim.lines.find(l => l.id === line.id);
+   return current && sameList(current.stops, line.stops) && current.riderDays !== undefined ? { ...line, riderDays: current.riderDays } : line;
+  }); sim.nextLine = u.lines.next;
   return { ok: true, sound: 'demolish', msg: `已撤销${u.label}。` };
  }
  if (u.lanes && !sameList(sim.lanes, u.lanes.after)) return fail(`无法撤销${u.label}：公交专用道之后又改过了。`);
