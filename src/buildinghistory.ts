@@ -1,6 +1,6 @@
 import type { City } from './core';
 import type { Analysis, SimState } from './sim';
-import { inspectBuilding, type BuildingReport } from './inspect';
+import { buildingInspectionContext, inspectBuilding, type BuildingReport } from './inspect';
 import { cityNames } from './names';
 import { monthLabel } from './seasons';
 
@@ -21,9 +21,10 @@ export function countBuildingDay(city: City, s: SimState, a: Analysis) {
 
 export function settleBuildingMonth(city: City, s: SimState, a: Analysis) {
  const reports: Record<number, BuildingReport> = {}, names = cityNames(city, s.streets), lastDay = { ...s, day: s.day-1 };
+ const context = buildingInspectionContext(city);
  for (const b of city.buildings.values()) {
   const sum = s.buildingSums[b.id] ?? { days: 0, turnover: 0, profit: 0, raw: [0, 0, 0] };
-  const report: BuildingReport = JSON.parse(JSON.stringify(inspectBuilding(city, lastDay, a, b, names, sum)));
+  const report: BuildingReport = JSON.parse(JSON.stringify(inspectBuilding(city, lastDay, a, b, names, sum, context)));
   reports[b.id] = report;
  }
  s.buildingMonth = { day: s.day, label: monthLabel(s.day-1), reports };

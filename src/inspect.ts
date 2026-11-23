@@ -220,7 +220,12 @@ export type BuildingReport = {
  age?: Readonly<AgeShare>; recentMoveIn?: boolean;
 };
 
-export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | null, b: Building, names?: CityNames, month?: BuildingMonthSum): BuildingReport {
+export function buildingInspectionContext(city: City) {
+ return { nursery: nurseryCoverage(city), campus: workingUniversity(city) };
+}
+type BuildingInspectionContext = ReturnType<typeof buildingInspectionContext>;
+
+export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | null, b: Building, names?: CityNames, month?: BuildingMonthSum, context?: BuildingInspectionContext): BuildingReport {
  const n = city.size, idx = b.y*n+b.x, z = ZONE_OF[b.kind], occ = b.occ ?? 1;
  const zero = { garbage: 0, utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  const age = housesPeople(z) ? readAge(b) : undefined;
@@ -242,7 +247,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  const books: [string, string][] = [];
  if (hb && hb.income > 0) books.push(['收入', `每天 ${money(hb.income)}（工资 ${money(hb.wages)}）· 交税 ${money(hb.tax)}`]);
  if (housesPeople(z)) {
-  const edu = educationOf(b), nursery = nurseryCoverage(city).get(idx) ?? 0, workforce = workersOf(b, nursery);
+  const edu = educationOf(b), nursery = (context?.nursery ?? nurseryCoverage(city)).get(idx) ?? 0, workforce = workersOf(b, nursery);
   const library = analysis?.library.get(idx) ?? libraryCoverage(city, serviceBudget(sim, 'school')).get(idx) ?? 0;
   books.push(['图书馆助学', `覆盖 ${pct(library)} · 教育增长 ${(100*EDUCATION.rise*libraryGrowthMultiplier(library)).toFixed(1)}% 差距 / 天（${libraryGrowthMultiplier(library).toFixed(2)}×）；只加快上升，不改变学校目标或回落速度 · 满意度 +${(100*LIBRARY.bonus*library).toFixed(1)} 个百分点`]);
   books.push(['受教育程度', `${edu < .3 ? '低' : edu < .7 ? '中等' : '高'} · ${pct(edu)}`]);
@@ -258,7 +263,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  if ((fb || month) && offersJobs(z)) {
   const turnover = month?.turnover ?? fb!.turnover, profit = month?.profit ?? fb!.profit;
   books.push([month ? '上月营业额' : '今天营业额', money(turnover)], [month ? '上月利润' : '今天利润', `${profit < 0 ? '−' : '+'}${money(Math.abs(profit))}`]);
-  const campus = workingUniversity(city);
+  const campus = context ? context.campus : workingUniversity(city);
   if (campus && (z === 2 || z === 6)) books.push(['大学客流', `营业额 +${(universityCustom(campus, b)*100).toFixed(1)}% · 周边 ${UNIVERSITY.reach} 格内距离衰减`]);
   if (campus && z === 7) books.push(['大学研究', `电器产能 +${UNIVERSITY.output*100}% · 仍需零件与货运容量`]);
   if (analysis) books.push(...sourceRows(analysis, b.id));
@@ -329,7 +334,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   reasons, why, tourists: analysis?.tourists ?? sim.tourists,
   employment: job ? { workers: job.workers, employed: job.workers-job.jobless, internal: job.internal, jobless: job.jobless, gap: job.gap } : null,
   filled: analysis && offersJobs(z) ? analysis.traffic.employment.filled.get(b.id) ?? 0 : null,
-  food, goods, books, transit, facility: facilityRows(city, sim, analysis, b),
+  food, goods, books, transit, facility: facilityRows(city, sim, analysis, b, context),
   homeMoney: hb ? { income: hb.income, wages: hb.wages, tax: hb.tax } : undefined,
   library: housesPeople(z) ? analysis?.library.get(idx) ?? libraryCoverage(city, serviceBudget(sim, 'school')).get(idx) ?? 0 : undefined,
   needs, worstNeed: worst,
@@ -365,10 +370,10 @@ export function sourceRows(a: Pick<Analysis, 'food' | 'daily' | 'appl'>, id: num
 }
 // Card rows of a facility (#78): coverage reach at today's budget, its own capacity, and its catchment's residents against the
 // capacity of every facility sharing it (the same numbers the overload reason uses); for a plant, its supply and the city's.
-function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building): [string, string][] | null {
+function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building, context?: BuildingInspectionContext): [string, string][] | null {
  if(isWaste(b.kind))return wasteRows(b,sim,a);
  if (b.kind === 'university') {
-  const open = !!workingUniversity(city);
+  const open = !!(context ? context.campus : workingUniversity(city));
   return [
    ['校园', open ? '临街开放 · 每城一座 · 4×4' : '没有临街 · 研究与客流暂停'],
    ['科技研究', `全城科技园电器产能 +${open ? UNIVERSITY.output*100 : 0}%（需原料与货运容量）`],

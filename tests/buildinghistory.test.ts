@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { City } from '../src/core';
 import { analyze, newState, step } from '../src/sim';
 import { countBuildingDay, settleBuildingMonth } from '../src/buildinghistory';
-import { settledBuildingCard } from '../src/inspect';
+import { buildingInspectionContext, inspectBuilding, settledBuildingCard } from '../src/inspect';
 import { monthLabel } from '../src/seasons';
 import { decodeSaveFile, encodeSaveFile, readSave, toStored } from '../src/savefile';
 import { SimHost, type DumpReply, type Snapshot, type ToHost } from '../src/simhost';
@@ -16,6 +16,21 @@ function district() {
  city.place('utility', 20, 12);
  return { city, sim, forest, shop };
 }
+
+test('shared inspection context preserves home, business and university reports', () => {
+ const city = new City(32), sim = newState();
+ for (let x = 0; x < 30; x++) city.roads[15*32+x] = 1;
+ const home = city.place('home', 6, 13)!;
+ city.place('nursery', 2, 13);
+ city.place('shop', 12, 13);
+ const campus = city.place('university', 20, 11)!;
+ const a = analyze(city, sim), context = buildingInspectionContext(city);
+ assert.ok(context.nursery.get(home.y*32+home.x)! > 0);
+ assert.equal(context.campus?.id, campus.id);
+ for (const b of city.buildings.values()) assert.deepEqual(
+  inspectBuilding(city, sim, a, b, undefined, undefined, context), inspectBuilding(city, sim, a, b),
+ );
+});
 
 test('worker settlement records monthly money totals and daily average output, frozen until the next month', () => {
  const { city, sim, forest, shop } = district();
