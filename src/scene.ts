@@ -1,5 +1,5 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
-import { City, iso, drawOrder, depthKey, type Building } from './core';
+import { City, iso, uniso, drawOrder, depthKey, type Building } from './core';
 import { ArtCache, artKey, isSeamlessPlot, plotMaskOf, INK, mix } from './art';
 import { ROAD_REACH, type SimState, type Analysis } from './sim';
 import { trashRatio, trashSource } from './garbage';
@@ -193,12 +193,40 @@ export function Scene(view:SceneView,actions:SceneActions){
  }
  const STREET_FONT=['Source Han Serif SC','Noto Serif SC','Songti SC','Hiragino Mincho ProN','serif'];
  const streetAngle=(axis:Street['axis'])=>Math.atan2(axis==='x'?16:-16,32);
- function paintShoppingSign(c:ShoppingCluster){
-  const n=view.city.size,p=iso(c.tile%n+.5,Math.floor(c.tile/n)+.5),angle=streetAngle(c.street.axis);
+ type Obstacle={building:Building;top:number;height:number};
+ function signPosition(c:ShoppingCluster,angle:number,width:number,obstacles:Obstacle[]){
+  const n=view.city.size,axis=c.street.axis,along=(t:number)=>axis==='x'?t%n:Math.floor(t/n),mid=along(c.tile);
+  const tiles=c.street.tiles.filter(t=>along(t)>=c.first-3&&along(t)<=c.last+3)
+   .sort((a,b)=>Math.abs(along(a)-mid)-Math.abs(along(b)-mid)||Number(b===c.tile)-Number(a===c.tile));
+  const cos=Math.cos(angle),sin=Math.sin(angle),halfHeight=width*Math.abs(sin)+11*cos;
+  const samples=[-width,-width/2,0,width/2,width].flatMap(u=>[-9,0,9].map(v=>uniso(u*cos-v*sin,u*sin+v*cos)));
+  let fallback=iso(c.tile%n+.5,Math.floor(c.tile/n)+.5),rise=Infinity;
+  for(const tile of tiles){
+   const p=iso(tile%n+.5,Math.floor(tile/n)+.5);
+   const hits=(y:number)=>{
+    const at=uniso(p.x,y);
+    // In screen projection a vertical ray moves equally along both ground axes.
+    return obstacles.filter(({building:b,top,height})=>top<=y+halfHeight&&samples.some(d=>{
+     const x=at.x+d.x,y=at.y+d.y;
+     return Math.max(0,b.x-x,b.y-y)<Math.min(height/32,b.x+b.w-x,b.y+b.d-y);
+    }));
+   };
+   let y=p.y,blocked=hits(y);
+   if(!blocked.length)return p;
+   while(blocked.length){
+    y=Math.min(...blocked.map(b=>b.top))-halfHeight-1;
+    blocked=hits(y);
+   }
+   if(p.y-y<rise){rise=p.y-y;fallback={x:p.x,y};}
+  }
+  return fallback;
+ }
+ function paintShoppingSign(c:ShoppingCluster,obstacles:Obstacle[]){
+  const angle=streetAngle(c.street.axis);
   const t=new Text({text:c.street.name,style:{fontFamily:STREET_FONT,fontSize:16,fontWeight:'bold',fill:0xfff4d1}});
   t.scale.x=Math.min(1,106/t.width);
+  const w=t.width/2+12,p=signPosition(c,angle,w+1,obstacles),g=new Graphics();
   t.anchor.set(.5);t.position.set(p.x,p.y);t.rotation=angle;
-  const w=t.width/2+12,g=new Graphics();
   g.position.set(p.x,p.y);g.rotation=angle;
   g.roundRect(-w,-10,w*2,20,5).fill(0x315d50).stroke({color:0xdcae69,width:1.5});
   for(const x of [-w+5,w-5])g.poly([x-2,0,x,-3,x+2,0,x,3]).fill(0xffc65c);
@@ -207,10 +235,11 @@ export function Scene(view:SceneView,actions:SceneActions){
  function paintStreetNames(force=false){
   const showNames=view.camera.zoom>=NAME_ZOOM,show=view.camera.zoom>=.8;
   view.streetLayer.visible=showNames;view.shoppingSigns.visible=show&&!view.underground.on;if(!show)return;
-  const key=`${cityVersion}|${showNames}|${JSON.stringify(view.sim.streets)}`;
+  const {streets,clusters}=streetLayout(showNames);
+  const key=`${cityVersion}|${showNames}|${JSON.stringify(view.sim.streets)}|${clusters.length?objectsKey:''}`;
   if(!force&&key===streetPaint.key)return;
   for(const t of streetPaint.texts)t.destroy();view.streetLayer.removeChildren();streetPaint={key,texts:[]};
-  const {streets,clusters}=streetLayout(showNames),style={fontFamily:STREET_FONT,fontSize:13,fill:INK,align:'center' as const,fontWeight:'500' as const};
+  const style={fontFamily:STREET_FONT,fontSize:13,fill:INK,align:'center' as const,fontWeight:'500' as const};
   const byStreet=new Map<Street,ShoppingCluster[]>();
   for(const c of clusters){const row=byStreet.get(c.street);if(row)row.push(c);else byStreet.set(c.street,[c]);}
   if(showNames)for(const s of streets){
@@ -226,7 +255,13 @@ export function Scene(view:SceneView,actions:SceneActions){
     view.streetLayer.addChild(t);streetPaint.texts.push(t);
    }
   }
-  for(const c of clusters)paintShoppingSign(c);
+  if(clusters.length){
+   const obstacles:Obstacle[]=[];
+   for(const b of view.ordered)for(const s of [view.sprites.get(b.id),old.get(b.id)]){
+    if(s)obstacles.push({building:b,top:s.by,height:iso(b.x,b.y).y-s.by+5});
+   }
+   for(const c of clusters)paintShoppingSign(c,obstacles);
+  }
  }
  let trashRoads:{version:number;access:Int32Array}|null=null;
  function paintTrashBags(){

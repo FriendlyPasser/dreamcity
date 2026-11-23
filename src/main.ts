@@ -258,7 +258,7 @@ const scene=Scene({
  facadeOf:(...args)=>facadeOf(...args),visibleBounds:(...args)=>visibleBounds(...args)
 });
 function applyLayerLight(){infoLayer.alpha=underground.on?0:layerFade.alpha;objects.alpha=underground.on?1:layerFade.dim;festive.ground.alpha=festive.air.alpha=objects.alpha;}
-function render(){scene.paintTrashBags();scene.paintSky();applyLayerLight();cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);groundChunks.paintGround();paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on);scene.paintStreetNames();scene.updateObjects();paintFestive();toolsUI.paintHover();updateHud();}
+function render(){scene.paintTrashBags();scene.paintSky();applyLayerLight();cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);groundChunks.paintGround();paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on);scene.updateObjects();scene.paintStreetNames();paintFestive();toolsUI.paintHover();updateHud();}
 function setTransitionMs(ms:number){const duration=Number.isFinite(ms)?Math.max(0,ms):0;scene.transitionMs=groundChunks.transitionMs=duration;layerFade.scale=duration/3000;ambience.lightTransitionMs=duration/3;layerFade.update(0);}
 setTransitionMs(E2E?0:3000);
 function finishTransitions(){scene.updateObjects();groundChunks.finishTransitions();scene.finishTransitions();render();}

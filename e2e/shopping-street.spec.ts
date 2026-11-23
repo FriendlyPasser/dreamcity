@@ -6,7 +6,7 @@ import { THRIVING_DAYS, shoppingClusters } from '../src/shoppingstreet';
 import { streetsOf } from '../src/names';
 import { newState, step } from '../src/sim';
 
-function streetSave() {
+function streetSave(obstructed = false) {
  const city = new City(), sim = newState(), offset = (city.size-32)/2;
  sim.cityName = '商店街测试城';
  for (let x = 0; x < city.size; x++) city.roads[(16+offset)*city.size+x] = 1;
@@ -20,23 +20,25 @@ function streetSave() {
  const streets = streetsOf(city).list;
  for (let i = 1; i < THRIVING_DAYS; i++) step(city, sim);
  expect(shoppingClusters(city, streets)).toEqual([]);
- const save = encodeSaveFile({ city: city.serialize(), sim, savedAt: 1 });
+ const before = encodeSaveFile({ city: city.serialize(), sim, savedAt: 1 });
  step(city, sim);
  const [cluster] = shoppingClusters(city, streets);
  expect(cluster?.shops).toHaveLength(3);
+ if (obstructed) expect(city.place('highrise', 15+offset, 17+offset)).not.toBeNull();
+ const save = obstructed ? encodeSaveFile({ city: city.serialize(), sim, savedAt: 1 }) : before;
  return { save, x: cluster.tile%city.size, y: Math.floor(cluster.tile/city.size) };
 }
 
-async function signPixels(page: Page, png: Buffer, point: { x: number; y: number }) {
- return page.evaluate(async ({ url, x, y }) => {
+async function signPixels(page: Page, png: Buffer, point: { x: number; y: number }, radius = 75) {
+ return page.evaluate(async ({ url, x, y, radius }) => {
   const img = new Image(); img.src = url; await img.decode();
   const canvas = document.createElement('canvas'); canvas.width = img.width; canvas.height = img.height;
   const ctx = canvas.getContext('2d')!; ctx.drawImage(img, 0, 0);
-  const { data } = ctx.getImageData(Math.round(x)-75, Math.round(y)-35, 150, 70);
+  const { data } = ctx.getImageData(Math.round(x)-radius, Math.round(y)-Math.ceil(radius/2), radius*2, radius);
   let pixels = 0;
   for (let i = 0; i < data.length; i += 4) if (data[i] === 0x31 && data[i+1] === 0x5d && data[i+2] === 0x50) pixels++;
   return pixels;
- }, { url: `data:image/png;base64,${png.toString('base64')}`, ...point });
+ }, { url: `data:image/png;base64,${png.toString('base64')}`, ...point, radius });
 }
 
 test('the same road gains its shopping sign as shops trade, with the HUD hidden', async ({ page, game }, info) => {
@@ -70,4 +72,21 @@ test('the same road gains its shopping sign as shops trade, with the HUD hidden'
  await game.look(x+.5, y+.5, defaultZoom);
  const afterDefault = await page.screenshot({ path: info.outputPath('after-default.png') });
  expect(await signPixels(page, afterDefault, await game.screenOf(x, y))).toBeGreaterThan(100);
+});
+
+test('a foreground high-rise cannot hide the mature street name', async ({ page, game }, info) => {
+ const { save, x, y } = streetSave(true);
+ await page.emulateMedia({ reducedMotion: 'reduce' });
+ await game.boot();
+ const speed = await game.speed();
+ if (speed !== '0') await page.locator(`[data-speed="${speed}"]`).click();
+ await page.locator('#import-file').setInputFiles({ name: 'shopping-street.json', mimeType: 'application/json', buffer: Buffer.from(save) });
+ await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('商店街测试城');
+ await game.settled();
+ await game.look(x+.5, y+.5, await game.dc(d => d.camera.zoom));
+ await game.dc(d => { d.setTime(.5); d.setWeather('clear'); });
+ await page.keyboard.press('h');
+ await expect(page.locator('body')).toHaveClass(/ui-hidden/);
+ const image = await page.screenshot({ path: info.outputPath('foreground-highrise.png') });
+ expect(await signPixels(page, image, await game.screenOf(x, y), 150)).toBeGreaterThan(250);
 });
