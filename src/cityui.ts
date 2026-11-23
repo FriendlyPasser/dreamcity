@@ -28,7 +28,7 @@ import { Ambience } from './ambience';
 import { Sound } from './audio';
 import { normalizeCityName, DEFAULT_CITY_NAME, DEMO_CITY_NAME } from './goals';
 import { softById } from './events';
-import { SPEED_GLYPH, SPEED_LABEL, type Tool, type Layer } from './tools';
+import { SPEED_GLYPH, SPEED_LABEL, PAUSE_ICON, type Tool, type Layer } from './tools';
 import { createChallenge, startChallenge, challengeById } from './challenges';
 import { wireWelcome, pickedMode, pickedChallenge } from './challengeui';
 import type { Shown } from './scene';
@@ -95,8 +95,8 @@ type CityUIActions={
 };
 export function CityUI(view:CityUIView,actions:CityUIActions){
  const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
- // No separate pause button: clicking the running speed pauses, and that button shows ⏸ until it is clicked again to resume.
- function setSpeed(s:number){view.speed=s;if(s)view.lastSpeed=s;view.link.speed(s);actions.updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===view.lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?zh`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?zh`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
+ // No separate pause button: clicking the running speed pauses, and that button shows a pause icon until it is clicked again to resume.
+ function setSpeed(s:number){view.speed=s;if(s)view.lastSpeed=s;view.link.speed(s);actions.updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===view.lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));if(paused)b.innerHTML=PAUSE_ICON;else b.textContent=SPEED_GLYPH[n];b.setAttribute('aria-label',paused?zh`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?zh`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
  document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===view.speed?0:n);});
  function replaceCity(next:City,nextSim:SimState){view.celeb.cancel();view.growth.clear();view.landed.clear();view.albumDue=[];view.glow=0;$('#banner-skip').hidden=true;if(view.expandView){view.expandView=false;$('#expand-bar').hidden=true;}view.city=next;view.sim=nextSim;view.analysis=null;view.selectedLot=null;view.coveragePreview=null;view.previewKey='';view.previewChunks=new Set();view.born.clear();view.selectedId=null;actions.hideBuildingCard();view.hud.reset();view.vehicles.clear();view.ambience.reset();for(const s of view.sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}view.sprites.clear();view.cache.clear();for(const t of view.streetPaint.texts)t.destroy();view.streetLayer.removeChildren();view.streetPaint={key:'',texts:[]};view.season=seasonOf(view.sim.day);
   view.occlusionTraffic=null;actions.loadWorker();setSpeed(view.speed);view.groundChunks.resetChunks();view.cityVersion++;actions.refreshUnlocks();actions.home();view.eventDeferred=null;eventAnnounced=null;if(view.eventDlg.open)view.eventDlg.close();if(industryDialog().open)industryDialog().close();if(serviceDialog().open)serviceDialog().close();if(peopleDialog().open)peopleDialog().close();syncSoftEvent(true);}

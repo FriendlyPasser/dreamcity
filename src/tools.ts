@@ -20,6 +20,7 @@ export const TOOL_INFO:Record<Tool,{icon:string;label:string;desc:string;hint:st
 // The 树木 tool's options (#78): a street tree (-1) or one of the street decorations (index into DECORS). [option, name, tile line, hint].
 export const GREENS:[number,string,string,string][]=[[-1,zh('银杏树'),zh`¥${TREE_COST} · 净化空气`,zh('银杏或樱花，随季节换颜色，还能吸一点周边的污染')],
  ...DECORS.map((d,i)=>[i,d.label,`¥${d.cost} · 1×1`,d.line] as [number,string,string,string])];
+export const PAUSE_ICON='<svg viewBox="0 0 12 12" width="0.95em" height="0.95em" aria-hidden="true" style="vertical-align:-0.1em"><rect x="2" y="1.5" width="2.8" height="9" rx="0.8" fill="currentColor"/><rect x="7.2" y="1.5" width="2.8" height="9" rx="0.8" fill="currentColor"/></svg>';
 export const SPEED_GLYPH=['⏸','▶','▶▶','▶▶▶'],SPEED_LABEL=[zh('暂停'),zh('一倍速'),zh('二倍速'),zh('三倍速')];
 // The 住宅区 tool paints one of four residential zones, picked in the tool bar: low, medium or high density, or mixed-use.
 // [zone, name, tile line, tool hint]; the hints state each type's trade-off (#27, numbers from `npm run balance`).
