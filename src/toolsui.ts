@@ -251,7 +251,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  }
  function inspectAt(tile:Point,building?:Building){
   const a=view.analysis;if(view.layer!=='transit'||!a)return false;
-  const id=emptyLineAt(a.transit.plan,a.transit.riders,view.city.inside(tile.x,tile.y)?tile.y*view.city.size+tile.x:-1,building?.id,inspected);
+  const id=emptyLineAt(a.transit.plan,a.transit.riders,view.city.inside(tile.x,tile.y)?tile.y*view.city.size+tile.x:-1,building?.id,inspected,view.underground.on);
   inspected=id;paintHover();return id!==null;
  }
  $('#line-inspection-close').onclick=()=>{inspected=null;paintHover();};

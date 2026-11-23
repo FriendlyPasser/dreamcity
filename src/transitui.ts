@@ -41,8 +41,9 @@ export function lineListHtml(lines: BusLine[], plan: TransitPlan | null, riders:
   return `<li${l.mode === 'tram' ? ' class="tram"' : ''}><i style="background:${hex(l.color)}"></i><b>${esc(l.name)}</b>${tag}<span>${stat}</span>${veh}${inspect}<button type="button" class="btn-text" data-line-edit="${l.id}">${zh`编辑`}</button><button type="button" class="btn-text" data-line-del="${l.id}">${zh`删除`}</button></li>`;
  }).join('');
 }
-export function emptyLineAt(plan: TransitPlan, riders: readonly number[], tile: number, building: number | undefined, selected: number | null) {
- const matches = plan.lines.filter((l, k) => l.ok && riders[k] === 0 && (l.path.includes(tile) || l.stopRoad.includes(tile) || (building !== undefined && l.stops.includes(building))));
+export function emptyLineAt(plan: TransitPlan, riders: readonly number[], tile: number, building: number | undefined, selected: number | null, underground = false) {
+ const matches = plan.lines.filter((l, k) => l.ok && riders[k] === 0 && (!underground || l.kind === 'metro')
+  && (l.path.includes(tile) || l.stopRoad.includes(tile) || (building !== undefined && l.stops.includes(building))));
  return matches.length ? matches[(matches.findIndex(l => l.id === selected)+1)%matches.length].id : null;
 }
 export const CATCHMENT_INK = { road: 0x647c85, home: 0x078368, work: 0xbd6616, both: 0x8857b2 };

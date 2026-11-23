@@ -46,6 +46,17 @@ test('catchment follows the same road access as commuters and changes when a sto
  assert.deepEqual(after.data.buildings.map(e => [e.b.id, e.home, e.work]), [[home.id, true, false], [work.id, false, true]]);
 });
 
+test('underground clicks only hit visible metro lines, while surface clicks can cycle through both', () => {
+ const { first, near, road, inspect } = scenario();
+ const { plan } = inspect([first, near]);
+ const overlapping = { ...plan, lines: [plan.lines[0], { ...plan.lines[0], id: 8, kind: 'metro' as const }] };
+ const tile = road(25, 20);
+ assert.equal(emptyLineAt(overlapping, [0, 0], tile, undefined, null), 7);
+ assert.equal(emptyLineAt(overlapping, [0, 0], tile, undefined, 7), 8);
+ assert.equal(emptyLineAt(overlapping, [0, 0], tile, undefined, null, true), 8);
+ assert.equal(emptyLineAt(overlapping, [0, 1], tile, undefined, null, true), null);
+});
+
 test('the direct line is compared only against an observed commute, with an unknown fallback', () => {
  const { first, near, inspect } = scenario();
  const { data, traffic, plan } = inspect([first, near]);
