@@ -1,19 +1,7 @@
 import { test, expect, expectClickable, inside, viewport, boxOf } from './fixtures';
 import { readFile } from 'node:fs/promises';
 import { industryRows } from '../src/industry';
-import type { Page } from '@playwright/test';
-
-async function runToDay(page: Page, target: number) {
- await page.evaluate(() => (window as any).dreamcity.setDayMs([Infinity, Infinity, Infinity, 100]));
- const speed = page.locator('[data-speed="3"]');
- if (await speed.getAttribute('aria-pressed') !== 'true') await speed.evaluate(e => (e as HTMLButtonElement).click());
- await page.waitForFunction(day => {
-  const d = (window as any).dreamcity;
-  if (d.sim.day < day) return false;
-  d.setDayMs([Infinity, Infinity, Infinity, Infinity]);
-  return true;
- }, target, { timeout: 90_000 });
-}
+import { runToDay } from './monthstats';
 
 // #103 step 5: the industry panel. Opens from the 产业 entry on the info rail; one row per commodity, fully visible at every
 // viewport (@layout: 1440×900, 1280×800, 960×600, 390×844); a link jumps to that commodity's supply layer.
@@ -27,6 +15,7 @@ test('产业面板：三种商品各一张流量卡，在视口内完整可见�
   await expect(dlg).toBeVisible();
   await expect(dlg.locator('.ind-row')).toHaveCount(3);
   await expect(dlg.locator('.ind-name')).toHaveText([/食物/, /日用品/, /电器/]);
+  if (vp.width === 1440) await page.screenshot({ path: 'test-results/industry-settled.png' });
   const [box] = await boxOf(page, ['#industry-dialog']);
   expect(inside(box, vp), `panel inside the viewport ${JSON.stringify(box)}`).toBe(true);
   expect(await dlg.evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'no sideways overflow').toBe(true);
@@ -82,6 +71,7 @@ test.describe('触屏流量详情', () => {
 test.use({ hasTouch: true });
 test('产业流量图：空城无假流量，自由建造的大数量保留完整数字且不溢出 @layout', async ({ page, game }) => {
   await game.boot();
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   await game.newCity();
   if (await page.locator('#guide-skip').isVisible()) await page.click('#guide-skip');
   // Guided starts leave the utility picker open; close it before using the rail on a phone.
@@ -117,7 +107,7 @@ test('产业流量图：空城无假流量，自由建造的大数量保留完�
     retail: 3_000_000, fed: 2_200_000/3_000_000,
     });
   }
-  sim.monthStats = { day: 30, industry: industryRows({ food: { stats: sim.food as any }, daily: { stats: sim.daily as any }, appl: { stats: sim.appl as any } }) };
+  sim.monthStats = { ...(sim.monthStats as object), day: 30, industry: industryRows({ food: { stats: sim.food as any }, daily: { stats: sim.daily as any }, appl: { stats: sim.appl as any } }) };
   await page.locator('#import-file').setInputFiles({ name:'large-flow.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(g)) });
   await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('大数量流量校验');
   await expect(page.locator('#money')).toHaveText('不限');
@@ -192,6 +182,7 @@ test('产业统计：首月等待、月内稳定、打开时原子切换至上�
  await page.click('#rail-food');
  const rows = page.locator('#industry-rows'), title = page.locator('#industry-title');
  await expect(rows).toHaveText('首月结算后可查看');
+ await page.screenshot({ path: 'test-results/industry-first-month.png' });
  await runToDay(page, 30);
  await expect(title).toHaveText('产业 · 建城第 1 年 · 9 月');
  const frozen = await rows.innerHTML();

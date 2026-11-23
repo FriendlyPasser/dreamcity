@@ -677,6 +677,7 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 .svc-groups .tile{min-width:70px}
 .svc-row{border:1.5px solid var(--outline-soft);border-radius:var(--r-md);background:var(--raised);padding:6px 10px;display:grid;gap:3px}
 .svc-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:var(--fs-sm)}
+.stat-month{font-size:var(--fs-min);font-weight:400;white-space:nowrap}
 .svc-meta{font-size:var(--fs-min);color:var(--soft)}
 .svc-stats{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:var(--fs-min);color:var(--muted)}
 .svc-ctrl{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}

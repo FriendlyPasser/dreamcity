@@ -11,6 +11,7 @@ const int = (v: number) => Math.round(v).toLocaleString('zh-CN');
 const pct = (v: number) => `${Math.round(v*100)}%`, pts = (v: number) => `${Math.round(v*100)} 点`, min = (v: number) => `${v.toFixed(1)} 分`;
 // Month a point closes ("3 月"): the point is recorded on the first day after the month ends.
 export const monthLabel = (p: Pick<MonthPoint, 'day'>) => `${monthOf(p.day-1)+1} 月`;
+export const statMonthLabel = (day: number) => `${dateLabel(day-1).split(' · ')[0]} · ${monthLabel({ day })}`;
 // higherIsGood: null when neither direction is better by itself.
 function row(key: string, title: string, h: MonthPoint[], get: (p: MonthPoint) => number, show: (v: number) => string, step: (v: number) => string, higherIsGood: boolean | null, lines?: TrendLine[], note?: string): TrendRow {
  const v = h.map(get), last = v[v.length-1], first = v[0], d = v.length > 1 ? last-first : 0;
@@ -57,5 +58,5 @@ export function formatTrends(s: Pick<SimState, 'history' | 'historyFrom' | 'day'
   const tone = r.good === null ? '' : r.good ? ' good' : ' bad';
   return `<li class="trend" data-trend="${r.key}"><div class="trend-head"><span>${r.title}</span><b>${r.latest}</b><em class="delta${tone}" title="与 ${monthLabel(shown[0])} 相比">${r.delta}</em></div>${svg}${r.note ? `<small>${r.note}</small>` : ''}</li>`;
  }).join('');
- return `<p class="note soft" id="trend-note">${historyNote(s, shown)}</p>${rows.length ? `<ul class="trends">${body}</ul>` : ''}`;
+ return `<p class="note soft" id="trend-note">${shown.length ? `${statMonthLabel(shown[shown.length-1].day)} · ` : ''}${historyNote(s, shown)}</p>${rows.length ? `<ul class="trends">${body}</ul>` : ''}`;
 }

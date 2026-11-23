@@ -1,6 +1,7 @@
 // Stable DOM while the worker publishes new totals: only labels, geometry and marks change under the pointer.
 import { industryNumber as number, CHAIN_LAYER, type IndustryRow, type Node, type Short, type Stage } from './industry';
-import { statMonthLabel, type MonthStats } from './monthstats';
+import type { MonthStats } from './monthstats';
+import { paintStatsTitle } from './monthstatsui';
 import { industryFlow, FLOW_KEYS } from './industryflow';
 import { ICON } from './tools';
 import type { ChainBalance, ChainId, ChainStats } from './goods';
@@ -136,7 +137,7 @@ function paintRow(el: HTMLElement, r: IndustryRow) {
 export function paintIndustry(input: MonthStats | null) {
  latest = input;
  const box = $('#industry-rows');
- $('#industry-title').textContent = input ? `产业 · ${statMonthLabel(input.day)}` : '产业';
+ paintStatsTitle('#industry-title', '产业', input?.day);
  for (const selector of ['.ind-detail', '.ind-legend', '.ind-stages']) document.querySelector<HTMLElement>(selector)!.style.display = input ? '' : 'none';
  if (!input) { box.textContent = '首月结算后可查看'; delete box.dataset.month; return; }
  const rows = input.industry;

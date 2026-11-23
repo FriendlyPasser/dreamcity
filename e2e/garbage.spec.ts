@@ -1,6 +1,7 @@
 import { test, expect, expectClickable } from './fixtures';
 import { City } from '../src/core';
-import { newState, census, computeDemand } from '../src/sim';
+import { newState, census, computeDemand, analyze } from '../src/sim';
+import { captureMonthStats } from '../src/monthstats';
 import { encodeSaveFile } from '../src/savefile';
 import { GARBAGE } from '../src/garbage';
 
@@ -13,6 +14,7 @@ function wasteTown(full=false){
  city.place('recycler',16,21);city.place('incinerator',20,21);
  const landfill=city.place('landfill',24,21)!;landfill.fill=full?GARBAGE.landfillCap:GARBAGE.landfillCap*.5;
  const counts=census(city);sim.pop=counts.pop;sim.jobs=counts.cJobs+counts.iJobs;sim.demand=computeDemand(counts,sim.taxes,sim.happiness);
+ sim.day=30;sim.monthStats=captureMonthStats(city,sim,analyze(city,sim));
  return encodeSaveFile({city:city.serialize(),sim,savedAt:1});
 }
 test('垃圾：分类、预算、图层、四种设施与卡片 @layout',async({page,game},info)=>{
@@ -73,7 +75,7 @@ test('填埋场已满：从卡片改造成公园并撤销',async({page,game})=>{
  expect(await game.dc(d=>d.ready)).toBe(false);
  await page.evaluate(()=>(window as any).releaseStartup());
  await page.waitForFunction(()=>(window as any).dreamcity.ready);
- expect(await game.dc(d=>d.sim.day)).toBe(0);
+ expect(await game.dc(d=>d.sim.day)).toBe(30);
  expect(await game.dc(d=>d.camera.zoom)).toBe(1.2);
  await expect(page.locator('#landfill-park')).toBeVisible();
  await page.click('#landfill-park');await game.settled();expect((await game.tile(landfill.x,landfill.y)).kind).toBe('citypark');

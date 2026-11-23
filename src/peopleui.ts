@@ -2,9 +2,9 @@
 import { ZONE_OF, housesPeople, specs, type Building, type City } from './core';
 import type { Spot } from './blockers';
 import type { Analysis, SimState } from './sim';
-import { NEED_KINDS, NEED_LABEL, peopleReport, type NeedKind, type NeedRow } from './people';
+import { NEED_KINDS, NEED_LABEL, type NeedKind, type NeedRow } from './people';
 import { ageSummary } from './age';
-import { wealthSummary } from './wealth';
+import { paintStatsTitle } from './monthstatsui';
 import { addresses, streetAt, streetsOf } from './names';
 import { compareYears, yearParagraph } from './yearbook';
 
@@ -186,24 +186,28 @@ function makeAgeBar(label: string, share: readonly [number, number, number], pop
 
 /** Repaint population dialog contents in place from the latest city, sim, and analysis. */
 export function paintPeople(city: City, sim: SimState, analysis: Analysis | null, sel?: PopSelection) {
- const rep = peopleReport(city, sim, analysis);
+ const stats = sim.monthStats;
+ paintStatsTitle('#pop-title', '居民生活得怎么样', stats?.day);
+ paintYearbook(sim);
+ for (const id of ['pop-flow', 'pop-age', 'pop-needs']) document.getElementById(id)!.style.display = stats ? '' : 'none';
+ if (!stats) { document.querySelector('#pop-summary')!.textContent = '首月结算后可查看'; return; }
+ const rep = stats.people;
  const sum = document.querySelector<HTMLElement>('#pop-summary')!;
  sum.textContent = `居民 ${rep.pop.toLocaleString('zh-CN')} 人 · 岗位 ${rep.jobs.toLocaleString('zh-CN')} · 在岗 ${rep.employed.toLocaleString('zh-CN')} · 幸福 ${Math.round(rep.happiness * 100)}%${rep.commute ? ` · 平均通勤 ${Math.round(rep.commute)} 分` : ''}`;
- paintYearbook(sim);
 
  const flow = document.querySelector<HTMLElement>('#pop-flow')!;
  flow.textContent = '';
  const counts = document.createElement('div');
  counts.className = 'pop-flow-counts';
- counts.textContent = `本月迁移：搬入 +${rep.movedIn} 人 · 搬出 −${rep.movedOut} 人`;
+ counts.textContent = `统计月迁移：搬入 +${rep.movedIn} 人 · 搬出 −${rep.movedOut} 人`;
  const reasons = document.createElement('div');
  reasons.className = 'pop-flow-reasons';
  if (rep.reasons.length) {
   reasons.textContent = `主要搬出原因：${rep.reasons.map(r => `${r.label} ${r.count} 人`).join('、')}`;
  } else {
-  reasons.textContent = rep.movedOut > 0 ? '主要搬出原因：零星调整' : '本月暂无居民搬出';
+  reasons.textContent = rep.movedOut > 0 ? '主要搬出原因：零星调整' : '统计月暂无居民搬出';
  }
- const ws = wealthSummary(city, analysis?.econ?.homes);
+ const ws = stats.wealth;
  const wealthLine = document.createElement('div');
  wealthLine.className = 'pop-wealth-line';
  if (ws.pop > 0) {
@@ -224,9 +228,9 @@ export function paintPeople(city: City, sim: SimState, analysis: Analysis | null
  yr.textContent = ageSum.year.day >= 0
   ? `3月1日自然结算：出生 +${ageSum.year.births} · 长大 ${ageSum.year.grewUp} · 老人离开 −${ageSum.year.left}`
   : '每年 3 月 1 日结算出生、长大与老人离开';
- ageEl.append(makeAgeBar('全城年龄', ageSum.city.share, ageSum.city.pop));
+ ageEl.append(makeAgeBar('全城年龄', stats.age.share, stats.age.pop));
  if (ageSum.selected && ageSum.selected.pop > 0) {
-  ageEl.append(makeAgeBar(`街区：${ageSum.selected.name}`, ageSum.selected.share, ageSum.selected.pop));
+  ageEl.append(makeAgeBar(`当前街区（实时）：${ageSum.selected.name}`, ageSum.selected.share, ageSum.selected.pop));
  }
  ageEl.append(yr);
 

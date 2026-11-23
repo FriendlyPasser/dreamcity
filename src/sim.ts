@@ -1031,6 +1031,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  res.milestones = advanceMilestone(s, !limitsOf(s).noRewards);
  res.goals = claimReadyGoals(city, s);
  if (!s.free && s.money > moneyPreRew) bm.rewards += s.money - moneyPreRew;
+ const monthStats = (s.day+1)%30 === 0 ? captureMonthStats(city, { ...s, day: s.day+1 }, a) : null;
  s.day++;
  if (s.day%30===0) {
   res.monthEnd = true;
@@ -1105,7 +1106,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
   s.yearFlow = noYearFlow();
  }
  pinFree(s); // goals and wishes may have paid out
- if (res.monthEnd) s.monthStats = captureMonthStats(s, a);
+ if (monthStats) s.monthStats = monthStats;
  return res;
 }
 export { dateLabel } from './seasons';

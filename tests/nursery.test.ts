@@ -101,7 +101,7 @@ test('nursery placement, town unlock, cost, school-budget upkeep, undo and free 
 test('nursery kind and education survive v40 saves; invalid nursery footprints fail', () => {
  const { city, sim, near } = fixture(); city.place('nursery', 4, 11); near.edu = .65;
  const game = { city: city.serialize(), sim, savedAt: 1 };
- assert.equal(SAVE_VERSION, 44);
+ assert.equal(SAVE_VERSION, 45);
  const back = decodeSaveFile(encodeSaveFile(game));
  assert.equal(back.city.buildings.find(b => b.kind === 'nursery')!.w, 2);
  assert.equal(back.city.buildings.find(b => b.id === near.id)!.edu, .65);

@@ -82,6 +82,7 @@
 import { isTaxes } from './taxes';
 import { CHAIN_LAYER, STAGES } from './industry';
 import { CHAINS } from './chains';
+import { SVC_LAYER } from './services';
 import { GARBAGE, isWaste, trashSource } from './garbage';
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
 import { defaultAgeOf, noPopYear } from './age';
@@ -133,7 +134,6 @@ export function versionOf(raw: unknown): number {
 }
 // MIGRATIONS[v] turns a version-v save into version v+1.
 export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
- 44: raw => ({ ...raw, version: 45, sim: isObj(raw.sim) ? { ...raw.sim, monthStats: null } : raw.sim }),
  1: raw => ({ format: SAVE_FORMAT, version: 2, savedAt: raw.savedAt ?? 0, city: raw.city, sim: raw.sim }),
  2: raw => ({ ...raw, version: 3, sim: isObj(raw.sim) ? { ...raw.sim, history: [], historyFrom: raw.sim.day } : raw.sim }),
  3: raw => ({ ...raw, version: 4, sim: isObj(raw.sim) ? {
@@ -265,6 +265,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  40: raw => ({ ...raw, version: 41, sim: isObj(raw.sim) ? { ...raw.sim, tunnels: [] } : raw.sim }),
  41: raw => ({ ...raw, version: 42 }),
  42: raw => ({ ...raw, version: 43, sim: isObj(raw.sim) ? { ...raw.sim, installments: [], nextInstallmentId: 1 } : raw.sim }),
+ 44: raw => ({ ...raw, version: 45, sim: isObj(raw.sim) ? { ...raw.sim, monthStats: null } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -459,6 +460,37 @@ function checkSim(raw: unknown): SimState {
     const n = r.nodes[j];
     if (!isObj(n) || n.stage !== stage || typeof n.label !== 'string' || n.label.length > 100 || !fin(n.value) || n.value < 0 || (n.capacity !== null && (!fin(n.capacity) || n.capacity < 0)) || typeof n.short !== 'boolean') bad('monthStats.nodes');
    }
+  }
+  const text = (v: unknown, max = 500) => typeof v === 'string' && v.length <= max;
+  const positive = (v: unknown) => typeof v === 'number' && fin(v) && v >= 0;
+  const ratio = (v: unknown) => positive(v) && (v as number) <= 1;
+  const numbers = (v: unknown, keys: readonly string[]) => isObj(v) && keys.every(k => positive(v[k]));
+  const spot = (v: unknown) => numbers(v, ['x','y','w','d','tx','ty','tiles']) && isObj(v) && (v.id === undefined || int(v.id, 1, 2**31-1));
+  const p = m.people;
+  if (!numbers(p, ['pop','jobs','employed','jobless','happiness','commute','movedIn','movedOut']) || !ratio(p.happiness)) bad('monthStats.people');
+  if (!Array.isArray(p.reasons) || p.reasons.length > NEED_KINDS.length || !p.reasons.every(r => isObj(r) && NEED_KINDS.includes(r.kind) && text(r.label) && positive(r.count))) bad('monthStats.people.reasons');
+  if (!Array.isArray(p.needs) || p.needs.length !== NEED_KINDS.length) bad('monthStats.people.needs');
+  for (const [i, kind] of NEED_KINDS.entries()) {
+   const n = p.needs[i];
+   if (!isObj(n) || n.kind !== kind || !text(n.label) || !text(n.desc) || !ratio(n.score) || typeof n.hasPop !== 'boolean') bad('monthStats.people.needs');
+   if (n.worst !== null && (!isObj(n.worst) || !text(n.worst.name) || !ratio(n.worst.score) || !positive(n.worst.pop) || !spot(n.worst.spot))) bad('monthStats.people.worst');
+  }
+  if (!numbers(m.wealth, ['poor','mid','rich','pop','avgSavings'])) bad('monthStats.wealth');
+  if (!isObj(m.age) || !positive(m.age.pop) || !Array.isArray(m.age.share) || m.age.share.length !== 3 || !m.age.share.every(ratio)) bad('monthStats.age');
+  if (!Array.isArray(m.services) || m.services.length !== SERVICE_KINDS.length) bad('monthStats.services');
+  for (const [i, kind] of SERVICE_KINDS.entries()) {
+   const r = m.services[i];
+   if (!numbers(r, ['count','covered','total','budget','upkeep']) || r.kind !== kind || !text(r.label) || r.layer !== SVC_LAYER[kind]) bad('monthStats.services');
+   for (const k of ['demand','capacity','loadResidents'] as const) if (r[k] !== null && !positive(r[k])) bad('monthStats.services.capacity');
+   if (r.share !== null && !ratio(r.share)) bad('monthStats.services.share');
+   if (r.worst !== null && (!isObj(r.worst) || !text(r.worst.name) || !positive(r.worst.lackPop) || !spot(r.worst.spot))) bad('monthStats.services.worst');
+  }
+  const g = m.garbage;
+  if (!numbers(g, ['generated','collected','processed','stored','remaining']) || !Array.isArray(g.facilities) || g.facilities.length > 100000) bad('monthStats.garbage');
+  const ids = new Set<number>();
+  for (const f of g.facilities) {
+   if (!isObj(f) || !int(f.id, 1, 2**31-1) || ids.has(f.id) || !text(f.label) || !Array.isArray(f.rows) || f.rows.length > 10 || !f.rows.every(r => Array.isArray(r) && r.length === 2 && r.every(v => text(v)))) bad('monthStats.garbage.facilities');
+   ids.add(f.id);
   }
  }
  if (!isObj(s.yearFlow)) bad('yearFlow');
