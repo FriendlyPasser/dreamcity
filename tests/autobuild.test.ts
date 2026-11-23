@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, type Kind } from '../src/core';
-import { newState, analyze, POLLUTED_LOT, POLLUTION_EMISSIONS, lotBlock } from '../src/sim';
+import { newState, analyze, GROW_MIN_DEMAND, POLLUTED_LOT, POLLUTION_EMISSIONS, lotBlock } from '../src/sim';
 import { applyEdit } from '../src/edits';
 import { autoStep } from '../src/autobuild';
 import { autoBuildCity } from '../e2e/autobuild-city';
@@ -157,6 +157,32 @@ test('an unaffordable reconnection falls through to zoning on ready lots',()=>{
  for(const [a,b] of [[0,8],[20,28]])for(let x=a;x<b;x++)city.roads[16*32+x]=1;
  city.place('utility',0,14,1);
  const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,'zone');assert.ok(applyEdit(city,sim,r.edit).ok);
+});
+test('brings ungrown zoned lots within road reach at the simulation growth threshold',()=>{
+ for(const demand of [GROW_MIN_DEMAND,(GROW_MIN_DEMAND+.1)/2]){
+  const city=new City(32),sim=newState(1);sim.money=1000;sim.demand={r:demand,c:0,i:0};
+  for(const [a,b] of [[0,8],[20,28]])for(let x=a;x<b;x++)city.roads[16*32+x]=1;
+  city.place('utility',0,14,1);const lot=14*32+13;city.zones[lot]=1;
+  assert.equal(lotBlock(city,analyze(city,sim),sim,lot),'road');
+  const before=city.serialize(),r=autoStep(city,sim);assert.deepEqual(city.serialize(),before);
+  if(demand===GROW_MIN_DEMAND){assert.ok('pause' in r);assert.match(r.pause,/需求/);continue;}
+  assert.ok('edit' in r);assert.equal(r.edit.t,'road');assert.ok(applyEdit(city,sim,r.edit).ok);
+  assert.equal(lotBlock(city,analyze(city,sim),sim,lot),null);
+ }
+});
+test('large disconnected waste-power repairs stay below a 50 ms CPU budget',t=>{
+ const city=new City(256),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};
+ for(let x=0;x<33;x++){city.roads[128*256+x]=1;city.roads[130*256+x]=1;}
+ city.place('home',8,126,1);city.place('garbage',20,131,1)!.store=100;city.place('incinerator',20,125,1);
+ autoStep(city,sim);
+ const cpu:number[]=[],wall:number[]=[];
+ for(let k=0;k<3;k++){
+  const start=process.cpuUsage(),at=performance.now(),r=autoStep(city,sim),used=process.cpuUsage(start);
+  cpu.push((used.user+used.system)/1000);wall.push(performance.now()-at);
+  assert.ok('edit' in r);assert.equal(r.edit.t,'road');
+ }
+ t.diagnostic(`repair step best of 3: ${Math.min(...cpu).toFixed(1)} ms CPU, ${Math.min(...wall).toFixed(1)} ms wall`);
+ assert.ok(Math.min(...cpu)<50,`${cpu.join(', ')} ms CPU`);
 });
 test('a reconnection cannot spend funds reserved for a needed utility plant',()=>{
  const city=new City(32),sim=newState(1);sim.money=3200;sim.demand={r:1,c:0,i:0};
