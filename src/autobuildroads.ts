@@ -3,7 +3,7 @@ import { type SimState, ROAD_REACH } from './sim';
 import { roadPlan, type Edit } from './edits';
 import { roadPlanRule } from './challenges';
 import { ROAD_LEVELS } from './roads';
-import { neighbours } from './traffic';
+import { neighbours, roadComponents } from './traffic';
 
 const DIRECTIONS=[[1,0],[0,1],[-1,0],[0,-1]];
 const STREET_LENGTH=12, STREET_SPACING=8;
@@ -21,15 +21,16 @@ export function roadReservations(city:City, roads:number[], empty:(x:number,y:nu
 }
 
 export function developmentRoad(city:City,sim:SimState,roads:number[],empty:(x:number,y:number)=>boolean,
- available:(x:number,y:number)=>boolean,safe:(patch:number[])=>boolean,reserved:Uint8Array,distance:(x:number,y:number)=>number,reserve:number){
- const n=city.size,origins:{a:Point;dx:number;dy:number}[]=[],connected=new Uint8Array(n*n);
- for(const i of roads)connected[i]=1;
+ available:(x:number,y:number)=>boolean,safe:(patch:number[])=>boolean,reserved:Uint8Array,distance:(x:number,y:number)=>number,reserve:number,repairOnly=false){
+ const n=city.size,origins:{a:Point;dx:number;dy:number}[]=[],comp=roadComponents(city);
+ if(repairOnly && roads.length && !comp.some(c=>c>=0 && c!==comp[roads[0]]))return {edit:undefined,needed:Infinity,water:false,closed:false};
  for(const i of roads)for(const [dx,dy] of DIRECTIONS)origins.push({a:{x:i%n+dx,y:((i/n)|0)+dy},dx,dy});
  if(!roads.length)for(let k=0;k<n;k++){
   origins.push({a:{x:0,y:k},dx:1,dy:0},{a:{x:n-1,y:k},dx:-1,dy:0},{a:{x:k,y:0},dx:0,dy:1},{a:{x:k,y:n-1},dx:0,dy:-1});
  }
  let best:Edit|undefined,score=0,needed=Infinity,water=false,closed=false;
  for(const {a,dx,dy} of origins){
+  const component=city.inside(a.x-dx,a.y-dy)?comp[(a.y-dy)*n+a.x-dx]:-1;
   const path:number[]=[];
   for(let k=0;k<STREET_LENGTH;k++){
    const x=a.x+dx*k,y=a.y+dy*k;
@@ -45,9 +46,9 @@ export function developmentRoad(city:City,sim:SimState,roads:number[],empty:(x:n
    if(length<1 || length>path.length)continue;
    const b={x:a.x+dx*(length-1),y:a.y+dy*(length-1)},newRoad=new Set(path.slice(0,length)),reach=new Set<number>();
    const joined=new Set<number>(),queue=[...newRoad];
-   for(let h=0;h<queue.length;h++)for(const j of neighbours(queue[h],n))if(j>=0 && city.roads[j] && !connected[j] && !joined.has(j)){joined.add(j);queue.push(j);}
-   if(length<3 && !joined.size)continue;
-   for(const i of queue)for(let oy=-ROAD_REACH;oy<=ROAD_REACH;oy++)for(let ox=-ROAD_REACH;ox<=ROAD_REACH;ox++){
+   for(let h=0;h<queue.length;h++)for(const j of neighbours(queue[h],n))if(j>=0 && city.roads[j] && comp[j]!==component && !joined.has(j)){joined.add(j);queue.push(j);}
+   if((repairOnly || length<3) && !joined.size)continue;
+   if(!repairOnly)for(const i of queue)for(let oy=-ROAD_REACH;oy<=ROAD_REACH;oy++)for(let ox=-ROAD_REACH;ox<=ROAD_REACH;ox++){
     const x=i%n+ox,y=((i/n)|0)+oy;
     if(Math.abs(ox)+Math.abs(oy)<=ROAD_REACH && empty(x,y) && !newRoad.has(y*n+x))reach.add(y*n+x);
    }
@@ -61,7 +62,7 @@ export function developmentRoad(city:City,sim:SimState,roads:number[],empty:(x:n
    if(!usable.size && !joined.size)continue;
    const plan=roadPlan(city,sim.money,a,b,1);
    if(plan.blocked || plan.closed || plan.bridges || roadPlanRule(city,sim,plan,1))continue;
-   const cost=plan.cost+reserve+Math.ceil(length*ROAD_LEVELS[1].upkeep);
+   const cost=plan.cost+(repairOnly?0:reserve+Math.ceil(length*ROAD_LEVELS[1].upkeep));
    if(cost>sim.money){needed=Math.min(needed,cost);continue;}
    const value=(usable.size+joined.size)/(1+distance((a.x+b.x)/2,(a.y+b.y)/2)/256);
    if(value>score){score=value;best={t:'road',a,b,level:1};}

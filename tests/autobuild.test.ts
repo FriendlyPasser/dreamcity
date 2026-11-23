@@ -121,16 +121,35 @@ test('does not add plants with existing clean power, or when water/power funding
  const blocked=autoStep(city,sim);assert.ok('pause' in blocked);assert.match(blocked.pause,/水电经费/);
 });
 test('incinerators only replace utility construction when actual waste power exceeds demand',()=>{
- for(const trash of [0,100]){
+ for(const trash of [0,1,32/3,100]){
   const city=new City(32),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};
   for(let x=0;x<32;x++)city.roads[16*32+x]=1;
   city.place('home',8,14,1);
   city.place('garbage',14,14,1)!.store=trash;city.place('incinerator',20,13,1);
   const supply=analyze(city,sim).utility;
-  assert.equal(supply.capacity>supply.demand,trash>0);
+  assert.equal(supply.capacity>supply.demand,trash===100);
   const before=city.serialize(),r=autoStep(city,sim);assert.deepEqual(city.serialize(),before);assert.ok('edit' in r);
-  assert.equal(r.edit.t,trash?'zone':'service');
+  assert.equal(r.edit.t,trash===100?'zone':'service');
   if(r.edit.t==='service'){assert.equal(r.edit.kind,'utility');assert.ok(applyEdit(city,sim,r.edit).ok);}
+ }
+});
+test('repairs waste-power connections before reserving money for an unnecessary utility plant',()=>{
+ for(const end of [28,32])for(const width of [1,2])for(const money of [width*20-1,width*20,100,10000]){
+  const city=new City(32),sim=newState(1);sim.money=money;sim.demand={r:1,c:0,i:0};
+  for(let x=0;x<end;x++)city.roads[16*32+x]=1;
+  city.place('home',8,14,1);city.place('garbage',14,14,1)!.store=100;city.place('incinerator',20,13,1);
+  const lot=15*32+5;city.zones[lot]=1;
+  assert.equal(lotBlock(city,analyze(city,sim),sim,lot),null);
+  for(let x=16;x<16+width;x++)city.roads[16*32+x]=0;
+  assert.equal(analyze(city,sim).utility.capacity,0);
+  assert.equal(lotBlock(city,analyze(city,sim),sim,lot),'utility');
+  const before=city.serialize(),r=autoStep(city,sim);assert.deepEqual(city.serialize(),before);
+  if(money<width*20){assert.ok('pause' in r);assert.match(r.pause,/修复道路/);continue;}
+  assert.ok('edit' in r);assert.equal(r.edit.t,'road');assert.ok(applyEdit(city,sim,r.edit).ok);
+  const restored=analyze(city,sim);assert.ok(restored.utility.capacity>restored.utility.demand);
+  assert.equal(lotBlock(city,restored,sim,lot),null);
+  assert.equal([...city.buildings.values()].some(b=>b.kind==='utility'),false);
+  if(money===10000){const next=autoStep(city,sim);assert.ok('edit' in next);assert.equal(next.edit.t,'zone');}
  }
 });
 test('does not lay a parallel stub into a one-tile strip with no developable lots',()=>{
