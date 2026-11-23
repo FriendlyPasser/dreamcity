@@ -50,6 +50,7 @@ export class Input {
  bindKeyboard(){const c=this.callbacks;
   window.addEventListener('keydown',e=>{if(isModifier(e)){this.panKeys.clear();this.space=false;}if(c.dialogOpen())return;
    if(isTypingTarget(e.target as HTMLElement|null)){if(e.key==='Escape')(e.target as HTMLElement).blur();return;}
+   if((e.code==='Space'||e.code.startsWith('Arrow'))&&e.target instanceof Element&&e.target.closest('#line-diagnosis-details'))return;
    if(e.code==='Space'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
     if(!e.repeat){this.space=true;this.spaceDragged=false;this.spaceOnButton=e.target instanceof HTMLButtonElement||e.target instanceof HTMLElement&&e.target.tagName==='SUMMARY';}
     if(!this.spaceOnButton)e.preventDefault();
