@@ -1,6 +1,7 @@
 // Growth album dialog (#83 part 2), opened from 我的城市: the city's milestone pictures in order, a 现在 picture for the
 // city being played, and 导出拼图 to save them as one sheet. Reads only; pictures are taken by main.ts at each milestone.
 import { zh, shown as named } from './i18n';
+import { cityShown } from './goals';
 import { collageFileName, collageLayout, photoCaption, THUMB, type AlbumPhoto } from './album'
 
 export type AlbumHooks = {
@@ -29,6 +30,7 @@ export function wireAlbum(h: AlbumHooks) {
 }
 
 export async function openAlbum(city: { id: string; name: string }, current: boolean) {
+ city = { ...city, name: cityShown(city.name) }
  if (!hooks) return
  let list: AlbumPhoto[] = []
  try { list = await hooks.load(city.id) } catch { hooks.fail(zh`读不出「${city.name}」的相册。`) }
