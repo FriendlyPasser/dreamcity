@@ -57,7 +57,7 @@ export function autoStep(city: City, sim: SimState): { edit: Edit } | AutoPause 
  cx/=count||1;cy/=count||1;
  const distance=(x:number,y:number)=>(x-cx)**2+(y-cy)**2;
  const safe=(patch:number[],road:ReadonlySet<number>)=>needsUtility
-  ? patch.filter(i=>neighbours(i,n).some(j=>road.has(j))).length>=Math.min(specs.utility.w,specs.utility.d)
+  ? serviceSpot(city,sim,'utility',{x:patch[0]%n,y:(patch[0]/n)|0},(x,y)=>city.road(x,y) || city.inside(x,y) && road.has(y*n+x)).ok
   : zones.some(z=>patch.every(i=>z===3?!unsafeIndustry[i]:z===1?!unsafeHome[i]:true));
  const wastePower=[...city.buildings.values()].some(b=>b.kind==='incinerator');
  const supply=utilitySupply(city,serviceBudget(sim,'utility'));

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, type Kind } from '../src/core';
 import { newState, analyze, step, utilitySupply, GROW_MIN_DEMAND, POLLUTED_LOT, POLLUTION_EMISSIONS, lotBlock } from '../src/sim';
-import { applyEdit, roadPlan } from '../src/edits';
+import { applyEdit, roadPlan, serviceSpot } from '../src/edits';
 import { autoStep } from '../src/autobuild';
 import { autoBuildCity } from '../e2e/autobuild-city';
 import { createNew } from '../src/terrain';
@@ -288,6 +288,19 @@ test('opens a roadside utility site for existing zones without requiring new zon
   assert.ok(applyEdit(city,sim,plant.edit).ok);assert.ok(sim.money>=200);assert.deepEqual(city.zones,before.zones);
   const next=autoStep(city,sim);assert.ok('pause' in next);assert.equal(next.pause,mode==='forbidden-demand'?'挑战规则不允许':'暂时没有建设需求');
  }
+});
+
+test('opens the only utility site when it touches a single tile at a street dead end',()=>{
+ const city=new City(32),sim=newState(1);city.terrain.fill(1);sim.money=3500;sim.demand={r:0,c:0,i:0};
+ for(let x=0;x<12;x++){city.terrain[12*32+x]=0;if(x<7)city.roads[12*32+x]=1;}
+ city.zones[11*32+5]=1;city.terrain[11*32+5]=0;
+ for(let y=13;y<15;y++)for(let x=11;x<13;x++)city.terrain[y*32+x]=0;
+ const p={x:11,y:13},before=city.serialize();assert.equal(serviceSpot(city,sim,'utility',p).ok,false);
+ const road=autoStep(city,sim);assert.deepEqual(city.serialize(),before);assert.ok('edit' in road);assert.equal(road.edit.t,'road');
+ assert.ok(applyEdit(city,sim,road.edit).ok);assert.ok(sim.money>=3200);assert.ok(serviceSpot(city,sim,'utility',p).ok);
+ assert.equal([city.road(11,12),city.road(12,12),city.road(10,13),city.road(10,14),city.road(13,13),city.road(13,14),city.road(11,15),city.road(12,15)].filter(Boolean).length,1);
+ const plant=autoStep(city,sim);assert.ok('edit' in plant);assert.deepEqual(plant.edit,{t:'service',kind:'utility',p});
+ assert.ok(applyEdit(city,sim,plant.edit).ok);assert.deepEqual(city.zones,before.zones);
 });
 
 test('every short pause reason describes its matching city state without mutation',()=>{
