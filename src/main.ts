@@ -92,7 +92,7 @@ $('#scene').appendChild(app.canvas);
 // Cars sit between ground and buildings: buildings never stand on roads, so only shadows (correctly) fall over them.
 // Lamp light pools sit on the ground untinted, so they glow when the scene darkens; fx (birds, leaves, cloud shadows) floats above the city; sky (rain, snow) is in screen space.
 // Ground, lamp pools and info layers are cached per 32×32 chunk.
-const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),trashBags=new Graphics(),undergroundLayer=new Graphics(),metroTrains=new Graphics(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),fx=new Graphics(),overlayLayer=new Container(),overlay=new Graphics(),markerLayer=new Container(),markers=new Graphics(),workMarkers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,undergroundLayer,trashBags,cars,streetLayer,objects,trainLayer,metroTrains,fx,overlayLayer,markerLayer);overlayLayer.addChild(overlay);markerLayer.addChild(markers,workMarkers);
+const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),trashBags=new Graphics(),undergroundLayer=new Graphics(),metroTrains=new Graphics(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),shoppingSigns=new Container(),fx=new Graphics(),overlayLayer=new Container(),overlay=new Graphics(),markerLayer=new Container(),markers=new Graphics(),workMarkers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,undergroundLayer,trashBags,cars,streetLayer,shoppingSigns,objects,trainLayer,metroTrains,fx,overlayLayer,markerLayer);overlayLayer.addChild(overlay);markerLayer.addChild(markers,workMarkers);
 const vehicles=new Vehicles(cars,trainLayer,metroTrains),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
 let occlusionTraffic:Analysis['traffic']|null=null;
 const pedestrians=new Pedestrians();
@@ -245,7 +245,7 @@ const scene=Scene({
  get underground(){return underground;},get groundLayer(){return groundLayer;},
  get lampLayer(){return lampLayer;},get trashBags(){return trashBags;},
  get cars(){return cars;},get trainLayer(){return trainLayer;},
- get objects(){return objects;},get streetLayer(){return streetLayer;},
+ get objects(){return objects;},get streetLayer(){return streetLayer;},get shoppingSigns(){return shoppingSigns;},
  get fx(){return fx;},get vehicles(){return vehicles;},
  get pedestrians(){return pedestrians;},get festive(){return festive;},
  get reducedMotion(){return reducedMotion;},get glow(){return glow;},
@@ -260,7 +260,7 @@ const scene=Scene({
  facadeOf:(...args)=>facadeOf(...args),visibleBounds:(...args)=>visibleBounds(...args)
 });
 function applyLayerLight(){infoLayer.alpha=underground.on?0:layerFade.alpha;objects.alpha=underground.on?1:layerFade.dim;festive.ground.alpha=festive.air.alpha=objects.alpha;workMarkers.visible=layer==='workAccess'&&!underground.on;}
-function render(){scene.paintTrashBags();scene.paintSky();applyLayerLight();if(layer==='workAccess')workAccess.paint(city,analysis?.traffic.employment??null);cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);groundChunks.paintGround();paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on);scene.paintStreetNames();scene.updateObjects();paintFestive();toolsUI.paintHover();updateHud();}
+function render(){scene.paintTrashBags();scene.paintSky();applyLayerLight();if(layer==='workAccess')workAccess.paint(city,analysis?.traffic.employment??null);cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);groundChunks.paintGround();paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on);scene.updateObjects();scene.paintStreetNames();paintFestive();toolsUI.paintHover();updateHud();}
 function setTransitionMs(ms:number){const duration=Number.isFinite(ms)?Math.max(0,ms):0;scene.transitionMs=groundChunks.transitionMs=duration;layerFade.scale=duration/3000;ambience.lightTransitionMs=duration/3;layerFade.update(0);}
 setTransitionMs(E2E?0:3000);
 function finishTransitions(){scene.updateObjects();groundChunks.finishTransitions();scene.finishTransitions();render();}

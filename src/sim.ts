@@ -18,6 +18,7 @@ import { festivalOn, stepFestival, type FestivalNote } from './festivals';
 import { FESTIVAL_FUND, FUNDING_KEYS, fundingOf, monthFunding, newFunding, noFundingSpend, totalFunding, type Funding, type FundingSpend } from './funding';
 import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryGrowthMultiplier, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_FESTIVAL_BOOST } from './neighborhood';
 import type { FoodBalance, FoodStats } from './food';
+import { recordShopDay } from './shoppingstreet';
 import { freightFlow, freightNets, netCargo, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
 import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains } from './chains';
 import { noChain, type ChainBalance, type ChainStats } from './goods';
@@ -954,6 +955,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  s.migrants = migrantRoom(s, a.gates, arrivalSites(city).filter(s => s.station).length, commutePressure(s.pop), a.traffic.avgCommute);
  const gone = new Map<number, number>();
  for (const b of list) {
+  recordShopDay(b, a.food);
   const target = targets.get(b.id)!, o = occOf(b), next = Math.abs(target-o) < .02 ? target : o+Math.sign(target-o)*.02;
   if (housesPeople(ZONE_OF[b.kind]) && next > o) { const e = buildingEntry(a.entry, n, b); if (e >= 0) want.push({ b, e, room: (next-o)*uses(b).r }); continue; }
   if (housesPeople(ZONE_OF[b.kind]) && next < o) {

@@ -1,5 +1,5 @@
 import { zh, shown, lang, saveLang, type Lang } from './i18n';
-import { Container, Text } from 'pixi.js';
+import { Container } from 'pixi.js';
 import { createNew } from './terrain';
 import { PRESET_LABEL, type Preset, City, createDemo, MAP_SIZE } from './core';
 import { ArtCache } from './art';
@@ -71,7 +71,7 @@ type CityUIView={
  selectedLot:{ x: number; y: number; } | null;
  albumDue:{ id: string; level: number; name: string; }[];
  readonly groundChunks:ReturnType<typeof GroundChunks>;
- streetPaint:{ key: string; texts: Text[]; };
+ streetPaint:{ key: string; texts: Container[]; };
 };
 type CityUIActions={
  freshSim:(c: City) => SimState;

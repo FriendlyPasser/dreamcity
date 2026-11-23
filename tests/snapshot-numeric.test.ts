@@ -7,7 +7,8 @@ import { BuildingMirror, SimHost, type Snapshot } from '../src/simhost';
 test('large numeric deltas transfer exactly, preserve property presence and isolate older snapshots', () => {
  const c = new City(64), states: Snapshot[] = [];
  for (let i = 0; i < 40; i++) {
-  const b = c.place('home', 2+(i%8)*4, 2+Math.floor(i/8)*4)!;
+  const b = c.place(i%2 ? 'mixed' : 'home', 2+(i%8)*4, 2+Math.floor(i/8)*4)!;
+  if (b.kind === 'mixed' && i%3 === 1) b.thrivingDays = 23;
   if (i%3 === 0) { b.occ = undefined; b.edu = undefined; b.health = undefined; b.age = undefined; }
   else if (i%3 === 1) { b.occ = .7; b.age = [.2, .6, .2]; b.edu = .3; b.health = .4; }
  }
@@ -20,6 +21,7 @@ test('large numeric deltas transfer exactly, preserve property presence and isol
  let i = 0;
  for (const b of h.city.buildings.values()) {
   b.health = .8;
+  if (b.kind === 'mixed') b.thrivingDays = 24;
   if (i%3 === 0) { b.occ = .5; b.edu = .6; b.age = [.1, .7, .2]; }
   else if (i%3 === 1) { delete b.occ; delete b.edu; delete b.age; }
   else { b.occ = undefined; b.edu = undefined; b.age = undefined; }
@@ -31,12 +33,12 @@ test('large numeric deltas transfer exactly, preserve property presence and isol
  };
  const changed = publish(1);
  assert.equal(changed.buildings.set.length, 0);
- assert.equal(changed.buildings.numeric!.length, 40*8);
+ assert.equal(changed.buildings.numeric!.length, 40*9);
  mirror.apply(changed.buildings);
  const previous = mirror.list(changed.buildings), savedPrevious = structuredClone(previous);
  assert.deepEqual(previous, [...h.city.buildings.values()]);
  assert.deepEqual(original, saved);
- for (const b of h.city.buildings.values()) { delete b.health; b.edu = .9; if (b.age) b.age[0] = .15; }
+ for (const b of h.city.buildings.values()) { delete b.health; delete b.thrivingDays; b.edu = .9; if (b.age) b.age[0] = .15; }
  const later = publish(2);
  mirror.apply(later.buildings);
  assert.deepEqual(mirror.list(later.buildings), [...h.city.buildings.values()]);
@@ -64,7 +66,7 @@ test('large numeric deltas transfer exactly, preserve property presence and isol
 test('numeric deltas reject truncated rows and missing base buildings', () => {
  const mirror = new BuildingMirror();
  assert.throws(() => mirror.apply({ full: true, set: [], ids: new Int32Array(), numeric: new Float64Array(7) }), /invalid numeric/);
- assert.throws(() => mirror.apply({ full: false, set: [], ids: new Int32Array([9]), numeric: new Float64Array([9, 0, 0, 0, 0, 0, 0, 0]) }), /without base/);
+ assert.throws(() => mirror.apply({ full: false, set: [], ids: new Int32Array([9]), numeric: new Float64Array([9, 0, 0, 0, 0, 0, 0, 0, 0]) }), /without base/);
 });
 
 test('mixed numeric batches retain garbage scalars outside the numeric row format', () => {
@@ -83,11 +85,11 @@ test('mixed numeric batches retain garbage scalars outside the numeric row forma
  h.city.buildings.get(landfill.id)!.fill = 120;
  h.handle({ type: 'edit', seq: 2, edit: { t: 'day', day: 1 } }); h.tick(0);
  const mixed = states.at(-1)!.buildings;
- assert.equal(mixed.set.length, 11); assert.equal(mixed.numeric!.length, 32*8);
+ assert.equal(mixed.set.length, 11); assert.equal(mixed.numeric!.length, 32*9);
  mirror.apply(mixed); assert.deepEqual(mirror.list(mixed), [...h.city.buildings.values()]);
  for (const b of h.city.buildings.values()) if (b.kind === 'home') b.occ = .7;
  h.handle({ type: 'edit', seq: 3, edit: { t: 'day', day: 2 } }); h.tick(0);
  const numeric = states.at(-1)!.buildings;
- assert.equal(numeric.set.length, 0); assert.equal(numeric.numeric!.length, 40*8);
+ assert.equal(numeric.set.length, 0); assert.equal(numeric.numeric!.length, 40*9);
  mirror.apply(numeric); assert.deepEqual(mirror.list(numeric), [...h.city.buildings.values()]);
 });

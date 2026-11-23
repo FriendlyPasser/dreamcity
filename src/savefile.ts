@@ -80,6 +80,7 @@
 // 47  Bus city (#194): optional per-line consecutive rider days; old lines start unobserved.
 // 48  Settled monthly statistics (#189): older saves wait for the next settlement; no past report is invented.
 // 49  Wild nature (#196): only newly generated landscapes have wild trees and seed-based ground cover.
+// 50  Shopping streets (#221): optional thrivingDays on shops and mixed-use buildings; older shops start unobserved.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -111,13 +112,15 @@ import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTi
 import { isClean, isCulture } from './neighborhood';
 import { formatBuildingCard, type BuildingReport } from './inspect';
 import { monthLabel } from './seasons';
+import { hasShop } from './shops';
+import { MAX_THRIVING_DAYS } from './shoppingstreet';
 
 function dropWishes(s: Raw): Raw {
  const clean = { ...s };
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 49;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 50;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -279,6 +282,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  46: raw => ({ ...raw, version: 47, sim: isObj(raw.sim) && Array.isArray(raw.sim.lines) ? { ...raw.sim, lines: raw.sim.lines.map(l => { if (!isObj(l)) return l; const { riderDays: _, ...line } = l; return line; }) } : raw.sim }),
  47: raw => ({ ...raw, version: 48, sim: isObj(raw.sim) ? { ...raw.sim, monthStats: null } : raw.sim }),
  48: raw => ({ ...raw, version: 49 }),
+ 49: raw => ({ ...raw, version: 50 }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -379,6 +383,7 @@ function checkCity(raw: unknown): CityData {
   if (o.occ !== undefined && !(fin(o.occ) && (o.occ as number) >= 0 && (o.occ as number) <= 1)) corrupt(zh`${at} 的入住率无效`);
   if (o.edu !== undefined && !(fin(o.edu) && (o.edu as number) >= 0 && (o.edu as number) <= 1)) corrupt(zh`${at} 的受教育程度无效`);
   if (o.health !== undefined && !(fin(o.health) && (o.health as number) >= 0 && (o.health as number) <= 1)) corrupt(zh`${at} 的健康度无效`);
+  if (o.thrivingDays !== undefined && (!hasShop(kind) || !int(o.thrivingDays, 0, MAX_THRIVING_DAYS))) corrupt(zh`${at} 的 ${'thrivingDays'} 无效`);
   let cleanAge: AgeShare | undefined;
   if (o.age !== undefined) {
    const rawAge = o.age;
@@ -414,6 +419,7 @@ function checkCity(raw: unknown): CityData {
   if (o.store !== undefined) clean.store = o.store as number;
   if (o.recyclable !== undefined) clean.recyclable = o.recyclable as number;
   if (o.fill !== undefined) clean.fill = o.fill as number;
+  if (o.thrivingDays) clean.thrivingDays = o.thrivingDays as number;
   buildings.push(clean);
  }
  // A next id at or below an existing id would hand out duplicates; it is derived data, so it is repaired, not rejected.
