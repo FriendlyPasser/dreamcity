@@ -3,18 +3,16 @@
 import { Rectangle, type Application, type Container } from 'pixi.js';
 import { zh, shown as named } from './i18n';
 import { cityShown } from './goals';
-import { iso, type City } from './core';
-import { builtBox } from './celebrate';
 import type { Camera } from './camera';
 import { ALBUM_FRAME, ALBUM_ZOOM, PHOTO_MAX_BYTES, collageFileName, collageLayout, dataBytes, photoCaption, THUMB, type AlbumPhoto } from './album'
 
-type AlbumScene = { app: Application; city: City; camera: Camera; hidden: Container[]; background: string };
+type AlbumScene = { app: Application; center: { x: number; y: number }; camera: Camera; hidden: Container[]; background: string };
 type CaptureHooks = { setCamera: (c: Camera) => void; render: () => void; settle: () => void };
 
-export function renderAlbumImage({ app, city, camera, hidden, background }: AlbumScene, { setCamera, render, settle }: CaptureHooks) {
- const visible=hidden.map(layer=>layer.visible),box=builtBox(city),p=box?iso((box.x0+box.x1)/2,(box.y0+box.y1)/2):iso(city.size/2,city.size/2);
+export function renderAlbumImage({ app, center, camera, hidden, background }: AlbumScene, { setCamera, render, settle }: CaptureHooks) {
+ const visible=hidden.map(layer=>layer.visible);
  try{
-  setCamera({x:innerWidth/2-p.x*ALBUM_ZOOM,y:innerHeight/2-p.y*ALBUM_ZOOM,zoom:ALBUM_ZOOM});
+  setCamera({x:innerWidth/2-center.x*ALBUM_ZOOM,y:innerHeight/2-center.y*ALBUM_ZOOM,zoom:ALBUM_ZOOM});
   hidden.forEach(layer=>{layer.visible=false;});
   render();settle();
   const fw=Math.min(ALBUM_FRAME.w,innerWidth),fh=Math.round(fw*THUMB.h/THUMB.w),frame=new Rectangle(Math.round((innerWidth-fw)/2),Math.round((innerHeight-fh)/2),fw,fh);

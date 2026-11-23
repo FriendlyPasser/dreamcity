@@ -4,7 +4,7 @@ import { Application, Container, Graphics, Rectangle, RendererType, canvasUtils 
 import { boundTintCaches } from './canvastint';
 import { AutoBuildUI } from './autobuildui';
 import { project, unproject, rotateCamera, cameraTurnFade, screenL, type Camera, type Facing } from './camera';
-import { City, zoomAt, seeded, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone } from './core';
+import { City, iso as defaultIso, zoomAt, seeded, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone } from './core';
 import { ArtCache, mix } from './art';
 import { newState, openDemo, census, computeDemand, dateLabel, type SimState, type Analysis } from './sim';
 import { applyEdit, facilityInfo, type Edit, type EditResult, type Facility } from './edits';
@@ -428,7 +428,8 @@ document.querySelectorAll<HTMLButtonElement>('[data-turn]').forEach(b=>b.onclick
 $('#shot').onclick=()=>{sound.click();enterPhoto();};
 let albumMs=0,albumShots=0;
 function albumShot():{image:string;day:number;pop:number}|null{
- const t0=performance.now(),image=renderAlbumImage({app,city,camera,hidden:[overlayLayer,markerLayer,infoLayer,celebLayer,growthLayer],background:hexs(mul(SCENE[1],tint))},
+ const t0=performance.now(),box=builtBox(city),center=box?defaultIso((box.x0+box.x1)/2,(box.y0+box.y1)/2):defaultIso(city.size/2,city.size/2);
+ const image=renderAlbumImage({app,center,camera,hidden:[overlayLayer,markerLayer,infoLayer,celebLayer,growthLayer],background:hexs(mul(SCENE[1],tint))},
   {setCamera:c=>{camera=c;},render,settle:()=>{for(let i=0;i<60&&groundChunks.pending;i++)groundChunks.paintGround();}});
  albumMs=performance.now()-t0;albumShots++;return image?{image,day:sim.day,pop:sim.pop}:null;
 }
@@ -570,7 +571,6 @@ Object.defineProperty(window,'dreamcity',{get:()=>({renderer:app.renderer.name,b
   occlusionWalkers:()=>vehicles.walkers.map(w=>({x:w.x,y:w.y}))} :{}),
  setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},undo:toolsUI.undoLast,undoDepth:()=>ledger.depth,
  // Centre the camera on a tile at a zoom (benchmarks).
- // Take an album picture now without storing it (perf checks): its size in bytes and the time it took.
  party:(size:CelebSize)=>{party(size);return celeb.active;},
  // Growth touches on demand (perf / harness): the first n visible buildings rise again, and up to `trees` visible trees sway. Picture only.
  regrow:(n:number,trees=0)=>{if(reducedMotion.matches)return 0;const now=performance.now();let k=0,t=0;for(const b of ordered){if(k<n&&b.kind!=='tree'){born.set(b.id,now);landed.delete(b.id);k++;}else if(t<trees&&b.kind==='tree'){growth.plant(b.id,now);t++;}}return k+t;},

@@ -96,5 +96,6 @@ test('the album never changes the simulation: no sim, edit or worker imports, an
  for (const f of ['src/album.ts', 'src/albumui.ts']) assert.doesNotMatch(readFileSync(f, 'utf8'), /from '\.\/(sim|edits|simlink|simhost|core)'/, f);
  const main = readFileSync('src/main.ts', 'utf8'), shot = main.slice(main.indexOf('function albumShot'), main.indexOf('wireAlbum({'));
  assert.doesNotMatch(shot, /edit\(|act\(|link\./);
- assert.match(shot, /finally\{camera=keep;/);
+ assert.match(shot, /renderAlbumImage\(/);
+ assert.match(readFileSync('src/albumui.ts', 'utf8'), /finally\{setCamera\(camera\);/);
 });
