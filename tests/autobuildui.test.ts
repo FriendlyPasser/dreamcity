@@ -14,7 +14,7 @@ test('daily mode retries pauses, skips paused days, suppresses automatic undo an
   const ui=AutoBuildUI(()=>view,()=>{edits++;view.seq++;return {ok:true};});
   button.onclick();assert.equal(pressed,'true');ui.tick();assert.equal(edits,0);
   sim.day++;ui.tick();assert.match(note.textContent,/资金/);
-  sim.money=1000;sim.day++;view.speed=0;ui.tick();assert.equal(edits,0);
+  sim.money=10000;sim.day++;view.speed=0;ui.tick();assert.equal(edits,0);
   view.speed=1;ui.tick();assert.equal(edits,1);assert.equal(note.textContent,'');ui.tick();assert.equal(edits,1);
   assert.equal(ui.ack({type:'ack',seq:1,t:'zone',result:{ok:true}}).undo,undefined);
   button.onclick();sim.day++;ui.tick();assert.equal(edits,1);assert.equal(pressed,'false');
