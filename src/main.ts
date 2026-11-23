@@ -234,7 +234,7 @@ function celebrationFrame(dt:number){
 // Any click, wheel or key skips. A click on the map while the camera is moving is swallowed (it would land somewhere the
 // player did not aim); Esc only skips.
 bindCelebrationInput(app.canvas,()=>celeb,endParty);
-const groundChunks=GroundChunks(groundLayer,lampLayer,infoLayer,()=>({city,sim,analysis,season,grid,layer:layerFade.displayed,coveragePreview,camera}),visibleBounds);
+const groundChunks=GroundChunks(groundLayer,lampLayer,infoLayer,()=>({city,sim,analysis,season,grid,layer:layerFade.displayed,coveragePreview,camera}),visibleBounds,app.renderer);
 function visibleBounds(){const p=[uniso(-camera.x/camera.zoom,-camera.y/camera.zoom),uniso((innerWidth-camera.x)/camera.zoom,-camera.y/camera.zoom),uniso(-camera.x/camera.zoom,(innerHeight-camera.y+180)/camera.zoom),uniso((innerWidth-camera.x)/camera.zoom,(innerHeight-camera.y+180)/camera.zoom)];return {x0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.x)))-3),x1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.x)))+3),y0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.y)))-3),y1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.y)))+3)};}
 const scene=Scene({
  get underground(){return underground;},get groundLayer(){return groundLayer;},
@@ -509,6 +509,7 @@ let frames:number[]=[];app.ticker.add(t=>{
  hud.hudFrame();
  if(born.size)scene.applyLight();
  if(groundChunks.pending)groundChunks.paintGround();
+ groundChunks.rasterFrame();
 });
 // Light, weather and particles. The clock runs whenever the game is unpaused.
 let clockText='';
