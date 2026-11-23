@@ -1,5 +1,7 @@
 import { test, expect, inside, viewport } from './fixtures';
 import { runToDay } from './monthstats';
+import { analyze } from '../src/sim';
+import { workAccessCity } from './work-access-city';
 
 // #111: population dialog, 5-need happiness breakdown, and residential building card .needs-bar.
 test('人口面板与建筑卡需求拆解：从信息条与左下角人口打开，完整可见，可跳图层并定位最差街区 @layout', async ({ page, game }) => {
@@ -100,4 +102,62 @@ test('人口统计：首月等待，月内与重开不变，结算后切换', as
  const pop = await game.dc(d => d.sim.monthStats.people.pop);
  await expect(summary).toContainText(`居民 ${pop.toLocaleString('zh-CN')} 人`);
  expect(await read()).not.toEqual(frozen);
+});
+
+test('工作搬出：统计月入口定位当前住宅，改善后不再标记', async ({ page, game }) => {
+ await game.boot();
+ await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
+ async function load(improved = false) {
+  const { city, sim, save } = workAccessCity(improved);
+  const e = analyze(city, sim).traffic.employment;
+  expect(e.jobs).toBeGreaterThan(e.workers);
+  await page.locator('#import-file').setInputFiles({ name: 'work-access.json', mimeType: 'application/json', buffer: Buffer.from(save) });
+  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe(sim.cityName);
+  await game.settled();
+ }
+ await load();
+ const dialog = page.locator('#pop-dialog');
+ await page.click('#rail-jobs');
+ const entry = dialog.locator('#pop-work-map');
+ await expect(entry).toContainText(/工作 \d+ 人/);
+ const monthlyCount = (await entry.innerText()).match(/工作 \d+ 人/)![0];
+ const help = dialog.locator('summary.pop-work-note');
+ const explanation = dialog.getByText(/统计月只记录搬出人数和原因/);
+ await expect(help).toHaveText('统计月 ≠ 当前地图');
+ await expect(help).toHaveAttribute('title', /不是搬出地点/);
+ await expect(explanation).toBeHidden();
+ await help.press('Enter');
+ await expect(explanation).toBeVisible();
+ await expect(help).toBeFocused();
+ await runToDay(page, (await game.state()).day + 1);
+ await expect(explanation).toBeVisible();
+ await expect(help).toBeFocused();
+ await help.press('Space');
+ await expect(explanation).toBeHidden();
+ await help.click();
+ await expect(explanation).toBeVisible();
+ await help.click();
+ await expect(explanation).toBeHidden();
+ await expect(dialog.locator('.pop-work-score')).toHaveCount(0);
+ await entry.click();
+ await expect(dialog).toBeHidden();
+ await expect(page.locator('#layer-legend-name')).toHaveText('当前就业可达性');
+ await expect(page.locator('[data-work-issue="unreachable"]')).toContainText('道路到不了岗位 · 2 栋');
+ await expect(page.locator('[data-work-issue="long"]')).toContainText('平均通勤超过 25 分钟 · 1 栋');
+ await expect(page.locator('[data-work-issue="noVacancy"]')).toContainText('可达岗位已满或无合适空缺 · 1 栋');
+ const first = await game.screenOf(71, 142);
+ await page.locator('[data-work-issue="unreachable"]').click();
+ const second = await game.screenOf(75, 142);
+ expect(second.x).toBeCloseTo(first.x);
+ expect(second.y).toBeCloseTo(first.y);
+ await page.click('#layer-return');
+ await expect(page.locator('#layer-legend')).toBeHidden();
+
+ await load(true);
+ await page.click('#rail-jobs');
+ await expect(dialog.locator('#pop-flow')).toContainText(monthlyCount);
+ await expect(dialog.locator('.pop-work-note')).toHaveText('当前未发现就业可达性问题。');
+ await expect(dialog.locator('[data-need="work"] .pop-need-head b')).toHaveText('7%');
+ await expect(dialog.locator('.pop-work-score')).toHaveText('工作满意度（当前）：白百合町二丁目（34%） · 住宅税率 −66 点');
+ await expect(entry).toHaveCount(0);
 });

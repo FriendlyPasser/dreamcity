@@ -2,9 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, ZONE_OF, housesPeople } from '../src/core';
 import { analyze, newState, openDemo, step } from '../src/sim';
+import { applyEdit } from '../src/edits';
 import { formatBuildingCard, inspectBuilding } from '../src/inspect';
 import { SAVE_VERSION, SaveContentError, decodeSaveFile, encodeSaveFile, migrate, readSave, toStored } from '../src/savefile';
-import { NEED_KINDS, computeSatisfaction, peopleReport, worstNeed } from '../src/people';
+import { NEED_KINDS, computeSatisfaction, currentWorkDiagnosis, peopleReport, worstNeed } from '../src/people';
 import { LINE_COLORS } from '../src/transit';
 import { AGE_RATES, ageOf, ageSummary, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, settleAnnualAge } from '../src/age';
 import { BuildingMirror, SimHost, type Snapshot } from '../src/simhost';
@@ -12,6 +13,64 @@ import { BuildingMirror, SimHost, type Snapshot } from '../src/simhost';
 const stripRoad = (c: City, x0: number, y: number, x1: number) => {
  for (let x = x0; x <= x1; x++) c.roads[y * c.size + x] = 1;
 };
+
+test('current work diagnosis accounts for tier taxes, joblessness and commute in the actual score', () => {
+ const c = new City(64), s = newState();
+ stripRoad(c, 0, 32, 63);
+ const home = c.place('home', 3, 30, 0, 0, { w: 2, d: 2, floors: 6 })!;
+ home.occ = 1;
+ home.age = [0, 1, 0];
+ c.place('shop', 51, 30, 0, 0, { w: 2, d: 2, floors: 1 })!.occ = 1;
+ s.taxes.res = { poor: 9, mid: 20, rich: 9 };
+ const a = analyze(c, s, false), diagnosis = currentWorkDiagnosis(c, s, a);
+ assert.ok(diagnosis);
+ assert.equal(diagnosis.score, a.needs.work[30*c.size + 3]);
+ assert.deepEqual(diagnosis.factors, [
+  { key: 'tax', points: 66 },
+  { key: 'joblessness', points: 25 },
+  { key: 'commute', points: 3 },
+ ]);
+ home.age = [0, 0, 1];
+ assert.equal(currentWorkDiagnosis(c, s, analyze(c, s, false)), null);
+});
+
+test('current work diagnosis does not average distinct streets with the same name', () => {
+ const c = new City(64), s = newState();
+ for (const y of [12, 32]) {
+  stripRoad(c, 0, y, 63);
+  assert.ok(applyEdit(c, s, { t: 'street', at: y*c.size, axis: 'x', name: '同名町' }).ok);
+ }
+ const low = c.place('home', 3, 10, 0, 0, { w: 2, d: 2, floors: 1 })!;
+ const high = c.place('home', 3, 30, 0, 0, { w: 2, d: 2, floors: 6 })!;
+ for (const home of [low, high]) {
+  home.occ = 1;
+  home.age = [0, 1, 0];
+ }
+ c.place('factory', 7, 30, 0, 0, { w: 3, d: 2, floors: 5 })!.occ = 1;
+ const a = analyze(c, s, false);
+ assert.equal(a.needs.work[high.y*c.size + high.x], 1);
+ const diagnosis = currentWorkDiagnosis(c, s, a);
+ assert.ok(diagnosis);
+ assert.equal(diagnosis.score, a.needs.work[low.y*c.size + low.x]);
+ assert.deepEqual(diagnosis.factors, [{ key: 'joblessness', points: 85 }]);
+});
+
+test('current work diagnosis averages the whole street when the label has no block number', () => {
+ const c = new City(64), s = newState();
+ stripRoad(c, 0, 32, 63);
+ assert.ok(applyEdit(c, s, { t: 'street', at: 32*c.size, axis: 'x', name: 'Coast Avenue' }).ok);
+ const low = c.place('home', 3, 30, 0, 0, { w: 2, d: 2, floors: 1 })!;
+ const high = c.place('home', 45, 30, 0, 0, { w: 2, d: 2, floors: 1 })!;
+ low.occ = high.occ = 1;
+ low.age = [0, 1, 0];
+ high.age = [0, 0, 1];
+ const a = analyze(c, s, false);
+ const diagnosis = currentWorkDiagnosis(c, s, a);
+ assert.ok(diagnosis);
+ assert.equal(diagnosis.name, 'Coast Avenue');
+ assert.equal(diagnosis.score, (a.needs.work[low.y*c.size + low.x] + a.needs.work[high.y*c.size + high.x]) / 2);
+ assert.deepEqual(diagnosis.factors, [{ key: 'joblessness', points: 43 }]);
+});
 
 test('default need tiles retain Float32 values, ignore powerless shore/green, and recalculate covered tiles', () => {
  const c = new City(16), a = analyze(c, newState());

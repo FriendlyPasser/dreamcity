@@ -161,8 +161,9 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   $('#layer-legend-note').textContent=leg.note;
   const name=LAYERS.find(([k])=>k===next)?.[1]??next;
   $('#layer-legend-name').textContent=name;$('#layer-legend').hidden=next==='none';layerPicker.value=next;
-  $('#layer-legend').classList.toggle('transit-legend',next==='transit');
+  $<HTMLElement>('.layer-scale').hidden=next==='transit'||next==='workAccess';
   $('#transit-legend').hidden=next!=='transit';
+  $('#work-access-legend').hidden=next!=='workAccess';
   if(next==='transit')$('#transit-legend').innerHTML=transitLegendHtml()+transitInspectHint();
   if(announce&&next!=='none')actions.status(zh`信息图层：${name}`);
   // Invalidate chunk info paint cache.
