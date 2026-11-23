@@ -68,6 +68,7 @@ export const shown = (stored: string) => zh(stored);
 /** A whole number in the interface's style (1,234). */
 export const num = (v: number, opts?: Intl.NumberFormatOptions) => v.toLocaleString(LOCALE, opts);
 export { plural, count };
+export const unitOf = (n: number, u: string) => isEn && Math.round(n) === 1 && u.endsWith('s') ? u.slice(0, -1) : u;
 // Punctuation between pieces that are joined in code.
 export const LIST = isEn ? ', ' : '，', ENUM = isEn ? ', ' : '、', SEMI = isEn ? '; ' : '；', COLON = isEn ? ': ' : '：', STOP = isEn ? '. ' : '。';
 export const paren = (v: unknown) => isEn ? ` (${v})` : `（${v}）`;

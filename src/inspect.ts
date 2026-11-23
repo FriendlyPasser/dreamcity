@@ -1,5 +1,5 @@
 // Pure helpers for M6 batch-2 UI: cost tags, building cards, erase/zone plans. No DOM.
-import { zh, LOCALE, shown, SEMI, ENUM, COLON } from './i18n';
+import { zh, LOCALE, shown, SEMI, ENUM, COLON, unitOf } from './i18n';
 import { wasteRows } from './garbageview';
 import { DECORS, decorOf } from './decor';
 import { GARBAGE, WASTE, isWaste, trashSource } from './garbage';
@@ -476,15 +476,15 @@ function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, b: B
   const parts = [zh`买到 ${pct(bought)}`, ...(noFind >= .01 ? [zh`买不到 ${pct(noFind)}`] : []), ...(noPay >= .01 ? [zh`买不起 ${pct(noPay)}`] : [])];
   if (noPay >= .05) say('poor');
   if (noFind >= .05) say(home);
-  return { label: w.name, value: zh`想买 ${n(r.need)} ${u}/天 · ${parts.join(' · ')}`, share, purchase: { good: k.id, demand: zh`${n(r.need)}${u}/天`, bought, short: noFind, poor: noPay } };
+  return { label: w.name, value: zh`想买 ${n(r.need)} ${unitOf(r.need, u)}/天 · ${parts.join(' · ')}`, share, purchase: { good: k.id, demand: zh`${n(r.need)}${unitOf(r.need, u)}/天`, bought, short: noFind, poor: noPay } };
  }
  if (r.retail) {
   if (low) say('noStock');
-  return { label: zh`${w.goods}零售`, value: zh`最多 ${n(r.retail)} ${u}/天 · 货源 ${pct(share)}`, share };
+  return { label: zh`${w.goods}零售`, value: zh`最多 ${n(r.retail)} ${unitOf(r.retail, u)}/天 · 货源 ${pct(share)}`, share };
  }
  if (r.proc) {
   if (low) say(raw);
-  return { label: `${k.raw ? zh('加工') : zh('组装')}${w.goods}`, value: zh`${n(r.proc)} ${u}/天 · ${w.raw} ${pct(share)}${g.heldOut >= 1 ? zh(' · 出城货运满了，有货运不出去') : ''}`, share };
+  return { label: `${k.raw ? zh('加工') : zh('组装')}${w.goods}`, value: zh`${n(r.proc)} ${unitOf(r.proc, u)}/天 · ${w.raw} ${pct(share)}${g.heldOut >= 1 ? zh(' · 出城货运满了，有货运不出去') : ''}`, share };
  }
  if (!r.raw) return null;
  if (low) say('surplus');
