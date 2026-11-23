@@ -327,7 +327,7 @@ function populatedHomes(city: City, streets: SimState['streets']) {
   if (pop <= 0) continue;
   const ad = names.addr.get(b.id);
   const district = ad?.district ?? `(${b.x},${b.y})`;
-  const districtKey = ad ? `${ad.axis}:${ad.anchor}:${ad.district === ad.street ? 0 : ad.chome}` : district;
+  const districtKey = ad ? `${ad.streetId}:${ad.district === ad.street ? 0 : ad.chome}` : district;
   homes.push({ b, pop, district, districtKey, idx: b.y * n + b.x });
  }
  return homes;

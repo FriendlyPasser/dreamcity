@@ -185,7 +185,7 @@ export function streetAt(map: StreetMap, x: number, y: number, size: number): St
  return hits.sort((p, q) => q.tiles.length-p.tiles.length || p.axis.localeCompare(q.axis) || p.anchor-q.anchor)[0];
 }
 
-export type Address = { street: string; chome: number; district: string; number: number; text: string; anchor: number; axis: 'x' | 'y' };
+export type Address = { street: string; streetId: number; chome: number; district: string; number: number; text: string; anchor: number; axis: 'x' | 'y' };
 // The side of the street a building sits on, and how far along it, from the tiles of its footprint that touch the street.
 function frontage(b: Building, on: Set<number>, axis: 'x' | 'y', n: number) {
  let side = 0, along = 0, hits = 0;
@@ -226,7 +226,7 @@ export function addresses(city: City, map: StreetMap) {
    const chome = Math.floor(Math.max(0, r.along-(s.axis === 'x' ? s.x0 : s.y0))/CHOME)+1;
    const district = districtName(s, chome);
    const text = isEn ? `${number} ${district}` : `${district} ${number} 号`;
-   out.set(r.b.id, { street: s.name, chome, district, number, text, anchor: s.anchor, axis: s.axis });
+   out.set(r.b.id, { street: s.name, streetId: si, chome, district, number, text, anchor: s.anchor, axis: s.axis });
   }
  }
  return out;
