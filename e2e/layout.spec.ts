@@ -217,24 +217,11 @@ test('设施选项：长引导与大型客货运设施不重叠，滚动可达�
   await expect(page.locator('#drawer-finance')).toBeVisible();
 });
 
-test('居民心愿：入口在里程碑旁可点，列表完整可见，Esc 关闭 @layout', async ({ page, game }) => {
-  await game.boot();
-  await expect.poll(() => game.dc(d => d.sim.wishes.length), { timeout: 15000 }).toBeGreaterThan(0);
-  await page.click('[data-speed="1"]');
-  await expect.poll(() => game.speed()).toBe('0');
-  const vp = viewport(page);
-  const [btn, pop, ms] = await boxOf(page, ['#wish-btn', '#pop', '.milestone']);
-  expect(inside(btn, vp), 'wish tab inside the viewport').toBe(true);
-  expect(overlaps(btn, pop), 'wish tab × population').toBe(false);
-  expect(overlaps(btn, ms), 'wish tab × milestone').toBe(false);
-  await expectClickable(page, ['#wish-btn'], 'wish tab');
-  await page.click('#wish-btn');
-  const list = page.locator('#wish-list');
-  await expect(list).toBeVisible();
-  const [box, ...others] = await boxOf(page, ['#wish-list', '.toolbar', '#hud-money']);
-  expect(inside(box, vp), `wish list inside the viewport ${JSON.stringify(box)}`).toBe(true);
-  for (const o of others) expect(overlaps(box, o), `wish list × ${o.s}`).toBe(false);
-  await expectClickable(page, ['#wish-list [data-accept]', '#wish-list [data-go]'], 'wish list');
-  await page.keyboard.press('Escape');
-  await expect(list).toBeHidden();
+test('底栏保留人口与城市进度，不再显示居民任务 @layout', async ({ page, game }) => {
+ await game.boot();
+ await expect(page.locator('#pop')).toBeVisible();
+ await expect(page.locator('.milestone')).toBeVisible();
+ await expect(page.locator('#wish-btn, #wish-count, #wish-list, [data-wish]')).toHaveCount(0);
+ await expect(page.locator('.dock')).not.toContainText('心愿');
+ expect(await game.dc(d => Object.keys(d.sim).filter(k => /wish/i.test(k)))).toEqual([]);
 });

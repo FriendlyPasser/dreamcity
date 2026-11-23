@@ -7,7 +7,6 @@ import { applyEdit, beginUndo, finishUndo } from '../src/edits';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { FESTIVALS, FESTIVAL, FESTIVAL_DAYS, FEST_BOOST, FULL, festivalOn, nextFestival, festivalChip, liveliness, stepFestival, festivalSummary, attendance, yearDay, type FestivalId } from '../src/festivals';
 import { SOFT_EVENTS, TRACE_KINDS, TRACE_DAYS, EVENT_COOLDOWN, AGE_EVENT, eventCandidates, maybeQueueSoftEvent, resolveSoftEvent, forceEvent, type SoftEventId } from '../src/events';
-import { WISH } from '../src/wishes';
 
 // Sim day of a festival's first day in the first year (day 0 is 1 September).
 const firstDay = (id: FestivalId) => { const f = FESTIVALS.find(x => x.id === id)!; for (let d = 0; d < 360; d++) if (yearDay(d) === f.start) return d; throw 0; };
@@ -115,14 +114,14 @@ function fingerprint(c: City, s: SimState, days: number, each?: (d: number) => v
   for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   rng.push(s.rng); money.push(Math.round(s.money));
  }
- return { h, pop: s.pop, money: s.money, rng: s.rng, rngs: rng, moneys: money, wishRng: s.wishRng };
+ return { h, pop: s.pop, money: s.money, rng: s.rng, rngs: rng, moneys: money };
 }
 const answerAll = (c: City, s: SimState) => { if (s.pendingEvent) applyEdit(c, s, { t: 'event', choice: SOFT_EVENTS.find(e => e.id === s.pendingEvent)!.choices[0].id }); };
 
-test('festivals and events never move the sim rng or the wish stream; effects off keeps the golden fingerprint, effects on is pinned', () => {
+test('festivals and events never move the sim rng; effects off keeps the golden fingerprint, effects on is pinned', () => {
  const play = (effects: boolean) => {
-  FESTIVAL.effects = effects; WISH.effects = false;
-  try { const c = createDemo(), s = newState(7); return fingerprint(c, s, 90); } finally { FESTIVAL.effects = true; WISH.effects = true; }
+  FESTIVAL.effects = effects;
+  try { const c = createDemo(), s = newState(7); return fingerprint(c, s, 90); } finally { FESTIVAL.effects = true; }
  };
  // Re-pinned for #103 step 3 (wages): off was { h: 3163113752, pop: 827, money: 31653 }, on { h: 3692322289, pop: 827, money: 31828 }.
  // Re-pinned for #103 step 4 (trucks on the roads): off was { h: 1056618398, pop: 839, money: 31539 }, on { h: 3502968930, pop: 839,
@@ -131,7 +130,6 @@ test('festivals and events never move the sim rng or the wish stream; effects of
  const off = play(false), on = play(true);
  assert.deepEqual({ h: off.h, pop: off.pop, money: off.money, rng: off.rng }, { h: 245989885, pop: 831, money: 30433, rng: -1683171937 });
  assert.deepEqual(on.rngs, off.rngs, 'the sim rng draws exactly the same numbers every day');
- assert.equal(on.wishRng, off.wishRng, 'and the wishes see the same stream');
  const first = on.moneys.findIndex((m, i) => m !== off.moneys[i]);
  assert.equal(first, firstDay('ginkgo'), 'the first difference is the first day of 银杏祭');
  assert.deepEqual({ h: on.h, pop: on.pop, money: on.money, rng: on.rng }, { h: 881935606, pop: 831, money: 30623, rng: -1683171937 });
@@ -179,10 +177,10 @@ test('more than ten events, each picked by season and city state; every choice l
 test('events roll on their own stream, answer with a trace on the spot, and the trace leaves after a while', () => {
  const c = createDemo(), s = newState(9);
  s.day = 120; s.eventDay = 0;
- const rng = s.rng, wishRng = s.wishRng;
+ const rng = s.rng;
  let ev = null; for (let k = 0; k < 40 && !ev; k++) ev = maybeQueueSoftEvent(c, s);
  assert.ok(ev && s.eventAt >= 0);
- assert.deepEqual([s.rng, s.wishRng], [rng, wishRng]);
+ assert.equal(s.rng, rng);
  const at = s.eventAt, money = s.money, choice = ev!.choices.find(ch => ch.money) ?? ev!.choices[0];
  const r = resolveSoftEvent(s, choice.id, c);
  assert.ok(r.ok);

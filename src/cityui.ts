@@ -9,7 +9,6 @@ import { streetsOf, streetAt } from './names';
 import { openIndustry, industryDialog } from './industryui';
 import { openServices, serviceDialog } from './serviceui';
 import { openPeople, peopleDialog } from './peopleui';
-import { closeWishes } from './wishui';
 import { openAlbum } from './albumui';
 import { Celebration } from './celebrate';
 import { Growth } from './growth';
@@ -99,7 +98,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  function setSpeed(s:number){view.speed=s;if(s)view.lastSpeed=s;view.link.speed(s);actions.updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===view.lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));b.textContent=paused?'⏸':SPEED_GLYPH[n];b.setAttribute('aria-label',paused?`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
  document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===view.speed?0:n);});
  function replaceCity(next:City,nextSim:SimState){view.celeb.cancel();view.growth.clear();view.landed.clear();view.albumDue=[];view.glow=0;$('#banner-skip').hidden=true;if(view.expandView){view.expandView=false;$('#expand-bar').hidden=true;}view.city=next;view.sim=nextSim;view.analysis=null;view.selectedLot=null;view.coveragePreview=null;view.previewKey='';view.previewChunks=new Set();view.born.clear();view.selectedId=null;actions.hideBuildingCard();view.hud.reset();view.vehicles.clear();view.ambience.reset();for(const s of view.sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}view.sprites.clear();view.cache.clear();for(const t of view.streetPaint.texts)t.destroy();view.streetLayer.removeChildren();view.streetPaint={key:'',texts:[]};view.season=seasonOf(view.sim.day);
-  view.occlusionTraffic=null;actions.loadWorker();setSpeed(view.speed);view.groundChunks.resetChunks();view.cityVersion++;actions.refreshUnlocks();actions.home();view.eventDeferred=null;eventAnnounced=null;if(view.eventDlg.open)view.eventDlg.close();closeWishes();if(industryDialog().open)industryDialog().close();if(serviceDialog().open)serviceDialog().close();if(peopleDialog().open)peopleDialog().close();syncSoftEvent(true);}
+  view.occlusionTraffic=null;actions.loadWorker();setSpeed(view.speed);view.groundChunks.resetChunks();view.cityVersion++;actions.refreshUnlocks();actions.home();view.eventDeferred=null;eventAnnounced=null;if(view.eventDlg.open)view.eventDlg.close();if(industryDialog().open)industryDialog().close();if(serviceDialog().open)serviceDialog().close();if(peopleDialog().open)peopleDialog().close();syncSoftEvent(true);}
  // The stress-test city is not kept (no id); leaving it opens 我的城市.
  $('#stress').onclick=async()=>{if(view.stress){view.stress=false;$('#stress').textContent='载入密集测试城';return openCities();}
   if(!(await switchCity(()=>{const c=createDemo(true);playCity(c,actions.freshSim(c),null);})))return;
@@ -149,7 +148,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  function closeDrawers(){for(const id of Object.keys(DRAWER_BTNS)){const d=$(`#drawer-${id}`);d.hidden=true;const b=$(`#${DRAWER_BTNS[id]}`);b.setAttribute('aria-pressed','false');}}
  function openDrawer(id:string){const d=$(`#drawer-${id}`),was= !d.hidden;closeDrawers();if(was)return;d.hidden=false;$(`#${DRAWER_BTNS[id]}`).setAttribute('aria-pressed','true');}
  document.querySelectorAll<HTMLButtonElement>('.info-btn').forEach(b=>{const [kind,arg]=(b.dataset.info??'').split(':');if(!kind)return b.classList.add('static');b.onclick=kind==='panel'?()=>{view.sound.click();if(arg==='service')openServices(view.city,view.sim,view.analysis);else if(arg==='people')openPeople(view.city,view.sim,view.analysis,{id:view.selectedId,street:view.selectedStreet});else openIndustry(view.sim.monthStats);}:()=>{view.sound.click();actions.clearServicePreview();actions.setLayer(view.layer===arg?'none':arg as Layer,true);};});
- $('.city-pop').onclick=e=>{if((e.target as Element).closest('#wish-btn'))return;view.sound.click();openPeople(view.city,view.sim,view.analysis,{id:view.selectedId,street:view.selectedStreet});};
+ $('.city-pop').onclick=()=>{view.sound.click();openPeople(view.city,view.sim,view.analysis,{id:view.selectedId,street:view.selectedStreet});};
  $('#hud-money').onclick=()=>{view.sound.click();openDrawer('finance');};
  $('#btn-settings').onclick=()=>{view.sound.click();openDrawer('settings');};
  document.querySelectorAll('[data-close-drawer]').forEach(b=>(b as HTMLButtonElement).onclick=()=>closeDrawers());

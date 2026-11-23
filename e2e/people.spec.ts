@@ -35,7 +35,7 @@ test('人口面板与建筑卡需求拆解：从信息条与左下角人口打�
  await expect(dlg).toBeHidden();
  await expect(page.locator('#layer-legend-name')).toHaveText('派出所覆盖');
 
- // 3. Clicking #pop in .city-pop opens #pop-dialog too (while #wish-btn stays independent).
+ // 3. Clicking #pop in .city-pop opens #pop-dialog too.
  await page.click('#pop');
  await expect(dlg).toBeVisible();
 

@@ -23,14 +23,12 @@ import { wireLedger, ledgerDialog } from './ledgerui';
 import { LOAN_TIERS } from './loans';
 import { canInstall } from './installments';
 import { fundingOf } from './funding';
-import { wireWishes, paintWishes, closeWishes } from './wishui';
 import { wirePhoto, enterPhoto, photoOn, photoState } from './photoui';
 import { wireAlbum, albumDialog, albumState } from './albumui';
 import { Celebration, wholeCity, type Size as CelebSize } from './celebrate';
 import { Growth } from './growth';
 import { recordAppearances } from './appearance';
 import { ALBUM_FRAME, ALBUM_ZOOM, THUMB, PHOTO_MAX_BYTES, dataBytes } from './album';
-import { describeWish, rewardText, type Wish } from './wishes';
 import type { Snapshot } from './simhost';
 import { SimLink } from './simlink';
 import { METRO_TOOLS, UndergroundView } from './metroui';
@@ -155,13 +153,11 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  for(const g of ev.goals){status(`目标「${g.name}」达成：${g.line}${s.sim.free?'':`（+¥${g.reward.toLocaleString('zh-CN')}）`}`);sound.milestone();party('small');if(g.facade){for(const s of sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}sprites.clear();changed();}}
  if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
  if(ev.monthEnd)paintChallengeNote(city,s.sim);
- // A wish that came true (#82): its reward, said once, with the resident’s thanks said on the spot.
  // Festivals (#82): a notice a week ahead, a word when one starts, and the summary when it ends.
  if(ev.festival){status(festivalSummary(ev.festival));sound.milestone();}else if(ev.days)hud.festNotice(s.sim.day);
- for(const w of ev.wishes){status(`心愿实现了：${describeWish(city,s.sim,w).title}。酬谢 ${rewardText(w.kind,s.sim.free)}。「${w.thanks}」`);sound.coin();}
  // A month end in any snapshot of this city makes an auto-save due, even when the snapshot itself is stale (see saving.ts).
  if(ev.monthEnd)saves.autoSave();
- // A challenge met (#84): said once and last (a wish or festival line in the same days would hide it), with the stamp in the city list.
+ // A challenge met (#84): said once and last (a festival line in the same days would hide it), with the stamp in the city list.
  if(ev.challenge){const ch=challengeById(ev.challenge);if(ch){status(`挑战「${ch.name}」完成了，用了 ${s.sim.chMonths} 个月。城市列表里盖上了章。`);sound.milestone();party('small');}}
  if(use==='stale'||!list)return;
  workerStepMs=s.stepMs;
@@ -176,7 +172,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  autoBuild.tick();
  hud.foodDays(ev.days);
  if(!photoOn()&&seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(`${SEASON_LABEL[season]}天到了。`);}
- mapChanged();refreshBuildingCard();hud.update();toolsUI.refreshExpand();cityUI.syncSoftEvent();updateGuide();updateAlerts();paintWishes(city,sim);applyMs=performance.now()-now;
+ mapChanged();refreshBuildingCard();hud.update();toolsUI.refreshExpand();cityUI.syncSoftEvent();updateGuide();updateAlerts();applyMs=performance.now()-now;
 }
 let selectedLot:{x:number;y:number}|null=null;
 function visibleRect(){const top=document.querySelector('.topbar')!.getBoundingClientRect().bottom,dock=document.querySelector('.dock')!.getBoundingClientRect().top,rail=document.querySelector('.info-rail')!.getBoundingClientRect().right;
@@ -398,7 +394,7 @@ const cityUI=CityUI({
 // season and weather are a look only. Leaving restores the light, the season of the sim date, the overlays and the speed.
 let photoKeep:{speed:number;grid:boolean}|null=null;
 wirePhoto({
- enter:()=>{photoKeep={speed,grid};cityUI.setSpeed(0);cityUI.closeDrawers();hideBuildingCard();closeWishes();if(grid)toggleGrid();overlay.visible=markers.visible=infoLayer.visible=false;},
+ enter:()=>{photoKeep={speed,grid};cityUI.setSpeed(0);cityUI.closeDrawers();hideBuildingCard();if(grid)toggleGrid();overlay.visible=markers.visible=infoLayer.visible=false;},
  exit:()=>{const k=photoKeep!;photoKeep=null;ambience.release();overlay.visible=markers.visible=infoLayer.visible=true;if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);changed();}if(k.grid)toggleGrid();cityUI.setSpeed(k.speed);},
  pose:p=>{ambience.hold(p.time,p.weather);const s=p.season??seasonOf(sim.day);if(s!==season){season=s;changed();}},
  capture:async(f,scale)=>({image:app.renderer.extract.canvas({target:app.stage,frame:new Rectangle(f.x,f.y,f.w,f.h),resolution:scale}) as HTMLCanvasElement,bg:[mul(SCENE[0],tint),mul(SCENE[1],mix(tint,0xffffff,.1))]}),
@@ -468,13 +464,6 @@ wireLedger({
  },
 });
 cityUI.syncSoftEvent(true);
-function locateWish(w:Wish,title:string){
- const n=city.size,x=w.at%n,y=(w.at/n)|0,b=w.ref?city.buildings.get(w.ref):undefined;
- const spot:Spot=b?{x:b.x,y:b.y,w:b.w,d:b.d,tx:b.x,ty:b.y,id:b.id,tiles:1}:{x,y,w:1,d:1,tx:x,ty:y,tiles:1};
- locate(spot,title);
-}
-const wishEdit=(e:Edit)=>{const r=edit(e);if(r.msg)(r.ok?status:fail)(r.msg);paintWishes(city,sim);};
-wireWishes({locate:locateWish,accept:id=>wishEdit({t:'acceptWish',id}),decline:id=>wishEdit({t:'declineWish',id})});
 
 input.bindKeyboard();
 // HUD buttons clicked with the mouse give up focus, so a later shortcut key (Space, P, 1–8) doesn't light up the keyboard focus ring on them.

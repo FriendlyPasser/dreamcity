@@ -20,8 +20,7 @@
 // 11  Resident mailbox (#81): sim.letters, mailSeen, mailBorn. Auto addresses and surnames are not stored as a
 //     table; a version-10 save starts with an empty mailbox (mailBorn 0, so the current world is marked seen
 //     on load and does not flood the box with old news).
-// 12  Resident wishes (#82): sim.wishes, wishSeq, wishRng, wishNext, wishDeclined, wishOnce. A version-11 save has no
-//     wishes yet; its wish stream is seeded from its sim rng (WISH_SALT), so the same old save always makes the same wishes.
+// 12  Retired resident task fields (removed in version 45).
 // 13  Festivals and city events (#82): sim.festLast, festGain, eventRng, eventAt, eventOnce, eventLast, traces. A version-12
 //     save has held no festival yet and has no traces; its event stream is seeded from its sim rng (EVENT_SALT), and a
 //     pending event it carries gets no particular spot (eventAt -1: its trace goes on the first road when answered).
@@ -42,10 +41,10 @@
 // 20  Freight (#103 step 4): 3×3 'depot' (货运站) and 'dock' (码头) buildings, sim.freight (the day's freight cap, goods in and
 //     out, what the cap kept out, trucks) and heldIn / heldOut on each chain's flows. A version-19 city had no cap: nothing
 //     was held (0), and its freight totals are zero until its first day fills them.
-// 21  Industry letters and wish (#103 step 5): letters may carry the triggers 'hiring' (a workshop nearby is hiring) and
-//     'imports' (the shops' daily goods come from outside), and a wish may be 'wood' (local furniture). The shape is unchanged
+// 21  Industry letters (#103 step 5): letters may carry the triggers 'hiring' (a workshop nearby is hiring) and
+//     'imports' (the shops' daily goods come from outside). The shape is unchanged
 //     and older saves have none, so the step only relabels (as for 14); the bump makes an older game report a newer save
-//     instead of rejecting an unknown letter or wish.
+//     instead of rejecting an unknown letter.
 // 22  Challenge maps (#84): sim.challenge (a challenge id, '' for none), chMonths (months on its clock) and chDone (1 once
 //     stamped). Every older save is a usual city ('' / 0 / 0): no rules, no clock, same money and days as before.
 // 23  Bus transfers, per-line vehicles and bus lanes (#108 step 1): sim.lanes (bus-lane road tiles, ascending) and an optional
@@ -67,16 +66,17 @@
 // 32  Remove resident mail (#134): discard letters, mailSeen and mailBorn; completion notices carry residents’ thanks.
 // 33  Passenger sites and tourists (#108 step 4).
 // 34  Settlement-year reports (#111 step 5): observation counters, current/previous reports and dismissed notice day.
-// 35  Culture and clean energy (#109 step 5): five building kinds and the shrine wish; older cities need no new fields.
+// 35  Culture and clean energy (#109 step 5): five building kinds; older cities need no new fields.
 // 36  Finance policies (#112 step 4): neutral tiers, no accrued policy expenses, and no separately counted bus riders on old saves.
-// 37  Residence education (#109 step 2): older homes start at zero; secondary coverage, nursery kind and education/nursery wishes.
+// 37  Residence education (#109 step 2): older homes start at zero; secondary coverage, nursery kind.
 // 38  Residence health (#109 step 3): older homes start at zero.
 // 39  University (#109 step 2): one street-fronting 4×4 campus per city; older saves only change version.
 // 41  Metro (#108 step 3): sim.tunnels, metrostation buildings and mode 'metro' lines.
 // 42  Finer taxes (#112 step 3): optional sim.taxes.ind (工坊/科技园/农田/林场) and sim.taxes.res (拮据/小康/宽裕); absent = follows the master.
 // 43  Project installments and reserve interest (#112 step 5): old cities have no payment plans.
 // 44  Garbage (#109 step 4): zero trash, sorting off, independent garbage budget and historical expense.
-// 45  Settled monthly statistics (#189): older saves wait for the next settlement; no past report is invented.
+// 45  Remove resident wishes without changing balances or progression.
+// 46  Settled monthly statistics (#189): older saves wait for the next settlement; no past report is invented.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { isTaxes } from './taxes';
@@ -87,7 +87,7 @@ import { GARBAGE, isWaste, trashSource } from './garbage';
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
 import { defaultAgeOf, noPopYear } from './age';
 import { noYearFlow } from './yearbook';
-import { upgradeState, newBudgets, HISTORY_MONTHS, WISH_SALT, EVENT_SALT, type SimState, type MonthPoint, type MonthBreakdown } from './sim';
+import { upgradeState, newBudgets, HISTORY_MONTHS, EVENT_SALT, type SimState, type MonthPoint, type MonthBreakdown } from './sim';
 import { NEED_KINDS, noPopFlow } from './people';
 import { MAX_TRACES, TRACE_KINDS, SOFT_EVENTS } from './events';
 import { FESTIVALS } from './festivals';
@@ -96,7 +96,6 @@ import { DECORS } from './decor';
 import { isChallengeId } from './challenges';
 import { isLandmark } from './landmarks';
 import { isLarge } from './large';
-import { MAX_WISHES, WISH_KINDS, type WishKind } from './wishes';
 import { MILESTONES } from './progress';
 import { MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, type BusLine } from './transit';
 import { connectToEdge } from './traffic';
@@ -107,7 +106,12 @@ import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
 
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 45;
+function dropWishes(s: Raw): Raw {
+ const clean = { ...s };
+ for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
+ return clean;
+}
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 46;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -158,8 +162,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  9: raw => ({ ...raw, version: 10, sim: isObj(raw.sim) ? { ...raw.sim, streets: Array.isArray(raw.sim.streets) ? raw.sim.streets : [] } : raw.sim }),
  // Resident mailbox (#81). Older saves start empty; mailBorn 0 means prime on load.
  10: raw => ({ ...raw, version: 11, sim: isObj(raw.sim) ? { ...raw.sim, letters: Array.isArray(raw.sim.letters) ? raw.sim.letters : [], mailSeen: Array.isArray(raw.sim.mailSeen) ? raw.sim.mailSeen : [], mailBorn: raw.sim.mailBorn === 1 ? 1 : 0 } : raw.sim }),
- // Resident wishes (#82). Older saves have none; the wish stream is derived from the sim rng, not invented.
- 11: raw => ({ ...raw, version: 12, sim: isObj(raw.sim) ? { ...raw.sim, wishes: [], wishSeq: 1, wishRng: ((typeof raw.sim.rng === 'number' ? raw.sim.rng : 1)^WISH_SALT)|0, wishNext: 0, wishDeclined: [], wishOnce: [] } : raw.sim }),
+ 11: raw => ({ ...raw, version: 12 }),
  // Festivals and city events (#82). No festival held yet, no traces; the event stream is derived from the sim rng.
  12: raw => ({ ...raw, version: 13, sim: isObj(raw.sim) ? { ...raw.sim, festLast: [0, 0, 0, 0], festGain: 0, eventRng: ((typeof raw.sim.rng === 'number' ? raw.sim.rng : 1)^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [] } : raw.sim }),
  // Street decorations (#78). Older saves have none: nothing to fill.
@@ -193,7 +196,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   const held = (f: unknown) => isObj(f) ? { heldIn: 0, heldOut: 0, ...f } : f;
   return { ...raw, version: 20, sim: { freight: noFreight(), ...sim, food: held(sim.food), daily: held(sim.daily), appl: held(sim.appl) } };
  },
- // Industry letters and wish (#103 step 5). Older saves have none: nothing to fill.
+ // Industry letters (#103 step 5). Older saves have none: nothing to fill.
  20: raw => ({ ...raw, version: 21 }),
  // Challenge maps (#84). Every older save is a usual city: no challenge, no clock, no stamp.
  21: raw => ({ ...raw, version: 22, sim: isObj(raw.sim) ? { ...raw.sim, challenge: '', chMonths: 0, chDone: 0 } : raw.sim }),
@@ -262,10 +265,11 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  39: raw => ({ ...raw, version: 40 }),
  43: raw => ({ ...raw, version: 44, city: isObj(raw.city) && Array.isArray(raw.city.buildings) ? { ...raw.city, buildings: raw.city.buildings.map(b => isObj(b) && trashSource(b as unknown as Building) ? { ...b, trash: b.trash ?? 0 } : b) } : raw.city,
   sim: isObj(raw.sim) ? { ...raw.sim, sorting: false, budgets: { ...(isObj(raw.sim.budgets) ? raw.sim.budgets : newBudgets()), garbage: 1 }, history: Array.isArray(raw.sim.history) ? raw.sim.history.map(p => isObj(p) && isObj(p.detail) && isObj(p.detail.svc) ? { ...p, detail: { ...p.detail, svc: { ...p.detail.svc, garbage: 0 } } } : p) : raw.sim.history } : raw.sim }),
+ 44: raw => ({ ...raw, version: 45, sim: isObj(raw.sim) ? dropWishes(raw.sim) : raw.sim }),
  40: raw => ({ ...raw, version: 41, sim: isObj(raw.sim) ? { ...raw.sim, tunnels: [] } : raw.sim }),
  41: raw => ({ ...raw, version: 42 }),
  42: raw => ({ ...raw, version: 43, sim: isObj(raw.sim) ? { ...raw.sim, installments: [], nextInstallmentId: 1 } : raw.sim }),
- 44: raw => ({ ...raw, version: 45, sim: isObj(raw.sim) ? { ...raw.sim, monthStats: null } : raw.sim }),
+ 45: raw => ({ ...raw, version: 46, sim: isObj(raw.sim) ? { ...raw.sim, monthStats: null } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -439,7 +443,7 @@ function checkSim(raw: unknown): SimState {
  const fundingBook = checkFundingSpend(raw.fundingBook, 'fundingBook');
  for (const k of ['taxes', 'ledger', 'demand', 'food', 'daily', 'appl', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
  if (raw.lines !== undefined && (!Array.isArray(raw.lines) || !raw.lines.every(isObj) || raw.lines.length > MAX_LINES)) corrupt('模拟状态 lines 无效');
- const s = upgradeState(structuredClone(raw) as Partial<SimState>), bad = (what: string) => corrupt(`模拟状态 ${what} 无效`);
+ const s = upgradeState(structuredClone(dropWishes(raw)) as Partial<SimState>), bad = (what: string) => corrupt(`模拟状态 ${what} 无效`);
  s.fundingBook = fundingBook;
  if (!int(s.busRiders, 0, s.riders)) bad('busRiders');
  if (s.ledger.funding !== undefined) s.ledger.funding = checkFundingSpend(s.ledger.funding, 'ledger.funding');
@@ -589,23 +593,6 @@ function checkSim(raw: unknown): SimState {
   if (!int(p.at, 0, 2**31-1) || (p.axis !== 'x' && p.axis !== 'y') || typeof p.name !== 'string' || !p.name.length || p.name.length > 16) bad('streets');
   return { at: p.at, axis: p.axis, name: p.name };
  });
- const kinds = new Set<string>(WISH_KINDS);
- if (!Array.isArray(s.wishes) || s.wishes.length > MAX_WISHES) bad('wishes');
- s.wishes = s.wishes.map(w => {
-  if (!isObj(w) || !int(w.id, 1, 1e9) || !kinds.has(w.kind as string) || !int(w.at, 0, 2**31-1) || !int(w.ref, 0, 2**31-1) || !int(w.n, 0, 1e6) || !int(w.day, 0, 1e9)) bad('wishes');
-  return { id: w.id, kind: w.kind, at: w.at, ref: w.ref, n: w.n, day: w.day, accepted: !!w.accepted };
- });
- if (new Set(s.wishes.map(w => w.id)).size !== s.wishes.length) bad('wishes');
- if (!int(s.wishSeq, 1, 1e9) || s.wishes.some(w => w.id >= s.wishSeq)) s.wishSeq = Math.max(0, ...s.wishes.map(w => w.id))+1;
- if (!int(s.wishRng, -(2**31), 2**31-1)) bad('wishRng');
- if (!int(s.wishNext, 0, 1e9)) bad('wishNext');
- if (!Array.isArray(s.wishDeclined)) bad('wishDeclined');
- s.wishDeclined = s.wishDeclined.slice(-12).map(d => {
-  if (!isObj(d) || typeof d.key !== 'string' || !d.key.length || d.key.length > 40 || !int(d.day, 0, 1e9)) bad('wishDeclined');
-  return { key: d.key, day: d.day };
- });
- if (!Array.isArray(s.wishOnce) || !s.wishOnce.every(k => kinds.has(k as string))) bad('wishOnce');
- s.wishOnce = [...new Set(s.wishOnce as WishKind[])];
  if (!Array.isArray(s.festLast) || s.festLast.length !== FESTIVALS.length || !s.festLast.every(v => int(v, 0, 1e9))) bad('festLast');
  if (!int(s.festGain, 0, 1e12)) bad('festGain');
  for (const k of ['tourists', 'touristTax', 'festTourists'] as const) if (!fin(s[k]) || s[k] < 0) bad(k);
