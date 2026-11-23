@@ -864,3 +864,5 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 /* A sentence-long value (health factors, education and income) reads as a note under its label, not a big number. */
 #building-card .stat.note{display:block}
 #building-card .stat.note>b{display:block;margin-top:2px;font-size:var(--fs-min);font-weight:500;line-height:1.45;color:var(--ink)}
+:root:lang(en) .yearbook-bar-row{grid-template-columns:5.5em minmax(0,1fr) 7em}
+:root:lang(en) .yearbook-bar-row>:first-child{white-space:nowrap}
