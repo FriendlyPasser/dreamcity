@@ -120,6 +120,19 @@ test('does not add plants with existing clean power, or when water/power funding
  city.remove(city.at(3,7)!.id);sim.budgets.utility=0;
  const blocked=autoStep(city,sim);assert.ok('pause' in blocked);assert.match(blocked.pause,/水电经费/);
 });
+test('incinerators only replace utility construction when actual waste power exceeds demand',()=>{
+ for(const trash of [0,100]){
+  const city=new City(32),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};
+  for(let x=0;x<32;x++)city.roads[16*32+x]=1;
+  city.place('home',8,14,1);
+  city.place('garbage',14,14,1)!.store=trash;city.place('incinerator',20,13,1);
+  const supply=analyze(city,sim).utility;
+  assert.equal(supply.capacity>supply.demand,trash>0);
+  const before=city.serialize(),r=autoStep(city,sim);assert.deepEqual(city.serialize(),before);assert.ok('edit' in r);
+  assert.equal(r.edit.t,trash?'zone':'service');
+  if(r.edit.t==='service'){assert.equal(r.edit.kind,'utility');assert.ok(applyEdit(city,sim,r.edit).ok);}
+ }
+});
 test('does not lay a parallel stub into a one-tile strip with no developable lots',()=>{
  const {city,sim}=setup();city.zones.fill(2);
  for(let x=2;x<14;x++)city.zones[9*16+x]=0;

@@ -1,5 +1,5 @@
 import { City, ZONE_OF, housesPeople, yuan, specs, type Zone } from './core';
-import { demandOf, POLLUTION_EMISSIONS, SERVICES, utilitySupply, serviceBudget, type SimState } from './sim';
+import { analyze, demandOf, POLLUTION_EMISSIONS, SERVICES, utilitySupply, serviceBudget, type SimState } from './sim';
 import { landReason, serviceSpot, type Edit } from './edits';
 import { zoneRule } from './challenges';
 import { austerityBuildRefusal } from './loans';
@@ -24,8 +24,8 @@ export function autoStep(city: City, sim: SimState): { edit: Edit } | { pause: s
  if (refusal) return { pause: refusal };
  const zones = ([1, 2, 3] as Zone[]).filter(z => !zoneRule(sim, z) && demandOf(sim.demand,z)>.1).sort((a, b) => demandOf(sim.demand, b)-demandOf(sim.demand, a));
  if (!zones.length) return { pause: '暂时没有建设需求' };
- const supply=utilitySupply(city,serviceBudget(sim,'utility'));
- const needsUtility=supply.capacity<=supply.demand && ![...city.buildings.values()].some(b=>b.kind==='incinerator');
+ const supply=[...city.buildings.values()].some(b=>b.kind==='incinerator')?analyze(city,sim).utility:utilitySupply(city,serviceBudget(sim,'utility'));
+ const needsUtility=supply.capacity<=supply.demand;
  const reserve=SERVICES.utility.upkeep+(needsUtility?SERVICES.utility.cost:0);
  const moneyPause=(cost:number,why:string)=>({pause:`资金不足，需 ${yuan(cost)}（${why}）`});
  if(sim.money<reserve)return moneyPause(reserve,needsUtility?'水电站及维护':'水电维护');
