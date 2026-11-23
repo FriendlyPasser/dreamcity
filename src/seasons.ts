@@ -4,6 +4,7 @@ export const CAL_START = 240;
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 export const SEASON_LABEL: Record<Season, string> = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
 export const monthOf = (day: number) => Math.floor((day+CAL_START)%360/30); // 0 = January
+export const monthLabel = (day: number) => `建城第 ${Math.floor(day/360)+1} 年 · ${monthOf(day)+1} 月`;
 const SEASONS: Season[] = ['winter','winter','spring','spring','spring','summer','summer','summer','autumn','autumn','autumn','winter'];
 export const seasonOf = (day: number) => SEASONS[monthOf(day)];
 // Years count from the founding day; months and days follow the calendar.

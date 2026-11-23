@@ -193,9 +193,14 @@ test('财政抽屉：按商品列出今天的进出口，另列上月工资总�
   await expect(L).toContainText('住宅税（按收入）');
 });
 
-test('建筑卡：商店写今天的营业额、利润和货从哪里来；住宅写想买和买到的', async ({ page, game }) => {
+test('建筑卡：上月营业额、利润和供应冻结到下次月结；住宅写想买和买到的', async ({ page, game }, info) => {
   await game.boot();
-  await expect.poll(() => game.dc(d => !!d.sim.econ && d.sim.econ.turnover > 0)).toBe(true);
+  await game.dc(d => d.setDayMs([Infinity, 20, 20, 20]));
+  await expect.poll(() => game.dc(d => {
+    if (!d.sim.buildingMonth || d.sim.day % 30 > 10) return false;
+    d.setDayMs([Infinity, Infinity, Infinity, Infinity]);
+    return true;
+  }), { intervals: [50] }).toBe(true);
   await page.click('[data-speed="1"]'); await expect.poll(() => game.speed()).toBe('0');
   await game.tool('select');
   const list = await game.dc(d => d.list());
@@ -209,7 +214,22 @@ test('建筑卡：商店写今天的营业额、利润和货从哪里来；住�
     return '';
   };
   const shop = await read(['shop'], '货从哪里来');
-  expect(shop).toContain('今天营业额'); expect(shop).toContain('今天利润'); expect(shop).toMatch(/货从哪里来\s*\S+ (本地|城外)/);
+  expect(shop).toContain('上月营业额'); expect(shop).toContain('上月利润'); expect(shop).toMatch(/货从哪里来\s*\S+ (本地|城外)/);
+  expect(shop).toMatch(/建城第 \d+ 年 · \d+ 月 统计/);
+  const before = await page.locator('#card-body').innerHTML();
+  const settledDay = await game.dc(d => d.sim.buildingMonth.day);
+  const day = await game.dc(d => d.sim.day);
+  await game.dc(d => d.setDayMs([Infinity, 500, 500, 500]));
+  await page.click('[data-speed="1"]');
+  await expect.poll(() => game.dc(d => d.sim.day)).toBeGreaterThan(day+1);
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
+  expect(await page.locator('#card-body').innerHTML()).toBe(before);
+  await game.dc(d => d.setDayMs([Infinity, 20, 20, 20]));
+  await expect.poll(() => game.dc(d => d.sim.buildingMonth.day)).toBeGreaterThan(settledDay);
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
+  await expect.poll(() => page.locator('#card-body').innerHTML()).not.toBe(before);
+  await expect(page.locator('#card-body')).toContainText(await game.dc(d => d.sim.buildingMonth.label));
+  await page.screenshot({ path: info.outputPath('building-month.png') });
   await expect(page.locator('#card-body .reasons, #card-body .ok-line')).toHaveCount(0);
   expect(shop).not.toMatch(/空置或不生长|状态尚可/);
   const home = await read(['home', 'highrise', 'house'], '钱不够');

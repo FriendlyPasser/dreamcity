@@ -182,7 +182,9 @@ test('cached analyze stays bit-identical to uncached across 120 days of edits, u
   const last = snaps.at(-1)!;
   for (const x of snaps.splice(0)) mirror.apply(x.buildings);
   assert.deepEqual(mirror.list(last.buildings), [...reloadCity.buildings.values()], `host mirror buildings day ${d}`);
-  assert.deepEqual(last.sim, reloadSim, `host reload sim day ${d}`);
+  assert.deepEqual(last.sim, { ...reloadSim, buildingMonth: null, buildingSums: {} }, `host reload daily sim day ${d}`);
+  assert.deepEqual(host.sim.buildingMonth, reloadSim.buildingMonth);
+  assert.deepEqual(host.sim.buildingSums, reloadSim.buildingSums);
   sameAnalysis(analyze(host.city, host.sim, true), analyze(reloadCity, reloadSim, false), `host cached vs uncached analysis day ${d}`);
  }
 });

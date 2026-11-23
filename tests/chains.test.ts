@@ -215,6 +215,7 @@ test('save 31 → 32: twelve letters are discarded and every other value survive
  for (let d = 0; d < 5; d++) step(c, s);
  const expected = toStored({ city: c.serialize(), sim: structuredClone(s), savedAt: 123 });
  expected.sim.yearFlow = newState().yearFlow;
+ expected.sim.buildingSums = {};
  const old = { ...structuredClone(expected), version: 31, sim: {
   ...structuredClone(s), mailBorn: 1, mailSeen: ['needs', 'hiring:1'],
   letters: Array.from({ length: 12 }, (_, i) => ({ id: `${i}:needs`, trigger: 'needs', day: i, at: 100, building: 1, from: '绿町三丁目 · 小林', body: '旧来信', read: i % 2 === 0 })),

@@ -105,8 +105,8 @@ test('building cards: a home says what it wants and gets; a shop where its goods
  assert.match(home.books[0][1], /^每天 ¥[\d.,]+（工资 ¥[\d.,]+）· 交税/);
  assert.match(home.food!.value, /^想买 \d+ 份\/天 · 买到 \d+%/); assert.match(home.goods[0].value, /^想买 \d+ 件\/天/);
  const row = (r: [string, string][], k: string) => r.find(([l]) => l === k)?.[1];
- const shopImp = inspectBuilding(imp.city, imp.sim, imp.a, byKind(imp.city, 'shop')[0]).books, shopSelf = inspectBuilding(self.city, self.sim, self.a, byKind(self.city, 'shop')[0]).books;
- assert.ok(row(shopImp, '今天营业额') && row(shopImp, '今天利润'));
+ const shopImp = imp.sim.buildingMonth!.reports[byKind(imp.city, 'shop')[0].id].books, shopSelf = self.sim.buildingMonth!.reports[byKind(self.city, 'shop')[0].id].books;
+ assert.ok(row(shopImp, '上月营业额') && row(shopImp, '上月利润'));
  assert.match(row(shopImp, '货从哪里来')!, /食品 城外；家具杂货 城外/);
  assert.match(row(shopSelf, '货从哪里来')!, /食品 本地；家具杂货 本地；电器 本地/);
  const mill = inspectBuilding(self.city, self.sim, self.a, byKind(self.city, 'factory')[0]).books;

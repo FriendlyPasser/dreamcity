@@ -100,6 +100,8 @@ import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
+import { formatBuildingCard, type BuildingReport } from './inspect';
+import { monthLabel } from './seasons';
 
 // 45  Remove resident wishes without changing balances or progression.
 function dropWishes(s: Raw): Raw {
@@ -107,7 +109,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 45;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 46;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -265,6 +267,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  40: raw => ({ ...raw, version: 41, sim: isObj(raw.sim) ? { ...raw.sim, tunnels: [] } : raw.sim }),
  41: raw => ({ ...raw, version: 42 }),
  42: raw => ({ ...raw, version: 43, sim: isObj(raw.sim) ? { ...raw.sim, installments: [], nextInstallmentId: 1 } : raw.sim }),
+ 45: raw => ({ ...raw, version: 46, sim: isObj(raw.sim) ? { ...raw.sim, buildingMonth: null, buildingSums: {} } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -431,6 +434,35 @@ function checkMonthDetail(raw: unknown): MonthBreakdown {
   ...(raw.funding === undefined ? {} : { funding: checkFundingSpend(raw.funding, 'history.detail.funding') }),
  };
 }
+function checkBuildingHistory(s: SimState) {
+ const bad = () => corrupt('模拟状态 building history 无效');
+ if (!isObj(s.buildingSums)) bad();
+ for (const [id, sum] of Object.entries(s.buildingSums)) {
+  if (!int(Number(id), 1, 1e9) || !isObj(sum) || !int(sum.days, 1, 30) || !fin(sum.turnover) || sum.turnover < 0 || !fin(sum.profit)
+   || !Array.isArray(sum.raw) || sum.raw.length !== 3 || !sum.raw.every(v => fin(v) && v >= 0)) bad();
+ }
+ const m = s.buildingMonth;
+ if (m === null) return;
+ if (!isObj(m) || !int(m.day, 30, s.day) || m.day%30 !== 0 || m.label !== monthLabel(m.day-1) || !isObj(m.reports)) bad();
+ const finiteTree = (v: unknown, depth = 0): boolean => {
+  if (depth > 12) return false;
+  if (typeof v === 'number') return fin(v);
+  if (v && typeof v === 'object') return Object.values(v).every(x => finiteTree(x, depth+1));
+  return v === null || v === undefined || typeof v === 'string' || typeof v === 'boolean';
+ };
+ for (const [id, value] of Object.entries(m.reports)) {
+  if (!isObj(value) || !finiteTree({ ...value, commute: null })) bad();
+  const r = value as unknown as BuildingReport;
+  if (r.commute !== null && r.commute !== Infinity && !fin(r.commute)) bad();
+  if (!int(r.id, 1, 1e9) || String(r.id) !== id || !Object.hasOwn(specs, r.kind) || typeof r.label !== 'string'
+   || !['floors', 'occ', 'zone', 'residents', 'jobs', 'landValue', 'pollution', 'noise', 'happiness'].every(k => fin((value as unknown as Raw)[k]))
+   || !isObj(r.coverage) || !SERVICE_KINDS.every(k => fin(r.coverage[k]))
+   || !Array.isArray(r.why) || !r.why.every(w => typeof w === 'string') || !Array.isArray(r.goods)
+   || ![r.books, r.transit, ...(r.facility ? [r.facility] : [])].every(rows => Array.isArray(rows) && rows.every(row => Array.isArray(row) && row.length === 2 && row.every(v => typeof v === 'string')))) bad();
+  try { formatBuildingCard(r); } catch { bad(); }
+ }
+}
+
 function checkSim(raw: unknown): SimState {
  if (!isObj(raw)) return corrupt('模拟状态缺失');
  if (raw.installments !== undefined && (!Array.isArray(raw.installments) || !raw.installments.every(isObj))) corrupt('模拟状态 installments 无效');
@@ -439,6 +471,7 @@ function checkSim(raw: unknown): SimState {
  for (const k of ['taxes', 'ledger', 'demand', 'food', 'daily', 'appl', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
  if (raw.lines !== undefined && (!Array.isArray(raw.lines) || !raw.lines.every(isObj) || raw.lines.length > MAX_LINES)) corrupt('模拟状态 lines 无效');
  const s = upgradeState(structuredClone(dropWishes(raw)) as Partial<SimState>), bad = (what: string) => corrupt(`模拟状态 ${what} 无效`);
+ checkBuildingHistory(s);
  s.fundingBook = fundingBook;
  if (!int(s.busRiders, 0, s.riders)) bad('busRiders');
  if (s.ledger.funding !== undefined) s.ledger.funding = checkFundingSpend(s.ledger.funding, 'ledger.funding');
@@ -614,18 +647,20 @@ export function loadCity(g: SaveGame, minSize: number) {
 
 // File export: JSON, with each Uint8Array written as { "$bytes": "<base64>" } so the file stays text and round-trips exactly.
 const B64 = '$bytes';
+const INF = '$infinity';
 function toBase64(u: Uint8Array) { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i+0x8000)); return btoa(s); }
 function fromBase64(s: string) { const t = atob(s), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u; }
 // album (#83): the city's growth album rides along only when the player asks; it sits beside the versioned save content, so
 // SAVE_VERSION is unchanged and older games simply ignore it.
 export function encodeSaveFile(g: SaveGame, album?: AlbumPhoto[]): string {
  const out = album?.length ? { ...toStored(g), album } : toStored(g);
- return JSON.stringify(out, (_k, v) => v instanceof Uint8Array ? { [B64]: toBase64(v) } : v);
+ return JSON.stringify(out, (_k, v) => v instanceof Uint8Array ? { [B64]: toBase64(v) } : v === Infinity ? { [INF]: true } : v);
 }
 export function decodeSaveFile(text: string): SaveGame & { album?: AlbumPhoto[] } {
  let raw: unknown;
  try {
   raw = JSON.parse(text, (_k, v) => {
+   if (isObj(v) && v[INF] === true && Object.keys(v).length === 1) return Infinity;
    if (isObj(v) && typeof v[B64] === 'string' && Object.keys(v).length === 1) {
     try { return fromBase64(v[B64] as string); } catch { return corrupt('二进制字段编码损坏'); }
    }
