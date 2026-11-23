@@ -311,8 +311,8 @@ function showStreetCard(x:number,y:number){
  const map=streetsOf(city,sim.streets),s=streetAt(map,x,y,city.size);if(!s)return false;
  selectedId=null;selectedLot=null;selectedStreet={at:s.anchor,axis:s.axis};
  const keep=document.activeElement?.id==='street-name'?($('#street-name') as HTMLInputElement).value:null;
- const hint=s.renamed?`自动生成的名字是「${s.auto}」。留空可恢复。`:'改过的名字会记进存档；留空则恢复自动生成的名字。';
- $('#card-body').innerHTML=`<div class="panel-title">${s.name}<small>${STREET_KIND[s.level]??'道路'}</small></div><label class="row city-name-row">街名 <input id="street-name" type="text" maxlength="16" value="${(keep??s.name).replace(/"/g,'&quot;')}" autocomplete="off" spellcheck="false"></label><p class="note">${hint}</p>`;
+ const hint=s.renamed?`<p class="note" title="留空可恢复自动生成的名字">↺ ${s.auto}</p>`:'';
+ $('#card-body').innerHTML=`<div class="panel-title">${s.name}<small>${STREET_KIND[s.level]??'道路'}</small></div><label class="row city-name-row">街名 <input id="street-name" type="text" maxlength="16" value="${(keep??s.name).replace(/"/g,'&quot;')}" autocomplete="off" spellcheck="false" placeholder="${s.auto}" title="改过的名字会记进存档；留空则恢复自动生成的名字"></label>${hint}`;
  const input=$('#street-name') as HTMLInputElement;
  input.addEventListener('change',()=>{const r=edit({t:'street',at:s.anchor,axis:s.axis,name:input.value});if(r.msg)status(r.msg);saves.autoSave();scene.paintStreetNames(true);showStreetCard(x,y);});
  $('#building-card').hidden=false;placeBuildingCard();return true;

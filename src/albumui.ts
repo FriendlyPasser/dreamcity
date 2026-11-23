@@ -19,7 +19,7 @@ export function wireAlbum(h: AlbumHooks) {
  hooks = h
  document.querySelector('#app')!.insertAdjacentHTML('beforeend', `<dialog id="album-dialog" class="album-dialog" aria-labelledby="album-title">
   <button type="button" class="icon-btn close" id="album-close" aria-label="关闭">✕</button>
-  <h2 id="album-title">成长相册</h2><p class="note" id="album-note">每到一个里程碑，都会在城市中心用同一个机位拍一张。</p>
+  <h2 id="album-title">成长相册</h2><p class="note" id="album-note" title="每到一个里程碑，都会在城市中心用同一个机位拍一张。"></p>
   <ol class="album-list" id="album-list"></ol>
   <div class="album-acts"><button type="button" id="album-export" class="btn primary">⎙ 导出拼图</button><button type="button" id="album-done" class="btn">合上相册</button></div>
  </dialog>`)
@@ -43,7 +43,7 @@ export async function openAlbum(city: { id: string; name: string }, current: boo
   img.src = s.image; img.alt = `${s.title}时的${city.name}`; img.width = THUMB.w; img.height = THUMB.h
   b.textContent = s.title; small.textContent = s.line; cap.append(b, small); li.append(img, cap); return li
  }))
- $('#album-note').textContent = list.length ? `从${list[0].name}到现在，一共 ${list.length} 张。每到一个里程碑，都会在城市中心用同一个机位拍一张。` : current ? '还没有里程碑照片：到下一个里程碑时会拍第一张。先看看现在的样子。' : '还没有照片：玩到下一个里程碑时会拍第一张。'
+ $('#album-note').textContent = list.length ? `⎙ ${list.length} 张 · ${list[0].name} → 现在` : current ? '还没有里程碑照片 · 现在' : '还没有照片'
  $<HTMLButtonElement>('#album-export').disabled = !shown.length
  if (!albumDialog().open) albumDialog().showModal()
 }

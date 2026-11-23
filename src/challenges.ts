@@ -29,7 +29,7 @@ export type Challenge = {
  progress: (city: City, s: SimState) => string;
 };
 const people = (s: SimState, n: number) => `${s.pop.toLocaleString('zh-CN')} / ${n.toLocaleString('zh-CN')} 人`;
-const minutes = (s: SimState) => s.employed > 0 && s.commute > 0 ? `通勤 ${s.commute.toFixed(1)} 分` : '通勤 —';
+const minutes = (s: SimState) => `通勤 ${s.employed > 0 && s.commute > 0 ? s.commute.toFixed(1) : '—'} / 12 分`;
 // Months in a row, counted back from the newest, whose income covered upkeep.
 export const balancedRun = (s: Pick<SimState, 'history'>) => { let k = 0; for (let i = s.history.length-1; i >= 0 && s.history[i].income >= s.history[i].upkeep; i--) k++; return k; };
 // Lines with at least three standing stops (公交之城).

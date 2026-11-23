@@ -108,7 +108,7 @@ test('挑战：三种玩法都能开新城；挑战城的工具条锁定写明�
   await start('challenge', 'coast');
   await game.openSettings();
   await expect(page.locator('#expand-open')).toBeDisabled();
-  await expect(page.locator('#expand-note')).toContainText('「窄长海岸」不能扩张地图。');
+  await expect(page.locator('#expand-note')).toContainText('不能扩张'); await expect(page.locator('#expand-note')).toHaveAttribute('title', '「窄长海岸」不能扩张地图。');
   expect(await game.dc(d => d.land().open.filter((v: number) => v).length)).toBe(8);
   await page.screenshot({ path: test.info().outputPath('coast-settings.png') });
   // A usual city afterwards has every tile back.

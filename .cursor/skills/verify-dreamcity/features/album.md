@@ -6,7 +6,7 @@ Every time the city reaches a milestone (小村, 小镇, 街区, …), the game 
 
 - `album-shot`: at a milestone `dreamcity.album.shots` goes up by one per milestone passed; `dreamcity.camera` is the same before and after.
 - `album-store`: IndexedDB key `album:<cityId>` holds the pictures; at most 12, each ≤ 64 KB; one per milestone level.
-- `album-dialog`: `#city-list li[data-city] [data-album]` opens `#album-dialog`; `#album-list li` one per picture, `li.now` last for the current city; `#album-note` says how many or that there are none yet.
+- `album-dialog`: `#city-list li[data-city] [data-album]` opens `#album-dialog`; `#album-list li` one per picture, `li.now` last for the current city; `#album-note` is a short count (`⎙ N 张 · first → 现在`) or 还没有照片, with the full sentence as its `title`.
 - `album-collage`: `#album-export` downloads `城市名-成长相册.png`; toast `成长相册拼图已存到本机：…（W×H）。`.
 - `album-file`: `#export-album` checked → exported JSON has `album`; unchecked → no `album` key. Import of such a file: toast `相册 N 张也一起导入了`.
 - `album-delete`: deleting a city in 我的城市 removes `album:<id>`; other cities keep theirs.
