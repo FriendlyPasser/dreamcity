@@ -1,14 +1,18 @@
-import { iso, uniso, type Building, type Point } from './core';
+import { iso, type Building, type Point } from './core';
+import { project, unproject, viewFootprint, type Camera } from './camera';
 import { heightOf } from './art';
 import { PanKeys, isModifier, isTypingTarget } from './keys';
 
-export type Camera={x:number;y:number;zoom:number};
 export function screenWorld(camera:Camera,x:number,y:number){return {x:(x-camera.x)/camera.zoom,y:(y-camera.y)/camera.zoom};}
-export function cell(camera:Camera,x:number,y:number){const p=screenWorld(camera,x,y),q=uniso(p.x,p.y);return {x:Math.floor(q.x),y:Math.floor(q.y)};}
-export function hitBuilding(camera:Camera,ordered:readonly Building[],x:number,y:number){const p=screenWorld(camera,x,y);for(let i=ordered.length-1;i>=0;i--){const b=ordered[i],o=iso(b.x,b.y),lx=p.x-o.x,ly=p.y-o.y;
- if(b.kind==='tree'){if(Math.abs(lx)<24&&ly>-55&&ly<20)return b;continue;}
- if(b.kind==='decor'){if(Math.abs(lx)<30&&ly>-30&&ly<32)return b;continue;}
- const h=heightOf(b),w=b.w,d=b.d;
+export function cell(camera:Camera,x:number,y:number){const p=screenWorld(camera,x,y),q=unproject(p.x,p.y,camera.facing);return {x:Math.floor(q.x),y:Math.floor(q.y)};}
+export function hitBuilding(camera:Camera,ordered:readonly Building[],x:number,y:number){const p=screenWorld(camera,x,y),f=camera.facing??0;for(let i=ordered.length-1;i>=0;i--){const b=ordered[i];
+ if(b.kind==='tree'||b.kind==='decor'){
+  const o=project(f)(b.x+.5,b.y+.5),dx=p.x-o.x,dy=p.y-o.y;
+  if(b.kind==='tree'?Math.abs(dx)<24&&dy>-71&&dy<4:Math.abs(dx)<30&&dy>-46&&dy<16)return b;
+  continue;
+ }
+ const box=f?viewFootprint(b,f):b,o=iso(box.x,box.y),lx=p.x-o.x,ly=p.y-o.y;
+ const h=heightOf(b),{w,d}=box;
  const poly=[iso(0,0,h),iso(w,0,h),iso(w,0),iso(w,d),iso(0,d),iso(0,d,h)];let inside=false;
  for(let j=0,k=poly.length-1;j<poly.length;k=j++){const a=poly[j],v=poly[k];if((a.y>ly)!==(v.y>ly)&&lx<(v.x-a.x)*(ly-a.y)/(v.y-a.y)+a.x)inside=!inside;}
  if(inside)return b;
@@ -23,7 +27,7 @@ export class PointerGesture {
  move(e:Pick<Pointer,'clientX'|'clientY'>){if(!this.down)return;const dx=e.clientX-this.down.x,dy=e.clientY-this.down.y;if(Math.hypot(dx,dy)>5)this.moved=true;if(this.down.pan)return {x:this.down.cx+dx,y:this.down.cy+dy};}
  release(space:boolean):Release|undefined {if(!this.down)return;const {pan,button}=this.down;this.down=null;return {pan,button,moved:this.moved,space};}
 }
-export type KeyCommand='undo'|'debug'|'escape'|'sound'|'ui'|'underground'|'grid'|'pause';
+export type KeyCommand='undo'|'debug'|'escape'|'sound'|'ui'|'underground'|'grid'|'pause'|'rotate-left'|'rotate-right';
 type InputCallbacks={
  camera:()=>Camera; panMode:()=>boolean; dragMode:()=>boolean; dialogOpen:()=>boolean; toolCount:number;
  pointer:(p:Point)=>void; pan:(p:Point)=>void; hover:(p:Point,screen:Point)=>void;
@@ -49,7 +53,7 @@ export class Input {
  bindKeyboard(){const c=this.callbacks;
   window.addEventListener('keydown',e=>{if(isModifier(e)){this.panKeys.clear();this.space=false;}if(c.dialogOpen())return;
    if(isTypingTarget(e.target as HTMLElement|null)){if(e.key==='Escape')(e.target as HTMLElement).blur();return;}
-   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();c.command('undo');return;}if(e.key==='F3'){e.preventDefault();c.command('debug');return;}if(e.key==='Escape'){c.command('escape');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&this.panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')c.command('sound');if(e.key.toLowerCase()==='h'&&!e.repeat)c.command('ui');if(e.code==='Space'){if(!e.repeat){this.space=true;this.spaceDragged=false;}e.preventDefault();}const k=e.key.toLowerCase();if(k==='u'&&!e.repeat)c.command('underground');if(k==='g')c.command('grid');if(k==='p')c.command('pause');const n=Number(e.key);if(n>=1&&n<=c.toolCount)c.tool(n-1);});
+   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();c.command('undo');return;}if(e.key==='F3'){e.preventDefault();c.command('debug');return;}if(e.key==='Escape'){c.command('escape');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&this.panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')c.command('sound');if(e.key.toLowerCase()==='h'&&!e.repeat)c.command('ui');if(e.code==='Space'){if(!e.repeat){this.space=true;this.spaceDragged=false;}e.preventDefault();}const k=e.key.toLowerCase();if(k==='u'&&!e.repeat)c.command('underground');if(k==='g')c.command('grid');if(k==='p')c.command('pause');if((k==='q'||k==='e')&&!e.repeat){e.preventDefault();c.command(k==='q'?'rotate-left':'rotate-right');}const n=Number(e.key);if(n>=1&&n<=c.toolCount)c.tool(n-1);});
  }
  bindKeyRelease(){const c=this.callbacks;
   window.addEventListener('keyup',e=>{if(isTypingTarget(e.target as HTMLElement|null)){this.space=false;this.panKeys.up(e);return;}if(isModifier(e))this.space=false;if(e.code==='Space'){if(this.space&&!this.spaceDragged&&!c.dialogOpen()){e.preventDefault();c.command('pause');}this.space=false;}this.panKeys.up(e);});

@@ -3,7 +3,8 @@ import { Application, Graphics } from 'pixi.js';
 import { setIndRate, setMaster, setResRate, type IndTaxKey } from './taxes';
 import type { WealthTier } from './core';
 import { canExpand, expandPrice, expandLeft, blockInfo, openCount } from './terrain';
-import { BLOCK, City, lPath, iso, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
+import { project, screenL, type Camera } from './camera';
+import { BLOCK, City, lPath, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { INK } from './art';
 import { effectiveCoverage, roadDistance, serviceBudget, type SimState, type Analysis } from './sim';
 import { clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
@@ -69,7 +70,7 @@ type ToolsUIView={
  previewChunks:Set<number>;
  selectedId:number | null;
  readonly pointer:{ x: number; y: number; };
- readonly camera:{ x: number; y: number; zoom: number; };
+ readonly camera:Camera;
  readonly ordered:Building[];
  readonly ledger:EditLedger;
  readonly cityVersion:number;
@@ -236,13 +237,13 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   if(view.draft)for(const id of view.draft.stops){const b=view.city.buildings.get(id);if(b)tile(b.x,b.y,0x2f7a62,.7);}
   if(!view.hover)return;
   const auster=!view.sim.free&&view.sim.austerity.active;
-  if(view.transitMode==='metrostation'||view.transitMode==='tunnel'){const a=drag?clampCell(drag.start):view.hover,b=drag?clampCell(drag.end):view.hover,station=view.transitMode==='metrostation',tag=station?metroStationCostTag(view.city,placementSim(),view.hover):tunnelCostTag(view.city,view.sim,a,b);for(const p of station?[view.hover,{x:view.hover.x+1,y:view.hover.y},{x:view.hover.x,y:view.hover.y+1},{x:view.hover.x+1,y:view.hover.y+1}]:lPath(a,b))tile(p.x,p.y,tag.bad?0xdf9696:0x9c88d6,.55);showCostTag(tag);return;}
+  if(view.transitMode==='metrostation'||view.transitMode==='tunnel'){const [a,b]=drag?screenL(clampCell(drag.start),clampCell(drag.end),view.camera.facing):[view.hover,view.hover],station=view.transitMode==='metrostation',tag=station?metroStationCostTag(view.city,placementSim(),view.hover):tunnelCostTag(view.city,view.sim,a,b);for(const p of station?[view.hover,{x:view.hover.x+1,y:view.hover.y},{x:view.hover.x,y:view.hover.y+1},{x:view.hover.x+1,y:view.hover.y+1}]:lPath(a,b))tile(p.x,p.y,tag.bad?0xdf9696:0x9c88d6,.55);showCostTag(tag);return;}
   if(view.transitMode==='stop'){const tag=stopCostTag(view.city,view.sim,view.hover);tile(view.hover.x,view.hover.y,tag.bad?0xdf9696:0x82b5a1,.55);showCostTag(tag);return;}
   if(view.transitMode==='tramstop'){const tag=tramStopCostTag(view.city,view.sim,view.hover);tile(view.hover.x,view.hover.y,tag.bad?0xdf9696:0x6fb8ab,.55);showCostTag(tag);return;}
-  if(view.transitMode==='track'){const a=drag?clampCell(drag.start):view.hover,b=drag?clampCell(drag.end):view.hover,p=trackPlan(view.city,view.sim.tracks,a,b),S=view.city.size;
+  if(view.transitMode==='track'){const [a,b]=drag?screenL(clampCell(drag.start),clampCell(drag.end),view.camera.facing):[view.hover,view.hover],p=trackPlan(view.city,view.sim.tracks,a,b),S=view.city.size;
    for(const q of p.path){const i=q.y*S+q.x;tile(q.x,q.y,!isTrackRoad(view.city.roads[i])?0xc9c3b8:p.off?0xe5a6a2:0x2f8f83,.5);}
    showCostTag(auster?{text:zh('财政紧缩中：暂停新建设施（请先扭亏转正或还款）'),bad:true}:trackCostTag(p,view.sim.money));return;}
-  if(view.transitMode==='lane'){const a=drag?clampCell(drag.start):view.hover,b=drag?clampCell(drag.end):view.hover,p=lanePlan(view.city,view.sim.lanes,a,b),S=view.city.size;
+  if(view.transitMode==='lane'){const [a,b]=drag?screenL(clampCell(drag.start),clampCell(drag.end),view.camera.facing):[view.hover,view.hover],p=lanePlan(view.city,view.sim.lanes,a,b),S=view.city.size;
    for(const q of p.path){const i=q.y*S+q.x;tile(q.x,q.y,view.city.roads[i]!==LANE_LEVEL?0xc9c3b8:p.off?0xe5a6a2:0xd9876a,.55);}
    showCostTag(auster?{text:zh('财政紧缩中：暂停新建设施（请先扭亏转正或还款）'),bad:true}:laneCostTag(p,view.sim.money));return;}
   const o=view.city.at(view.hover.x,view.hover.y),st=o?.kind==='stop'||o?.kind==='tramstop'||o?.kind==='pier'||o?.kind==='metrostation';if(st)tile(o!.x,o!.y,0xfff8ea,.75);
@@ -294,16 +295,17 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  }
  function clearServicePreview(){if(!view.coveragePreview&&!view.previewChunks.size)return;view.coveragePreview=null;view.previewKey='';repaintInfoChunks(view.previewChunks);view.previewChunks=new Set();}
  function repaintInfoChunks(ids:Set<number>){view.groundChunks.repaintInfoChunks(ids);}
- function paintHover(){view.overlay.clear();view.overlay.alpha=1;let tag:{text:string;bad:boolean}|null=null;
+ function paintHover(){
+  const iso=project(view.camera.facing);view.overlay.clear();view.overlay.alpha=1;let tag:{text:string;bad:boolean}|null=null;
   if(view.expandView){paintExpand();return;}
   if(!view.hover){showCostTag(null);if(view.tool==='service')clearServicePreview();return;}
   const auster=!view.sim.free&&view.sim.austerity.active;
   const tile=(x:number,y:number,c:number,a=.5)=>{const pts=[iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];view.overlay.poly(pts.flatMap(t=>[t.x,t.y])).fill({color:c,alpha:a}).stroke({color:INK,width:1,alpha:.35});};
-  if(view.tool==='road'){const a=drag?drag.start:view.hover,b=drag?drag.end:view.hover,plan=roadPlan(a,b),ruled=!!roadPlanRule(view.city,view.sim,plan,view.roadLevel);tag=roadCostTag(view.city,view.sim.money,a,b,view.roadLevel,auster,view.sim);for(const p of plan.path)tile(p.x,p.y,ruled||plan.blocked||plan.cost>view.sim.money?0xdf9696:0x9e98d6,.55);showCostTag(tag);return;}
+  if(view.tool==='road'){const [a,b]=drag?screenL(drag.start,drag.end,view.camera.facing):[view.hover,view.hover],plan=roadPlan(a,b),ruled=!!roadPlanRule(view.city,view.sim,plan,view.roadLevel);tag=roadCostTag(view.city,view.sim.money,a,b,view.roadLevel,auster,view.sim);for(const p of plan.path)tile(p.x,p.y,ruled||plan.blocked||plan.cost>view.sim.money?0xdf9696:0x9e98d6,.55);showCostTag(tag);return;}
   const z=actions.zoneFor(view.tool);
   if(z||view.tool==='erase'){
    if(view.tool==='erase'&&!drag&&picked){const b=picked;tag=eraseCostTag(view.city,view.hover,view.hover,b);for(let y=b.y;y<b.y+b.d;y++)for(let x=b.x;x<b.x+b.w;x++)tile(x,y,0xe5a6a2,.6);showCostTag(tag);return;}
-   const a=drag?clampCell(drag.start):view.hover,b=drag?clampCell(drag.end):view.hover,r=rect(a,b);
+   const [a,b]=drag?screenL(clampCell(drag.start),clampCell(drag.end),view.camera.facing):[view.hover,view.hover],r=rect(a,b);
    tag=z?zoneCostTag(view.city,a,b,z,auster):eraseCostTag(view.city,a,b);
    for(let y=r.y0;y<=r.y1;y++)for(let x=r.x0;x<=r.x1;x++)tile(x,y,z?ZONE_COLOR[z]:0xe5a6a2,.45);showCostTag(tag);return;
   }
@@ -325,7 +327,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   if(left<=0)return {text:zh`${what} · 没有扩张名额（下个里程碑发放）`,bad:true};
   return {text:zh`买下 ${yuan(price)} · ${what} · 名额 ${left}`,bad:price>view.sim.money};}
  function paintExpand(){
-  const B=view.city.blocks,h=blockAt(view.hover);
+  const B=view.city.blocks,h=blockAt(view.hover),iso=project(view.camera.facing);
   for(let k=0;k<B*B;k++){if(!canExpand(view.city,k))continue;const x0=(k%B)*BLOCK,y0=Math.floor(k/B)*BLOCK,x1=Math.min(view.city.size,x0+BLOCK),y1=Math.min(view.city.size,y0+BLOCK);
    const pts=[iso(x0,y0),iso(x1,y0),iso(x1,y1),iso(x0,y1)].flatMap(t=>[t.x,t.y]);
    view.overlay.poly(pts).fill({color:0x82b5a1,alpha:k===h?.35:.12}).stroke({color:0x2f7a62,width:k===h?4:2,alpha:.9,join:'round'});}

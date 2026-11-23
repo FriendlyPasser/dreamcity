@@ -87,9 +87,9 @@ export class Pedestrians {
   });
  }
 }
-export function drawLifeWalker(g: Graphics, w: LifeWalker) {
+export function drawLifeWalker(g: Graphics, w: LifeWalker, project = iso) {
  if (w.kind === 'elder' && w.sitting) {
-  const p = iso(w.x, w.y);
+  const p = project(w.x, w.y);
   g.moveTo(p.x-5, p.y-4).lineTo(p.x+5, p.y-4).moveTo(p.x-4, p.y-4).lineTo(p.x-4, p.y+1).moveTo(p.x+4, p.y-4).lineTo(p.x+4, p.y+1).stroke({ color: 0x956f50, width: 1.8 });
   g.moveTo(p.x-1, p.y-4).lineTo(p.x+4, p.y-3).lineTo(p.x+5, p.y).stroke({ color: 0x6e5e66, width: 2 });
   g.roundRect(p.x-2, p.y-10, 4, 6, 1.5).fill(w.color);
@@ -99,15 +99,15 @@ export function drawLifeWalker(g: Graphics, w: LifeWalker) {
   return;
  }
  if (w.kind !== 'child') {
-  drawWalker(g, w.x, w.y, w.color, w.walked);
+  drawWalker(g, w.x, w.y, w.color, w.walked, project);
   if (w.kind === 'elder') {
-   const p = iso(w.x, w.y);
+   const p = project(w.x, w.y);
    g.ellipse(p.x, p.y-16, 2.6, 1.6).fill(0xc8c4c5);
    g.moveTo(p.x+3, p.y-8).lineTo(p.x+5, p.y).stroke({ color: 0x795f4c, width: 1.3 });
   }
   return;
  }
- const p = iso(w.x, w.y), swing = Math.sin(w.walked*22);
+ const p = project(w.x, w.y), swing = Math.sin(w.walked*22);
  g.ellipse(p.x, p.y, 2.5, 1).fill({ color: 0x7a6258, alpha: .18 });
  g.moveTo(p.x-1, p.y-5).lineTo(p.x-1+swing, p.y).moveTo(p.x+1, p.y-5).lineTo(p.x+1-swing, p.y).stroke({ color: 0x6e5e66, width: 1.3 });
  g.roundRect(p.x-2, p.y-9, 4, 5, 1).fill(w.color);

@@ -1,6 +1,7 @@
 import { zh, LOCALE, shown, LIST, ENUM, STOP, paren } from './i18n';
 import type { Graphics } from 'pixi.js';
-import { SERVICE_KINDS, iso, yuan, type City } from './core';
+import { project, type Camera } from './camera';
+import { SERVICE_KINDS, yuan, type City } from './core';
 import { census, serviceBudget, dateLabel, type SimState, type Analysis } from './sim';
 import { IND_TAX_KEYS, RES_TAX_KEYS, indRate, resRate } from './taxes';
 import { airportIn } from './airport';
@@ -27,7 +28,7 @@ import type { Sound } from './audio';
 import type { Snapshot } from './simhost';
 
 type HudState={
- city:City;sim:SimState;analysis:Analysis|null;tool:Tool;camera:{zoom:number};cityVersion:number;
+ city:City;sim:SimState;analysis:Analysis|null;tool:Tool;camera:Camera;cityVersion:number;
  selectedId:number|null;selectedStreet:{at:number;axis:'x'|'y'}|null;
  speed:number;lastSpeed:number;stress:boolean;expandView:boolean;photo:boolean;celebrating:boolean;eventOpen:boolean;
 };
@@ -210,7 +211,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
  // Static markers in world space (they pan and zoom with the map), redrawn only when a snapshot changes the problem list.
  // The located spot gets an outline for a few seconds so it can be found even when zoomed out.
  const FOCUS_MS=4000;
- function paintProblems(){const {camera}=state();
+ function paintProblems(){const {camera}=state(),iso=project(camera.facing);
   markers.clear();
   if(focus&&performance.now()-focus.at<FOCUS_MS){const {x,y,w,d}=focus.spot,c=[iso(x,y),iso(x+w,y),iso(x+w,y+d),iso(x,y+d)];
    markers.poly(c.flatMap(p=>[p.x,p.y])).fill({color:0xf0c24a,alpha:.18}).stroke({color:0xd08a2a,width:3/Math.max(.3,camera.zoom),alpha:.95});}

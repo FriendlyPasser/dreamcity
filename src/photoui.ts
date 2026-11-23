@@ -27,6 +27,8 @@ export const photoOn = () => state.on
 const seg = (key: string, items: { id: string; label: string }[], label: string) =>
  `<div class="photo-row"><span class="photo-k">${label}</span><div class="seg" role="group" aria-label="${label}">${items.map(i => `<button type="button" data-photo-${key}="${i.id}" aria-pressed="false">${i.label}</button>`).join('')}</div></div>`
 
+export const rotationButtons = () => `<button type="button" data-turn="left" class="chip round" title="${zh('向左旋转 · Q')}" aria-label="${zh('向左旋转 · Q')}">↶</button><button type="button" data-turn="right" class="chip round" title="${zh('向右旋转 · E')}" aria-label="${zh('向右旋转 · E')}">↷</button>`;
+
 export function wirePhoto(h: PhotoHooks) {
  hooks = h
  const root = document.querySelector<HTMLElement>('#app')!
@@ -35,20 +37,20 @@ export function wirePhoto(h: PhotoHooks) {
   <div class="photo-head"><b>${zh`写真馆`}</b><small>${zh`拖动画面取景，滚轮缩放。城市暂停，退出后一切照旧。`}</small></div>
   ${seg('time', TIMES, zh('时刻'))}${seg('season', SEASONS, zh('季节'))}${seg('weather', WEATHERS, zh('天气'))}${seg('aspect', ASPECTS, zh('画幅'))}
   <div class="photo-row"><input id="photo-note" type="text" maxlength="${NOTE_MAX}" placeholder="${zh`写一句话（可不写）`}" autocomplete="off" aria-label="${zh`明信片上的一句话`}"></div>
-  <div class="photo-row photo-acts"><button type="button" id="photo-save" class="btn primary">${zh`⎙ 存成明信片`}</button><button type="button" id="photo-exit" class="btn">${zh`退出 · Esc`}</button></div>
+  <div class="photo-row photo-acts">${rotationButtons()}<button type="button" id="photo-save" class="btn primary">${zh`⎙ 存成明信片`}</button><button type="button" id="photo-exit" class="btn">${zh`退出 · Esc`}</button></div>
  </section>`)
  for (const k of ['time', 'season', 'weather', 'aspect'] as const)
   document.querySelectorAll<HTMLButtonElement>(`[data-photo-${k}]`).forEach(b => b.onclick = () => { state[k] = b.getAttribute(`data-photo-${k}`)!; sync(); if (k !== 'aspect') applyPose() })
  $('#photo-save').onclick = () => void savePostcard()
  $('#photo-exit').onclick = () => exitPhoto()
- // Only panning (arrows / WASD) reaches the game while the photo panel is open: no pause, tools, undo or hide-UI. Esc leaves
+ // Only camera controls (arrows / WASD / Q / E) reaches the game while the photo panel is open: no pause, tools, undo or hide-UI. Esc leaves
  // (from the note field it first lets go of the field). Keys on the panel's own buttons keep their default (Space / Enter click).
  window.addEventListener('keydown', e => {
   if (!state.on) return
   const t = e.target as HTMLElement | null, inPanel = !!t?.closest?.('#photo')
   if (t instanceof HTMLInputElement && inPanel) { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); t.blur() } return }
   if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); exitPhoto(); return }
-  if (!(t instanceof HTMLInputElement) && /^(arrow(up|down|left|right)|[wasd])$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) return
+  if (!(t instanceof HTMLInputElement) && /^(arrow(up|down|left|right)|[wasdqe])$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) return
   e.stopPropagation()
  }, true)
  addEventListener('resize', () => { if (state.on) placeFrame() })
