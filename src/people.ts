@@ -1,4 +1,5 @@
 // Happiness need breakdown (5 categories) and monthly population inflow/outflow analysis (#111). Pure, no DOM.
+import { zh } from './i18n';
 import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type Building, type ServiceKind, type WealthTier } from './core';
 import { DEFAULT_AGE_BY_ZONE, NEED_WEIGHTS_BY_AGE, SENIOR_ENV, readAge } from './age';
 import { cityNames } from './names';
@@ -14,18 +15,18 @@ import { healthBonus } from './health';
 export type NeedKind = 'living' | 'goods' | 'work' | 'safety' | 'joy';
 export const NEED_KINDS: readonly NeedKind[] = ['living', 'goods', 'work', 'safety', 'joy'];
 export const NEED_LABEL: Record<NeedKind, string> = {
- living: '住',
- goods: '食与物',
- work: '工作',
- safety: '安心',
- joy: '乐',
+ living: zh('住'),
+ goods: zh('食与物'),
+ work: zh('工作'),
+ safety: zh('安心'),
+ joy: zh('乐'),
 };
 export const NEED_DESC: Record<NeedKind, string> = {
- living: '水电、地价、空气与安静',
- goods: '食物、日用品与家电供应',
- work: '就业岗位、通勤与税率',
- safety: '治安、消防与社区医疗',
- joy: '公园、教育与街区氛围',
+ living: zh('水电、地价、空气与安静'),
+ goods: zh('食物、日用品与家电供应'),
+ work: zh('就业岗位、通勤与税率'),
+ safety: zh('治安、消防与社区医疗'),
+ joy: zh('公园、教育与街区氛围'),
 };
 
 export type NeedScores = Record<NeedKind, Float32Array>;

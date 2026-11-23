@@ -7,6 +7,7 @@
 // line may ride. The share taking the bus falls off smoothly (logit) as the bus trip gets slower than the car: walk to the stop,
 // wait half a headway, ride, walk again, versus the congested car route. Each line carries at most its capacity a day; riders who
 // do not fit drive. Riders leave the road flow; each bus run adds BUS_PCU car equivalents on every tile of the line's path.
+import { zh } from './i18n';
 import { City, WATER, lPath, type Point, type WealthTier } from './core';
 import { findPath, neighbours, MINUTES_PER_TILE, BASE_COMMUTE } from './traffic';
 import { roadSpec } from './roads';
@@ -36,15 +37,15 @@ export type TransitMode = {
  jam: number;                       // share of a car's slowdown it feels in a jam (#108): 0 never slowed, 1 slowed like a car
 };
 export const MODES: Record<ModeKind, TransitMode> = {
- bus: { name: '公交', stopCost: 300, stopUpkeep: 5, vehicleUpkeep: 40, fare: 0, walkReach: 4, walkMinutes: 1.5, tileMinutes: .4, dwell: .5,
+ bus: { name: zh('公交'), stopCost: 300, stopUpkeep: 5, vehicleUpkeep: 40, fare: 0, walkReach: 4, walkMinutes: 1.5, tileMinutes: .4, dwell: .5,
   capacity: 40, peak: 90, maxShare: .7, scale: 3, vehicles: 2, usesRoad: true, pcu: 2, jam: .5 },
  // Tram (#108 step 2): three buses' worth a run, a little faster, never slowed by cars (it keeps to its rails), but each run
  // still takes PCU of the street it shares. Dearer stops and cars; the track itself costs TRACK.
- tram: { name: '电车', stopCost: 800, stopUpkeep: 10, vehicleUpkeep: 100, fare: 5, walkReach: 4, walkMinutes: 1.5, tileMinutes: .32, dwell: .5,
+ tram: { name: zh('电车'), stopCost: 800, stopUpkeep: 10, vehicleUpkeep: 100, fare: 5, walkReach: 4, walkMinutes: 1.5, tileMinutes: .32, dwell: .5,
   capacity: 120, peak: 90, maxShare: .75, scale: 3, vehicles: 2, usesRoad: true, pcu: 3, jam: 0 },
- metro: { name: '地铁', stopCost: 6000, stopUpkeep: 120, vehicleUpkeep: 250, fare: 33, walkReach: 7, walkMinutes: 1.5, tileMinutes: .2, dwell: .5,
+ metro: { name: zh('地铁'), stopCost: 6000, stopUpkeep: 120, vehicleUpkeep: 250, fare: 33, walkReach: 7, walkMinutes: 1.5, tileMinutes: .2, dwell: .5,
   capacity: 320, peak: 90, maxShare: .8, scale: 3, vehicles: 2, usesRoad: false, pcu: 0, jam: 0 },
- ferry: { name: '渡轮', stopCost: 9000, stopUpkeep: 220, vehicleUpkeep: 120, fare: 0, walkReach: 4, walkMinutes: 1.5, tileMinutes: .6, dwell: 1,
+ ferry: { name: zh('渡轮'), stopCost: 9000, stopUpkeep: 220, vehicleUpkeep: 120, fare: 0, walkReach: 4, walkMinutes: 1.5, tileMinutes: .6, dwell: 1,
   capacity: 80, peak: 90, maxShare: .7, scale: 3, vehicles: 2, usesRoad: false, pcu: 0, jam: 0 },
 };
 // The building each mode's stops are, and a line's mode.
@@ -220,18 +221,18 @@ export function planLine(city: City, line: BusLine, budget: number, tracks: Read
  const kind = lineMode(line), mode = MODES[kind], metro = kind === 'metro', tram = kind === 'tram', ferry = kind === 'ferry', n = city.size, stops: number[] = [], stopRoadTiles: number[] = [];
  for (const id of line.stops) { if (city.buildings.get(id)?.kind !== STOP_KIND[kind]) continue; const r = stopRoad(city, id, tracks); if (r >= 0 && !stops.includes(id)) { stops.push(id); stopRoadTiles.push(r); } }
  const base: LinePlan = { id: line.id, name: line.name, color: line.color, ok: false, why: '', mode, kind, stops, stopRoad: stopRoadTiles, at: [], path: [], buses: 0, runs: 0, capacity: 0, headway: 0, roundTrip: 0, near: new Map() };
- if (stops.length < 2) return { ...base, why: metro ? '至少要两个地铁站' : ferry ? '至少要两个客运码头' : tram ? '至少要两个挨着轨道的电车站' : '至少要两个临街的站' };
+ if (stops.length < 2) return { ...base, why: metro ? zh('至少要两个地铁站') : ferry ? zh('至少要两个客运码头') : tram ? zh('至少要两个挨着轨道的电车站') : zh('至少要两个临街的站') };
  let free: Float32Array | null = null;
  if (!metro && !tram && !ferry) { free = new Float32Array(n*n); for (let i = 0; i < n*n; i++) if (city.roads[i]) free[i] = roadSpec(city.roads[i]).time; }
  const water = ferry ? ferryPath(city, stops) : null;
- if (ferry && !water) return { ...base, why: '有两个码头之间没有水路相连' };
+ if (ferry && !water) return { ...base, why: zh('有两个码头之间没有水路相连') };
  const under = metro ? stops.map(id => stationTunnels(city, id, tunnels)) : [];
- if (under.some(t => !t.length)) return { ...base, why: '地铁站下方需要先铺隧道' };
+ if (under.some(t => !t.length)) return { ...base, why: zh('地铁站下方需要先铺隧道') };
  const path: number[] = water?.path ?? (metro ? [] : [stopRoadTiles[0]]), at = water?.at ?? [0];
  for (let k = 1; !ferry && k < stops.length; k++) {
   const seg = free ? findPath(city, free, stopRoadTiles[k-1], stopRoadTiles[k])
    : metro ? tunnelPath(n, tunnels, under[k-1], under[k]) : trackPath(n, tracks, stopRoadTiles[k-1], stopRoadTiles[k]);
-  if (!seg) return { ...base, why: metro ? '有两站之间没有隧道相连' : tram ? '有两站之间没有轨道相连' : '有两站之间没有道路相连' };
+  if (!seg) return { ...base, why: metro ? zh('有两站之间没有隧道相连') : tram ? zh('有两站之间没有轨道相连') : zh('有两站之间没有道路相连') };
   path.push(...(path[path.length-1] === seg[0] ? seg.slice(1) : seg)); at.push(path.length-1);
  }
  const buses = vehiclesFor(mode, budget, lineVehicles(line, mode)), roundTrip = 2*(path.length*mode.tileMinutes+stops.length*mode.dwell);
@@ -270,7 +271,7 @@ export function trackPlan(city: City, tracks: readonly number[], a: Point, b: Po
  return { path, tiles, add, off: tiles.length > 0 && !add.length, skipped: path.length-tiles.length, lanes: idx.filter(i => city.roads[i] === 2).length };
 }
 // Why a track drag lays nothing ('' when it does).
-export const trackRefusal = (p: TrackPlan) => p.tiles.length ? '' : p.lanes ? '小路太窄，铺不了电车轨道。轨道只能铺在街道和大道上。' : '电车轨道要铺在已有的街道或大道上。';
+export const trackRefusal = (p: TrackPlan) => p.tiles.length ? '' : p.lanes ? zh('小路太窄，铺不了电车轨道。轨道只能铺在街道和大道上。') : zh('电车轨道要铺在已有的街道或大道上。');
 // A bus-lane drag (#108): the L-shaped path, its 大道 tiles, and whether it paints (add: tiles without a lane yet) or takes
 // lanes off (off: every 大道 tile on it already has one). Points are clamped by the caller.
 export type LanePlan = { path: Point[]; tiles: number[]; add: number[]; off: boolean; skipped: number };

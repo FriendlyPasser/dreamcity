@@ -1,5 +1,6 @@
 // Photo mode and postcards (#83 part 1). Pure layout and naming: no DOM, no PixiJS, no simulation.
 // Everything picked here is a look only (time of day, season, weather, frame); the city and its save never change.
+import { zh, LOCALE } from './i18n';
 import { dateLabel, type Season, type Weather } from './seasons';
 
 export type Aspect = { id: string; w: number; h: number; label: string };
@@ -7,18 +8,18 @@ export const ASPECTS: Aspect[] = [
  { id: '16:9', w: 16, h: 9, label: '16:9' },
  { id: '4:3', w: 4, h: 3, label: '4:3' },
  { id: '1:1', w: 1, h: 1, label: '1:1' },
- { id: '9:16', w: 9, h: 16, label: '9:16 竖' },
+ { id: '9:16', w: 9, h: 16, label: zh('9:16 竖') },
 ];
 // Times of day as a fraction of the visual day (0 = midnight); null keeps the clock as it is.
 export const TIMES: { id: string; t: number | null; label: string }[] = [
- { id: 'now', t: null, label: '此刻' }, { id: 'dawn', t: .25, label: '清晨' }, { id: 'noon', t: .5, label: '正午' },
- { id: 'dusk', t: .77, label: '黄昏' }, { id: 'night', t: .03, label: '夜晚' },
+ { id: 'now', t: null, label: zh('此刻') }, { id: 'dawn', t: .25, label: zh('清晨') }, { id: 'noon', t: .5, label: zh('正午') },
+ { id: 'dusk', t: .77, label: zh('黄昏') }, { id: 'night', t: .03, label: zh('夜晚') },
 ];
 export const SEASONS: { id: Season | 'now'; label: string }[] = [
- { id: 'now', label: '当季' }, { id: 'spring', label: '春' }, { id: 'summer', label: '夏' }, { id: 'autumn', label: '秋' }, { id: 'winter', label: '冬' },
+ { id: 'now', label: zh('当季') }, { id: 'spring', label: zh('春') }, { id: 'summer', label: zh('夏') }, { id: 'autumn', label: zh('秋') }, { id: 'winter', label: zh('冬') },
 ];
 export const WEATHERS: { id: Weather | 'now'; label: string }[] = [
- { id: 'now', label: '当天' }, { id: 'clear', label: '晴' }, { id: 'cloudy', label: '多云' }, { id: 'rain', label: '小雨' }, { id: 'snow', label: '小雪' },
+ { id: 'now', label: zh('当天') }, { id: 'clear', label: zh('晴') }, { id: 'cloudy', label: zh('多云') }, { id: 'rain', label: zh('小雨') }, { id: 'snow', label: zh('小雪') },
 ];
 export const NOTE_MAX = 30;
 // Postcards are exported at twice the on-screen size.
@@ -47,13 +48,13 @@ export function postcardLayout(photoW: number, photoH: number, hasNote: boolean,
 
 export type Caption = { title: string; date: string; pop: string; note: string };
 export function postcardCaption(cityName: string, day: number, pop: number, note: string): Caption {
- return { title: cityName, date: dateLabel(day), pop: `居民 ${pop.toLocaleString('zh-CN')} 人`, note: cleanNote(note) };
+ return { title: cityName, date: dateLabel(day), pop: zh`居民 ${pop.toLocaleString(LOCALE)} 人`, note: cleanNote(note) };
 }
 /** One line, at most NOTE_MAX characters (counted by code point, so emoji are not split). */
 export function cleanNote(raw: string) { return [...raw.replace(/\s+/g, ' ').trim()].slice(0, NOTE_MAX).join(''); }
 
 /** `城市名-明信片-建城第1年·9月1日.png`: characters no file system accepts become `_`. */
 export function postcardFileName(cityName: string, day: number) {
- const safe = cityName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || '梦城';
- return `${safe}-明信片-${dateLabel(day).replace(/\s+/g, '')}.png`;
+ const safe = cityName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || zh('梦城');
+ return zh`${safe}-明信片-${dateLabel(day).replace(/\s+/g, '')}.png`;
 }

@@ -1,4 +1,5 @@
 // Service budget & coverage breakdown dialog (#109). Updates rows in place so live ticks never break range dragging.
+import { zh, LOCALE } from './i18n';
 import { SERVICE_KINDS, type City, type ServiceKind } from './core';
 import type { Spot } from './blockers';
 import { SVC_NAME, serviceBudget, type Analysis, type SimState } from './sim';
@@ -61,7 +62,7 @@ function buildRows(box: HTMLElement, hooks: ServiceUIHooks) {
   slider.min = '50';
   slider.max = '150';
   slider.step = '10';
-  slider.setAttribute('aria-label', `${SVC_NAME[kind]}预算`);
+  slider.setAttribute('aria-label', zh`${SVC_NAME[kind]}预算`);
   const pct = document.createElement('b');
   slider.oninput = () => {
    const maxVal = Number(slider.max) || 150;
@@ -88,7 +89,7 @@ function buildRows(box: HTMLElement, hooks: ServiceUIHooks) {
    layerBtn = document.createElement('button');
    layerBtn.type = 'button';
    layerBtn.className = 'svc-layer';
-   layerBtn.textContent = '看图层';
+   layerBtn.textContent = zh('看图层');
    layerBtn.onclick = () => {
     serviceDialog().close();
     hooks.onLayer(kind);
@@ -102,9 +103,9 @@ function buildRows(box: HTMLElement, hooks: ServiceUIHooks) {
   row.append(head, stats, ctrl);
   if(kind==='garbage'){
    const toggle=document.createElement('label');toggle.className='garbage-sorting';
-   toggle.innerHTML='<input type="checkbox" id="garbage-sorting"> 垃圾分类';
+   toggle.innerHTML=zh('<input type="checkbox" id="garbage-sorting"> 垃圾分类');
    toggle.querySelector('input')!.onchange=e=>hooks.onSorting((e.target as HTMLInputElement).checked);
-   const note=document.createElement('p');note.className='note';note.textContent='把瓶罐和纸盒分开放。可回收比例 25% → 60%，需要回收中心；居民心情暂减 1 个百分点。';
+   const note=document.createElement('p');note.className='note';note.textContent=zh('把瓶罐和纸盒分开放。可回收比例 25% → 60%，需要回收中心；居民心情暂减 1 个百分点。');
    const detail=document.createElement('div');detail.id='garbage-facilities';
    row.append(toggle,note,detail);
   }
@@ -127,30 +128,30 @@ export function wireServices(hooks: ServiceUIHooks) {
 function updateRow(r: ServiceRow) {
  const dom = refs.get(r.kind);
  if (!dom) return;
- dom.meta.textContent = `${r.count} 座`;
- dom.cover.textContent = r.total ? `覆盖 ${r.covered} / ${r.total} 人` : '暂无居民';
- if (r.kind === 'utility') dom.cap.textContent = `容量 ${r.demand ?? 0} / ${r.capacity ?? 0}`;
- else if (r.capacity !== null) dom.cap.textContent = `负载 ${r.loadResidents ?? 0} / ${r.capacity}`;
- else dom.cap.textContent = '无容量上限';
- dom.upkeep.textContent = `维护 ¥${r.upkeep.toLocaleString('zh-CN')}/月`;
+ dom.meta.textContent = zh`${r.count} 座`;
+ dom.cover.textContent = r.total ? zh`覆盖 ${r.covered} / ${r.total} 人` : zh('暂无居民');
+ if (r.kind === 'utility') dom.cap.textContent = zh`容量 ${r.demand ?? 0} / ${r.capacity ?? 0}`;
+ else if (r.capacity !== null) dom.cap.textContent = zh`负载 ${r.loadResidents ?? 0} / ${r.capacity}`;
+ else dom.cap.textContent = zh('无容量上限');
+ dom.upkeep.textContent = zh`维护 ¥${r.upkeep.toLocaleString(LOCALE)}/月`;
 
  if (r.worst) {
   worstSpots.set(r.kind, { spot: r.worst.spot, layer: r.layer });
   dom.worstBtn.disabled = false;
-  dom.worstBtn.textContent = `最缺：${r.worst.name}（差 ${r.worst.lackPop} 人）`;
+  dom.worstBtn.textContent = zh`最缺：${r.worst.name}（差 ${r.worst.lackPop} 人）`;
  } else {
   worstSpots.delete(r.kind);
   dom.worstBtn.disabled = true;
-  dom.worstBtn.textContent = r.total ? '最缺：全城覆盖良好' : '最缺：—';
+  dom.worstBtn.textContent = r.total ? zh('最缺：全城覆盖良好') : zh('最缺：—');
  }
 }
 
 /** Repaint service dialog metrics in place from the latest city, sim, and analysis. */
 export function paintServices(city: City, sim: SimState, analysis: Analysis | null) {
  const stats = sim.monthStats;
- paintStatsTitle('#service-title', '设施预算与覆盖', stats?.day);
+ paintStatsTitle('#service-title', zh('设施预算与覆盖'), stats?.day);
  let wait = document.querySelector<HTMLElement>('#service-wait');
- if (!wait) { wait = document.createElement('p'); wait.id = 'service-wait'; wait.textContent = '首月结算后可查看'; document.querySelector('#service-rows')!.before(wait); }
+ if (!wait) { wait = document.createElement('p'); wait.id = 'service-wait'; wait.textContent = zh('首月结算后可查看'); document.querySelector('#service-rows')!.before(wait); }
  wait.hidden = !!stats;
  const maxPct = !sim.free && sim.austerity.active ? 100 : 150;
  for (const kind of SERVICE_KINDS) {
@@ -169,16 +170,16 @@ export function paintServices(city: City, sim: SimState, analysis: Analysis | nu
  const r=refs.get('garbage'),detail=document.querySelector<HTMLElement>('#garbage-facilities');
  if(r&&detail){
   const s=stats.garbage;
-  r.meta.textContent=`${s.facilities.length} 座 · 收运与处理`;
-  r.cover.textContent=`产生 ${s.generated.toFixed(1)} / 天 · 收运 ${s.collected.toFixed(1)} / 天 · 处理 ${s.processed.toFixed(1)} / 天`;
-  r.cap.textContent=`站内暂存 ${s.stored.toFixed(1)} · 填埋剩余 ${s.remaining.toFixed(1)}`;
+  r.meta.textContent=zh`${s.facilities.length} 座 · 收运与处理`;
+  r.cover.textContent=zh`产生 ${s.generated.toFixed(1)} / 天 · 收运 ${s.collected.toFixed(1)} / 天 · 处理 ${s.processed.toFixed(1)} / 天`;
+  r.cap.textContent=zh`站内暂存 ${s.stored.toFixed(1)} · 填埋剩余 ${s.remaining.toFixed(1)}`;
   detail.replaceChildren(...s.facilities.map(b => {
    const row = document.createElement('div'); row.className = 'garbage-facility'; row.dataset.wasteId = String(b.id);
    const label = document.createElement('b'); label.textContent = b.label;
    const values = document.createElement('span'); values.textContent = b.rows.map(([k,v]) => `${k} ${v}`).join(' · ');
    row.append(label, values); return row;
   }));
-  if (!s.facilities.length) { const note = document.createElement('p'); note.className = 'note'; note.textContent = '还没有垃圾设施。小镇起，可在公共 → 垃圾里建设。'; detail.append(note); }
+  if (!s.facilities.length) { const note = document.createElement('p'); note.className = 'note'; note.textContent = zh('还没有垃圾设施。小镇起，可在公共 → 垃圾里建设。'); detail.append(note); }
   document.querySelector<HTMLInputElement>('#garbage-sorting')!.checked=sim.sorting;
  }
 }

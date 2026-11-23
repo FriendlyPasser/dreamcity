@@ -1,5 +1,6 @@
 // Food and the supply chain (#53 part two): farms grow crops, workshops turn them into food, shops sell it, residents eat it.
 // Since #103 step 1 it is one instance of the commodity framework in goods.ts; this file holds its numbers and words.
+import { zh } from './i18n';
 import type { ChainBalance, ChainStats, Commodity } from './goods';
 // perPerson: food a resident eats a day. farmPerTile: crops a fully staffed farm tile grows a day (a 2×2 farm feeds ~120).
 // millPerJob: crops a workshop job turns into food a day (a 2×2 one-floor workshop ≈ 3.3 farms). shopPerJob: food a shop job
@@ -21,7 +22,7 @@ export const FOOD_CHAIN: Commodity = {
  price: { goodIn: FOOD.importPrice, rawIn: FOOD.importCrop, goodOut: FOOD.exportFood, rawOut: FOOD.exportCrop, shelf: FOOD.shelf, gate: FOOD.gate, farm: FOOD.farmPrice },
  short: FOOD.hunger, gap: FOOD.gap, floor: FOOD.floor,
  keys: { short: 'noFood', stock: 'noGoods', raw: 'noCrops', imports: 'imports' },
- words: { name: '食物', goods: '食品', raw: '作物', rawSite: '农田', rawZone: '农业区', procSite: '工坊', procZone: '工业区', unit: '份', out: '断粮', short: '吃不饱' },
+ words: { name: zh('食物'), goods: zh('食品'), raw: zh('作物'), rawSite: zh('农田'), rawZone: zh('农业区'), procSite: zh('工坊'), procZone: zh('工业区'), unit: zh('份'), out: zh('断粮'), short: zh('吃不饱') },
 };
 export type FoodStats = ChainStats;
 export type FoodBalance = ChainBalance;

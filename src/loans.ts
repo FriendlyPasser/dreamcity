@@ -1,5 +1,6 @@
 // Pure, deterministic loans and austerity state machine (#112 step 2).
 // No DOM, no worker imports. POJO data only (100% structuredClone-safe).
+import { zh } from './i18n';
 import { SERVICE_KINDS, type ServiceKind } from './core';
 import type { SimState } from './sim';
 
@@ -14,9 +15,9 @@ export type LoanTierSpec = {
 };
 
 export const LOAN_TIERS: Record<LoanTier, LoanTierSpec> = {
-  small:  { id: 'small',  label: '小额贷款', principal: 5_000,  months: 12, monthlyRate: 0.005 },
-  medium: { id: 'medium', label: '中额贷款', principal: 15_000, months: 24, monthlyRate: 0.008 },
-  large:  { id: 'large',  label: '大额贷款', principal: 40_000, months: 36, monthlyRate: 0.012 },
+  small:  { id: 'small',  label: zh('小额贷款'), principal: 5_000,  months: 12, monthlyRate: 0.005 },
+  medium: { id: 'medium', label: zh('中额贷款'), principal: 15_000, months: 24, monthlyRate: 0.008 },
+  large:  { id: 'large',  label: zh('大额贷款'), principal: 40_000, months: 36, monthlyRate: 0.012 },
 };
 
 export const LOAN_TIER_ORDER: readonly LoanTier[] = ['small', 'medium', 'large'];
@@ -63,14 +64,14 @@ export function borrowRefusal(
   sim: Pick<SimState, 'free' | 'austerity' | 'loans' | 'history'>,
   tier: LoanTier,
 ): string {
-  if (sim.free) return '自由建造模式资金不限，不需要贷款。';
-  if (sim.austerity.active) return '紧缩状态下，信用金库暂停发放新贷款。';
-  if (sim.loans.length >= MAX_ACTIVE_LOANS) return '最多同时背负 3 笔贷款。先还清一笔再借。';
+  if (sim.free) return zh('自由建造模式资金不限，不需要贷款。');
+  if (sim.austerity.active) return zh('紧缩状态下，信用金库暂停发放新贷款。');
+  if (sim.loans.length >= MAX_ACTIVE_LOANS) return zh('最多同时背负 3 笔贷款。先还清一笔再借。');
   const spec = LOAN_TIERS[tier];
-  if (!spec) return '无效的贷款档位。';
+  if (!spec) return zh('无效的贷款档位。');
   const limit = creditLimit(sim);
   if (outstandingPrincipal(sim.loans) + spec.principal > limit) {
-    return '超出授信额度：当前总待还本金已接近近 3 个月平均税收的 12 倍上限。';
+    return zh('超出授信额度：当前总待还本金已接近近 3 个月平均税收的 12 倍上限。');
   }
   return '';
 }
@@ -155,7 +156,7 @@ export function isConstructionEdit(t: string): boolean {
 
 export function austerityBuildRefusal(sim: Pick<SimState, 'austerity' | 'free'>): string {
   return !sim.free && sim.austerity.active
-    ? '紧缩状态下暂停新建，可拆除、调整税率或将预算控制在 100% 以内。'
+    ? zh('紧缩状态下暂停新建，可拆除、调整税率或将预算控制在 100% 以内。')
     : '';
 }
 
@@ -164,16 +165,16 @@ export function canUndoBorrow(
   u: { id: number; tier?: LoanTier; principal: number },
 ): { ok: true; loan: ActiveLoan } | { ok: false; reason: string } {
   const loan = sim.loans.find(l => l.id === u.id);
-  if (!loan) return { ok: false, reason: '无法撤销借款：找不到这笔贷款，可能已经结清。' };
+  if (!loan) return { ok: false, reason: zh('无法撤销借款：找不到这笔贷款，可能已经结清。') };
   const spec = LOAN_TIERS[loan.tier];
   if (loan.monthsLeft !== spec.months || loan.remaining !== u.principal) {
-    return { ok: false, reason: '无法撤销借款：这笔贷款已经开始月末还款。' };
+    return { ok: false, reason: zh('无法撤销借款：这笔贷款已经开始月末还款。') };
   }
   if (!sim.free && sim.austerity.active) {
-    return { ok: false, reason: '无法撤销借款：紧缩状态下无法撤销借款。' };
+    return { ok: false, reason: zh('无法撤销借款：紧缩状态下无法撤销借款。') };
   }
   if (sim.money < u.principal) {
-    return { ok: false, reason: '无法撤销借款：账上资金已不足退还本金。' };
+    return { ok: false, reason: zh('无法撤销借款：账上资金已不足退还本金。') };
   }
   return { ok: true, loan };
 }

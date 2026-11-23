@@ -1,5 +1,6 @@
 // Growth blockers (#28): what is holding the city back and where, read from the same rules the simulation uses (lotBlock,
 // demandOf, the commute analysis). Pure; the UI lists them and steps through their spots.
+import { zh, COLON } from './i18n';
 import { City, ZONE_OF, ZONE_NAME, housesPeople, iso, type Zone } from './core';
 import { FOOD_CHAIN } from './food';
 import { CHAINS } from './chains';
@@ -31,11 +32,11 @@ export function clusters(n: number, marked: Uint8Array): Spot[] {
  return out.sort((a, b) => b.tiles-a.tiles || a.y-b.y || a.x-b.x);
 }
 const LOT_TEXT: Record<LotBlock, (z: Zone) => [string, string]> = {
- road: z => [`${short(z)}空地离道路太远`, `分区要在道路 ${ROAD_REACH} 格以内才会生长：在附近修路`],
- outside: z => [`${short(z)}空地不通城外`, '这片路网没有通往城外的道路，没人能搬进来：把道路修到地图边缘'],
- utility: z => [`${short(z)}空地没有水电`, '水电沿道路送达：把这片道路接到有水电站的路网'],
- plantFull: () => ['水电容量已满，新建筑停止生长', '再建一座水电站（新城后可建一座顶三座的大型水电站），或提高服务预算'],
- demand: z => [`${short(z)}需求不足`, '需求为正才会生长：看底栏需求条的说明（岗位、税率、满意度）'],
+ road: z => [zh`${short(z)}空地离道路太远`, zh`分区要在道路 ${ROAD_REACH} 格以内才会生长：在附近修路`],
+ outside: z => [zh`${short(z)}空地不通城外`, zh('这片路网没有通往城外的道路，没人能搬进来：把道路修到地图边缘')],
+ utility: z => [zh`${short(z)}空地没有水电`, zh('水电沿道路送达：把这片道路接到有水电站的路网')],
+ plantFull: () => [zh('水电容量已满，新建筑停止生长'), zh('再建一座水电站（新城后可建一座顶三座的大型水电站），或提高服务预算')],
+ demand: z => [zh`${short(z)}需求不足`, zh('需求为正才会生长：看底栏需求条的说明（岗位、税率、满意度）')],
 };
 /** Every growth blocker with its spots, most widespread first. */
 export function growthBlockers(city: City, sim: Pick<SimState, 'demand'> & Partial<Pick<SimState, 'money'>>, a: Analysis): Blocker[] {
@@ -54,8 +55,8 @@ export function growthBlockers(city: City, sim: Pick<SimState, 'demand'> & Parti
  }
  for (const [k, m] of marks) {
   const [b, zs] = k.split(':') as [LotBlock, string], z = Number(zs ?? 0) as Zone, [title, hint] = LOT_TEXT[b](z);
-  const d = b === 'demand' ? ` · 当前 ${demandOf(sim.demand, z) >= 0 ? '+' : ''}${demandOf(sim.demand, z).toFixed(2)}` : '';
-  const util = b === 'plantFull' ? `（需求 ${a.utility.demand} / 供给 ${a.utility.capacity}）` : '';
+  const d = b === 'demand' ? zh` · 当前 ${demandOf(sim.demand, z) >= 0 ? '+' : ''}${demandOf(sim.demand, z).toFixed(2)}` : '';
+  const util = b === 'plantFull' ? zh`（需求 ${a.utility.demand} / 供给 ${a.utility.capacity}）` : '';
   out.push({ key: b, zone: z || undefined, title: title+d+util, hint, count: counts.get(k)!, spots: clusters(n, m).slice(0, MAX_SPOTS) });
  }
  // Demand without room: a zone that wants to grow but has no open lot left.
@@ -63,7 +64,7 @@ export function growthBlockers(city: City, sim: Pick<SimState, 'demand'> & Parti
   const dem = demandOf(sim.demand, z);
   if (zoned[z] && !open[z] && dem > GROW_MIN_DEMAND) {
    const m = new Uint8Array(N); for (let i = 0; i < N; i++) if (city.zones[i] === z && !city.roads[i]) m[i] = 1;
-   out.push({ key: 'space', zone: z, title: `${short(z)}需求 +${dem.toFixed(2)}，但已无可建空地`, hint: `在道路两侧再划${ZONE_NAME[z]}`, count: 1, spots: clusters(n, m).slice(0, MAX_SPOTS) });
+   out.push({ key: 'space', zone: z, title: zh`${short(z)}需求 +${dem.toFixed(2)}，但已无可建空地`, hint: zh`在道路两侧再划${ZONE_NAME[z]}`, count: 1, spots: clusters(n, m).slice(0, MAX_SPOTS) });
   }
  }
  // Homes: workers who cannot reach any job, too few jobs, long commutes, and thin services keeping homes half empty.
@@ -81,11 +82,11 @@ export function growthBlockers(city: City, sim: Pick<SimState, 'demand'> & Parti
   if ((b.occ ?? 1) < .6 && c.utility[at] > 0 && Math.min(c.police[at], c.fire[at], c.school[at], c.clinic[at]) < LOW_COVER) { by.service.spots.push(spot(1)); by.service.count++; }
  }
  const add = (key: BlockerKey, title: string, hint: string) => { const g = by[key as keyof typeof by]; if (g.count) out.push({ key, title, hint, count: g.count, spots: g.spots.sort((p, q) => q.tiles-p.tiles).slice(0, MAX_SPOTS) }); };
- add('cutoff', `${by.cutoff.count} 栋住宅不通城外，不会有新居民搬入`, '把这片路网接到地图边缘的道路上');
- add('stranded', `${by.stranded.count} 名劳动力到不了任何岗位`, '把住宅的道路接到商业 / 工业区');
- add('noJob', `岗位不足：${by.noJob.count} 名劳动力待业`, '可达岗位已满：增建商业 / 工业区');
- add('commute', `${by.commute.count} 栋住宅通勤超过 ${LONG_COMMUTE} 分钟`, '在附近设岗位，或加修道路分流');
- add('service', `${by.service.count} 栋住宅入住不足且缺少服务覆盖`, '派出所、消防站、小学、诊所覆盖不足会压低满意度和入住率');
+ add('cutoff', zh`${by.cutoff.count} 栋住宅不通城外，不会有新居民搬入`, zh('把这片路网接到地图边缘的道路上'));
+ add('stranded', zh`${by.stranded.count} 名劳动力到不了任何岗位`, zh('把住宅的道路接到商业 / 工业区'));
+ add('noJob', zh`岗位不足：${by.noJob.count} 名劳动力待业`, zh('可达岗位已满：增建商业 / 工业区'));
+ add('commute', zh`${by.commute.count} 栋住宅通勤超过 ${LONG_COMMUTE} 分钟`, zh('在附近设岗位，或加修道路分流'));
+ add('service', zh`${by.service.count} 栋住宅入住不足且缺少服务覆盖`, zh('派出所、消防站、小学、诊所覆盖不足会压低满意度和入住率'));
  for (const k of CHAINS) chainBlockers(k, a[k.id as 'food' | 'daily' | 'appl'], city, sim.money ?? 1, out);
  const weight = (b: Blocker) => b.key === 'plantFull' ? 1e9 : b.key === 'space' ? 1e8 : b.count;
  return out.sort((p, q) => weight(q)-weight(p) || p.title.localeCompare(q.title));
@@ -104,30 +105,30 @@ function chainBlockers(k: Commodity, f: ChainBalance, city: City, money: number,
   else if (r.proc && share < SHORT) crops.push(spot(1));
  }
  const top = (l: Spot[]) => l.sort((p, q) => q.tiles-p.tiles).slice(0, MAX_SPOTS), gs = [...short];
- const stage = (gl: ChainGroup[]) => { const t = gl.reduce((s, g) => ({ raw: s.raw+g.raw, proc: s.proc+g.proc }), { raw: 0, proc: 0 }); return !k.raw || t.raw > t.proc ? `加工跟不上：增建${w.procSite}（${w.procZone}）` : `缺${w.raw}：划${w.rawZone}`; };
+ const stage = (gl: ChainGroup[]) => { const t = gl.reduce((s, g) => ({ raw: s.raw+g.raw, proc: s.proc+g.proc }), { raw: 0, proc: 0 }); return !k.raw || t.raw > t.proc ? zh`加工跟不上：增建${w.procSite}（${w.procZone}）` : zh`缺${w.raw}：划${w.rawZone}`; };
  if (unfed) {
-  const hint = !gs.some(supplyShort) ? `附近商店不够，居民买不到${w.name}：增建商业区`
-   : gs.some(g => !g.outside) ? `路网不通城外，${w.name}只能本地产：${stage(gs)}，或把道路修到地图边缘以进口`
-   : money <= 0 ? `城市资金为负，进口不起${w.name}：先止住亏损（税率、预算）` : stage(gs);
-  out.push({ key: k.keys.short as BlockerKey, title: `${unfed} 名居民${w.short}`, hint, count: unfed, spots: top(hungry) });
+  const hint = !gs.some(supplyShort) ? zh`附近商店不够，居民买不到${w.name}：增建商业区`
+   : gs.some(g => !g.outside) ? zh`路网不通城外，${w.name}只能本地产：${stage(gs)}，或把道路修到地图边缘以进口`
+   : money <= 0 ? zh`城市资金为负，进口不起${w.name}：先止住亏损（税率、预算）` : stage(gs);
+  out.push({ key: k.keys.short as BlockerKey, title: zh`${unfed} 名居民${w.short}`, hint, count: unfed, spots: top(hungry) });
  }
- if (goods.length) out.push({ key: k.keys.stock as BlockerKey, title: `${goods.length} 家商店缺${w.goods}`, hint: stage(f.groups), count: goods.length, spots: top(goods) });
- if (crops.length) out.push({ key: k.keys.raw as BlockerKey, title: `${crops.length} 座${w.procSite}缺${w.raw}`, hint: k.raw ? `在同一路网划${w.rawZone}；连通城外可进口${w.raw}` : `${w.raw}只能从城外运来：把这片路网接到地图边缘`, count: crops.length, spots: top(crops) });
+ if (goods.length) out.push({ key: k.keys.stock as BlockerKey, title: zh`${goods.length} 家商店缺${w.goods}`, hint: stage(f.groups), count: goods.length, spots: top(goods) });
+ if (crops.length) out.push({ key: k.keys.raw as BlockerKey, title: zh`${crops.length} 座${w.procSite}缺${w.raw}`, hint: k.raw ? zh`在同一路网划${w.rawZone}；连通城外可进口${w.raw}` : zh`${w.raw}只能从城外运来：把这片路网接到地图边缘`, count: crops.length, spots: top(crops) });
  const s = f.stats;
- if (s.imported >= 1) out.push({ key: k.keys.imports as BlockerKey, title: `每天进口${w.goods} ${Math.round(s.imported)} ${w.unit}（每月约 ¥${Math.round(s.imported*k.price.goodIn*30)}）`,
-  hint: `本地自给更省钱：${stage(f.groups.filter(g => g.imported > 0))}`, count: Math.round(s.imported), spots: top(shops) });
+ if (s.imported >= 1) out.push({ key: k.keys.imports as BlockerKey, title: zh`每天进口${w.goods} ${Math.round(s.imported)} ${w.unit}（每月约 ¥${Math.round(s.imported*k.price.goodIn*30)}）`,
+  hint: zh`本地自给更省钱：${stage(f.groups.filter(g => g.imported > 0))}`, count: Math.round(s.imported), spots: top(shops) });
 }
 // Why one empty zoned tile is (not) growing, for the lot card. Same rules as growthBlockers.
 export function inspectLot(city: City, sim: Pick<SimState, 'demand'>, a: Analysis | null, x: number, y: number) {
  const n = city.size, i = y*n+x, z = city.zones[i] as Zone;
  if (!z || city.cells[i] || city.roads[i]) return null;
- const title = `${ZONE_NAME[z]} · 空地`;
- if (!a) return { title, zone: z, reasons: ['正在统计…'], ok: false };
+ const title = zh`${ZONE_NAME[z]} · 空地`;
+ if (!a) return { title, zone: z, reasons: [zh('正在统计…')], ok: false };
  const b = lotBlock(city, a, sim, i), dem = demandOf(sim.demand, z);
  const food = lotFood(city, a, x, y), more = food ? [food] : [];
- if (!b) return { title, zone: z, reasons: [`条件已满足，等待开发（需求 +${dem.toFixed(2)}，越高长得越快）`, ...more], ok: true };
+ if (!b) return { title, zone: z, reasons: [zh`条件已满足，等待开发（需求 +${dem.toFixed(2)}，越高长得越快）`, ...more], ok: true };
  const [t, hint] = LOT_TEXT[b](z);
- return { title, zone: z, reasons: [`${t}${b === 'demand' ? `（当前 ${dem >= 0 ? '+' : ''}${dem.toFixed(2)}）` : ''}：${hint}`, ...more], ok: false };
+ return { title, zone: z, reasons: [`${t}${b === 'demand' ? zh`（当前 ${dem >= 0 ? '+' : ''}${dem.toFixed(2)}）` : ''}${COLON}${hint}`, ...more], ok: false };
 }
 // The food chain on the lot card (#59): what the lot's road network is short of, and whether this lot's zone is the fix.
 // Same gaps the demand pulls on (chainGaps); null when the network feeds itself or nobody there needs food yet.
@@ -145,10 +146,10 @@ export function lotChain(k: Commodity, bal: ChainBalance, city: City, x: number,
  const gap = chainGaps(k, g), worst = Math.max(gap.retail, gap.raw, gap.proc), w = k.words;
  if (worst <= 0) return null;
  const sells = z === 2 || z === 6;
- if (gap.retail === worst) return sells ? `这片路网的商店不够，居民买不到足够的${w.name}：这块地长出商店正好补上` : `这片路网缺商店，居民买不到足够的${w.name}：附近划商业区`;
- if (k.raw && gap.raw === worst) return z === k.raw.zone ? `这片路网缺${w.raw}：${w.rawSite}在这里会长得更快` : `这片路网缺${w.rawSite}（${w.raw} ${Math.round(g.raw)} / 需要 ${Math.round(g.need)} ${w.unit}）：附近划${w.rawZone}`;
- if (!k.raw) return z === k.proc.zone ? `这片路网的${w.procSite}不够：${w.procSite}在这里会长得更快` : `这片路网缺${w.procSite}（能组装 ${Math.round(g.proc)} / 需要 ${Math.round(g.need)} ${w.unit}）：附近划${w.procZone}`;
- return z === k.proc.zone ? `这片路网的${w.procSite}加工不过来：${w.procSite}在这里会长得更快` : `这片路网缺${w.procSite}（能加工 ${Math.round(g.proc)} / ${w.raw} ${Math.round(g.raw)} ${w.unit}）：附近划${w.procZone}`;
+ if (gap.retail === worst) return sells ? zh`这片路网的商店不够，居民买不到足够的${w.name}：这块地长出商店正好补上` : zh`这片路网缺商店，居民买不到足够的${w.name}：附近划商业区`;
+ if (k.raw && gap.raw === worst) return z === k.raw.zone ? zh`这片路网缺${w.raw}：${w.rawSite}在这里会长得更快` : zh`这片路网缺${w.rawSite}（${w.raw} ${Math.round(g.raw)} / 需要 ${Math.round(g.need)} ${w.unit}）：附近划${w.rawZone}`;
+ if (!k.raw) return z === k.proc.zone ? zh`这片路网的${w.procSite}不够：${w.procSite}在这里会长得更快` : zh`这片路网缺${w.procSite}（能组装 ${Math.round(g.proc)} / 需要 ${Math.round(g.need)} ${w.unit}）：附近划${w.procZone}`;
+ return z === k.proc.zone ? zh`这片路网的${w.procSite}加工不过来：${w.procSite}在这里会长得更快` : zh`这片路网缺${w.procSite}（能加工 ${Math.round(g.proc)} / ${w.raw} ${Math.round(g.raw)} ${w.unit}）：附近划${w.procZone}`;
 }
 /** Next / previous index in a list of n, wrapping. */
 export const cycle = (i: number, n: number, dir: 1 | -1) => n ? ((i+dir)%n+n)%n : 0;

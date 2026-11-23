@@ -1,5 +1,6 @@
 // Understandable ledger breakdown, month-to-date tracking, 3-month cash forecast and largest-change summary (#112 step 1).
 // Pure module (no DOM): all displayed figures reconcile identically to SimState.ledger / MonthPoint and census(city).
+import { zh, LOCALE, paren } from './i18n';
 import { WASTE_KINDS, WASTE, isWaste } from './garbage';
 import { SERVICE_KINDS, yuan, type City, type ServiceKind } from './core';
 import { LARGE, largeOf } from './large';
@@ -155,32 +156,32 @@ export function cashForecast(s: Pick<SimState, 'history' | 'money' | 'day' | 'fr
   if (m >= 1 && m <= 6) {
    depletionMonths = m;
    const baseMonthDay = s.day - (s.day % 30);
-   depletionMonthLabel = `${monthOf(baseMonthDay + m * 30 - 1) + 1} 月`;
+   depletionMonthLabel = zh`${monthOf(baseMonthDay + m * 30 - 1) + 1} 月`;
   }
  }
  return { basedOnMonths: recent.length, avgNet, projectedMoney6m, alreadyOut, depletionMonths, depletionMonthLabel, free: false };
 }
 
-const fmt = (v: number) => Math.round(v).toLocaleString('zh-CN');
+const fmt = (v: number) => Math.round(v).toLocaleString(LOCALE);
 
 function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: number; c: number; i: number; fares: number; roads: number; svc: Record<ServiceKind, number>; freight: number; transit: number; trees: number; loanInterest: number; loanRepay: number; installments: number; reserveInterest: number; funding: FundingSpend }, projRewards: number): string {
  const h = s.history;
  const compare = (labelPrev: string, labelCur: string, a: MonthBreakdown, b: MonthBreakdown): string => {
   const pairs: { name: string; prev: number; cur: number }[] = [
-   { name: '住宅税', prev: a.taxR, cur: b.taxR },
-   { name: '商业税', prev: a.taxC, cur: b.taxC },
-   { name: '工业税', prev: a.taxI, cur: b.taxI },
-   { name: '公交车费', prev: a.fares, cur: b.fares },
-   { name: '奖励', prev: a.rewards, cur: b.rewards },
-   { name: '道路维护', prev: a.roads, cur: b.roads },
-   ...SERVICE_KINDS.map(k => ({ name: `${SVC_NAME[k]}支出`, prev: a.svc[k], cur: b.svc[k] })),
-   { name: '货运支出', prev: a.freight, cur: b.freight },
-   { name: '公交运营', prev: a.transit, cur: b.transit },
-   { name: '绿化养护', prev: a.trees, cur: b.trees },
-   { name: '贷款利息', prev: a.loanInterest, cur: b.loanInterest },
-   { name: '贷款本金', prev: a.loanRepay, cur: b.loanRepay },
-   { name: '工程分期', prev: a.installments ?? 0, cur: b.installments ?? 0 },
-   { name: '储备金利息', prev: a.reserveInterest ?? 0, cur: b.reserveInterest ?? 0 },
+   { name: zh('住宅税'), prev: a.taxR, cur: b.taxR },
+   { name: zh('商业税'), prev: a.taxC, cur: b.taxC },
+   { name: zh('工业税'), prev: a.taxI, cur: b.taxI },
+   { name: zh('公交车费'), prev: a.fares, cur: b.fares },
+   { name: zh('奖励'), prev: a.rewards, cur: b.rewards },
+   { name: zh('道路维护'), prev: a.roads, cur: b.roads },
+   ...SERVICE_KINDS.map(k => ({ name: zh`${SVC_NAME[k]}支出`, prev: a.svc[k], cur: b.svc[k] })),
+   { name: zh('货运支出'), prev: a.freight, cur: b.freight },
+   { name: zh('公交运营'), prev: a.transit, cur: b.transit },
+   { name: zh('绿化养护'), prev: a.trees, cur: b.trees },
+   { name: zh('贷款利息'), prev: a.loanInterest, cur: b.loanInterest },
+   { name: zh('贷款本金'), prev: a.loanRepay, cur: b.loanRepay },
+   { name: zh('工程分期'), prev: a.installments ?? 0, cur: b.installments ?? 0 },
+   { name: zh('储备金利息'), prev: a.reserveInterest ?? 0, cur: b.reserveInterest ?? 0 },
    ...FUNDING_KEYS.map(k => ({ name: fundingExpenseLabel(k), prev: a.funding?.[k] ?? 0, cur: b.funding?.[k] ?? 0 })),
   ];
   let best: { name: string; prev: number; cur: number; abs: number; diff: number } | null = null;
@@ -188,19 +189,19 @@ function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: n
    const diff = p.cur - p.prev, abs = Math.abs(diff);
    if (abs > 0 && (!best || abs > best.abs)) best = { ...p, abs, diff };
   }
-  if (!best) return `${labelCur}与${labelPrev}相比，各项收支基本持平。`;
-  const verb = best.diff > 0 ? '增长' : '减少';
+  if (!best) return zh`${labelCur}与${labelPrev}相比，各项收支基本持平。`;
+  const verb = best.diff > 0 ? zh('增长') : zh('减少');
   const sign = best.diff > 0 ? `+${yuan(best.diff)}` : `−${yuan(-best.diff)}`;
-  return `${labelCur}与${labelPrev}相比，变化最大的是「${best.name}」：${sign}（由 ${yuan(best.prev)} ${verb}至 ${yuan(best.cur)}）。`;
+  return zh`${labelCur}与${labelPrev}相比，变化最大的是「${best.name}」：${sign}（由 ${yuan(best.prev)} ${verb}至 ${yuan(best.cur)}）。`;
  };
  if (h.length >= 2) {
   const cur = h[h.length - 1], prev = h[h.length - 2];
-  if (cur.detail && prev.detail) return compare(`${monthOf(prev.day - 1) + 1} 月`, `${monthOf(cur.day - 1) + 1} 月`, prev.detail, cur.detail);
+  if (cur.detail && prev.detail) return compare(zh`${monthOf(prev.day - 1) + 1} 月`, zh`${monthOf(cur.day - 1) + 1} 月`, prev.detail, cur.detail);
   const dInc = cur.income - prev.income, dUp = cur.upkeep - prev.upkeep;
-  if (Math.abs(dInc) === 0 && Math.abs(dUp) === 0) return '近两个月总收支基本持平。';
+  if (Math.abs(dInc) === 0 && Math.abs(dUp) === 0) return zh('近两个月总收支基本持平。');
   return Math.abs(dInc) >= Math.abs(dUp)
-   ? `上月与前月相比，变化最大的是「月总收入」：${dInc >= 0 ? '+' : '−'}${yuan(Math.abs(dInc))}。`
-   : `上月与前月相比，变化最大的是「月总支出」：${dUp >= 0 ? '+' : '−'}${yuan(Math.abs(dUp))}。`;
+   ? zh`上月与前月相比，变化最大的是「月总收入」：${dInc >= 0 ? '+' : '−'}${yuan(Math.abs(dInc))}。`
+   : zh`上月与前月相比，变化最大的是「月总支出」：${dUp >= 0 ? '+' : '−'}${yuan(Math.abs(dUp))}。`;
  }
  if (h.length === 1 && s.book.days > 0 && h[0].detail) {
   const projectedDetail: MonthBreakdown = {
@@ -211,10 +212,10 @@ function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: n
    installments: projTax.installments, reserveInterest: projTax.reserveInterest,
    funding: projTax.funding,
   };
-  return compare(`${monthOf(h[0].day - 1) + 1} 月`, '本月预计', h[0].detail, projectedDetail);
+  return compare(zh`${monthOf(h[0].day - 1) + 1} 月`, zh('本月预计'), h[0].detail, projectedDetail);
  }
  void curDetail;
- return '满两个月后即可对照变化最大的一类收支。';
+ return zh('满两个月后即可对照变化最大的一类收支。');
 }
 
 /** Build the complete categorized ledger report, month-to-date snapshot, 6-month forecast and change summary. */
@@ -223,7 +224,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  const counts = countCityItems(city);
  const settled = s.day >= 30;
  const lastPt = s.history.at(-1);
- const monthLabel = settled ? `${monthOf((lastPt?.day ?? s.day) - 1) + 1} 月` : '首月进行中';
+ const monthLabel = settled ? zh`${monthOf((lastPt?.day ?? s.day) - 1) + 1} 月` : zh('首月进行中');
  const detail: MonthBreakdown = !settled
   ? emptyBreakdown()
   : lastPt?.detail && lastPt.income === s.lastIncome && lastPt.upkeep === s.lastUpkeep
@@ -236,31 +237,31 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
 
  const incomeRows: LedgerRow[] = [
   {
-   id: 'taxR', kind: 'income', label: '住宅税', amount: detail.taxR, spark: spark(d => d.taxR),
+   id: 'taxR', kind: 'income', label: zh('住宅税'), amount: detail.taxR, spark: spark(d => d.taxR),
    items: [
-    { label: '居民收入按率征收', meta: `${fmt(s.pop)} 人 · 税率 ${s.taxes.res ? RES_TAX_KEYS.map(t => `${RES_TAX[t]} ${s.taxes.res![t]}%`).join(' / ') : `${s.taxes.r}%`}`, amount: detail.taxR },
-    ...(settled && s.ledger.wages > 0 ? [{ label: '居民工资总额（参考）', meta: '上月实际发放', amount: s.ledger.wages }] : []),
+    { label: zh('居民收入按率征收'), meta: zh`${fmt(s.pop)} 人 · 税率 ${s.taxes.res ? RES_TAX_KEYS.map(t => `${RES_TAX[t]} ${s.taxes.res![t]}%`).join(' / ') : `${s.taxes.r}%`}`, amount: detail.taxR },
+    ...(settled && s.ledger.wages > 0 ? [{ label: zh('居民工资总额（参考）'), meta: zh('上月实际发放'), amount: s.ledger.wages }] : []),
    ],
   },
   {
-   id: 'taxC', kind: 'income', label: '商业税', amount: detail.taxC-(detail.touristTax ?? 0), spark: spark(d => d.taxC-(d.touristTax ?? 0)),
-   items: [{ label: '商店与商住混合商铺', meta: `${fmt(c.cJobs)} 岗 · 税率 ${s.taxes.c}%`, amount: detail.taxC-(detail.touristTax ?? 0) }],
+   id: 'taxC', kind: 'income', label: zh('商业税'), amount: detail.taxC-(detail.touristTax ?? 0), spark: spark(d => d.taxC-(d.touristTax ?? 0)),
+   items: [{ label: zh('商店与商住混合商铺'), meta: zh`${fmt(c.cJobs)} 岗 · 税率 ${s.taxes.c}%`, amount: detail.taxC-(detail.touristTax ?? 0) }],
   },
   {
-   id: 'touristTax', kind: 'income', label: '游客消费', amount: detail.touristTax ?? 0, spark: spark(d => d.touristTax ?? 0),
-   items: [{ label: '游客消费带来的商业税', meta: `税率 ${s.taxes.c}%`, amount: detail.touristTax ?? 0 }],
+   id: 'touristTax', kind: 'income', label: zh('游客消费'), amount: detail.touristTax ?? 0, spark: spark(d => d.touristTax ?? 0),
+   items: [{ label: zh('游客消费带来的商业税'), meta: zh`税率 ${s.taxes.c}%`, amount: detail.touristTax ?? 0 }],
   },
   {
-   id: 'taxI', kind: 'income', label: '工业税', amount: detail.taxI, spark: spark(d => d.taxI),
-   items: [{ label: '工坊 / 科技园 / 农田 / 林场', meta: `${fmt(c.iJobs)} 岗 · 税率 ${s.taxes.ind ? IND_TAX_KEYS.map(k => `${IND_TAX[k]} ${s.taxes.ind![k]}%`).join(' / ') : `${s.taxes.i}%`}`, amount: detail.taxI }],
+   id: 'taxI', kind: 'income', label: zh('工业税'), amount: detail.taxI, spark: spark(d => d.taxI),
+   items: [{ label: zh('工坊 / 科技园 / 农田 / 林场'), meta: zh`${fmt(c.iJobs)} 岗 · 税率 ${s.taxes.ind ? IND_TAX_KEYS.map(k => `${IND_TAX[k]} ${s.taxes.ind![k]}%`).join(' / ') : `${s.taxes.i}%`}`, amount: detail.taxI }],
   },
   {
-   id: 'fares', kind: 'income', label: '公交车费', amount: detail.fares, spark: spark(d => d.fares),
-   items: [{ label: '乘客车票收入', meta: '按结算时的客流和票价计入', amount: detail.fares }],
+   id: 'fares', kind: 'income', label: zh('公交车费'), amount: detail.fares, spark: spark(d => d.fares),
+   items: [{ label: zh('乘客车票收入'), meta: zh('按结算时的客流和票价计入'), amount: detail.fares }],
   },
   {
-   id: 'rewards', kind: 'income', label: '奖励', amount: detail.rewards, spark: spark(d => d.rewards),
-   items: [{ label: '里程碑 / 目标 / 节日与小事', meta: detail.rewards > 0 ? '一次性奖励（不计入预测基数）' : '上月无额外奖励', amount: detail.rewards }],
+   id: 'rewards', kind: 'income', label: zh('奖励'), amount: detail.rewards, spark: spark(d => d.rewards),
+   items: [{ label: zh('里程碑 / 目标 / 节日与小事'), meta: detail.rewards > 0 ? zh('一次性奖励（不计入预测基数）') : zh('上月无额外奖励'), amount: detail.rewards }],
   },
  ];
 
@@ -272,14 +273,14 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   if (kind === 'garbage') {
    const facilities = [...city.buildings.values()].filter(b => isWaste(b.kind));
    const amounts = apportion(detail.svc[kind], WASTE_KINDS.map(k => facilities.filter(b => b.kind === k).length*WASTE[k].upkeep));
-   return { id: kind, kind: 'expense', label: SVC_NAME[kind], amount: detail.svc[kind], spark: spark(d => d.svc[kind]), items: WASTE_KINDS.map((k, i) => ({ label: WASTE[k].label, meta: `${facilities.filter(b => b.kind === k).length} 座 · 预算 ${bgtPct}%`, amount: amounts[i] })) };
+   return { id: kind, kind: 'expense', label: SVC_NAME[kind], amount: detail.svc[kind], spark: spark(d => d.svc[kind]), items: WASTE_KINDS.map((k, i) => ({ label: WASTE[k].label, meta: zh`${facilities.filter(b => b.kind === k).length} 座 · 预算 ${bgtPct}%`, amount: amounts[i] })) };
   }
   const lgKind = largeOf(kind);
   const smRaw = sm * SERVICES[kind].upkeep * bgt, lgRaw = lg * LARGE[lgKind].upkeep * bgt;
   const [smAmt, lgAmt] = apportion(detail.svc[kind], [smRaw, lgRaw]);
   const items: LedgerItem[] = [];
-  if (sm > 0 || lg === 0) items.push({ label: SERVICES[kind].label, meta: `${sm} 座 × ¥${SERVICES[kind].upkeep}/月 · 预算 ${bgtPct}%`, amount: smAmt });
-  if (lg > 0) items.push({ label: LARGE[lgKind].label, meta: `${lg} 座 × ¥${LARGE[lgKind].upkeep}/月 · 预算 ${bgtPct}%`, amount: lgAmt });
+  if (sm > 0 || lg === 0) items.push({ label: SERVICES[kind].label, meta: zh`${sm} 座 × ¥${SERVICES[kind].upkeep}/月 · 预算 ${bgtPct}%`, amount: smAmt });
+  if (lg > 0) items.push({ label: LARGE[lgKind].label, meta: zh`${lg} 座 × ¥${LARGE[lgKind].upkeep}/月 · 预算 ${bgtPct}%`, amount: lgAmt });
   return { id: kind, kind: 'expense', label: SVC_NAME[kind], amount: detail.svc[kind], spark: spark(d => d.svc[kind]), items };
  });
 
@@ -296,10 +297,10 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
 
  const expenseRows: LedgerRow[] = [
   {
-   id: 'roads', kind: 'expense', label: '道路', amount: detail.roads, spark: spark(d => d.roads),
+   id: 'roads', kind: 'expense', label: zh('道路'), amount: detail.roads, spark: spark(d => d.roads),
    items: ROAD_ORDER.map(lvl => ({
     label: ROAD_LEVELS[lvl].name,
-    meta: `${counts.roads[lvl]} 格 × ¥${ROAD_LEVELS[lvl].upkeep}/月`,
+    meta: zh`${counts.roads[lvl]} 格 × ¥${ROAD_LEVELS[lvl].upkeep}/月`,
     amount: detail.roadByLevel[lvl - 1],
    })),
   },
@@ -315,32 +316,32 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
    counts.airports * PASSENGER_SITES.airport.upkeep,
   ]);
   expenseRows.push({
-   id: 'freight', kind: 'expense', label: counts.stations || counts.piers || counts.airports ? '对外运输' : '货运', amount: detail.freight, spark: spark(d => d.freight),
+   id: 'freight', kind: 'expense', label: counts.stations || counts.piers || counts.airports ? zh('对外运输') : zh('货运'), amount: detail.freight, spark: spark(d => d.freight),
    items: [
-    ...(counts.depots ? [{ label: FREIGHT_SITES.depot.label, meta: `${counts.depots} 座 × ¥${FREIGHT_SITES.depot.upkeep}/月`, amount: depAmt }] : []),
-    ...(counts.stations ? [{ label: PASSENGER_SITES.station.label, meta: `${counts.stations} 座 × ¥${PASSENGER_SITES.station.upkeep}/月`, amount: stationAmt }] : []),
-    ...(counts.piers ? [{ label: PASSENGER_SITES.pier.label, meta: `${counts.piers} 座 × ¥${PASSENGER_SITES.pier.upkeep}/月`, amount: pierAmt }] : []),
-    ...(counts.airports ? [{ label: PASSENGER_SITES.airport.label, meta: `${counts.airports} 座 × ¥${PASSENGER_SITES.airport.upkeep}/月`, amount: airportAmt }] : []),
-    ...(counts.docks ? [{ label: FREIGHT_SITES.dock.label, meta: `${counts.docks} 座 × ¥${FREIGHT_SITES.dock.upkeep}/月`, amount: dockAmt }] : []),
+    ...(counts.depots ? [{ label: FREIGHT_SITES.depot.label, meta: zh`${counts.depots} 座 × ¥${FREIGHT_SITES.depot.upkeep}/月`, amount: depAmt }] : []),
+    ...(counts.stations ? [{ label: PASSENGER_SITES.station.label, meta: zh`${counts.stations} 座 × ¥${PASSENGER_SITES.station.upkeep}/月`, amount: stationAmt }] : []),
+    ...(counts.piers ? [{ label: PASSENGER_SITES.pier.label, meta: zh`${counts.piers} 座 × ¥${PASSENGER_SITES.pier.upkeep}/月`, amount: pierAmt }] : []),
+    ...(counts.airports ? [{ label: PASSENGER_SITES.airport.label, meta: zh`${counts.airports} 座 × ¥${PASSENGER_SITES.airport.upkeep}/月`, amount: airportAmt }] : []),
+    ...(counts.docks ? [{ label: FREIGHT_SITES.dock.label, meta: zh`${counts.docks} 座 × ¥${FREIGHT_SITES.dock.upkeep}/月`, amount: dockAmt }] : []),
    ],
   });
  }
 
  expenseRows.push(
   {
-   id: 'transit', kind: 'expense', label: '公交', amount: detail.transit, spark: spark(d => d.transit),
+   id: 'transit', kind: 'expense', label: zh('公交'), amount: detail.transit, spark: spark(d => d.transit),
    items: [
-    { label: '公交站台', meta: `${c.stops} 座`, amount: busStopAmt },
+    { label: zh('公交站台'), meta: zh`${c.stops} 座`, amount: busStopAmt },
     ...(c.tramStops || plan.tracks.length ? [
-     { label: '电车站与轨道', meta: `${c.tramStops} 站 · ${plan.tracks.length} 格轨`, amount: tramStopAmt + trackAmt },
+     { label: zh('电车站与轨道'), meta: zh`${c.tramStops} 站 · ${plan.tracks.length} 格轨`, amount: tramStopAmt + trackAmt },
     ] : []),
-    ...(c.metroStops || plan.tunnels.length ? [{ label: '地铁站与隧道', meta: `${c.metroStops} 站 · ${plan.tunnels.length} 格隧道`, amount: metroAmt }] : []),
-    { label: '运营车辆', meta: `${activeLines.length} 条可用线 · ${totalVehicles} 辆`, amount: busVehAmt },
+    ...(c.metroStops || plan.tunnels.length ? [{ label: zh('地铁站与隧道'), meta: zh`${c.metroStops} 站 · ${plan.tunnels.length} 格隧道`, amount: metroAmt }] : []),
+    { label: zh('运营车辆'), meta: zh`${activeLines.length} 条可用线 · ${totalVehicles} 辆`, amount: busVehAmt },
    ],
   },
   {
-   id: 'trees', kind: 'expense', label: '树木', amount: detail.trees, spark: spark(d => d.trees),
-   items: [{ label: '行道与绿地树木', meta: `${fmt(c.trees)} 棵 × ¥0.2/月`, amount: detail.trees }],
+   id: 'trees', kind: 'expense', label: zh('树木'), amount: detail.trees, spark: spark(d => d.trees),
+   items: [{ label: zh('行道与绿地树木'), meta: zh`${fmt(c.trees)} 棵 × ¥0.2/月`, amount: detail.trees }],
   },
  );
 
@@ -349,13 +350,13 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   const alloc = weights.some(w => w > 0) ? apportion(detail.loanInterest, weights) : [];
   const items: LedgerItem[] = s.loans.length > 0 && alloc.length === s.loans.length
    ? s.loans.map((l, i) => ({
-      label: `${LOAN_TIERS[l.tier].label}（#${l.id}）`,
-      meta: `待还本金 ${yuan(l.remaining)} · 月利率 ${(LOAN_TIERS[l.tier].monthlyRate * 100).toFixed(1)}%`,
+      label: `${LOAN_TIERS[l.tier].label}${paren(`#${l.id}`)}`,
+      meta: zh`待还本金 ${yuan(l.remaining)} · 月利率 ${(LOAN_TIERS[l.tier].monthlyRate * 100).toFixed(1)}%`,
       amount: alloc[i],
      }))
-   : [{ label: '贷款利息', meta: '上月已结清或无待还', amount: detail.loanInterest }];
+   : [{ label: zh('贷款利息'), meta: zh('上月已结清或无待还'), amount: detail.loanInterest }];
   expenseRows.push({
-   id: 'loanInterest', kind: 'expense', label: '贷款利息', amount: detail.loanInterest, spark: spark(d => d.loanInterest),
+   id: 'loanInterest', kind: 'expense', label: zh('贷款利息'), amount: detail.loanInterest, spark: spark(d => d.loanInterest),
    items,
   });
  }
@@ -365,13 +366,13 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   const alloc = weights.some(w => w > 0) ? apportion(detail.loanRepay, weights) : [];
   const items: LedgerItem[] = s.loans.length > 0 && alloc.length === s.loans.length
    ? s.loans.map((l, i) => ({
-      label: `${LOAN_TIERS[l.tier].label}（#${l.id}）`,
-      meta: `待还本金 ${yuan(l.remaining)} · 剩余 ${l.monthsLeft} 个月`,
+      label: `${LOAN_TIERS[l.tier].label}${paren(`#${l.id}`)}`,
+      meta: zh`待还本金 ${yuan(l.remaining)} · 剩余 ${l.monthsLeft} 个月`,
       amount: alloc[i],
      }))
-   : [{ label: '贷款本金', meta: '上月已结清或无待还', amount: detail.loanRepay }];
+   : [{ label: zh('贷款本金'), meta: zh('上月已结清或无待还'), amount: detail.loanRepay }];
   expenseRows.push({
-   id: 'loanRepay', kind: 'expense', label: '贷款本金', amount: detail.loanRepay, spark: spark(d => d.loanRepay),
+   id: 'loanRepay', kind: 'expense', label: zh('贷款本金'), amount: detail.loanRepay, spark: spark(d => d.loanRepay),
    items,
   });
  }
@@ -380,15 +381,15 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   const label = fundingExpenseLabel(key), amount = detail.funding?.[key] ?? 0, history = spark(d => d.funding?.[key] ?? 0);
   if (amount > 0 || history.some(v => v > 0)) expenseRows.push({
    id: `funding-${key}`, kind: 'expense', label, amount, spark: history,
-   items: [{ label, meta: '按实际补贴或拨款结算', amount }],
+   items: [{ label, meta: zh('按实际补贴或拨款结算'), amount }],
   });
  }
 
- for (const [id, label, kind] of [['installments', '工程分期', 'expense'], ['reserveInterest', '储备金利息', 'income']] as const) {
+ for (const [id, label, kind] of [['installments', zh('工程分期'), 'expense'], ['reserveInterest', zh('储备金利息'), 'income']] as const) {
   const amount = detail[id] ?? 0, history = spark(d => d[id] ?? 0);
   if (amount > 0 || history.some(v => v > 0)) (kind === 'income' ? incomeRows : expenseRows).push({
    id, label, kind, amount, spark: history,
-   items: [{ label, amount, meta: id === 'installments' ? '每月如约付一点，拆除后仍照常还款' : '月底结算前，三万元以上的部分生一点利息' }],
+   items: [{ label, amount, meta: id === 'installments' ? zh('每月如约付一点，拆除后仍照常还款') : zh('月底结算前，三万元以上的部分生一点利息') }],
   });
  }
  const totalIncome = incomeRows.reduce((a, r) => a + r.amount, 0);

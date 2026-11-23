@@ -1,13 +1,14 @@
 // Finer tax rates (#112 step 3). The residential and industrial sliders are masters; each may carry sub-rates: industry by
 // kind (工坊, 科技园, 农田, 林场) and residents by wealth tier (拮据, 小康, 宽裕). A missing group follows its master, so old saves
 // and cities that never adjust a sub-rate behave exactly as before. Moving a master moves every sub-rate by the same amount.
+import { zh } from './i18n';
 import type { WealthTier, Zone } from './core';
 
 export const TAX_MAX = 20;
-export const IND_TAX = { works: '工坊', tech: '科技园', farm: '农田', forest: '林场' } as const;
+export const IND_TAX = { works: zh('工坊'), tech: zh('科技园'), farm: zh('农田'), forest: zh('林场') } as const;
 export type IndTaxKey = keyof typeof IND_TAX;
 export const IND_TAX_KEYS = Object.keys(IND_TAX) as IndTaxKey[];
-export const RES_TAX = { poor: '拮据', mid: '小康', rich: '宽裕' } as const satisfies Record<WealthTier, string>;
+export const RES_TAX = { poor: zh('拮据'), mid: zh('小康'), rich: zh('宽裕') } as const satisfies Record<WealthTier, string>;
 export const RES_TAX_KEYS = Object.keys(RES_TAX) as WealthTier[];
 export type Taxes = { r: number; c: number; i: number; ind?: Record<IndTaxKey, number>; res?: Record<WealthTier, number> };
 

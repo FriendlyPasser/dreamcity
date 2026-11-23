@@ -1,22 +1,23 @@
+import { zh } from './i18n';
 import type { Zone } from './core';
 
 export const FARE = {
- free: { label: '免费', multiplier: 0, ridership: 1.45 },
- half: { label: '半价', multiplier: .5, ridership: 1.2 },
- full: { label: '原价', multiplier: 1, ridership: 1 },
- raised: { label: '加价', multiplier: 1.5, ridership: .8 },
+ free: { label: zh('免费'), multiplier: 0, ridership: 1.45 },
+ half: { label: zh('半价'), multiplier: .5, ridership: 1.2 },
+ full: { label: zh('原价'), multiplier: 1, ridership: 1 },
+ raised: { label: zh('加价'), multiplier: 1.5, ridership: .8 },
 } as const;
 export const FESTIVAL_FUND = {
- none: { label: '不拨', daily: 0, lift: 0 },
- low: { label: '少量', daily: 2, lift: .18 },
- high: { label: '充足', daily: 5, lift: .4 },
+ none: { label: zh('不拨'), daily: 0, lift: 0 },
+ low: { label: zh('少量'), daily: 2, lift: .18 },
+ high: { label: zh('充足'), daily: 5, lift: .4 },
 } as const;
-export const GRANTS = { none: { label: '无', rate: 0 }, low: { label: '低', rate: 1 }, high: { label: '高', rate: 2 } } as const;
-export const INDUSTRY_GRANTS = { works: '工坊', tech: '科技园', farm: '农田', forest: '林场', shops: '商业' } as const;
+export const GRANTS = { none: { label: zh('无'), rate: 0 }, low: { label: zh('低'), rate: 1 }, high: { label: zh('高'), rate: 2 } } as const;
+export const INDUSTRY_GRANTS = { works: zh('工坊'), tech: zh('科技园'), farm: zh('农田'), forest: zh('林场'), shops: zh('商业') } as const;
 export type IndustryGrant = keyof typeof INDUSTRY_GRANTS;
 export const industryGrantOf = (z: Zone): IndustryGrant | undefined =>
  z === 3 ? 'works' : z === 7 ? 'tech' : z === 8 ? 'farm' : z === 9 ? 'forest' : z === 2 || z === 6 ? 'shops' : undefined;
-export const FUNDING_LABELS = { fare: '公交票价', festival: '节日经费', ...INDUSTRY_GRANTS, childcare: '育儿补贴' } as const;
+export const FUNDING_LABELS = { fare: zh('公交票价'), festival: zh('节日经费'), ...INDUSTRY_GRANTS, childcare: zh('育儿补贴') } as const;
 export type Funding = { fare: keyof typeof FARE; festival: keyof typeof FESTIVAL_FUND; childcare: keyof typeof GRANTS } & Record<IndustryGrant, keyof typeof GRANTS>;
 export type FundingKey = keyof Funding;
 export const FUNDING_KEYS = Object.keys(FUNDING_LABELS) as FundingKey[];
@@ -31,7 +32,7 @@ export type FundingSpend = Record<FundingKey, number>;
 export const noFundingSpend = (): FundingSpend => ({ fare: 0, festival: 0, works: 0, tech: 0, farm: 0, forest: 0, shops: 0, childcare: 0 });
 export const totalFunding = (spend?: FundingSpend) => spend ? FUNDING_KEYS.reduce((sum, key) => sum + spend[key], 0) : 0;
 export const fundingExpenseLabel = (key: FundingKey) =>
- Object.hasOwn(INDUSTRY_GRANTS, key) ? `${FUNDING_LABELS[key]}补贴` : key === 'fare' ? '公交票价补贴' : FUNDING_LABELS[key];
+ Object.hasOwn(INDUSTRY_GRANTS, key) ? zh`${FUNDING_LABELS[key]}补贴` : key === 'fare' ? zh('公交票价补贴') : FUNDING_LABELS[key];
 
 export const busFares = (riders: number, busRiders: number, fare: Funding['fare'], baseFare: number) => {
  const delta = (FARE[fare].multiplier - 1)*busRiders*baseFare;

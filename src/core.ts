@@ -1,4 +1,5 @@
 // MAP_SIZE is the default for new maps; older saves were 128×128 (LEGACY_SIZE).
+import { zh, LOCALE } from './i18n';
 export const MAP_SIZE = 256, LEGACY_SIZE = 128, CHUNK = 32;
 export type Point = { x: number; y: number };
 export const iso = (x: number, y: number, z = 0): Point => ({ x: (x-y)*32, y: (x+y)*16-z });
@@ -23,32 +24,32 @@ export const SAVINGS_RAW_MAX = SAVINGS_CAP * SAVINGS_SCALE;
 export type Building = { id: number; x: number; y: number; w: number; d: number; floors: number; color: number; kind: Kind; variant: number; occ?: number; age?: AgeShare; wealth?: WealthTier; edu?: number; health?: number; trash?: number; store?: number; recyclable?: number; fill?: number };
 export const cloneBuilding = (b: Building): Building => b.age ? { ...b, age: [...b.age] as AgeShare } : { ...b };
 export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}> = {
- university:{w:4,d:4,floors:4,label:'大学'},
- airport:{w:6,d:6,floors:2,label:'地方小机场'},
- home:{w:2,d:2,floors:2,label:'花园住宅'}, shop:{w:2,d:1,floors:1,label:'街角小店'},
- tower:{w:2,d:2,floors:4,label:'城市公寓'}, tree:{w:1,d:1,floors:0,label:'银杏树'}, decor:{w:1,d:1,floors:0,label:'街景装饰'},
- factory:{w:2,d:2,floors:1,label:'小工坊'}, lab:{w:2,d:2,floors:1,label:'科技厂房'}, farm:{w:2,d:2,floors:1,label:'农场'}, forest:{w:2,d:2,floors:1,label:'林场'}, stop:{w:1,d:1,floors:0,label:'公交站'}, tramstop:{w:1,d:1,floors:0,label:'电车站'}, metrostation:{w:2,d:2,floors:0,label:'地铁站'},
- cottage:{w:2,d:2,floors:1,label:'独栋小屋'}, highrise:{w:2,d:2,floors:3,label:'高层公寓'}, mixed:{w:2,d:2,floors:2,label:'商住楼'},
- utility:{w:2,d:2,floors:1,label:'水电站'}, police:{w:2,d:2,floors:2,label:'派出所'}, fire:{w:2,d:2,floors:2,label:'消防站'},
- garbage:{w:2,d:2,floors:1,label:'垃圾站'}, landfill:{w:3,d:3,floors:1,label:'填埋场'}, incinerator:{w:3,d:3,floors:3,label:'焚烧厂'}, recycler:{w:3,d:3,floors:2,label:'回收中心'},
- school:{w:2,d:2,floors:2,label:'小学'}, library:{w:2,d:2,floors:1,label:'图书馆'}, nursery:{w:2,d:2,floors:1,label:'保育园'}, clinic:{w:2,d:2,floors:3,label:'社区诊所'}, park:{w:2,d:2,floors:0,label:'街心公园'},
- shrine:{w:2,d:2,floors:2,label:'神社'}, bathhouse:{w:2,d:2,floors:2,label:'澡堂'}, community:{w:2,d:2,floors:2,label:'社区中心'},
- solar:{w:1,d:1,floors:1,label:'太阳能板'}, windmill:{w:2,d:2,floors:5,label:'风车'},
+ university:{w:4,d:4,floors:4,label:zh('大学')},
+ airport:{w:6,d:6,floors:2,label:zh('地方小机场')},
+ home:{w:2,d:2,floors:2,label:zh('花园住宅')}, shop:{w:2,d:1,floors:1,label:zh('街角小店')},
+ tower:{w:2,d:2,floors:4,label:zh('城市公寓')}, tree:{w:1,d:1,floors:0,label:zh('银杏树')}, decor:{w:1,d:1,floors:0,label:zh('街景装饰')},
+ factory:{w:2,d:2,floors:1,label:zh('小工坊')}, lab:{w:2,d:2,floors:1,label:zh('科技厂房')}, farm:{w:2,d:2,floors:1,label:zh('农场')}, forest:{w:2,d:2,floors:1,label:zh('林场')}, stop:{w:1,d:1,floors:0,label:zh('公交站')}, tramstop:{w:1,d:1,floors:0,label:zh('电车站')}, metrostation:{w:2,d:2,floors:0,label:zh('地铁站')},
+ cottage:{w:2,d:2,floors:1,label:zh('独栋小屋')}, highrise:{w:2,d:2,floors:3,label:zh('高层公寓')}, mixed:{w:2,d:2,floors:2,label:zh('商住楼')},
+ utility:{w:2,d:2,floors:1,label:zh('水电站')}, police:{w:2,d:2,floors:2,label:zh('派出所')}, fire:{w:2,d:2,floors:2,label:zh('消防站')},
+ garbage:{w:2,d:2,floors:1,label:zh('垃圾站')}, landfill:{w:3,d:3,floors:1,label:zh('填埋场')}, incinerator:{w:3,d:3,floors:3,label:zh('焚烧厂')}, recycler:{w:3,d:3,floors:2,label:zh('回收中心')},
+ school:{w:2,d:2,floors:2,label:zh('小学')}, library:{w:2,d:2,floors:1,label:zh('图书馆')}, nursery:{w:2,d:2,floors:1,label:zh('保育园')}, clinic:{w:2,d:2,floors:3,label:zh('社区诊所')}, park:{w:2,d:2,floors:0,label:zh('街心公园')},
+ shrine:{w:2,d:2,floors:2,label:zh('神社')}, bathhouse:{w:2,d:2,floors:2,label:zh('澡堂')}, community:{w:2,d:2,floors:2,label:zh('社区中心')},
+ solar:{w:1,d:1,floors:1,label:zh('太阳能板')}, windmill:{w:2,d:2,floors:5,label:zh('风车')},
  // Landmarks (#78, landmarks.ts): 3×3. floors only sets the click box height (art.ts draws them taller or lower).
- lighthouse:{w:3,d:3,floors:6,label:'河港灯塔'}, gallery:{w:3,d:3,floors:2,label:'梦城美术馆'}, tvtower:{w:3,d:3,floors:12,label:'电视塔'},
+ lighthouse:{w:3,d:3,floors:6,label:zh('河港灯塔')}, gallery:{w:3,d:3,floors:2,label:zh('梦城美术馆')}, tvtower:{w:3,d:3,floors:12,label:zh('电视塔')},
  // Large facilities (#78, large.ts): 3×3, the big brother of one service each.
- highschool:{w:3,d:3,floors:3,label:'中学'}, hospital:{w:3,d:3,floors:5,label:'综合医院'}, policehq:{w:3,d:3,floors:3,label:'公安分局'},
- firehq:{w:3,d:3,floors:3,label:'消防总站'}, citypark:{w:3,d:3,floors:0,label:'城市公园'}, powerplant:{w:3,d:3,floors:2,label:'大型水电站'},
+ highschool:{w:3,d:3,floors:3,label:zh('中学')}, hospital:{w:3,d:3,floors:5,label:zh('综合医院')}, policehq:{w:3,d:3,floors:3,label:zh('公安分局')},
+ firehq:{w:3,d:3,floors:3,label:zh('消防总站')}, citypark:{w:3,d:3,floors:0,label:zh('城市公园')}, powerplant:{w:3,d:3,floors:2,label:zh('大型水电站')},
  // Freight (#103 step 4, freight.ts): 3×3. A freight depot on an avenue, a dock on the water's edge.
- station:{w:3,d:3,floors:2,label:'火车站'}, pier:{w:2,d:2,floors:1,label:'客运码头'},
- depot:{w:3,d:3,floors:2,label:'货运站'}, dock:{w:3,d:3,floors:1,label:'码头'}
+ station:{w:3,d:3,floors:2,label:zh('火车站')}, pier:{w:2,d:2,floors:1,label:zh('客运码头')},
+ depot:{w:3,d:3,floors:2,label:zh('货运站')}, dock:{w:3,d:3,floors:1,label:zh('码头')}
 };
 // Zones: 0 none, 1 residential (medium density), 2 commercial, 3 industrial, 4 low-density residential,
 // 5 high-density residential, 6 mixed-use (shops on the ground floor, homes above; medium density),
 // 7 tech park (clean light industry), 8 farmland, 9 forestry (#103: wood for daily goods). 3, 7, 8 and 9 all offer industrial
 // jobs and grow on industrial demand.
 export type Zone = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
-export const ZONE_NAME = ['', '中密度住宅区', '商业区', '工业区', '低密度住宅区', '高密度住宅区', '商住一体区', '科技园区', '农业区', '林业区'] as const;
+export const ZONE_NAME = ['', zh('中密度住宅区'), zh('商业区'), zh('工业区'), zh('低密度住宅区'), zh('高密度住宅区'), zh('商住一体区'), zh('科技园区'), zh('农业区'), zh('林业区')] as const;
 export const ZONE_OF: Record<Kind, Zone> = { garbage:0, landfill:0, incinerator:0, recycler:0, home:1, tower:1, shop:2, factory:3, cottage:4, highrise:5, mixed:6, lab:7, farm:8, forest:9, tree:0, decor:0, stop:0, tramstop:0, metrostation:0, utility:0, police:0, fire:0, school:0, nursery:0, library:0, airport:0, university:0, clinic:0, park:0, lighthouse:0, gallery:0, tvtower:0, highschool:0, hospital:0, policehq:0, firehq:0, citypark:0, powerplant:0, depot:0, dock:0, station:0, pier:0, shrine:0, bathhouse:0, community:0, solar:0, windmill:0 };
 // Zones whose buildings house residents, and zones whose buildings offer jobs (mixed-use does both).
 export const housesPeople = (z: Zone) => z===1 || z===4 || z===5 || z===6;
@@ -68,7 +69,7 @@ export function uses(b: Pick<Building,'w'|'d'|'floors'|'kind'>) {
 // One definition of people and jobs, shared by the census, demand, traffic and the building card (#26):
 // residents and jobs scale with occupancy; adult workforce share is computed in age.ts (#111).
 export const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
-export const yuan = (n: number) => `¥${Math.round(n).toLocaleString('zh-CN')}`;
+export const yuan = (n: number) => `¥${Math.round(n).toLocaleString(LOCALE)}`;
 export const occOf = (b: Pick<Building, 'occ'>) => b.occ ?? 1;
 export const residentsOf = (b: Building) => Math.round(uses(b).r*occOf(b));
 export const jobsOf = (b: Building) => { const u = uses(b), o = occOf(b); return Math.round(u.c*o)+Math.round(u.i*o); };
@@ -81,7 +82,7 @@ export type CityData = { version: 1; size?: number; roads: Uint8Array; zones: Ui
 // Terrain (#58): 0 flat land, 1 water. A road on water is a bridge.
 export const WATER = 1;
 export type Preset = 'plain' | 'valley' | 'bay';
-export const PRESET_LABEL: Record<Preset, string> = { plain: '平原', valley: '河谷', bay: '海湾' };
+export const PRESET_LABEL: Record<Preset, string> = { plain: zh('平原'), valley: zh('河谷'), bay: zh('海湾') };
 // How a map's terrain was made, kept so the same seed and preset rebuild the same map.
 export type Land = { preset: Preset; seed: number };
 // Map expansion (#58): the map is cut into BLOCK×BLOCK blocks (aligned with ground chunks); open[k] = 1 when block k can be built on.

@@ -5,6 +5,7 @@
 // Workshops process crops and wood and split their capacity between the two (goods.ts economy). Tech parks only assemble
 // imported parts, so a network without a city gate gets no appliances made. Shops sell all three (one shop job sells each
 // chain's retailPerJob, ten resident-days of supply, so the same shops serve every tier).
+import { zh } from './i18n';
 import { economy, chainGaps, chainTrade, type ChainBalance, type ChainId, type ChainStats, type Commodity, type NetFreight, type ExtraRaw } from './goods';
 import { FOOD_CHAIN } from './food';
 import type { City } from './core';
@@ -19,7 +20,7 @@ export const DAILY_CHAIN: Commodity = {
  price: { goodIn: .19, rawIn: .09, goodOut: .12, rawOut: .04, shelf: .26, gate: .14, farm: .06 },
  short: .06, gap: .5, floor: 40,
  keys: { short: 'noDaily', stock: 'noDailyStock', raw: 'noWood', imports: 'dailyImports' },
- words: { name: '日用品', goods: '家具杂货', raw: '木材', rawSite: '林场', rawZone: '林业区', procSite: '工坊', procZone: '工业区', unit: '件', out: '缺日用品', short: '缺日用品' },
+ words: { name: zh('日用品'), goods: zh('家具杂货'), raw: zh('木材'), rawSite: zh('林场'), rawZone: zh('林业区'), procSite: zh('工坊'), procZone: zh('工业区'), unit: zh('件'), out: zh('缺日用品'), short: zh('缺日用品') },
 };
 // Appliances: perPerson .2 a day for high-density homes. Parts only come from outside (raw null); a tech-park job assembles 2 a
 // day, so a 2×2 one-floor park (16 jobs) makes 32, enough for ~160 residents, and its surplus is the best-paying export
@@ -30,7 +31,7 @@ export const APPL_CHAIN: Commodity = {
  price: { goodIn: .6, rawIn: .1, goodOut: .48, rawOut: 0, shelf: .65, gate: .5, farm: 0 },
  short: .04, gap: .5, floor: 40,
  keys: { short: 'noAppl', stock: 'noApplStock', raw: 'noParts', imports: 'applImports' },
- words: { name: '电器', goods: '电器', raw: '零件', rawSite: '城外', rawZone: '', procSite: '科技园', procZone: '科技园区', unit: '台', out: '缺电器', short: '缺电器' },
+ words: { name: zh('电器'), goods: zh('电器'), raw: zh('零件'), rawSite: zh('城外'), rawZone: '', procSite: zh('科技园'), procZone: zh('科技园区'), unit: zh('台'), out: zh('缺电器'), short: zh('缺电器') },
 };
 export type Chain = Commodity & { id: ChainId };
 export const CHAINS = [FOOD_CHAIN, DAILY_CHAIN, APPL_CHAIN] as readonly Chain[];

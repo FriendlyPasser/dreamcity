@@ -1,6 +1,7 @@
 // Growth album (#83 part 2): one small picture per milestone, from a fixed camera (city centre, fixed zoom, that day's season
 // and light). Pure rules here: no DOM, no PixiJS. Pictures live in IndexedDB beside the city (save.ts), never in the save
 // itself; a city file can carry them only when the player ticks 导出时带上相册.
+import { zh, LOCALE } from './i18n';
 import { dateLabel, type Season } from './seasons';
 
 export type AlbumPhoto = { level: number; name: string; day: number; pop: number; season: Season; image: string };
@@ -39,7 +40,7 @@ export function checkAlbum(raw: unknown): AlbumPhoto[] {
  return ok;
 }
 
-export const photoCaption = (p: { name: string; day: number; pop: number }) => ({ title: p.name, line: `${dateLabel(p.day)} · 居民 ${p.pop.toLocaleString('zh-CN')} 人` });
+export const photoCaption = (p: { name: string; day: number; pop: number }) => ({ title: p.name, line: zh`${dateLabel(p.day)} · 居民 ${p.pop.toLocaleString(LOCALE)} 人` });
 
 export type CollageLayout = { width: number; height: number; cols: number; pad: number; head: number; cell: { w: number; h: number; cap: number }; at: (i: number) => { x: number; y: number } };
 /** A cream sheet: a title line, then the pictures in rows of up to four, each with its milestone and date underneath. */
@@ -50,5 +51,5 @@ export function collageLayout(n: number): CollageLayout {
   at: i => ({ x: pad+(i%cols)*(cell.w+pad), y: head+pad+Math.floor(i/cols)*(cell.h+cap+pad) }) };
 }
 export function collageFileName(cityName: string) {
- return `${cityName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || '梦城'}-成长相册.png`;
+ return zh`${cityName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || zh('梦城')}-成长相册.png`;
 }

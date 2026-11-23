@@ -1,6 +1,7 @@
 // Deterministic performance scenarios and Node-side measurements (#29).
 // Browser FPS still comes from the in-game debug panel (`dreamcity.frames`); this module covers Worker-side cost,
 // snapshot publish, vehicle pathfinding and ArtCache churn without opening a window.
+import { zh } from './i18n';
 import { createDemo, City, ZONE_OF, isService, housesPeople, MAP_SIZE, type Kind } from './core';
 import { newState, step, analyze, analyzeTimed, clearAnalysisCache, type SimState, type Analysis, type AnalyzeBreakdown } from './sim';
 import { SimHost, BuildingMirror } from './simhost';
@@ -114,31 +115,31 @@ export function createReal(size = MAP_SIZE): City {
 export function loadScenario(name: ScenarioName): Scenario {
   if (name === 'multimodal') {
     const { city, sim } = transitDistrict(5000, 'metro');
-    return { name, city, sim, fixed: true, label: '多方式换乘（固定 5000 人快照 · 公交接驳 + 电车主干 + 地铁）' };
+    return { name, city, sim, fixed: true, label: zh('多方式换乘（固定 5000 人快照 · 公交接驳 + 电车主干 + 地铁）') };
   }
   if (name === 'demo') {
     const city = createDemo(false), sim = newState(7);
     for (let d = 0; d < 30; d++) step(city, sim);
-    return { name, city, sim, label: '示例街区（银杏街区 + 30 天）' };
+    return { name, city, sim, label: zh('示例街区（银杏街区 + 30 天）') };
   }
   if (name === 'stress') {
     const city = createDemo(true), sim = newState(7);
-    return { name, city, sim, label: '密集测试城 createDemo(true)' };
+    return { name, city, sim, label: zh('密集测试城 createDemo(true)') };
   }
   if (name === 'bus') {
     const city = createDemo(true), sim = { ...newState(7), milestone: 2 };
     addBusLines(city, sim, 4);
-    return { name, city, sim, label: `密集测试城 + ${sim.lines.length} 条公交线（#57）` };
+    return { name, city, sim, label: zh`密集测试城 + ${sim.lines.length} 条公交线（#57）` };
   }
   if (name === 'real') {
     const city = createReal(), sim = { ...newState(19), milestone: 3, money: 50000 };
     addBusLines(city, sim, 4);
     for (let d = 0; d < 15; d++) step(city, sim);
-    return { name, city, sim, label: `河谷真实中型城（22 地块 · ${sim.lines.length} 条公交线）` };
+    return { name, city, sim, label: zh`河谷真实中型城（22 地块 · ${sim.lines.length} 条公交线）` };
   }
   const city = createMixed(), sim = newState(11);
   for (let d = 0; d < 10; d++) step(city, sim);
-  return { name, city, sim, label: '同规模混合密度城（低/中/高/商住 + 工商）' };
+  return { name, city, sim, label: zh('同规模混合密度城（低/中/高/商住 + 工商）') };
 }
 
 export type SimMeasure = {
@@ -186,7 +187,7 @@ export function measureSim(name: ScenarioName, warm = 10, samples = 40, useCache
     t0 = performance.now(); host.advance(); advanceMs.push(performance.now() - t0);
     mergeMs.push(lastMerge);
     // A rename does not touch the analysis, so the host publishes a snapshot right away: this is the cost of sending one.
-    t0 = performance.now(); host.handle({ type: 'edit', seq: 2 + i, edit: { t: 'rename', name: `城${i}` } }); publishMs.push(performance.now() - t0);
+    t0 = performance.now(); host.handle({ type: 'edit', seq: 2 + i, edit: { t: 'rename', name: zh`城${i}` } }); publishMs.push(performance.now() - t0);
   }
   return { name, buildings: city.buildings.size, pop: sim.pop, jobs: sim.jobs, step: statsOf(stepMs), analyze: statsOf(analyzeMs), advance: statsOf(advanceMs), publish: statsOf(publishMs), merge: statsOf(mergeMs), snap };
 }
@@ -276,7 +277,7 @@ export function addBusLines(city: City, sim: SimState, count: number) {
       const b = city.place('stop', p.x, p.y, 2); if (!b) continue;
       stops.push(b.id); lastX = p.x; if (stops.length >= 8) break;
     }
-    const line = { id: sim.nextLine, name: `${sim.nextLine} 路`, color: LINE_COLORS[k%LINE_COLORS.length], stops };
+    const line = { id: sim.nextLine, name: zh`${sim.nextLine} 路`, color: LINE_COLORS[k%LINE_COLORS.length], stops };
     if (planLine(city, line, sim.budget).ok) { sim.lines = [...sim.lines, line]; sim.nextLine++; }
   }
 }

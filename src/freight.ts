@@ -7,6 +7,7 @@
 //   buildings, and local raw material and goods between raw sites, workshops and shops. Each is counted on the roads it takes
 //   (TRUCK.pce passenger cars), so the commute sees the industrial streets and the exits fill up as freight grows.
 // Pure and deterministic, run inside analyze(). Not saved apart from the day's totals (SimState.freight).
+import { zh } from './i18n';
 import { City, type Building, type Kind } from './core';
 import { buildingAccess, type Trip } from './traffic';
 import { isLevel, type RoadLevel } from './roads';
@@ -19,10 +20,10 @@ export const isFreight = (k: Kind): k is FreightKind => (FREIGHT_KINDS as string
 // network counts. need: where it must stand ('avenue': a 大道 along one side; 'water': water along one side, and a road).
 export type FreightSite = { label: string; cost: number; upkeep: number; cap: number; ship: number; need: 'avenue' | 'water'; desc: string; line: string };
 export const FREIGHT_SITES: Record<FreightKind, FreightSite> = {
- depot: { label: '货运站', cost: 6000, upkeep: 200, cap: 4000, ship: .3, need: 'avenue', desc: '大道边的货场，货车在这里装卸、换车',
-  line: '天还没亮，货运站的叉车就开始轻轻地响了。' },
- dock: { label: '码头', cost: 8000, upkeep: 240, cap: 6000, ship: .6, need: 'water', desc: '临水的码头，船运最便宜，适合大宗出口',
-  line: '货船靠岸的时候，码头上的海鸥也多了起来。' },
+ depot: { label: zh('货运站'), cost: 6000, upkeep: 200, cap: 4000, ship: .3, need: 'avenue', desc: zh('大道边的货场，货车在这里装卸、换车'),
+  line: zh('天还没亮，货运站的叉车就开始轻轻地响了。') },
+ dock: { label: zh('码头'), cost: 8000, upkeep: 240, cap: 6000, ship: .6, need: 'water', desc: zh('临水的码头，船运最便宜，适合大宗出口'),
+  line: zh('货船靠岸的时候，码头上的海鸥也多了起来。') },
 };
 // Goods and raw material a day through one map-edge lane, each way, by road level.
 export const LANE_CARGO: Record<RoadLevel, number> = { 2: 800, 1: 2000, 3: 4000 };

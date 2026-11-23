@@ -1,5 +1,6 @@
 // Density balance scenarios (#27): the same district with only the housing type changed, run for months and measured.
 // Pure and deterministic; used by tests and by `npm run balance` to print the before/after numbers.
+import { zh } from './i18n';
 import { createEmpty, City, ZONE_OF, housesPeople, roadLine, specs, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import { newState, step, analyze, census, effectiveCoverage, roadDistance, utilitySupply, uses, SERVICES, UTILITY_CAPACITY, transitUpkeep, maxFloors, type SimState } from './sim';
 import { LARGE, isLarge, largeOf, serviceOf } from './large';
@@ -15,7 +16,7 @@ import { carCapacity } from './traffic';
 export type TransitSetup = 'bus' | 'tram' | 'metro';
 export const TRANSIT_POPULATIONS = [2000, 5000, 8000] as const;
 export const TRANSIT_SETUPS: TransitSetup[] = ['bus', 'tram', 'metro'];
-export const TRANSIT_SETUP_NAMES: Record<TransitSetup, string> = { bus: '只有公交', tram: '加电车', metro: '加地铁' };
+export const TRANSIT_SETUP_NAMES: Record<TransitSetup, string> = { bus: zh('只有公交'), tram: zh('加电车'), metro: zh('加地铁') };
 
 export function transitDistrict(population: number, setup: TransitSetup) {
  if (!Number.isInteger(population) || population < 1 || population > 8800) throw new RangeError('population must be 1..8800');
@@ -366,7 +367,7 @@ export function fundingScenario(maximum: boolean) {
  const a = city.place('stop', 37, 33)!, b = city.place('stop', 55, 6)!;
  city.place('station', 125, 19);
  city.place('gallery', 44, 18);
- sim.lines = [{ id: 1, name: '环城路', color: 0, stops: [a.id, b.id], vehicles: 8 }];
+ sim.lines = [{ id: 1, name: zh('环城路'), color: 0, stops: [a.id, b.id], vehicles: 8 }];
  if (maximum) sim.funding = { fare: 'free', festival: 'high', childcare: 'high', shops: 'high', works: 'high', tech: 'high', farm: 'high', forest: 'high' };
  let bus = 0, tourists = 0, happiness = 0, profit = 0, income = 0;
  const spend = noFundingSpend();

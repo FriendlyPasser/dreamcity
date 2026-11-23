@@ -1,3 +1,4 @@
+import { zh } from './i18n';
 import { City, ZONE_OF, uses, type Building, type Kind } from './core';
 import { LANDMARKS } from './landmarks';
 import { festivalOn, liveliness, watersideHomes } from './festivals';
@@ -13,9 +14,9 @@ type TouristMood = Partial<Pick<SimState, 'day' | 'pop' | 'happiness' | 'food' |
 export type PassengerKind = 'station' | 'pier' | 'airport';
 export const isPassenger = (k: Kind): k is PassengerKind => k === 'station' || k === 'pier' || k === 'airport';
 export const PASSENGER_SITES = {
- airport: { label: '地方小机场', cost: AIRPORT.cost, upkeep: AIRPORT.upkeep, cap: AIRPORT.cap, desc: '远方的旅客在小航站楼下机，精选电器搭上回程航班' },
- station: { label: '火车站', cost: 12000, upkeep: 300, cap: 600, desc: '紧贴地图边缘的车站，带来旅客和新邻居' },
- pier: { label: '客运码头', cost: 9000, upkeep: 220, cap: 300, desc: '水边的小码头，旅客从这里上岸' },
+ airport: { label: zh('地方小机场'), cost: AIRPORT.cost, upkeep: AIRPORT.upkeep, cap: AIRPORT.cap, desc: zh('远方的旅客在小航站楼下机，精选电器搭上回程航班') },
+ station: { label: zh('火车站'), cost: 12000, upkeep: 300, cap: 600, desc: zh('紧贴地图边缘的车站，带来旅客和新邻居') },
+ pier: { label: zh('客运码头'), cost: 9000, upkeep: 220, cap: 300, desc: zh('水边的小码头，旅客从这里上岸') },
 } as const;
 export const TOURIST = { gate: .1, spend: 2, peak: .15, migrants: 240, maxTrips: 60 } as const;
 const attraction = (city: City, b: Building) => Object.hasOwn(LANDMARKS, b.kind) || (b.kind === 'shrine' && cultureOpen(city, b));

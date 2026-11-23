@@ -1,4 +1,5 @@
 // Presentation geometry only: one scale per commodity, never a new simulation balance.
+import { zh } from './i18n';
 import { industryNumber as number, STAGES, type IndustryRow, type Stage } from './industry';
 
 export const FLOW_KEYS = ['rawIn', 'local', 'rawOut', 'stock', 'exported', 'imported', 'sold', 'gap'] as const;
@@ -45,14 +46,14 @@ export function industryFlow(r: IndustryRow, width: number, maxBand = 52): Indus
  const deficitY = cy+thick(r.sold)/2+thick(gap)/2+2;
  const deficitEnd = { ...left('want'), y: deficitY }, deficitStart = { x: deficitEnd.x-Math.min(60,pitch*.6), y: deficitY };
  const specs: { key: FlowKey; from: Stage; to: Stage; kind: FlowBand['kind']; d: string; title: string }[] = [
-  { key: 'rawIn', from: 'import', to: 'raw', kind: 'outside', d: curve(right('import'), left('raw')), title: `城外运进${r.rawName}` },
-  { key: 'local', from: 'raw', to: 'proc', kind: 'local', d: curve(right('raw'), left('proc')), title: `${r.rawName}送去${r.id === 'appl' ? '组装' : '加工'}` },
-  { key: 'rawOut', from: 'raw', to: 'export', kind: 'outside', d: detour(middle('raw', false), { x: exportNode.x, y: thick(r.rawOut)/2 }, thick(r.rawOut)/2), title: `${r.rawName}运出城` },
-  { key: 'stock', from: 'proc', to: 'sell', kind: 'local', d: curve(right('proc'), left('sell')), title: `城里产的${r.goodsName}送进商店` },
-  { key: 'exported', from: 'proc', to: 'export', kind: 'outside', d: detour(middle('proc', false), { x: exportNode.x, y: thick(r.rawOut)+thick(r.exported)/2 }, thick(r.rawOut)+thick(r.exported)/2), title: `${r.goodsName}运出城` },
-  { key: 'imported', from: 'import', to: 'sell', kind: 'outside', d: detour(middle('import', true), middle('sell', true), bypass), title: `进口成品${r.goodsName}` },
-  { key: 'sold', from: 'sell', to: 'want', kind: 'local', d: curve(right('sell'), left('want')), title: `居民买到${r.name}` },
-  { key: 'gap', from: 'sell', to: 'want', kind: 'gap', d: curve(deficitStart, deficitEnd), title: `居民没买到${r.name}` },
+  { key: 'rawIn', from: 'import', to: 'raw', kind: 'outside', d: curve(right('import'), left('raw')), title: zh`城外运进${r.rawName}` },
+  { key: 'local', from: 'raw', to: 'proc', kind: 'local', d: curve(right('raw'), left('proc')), title: zh`${r.rawName}送去${r.id === 'appl' ? zh('组装') : zh('加工')}` },
+  { key: 'rawOut', from: 'raw', to: 'export', kind: 'outside', d: detour(middle('raw', false), { x: exportNode.x, y: thick(r.rawOut)/2 }, thick(r.rawOut)/2), title: zh`${r.rawName}运出城` },
+  { key: 'stock', from: 'proc', to: 'sell', kind: 'local', d: curve(right('proc'), left('sell')), title: zh`城里产的${r.goodsName}送进商店` },
+  { key: 'exported', from: 'proc', to: 'export', kind: 'outside', d: detour(middle('proc', false), { x: exportNode.x, y: thick(r.rawOut)+thick(r.exported)/2 }, thick(r.rawOut)+thick(r.exported)/2), title: zh`${r.goodsName}运出城` },
+  { key: 'imported', from: 'import', to: 'sell', kind: 'outside', d: detour(middle('import', true), middle('sell', true), bypass), title: zh`进口成品${r.goodsName}` },
+  { key: 'sold', from: 'sell', to: 'want', kind: 'local', d: curve(right('sell'), left('want')), title: zh`居民买到${r.name}` },
+  { key: 'gap', from: 'sell', to: 'want', kind: 'gap', d: curve(deficitStart, deficitEnd), title: zh`居民没买到${r.name}` },
  ];
  const bands = specs.map(s => ({ ...s, amount: values[s.key], width: thick(values[s.key]), title: `${s.title} ${number(values[s.key])} ${r.unit}` }));
  const gapLabel = { x: (deficitStart.x+deficitEnd.x)/2, y: Math.max(top+h+12, deficitY+thick(gap)/2+12) };

@@ -1,3 +1,4 @@
+import { zh, LOCALE } from './i18n';
 import { Application, Graphics } from 'pixi.js';
 import { setIndRate, setMaster, setResRate, type IndTaxKey } from './taxes';
 import type { WealthTier } from './core';
@@ -103,7 +104,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  function updateInstallmentOption(){
   const cost=placementCost(),available=canInstall(view.sim,cost);
   $('#installment-option').hidden=!available;
-  $('#installment-price').textContent=`分 ${INSTALLMENT_MONTHS} 个月付 · 每月约 ${yuan(installmentPart({remaining:installmentTotal(cost),monthsLeft:INSTALLMENT_MONTHS}))} · 总价 ${yuan(installmentTotal(cost))}（含 ${INSTALLMENT_MARKUP*100}%）`;
+  $('#installment-price').textContent=zh`分 ${INSTALLMENT_MONTHS} 个月付 · 每月约 ${yuan(installmentPart({remaining:installmentTotal(cost),monthsLeft:INSTALLMENT_MONTHS}))} · 总价 ${yuan(installmentTotal(cost))}（含 ${INSTALLMENT_MARKUP*100}%）`;
   ($('#installment-toggle') as HTMLInputElement).checked=view.payInParts;
  }
  $('#installment-toggle').onchange=()=>{view.payInParts=($('#installment-toggle') as HTMLInputElement).checked;paintHover();};
@@ -112,9 +113,9 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  // The records live in the ledger and come from the worker's acks, so they always describe the authoritative city.
  function undoLast(){
   if(!view.ledger.requestUndo())return;
-  const {entry,dropped}=view.ledger.takeUndo(),gone=dropped?`已放弃无法撤销的「${dropped.rec.label}」`:'';
-  if(!entry){actions.status(gone?`${gone}，没有更早的操作可撤销。`:'没有可撤销的操作。');return;}
-  if(gone)actions.status(`${gone}，正在撤销上一步${entry.rec.label}…`);
+  const {entry,dropped}=view.ledger.takeUndo(),gone=dropped?zh`已放弃无法撤销的「${dropped.rec.label}」`:'';
+  if(!entry){actions.status(gone?zh`${gone}，没有更早的操作可撤销。`:zh('没有可撤销的操作。'));return;}
+  if(gone)actions.status(zh`${gone}，正在撤销上一步${entry.rec.label}…`);
   const r=actions.edit({t:'undo',rec:entry.rec},entry);if(r.ok){view.sound.demolish();actions.hideBuildingCard();view.selectedId=null;view.previewKey='';actions.mapChanged();}
  }
  const playSound=(r:EditResult)=>{if(r.sound==='road')view.sound.road(r.n!);else if(r.sound)view.sound[r.sound]();};
@@ -128,20 +129,20 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   const {edit:e,result:r,predicted:p}=o;
   if(e.t==='undo'){
    if(o.kind==='confirmed'){actions.status(r.msg??'');if(!p.ok){view.sound.demolish();actions.hideBuildingCard();}}
-   else actions.fail(`${r.msg??'无法撤销。'}记录已保留，再按 Ctrl+Z 会放弃这一条、撤销更早的一步。`);
+   else actions.fail(zh`${r.msg??zh('无法撤销。')}记录已保留，再按 Ctrl+Z 会放弃这一条、撤销更早的一步。`);
    return;
   }
   // Edits made with act() are announced here. Buying land is the one of them that is not undoable; the other non-undoable
   // edits (rename, event, tutorial, …) announce themselves or stay silent.
   if(!UNDOABLE.has(e.t)&&e.t!=='expand')return;
   if(o.kind==='confirmed'){if(r.msg)actions.status(r.msg);if(!p.ok)playSound(r);}
-  else if(p.ok)actions.fail(`没有成功：${r.msg??'那里在这之前已经变了。'}`);
+  else if(p.ok)actions.fail(zh`没有成功：${r.msg??zh('那里在这之前已经变了。')}`);
  }
  const LAYER_LEGEND:Partial<Record<Layer,{low:string;high:string;note:string}>>={
-  age:{low:'老人多',high:'儿童多',note:'年龄结构'},
-  wealth:{low:'拮据',high:'宽裕',note:'人均积蓄'},
-  garbage:{low:'干净',high:'积存',note:'楼前未收走的垃圾 · 越高越需要收运'},
-  health:{low:'欠佳',high:'健康',note:'住宅健康度 · 医疗、公园、污染与噪音'},
+  age:{low:zh('老人多'),high:zh('儿童多'),note:zh('年龄结构')},
+  wealth:{low:zh('拮据'),high:zh('宽裕'),note:zh('人均积蓄')},
+  garbage:{low:zh('干净'),high:zh('积存'),note:zh('楼前未收走的垃圾 · 越高越需要收运')},
+  health:{low:zh('欠佳'),high:zh('健康'),note:zh('住宅健康度 · 医疗、公园、污染与噪音')},
  };
  const layerPicker=$<HTMLSelectElement>('#layer-picker');
  const layerReturn=$<HTMLButtonElement>('#layer-return');
@@ -152,7 +153,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   view.sound.click();clearServicePreview();setLayer('none');focusTarget.focus({preventScroll:true});
  };
  function setLayer(next:Layer,announce=false){view.layer=next;document.querySelectorAll<HTMLElement>('.info-btn').forEach(b=>{const on=b.dataset.info===`layer:${next}`;b.classList.toggle('active',on);if(b.hasAttribute('aria-pressed'))b.setAttribute('aria-pressed',String(on));});
-  const leg=LAYER_LEGEND[next]??{low:'低',high:'高',note:next==='none'?'':BAD_HIGH.has(next)?'偏高更差':'偏高更好'};
+  const leg=LAYER_LEGEND[next]??{low:zh('低'),high:zh('高'),note:next==='none'?'':BAD_HIGH.has(next)?zh('偏高更差'):zh('偏高更好')};
   $('#layer-legend-low').textContent=leg.low;
   $('#layer-legend-high').textContent=leg.high;
   $('#layer-legend-note').textContent=leg.note;
@@ -161,7 +162,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   $('#layer-legend').classList.toggle('transit-legend',next==='transit');
   $('#transit-legend').hidden=next!=='transit';
   if(next==='transit')$('#transit-legend').innerHTML=transitLegendHtml();
-  if(announce&&next!=='none')actions.status(`信息图层：${name}`);
+  if(announce&&next!=='none')actions.status(zh`信息图层：${name}`);
   // Invalidate chunk info paint cache.
   view.groundChunks.invalidateInfo();actions.render();
  }
@@ -194,7 +195,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   if(k==='university'||isLarge(k)||isFreight(k)||isPassenger(k))serviceSize='large';
   else if(base)serviceSize='small';
   paintFacilityGroups();
-  setHint(isLandmark(k)?`${LANDMARKS[k].label} · 3×3 · 临街 · 每城一座 · 周边 ${LANDMARKS[k].reach} 格地价、满意度 ↑ · ¥${LANDMARKS[k].cost.toLocaleString('zh-CN')}`:isPassenger(k)?passengerHint(k):isFreight(k)?freightHint(k):facilityHint(k,serviceBudget(view.sim,base??(isWaste(k)?'garbage':k==='university'||k==='nursery'||k==='library'?'school':isCulture(k)?'park':'utility')),!!view.sim.free),facilityInfo(k).desc);
+  setHint(isLandmark(k)?zh`${LANDMARKS[k].label} · 3×3 · 临街 · 每城一座 · 周边 ${LANDMARKS[k].reach} 格地价、满意度 ↑ · ¥${LANDMARKS[k].cost.toLocaleString(LOCALE)}`:isPassenger(k)?passengerHint(k):isFreight(k)?freightHint(k):facilityHint(k,serviceBudget(view.sim,base??(isWaste(k)?'garbage':k==='university'||k==='nursery'||k==='library'?'school':isCulture(k)?'park':'utility')),!!view.sim.free),facilityInfo(k).desc);
   if(view.tool==='service'){setLayer(k==='library'?'library':k==='highschool'?'highschool':isCulture(k)?'happiness':isFreight(k)?'traffic':base&&base!=='utility'?base:'none');updateServicePreview();}
   paintHover();
  }
@@ -206,27 +207,27 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  function selectGreen(v:number){view.green=v;document.querySelectorAll<HTMLButtonElement>('[data-green]').forEach(b=>{const on=Number(b.dataset.green)===v;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
   const [,n,line,d]=GREENS.find(([k])=>k===v)!;setHint(`${n} · ${line}`,d);paintHover();}
  function selectRoadLevel(l:RoadLevel){view.roadLevel=l;document.querySelectorAll<HTMLButtonElement>('[data-road-level]').forEach(b=>{const on=Number(b.dataset.roadLevel)===l;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
-  const r=ROAD_LEVELS[l];setHint(`${r.name} · ${r.short} · ¥${r.cost}/格`,`${r.desc}。拖过已有道路可升级或降级，只收差价。`);paintHover();}
+  const r=ROAD_LEVELS[l];setHint(zh`${r.name} · ${r.short} · ¥${r.cost}/格`,zh`${r.desc}。拖过已有道路可升级或降级，只收差价。`);paintHover();}
  document.querySelectorAll<HTMLButtonElement>('[data-road-level]').forEach(b=>b.onclick=()=>{view.sound.click();selectRoadLevel(Number(b.dataset.roadLevel) as RoadLevel);if(view.tool!=='road')selectTool('road');});
  // 公交 (#57). 建站: click a roadside tile. 线路: click stops in order (again to take one out), then 开通 / 保存.
  function setUnderground(){view.vehicles.underground=view.underground.on;$('#underground').setAttribute('aria-pressed',String(view.underground.on));actions.render();}
  $('#underground').onclick=()=>{view.sound.click();view.underground.toggle();setUnderground();};
  function selectTransitMode(m:TransitMode){view.underground.tool(METRO_TOOLS.has(m));view.transitMode=m;if(m!=='line'&&m!=='ferry'){view.draft=null;view.draftP=null;}else if(m==='ferry'&&view.draft?.mode!=='ferry'){view.draft=null;view.draftP=null;}document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>{const on=b.dataset.transit===m;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
-  const open=canUse(view.sim,'bus'),tramOpen=canUse(view.sim,'tram');setHint(metroHint(m,view.sim)??(!open?`公交在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人（小镇）时解锁`:view.TRAM_MODES.includes(m)&&!tramOpen?`路面电车在居民达到 ${MILESTONES[unlockLevel('tram')].pop} 人（街区）时解锁`:m==='ferry'&&!canUse(view.sim,'ferry')?`渡轮在居民达到 ${MILESTONES[unlockLevel('ferry')].pop} 人（河港）时解锁`:m==='ferry'?'依次点击客运码头连成渡轮线路，再点「开通」 · 水路相连即可，无需桥梁':m==='track'?'在街道或大道上拖动，铺电车轨道 · 不另占地，小路太窄铺不了 · 拖过已有的轨道可以拆掉':m==='tramstop'?'点击铺了轨道的路边一格空地建电车站 · 电车每趟载 120 人，不怕堵车':m==='stop'?'点击路边的一格空地建公交站 · 住在站点 4 格路程内的居民可以步行去坐车':m==='lane'?'在大道上拖动，画出公交专用道 · 公交走这里不堵车，小汽车容量减半 · 拖过已有的专用道可以撤掉':'依次点击公交站、电车站、地铁站或客运码头连成线路（一条线只走一种车），再点一次可去掉；选好后点「开通」'));setUnderground();renderLines();paintHover();}
+  const open=canUse(view.sim,'bus'),tramOpen=canUse(view.sim,'tram');setHint(metroHint(m,view.sim)??(!open?zh`公交在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人（小镇）时解锁`:view.TRAM_MODES.includes(m)&&!tramOpen?zh`路面电车在居民达到 ${MILESTONES[unlockLevel('tram')].pop} 人（街区）时解锁`:m==='ferry'&&!canUse(view.sim,'ferry')?zh`渡轮在居民达到 ${MILESTONES[unlockLevel('ferry')].pop} 人（河港）时解锁`:m==='ferry'?zh('依次点击客运码头连成渡轮线路，再点「开通」 · 水路相连即可，无需桥梁'):m==='track'?zh('在街道或大道上拖动，铺电车轨道 · 不另占地，小路太窄铺不了 · 拖过已有的轨道可以拆掉'):m==='tramstop'?zh('点击铺了轨道的路边一格空地建电车站 · 电车每趟载 120 人，不怕堵车'):m==='stop'?zh('点击路边的一格空地建公交站 · 住在站点 4 格路程内的居民可以步行去坐车'):m==='lane'?zh('在大道上拖动，画出公交专用道 · 公交走这里不堵车，小汽车容量减半 · 拖过已有的专用道可以撤掉'):zh('依次点击公交站、电车站、地铁站或客运码头连成线路（一条线只走一种车），再点一次可去掉；选好后点「开通」')));setUnderground();renderLines();paintHover();}
  function setDraft(d:Draft|null){view.draft=d;view.draftP=d&&d.stops.length>=2?draftPlan(view.city,d,view.sim.lines,view.sim.nextLine,view.sim.budget,view.sim.tracks,view.sim.tunnels):null;renderLines();paintHover();}
  let linesHtml='';
  function renderLines(){const html=lineListHtml(view.sim.lines,view.analysis?.transit.plan??null,view.analysis?.transit.riders??null);if(html!==linesHtml){linesHtml=html;$('#line-list').innerHTML=html;}
-  $('#line-draft').hidden=!view.draft;$('#line-draft-text').textContent=draftText(view.draft,view.draftP);$('#line-save').textContent=view.draft?.id?'保存':'开通';$<HTMLButtonElement>('#line-save').disabled=!view.draftP?.ok;}
+  $('#line-draft').hidden=!view.draft;$('#line-draft-text').textContent=draftText(view.draft,view.draftP);$('#line-save').textContent=view.draft?.id?zh('保存'):zh('开通');$<HTMLButtonElement>('#line-save').disabled=!view.draftP?.ok;}
  function transitClick(c:Point,sx:number,sy:number){
   if(view.transitMode==='metrostation'){act({t:'stop',p:c,mode:'metro',installments:view.payInParts&&canInstall(view.sim,placementCost())});return;}
   if(view.transitMode==='stop'){act({t:'stop',p:c});return;}
   if(view.transitMode==='tramstop'){act({t:'stop',p:c,mode:'tram'});return;}
   const b=[hitBuilding(sx,sy),view.city.at(c.x,c.y)].find(o=>o?.kind==='stop'||o?.kind==='tramstop'||o?.kind==='pier'||o?.kind==='metrostation');
-  if(!b){actions.status('点击公交站、电车站、地铁站或客运码头把它加入线路。');return;}
+  if(!b){actions.status(zh('点击公交站、电车站、地铁站或客运码头把它加入线路。'));return;}
   // A line is one mode (#108 step 2): its first stop decides; a stop of the other kind is refused, gently.
   const mode=b.kind==='metrostation'?'metro':b.kind==='pier'?'ferry':b.kind==='tramstop'?'tram':'bus',cur=view.draft?.stops.length?(view.draft.mode??'bus'):view.transitMode==='ferry'?'ferry':null;
-  if(cur!==null&&cur!==mode){actions.status('一条线路只能连接同一种站点；渡轮请连接客运码头。');return;}
-  if(!canUse(view.sim,mode)){actions.status(`${mode==='metro'?'地铁':mode==='ferry'?'渡轮':mode==='tram'?'电车':'公交'}线路在居民达到 ${MILESTONES[unlockLevel(mode)].pop} 人时解锁。`);return;}
+  if(cur!==null&&cur!==mode){actions.status(zh('一条线路只能连接同一种站点；渡轮请连接客运码头。'));return;}
+  if(!canUse(view.sim,mode)){actions.status(zh`${mode==='metro'?zh('地铁'):mode==='ferry'?zh('渡轮'):mode==='tram'?zh('电车'):zh('公交')}线路在居民达到 ${MILESTONES[unlockLevel(mode)].pop} 人时解锁。`);return;}
   const next=toggleStop(view.draft,b.id);if(!view.draft?.id){if(mode!=='bus')next.mode=mode;else delete next.mode;}
   setDraft(next);
  }
@@ -240,12 +241,12 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   if(view.transitMode==='tramstop'){const tag=tramStopCostTag(view.city,view.sim,view.hover);tile(view.hover.x,view.hover.y,tag.bad?0xdf9696:0x6fb8ab,.55);showCostTag(tag);return;}
   if(view.transitMode==='track'){const a=drag?clampCell(drag.start):view.hover,b=drag?clampCell(drag.end):view.hover,p=trackPlan(view.city,view.sim.tracks,a,b),S=view.city.size;
    for(const q of p.path){const i=q.y*S+q.x;tile(q.x,q.y,!isTrackRoad(view.city.roads[i])?0xc9c3b8:p.off?0xe5a6a2:0x2f8f83,.5);}
-   showCostTag(auster?{text:'财政紧缩中：暂停新建设施（请先扭亏转正或还款）',bad:true}:trackCostTag(p,view.sim.money));return;}
+   showCostTag(auster?{text:zh('财政紧缩中：暂停新建设施（请先扭亏转正或还款）'),bad:true}:trackCostTag(p,view.sim.money));return;}
   if(view.transitMode==='lane'){const a=drag?clampCell(drag.start):view.hover,b=drag?clampCell(drag.end):view.hover,p=lanePlan(view.city,view.sim.lanes,a,b),S=view.city.size;
    for(const q of p.path){const i=q.y*S+q.x;tile(q.x,q.y,view.city.roads[i]!==LANE_LEVEL?0xc9c3b8:p.off?0xe5a6a2:0xd9876a,.55);}
-   showCostTag(auster?{text:'财政紧缩中：暂停新建设施（请先扭亏转正或还款）',bad:true}:laneCostTag(p,view.sim.money));return;}
+   showCostTag(auster?{text:zh('财政紧缩中：暂停新建设施（请先扭亏转正或还款）'),bad:true}:laneCostTag(p,view.sim.money));return;}
   const o=view.city.at(view.hover.x,view.hover.y),st=o?.kind==='stop'||o?.kind==='tramstop'||o?.kind==='pier'||o?.kind==='metrostation';if(st)tile(o!.x,o!.y,0xfff8ea,.75);
-  showCostTag(st?{text:view.draft?.stops.includes(o!.id)?'再点一次：从线路中去掉':o!.kind==='metrostation'?'点击：加入地铁线路':o!.kind==='pier'?'点击：加入渡轮线路':o!.kind==='tramstop'?'点击：加入电车线路':'点击：加入线路',bad:false}:null);
+  showCostTag(st?{text:view.draft?.stops.includes(o!.id)?zh('再点一次：从线路中去掉'):o!.kind==='metrostation'?zh('点击：加入地铁线路'):o!.kind==='pier'?zh('点击：加入渡轮线路'):o!.kind==='tramstop'?zh('点击：加入电车线路'):zh('点击：加入线路'),bad:false}:null);
  }
  document.querySelectorAll<HTMLButtonElement>('[data-transit]').forEach(b=>b.onclick=()=>{view.sound.click();selectTransitMode(b.dataset.transit as TransitMode);if(view.tool!=='transit')selectTool('transit');});
  $('#line-save').onclick=()=>{if(!view.draft)return;const r=act({t:'line',line:draftLine(view.draft,view.sim.lines,view.sim.nextLine)});if(r.ok){if(r.msg)actions.status(r.msg);setDraft(null);actions.changed();}};
@@ -272,7 +273,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  $('#open-ledger').onclick=()=>{view.sound.click();actions.closeDrawers();openLedger(view.city,view.sim,view.analysis);};
  $('#open-treasury').onclick=()=>{view.sound.click();actions.closeDrawers();openLedger(view.city,view.sim,view.analysis);focusTreasury();};
  let drag:{start:Point;end:Point}|null=null,picked:Building|undefined;
- function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag');if(!tag){el.hidden=true;return;}el.hidden=false;el.textContent=tag.text+(view.payInParts&&canInstall(view.sim,placementCost())?` · 分12个月 · 约${yuan(installmentPart({remaining:installmentTotal(placementCost()),monthsLeft:12}))}/月`:``);el.classList.toggle('bad',tag.bad);el.style.left=`${view.pointer.x+18}px`;el.style.top=`${view.pointer.y+18}px`;}
+ function showCostTag(tag:{text:string;bad:boolean}|null){const el=$('#cost-tag');if(!tag){el.hidden=true;return;}el.hidden=false;el.textContent=tag.text+(view.payInParts&&canInstall(view.sim,placementCost())?zh` · 分12个月 · 约${yuan(installmentPart({remaining:installmentTotal(placementCost()),monthsLeft:12}))}/月`:``);el.classList.toggle('bad',tag.bad);el.style.left=`${view.pointer.x+18}px`;el.style.top=`${view.pointer.y+18}px`;}
  // Recomputed only when the hovered cell (or tool / map / budget) changes. The preview is the coverage the simulation will have
  // once the facility stands: same load-scaled function, with the planned site's reach and capacity (servicePreview). The current
  // coverage and road distances it compares against are cached per map version, so a hover costs one coverage pass; only chunks
@@ -320,26 +321,26 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  // A view over the 浏览 tool: blocks for sale are outlined in green; hovering one shows its price and what it holds, a click buys it.
  const blockAt=(p:Point|null)=>p&&view.city.inside(p.x,p.y)?view.city.blockOf(p.x,p.y):-1;
  function expandTag(k:number){const left=expandLeft(view.city,view.sim.milestone),price=expandPrice(view.city),info=blockInfo(view.city,k);
-  const what=`水面 ${Math.round(info.water*100)}%${info.roads?` · 已有道路 ${info.roads} 格`:''}`;
-  if(left<=0)return {text:`${what} · 没有扩张名额（下个里程碑发放）`,bad:true};
-  return {text:`买下 ${yuan(price)} · ${what} · 名额 ${left}`,bad:price>view.sim.money};}
+  const what=zh`水面 ${Math.round(info.water*100)}%${info.roads?zh` · 已有道路 ${info.roads} 格`:''}`;
+  if(left<=0)return {text:zh`${what} · 没有扩张名额（下个里程碑发放）`,bad:true};
+  return {text:zh`买下 ${yuan(price)} · ${what} · 名额 ${left}`,bad:price>view.sim.money};}
  function paintExpand(){
   const B=view.city.blocks,h=blockAt(view.hover);
   for(let k=0;k<B*B;k++){if(!canExpand(view.city,k))continue;const x0=(k%B)*BLOCK,y0=Math.floor(k/B)*BLOCK,x1=Math.min(view.city.size,x0+BLOCK),y1=Math.min(view.city.size,y0+BLOCK);
    const pts=[iso(x0,y0),iso(x1,y0),iso(x1,y1),iso(x0,y1)].flatMap(t=>[t.x,t.y]);
    view.overlay.poly(pts).fill({color:0x82b5a1,alpha:k===h?.35:.12}).stroke({color:0x2f7a62,width:k===h?4:2,alpha:.9,join:'round'});}
-  showCostTag(h>=0&&canExpand(view.city,h)?expandTag(h):h>=0&&!view.city.open[h]?{text:'只能买和已开放区域相邻的地块',bad:true}:null);
+  showCostTag(h>=0&&canExpand(view.city,h)?expandTag(h):h>=0&&!view.city.open[h]?{text:zh('只能买和已开放区域相邻的地块'),bad:true}:null);
  }
  function expandText(){const left=expandLeft(view.city,view.sim.milestone),all=view.city.blocks**2,n=openCount(view.city);
-  return n>=all?'整张地图都已开放。':`已开放 ${n} / ${all} 块 · 扩张名额 ${left} · 下一块 ${yuan(expandPrice(view.city))}`;}
+  return n>=all?zh('整张地图都已开放。'):zh`已开放 ${n} / ${all} 块 · 扩张名额 ${left} · 下一块 ${yuan(expandPrice(view.city))}`;}
  function setExpandView(on:boolean){if(on&&view.tool!=='select')selectTool('select');view.expandView=on;$('#expand-bar').hidden=!on;refreshExpand();actions.closeDrawers();paintHover();actions.updateGuide();
-  if(on)actions.status(openCount(view.city)>=view.city.blocks**2?'整张地图都已开放。':'扩张：点击绿色框里的地块买下它。Esc 或「完成」退出。');}
+  if(on)actions.status(openCount(view.city)>=view.city.blocks**2?zh('整张地图都已开放。'):zh('扩张：点击绿色框里的地块买下它。Esc 或「完成」退出。'));}
  function refreshExpand(){const rule=expandRule(view.sim),t=rule||expandText(),all=openCount(view.city)>=view.city.blocks**2,n=$('#expand-note');
-  n.textContent=rule?'⊘ 不能扩张':all?'':t;n.hidden=!rule&&all;if(rule)n.title=rule;else n.removeAttribute('title');$('#expand-open').title=rule||(all?'整张地图都已开放':'查看和购买相邻的地块');if(view.expandView)$('#expand-text').textContent=`扩张 · ${t}`;}
+  n.textContent=rule?zh('⊘ 不能扩张'):all?'':t;n.hidden=!rule&&all;if(rule)n.title=rule;else n.removeAttribute('title');$('#expand-open').title=rule||(all?zh('整张地图都已开放'):zh('查看和购买相邻的地块'));if(view.expandView)$('#expand-text').textContent=zh`扩张 · ${t}`;}
  async function expandClick(c:Point){const k=blockAt(c);if(k<0)return;
-  if(!canExpand(view.city,k)){actions.status(view.city.open[k]?'这块地已经开放了。':'只能买和已开放区域相邻的地块。');return;}
-  const tag=expandTag(k);if(tag.bad&&expandLeft(view.city,view.sim.milestone)<=0){actions.status('扩张名额用完了：下一个人口里程碑会发新的名额。');return;}
-  if(await actions.askChoice('买下这块地？',`${BLOCK}×${BLOCK} 格 · ${tag.text}。买下后可以在上面建造，不能退回。`,[['cancel','取消',true],['ok','买下']])!=='ok')return;
+  if(!canExpand(view.city,k)){actions.status(view.city.open[k]?zh('这块地已经开放了。'):zh('只能买和已开放区域相邻的地块。'));return;}
+  const tag=expandTag(k);if(tag.bad&&expandLeft(view.city,view.sim.milestone)<=0){actions.status(zh('扩张名额用完了：下一个人口里程碑会发新的名额。'));return;}
+  if(await actions.askChoice(zh('买下这块地？'),zh`${BLOCK}×${BLOCK} 格 · ${tag.text}。买下后可以在上面建造，不能退回。`,[['cancel',zh('取消'),true],['ok',zh('买下')]])!=='ok')return;
   act({t:'expand',block:k});actions.changed();refreshExpand();paintHover();}
  $('#expand-open').onclick=()=>setExpandView(true);
  $('#expand-done').onclick=()=>setExpandView(false);

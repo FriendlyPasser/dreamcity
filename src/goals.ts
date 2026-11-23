@@ -1,5 +1,6 @@
 // Mid-game goals and soft city events (#31). Pure: no DOM. Goals unlock after population milestones
 // and ask for commute / books / greenery — not more people. Claiming is idempotent.
+import { zh } from './i18n';
 import { WATER, type City } from './core';
 import { nearWater, openCount, startBlocks } from './terrain';
 import type { SimState } from './sim';
@@ -30,24 +31,24 @@ const treesAndParks = (city: City) => {
 
 export const GOALS: GoalDef[] = [
  {
-  id: 'commute', name: '畅通街区', need: 3, reward: 4000,
-  line: '上班的路变短了，傍晚回家也不那么累。',
-  hint: '街区（400 人）后：平均通勤 ≤ 8，且有人在岗。',
+  id: 'commute', name: zh('畅通街区'), need: 3, reward: 4000,
+  line: zh('上班的路变短了，傍晚回家也不那么累。'),
+  hint: zh('街区（400 人）后：平均通勤 ≤ 8，且有人在岗。'),
   ready: (_c, s) => s.employed > 0 && s.commute > 0 && s.commute <= 8,
  },
  {
-  id: 'books', name: '经营稳健', need: 4, reward: 6000,
-  line: '账本连续几个月收支相抵，市库终于松了一口气。',
-  hint: '城区（1000 人）后：近 3 个月税收都不低于维护。',
+  id: 'books', name: zh('经营稳健'), need: 4, reward: 6000,
+  line: zh('账本连续几个月收支相抵，市库终于松了一口气。'),
+  hint: zh('城区（1000 人）后：近 3 个月税收都不低于维护。'),
   ready: (_c, s) => {
    const h = s.history.slice(-3);
    return h.length >= 3 && h.every(p => p.income >= p.upkeep);
   },
  },
  {
-  id: 'green', name: '绿意满城', need: 3, reward: 5000, facade: true,
-  line: '街心公园与银杏连成一片，楼顶也悄悄多了花箱。',
-  hint: '街区后：至少 3 座公园，且树木 ≥ 40（或居民每 25 人一棵）。',
+  id: 'green', name: zh('绿意满城'), need: 3, reward: 5000, facade: true,
+  line: zh('街心公园与银杏连成一片，楼顶也悄悄多了花箱。'),
+  hint: zh('街区后：至少 3 座公园，且树木 ≥ 40（或居民每 25 人一棵）。'),
   ready: (c, s) => {
    const { trees, parks } = treesAndParks(c);
    const need = Math.max(40, Math.ceil(s.pop / 25));
@@ -56,28 +57,28 @@ export const GOALS: GoalDef[] = [
  },
  // Late nodes (#58): 河港 / 新城 / 都会 each open one goal about the new map — the water, the bought land, the buses.
  {
-  id: 'waterfront', name: '临水人家', need: 6, reward: 8000,
-  line: '河边的窗台上晒着被子，桥上傍晚总有人停下来看水。',
-  hint: '河港（3000 人）后：至少 1 座桥，且水边 4 格内有 30 栋以上住宅。',
+  id: 'waterfront', name: zh('临水人家'), need: 6, reward: 8000,
+  line: zh('河边的窗台上晒着被子，桥上傍晚总有人停下来看水。'),
+  hint: zh('河港（3000 人）后：至少 1 座桥，且水边 4 格内有 30 栋以上住宅。'),
   ready: c => { const w = waterfront(c); return w.bridges >= 1 && w.homes >= WATERFRONT_HOMES; },
  },
  {
-  id: 'frontier', name: '新城拓荒', need: 7, reward: 10000,
-  line: '城市越过了最初的四块地，新街区的灯一盏盏亮起来。',
-  hint: '新城（5000 人）后：开放 8 块以上的地，且一半以上的住宅建在开局那 2×2 块之外。',
+  id: 'frontier', name: zh('新城拓荒'), need: 7, reward: 10000,
+  line: zh('城市越过了最初的四块地，新街区的灯一盏盏亮起来。'),
+  hint: zh('新城（5000 人）后：开放 8 块以上的地，且一半以上的住宅建在开局那 2×2 块之外。'),
   ready: c => openCount(c) >= 8 && outsideShare(c) >= .5,
  },
  {
-  id: 'metro', name: '都会通勤', need: 8, reward: 12000,
-  line: '早高峰的公交一辆接一辆，站台上的人都认识司机。',
-  hint: '都会（8000 人）后：至少 3 条公交线，且每天乘客不少于居民的 10%。',
+  id: 'metro', name: zh('都会通勤'), need: 8, reward: 12000,
+  line: zh('早高峰的公交一辆接一辆，站台上的人都认识司机。'),
+  hint: zh('都会（8000 人）后：至少 3 条公交线，且每天乘客不少于居民的 10%。'),
   ready: (_c, s) => s.lines.length >= 3 && s.riders >= s.pop*.1,
  },
  // #78: the three landmarks (landmarks.ts), one per late milestone.
  {
-  id: 'landmarks', name: '三座地标', need: 8, reward: 15000,
-  line: '灯塔、美术馆和电视塔都立起来了，明信片上的梦城终于有了样子。',
-  hint: '都会（8000 人）后：建成河港灯塔、梦城美术馆和电视塔。',
+  id: 'landmarks', name: zh('三座地标'), need: 8, reward: 15000,
+  line: zh('灯塔、美术馆和电视塔都立起来了，明信片上的梦城终于有了样子。'),
+  hint: zh('都会（8000 人）后：建成河港灯塔、梦城美术馆和电视塔。'),
   ready: c => LANDMARK_KINDS.every(k => landmarkIn(c, k)),
  },
 ];

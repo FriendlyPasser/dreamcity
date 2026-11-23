@@ -3,6 +3,7 @@
 // the same command to the authoritative city and answers each one with an EditAck: whether it went through, why not, and — for
 // undoable edits — the undo record computed on the authoritative city (so ids of buildings the worker grew meanwhile are right).
 // The final status line and the undo history follow these acks, never the prediction.
+import { zh } from './i18n';
 import { UNDO_DEPTH, UNDOABLE, type Edit, type EditResult, type UndoRecord } from './edits';
 export type EditAck = { type: 'ack'; seq: number; t: Edit['t']; result: EditResult; undo?: UndoRecord };
 // order: the seq of the edit that made the record, so a record put back after a refused undo lands in its old place.
@@ -51,7 +52,7 @@ export class EditLedger {
   if (p.undoing) {
    if (r.ok) return { kind: 'confirmed', ...base };
    // Refused: the record goes back exactly where it was, above older and below newer records, and remembers why.
-   p.undoing.refused = r.msg ?? '后台拒绝了这次撤销。';
+   p.undoing.refused = r.msg ?? zh('后台拒绝了这次撤销。');
    this.insert(p.undoing);
    return { kind: 'rejected', ...base };
   }

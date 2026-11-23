@@ -1,6 +1,7 @@
 // Photo mode (#83 part 1): the 拍照 button hides the game, pauses the city and opens a small 写真馆 panel. Time of day, season,
 // weather and frame are a look only; leaving puts everything back. 存成明信片 saves a cream-bordered postcard (twice the
 // on-screen size) to this computer. Nothing is uploaded, and the city and its save are never touched.
+import { zh, quote } from './i18n';
 import type { Season, Weather } from './seasons'
 import { ASPECTS, NOTE_MAX, POSTCARD_SCALE, SEASONS, TIMES, WEATHERS, frameRect, postcardCaption, postcardFileName, postcardLayout, type Rect } from './photo'
 
@@ -30,11 +31,11 @@ export function wirePhoto(h: PhotoHooks) {
  hooks = h
  const root = document.querySelector<HTMLElement>('#app')!
  root.insertAdjacentHTML('beforeend', `<div id="photo-frame" class="photo-frame" hidden aria-hidden="true"></div>
- <section id="photo" class="photo-panel" hidden aria-label="拍照模式">
-  <div class="photo-head"><b>写真馆</b><small>拖动画面取景，滚轮缩放。城市暂停，退出后一切照旧。</small></div>
-  ${seg('time', TIMES, '时刻')}${seg('season', SEASONS, '季节')}${seg('weather', WEATHERS, '天气')}${seg('aspect', ASPECTS, '画幅')}
-  <div class="photo-row"><input id="photo-note" type="text" maxlength="${NOTE_MAX}" placeholder="写一句话（可不写）" autocomplete="off" aria-label="明信片上的一句话"></div>
-  <div class="photo-row photo-acts"><button type="button" id="photo-save" class="btn primary">⎙ 存成明信片</button><button type="button" id="photo-exit" class="btn">退出 · Esc</button></div>
+ <section id="photo" class="photo-panel" hidden aria-label="${zh`拍照模式`}">
+  <div class="photo-head"><b>${zh`写真馆`}</b><small>${zh`拖动画面取景，滚轮缩放。城市暂停，退出后一切照旧。`}</small></div>
+  ${seg('time', TIMES, zh('时刻'))}${seg('season', SEASONS, zh('季节'))}${seg('weather', WEATHERS, zh('天气'))}${seg('aspect', ASPECTS, zh('画幅'))}
+  <div class="photo-row"><input id="photo-note" type="text" maxlength="${NOTE_MAX}" placeholder="${zh`写一句话（可不写）`}" autocomplete="off" aria-label="${zh`明信片上的一句话`}"></div>
+  <div class="photo-row photo-acts"><button type="button" id="photo-save" class="btn primary">${zh`⎙ 存成明信片`}</button><button type="button" id="photo-exit" class="btn">${zh`退出 · Esc`}</button></div>
  </section>`)
  for (const k of ['time', 'season', 'weather', 'aspect'] as const)
   document.querySelectorAll<HTMLButtonElement>(`[data-photo-${k}]`).forEach(b => b.onclick = () => { state[k] = b.getAttribute(`data-photo-${k}`)!; sync(); if (k !== 'aspect') applyPose() })
@@ -111,12 +112,12 @@ async function savePostcard() {
   const meta = Math.max(g.measureText(cap.date).width, g.measureText(cap.pop).width)
   g.textAlign = 'left'; g.fillStyle = '#5e524b'; g.font = `500 ${L.title}px ${serif}`
   g.fillText(fit(g, cap.title, right-left-meta-L.title), left, L.titleY)
-  if (cap.note) { g.fillStyle = '#76625f'; g.font = `${L.note}px ${serif}`; g.fillText(fit(g, `「${cap.note}」`, right-left), left, L.noteY) }
+  if (cap.note) { g.fillStyle = '#76625f'; g.font = `${L.note}px ${serif}`; g.fillText(fit(g, quote(cap.note), right-left), left, L.noteY) }
   const file = postcardFileName(c.name, c.day), a = document.createElement('a')
   a.download = file; a.href = cv.toDataURL('image/png'); a.click()
   state.saved = { file, w: L.width, h: L.height }
-  hooks.status(`明信片已存到本机：${file}（${L.width}×${L.height}）。`)
- } catch { hooks.fail('明信片没存成：浏览器限制了画布导出。') }
+  hooks.status(zh`明信片已存到本机：${file}（${L.width}×${L.height}）。`)
+ } catch { hooks.fail(zh('明信片没存成：浏览器限制了画布导出。')) }
  finally { btn.disabled = false }
 }
 // Shorten with an ellipsis until the text fits.

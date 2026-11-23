@@ -6,6 +6,7 @@ import { applyEdit, affectsAnalysis, beginUndo, finishUndo, type Edit } from './
 import type { EditAck } from './confirm';
 import type { Milestone } from './progress';
 import { goalNote, type GoalNote } from './goals';
+import { isEn } from './i18n';
 import type { FestivalNote } from './festivals';
 export type ToHost =
  | { type: 'edit'; seq: number; edit: Edit }
@@ -104,7 +105,7 @@ export class SimHost {
   if (m.type==='dayMs') { this.dayMs = m.dayMs; return; }
   if (m.type==='dump') { this.reply({ type: 'dump', id: m.id, seq: this.seq, city: this.city.serialize(), sim: structuredClone(this.sim) }); return; }
   this.seq = m.seq;
-  if (m.type==='load') { this.city = City.from(m.city); this.sim = upgradeState(m.sim); this.acc = 0; this.dirty = true; this.full = true; return; }
+  if (m.type==='load') { this.city = City.from(m.city); this.sim = forThisLanguage(upgradeState(m.sim)); this.acc = 0; this.dirty = true; this.full = true; return; }
   const pre = beginUndo(this.city, this.sim, m.edit), result = applyEdit(this.city, this.sim, m.edit);
   this.reply({ type: 'ack', seq: m.seq, t: m.edit.t, result, undo: result.ok && pre ? finishUndo(this.city, this.sim, pre) : undefined });
   if (affectsAnalysis(m.edit)) this.dirty = true;
@@ -166,4 +167,12 @@ export class SimHost {
   this.full = false;
   return numeric.length ? { full, set, ids, numeric: new Float64Array(numeric) } : { full, set, ids };
  }
+}
+// Month reports are written out in the language that was showing when the month closed. A city saved in the other
+// language drops them on load (they come back at the next month end) rather than show the wrong language.
+const hasHan = (t: string | undefined) => !!t && /[\u4e00-\u9fff]/.test(t);
+export function forThisLanguage(s: SimState): SimState {
+ const probe = s.monthStats?.industry[0]?.name ?? s.buildingMonth?.label;
+ if (probe === undefined || hasHan(probe) !== isEn) return s;
+ return { ...s, monthStats: null, buildingMonth: null };
 }

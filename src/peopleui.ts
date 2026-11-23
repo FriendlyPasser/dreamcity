@@ -1,4 +1,5 @@
 // Population, 5-need happiness breakdown, monthly migration flow, and age structure dialog (#111). Updates rows in place.
+import { zh, LOCALE, shown, ENUM } from './i18n';
 import { ZONE_OF, housesPeople, specs, type Building, type City } from './core';
 import type { Spot } from './blockers';
 import type { Analysis, SimState } from './sim';
@@ -68,13 +69,13 @@ function buildRows(box: HTMLElement, hooks: PeopleUIHooks) {
    const spot = worstSpots.get(kind);
    if (!spot) return;
    peopleDialog().close();
-   hooks.onLocate(spot, `${NEED_LABEL[kind]}偏低的街区`);
+   hooks.onLocate(spot, zh`${NEED_LABEL[kind]}偏低的街区`);
   };
 
   const layerBtn = document.createElement('button');
   layerBtn.type = 'button';
   layerBtn.className = 'pop-layer';
-  layerBtn.textContent = '看图层';
+  layerBtn.textContent = zh('看图层');
   layerBtn.onclick = () => {
    peopleDialog().close();
    hooks.onLayer(NEED_LAYER[kind]);
@@ -114,11 +115,11 @@ function updateRow(r: NeedRow) {
  if (r.worst) {
   worstSpots.set(r.kind, r.worst.spot);
   dom.worstBtn.disabled = false;
-  dom.worstBtn.textContent = `最差：${r.worst.name}（${Math.round(r.worst.score * 100)}%）`;
+  dom.worstBtn.textContent = zh`最差：${r.worst.name}（${Math.round(r.worst.score * 100)}%）`;
  } else {
   worstSpots.delete(r.kind);
   dom.worstBtn.disabled = true;
-  dom.worstBtn.textContent = r.hasPop ? '最差：各街区均达标' : '最差：—';
+  dom.worstBtn.textContent = r.hasPop ? zh('最差：各街区均达标') : zh('最差：—');
  }
 }
 
@@ -154,7 +155,7 @@ function resolveDistrict(city: City, sim: SimState, sel?: PopSelection): { name:
   for (const x of city.buildings.values()) {
    if (housesPeople(ZONE_OF[x.kind]) && Math.abs(x.x - b.x) <= 8 && Math.abs(x.y - b.y) <= 8) near.push(x);
   }
-  if (near.length) return { name: `${specs[b.kind].label}周边`, buildings: near };
+  if (near.length) return { name: zh`${specs[b.kind].label}周边`, buildings: near };
  }
  return null;
 }
@@ -169,7 +170,7 @@ function makeAgeBar(label: string, share: readonly [number, number, number], pop
  const pcts = document.createElement('b');
  if (pop > 0) {
   const c = Math.round(share[0] * 100), a = Math.round(share[1] * 100), s = Math.max(0, 100 - c - a);
-  pcts.textContent = `儿童 ${c}% · 成年 ${a}% · 老人 ${s}%`;
+  pcts.textContent = zh`儿童 ${c}% · 成年 ${a}% · 老人 ${s}%`;
   const bar = document.createElement('div');
   bar.className = 'pop-age-bar';
   const seg = (cls: string, w: number) => { const el = document.createElement('i'); el.className = cls; el.style.width = `${w}%`; return el; };
@@ -177,7 +178,7 @@ function makeAgeBar(label: string, share: readonly [number, number, number], pop
   head.append(title, pcts);
   row.append(head, bar);
  } else {
-  pcts.textContent = '暂无住宅人口';
+  pcts.textContent = zh('暂无住宅人口');
   head.append(title, pcts);
   row.append(head);
  }
@@ -187,25 +188,25 @@ function makeAgeBar(label: string, share: readonly [number, number, number], pop
 /** Repaint population dialog contents in place from the latest city, sim, and analysis. */
 export function paintPeople(city: City, sim: SimState, analysis: Analysis | null, sel?: PopSelection) {
  const stats = sim.monthStats;
- paintStatsTitle('#pop-title', '居民生活得怎么样', stats?.day);
+ paintStatsTitle('#pop-title', zh('居民生活得怎么样'), stats?.day);
  paintYearbook(sim);
  for (const id of ['pop-flow', 'pop-age', 'pop-needs']) document.getElementById(id)!.style.display = stats ? '' : 'none';
- if (!stats) { document.querySelector('#pop-summary')!.textContent = '首月结算后可查看'; return; }
+ if (!stats) { document.querySelector('#pop-summary')!.textContent = zh('首月结算后可查看'); return; }
  const rep = stats.people;
  const sum = document.querySelector<HTMLElement>('#pop-summary')!;
- sum.textContent = `居民 ${rep.pop.toLocaleString('zh-CN')} 人 · 岗位 ${rep.jobs.toLocaleString('zh-CN')} · 在岗 ${rep.employed.toLocaleString('zh-CN')} · 幸福 ${Math.round(rep.happiness * 100)}%${rep.commute ? ` · 平均通勤 ${Math.round(rep.commute)} 分` : ''}`;
+ sum.textContent = zh`居民 ${rep.pop.toLocaleString(LOCALE)} 人 · 岗位 ${rep.jobs.toLocaleString(LOCALE)} · 在岗 ${rep.employed.toLocaleString(LOCALE)} · 幸福 ${Math.round(rep.happiness * 100)}%${rep.commute ? zh` · 平均通勤 ${Math.round(rep.commute)} 分` : ''}`;
 
  const flow = document.querySelector<HTMLElement>('#pop-flow')!;
  flow.textContent = '';
  const counts = document.createElement('div');
  counts.className = 'pop-flow-counts';
- counts.textContent = `统计月迁移：搬入 +${rep.movedIn} 人 · 搬出 −${rep.movedOut} 人`;
+ counts.textContent = zh`统计月迁移：搬入 +${rep.movedIn} 人 · 搬出 −${rep.movedOut} 人`;
  const reasons = document.createElement('div');
  reasons.className = 'pop-flow-reasons';
  if (rep.reasons.length) {
-  reasons.textContent = `主要搬出原因：${rep.reasons.map(r => `${r.label} ${r.count} 人`).join('、')}`;
+  reasons.textContent = zh`主要搬出原因：${rep.reasons.map(r => zh`${r.label} ${r.count} 人`).join(ENUM)}`;
  } else {
-  reasons.textContent = rep.movedOut > 0 ? '主要搬出原因：零星调整' : '统计月暂无居民搬出';
+  reasons.textContent = rep.movedOut > 0 ? zh('主要搬出原因：零星调整') : zh('统计月暂无居民搬出');
  }
  const ws = stats.wealth;
  const wealthLine = document.createElement('div');
@@ -214,9 +215,9 @@ export function paintPeople(city: City, sim: SimState, analysis: Analysis | null
   const pPoor = Math.round((ws.poor / ws.pop) * 100);
   const pRich = Math.round((ws.rich / ws.pop) * 100);
   const pMid = Math.max(0, 100 - pPoor - pRich);
-  wealthLine.textContent = `富裕程度：拮据 ${pPoor}% · 小康 ${pMid}% · 宽裕 ${pRich}%（均蓄 ¥${ws.avgSavings.toFixed(1)}）`;
+  wealthLine.textContent = zh`富裕程度：拮据 ${pPoor}% · 小康 ${pMid}% · 宽裕 ${pRich}%（均蓄 ¥${ws.avgSavings.toFixed(1)}）`;
  } else {
-  wealthLine.textContent = '富裕程度：暂无住宅人口';
+  wealthLine.textContent = zh('富裕程度：暂无住宅人口');
  }
  flow.append(counts, reasons, wealthLine);
 
@@ -226,11 +227,11 @@ export function paintPeople(city: City, sim: SimState, analysis: Analysis | null
  const yr = document.createElement('div');
  yr.className = 'pop-age-yr';
  yr.textContent = ageSum.year.day >= 0
-  ? `3月1日自然结算：出生 +${ageSum.year.births} · 长大 ${ageSum.year.grewUp} · 老人离开 −${ageSum.year.left}`
-  : '每年 3 月 1 日结算出生、长大与老人离开';
- ageEl.append(makeAgeBar('全城年龄', stats.age.share, stats.age.pop));
+  ? zh`3月1日自然结算：出生 +${ageSum.year.births} · 长大 ${ageSum.year.grewUp} · 老人离开 −${ageSum.year.left}`
+  : zh('每年 3 月 1 日结算出生、长大与老人离开');
+ ageEl.append(makeAgeBar(zh('全城年龄'), stats.age.share, stats.age.pop));
  if (ageSum.selected && ageSum.selected.pop > 0) {
-  ageEl.append(makeAgeBar(`当前街区（实时）：${ageSum.selected.name}`, ageSum.selected.share, ageSum.selected.pop));
+  ageEl.append(makeAgeBar(zh`当前街区（实时）：${ageSum.selected.name}`, ageSum.selected.share, ageSum.selected.pop));
  }
  ageEl.append(yr);
 
@@ -247,20 +248,20 @@ function paintYearbook(sim: SimState) {
  section.hidden = !now;
  if (!now) return;
  section.textContent = '';
- const title = document.createElement('h3'); title.textContent = '年度小结';
+ const title = document.createElement('h3'); title.textContent = zh('年度小结');
  const paragraph = document.createElement('p'); paragraph.textContent = yearParagraph(now, prev);
  const note = document.createElement('p'); note.className = 'yearbook-note';
- note.textContent = '每年 3 月 1 日记下。入学按结算前儿童的十二分之一估算；收支只计已结算月份及提前还本，借款另记。';
+ note.textContent = zh('每年 3 月 1 日记下。入学按结算前儿童的十二分之一估算；收支只计已结算月份及提前还本，借款另记。');
  const data = compareYears(now, prev);
  const el = (tag: string, text: string, cls = '') => {
   const node = document.createElement(tag); node.textContent = text; node.className = cls; return node;
  };
- const number = (n: number) => Math.round(n).toLocaleString('zh-CN');
+ const number = (n: number) => Math.round(n).toLocaleString(LOCALE);
  const signed = (n: number) => `${n < 0 ? '−' : n > 0 ? '+' : ''}${number(Math.abs(n))}`;
  const legend = el('div', '', 'yearbook-legend');
- data.years.forEach((y, i) => legend.append(el('span', `${y.label} · 已结算 ${y.months} 个月`, `yearbook-year yearbook-y${i}`)));
- if (!prev) legend.append(el('span', '去年 · 暂无记录', 'yearbook-note'));
- const labels = { births: '出生', entrants: '入学', grewUp: '长大', left: '老人离开', movedIn: '搬入', movedOut: '搬出', income: '收入', spend: '支出' };
+ data.years.forEach((y, i) => legend.append(el('span', zh`${y.label} · 已结算 ${y.months} 个月`, `yearbook-year yearbook-y${i}`)));
+ if (!prev) legend.append(el('span', zh('去年 · 暂无记录'), 'yearbook-note'));
+ const labels = { births: zh('出生'), entrants: zh('入学'), grewUp: zh('长大'), left: zh('老人离开'), movedIn: zh('搬入'), movedOut: zh('搬出'), income: zh('收入'), spend: zh('支出') };
  const charts = el('div', '', 'yearbook-charts');
  const group = (title: string, rows: typeof data.population, money = false) => {
   const block = el('div', '', 'yearbook-group'); block.append(el('h4', title));
@@ -271,24 +272,24 @@ function paintYearbook(sim: SimState) {
     const line = el('div', '', `yearbook-bar-row yearbook-y${i}`);
     const track = el('span', '', 'yearbook-track');
     const bar = el('span', '', 'yearbook-bar'); bar.style.width = `${v.percent}%`; track.append(bar); track.setAttribute('aria-hidden', 'true');
-    line.append(el('span', data.years[i].label), track, el('span', money ? `¥${number(v.value)}` : `${number(v.value)} 人`, 'yearbook-value'));
+    line.append(el('span', data.years[i].label), track, el('span', money ? `¥${number(v.value)}` : zh`${number(v.value)} 人`, 'yearbook-value'));
     metric.append(line);
    });
    if (money) data.years.forEach((y, i) => {
     const top = row.key === 'income' ? y.topIncome : y.topSpend;
-    metric.append(el('div', `${y.label}主要${labels[row.key]}：${top.label} ¥${number(top.amount)}`, `yearbook-top yearbook-y${i}`));
+    metric.append(el('div', zh`${y.label}主要${labels[row.key]}：${shown(top.label)} ¥${number(top.amount)}`, `yearbook-top yearbook-y${i}`));
    });
    block.append(metric);
   });
   charts.append(block); return block;
  };
- group('人口 · 同一刻度', data.population);
- const migration = group('迁移 · 搬入搬出同一刻度', data.migration);
- data.years.forEach((y, i) => migration.append(el('div', `${y.label}净迁移 ${signed(y.net)} 人 · ${y.net > 0 ? '净迁入' : y.net < 0 ? '净迁出' : '迁入迁出持平'}`, `yearbook-net yearbook-y${i}`)));
- const population = el('p', `现有人口：${data.populationChange.from === null ? '' : `${number(data.populationChange.from)} → `}${number(data.populationChange.to)} 人${prev ? `（${signed(now.population - prev.population)} 人）` : '（首年记录）'}`, 'yearbook-population');
- group('财政 · 收入支出同一刻度', data.finance, true);
+ group(zh('人口 · 同一刻度'), data.population);
+ const migration = group(zh('迁移 · 搬入搬出同一刻度'), data.migration);
+ data.years.forEach((y, i) => migration.append(el('div', zh`${y.label}净迁移 ${signed(y.net)} 人 · ${y.net > 0 ? zh('净迁入') : y.net < 0 ? zh('净迁出') : zh('迁入迁出持平')}`, `yearbook-net yearbook-y${i}`)));
+ const population = el('p', zh`现有人口：${data.populationChange.from === null ? '' : `${number(data.populationChange.from)} → `}${number(data.populationChange.to)} 人${prev ? zh`（${signed(now.population - prev.population)} 人）` : zh('（首年记录）')}`, 'yearbook-population');
+ group(zh('财政 · 收入支出同一刻度'), data.finance, true);
  const debt = el('div', '', 'yearbook-debt');
- data.years.forEach((y, i) => debt.append(el('div', `${y.label}：借入 ¥${number(y.borrowed)} · 偿还本金 ¥${number(y.repaid)}`, `yearbook-y${i}`)));
+ data.years.forEach((y, i) => debt.append(el('div', zh`${y.label}：借入 ¥${number(y.borrowed)} · 偿还本金 ¥${number(y.repaid)}`, `yearbook-y${i}`)));
  section.append(title, legend, charts, population, debt, paragraph, note);
 }
 
