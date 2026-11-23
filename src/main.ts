@@ -92,7 +92,7 @@ $('#scene').appendChild(app.canvas);
 // Cars sit between ground and buildings: buildings never stand on roads, so only shadows (correctly) fall over them.
 // Lamp light pools sit on the ground untinted, so they glow when the scene darkens; fx (birds, leaves, cloud shadows) floats above the city; sky (rain, snow) is in screen space.
 // Ground, lamp pools and info layers are cached per 32×32 chunk.
-const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),trashBags=new Graphics(),undergroundLayer=new Graphics(),metroTrains=new Graphics(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),fx=new Graphics(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,undergroundLayer,trashBags,cars,streetLayer,objects,trainLayer,metroTrains,fx,overlay,markers);
+const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),trashBags=new Graphics(),undergroundLayer=new Graphics(),metroTrains=new Graphics(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),fx=new Graphics(),overlayLayer=new Container(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,undergroundLayer,trashBags,cars,streetLayer,objects,trainLayer,metroTrains,fx,overlayLayer,markers);overlayLayer.addChild(overlay);
 const vehicles=new Vehicles(cars,trainLayer,metroTrains),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
 let occlusionTraffic:Analysis['traffic']|null=null;
 const pedestrians=new Pedestrians();
@@ -279,7 +279,7 @@ const toolsUI=ToolsUI({
  get transitMode(){return transitMode;},set transitMode(value){transitMode=value;},get draft(){return draft;},set draft(value){draft=value;},
  get draftP(){return draftP;},set draftP(value){draftP=value;},get layerBeforeTransit(){return layerBeforeTransit;},set layerBeforeTransit(value){layerBeforeTransit=value;},
  get payInParts(){return payInParts;},set payInParts(value){payInParts=value;},get sound(){return sound;},
- get app(){return app;},get overlay(){return overlay;},
+ get app(){return app;},get overlay(){return overlay;},get overlayLayer(){return overlayLayer;},
  get vehicles(){return vehicles;},get reducedMotion(){return reducedMotion;},
  get growth(){return growth;},get sim(){return sim;},
  get expandView(){return expandView;},set expandView(value){expandView=value;},get city(){return city;},
@@ -338,7 +338,7 @@ const input=new Input({
  release:(_p,screen,{pan,button,moved,space})=>{
  // Only a plain left click opens the building card; right / middle drags just pan.
  if(pan){if(photoOn())return;if(expandView&&!moved&&button===0&&!space){void toolsUI.expandClick(toolsUI.cell(screen.x,screen.y));return;}
-  if(tool==='select'&&!moved&&button===0&&!space){const b=toolsUI.hitBuilding(screen.x,screen.y);if(b)showBuildingCard(b);else{const c=toolsUI.cell(screen.x,screen.y);if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&(showLotCard(c.x,c.y)||showStreetCard(c.x,c.y))))hideBuildingCard();}}return;}
+  if(tool==='select'&&!moved&&button===0&&!space){const b=toolsUI.hitBuilding(screen.x,screen.y),c=toolsUI.cell(screen.x,screen.y);if(toolsUI.inspectAt(c,b))hideBuildingCard();else if(b)showBuildingCard(b);else if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&(showLotCard(c.x,c.y)||showStreetCard(c.x,c.y))))hideBuildingCard();}return;}
  const c=toolsUI.cell(screen.x,screen.y),d=toolsUI.drag;toolsUI.drag=null;
  if(tool==='road'&&d){const [a,b]=screenL(toolsUI.clampCell(d.start),toolsUI.clampCell(c),camera.facing);toolsUI.act({t:'road',a,b,level:roadLevel});}
  else if(zoneFor(tool)&&d)toolsUI.act({t:'zone',a:d.start,b:c,z:zoneFor(tool)!});
@@ -419,8 +419,8 @@ const cityUI=CityUI({
 // season and weather are a look only. Leaving restores the light, the season of the sim date, the overlays and the speed.
 let photoKeep:{speed:number;grid:boolean}|null=null;
 wirePhoto({
- enter:()=>{photoKeep={speed,grid};cityUI.setSpeed(0);cityUI.closeDrawers();hideBuildingCard();if(grid)toggleGrid();overlay.visible=markers.visible=infoLayer.visible=false;},
- exit:()=>{const k=photoKeep!;photoKeep=null;ambience.release();overlay.visible=markers.visible=infoLayer.visible=true;if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);changed();}if(k.grid)toggleGrid();cityUI.setSpeed(k.speed);},
+ enter:()=>{photoKeep={speed,grid};cityUI.setSpeed(0);cityUI.closeDrawers();hideBuildingCard();if(grid)toggleGrid();overlayLayer.visible=markers.visible=infoLayer.visible=false;},
+ exit:()=>{const k=photoKeep!;photoKeep=null;ambience.release();overlayLayer.visible=markers.visible=infoLayer.visible=true;if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);changed();}if(k.grid)toggleGrid();cityUI.setSpeed(k.speed);},
  pose:p=>{ambience.hold(p.time,p.weather);const s=p.season??seasonOf(sim.day);if(s!==season){season=s;changed();}},
  capture:async(f,scale)=>{ambientFrame(0);finishTransitions();return {image:app.renderer.extract.canvas({target:app.stage,frame:new Rectangle(f.x,f.y,f.w,f.h),resolution:scale}) as HTMLCanvasElement,bg:[mul(SCENE[0],tint),mul(SCENE[1],mix(tint,0xffffff,.1))]};},
  caption:()=>({name:cityShown(sim.cityName),day:sim.day,pop:sim.pop}),status,fail});
@@ -430,10 +430,10 @@ $('#shot').onclick=()=>{sound.click();enterPhoto();};
 // light) rendered off screen in one go, then the player's own view is put back before the next frame is drawn.
 let albumMs=0,albumShots=0;
 function albumShot():{image:string;day:number;pop:number}|null{
- const t0=performance.now(),keep={...camera},vis=[overlay.visible,markers.visible,infoLayer.visible,celebLayer.visible,growthLayer.visible] as const;
+ const t0=performance.now(),keep={...camera},vis=[overlayLayer.visible,markers.visible,infoLayer.visible,celebLayer.visible,growthLayer.visible] as const;
  const box=builtBox(city),c=box?{x:(box.x0+box.x1)/2,y:(box.y0+box.y1)/2}:{x:city.size/2,y:city.size/2},p=defaultIso(c.x,c.y);
  try{
-  camera={x:innerWidth/2-p.x*ALBUM_ZOOM,y:innerHeight/2-p.y*ALBUM_ZOOM,zoom:ALBUM_ZOOM};overlay.visible=markers.visible=infoLayer.visible=celebLayer.visible=growthLayer.visible=false;
+  camera={x:innerWidth/2-p.x*ALBUM_ZOOM,y:innerHeight/2-p.y*ALBUM_ZOOM,zoom:ALBUM_ZOOM};overlayLayer.visible=markers.visible=infoLayer.visible=celebLayer.visible=growthLayer.visible=false;
   render();for(let i=0;i<60&&groundChunks.pending;i++)groundChunks.paintGround();
   const fw=Math.min(ALBUM_FRAME.w,innerWidth),fh=Math.round(fw*THUMB.h/THUMB.w),f=new Rectangle(Math.round((innerWidth-fw)/2),Math.round((innerHeight-fh)/2),fw,fh);
   const src=app.renderer.extract.canvas({target:app.stage,frame:f,resolution:THUMB.w/fw}) as HTMLCanvasElement;
@@ -442,7 +442,7 @@ function albumShot():{image:string;day:number;pop:number}|null{
   let q=.82,image=cv.toDataURL('image/jpeg',q);while(dataBytes(image)>PHOTO_MAX_BYTES&&q>.3){q-=.15;image=cv.toDataURL('image/jpeg',q);}
   return dataBytes(image)<=PHOTO_MAX_BYTES?{image,day:sim.day,pop:sim.pop}:null;
  }catch{return null;}
- finally{camera=keep;[overlay.visible,markers.visible,infoLayer.visible,celebLayer.visible,growthLayer.visible]=vis;render();albumMs=performance.now()-t0;albumShots++;}
+ finally{camera=keep;[overlayLayer.visible,markers.visible,infoLayer.visible,celebLayer.visible,growthLayer.visible]=vis;render();albumMs=performance.now()-t0;albumShots++;}
 }
 function keepAlbumPhoto(id:string,level:number,name:string){
  const shot=albumShot();if(!shot)return;

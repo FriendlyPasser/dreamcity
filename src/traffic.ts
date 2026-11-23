@@ -14,7 +14,7 @@ export type Traffic = {
  flow: Float32Array;   // commuters crossing each road tile, plus the day's trucks in passenger cars (#103 step 4)
  cost: Float32Array;   // congested travel cost per road tile (1 = free flow)
  commute: Map<number, number>; // housing building id -> average minutes of its employed workers, Infinity when none has a job
- trips: Trip[];        // aggregated home→work road tiles, for sampling vehicles
+ trips: (Trip & { minutes?: number })[]; // aggregated home→work road trips, with final modeled travel time when measured
  // commuters: workers travelling to a job elsewhere; stranded: jobless because no road or no workplace on their network.
  avgCommute: number; commuters: number; stranded: number;
  employment: Employment;
@@ -182,7 +182,7 @@ type Work = { id: number; a: number; left: number; z: number };
 // seats: bus lines with room (#57); commuters who board leave the road flow and the vehicle trips.
 function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], comp: Int32Array, flow: Float32Array | null, maxRounds = Infinity, seats: Seats | null = null) {
  for (const h of homes) { h.left = h.workers; h.minutes = 0; h.commuting = 0; h.internal = 0; h.bus = 0; h.by = new Array(10).fill(0); }
- const left = new Map<number, number>(), byTile = new Map<number, Work[]>(), trips = new Map<string, Trip>();
+ const left = new Map<number, number>(), byTile = new Map<number, Work[]>(), trips = new Map<string, Trip & { minutes: number }>();
  for (const w of works) { left.set(w.id, w.left); if (w.a >= 0) { const l = byTile.get(w.a); if (l) l.push(w); else byTile.set(w.a, [w]); } }
  for (const h of homes) { const own = left.get(h.id); if (own && h.left) { const t = Math.min(own, h.left); h.left -= t; h.internal = t; h.by[6] += t; left.set(h.id, own-t); } }
  const tileLeft = (a: number) => { let s = 0; for (const w of byTile.get(a)!) s += left.get(w.id)!; return s; };
@@ -216,7 +216,7 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
      const minutes = BASE_COMMUTE+r.dist[h.a]*MINUTES_PER_TILE, bus = seats?.board(h.a, s, t, r.dist[h.a], h.wealth), drive = t-(bus?.n ?? 0);
      h.minutes += minutes*drive; if (bus) { h.minutes += bus.minutes*bus.n; h.bus += bus.n; }
      if (!drive) return;
-     const key = `${h.a}>${s}`, trip = trips.get(key); if (trip) trip.n += drive; else trips.set(key, { from: h.a, to: s, n: drive });
+     const key = `${h.a}>${s}`, trip = trips.get(key); if (trip) trip.n += drive; else trips.set(key, { from: h.a, to: s, n: drive, minutes });
      if (flow) for (let x = h.a; x >= 0; x = r.next[x]) flow[x] += drive;
    };
    if (educated) for (const w of worksHere) if (w.z === 7) for (const h of educated) assign(h, w);

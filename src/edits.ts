@@ -137,7 +137,7 @@ function undoEvent(sim: SimState, u: UndoRecord, r: NonNullable<UndoRecord['even
 }
 const copyLines = (l: BusLine[]) => l.map(x => ({ ...x, stops: [...x.stops] }));
 const sameLines = (a: BusLine[], b: BusLine[]) => {
- const routes = (lines: BusLine[]) => lines.map(({ riderDays: _, ...line }) => line);
+ const routes = (lines: BusLine[]) => lines.map(({ riderDays: _, stopEditDay: _day, ...line }) => line);
  return JSON.stringify(routes(a))===JSON.stringify(routes(b));
 };
 const sameList = (a: readonly number[], b: readonly number[]) => a.length===b.length && a.every((v, k) => v===b[k]);
@@ -191,9 +191,11 @@ function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
  if (u.event) return undoEvent(sim, u, u.event);
  if (u.lines) {
   if (!sameLines(sim.lines, u.lines.after)) return fail(zh`无法撤销${u.label}：公交线路之后又改过了。`);
-  sim.lines = copyLines(u.lines.before).map(({ riderDays: _, ...line }) => {
+  sim.lines = copyLines(u.lines.before).map(({ riderDays: _, stopEditDay: _day, ...line }): BusLine => {
    const current = sim.lines.find(l => l.id === line.id);
-   return current && sameList(current.stops, line.stops) && current.riderDays !== undefined ? { ...line, riderDays: current.riderDays } : line;
+   if (!current) return line;
+   if (!sameList(current.stops, line.stops)) return { ...line, stopEditDay: sim.day };
+   return { ...line, riderDays: current.riderDays, stopEditDay: current.stopEditDay };
   }); sim.nextLine = u.lines.next;
   return { ok: true, sound: 'demolish', msg: zh`已撤销${u.label}。` };
  }
@@ -424,7 +426,13 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (ferry || metro) { const p = planLine(city, line, sim.budget, new Set(sim.tracks), new Set(sim.tunnels)); if (!p.ok) return fail(p.why); }
    // An edited line keeps its vehicles (#108); a new one may bring a count, else it runs the mode's default.
    const veh = at >= 0 ? sim.lines[at].vehicles : e.line.vehicles; if (veh !== undefined && validVehicles(veh)) line.vehicles = veh;
-   if (at >= 0 && sameList(sim.lines[at].stops, stops) && sim.lines[at].riderDays !== undefined) line.riderDays = sim.lines[at].riderDays;
+   if (at >= 0) {
+    const previous = sim.lines[at];
+    if (sameList(previous.stops, stops)) {
+     if (previous.riderDays !== undefined) line.riderDays = previous.riderDays;
+     if (previous.stopEditDay !== undefined) line.stopEditDay = previous.stopEditDay;
+    } else line.stopEditDay = sim.day;
+   }
    if (at >= 0) sim.lines = sim.lines.map((l, k) => k===at ? line : l); else { sim.lines = [...sim.lines, line]; sim.nextLine = id+1; }
    return { ok: true, sound: 'build', msg: zh`${line.name}${at >= 0 ? zh('已更新') : zh('开通了')}：${stops.length} 个站。${tram && at < 0 ? zh('街上又多了电车的声音。') : ''}` };
   }

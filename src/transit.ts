@@ -15,7 +15,7 @@ import { WEALTH_EFFECTS } from './wealth';
 import { FARE, type Funding } from './funding';
 // vehicles (#108): the line's own vehicle count at budget 1; absent means the mode's default (every line before #108).
 // mode (#108 step 2): 'tram' for a tram line; absent is a bus line (every line before step 2).
-export type BusLine = { id: number; name: string; color: number; stops: number[]; vehicles?: number; mode?: 'tram' | 'ferry' | 'metro'; riderDays?: number };
+export type BusLine = { id: number; name: string; color: number; stops: number[]; vehicles?: number; mode?: 'tram' | 'ferry' | 'metro'; riderDays?: number; stopEditDay?: number };
 export const RIDER_DAYS = 7;
 export function recordLineRiders(lines: BusLine[], ids: readonly number[], riders: readonly number[]) {
  return lines.map(l => ({ ...l, riderDays: riders[ids.indexOf(l.id)] >= 1 ? Math.min(RIDER_DAYS, (l.riderDays ?? 0)+1) : 0 }));
@@ -305,6 +305,10 @@ export class Seats {
  }
  // Minutes riding line k from its stop i to its stop j, with the stops served on the way.
  ride(k: number, i: number, j: number) { const l = this.plan.lines[k], c = this.cum[k]; return Math.abs(c[l.at[j]]-c[l.at[i]])+Math.abs(j-i)*l.mode.dwell; }
+ directMinutes(k: number, a: readonly [number, number], b: readonly [number, number]) {
+  const l = this.plan.lines[k];
+  return BASE_COMMUTE+(a[1]+b[1])*l.mode.walkMinutes+l.headway/2+this.ride(k, a[0], b[0]);
+ }
  // The best trip between two road tiles: one line, or two with one change (#108). null when no line serves both ends.
  trip(from: number, to: number): TransitTrip | null {
   const key = from*(1 << 20)+to; if (this.trips.has(key)) return this.trips.get(key)!;
@@ -312,7 +316,7 @@ export class Seats {
   ls.forEach((l, k) => { if (!l.ok) return; const a = l.near.get(from), b = l.near.get(to); if (a) starts.push([k, a]); if (b) ends.push([k, b]); });
   let best: TransitTrip | null = null, boardFrom = -1, boardTo = -1, nextFrom = -1, nextTo = -1;
   for (const [k, a] of starts) { const l = ls[k], b = l.near.get(to); if (!b || a[0]===b[0]) continue;
-   const minutes = BASE_COMMUTE+(a[1]+b[1])*l.mode.walkMinutes+l.headway/2+this.ride(k, a[0], b[0]);
+   const minutes = this.directMinutes(k, a, b);
    if (!best || minutes < best.minutes) {
     best = { line: k, next: -1, minutes };
     if (this.segmentDeltas.length) { boardFrom = a[0]; boardTo = b[0]; nextFrom = nextTo = -1; }
