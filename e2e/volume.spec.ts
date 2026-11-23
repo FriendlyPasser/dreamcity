@@ -62,8 +62,9 @@ test('@layout music and sound effects have independent accessible levels', async
 
   await page.reload();
   await page.waitForFunction(() => (window as any).dreamcity?.worker?.snapshots > 0, null, { timeout: 60_000 });
-  await expect(music).toHaveValue('0');
-  await expect(effects).toHaveValue('95');
-  await expect(master).toHaveValue('50');
+  // The drawer is closed on reload, so its controls aren't in the accessibility tree yet.
+  await expect(page.locator('#music-volume')).toHaveValue('0');
+  await expect(page.locator('#effects-volume')).toHaveValue('95');
+  await expect(page.locator('#volume')).toHaveValue('50');
   await expect(page.locator('#sound')).toHaveAttribute('aria-pressed', 'false');
 });
