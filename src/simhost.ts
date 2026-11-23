@@ -112,7 +112,7 @@ export class SimHost {
   if (m.type==='dayMs') { this.dayMs = m.dayMs; return; }
   if (m.type==='dump') { this.reply({ type: 'dump', id: m.id, seq: this.seq, city: this.city.serialize(), sim: structuredClone(this.sim) }); return; }
   this.seq = m.seq;
-  if (m.type==='load') { this.city = City.from(m.city); this.sim = forThisLanguage(upgradeState(m.sim)); this.acc = 0; this.dirty = true; this.full = true; this.unseen = 0; return; }
+  if (m.type==='load') { this.city = City.from(m.city); this.sim = forThisLanguage(upgradeState(m.sim)); this.acc = 0; this.dirty = true; this.full = true; return; }
   const pre = beginUndo(this.city, this.sim, m.edit), result = applyEdit(this.city, this.sim, m.edit);
   this.reply({ type: 'ack', seq: m.seq, t: m.edit.t, result, undo: result.ok && pre ? finishUndo(this.city, this.sim, pre) : undefined });
   if (affectsAnalysis(m.edit)) this.dirty = true;

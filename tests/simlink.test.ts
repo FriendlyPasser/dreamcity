@@ -72,3 +72,15 @@ test('the worker link reports every snapshot it handles, so a throttled host kee
  r.host.tick(DAY_MS[1]); r.receive(); r.deliver();
  assert.equal(r.got.at(-1)!.use, 'current', 'snapshots of the previous city are reported too');
 });
+
+test('snapshots of the previous city still count against maxUnseen until the main thread reports them', () => {
+ const posted: unknown[] = [], host = new SimHost(s => posted.push(s), () => 0), city = createDemo().serialize();
+ host.maxUnseen = 2;
+ host.handle({ type: 'load', seq: 1, city, sim: newState(4) });
+ host.tick(DAY_MS[1]); host.tick(DAY_MS[1]);
+ host.handle({ type: 'load', seq: 2, city, sim: newState(4) });
+ for (let i = 0; i < 5; i++) host.tick(DAY_MS[1]);
+ assert.equal(posted.length, 2, 'the two in flight still hold their slots');
+ host.handle({ type: 'seen' }); host.tick(DAY_MS[1]); host.tick(DAY_MS[1]);
+ assert.equal(posted.length, 3);
+});
