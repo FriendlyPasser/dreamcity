@@ -150,9 +150,7 @@ const hud=Hud(markers,()=>({city,sim,analysis,tool,camera,cityVersion:scene.city
  selectTool:t=>toolsUI.selectTool(t),selectService:k=>toolsUI.selectService(k),clearServicePreview:()=>toolsUI.clearServicePreview(),setLayer:(l,a)=>toolsUI.setLayer(l,a),setExpandView:on=>toolsUI.setExpandView(on)
 });
 const {status,fail,updateHud,updateGuide,updateAlerts}=hud;
-const workAccess=WorkAccessOverlay(workMarkers,b=>{
- camera=centerOn(b,visibleRect(),camera.zoom);render();
-});
+const workAccess=WorkAccessOverlay(workMarkers,b=>{camera=centerOn(b,visibleRect(),camera.zoom);render();});
 const born=new Map<number,number>();
 let workerStepMs=0,snapshots=0,applyMs=0,startupReady=false;
 // Snapshots older than the last edit we sent are stale: only their events (sounds, milestones, the auto-save) count.
