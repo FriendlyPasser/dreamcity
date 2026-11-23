@@ -4,7 +4,7 @@ import { Application, Container, Graphics, Rectangle } from 'pixi.js';
 import { AutoBuildUI } from './autobuildui';
 
 import { project, unproject, rotateCamera, cameraTurnFade, screenL, type Camera, type Facing } from './camera';
-import { City, iso as defaultIso, zoomAt, seeded, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone } from './core';
+import { City, zoomAt, seeded, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone } from './core';
 import { ArtCache, mix } from './art';
 import { newState, openDemo, census, computeDemand, dateLabel, type SimState, type Analysis } from './sim';
 import { applyEdit, facilityInfo, type Edit, type EditResult, type Facility } from './edits';
@@ -22,16 +22,17 @@ import { streetsOf, streetAt } from './names';
 import { wireIndustry, industryDialog } from './industryui';
 import { wireServices, serviceDialog } from './serviceui';
 import { wirePeople, peopleDialog } from './peopleui';
+import { WorkAccessOverlay } from './workaccessui';
 import { wireLedger, ledgerDialog } from './ledgerui';
 import { LOAN_TIERS } from './loans';
 import { canInstall } from './installments';
 import { fundingOf } from './funding';
 import { wirePhoto, enterPhoto, photoOn, photoState } from './photoui';
-import { wireAlbum, albumDialog, albumState } from './albumui';
+import { wireAlbum, albumDialog, albumState, renderAlbumImage } from './albumui';
 import { Celebration, builtBox, wholeCity, type Size as CelebSize } from './celebrate';
 import { Growth } from './growth';
 import { recordAppearances } from './appearance';
-import { ALBUM_FRAME, ALBUM_ZOOM, THUMB, PHOTO_MAX_BYTES, dataBytes } from './album';
+import { dataBytes } from './album';
 import type { Snapshot } from './simhost';
 import { SimLink } from './simlink';
 import { METRO_TOOLS, UndergroundView } from './metroui';
@@ -92,7 +93,7 @@ $('#scene').appendChild(app.canvas);
 // Cars sit between ground and buildings: buildings never stand on roads, so only shadows (correctly) fall over them.
 // Lamp light pools sit on the ground untinted, so they glow when the scene darkens; fx (birds, leaves, cloud shadows) floats above the city; sky (rain, snow) is in screen space.
 // Ground, lamp pools and info layers are cached per 32×32 chunk.
-const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),trashBags=new Graphics(),undergroundLayer=new Graphics(),metroTrains=new Graphics(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),fx=new Graphics(),overlayLayer=new Container(),overlay=new Graphics(),markers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,undergroundLayer,trashBags,cars,streetLayer,objects,trainLayer,metroTrains,fx,overlayLayer,markers);overlayLayer.addChild(overlay);
+const world=new Container(),groundLayer=new Container(),lampLayer=new Container(),infoLayer=new Container(),trashBags=new Graphics(),undergroundLayer=new Graphics(),metroTrains=new Graphics(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),shoppingSigns=new Container(),fx=new Graphics(),overlayLayer=new Container(),overlay=new Graphics(),markerLayer=new Container(),markers=new Graphics(),workMarkers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,lampLayer,infoLayer,undergroundLayer,trashBags,cars,streetLayer,shoppingSigns,objects,trainLayer,metroTrains,fx,overlayLayer,markerLayer);overlayLayer.addChild(overlay);markerLayer.addChild(markers,workMarkers);
 const vehicles=new Vehicles(cars,trainLayer,metroTrains),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
 let occlusionTraffic:Analysis['traffic']|null=null;
 const pedestrians=new Pedestrians();
@@ -112,7 +113,7 @@ const facadeOf=()=>sim.facade===1;
 let expandView=false;
 let city=openDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,lastSpeed=1,stress=false;
 let serviceKind:Facility='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
-const layerFade=new LayerFade<Layer>('none',l=>l==='none'?1:l==='traffic'?.6:.35);
+const layerFade=new LayerFade<Layer>('none',l=>l==='none'?1:l==='workAccess'?.7:l==='traffic'?.6:.35);
 let coveragePreview:CoveragePreview=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null,selectedStreet:{at:number,axis:'x'|'y'}|null=null;
 let pointer:{x:number;y:number}={x:0,y:0};
 
@@ -152,6 +153,7 @@ const hud=Hud(markers,()=>({city,sim,analysis,tool,camera,cityVersion:scene.city
  selectTool:t=>toolsUI.selectTool(t),selectService:k=>toolsUI.selectService(k),clearServicePreview:()=>toolsUI.clearServicePreview(),setLayer:(l,a)=>toolsUI.setLayer(l,a),setExpandView:on=>toolsUI.setExpandView(on)
 });
 const {status,fail,updateHud,updateGuide,updateAlerts}=hud;
+const workAccess=WorkAccessOverlay(workMarkers,b=>{camera={...camera,...centerOn(b,visibleRect(),camera.zoom,.9,iso)};render();});
 const born=new Map<number,number>();
 let workerStepMs=0,snapshots=0,applyMs=0,startupReady=false;
 // Snapshots older than the last edit we sent are stale: only their events (sounds, milestones, the auto-save) count.
@@ -246,7 +248,7 @@ const scene=Scene({
  get underground(){return underground;},get groundLayer(){return groundLayer;},
  get lampLayer(){return lampLayer;},get trashBags(){return trashBags;},
  get cars(){return cars;},get trainLayer(){return trainLayer;},
- get objects(){return objects;},get streetLayer(){return streetLayer;},
+ get objects(){return objects;},get streetLayer(){return streetLayer;},get shoppingSigns(){return shoppingSigns;},
  get fx(){return fx;},get vehicles(){return vehicles;},
  get pedestrians(){return pedestrians;},get festive(){return festive;},
  get reducedMotion(){return reducedMotion;},get glow(){return glow;},
@@ -260,11 +262,11 @@ const scene=Scene({
 },{
  facadeOf:(...args)=>facadeOf(...args),visibleBounds:(...args)=>visibleBounds(...args)
 });
-function applyLayerLight(){infoLayer.alpha=underground.on?0:layerFade.alpha;objects.alpha=underground.on?1:layerFade.dim;festive.ground.alpha=festive.air.alpha=objects.alpha;}
+function applyLayerLight(){infoLayer.alpha=underground.on?0:layerFade.alpha;objects.alpha=underground.on?1:layerFade.dim;festive.ground.alpha=festive.air.alpha=objects.alpha;workMarkers.visible=layer==='workAccess'&&!underground.on;}
 let renderedFacing:Facing=0;
 function render(){const facing=camera.facing??0,turned=facing!==renderedFacing;renderedFacing=facing;
  if(turned){groundChunks.reorient();vehicles.redraw(city.size,facing);hud.paintProblems();}
- scene.paintTrashBags();scene.paintSky();applyLayerLight();cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);groundChunks.paintGround(turned);paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on,project(camera.facing));scene.paintStreetNames();scene.updateObjects();if(turned)scene.placeWalkers();paintFestive();toolsUI.paintHover();updateHud();}
+ scene.paintSky();applyLayerLight();if(layer==='workAccess')workAccess.paint(city,analysis?.traffic.employment??null,facing);cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);groundChunks.paintGround(turned);paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on,project(facing));scene.updateObjects();scene.paintTrashBags();scene.paintStreetNames();if(turned)scene.placeWalkers();paintFestive();toolsUI.paintHover();updateHud();}
 function setTransitionMs(ms:number){const duration=Number.isFinite(ms)?Math.max(0,ms):0;scene.transitionMs=groundChunks.transitionMs=duration;layerFade.scale=duration/3000;ambience.lightTransitionMs=duration/3;layerFade.update(0);}
 setTransitionMs(E2E?0:3000);
 function finishTransitions(){scene.updateObjects();groundChunks.finishTransitions();scene.finishTransitions();render();}
@@ -348,9 +350,7 @@ const input=new Input({
   else toolsUI.act(b?{t:'erase',id:b.id}:clear);}
  else if(tool==='tree'&&!moved)toolsUI.act(green<0?{t:'tree',p:c}:{t:'tree',p:c,decor:green});
  else if(tool==='service'&&!moved)toolsUI.act({t:'service',kind:serviceKind,p:c,installments:payInParts&&canInstall(sim,toolsUI.placementCost())});
- else if(tool==='transit'&&transitMode==='lane'&&d){const [a,b]=screenL(toolsUI.clampCell(d.start),toolsUI.clampCell(c),camera.facing);toolsUI.act({t:'lane',a,b});}
- else if(tool==='transit'&&transitMode==='tunnel'&&d){const [a,b]=screenL(toolsUI.clampCell(d.start),toolsUI.clampCell(c),camera.facing);toolsUI.act({t:'tunnel',a,b});}
- else if(tool==='transit'&&transitMode==='track'&&d){const [a,b]=screenL(toolsUI.clampCell(d.start),toolsUI.clampCell(c),camera.facing);toolsUI.act({t:'track',a,b});}
+ else if(tool==='transit'&&d&&(transitMode==='lane'||transitMode==='tunnel'||transitMode==='track')){const [a,b]=screenL(toolsUI.clampCell(d.start),toolsUI.clampCell(c),camera.facing);toolsUI.act({t:transitMode,a,b});}
  else if(tool==='transit'&&!moved)toolsUI.transitClick(c,screen.x,screen.y);
  changed();toolsUI.showCostTag(null);},
  cancel:()=>{toolsUI.drag=null;toolsUI.showCostTag(null);},
@@ -419,30 +419,18 @@ const cityUI=CityUI({
 // season and weather are a look only. Leaving restores the light, the season of the sim date, the overlays and the speed.
 let photoKeep:{speed:number;grid:boolean}|null=null;
 wirePhoto({
- enter:()=>{photoKeep={speed,grid};cityUI.setSpeed(0);cityUI.closeDrawers();hideBuildingCard();if(grid)toggleGrid();overlayLayer.visible=markers.visible=infoLayer.visible=false;},
- exit:()=>{const k=photoKeep!;photoKeep=null;ambience.release();overlayLayer.visible=markers.visible=infoLayer.visible=true;if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);changed();}if(k.grid)toggleGrid();cityUI.setSpeed(k.speed);},
+ enter:()=>{photoKeep={speed,grid};cityUI.setSpeed(0);cityUI.closeDrawers();hideBuildingCard();if(grid)toggleGrid();overlayLayer.visible=markerLayer.visible=infoLayer.visible=false;},
+ exit:()=>{const k=photoKeep!;photoKeep=null;ambience.release();overlayLayer.visible=markerLayer.visible=infoLayer.visible=true;if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);changed();}if(k.grid)toggleGrid();cityUI.setSpeed(k.speed);},
  pose:p=>{ambience.hold(p.time,p.weather);const s=p.season??seasonOf(sim.day);if(s!==season){season=s;changed();}},
  capture:async(f,scale)=>{ambientFrame(0);finishTransitions();return {image:app.renderer.extract.canvas({target:app.stage,frame:new Rectangle(f.x,f.y,f.w,f.h),resolution:scale}) as HTMLCanvasElement,bg:[mul(SCENE[0],tint),mul(SCENE[1],mix(tint,0xffffff,.1))]};},
  caption:()=>({name:cityShown(sim.cityName),day:sim.day,pop:sim.pop}),status,fail});
 document.querySelectorAll<HTMLButtonElement>('[data-turn]').forEach(b=>b.onclick=()=>rotate(b.dataset.turn==='left'?-1:1));
 $('#shot').onclick=()=>{sound.click();enterPhoto();};
-// Growth album (#83, album.ts / albumui.ts): the fixed album camera (centre of the built-up area, ALBUM_ZOOM, today's season and
-// light) rendered off screen in one go, then the player's own view is put back before the next frame is drawn.
 let albumMs=0,albumShots=0;
 function albumShot():{image:string;day:number;pop:number}|null{
- const t0=performance.now(),keep={...camera},vis=[overlayLayer.visible,markers.visible,infoLayer.visible,celebLayer.visible,growthLayer.visible] as const;
- const box=builtBox(city),c=box?{x:(box.x0+box.x1)/2,y:(box.y0+box.y1)/2}:{x:city.size/2,y:city.size/2},p=defaultIso(c.x,c.y);
- try{
-  camera={x:innerWidth/2-p.x*ALBUM_ZOOM,y:innerHeight/2-p.y*ALBUM_ZOOM,zoom:ALBUM_ZOOM};overlayLayer.visible=markers.visible=infoLayer.visible=celebLayer.visible=growthLayer.visible=false;
-  render();for(let i=0;i<60&&groundChunks.pending;i++)groundChunks.paintGround();
-  const fw=Math.min(ALBUM_FRAME.w,innerWidth),fh=Math.round(fw*THUMB.h/THUMB.w),f=new Rectangle(Math.round((innerWidth-fw)/2),Math.round((innerHeight-fh)/2),fw,fh);
-  const src=app.renderer.extract.canvas({target:app.stage,frame:f,resolution:THUMB.w/fw}) as HTMLCanvasElement;
-  const cv=document.createElement('canvas');cv.width=THUMB.w;cv.height=THUMB.h;const g=cv.getContext('2d')!;
-  g.fillStyle=hexs(mul(SCENE[1],tint));g.fillRect(0,0,THUMB.w,THUMB.h);g.drawImage(src,0,0,THUMB.w,THUMB.h);
-  let q=.82,image=cv.toDataURL('image/jpeg',q);while(dataBytes(image)>PHOTO_MAX_BYTES&&q>.3){q-=.15;image=cv.toDataURL('image/jpeg',q);}
-  return dataBytes(image)<=PHOTO_MAX_BYTES?{image,day:sim.day,pop:sim.pop}:null;
- }catch{return null;}
- finally{camera=keep;[overlayLayer.visible,markers.visible,infoLayer.visible,celebLayer.visible,growthLayer.visible]=vis;render();albumMs=performance.now()-t0;albumShots++;}
+ const t0=performance.now(),image=renderAlbumImage({app,city,camera,hidden:[overlayLayer,markerLayer,infoLayer,celebLayer,growthLayer],background:hexs(mul(SCENE[1],tint))},
+  {setCamera:c=>{camera=c;},render,settle:()=>{for(let i=0;i<60&&groundChunks.pending;i++)groundChunks.paintGround();}});
+ albumMs=performance.now()-t0;albumShots++;return image?{image,day:sim.day,pop:sim.pop}:null;
 }
 function keepAlbumPhoto(id:string,level:number,name:string){
  const shot=albumShot();if(!shot)return;
@@ -471,7 +459,17 @@ eventDlg.addEventListener('close',()=>updateGuide());
 // The industry panel (#103 step 5): a link jumps to its commodity's supply layer (the freight cap to the traffic layer).
 wireIndustry(l=>{toolsUI.clearServicePreview();toolsUI.setLayer(l as Layer,true);});
 wireServices({onSorting:on=>{toolsUI.act({t:'sorting',on});updateHud();},onBudget:(kind,budget)=>{edit({t:'budget',kind,budget});updateHud();},onLayer:l=>{toolsUI.clearServicePreview();toolsUI.setLayer(l as Layer,true);},onLocate:(spot,l)=>{toolsUI.clearServicePreview();if(l)toolsUI.setLayer(l as Layer,true);locate(spot,zh('服务缺口'));}});
-wirePeople({onLayer:l=>{toolsUI.clearServicePreview();toolsUI.setLayer(l as Layer,true);},onLocate:(spot,what)=>{toolsUI.clearServicePreview();locate(spot,what);}});
+wirePeople({
+ onLayer:l=>{toolsUI.clearServicePreview();toolsUI.setLayer(l as Layer,true);},
+ onLocate:(spot,what)=>{toolsUI.clearServicePreview();locate(spot,what);},
+ onWorkAccess:()=>{
+  if(underground.on){
+   toolsUI.selectTool('select');
+   if(underground.on){underground.toggle();toolsUI.setUnderground();}
+  }
+  toolsUI.clearServicePreview();hideBuildingCard();toolsUI.setLayer('workAccess');workAccess.focusFirst();
+ },
+});
 const finishLoanEdit = (msg: string) => {
  status(msg);
  hud.snapMoney();
@@ -498,14 +496,16 @@ input.bindKeyRelease();
 // A hidden tab gets no keyup either (and blur does not always fire first).
 // Leaving the page (tab hidden, window closed, app quit) saves the city; hidden comes first, while the page can still finish.
 input.bindVisibility();
+const infoRail=$('.info-rail'),layerLegend=$('#layer-legend');
 function sizeToolDock(){
- const legendHeight=$('#layer-legend').offsetHeight;
+ layerLegend.style.setProperty('--rail-right',`${infoRail.getBoundingClientRect().right}px`);
+ const legendHeight=layerLegend.offsetHeight;
  document.documentElement.style.setProperty('--layer-legend-space',`${legendHeight ? legendHeight+12 : 0}px`);
  const guide=$('#guide'),dock=$('.dock'),top=guide.hidden?parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top')):guide.getBoundingClientRect().bottom+12;
  dock.style.setProperty('--dock-top',`${top}px`);dock.style.setProperty('--dock-row-height',`${$('.dock-row').getBoundingClientRect().height}px`);
  placeBuildingCard();
 }
-const dockObserver=new ResizeObserver(sizeToolDock);dockObserver.observe($('#guide'));dockObserver.observe($('.dock-row'));dockObserver.observe($('#layer-legend'));
+const dockObserver=new ResizeObserver(sizeToolDock);dockObserver.observe($('#guide'));dockObserver.observe($('.dock-row'));dockObserver.observe(layerLegend);dockObserver.observe(infoRail);
 let lastWidth=innerWidth,lastHeight=innerHeight;window.addEventListener('resize',()=>{camera.x+=(innerWidth-lastWidth)/2;camera.y+=(innerHeight-lastHeight)/2;lastWidth=innerWidth;lastHeight=innerHeight;sizeToolDock();render();});
 // The simulation clock lives in the worker; each frame only animates, interpolates and reports.
 if(E2E)app.ticker.maxFPS=30;

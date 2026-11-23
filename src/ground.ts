@@ -346,7 +346,7 @@ const isServiceLayer=(l:Layer):l is Exclude<ServiceKind,'utility'>|'highschool'=
 // Info layer tint for one chunk, from the latest analysis the worker sent.
 function paintInfo(c:Chunk){
  const g=c.info,S=city.size;g.clear();
- if(layer==='none')return;
+ if(layer==='none'||layer==='workAccess')return;
  const a=analysis;
  const prev=(layer==='library'||isServiceLayer(layer))&&coveragePreview&&coveragePreview.kind===layer?coveragePreview:null;
  const library=layer==='library'?a?.library:null;

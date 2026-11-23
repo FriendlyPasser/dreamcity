@@ -1,8 +1,31 @@
 // Growth album dialog (#83 part 2), opened from 我的城市: the city's milestone pictures in order, a 现在 picture for the
-// city being played, and 导出拼图 to save them as one sheet. Reads only; pictures are taken by main.ts at each milestone.
+// city being played, and 导出拼图 to save them as one sheet.
+import { Rectangle, type Application, type Container } from 'pixi.js';
 import { zh, shown as named } from './i18n';
 import { cityShown } from './goals';
-import { collageFileName, collageLayout, photoCaption, THUMB, type AlbumPhoto } from './album'
+import { iso, type City } from './core';
+import { builtBox } from './celebrate';
+import type { Camera } from './camera';
+import { ALBUM_FRAME, ALBUM_ZOOM, PHOTO_MAX_BYTES, collageFileName, collageLayout, dataBytes, photoCaption, THUMB, type AlbumPhoto } from './album'
+
+type AlbumScene = { app: Application; city: City; camera: Camera; hidden: Container[]; background: string };
+type CaptureHooks = { setCamera: (c: Camera) => void; render: () => void; settle: () => void };
+
+export function renderAlbumImage({ app, city, camera, hidden, background }: AlbumScene, { setCamera, render, settle }: CaptureHooks) {
+ const visible=hidden.map(layer=>layer.visible),box=builtBox(city),p=box?iso((box.x0+box.x1)/2,(box.y0+box.y1)/2):iso(city.size/2,city.size/2);
+ try{
+  setCamera({x:innerWidth/2-p.x*ALBUM_ZOOM,y:innerHeight/2-p.y*ALBUM_ZOOM,zoom:ALBUM_ZOOM});
+  hidden.forEach(layer=>{layer.visible=false;});
+  render();settle();
+  const fw=Math.min(ALBUM_FRAME.w,innerWidth),fh=Math.round(fw*THUMB.h/THUMB.w),frame=new Rectangle(Math.round((innerWidth-fw)/2),Math.round((innerHeight-fh)/2),fw,fh);
+  const src=app.renderer.extract.canvas({target:app.stage,frame,resolution:THUMB.w/fw}) as HTMLCanvasElement;
+  const cv=document.createElement('canvas');cv.width=THUMB.w;cv.height=THUMB.h;const g=cv.getContext('2d')!;
+  g.fillStyle=background;g.fillRect(0,0,THUMB.w,THUMB.h);g.drawImage(src,0,0,THUMB.w,THUMB.h);
+  let q=.82,image=cv.toDataURL('image/jpeg',q);while(dataBytes(image)>PHOTO_MAX_BYTES&&q>.3){q-=.15;image=cv.toDataURL('image/jpeg',q);}
+  return dataBytes(image)<=PHOTO_MAX_BYTES?image:null;
+ }catch{return null;}
+ finally{setCamera(camera);hidden.forEach((layer,i)=>{layer.visible=visible[i];});render();}
+}
 
 export type AlbumHooks = {
  load: (id: string) => Promise<AlbumPhoto[]>

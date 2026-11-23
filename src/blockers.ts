@@ -6,6 +6,7 @@ import { FOOD_CHAIN } from './food';
 import { CHAINS } from './chains';
 import { chainGaps, supplyShort, type ChainBalance, type ChainGroup, type Commodity } from './goods';
 import { roadComponents } from './traffic';
+import { LONG_COMMUTE } from './workaccess';
 import { lotBlock, lotOpen, demandOf, plantsFull, buildingEntry, GROW_MIN_DEMAND, ROAD_REACH, type Analysis, type LotBlock, type SimState } from './sim';
 // A place to show: its bounding box, a tile inside it (tx, ty) for the lot card, and the building id when it is one.
 export type Spot = { x: number; y: number; w: number; d: number; tx: number; ty: number; id?: number; tiles: number };
@@ -13,7 +14,7 @@ export type BlockerKey = LotBlock | 'space' | 'cutoff' | 'stranded' | 'noJob' | 
  // #103 step 2: the same four for daily goods and appliances (Commodity.keys).
  | 'noDaily' | 'noDailyStock' | 'noWood' | 'dailyImports' | 'noAppl' | 'noApplStock' | 'noParts' | 'applImports';
 export type Blocker = { key: BlockerKey; zone?: Zone; title: string; hint: string; count: number; spots: Spot[] };
-const MAX_SPOTS = 40, LONG_COMMUTE = 25, LOW_COVER = .2;
+const MAX_SPOTS = 40, LOW_COVER = .2;
 const ZONES: Zone[] = [1, 4, 5, 6, 2, 3, 7, 8, 9];
 const short = (z: Zone) => ZONE_NAME[z].replace(/区$/, '');
 // Connected (4-way) groups of the marked tiles, largest first, as bounding boxes.
