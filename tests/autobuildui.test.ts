@@ -41,8 +41,8 @@ test('pause detail toggles on activation, survives daily retries and exposes the
   const ui=AutoBuildUI(()=>view,()=>{view.seq++;return {ok:true};});
   button.onclick();sim.day++;ui.tick();
   const detail=note.title;assert.match(detail,/需 ¥3,200/);assert.equal(note.hidden,false);
-  assert.equal(note.textContent,'资金不足');assert.equal(note.getAttribute('aria-label'),detail);assert.equal(note.getAttribute('aria-expanded'),'false');
-  note.onclick();assert.equal(note.textContent,detail);assert.equal(note.title,detail);assert.equal(note.getAttribute('aria-expanded'),'true');
+  assert.equal(note.textContent,'资金不足');assert.equal(note.getAttribute('aria-label'),`资金不足：${detail}`);assert.equal(note.getAttribute('aria-expanded'),'false');
+  note.onclick();assert.equal(note.textContent,detail);assert.equal(note.title,detail);assert.equal(note.getAttribute('aria-label'),detail);assert.equal(note.getAttribute('aria-expanded'),'true');
   sim.day++;ui.tick();assert.equal(note.textContent,detail);assert.equal(note.getAttribute('aria-expanded'),'true');
   note.onclick();assert.equal(note.textContent,'资金不足');assert.equal(note.getAttribute('aria-expanded'),'false');
   let stopped=0;const space={code:'Space',stopPropagation(){stopped++;}} as KeyboardEvent;
@@ -50,6 +50,10 @@ test('pause detail toggles on activation, survives daily retries and exposes the
   note.onclick();sim.austerity.active=true;sim.day++;ui.tick();
   assert.equal(note.textContent,'紧缩暂停建设');assert.equal(note.getAttribute('aria-expanded'),'false');assert.match(note.getAttribute('aria-label')!,/紧缩状态/);
   note.onclick();ui.stop();assert.equal(note.hidden,true);assert.equal(note.textContent,'');assert.equal(note.title,'');assert.equal(note.getAttribute('aria-label'),'');assert.equal(note.getAttribute('aria-expanded'),'false');
-  button.onclick();sim.austerity.active=false;sim.money=10000;sim.day++;ui.tick();assert.equal(note.hidden,true);assert.equal(note.title,'');
+  button.onclick();sim.austerity.active=false;sim.money=10000;sim.budgets.utility=0;sim.day++;ui.tick();
+  assert.equal(note.textContent,'缺水电');assert.equal(note.getAttribute('aria-label'),`缺水电：${note.title}`);assert.ok(!note.title.includes('缺水电'));
+  note.onclick();assert.equal(note.textContent,note.title);assert.equal(note.getAttribute('aria-label'),note.textContent);
+  note.onclick();assert.ok(note.getAttribute('aria-label')!.startsWith(note.textContent));
+  sim.budgets.utility=1;sim.day++;ui.tick();assert.equal(note.hidden,true);assert.equal(note.title,'');assert.equal(note.getAttribute('aria-label'),'');
  }finally{if(old)Object.defineProperty(globalThis,'document',old);else Reflect.deleteProperty(globalThis,'document');}
 });

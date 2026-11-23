@@ -11,7 +11,7 @@ export function AutoBuildUI(view:()=>{city:City;sim:SimState;speed:number;seq:nu
  const pending=new Set<number>();
  function paintNote(){
   note.textContent=expanded?detail:label;note.title=detail;note.hidden=!label;
-  note.setAttribute('aria-label',detail);note.setAttribute('aria-expanded',String(expanded));
+  note.setAttribute('aria-label',expanded || label===detail?detail:label?`${label}：${detail}`:'');note.setAttribute('aria-expanded',String(expanded));
  }
  function explain(nextLabel='',nextDetail=nextLabel){
   if(nextLabel!==label || nextDetail!==detail)expanded=false;

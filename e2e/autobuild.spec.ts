@@ -89,7 +89,7 @@ for(const blocked of ['money','terrain'] as const)test(`自动建设受阻显示
  await expect(page.locator('#auto-build-note')).toHaveAttribute('title',blocked==='money'?/需 ¥3,200.*水电站/:/未开放.*扩张/);
  await game.dc(d=>d.setDayMs([Infinity,Infinity,Infinity,Infinity]));await game.settled();
  const note=page.locator('#auto-build-note'),detail=(await note.getAttribute('title'))!,label=await note.textContent(),speed=await game.speed();
- await expect(note).toHaveAttribute('aria-label',detail);expect(await note.evaluate(el=>el.tabIndex)).toBe(0);
+ await expect(note).toHaveAttribute('aria-label',`${label}：${detail}`);expect(await note.evaluate(el=>el.tabIndex)).toBe(0);
  await note.focus();await page.keyboard.press('Enter');await expect(note).toHaveText(detail);await expect(note).toHaveAttribute('aria-expanded','true');
  await expectClickable(page,['#auto-build','#auto-build-note']);
  await note.press('Space');await expect(note).toHaveText(label!);expect(await game.speed()).toBe(speed);
