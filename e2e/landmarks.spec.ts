@@ -25,8 +25,9 @@ test('地标：未解锁时锁定并写明条件；河港后建一座灯塔，�
   const [a, b] = spots;
   await lh.click();
   await expect(page.locator('#tool-hint')).toContainText('每城一座');
-  await game.look(a.x+3, a.y+3, 1.6);
+  await game.look(a.x+4, a.y+4, 1.6);
   const p = await game.screenOf(a.x, a.y); await page.mouse.move(p.x, p.y+6); await page.mouse.move(p.x, p.y);
+  expect(await page.evaluate(p => document.elementFromPoint(p.x, p.y)?.tagName, p)).toBe('CANVAS');
   await expect(page.locator('#cost-tag')).toHaveText('河港灯塔 · ¥12,000');
   const money = (await game.state()).money;
   await game.clickTile(a.x, a.y); await game.settled();
@@ -36,8 +37,9 @@ test('地标：未解锁时锁定并写明条件；河港后建一座灯塔，�
   await expect(lh).toContainText('已建成');
 
   // A second one is refused, with where the first stands.
-  await game.look(b.x+3, b.y+3, 1.6);
+  await game.look(b.x+4, b.y+4, 1.6);
   const q = await game.screenOf(b.x, b.y); await page.mouse.move(q.x, q.y+6); await page.mouse.move(q.x, q.y);
+  expect(await page.evaluate(p => document.elementFromPoint(p.x, p.y)?.tagName, q)).toBe('CANVAS');
   await expect(page.locator('#cost-tag')).toHaveText('河港灯塔 · 每城一座，已建成');
   await game.clickTile(b.x, b.y); await game.settled();
   expect((await game.tile(b.x, b.y)).kind).toBeUndefined();

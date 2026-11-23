@@ -58,7 +58,9 @@ test('3×3 地标在示例街区：近景、远景，白天、夜晚、冬天', 
     if (ok && [0, 1, 2].some(i => d.tile(x+i, y-1).road || d.tile(x+i, y+3).road || d.tile(x-1, y+i).road || d.tile(x+3, y+i).road)) return { x, y }; } return null; });
   expect(at).not.toBeNull();
   await game.tool('service'); await page.click('[data-service="lighthouse"]');
-  await game.look(at!.x+1, at!.y+1, 1.6);
+  await game.look(at!.x+4, at!.y+4, 1.6);
+  const target = await game.screenOf(at!.x, at!.y);
+  expect(await page.evaluate(p => document.elementFromPoint(p.x, p.y)?.tagName, target)).toBe('CANVAS');
   await game.clickTile(at!.x, at!.y); await game.settled();
   expect((await game.tile(at!.x+1, at!.y+1)).kind).toBe('lighthouse');
   await game.tool('select');
