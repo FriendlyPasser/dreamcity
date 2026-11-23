@@ -265,6 +265,31 @@ test('supplies already-zoned land even without new demand, and adds capacity bef
  }
 });
 
+test('opens a roadside utility site for existing zones without requiring new zoning demand',()=>{
+ for(const mode of ['funded','forbidden-demand','unaffordable','blocked'] as const){
+  const city=new City(32),sim=newState(1);sim.money=mode==='unaffordable'?3200:3500;
+  sim.demand={r:0,c:0,i:mode==='forbidden-demand'?1:0};
+  if(mode==='forbidden-demand')sim.challenge='nosmoke';
+  for(let x=0;x<8;x++)city.roads[16*32+x]=1;
+  const access=roadAccess(city,3);
+  for(let i=0;i<access.length;i++)if(access[i]>=0 && !city.roads[i])city.zones[i]=1;
+  for(let x=8;x<20;x++)city.zones[16*32+x]=0;
+  if(mode==='blocked'){
+   for(let i=0;i<city.terrain.length;i++)if(!city.zones[i] && !city.roads[i])city.terrain[i]=1;
+   for(let x=8;x<20;x++)city.terrain[16*32+x]=0;
+  }
+  const before=city.serialize(),r=autoStep(city,sim);assert.deepEqual(city.serialize(),before);
+  if(mode==='unaffordable' || mode==='blocked'){
+   assert.ok('pause' in r);assert.equal(r.pause,mode==='unaffordable'?'资金不足':'缺水电');continue;
+  }
+  assert.ok('edit' in r);assert.equal(r.edit.t,'road');assert.ok(applyEdit(city,sim,r.edit).ok);assert.ok(sim.money>=3200);
+  const plant=autoStep(city,sim);assert.ok('edit' in plant);assert.equal(plant.edit.t,'service');
+  if(plant.edit.t==='service')assert.equal(plant.edit.kind,'utility');
+  assert.ok(applyEdit(city,sim,plant.edit).ok);assert.ok(sim.money>=200);assert.deepEqual(city.zones,before.zones);
+  const next=autoStep(city,sim);assert.ok('pause' in next);assert.equal(next.pause,mode==='forbidden-demand'?'挑战规则不允许':'暂时没有建设需求');
+ }
+});
+
 test('every short pause reason describes its matching city state without mutation',()=>{
  const cases:[string,(v:ReturnType<typeof setup>)=>void,RegExp][]=[
   ['资金不足',({sim})=>{sim.money=2999;},/需 ¥3,200.*水电站/],

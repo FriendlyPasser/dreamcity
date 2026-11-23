@@ -22,7 +22,7 @@ export function roadReservations(city:City, roads:number[], empty:(x:number,y:nu
 }
 
 export function developmentRoad(city:City,sim:SimState,roads:number[],empty:(x:number,y:number)=>boolean,
- available:(x:number,y:number)=>boolean,safe:(patch:number[])=>boolean,reserved:Uint8Array,distance:(x:number,y:number)=>number,reserve:number){
+ available:(x:number,y:number)=>boolean,safe:(patch:number[],road:ReadonlySet<number>)=>boolean,reserved:Uint8Array,distance:(x:number,y:number)=>number,reserve:number){
  const n=city.size,origins:{a:Point;dx:number;dy:number}[]=[];
  for(const i of roads)for(const [dx,dy] of DIRECTIONS)origins.push({a:{x:i%n+dx,y:((i/n)|0)+dy},dx,dy});
  if(!roads.length)for(let k=0;k<n;k++){
@@ -53,7 +53,7 @@ export function developmentRoad(city:City,sim:SimState,roads:number[],empty:(x:n
    for(const i of reach){
     const x=i%n,y=(i/n)|0;if(x+1>=n || y+1>=n)continue;
     const patch=[i,i+1,i+n,i+n+1];
-    if(safe(patch) && patch.every(j=>!reserved[j] && !newRoad.has(j) && empty(j%n,(j/n)|0) && (reach.has(j)||available(j%n,(j/n)|0))))
+    if(safe(patch,newRoad) && patch.every(j=>!reserved[j] && !newRoad.has(j) && empty(j%n,(j/n)|0) && (reach.has(j)||available(j%n,(j/n)|0))))
      for(const j of patch)if(!available(j%n,(j/n)|0))usable.add(j);
    }
    if(!usable.size)continue;
