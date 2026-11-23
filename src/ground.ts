@@ -53,7 +53,7 @@ let cover:Uint8Array|undefined;
 function computeDev(){
  const S=city.size,N=S*S;if(dev.length!==N)dev=new Uint8Array(N);
  dev.fill(255);const q:number[]=[];
- for(let i=0;i<N;i++)if(city.roads[i]||city.cells[i]||city.zones[i]){dev[i]=0;q.push(i);}
+ for(let i=0;i<N;i++)if(city.roads[i]||city.zones[i]||(city.cells[i]&&(!cover||!city.buildings.get(city.cells[i])?.wild))){dev[i]=0;q.push(i);}
  for(let h=0;h<q.length;h++){const i=q[h],x=i%S,y=(i/S)|0,n=dev[i]+1;if(n>6)continue;
   for(const [dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=S||Y>=S)continue;const j=Y*S+X;if(dev[j]>n){dev[j]=n;q.push(j);}}}
 }
@@ -203,16 +203,17 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
   const r=seeded(x*971+y*673+8),dist=Math.min(dev[i],Math.min(x,y,S-1-x,S-1-y));
   // Water (#58) is painted everywhere, developed or not; a bridge is a road on top of it.
   if(city.terrain[i]){paintWater(x,y,r,detail);if(road){paintBridge(x,y,road,r,detail);}continue;}
-  const patch=cover?.[i];
-  if(patch&&!road&&!zone&&!city.cells[i])paintWildGround(x,y,patch,r,detail);
+  const patch=!road&&!zone&&!city.cells[i]?cover?.[i]:0;
   if(dist>=3){
    // Speckled dissolve: fewer, fainter grains further out.
    if(dist<7){const n=(7-dist)*(detail?9:4);for(let k=0;k<n;k++){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,.8+r()*1.2).fill({color:r()<.15?CONFETTI[(r()*4)|0]:0xe9d9b4,alpha:.5-dist*.05});}}
+   if(patch)paintWildGround(x,y,patch,r,detail);
    if(grid)ground.poly(pts.flatMap(t=>[t.x,t.y])).stroke({color:0xd9ccb0,width:.6,alpha:.5});
    continue;
   }
   const sidewalk=!road&&!zone&&(isRoad(x+1,y)||isRoad(x-1,y)||isRoad(x,y+1)||isRoad(x,y-1));
   ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(road?ROAD_FILL[road]??0xe0d8cb:sidewalk?L.walk:L.ground);
+  if(patch)paintWildGround(x,y,patch,r,detail);
   const lot=city.buildings.get(city.cells[i]);
   if(lot?.kind==='airport'){
    quad(ground,x,y,x+1,y+1,season==='winter'?0xf1f2e9:0xa6bc96);

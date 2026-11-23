@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Container } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
 import { City } from '../src/core';
 import { newState } from '../src/sim';
 import { GroundChunks } from '../src/ground';
@@ -50,6 +50,18 @@ test('empty ground retains both LODs and keys season and grid separately',()=>{
  state.season='winter';paint();assert.equal(ground.stats.builds,20);
  ground.invalidateInfo();ground.repaintInfoChunks(new Set());
  assert.equal(ground.pending,false);
+});
+
+test('wild trees do not extend the developed ground around them',()=>{
+ const {ground,state,layers,paint}=setup();
+ state.city.land={preset:'plain',seed:1,nature:1};ground.resetChunks();paint();
+ const instructions=()=>layers[0].children.reduce((sum,g)=>sum+(g instanceof Graphics?g.context.instructions.length:0),0);
+ const baseline=instructions();
+ const tree=state.city.place('tree',32,32)!;tree.wild=true;
+ ground.markChanges();paint();
+ assert.equal(instructions(),baseline);
+ delete tree.wild;ground.resetChunks();paint();
+ assert.ok(instructions()>baseline);
 });
 
 test('capture finishes visible seasonal rebuilds and releases old ground synchronously',()=>{
