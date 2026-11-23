@@ -725,29 +725,29 @@ export function jobsTip(pop: number, e: Pick<Employment, 'workers' | 'jobs' | 'e
 // The tool hint of a freight button (#103 step 4): what it needs, what it adds, price and upkeep.
 export function freightHint(k: FreightKind): string {
  const f = FREIGHT_SITES[k];
- return [f.desc, '3×3', f.need === 'avenue' ? `要挨着大道（出城每条车道每天：${laneCargoText()} 件）` : '要挨着水边，也要临街', `路网货运量 +${f.cap.toLocaleString('zh-CN')} 件/天`, `运费 −${Math.round(f.ship*FREIGHT_SHARE*100)}%`, `¥${f.cost.toLocaleString('zh-CN')}`, `月维护 ¥${f.upkeep}`].join(' · ');
+ return [f.label, '3×3', f.need === 'avenue' ? `要挨着大道（出城每条车道每天：${laneCargoText()} 件）` : '要挨着水边，也要临街', `路网货运量 +${f.cap.toLocaleString('zh-CN')} 件/天`, `运费 −${Math.round(f.ship*FREIGHT_SHARE*100)}%`, `¥${f.cost.toLocaleString('zh-CN')}`, `月维护 ¥${f.upkeep}`].join(' · ');
 }
 // What each map-edge lane carries a day (#103 step 4), for hints: 小路 / 街道 / 大道.
 export const laneCargoText = () => ([2, 1, 3] as RoadLevel[]).map(l => `${ROAD_LEVELS[l].name} ${LANE_CARGO[l].toLocaleString('zh-CN')}`).join(' · ');
 // The tool hint of a facility button (#78): what it does, its reach or supply, capacity, price and upkeep. Large ones say 3×3.
 export function passengerHint(k: PassengerKind): string {
  const f = PASSENGER_SITES[k];
- if (k === 'airport') return `${f.desc} · 6×6 · 临街 · 每城一座 · 游客上限 ${f.cap} 人/天 · 电器精选空运 ≤${AIRPORT.cargo} 台/天，每台溢价 ¥${AIRPORT.premium.toFixed(2)} · 噪音 ${AIRPORT.noiseReach} 格 · ¥${f.cost.toLocaleString('zh-CN')} · 月维护 ¥${f.upkeep}`;
- return `${f.desc} · ${k === 'station' ? '3×3 · 贴地图边缘并临街' : '2×2 · 临水也临街'} · 游客上限 ${f.cap} 人/天 · ¥${f.cost.toLocaleString('zh-CN')} · 月维护 ¥${f.upkeep}`;
+ if (k === 'airport') return `${f.label} · 6×6 · 临街 · 每城一座 · 游客上限 ${f.cap} 人/天 · 电器精选空运 ≤${AIRPORT.cargo} 台/天，每台溢价 ¥${AIRPORT.premium.toFixed(2)} · 噪音 ${AIRPORT.noiseReach} 格 · ¥${f.cost.toLocaleString('zh-CN')} · 月维护 ¥${f.upkeep}`;
+ return `${f.label} · ${k === 'station' ? '3×3 · 贴地图边缘并临街' : '2×2 · 临水也临街'} · 游客上限 ${f.cap} 人/天 · ¥${f.cost.toLocaleString('zh-CN')} · 月维护 ¥${f.upkeep}`;
 }
 export function facilityHint(k: Exclude<Facility, LandmarkKind | FreightKind | PassengerKind>, budget: number, free = false): string {
- if (isWaste(k)) { const info = WASTE[k], { w, d } = specs[k]; return `${info.desc} · ${w}×${d} · 临街 · ${free ? '自由建造 · 免费' : `${yuan(info.cost)} · 月维护 ${yuan(info.upkeep*budget)}`}`; }
- if (k === 'university') return `${UNIVERSITY.desc} · 4×4 · 临街 · 每城一座 · 全城科技园电器产能 +${UNIVERSITY.output*100}% · 周边 ${UNIVERSITY.reach} 格商业客流营业额最高 +${UNIVERSITY.custom*100}% · ${free ? '自由建造 · 免费' : `${yuan(UNIVERSITY.cost)} · 月维护 ${yuan(UNIVERSITY.upkeep*budget)}`}`;
- if (k === 'library') return `${LIBRARY.desc} · 2×2 · 临街 · 周边 ${(LIBRARY.reach*Math.sqrt(budget)).toFixed(1)} 格 · 教育增长最高 2× · 满意度最高 +2 个百分点 · ${free ? '自由建造 · 免费' : `${yuan(LIBRARY.cost)} · 月维护 ${yuan(LIBRARY.upkeep*budget)}`}`;
- if (k === 'nursery') return `${NURSERY.desc} · 2×2 · 临街 · 周边 ${NURSERY.reach} 格 · 成人劳动参与率最高 99% · ${free ? '自由建造 · 免费' : `${yuan(NURSERY.cost)} · 月维护 ${yuan(NURSERY.upkeep*budget)}`}`;
+ if (isWaste(k)) { const info = WASTE[k], { w, d } = specs[k]; return `${info.label} · ${w}×${d} · 临街 · ${free ? '自由建造 · 免费' : `${yuan(info.cost)} · 月维护 ${yuan(info.upkeep*budget)}`}`; }
+ if (k === 'university') return `${UNIVERSITY.label} · 4×4 · 临街 · 每城一座 · 全城科技园电器产能 +${UNIVERSITY.output*100}% · 周边 ${UNIVERSITY.reach} 格商业客流营业额最高 +${UNIVERSITY.custom*100}% · ${free ? '自由建造 · 免费' : `${yuan(UNIVERSITY.cost)} · 月维护 ${yuan(UNIVERSITY.upkeep*budget)}`}`;
+ if (k === 'library') return `${LIBRARY.label} · 2×2 · 临街 · 周边 ${(LIBRARY.reach*Math.sqrt(budget)).toFixed(1)} 格 · 教育增长最高 2× · 满意度最高 +2 个百分点 · ${free ? '自由建造 · 免费' : `${yuan(LIBRARY.cost)} · 月维护 ${yuan(LIBRARY.upkeep*budget)}`}`;
+ if (k === 'nursery') return `${NURSERY.label} · 2×2 · 临街 · 周边 ${NURSERY.reach} 格 · 成人劳动参与率最高 99% · ${free ? '自由建造 · 免费' : `${yuan(NURSERY.cost)} · 月维护 ${yuan(NURSERY.upkeep*budget)}`}`;
  if (isCulture(k) || isClean(k)) {
   const info = facilityInfo(k), { w, d } = specs[k];
   const effect = isCulture(k) ? `临街 · 周边 ${CULTURE[k].reach} 格 · 公园预算`
    : `供给 ${Math.round(CLEAN[k].capacity*budget)}${k === 'windmill' ? `（迎风 ${Math.round(CLEAN[k].capacity*WIND_EXPOSED*budget)}）` : ''} · 水电预算`;
-  return [info.desc, `${w}×${d}`, effect, free ? '自由建造 · 免费' : `${yuan(info.cost)} · 月维护 ${yuan(info.upkeep*budget)}`].join(' · ');
+  return [info.label, `${w}×${d}`, effect, free ? '自由建造 · 免费' : `${yuan(info.cost)} · 月维护 ${yuan(info.upkeep*budget)}`].join(' · ');
  }
  const big = isLarge(k) ? LARGE[k] : null, base = serviceOf(k)!, info = facilityInfo(k), cap = big ? big.capacity : SERVICE_LOAD[base] ?? 0;
  const reach = base==='utility' ? `供给 ${Math.round((big ? cap : UTILITY_CAPACITY)*budget)} · 沿道路送到所有临街建筑`
   : `覆盖沿道路 ${big ? big.radius : SERVICES[base].radius} 格${cap ? ` · 容量 ${cap} 人` : ''}`;
- return [info.desc, big ? '3×3' : '', reach, `¥${info.cost.toLocaleString('zh-CN')}`, `月维护 ¥${info.upkeep}`].filter(Boolean).join(' · ');
+ return [info.label, big ? '3×3' : '', reach, `¥${info.cost.toLocaleString('zh-CN')}`, `月维护 ¥${info.upkeep}`].filter(Boolean).join(' · ');
 }

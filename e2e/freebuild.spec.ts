@@ -65,5 +65,5 @@ test('自由建造：普通城市在设置里转换，先确认；取消不变�
   await expect(page.locator('#toast')).toContainText('改成了自由建造');
   await game.openSettings();
   await expect(page.locator('#go-free')).toBeHidden();
-  await expect(page.locator('#expand-note')).toContainText('整张地图都已开放');
+  await expect(page.locator('#expand-note')).toBeHidden(); await expect(page.locator('#expand-open')).toHaveAttribute('title', '整张地图都已开放');
 });

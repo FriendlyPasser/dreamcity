@@ -5,7 +5,7 @@ A new city opens only its middle 2×2 blocks (32×32 tiles each, x/y 96–159 on
 ## Sub-features
 
 - `closed-refuse` refuses edits on closed land. The tree hover tag reads `种树 · 这块地还没开放`, the road drag tag `未开放的地块：先在「扩张」里买下`, and the zone tag `N 格未开放`. The toast reads `这块地还没开放：在「扩张」里买下它。` (zones: `没有可以划区的空地（N 格未开放）。`), and the error sound plays.
-- `note` shows `地图扩张：已开放 4 / 64 块 · 扩张名额 0 · 下一块 ¥4,000` in the settings drawer (`#expand-note`).
+- `note` shows `已开放 4 / 64 块 · 扩张名额 0 · 下一块 ¥4,000` in the settings drawer (`#expand-note`); it is hidden once the whole map is open (`#expand-open` title 整张地图都已开放), and on a map that cannot expand it reads `⊘ 不能扩张` with the rule as its `title`.
 - `view` opens `#expand-bar` with `⊞ 扩张地图`, `扩张 · 已开放 … · 扩张名额 N · 下一块 ¥…`, and the toast `扩张：点击绿色框里的地块买下它。Esc 或「完成」退出。`. It switches to 浏览. Esc or `完成` closes it.
 - `no-claims` blocks buying with no claims: the hover tag reads `水面 0% · 已有道路 2 格 · 没有扩张名额（下个里程碑发放）`, and a click shows `扩张名额用完了：下一个人口里程碑会发新的名额。` without opening a dialog.
 - `buy` works after a milestone. The hover tag reads `买下 ¥4,000 · 水面 0% · 已有道路 2 格 · 名额 1`, and a click opens `#confirm-dialog` titled `买下这块地？` with 取消 / 买下. 买下 opens the block, spends ¥4,000, and the bar moves to `扩张 · 已开放 5 / 64 块 · 扩张名额 0 · 下一块 ¥6,000`.

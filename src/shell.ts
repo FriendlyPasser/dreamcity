@@ -19,7 +19,8 @@ import { helpParagraphs } from './hints';
 import { CLEAN, CLEAN_KINDS, CULTURE, CULTURE_KINDS, NURSERY, LIBRARY, isCulture } from './neighborhood';
 import { FUNDING_KEYS, FUNDING_LABELS, fundingOptions, type FundingKey } from './funding';
 
-const fundingControl = (k: FundingKey) => `<label><span>${FUNDING_LABELS[k]}</span><select data-funding="${k}">${Object.entries(fundingOptions(k)).map(([tier, { label }]) => `<option value="${tier}">${label}</option>`).join('')}</select></label>`;
+const FUNDING_TIPS: Partial<Record<FundingKey, string>> = { fare: '公交降价吸引乘客，但会少收车费、多付补贴。', festival: '节日经费让庆典更热闹。', childcare: '育儿补贴增加有孩子的家庭收入，也鼓励新生儿。' };
+const fundingControl = (k: FundingKey) => `<label${FUNDING_TIPS[k] ? ` title="${FUNDING_TIPS[k]}"` : ''}><span>${FUNDING_LABELS[k]}</span><select data-funding="${k}">${Object.entries(fundingOptions(k)).map(([tier, { label }]) => `<option value="${tier}">${label}</option>`).join('')}</select></label>`;
 
 // #112 step 3: sub-rates under a master tax slider, folded away by default.
 const taxSplit = (k: 'r' | 'i', title: string, labels: Record<string, string>, group: 'res' | 'ind') =>
@@ -45,14 +46,12 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <button type="button" id="layer-return">返回普通地图</button></div></div>
  <aside id="drawer-finance" class="drawer" hidden aria-label="财政"><div class="panel-title">财政 · 税率与预算</div><button type="button" class="icon-btn close" data-close-drawer aria-label="关闭">✕</button>
  <details class="funding-box" id="funding-policies">
- <summary>补贴与经费</summary>
- <p class="note" id="funding-status" hidden>财政紧缩中：公交恢复原价，补贴与经费暂停。</p>
- <p class="note">公交降价吸引乘客，但会少收车费、多付补贴。节日经费让庆典更热闹。</p>
+ <summary title="各笔支出月底入账">补贴与经费</summary>
+ <p class="note" id="funding-status" hidden title="财政紧缩中：公交恢复原价，补贴与经费暂停。">⚠ 紧缩中 · 暂停</p>
  ${FUNDING_KEYS.slice(0, 2).map(fundingControl).join('')}
- <fieldset><legend>产业补贴</legend><p class="note">按岗位补一点钱，帮助招满；不超过该产业的税额。</p>
+ <fieldset><legend title="按岗位补一点钱，帮助招满；不超过该产业的税额。">产业补贴</legend>
  ${FUNDING_KEYS.slice(2, -1).map(fundingControl).join('')}</fieldset>
  ${fundingControl('childcare')}
- <p class="note">育儿补贴增加有孩子的家庭收入，也鼓励新生儿。各笔支出月底入账。</p>
  </details>
  ${(['r','c','i'] as const).map((k,i)=>`<label class="slider"><span>${['住宅税','商业税','工业税'][i]}</span><input type="range" min="0" max="${TAX_MAX}" step="1" data-tax="${k}"><b id="tax-${k}"></b></label>${k==='r'?taxSplit('r','按富裕程度细分',RES_TAX,'res'):k==='i'?taxSplit('i','按产业细分',IND_TAX,'ind'):''}`).join('')}
  ${SERVICE_KINDS.map(k=>`<label class="slider"><span>${SVC_NAME[k]}预算</span><input type="range" min="50" max="150" step="10" data-budget="${k}"><b id="budget-${k}"></b></label>`).join('')}
@@ -66,14 +65,13 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div class="row"><button id="cities" class="btn-text">☰ 我的城市 · 新城市</button><button id="expand-open" class="btn-text" title="查看和购买相邻的地块">⊞ 扩张地图</button><button id="go-free" class="btn-text" title="资金不限、设施全部解锁、整张地图开放；转了就不能再转回">∞ 转为自由建造</button></div>
  <p class="note" id="expand-note"></p>
  <p class="note challenge-note" id="challenge-note" hidden></p>
- <p class="note" id="save-note">城市会自动保存：每月底、改名、切换城市和离开页面时。</p>
- <div class="row"><button id="export" class="btn-text" title="把当前城市导出为文件，可在别的电脑导入">⇪ 导出</button><button id="import" class="btn-text" title="从文件导入，作为一座新城市加入列表">⇫ 导入</button><button id="shot" class="btn-text" title="拍照模式：挑时刻、季节、天气和画幅，存成明信片">⎙ 拍照</button></div>
+ <p class="note" id="save-note" title="城市会自动保存：每月底、改名、切换城市和离开页面时。">✓ 自动保存</p>
+ <div class="row"><button id="export" class="btn-text" title="把当前城市导出为文件；换电脑时在新电脑「导入」">⇪ 导出</button><button id="import" class="btn-text" title="从文件导入，作为一座新城市加入列表">⇫ 导入</button><button id="shot" class="btn-text" title="拍照模式：挑时刻、季节、天气和画幅，存成明信片">⎙ 拍照</button></div>
  <label class="row export-album" title="照片会让文件变大一些（每张几十 KB）"><input type="checkbox" id="export-album"> 导出时带上成长相册</label>
  <input type="file" id="import-file" accept=".json,application/json" hidden>
  <div class="row"><button id="grid" class="btn-text" aria-pressed="false">▦ 网格</button><button id="reset" class="btn-text">◎ 回到中心</button></div>
  <div class="row"><button id="daynight" class="btn-text" aria-pressed="true">☾ 昼夜交替</button><button id="guide-again" class="btn-text">✎ 新手引导</button><button id="hints-again" class="btn-text" title="重置已看过的城市提示">💡 重置提示</button></div>
- <label class="slider"><span>音量</span><input type="range" min="0" max="100" step="5" id="volume"><b id="volume-v"></b></label>
- <p class="note soft">换电脑时用「导出」带走城市，再在新电脑「导入」。</p></aside>
+ <label class="slider"><span>音量</span><input type="range" min="0" max="100" step="5" id="volume"><b id="volume-v"></b></label></aside>
  <div id="debug-panel" hidden><div class="eyebrow">调试 · F3 关闭</div><p id="perf">正在测量…</p><button id="stress" class="btn-text">载入密集测试城</button></div>
  <section id="guide" hidden aria-live="polite"><div class="guide-head"><span id="guide-step"></span><button id="guide-skip" class="btn-text" aria-label="跳过引导">跳过</button></div><b id="guide-title"></b><p id="guide-body"></p><div class="guide-foot" id="guide-actions" hidden><button id="guide-go" type="button" class="btn-text">带我去 ›</button></div></section>
  <div id="expand-bar" hidden role="status"><span id="expand-text"></span><button type="button" id="expand-done" class="btn-text">完成</button></div>

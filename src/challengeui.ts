@@ -39,12 +39,12 @@ export function paintLocks(s: SimState, indZone: Zone, roadLevel: RoadLevel) {
  $('#go-free').hidden = !!s.free || !!challengeById(s.challenge);
  return { indZone: zoneRule(s, indZone) ? 7 as Zone : indZone, roadLevel: roadRule(s, roadLevel) ? 1 as RoadLevel : roadLevel };
 }
-// Settings: the map, its goal and where the city stands (or the stamp).
-export function challengeText(city: City, s: SimState) {
- const ch = challengeById(s.challenge); if (!ch) return '';
- if (s.chDone) return `挑战「${ch.name}」完成了：用了 ${s.chMonths} 个月。章已经盖在城市列表里。`;
- return `挑战「${ch.name}」 · 第 ${s.chMonths+1} 个月 · ${ch.goal} 现在 ${ch.progress(city, s)}。规则：${ch.rules.join('，')}。`;
+// The settings line: name, month and progress only; the goal and rules go in its tooltip.
+export function challengeTag(city: City, s: SimState) {
+ const ch = challengeById(s.challenge); if (!ch) return { text: '', title: '' };
+ if (s.chDone) return { text: `✓ 挑战「${ch.name}」完成了：用了 ${s.chMonths} 个月`, title: '章已经盖在城市列表里。' };
+ return { text: `◎ 挑战「${ch.name}」 · 第 ${s.chMonths+1} 个月 · ${ch.progress(city, s)}`, title: `${ch.goal}规则：${ch.rules.join('，')}。` };
 }
 export function paintChallengeNote(city: City, s: SimState) {
- const t = challengeText(city, s), n = $('#challenge-note'); n.hidden = !t; if (n.textContent !== t) n.textContent = t;
+ const { text: t, title } = challengeTag(city, s), n = $('#challenge-note'); n.hidden = !t; if (n.textContent !== t) n.textContent = t; n.title = title;
 }
