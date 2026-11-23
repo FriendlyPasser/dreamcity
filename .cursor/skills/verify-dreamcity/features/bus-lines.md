@@ -6,12 +6,12 @@ From 小镇 (150 residents) the 公交 tool can place bus stops beside roads (¥
 
 - `stop` places a stop on a roadside lot with 公交 → 建站 (`[data-transit="stop"]`, pressed by default). The tile `kind` becomes `stop`, ¥300 is spent per stop, and the toast reads `公交站建好了。切到「线路」…`. Picking the tool opens the `公共交通` layer.
 - `line` drafts a line with 公交 → 线路 (`[data-transit="line"]`): click stops in order. `#line-draft-text` reads `新线路：2 站 · … 辆车 · 约 … 分钟一班 · 每天可载 … 人`, and `#line-save` is enabled.
-- `run` saves a line: `#line-save` reads 开通 on a new line (保存 when editing). `#line-list` shows `1 路` then `0 / 320 人 · 2 站` (or just `2 站` before analysis), `− 2 辆 +`, 编辑 and 删除, and `buses > 0` once the sim runs.
+- `run` saves a line: `#line-save` reads 开通 on a new line (保存 when editing). `#line-list` shows `1 路` then `0 / 320 人 · 2 站 · 月票 +¥0/段` (or just `2 站` plus the fare suffix before analysis; bus fare is 0), `− 2 辆 +`, 编辑 and 删除, and `buses > 0` once the sim runs.
 - `delete` removes the line with `[data-line-del="1"]`: the toast is `1 路停运了。站点还在，可以连成新的线路。`; `sim.lines` empties and `buses` returns to 0.
 - `water` refuses a stop on water (see [terrain-water](./terrain-water.md)).
 - `vehicles` (#108) adds or removes a bus on one line from `#line-list`: `[data-line-veh="1"][data-n="3"]` (+) / `data-n="1"` (−). The row reads `… 3 辆 …`, `sim.lines[0].vehicles` becomes 3, capacity in the row rises, and the toast reads `1 路加了一辆车，现在 3 辆。…`. Ctrl+Z puts the count back.
 - `lane` (#108) paints a bus lane with 公交 → 专用道 (`[data-transit="lane"]`): drag along a 大道. The cost tag reads `专用道 N 格 · ¥…` (¥15 a tile; optional ` · 跳过 K 格非大道`), `sim.lanes` grows by N, and the toast is `画好 N 格公交专用道。公交在这里不再堵车，这段大道留给小汽车的容量少了一半。`. The curb lane turns brick red with white dashes. A drag over a stretch that already has lanes reads `撤掉 N 格专用道` and takes them off; a drag over 街道 / 小路 reads `公交专用道只能开在大道上`.
-- `transfer` (#108) has no tool. When two running lines share a stop or have stops within 4 road steps, some riders change once. The only user-facing count is `#rail-bus .info-tip`: `公共交通 · 今日 R 人坐公交上班，占通勤 P%，其中 X 人换乘一次，N 条线路。点击看公共交通` when transfers > 0. With no transfers the 其中 … 换乘一次 clause is omitted. `window.dreamcity` exposes `sim.lines`, `sim.lanes` and `buses`, but not the transfer count.
+- `transfer` (#108) has no tool. When two running lines share a stop or have stops within 4 road steps, some riders change once. The only user-facing count is `#rail-bus .info-tip`: `公共交通 · 今日 R 人乘公共交通上班，占通勤 P%，其中 X 人换乘一次，N 条线路。点击看公共交通` when transfers > 0 (a tram line appends `（电车 N 条）`). With no transfers the 其中 … 换乘一次 clause is omitted. With no lines the tip is `公共交通 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公共交通`. `window.dreamcity` exposes `sim.lines`, `sim.lanes` and `buses`, but not the transfer count.
 
 ## How to get to it (user POV)
 

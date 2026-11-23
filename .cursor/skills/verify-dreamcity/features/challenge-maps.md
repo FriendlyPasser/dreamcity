@@ -1,6 +1,6 @@
 # Challenge maps
 
-A new city can be a 挑战 (#84): one of five fixed maps, each with its own start, rules and one goal — 河心岛, 没有烟囱, 小本经营, 窄长海岸 and 公交之城. Everyone who picks a map gets the same map. Tools a map forbids are locked in the tool bar with the reason; the game refuses them even when sent anyway. Settings show the map, its goal and the months so far; when the goal is met at a month end the map stamps the city, says so once, and the city list shows a small seal with the months it took. A challenge city never turns into free build. On 河心岛, a road dragged across water outside the two 渡口 boxes is refused: `「河心岛」只能在渡口架桥。`.
+A new city can be a 挑战 (#84): one of five fixed maps, each with its own start, rules and one goal — 河心岛, 没有烟囱, 小本经营, 窄长海岸 and 公交之城 (目标：做到 1,000 人，开通 2 条公交线，每条至少 3 站。). Everyone who picks a map gets the same map, and the picker line adds 谁选这张图都是同一个开局，可以和朋友比谁用的月份少。 The primary button becomes 开始挑战 with a 月份从今天算起 note. Tools a map forbids are locked in the tool bar with the reason; the game refuses them even when sent anyway. Settings show the map, its goal and the months so far; when the goal is met at a month end the map stamps the city, says so once, and the city list shows a small seal with the months it took. A challenge city never turns into free build. On 河心岛, a road dragged across water outside the two 渡口 boxes is refused: `「河心岛」只能在渡口架桥。`.
 
 ## Sub-features
 
@@ -9,7 +9,7 @@ A new city can be a 挑战 (#84): one of five fixed maps, each with its own star
 - `challenge-locks` locks the tile a map forbids (没有烟囱: 工业; 公交之城: 大道) with 「挑战里不能用」 and the rule as its tooltip; 窄长海岸 disables ⊞ 扩张地图 and says why in the settings note.
 - `challenge-refuse` refuses a forbidden edit with the same reason when it is sent anyway; nothing changes on the map.
 - `challenge-note` shows 「挑战「…」 · 第 N 个月 · goal · progress · rules」 in settings; ∞ 转为自由建造 is hidden.
-- `challenge-ford` on 河心岛 refuses a bridge outside the north and west 渡口: the cost tag may still read `N 格街道 · 含 K 格桥 · ¥…`, but on release the toast is `「河心岛」只能在渡口架桥。` and no tiles change.
+- `challenge-ford` on 河心岛 refuses a bridge outside the north and west 渡口: while the pointer is down, `#cost-tag` already reads `「河心岛」只能在渡口架桥。` (not the usual `N 格街道 · 含 K 格桥 · ¥…`). On release the toast is the same sentence and no tiles change.
 - `challenge-stamp` stamps the city at the month end its goal is met: a toast `挑战「…」完成了，用了 N 个月。城市列表里盖上了章。`, the settings note becomes `挑战「…」完成了：用了 N 个月。章已经盖在城市列表里。`, and 我的城市 shows `挑战「…」 · 已完成 · 用了 N 个月` with a red seal `name · N 个月`.
 
 ## How to get to it (user POV)
@@ -24,7 +24,7 @@ Preconditions:
 - `control-dreamcity doctor` reports healthy.
 - Session opened with `control-dreamcity browser open` (demo city, usual mode); for the dialog fit, `browser open --welcome`.
 
-- **Picker.** With the welcome dialog open run `browser click --selector 'label.preset:has(input[value="challenge"])'`. `#challenge-row` is visible, `#preset-row` hidden, `#start-guided` reads 开始挑战, `#challenge-line` contains 目标：做到 2,000 人. Click `label.preset:has(input[value="coast"])`: the line says 平均通勤不超过 12 分钟. `browser eval --expr 'd => document.querySelector("#welcome").scrollHeight <= document.querySelector("#welcome").clientHeight + 1'` is `true`.
+- **Picker.** With the welcome dialog open run `browser click --selector 'label.preset:has(input[value="challenge"])'`. `#challenge-row` is visible, `#preset-row` hidden, `#start-guided` reads 开始挑战 and contains `<small>月份从今天算起</small>`, `#challenge-line` contains 目标：做到 2,000 人 (河心岛, the default). Click `label.preset:has(input[value="buses"])`: the line says 目标：做到 1,000 人，开通 2 条公交线，每条至少 3 站。 and 谁选这张图都是同一个开局，可以和朋友比谁用的月份少。 Screenshot `challenge-maps/buses-picker.png`. Click `label.preset:has(input[value="coast"])`: the line says 平均通勤不超过 12 分钟. `browser eval --expr 'd => document.querySelector("#welcome").scrollHeight <= document.querySelector("#welcome").clientHeight + 1'` is `true`.
 - **Fit.** Repeat with `browser viewport --width W --height H` for 1280×800, 960×600 and 390×844; screenshot each.
 - **New challenge.** `browser new-city --mode challenge --challenge nosmoke` returns `mode: "challenge"`, `challenge: "nosmoke"`; `browser eval --expr 'd => [d.sim.challenge, d.sim.money, d.sim.chMonths, d.sim.free]'` gives `["nosmoke", 20000, 0, 0]`.
 - **Locks.** `browser tool --name zoneI`: `[data-industry="3"]` is disabled, reads 挑战里不能用, its `title` is 「没有烟囱」不能划这种区。, and `[data-industry="7"]` is pressed. For 公交之城 (`--challenge buses`) `browser tool --name road`: `[data-road-level="3"]` is disabled with 「公交之城」不能修这种路。 For 窄长海岸 (`--challenge coast`) open settings: `#expand-open` is disabled and `#expand-note` reads `地图扩张：「窄长海岸」不能扩张地图。`

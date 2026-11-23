@@ -10,7 +10,6 @@ import { analyze, census, FREE_MONEY, newState, SERVICES, step, UTILITY_CAPACITY
 import { BuildingMirror, SimHost, type FromHost } from '../src/simhost';
 import { touristWant, touristTrips } from '../src/tourism';
 import { roadAccess, roadComponents } from '../src/traffic';
-import { wishCandidates, wishStatus } from '../src/wishes';
 
 const street = (c: City, y: number) => c.roads.fill(1, y*c.size, (y+1)*c.size);
 
@@ -75,17 +74,13 @@ test('bathhouse and community cheer is local, road-gated, and responds to the pa
  }
 });
 
-test('a shrine lifts its district at festival time, attracts reachable visits and fulfills local wishes', () => {
+test('a shrine lifts its district at festival time, attracts reachable visits', () => {
  const c = new City(32), s = newState(); s.milestone = 3; s.day = 205;
  street(c, 8);
  const a = c.place('home', 7, 9)!, b = c.place('home', 25, 9)!;
  const at = (x: number) => 9*32+x;
  c.place('station', 0, 9);
  const before = liveliness(c, s, 'hanami').live, tourism = touristWant(c, s).want;
- const draft = wishCandidates(c, s, analyze(c, s)).find(w => w.kind === 'shrine')!;
- assert.equal(draft.ref, a.id);
- const wish = { ...draft, id: 1, day: s.day, accepted: true };
- assert.equal(wishStatus(c, s, analyze(c, s), wish), 'open');
  assert.ok(applyEdit(c, s, { t: 'service', kind: 'shrine', p: { x: 5, y: 9 } }).ok);
  const coverage = shrineCoverage(c)!;
  assert.ok(coverage.has(at(7))); assert.equal(coverage.has(at(25)), false);
@@ -99,7 +94,6 @@ test('a shrine lifts its district at festival time, attracts reachable visits an
  const festive = analyze(c, s);
  assert.ok(festive.needs.joy[at(7)] > ordinary.needs.joy[at(7)]);
  assert.equal(festive.needs.joy[at(25)], ordinary.needs.joy[at(25)]);
- assert.equal(wishStatus(c, s, festive, wish), 'done');
  assert.ok(applyEdit(c, s, { t: 'service', kind: 'shrine', p: { x: 23, y: 9 } }).ok);
  assert.ok(shrineCoverage(c)!.has(at(b.x)));
 });

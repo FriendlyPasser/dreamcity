@@ -6,7 +6,6 @@ import { AGE_EVENT, eventCandidates, forceEvent, resolveSoftEvent } from '../src
 import { lifeBucket, samplePedestrians, MAX_LIFE_GROUP, Pedestrians } from '../src/pedestrians';
 import { voiceLine } from '../src/voice';
 import { inspectBuilding } from '../src/inspect';
-import { wishCandidates, nextWish, wishStatus, stepWishes, ONBOARDING, type Wish } from '../src/wishes';
 import { encodeSaveFile, decodeSaveFile } from '../src/savefile';
 import { buildingAccess, roadAccess } from '../src/traffic';
 
@@ -15,7 +14,6 @@ function town(age: AgeShare = [.4, .4, .2]) {
  const home = city.place('tower', 10, 29, 0, 0, { w: 2, d: 2, floors: 12 })!; home.occ = 1; home.age = age;
  const school = city.place('school', 16, 29)!, park = city.place('park', 20, 29)!;
  city.place('shop', 24, 29);
- s.wishOnce = [...ONBOARDING];
  return { city, s, home, school, park };
 }
 const eligible = (city: City, s: ReturnType<typeof newState>, id: string) => eventCandidates(city, s).some(v => v.e.id === id);
@@ -124,26 +122,4 @@ test('age voices are stable, signed, preserve urgent reasons and require real ar
  assert.equal(inspectBuilding(city, s, a, home).recentMoveIn, true);
  a.moves = [{ from: access, to: 0, n: 2 }];
  assert.equal(inspectBuilding(city, s, a, home).recentMoveIn, false);
-});
-test('elder wish finds a senior district, is fulfilled by clinic or nearby stop, rewards and saves', () => {
- const { city, s, home } = town([.05, .2, .75]);
- const find = () => wishCandidates(city, s, analyze(city, s)).find(w => w.kind === 'elder');
- assert.ok(find());
- const w: Wish = { ...find()!, id: 1, day: 0, accepted: true }; s.wishes = [w];
- assert.equal(decodeSaveFile(encodeSaveFile({ city: city.serialize(), sim: s, savedAt: 1 })).sim.wishes[0].kind, 'elder');
- const stop = city.place('stop', 12, 30)!;
- assert.equal(wishStatus(city, s, analyze(city, s), w), 'done'); city.remove(stop.id);
- city.place('clinic', 12, 29); assert.equal(wishStatus(city, s, analyze(city, s), w), 'done');
- assert.ok(stepWishes(city, s, analyze(city, s)).some(w => w.kind === 'elder')); assert.ok(s.moodBoost > 0);
- city.remove(home.id); assert.equal(wishStatus(city, s, analyze(city, s), w), 'gone');
-});
-test('elder wish does not appear in young districts; child-heavy park wish has extra weight', () => {
- const { city, s, home, park } = town([.6, .3, .1]); city.remove(park.id);
- assert.ok(!wishCandidates(city, s, analyze(city, s)).some(w => w.kind === 'elder'));
- let youngParks = 0, oldParks = 0;
- const a = analyze(city, s);
- for (let i = 1; i <= 300; i++) { s.wishRng = i*7919; if (nextWish(city, s, a)?.kind === 'park') youngParks++; }
- home.age = [.1, .8, .1];
- for (let i = 1; i <= 300; i++) { s.wishRng = i*7919; if (nextWish(city, s, a)?.kind === 'park') oldParks++; }
- assert.ok(youngParks > oldParks, `${youngParks} > ${oldParks}`);
 });

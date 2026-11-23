@@ -11,7 +11,7 @@ From 城区 on, **公共 → 公共服务** has a 标准 / 大型 · 客运 swit
 - `facility-place` with 中学 selected: `#tool-hint` reads `… · 3×3 · 覆盖沿道路 26 格 · 容量 2400 人 · ¥6,500 · 月维护 ¥260`; hovering a lot shows the 3×3 outline and `#cost-tag` `中学 · ¥6,500 · 月 ¥260`, plus the coverage preview of the 小学 layer; click builds it: money drops by 6,500, `#toast` `中学建好了。…月维护 ¥260。`
 - `facility-undo` with Ctrl+Z: `已撤销建设施，退回 ¥6,500。`
 - `facility-card` with the browse tool on any of its tiles: `中学 大型公共设施 · 3×3`, its line, `覆盖 沿道路 26 格`, `本座容量 2400 人`, `片区服务 / 容量 N / M 人`, 地价. A small facility's card now reads `公共设施` with the same rows (小学: 800 人). A plant shows 供给 and 全城用量 / 供给.
-- `facility-tip` on a home inside an overloaded 小学 / 诊所 / 派出所 / 消防站 catchment: the reason ends `再建一座小学，或换成一座中学` once the large kind is unlocked.
+- `facility-tip` on a home inside an overloaded 小学 / 诊所 / 派出所 / 消防站 catchment: `#card-body .voice` carries the overload sentence (there is no diagnostic reason list). The wording still points at adding another small facility or upgrading to the large kind once that kind is unlocked.
 - `facility-look` draws each by day, night (windows) and in winter (snow on the park and the cooling tower).
 - `university` adds the one-per-city 4×4 campus under 大型 at 新城; see [university](./university.md).
 
@@ -39,5 +39,5 @@ Preconditions:
 - During fiscal austerity, construction hover and toast become `... · 紧缩中暂停新建` / `紧缩状态下暂停新建...` and hide the usual refuse strings. See [ledger, loans, and austerity](./ledger.md).
 - The hovered tile is the facility's back (top-left) corner, not its centre.
 - A hidden tile (`hidden`) cannot be clicked: press the matching size first.
-- A large facility shares the small kind's coverage layer (中学 → 小学覆盖); there is no separate layer.
+- A large facility can have its own coverage layer: selecting 中学 calls `setLayer('highschool')` and the legend name is 中学覆盖 (reachable from the facility or from `#layer-picker`; not on the rail). Do not expect 小学覆盖 here.
 - `setMilestone` skips milestone rewards.

@@ -106,3 +106,23 @@ test('a state that would not load back is never written: the city keeps its last
  const ok = new SaveManager(s, async () => ({ gen: 1, city: 'a', game: { ...good, sim: upgradeState({ ...good.sim }) } }), () => 1);
  assert.equal((await ok.save('auto')).ok, true);
 });
+
+test('legacy pending and accepted resident wishes are discarded without paying or reclaiming rewards', () => {
+ const base = { city: new City(32).serialize(), sim: newState(7), savedAt: 42 };
+ base.sim.money = 12345; base.sim.milestone = 2; base.sim.moodBoost = .05;
+ base.sim.bookMore.rewards = 800;
+ for (const wishes of [[], [
+  { id: 1, kind: 'farm', at: 0, ref: 0, n: 0, day: 0, accepted: false },
+  { id: 2, kind: 'bus', at: 1, ref: 0, n: 0, day: 0, accepted: true },
+ ], [{ kind: 'retired-or-invalid' }]]) {
+  const legacy = { ...toStored(base), version: 44, sim: { ...base.sim, wishes, wishSeq: 3, wishRng: 17, wishNext: 10, wishDeclined: [{ key: 'farm:0', day: 0 }], wishOnce: ['farm'] } };
+  const loaded = readSave(structuredClone(legacy));
+  assert.deepEqual(loaded.sim, base.sim, 'migration changes no economic or progression state');
+  const city = City.from(loaded.city, 32), control = City.from(base.city, 32), expected = structuredClone(base.sim);
+  for (let day = 0; day < 5; day++) { step(city, loaded.sim); step(control, expected); }
+  assert.deepEqual(loaded.sim, expected);
+  const text = encodeSaveFile({ ...loaded, city: city.serialize() });
+  assert.doesNotMatch(text, /wish/i);
+  assert.deepEqual(decodeSaveFile(text).sim, expected);
+ }
+});

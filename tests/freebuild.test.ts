@@ -8,7 +8,6 @@ import { MILESTONES, floorCap, canUse } from '../src/progress';
 import { readSave, toStored, migrate, loadCity, SAVE_VERSION, SaveContentError } from '../src/savefile';
 import { SimHost, type FromHost } from '../src/simhost';
 import { cityLine } from '../src/saving';
-import { rewardText } from '../src/wishes';
 import { FESTIVAL } from '../src/festivals';
 
 // Free build (#84): money no limit, everything unlocked, the whole map open; the sim itself runs as usual.
@@ -63,7 +62,6 @@ test('free build: milestones are passed and announced, with no reward; month end
  for (let d = 0; d < 60; d++) { const r = step(city, s); passed.push(...r.milestones.map(m => m.name)); assert.equal(s.money, FREE_MONEY); }
  assert.ok(passed.length >= 3, `milestones still come: ${passed.join(' ')}`);
  assert.ok(s.history.every(p => p.money === FREE_MONEY), 'month points say no limit too');
- assert.equal(rewardText('bus', s.free), '一句谢谢'); assert.equal(rewardText('park', s.free), '居民心情小升一阵');
 });
 
 test('free build: residents, commuting and food run exactly as in a usual city (only the money differs)', () => {

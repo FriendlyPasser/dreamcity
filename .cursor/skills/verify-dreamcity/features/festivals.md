@@ -6,12 +6,12 @@ City events (城市小事, 15 kinds, including the age events 入学式, 成人�
 
 ## Sub-features
 
-- `fest-chip`: `#fest` text and classes, and its `title` (liveliness inputs, last year's attendance).
+- `fest-chip`: `#fest` text and classes, and its `title` (liveliness inputs, last year's attendance; may also include `节日经费：…` when funding is not 不拨, and liveliness parts such as `神社覆盖 %`).
 - `fest-notice`: status line `再过 N 天是X。…` once when the 7-day notice window opens, `X开始了。…` on day 1.
 - `fest-decor`: `window.dreamcity.festive.pieces > 0` while on, 0 off; `festival` is the running festival id or null.
 - `fest-fireworks`: `festive.bursts` / `sparks` rise at night while the game runs; always 0 under prefers-reduced-motion (`festive.reduced`).
 - `fest-crowd`: `festive.crowd` (0–1) multiplies pedestrians.
-- `fest-summary`: toast `今年的X来了 N 人，…` on the last day; `sim.festLast[i]` holds the attendance.
+- `fest-summary`: toast `今年的X来了 N 人，…` on the last day; when tourists attended it may insert `其中游客 N 人。`; `sim.festLast[i]` holds the attendance.
 - `event-place`: `#event-place` reads `地点：<street>` when the event has a spot.
 - `event-trace`: `sim.traces` entries `{kind, at, until}`; `festive.marks` counts traces drawn in view.
 - `event-undo`: Ctrl+Z after an answer restores money, mood and the pending event, and removes the trace.
