@@ -3,7 +3,7 @@ import { cityShown } from './goals';
 import { Application, Container, Graphics, Rectangle } from 'pixi.js';
 import { AutoBuildUI } from './autobuildui';
 
-import { project, unproject, rotateCamera, screenL, type Camera, type Facing } from './camera';
+import { project, unproject, rotateCamera, cameraTurnFade, screenL, type Camera, type Facing } from './camera';
 import { City, iso as defaultIso, zoomAt, seeded, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone } from './core';
 import { ArtCache, mix } from './art';
 import { newState, openDemo, census, computeDemand, dateLabel, type SimState, type Analysis } from './sim';
@@ -372,15 +372,12 @@ const input=new Input({
 });
 input.bindPointer(app.canvas);
 function zoom(value:number,x=innerWidth/2,y=innerHeight/2){camera={...camera,...zoomAt(camera,{x,y},Math.max(.3,Math.min(2.5,value)))};render();}
-let turnFade:Animation|undefined;
+const fadeTurn=cameraTurnFade(app.canvas);
 function rotate(delta:-1|1){
  if(input.gesture.down||dialogOpen())return;
  endParty();
  camera=rotateCamera(camera,{x:innerWidth/2,y:innerHeight/2},delta);
- hover=null;toolsUI.showCostTag(null);growth.clear();
- render();
- turnFade?.cancel();
- if(!reducedMotion.matches)turnFade=app.canvas.animate([{opacity:.64},{opacity:1}],{duration:180,easing:'ease-out'});
+ hover=null;toolsUI.showCostTag(null);growth.clear();render();fadeTurn(reducedMotion.matches);
 }
 function toggleGrid(){grid=!grid;const b=$('#grid');b.textContent=grid?zh('▦ 隐藏网格'):zh('▦ 网格');b.setAttribute('aria-pressed',String(grid));groundChunks.paintGround();}
 $('#grid').onclick=toggleGrid;
@@ -547,8 +544,7 @@ function ambientFrame(dt:number){
  const text=`${night>.5?'☾':ambience.mix.rain>.5?'☂':ambience.mix.snow>.5?'❄':'☀'} ${clockLabel(ambience.time)} · ${SEASON_LABEL[season]} · ${WEATHER_LABEL[ambience.weather]}`;
  if(text!==clockText){clockText=text;$('#clock').textContent=text;}
 }
-// Read-only diagnostics used by manual/browser acceptance checks.
-
+// Diagnostics used by browser acceptance checks.
 Object.defineProperty(window,'dreamcity',{get:()=>({buildings:city.buildings.size,visible:ordered.length,textures:cache.size,get textureBytes(){return cache.rgbaBytes;},camera:{...camera},frames:[...frames],mapSize:city.size,stress,tool,cars:vehicles.count,vans:vehicles.vans,trucks:vehicles.trucks,garbageTrucks:vehicles.garbageTrucks,buses:vehicles.buses,ferries:vehicles.ferries,trains:vehicles.trains,trams:vehicles.trams,metros:vehicles.metros,underground:underground.on,pathStats:vehicles.pathStats,sim:{...sim},
  planes:vehicles.planes,
  pedestrians:Object.freeze({child:scene.lifeWalkers().filter(w=>w.kind==='child').length,elder:scene.lifeWalkers().filter(w=>w.kind==='elder').length,adult:scene.lifeWalkers().filter(w=>w.kind==='adult').length}),

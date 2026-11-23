@@ -33,6 +33,14 @@ export function rotateCamera(camera: Camera, pivot: Point, delta: -1 | 1): Camer
  return {x:pivot.x-q.x*zoom,y:pivot.y-q.y*zoom,zoom,facing};
 }
 
+export function cameraTurnFade(canvas: HTMLCanvasElement) {
+ let fade: Animation | undefined;
+ return (reducedMotion: boolean) => {
+  fade?.cancel();
+  fade=reducedMotion?undefined:canvas.animate([{opacity:.64},{opacity:1}],{duration:180,easing:'ease-out'});
+ };
+}
+
 export function viewFootprint(b: Footprint, facing: Facing): Footprint {
  const a = viewTile(b.x,b.y,facing), z = viewTile(b.x+b.w,b.y+b.d,facing);
  return {x:Math.min(a.x,z.x),y:Math.min(a.y,z.y),w:Math.abs(z.x-a.x),d:Math.abs(z.y-a.y)};
