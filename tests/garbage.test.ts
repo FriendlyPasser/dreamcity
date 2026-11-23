@@ -31,11 +31,6 @@ test('power-only garbage planning matches full analysis without collection work'
  }
  const city=new City(16);assert.equal(garbagePower(city,1,false,roadAccess(city,ROAD_REACH),roadComponents(city)),0);
 });
-test('power-only network unions match reconnecting the physical road',()=>{
- const {city,sim,station}=waste();station.store=1000;city.roads[20*64+19]=0;
- const power=garbagePower(city,1,false,roadAccess(city,ROAD_REACH),roadComponents(city),()=>0);
- city.roads[20*64+19]=1;assert.equal(power,analyze(city,sim).garbage.power);
-});
 function undoable(city: City, sim: ReturnType<typeof newState>, e: Edit) {
  const before = beginUndo(city, sim, e)!; assert.ok(before); assert.ok(applyEdit(city, sim, e).ok);
  return finishUndo(city, sim, before);

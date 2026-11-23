@@ -21,18 +21,17 @@ export type GarbagePlan = {
  raw: Map<number, { daily: number; appl: number }>; power: number; flow: Float32Array; trips: GarbageTrip[];
 };
 
-export function garbagePower(city: City, budget: number, sorting: boolean, access: Int32Array, comp: Int32Array, networkOf=(c:number)=>c) {
+export function garbagePower(city: City, budget: number, sorting: boolean, access: Int32Array, comp: Int32Array) {
  const empty=new Float32Array(0);
- return planGarbage(city,budget,sorting,access,comp,empty,0,()=>empty,{powerOnly:true,networkOf}).power;
+ return planGarbage(city,budget,sorting,access,comp,empty,0,()=>empty,true).power;
 }
 
-export function planGarbage(city: City, budget: number, sorting: boolean, access: Int32Array, comp: Int32Array, coverage: Float32Array, walkReach: number, reach: (b: Building, radius: number) => Float32Array, options: {powerOnly?:boolean;networkOf?:(component:number)=>number} = {}): GarbagePlan {
- const out: GarbagePlan = { processed: new Map(), consumed: new Map(), collected: new Map(), removed: new Map(), recyclable: new Map(), raw: new Map(), power: 0, flow: new Float32Array(options.powerOnly?0:city.size*city.size), trips: [] };
+export function planGarbage(city: City, budget: number, sorting: boolean, access: Int32Array, comp: Int32Array, coverage: Float32Array, walkReach: number, reach: (b: Building, radius: number) => Float32Array, powerOnly=false): GarbagePlan {
+ const out: GarbagePlan = { processed: new Map(), consumed: new Map(), collected: new Map(), removed: new Map(), recyclable: new Map(), raw: new Map(), power: 0, flow: new Float32Array(powerOnly?0:city.size*city.size), trips: [] };
  const share = sorting ? .6 : .25;
  const buildings = [...city.buildings.values()].sort((a, b) => a.id-b.id), stations = buildings.filter(b => b.kind === 'garbage');
  if (!stations.length) return out;
- const network=(r:number)=>options.networkOf?options.networkOf(comp[r]):comp[r];
- const net = (b: Building) => { const r = buildingAccess(city, b, access); return r < 0 ? -1 : network(r); };
+ const net = (b: Building) => { const r = buildingAccess(city, b, access); return r < 0 ? -1 : comp[r]; };
  const processors = buildings.filter(b => isWaste(b.kind) && b.kind !== 'garbage' && net(b) >= 0);
  for (const station of stations) {
   const roots = new Set<number>();
@@ -40,7 +39,7 @@ export function planGarbage(city: City, budget: number, sorting: boolean, access
    for (const j of neighbours(y*city.size+x, city.size)) if (j >= 0 && city.roads[j]) roots.add(j);
   }
   if (!roots.size) continue;
-  const networks = new Set([...roots].map(network));
+  const networks = new Set([...roots].map(i=>comp[i]));
   const stored = station.store ?? 0; let left = stored, recyclable = Math.min(stored, station.recyclable ?? stored*share);
   const send = (kind: 'recycler' | 'incinerator' | 'landfill', limit: number) => {
    let sent = 0;
@@ -59,7 +58,7 @@ export function planGarbage(city: City, budget: number, sorting: boolean, access
   send('recycler', recyclable); send('incinerator', left); send('landfill', left);
   out.consumed.set(station.id, stored-left);
   out.recyclable.set(station.id, recyclable);
-  if(options.powerOnly)continue;
+  if(powerOnly)continue;
   let room = Math.min(GARBAGE.collect*budget, GARBAGE.storeCap-left), collected = 0;
   if (room <= 0) continue;
   const cov = reach(station, Math.round(GARBAGE.radius*Math.sqrt(budget)));

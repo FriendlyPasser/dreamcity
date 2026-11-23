@@ -21,17 +21,14 @@ export function roadReservations(city:City, roads:number[], empty:(x:number,y:nu
 }
 
 export function developmentRoad(city:City,sim:SimState,roads:number[],empty:(x:number,y:number)=>boolean,
- available:(x:number,y:number)=>boolean,safe:(patch:number[])=>boolean,reserved:Uint8Array,distance:(x:number,y:number)=>number,reserve:number,comp:Int32Array,
- repairReserve?:(a:Point,b:Point,joined:ReadonlySet<number>,component:number)=>number|undefined){
- const n=city.size,origins:{a:Point;dx:number;dy:number}[]=[],groups:number[][]=[];
- for(let i=0;i<comp.length;i++)if(comp[i]>=0)(groups[comp[i]]??=[]).push(i);
+ available:(x:number,y:number)=>boolean,safe:(patch:number[])=>boolean,reserved:Uint8Array,distance:(x:number,y:number)=>number,reserve:number){
+ const n=city.size,origins:{a:Point;dx:number;dy:number}[]=[];
  for(const i of roads)for(const [dx,dy] of DIRECTIONS)origins.push({a:{x:i%n+dx,y:((i/n)|0)+dy},dx,dy});
  if(!roads.length)for(let k=0;k<n;k++){
   origins.push({a:{x:0,y:k},dx:1,dy:0},{a:{x:n-1,y:k},dx:-1,dy:0},{a:{x:k,y:0},dx:0,dy:1},{a:{x:k,y:n-1},dx:0,dy:-1});
  }
  let best:Edit|undefined,score=0,needed=Infinity,water=false,closed=false;
  for(const {a,dx,dy} of origins){
-  const component=city.inside(a.x-dx,a.y-dy)?comp[(a.y-dy)*n+a.x-dx]:-1;
   const path:number[]=[];
   for(let k=0;k<STREET_LENGTH;k++){
    const x=a.x+dx*k,y=a.y+dy*k;
@@ -43,17 +40,11 @@ export function developmentRoad(city:City,sim:SimState,roads:number[],empty:(x:n
    path.push(y*n+x);
   }
   if(!path.length)continue;
-  const lengths=repairReserve?Array.from({length:path.length},(_,i)=>i+1):[1,2,3,6,STREET_LENGTH,path.length,Math.floor((sim.money-reserve)/(ROAD_LEVELS[1].cost+ROAD_LEVELS[1].upkeep))];
+  const lengths=[3,6,STREET_LENGTH,path.length,Math.floor((sim.money-reserve)/(ROAD_LEVELS[1].cost+ROAD_LEVELS[1].upkeep))];
   for(const length of new Set(lengths)){
-   if(length<1 || length>path.length)continue;
+   if(length<3 || length>path.length)continue;
    const b={x:a.x+dx*(length-1),y:a.y+dy*(length-1)},newRoad=new Set(path.slice(0,length)),reach=new Set<number>();
-   const joined=new Set<number>();
-   for(const i of newRoad)for(const j of neighbours(i,n))if(j>=0 && comp[j]>=0 && comp[j]!==component)joined.add(comp[j]);
-   if(!repairReserve && length<3 && !joined.size)continue;
-   const nextReserve=repairReserve?repairReserve(a,b,joined,component):reserve;
-   if(nextReserve===undefined)continue;
-   const queue=repairReserve?[]:[...newRoad,...[...joined].flatMap(c=>groups[c])];
-   if(!repairReserve)for(const i of queue)for(let oy=-ROAD_REACH;oy<=ROAD_REACH;oy++)for(let ox=-ROAD_REACH;ox<=ROAD_REACH;ox++){
+   for(const i of newRoad)for(let oy=-ROAD_REACH;oy<=ROAD_REACH;oy++)for(let ox=-ROAD_REACH;ox<=ROAD_REACH;ox++){
     const x=i%n+ox,y=((i/n)|0)+oy;
     if(Math.abs(ox)+Math.abs(oy)<=ROAD_REACH && empty(x,y) && !newRoad.has(y*n+x))reach.add(y*n+x);
    }
@@ -64,15 +55,51 @@ export function developmentRoad(city:City,sim:SimState,roads:number[],empty:(x:n
     if(safe(patch) && patch.every(j=>!reserved[j] && !newRoad.has(j) && empty(j%n,(j/n)|0) && (reach.has(j)||available(j%n,(j/n)|0))))
      for(const j of patch)if(!available(j%n,(j/n)|0))usable.add(j);
    }
-   if(!repairReserve && !usable.size)continue;
+   if(!usable.size)continue;
    const plan=roadPlan(city,sim.money,a,b,1);
    if(plan.blocked || plan.closed || plan.bridges || roadPlanRule(city,sim,plan,1))continue;
-   const cost=plan.cost+nextReserve+Math.ceil(length*ROAD_LEVELS[1].upkeep);
+   const cost=plan.cost+reserve+Math.ceil(length*ROAD_LEVELS[1].upkeep);
    if(cost>sim.money){needed=Math.min(needed,cost);continue;}
-   const joinedSize=[...joined].reduce((sum,c)=>sum+groups[c].length,0);
-   const value=Math.max(1,usable.size+joinedSize)/(1+distance((a.x+b.x)/2,(a.y+b.y)/2)/256)/(repairReserve?length:1);
+   const value=usable.size/(1+distance((a.x+b.x)/2,(a.y+b.y)/2)/256);
    if(value>score){score=value;best={t:'road',a,b,level:1};}
   }
  }
  return {edit:best,needed,water,closed};
+}
+
+export function repairRoad(city:City,sim:SimState,roads:number[],connected:Uint8Array,comp:Int32Array,empty:(x:number,y:number)=>boolean,reserve:number):Edit|undefined {
+ if(!roads.length || sim.money<reserve+ROAD_LEVELS[1].cost)return;
+ const n=city.size,N=n*n,near=new Uint8Array(N).fill(ROAD_REACH+1),targets=new Uint8Array(N);
+ for(let i=0;i<N;i++){
+  const b=city.cells[i]?city.at(i%n,(i/n)|0):undefined;
+  if(city.zones[i] || b && b.kind!=='tree' && b.kind!=='decor')near[i]=0;
+ }
+ for(let i=0;i<N;i++)near[i]=Math.min(near[i],i%n?near[i-1]+1:near[i],i>=n?near[i-n]+1:near[i]);
+ for(let i=N-1;i>=0;i--){
+  near[i]=Math.min(near[i],i%n<n-1?near[i+1]+1:near[i],i<N-n?near[i+n]+1:near[i]);
+  if(comp[i]>=0 && !connected[i] && near[i]<=ROAD_REACH)targets[comp[i]]=1;
+ }
+ if(!targets.some(Boolean))return;
+ const dist=new Int8Array(N).fill(-1),prev=new Int32Array(N).fill(-1),queue=[...roads];
+ for(const i of roads)dist[i]=0;
+ for(let h=0;h<queue.length;h++){
+  const i=queue[h];
+  for(const j of neighbours(i,n)){
+   if(j<0)continue;
+   if(comp[j]>=0){
+    if(!dist[i] || connected[j] || !targets[comp[j]])continue;
+    const path:number[]=[];for(let k=i;dist[k]>0;k=prev[k])path.push(k);
+    const first=path[path.length-1],last=path[0],cells=new Set(path);
+    for(const [a,b] of [[first,last],[last,first]]){
+     const start={x:a%n,y:(a/n)|0},end={x:b%n,y:(b/n)|0},plan=roadPlan(city,sim.money,start,end,1);
+     if(plan.path.length!==path.length || !plan.path.every(p=>cells.has(p.y*n+p.x)))continue;
+     if(!plan.ok || plan.bridges || plan.changed.length || roadPlanRule(city,sim,plan,1))continue;
+     if(plan.cost+reserve+Math.ceil(path.length*ROAD_LEVELS[1].upkeep)>sim.money)continue;
+     return {t:'road',a:start,b:end,level:1};
+    }
+   }else if(dist[i]<STREET_LENGTH && dist[j]<0 && empty(j%n,(j/n)|0)){
+    dist[j]=dist[i]+1;prev[j]=i;queue.push(j);
+   }
+  }
+ }
 }
