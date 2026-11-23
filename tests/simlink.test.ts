@@ -47,3 +47,40 @@ test('dumps resolve with the host state after earlier edits, and time out when u
  const d = await p; assert.equal(d.sim.cityName, '回声'); assert.equal(d.city.buildings.length, city.buildings.size);
  await assert.rejects(r.link.dump(5), /dump timeout/);
 });
+
+test('with maxUnseen the worker calendar waits for the main thread to handle its snapshots (#228)', () => {
+ const posted: unknown[] = [], host = new SimHost(s => posted.push(s), () => 0);
+ host.maxUnseen = 2;
+ host.handle({ type: 'load', seq: 1, city: createDemo().serialize(), sim: newState(4) });
+ for (let i = 0; i < 10; i++) host.tick(DAY_MS[1]);
+ assert.equal(posted.length, 2, 'stops after two unhandled snapshots');
+ const day = host.sim.day;
+ host.handle({ type: 'seen' });
+ host.tick(DAY_MS[1]); host.tick(DAY_MS[1]);
+ assert.equal(posted.length, 3);
+ assert.equal(host.sim.day, day + 1, 'one more day per handled snapshot');
+});
+
+test('the worker link reports every snapshot it handles, so a throttled host keeps running', () => {
+ const r = rig(), city = createDemo(), sim = newState(4);
+ r.host.maxUnseen = 2;
+ r.link.load(city, sim); r.deliver();
+ for (let d = 0; d < 6; d++) { r.host.tick(DAY_MS[1]); r.receive(); r.deliver(); }
+ assert.equal(r.got.length, 6);
+ r.link.load(city, sim);
+ r.host.tick(DAY_MS[1]); r.receive(); r.deliver();
+ r.host.tick(DAY_MS[1]); r.receive(); r.deliver();
+ assert.equal(r.got.at(-1)!.use, 'current', 'snapshots of the previous city are reported too');
+});
+
+test('snapshots of the previous city still count against maxUnseen until the main thread reports them', () => {
+ const posted: unknown[] = [], host = new SimHost(s => posted.push(s), () => 0), city = createDemo().serialize();
+ host.maxUnseen = 2;
+ host.handle({ type: 'load', seq: 1, city, sim: newState(4) });
+ host.tick(DAY_MS[1]); host.tick(DAY_MS[1]);
+ host.handle({ type: 'load', seq: 2, city, sim: newState(4) });
+ for (let i = 0; i < 5; i++) host.tick(DAY_MS[1]);
+ assert.equal(posted.length, 2, 'the two in flight still hold their slots');
+ host.handle({ type: 'seen' }); host.tick(DAY_MS[1]); host.tick(DAY_MS[1]);
+ assert.equal(posted.length, 3);
+});

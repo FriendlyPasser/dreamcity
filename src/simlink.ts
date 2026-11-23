@@ -39,11 +39,12 @@ export class SimLink {
   if (m.type === 'ack') { this.on.ack(m); return; }
   if (m.type === 'dump') { this.dumps.get(m.id)?.(m); this.dumps.delete(m.id); return; }
   const use = this.ledger.snapshot(m.seq);
-  if (use === 'old-city') return;
+  if (use === 'old-city') { this.port.postMessage({ type: 'seen' }); return; }
   if (m.buildingMonth !== undefined) this.buildingMonth = m.buildingMonth;
   m.sim.buildingMonth = this.buildingMonth;
   // Every delta of this city is merged, stale ones included: later ones build on it.
   this.mirror.apply(m.buildings);
-  this.on.snapshot(m, use, use === 'current' ? this.mirror.list(m.buildings) : null);
+  try { this.on.snapshot(m, use, use === 'current' ? this.mirror.list(m.buildings) : null); }
+  finally { this.port.postMessage({ type: 'seen' }); }
  }
 }
