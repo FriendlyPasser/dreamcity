@@ -35,6 +35,19 @@ test('undoing line deletion after a day restores stops but not stale rider days'
  assert.equal(s.lines[0].riderDays, undefined);
 });
 
+test('undoing a new line ignores rider observation changes but still refuses route changes', () => {
+ const { c, a, b } = corridor(), s = town();
+ const e: Edit = { t: 'line', line: line([a, b], { id: 0 }) }, pre = beginUndo(c, s, e)!;
+ assert.ok(applyEdit(c, s, e).ok); const rec = finishUndo(c, s, pre);
+ step(c, s);
+ assert.notEqual(s.lines[0].riderDays, undefined);
+ s.lines[0].stops.reverse();
+ assert.equal(applyEdit(c, s, { t: 'undo', rec }).ok, false);
+ s.lines[0].stops.reverse();
+ assert.ok(applyEdit(c, s, { t: 'undo', rec }).ok);
+ assert.deepEqual(s.lines, []);
+});
+
 test('vehicles: a line with more vehicles carries more and costs more, at every budget', () => {
  const { c, a, b } = corridor();
  for (const budget of [.5, 1, 1.5]) {

@@ -161,7 +161,10 @@ function undoWish(sim: SimState, u: UndoRecord, r: NonNullable<UndoRecord['wish'
  return { ok: true, msg: `已撤销${u.label}。` };
 }
 const copyLines = (l: BusLine[]) => l.map(x => ({ ...x, stops: [...x.stops] }));
-const sameLines = (a: BusLine[], b: BusLine[]) => JSON.stringify(a)===JSON.stringify(b);
+const sameLines = (a: BusLine[], b: BusLine[]) => {
+ const routes = (lines: BusLine[]) => lines.map(({ riderDays: _, ...line }) => line);
+ return JSON.stringify(routes(a))===JSON.stringify(routes(b));
+};
 const sameList = (a: readonly number[], b: readonly number[]) => a.length===b.length && a.every((v, k) => v===b[k]);
 export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnType<typeof beginUndo>>): UndoRecord {
  const ids = idsOn(city, pre.cells);
