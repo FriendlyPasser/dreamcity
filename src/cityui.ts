@@ -118,8 +118,8 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  function newCity(guided:boolean,name:string){const mode=pickedMode();view.hud.setDemo(false);
   if(mode==='challenge'){const id=pickedChallenge(),ch=challengeById(id)!,c=createChallenge(id,MAP_SIZE),s=actions.freshSim(c);startChallenge(s,id);s.tutorial=-1;s.cityName=normalizeCityName(name||ch.name);playCity(c,s);actions.selectTool('road');
    actions.status(zh`「${shown(s.cityName)}」：挑战「${ch.name}」。${ch.goal}月份从今天算起，设置里看进度。`);return;}
-  const c=createNew(MAP_SIZE,{preset:pickedPreset(),seed:(Math.random()*2**31)>>>0}),s=actions.freshSim(c),free=mode==='free';s.tutorial=guided?0:-1;s.cityName=normalizeCityName(name);if(free)applyEdit(c,s,{t:'freeBuild'});playCity(c,s);actions.selectTool(guided?'service':'road');if(guided)actions.selectService('utility');actions.status(zh`「${s.cityName}」：一片新的${PRESET_LABEL[c.land!.preset]}${free?zh('，自由建造：资金不限，整张地图都开放'):''}。先在大道边建一座水电站，再拖出第一条街吧。`);}
- function demoCity(name:string){const c=openDemo(),s=actions.freshSim(c);s.cityName=normalizeCityName(name||DEMO_NAME);view.hud.setDemo(true);playCity(c,s);actions.status(zh`欢迎来到「${s.cityName}」。铺路、划区，看城市慢慢长大。`);}
+  const c=createNew(MAP_SIZE,{preset:pickedPreset(),seed:(Math.random()*2**31)>>>0}),s=actions.freshSim(c),free=mode==='free';s.tutorial=guided?0:-1;s.cityName=normalizeCityName(name);if(free)applyEdit(c,s,{t:'freeBuild'});playCity(c,s);actions.selectTool(guided?'service':'road');if(guided)actions.selectService('utility');actions.status(zh`「${shown(s.cityName)}」：一片新的${PRESET_LABEL[c.land!.preset]}${free?zh('，自由建造：资金不限，整张地图都开放'):''}。先在大道边建一座水电站，再拖出第一条街吧。`);}
+ function demoCity(name:string){const c=openDemo(),s=actions.freshSim(c);s.cityName=normalizeCityName(name||DEMO_NAME);view.hud.setDemo(true);playCity(c,s);actions.status(zh`欢迎来到「${shown(s.cityName)}」。铺路、划区，看城市慢慢长大。`);}
  const confirmDlg=$<HTMLDialogElement>('#confirm-dialog');
  let confirmResolve:((choice:string)=>void)|null=null;
  // A modal with the given choices ([value, label, primary?]); Esc answers 'cancel'. The first choice gets focus.

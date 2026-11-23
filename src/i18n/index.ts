@@ -62,6 +62,8 @@ export function zh(text: string | TemplateStringsArray, ...args: unknown[]): str
  return look(key, args, () => join(text, args));
 }
 /** Text that was stored before it could be translated (a save's installment label, a default city name): shown in the current language when it is one of ours. */
+// A short label where English needs a tighter word than the shared translation (toolbar, demand meters).
+export const pick = (zhText: string, en: string) => isEn ? en : zhText;
 export const shown = (stored: string) => zh(stored);
 /** A whole number in the interface's style (1,234). */
 export const num = (v: number, opts?: Intl.NumberFormatOptions) => v.toLocaleString(LOCALE, opts);

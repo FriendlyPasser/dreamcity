@@ -1,6 +1,6 @@
 // Growth album dialog (#83 part 2), opened from 我的城市: the city's milestone pictures in order, a 现在 picture for the
 // city being played, and 导出拼图 to save them as one sheet. Reads only; pictures are taken by main.ts at each milestone.
-import { zh } from './i18n';
+import { zh, shown as named } from './i18n';
 import { collageFileName, collageLayout, photoCaption, THUMB, type AlbumPhoto } from './album'
 
 export type AlbumHooks = {
@@ -56,7 +56,7 @@ async function exportCollage() {
   const L = collageLayout(shown.length), cv = document.createElement('canvas'); cv.width = L.width; cv.height = L.height
   const g = cv.getContext('2d')!, serif = '"Source Han Serif SC","Noto Serif SC","Songti SC",serif', sans = '"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif'
   g.fillStyle = '#fbf3e1'; g.fillRect(0, 0, L.width, L.height)
-  g.fillStyle = '#5e524b'; g.font = `500 30px ${serif}`; g.textBaseline = 'alphabetic'; g.fillText(zh`${cityName} · 成长相册`, L.pad, L.head)
+  g.fillStyle = '#5e524b'; g.font = `500 30px ${serif}`; g.textBaseline = 'alphabetic'; g.fillText(zh`${named(cityName)} · 成长相册`, L.pad, L.head)
   const imgs = await Promise.all(shown.map(s => load(s.image)))
   shown.forEach((s, i) => {
    const { x, y } = L.at(i)
@@ -65,7 +65,7 @@ async function exportCollage() {
    g.fillStyle = '#5e524b'; g.font = `500 17px ${serif}`; g.fillText(s.title, x, y+L.cell.h+22)
    g.fillStyle = '#8a7d72'; g.font = `12px ${sans}`; g.fillText(s.line, x, y+L.cell.h+40)
   })
-  const a = document.createElement('a'), file = collageFileName(cityName)
+  const a = document.createElement('a'), file = collageFileName(named(cityName))
   a.download = file; a.href = cv.toDataURL('image/png'); a.click()
   hooks.status(zh`成长相册拼图已存到本机：${file}（${L.width}×${L.height}）。`)
  } catch { hooks.fail(zh('拼图没存成：浏览器限制了画布导出。')) }

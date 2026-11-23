@@ -1,5 +1,5 @@
 // Tool bar, density picker, info layers and rail icons — presentation catalogs only (#30). No DOM, no game state.
-import { zh } from './i18n';
+import { zh, pick } from './i18n';
 import { SERVICE_KINDS, type Zone, type ServiceKind } from './core';
 import { ROAD_COST, TREE_COST, SERVICES } from './sim';
 import { DECORS } from './decor';
@@ -9,9 +9,9 @@ export const TOOLS:Tool[]=['select','road','zoneR','zoneC','zoneI','service','tr
 export const TOOL_INFO:Record<Tool,{icon:string;label:string;desc:string;hint:string}>={
  select:{icon:'↖',label:zh('浏览'),desc:zh('浏览城市'),hint:zh('拖动画面探索')},
  road:{icon:'═',label:zh('道路'),desc:zh('道路'),hint:zh`拖动铺设 L 形道路 · 可选小路 / 街道 / 大道 · 街道 ¥${ROAD_COST}/格`},
- zoneR:{icon:'⌂',label:zh('住宅区'),desc:zh('住宅区'),hint:zh('拖动框选 · 靠近道路的空地会长出住宅')},
- zoneC:{icon:'▤',label:zh('商业区'),desc:zh('商业区'),hint:zh('拖动框选 · 居民多了，小店就会开张')},
- zoneI:{icon:'⚙',label:zh('工业区'),desc:zh('工业区'),hint:zh('拖动框选 · 提供岗位；可选工业、科技园或农业')},
+ zoneR:{icon:'⌂',label:pick('住宅区','Homes'),desc:zh('住宅区'),hint:zh('拖动框选 · 靠近道路的空地会长出住宅')},
+ zoneC:{icon:'▤',label:pick('商业区','Shops'),desc:zh('商业区'),hint:zh('拖动框选 · 居民多了，小店就会开张')},
+ zoneI:{icon:'⚙',label:pick('工业区','Industry'),desc:zh('工业区'),hint:zh('拖动框选 · 提供岗位；可选工业、科技园或农业')},
  service:{icon:'⚑',label:zh('公共'),desc:zh('公共设施'),hint:zh('选一种设施，点击临路空地建造 · 2×2')},
  transit:{icon:'⊟',label:zh('公交'),desc:zh('公交、电车、地铁、渡轮与线路'),hint:zh('建站：点击路边空地 · 线路：依次点击车站，再点「开通」 · 街区起铺电车轨道，梦城起建地铁 · 河港起连接客运码头')},
  tree:{icon:'♧',label:zh('树木'),desc:zh('树木与街景装饰'),hint:zh(`点击种树或摆装饰 · 不必临街 · 提升周边地价`)},
