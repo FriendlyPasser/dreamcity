@@ -26,7 +26,7 @@ import { Vehicles } from './vehicles';
 import { seasonOf, type Season } from './seasons';
 import { Ambience } from './ambience';
 import { Sound } from './audio';
-import { normalizeCityName, DEFAULT_CITY_NAME, DEMO_CITY_NAME } from './goals';
+import { normalizeCityName, DEFAULT_CITY_NAME, DEMO_CITY_NAME, cityShown } from './goals';
 import { softById } from './events';
 import { SPEED_GLYPH, SPEED_LABEL, PAUSE_ICON, type Tool, type Layer } from './tools';
 import { createChallenge, startChallenge, challengeById } from './challenges';
@@ -117,9 +117,9 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  // A challenge is its fixed map (challenges.ts), a fresh sim turned into its start, and no guide.
  function newCity(guided:boolean,name:string){const mode=pickedMode();view.hud.setDemo(false);
   if(mode==='challenge'){const id=pickedChallenge(),ch=challengeById(id)!,c=createChallenge(id,MAP_SIZE),s=actions.freshSim(c);startChallenge(s,id);s.tutorial=-1;s.cityName=normalizeCityName(name||ch.name);playCity(c,s);actions.selectTool('road');
-   actions.status(zh`「${shown(s.cityName)}」：挑战「${ch.name}」。${ch.goal}月份从今天算起，设置里看进度。`);return;}
-  const c=createNew(MAP_SIZE,{preset:pickedPreset(),seed:(Math.random()*2**31)>>>0}),s=actions.freshSim(c),free=mode==='free';s.tutorial=guided?0:-1;s.cityName=normalizeCityName(name);if(free)applyEdit(c,s,{t:'freeBuild'});playCity(c,s);actions.selectTool(guided?'service':'road');if(guided)actions.selectService('utility');actions.status(zh`「${shown(s.cityName)}」：一片新的${PRESET_LABEL[c.land!.preset]}${free?zh('，自由建造：资金不限，整张地图都开放'):''}。先在大道边建一座水电站，再拖出第一条街吧。`);}
- function demoCity(name:string){const c=openDemo(),s=actions.freshSim(c);s.cityName=normalizeCityName(name||DEMO_NAME);view.hud.setDemo(true);playCity(c,s);actions.status(zh`欢迎来到「${shown(s.cityName)}」。铺路、划区，看城市慢慢长大。`);}
+   actions.status(zh`「${cityShown(s.cityName)}」：挑战「${ch.name}」。${ch.goal}月份从今天算起，设置里看进度。`);return;}
+  const c=createNew(MAP_SIZE,{preset:pickedPreset(),seed:(Math.random()*2**31)>>>0}),s=actions.freshSim(c),free=mode==='free';s.tutorial=guided?0:-1;s.cityName=normalizeCityName(name);if(free)applyEdit(c,s,{t:'freeBuild'});playCity(c,s);actions.selectTool(guided?'service':'road');if(guided)actions.selectService('utility');actions.status(zh`「${cityShown(s.cityName)}」：一片新的${PRESET_LABEL[c.land!.preset]}${free?zh('，自由建造：资金不限，整张地图都开放'):''}。先在大道边建一座水电站，再拖出第一条街吧。`);}
+ function demoCity(name:string){const c=openDemo(),s=actions.freshSim(c);s.cityName=normalizeCityName(name||DEMO_NAME);view.hud.setDemo(true);playCity(c,s);actions.status(zh`欢迎来到「${cityShown(s.cityName)}」。铺路、划区，看城市慢慢长大。`);}
  const confirmDlg=$<HTMLDialogElement>('#confirm-dialog');
  let confirmResolve:((choice:string)=>void)|null=null;
  // A modal with the given choices ([value, label, primary?]); Esc answers 'cancel'. The first choice gets focus.
@@ -143,7 +143,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
   // An imported file becomes a new city in 我的城市; the current one is saved and stays in the list.
   const got=g;let note='';if(await switchCity(()=>{note=playSave(got);})){
    if(got.album?.length&&view.cityId)try{await saveStore.putAlbum(view.cityId,got.album);note+=zh`相册 ${got.album.length} 张也一起导入了。`;}catch(e){note+=zh`相册没导入：${saveErrorText(e)}。`;}
-   actions.status(zh`已导入「${shown(got.sim.cityName)}」：${dateLabel(got.sim.day)}，已加入「我的城市」。${note}`);}};
+   actions.status(zh`已导入「${cityShown(got.sim.cityName)}」：${dateLabel(got.sim.day)}，已加入「我的城市」。${note}`);}};
  // Top-bar drawers: finance / settings. One open at a time.
  const DRAWER_BTNS:Record<string,string>={finance:'hud-money',settings:'btn-settings'};
  function closeDrawers(){for(const id of Object.keys(DRAWER_BTNS)){const d=$(`#drawer-${id}`);d.hidden=true;const b=$(`#${DRAWER_BTNS[id]}`);b.setAttribute('aria-pressed','false');}}
@@ -175,23 +175,23 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
   renderPersist();
   $('#city-list-box').hidden=!cityList.length;
   $('#city-list').replaceChildren(...cityList.map(m=>{const li=document.createElement('li'),here=m.id===view.cityId;li.className=here?'slot current':'slot';li.dataset.city=m.id;
-   const t=document.createElement('span'),n=document.createElement('b');n.textContent=shown(m.name);t.append(n,cityLine(m,dateLabel));
+   const t=document.createElement('span'),n=document.createElement('b');n.textContent=cityShown(m.name);t.append(n,cityLine(m,dateLabel));
    // A stamped challenge (#84): a small red seal with the months it took.
    if(m.chDone&&m.challenge){const st=document.createElement('span');st.className='stamp';st.textContent=zh`${challengeById(m.challenge)?.name??zh('挑战')} · ${m.chMonths??0} 个月`;st.title=zh('挑战完成');t.append(st);}
-   const go=document.createElement('button');go.className='btn-text';go.textContent=here?zh('当前'):zh('继续');go.disabled=here;go.dataset.open=m.id;go.setAttribute('aria-label',here?zh`当前城市「${shown(m.name)}」`:zh`继续「${shown(m.name)}」`);go.onclick=()=>openCity(m);
-   const del=document.createElement('button');del.className='btn-text';del.textContent=zh('删除');del.disabled=here;del.setAttribute('aria-label',zh`删除「${shown(m.name)}」`);del.onclick=()=>removeCity(m);
-   const alb=document.createElement('button');alb.className='btn-text';alb.textContent=zh('相册');alb.dataset.album=m.id;alb.setAttribute('aria-label',zh`「${shown(m.name)}」的成长相册`);alb.onclick=()=>void openAlbum(m,here);
+   const go=document.createElement('button');go.className='btn-text';go.textContent=here?zh('当前'):zh('继续');go.disabled=here;go.dataset.open=m.id;go.setAttribute('aria-label',here?zh`当前城市「${cityShown(m.name)}」`:zh`继续「${cityShown(m.name)}」`);go.onclick=()=>openCity(m);
+   const del=document.createElement('button');del.className='btn-text';del.textContent=zh('删除');del.disabled=here;del.setAttribute('aria-label',zh`删除「${cityShown(m.name)}」`);del.onclick=()=>removeCity(m);
+   const alb=document.createElement('button');alb.className='btn-text';alb.textContent=zh('相册');alb.dataset.album=m.id;alb.setAttribute('aria-label',zh`「${cityShown(m.name)}」的成长相册`);alb.onclick=()=>void openAlbum(m,here);
    li.append(t,alb,go,del);return li;}));
  }
  async function openCity(m:CityMeta){let g:SaveGame|undefined;
-  try{g=await saveStore.getCity(m.id);}catch(e){return actions.fail(zh`读取「${shown(m.name)}」失败：${saveErrorText(e)}。当前城市没有变化。`);}
-  if(!g)return actions.fail(zh`找不到「${shown(m.name)}」的存档。`);
+  try{g=await saveStore.getCity(m.id);}catch(e){return actions.fail(zh`读取「${cityShown(m.name)}」失败：${saveErrorText(e)}。当前城市没有变化。`);}
+  if(!g)return actions.fail(zh`找不到「${cityShown(m.name)}」的存档。`);
   const got=g;leavingWelcome=true;welcome.close();welcomed();
-  let note='';if(await switchCity(()=>{note=playSave(got,m.id);}))actions.status(zh`欢迎回到「${shown(got.sim.cityName)}」：${dateLabel(got.sim.day)}。${note}`);
+  let note='';if(await switchCity(()=>{note=playSave(got,m.id);}))actions.status(zh`欢迎回到「${cityShown(got.sim.cityName)}」：${dateLabel(got.sim.day)}。${note}`);
   else openCities();}
  async function removeCity(m:CityMeta){
-  if(await askChoice(zh`删除「${shown(m.name)}」？`,zh`${cityLine(m,dateLabel)}。删除后无法找回；想留底可以先继续它再「导出」。`,[['cancel',zh('取消'),true],['ok',zh('删除')]])!=='ok')return;
-  try{await saveStore.deleteCity(m.id);actions.status(zh`已删除「${shown(m.name)}」。`);}catch(e){actions.fail(zh`删除失败：${saveErrorText(e)}。`);}
+  if(await askChoice(zh`删除「${cityShown(m.name)}」？`,zh`${cityLine(m,dateLabel)}。删除后无法找回；想留底可以先继续它再「导出」。`,[['cancel',zh('取消'),true],['ok',zh('删除')]])!=='ok')return;
+  try{await saveStore.deleteCity(m.id);actions.status(zh`已删除「${cityShown(m.name)}」。`);}catch(e){actions.fail(zh`删除失败：${saveErrorText(e)}。`);}
   await openCities();}
  let leavingWelcome=false;
  async function startNew(make:(name:string)=>void){const n=newName.value;leavingWelcome=true;welcome.close();welcomed();if(!(await switchCity(()=>make(n))))openCities();}
@@ -208,7 +208,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  $('#cities').onclick=()=>{closeDrawers();openCities();};
  // Free build (#84) from a usual city: one way, so it asks first. The worker applies the same edit and holds the rule.
  $('#go-free').onclick=async()=>{if(view.sim.free)return;closeDrawers();
-  if(await askChoice(zh`把「${shown(view.sim.cityName)}」改成自由建造？`,zh('资金不再限制，设施和高层全部解锁，整张地图都开放。居民、通勤和吃饭照旧，里程碑照常庆祝，只是不再发奖励。改了之后，不能再改回经营。'),[['cancel',zh('再想想'),true],['ok',zh('改成自由建造')]])!=='ok')return;
+  if(await askChoice(zh`把「${cityShown(view.sim.cityName)}」改成自由建造？`,zh('资金不再限制，设施和高层全部解锁，整张地图都开放。居民、通勤和吃饭照旧，里程碑照常庆祝，只是不再发奖励。改了之后，不能再改回经营。'),[['cancel',zh('再想想'),true],['ok',zh('改成自由建造')]])!=='ok')return;
   const r=actions.edit({t:'freeBuild'});if(!r.ok)return actions.fail(r.msg??zh('没能改成自由建造。'));
   actions.status(r.msg!);view.sound.milestone();actions.refreshUnlocks();actions.changed();};
 

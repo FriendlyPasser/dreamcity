@@ -18,7 +18,7 @@ import { cashForecast } from './ledger';
 import { cycle, type Spot } from './blockers';
 import { formatTrends } from './trends';
 import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts } from './progress';
-import { DEFAULT_CITY_NAME, DEMO_CITY_NAME } from './goals';
+import { DEFAULT_CITY_NAME, DEMO_CITY_NAME, cityShown } from './goals';
 import { dueHints, type Hint } from './hints';
 import { FESTIVALS, FESTIVAL_DAYS, festivalChip, festivalOn, liveliness, nextFestival } from './festivals';
 import type { Tool, Layer } from './tools';
@@ -148,7 +148,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
   if(ledgerDialog().open)paintLedger(city,sim,analysis);
   [sim.demand.r,sim.demand.c,sim.demand.i].forEach((v,i)=>{const e=$(`#d${i}`);e.style.width=`${Math.abs(v)*50}%`;e.style.left=v>=0?'50%':`${50-Math.abs(v)*50}%`;e.classList.toggle('neg',v<0);});
   const m=MILESTONES[sim.milestone],next=MILESTONES[sim.milestone+1];
-  $('#ms-name').textContent=m.name;$('.city-box').title=`${shown(sim.cityName)} · ${m.line}`;const nameEl=$('#city-name') as HTMLInputElement;if(nameEl && document.activeElement!==nameEl)nameEl.value=sim.cityName===DEFAULT_CITY_NAME?'':sim.cityName===DEMO_CITY_NAME?shown(DEMO_CITY_NAME):sim.cityName;
+  $('#ms-name').textContent=m.name;$('.city-box').title=`${cityShown(sim.cityName)} · ${m.line}`;const nameEl=$('#city-name') as HTMLInputElement;if(nameEl && document.activeElement!==nameEl)nameEl.value=sim.cityName===DEFAULT_CITY_NAME?'':sim.cityName===DEMO_CITY_NAME?shown(DEMO_CITY_NAME):sim.cityName;
   $('#ms-fill').style.width=next?`${Math.min(100,(sim.pop-m.pop)/(next.pop-m.pop)*100)}%`:'100%';
   $('#ms-count').textContent=next?`${sim.pop} / ${next.pop}`:'';$('#ms-next').textContent=next?zh`下一站「${next.name}」`:zh('所有里程碑都达成了');
   $('#ms-next').title=next?.unlocks.length?zh`解锁${next.unlocks.map(u=>UNLOCK_LABEL[u]).join(ENUM)}`:'';

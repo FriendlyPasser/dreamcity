@@ -1,4 +1,5 @@
 import { zh, LOCALE, lang, shown, paren, ENUM, isEn } from './i18n';
+import { cityShown } from './goals';
 import { Application, Container, Graphics, Rectangle } from 'pixi.js';
 import { AutoBuildUI } from './autobuildui';
 
@@ -407,7 +408,7 @@ wirePhoto({
  exit:()=>{const k=photoKeep!;photoKeep=null;ambience.release();overlay.visible=markers.visible=infoLayer.visible=true;if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);changed();}if(k.grid)toggleGrid();cityUI.setSpeed(k.speed);},
  pose:p=>{ambience.hold(p.time,p.weather);const s=p.season??seasonOf(sim.day);if(s!==season){season=s;changed();}},
  capture:async(f,scale)=>{ambientFrame(0);finishTransitions();return {image:app.renderer.extract.canvas({target:app.stage,frame:new Rectangle(f.x,f.y,f.w,f.h),resolution:scale}) as HTMLCanvasElement,bg:[mul(SCENE[0],tint),mul(SCENE[1],mix(tint,0xffffff,.1))]};},
- caption:()=>({name:shown(sim.cityName),day:sim.day,pop:sim.pop}),status,fail});
+ caption:()=>({name:cityShown(sim.cityName),day:sim.day,pop:sim.pop}),status,fail});
 $('#shot').onclick=()=>{sound.click();enterPhoto();};
 // Growth album (#83, album.ts / albumui.ts): the fixed album camera (centre of the built-up area, ALBUM_ZOOM, today's season and
 // light) rendered off screen in one go, then the player's own view is put back before the next frame is drawn.
@@ -579,6 +580,6 @@ loadWorker();groundChunks.resetChunks();cityUI.setSpeed(1);refreshUnlocks();home
  if(!localStorage.getItem('dreamcity.welcomed'))return cityUI.openCities();
  const last=list[0];
  if(!last){cityId=cityUI.newId();edit({t:'rename',name:cityUI.DEMO_NAME});saves.autoSave();return;}
- try{const g=await saveStore.getCity(last.id);if(ledger.loadSeq!==seq)return;if(g){const note=cityUI.playSave(g,last.id);return status(zh`欢迎回到「${shown(g.sim.cityName)}」：${dateLabel(g.sim.day)}。${note}`);}}
+ try{const g=await saveStore.getCity(last.id);if(ledger.loadSeq!==seq)return;if(g){const note=cityUI.playSave(g,last.id);return status(zh`欢迎回到「${cityShown(g.sim.cityName)}」：${dateLabel(g.sim.day)}。${note}`);}}
  catch(e){if(ledger.loadSeq!==seq)return;fail(zh`读取「${last.name}」失败：${saveErrorText(e)}。`);}
  cityUI.openCities();})().finally(()=>{startupReady=true;});
