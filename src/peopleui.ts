@@ -212,6 +212,8 @@ export function paintPeople(city: City, sim: SimState, analysis: Analysis | null
 
  const flow = document.querySelector<HTMLElement>('#pop-flow')!;
  const restoreWorkFocus = document.activeElement?.id === 'pop-work-map';
+ const previousHelp = peopleDialog().open ? flow.querySelector<HTMLDetailsElement>('#pop-work-help') : null;
+ const restoreHelpFocus = document.activeElement?.id === 'pop-work-help-label';
  flow.textContent = '';
  const counts = document.createElement('div');
  counts.className = 'pop-flow-counts';
@@ -241,7 +243,10 @@ export function paintPeople(city: City, sim: SimState, analysis: Analysis | null
    });
    if (hasIssues) {
     const help = document.createElement('details');
+    help.id = 'pop-work-help';
+    help.open = previousHelp?.open ?? false;
     const label = document.createElement('summary');
+    label.id = 'pop-work-help-label';
     label.className = 'pop-work-note';
     label.textContent = zh('统计月 ≠ 当前地图');
     label.title = WORK_ACCESS_NOTE;
@@ -283,6 +288,7 @@ export function paintPeople(city: City, sim: SimState, analysis: Analysis | null
  }
  flow.append(counts, reasons, wealthLine);
  if (restoreWorkFocus) document.getElementById('pop-work-map')?.focus({preventScroll:true});
+ if (restoreHelpFocus) document.getElementById('pop-work-help-label')?.focus({preventScroll:true});
 
  const ageEl = document.querySelector<HTMLElement>('#pop-age')!;
  ageEl.textContent = '';

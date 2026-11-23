@@ -128,6 +128,10 @@ test('工作搬出：统计月入口定位当前住宅，改善后不再标记',
  await expect(explanation).toBeHidden();
  await help.press('Enter');
  await expect(explanation).toBeVisible();
+ await expect(help).toBeFocused();
+ await runToDay(page, (await game.state()).day + 1);
+ await expect(explanation).toBeVisible();
+ await expect(help).toBeFocused();
  await help.press('Space');
  await expect(explanation).toBeHidden();
  await help.click();
