@@ -171,7 +171,7 @@ test('depots and docks survive the worker snapshot, save, export / import; save 
  const back = readSave(structuredClone(toStored(g)));
  assert.deepEqual(sites(back.city.buildings), sites([...h.city.buildings.values()])); assert.deepEqual(back.sim.freight, h.sim.freight);
  assert.deepEqual(sites(decodeSaveFile(encodeSaveFile(g)).city.buildings), sites([...h.city.buildings.values()]));
- assert.ok(SAVE_VERSION >= 20); // 21: #103 step 5 (industry letters and wish), see tests/industry.test.ts
+ assert.ok(SAVE_VERSION >= 20); // 21: #103 step 5 (industry letters), see tests/industry.test.ts
  // A version-19 city: nothing was ever held at a gate; the freight totals start at zero.
  const d = createDemo(), ds = newState(3); for (let i = 0; i < 3; i++) step(d, ds);
  const old = structuredClone({ ...toStored({ city: d.serialize(), sim: ds, savedAt: 2 }), version: 19 }) as any;

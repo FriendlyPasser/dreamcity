@@ -29,7 +29,7 @@ test('生活的小人：清晨孩子去学校、午后公园老人、减弱动�
  await expect.poll(() => game.dc(d => d.pedestrians.elder)).toBe(0);
 });
 
-test('年度小结与年龄口吻：真实经营十八个月的账本和老人心愿 @layout', async ({ page, game }, info) => {
+test('年度小结：真实经营十八个月的账本 @layout', async ({ page, game }, info) => {
  const played = lifeCity();
  await game.boot();
  await page.locator('#import-file').setInputFiles({ name: 'spring.json', mimeType: 'application/json', buffer: Buffer.from(played.save) });
@@ -46,13 +46,7 @@ test('年度小结与年龄口吻：真实经营十八个月的账本和老人�
  expect(await game.dc(d => d.sim.yearReport.spend)).toBeGreaterThan(0);
  expect(await page.locator('#pop-dialog').evaluate(e => e.scrollWidth <= e.clientWidth+1)).toBe(true);
  await page.screenshot({ path: info.outputPath('annual-comparison.png') });
- await page.click('#pop-close'); await page.click('#wish-btn');
- await expect(page.locator('#wish-items')).toContainText('老人想走得近一些');
- await page.screenshot({ path: info.outputPath('elder-wish.png') });
- const elderWish = played.sim.wishes.find(w => w.kind === 'elder')!;
- await page.click(`[data-go="${elderWish.id}"]`);
- await expect(page.locator('#card-body .voice')).toContainText('住了很多年的老人');
- await page.screenshot({ path: info.outputPath('age-voice.png') });
+ await page.click('#pop-close');
 });
 
 test('年龄城市小事：实际经营中选中的新事件可读可回应', async ({ page, game }, info) => {

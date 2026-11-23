@@ -2,7 +2,6 @@ import { createDemo, housesPeople, ZONE_OF } from '../src/core';
 import { newState, step } from '../src/sim';
 import { resolveSoftEvent, softById } from '../src/events';
 import { encodeSaveFile } from '../src/savefile';
-import { declineWish } from '../src/wishes';
 
 // Two neighbourhoods, played from founding through two spring settlements. No fabricated ledger/report fields.
 export function lifeCity(waitForEvent = false) {
@@ -14,7 +13,6 @@ export function lifeCity(waitForEvent = false) {
  }
  for (let day = 0; day <= 540; day++) {
   if (sim.pendingEvent) resolveSoftEvent(sim, softById(sim.pendingEvent)!.choices[0].id, city);
-  if (!sim.wishes.some(w => w.kind === 'elder')) for (const w of [...sim.wishes]) declineWish(sim, w.id);
   step(city, sim);
  }
  if (waitForEvent) for (let day = 541; day < 1000; day++) {

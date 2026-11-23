@@ -209,28 +209,6 @@ test('a busy demo city: a month of snapshots, analysis included, clones cleanly'
  cloneAll(posted);
 });
 
-test('wish edits, their undo records and a fulfilled wish in the step events all clone (#82)', () => {
- const { h, posted } = host();
- const c = createEmpty(64); c.place('home', 10, 29); c.zones[29*64+20] = 8;
- const s = newState(5);
- s.wishes = [{ id: 1, kind: 'farm', at: 31*64+63, ref: 0, n: 0, day: 0, accepted: true }]; s.wishSeq = 2; s.wishOnce = ['farm'];
- h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s });
- h.advance();
- const snap = posted.find((m): m is Snapshot => m.type==='state' && m.events.wishes.length > 0);
- assert.deepEqual(snap?.events.wishes.map(w => w.kind), ['farm']);
- for (let d = 0; d < 3 && !h.sim.wishes.length; d++) h.advance();
- const id = h.sim.wishes[0].id;
- h.handle({ type: 'edit', seq: 2, edit: { t: 'acceptWish', id } });
- const ack = [...posted].reverse().find(m => m.type==='ack') as Extract<FromHost, { type: 'ack' }>;
- assert.ok(ack.result.ok && ack.undo?.wish);
- h.handle({ type: 'edit', seq: 3, edit: { t: 'undo', rec: ack.undo! } });
- h.handle({ type: 'edit', seq: 4, edit: { t: 'declineWish', id } });
- assert.equal(h.sim.wishes.length, 0);
- h.handle({ type: 'dump', id: 9 });
- h.tick(1e6);
- cloneAll(posted);
-});
-
 test('a festival summary in the step events, an event answer and its undo record all clone (#82)', () => {
  const { h, posted } = host();
  const c = createDemo(), s = newState(5);

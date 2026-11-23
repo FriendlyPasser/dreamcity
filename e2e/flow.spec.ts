@@ -325,15 +325,11 @@ test('路面电车（#108）：小路铺不了轨道，街道上拖动铺轨、�
 test('公交：路边建两个站，连成线路开通，街上跑起公交车，账本记车费与运营', async ({ page, game }) => {
   await game.boot();
   await expect.poll(() => game.dc(d => d.sim.milestone)).toBeGreaterThanOrEqual(2);
-  await expect.poll(() => game.dc(d => d.sim.wishes.some((w: { kind: string }) => w.kind === 'bus'))).toBe(true);
   await game.look(128, 121, 1);
   // Paused, so a month's upkeep cannot land between the two money readings on a slow CI runner.
   await page.mouse.click(720, 300);
   await page.keyboard.press('Space');
   await expect.poll(() => game.speed()).toBe('0');
-  const wishId = await game.dc(d => d.sim.wishes.find((w: { kind: string }) => w.kind === 'bus').id);
-  await page.click('#wish-btn');
-  await page.click(`[data-accept="${wishId}"]`);
   await page.keyboard.press('Escape');
   // On a slow runner the demo keeps growing while we wait for 小镇: clear the two roadside lots if a building took them.
   for (const [x, y] of [[117, 122], [139, 121]]) if ((await game.tile(x, y)).kind) {
@@ -361,8 +357,6 @@ test('公交：路边建两个站，连成线路开通，街上跑起公交车�
   await page.click('[data-speed="1"]');
   await expect.poll(() => game.speed()).toBe('1');
   await expect.poll(() => game.dc(d => d.buses), { timeout: 30_000 }).toBeGreaterThan(0);
-  await expect(page.locator('#toast')).toHaveText('心愿实现了：我们想坐公交上班。酬谢 ¥800。「今天坐上了第一班车。窗外的街，看起来有点不一样。」');
-  await expect.poll(() => game.dc(d => d.sim.wishes.some((w: { kind: string }) => w.kind === 'bus'))).toBe(false);
   await expect(page.locator('[data-alert="mail"], #mail-dialog')).toHaveCount(0);
   // Stopping the line takes the buses off the street.
   await page.click('[data-line-del="1"]');
