@@ -14,7 +14,11 @@ import { WEALTH_EFFECTS } from './wealth';
 import { FARE, type Funding } from './funding';
 // vehicles (#108): the line's own vehicle count at budget 1; absent means the mode's default (every line before #108).
 // mode (#108 step 2): 'tram' for a tram line; absent is a bus line (every line before step 2).
-export type BusLine = { id: number; name: string; color: number; stops: number[]; vehicles?: number; mode?: 'tram' | 'ferry' | 'metro' };
+export type BusLine = { id: number; name: string; color: number; stops: number[]; vehicles?: number; mode?: 'tram' | 'ferry' | 'metro'; riderDays?: number };
+export const RIDER_DAYS = 7;
+export function recordLineRiders(lines: BusLine[], ids: readonly number[], riders: readonly number[]) {
+ return lines.map(l => ({ ...l, riderDays: riders[ids.indexOf(l.id)] >= 1 ? Math.min(RIDER_DAYS, (l.riderDays ?? 0)+1) : 0 }));
+}
 // Transit modes (#108 step 1): every number a mode needs, so later modes (tram, metro, ferry) are new rows, not new code.
 // Bus is the first, and its numbers are exactly the ones #57 shipped.
 export type ModeKind = 'bus' | 'tram' | 'ferry' | 'metro';

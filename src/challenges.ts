@@ -5,6 +5,7 @@ import { WATER, MAP_SIZE, type City, type Zone, type Land } from './core';
 import { createNew, noise1 } from './terrain';
 import type { RoadLevel } from './roads';
 import type { SimState } from './sim';
+import { RIDER_DAYS } from './transit';
 
 export type ChallengeId = 'island' | 'nosmoke' | 'shoestring' | 'coast' | 'buses';
 // A tile rectangle, inclusive.
@@ -33,6 +34,7 @@ const minutes = (s: SimState) => s.employed > 0 && s.commute > 0 ? `通勤 ${s.c
 export const balancedRun = (s: Pick<SimState, 'history'>) => { let k = 0; for (let i = s.history.length-1; i >= 0 && s.history[i].income >= s.history[i].upkeep; i--) k++; return k; };
 // Lines with at least three standing stops (公交之城).
 const longLines = (c: City, s: SimState) => s.lines.filter(l => l.stops.filter(id => c.buildings.get(id)?.kind === 'stop').length >= 3).length;
+const riddenLines = (c: City, s: SimState) => s.lines.filter(l => !l.mode && new Set(l.stops.filter(id => c.buildings.get(id)?.kind === 'stop')).size >= 3 && (l.riderDays ?? 0) >= RIDER_DAYS).length;
 const blocksIn = (city: City, b0: number, b1: number, c0 = b0, c1 = b1) => { const out: number[] = []; for (let by = b0; by <= b1; by++) for (let bx = c0; bx <= c1; bx++) out.push(by*city.blocks+bx); return out; };
 
 // 河心岛: the middle 4×4 blocks are open; a river rings the island in the middle, crossed by the avenue in the east. It narrows
@@ -91,10 +93,10 @@ export const CHALLENGES: Challenge[] = [
  },
  {
   id: 'buses', name: '公交之城', line: '路只能修小路和街道，没有大道。早点把公交线开起来。',
-  goal: '做到 1,000 人，开通 2 条公交线，每条至少 3 站。', rules: ['不能修大道'],
+  goal: '做到 1,000 人，开通 2 条公交线，每条至少 3 站，连续 7 天每天至少 1 人次，月末达标。', rules: ['不能修大道'],
   land: { preset: 'bay', seed: 2408 }, money: 20000, limits: { roads: [1, 2] },
-  ready: (c, s) => s.pop >= 1000 && longLines(c, s) >= 2,
-  progress: (c, s) => `${people(s, 1000)} · 线路 ${Math.min(2, longLines(c, s))} / 2`,
+  ready: (c, s) => s.pop >= 1000 && riddenLines(c, s) >= 2,
+  progress: (c, s) => `${people(s, 1000)} · 线路 ${Math.min(2, longLines(c, s))} / 2 · 有客流的线路 ${Math.min(2, riddenLines(c, s))}/2（连续 7 天 ≥1 人次/天）`,
  },
 ];
 export const challengeById = (id: string) => CHALLENGES.find(c => c.id === id);
