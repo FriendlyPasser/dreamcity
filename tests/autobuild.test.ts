@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, type Kind } from '../src/core';
-import { newState, analyze, POLLUTED_LOT, POLLUTION_EMISSIONS } from '../src/sim';
+import { newState, analyze, POLLUTED_LOT, POLLUTION_EMISSIONS, lotBlock } from '../src/sim';
 import { applyEdit } from '../src/edits';
 import { autoStep } from '../src/autobuild';
 import { autoBuildCity } from '../e2e/autobuild-city';
@@ -137,6 +137,20 @@ test('does not lay a parallel stub into a one-tile strip with no developable lot
  const {city,sim}=setup();city.zones.fill(2);
  for(let x=2;x<14;x++)city.zones[9*16+x]=0;
  const r=autoStep(city,sim);assert.ok('pause' in r);assert.match(r.pause,/空地/);
+});
+test('repairs a one- or two-tile entrance gap rather than asking to buy land',()=>{
+ for(const width of [1,2]){
+  const city=createNew(),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};
+  city.place('utility',132,125,1);city.zones[126*256+130]=1;
+  for(let x=160-width;x<160;x++)for(const y of [127,128])city.roads[y*256+x]=0;
+  assert.equal(lotBlock(city,analyze(city,sim),sim,126*256+130),'outside');
+  const before=city.serialize(),r=autoStep(city,sim);assert.deepEqual(city.serialize(),before);
+  assert.ok('edit' in r);assert.equal(r.edit.t,'road');if(r.edit.t!=='road')continue;
+  assert.equal(Math.abs(r.edit.a.x-r.edit.b.x)+Math.abs(r.edit.a.y-r.edit.b.y)+1,width);
+  assert.ok(applyEdit(city,sim,r.edit).ok);
+  assert.equal(lotBlock(city,analyze(city,sim),sim,126*256+130),null);
+  for(let i=0;i<city.roads.length;i++)if(before.roads[i])assert.equal(city.roads[i],before.roads[i]);
+ }
 });
 test('preserves existing zones, roads, buildings, trees, water and closed land',()=>{
  const {city,sim}=setup();city.zones[5*16]=2;city.place('tree',1,5,1);city.place('home',4,5,1);city.terrain[5*16+2]=1;
