@@ -74,7 +74,7 @@ test('new-city ground caches dense chunks at city scale and refreshes after edit
   const sprite=layers[0].children.find(g=>g instanceof Sprite);
   assert.ok(sprite instanceof Sprite);
   assert.equal(ground.stats.rasterCount,1);
-  assert.equal(sprite.texture.source.resolution,.75);
+  assert.equal(sprite.texture.source.resolution,1);
   const texture=sprite.texture,source=texture.source;
   return ()=>{assert.ok(sprite.destroyed);assert.ok(texture.destroyed);assert.ok(source.destroyed);assert.equal(ground.stats.rasterCount,0);};
  };

@@ -139,7 +139,7 @@ let chunks:Chunk[]=[],chunkN=0,shadow=new Uint16Array(0),chunkBuilds=0,chunkMs=0
 // code above has no bit to spare).
 let laneTiles=new Uint8Array(0),laneShadow=new Uint8Array(0);
 const MARGIN=7,CHUNK_BUDGET_MS=8;
-const RASTER_MIN_SHAPES=128,RASTER_RESOLUTION=.75,RASTER_MAX_CHUNKS=12,RASTER_MAX_PIXELS=12_000_000,RASTER_SETTLE_MS=350;
+const RASTER_MIN_SHAPES=128,RASTER_RESOLUTION=1,RASTER_MAX_CHUNKS=12,RASTER_MAX_PIXELS=12_000_000,RASTER_SETTLE_MS=350;
 let rasterCount=0,rasterPixels=0,rasterBuilds=0,rasterX=0,rasterY=0;
 function releaseRaster(v:Lod){
  const r=v.raster;if(!r)return;
