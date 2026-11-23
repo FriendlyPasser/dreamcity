@@ -1,10 +1,9 @@
 // Service budget & coverage breakdown dialog (#109). Updates rows in place so live ticks never break range dragging.
 import { SERVICE_KINDS, type City, type ServiceKind } from './core';
 import type { Spot } from './blockers';
-import { SVC_NAME, type Analysis, type SimState } from './sim';
-import { garbageSummary, wasteRows } from './garbageview';
-import { WASTE, isWaste } from './garbage';
-import { serviceRows, type ServiceRow } from './services';
+import { SVC_NAME, serviceBudget, type Analysis, type SimState } from './sim';
+import { paintStatsTitle } from './monthstatsui';
+import type { ServiceRow } from './services';
 
 export const serviceDialog = () => document.querySelector<HTMLDialogElement>('#service-dialog')!;
 
@@ -125,7 +124,7 @@ export function wireServices(hooks: ServiceUIHooks) {
  dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
 }
 
-function updateRow(r: ServiceRow, maxPct = 150) {
+function updateRow(r: ServiceRow) {
  const dom = refs.get(r.kind);
  if (!dom) return;
  dom.meta.textContent = `${r.count} 座`;
@@ -134,11 +133,6 @@ function updateRow(r: ServiceRow, maxPct = 150) {
  else if (r.capacity !== null) dom.cap.textContent = `负载 ${r.loadResidents ?? 0} / ${r.capacity}`;
  else dom.cap.textContent = '无容量上限';
  dom.upkeep.textContent = `维护 ¥${r.upkeep.toLocaleString('zh-CN')}/月`;
-
- dom.slider.max = String(maxPct);
- const pct = Math.min(Math.round(r.budget * 100), maxPct);
- if (document.activeElement !== dom.slider) dom.slider.value = String(pct);
- dom.pct.textContent = `${pct}%`;
 
  if (r.worst) {
   worstSpots.set(r.kind, { spot: r.worst.spot, layer: r.layer });
@@ -153,15 +147,38 @@ function updateRow(r: ServiceRow, maxPct = 150) {
 
 /** Repaint service dialog metrics in place from the latest city, sim, and analysis. */
 export function paintServices(city: City, sim: SimState, analysis: Analysis | null) {
+ const stats = sim.monthStats;
+ paintStatsTitle('#service-title', '设施预算与覆盖', stats?.day);
+ let wait = document.querySelector<HTMLElement>('#service-wait');
+ if (!wait) { wait = document.createElement('p'); wait.id = 'service-wait'; wait.textContent = '首月结算后可查看'; document.querySelector('#service-rows')!.before(wait); }
+ wait.hidden = !!stats;
  const maxPct = !sim.free && sim.austerity.active ? 100 : 150;
- for (const r of serviceRows(city, sim, analysis)) updateRow(r, maxPct);
+ for (const kind of SERVICE_KINDS) {
+  const dom = refs.get(kind)!;
+  const pct = Math.min(Math.round(serviceBudget(sim, kind)*100), maxPct);
+  dom.slider.max = String(maxPct);
+  if (document.activeElement !== dom.slider) dom.slider.value = String(pct);
+  dom.pct.textContent = `${pct}%`;
+  dom.meta.hidden = !stats;
+  dom.cover.parentElement!.style.display = stats ? '' : 'none';
+  dom.worstBtn.hidden = !stats;
+ }
+ document.querySelector<HTMLInputElement>('#garbage-sorting')!.checked = sim.sorting;
+ if (!stats) { document.querySelector('#garbage-facilities')!.textContent = ''; return; }
+ for (const r of stats.services) updateRow(r);
  const r=refs.get('garbage'),detail=document.querySelector<HTMLElement>('#garbage-facilities');
  if(r&&detail){
-  const s=garbageSummary(city,sim,analysis);
+  const s=stats.garbage;
   r.meta.textContent=`${s.facilities.length} 座 · 收运与处理`;
   r.cover.textContent=`产生 ${s.generated.toFixed(1)} / 天 · 收运 ${s.collected.toFixed(1)} / 天 · 处理 ${s.processed.toFixed(1)} / 天`;
   r.cap.textContent=`站内暂存 ${s.stored.toFixed(1)} · 填埋剩余 ${s.remaining.toFixed(1)}`;
-  detail.innerHTML=s.facilities.map(b=>`<div class="garbage-facility" data-waste-id="${b.id}"><b>${isWaste(b.kind)?WASTE[b.kind].label:''} · ${b.x}, ${b.y}</b><span>${wasteRows(b,sim,analysis).filter(([k])=>k!=='月维护').map(([k,v])=>k+' '+v).join(' · ')}</span></div>`).join('')||'<p class="note">还没有垃圾设施。小镇起，可在公共 → 垃圾里建设。</p>';
+  detail.replaceChildren(...s.facilities.map(b => {
+   const row = document.createElement('div'); row.className = 'garbage-facility'; row.dataset.wasteId = String(b.id);
+   const label = document.createElement('b'); label.textContent = b.label;
+   const values = document.createElement('span'); values.textContent = b.rows.map(([k,v]) => `${k} ${v}`).join(' · ');
+   row.append(label, values); return row;
+  }));
+  if (!s.facilities.length) { const note = document.createElement('p'); note.className = 'note'; note.textContent = '还没有垃圾设施。小镇起，可在公共 → 垃圾里建设。'; detail.append(note); }
   document.querySelector<HTMLInputElement>('#garbage-sorting')!.checked=sim.sorting;
  }
 }

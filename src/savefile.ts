@@ -75,10 +75,16 @@
 // 42  Finer taxes (#112 step 3): optional sim.taxes.ind (工坊/科技园/农田/林场) and sim.taxes.res (拮据/小康/宽裕); absent = follows the master.
 // 43  Project installments and reserve interest (#112 step 5): old cities have no payment plans.
 // 44  Garbage (#109 step 4): zero trash, sorting off, independent garbage budget and historical expense.
+// 45  Remove resident wishes without changing balances or progression.
+// 46  Settled building details (#192): older saves start without a building report.
 // 47  Bus city (#194): optional per-line consecutive rider days; old lines start unobserved.
+// 48  Settled monthly statistics (#189): older saves wait for the next settlement; no past report is invented.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { isTaxes } from './taxes';
+import { CHAIN_LAYER, STAGES } from './industry';
+import { CHAINS } from './chains';
+import { SVC_LAYER } from './services';
 import { GARBAGE, isWaste, trashSource } from './garbage';
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
 import { defaultAgeOf, noPopYear } from './age';
@@ -104,13 +110,12 @@ import { isClean, isCulture } from './neighborhood';
 import { formatBuildingCard, type BuildingReport } from './inspect';
 import { monthLabel } from './seasons';
 
-// 45  Remove resident wishes without changing balances or progression.
 function dropWishes(s: Raw): Raw {
  const clean = { ...s };
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 47;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 48;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -270,6 +275,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  42: raw => ({ ...raw, version: 43, sim: isObj(raw.sim) ? { ...raw.sim, installments: [], nextInstallmentId: 1 } : raw.sim }),
  45: raw => ({ ...raw, version: 46, sim: isObj(raw.sim) ? { ...raw.sim, buildingMonth: null, buildingSums: {} } : raw.sim }),
  46: raw => ({ ...raw, version: 47, sim: isObj(raw.sim) && Array.isArray(raw.sim.lines) ? { ...raw.sim, lines: raw.sim.lines.map(l => { if (!isObj(l)) return l; const { riderDays: _, ...line } = l; return line; }) } : raw.sim }),
+ 47: raw => ({ ...raw, version: 48, sim: isObj(raw.sim) ? { ...raw.sim, monthStats: null } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -479,6 +485,54 @@ function checkSim(raw: unknown): SimState {
  if (s.ledger.funding !== undefined) s.ledger.funding = checkFundingSpend(s.ledger.funding, 'ledger.funding');
  delete (s as Raw).needsFrom;
  if (!int(s.day, 0, 1e9)) bad('day');
+ if (s.monthStats !== null) {
+  const m = s.monthStats;
+  if (!isObj(m) || !int(m.day, 30, s.day) || m.day % 30 !== 0 || !Array.isArray(m.industry) || m.industry.length !== 3) bad('monthStats');
+  for (const [i, id] of (['food', 'daily', 'appl'] as const).entries()) {
+   const r = m.industry[i];
+   if (!isObj(r) || r.id !== id || (r.layer !== CHAIN_LAYER[id] && r.layer !== 'traffic')) bad('monthStats.industry');
+   if (r.name !== CHAINS[i].words.name || r.unit !== CHAINS[i].words.unit) bad('monthStats.label');
+   for (const k of ['name', 'unit', 'rawName', 'goodsName', 'shortText'] as const) if (typeof r[k] !== 'string' || r[k].length > 500) bad('monthStats.text');
+   for (const k of ['fed', 'rawLocal', 'rawIn', 'rawOut', 'local', 'proc', 'imported', 'exported', 'sold', 'want'] as const) if (!fin(r[k]) || r[k] < 0) bad('monthStats.number');
+   if (r.fed > 1 || (r.short !== null && !['poor','shops','freight','raw','proc','cutoff','broke','out'].includes(r.short))) bad('monthStats.short');
+   if (!Array.isArray(r.nodes) || r.nodes.length !== 6) bad('monthStats.nodes');
+   for (const [j, stage] of [...STAGES, 'export'].entries()) {
+    const n = r.nodes[j];
+    if (!isObj(n) || n.stage !== stage || typeof n.label !== 'string' || n.label.length > 100 || !fin(n.value) || n.value < 0 || (n.capacity !== null && (!fin(n.capacity) || n.capacity < 0)) || typeof n.short !== 'boolean') bad('monthStats.nodes');
+   }
+  }
+  const text = (v: unknown, max = 500) => typeof v === 'string' && v.length <= max;
+  const positive = (v: unknown) => typeof v === 'number' && fin(v) && v >= 0;
+  const ratio = (v: unknown) => positive(v) && (v as number) <= 1;
+  const numbers = (v: unknown, keys: readonly string[]) => isObj(v) && keys.every(k => positive(v[k]));
+  const spot = (v: unknown) => numbers(v, ['x','y','w','d','tx','ty','tiles']) && isObj(v) && (v.id === undefined || int(v.id, 1, 2**31-1));
+  const p = m.people;
+  if (!numbers(p, ['pop','jobs','employed','jobless','happiness','commute','movedIn','movedOut']) || !ratio(p.happiness)) bad('monthStats.people');
+  if (!Array.isArray(p.reasons) || p.reasons.length > NEED_KINDS.length || !p.reasons.every(r => isObj(r) && NEED_KINDS.includes(r.kind) && text(r.label) && positive(r.count))) bad('monthStats.people.reasons');
+  if (!Array.isArray(p.needs) || p.needs.length !== NEED_KINDS.length) bad('monthStats.people.needs');
+  for (const [i, kind] of NEED_KINDS.entries()) {
+   const n = p.needs[i];
+   if (!isObj(n) || n.kind !== kind || !text(n.label) || !text(n.desc) || !ratio(n.score) || typeof n.hasPop !== 'boolean') bad('monthStats.people.needs');
+   if (n.worst !== null && (!isObj(n.worst) || !text(n.worst.name) || !ratio(n.worst.score) || !positive(n.worst.pop) || !spot(n.worst.spot))) bad('monthStats.people.worst');
+  }
+  if (!numbers(m.wealth, ['poor','mid','rich','pop','avgSavings'])) bad('monthStats.wealth');
+  if (!isObj(m.age) || !positive(m.age.pop) || !Array.isArray(m.age.share) || m.age.share.length !== 3 || !m.age.share.every(ratio)) bad('monthStats.age');
+  if (!Array.isArray(m.services) || m.services.length !== SERVICE_KINDS.length) bad('monthStats.services');
+  for (const [i, kind] of SERVICE_KINDS.entries()) {
+   const r = m.services[i];
+   if (!numbers(r, ['count','covered','total','budget','upkeep']) || r.kind !== kind || !text(r.label) || r.layer !== SVC_LAYER[kind]) bad('monthStats.services');
+   for (const k of ['demand','capacity','loadResidents'] as const) if (r[k] !== null && !positive(r[k])) bad('monthStats.services.capacity');
+   if (r.share !== null && !ratio(r.share)) bad('monthStats.services.share');
+   if (r.worst !== null && (!isObj(r.worst) || !text(r.worst.name) || !positive(r.worst.lackPop) || !spot(r.worst.spot))) bad('monthStats.services.worst');
+  }
+  const g = m.garbage;
+  if (!numbers(g, ['generated','collected','processed','stored','remaining']) || !Array.isArray(g.facilities) || g.facilities.length > 100000) bad('monthStats.garbage');
+  const ids = new Set<number>();
+  for (const f of g.facilities) {
+   if (!isObj(f) || !int(f.id, 1, 2**31-1) || ids.has(f.id) || !text(f.label) || !Array.isArray(f.rows) || f.rows.length > 10 || !f.rows.every(r => Array.isArray(r) && r.length === 2 && r.every(v => text(v)))) bad('monthStats.garbage.facilities');
+   ids.add(f.id);
+  }
+ }
  if (!isObj(s.yearFlow)) bad('yearFlow');
  for (const k of ['movedIn', 'movedOut', 'borrowed', 'earlyRepaid'] as const) if (!fin(s.yearFlow[k]) || s.yearFlow[k] < 0) bad(`yearFlow.${k}`);
  if (!int(s.yearSeen, -1, 1e9)) bad('yearSeen');

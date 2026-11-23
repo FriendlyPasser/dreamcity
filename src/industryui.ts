@@ -1,5 +1,7 @@
 // Stable DOM while the worker publishes new totals: only labels, geometry and marks change under the pointer.
-import { industryNumber as number, industryRows, CHAIN_LAYER, type IndustryRow, type Node, type Short, type Stage } from './industry';
+import { industryNumber as number, CHAIN_LAYER, type IndustryRow, type Node, type Short, type Stage } from './industry';
+import type { MonthStats } from './monthstats';
+import { paintStatsTitle } from './monthstatsui';
 import { industryFlow, FLOW_KEYS } from './industryflow';
 import { ICON } from './tools';
 import type { ChainBalance, ChainId, ChainStats } from './goods';
@@ -34,7 +36,7 @@ function rowHtml(r: IndustryRow) {
  return `<section class="ind-row" data-chain="${r.id}"><header><button type="button" class="ind-name" data-layer="${CHAIN_LAYER[r.id]}">${esc(r.name)}</button><span class="ind-fed"></span></header><div class="ind-flow"><svg class="ind-bands" role="img" aria-label="${r.name}一天流量"><defs><pattern id="ind-${r.id}-outside" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(35)"><rect class="ind-paper" width="8" height="8"/><rect class="ind-stripe" width="4" height="8"/></pattern><pattern id="ind-${r.id}-gap" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(35)"><rect class="ind-paper" width="8" height="8"/><rect class="ind-pink" width="4" height="8"/></pattern></defs>${FLOW_KEYS.map(key => `<path class="ind-band" data-flow="${key}" fill="none"><title/></path>`).join('')}<text class="ind-gap-number" text-anchor="middle"></text></svg>${r.nodes.map(nd => nodeHtml(r, nd)).join('')}</div></section>`;
 }
 let jump: (layer: string) => void = () => {};
-let latest: IndustryInput | null = null;
+let latest: MonthStats | null = null;
 export function wireIndustry(onJump: (layer: string) => void) {
  jump = onJump;
  const legend = document.querySelector('.ind-legend')!;
@@ -132,14 +134,24 @@ function paintRow(el: HTMLElement, r: IndustryRow) {
   }
  }
 }
-export function paintIndustry(input: IndustryInput) {
+export function paintIndustry(input: MonthStats | null) {
  latest = input;
- const rows = industryRows(input), box = $('#industry-rows');
+ const box = $('#industry-rows');
+ paintStatsTitle('#industry-title', '产业', input?.day);
+ for (const selector of ['.ind-detail', '.ind-legend', '.ind-stages']) document.querySelector<HTMLElement>(selector)!.style.display = input ? '' : 'none';
+ if (!input) { box.textContent = '首月结算后可查看'; delete box.dataset.month; return; }
+ const rows = input.industry;
+ const detail = document.querySelector<HTMLElement>('.ind-detail')!;
+ if (box.dataset.month !== String(input.day)) {
+  detail.querySelector('span')!.textContent = '悬停或点按节点、流量带查看数量';
+  detail.querySelector('button')!.hidden = true;
+  box.dataset.month = String(input.day);
+ }
  if (box.children.length !== rows.length) box.innerHTML = rows.map(rowHtml).join('');
  if (!industryDialog().open) return;
  rows.forEach((r, i) => { const el = box.children.item(i); if (el instanceof HTMLElement) paintRow(el, r); });
 }
-export function openIndustry(input: IndustryInput) {
+export function openIndustry(input: MonthStats | null) {
  const d = industryDialog(); if (!d.open) d.showModal();
  paintIndustry(input);
 }

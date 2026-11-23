@@ -140,7 +140,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
    // The rail entry opens the flow diagram; detailed bottleneck reasons belong to its stations.
    const more=rows.filter(r=>r.want>=1).map(r=>`${r.name}买到 ${Math.round(r.fed*100)}%`).join('，');
    const t=f.need?`产业 · ${more}。点击看产业面板`:'产业 · 还没有居民。点击看产业面板';$('#rail-food .info-tip').textContent=t;$('#rail-food').setAttribute('aria-label',t);
-   if(industryDialog().open)paintIndustry(industryInput());}
+   if(industryDialog().open)paintIndustry(sim.monthStats);}
   const u=analysis?.utility;$('#power').textContent=u?`${kilo(u.demand)}/${kilo(u.capacity)}`:'—';$('#rail-power').classList.toggle('warn',!!u&&u.demand>u.capacity);
   if(serviceDialog().open)paintServices(city,sim,analysis);
   if(peopleDialog().open)paintPeople(city,sim,analysis,{id:selectedId,street:selectedStreet});

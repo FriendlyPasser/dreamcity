@@ -1,10 +1,12 @@
 import { test, expect, inside, viewport } from './fixtures';
+import { runToDay } from './monthstats';
 
 // #111: population dialog, 5-need happiness breakdown, and residential building card .needs-bar.
 test('人口面板与建筑卡需求拆解：从信息条与左下角人口打开，完整可见，可跳图层并定位最差街区 @layout', async ({ page, game }) => {
  await game.boot();
+ await runToDay(page, 30);
  await expect.poll(() => game.dc(d => d.sim.pop)).toBeGreaterThan(0);
- await page.click('[data-speed="1"]');
+ await page.click('[data-speed="3"]');
  await expect.poll(() => game.speed()).toBe('0');
 
  // 1. Open from info rail (#rail-jobs) and verify layout fits cleanly in viewport.
@@ -13,13 +15,14 @@ test('人口面板与建筑卡需求拆解：从信息条与左下角人口打�
  await expect(dlg).toBeVisible();
  await expect(dlg.locator('.pop-need')).toHaveCount(5);
  await expect(page.locator('#pop-summary')).toContainText('居民');
- await expect(page.locator('#pop-flow')).toContainText('本月迁移');
+ await expect(page.locator('#pop-flow')).toContainText('统计月迁移');
  await expect(page.locator('#pop-flow')).toContainText('富裕程度');
  await expect(page.locator('#pop-flow .pop-wealth-line')).toContainText(/均蓄 ¥\d+\.\d/);
  const ageBox = page.locator('#pop-age');
  await expect(ageBox).toContainText('全城年龄');
  await expect(ageBox.locator('.pop-age-bar i')).toHaveCount(3);
  await expect(ageBox).toContainText('3 月 1 日');
+ if (viewport(page).width === 1440) await page.screenshot({ path: 'test-results/people-settled.png' });
 
  const vp = viewport(page);
  const box = (await dlg.boundingBox())!;
@@ -78,4 +81,23 @@ test('人口面板与建筑卡需求拆解：从信息条与左下角人口打�
  await expect(card).toBeVisible();
  await expect(card).toContainText('富裕程度');
  await expect(card.locator('.wealth-pill')).toHaveText(/^(拮据|小康|宽裕)$/);
+});
+
+test('人口统计：首月等待，月内与重开不变，结算后切换', async ({ page, game }) => {
+ await game.boot(); await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
+ await page.click('#rail-jobs');
+ const title = page.locator('#pop-title'), summary = page.locator('#pop-summary');
+ await expect(summary).toHaveText('首月结算后可查看');
+ await expect(page.locator('#pop-needs')).toBeHidden();
+ await runToDay(page, 30);
+ await expect(title).toHaveText('居民生活得怎么样 · 建城第 1 年 · 9 月');
+ const read = () => page.locator('#pop-summary, #pop-flow, #pop-age, #pop-needs').allTextContents();
+ const frozen = await read();
+ await runToDay(page, 45); expect(await read()).toEqual(frozen);
+ await page.keyboard.press('Escape'); await page.click('#rail-jobs'); expect(await read()).toEqual(frozen);
+ await runToDay(page, 60);
+ await expect(title).toHaveText('居民生活得怎么样 · 建城第 1 年 · 10 月');
+ const pop = await game.dc(d => d.sim.monthStats.people.pop);
+ await expect(summary).toContainText(`居民 ${pop.toLocaleString('zh-CN')} 人`);
+ expect(await read()).not.toEqual(frozen);
 });
