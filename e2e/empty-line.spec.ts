@@ -20,10 +20,14 @@ test('空驶地铁：在地图上查步行覆盖，换站后更新住宅与岗�
  await expect(reasons.getByText('无岗位', { exact: true })).toHaveAttribute('title', /岗位端未接到岗位/);
  await expect(stops.nth(0)).toHaveText(/住宅 [1-9]\d* · 岗位 0/);
  await expect(stops.nth(1)).toHaveText('住宅 0 · 岗位 0');
- await page.click('#line-inspection-close');
+ const inspectionSpeed = await game.speed();
+ await page.locator('#line-inspection-close').press('Space');
  await expect(details).toBeHidden();
+ expect(await game.speed()).toBe(inspectionSpeed);
  await game.tool('transit');
- await page.click('[data-line-inspect="1"]');
+ await page.locator('[data-line-inspect="1"]').press('Space');
+ await expect(details).toBeVisible();
+ expect(await game.speed()).toBe(inspectionSpeed);
  await page.click('[data-line-edit="1"]');
  await game.look(165, 134, .9);
  await game.clickTile(176, 125);
