@@ -57,9 +57,9 @@ export function autoStep(city: City, sim: SimState): { edit: Edit } | { pause: s
  const wasteBudget=serviceBudget(sim,'garbage');
  if(wastePower)supply.capacity+=garbagePower(city,wasteBudget,sim.sorting,access,comp);
  const needsUtility=supply.capacity<=supply.demand;
- const repair=repairRoad(city,sim,roads,connected,comp,empty,SERVICES.utility.upkeep);
- if(repair)return {edit:repair};
  const reserve=SERVICES.utility.upkeep+(needsUtility?SERVICES.utility.cost:0);
+ const repair=repairRoad(city,sim,roads,connected,comp,empty,reserve,SERVICES.utility.upkeep);
+ if(repair)return {edit:repair};
  if(sim.money<reserve)return moneyPause(reserve,needsUtility?'水电站及维护':'水电维护');
  if(needsUtility && serviceBudget(sim,'utility')<=0)return {pause:'水电经费为零，请先恢复水电经费'};
  const freshStreet=!!city.land && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);

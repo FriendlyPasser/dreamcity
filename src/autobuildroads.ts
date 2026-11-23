@@ -4,6 +4,7 @@ import { roadPlan, type Edit } from './edits';
 import { roadPlanRule } from './challenges';
 import { ROAD_LEVELS } from './roads';
 import { neighbours } from './traffic';
+import { isClean } from './neighborhood';
 
 const DIRECTIONS=[[1,0],[0,1],[-1,0],[0,-1]];
 const STREET_LENGTH=12, STREET_SPACING=8;
@@ -67,9 +68,19 @@ export function developmentRoad(city:City,sim:SimState,roads:number[],empty:(x:n
  return {edit:best,needed,water,closed};
 }
 
-export function repairRoad(city:City,sim:SimState,roads:number[],connected:Uint8Array,comp:Int32Array,empty:(x:number,y:number)=>boolean,reserve:number):Edit|undefined {
- if(!roads.length || sim.money<reserve+ROAD_LEVELS[1].cost)return;
+export function repairRoad(city:City,sim:SimState,roads:number[],connected:Uint8Array,comp:Int32Array,empty:(x:number,y:number)=>boolean,reserve:number,powerReserve=reserve):Edit|undefined {
+ if(!roads.length || sim.money<powerReserve+ROAD_LEVELS[1].cost)return;
  const n=city.size,N=n*n,near=new Uint8Array(N).fill(ROAD_REACH+1),targets=new Uint8Array(N);
+ const power=new Uint8Array(N),stations=new Set<number>();let outsideIncinerator=false;
+ for(const b of city.buildings.values()){
+  if(b.kind!=='utility' && b.kind!=='powerplant' && b.kind!=='incinerator' && b.kind!=='garbage' && !isClean(b.kind))continue;
+  for(let y=b.y;y<b.y+b.d;y++)for(let x=b.x;x<b.x+b.w;x++)for(const j of neighbours(y*n+x,n)){
+   if(j<0 || comp[j]<0)continue;
+   if(b.kind==='garbage')stations.add(comp[j]);else power[comp[j]]=1;
+   if(b.kind==='incinerator' && connected[j])outsideIncinerator=true;
+  }
+ }
+ if(outsideIncinerator)for(const c of stations)power[c]=1;
  for(let i=0;i<N;i++){
   const b=city.cells[i]?city.at(i%n,(i/n)|0):undefined;
   if(city.zones[i] || b && b.kind!=='tree' && b.kind!=='decor')near[i]=0;
@@ -94,7 +105,8 @@ export function repairRoad(city:City,sim:SimState,roads:number[],connected:Uint8
      const start={x:a%n,y:(a/n)|0},end={x:b%n,y:(b/n)|0},plan=roadPlan(city,sim.money,start,end,1);
      if(plan.path.length!==path.length || !plan.path.every(p=>cells.has(p.y*n+p.x)))continue;
      if(!plan.ok || plan.bridges || plan.changed.length || roadPlanRule(city,sim,plan,1))continue;
-     if(plan.cost+reserve+Math.ceil(path.length*ROAD_LEVELS[1].upkeep)>sim.money)continue;
+     const keep=power[comp[j]]?powerReserve:reserve;
+     if(plan.cost+keep+Math.ceil(path.length*ROAD_LEVELS[1].upkeep)>sim.money)continue;
      return {t:'road',a:start,b:end,level:1};
     }
    }else if(dist[i]<STREET_LENGTH && dist[j]<0 && empty(j%n,(j/n)|0)){

@@ -192,11 +192,24 @@ test('large disconnected waste-power repairs stay below a 50 ms CPU budget',t=>{
  assert.ok(Math.min(...cpu)<50,`${cpu.join(', ')} ms CPU`);
  }
 });
-test('an affordable occupied-component repair precedes reserving plant funds',()=>{
- const city=new City(32),sim=newState(1);sim.money=3200;sim.demand={r:1,c:0,i:0};
+test('a neighborhood without a power source cannot spend the plant reserve on repairs',()=>{
+ for(const money of [3200,3262]){
+ const city=new City(32),sim=newState(1);sim.money=money;sim.demand={r:1,c:0,i:0};
  for(const [a,b] of [[0,8],[11,16]])for(let x=a;x<b;x++)city.roads[16*32+x]=1;
  city.place('home',12,14,1);
+ const before=city.serialize(),r=autoStep(city,sim);assert.deepEqual(city.serialize(),before);
+ assert.ok('edit' in r);assert.equal(r.edit.t,money===3200?'service':'road');
+ if(r.edit.t==='service')assert.equal(r.edit.kind,'utility');
+ assert.ok(applyEdit(city,sim,r.edit).ok);assert.ok(sim.money>=(money===3200?200:3200));
+ }
+});
+test('a garbage station feeding an outside incinerator may use the plant reserve for reconnection',()=>{
+ const city=new City(32),sim=newState(1);sim.money=221;sim.demand={r:1,c:0,i:0};
+ for(let x=0;x<28;x++)city.roads[16*32+x]=1;
+ city.place('home',2,14,1);city.place('incinerator',8,13,1);city.place('garbage',20,14,1)!.store=100;
+ city.roads[16*32+16]=0;assert.equal(analyze(city,sim).utility.capacity,0);
  const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,'road');assert.ok(applyEdit(city,sim,r.edit).ok);
+ const supply=analyze(city,sim).utility;assert.ok(supply.capacity>supply.demand);
 });
 test('empty road components are not repair targets',()=>{
  for(const plant of ['utility','incinerator'] as const){
