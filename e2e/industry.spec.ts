@@ -1,10 +1,25 @@
 import { test, expect, expectClickable, inside, viewport, boxOf } from './fixtures';
 import { readFile } from 'node:fs/promises';
+import { industryRows } from '../src/industry';
+import type { Page } from '@playwright/test';
+
+async function runToDay(page: Page, target: number) {
+ await page.evaluate(() => (window as any).dreamcity.setDayMs([Infinity, Infinity, Infinity, 100]));
+ const speed = page.locator('[data-speed="3"]');
+ if (await speed.getAttribute('aria-pressed') !== 'true') await speed.evaluate(e => (e as HTMLButtonElement).click());
+ await page.waitForFunction(day => {
+  const d = (window as any).dreamcity;
+  if (d.sim.day < day) return false;
+  d.setDayMs([Infinity, Infinity, Infinity, Infinity]);
+  return true;
+ }, target, { timeout: 90_000 });
+}
 
 // #103 step 5: the industry panel. Opens from the 产业 entry on the info rail; one row per commodity, fully visible at every
 // viewport (@layout: 1440×900, 1280×800, 960×600, 390×844); a link jumps to that commodity's supply layer.
 test('产业面板：三种商品各一张流量卡，在视口内完整可见，点一格跳到对应的供应图层 @layout', async ({ page, game }) => {
   await game.boot();
+  await runToDay(page, 30);
   await expect.poll(() => game.dc(d => d.sim.food.want)).toBeGreaterThan(0);
   const vp = viewport(page);
   await page.click('#rail-food');
@@ -18,7 +33,7 @@ test('产业面板：三种商品各一张流量卡，在视口内完整可见�
   // Fully visible: the dialog does not scroll, and every card and station is on screen and not covered.
   expect(await dlg.evaluate(e => e.scrollHeight <= e.clientHeight + 1), 'the whole panel fits without scrolling').toBe(true);
   await expectClickable(page, ['#industry-dialog .ind-name', '#industry-dialog .ind-node:not([hidden]) button', '#industry-close'], 'industry panel');
-  await expect(dlg.locator('#industry-title')).toHaveText('产业');
+  await expect(dlg.locator('#industry-title')).toContainText('产业 · 建城第 1 年 · 9 月');
   await expect(dlg.locator('.ind-note, .ind-sub')).toHaveCount(0);
   for (const row of await dlg.locator('.ind-row').all()) {
     await expect(row.locator('.ind-node:not([data-stage="export"])')).toHaveCount(5);
@@ -37,8 +52,7 @@ test('产业面板：三种商品各一张流量卡，在视口内完整可见�
   if (vp.width < 600) for (const label of await dlg.locator('.ind-label, .ind-parts').all()) await expect(label).toBeHidden();
   const station = await dlg.locator('[data-chain="daily"] [data-stage="proc"]').elementHandle();
   const band = await dlg.locator('[data-chain="daily"] [data-flow="stock"]').elementHandle();
-  const snapshots = await game.dc(d => d.worker.snapshots);
-  await expect.poll(() => game.dc(d => d.worker.snapshots)).toBeGreaterThan(snapshots+1);
+  await runToDay(page, 32);
   expect(await station!.evaluate(e => e === document.querySelector('[data-chain="daily"] [data-stage="proc"]')), 'station survives live refresh').toBe(true);
   expect(await band!.evaluate(e => e === document.querySelector('[data-chain="daily"] [data-flow="stock"]')), 'ribbon survives live refresh').toBe(true);
   // 日用品 row, its processing link: the daily-goods supply layer.
@@ -77,6 +91,8 @@ test('产业流量图：空城无假流量，自由建造的大数量保留完�
   await page.click('#rail-food');
   const dlg = page.locator('#industry-dialog');
   await expect(dlg).toBeVisible();
+  await expect(dlg.locator('#industry-rows')).toHaveText('首月结算后可查看');
+  await runToDay(page, 30);
   for (const band of await dlg.locator('.ind-band').all()) {
     await expect(band).toHaveAttribute('data-amount', '0');
     expect(await band.evaluate(e => getComputedStyle(e).display)).toBe('none');
@@ -101,6 +117,7 @@ test('产业流量图：空城无假流量，自由建造的大数量保留完�
     retail: 3_000_000, fed: 2_200_000/3_000_000,
     });
   }
+  sim.monthStats = { day: 30, industry: industryRows({ food: { stats: sim.food as any }, daily: { stats: sim.daily as any }, appl: { stats: sim.appl as any } }) };
   await page.locator('#import-file').setInputFiles({ name:'large-flow.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(g)) });
   await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('大数量流量校验');
   await expect(page.locator('#money')).toHaveText('不限');
@@ -147,15 +164,7 @@ test('产业面板：断了城外的路，日用品那一行标出短的一环�
   await page.locator('#import-file').setInputFiles({ name: 'cut.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(g)) });
   await expect.poll(() => game.dc(d => { const n = d.mapSize; let k = 0; for (let i = 0; i < n; i++) for (const [x, y] of [[i, 0], [i, n-1], [0, i], [n-1, i]]) if (d.tile(x, y).road) k++; return k; })).toBe(0);
   await page.keyboard.press('Escape');
-  // Let a day or two pass so the day's totals follow the cut.
-  if (await game.speed() !== '3') await page.click('[data-speed="3"]');
-  await page.waitForFunction(() => {
-    const s = (window as any).dreamcity.sim.daily;
-    if (!(s.want > 0 && s.fed < .5)) return false;
-    document.querySelector<HTMLButtonElement>('[data-speed="3"]')!.click();
-    return true;
-  }, null, { timeout: 60_000 });
-  await expect.poll(() => game.speed()).toBe('0');
+  await runToDay(page, Math.floor(g.sim.day/30)*30+30);
   await game.settled();
   await page.click('#rail-food');
   const row = page.locator('#industry-dialog .ind-row[data-chain="daily"]');
@@ -172,6 +181,29 @@ test('产业面板：断了城外的路，日用品那一行标出短的一环�
   await page.locator('.ind-detail button').click();
   await expect(page.locator('#industry-dialog')).toBeHidden();
   await expect(page.locator('#layer-legend-name')).toHaveText('日用品供应');
+});
+
+test('产业统计：首月等待、月内稳定、打开时原子切换至上月', async ({ page, game }) => {
+ await game.boot();
+ await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
+ await game.newCity();
+ if (await page.locator('#guide-skip').isVisible()) await page.click('#guide-skip');
+ await game.tool('select');
+ await page.click('#rail-food');
+ const rows = page.locator('#industry-rows'), title = page.locator('#industry-title');
+ await expect(rows).toHaveText('首月结算后可查看');
+ await runToDay(page, 30);
+ await expect(title).toHaveText('产业 · 建城第 1 年 · 9 月');
+ const frozen = await rows.innerHTML();
+ await runToDay(page, 45);
+ expect(await rows.innerHTML()).toBe(frozen);
+ await page.keyboard.press('Escape'); await page.click('#rail-food');
+ expect(await rows.innerHTML()).toBe(frozen);
+ await runToDay(page, 60);
+ await expect(title).toHaveText('产业 · 建城第 1 年 · 10 月');
+ await expect(rows).toHaveAttribute('data-month', '60');
+ expect(await game.dc(d => d.sim.monthStats.day)).toBe(60);
+ await page.screenshot({ path: 'test-results/monthstats-rollover.png' });
 });
 
 test('财政抽屉：按商品列出今天的进出口，另列上月工资总额和按收入交的税', async ({ page, game }) => {

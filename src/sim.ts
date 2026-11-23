@@ -1,5 +1,6 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
 import { GARBAGE, WASTE, isWaste, trashRatio, planGarbage, settleGarbage, type GarbagePlan } from './garbage';
+import { captureMonthStats, type MonthStats } from './monthstats';
 import { arrivalSites, touristTrips, touristSpending, isPassenger, PASSENGER_SITES, TOURIST } from './tourism';
 import { decorOf } from './decor';
 import { isLandmark, LANDMARKS } from './landmarks';
@@ -51,6 +52,7 @@ export const SVC_NAME: Record<ServiceKind, string> = { garbage: '垃圾', utilit
 export const newBudgets = (v = 1): Budgets => ({ garbage: v, utility: v, police: v, fire: v, school: v, clinic: v, park: v });
 export const serviceBudget = (s: Pick<SimState, 'budget'> & Partial<Pick<SimState, 'budgets'>>, k: ServiceKind): number => s.budgets?.[k] ?? s.budget ?? 1;
 export type SimState = {
+ monthStats: MonthStats | null;
  sorting: boolean;
  yearFlow: YearFlow; yearReport: YearReport | null; yearPrev: YearReport | null; yearSeen: number;
  day: number; money: number; rng: number; demand: Demand; pop: number; jobs: number; lastIncome: number; lastUpkeep: number;
@@ -179,6 +181,7 @@ export function utilitySupply(city: City, budget = 1) {
  return { demand: Math.round(demand), capacity: Math.round(plants*budget) };
 }
 export const newState = (seed = 1): SimState => ({
+ monthStats: null,
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3, farm: 0, mill: 0, forest: 0, lab: 0 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
  taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, budgets: newBudgets(), happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0, imports: 0, exports: 0, fares: 0, transit: 0, taxR: 0, wages: 0, loanInterest: 0, loanRepay: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, tutorial: -1, history: [], historyFrom: 0,
  cityName: '未命名街区', goalsDone: [], facade: 0, pendingEvent: null, eventDay: 0, moodBoost: 0, migrants: 0, movedIn: 0, popFlow: noPopFlow(), popYear: noPopYear(),
@@ -1102,6 +1105,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
   s.yearFlow = noYearFlow();
  }
  pinFree(s); // goals and wishes may have paid out
+ if (res.monthEnd) s.monthStats = captureMonthStats(s, a);
  return res;
 }
 export { dateLabel } from './seasons';

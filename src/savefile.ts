@@ -76,9 +76,12 @@
 // 42  Finer taxes (#112 step 3): optional sim.taxes.ind (工坊/科技园/农田/林场) and sim.taxes.res (拮据/小康/宽裕); absent = follows the master.
 // 43  Project installments and reserve interest (#112 step 5): old cities have no payment plans.
 // 44  Garbage (#109 step 4): zero trash, sorting off, independent garbage budget and historical expense.
+// 45  Settled monthly statistics (#189): older saves wait for the next settlement; no past report is invented.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { isTaxes } from './taxes';
+import { CHAIN_LAYER, STAGES } from './industry';
+import { CHAINS } from './chains';
 import { GARBAGE, isWaste, trashSource } from './garbage';
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
 import { defaultAgeOf, noPopYear } from './age';
@@ -103,7 +106,7 @@ import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
 
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 44;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 45;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -130,6 +133,7 @@ export function versionOf(raw: unknown): number {
 }
 // MIGRATIONS[v] turns a version-v save into version v+1.
 export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
+ 44: raw => ({ ...raw, version: 45, sim: isObj(raw.sim) ? { ...raw.sim, monthStats: null } : raw.sim }),
  1: raw => ({ format: SAVE_FORMAT, version: 2, savedAt: raw.savedAt ?? 0, city: raw.city, sim: raw.sim }),
  2: raw => ({ ...raw, version: 3, sim: isObj(raw.sim) ? { ...raw.sim, history: [], historyFrom: raw.sim.day } : raw.sim }),
  3: raw => ({ ...raw, version: 4, sim: isObj(raw.sim) ? {
@@ -440,6 +444,23 @@ function checkSim(raw: unknown): SimState {
  if (s.ledger.funding !== undefined) s.ledger.funding = checkFundingSpend(s.ledger.funding, 'ledger.funding');
  delete (s as Raw).needsFrom;
  if (!int(s.day, 0, 1e9)) bad('day');
+ if (s.monthStats !== null) {
+  const m = s.monthStats;
+  if (!isObj(m) || !int(m.day, 30, s.day) || m.day % 30 !== 0 || !Array.isArray(m.industry) || m.industry.length !== 3) bad('monthStats');
+  for (const [i, id] of (['food', 'daily', 'appl'] as const).entries()) {
+   const r = m.industry[i];
+   if (!isObj(r) || r.id !== id || (r.layer !== CHAIN_LAYER[id] && r.layer !== 'traffic')) bad('monthStats.industry');
+   if (r.name !== CHAINS[i].words.name || r.unit !== CHAINS[i].words.unit) bad('monthStats.label');
+   for (const k of ['name', 'unit', 'rawName', 'goodsName', 'shortText'] as const) if (typeof r[k] !== 'string' || r[k].length > 500) bad('monthStats.text');
+   for (const k of ['fed', 'rawLocal', 'rawIn', 'rawOut', 'local', 'proc', 'imported', 'exported', 'sold', 'want'] as const) if (!fin(r[k]) || r[k] < 0) bad('monthStats.number');
+   if (r.fed > 1 || (r.short !== null && !['poor','shops','freight','raw','proc','cutoff','broke','out'].includes(r.short))) bad('monthStats.short');
+   if (!Array.isArray(r.nodes) || r.nodes.length !== 6) bad('monthStats.nodes');
+   for (const [j, stage] of [...STAGES, 'export'].entries()) {
+    const n = r.nodes[j];
+    if (!isObj(n) || n.stage !== stage || typeof n.label !== 'string' || n.label.length > 100 || !fin(n.value) || n.value < 0 || (n.capacity !== null && (!fin(n.capacity) || n.capacity < 0)) || typeof n.short !== 'boolean') bad('monthStats.nodes');
+   }
+  }
+ }
  if (!isObj(s.yearFlow)) bad('yearFlow');
  for (const k of ['movedIn', 'movedOut', 'borrowed', 'earlyRepaid'] as const) if (!fin(s.yearFlow[k]) || s.yearFlow[k] < 0) bad(`yearFlow.${k}`);
  if (!int(s.yearSeen, -1, 1e9)) bad('yearSeen');
