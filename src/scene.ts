@@ -192,16 +192,16 @@ export function Scene(view:SceneView,actions:SceneActions){
   return layout;
  }
  const STREET_FONT=['Source Han Serif SC','Noto Serif SC','Songti SC','Hiragino Mincho ProN','serif'];
+ const streetAngle=(axis:Street['axis'])=>Math.atan2(axis==='x'?16:-16,32);
  function paintShoppingSign(c:ShoppingCluster){
-  const n=view.city.size,p=iso(c.tile%n+.5,Math.floor(c.tile/n)+.5),y=-41;
-  const t=new Text({text:c.street.name,style:{fontFamily:STREET_FONT,fontSize:15,fontWeight:'bold',fill:0xfff4d1}});
-  t.anchor.set(.5);t.position.set(p.x,p.y+y);
+  const n=view.city.size,p=iso(c.tile%n+.5,Math.floor(c.tile/n)+.5),angle=streetAngle(c.street.axis);
+  const t=new Text({text:c.street.name,style:{fontFamily:STREET_FONT,fontSize:16,fontWeight:'bold',fill:0xfff4d1}});
+  t.scale.x=Math.min(1,106/t.width);
+  t.anchor.set(.5);t.position.set(p.x,p.y);t.rotation=angle;
   const w=t.width/2+12,g=new Graphics();
-  g.position.set(p.x,p.y);
-  g.roundRect(-w,y-9,w*2,26,6).fill({color:INK,alpha:.25});
-  g.poly([-5,y+12,5,y+12,0,y+19]).fill(0xdcae69);
-  g.roundRect(-w,y-13,w*2,26,6).fill(0x315d50).stroke({color:0xdcae69,width:2});
-  for(const x of [-w-4,w+4])g.ellipse(x,y+6,4,6).fill(0xffc65c).stroke({color:0x8b4947,width:1.2});
+  g.position.set(p.x,p.y);g.rotation=angle;
+  g.roundRect(-w,-10,w*2,20,5).fill(0x315d50).stroke({color:0xdcae69,width:1.5});
+  for(const x of [-w+5,w-5])g.poly([x-2,0,x,-3,x+2,0,x,3]).fill(0xffc65c);
   view.shoppingSigns.addChild(g,t);streetPaint.texts.push(g,t);
  }
  function paintStreetNames(force=false){
@@ -215,7 +215,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   for(const c of clusters){const row=byStreet.get(c.street);if(row)row.push(c);else byStreet.set(c.street,[c]);}
   if(showNames)for(const s of streets){
    const mid=s.axis==='x'?(s.y0+s.y1+1)/2:(s.x0+s.x1+1)/2, len=(s.axis==='x'?s.x1-s.x0:s.y1-s.y0)+1;
-   const angle=s.axis==='x'?Math.atan2(16,32):Math.atan2(-16,32);
+   const angle=streetAngle(s.axis);
    const spots:number[]=[];
    if(len<8)spots.push((s.axis==='x'?s.x0+s.x1:s.y0+s.y1)/2);
    else for(let t=4;t<len-1;t+=12)spots.push((s.axis==='x'?s.x0:s.y0)+t);

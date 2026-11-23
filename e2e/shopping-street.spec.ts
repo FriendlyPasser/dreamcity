@@ -32,7 +32,7 @@ async function signPixels(page: Page, png: Buffer, point: { x: number; y: number
   const img = new Image(); img.src = url; await img.decode();
   const canvas = document.createElement('canvas'); canvas.width = img.width; canvas.height = img.height;
   const ctx = canvas.getContext('2d')!; ctx.drawImage(img, 0, 0);
-  const { data } = ctx.getImageData(Math.round(x)-75, Math.round(y)-145, 150, 100);
+  const { data } = ctx.getImageData(Math.round(x)-75, Math.round(y)-35, 150, 70);
   let pixels = 0;
   for (let i = 0; i < data.length; i += 4) if (data[i] === 0x31 && data[i+1] === 0x5d && data[i+2] === 0x50) pixels++;
   return pixels;
@@ -48,11 +48,15 @@ test('the same road gains its shopping sign as shops trade, with the HUD hidden'
  await page.locator('#import-file').setInputFiles({ name: 'shopping-street.json', mimeType: 'application/json', buffer: Buffer.from(save) });
  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('商店街测试城');
  await game.settled();
- await game.look(x+.5, y+.5, 2.25);
+ const defaultZoom = await game.dc(d => d.camera.zoom);
+ await game.look(x+.5, y+.5, defaultZoom);
  await game.dc(d => { d.setTime(.5); d.setWeather('clear'); });
  await page.keyboard.press('h');
  await expect(page.locator('body')).toHaveClass(/ui-hidden/);
  expect(await game.dc(d => d.sim.day)).toBe(THRIVING_DAYS-1);
+ const beforeDefault = await page.screenshot({ path: info.outputPath('before-default.png') });
+ expect(await signPixels(page, beforeDefault, await game.screenOf(x, y))).toBe(0);
+ await game.look(x+.5, y+.5, 2.25);
  const point = await game.screenOf(x, y);
  const before = await page.screenshot({ path: info.outputPath('before.png') });
  expect(await signPixels(page, before, point)).toBe(0);
@@ -63,4 +67,7 @@ test('the same road gains its shopping sign as shops trade, with the HUD hidden'
  await game.dc(d => d.setTime(.5));
  const after = await page.screenshot({ path: info.outputPath('after.png') });
  expect(await signPixels(page, after, point)).toBeGreaterThan(200);
+ await game.look(x+.5, y+.5, defaultZoom);
+ const afterDefault = await page.screenshot({ path: info.outputPath('after-default.png') });
+ expect(await signPixels(page, afterDefault, await game.screenOf(x, y))).toBeGreaterThan(100);
 });

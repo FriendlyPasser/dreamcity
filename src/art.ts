@@ -190,12 +190,11 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  // Ground floor: storefront band + awning, or a simple door.
  if(shop){
   const top=b.kind==='shop'?FLOOR+BASE-2:FLOOR+2;
-  const stripes:[number,number]=b.shoppingFront?[shop.ink,0xffe8b0]:shop.awning;
   storefront(g,'L',x0,yl,w,top,b.shoppingFront);
-  awning(g,'L',x0,yl,.08,w-.08,top-6,stripes,b.shoppingFront?0:shop.style);
-  if(corner||b.shoppingFront){storefront(g,'R',xr,y0,d,top,b.shoppingFront);awning(g,'R',xr,y0,.08,d-.08,top-6,stripes,b.shoppingFront?0:shop.style);}
+  awning(g,'L',x0,yl,.08,w-.08,top-6,shop.awning,shop.style);
+  if(corner){storefront(g,'R',xr,y0,d,top,b.shoppingFront);awning(g,'R',xr,y0,.08,d-.08,top-6,shop.awning,shop.style);}
   shopSign(g,shop,x0,yl,w,top);shopProps(g,shop,x0,yl,w,top);
-  if(b.shoppingFront){shopLanterns(g,'L',x0,yl,w,top);shopLanterns(g,'R',xr,y0,d,top);}
+  if(b.shoppingFront){shopLanterns(g,'L',x0,yl,w,top);if(corner)shopLanterns(g,'R',xr,y0,d,top);}
   // Taller shops and mixed-use towers also hang a tall sign off the front corner.
   if(b.floors>=(b.kind==='shop'?2:3))tallSign(g,shop,xr,yl,top+8,Math.min(h-3,top+8+FLOOR*1.6));
  }else if(shopFront){
