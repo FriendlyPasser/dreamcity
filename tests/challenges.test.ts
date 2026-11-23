@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, WATER } from '../src/core';
-import { newState, step, type SimState } from '../src/sim';
-import { applyEdit, type Edit, type EditResult } from '../src/edits';
-import { openCount } from '../src/terrain';
+import { maxFloors, newState, ROAD_REACH, step, uses, type SimState } from '../src/sim';
+import { applyEdit, beginUndo, finishUndo, type Edit, type EditResult } from '../src/edits';
+import { expandLeft, openCount } from '../src/terrain';
 import { CHALLENGES, ISLAND_FORDS, COAST_ROW, createChallenge, startChallenge, stepChallenge, challengeById, limitsOf, balancedRun, type ChallengeId } from '../src/challenges';
 import { readSave, toStored, migrate, loadCity, SAVE_VERSION, SaveContentError } from '../src/savefile';
 import { SimHost, type FromHost } from '../src/simhost';
 import { cityLine } from '../src/saving';
-import { advanceMilestone, MILESTONES } from '../src/progress';
+import { advanceMilestone, levelFor, MILESTONES } from '../src/progress';
 import { playChallenge, PLAYS } from '../scripts/challengeplay';
 import { createDemo } from '../src/core';
 import { roadCostTag } from '../src/inspect';
@@ -16,6 +16,7 @@ import { SAME_START } from '../src/challengeui';
 import { recordLineRiders } from '../src/transit';
 import { lineListHtml, transitLayerData } from '../src/transitui';
 import { analyze } from '../src/sim';
+import { gateRoutes, roadAccess } from '../src/traffic';
 
 // Challenge maps (#84): fixed maps, rules the worker enforces, a month clock and a stamp.
 const fnv = (...arrs: ArrayLike<number>[]) => { let h = 0x811c9dc5; for (const a of arrs) for (let i = 0; i < a.length; i++) h = Math.imul(h^a[i], 0x01000193)>>>0; return h.toString(16); };
@@ -29,7 +30,7 @@ function worker(city: City, s: SimState) {
 }
 
 // Pinned: a change to a map's generator changes everyone's map, so it has to be on purpose (and bump these).
-const PINNED: Record<ChallengeId, string> = { island: 'c2bb1269', nosmoke: 'be7bc384', shoestring: '208ca135', coast: '4cb8af6a', buses: '50db9613' };
+const PINNED: Record<ChallengeId, string> = { island: '247f79e4', nosmoke: 'be7bc384', shoestring: '208ca135', coast: '8c3e168e', buses: '50db9613' };
 test('challenge maps: the same id always makes exactly the same map, for each of the five', () => {
  assert.deepEqual(CHALLENGES.map(c => c.id), ['island', 'nosmoke', 'shoestring', 'coast', 'buses']);
  for (const ch of CHALLENGES) {
@@ -42,18 +43,61 @@ test('challenge maps: the same id always makes exactly the same map, for each of
  assert.equal(new Set(CHALLENGES.map(c => mapHash(createChallenge(c.id)))).size, 5);
 });
 
-test('challenge maps: each start opens its own blocks and money; the island ring is water but for the fords and the avenue', () => {
- const island = createChallenge('island'), n = island.size;
+test('challenge maps: each start opens its own blocks and money; the island has only a through road to the locked eastern bank', () => {
+ const island = createChallenge('island');
  assert.equal(openCount(island), 16);
- // The avenue already crosses the ring in the east (rows 127–128); a road on water there is the one bridge you start with.
- assert.ok(island.road(168, 127) && island.water(168, 127));
- // At a ford only the outer two tiles are water.
- for (const f of ISLAND_FORDS) { let land = 0; for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) if (!island.terrain[y*n+x]) land++; assert.ok(land > 0); }
+ assert.ok(island.road(157, 127) && island.water(157, 127));
+ assert.equal(island.isOpen(160, 127), false);
+ for (const f of ISLAND_FORDS) {
+  for (let y = f.y0; y <= f.y1; y++) for (let x = f.x0; x <= f.x1; x++) assert.ok(island.water(x, y));
+ }
  const coast = createChallenge('coast');
  assert.equal(openCount(coast), coast.blocks); for (let bx = 0; bx < coast.blocks; bx++) assert.equal(coast.open[COAST_ROW*coast.blocks+bx], 1);
  assert.equal(coast.terrain[(coast.size-1)*coast.size+10], WATER, 'the sea is south');
  for (const ch of CHALLENGES) { const { s } = start(ch.id); assert.equal(s.money, ch.money); assert.equal(s.challenge, ch.id); assert.equal(s.chMonths, 0); assert.equal(s.chDone, 0); }
  assert.equal(start('shoestring').s.money, 8000);
+});
+
+test('island: even optimistically using every reachable lot, 2,000 residents require a new bridge', () => {
+ const city = createChallenge('island'), n = city.size;
+ assert.ok(expandLeft(city, levelFor(1999)) <= 0, 'cannot open the eastern bank first');
+ // Lay every potential road on open dry land. Keep only roads that can reach the outside without a new bridge.
+ for (let i = 0; i < city.roads.length; i++) if (!city.terrain[i] && city.isOpen(i%n, (i/n)|0)) city.roads[i] = 1;
+ const routes = gateRoutes(city);
+ for (let i = 0; i < city.roads.length; i++) if (routes.dist[i] < 0) city.roads[i] = 0;
+ const access = roadAccess(city, ROAD_REACH);
+ const lots = access.reduce((count, road, i) => count + Number(road >= 0 && !city.terrain[i] && city.isOpen(i%n, (i/n)|0)), 0);
+ const tower = { kind: 'highrise', w: 2, d: 2 } as const;
+ const perTile = uses({ ...tower, floors: maxFloors(tower) }).r/4;
+ assert.ok(lots > 0 && lots*perTile < 2000, `${lots} reachable tiles at most ${perTile} residents per tile`);
+});
+
+for (const recovery of ['rebuild', 'undo'] as const) test(`island: ${recovery} restores the starting crossing after demolition`, () => {
+ const { city, s } = start('island');
+ const p = { x: 157, y: 127 }, islandRoad = 127*city.size+153;
+ const clear: Edit = { t: 'clear', a: p, b: p };
+ assert.ok(city.water(p.x, p.y) && city.road(p.x, p.y));
+ assert.ok(gateRoutes(city).dist[islandRoad] >= 0);
+ const before = beginUndo(city, s, clear)!;
+ assert.ok(applyEdit(city, s, clear).ok);
+ assert.equal(gateRoutes(city).dist[islandRoad], -1);
+ const edit: Edit = recovery === 'undo'
+  ? { t: 'undo', rec: finishUndo(city, s, before) }
+  : { t: 'road', a: p, b: p };
+ const result = applyEdit(city, s, edit);
+ assert.ok(result.ok, result.msg);
+ assert.ok(gateRoutes(city).dist[islandRoad] >= 0);
+ const beside = { x: p.x, y: p.y-1 };
+ assert.match(applyEdit(city, s, { t: 'road', a: beside, b: beside }).msg!, /只能在渡口架桥/);
+});
+
+test('island: a saved original map still accepts roads across its original north ford', () => {
+ const c = new City(), s = newState(7);
+ startChallenge(s, 'island');
+ for (const y of [84, 85]) c.terrain[y*c.size+120] = WATER;
+ const city = City.from(c.serialize());
+ assert.ok(applyEdit(city, s, { t: 'road', a: { x: 120, y: 80 }, b: { x: 120, y: 94 } }).ok);
+ assert.ok(city.road(120, 85));
 });
 
 test('challenge rules: the worker refuses each locked edit with its reason, even when a patched front end sends it', () => {
@@ -69,7 +113,7 @@ test('challenge rules: the worker refuses each locked edit with its reason, even
   const r = w.send({ t: 'expand', block: (COAST_ROW-1)*city.blocks+3 }); assert.equal(r.ok, false); assert.match(r.msg!, /窄长海岸.*不能扩张/); }
  { const { city, s } = start('island'), w = worker(city, s);
   // A bridge across the south of the ring, away from the fords.
-  const r = w.send({ t: 'road', a: { x: 128, y: 160 }, b: { x: 128, y: 180 } }); assert.equal(r.ok, false); assert.match(r.msg!, /河心岛.*只能在渡口架桥/);
+  const r = w.send({ t: 'road', a: { x: 150, y: 128 }, b: { x: 150, y: 140 } }); assert.equal(r.ok, false); assert.match(r.msg!, /河心岛.*只能在渡口架桥/);
   const f = ISLAND_FORDS[0]; assert.ok(w.send({ t: 'road', a: { x: f.x0+2, y: f.y0-4 }, b: { x: f.x0+2, y: f.y1+4 } }).ok, 'a bridge at the north ford'); }
  { const { city, s } = start('shoestring'), w = worker(city, s);
   assert.equal(w.send({ t: 'freeBuild' }).ok, false, 'a challenge never turns into free build'); assert.equal(w.host.sim.free, 0); }
@@ -179,11 +223,11 @@ test('save 22: an old (version 21) save loads as a usual city and runs day by da
 
 test('challenge previews: a road drag that breaks a map rule says why before it is let go; a usual city is not told', () => {
  const { city, s } = start('island');
- const south = roadCostTag(city, s.money, { x: 128, y: 160 }, { x: 128, y: 180 }, 1, false, s);
+ const south = roadCostTag(city, s.money, { x: 150, y: 128 }, { x: 150, y: 140 }, 1, false, s);
  assert.deepEqual(south, { text: '「河心岛」只能在渡口架桥。', bad: true });
  const f = ISLAND_FORDS[0], ford = roadCostTag(city, s.money, { x: f.x0+2, y: f.y0-4 }, { x: f.x0+2, y: f.y1+4 }, 1, false, s);
  assert.equal(ford.bad, false); assert.match(ford.text, /桥/);
- assert.equal(roadCostTag(city, s.money, { x: 128, y: 160 }, { x: 128, y: 180 }, 1, false, newState(7)).bad, false);
+ assert.equal(roadCostTag(city, s.money, { x: 150, y: 128 }, { x: 150, y: 140 }, 1, false, newState(7)).bad, false);
  const b = start('buses'), avenue = roadCostTag(b.city, b.s.money, { x: 110, y: 110 }, { x: 120, y: 110 }, 3, false, b.s);
  assert.deepEqual(avenue, { text: '「公交之城」不能修这种路。', bad: true });
  assert.match(SAME_START, /同一个开局.*月份/);
@@ -200,7 +244,7 @@ test('city list: a challenge city names its map; a stamped one shows the stamp a
 // under its rules, through applyEdit, and each one stamps. The months are the reference in docs/challenges.md; a sim change
 // that moves them has to update that table too.
 // #109 garbage: the scripted player now pays for collection and landfill capacity as the town grows.
-const REFERENCE: Record<ChallengeId, number> = { island: 22, nosmoke: 17, shoestring: 7, coast: 12, buses: 24 };
+const REFERENCE: Record<ChallengeId, number> = { island: 37, nosmoke: 17, shoestring: 7, coast: 13, buses: 24 };
 test('challenge balance: the scripted player completes every map, in its reference months, without breaking a rule', () => {
  for (const ch of CHALLENGES) {
   const log: string[] = [], r = playChallenge(ch.id, PLAYS[ch.id], REFERENCE[ch.id]+2, log);
@@ -208,6 +252,7 @@ test('challenge balance: the scripted player completes every map, in its referen
   assert.equal(r.sim.chDone, 1); assert.ok(ch.ready(r.city, r.sim), ch.id);
   // Nothing the plan tried was refused by a rule (the rules' messages all name the map).
   assert.deepEqual(log.filter(l => l.includes(`「${ch.name}」`)), [], ch.id);
+  if (ch.id === 'island' || ch.id === 'coast') assert.ok(r.rows.at(-1)!.bridges > 0, ch.id);
   if (ch.id === 'buses') {
    const setup = playChallenge('buses', PLAYS.buses, 23);
    for (const riding of [0, 1, 2]) {

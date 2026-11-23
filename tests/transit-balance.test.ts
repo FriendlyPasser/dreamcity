@@ -1,10 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { transitDistrict, transitBalance, transitMonth, TRANSIT_POPULATIONS, TRANSIT_SETUPS } from '../src/balance';
-import { census, analyze, step, maxFloors } from '../src/sim';
+import { commuteDistrict, transitDistrict, transitBalance, transitMonth, TRANSIT_POPULATIONS, TRANSIT_SETUPS } from '../src/balance';
+import { census, analyze, step, maxFloors, migrantRoom } from '../src/sim';
 import { planTransit } from '../src/transit';
 import { ledgerReport } from '../src/ledger';
 import { loadScenario, measureSim } from '../src/perf';
+
+test('three well-sited bus lines improve commuting, satisfaction and room for newcomers in the same 3,600-person city', () => {
+ const run = (bus: boolean) => {
+  const { city, sim } = commuteDistrict(bus);
+  assert.equal(census(city).pop, 3600);
+  const start = { demand: sim.demand, happiness: sim.happiness };
+  const { analysis } = step(city, sim);
+  return { start, sim, riders: analysis.traffic.transit.lines };
+ };
+ const none = run(false), bus = run(true);
+ assert.equal(none.sim.riders, 0);
+ assert.equal(bus.riders.length, 3);
+ assert.ok(bus.riders.every(n => n >= 100));
+ assert.ok(none.sim.commute-bus.sim.commute >= 5);
+ assert.ok(bus.sim.happiness-none.sim.happiness >= .02);
+ assert.ok(bus.sim.migrants > none.sim.migrants);
+ assert.ok(migrantRoom(none.start, 1, 0, 1, bus.sim.commute) > migrantRoom(none.start, 1, 0, 1, none.sim.commute));
+});
 
 test('transit districts hold exact populations, deterministic land use and usable networks', () => {
  for (const population of [...TRANSIT_POPULATIONS, 8800]) for (const setup of TRANSIT_SETUPS) {
