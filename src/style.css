@@ -251,6 +251,8 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .transit-keys em{width:12px;height:12px;border-radius:3px}
 #line-inspection p{margin:4px 0;color:var(--ink)}
 .line-catchment-reasons span{display:inline-block}
+#line-diagnosis summary{cursor:pointer}
+#line-diagnosis-details{margin:4px 0;padding-inline-start:20px;max-height:min(16vh,120px);overflow:auto}
 #line-inspection .btn-text{margin:0;padding:2px 6px}
 .line-catchment-stops{margin:4px 0;padding-inline-start:22px;max-height:min(12vh,104px);overflow:auto}
 .transit-scale{gap:9px;color:var(--ink);margin:6px 0}

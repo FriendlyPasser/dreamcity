@@ -222,6 +222,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  const catchment = new Graphics(), stopLabels = new Container();
  view.overlayLayer.addChildAt(catchment,0);view.overlayLayer.addChild(stopLabels);
  const inspectionPanel = $('#line-inspection'), inspectionDetail = $('#line-inspection-detail');
+ const diagnosis = $<HTMLDetailsElement>('#line-diagnosis'), diagnosisDetails = $('#line-diagnosis-details');
  function updateInspection(){
   if(inspectedCity!==view.city||view.layer!=='transit'){inspectedCity=view.city;inspected=null;}
   const a=view.analysis, k=inspected!==null&&a?emptyLine(a.transit.plan,a.transit.riders,inspected):-1;
@@ -229,11 +230,14 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   const on=k>=0&&!view.expandView;
   inspectionPanel.hidden=!on;$('#transit-legend').hidden=on||view.layer!=='transit';
   catchment.visible=stopLabels.visible=on;
-  if(!on){paintedLine=null;return;}
+  if(!on){diagnosis.open=false;paintedLine=null;return;}
   if(paintedLine===inspected&&inspectionAnalysis===a&&inspectionVersion===view.cityVersion)return;
+  if(paintedLine!==inspected)diagnosis.open=false;
   paintedLine=inspected;inspectionAnalysis=a;inspectionVersion=view.cityVersion;
   const city=view.city, n=city.size, data=inspectLine(city,a!.transit.plan,k,a!.traffic,ROAD_REACH,a!.coverage.utility,view.sim.day,view.sim.lines.find(l=>l.id===inspected));
-  const html=inspectionHtml(data);if(inspectionDetail.innerHTML!==html)inspectionDetail.innerHTML=html;
+  const {summary,details}=inspectionHtml(data);
+  if(inspectionDetail.innerHTML!==summary)inspectionDetail.innerHTML=summary;
+  if(diagnosisDetails.innerHTML!==details)diagnosisDetails.innerHTML=details;
   catchment.clear();
   for(const label of stopLabels.removeChildren())label.destroy();
   const diamond=(x:number,y:number,w:number,d:number)=>[iso(x,y),iso(x+w,y),iso(x+w,y+d),iso(x,y+d)].flatMap(p=>[p.x,p.y]);

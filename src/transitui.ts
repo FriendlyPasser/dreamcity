@@ -51,18 +51,23 @@ export const transitInspectHint = () => `<small title="${esc(zh('用浏览工具
 export function inspectionHtml({ line, stops, example, workers, jobs, unserved, editedToday }: ReturnType<typeof inspectLine>) {
  const swatch = (key: keyof typeof CATCHMENT_INK, label: string) => `<span><em style="background:${hex(CATCHMENT_INK[key])}"></em>${label}</span>`;
  const item = (label: string, detail: string) => `<span title="${esc(detail)}">${label}</span>`;
- const reasons: string[] = [];
- if (!workers && !jobs) reasons.push(item(zh('无住宅与岗位'), zh('各站步行范围内既没有通勤居民，也没有岗位。')));
- else if (!workers) reasons.push(item(zh('无通勤居民'), zh('住宅端未接到通勤居民：试着把一站移到住宅附近。')));
- else if (!jobs) reasons.push(item(zh('无岗位'), zh('岗位端未接到岗位：试着把一站移到工作地附近。')));
- if (editedToday) reasons.push(item(zh('刚改站 · 未过一天'), zh('调整站点后还没过一个模拟日。当前客流是重算后的估计，不代表下一天的结算结果。')));
- if (jobs > 0 && jobs < workers) reasons.push(item(zh`岗位少 ${jobs}`, zh`步行范围内有 ${workers} 名潜在通勤居民，但只有 ${jobs} 个岗位，可通勤的人数有限。`));
- if (unserved) reasons.push(item(zh`缺水电 ${unserved}`, zh`步行范围内有 ${unserved} 栋建筑缺水电，入住率和岗位增长受限。`));
- if (example) reasons.push(item(example.transit ? zh('其他线路更快') : zh('开车更快'), example.transit
-   ? zh`例如第 ${example.from} 站到第 ${example.to} 站，有一批通勤者可走更快的公交路线（约 ${example.minutes} 分钟，本线直达约 ${example.direct} 分钟）。`
-   : zh`例如第 ${example.from} 站到第 ${example.to} 站，有一批通勤者开车更快（约 ${example.minutes} 分钟，本线直达约 ${example.direct} 分钟）。`));
- if (!reasons.length) reasons.push(item(zh('原因不明'), zh('现有通勤数据不足以解释为什么没有乘客。')));
- return `<b>${esc(line.name)} · ${zh('空驶 · 0 人')}</b><div class="transit-keys">${swatch('road', zh('步行可达道路'))}${swatch('home', zh('住宅'))}${swatch('work', zh('岗位'))}${swatch('both', zh('住宅和岗位'))}</div><ol class="line-catchment-stops" title="${esc(zh('按道路步行距离归入本线最近的一站。'))}">${stops.map(s => `<li>${item(zh`住宅 ${s.workers} · 岗位 ${s.jobs}`, zh`通勤居民 ${s.workers} · 岗位 ${s.jobs}`)}</li>`).join('')}</ol><p class="line-catchment-reasons">${reasons.join(' · ')}</p>`;
+ const reasons: string[] = [], details: string[] = [];
+ const reason = (label: string, detail: string) => { reasons.push(item(label, detail)); details.push(`<li>${esc(detail)}</li>`); };
+ if (!workers && !jobs) reason(zh('无住宅与岗位'), zh('各站步行范围内既没有通勤居民，也没有岗位。'));
+ else if (!workers) reason(zh('无通勤居民'), zh('住宅端未接到通勤居民：试着把一站移到住宅附近。'));
+ else if (!jobs) reason(zh('无岗位'), zh('岗位端未接到岗位：试着把一站移到工作地附近。'));
+ if (editedToday) reason(zh('刚改站 · 未过一天'), zh('调整站点后还没过一个模拟日。当前客流是重算后的估计，不代表下一天的结算结果。'));
+ if (jobs > 0 && jobs < workers) reason(zh`岗位少 ${jobs}`, zh`步行范围内有 ${workers} 名潜在通勤居民，但只有 ${jobs} 个岗位，可通勤的人数有限。`);
+ if (unserved) reason(zh`缺水电 ${unserved}`, zh`步行范围内有 ${unserved} 栋建筑缺水电，入住率和岗位增长受限。`);
+ if (example) {
+  const { from, to, minutes, direct, transit } = example;
+  reason(transit ? zh`${from}→${to} · 其他线路 ${minutes}/${direct} 分` : zh`${from}→${to} · 开车 ${minutes}/${direct} 分`, transit
+   ? zh`例如第 ${from} 站到第 ${to} 站，有一批通勤者可走更快的公交路线（约 ${minutes} 分钟，本线直达约 ${direct} 分钟）。`
+   : zh`例如第 ${from} 站到第 ${to} 站，有一批通勤者开车更快（约 ${minutes} 分钟，本线直达约 ${direct} 分钟）。`);
+ }
+ if (!reasons.length) reason(zh('原因不明'), zh('现有通勤数据不足以解释为什么没有乘客。'));
+ const summary = `<b>${esc(line.name)} · ${zh('空驶 · 0 人')}</b><div class="transit-keys">${swatch('road', zh('步行可达道路'))}${swatch('home', zh('住宅'))}${swatch('work', zh('岗位'))}${swatch('both', zh('住宅和岗位'))}</div><ol class="line-catchment-stops" title="${esc(zh('按道路步行距离归入本线最近的一站。'))}">${stops.map(s => `<li>${item(zh`住宅 ${s.workers} · 岗位 ${s.jobs}`, zh`通勤居民 ${s.workers} · 岗位 ${s.jobs}`)}</li>`).join('')}</ol><p class="line-catchment-reasons">${reasons.join(' · ')}</p>`;
+ return { summary, details: details.join('') };
 }
 // Route colour per road tile for the 公共交通 layer (-1 none); a tile on several lines shows the first, trams (#108 step 2)
 // before buses, so a tram line on a street that buses also use still shows its rails' colour.

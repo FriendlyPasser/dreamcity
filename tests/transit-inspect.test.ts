@@ -39,7 +39,7 @@ test('catchment follows the same road access as commuters and changes when a sto
  assert.ok(before.data.stops[0].workers > 0);
  assert.equal(before.data.stops[1].jobs, 0);
  assert.deepEqual(before.data.buildings.map(e => [e.b.id, e.home, e.work]), [[home.id, true, false]]);
- assert.match(inspectionHtml(before.data), /岗位端未接到岗位/);
+ assert.match(inspectionHtml(before.data).details, /岗位端未接到岗位/);
  const after = inspect([first, near]);
  assert.equal(after.data.stops[0].workers, before.data.stops[0].workers);
  assert.equal(after.data.stops[1].jobs, 12);
@@ -62,9 +62,12 @@ test('the direct line is compared only against an observed commute, with an unkn
  const { data, traffic, plan } = inspect([first, near]);
  assert.equal(data.example?.transit, false);
  assert.ok(data.example!.minutes < data.example!.direct);
- assert.match(inspectionHtml(data), /开车更快/);
+ assert.match(inspectionHtml(data).details, /开车更快/);
+ const { from, to, minutes, direct } = data.example!;
+ assert.ok(inspectionHtml(data).summary.includes(`${from}→${to} · 开车 ${minutes}/${direct} 分`));
+ assert.ok(inspectionHtml({ ...data, example: { ...data.example!, transit: true } }).summary.includes(`${from}→${to} · 其他线路 ${minutes}/${direct} 分`));
  const unknown = { ...data, example: null };
- assert.match(inspectionHtml(unknown), /现有通勤数据不足以解释/);
+ assert.match(inspectionHtml(unknown).details, /现有通勤数据不足以解释/);
  assert.equal(emptyLine({ ...plan, lines: plan.lines.map(l => ({ ...l, ok: false })) }, traffic.transit.lines, 7), -1);
 });
 
@@ -82,11 +85,11 @@ test('few jobs, no utilities, and a same-day stop edit appear together', () => {
  assert.equal(today.jobs, 2);
  assert.equal(today.unserved, 2);
  assert.equal(today.editedToday, true);
- assert.match(inspectionHtml(today), /刚改站 · 未过一天[\s\S]*岗位少 2[\s\S]*缺水电 2/);
- assert.doesNotMatch(inspectionHtml(today), /原因不明/);
+ assert.match(inspectionHtml(today).summary, /刚改站 · 未过一天[\s\S]*岗位少 2[\s\S]*缺水电 2/);
+ assert.doesNotMatch(inspectionHtml(today).summary, /原因不明/);
  const tomorrow = inspect([first, near], utility, 6, 5).data;
- assert.doesNotMatch(inspectionHtml(tomorrow), /刚改站/);
- assert.match(inspectionHtml(tomorrow), /岗位少 2[\s\S]*缺水电 2/);
+ assert.doesNotMatch(inspectionHtml(tomorrow).summary, /刚改站/);
+ assert.match(inspectionHtml(tomorrow).summary, /岗位少 2[\s\S]*缺水电 2/);
 });
 
 test('only a stop change records its day; it survives saving and undo records the new change', () => {

@@ -41,11 +41,19 @@ test('空驶地铁：在地图上查步行覆盖，换站后更新住宅与岗�
  await expect(stops.nth(1)).toHaveText(/住宅 0 · 岗位 [1-9]\d*/);
  await expect(reasons).toHaveText('刚改站 · 未过一天 · 岗位少 2 · 缺水电 6');
  await expect(reasons.getByText('刚改站 · 未过一天')).toHaveAttribute('title', /当前客流是重算后的估计/);
+ const diagnosticToggle = page.locator('#line-diagnosis summary'), diagnoses = page.locator('#line-diagnosis-details');
+ await expect(diagnoses).toBeHidden();
+ await diagnosticToggle.press('Enter');
+ await expect(diagnoses.getByText(/当前客流是重算后的估计/)).toBeVisible();
+ await expect(diagnoses.getByText(/只有 2 个岗位/)).toBeVisible();
+ await expect(diagnoses.getByText(/6 栋建筑缺水电/)).toBeVisible();
+ await diagnosticToggle.click();
+ await expect(diagnoses).toBeHidden();
  const day = await game.dc(d => d.sim.day);
  const speed = await game.speed();
  if (speed !== '0' && speed !== '1') await page.click(`[data-speed="${speed}"]`);
  if (await game.speed() === '0') await page.click('[data-speed="1"]');
- await game.dc(d => d.setDayMs([Infinity, 1000, Infinity, Infinity]));
+ await game.dc(d => d.setDayMs([Infinity, 5000, Infinity, Infinity]));
  await page.waitForFunction(day => {
   const d = (window as any).dreamcity;
   if (d.sim.day <= day) return false;
