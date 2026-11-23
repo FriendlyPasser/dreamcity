@@ -145,14 +145,14 @@ test('工作搬出：统计月入口定位当前住宅，改善后不再标记',
  await expect(page.locator('[data-work-issue="unreachable"]')).toContainText('道路到不了岗位 · 2 栋');
  await expect(page.locator('[data-work-issue="long"]')).toContainText('平均通勤超过 25 分钟 · 1 栋');
  await expect(page.locator('[data-work-issue="noVacancy"]')).toContainText('可达岗位已满或无合适空缺 · 1 栋');
- const first = await game.screenOf(71, 142);
+ const first = await game.screenOf(70.5, 141.5);
  await page.locator('[data-work-issue="unreachable"]').click();
- const second = await game.screenOf(75, 142);
+ const second = await game.screenOf(74.5, 141.5);
  expect(second.x).toBeCloseTo(first.x);
  expect(second.y).toBeCloseTo(first.y);
  await page.keyboard.press('e');
  await page.locator('[data-work-issue="unreachable"]').click();
- const rotated = await game.screenOf(71, 142);
+ const rotated = await game.screenOf(70.5, 141.5);
  expect(await game.dc(d => d.camera.facing)).toBe(1);
  expect(rotated.x).toBeCloseTo(first.x);
  expect(rotated.y).toBeCloseTo(first.y);
