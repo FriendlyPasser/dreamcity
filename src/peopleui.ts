@@ -239,11 +239,22 @@ export function paintPeople(city: City, sim: SimState, analysis: Analysis | null
      reasons.append(work);
     } else reasons.append(text);
    });
-   const note = document.createElement('div');
-   note.className = 'pop-work-note';
-   note.textContent = groups ? hasIssues ? zh('统计月 ≠ 当前地图') : WORK_ACCESS_CLEAR : WORK_ACCESS_WAIT;
-   if (hasIssues) note.title = WORK_ACCESS_NOTE;
-   reasons.append(note);
+   if (hasIssues) {
+    const help = document.createElement('details');
+    const label = document.createElement('summary');
+    label.className = 'pop-work-note';
+    label.textContent = zh('统计月 ≠ 当前地图');
+    label.title = WORK_ACCESS_NOTE;
+    const explanation = document.createElement('div');
+    explanation.textContent = WORK_ACCESS_NOTE;
+    help.append(label, explanation);
+    reasons.append(help);
+   } else {
+    const note = document.createElement('div');
+    note.className = 'pop-work-note';
+    note.textContent = groups ? WORK_ACCESS_CLEAR : WORK_ACCESS_WAIT;
+    reasons.append(note);
+   }
    if (analysis && !hasIssues) {
     const diagnosis = currentWorkDiagnosis(city, sim, analysis);
     if (diagnosis?.factors.length) {
