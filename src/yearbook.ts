@@ -1,4 +1,4 @@
-import { zh, LOCALE, shown, LIST, paren, STOP, isEn } from './i18n';
+import { zh, LOCALE, shown, LIST, paren, isEn } from './i18n';
 import { housesPeople, ZONE_OF, uses, occOf, type City } from './core';
 import { readAge, type AnnualPopStats } from './age';
 import { FUNDING_KEYS, fundingExpenseLabel } from './funding';
@@ -67,10 +67,14 @@ export function buildYearReport(s: SimState, annual: AnnualPopStats, entrants: n
 const num = (n: number) => Math.round(n).toLocaleString(LOCALE);
 const compare = (now: number, prev: number, unit: string) => now === prev ? zh('和去年一样') : zh`比去年${now > prev ? zh('多') : zh('少')} ${num(Math.abs(now - prev))}${unit}`;
 export function yearParagraph(now: YearReport, prev: YearReport | null): string {
- return zh`这一年，${num(now.births)} 个孩子出生，${num(now.entrants)} 个孩子入学，${num(now.grewUp)} 个孩子长大，${num(now.left)} 位老人离开了。` +
-  zh`搬来 ${num(now.movedIn)} 人，搬走 ${num(now.movedOut)} 人，如今城里有 ${num(now.population)} 人${prev ? `${LIST}${compare(now.population, prev.population, zh(' 人'))}` : zh('，还没有去年的记录可以比较')}。` +
-  (now.months === 0 ? zh('账本里还没有结算过的月份，等月底再来看看。') :
-   zh`已结算的 ${now.months} 个月，收入 ¥${num(now.income)}${prev ? paren(compare(now.income, prev.income, zh(' 元'))) : ''}，支出 ¥${num(now.spend)}${prev ? paren(compare(now.spend, prev.spend, zh(' 元'))) : ''}。` +
-   `${now.biggestIncome.amount > 0 ? zh`收入最多的是${shown(now.biggestIncome.label)}（¥${num(now.biggestIncome.amount)}）` : zh('还没有收入记录')}${isEn ? '. ' : '，'}${now.biggestSpend.amount > 0 ? zh`支出最多的是${shown(now.biggestSpend.label)}（¥${num(now.biggestSpend.amount)}）` : zh('还没有支出记录')}${STOP}`) +
-  (now.borrowed || now.repaid ? zh`借入 ¥${num(now.borrowed)}，偿还本金 ¥${num(now.repaid)}。` : '');
+ const end = isEn ? '.' : '。';
+ return [
+  zh`这一年，${num(now.births)} 个孩子出生，${num(now.entrants)} 个孩子入学，${num(now.grewUp)} 个孩子长大，${num(now.left)} 位老人离开了。`,
+  zh`搬来 ${num(now.movedIn)} 人，搬走 ${num(now.movedOut)} 人，如今城里有 ${num(now.population)} 人${prev ? `${LIST}${compare(now.population, prev.population, zh(' 人'))}` : zh('，还没有去年的记录可以比较')}。`,
+  ...(now.months === 0 ? [zh('账本里还没有结算过的月份，等月底再来看看。')] : [
+   zh`已结算的 ${now.months} 个月，收入 ¥${num(now.income)}${prev ? paren(compare(now.income, prev.income, zh(' 元'))) : ''}，支出 ¥${num(now.spend)}${prev ? paren(compare(now.spend, prev.spend, zh(' 元'))) : ''}。`,
+   `${now.biggestIncome.amount > 0 ? zh`收入最多的是${shown(now.biggestIncome.label)}（¥${num(now.biggestIncome.amount)}）` : zh('还没有收入记录')}${isEn ? '. ' : '，'}${now.biggestSpend.amount > 0 ? zh`支出最多的是${shown(now.biggestSpend.label)}（¥${num(now.biggestSpend.amount)}）` : zh('还没有支出记录')}${end}`,
+  ]),
+  ...(now.borrowed || now.repaid ? [zh`借入 ¥${num(now.borrowed)}，偿还本金 ¥${num(now.repaid)}。`] : []),
+ ].join(isEn ? ' ' : '');
 }
