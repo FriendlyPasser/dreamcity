@@ -101,7 +101,7 @@ export class SimHost {
  seq = 0; speed = 1;
  private dayMs: readonly number[] = DAY_MS;
  private acc = 0; private dirty = true; private sent = new Map<number, Building>(); private full = true; private pending = noEvents(); private stepMs = 0;
- // Snapshots posted but not yet handled by the main thread. At maxUnseen the calendar waits: a renderer slower than the sim
+ // Snapshots posted but not yet handled by the main thread. At maxUnseen the calendar waits: a main thread slower than the sim
  // would otherwise queue snapshots (and their buffers) without limit until Chrome's renderer runs out of memory (#228).
  maxUnseen = Infinity; private unseen = 0;
  // reply receives the authoritative result of every edit, in order, right after it is applied (see confirm.ts), and dumps.
