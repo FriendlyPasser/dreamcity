@@ -450,6 +450,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (ferry || metro) { const p = planLine(city, line, sim.budget, new Set(sim.tracks), new Set(sim.tunnels)); if (!p.ok) return fail(p.why); }
    // An edited line keeps its vehicles (#108); a new one may bring a count, else it runs the mode's default.
    const veh = at >= 0 ? sim.lines[at].vehicles : e.line.vehicles; if (veh !== undefined && validVehicles(veh)) line.vehicles = veh;
+   if (at >= 0 && sameList(sim.lines[at].stops, stops) && sim.lines[at].riderDays !== undefined) line.riderDays = sim.lines[at].riderDays;
    if (at >= 0) sim.lines = sim.lines.map((l, k) => k===at ? line : l); else { sim.lines = [...sim.lines, line]; sim.nextLine = id+1; }
    return { ok: true, sound: 'build', msg: `${line.name}${at >= 0 ? '已更新' : '开通了'}：${stops.length} 个站。${tram && at < 0 ? '街上又多了电车的声音。' : ''}` };
   }
