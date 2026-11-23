@@ -73,6 +73,20 @@ test('the same city plays out day by day the same in Chinese and English, with n
  assert.equal(new Set(enRun.shops.map((p: [number, string]) => p[1])).size, new Set(zhRun.shops.map((p: [number, string]) => p[1])).size);
 });
 
+test('the monthly worst districts identify the same blocks in Chinese and English', () => {
+ const code = `import { workAccessCity } from './e2e/work-access-city.ts';
+const { sim } = workAccessCity();
+console.log(JSON.stringify(sim.monthStats.people.needs.map(({ kind, worst }) => ({ kind, ...worst }))));`;
+ const districts = (lang: string): { kind: string; name: string; score: number; pop: number; spot: { id: number } }[] =>
+  JSON.parse(execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', code],
+   { env: { ...process.env, DREAMCITY_LANG: lang } }).toString());
+ const chinese = districts('zh'), english = districts('en');
+ const locations = (rows: typeof chinese) => rows.map(({ kind, score, pop, spot }) => ({ kind, score, pop, spot }));
+ assert.deepEqual(locations(english), locations(chinese));
+ assert.deepEqual(chinese.map(row => row.name), Array(5).fill('白百合町二丁目'));
+ assert.deepEqual(english.map(row => row.name), Array(5).fill('White Lily Street, Block 2'));
+});
+
 test('the English year-in-review paragraph keeps a space between its sentences', () => {
  const code = `const { yearParagraph } = await import('./src/yearbook.ts');
 const r = { day: 180, births: 16, entrants: 22, grewUp: 24, left: 37, movedIn: 929, movedOut: 881, population: 1211, income: 23774, spend: 22368,

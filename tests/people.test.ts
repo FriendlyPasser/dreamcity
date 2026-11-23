@@ -4,6 +4,7 @@ import { City, createDemo, ZONE_OF, housesPeople } from '../src/core';
 import { analyze, newState, openDemo, step } from '../src/sim';
 import { applyEdit } from '../src/edits';
 import { formatBuildingCard, inspectBuilding } from '../src/inspect';
+import { cityNames } from '../src/names';
 import { SAVE_VERSION, SaveContentError, decodeSaveFile, encodeSaveFile, migrate, readSave, toStored } from '../src/savefile';
 import { NEED_KINDS, computeSatisfaction, currentWorkDiagnosis, peopleReport, worstNeed } from '../src/people';
 import { LINE_COLORS } from '../src/transit';
@@ -70,6 +71,31 @@ test('current work diagnosis averages the whole street when the label has no blo
  assert.equal(diagnosis.name, 'Coast Avenue');
  assert.equal(diagnosis.score, (a.needs.work[low.y*c.size + low.x] + a.needs.work[high.y*c.size + high.x]) / 2);
  assert.deepEqual(diagnosis.factors, [{ key: 'joblessness', points: 43 }]);
+});
+
+test('population reports keep an alley and a staggered avenue with the same anchor separate', () => {
+ const c = new City(64), s = newState();
+ for (let x = 2; x <= 25; x++) {
+  c.roads[20*c.size + x] = x < 6 ? 2 : 3;
+  c.roads[21*c.size + x] = 3;
+ }
+ const alley = c.place('home', 2, 18, 0, 0, { w: 2, d: 2, floors: 1 })!;
+ const avenue = c.place('home', 10, 22, 0, 0, { w: 2, d: 2, floors: 1 })!;
+ alley.occ = avenue.occ = 1;
+ alley.age = [0, 0, 1];
+ avenue.age = [0, 1, 0];
+ const { addr } = cityNames(c, s.streets), laneAddress = addr.get(alley.id)!, avenueAddress = addr.get(avenue.id)!;
+ assert.equal(laneAddress.anchor, avenueAddress.anchor);
+ assert.equal(laneAddress.axis, avenueAddress.axis);
+ assert.notEqual(laneAddress.street, avenueAddress.street);
+ const a = analyze(c, s, false), work = a.needs.work[avenue.y*c.size + avenue.x];
+ const worst = peopleReport(c, s, a).needs.find(row => row.kind === 'work')!.worst!;
+ assert.equal(worst.name, avenueAddress.district);
+ assert.equal(worst.spot.id, avenue.id);
+ assert.equal(worst.score, work);
+ const diagnosis = currentWorkDiagnosis(c, s, a)!;
+ assert.equal(diagnosis.name, avenueAddress.district);
+ assert.equal(diagnosis.score, work);
 });
 
 test('default need tiles retain Float32 values, ignore powerless shore/green, and recalculate covered tiles', () => {

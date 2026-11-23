@@ -185,7 +185,7 @@ export function streetAt(map: StreetMap, x: number, y: number, size: number): St
  return hits.sort((p, q) => q.tiles.length-p.tiles.length || p.axis.localeCompare(q.axis) || p.anchor-q.anchor)[0];
 }
 
-export type Address = { street: string; chome: number; number: number; text: string; anchor: number; axis: 'x' | 'y' };
+export type Address = { street: string; streetId: number; chome: number; district: string; number: number; text: string; anchor: number; axis: 'x' | 'y' };
 // The side of the street a building sits on, and how far along it, from the tiles of its footprint that touch the street.
 function frontage(b: Building, on: Set<number>, axis: 'x' | 'y', n: number) {
  let side = 0, along = 0, hits = 0;
@@ -197,10 +197,10 @@ function frontage(b: Building, on: Set<number>, axis: 'x' | 'y', n: number) {
  if (!hits) return null;
  return { side: side/hits >= .5 ? 1 : 0, along: along/hits, hits };
 }
-function formatAddress(street: string, chome: number, number: number) {
- if (isEn) return / Street$/.test(street) ? `${number} ${street}, Block ${chome}` : `${number} ${street}`;
- const chomeable = /町$/.test(street) && !/通$/.test(street);
- return chomeable ? `${street}${cn(chome)}丁目 ${number} 号` : `${street} ${number} 号`;
+function districtName(street: Street, chome: number) {
+ const hasBlocks = street.renamed ? /(?:町| Street)$/.test(street.name) : street.level === 1;
+ if (!hasBlocks) return street.name;
+ return isEn ? `${street.name}, Block ${chome}` : `${street.name}${cn(chome)}丁目`;
 }
 /** House numbers for every building that fronts a named street. Unique on that street; odd/even follow the two sides. */
 // Each building is checked only against the streets on the tiles around it (a tile index), not against every street:
@@ -224,7 +224,9 @@ export function addresses(city: City, map: StreetMap) {
    if (out.has(r.b.id)) continue;
    const number = next[r.side]; next[r.side] += 2;
    const chome = Math.floor(Math.max(0, r.along-(s.axis === 'x' ? s.x0 : s.y0))/CHOME)+1;
-   out.set(r.b.id, { street: s.name, chome, number, text: formatAddress(s.name, chome, number), anchor: s.anchor, axis: s.axis });
+   const district = districtName(s, chome);
+   const text = isEn ? `${number} ${district}` : `${district} ${number} 号`;
+   out.set(r.b.id, { street: s.name, streetId: si, chome, district, number, text, anchor: s.anchor, axis: s.axis });
   }
  }
  return out;
