@@ -72,3 +72,15 @@ test('the same city plays out day by day the same in Chinese and English, with n
  assert.ok(zhRun.shops.every((p: [number, string]) => HAN.test(p[1])));
  assert.equal(new Set(enRun.shops.map((p: [number, string]) => p[1])).size, new Set(zhRun.shops.map((p: [number, string]) => p[1])).size);
 });
+
+test('the English year-in-review paragraph keeps a space between its sentences', () => {
+ const code = `const { yearParagraph } = await import('./src/yearbook.ts');
+const r = { day: 180, births: 16, entrants: 22, grewUp: 24, left: 37, movedIn: 929, movedOut: 881, population: 1211, income: 23774, spend: 22368,
+ biggestIncome: { label: '住宅税', amount: 15584 }, biggestSpend: { label: '公共设施', amount: 19200 }, borrowed: 5000, repaid: 0, months: 12 };
+process.stdout.write(yearParagraph(r, { ...r, income: 23741 }));`;
+ const text = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', code], { env: { ...process.env, DREAMCITY_LANG: 'en' } }).toString();
+ assert.doesNotMatch(text, /[.)][A-Z]/);
+ assert.match(text, /last year\. Over 12 settled months/);
+ assert.match(text, /\(¥19,200\)\. Borrowed ¥5,000/);
+ assert.ok(text.endsWith('principal.'));
+});
