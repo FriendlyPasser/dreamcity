@@ -2,7 +2,7 @@
 import { isEn, zh } from './i18n';
 import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type Building, type ServiceKind, type WealthTier } from './core';
 import { DEFAULT_AGE_BY_ZONE, NEED_WEIGHTS_BY_AGE, SENIOR_ENV, readAge } from './age';
-import { cityNames, type Address } from './names';
+import { cityNames } from './names';
 import type { Spot } from './blockers';
 import type { Why } from './inspect';
 import type { Traffic } from './traffic';
@@ -319,15 +319,16 @@ const spotOf = (b: Building): Spot => ({ x: b.x, y: b.y, w: b.w, d: b.d, tx: b.x
 function populatedHomes(city: City, streets: SimState['streets']) {
  const n = city.size;
  const names = cityNames(city, streets);
- const homes: { b: Building; pop: number; dist: string; idx: number; address?: Address }[] = [];
+ const homes: { b: Building; pop: number; district: string; districtKey: string; idx: number }[] = [];
 
  for (const b of city.buildings.values()) {
   if (!housesPeople(ZONE_OF[b.kind])) continue;
   const pop = Math.round(uses(b).r * occOf(b));
   if (pop <= 0) continue;
   const ad = names.addr.get(b.id);
-  const dist = ad ? ad.text.replace(/\s+\d+\s*号$/, '') : `(${b.x},${b.y})`;
-  homes.push({ b, pop, dist, idx: b.y * n + b.x, address: ad });
+  const district = ad?.district ?? `(${b.x},${b.y})`;
+  const districtKey = ad ? `${ad.axis}:${ad.anchor}:${ad.district === ad.street ? 0 : ad.chome}` : district;
+  homes.push({ b, pop, district, districtKey, idx: b.y * n + b.x });
  }
  return homes;
 }
@@ -338,14 +339,11 @@ type WorkScoreFactor = typeof WORK_SCORE_FACTORS[number];
 /** Break the lowest current district's work-score deficit into the model's three inputs. */
 export function currentWorkDiagnosis(city: City, sim: Pick<SimState, 'taxes' | 'streets'>, a: Pick<Analysis, 'needs' | 'traffic'>) {
  const districts = new Map<string, { name: string; pop: number; score: number; losses: Record<WorkScoreFactor, number> }>();
- for (const { b, dist, pop, idx, address } of populatedHomes(city, sim.streets)) {
-  const name = isEn ? dist.replace(/^\d+\s+/, '') : dist;
-  const block = address && name !== address.street ? address.chome : 0;
-  const key = address ? `${address.axis}:${address.anchor}:${block}` : dist;
-  let district = districts.get(key);
+ for (const { b, district: name, districtKey, pop, idx } of populatedHomes(city, sim.streets)) {
+  let district = districts.get(districtKey);
   if (!district) {
    district = { name, pop: 0, score: 0, losses: { tax: 0, joblessness: 0, commute: 0 } };
-   districts.set(key, district);
+   districts.set(districtKey, district);
   }
   const score = a.needs.work[idx];
   district.pop += pop;
@@ -379,14 +377,14 @@ export function peopleReport(city: City, sim: SimState, a: Analysis | null): Peo
 
  const needs: NeedRow[] = NEED_KINDS.map(kind => {
   let sum = 0;
-  const byDist = new Map<string, { wSum: number; pop: number; lowest: number; spot: Spot }>();
+  const byDist = new Map<string, { name: string; wSum: number; pop: number; lowest: number; spot: Spot }>();
   if (a) {
    const arr = a.needs[kind];
    for (const h of homes) {
     const v = clamp01(arr[h.idx]);
     sum += v * h.pop;
-    const prev = byDist.get(h.dist);
-    if (!prev) byDist.set(h.dist, { wSum: v * h.pop, pop: h.pop, lowest: v, spot: spotOf(h.b) });
+    const prev = byDist.get(h.districtKey);
+    if (!prev) byDist.set(h.districtKey, { name: h.district, wSum: v * h.pop, pop: h.pop, lowest: v, spot: spotOf(h.b) });
     else {
      prev.wSum += v * h.pop;
      prev.pop += h.pop;
@@ -395,11 +393,11 @@ export function peopleReport(city: City, sim: SimState, a: Analysis | null): Peo
    }
   }
   let worst: NeedDistrict | null = null;
-  for (const [name, d] of byDist) {
+  for (const d of byDist.values()) {
    const avg = d.wSum / d.pop;
    if (avg >= 0.75) continue;
    if (!worst || avg < worst.score || (avg === worst.score && d.pop > worst.pop)) {
-    worst = { name, score: avg, pop: d.pop, spot: d.spot };
+    worst = { name: d.name, score: avg, pop: d.pop, spot: d.spot };
    }
   }
   return {

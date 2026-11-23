@@ -736,6 +736,7 @@ body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(
 .pop-flow-reasons,.pop-age-yr{color:var(--muted)}
 .pop-work-note{margin-top:3px}
 summary.pop-work-note{cursor:pointer}
+#pop-work-help[open]>.pop-work-note{margin-bottom:6px}
 #pop-work-map{border:1px solid var(--outline-soft);border-radius:var(--r-sm);background:var(--paper);padding:2px 6px;color:var(--ink);font:inherit;cursor:pointer}
 #pop-work-map:hover{background:var(--hover)}
 .pop-wealth-line{font-size:var(--fs-min);color:var(--muted)}

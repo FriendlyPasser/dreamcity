@@ -132,6 +132,13 @@ test('工作搬出：统计月入口定位当前住宅，改善后不再标记',
  await runToDay(page, (await game.state()).day + 1);
  await expect(explanation).toBeVisible();
  await expect(help).toBeFocused();
+ expect(await help.evaluate(el => {
+  const style = getComputedStyle(el);
+  const outlineBottom = el.getBoundingClientRect().bottom + parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+  const detail = el.nextElementSibling!.getBoundingClientRect();
+  const wealth = document.querySelector('.pop-wealth-line')!.getBoundingClientRect();
+  return el.matches(':focus-visible') && outlineBottom < detail.top && detail.bottom < wealth.top;
+ })).toBe(true);
  await help.press('Space');
  await expect(explanation).toBeHidden();
  await help.click();
