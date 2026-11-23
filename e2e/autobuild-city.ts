@@ -1,9 +1,10 @@
 import { createNew } from '../src/terrain';
 import { newState } from '../src/sim';
 import { roadAccess } from '../src/traffic';
+import type { Land } from '../src/core';
 
-export function autoBuildCity(developed=false) {
- const city=createNew(),sim=newState(17);
+export function autoBuildCity(developed=false,land?:Land) {
+ const city=createNew(undefined,land),sim=newState(17);
  sim.money=100000;sim.demand={r:1,c:.2,i:.5};sim.cityName=developed?'自动扩路验收':'自动起步验收';sim.tutorial=99;
  if(developed){
   const access=roadAccess(city,3),n=city.size;

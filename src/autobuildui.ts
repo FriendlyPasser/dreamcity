@@ -8,14 +8,15 @@ export function AutoBuildUI(view:()=>{city:City;sim:SimState;speed:number;seq:nu
  const button=document.querySelector<HTMLButtonElement>('#auto-build')!, note=document.querySelector<HTMLElement>('#auto-build-note')!;
  let on=false, day=-1;
  const pending=new Set<number>();
+ function explain(label='',detail=label){note.textContent=label;note.title=detail;}
  function paint(){button.textContent=on?'停止自动建设':'自动建设';button.setAttribute('aria-pressed',String(on));}
- button.onclick=()=>{on=!on;day=view().sim.day;note.textContent='';paint();};
+ button.onclick=()=>{on=!on;day=view().sim.day;explain();paint();};
  return {
-  stop(){on=false;note.textContent='';pending.clear();paint();},
-  ack(a:EditAck){if(!pending.delete(a.seq))return a;note.textContent=a.result.ok?'':a.result.msg??'暂时无法建设';return {...a,undo:undefined};},
+  stop(){on=false;explain();pending.clear();paint();},
+  ack(a:EditAck){if(!pending.delete(a.seq))return a;explain(a.result.ok?'':'建设受阻',a.result.ok?'':a.result.msg??'暂时无法建设，请在下一天重试。');return {...a,undo:undefined};},
   tick(){const v=view();if(!on || !v.speed || v.sim.day===day)return;day=v.sim.day;
-   const next=autoStep(v.city,v.sim);if('pause' in next){note.textContent=next.pause;return;}
-   note.textContent='';edit(next.edit);pending.add(view().seq);
+   const next=autoStep(v.city,v.sim);if('pause' in next){explain(next.pause,next.detail);return;}
+   explain();edit(next.edit);pending.add(view().seq);
   }
  };
 }
