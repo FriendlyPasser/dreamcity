@@ -75,7 +75,9 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <input type="file" id="import-file" accept=".json,application/json" hidden>
  <div class="row"><button id="grid" class="btn-text" aria-pressed="false">${zh`▦ 网格`}</button><button id="reset" class="btn-text">${zh`◎ 回到中心`}</button></div>
  <div class="row"><button id="daynight" class="btn-text" aria-pressed="true">${zh`☾ 昼夜交替`}</button><button id="guide-again" class="btn-text">${zh`✎ 新手引导`}</button><button id="hints-again" class="btn-text" title="${zh`重置已看过的城市提示`}">${zh`💡 重置提示`}</button></div>
- <label class="slider"><span>${zh`音量`}</span><input type="range" min="0" max="100" step="5" id="volume"><b id="volume-v"></b></label></aside>
+ <label class="slider"><span>${zh`总音量`}</span><input type="range" min="0" max="100" step="5" id="volume"><b id="volume-v" aria-hidden="true"></b></label>
+ <label class="slider"><span>${zh`音乐`}</span><input type="range" min="0" max="100" step="5" id="music-volume"><b id="music-volume-v" aria-hidden="true"></b></label>
+ <label class="slider"><span>${zh`音效`}</span><input type="range" min="0" max="100" step="5" id="effects-volume"><b id="effects-volume-v" aria-hidden="true"></b></label></aside>
  <div id="debug-panel" hidden><div class="eyebrow">${zh`调试 · F3 关闭`}</div><p id="perf">${zh`正在测量…`}</p><button id="stress" class="btn-text">${zh`载入密集测试城`}</button></div>
  <section id="guide" hidden aria-live="polite"><div class="guide-head"><span id="guide-step"></span><button id="guide-skip" class="btn-text" aria-label="${zh`跳过引导`}">${zh`跳过`}</button></div><b id="guide-title"></b><p id="guide-body"></p><div class="guide-foot" id="guide-actions" hidden><button id="guide-go" type="button" class="btn-text">${zh`带我去 ›`}</button></div></section>
  <div id="expand-bar" hidden role="status"><span id="expand-text"></span><button type="button" id="expand-done" class="btn-text">${zh`完成`}</button></div>
