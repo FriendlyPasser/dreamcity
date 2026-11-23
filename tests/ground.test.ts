@@ -24,6 +24,21 @@ test('chunk keys use row-major order, including partial edge chunks',()=>{
  assert.doesNotThrow(()=>ground.repaintInfoChunks(new Set([-1,9])));
 });
 
+test('season geometry fades over opaque old chunks, retargets and frees old layers',()=>{
+ const {ground,state,layers,paint}=setup();paint();ground.transitionMs=3000;
+ const baseline=layers.map(l=>l.children.length);
+ state.season='autumn';paint();assert.ok(ground.activeFades>0);
+ const current=layers[0].children.filter(g=>g.alpha===0);assert.ok(current.length>0);
+ ground.transitionFrame(1.5);assert.ok(current.every(g=>g.alpha===.5));
+ state.season='winter';paint();assert.ok(layers[0].children.length<=baseline[0]*2);
+ ground.transitionFrame(3);assert.equal(ground.activeFades,0);
+ assert.deepEqual(layers.map(l=>l.children.length),baseline);
+ state.season='spring';paint();state.camera.zoom=.4;paint();assert.equal(ground.activeFades,0);
+ state.season='summer';paint();ground.resetChunks();assert.equal(ground.activeFades,0);
+ paint();state.camera.zoom=1;paint();state.season='winter';paint();ground.transitionFrame(3);
+ state.camera.zoom=.4;paint();assert.equal(ground.activeFades,0);
+});
+
 test('empty ground retains both LODs and keys season and grid separately',()=>{
  const {ground,state,paint}=setup();paint();
  assert.equal(ground.stats.builds,4);assert.equal(ground.stats.visible,4);
