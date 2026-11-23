@@ -211,6 +211,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   set transitionMs(ms:number){transitionMs=ms;},
   get activeFades(){return fades.size;},
   transitionFrame(dt:number){fades.update(dt);if(needsPrune)prune();},
+  finishTransitions(){fades.finishAll();if(needsPrune)prune();applyLight();},
   updateObjects,
   get cityVersion(){return cityVersion;},set cityVersion(value){cityVersion=value;},
   applyLight,

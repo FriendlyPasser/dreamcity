@@ -52,6 +52,16 @@ test('empty ground retains both LODs and keys season and grid separately',()=>{
  assert.equal(ground.pending,false);
 });
 
+test('capture finishes visible seasonal rebuilds and releases old ground synchronously',()=>{
+ const {ground,state,layers,paint}=setup();paint();ground.transitionMs=3000;
+ const baseline=layers.map(l=>l.children.length),builds=ground.stats.builds;
+ state.season='winter';ground.finishTransitions();
+ assert.equal(ground.stats.builds,builds+4);assert.equal(ground.pending,false);assert.equal(ground.activeFades,0);
+ assert.deepEqual(layers.map(l=>l.children.length),baseline);
+ assert.ok(layers[0].children.every(g=>g.alpha===1));
+ ground.finishTransitions();assert.equal(ground.stats.builds,builds+4);
+});
+
 test('changes dirty nearby chunks in both LODs, unchanged maps do not rebuild',()=>{
  const {ground,state,paint}=setup();paint();
  state.camera.zoom=.4;paint();

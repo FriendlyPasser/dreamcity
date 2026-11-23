@@ -15,6 +15,14 @@ test('fades advance in real seconds and release their old layer exactly once',()
 
 const layers=()=>new LayerFade<string>('none',l=>l==='none'?1:l==='traffic'?.6:.35);
 
+test('capture completes all active fades synchronously, including an empty set',()=>{
+ const f=new Fades<number>();const values=[0,0],done:number[]=[];
+ f.finishAll();
+ for(let i=0;i<2;i++)f.start(i,3000,a=>values[i]=a,()=>done.push(i));
+ f.update(.5);f.finishAll();assert.equal(f.size,0);assert.deepEqual(values,[1,1]);assert.deepEqual(done,[0,1]);
+ f.finishAll();assert.deepEqual(done,[0,1]);
+});
+
 test('layer switches use the last target, never show a skipped intermediate layer, and end at none',()=>{
  const f=layers();f.select('A');f.update(.2);assert.equal(f.alpha,1);
  f.select('B');f.update(.05);assert.equal(f.displayed,'A');

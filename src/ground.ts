@@ -313,6 +313,7 @@ return {
  set transitionMs(ms:number){transitionMs=ms;},
  get activeFades(){return fades.size;},
  transitionFrame(dt:number){fades.update(dt);},
+ finishTransitions(){sync();do{paintGround();}while(groundPending);fades.finishAll();},
  resetChunks(){sync();resetChunks();},
  markChanges(){sync();markChanges();},
  paintGround(){sync();paintGround();},

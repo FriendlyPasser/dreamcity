@@ -19,4 +19,6 @@ test('season and building look changes swap instantly without baking mismatched 
  assert.equal(old.destroyed,true);assert.equal(scene.activeFades,0);assert.equal(litCalls,0);
  season='spring';scene.cityVersion++;scene.updateObjects();
  assert.equal(scene.activeFades,1);assert.equal(litCalls,1);
+ scene.finishTransitions();assert.equal(scene.activeFades,0);assert.equal(view.objects.children.length,1);
+ assert.equal(view.sprites.get(b.id)!.sprite.alpha,1);
 });

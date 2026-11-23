@@ -6,6 +6,7 @@ export class Fades<T> {
   this.active.set(key,{elapsed:0,duration,paint,finish});paint(0);
  }
  finish(key:T){const f=this.active.get(key);if(f){this.active.delete(key);f.paint(1);f.finish();}}
+ finishAll(){for(const key of this.active.keys())this.finish(key);}
  update(dt:number){for(const [key,f]of this.active){f.elapsed+=Math.max(0,dt)*1000;f.paint(Math.min(1,f.elapsed/f.duration));if(f.elapsed>=f.duration)this.finish(key);}}
  get size(){return this.active.size;}
 }
