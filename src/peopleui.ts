@@ -3,7 +3,7 @@ import { zh, LOCALE, shown, ENUM } from './i18n';
 import { ZONE_OF, housesPeople, specs, type Building, type City } from './core';
 import type { Spot } from './blockers';
 import type { Analysis, SimState } from './sim';
-import { NEED_KINDS, NEED_LABEL, type NeedKind, type NeedRow } from './people';
+import { currentWorkDiagnosis, LOW_NEED_SCORE, NEED_KINDS, NEED_LABEL, type NeedKind, type NeedRow } from './people';
 import { ageSummary } from './age';
 import { paintStatsTitle } from './monthstatsui';
 import { addresses, streetAt, streetsOf } from './names';
@@ -27,6 +27,12 @@ const NEED_LAYER: Record<NeedKind, string> = {
  work: 'traffic',
  safety: 'police',
  joy: 'park',
+};
+
+const WORK_SCORE_LABEL = {
+ tax: zh('住宅税率'),
+ joblessness: zh('待业'),
+ commute: zh('通勤'),
 };
 
 type NeedDom = {
@@ -118,7 +124,7 @@ function updateRow(r: NeedRow) {
  const pct = r.hasPop ? Math.round(r.score * 100) : 0;
  dom.pct.textContent = r.hasPop ? `${pct}%` : '—';
  dom.fill.style.width = `${r.hasPop ? pct : 0}%`;
- rowEl.classList.toggle('low', r.hasPop && r.score < 0.6);
+ rowEl.classList.toggle('low', r.hasPop && r.score < LOW_NEED_SCORE);
 
  if (r.worst) {
   worstSpots.set(r.kind, r.worst.spot);
@@ -235,8 +241,20 @@ export function paintPeople(city: City, sim: SimState, analysis: Analysis | null
    });
    const note = document.createElement('div');
    note.className = 'pop-work-note';
-   note.textContent = groups ? hasIssues ? WORK_ACCESS_NOTE : WORK_ACCESS_CLEAR : WORK_ACCESS_WAIT;
+   note.textContent = groups ? hasIssues ? zh('统计月 ≠ 当前地图') : WORK_ACCESS_CLEAR : WORK_ACCESS_WAIT;
+   if (hasIssues) note.title = WORK_ACCESS_NOTE;
    reasons.append(note);
+   if (analysis && !hasIssues) {
+    const diagnosis = currentWorkDiagnosis(city, sim, analysis);
+    if (diagnosis?.factors.length) {
+     const detail = document.createElement('div');
+     detail.className = 'pop-work-score';
+     const heading = zh`工作满意度（当前）：${diagnosis.name}（${Math.round(diagnosis.score * 100)}%）`;
+     const factors = diagnosis.factors.map(({ key, points }) => zh`${WORK_SCORE_LABEL[key]} −${points} 点`);
+     detail.textContent = [heading, ...factors].join(' · ');
+     reasons.append(detail);
+    }
+   }
   }
  } else {
   reasons.textContent = rep.movedOut > 0 ? zh('主要搬出原因：零星调整') : zh('统计月暂无居民搬出');
