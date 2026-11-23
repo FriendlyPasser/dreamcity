@@ -91,7 +91,7 @@ test('the card says 大型公共设施, its reach, its own capacity and its catc
  assert.match(html, /沿道路 26 格/); assert.match(html, /本座容量<\/span><b>2400 人/); assert.match(html, /片区服务 \/ 容量<\/span><b>0 \/ 2400 人/);
  build(c, s, 'school', 30); const small = formatBuildingCard(inspectBuilding(c, s, analyze(c, s), c.at(30, 18)!));
  assert.match(small, /小学<small>公共设施<\/small>/); assert.match(small, /本座容量<\/span><b>800 人/);
- assert.equal(facilityHint('highschool', 1), '小学打好基础，再来这里继续读书，操场上总有人在跑步 · 3×3 · 覆盖沿道路 26 格 · 容量 2400 人 · ¥6,500 · 月维护 ¥260');
+ assert.equal(facilityHint('highschool', 1), '中学 · 3×3 · 覆盖沿道路 26 格 · 容量 2400 人 · ¥6,500 · 月维护 ¥260');
  assert.match(facilityHint('powerplant', 1), / · 3×3 · 供给 6500 · /);
 });
 

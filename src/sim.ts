@@ -26,7 +26,7 @@ import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, transitFares,
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, occOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
-import { computeSatisfaction, noPopFlow, worstNeed, type NeedScores, type PopFlow } from './people';
+import { commutePenalty, computeSatisfaction, noPopFlow, worstNeed, type NeedScores, type PopFlow } from './people';
 import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, readAge, serviceDemandOf, settleAnnualAge, workersOf, type AnnualPopStats } from './age';
 import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity, type ActiveLoan, type AusterityState } from './loans';
 import { reserveInterest, settleInstallments, type InstallmentPlan } from './installments';
@@ -743,6 +743,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   taxesR: s.taxes.r,
   taxesRes: s.taxes.res,
   moodBoost: s.moodBoost ?? 0,
+  commutePressure: commutePressure(s.pop ?? 0),
   coverage: { ...coverage, school: educationCoverage },
   pollution,
   noise,
@@ -768,8 +769,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  if (timing) { timing.chains2 = performance.now() - tChains20; timing.total = performance.now() - tStart; }
  return { garbage, tourists: visitors.tourists, touristTax, econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage: { ...coverage, highschool: secondary.cov }, utility, pollution, noise, landValue: lv, happiness, needs, age, wealth, health, library, freight, trade };
 }
-// Up to 20 minutes is fine; beyond that every minute costs a little mood. No reachable job at all costs more.
-export const commutePenalty = (minutes: number, anyJobs: boolean) => !isFinite(minutes) ? (anyJobs ? .15 : 0) : clamp((minutes-20)*.012, 0, .3);
+export { commutePenalty };
 // A home's mood penalty mixes its employed workers' commute with the jobless share (#26): a building where a quarter of the
 // workers find no job carries a quarter of the jobless penalty. Homes without workers yet are treated as jobless, as before.
 export function homePenalty(h: HomeJobs | undefined, anyJobs: boolean) {
@@ -880,8 +880,9 @@ const footprintPollution = (p: Float32Array, n: number, b: Lot) => { let t = 0; 
 // through. slack: a trickle still comes while demand is a little below zero. Without it a city of homes and workshops only
 // locks up: too few workers keeps industry from growing, too few jobs keeps residential demand at zero, and nobody comes.
 export const MIGRATION = { perDemand: 40, gateFlow: 60, slack: .15 };
-export const migrantRoom = (s: Pick<SimState, 'demand' | 'happiness'>, gates: number, stations = 0) =>
- Math.round(Math.min(gates*MIGRATION.gateFlow+stations*TOURIST.migrants, Math.max(0, s.demand.r+MIGRATION.slack)*MIGRATION.perDemand*(.5+s.happiness)));
+const commutePressure = (pop: number) => clamp((pop-1500)/1500, 0, 1);
+export const migrantRoom = (s: Pick<SimState, 'demand' | 'happiness'>, gates: number, stations = 0, pressure = 0, minutes = 0) =>
+ Math.round(Math.min(gates*MIGRATION.gateFlow+stations*TOURIST.migrants, Math.max(0, s.demand.r+MIGRATION.slack)*MIGRATION.perDemand*(.5+s.happiness))*(1-pressure*clamp((minutes-18)*.015, 0, .65)));
 // A building's distance to the nearest gate: the best of its footprint tiles; -1 when none reaches one.
 export function buildingEntry(entry: Int32Array, n: number, b: Lot) {
  let e = -1;
@@ -949,7 +950,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  // a home that is cut off, or still waiting its turn, keeps its residents. Leaving needs no room.
  const list = [...city.buildings.values()].filter(b => ZONE_OF[b.kind]>0);
  const targets = new Map(list.map(b => [b.id, targetOcc(b, a, s)])), want: { b: Building; e: number; room: number }[] = [];
- s.migrants = migrantRoom(s, a.gates, arrivalSites(city).filter(s => s.station).length);
+ s.migrants = migrantRoom(s, a.gates, arrivalSites(city).filter(s => s.station).length, commutePressure(s.pop), a.traffic.avgCommute);
  const gone = new Map<number, number>();
  for (const b of list) {
   const target = targets.get(b.id)!, o = occOf(b), next = Math.abs(target-o) < .02 ? target : o+Math.sign(target-o)*.02;
