@@ -34,7 +34,7 @@ test('新城市：建水电站 → 铺路 → 划区 → 生长 → 存档 → �
   await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, 500]));
   await page.click('[data-speed="3"]');
   await page.waitForFunction(() => {
-    if ((window as any).dreamcity.list().filter((b: any) => b.kind !== 'utility').length < 2) return false;
+    if ((window as any).dreamcity.list().filter((b: any) => !b.wild && b.kind !== 'utility').length < 2) return false;
     (window as any).dreamcity.setDayMs([Infinity, Infinity, Infinity, Infinity]);
     document.querySelector<HTMLButtonElement>('[data-speed="3"]')!.click();
     return true;
@@ -45,7 +45,7 @@ test('新城市：建水电站 → 铺路 → 划区 → 生长 → 存档 → �
 
   // No save button: starting another city saves this one, and it waits in 我的城市.
   await game.newCity();
-  expect((await game.state()).buildings).toBe(0);
+  expect(await game.dc(d => d.list().filter((b: any) => !b.wild))).toHaveLength(0);
 
   await game.openSettings();
   await page.click('#cities');

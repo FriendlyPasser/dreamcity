@@ -41,7 +41,7 @@ type Counts = { size: number; roads: number; zones: number[]; utility: number; t
 export function counts(city: City): Counts {
  const k: Counts = { size: city.size, roads: 0, zones: [0, 0, 0, 0, 0, 0, 0], utility: 0, trees: 0, parks: 0 };
  for (let i = 0; i < city.roads.length; i++) { k.roads += city.roads[i]; k.zones[city.zones[i]]++; }
- for (const b of city.buildings.values()) { if (b.kind==='utility') k.utility++; else if (b.kind==='tree') k.trees++; else if (b.kind==='park') k.parks++; }
+ for (const b of city.buildings.values()) { if (b.kind==='utility') k.utility++; else if (b.kind==='tree'&&!b.wild) k.trees++; else if (b.kind==='park') k.parks++; }
  return k;
 }
 export type TutorialStep = { title: string; body: string; tool: string; service?: ServiceKind; waitForTime?: boolean; done: (k: Counts, s: { pop: number; milestone: number; speed?: number }) => boolean };

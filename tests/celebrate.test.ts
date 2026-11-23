@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Celebration, PLAN, MAX_SPARKS, MAX_CONFETTI, cameraAt, wholeCity, glowAt, type Cam } from '../src/celebrate';
+import { Celebration, PLAN, MAX_SPARKS, MAX_CONFETTI, builtBox, cameraAt, wholeCity, glowAt, type Cam } from '../src/celebrate';
 import { iso } from '../src/core';
+import { createNew } from '../src/terrain';
 
 // #83 part 3: milestone celebration. Presentation only; skippable; the camera always comes home.
 
@@ -11,6 +12,16 @@ const g = (): any => new Proxy({}, { get: () => function (this: any) { return th
 const from: Cam = { x: 300, y: -2000, zoom: 1.2 };
 const box = { x0: 100, y0: 110, x1: 140, y1: 140 };
 const near = (a: Cam, b: Cam) => Math.abs(a.x-b.x) < 1e-6 && Math.abs(a.y-b.y) < 1e-6 && Math.abs(a.zoom-b.zoom) < 1e-9;
+
+test('the built-up bounds ignore seeded wilderness but include player-planted trees', () => {
+ const city = createNew();
+ assert.ok(city.buildings.size > 0);
+ assert.equal(builtBox(city), null);
+ assert.ok(city.place('home', 99, 102));
+ assert.deepEqual(builtBox(city), { x0: 99, y0: 102, x1: 101, y1: 104 });
+ assert.ok(city.place('tree', 105, 104));
+ assert.deepEqual(builtBox(city), { x0: 99, y0: 102, x1: 106, y1: 105 });
+});
 
 test('the whole-city view fits the built-up area, never zooms in past where the player was', () => {
  const to = wholeCity(box, screen, from, iso);

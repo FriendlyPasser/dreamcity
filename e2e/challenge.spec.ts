@@ -70,7 +70,11 @@ test('挑战：三种玩法都能开新城；挑战城的工具条锁定写明�
     await expect(page.locator('#welcome')).toBeVisible();
     await pick(page, mode); if (map) await pickMap(page, map);
     await page.click('#start-guided');
-    await page.waitForFunction(() => (window as any).dreamcity.sim.pop === 0 && (window as any).dreamcity.buildings === 0, null, { timeout: 30_000 });
+    await page.waitForFunction((mode) => {
+      const d = (window as any).dreamcity;
+      return d.sim.pop === 0 && Boolean(d.sim.free) === (mode === 'free') &&
+        Boolean(d.sim.challenge) === (mode === 'challenge') && d.list().every((b: any) => b.wild);
+    }, mode, { timeout: 30_000 });
     await game.settled();
   };
   // 经营

@@ -1,4 +1,4 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Matrix, RenderTexture, Sprite, type Renderer } from 'pixi.js';
 import { CHUNK, SERVICE_KINDS, iso, seeded, roadShape, type City, type Point, type ServiceKind } from './core';
 import { INK } from './art';
 import { ROAD_REACH, type Analysis, type SimState } from './sim';
@@ -9,6 +9,7 @@ import { loadOf } from './traffic';
 import { trashRatio, trashSource } from './garbage';
 import { airportIn } from './airport';
 import { Fades } from './transitions';
+import { wildGround } from './terrain';
 
 export type CoveragePreview={kind:ServiceKind|'highschool'|'library';cov:Float32Array;gain:Float32Array}|null;
 type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;layer:Layer;coveragePreview:CoveragePreview;camera:{zoom:number}};
@@ -39,7 +40,7 @@ export function paintUnderground(g:Graphics,city:City,sim:SimState,analysis:Anal
  }
 }
 
-export function GroundChunks(groundLayer:Container,lampLayer:Container,infoLayer:Container,read:()=>GroundState,visibleBounds:()=>Bounds){
+export function GroundChunks(groundLayer:Container,lampLayer:Container,infoLayer:Container,read:()=>GroundState,visibleBounds:()=>Bounds,renderer?:Pick<Renderer,'render'>){
 let transitionMs=0,lastDetail=-1;
 const fades=new Fades<Lod>(),old=new Map<Lod,{g:Graphics;l:Graphics}>();
 let city:City,sim:SimState,analysis:Analysis|null,season:Season,grid:boolean,layer:Layer,coveragePreview:CoveragePreview,camera:{zoom:number};
@@ -48,10 +49,11 @@ let ground=new Graphics(),lamps=new Graphics();
 let routeOf:{a:Analysis;data:ReturnType<typeof transitLayerData>}|null=null;
 // Distance (in tiles, capped) from roads, zones or buildings; drives sidewalks and the noise dissolve around the district.
 let dev=new Uint8Array(0);
+let cover:Uint8Array|undefined;
 function computeDev(){
  const S=city.size,N=S*S;if(dev.length!==N)dev=new Uint8Array(N);
  dev.fill(255);const q:number[]=[];
- for(let i=0;i<N;i++)if(city.roads[i]||city.cells[i]||city.zones[i]){dev[i]=0;q.push(i);}
+ for(let i=0;i<N;i++)if(city.roads[i]||city.zones[i]||(city.cells[i]&&(!cover||!city.buildings.get(city.cells[i])?.wild))){dev[i]=0;q.push(i);}
  for(let h=0;h<q.length;h++){const i=q[h],x=i%S,y=(i/S)|0,n=dev[i]+1;if(n>6)continue;
   for(const [dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=S||Y>=S)continue;const j=Y*S+X;if(dev[j]>n){dev[j]=n;q.push(j);}}}
 }
@@ -130,18 +132,56 @@ function paintTrack(x:number,y:number,detail:boolean){
 // so panning only flips visibility. A chunk is repainted when a tile within 7 of it changes (the dissolve and road markings
 // look that far), or when the season, grid or detail level changes. Info layers are a separate chunked overlay.
 // Each chunk keeps a detailed and a far-zoom version, so zooming across the 50% threshold does not throw the cache away.
-type Lod={g:Graphics;l:Graphics;key:string;dirty:boolean};
+type Lod={g:Graphics;l:Graphics;key:string;dirty:boolean;rasterAfter:number;raster?:{sprite:Sprite;pixels:number}};
 type Chunk={cx:number;cy:number;lod:[Lod,Lod];info:Graphics;infoOf:Analysis|null;infoLayer:Layer};
 let chunks:Chunk[]=[],chunkN=0,shadow=new Uint16Array(0),chunkBuilds=0,chunkMs=0,groundPending=false;
 // Bus lanes (bit 1) and tram track (bit 2, #108 step 2) as a per-tile mask, and what the chunks last painted of it (the road
 // code above has no bit to spare).
 let laneTiles=new Uint8Array(0),laneShadow=new Uint8Array(0);
 const MARGIN=7,CHUNK_BUDGET_MS=8;
+const RASTER_MIN_SHAPES=128,RASTER_RESOLUTION=1,RASTER_MAX_CHUNKS=12,RASTER_MAX_PIXELS=12_000_000,RASTER_SETTLE_MS=350;
+let rasterCount=0,rasterPixels=0,rasterBuilds=0,rasterX=0,rasterY=0;
+function releaseRaster(v:Lod){
+ const r=v.raster;if(!r)return;
+ const texture=r.sprite.texture;
+ r.sprite.destroy();texture.destroy(true);
+ v.raster=undefined;rasterCount--;rasterPixels-=r.pixels;
+ v.g.visible=v.l.visible;v.rasterAfter=performance.now()+RASTER_SETTLE_MS;
+}
+function showGround(v:Lod,show:boolean,valid:boolean){
+ if(!show||!valid||camera.zoom>1)releaseRaster(v);
+ v.l.visible=show;v.g.visible=show&&!v.raster;
+}
+function rasterFrame(now:number){
+ if(!renderer||!cover||camera.zoom>1||rasterCount>=RASTER_MAX_CHUNKS)return;
+ let pick:{v:Lod;x:number;y:number;w:number;h:number;pixels:number;distance:number}|undefined;
+ for(const c of chunks)for(const v of c.lod){
+  if(!v.g.visible||v.dirty||!v.key||now<v.rasterAfter||old.has(v)||v.g.context.instructions.length<RASTER_MIN_SHAPES)continue;
+  const distance=(c.cx-rasterX)**2+(c.cy-rasterY)**2;
+  if(pick&&distance>=pick.distance)continue;
+  const b=v.g.getLocalBounds(),x=Math.floor(b.x),y=Math.floor(b.y);
+  const w=Math.ceil((Math.ceil(b.x+b.width)-x)*RASTER_RESOLUTION),h=Math.ceil((Math.ceil(b.y+b.height)-y)*RASTER_RESOLUTION),pixels=w*h;
+  if(w<=0||h<=0||pixels+rasterPixels>RASTER_MAX_PIXELS)continue;
+  pick={v,x,y,w,h,pixels,distance};
+ }
+ if(!pick)return;
+ const {v,x,y,w,h,pixels}=pick,g=v.g;
+ const texture=RenderTexture.create({width:w/RASTER_RESOLUTION,height:h/RASTER_RESOLUTION,resolution:RASTER_RESOLUTION,antialias:false});
+ const index=groundLayer.getChildIndex(g);
+ groundLayer.removeChild(g);
+ try{renderer.render({container:g,target:texture,transform:new Matrix().translate(-x,-y),clearColor:[0,0,0,0]});}
+ catch(error){texture.destroy(true);throw error;}
+ finally{g.disableRenderGroup();groundLayer.addChildAt(g,index);}
+ const sprite=new Sprite(texture);sprite.position.set(x,y);
+ groundLayer.addChildAt(sprite,index+1);g.visible=false;
+ v.raster={sprite,pixels};rasterCount++;rasterPixels+=pixels;rasterBuilds++;
+}
 function resetChunks(){
+ cover=wildGround(city.size,city.land);
  for(const v of old.keys())fades.finish(v);
- for(const c of chunks){for(const v of c.lod){v.g.destroy();v.l.destroy();}c.info.destroy();}
+ for(const c of chunks){for(const v of c.lod){releaseRaster(v);v.g.destroy();v.l.destroy();}c.info.destroy();}
  chunkN=Math.ceil(city.size/CHUNK);chunks=[];shadow=new Uint16Array(city.size*city.size).fill(65535);laneShadow=new Uint8Array(city.size*city.size).fill(255);
- const lod=():Lod=>{const v={g:new Graphics(),l:new Graphics(),key:'',dirty:true};v.g.visible=v.l.visible=false;return v;};
+ const lod=():Lod=>{const v={g:new Graphics(),l:new Graphics(),key:'',dirty:true,rasterAfter:0};v.g.visible=v.l.visible=false;return v;};
  for(let cy=0;cy<chunkN;cy++)for(let cx=0;cx<chunkN;cx++){const c:Chunk={cx,cy,lod:[lod(),lod()],info:new Graphics(),infoOf:null,infoLayer:'none'};c.info.visible=false;chunks.push(c);}
  // Back to front, so details overhanging a chunk edge sit under the chunk in front.
  for(const c of [...chunks].sort((a,b)=>a.cx+a.cy-(b.cx+b.cy))){for(const v of c.lod){groundLayer.addChild(v.g);lampLayer.addChild(v.l);}infoLayer.addChild(c.info);}
@@ -154,7 +194,7 @@ function markChanges(){
  // Bit 128: the tile's block is still closed (#58), so buying a block repaints its fog away.
  for(let i=0;i<S*S;i++){const code=city.roads[i]|city.zones[i]<<2|(city.cells[i]?64:0)|(city.open[city.blockOf(i%S,(i/S)|0)]?0:128)|(airport&&city.cells[i]===airport.id?256:0);if(code===shadow[i]&&laneTiles[i]===laneShadow[i])continue;shadow[i]=code;laneShadow[i]=laneTiles[i];any=true;
   const x=i%S,y=(i/S)|0;
-  for(let cy=Math.max(0,((y-MARGIN)/CHUNK)|0);cy<=Math.min(chunkN-1,((y+MARGIN)/CHUNK)|0);cy++)for(let cx=Math.max(0,((x-MARGIN)/CHUNK)|0);cx<=Math.min(chunkN-1,((x+MARGIN)/CHUNK)|0);cx++)for(const v of chunks[cy*chunkN+cx].lod)v.dirty=true;}
+  for(let cy=Math.max(0,((y-MARGIN)/CHUNK)|0);cy<=Math.min(chunkN-1,((y+MARGIN)/CHUNK)|0);cy++)for(let cx=Math.max(0,((x-MARGIN)/CHUNK)|0);cx<=Math.min(chunkN-1,((x+MARGIN)/CHUNK)|0);cx++)for(const v of chunks[cy*chunkN+cx].lod){if(!v.dirty){releaseRaster(v);v.dirty=true;}}}
  if(any)computeDev();
 }
 // Repaints at most CHUNK_BUDGET_MS per call, nearest the view centre first; the ticker finishes the rest on later frames.
@@ -167,12 +207,13 @@ function paintGround(){
  }
  const keyOf=(d:number)=>`${season}|${grid}|${d}`,key=keyOf(detail),other=keyOf(1-detail);
  const c0x=(b.x0/CHUNK)|0,c1x=(b.x1/CHUNK)|0,c0y=(b.y0/CHUNK)|0,c1y=(b.y1/CHUNK)|0,mx=(c0x+c1x)/2,my=(c0y+c1y)/2;
+ rasterX=mx;rasterY=my;
  const todo:Chunk[]=[];
  for(const c of chunks){
   const on=c.cx>=c0x&&c.cx<=c1x&&c.cy>=c0y&&c.cy<=c1y,want=c.lod[detail],alt=c.lod[1-detail];
   if(on&&(want.dirty||want.key!==key))todo.push(c);
   const show=!on?null:want.key===key||!(alt.key===other&&!alt.dirty)?want:alt;
-  for(const v of c.lod){v.g.visible=v.l.visible=v===show;const previous=old.get(v);if(previous){if(v!==show)fades.finish(v);else previous.g.visible=previous.l.visible=true;}}
+  for(const v of c.lod){showGround(v,v===show,!v.dirty&&v.key===(v===want?key:other));const previous=old.get(v);if(previous){if(v!==show)fades.finish(v);else previous.g.visible=previous.l.visible=true;}}
   c.info.visible=on&&layer!=='none'&&(!!analysis||!!coveragePreview);
   if(c.info.visible&&(c.infoOf!==analysis||c.infoLayer!==layer)){paintInfo(c);c.infoOf=analysis;c.infoLayer=layer;}
  }
@@ -188,8 +229,8 @@ function paintGround(){
    groundLayer.addChildAt(v.g,groundLayer.getChildIndex(previous.g)+1);lampLayer.addChildAt(v.l,lampLayer.getChildIndex(previous.l)+1);
    fades.start(v,transitionMs,a=>{v.g.alpha=v.l.alpha=a;},()=>{previous.g.destroy();previous.l.destroy();old.delete(v);});
   }
-  paintChunk(c,v,detail===1);v.key=key;v.dirty=false;chunkBuilds++;
-  for(const u of c.lod){u.g.visible=u.l.visible=u===v;if(u!==v)fades.finish(u);}
+  paintChunk(c,v,detail===1);v.key=key;v.dirty=false;v.rasterAfter=performance.now()+RASTER_SETTLE_MS;chunkBuilds++;
+  for(const u of c.lod){showGround(u,u===v,u===v);if(u!==v)fades.finish(u);}
  }
  groundPending=k<todo.length;chunkMs=performance.now()-t0;
 }
@@ -200,14 +241,17 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
   const r=seeded(x*971+y*673+8),dist=Math.min(dev[i],Math.min(x,y,S-1-x,S-1-y));
   // Water (#58) is painted everywhere, developed or not; a bridge is a road on top of it.
   if(city.terrain[i]){paintWater(x,y,r,detail);if(road){paintBridge(x,y,road,r,detail);}continue;}
+  const patch=!road&&!zone&&!city.cells[i]?cover?.[i]:0;
   if(dist>=3){
    // Speckled dissolve: fewer, fainter grains further out.
    if(dist<7){const n=(7-dist)*(detail?9:4);for(let k=0;k<n;k++){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,.8+r()*1.2).fill({color:r()<.15?CONFETTI[(r()*4)|0]:0xe9d9b4,alpha:.5-dist*.05});}}
+   if(patch)paintWildGround(x,y,patch,r,detail);
    if(grid)ground.poly(pts.flatMap(t=>[t.x,t.y])).stroke({color:0xd9ccb0,width:.6,alpha:.5});
    continue;
   }
   const sidewalk=!road&&!zone&&(isRoad(x+1,y)||isRoad(x-1,y)||isRoad(x,y+1)||isRoad(x,y-1));
   ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(road?ROAD_FILL[road]??0xe0d8cb:sidewalk?L.walk:L.ground);
+  if(patch)paintWildGround(x,y,patch,r,detail);
   const lot=city.buildings.get(city.cells[i]);
   if(lot?.kind==='airport'){
    quad(ground,x,y,x+1,y+1,season==='winter'?0xf1f2e9:0xa6bc96);
@@ -243,6 +287,19 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
  if(!city.open[city.blockOf(c.cx*CHUNK,c.cy*CHUNK)]){const x0=c.cx*CHUNK,y0=c.cy*CHUNK,x1=Math.min(S,x0+CHUNK),y1=Math.min(S,y0+CHUNK);
   quad(ground,x0,y0,x1,y1,0xe4ddcf,.5);
   if(detail)for(let k=2;k<CHUNK*2;k+=4){const a=Math.min(k,CHUNK),b=Math.max(0,k-CHUNK);line(ground,iso(x0+a,y0+b),iso(x0+b,y0+a),0xd9ccb0,.7);}}
+}
+const WILD_GRASS:Record<Season,number>={spring:0xb5c797,summer:0xa7bd8e,autumn:0xb8bd88,winter:0xdce2d4};
+const WILD_FLOWERS:Record<Season,number[]>={spring:[0xeea7c1,0xfff5dc],summer:[0xa797d1,0xffed9d],autumn:[0xa887b9,0xffd57e],winter:[]};
+function paintWildGround(x:number,y:number,patch:number,r:()=>number,detail:boolean){
+ const q=iso(x+.55,y+.48);
+ ground.ellipse(q.x,q.y,25+r()*9,11+r()*4).fill({color:WILD_GRASS[season],alpha:.4+r()*.22});
+ if(patch===2&&detail){
+  const flowers=WILD_FLOWERS[season];
+  for(let k=0;k<5&&flowers.length;k++){
+   const p=iso(x+.2+r()*.7,y+.2+r()*.7);
+   ground.ellipse(p.x,p.y,2.8,1.9).fill(flowers[k%flowers.length]);
+  }
+ }
 }
 // Water (#58): macaron blue with polka dots and a darker shoreline; ice with hairline cracks in winter.
 const WATER_FILL:Record<Season,number>={spring:0xa9dcee,summer:0x9fd6ee,autumn:0xa6d4e6,winter:0xe2eff4};
@@ -317,9 +374,10 @@ return {
  resetChunks(){sync();resetChunks();},
  markChanges(){sync();markChanges();},
  paintGround(){sync();paintGround();},
+ rasterFrame(now=performance.now()){rasterFrame(now);},
  invalidateInfo,repaintInfoChunks,
  chunkKey(i:number){const S=read().city.size;return ((((i/S)|0)/CHUNK)|0)*chunkN+(((i%S)/CHUNK)|0);},
  get pending(){return groundPending;},
- get stats(){return {total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.g.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs};},
+ get stats(){return {total:chunks.length,visible:chunks.filter(c=>c.lod.some(v=>v.l.visible)).length,pending:groundPending,builds:chunkBuilds,lastMs:chunkMs,rasterCount,rasterPixels,rasterBuilds};},
 };
 }

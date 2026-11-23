@@ -79,6 +79,7 @@
 // 46  Settled building details (#192): older saves start without a building report.
 // 47  Bus city (#194): optional per-line consecutive rider days; old lines start unobserved.
 // 48  Settled monthly statistics (#189): older saves wait for the next settlement; no past report is invented.
+// 49  Wild nature (#196): only newly generated landscapes have wild trees and seed-based ground cover.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -116,7 +117,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 48;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 49;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -147,7 +148,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  2: raw => ({ ...raw, version: 3, sim: isObj(raw.sim) ? { ...raw.sim, history: [], historyFrom: raw.sim.day } : raw.sim }),
  3: raw => ({ ...raw, version: 4, sim: isObj(raw.sim) ? {
    ...raw.sim,
-   cityName: typeof raw.sim.cityName === 'string' ? raw.sim.cityName : '未命名街区',
+   cityName: typeof raw.sim.cityName === 'string' ? raw.sim.cityName : zh('未命名街区'),
    goalsDone: Array.isArray(raw.sim.goalsDone) ? raw.sim.goalsDone : [],
    facade: raw.sim.facade === 1 ? 1 : 0,
    pendingEvent: typeof raw.sim.pendingEvent === 'string' ? raw.sim.pendingEvent : null,
@@ -277,6 +278,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  45: raw => ({ ...raw, version: 46, sim: isObj(raw.sim) ? { ...raw.sim, buildingMonth: null, buildingSums: {} } : raw.sim }),
  46: raw => ({ ...raw, version: 47, sim: isObj(raw.sim) && Array.isArray(raw.sim.lines) ? { ...raw.sim, lines: raw.sim.lines.map(l => { if (!isObj(l)) return l; const { riderDays: _, ...line } = l; return line; }) } : raw.sim }),
  47: raw => ({ ...raw, version: 48, sim: isObj(raw.sim) ? { ...raw.sim, monthStats: null } : raw.sim }),
+ 48: raw => ({ ...raw, version: 49 }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -338,7 +340,9 @@ function checkCity(raw: unknown): CityData {
  if (raw.land !== undefined) {
   const l = raw.land as Raw;
   if (!isObj(l) || !['plain', 'valley', 'bay'].includes(l.preset as string) || !int(l.seed, 0, 2**31-1)) corrupt(zh('地形预设无效'));
+  if (l.nature !== undefined && l.nature !== 1) corrupt(zh('自然地貌版本无效'));
   land = { preset: l.preset as 'plain', seed: l.seed as number };
+  if (l.nature === 1) land.nature = 1;
  }
  if (!Array.isArray(raw.buildings)) corrupt(zh('建筑列表缺失'));
  const grid = new Int32Array(N), seen = new Set<number>(), buildings: Building[] = [];
@@ -397,6 +401,10 @@ function checkCity(raw: unknown): CityData {
   }
   if (terrain) for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) if (terrain[j*n+i]) corrupt(zh`${at} 建在水面上`);
   const clean: Building = { id, x, y, w, d, floors: o.floors as number, color: o.color as number, kind: o.kind as Kind, variant: o.variant as number };
+  if (o.wild !== undefined) {
+   if (kind !== 'tree' || w !== 1 || d !== 1 || o.wild !== true) corrupt(zh`${at} 的野生树木标记无效`);
+   clean.wild = true;
+  }
   if (o.occ !== undefined) clean.occ = o.occ as number;
   if (cleanAge) clean.age = cleanAge;
   if (cleanWealth) clean.wealth = cleanWealth;

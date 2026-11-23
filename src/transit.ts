@@ -158,7 +158,7 @@ function tunnelPath(n: number, tunnels: ReadonlySet<number>, from: readonly numb
  return null;
 }
 export function metroStopSpot(city: City, tunnels: readonly number[], p: Point) {
- const free = city.canPlace(p.x, p.y, 2, 2), have = new Set(tunnels), n = city.size;
+ const free = city.canPlace(p.x, p.y, 2, 2, true), have = new Set(tunnels), n = city.size;
  let road = false, tunnel = false;
  for (let y = p.y; y < p.y+2; y++) for (let x = p.x; x < p.x+2; x++) {
   if (have.has(y*n+x)) tunnel = true;
@@ -168,7 +168,7 @@ export function metroStopSpot(city: City, tunnels: readonly number[], p: Point) 
 }
 // A spot for a tram stop: an empty 1×1 tile with a tracked road tile beside it.
 export function tramStopSpot(city: City, tracks: readonly number[], p: { x: number; y: number }) {
- const n = city.size, free = city.canPlace(p.x, p.y, 1, 1), have = new Set(tracks);
+ const n = city.size, free = city.canPlace(p.x, p.y, 1, 1, true), have = new Set(tracks);
  const road = free && neighbours(p.y*n+p.x, n).some(j => j>=0 && city.roads[j] !== 0);
  const track = free && neighbours(p.y*n+p.x, n).some(j => j>=0 && isTrackRoad(city.roads[j]) && have.has(j));
  return { free, road, track, ok: free && track };
@@ -184,7 +184,7 @@ function trackPath(n: number, tracks: ReadonlySet<number>, from: number, to: num
 }
 // A spot for a stop: an empty 1×1 tile, not a road, with a road beside it (four-neighbour).
 export function stopSpot(city: City, p: { x: number; y: number }) {
- const n = city.size, free = city.canPlace(p.x, p.y, 1, 1);
+ const n = city.size, free = city.canPlace(p.x, p.y, 1, 1, true);
  const road = free && neighbours(p.y*n+p.x, n).some(j => j>=0 && city.roads[j] !== 0);
  return { free, road, ok: free && road };
 }

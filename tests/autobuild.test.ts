@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, type Kind } from '../src/core';
-import { newState, analyze, GROW_MIN_DEMAND, POLLUTED_LOT, POLLUTION_EMISSIONS, lotBlock } from '../src/sim';
-import { applyEdit } from '../src/edits';
+import { newState, analyze, step, utilitySupply, GROW_MIN_DEMAND, POLLUTED_LOT, POLLUTION_EMISSIONS, lotBlock } from '../src/sim';
+import { applyEdit, roadPlan, serviceSpot } from '../src/edits';
 import { autoStep } from '../src/autobuild';
+import { developmentRoad, roadReservations } from '../src/autobuildroads';
 import { autoBuildCity } from '../e2e/autobuild-city';
-import { createNew } from '../src/terrain';
+import { createBareCity, createNew } from '../src/terrain';
 import { roadAccess } from '../src/traffic';
+import { CHALLENGES, createChallenge, startChallenge, zoneRule, roadPlanRule, limitsOf } from '../src/challenges';
 
 function setup(){const city=new City(16),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};for(let x=0;x<8;x++)city.roads[8*16+x]=1;city.place('utility',0,6,1);return {city,sim};}
 test('industry stays beyond the full pollution reach of homes and reserved mixed land',()=>{
@@ -62,7 +64,7 @@ test('extends streets when all roadside land is occupied',()=>{
 });
 test('pauses for money, land and demand; bootstraps instead of refusing a disconnected map',()=>{
  const {city,sim}=setup();sim.money=0;assert.match((autoStep(city,sim) as {pause:string}).pause,/资金/);
- sim.money=10000;city.zones.fill(2);assert.match((autoStep(city,sim) as {pause:string}).pause,/空地/);
+ sim.money=10000;city.zones.fill(2);assert.equal((autoStep(city,sim) as {pause:string}).pause,'地块已用完');
  sim.demand.r=0;assert.match((autoStep(city,sim) as {pause:string}).pause,/需求/);
  sim.demand.r=1;city.zones.fill(0);city.roads[8*16]=0;const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,'road');
 });
@@ -78,11 +80,27 @@ test('bootstraps an empty map through ordinary road rules and reserves water/pow
  const zone=autoStep(city,sim);assert.ok('edit' in zone);assert.equal(zone.edit.t,'zone');assert.ok(applyEdit(city,sim,zone.edit).ok);
 });
 
-test('new city branches from the supplied gate, installs only required water/power, then zones',()=>{
+test('new city installs required water/power before branching from the supplied gate and zoning',()=>{
  const city=createNew(),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};
- const first=autoStep(city,sim);assert.ok('edit' in first);assert.equal(first.edit.t,'road');assert.ok(applyEdit(city,sim,first.edit).ok);
- const second=autoStep(city,sim);assert.ok('edit' in second);assert.equal(second.edit.t,'service');assert.ok(applyEdit(city,sim,second.edit).ok);
+ const first=autoStep(city,sim);assert.ok('edit' in first);assert.equal(first.edit.t,'service');assert.ok(applyEdit(city,sim,first.edit).ok);
+ const second=autoStep(city,sim);assert.ok('edit' in second);assert.equal(second.edit.t,'road');assert.ok(applyEdit(city,sim,second.edit).ok);
  const third=autoStep(city,sim);assert.ok('edit' in third);assert.equal(third.edit.t,'zone');
+});
+
+test('new city auto-build clears wild trees for its water/power plant and first street',()=>{
+ const city=createNew(),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};
+ const site=autoStep(city,sim);assert.ok('edit' in site && site.edit.t==='service');
+ const {x,y}=site.edit.p,tree=city.place('tree',x,y);assert.ok(tree);
+ tree.wild=true;
+ const plant=autoStep(city,sim);assert.deepEqual(plant,site);
+ assert.ok(applyEdit(city,sim,site.edit).ok);
+ assert.equal(city.at(x,y)?.kind,'utility');assert.equal(city.buildings.has(tree.id),false);
+ const street=autoStep(city,sim);assert.ok('edit' in street && street.edit.t==='road');
+ const {a,b,level}=street.edit;
+ const trees=roadPlan(city,sim.money,a,b,level??1).fresh.map(p=>city.at(p.x,p.y)).filter(b=>b?.wild);
+ assert.ok(trees.length>0);
+ assert.ok(applyEdit(city,sim,street.edit).ok);
+ for(const t of trees){assert.ok(city.road(t!.x,t!.y));assert.equal(city.buildings.has(t!.id),false);}
 });
 
 test('branches into newly reachable lots and repeatedly expands without consuming continuation lanes',()=>{
@@ -107,10 +125,10 @@ test('branches into newly reachable lots and repeatedly expands without consumin
 
 test('budget pauses quote development costs, terrain pauses suggest expansion, and roads avoid bridges',()=>{
  const city=new City(32),sim=newState(1);sim.demand={r:1,c:0,i:0};sim.money=3200;
- const r=autoStep(city,sim);assert.ok('pause' in r);assert.match(r.pause,/资金不足.*3,\d+.*道路/);
- sim.money=3000;const utility=autoStep(city,sim);assert.ok('pause' in utility);assert.match(utility.pause,/3,200.*水电/);
- sim.money=10000;city.terrain.fill(1);const terrain=autoStep(city,sim);assert.ok('pause' in terrain);assert.match(terrain.pause,/水面.*扩张/);
- city.terrain.fill(0);city.open.fill(0);const closed=autoStep(city,sim);assert.ok('pause' in closed);assert.match(closed.pause,/未开放.*扩张/);
+ const r=autoStep(city,sim);assert.ok('pause' in r);assert.equal(r.pause,'资金不足');assert.match(r.detail,/3,\d+.*道路/);
+ sim.money=3000;const utility=autoStep(city,sim);assert.ok('pause' in utility);assert.equal(utility.pause,'资金不足');assert.match(utility.detail,/3,200.*水电/);
+ sim.money=10000;city.terrain.fill(1);const terrain=autoStep(city,sim);assert.ok('pause' in terrain);assert.equal(terrain.pause,'水面阻挡');assert.match(terrain.detail,/水面.*不会架桥/);
+ city.terrain.fill(0);city.open.fill(0);const closed=autoStep(city,sim);assert.ok('pause' in closed);assert.equal(closed.pause,'地块已用完，需要扩张地图');assert.match(closed.detail,/未开放.*扩张/);
 });
 
 test('does not add plants with existing clean power, or when water/power funding is disabled',()=>{
@@ -118,7 +136,7 @@ test('does not add plants with existing clean power, or when water/power funding
  city.remove(city.at(0,6)!.id);city.place('solar',3,7,1);
  const clean=autoStep(city,sim);assert.ok('edit' in clean);assert.equal(clean.edit.t,'zone');
  city.remove(city.at(3,7)!.id);sim.budgets.utility=0;
- const blocked=autoStep(city,sim);assert.ok('pause' in blocked);assert.match(blocked.pause,/水电经费/);
+ const blocked=autoStep(city,sim);assert.ok('pause' in blocked);assert.equal(blocked.pause,'缺水电');assert.match(blocked.detail,/水电经费/);
 });
 test('incinerators only replace utility construction when actual waste power exceeds demand',()=>{
  for(const trash of [0,1,32/3,100]){
@@ -223,7 +241,7 @@ test('empty road components are not repair targets',()=>{
 test('does not lay a parallel stub into a one-tile strip with no developable lots',()=>{
  const {city,sim}=setup();city.zones.fill(2);
  for(let x=2;x<14;x++)city.zones[9*16+x]=0;
- const r=autoStep(city,sim);assert.ok('pause' in r);assert.match(r.pause,/空地/);
+ const r=autoStep(city,sim);assert.ok('pause' in r);assert.equal(r.pause,'建设受阻');assert.match(r.detail,/已开放空地仍在/);
 });
 test('repairs a one- or two-tile entrance gap rather than asking to buy land',()=>{
  for(const width of [1,2]){
@@ -245,4 +263,197 @@ test('preserves existing zones, roads, buildings, trees, water and closed land',
  for(let k=0;k<25;k++){const r=autoStep(city,sim);if('pause' in r)break;assert.ok(applyEdit(city,sim,r.edit).ok);}
  assert.equal(city.zones[5*16],2);assert.deepEqual(city.serialize().buildings,before.buildings);for(let i=0;i<before.roads.length;i++)if(before.roads[i])assert.equal(city.roads[i],before.roads[i]);assert.equal(city.zones[5*16+2],0);
  city.open.fill(0);assert.ok('pause' in autoStep(city,sim));
+});
+
+test('supplies already-zoned land even without new demand, and adds capacity before more zoning',()=>{
+ for(const short of [false,true]){
+  const {city,sim}=setup();
+  if(short){
+   city.place('home',4,6,1,0,{w:2,d:2,floors:2})!.occ=1;
+   sim.budgets.utility=.01;
+   const supply=utilitySupply(city,.01);assert.ok(supply.capacity>0 && supply.capacity<supply.demand);
+  }else{
+   city.remove(city.at(0,6)!.id);city.zones[7*16+4]=1;sim.demand={r:0,c:0,i:0};
+  }
+  const before=city.serialize(),r=autoStep(city,sim);assert.deepEqual(city.serialize(),before);
+  assert.ok('edit' in r);assert.equal(r.edit.t,'service');
+  if(r.edit.t==='service')assert.equal(r.edit.kind,'utility');
+  assert.ok(applyEdit(city,sim,r.edit).ok);
+ }
+});
+
+test('opens a roadside utility site for existing zones without requiring new zoning demand',()=>{
+ for(const mode of ['funded','forbidden-demand','unaffordable','blocked'] as const){
+  const city=new City(32),sim=newState(1);sim.money=mode==='unaffordable'?3200:3500;
+  sim.demand={r:0,c:0,i:mode==='forbidden-demand'?1:0};
+  if(mode==='forbidden-demand')sim.challenge='nosmoke';
+  for(let x=0;x<8;x++)city.roads[16*32+x]=1;
+  const access=roadAccess(city,3);
+  for(let i=0;i<access.length;i++)if(access[i]>=0 && !city.roads[i])city.zones[i]=1;
+  for(let x=8;x<20;x++)city.zones[16*32+x]=0;
+  if(mode==='blocked'){
+   for(let i=0;i<city.terrain.length;i++)if(!city.zones[i] && !city.roads[i])city.terrain[i]=1;
+   for(let x=8;x<20;x++)city.terrain[16*32+x]=0;
+  }
+  const before=city.serialize(),r=autoStep(city,sim);assert.deepEqual(city.serialize(),before);
+  if(mode==='unaffordable' || mode==='blocked'){
+   assert.ok('pause' in r);assert.equal(r.pause,mode==='unaffordable'?'资金不足':'缺水电');continue;
+  }
+  assert.ok('edit' in r);assert.equal(r.edit.t,'road');assert.ok(applyEdit(city,sim,r.edit).ok);assert.ok(sim.money>=3200);
+  const plant=autoStep(city,sim);assert.ok('edit' in plant);assert.equal(plant.edit.t,'service');
+  if(plant.edit.t==='service')assert.equal(plant.edit.kind,'utility');
+  assert.ok(applyEdit(city,sim,plant.edit).ok);assert.ok(sim.money>=200);assert.deepEqual(city.zones,before.zones);
+  const next=autoStep(city,sim);assert.ok('pause' in next);assert.equal(next.pause,mode==='forbidden-demand'?'挑战规则不允许':'暂时没有建设需求');
+ }
+});
+
+test('opens the only utility site when it touches a single tile at a street dead end',()=>{
+ const city=new City(32),sim=newState(1);city.terrain.fill(1);sim.money=3500;sim.demand={r:0,c:0,i:0};
+ for(let x=0;x<12;x++){city.terrain[12*32+x]=0;if(x<7)city.roads[12*32+x]=1;}
+ city.zones[11*32+5]=1;city.terrain[11*32+5]=0;
+ for(let y=13;y<15;y++)for(let x=11;x<13;x++)city.terrain[y*32+x]=0;
+ const p={x:11,y:13},before=city.serialize();assert.equal(serviceSpot(city,sim,'utility',p).ok,false);
+ const road=autoStep(city,sim);assert.deepEqual(city.serialize(),before);assert.ok('edit' in road);assert.equal(road.edit.t,'road');
+ assert.ok(applyEdit(city,sim,road.edit).ok);assert.ok(sim.money>=3200);assert.ok(serviceSpot(city,sim,'utility',p).ok);
+ assert.equal([city.road(11,12),city.road(12,12),city.road(10,13),city.road(10,14),city.road(13,13),city.road(13,14),city.road(11,15),city.road(12,15)].filter(Boolean).length,1);
+ const plant=autoStep(city,sim);assert.ok('edit' in plant);assert.deepEqual(plant.edit,{t:'service',kind:'utility',p});
+ assert.ok(applyEdit(city,sim,plant.edit).ok);assert.deepEqual(city.zones,before.zones);
+});
+
+test('rejects prospective utility roads whose sites fail the actual next-pass finder',()=>{
+ for(const mode of ['continuation','disconnected'] as const){
+  const city=new City(32),sim=newState(1);city.terrain.fill(1);sim.money=3500;sim.demand={r:0,c:0,i:0};
+  for(let y=0;y<=20;y++){city.terrain[y*32+6]=0;city.roads[y*32+6]=1;}
+  city.zones[11*32+5]=1;city.terrain[11*32+5]=0;
+  for(let x=7;x<=(mode==='continuation'?11:9);x++)city.terrain[12*32+x]=0;
+  if(mode==='continuation')for(let x=10;x<12;x++)city.terrain[13*32+x]=0;
+  else{
+   for(let y=13;y<15;y++)for(let x=9;x<11;x++)city.terrain[y*32+x]=0;
+   city.roads[13*32+11]=1;city.terrain[13*32+11]=0;
+  }
+  const before=city.serialize(),state=structuredClone(sim),r=autoStep(city,sim);
+  assert.ok('pause' in r);assert.equal(r.pause,'缺水电');assert.deepEqual(city.serialize(),before);assert.deepEqual(sim,state);
+  assert.ok(applyEdit(city,sim,{t:'road',a:{x:7,y:12},b:{x:9,y:12},level:1}).ok);
+  assert.ok(serviceSpot(city,sim,'utility',mode==='continuation'?{x:10,y:12}:{x:9,y:13}).ok);
+  if(mode==='continuation'){
+   const roads=Array.from(city.roads.keys()).filter(i=>city.roads[i]);
+   const reserved=roadReservations(city,roads,(x,y)=>city.inside(x,y) && !city.terrain[y*32+x] && !city.roads[y*32+x] && !city.zones[y*32+x]);
+   assert.equal(reserved[12*32+10],1);
+  }else assert.equal(roadAccess(city,3)[13*32+10],13*32+11);
+  const after=autoStep(city,sim);assert.ok('pause' in after);assert.equal(after.pause,'缺水电');
+ }
+});
+
+test('caps expensive prospective-road validation at the best eight candidates',()=>{
+ const city=new City(32),sim=newState(1);sim.money=10000;city.roads[16*32]=1;let checked=0;
+ const empty=(x:number,y:number)=>city.inside(x,y) && !city.road(x,y);
+ const r=developmentRoad(city,sim,[16*32],empty,()=>false,()=>true,new Uint8Array(32*32),()=>0,3200,()=>{checked++;return false;});
+ assert.equal(checked,8);assert.equal(r.edit,undefined);
+});
+
+test('prospective utility roads on a 256 map stay below a 50 ms CPU budget',t=>{
+ const city=new City(256),sim=newState(1);sim.money=3500;sim.demand={r:0,c:0,i:0};
+ for(let x=0;x<33;x++)city.roads[128*256+x]=1;
+ const access=roadAccess(city,3);
+ for(let i=0;i<access.length;i++)if(access[i]>=0 && !city.roads[i])city.zones[i]=1;
+ for(let x=33;x<45;x++)city.zones[128*256+x]=0;
+ const before=city.serialize(),state=structuredClone(sim);autoStep(city,sim);
+ const cpu:number[]=[],wall:number[]=[];
+ for(let k=0;k<3;k++){
+  const start=process.cpuUsage(),at=performance.now(),r=autoStep(city,sim),used=process.cpuUsage(start);
+  cpu.push((used.user+used.system)/1000);wall.push(performance.now()-at);
+  assert.ok('edit' in r);assert.equal(r.edit.t,'road');
+ }
+ assert.deepEqual(city.serialize(),before);assert.deepEqual(sim,state);
+ t.diagnostic(`utility-road step best of 3: ${Math.min(...cpu).toFixed(1)} ms CPU, ${Math.min(...wall).toFixed(1)} ms wall`);
+ assert.ok(Math.min(...cpu)<50,`${cpu.join(', ')} ms CPU`);
+});
+
+test('every short pause reason describes its matching city state without mutation',()=>{
+ const cases:[string,(v:ReturnType<typeof setup>)=>void,RegExp][]=[
+  ['资金不足',({sim})=>{sim.money=2999;},/需 ¥3,200.*水电站/],
+  ['缺水电',({sim})=>{sim.budgets.utility=0;},/水电经费为零/],
+  ['暂时没有建设需求',({sim})=>{sim.demand={r:0,c:0,i:0};},/需求均未达到/],
+  ['挑战规则不允许',({sim})=>{sim.challenge='nosmoke';sim.demand={r:0,c:0,i:1};},/没有烟囱.*不能划/],
+  ['紧缩暂停建设',({sim})=>{sim.austerity.active=true;},/紧缩状态下暂停新建/],
+  ['地块已用完，需要扩张地图',v=>{
+   const city=v.city=createBareCity();city.place('utility',132,125,1);
+   for(let i=0;i<city.zones.length;i++)if(city.isOpen(i%256,(i/256)|0) && !city.roads[i] && !city.cells[i])city.zones[i]=2;
+  },/未开放.*扩张/],
+  ['地块已用完',({city})=>{for(let i=0;i<city.zones.length;i++)if(!city.roads[i] && !city.cells[i])city.zones[i]=2;},/整张地图已开放/],
+  ['水面阻挡',({city})=>{for(let i=0;i<city.terrain.length;i++)if(!city.roads[i] && !city.cells[i])city.terrain[i]=1;},/水面.*不会架桥/],
+  ['建设受阻',({city})=>{
+   for(let i=0;i<city.zones.length;i++)if(!city.roads[i] && !city.cells[i])city.zones[i]=2;
+   for(let x=2;x<14;x++)city.zones[9*16+x]=0;
+  },/已开放空地仍在.*已有布局/],
+ ];
+ for(const [reason,change,detail] of cases){
+  const v=setup();
+  if(reason==='资金不足')v.city.remove(v.city.at(0,6)!.id);
+  change(v);const city=v.city.serialize(),sim=structuredClone(v.sim),r=autoStep(v.city,v.sim);
+  assert.ok('pause' in r,reason);assert.equal(r.pause,reason);assert.match(r.detail,detail);
+  assert.deepEqual(v.city.serialize(),city);assert.deepEqual(v.sim,sim);
+ }
+});
+
+test('full starter blocks recommend expansion, but never claim exhaustion while open land remains',()=>{
+ const city=createBareCity(),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};city.place('utility',132,125,1);
+ for(let i=0;i<city.zones.length;i++)if(city.isOpen(i%256,(i/256)|0) && !city.roads[i] && !city.cells[i])city.zones[i]=2;
+ const full=autoStep(city,sim);assert.ok('pause' in full);assert.equal(full.pause,'地块已用完，需要扩张地图');
+ city.zones[100*256+100]=0;
+ const remaining=autoStep(city,sim);assert.ok('pause' in remaining);assert.equal(remaining.pause,'建设受阻');assert.match(remaining.detail,/已开放空地仍在/);
+ city.remove(city.at(132,125)!.id);
+ for(let y=125;y<127;y++)for(let x=132;x<134;x++)city.zones[y*256+x]=2;
+ const unpowered=autoStep(city,sim);assert.ok('pause' in unpowered);assert.equal(unpowered.pause,'缺水电');assert.match(unpowered.detail,/放不下水电站/);
+});
+
+for(const preset of ['plain','valley','bay'] as const){
+ test(`${preset}: grows residents within 60 days and never zones beyond the starter blocks`,()=>{
+  const city=createNew(256,{preset,seed:17}),sim=newState(17);sim.money=100000;
+  for(let day=0;day<60 && !sim.pop;day++){
+   const r=autoStep(city,sim);assert.ok('edit' in r,JSON.stringify(r));assert.ok(applyEdit(city,sim,r.edit).ok);step(city,sim);
+  }
+  assert.ok(sim.pop>0);assert.ok(sim.day<=60);assert.ok(city.zones.some(Boolean));
+  assert.deepEqual([...city.buildings.values()].filter(b=>!['home','shop','factory','tree'].includes(b.kind)).map(b=>b.kind),['utility']);
+  for(let k=0;k<120;k++){
+   sim.demand={r:1,c:.2,i:.5};const r=autoStep(city,sim);if('pause' in r)break;
+   if(r.edit.t==='zone')for(let y=r.edit.a.y;y<=r.edit.b.y;y++)for(let x=r.edit.a.x;x<=r.edit.b.x;x++)assert.ok(city.isOpen(x,y));
+   assert.ok(applyEdit(city,sim,r.edit).ok);
+  }
+  let zoned=0;
+  for(let i=0;i<city.zones.length;i++)if(city.zones[i]){zoned++;assert.ok(city.isOpen(i%256,(i/256)|0));}
+  assert.ok(zoned>100);
+  for(let x=160;x<256;x++)for(const y of [127,128]){assert.ok(city.roads[y*256+x]);assert.equal(city.zones[y*256+x],0);}
+ });
+ test(`${preset}: cannot afford the plant, so nothing is built or zoned`,()=>{
+  const city=createNew(256,{preset,seed:17}),sim=newState(17);sim.money=2999;const before=city.serialize();
+  const r=autoStep(city,sim);assert.ok('pause' in r);assert.equal(r.pause,'资金不足');assert.match(r.detail,/3,200.*水电站/);assert.deepEqual(city.serialize(),before);
+ });
+}
+
+for(const ch of CHALLENGES)test(`automatic edits obey every rule of ${ch.name}`,()=>{
+ const city=createChallenge(ch.id),sim=newState(17);startChallenge(sim,ch.id);const open=city.open.slice();
+ for(let day=0;day<30;day++){
+  sim.demand={r:1,c:.5,i:1.5};const r=autoStep(city,sim);
+  if('edit' in r){
+   const e=r.edit;assert.ok(['road','zone','service'].includes(e.t));
+   if(e.t==='zone'){
+    assert.equal(zoneRule(sim,e.z),'');
+    for(let y=e.a.y;y<=e.b.y;y++)for(let x=e.a.x;x<=e.b.x;x++)assert.ok(city.isOpen(x,y));
+   }
+   if(e.t==='road'){
+    const level=e.level??1,plan=roadPlan(city,sim.money,e.a,e.b,level);
+    assert.equal(roadPlanRule(city,sim,plan,level),'');assert.equal(plan.bridges,0);
+   }
+   if(e.t==='service')assert.equal(e.kind,'utility');
+   assert.ok(applyEdit(city,sim,e).ok);
+  }
+  step(city,sim);
+ }
+ assert.deepEqual(city.open,open);assert.ok(city.zones.some(Boolean));
+ for(let i=0;i<city.zones.length;i++)if(city.zones[i])assert.equal(zoneRule(sim,city.zones[i] as 1|2|3),'');
+ if(limitsOf(sim).noExpand){
+  for(let i=0;i<city.zones.length;i++)if(city.isOpen(i%256,(i/256)|0) && !city.roads[i] && !city.cells[i] && !city.water(i%256,(i/256)|0))city.zones[i]=2;
+  const r=autoStep(city,sim);assert.ok('pause' in r);assert.equal(r.pause,'挑战规则不允许');assert.match(r.detail,/不能扩张地图/);
+ }
 });

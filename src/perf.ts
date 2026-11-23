@@ -9,7 +9,7 @@ import { findPath } from './traffic';
 import { artKey, isSeamlessPlot, plotMaskOf } from './art';
 import type { Season } from './seasons';
 import { stopSpot, planLine, LINE_COLORS } from './transit';
-import { createNew } from './terrain';
+import { createBareCity } from './terrain';
 import { transitDistrict } from './balance';
 
 export type Stats = { n: number; mean: number; p50: number; p95: number; p99: number; max: number };
@@ -56,7 +56,7 @@ export function createMixed(size = 256): City {
 
 /** Realistic river-valley town (~8,000 pop across 22 open blocks) with bridges, road tiers, services, supply chains & bus lines. */
 export function createReal(size = MAP_SIZE): City {
-  const city = createNew(size, { preset: 'valley', seed: 19 }), n = size;
+  const city = createBareCity(size, { preset: 'valley', seed: 19 }), n = size;
   let s = 77; const rand = () => { s = Math.imul(1664525, s) + 1013904223 | 0; return (s >>> 0) / 4294967296; };
   // 22 open blocks spanning both sides of the central river (x = 32..223, y = 64..191).
   city.open.fill(0);

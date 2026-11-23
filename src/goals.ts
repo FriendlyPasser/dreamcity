@@ -23,7 +23,7 @@ export type GoalDef = {
 const treesAndParks = (city: City) => {
  let trees = 0, parks = 0;
  for (const b of city.buildings.values()) {
-  if (b.kind === 'tree') trees++;
+  if (b.kind === 'tree' && !b.wild) trees++;
   else if (b.kind === 'park' || b.kind === 'citypark') parks++; // a city park (#78) is a park too
  }
  return { trees, parks };

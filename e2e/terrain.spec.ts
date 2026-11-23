@@ -23,7 +23,13 @@ test('河谷新城：水面不能建造，开局只开放中间 2×2 块；拿�
   expect(bridge, 'a bridge on the avenue').toBeGreaterThan(0);
 
   // A tile just outside the start area is closed: no tree, and the cost tag says why.
-  const out = { x: C-BLOCK-4, y: C-10 };
+  const out = await game.dc(d => {
+    for (let y = 116; y <= 124; y++) for (let x = 86; x <= 94; x++) {
+      const t = d.tile(x, y);
+      if (!t.water && !t.road && !t.kind && !t.open) return { x, y };
+    }
+    throw new Error('No empty dry plot west of the start blocks');
+  });
   expect((await game.tile(out.x, out.y)).open).toBe(false);
   await game.look(out.x+4, out.y, 1.2);
   await game.tool('tree');

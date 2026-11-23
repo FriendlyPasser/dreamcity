@@ -52,7 +52,7 @@ function grassBeside(c: Ctx, b: Building) {
 }
 const streets = (c: Ctx, list: Building[]) => [...new Set(list.map(b => streetBeside(c, b)).filter(i => i >= 0))];
 const homes = (c: Ctx) => streets(c, each(c, lived));
-const trees = (c: Ctx, color: number) => each(c, b => b.kind === 'tree' && b.color === color);
+const trees = (c: Ctx, color: number) => each(c, b => b.kind === 'tree' && !b.wild && b.color === color);
 const bridges = (c: Ctx) => { const out: number[] = []; for (let i = 0; i < c.city.roads.length; i++) if (c.city.roads[i] && c.city.terrain[i] === WATER) out.push(i); return out; };
 
 export const SOFT_EVENTS: SoftEvent[] = [

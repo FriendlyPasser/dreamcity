@@ -1,4 +1,4 @@
-import { zh } from './i18n';
+import { zh, COLON } from './i18n';
 import { autoStep } from './autobuild';
 import type { City } from './core';
 import type { SimState } from './sim';
@@ -6,17 +6,28 @@ import type { Edit, EditResult } from './edits';
 import type { EditAck } from './confirm';
 
 export function AutoBuildUI(view:()=>{city:City;sim:SimState;speed:number;seq:number}, edit:(e:Edit)=>EditResult) {
- const button=document.querySelector<HTMLButtonElement>('#auto-build')!, note=document.querySelector<HTMLElement>('#auto-build-note')!;
+ const button=document.querySelector<HTMLButtonElement>('#auto-build')!, note=document.querySelector<HTMLButtonElement>('#auto-build-note')!;
  let on=false, day=-1;
+ let label='',detail='',expanded=false;
  const pending=new Set<number>();
+ function paintNote(){
+  note.textContent=expanded?detail:label;note.title=detail;note.hidden=!label;
+  note.setAttribute('aria-label',expanded || label===detail?detail:label?`${label}${COLON}${detail}`:'');note.setAttribute('aria-expanded',String(expanded));
+ }
+ function explain(nextLabel='',nextDetail=nextLabel){
+  if(nextLabel!==label || nextDetail!==detail)expanded=false;
+  label=nextLabel;detail=nextDetail;paintNote();
+ }
+ note.onclick=()=>{if(label){expanded=!expanded;paintNote();}};
+ note.onkeydown=note.onkeyup=e=>{if(e.code==='Space')e.stopPropagation();};
  function paint(){button.textContent=on?zh('停止自动建设'):zh('自动建设');button.setAttribute('aria-pressed',String(on));}
- button.onclick=()=>{on=!on;day=view().sim.day;note.textContent='';paint();};
+ button.onclick=()=>{on=!on;day=view().sim.day;explain();paint();};
  return {
-  stop(){on=false;note.textContent='';pending.clear();paint();},
-  ack(a:EditAck){if(!pending.delete(a.seq))return a;note.textContent=a.result.ok?'':a.result.msg??zh('暂时无法建设');return {...a,undo:undefined};},
+  stop(){on=false;explain();pending.clear();paint();},
+  ack(a:EditAck){if(!pending.delete(a.seq))return a;explain(a.result.ok?'':zh('建设受阻'),a.result.ok?'':a.result.msg??zh('暂时无法建设，请在下一天重试。'));return {...a,undo:undefined};},
   tick(){const v=view();if(!on || !v.speed || v.sim.day===day)return;day=v.sim.day;
-   const next=autoStep(v.city,v.sim);if('pause' in next){note.textContent=next.pause;return;}
-   note.textContent='';edit(next.edit);pending.add(view().seq);
+   const next=autoStep(v.city,v.sim);if('pause' in next){explain(zh(next.pause),next.detail);return;}
+   explain();edit(next.edit);pending.add(view().seq);
   }
  };
 }
