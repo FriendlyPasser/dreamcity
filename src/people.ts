@@ -1,8 +1,8 @@
 // Happiness need breakdown (5 categories) and monthly population inflow/outflow analysis (#111). Pure, no DOM.
-import { zh } from './i18n';
+import { isEn, zh } from './i18n';
 import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type Building, type ServiceKind, type WealthTier } from './core';
 import { DEFAULT_AGE_BY_ZONE, NEED_WEIGHTS_BY_AGE, SENIOR_ENV, readAge } from './age';
-import { cityNames } from './names';
+import { cityNames, type Address } from './names';
 import type { Spot } from './blockers';
 import type { Why } from './inspect';
 import type { Traffic } from './traffic';
@@ -30,6 +30,7 @@ export const NEED_DESC: Record<NeedKind, string> = {
 };
 
 export type NeedScores = Record<NeedKind, Float32Array>;
+export const LOW_NEED_SCORE = 0.6;
 export type PopFlow = { movedIn: number; movedOut: number; reasons: Record<NeedKind, number> };
 
 export const noPopFlow = (): PopFlow => ({
@@ -123,6 +124,15 @@ function tileWork(taxScore: number, empShare: number, commuteMin: number): numbe
  return clamp(taxScore * (0.15 + 0.85 * empShare * (0.05 + 0.95 * comScore)));
 }
 
+function residentialTaxScore(rate: number, sensitivity = 1): number {
+ return clamp01(1 - Math.max(0, rate - BASE_TAX) * 0.06 * sensitivity);
+}
+
+function homeEmploymentShare(traffic: Traffic, id: number): number {
+ const job = traffic.employment.homes.get(id);
+ return job && job.workers > 0 ? clamp01((job.workers - job.jobless) / job.workers) : 1;
+}
+
 export const commutePenalty = (minutes: number, anyJobs: boolean) =>
  Number.isFinite(minutes) ? Math.min(.24, Math.max(0, minutes-14)*.005) : (anyJobs ? .15 : 0);
 
@@ -146,7 +156,7 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
  const joy = new Float32Array(N);
  const happiness = new Float32Array(N);
 
- const taxScore = clamp01(1 - Math.max(0, inp.taxesR - BASE_TAX) * 0.06);
+ const taxScore = residentialTaxScore(inp.taxesR);
  const baseGoods = clamp01(inp.foodFed > 0 ? inp.foodFed * 0.7 + inp.dailyFed * 0.15 + inp.applFed * 0.15 : 1);
  const totalEmp = inp.traffic.employment;
  const cityEmpShare = totalEmp.workers > 0 ? clamp01(totalEmp.employed / totalEmp.workers) : 1;
@@ -208,11 +218,10 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
   else if (z === 1 || z === 6) rawGoods = clamp01(f * 0.75 + d * 0.25);
   const gScore = clamp01(1 - (1 - rawGoods) * wEff.shortageMult - (hb?.pricePremium ?? 0) * wEff.priceSens);
 
-  const taxScoreHome = clamp01(1 - Math.max(0, (inp.taxesRes?.[tier] ?? inp.taxesR) - BASE_TAX) * 0.06 * wEff.taxSens);
+  const taxScoreHome = residentialTaxScore(inp.taxesRes?.[tier] ?? inp.taxesR, wEff.taxSens);
   let wScore = 1, commute = 0;
   if (ad > 1e-6) {
-   const job = inp.traffic.employment.homes.get(b.id);
-   const empShare = job && job.workers > 0 ? clamp01((job.workers - job.jobless) / job.workers) : 1;
+   const empShare = homeEmploymentShare(inp.traffic, b.id);
    const minutes = inp.traffic.commute.get(b.id) ?? 0;
    wScore = tileWork(taxScoreHome, empShare, minutes);
    commute = commutePenalty(minutes, false)*empShare*pressure;
@@ -307,22 +316,66 @@ export type PeopleReport = {
 
 const spotOf = (b: Building): Spot => ({ x: b.x, y: b.y, w: b.w, d: b.d, tx: b.x, ty: b.y, id: b.id, tiles: b.w * b.d });
 
-/** Build the population summary, 5-need city averages, worst districts, and monthly move-out breakdown. */
-export function peopleReport(city: City, sim: SimState, a: Analysis | null): PeopleReport {
+function populatedHomes(city: City, streets: SimState['streets']) {
  const n = city.size;
- const names = cityNames(city, sim.streets);
- const homes: { b: Building; pop: number; dist: string; idx: number }[] = [];
- let totalPop = 0;
+ const names = cityNames(city, streets);
+ const homes: { b: Building; pop: number; dist: string; idx: number; address?: Address }[] = [];
 
  for (const b of city.buildings.values()) {
   if (!housesPeople(ZONE_OF[b.kind])) continue;
   const pop = Math.round(uses(b).r * occOf(b));
   if (pop <= 0) continue;
-  totalPop += pop;
   const ad = names.addr.get(b.id);
   const dist = ad ? ad.text.replace(/\s+\d+\s*号$/, '') : `(${b.x},${b.y})`;
-  homes.push({ b, pop, dist, idx: b.y * n + b.x });
+  homes.push({ b, pop, dist, idx: b.y * n + b.x, address: ad });
  }
+ return homes;
+}
+
+const WORK_SCORE_FACTORS = ['tax', 'joblessness', 'commute'] as const;
+type WorkScoreFactor = typeof WORK_SCORE_FACTORS[number];
+
+/** Break the lowest current district's work-score deficit into the model's three inputs. */
+export function currentWorkDiagnosis(city: City, sim: Pick<SimState, 'taxes' | 'streets'>, a: Pick<Analysis, 'needs' | 'traffic'>) {
+ const districts = new Map<string, { name: string; pop: number; score: number; losses: Record<WorkScoreFactor, number> }>();
+ for (const { b, dist, pop, idx, address } of populatedHomes(city, sim.streets)) {
+  const name = isEn ? dist.replace(/^\d+\s+/, '') : dist;
+  const block = address && name !== address.street ? address.chome : 0;
+  const key = address ? `${address.axis}:${address.anchor}:${block}` : dist;
+  let district = districts.get(key);
+  if (!district) {
+   district = { name, pop: 0, score: 0, losses: { tax: 0, joblessness: 0, commute: 0 } };
+   districts.set(key, district);
+  }
+  const score = a.needs.work[idx];
+  district.pop += pop;
+  district.score += score * pop;
+  if (readAge(b)[1] <= 1e-6) continue;
+  const tier = wealthTierOf(b), tax = residentialTaxScore(sim.taxes.res?.[tier] ?? sim.taxes.r, wealthEffects[tier].taxSens);
+  const withoutCommute = tileWork(tax, homeEmploymentShare(a.traffic, b.id), 0);
+  // From the ideal score: apply the tax multiplier, then employment, then the actual commute.
+  district.losses.tax += (1 - tax) * pop;
+  district.losses.joblessness += (tax - withoutCommute) * pop;
+  district.losses.commute += Math.max(0, withoutCommute - score) * pop;
+ }
+ let worst: { name: string; score: number; pop: number; losses: Record<WorkScoreFactor, number> } | null = null;
+ for (const district of districts.values()) {
+  const score = district.score / district.pop;
+  if (score >= LOW_NEED_SCORE) continue;
+  if (!worst || score < worst.score || (score === worst.score && district.pop > worst.pop))
+   worst = { ...district, score };
+ }
+ if (!worst) return null;
+ const { name, score, losses, pop } = worst;
+ const factors = WORK_SCORE_FACTORS.map(key => ({ key, points: Math.round(100 * losses[key] / pop) }))
+  .filter(f => f.points > 0).sort((a, b) => b.points - a.points);
+ return { name, score, factors };
+}
+
+/** Build the population summary, 5-need city averages, worst districts, and monthly move-out breakdown. */
+export function peopleReport(city: City, sim: SimState, a: Analysis | null): PeopleReport {
+ const homes = populatedHomes(city, sim.streets);
+ const totalPop = homes.reduce((sum, h) => sum + h.pop, 0);
 
  const needs: NeedRow[] = NEED_KINDS.map(kind => {
   let sum = 0;

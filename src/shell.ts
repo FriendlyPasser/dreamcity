@@ -43,6 +43,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <b id="layer-legend-name"></b>
  <div class="layer-scale"><span id="layer-legend-low">${zh`低`}</span><i></i><span id="layer-legend-high">${zh`高`}</span><small id="layer-legend-note"></small></div>
  <div id="transit-legend" hidden></div>
+ <div id="work-access-legend" hidden><div id="work-access-keys"></div><div id="work-access-status"></div></div>
  <div id="line-inspection" hidden><div id="line-inspection-detail" aria-live="polite"></div><details id="line-diagnosis"><summary>${zh('诊断详情')}</summary><ul id="line-diagnosis-details"></ul></details><button type="button" class="btn-text" id="line-inspection-close">${zh('关闭线路覆盖')}</button></div>
  <div class="layer-actions"><label for="layer-picker">${zh`切换图层`}</label><select id="layer-picker">${LAYERS.filter(([k])=>k!=='none').map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select>
  <button type="button" id="layer-return">${zh`返回普通地图`}</button></div></div>

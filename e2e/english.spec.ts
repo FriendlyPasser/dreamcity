@@ -64,6 +64,33 @@ test('English: welcome dialog and tutorial show no Chinese and fit the viewport 
   expect(await clipped(page, ['#guide', '.info-rail', '.toolbar', '.tool-context'])).toEqual([]);
 });
 
+test('English: job access and transit legends clear the rail and show the selected layer @layout', async ({ page, game }) => {
+  await english(page);
+  await game.boot();
+  await pause(game);
+  await page.click('#rail-bus');
+  const picker = page.getByRole('combobox', { name: 'Switch layer' });
+  for (const [value, label] of [['transit', 'Public transport'], ['workAccess', 'Current job access']]) {
+    await picker.selectOption(value);
+    await expect(picker.locator('option:checked')).toHaveText(label);
+    await expect.poll(async () => {
+      const [legend, rail] = await boxOf(page, ['#layer-legend', '.info-rail']);
+      return legend.x > rail.x + rail.width && inside(legend, viewport(page));
+    }).toBe(true);
+    const spareWidth = await picker.evaluate((select: HTMLSelectElement) => {
+      const probe = select.cloneNode(false) as HTMLSelectElement;
+      probe.removeAttribute('id');
+      probe.append(select.selectedOptions[0].cloneNode(true));
+      probe.style.cssText = 'position:absolute;width:max-content;visibility:hidden';
+      select.after(probe);
+      const spare = select.offsetWidth - probe.offsetWidth;
+      probe.remove();
+      return spare;
+    });
+    expect(spareWidth, `picker fits ${label}`).toBeGreaterThanOrEqual(0);
+  }
+});
+
 test('English: a month in the sample district — rail, building card, finance, industry, people — has no Chinese @layout', async ({ page, game }) => {
   await english(page);
   await game.boot();
