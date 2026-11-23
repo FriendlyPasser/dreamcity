@@ -42,10 +42,13 @@ export function shoppingClusters(city: City, streets: Street[]): ShoppingCluster
   };
   for (let x = b.x; x < b.x+b.w; x++) { touch(x, b.y-1, 'x'); touch(x, b.y+b.d, 'x'); }
   for (let y = b.y; y < b.y+b.d; y++) { touch(b.x-1, y, 'y'); touch(b.x+b.w, y, 'y'); }
-  const main = [...hits].sort(([i, a], [j, b]) => b.length-a.length || streets[j].tiles.length-streets[i].tiles.length || i-j)[0];
-  if (!main) continue;
-  const [i, tiles] = main, tile = tiles[Math.floor(tiles.length/2)];
-  rows[i].push({ id: b.id, tile, along: streets[i].axis === 'x' ? tile%n : Math.floor(tile/n) });
+  let most = 0;
+  for (const tiles of hits.values()) most = Math.max(most, tiles.length);
+  for (const [i, tiles] of hits) {
+   if (tiles.length !== most) continue;
+   const tile = tiles[Math.floor(tiles.length/2)];
+   rows[i].push({ id: b.id, tile, along: streets[i].axis === 'x' ? tile%n : Math.floor(tile/n) });
+  }
  }
  const out: ShoppingCluster[] = [];
  for (const [i, row] of rows.entries()) {

@@ -49,6 +49,21 @@ test('only neighboring mature frontages on the same street are dressed, retainin
  assert.deepEqual(shoppingClusters(city, streetsOf(city).list), []);
 });
 
+test('a mature corner shop counts toward both streets it fronts equally', () => {
+ const city = new City(32), n = city.size;
+ for (let x = 4; x <= 27; x++) city.roads[10*n+x] = 1;
+ for (let y = 4; y < 10; y++) city.roads[y*n+10] = 1;
+ const size = { w: 1, d: 1, floors: 1 };
+ const corner = city.place('shop', 9, 9, 0, 0, size)!;
+ const vertical = [city.place('shop', 9, 7, 0, 0, size)!, city.place('shop', 9, 5, 0, 0, size)!, corner];
+ const horizontal = [city.place('shop', 5, 9, 0, 0, size)!, city.place('shop', 7, 9, 0, 0, size)!, corner];
+ for (const b of [...vertical, ...horizontal]) b.thrivingDays = THRIVING_DAYS;
+ const clusters = shoppingClusters(city, streetsOf(city).list);
+ assert.deepEqual(clusters.map(c => [c.street.axis, new Set(c.shops)]), [
+  ['x', new Set(horizontal.map(b => b.id))], ['y', new Set(vertical.map(b => b.id))],
+ ]);
+});
+
 test('thriving days survive a save round trip, with old shops starting unobserved', () => {
  const city = new City(32), shop = city.place('shop', 4, 8)!;
  const old = { ...toStored({ city: city.serialize(), sim: newState(), savedAt: 1 }), version: 49 };
