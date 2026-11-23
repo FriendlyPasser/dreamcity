@@ -53,11 +53,22 @@ export function shoppingClusters(city: City, streets: Street[]): ShoppingCluster
  const out: ShoppingCluster[] = [];
  for (const [i, row] of rows.entries()) {
   row.sort((a, b) => a.along-b.along || a.id-b.id);
-  let end = 0;
+  // Plan from the far end so growing one cluster cannot cost another viable cluster.
+  const count = new Uint16Array(row.length+1), dressed = new Uint16Array(row.length+1), next = new Int32Array(row.length).fill(-1);
+  for (let start = row.length-1; start >= 0; start--) {
+   count[start] = count[start+1];
+   dressed[start] = dressed[start+1];
+   for (let end = start+2; end < row.length && row[end].along-row[start].along <= 6; end++) {
+    const groups = 1+count[end+1], fronts = Math.min(4, end-start+1)+dressed[end+1];
+    if (groups < count[start] || (groups === count[start] && fronts < dressed[start])) continue;
+    count[start] = groups;
+    dressed[start] = fronts;
+    next[start] = end;
+   }
+  }
   for (let start = 0; start+2 < row.length;) {
-   end = Math.max(start, end);
-   while (end+1 < row.length && row[end+1].along-row[start].along <= 6) end++;
-   if (end-start < 2) { start++; continue; }
+   const end = next[start];
+   if (end < 0) { start++; continue; }
    const middle = row[Math.floor((start+end)/2)], shops = row.slice(start, end+1)
     .sort((a, b) => Math.abs(a.along-middle.along)-Math.abs(b.along-middle.along) || a.id-b.id).slice(0, 4).map(b => b.id);
    out.push({ street: streets[i], tile: middle.tile, first: row[start].along, last: row[end].along, shops });

@@ -64,6 +64,15 @@ test('a mature corner shop counts toward both streets it fronts equally', () => 
  ]);
 });
 
+test('a street segment does not absorb a frontage needed by another viable segment', () => {
+ const city = new City(32);
+ for (let x = 2; x <= 12; x++) city.roads[10*city.size+x] = 1;
+ const shops = [2, 3, 4, 8, 9, 10].map(x => city.place('shop', x, 9, 0, 0, { w: 1, d: 1, floors: 1 })!);
+ for (const b of shops) b.thrivingDays = THRIVING_DAYS;
+ const clusters = shoppingClusters(city, streetsOf(city).list);
+ assert.deepEqual(clusters.map(c => new Set(c.shops)), [shops.slice(0, 3), shops.slice(3)].map(group => new Set(group.map(b => b.id))));
+});
+
 test('thriving days survive a save round trip, with old shops starting unobserved', () => {
  const city = new City(32), shop = city.place('shop', 4, 8)!;
  const old = { ...toStored({ city: city.serialize(), sim: newState(), savedAt: 1 }), version: 49 };
