@@ -55,6 +55,23 @@ test('current work diagnosis does not average distinct streets with the same nam
  assert.deepEqual(diagnosis.factors, [{ key: 'joblessness', points: 85 }]);
 });
 
+test('current work diagnosis averages the whole street when the label has no block number', () => {
+ const c = new City(64), s = newState();
+ stripRoad(c, 0, 32, 63);
+ assert.ok(applyEdit(c, s, { t: 'street', at: 32*c.size, axis: 'x', name: 'Coast Avenue' }).ok);
+ const low = c.place('home', 3, 30, 0, 0, { w: 2, d: 2, floors: 1 })!;
+ const high = c.place('home', 45, 30, 0, 0, { w: 2, d: 2, floors: 1 })!;
+ low.occ = high.occ = 1;
+ low.age = [0, 1, 0];
+ high.age = [0, 0, 1];
+ const a = analyze(c, s, false);
+ const diagnosis = currentWorkDiagnosis(c, s, a);
+ assert.ok(diagnosis);
+ assert.equal(diagnosis.name, 'Coast Avenue');
+ assert.equal(diagnosis.score, (a.needs.work[low.y*c.size + low.x] + a.needs.work[high.y*c.size + high.x]) / 2);
+ assert.deepEqual(diagnosis.factors, [{ key: 'joblessness', points: 43 }]);
+});
+
 test('default need tiles retain Float32 values, ignore powerless shore/green, and recalculate covered tiles', () => {
  const c = new City(16), a = analyze(c, newState());
  const input = { ...a, cheer: new Float32Array(256), taxesR: 9, moodBoost: .1, foodFed: 0, dailyFed: 0, applFed: 0 };

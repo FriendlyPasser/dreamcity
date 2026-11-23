@@ -340,7 +340,8 @@ export function currentWorkDiagnosis(city: City, sim: Pick<SimState, 'taxes' | '
  const districts = new Map<string, { name: string; pop: number; score: number; losses: Record<WorkScoreFactor, number> }>();
  for (const { b, dist, pop, idx, address } of populatedHomes(city, sim.streets)) {
   const name = isEn ? dist.replace(/^\d+\s+/, '') : dist;
-  const key = address ? `${address.axis}:${address.anchor}:${address.chome}` : dist;
+  const block = address && name !== address.street ? address.chome : 0;
+  const key = address ? `${address.axis}:${address.anchor}:${block}` : dist;
   let district = districts.get(key);
   if (!district) {
    district = { name, pop: 0, score: 0, losses: { tax: 0, joblessness: 0, commute: 0 } };
