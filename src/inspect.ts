@@ -578,7 +578,7 @@ export function formatBuildingCard(r: BuildingReport): string {
    if (k === zh('收入') && r.homeMoney) continue;
    if (k === zh('图书馆助学') && r.library !== undefined) {
     lines.push(`<section class="home-library" data-library><div class="stat"><span>${zh`图书馆助学`}</span><b>${zh`覆盖 ${pct(r.library)}`}</b></div><progress aria-label="${zh`图书馆助学覆盖率`}" max="1" value="${r.library}"></progress><div class="library-bonus"><span>${zh`增长`} <b>${libraryGrowthMultiplier(r.library).toFixed(2)}×</b></span><span>${zh`满意度`} <b>${zh`+${(100*LIBRARY.bonus*r.library).toFixed(1)} 点`}</b></span></div><details><summary>${zh`计算说明`}</summary><p>${v}</p></details></section>`);
-   } else lines.push(`<div class="stat"><span>${k}</span><b>${v}</b></div>`);
+   } else lines.push(`<div class="stat${v.replace(/<[^>]*>/g, '').length > 28 ? ' note' : ''}"><span>${k}</span><b>${v}</b></div>`);
   }
   if (r.wealth) lines.push(`<div class="stat"><span>${zh`富裕程度`}</span><b><span class="wealth-pill ${r.wealth.tier}">${r.wealth.label}</span>${zh`人均 ¥${r.wealth.savings.toFixed(1)} · ${r.wealth.reason}`}</b></div>`);
   for (const [k, v] of r.transit) lines.push(`<div class="stat"><span>${k}</span><b>${v}</b></div>`);
