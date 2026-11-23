@@ -29,7 +29,7 @@ function grid(x0: number, y0: number, cols: number, rows: number, zones: (Zone |
 const isMoney = (msg = '') => msg.startsWith('资金不够');
 
 const clear = (x: number, y: number, pop = 0): Step => ({ pop, e: { t: 'clear', a: P(x, y), b: P(x, y) } });
-export type Play = { steps: Step[]; plants: Point[]; taxes?: { r: number; c: number; i: number }; budget?: number; lines?: { pop: number; stops: Point[] }[] };
+export type Play = { steps: Step[]; plants: Point[]; taxes?: { r: number; c: number; i: number }; budget?: number; lines?: { pop: number; stops: Point[]; vehicles?: number }[] };
 export function playChallenge(id: ChallengeId, play: Play, maxMonths = 60, log: string[] = []) {
  const city = createChallenge(id), ch = challengeById(id)!, s = newState(7), k = census(city);
  s.demand = computeDemand(k, s.taxes, s.happiness); s.milestone = levelFor(k.pop); s.cityName = ch.name;
@@ -87,7 +87,7 @@ export function playChallenge(id: ChallengeId, play: Play, maxMonths = 60, log: 
    const ids: number[] = [];
    for (const p of lines[0].stops) { const r = act({ t: 'stop', p }); const b = city.at(p.x, p.y); if (b?.kind === 'stop') ids.push(b.id); else if (!r.ok && isMoney(r.msg)) break; else log.push(`day ${s.day}: stop ${JSON.stringify(p)}: ${r.msg}`); }
    if (ids.length < lines[0].stops.length) break;
-   const r = act({ t: 'line', line: { id: 0, name: '', color: 0, stops: ids } }); if (!r.ok) { if (isMoney(r.msg)) break; log.push(`day ${s.day}: line: ${r.msg}`); }
+   const r = act({ t: 'line', line: { id: 0, name: '', color: 0, stops: ids, vehicles: lines[0].vehicles } }); if (!r.ok) { if (isMoney(r.msg)) break; log.push(`day ${s.day}: line: ${r.msg}`); }
    lines.shift();
   }
   wasteService();
@@ -115,7 +115,7 @@ function plainTown(jobs: Zone, o: { north?: Z[][]; south?: Z[][]; first?: Z[][];
   ...CIVIC(),
  ];
 }
-const BUS_STOPS: Point[][] = [118, 145].map(x => [110, 119, 129].map(y => P(x, y)));
+const BUS_STOPS: Point[][] = [[110, 129, 147].map(y => P(109, y)), [119, 129, 138].map(y => P(127, y))];
 // Each zone step followed (same tick) by clearing the given tiles, so nothing grows where a stop will stand.
 const withClear = (steps: Step[], tiles: Point[]) => steps.flatMap(st => st.e.t === 'zone' ? [st, ...tiles.map(p => clear(p.x, p.y, st.pop))] : [st]);
 // Coast cells, columns from (from) on: two rows alternating mixed-use homes (shops downstairs) with shops and tech parks;
@@ -125,8 +125,8 @@ const PLANT_SPOTS: Point[] = [P(96, 129), P(156, 125), P(156, 129), P(160, 125)]
 export const PLAYS: Record<ChallengeId, Play> = {
  nosmoke: { plants: PLANT_SPOTS, steps: plainTown(7) },
  shoestring: { plants: PLANT_SPOTS, steps: [build('utility', 96, 125), build('park', 127, 122, 30), ...grid(99, 109, 3, 2, [[1, 1, 1], [1, 1, 1]], { level: 2 }), ...grid(99, 128, 3, 1, [[2, 2, 3]], { level: 2 })] },
- // Two north–south lines (x 118 and x 145) from the homes down to the jobs, three stops each, on tiles kept clear of zones.
- buses: { plants: PLANT_SPOTS, lines: BUS_STOPS.map(stops => ({ pop: 400, stops })), steps: withClear(plainTown(3), BUS_STOPS.flat()) },
+ // Short walks to homes and workplaces, with frequent buses to reduce waiting.
+ buses: { plants: PLANT_SPOTS, lines: BUS_STOPS.map(stops => ({ pop: 1000, stops, vehicles: 8 })), steps: withClear(plainTown(3).map(st => st.e.t === 'service' && st.e.kind === 'police' ? build('police', 130, 119, st.pop) : st), BUS_STOPS.flat()) },
  // The plain town fits inside the island; then a strip north and south of it and a column east, up to the ring.
  island: { plants: PLANT_SPOTS, steps: [...plainTown(3, { north: [[1, 1, 1, 1, 1, 1], [5, 5, 5, 5, 5, 5], [5, 5, 5, 0, 5, 5]] }),
   ...grid(99, 91, 6, 1, [[1, 1, 1, 1, 1, 1]], { pop: 900 }), ...grid(99, 155, 6, 1, [[2, 3, 3, 3, 3, 2]], { pop: 900 }),

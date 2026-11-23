@@ -135,7 +135,10 @@ function undoEvent(sim: SimState, u: UndoRecord, r: NonNullable<UndoRecord['even
  return { ok: true, msg: `已撤销${u.label}。这件小事又在等你决定了。` };
 }
 const copyLines = (l: BusLine[]) => l.map(x => ({ ...x, stops: [...x.stops] }));
-const sameLines = (a: BusLine[], b: BusLine[]) => JSON.stringify(a)===JSON.stringify(b);
+const sameLines = (a: BusLine[], b: BusLine[]) => {
+ const routes = (lines: BusLine[]) => lines.map(({ riderDays: _, ...line }) => line);
+ return JSON.stringify(routes(a))===JSON.stringify(routes(b));
+};
 const sameList = (a: readonly number[], b: readonly number[]) => a.length===b.length && a.every((v, k) => v===b[k]);
 export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnType<typeof beginUndo>>): UndoRecord {
  const ids = idsOn(city, pre.cells);
@@ -187,7 +190,10 @@ function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
  if (u.event) return undoEvent(sim, u, u.event);
  if (u.lines) {
   if (!sameLines(sim.lines, u.lines.after)) return fail(`无法撤销${u.label}：公交线路之后又改过了。`);
-  sim.lines = copyLines(u.lines.before); sim.nextLine = u.lines.next;
+  sim.lines = copyLines(u.lines.before).map(({ riderDays: _, ...line }) => {
+   const current = sim.lines.find(l => l.id === line.id);
+   return current && sameList(current.stops, line.stops) && current.riderDays !== undefined ? { ...line, riderDays: current.riderDays } : line;
+  }); sim.nextLine = u.lines.next;
   return { ok: true, sound: 'demolish', msg: `已撤销${u.label}。` };
  }
  if (u.lanes && !sameList(sim.lanes, u.lanes.after)) return fail(`无法撤销${u.label}：公交专用道之后又改过了。`);
@@ -416,6 +422,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (ferry || metro) { const p = planLine(city, line, sim.budget, new Set(sim.tracks), new Set(sim.tunnels)); if (!p.ok) return fail(p.why); }
    // An edited line keeps its vehicles (#108); a new one may bring a count, else it runs the mode's default.
    const veh = at >= 0 ? sim.lines[at].vehicles : e.line.vehicles; if (veh !== undefined && validVehicles(veh)) line.vehicles = veh;
+   if (at >= 0 && sameList(sim.lines[at].stops, stops) && sim.lines[at].riderDays !== undefined) line.riderDays = sim.lines[at].riderDays;
    if (at >= 0) sim.lines = sim.lines.map((l, k) => k===at ? line : l); else { sim.lines = [...sim.lines, line]; sim.nextLine = id+1; }
    return { ok: true, sound: 'build', msg: `${line.name}${at >= 0 ? '已更新' : '开通了'}：${stops.length} 个站。${tram && at < 0 ? '街上又多了电车的声音。' : ''}` };
   }

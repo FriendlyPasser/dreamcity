@@ -75,6 +75,7 @@
 // 42  Finer taxes (#112 step 3): optional sim.taxes.ind (工坊/科技园/农田/林场) and sim.taxes.res (拮据/小康/宽裕); absent = follows the master.
 // 43  Project installments and reserve interest (#112 step 5): old cities have no payment plans.
 // 44  Garbage (#109 step 4): zero trash, sorting off, independent garbage budget and historical expense.
+// 47  Bus city (#194): optional per-line consecutive rider days; old lines start unobserved.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { isTaxes } from './taxes';
@@ -109,7 +110,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 46;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 47;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -268,6 +269,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  41: raw => ({ ...raw, version: 42 }),
  42: raw => ({ ...raw, version: 43, sim: isObj(raw.sim) ? { ...raw.sim, installments: [], nextInstallmentId: 1 } : raw.sim }),
  45: raw => ({ ...raw, version: 46, sim: isObj(raw.sim) ? { ...raw.sim, buildingMonth: null, buildingSums: {} } : raw.sim }),
+ 46: raw => ({ ...raw, version: 47, sim: isObj(raw.sim) && Array.isArray(raw.sim.lines) ? { ...raw.sim, lines: raw.sim.lines.map(l => { if (!isObj(l)) return l; const { riderDays: _, ...line } = l; return line; }) } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -557,6 +559,10 @@ function checkSim(raw: unknown): SimState {
   if (l.mode !== undefined && l.mode !== 'tram' && l.mode !== 'ferry' && l.mode !== 'metro') bad('lines.mode');
   const out: BusLine = { id: l.id, name: l.name, color: l.color, stops: [...l.stops] };
   if (l.vehicles !== undefined) out.vehicles = l.vehicles;
+  if (l.riderDays !== undefined) {
+   if (!int(l.riderDays, 0, 7)) bad('lines.riderDays');
+   out.riderDays = l.riderDays;
+  }
   if (l.mode === 'tram' || l.mode === 'ferry' || l.mode === 'metro') out.mode = l.mode;
   return out;
  });

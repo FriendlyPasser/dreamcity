@@ -21,7 +21,7 @@ import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains 
 import { noChain, type ChainBalance, type ChainStats } from './goods';
 import { roadComponents, neighbours } from './traffic';
 import { roadSpec, isLevel } from './roads';
-import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, transitFares, tramQuiet, type BusLine, type TransitPlan } from './transit';
+import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, transitFares, tramQuiet, recordLineRiders, type BusLine, type TransitPlan } from './transit';
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, occOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
@@ -1011,6 +1011,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  { const e = a.traffic.employment; s.employed = e.employed; s.jobless = e.noJob+e.noRoute+e.noRoad; }
  s.food = { ...a.food.stats }; s.daily = { ...a.daily.stats }; s.appl = { ...a.appl.stats }; s.riders = a.traffic.transit.riders;
  s.busRiders = a.traffic.transit.busRiders;
+ s.lines = recordLineRiders(s.lines, a.transit.plan.lines.map(l => l.id), a.traffic.transit.lines);
  const fundingBook = { ...s.fundingBook };
  for (const key of FUNDING_KEYS) fundingBook[key] += a.econ.grants?.[key] ?? 0;
  fundingBook.festival += FESTIVAL_FUND[policy.festival].daily;
