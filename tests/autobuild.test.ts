@@ -6,7 +6,7 @@ import { applyEdit, roadPlan, serviceSpot } from '../src/edits';
 import { autoStep } from '../src/autobuild';
 import { developmentRoad, roadReservations } from '../src/autobuildroads';
 import { autoBuildCity } from '../e2e/autobuild-city';
-import { createNew } from '../src/terrain';
+import { createBareCity, createNew } from '../src/terrain';
 import { roadAccess } from '../src/traffic';
 import { CHALLENGES, createChallenge, startChallenge, zoneRule, roadPlanRule, limitsOf } from '../src/challenges';
 
@@ -85,6 +85,22 @@ test('new city installs required water/power before branching from the supplied 
  const first=autoStep(city,sim);assert.ok('edit' in first);assert.equal(first.edit.t,'service');assert.ok(applyEdit(city,sim,first.edit).ok);
  const second=autoStep(city,sim);assert.ok('edit' in second);assert.equal(second.edit.t,'road');assert.ok(applyEdit(city,sim,second.edit).ok);
  const third=autoStep(city,sim);assert.ok('edit' in third);assert.equal(third.edit.t,'zone');
+});
+
+test('new city auto-build clears wild trees for its water/power plant and first street',()=>{
+ const city=createNew(),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};
+ const site=autoStep(city,sim);assert.ok('edit' in site && site.edit.t==='service');
+ const {x,y}=site.edit.p,tree=city.place('tree',x,y);assert.ok(tree);
+ tree.wild=true;
+ const plant=autoStep(city,sim);assert.deepEqual(plant,site);
+ assert.ok(applyEdit(city,sim,site.edit).ok);
+ assert.equal(city.at(x,y)?.kind,'utility');assert.equal(city.buildings.has(tree.id),false);
+ const street=autoStep(city,sim);assert.ok('edit' in street && street.edit.t==='road');
+ const {a,b,level}=street.edit;
+ const trees=roadPlan(city,sim.money,a,b,level??1).fresh.map(p=>city.at(p.x,p.y)).filter(b=>b?.wild);
+ assert.ok(trees.length>0);
+ assert.ok(applyEdit(city,sim,street.edit).ok);
+ for(const t of trees){assert.ok(city.road(t!.x,t!.y));assert.equal(city.buildings.has(t!.id),false);}
 });
 
 test('branches into newly reachable lots and repeatedly expands without consuming continuation lanes',()=>{
@@ -361,7 +377,7 @@ test('every short pause reason describes its matching city state without mutatio
   ['挑战规则不允许',({sim})=>{sim.challenge='nosmoke';sim.demand={r:0,c:0,i:1};},/没有烟囱.*不能划/],
   ['紧缩暂停建设',({sim})=>{sim.austerity.active=true;},/紧缩状态下暂停新建/],
   ['地块已用完，需要扩张地图',v=>{
-   const city=v.city=createNew();city.place('utility',132,125,1);
+   const city=v.city=createBareCity();city.place('utility',132,125,1);
    for(let i=0;i<city.zones.length;i++)if(city.isOpen(i%256,(i/256)|0) && !city.roads[i] && !city.cells[i])city.zones[i]=2;
   },/未开放.*扩张/],
   ['地块已用完',({city})=>{for(let i=0;i<city.zones.length;i++)if(!city.roads[i] && !city.cells[i])city.zones[i]=2;},/整张地图已开放/],
@@ -381,7 +397,7 @@ test('every short pause reason describes its matching city state without mutatio
 });
 
 test('full starter blocks recommend expansion, but never claim exhaustion while open land remains',()=>{
- const city=createNew(),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};city.place('utility',132,125,1);
+ const city=createBareCity(),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};city.place('utility',132,125,1);
  for(let i=0;i<city.zones.length;i++)if(city.isOpen(i%256,(i/256)|0) && !city.roads[i] && !city.cells[i])city.zones[i]=2;
  const full=autoStep(city,sim);assert.ok('pause' in full);assert.equal(full.pause,'地块已用完，需要扩张地图');
  city.zones[100*256+100]=0;

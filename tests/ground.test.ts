@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Container } from 'pixi.js';
+import { Container, Graphics, Sprite } from 'pixi.js';
 import { City } from '../src/core';
 import { newState } from '../src/sim';
 import { GroundChunks } from '../src/ground';
@@ -9,7 +9,7 @@ import type { Season } from '../src/seasons';
 function setup(size=64){
  const state={city:new City(size),sim:newState(1),analysis:null,season:'spring' as Season,grid:false,layer:'none' as const,coveragePreview:null,camera:{zoom:1}};
  const layers=[new Container(),new Container(),new Container()] as const;
- const ground=GroundChunks(...layers,()=>state,()=>({x0:0,y0:0,x1:state.city.size-1,y1:state.city.size-1}));
+ const ground=GroundChunks(...layers,()=>state,()=>({x0:0,y0:0,x1:state.city.size-1,y1:state.city.size-1}),{render(){}});
  const paint=()=>{do{ground.paintGround();}while(ground.pending);};
  ground.resetChunks();return {state,layers,ground,paint};
 }
@@ -50,6 +50,59 @@ test('empty ground retains both LODs and keys season and grid separately',()=>{
  state.season='winter';paint();assert.equal(ground.stats.builds,20);
  ground.invalidateInfo();ground.repaintInfoChunks(new Set());
  assert.equal(ground.pending,false);
+});
+
+test('wild trees do not extend the developed ground around them',()=>{
+ const {ground,state,layers,paint}=setup();
+ state.city.land={preset:'plain',seed:1,nature:1};ground.resetChunks();paint();
+ const instructions=()=>layers[0].children.reduce((sum,g)=>sum+(g instanceof Graphics?g.context.instructions.length:0),0);
+ const baseline=instructions();
+ const tree=state.city.place('tree',32,32)!;tree.wild=true;
+ ground.markChanges();paint();
+ assert.equal(instructions(),baseline);
+ delete tree.wild;ground.resetChunks();paint();
+ assert.ok(instructions()>baseline);
+});
+
+test('new-city ground caches dense chunks at city scale and refreshes after edits',()=>{
+ const {ground,state,layers,paint}=setup();
+ state.city.land={preset:'plain',seed:1,nature:1};
+ for(let x=0;x<state.city.size;x++)state.city.roads[31*state.city.size+x]=1;
+ ground.resetChunks();paint();
+ const bake=()=>{
+  ground.rasterFrame(Infinity);
+  const sprite=layers[0].children.find(g=>g instanceof Sprite);
+  assert.ok(sprite instanceof Sprite);
+  assert.equal(ground.stats.rasterCount,1);
+  assert.equal(sprite.texture.source.resolution,1);
+  const texture=sprite.texture,source=texture.source;
+  return ()=>{assert.ok(sprite.destroyed);assert.ok(texture.destroyed);assert.ok(source.destroyed);assert.equal(ground.stats.rasterCount,0);};
+ };
+ const onEdit=bake();
+ state.city.roads[31*state.city.size+31]=0;
+ ground.markChanges();onEdit();paint();
+ ground.rasterFrame(0);assert.equal(ground.stats.rasterCount,0);
+ const onZoom=bake();state.camera.zoom=1.25;paint();onZoom();
+ ground.rasterFrame(Infinity);assert.equal(ground.stats.rasterCount,0);
+ state.camera.zoom=.82;paint();
+ const onGrid=bake();state.grid=true;paint();onGrid();
+ const onSeason=bake();ground.transitionMs=3000;state.season='winter';paint();onSeason();
+ ground.rasterFrame(Infinity);assert.equal(ground.stats.rasterCount,0);
+ ground.transitionFrame(3);
+ const onReset=bake();ground.resetChunks();onReset();
+});
+
+test('raster work is one chunk per frame, bounded by chunk count and source pixels',()=>{
+ const {ground,state,paint}=setup(160);
+ state.city.land={preset:'plain',seed:1,nature:1};state.grid=true;ground.resetChunks();paint();
+ ground.rasterFrame(Infinity);assert.equal(ground.stats.rasterBuilds,1);
+ for(let i=0;i<25;i++)ground.rasterFrame(Infinity);
+ const {rasterCount,rasterPixels,rasterBuilds}=ground.stats;
+ assert.ok(rasterCount>1&&rasterCount<=12);
+ assert.ok(rasterPixels>0&&rasterPixels<=12_000_000);
+ assert.equal(rasterBuilds,rasterCount);
+ ground.markChanges();paint();ground.rasterFrame(Infinity);
+ assert.equal(ground.stats.rasterBuilds,rasterBuilds);
 });
 
 test('capture finishes visible seasonal rebuilds and releases old ground synchronously',()=>{

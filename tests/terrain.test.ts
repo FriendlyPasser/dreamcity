@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, BLOCK, WATER, createDemo, avenueStart, type Preset } from '../src/core';
+import { City, BLOCK, WATER, createDemo, avenueStart, iso, type Preset } from '../src/core';
 import { newState, step, analyze, type SimState } from '../src/sim';
-import { applyEdit } from '../src/edits';
-import { generateTerrain, createNew, canExpand, expandPrice, expandLeft, startBlocks, blockInfo, nearWater, BRIDGE_EXTRA, EXPAND } from '../src/terrain';
+import { applyEdit, beginUndo, finishUndo } from '../src/edits';
+import { generateTerrain, createBareCity, createNew, startView, wildGround, canExpand, expandPrice, expandLeft, startBlocks, blockInfo, nearWater, BRIDGE_EXTRA, EXPAND } from '../src/terrain';
 import { claimsAt, MILESTONES } from '../src/progress';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { roadCostTag, zoneCostTag, treeCostTag, serviceCostTag } from '../src/inspect';
@@ -32,7 +32,7 @@ test('terrain: the 河谷 river runs edge to edge, 3–6 tiles wide; the start b
    let w = 0; for (let x = S/2+BLOCK; x < S; x++) w += t[y*S+x];
    assert.ok(w >= 3 && w <= 6, `seed ${seed} row ${y}: river ${w} wide`);
   }
-  for (const preset of ['valley', 'bay'] as Preset[]) { const c = createNew(S, { preset, seed });
+  for (const preset of ['valley', 'bay'] as Preset[]) { const c = createBareCity(S, { preset, seed });
    for (const k of startBlocks(S)) assert.equal(blockInfo(c, k).water, 0, `${preset} seed ${seed}: start block ${k} is dry`); }
  }
 });
@@ -54,7 +54,7 @@ test('terrain: a new city can always reach the outside — the avenue bridges th
 
 // A valley city with every block open, and the river's first wet tile on the avenue row above it.
 function valley() {
- const c = createNew(S, { preset: 'valley', seed: 3 }); c.open.fill(1);
+ const c = createBareCity(S, { preset: 'valley', seed: 3 }); c.open.fill(1);
  const y = S/2-6; let x = S/2+BLOCK; while (!c.water(x, y)) x++;
  return { c, x, y };
 }
@@ -99,7 +99,7 @@ test('water: a road over water is a bridge, costs more, and carries traffic like
 });
 
 test('expansion: a new city builds only in the middle 2×2 blocks', () => {
- const c = createNew(S), s = rich(), B = c.blocks;
+ const c = createBareCity(S), s = rich(), B = c.blocks;
  assert.equal(B, 8); assert.deepEqual(startBlocks(S), [27, 28, 35, 36]);
  assert.equal([...c.open].filter(Boolean).length, 4);
  const inside = { x: S/2-10, y: S/2-10 }, outside = { x: S/2-BLOCK-5, y: S/2-10 };
@@ -112,7 +112,7 @@ test('expansion: a new city builds only in the middle 2×2 blocks', () => {
  assert.ok(gateRoutes(c).gates > 0);
 });
 test('expansion: milestones grant claims; buy adjacent blocks only, at a rising price', () => {
- const c = createNew(S), s = rich(0), west = 26, far = 0;
+ const c = createBareCity(S), s = rich(0), west = 26, far = 0;
  assert.equal(claimsAt(0), 0); assert.ok(claimsAt(1) >= 1 && claimsAt(MILESTONES.length-1) > claimsAt(5));
  assert.ok(canExpand(c, west) && !canExpand(c, far) && !canExpand(c, 27));
  let r = applyEdit(c, s, { t: 'expand', block: west }); assert.ok(!r.ok); assert.match(r.msg!, /名额/);
@@ -133,14 +133,15 @@ test('saves: v9 keeps terrain, open blocks and the preset; older saves load flat
  const c = createNew(S, { preset: 'bay', seed: 11 }), sim = newState();
  const back = readSave(decodeSaveFile(encodeSaveFile({ city: c.serialize(), sim, savedAt: 1 })));
  const d = City.from(back.city);
- assert.ok(Buffer.from(d.terrain).equals(Buffer.from(c.terrain)), 'terrain kept'); assert.deepEqual([...d.open], [...c.open]); assert.deepEqual(d.land, { preset: 'bay', seed: 11 });
+ assert.ok(Buffer.from(d.terrain).equals(Buffer.from(c.terrain)), 'terrain kept'); assert.deepEqual([...d.open], [...c.open]); assert.deepEqual(d.land, { preset: 'bay', seed: 11, nature: 1 });
+ assert.deepEqual(d.serialize().buildings, c.serialize().buildings, 'wild trees and placement survive the save');
  // A v8 save (no terrain/open/land).
  const old = createDemo(true, S).serialize(); assert.equal(old.terrain, undefined); assert.equal(old.open, undefined);
  const v8 = readSave({ ...toStored({ city: old, sim, savedAt: 1 }), version: 8 }), e = City.from(v8.city);
  assert.equal(water(e.terrain), 0); assert.ok(e.open.every(v => v === 1)); assert.equal(e.land, null);
  // A building on water is a broken save.
  const bad = c.serialize(); const i = bad.terrain!.indexOf(WATER), x = i%S, y = (i-x)/S;
- bad.buildings.push({ id: 999, x, y, w: 1, d: 1, floors: 0, color: 0, kind: 'tree', variant: 0 }); bad.nextId = 1000;
+ bad.buildings.push({ id: bad.nextId++, x, y, w: 1, d: 1, floors: 0, color: 0, kind: 'tree', variant: 0 });
  assert.throws(() => readSave(toStored({ city: bad, sim, savedAt: 1 })), /水面/);
  assert.throws(() => readSave(toStored({ city: { ...c.serialize(), open: new Uint8Array(3) }, sim, savedAt: 1 })), /地块/);
 });
@@ -154,6 +155,83 @@ test('saves: an older city runs day by day exactly as on a flat map', () => {
  const sa = { ...newState(), money: 1e5 }, sb = structuredClone(sa);
  for (let d = 0; d < 20; d++) { step(a, sa); step(b, sb); }
  assert.deepEqual(sb, sa); assert.deepEqual(b.serialize(), a.serialize());
+});
+
+test('wild nature: every preset seeds forests, scatter, flower patches and grass deterministically', () => {
+ for (const preset of ['plain', 'valley', 'bay'] as const) {
+  const a = createNew(S, { preset, seed: 3 }), b = createNew(S, { preset, seed: 3 }), other = createNew(S, { preset, seed: 4 });
+  assert.deepEqual(a.serialize(), b.serialize(), preset);
+  assert.notDeepEqual(a.serialize().buildings, other.serialize().buildings);
+  const cover = wildGround(S, a.land)!;
+  assert.deepEqual(cover, wildGround(S, b.land));
+  assert.notDeepEqual(cover, wildGround(S, other.land));
+  assert.ok(cover.includes(1) && cover.includes(2));
+  assert.ok([...a.buildings.values()].some(t => t.wild && a.isOpen(t.x, t.y)));
+  for (const t of a.buildings.values()) {
+   assert.equal(t.wild, true);
+   assert.ok(!a.road(t.x, t.y) && !a.water(t.x, t.y) && Math.abs(t.y+.5-S/2)>=5);
+  }
+ }
+});
+
+test('wild nature: first camera frames water, woodland and the avenue in all three presets', () => {
+ for (const preset of ['plain', 'valley', 'bay'] as const) for (const seed of [1, 2, 7, 117, 4567]) {
+  const a = createNew(S, { preset, seed }), focus = startView(S, a.land), center = iso(focus.x, focus.y);
+  const visible = (x: number, y: number) => { const p = iso(x+.5, y+.5); return Math.abs(p.x-center.x)<660 && Math.abs(p.y-center.y)<380; };
+  assert.ok([...a.buildings.values()].filter(t => visible(t.x, t.y)).length>=8, `${preset} ${seed} woodland`);
+  assert.ok(a.terrain.some((v, i) => v === WATER && visible(i%S, Math.floor(i/S))), `${preset} ${seed} water`);
+  assert.ok(a.roads.some((v, i) => v && visible(i%S, Math.floor(i/S))), `${preset} ${seed} avenue`);
+  if (preset === 'valley') assert.ok(a.water(S/2+BLOCK-1, S/2), 'the river reaches the starting blocks');
+ }
+});
+
+test('wild nature: first month bills no tree upkeep, while planted trees still cost money', () => {
+ const c = createNew(), s = newState();
+ assert.ok(c.buildings.size > 0);
+ for (let i = 0; i < 30; i++) step(c, s);
+ assert.equal(s.history.length, 1);
+ assert.equal(s.ledger.trees, 0);
+ assert.equal(s.history[0].detail?.trees, 0);
+ for (let x = 128; x < 138; x++) assert.ok(applyEdit(c, s, { t: 'tree', p: { x, y: 125 } }).ok);
+ for (let i = 0; i < 30; i++) step(c, s);
+ assert.equal(s.ledger.trees, 2, 'only the ten planted trees incur upkeep');
+});
+
+test('wild nature: roads, zones and facilities clear wild trees; failed placement does not', () => {
+ const c = createNew(), s = rich();
+ const [road, zone, tree] = [...c.buildings.values()].filter(b => c.isOpen(b.x, b.y));
+ assert.ok(road && zone && tree);
+ assert.ok(applyEdit(c, s, { t: 'road', a: road, b: road }).ok);
+ assert.equal(c.at(road.x, road.y), undefined);
+ assert.ok(c.road(road.x, road.y));
+ assert.ok(applyEdit(c, s, { t: 'zone', z: 1, a: zone, b: zone }).ok);
+ assert.equal(c.at(zone.x, zone.y), undefined);
+ assert.equal(c.zones[zone.y*c.size+zone.x], 1);
+
+ const edit = { t: 'service', kind: 'utility', p: { x: tree.x, y: tree.y } } as const;
+ const access = { x: tree.x, y: tree.y+2 };
+ assert.ok(applyEdit(c, s, { t: 'road', a: access, b: access }).ok);
+ assert.equal(applyEdit(c, { ...s, money: 0 }, edit).ok, false);
+ assert.equal(c.at(tree.x, tree.y), tree);
+ const undo = beginUndo(c, s, edit)!;
+ assert.ok(applyEdit(c, s, edit).ok);
+ assert.equal(c.at(tree.x, tree.y)?.kind, 'utility');
+ assert.ok(applyEdit(c, s, { t: 'undo', rec: finishUndo(c, s, undo) }).ok);
+ assert.deepEqual(c.at(tree.x, tree.y), tree);
+});
+
+test('wild nature: a pre-nature save with a terrain seed is not regenerated and runs day by day unchanged', () => {
+ const a = createBareCity(S, { preset: 'valley', seed: 7 }), sa = newState(13);
+ assert.ok(applyEdit(a, sa, { t: 'tree', p: { x: 128, y: 124 } }).ok);
+ const old = readSave({ ...toStored({ city: a.serialize(), sim: sa, savedAt: 1 }), version: 48 });
+ const b = City.from(old.city), sb = old.sim;
+ assert.equal(wildGround(S, b.land), undefined);
+ assert.deepEqual(b.serialize(), a.serialize());
+ for (let d = 0; d < 31; d++) {
+  step(a, sa); step(b, sb);
+  assert.deepEqual(sb, sa);
+  assert.deepEqual(b.serialize(), a.serialize());
+ }
 });
 
 test('waterside: lots near water are worth more; a dry map gets no bonus', () => {

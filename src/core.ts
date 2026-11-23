@@ -20,7 +20,7 @@ export const WEALTH_TIERS = ['poor', 'mid', 'rich'] as const satisfies readonly 
 export const SAVINGS_SCALE = 1000;
 export const SAVINGS_CAP = 40;
 export const SAVINGS_RAW_MAX = SAVINGS_CAP * SAVINGS_SCALE;
-export type Building = { id: number; x: number; y: number; w: number; d: number; floors: number; color: number; kind: Kind; variant: number; occ?: number; age?: AgeShare; wealth?: WealthTier; edu?: number; health?: number; trash?: number; store?: number; recyclable?: number; fill?: number };
+export type Building = { id: number; x: number; y: number; w: number; d: number; floors: number; color: number; kind: Kind; variant: number; wild?: true; occ?: number; age?: AgeShare; wealth?: WealthTier; edu?: number; health?: number; trash?: number; store?: number; recyclable?: number; fill?: number };
 export const cloneBuilding = (b: Building): Building => b.age ? { ...b, age: [...b.age] as AgeShare } : { ...b };
 export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}> = {
  university:{w:4,d:4,floors:4,label:'大学'},
@@ -83,7 +83,7 @@ export const WATER = 1;
 export type Preset = 'plain' | 'valley' | 'bay';
 export const PRESET_LABEL: Record<Preset, string> = { plain: '平原', valley: '河谷', bay: '海湾' };
 // How a map's terrain was made, kept so the same seed and preset rebuild the same map.
-export type Land = { preset: Preset; seed: number };
+export type Land = { preset: Preset; seed: number; nature?: 1 };
 // Map expansion (#58): the map is cut into BLOCK×BLOCK blocks (aligned with ground chunks); open[k] = 1 when block k can be built on.
 export const BLOCK = 32;
 export class City {
@@ -108,13 +108,14 @@ export class City {
  inside(x:number,y:number){return x>=0&&y>=0&&x<this.size&&y<this.size;}
  road(x:number,y:number){return this.inside(x,y)&&this.roads[y*this.size+x]!==0;}
  level(x:number,y:number){return this.inside(x,y)?this.roads[y*this.size+x]:0;}
- canPlace(x:number,y:number,w:number,d:number) {
+ canPlace(x:number,y:number,w:number,d:number,clearWild=false) {
   if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x+w>this.size||y+d>this.size)return false;
-  for(let j=y;j<y+d;j++)for(let i=x;i<x+w;i++)if(this.cells[j*this.size+i]||this.roads[j*this.size+i]||this.terrain[j*this.size+i])return false;
+  for(let j=y;j<y+d;j++)for(let i=x;i<x+w;i++){const k=j*this.size+i;if(this.roads[k]||this.terrain[k]||(this.cells[k]&&!(clearWild&&this.buildings.get(this.cells[k])?.wild)))return false;}
   return true;
  }
- place(kind:Kind,x:number,y:number,color=0,variant=0,size?:{w:number;d:number;floors:number}) {
-  const s={...specs[kind],...size}; if(!this.canPlace(x,y,s.w,s.d))return null;
+ place(kind:Kind,x:number,y:number,color=0,variant=0,size?:{w:number;d:number;floors:number},clearWild=false) {
+  const s={...specs[kind],...size}; if(!this.canPlace(x,y,s.w,s.d,clearWild))return null;
+  if(clearWild)for(let j=y;j<y+s.d;j++)for(let i=x;i<x+s.w;i++){const id=this.cells[j*this.size+i];if(id)this.remove(id);}
   const b:Building={id:this.nextId++,x,y,w:s.w,d:s.d,floors:s.floors,kind,color,variant}; this.buildings.set(b.id,b);
   for(let j=y;j<y+b.d;j++)for(let i=x;i<x+b.w;i++)this.cells[j*this.size+i]=b.id;
   return b;

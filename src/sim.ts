@@ -212,6 +212,7 @@ export function census(city: City) {
  // serviceUpkeep: monthly upkeep of every facility at budget 1, small and large (#78).
  let serviceUpkeep = 0;
  for (const b of city.buildings.values()) {
+  if (b.wild) continue;
   const z = ZONE_OF[b.kind];
   if (z) { const u = uses(b), o = occOf(b); pop += Math.round(u.r*o); if (housesPeople(z)) workers += workersOf(b, nursery.get(b.y*city.size+b.x)); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o);
    if (housesPeople(z)) { const t = wealthTierOf(b); resPop[t] = (resPop[t] ?? 0)+Math.round(u.r*o); } }
@@ -446,6 +447,7 @@ function sameNums(a: readonly number[], b: readonly number[]): boolean {
  return true;
 }
 function isStampBuilding(b: Building): boolean {
+ if (b.wild) return false;
  const z = ZONE_OF[b.kind];
  return b.kind==='landfill' || b.kind==='incinerator' || b.kind==='airport' || b.kind==='station' || z===3||z===7||z===8||z===9||z===2||z===6||z===4 || b.kind==='tree' || isLandmark(b.kind) || b.kind==='decor' || b.kind==='utility' || b.kind==='powerplant' || b.kind==='citypark' || isCulture(b.kind);
 }
@@ -606,6 +608,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   // Road noise by level (#57): 大道 roar, 小路 hum; a 小路 also lifts the value of the lots along it a little.
   for (let i = 0; i < N; i++) if (city.roads[i]) { const r = roadSpec(city.roads[i]); noise[i] += r.noise; for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) { noise[j] += r.side; lv[j] += r.value; } }
   for (const b of city.buildings.values()) {
+   if (b.wild) continue;
    const z = ZONE_OF[b.kind];
    const emission = POLLUTION_EMISSIONS[b.kind];
    if (emission) stamp(pollution, n, b, emission.radius, emission.amount);

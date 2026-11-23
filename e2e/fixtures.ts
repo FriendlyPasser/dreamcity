@@ -49,7 +49,10 @@ export class Game {
   async newCity() {
     await this.openSettings(); await this.page.click('#cities');
     await this.page.click('#start-guided');
-    await this.page.waitForFunction(() => (window as Hook).dreamcity.buildings === 0 && (window as Hook).dreamcity.sim.pop === 0, null, { timeout: 30_000 });
+    await this.page.waitForFunction(() => {
+      const d = (window as Hook).dreamcity;
+      return d.sim.pop === 0 && d.list().every((b: Hook) => b.wild);
+    }, null, { timeout: 30_000 });
   }
   async openSettings() { if (await this.page.locator('#drawer-settings').isHidden()) await this.page.click('#btn-settings'); await expect(this.page.locator('#drawer-settings')).toBeVisible(); }
 }

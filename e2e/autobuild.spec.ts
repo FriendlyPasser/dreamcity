@@ -63,6 +63,20 @@ test('新城自动起步：无需手动铺路或水电，自动铺路划区并�
  expect(await game.dc(d=>d.list().some((b:any)=>b.kind==='utility'))).toBe(true);
 });
 
+test('有野生树木的新城自动铺路并建水电站',async({page,game})=>{
+ await page.addInitScript(()=>{Math.random=()=>1/2**31;});
+ await game.boot();
+ await game.dc(d=>d.setDayMs([Infinity,Infinity,Infinity,Infinity]));
+ await game.newCity();await game.settled();
+ const trees=await game.dc<{x:number;y:number}[]>(d=>d.list().filter((b:any)=>b.wild && d.tile(b.x,b.y).open).map(({x,y}:{x:number;y:number})=>({x,y})));
+ expect(trees.length).toBeGreaterThan(0);
+ await page.click('#auto-build');
+ if(await game.speed()==='0')await page.click('[data-speed="1"]');
+ await game.dc(d=>d.setDayMs([Infinity,500,500,500]));
+ await expect.poll(()=>game.dc(d=>d.list().some((b:any)=>b.kind==='utility'))).toBe(true);
+ await expect.poll(()=>page.evaluate(lots=>lots.some(({x,y})=>{const t=(window as any).dreamcity.tile(x,y);return t.road && !t.building;}),trees)).toBe(true);
+});
+
 test('沿街用地耗尽后开支路、开发，再次扩路；停止后不再铺路划区',async({page,game})=>{
  await importAutoCity(game,true);const before=await mapCounts(game);await page.click('#auto-build');
  if(await game.speed()==='0')await page.click('[data-speed="1"]');
