@@ -2,7 +2,7 @@
 import { isEn, zh } from './i18n';
 import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type Building, type ServiceKind, type WealthTier } from './core';
 import { DEFAULT_AGE_BY_ZONE, NEED_WEIGHTS_BY_AGE, SENIOR_ENV, readAge } from './age';
-import { cityNames } from './names';
+import { cityNames, type Address } from './names';
 import type { Spot } from './blockers';
 import type { Why } from './inspect';
 import type { Traffic } from './traffic';
@@ -319,7 +319,7 @@ const spotOf = (b: Building): Spot => ({ x: b.x, y: b.y, w: b.w, d: b.d, tx: b.x
 function populatedHomes(city: City, streets: SimState['streets']) {
  const n = city.size;
  const names = cityNames(city, streets);
- const homes: { b: Building; pop: number; dist: string; idx: number }[] = [];
+ const homes: { b: Building; pop: number; dist: string; idx: number; address?: Address }[] = [];
 
  for (const b of city.buildings.values()) {
   if (!housesPeople(ZONE_OF[b.kind])) continue;
@@ -327,7 +327,7 @@ function populatedHomes(city: City, streets: SimState['streets']) {
   if (pop <= 0) continue;
   const ad = names.addr.get(b.id);
   const dist = ad ? ad.text.replace(/\s+\d+\s*号$/, '') : `(${b.x},${b.y})`;
-  homes.push({ b, pop, dist, idx: b.y * n + b.x });
+  homes.push({ b, pop, dist, idx: b.y * n + b.x, address: ad });
  }
  return homes;
 }
@@ -337,13 +337,14 @@ type WorkScoreFactor = typeof WORK_SCORE_FACTORS[number];
 
 /** Break the lowest current district's work-score deficit into the model's three inputs. */
 export function currentWorkDiagnosis(city: City, sim: Pick<SimState, 'taxes' | 'streets'>, a: Pick<Analysis, 'needs' | 'traffic'>) {
- const districts = new Map<string, { pop: number; score: number; losses: Record<WorkScoreFactor, number> }>();
- for (const { b, dist, pop, idx } of populatedHomes(city, sim.streets)) {
+ const districts = new Map<string, { name: string; pop: number; score: number; losses: Record<WorkScoreFactor, number> }>();
+ for (const { b, dist, pop, idx, address } of populatedHomes(city, sim.streets)) {
   const name = isEn ? dist.replace(/^\d+\s+/, '') : dist;
-  let district = districts.get(name);
+  const key = address ? `${address.axis}:${address.anchor}:${address.chome}` : dist;
+  let district = districts.get(key);
   if (!district) {
-   district = { pop: 0, score: 0, losses: { tax: 0, joblessness: 0, commute: 0 } };
-   districts.set(name, district);
+   district = { name, pop: 0, score: 0, losses: { tax: 0, joblessness: 0, commute: 0 } };
+   districts.set(key, district);
   }
   const score = a.needs.work[idx];
   district.pop += pop;
@@ -357,11 +358,11 @@ export function currentWorkDiagnosis(city: City, sim: Pick<SimState, 'taxes' | '
   district.losses.commute += Math.max(0, withoutCommute - score) * pop;
  }
  let worst: { name: string; score: number; pop: number; losses: Record<WorkScoreFactor, number> } | null = null;
- for (const [name, district] of districts) {
+ for (const district of districts.values()) {
   const score = district.score / district.pop;
   if (score >= LOW_NEED_SCORE) continue;
   if (!worst || score < worst.score || (score === worst.score && district.pop > worst.pop))
-   worst = { ...district, name, score };
+   worst = { ...district, score };
  }
  if (!worst) return null;
  const { name, score, losses, pop } = worst;
