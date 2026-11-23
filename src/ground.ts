@@ -139,6 +139,13 @@ let chunks:Chunk[]=[],chunkN=0,shadow=new Uint16Array(0),chunkBuilds=0,chunkMs=0
 // code above has no bit to spare).
 let laneTiles=new Uint8Array(0),laneShadow=new Uint8Array(0);
 const MARGIN=7,CHUNK_BUDGET_MS=8;
+const CACHE_MIN_SHAPES=128;
+function cacheGround(g:Graphics,show:boolean,redrawn=false){
+ // At city scale, rasterize dense ground once instead of multisampling its geometry every frame.
+ const cache=show&&cover&&camera.zoom<=1&&g.context.instructions.length>=CACHE_MIN_SHAPES;
+ if(cache){if(!g.isCachedAsTexture)g.cacheAsTexture({resolution:.75,antialias:false});else if(redrawn)g.updateCacheTexture();}
+ else if(g.isCachedAsTexture)g.cacheAsTexture(false);
+}
 function resetChunks(){
  cover=wildGround(city.size,city.land);
  for(const v of old.keys())fades.finish(v);
@@ -175,7 +182,7 @@ function paintGround(){
   const on=c.cx>=c0x&&c.cx<=c1x&&c.cy>=c0y&&c.cy<=c1y,want=c.lod[detail],alt=c.lod[1-detail];
   if(on&&(want.dirty||want.key!==key))todo.push(c);
   const show=!on?null:want.key===key||!(alt.key===other&&!alt.dirty)?want:alt;
-  for(const v of c.lod){v.g.visible=v.l.visible=v===show;const previous=old.get(v);if(previous){if(v!==show)fades.finish(v);else previous.g.visible=previous.l.visible=true;}}
+  for(const v of c.lod){v.g.visible=v.l.visible=v===show;cacheGround(v.g,v===show);const previous=old.get(v);if(previous){if(v!==show)fades.finish(v);else previous.g.visible=previous.l.visible=true;}}
   c.info.visible=on&&layer!=='none'&&(!!analysis||!!coveragePreview);
   if(c.info.visible&&(c.infoOf!==analysis||c.infoLayer!==layer)){paintInfo(c);c.infoOf=analysis;c.infoLayer=layer;}
  }
@@ -192,7 +199,7 @@ function paintGround(){
    fades.start(v,transitionMs,a=>{v.g.alpha=v.l.alpha=a;},()=>{previous.g.destroy();previous.l.destroy();old.delete(v);});
   }
   paintChunk(c,v,detail===1);v.key=key;v.dirty=false;chunkBuilds++;
-  for(const u of c.lod){u.g.visible=u.l.visible=u===v;if(u!==v)fades.finish(u);}
+  for(const u of c.lod){u.g.visible=u.l.visible=u===v;cacheGround(u.g,u===v,u===v);if(u!==v)fades.finish(u);}
  }
  groundPending=k<todo.length;chunkMs=performance.now()-t0;
 }

@@ -64,6 +64,25 @@ test('wild trees do not extend the developed ground around them',()=>{
  assert.ok(instructions()>baseline);
 });
 
+test('new-city ground caches dense chunks at city scale and refreshes after edits',()=>{
+ const {ground,state,layers,paint}=setup();
+ state.city.land={preset:'plain',seed:1,nature:1};
+ for(let x=0;x<state.city.size;x++)state.city.roads[31*state.city.size+x]=1;
+ ground.resetChunks();paint();
+ const cached=layers[0].children.filter(g=>g.isCachedAsTexture);
+ assert.ok(cached.length>0);
+ for(const g of cached)g.renderGroup!.textureNeedsUpdate=false;
+ state.city.roads[31*state.city.size+31]=0;
+ ground.markChanges();paint();
+ assert.ok(cached.some(g=>g.renderGroup?.textureNeedsUpdate));
+ state.camera.zoom=1.25;paint();
+ assert.ok(layers[0].children.every(g=>!g.isCachedAsTexture));
+ state.camera.zoom=.82;paint();
+ assert.ok(layers[0].children.some(g=>g.isCachedAsTexture));
+ ground.resetChunks();
+ assert.ok(cached.every(g=>g.destroyed));
+});
+
 test('capture finishes visible seasonal rebuilds and releases old ground synchronously',()=>{
  const {ground,state,layers,paint}=setup();paint();ground.transitionMs=3000;
  const baseline=layers.map(l=>l.children.length),builds=ground.stats.builds;
