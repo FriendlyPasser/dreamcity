@@ -5,10 +5,11 @@ import { inspectBuilding, formatBuildingCard } from '../src/inspect';
 
 test('住宅消费分段条与助学说明 @layout', async ({ page, game }, info) => {
  await game.boot();
+ await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
  await page.locator('[data-speed="1"]').click();
  await expect.poll(() => game.speed()).toBe('0');
  const city = new City(32), home = city.place('home', 6, 11)!;
- const report = inspectBuilding(city, newState(), null, home);
+ const report = inspectBuilding(city, newState(), null, home, undefined, { days: 30, turnover: 0, profit: 0, raw: [0, 0, 0] });
  expect(formatBuildingCard(report)).not.toContain('purchase-grid');
  expect(formatBuildingCard(report)).not.toContain('NaN');
  const row = (good: string, label: string, demand: string, bought: number, short: number, poor: number) => ({ label, value: '', share: bought, purchase: { good, demand, bought, short, poor } });

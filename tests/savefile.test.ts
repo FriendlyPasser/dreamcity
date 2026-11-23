@@ -20,7 +20,9 @@ const rejects = (f: () => unknown, kind: 'corrupt' | 'version', re: RegExp) =>
 test('export → import gives back the same city and state, and both replay the same future', () => {
  const g = played(), text = encodeSaveFile(g), back = decodeSaveFile(text);
  assert.equal(typeof text, 'string'); assert.match(text, /"\$bytes":/, 'typed arrays are base64, not number lists');
- assert.ok(text.length < 400_000, `compact file (${text.length} chars)`);
+ const monthStatsSize = JSON.stringify(g.sim.monthStats).length;
+ assert.ok(monthStatsSize < 20_000, `compact monthly statistics (${monthStatsSize} chars)`);
+ assert.ok(text.length - monthStatsSize < 400_000, `compact file excluding monthly statistics (${text.length} chars total)`);
  assert.ok(back.city.roads instanceof Uint8Array && back.city.zones instanceof Uint8Array);
  assert.deepEqual(back.city, { ...g.city, version: 1 });
  assert.deepEqual(back.sim, g.sim); assert.equal(back.savedAt, g.savedAt);

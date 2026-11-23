@@ -13,6 +13,9 @@ import { playChallenge, PLAYS } from '../scripts/challengeplay';
 import { createDemo } from '../src/core';
 import { roadCostTag } from '../src/inspect';
 import { SAME_START } from '../src/challengeui';
+import { recordLineRiders } from '../src/transit';
+import { lineListHtml, transitLayerData } from '../src/transitui';
+import { analyze } from '../src/sim';
 
 // Challenge maps (#84): fixed maps, rules the worker enforces, a month clock and a stamp.
 const fnv = (...arrs: ArrayLike<number>[]) => { let h = 0x811c9dc5; for (const a of arrs) for (let i = 0; i < a.length; i++) h = Math.imul(h^a[i], 0x01000193)>>>0; return h.toString(16); };
@@ -101,6 +104,50 @@ test('challenge milestones: shoestring passes milestones but pays no reward; oth
  assert.equal(o.money, 20000+MILESTONES[1].reward+MILESTONES[2].reward);
 });
 
+test('bus city: both qualifying lines must each carry riders for seven consecutive days at month end', () => {
+ const { city, s } = start('buses'), ch = challengeById('buses')!;
+ s.pop = 1000; s.milestone = 4;
+ const ids = [118, 145].map(x => [110, 119, 129].map(y => city.place('stop', x, y)!.id));
+ s.lines = ids.map((stops, k) => ({ id: k+1, name: `${k+1} 路`, stops, color: k }));
+ const days = (loads: number[], n = 7) => { for (let d = 0; d < n; d++) s.lines = recordLineRiders(s.lines, [1, 2], loads); };
+ days([0, 0]); assert.equal(stepChallenge(city, s), null);
+ assert.match(ch.progress(city, s), /有客流的线路 0\/2/);
+ days([100, 0]); assert.equal(stepChallenge(city, s), null);
+ assert.match(ch.progress(city, s), /有客流的线路 1\/2/);
+ assert.ok(applyEdit(city, s, { t: 'line', line: { ...s.lines[1], stops: [...ids[1]].reverse() } }).ok);
+ days([2, 1], 6); assert.equal(ch.ready(city, s), false);
+ days([2, 0], 1); assert.equal(s.lines[1].riderDays, 0, 'empty day resets the observation');
+ days([2, 1]); assert.equal(s.chDone, 0, 'not stamped before month end');
+ assert.equal(stepChallenge(city, s)?.id, 'buses'); assert.equal(s.chDone, 1);
+ s.pop = 999; assert.equal(ch.ready(city, s), false); s.pop = 1000;
+ city.remove(ids[1][0]); assert.equal(ch.ready(city, s), false);
+ assert.deepEqual(recordLineRiders([], [], []), []);
+ assert.equal(recordLineRiders(s.lines, [], [100])[0].riderDays, 0, 'missing line has no riders');
+});
+
+test('bus ridership saves: current streak round-trips, legacy starts unobserved, invalid streak rejected', () => {
+ const { city, s } = start('buses');
+ s.lines = [{ id: 1, name: '1 路', color: 0, stops: [], riderDays: 6 }];
+ const raw = toStored({ city: city.serialize(), sim: s, savedAt: 1 });
+ assert.equal(readSave(structuredClone(raw)).sim.lines[0].riderDays, 6);
+ for (const version of [44, 45, 46]) assert.equal(readSave({ ...structuredClone(raw), version }).sim.lines[0].riderDays, undefined);
+ for (const riderDays of [-1, 8, .5, '7']) {
+  const bad = structuredClone(raw) as any; bad.sim.lines[0].riderDays = riderDays;
+  assert.throws(() => readSave(bad), SaveContentError);
+ }
+});
+
+test('empty operating line is named in line list and grey on transit overlay', () => {
+ const { city, s } = start('buses');
+ s.lines = [{ id: 1, name: '1 路', color: 0, stops: [city.place('stop', 118, 126)!.id, city.place('stop', 145, 126)!.id] }];
+ const a = analyze(city, s), plan = a.transit.plan;
+ assert.match(lineListHtml(s.lines, plan, [0]), /空驶（调整站点）/);
+ assert.doesNotMatch(lineListHtml(s.lines, plan, [1]), /空驶/);
+ assert.equal(lineListHtml([], null, null), '');
+ const layer = transitLayerData(city, plan, a.traffic.transit.segments, 4);
+ assert.ok([...layer.edges.values()].flat().some(e => e.color === 0x9b9b9b));
+});
+
 test('save 22: a challenge round-trips; every older save loads as a usual city; a bad challenge is refused', () => {
  assert.ok(SAVE_VERSION >= 22);
  const { city, s } = start('island'); s.chMonths = 7; s.chDone = 1;
@@ -153,7 +200,7 @@ test('city list: a challenge city names its map; a stamped one shows the stamp a
 // under its rules, through applyEdit, and each one stamps. The months are the reference in docs/challenges.md; a sim change
 // that moves them has to update that table too.
 // #109 garbage: the scripted player now pays for collection and landfill capacity as the town grows.
-const REFERENCE: Record<ChallengeId, number> = { island: 22, nosmoke: 17, shoestring: 7, coast: 12, buses: 17 };
+const REFERENCE: Record<ChallengeId, number> = { island: 22, nosmoke: 17, shoestring: 7, coast: 12, buses: 24 };
 test('challenge balance: the scripted player completes every map, in its reference months, without breaking a rule', () => {
  for (const ch of CHALLENGES) {
   const log: string[] = [], r = playChallenge(ch.id, PLAYS[ch.id], REFERENCE[ch.id]+2, log);
@@ -161,5 +208,23 @@ test('challenge balance: the scripted player completes every map, in its referen
   assert.equal(r.sim.chDone, 1); assert.ok(ch.ready(r.city, r.sim), ch.id);
   // Nothing the plan tried was refused by a rule (the rules' messages all name the map).
   assert.deepEqual(log.filter(l => l.includes(`「${ch.name}」`)), [], ch.id);
+  if (ch.id === 'buses') {
+   const setup = playChallenge('buses', PLAYS.buses, 23);
+   for (const riding of [0, 1, 2]) {
+    const city = City.from(setup.city.serialize()), s = structuredClone(setup.sim), original = structuredClone(s.lines);
+    const emptyStops = [82, 85, 88].map(x => city.place('stop', x, 126)!.id);
+    const editLine = (k: number, stops: number[]) => assert.ok(applyEdit(city, s, { t: 'line', line: { ...original[k], stops } }).ok);
+    editLine(0, emptyStops); editLine(1, emptyStops);
+    if (riding >= 1) editLine(1, original[1].stops);
+    if (riding === 2) editLine(0, original[0].stops);
+    for (let d = 0; d < 29; d++) step(city, s);
+    assert.equal(s.chDone, 0, 'adjusted stops never stamp mid-month');
+    const result = step(city, s);
+    assert.equal(result.monthEnd, true);
+    assert.equal(s.chDone, riding === 2 ? 1 : 0, `${riding} ridden lines on the same month-23 challenge setup`);
+    if (!riding) assert.equal(s.riders, 0);
+    else assert.ok(s.riders > 0);
+   }
+  }
  }
 });

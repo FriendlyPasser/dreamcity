@@ -7,6 +7,7 @@ import { planTransit, Seats, busFlow, vehiclesFor, TRANSIT, MODES, TRANSFER_MINU
 import { computeTraffic, roadAccess, roadComponents, congestedCost, carCapacity, BASE_COMMUTE } from '../src/traffic';
 import { ROAD_LEVELS } from '../src/roads';
 import { lineListHtml } from '../src/transitui';
+import { draftLine } from '../src/transitui';
 import { readSave, toStored, migrate, SAVE_VERSION } from '../src/savefile';
 import { FESTIVAL } from '../src/festivals';
 
@@ -23,6 +24,39 @@ function corridor(len = 70) {
 }
 const town = (money = 50000): SimState => ({ ...newState(), money, milestone: 2 });
 const line = (stops: number[], extra: Partial<BusLine> = {}): BusLine => ({ id: 1, name: '1 路', color: LINE_COLORS[0], stops, ...extra });
+
+test('undoing line deletion after a day restores stops but not stale rider days', () => {
+ const { c, a, b } = corridor(), s = town();
+ s.lines = [line([a, b], { riderDays: 7 })]; s.nextLine = 2;
+ const e: Edit = { t: 'unline', id: 1 }, pre = beginUndo(c, s, e)!;
+ assert.ok(applyEdit(c, s, e).ok); const rec = finishUndo(c, s, pre);
+ step(c, s);
+ assert.ok(applyEdit(c, s, { t: 'undo', rec }).ok);
+ assert.deepEqual(s.lines[0].stops, [a, b]);
+ assert.equal(s.lines[0].riderDays, undefined);
+});
+
+test('undoing a new line ignores rider observation changes but still refuses route changes', () => {
+ const { c, a, b } = corridor(), s = town();
+ const e: Edit = { t: 'line', line: line([a, b], { id: 0 }) }, pre = beginUndo(c, s, e)!;
+ assert.ok(applyEdit(c, s, e).ok); const rec = finishUndo(c, s, pre);
+ step(c, s);
+ assert.notEqual(s.lines[0].riderDays, undefined);
+ s.lines[0].stops.reverse();
+ assert.equal(applyEdit(c, s, { t: 'undo', rec }).ok, false);
+ s.lines[0].stops.reverse();
+ assert.ok(applyEdit(c, s, { t: 'undo', rec }).ok);
+ assert.deepEqual(s.lines, []);
+});
+
+test('saving an unchanged editor draft preserves observations; changing stops restarts them', () => {
+ const { c, a, b } = corridor(), s = town();
+ s.lines = [line([a, b], { riderDays: 7 })]; s.nextLine = 2;
+ const save = (stops: number[]) => applyEdit(c, s, { t: 'line', line: draftLine({ id: 1, stops }, s.lines, s.nextLine) });
+ assert.ok(save([a, b]).ok); assert.equal(s.lines[0].riderDays, 7);
+ assert.ok(save([b, a]).ok); assert.equal(s.lines[0].riderDays, undefined);
+ assert.ok(save([b, a]).ok); assert.equal(s.lines[0].riderDays, undefined);
+});
 
 test('vehicles: a line with more vehicles carries more and costs more, at every budget', () => {
  const { c, a, b } = corridor();

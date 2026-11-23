@@ -69,10 +69,12 @@ test('monthly statistics persist, migrate without invented data, and reject corr
  const city = new City(), s = newState();
  for (let i = 0; i < 30; i++) step(city, s);
  const saved = toStored({ city: city.serialize(), sim: s, savedAt: 0 });
- assert.equal(SAVE_VERSION, 46);
+ assert.equal(SAVE_VERSION, 48);
  assert.deepEqual(readSave(saved).sim.monthStats, s.monthStats);
  assert.equal(readSave({ ...saved, version: 44 }).sim.monthStats, null);
  assert.equal(readSave({ ...saved, version: 45 }).sim.monthStats, null);
+ assert.equal(readSave({ ...saved, version: 46 }).sim.monthStats, null);
+ assert.equal(readSave({ ...saved, version: 47 }).sim.monthStats, null);
  for (const mutate of [
   (m: any) => { m.day = 31; },
   (m: any) => { m.industry = []; },

@@ -8,6 +8,7 @@ import { transitLayerData } from './transitui';
 import { loadOf } from './traffic';
 import { trashRatio, trashSource } from './garbage';
 import { airportIn } from './airport';
+import { Fades } from './transitions';
 
 export type CoveragePreview={kind:ServiceKind|'highschool'|'library';cov:Float32Array;gain:Float32Array}|null;
 type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;layer:Layer;coveragePreview:CoveragePreview;camera:{zoom:number}};
@@ -39,6 +40,8 @@ export function paintUnderground(g:Graphics,city:City,sim:SimState,analysis:Anal
 }
 
 export function GroundChunks(groundLayer:Container,lampLayer:Container,infoLayer:Container,read:()=>GroundState,visibleBounds:()=>Bounds){
+let transitionMs=0,lastDetail=-1;
+const fades=new Fades<Lod>(),old=new Map<Lod,{g:Graphics;l:Graphics}>();
 let city:City,sim:SimState,analysis:Analysis|null,season:Season,grid:boolean,layer:Layer,coveragePreview:CoveragePreview,camera:{zoom:number};
 function sync(){({city,sim,analysis,season,grid,layer,coveragePreview,camera}=read());}
 let ground=new Graphics(),lamps=new Graphics();
@@ -135,6 +138,7 @@ let chunks:Chunk[]=[],chunkN=0,shadow=new Uint16Array(0),chunkBuilds=0,chunkMs=0
 let laneTiles=new Uint8Array(0),laneShadow=new Uint8Array(0);
 const MARGIN=7,CHUNK_BUDGET_MS=8;
 function resetChunks(){
+ for(const v of old.keys())fades.finish(v);
  for(const c of chunks){for(const v of c.lod){v.g.destroy();v.l.destroy();}c.info.destroy();}
  chunkN=Math.ceil(city.size/CHUNK);chunks=[];shadow=new Uint16Array(city.size*city.size).fill(65535);laneShadow=new Uint8Array(city.size*city.size).fill(255);
  const lod=():Lod=>{const v={g:new Graphics(),l:new Graphics(),key:'',dirty:true};v.g.visible=v.l.visible=false;return v;};
@@ -157,6 +161,10 @@ function markChanges(){
 // Until then a chunk shows whatever it last painted (or its other detail level), never a hole.
 function paintGround(){
  const b=visibleBounds(),detail=camera.zoom>=.5?1:0,t0=performance.now();
+ if(detail!==lastDetail){
+  for(const c of chunks){const v=c.lod[detail];if(v.key.split('|')[0]!==season)v.key='';}
+  lastDetail=detail;
+ }
  const keyOf=(d:number)=>`${season}|${grid}|${d}`,key=keyOf(detail),other=keyOf(1-detail);
  const c0x=(b.x0/CHUNK)|0,c1x=(b.x1/CHUNK)|0,c0y=(b.y0/CHUNK)|0,c1y=(b.y1/CHUNK)|0,mx=(c0x+c1x)/2,my=(c0y+c1y)/2;
  const todo:Chunk[]=[];
@@ -164,15 +172,24 @@ function paintGround(){
   const on=c.cx>=c0x&&c.cx<=c1x&&c.cy>=c0y&&c.cy<=c1y,want=c.lod[detail],alt=c.lod[1-detail];
   if(on&&(want.dirty||want.key!==key))todo.push(c);
   const show=!on?null:want.key===key||!(alt.key===other&&!alt.dirty)?want:alt;
-  for(const v of c.lod)v.g.visible=v.l.visible=v===show;
+  for(const v of c.lod){v.g.visible=v.l.visible=v===show;const previous=old.get(v);if(previous){if(v!==show)fades.finish(v);else previous.g.visible=previous.l.visible=true;}}
   c.info.visible=on&&layer!=='none'&&(!!analysis||!!coveragePreview);
   if(c.info.visible&&(c.infoOf!==analysis||c.infoLayer!==layer)){paintInfo(c);c.infoOf=analysis;c.infoLayer=layer;}
  }
  todo.sort((p,q)=>Math.hypot(p.cx-mx,p.cy-my)-Math.hypot(q.cx-mx,q.cy-my));
  let k=0;
  for(;k<todo.length&&(k===0||performance.now()-t0<CHUNK_BUDGET_MS);k++){
-  const c=todo[k],v=c.lod[detail];paintChunk(c,v,detail===1);v.key=key;v.dirty=false;chunkBuilds++;
-  for(const u of c.lod)u.g.visible=u.l.visible=u===v;
+  const c=todo[k],v=c.lod[detail];
+  const seasonal=!!v.key&&v.key.split('|')[0]!==season&&v.g.visible&&transitionMs>0;
+  fades.finish(v);
+  if(seasonal){
+   const previous={g:v.g,l:v.l};old.set(v,previous);
+   v.g=new Graphics();v.l=new Graphics();
+   groundLayer.addChildAt(v.g,groundLayer.getChildIndex(previous.g)+1);lampLayer.addChildAt(v.l,lampLayer.getChildIndex(previous.l)+1);
+   fades.start(v,transitionMs,a=>{v.g.alpha=v.l.alpha=a;},()=>{previous.g.destroy();previous.l.destroy();old.delete(v);});
+  }
+  paintChunk(c,v,detail===1);v.key=key;v.dirty=false;chunkBuilds++;
+  for(const u of c.lod){u.g.visible=u.l.visible=u===v;if(u!==v)fades.finish(u);}
  }
  groundPending=k<todo.length;chunkMs=performance.now()-t0;
 }
@@ -293,6 +310,10 @@ function person(px:number,py:number,r:()=>number){
 function invalidateInfo(){for(const c of chunks)c.infoOf=null;}
 function repaintInfoChunks(ids:Set<number>){sync();for(const k of ids){const c=chunks[k];if(!c)continue;if(c.info.visible)paintInfo(c);else c.infoOf=null;}}
 return {
+ set transitionMs(ms:number){transitionMs=ms;},
+ get activeFades(){return fades.size;},
+ transitionFrame(dt:number){fades.update(dt);},
+ finishTransitions(){sync();do{paintGround();}while(groundPending);fades.finishAll();},
  resetChunks(){sync();resetChunks();},
  markChanges(){sync();markChanges();},
  paintGround(){sync();paintGround();},
