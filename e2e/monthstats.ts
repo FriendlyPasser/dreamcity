@@ -1,5 +1,12 @@
 import type { Page } from '@playwright/test';
 
+export async function settleBuildingCards(page: Page) {
+ const target = await page.evaluate(() => (Math.floor((window as any).dreamcity.sim.day / 30) + 1) * 30);
+ await runToDay(page, target);
+ await page.waitForFunction(day => (window as any).dreamcity.sim.buildingMonth?.day >= day, target);
+ await page.locator('[data-speed="3"]').evaluate(e => (e as HTMLButtonElement).click());
+}
+
 export async function runToDay(page: Page, target: number) {
  await page.evaluate(() => (window as any).dreamcity.setDayMs([Infinity, Infinity, Infinity, 100]));
  const speed = page.locator('[data-speed="3"]');

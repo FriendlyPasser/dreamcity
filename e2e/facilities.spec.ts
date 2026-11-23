@@ -1,4 +1,5 @@
 import { test, expect, expectClickable, inside, viewport } from './fixtures';
+import { settleBuildingCards } from './monthstats';
 
 test('保育园：公共服务组紧邻小学，选择后面板完整可见 @layout', async ({ page, game }, info) => {
   await game.boot();
@@ -52,6 +53,7 @@ test('保育园：临街建造、价格与托育详情，住宅显示教育与�
   await game.clickTile(at!.x, at!.y); await game.settled();
   expect((await game.tile(at!.x+1, at!.y+1)).kind).toBe('nursery');
   expect(money-(await game.state()).money).toBe(1200);
+  await settleBuildingCards(page);
   await game.tool('select');
   await game.clickTile(at!.x, at!.y);
   await expect(page.locator('#card-body')).toContainText('保育园');
@@ -114,6 +116,7 @@ test('大型设施：「大型」切换显示六种 3×3 设施，未解锁时�
   await game.clickTile(at!.x, at!.y); await game.settled();
   expect((await game.tile(at!.x+1, at!.y+1)).kind).toBe('highschool');
 
+  await settleBuildingCards(page);
   await game.tool('select');
   await game.clickTile(at!.x+1, at!.y);
   await expect(page.locator('#card-body')).toContainText('中学');

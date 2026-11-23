@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures';
+import { settleBuildingCards } from './monthstats';
 
 // Street decorations (#78 part one) through the real tool bar and canvas: the 树木 tool's options place a 花坛, a 小广场 and a
 // 喷泉; each costs its price, undo takes the last back, and the card names it. Screenshots: day, night and winter, close up.
@@ -50,6 +51,7 @@ test('街景装饰：树木工具里选花坛、小广场、喷泉，扣钱、�
   expect((await game.tile(x+1, y)).kind).toBe('tree');
 
   // The card names the decoration and says its line.
+  await settleBuildingCards(page);
   await game.tool('select');
   await game.clickTile(x+4, y);
   await expect(page.locator('#card-body')).toContainText('喷泉');

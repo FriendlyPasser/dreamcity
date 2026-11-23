@@ -1,4 +1,5 @@
 import { test, expect, expectClickable, inside, overlaps, viewport, boxOf, type Game } from './fixtures';
+import { settleBuildingCards } from './monthstats';
 
 // @layout: runs at 1440×900, 1280×800, the 960×600 minimum desktop window and a 390px web viewport.
 
@@ -134,6 +135,7 @@ test('需求浮层：悬停每一项需求都在视口内显示说明 @layout', 
 test('建筑卡：点击建筑弹出，不挡工具栏，Esc 关闭 @layout', async ({ page, game }) => {
   await game.boot();
   await pause(game);
+  await settleBuildingCards(page);
   const b = await game.dc(d => d.list().find((b: any) => b.kind === 'home' || b.kind === 'cottage'));
   expect(b, 'the demo district has a home').toBeTruthy();
   await game.look(b.x + b.w / 2, b.y + b.d / 2, 1.2);
