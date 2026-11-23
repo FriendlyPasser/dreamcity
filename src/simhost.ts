@@ -14,7 +14,9 @@ export type ToHost =
  | { type: 'speed'; speed: number }
  | { type: 'dayMs'; dayMs: readonly number[] }
  // Ask for the authoritative city and state, e.g. to save it: answered with a DumpReply after every message sent before it.
- | { type: 'dump'; id: number };
+ | { type: 'dump'; id: number }
+ // The main thread has handled one more snapshot (see maxUnseen).
+ | { type: 'seen' };
 export type DumpReply = { type: 'dump'; id: number; seq: number; city: CityData; sim: SimState };
 // Everything here is posted from the worker, so it must survive structuredClone: no functions, no class instances (#43 review).
 export type StepEvents = { days: number; grown: number; upgraded: number; removed: number; milestones: Milestone[]; goals: GoalNote[]; softEvent: string | null; monthEnd: boolean; festival: FestivalNote | null;
@@ -99,14 +101,18 @@ export class SimHost {
  seq = 0; speed = 1;
  private dayMs: readonly number[] = DAY_MS;
  private acc = 0; private dirty = true; private sent = new Map<number, Building>(); private full = true; private pending = noEvents(); private stepMs = 0;
+ // Snapshots posted but not yet handled by the main thread. At maxUnseen the calendar waits: a renderer slower than the sim
+ // would otherwise queue snapshots (and their buffers) without limit until Chrome's renderer runs out of memory (#228).
+ maxUnseen = Infinity; private unseen = 0;
  // reply receives the authoritative result of every edit, in order, right after it is applied (see confirm.ts), and dumps.
  constructor(private post: (s: Snapshot, transfer: ArrayBuffer[]) => void, private now: () => number = () => performance.now(), private reply: (m: EditAck | DumpReply) => void = () => {}) {}
  handle(m: ToHost) {
+  if (m.type==='seen') { this.unseen = Math.max(0, this.unseen-1); return; }
   if (m.type==='speed') { this.speed = m.speed; return; }
   if (m.type==='dayMs') { this.dayMs = m.dayMs; return; }
   if (m.type==='dump') { this.reply({ type: 'dump', id: m.id, seq: this.seq, city: this.city.serialize(), sim: structuredClone(this.sim) }); return; }
   this.seq = m.seq;
-  if (m.type==='load') { this.city = City.from(m.city); this.sim = forThisLanguage(upgradeState(m.sim)); this.acc = 0; this.dirty = true; this.full = true; return; }
+  if (m.type==='load') { this.city = City.from(m.city); this.sim = forThisLanguage(upgradeState(m.sim)); this.acc = 0; this.dirty = true; this.full = true; this.unseen = 0; return; }
   const pre = beginUndo(this.city, this.sim, m.edit), result = applyEdit(this.city, this.sim, m.edit);
   this.reply({ type: 'ack', seq: m.seq, t: m.edit.t, result, undo: result.ok && pre ? finishUndo(this.city, this.sim, pre) : undefined });
   if (affectsAnalysis(m.edit)) this.dirty = true;
@@ -115,6 +121,7 @@ export class SimHost {
  // Called on a fixed tick with the real milliseconds since the last call. At most one day per tick, so a slow day on a big map
  // stretches the calendar instead of piling up work. When nothing steps, a stale analysis is refreshed instead.
  tick(elapsed: number) {
+  if (this.unseen >= this.maxUnseen) return false;
   const dayMs = this.dayMs[this.speed];
   if (!isFinite(dayMs)) this.acc = 0;
   else this.acc = Math.min(this.acc+elapsed, dayMs*2);
@@ -140,7 +147,7 @@ export class SimHost {
    sim: { ...structuredClone(dailySim), buildingMonth: null, buildingSums: {} }, analysis, events: this.pending,
    ...(sendMonth ? { buildingMonth: structuredClone(buildingMonth) } : {}),
   };
-  this.pending = noEvents();
+  this.pending = noEvents(); this.unseen++;
   this.post(snap, [snap.roads.buffer as ArrayBuffer, snap.zones.buffer as ArrayBuffer, buildings.ids.buffer as ArrayBuffer, ...(analysis ? analysisBuffers(analysis) : []), ...(buildings.numeric ? [buildings.numeric.buffer as ArrayBuffer] : [])]);
  }
  // What changed since the last snapshot, by comparing every building with the copy sent then (cheap next to cloning them all).
