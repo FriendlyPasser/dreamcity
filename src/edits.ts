@@ -6,7 +6,7 @@ import { City, lPath, specs, cloneBuilding, yuan, type Building, ZONE_OF, ZONE_N
 import { TREE_COST, SERVICES, newBudgets, pinFree, type SimState, type Taxes } from './sim';
 import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
 import { canUse, MILESTONES, unlockLevel } from './progress';
-import { normalizeCityName } from './goals';
+import { normalizeCityName, cityShown } from './goals';
 import { resolveSoftEvent, forceEvent, softById, type Trace } from './events';
 import { zoneRule, roadRule, bridgeRule, roadPlanRule, expandRule, cellsRule, challengeById } from './challenges';
 import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './terrain';
@@ -418,7 +418,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (stops.length < 2) return fail(metro ? zh('至少要两个地铁站') : ferry ? zh('至少要两个客运码头') : tram ? zh('一条电车线路至少要连两个电车站。') : zh('一条线路至少要连两个公交站。'));
    if (e.line.id && at < 0) return fail(zh('这条线路已经不在了。'));
    if (at < 0 && sim.lines.length >= MAX_LINES) return fail(zh`最多 ${MAX_LINES} 条线路。`);
-   const id = at >= 0 ? e.line.id : sim.nextLine, name = (e.line.name || '').trim().slice(0, 12) || (metro ? zh`地铁 ${id} 号线` : ferry ? zh`渡轮 ${id} 号线` : tram ? zh`电车 ${id} 号线` : zh`${id} 路`), colors = colorsOf(kind);
+   const id = at >= 0 ? e.line.id : sim.nextLine, typed = (e.line.name || '').trim(), name = (at >= 0 && typed === sim.lines[at].name ? typed : typed.slice(0, 12)) || (metro ? zh`地铁 ${id} 号线` : ferry ? zh`渡轮 ${id} 号线` : tram ? zh`电车 ${id} 号线` : zh`${id} 路`), colors = colorsOf(kind);
    const line: BusLine = { id, name, color: colors.includes(e.line.color) ? e.line.color : colors[(id-1)%colors.length], stops };
    if (kind !== 'bus') line.mode = kind;
    if (ferry || metro) { const p = planLine(city, line, sim.budget, new Set(sim.tracks), new Set(sim.tunnels)); if (!p.ok) return fail(p.why); }
@@ -514,7 +514,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
   case 'day': sim.day = e.day; return { ok: true };
   case 'rename': {
    sim.cityName = normalizeCityName(e.name);
-   return { ok: true, msg: zh`城市改名为「${shown(sim.cityName)}」。` };
+   return { ok: true, msg: zh`城市改名为「${cityShown(sim.cityName)}」。` };
   }
   case 'street': {
    const r = applyStreetName(city, sim.streets, e.at, e.axis, e.name);
@@ -572,7 +572,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (challengeById(sim.challenge)) return fail(zh('挑战城市不能改成自由建造。'));
    sim.free = 1; city.open.fill(1);
    sim.loans = []; sim.installments = []; sim.austerity = noAusterity();
-   return { ok: true, sound: 'build', msg: zh`「${shown(sim.cityName)}」改成了自由建造：资金不限，设施全部解锁，整张地图都开放了。` };
+   return { ok: true, sound: 'build', msg: zh`「${cityShown(sim.cityName)}」改成了自由建造：资金不限，设施全部解锁，整张地图都开放了。` };
   }
  }
 }

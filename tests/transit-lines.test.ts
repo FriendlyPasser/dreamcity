@@ -58,6 +58,15 @@ test('saving an unchanged editor draft preserves observations; changing stops re
  assert.ok(save([b, a]).ok); assert.equal(s.lines[0].riderDays, undefined);
 });
 
+test('re-saving a line keeps a name longer than the typing limit, such as an English default name', () => {
+ const { c, a, b } = corridor(), s = town();
+ s.lines = [line([a, b], { name: 'Metro Line 12' })]; s.nextLine = 2;
+ assert.ok(applyEdit(c, s, { t: 'line', line: draftLine({ id: 1, stops: [b, a] }, s.lines, s.nextLine) }).ok);
+ assert.equal(s.lines[0].name, 'Metro Line 12');
+ assert.ok(applyEdit(c, s, { t: 'line', line: { ...s.lines[0], name: 'Riverside Shuttle Loop' } }).ok);
+ assert.equal(s.lines[0].name, 'Riverside Sh');
+});
+
 test('vehicles: a line with more vehicles carries more and costs more, at every budget', () => {
  const { c, a, b } = corridor();
  for (const budget of [.5, 1, 1.5]) {
