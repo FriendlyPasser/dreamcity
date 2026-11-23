@@ -3,6 +3,55 @@ import { readFile } from 'node:fs/promises';
 import { City, createEmpty, housesPeople, ZONE_OF } from '../src/core';
 import { newState, analyze, POLLUTED_LOT } from '../src/sim';
 import { encodeSaveFile, decodeSaveFile } from '../src/savefile';
+import { autoBuildCity } from './autobuild-city';
+import type { Game } from './fixtures';
+
+const mapCounts=(game:Game)=>game.dc(d=>{let roads=0,zones=0;for(let y=0;y<d.mapSize;y++)for(let x=0;x<d.mapSize;x++){const t=d.tile(x,y);if(t.road)roads++;if(t.zone)zones++;}return {roads,zones,day:d.sim.day,homes:d.list().filter((b:any)=>b.kind==='home').length};});
+async function importAutoCity(game:Game,developed=false,blocked?:'money'|'terrain'){
+ const {city,sim}=autoBuildCity(developed);if(blocked==='money')sim.money=0;if(blocked==='terrain')city.open.fill(0);
+ await game.boot();await game.dc(d=>d.setDayMs([Infinity,Infinity,Infinity,Infinity]));await game.openSettings();
+ await game.page.locator('#import-file').setInputFiles({name:'auto190.json',mimeType:'application/json',buffer:Buffer.from(encodeSaveFile({city:city.serialize(),sim,savedAt:1}))});
+ await expect.poll(()=>game.dc(d=>d.sim.cityName)).toBe(sim.cityName);await game.page.keyboard.press('Escape');await game.look(128,123,1);
+ await game.dc(d=>d.setDayMs([Infinity,500,500,500]));
+}
+
+test('新城自动起步：无需手动铺路或水电，自动铺路划区并长出住宅',async({page,game})=>{
+ await importAutoCity(game);const before=await mapCounts(game);await page.click('#auto-build');
+ if(await game.speed()==='0')await page.click('[data-speed="1"]');
+ await expect.poll(()=>mapCounts(game).then(s=>s.roads),{timeout:30000}).toBeGreaterThan(before.roads);
+ await expect.poll(()=>mapCounts(game).then(s=>s.homes),{timeout:60000}).toBeGreaterThan(0);
+ expect(await game.dc(d=>d.list().some((b:any)=>b.kind==='utility'))).toBe(true);
+});
+
+test('沿街用地耗尽后开支路、开发，再次扩路；停止后不再铺路划区',async({page,game})=>{
+ await importAutoCity(game,true);const before=await mapCounts(game);await page.click('#auto-build');
+ if(await game.speed()==='0')await page.click('[data-speed="1"]');
+ await expect.poll(()=>mapCounts(game).then(s=>s.roads),{timeout:30000}).toBeGreaterThan(before.roads);
+ const first=await mapCounts(game);
+ await expect.poll(()=>mapCounts(game).then(s=>s.zones),{timeout:60000}).toBeGreaterThan(before.zones+8);
+ await expect.poll(()=>mapCounts(game).then(s=>s.roads),{timeout:60000}).toBeGreaterThan(first.roads);
+ const second=await mapCounts(game);
+ await expect.poll(()=>mapCounts(game).then(s=>s.zones),{timeout:60000}).toBeGreaterThan(second.zones);
+ await page.waitForFunction(day=>(window as any).dreamcity.sim.day>=day+65,before.day,{timeout:90000});
+ const late=await mapCounts(game);
+ await page.waitForFunction(day=>(window as any).dreamcity.sim.day>=day+10,late.day,{timeout:30000});
+ expect((await mapCounts(game)).zones).toBeGreaterThan(late.zones);
+ await page.click('#auto-build');await game.settled();const stopped=await mapCounts(game);
+ await page.waitForFunction(day=>(window as any).dreamcity.sim.day>=day+5,stopped.day,{timeout:30000});
+ const after=await mapCounts(game);expect(after.roads).toBe(stopped.roads);expect(after.zones).toBe(stopped.zones);
+ await game.tool('road');
+});
+
+for(const blocked of ['money','terrain'] as const)test(`自动建设受阻显示具体原因：${blocked} @layout`,async({page,game})=>{
+ await importAutoCity(game,false,blocked);const before=await mapCounts(game);await page.click('#auto-build');
+ if(await game.speed()==='0')await page.click('[data-speed="1"]');
+ await expect(page.locator('#auto-build-note')).toContainText(blocked==='money'?'3,200':'未开放');
+ if(blocked==='terrain')await expect(page.locator('#auto-build-note')).toContainText('扩张');
+ await expectClickable(page,['#auto-build','#auto-build-note']);
+ expect(await page.locator('#auto-build-note').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+ const after=await mapCounts(game);expect(after.roads).toBe(before.roads);expect(after.zones).toBe(before.zones);
+ await page.click('#auto-build');await expect(page.locator('#auto-build-note')).toBeEmpty();
+});
 
 test('自动建设接入住宅并长出房屋，停止后不再划区铺路', async ({page,game})=>{
  await game.boot();

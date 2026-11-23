@@ -362,7 +362,7 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .auto-build-controls{display:flex;align-items:center;gap:8px;max-width:100%}
 #auto-build{font:inherit;font-size:11px;padding:3px 10px;border:1px solid var(--gold);border-radius:var(--r-lg);white-space:nowrap}
 #auto-build[aria-pressed="true"]{color:var(--gold)}
-#auto-build-note{font-size:11px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#auto-build-note{font-size:11px;max-width:280px;white-space:normal;line-height:1.4}
 .tool{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;width:58px;padding:7px 6px 4px;line-height:1.2;border-radius:var(--r-md);font-size:var(--fs-min);color:var(--muted);transition:background .15s}
 .tool:hover{background:var(--wall-cream)}
 .tool:hover .tool-icon{transform:translateY(-1px);box-shadow:0 3px 0 var(--sw-side)}

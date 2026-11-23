@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, type Building } from '../src/core';
 import { analyze, census, newState, ROAD_REACH, serviceBudget, step } from '../src/sim';
-import { GARBAGE, WASTE, WASTE_KINDS, garbageGeneration, isWaste, settleGarbage, trashSource } from '../src/garbage';
+import { GARBAGE, WASTE, WASTE_KINDS, garbageGeneration, garbagePower, isWaste, settleGarbage, trashSource } from '../src/garbage';
 import { applyEdit, beginUndo, finishUndo, type Edit } from '../src/edits';
 import { levelFor } from '../src/progress';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { TRUCK } from '../src/freight';
-import { buildingAccess, neighbours, roadAccess } from '../src/traffic';
+import { buildingAccess, neighbours, roadAccess, roadComponents } from '../src/traffic';
 import { garbageScenario } from '../src/balance';
 
 function fixture() {
@@ -22,6 +22,15 @@ function waste() {
  const f = fixture(), station = f.city.place('garbage', 12, 21)!, recycler = f.city.place('recycler', 16, 21)!, incinerator = f.city.place('incinerator', 20, 21)!, landfill = f.city.place('landfill', 24, 21)!;
  return { ...f, station, recycler, incinerator, landfill };
 }
+test('power-only garbage planning matches full analysis without collection work',()=>{
+ for(const budget of [0,.5,1])for(const sorting of [false,true])for(const stored of [0,10,1000]){
+  const {city,sim,station}=waste();station.store=stored;sim.sorting=sorting;sim.budgets.garbage=budget;
+  const before=city.serialize(),expected=analyze(city,sim).garbage.power;
+  const actual=garbagePower(city,serviceBudget(sim,'garbage'),sorting,roadAccess(city,ROAD_REACH),roadComponents(city));
+  assert.equal(actual,expected);assert.deepEqual(city.serialize(),before);
+ }
+ const city=new City(16);assert.equal(garbagePower(city,1,false,roadAccess(city,ROAD_REACH),roadComponents(city)),0);
+});
 function undoable(city: City, sim: ReturnType<typeof newState>, e: Edit) {
  const before = beginUndo(city, sim, e)!; assert.ok(before); assert.ok(applyEdit(city, sim, e).ok);
  return finishUndo(city, sim, before);
