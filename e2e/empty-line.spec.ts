@@ -59,6 +59,15 @@ test('空驶地铁：在地图上查步行覆盖，换站后更新住宅与岗�
  await expect.poll(() => diagnoses.evaluate(list => list.scrollTop)).toBeGreaterThan(0);
  await page.keyboard.press('Space');
  expect(await game.speed()).toBe(speedBeforeScroll);
+ await page.setViewportSize({ width: 900, height: 400 });
+ await expect(diagnoses).toBeFocused();
+ const beforeDrag = await game.state();
+ await page.keyboard.down('Space');
+ await page.mouse.move(800, 210); await page.mouse.down();
+ await page.mouse.move(860, 230, { steps: 5 }); await page.mouse.up();
+ await page.keyboard.up('Space');
+ expect(Math.round((await game.state()).camera.x-beforeDrag.camera.x)).toBe(60);
+ expect(await game.speed()).toBe(speedBeforeScroll);
  await page.setViewportSize(viewport);
  await diagnosticToggle.click();
  await expect(diagnoses).toBeHidden();
