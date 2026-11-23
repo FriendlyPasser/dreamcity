@@ -91,6 +91,17 @@ test('拍照模式会暂停城市，退出后按原速度继续；H 隐藏界面
   await expect(page.locator('body')).not.toHaveClass(/ui-hidden/);
 });
 
+test('saving a postcard finishes season fades and visible ground rebuilds before capture',async({page,game})=>{
+ await game.boot();
+ await game.dc(d=>{d.setDayMs([Infinity,Infinity,Infinity,Infinity]);d.setTransitionMs(60000);});
+ await game.openSettings();await page.click('#shot');
+ await page.click('[data-photo-season="winter"]');
+ await expect.poll(()=>game.dc(d=>d.transitions.buildings)).toBeGreaterThan(0);
+ const [dl]=await Promise.all([page.waitForEvent('download'),page.click('#photo-save')]);
+ expect((await readFile(await dl.path())).length).toBeGreaterThan(1000);
+ expect(await game.dc(d=>({season:d.season,...d.transitions,pending:d.chunks.pending}))).toEqual({season:'winter',buildings:0,ground:0,pending:false});
+});
+
 test('拍照面板：四种视口内完整可点，取景框不压面板 @layout', async ({ page, game }) => {
   await game.boot();
   await game.openSettings();
