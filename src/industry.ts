@@ -1,6 +1,7 @@
 // The industry panel (#103 step 5): one row per commodity, raw material → processing → sales, with imports and exports at the
 // two ends, and the link that is short today. Pure: reads the day's chain balance (or the saved day totals when there is no
 // analysis yet) and never touches the simulation.
+import { zh, LOCALE } from './i18n';
 import { CHAINS } from './chains';
 import { chainTrade, type ChainBalance, type ChainGroup, type ChainId, type ChainStats, type Commodity } from './goods';
 
@@ -37,19 +38,19 @@ export function worstShort(s: Record<Short, number>, min = 1): Short | null {
 }
 // What each cause says on the panel, and the fix. Short sentences (#81 tone).
 export const SHORT_TEXT: Record<Short, (k: Commodity) => string> = {
- poor: k => `有人买不起${k.words.name}：收入不够。附近多些岗位、通勤短一点就好`,
- shops: k => `商店不够，${k.words.goods}卖不过来：增建商业区`,
- freight: () => '出入口的货运满了，进城的货排不上：把出城的路改成大道，或建一座货运站',
- raw: k => k.raw ? `${k.words.raw}不够：划一片${k.words.rawZone}，或接通城外买${k.words.raw}` : `${k.words.raw}运不进来：把路网接到地图边缘`,
- proc: k => `${k.words.procSite}不够，加工跟不上：增建${k.words.procSite}（${k.words.procZone}）`,
- cutoff: k => `${k.words.raw}只能从城外运来：把这片路网接到地图边缘`,
- broke: k => `城市资金为负，进口不起${k.words.name}`,
- out: () => '出城货运满了，有货运不出去：把出城的路改成大道，或建一座货运站',
+ poor: k => zh`有人买不起${k.words.name}：收入不够。附近多些岗位、通勤短一点就好`,
+ shops: k => zh`商店不够，${k.words.goods}卖不过来：增建商业区`,
+ freight: () => zh('出入口的货运满了，进城的货排不上：把出城的路改成大道，或建一座货运站'),
+ raw: k => k.raw ? zh`${k.words.raw}不够：划一片${k.words.rawZone}，或接通城外买${k.words.raw}` : zh`${k.words.raw}运不进来：把路网接到地图边缘`,
+ proc: k => zh`${k.words.procSite}不够，加工跟不上：增建${k.words.procSite}（${k.words.procZone}）`,
+ cutoff: k => zh`${k.words.raw}只能从城外运来：把这片路网接到地图边缘`,
+ broke: k => zh`城市资金为负，进口不起${k.words.name}`,
+ out: () => zh('出城货运满了，有货运不出去：把出城的路改成大道，或建一座货运站'),
 };
 // Keep a positive sub-unit flow distinguishable from zero (e.g. 0.45 imported appliances).
 export const industryNumber = (v: number) => v > 0 && v < 1
- ? Number(v.toPrecision(2)).toLocaleString('zh-CN', { maximumFractionDigits: 20 })
- : Math.round(v).toLocaleString('zh-CN');
+ ? Number(v.toPrecision(2)).toLocaleString(LOCALE, { maximumFractionDigits: 20 })
+ : Math.round(v).toLocaleString(LOCALE);
 export type Node = { stage: Stage; label: string; value: number; capacity: number | null; short: boolean };
 export type IndustryRow = {
  id: ChainId; name: string; unit: string; rawName: string; goodsName: string; layer: string;
@@ -65,12 +66,12 @@ export function industryRows(chains: Record<ChainId, { bal?: ChainBalance | null
   const groups: ChainGroup[] = bal?.groups ?? [{ ...s, comp: 0, outside: s.imported+s.rawIn+s.exported+s.rawOut > 0, ship: 0 }];
   const short = s.want >= 1 || s.heldOut >= 1 ? worstShort(shortfalls(k, groups), Math.max(1, .02*s.want)) : null, at = short ? STAGE_OF[short] : null;
   const nodes: Node[] = [
-   { stage: 'import', label: '城外运进', value: s.rawIn+s.imported, capacity: null, short: at === 'import' },
+   { stage: 'import', label: zh('城外运进'), value: s.rawIn+s.imported, capacity: null, short: at === 'import' },
    { stage: 'raw', label: k.raw ? `${w.raw} · ${w.rawSite}` : w.raw, value: k.raw ? s.raw : s.raw+s.rawIn, capacity: null, short: at === 'raw' },
-   { stage: 'proc', label: `${w.procSite}${k.raw ? '加工' : '组装'}`, value: s.local, capacity: s.proc, short: at === 'proc' },
-   { stage: 'sell', label: '商店卖出', value: s.sold, capacity: null, short: at === 'sell' },
-   { stage: 'want', label: '居民想要', value: s.sold, capacity: s.want, short: false },
-   { stage: 'export', label: '运出城', value: s.exported+s.rawOut, capacity: null, short: at === 'export' },
+   { stage: 'proc', label: k.raw ? zh`${w.procSite}加工` : zh`${w.procSite}组装`, value: s.local, capacity: s.proc, short: at === 'proc' },
+   { stage: 'sell', label: zh('商店卖出'), value: s.sold, capacity: null, short: at === 'sell' },
+   { stage: 'want', label: zh('居民想要'), value: s.sold, capacity: s.want, short: false },
+   { stage: 'export', label: zh('运出城'), value: s.exported+s.rawOut, capacity: null, short: at === 'export' },
   ];
   return {
    id: k.id, name: w.name, unit: u, rawName: w.raw, goodsName: w.goods,

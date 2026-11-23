@@ -1,11 +1,12 @@
 // The authoritative simulation, driven by a fixed tick. Runs inside the Web Worker (sim.worker.ts) but has no worker globals,
 // so tests can drive it directly. The main thread keeps a mirror and replays its own edits on it until the host acknowledges them.
 import { City, cloneBuilding, type Building, type CityData } from './core';
-import { analyze, step, upgradeState, DAY_MS, type Analysis, type SimState } from './sim';
+import { analyze, step, upgradeState, forThisLanguage, DAY_MS, type Analysis, type SimState } from './sim';
 import { applyEdit, affectsAnalysis, beginUndo, finishUndo, type Edit } from './edits';
 import type { EditAck } from './confirm';
 import type { Milestone } from './progress';
 import { goalNote, type GoalNote } from './goals';
+import { isEn } from './i18n';
 import type { FestivalNote } from './festivals';
 export type ToHost =
  | { type: 'edit'; seq: number; edit: Edit }
@@ -104,7 +105,7 @@ export class SimHost {
   if (m.type==='dayMs') { this.dayMs = m.dayMs; return; }
   if (m.type==='dump') { this.reply({ type: 'dump', id: m.id, seq: this.seq, city: this.city.serialize(), sim: structuredClone(this.sim) }); return; }
   this.seq = m.seq;
-  if (m.type==='load') { this.city = City.from(m.city); this.sim = upgradeState(m.sim); this.acc = 0; this.dirty = true; this.full = true; return; }
+  if (m.type==='load') { this.city = City.from(m.city); this.sim = forThisLanguage(upgradeState(m.sim)); this.acc = 0; this.dirty = true; this.full = true; return; }
   const pre = beginUndo(this.city, this.sim, m.edit), result = applyEdit(this.city, this.sim, m.edit);
   this.reply({ type: 'ack', seq: m.seq, t: m.edit.t, result, undo: result.ok && pre ? finishUndo(this.city, this.sim, pre) : undefined });
   if (affectsAnalysis(m.edit)) this.dirty = true;

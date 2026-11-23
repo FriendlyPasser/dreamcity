@@ -1,4 +1,5 @@
 // Ledger & cash forecast modal dialog (#112 step 1). Updates DOM nodes in place so live ticks never detach controls.
+import { zh } from './i18n';
 import { yuan, type City } from './core';
 import { ledgerReport, type LedgerRow } from './ledger';
 import {
@@ -76,7 +77,7 @@ function ensureTreasuryDom(): TreasuryDom | null {
 
  const freeNotice = document.createElement('div');
  freeNotice.className = 'treasury-free';
- freeNotice.textContent = '自由建造模式下资金不限，无需借贷。';
+ freeNotice.textContent = zh('自由建造模式下资金不限，无需借贷。');
  freeNotice.hidden = true;
 
  const content = document.createElement('div');
@@ -89,7 +90,7 @@ function ensureTreasuryDom(): TreasuryDom | null {
  const head = document.createElement('header');
  head.className = 'treasury-head';
  const h3 = document.createElement('h3');
- h3.textContent = '信用金库';
+ h3.textContent = zh('信用金库');
  const stats = document.createElement('div');
  stats.className = 'treasury-stats';
 
@@ -102,10 +103,10 @@ function ensureTreasuryDom(): TreasuryDom | null {
   stats.append(sp);
   return b;
  };
- const limit = mkStat('授信额度', 'treasury-limit');
- const used = mkStat('在贷待还', 'treasury-used');
- const avail = mkStat('可用额度', 'treasury-avail');
- const count = mkStat('在贷笔数', 'treasury-count');
+ const limit = mkStat(zh('授信额度'), 'treasury-limit');
+ const used = mkStat(zh('在贷待还'), 'treasury-used');
+ const avail = mkStat(zh('可用额度'), 'treasury-avail');
+ const count = mkStat(zh('在贷笔数'), 'treasury-count');
  head.append(h3, stats);
 
  const tiersBox = document.createElement('div');
@@ -147,11 +148,11 @@ function ensureTreasuryDom(): TreasuryDom | null {
  const loansHead = document.createElement('div');
  loansHead.className = 'treasury-loans-head';
  const loansTitle = document.createElement('strong');
- loansTitle.textContent = '在贷记录';
+ loansTitle.textContent = zh('在贷记录');
  const emptyNote = document.createElement('span');
  emptyNote.className = 'treasury-empty';
  emptyNote.id = 'treasury-loans-empty';
- emptyNote.textContent = '当前无在贷记录';
+ emptyNote.textContent = zh('当前无在贷记录');
  loansHead.append(loansTitle, emptyNote);
 
  const loansList = document.createElement('ul');
@@ -194,7 +195,7 @@ function updateTreasuryDom(dom: TreasuryDom, sim: SimState) {
 
  if (sim.austerity.active) {
   dom.austerity.hidden = false;
-  dom.austerity.textContent = `⚠ 连续 ${sim.austerity.deficitMonths} 个月底资金为负触发财政紧缩：暂停新建设施与新贷款、预算上限 100%，月底资金转正（≥ ¥0）自动解除。`;
+  dom.austerity.textContent = zh`⚠ 连续 ${sim.austerity.deficitMonths} 个月底资金为负触发财政紧缩：暂停新建设施与新贷款、预算上限 100%，月底资金转正（≥ ¥0）自动解除。`;
  } else {
   dom.austerity.hidden = true;
   dom.austerity.textContent = '';
@@ -206,7 +207,7 @@ function updateTreasuryDom(dom: TreasuryDom, sim: SimState) {
  dom.limit.textContent = yuan(lim);
  dom.used.textContent = yuan(out);
  dom.avail.textContent = yuan(av);
- dom.count.textContent = `${sim.loans.length} / ${MAX_ACTIVE_LOANS} 笔`;
+ dom.count.textContent = zh`${sim.loans.length} / ${MAX_ACTIVE_LOANS} 笔`;
 
  for (const tier of LOAN_TIER_ORDER) {
   const tDom = dom.tierBtns.get(tier);
@@ -217,8 +218,8 @@ function updateTreasuryDom(dom: TreasuryDom, sim: SimState) {
 
   tDom.label.textContent = spec.label;
   tDom.principal.textContent = `+${yuan(spec.principal)}`;
-  tDom.meta.textContent = `${spec.months} 个月 · 月息 ${(spec.monthlyRate * 100).toFixed(1)}%`;
-  tDom.inst.textContent = `首月预还 ${yuan(inst0.principal + inst0.interest)}（本 ${yuan(inst0.principal)} + 息 ${yuan(inst0.interest)}）`;
+  tDom.meta.textContent = zh`${spec.months} 个月 · 月息 ${(spec.monthlyRate * 100).toFixed(1)}%`;
+  tDom.inst.textContent = zh`首月预还 ${yuan(inst0.principal + inst0.interest)}（本 ${yuan(inst0.principal)} + 息 ${yuan(inst0.interest)}）`;
   tDom.btn.disabled = !chk.ok;
   if (!chk.ok) {
    tDom.reason.hidden = false;
@@ -272,12 +273,12 @@ function updateTreasuryDom(dom: TreasuryDom, sim: SimState) {
   const instVal = installmentFor(l);
 
   tag.textContent = `${spec.label} #${l.id}`;
-  rem.textContent = `待还 ${yuan(l.remaining)}`;
-  term.textContent = `剩余 ${l.monthsLeft} 期`;
-  inst.textContent = `下期 ${yuan(instVal.principal + instVal.interest)}（本金 ${yuan(instVal.principal)} + 息 ${yuan(instVal.interest)}）`;
+  rem.textContent = zh`待还 ${yuan(l.remaining)}`;
+  term.textContent = zh`剩余 ${l.monthsLeft} 期`;
+  inst.textContent = zh`下期 ${yuan(instVal.principal + instVal.interest)}（本金 ${yuan(instVal.principal)} + 息 ${yuan(instVal.interest)}）`;
 
   btn.dataset.loanRepay = String(l.id);
-  btn.textContent = `提前还清 ${yuan(l.remaining)}`;
+  btn.textContent = zh`提前还清 ${yuan(l.remaining)}`;
   btn.disabled = sim.money < l.remaining;
  });
 }
@@ -420,8 +421,8 @@ function ensureSections(incomeRows: LedgerRow[], expenseRows: LedgerRow[]) {
  };
 
  cols.append(
-  makeGroup('收入明细', '收入明细', 'led-inc-total', incomeRows),
-  makeGroup('支出明细', '支出明细', 'led-exp-total', expenseRows),
+  makeGroup(zh('收入明细'), zh('收入明细'), 'led-inc-total', incomeRows),
+  makeGroup(zh('支出明细'), zh('支出明细'), 'led-exp-total', expenseRows),
  );
  host.append(sum, cols);
 }
@@ -438,30 +439,30 @@ export function paintLedger(city: City, sim: SimState, analysis?: Analysis | nul
  const fc = r.forecast;
  const warnDeplete = !fc.free && (fc.alreadyOut || fc.depletionMonths !== null);
  const fcHtml = fc.free
-  ? `<p class="led-card-main">自由建造 · 资金不限</p><p class="led-card-sub">无见底风险与资金限制</p>`
+  ? zh(`<p class="led-card-main">自由建造 · 资金不限</p><p class="led-card-sub">无见底风险与资金限制</p>`)
   : fc.basedOnMonths === 0
-   ? `<p class="led-card-main">等待首月结算</p><p class="led-card-sub">满 1 个月后按近 3 个月均净收支推算未来 6 个月</p>`
-   : `<p class="led-card-main">6 个月后预计：<b>${yuan(fc.projectedMoney6m ?? sim.money)}</b></p>
-      <p class="led-card-sub">近 ${fc.basedOnMonths} 个月月均净结余 ${signedYuan(fc.avgNet ?? 0)}</p>
-      ${warnDeplete ? `<p class="led-warn">${fc.alreadyOut ? '资金已见底（≤ ¥0）' : `预计 ${fc.depletionMonths} 个月后（${fc.depletionMonthLabel}）资金见底`}</p>` : ''}`;
+   ? zh(`<p class="led-card-main">等待首月结算</p><p class="led-card-sub">满 1 个月后按近 3 个月均净收支推算未来 6 个月</p>`)
+   : `<p class="led-card-main">${zh`6 个月后预计：`}<b>${yuan(fc.projectedMoney6m ?? sim.money)}</b></p>
+      <p class="led-card-sub">${zh`近 ${fc.basedOnMonths} 个月月均净结余 ${signedYuan(fc.avgNet ?? 0)}`}</p>
+      ${warnDeplete ? `<p class="led-warn">${fc.alreadyOut ? zh('资金已见底（≤ ¥0）') : zh`预计 ${fc.depletionMonths} 个月后（${fc.depletionMonthLabel}）资金见底`}</p>` : ''}`;
 
  document.querySelector<HTMLElement>('#ledger-cards')!.innerHTML = `
   <article class="led-card" id="led-mtd">
-   <header><strong>本月进行中</strong><span>已过 ${mtd.elapsedDays} / ${mtd.totalDays} 天</span></header>
-   <p class="led-card-main">月底预计结余：<b>${signedYuan(mtd.projectedNet)}</b></p>
-   <p class="led-card-sub">截至今日收 +${yuan(mtd.incomeSoFar)} / 支 −${yuan(mtd.upkeepSoFar)}（月度按全月推算收 +${yuan(mtd.projectedIncome)} / 支 −${yuan(mtd.projectedUpkeep)}）</p>
-   <p class="led-card-sub">${mtd.projectedEndMoney === null ? '自由建造：月底资金不限' : `月底预计资金 ${yuan(mtd.projectedEndMoney)}`}</p>
+   <header><strong>${zh`本月进行中`}</strong><span>${zh`已过 ${mtd.elapsedDays} / ${mtd.totalDays} 天`}</span></header>
+   <p class="led-card-main">${zh`月底预计结余：`}<b>${signedYuan(mtd.projectedNet)}</b></p>
+   <p class="led-card-sub">${zh`截至今日收 +${yuan(mtd.incomeSoFar)} / 支 −${yuan(mtd.upkeepSoFar)}（月度按全月推算收 +${yuan(mtd.projectedIncome)} / 支 −${yuan(mtd.projectedUpkeep)}）`}</p>
+   <p class="led-card-sub">${mtd.projectedEndMoney === null ? zh('自由建造：月底资金不限') : zh`月底预计资金 ${yuan(mtd.projectedEndMoney)}`}</p>
   </article>
   <article class="led-card${warnDeplete ? ' warn' : ''}" id="led-forecast">
-   <header><strong>6 个月资金预测</strong><span>${fc.basedOnMonths ? `近 ${fc.basedOnMonths} 个月均值` : '暂无样本'}</span></header>
+   <header><strong>${zh`6 个月资金预测`}</strong><span>${fc.basedOnMonths ? zh`近 ${fc.basedOnMonths} 个月均值` : zh('暂无样本')}</span></header>
    ${fcHtml}
   </article>
  `;
 
  ensureSections(r.incomeRows, r.expenseRows);
  const sumEl = document.querySelector<HTMLElement>('#led-summary')!;
- sumEl.firstElementChild!.textContent = r.settled ? `${r.monthLabel}已结算` : '首月尚未结算';
- sumEl.lastElementChild!.textContent = `上月结余 ${signedYuan(r.net)}${r.rewardsIncome > 0 ? `（含一次性奖励 +${yuan(r.rewardsIncome)}）` : ''}`;
+ sumEl.firstElementChild!.textContent = r.settled ? zh`${r.monthLabel}已结算` : zh('首月尚未结算');
+ sumEl.lastElementChild!.textContent = zh`上月结余 ${signedYuan(r.net)}${r.rewardsIncome > 0 ? zh`（含一次性奖励 +${yuan(r.rewardsIncome)}）` : ''}`;
  document.querySelector<HTMLElement>('#led-inc-total')!.textContent = `+${yuan(r.totalIncome)}`;
  document.querySelector<HTMLElement>('#led-exp-total')!.textContent = `−${yuan(r.totalExpense)}`;
  for (const row of r.incomeRows) updateRowDom(row);

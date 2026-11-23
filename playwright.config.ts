@@ -23,6 +23,8 @@ export default defineConfig({
   outputDir: 'test-results',
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
+    // The game follows the browser language on first launch (#201); the suite plays in Chinese unless a test picks English.
+    locale: 'zh-CN',
     screenshot: 'only-on-failure',
     trace: 'on-first-retry',
     launchOptions: useSwiftShader

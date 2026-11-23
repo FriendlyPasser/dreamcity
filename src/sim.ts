@@ -1,4 +1,5 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
+import { zh, isEn } from './i18n';
 import { GARBAGE, WASTE, isWaste, trashRatio, planGarbage, settleGarbage, type GarbagePlan } from './garbage';
 import { captureMonthStats, type MonthStats } from './monthstats';
 import { arrivalSites, touristTrips, touristSpending, isPassenger, PASSENGER_SITES, TOURIST } from './tourism';
@@ -48,7 +49,7 @@ import { blendedRes, bizRate, cloneTaxes, indRate, type IndTaxKey, type Taxes } 
 // services, trees and transit.
 export type Ledger = { tax: number; roads: number; services: number; trees: number; imports: number; exports: number; fares: number; transit: number; taxR: number; wages: number; loanInterest: number; loanRepay: number; installments?: number; reserveInterest?: number; funding?: FundingSpend };
 export type Budgets = Record<ServiceKind, number>;
-export const SVC_NAME: Record<ServiceKind, string> = { garbage: '垃圾', utility: '水电', police: '治安', fire: '消防', school: '教育', clinic: '医疗', park: '公园' };
+export const SVC_NAME: Record<ServiceKind, string> = { garbage: zh('垃圾'), utility: zh('水电'), police: zh('治安'), fire: zh('消防'), school: zh('教育'), clinic: zh('医疗'), park: zh('公园') };
 export const newBudgets = (v = 1): Budgets => ({ garbage: v, utility: v, police: v, fire: v, school: v, clinic: v, park: v });
 export const serviceBudget = (s: Pick<SimState, 'budget'> & Partial<Pick<SimState, 'budgets'>>, k: ServiceKind): number => s.budgets?.[k] ?? s.budget ?? 1;
 export type SimState = {
@@ -161,12 +162,12 @@ export const MAX_FLOORS: Record<Zone, number> = { 0: 0, 1: 5, 2: 3, 3: 2, 4: 2, 
 export const SERVICES: Record<ServiceKind, { label: string; cost: number; upkeep: number; radius: number; desc: string }> = {
  // utility has no radius: it feeds every street-front lot through the roads, up to its capacity (see utilitySupply).
  garbage: { ...WASTE.garbage, radius: GARBAGE.radius },
- utility: { label: '水电站', cost: 3000, upkeep: 200, radius: 0, desc: '没有水电，分区不会生长，居民也住不久' },
- police: { label: '派出所', cost: 2000, upkeep: 100, radius: 16, desc: '治安让居民安心' },
- fire: { label: '消防站', cost: 2000, upkeep: 100, radius: 16, desc: '消防覆盖让居民安心' },
- school: { label: '小学', cost: 2500, upkeep: 120, radius: 18, desc: '有孩子的家庭最在意' },
- clinic: { label: '社区诊所', cost: 2500, upkeep: 130, radius: 18, desc: '看病方便，满意度更高' },
- park: { label: '街心公园', cost: 800, upkeep: 40, radius: 10, desc: '提升周边地价和满意度' },
+ utility: { label: zh('水电站'), cost: 3000, upkeep: 200, radius: 0, desc: zh('没有水电，分区不会生长，居民也住不久') },
+ police: { label: zh('派出所'), cost: 2000, upkeep: 100, radius: 16, desc: zh('治安让居民安心') },
+ fire: { label: zh('消防站'), cost: 2000, upkeep: 100, radius: 16, desc: zh('消防覆盖让居民安心') },
+ school: { label: zh('小学'), cost: 2500, upkeep: 120, radius: 18, desc: zh('有孩子的家庭最在意') },
+ clinic: { label: zh('社区诊所'), cost: 2500, upkeep: 130, radius: 18, desc: zh('看病方便，满意度更高') },
+ park: { label: zh('街心公园'), cost: 800, upkeep: 40, radius: 10, desc: zh('提升周边地价和满意度') },
 };
 // Water & power: each plant supplies UTILITY_CAPACITY (scaled by the service budget); every zoned building draws by its occupants,
 // workshops double. Shortage spreads evenly over all street-front buildings.
@@ -1110,3 +1111,11 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  return res;
 }
 export { dateLabel } from './seasons';
+// Month reports are written out in the language that was showing when the month closed. A city saved in the other
+// language drops them on load (they come back at the next month end) rather than show the wrong language.
+const hasHan = (t: string | undefined) => !!t && /[\u4e00-\u9fff]/.test(t);
+export function forThisLanguage(s: SimState): SimState {
+ const probe = s.monthStats?.industry[0]?.name ?? s.buildingMonth?.label;
+ if (probe === undefined || hasHan(probe) !== isEn) return s;
+ return { ...s, monthStats: null, buildingMonth: null };
+}

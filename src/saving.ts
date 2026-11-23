@@ -3,6 +3,7 @@
 // The state saved comes from the worker (a dump), not from the main thread's mirror: the worker handles messages in order, so a
 // dump requested after some edits holds every one of them applied or refused — confirmed progress, never a prediction — and
 // its money, buildings, zones and date are one consistent moment of the simulation.
+import { zh, LOCALE } from './i18n';
 import { challengeById } from './challenges';
 import { AUTO_SLOT, MANUAL_SLOT, saveErrorText, type CityMeta, type SaveGame, type SaveStore } from './save';
 import { readSave, toStored } from './savefile';
@@ -24,7 +25,7 @@ export class SaveManager {
  async save(kind: SaveKind): Promise<SaveReport> {
   let d: Dump;
   try { d = await this.dump(); }
-  catch { return this.failed(kind, '没能从模拟线程取得城市状态'); }
+  catch { return this.failed(kind, zh('没能从模拟线程取得城市状态')); }
   const city = d.city;
   if (!city) return { ok: false, kind, skipped: true };
   // Check what is about to be written with the same rules as a load: a state that could not be loaded back must never
@@ -66,17 +67,17 @@ export class SaveManager {
 }
 // The status line for a save, or null when it should stay quiet (success, skipped writes, switch — its dialog speaks).
 export function saveText(r: SaveReport, date: (day: number) => string): string | null {
- if (r.ok) return r.recovered ? `自动保存恢复正常：${date(r.day)}。` : null;
+ if (r.ok) return r.recovered ? zh`自动保存恢复正常：${date(r.day)}。` : null;
  if (r.skipped || r.kind !== 'auto') return null;
- return r.notify ? `自动保存失败：${r.reason}。之后会再试，恢复前不再重复提醒。` : null;
+ return r.notify ? zh`自动保存失败：${r.reason}。之后会再试，恢复前不再重复提醒。` : null;
 }
 const pad = (n: number) => String(n).padStart(2, '0');
-export const clock = (at: number) => { const t = new Date(at); return `${t.getMonth()+1} 月 ${t.getDate()} 日 ${pad(t.getHours())}:${pad(t.getMinutes())}`; };
+export const clock = (at: number) => { const t = new Date(at); return zh`${t.getMonth()+1} 月 ${t.getDate()} 日 ${pad(t.getHours())}:${pad(t.getMinutes())}`; };
 // One line per city in the city list.
 // A challenge city (#84) names its map, and its months: so far, or (stamped) the months it took.
 const challengeTag = (m: CityMeta) => { const ch = m.challenge ? challengeById(m.challenge) : undefined; if (!ch) return '';
- return `挑战「${ch.name}」 · ${m.chDone ? `已完成 · 用了 ${m.chMonths ?? 0} 个月` : `第 ${m.chMonths ?? 0} 个月`} · `; };
-export const cityLine = (m: CityMeta, date: (day: number) => string) => `${m.free ? '自由建造 · ' : ''}${challengeTag(m)}${date(m.day)} · ${m.pop.toLocaleString('zh-CN')} 人 · 存于 ${clock(m.savedAt)}`;
+ return zh`挑战「${ch.name}」 · ${m.chDone ? zh`已完成 · 用了 ${m.chMonths ?? 0} 个月` : zh`第 ${m.chMonths ?? 0} 个月`} · `; };
+export const cityLine = (m: CityMeta, date: (day: number) => string) => zh`${m.free ? zh('自由建造 · ') : ''}${challengeTag(m)}${date(m.day)} · ${m.pop.toLocaleString(LOCALE)} 人 · 存于 ${clock(m.savedAt)}`;
 export type Ask = (title: string, body: string, choices: [string, string, boolean?][]) => Promise<string>;
 // Save the current city, then let another replace it. Only a committed write counts: if it fails the current city stays, and
 // the player can retry (the default), cancel, or — asked a second time, spelled out — switch without saving. Resolves true
@@ -85,10 +86,10 @@ export async function saveBeforeSwitch(saves: Pick<SaveManager, 'save'>, ask: As
  for (;;) {
   const r = await saves.save('switch');
   if (r.ok || r.skipped) return true;
-  const c = await ask('保存失败', `没能保存当前城市：${r.reason}。当前城市还在，没有被替换。`, [['retry', '重试', true], ['skip', '不保存，继续…'], ['cancel', '取消，留在当前城市']]);
+  const c = await ask(zh('保存失败'), zh`没能保存当前城市：${r.reason}。当前城市还在，没有被替换。`, [['retry', zh('重试'), true], ['skip', zh('不保存，继续…')], ['cancel', zh('取消，留在当前城市')]]);
   if (c === 'retry') continue;
   if (c !== 'skip') return false;
-  return await ask('不保存就离开？', '当前城市最近的进度没有保存，离开后无法找回。确定吗？', [['cancel', '取消', true], ['ok', '不保存，继续']]) === 'ok';
+  return await ask(zh('不保存就离开？'), zh('当前城市最近的进度没有保存，离开后无法找回。确定吗？'), [['cancel', zh('取消'), true], ['ok', zh('不保存，继续')]]) === 'ok';
  }
 }
 // Once, on the first start with per-city saves: the newest of the old 手动存档 / 自动存档 slots becomes the first city in the

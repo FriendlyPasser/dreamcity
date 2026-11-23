@@ -1,6 +1,7 @@
 // Challenge maps (#84). Pure and deterministic: a challenge is a fixed map (preset, seed and the edits below), a fixed start
 // (money, open blocks) and one goal, so everyone who picks it starts from the same city and can compare months with friends.
 // The rules are checked in applyEdit (edits.ts), which the worker runs too: a patched front end cannot get round them.
+import { zh, LOCALE } from './i18n';
 import { BLOCK, WATER, MAP_SIZE, type City, type Zone, type Land } from './core';
 import { createBareCity, noise1 } from './terrain';
 import type { RoadLevel } from './roads';
@@ -28,8 +29,8 @@ export type Challenge = {
  // A short progress line for the panel, e.g. 「1,240 / 2,000 人」.
  progress: (city: City, s: SimState) => string;
 };
-const people = (s: SimState, n: number) => `${s.pop.toLocaleString('zh-CN')} / ${n.toLocaleString('zh-CN')} 人`;
-const minutes = (s: SimState) => `通勤 ${s.employed > 0 && s.commute > 0 ? s.commute.toFixed(1) : '—'} / 12 分`;
+const people = (s: SimState, n: number) => zh`${s.pop.toLocaleString(LOCALE)} / ${n.toLocaleString(LOCALE)} 人`;
+const minutes = (s: SimState) => zh`通勤 ${s.employed > 0 && s.commute > 0 ? s.commute.toFixed(1) : '—'} / 12 分`;
 // Months in a row, counted back from the newest, whose income covered upkeep.
 export const balancedRun = (s: Pick<SimState, 'history'>) => { let k = 0; for (let i = s.history.length-1; i >= 0 && s.history[i].income >= s.history[i].upkeep; i--) k++; return k; };
 // Lines with at least three standing stops (公交之城).
@@ -68,37 +69,37 @@ function coastShape(city: City) {
 
 export const CHALLENGES: Challenge[] = [
  {
-  id: 'island', name: '河心岛', line: '岛上只有一小片地。经北边或西边的渡口架桥，才能到对岸建城。',
-  goal: '做到 2,000 人。', rules: ['桥只能架在北、西两处渡口'],
+  id: 'island', name: zh('河心岛'), line: zh('岛上只有一小片地。经北边或西边的渡口架桥，才能到对岸建城。'),
+  goal: zh('做到 2,000 人。'), rules: [zh('桥只能架在北、西两处渡口')],
   land: { preset: 'valley', seed: 8401 }, money: 20000, limits: { fords: ISLAND_FORDS },
   open: c => blocksIn(c, 2, 5, 1, 4), shape: islandShape,
   ready: (_c, s) => s.pop >= 2000, progress: (_c, s) => people(s, 2000),
  },
  {
-  id: 'nosmoke', name: '没有烟囱', line: '这座城不要工坊。岗位靠科技园、农田和商店，吃的靠进口。',
-  goal: '做到 1,000 人。', rules: ['不能划工业区（工坊）'],
+  id: 'nosmoke', name: zh('没有烟囱'), line: zh('这座城不要工坊。岗位靠科技园、农田和商店，吃的靠进口。'),
+  goal: zh('做到 1,000 人。'), rules: [zh('不能划工业区（工坊）')],
   land: { preset: 'valley', seed: 2408 }, money: 20000, limits: { zones: [3] },
   ready: (_c, s) => s.pop >= 1000, progress: (_c, s) => people(s, 1000),
  },
  {
-  id: 'shoestring', name: '小本经营', line: '只有 ¥8,000 起步，里程碑也不发奖励。一笔一笔算着花。',
-  goal: '做到小镇（150 人），且连续 3 个月收支相抵。', rules: ['¥8,000 起步', '里程碑不发奖励'],
+  id: 'shoestring', name: zh('小本经营'), line: zh('只有 ¥8,000 起步，里程碑也不发奖励。一笔一笔算着花。'),
+  goal: zh('做到小镇（150 人），且连续 3 个月收支相抵。'), rules: [zh('¥8,000 起步'), zh('里程碑不发奖励')],
   land: { preset: 'plain', seed: 1207 }, money: 8000, limits: { noRewards: true },
-  ready: (_c, s) => s.milestone >= 2 && balancedRun(s) >= 3, progress: (_c, s) => `${people(s, 150)} · 收支相抵 ${Math.min(3, balancedRun(s))} / 3 个月`,
+  ready: (_c, s) => s.milestone >= 2 && balancedRun(s) >= 3, progress: (_c, s) => zh`${people(s, 150)} · 收支相抵 ${Math.min(3, balancedRun(s))} / 3 个月`,
  },
  {
-  id: 'coast', name: '窄长海岸', line: '南边是海。只开放沿海的一排地块，也不能再买地。',
-  goal: '做到 1,500 人，且平均通勤不超过 12 分钟。', rules: ['只开放沿海一排地块', '不能扩张地图'],
+  id: 'coast', name: zh('窄长海岸'), line: zh('南边是海。只开放沿海的一排地块，也不能再买地。'),
+  goal: zh('做到 1,500 人，且平均通勤不超过 12 分钟。'), rules: [zh('只开放沿海一排地块'), zh('不能扩张地图')],
   land: { preset: 'bay', seed: 5517 }, money: 20000, limits: { noExpand: true },
   open: c => blocksIn(c, COAST_ROW, COAST_ROW, 0, c.blocks-1), shape: coastShape,
   ready: (_c, s) => s.pop >= 1500 && s.employed > 0 && s.commute > 0 && s.commute <= 12, progress: (_c, s) => `${people(s, 1500)} · ${minutes(s)}`,
  },
  {
-  id: 'buses', name: '公交之城', line: '路只能修小路和街道，没有大道。早点把公交线开起来。',
-  goal: '做到 1,000 人，开通 2 条公交线，每条至少 3 站，连续 7 天每天至少 1 人次，月末达标。', rules: ['不能修大道'],
+  id: 'buses', name: zh('公交之城'), line: zh('路只能修小路和街道，没有大道。早点把公交线开起来。'),
+  goal: zh('做到 1,000 人，开通 2 条公交线，每条至少 3 站，连续 7 天每天至少 1 人次，月末达标。'), rules: [zh('不能修大道')],
   land: { preset: 'bay', seed: 2408 }, money: 20000, limits: { roads: [1, 2] },
   ready: (c, s) => s.pop >= 1000 && riddenLines(c, s) >= 2,
-  progress: (c, s) => `${people(s, 1000)} · 线路 ${Math.min(2, longLines(c, s))} / 2 · 有客流的线路 ${Math.min(2, riddenLines(c, s))}/2（连续 7 天 ≥1 人次/天）`,
+  progress: (c, s) => zh`${people(s, 1000)} · 线路 ${Math.min(2, longLines(c, s))} / 2 · 有客流的线路 ${Math.min(2, riddenLines(c, s))}/2（连续 7 天 ≥1 人次/天）`,
  },
 ];
 export const challengeById = (id: string) => CHALLENGES.find(c => c.id === id);
@@ -130,10 +131,10 @@ export function stepChallenge(city: City, s: SimState): Challenge | null {
 
 // Why a challenge rule stops this edit, or '' (edits.ts calls these; the worker runs the same code).
 export function zoneRule(s: Pick<SimState, 'challenge'>, z: Zone) {
- return limitsOf(s).zones?.includes(z) ? `「${challengeById(s.challenge)!.name}」不能划这种区。` : '';
+ return limitsOf(s).zones?.includes(z) ? zh`「${challengeById(s.challenge)!.name}」不能划这种区。` : '';
 }
 export function roadRule(s: Pick<SimState, 'challenge'>, level: RoadLevel) {
- const ok = limitsOf(s).roads; return ok && !ok.includes(level) ? `「${challengeById(s.challenge)!.name}」不能修这种路。` : '';
+ const ok = limitsOf(s).roads; return ok && !ok.includes(level) ? zh`「${challengeById(s.challenge)!.name}」不能修这种路。` : '';
 }
 export const inBox = (b: Box, x: number, y: number) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
 export function bridgeRule(city: City, s: Pick<SimState, 'challenge'>, tiles: { x: number; y: number }[]) {
@@ -141,14 +142,14 @@ export function bridgeRule(city: City, s: Pick<SimState, 'challenge'>, tiles: { 
  const newIsland = s.challenge === 'island' && city.water(ISLAND.x1+1, ISLAND_GATE_ROW);
  if (s.challenge === 'island' && !newIsland) f = LEGACY_ISLAND_FORDS;
  const startingCrossing = ({ x, y }: { x: number; y: number }) => newIsland && y === ISLAND_GATE_ROW && x > ISLAND.x1 && x < ISLAND_EAST_BANK;
- return tiles.some(p => city.water(p.x, p.y) && !startingCrossing(p) && !f.some(b => inBox(b, p.x, p.y))) ? `「${challengeById(s.challenge)!.name}」只能在渡口架桥。` : '';
+ return tiles.some(p => city.water(p.x, p.y) && !startingCrossing(p) && !f.some(b => inBox(b, p.x, p.y))) ? zh`「${challengeById(s.challenge)!.name}」只能在渡口架桥。` : '';
 }
 // The rule a road drag breaks, or '': the preview and applyEdit ask the same question.
 export function roadPlanRule(city: City, s: Pick<SimState, 'challenge'>, plan: { fresh: { x: number; y: number }[]; changed: unknown[] }, level: RoadLevel) {
  return (plan.changed.length || plan.fresh.length ? roadRule(s, level) : '') || bridgeRule(city, s, plan.fresh);
 }
 export function expandRule(s: Pick<SimState, 'challenge'>) {
- return limitsOf(s).noExpand ? `「${challengeById(s.challenge)!.name}」不能扩张地图。` : '';
+ return limitsOf(s).noExpand ? zh`「${challengeById(s.challenge)!.name}」不能扩张地图。` : '';
 }
 // Cells an undo would put back (undo records come from the front end): none may break a rule the edit itself would have.
 export function cellsRule(city: City, s: Pick<SimState, 'challenge'>, cells: number[], roads: number[], zones: number[]) {

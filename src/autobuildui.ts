@@ -1,3 +1,4 @@
+import { zh, COLON } from './i18n';
 import { autoStep } from './autobuild';
 import type { City } from './core';
 import type { SimState } from './sim';
@@ -11,7 +12,7 @@ export function AutoBuildUI(view:()=>{city:City;sim:SimState;speed:number;seq:nu
  const pending=new Set<number>();
  function paintNote(){
   note.textContent=expanded?detail:label;note.title=detail;note.hidden=!label;
-  note.setAttribute('aria-label',expanded || label===detail?detail:label?`${label}：${detail}`:'');note.setAttribute('aria-expanded',String(expanded));
+  note.setAttribute('aria-label',expanded || label===detail?detail:label?`${label}${COLON}${detail}`:'');note.setAttribute('aria-expanded',String(expanded));
  }
  function explain(nextLabel='',nextDetail=nextLabel){
   if(nextLabel!==label || nextDetail!==detail)expanded=false;
@@ -19,13 +20,13 @@ export function AutoBuildUI(view:()=>{city:City;sim:SimState;speed:number;seq:nu
  }
  note.onclick=()=>{if(label){expanded=!expanded;paintNote();}};
  note.onkeydown=note.onkeyup=e=>{if(e.code==='Space')e.stopPropagation();};
- function paint(){button.textContent=on?'停止自动建设':'自动建设';button.setAttribute('aria-pressed',String(on));}
+ function paint(){button.textContent=on?zh('停止自动建设'):zh('自动建设');button.setAttribute('aria-pressed',String(on));}
  button.onclick=()=>{on=!on;day=view().sim.day;explain();paint();};
  return {
   stop(){on=false;explain();pending.clear();paint();},
-  ack(a:EditAck){if(!pending.delete(a.seq))return a;explain(a.result.ok?'':'建设受阻',a.result.ok?'':a.result.msg??'暂时无法建设，请在下一天重试。');return {...a,undo:undefined};},
+  ack(a:EditAck){if(!pending.delete(a.seq))return a;explain(a.result.ok?'':zh('建设受阻'),a.result.ok?'':a.result.msg??zh('暂时无法建设，请在下一天重试。'));return {...a,undo:undefined};},
   tick(){const v=view();if(!on || !v.speed || v.sim.day===day)return;day=v.sim.day;
-   const next=autoStep(v.city,v.sim);if('pause' in next){explain(next.pause,next.detail);return;}
+   const next=autoStep(v.city,v.sim);if('pause' in next){explain(zh(next.pause),next.detail);return;}
    explain();edit(next.edit);pending.add(view().seq);
   }
  };

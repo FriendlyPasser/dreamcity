@@ -2,6 +2,7 @@
 // the layout, and are not saved. A street name the player has changed is stored as a stamp on one of its tiles.
 import { City, ZONE_OF, housesPeople, type Building } from './core';
 import { shopOf, hasShop } from './shops';
+import { zh, isEn } from './i18n';
 
 export const SHOP_NAMES: Record<string, string[]> = {
  面包房: ['森之面包房', '麦穗烘焙', '小豆菓子铺', '朝之面包房', '暖屋烘焙', '黄油面包房', '石窑面包房', '麦田点心铺'],
@@ -15,6 +16,26 @@ export const SHOP_NAMES: Record<string, string[]> = {
  理发店: ['青空理发', '街角理发', '剪风理发', '窗边理发', '晨光理发', '白布理发', '梳风理发', '青叶理发'],
  汤屋: ['柚子汤屋', '月见汤屋', '石庭汤屋', '温泉汤屋', '川雾汤屋', '杉之汤屋', '夜风汤屋', '白汤之屋'],
 };
+// English names (#201) are chosen by the same index as the Chinese ones, so a building or street keeps its place in
+// the list whichever language is shown; they are written in English rather than transliterated.
+export const EN_SHOP_NAMES: Record<string, string[]> = {
+ 面包房: ['Forest Bakery', 'Wheat Ear Bakehouse', 'Little Bean Sweets', 'Morning Bakery', 'Warm House Bakery', 'Butter Bakery', 'Stone Oven Bakery', 'Wheatfield Treats'],
+ 食堂: ['Fair Day Diner', 'Riverside Soba House', 'Afternoon Diner', 'Kapok Diner', 'River Breeze Diner', 'Autumn Moon Diner', 'Window Seat Diner', 'Bluestone Diner'],
+ 拉面店: ['One Lantern Ramen', 'Evening Calm Ramen', 'Wheat Ear Ramen', 'Crescent Moon Ramen', 'Bluestone Ramen', 'After the Rain Ramen', 'Hearth Fire Ramen', 'Bridgeside Ramen'],
+ 书店: ['Moonview Books', 'Cat Town Old Books', 'Green Leaf Books', 'Window Seat Books', 'Old Bridge Bookroom', 'River Breeze Books', 'Stargazer Books', 'Treeshade Books'],
+ 花店: ['Little Spring Flowers', 'Four Seasons Florist', 'Morning Dew Flowers', 'Garden Gate Florist', 'After the Rain Flowers', 'Window Box Florist', 'Wildflower Corner', 'Persimmon Florist'],
+ 喫茶店: ['Riverside Kissaten', 'Sunny Day Coffee', 'Afternoon Kissaten', 'Window Seat Kissaten', 'Daylight Coffee', 'Treeshade Kissaten', 'Stargazer Coffee', 'Warm House Kissaten'],
+ 杂货铺: ['Wind Chime Goods', 'Everyday Goods', 'Small Things', 'Corner General Store', 'Boathouse Goods', 'Wooden Crate Goods', 'Blue Curtain Goods', 'Window Seat Goods'],
+ 青果店: ['Green Fruit Grocer', 'Morning Fruit Stand', 'Field Greens', 'Green Basket Grocer', 'Summer Fruit Stand', 'Morning Dew Greens', 'Bamboo Basket Grocer', 'Riverbank Fruit'],
+ 理发店: ['Blue Sky Barber', 'Corner Barber', 'Wind Cut Barber', 'Window Barber', 'Morning Light Barber', 'White Cloth Barber', 'Combed Wind Barber', 'Green Leaf Barber'],
+ 汤屋: ['Yuzu Bathhouse', 'Moonview Bathhouse', 'Stone Garden Bathhouse', 'Hot Spring House', 'River Mist Bathhouse', 'Cedar Bathhouse', 'Night Breeze Bathhouse', 'White Water Bathhouse'],
+};
+export const EN_STREET_STEMS = [
+ 'Cherry', 'Sunrise', 'Green', 'Weathervane', 'Riverside', 'Tidewatch', 'Ginkgo', 'Sunset', 'Moonview', 'Greenleaf',
+ 'White Lily', 'Bellflower', 'Wisteria', 'Persimmon', 'Plum', 'Bamboo', 'Pine', 'Cedar', 'Maple', 'Willow',
+ 'Hydrangea', 'Kapok', 'Wheat Ear', 'River Breeze', 'Sea Breeze', 'Hill', 'Forest', 'Grove', 'Little Spring', 'Fair Day',
+ 'Mistview', 'Snowview', 'Starview', 'Firefly', 'South Wind', 'Iris',
+];
 // Stems only; the suffix is added from the road's level (大道「通」, 街道「町」, 小路「坂 / 小路」).
 export const STREET_STEMS = [
  '樱', '朝日', '绿', '风见', '川边', '汐见', '银杏', '夕烧', '月见', '青叶',
@@ -49,6 +70,12 @@ export function cn(n: number) {
  return String(n);
 }
 export function autoStreetName(level: number, seed: number, axis: 'x' | 'y', anchor: number, taken: Set<string>) {
+ if (isEn) {
+  const en = (i: number) => EN_STREET_STEMS[i]+(level === 3 ? ' Avenue' : level === 2 ? (i%2 ? ' Hill' : ' Lane') : ' Street');
+  const at = mixInt(seed, mixInt(anchor, axis === 'x' ? 1 : 2)) % EN_STREET_STEMS.length;
+  for (let k = 0; k < EN_STREET_STEMS.length; k++) { const name = en((at+k) % EN_STREET_STEMS.length); if (!taken.has(name)) return name; }
+  return `${en(at)} ${(anchor%20)+1}`;
+ }
  const suffix = (stem: string, i: number) => level === 3 ? (stem.length === 1 ? stem+'町通' : stem+'通')
   : level === 2 ? (i%2 ? stem+'坂' : stem+'小路') : stem+'町';
  const start = mixInt(seed, mixInt(anchor, axis === 'x' ? 1 : 2)) % STREET_STEMS.length;
@@ -59,7 +86,7 @@ export function autoStreetName(level: number, seed: number, axis: 'x' | 'y', anc
  return suffix(STREET_STEMS[start], start)+cn((anchor%20)+1);
 }
 export function shopNameOf(b: Pick<Building, 'kind' | 'id'>, seed: number, taken?: Set<string>) {
- const kind = shopOf(b)?.name, list = kind && SHOP_NAMES[kind]; if (!list) return null;
+ const kind = shopOf(b)?.name, list = kind && (isEn ? EN_SHOP_NAMES : SHOP_NAMES)[kind]; if (!list) return null;
  const start = mixInt(seed, b.id) % list.length;
  if (!taken) return list[start];
  for (let k = 0; k < list.length; k++) { const n = list[(start+k)%list.length]; if (!taken.has(n)) return n; }
@@ -171,6 +198,7 @@ function frontage(b: Building, on: Set<number>, axis: 'x' | 'y', n: number) {
  return { side: side/hits >= .5 ? 1 : 0, along: along/hits, hits };
 }
 function formatAddress(street: string, chome: number, number: number) {
+ if (isEn) return / Street$/.test(street) ? `${number} ${street}, Block ${chome}` : `${number} ${street}`;
  const chomeable = /町$/.test(street) && !/通$/.test(street);
  return chomeable ? `${street}${cn(chome)}丁目 ${number} 号` : `${street} ${number} 号`;
 }
@@ -203,13 +231,13 @@ export function addresses(city: City, map: StreetMap) {
 }
 export function applyStreetName(city: City, stamps: StreetStamp[], at: number, axis: 'x' | 'y', raw: string): { stamps: StreetStamp[]; msg: string; ok: boolean } {
  const n = city.size, x = at%n, y = (at/n)|0;
- if (x < 0 || y < 0 || x >= n || y >= n) return { stamps, msg: '这里没有可以命名的街道。', ok: false };
+ if (x < 0 || y < 0 || x >= n || y >= n) return { stamps, msg: zh('这里没有可以命名的街道。'), ok: false };
  const map = streetsOf(city, stamps), street = map.list.find(s => s.axis === axis && s.tiles.includes(at)) ?? streetAt(map, x, y, n);
- if (!street) return { stamps, msg: '这里没有可以命名的街道。', ok: false };
+ if (!street) return { stamps, msg: zh('这里没有可以命名的街道。'), ok: false };
  const name = normalizeStreetName(raw);
  const next = stamps.filter(p => !(p.axis === street.axis && street.tiles.includes(p.at)));
  if (name && name !== street.auto) next.push({ at: street.anchor, axis: street.axis, name });
- return { stamps: next, ok: true, msg: name && name !== street.auto ? `这条街改名为「${name}」。` : `已恢复自动街名「${street.auto}」。` };
+ return { stamps: next, ok: true, msg: name && name !== street.auto ? zh`这条街改名为「${name}」。` : zh`已恢复自动街名「${street.auto}」。` };
 }
 
 export type CityNames = { shops: Map<number, string>; addr: Map<number, Address>; streets: StreetMap };

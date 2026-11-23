@@ -4,6 +4,7 @@
 // happen. Writes run one at a time in call order, so a later save always lands after an earlier one.
 // Every slot holds a versioned container (savefile.ts); reads migrate and check it, so a damaged or newer save is reported as
 // such (corrupt / version) instead of being loaded.
+import { zh, paren } from './i18n';
 import { readSave, toStored, SaveContentError, type SaveGame } from './savefile';
 import { addPhoto, checkAlbum, type AlbumPhoto } from './album';
 export type { SaveGame } from './savefile';
@@ -22,14 +23,14 @@ export type SaveErrorKind = 'unavailable' | 'quota' | 'aborted' | 'failed' | 'co
 export class SaveError extends Error {
  constructor(readonly kind: SaveErrorKind, message: string, readonly detail = '') { super(message); this.name = 'SaveError'; }
 }
-const REASON: Record<SaveErrorKind, string> = { unavailable: '浏览器不允许使用本地存储', quota: '本地存储空间不足', aborted: '写入被中止', failed: '写入本地存储出错', corrupt: '存档内容已损坏', version: '存档来自更新版本的游戏' };
+const REASON: Record<SaveErrorKind, string> = { unavailable: zh('浏览器不允许使用本地存储'), quota: zh('本地存储空间不足'), aborted: zh('写入被中止'), failed: zh('写入本地存储出错'), corrupt: zh('存档内容已损坏'), version: zh('存档来自更新版本的游戏') };
 // Storage problems, damaged content and a too-new version read differently, so the player knows whether to retry, give up on
 // that save, or update the game.
 export const saveErrorText = (e: unknown) => {
  if (e instanceof SaveContentError) e = fromContent(e);
  if (!(e instanceof SaveError)) return REASON.failed;
- if (e.kind === 'corrupt') return `${REASON.corrupt}（${e.detail}）`;
- if (e.kind === 'version') return `${REASON.version}（${e.detail}），请更新游戏后再读取`;
+ if (e.kind === 'corrupt') return `${REASON.corrupt}${paren(e.detail)}`;
+ if (e.kind === 'version') return zh`${REASON.version}（${e.detail}），请更新游戏后再读取`;
  return REASON[e.kind];
 };
 const fromContent = (e: SaveContentError) => new SaveError(e.kind, e.message, e.detail);

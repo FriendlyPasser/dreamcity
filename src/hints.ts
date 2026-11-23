@@ -1,4 +1,5 @@
 // Contextual hints & shared help copy (#77): pure rules driving mid-play nudges ("带我去") and the ? help dialog from one source.
+import { zh } from './i18n';
 import { City, ZONE_OF, housesPeople, WATER, type ServiceKind, type Building } from './core';
 import { ROAD_REACH, POLLUTED_LOT, SERVICE_LOAD, type Analysis, type SimState } from './sim';
 import { growthBlockers, type Spot } from './blockers';
@@ -108,10 +109,10 @@ export function dueHints(ctx: HintContext): Hint[] {
    const spot = noGate?.spots[0] ?? (cutHome ? buildingSpot(cutHome) : tileSpot(n - 2, Math.floor(n / 2)));
    push({
     id: 'outside',
-    title: '道路要连着城外',
-    body: '通到地图边缘的道路是城外出入口，只有连着它的街区，新居民才搬得进来、货车才进出得了。把这段路连回通往边缘的大道吧。',
-    goLabel: '带我去',
-    target: { spot, tool: 'road', what: '不通城外的街区' },
+    title: zh('道路要连着城外'),
+    body: zh('通到地图边缘的道路是城外出入口，只有连着它的街区，新居民才搬得进来、货车才进出得了。把这段路连回通往边缘的大道吧。'),
+    goLabel: zh('带我去'),
+    target: { spot, tool: 'road', what: zh('不通城外的街区') },
    });
   }
  }
@@ -121,10 +122,10 @@ export function dueHints(ctx: HintContext): Hint[] {
   if (!sim.free && !expandRule(sim) && expandLeft(city, sim.milestone) > 0 && openRatio(city) >= 0.7) {
    push({
     id: 'expand',
-    title: '可以买下旁边的地块了',
-    body: '人口里程碑发了扩张名额。点「去扩张」或「设置 → ⊞ 扩张地图」，花钱买下相邻的 32×32 地块继续扩建。',
-    goLabel: '去扩张',
-    target: { expand: true, what: '扩张地图' },
+    title: zh('可以买下旁边的地块了'),
+    body: zh('人口里程碑发了扩张名额。点「去扩张」或「设置 → ⊞ 扩张地图」，花钱买下相邻的 32×32 地块继续扩建。'),
+    goLabel: zh('去扩张'),
+    target: { expand: true, what: zh('扩张地图') },
    });
   }
  }
@@ -143,10 +144,10 @@ export function dueHints(ctx: HintContext): Hint[] {
    }
    push({
     id: 'food',
-    title: '城里食物有点紧',
-    body: '居民每天都要吃饭：农田种粮 → 工坊加工 → 商店卖给居民（连通城外也会进口补缺，但资金不足或超出货运上限时会不够）。',
-    goLabel: '看食物供应',
-    target: { spot: spot ?? fallback, layer: 'supply', tool: 'zoneI', what: '缺粮的街区' },
+    title: zh('城里食物有点紧'),
+    body: zh('居民每天都要吃饭：农田种粮 → 工坊加工 → 商店卖给居民（连通城外也会进口补缺，但资金不足或超出货运上限时会不够）。'),
+    goLabel: zh('看食物供应'),
+    target: { spot: spot ?? fallback, layer: 'supply', tool: 'zoneI', what: zh('缺粮的街区') },
    });
   }
  }
@@ -157,10 +158,10 @@ export function dueHints(ctx: HintContext): Hint[] {
   const rx = jam.i % n, ry = (jam.i / n) | 0;
   push({
    id: 'road',
-   title: '这条路有点堵了',
-   body: `道路分小路、街道、大道三级（容量 ${ROAD_LEVELS[2].capacity} / ${ROAD_LEVELS[1].capacity} / ${ROAD_LEVELS[3].capacity}）。选「道路」切到「大道」，直接拖过旧路就能升级，只收差价（¥${ROAD_LEVELS[3].cost - ROAD_LEVELS[1].cost}–¥${ROAD_LEVELS[3].cost - ROAD_LEVELS[2].cost}/格）。`,
-   goLabel: '带我去',
-   target: { spot: tileSpot(rx, ry), layer: 'traffic', tool: 'road', what: '拥堵路段' },
+   title: zh('这条路有点堵了'),
+   body: zh`道路分小路、街道、大道三级（容量 ${ROAD_LEVELS[2].capacity} / ${ROAD_LEVELS[1].capacity} / ${ROAD_LEVELS[3].capacity}）。选「道路」切到「大道」，直接拖过旧路就能升级，只收差价（¥${ROAD_LEVELS[3].cost - ROAD_LEVELS[1].cost}–¥${ROAD_LEVELS[3].cost - ROAD_LEVELS[2].cost}/格）。`,
+   goLabel: zh('带我去'),
+   target: { spot: tileSpot(rx, ry), layer: 'traffic', tool: 'road', what: zh('拥堵路段') },
   });
  }
 
@@ -173,10 +174,10 @@ export function dueHints(ctx: HintContext): Hint[] {
    else for (const b of city.buildings.values()) if (housesPeople(ZONE_OF[b.kind])) { spot = buildingSpot(b); break; }
    push({
     id: 'bus',
-    title: '试试开通一条公交线',
-    body: '小镇解锁了「公交」：先在住宅和工作区路边各建一个公交站（¥300），再切到「线路」依次点击站点并「开通」，能分流小汽车、缩短通勤。',
-    goLabel: '去建公交',
-    target: { spot, tool: 'transit', layer: 'transit', what: '开通第一条公交线' },
+    title: zh('试试开通一条公交线'),
+    body: zh('小镇解锁了「公交」：先在住宅和工作区路边各建一个公交站（¥300），再切到「线路」依次点击站点并「开通」，能分流小汽车、缩短通勤。'),
+    goLabel: zh('去建公交'),
+    target: { spot, tool: 'transit', layer: 'transit', what: zh('开通第一条公交线') },
    });
   }
  }
@@ -187,10 +188,10 @@ export function dueHints(ctx: HintContext): Hint[] {
   if (spot) {
    push({
     id: 'bridge',
-    title: '道路可以直接架桥过河',
-    body: `河对岸也能开发：直接用「道路」拖过水面就会自动架成桥，每格比旱地多收 ¥${BRIDGE_EXTRA}，交通上和普通道路一样。`,
-    goLabel: '带我去',
-    target: { spot, tool: 'road', what: '水边渡口' },
+    title: zh('道路可以直接架桥过河'),
+    body: zh`河对岸也能开发：直接用「道路」拖过水面就会自动架成桥，每格比旱地多收 ¥${BRIDGE_EXTRA}，交通上和普通道路一样。`,
+    goLabel: zh('带我去'),
+    target: { spot, tool: 'road', what: zh('水边渡口') },
    });
   }
  }
@@ -214,10 +215,10 @@ export function dueHints(ctx: HintContext): Hint[] {
   if (hasHighrise || (sim.pop >= 300 && overloadedKind)) {
    push({
     id: 'highrise',
-    title: '高密度住宅与服务容量',
-    body: `高层公寓住的人多，小学（${SERVICE_LOAD.school} 人）、诊所（${SERVICE_LOAD.clinic} 人）、派出所（${SERVICE_LOAD.police} 人）、消防站（${SERVICE_LOAD.fire} 人）各有服务上限；超负荷时覆盖会打折，可增设一座或到城区后换 3×3 大型设施。`,
-    goLabel: '看服务覆盖',
-    target: { spot: svcSpot ?? highSpot, layer: overloadedKind ?? 'school', ...(overloadedKind ? { service: overloadedKind } : {}), what: '高密度街区服务负荷' },
+    title: zh('高密度住宅与服务容量'),
+    body: zh`高层公寓住的人多，小学（${SERVICE_LOAD.school} 人）、诊所（${SERVICE_LOAD.clinic} 人）、派出所（${SERVICE_LOAD.police} 人）、消防站（${SERVICE_LOAD.fire} 人）各有服务上限；超负荷时覆盖会打折，可增设一座或到城区后换 3×3 大型设施。`,
+    goLabel: zh('看服务覆盖'),
+    target: { spot: svcSpot ?? highSpot, layer: overloadedKind ?? 'school', ...(overloadedKind ? { service: overloadedKind } : {}), what: zh('高密度街区服务负荷') },
    });
   }
  }
@@ -231,10 +232,10 @@ export function dueHints(ctx: HintContext): Hint[] {
   if (dirtyHome) {
    push({
     id: 'pollution',
-    title: '工坊烟尘吹到住宅了',
-    body: '小工坊会向周边 6 格散发污染，拉低地价和满意度。在工坊与住宅之间种树、留出距离，或划农田、林场、科技园当隔离带吧。',
-    goLabel: '带我去',
-    target: { spot: buildingSpot(dirtyHome), layer: 'pollution', tool: 'tree', what: '受烟尘影响的住宅' },
+    title: zh('工坊烟尘吹到住宅了'),
+    body: zh('小工坊会向周边 6 格散发污染，拉低地价和满意度。在工坊与住宅之间种树、留出距离，或划农田、林场、科技园当隔离带吧。'),
+    goLabel: zh('带我去'),
+    target: { spot: buildingSpot(dirtyHome), layer: 'pollution', tool: 'tree', what: zh('受烟尘影响的住宅') },
    });
   }
  }
@@ -250,29 +251,29 @@ export function helpParagraphs(): { lead: string; items: { title: string; body: 
  const tramName = MILESTONES[unlockLevel('tram')].name;
  const tramTrackCost = TRACK.cost;
  return {
-  lead: '这是一款慢慢看的城市模拟：你负责铺路、划区、摆公共设施，居民和产业会自己长起来。',
+  lead: zh('这是一款慢慢看的城市模拟：你负责铺路、划区、摆公共设施，居民和产业会自己长起来。'),
   items: [
    {
-    title: '道路与城外连接',
-    body: `建筑在道路 ${ROAD_REACH} 格以内生长；通到地图边缘的道路是城外出入口，只有连着出入口的街区才能搬来新居民并买卖货物。道路分小路（¥${ROAD_LEVELS[2].cost}/格 · 容量 ${ROAD_LEVELS[2].capacity}）、街道（¥${ROAD_LEVELS[1].cost}/格 · ${ROAD_LEVELS[1].capacity}）和大道（¥${ROAD_LEVELS[3].cost}/格 · ${ROAD_LEVELS[3].capacity}），直接拖过已有道路就能改建、只收差价；拖过水面会自动架桥（每格多 ¥${BRIDGE_EXTRA}）。`,
+    title: zh('道路与城外连接'),
+    body: zh`建筑在道路 ${ROAD_REACH} 格以内生长；通到地图边缘的道路是城外出入口，只有连着出入口的街区才能搬来新居民并买卖货物。道路分小路（¥${ROAD_LEVELS[2].cost}/格 · 容量 ${ROAD_LEVELS[2].capacity}）、街道（¥${ROAD_LEVELS[1].cost}/格 · ${ROAD_LEVELS[1].capacity}）和大道（¥${ROAD_LEVELS[3].cost}/格 · ${ROAD_LEVELS[3].capacity}），直接拖过已有道路就能改建、只收差价；拖过水面会自动架桥（每格多 ¥${BRIDGE_EXTRA}）。`,
    },
    {
-    title: '分区、食物与三条产业链',
-    body: '住宅分低 / 中 / 高密度和商住一体，工业分小工坊、科技园、农田和林场。农田种粮 → 工坊加工 → 商店供食物（断粮最伤满意度）；中高密度还要林场 → 工坊做的日用品，高密度还要科技园用城外零件组装的电器。小工坊有烟尘，用农田、林场或树木隔开住宅。',
+    title: zh('分区、食物与三条产业链'),
+    body: zh('住宅分低 / 中 / 高密度和商住一体，工业分小工坊、科技园、农田和林场。农田种粮 → 工坊加工 → 商店供食物（断粮最伤满意度）；中高密度还要林场 → 工坊做的日用品，高密度还要科技园用城外零件组装的电器。小工坊有烟尘，用农田、林场或树木隔开住宅。'),
    },
    {
-    title: '水电、公共设施与容量',
-    body: `水电站按路网送到所有临街建筑，没有水电不会生长；派出所、消防站（各 ${SERVICE_LOAD.police} 人）、小学、社区诊所（各 ${SERVICE_LOAD.school} 人）和街心公园沿道路网覆盖，超负荷时覆盖率会打折。到「城区」里程碑后可在面板切「大型」建 3×3 设施。`,
+    title: zh('水电、公共设施与容量'),
+    body: zh`水电站按路网送到所有临街建筑，没有水电不会生长；派出所、消防站（各 ${SERVICE_LOAD.police} 人）、小学、社区诊所（各 ${SERVICE_LOAD.school} 人）和街心公园沿道路网覆盖，超负荷时覆盖率会打折。到「城区」里程碑后可在面板切「大型」建 3×3 设施。`,
    },
    {
-    title: '公交与路面电车',
-    body: `${busName}（${busPop} 人）解锁公交：路边建公交站，切「线路」点击各站开通即可分流通勤；${tramName}（${tramPop} 人）解锁路面电车，在街道或大道上铺轨（¥${tramTrackCost}/格，小路铺不了）再建电车站连线，电车不怕堵车。`,
+    title: zh('公交与路面电车'),
+    body: zh`${busName}（${busPop} 人）解锁公交：路边建公交站，切「线路」点击各站开通即可分流通勤；${tramName}（${tramPop} 人）解锁路面电车，在街道或大道上铺轨（¥${tramTrackCost}/格，小路铺不了）再建电车站连线，电车不怕堵车。`,
    },
    {
-    title: '扩张、图层与查看原因',
-    body: '开局开放中间 2×2 块，里程碑发扩张名额，在「设置 → ⊞ 扩张地图」买下相邻地块。左侧栏切换交通、食物供应、污染与各项服务覆盖图；浏览工具下点击任何建筑或空分区，左侧会说明入住率、供需或长不起来的原因。',
+    title: zh('扩张、图层与查看原因'),
+    body: zh('开局开放中间 2×2 块，里程碑发扩张名额，在「设置 → ⊞ 扩张地图」买下相邻地块。左侧栏切换交通、食物供应、污染与各项服务覆盖图；浏览工具下点击任何建筑或空分区，左侧会说明入住率、供需或长不起来的原因。'),
    },
   ],
-  foot: '操作提示：浏览模式下拖动平移，其他工具按住空格 / 右键 / 中键拖动，滚轮围绕光标缩放；数字键 1–9 选工具，P 暂停，G 网格，U 地下视图，M 静音，Ctrl+Z 撤销。',
+  foot: zh('操作提示：浏览模式下拖动平移，其他工具按住空格 / 右键 / 中键拖动，滚轮围绕光标缩放；数字键 1–9 选工具，P 暂停，G 网格，U 地下视图，M 静音，Ctrl+Z 撤销。'),
  };
 }

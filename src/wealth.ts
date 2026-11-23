@@ -1,4 +1,5 @@
 // Household wealth tiers, savings accumulation, hysteresis transitions, and diagnostics (#111 step 4). Pure, no DOM.
+import { zh } from './i18n';
 import { City, SAVINGS_CAP, ZONE_OF, clamp01, housesPeople, occOf, uses, type Building, type WealthTier } from './core';
 import { workforceShareOf } from './age';
 import { nurseryCoverage } from './neighborhood';
@@ -17,9 +18,9 @@ export const WEALTH_BANDS = {
 } as const;
 
 export const WEALTH_LABEL: Readonly<Record<WealthTier, string>> = {
- poor: '拮据',
- mid: '小康',
- rich: '宽裕',
+ poor: zh('拮据'),
+ mid: zh('小康'),
+ rich: zh('宽裕'),
 };
 
 export type WealthModifiers = {
@@ -270,35 +271,35 @@ function classifyReason(
  highWage: boolean,
 ): string {
  if (noPay > 1e-6) {
-  if (jobless) return '待业人多，买不起东西';
-  if (commuteLow) return '通勤远扣了工资，买不起东西';
-  if (priceHigh) return '东西贵，收入不够花';
-  if (highTax) return '住宅税偏高，开销吃紧';
-  return '收入不够开销，正在拮据';
+  if (jobless) return zh('待业人多，买不起东西');
+  if (commuteLow) return zh('通勤远扣了工资，买不起东西');
+  if (priceHigh) return zh('东西贵，收入不够花');
+  if (highTax) return zh('住宅税偏高，开销吃紧');
+  return zh('收入不够开销，正在拮据');
  }
  if (draw > 1e-6) {
-  if (jobless) return '待业人多，正动用积蓄';
-  if (commuteLow) return '通勤远扣了工资，正动用积蓄';
-  if (priceHigh) return '东西贵，正动用积蓄';
-  if (highTax) return '住宅税偏高，正动用积蓄';
-  return '收支入不敷出，正动用积蓄';
+  if (jobless) return zh('待业人多，正动用积蓄');
+  if (commuteLow) return zh('通勤远扣了工资，正动用积蓄');
+  if (priceHigh) return zh('东西贵，正动用积蓄');
+  if (highTax) return zh('住宅税偏高，正动用积蓄');
+  return zh('收支入不敷出，正动用积蓄');
  }
  if (tier === 'rich') {
-  if (highWage && !commuteLow) return '工资高、通勤近，结余充裕';
-  if (highWage) return '工资高，结余充裕';
-  return '收支有余，积蓄充裕';
+  if (highWage && !commuteLow) return zh('工资高、通勤近，结余充裕');
+  if (highWage) return zh('工资高，结余充裕');
+  return zh('收支有余，积蓄充裕');
  }
  if (tier === 'poor') {
-  if (jobless) return '待业人多，难攒下积蓄';
-  if (commuteLow) return '通勤远扣了工资';
-  if (priceHigh) return '东西贵，攒钱慢';
-  if (highTax) return '住宅税偏高，攒钱慢';
-  return '工资偏低，积蓄不多';
+  if (jobless) return zh('待业人多，难攒下积蓄');
+  if (commuteLow) return zh('通勤远扣了工资');
+  if (priceHigh) return zh('东西贵，攒钱慢');
+  if (highTax) return zh('住宅税偏高，攒钱慢');
+  return zh('工资偏低，积蓄不多');
  }
- if (commuteLow) return '通勤远扣了工资，结余一般';
- if (priceHigh) return '东西贵，结余一般';
- if (highWage) return '工资高，积蓄正在增加';
- return '收支平稳';
+ if (commuteLow) return zh('通勤远扣了工资，结余一般');
+ if (priceHigh) return zh('东西贵，结余一般');
+ if (highWage) return zh('工资高，积蓄正在增加');
+ return zh('收支平稳');
 }
 
 /** Produce building-card wealth state and a plain-language driver explanation. */

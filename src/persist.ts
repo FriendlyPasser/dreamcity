@@ -2,8 +2,9 @@
 // tight, taking every city with it. Asked once per page load, after the first save that actually committed, so there is
 // something worth keeping. A refusal is never announced; 我的城市 just carries one line suggesting an exported backup.
 // Where navigator.storage.persist is missing (older browsers, some desktop webviews) nothing is asked and nothing is shown.
+import { zh } from './i18n';
 export type PersistState = 'granted' | 'denied' | 'unsupported';
-export const PERSIST_NOTE = '浏览器可能清除存档，建议导出备份';
+export const PERSIST_NOTE = zh('浏览器可能清除存档，建议导出备份');
 type StorageLike = { persist?: () => Promise<boolean>; persisted?: () => Promise<boolean> };
 export async function askPersist(storage: StorageLike | undefined = globalThis.navigator?.storage): Promise<PersistState> {
  if (!storage || typeof storage.persist !== 'function') return 'unsupported';

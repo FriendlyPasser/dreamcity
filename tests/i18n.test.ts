@@ -1,0 +1,74 @@
+// English version (#201): every Chinese text in the interface has an English entry, the browser language picks the
+// default, and switching language changes nothing in the simulation.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import ts from 'typescript';
+import { EN } from '../src/i18n/en';
+import { langFromBrowser, zh, plural, count } from '../src/i18n';
+
+const HAN = /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/;
+const holes = (s: string) => [...new Set([...s.matchAll(/\{(\d+)(?::[^}]*)?\}/g)].map(m => m[1]))].sort().join();
+
+function sourceKeys() {
+ const keys = new Map<string, string>();
+ for (const f of readdirSync('src').filter(f => f.endsWith('.ts'))) {
+  const sf = ts.createSourceFile(f, readFileSync(`src/${f}`, 'utf8'), ts.ScriptTarget.Latest, true);
+  const at = (n: ts.Node) => `${f}:${sf.getLineAndCharacterOfPosition(n.getStart()).line+1}`;
+  const visit = (n: ts.Node) => {
+   if (ts.isCallExpression(n) && n.expression.getText() === 'zh' && n.arguments[0] && ts.isStringLiteralLike(n.arguments[0])) keys.set(n.arguments[0].text, at(n));
+   if (ts.isTaggedTemplateExpression(n) && n.tag.getText() === 'zh') {
+    const t = n.template;
+    keys.set(ts.isNoSubstitutionTemplateLiteral(t) ? t.text : t.templateSpans.reduce((k, s, i) => `${k}{${i}}${s.literal.text}`, t.head.text), at(n));
+   }
+   ts.forEachChild(n, visit);
+  };
+  visit(sf);
+ }
+ return keys;
+}
+
+test('every Chinese text passed to zh() has an English entry with the same values in it', () => {
+ const keys = sourceKeys();
+ assert.ok(keys.size > 1900, `${keys.size} keys`);
+ const missing = [...keys].filter(([k]) => HAN.test(k) && !Object.hasOwn(EN, k)).map(([k, at]) => `${at} ${k}`);
+ assert.deepEqual(missing, []);
+ for (const [k, v] of Object.entries(EN)) {
+  assert.ok(!HAN.test(v), `CJK left in English for ${k}: ${v}`);
+  assert.equal(holes(v), holes(k), `values in ${k} → ${v}`);
+ }
+});
+
+test('the browser language picks the first-launch default: Chinese for zh-*, English otherwise', () => {
+ assert.equal(langFromBrowser(['zh-CN', 'en']), 'zh');
+ assert.equal(langFromBrowser(['zh-TW']), 'zh');
+ assert.equal(langFromBrowser(['en-US', 'zh-CN']), 'en');
+ assert.equal(langFromBrowser(['ja-JP']), 'en');
+ assert.equal(langFromBrowser([]), 'zh');
+ assert.equal(langFromBrowser(undefined), 'zh');
+});
+
+test('Chinese is shown as written; English plurals follow the count', () => {
+ assert.equal(zh`居民 ${3} 人`, '居民 3 人');
+ assert.equal(plural(1, 'house'), 'house');
+ assert.equal(plural(2, 'house'), 'houses');
+ assert.equal(plural('1,200', 'child', 'children'), 'children');
+ assert.equal(count(1, 'stop'), '1 stop');
+});
+
+const run = (lang: string) => JSON.parse(execFileSync(process.execPath, ['--import', 'tsx', 'tests/helpers/lang-run.ts', '120'],
+ { env: { ...process.env, DREAMCITY_LANG: lang }, maxBuffer: 64 << 20 }).toString());
+
+test('the same city plays out day by day the same in Chinese and English, with names in each language', () => {
+ const zhRun = run('zh'), enRun = run('en'), again = run('en');
+ assert.deepEqual(enRun.days, zhRun.days);
+ assert.equal(enRun.city, zhRun.city);
+ assert.deepEqual(again.shops, enRun.shops, 'English names are fixed by the seed and the building');
+ assert.deepEqual(again.addr, enRun.addr);
+ assert.deepEqual(enRun.shops.map((p: [number, string]) => p[0]), zhRun.shops.map((p: [number, string]) => p[0]));
+ assert.equal(enRun.streets.length, zhRun.streets.length);
+ for (const t of [...enRun.shops.map((p: [number, string]) => p[1]), ...enRun.streets, ...enRun.addr.map((p: [number, string]) => p[1])]) assert.ok(!HAN.test(t), t);
+ assert.ok(zhRun.shops.every((p: [number, string]) => HAN.test(p[1])));
+ assert.equal(new Set(enRun.shops.map((p: [number, string]) => p[1])).size, new Set(zhRun.shops.map((p: [number, string]) => p[1])).size);
+});

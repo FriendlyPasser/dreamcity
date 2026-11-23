@@ -1,3 +1,4 @@
+import { zh } from './i18n';
 import { City, ZONE_OF, housesPeople, yuan, specs, type Zone } from './core';
 import { demandOf, GROW_MIN_DEMAND, POLLUTION_EMISSIONS, ROAD_REACH, SERVICES, utilitySupply, serviceBudget, type SimState } from './sim';
 import { landReason, serviceSpot, type Edit } from './edits';
@@ -54,9 +55,9 @@ export function autoStep(city: City, sim: SimState): { edit: Edit } | AutoPause 
  if (refusal) return pause('紧缩暂停建设',refusal);
  const demanded = ([1, 2, 3] as Zone[]).filter(z => demandOf(sim.demand,z)>GROW_MIN_DEMAND).sort((a, b) => demandOf(sim.demand, b)-demandOf(sim.demand, a));
  const zones = demanded.filter(z => !zoneRule(sim,z));
- const noDemand=()=>demanded.length?pause('挑战规则不允许',zoneRule(sim,demanded[0])):pause('暂时没有建设需求','住宅、商业和工业需求均未达到建设门槛，需求回升后会自动重试。');
+ const noDemand=()=>demanded.length?pause('挑战规则不允许',zoneRule(sim,demanded[0])):pause('暂时没有建设需求',zh('住宅、商业和工业需求均未达到建设门槛，需求回升后会自动重试。'));
  if (!zones.length && !city.zones.some(Boolean)) return noDemand();
- const moneyPause=(cost:number,why:string)=>pause('资金不足',`资金不足，需 ${yuan(cost)}（${why}）。`);
+ const moneyPause=(cost:number,why:string)=>pause('资金不足',zh`资金不足，需 ${yuan(cost)}（${why}）。`);
  const n=city.size,land=developmentLand(city),{connected,roads,access,empty,available,reserved}=land,comp=roadComponents(city);
  const homes=buffer(n),polluters=buffer(n),radius=POLLUTION_EMISSIONS.factory!.radius;
  for(let i=0;i<n*n;i++){
@@ -86,8 +87,8 @@ export function autoStep(city: City, sim: SimState): { edit: Edit } | AutoPause 
  const reserve=SERVICES.utility.upkeep+(needsUtility?SERVICES.utility.cost:0);
  const repair=repairRoad(city,sim,roads,connected,comp,empty,reserve,SERVICES.utility.upkeep);
  if(repair)return {edit:repair};
- if(sim.money<reserve)return moneyPause(reserve,needsUtility?'水电站及维护':'水电维护');
- if(needsUtility && serviceBudget(sim,'utility')<=0)return pause('缺水电','水电经费为零，请先恢复水电经费；自动建设不会替你调整预算。');
+ if(sim.money<reserve)return moneyPause(reserve,needsUtility?zh('水电站及维护'):zh('水电维护'));
+ if(needsUtility && serviceBudget(sim,'utility')<=0)return pause('缺水电',zh('水电经费为零，请先恢复水电经费；自动建设不会替你调整预算。'));
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
  if(needsUtility && roads.length){
   const best=utilitySite(city,sim,land,distance);
@@ -111,7 +112,7 @@ export function autoStep(city: City, sim: SimState): { edit: Edit } | AutoPause 
   return utilitySite(preview,{...sim,money:sim.money-cost},developmentLand(preview),distance)>=0;
  }:undefined);
  if(next.edit)return {edit:next.edit};
- if(Number.isFinite(next.needed))return moneyPause(next.needed,'道路及后续水电维护');
+ if(Number.isFinite(next.needed))return moneyPause(next.needed,zh('道路及后续水电维护'));
  let vacant=false,closed=false,water=false;
  for(let i=0;i<n*n;i++){
   const x=i%n,y=(i/n)|0;
@@ -120,13 +121,13 @@ export function autoStep(city: City, sim: SimState): { edit: Edit } | AutoPause 
   else if(city.water(x,y) && !city.roads[i] && !city.zones[i] && !city.at(x,y))water=true;
  }
  if(vacant){
-  if(needsUtility)return pause('缺水电','水电供给不足，已开放空地仍在，但当前路网旁放不下水电站；请接通道路或调整已有布局。');
-  return pause('建设受阻',`已开放空地仍在，但${next.water || next.closed?'水面或未开放地块、':''}已有布局或污染间距阻挡了安全的临街地块；请接通道路或调整布局。`);
+  if(needsUtility)return pause('缺水电',zh('水电供给不足，已开放空地仍在，但当前路网旁放不下水电站；请接通道路或调整已有布局。'));
+  return pause('建设受阻',zh`已开放空地仍在，但${next.water || next.closed?zh('水面或未开放地块、'):''}已有布局或污染间距阻挡了安全的临街地块；请接通道路或调整布局。`);
  }
  if(closed){
   const rule=expandRule(sim);
-  return rule?pause('挑战规则不允许',`${rule}已开放的干地已用完，请调整已有布局。`):pause('地块已用完，需要扩张地图','已开放的干地已用完，其余地块未开放；请在「扩张」购地。');
+  return rule?pause('挑战规则不允许',zh`${rule}已开放的干地已用完，请调整已有布局。`):pause('地块已用完，需要扩张地图',zh('已开放的干地已用完，其余地块未开放；请在「扩张」购地。'));
  }
- if(water)return pause('水面阻挡','剩余空地被水面阻挡，自动建设不会架桥；请手动接通可开发的干地。');
- return pause('地块已用完','整张地图已开放，空地已被已有布局占用；请调整布局释放空间。');
+ if(water)return pause('水面阻挡',zh('剩余空地被水面阻挡，自动建设不会架桥；请手动接通可开发的干地。'));
+ return pause('地块已用完',zh('整张地图已开放，空地已被已有布局占用；请调整布局释放空间。'));
 }

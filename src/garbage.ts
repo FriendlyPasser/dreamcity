@@ -1,3 +1,4 @@
+import { zh } from './i18n';
 import { ZONE_OF, housesPeople, type Building, type City } from './core';
 import { buildingAccess, neighbours, type Trip } from './traffic';
 import { TRUCK } from './freight';
@@ -8,10 +9,10 @@ export const WASTE_KINDS: WasteKind[] = ['garbage', 'landfill', 'incinerator', '
 export const isWaste = (k: string): k is WasteKind => (WASTE_KINDS as string[]).includes(k);
 export const GARBAGE = { home: .06, shop: .025, industry: .035, trashCap: 100, storeCap: 600, collect: 120, radius: 20, landfillCap: 180000, wood: .6, parts: .3, power: 3, landPenalty: .01, happyPenalty: .04, sortingPenalty: .01, conversion: 1200 } as const;
 export const WASTE: Record<WasteKind, { label: string; cost: number; upkeep: number; throughput: number; desc: string }> = {
- garbage: { label: '垃圾站', cost: 1200, upkeep: 60, throughput: 0, desc: '沿街收集垃圾，暂存后送往处理设施' },
- landfill: { label: '填埋场', cost: 1800, upkeep: 70, throughput: 180, desc: '处理便宜，填满后可以改造成公园' },
- incinerator: { label: '焚烧厂', cost: 8500, upkeep: 280, throughput: 480, desc: '焚烧垃圾，余热供应一点水电' },
- recycler: { label: '回收中心', cost: 4500, upkeep: 150, throughput: 100, desc: '把可回收垃圾变成木材和零件' },
+ garbage: { label: zh('垃圾站'), cost: 1200, upkeep: 60, throughput: 0, desc: zh('沿街收集垃圾，暂存后送往处理设施') },
+ landfill: { label: zh('填埋场'), cost: 1800, upkeep: 70, throughput: 180, desc: zh('处理便宜，填满后可以改造成公园') },
+ incinerator: { label: zh('焚烧厂'), cost: 8500, upkeep: 280, throughput: 480, desc: zh('焚烧垃圾，余热供应一点水电') },
+ recycler: { label: zh('回收中心'), cost: 4500, upkeep: 150, throughput: 100, desc: zh('把可回收垃圾变成木材和零件') },
 };
 export const trashSource = (b: Pick<Building, 'kind'>) => housesPeople(ZONE_OF[b.kind]) || ['shop', 'factory', 'lab'].includes(b.kind);
 export const trashRatio = (b: Pick<Building, 'trash'>) => Math.max(0, Math.min(1, (b.trash ?? 0)/GARBAGE.trashCap));

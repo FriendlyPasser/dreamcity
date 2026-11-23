@@ -1,14 +1,15 @@
 // Calendar, seasons, day–night light and weather. Pure functions: no DOM, no PixiJS.
 // Day 0 is 1 September so a new city opens in ginkgo season.
+import { zh } from './i18n';
 export const CAL_START = 240;
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
-export const SEASON_LABEL: Record<Season, string> = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
+export const SEASON_LABEL: Record<Season, string> = { spring: zh('春'), summer: zh('夏'), autumn: zh('秋'), winter: zh('冬') };
 export const monthOf = (day: number) => Math.floor((day+CAL_START)%360/30); // 0 = January
-export const monthLabel = (day: number) => `建城第 ${Math.floor(day/360)+1} 年 · ${monthOf(day)+1} 月`;
+export const monthLabel = (day: number) => zh`建城第 ${Math.floor(day/360)+1} 年 · ${monthOf(day)+1} 月`;
 const SEASONS: Season[] = ['winter','winter','spring','spring','spring','summer','summer','summer','autumn','autumn','autumn','winter'];
 export const seasonOf = (day: number) => SEASONS[monthOf(day)];
 // Years count from the founding day; months and days follow the calendar.
-export function dateLabel(day: number) { return `建城第 ${Math.floor(day/360)+1} 年 · ${monthOf(day)+1} 月 ${(day+CAL_START)%30+1} 日`; }
+export function dateLabel(day: number) { return zh`建城第 ${Math.floor(day/360)+1} 年 · ${monthOf(day)+1} 月 ${(day+CAL_START)%30+1} 日`; }
 // One visual day lasts DAY_SECONDS of unpaused real time, whatever the game speed, so fast-forward never strobes.
 export const DAY_SECONDS = 150;
 const mixc = (a: number, b: number, t: number) => { const m = (s: number) => Math.round(((a>>s)&255)*(1-t)+((b>>s)&255)*t); return m(16)<<16|m(8)<<8|m(0); };
@@ -25,7 +26,7 @@ export function daylight(t: number) {
 }
 export const clockLabel = (t: number) => { const m = Math.floor((((t%1)+1)%1)*1440); return `${String(Math.floor(m/60)).padStart(2, '0')}:${String(m%60).padStart(2, '0')}`; };
 export type Weather = 'clear' | 'cloudy' | 'rain' | 'snow';
-export const WEATHER_LABEL: Record<Weather, string> = { clear: '晴', cloudy: '多云', rain: '小雨', snow: '小雪' };
+export const WEATHER_LABEL: Record<Weather, string> = { clear: zh('晴'), cloudy: zh('多云'), rain: zh('小雨'), snow: zh('小雪') };
 // Weather for a visual day, by season. Deterministic so the same day always looks the same.
 export function weatherOf(index: number, season: Season): Weather {
  let h = Math.imul(index+1, 2654435761)>>>0; h ^= h>>>15; h = Math.imul(h, 2246822519)>>>0; h ^= h>>>13;

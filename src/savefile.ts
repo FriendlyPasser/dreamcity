@@ -82,6 +82,7 @@
 // 49  Wild nature (#196): only newly generated landscapes have wild trees and seed-based ground cover.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
+import { zh } from './i18n';
 import { isTaxes } from './taxes';
 import { CHAIN_LAYER, STAGES } from './industry';
 import { CHAINS } from './chains';
@@ -90,7 +91,7 @@ import { GARBAGE, isWaste, trashSource } from './garbage';
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
 import { defaultAgeOf, noPopYear } from './age';
 import { noYearFlow } from './yearbook';
-import { upgradeState, newBudgets, HISTORY_MONTHS, EVENT_SALT, type SimState, type MonthPoint, type MonthBreakdown } from './sim';
+import { upgradeState, forThisLanguage, newBudgets, HISTORY_MONTHS, EVENT_SALT, type SimState, type MonthPoint, type MonthBreakdown } from './sim';
 import { NEED_KINDS, noPopFlow } from './people';
 import { MAX_TRACES, TRACE_KINDS, SOFT_EVENTS } from './events';
 import { FESTIVALS } from './festivals';
@@ -132,14 +133,14 @@ const isObj = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !
 export const toStored = (g: SaveGame): StoredSave => ({ format: SAVE_FORMAT, version: SAVE_VERSION, savedAt: g.savedAt, city: g.city, sim: g.sim });
 // Which version a raw object is, or a corrupt error when it is not a save at all.
 export function versionOf(raw: unknown): number {
- if (!isObj(raw)) return corrupt('不是存档数据');
+ if (!isObj(raw)) return corrupt(zh('不是存档数据'));
  if (raw.format === SAVE_FORMAT) {
-  if (typeof raw.version !== 'number' || !Number.isInteger(raw.version) || raw.version < 1) return corrupt('版本号无效');
+  if (typeof raw.version !== 'number' || !Number.isInteger(raw.version) || raw.version < 1) return corrupt(zh('版本号无效'));
   return raw.version;
  }
- if ('format' in raw) return corrupt('不是梦城存档');
+ if ('format' in raw) return corrupt(zh('不是梦城存档'));
  if (isObj(raw.city) && isObj(raw.sim)) return 1;
- return corrupt('缺少城市或模拟数据');
+ return corrupt(zh('缺少城市或模拟数据'));
 }
 // MIGRATIONS[v] turns a version-v save into version v+1.
 export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
@@ -147,7 +148,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  2: raw => ({ ...raw, version: 3, sim: isObj(raw.sim) ? { ...raw.sim, history: [], historyFrom: raw.sim.day } : raw.sim }),
  3: raw => ({ ...raw, version: 4, sim: isObj(raw.sim) ? {
    ...raw.sim,
-   cityName: typeof raw.sim.cityName === 'string' ? raw.sim.cityName : '未命名街区',
+   cityName: typeof raw.sim.cityName === 'string' ? raw.sim.cityName : zh('未命名街区'),
    goalsDone: Array.isArray(raw.sim.goalsDone) ? raw.sim.goalsDone : [],
    facade: raw.sim.facade === 1 ? 1 : 0,
    pendingEvent: typeof raw.sim.pendingEvent === 'string' ? raw.sim.pendingEvent : null,
@@ -284,9 +285,9 @@ const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]
 // to: stop at that version (tests check one step at a time); every load goes all the way.
 export function migrate(raw: unknown, to = SAVE_VERSION): Raw {
  let v = versionOf(raw), cur = raw as Raw;
- if (v > SAVE_VERSION) throw new SaveContentError('version', `存档版本 ${v}，当前游戏只支持到版本 ${SAVE_VERSION}`);
+ if (v > SAVE_VERSION) throw new SaveContentError('version', zh`存档版本 ${v}，当前游戏只支持到版本 ${SAVE_VERSION}`);
  while (v < to) {
-  const step = MIGRATIONS[v]; if (!step) return corrupt(`无法从版本 ${v} 升级`);
+  const step = MIGRATIONS[v]; if (!step) return corrupt(zh`无法从版本 ${v} 升级`);
   cur = step(cur); v++;
  }
  return cur;
@@ -301,17 +302,17 @@ function checkSavings(v: unknown): Uint8Array {
  let out: Uint8Array;
  if (v instanceof Uint8Array) out = v.slice();
  else if (Array.isArray(v)) {
-  if (!v.every(isByte)) corrupt('居民积蓄数据无效');
+  if (!v.every(isByte)) corrupt(zh('居民积蓄数据无效'));
   out = Uint8Array.from(v);
  } else {
-  return corrupt('居民积蓄数据无效');
+  return corrupt(zh('居民积蓄数据无效'));
  }
- if (out.byteLength % 8 !== 0) return corrupt('居民积蓄数据长度无效');
+ if (out.byteLength % 8 !== 0) return corrupt(zh('居民积蓄数据长度无效'));
  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
  for (let off = 0; off < out.byteLength; off += 8) {
   const id = view.getUint32(off, true);
   const raw = view.getUint32(off + 4, true);
-  if (id < 1 || raw > SAVINGS_RAW_MAX) return corrupt('居民积蓄数据无效');
+  if (id < 1 || raw > SAVINGS_RAW_MAX) return corrupt(zh('居民积蓄数据无效'));
  }
  return out;
 }
@@ -319,89 +320,89 @@ function checkSavings(v: unknown): Uint8Array {
 function bytes(v: unknown, n: number, max: number, what: string): Uint8Array {
  let out: Uint8Array;
  if (v instanceof Uint8Array) out = v.slice();
- else if (Array.isArray(v)) { if (!v.every(x => int(x, 0, 255))) corrupt(`${what}含有非法数值`); out = Uint8Array.from(v as number[]); }
- else return corrupt(`${what}缺失`);
- if (out.length !== n) corrupt(`${what}长度 ${out.length}，应为 ${n}（数据可能被截断）`);
- for (let i = 0; i < out.length; i++) if (out[i] > max) corrupt(`${what}第 ${i} 格的值 ${out[i]} 无效`);
+ else if (Array.isArray(v)) { if (!v.every(x => int(x, 0, 255))) corrupt(zh`${what}含有非法数值`); out = Uint8Array.from(v as number[]); }
+ else return corrupt(zh`${what}缺失`);
+ if (out.length !== n) corrupt(zh`${what}长度 ${out.length}，应为 ${n}（数据可能被截断）`);
+ for (let i = 0; i < out.length; i++) if (out[i] > max) corrupt(zh`${what}第 ${i} 格的值 ${out[i]} 无效`);
  return out;
 }
 function checkCity(raw: unknown): CityData {
- if (!isObj(raw)) return corrupt('城市数据缺失');
+ if (!isObj(raw)) return corrupt(zh('城市数据缺失'));
  const size = raw.size ?? LEGACY_SIZE;
- if (!int(size, MIN_SIZE, MAX_SIZE)) corrupt(`地图尺寸 ${String(size)} 无效`);
+ if (!int(size, MIN_SIZE, MAX_SIZE)) corrupt(zh`地图尺寸 ${String(size)} 无效`);
  const n = size as number, N = n*n;
- const roads = bytes(raw.roads, N, ROAD_MAX, '道路数据'), zones = bytes(raw.zones, N, ZONES, '分区数据');
+ const roads = bytes(raw.roads, N, ROAD_MAX, zh('道路数据')), zones = bytes(raw.zones, N, ZONES, zh('分区数据'));
  // #58: terrain and open blocks are optional (older saves: flat and fully open).
- const terrain = raw.terrain === undefined ? undefined : bytes(raw.terrain, N, 1, '地形数据');
- const B = Math.ceil(n/BLOCK), open = raw.open === undefined ? undefined : bytes(raw.open, B*B, 1, '地块开放数据');
+ const terrain = raw.terrain === undefined ? undefined : bytes(raw.terrain, N, 1, zh('地形数据'));
+ const B = Math.ceil(n/BLOCK), open = raw.open === undefined ? undefined : bytes(raw.open, B*B, 1, zh('地块开放数据'));
  const cleanSavings = raw.savings === undefined ? undefined : checkSavings(raw.savings);
  let land: CityData['land'];
  if (raw.land !== undefined) {
   const l = raw.land as Raw;
-  if (!isObj(l) || !['plain', 'valley', 'bay'].includes(l.preset as string) || !int(l.seed, 0, 2**31-1)) corrupt('地形预设无效');
-  if (l.nature !== undefined && l.nature !== 1) corrupt('自然地貌版本无效');
+  if (!isObj(l) || !['plain', 'valley', 'bay'].includes(l.preset as string) || !int(l.seed, 0, 2**31-1)) corrupt(zh('地形预设无效'));
+  if (l.nature !== undefined && l.nature !== 1) corrupt(zh('自然地貌版本无效'));
   land = { preset: l.preset as 'plain', seed: l.seed as number };
   if (l.nature === 1) land.nature = 1;
  }
- if (!Array.isArray(raw.buildings)) corrupt('建筑列表缺失');
+ if (!Array.isArray(raw.buildings)) corrupt(zh('建筑列表缺失'));
  const grid = new Int32Array(N), seen = new Set<number>(), buildings: Building[] = [];
  let maxId = 0;
  for (const [k, b] of (raw.buildings as unknown[]).entries()) {
-  if (!isObj(b)) corrupt(`第 ${k+1} 栋建筑数据无效`);
-  const o = b as Raw, at = `建筑 #${String(o.id)}`;
-  if (!int(o.id, 1, 2**31-1)) corrupt(`第 ${k+1} 栋建筑的 id 无效`);
+  if (!isObj(b)) corrupt(zh`第 ${k+1} 栋建筑数据无效`);
+  const o = b as Raw, at = zh`建筑 #${String(o.id)}`;
+  if (!int(o.id, 1, 2**31-1)) corrupt(zh`第 ${k+1} 栋建筑的 id 无效`);
   const id = o.id as number;
-  if (seen.has(id)) corrupt(`建筑 id ${id} 重复`);
+  if (seen.has(id)) corrupt(zh`建筑 id ${id} 重复`);
   seen.add(id); maxId = Math.max(maxId, id);
-  if (typeof o.kind !== 'string' || !Object.hasOwn(specs, o.kind)) corrupt(`${at} 的类型「${String(o.kind)}」未知`);
+  if (typeof o.kind !== 'string' || !Object.hasOwn(specs, o.kind)) corrupt(zh`${at} 的类型「${String(o.kind)}」未知`);
   const maxSide = o.kind === 'airport' ? 6 : MAX_SIDE;
-  if (!int(o.w, 1, maxSide) || !int(o.d, 1, maxSide)) corrupt(`${at} 的占地尺寸无效`);
-  if (!int(o.x, 0, n-1) || !int(o.y, 0, n-1) || (o.x as number)+(o.w as number) > n || (o.y as number)+(o.d as number) > n) corrupt(`${at} 的占地超出地图`);
-  if (!int(o.floors, 0, MAX_FLOORS)) corrupt(`${at} 的层数无效`);
-  if (!int(o.color, 0, 255) || !int(o.variant, 0, 255)) corrupt(`${at} 的外观数据无效`);
-  if (isLandmark(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的地标占地无效`);
-  if (isLarge(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的大型设施占地无效`);
-  if ((o.kind === 'station' || o.kind === 'pier' || o.kind === 'airport') && (o.w !== specs[o.kind].w || o.d !== specs[o.kind].d)) corrupt(`${at} 的客运设施占地无效`);
-  if (o.kind === 'airport' && buildings.some(b => b.kind === 'airport')) corrupt('地方小机场每座城市只能有一座');
-  if (isFreight(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(`${at} 的货运设施占地无效`);
+  if (!int(o.w, 1, maxSide) || !int(o.d, 1, maxSide)) corrupt(zh`${at} 的占地尺寸无效`);
+  if (!int(o.x, 0, n-1) || !int(o.y, 0, n-1) || (o.x as number)+(o.w as number) > n || (o.y as number)+(o.d as number) > n) corrupt(zh`${at} 的占地超出地图`);
+  if (!int(o.floors, 0, MAX_FLOORS)) corrupt(zh`${at} 的层数无效`);
+  if (!int(o.color, 0, 255) || !int(o.variant, 0, 255)) corrupt(zh`${at} 的外观数据无效`);
+  if (isLandmark(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(zh`${at} 的地标占地无效`);
+  if (isLarge(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(zh`${at} 的大型设施占地无效`);
+  if ((o.kind === 'station' || o.kind === 'pier' || o.kind === 'airport') && (o.w !== specs[o.kind].w || o.d !== specs[o.kind].d)) corrupt(zh`${at} 的客运设施占地无效`);
+  if (o.kind === 'airport' && buildings.some(b => b.kind === 'airport')) corrupt(zh('地方小机场每座城市只能有一座'));
+  if (isFreight(o.kind as Kind) && (o.w !== 3 || o.d !== 3)) corrupt(zh`${at} 的货运设施占地无效`);
   const kind = o.kind as Kind;
   if (kind === 'university') {
-   if (o.w !== 4 || o.d !== 4) corrupt(`${at} 的大学占地无效`);
-   if (buildings.some(b => b.kind === 'university')) corrupt('大学每座城市只能有一座');
+   if (o.w !== 4 || o.d !== 4) corrupt(zh`${at} 的大学占地无效`);
+   if (buildings.some(b => b.kind === 'university')) corrupt(zh('大学每座城市只能有一座'));
   }
-  if ((kind === 'library' || kind === 'nursery' || isCulture(kind) || isClean(kind)) && (o.w !== specs[kind].w || o.d !== specs[kind].d)) corrupt(`${at} 的街区设施占地无效`);
-  if (isWaste(kind) && (o.w !== specs[kind].w || o.d !== specs[kind].d)) corrupt(`${at} 的垃圾设施占地无效`);
+  if ((kind === 'library' || kind === 'nursery' || isCulture(kind) || isClean(kind)) && (o.w !== specs[kind].w || o.d !== specs[kind].d)) corrupt(zh`${at} 的街区设施占地无效`);
+  if (isWaste(kind) && (o.w !== specs[kind].w || o.d !== specs[kind].d)) corrupt(zh`${at} 的垃圾设施占地无效`);
   for (const [key, allowed, cap] of [['trash', trashSource({ kind }), GARBAGE.trashCap], ['store', kind === 'garbage', GARBAGE.storeCap], ['recyclable', kind === 'garbage', typeof o.store === 'number' ? o.store : 0], ['fill', kind === 'landfill', GARBAGE.landfillCap]] as const) {
-   if (o[key] !== undefined && (!allowed || !fin(o[key]) || (o[key] as number) < 0 || (o[key] as number) > cap)) corrupt(`${at} 的 ${key} 无效`);
+   if (o[key] !== undefined && (!allowed || !fin(o[key]) || (o[key] as number) < 0 || (o[key] as number) > cap)) corrupt(zh`${at} 的 ${key} 无效`);
   }
-  if (o.kind === 'decor' && (!int(o.variant, 0, DECORS.length-1) || o.w !== 1 || o.d !== 1)) corrupt(`${at} 的装饰类型无效`);
-  if (o.occ !== undefined && !(fin(o.occ) && (o.occ as number) >= 0 && (o.occ as number) <= 1)) corrupt(`${at} 的入住率无效`);
-  if (o.edu !== undefined && !(fin(o.edu) && (o.edu as number) >= 0 && (o.edu as number) <= 1)) corrupt(`${at} 的受教育程度无效`);
-  if (o.health !== undefined && !(fin(o.health) && (o.health as number) >= 0 && (o.health as number) <= 1)) corrupt(`${at} 的健康度无效`);
+  if (o.kind === 'decor' && (!int(o.variant, 0, DECORS.length-1) || o.w !== 1 || o.d !== 1)) corrupt(zh`${at} 的装饰类型无效`);
+  if (o.occ !== undefined && !(fin(o.occ) && (o.occ as number) >= 0 && (o.occ as number) <= 1)) corrupt(zh`${at} 的入住率无效`);
+  if (o.edu !== undefined && !(fin(o.edu) && (o.edu as number) >= 0 && (o.edu as number) <= 1)) corrupt(zh`${at} 的受教育程度无效`);
+  if (o.health !== undefined && !(fin(o.health) && (o.health as number) >= 0 && (o.health as number) <= 1)) corrupt(zh`${at} 的健康度无效`);
   let cleanAge: AgeShare | undefined;
   if (o.age !== undefined) {
    const rawAge = o.age;
-   if (!Array.isArray(rawAge) || rawAge.length !== 3) return corrupt(`${at} 的年龄比例无效`);
+   if (!Array.isArray(rawAge) || rawAge.length !== 3) return corrupt(zh`${at} 的年龄比例无效`);
    const [c, a, s] = rawAge as unknown[];
-   if (!fin(c) || !fin(a) || !fin(s)) return corrupt(`${at} 的年龄比例无效`);
-   if ((c as number) < 0 || (c as number) > 1 || (a as number) < 0 || (a as number) > 1 || (s as number) < 0 || (s as number) > 1) return corrupt(`${at} 的年龄比例无效`);
+   if (!fin(c) || !fin(a) || !fin(s)) return corrupt(zh`${at} 的年龄比例无效`);
+   if ((c as number) < 0 || (c as number) > 1 || (a as number) < 0 || (a as number) > 1 || (s as number) < 0 || (s as number) > 1) return corrupt(zh`${at} 的年龄比例无效`);
    const ageSum = (c as number) + (a as number) + (s as number);
-   if (ageSum < 0.99 || ageSum > 1.01) return corrupt(`${at} 的年龄比例之和无效`);
+   if (ageSum < 0.99 || ageSum > 1.01) return corrupt(zh`${at} 的年龄比例之和无效`);
    cleanAge = [c as number, a as number, s as number];
   }
   let cleanWealth: WealthTier | undefined;
   if (o.wealth !== undefined) {
-   if (!isWealthTier(o.wealth)) return corrupt(`${at} 的富裕档位无效`);
+   if (!isWealthTier(o.wealth)) return corrupt(zh`${at} 的富裕档位无效`);
    if (o.wealth !== 'mid') cleanWealth = o.wealth;
   }
   const x = o.x as number, y = o.y as number, w = o.w as number, d = o.d as number;
   for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) {
-   const c = j*n+i; if (grid[c]) corrupt(`${at} 与建筑 #${grid[c]} 占地重叠`); grid[c] = id;
+   const c = j*n+i; if (grid[c]) corrupt(zh`${at} 与建筑 #${grid[c]} 占地重叠`); grid[c] = id;
   }
-  if (terrain) for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) if (terrain[j*n+i]) corrupt(`${at} 建在水面上`);
+  if (terrain) for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) if (terrain[j*n+i]) corrupt(zh`${at} 建在水面上`);
   const clean: Building = { id, x, y, w, d, floors: o.floors as number, color: o.color as number, kind: o.kind as Kind, variant: o.variant as number };
   if (o.wild !== undefined) {
-   if (kind !== 'tree' || w !== 1 || d !== 1 || o.wild !== true) corrupt(`${at} 的野生树木标记无效`);
+   if (kind !== 'tree' || w !== 1 || d !== 1 || o.wild !== true) corrupt(zh`${at} 的野生树木标记无效`);
    clean.wild = true;
   }
   if (o.occ !== undefined) clean.occ = o.occ as number;
@@ -425,19 +426,19 @@ function checkCity(raw: unknown): CityData {
 const MONTH_KEYS: (keyof MonthPoint)[] = ['day', 'pop', 'jobs', 'employed', 'jobless', 'stranded', 'income', 'upkeep', 'money', 'happiness', 'commute', 'food', 'fed', 'imports', 'exports'];
 const DETAIL_NUMS = ['taxR', 'taxC', 'taxI', 'fares', 'rewards', 'roads', 'freight', 'trees', 'transit', 'loanInterest', 'loanRepay'] as const;
 function checkFundingSpend(raw: unknown, field: string): FundingSpend {
- if (!isObj(raw)) return corrupt(`模拟状态 ${field} 无效`);
- for (const k of FUNDING_KEYS) if (!fin(raw[k]) || (raw[k] as number) < 0) corrupt(`模拟状态 ${field}.${k} 无效`);
+ if (!isObj(raw)) return corrupt(zh`模拟状态 ${field} 无效`);
+ for (const k of FUNDING_KEYS) if (!fin(raw[k]) || (raw[k] as number) < 0) corrupt(zh`模拟状态 ${field}.${k} 无效`);
  return Object.fromEntries(FUNDING_KEYS.map(k => [k, raw[k]])) as FundingSpend;
 }
 function checkMonthDetail(raw: unknown): MonthBreakdown {
- if (!isObj(raw)) return corrupt('模拟状态 history.detail 无效');
- for (const k of ['installments', 'reserveInterest'] as const) if (raw[k] !== undefined && (!fin(raw[k]) || (raw[k] as number) < 0)) corrupt(`模拟状态 history.detail.${k} 无效`);
- for (const k of DETAIL_NUMS) if (!fin(raw[k]) || (raw[k] as number) < 0) corrupt(`模拟状态 history.detail.${k} 无效`);
- if (raw.touristTax !== undefined && (!fin(raw.touristTax) || (raw.touristTax as number) < 0 || (raw.touristTax as number) > (raw.taxC as number))) corrupt('模拟状态 history.detail.touristTax 无效');
+ if (!isObj(raw)) return corrupt(zh('模拟状态 history.detail 无效'));
+ for (const k of ['installments', 'reserveInterest'] as const) if (raw[k] !== undefined && (!fin(raw[k]) || (raw[k] as number) < 0)) corrupt(zh`模拟状态 history.detail.${k} 无效`);
+ for (const k of DETAIL_NUMS) if (!fin(raw[k]) || (raw[k] as number) < 0) corrupt(zh`模拟状态 history.detail.${k} 无效`);
+ if (raw.touristTax !== undefined && (!fin(raw.touristTax) || (raw.touristTax as number) < 0 || (raw.touristTax as number) > (raw.taxC as number))) corrupt(zh('模拟状态 history.detail.touristTax 无效'));
  const rl = raw.roadByLevel;
- if (!Array.isArray(rl) || rl.length !== 3 || !rl.every(v => fin(v) && (v as number) >= 0)) return corrupt('模拟状态 history.detail.roadByLevel 无效');
- if (!isObj(raw.svc)) return corrupt('模拟状态 history.detail.svc 无效');
- for (const k of SERVICE_KINDS) if (!fin(raw.svc[k]) || (raw.svc[k] as number) < 0) corrupt(`模拟状态 history.detail.svc.${k} 无效`);
+ if (!Array.isArray(rl) || rl.length !== 3 || !rl.every(v => fin(v) && (v as number) >= 0)) return corrupt(zh('模拟状态 history.detail.roadByLevel 无效'));
+ if (!isObj(raw.svc)) return corrupt(zh('模拟状态 history.detail.svc 无效'));
+ for (const k of SERVICE_KINDS) if (!fin(raw.svc[k]) || (raw.svc[k] as number) < 0) corrupt(zh`模拟状态 history.detail.svc.${k} 无效`);
  return {
   touristTax: fin(raw.touristTax) && (raw.touristTax as number) >= 0 ? raw.touristTax as number : 0,
   taxR: raw.taxR as number, taxC: raw.taxC as number, taxI: raw.taxI as number, fares: raw.fares as number, rewards: raw.rewards as number,
@@ -451,7 +452,7 @@ function checkMonthDetail(raw: unknown): MonthBreakdown {
  };
 }
 function checkBuildingHistory(s: SimState) {
- const bad = () => corrupt('模拟状态 building history 无效');
+ const bad = () => corrupt(zh('模拟状态 building history 无效'));
  if (!isObj(s.buildingSums)) bad();
  for (const [id, sum] of Object.entries(s.buildingSums)) {
   if (!int(Number(id), 1, 1e9) || !isObj(sum) || !int(sum.days, 1, 30) || !fin(sum.turnover) || sum.turnover < 0 || !fin(sum.profit)
@@ -480,13 +481,13 @@ function checkBuildingHistory(s: SimState) {
 }
 
 function checkSim(raw: unknown): SimState {
- if (!isObj(raw)) return corrupt('模拟状态缺失');
- if (raw.installments !== undefined && (!Array.isArray(raw.installments) || !raw.installments.every(isObj))) corrupt('模拟状态 installments 无效');
- if (!isObj(raw.funding) || !FUNDING_KEYS.every(k => isFundingChoice(k, (raw.funding as Raw)[k]))) corrupt('模拟状态 funding 无效');
+ if (!isObj(raw)) return corrupt(zh('模拟状态缺失'));
+ if (raw.installments !== undefined && (!Array.isArray(raw.installments) || !raw.installments.every(isObj))) corrupt(zh('模拟状态 installments 无效'));
+ if (!isObj(raw.funding) || !FUNDING_KEYS.every(k => isFundingChoice(k, (raw.funding as Raw)[k]))) corrupt(zh('模拟状态 funding 无效'));
  const fundingBook = checkFundingSpend(raw.fundingBook, 'fundingBook');
- for (const k of ['taxes', 'ledger', 'demand', 'food', 'daily', 'appl', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
- if (raw.lines !== undefined && (!Array.isArray(raw.lines) || !raw.lines.every(isObj) || raw.lines.length > MAX_LINES)) corrupt('模拟状态 lines 无效');
- const s = upgradeState(structuredClone(dropWishes(raw)) as Partial<SimState>), bad = (what: string) => corrupt(`模拟状态 ${what} 无效`);
+ for (const k of ['taxes', 'ledger', 'demand', 'food', 'daily', 'appl', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(zh`模拟状态 ${k} 无效`);
+ if (raw.lines !== undefined && (!Array.isArray(raw.lines) || !raw.lines.every(isObj) || raw.lines.length > MAX_LINES)) corrupt(zh('模拟状态 lines 无效'));
+ const s = forThisLanguage(upgradeState(structuredClone(dropWishes(raw)) as Partial<SimState>)), bad = (what: string) => corrupt(zh`模拟状态 ${what} 无效`);
  checkBuildingHistory(s);
  s.fundingBook = fundingBook;
  if (!int(s.busRiders, 0, s.riders)) bad('busRiders');
@@ -557,7 +558,7 @@ function checkSim(raw: unknown): SimState {
  }
  for (const k of ['money', 'pop', 'jobs', 'lastIncome', 'lastUpkeep', 'commute', 'happiness', 'budget'] as const) if (!fin(s[k])) bad(k);
  if (!int(s.rng, -(2**31), 2**31-1)) bad('rng');
- if (s.pop < 0 || s.jobs < 0 || s.commute < 0) bad('人口 / 岗位 / 通勤');
+ if (s.pop < 0 || s.jobs < 0 || s.commute < 0) bad(zh('人口 / 岗位 / 通勤'));
  if (s.happiness < 0 || s.happiness > 1) bad('happiness');
  if (raw.sorting !== undefined && typeof raw.sorting !== 'boolean') bad('sorting');
  if (s.budget <= 0 || s.budget > 3) bad('budget');
@@ -703,7 +704,7 @@ export function readSave(raw: unknown): SaveGame {
  const savedAt = fin(m.savedAt) ? m.savedAt as number : 0;
  const city = checkCity(m.city), sim = checkSim(m.sim);
  const size = city.size ?? LEGACY_SIZE;
- if (sim.tunnels.some(i => i >= size*size)) corrupt('模拟状态 tunnels 无效');
+ if (sim.tunnels.some(i => i >= size*size)) corrupt(zh('模拟状态 tunnels 无效'));
  return { city, sim, savedAt, ...(gateFix ? { gateFix } : {}) };
 }
 // The city a save loads into; older, smaller maps are centred (City.from). A save from before city gates gets its free road
@@ -730,11 +731,11 @@ export function decodeSaveFile(text: string): SaveGame & { album?: AlbumPhoto[] 
   raw = JSON.parse(text, (_k, v) => {
    if (isObj(v) && v[INF] === true && Object.keys(v).length === 1) return Infinity;
    if (isObj(v) && typeof v[B64] === 'string' && Object.keys(v).length === 1) {
-    try { return fromBase64(v[B64] as string); } catch { return corrupt('二进制字段编码损坏'); }
+    try { return fromBase64(v[B64] as string); } catch { return corrupt(zh('二进制字段编码损坏')); }
    }
    return v;
   });
- } catch (e) { if (e instanceof SaveContentError) throw e; return corrupt('文件不是有效的 JSON（可能不完整）'); }
+ } catch (e) { if (e instanceof SaveContentError) throw e; return corrupt(zh('文件不是有效的 JSON（可能不完整）')); }
  const g = readSave(raw), album = isObj(raw) ? checkAlbum(raw.album) : [];
  return album.length ? { ...g, album } : g;
 }

@@ -1,3 +1,4 @@
+import { zh } from './i18n';
 import { specs, type Building, type City, type CleanKind, type CultureKind, type Kind, type Point } from './core';
 import { sideTouches } from './freight';
 
@@ -6,17 +7,17 @@ export const CLEAN_KINDS: readonly CleanKind[] = ['solar', 'windmill'];
 export const isCulture = (k: Kind): k is CultureKind => (CULTURE_KINDS as readonly Kind[]).includes(k);
 export const isClean = (k: Kind): k is CleanKind => (CLEAN_KINDS as readonly Kind[]).includes(k);
 export const CULTURE = {
- shrine: { label: specs.shrine.label, cost: 1600, upkeep: 55, reach: 8, cheer: .055, desc: '鸟居前的街坊一起过节，也有旅人来参拜' },
- bathhouse: { label: specs.bathhouse.label, cost: 1300, upkeep: 55, reach: 4, cheer: .055, desc: '一池热水，住在附近的人下班后能歇一歇' },
- community: { label: specs.community.label, cost: 1800, upkeep: 70, reach: 5, cheer: .065, desc: '傍晚亮着灯，附近的邻居来这里做手工、聊聊天' },
+ shrine: { label: specs.shrine.label, cost: 1600, upkeep: 55, reach: 8, cheer: .055, desc: zh('鸟居前的街坊一起过节，也有旅人来参拜') },
+ bathhouse: { label: specs.bathhouse.label, cost: 1300, upkeep: 55, reach: 4, cheer: .055, desc: zh('一池热水，住在附近的人下班后能歇一歇') },
+ community: { label: specs.community.label, cost: 1800, upkeep: 70, reach: 5, cheer: .065, desc: zh('傍晚亮着灯，附近的邻居来这里做手工、聊聊天') },
 } as const;
 export const CLEAN = {
- solar: { label: specs.solar.label, cost: 400, upkeep: 28, capacity: 120, desc: '悄悄晒着太阳，可以挨着铺成一片' },
- windmill: { label: specs.windmill.label, cost: 1500, upkeep: 95, capacity: 420, desc: '在水边或地图边缘迎风转，水电供给更足' },
+ solar: { label: specs.solar.label, cost: 400, upkeep: 28, capacity: 120, desc: zh('悄悄晒着太阳，可以挨着铺成一片') },
+ windmill: { label: specs.windmill.label, cost: 1500, upkeep: 95, capacity: 420, desc: zh('在水边或地图边缘迎风转，水电供给更足') },
 } as const;
 export const WIND_EXPOSED = 1.5;
-export const NURSERY = { label: specs.nursery.label, cost: 1200, upkeep: 45, reach: 4, desc: '把小手交给老师，街坊也能安心出门上班' } as const;
-export const LIBRARY = { label: specs.library.label, cost: 1500, upkeep: 50, reach: 5, bonus: .02, desc: '借一本书，在窗边坐一会儿；读书让学习更快，也让街坊更开心' } as const;
+export const NURSERY = { label: specs.nursery.label, cost: 1200, upkeep: 45, reach: 4, desc: zh('把小手交给老师，街坊也能安心出门上班') } as const;
+export const LIBRARY = { label: specs.library.label, cost: 1500, upkeep: 50, reach: 5, bonus: .02, desc: zh('借一本书，在窗边坐一会儿；读书让学习更快，也让街坊更开心') } as const;
 export const libraryGrowthMultiplier = (coverage: number): number => 1+coverage;
 export const SHRINE_FESTIVAL_BOOST = .25;
 export const SHRINE_ATTRACTION = 45;

@@ -273,3 +273,9 @@ test('challenge balance: the scripted player completes every map, in its referen
   }
  }
 });
+
+test('every challenge has its given city name, stored in Chinese', async () => {
+ const { CHALLENGES } = await import('../src/challenges');
+ const { CHALLENGE_CITY_NAMES } = await import('../src/goals');
+ assert.deepEqual(Object.fromEntries(CHALLENGES.map(c => [c.id, c.name])), CHALLENGE_CITY_NAMES);
+});
