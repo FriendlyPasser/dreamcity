@@ -75,7 +75,7 @@ export function Scene(view:SceneView,actions:SceneActions){
     const bb=view.city.buildings.get(id);
     if(bb&&artKey(lookOf(bb),view.season,actions.facadeOf())===s.key)continue;
     fades.finish(id);
-    if(bb&&seasonChanged&&transitionMs>0&&bb.x+bb.w>=b.x0&&bb.x<=b.x1&&bb.y+bb.d>=b.y0&&bb.y<=b.y1){
+    if(bb&&seasonChanged&&transitionMs>0&&artKey(lookOf(bb),previousSeason,actions.facadeOf())===s.key&&bb.x+bb.w>=b.x0&&bb.x<=b.x1&&bb.y+bb.d>=b.y0&&bb.y<=b.y1){
      if(!s.lit){const lit=view.cache.lit(lookOf(bb),previousSeason,actions.facadeOf());if(lit){const p=iso(bb.x,bb.y);s.lit=new Sprite(lit.texture);s.lit.position.set(p.x+lit.x,p.y+lit.y);}}
      old.set(id,s);
     }else destroy(s);
