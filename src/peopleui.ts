@@ -8,6 +8,8 @@ import { ageSummary } from './age';
 import { paintStatsTitle } from './monthstatsui';
 import { addresses, streetAt, streetsOf } from './names';
 import { compareYears, yearParagraph } from './yearbook';
+import { WORK_ISSUES, workAccessHomes } from './workaccess';
+import { WORK_ACCESS_CLEAR, WORK_ACCESS_NOTE, WORK_ACCESS_WAIT } from './workaccessui';
 
 export type PopSelection = { id?: number | null; street?: { at: number; axis: 'x' | 'y' } | null };
 
@@ -16,6 +18,7 @@ export const peopleDialog = () => document.querySelector<HTMLDialogElement>('#po
 export type PeopleUIHooks = {
  onLayer: (layer: string) => void;
  onLocate: (spot: Spot, what: string) => void;
+ onWorkAccess: () => void;
 };
 
 const NEED_LAYER: Record<NeedKind, string> = {
@@ -97,6 +100,11 @@ export function wirePeople(hooks: PeopleUIHooks) {
  const dlg = peopleDialog();
  buildRows(document.querySelector<HTMLElement>('#pop-needs')!, hooks);
  document.querySelector<HTMLButtonElement>('#pop-close')!.onclick = () => dlg.close();
+ document.querySelector('#pop-flow')!.addEventListener('click', e => {
+  if (!(e.target instanceof Element) || !e.target.closest('#pop-work-map')) return;
+  dlg.close();
+  hooks.onWorkAccess();
+ });
  dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
 }
 
@@ -197,6 +205,7 @@ export function paintPeople(city: City, sim: SimState, analysis: Analysis | null
  sum.textContent = zh`居民 ${rep.pop.toLocaleString(LOCALE)} 人 · 岗位 ${rep.jobs.toLocaleString(LOCALE)} · 在岗 ${rep.employed.toLocaleString(LOCALE)} · 幸福 ${Math.round(rep.happiness * 100)}%${rep.commute ? zh` · 平均通勤 ${Math.round(rep.commute)} 分` : ''}`;
 
  const flow = document.querySelector<HTMLElement>('#pop-flow')!;
+ const restoreWorkFocus = document.activeElement?.id === 'pop-work-map';
  flow.textContent = '';
  const counts = document.createElement('div');
  counts.className = 'pop-flow-counts';
@@ -204,7 +213,31 @@ export function paintPeople(city: City, sim: SimState, analysis: Analysis | null
  const reasons = document.createElement('div');
  reasons.className = 'pop-flow-reasons';
  if (rep.reasons.length) {
-  reasons.textContent = zh`主要搬出原因：${rep.reasons.map(r => zh`${r.label} ${r.count} 人`).join(ENUM)}`;
+  const hasWork = rep.reasons.some(r => r.kind === 'work');
+  if (!hasWork) {
+   reasons.textContent = zh`主要搬出原因：${rep.reasons.map(r => zh`${r.label} ${r.count} 人`).join(ENUM)}`;
+  } else {
+   const groups = analysis && workAccessHomes(city, analysis.traffic.employment);
+   const hasIssues = groups && WORK_ISSUES.some(key => groups[key].length);
+   const work = document.createElement('button');
+   work.type = 'button';
+   work.id = 'pop-work-map';
+   work.disabled = !hasIssues;
+   work.title = zh('在地图查看当前就业可达性');
+   reasons.append(zh`主要搬出原因：${''}`);
+   rep.reasons.forEach(({ kind, label, count }, i) => {
+    if (i) reasons.append(ENUM);
+    const text = zh`${label} ${count} 人`;
+    if (kind === 'work' && hasIssues) {
+     work.textContent = zh`${text} · 看当前地图`;
+     reasons.append(work);
+    } else reasons.append(text);
+   });
+   const note = document.createElement('div');
+   note.className = 'pop-work-note';
+   note.textContent = groups ? hasIssues ? WORK_ACCESS_NOTE : WORK_ACCESS_CLEAR : WORK_ACCESS_WAIT;
+   reasons.append(note);
+  }
  } else {
   reasons.textContent = rep.movedOut > 0 ? zh('主要搬出原因：零星调整') : zh('统计月暂无居民搬出');
  }
@@ -220,6 +253,7 @@ export function paintPeople(city: City, sim: SimState, analysis: Analysis | null
   wealthLine.textContent = zh('富裕程度：暂无住宅人口');
  }
  flow.append(counts, reasons, wealthLine);
+ if (restoreWorkFocus) document.getElementById('pop-work-map')?.focus({preventScroll:true});
 
  const ageEl = document.querySelector<HTMLElement>('#pop-age')!;
  ageEl.textContent = '';
