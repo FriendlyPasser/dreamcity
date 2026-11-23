@@ -25,7 +25,7 @@ import { canInstall } from './installments';
 import { fundingOf } from './funding';
 import { wirePhoto, enterPhoto, photoOn, photoState } from './photoui';
 import { wireAlbum, albumDialog, albumState } from './albumui';
-import { Celebration, wholeCity, type Size as CelebSize } from './celebrate';
+import { Celebration, builtBox, wholeCity, type Size as CelebSize } from './celebrate';
 import { Growth } from './growth';
 import { recordAppearances } from './appearance';
 import { ALBUM_FRAME, ALBUM_ZOOM, THUMB, PHOTO_MAX_BYTES, dataBytes } from './album';
@@ -212,13 +212,12 @@ function celebrate(m:Milestone){
 // The album picture of a milestone waits for the celebration's pull-out to finish, so its one-off render cost lands while the
 // camera holds on the whole city (or at once when there is no camera move). Taken in celebrationFrame.
 let albumDue:{id:string;level:number;name:string}[]=[];
-function builtBox(){let x0=city.size,y0=city.size,x1=0,y1=0;for(const b of city.buildings.values()){x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.w);y1=Math.max(y1,b.y+b.d);}return x1>x0?{x0,y0,x1,y1}:null;}
 // ?e2e runs keep the camera still (tests click tiles through it) unless ?celebrate asks for the full show.
 let stillWhy=''; // why the last celebration kept the camera still (harness / tests)
 const celebCamera=!E2E||new URLSearchParams(location.search).has('celebrate');
 function party(size:CelebSize){
  if(reducedMotion.matches){stillWhy='reduced';return;} // only the banner
- const box=builtBox();
+ const box=builtBox(city);
  stillWhy=size==='small'?'small':!celebCamera?'e2e':!box?'empty':photoOn()?'photo':expandView?'expand':input.gesture.down?'drag':dialogOpen()?'dialog':'';
  const move=!stillWhy;
  celeb.start(size,{...camera},move?wholeCity(box!,{w:innerWidth,h:innerHeight},camera,iso):null);
@@ -413,8 +412,7 @@ $('#shot').onclick=()=>{sound.click();enterPhoto();};
 let albumMs=0,albumShots=0;
 function albumShot():{image:string;day:number;pop:number}|null{
  const t0=performance.now(),keep={...camera},vis=[overlay.visible,markers.visible,infoLayer.visible,celebLayer.visible,growthLayer.visible] as const;
- let x0=city.size,y0=city.size,x1=0,y1=0;for(const b of city.buildings.values()){x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.w);y1=Math.max(y1,b.y+b.d);}
- const c=x1>x0?{x:(x0+x1)/2,y:(y0+y1)/2}:{x:city.size/2,y:city.size/2},p=iso(c.x,c.y);
+ const box=builtBox(city),c=box?{x:(box.x0+box.x1)/2,y:(box.y0+box.y1)/2}:{x:city.size/2,y:city.size/2},p=iso(c.x,c.y);
  try{
   camera={x:innerWidth/2-p.x*ALBUM_ZOOM,y:innerHeight/2-p.y*ALBUM_ZOOM,zoom:ALBUM_ZOOM};overlay.visible=markers.visible=infoLayer.visible=celebLayer.visible=growthLayer.visible=false;
   render();for(let i=0;i<60&&groundChunks.pending;i++)groundChunks.paintGround();

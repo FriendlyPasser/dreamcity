@@ -3,6 +3,7 @@
 // festival opening) get confetti, one burst and a softer flash, with no camera move. Presentation only: nothing here reads or
 // writes the simulation. Any click, key or wheel skips; prefers-reduced-motion keeps only the banner (main.ts never starts one).
 import type { Graphics } from 'pixi.js';
+import type { City } from './core';
 
 export type Size = 'big' | 'small';
 export type Cam = { x: number; y: number; zoom: number };
@@ -17,6 +18,15 @@ const SPARK = [0xffd36b, 0xff8a6b, 0x8fd0ff, 0xc7a5ff, 0xfff4c9, 0xffd6e4];
 const PAPER = [0xe8705f, 0xf3b45a, 0x9fd3a8, 0x8fb8e8, 0xf6b9cb, 0xfdfaf2];
 
 const smooth = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k*k*(3-2*k); };
+export function builtBox(city: City) {
+ let x0 = city.size, y0 = city.size, x1 = 0, y1 = 0;
+ for (const b of city.buildings.values()) {
+  if (b.wild) continue;
+  x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y);
+  x1 = Math.max(x1, b.x+b.w); y1 = Math.max(y1, b.y+b.d);
+ }
+ return x1 > x0 ? { x0, y0, x1, y1 } : null;
+}
 /** The camera for the whole built-up area: its centre, a zoom that fits it in most of the screen, never closer than `from`. */
 export function wholeCity(box: { x0: number; y0: number; x1: number; y1: number }, screen: Screen, from: Cam, iso: (x: number, y: number) => { x: number; y: number }): Cam {
  const pts = [iso(box.x0, box.y0), iso(box.x1, box.y0), iso(box.x0, box.y1), iso(box.x1, box.y1)];
