@@ -1,7 +1,7 @@
 // The authoritative simulation, driven by a fixed tick. Runs inside the Web Worker (sim.worker.ts) but has no worker globals,
 // so tests can drive it directly. The main thread keeps a mirror and replays its own edits on it until the host acknowledges them.
 import { City, cloneBuilding, type Building, type CityData } from './core';
-import { analyze, step, upgradeState, DAY_MS, type Analysis, type SimState } from './sim';
+import { analyze, step, upgradeState, forThisLanguage, DAY_MS, type Analysis, type SimState } from './sim';
 import { applyEdit, affectsAnalysis, beginUndo, finishUndo, type Edit } from './edits';
 import type { EditAck } from './confirm';
 import type { Milestone } from './progress';
@@ -167,12 +167,4 @@ export class SimHost {
   this.full = false;
   return numeric.length ? { full, set, ids, numeric: new Float64Array(numeric) } : { full, set, ids };
  }
-}
-// Month reports are written out in the language that was showing when the month closed. A city saved in the other
-// language drops them on load (they come back at the next month end) rather than show the wrong language.
-const hasHan = (t: string | undefined) => !!t && /[\u4e00-\u9fff]/.test(t);
-export function forThisLanguage(s: SimState): SimState {
- const probe = s.monthStats?.industry[0]?.name ?? s.buildingMonth?.label;
- if (probe === undefined || hasHan(probe) !== isEn) return s;
- return { ...s, monthStats: null, buildingMonth: null };
 }

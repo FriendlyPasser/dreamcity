@@ -27,6 +27,7 @@ async function cjk(page: Page, allow: string[] = []) {
       if (skip(e) || !shown(e)) continue;
       for (const a of ['title', 'aria-label', 'placeholder']) { const v = clean(e.getAttribute(a) ?? ''); if (re.test(v)) out.push(`${a} on ${e.tagName.toLowerCase()}#${e.id}: ${v.slice(0, 80)}`); }
     }
+    for (const e of Array.from(document.querySelectorAll('input'))) { if (!skip(e) && shown(e) && re.test(clean(e.value))) out.push(`value of input#${e.id}: ${e.value}`); }
     if (re.test(document.title)) out.push(`title: ${document.title}`);
     return out;
   }, allow);

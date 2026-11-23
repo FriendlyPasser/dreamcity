@@ -90,7 +90,7 @@ import { GARBAGE, isWaste, trashSource } from './garbage';
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
 import { defaultAgeOf, noPopYear } from './age';
 import { noYearFlow } from './yearbook';
-import { upgradeState, newBudgets, HISTORY_MONTHS, EVENT_SALT, type SimState, type MonthPoint, type MonthBreakdown } from './sim';
+import { upgradeState, forThisLanguage, newBudgets, HISTORY_MONTHS, EVENT_SALT, type SimState, type MonthPoint, type MonthBreakdown } from './sim';
 import { NEED_KINDS, noPopFlow } from './people';
 import { MAX_TRACES, TRACE_KINDS, SOFT_EVENTS } from './events';
 import { FESTIVALS } from './festivals';
@@ -479,7 +479,7 @@ function checkSim(raw: unknown): SimState {
  const fundingBook = checkFundingSpend(raw.fundingBook, 'fundingBook');
  for (const k of ['taxes', 'ledger', 'demand', 'food', 'daily', 'appl', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(zh`模拟状态 ${k} 无效`);
  if (raw.lines !== undefined && (!Array.isArray(raw.lines) || !raw.lines.every(isObj) || raw.lines.length > MAX_LINES)) corrupt(zh('模拟状态 lines 无效'));
- const s = upgradeState(structuredClone(dropWishes(raw)) as Partial<SimState>), bad = (what: string) => corrupt(zh`模拟状态 ${what} 无效`);
+ const s = forThisLanguage(upgradeState(structuredClone(dropWishes(raw)) as Partial<SimState>)), bad = (what: string) => corrupt(zh`模拟状态 ${what} 无效`);
  checkBuildingHistory(s);
  s.fundingBook = fundingBook;
  if (!int(s.busRiders, 0, s.riders)) bad('busRiders');

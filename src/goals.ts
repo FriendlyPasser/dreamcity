@@ -132,6 +132,7 @@ export function claimReadyGoals(city: City, s: SimState): GoalDef[] {
 export const MOOD_BOOST_MAX = .1;
 
 export const DEFAULT_CITY_NAME = '未命名街区';
+export const DEMO_CITY_NAME = '银杏街区';
 export function normalizeCityName(raw: string): string {
  const t = raw.replace(/\s+/g, ' ').trim().slice(0, 24);
  return t || DEFAULT_CITY_NAME;

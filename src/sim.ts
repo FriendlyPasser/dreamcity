@@ -1,5 +1,5 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
-import { zh } from './i18n';
+import { zh, isEn } from './i18n';
 import { GARBAGE, WASTE, isWaste, trashRatio, planGarbage, settleGarbage, type GarbagePlan } from './garbage';
 import { captureMonthStats, type MonthStats } from './monthstats';
 import { arrivalSites, touristTrips, touristSpending, isPassenger, PASSENGER_SITES, TOURIST } from './tourism';
@@ -1108,3 +1108,11 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  return res;
 }
 export { dateLabel } from './seasons';
+// Month reports are written out in the language that was showing when the month closed. A city saved in the other
+// language drops them on load (they come back at the next month end) rather than show the wrong language.
+const hasHan = (t: string | undefined) => !!t && /[\u4e00-\u9fff]/.test(t);
+export function forThisLanguage(s: SimState): SimState {
+ const probe = s.monthStats?.industry[0]?.name ?? s.buildingMonth?.label;
+ if (probe === undefined || hasHan(probe) !== isEn) return s;
+ return { ...s, monthStats: null, buildingMonth: null };
+}

@@ -196,3 +196,18 @@ test('transport sends records only on load/settlement, merges stale records, res
  link.load(new City(32), newState()); host.handle(toHost.shift()!); host.tick(0); deliver();
  assert.equal(current!.sim.buildingMonth, null);
 });
+
+test('a city saved in English loads in Chinese without its English month reports', () => {
+ const { city, sim } = district();
+ for (let d = 0; d < 33; d++) step(city, sim);
+ const english = {
+  ...sim,
+  monthStats: sim.monthStats && { ...sim.monthStats, industry: sim.monthStats.industry.map((r, i) => ({ ...r, name: ['Food', 'Daily goods', 'Appliances'][i] })) },
+  buildingMonth: { ...sim.buildingMonth!, label: 'Year 1 · Month 1' },
+ };
+ const back = readSave({ ...toStored({ city: city.serialize(), sim, savedAt: 1 }), sim: english }).sim;
+ assert.equal(back.buildingMonth, null);
+ assert.equal(back.monthStats, null);
+ assert.deepEqual(back.buildingSums, sim.buildingSums);
+ assert.equal(back.day, sim.day);
+});

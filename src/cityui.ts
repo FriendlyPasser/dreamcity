@@ -26,7 +26,7 @@ import { Vehicles } from './vehicles';
 import { seasonOf, type Season } from './seasons';
 import { Ambience } from './ambience';
 import { Sound } from './audio';
-import { normalizeCityName, DEFAULT_CITY_NAME } from './goals';
+import { normalizeCityName, DEFAULT_CITY_NAME, DEMO_CITY_NAME } from './goals';
 import { softById } from './events';
 import { SPEED_GLYPH, SPEED_LABEL, type Tool, type Layer } from './tools';
 import { createChallenge, startChallenge, challengeById } from './challenges';
@@ -105,7 +105,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
   if(!(await switchCity(()=>{const c=createDemo(true);playCity(c,actions.freshSim(c),null);})))return;
   view.stress=true;$('#stress').textContent=zh('离开密集测试城');actions.status(zh('已载入密集测试城：256×256，模拟照常在后台线程运行。不会保存。'));};
  const newId=()=>globalThis.crypto?.randomUUID?.()??`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
- const DEMO_NAME='银杏街区';
+ const DEMO_NAME=DEMO_CITY_NAME;
  // Play a city under an id (a new one unless it came from the list) and save it at once, so it shows in 我的城市.
  function playCity(c:City,s:SimState,id:string|null=newId()){replaceCity(c,s);view.cityId=id;if(id)view.saves.autoSave();}
  // A saved city; returns a note for the status line when an old save got its free road out of town (#53).
@@ -178,7 +178,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
    const t=document.createElement('span'),n=document.createElement('b');n.textContent=shown(m.name);t.append(n,cityLine(m,dateLabel));
    // A stamped challenge (#84): a small red seal with the months it took.
    if(m.chDone&&m.challenge){const st=document.createElement('span');st.className='stamp';st.textContent=zh`${challengeById(m.challenge)?.name??zh('挑战')} · ${m.chMonths??0} 个月`;st.title=zh('挑战完成');t.append(st);}
-   const go=document.createElement('button');go.className='btn-text';go.textContent=here?zh('当前'):zh('继续');go.disabled=here;go.dataset.open=m.id;go.setAttribute('aria-label',here?zh`当前城市「${m.name}」`:zh`继续「${m.name}」`);go.onclick=()=>openCity(m);
+   const go=document.createElement('button');go.className='btn-text';go.textContent=here?zh('当前'):zh('继续');go.disabled=here;go.dataset.open=m.id;go.setAttribute('aria-label',here?zh`当前城市「${shown(m.name)}」`:zh`继续「${shown(m.name)}」`);go.onclick=()=>openCity(m);
    const del=document.createElement('button');del.className='btn-text';del.textContent=zh('删除');del.disabled=here;del.setAttribute('aria-label',zh`删除「${shown(m.name)}」`);del.onclick=()=>removeCity(m);
    const alb=document.createElement('button');alb.className='btn-text';alb.textContent=zh('相册');alb.dataset.album=m.id;alb.setAttribute('aria-label',zh`「${shown(m.name)}」的成长相册`);alb.onclick=()=>void openAlbum(m,here);
    li.append(t,alb,go,del);return li;}));

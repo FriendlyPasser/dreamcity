@@ -3,7 +3,7 @@
 // parks for 花见, shopping streets and food for 夏日祭, ginkgo for 银杏祭, mood and waterside homes for 雪灯节. A livelier
 // festival lifts mood a little more and brings shops a little more income while it lasts (FESTIVAL.effects turns both off).
 // No randomness: the same city on the same day is always exactly as lively.
-import { zh, LOCALE, LIST } from './i18n';
+import { zh, LOCALE, LIST, isEn } from './i18n';
 import { WATER, ZONE_OF, housesPeople, residentsOf, clamp01, type City } from './core';
 import { hasShop } from './shops';
 import { nearWater } from './terrain';
@@ -102,7 +102,8 @@ const num = (v: number) => v.toLocaleString(LOCALE);
 export function festivalSummary(n: FestivalNote) {
  const f = FESTIVALS[n.index], head = zh`今年的${f.name}来了 ${num(n.people)} 人`;
  const diff = n.people-n.last, cmp = !n.last ? zh('这是城里第一次办。') : Math.abs(diff) <= Math.max(10, n.last*.05) ? zh('和去年差不多。') : diff > 0 ? zh`比去年多了 ${num(diff)} 人。` : zh`比去年少了 ${num(-diff)} 人。`;
- return `${head}${LIST}${n.tourists ? zh`其中游客 ${num(n.tourists)} 人。` : ''}${cmp}${n.income > 0 ? zh`商店街多了 ¥${num(n.income)} 进账。` : ''}`;
+ const tail = [n.tourists ? zh`其中游客 ${num(n.tourists)} 人。` : '', cmp, n.income > 0 ? zh`商店街多了 ¥${num(n.income)} 进账。` : ''].filter(Boolean);
+ return `${head}${isEn ? '. ' : LIST}${tail.join(isEn ? ' ' : '')}`;
 }
 
 /** One sim day of festivals, called by step() after the census (cJobs / pop: today's shop jobs and residents): during a festival, lift mood and add shop income by how
