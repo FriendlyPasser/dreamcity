@@ -19,14 +19,14 @@ export function countBuildingDay(city: City, s: SimState, a: Analysis) {
  for (const id of Object.keys(s.buildingSums)) if (!city.buildings.has(Number(id))) delete s.buildingSums[Number(id)];
 }
 
-export function settleBuildingMonth(city: City, s: SimState, a: Analysis) {
- const reports: Record<number, BuildingReport> = {}, names = cityNames(city, s.streets), lastDay = { ...s, day: s.day-1 };
+export function settleBuildingMonth(city: City, s: SimState, a: Analysis, settledDay = s.day) {
+ const reports: Record<number, BuildingReport> = {}, names = cityNames(city, s.streets), lastDay = { ...s, day: settledDay-1 };
  const context = buildingInspectionContext(city);
  for (const b of city.buildings.values()) {
   const sum = s.buildingSums[b.id] ?? { days: 0, turnover: 0, profit: 0, raw: [0, 0, 0] };
   const report: BuildingReport = JSON.parse(JSON.stringify(inspectBuilding(city, lastDay, a, b, names, sum, context)));
   reports[b.id] = report;
  }
- s.buildingMonth = { day: s.day, label: monthLabel(s.day-1), reports };
+ s.buildingMonth = { day: settledDay, label: monthLabel(settledDay-1), reports };
  s.buildingSums = {};
 }

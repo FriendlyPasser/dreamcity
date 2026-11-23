@@ -93,6 +93,23 @@ test('partial-month averages use counted days and loss uses the whole month rath
  assert.ok(!sim.buildingMonth!.reports[shop.id].why.includes('loss'));
 });
 
+test('settlement freezes building state from the same instant as the last day analysis', () => {
+ const { city, sim, shop } = district();
+ city.place('home', 2, 13, 0, 0, { w: 2, d: 2, floors: 6 });
+ shop.floors = 12;
+ shop.occ = .5;
+ sim.day = 29;
+ const before = { ...shop }, a = analyze(city, sim);
+ const expected = inspectBuilding(city, sim, a, before);
+ step(city, sim);
+ const r = sim.buildingMonth!.reports[shop.id];
+ assert.notEqual(shop.occ, before.occ, 'occupancy actually changes during the settlement day');
+ assert.equal(r.occ, before.occ);
+ assert.equal(r.jobs, expected.jobs);
+ assert.equal(r.filled, expected.filled);
+ assert.ok(r.filled! <= r.jobs);
+});
+
 test('save round-trip retains settled records and in-progress sums; v44 migrates empty and malformed records are refused', () => {
  const { city, sim, shop } = district();
  for (let d = 0; d < 33; d++) step(city, sim);

@@ -909,6 +909,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  if (s.day > 0 && s.day % 30 === 0) s.popFlow = noPopFlow();
  const a = analyze(city, s, useCache), n = city.size;
  countBuildingDay(city, s, a);
+ if ((s.day+1)%30 === 0) settleBuildingMonth(city, s, a, s.day+1);
  settleEducation(city, a.coverage.school, a.coverage.highschool, b => libraryGrowthMultiplier(a.library.get(b.y*city.size+b.x) ?? 0));
  settleHealth(city, a.coverage.clinic, a.coverage.park, a.pollution, a.noise);
  settleGarbage(city, a, s.milestone >= levelFor(150));
@@ -1034,7 +1035,6 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  if (!s.free && s.money > moneyPreRew) bm.rewards += s.money - moneyPreRew;
  s.day++;
  if (s.day%30===0) {
-  settleBuildingMonth(city, s, a);
   res.monthEnd = true;
   const sameBudget = SERVICE_KINDS.every(k => serviceBudget(s, k) === s.budget);
   const services = sameBudget ? c.serviceUpkeep*s.budget : c.freightUpkeep*s.budget + SERVICE_KINDS.reduce((sum, k) => sum + c.upkeepByService[k]*serviceBudget(s, k), 0);
