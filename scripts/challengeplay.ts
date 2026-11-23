@@ -13,7 +13,7 @@ import type { RoadLevel } from '../src/roads';
 // skipping those still waiting for people; a step the city cannot afford yet waits and holds the ones after it; a step refused
 // for another reason is dropped and logged.
 type Step = { pop?: number; e: Edit; why?: string };
-type ChallengeMonth = { month: number; pop: number; money: number; milestone: string; commute: number; riders: number; lines: number; balanced: boolean; progress: string };
+type ChallengeMonth = { month: number; pop: number; money: number; milestone: string; commute: number; riders: number; bridges: number; lines: number; balanced: boolean; progress: string };
 const P = (x: number, y: number): Point => ({ x, y });
 const road = (x0: number, y0: number, x1: number, y1: number, level: RoadLevel = 1, pop = 0): Step => ({ pop, e: { t: 'road', a: P(x0, y0), b: P(x1, y1), level } });
 const zone = (x0: number, y0: number, x1: number, y1: number, z: Zone, pop = 0): Step => ({ pop, e: { t: 'zone', a: P(x0, y0), b: P(x1, y1), z } });
@@ -46,7 +46,13 @@ export function playChallenge(id: ChallengeId, play: Play, maxMonths = 60, log: 
  }
  for (const p of plants) reserve(p, 2);
  for (const l of lines) for (const p of l.stops) reserve(p, 1);
- const act = (e: Edit) => applyEdit(city, s, e);
+ let bridges = 0;
+ const act = (e: Edit) => {
+  const bridge = e.t === 'road' && lPath(e.a, e.b).some(p => city.water(p.x, p.y) && !city.road(p.x, p.y));
+  const result = applyEdit(city, s, e);
+  if (result.ok && bridge) bridges++;
+  return result;
+ };
  const wasteService = () => {
   if (s.milestone < levelFor(150)) return;
   const homes = [...city.buildings.values()].filter(b => housesPeople(ZONE_OF[b.kind]));
@@ -96,7 +102,7 @@ export function playChallenge(id: ChallengeId, play: Play, maxMonths = 60, log: 
  for (let m = 1; m <= maxMonths && !stamped; m++) {
   for (let d = 0; d < 30; d++) { if (d%5 === 0) tick(); const r = step(city, s); if (r.challenge) stamped = s.chMonths; }
   const last = s.history[s.history.length-1];
-  rows.push({ month: m, pop: s.pop, money: Math.round(s.money), milestone: MILESTONES[s.milestone].name, commute: s.commute, riders: s.riders, lines: s.lines.length, balanced: !!last && last.income >= last.upkeep, progress: ch.progress(city, s) });
+  rows.push({ month: m, pop: s.pop, money: Math.round(s.money), milestone: MILESTONES[s.milestone].name, commute: s.commute, riders: s.riders, bridges, lines: s.lines.length, balanced: !!last && last.income >= last.upkeep, progress: ch.progress(city, s) });
  }
  return { stamped, rows, city, sim: s, left: queue.length };
 }
@@ -127,10 +133,14 @@ export const PLAYS: Record<ChallengeId, Play> = {
  shoestring: { plants: PLANT_SPOTS, steps: [build('utility', 96, 125), build('park', 127, 122, 30), ...grid(99, 109, 3, 2, [[1, 1, 1], [1, 1, 1]], { level: 2 }), ...grid(99, 128, 3, 1, [[2, 2, 3]], { level: 2 })] },
  // Short walks to homes and workplaces, with frequent buses to reduce waiting.
  buses: { plants: PLANT_SPOTS, lines: BUS_STOPS.map(stops => ({ pop: 1000, stops, vehicles: 8 })), steps: withClear(plainTown(3).map(st => st.e.t === 'service' && st.e.kind === 'police' ? build('police', 130, 119, st.pop) : st), BUS_STOPS.flat()) },
- // The plain town fits inside the island; then a strip north and south of it and a column east, up to the ring.
- island: { plants: PLANT_SPOTS, steps: [...plainTown(3, { north: [[1, 1, 1, 1, 1, 1], [5, 5, 5, 5, 5, 5], [5, 5, 5, 0, 5, 5]] }),
-  ...grid(99, 91, 6, 1, [[1, 1, 1, 1, 1, 1]], { pop: 900 }), ...grid(99, 155, 6, 1, [[2, 3, 3, 3, 3, 2]], { pop: 900 }),
-  ...grid(153, 100, 1, 6, [[1], [1], [1], [2], [3], [3]], { pop: 1200 })] },
+ island: { plants: [P(151, 108), P(151, 104), P(87, 101), P(87, 112)], steps: [
+  road(150, 127, 150, 109), build('utility', 151, 112),
+  ...grid(114, 91, 4, 2, [[1, 1, 1, 1], [1, 0, 1, 1]]), ...grid(114, 109, 4, 1, [[2, 3, 3, 2]]),
+  ...grid(96, 82, 6, 3, [[1, 1, 1, 1, 1, 1], [5, 5, 1, 1, 1, 1], [5, 5, 1, 0, 1, 1]], { pop: 200 }),
+  ...grid(87, 109, 3, 1, [[3, 3, 2]], { pop: 300 }),
+  ...grid(69, 82, 3, 3, [[5, 1, 5], [1, 5, 5], [2, 7, 5]], { pop: 750 }),
+  build('park', 124, 104, 100), build('police', 124, 101, 400), build('fire', 130, 101, 400), build('school', 124, 107, 600), build('clinic', 130, 107, 600),
+ ] },
  // The coast strip: streets on rows 128 (the avenue), 137 and 146, a cross street every 9 tiles; homes and jobs alternate cell
  // by cell so no one goes far to work. Two civic cells. Built from the avenue outwards: east first, then west.
  coast: { plants: [P(168, 129), P(174, 129), P(168, 134), P(174, 134)], steps: [

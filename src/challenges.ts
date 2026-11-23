@@ -1,7 +1,7 @@
 // Challenge maps (#84). Pure and deterministic: a challenge is a fixed map (preset, seed and the edits below), a fixed start
 // (money, open blocks) and one goal, so everyone who picks it starts from the same city and can compare months with friends.
 // The rules are checked in applyEdit (edits.ts), which the worker runs too: a patched front end cannot get round them.
-import { WATER, MAP_SIZE, type City, type Zone, type Land } from './core';
+import { BLOCK, WATER, MAP_SIZE, type City, type Zone, type Land } from './core';
 import { createNew, noise1 } from './terrain';
 import type { RoadLevel } from './roads';
 import type { SimState } from './sim';
@@ -37,24 +37,24 @@ const longLines = (c: City, s: SimState) => s.lines.filter(l => l.stops.filter(i
 const riddenLines = (c: City, s: SimState) => s.lines.filter(l => !l.mode && new Set(l.stops.filter(id => c.buildings.get(id)?.kind === 'stop')).size >= 3 && (l.riderDays ?? 0) >= RIDER_DAYS).length;
 const blocksIn = (city: City, b0: number, b1: number, c0 = b0, c1 = b1) => { const out: number[] = []; for (let by = b0; by <= b1; by++) for (let bx = c0; bx <= c1; bx++) out.push(by*city.blocks+bx); return out; };
 
-// 河心岛: the middle 4×4 blocks are open; a river rings the island in the middle, crossed by the avenue in the east. It narrows
-// at two fords (north and west), the only places a bridge may go.
-export const ISLAND = { lo: 84, hi: 171, width: 6, ford: 2 } as const;
-// Each ford box spans the ring's full depth (its width plus the one tile the wobble may add), so a bridge there never needs a
-// tile outside the box.
-export const ISLAND_FORDS: Box[] = [{ x0: 118, y0: ISLAND.lo, x1: 122, y1: ISLAND.lo+ISLAND.width }, { x0: ISLAND.lo, y0: 100, x1: ISLAND.lo+ISLAND.width, y1: 104 }];
+const ISLAND: Box = { x0: 148, y0: 124, x1: 153, y1: 129 };
+const ISLAND_GATE_ROW = 127;
+export const ISLAND_FORDS: Box[] = [{ x0: 148, y0: 119, x1: 153, y1: 123 }, { x0: 142, y0: 124, x1: 147, y1: 129 }];
+const LEGACY_ISLAND_FORDS: Box[] = [{ x0: 118, y0: 84, x1: 122, y1: 90 }, { x0: 84, y0: 100, x1: 90, y1: 104 }];
 function islandShape(city: City) {
- const n = city.size, { lo, hi, width } = ISLAND, wob = noise1(8401, 11);
+ const n = city.size, wob = noise1(8401, 11);
  city.terrain.fill(0);
- const inFord = (x: number, y: number) => ISLAND_FORDS.some(f => x >= f.x0 && x <= f.x1 && y >= f.y0 && y <= f.y1);
- for (let y = lo; y <= hi; y++) for (let x = lo; x <= hi; x++) {
-  // Depth into the ring from its outer edge; the inner edge wobbles by a tile or so.
-  const d = Math.min(x-lo, y-lo, hi-x, hi-y), along = x+y*1.7, w = width+Math.round(wob(along));
-  if (d >= w) continue;
-  // At a ford only the outer two tiles are water: a short bridge.
-  if (inFord(x, y) && d >= ISLAND.ford) continue;
-  city.terrain[y*n+x] = WATER;
+ city.roads.fill(0);
+ for (let x = 132; x < 160; x++) {
+  const north = 119;
+  const south = 137+Math.round(wob(x+50)*2);
+  for (let y = north; y < south; y++) {
+   if (inBox(ISLAND, x, y) || (x < 142 && y >= ISLAND.y0 && y <= ISLAND.y1)) continue;
+   city.terrain[y*n+x] = WATER;
+  }
  }
+ // The outgoing road reaches the locked eastern bank, but no new lots on either open shore.
+ for (let x = ISLAND.x0; x < n; x++) city.roads[ISLAND_GATE_ROW*n+x] = 1;
 }
 // 窄长海岸: the sea along the south; only the one row of blocks on the coast is open, and no more can be bought.
 export const COAST_ROW = 4;
@@ -62,14 +62,15 @@ function coastShape(city: City) {
  const n = city.size, big = noise1(5517, 37), small = noise1(5518, 7);
  city.terrain.fill(0);
  for (let x = 0; x < n; x++) { const shore = 150+Math.round(big(x)*3+small(x)); for (let y = shore; y < n; y++) city.terrain[y*n+x] = WATER; }
+ for (let y = COAST_ROW*BLOCK; y < n; y++) for (let x = 89; x <= 93; x++) city.terrain[y*n+x] = WATER;
 }
 
 export const CHALLENGES: Challenge[] = [
  {
-  id: 'island', name: '河心岛', line: '城建在河中间的岛上。只有北边和西边两处渡口能架桥。',
+  id: 'island', name: '河心岛', line: '岛上只有一小片地。经北边或西边的渡口架桥，才能到对岸建城。',
   goal: '做到 2,000 人。', rules: ['桥只能架在北、西两处渡口'],
   land: { preset: 'valley', seed: 8401 }, money: 20000, limits: { fords: ISLAND_FORDS },
-  open: c => blocksIn(c, 2, 5), shape: islandShape,
+  open: c => blocksIn(c, 2, 5, 1, 4), shape: islandShape,
   ready: (_c, s) => s.pop >= 2000, progress: (_c, s) => people(s, 2000),
  },
  {
@@ -135,7 +136,9 @@ export function roadRule(s: Pick<SimState, 'challenge'>, level: RoadLevel) {
 }
 export const inBox = (b: Box, x: number, y: number) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
 export function bridgeRule(city: City, s: Pick<SimState, 'challenge'>, tiles: { x: number; y: number }[]) {
- const f = limitsOf(s).fords; if (!f) return '';
+ let f = limitsOf(s).fords; if (!f) return '';
+ // An old save still has dry land here, even when its roads have changed.
+ if (s.challenge === 'island' && !city.water(ISLAND.x1+1, ISLAND_GATE_ROW)) f = LEGACY_ISLAND_FORDS;
  return tiles.some(p => city.water(p.x, p.y) && !f.some(b => inBox(b, p.x, p.y))) ? `「${challengeById(s.challenge)!.name}」只能在渡口架桥。` : '';
 }
 // The rule a road drag breaks, or '': the preview and applyEdit ask the same question.

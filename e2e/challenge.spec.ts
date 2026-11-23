@@ -127,25 +127,25 @@ test('挑战：河心岛渡口外架桥，拖动时就写明不行，松手也�
   await game.settled();
   await game.tool('road');
   // Across the south of the ring, away from the fords.
-  await game.look(128, 170, 1.2);
+  await game.look(150, 127, 1.5);
   let tag = '', bad = false;
-  await game.drag([128, 162], [128, 178], async () => {
+  await game.drag([150, 128], [150, 140], async () => {
     await expect(page.locator('#cost-tag')).toBeVisible();
     tag = await page.locator('#cost-tag').innerText(); bad = await page.locator('#cost-tag').evaluate(e => e.classList.contains('bad'));
     await page.screenshot({ path: test.info().outputPath('island-bridge-refused.png') });
   });
   expect(tag).toBe('「河心岛」只能在渡口架桥。'); expect(bad).toBe(true);
   await game.settled();
-  expect((await game.tile(128, 170)).road).toBeFalsy();
+  expect((await game.tile(150, 132)).road).toBeFalsy();
   await expect(page.locator('#toast')).toContainText('只能在渡口架桥');
-  // At the north ford (x 118–122) the same drag is a priced bridge and is built.
-  await game.look(120, 87, 1.2);
-  await game.drag([120, 80], [120, 94], async () => {
+  // At the north ford the same drag is a priced bridge and is built.
+  await game.look(150, 122, 1.5);
+  await game.drag([150, 127], [150, 114], async () => {
     tag = await page.locator('#cost-tag').innerText(); bad = await page.locator('#cost-tag').evaluate(e => e.classList.contains('bad'));
   });
   expect(tag).toMatch(/含 \d+ 格桥 · ¥/); expect(bad).toBe(false);
   await game.settled();
-  expect((await game.tile(120, 85)).road).toBeTruthy();
+  expect((await game.tile(150, 121)).road).toBeTruthy();
   await page.screenshot({ path: test.info().outputPath('island-ford-bridge.png') });
 });
 
