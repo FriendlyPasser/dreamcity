@@ -23,6 +23,8 @@ export type StepEvents = { days: number; grown: number; upgraded: number; remove
 export type FromHost = Snapshot | EditAck | DumpReply;
 // seq: the last edit/load applied. A snapshot with seq below what the main thread has sent is stale; only its events matter.
 export type Snapshot = {
+ // SimLink restores the cached month; in-progress sums stay worker-side until a dump.
+ buildingMonth?: SimState['buildingMonth'];
  type: 'state'; seq: number; at: number; dayMs: number; stepMs: number;
  size: number; buildings: BuildingDelta; nextId: number; roads: Uint8Array; zones: Uint8Array; sim: SimState;
  // Open map blocks (#58): tiny, so sent whole; terrain never changes after a load and is not sent.
@@ -91,6 +93,7 @@ export function analysisBuffers(a: Analysis): ArrayBuffer[] {
  return buffers;
 }
 export class SimHost {
+ private sentMonth: SimState['buildingMonth'] = null;
  city = new City(); sim = upgradeState({});
  seq = 0; speed = 1;
  private dayMs: readonly number[] = DAY_MS;
@@ -127,10 +130,14 @@ export class SimHost {
   return r;
  }
  private publish(analysis: Analysis | null) {
+  const sendMonth = this.full || this.sentMonth !== this.sim.buildingMonth;
+  this.sentMonth = this.sim.buildingMonth;
+  const { buildingMonth, buildingSums: _sums, ...dailySim } = this.sim;
   const c = this.city, buildings = this.delta(), snap: Snapshot = {
    type: 'state', seq: this.seq, at: this.now(), dayMs: this.dayMs[this.speed], stepMs: this.stepMs,
    size: c.size, buildings, nextId: c.nextId, roads: c.roads.slice(), zones: c.zones.slice(), open: c.open.slice(),
-   sim: structuredClone(this.sim), analysis, events: this.pending,
+   sim: { ...structuredClone(dailySim), buildingMonth: null, buildingSums: {} }, analysis, events: this.pending,
+   ...(sendMonth ? { buildingMonth: structuredClone(buildingMonth) } : {}),
   };
   this.pending = noEvents();
   this.post(snap, [snap.roads.buffer as ArrayBuffer, snap.zones.buffer as ArrayBuffer, buildings.ids.buffer as ArrayBuffer, ...(analysis ? analysisBuffers(analysis) : []), ...(buildings.numeric ? [buildings.numeric.buffer as ArrayBuffer] : [])]);

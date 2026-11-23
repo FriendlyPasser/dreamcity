@@ -33,6 +33,7 @@ import { explainWealth, wealthTierOf, type WealthCardInfo } from './wealth';
 import { IND_TAX, IND_TAX_KEYS, RES_TAX, RES_TAX_KEYS, bizRate, indTaxKeyOf, resRate, type Taxes } from './taxes';
 import { shopOf } from './shops';
 import { cityNames, type Address, type CityNames } from './names';
+import type { BuildingMonth, BuildingMonthSum } from './buildinghistory';
 
 const pct = (v: number) => `${Math.round(Math.max(0, Math.min(1, v))*100)}%`;
 
@@ -207,7 +208,7 @@ export type BuildingReport = {
  goods: NonNullable<BuildingReport['food']>[];
  homeMoney?: { income: number; wages: number; tax: number };
  library?: number;
- // Money (#103 step 3): a home's income and tax; a business's turnover and profit today. Empty without an analysis.
+ // Money: a home's daily income and tax; a business's daily or settled monthly books.
  books: [string, string][];
  // Bus rows (#57), see transitRows.
  transit: [string, string][];
@@ -219,7 +220,7 @@ export type BuildingReport = {
  age?: Readonly<AgeShare>; recentMoveIn?: boolean;
 };
 
-export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | null, b: Building, names?: CityNames): BuildingReport {
+export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | null, b: Building, names?: CityNames, month?: BuildingMonthSum): BuildingReport {
  const n = city.size, idx = b.y*n+b.x, z = ZONE_OF[b.kind], occ = b.occ ?? 1;
  const zero = { garbage: 0, utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  const age = housesPeople(z) ? readAge(b) : undefined;
@@ -236,8 +237,8 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  const reasons: string[] = [], why: Why[] = [], say = (w: Why) => { why.push(w); };
  // Bus stops are not zoned and get no sentence, so their untagged reasons never reach the voice line.
  const hb = analysis?.econ?.homes.get(b.id), fb = analysis?.econ?.firms.get(b.id);
- const food = chainLine(FOOD_CHAIN, 0, analysis?.food, b, say, hb);
- const goods = [chainLine(DAILY_CHAIN, 1, analysis?.daily, b, say, hb), chainLine(APPL_CHAIN, 2, analysis?.appl, b, say, hb)].filter(l => l !== null), transit = transitRows(city, analysis, b, reasons);
+ const food = chainLine(FOOD_CHAIN, 0, analysis?.food, b, say, hb, month);
+ const goods = [chainLine(DAILY_CHAIN, 1, analysis?.daily, b, say, hb, month), chainLine(APPL_CHAIN, 2, analysis?.appl, b, say, hb, month)].filter(l => l !== null), transit = transitRows(city, analysis, b, reasons);
  const books: [string, string][] = [];
  if (hb && hb.income > 0) books.push(['收入', `每天 ${money(hb.income)}（工资 ${money(hb.wages)}）· 交税 ${money(hb.tax)}`]);
  if (housesPeople(z)) {
@@ -254,13 +255,14 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   books.push(['教育与收入', `科技园在岗 ${job?.by[7] ?? 0} 人 · 最多 ${techWorkers(workforce, edu)} / ${workforce} 劳动力（未受教育 ${techWorkers(workforce, 0)} 人）；科技园日薪 ¥${WAGE[7].toFixed(2)}，工坊 ¥${WAGE[3].toFixed(2)}（通勤前）`]);
   if (nursery > 0) books.push(['保育园托育', `覆盖 ${pct(nursery)} · 成人出勤意愿 ${pct(participationOf(0))} → ${pct(participationOf(nursery))} · 劳动力 +${workforce-workersOf(b)} 人`]);
  }
- if (fb && offersJobs(z)) {
-  books.push(['今天营业额', money(fb.turnover)], ['今天利润', `${fb.profit < 0 ? '−' : '+'}${money(Math.abs(fb.profit))}`]);
+ if ((fb || month) && offersJobs(z)) {
+  const turnover = month?.turnover ?? fb!.turnover, profit = month?.profit ?? fb!.profit;
+  books.push([month ? '上月营业额' : '今天营业额', money(turnover)], [month ? '上月利润' : '今天利润', `${profit < 0 ? '−' : '+'}${money(Math.abs(profit))}`]);
   const campus = workingUniversity(city);
   if (campus && (z === 2 || z === 6)) books.push(['大学客流', `营业额 +${(universityCustom(campus, b)*100).toFixed(1)}% · 周边 ${UNIVERSITY.reach} 格内距离衰减`]);
   if (campus && z === 7) books.push(['大学研究', `电器产能 +${UNIVERSITY.output*100}% · 仍需零件与货运容量`]);
   if (analysis) books.push(...sourceRows(analysis, b.id));
-  if (fb.profit < 0 && z !== 6) say('loss');
+  if (profit < 0 && z !== 6) say('loss');
  }
  if(trashSource(b))books.push(['楼前垃圾',`${(b.trash??0).toFixed(1)} / ${GARBAGE.trashCap} · 等待沿街收运`]);
  if (z > 0) {
@@ -457,7 +459,7 @@ const CHAIN_WHY: Record<string, [Why, Why]> = { food: ['noFood', 'noCrops'], dai
 // Money on a card: whole yuan from ¥10, one decimal below.
 const money = (v: number) => `¥${v >= 10 ? Math.round(v).toLocaleString('zh-CN') : v.toFixed(1)}`;
 // ci: the chain's index in CHAINS (its slot in a home's book). hb: the home's book (#103 step 3), to tell 买不到 from 买不起.
-function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, b: Building, say: (w: Why) => void, hb?: HomeBook): BuildingReport['food'] {
+function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, b: Building, say: (w: Why) => void, hb?: HomeBook, month?: BuildingMonthSum): BuildingReport['food'] {
  const gi = bal?.group.get(b.id), r = bal?.role.get(b.id); if (!bal || gi === undefined || !r) return null;
  const g = bal.groups[gi], share = bal.share.get(b.id) ?? 1, n = (v: number) => Math.round(v), low = share < .95, w = k.words, u = w.unit;
  const [home, raw] = CHAIN_WHY[k.id] ?? CHAIN_WHY.food;
@@ -480,7 +482,21 @@ function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, b: B
  }
  if (!r.raw) return null;
  if (low) say('surplus');
- return { label: `${w.raw}产出`, value: `${n(r.raw)} ${u}/天${g.outside && g.raw > g.proc ? ` · 富余${w.raw}出口` : ''}`, share };
+ const output = month ? (month.days ? month.raw[ci]/month.days : 0) : r.raw;
+ return { label: `${w.raw}产出`, value: `${n(output)} ${u}/天${g.outside && g.raw > g.proc ? ` · 富余${w.raw}出口` : ''}`, share };
+}
+
+export function settledBuildingCard(b: Building, month: BuildingMonth | null): string {
+ const report = month?.reports[b.id];
+ if (!report) return `<div class="panel-title">${specs[b.kind].label}</div><p>暂无上月记录</p>`;
+ return `<p class="eyebrow">${escapeCardText(month!.label)} 统计</p>${formatBuildingCard(escapeCardText(report) as BuildingReport)}`;
+}
+
+function escapeCardText(value: unknown): unknown {
+ if (typeof value === 'string') return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+ if (Array.isArray(value)) return value.map(escapeCardText);
+ if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, escapeCardText(v)]));
+ return value;
 }
 
 /** One labelled bar for the building card; low coverage turns warm so gaps stand out. */

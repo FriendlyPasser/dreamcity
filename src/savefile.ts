@@ -102,8 +102,10 @@ import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
+import { formatBuildingCard, type BuildingReport } from './inspect';
+import { monthLabel } from './seasons';
 
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 44;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 45;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -261,6 +263,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  40: raw => ({ ...raw, version: 41, sim: isObj(raw.sim) ? { ...raw.sim, tunnels: [] } : raw.sim }),
  41: raw => ({ ...raw, version: 42 }),
  42: raw => ({ ...raw, version: 43, sim: isObj(raw.sim) ? { ...raw.sim, installments: [], nextInstallmentId: 1 } : raw.sim }),
+ 44: raw => ({ ...raw, version: 45, sim: isObj(raw.sim) ? { ...raw.sim, buildingMonth: null, buildingSums: {} } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -427,6 +430,34 @@ function checkMonthDetail(raw: unknown): MonthBreakdown {
   ...(raw.funding === undefined ? {} : { funding: checkFundingSpend(raw.funding, 'history.detail.funding') }),
  };
 }
+function checkBuildingHistory(s: SimState) {
+ const bad = () => corrupt('模拟状态 building history 无效');
+ if (!isObj(s.buildingSums)) bad();
+ for (const [id, sum] of Object.entries(s.buildingSums)) {
+  if (!int(Number(id), 1, 1e9) || !isObj(sum) || !int(sum.days, 1, 30) || !fin(sum.turnover) || sum.turnover < 0 || !fin(sum.profit)
+   || !Array.isArray(sum.raw) || sum.raw.length !== 3 || !sum.raw.every(v => fin(v) && v >= 0)) bad();
+ }
+ const m = s.buildingMonth;
+ if (m === null) return;
+ if (!isObj(m) || !int(m.day, 30, s.day) || m.day%30 !== 0 || m.label !== monthLabel(m.day-1) || !isObj(m.reports)) bad();
+ const finiteTree = (v: unknown, depth = 0): boolean => {
+  if (depth > 12) return false;
+  if (typeof v === 'number') return fin(v);
+  if (v && typeof v === 'object') return Object.values(v).every(x => finiteTree(x, depth+1));
+  return v === null || v === undefined || typeof v === 'string' || typeof v === 'boolean';
+ };
+ for (const [id, value] of Object.entries(m.reports)) {
+  if (!isObj(value) || !finiteTree(value)) bad();
+  const r = value as unknown as BuildingReport;
+  if (!int(r.id, 1, 1e9) || String(r.id) !== id || !Object.hasOwn(specs, r.kind) || typeof r.label !== 'string'
+   || !['floors', 'occ', 'zone', 'residents', 'jobs', 'landValue', 'pollution', 'noise', 'happiness'].every(k => fin((value as unknown as Raw)[k]))
+   || !isObj(r.coverage) || !SERVICE_KINDS.every(k => fin(r.coverage[k]))
+   || !Array.isArray(r.why) || !r.why.every(w => typeof w === 'string') || !Array.isArray(r.goods)
+   || ![r.books, r.transit, ...(r.facility ? [r.facility] : [])].every(rows => Array.isArray(rows) && rows.every(row => Array.isArray(row) && row.length === 2 && row.every(v => typeof v === 'string')))) bad();
+  try { formatBuildingCard(r); } catch { bad(); }
+ }
+}
+
 function checkSim(raw: unknown): SimState {
  if (!isObj(raw)) return corrupt('模拟状态缺失');
  if (raw.installments !== undefined && (!Array.isArray(raw.installments) || !raw.installments.every(isObj))) corrupt('模拟状态 installments 无效');
@@ -435,6 +466,7 @@ function checkSim(raw: unknown): SimState {
  for (const k of ['taxes', 'ledger', 'demand', 'food', 'daily', 'appl', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(`模拟状态 ${k} 无效`);
  if (raw.lines !== undefined && (!Array.isArray(raw.lines) || !raw.lines.every(isObj) || raw.lines.length > MAX_LINES)) corrupt('模拟状态 lines 无效');
  const s = upgradeState(structuredClone(raw) as Partial<SimState>), bad = (what: string) => corrupt(`模拟状态 ${what} 无效`);
+ checkBuildingHistory(s);
  s.fundingBook = fundingBook;
  if (!int(s.busRiders, 0, s.riders)) bad('busRiders');
  if (s.ledger.funding !== undefined) s.ledger.funding = checkFundingSpend(s.ledger.funding, 'ledger.funding');

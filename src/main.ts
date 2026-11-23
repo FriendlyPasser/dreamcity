@@ -14,7 +14,7 @@ import { GARBAGE, isWaste } from './garbage';
 import { isPassenger } from './tourism';
 import { isFreight } from './freight';
 import type { EditAck, UndoEntry } from './confirm';
-import { clearCutsOutside, inspectBuilding, formatBuildingCard } from './inspect';
+import { clearCutsOutside, settledBuildingCard } from './inspect';
 import { streetsOf, streetAt } from './names';
 import { wireIndustry, industryDialog } from './industryui';
 import { wireServices, serviceDialog } from './serviceui';
@@ -295,7 +295,8 @@ autoBuild=AutoBuildUI(()=>({city,sim,speed,seq:ledger.sentSeq}),edit);
 function mapChanged(){scene.cityVersion++;groundChunks.markChanges();if(tool==='service')refreshUnlocks();render();}
 const changed=mapChanged;
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;}
-function showBuildingCard(b:Building){selectedId=b.id;selectedLot=null;selectedStreet=null;const r=inspectBuilding(city,sim,analysis,b);$('#card-body').innerHTML=formatBuildingCard(r)+(b.kind==='landfill'&&(b.fill??0)>=GARBAGE.landfillCap?`<button type="button" id="landfill-park" class="btn-text">改造成公园 · ${sim.free?'免费':`¥${GARBAGE.conversion}`}</button>`:'');const convert=document.querySelector<HTMLButtonElement>('#landfill-park');if(convert)convert.onclick=()=>{const result=toolsUI.act({t:'landfillPark',id:b.id});if(result.ok){changed();showBuildingCard(city.at(b.x,b.y)!);}else fail(result.msg??'暂时无法改造。');};const card=$('#building-card');card.hidden=false;placeBuildingCard();}
+let cardMonth:SimState['buildingMonth']=null;
+function showBuildingCard(b:Building){selectedId=b.id;selectedLot=null;selectedStreet=null;cardMonth=sim.buildingMonth;$('#card-body').innerHTML=settledBuildingCard(b,cardMonth)+(b.kind==='landfill'&&(b.fill??0)>=GARBAGE.landfillCap?`<button type="button" id="landfill-park" class="btn-text">改造成公园 · ${sim.free?'免费':`¥${GARBAGE.conversion}`}</button>`:'');const convert=document.querySelector<HTMLButtonElement>('#landfill-park');if(convert)convert.onclick=()=>{const result=toolsUI.act({t:'landfillPark',id:b.id});if(result.ok){changed();showBuildingCard(city.at(b.x,b.y)!);}else fail(result.msg??'暂时无法改造。');};const card=$('#building-card');card.hidden=false;placeBuildingCard();}
 // The guide card shares the top-left corner; while it is open the building card sits right below it instead of on top.
 function placeBuildingCard(){const card=$('#building-card'),g=$('#guide');if(card.hidden)return;if(g.hidden||innerWidth<=760){card.style.top='';card.style.maxHeight='';return;}
  const top=Math.round(g.getBoundingClientRect().bottom+12);card.style.top=`${top}px`;card.style.maxHeight=`${Math.max(160,innerHeight-top-140)}px`;}
@@ -314,7 +315,7 @@ function showStreetCard(x:number,y:number){
  input.addEventListener('change',()=>{const r=edit({t:'street',at:s.anchor,axis:s.axis,name:input.value});if(r.msg)status(r.msg);saves.autoSave();scene.paintStreetNames(true);showStreetCard(x,y);});
  $('#building-card').hidden=false;placeBuildingCard();return true;
 }
-function refreshBuildingCard(){if(selectedStreet){if(document.activeElement?.id==='street-name')return;const n=city.size,s=selectedStreet;if(!showStreetCard(s.at%n,(s.at/n)|0))hideBuildingCard();return;}if(selectedLot){if(!showLotCard(selectedLot.x,selectedLot.y)){const b=city.buildings.get(city.cells[selectedLot.y*city.size+selectedLot.x]);if(b)showBuildingCard(b);else hideBuildingCard();}return;}if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}showBuildingCard(b);}
+function refreshBuildingCard(){if(selectedStreet){if(document.activeElement?.id==='street-name')return;const n=city.size,s=selectedStreet;if(!showStreetCard(s.at%n,(s.at/n)|0))hideBuildingCard();return;}if(selectedLot){if(!showLotCard(selectedLot.x,selectedLot.y)){const b=city.buildings.get(city.cells[selectedLot.y*city.size+selectedLot.x]);if(b)showBuildingCard(b);else hideBuildingCard();}return;}if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}if(cardMonth!==sim.buildingMonth)showBuildingCard(b);}
 $('#card-close').onclick=()=>hideBuildingCard();
 const input=new Input({
  camera:()=>camera,panMode:()=>tool==='select'||photoOn(),

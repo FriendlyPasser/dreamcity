@@ -35,6 +35,7 @@ import type { WealthTier } from './core';
 import { buildYearReport, schoolEntrants, noYearFlow, type YearFlow, type YearReport } from './yearbook';
 import { settleEducation } from './education';
 import { computeHealthLayer, settleHealth } from './health';
+import { countBuildingDay, settleBuildingMonth, type BuildingMonth, type BuildingMonthSum } from './buildinghistory';
 // farm / mill: extra demand for farmland and workshops from the food chain (#53), on top of i (see demandOf); forest / lab:
 // the same for forestry (wood for daily goods) and tech parks (appliances), #103. mill takes the larger of food's and daily
 // goods' workshop gaps.
@@ -51,6 +52,7 @@ export const SVC_NAME: Record<ServiceKind, string> = { garbage: '垃圾', utilit
 export const newBudgets = (v = 1): Budgets => ({ garbage: v, utility: v, police: v, fire: v, school: v, clinic: v, park: v });
 export const serviceBudget = (s: Pick<SimState, 'budget'> & Partial<Pick<SimState, 'budgets'>>, k: ServiceKind): number => s.budgets?.[k] ?? s.budget ?? 1;
 export type SimState = {
+ buildingMonth: BuildingMonth | null; buildingSums: Record<number, BuildingMonthSum>;
  sorting: boolean;
  yearFlow: YearFlow; yearReport: YearReport | null; yearPrev: YearReport | null; yearSeen: number;
  day: number; money: number; rng: number; demand: Demand; pop: number; jobs: number; lastIncome: number; lastUpkeep: number;
@@ -179,6 +181,7 @@ export function utilitySupply(city: City, budget = 1) {
  return { demand: Math.round(demand), capacity: Math.round(plants*budget) };
 }
 export const newState = (seed = 1): SimState => ({
+ buildingMonth: null, buildingSums: {},
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3, farm: 0, mill: 0, forest: 0, lab: 0 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
  taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, budgets: newBudgets(), happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0, imports: 0, exports: 0, fares: 0, transit: 0, taxR: 0, wages: 0, loanInterest: 0, loanRepay: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, tutorial: -1, history: [], historyFrom: 0,
  cityName: '未命名街区', goalsDone: [], facade: 0, pendingEvent: null, eventDay: 0, moodBoost: 0, migrants: 0, movedIn: 0, popFlow: noPopFlow(), popYear: noPopYear(),
@@ -905,6 +908,7 @@ export type StepResult = { challenge?: string; // id of a challenge stamped this
 export function step(city: City, s: SimState, useCache = true): StepResult {
  if (s.day > 0 && s.day % 30 === 0) s.popFlow = noPopFlow();
  const a = analyze(city, s, useCache), n = city.size;
+ countBuildingDay(city, s, a);
  settleEducation(city, a.coverage.school, a.coverage.highschool, b => libraryGrowthMultiplier(a.library.get(b.y*city.size+b.x) ?? 0));
  settleHealth(city, a.coverage.clinic, a.coverage.park, a.pollution, a.noise);
  settleGarbage(city, a, s.milestone >= levelFor(150));
@@ -1030,6 +1034,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  if (!s.free && s.money > moneyPreRew) bm.rewards += s.money - moneyPreRew;
  s.day++;
  if (s.day%30===0) {
+  settleBuildingMonth(city, s, a);
   res.monthEnd = true;
   const sameBudget = SERVICE_KINDS.every(k => serviceBudget(s, k) === s.budget);
   const services = sameBudget ? c.serviceUpkeep*s.budget : c.freightUpkeep*s.budget + SERVICE_KINDS.reduce((sum, k) => sum + c.upkeepByService[k]*serviceBudget(s, k), 0);

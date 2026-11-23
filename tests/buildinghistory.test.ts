@@ -1,0 +1,139 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { City } from '../src/core';
+import { analyze, newState, step } from '../src/sim';
+import { countBuildingDay, settleBuildingMonth } from '../src/buildinghistory';
+import { settledBuildingCard } from '../src/inspect';
+import { monthLabel } from '../src/seasons';
+import { decodeSaveFile, encodeSaveFile, readSave, toStored } from '../src/savefile';
+import { SimHost, type DumpReply, type Snapshot, type ToHost } from '../src/simhost';
+import { SimLink, type Port } from '../src/simlink';
+
+function district() {
+ const city = new City(32), sim = newState(5);
+ for (let x = 0; x < 25; x++) city.roads[15*32+x] = 1;
+ const forest = city.place('forest', 8, 13)!, shop = city.place('shop', 12, 13)!;
+ city.place('utility', 20, 12);
+ return { city, sim, forest, shop };
+}
+
+test('worker settlement records monthly money totals and daily average output, frozen until the next month', () => {
+ const { city, sim, forest, shop } = district();
+ assert.match(settledBuildingCard(shop, sim.buildingMonth), /暂无上月记录/);
+ assert.doesNotMatch(settledBuildingCard(shop, sim.buildingMonth), /水电|营业额|入住率/);
+ let turnover = 0, profit = 0, wood = 0;
+ for (let d = 0; d < 30; d++) {
+  const { analysis: a } = step(city, sim);
+  turnover += a.econ.firms.get(shop.id)?.turnover ?? 0;
+  profit += a.econ.firms.get(shop.id)?.profit ?? 0;
+  wood += a.daily.role.get(forest.id)?.raw ?? 0;
+ }
+ const month = sim.buildingMonth!, r = month.reports[shop.id];
+ assert.equal(month.day, 30);
+ assert.equal(month.label, '建城第 1 年 · 9 月');
+ assert.equal(Object.keys(month.reports).length, city.buildings.size);
+ const money = (v: number) => `¥${v >= 10 ? Math.round(v).toLocaleString('zh-CN') : v.toFixed(1)}`;
+ assert.equal(r.books.find(([k]) => k === '上月营业额')?.[1], money(turnover));
+ assert.equal(r.books.find(([k]) => k === '上月利润')?.[1], `${profit < 0 ? '−' : '+'}${money(Math.abs(profit))}`);
+ assert.equal(r.why.includes('loss'), profit < 0);
+ assert.match(month.reports[forest.id].goods[0].value, new RegExp(`^${Math.round(wood/30)} 件/天`));
+ const html = settledBuildingCard(shop, month), copy = structuredClone(month);
+ const fresh = city.place('home', 2, 10)!;
+ assert.match(settledBuildingCard(fresh, month), /暂无上月记录/);
+ city.buildings.get(shop.id)!.occ = .1;
+ sim.taxes.c = 20;
+ for (let d = 0; d < 29; d++) {
+  step(city, sim);
+  assert.equal(sim.buildingMonth, month);
+  assert.equal(settledBuildingCard(shop, sim.buildingMonth), html);
+ }
+ assert.deepEqual(month, copy);
+ step(city, sim);
+ assert.notEqual(sim.buildingMonth, month);
+ assert.equal(sim.buildingMonth!.label, '建城第 1 年 · 10 月');
+ assert.ok(sim.buildingMonth!.reports[fresh.id]);
+ assert.deepEqual(sim.buildingSums, {});
+ assert.equal(monthLabel(359), '建城第 1 年 · 8 月');
+ assert.equal(monthLabel(360), '建城第 2 年 · 9 月');
+});
+
+test('partial-month averages use counted days and loss uses the whole month rather than the last day', () => {
+ const { city, sim, forest, shop } = district(), a = analyze(city, sim);
+ const firm = a.econ.firms.get(shop.id)!;
+ const role = a.daily.role.get(forest.id)!;
+ firm.turnover = 100; firm.profit = -20; role.raw = 10;
+ countBuildingDay(city, sim, a);
+ firm.turnover = 50; firm.profit = 5; role.raw = 30;
+ countBuildingDay(city, sim, a);
+ sim.day = 30;
+ settleBuildingMonth(city, sim, a);
+ const r = sim.buildingMonth!.reports[shop.id];
+ assert.ok(r.why.includes('loss'));
+ assert.deepEqual(r.books.slice(0, 2), [['上月营业额', '¥150'], ['上月利润', '−¥15']]);
+ assert.match(sim.buildingMonth!.reports[forest.id].goods[0].value, /^20 件\/天/);
+ sim.buildingSums[shop.id] = { days: 2, turnover: 1, profit: 10, raw: [0, 0, 0] };
+ firm.profit = -5;
+ sim.day = 60;
+ settleBuildingMonth(city, sim, a);
+ assert.ok(!sim.buildingMonth!.reports[shop.id].why.includes('loss'));
+});
+
+test('save round-trip retains settled records and in-progress sums; v44 migrates empty and malformed records are refused', () => {
+ const { city, sim, shop } = district();
+ for (let d = 0; d < 33; d++) step(city, sim);
+ const game = { city: city.serialize(), sim, savedAt: 1 };
+ const back = decodeSaveFile(encodeSaveFile(game));
+ assert.deepEqual(back.sim, sim);
+ const otherCity = City.from(back.city);
+ for (let d = 0; d < 27; d++) { step(city, sim); step(otherCity, back.sim); }
+ assert.deepEqual(back.sim.buildingMonth, sim.buildingMonth);
+ const old = { ...toStored(game), version: 44, sim: { ...sim } };
+ const migrated = readSave(old).sim;
+ assert.equal(migrated.buildingMonth, null);
+ assert.deepEqual(migrated.buildingSums, {});
+ assert.match(settledBuildingCard(shop, migrated.buildingMonth), /暂无上月记录/);
+ for (const broken of [
+  { ...sim, buildingSums: { [shop.id]: { days: 0, turnover: 1, profit: 0, raw: [0, 0, 0] } } },
+  { ...sim, buildingMonth: { ...sim.buildingMonth!, label: 'wrong month' } },
+  { ...sim, buildingMonth: { ...sim.buildingMonth!, reports: { [shop.id]: {} } } },
+ ]) assert.throws(() => readSave({ ...toStored(game), sim: broken }), /building history/);
+ const record = structuredClone(sim.buildingMonth!);
+ record.reports[shop.id].shopName = '<img src=x onerror=alert(1)>';
+ const html = settledBuildingCard(shop, record);
+ assert.ok(html.includes('&lt;img'));
+ assert.ok(!html.includes('<img'));
+});
+
+test('transport sends records only on load/settlement, merges stale records, resets on another city, and dumps all sums', () => {
+ const { city, sim } = district(), messages: Snapshot[] = [], toHost: ToHost[] = [];
+ let dump: DumpReply | undefined;
+ const host = new SimHost(s => messages.push(structuredClone(s)), () => 0, m => { if (m.type === 'dump') dump = m; });
+ const port: Port = { postMessage: m => toHost.push(m), onmessage: null };
+ let current: Snapshot | undefined;
+ const link = new SimLink(port, { ack: () => {}, snapshot: s => { current = s; } });
+ const deliver = () => { while (messages.length) link.receive(messages.shift()!); };
+ link.load(city, sim); host.handle(toHost.shift()!); host.tick(0);
+ assert.equal(messages[0].buildingMonth, null); deliver();
+ for (let d = 0; d < 29; d++) {
+  host.advance();
+  assert.ok(!Object.hasOwn(messages.at(-1)!, 'buildingMonth'));
+  assert.deepEqual(messages.at(-1)!.sim.buildingSums, {});
+  deliver();
+ }
+ host.advance();
+ assert.equal(messages[0].buildingMonth!.day, 30);
+ // An edit pending in the main thread makes the settlement snapshot stale.
+ link.send({ t: 'rename', name: '新名字' }, { ok: true });
+ deliver();
+ host.handle(toHost.shift()!); deliver();
+ assert.equal(current!.sim.buildingMonth!.day, 30);
+ host.advance();
+ assert.ok(!Object.hasOwn(messages[0], 'buildingMonth')); deliver();
+ assert.equal(current!.sim.buildingMonth!.day, 30);
+ host.handle({ type: 'dump', id: 1 });
+ assert.deepEqual(dump!.sim.buildingMonth, host.sim.buildingMonth);
+ assert.deepEqual(dump!.sim.buildingSums, host.sim.buildingSums);
+ assert.ok(Object.keys(dump!.sim.buildingSums).length > 0);
+ link.load(new City(32), newState()); host.handle(toHost.shift()!); host.tick(0); deliver();
+ assert.equal(current!.sim.buildingMonth, null);
+});
