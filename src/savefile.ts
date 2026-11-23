@@ -447,8 +447,9 @@ function checkBuildingHistory(s: SimState) {
   return v === null || v === undefined || typeof v === 'string' || typeof v === 'boolean';
  };
  for (const [id, value] of Object.entries(m.reports)) {
-  if (!isObj(value) || !finiteTree(value)) bad();
+  if (!isObj(value) || !finiteTree({ ...value, commute: null })) bad();
   const r = value as unknown as BuildingReport;
+  if (r.commute !== null && r.commute !== Infinity && !fin(r.commute)) bad();
   if (!int(r.id, 1, 1e9) || String(r.id) !== id || !Object.hasOwn(specs, r.kind) || typeof r.label !== 'string'
    || !['floors', 'occ', 'zone', 'residents', 'jobs', 'landValue', 'pollution', 'noise', 'happiness'].every(k => fin((value as unknown as Raw)[k]))
    || !isObj(r.coverage) || !SERVICE_KINDS.every(k => fin(r.coverage[k]))
@@ -659,18 +660,20 @@ export function loadCity(g: SaveGame, minSize: number) {
 
 // File export: JSON, with each Uint8Array written as { "$bytes": "<base64>" } so the file stays text and round-trips exactly.
 const B64 = '$bytes';
+const INF = '$infinity';
 function toBase64(u: Uint8Array) { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i+0x8000)); return btoa(s); }
 function fromBase64(s: string) { const t = atob(s), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u; }
 // album (#83): the city's growth album rides along only when the player asks; it sits beside the versioned save content, so
 // SAVE_VERSION is unchanged and older games simply ignore it.
 export function encodeSaveFile(g: SaveGame, album?: AlbumPhoto[]): string {
  const out = album?.length ? { ...toStored(g), album } : toStored(g);
- return JSON.stringify(out, (_k, v) => v instanceof Uint8Array ? { [B64]: toBase64(v) } : v);
+ return JSON.stringify(out, (_k, v) => v instanceof Uint8Array ? { [B64]: toBase64(v) } : v === Infinity ? { [INF]: true } : v);
 }
 export function decodeSaveFile(text: string): SaveGame & { album?: AlbumPhoto[] } {
  let raw: unknown;
  try {
   raw = JSON.parse(text, (_k, v) => {
+   if (isObj(v) && v[INF] === true && Object.keys(v).length === 1) return Infinity;
    if (isObj(v) && typeof v[B64] === 'string' && Object.keys(v).length === 1) {
     try { return fromBase64(v[B64] as string); } catch { return corrupt('二进制字段编码损坏'); }
    }

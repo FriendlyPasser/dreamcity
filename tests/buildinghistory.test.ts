@@ -136,6 +136,31 @@ test('save round-trip retains settled records and in-progress sums; v44 migrates
  assert.ok(!html.includes('<img'));
 });
 
+test('unreachable commute survives settlement, structured saves and JSON saves without allowing other nonfinite fields', () => {
+ const city = new City(32), sim = newState(), home = city.place('home', 6, 6)!;
+ sim.day = 29;
+ step(city, sim);
+ const game = { city: city.serialize(), sim, savedAt: 1 };
+ const report = sim.buildingMonth!.reports[home.id];
+ assert.equal(report.commute, Infinity);
+ const html = settledBuildingCard(home, sim.buildingMonth);
+ assert.match(html, /通勤/);
+ const text = encodeSaveFile(game);
+ assert.match(text, /"\$infinity":true/);
+ for (const restored of [readSave(toStored(game)), decodeSaveFile(text)]) {
+  assert.equal(restored.sim.buildingMonth!.reports[home.id].commute, Infinity);
+  assert.equal(settledBuildingCard(home, restored.sim.buildingMonth), html);
+ }
+ for (const value of [NaN, -Infinity, 'Infinity', {}]) {
+  const stored = structuredClone(toStored(game));
+  (stored.sim.buildingMonth!.reports[home.id] as unknown as Record<string, unknown>).commute = value;
+  assert.throws(() => readSave(stored), /building history/);
+ }
+ const stored = structuredClone(toStored(game));
+ stored.sim.buildingMonth!.reports[home.id].coverage.utility = Infinity;
+ assert.throws(() => readSave(stored), /building history/);
+});
+
 test('transport sends records only on load/settlement, merges stale records, resets on another city, and dumps all sums', () => {
  const { city, sim } = district(), messages: Snapshot[] = [], toHost: ToHost[] = [];
  let dump: DumpReply | undefined;
