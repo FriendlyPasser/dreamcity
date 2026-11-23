@@ -5,10 +5,20 @@ import type { Edit, EditResult } from './edits';
 import type { EditAck } from './confirm';
 
 export function AutoBuildUI(view:()=>{city:City;sim:SimState;speed:number;seq:number}, edit:(e:Edit)=>EditResult) {
- const button=document.querySelector<HTMLButtonElement>('#auto-build')!, note=document.querySelector<HTMLElement>('#auto-build-note')!;
+ const button=document.querySelector<HTMLButtonElement>('#auto-build')!, note=document.querySelector<HTMLButtonElement>('#auto-build-note')!;
  let on=false, day=-1;
+ let label='',detail='',expanded=false;
  const pending=new Set<number>();
- function explain(label='',detail=label){note.textContent=label;note.title=detail;}
+ function paintNote(){
+  note.textContent=expanded?detail:label;note.title=detail;note.hidden=!label;
+  note.setAttribute('aria-label',detail);note.setAttribute('aria-expanded',String(expanded));
+ }
+ function explain(nextLabel='',nextDetail=nextLabel){
+  if(nextLabel!==label || nextDetail!==detail)expanded=false;
+  label=nextLabel;detail=nextDetail;paintNote();
+ }
+ note.onclick=()=>{if(label){expanded=!expanded;paintNote();}};
+ note.onkeydown=note.onkeyup=e=>{if(e.code==='Space')e.stopPropagation();};
  function paint(){button.textContent=on?'停止自动建设':'自动建设';button.setAttribute('aria-pressed',String(on));}
  button.onclick=()=>{on=!on;day=view().sim.day;explain();paint();};
  return {

@@ -87,8 +87,17 @@ for(const blocked of ['money','terrain'] as const)test(`自动建设受阻显示
  if(await game.speed()==='0')await page.click('[data-speed="1"]');
  await expect(page.locator('#auto-build-note')).toHaveText(blocked==='money'?'资金不足':'地块已用完，需要扩张地图');
  await expect(page.locator('#auto-build-note')).toHaveAttribute('title',blocked==='money'?/需 ¥3,200.*水电站/:/未开放.*扩张/);
+ await game.dc(d=>d.setDayMs([Infinity,Infinity,Infinity,Infinity]));await game.settled();
+ const note=page.locator('#auto-build-note'),detail=(await note.getAttribute('title'))!,label=await note.textContent(),speed=await game.speed();
+ await expect(note).toHaveAttribute('aria-label',detail);expect(await note.evaluate(el=>el.tabIndex)).toBe(0);
+ await note.focus();await page.keyboard.press('Enter');await expect(note).toHaveText(detail);await expect(note).toHaveAttribute('aria-expanded','true');
+ await expectClickable(page,['#auto-build','#auto-build-note']);
+ await note.press('Space');await expect(note).toHaveText(label!);expect(await game.speed()).toBe(speed);
+ await note.click();await expect(note).toHaveText(detail);await expect(note).toHaveAttribute('aria-expanded','true');
  await expectClickable(page,['#auto-build','#auto-build-note']);
  expect(await page.locator('#auto-build-note').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ if(page.viewportSize()?.width===390)await page.screenshot({path:test.info().outputPath(`pause-${blocked}-expanded.png`)});
  const after=await mapCounts(game);expect(after.roads).toBe(before.roads);expect(after.zones).toBe(before.zones);
  await page.click('#auto-build');await expect(page.locator('#auto-build-note')).toBeEmpty();await expect(page.locator('#auto-build-note')).toHaveAttribute('title','');
 });
