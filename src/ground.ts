@@ -9,6 +9,7 @@ import { loadOf } from './traffic';
 import { trashRatio, trashSource } from './garbage';
 import { airportIn } from './airport';
 import { Fades } from './transitions';
+import { wildGround } from './terrain';
 
 export type CoveragePreview={kind:ServiceKind|'highschool'|'library';cov:Float32Array;gain:Float32Array}|null;
 type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;layer:Layer;coveragePreview:CoveragePreview;camera:{zoom:number}};
@@ -48,6 +49,7 @@ let ground=new Graphics(),lamps=new Graphics();
 let routeOf:{a:Analysis;data:ReturnType<typeof transitLayerData>}|null=null;
 // Distance (in tiles, capped) from roads, zones or buildings; drives sidewalks and the noise dissolve around the district.
 let dev=new Uint8Array(0);
+let cover:Uint8Array|undefined;
 function computeDev(){
  const S=city.size,N=S*S;if(dev.length!==N)dev=new Uint8Array(N);
  dev.fill(255);const q:number[]=[];
@@ -138,6 +140,7 @@ let chunks:Chunk[]=[],chunkN=0,shadow=new Uint16Array(0),chunkBuilds=0,chunkMs=0
 let laneTiles=new Uint8Array(0),laneShadow=new Uint8Array(0);
 const MARGIN=7,CHUNK_BUDGET_MS=8;
 function resetChunks(){
+ cover=wildGround(city.size,city.land);
  for(const v of old.keys())fades.finish(v);
  for(const c of chunks){for(const v of c.lod){v.g.destroy();v.l.destroy();}c.info.destroy();}
  chunkN=Math.ceil(city.size/CHUNK);chunks=[];shadow=new Uint16Array(city.size*city.size).fill(65535);laneShadow=new Uint8Array(city.size*city.size).fill(255);
@@ -200,6 +203,8 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
   const r=seeded(x*971+y*673+8),dist=Math.min(dev[i],Math.min(x,y,S-1-x,S-1-y));
   // Water (#58) is painted everywhere, developed or not; a bridge is a road on top of it.
   if(city.terrain[i]){paintWater(x,y,r,detail);if(road){paintBridge(x,y,road,r,detail);}continue;}
+  const patch=cover?.[i];
+  if(patch&&!road&&!zone&&!city.cells[i])paintWildGround(x,y,patch,r,detail);
   if(dist>=3){
    // Speckled dissolve: fewer, fainter grains further out.
    if(dist<7){const n=(7-dist)*(detail?9:4);for(let k=0;k<n;k++){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,.8+r()*1.2).fill({color:r()<.15?CONFETTI[(r()*4)|0]:0xe9d9b4,alpha:.5-dist*.05});}}
@@ -243,6 +248,19 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
  if(!city.open[city.blockOf(c.cx*CHUNK,c.cy*CHUNK)]){const x0=c.cx*CHUNK,y0=c.cy*CHUNK,x1=Math.min(S,x0+CHUNK),y1=Math.min(S,y0+CHUNK);
   quad(ground,x0,y0,x1,y1,0xe4ddcf,.5);
   if(detail)for(let k=2;k<CHUNK*2;k+=4){const a=Math.min(k,CHUNK),b=Math.max(0,k-CHUNK);line(ground,iso(x0+a,y0+b),iso(x0+b,y0+a),0xd9ccb0,.7);}}
+}
+const WILD_GRASS:Record<Season,number>={spring:0xb5c797,summer:0xa7bd8e,autumn:0xb8bd88,winter:0xdce2d4};
+const WILD_FLOWERS:Record<Season,number[]>={spring:[0xeea7c1,0xfff5dc],summer:[0xa797d1,0xffed9d],autumn:[0xa887b9,0xffd57e],winter:[]};
+function paintWildGround(x:number,y:number,patch:number,r:()=>number,detail:boolean){
+ const q=iso(x+.55,y+.48);
+ ground.ellipse(q.x,q.y,25+r()*9,11+r()*4).fill({color:WILD_GRASS[season],alpha:.4+r()*.22});
+ if(patch===2&&detail){
+  const flowers=WILD_FLOWERS[season];
+  for(let k=0;k<5&&flowers.length;k++){
+   const p=iso(x+.2+r()*.7,y+.2+r()*.7);
+   ground.ellipse(p.x,p.y,2.8,1.9).fill(flowers[k%flowers.length]);
+  }
+ }
 }
 // Water (#58): macaron blue with polka dots and a darker shoreline; ice with hairline cracks in winter.
 const WATER_FILL:Record<Season,number>={spring:0xa9dcee,summer:0x9fd6ee,autumn:0xa6d4e6,winter:0xe2eff4};

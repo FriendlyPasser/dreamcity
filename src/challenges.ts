@@ -2,7 +2,7 @@
 // (money, open blocks) and one goal, so everyone who picks it starts from the same city and can compare months with friends.
 // The rules are checked in applyEdit (edits.ts), which the worker runs too: a patched front end cannot get round them.
 import { WATER, MAP_SIZE, type City, type Zone, type Land } from './core';
-import { createNew, noise1 } from './terrain';
+import { createBareCity, noise1 } from './terrain';
 import type { RoadLevel } from './roads';
 import type { SimState } from './sim';
 import { RIDER_DAYS } from './transit';
@@ -22,7 +22,7 @@ export type Challenge = {
  land: Land; money: number; limits: Limits;
  // Blocks open at the start (block indices); missing: the usual middle 2×2.
  open?: (city: City) => number[];
- // Edits to the generated terrain, after createNew.
+ // Edits to the generated terrain, after createBareCity.
  shape?: (city: City) => void;
  ready: (city: City, s: SimState) => boolean;
  // A short progress line for the panel, e.g. 「1,240 / 2,000 人」.
@@ -106,7 +106,7 @@ export const limitsOf = (s: Pick<SimState, 'challenge'>): Limits => challengeByI
 
 // The challenge's map: the same every time for the same id.
 export function createChallenge(id: ChallengeId, size = MAP_SIZE) {
- const ch = challengeById(id)!, city = createNew(size, ch.land);
+ const ch = challengeById(id)!, city = createBareCity(size, ch.land);
  ch.shape?.(city);
  if (ch.open) { city.open.fill(0); for (const k of ch.open(city)) city.open[k] = 1; }
  return city;

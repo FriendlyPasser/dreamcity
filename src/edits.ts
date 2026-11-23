@@ -249,7 +249,7 @@ export const NOT_OPEN = '这块地还没开放：在「扩张」里买下它。'
 // none of its kind standing yet (one per city): taken is the one already built. Freight (#103 step 4): a depot needs a 大道
 // along one side (avenue), a dock water along one side (shore) on a map that has water at all (wet).
 export function serviceSpot(city: City, sim: SimState, kind: Facility, p: Point) {
- const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d), road = isClean(kind) || sideTouches(p.x, p.y, w, d, (x, y) => city.road(x, y));
+ const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d, true), road = isClean(kind) || sideTouches(p.x, p.y, w, d, (x, y) => city.road(x, y));
  const taken = kind === 'airport' ? airportIn(city) : kind === 'university' ? universityIn(city) : isLandmark(kind) ? landmarkIn(city, kind) : undefined;
  const need = isFreight(kind) ? FREIGHT_SITES[kind].need : kind === 'pier' ? 'water' : null, wet = need !== 'water' || hasWater(city);
  const avenue = need !== 'avenue' || sideTouches(p.x, p.y, w, d, (x, y) => city.level(x, y) === 3);
@@ -282,7 +282,7 @@ function tramStop(city: City, sim: SimState, p: Point): EditResult {
  if (!s.free) return fail('这里放不下电车站：需要一格空地。');
  if (!s.track) return fail(s.road ? '电车站要挨着铺了轨道的路。先在门前的街道或大道上铺轨。' : '电车站要紧挨着铺了轨道的路。');
  if (sim.money < tram.stopCost) return fail(`资金不够：需要 ${yuan(tram.stopCost)}。`);
- if (!city.place('tramstop', p.x, p.y, 2)) return { ok: false };
+ if (!city.place('tramstop', p.x, p.y, 2, 0, undefined, true)) return { ok: false };
  city.zones[p.y*city.size+p.x] = 0; sim.money -= tram.stopCost;
  return { ok: true, sound: 'build', msg: `电车站建好了。站前会慢慢热闹起来。切到「线路」把两个以上的电车站连起来。月维护 ${yuan(tram.stopUpkeep)}。` };
 }
@@ -330,7 +330,8 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    const r = rect(clampCell(city, e.a), clampCell(city, e.b)); let k = 0, water = 0, closed = 0;
    for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) { const i = y*n+x, o = city.at(x, y);
     if (city.terrain[i]) { water++; continue; } if (!city.isOpen(x, y)) { closed++; continue; }
-    if (city.roads[i] || (o && o.kind!=='tree' && ZONE_OF[o.kind]!==e.z)) continue; if (city.zones[i]!==e.z) { city.zones[i] = e.z; k++; } }
+    if (city.roads[i] || (o && o.kind!=='tree' && ZONE_OF[o.kind]!==e.z)) continue;
+    if (city.zones[i]!==e.z) { if (o?.wild) city.remove(o.id); city.zones[i] = e.z; k++; } }
    const skipped = [water ? `跳过 ${water} 格水面` : '', closed ? `${closed} 格未开放` : ''].filter(Boolean).join('，');
    // Water or closed blocks are a rejection (error cue, like trees and services); a drag over roads or already-zoned land is a silent no-op, as before.
    if (!k) return water || closed ? fail(`没有可以划区的空地（${skipped}）。`) : { ok: false, msg: '没有可以划区的空地。' };
@@ -370,7 +371,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (!s.road) return fail(mark ? `${info.label}需要临街，游客要能走到门口。` : e.kind === 'university' || isCulture(e.kind) ? `${info.label}需要临街，大家才走得到门口。` : `${info.label}需要临街，服务沿道路覆盖。`);
    if (e.installments && !canInstall(sim, info.cost)) return fail('这项工程不用分期，按原价付就好。');
    if (!sim.free && !e.installments && sim.money < info.cost) return fail(`资金不够：需要 ${yuan(info.cost)}。`);
-   if (!city.place(e.kind, e.p.x, e.p.y, isWaste(e.kind) || e.kind === 'university' || e.kind === 'library' || e.kind === 'nursery' || mark || isFreight(e.kind) || isPassenger(e.kind) || isCulture(e.kind) || isClean(e.kind) ? 0 : SERVICE_COLOR[isLarge(e.kind) ? LARGE[e.kind].base : e.kind as ServiceKind])) return { ok: false };
+   if (!city.place(e.kind, e.p.x, e.p.y, isWaste(e.kind) || e.kind === 'university' || e.kind === 'library' || e.kind === 'nursery' || mark || isFreight(e.kind) || isPassenger(e.kind) || isCulture(e.kind) || isClean(e.kind) ? 0 : SERVICE_COLOR[isLarge(e.kind) ? LARGE[e.kind].base : e.kind as ServiceKind], 0, undefined, true)) return { ok: false };
    for (let y = e.p.y; y < e.p.y+s.d; y++) for (let x = e.p.x; x < e.p.x+s.w; x++) city.zones[y*n+x] = 0;
    if (e.installments) addInstallment(sim, info.label, info.cost);
    else sim.money -= info.cost;
@@ -390,7 +391,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
     const m = MODES.metro;
     if (e.installments && !canInstall(sim, m.stopCost)) return fail('自由建造不需要分期。');
     if (!sim.free && !e.installments && sim.money < m.stopCost) return fail(`资金不够：需要 ${yuan(m.stopCost)}。`);
-    if (!city.place('metrostation', e.p.x, e.p.y, 2)) return { ok: false };
+    if (!city.place('metrostation', e.p.x, e.p.y, 2, 0, undefined, true)) return { ok: false };
     for (let y = e.p.y; y < e.p.y+2; y++) for (let x = e.p.x; x < e.p.x+2; x++) city.zones[y*n+x] = 0;
     if (e.installments) addInstallment(sim, '地铁站', m.stopCost);
     else sim.money -= m.stopCost;
@@ -404,7 +405,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (!s.free) return fail('这里放不下公交站：需要一格空地。');
    if (!s.road) return fail('公交站要紧挨着道路。');
    if (sim.money < TRANSIT.stopCost) return fail(`资金不够：需要 ${yuan(TRANSIT.stopCost)}。`);
-   if (!city.place('stop', e.p.x, e.p.y, 2)) return { ok: false };
+   if (!city.place('stop', e.p.x, e.p.y, 2, 0, undefined, true)) return { ok: false };
    city.zones[e.p.y*n+e.p.x] = 0; sim.money -= TRANSIT.stopCost;
    return { ok: true, sound: 'build', msg: `公交站建好了。切到「线路」把两个以上的站连成一条线。月维护 ${yuan(TRANSIT.stopUpkeep)}。` };
   }
