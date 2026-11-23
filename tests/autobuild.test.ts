@@ -152,6 +152,17 @@ test('an unaffordable reconnection falls through to zoning on ready lots',()=>{
  city.place('utility',0,14,1);city.place('home',22,14,1);
  const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,'zone');assert.ok(applyEdit(city,sim,r.edit).ok);
 });
+test('repairs an incinerator connection without reserving the price of an unnecessary plant',()=>{
+ const city=new City(32),sim=newState(1);sim.money=221;sim.demand={r:1,c:0,i:0};
+ for(let x=0;x<28;x++)city.roads[16*32+x]=1;
+ city.place('home',8,14,1);city.place('garbage',14,14,1)!.store=100;city.place('incinerator',20,13,1);
+ city.roads[16*32+16]=0;
+ assert.equal(analyze(city,sim).utility.capacity,0);
+ const before=city.serialize(),r=autoStep(city,sim);assert.deepEqual(city.serialize(),before);
+ assert.ok('edit' in r);assert.equal(r.edit.t,'road');assert.ok(applyEdit(city,sim,r.edit).ok);
+ assert.equal(sim.money,201);const supply=analyze(city,sim).utility;assert.ok(supply.capacity>supply.demand);
+ const next=autoStep(city,sim);assert.ok('edit' in next);assert.equal(next.edit.t,'zone');
+});
 test('reconnects ungrown zoned lots at the simulation growth threshold without leaving a stub',()=>{
  for(const demand of [GROW_MIN_DEMAND,(GROW_MIN_DEMAND+.1)/2]){
   const city=new City(32),sim=newState(1);sim.money=1000;sim.demand={r:demand,c:0,i:0};
@@ -181,12 +192,11 @@ test('large disconnected waste-power repairs stay below a 50 ms CPU budget',t=>{
  assert.ok(Math.min(...cpu)<50,`${cpu.join(', ')} ms CPU`);
  }
 });
-test('a reconnection cannot spend funds reserved for a needed utility plant',()=>{
+test('an affordable occupied-component repair precedes reserving plant funds',()=>{
  const city=new City(32),sim=newState(1);sim.money=3200;sim.demand={r:1,c:0,i:0};
  for(const [a,b] of [[0,8],[11,16]])for(let x=a;x<b;x++)city.roads[16*32+x]=1;
  city.place('home',12,14,1);
- const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,'service');
- if(r.edit.t==='service')assert.equal(r.edit.kind,'utility');assert.ok(applyEdit(city,sim,r.edit).ok);assert.equal(sim.money,200);
+ const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,'road');assert.ok(applyEdit(city,sim,r.edit).ok);
 });
 test('empty road components are not repair targets',()=>{
  for(const plant of ['utility','incinerator'] as const){
