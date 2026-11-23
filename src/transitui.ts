@@ -2,6 +2,7 @@
 import { zh, COLON } from './i18n';
 import { iso, type City } from './core';
 import { MODES, transitModeCover, type ModeKind } from './transit';
+import type { inspectLine } from './transitinspect';
 import { planLine, lineVehicles, modeOf, LANE_COST, TRACK, colorsOf, trackRefusal, type LanePlan, type TrackPlan, MAX_LINE_STOPS, MAX_VEHICLES, type BusLine, type LinePlan, type TransitPlan } from './transit';
 // tramstop / track (#108 step 2): the tram's stops and track; 'line' draws a line of either mode.
 export type TransitMode = 'stop' | 'line' | 'lane' | 'tramstop' | 'track' | 'ferry' | 'metrostation' | 'tunnel';
@@ -36,8 +37,26 @@ export function lineListHtml(lines: BusLine[], plan: TransitPlan | null, riders:
   const stat = (!p ? zh`${l.stops.length} 站` : p.ok ? zh`${riders?.[k] ?? 0} / ${p.capacity} 人 · ${p.stops.length} 站${riders && !riders[k] ? zh(' · 空驶（调整站点）') : ''}` : zh`停运：${p.why}`)+zh` · 月票 +¥${modeOf(l).fare}/段`;
   const v = lineVehicles(l), veh = `<span class="line-veh"><button type="button" class="btn-text" data-line-veh="${l.id}" data-n="${v-1}" aria-label="${zh`${esc(l.name)}减一辆车`}"${v <= 1 ? ' disabled' : ''}>−</button>${zh`${v} 辆`}<button type="button" class="btn-text" data-line-veh="${l.id}" data-n="${v+1}" aria-label="${zh`${esc(l.name)}加一辆车`}"${v >= MAX_VEHICLES ? ' disabled' : ''}>+</button></span>`;
   const tag = l.mode === 'metro' ? zh('<em class="line-mode metro">地铁</em>') : l.mode === 'ferry' ? zh('<em class="line-mode">渡轮</em>') : l.mode === 'tram' ? zh('<em class="line-mode">电车</em>') : '';
-  return `<li${l.mode === 'tram' ? ' class="tram"' : ''}><i style="background:${hex(l.color)}"></i><b>${esc(l.name)}</b>${tag}<span>${stat}</span>${veh}<button type="button" class="btn-text" data-line-edit="${l.id}">${zh`编辑`}</button><button type="button" class="btn-text" data-line-del="${l.id}">${zh`删除`}</button></li>`;
+  const inspect = p?.ok && riders?.[k] === 0 ? `<button type="button" class="btn-text" data-line-inspect="${l.id}">${zh('查覆盖')}</button>` : '';
+  return `<li${l.mode === 'tram' ? ' class="tram"' : ''}><i style="background:${hex(l.color)}"></i><b>${esc(l.name)}</b>${tag}<span>${stat}</span>${veh}${inspect}<button type="button" class="btn-text" data-line-edit="${l.id}">${zh`编辑`}</button><button type="button" class="btn-text" data-line-del="${l.id}">${zh`删除`}</button></li>`;
  }).join('');
+}
+export function emptyLineAt(plan: TransitPlan, riders: readonly number[], tile: number, building: number | undefined, selected: number | null) {
+ const matches = plan.lines.filter((l, k) => l.ok && riders[k] === 0 && (l.path.includes(tile) || l.stopRoad.includes(tile) || (building !== undefined && l.stops.includes(building))));
+ return matches.length ? matches[(matches.findIndex(l => l.id === selected)+1)%matches.length].id : null;
+}
+export const CATCHMENT_INK = { road: 0x647c85, home: 0x078368, work: 0xbd6616, both: 0x8857b2 };
+export const transitInspectHint = () => zh('用浏览工具点击空驶线路，查看各站覆盖。');
+export function inspectionHtml({ line, stops, example }: ReturnType<typeof inspectLine>) {
+ const swatch = (key: keyof typeof CATCHMENT_INK, label: string) => `<span><em style="background:${hex(CATCHMENT_INK[key])}"></em>${label}</span>`;
+ const reason = !stops.some(s => s.workers) && !stops.some(s => s.jobs) ? zh('各站步行范围内既没有通勤居民，也没有岗位。')
+  : !stops.some(s => s.workers) ? zh('住宅端未接到通勤居民：试着把一站移到住宅附近。')
+  : !stops.some(s => s.jobs) ? zh('岗位端未接到岗位：试着把一站移到工作地附近。')
+  : example ? (example.transit
+   ? zh`例如第 ${example.from} 站到第 ${example.to} 站，有一批通勤者可走更快的公交路线（约 ${example.minutes} 分钟，本线直达约 ${example.direct} 分钟）。`
+   : zh`例如第 ${example.from} 站到第 ${example.to} 站，有一批通勤者开车更快（约 ${example.minutes} 分钟，本线直达约 ${example.direct} 分钟）。`)
+  : zh('现有通勤数据不足以解释为什么没有乘客。');
+ return `<b>${esc(line.name)} · ${zh('空驶 · 0 人')}</b><div class="transit-keys">${swatch('road', zh('步行可达道路'))}${swatch('home', zh('住宅'))}${swatch('work', zh('岗位'))}${swatch('both', zh('住宅和岗位'))}</div><small>${zh('按道路步行距离归入本线最近的一站。')}</small><ol class="line-catchment-stops">${stops.map(s => `<li>${zh`通勤居民 ${s.workers} · 岗位 ${s.jobs}`}</li>`).join('')}</ol><p>${reason}</p>`;
 }
 // Route colour per road tile for the 公共交通 layer (-1 none); a tile on several lines shows the first, trams (#108 step 2)
 // before buses, so a tram line on a street that buses also use still shows its rails' colour.
