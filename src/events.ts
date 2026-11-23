@@ -1,7 +1,7 @@
 // City events (#31, widened in #82 part two). At a month end, after a cooldown and a roll, the city may bring up one small event
 // that fits the season and what the city has (snow, a harvest, a new bridge, the first bus). Each has two choices; whichever is
 // picked leaves a trace on the map for a while (a market on that street, snowmen by the road), drawn by the presentation layer
-// from sim.traces. Events roll on their own stream (sim.eventRng), never the simulation's rng or the wishes' stream.
+// from sim.traces. Events roll on their own stream (sim.eventRng), never the simulation's rng.
 import { WATER, ZONE_OF, housesPeople, residentsOf, type Building, type City } from './core';
 import { readAge } from './age';
 import { LARGE } from './large';

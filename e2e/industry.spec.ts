@@ -196,8 +196,11 @@ test('财政抽屉：按商品列出今天的进出口，另列上月工资总�
 test('建筑卡：上月营业额、利润和供应冻结到下次月结；住宅写想买和买到的', async ({ page, game }, info) => {
   await game.boot();
   await game.dc(d => d.setDayMs([Infinity, 20, 20, 20]));
-  await expect.poll(() => game.dc(d => !!d.sim.buildingMonth)).toBe(true);
-  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
+  await expect.poll(() => game.dc(d => {
+    if (!d.sim.buildingMonth || d.sim.day % 30 > 10) return false;
+    d.setDayMs([Infinity, Infinity, Infinity, Infinity]);
+    return true;
+  }), { intervals: [50] }).toBe(true);
   await page.click('[data-speed="1"]'); await expect.poll(() => game.speed()).toBe('0');
   await game.tool('select');
   const list = await game.dc(d => d.list());
@@ -216,7 +219,7 @@ test('建筑卡：上月营业额、利润和供应冻结到下次月结；住�
   const before = await page.locator('#card-body').innerHTML();
   const settledDay = await game.dc(d => d.sim.buildingMonth.day);
   const day = await game.dc(d => d.sim.day);
-  await game.dc(d => d.setDayMs([Infinity, 100, 100, 100]));
+  await game.dc(d => d.setDayMs([Infinity, 500, 500, 500]));
   await page.click('[data-speed="1"]');
   await expect.poll(() => game.dc(d => d.sim.day)).toBeGreaterThan(day+1);
   await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));

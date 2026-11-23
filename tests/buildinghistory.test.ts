@@ -110,7 +110,7 @@ test('settlement freezes building state from the same instant as the last day an
  assert.ok(r.filled! <= r.jobs);
 });
 
-test('save round-trip retains settled records and in-progress sums; v44 migrates empty and malformed records are refused', () => {
+test('save round-trip retains settled records and in-progress sums; v44/v45 migrate empty and malformed records are refused', () => {
  const { city, sim, shop } = district();
  for (let d = 0; d < 33; d++) step(city, sim);
  const game = { city: city.serialize(), sim, savedAt: 1 };
@@ -119,11 +119,13 @@ test('save round-trip retains settled records and in-progress sums; v44 migrates
  const otherCity = City.from(back.city);
  for (let d = 0; d < 27; d++) { step(city, sim); step(otherCity, back.sim); }
  assert.deepEqual(back.sim.buildingMonth, sim.buildingMonth);
- const old = { ...toStored(game), version: 44, sim: { ...sim } };
- const migrated = readSave(old).sim;
- assert.equal(migrated.buildingMonth, null);
- assert.deepEqual(migrated.buildingSums, {});
- assert.match(settledBuildingCard(shop, migrated.buildingMonth), /暂无上月记录/);
+ for (const version of [44, 45]) {
+  const old = { ...toStored(game), version, sim: { ...sim } };
+  const migrated = readSave(old).sim;
+  assert.equal(migrated.buildingMonth, null);
+  assert.deepEqual(migrated.buildingSums, {});
+  assert.match(settledBuildingCard(shop, migrated.buildingMonth), /暂无上月记录/);
+ }
  for (const broken of [
   { ...sim, buildingSums: { [shop.id]: { days: 0, turnover: 1, profit: 0, raw: [0, 0, 0] } } },
   { ...sim, buildingMonth: { ...sim.buildingMonth!, label: 'wrong month' } },

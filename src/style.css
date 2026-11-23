@@ -49,7 +49,7 @@ hr{border:0;border-top:1px solid var(--line);margin:var(--sp-4) 0}
 /* ===== 通用组件 ===== */
 
 /* 面板表面：所有浮在地图上的界面共用一种底色、描边、模糊和阴影 */
-.hud,.info-rail,.city-box,.wish-pop,.drawer,#building-card,.tool-context,.toolbar,#toast,.demand-box,.money-box,#debug-panel,.demand-tip,#cost-tag,dialog{
+.hud,.info-rail,.city-box,.drawer,#building-card,.tool-context,.toolbar,#toast,.demand-box,.money-box,#debug-panel,.demand-tip,#cost-tag,dialog{
   background:var(--paper);border:1.5px solid var(--outline);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);box-shadow:var(--shadow-1)}
 /* 叠在其他面板之上的（抽屉、建筑卡、悬停说明）阴影更深 */
 .drawer,#building-card,.demand-tip,#cost-tag{box-shadow:var(--shadow-2)}
@@ -526,25 +526,6 @@ dialog p{color:var(--muted)}
 .tile.ruled span{color:var(--muted)}
 .stamp{display:inline-block;margin-left:8px;padding:0 5px;border:1.5px solid #c8553d;border-radius:4px;color:#c8553d;font-size:var(--fs-min);font-weight:600;transform:rotate(-5deg);white-space:nowrap}
 
-/* Resident wishes (#82): a tab on the milestone box, and a small list above the bottom bar. */
-.wish-btn{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:999px;background:var(--wall-cream);white-space:nowrap;border:1.5px solid var(--outline);box-shadow:0 2px 0 var(--wall-cream-side);font-size:var(--fs-min);color:var(--muted);line-height:1.4}
-.wish-btn:hover,.wish-btn[aria-expanded="true"]{color:var(--accent-strong)}
-.wish-btn i{font-style:normal;min-width:15px;padding:0 4px;border-radius:999px;background:var(--wall-i);color:var(--ink);text-align:center;font-variant-numeric:tabular-nums}
-.wish-btn.fresh i{background:var(--accent);color:#fff}
-.wish-pop{position:fixed;left:12px;bottom:120px;z-index:30;width:min(320px,calc(100vw - 24px));max-height:min(60vh,440px);overflow:auto;padding:10px 12px;border-radius:var(--r-lg);pointer-events:auto}
-.wish-items{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
-.wish-items li{padding:8px 0 2px;border-top:1px dashed var(--line,rgba(0,0,0,.12))}
-.wish-items li:first-child{border-top:0;padding-top:0}
-.wish-items p{margin:3px 0;font-size:var(--fs-min);color:var(--muted);line-height:1.5}
-.wish-title{font-family:var(--serif);font-size:var(--fs-body);color:var(--ink);text-align:left;padding:0}
-.wish-title:hover{color:var(--accent-strong);text-decoration:underline}
-.wish-hint{display:block;color:var(--soft)}
-.wish-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;font-size:var(--fs-min);color:var(--muted)}
-.wish-foot span{display:flex;align-items:center;gap:10px}
-.wish-foot .btn-text{margin:0}
-.wish-accept{padding:3px 12px;border-radius:var(--r-sm);background:var(--wall-i);box-shadow:0 2px 0 var(--wall-i-side);font-size:var(--fs-min);color:var(--ink)}
-.wish-on{color:var(--accent)}
-.wish-empty{font-size:var(--fs-min);color:var(--soft)}
 
 /* 拍照模式（#83）：界面让开，只留取景框和写真馆面板 */
 body.photo-mode #app>:not(#scene):not(#photo):not(#photo-frame):not(#toast):not(dialog){display:none!important}

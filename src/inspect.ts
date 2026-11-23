@@ -338,7 +338,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   homeMoney: hb ? { income: hb.income, wages: hb.wages, tax: hb.tax } : undefined,
   library: housesPeople(z) ? analysis?.library.get(idx) ?? libraryCoverage(city, serviceBudget(sim, 'school')).get(idx) ?? 0 : undefined,
   needs, worstNeed: worst,
-  wealth: housesPeople(z) ? explainWealth(b, city, analysis, sim) : undefined,
+  wealth: housesPeople(z) ? explainWealth(b, city, analysis, sim, context?.nursery) : undefined,
  };
 }
 // Where a business's goods come from and go to (#103 step 5), per chain it takes part in, from its network's balance: a shop's
