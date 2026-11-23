@@ -626,6 +626,10 @@ function checkSim(raw: unknown): SimState {
    if (!int(l.riderDays, 0, 7)) bad('lines.riderDays');
    out.riderDays = l.riderDays;
   }
+  if (l.stopEditDay !== undefined) {
+   if (!int(l.stopEditDay, 0, s.day)) bad('lines.stopEditDay');
+   out.stopEditDay = l.stopEditDay;
+  }
   if (l.mode === 'tram' || l.mode === 'ferry' || l.mode === 'metro') out.mode = l.mode;
   return out;
  });
