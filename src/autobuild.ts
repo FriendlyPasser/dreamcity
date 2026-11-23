@@ -28,7 +28,10 @@ function developmentLand(city:City){
  for(let i=0;i<n*n;i++)if(city.roads[i] && (i%n===0 || i%n===n-1 || i<n || i>=n*(n-1))){connected[i]=1;roads.push(i);}
  for(let h=0;h<roads.length;h++)for(const j of neighbours(roads[h],n))if(j>=0 && city.roads[j] && !connected[j]){connected[j]=1;roads.push(j);}
  const access=roadAccess(city,ROAD_REACH);
- const empty=(x:number,y:number)=>city.inside(x,y) && !landReason(city,{x,y}) && !city.roads[y*n+x] && !city.zones[y*n+x] && !city.at(x,y);
+ const empty=(x:number,y:number)=>{
+  if(!city.inside(x,y) || landReason(city,{x,y}) || city.roads[y*n+x] || city.zones[y*n+x])return false;
+  const b=city.at(x,y);return !b || !!b.wild;
+ };
  const available=(x:number,y:number)=>empty(x,y) && access[y*n+x]>=0 && !!connected[access[y*n+x]];
  return {connected,roads,access,empty,available,reserved:roadReservations(city,roads,empty)};
 }
@@ -85,7 +88,7 @@ export function autoStep(city: City, sim: SimState): { edit: Edit } | AutoPause 
  if(repair)return {edit:repair};
  if(sim.money<reserve)return moneyPause(reserve,needsUtility?'水电站及维护':'水电维护');
  if(needsUtility && serviceBudget(sim,'utility')<=0)return pause('缺水电','水电经费为零，请先恢复水电经费；自动建设不会替你调整预算。');
- const freshStreet=!!city.land && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
+ const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
  if(needsUtility && roads.length){
   const best=utilitySite(city,sim,land,distance);
   if(best>=0)return {edit:{t:'service',kind:'utility',p:{x:best%n,y:(best/n)|0}}};
