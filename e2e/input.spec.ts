@@ -61,6 +61,11 @@ test('空格：轻按暂停 / 继续，按住拖动平移且不改变速度', as
   await expect.poll(() => game.speed()).toBe('1');
 
   await game.tool('road'); // even with a build tool, Space + drag pans instead of building
+  await game.openSettings();
+  const grid = page.locator('#grid');
+  await grid.click();
+  await expect(grid).toBeFocused();
+  await expect(grid).toHaveAttribute('aria-pressed', 'true');
   const before = await game.state();
   await page.keyboard.down('Space');
   await page.mouse.move(700, 400); await page.mouse.down();
@@ -72,6 +77,7 @@ test('空格：轻按暂停 / 继续，按住拖动平移且不改变速度', as
   expect(Math.round(after.camera.y - before.camera.y)).toBe(50);
   expect(await game.speed(), 'held Space does not toggle pause').toBe('1');
   expect(after.depth, 'nothing was built').toBe(before.depth);
+  await expect(grid).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('数字键切换工具，Esc 依次关闭建筑卡 / 抽屉，再回到浏览', async ({ page, game }) => {
