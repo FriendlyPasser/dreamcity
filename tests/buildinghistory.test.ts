@@ -167,7 +167,8 @@ test('transport sends records only on load/settlement, merges stale records, res
  const { city, sim } = district(), messages: Snapshot[] = [], toHost: ToHost[] = [];
  let dump: DumpReply | undefined;
  const host = new SimHost(s => messages.push(structuredClone(s)), () => 0, m => { if (m.type === 'dump') dump = m; });
- const port: Port = { postMessage: m => toHost.push(m), onmessage: null };
+ // Snapshot receipts ('seen') only pace the real worker; this test hands each message to the host itself.
+ const port: Port = { postMessage: m => { if (m.type !== 'seen') toHost.push(m); }, onmessage: null };
  let current: Snapshot | undefined;
  const link = new SimLink(port, { ack: () => {}, snapshot: s => { current = s; } });
  const deliver = () => { while (messages.length) link.receive(messages.shift()!); };
