@@ -1,6 +1,6 @@
 # Layers and HUD
 
-The left info rail toggles coverage / traffic / happiness / age / wealth / health layers with a legend. Layer icons sit in a two-column `.rail-layers` grid (污染, 噪音, 年龄结构, 富裕程度, 健康, then the service-coverage layers). 中学覆盖 and 图书馆覆盖 exist as layers but are not in the rail; open them from a facility hover or card, or from the legend's **切换图层** picker (`#layer-picker`) once any layer is open. The same legend has **返回普通地图** (`#layer-return`). The money chip opens the finance drawer (and from there the ledger, service, and treasury dialogs); H or the eye button hides all chrome and restores it.
+The left info rail toggles coverage / traffic / happiness / age / wealth / health layers with a legend. Layer icons sit in a two-column `.rail-layers` grid (污染, 噪音, 年龄结构, 富裕程度, 健康, then the service-coverage layers). 中学覆盖, 图书馆覆盖 and 当前就业可达性 exist as layers but are not in the rail; open them from a facility hover or card, from the population dialog's `#pop-work-map`, or from the legend's **切换图层** picker (`#layer-picker`) once any layer is open. The same legend has **返回普通地图** (`#layer-return`). The top bar has ↶ / ↷ chips (`[data-turn]`, titles 向左旋转 · Q / 向右旋转 · E) and the Q / E keys rotate the isometric camera through four facings around the screen centre, with a short fade. The money chip opens the finance drawer (and from there the ledger, service, and treasury dialogs); H or the eye button hides all chrome and restores it.
 
 ## 垃圾图层（#109）
 
@@ -13,7 +13,9 @@ The left info rail toggles coverage / traffic / happiness / age / wealth / healt
 - `health-layer`: 信息栏 `.layer-btn[data-info="layer:health"]` 打开「健康」；图例「欠佳 / 健康」，只给住宅着色。检查四视口整个两列图层网格可点击；导入带诊所、工坊的对照街区，比较环境良好和污染侧住宅。证据 `health/health-layer.png`。
 
 - `layer-toggle` opens and closes a layer via `.layer-btn` and shows `#layer-legend`.
-- `layer-picker` (visible only while a layer is open) changes the layer from `#layer-picker` without returning to the rail; the `<select>` lists every layer except `none`, including 中学覆盖 and 图书馆覆盖. `#layer-return` (返回普通地图) sets the layer to none and hides the legend.
+- `layer-picker` (visible only while a layer is open) changes the layer from `#layer-picker` without returning to the rail; the `<select>` lists every layer except `none`, including 中学覆盖, 图书馆覆盖 and 当前就业可达性 (`workAccess`). `#layer-return` (返回普通地图) sets the layer to none and hides the legend.
+- `work-access-layer` opens 当前就业可达性 from `#layer-picker` (value `workAccess`) or from `#pop-work-map` in the population dialog. `#layer-legend-name` is 当前就业可达性; `.layer-scale` is hidden; `#work-access-legend` is visible, with keys 道路到不了岗位 / 平均通勤超过 25 分钟 / 可达岗位已满或无合适空缺 and a status line (点击图例可逐栋定位。 / 当前未发现就业可达性问题。 / 正在获取当前就业数据。). It is not a `.layer-btn` on the rail.
+- `camera-rotate` clicks `.top-actions [data-turn="right"]` or `press --key e`: `dreamcity.camera.facing` advances 0 → 1 → 2 → 3 → 0 (missing `facing` counts as 0). ↶ / `q` turns the other way. A fourth click/key returns to facing 0. The same buttons also appear in photo mode; use `.top-actions [data-turn]` when the 写真馆 is closed.
 - `rail-shortcut` opens a layer from a rail metric button (`#rail-mood` → 满意度, `#rail-commute` → 交通拥堵, `#rail-bus` → 公共交通). `#rail-food` opens `#industry-dialog`; `#rail-jobs` opens `#pop-dialog` (see [population](./people.md)); `#rail-power` opens `#service-dialog` (see [services](./services.md)).
 - `age-layer` opens the 年龄结构 layer via `.layer-btn[data-info="layer:age"]`; the legend low/high labels are 老人多 / 儿童多.
 - `wealth-layer` opens the 富裕程度 layer via `.layer-btn[data-info="layer:wealth"]`; the legend is name 富裕程度, low 拮据, high 宽裕, note 人均积蓄.
@@ -26,6 +28,7 @@ The left info rail toggles coverage / traffic / happiness / age / wealth / healt
 - Click 满意度 / 平均通勤 / 公交 rail buttons to open those layers (公交 opens 公共交通, not a label that says 公交覆盖). The 产业 rail button opens the industry panel; 居民与岗位 opens the population dialog; 水电与服务 opens the service dialog.
 - Click the **资金** chip, then optionally 账本明细与预测 / 服务详情与覆盖 / 信用金库.
 - Press **H** or click the eye chip in the top-right.
+- Press **Q** / **E**, or click the ↶ / ↷ chips next to 设置, to rotate the camera.
 
 ## Driving it with control-dreamcity
 
@@ -35,7 +38,7 @@ Preconditions:
 - UI not already hidden.
 
 - **Open layer.** Run `click --selector '.layer-btn[data-info="layer:police"]'`. Button `aria-pressed` is `true`; `#layer-legend` visible; `#layer-legend-name` non-empty. `.layer-actions` shows 切换图层 (`#layer-picker`) and 返回普通地图 (`#layer-return`).
-- **Picker.** With the legend open, set `#layer-picker` to `library` (or `highschool`): `#layer-legend-name` becomes 图书馆覆盖 (or 中学覆盖).
+- **Picker.** With the legend open, set `#layer-picker` to `library` (or `highschool`): `#layer-legend-name` becomes 图书馆覆盖 (or 中学覆盖). Set it to `workAccess`: `#layer-legend-name` is 当前就业可达性, `.layer-scale` is hidden, `#work-access-legend` is visible. Screenshot `layers-hud/work-access.png`.
 - **Return.** `click --selector '#layer-return'`. Legend hidden; layer is none.
 - **Close layer.** Open a rail layer again, then click the same `.layer-btn`. `aria-pressed` is `false`; legend hidden.
 - **Rail shortcut.** Run `click --selector '#rail-commute'`. Legend name is 交通拥堵. Optional: `#rail-mood`; `#rail-bus` should show 公共交通 (not 公交覆盖). Do not use `#rail-food`, `#rail-jobs`, or `#rail-power` as layer shortcuts — they open the 产业 / 人口 / 服务 dialogs.
@@ -43,10 +46,12 @@ Preconditions:
 - **Wealth layer.** Run `click --selector '.layer-btn[data-info="layer:wealth"]'`. `#layer-legend-name` is 富裕程度; `#layer-legend-low` is 拮据; `#layer-legend-high` is 宽裕; `#layer-legend-note` is 人均积蓄.
 - **Finance.** Run `click --selector '#hud-money'`. `#drawer-finance` visible. `#open-ledger`, `#open-services`, and `#open-treasury` are in the drawer (prove the dialogs in their own feature files). Close with `click --selector '#drawer-finance [data-close-drawer]'`.
 - **Hide UI.** Run `press --key h` (or click `#hide-ui`). `body` has class `ui-hidden`; `.toolbar` hidden. Press `h` again to restore; toolbar visible and tools clickable.
+- **Rotate camera.** Read `eval --expr 'd => d.camera.facing ?? 0'` (expect 0). `click --selector '.top-actions [data-turn="right"]'`. Facing is 1. `press --key q` returns facing to 0. Screenshot `layers-hud/facing-1.png` at facing 1, then return to 0 before other recipes that click tiles.
 - **Proof.** `screenshot --path layers-hud/legend.png` while a layer is open and the picker is visible; `snapshot --path layers-hud/legend.json` recording `layersPressed` and `drawers`.
 
 ## Gotchas
 
 - Layer buttons use `data-info="layer:…"`, not `data-layer`.
 - When UI is hidden, drawer open state is forced closed — restore UI before asserting drawers.
-- Do not prove hide-UI while focus is inside `#city-name` or other text fields (keys type literally).
+- Do not prove hide-UI or camera rotation while focus is inside `#city-name` or other text fields (keys type literally).
+- `click-tile` / `drag` follow the current facing. Put facing back to 0 before recipes that use map coordinates from this map.

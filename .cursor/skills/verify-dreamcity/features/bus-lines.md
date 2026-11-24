@@ -1,6 +1,6 @@
 # Bus lines
 
-From 小镇 (150 residents) the 公交 tool can place bus stops beside roads (¥300 each) and join two or more stops into a line. The line list shows riders against capacity and a − / + to add or remove vehicles. 专用道 paints a bus lane on a 大道. While the line runs, buses drive along it. If two lines share a stop (or have stops within 4 road steps), some riders transfer once; the 公交 rail tip then adds 其中 N 人换乘一次. Deleting a line takes its buses off the street.
+From 小镇 (150 residents) the 公交 tool can place bus stops beside roads (¥300 each) and join two or more stops into a line. The line list shows riders against capacity and a − / + to add or remove vehicles. 专用道 paints a bus lane on a 大道. While the line runs, buses drive along it. If two lines share a stop (or have stops within 4 road steps), some riders transfer once; the 公交 rail tip then adds 其中 N 人换乘一次. Deleting a line takes its buses off the street. A running line with 0 riders today adds ` · 空驶（调整站点）` to the row and a 查覆盖 button (`[data-line-inspect]`) that opens `#line-inspection` (heading 空驶 · 0 人, catchment keys, per-stop 住宅 / 岗位 counts, and a reason line — or 原因不明 / 现有通勤数据不足以解释为什么没有乘客。). Close with `#line-inspection-close`.
 
 ## Sub-features
 
@@ -11,6 +11,7 @@ From 小镇 (150 residents) the 公交 tool can place bus stops beside roads (¥
 - `water` refuses a stop on water (see [terrain-water](./terrain-water.md)).
 - `vehicles` (#108) adds or removes a bus on one line from `#line-list`: `[data-line-veh="1"][data-n="3"]` (+) / `data-n="1"` (−). The row reads `… 3 辆 …`, `sim.lines[0].vehicles` becomes 3, capacity in the row rises, and the toast reads `1 路加了一辆车，现在 3 辆。…`. Ctrl+Z puts the count back.
 - `lane` (#108) paints a bus lane with 公交 → 专用道 (`[data-transit="lane"]`): drag along a 大道. The cost tag reads `专用道 N 格 · ¥…` (¥15 a tile; optional ` · 跳过 K 格非大道`), `sim.lanes` grows by N, and the toast is `画好 N 格公交专用道。公交在这里不再堵车，这段大道留给小汽车的容量少了一半。`. The curb lane turns brick red with white dashes. A drag over a stretch that already has lanes reads `撤掉 N 格专用道` and takes them off; a drag over 街道 / 小路 reads `公交专用道只能开在大道上`.
+- `empty-inspect` when a saved line is running and today's riders on that line are 0: the row includes `空驶（调整站点）` and `[data-line-inspect="1"]` (查覆盖). Clicking it shows `#line-inspection` with `#line-inspection-detail` containing 空驶 · 0 人, keys 步行可达道路 / 住宅 / 岗位 / 住宅和岗位, and `#line-diagnosis` (诊断详情). `#line-inspection-close` (关闭线路覆盖) hides the panel.
 - `transfer` (#108) has no tool. When two running lines share a stop or have stops within 4 road steps, some riders change once. The only user-facing count is `#rail-bus .info-tip`: `公共交通 · 今日 R 人乘公共交通上班，占通勤 P%，其中 X 人换乘一次，N 条线路。点击看公共交通` when transfers > 0 (a tram line appends `（电车 N 条）`). With no transfers the 其中 … 换乘一次 clause is omitted. With no lines the tip is `公共交通 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公共交通`. `window.dreamcity` exposes `sim.lines`, `sim.lanes` and `buses`, but not the transfer count.
 
 ## How to get to it (user POV)

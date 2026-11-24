@@ -1,10 +1,11 @@
 # Terrain, water, and bridges
 
-A new city can start on one of three terrains — 平原 (flat), 河谷 (a river from the north edge to the south edge east of the start area, plus a lake), or 海湾 (sea along the south-west). Water can't be built on: trees, services, and bus stops on water are refused with `水面不能建造，只能铺桥。` and the error sound, and a zone drag skips water tiles. A road laid across water becomes a bridge and costs ¥80 more per water tile. The demo 银杏街区 has a small river near x≈200 with a bridge on the road out of town.
+A new city can start on one of three terrains — 平原 (flat, with a few ponds), 河谷 (a river from the north edge to the south edge east of the start area, plus a lake; with nature on, the river is close enough to see from the opening view), or 海湾 (sea along the south-west). Every new city is planted with wild trees and flower / grass patches in the start area and beyond. Water can't be built on: trees, services, and bus stops on water are refused with `水面不能建造，只能铺桥。` and the error sound, and a zone drag skips water tiles. A road laid across water becomes a bridge and costs ¥80 more per water tile. The demo 银杏街区 has a small river near x≈200 with a bridge on the road out of town.
 
 ## Sub-features
 
 - `preset` picks 平原 / 河谷 / 海湾 from the `地形` radios in the 新城市 dialog; the start toast reads `一片新的河谷` (or 平原 / 海湾).
+- `starting-nature` on a new 经营 / 自由建造 city (`createNew`, nature always on): `list()` includes trees with `wild` set, the ground shows flower patches, 平原 has one to three ponds outside the start blocks, and 河谷's river is visible from the opening camera. `dreamcity.buildings` is therefore not 0. The demo keeps its own planted layout.
 - `water-refuse` refuses trees, services, and bus stops on water: the hover tag reads `种树 · 水面不能建造，只能铺桥` (or `公交站 · …`), and the click shows the toast and plays the error sound. Nothing is built and no money is spent.
 - `zone-skip` makes a zone drag skip water. A drag that is all water is a refusal: the tag reads `N 格水面不能划区`, the toast reads `没有可以划区的空地（跳过 N 格水面）。`, and the error sound plays. A mixed drag zones the dry tiles with the zone sound and the toast `划出 K 格…（跳过 N 格水面）`. A drag over dry roads only is still a silent no-op: the toast reads `没有可以划区的空地。` and there is no sound.
 - `bridge` lets a road dragged across water become a bridge. While dragging, the tag reads `9 格街道 · 含 5 格桥 · ¥580`, and the toast after release reads `新铺 9 格街道（其中 5 格是桥），花费 ¥580。`. Each bridge tile is priced at the road level's cost plus ¥80.

@@ -32,7 +32,7 @@ Preconditions:
 
 - Healthy doctor; `browser open` on the demo district (or any city with residents). A brand-new empty city still opens the dialog (rows say 暂无居民) but has no 最缺 target.
 
-- **Open from the rail.** `click --selector '#rail-power'`. `#service-dialog` is open; `#service-title` is 设施预算与覆盖; `.svc-row` counts 7.
+- **Open from the rail.** `click --selector '#rail-power'`. `#service-dialog` is open; `#service-title` starts with 设施预算与覆盖 (and, after the first settlement, a `.stat-month` suffix). Before the first settlement a `#service-wait` line reads 首月结算后可查看; `.svc-row` counts 7.
 - **Independent budget.** In the police row, set the range input to 140 (fill / input). `eval --expr 'd => d.sim.budgets.police'` is about 1.4; `d.sim.budgets.fire` stays about 1.0. The row's percent label reads 140%.
 - **Layer shortcut.** `click --selector '.svc-row[data-svc="police"] .svc-layer'`. Dialog hidden; `#layer-legend-name` is 派出所覆盖.
 - **Worst (if enabled).** Reopen with `#rail-power`. If `.svc-worst:not([disabled])` exists, click it; `#toast` contains 服务缺口. Otherwise close with `#service-close`.

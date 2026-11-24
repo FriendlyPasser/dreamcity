@@ -35,5 +35,5 @@ Preconditions: healthy doctor; `browser open`. Easiest path: `browser new-city -
 
 - The group buttons are `data-facility-group`, not `data-group` or `data-size`. 大学 / 地方小机场 / 火车站 stay under 公共服务 → 大型 · 客运, not under 文化.
 - Culture maintenance uses the park budget slider; clean-energy supply and maintenance use the 水电 slider.
-- A far neighborhood can wish for a shrine in the last seven days before a festival; that wish is covered in [resident wishes](./wishes.md).
+- Resident wishes were removed; a shrine is placed from 公共 → 文化, not from a 心愿 tab.
 - The hovered tile is the building's back (top-left) corner.

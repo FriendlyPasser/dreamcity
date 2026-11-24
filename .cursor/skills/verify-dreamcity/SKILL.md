@@ -75,9 +75,11 @@ Harness: **`control-dreamcity browser …`** reconnects over CDP to the Chromium
 | `#btn-settings` `#cities` `#start-guided` `#start-demo` `#guide-again` `#hints-again` `#guide-go` | Settings → 我的城市 → new / demo; 新手引导 / 城市提示 |
 | `#hud-money` `#drawer-finance` `#funding-policies` `[data-funding]` `#tax-split-r` `#tax-split-i` `#installment-plans` `#installment-option` `#installment-toggle` `#drawer-settings` `#open-ledger` `#open-services` `#open-treasury` `#ledger-dialog` `#pop-dialog` `#pop-yearbook` `#service-dialog` | Finance / settings drawers; 补贴与经费; tax splits; 12-month installments; 账本 / 人口 (含年度小结 charts) / 服务 dialogs |
 | `#rail-food` `#industry-dialog` `.ind-row[data-chain]` `.ind-node[data-stage]` `.ind-band[data-flow]` `.ind-short[data-reason]` `.ind-stages` `.ind-detail` | 产业 panel: quantity-scaled flow cards, icon-only stage nodes, 工序图例, `.ind-detail` amounts, supply-layer stations and bottleneck icons |
-| `.layer-btn[data-info="layer:police"]` `.layer-btn[data-info="layer:age"]` `.layer-btn[data-info="layer:wealth"]` `.layer-btn[data-info="layer:health"]` `#layer-picker` `#layer-return` `#rail-jobs` `#rail-power` | Coverage layers (年龄结构, 富裕程度 and 健康 in the two-column `.rail-layers` grid; 中学覆盖 / 图书馆覆盖 are not on the rail but are in `#layer-picker`); legend 返回普通地图; rail panel openers for 人口 / 服务 |
+| `.layer-btn[data-info="layer:police"]` `.layer-btn[data-info="layer:age"]` `.layer-btn[data-info="layer:wealth"]` `.layer-btn[data-info="layer:health"]` `#layer-picker` `#layer-return` `#work-access-legend` `#rail-jobs` `#rail-power` | Coverage layers (年龄结构, 富裕程度 and 健康 in the two-column `.rail-layers` grid; 中学覆盖 / 图书馆覆盖 / 当前就业可达性 are not on the rail but are in `#layer-picker`); legend 返回普通地图; rail panel openers for 人口 / 服务 |
+| `.top-actions [data-turn]` / keys `q` `e` | Four-way isometric camera rotation; proof is `dreamcity.camera.facing` |
+| `#lang` | 设置 → 语言 (中文 / English); changing it reloads the page |
 | `#hide-ui` / key `h` | Hide chrome |
-| `window.dreamcity` | Read-only test hooks: `look` `screenOf` `tile` (incl. `water` / `open` / `wealth` / `savings`) `land()` (`preset` `water` `open[]` `expandView`) `list` (incl. `wealth`) `sim` `worker` `buses` `trams`. `setMilestone` / `edit` / `queueEvent` are e2e setters, not proof paths |
+| `window.dreamcity` | Read-only test hooks: `look` `screenOf` `tile` (incl. `water` / `open` / `wealth` / `savings`) `land()` (`preset` `water` `open[]` `expandView`) `list` (incl. `wealth`) `sim` `worker` `buses` `trams` `camera` (incl. `facing`). `setMilestone` / `edit` / `queueEvent` are e2e setters, not proof paths |
 
 Common sequence:
 
@@ -98,6 +100,7 @@ control-dreamcity browser tile --x 106 --y 118
 
 Extra drive options:
 
+- `browser open [--welcome] [--lang zh|en] [--query]` pins `dreamcity.lang` to 中文 when the key is missing (pass `--lang en` to start in English). A language switch reloads the page and is not overwritten.
 - `browser new-city [--preset plain|valley|bay] [--mode build|free|challenge] [--challenge island|nosmoke|shoestring|coast|buses]` always sets the 玩法 radio (default 经营) and then the 地形 radio (default 平原) or, for 挑战, the 地图 radio (default 河心岛), because they keep their last choice in the page session. It returns the resulting `preset`, `mode` and `challenge`.
 - `browser hover --x X --y Y [--peek '#cost-tag']` moves the mouse onto a tile and returns the element's text (the hover cost or refusal tag).
 - `browser drag … --peek '#cost-tag'` reads the tag while the button is still down, before release.
@@ -152,7 +155,7 @@ Invocation expects repo `node_modules/playwright` (declared in package.json). Pu
 
 ## Feature map
 
-See [`features/README.md`](features/README.md). Features: welcome/new city, build utility→road→zone, [auto-build](features/auto-build.md), save/restore, layers/HUD (including the legend picker), road levels, lot/building card, terrain/water/bridges, map expansion, bus lines (including vehicles, lanes, transfers, fare suffix), trams, [metro and underground view](features/metro.md), [tourism and ferries](features/tourism.md), [university](features/university.md), [local airport](features/airport.md), [neighborhood culture and clean energy](features/neighborhood.md), resident wishes, photo mode and postcards, growth album, milestone celebration, growth touches, festivals and city events, street decorations, landmarks, free build, challenge maps, large facilities, industry panel, ledger/loans/austerity (including 补贴与经费, tax splits, installments and reserve interest), population/happiness/age/wealth (including 年度小结 charts), service budgets, contextual city hints.
+See [`features/README.md`](features/README.md). Features: welcome/new city, build utility→road→zone, [auto-build](features/auto-build.md), save/restore, layers/HUD (including the legend picker, 当前就业可达性 and Q / E camera rotation), road levels, lot/building card, terrain/water/bridges, map expansion, bus lines (including vehicles, lanes, transfers, fare suffix), trams, [metro and underground view](features/metro.md), [tourism and ferries](features/tourism.md), [university](features/university.md), [local airport](features/airport.md), [neighborhood culture and clean energy](features/neighborhood.md), [language](features/language.md), photo mode and postcards, growth album, milestone celebration, growth touches, festivals and city events, street decorations, landmarks, free build, challenge maps, large facilities, industry panel, ledger/loans/austerity (including 补贴与经费, tax splits, installments and reserve interest), population/happiness/age/wealth (including 年度小结 charts), service budgets, contextual city hints.
 
 ## Isolation
 

@@ -7,7 +7,7 @@
  *   control-dreamcity launch [--mode preview|dev] [--port 5179]
  *   control-dreamcity doctor
  *   control-dreamcity cleanup
- *   control-dreamcity browser open [--welcome] [--query "?debug"]
+ *   control-dreamcity browser open [--welcome] [--lang zh|en] [--query "?debug"]
  *   control-dreamcity browser click --selector '#btn-settings'
  *   control-dreamcity browser tool --name road
  *   control-dreamcity browser look --x 106 --y 121 [--zoom 1.2]
@@ -18,6 +18,7 @@
  *   control-dreamcity browser new-city [--preset plain|valley|bay] [--mode build|free|challenge] [--challenge island|nosmoke|shoestring|coast|buses]
  *   control-dreamcity browser press --key Control+z
  *   control-dreamcity browser fill --selector '#new-name' --value '晨光镇'
+ *   control-dreamcity browser select --selector '#lang' --value en
  *   control-dreamcity browser state
  *   control-dreamcity browser tile --x 106 --y 118
  *   control-dreamcity browser eval --expr 'd => d.sim.pop'
@@ -298,6 +299,12 @@ async function cmdBrowserOpen(args) {
   if (!args.welcome) {
     await page.addInitScript(() => localStorage.setItem('dreamcity.welcomed', '1'));
   }
+  // Pin Chinese unless the key already exists (a language switch reloads and must keep en)
+  // or the caller asked for English on a fresh profile.
+  const lang = args.lang === 'en' ? 'en' : 'zh';
+  await page.addInitScript((l) => {
+    if (!localStorage.getItem('dreamcity.lang')) localStorage.setItem('dreamcity.lang', l);
+  }, lang);
   // Clear IndexedDB on this origin before first paint when not reusing
   const q = typeof args.query === 'string' ? args.query : '';
   const path = q ? (q.startsWith('?') ? q : `?${q}`) : '?e2e';
@@ -470,16 +477,23 @@ async function cmdBrowser(args) {
           if (!['plain', 'valley', 'bay'].includes(preset)) die('--preset must be plain|valley|bay');
           await page.locator(`input[name="new-preset"][value="${preset}"]`).check();
         }
+        const toastBefore = await page.evaluate(() => document.querySelector('#toast')?.textContent ?? '');
+        const toastNeedle = mode === 'challenge' ? '挑战「' : '一片新的';
         await page.click('#start-guided');
-        // Also wait for the picked mode: leaving one empty city for another would pass the emptiness check at once.
+        // New cities now spawn wild trees, so buildings is no longer 0. The start toast is the unique
+        // signal that this click created a city (two empty-land cities would otherwise look the same).
         await page.waitForFunction(
-          ([free, ch]) => window.dreamcity.buildings === 0 && window.dreamcity.sim.pop === 0 && window.dreamcity.sim.free === free && window.dreamcity.sim.challenge === ch,
-          [mode === 'free' ? 1 : 0, challenge],
+          ([prev, needle, free, ch]) => {
+            const toast = document.querySelector('#toast')?.textContent ?? '';
+            const d = window.dreamcity;
+            return toast !== prev && toast.includes(needle) && d?.sim?.pop === 0 && d.sim.free === free && (d.sim.challenge || '') === ch && d.worker?.snapshots > 0;
+          },
+          [toastBefore, toastNeedle, mode === 'free' ? 1 : 0, challenge],
           { timeout: 30_000 },
         );
         const land = await page.evaluate(() => window.dreamcity.land().preset);
-        const sim = await page.evaluate(() => ({ free: window.dreamcity.sim.free, challenge: window.dreamcity.sim.challenge }));
-        return { ok: true, buildings: 0, pop: 0, preset: land, mode: sim.challenge ? 'challenge' : sim.free ? 'free' : 'build', ...(sim.challenge ? { challenge: sim.challenge } : {}) };
+        const sim = await page.evaluate(() => ({ free: window.dreamcity.sim.free, challenge: window.dreamcity.sim.challenge, buildings: window.dreamcity.buildings, pop: window.dreamcity.sim.pop, wild: window.dreamcity.list().filter(b => b.wild).length }));
+        return { ok: true, buildings: sim.buildings, pop: sim.pop, wild: sim.wild, preset: land, mode: sim.challenge ? 'challenge' : sim.free ? 'free' : 'build', ...(sim.challenge ? { challenge: sim.challenge } : {}) };
       }
       case 'press': {
         if (!args.key) die('--key required');
@@ -490,6 +504,16 @@ async function cmdBrowser(args) {
         if (!args.selector || args.value === undefined) die('--selector and --value required');
         await page.fill(args.selector, String(args.value));
         return { ok: true, selector: args.selector, value: args.value };
+      }
+      case 'select': {
+        if (!args.selector || args.value === undefined) die('--selector and --value required');
+        const nav = page.waitForEvent('load', { timeout: 20_000 }).catch(() => null);
+        await page.selectOption(args.selector, String(args.value));
+        const loaded = await nav;
+        if (loaded) {
+          await page.waitForFunction(() => window.dreamcity?.worker?.snapshots > 0, null, { timeout: 30_000 });
+        }
+        return { ok: true, selector: args.selector, value: args.value, reloaded: !!loaded };
       }
       case 'state': {
         return await page.evaluate(() => ({

@@ -1,13 +1,13 @@
 # Photo mode and postcards
 
-**⎙ 拍照** in the settings drawer opens photo mode: the game UI goes away, the city pauses, and a small **写真馆** panel appears at the bottom. The player picks a time of day (此刻 / 清晨 / 正午 / 黄昏 / 夜晚), a season (当季 / 春夏秋冬), a weather (当天 / 晴 / 多云 / 小雨 / 小雪) and a frame (16:9, 4:3, 1:1, 9:16 竖); outside the frame the scene is dimmed. Dragging pans and the wheel zooms. **存成明信片** saves a PNG to this computer: the framed scene at twice the on-screen pixel size on a cream card, with the city name, calendar date, residents and an optional line (≤30 characters) underneath. Leaving (Esc or 退出) restores the speed, the season of the sim date, the day's light and weather, and the tool overlays. The sim date and the save never change.
+**⎙ 拍照** in the settings drawer opens photo mode: the game UI goes away, the city pauses, and a small **写真馆** panel appears at the bottom. The player picks a time of day (此刻 / 清晨 / 正午 / 黄昏 / 夜晚), a season (当季 / 春夏秋冬), a weather (当天 / 晴 / 多云 / 小雨 / 小雪) and a frame (16:9, 4:3, 1:1, 9:16 竖); outside the frame the scene is dimmed. The panel also has the same ↶ / ↷ rotation chips as the top bar (`[data-turn]`, 向左旋转 · Q / 向右旋转 · E). Dragging pans and the wheel zooms. **存成明信片** saves a PNG to this computer: the framed scene at twice the on-screen pixel size on a cream card, with the city name, calendar date, residents and an optional line (≤30 characters) underneath. Leaving (Esc or 退出) restores the speed, the season of the sim date, the day's light and weather, and the tool overlays. The sim date and the save never change.
 
 ## Sub-features
 
 - `photo-enter`: `#shot` (text `⎙ 拍照`) adds `body.photo-mode`, shows `#photo` and `#photo-frame`, pauses (`[data-speed][aria-pressed="true"]` gone), hides grid, info layers, markers and tool hover.
 - `photo-look`: `[data-photo-time|season|weather="…"]` change `dreamcity.time`, `season`, `weather` at once (`weatherMix` snaps to 1); the clock does not run while posed.
 - `photo-frame`: `[data-photo-aspect="16:9|4:3|1:1|9:16"]` resizes `#photo-frame` (`dreamcity.photo.frame`) to that ratio, above the panel.
-- `photo-keys`: arrows / WASD still pan and Esc leaves. P, H, digits and Ctrl+Z do not fire their game actions. Entering the panel focuses `#photo-save`, so Space or Enter will click **存成明信片** unless focus has moved.
+- `photo-keys`: arrows / WASD still pan and Esc leaves. Q / E and the panel's `[data-turn]` chips still rotate the camera (`dreamcity.camera.facing`). P, H, digits and Ctrl+Z do not fire their game actions. Entering the panel focuses `#photo-save`, so Space or Enter will click **存成明信片** unless focus has moved.
 - `photo-postcard`: `#photo-save` downloads `城市名-明信片-建城第N年·M月D日.png` (`\ / : * ? " < > |` become `_`); toast `明信片已存到本机：… （W×H）。`; `dreamcity.photo.saved` holds the file name and pixel size.
 - `photo-exit`: Esc / `#photo-exit` removes `photo-mode`, restores speed, season, time and weather; `JSON.stringify(dreamcity.sim)` equals the value before entering.
 

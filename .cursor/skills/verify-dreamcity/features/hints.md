@@ -1,6 +1,6 @@
 # Contextual city hints
 
-After the 7-step novice guide is skipped or finished, the same `#guide` card can show one **城市提示** at a time: a short nudge about something already going on in the city, with a **带我去** (or a more specific go-label) button that opens the right tool, layer, or spot. There are eight hints, in a fixed order, and each is shown at most once until the player resets them. 设置 → 💡 重置提示 (`#hints-again`) clears the seen list so a due hint can appear again. The ? 操作说明 dialog uses the same help copy. Hints do not appear in the demo district, or while the novice guide is still running.
+After the 7-step novice guide is skipped or finished, the same `#guide` card can show one **城市提示** at a time: a short nudge about something already going on in the city, with a **带我去** (or a more specific go-label) button that opens the right tool, layer, or spot. There are eight hints, in a fixed order, and each is shown at most once until the player resets them. 设置 → 💡 重置提示 (`#hints-again`) clears the seen list so a due hint can appear again. The ? 操作说明 dialog (`#help` → `#help-dialog`) uses the same help copy, including the line that Q / E 旋转镜头. Hints do not appear in the demo district, or while the novice guide is still running.
 
 ## Sub-features
 
