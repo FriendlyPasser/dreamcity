@@ -1,6 +1,6 @@
 # Industry panel
 
-The **产业** entry on the left info rail opens **产业**, a live flow diagram with one card per commodity (食物, 日用品, 电器). Its five main stations are 进口 → 原料 → 加工 → 商店 → 居民 (optional 出口). Stage nodes on the ribbons are icon-only: `.ind-label`, amounts and `.ind-meter` stay in the DOM but are not displayed (`display: none`); names and values live in each button's title / aria-label and in `.ind-detail`. A `.ind-stages` 工序图例 (进口 / 原料 / 加工 / 商店 / 居民 / 出口) sits above the three color keys. `.ind-detail` starts as「悬停或点按节点、流量带查看数量」; hover or click fills it with the amount (and a bottleneck sentence such as 木材不够) and may offer「查看供应图层 →」. Ribbon thickness represents the day's exact amount on a per-card scale (52px maximum; 36px in short windows; positive slivers have a 3px visibility floor). Solid means 城里产, striped means 城外, pink striped means 没买到. Finished imports bypass raw/processing below the row; raw and finished exports branch into a small 运出城 station above residents. Short nodes keep a cause icon (`.ind-short[data-reason]`). There is no `.ind-note` / 环节说明框. Building cards, trade, forestry, freight and wishes are otherwise unchanged; factory buildings in industrial zones mix a few deterministic silhouettes.
+The **产业** entry on the left info rail opens **产业**, a live flow diagram with one card per commodity (食物, 日用品, 电器). Its five main stations are 进口 → 原料 → 加工 → 商店 → 居民 (optional 出口). Stage nodes on the ribbons are icon-only: `.ind-label`, amounts and `.ind-meter` stay in the DOM but are not displayed (`display: none`); names and values live in each button's title / aria-label and in `.ind-detail`. A `.ind-stages` 工序图例 (进口 / 原料 / 加工 / 商店 / 居民 / 出口) sits above the three color keys. `.ind-detail` starts as「悬停或点按节点、流量带查看数量」; hover or click fills it with the amount (and a bottleneck sentence such as 木材不够) and may offer「查看供应图层 →」. Ribbon thickness represents the day's exact amount on a per-card scale (52px maximum; 36px in short windows; positive slivers have a 3px visibility floor). Solid means 城里产, striped means 城外, pink striped means 没买到. Finished imports bypass raw/processing below the row; raw and finished exports branch into a small 运出城 station above residents. Short nodes keep a cause icon (`.ind-short[data-reason]`). There is no `.ind-note` / 环节说明框. Building cards, trade, forestry and freight are otherwise unchanged; factory buildings in industrial zones mix a few deterministic silhouettes.
 
 ## Sub-features
 
@@ -13,7 +13,7 @@ The **产业** entry on the left info rail opens **产业**, a live flow diagram
 - `finance-trade` adds 住宅税（按收入）, 商业和工业税, 居民的钱 · 上月 (工资总额, 其中按收入交的税) and 进出口 · 今天（店铺和工坊自己付） (one row per commodity: 食物 / 日用品 / 电器) to `#ledger` in the finance drawer (the detailed book is `#ledger-dialog`; see [ledger](./ledger.md)).
 - `forestry` paints 林场 with the 工业区 tool's `[data-industry="9"]` (label 林场 · 1 层). Zoned tiles have `zone: 9` and grow `kind: "forest"`. The card title is 林场, with 木材产出 and 货卖到哪里 (e.g. 木材 运到城外).
 - `freight` (#103) adds 货运站 (`[data-service="depot"]`, 城区 / 1000, ¥6,000, 月 ¥200) and 码头 (`[data-service="dock"]`, 河港 / 3000, ¥8,000, 月 ¥240) under 公共 → 大型 · 3×3 (hidden under 标准, so the early panel stays as it was). 货运站 must front a 大道; hover refusal `货运站 · 要挨着大道`, toast `货运站要挨着大道：货车大，要走四车道。先把门前的路改成大道。`. 码头 must front water and a road; on a 平原 the hint still says 要挨着水边，也要临街, and a click toasts `这张地图没有河，也没有海，建不了码头。`. A placed 货运站 toasts `货运站建好了。…月维护 ¥200。`; the card subtitle is 货运 · 3×3, with 货运量 `路网每天 +4,000 件`, 运费 `进口便宜 8%，出口多卖 8%`, and 今天进城 / 上限, 今天出城 / 上限. Selecting one opens the 交通拥堵 layer.
-- `wish-wood` adds the 想买本地做的家具 wish (¥800; hint mentions 林场 and 工坊), fulfilled when the home's road network makes most of its daily goods in town.
+- `month-title` after the first settlement sets `#industry-title` to `产业 · 建城第 N 年 · M 月` (`.stat-month`). Before that, `#industry-title` is 产业 and the body reads 首月结算后可查看.
 
 ## How to get to it (user POV)
 
@@ -23,7 +23,7 @@ The **产业** entry on the left info rail opens **产业**, a live flow diagram
 - 公共 → 大型 · 3×3 → 货运站 or 码头 (unlocked at 城区 / 河港, or immediately in 自由建造).
 - Click a shop, a workshop, a 林场 or a home with the 浏览 tool to read its card.
 - Click 资金 (bottom right) for the finance drawer.
-- Play the demo at 3× for a month or so: its shops get daily goods from outside, the 想买本地做的家具 wish may come.
+- Play the demo at 3× for a month or so: its shops get daily goods from outside, and `#industry-title` picks up the 统计月 suffix.
 
 ## Driving it with control-dreamcity
 
