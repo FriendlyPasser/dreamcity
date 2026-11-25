@@ -82,6 +82,20 @@ test('Japanese road and zoning tools use per-tile prices and density labels', ()
  assert.deepEqual((['低密度', '中密度', '高密度'] as const).map(key => messageIn('ja', key)), ['低密度', '中密度', '高密度']);
 });
 
+test('Japanese translations keep the units attached to numeric slots', () => {
+ const units: Record<string, string> = {
+  个月: '(?:か月|ヶ月|カ月|箇月|月間)', 月: '月', 年: '年', 日: '日', 天: '日',
+  格: 'マス', 人: '人', 分: '分', 分钟: '分', 秒: '秒', '%': '[%％]', '％': '[%％]',
+ };
+ for (const [key, value] of Object.entries(JA)) {
+  for (const [, slot, per, unit] of key.matchAll(/\{(\d+)\}\s*(\/\s*)?(个月|月(?!份|维护)|年|日|天|格|人(?!口)|分钟|分|秒|[%％])/g)) {
+   const suffix = per ? '\\/\\s*' : '';
+   assert.match(value, new RegExp(`\\{${slot}\\}\\s*${suffix}${units[unit]}`), key);
+  }
+ }
+ assert.equal(messageIn('ja', '{0} 月', 2), '2月');
+});
+
 test('the same resident count is formatted with English plural forms and a Japanese counter', () => {
  assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 1), '東町 · 1 resident');
  assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 3), '東町 · 3 residents');
