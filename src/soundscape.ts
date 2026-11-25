@@ -100,7 +100,7 @@ export function sampleSoundscape(
   const p = proj(tx, ty);
   const nx = (camera.x + p.x * camera.zoom - cx) / hx;
   const ny = (camera.y + p.y * camera.zoom - cy) / hy;
-  if (Math.abs(nx) > 1.15 || Math.abs(ny) > 1.15) return;
+  if (Math.abs(nx) > 1 || Math.abs(ny) > 1) return;
   const atten = Math.max(0, 1 - Math.hypot(nx, ny) / 1.35);
   const w = atten * atten;
   if (w <= 0) return;

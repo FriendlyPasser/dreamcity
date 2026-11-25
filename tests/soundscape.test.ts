@@ -58,13 +58,15 @@ test('sampleSoundscape computes distance-attenuated weights and stereo pan for a
  const summer = sampleSoundscape(cam, VIEWPORT, buildings, movers, 'summer');
  assert.equal(summer.weights.ginkgo, 0);
 
- // Distance attenuation: centered entity outweighs off-center entity; off-screen entity is 0.
+ // Distance attenuation: centered entity outweighs off-center entity; off-screen entity (even just above top edge) is 0.
  const near = sampleSoundscape(cam, VIEWPORT, [building('shrine', 49, 49)], [], 'summer');
  const edge = sampleSoundscape(cam, VIEWPORT, [building('shrine', 60, 46)], [], 'summer');
  const far = sampleSoundscape(cam, VIEWPORT, [building('shrine', 120, 120)], [], 'summer');
+ const justAbove = sampleSoundscape(cam, VIEWPORT, [], [{ kind: 'ferry', x: 36, y: 36 }], 'summer');
  assert.ok(near.weights.shrine > edge.weights.shrine);
  assert.ok(edge.weights.shrine > 0);
  assert.equal(far.weights.shrine, 0);
+ assert.equal(justAbove.weights.ferry, 0);
 
  // Stereo pan: screen-right (higher x, lower y in facing 0) pans positive; screen-left pans negative.
  const right = sampleSoundscape(cam, VIEWPORT, [building('factory', 56, 44)], [], 'summer');
