@@ -13,6 +13,7 @@ function followCity() {
   city.place('tree', x-1, 127, 3);
   city.place('tree', x+1, 131, 1);
  }
+ city.place('tree', 122, 130, 1);
  sim.lines = [{ id: 1, name: '银杏环线', color: 0x76b094, stops, vehicles: 1 }];
  sim.nextLine = 2;
  return encodeSaveFile({ city: city.serialize(), sim, savedAt: 1 });
@@ -27,8 +28,22 @@ test('click a visible bus to track it and exit with Escape, drag, or wheel', asy
  await game.tool('select');
  await game.dc(d => { d.setTime(.5); d.setWeather('clear'); });
  await game.look(123,128,.9);
- await expect.poll(() => game.dc(d => d.vehicleSpots.find((v: any) => v.kind==='bus')?.x ?? 0)).toBeGreaterThan(119);
  const card = page.locator('#follow-card'), hint = page.locator('#tool-hint');
+ await expect.poll(() => game.dc(d => {
+  const v = d.vehicleSpots.find((v: any) => v.kind==='bus');
+  if (!v || v.x < 120.95 || v.x > 121.22 || v.y < 128.5) return false;
+  document.querySelector<HTMLElement>('[data-speed="1"]')!.click();
+  return true;
+ }), { intervals: [50] }).toBe(true);
+ expect(await game.speed()).toBe('0');
+ const besideTree = await game.dc(d => {
+  const v = d.vehicleSpots.find((v: any) => v.kind==='bus'), p = d.screenOf(v.x-.5,v.y-.5);
+  return { x:p.x, y:p.y-12.5*d.camera.zoom };
+ });
+ await page.mouse.click(besideTree.x,besideTree.y);
+ await expect(card).toBeVisible();
+ await page.keyboard.press('Escape');
+ await page.locator('[data-speed="1"]').click();
  const clickBus = async () => {
   const p = await game.dc(d => {
    const v = d.vehicleSpots.find((v: any) => v.kind==='bus'), p = d.screenOf(v.x-.5,v.y-.5);

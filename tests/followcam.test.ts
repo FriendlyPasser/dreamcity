@@ -13,20 +13,21 @@ const screen = (c: Camera, x: number, y: number, z = 0) => {
 
 test('follow picking uses rotated sprite bounds and visual priority over buildings', () => {
  const point = screen(camera, pos.x, pos.y, 10);
+ const clear = () => undefined;
  const vehicles: VehicleSubject[] = [
   ...(['bus', 'tram', 'ferry'] as const).map(kind => ({ ...pos, id: {}, kind, line: 'River Loop' })),
   { ...pos, id: {}, kind: 'truck' }, { ...pos, id: {}, kind: 'garbage' },
  ];
- for (const v of vehicles) assert.equal(hitFollow(point, camera, [v], []), v);
- assert.equal(hitFollow(point, camera, vehicles, []), vehicles.at(-1));
- assert.equal(hitFollow(screen(camera,pos.x,pos.y,42), camera, vehicles, []), undefined);
+ for (const v of vehicles) assert.equal(hitFollow(point, camera, [v], [], clear), v);
+ assert.equal(hitFollow(point, camera, vehicles, [], clear), vehicles.at(-1));
+ assert.equal(hitFollow(screen(camera,pos.x,pos.y,42), camera, vehicles, [], clear), undefined);
  const w: WalkerSubject = { ...pos, id: {}, kind: 'child' };
  const foreground: Building = { kind: 'home', id: 1, x: 7, y: 7, w: 1, d: 1, floors: 1, color: 0, variant: 0 };
  const background = { ...foreground, x: 5, y: 9 };
- assert.equal(hitFollow(point, camera, vehicles, [], background), undefined, 'vehicles remain below all buildings');
- assert.equal(hitFollow(point, camera, vehicles, [w], foreground), undefined);
- assert.equal(hitFollow(point, camera, vehicles, [w], background), w);
- assert.equal(hitFollow(point, camera, vehicles, [w]), w);
+ assert.equal(hitFollow(point, camera, vehicles, [], () => background), undefined, 'vehicles remain below opaque building pixels');
+ assert.equal(hitFollow(point, camera, vehicles, [w], () => foreground), undefined);
+ assert.equal(hitFollow(point, camera, vehicles, [w], () => background), w);
+ assert.equal(hitFollow(point, camera, vehicles, [w], clear), w);
 });
 
 test('damping is time-based, preserves facing and converges to 1.35 at the subject', () => {

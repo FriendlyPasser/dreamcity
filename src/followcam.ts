@@ -20,22 +20,25 @@ export type VehicleSubject = Point & { id: object } &
 export type WalkerSubject = Point & { id: object; kind: WalkerKind; destination?: 'highschool' };
 export type FollowSubject = VehicleSubject | WalkerSubject;
 
-export function hitFollow(screen: Point, camera: Camera, vehicles: readonly VehicleSubject[], walkers: readonly WalkerSubject[], building?: Building) {
+export function hitFollow(screen: Point, camera: Camera, vehicles: readonly VehicleSubject[], walkers: readonly WalkerSubject[], occluder: () => Building | undefined) {
  const facing = camera.facing ?? 0, iso = project(facing);
  const x = (screen.x-camera.x)/camera.zoom, y = (screen.y-camera.y)/camera.zoom;
- const foreground = building ? viewDepth(building.x+building.w/2, building.y+building.d/2, facing) : Infinity;
  const hits = (subject: FollowSubject, [half, top, bottom]: readonly [number, number, number]) => {
   const p = iso(subject.x, subject.y);
   return Math.abs(x-p.x)<=half && y>=p.y+top && y<=p.y+bottom;
  };
  // Walkers are drawn amongst buildings, then vehicles underneath them.
+ let building: { hit: Building | undefined } | undefined;
+ const foreground = () => (building ??= { hit: occluder() }).hit;
  for (let i = walkers.length-1; i >= 0; i--) {
   const w = walkers[i];
-  if ((!building || viewDepth(w.x,w.y,facing)>=foreground) && hits(w,WALKER_BOX[w.kind])) return w;
+  if (!hits(w,WALKER_BOX[w.kind])) continue;
+  const b = foreground();
+  if (!b || viewDepth(w.x,w.y,facing)>=viewDepth(b.x+b.w/2,b.y+b.d/2,facing)) return w;
  }
- if (!building) for (let i = vehicles.length-1; i >= 0; i--) {
+ for (let i = vehicles.length-1; i >= 0; i--) {
   const v = vehicles[i];
-  if (hits(v,VEHICLE_BOX[v.kind])) return v;
+  if (hits(v,VEHICLE_BOX[v.kind])) return foreground() ? undefined : v;
  }
 }
 

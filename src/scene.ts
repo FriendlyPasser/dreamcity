@@ -1,5 +1,5 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
-import { City, uniso, type Building } from './core';
+import { City, uniso, type Building, type Point } from './core';
 import { project, orderBuildings, viewDepth, viewFootprint, type Camera } from './camera';
 import { ArtCache, artKey, isSeamlessPlot, plotMaskOf, INK, mix } from './art';
 import { ROAD_REACH, type SimState, type Analysis } from './sim';
@@ -19,6 +19,7 @@ import { XRay, hidesCell } from './xray';
 import type { WalkerSubject } from './followcam';
 
 export type Shown={sprite:Sprite;flag:Sprite|null;flags:Texture[]|null;lit:Sprite|null;key:string;bx:number;by:number;h:number};
+type TexturePixels={pixels:Uint8Array | Uint8ClampedArray;width:number;height:number};
 export const brighten=(c:number,k:number)=>{const m=(s:number)=>Math.round(((c>>s)&255)*(1-k)+255*k);return m(16)<<16|m(8)<<8|m(0);};
 export const SCENE=[0xfdfaf3,0xf7f2e6],hexs=(n:number)=>'#'+n.toString(16).padStart(6,'0');
 export const mul=(a:number,b:number)=>{const m=(s:number)=>Math.round(((a>>s)&255)*((b>>s)&255)/255);return m(16)<<16|m(8)<<8|m(0);};
@@ -122,6 +123,21 @@ export function Scene(view:SceneView,actions:SceneActions){
  // Each frame they are slotted into the building order by the same depth key as the building sort, one Graphics per gap.
  const walkerPool:Graphics[]=[];
  let followWalkers:WalkerSubject[]=[];
+ const occlusionPixels=new WeakMap<Texture,TexturePixels>();
+ function followOccluder(screen:Point,pixels:(texture:Texture)=>TexturePixels){
+  const opaque=(s:Sprite|null)=>{
+   if(!s?.visible||s.alpha<.5)return false;
+   const p=s.toLocal(screen),t=s.texture,u=p.x/t.width,v=p.y/t.height;
+   if(u<0||u>=1||v<0||v>=1)return false;
+   let data=occlusionPixels.get(t);
+   if(!data){data=pixels(t);occlusionPixels.set(t,data);}
+   return data.pixels[(Math.floor(v*data.height)*data.width+Math.floor(u*data.width))*4+3]*s.alpha>=128;
+  };
+  for(let i=view.ordered.length-1;i>=0;i--){
+   const b=view.ordered[i],s=view.sprites.get(b.id),prior=old.get(b.id);
+   if([s,prior].some(a=>a&&(opaque(a.sprite)||opaque(a.flag)||opaque(a.lit))))return b;
+  }
+ }
  function lifeWalkers(){return view.pedestrians.walkers.filter(w=>{const p=iso(w.x,w.y),x=view.camera.x+p.x*view.camera.zoom,y=view.camera.y+p.y*view.camera.zoom;return x>=0&&x<=innerWidth&&y>=20&&y<=innerHeight;});}
  function placeWalkers(){
   for(const g of walkerPool){g.clear();g.parent?.removeChild(g);}
@@ -304,6 +320,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   get litShown(){return litShown;},set litShown(value){litShown=value;},
   lifeWalkers,
   get followWalkers(){return followWalkers;},
+  followOccluder,
   placeWalkers,
   paintSky,
   get streetPaint(){return streetPaint;},set streetPaint(value){streetPaint=value;},
