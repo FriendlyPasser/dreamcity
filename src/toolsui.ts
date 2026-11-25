@@ -113,7 +113,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   paintHover();
  }
  function pickTool(screen:Point){
-  const {camera,underground}=view,{x,y}=screen,p=mapPoint(camera,x,y);
+  const {camera,underground}=view,{x,y}=screen,p=mapPoint(camera,x,y,underground.on?undefined:view.city);
   const target=eyedropperTarget(view.city,view.sim,p,hitBuilding(x,y),underground.on);
   setEyedropper(false);
   if(target==='locked'){actions.status(zh('吸管：尚未解锁。'));return;}

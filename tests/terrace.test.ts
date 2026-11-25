@@ -179,6 +179,14 @@ test('elevation-aware tile and building picking work across all four camera faci
   const uphill = p(10.12, 10.5, surfaceElev(rampCity, 10.12, 10.5));
   assert.deepEqual(cell(cam, cam.x + uphill.x * cam.zoom, cam.y + uphill.y * cam.zoom, rampCity), { x: 10, y: 10 }, `uphill ramp pick at facing ${facing}`);
  }
+ // Eyedropper on a step-2 road resolves the elevated tile, while underground picking stays at z=0.
+ const roadTile = project(0)(15.5, 15.5, city.elev(15, 15));
+ city.roads[15 * 32 + 15] = 3;
+ const cam0: Camera = { x: 640, y: 360, zoom: 1.2, facing: 0 };
+ const mp = mapPoint(cam0, cam0.x + roadTile.x * cam0.zoom, cam0.y + roadTile.y * cam0.zoom, city);
+ assert.deepEqual(eyedropperTarget(city, newState(), mp, undefined, false), { tool: 'road', level: 3 });
+ const flatPt = project(0)(15.5, 15.5, 0);
+ assert.deepEqual(cell(cam0, cam0.x + flatPt.x * cam0.zoom, cam0.y + flatPt.y * cam0.zoom, undefined), { x: 15, y: 15 });
  // groundTileCode separates terrain values cleanly.
  assert.notEqual(groundTileCode(0, 0, false, true, false, 0), groundTileCode(0, 0, false, true, false, TERRACE1));
  assert.notEqual(groundTileCode(0, 0, false, true, false, TERRACE1), groundTileCode(0, 0, false, true, false, TERRACE2));
