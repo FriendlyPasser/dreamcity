@@ -29,7 +29,7 @@ test('抽屉：财政与设置在视口内、不挡底部工具，Esc 与点外�
     await expect(d).toBeVisible();
     const [box] = await boxOf(page, [drawer]);
     expect(inside(box, vp), `${drawer} inside ${JSON.stringify(box)}`).toBe(true);
-    expect(await d.evaluate(e => e.scrollWidth <= e.clientWidth + 1), `${drawer} has no sideways overflow`).toBe(true);
+    expect(await d.locator('.panel-body').evaluate(e => e.scrollWidth <= e.clientWidth + 1), `${drawer} has no sideways overflow`).toBe(true);
     if (drawer === '#drawer-settings') await page.locator('#volume').scrollIntoViewIfNeeded();
     await expectClickable(page, ['[data-tool]', `${drawer} [data-close-drawer]`, ...(drawer === '#drawer-settings' ? ['#volume'] : [])], `${drawer} open`);
     await page.keyboard.press('Escape');
@@ -46,6 +46,27 @@ test('抽屉：财政与设置在视口内、不挡底部工具，Esc 与点外�
   expect(spot, 'some map is visible next to the drawer').not.toBeNull();
   await page.mouse.click(spot!.x, spot!.y);
   await expect(page.locator('#drawer-settings')).toBeHidden();
+});
+
+test('财政抽屉：内容滚动时裁切在雨棚下方 @layout', async ({ page, game }) => {
+  await game.boot();
+  await pause(game);
+  await page.click('#hud-money');
+  await page.click('#funding-policies summary');
+  const result = await page.locator('#drawer-finance').evaluate(panel => {
+    const body = panel.querySelector('.panel-body')!;
+    const title = panel.querySelector('.panel-title')!;
+    const left = title.getBoundingClientRect().left + 5;
+    const stripeY = panel.getBoundingClientRect().top + 6;
+    const bodyTop = body.getBoundingClientRect().top;
+    body.scrollTop = title.getBoundingClientRect().top - stripeY + 3;
+    return {
+      scrolled: body.scrollTop > 0 && title.getBoundingClientRect().top < stripeY,
+      awningExposed: document.elementFromPoint(left, stripeY) === panel,
+      contentBelowAwning: title.contains(document.elementFromPoint(left, bodyTop + 1)),
+    };
+  });
+  expect(result).toEqual({ scrolled: true, awningExposed: true, contentBelowAwning: true });
 });
 
 test('工具选项：住宅密度与公共设施选项完整可见，工具仍可点 @layout', async ({ page, game }) => {
