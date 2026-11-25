@@ -133,6 +133,31 @@ test('freight docks need truck frontage and depots use the avenue beside their f
  assert.equal(a.freight.nets.get(a.freight.sites.get(b.id)!)?.cap, 2*LANE_CARGO[3]+FREIGHT_SITES.depot.cap);
 });
 
+test('an isolated frontage does not pull a working dock or depot off its truck network', () => {
+ for (const kind of ['dock', 'depot'] as const) {
+  const level = kind === 'dock' ? 1 : 3, { c, s } = town(level), x = 32;
+  if (kind === 'dock') {
+   c.roads[20*64] = c.roads[20*64+63] = 0;
+   c.terrain[17*64+x-1] = 1;
+  }
+  assert.ok(build(c, s, kind, x).ok);
+  const b = c.at(x, 17)!;
+  c.place('home', 10, 21);
+  c.place('shop', 13, 21);
+  const before = analyze(c, s);
+  assert.ok(before.food.stats.imported > 0);
+  assert.ok(before.freight.stats.trucks > 0);
+  const isolated = 16*64+x, connected = 20*64+x;
+  c.roads[isolated] = level;
+  const comp = roadComponents(c), after = analyze(c, s), site = after.freight.sites.get(b.id)!;
+  assert.notEqual(comp[isolated], comp[connected]);
+  assert.equal(site, comp[connected]);
+  assert.equal(after.freight.nets.get(site)?.cap, before.freight.stats.cap);
+  assert.equal(after.food.stats.imported, before.food.stats.imported);
+  assert.deepEqual(after.freight.trips, before.freight.trips);
+ }
+});
+
 test('the depot unlocks at 城区 and the dock at 河港; free build has both; upkeep reaches the ledger', () => {
  const at = (k: Kind) => MILESTONES.find(m => (m.unlocks as string[]).includes(k))!.name;
  assert.deepEqual(FREIGHT_KINDS.map(at), ['城区', '河港']);

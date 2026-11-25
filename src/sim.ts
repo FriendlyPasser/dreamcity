@@ -19,7 +19,7 @@ import { FESTIVAL_FUND, FUNDING_KEYS, fundingOf, monthFunding, newFunding, noFun
 import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryGrowthMultiplier, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_FESTIVAL_BOOST } from './neighborhood';
 import type { FoodBalance, FoodStats } from './food';
 import { recordShopDay } from './shoppingstreet';
-import { freightFlow, freightNets, netCargo, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
+import { freightFlow, freightFrontages, freightNets, netCargo, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
 import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains } from './chains';
 import { noChain, type ChainBalance, type ChainStats } from './goods';
 import { roadComponents, neighbours } from './traffic';
@@ -420,7 +420,7 @@ type AnalysisCache = {
  coverCells: Int32Array;
  transitCover: ReturnType<typeof transitCover> | null;
  freightSig: number[];
- freightNets: ReturnType<typeof freightNets> | null;
+ freightNetwork: { nets: ReturnType<typeof freightNets>; frontages: ReturnType<typeof freightFrontages> } | null;
 };
 const ANALYSIS_CACHE = new WeakMap<City, AnalysisCache>();
 const KIND_CODE = new Map<string, number>();
@@ -508,7 +508,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
     terrain: new Uint8Array(0), shore: null, services: {},
     stampSig: [], stamps: null, transitKey: '', transitPlan: null,
     coverZones: new Uint8Array(0), coverCells: new Int32Array(0), transitCover: null,
-    freightSig: [], freightNets: null,
+    freightSig: [], freightNetwork: null,
    };
    cache = next;
    ANALYSIS_CACHE.set(city, next);
@@ -546,7 +546,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   if (sMatch && sk === prevStamp.length) stampsHit = !roadsChanged;
   else if (sMatch) stampNums = prevStamp.slice(0, sk);
   freightNums = fNums;
-  freightHit = !roadsChanged && !!cache.freightNets && sameNums(prevFreight, fNums);
+  freightHit = !roadsChanged && !!cache.freightNetwork && sameNums(prevFreight, fNums);
 
   const res: Partial<Record<ServiceKind, number[]>> = {};
   for (const k of SVC_KIND_SET) {
@@ -699,16 +699,18 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  // Chains (#53, #103) balance before the commute: the first balance is on supply alone (no money yet), and its trucks (#103
  // step 4) are on the roads when commuters pick their routes. A dock is a way out for goods (not for newcomers).
  const tChains10 = timing ? performance.now() : 0;
- let nets: ReturnType<typeof freightNets>;
- if (useCache && cache && freightHit && cache.freightNets) {
-  nets = cache.freightNets;
+ let freightNetwork: NonNullable<AnalysisCache['freightNetwork']>;
+ if (useCache && cache && freightHit && cache.freightNetwork) {
+  freightNetwork = cache.freightNetwork;
  } else {
-  nets = freightNets(city, truckComp);
-  if (useCache && cache && freightNums) { cache.freightSig = freightNums; cache.freightNets = nets; }
+  const frontages = freightFrontages(city, truckComp);
+  freightNetwork = { frontages, nets: freightNets(city, truckComp, frontages) };
+  if (useCache && cache && freightNums) { cache.freightSig = freightNums; cache.freightNetwork = freightNetwork; }
  }
+ const { nets, frontages } = freightNetwork;
  const gateOk = (r: number) => { const net = nets.get(truckComp[r]); return !!(net?.lanes || net?.docks); }, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
  const localRoads = truckComp === comp ? undefined : { comp, access };
- const first = balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), truckAccess, truckComp, nets);
+ const first = balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), truckAccess, truckComp, nets, frontages);
  if (timing) timing.chains1 = performance.now() - tChains10;
 
  const tTraffic0 = timing ? performance.now() : 0;
