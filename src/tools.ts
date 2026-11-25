@@ -8,7 +8,7 @@ export type Tool = 'select'|'road'|'zoneR'|'zoneC'|'zoneI'|'service'|'transit'|'
 export const TOOLS:Tool[]=['select','road','zoneR','zoneC','zoneI','service','transit','tree','erase'];
 export const TOOL_INFO:Record<Tool,{icon:string;label:string;desc:string;hint:string}>={
  select:{icon:'↖',label:zh('浏览'),desc:zh('浏览城市'),hint:zh('拖动画面探索 · I 或 Alt＋点击拾取建造工具')},
- road:{icon:'═',label:zh('道路'),desc:zh('道路'),hint:zh`拖动铺设 L 形道路 · 可选小路 / 街道 / 大道 · 街道 ¥${ROAD_COST}/格`},
+ road:{icon:'═',label:zh('道路'),desc:zh('道路'),hint:zh`拖动铺设 L 形道路 · 可选步行商店街 / 小路 / 街道 / 大道 · 街道 ¥${ROAD_COST}/格`},
  zoneR:{icon:'⌂',label:pick('住宅区','Homes'),desc:zh('住宅区'),hint:zh('拖动框选 · 靠近道路的空地会长出住宅')},
  zoneC:{icon:'▤',label:pick('商业区','Shops'),desc:zh('商业区'),hint:zh('拖动框选 · 居民多了，小店就会开张')},
  zoneI:{icon:'⚙',label:pick('工业区','Industry'),desc:zh('工业区'),hint:zh('拖动框选 · 提供岗位；可选工业、科技园或农业')},

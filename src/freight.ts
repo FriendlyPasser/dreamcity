@@ -10,7 +10,7 @@
 import { zh } from './i18n';
 import { City, type Building, type Kind } from './core';
 import { buildingAccess, type Trip } from './traffic';
-import { isLevel, type RoadLevel } from './roads';
+import { isLevel, motorRoad, type RoadLevel } from './roads';
 import type { ChainBalance, NetFreight } from './goods';
 
 export type FreightKind = 'depot' | 'dock';
@@ -26,7 +26,7 @@ export const FREIGHT_SITES: Record<FreightKind, FreightSite> = {
   line: zh('货船靠岸的时候，码头上的海鸥也多了起来。') },
 };
 // Goods and raw material a day through one map-edge lane, each way, by road level.
-export const LANE_CARGO: Record<RoadLevel, number> = { 2: 800, 1: 2000, 3: 4000 };
+export const LANE_CARGO: Record<RoadLevel, number> = { 2: 800, 1: 2000, 3: 4000, 4: 0 };
 // load: goods a truck carries; pce: how many passenger cars a truck counts as on the road; peak: the share of the day's trucks
 // on the road when commuters are (commute flow is one trip per worker at the rush hour; trucks run all day).
 export const TRUCK = { load: 50, pce: 2, peak: .3 } as const;
@@ -36,11 +36,11 @@ export type FreightNet = NetFreight & { lanes: number; docks: number; depots: nu
 export function freightNets(city: City, comp: Int32Array, access: Int32Array) {
  const n = city.size, nets = new Map<number, FreightNet>();
  const net = (c: number) => { let f = nets.get(c); if (!f) nets.set(c, f = { cap: 0, ship: 0, lanes: 0, docks: 0, depots: 0 }); return f; };
- for (let i = 0; i < n*n; i++) if (city.roads[i] && edge(n, i)) { const f = net(comp[i]); f.lanes++; f.cap += LANE_CARGO[isLevel(city.roads[i]) ? city.roads[i] as RoadLevel : 1]; }
+ for (let i = 0; i < n*n; i++) if (motorRoad(city.roads[i]) && edge(n, i)) { const f = net(comp[i]); f.lanes++; f.cap += LANE_CARGO[isLevel(city.roads[i]) ? city.roads[i] as RoadLevel : 1]; }
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  for (const id of ids) {
   const b = city.buildings.get(id)!; if (!isFreight(b.kind)) continue;
-  const road = buildingAccess(city, b, access); if (road < 0) continue;
+  const road = buildingAccess(city, b, access); if (road < 0 || !motorRoad(city.roads[road])) continue;
   const f = net(comp[road]), s = FREIGHT_SITES[b.kind];
   f.cap += s.cap; f.ship = Math.max(f.ship, s.ship); if (b.kind === 'dock') f.docks++; else f.depots++;
  }
@@ -51,8 +51,8 @@ export function freightNets(city: City, comp: Int32Array, access: Int32Array) {
 // The road tiles trucks leave from for the outside: lanes and dock fronts, ascending.
 export function portTiles(city: City, access: Int32Array) {
  const n = city.size, out: number[] = [];
- for (let i = 0; i < n*n; i++) if (city.roads[i] && edge(n, i)) out.push(i);
- for (const b of city.buildings.values()) if (b.kind === 'dock') { const r = buildingAccess(city, b, access); if (r >= 0) out.push(r); }
+ for (let i = 0; i < n*n; i++) if (motorRoad(city.roads[i]) && edge(n, i)) out.push(i);
+ for (const b of city.buildings.values()) if (b.kind === 'dock') { const r = buildingAccess(city, b, access); if (r >= 0 && motorRoad(city.roads[r])) out.push(r); }
  return [...new Set(out)].sort((a, b) => a-b);
 }
 // Where a footprint touches something along a side (corners do not count).
@@ -64,12 +64,12 @@ export const hasWater = (city: City) => city.terrain.some(v => v !== 0);
 // Unweighted road BFS from sources: parent (toward the nearest source), root (that source) and visit order.
 function tree(city: City, sources: number[]) {
  const n = city.size, N = n*n, parent = new Int32Array(N).fill(-1), root = new Int32Array(N).fill(-1), order: number[] = [];
- for (const s of sources) if (root[s] < 0) { root[s] = s; order.push(s); }
+ for (const s of sources) if (root[s] < 0 && motorRoad(city.roads[s])) { root[s] = s; order.push(s); }
  for (let h = 0; h < order.length; h++) {
   const i = order[h], x = i%n;
   for (let k = 0; k < 4; k++) {
    const j = k===0 ? (x>0 ? i-1 : -1) : k===1 ? (x<n-1 ? i+1 : -1) : k===2 ? i-n : i+n;
-   if (j<0 || j>=N || !city.roads[j] || root[j] >= 0) continue;
+   if (j<0 || j>=N || !motorRoad(city.roads[j]) || root[j] >= 0) continue;
    root[j] = root[i]; parent[j] = i; order.push(j);
   }
  }

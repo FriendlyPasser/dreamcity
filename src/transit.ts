@@ -10,7 +10,7 @@
 import { zh } from './i18n';
 import { City, WATER, lPath, type Point, type WealthTier } from './core';
 import { findPath, neighbours, MINUTES_PER_TILE, BASE_COMMUTE } from './traffic';
-import { roadSpec } from './roads';
+import { motorRoad, roadSpec } from './roads';
 import { WEALTH_EFFECTS } from './wealth';
 import { FARE, type Funding } from './funding';
 // vehicles (#108): the line's own vehicle count at budget 1; absent means the mode's default (every line before #108).
@@ -105,13 +105,13 @@ export function tramQuiet(city: City, plan: TransitPlan, boardings: readonly num
  }
  for (const [i, pcu] of saved) {
   if (!city.roads[i]) continue;
-  const r = roadSpec(city.roads[i]), share = Math.min(TRAM_QUIET_CAP, pcu/r.capacity);
+  const r = roadSpec(city.roads[i]), share = r.capacity ? Math.min(TRAM_QUIET_CAP, pcu/r.capacity) : 0;
   noise[i] = Math.max(0, noise[i]-r.noise*share);
   for (const j of neighbours(i, city.size)) if (j >= 0 && !city.roads[j]) noise[j] = Math.max(0, noise[j]-r.side*share);
  }
 }
 export const TUNNEL = { cost: 250, upkeep: 6 };
-export const isTrackRoad = (v: number) => v === 1 || v === 3;
+export const isTrackRoad = (v: number) => v === 1 || v === 3 || v === 4;
 const BUS = MODES.bus;
 // The bus row under the names #57 used (shell, edits, inspect and tests read these).
 export const TRANSIT = {
@@ -198,7 +198,7 @@ export function stopRoad(city: City, id: number, tracks?: ReadonlySet<number>) {
   for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) for (const j of neighbours(y*n+x, n)) if (j >= 0 && city.roads[j]) return j;
   return -1;
  }
- for (const j of neighbours(b.y*n+b.x, n)) if (j>=0 && city.roads[j] && (!tram || tracks?.has(j))) return j;
+ for (const j of neighbours(b.y*n+b.x, n)) if (j>=0 && (tram ? isTrackRoad(city.roads[j]) && tracks?.has(j) : motorRoad(city.roads[j]))) return j;
  return -1;
 }
 export function tunnelPlan(city: City, tunnels: readonly number[], a: Point, b: Point) {
@@ -247,7 +247,7 @@ function trackPath(n: number, tracks: ReadonlySet<number>, from: number, to: num
 // A spot for a stop: an empty 1×1 tile, not a road, with a road beside it (four-neighbour).
 export function stopSpot(city: City, p: { x: number; y: number }) {
  const n = city.size, free = city.canPlace(p.x, p.y, 1, 1, true);
- const road = free && neighbours(p.y*n+p.x, n).some(j => j>=0 && city.roads[j] !== 0);
+ const road = free && neighbours(p.y*n+p.x, n).some(j => j>=0 && motorRoad(city.roads[j]));
  return { free, road, ok: free && road };
 }
 // Vehicles a line runs: the mode's count scaled by the service budget, at least one.
@@ -285,14 +285,14 @@ export function planLine(city: City, line: BusLine, budget: number, tracks: Read
  const base: LinePlan = { id: line.id, name: line.name, color: line.color, ok: false, why: '', mode, kind, stops, stopRoad: stopRoadTiles, at: [], path: [], buses: 0, runs: 0, capacity: 0, headway: 0, roundTrip: 0, near: new Map() };
  if (stops.length < 2) return { ...base, why: metro ? zh('至少要两个地铁站') : ferry ? zh('至少要两个客运码头') : tram ? zh('至少要两个挨着轨道的电车站') : zh('至少要两个临街的站') };
  let free: Float32Array | null = null;
- if (!metro && !tram && !ferry) { free = new Float32Array(n*n); for (let i = 0; i < n*n; i++) if (city.roads[i]) free[i] = roadSpec(city.roads[i]).time; }
+ if (!metro && !tram && !ferry) { free = new Float32Array(n*n); for (let i = 0; i < n*n; i++) if (motorRoad(city.roads[i])) free[i] = roadSpec(city.roads[i]).time; }
  const water = ferry ? ferryPath(city, stops) : null;
  if (ferry && !water) return { ...base, why: zh('有两个码头之间没有水路相连') };
  const under = metro ? stops.map(id => stationTunnels(city, id, tunnels)) : [];
  if (under.some(t => !t.length)) return { ...base, why: zh('地铁站下方需要先铺隧道') };
  const path: number[] = water?.path ?? (metro ? [] : [stopRoadTiles[0]]), at = water?.at ?? [0];
  for (let k = 1; !ferry && k < stops.length; k++) {
-  const seg = free ? findPath(city, free, stopRoadTiles[k-1], stopRoadTiles[k])
+  const seg = free ? findPath(city, free, stopRoadTiles[k-1], stopRoadTiles[k], motorRoad)
    : metro ? tunnelPath(n, tunnels, under[k-1], under[k]) : trackPath(n, tracks, stopRoadTiles[k-1], stopRoadTiles[k]);
   if (!seg) return { ...base, why: metro ? zh('有两站之间没有隧道相连') : tram ? zh('有两站之间没有轨道相连') : zh('有两站之间没有道路相连') };
   path.push(...(path[path.length-1] === seg[0] ? seg.slice(1) : seg)); at.push(path.length-1);
@@ -333,7 +333,7 @@ export function trackPlan(city: City, tracks: readonly number[], a: Point, b: Po
  return { path, tiles, add, off: tiles.length > 0 && !add.length, skipped: path.length-tiles.length, lanes: idx.filter(i => city.roads[i] === 2).length };
 }
 // Why a track drag lays nothing ('' when it does).
-export const trackRefusal = (p: TrackPlan) => p.tiles.length ? '' : p.lanes ? zh('小路太窄，铺不了电车轨道。轨道只能铺在街道和大道上。') : zh('电车轨道要铺在已有的街道或大道上。');
+export const trackRefusal = (p: TrackPlan) => p.tiles.length ? '' : p.lanes ? zh('小路太窄，铺不了电车轨道。轨道只能铺在街道、大道和步行商店街上。') : zh('电车轨道要铺在已有的街道、大道或步行商店街上。');
 // A bus-lane drag (#108): the L-shaped path, its 大道 tiles, and whether it paints (add: tiles without a lane yet) or takes
 // lanes off (off: every 大道 tile on it already has one). Points are clamped by the caller.
 export type LanePlan = { path: Point[]; tiles: number[]; add: number[]; off: boolean; skipped: number };

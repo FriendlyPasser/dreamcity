@@ -113,14 +113,14 @@ test('a tram line runs only on track, between tram stops; bus stops in it are le
  // Track on a 小路 does not count.
  c.roads[20*N+40] = 2; assert.equal(planTransit(c, [tram([ta, tb])], 1, [], tracks).tracks.includes(20*N+40), false);
 });
-test('track: only on 街道 and 大道, the refusal says why; a second drag takes it up; unlock, cost, free build', () => {
+test('track: not on 小路, the refusal says why; a second drag takes it up; unlock, cost, free build', () => {
  const c = new City(N), s = block(5000);
  for (let x = 0; x <= 20; x++) c.roads[10*N+x] = 2;
  for (let x = 0; x <= 20; x++) c.roads[12*N+x] = 1;
  for (let x = 0; x <= 20; x++) c.roads[14*N+x] = 3;
  const lane = applyEdit(c, s, { t: 'track', a: { x: 0, y: 10 }, b: { x: 20, y: 10 } });
- assert.equal(lane.ok, false); assert.match(lane.msg!, /小路太窄/); assert.match(lane.msg!, /街道和大道/);
- assert.match(applyEdit(c, s, { t: 'track', a: { x: 0, y: 30 }, b: { x: 9, y: 30 } }).msg!, /已有的街道或大道/);
+ assert.equal(lane.ok, false); assert.match(lane.msg!, /小路太窄/); assert.match(lane.msg!, /街道、大道和步行商店街/);
+ assert.match(applyEdit(c, s, { t: 'track', a: { x: 0, y: 30 }, b: { x: 9, y: 30 } }).msg!, /已有的街道、大道或步行商店街/);
  assert.match(trackCostTag(trackPlan(c, s.tracks, { x: 0, y: 10 }, { x: 20, y: 10 }), s.money).text, /小路太窄/);
  assert.equal(applyEdit(c, { ...s, milestone: 2 }, { t: 'track', a: { x: 0, y: 12 }, b: { x: 5, y: 12 } }).ok, false, 'locked below 街区');
  const r = applyEdit(c, s, { t: 'track', a: { x: 0, y: 12 }, b: { x: 9, y: 12 } }); assert.ok(r.ok, r.msg);

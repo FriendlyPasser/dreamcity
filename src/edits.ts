@@ -319,7 +319,7 @@ function tramStop(city: City, sim: SimState, p: Point): EditResult {
  if (!canUse(sim, 'tram')) return fail(zh`电车站在居民达到 ${MILESTONES[unlockLevel('tram')].pop} 人（街区）时解锁。`);
  const land = landReason(city, p); if (land) return fail(land);
  if (!s.free) return fail(zh('这里放不下电车站：需要一格空地。'));
- if (!s.track) return fail(s.road ? zh('电车站要挨着铺了轨道的路。先在门前的街道或大道上铺轨。') : zh('电车站要紧挨着铺了轨道的路。'));
+ if (!s.track) return fail(s.road ? zh('电车站要挨着铺了轨道的路。先在门前的街道、大道或步行商店街上铺轨。') : zh('电车站要紧挨着铺了轨道的路。'));
  if (sim.money < tram.stopCost) return fail(zh`资金不够：需要 ${yuan(tram.stopCost)}。`);
  if (!city.place('tramstop', p.x, p.y, 2, 0, undefined, true)) return { ok: false };
  city.zones[p.y*city.size+p.x] = 0; sim.money -= tram.stopCost;

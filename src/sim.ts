@@ -118,7 +118,7 @@ export const EVENT_SALT = 0x5bd1e995;
 // Reconciled integer breakdown stored at month end (#112) so category trends & explanations need no guesswork.
 export type MonthBreakdown = {
  taxR: number; taxC: number; taxI: number; fares: number; rewards: number; touristTax?: number;
- roads: number; roadByLevel: [number, number, number];
+ roads: number; roadByLevel: [number, number, number, number?];
  svc: Record<ServiceKind, number>; freight: number; trees: number; transit: number;
  loanInterest: number; loanRepay: number;
  installments?: number; reserveInterest?: number;
@@ -699,7 +699,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   nets = freightNets(city, comp, access);
   if (useCache && cache && freightNums) { cache.freightSig = freightNums; cache.freightNets = nets; }
  }
- const gateOk = (r: number) => routes.dist[r] >= 0 || !!nets.get(comp[r])?.docks, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
+ const gateOk = (r: number) => { const net = nets.get(comp[r]); return !!(net?.lanes || net?.docks); }, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
  const first = balanceChains(city, comp, access, gateOk, canImport, undefined, nets, garbage.raw), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), access, comp, nets);
  if (timing) timing.chains1 = performance.now() - tChains10;
 
@@ -1068,9 +1068,9 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
    ...(totalFunding(funding) ? { funding } : {}),
   };
   const [taxC, taxI] = apportion(s.ledger.tax-s.ledger.taxR, [bm.c, bm.i]);
-  const roadRaw = [0, 0, 0];
+  const roadRaw = [0, 0, 0, 0];
   for (const r of city.roads) if (r) roadRaw[(isLevel(r) ? r : 1)-1] += roadSpec(r).upkeep;
-  const roadByLevel = apportion(s.ledger.roads, roadRaw) as [number, number, number];
+  const roadByLevel = apportion(s.ledger.roads, roadRaw[3] ? roadRaw : roadRaw.slice(0, 3)) as MonthBreakdown['roadByLevel'];
   const svcWeights = [...SERVICE_KINDS.map(kind => c.upkeepByService[kind]*(sameBudget ? s.budget : serviceBudget(s, kind))), c.freightUpkeep*s.budget];
   const svcAlloc = apportion(s.ledger.services, svcWeights);
   const svc = Object.fromEntries(SERVICE_KINDS.map((kind, idx) => [kind, svcAlloc[idx]])) as Record<ServiceKind, number>;

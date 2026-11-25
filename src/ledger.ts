@@ -72,7 +72,7 @@ export type LedgerReport = {
 
 type CityCounts = {
  roads: Record<RoadLevel, number>;
- roadRaw: [number, number, number];
+ roadRaw: [number, number, number, number];
  smallSvc: Record<ServiceKind, number>;
  largeSvc: Record<ServiceKind, number>;
  depots: number;
@@ -81,8 +81,8 @@ type CityCounts = {
 };
 
 function countCityItems(city: City): CityCounts {
- const roads: Record<RoadLevel, number> = { 1: 0, 2: 0, 3: 0 };
- const roadRaw: [number, number, number] = [0, 0, 0];
+ const roads: Record<RoadLevel, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+ const roadRaw: CityCounts['roadRaw'] = [0, 0, 0, 0];
  for (const r of city.roads) {
   if (!r) continue;
   const lvl: RoadLevel = isLevel(r) ? r : 1;
@@ -122,7 +122,7 @@ function fallbackBreakdown(s: SimState, analysis: Analysis | null | undefined, c
  const cWeight = analysis?.econ?.stats?.taxC ?? c.cJobs * s.taxes.c;
  const iWeight = analysis?.econ?.stats?.taxI ?? c.iJobs * s.taxes.i;
  const [taxC, taxI] = apportion(L.tax - taxR, [cWeight, iWeight]);
- const roadByLevel = apportion(L.roads, counts.roadRaw) as [number, number, number];
+ const roadByLevel = apportion(L.roads, counts.roadRaw) as MonthBreakdown['roadByLevel'];
  const sameBudget = SERVICE_KINDS.every(k => serviceBudget(s, k) === s.budget);
  const svcWeights = [...SERVICE_KINDS.map(k => c.upkeepByService[k] * (sameBudget ? s.budget : serviceBudget(s, k))), c.freightUpkeep * s.budget];
  const svcAlloc = apportion(L.services, svcWeights);
@@ -298,10 +298,10 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  const expenseRows: LedgerRow[] = [
   {
    id: 'roads', kind: 'expense', label: zh('道路'), amount: detail.roads, spark: spark(d => d.roads),
-   items: ROAD_ORDER.map(lvl => ({
+   items: ROAD_ORDER.filter(lvl => lvl !== 4 || counts.roads[4] || detail.roadByLevel[3]).map(lvl => ({
     label: ROAD_LEVELS[lvl].name,
     meta: zh`${counts.roads[lvl]} 格 × ¥${ROAD_LEVELS[lvl].upkeep}/月`,
-    amount: detail.roadByLevel[lvl - 1],
+    amount: detail.roadByLevel[lvl - 1] ?? 0,
    })),
   },
   ...svcRows,

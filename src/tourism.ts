@@ -3,6 +3,7 @@ import { City, ZONE_OF, uses, type Building, type Kind } from './core';
 import { LANDMARKS } from './landmarks';
 import { festivalOn, liveliness, watersideHomes } from './festivals';
 import { buildingAccess, roadAccess, roadComponents, type Trip } from './traffic';
+import { pedestrianFrontage, PEDESTRIAN_SHOP_BOOST } from './roads';
 import type { SimState } from './sim';
 import { ECON, WAGE, type Economy } from './wages';
 import { noChain } from './goods';
@@ -49,14 +50,15 @@ function destinationDistances(city: City) {
  return { distanceFrom, cache };
 }
 export function touristWant(city: City, s: TouristMood) {
- let landmarks = 0, parks = 0, shrines = 0;
+ let landmarks = 0, parks = 0, shrines = 0, promenades = 0;
  for (const b of city.buildings.values()) {
   if (Object.hasOwn(LANDMARKS, b.kind)) landmarks += 180;
   if (b.kind === 'park') parks += 12;
   if (b.kind === 'citypark') parks += 60;
   if (b.kind === 'shrine' && cultureOpen(city, b)) shrines += SHRINE_ATTRACTION;
+  if ((b.kind === 'shop' || b.kind === 'mixed') && pedestrianFrontage(city, b)) promenades += 4;
  }
- const parts = { landmarks, parks, shrines, waterside: watersideHomes(city)*8, happiness: Math.max(0, s.happiness ?? .5)*40 };
+ const parts = { landmarks, parks, shrines, waterside: watersideHomes(city)*8, happiness: Math.max(0, s.happiness ?? .5)*40, ...(promenades ? { promenades } : {}) };
  const on = festivalOn(s.day ?? 0), factor = on ? 1.5+liveliness(city, { ...s, pop: s.pop ?? 0, happiness: s.happiness ?? .5, food: s.food ?? noChain() }, on.fest.id).live : 1;
  return { want: Math.round(Object.values(parts).reduce((a, b) => a+b, 0)*factor), parts };
 }
@@ -116,8 +118,9 @@ export function touristSpending(city: City, econ: Economy, tourists: number, tax
  }
  let tax = 0;
  for (const [net, targets] of shops) {
-  const spend = tourists*(capacities.get(net)!/cap)*TOURIST.spend/targets.length;
+  const baseSpend = tourists*(capacities.get(net)!/cap)*TOURIST.spend/targets.length;
   for (const b of targets) {
+   const spend = baseSpend*(pedestrianFrontage(city, b) ? 1+PEDESTRIAN_SHOP_BOOST : 1);
    const f = econ.firms.get(b.id)!, t = spend*ECON.bizTax*taxes;
    f.turnover += spend; f.tax += t; f.profit += spend-t;
    const u = uses(b), bill = (u.c*WAGE[2]+u.i*(WAGE[ZONE_OF[b.kind]] ?? 0))*(b.occ ?? 1);

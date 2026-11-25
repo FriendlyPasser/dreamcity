@@ -2,6 +2,7 @@ import { zh } from './i18n';
 import { ZONE_OF, housesPeople, type Building, type City } from './core';
 import { buildingAccess, neighbours, type Trip } from './traffic';
 import { TRUCK } from './freight';
+import { motorRoad } from './roads';
 import type { Analysis } from './sim';
 
 export type WasteKind = 'garbage' | 'landfill' | 'incinerator' | 'recycler';
@@ -65,7 +66,12 @@ export function planGarbage(city: City, budget: number, sorting: boolean, access
   const cov = reach(station, Math.round(GARBAGE.radius*Math.sqrt(budget)));
   const parent = new Int32Array(city.size*city.size).fill(-1), queue = [...roots];
   for (const root of roots) parent[root] = root;
-  for (let h = 0; h < queue.length; h++) for (const j of neighbours(queue[h], city.size)) if (j >= 0 && city.roads[j] && cov[j] > 0 && parent[j] < 0) { parent[j] = queue[h]; queue.push(j); }
+  for (let h = 0; h < queue.length; h++) if (motorRoad(city.roads[queue[h]])) for (const j of neighbours(queue[h], city.size)) if (j >= 0 && motorRoad(city.roads[j]) && cov[j] > 0 && parent[j] < 0) { parent[j] = queue[h]; queue.push(j); }
+  // Collection can enter a promenade for the last few tiles, never cross it as a shortcut to another road.
+  for (let distance = 0, head = 0; distance < 3 && head < queue.length; distance++) {
+   const end = queue.length;
+   for (; head < end; head++) for (const j of neighbours(queue[head], city.size)) if (j >= 0 && city.roads[j] === 4 && cov[j] > 0 && parent[j] < 0) { parent[j] = queue[head]; queue.push(j); }
+  }
   for (const b of buildings) {
    const at = b.y*city.size+b.x, covered = cov[at] > 0;
    if (!trashSource(b) || !covered && coverage[at] <= 0) continue;

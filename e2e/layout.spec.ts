@@ -101,7 +101,7 @@ test('工具选项：道路等级（小路 / 街道 / 大道）完整可见、�
   await pause(game);
   await game.tool('road');
   await expect(page.locator('#roadlevels')).toBeVisible();
-  await expect(page.locator('[data-road-level]')).toHaveCount(3);
+  await expect(page.locator('[data-road-level]')).toHaveCount(4);
   await expectClickable(page, ['[data-road-level]', '[data-tool]'], 'road level options');
   await expect(page.locator('[data-road-level="1"]')).toHaveAttribute('aria-pressed', 'true');
   await page.click('[data-road-level="3"]');

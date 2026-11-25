@@ -111,7 +111,7 @@ test('tax edits validate sub-rates and survive the worker, saves and old version
  const dump = posted.find(m => m.type === 'dump') as Extract<FromHost, { type: 'dump' }>;
  assert.deepEqual(dump.sim.taxes, taxes);
  const game = { city: city.serialize(), sim, savedAt: 1 }, raw = toStored(game);
- assert.equal(SAVE_VERSION, 52); assert.equal(raw.version, 52);
+ assert.equal(SAVE_VERSION, 53); assert.equal(raw.version, SAVE_VERSION);
  assert.deepEqual(readSave(raw).sim.taxes, taxes);
  assert.deepEqual(decodeSaveFile(encodeSaveFile(game)).sim.taxes, taxes);
  const old = structuredClone(raw) as typeof raw; old.version = 41; (old.sim as SimState).taxes = { r: 11, c: 9, i: 6 };
