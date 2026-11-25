@@ -51,6 +51,7 @@ export class Vehicles {
  private paths = new Map<number, number[] | null>();
  private pathHits = 0;
  private pathMisses = 0;
+ private lastSize = 0;
  // Walkers this frame, back to front. They are tall, so main.ts sorts them in among the buildings instead of drawing them flat with the cars.
  walkers: { x: number; y: number; color: number; walked: number }[] = [];
  // Festival crowds (#82), 0..1: more people on foot (presentation only, set by main.ts from the festival's liveliness).
@@ -83,9 +84,21 @@ export class Vehicles {
  get planes() { return this.aircraft.length; }
  get metros() { return this.movers.filter(m => m.bus?.metro).length; }
  get trams() { return this.movers.filter(m => m.bus?.tram).length; }
+ soundscapeMovers(): { kind: 'tram' | 'ferry'; x: number; y: number }[] {
+  const n = this.lastSize; if (!n) return [];
+  const out: { kind: 'tram' | 'ferry'; x: number; y: number }[] = [];
+  for (const m of this.movers) {
+   if (!m.bus?.tram && !m.bus?.ferry) continue;
+   const k = Math.floor(m.pos), f = m.pos - k, a = m.path[k], b = m.path[k + 1] ?? a;
+   const ax = a % n, ay = (a / n) | 0, bx = b % n, by = (b / n) | 0;
+   out.push({ kind: m.bus.tram ? 'tram' : 'ferry', x: ax + .5 + (bx - ax) * f, y: ay + .5 + (by - ay) * f });
+  }
+  return out;
+ }
  // dt in seconds; pace 0 pauses everything. moves: the day's gate ↔ home trips (Analysis.moves). freight: the day's truck
  // trips and trucks a day (Analysis.freight).
  update(city: City, traffic: Traffic | null, dt: number, pace: number, moves: Trip[] = [], transit?: TransitPlan, freight?: { trips: Trip[]; stats: { trucks: number } }, garbage: GarbageTrip[] = [], facing: Facing = 0, time = 0) {
+  this.lastSize = city.size;
   if (traffic !== this.source) {
    this.source = traffic; this.cumulative = []; this.paths.clear();
    let s = 0; for (const t of traffic?.trips ?? []) this.cumulative.push(s += t.n);

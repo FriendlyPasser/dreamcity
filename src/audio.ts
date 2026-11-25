@@ -2,6 +2,7 @@
 // No sample files. The context starts on the first user gesture, as browsers require.
 import { Music } from './music';
 import type { MusicScene } from './score';
+import { SoundscapeEngine, SoundscapePlayer, type SoundscapeInput } from './soundscape';
 
 const PENTA = [0, 2, 4, 7, 9, 12, 14];
 const hz = (semi: number, base = 523.25) => base*2**(semi/12);
@@ -19,6 +20,8 @@ export class Sound {
  private scoreGain!: GainNode;
  private effectsGain!: GainNode;
  private music?: Music;
+ private soundscapeEngine = new SoundscapeEngine();
+ private soundscapePlayer?: SoundscapePlayer;
  private rainGain!: GainNode;
  private humGain!: GainNode;
  private noise!: AudioBuffer;
@@ -70,6 +73,15 @@ export class Sound {
   const ctx = this.ctx;
   if (!ctx || ctx.state!=='running' || this.muted || !this.volume || !this.musicVolume) return;
   (this.music ??= new Music(ctx, this.scoreGain)).update(scene);
+ }
+ get soundscapeState() { return this.soundscapeEngine.state; }
+ soundscape(input: SoundscapeInput) {
+  const step = this.soundscapeEngine.step(input);
+  const ctx = this.ctx;
+  if (!ctx) return;
+  const audible = ctx.state==='running' && !this.muted && this.volume>0 && this.effectsVolume>0;
+  if (!audible && !this.soundscapePlayer) return;
+  (this.soundscapePlayer ??= new SoundscapePlayer(ctx, this.effectsGain, this.noise)).apply(step, audible);
  }
  private applyGain() { if (this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, .05); }
  private tone(freq: number, at: number, dur: number, vol: number, type: OscillatorType = 'sine', slide = 0) {
