@@ -48,9 +48,9 @@ class Heap {
   return top; }
 }
 // Nearest road tile for every tile within reach (grid BFS), -1 otherwise.
-export function roadAccess(city: City, reach: number) {
+export function roadAccess(city: City, reach: number, passable = (level: number) => !!level) {
  const n = city.size, access = new Int32Array(n*n).fill(-1), dist = new Uint8Array(n*n).fill(255), q: number[] = [];
- for (let i = 0; i < n*n; i++) if (city.roads[i]) { access[i] = i; dist[i] = 0; q.push(i); }
+ for (let i = 0; i < n*n; i++) if (passable(city.roads[i])) { access[i] = i; dist[i] = 0; q.push(i); }
  for (let h = 0; h < q.length; h++) { const i = q[h], d = dist[i]+1; if (d > reach) continue;
   for (const j of neighbours(i, n)) if (j>=0 && dist[j]===255) { dist[j] = d; access[j] = access[i]; q.push(j); } }
  return access;
@@ -113,12 +113,12 @@ export function visitorPaths(city: City, cost: Float32Array, trips: readonly Tri
  return paths;
 }
 // Road network components (4-neighbour), -1 off-road. Two road tiles connect iff they share a label.
-export function roadComponents(city: City) {
+export function roadComponents(city: City, passable = (level: number) => !!level) {
  const n = city.size, label = new Int32Array(n*n).fill(-1); let next = 0;
  for (let s = 0; s < n*n; s++) {
-  if (!city.roads[s] || label[s] >= 0) continue;
+  if (!passable(city.roads[s]) || label[s] >= 0) continue;
   const q = [s]; label[s] = next;
-  for (let h = 0; h < q.length; h++) for (const j of neighbours(q[h], n)) if (j>=0 && city.roads[j] && label[j] < 0) { label[j] = next; q.push(j); }
+  for (let h = 0; h < q.length; h++) for (const j of neighbours(q[h], n)) if (j>=0 && passable(city.roads[j]) && label[j] < 0) { label[j] = next; q.push(j); }
   next++;
  }
  return label;

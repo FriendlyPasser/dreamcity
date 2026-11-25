@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City } from '../src/core';
 import { applyEdit, beginUndo, finishUndo } from '../src/edits';
-import { freightFlow, freightNets } from '../src/freight';
 import { planGarbage } from '../src/garbage';
 import { motorRoad, pedestrianFrontage, ROAD_LEVELS } from '../src/roads';
 import { analyze, newState, step } from '../src/sim';
@@ -64,6 +63,7 @@ test('commutes may walk through a promenade; motor paths and buses may not, whil
 
 test('promenade retail benefits shops and mixed-use fronts; freight cannot cross it', () => {
  const city = corridor(), sim = newState();
+ for (let x = 14; x <= 20; x++) city.roads[at(x,17)] = 1;
  assert.ok(city.place('home', 12, 14));
  const shop = city.place('shop', 15, 15)!, mixed = city.place('mixed', 19, 14)!;
  const former = analyze(city, sim);
@@ -77,9 +77,20 @@ test('promenade retail benefits shops and mixed-use fronts; freight cannot cross
  assert.ok(Math.abs(former.noise[at(15)]-now.noise[at(15)]-(ROAD_LEVELS[1].noise-ROAD_LEVELS[4].noise)) < 1e-6);
  assert.ok(former.freight.trips.some(t => t.to === at(15)));
  assert.equal(now.freight.flow[at(15)], 0);
- const access = roadAccess(city, 3), components = roadComponents(city);
- const freight = freightFlow(city, [now.food, now.daily, now.appl], access, components, freightNets(city, components, access));
- assert.ok(freight.trips.every(t => t.from < at(15) && t.to < at(15)));
+ assert.equal(now.freight.flow[at(19)], 0);
+});
+
+test('a promenade barrier cuts off freight trade but leaves the district accessible by foot', () => {
+ const city = corridor(), sim = newState();
+ const home = city.place('home', 16, 14)!, shop = city.place('shop', 19, 15)!;
+ const connected = analyze(city, sim);
+ assert.ok(connected.food.groups[connected.food.group.get(shop.id)!].imported > 0);
+ city.roads[at(11)] = 4;
+ const cut = analyze(city, sim);
+ const group = cut.food.groups[cut.food.group.get(shop.id)!];
+ assert.equal(group.outside, false);
+ assert.equal(group.imported, 0);
+ assert.ok(cut.entry[home.y*n+home.x] >= 0);
 });
 
 test('waste collection may enter a promenade for local pickup but cannot use it as a through road', () => {

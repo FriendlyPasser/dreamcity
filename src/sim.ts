@@ -23,7 +23,7 @@ import { freightFlow, freightNets, netCargo, freightStats as freightFlowStats, i
 import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains } from './chains';
 import { noChain, type ChainBalance, type ChainStats } from './goods';
 import { roadComponents, neighbours } from './traffic';
-import { roadSpec, isLevel } from './roads';
+import { roadSpec, isLevel, motorRoad } from './roads';
 import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, averageTransitFares, countTransitDay, noTransitBook, tramQuiet, recordLineRiders, type BusLine, type TransitPlan, type TransitBook } from './transit';
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, occOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
@@ -407,6 +407,8 @@ type AnalysisCache = {
  routes: ReturnType<typeof gateRoutes>;
  entry: Int32Array<ArrayBuffer>;
  comp: ReturnType<typeof roadComponents>;
+ truckComp: ReturnType<typeof roadComponents>;
+ truckAccess: ReturnType<typeof roadAccess>;
  terrain: Uint8Array;
  shore: Float32Array<ArrayBuffer> | null;
  services: Partial<Record<ServiceKind, CachedService>>;
@@ -488,16 +490,21 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  let cache = useCache ? ANALYSIS_CACHE.get(city) : undefined;
  const roadsChanged = !cache || cache.size !== n || !sameU8(city.roads, cache.roads);
  let dist: ReturnType<typeof roadDistance>, access: ReturnType<typeof roadAccess>, routes: ReturnType<typeof gateRoutes>, entry: Int32Array<ArrayBuffer>, comp: ReturnType<typeof roadComponents>;
+ let truckComp: ReturnType<typeof roadComponents>, truckAccess: ReturnType<typeof roadAccess>;
  const tRoads0 = timing ? performance.now() : 0;
  if (useCache && !roadsChanged && cache) {
   dist = cache.dist.slice(); access = cache.access; routes = cache.routes; entry = cache.entry.slice(); comp = cache.comp;
+  truckComp = cache.truckComp; truckAccess = cache.truckAccess;
  } else {
   dist = roadDistance(city); access = roadAccess(city, ROAD_REACH); routes = gateRoutes(city); entry = new Int32Array(N);
   for (let i = 0; i < N; i++) entry[i] = access[i] >= 0 ? routes.dist[access[i]] : -1;
   comp = roadComponents(city);
+  const promenades = city.roads.includes(4);
+  truckComp = promenades ? roadComponents(city, motorRoad) : comp;
+  truckAccess = promenades ? roadAccess(city, ROAD_REACH, motorRoad) : access;
   if (useCache) {
    const next: AnalysisCache = {
-    size: n, roads: city.roads.slice(), dist: dist.slice(), access, routes, entry: entry.slice(), comp,
+    size: n, roads: city.roads.slice(), dist: dist.slice(), access, routes, entry: entry.slice(), comp, truckComp, truckAccess,
     terrain: new Uint8Array(0), shore: null, services: {},
     stampSig: [], stamps: null, transitKey: '', transitPlan: null,
     coverZones: new Uint8Array(0), coverCells: new Int32Array(0), transitCover: null,
@@ -696,11 +703,11 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  if (useCache && cache && freightHit && cache.freightNets) {
   nets = cache.freightNets;
  } else {
-  nets = freightNets(city, comp, access);
+  nets = freightNets(city, truckComp, truckAccess);
   if (useCache && cache && freightNums) { cache.freightSig = freightNums; cache.freightNets = nets; }
  }
- const gateOk = (r: number) => { const net = nets.get(comp[r]); return !!(net?.lanes || net?.docks); }, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
- const first = balanceChains(city, comp, access, gateOk, canImport, undefined, nets, garbage.raw), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), access, comp, nets);
+ const gateOk = (r: number) => { const net = nets.get(truckComp[r]); return !!(net?.lanes || net?.docks); }, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
+ const first = balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), truckAccess, truckComp, nets);
  if (timing) timing.chains1 = performance.now() - tChains10;
 
  const tTraffic0 = timing ? performance.now() : 0;
@@ -720,12 +727,12 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  // of money, so shops and imports follow what residents buy.
  const tChains20 = timing ? performance.now() : 0;
  const budgets = homeBudgets(city, traffic.employment, first, taxes, funding.childcare);
- const bal = budgets.afford.size ? balanceChains(city, comp, access, gateOk, canImport, budgets.afford, nets, garbage.raw) : first;
+ const bal = budgets.afford.size ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, budgets.afford, nets, garbage.raw) : first;
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
  const final = CHAINS.map(k => bal[k.id]), freight: FreightInfo = { ...trucks, stats: { ...freightFlowStats(final, nets), trucks: trucks.stats.trucks }, cargo: netCargo(final) }, trade = tradeNets(bal);
  const econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend, plan, access, traffic.transit.lines);
  if (city.buildings.size) {
-  const air = airExportBooks(city, bal.appl, econ, taxes, comp);
+  const air = airExportBooks(city, bal.appl, econ, taxes, truckComp);
   trade.exports += air.premium;
  }
  const touristTax = touristSpending(city, econ, visitors.tourists, taxes.c, access, comp);
