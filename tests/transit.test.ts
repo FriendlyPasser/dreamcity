@@ -222,7 +222,11 @@ test('transit: busy tram corridor boosts nearby commercial turnover up to 8%, wh
  const mk = (mode: 'bus' | 'tram', riders: number) => {
   const c = new City(N), s = { ...newState(7), money: 50000, milestone: 3 };
   for (let x = 0; x <= 80; x++) c.roads[20*N+x] = 1;
-  for (let x = 22; x < 34; x += 2) c.place('highrise', x, 18, 0, 0, { w: 2, d: 2, floors: 6 })!.occ = 1;
+  for (let x = 22; x < 34; x += 2) {
+   const home = c.place('highrise', x, 18, 0, 0, { w: 2, d: 2, floors: 6 })!;
+   home.occ = 1;
+   c.setSavings(home.id, 100);
+  }
   const shop = c.place('shop', 68, 18, 0, 0, { w: 2, d: 2, floors: 3 })!; shop.occ = 1;
   for (let x = 70; x < 78; x += 2) c.place('shop', x, 18, 0, 0, { w: 2, d: 2, floors: 3 })!.occ = 1;
   for (const x of [16, 36, 64, 76]) c.place('utility', x, 21);

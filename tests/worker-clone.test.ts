@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createEmpty, createDemo } from '../src/core';
 import { newState } from '../src/sim';
+import { transitDistrict } from '../src/balance';
 import { BuildingMirror, SimHost, type Snapshot, type FromHost } from '../src/simhost';
 import { GOALS } from '../src/goals';
 import { setWealthTier } from '../src/wealth';
@@ -209,6 +210,24 @@ test('a busy demo city: a month of snapshots, analysis included, clones cleanly'
  cloneAll(posted);
 });
 
+test('mid-month transit boardings survive worker snapshots, dumps and reloads', () => {
+ const { h, posted } = host(), { city, sim } = transitDistrict(5000, 'tram');
+ h.handle({ type: 'load', seq: 1, city: city.serialize(), sim });
+ h.advance();
+ const snap = posted.filter((m): m is Snapshot => m.type === 'state').at(-1)!;
+ assert.equal(snap.sim.book.transitDays, 1);
+ assert.ok(snap.sim.book.ridersSum > 0 && Object.keys(snap.sim.book.boardingsSum).length > 0);
+ h.handle({ type: 'dump', id: 1 });
+ const dump = posted.find((m): m is Extract<FromHost, { type: 'dump' }> => m.type === 'dump')!;
+ const fresh = host();
+ fresh.h.handle({ type: 'load', seq: 1, city: structuredClone(dump.city), sim: structuredClone(dump.sim) });
+ assert.deepEqual(fresh.h.sim.book, snap.sim.book);
+ fresh.h.advance();
+ assert.equal(fresh.h.sim.book.transitDays, 2);
+ assert.equal(snap.sim.book.transitDays, 1);
+ cloneAll(posted); cloneAll(fresh.posted);
+});
+
 test('a festival summary in the step events, an event answer and its undo record all clone (#82)', () => {
  const { h, posted } = host();
  const c = createDemo(), s = newState(5);
@@ -283,6 +302,7 @@ test('wealth snapshots (Analysis.wealth, HomeBook fields, Building.wealth) and c
  assert.ok(hb, 'HomeBook exists for home');
  assert.equal(typeof hb.savings, 'number');
  assert.equal(typeof hb.draw, 'number');
+ assert.equal(typeof hb.transitSpend, 'number');
  assert.equal(typeof hb.net, 'number');
  assert.equal(typeof hb.pricePremium, 'number');
  assert.equal(snap.buildings.set.find(b => b.id === home.id)?.wealth, 'rich');

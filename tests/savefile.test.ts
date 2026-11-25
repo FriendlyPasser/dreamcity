@@ -53,14 +53,14 @@ test('version 1 saves migrate: old 128 map is centred, missing later fields get 
  assert.equal(readSave(plain).city.roads[20*LEGACY_SIZE+10], 1);
 });
 
-test('v50 milestone saves migrate unchanged and endgame milestones export as v51', () => {
+test('v50 milestone saves migrate unchanged to v51 and endgame milestones round-trip', () => {
  const g: SaveGame = { city: new City(32).serialize(), sim: { ...newState(), milestone: 8, pop: 8000 }, savedAt: 1 };
  const v50 = { ...toStored(g), version: 50 };
- assert.deepEqual(migrate(v50), { ...v50, version: 51 });
+ assert.deepEqual(migrate(v50, 51), { ...v50, version: 51 });
  assert.deepEqual(readSave(v50).sim, g.sim);
  g.sim.milestone = 10; g.sim.pop = 28000;
  const text = encodeSaveFile(g);
- assert.equal(JSON.parse(text).version, 51);
+ assert.equal(JSON.parse(text).version, SAVE_VERSION);
  assert.deepEqual(decodeSaveFile(text).sim, g.sim);
 });
 
