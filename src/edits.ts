@@ -233,6 +233,11 @@ function applyHistory(city: City, sim: SimState, u: UndoRecord, redo: boolean): 
  const now = idsOn(city, u.cells), expect = new Set([...removed, ...u.keep]);
  if (now.size !== expect.size || [...now].some(id => !expect.has(id))) return conflict(zh`无法撤销${u.label}：那里之后长出了或拆掉了建筑。`);
  { const rule = cellsRule(city, sim, u.cells, target.roads, target.zones); if (rule) return fail(redo ? zh`无法重做${u.label}：${rule}` : zh`无法撤销${u.label}：${rule}`); }
+ if (redo && (u.lanes || u.tracks)) {
+  const changedRoads = new Map(u.cells.map((i, k) => [i, target.roads[k]]));
+  const roadAt = (i: number) => changedRoads.get(i) ?? city.roads[i];
+  if (u.lanes?.after.some(i => roadAt(i) !== LANE_LEVEL) || u.tracks?.after.some(i => !isTrackRoad(roadAt(i)))) return conflict('');
+ }
  if (redo && !sim.free && u.spent > 0 && u.spent > sim.money) return fail(zh`资金不够：需要 ${yuan(u.spent)}。`);
  for (const id of removed) city.remove(id);
  for (let k = 0; k < u.cells.length; k++) { city.roads[u.cells[k]] = target.roads[k]; city.zones[u.cells[k]] = target.zones[k]; }

@@ -5,6 +5,7 @@ import { newState, type SimState } from '../src/sim';
 import { SimHost, BuildingMirror, type FromHost, type ToHost } from '../src/simhost';
 import { applyEdit, type Edit } from '../src/edits';
 import { EditLedger, type AckOutcome, type SnapshotUse, type UndoEntry } from '../src/confirm';
+import { unlockLevel } from '../src/progress';
 
 // A main thread in miniature, wired like main.ts (mirror + EditLedger) to a real SimHost, with both message directions
 // queued so the test decides when the worker receives edits and when the main thread receives acks and snapshots.
@@ -88,6 +89,29 @@ test('redo refuses worker-only growth on restored zoning and repairs the mirror'
  assert.equal(r.redo(), 'empty');
  assertSame(r);
 });
+
+for (const [editType, field] of [['lane', 'lanes'], ['track', 'tracks']] as const) {
+ test(`redo refuses a ${editType} without charging when redoing its road failed`, () => {
+  const r = rig(), { host, m } = r, p = freeRun(m.city, 3), cell = p.y*m.city.size+p.x;
+  r.edit({ t: 'milestone', level: unlockLevel('tram') });
+  assert.ok(r.edit({ t: 'zone', a: p, b: p, z: 1 }).ok);
+  assert.ok(r.edit({ t: 'road', a: p, b: p, level: 3 }).ok);
+  assert.ok(r.edit({ t: editType, a: p, b: p }).ok); r.sync();
+  assert.ok(host.sim[field].includes(cell));
+  assert.equal(r.undo(), 'sent'); r.sync();
+  assert.equal(r.undo(), 'sent'); r.sync();
+  assert.equal(host.city.zones[cell], 1);
+  assert.ok(host.city.place('home', p.x, p.y));
+  const money = host.sim.money;
+  assert.equal(r.redo(), 'sent'); r.sync();
+  assert.equal(r.outcomes.at(-1)?.kind, 'rejected', 'road redo conflicts with the new house');
+  assert.equal(host.city.roads[cell], 0);
+  assert.equal(r.redo(), 'sent'); r.sync();
+  assert.deepEqual({ money: host.sim.money, hasTile: host.sim[field].includes(cell), outcome: r.outcomes.at(-1)?.kind },
+   { money, hasTile: false, outcome: 'rejected' });
+  assertSame(r);
+ });
+}
 
 test('a new undoable send or a load invalidates redo, including undo still awaiting an ack', () => {
  const r = rig(), { m } = r, p = freeRun(m.city, 3), q = { x: p.x+1, y: p.y };
