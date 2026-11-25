@@ -7,7 +7,7 @@ test.use({ locale: 'en-US' });
 
 async function stubPad(page: Page) {
   await page.addInitScript(() => {
-    const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 8 }, () => ({ pressed: false })) };
+    const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false })) };
     const state = { pad, reads: 0 };
     Object.assign(window, { stubGamepad: state });
     Object.defineProperty(navigator, 'getGamepads', { value: () => { state.reads++; return [pad]; } });
@@ -127,9 +127,39 @@ test('A and B confirm or cancel the map expansion dialog', async ({ page, game }
 
   await tap(PAD.confirm);
   await expect(dialog).toBeVisible();
+  await tap(PAD.right);
+  await expect(dialog.locator('[data-choice="ok"]')).toBeFocused();
   await tap(PAD.confirm);
   await expect(dialog).toBeHidden();
   await expect.poll(async () => (await game.tile(x, y)).open).toBe(true);
+});
+
+test('A on the focused Cancel button preserves a saved city', async ({ page, game }) => {
+  const { tap } = await stubPad(page);
+  await game.boot();
+  await game.newCity();
+  await game.openSettings();
+  await page.click('#cities');
+  const parked = page.locator('#city-list li:not(.current)');
+  const remove = parked.getByRole('button', { name: /^Delete / });
+  const dialog = page.locator('#confirm-dialog');
+  const cancel = dialog.getByRole('button', { name: 'Cancel' });
+
+  await remove.click();
+  await expect(cancel).toBeFocused();
+  await tap(PAD.confirm);
+  await expect(dialog).toBeHidden();
+  await expect(remove).toBeFocused();
+  await expect(parked).toHaveCount(1);
+
+  await remove.click();
+  await expect(cancel).toBeFocused();
+  await cancel.evaluate(button => button.blur());
+  await expect(cancel).not.toBeFocused();
+  await tap(PAD.confirm);
+  await expect(dialog).toBeHidden();
+  await parked.locator('[data-open]').click();
+  await expect(page.locator('#welcome')).toBeHidden();
 });
 
 test('Hide UI keeps the active controller cursor visible without restoring the HUD', async ({ page, game }) => {

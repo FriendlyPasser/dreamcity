@@ -120,8 +120,21 @@ export class Input {
    const confirmation=document.querySelector('#confirm-dialog[open]');
    if(confirmation){
     clear();
-    const choice=pad.pressed(PAD.cancel)?'cancel':pad.pressed(PAD.confirm)?'ok':null;
-    if(choice)confirmation.querySelector<HTMLButtonElement>(`[data-choice="${choice}"]`)?.click();
+    if(pad.pressed(PAD.cancel)){
+     confirmation.querySelector<HTMLButtonElement>('[data-choice="cancel"]')?.click();
+     return;
+    }
+    const activate=pad.pressed(PAD.confirm);
+    const next=pad.pressed(PAD.right)||pad.pressed(PAD.down), previous=pad.pressed(PAD.left)||pad.pressed(PAD.up);
+    if(activate||next!==previous){
+     const buttons=Array.from(confirmation.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+     const focused=buttons.findIndex(button=>button===document.activeElement);
+     if(activate)buttons[Math.max(0,focused)]?.click();
+     else if(buttons.length){
+      const index=focused<0?(next?0:buttons.length-1):(focused+(next?1:-1)+buttons.length)%buttons.length;
+      buttons[index].focus();
+     }
+    }
     return;
    }
    if(blocked()||document.querySelector('dialog[open]')){clear();return;}

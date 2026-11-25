@@ -3,7 +3,7 @@ import { surfaceElev, type City, type Point } from './core';
 import { zh } from './i18n';
 
 const DEAD_ZONE = .2;
-export const PAD = { confirm: 0, cancel: 1, previous: 4, next: 5, zoom: 7 } as const;
+export const PAD = { confirm: 0, cancel: 1, previous: 4, next: 5, zoom: 7, up: 12, down: 13, left: 14, right: 15 } as const;
 
 export function stick(x = 0, y = 0): Point {
  const length = Math.hypot(x, y);
@@ -35,7 +35,7 @@ export class GamepadInput {
    if (!pad?.connected || pad.mapping !== 'standard' || (this.index !== undefined && this.index !== i)) continue;
    const left = stick(pad.axes[0], pad.axes[1]), right = stick(pad.axes[2], pad.axes[3]);
    let buttons = 0;
-   for (const button of [PAD.confirm, PAD.cancel, PAD.previous, PAD.next, PAD.zoom]) {
+   for (const button of Object.values(PAD)) {
     if (pad.buttons[button]?.pressed) buttons |= 1 << button;
    }
    const active = !!(left.x || left.y || right.x || right.y || buttons);
