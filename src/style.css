@@ -233,7 +233,7 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .slider{display:grid;grid-template-columns:56px 1fr 36px;gap:var(--sp-2);align-items:center;font-size:var(--fs-min);color:var(--muted);margin:10px 0}
 .slider input{accent-color:var(--focus);width:100%}
 .slider b{font-weight:500;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
-#drawer-settings .slider{grid-template-columns:7em minmax(0,1fr) 36px}
+#drawer-settings .slider,#drawer-finance .slider{grid-template-columns:7em minmax(0,1fr) 36px}
 .tax-split{margin:-6px 0 6px 12px;font-size:var(--fs-min);color:var(--muted)}
 .tax-split summary{cursor:pointer}
 .tax-split .slider.sub{margin:6px 0}
@@ -482,7 +482,7 @@ dialog p{color:var(--muted)}
   .chip.round{padding:0}
   .info-rail{gap:1px;padding:4px 5px}
   .info-btn{min-width:44px;padding:2px 2px;gap:1px}
-  #tourists{max-width:40px;font-size:var(--fs-min);line-height:1.2;overflow-wrap:anywhere}
+  .info-rail #tourists{max-width:40px;font-size:var(--fs-min);line-height:1.2;white-space:normal;overflow-wrap:anywhere}
   .info-icon{font-size:var(--fs-body)}
   .notices{top:calc(var(--top) + var(--layer-legend-space, 0px))}
   .drawer{left:var(--edge);width:auto;max-height:calc(100vh - 260px)}
