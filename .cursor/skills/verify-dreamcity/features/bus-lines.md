@@ -28,7 +28,7 @@ Preconditions:
 - **Clear the lots.** Run `look --x 128 --y 121 --zoom 1`. If `tile --x 117 --y 122` or `tile --x 139 --y 121` has a `kind`, use `tool --name erase`, `click-tile` on it, and `settled` until `kind` is empty.
 - **Stops.** Run `tool --name transit`. `[data-transit="stop"]` is `aria-pressed="true"` and `#layer-legend-name` is `公共交通`. Note the money, then run `click-tile --x 117 --y 122`, `click-tile --x 139 --y 121`, and `settled`. Both tiles have `kind: "stop"` and the money dropped by 600.
 - **Line.** Run `click --selector '[data-transit="line"]'`, `click-tile --x 117 --y 122`, and `click-tile --x 139 --y 121`. `#line-draft-text` contains `2 站` and `2 辆车`; `#line-save` is enabled and reads 开通. Then `click --selector '#line-save'` and `settled`: `sim.lines.length` is `1`, the toast is `1 路开通了：2 个站。`, and `#line-list` contains `1 路` and `2 辆`.
-- **Run.** Run `click --selector '[data-speed="1"]'` and `wait --fn '() => window.dreamcity.buses > 0' --timeout 30000`, then take a screenshot. `#rail-bus .info-tip` reads `公共交通 · 今日 … 人坐公交上班，占通勤 …%，1 条线路。点击看公共交通` (no 换乘一次 on a single line).
+- **Run.** Run `click --selector '[data-speed="1"]'` and `wait --fn '() => window.dreamcity.buses > 0' --timeout 30000`, then take a screenshot. `#rail-bus .info-tip` reads `公共交通 · 今日 … 人乘公共交通上班，占通勤 …%，1 条线路。点击看公共交通` (no 换乘一次 on a single line).
 - **Vehicles.** Pause. Run `click --selector '[data-line-veh="1"][data-n="3"]'` and `settled`: `sim.lines[0].vehicles` is 3, the row reads `3 辆`, capacity rises, and the toast is `1 路加了一辆车，现在 3 辆。每辆月维护 ¥40，随服务预算增减。`. Ctrl+Z restores 2 and toasts `已撤销调整车辆。`.
 - **Lane.** Upgrade or pave a 大道 first (in the demo, a fresh 大道 on the empty 工业区 at x 146, y 119–134 works; check `tile().level` after the drag). Run `tool --name transit`, `click --selector '[data-transit="lane"]'`, `look` at the avenue, `hover` then `drag --from A --to B --peek '#cost-tag'`. The peek is `专用道 N 格 · ¥15N`. After `settled`, `sim.lanes.length` grows by N and the toast starts `画好 N 格公交专用道`. Hover a 街道: the tag is `公交专用道只能开在大道上`.
 - **Transfers.** Add a second line that shares a stop or has a stop within 4 road steps of the first. Resume 1× for a day or more, then read `#rail-bus .info-tip`. The 其中 X 人换乘一次 clause appears only if someone transferred; if the tip has no 换乘一次, report the tip text and `sim.lines.length` rather than inventing a count.
@@ -37,7 +37,7 @@ Preconditions:
 
 ## Gotchas
 
-- If any saved line is a tram, the `#rail-bus` tip reads `坐公交或电车上班` and may append `（电车 N 条）`, not the bus-only sentence.
+- If any saved line is a tram, the `#rail-bus` tip still reads `乘公共交通上班` and may append `（电车 N 条）`. It does not switch to a 坐公交或电车上班 sentence.
 - During fiscal austerity, construction hover and toast become `... · 紧缩中暂停新建` / `紧缩状态下暂停新建...` and hide the usual refuse strings. See [ledger, loans, and austerity](./ledger.md).
 - The demo keeps growing while it runs, so a building can take a roadside lot; clear it first (above).
 - Clicking a stop that is already in the draft removes it from the draft.

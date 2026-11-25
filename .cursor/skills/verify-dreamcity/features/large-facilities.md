@@ -41,3 +41,4 @@ Preconditions:
 - A hidden tile (`hidden`) cannot be clicked: press the matching size first.
 - A large facility can have its own coverage layer: selecting 中学 calls `setLayer('highschool')` and the legend name is 中学覆盖 (reachable from the facility or from `#layer-picker`; not on the rail). Do not expect 小学覆盖 here.
 - `setMilestone` skips milestone rewards.
+- Building cards use the closed 统计月 (see [lot and building card](./lot-card.md)): a building placed this month, or any building before the first month ends, shows only its kind label and `暂无上月记录` until the next close.

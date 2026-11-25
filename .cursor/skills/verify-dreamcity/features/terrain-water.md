@@ -43,3 +43,4 @@ Preconditions:
 - A bridge tile counts as water for zoning, so a zone drag across a bridge reports `跳过 N 格水面` with the error sound.
 - A bridge tile is water *and* road: 公交站 / 树木 / 公共 refuse pure water, but hovering a bridge often shows a road tag (or `peek: null` if the mode is still 线路). Drive `water-refuse` on a non-road water tile.
 - `--audio` counts Web Audio nodes through CDP. The error cue is 2 oscillators and no noise buffer, the zone cue is 1 oscillator plus 1 buffer, and a tool switch is 2 oscillators. Switch tools before the measured action, not during it. Keep the city paused, because the ambient birdsong adds oscillators while the sim runs. A user who muted sound (`dreamcity.muted`) gets no nodes at all.
+- `[data-green]` keeps its last choice for the rest of the page session, like road level. The tree-on-water tag is `种树 · 水面不能建造，只能铺桥` only when 银杏树 (`[data-green="-1"]`) is pressed; after placing a 喷泉 it reads `喷泉 · 水面不能建造，只能铺桥`. The toast is the same.

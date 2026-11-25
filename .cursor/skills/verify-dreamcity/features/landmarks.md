@@ -44,3 +44,4 @@ Preconditions:
 - `setMilestone` skips milestone rewards; the demo cannot afford the gallery or tower without the stress city.
 - The 「三座地标」 goal is checked on a sim step, so a paused city does not claim it until it runs.
 - Only square footprints are proven to sort correctly (1×1 to 4×4); do not add a 3×2 building without changing the depth sort.
+- Building cards use the closed 统计月 (see [lot and building card](./lot-card.md)): a building placed this month, or any building before the first month ends, shows only its kind label and `暂无上月记录` until the next close.
