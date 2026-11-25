@@ -7,6 +7,7 @@
 import { zh, paren } from './i18n';
 import { readSave, toStored, SaveContentError, type SaveGame } from './savefile';
 import { addPhoto, checkAlbum, type AlbumPhoto } from './album';
+import { checkTimelapse, type TimelapseFrame } from './timelapse';
 export type { SaveGame } from './savefile';
 // Before per-city saves: slot1 (存档 button), auto (month end), safety (before the city was replaced). Only read now, once, to
 // carry the newest of slot1 / auto over into the city list (see migrateLegacy in saving.ts).
@@ -15,6 +16,7 @@ export const MANUAL_SLOT = 'slot1', AUTO_SLOT = 'auto', SAFETY_SLOT = 'safety';
 export const CITY_PREFIX = 'city:', INDEX_KEY = 'cities';
 // Each city's growth album (#83) sits beside its save under ALBUM_PREFIX + id: not part of the save, deleted with the city.
 export const ALBUM_PREFIX = 'album:';
+export const TIMELAPSE_PREFIX = 'timelapse:';
 // free (#84): a free-build city, marked in the list. Missing on index entries written before it (and on usual cities).
 // challenge / chMonths / chDone (#84): a challenge city's map, months on its clock, and whether it was stamped.
 export type CityMeta = { id: string; name: string; day: number; pop: number; savedAt: number; free?: boolean; challenge?: string; chMonths?: number; chDone?: boolean };
@@ -96,7 +98,7 @@ export class SaveStore {
  }
  getCity(id: string) { return this.get(CITY_PREFIX + id); }
  deleteCity(id: string): Promise<void> {
-  return this.enqueue(() => this.run('readwrite', s => { this.editIndex(s, l => l.filter(m => m.id !== id)); s.delete(ALBUM_PREFIX + id); return s.delete(CITY_PREFIX + id); }).then(() => {}));
+  return this.enqueue(() => this.run('readwrite', s => { this.editIndex(s, l => l.filter(m => m.id !== id)); s.delete(ALBUM_PREFIX + id); s.delete(TIMELAPSE_PREFIX + id); return s.delete(CITY_PREFIX + id); }).then(() => {}));
  }
  // A city's album in level order; [] when it has none. Damaged entries are skipped, never fatal.
  getAlbum(id: string): Promise<AlbumPhoto[]> {
@@ -110,6 +112,20 @@ export class SaveStore {
  putAlbum(id: string, list: AlbumPhoto[]): Promise<void> {
   const ok = checkAlbum(list);
   return this.enqueue(() => this.run('readwrite', s => (ok.length ? s.put(ok, ALBUM_PREFIX + id) : s.delete(ALBUM_PREFIX + id)) as IDBRequest).then(() => {}));
+ }
+ getTimelapse(id: string): Promise<TimelapseFrame[]> {
+  return this.enqueue(async () => checkTimelapse(await this.run<unknown>('readonly', s => s.get(TIMELAPSE_PREFIX + id))));
+ }
+ addTimelapseFrame(id: string, frame: TimelapseFrame): Promise<void> {
+  return this.enqueue(() => this.run('readwrite', s => {
+   const city = s.getKey(CITY_PREFIX + id), key = TIMELAPSE_PREFIX + id;
+   city.onsuccess = () => {
+    if (!city.result) return;
+    const r = s.get(key);
+    r.onsuccess = () => { s.put(checkTimelapse([...checkTimelapse(r.result), frame]), key); };
+   };
+   return s.count();
+  }).then(() => {}));
  }
  // The city list, most recently saved first; undefined if no index was ever written (a save from before per-city saves).
  listCities(): Promise<CityMeta[] | undefined> {

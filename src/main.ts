@@ -27,11 +27,11 @@ import { LOAN_TIERS } from './loans';
 import { canInstall } from './installments';
 import { fundingOf } from './funding';
 import { wirePhoto, enterPhoto, photoOn, photoState } from './photoui';
-import { wireAlbum, albumDialog, albumState, renderAlbumImage } from './albumui';
+import { wireAlbum, albumDialog, albumState, renderAlbumImage, encodeAlbumImage } from './albumui';
 import { Celebration, builtBox, wholeCity, type Size as CelebSize } from './celebrate';
 import { Growth } from './growth';
 import { recordAppearances } from './appearance';
-import { dataBytes } from './album';
+import { ALBUM_FRAME, dataBytes } from './album'; import { TimelapseClock, encodeTimelapseFrame } from './timelapse';
 import type { Snapshot } from './simhost';
 import { SimLink } from './simlink';
 import { METRO_TOOLS, UndergroundView } from './metroui';
@@ -116,7 +116,7 @@ let city=openDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,ho
 let serviceKind:Facility='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
 const layerFade=new LayerFade<Layer>('none',l=>l==='none'?1:l==='workAccess'?.7:l==='traffic'?.6:.35);
 let coveragePreview:CoveragePreview=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null,selectedStreet:{at:number,axis:'x'|'y'}|null=null;
-let pointer:{x:number;y:number}={x:0,y:0},aiming=false,albumBusy=false;
+let pointer:{x:number;y:number}={x:0,y:0},aiming=false,albumBusy=false,annualView=false;
 
 let camera:Camera={x:innerWidth*.5,y:innerHeight*.52-city.size*16,zoom:1};
 const iso=(x:number,y:number,z?:number)=>project(camera.facing)(x,y,z);
@@ -156,7 +156,7 @@ const hud=Hud(markers,()=>({city,sim,analysis,tool,camera,cityVersion:scene.city
 const {status,dismissStatus,fail,updateHud,updateGuide,updateAlerts}=hud;
 const workAccess=WorkAccessOverlay(workMarkers,b=>{camera={...camera,...centerOn(b,visibleRect(),camera.zoom,.9,iso)};render();});
 const born=new Map<number,number>();
-let workerStepMs=0,snapshots=0,applyMs=0,startupReady=false;
+let workerStepMs=0,snapshots=0,applyMs=0,startupReady=false; const timelapse=new TimelapseClock();
 // Snapshots older than the last edit we sent are stale: only their events (sounds, milestones, the auto-save) count.
 function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  const ev=s.events;snapshots++;
@@ -171,7 +171,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  if(ev.monthEnd)saves.autoSave();
  // A challenge met (#84): said once and last (a festival line in the same days would hide it), with the stamp in the city list.
  if(ev.challenge){const ch=challengeById(ev.challenge);if(ch){status(zh`挑战「${ch.name}」完成了，用了 ${s.sim.chMonths} 个月。城市列表里盖上了章。`);sound.milestone();party('small');}}
- if(use==='stale'||!list)return;
+ const due=timelapse.observe(ledger.loadSeq,s.sim.day,ev.days>0,use==='current'&&!!list&&!!cityId&&!photoOn()); if(use==='stale'||!list)return;
  workerStepMs=s.stepMs;
  const now=performance.now();
  // New buildings rise and settle (growth.ts); with reduced motion they appear at full height at once.
@@ -184,7 +184,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  autoBuild.tick();
  hud.foodDays(ev.days);
  if(!photoOn()&&seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(zh`${SEASON_LABEL[season]}天到了。`,'ambient');}
- mapChanged();refreshBuildingCard();hud.update();toolsUI.refreshExpand();cityUI.syncSoftEvent();updateGuide();updateAlerts();applyMs=performance.now()-now;
+ mapChanged();if(due!==null&&cityId)keepTimelapse(cityId,due);refreshBuildingCard();hud.update();toolsUI.refreshExpand();cityUI.syncSoftEvent();updateGuide();updateAlerts();applyMs=performance.now()-now;
 }
 let selectedLot:{x:number;y:number}|null=null;
 function visibleRect(){const top=document.querySelector('.topbar')!.getBoundingClientRect().bottom,dock=document.querySelector('.dock')!.getBoundingClientRect().top,rail=document.querySelector('.info-rail')!.getBoundingClientRect().right;
@@ -244,7 +244,7 @@ function celebrationFrame(dt:number){
 // player did not aim); Esc only skips.
 bindCelebrationInput(app.canvas,()=>celeb,endParty);
 const groundChunks=GroundChunks(groundLayer,lampLayer,infoLayer,()=>({city,sim,analysis,season,grid,layer:layerFade.displayed,coveragePreview,camera}),visibleBounds,app.renderer);
-function visibleBounds(){const p=[uniso(-camera.x/camera.zoom,-camera.y/camera.zoom),uniso((innerWidth-camera.x)/camera.zoom,-camera.y/camera.zoom),uniso(-camera.x/camera.zoom,(innerHeight-camera.y+180)/camera.zoom),uniso((innerWidth-camera.x)/camera.zoom,(innerHeight-camera.y+180)/camera.zoom)];return {x0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.x)))-3),x1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.x)))+3),y0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.y)))-3),y1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.y)))+3)};}
+function visibleBounds(){const x=annualView?(innerWidth-ALBUM_FRAME.w)/2:0,y=annualView?(innerHeight-ALBUM_FRAME.h)/2:0,r=innerWidth-x,b=innerHeight-y+180;const p=[uniso((x-camera.x)/camera.zoom,(y-camera.y)/camera.zoom),uniso((r-camera.x)/camera.zoom,(y-camera.y)/camera.zoom),uniso((x-camera.x)/camera.zoom,(b-camera.y)/camera.zoom),uniso((r-camera.x)/camera.zoom,(b-camera.y)/camera.zoom)];return {x0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.x)))-3),x1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.x)))+3),y0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.y)))-3),y1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.y)))+3)};}
 const scene=Scene({
  get underground(){return underground;},get groundLayer(){return groundLayer;},get waterFxLayer(){return waterFxLayer;},
  get lampLayer(){return lampLayer;},get trashBags(){return trashBags;},
@@ -264,7 +264,7 @@ const scene=Scene({
  facadeOf:(...args)=>facadeOf(...args),visibleBounds:(...args)=>visibleBounds(...args),
  xray:()=>{if(!aiming||albumBusy||photoOn()||dialogOpen()||!(input.xray||tool==='road'||tool==='erase'||tool==='service'||tool==='transit'||zoneFor(tool)))return null;const d=toolsUI.drag,dragging=!!d&&(d.start.x!==d.end.x||d.start.y!==d.end.y);return {cell:toolsUI.cell(pointer.x,pointer.y),skip:tool!=='erase'||dragging?undefined:toolsUI.hitBuilding(pointer.x,pointer.y)?.id};}
 });
-function applyLayerLight(){infoLayer.alpha=underground.on?0:layerFade.alpha;objects.alpha=underground.on?1:layerFade.dim;festive.ground.alpha=festive.air.alpha=objects.alpha;workMarkers.visible=layer==='workAccess'&&!underground.on;}
+function applyLayerLight(){infoLayer.alpha=underground.on?0:layerFade.alpha;objects.alpha=annualView||underground.on?1:layerFade.dim;festive.ground.alpha=festive.air.alpha=objects.alpha;workMarkers.visible=layer==='workAccess'&&!underground.on;}
 let renderedFacing:Facing=0;
 function render(){const facing=camera.facing??0,turned=facing!==renderedFacing;renderedFacing=facing;
  if(turned){groundChunks.reorient();vehicles.redraw(city.size,facing);ambience.resetSmoke();hud.paintProblems();}
@@ -433,18 +433,18 @@ wirePhoto({
 document.querySelectorAll<HTMLButtonElement>('[data-turn]').forEach(b=>b.onclick=()=>rotate(b.dataset.turn==='left'?-1:1));
 $('#shot').onclick=()=>{sound.click();enterPhoto();};
 let albumMs=0,albumShots=0;
-function albumShot():{image:string;day:number;pop:number}|null{
- const t0=performance.now(),box=builtBox(city),center=box?defaultIso((box.x0+box.x1)/2,(box.y0+box.y1)/2):defaultIso(city.size/2,city.size/2);
+function albumShot(){const t0=performance.now(),image=albumCapture(false,encodeAlbumImage);albumMs=performance.now()-t0;albumShots++;return image?{image,day:sim.day,pop:sim.pop}:null;}
+function albumCapture<T>(annual:boolean,encode:(cv:HTMLCanvasElement)=>T){
+ const box=annual?null:builtBox(city),center=box?defaultIso((box.x0+box.x1)/2,(box.y0+box.y1)/2):defaultIso(city.size/2,city.size/2);
+ const original=camera, wasGrid=grid, wasUnderground=underground.on;
  albumBusy=true;scene.settleXray();
- const image=renderAlbumImage({app,center,camera,hidden:[overlayLayer,markerLayer,infoLayer,celebLayer,growthLayer],background:hexs(mul(SCENE[1],tint))},
-  {setCamera:c=>{camera=c;},render:()=>{render();scene.paintWater(0);},settle:()=>{for(let i=0;i<60&&groundChunks.pending;i++)groundChunks.paintGround();}});
- albumBusy=false;albumMs=performance.now()-t0;albumShots++;return image?{image,day:sim.day,pop:sim.pop}:null;
+ try{return renderAlbumImage({app,center,camera,hidden:[overlayLayer,markerLayer,infoLayer,celebLayer,growthLayer,...(annual?[sky,festive.sky,fx,metroTrains]:[])],background:hexs(mul(SCENE[1],tint))},
+  {setCamera:c=>{camera=c;annualView=annual&&c!==original;grid=!annualView&&wasGrid;underground.on=!annualView&&wasUnderground;},render:()=>{render();scene.paintWater(0);},settle:()=>{if(annual){finishTransitions();scene.paintWater(0);}else for(let i=0;i<60&&groundChunks.pending;i++)groundChunks.paintGround();}},annual,encode);}
+ finally{albumBusy=false;}
 }
-function keepAlbumPhoto(id:string,level:number,name:string){
- const shot=albumShot();if(!shot)return;
- saveStore.addAlbumPhoto(id,{level,name,day:shot.day,pop:shot.pop,season,image:shot.image}).catch(e=>fail(zh`相册照片没存上：${saveErrorText(e)}。`));
-}
-wireAlbum({load:id=>saveStore.getAlbum(id),now:albumShot,status,fail});
+function keepTimelapse(id:string,day:number){albumCapture(true,cv=>encodeTimelapseFrame(cv,image=>{void saveStore.addTimelapseFrame(id,{day,image}).catch(e=>fail(zh`年度照片没存上：${saveErrorText(e)}。`));}));}
+function keepAlbumPhoto(id:string,level:number,name:string){const shot=albumShot();if(shot)saveStore.addAlbumPhoto(id,{level,name,day:shot.day,pop:shot.pop,season,image:shot.image}).catch(e=>fail(zh`相册照片没存上：${saveErrorText(e)}。`));}
+wireAlbum({load:id=>saveStore.getAlbum(id),loadTimelapse:id=>saveStore.getTimelapse(id),now:albumShot,status,fail});
 const toggleSound=wireSoundControls(sound,status);
 // Hide every HUD panel so the whole city shows; the toggle itself stays in the top-right corner.
 function toggleUI(){const hide=!document.body.classList.contains('ui-hidden');if(hide){cityUI.closeDrawers();hideBuildingCard();}document.body.classList.toggle('ui-hidden',hide);const b=$('#hide-ui');b.innerHTML=hide?ICON.eyeOff:ICON.eye;b.setAttribute('aria-pressed',String(hide));const t=hide?zh('显示界面 · H'):zh('隐藏界面 · H');b.title=t;b.setAttribute('aria-label',t);}
