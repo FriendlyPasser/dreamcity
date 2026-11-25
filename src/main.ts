@@ -96,7 +96,7 @@ $('#scene').appendChild(app.canvas);
 // Ground, lamp pools and info layers are cached per 32×32 chunk.
 const world=new Container(),groundLayer=new Container(),waterFxLayer=new Graphics(),lampLayer=new Container(),infoLayer=new Container(),trashBags=new Graphics(),undergroundLayer=new Graphics(),metroTrains=new Graphics(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),shoppingSigns=new Container(),fx=new Graphics(),overlayLayer=new Container(),overlay=new Graphics(),markerLayer=new Container(),markers=new Graphics(),workMarkers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,waterFxLayer,lampLayer,infoLayer,undergroundLayer,trashBags,cars,streetLayer,shoppingSigns,objects,trainLayer,metroTrains,fx,overlayLayer,markerLayer);overlayLayer.addChild(overlay);markerLayer.addChild(markers,workMarkers);
 const vehicles=new Vehicles(cars,trainLayer,metroTrains),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
-let occlusionTraffic:Analysis['traffic']|null=null;
+let occlusionTraffic:(Analysis['traffic']&{transit?:Analysis['transit']['plan']})|null=null;
 const pedestrians=new Pedestrians(),follow=new FollowCam($('#follow-card'),$('#tool-context-head'));
 // Festivals and event traces (#82): stalls and people on the ground under the buildings, lanterns and bunting over them, their
 // night glow untinted (like lamp pools), fireworks in screen space under the rain.
@@ -268,7 +268,7 @@ function applyLayerLight(){infoLayer.alpha=underground.on?0:layerFade.alpha;obje
 let renderedFacing:Facing=0;
 function render(){const facing=camera.facing??0,turned=facing!==renderedFacing;renderedFacing=facing;
  if(turned){groundChunks.reorient();vehicles.redraw(city.size,facing);ambience.resetSmoke();hud.paintProblems();}
- scene.paintSky();applyLayerLight();if(layer==='workAccess')workAccess.paint(city,analysis?.traffic.employment??null,facing);cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);groundChunks.paintGround(turned);paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on,project(facing));scene.updateObjects();scene.paintTrashBags();scene.paintStreetNames();if(turned)scene.placeWalkers();paintFestive();toolsUI.paintHover();updateHud();}
+ scene.paintSky();applyLayerLight();if(layer==='workAccess')workAccess.paint(city,analysis?.traffic.employment??null,facing);cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);groundChunks.paintGround(turned);paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on,project(facing));scene.updateObjects();scene.paintTrashBags();scene.paintStreetNames();paintFestive();toolsUI.paintHover();updateHud();}
 function setTransitionMs(ms:number){const duration=Number.isFinite(ms)?Math.max(0,ms):0;scene.transitionMs=groundChunks.transitionMs=duration;layerFade.scale=duration/3000;ambience.lightTransitionMs=duration/3;layerFade.update(0);}
 setTransitionMs(E2E?0:3000);
 function finishTransitions(){scene.updateObjects();groundChunks.finishTransitions();scene.finishTransitions();render();}
@@ -293,7 +293,7 @@ const toolsUI=ToolsUI({
  get coveragePreview(){return coveragePreview;},set coveragePreview(value){coveragePreview=value;},get previewKey(){return previewKey;},set previewKey(value){previewKey=value;},
  get previewChunks(){return previewChunks;},set previewChunks(value){previewChunks=value;},get selectedId(){return selectedId;},set selectedId(value){selectedId=value;},
  get pointer(){return pointer;},get camera(){return camera;},
- get ordered(){return ordered;},get ledger(){return ledger;},
+ get depthItems(){return scene.depthItems;},get ledger(){return ledger;},
  get cityVersion(){return scene.cityVersion;},get groundChunks(){return groundChunks;}
 },{
  zoneFor:(...args)=>zoneFor(...args),edit:(...args)=>edit(...args),
@@ -341,7 +341,7 @@ const input=new Input({
  release:(_p,screen,{pan,button,moved,space},alt)=>{ // Only a plain left click opens the building card; right / middle drags just pan.
  if(pan){if(photoOn()||moved||button!==0||space)return;if(expandView){void toolsUI.expandClick(toolsUI.cell(screen.x,screen.y));return;}
   if(toolsUI.eyedropper||(tool==='select'&&alt)){toolsUI.pickTool(screen);return;}
-  if(tool==='select'){const subject=!underground.on&&hitFollow(screen,camera,vehicles.followSubjects,scene.followWalkers,()=>scene.followOccluder(screen,t=>app.renderer.extract.pixels(t)));if(subject){hideBuildingCard();follow.start(subject,ambience.time);return;}follow.stop();const b=toolsUI.hitBuilding(screen.x,screen.y),c=toolsUI.cell(screen.x,screen.y);if(toolsUI.inspectAt(c,b))hideBuildingCard();else if(b)showBuildingCard(b);else if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&(showLotCard(c.x,c.y)||showStreetCard(c.x,c.y))))hideBuildingCard();}return;}
+  if(tool==='select'){const subject=!underground.on&&hitFollow(screen,camera,[...vehicles.followSubjects.filter(v=>v.kind!=='bus'&&v.kind!=='tram'),...scene.followMovers],s=>scene.followOccluded(screen,t=>app.renderer.extract.pixels(t),s));if(subject){hideBuildingCard();follow.start(subject,ambience.time);return;}follow.stop();const b=toolsUI.hitBuilding(screen.x,screen.y),c=toolsUI.cell(screen.x,screen.y);if(toolsUI.inspectAt(c,b))hideBuildingCard();else if(b)showBuildingCard(b);else if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&(showLotCard(c.x,c.y)||showStreetCard(c.x,c.y))))hideBuildingCard();}return;}
  const c=toolsUI.cell(screen.x,screen.y),d=toolsUI.drag;toolsUI.drag=null;
  if(tool==='road'&&d){const [a,b]=screenL(toolsUI.clampCell(d.start),toolsUI.clampCell(c),camera.facing);toolsUI.act({t:'road',a,b,level:roadLevel});}
  else if(zoneFor(tool)&&d)toolsUI.act({t:'zone',a:d.start,b:c,z:zoneFor(tool)!});
@@ -518,7 +518,7 @@ let frames:number[]=[];app.ticker.add(t=>{
  if(displayed!==layerFade.displayed){groundChunks.invalidateInfo();groundChunks.paintGround();}
  applyLayerLight();
  input.panFrame(dt);
- vehicles.update(city,occlusionTraffic??(speed?analysis?.traffic??null:null),dt,occlusionTraffic?1:[0,1,1.5,2][speed],analysis?.moves,analysis?.transit.plan,analysis?.freight,analysis?.garbage.trips,camera.facing,ambience.time);
+ vehicles.update(city,occlusionTraffic??(speed?analysis?.traffic??null:null),dt,occlusionTraffic?1:[0,1,1.5,2][speed],analysis?.moves,occlusionTraffic?.transit??analysis?.transit.plan,analysis?.freight,analysis?.garbage.trips,camera.facing,ambience.time);
  scene.paintTrashBags();
  pedestrians.update(city,scene.cityVersion,ambience.time,dt,speed>0,reducedMotion.matches);
  if(follow.active){if(tool!=='select'||expandView||underground.on||toolsUI.eyedropper||photoOn()||celeb.moving||dialogOpen())follow.stop();else if(!input.gesture.active){const next=follow.update(camera,vehicles.followSubjects,[...pedestrians.walkers,...vehicles.walkers],visibleRect,dt,reducedMotion.matches);if(next!==camera){camera=next;render();}}}scene.placeWalkers();
@@ -561,12 +561,12 @@ Object.defineProperty(window,'dreamcity',{get:()=>({renderer:app.renderer.name,b
   sampleTreeSway:(x:number,y:number,ages:readonly number[])=>{const b=city.at(x,y);if(reducedMotion.matches||b?.kind!=='tree'||!sprites.has(b.id))return [];
    const now=performance.now();growth.plant(b.id,now);
    return ages.map(age=>{scene.applyLight(now+age*1000);return sprites.get(b.id)!.sprite.skew.x;});},
-  occlusionFixture:async(size:4|6|8)=>{
+  occlusionFixture:async(size:4|6|8,depth:2|3|4|6|8=size)=>{
    if(![4,6,8].includes(size))throw new Error('Expected a 4×4, 6×6 or 8×8 square');
    const {occlusionFixture}=await import('./occlusion-fixture');
-   const fixture=occlusionFixture(size);cityId=null;cityUI.setSpeed(0);cityUI.replaceCity(fixture.city,freshSim(fixture.city));
-   occlusionTraffic=fixture.traffic;ambience.hold(.5,'clear');
-   const p=iso(120+size/2,120+size/2);camera={...camera,x:innerWidth/2-p.x,y:innerHeight/2-p.y,zoom:1};render();
+   const fixture=occlusionFixture(size,depth);cityId=null;cityUI.setSpeed(0);cityUI.replaceCity(fixture.city,freshSim(fixture.city));
+   occlusionTraffic=Object.assign(fixture.traffic,{transit:fixture.transit});ambience.hold(.5,'clear');
+   const p=iso(120+size/2,120+depth/2);camera={...camera,x:innerWidth/2-p.x,y:innerHeight/2-p.y,zoom:1};render();
   },occlusionNight:(on:boolean)=>ambience.hold(on ? .02 : .5,'clear'),
   occlusionWalkers:()=>vehicles.walkers.map(w=>({x:w.x,y:w.y}))} :{}),
  setTime:(t:number)=>{ambience.clock=Math.floor(ambience.clock/DAY_SECONDS)*DAY_SECONDS+t*DAY_SECONDS;},setDay:(d:number)=>{edit({t:'day',day:d});season=seasonOf(d);changed();},setWeather:(w:Weather|null)=>{ambience.forced=w;},undo:toolsUI.undoLast,undoDepth:()=>ledger.depth,

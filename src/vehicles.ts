@@ -15,6 +15,7 @@ import type { VehicleSubject, WalkerSubject } from './followcam';
 // bus (#57): the line it runs and the path indices of its stops; it pauses at each and turns round at the ends.
 // tram (#108 step 2): a bus mover that runs on rails: down the middle, never slowed by the cars, drawn as a two-car tram.
 type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; van?: boolean; truck?: boolean; garbage?: boolean; bus?: { line: number; name: string; stops: number[]; key: string; tram?: boolean; ferry?: boolean; metro?: boolean } };
+type SurfaceTransit = { x:number; y:number; alongX:boolean; forward:boolean; color:number; tram:boolean; subject:VehicleSubject };
 const CAR_COLORS = [0xf5b3c1, 0xa3dabd, 0xb2c4f4, 0xf7d68a, 0xcdbbf2, 0xfdfaf2, 0xdf8a86];
 // Lane slot id: tile, travel direction, and which half of the tile.
 function slot(path: number[], pos: number, n: number) {
@@ -53,8 +54,9 @@ export class Vehicles {
  private pathHits = 0;
  private pathMisses = 0;
  private lastSize = 0;
- // Walkers this frame, back to front. They are tall, so main.ts sorts them in among the buildings instead of drawing them flat with the cars.
+ // Tall street movers for the building depth slots in scene.ts.
  walkers: { x: number; y: number; color: number; walked: number; subject: WalkerSubject }[] = [];
+ surfaceTransit:SurfaceTransit[]=[];
  followSubjects: VehicleSubject[] = [];
  // Festival crowds (#82), 0..1: more people on foot (presentation only, set by main.ts from the festival's liveliness).
  crowd = 0;
@@ -63,7 +65,7 @@ export class Vehicles {
  constructor(private g: Graphics, private trainG?: Graphics, private metroG?: Graphics) {}
  get count() { return this.movers.length; }
  get pathStats() { return { hits: this.pathHits, misses: this.pathMisses, size: this.paths.size }; }
- clear() { this.railTime = 0; this.railCars = []; this.aircraft = []; this.movers = []; this.walkers = []; this.followSubjects = []; this.taken.clear(); this.paths.clear(); this.pathHits = 0; this.pathMisses = 0; this.g.clear(); this.trainG?.clear(); this.metroG?.clear(); }
+ clear() { this.railTime = 0; this.railCars = []; this.aircraft = []; this.movers = []; this.walkers = []; this.surfaceTransit = []; this.followSubjects = []; this.taken.clear(); this.paths.clear(); this.pathHits = 0; this.pathMisses = 0; this.g.clear(); this.trainG?.clear(); this.metroG?.clear(); }
  private pathBetween(city: City, cost: Float32Array, from: number, to: number, walk = false) {
   const pair = from * city.size * city.size + to, key = walk ? -pair-1 : pair;
   if (this.paths.has(key)) { this.pathHits++; return this.paths.get(key)!; }
@@ -229,7 +231,7 @@ export class Vehicles {
    const heading=point(dx,dy);
    return { m, x, y, alongX: heading.x!==0, forward: heading.x+heading.y>=0 };
   }).sort((p, q) => viewDepth(p.x,p.y,facing)-viewDepth(q.x,q.y,facing));
-  this.walkers = []; this.followSubjects = [];
+  this.walkers = []; this.surfaceTransit = []; this.followSubjects = [];
   const rail = this.trainG ?? g; if (rail !== g) rail.clear();
   for (const t of this.railCars){const p=point(t.x,t.y);train(rail,p.x,p.y,t.alongX!==swapsAxes(facing));}
   for(const p of this.aircraft){
@@ -242,20 +244,34 @@ export class Vehicles {
   for(const {m,x,y,alongX,forward} of placed){
    if(m.bus?.metro){if(this.underground)metroTrain(this.metroG??g,m.path,m.pos,n,m.color,facing);continue;}
    if(m.walker){this.walkers.push({x,y,color:m.color,walked:m.pos,subject:{id:m,kind:'commuter',x,y}});continue;}
+   if(m.bus){
+    const subject:VehicleSubject={id:m,kind:m.bus.ferry?'ferry':m.bus.tram?'tram':'bus',line:m.bus.name,x,y,alongX};
+    this.followSubjects.push(subject);
+    if(!m.bus.ferry){this.surfaceTransit.push({x,y,alongX,forward,color:m.color,tram:!!m.bus.tram,subject});continue;}
+   }
    const p=point(x,y);
    if(this.night>.25){
-    const length=m.bus?.ferry ? .62 : m.bus?.tram ? .5 : m.bus ? BUS_LENGTH : m.truck ? .4 : m.van ? .3 : .22;
+    const length=m.bus ? .62 : m.truck ? .4 : m.van ? .3 : .22;
     vehicleLights(g,p.x,p.y,alongX,forward,length,this.night);
    }
-   if(m.bus){
-    this.followSubjects.push({id:m,kind:m.bus.ferry?'ferry':m.bus.tram?'tram':'bus',line:m.bus.name,x,y,alongX});
-    (m.bus.ferry?ferry:m.bus.tram?tram:bus)(g,p.x,p.y,alongX,m.color,forward);
-   }else if(m.truck){
+   if(m.bus)ferry(g,p.x,p.y,alongX,m.color);
+   else if(m.truck){
     this.followSubjects.push({id:m,kind:m.garbage?'garbage':'truck',x,y});
     truck(g,p.x,p.y,alongX,m.color,m.garbage,forward);
    }else (m.van?van:car)(g,p.x,p.y,alongX,m.color,forward);
   }
  }
+}
+export function drawSurfaceTransit(g:Graphics,m:SurfaceTransit,facing:Facing,night:number){
+ const p=viewTile(m.x,m.y,facing);
+ vehicleLights(g,p.x,p.y,m.alongX,m.forward,m.tram?TRAM_HALF_LENGTH:BUS_LENGTH,night);
+ (m.tram?tram:bus)(g,p.x,p.y,m.alongX,m.color,m.forward);
+}
+const TRAM_HALF_LENGTH=.5,TRAM_HALF_WIDTH=.13;
+export function surfaceTransitFootprint(m:SurfaceTransit,facing:Facing){
+ const {x,y}=viewTile(m.x,m.y,facing),l=m.tram?TRAM_HALF_LENGTH:BUS_LENGTH,w=m.tram?TRAM_HALF_WIDTH:BUS_WIDTH;
+ const hx=m.alongX?l:w,hy=m.alongX?w:l;
+ return {x:x-hx,y:y-hy,w:2*hx,d:2*hy};
 }
 export function vehicleLights(g: Graphics, x: number, y: number, alongX: boolean, forward: boolean, length: number, night: number) {
  if(night<=.25)return;
@@ -307,13 +323,13 @@ function garbageMark(g:Graphics,cx:number,cy:number){const p=iso(cx,cy,16);g.cir
 // A bus (#57): a long body in its line's colour with a band of windows and a white roof.
 const BUS_LENGTH = .42, BUS_WIDTH = .14;
 const BUS_BOXES = [[1,6,1],[6,11,1],[11,12.5,.96]] as const;
-export function hitsBus(dx: number, dy: number, alongX: boolean) {
- const p = uniso(dx,dy);
+function hitsBody(p:{x:number;y:number},hx:number,hy:number,boxes:readonly (readonly [number,number,number])[]){
  // At height z the same screen pixel projects to (p.x+z/32, p.y+z/32).
- return BUS_BOXES.some(([bottom,top,scale]) => {
-  const hx = (alongX ? BUS_LENGTH : BUS_WIDTH)*scale, hy = (alongX ? BUS_WIDTH : BUS_LENGTH)*scale;
-  return Math.max(bottom,32*(-hx-p.x),32*(-hy-p.y))<=Math.min(top,32*(hx-p.x),32*(hy-p.y));
- });
+ return boxes.some(([bottom,top,scale]) =>
+  Math.max(bottom,32*(-hx*scale-p.x),32*(-hy*scale-p.y))<=Math.min(top,32*(hx*scale-p.x),32*(hy*scale-p.y)));
+}
+export function hitsBus(dx: number, dy: number, alongX: boolean) {
+ return hitsBody(uniso(dx,dy),alongX?BUS_LENGTH:BUS_WIDTH,alongX?BUS_WIDTH:BUS_LENGTH,BUS_BOXES);
 }
 function bus(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {
  const box = boxer(g), hx = alongX ? BUS_LENGTH : BUS_WIDTH, hy = alongX ? BUS_WIDTH : BUS_LENGTH;
@@ -347,13 +363,21 @@ function train(g: Graphics, cx: number, cy: number, alongX: boolean) {
 }
 // A tram (#108 step 2): two short cars on one bogie, lower body in the line's colour, a cream window band and roof, and a
 // pantograph on the front car.
+const TRAM_CARS=[[-TRAM_HALF_LENGTH,-.02],[.02,TRAM_HALF_LENGTH]] as const;
+const TRAM_BOXES=[BUS_BOXES[0],BUS_BOXES[1],[11,12.5,.92]] as const;
+export function hitsTram(dx:number,dy:number,alongX:boolean){
+ const p=uniso(dx,dy),w=TRAM_HALF_WIDTH;
+ return TRAM_CARS.some(([a,b])=>{
+  const c=(a+b)/2,l=(b-a)/2;
+  return hitsBody({x:p.x-(alongX?c:0),y:p.y-(alongX?0:c)},alongX?l:w,alongX?w:l,TRAM_BOXES);
+ });
+}
 function tram(g: Graphics, cx: number, cy: number, alongX: boolean, color: number, forward = true) {
- const box = boxer(g), L = .5, W = .13, s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 20, 7).fill({ color: 0x7a6258, alpha: .2 });
- for (const [a, b] of [[-L, -.02], [.02, L]]) {
-  const x0 = alongX ? cx+a : cx-W, x1 = alongX ? cx+b : cx+W, y0 = alongX ? cy-W : cy+a, y1 = alongX ? cy+W : cy+b;
-  box(x0, y0, x1, y1, 1, 6, faces(color));
-  box(x0, y0, x1, y1, 6, 11, { top: 0xfdfaf2, left: 0xcfe3f7, right: 0xb4c8ee });
-  box(x0+(x1-x0)*.04, y0+(y1-y0)*.04, x1-(x1-x0)*.04, y1-(y1-y0)*.04, 11, 12.5, faces(0xfdfaf2));
+ const box = boxer(g), L = TRAM_HALF_LENGTH, W = TRAM_HALF_WIDTH, s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 20, 7).fill({ color: 0x7a6258, alpha: .2 });
+ const colors=[faces(color),{top:0xfdfaf2,left:0xcfe3f7,right:0xb4c8ee},faces(0xfdfaf2)];
+ for(const [a,b] of TRAM_CARS){
+  const c=(a+b)/2,l=(b-a)/2,x=cx+(alongX?c:0),y=cy+(alongX?0:c),hx=alongX?l:W,hy=alongX?W:l;
+  TRAM_BOXES.forEach(([bottom,top,scale],i)=>box(x-hx*scale,y-hy*scale,x+hx*scale,y+hy*scale,bottom,top,colors[i]));
  }
  const front=L*.5*(forward?1:-1),p=iso(alongX?cx+front:cx,alongX?cy:cy+front);
  g.moveTo(p.x-4, p.y-12.5).lineTo(p.x, p.y-18).lineTo(p.x+4, p.y-12.5).stroke({ color: INK, width: 1 });

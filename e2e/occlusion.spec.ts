@@ -23,3 +23,20 @@ test('大正方形占地：四侧道路行人与车辆、白天和夜晚', async
   }
  }
 });
+
+test('a large rectangular facade sits behind the nearer house while the tram and bus run on opposite sides', async ({ page, game }, info) => {
+ await game.boot();
+ await game.dc(d=>d.occlusionFixture(6,2));
+ expect(await game.dc(d=>d.list().map((b:any)=>[b.w,b.d]))).toContainEqual([6,2]);
+ await expect.poll(()=>game.dc(d=>[d.buses,d.trams])).toEqual([1,1]);
+ for(const night of [false,true]){
+  await page.evaluate(n=>(window as any).dreamcity.occlusionNight(n),night);
+  await expect.poll(()=>game.dc(d=>d.night)).toBe(night?1:0);
+  await info.attach(`6x2-${night?'night':'day'}`,{body:await page.screenshot(),contentType:'image/png'});
+ }
+ await game.tool('erase');
+ const overlap=await game.screenOf(120.75,122.45);
+ await page.mouse.click(overlap.x,overlap.y-45);
+ await game.settled();
+ expect(await game.dc(d=>d.list().filter((b:any)=>b.x===120&&b.kind==='home').map((b:any)=>b.y))).toEqual([120,115,124]);
+});

@@ -1,7 +1,8 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import { City, uniso, type Building, type Point } from './core';
 import { project, orderBuildings, viewDepth, viewFootprint, type Camera } from './camera';
-import { ArtCache, artKey, isSeamlessPlot, plotMaskOf, INK, mix, LIGHTHOUSE_LANTERN } from './art';
+import { ArtCache, BuildingSprite, artKey, isSeamlessPlot, plotMaskOf, INK, mix, LIGHTHOUSE_LANTERN } from './art';
+import { depthItems, depthSlot, transitDepthBounds, type DepthItem } from './depth';
 import { ROAD_REACH, type SimState, type Analysis } from './sim';
 import { trashRatio, trashSource } from './garbage';
 import { buildingAccess, roadAccess } from './traffic';
@@ -11,17 +12,17 @@ import { pedestrianFrontage } from './roads';
 import { Growth, advanceRise, SETTLE_END } from './growth';
 import { APPEAR_MS, appearanceScale } from './appearance';
 import { UndergroundView } from './metroui';
-import { Vehicles } from './vehicles';
-import { Pedestrians, drawLifeWalker, type LifeWalker } from './pedestrians';
+import { Vehicles, drawSurfaceTransit, surfaceTransitFootprint } from './vehicles';
+import { Pedestrians, drawLifeWalker } from './pedestrians';
 import { type Season } from './seasons';
 import { Festive } from './festive';
 import { Fades } from './transitions';
 import { XRay, hidesCell } from './xray';
-import type { WalkerSubject } from './followcam';
+import type { FollowSubject } from './followcam';
 import { reflectedLight, shoreTiles, type WaterLight } from './waterfx';
 import { chimneyActive } from './ambience';
 
-export type Shown={sprite:Sprite;flag:Sprite|null;flags:Texture[]|null;lit:Sprite|null;key:string;bx:number;by:number;h:number;chimneys:Point[]};
+export type Shown={sprite:BuildingSprite;flag:BuildingSprite|null;flags:Texture[]|null;lit:BuildingSprite|null;key:string;bx:number;by:number;h:number;chimneys:Point[]};
 type TexturePixels={pixels:Uint8Array | Uint8ClampedArray;width:number;height:number};
 export const brighten=(c:number,k:number)=>{const m=(s:number)=>Math.round(((c>>s)&255)*(1-k)+255*k);return m(16)<<16|m(8)<<8|m(0);};
 export const SCENE=[0xfdfaf3,0xf7f2e6],hexs=(n:number)=>'#'+n.toString(16).padStart(6,'0');
@@ -76,6 +77,8 @@ export function Scene(view:SceneView,actions:SceneActions){
  // Visible buildings back to front; each may carry a bunting sprite and a night-window sprite drawn right above it.
  // Visible buildings back to front. The full order is sorted once per city change; panning only filters it.
  let cityVersion=0,objectsKey='',sortedKey='',sortedAll:Building[]=[];
+ let items:DepthItem[]=[],anchors:Sprite[][]=[],maxItemSpan=0;
+ const slicedSprites=new Set<BuildingSprite>();
  let waterKey='',waterTime=0,snowLights:Festive['snowLights']|null=null;
  let shores:{id?:number; light:WaterLight; tiles:ReturnType<typeof shoreTiles>}[]=[];
  function onScreen(p:Point,margin=0){
@@ -127,14 +130,13 @@ export function Scene(view:SceneView,actions:SceneActions){
   const facing=view.camera.facing??0,b=actions.visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${view.season}|${facing}|${view.night>0||view.glow>0}`;
   if(key===objectsKey){applyLight();return;}objectsKey=key;
   if(sortedKey!==`${cityVersion}|${view.season}|${facing}`){sortedKey=`${cityVersion}|${view.season}|${facing}`;
-   // Footprint-centre order (core.ts drawOrder), checked for squares through 8×8 in tests/occlusion.test.ts; other large rectangles unsupported.
    sortedAll=orderBuildings([...view.city.buildings.values()],facing);
    for(const [id,s]of view.sprites){
     const bb=view.city.buildings.get(id);
     if(bb&&artKey(lookOf(bb),view.season,actions.facadeOf(),view.camera.facing)===s.key)continue;
     fades.finish(id);
     if(bb&&seasonChanged&&transitionMs>0&&artKey(lookOf(bb),previousSeason,actions.facadeOf(),view.camera.facing)===s.key&&bb.x+bb.w>=b.x0&&bb.x<=b.x1&&bb.y+bb.d>=b.y0&&bb.y<=b.y1){
-     if(!s.lit){const lit=view.cache.lit(lookOf(bb),previousSeason,actions.facadeOf(),view.camera.facing);if(lit){const p=iso(bb.x,bb.y);s.lit=new Sprite(lit.texture);s.lit.position.set(p.x+lit.x,p.y+lit.y);}}
+     if(!s.lit){const lit=view.cache.lit(lookOf(bb),previousSeason,actions.facadeOf(),view.camera.facing);if(lit)s.lit=new BuildingSprite(lit,iso(bb.x,bb.y));}
      old.set(id,s);
     }else destroy(s);
     view.sprites.delete(id);
@@ -143,65 +145,78 @@ export function Scene(view:SceneView,actions:SceneActions){
    prune();}
   view.ordered=[];
   for(const e of sortedAll)if(e.x+e.w>=b.x0&&e.x<=b.x1&&e.y+e.d>=b.y0&&e.y<=b.y1)view.ordered.push(e);
-  const list:Sprite[]=[];
+  items=depthItems(view.ordered,facing);
+  maxItemSpan=items.reduce((max,{box})=>Math.max(max,box.w+box.d),0);
   for(const bd of view.ordered){
    let s=view.sprites.get(bd.id);
    if(!s||(!s.lit&&(view.night>0||view.glow>0))){
     const o=iso(bd.x,bd.y),look=lookOf(bd);
-    if(!s){const art=view.cache.get(look,view.season,actions.facadeOf(),view.camera.facing);s={sprite:new Sprite(art.texture),flag:null,flags:null,lit:null,key:artKey(look,view.season,actions.facadeOf(),view.camera.facing),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height,chimneys:(art.chimneys??[]).map(p=>({x:o.x+p.x,y:o.y+p.y}))};s.sprite.position.set(o.x+art.x,o.y+art.y);
-     if(art.flags){s.flags=[art.flags[0].texture,art.flags[1].texture];s.flag=new Sprite(s.flags[0]);s.flag.position.set(o.x+art.flags[0].x,o.y+art.flags[0].y);}view.sprites.set(bd.id,s);}
-    if(!s.lit&&(view.night>0||view.glow>0)){const lit=view.cache.lit(look,view.season,actions.facadeOf(),view.camera.facing);if(lit){s.lit=new Sprite(lit.texture);s.lit.position.set(o.x+lit.x,o.y+lit.y);}}
+    if(!s){const art=view.cache.get(look,view.season,actions.facadeOf(),view.camera.facing);s={sprite:new BuildingSprite(art,o),flag:null,flags:null,lit:null,key:artKey(look,view.season,actions.facadeOf(),view.camera.facing),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height,chimneys:(art.chimneys??[]).map(p=>({x:o.x+p.x,y:o.y+p.y}))};
+     if(art.flags){s.flags=[art.flags[0].texture,art.flags[1].texture];s.flag=new BuildingSprite(art.flags[0],o);}view.sprites.set(bd.id,s);}
+    if(!s.lit&&(view.night>0||view.glow>0)){const lit=view.cache.lit(look,view.season,actions.facadeOf(),view.camera.facing);if(lit)s.lit=new BuildingSprite(lit,o);}
    }
    const previous=old.get(bd.id);
    if(previous){
-    list.push(previous.sprite);if(previous.flag)list.push(previous.flag);if(previous.lit)list.push(previous.lit);
     if(!blending.has(bd.id)){blending.set(bd.id,0);fades.start(bd.id,transitionMs,a=>blending.set(bd.id,a),()=>{destroy(previous);old.delete(bd.id);blending.delete(bd.id);needsPrune=true;});}
    }
-   list.push(s.sprite);if(s.flag)list.push(s.flag);if(s.lit)list.push(s.lit);
   }
+  const list:Sprite[]=[];slicedSprites.clear();
+  anchors=items.map(({building:{id},left,right})=>{
+   const nodes:Sprite[]=[];
+   const add=(s:BuildingSprite|null)=>{if(s){const node=s.column(left,right);nodes.push(node);if(node!==s)slicedSprites.add(s);}};
+   for(const s of [old.get(id),view.sprites.get(id)])if(s){add(s.sprite);add(s.flag);add(s.lit);}
+   list.push(...nodes);
+   return nodes;
+  });
   const kids=view.objects.children;
   if(kids.length!==list.length||list.some((v,i)=>kids[i]!==v)){view.objects.removeChildren();if(list.length)view.objects.addChild(...list);}
   applyLight();
+  placeWalkers();
  }
  // Per-frame light: tint the daytime art, fade lit windows in by night, flutter bunting when zoomed in.
  let litShown=false;
  const xray=new XRay();
- // Buildings that appeared in the last simulation tick rise from the ground over about one tick.
- // Walkers stand up to ~15px tall, so drawn flat under the buildings (like cars) a lawn or wall behind them hides their bodies.
- // Each frame they are slotted into the building order by the same depth key as the building sort, one Graphics per gap.
- const walkerPool:Graphics[]=[];
- let followWalkers:WalkerSubject[]=[];
+ // Tall street movers share the building order, batching each occupied gap.
+ const moverPool:Graphics[]=[];
+ let followMovers:FollowSubject[]=[];
+ const followSlots=new Map<object,number>();
  const occlusionPixels=new WeakMap<Texture,TexturePixels>();
- function followOccluder(screen:Point,pixels:(texture:Texture)=>TexturePixels){
-  const opaque=(s:Sprite|null)=>{
-   if(!s?.visible||s.alpha<.5)return false;
+ function followOccluded(screen:Point,pixels:(texture:Texture)=>TexturePixels,subject:FollowSubject){
+  const opaque=(s:Sprite)=>{
+   if(s.parent!==view.objects||!s.visible||s.alpha<.5)return false;
    const p=s.toLocal(screen),t=s.texture,u=p.x/t.width,v=p.y/t.height;
    if(u<0||u>=1||v<0||v>=1)return false;
    let data=occlusionPixels.get(t);
    if(!data){data=pixels(t);occlusionPixels.set(t,data);}
    return data.pixels[(Math.floor(v*data.height)*data.width+Math.floor(u*data.width))*4+3]*s.alpha>=128;
   };
-  for(let i=view.ordered.length-1;i>=0;i--){
-   const b=view.ordered[i],s=view.sprites.get(b.id),prior=old.get(b.id);
-   if([s,prior].some(a=>a&&(opaque(a.sprite)||opaque(a.flag)||opaque(a.lit))))return b;
-  }
+  const slot=followSlots.get(subject.id)??0;
+  for(let i=anchors.length-1;i>=slot;i--)if(anchors[i].some(opaque))return true;
+  return false;
  }
  function lifeWalkers(){return view.pedestrians.walkers.filter(w=>{const p=iso(w.x,w.y),x=view.camera.x+p.x*view.camera.zoom,y=view.camera.y+p.y*view.camera.zoom;return x>=0&&x<=innerWidth&&y>=20&&y<=innerHeight;});}
  function placeWalkers(){
-  for(const g of walkerPool){g.clear();g.parent?.removeChild(g);}
-  const spots:LifeWalker[]=[...view.vehicles.walkers,...lifeWalkers()].sort((a,b)=>depth(a.x,a.y)-depth(b.x,b.y));
-  followWalkers=spots.map(w=>w.subject);if(!spots.length)return;
-  const keys=view.ordered.map(b=>depth(b.x+b.w/2,b.y+b.d/2));
+  for(const g of moverPool){g.clear();g.parent?.removeChild(g);}
+  const facing=view.camera.facing??0,projection=project(facing);
+  const spots=[...view.vehicles.walkers,...lifeWalkers(),...view.vehicles.surfaceTransit].map(m=>{
+   const key=depth(m.x,m.y),{lo,hi}='tram' in m?transitDepthBounds(items,surfaceTransitFootprint(m,facing),maxItemSpan):{lo:0,hi:items.length};
+   return {m,key,lo,hi,slot:depthSlot(items,key)};
+  }).sort((a,b)=>a.key-b.key);
+  // Wall bounds can move a batch, but its slot must not cross a deeper mover's slot.
+  for(let i=spots.length-2;i>=0;i--)spots[i].hi=Math.min(spots[i].hi,spots[i+1].hi);
+  let previous=0;followMovers=[];followSlots.clear();
+  for(const spot of spots){
+   previous=spot.slot=Math.min(spot.hi,Math.max(spot.slot,spot.lo,previous));
+   const subject=spot.m.subject;if(subject){followMovers.push(subject);followSlots.set(subject.id,spot.slot);}
+  }
+  const alpha=(i:number)=>view.underground.on&&'tram' in spots[i].m ? .15 : 1;
   for(let start=0,used=0;start<spots.length;used++){
-   const walkerDepth=depth(spots[start].x,spots[start].y);let lo=0,hi=keys.length;
-   while(lo<hi){const m=(lo+hi)>>1;if(keys[m]<=walkerDepth)lo=m+1;else hi=m;}
-   const limit=lo<keys.length?keys[lo]:Infinity;let end=start+1;while(end<spots.length&&depth(spots[end].x,spots[end].y)<limit)end++;
-   const g=walkerPool[used]??(walkerPool[used]=new Graphics());g.tint=view.tint;
-   for(let k=start;k<end;k++)drawLifeWalker(g,spots[k],project(view.camera.facing));
-   const id=lo<view.ordered.length?view.ordered[lo].id:undefined;
-   const next=id===undefined?undefined:(old.get(id)??view.sprites.get(id))?.sprite;
-   if(next?.parent===view.objects)view.objects.addChildAt(g,view.objects.getChildIndex(next));else view.objects.addChild(g);
-   start=end;
+   const i=spots[start].slot,opacity=alpha(start);
+   const g=moverPool[used]??(moverPool[used]=new Graphics());g.tint=view.tint;g.alpha=opacity;
+   do{const {m}=spots[start++];if('tram' in m)drawSurfaceTransit(g,m,facing,view.night);else drawLifeWalker(g,m,projection);}
+   while(start<spots.length&&spots[start].slot===i&&alpha(start)===opacity);
+   const next=anchors[i]?.find(n=>n.parent===view.objects);
+   if(next)view.objects.addChildAt(g,view.objects.getChildIndex(next));else view.objects.addChild(g);
   }
  }
  // A building touched down (growth.ts): dust along its front edges, its signs flash if it is a shop, a tree sways. Only when
@@ -246,6 +261,7 @@ export function Scene(view:SceneView,actions:SceneActions){
    if(previous.lit)previous.lit.alpha=s.lit?.alpha??view.night;
    const a=blending.get(id)??0;s.sprite.alpha*=a;if(s.flag)s.flag.alpha*=a;if(s.lit)s.lit.alpha*=a;
   }
+  for(const s of slicedSprites)if(!s.destroyed)s.syncColumns();
   if(view.born.size){const visible=new Set(view.ordered.map(b=>b.id));
    for(const [id,t0] of view.born)if(!visible.has(id)&&ms-t0>=Math.max(APPEAR_MS,view.numberDuration*SETTLE_END)){view.born.delete(id);view.landed.delete(id);}}
  }
@@ -367,9 +383,10 @@ export function Scene(view:SceneView,actions:SceneActions){
   get xrayFaded(){return xray.faded();},
   get litShown(){return litShown;},set litShown(value){litShown=value;},
   lifeWalkers,
-  get followWalkers(){return followWalkers;},
-  followOccluder,
+  get followMovers(){return followMovers;},
+  followOccluded,
   placeWalkers,
+  get depthItems(){return items;},
   paintSky,
   paintWater,
   smokeSources,

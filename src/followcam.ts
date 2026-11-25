@@ -1,13 +1,13 @@
-import { project, viewDepth, type Camera } from './camera';
-import type { Building, Point } from './core';
+import { project, type Camera } from './camera';
+import type { Point } from './core';
 import { zh } from './i18n';
 import { clockLabel } from './seasons';
-import { hitsBus } from './vehicles';
+import { hitsBus, hitsTram } from './vehicles';
 
 const ZOOM = 1.35;
 const DAMPING = 7;
 const VEHICLE_BOX = {
- tram: [21, -23, 10], ferry: [29, -24, 15],
+ ferry: [29, -24, 15],
  truck: [18, -23, 9], garbage: [18, -23, 9],
 } as const;
 const WALKER_BOX = {
@@ -20,26 +20,20 @@ export type VehicleSubject = Point & { id: object } &
 export type WalkerSubject = Point & { id: object; kind: WalkerKind; destination?: 'highschool' };
 export type FollowSubject = VehicleSubject | WalkerSubject;
 
-export function hitFollow(screen: Point, camera: Camera, vehicles: readonly VehicleSubject[], walkers: readonly WalkerSubject[], occluder: () => Building | undefined) {
+export function hitFollow(screen: Point, camera: Camera, subjects: readonly FollowSubject[], occluded: (subject: FollowSubject) => boolean) {
  const facing = camera.facing ?? 0, iso = project(facing);
  const x = (screen.x-camera.x)/camera.zoom, y = (screen.y-camera.y)/camera.zoom;
- const hits = (subject: FollowSubject, [half, top, bottom]: readonly [number, number, number]) => {
-  const p = iso(subject.x, subject.y);
-  return Math.abs(x-p.x)<=half && y>=p.y+top && y<=p.y+bottom;
- };
- // Walkers are drawn amongst buildings, then vehicles underneath them.
- let building: { hit: Building | undefined } | undefined;
- const foreground = () => (building ??= { hit: occluder() }).hit;
- for (let i = walkers.length-1; i >= 0; i--) {
-  const w = walkers[i];
-  if (!hits(w,WALKER_BOX[w.kind])) continue;
-  const b = foreground();
-  if (!b || viewDepth(w.x,w.y,facing)>=viewDepth(b.x+b.w/2,b.y+b.d/2,facing)) return w;
- }
- for (let i = vehicles.length-1; i >= 0; i--) {
-  const v = vehicles[i];
-  const p = iso(v.x,v.y);
-  if (v.kind==='bus' ? hitsBus(x-p.x,y-p.y,v.alongX) : hits(v,VEHICLE_BOX[v.kind])) return foreground() ? undefined : v;
+ for (let i = subjects.length-1; i >= 0; i--) {
+  const subject=subjects[i],p=iso(subject.x,subject.y),dx=x-p.x,dy=y-p.y;
+  if(subject.kind==='bus'){
+   if(!hitsBus(dx,dy,subject.alongX))continue;
+  }else if(subject.kind==='tram'){
+   if(!hitsTram(dx,dy,subject.alongX))continue;
+  }else{
+   const kind=subject.kind,box=kind==='ferry'||kind==='truck'||kind==='garbage'?VEHICLE_BOX[kind]:WALKER_BOX[kind];
+   if(Math.abs(dx)>box[0]||dy<box[1]||dy>box[2])continue;
+  }
+  if(!occluded(subject))return subject;
  }
 }
 
