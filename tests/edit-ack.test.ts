@@ -21,11 +21,23 @@ function rig(make: () => City = createDemo) {
   if (!entry) return dropped ? 'dropped' : 'empty';
   edit({ t: 'undo', rec: entry.rec }, entry); return dropped ? 'dropped+sent' : 'sent';
  };
+ const redo = (): string => {
+  if (!ledger.requestRedo()) return 'wait';
+  const entry = ledger.takeRedo();
+  if (!entry) return 'empty';
+  edit({ t: 'redo', rec: entry.rec }, entry);
+  return 'sent';
+ };
  const toWorker = () => { while (outbox.length) host.handle(outbox.shift()!); };
  const toMain = () => {
   while (inbox.length) {
    const msg = inbox.shift()!;
-   if (msg.type === 'ack') { const o = ledger.ack(msg); outcomes.push(o); for (let n = ledger.releaseUndos(); n > 0; n--) undo(); continue; }
+   if (msg.type === 'ack') {
+    const o = ledger.ack(msg); outcomes.push(o);
+    for (let n = ledger.releaseUndos(); n > 0; n--) undo();
+    for (let n = ledger.releaseRedos(); n > 0; n--) redo();
+    continue;
+   }
    if (msg.type === 'dump') continue;
    const use = ledger.snapshot(msg.seq); uses.push(use);
    // Like main.ts: every delta of this city is merged, stale ones included; only a current snapshot is applied.
@@ -36,10 +48,71 @@ function rig(make: () => City = createDemo) {
  };
  const sync = () => { toWorker(); host.tick(0); toMain(); };
  const s0 = newState(7); s0.money = 80000; load(m.city, s0); sync();
- return { host, ledger, m, edit, undo, load, toWorker, toMain, sync, outcomes, uses, days };
+ return { host, ledger, m, edit, undo, redo, load, toWorker, toMain, sync, outcomes, uses, days };
 }
 const done = (o: AckOutcome) => { assert.notEqual(o.kind, 'stale'); return o as Exclude<AckOutcome, { kind: 'stale' }>; };
 const ids = (c: City) => [...c.buildings.values()].map(b => JSON.stringify(b)).sort();
+
+test('redo waits for undo acks, restores exact building IDs in order and records fresh undo', () => {
+ const r = rig(), { host, ledger, m } = r, p = freeRun(m.city, 3), money = host.sim.money;
+ r.edit({ t: 'tree', p }); r.sync();
+ const tree = { ...host.city.at(p.x, p.y)! }, plantedMoney = host.sim.money;
+ r.edit({ t: 'erase', id: tree.id }); r.sync();
+ assert.equal(r.undo(), 'sent'); assert.equal(r.undo(), 'sent');
+ assert.equal(r.redo(), 'wait'); assert.equal(r.redo(), 'wait');
+ assert.equal(host.city.at(p.x, p.y), undefined);
+ r.sync(); // Sends first redo after both undo acks.
+ assert.equal(host.sim.money, money);
+ r.sync(); // First redo creates the same tree, second redo can erase that ID.
+ assert.deepEqual(host.city.at(p.x, p.y), tree);
+ assert.equal(host.sim.money, plantedMoney);
+ r.sync();
+ assert.equal(host.city.at(p.x, p.y), undefined);
+ assert.equal(ledger.depth, 2);
+ assert.equal(r.undo(), 'sent'); r.sync();
+ assert.deepEqual(host.city.at(p.x, p.y), tree);
+ assertSame(r);
+});
+
+test('redo refuses worker-only growth on restored zoning and repairs the mirror', () => {
+ const r = rig(), { host, m } = r, p = freeRun(m.city, 3);
+ r.edit({ t: 'zone', a: p, b: p, z: 1 }); r.sync();
+ r.edit({ t: 'clear', a: p, b: p }); r.sync();
+ assert.equal(r.undo(), 'sent'); r.sync();
+ const grown = host.city.place('home', p.x, p.y)!; assert.ok(grown);
+ assert.equal(r.redo(), 'sent'); r.sync();
+ const last = done(r.outcomes.at(-1)!);
+ assert.equal(last.kind, 'rejected'); assert.ok(last.predicted.ok);
+ assert.match(last.result.msg ?? '', /无法重做/);
+ assert.equal(host.city.at(p.x, p.y)?.id, grown.id);
+ assert.equal(r.redo(), 'empty');
+ assertSame(r);
+});
+
+test('a new undoable send or a load invalidates redo, including undo still awaiting an ack', () => {
+ const r = rig(), { m } = r, p = freeRun(m.city, 3), q = { x: p.x+1, y: p.y };
+ r.edit({ t: 'tree', p }); r.sync();
+ r.undo();
+ r.edit({ t: 'tree', p: q }); r.sync();
+ assert.equal(r.redo(), 'empty');
+ r.undo(); r.sync();
+ r.load(m.city, m.sim); r.sync();
+ assert.equal(r.redo(), 'empty');
+});
+
+test('redo after a queued undo still applies when the original edit has not been acknowledged', () => {
+ const r = rig(), { host, m } = r, p = freeRun(m.city, 3);
+ r.edit({ t: 'tree', p });
+ assert.equal(r.undo(), 'wait');
+ assert.equal(r.redo(), 'wait');
+ r.sync();
+ assert.equal(host.city.at(p.x, p.y)?.kind, 'tree');
+ r.sync();
+ assert.equal(host.city.at(p.x, p.y), undefined);
+ r.sync();
+ assert.equal(host.city.at(p.x, p.y)?.kind, 'tree');
+ assertSame(r);
+});
 function assertSame(r: ReturnType<typeof rig>) {
  const { host, m } = r;
  assert.deepEqual(m.city.roads, host.city.roads, 'roads'); assert.deepEqual(m.city.zones, host.city.zones, 'zones');

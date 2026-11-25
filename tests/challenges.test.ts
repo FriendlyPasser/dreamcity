@@ -123,7 +123,7 @@ test('challenge rules: the worker refuses each locked edit with its reason, even
 
 test('challenge rules: an undo record may not put back what the rules forbid', () => {
  const { city, s } = start('nosmoke'), n = city.size, i = 120*n+100;
- const r = applyEdit(city, s, { t: 'undo', rec: { label: '划区', cells: [i], spent: 0, keep: [], before: { roads: [0], zones: [3], buildings: [] }, after: { roads: [0], zones: [0], ids: [] } } });
+ const r = applyEdit(city, s, { t: 'undo', rec: { label: '划区', cells: [i], spent: 0, keep: [], before: { roads: [0], zones: [3], buildings: [] }, after: { roads: [0], zones: [0], ids: [], buildings: [] } } });
  assert.equal(r.ok, false); assert.match(r.msg!, /不能划这种区/); assert.equal(city.zones[i], 0);
 });
 
