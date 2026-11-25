@@ -2,6 +2,7 @@
 import { zh, isEn } from './i18n';
 import { GARBAGE, WASTE, isWaste, trashRatio, planGarbage, settleGarbage, type GarbagePlan } from './garbage';
 import { captureMonthStats, type MonthStats } from './monthstats';
+import { analyzeDistricts, type District, type DistrictName } from './districts';
 import { arrivalSites, touristTrips, touristSpending, isPassenger, PASSENGER_SITES, TOURIST } from './tourism';
 import { decorOf } from './decor';
 import { isLandmark, LANDMARKS } from './landmarks';
@@ -88,6 +89,7 @@ export type SimState = {
  tunnels: number[];
  // Player-renamed streets (#81): one stamp per renamed street, on a tile of that street. Auto names are not saved.
  streets: StreetStamp[];
+ districtNames: DistrictName[];
  // Festivals (#82): each festival's attendance the last time it was held (0: not yet, in FESTIVALS order), and the shop income
  // the current festival has brought so far (said in its summary).
  festLast: number[]; festGain: number;
@@ -186,7 +188,7 @@ export const newState = (seed = 1): SimState => ({
  taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, budgets: newBudgets(), happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0, imports: 0, exports: 0, fares: 0, transit: 0, taxR: 0, wages: 0, loanInterest: 0, loanRepay: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, tutorial: -1, history: [], historyFrom: 0,
  cityName: '未命名街区', goalsDone: [], facade: 0, pendingEvent: null, eventDay: 0, moodBoost: 0, migrants: 0, movedIn: 0, popFlow: noPopFlow(), popYear: noPopYear(),
  sorting: false, yearFlow: noYearFlow(), yearReport: null, yearPrev: null, yearSeen: -1,
- food: noChain(), daily: noChain(), appl: noChain(), trade: { imports: 0, exports: 0 }, lines: [], nextLine: 1, riders: 0, lanes: [], tracks: [], tunnels: [], streets: [],
+ food: noChain(), daily: noChain(), appl: noChain(), trade: { imports: 0, exports: 0 }, lines: [], nextLine: 1, riders: 0, lanes: [], tracks: [], tunnels: [], streets: [], districtNames: [],
  festLast: [0, 0, 0, 0], festGain: 0, tourists: 0, touristTax: 0, festTourists: 0, eventRng: (seed^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [], free: 0, challenge: '', chMonths: 0, chDone: 0,
  econ: noEcon(), book: { r: 0, b: 0, w: 0, days: 0, ...noTransitBook() }, bookMore: { c: 0, i: 0, rewards: 0 }, freight: noFreight(),
  loans: [], nextLoanId: 1, austerity: noAusterity(),
@@ -395,7 +397,7 @@ export const WATERSIDE = { reach: 4, value: .1 };
 // econ (#103 step 3): the day's household and business books (wages.ts).
 // freight (#103 step 4): the day's trucks, freight cap and totals (freight.ts); trade: the day's import cost and export income
 // at each network's freight discount.
-export type Analysis = { garbage: GarbagePlan; tourists: number; touristTax: number; freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<CoverageKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<CoverageKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array; wealth: Float32Array; health: Float32Array; library: Map<number, number> };
+export type Analysis = { garbage: GarbagePlan; tourists: number; touristTax: number; freight: FreightInfo; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<CoverageKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<CoverageKind, Float32Array>; utility: { demand: number; capacity: number }; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array; wealth: Float32Array; health: Float32Array; library: Map<number, number>; districts: District[] };
 export type AnalyzeBreakdown = { roads: number; services: number; utility: number; stamps: number; transit: number; shore: number; chains1: number; traffic: number; chains2: number; total: number };
 type CachedService = { budget: number; sig: number[]; raw: Float32Array; label: Int32Array | null; ats: number[]; caps: number[] };
 type CachedStamps = { pollution: Float32Array; noise: Float32Array; lvBase: Float32Array; cheer: Float32Array; green: Float32Array; culture?: Float32Array; shrine?: Float32Array };
@@ -778,8 +780,9 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const age = computeAgeLayer(city);
  const wealth = computeWealthLayer(city);
  const health = computeHealthLayer(city);
+ const districts = analyzeDistricts(city);
  if (timing) { timing.chains2 = performance.now() - tChains20; timing.total = performance.now() - tStart; }
- return { garbage, tourists: visitors.tourists, touristTax, econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage: { ...coverage, highschool: secondary.cov }, utility, pollution, noise, landValue: lv, happiness, needs, age, wealth, health, library, freight, trade };
+ return { garbage, tourists: visitors.tourists, touristTax, econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage: { ...coverage, highschool: secondary.cov }, utility, pollution, noise, landValue: lv, happiness, needs, age, wealth, health, library, freight, trade, districts };
 }
 export { commutePenalty };
 // A home's mood penalty mixes its employed workers' commute with the jobless share (#26): a building where a quarter of the

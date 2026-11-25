@@ -84,7 +84,7 @@ test('university: local shop custom falls linearly, outside ten tiles and discon
 });
 test('university: save round trip, version-only 38 migration, malformed footprint and duplicate rejected', () => {
  const { c, s } = street(); c.place('university', 4, 21);
- const game = { city: c.serialize(), sim: s, savedAt: 1 }, stored = toStored(game); assert.equal(SAVE_VERSION, 53);
+ const game = { city: c.serialize(), sim: s, savedAt: 1 }, stored = toStored(game); assert.equal(SAVE_VERSION, 54);
  const saved = decodeSaveFile(encodeSaveFile(game));
  assert.equal(saved.city.buildings[0].kind, 'university'); assert.equal(saved.city.buildings[0].w, 4);
  const old = structuredClone(stored); old.version = 38; old.city.buildings = [];

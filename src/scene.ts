@@ -7,6 +7,7 @@ import { ROAD_REACH, type SimState, type Analysis } from './sim';
 import { trashRatio, trashSource } from './garbage';
 import { buildingAccess, roadAccess } from './traffic';
 import { streetsOf, NAME_ZOOM, type Street } from './names';
+import { DistrictInk } from './districtview';
 import { THRIVING_DAYS, shoppingClusters, type ShoppingCluster } from './shoppingstreet';
 import { pedestrianFrontage } from './roads';
 import { Growth, advanceRise, SETTLE_END } from './growth';
@@ -67,6 +68,7 @@ type SceneActions={
  xray:() => { cell: { x: number; y: number }; skip?: number } | null;
 };
 export function Scene(view:SceneView,actions:SceneActions){
+ const districts=new DistrictInk();view.streetLayer.parent!.addChildAt(districts.root,view.streetLayer.parent!.getChildIndex(view.streetLayer));
  const iso=(x:number,y:number,z?:number)=>project(view.camera.facing)(x,y,z);
  const depth=(x:number,y:number)=>viewDepth(x,y,view.camera.facing??0);
  let transitionMs=0,lastSeason=view.season,needsPrune=false;
@@ -330,6 +332,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   view.shoppingSigns.addChild(g,t);streetPaint.texts.push(g,t);
  }
  function paintStreetNames(force=false){
+  districts.paint(view.city,cityVersion,view.camera,view.analysis?.districts??[],view.sim.districtNames,view.underground.on);
   const showNames=view.camera.zoom>=NAME_ZOOM,show=view.camera.zoom>=.8;
   view.streetLayer.visible=showNames;view.shoppingSigns.visible=show&&!view.underground.on;if(!show)return;
   const {streets,clusters}=streetLayout(showNames);

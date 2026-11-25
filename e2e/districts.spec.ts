@@ -1,0 +1,72 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { test, expect } from './fixtures';
+import { City } from '../src/core';
+import { encodeSaveFile } from '../src/savefile';
+import { newState } from '../src/sim';
+
+test('emergent district can be renamed from a building and used on a postcard', async ({ page, game }, info) => {
+ const city = new City(), sim = newState();
+ sim.cityName = '山下小城'; sim.free = 1;
+ for (let x = 133; x <= 151; x++) city.roads[143*city.size+x] = 4;
+ for (let y = 139; y <= 151; y++) city.roads[y*city.size+148] = 1;
+ city.roads[143*city.size+148] = 4;
+ city.place('school', 136, 140); city.place('library', 141, 140); city.place('park', 145, 144);
+ city.place('home', 136, 145); city.place('shop', 138, 145); city.place('cottage', 141, 145);
+ city.place('tree', 140, 142); city.place('tree', 144, 142);
+ const buffer = Buffer.from(encodeSaveFile({ city: city.serialize(), sim, savedAt: 1 }));
+ await page.emulateMedia({ reducedMotion: 'reduce' });
+ await game.boot();
+ await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
+ await page.locator('#import-file').setInputFiles({ name: 'district.json', mimeType: 'application/json', buffer });
+ await expect.poll(() => game.dc(d => d.sim.cityName)).toBe(sim.cityName);
+ await game.settled();
+ await game.dc(d => { d.setTime(.5); d.setWeather('clear'); });
+ await game.look(142.5, 143.5, .65);
+ await game.clickTile(136, 140);
+ const field = page.getByRole('textbox', { name: '町名' }), save = page.getByRole('button', { name: '保存町名' });
+ await expect(field).toHaveAttribute('placeholder', '学园町');
+ await page.screenshot({ path: info.outputPath('district-day.png') });
+ const name = '银杏书院町', names = [{ block: city.blockOf(136, 140), name }];
+ await field.fill(name);
+ await field.press('Enter');
+ await game.settled();
+ await expect.poll(() => game.dc(d => d.sim.districtNames)).toEqual(names);
+ await expect(field).toHaveValue(name);
+ await page.mouse.move(5, 5);
+ await page.screenshot({ path: info.outputPath('district-renamed.png') });
+
+ await game.openSettings(); await page.locator('#shot').click();
+ await page.locator('[data-photo-time="night"]').click();
+ await page.screenshot({ path: info.outputPath('district-night.png') });
+ await page.locator('[data-photo-season="winter"]').click();
+ await page.locator('[data-photo-weather="snow"]').click();
+ await page.screenshot({ path: info.outputPath('district-winter.png') });
+ await page.evaluate(() => {
+  const fillText = CanvasRenderingContext2D.prototype.fillText;
+  document.body.dataset.captionText = '';
+  CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+   if (this.canvas.width > innerWidth) document.body.dataset.captionText += ` ${text}`;
+   return fillText.call(this, text, x, y, maxWidth);
+  };
+ });
+ const [postcard] = await Promise.all([page.waitForEvent('download'), page.locator('#photo-save').click()]);
+ await expect(page.locator('body')).toHaveAttribute('data-caption-text', new RegExp(name));
+ await writeFile(info.outputPath('district-postcard.png'), await readFile((await postcard.path())!));
+ await page.locator('#photo-exit').click();
+
+ await game.openSettings();
+ const [exported] = await Promise.all([page.waitForEvent('download'), page.locator('#export').click()]);
+ const saved = await readFile((await exported.path())!);
+ expect(JSON.parse(saved.toString()).sim.districtNames).toEqual(names);
+ await page.locator('#import-file').setInputFiles({ name: 'district-renamed.json', mimeType: 'application/json', buffer: saved });
+ await expect(page.locator('#toast')).toContainText('已导入「山下小城」');
+ await game.settled();
+ await game.look(142.5, 143.5, .65);
+ await game.clickTile(136, 140);
+ await expect(field).toHaveValue(name);
+ await field.fill('');
+ await save.click();
+ await game.settled();
+ await expect.poll(() => game.dc(d => d.sim.districtNames)).toEqual([]);
+ await expect(field).toHaveAttribute('placeholder', '学园町');
+});
