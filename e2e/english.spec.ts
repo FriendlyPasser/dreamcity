@@ -149,7 +149,11 @@ test('settings: switching to English keeps the city and stays English after a re
 });
 
 test('settings: switching through Japanese preserves the city and the local preference', async ({ page, game }) => {
+  const dismissEvent = async () => {
+    if (await page.locator('#event-dialog').isVisible()) await page.keyboard.press('Escape');
+  };
   await game.boot();
+  await dismissEvent();
   await pause(game);
   await game.openSettings();
   await page.locator('#city-name').fill('小王的城');
@@ -160,6 +164,7 @@ test('settings: switching through Japanese preserves the city and the local pref
     await game.openSettings();
     await Promise.all([page.waitForEvent('load'), page.selectOption('#lang', locale)]);
     await page.waitForFunction(() => (window as any).dreamcity?.worker?.snapshots > 0, null, { timeout: 60_000 });
+    await dismissEvent();
     await expect(page.locator('html')).toHaveAttribute('lang', tag);
     expect(await page.evaluate(() => localStorage.getItem('dreamcity.lang'))).toBe(locale);
     expect(await game.dc(d => d.sim.cityName)).toBe('小王的城');
