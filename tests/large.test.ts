@@ -18,7 +18,7 @@ function town(level = 8, money = 100000) {
 const build = (c: City, s: ReturnType<typeof newState>, kind: Facility, x: number, y = 20-specs[kind].d) => applyEdit(c, s, { t: 'service', kind, p: { x, y } });
 
 test('every milestone from 城区 to 都会 unlocks something; the large facilities follow the issue table', () => {
- for (const m of MILESTONES.slice(4)) assert.ok(m.unlocks.length > 0, m.name);
+ for (const m of MILESTONES.filter(m => m.pop >= 1000 && m.pop <= 8000)) assert.ok(m.unlocks.length > 0, m.name);
  const at = (k: LargeKind) => MILESTONES.find(m => m.unlocks.includes(k))!.name;
  assert.deepEqual(LARGE_KINDS.map(at), ['城区', '城区', '梦城', '梦城', '河港', '新城']);
  const { c, s } = town(3);

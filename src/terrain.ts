@@ -114,14 +114,14 @@ export function canExpand(city: City, k: number) {
  return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const x = bx+dx, y = by+dy; return x>=0 && y>=0 && x<B && y<B && city.open[y*B+x] === 1; });
 }
 export const openCount = (city: City) => city.open.reduce((a, v) => a+v, 0);
-// Price of the next block: rises with every block already open beyond the start four.
-export const EXPAND = { base: 4000, step: 2000 };
+// Price of the next block: rises with every block already open beyond the start four, up to the cap.
+export const EXPAND = { base: 4000, step: 2000, max: 36000 };
 // Extra cost of a road tile laid on water (a bridge), on top of the road level's price.
 export const BRIDGE_EXTRA = 80;
 // Blocks bought beyond the start area, and how many more the milestones allow.
 export const bought = (city: City) => Math.max(0, openCount(city)-startBlocks(city.size).length);
 export const expandLeft = (city: City, milestone: number) => claimsAt(milestone)-bought(city);
-export const expandPrice = (city: City) => EXPAND.base+EXPAND.step*bought(city);
+export const expandPrice = (city: City) => Math.min(EXPAND.max, EXPAND.base+EXPAND.step*bought(city));
 // What a block holds, for the expansion view: share of water, and road tiles already there.
 export function blockInfo(city: City, k: number) {
  const B = city.blocks, n = city.size, x0 = (k%B)*BLOCK, y0 = Math.floor(k/B)*BLOCK;
