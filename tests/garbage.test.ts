@@ -8,6 +8,7 @@ import { levelFor } from '../src/progress';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { TRUCK } from '../src/freight';
 import { buildingAccess, neighbours, roadAccess, roadComponents } from '../src/traffic';
+import { motorRoad } from '../src/roads';
 import { garbageScenario } from '../src/balance';
 
 function fixture() {
@@ -35,6 +36,21 @@ function undoable(city: City, sim: ReturnType<typeof newState>, e: Edit) {
  const before = beginUndo(city, sim, e)!; assert.ok(before); assert.ok(applyEdit(city, sim, e).ok);
  return finishUndo(city, sim, before);
 }
+
+test('a promenade blocks station-to-processor transfers and the incinerator power forecast', () => {
+ const { city, sim } = fixture();
+ const station = city.place('garbage', 12, 21)!, incinerator = city.place('incinerator', 24, 21)!;
+ station.store = 100;
+ const before = analyze(city, sim).garbage;
+ assert.ok((before.processed.get(incinerator.id) ?? 0) > 0);
+ assert.ok(before.power > 0);
+ city.roads[20*64+20] = 4;
+ const after = analyze(city, sim).garbage;
+ assert.equal(after.processed.get(incinerator.id), undefined);
+ assert.equal(after.consumed.get(station.id), 0);
+ assert.equal(after.power, 0);
+ assert.equal(garbagePower(city, 1, false, roadAccess(city, ROAD_REACH, motorRoad), roadComponents(city, motorRoad)), 0);
+});
 
 test('generation follows final bought/sold/produced units, not demand or capacity; analyze is pure', () => {
  const { city, sim, home, shop, factory, lab } = fixture();
@@ -323,13 +339,13 @@ test('v41–43 migration fills garbage defaults and historical budgets; v44 vali
  const { city, sim, home, station, landfill } = waste(); home.trash = 12; station.store = 30; landfill.fill = 55; sim.sorting = true;
  sim.day = 29; step(city, sim);
  const game = () => ({ city: city.serialize(), sim, savedAt: 1 });
- assert.equal(SAVE_VERSION, 52); const back = decodeSaveFile(encodeSaveFile(game())); assert.deepEqual(back.city, game().city); assert.equal(back.sim.sorting, true);
+ assert.equal(SAVE_VERSION, 53); const back = decodeSaveFile(encodeSaveFile(game())); assert.deepEqual(back.city, game().city); assert.equal(back.sim.sorting, true);
  const old = structuredClone(toStored(game())); old.version = 41; delete (old.sim as Partial<typeof sim>).sorting; delete (old.sim.budgets as Partial<typeof sim.budgets>).garbage;
  for (const b of old.city.buildings) { delete b.trash; delete b.store; delete b.recyclable; delete b.fill; }
  for (const p of old.sim.history) if (p.detail) delete (p.detail.svc as Partial<typeof p.detail.svc>).garbage;
  for (const version of [41,42,43]) {
   const migrated=readSave({...structuredClone(old),version});
-  assert.equal(toStored(migrated).version,52);assert.equal(migrated.sim.sorting,false);assert.equal(migrated.sim.budgets.garbage,1);
+  assert.equal(toStored(migrated).version,SAVE_VERSION);assert.equal(migrated.sim.sorting,false);assert.equal(migrated.sim.budgets.garbage,1);
   assert.deepEqual(migrated.sim.installments,[]);assert.equal(migrated.sim.nextInstallmentId,1);
   assert.equal(migrated.sim.history[0].detail!.svc.garbage,0);
   assert.doesNotThrow(()=>step(City.from(migrated.city),migrated.sim));

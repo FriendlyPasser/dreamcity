@@ -18,6 +18,7 @@ import { airportAir } from './airport';
 import { readAge } from './age';
 import { universityCustom, workingUniversity } from './university';
 import { BASE_TAX } from './sim';
+import { pedestrianFrontage, PEDESTRIAN_SHOP_BOOST } from './roads';
 import { childcarePay, INDUSTRY_GRANTS, industryGrantOf, industryPay, noFundingSpend, type Funding, type FundingSpend, type IndustryGrant } from './funding';
 
 const INDUSTRY_GRANT_KEYS = Object.keys(INDUSTRY_GRANTS) as IndustryGrant[];
@@ -151,6 +152,7 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
   const f = firm(id), wage = WAGE[z] ?? 0, u = uses(b), bill = u.c*(b.occ ?? 1)*(WAGE[2] ?? 0)+u.i*(b.occ ?? 1)*wage;
   if (z === 2 || z === 6) {
    let boost = campus ? universityCustom(campus, b) : 0;
+   if (pedestrianFrontage(city, b)) boost += PEDESTRIAN_SHOP_BOOST;
    if (tramRoads.size && access) {
     const a = buildingAccess(city, b, access);
     const scale = a >= 0 ? tramRoads.get(a) ?? 0 : 0;

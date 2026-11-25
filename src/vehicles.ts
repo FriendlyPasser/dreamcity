@@ -7,7 +7,7 @@ import type { Graphics } from 'pixi.js';
 import { project, swapsAxes, viewTile, viewDepth, type Facing } from './camera';
 import { iso, uniso, WATER, type City, type Building } from './core';
 import { findPath, type Traffic, type Trip } from './traffic';
-import { roadSpec } from './roads';
+import { motorRoad, roadSpec } from './roads';
 import { INK, faces, STATION_RAIL } from './art';
 import type { TransitPlan } from './transit';
 import { cultureOpen } from './neighborhood';
@@ -64,10 +64,10 @@ export class Vehicles {
  get count() { return this.movers.length; }
  get pathStats() { return { hits: this.pathHits, misses: this.pathMisses, size: this.paths.size }; }
  clear() { this.railTime = 0; this.railCars = []; this.aircraft = []; this.movers = []; this.walkers = []; this.followSubjects = []; this.taken.clear(); this.paths.clear(); this.pathHits = 0; this.pathMisses = 0; this.g.clear(); this.trainG?.clear(); this.metroG?.clear(); }
- private pathBetween(city: City, cost: Float32Array, from: number, to: number) {
-  const key = from * city.size * city.size + to;
+ private pathBetween(city: City, cost: Float32Array, from: number, to: number, walk = false) {
+  const pair = from * city.size * city.size + to, key = walk ? -pair-1 : pair;
   if (this.paths.has(key)) { this.pathHits++; return this.paths.get(key)!; }
-  const path = findPath(city, cost, from, to);
+  const path = findPath(city, cost, from, to, walk ? undefined : motorRoad);
   this.paths.set(key, path); this.pathMisses++;
   return path;
  }
@@ -100,7 +100,7 @@ export class Vehicles {
  }
  // dt in seconds; pace 0 pauses everything. moves: the day's gate ↔ home trips (Analysis.moves). freight: the day's truck
  // trips and trucks a day (Analysis.freight).
- update(city: City, traffic: Traffic | null, dt: number, pace: number, moves: Trip[] = [], transit?: TransitPlan, freight?: { trips: Trip[]; stats: { trucks: number } }, garbage: GarbageTrip[] = [], facing: Facing = 0) {
+ update(city: City, traffic: Traffic | null, dt: number, pace: number, moves: Trip[] = [], transit?: TransitPlan, freight?: { trips: Trip[]; stats: { trucks: number } }, garbage: GarbageTrip[] = [], facing: Facing = 0, time = 0) {
   this.lastSize = city.size;
   if (traffic !== this.source) {
    this.source = traffic; this.cumulative = []; this.paths.clear();
@@ -118,6 +118,15 @@ export class Vehicles {
    }
   }
   const n = city.size;
+  if (pace > 0 && traffic?.walks.length) {
+   const walks = traffic.walks, people = walks.reduce((sum, trip) => sum+trip.n, 0);
+   if (this.movers.filter(m => m.walker).length < Math.min(MAX_CARS, Math.ceil(people/7*(1+this.crowd)))) {
+    let weight = this.rand()*people;
+    const t = walks.find(trip => (weight -= trip.n) <= 0) ?? walks[walks.length-1], back = this.rand() < .5;
+    const path = this.pathBetween(city, traffic.cost, back ? t.to : t.from, back ? t.from : t.to, true);
+    if (path && path.length > 1) this.movers.push({ path, pos: 0, walker: true, wait: 0, speed: .55+this.rand()*.2, color: SHIRTS[(this.rand()*5)|0] });
+   }
+  }
   if (pace > 0 && traffic && traffic.trips.length) {
    // Keep the population of movers proportional to commuters; spawn a few per frame.
    const target = Math.min(MAX_CARS, Math.round(traffic.commuters/7*(1+this.crowd))), commuting = () => this.movers.length-this.vans-this.trucks;
@@ -157,7 +166,7 @@ export class Vehicles {
   }
   if (pace > 0 && traffic && garbage.length && this.garbageTrucks < Math.min(12, Math.ceil(garbage.reduce((s,t)=>s+t.n,0)))) {
    const t=garbage[Math.floor(this.rand()*garbage.length)],path=t.path;
-   if(path && path.length>=2 && !this.taken.has(slot(path,0,n))){
+   if(path && path.length>=2 && (time>=5/24 && time<8/24 || path.every(i=>motorRoad(city.roads[i]))) && !this.taken.has(slot(path,0,n))){
     this.movers.push({path,pos:0,walker:false,truck:true,garbage:true,wait:0,speed:1.1,color:0x62a998});
     this.taken.add(slot(path,0,n));
    }
@@ -176,9 +185,11 @@ export class Vehicles {
   // A car stuck for a few seconds squeezes through, so crossings can never deadlock.
   this.movers = this.movers.filter(m => {
    const k = Math.floor(m.pos), here = m.path[k];
-   if (m.bus?.metro ? !transit?.tunnels.includes(here) || (m.path[k+1]!==undefined && !transit?.tunnels.includes(m.path[k+1])) : m.bus?.ferry ? city.terrain[here] !== WATER || (m.path[k+1]!==undefined && city.terrain[m.path[k+1]]!==WATER) : !city.roads[here] || (m.path[k+1]!==undefined && !city.roads[m.path[k+1]])) { if (!m.walker) this.taken.delete(slot(m.path, m.pos, n)); return false; }
+   const passable = (i: number) => m.bus?.metro ? transit?.tunnels.includes(i) : m.bus?.ferry ? city.terrain[i] === WATER :
+    m.walker || m.garbage ? !!city.roads[i] : m.bus?.tram ? transit?.tracks.includes(i) : motorRoad(city.roads[i]);
+   if (!passable(here) || (m.path[k+1]!==undefined && !passable(m.path[k+1]))) { if (!m.walker) this.taken.delete(slot(m.path, m.pos, n)); return false; }
    // Load is relative to the tile's own level (#57): a 大道 carries twice a 街道 before cars slow, and is faster when free.
-   const r = roadSpec(city.roads[here]), load = traffic ? traffic.flow[here]/r.capacity : 0;
+   const r = roadSpec(city.roads[here]), load = traffic && r.capacity ? traffic.flow[here]/r.capacity : 0;
    const next = m.pos+dt*pace*m.speed/(m.walker || m.bus?.ferry || m.bus?.metro ? 1 : m.bus?.tram ? r.time : r.time*(1+load*load*2.5));
    if (m.walker) { m.pos = next; return m.pos < m.path.length-1; }
    if (m.bus) {

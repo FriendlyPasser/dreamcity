@@ -18,7 +18,7 @@ import { applyStreetName } from './names';
 import { DECORS } from './decor';
 import { isLandmark, LANDMARKS, landmarkIn, type LandmarkKind } from './landmarks';
 import { isLarge, LARGE, type LargeKind } from './large';
-import { isFreight, FREIGHT_SITES, hasWater, sideTouches, type FreightKind } from './freight';
+import { isFreight, FREIGHT_SITES, freightFrontage, hasWater, sideTouches, type FreightKind } from './freight';
 import { isPassenger, PASSENGER_SITES, type PassengerKind } from './tourism';
 import { airportIn } from './airport';
 import { CLEAN, CULTURE, NURSERY, LIBRARY, isClean, isCulture } from './neighborhood';
@@ -288,10 +288,12 @@ export const NOT_OPEN = zh('这块地还没开放：在「扩张」里买下它�
 // none of its kind standing yet (one per city): taken is the one already built. Freight (#103 step 4): a depot needs a 大道
 // along one side (avenue), a dock water along one side (shore) on a map that has water at all (wet).
 export function serviceSpot(city: City, sim: SimState, kind: Facility, p: Point) {
- const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d, true), road = isClean(kind) || sideTouches(p.x, p.y, w, d, (x, y) => city.road(x, y));
+ const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d, true);
+ const frontage = isFreight(kind) && freightFrontage(city, kind, p.x, p.y, w, d) >= 0;
+ const road = isFreight(kind) ? frontage : isClean(kind) || sideTouches(p.x, p.y, w, d, (x, y) => city.road(x, y));
  const taken = kind === 'airport' ? airportIn(city) : kind === 'university' ? universityIn(city) : isLandmark(kind) ? landmarkIn(city, kind) : undefined;
  const need = isFreight(kind) ? FREIGHT_SITES[kind].need : kind === 'pier' ? 'water' : null, wet = need !== 'water' || hasWater(city);
- const avenue = need !== 'avenue' || sideTouches(p.x, p.y, w, d, (x, y) => city.level(x, y) === 3);
+ const avenue = need !== 'avenue' || frontage;
  const shore = need !== 'water' || sideTouches(p.x, p.y, w, d, (x, y) => city.water(x, y) && !city.road(x, y));
  const edge = kind !== 'station' || p.x === 0 || p.y === 0 || p.x+w === city.size || p.y+d === city.size;
  const cost = facilityInfo(kind).cost; return { free, road, avenue, shore, wet, edge, cost, taken, w, d, ok: edge && free && road && avenue && shore && wet && !taken && (!!sim.free || cost<=sim.money) && canUse(sim, kind) };
@@ -302,7 +304,7 @@ export function freightReason(s: Pick<ReturnType<typeof serviceSpot>, 'avenue' |
  if (!s.wet) return short ? zh('这张地图没有水面') : zh('这张地图没有河，也没有海，建不了码头。');
  if (!s.shore) return short ? zh('要挨着水边') : zh('码头要挨着水边，船才靠得了岸。往河边或海边挪一挪。');
  if (!s.avenue) return short ? zh('要挨着大道') : zh('货运站要挨着大道：货车大，要走四车道。先把门前的路改成大道。');
- if (!s.road) return short ? zh('需要临街') : zh`${FREIGHT_SITES[kind].label}也要临街，货才运得进城。`;
+ if (!s.road) return short ? zh('需要货车通行') : zh`${FREIGHT_SITES[kind].label}要挨着货车可通行的道路，货才运得进城。`;
  return '';
 }
 export function passengerReason(s: Pick<ReturnType<typeof serviceSpot>, 'edge' | 'wet' | 'shore' | 'road'>, kind: PassengerKind) {
@@ -319,7 +321,7 @@ function tramStop(city: City, sim: SimState, p: Point): EditResult {
  if (!canUse(sim, 'tram')) return fail(zh`电车站在居民达到 ${MILESTONES[unlockLevel('tram')].pop} 人（街区）时解锁。`);
  const land = landReason(city, p); if (land) return fail(land);
  if (!s.free) return fail(zh('这里放不下电车站：需要一格空地。'));
- if (!s.track) return fail(s.road ? zh('电车站要挨着铺了轨道的路。先在门前的街道或大道上铺轨。') : zh('电车站要紧挨着铺了轨道的路。'));
+ if (!s.track) return fail(s.road ? zh('电车站要挨着铺了轨道的路。先在门前的街道、大道或步行商店街上铺轨。') : zh('电车站要紧挨着铺了轨道的路。'));
  if (sim.money < tram.stopCost) return fail(zh`资金不够：需要 ${yuan(tram.stopCost)}。`);
  if (!city.place('tramstop', p.x, p.y, 2, 0, undefined, true)) return { ok: false };
  city.zones[p.y*city.size+p.x] = 0; sim.money -= tram.stopCost;
@@ -519,7 +521,11 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (sim.money < cost) return fail(zh`资金不够：需要 ${yuan(cost)}。`);
    sim.tracks = [...sim.tracks, ...p.add].sort((x, y) => x-y); sim.money -= cost;
    const skip = p.lanes ? zh('，小路太窄，跳过了') : p.skipped ? zh('，没有路的格子跳过了') : '';
-   return { ok: true, sound: 'road', n: p.add.length, msg: zh`铺好 ${p.add.length} 格电车轨道${skip}。轨道不占地，电车和汽车同走一条街。月维护 ${yuan(p.add.length*TRACK.upkeep)}。` };
+   const upkeep = yuan(p.add.length*TRACK.upkeep);
+   const msg = p.add.every(i => city.roads[i] === 4)
+    ? zh`铺好 ${p.add.length} 格电车轨道${skip}。轨道不占地，电车和行人共享步行商店街。月维护 ${upkeep}。`
+    : zh`铺好 ${p.add.length} 格电车轨道${skip}。轨道不占地，电车和汽车同走一条街。月维护 ${upkeep}。`;
+   return { ok: true, sound: 'road', n: p.add.length, msg };
   }
   case 'unline': {
    const l = sim.lines.find(x => x.id===e.id); if (!l) return fail(zh('这条线路已经不在了。'));

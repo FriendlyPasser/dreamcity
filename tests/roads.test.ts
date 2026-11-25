@@ -127,8 +127,9 @@ test('road levels: levels survive save files, export and import', () => {
  const c = createDemo(), s = newState(3);
  for (let x = 60; x < 70; x++) c.roads[63*c.size+x] = c.roads[63*c.size+x] ? 3 : c.roads[63*c.size+x];
  c.roads[0] = 2;
+ c.roads[1] = 4;
  const text = encodeSaveFile({ city: c.serialize(), sim: s, savedAt: 5 }), g = decodeSaveFile(text), back = loadCity(g, 0).city;
  assert.deepEqual(Array.from(back.roads), Array.from(c.roads));
- const bad = { ...toStored({ city: c.serialize(), sim: s, savedAt: 1 }) }; bad.city = { ...bad.city, roads: c.roads.slice() }; bad.city.roads[1] = 4;
+ const bad = { ...toStored({ city: c.serialize(), sim: s, savedAt: 1 }) }; bad.city = { ...bad.city, roads: c.roads.slice() }; bad.city.roads[1] = 5;
  assert.throws(() => readSave(bad), /道路数据/);
 });

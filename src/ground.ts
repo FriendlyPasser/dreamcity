@@ -42,6 +42,9 @@ export function paintUnderground(g:Graphics,city:City,sim:SimState,analysis:Anal
  }
 }
 
+export const groundTileCode=(road:number,zone:number,occupied:boolean,open:boolean,airport:boolean)=>
+ road|zone<<3|(occupied?1<<7:0)|(open?0:1<<8)|(airport?1<<9:0);
+
 export function GroundChunks(groundLayer:Container,lampLayer:Container,infoLayer:Container,read:()=>GroundState,visibleBounds:()=>Bounds,renderer?:Pick<Renderer,'render'>){
 let transitionMs=0,lastDetail=-1;
 const fades=new Fades<Lod>(),old=new Map<Lod,{g:Graphics;l:Graphics}>();
@@ -62,7 +65,7 @@ function computeDev(){
 }
 const isRoad=(x:number,y:number)=>city.road(x,y);
 // Asphalt by road level (#57): 街道, a paler 小路, a darker 大道.
-const ROAD_FILL:Record<number,number>={1:0xe0d8cb,2:0xebe3d3,3:0xd3cabc};
+const ROAD_FILL:Record<number,number>={1:0xe0d8cb,2:0xebe3d3,3:0xd3cabc,4:0xe0bd94};
 // Ground litter and tones by season: petals, a few green leaves, ginkgo gold, snow.
 const LITTER:Record<Season,{color:number;n:number;ground:number;walk:number}>={
  spring:{color:0xf6b9cb,n:3,ground:0xf6ead0,walk:0xf1dfba},summer:{color:0x9ad47f,n:1,ground:0xf4ead0,walk:0xf1dfba},
@@ -71,7 +74,28 @@ const LITTER:Record<Season,{color:number;n:number;ground:number;walk:number}>={
 const CONFETTI=[0xf6c343,0xf08aa0,0x86a5e8,0x6cc497];
 function quad(g:Graphics,x0:number,y0:number,x1:number,y1:number,color:number,alpha=1){const a=iso(x0,y0),b=iso(x1,y0),c=iso(x1,y1),d=iso(x0,y1);g.poly([a.x,a.y,b.x,b.y,c.x,c.y,d.x,d.y]).fill({color,alpha});}
 function line(g:Graphics,a:Point,e:Point,color:number,width:number){g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color,width});}
+function paintPromenade(x:number,y:number,detail:boolean){
+ const colors=[0xf0d6ad,0xe9c99f,0xe5ba92,0xf4dfbb],step=detail?.25:.5,count=1/step;
+ for(let j=0;j<count;j++)for(let k=0;k<count;k++){
+  const a=x+k*step,b=y+j*step;
+  quad(ground,a+.012,b+.012,a+step-.012,b+step-.012,colors[(x+y+j*3+k+(j%2)*k)%4]);
+ }
+ if(!detail||(x+y)%3!==0)return;
+ const side=([[0,-1],[-1,0],[0,1],[1,0]] as const).find(([dx,dy])=>!isRoad(x+dx,y+dy));
+ if(!side)return;
+ const [dx,dy]=side,a=x+.5+dx*.36,b=y+.5+dy*.36;
+ if((x+y)%2){
+  const q=iso(a,b);ground.ellipse(q.x,q.y,5,3).fill(0xa9664f);
+  ground.ellipse(q.x,q.y-2,4.3,2.8).fill(0x6f9371);
+  for(const t of [-2,0,2])ground.circle(q.x+t,q.y-3+(t===0?-1:0),1.25).fill(0xfbe1a3);
+ }else{
+  const p=iso(a-dy*.18,b-dx*.18),q=iso(a+dy*.18,b+dx*.18);
+  for(const t of [p,q])line(ground,t,{x:t.x,y:t.y-3},0x765849,1.5);
+  line(ground,{x:p.x,y:p.y-3},{x:q.x,y:q.y-3},0xa2684a,3);
+ }
+}
 function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
+ if(city.level(x,y)===4){paintPromenade(x,y,detail);return;}
  // Curb lines where road meets pavement.
  if(!isRoad(x,y-1))line(ground,iso(x,y),iso(x+1,y),0xcbbfae,1.4);
  if(!isRoad(x-1,y))line(ground,iso(x,y),iso(x,y+1),0xcbbfae,1.4);
@@ -138,8 +162,7 @@ function paintTrack(x:number,y:number,detail:boolean){
 type Lod={g:Graphics;l:Graphics;key:string;dirty:boolean;rasterAfter:number;raster?:{sprite:Sprite;pixels:number}};
 type Chunk={cx:number;cy:number;lod:[Lod,Lod];info:Graphics;infoOf:Analysis|null;infoLayer:Layer};
 let chunks:Chunk[]=[],chunkN=0,shadow=new Uint16Array(0),chunkBuilds=0,chunkMs=0,groundPending=false;
-// Bus lanes (bit 1) and tram track (bit 2, #108 step 2) as a per-tile mask, and what the chunks last painted of it (the road
-// code above has no bit to spare).
+// Separate per-tile mask for bus lanes (bit 1) and tram track (bit 2, #108 step 2).
 let laneTiles=new Uint8Array(0),laneShadow=new Uint8Array(0);
 const MARGIN=7,CHUNK_BUDGET_MS=8;
 const RASTER_MIN_SHAPES=128,RASTER_RESOLUTION=1,RASTER_MAX_CHUNKS=12,RASTER_MAX_PIXELS=12_000_000,RASTER_SETTLE_MS=350;
@@ -208,8 +231,7 @@ function reorient(){
 function markChanges(){
  const S=city.size,airport=airportIn(city);let any=false;
  laneTiles=new Uint8Array(S*S);for(const i of sim.lanes)if(i<S*S)laneTiles[i]=1;for(const i of sim.tracks)if(i<S*S)laneTiles[i]|=2;
- // Bit 128: the tile's block is still closed (#58), so buying a block repaints its fog away.
- for(let i=0;i<S*S;i++){const code=city.roads[i]|city.zones[i]<<2|(city.cells[i]?64:0)|(city.open[city.blockOf(i%S,(i/S)|0)]?0:128)|(airport&&city.cells[i]===airport.id?256:0);if(code===shadow[i]&&laneTiles[i]===laneShadow[i])continue;shadow[i]=code;laneShadow[i]=laneTiles[i];any=true;
+ for(let i=0;i<S*S;i++){const code=groundTileCode(city.roads[i],city.zones[i],!!city.cells[i],!!city.open[city.blockOf(i%S,(i/S)|0)],!!airport&&city.cells[i]===airport.id);if(code===shadow[i]&&laneTiles[i]===laneShadow[i])continue;shadow[i]=code;laneShadow[i]=laneTiles[i];any=true;
   const x=i%S,y=(i/S)|0;
   for(let cy=Math.max(0,((y-MARGIN)/CHUNK)|0);cy<=Math.min(chunkN-1,((y+MARGIN)/CHUNK)|0);cy++)for(let cx=Math.max(0,((x-MARGIN)/CHUNK)|0);cx<=Math.min(chunkN-1,((x+MARGIN)/CHUNK)|0);cx++)for(const v of chunks[cy*chunkN+cx].lod){if(!v.dirty){releaseRaster(v);v.dirty=true;}}}
  if(any)computeDev();
@@ -360,7 +382,7 @@ function paintInfo(c:Chunk){
   if(layer==='transit'){const d=routeOf?.data;if(d&&d.colors[i]>=0)quad(g,x,y,x+1,y+1,d.colors[i],.18+.3*d.strength[i]);continue;}
   if(layer==='garbage'){const b=city.at(x,y);if(b&&trashSource(b))quad(g,x,y,x+1,y+1,ramp(trashRatio(b),true),.62);}
   else if(library&&!prev)quad(g,x,y,x+1,y+1,ramp(library.get(i)??0,false),.62);
-  else if(!m){if(city.roads[i])quad(g,x,y,x+1,y+1,ramp(loadOf(city.roads,a!.traffic.flow,i,(laneTiles[i]&1)===1)/1.2,true),.8);} // full = this level's own capacity (#57)
+  else if(!m){if(city.roads[i]&&city.roads[i]!==4)quad(g,x,y,x+1,y+1,ramp(loadOf(city.roads,a!.traffic.flow,i,(laneTiles[i]&1)===1)/1.2,true),.8);} // full = this level's own capacity (#57)
   // Low values keep the rose end of the ramp (an uncovered block reads as red); cells the planned facility adds turn mint.
   else if(prev&&prev.gain[i])quad(g,x,y,x+1,y+1,0x6ec4a0,.75);
   else if(m[i]>=0)quad(g,x,y,x+1,y+1,ramp(m[i],BAD_HIGH.has(layer)),.62); // supply layers are -1 off their chain's buildings

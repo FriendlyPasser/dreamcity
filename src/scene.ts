@@ -7,6 +7,7 @@ import { trashRatio, trashSource } from './garbage';
 import { buildingAccess, roadAccess } from './traffic';
 import { streetsOf, NAME_ZOOM, type Street } from './names';
 import { THRIVING_DAYS, shoppingClusters, type ShoppingCluster } from './shoppingstreet';
+import { pedestrianFrontage } from './roads';
 import { Growth, advanceRise, SETTLE_END } from './growth';
 import { APPEAR_MS, appearanceScale } from './appearance';
 import { UndergroundView } from './metroui';
@@ -117,7 +118,9 @@ export function Scene(view:SceneView,actions:SceneActions){
    if(alpha>0)reflectedLight(g,light,tiles,waterTime,Math.min(night,alpha)*(night-.1)/.9);
   }
  }
- const lookOf=(b:Building)=>b.kind==='station'?{...b,railAxis:(b.x===0||b.x+b.w===view.city.size?'x':'y') as 'x'|'y'}:isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(view.city,b)}:(b.thrivingDays??0)>=THRIVING_DAYS&&streetLayout(false).fronts.has(b.id)?{...b,shoppingFront:true}:b;
+ const lookOf=(b:Building)=>b.kind==='station'?{...b,railAxis:(b.x===0||b.x+b.w===view.city.size?'x':'y') as 'x'|'y'}:isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(view.city,b)}:
+  (b.kind==='shop'||b.kind==='mixed')&&pedestrianFrontage(view.city,b)?{...b,promenade:true}:
+  (b.thrivingDays??0)>=THRIVING_DAYS&&streetLayout(false).fronts.has(b.id)?{...b,shoppingFront:true}:b;
  function updateObjects(){
   const previousSeason=lastSeason,seasonChanged=lastSeason!==view.season;lastSeason=view.season;
   for(const [id,s]of old)if(!view.sprites.has(id)||view.sprites.get(id)!.sprite.destroyed)fades.finish(id);

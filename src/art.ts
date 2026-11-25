@@ -153,7 +153,7 @@ export function plotMaskOf(city: Pick<City, 'at'>, b: Pick<Building, 'x' | 'y' |
  if ((mask & (1 << (2 * w - 1))) && (mask & (1 << (2 * w + 2 * d - 1))) && same(x + w, y + d)) mask |= 1 << (c + 3);
  return mask;
 }
-export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number;wealth?:WealthTier;plotMask?:PlotMask;railAxis?:'x'|'y';fill?:number;shoppingFront?:boolean};
+export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number;wealth?:WealthTier;plotMask?:PlotMask;railAxis?:'x'|'y';fill?:number;shoppingFront?:boolean;promenade?:boolean};
 export const factoryStyle=(b:Pick<Look,'id'|'variant'>)=>(Math.abs(b.id??0)+b.variant)%4;
 export function drawBuilding(b:Look,season:Season='autumn',facade=false,angle:Facing=0):BuildingArt{
  const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()],signs:[],chimneys:[]};
@@ -207,11 +207,12 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  // Ground floor: storefront band + awning, or a simple door.
  if(shop){
   const top=b.kind==='shop'?FLOOR+BASE-2:FLOOR+2;
-  storefront(g,'L',x0,yl,w,top,b.shoppingFront);
+  const warm=b.promenade||b.shoppingFront;
+  storefront(g,'L',x0,yl,w,top,warm);
   awning(g,'L',x0,yl,.08,w-.08,top-6,shop.awning,shop.style);
-  if(corner){storefront(g,'R',xr,y0,d,top,b.shoppingFront);awning(g,'R',xr,y0,.08,d-.08,top-6,shop.awning,shop.style);}
+  if(corner){storefront(g,'R',xr,y0,d,top,warm);awning(g,'R',xr,y0,.08,d-.08,top-6,shop.awning,shop.style);}
   if(wallVisible('L')){shopSign(g,shop,x0,yl,w,top);shopProps(g,shop,x0,yl,w,top);}
-  if(b.shoppingFront){shopLanterns(g,'L',x0,yl,w,top);if(corner)shopLanterns(g,'R',xr,y0,d,top);}
+  if(warm){shopLanterns(g,'L',x0,yl,w,top,b.promenade);if(corner)shopLanterns(g,'R',xr,y0,d,top,b.promenade);}
   // Taller shops and mixed-use towers also hang a tall sign off the front corner.
   if(wallVisible('L')&&b.floors>=(b.kind==='shop'?2:3))tallSign(g,shop,xr,yl,top+8,Math.min(h-3,top+8+FLOOR*1.6));
  }else if(shopFront){
@@ -414,12 +415,12 @@ function storefront(g:Graphics,side:'L'|'R',x:number,y:number,len:number,top:num
  polygon(g,wallQuad(side,x,y,.12,len-.12,0,top-6),DARK,1.6);
  for(let i=0,n=Math.round(len*2);i<n;i++){const u=.2+i*(len-.4)/n,q=wallQuad(side,x,y,u,u+(len-.4)/n-.08,2,top-9);polygon(g,q,warm?0xffd48a:i%3===1?0xfbe3a6:wallOnLeft(side)?0xa9c4ef:0x93afe0,1);light(q);}
 }
-function shopLanterns(g:Graphics,side:'L'|'R',x:number,y:number,len:number,top:number){
+function shopLanterns(g:Graphics,side:'L'|'R',x:number,y:number,len:number,top:number,red=false){
  if(!wallVisible(side))return;
  for(const u of [.19,len-.19]){
   const p=wallPt(side,x,y,u,.34,top-9);
   g.moveTo(p.x,p.y-5).lineTo(p.x,p.y-2).stroke({color:INK,width:1.3});
-  g.ellipse(p.x,p.y+1,3.6,4.2).fill(0xffc65c).stroke({color:0x8b4947,width:1.1});
+  g.ellipse(p.x,p.y+1,3.6,4.2).fill(red?0xe36a55:0xffc65c).stroke({color:0x8b4947,width:1.1});
   g.circle(p.x-.8,p.y,1.5).fill(0xffefb4);
   glow?.circle(p.x,p.y,6).fill({color:LIT,alpha:.5});
  }
@@ -1251,7 +1252,7 @@ export const artKey=(b:Look,season:Season,facade=false,angle:Facing=0)=>{
  const s=shopIndex(b),wk=wealthKey(b);
  const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='university'||b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='metrostation'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'||b.kind==='library'||b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind)?season:'',facade&&b.floors>=3?'F':''];
  if(b.kind==='station')parts.push(b.railAxis??'x');
- if(s>=0&&b.shoppingFront)parts.push('shopping');
+ if(s>=0&&(b.promenade||b.shoppingFront))parts.push(b.promenade?'promenade':'shopping');
  if(b.kind==='factory')parts.push(factoryStyle(b));
  if(b.kind==='airport')parts.push(season);
  if(isWaste(b.kind))parts.push(season,b.kind==='landfill'?landfillStage(b.fill??0):'');

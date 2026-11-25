@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Container, Graphics, Sprite } from 'pixi.js';
 import { City } from '../src/core';
 import { newState } from '../src/sim';
-import { GroundChunks } from '../src/ground';
+import { GroundChunks, groundTileCode } from '../src/ground';
 import type { Season } from '../src/seasons';
 
 function setup(size=64){
@@ -13,6 +13,16 @@ function setup(size=64){
  const paint=()=>{do{ground.paintGround();}while(ground.pending);};
  ground.resetChunks();return {state,layers,ground,paint};
 }
+
+test('ground tile code has no collisions across road, zone and flag bits',()=>{
+ const codes=new Set<number>();
+ for(let road=0;road<8;road++)for(let zone=0;zone<16;zone++)
+  for(const occupied of [false,true])for(const open of [false,true])for(const airport of [false,true])
+   codes.add(groundTileCode(road,zone,occupied,open,airport));
+ assert.equal(codes.size,1024);
+ assert.equal(groundTileCode(4,0,false,true,false),4);
+ assert.equal(groundTileCode(0,1,false,true,false),8);
+});
 
 test('chunk keys use row-major order, including partial edge chunks',()=>{
  const {ground}=setup(65);
