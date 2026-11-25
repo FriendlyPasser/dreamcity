@@ -15,9 +15,10 @@ type PickTarget =
 
 export function eyedropperTarget(city:City,sim:SimState,p:Point,building:Building|undefined,underground:boolean):PickTarget|'locked'|undefined {
  const x=Math.floor(p.x),y=Math.floor(p.y),i=y*city.size+x,inside=city.inside(x,y);
- if(building?.kind==='metrostation')return canUse(sim,'metro')?{tool:'transit',mode:'metrostation'}:'locked';
+ const station=underground?city.at(x,y):building;
+ if(station?.kind==='metrostation')return canUse(sim,'metro')?{tool:'transit',mode:'metrostation'}:'locked';
  if(underground && inside && sim.tunnels.includes(i))return canUse(sim,'metro')?{tool:'transit',mode:'tunnel'}:'locked';
- if(building){
+ if(building&&building.kind!=='metrostation'){
   const k=building.kind,z=ZONE_OF[k];
   if(housesPeople(z))return {tool:'zoneR',zone:z};
   if(isIndustry(z))return {tool:'zoneI',zone:z};

@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, type Kind } from '../src/core';
+import { City, iso, type Kind } from '../src/core';
+import { applyEdit } from '../src/edits';
 import { eyedropperTarget } from '../src/eyedropper';
+import { hitBuilding, mapPoint } from '../src/input';
 import { newState } from '../src/sim';
 
 test('eyedropper picks road tiers and visible transit overlays, not stale markings',()=>{
@@ -38,6 +40,18 @@ test('underground, a clicked metro station wins over its tunnel but a ghosted bu
  sim.tunnels=[6*16+5,6*16+7];
  assert.deepEqual(eyedropperTarget(city,sim,{x:5.5,y:6.5},station,true),{tool:'transit',mode:'metrostation'});
  assert.deepEqual(eyedropperTarget(city,sim,{x:7.5,y:6.5},home,true),{tool:'transit',mode:'tunnel'});
+});
+
+test('underground, a station hit box does not intercept the adjacent exposed tunnel',()=>{
+ const city=new City(16),sim=newState(1),camera={x:0,y:0,zoom:1};sim.free=1;
+ assert.ok(applyEdit(city,sim,{t:'road',a:{x:5,y:8},b:{x:6,y:8},level:1}).ok);
+ assert.ok(applyEdit(city,sim,{t:'tunnel',a:{x:3,y:7},b:{x:6,y:7}}).ok);
+ assert.ok(applyEdit(city,sim,{t:'stop',p:{x:5,y:6},mode:'metro'}).ok);
+ const station=city.at(5,6)!,screen=iso(4.9,7.5),p=mapPoint(camera,screen.x,screen.y);
+ const hit=hitBuilding(camera,[station],screen.x,screen.y);
+ assert.equal(hit,station);
+ assert.deepEqual(eyedropperTarget(city,sim,p,hit,true),{tool:'transit',mode:'tunnel'});
+ assert.deepEqual(eyedropperTarget(city,sim,{x:5.5,y:7.5},undefined,true),{tool:'transit',mode:'metrostation'});
 });
 
 test('eyedropper picks the visible building subtype and respects facility unlocks',()=>{

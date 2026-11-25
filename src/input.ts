@@ -6,8 +6,7 @@ import { PanKeys, isModifier, isTypingTarget } from './keys';
 export function screenWorld(camera:Camera,x:number,y:number){return {x:(x-camera.x)/camera.zoom,y:(y-camera.y)/camera.zoom};}
 export function mapPoint(camera:Camera,x:number,y:number){const p=screenWorld(camera,x,y);return unproject(p.x,p.y,camera.facing);}
 export function cell(camera:Camera,x:number,y:number){const p=mapPoint(camera,x,y);return {x:Math.floor(p.x),y:Math.floor(p.y)};}
-export function hitBuilding(camera:Camera,ordered:readonly Building[],x:number,y:number,kind?:Building['kind']){const p=screenWorld(camera,x,y),f=camera.facing??0;for(let i=ordered.length-1;i>=0;i--){const b=ordered[i];
- if(kind&&b.kind!==kind)continue;
+export function hitBuilding(camera:Camera,ordered:readonly Building[],x:number,y:number){const p=screenWorld(camera,x,y),f=camera.facing??0;for(let i=ordered.length-1;i>=0;i--){const b=ordered[i];
  if(b.kind==='tree'||b.kind==='decor'){
   const o=project(f)(b.x+.5,b.y+.5),dx=p.x-o.x,dy=p.y-o.y;
   if(b.kind==='tree'?Math.abs(dx)<24&&dy>-71&&dy<4:Math.abs(dx)<30&&dy>-46&&dy<16)return b;
