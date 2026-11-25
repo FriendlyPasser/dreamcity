@@ -42,6 +42,19 @@ test('story starts keep their opening budgets and emit no generic goal notices i
  assert.deepEqual(actual,scenarioIds.map(id => ({ id, money:budgets[id], goals:[] })));
 });
 
+for (const id of scenarioIds) test(`${id} can sustain its starting city for a month without player input`, () => {
+ const { city, sim } = createScenario(id), startingPop = sim.pop;
+ for (let day = 0; day <= 30; day++) {
+  const a = day < 30 ? step(city,sim).analysis : analyze(city,sim);
+  const { workers, employed } = a.traffic.employment;
+  const when = `${id}, day ${day}`;
+  assert.ok(a.food.stats.fed >= .9, `${when}: residents got ${a.food.stats.fed} of their food`);
+  assert.ok(workers > 0 && employed >= .85*workers, `${when}: ${employed}/${workers} workers employed`);
+  assert.ok(sim.happiness >= .4, `${when}: happiness fell to ${sim.happiness}`);
+  assert.ok(sim.pop >= .8*startingPop, `${when}: population fell to ${sim.pop}/${startingPop}`);
+ }
+});
+
 test('industry starts polluted and in deficit: clean homes first, then operating replacements and a balanced month', () => {
  const { city, sim, check } = setup('smoke'), m = city.size/2;
  assert.ok(sim.lastIncome < sim.lastUpkeep);
