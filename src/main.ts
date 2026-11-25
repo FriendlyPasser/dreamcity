@@ -116,7 +116,7 @@ let city=openDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,ho
 let serviceKind:Facility='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
 const layerFade=new LayerFade<Layer>('none',l=>l==='none'?1:l==='workAccess'?.7:l==='traffic'?.6:.35);
 let coveragePreview:CoveragePreview=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null,selectedStreet:{at:number,axis:'x'|'y'}|null=null;
-let pointer:{x:number;y:number}={x:0,y:0};
+let pointer:{x:number;y:number}={x:0,y:0},aiming=false;
 
 let camera:Camera={x:innerWidth*.5,y:innerHeight*.52-city.size*16,zoom:1};
 const iso=(x:number,y:number,z?:number)=>project(camera.facing)(x,y,z);
@@ -262,7 +262,7 @@ const scene=Scene({
  get night(){return night;},get numberDuration(){return hud.numberDuration;}
 },{
  facadeOf:(...args)=>facadeOf(...args),visibleBounds:(...args)=>visibleBounds(...args),
- xray:()=>!hover||photoOn()||dialogOpen()||!(input.xray||tool==='road'||tool==='erase'||tool==='service'||tool==='transit'||zoneFor(tool))?null:{cell:hover,skip:toolsUI.picked?.id}
+ xray:()=>!aiming||photoOn()||dialogOpen()||!(input.xray||tool==='road'||tool==='erase'||tool==='service'||tool==='transit'||zoneFor(tool))?null:{cell:toolsUI.cell(pointer.x,pointer.y),skip:toolsUI.picked?.id}
 });
 function applyLayerLight(){infoLayer.alpha=underground.on?0:layerFade.alpha;objects.alpha=underground.on?1:layerFade.dim;festive.ground.alpha=festive.air.alpha=objects.alpha;workMarkers.visible=layer==='workAccess'&&!underground.on;}
 let renderedFacing:Facing=0;
@@ -337,7 +337,7 @@ const input=new Input({
  dragMode:()=>!!(tool==='road'||tool==='erase'||zoneFor(tool)||(tool==='transit'&&(transitMode==='lane'||transitMode==='track'||transitMode==='tunnel'))),
  dialogOpen:()=>dialogOpen(),toolCount:TOOLS.length,
  pointer:p=>{pointer=p;},pan:p=>{camera.x=p.x;camera.y=p.y;render();},
- hover:(p,screen)=>{hover=p;if(toolsUI.drag)toolsUI.drag.end=hover;toolsUI.picked=tool==='erase'?toolsUI.hitBuilding(screen.x,screen.y):undefined;toolsUI.paintHover();},
+ hover:(p,screen)=>{hover=p;aiming=true;if(toolsUI.drag)toolsUI.drag.end=hover;toolsUI.picked=tool==='erase'?toolsUI.hitBuilding(screen.x,screen.y):undefined;toolsUI.paintHover();},
  dragStart:p=>{toolsUI.drag={start:p,end:p};toolsUI.paintHover();},
  release:(_p,screen,{pan,button,moved,space})=>{
  // Only a plain left click opens the building card; right / middle drags just pan.
@@ -356,7 +356,7 @@ const input=new Input({
  else if(tool==='transit'&&!moved)toolsUI.transitClick(c,screen.x,screen.y);
  changed();toolsUI.showCostTag(null);},
  cancel:()=>{toolsUI.drag=null;toolsUI.showCostTag(null);},
- leave:()=>{hover=null;toolsUI.paintHover();toolsUI.showCostTag(null);},
+ leave:()=>{hover=null;aiming=false;toolsUI.paintHover();toolsUI.showCostTag(null);},
  blur:()=>{toolsUI.drag=null;},hidden:()=>{if(cityId)saves.autoSave();},
  zoom,tool:index=>toolsUI.selectTool(TOOLS[index]),
  command:command=>{switch(command){
