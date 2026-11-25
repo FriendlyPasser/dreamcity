@@ -237,6 +237,15 @@ export type Employment = {
 const FLOW_ALLOC_ROUNDS = 24;
 type Home = { id: number; a: number; workers: number; left: number; comp: number; minutes: number; commuting: number; internal: number; bus: number; by: number[]; wealth: WealthTier; edu: number; tech: number; captive: number; parking: number; transitFare: number };
 type Work = { id: number; a: number; jobs: number; left: number; z: number; parking: number };
+function siftClaims(homes: Home[], i: number, compare: (a: Home, b: Home) => number) {
+ const home = homes[i];
+ for (let child = i*2+1; child < homes.length; child = i*2+1) {
+  if (child+1 < homes.length && compare(homes[child+1], homes[child]) < 0) child++;
+  if (compare(home, homes[child]) <= 0) break;
+  homes[i] = homes[child]; i = child;
+ }
+ homes[i] = home;
+}
 // Fill jobs on the given travel costs. Deterministic: homes are visited by building id; each round every unfilled workplace
 // pulls the homes whose nearest open workplace it is, closest first (ties by id), until its jobs run out; full workplaces drop
 // out and the rest look again. Mixed-use residents first take their own building's shop jobs (no commute).
@@ -289,7 +298,6 @@ function allocate(city: City, graph: RoadAdjacency, cost: Float32Array, homes: H
    const routes = otherRoute === route ? null : new Map(list.map(h => [h.id, routeOf(h)]));
    const byDistance = (p: Home, q: Home) => (routes?.get(p.id) ?? route).dist[p.a]-(routes?.get(q.id) ?? route).dist[q.a] || p.id-q.id;
    const educated = hasTech && worksHere.some(w => w.z === 7 && w.left > 0) ? [...list].sort((p, q) => Math.floor(q.edu*10)-Math.floor(p.edu*10) || byDistance(p, q)) : null;
-   list.sort(byDistance);
    const assign = (h: Home, w: Work) => {
      const room = w.left; if (!room || !h.left) return;
      const t = Math.min(room, h.left, w.z === 7 ? h.tech-h.by[7] : Infinity); if (t <= 0) return;
@@ -311,8 +319,20 @@ function allocate(city: City, graph: RoadAdjacency, cost: Float32Array, homes: H
       const key = h.a*city.roads.length+s, trip = trips.get(key); if (trip) trip.n += drive; else trips.set(key, { from: h.a, to: s, n: drive, minutes });
      }
    };
-   if (educated) for (const w of worksHere) if (w.z === 7) for (const h of educated) assign(h, w);
-   for (const h of list) for (const w of worksHere) if (w.z !== 7) assign(h, w);
+   if (worksHere.length === 1 && worksHere[0].z !== 7 && list.length >= 16) {
+    const work = worksHere[0];
+    for (let i = (list.length>>1)-1; i >= 0; i--) siftClaims(list, i, byDistance);
+    while (work.left > 0 && list.length) {
+     assign(list[0], work);
+     if (!work.left) break;
+     const last = list.pop()!;
+     if (list.length) { list[0] = last; siftClaims(list, 0, byDistance); }
+    }
+   } else {
+    list.sort(byDistance);
+    if (educated) for (const w of worksHere) if (w.z === 7) for (const h of educated) assign(h, w);
+    for (const h of list) for (const w of worksHere) if (w.z !== 7) assign(h, w);
+   }
   }
   if (!filledNow) break;
   let keep = 0;

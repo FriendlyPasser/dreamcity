@@ -73,6 +73,18 @@ test('commuters load the road between homes and jobs, and only that road', () =>
  assert.ok(t.trips.reduce((s, x) => s+x.n, 0)===t.commuters);
  assert.ok(t.avgCommute > 6);
 });
+test('a crowded workplace fills its single job by distance, then by building id', () => {
+ const city = new City(128);
+ road(city, 10, 20, 100, 20);
+ const first = city.place('home', 66, 18)!, second = city.place('home', 62, 18)!;
+ for (let x = 10; x < 60; x += 2) city.place('home', x, 18);
+ const work = city.place('factory', 64, 21)!;
+ const t = computeTraffic(city, roadAccess(city, 3), () => 12, 1, () => 1);
+ assert.equal(t.employment.filled.get(work.id), 1);
+ assert.equal(t.employment.homes.get(first.id)?.commuting, 1);
+ assert.equal(t.employment.homes.get(second.id)?.commuting, 0);
+ assert.deepEqual(t.trips.map(({ from, to, n }) => ({ from, to, n })), [{ from: 20*128+66, to: 20*128+64, n: 1 }]);
+});
 test('a parallel road relieves a congested corridor', () => {
  const residents = () => 28, jammed = corridor();
  const before = computeTraffic(jammed, roadAccess(jammed, 3), residents);
