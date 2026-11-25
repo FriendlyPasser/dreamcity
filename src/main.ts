@@ -171,7 +171,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  if(ev.monthEnd)paintChallengeNote(city,s.sim);
  // Festivals (#82): a notice a week ahead, a word when one starts, and the summary when it ends.
  if(ev.festival){status(festivalSummary(ev.festival),'ambient');sound.milestone();}else if(ev.days)hud.festNotice(s.sim.day);
- // Save the worker's exact month end, even when newer edits make the render snapshot stale.
+ // Back up the exact month end; the primary save uses a fresh worker dump.
  if(s.monthEnd)void saves.saveMonthEnd({gen:ledger.loadSeq,city:cityId,game:{...s.monthEnd,savedAt:Date.now()}});
  // A challenge met (#84): said once and last (a festival line in the same days would hide it), with the stamp in the city list.
  if(ev.challenge){const ch=challengeById(ev.challenge);if(ch){status(zh`挑战「${ch.name}」完成了，用了 ${s.sim.chMonths} 个月。城市列表里盖上了章。`);sound.milestone();party('small');}}

@@ -24,17 +24,17 @@ export class SaveManager {
  constructor(private store: Pick<SaveStore, 'putCity'>, private dump: () => Promise<Dump>, private gen: () => number, private onAuto: (r: SaveReport) => void = () => {}) {}
  async save(kind: SaveKind, monthEnd?: Dump): Promise<SaveReport> {
   let d: Dump;
-  try { d = monthEnd ?? await this.dump(); }
+  try { d = await this.dump(); }
   catch { return this.failed(kind, zh('没能从模拟线程取得城市状态')); }
   const city = d.city;
-  if (!city) return { ok: false, kind, skipped: true };
+  if (!city || (monthEnd && (monthEnd.city !== city || monthEnd.gen !== d.gen))) return { ok: false, kind, skipped: true };
   // Check what is about to be written with the same rules as a load: a state that could not be loaded back must never
   // overwrite the city's last good save.
   try { d = { ...d, game: readSave(toStored(d.game)) }; }
   catch (e) { return this.failed(kind, saveErrorText(e)); }
   // An auto-save whose city was replaced before its turn to write is dropped (its switch save already wrote it).
   const live = () => kind !== 'auto' || d.gen === this.gen();
-  try { if (!(await this.store.putCity(city, d.game, live, !!monthEnd))) return { ok: false, kind, skipped: true }; }
+  try { if (!(await this.store.putCity(city, d.game, live, monthEnd?.game))) return { ok: false, kind, skipped: true }; }
   catch (e) { return this.failed(kind, saveErrorText(e)); }
   const recovered = this.autoFailing;
   this.autoFailing = false;

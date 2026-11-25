@@ -92,8 +92,8 @@ async function overwrite(idb: IDBFactory, key: IDBValidKey, raw: unknown) {
 test('the last three distinct month ends recover newest first; damaged slots and other cities are skipped', async () => {
  const idb = new IDBFactory(), store = new SaveStore(() => idb);
  const slot = (day: number) => `backup:"a":${String(day).padStart(10, '0')}`;
- for (const day of [30, 60, 90, 120, 120]) await store.putCity('a', game(day), undefined, true);
- await store.putCity('b', game(120), undefined, true);
+ for (const day of [30, 60, 90, 120, 120]) await store.putCity('a', game(day), undefined, game(day));
+ await store.putCity('b', game(120), undefined, game(120));
  await store.putCity('a', game(133));
  const fresh = new SaveStore(() => idb);
  assert.equal((await fresh.getCity('a'))?.sim.day, 133);
@@ -115,7 +115,7 @@ test('the last three distinct month ends recover newest first; damaged slots and
 
 test('a newer-version primary still tells the player to update instead of rolling back', async () => {
  const idb = new IDBFactory(), store = new SaveStore(() => idb);
- await store.putCity('a', game(30), undefined, true);
+ await store.putCity('a', game(30), undefined, game(30));
  const raw = toStored(game(31));
  await overwrite(idb, CITY_PREFIX + 'a', { ...raw, version: raw.version + 1 });
  await assert.rejects(store.getCity('a'), { kind: 'version' });
@@ -123,7 +123,7 @@ test('a newer-version primary still tells the player to update instead of rollin
 
 test('a transient read failure does not recover over an intact primary', async t => {
  const idb = new IDBFactory(), store = new SaveStore(() => idb);
- await store.putCity('a', game(30), undefined, true);
+ await store.putCity('a', game(30), undefined, game(30));
  await store.putCity('a', game(31));
  const get = IDBObjectStore.prototype.get;
  let fail = true;
@@ -151,7 +151,7 @@ test('month-end saves use the exact worker state and a refused backup cannot und
  host.advance();
  assert.equal(snap?.monthEnd, undefined);
  assert.equal(month?.sim.day, 30);
- const m = new SaveManager(store, async () => ({ gen: 1, city: 'a', game: game(31) }), () => 1);
+ const m = new SaveManager(store, async () => ({ gen: 1, city: 'a', game: { ...month!, savedAt: 1 } }), () => 1);
  await m.saveMonthEnd({ gen: 1, city: 'a', game: { ...month!, savedAt: 1 } });
  assert.equal((await store.getCity('a'))?.sim.day, 30);
  const put = IDBObjectStore.prototype.put;
@@ -160,10 +160,23 @@ test('month-end saves use the exact worker state and a refused backup cannot und
   if (typeof key === 'string' && key.startsWith('backup:')) r.onsuccess = () => this.transaction.abort();
   return r;
  });
- assert.equal(await store.putCity('a', game(60), undefined, true), true);
+ assert.equal(await store.putCity('a', game(60), undefined, game(60)), true);
  assert.equal((await store.getCity('a'))?.sim.day, 60);
  await overwrite(idb, CITY_PREFIX + 'a', null);
  assert.equal((await store.getCity('a'))?.sim.day, 30);
+});
+
+test('a month-end save includes a queued edit in the primary but not in the backup', async t => {
+ const idb = new IDBFactory(), store = new SaveStore(() => idb);
+ const month = game(30), edited = game(30, 2000);
+ const m = new SaveManager(store, async () => ({ gen: 1, city: 'a', game: edited }), () => 1);
+ t.mock.method(globalThis, 'setTimeout', () => 0);
+ m.saveSoon();
+ t.mock.restoreAll();
+ await m.saveMonthEnd({ gen: 1, city: 'a', game: month });
+ assert.equal((await store.getCity('a'))?.sim.money, edited.sim.money);
+ await overwrite(idb, CITY_PREFIX + 'a', null);
+ assert.equal((await store.getCity('a'))?.sim.money, month.sim.money);
 });
 
 test('failed save before switching: cancelling keeps the city and its last save; retry can succeed; skipping needs a second, explicit yes', async () => {

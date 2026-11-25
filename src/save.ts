@@ -93,7 +93,7 @@ export class SaveStore {
  }
  // One save per city, keyed by its id, plus a small index (name, date, population) so the city list never reads whole saves.
  // The save and its index entry are written in one transaction: both land or neither does.
- putCity(id: string, data: SaveGame, isCurrent: () => boolean = () => true, monthEnd = false): Promise<boolean> {
+ putCity(id: string, data: SaveGame, isCurrent: () => boolean = () => true, monthEnd?: SaveGame): Promise<boolean> {
   const meta: CityMeta = { id, name: data.sim.cityName, day: data.sim.day, pop: data.sim.pop, savedAt: data.savedAt, ...(data.sim.free ? { free: true } : {}), ...(data.sim.challenge ? { challenge: data.sim.challenge, chMonths: data.sim.chMonths, ...(data.sim.chDone ? { chDone: true } : {}) } : {}) };
   return this.enqueue(async () => {
    if (!isCurrent()) return false;
@@ -101,10 +101,12 @@ export class SaveStore {
    await this.run('readwrite', s => { this.editIndex(s, l => [meta, ...l.filter(m => m.id !== id)]); return s.put(stored, CITY_PREFIX + id); });
    // Rotate separately so a failed backup (e.g. quota) cannot roll back the primary save or discard older backups.
    if (monthEnd) await this.run('readwrite', s => {
+    const backup = toStored(monthEnd);
+    readSave(backup);
     const city = s.getKey(CITY_PREFIX + id);
     city.onsuccess = () => {
      if (city.result === undefined) return;
-     s.put(stored, backupPrefix(id) + String(meta.day).padStart(10, '0'));
+     s.put(backup, backupPrefix(id) + String(monthEnd.sim.day).padStart(10, '0'));
      const keys = s.getAllKeys(backupKeys(id));
      keys.onsuccess = () => { for (const key of keys.result.slice(0, -BACKUP_SLOTS)) s.delete(key); };
     };
