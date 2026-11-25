@@ -122,6 +122,26 @@ test('undo refuses to displace another active arc when the story slots have fill
  assert.deepEqual(s, before);
 });
 
+test('demolition undo keeps newer storybook endings without reviving a superseded entry', () => {
+ const { city, s, shop, mixed, advance } = fixture(); advance(60);
+ const finalist = s.stories.find(a => a.building === mixed.id)!;
+ for (let i = 0; i < FINAL_ACT; i++) {
+  assert.ok(applyEdit(city, s, { t: 'storyChoice', ...finalist, choice: 0 }).ok);
+  advance(finalist.wait);
+ }
+ const prior = Array.from({ length: MAX_STORY_ENDINGS }, (_, i) => ({ building: 100+i, day: i, outcome: 'lost' as const, title: null }));
+ s.storyEndings = prior;
+ const erase = { t: 'erase', id: shop.id } as const;
+ const pre = beginUndo(city, s, erase)!;
+ assert.ok(applyEdit(city, s, erase).ok);
+ const rec = structuredClone(finishUndo(city, s, pre));
+ assert.ok(applyEdit(city, s, { t: 'storyChoice', ...finalist, choice: 0 }).ok);
+ const kept = { building: mixed.id, day: s.day, outcome: 'kept', title: KEEPSAKE_TITLES[0] };
+ assert.deepEqual(s.storyEndings.at(-1), kept);
+ assert.ok(applyEdit(city, s, { t: 'undo', rec }).ok);
+ assert.deepEqual(s.storyEndings, [...prior.slice(2), kept]);
+});
+
 test('v53 migration adds an independent stream without inventing stories; current saves preserve and validate arcs and plaques', () => {
  const { city, s, shop, mixed, advance } = fixture();
  const { storyRng, stories, storyEndings, ...legacy } = s;
