@@ -70,6 +70,19 @@ test('河谷新城：水面不能建造，开局只开放中间 2×2 块；拿�
   await game.tool('tree');
   await game.clickTile(out.x, out.y); await game.settled();
   expect((await game.tile(out.x, out.y)).kind).toBe('tree');
+
+  // The HUD and expansion drawer use the new milestones and their cumulative claims.
+  await game.openSettings();
+  await game.dc(d => d.setMilestone(8));
+  await expect(page.locator('#ms-next')).toContainText('港湾都市');
+  await expect(page.locator('#ms-count')).toContainText('/ 15000');
+  await game.dc(d => d.setMilestone(9));
+  await expect(page.locator('#ms-next')).toContainText('梦之都');
+  await expect(page.locator('#ms-count')).toContainText('/ 28000');
+  await expect(page.locator('#expand-note')).toContainText('扩张名额 29');
+  await game.dc(d => d.setMilestone(10));
+  await expect(page.locator('#ms-next')).toHaveText('所有里程碑都达成了');
+  await expect(page.locator('#expand-note')).toContainText('扩张名额 59');
 });
 
 test('示例街区：小河上的桥；在水面上种树被拒绝，跨河铺路算桥的价钱', async ({ page, game }) => {

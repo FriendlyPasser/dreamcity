@@ -19,7 +19,7 @@ function town(level = 8, money = 100000) {
 const build = (c: City, s: ReturnType<typeof newState>, kind: LandmarkKind, x: number, y = 17) => applyEdit(c, s, { t: 'service', kind, p: { x, y } });
 
 test('河港, 新城 and 都会 each unlock one landmark; before that it is refused with the condition', () => {
- assert.deepEqual(MILESTONES.map(m => m.unlocks.filter(u => (LANDMARK_KINDS as string[]).includes(u))), [[], [], [], [], [], [], ['lighthouse'], ['gallery'], ['tvtower']]);
+ assert.deepEqual(MILESTONES.map(m => m.unlocks.filter(u => (LANDMARK_KINDS as string[]).includes(u))), [[], [], [], [], [], [], ['lighthouse'], ['gallery'], ['tvtower'], [], []]);
  const { c, s } = town(5);
  const r = build(c, s, 'lighthouse', 4);
  assert.equal(r.ok, false); assert.match(r.msg!, /河港灯塔在居民达到 3000 人时解锁/);
