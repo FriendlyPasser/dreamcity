@@ -99,7 +99,7 @@ type ToolsUIActions={
 export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
  const screenWorld=(x:number,y:number)=>pickWorld(view.camera,x,y);
- const flatPick=()=>view.expandView||(view.underground.on&&((view.tool==='transit'&&(view.transitMode==='tunnel'||view.transitMode==='metrostation'||view.transitMode==='line'))||(view.tool==='select'&&view.layer==='transit')));
+ const flatPick=()=>view.expandView||(view.underground.on&&view.tool==='transit'&&(view.transitMode==='tunnel'||view.transitMode==='metrostation'||view.transitMode==='line'));
  const cell=(x:number,y:number)=>pickCell(view.camera,x,y,flatPick()?undefined:view.city);
  const clampCell=(p:Point)=>clampTo(view.city,p);
  const hitBuilding=(x:number,y:number)=>pickBuilding(view.camera,view.depthItems,x,y,view.city);
