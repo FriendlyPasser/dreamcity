@@ -312,13 +312,13 @@ function garbageMark(g:Graphics,cx:number,cy:number){const p=iso(cx,cy,16);g.cir
 // A bus (#57): a long body in its line's colour with a band of windows and a white roof.
 const BUS_LENGTH = .42, BUS_WIDTH = .14;
 const BUS_BOXES = [[1,6,1],[6,11,1],[11,12.5,.96]] as const;
-export function hitsBus(dx: number, dy: number, alongX: boolean) {
- const p = uniso(dx,dy);
+function hitsBody(p:{x:number;y:number},hx:number,hy:number,boxes:readonly (readonly [number,number,number])[]){
  // At height z the same screen pixel projects to (p.x+z/32, p.y+z/32).
- return BUS_BOXES.some(([bottom,top,scale]) => {
-  const hx = (alongX ? BUS_LENGTH : BUS_WIDTH)*scale, hy = (alongX ? BUS_WIDTH : BUS_LENGTH)*scale;
-  return Math.max(bottom,32*(-hx-p.x),32*(-hy-p.y))<=Math.min(top,32*(hx-p.x),32*(hy-p.y));
- });
+ return boxes.some(([bottom,top,scale]) =>
+  Math.max(bottom,32*(-hx*scale-p.x),32*(-hy*scale-p.y))<=Math.min(top,32*(hx*scale-p.x),32*(hy*scale-p.y)));
+}
+export function hitsBus(dx: number, dy: number, alongX: boolean) {
+ return hitsBody(uniso(dx,dy),alongX?BUS_LENGTH:BUS_WIDTH,alongX?BUS_WIDTH:BUS_LENGTH,BUS_BOXES);
 }
 function bus(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {
  const box = boxer(g), hx = alongX ? BUS_LENGTH : BUS_WIDTH, hy = alongX ? BUS_WIDTH : BUS_LENGTH;
@@ -352,13 +352,21 @@ function train(g: Graphics, cx: number, cy: number, alongX: boolean) {
 }
 // A tram (#108 step 2): two short cars on one bogie, lower body in the line's colour, a cream window band and roof, and a
 // pantograph on the front car.
+const TRAM_CARS=[[-TRAM_HALF_LENGTH,-.02],[.02,TRAM_HALF_LENGTH]] as const;
+const TRAM_BOXES=[BUS_BOXES[0],BUS_BOXES[1],[11,12.5,.92]] as const;
+export function hitsTram(dx:number,dy:number,alongX:boolean){
+ const p=uniso(dx,dy),w=TRAM_HALF_WIDTH;
+ return TRAM_CARS.some(([a,b])=>{
+  const c=(a+b)/2,l=(b-a)/2;
+  return hitsBody({x:p.x-(alongX?c:0),y:p.y-(alongX?0:c)},alongX?l:w,alongX?w:l,TRAM_BOXES);
+ });
+}
 function tram(g: Graphics, cx: number, cy: number, alongX: boolean, color: number, forward = true) {
  const box = boxer(g), L = TRAM_HALF_LENGTH, W = TRAM_HALF_WIDTH, s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 20, 7).fill({ color: 0x7a6258, alpha: .2 });
- for (const [a, b] of [[-L, -.02], [.02, L]]) {
-  const x0 = alongX ? cx+a : cx-W, x1 = alongX ? cx+b : cx+W, y0 = alongX ? cy-W : cy+a, y1 = alongX ? cy+W : cy+b;
-  box(x0, y0, x1, y1, 1, 6, faces(color));
-  box(x0, y0, x1, y1, 6, 11, { top: 0xfdfaf2, left: 0xcfe3f7, right: 0xb4c8ee });
-  box(x0+(x1-x0)*.04, y0+(y1-y0)*.04, x1-(x1-x0)*.04, y1-(y1-y0)*.04, 11, 12.5, faces(0xfdfaf2));
+ const colors=[faces(color),{top:0xfdfaf2,left:0xcfe3f7,right:0xb4c8ee},faces(0xfdfaf2)];
+ for(const [a,b] of TRAM_CARS){
+  const c=(a+b)/2,l=(b-a)/2,x=cx+(alongX?c:0),y=cy+(alongX?0:c),hx=alongX?l:W,hy=alongX?W:l;
+  TRAM_BOXES.forEach(([bottom,top,scale],i)=>box(x-hx*scale,y-hy*scale,x+hx*scale,y+hy*scale,bottom,top,colors[i]));
  }
  const front=L*.5*(forward?1:-1),p=iso(alongX?cx+front:cx,alongX?cy:cy+front);
  g.moveTo(p.x-4, p.y-12.5).lineTo(p.x, p.y-18).lineTo(p.x+4, p.y-12.5).stroke({ color: INK, width: 1 });

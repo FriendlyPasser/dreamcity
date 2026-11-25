@@ -2,12 +2,12 @@ import { project, type Camera } from './camera';
 import type { Point } from './core';
 import { zh } from './i18n';
 import { clockLabel } from './seasons';
-import { hitsBus } from './vehicles';
+import { hitsBus, hitsTram } from './vehicles';
 
 const ZOOM = 1.35;
 const DAMPING = 7;
 const VEHICLE_BOX = {
- tram: [21, -23, 10], ferry: [29, -24, 15],
+ ferry: [29, -24, 15],
  truck: [18, -23, 9], garbage: [18, -23, 9],
 } as const;
 const WALKER_BOX = {
@@ -27,8 +27,10 @@ export function hitFollow(screen: Point, camera: Camera, subjects: readonly Foll
   const subject=subjects[i],p=iso(subject.x,subject.y),dx=x-p.x,dy=y-p.y;
   if(subject.kind==='bus'){
    if(!hitsBus(dx,dy,subject.alongX))continue;
+  }else if(subject.kind==='tram'){
+   if(!hitsTram(dx,dy,subject.alongX))continue;
   }else{
-   const kind=subject.kind,box=kind==='tram'||kind==='ferry'||kind==='truck'||kind==='garbage'?VEHICLE_BOX[kind]:WALKER_BOX[kind];
+   const kind=subject.kind,box=kind==='ferry'||kind==='truck'||kind==='garbage'?VEHICLE_BOX[kind]:WALKER_BOX[kind];
    if(Math.abs(dx)>box[0]||dy<box[1]||dy>box[2])continue;
   }
   if(!occluded(subject))return subject;

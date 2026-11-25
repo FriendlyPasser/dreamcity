@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { project, type Camera } from '../src/camera';
+import type { Building } from '../src/core';
 import { FollowCam, followFrame, hitFollow, type VehicleSubject, type WalkerSubject } from '../src/followcam';
+import { hitBuilding } from '../src/input';
 
 const camera: Camera = { x: 30, y: -40, zoom: .8, facing: 1 };
 const pos = { x: 6.25, y: 8.75 };
@@ -34,6 +36,19 @@ test('a click below the bus body and its shadow does not start following', () =>
  const p = screen(camera,pos.x,pos.y), clear = () => false;
  assert.equal(hitFollow({x:p.x,y:p.y-12*camera.zoom},camera,[bus],clear),bus);
  assert.equal(hitFollow({x:p.x,y:p.y+8.9*camera.zoom},camera,[bus],clear),undefined);
+});
+
+test('a visible shop wall in the empty corner of a nearer tram does not start following', () => {
+ const view={x:0,y:0,zoom:1},tram:VehicleSubject={id:{},kind:'tram',x:10.5,y:11.53,alongX:true,line:'River Loop'};
+ const shop:Building={id:1,kind:'shop',x:10,y:10,w:2,d:1,floors:2,color:0,variant:0};
+ const p=screen(view,tram.x,tram.y),facade={x:p.x+20,y:p.y-22},unoccluded=()=>false;
+ assert.equal(hitBuilding(view,[shop],facade.x,facade.y),shop);
+ assert.equal(hitFollow(facade,view,[tram],unoccluded),undefined);
+ for(const alongX of [true,false])for(const off of [-.26,.26]){
+  const car=screen(view,tram.x+(alongX?off:0),tram.y+(alongX?0:off),10);
+  const subject:VehicleSubject={...tram,alongX};
+  assert.equal(hitFollow(car,view,[subject],unoccluded),subject);
+ }
 });
 
 test('damping is time-based, preserves facing and converges to 1.35 at the subject', () => {
