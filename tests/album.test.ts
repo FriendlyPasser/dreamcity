@@ -1,4 +1,5 @@
 import test from 'node:test';
+import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { IDBFactory } from 'fake-indexeddb';

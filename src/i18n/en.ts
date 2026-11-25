@@ -275,6 +275,7 @@ export const EN: Record<string, string> = {
   "读取「{0}」失败：{1}。当前城市没有变化。": "Couldn't read “{0}”: {1}. Your current city is unchanged.",
   "找不到「{0}」的存档。": "Can't find the save for “{0}”.",
   "欢迎回到「{0}」：{1}。{2}": "Welcome back to “{0}”: {1}. {2}",
+  "无法读取主存档，已从月末备份恢复「{0}」：{1}。{2}": "Couldn't read the main save. Restored “{0}” from its month-end backup: {1}. {2}",
   "删除「{0}」？": "Delete “{0}”?",
   "{0}。删除后无法找回；想留底可以先继续它再「导出」。": "{0}. It can't be recovered once deleted; to keep a copy, continue it and “Export” first.",
   "取消": "Cancel",

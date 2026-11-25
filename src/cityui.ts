@@ -19,7 +19,7 @@ import { SimLink } from './simlink';
 import { GroundChunks, type CoveragePreview } from './ground';
 import { Hud } from './hud';
 import type { Notice } from './notices';
-import { store as saveStore, saveErrorText, type CityMeta } from './save';
+import { store as saveStore, saveErrorText, type CityMeta, type CitySave } from './save';
 import { readSave, loadCity, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
 import { PERSIST_NOTE, type PersistState } from './persist';
 import { SaveManager, saveBeforeSwitch, cityLine, type Dump } from './saving';
@@ -116,6 +116,8 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  function playCity(c:City,s:SimState,id:string|null=newId()){replaceCity(c,s);paintScenario(s);view.cityId=id;if(id)view.saves.autoSave();}
  // A saved city; returns a note for the status line when an old save got its free road out of town (#53).
  function playSave(g:SaveGame,id?:string){const {city:c,linked,districtNames}=loadCity(g,MAP_SIZE);view.hud.setDemo(g.sim.cityName===DEMO_NAME);playCity(c,{...g.sim,districtNames},id);return linked?zh`为了让城外居民能搬进来，已免费修通 ${linked} 格道路到地图边缘。`:'';}
+ function resumeCity(g:CitySave,id:string){const note=playSave(g,id),name=cityShown(g.sim.cityName),date=dateLabel(g.sim.day);
+  actions.status(g.fromBackup?zh`无法读取主存档，已从月末备份恢复「${name}」：${date}。${note}`:zh`欢迎回到「${name}」：${date}。${note}`);}
  // The terrain preset picked in the new-city dialog; a fresh random seed every time (the seed is saved with the city).
  const pickedPreset=()=>(document.querySelector<HTMLInputElement>('input[name="new-preset"]:checked')?.value??'plain') as Preset;
  // The play mode picked in the new-city dialog (#84): 经营 (the usual city), 自由建造 or 挑战 (challengeui.ts).
@@ -170,9 +172,11 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  // from settings it lists every saved city to continue or delete, and starts new ones.
  const welcome=$<HTMLDialogElement>('#welcome'),newName=$<HTMLInputElement>('#new-name');
  const welcomed=()=>{localStorage.setItem('dreamcity.welcomed','1');view.sound.start();};
+ function showCityError(message=''){const n=$('#city-error');n.textContent=message;n.hidden=!message;}
  let cityList:CityMeta[]=[];
- async function openCities(){
-  try{cityList=(await saveStore.listCities())??[];}catch(e){cityList=[];actions.fail(zh`读取城市列表失败：${saveErrorText(e)}。`);}
+ async function openCities(readError=''){
+  try{cityList=(await saveStore.listCities())??[];}catch(e){cityList=[];readError||=zh`读取城市列表失败：${saveErrorText(e)}。`;}
+  showCityError(readError);
   renderCities();newName.value='';
   const first=!view.cityId;$('#welcome-close').hidden=first;$('#welcome-title').textContent=first?zh('欢迎来到梦城'):zh('我的城市');$('#welcome-intro').hidden=!first;
   if(!welcome.open)welcome.showModal();if(!cityList.length)newName.focus();
@@ -190,12 +194,11 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
    const alb=document.createElement('button');alb.className='btn-text';alb.textContent=zh('相册');alb.dataset.album=m.id;alb.setAttribute('aria-label',zh`「${cityShown(m.name)}」的成长相册`);alb.onclick=()=>void openAlbum(m,here);
    li.append(t,alb,go,del);return li;}));
  }
- async function openCity(m:CityMeta){let g:SaveGame|undefined;
-  try{g=await saveStore.getCity(m.id);}catch(e){return actions.fail(zh`读取「${cityShown(m.name)}」失败：${saveErrorText(e)}。当前城市没有变化。`);}
-  if(!g)return actions.fail(zh`找不到「${cityShown(m.name)}」的存档。`);
+ async function openCity(m:CityMeta){let g:CitySave|undefined;showCityError();
+  try{g=await saveStore.getCity(m.id);}catch(e){return showCityError(zh`读取「${cityShown(m.name)}」失败：${saveErrorText(e)}。当前城市没有变化。`);}
+  if(!g)return showCityError(zh`找不到「${cityShown(m.name)}」的存档。`);
   const got=g;leavingWelcome=true;welcome.close();welcomed();
-  let note='';if(await switchCity(()=>{note=playSave(got,m.id);}))actions.status(zh`欢迎回到「${cityShown(got.sim.cityName)}」：${dateLabel(got.sim.day)}。${note}`);
-  else openCities();}
+  if(!(await switchCity(()=>resumeCity(got,m.id))))openCities();}
  async function removeCity(m:CityMeta){
   if(await askChoice(zh`删除「${cityShown(m.name)}」？`,zh`${cityLine(m,dateLabel)}。删除后无法找回；想留底可以先继续它再「导出」。`,[['cancel',zh('取消'),true],['ok',zh('删除')]])!=='ok')return;
   try{await saveStore.deleteCity(m.id);actions.status(zh`已删除「${cityShown(m.name)}」。`);}catch(e){actions.fail(zh`删除失败：${saveErrorText(e)}。`);}
@@ -274,7 +277,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
   openCities,
   newId,
   get DEMO_NAME(){return DEMO_NAME;},
-  playSave,
+  resumeCity,
   get confirmDlg(){return confirmDlg;},
   get dialog(){return dialog;},
   get welcome(){return welcome;}

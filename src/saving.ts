@@ -21,24 +21,26 @@ export class SaveManager {
  last: { kind: SaveKind; at: number; day: number } | null = null;
  private autoFailing = false; private autoDue = false; private autoRunning: Promise<void> | null = null;
  private soonTimer: ReturnType<typeof setTimeout> | null = null;
+ private monthEnds = new Set<Promise<SaveReport>>();
  constructor(private store: Pick<SaveStore, 'putCity'>, private dump: () => Promise<Dump>, private gen: () => number, private onAuto: (r: SaveReport) => void = () => {}) {}
- async save(kind: SaveKind): Promise<SaveReport> {
+ async save(kind: SaveKind, monthEnd?: Dump): Promise<SaveReport> {
   let d: Dump;
   try { d = await this.dump(); }
   catch { return this.failed(kind, zh('没能从模拟线程取得城市状态')); }
   const city = d.city;
-  if (!city) return { ok: false, kind, skipped: true };
+  if (!city || (monthEnd && (monthEnd.city !== city || monthEnd.gen !== d.gen))) return { ok: false, kind, skipped: true };
   // Check what is about to be written with the same rules as a load: a state that could not be loaded back must never
   // overwrite the city's last good save.
   try { d = { ...d, game: readSave(toStored(d.game)) }; }
   catch (e) { return this.failed(kind, saveErrorText(e)); }
   // An auto-save whose city was replaced before its turn to write is dropped (its switch save already wrote it).
   const live = () => kind !== 'auto' || d.gen === this.gen();
-  try { if (!(await this.store.putCity(city, d.game, live))) return { ok: false, kind, skipped: true }; }
+  try { if (!(await this.store.putCity(city, d.game, live, monthEnd?.game))) return { ok: false, kind, skipped: true }; }
   catch (e) { return this.failed(kind, saveErrorText(e)); }
   const recovered = this.autoFailing;
   this.autoFailing = false;
   this.last = { kind, at: d.game.savedAt, day: d.game.sim.day };
+  if (kind === 'switch') while (this.monthEnds.size) await Promise.all(this.monthEnds);
   return { ok: true, kind, at: d.game.savedAt, day: d.game.sim.day, recovered };
  }
  // Auto-save failures are announced once until a save succeeds again; switch failures always reach saveBeforeSwitch's dialog.
@@ -47,7 +49,13 @@ export class SaveManager {
   if (kind === 'auto') this.autoFailing = true;
   return { ok: false, kind, reason, notify };
  }
- // A save is due (month end, page hidden, rename). One auto-save runs at a time; requests arriving meanwhile make it run once
+ async saveMonthEnd(d: Dump) {
+  const pending = this.save('auto', d);
+  this.monthEnds.add(pending);
+  try { this.onAuto(await pending); }
+  finally { this.monthEnds.delete(pending); }
+ }
+ // A save is due (page hidden, rename). One auto-save runs at a time; requests arriving meanwhile make it run once
  // more afterwards, from the then-latest state, so steady editing can never skip a due save.
  autoSave() {
   this.autoDue = true;
