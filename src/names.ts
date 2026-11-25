@@ -2,7 +2,7 @@
 // the layout, and are not saved. A street name the player has changed is stored as a stamp on one of its tiles.
 import { City, ZONE_OF, housesPeople, type Building } from './core';
 import { shopOf, hasShop } from './shops';
-import { zh, isEn } from './i18n';
+import { zh, isEn, lang } from './i18n';
 
 export const SHOP_NAMES: Record<string, string[]> = {
  面包房: ['森之面包房', '麦穗烘焙', '小豆菓子铺', '朝之面包房', '暖屋烘焙', '黄油面包房', '石窑面包房', '麦田点心铺'],
@@ -30,6 +30,18 @@ export const EN_SHOP_NAMES: Record<string, string[]> = {
  理发店: ['Blue Sky Barber', 'Corner Barber', 'Wind Cut Barber', 'Window Barber', 'Morning Light Barber', 'White Cloth Barber', 'Combed Wind Barber', 'Green Leaf Barber'],
  汤屋: ['Yuzu Bathhouse', 'Moonview Bathhouse', 'Stone Garden Bathhouse', 'Hot Spring House', 'River Mist Bathhouse', 'Cedar Bathhouse', 'Night Breeze Bathhouse', 'White Water Bathhouse'],
 };
+const JA_SHOP_NAMES: Record<string, string[]> = {
+ 面包房: ['森のパン屋', '麦穂ベーカリー', '小豆菓子店', '朝のパン屋', 'ぬくもりベーカリー', 'バターのパン屋', '石窯パン工房', '麦畑のおやつ屋'],
+ 食堂: ['日和食堂', '川辺のそば屋', '午後の食堂', '木綿食堂', '川風食堂', '秋月食堂', '窓辺食堂', '青石食堂'],
+ 拉面店: ['一灯ラーメン', '夜凪ラーメン', '麦穂ラーメン', '三日月ラーメン', '青石ラーメン', '雨上がりラーメン', 'かまどラーメン', '橋のたもとのラーメン屋'],
+ 书店: ['月見書店', '猫町古書堂', '青葉書店', '窓辺書房', '古橋書房', '川風書店', '星見書房', '木陰書堂'],
+ 花店: ['小春花店', '四季の花屋', '朝露花店', '庭先の花屋', '雨上がり花店', '窓辺の花屋', '野の花屋', '柿の木花店'],
+ 喫茶店: ['川辺喫茶', '晴れの日珈琲', '午後の喫茶店', '窓辺喫茶', 'ひなた珈琲', '木陰喫茶', '星見珈琲', 'ぬくもり喫茶'],
+ 杂货铺: ['風鈴雑貨店', '日用雑貨店', '小物屋', '街角雑貨店', '舟屋雑貨店', '木箱雑貨店', '青のれん雑貨店', '窓辺雑貨店'],
+ 青果店: ['青果八百屋', '朝の果物屋', '畑の青果店', '緑かご青果', '夏の果物屋', '朝露青果', '竹かご青果', '川辺の果物屋'],
+ 理发店: ['青空理髪店', '街角理髪店', '風切り理髪店', '窓辺理髪店', '朝光理髪店', '白布理髪店', '風の理髪店', '青葉理髪店'],
+ 汤屋: ['柚子の湯', '月見の湯', '石庭の湯', '温泉湯屋', '川霧の湯', '杉の湯', '夜風の湯', '白湯の里'],
+};
 export const EN_STREET_STEMS = [
  'Cherry', 'Sunrise', 'Green', 'Weathervane', 'Riverside', 'Tidewatch', 'Ginkgo', 'Sunset', 'Moonview', 'Greenleaf',
  'White Lily', 'Bellflower', 'Wisteria', 'Persimmon', 'Plum', 'Bamboo', 'Pine', 'Cedar', 'Maple', 'Willow',
@@ -42,6 +54,12 @@ export const STREET_STEMS = [
  '白百合', '桔梗', '藤', '柿', '梅', '竹', '松', '杉', '枫', '柳',
  '紫阳', '木绵', '麦穗', '河风', '海风', '丘', '森', '林', '小春', '晴日',
  '雾见', '雪见', '星见', '萤', '南风', '杜若',
+];
+const JA_STREET_STEMS = [
+ '桜', '朝日', '緑', '風見', '川辺', '汐見', '銀杏', '夕焼け', '月見', '青葉',
+ '白百合', '桔梗', '藤', '柿', '梅', '竹', '松', '杉', '楓', '柳',
+ '紫陽花', '木綿', '麦穂', '川風', '海風', '丘', '森', '林', '小春', '晴日',
+ '霧見', '雪見', '星見', '蛍', '南風', '杜若',
 ];
 export const NAME_ZOOM = 1.2, STREET_NAME_MAX = 16, CHOME = 8;
 export type StreetStamp = { at: number; axis: 'x' | 'y'; name: string };
@@ -78,15 +96,16 @@ export function autoStreetName(level: number, seed: number, axis: 'x' | 'y', anc
  }
  const suffix = (stem: string, i: number) => level === 3 ? (stem.length === 1 ? stem+'町通' : stem+'通')
   : level === 2 ? (i%2 ? stem+'坂' : stem+'小路') : stem+'町';
- const start = mixInt(seed, mixInt(anchor, axis === 'x' ? 1 : 2)) % STREET_STEMS.length;
- for (let k = 0; k < STREET_STEMS.length; k++) {
-  const i = (start+k) % STREET_STEMS.length, name = suffix(STREET_STEMS[i], i+start);
+ const stems = lang === 'ja' ? JA_STREET_STEMS : STREET_STEMS;
+ const start = mixInt(seed, mixInt(anchor, axis === 'x' ? 1 : 2)) % stems.length;
+ for (let k = 0; k < stems.length; k++) {
+  const i = (start+k) % stems.length, name = suffix(stems[i], i+start);
   if (!taken.has(name)) return name;
  }
- return suffix(STREET_STEMS[start], start)+cn((anchor%20)+1);
+ return suffix(stems[start], start)+cn((anchor%20)+1);
 }
 export function shopNameOf(b: Pick<Building, 'kind' | 'id'>, seed: number, taken?: Set<string>) {
- const kind = shopOf(b)?.name, list = kind && (isEn ? EN_SHOP_NAMES : SHOP_NAMES)[kind]; if (!list) return null;
+ const kind = shopOf(b)?.name, list = kind && (isEn ? EN_SHOP_NAMES : lang === 'ja' ? JA_SHOP_NAMES : SHOP_NAMES)[kind]; if (!list) return null;
  const start = mixInt(seed, b.id) % list.length;
  if (!taken) return list[start];
  for (let k = 0; k < list.length; k++) { const n = list[(start+k)%list.length]; if (!taken.has(n)) return n; }

@@ -121,6 +121,17 @@ test('Japanese industry reports count goods and label incoming materials', () =>
  assert.equal(messageIn('ja', '城外运进{0}', messageIn('ja', '木材')), '木材を域外から輸入');
 });
 
+test('Japanese HUD, settings and finance labels describe what they show', () => {
+ assert.equal(messageIn('ja', '多云'), '曇り');
+ const fire = messageIn('ja', '消防总站');
+ assert.equal(messageIn('ja', '解锁{0}', `警察署、${fire}、地下鉄`), '警察署、消防署、地下鉄を解放する');
+ assert.match(messageIn('ja', '城市会自动保存：每月底、改名、切换城市和离开页面时。'), /^月末/);
+ assert.equal(messageIn('ja', '授信 {0} · 在贷 {1} 笔{2}', '¥30,000', 0, ''), '融資限度額 ¥30,000 · 返済中の借入 0件');
+ assert.equal(messageIn('ja', '岗位供给 {0} · 待业 {1}{2}', 0, 0, ''), '求人数 0 · 失業者 0');
+ assert.equal(messageIn('ja', '月结余'), '月間収支');
+ assert.equal(messageIn('ja', '一至二阶台地与坡道'), '1〜2段の台地と坂道');
+});
+
 test('the same resident count is formatted with English plural forms and a Japanese counter', () => {
  assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 1), '東町 · 1 resident');
  assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 3), '東町 · 3 residents');
@@ -141,6 +152,12 @@ test('the same city plays out day by day the same in all three languages', () =>
  assert.deepEqual(again.addr, enRun.addr);
  assert.deepEqual(enRun.shops.map((p: [number, string]) => p[0]), zhRun.shops.map((p: [number, string]) => p[0]));
  assert.equal(enRun.streets.length, zhRun.streets.length);
+ assert.deepEqual(jaRun.shops.map((p: [number, string]) => p[0]), zhRun.shops.map((p: [number, string]) => p[0]));
+ assert.equal(jaRun.streets.length, zhRun.streets.length);
+ assert.notDeepEqual(jaRun.shops, zhRun.shops);
+ assert.notDeepEqual(jaRun.streets, zhRun.streets);
+ for (const name of [...jaRun.streets, ...jaRun.shops.map((p: [number, string]) => p[1])])
+  assert.doesNotMatch(name, /[樱绿风边银烧见枫穗雾萤杂书铺发汤]/u);
  for (const t of [...enRun.shops.map((p: [number, string]) => p[1]), ...enRun.streets, ...enRun.addr.map((p: [number, string]) => p[1])]) assert.ok(!HAN.test(t), t);
  assert.ok(zhRun.shops.every((p: [number, string]) => HAN.test(p[1])));
  assert.equal(new Set(enRun.shops.map((p: [number, string]) => p[1])).size, new Set(zhRun.shops.map((p: [number, string]) => p[1])).size);
