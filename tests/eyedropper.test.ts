@@ -32,6 +32,14 @@ test('on a shared avenue the red outer curb picks bus lane and the median picks 
  assert.deepEqual(pick(8.15),{tool:'transit',mode:'track'});
 });
 
+test('underground, a clicked metro station wins over its tunnel but a ghosted building does not',()=>{
+ const city=new City(16),sim=newState(1);sim.free=1;
+ const station=city.place('metrostation',5,6)!,home=city.place('home',7,6)!;
+ sim.tunnels=[6*16+5,6*16+7];
+ assert.deepEqual(eyedropperTarget(city,sim,{x:5.5,y:6.5},station,true),{tool:'transit',mode:'metrostation'});
+ assert.deepEqual(eyedropperTarget(city,sim,{x:7.5,y:6.5},home,true),{tool:'transit',mode:'tunnel'});
+});
+
 test('eyedropper picks the visible building subtype and respects facility unlocks',()=>{
  const sim=newState(1);
  const pick=(kind:Kind)=>{

@@ -15,13 +15,14 @@ type PickTarget =
 
 export function eyedropperTarget(city:City,sim:SimState,p:Point,building:Building|undefined,underground:boolean):PickTarget|'locked'|undefined {
  const x=Math.floor(p.x),y=Math.floor(p.y),i=y*city.size+x,inside=city.inside(x,y);
+ if(building?.kind==='metrostation')return canUse(sim,'metro')?{tool:'transit',mode:'metrostation'}:'locked';
  if(underground && inside && sim.tunnels.includes(i))return canUse(sim,'metro')?{tool:'transit',mode:'tunnel'}:'locked';
  if(building){
   const k=building.kind,z=ZONE_OF[k];
   if(housesPeople(z))return {tool:'zoneR',zone:z};
   if(isIndustry(z))return {tool:'zoneI',zone:z};
   if(z===2)return {tool:'zoneC'};
-  if(k==='stop'||k==='tramstop'||k==='metrostation')return canUse(sim,k==='stop'?'bus':k==='tramstop'?'tram':'metro')?{tool:'transit',mode:k}:'locked';
+  if(k==='stop'||k==='tramstop')return canUse(sim,k==='stop'?'bus':'tram')?{tool:'transit',mode:k}:'locked';
   if(k==='tree'||k==='decor')return;
   if(!Object.hasOwn(ZONE_OF,k))return;
   const kind=k as Facility;

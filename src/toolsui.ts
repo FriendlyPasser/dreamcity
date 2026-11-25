@@ -107,8 +107,9 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   paintHover();
  }
  function pickTool(screen:Point){
-  const p=mapPoint(view.camera,screen.x,screen.y),building=hitBuilding(screen.x,screen.y);
-  const target=eyedropperTarget(view.city,view.sim,p,building,view.underground.on);
+  const {camera,ordered,underground}=view,{x,y}=screen,p=mapPoint(camera,x,y);
+  const station=underground.on?pickBuilding(camera,ordered,x,y,'metrostation'):undefined;
+  const target=eyedropperTarget(view.city,view.sim,p,station??hitBuilding(x,y),underground.on);
   setEyedropper(false);
   if(target==='locked'){actions.status(zh('吸管：尚未解锁。'));return;}
   if(!target){actions.status(zh('吸管：这里没有可拾取的建造工具。'));return;}
