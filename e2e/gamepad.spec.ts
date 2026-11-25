@@ -1,0 +1,102 @@
+import { join } from 'node:path';
+import { PAD } from '../src/gamepad';
+import { expect, test } from './fixtures';
+
+test.use({ locale: 'en-US' });
+
+test('controller snaps to map tiles, confirms edits, cancels drafts and cycles tools', async ({ page, game }) => {
+  await page.addInitScript(() => {
+    const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 8 }, () => ({ pressed: false })) };
+    const state = { pad, reads: 0 };
+    Object.assign(window, { stubGamepad: state });
+    Object.defineProperty(navigator, 'getGamepads', { value: () => { state.reads++; return [pad]; } });
+  });
+  const change = async (button: number, down: boolean) => {
+    const reads = await page.evaluate(([i, pressed]) => {
+      const state = (window as any).stubGamepad;
+      state.pad.buttons[i].pressed = pressed;
+      return state.reads;
+    }, [button, down] as const);
+    await page.waitForFunction(n => (window as any).stubGamepad.reads > n, reads);
+  };
+  const tap = async (button: number) => { await change(button, true); await change(button, false); };
+  const axes = async (values: number[]) => {
+    await page.evaluate(next => { (window as any).stubGamepad.pad.axes = next; }, values);
+  };
+  const hints = page.locator('#gamepad-hints'), cursor = page.locator('#gamepad-cursor');
+  await game.boot();
+  await page.keyboard.press('p');
+  await expect.poll(() => game.speed()).toBe('0');
+  await expect(hints).toBeHidden();
+  const start = await game.state();
+  await axes([.09, 0, 0, 0]);
+  await expect(hints).toBeHidden();
+  await axes([0, 0, 1, 1]);
+  await expect.poll(async () => { const { camera } = await game.state(); return camera.x < start.camera.x && camera.y < start.camera.y; }).toBe(true);
+  await axes([0, 0, 0, 0]);
+  await change(PAD.zoom, true);
+  await axes([0, 0, 0, -.8]);
+  await expect.poll(async () => (await game.state()).camera.zoom).toBeGreaterThan(start.camera.zoom);
+  await axes([0, 0, 0, 0]);
+  await change(PAD.zoom, false);
+
+  const transform = await cursor.evaluate(el => el.style.transform);
+  await axes([1, 0, 0, 0]);
+  await expect.poll(() => cursor.evaluate(el => el.style.transform)).not.toBe(transform);
+  await axes([0, 0, 0, 0]);
+  await page.mouse.move(730, 430);
+  await expect(hints).toBeHidden();
+
+  const site = await game.dc(d => {
+    const empty = (x: number, y: number) => {
+      const t = d.tile(x, y);
+      return t.open && !t.road && !t.building && !t.terrain && !t.zone;
+    };
+    for (let y = 120; y < 145; y++) for (let x = 170; x < 195; x++) {
+      if (empty(x, y) && empty(x + 1, y)) return { x, y };
+    }
+    return null;
+  });
+  expect(site, 'two adjoining blank tiles in the demo city').not.toBeNull();
+  const { x, y } = site!;
+  await game.look(x + .5, y + .5, 1.2);
+  await tap(PAD.next);
+  await expect(page.locator('[data-tool="road"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(hints).toBeVisible();
+  await expect(hints.locator('kbd')).toHaveText(['L', 'R', 'RT + R', 'LB / RB', 'A', 'B']);
+  await expect(cursor).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 720, 450)');
+  await change(PAD.confirm, true);
+  await tap(PAD.cancel);
+  await change(PAD.confirm, false);
+  await game.settled();
+  expect((await game.state()).depth).toBe(start.depth);
+  expect((await game.tile(x, y)).road).toBe(false);
+  await tap(PAD.confirm);
+  await expect.poll(async () => (await game.tile(x, y)).road).toBe(true);
+
+  await tap(PAD.next);
+  await expect(page.locator('[data-tool="zoneR"]')).toHaveAttribute('aria-pressed', 'true');
+  await game.look(x + 1.5, y + .5, 1.2);
+  await tap(PAD.confirm);
+  await expect.poll(async () => (await game.tile(x + 1, y)).zone).toBe(1);
+  const shots = process.env.DREAMCITY_GAMEPAD_SCREENSHOTS;
+  if (shots) {
+    await game.dc(d => { d.setTime(.5); d.setWeather('clear'); });
+    await expect.poll(() => game.dc(d => d.night)).toBe(0);
+    await page.screenshot({ path: join(shots, 'gamepad-day.png') });
+    await game.dc(d => d.setTime(.03));
+    await expect.poll(() => game.dc(d => d.night)).toBeGreaterThan(.9);
+    await page.screenshot({ path: join(shots, 'gamepad-night.png') });
+    await game.dc(d => { d.setDay(120); d.setTime(.5); d.setWeather('snow'); });
+    await game.settled();
+    await expect.poll(() => game.dc(d => ({ season: d.season, weather: d.weather, ready: !d.chunks.pending && !d.transitions.ground }))).toEqual({ season: 'winter', weather: 'snow', ready: true });
+    await page.screenshot({ path: join(shots, 'gamepad-winter.png') });
+  }
+  await tap(PAD.previous);
+  await expect(page.locator('[data-tool="road"]')).toHaveAttribute('aria-pressed', 'true');
+  await tap(PAD.cancel);
+  await expect(page.locator('[data-tool="select"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => { (window as any).stubGamepad.pad.connected = false; });
+  await expect(cursor).toBeHidden();
+  await expect(hints).toBeHidden();
+});
