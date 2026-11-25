@@ -5,7 +5,7 @@ import { DECORS, decorOf } from './decor';
 import { GARBAGE, WASTE, isWaste, trashSource } from './garbage';
 import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, yuan, type AgeShare, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
-import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, demandWorkers, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type DemandCensus, type SimState, type Analysis } from './sim';
+import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, demandWorkers, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type DemandCensus, type SimState, type Analysis, type ServiceLoad } from './sim';
 import { dateLabel } from './seasons';
 import { canUse, MILESTONES, unlockLevel } from './progress';
 import { roadPlanRule } from './challenges';
@@ -229,7 +229,13 @@ export function buildingInspectionContext(city: City) {
   if (!coverage) { coverage = libraryCoverage(city, budget); libraries.set(budget, coverage); }
   return coverage;
  };
- return { nursery: nurseryCoverage(city), campus: workingUniversity(city), library };
+ const catchments = new WeakMap<Float32Array, Int32Array>();
+ const catchment = (load: ServiceLoad, coverage: Float32Array, i: number) => {
+  let names = catchments.get(coverage);
+  if (!names) { names = new Int32Array(coverage.length); catchments.set(coverage, names); }
+  return loadAt(load, coverage, city.size, i, names);
+ };
+ return { nursery: nurseryCoverage(city), campus: workingUniversity(city), library, catchment };
 }
 type BuildingInspectionContext = ReturnType<typeof buildingInspectionContext>;
 
@@ -303,7 +309,8 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
    if (analysis) for (const k of ['school', 'clinic', 'police', 'fire'] as const) {
     if (k === 'school' && !hasChildren) continue;
     // Only the catchment this home lies in (PR #38 review): an overload across town is not this home's problem.
-    const l = analysis.serviceLoad[k], g = l && l.share < 1 ? loadAt(l, analysis.coverage[k], n, idx) : undefined;
+    const l = analysis.serviceLoad[k], cov = analysis.coverage[k];
+    const g = l && l.share < 1 ? (context ? context.catchment(l, cov, idx) : loadAt(l, cov, n, idx)) : undefined;
     if (g && g.share < 1) say('overload');
    }
    if (coverage.park < .15) say('park');
@@ -454,7 +461,8 @@ function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building
  if (per) {
   rows.push([zh('本座容量'), zh`${per} 人`]);
   const channel = b.kind === 'highschool' ? 'highschool' : base;
-  const n = city.size, l = a?.serviceLoad[channel], g = a && l ? loadAt(l, a.coverage[channel], n, b.y*n+b.x) : undefined;
+  const n = city.size, l = a?.serviceLoad[channel], i = b.y*n+b.x;
+  const g = a && l ? (context ? context.catchment(l, a.coverage[channel], i) : loadAt(l, a.coverage[channel], n, i)) : undefined;
   if (g) rows.push([zh('片区服务 / 容量'), zh`${g.residents} / ${g.capacity} 人`]);
  }
  return rows;

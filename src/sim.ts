@@ -377,10 +377,13 @@ export function serviceLoad(city: City, coverage: Record<ServiceKind, Float32Arr
 }
 // The catchment tile i lies in, given that service's coverage (scaled or raw: both are > 0 on the same tiles). Walks the
 // covered patch to its lowest tile, the catchment's name. undefined when the tile is not covered.
-export function loadAt(l: ServiceLoad, cov: Float32Array, n: number, i: number): CatchmentLoad | undefined {
+export function loadAt(l: ServiceLoad, cov: Float32Array, n: number, i: number, names?: Int32Array): CatchmentLoad | undefined {
  if (!(cov[i] > 0)) return undefined;
+ const known = names?.[i];
+ if (known) return l.groups.find(g => g.at === known-1);
  const seen = new Set<number>([i]), q = [i]; let low = i;
  for (let h = 0; h < q.length; h++) { const t = q[h]; if (t < low) low = t; for (const j of neighbours(t, n)) if (j >= 0 && cov[j] > 0 && !seen.has(j)) { seen.add(j); q.push(j); } }
+ if (names) for (const t of q) names[t] = low+1;
  return l.groups.find(g => g.at === low);
 }
 // Effective (load-scaled) coverage of one service, exactly as analyze() computes it. With extras it answers "what if these
