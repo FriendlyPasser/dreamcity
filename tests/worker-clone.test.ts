@@ -8,6 +8,7 @@ import { GOALS } from '../src/goals';
 import { setWealthTier } from '../src/wealth';
 import { GARBAGE } from '../src/garbage';
 import { FINAL_ACT, KEEPSAKE_TITLES } from '../src/stories';
+import { createScenario } from '../src/scenarios';
 
 // The worker hands every message to postMessage, which structured-clones it: a function anywhere (e.g. GoalDef.ready) throws
 // DataCloneError and the snapshot never arrives (#43 review). Clone every shape the host posts, with a goal completing.
@@ -18,6 +19,24 @@ function host() {
  return { h, posted };
 }
 const cloneAll = (posted: FromHost[]) => { for (const m of posted) assert.doesNotThrow(() => structuredClone(m), `${m.type} must be clonable`); };
+
+test('scenario progress survives worker snapshots, dumps and loading again', () => {
+ const { h, posted } = host(), { city, sim } = createScenario('harbor'), n = city.size, m = n/2;
+ h.handle({ type:'speed', speed:0 });
+ h.handle({ type:'load', seq:1, city:city.serialize(), sim });
+ h.handle({ type:'edit', seq:2, edit:{ t:'road', a:{ x:n-12,y:m }, b:{ x:n-12,y:m+3 } } });
+ h.advance();
+ const snapshot = posted.filter((msg): msg is Snapshot => msg.type==='state').at(-1)!;
+ assert.equal(structuredClone(snapshot).sim.scenarioStage, 1);
+ h.handle({ type:'dump', id:3 });
+ const dump = structuredClone(posted.at(-1)!);
+ assert.ok(dump.type==='dump');
+ const next = host();
+ next.h.handle({ type:'load', seq:1, city:dump.city, sim:dump.sim });
+ assert.equal(next.h.sim.scenario, 'harbor');
+ assert.equal(next.h.sim.scenarioStage, 1);
+ cloneAll(posted);
+});
 
 test('story choices and newly awarded plaques survive worker snapshots and dumps', () => {
  const { h, posted } = host(), c = createEmpty(32), s = newState();

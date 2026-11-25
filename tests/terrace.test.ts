@@ -193,7 +193,7 @@ test('elevation-aware tile and building picking work across all four camera faci
 });
 
 test('save v56 round-trips terrace preset and elevation, migrates v55, rejects invalid terrain/mixed footprints, and clones through SimHost', () => {
- assert.equal(SAVE_VERSION, 56);
+ assert.equal(SAVE_VERSION, 57);
  const city = createNew(256, { preset: 'terrace', seed: 77 });
  const sim = newState();
  const stored = toStored({ city: city.serialize(), sim, savedAt: 1 });
@@ -204,7 +204,7 @@ test('save v56 round-trips terrace preset and elevation, migrates v55, rejects i
  // v55 migration preserves plain city cleanly.
  const plain = createNew(256, { preset: 'plain', seed: 11 });
  const v55 = { ...toStored({ city: plain.serialize(), sim, savedAt: 1 }), version: 55 };
- assert.equal(migrate(v55).version, 56);
+ assert.equal(migrate(v55, 56).version, 56);
  assert.equal(readSave(v55).city.land?.preset, 'plain');
 
  // Reject terrain value > 3.

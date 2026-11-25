@@ -538,6 +538,16 @@ dialog p{color:var(--muted)}
 #welcome .slot b{color:var(--ink);font-weight:600;margin-right:6px}
 #welcome .slot.current{outline:1.5px solid var(--outline)}
 #welcome .city-name-row{margin-top:var(--sp-3)}
+.new-city-tabs{display:inline-flex;margin:var(--sp-2) 0}
+.new-city-tabs button[aria-selected="true"]{background:var(--ink);color:var(--paper)}
+.scenario-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:6px}
+.scenario-options .preset{white-space:normal}
+.scenario-preview,.scenario-goals{font-size:var(--fs-body);line-height:1.55}
+.scenario-preview p{margin-bottom:4px}
+.scenario-preview ol,.scenario-goals{padding-inline-start:1.5em;margin:0}
+.scenario-preview li+li,.scenario-goals li+li{margin-top:4px}
+.scenario-goals [aria-current]{font-weight:600;color:var(--ink)}
+#open-scenario[hidden]{display:none}
 
 /* Map expansion (#58) */
 #expand-bar{position:fixed;top:calc(var(--top) + 4px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:var(--sp-3);padding:8px 14px;border-radius:var(--r-md);font-size:var(--fs-min);color:var(--muted);z-index:18;max-width:calc(100vw - 24px);background:var(--paper);border:1.5px solid var(--outline);box-shadow:var(--shadow-1)}

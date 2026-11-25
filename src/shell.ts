@@ -15,6 +15,7 @@ import { ROAD_LEVELS, ROAD_ORDER } from './roads';
 import { TRANSIT, LANE_COST, MODES, TRACK, TUNNEL } from './transit';
 import { PRESET_LABEL } from './core';
 import { CHALLENGES } from './challenges';
+import { newCityTabs, scenarioPicker, scenarioDialogMarkup } from './scenarioui';
 const PRESET_HINT = { plain: zh('一整片平地'), valley: zh('一条河穿过，要架桥'), bay: zh('西南面临海'), terrace: zh('一至二阶台地与坡道') } as const;
 import { TOOLS, TOOL_INFO, SPEED_GLYPH, DENSITIES, INDUSTRIES, GREENS, ICON, LAYERS, LAYER_ICON, INFO_RAIL, RAIL_LAYERS } from './tools';
 import { helpParagraphs } from './hints';
@@ -37,6 +38,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div class="speeds seg" role="group" aria-label="${zh`游戏速度`}">${[1,2,3].map(i=>`<button data-speed="${i}" aria-pressed="${i===1}" class="${i===1?'active':''}">${SPEED_GLYPH[i]}</button>`).join('')}</div></div>
  <div class="top-actions">
  ${rotationButtons()}
+ <button type="button" id="open-scenario" class="chip" aria-haspopup="dialog" aria-controls="scenario-dialog" hidden></button>
  <button id="btn-settings" class="chip" aria-pressed="false" aria-controls="drawer-settings">${zh`设置`}</button>
  <button id="sound" class="chip round" aria-label="${zh`声音`}" aria-pressed="true">♪</button><button id="help" class="chip round" aria-label="${zh`操作说明`}">?</button><button id="hide-ui" class="chip round" aria-label="${zh`隐藏界面 · H`}" title="${zh`隐藏界面 · H`}" aria-pressed="false">${ICON.eye}</button></div></header>
  <nav class="info-rail" aria-label="${zh`城市信息`}">${INFO_RAIL.map(([id,icon,label,act])=>`<button type="button" id="rail-${id}" class="info-btn" data-info="${act}" aria-label="${label}"><span class="info-icon" aria-hidden="true">${icon}</span><b id="${id}">—</b>${id==='jobs'?zh('<small id="tourists">游客 0/天</small>'):''}<span class="info-tip">${label}</span></button>`).join('')}
@@ -112,11 +114,15 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <dialog id="welcome" aria-labelledby="welcome-title"><button type="button" id="welcome-close" class="icon-btn close" aria-label="${zh`关闭`}" hidden>✕</button><h2 id="welcome-title">${zh`欢迎来到梦城`}</h2><p id="welcome-intro">${zh`一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。`}</p>
  <section id="city-list-box" hidden><div class="eyebrow">${zh`我的城市`}</div><ul class="slots" id="city-list" aria-label="${zh`我的城市`}"></ul><p class="note soft" id="persist-note" hidden></p></section>
  <label class="row city-name-row">${zh`新城市名称`} <input id="new-name" type="text" maxlength="24" placeholder="${zh`给城市起个名字`}" autocomplete="off"></label>
+ ${newCityTabs()}
+ <div id="regular-start" role="tabpanel" aria-labelledby="regular-tab">
  <div class="row preset-row" role="radiogroup" aria-label="${zh`新城市玩法`}"><span>${zh`玩法`}</span><label class="preset"><input type="radio" name="new-mode" value="build" checked>${zh`经营`}<small>${zh`¥20,000 起步`}</small></label><label class="preset"><input type="radio" name="new-mode" value="free">${zh`自由建造`}<small>${zh`资金不限`}</small></label><label class="preset"><input type="radio" name="new-mode" value="challenge">${zh`挑战`}<small>${zh`五张图`}</small></label></div>
  <div class="row preset-row challenge-row" id="challenge-row" role="radiogroup" aria-label="${zh`挑战地图`}" hidden><span>${zh`地图`}</span>${CHALLENGES.map((c,i)=>`<label class="preset"><input type="radio" name="new-challenge" value="${c.id}"${i===0?' checked':''}>${c.name}</label>`).join('')}</div>
  <p class="note challenge-line" id="challenge-line" hidden></p>
  <div class="row preset-row" id="preset-row" role="radiogroup" aria-label="${zh`新城市地形`}"><span>${zh`地形`}</span>${(['plain','valley','bay','terrace'] as const).map((k,i)=>`<label class="preset"><input type="radio" name="new-preset" value="${k}"${i===0?' checked':''}>${PRESET_LABEL[k]}<small>${PRESET_HINT[k]}</small></label>`).join('')}</div>
- <div class="choices"><button id="start-guided" class="btn primary">${zh`从一片空地开始`} <small>${zh`带新手引导`}</small></button><button id="start-demo" class="btn">${zh`先逛逛银杏街区`} <small>${zh`已经建好的示例`}</small></button></div></dialog>
+ <div class="choices"><button id="start-guided" class="btn primary">${zh`从一片空地开始`} <small>${zh`带新手引导`}</small></button><button id="start-demo" class="btn">${zh`先逛逛银杏街区`} <small>${zh`已经建好的示例`}</small></button></div></div>
+ ${scenarioPicker()}</dialog>
+ ${scenarioDialogMarkup()}
  <dialog id="event-dialog"><small class="eyebrow">${zh`城市小事`}</small><h2 id="event-title"></h2><p id="event-body"></p><p id="event-place" class="event-place"></p><div class="choices" id="event-choices"></div></dialog>
  <dialog id="industry-dialog" class="industry-dialog" aria-labelledby="industry-title"><button type="button" class="icon-btn close" id="industry-close" aria-label="${zh`关闭`}">✕</button><h2 id="industry-title">${zh`产业`}</h2><div class="ind-legend" aria-label="${zh`流量图图例`}"><span><i class="ind-key local"></i>${zh`城里产`}</span><span><i class="ind-key outside"></i>${zh`城外`}</span><span><i class="ind-key gap"></i>${zh`没买到`}</span></div><div id="industry-rows" class="ind-rows"></div></dialog>
  <dialog id="service-dialog" class="service-dialog" aria-labelledby="service-title"><button type="button" class="icon-btn close" id="service-close" aria-label="${zh`关闭`}">✕</button><small class="eyebrow">${zh`公共服务`}</small><h2 id="service-title">${zh`设施预算与覆盖`}</h2><p class="ind-sub">${zh`各项服务的预算只影响该项覆盖与维护费；点「最缺」定位到最需要的街区。`}</p><div id="service-rows" class="svc-rows"></div></dialog>
