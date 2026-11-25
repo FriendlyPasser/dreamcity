@@ -10,10 +10,20 @@ function pauseNote(){
   setAttribute(key:string,value:string){attrs.set(key,value);},getAttribute(key:string){return attrs.get(key);}};
 }
 
+function mockControls(button:unknown,note:unknown){
+ const old=Object.getOwnPropertyDescriptor(globalThis,'document'),oldStorage=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+ const picker={value:'',onchange:()=>{}},values=new Map<string,string>();
+ Object.defineProperty(globalThis,'document',{configurable:true,value:{querySelector:(s:string)=>s==='#auto-build'?button:s==='#auto-build-strategy'?picker:note}});
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(k:string)=>values.get(k)??null,setItem:(k:string,v:string)=>values.set(k,v)}});
+ return ()=>{
+  if(old)Object.defineProperty(globalThis,'document',old);else Reflect.deleteProperty(globalThis,'document');
+  if(oldStorage)Object.defineProperty(globalThis,'localStorage',oldStorage);else Reflect.deleteProperty(globalThis,'localStorage');
+ };
+}
+
 test('daily mode retries pauses, skips paused days, suppresses automatic undo and stops on load',()=>{
  const button={textContent:'',onclick:()=>{},setAttribute(_key:string,value:string){pressed=value;}},note=pauseNote();let pressed='false';
- const old=Object.getOwnPropertyDescriptor(globalThis,'document');
- Object.defineProperty(globalThis,'document',{configurable:true,value:{querySelector:(s:string)=>s==='#auto-build'?button:note}});
+ const restore=mockControls(button,note);
  try{
   const city=new City(16),sim=newState(1);city.roads[8*16]=1;sim.demand={r:1,c:0,i:0};sim.money=0;
   const view={city,sim,speed:1,seq:0};let edits=0;
@@ -28,13 +38,12 @@ test('daily mode retries pauses, skips paused days, suppresses automatic undo an
   assert.equal(ui.ack({type:'ack',seq:2,t:'zone',result:{ok:true}}).undo,undefined);assert.equal(note.textContent,'');assert.equal(note.title,'');
   button.onclick();sim.day++;ui.tick();assert.equal(edits,2);assert.equal(pressed,'false');assert.equal(note.title,'');
   button.onclick();ui.stop();sim.day++;ui.tick();assert.equal(edits,2);assert.equal(pressed,'false');assert.equal(note.title,'');
- }finally{if(old)Object.defineProperty(globalThis,'document',old);else Reflect.deleteProperty(globalThis,'document');}
+ }finally{restore();}
 });
 
 test('pause detail toggles on activation, survives daily retries and exposes the full accessible label',()=>{
  const button={textContent:'',onclick:()=>{},setAttribute(){}},note=pauseNote();
- const old=Object.getOwnPropertyDescriptor(globalThis,'document');
- Object.defineProperty(globalThis,'document',{configurable:true,value:{querySelector:(s:string)=>s==='#auto-build'?button:note}});
+ const restore=mockControls(button,note);
  try{
   const city=new City(16),sim=newState(1);sim.money=0;sim.demand={r:1,c:0,i:0};
   const view={city,sim,speed:1,seq:0};
@@ -55,5 +64,5 @@ test('pause detail toggles on activation, survives daily retries and exposes the
   note.onclick();assert.equal(note.textContent,note.title);assert.equal(note.getAttribute('aria-label'),note.textContent);
   note.onclick();assert.ok(note.getAttribute('aria-label')!.startsWith(note.textContent));
   sim.budgets.utility=1;sim.day++;ui.tick();assert.equal(note.hidden,true);assert.equal(note.title,'');assert.equal(note.getAttribute('aria-label'),'');
- }finally{if(old)Object.defineProperty(globalThis,'document',old);else Reflect.deleteProperty(globalThis,'document');}
+ }finally{restore();}
 });

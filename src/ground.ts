@@ -11,6 +11,7 @@ import { trashRatio, trashSource } from './garbage';
 import { airportIn } from './airport';
 import { Fades } from './transitions';
 import { wildGround } from './terrain';
+import { approachesRoadCrossing, AVENUE_TRACK_HALF_WIDTH, BUS_LANE_INNER_EDGES } from './roadmarkings';
 
 export type CoveragePreview={kind:ServiceKind|'highschool'|'library';cov:Float32Array;gain:Float32Array}|null;
 type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;layer:Layer;coveragePreview:CoveragePreview;camera:{zoom:number;facing?:Facing}};
@@ -90,19 +91,19 @@ function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
  const lamp=(px:number,py:number)=>{const q=iso(px,py);lamps.ellipse(q.x,q.y,26,13).fill({color:0xffe2a0,alpha:.22});lamps.ellipse(q.x,q.y,13,6.5).fill({color:0xfff0c4,alpha:.35});};
  if(sh.alongX){if(!isRoad(x,y-1)&&x%4===0)lamp(x+.5,y+.2);if(!isRoad(x,y+1)&&x%4===2)lamp(x+.5,y+.8);}
  else{if(!isRoad(x-1,y)&&y%4===0)lamp(x+.2,y+.5);if(!isRoad(x+1,y)&&y%4===2)lamp(x+.8,y+.5);}
- const alongX=sh.alongX,crossAt=(dx:number,dy:number)=>isRoad(x+dx,y+dy)&&roadShape(city,x+dx,y+dy).cross;
- if(alongX?crossAt(1,0)||crossAt(-1,0):crossAt(0,1)||crossAt(0,-1)){for(let k=0;k<4;k++){const t=.08+k*.24;alongX?quad(ground,x+.2,y+t,x+.8,y+t+.13,0xfdfbf5):quad(ground,x+t,y+.2,x+t+.13,y+.8,0xfdfbf5);}return;}
+ const alongX=sh.alongX;
+ if(approachesRoadCrossing(city,x,y,alongX)){for(let k=0;k<4;k++){const t=.08+k*.24;alongX?quad(ground,x+.2,y+t,x+.8,y+t+.13,0xfdfbf5):quad(ground,x+t,y+.2,x+t+.13,y+.8,0xfdfbf5);}return;}
  // Centre dashes: mid-tile on a single lane, on the seam between lanes on a wide road.
  const lane=(dx:number,dy:number)=>{if(!isRoad(x+dx,y+dy))return false;const s=roadShape(city,x+dx,y+dy);return !s.cross&&(alongX?s.alongX:s.alongY);};
  const before=alongX?lane(0,-1):lane(-1,0),after=alongX?lane(0,1):lane(1,0);
  if(level===3){
   // Bus lane (#108): the curb-side lane painted a soft brick red, with a white edge line and a 「BUS」-like dash every other tile.
-  if(laneTiles[y*city.size+x]&1){const red=0xd9876a;
-   if(alongX){if(!isRoad(x,y-1)){quad(ground,x,y,x+1,y+.33,red,.55);if(x%2===0)quad(ground,x+.3,y+.12,x+.7,y+.21,0xfdfbf5,.9);}if(!isRoad(x,y+1)){quad(ground,x,y+.67,x+1,y+1,red,.55);if(x%2===0)quad(ground,x+.3,y+.79,x+.7,y+.88,0xfdfbf5,.9);}}
-   else{if(!isRoad(x-1,y)){quad(ground,x,y,x+.33,y+1,red,.55);if(y%2===0)quad(ground,x+.12,y+.3,x+.21,y+.7,0xfdfbf5,.9);}if(!isRoad(x+1,y)){quad(ground,x+.67,y,x+1,y+1,red,.55);if(y%2===0)quad(ground,x+.79,y+.3,x+.88,y+.7,0xfdfbf5,.9);}}
+  if(laneTiles[y*city.size+x]&1){const red=0xd9876a,[near,far]=BUS_LANE_INNER_EDGES;
+   if(alongX){if(!isRoad(x,y-1)){quad(ground,x,y,x+1,y+near,red,.55);if(x%2===0)quad(ground,x+.3,y+.12,x+.7,y+.21,0xfdfbf5,.9);}if(!isRoad(x,y+1)){quad(ground,x,y+far,x+1,y+1,red,.55);if(x%2===0)quad(ground,x+.3,y+.79,x+.7,y+.88,0xfdfbf5,.9);}}
+   else{if(!isRoad(x-1,y)){quad(ground,x,y,x+near,y+1,red,.55);if(y%2===0)quad(ground,x+.12,y+.3,x+.21,y+.7,0xfdfbf5,.9);}if(!isRoad(x+1,y)){quad(ground,x+far,y,x+1,y+1,red,.55);if(y%2===0)quad(ground,x+.79,y+.3,x+.88,y+.7,0xfdfbf5,.9);}}
   }
   // Lane lines a third of the way in from each side, a double centre line on the seam of a two-tile avenue, trees on the verge.
-  for(const t of [.33,.67])line(ground,alongX?iso(x+.15,y+t):iso(x+t,y+.15),alongX?iso(x+.55,y+t):iso(x+t,y+.55),0xfdfbf5,1.6);
+  for(const t of BUS_LANE_INNER_EDGES)line(ground,alongX?iso(x+.15,y+t):iso(x+t,y+.15),alongX?iso(x+.55,y+t):iso(x+t,y+.55),0xfdfbf5,1.6);
   if(before)for(const d of [-.025,.025])line(ground,alongX?iso(x,y+d):iso(x+d,y),alongX?iso(x+1,y+d):iso(x+d,y+1),0xf2cf72,1.3);
   if(detail&&(alongX?x:y)%3===1){if(alongX){if(!isRoad(x,y-1))tree(x+.5,y-.12);if(!isRoad(x,y+1))tree(x+.5,y+1.12);}else{if(!isRoad(x-1,y))tree(x-.12,y+.5);if(!isRoad(x+1,y))tree(x+1.12,y+.5);}}
   return;
@@ -120,7 +121,7 @@ function paintTrack(x:number,y:number,detail:boolean){
  const sh=roadShape(city,x,y),avenue=city.level(x,y)===3,open=sh.cross||(!sh.alongX&&!sh.alongY);
  let dirs=([[1,0],[-1,0],[0,1],[0,-1]] as const).filter(([dx,dy])=>has(dx,dy)&&(open||(sh.alongX?dy===0:dx===0))).map(d=>[d[0],d[1]] as [number,number]);
  if(!dirs.length)dirs=sh.alongY&&!sh.alongX?[[0,1],[0,-1]]:[[1,0],[-1,0]];
- const w=avenue?.21:.15,bed=avenue?(season==='winter'?0xe3ebe2:season==='autumn'?0xc9cf8a:0x9fcf94):0xc2b9ad,cx=x+.5,cy=y+.5;
+ const w=avenue?AVENUE_TRACK_HALF_WIDTH:.15,bed=avenue?(season==='winter'?0xe3ebe2:season==='autumn'?0xc9cf8a:0x9fcf94):0xc2b9ad,cx=x+.5,cy=y+.5;
  quad(ground,cx-w,cy-w,cx+w,cy+w,bed,.95);
  for(const [dx,dy] of dirs)quad(ground,dx<0?x:dx>0?cx:cx-w,dy<0?y:dy>0?cy:cy-w,dx<0?cx:dx>0?x+1:cx+w,dy<0?cy:dy>0?y+1:cy+w,bed,.95);
  for(const [dx,dy] of dirs){const px=-dy,py=dx;

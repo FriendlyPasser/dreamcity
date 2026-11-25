@@ -94,6 +94,38 @@ test('数字键切换工具，Esc 依次关闭建筑卡 / 抽屉，再回到浏�
   await expect(page.locator('[data-tool="select"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('I 和浏览时 Alt + 点击可拾取大道，不修改地图', async ({ page, game }) => {
+  await game.boot();
+  await game.look(182, 131, .8);
+  await game.tool('road');
+  await page.locator('[data-road-level="3"]').click();
+  await game.drag([180, 131], [184, 131]);
+  await game.settled();
+  expect((await game.tile(182, 131)).level).toBe(3);
+  await game.tool('erase');
+  const toast=page.locator('#toast');
+  const armingHint='吸管：点击要拾取的道路、建筑或设施。';
+  await page.keyboard.press('i');
+  await expect(toast).toHaveText(armingHint);
+  await page.keyboard.press('Escape');
+  await expect(toast).toHaveText('');
+  await expect(page.locator('[data-tool="erase"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('i');
+  await expect(toast).toHaveText(armingHint);
+  await game.clickTile(182, 131);
+  await expect(toast).toHaveText('');
+  await expect(page.locator('[data-tool="road"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-road-level="3"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-road-level="2"]').click();
+  await game.tool('select');
+  await page.keyboard.down('Alt');
+  await game.clickTile(182, 131);
+  await page.keyboard.up('Alt');
+  await expect(page.locator('[data-tool="road"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-road-level="3"]')).toHaveAttribute('aria-pressed', 'true');
+  expect((await game.tile(182, 131)).level).toBe(3);
+});
+
 test('双指捏合围绕移动的中心缩放，取消铺路预览且不建路', async ({ page, game }) => {
   await game.boot();
   await game.newCity();

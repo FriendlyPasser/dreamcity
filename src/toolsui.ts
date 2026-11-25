@@ -26,7 +26,8 @@ import { METRO_TOOLS, UndergroundView, metroHint, metroStationCostTag, tunnelCos
 import { GroundChunks, type CoveragePreview } from './ground';
 import { Vehicles } from './vehicles';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
-import { screenWorld as pickWorld, cell as pickCell, hitBuilding as pickBuilding } from './input';
+import { screenWorld as pickWorld, cell as pickCell, hitBuilding as pickBuilding, mapPoint } from './input';
+import { eyedropperTarget } from './eyedropper';
 import { Sound } from './audio';
 import { MILESTONES, canUse, unlockLevel } from './progress';
 import { TOOL_INFO, DENSITIES, INDUSTRIES, GREENS, ZONE_COLOR, LAYERS, BAD_HIGH, type Tool, type Layer } from './tools';
@@ -82,6 +83,7 @@ type ToolsUIActions={
  zoneFor:(t: Tool) => Zone | undefined;
  edit:(e: Edit, undoing?: UndoEntry | undefined) => EditResult;
  status:(s: string) => void;
+ dismissStatus:(s: string) => void;
  fail:(s: string) => void;
  closeDrawers:() => void;
  party:(size: CelebSize) => void;
@@ -99,6 +101,30 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  const cell=(x:number,y:number)=>pickCell(view.camera,x,y);
  const clampCell=(p:Point)=>clampTo(view.city,p);
  const hitBuilding=(x:number,y:number)=>pickBuilding(view.camera,view.ordered,x,y);
+ let eyedropper=false;
+ function setEyedropper(on:boolean){
+  if(eyedropper===on)return;
+  eyedropper=on;
+  const hint=zh('吸管：点击要拾取的道路、建筑或设施。');
+  if(on)actions.status(hint);
+  else actions.dismissStatus(hint);
+  view.app.canvas.style.cursor=on||view.tool!=='select'?'crosshair':'grab';
+  paintHover();
+ }
+ function pickTool(screen:Point){
+  const {camera,underground}=view,{x,y}=screen,p=mapPoint(camera,x,y);
+  const target=eyedropperTarget(view.city,view.sim,p,hitBuilding(x,y),underground.on);
+  setEyedropper(false);
+  if(target==='locked'){actions.status(zh('吸管：尚未解锁。'));return;}
+  if(!target){actions.status(zh('吸管：这里没有可拾取的建造工具。'));return;}
+  if(target.tool==='road')view.roadLevel=target.level;
+  if(target.tool==='transit')view.transitMode=target.mode;
+  if(target.tool==='zoneR')view.resZone=target.zone;
+  if(target.tool==='zoneI')view.indZone=target.zone;
+  if(target.tool==='service')view.serviceKind=target.kind;
+  selectTool(target.tool);
+  actions.hideBuildingCard();
+ }
  // --- Tools -----------------------------------------------------------------
  const roadPlan=(a:Point,b:Point)=>planRoad(view.city,view.sim.money,a,b,view.roadLevel);
  const placementSim=()=>view.payInParts&&canInstall(view.sim,placementCost())?{...view.sim,money:Math.max(view.sim.money,placementCost())}:view.sim;
@@ -357,6 +383,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  function repaintInfoChunks(ids:Set<number>){view.groundChunks.repaintInfoChunks(ids);}
  function paintHover(){
   const iso=project(view.camera.facing);view.overlay.clear();view.overlay.alpha=1;updateInspection();let tag:{text:string;bad:boolean}|null=null;
+  if(eyedropper){showCostTag(null);clearServicePreview();return;}
   if(view.expandView){paintExpand();return;}
   if(!view.hover){showCostTag(null);if(view.tool==='service')clearServicePreview();return;}
   const auster=!view.sim.free&&view.sim.austerity.active;
@@ -395,7 +422,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  }
  function expandText(){const left=expandLeft(view.city,view.sim.milestone),all=view.city.blocks**2,n=openCount(view.city);
   return n>=all?zh('整张地图都已开放。'):zh`已开放 ${n} / ${all} 块 · 扩张名额 ${left} · 下一块 ${yuan(expandPrice(view.city))}`;}
- function setExpandView(on:boolean){if(on&&view.tool!=='select')selectTool('select');view.expandView=on;$('#expand-bar').hidden=!on;refreshExpand();actions.closeDrawers();paintHover();actions.updateGuide();
+ function setExpandView(on:boolean){if(on&&view.tool!=='select')selectTool('select');if(on&&eyedropper)setEyedropper(false);view.expandView=on;$('#expand-bar').hidden=!on;refreshExpand();actions.closeDrawers();paintHover();actions.updateGuide();
   if(on)actions.status(openCount(view.city)>=view.city.blocks**2?zh('整张地图都已开放。'):zh('扩张：点击绿色框里的地块买下它。Esc 或「完成」退出。'));}
  function refreshExpand(){const rule=expandRule(view.sim),t=rule||expandText(),all=openCount(view.city)>=view.city.blocks**2,n=$('#expand-note');
   n.textContent=rule?zh('⊘ 不能扩张'):all?'':t;n.hidden=!rule&&all;if(rule)n.title=rule;else n.removeAttribute('title');$('#expand-open').title=rule||(all?zh('整张地图都已开放'):zh('查看和购买相邻的地块'));if(view.expandView)$('#expand-text').textContent=zh`扩张 · ${t}`;}
@@ -407,6 +434,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  $('#expand-open').onclick=()=>setExpandView(true);
  $('#expand-done').onclick=()=>setExpandView(false);
  function selectTool(t:Tool){
+  setEyedropper(false);
   if(t!=='select'&&view.expandView){view.expandView=false;$('#expand-bar').hidden=true;}
   if(t!==view.tool)view.payInParts=false;
   if(view.tool==='service'&&t!=='service'){clearServicePreview();setLayer(view.layerBeforeService);}
@@ -425,6 +453,9 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   renderLines,
   inspectAt,
   selectTool,
+  get eyedropper(){return eyedropper;},
+  setEyedropper,
+  pickTool,
   selectService,
   clearServicePreview,
   setLayer,

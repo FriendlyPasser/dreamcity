@@ -4,7 +4,8 @@ import { heightOf } from './art';
 import { PanKeys, isModifier, isTypingTarget } from './keys';
 
 export function screenWorld(camera:Camera,x:number,y:number){return {x:(x-camera.x)/camera.zoom,y:(y-camera.y)/camera.zoom};}
-export function cell(camera:Camera,x:number,y:number){const p=screenWorld(camera,x,y),q=unproject(p.x,p.y,camera.facing);return {x:Math.floor(q.x),y:Math.floor(q.y)};}
+export function mapPoint(camera:Camera,x:number,y:number){const p=screenWorld(camera,x,y);return unproject(p.x,p.y,camera.facing);}
+export function cell(camera:Camera,x:number,y:number){const p=mapPoint(camera,x,y);return {x:Math.floor(p.x),y:Math.floor(p.y)};}
 export function hitBuilding(camera:Camera,ordered:readonly Building[],x:number,y:number){const p=screenWorld(camera,x,y),f=camera.facing??0;for(let i=ordered.length-1;i>=0;i--){const b=ordered[i];
  if(b.kind==='tree'||b.kind==='decor'){
   const o=project(f)(b.x+.5,b.y+.5),dx=p.x-o.x,dy=p.y-o.y;
@@ -55,11 +56,11 @@ export class PointerGesture {
  }
  reset(){this.down=null;this.pointers.clear();this.multiTouch=false;this.pinch=null;}
 }
-export type KeyCommand='undo'|'redo'|'debug'|'escape'|'sound'|'ui'|'underground'|'grid'|'pause'|'rotate-left'|'rotate-right';
+export type KeyCommand='undo'|'redo'|'debug'|'escape'|'sound'|'ui'|'underground'|'grid'|'pause'|'rotate-left'|'rotate-right'|'eyedropper';
 type InputCallbacks={
  camera:()=>Camera; panMode:()=>boolean; dragMode:()=>boolean; dialogOpen:()=>boolean; toolCount:number;
  pointer:(p:Point)=>void; pan:(p:Point)=>void; hover:(p:Point,screen:Point)=>void;
- dragStart:(p:Point)=>void; release:(p:Point,screen:Point,gesture:Release)=>void;
+ dragStart:(p:Point)=>void; release:(p:Point,screen:Point,gesture:Release,alt:boolean)=>void;
  cancel:()=>void; leave:()=>void; blur:()=>void; hidden:()=>void;
  zoom:(value:number,x:number,y:number,dx?:number,dy?:number)=>void; command:(command:KeyCommand)=>void; tool:(index:number)=>void;
 };
@@ -108,7 +109,7 @@ export class Input {
    this.primary=null;
    const release=this.gesture.release(this.space);
    if(!commit)c.cancel();
-   else if(release)c.release(cell(c.camera(),e.clientX,e.clientY),{x:e.clientX,y:e.clientY},release);
+   else if(release)c.release(cell(c.camera(),e.clientX,e.clientY),{x:e.clientX,y:e.clientY},release,e.altKey);
   };
   canvas.addEventListener('pointerup',e=>finish(e,true));
   canvas.addEventListener('pointercancel',e=>finish(e,false));
@@ -130,6 +131,7 @@ export class Input {
    if(!e.altKey&&(e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();c.command(e.shiftKey?'redo':'undo');return;}
    if(e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&k==='y'){e.preventDefault();c.command('redo');return;}
    if(e.key==='F3'){e.preventDefault();c.command('debug');return;}if(e.key==='Escape'){c.command('escape');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&this.panKeys.down(e))e.preventDefault();if(k==='m')c.command('sound');if(k==='h'&&!e.repeat)c.command('ui');if(k==='u'&&!e.repeat)c.command('underground');if(k==='g')c.command('grid');if(k==='x')this.xray=true;if(k==='p')c.command('pause');
+   if(k==='i'&&!e.repeat){e.preventDefault();c.command('eyedropper');}
    if((k==='q'||k==='e')&&!e.repeat){e.preventDefault();c.command(k==='q'?'rotate-left':'rotate-right');}const n=Number(e.key);if(n>=1&&n<=c.toolCount)c.tool(n-1);});
  }
  bindKeyRelease(){const c=this.callbacks;

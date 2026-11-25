@@ -159,3 +159,16 @@ test('自动建设按钮在各窗口可点击 @layout',async({page,game},info)=>
  await page.click('#auto-build');await expectClickable(page,['#auto-build']);
  await page.screenshot({path:`test-results/autobuild-${info.project.name}.png`});
 });
+
+test('自动建设策略可在各窗口切换，刷新后保留 @layout',async({page,game})=>{
+ await game.boot();
+ const strategy=page.getByRole('combobox',{name:'自动建设策略'});
+ await expectClickable(page,['#auto-build','#auto-build-strategy']);
+ await expect(strategy).toHaveValue('standard');
+ await expect(strategy.locator('option')).toHaveText(['标准混建','留绿建园','优先中低密']);
+ await strategy.selectOption('green');
+ await page.reload();
+ await expect(strategy).toHaveValue('green');
+ await strategy.selectOption('low-medium');
+ await expect(strategy).toHaveValue('low-medium');
+});
