@@ -10,7 +10,8 @@
 import { ZONE_OF, housesPeople, offersJobs, uses, type City } from './core';
 import { CHAINS, type Chains } from './chains';
 import { importShare, shelfPrice, tradePrice, type ChainBalance, type ChainGroup } from './goods';
-import type { Employment } from './traffic';
+import { buildingAccess, type Employment } from './traffic';
+import { TRAM_SHOP_BONUS, tramShopRoads, type TransitPlan } from './transit';
 import { resTaxRate, wealthTierOf } from './wealth';
 import { attendanceOf } from './health';
 import { airportAir } from './airport';
@@ -97,7 +98,7 @@ export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, ta
 }
 // Step two: books from the final balance (the second one when anyone was short of money). Homes get what they finally bought
 // and spent; businesses their turnover, stock, wages, tax and profit.
-export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<number, HomeBook>, employment: Employment, taxes: Taxes, childSpend = 0): Economy {
+export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<number, HomeBook>, employment: Employment, taxes: Taxes, childSpend = 0, transitPlan?: TransitPlan, access?: Int32Array, lineRiders?: readonly number[]): Economy {
  const grants = noFundingSpend();
  grants.childcare = childSpend;
  const firms = new Map<number, FirmBook>(), bs = list(bal), st = noEcon();
@@ -143,10 +144,19 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
   }
  });
  const campus = workingUniversity(city);
+ const tramRoads = tramShopRoads(transitPlan, lineRiders);
  for (const [id, b] of city.buildings) {
   const z = ZONE_OF[b.kind]; if (!offersJobs(z)) continue;
   const f = firm(id), wage = WAGE[z] ?? 0, u = uses(b), bill = u.c*(b.occ ?? 1)*(WAGE[2] ?? 0)+u.i*(b.occ ?? 1)*wage;
-  if (campus && (z === 2 || z === 6)) f.turnover *= 1+universityCustom(campus, b);
+  if (z === 2 || z === 6) {
+   let boost = campus ? universityCustom(campus, b) : 0;
+   if (tramRoads.size && access) {
+    const a = buildingAccess(city, b, access);
+    const scale = a >= 0 ? tramRoads.get(a) ?? 0 : 0;
+    if (scale > 0) boost += TRAM_SHOP_BONUS*scale;
+   }
+   if (boost > 0) f.turnover *= 1+boost;
+  }
   f.wages = (employment.filled.get(id) ?? 0)*wage;
   const jobs = (u.c+u.i)*(b.occ ?? 1), taxBase = Math.max(0, f.turnover-f.stock)*ECON.bizTax+jobs*ECON.jobTax;
   f.tax = taxBase*bizRate(taxes, z);

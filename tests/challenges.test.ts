@@ -244,7 +244,7 @@ test('city list: a challenge city names its map; a stamped one shows the stamp a
 // under its rules, through applyEdit, and each one stamps. The months are the reference in docs/challenges.md; a sim change
 // that moves them has to update that table too.
 // #109 garbage: the scripted player now pays for collection and landfill capacity as the town grows.
-const REFERENCE: Record<ChallengeId, number> = { island: 37, nosmoke: 17, shoestring: 7, coast: 13, buses: 24 };
+const REFERENCE: Record<ChallengeId, number> = { island: 37, nosmoke: 17, shoestring: 7, coast: 13, buses: 17 };
 test('challenge balance: the scripted player completes every map, in its reference months, without breaking a rule', () => {
  for (const ch of CHALLENGES) {
   const log: string[] = [], r = playChallenge(ch.id, PLAYS[ch.id], REFERENCE[ch.id]+2, log);
@@ -254,7 +254,7 @@ test('challenge balance: the scripted player completes every map, in its referen
   assert.deepEqual(log.filter(l => l.includes(`「${ch.name}」`)), [], ch.id);
   if (ch.id === 'island' || ch.id === 'coast') assert.ok(r.rows.at(-1)!.bridges > 0, ch.id);
   if (ch.id === 'buses') {
-   const setup = playChallenge('buses', PLAYS.buses, 23);
+   const setup = playChallenge('buses', PLAYS.buses, REFERENCE.buses-1);
    for (const riding of [0, 1, 2]) {
     const city = City.from(setup.city.serialize()), s = structuredClone(setup.sim), original = structuredClone(s.lines);
     const emptyStops = [82, 85, 88].map(x => city.place('stop', x, 126)!.id);
@@ -266,7 +266,7 @@ test('challenge balance: the scripted player completes every map, in its referen
     assert.equal(s.chDone, 0, 'adjusted stops never stamp mid-month');
     const result = step(city, s);
     assert.equal(result.monthEnd, true);
-    assert.equal(s.chDone, riding === 2 ? 1 : 0, `${riding} ridden lines on the same month-23 challenge setup`);
+    assert.equal(s.chDone, riding === 2 ? 1 : 0, `${riding} ridden lines on the same month-${REFERENCE.buses-1} challenge setup`);
     if (!riding) assert.equal(s.riders, 0);
     else assert.ok(s.riders > 0);
    }

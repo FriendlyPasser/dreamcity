@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo } from '../src/core';
 import { newState, step, analyze, type SimState } from '../src/sim';
-import { computeTraffic, roadAccess, roadComponents } from '../src/traffic';
+import { computeTraffic, roadAccess, roadComponents, parkingPenalty, PARKING_PENALTY } from '../src/traffic';
 import { applyEdit, beginUndo, finishUndo, type Edit } from '../src/edits';
-import { planTransit, planLine, vehiclesFor, MODES, TRANSIT, LINE_COLORS, MAX_LINES } from '../src/transit';
+import { planTransit, planLine, vehiclesFor, MODES, TRANSIT, LINE_COLORS, MAX_LINES, Seats, busShare, captiveTransitShare, CAPTIVE_TRANSIT, tramShopRoads, TRAM_SHOP_BONUS, TRAM_SHOP_MIN_RIDERS, TRAM_SHOP_FULL_RIDERS } from '../src/transit';
 import { toggleStop, draftLine, draftText, lineListHtml, routeColors } from '../src/transitui';
 import { readSave, loadCity, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { MILESTONES } from '../src/progress';
@@ -170,4 +170,85 @@ test('transit: stop and line edits predicted on the main thread match the worker
  const day = snaps.at(-1)!;
  assert.ok(day.sim.riders > 0, 'the worker counts riders');
  assert.ok(day.analysis!.transit.plan.lines[0].ok);
+});
+
+test('transit: deterministic error-diffusion remainder carries fractional OD demand without consuming RNG', () => {
+ const { c, a, b } = corridor(40), plan = ride(c, [a, b]);
+ const from = plan.lines[0].stopRoad[0], to = plan.lines[0].stopRoad[1];
+ const run = () => {
+  const seats = new Seats(plan);
+  let total = 0;
+  for (let k = 0; k < 20; k++) total += seats.board(from, to, 1, 20, 'mid', .15)?.n ?? 0;
+  return total;
+ };
+ const first = run(), second = run();
+ assert.equal(first, second, 'deterministic across runs');
+ assert.ok(first > 0, `expected accumulated fractional riders > 0, got ${first}`);
+ // Fractional demand (e.g., tourist trips < 1) must still keep all boarding totals integral for save validation.
+ const fracSeats = new Seats(plan);
+ for (let k = 0; k < 5; k++) {
+  const b = fracSeats.board(from, to, .6, 20, 'mid', .15);
+  assert.ok(!b || (Number.isInteger(b.n) && b.n <= .6));
+ }
+ assert.ok(Number.isInteger(fracSeats.total));
+ assert.ok(fracSeats.riders.every(r => Number.isInteger(r)));
+});
+
+test('transit: captive transit share prioritizes children, seniors and poor households over rich working-age homes', () => {
+ const poorFam = captiveTransitShare([.3, .5, .2], 'poor');
+ const midFam = captiveTransitShare([.3, .5, .2], 'mid');
+ const richAdults = captiveTransitShare([0, 1, 0], 'rich');
+ const richSeniors = captiveTransitShare([0, .4, .6], 'rich');
+ assert.ok(poorFam > midFam && midFam > richSeniors && richSeniors > richAdults);
+ assert.equal(richAdults, 0);
+ assert.ok(poorFam <= CAPTIVE_TRANSIT.maxCaptive);
+ assert.ok(busShare(45, 20, MODES.bus, 0, 0, poorFam) > busShare(45, 20, MODES.bus, 0, 0, 0));
+});
+
+test('transit: dense occupied destinations incur parking-search delay that lifts transit ridership', () => {
+ assert.equal(parkingPenalty({ kind: 'cottage', floors: 1, occ: 1 }), 0);
+ assert.equal(parkingPenalty({ kind: 'shop', floors: 3, occ: .3 }), 0);
+ assert.equal(parkingPenalty({ kind: 'shop', floors: 3, occ: 1 }), PARKING_PENALTY);
+ assert.equal(parkingPenalty({ kind: 'highrise', floors: 5, occ: 1 }), PARKING_PENALTY);
+ const { c, a, b } = corridor(40), plan = ride(c, [a, b]);
+ const from = plan.lines[0].stopRoad[0], to = plan.lines[0].stopRoad[1];
+ const s0 = new Seats(plan), s1 = new Seats(plan);
+ const r0 = s0.board(from, to, 200, 35, 'mid', 0, 0)?.n ?? 0;
+ const r1 = s1.board(from, to, 200, 35, 'mid', 0, PARKING_PENALTY)?.n ?? 0;
+ assert.ok(r1 > r0, `expected parking penalty to increase riders (${r1} > ${r0})`);
+});
+
+test('transit: busy tram corridor boosts nearby commercial turnover up to 8%, while bus and empty tram do not', () => {
+ const mk = (mode: 'bus' | 'tram', riders: number) => {
+  const c = new City(N), s = { ...newState(7), money: 50000, milestone: 3 };
+  for (let x = 0; x <= 80; x++) c.roads[20*N+x] = 1;
+  for (let x = 22; x < 34; x += 2) c.place('highrise', x, 18, 0, 0, { w: 2, d: 2, floors: 6 })!.occ = 1;
+  const shop = c.place('shop', 68, 18, 0, 0, { w: 2, d: 2, floors: 3 })!; shop.occ = 1;
+  for (let x = 70; x < 78; x += 2) c.place('shop', x, 18, 0, 0, { w: 2, d: 2, floors: 3 })!.occ = 1;
+  for (const x of [16, 36, 64, 76]) c.place('utility', x, 21);
+  if (mode === 'tram') {
+   for (let x = 20; x <= 76; x++) s.tracks.push(20*N+x);
+   const a = c.place('tramstop', 30, 21)!, b = c.place('tramstop', 70, 21)!;
+   s.lines.push({ id: 1, name: 'T1', color: LINE_COLORS[0], stops: [a.id, b.id], mode: 'tram', vehicles: 6 });
+  } else {
+   const a = c.place('stop', 30, 21)!, b = c.place('stop', 70, 21)!;
+   s.lines.push({ id: 1, name: 'B1', color: LINE_COLORS[0], stops: [a.id, b.id], vehicles: 6 });
+  }
+  const plan = planTransit(c, s.lines, 1, [], s.tracks);
+  return { c, s, shop, plan, roads: tramShopRoads(plan, [riders]) };
+ };
+ const bus = mk('bus', TRAM_SHOP_FULL_RIDERS);
+ assert.equal(bus.roads.size, 0);
+ const idleTram = mk('tram', TRAM_SHOP_MIN_RIDERS);
+ assert.equal(idleTram.roads.size, 0);
+ const busyTram = mk('tram', TRAM_SHOP_FULL_RIDERS);
+ assert.ok(busyTram.roads.size > 0);
+ assert.equal(busyTram.roads.get(20*N+70), 1);
+ const { c: cBus, s: sBus, shop: shopBus } = mk('bus', 0);
+ const { c: cTram, s: sTram, shop: shopTram } = mk('tram', 0);
+ const aBus = analyze(cBus, sBus), aTram = analyze(cTram, sTram);
+ assert.ok(aTram.traffic.transit.lines[0] > TRAM_SHOP_MIN_RIDERS, `tram riders ${aTram.traffic.transit.lines[0]}`);
+ const tBus = aBus.econ.firms.get(shopBus.id)!.turnover;
+ const tTram = aTram.econ.firms.get(shopTram.id)!.turnover;
+ assert.ok(tTram > tBus*(1+TRAM_SHOP_BONUS*.5), `tram shop turnover ${tTram} > bus ${tBus}`);
 });
