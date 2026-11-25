@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Graphics } from 'pixi.js';
 import { Ambience, chimneyActive, MAX_SMOKE } from '../src/ambience';
-import { drawBuilding, type Look } from '../src/art';
+import { drawBuilding, LIGHTHOUSE_BEAM_COLOR, type Look } from '../src/art';
 import { project } from '../src/camera';
 import { City, WATER } from '../src/core';
 import { vehicleLights } from '../src/vehicles';
@@ -35,6 +35,25 @@ test('water ripples stay inside the tile diamond and shift horizontally over tim
  g.clear();
  reflectedLight(g,light,[tile],.75,1);
  assert.notDeepEqual(paths(),before);
+ g.destroy();
+});
+
+test('lighthouse streaks stay in the two mirrored static fans', () => {
+ const g = new Graphics();
+ const light = {base:{x:0,y:0},light:{x:0,y:-107},width:24,color:0xffd391,beam:true};
+ const streaks = (x:number,y:number,time:number) => {
+  g.clear();
+  reflectedLight(g,light,[{x,y,distance:2}],time,1);
+  return fills(g).flatMap(i => typeof i.style==='object'&&i.style.color===LIGHTHOUSE_BEAM_COLOR
+   ? i.path.instructions.filter(p=>p.action==='rect').map(p=>p.data) : []);
+ };
+ for (const [x,y] of [[-96,15],[83,-12]]) {
+  const before=streaks(x,y,0);
+  assert.ok(before.length>0);
+  assert.deepEqual(streaks(x,y,2),before);
+ }
+ assert.deepEqual(streaks(-96,-25,0),[]);
+ assert.deepEqual(streaks(83,28,0),[]);
  g.destroy();
 });
 

@@ -1,4 +1,5 @@
 import type { Graphics } from 'pixi.js';
+import { LIGHTHOUSE_BEAM_COLOR, LIGHTHOUSE_FANS } from './art';
 import { project, type Facing } from './camera';
 import type { City, Point } from './core';
 
@@ -28,13 +29,13 @@ export function reflectedLight(g: Graphics, source: WaterLight, tiles: WaterTile
    const y=tile.y+k*5, dx=Math.sin(time*3+y*.15)*4;
    ripple(g,tile,y,light.x*.55+tile.x*.45+dx,(8+spread*.38)*(1-Math.abs(k)*.22),color,core*.32);
   }
-  if(beam){
-   const angle=time*.8, rayX=Math.cos(angle),rayY=Math.sin(angle);
-   const dx=tile.x-light.x,dy=(tile.y-base.y)/.48,along=dx*rayX+dy*rayY;
-   const cross=Math.abs(dx*rayY-dy*rayX);
-   if(along>0&&along<170&&cross<24)for(let k=-1;k<=1;k++){
-    ripple(g,tile,tile.y+k*7,tile.x+Math.sin(time*2+k)*5,23,color,strength*.29*(1-cross/24)*(1-along/190));
-   }
+  if(beam)for(const {dx,top,bottom,alpha:opacity} of LIGHTHOUSE_FANS)for(let k=-1;k<=1;k++){
+   const y=tile.y+k*7, dy=y-base.y;
+   const near=Math.max(0,(dy-.7)/-bottom,(dy+.7)/-top);
+   if(near>=1)continue;
+   const start=base.x+dx*near, end=base.x+dx, edge=30-2*Math.abs(y-tile.y);
+   const left=Math.max(Math.min(start,end),tile.x-edge),right=Math.min(Math.max(start,end),tile.x+edge);
+   if(right-left>1)ripple(g,tile,y,(left+right)/2,Math.min(23,right-left),LIGHTHOUSE_BEAM_COLOR,strength*opacity);
   }
  }
 }

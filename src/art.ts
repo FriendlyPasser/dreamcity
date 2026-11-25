@@ -1136,6 +1136,12 @@ function drawDecor(g:Graphics,variant:number,season:Season){
 // Landmarks (#78), 3×3: a red-and-white lighthouse with a keeper's cottage, a white gallery with a colonnade and a sculpture,
 // and a TV tower with an observation deck. Snow sits on their tops in winter; their lamps, windows and beacon glow at night.
 const SNOW=0xfdfcf8;
+export const LIGHTHOUSE_LANTERN={x:1.85,y:1.15,z:107};
+export const LIGHTHOUSE_FANS=[
+ {dx:-120,top:-26,bottom:8,alpha:.28},
+ {dx:96,top:-12,bottom:18,alpha:.18},
+];
+export const LIGHTHOUSE_BEAM_COLOR=0xfff4cf;
 function snowTop(g:Graphics,x:number,y:number,w:number,d:number,z:number){polygon(g,[iso(x+.04,y+.04,z),iso(x+w-.04,y+.04,z),iso(x+w-.04,y+d-.04,z),iso(x+.04,y+d-.04,z)],SNOW,false,.95);}
 function plaza(g:Graphics,season:Season,lawn:boolean){
  polygon(g,[iso(.06,.06),iso(2.94,.06),iso(2.94,2.94),iso(.06,2.94)],PAVING,1.6);
@@ -1152,7 +1158,7 @@ function drawLandmark(g:Graphics,kind:'lighthouse'|'gallery'|'tvtower',season:Se
   polygon(g,[iso(.24,1.7,22),iso(1.31,1.7,22),iso(1.31,2.76,22),iso(.24,2.76,22)],0x6f8fb0,1.4);if(winter)snowTop(g,.24,1.7,1.07,1.06,22);
   const door=wallQuad('L',.3,2.7,.36,.58,0,13);polygon(g,door,0x8c5d43,1);
   const win=wallQuad('L',.3,2.7,.7,.86,7,15);polygon(g,win,0xcfe3f2,1);light(win);
-  const cx=1.85,cy=1.15;
+  const {x:cx,y:cy,z:lanternHeight}=LIGHTHOUSE_LANTERN;
   for(let k=0;k<6;k++){const sz=.98-k*.07;block(g,cx-sz/2,cy-sz/2,sz,sz,k*16,16,k%2?0xfdf6ec:0xdf8a86);}
   // Gallery deck, lantern room and cap.
   block(g,cx-.42,cy-.42,.84,.84,96,4,0x5b6470,1.2);
@@ -1160,7 +1166,7 @@ function drawLandmark(g:Graphics,kind:'lighthouse'|'gallery'|'tvtower',season:Se
   {const a=iso(cx-lw/2,cy+lw/2,100),e=iso(cx+lw/2,cy+lw/2,114);light([iso(cx-lw/2,cy+lw/2,100),iso(cx+lw/2,cy+lw/2,100),iso(cx+lw/2,cy+lw/2,114),iso(cx-lw/2,cy+lw/2,114)]);void a;void e;}
   const top=iso(cx,cy,114);g.poly([top.x-18,top.y+1,top.x,top.y-14,top.x+18,top.y+1,top.x,top.y+8]).fill(winter?SNOW:0xd9806f).stroke({color:INK,width:1.4});
   // The beam: two soft fans from the lantern, drawn only at night.
-  if(glow){const c=iso(cx,cy,107);glow.poly([c.x,c.y,c.x-120,c.y-26,c.x-120,c.y+8]).fill({color:0xfff4cf,alpha:.28});glow.poly([c.x,c.y,c.x+96,c.y+18,c.x+96,c.y-12]).fill({color:0xfff4cf,alpha:.18});glow.circle(c.x,c.y,12).fill({color:LIT,alpha:.6});}
+  if(glow){const c=iso(cx,cy,lanternHeight);for(const {dx,top,bottom,alpha} of LIGHTHOUSE_FANS)glow.poly([c.x,c.y,c.x+dx,c.y+top,c.x+dx,c.y+bottom]).fill({color:LIGHTHOUSE_BEAM_COLOR,alpha});glow.circle(c.x,c.y,12).fill({color:LIT,alpha:.6});}
   return g;
  }
  if(kind==='gallery'){

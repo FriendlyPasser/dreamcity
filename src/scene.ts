@@ -1,7 +1,7 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import { City, uniso, type Building, type Point } from './core';
 import { project, orderBuildings, viewDepth, viewFootprint, type Camera } from './camera';
-import { ArtCache, artKey, isSeamlessPlot, plotMaskOf, INK, mix } from './art';
+import { ArtCache, artKey, isSeamlessPlot, plotMaskOf, INK, mix, LIGHTHOUSE_LANTERN } from './art';
 import { ROAD_REACH, type SimState, type Analysis } from './sim';
 import { trashRatio, trashSource } from './garbage';
 import { buildingAccess, roadAccess } from './traffic';
@@ -98,8 +98,8 @@ export function Scene(view:SceneView,actions:SceneActions){
    for(const b of view.ordered){
     const lit=view.sprites.get(b.id)?.lit;if(!lit)continue;
     const tiles=shoreTiles(city,b,facing);if(!tiles.length)continue;
-    const beam=b.kind==='lighthouse',base=beam?iso(b.x+1.85,b.y+1.15):iso(b.x+b.w/2,b.y+b.d/2);
-    const light=beam?{x:base.x,y:base.y-107}:{x:lit.x+lit.width/2,y:lit.y+lit.height/2};
+    const beam=b.kind==='lighthouse',lantern=LIGHTHOUSE_LANTERN,base=beam?iso(b.x+lantern.x,b.y+lantern.y):iso(b.x+b.w/2,b.y+b.d/2);
+    const light=beam?{x:base.x,y:base.y-lantern.z}:{x:lit.x+lit.width/2,y:lit.y+lit.height/2};
     shores.push({id:b.id,light:{base,light,width:beam?24:lit.width,color:0xffd391,beam},tiles});
    }
    for(const {x,y} of snowLights){
