@@ -18,7 +18,7 @@ import { applyStreetName } from './names';
 import { DECORS } from './decor';
 import { isLandmark, LANDMARKS, landmarkIn, type LandmarkKind } from './landmarks';
 import { isLarge, LARGE, type LargeKind } from './large';
-import { isFreight, FREIGHT_SITES, hasWater, sideTouches, type FreightKind } from './freight';
+import { isFreight, FREIGHT_SITES, freightFrontage, hasWater, sideTouches, type FreightKind } from './freight';
 import { isPassenger, PASSENGER_SITES, type PassengerKind } from './tourism';
 import { airportIn } from './airport';
 import { CLEAN, CULTURE, NURSERY, LIBRARY, isClean, isCulture } from './neighborhood';
@@ -288,10 +288,12 @@ export const NOT_OPEN = zh('这块地还没开放：在「扩张」里买下它�
 // none of its kind standing yet (one per city): taken is the one already built. Freight (#103 step 4): a depot needs a 大道
 // along one side (avenue), a dock water along one side (shore) on a map that has water at all (wet).
 export function serviceSpot(city: City, sim: SimState, kind: Facility, p: Point) {
- const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d, true), road = isClean(kind) || sideTouches(p.x, p.y, w, d, (x, y) => city.road(x, y));
+ const { w, d } = specs[kind], free = city.canPlace(p.x, p.y, w, d, true);
+ const frontage = isFreight(kind) && freightFrontage(city, kind, p.x, p.y, w, d) >= 0;
+ const road = isFreight(kind) ? frontage : isClean(kind) || sideTouches(p.x, p.y, w, d, (x, y) => city.road(x, y));
  const taken = kind === 'airport' ? airportIn(city) : kind === 'university' ? universityIn(city) : isLandmark(kind) ? landmarkIn(city, kind) : undefined;
  const need = isFreight(kind) ? FREIGHT_SITES[kind].need : kind === 'pier' ? 'water' : null, wet = need !== 'water' || hasWater(city);
- const avenue = need !== 'avenue' || sideTouches(p.x, p.y, w, d, (x, y) => city.level(x, y) === 3);
+ const avenue = need !== 'avenue' || frontage;
  const shore = need !== 'water' || sideTouches(p.x, p.y, w, d, (x, y) => city.water(x, y) && !city.road(x, y));
  const edge = kind !== 'station' || p.x === 0 || p.y === 0 || p.x+w === city.size || p.y+d === city.size;
  const cost = facilityInfo(kind).cost; return { free, road, avenue, shore, wet, edge, cost, taken, w, d, ok: edge && free && road && avenue && shore && wet && !taken && (!!sim.free || cost<=sim.money) && canUse(sim, kind) };
@@ -302,7 +304,7 @@ export function freightReason(s: Pick<ReturnType<typeof serviceSpot>, 'avenue' |
  if (!s.wet) return short ? zh('这张地图没有水面') : zh('这张地图没有河，也没有海，建不了码头。');
  if (!s.shore) return short ? zh('要挨着水边') : zh('码头要挨着水边，船才靠得了岸。往河边或海边挪一挪。');
  if (!s.avenue) return short ? zh('要挨着大道') : zh('货运站要挨着大道：货车大，要走四车道。先把门前的路改成大道。');
- if (!s.road) return short ? zh('需要临街') : zh`${FREIGHT_SITES[kind].label}也要临街，货才运得进城。`;
+ if (!s.road) return short ? zh('需要货车通行') : zh`${FREIGHT_SITES[kind].label}要挨着货车可通行的道路，货才运得进城。`;
  return '';
 }
 export function passengerReason(s: Pick<ReturnType<typeof serviceSpot>, 'edge' | 'wet' | 'shore' | 'road'>, kind: PassengerKind) {

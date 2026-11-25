@@ -703,7 +703,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  if (useCache && cache && freightHit && cache.freightNets) {
   nets = cache.freightNets;
  } else {
-  nets = freightNets(city, truckComp, truckAccess);
+  nets = freightNets(city, truckComp);
   if (useCache && cache && freightNums) { cache.freightSig = freightNums; cache.freightNets = nets; }
  }
  const gateOk = (r: number) => { const net = nets.get(truckComp[r]); return !!(net?.lanes || net?.docks); }, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;

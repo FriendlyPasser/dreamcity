@@ -35,12 +35,12 @@ const cargo = (a: ReturnType<typeof analyze>) => a.freight.stats;
 test('each map-edge lane carries LANE_CARGO a day by road level, an avenue the most; the cap is per road network', () => {
  assert.ok(LANE_CARGO[2] < LANE_CARGO[1] && LANE_CARGO[1] < LANE_CARGO[3]);
  for (const level of [1, 2, 3] as const) {
-  const { c } = town(level), access = roadAccess(c, 3), nets = freightNets(c, roadComponents(c), access);
+  const { c } = town(level), nets = freightNets(c, roadComponents(c));
   assert.deepEqual([...nets.values()].map(n => [n.lanes, n.cap, n.ship]), [[2, 2*LANE_CARGO[level], 0]], `level ${level}`);
  }
  // A second street, cut off from the first and from the edge, has no way out: no freight at all.
  const { c } = town(); for (let x = 10; x < 20; x++) c.roads[40*64+x] = 1;
- assert.equal(freightNets(c, roadComponents(c), roadAccess(c, 3)).size, 1);
+ assert.equal(freightNets(c, roadComponents(c)).size, 1);
 });
 
 test('imports above the cap stay outside: shops run short and say why; an avenue out lets them in', () => {
@@ -103,7 +103,7 @@ test("a 码头 only stands on the water's edge, on a map that has water; it is a
  assert.match(build(c, s, 'dock', 32, 14).msg!, /水面不能建造/);
  const ok = build(c, s, 'dock', 32);
  assert.equal(ok.ok, true, ok.msg); assert.match(ok.msg!, /^码头建好了。/);
- const nets = [...freightNets(c, roadComponents(c), roadAccess(c, 3)).values()];
+ const nets = [...freightNets(c, roadComponents(c)).values()];
  assert.deepEqual(nets.map(n => [n.cap, n.ship, n.docks]), [[2*LANE_CARGO[1]+FREIGHT_SITES.dock.cap, FREIGHT_SITES.dock.ship, 1]]);
  assert.ok(FREIGHT_SITES.dock.ship > FREIGHT_SITES.depot.ship);
  // Cut the street from both edges: the dock alone still trades (ships), with only its own cap.
@@ -113,6 +113,24 @@ test("a 码头 only stands on the water's edge, on a map that has water; it is a
  const a = analyze(c, s);
  assert.equal(cargo(a).cap, FREIGHT_SITES.dock.cap); assert.ok(a.food.stats.imported > 0 && a.food.groups.every(g => g.outside));
  assert.ok(a.entry.every(v => v < 0), 'newcomers still need a road out of town');
+});
+
+test('freight docks need truck frontage and depots use the avenue beside their footprint', () => {
+ const dock = town(4), x = 32;
+ for (let i = x; i < x+specs.dock.w; i++) dock.c.terrain[16*64+i] = 1;
+ const money = dock.s.money;
+ assert.equal(build(dock.c, dock.s, 'dock', x).ok, false);
+ assert.equal(dock.s.money, money);
+ dock.c.roads[20*64+x] = 1;
+ assert.equal(build(dock.c, dock.s, 'dock', x).ok, true);
+ assert.equal(analyze(dock.c, dock.s).freight.stats.cap, FREIGHT_SITES.dock.cap);
+
+ const depot = town(3);
+ depot.c.roads.fill(4, 16*64+4, 16*64+7);
+ depot.c.roads.fill(1, 17*64, 17*64+4);
+ assert.equal(build(depot.c, depot.s, 'depot', 4).ok, true);
+ const a = analyze(depot.c, depot.s), b = depot.c.at(4, 17)!;
+ assert.equal(a.freight.nets.get(a.freight.sites.get(b.id)!)?.cap, 2*LANE_CARGO[3]+FREIGHT_SITES.depot.cap);
 });
 
 test('the depot unlocks at 城区 and the dock at 河港; free build has both; upkeep reaches the ledger', () => {

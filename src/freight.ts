@@ -33,14 +33,14 @@ export const TRUCK = { load: 50, pce: 2, peak: .3 } as const;
 const edge = (n: number, i: number) => { const x = i%n, y = (i/n)|0; return x===0 || y===0 || x===n-1 || y===n-1; };
 // Per road component with a way out: lanes (map-edge road tiles), docks, cap and ship.
 export type FreightNet = NetFreight & { lanes: number; docks: number; depots: number };
-export function freightNets(city: City, comp: Int32Array, access: Int32Array) {
+export function freightNets(city: City, comp: Int32Array) {
  const n = city.size, nets = new Map<number, FreightNet>();
  const net = (c: number) => { let f = nets.get(c); if (!f) nets.set(c, f = { cap: 0, ship: 0, lanes: 0, docks: 0, depots: 0 }); return f; };
  for (let i = 0; i < n*n; i++) if (motorRoad(city.roads[i]) && edge(n, i)) { const f = net(comp[i]); f.lanes++; f.cap += LANE_CARGO[isLevel(city.roads[i]) ? city.roads[i] as RoadLevel : 1]; }
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  for (const id of ids) {
   const b = city.buildings.get(id)!; if (!isFreight(b.kind)) continue;
-  const road = buildingAccess(city, b, access); if (road < 0 || !motorRoad(city.roads[road])) continue;
+  const road = freightFrontage(city, b.kind, b.x, b.y, b.w, b.d); if (road < 0) continue;
   const f = net(comp[road]), s = FREIGHT_SITES[b.kind];
   f.cap += s.cap; f.ship = Math.max(f.ship, s.ship); if (b.kind === 'dock') f.docks++; else f.depots++;
  }
@@ -49,16 +49,26 @@ export function freightNets(city: City, comp: Int32Array, access: Int32Array) {
  return nets;
 }
 // The road tiles trucks leave from for the outside: lanes and dock fronts, ascending.
-export function portTiles(city: City, access: Int32Array) {
+function portTiles(city: City) {
  const n = city.size, out: number[] = [];
  for (let i = 0; i < n*n; i++) if (motorRoad(city.roads[i]) && edge(n, i)) out.push(i);
- for (const b of city.buildings.values()) if (b.kind === 'dock') { const r = buildingAccess(city, b, access); if (r >= 0 && motorRoad(city.roads[r])) out.push(r); }
+ for (const b of city.buildings.values()) if (b.kind === 'dock') { const r = freightFrontage(city, b.kind, b.x, b.y, b.w, b.d); if (r >= 0) out.push(r); }
  return [...new Set(out)].sort((a, b) => a-b);
 }
 // Where a footprint touches something along a side (corners do not count).
 export function sideTouches(x0: number, y0: number, w: number, d: number, hit: (x: number, y: number) => boolean) {
  for (let y = y0-1; y <= y0+d; y++) for (let x = x0-1; x <= x0+w; x++) { const side = (x===x0-1||x===x0+w)!==(y===y0-1||y===y0+d); if (side && hit(x, y)) return true; }
  return false;
+}
+export function freightFrontage(city: City, kind: FreightKind, x: number, y: number, w: number, d: number) {
+ let road = -1;
+ sideTouches(x, y, w, d, (rx, ry) => {
+  const level = city.level(rx, ry);
+  if (!(kind === 'depot' ? level === 3 : motorRoad(level))) return false;
+  road = ry*city.size+rx;
+  return true;
+ });
+ return road;
 }
 export const hasWater = (city: City) => city.terrain.some(v => v !== 0);
 // Unweighted road BFS from sources: parent (toward the nearest source), root (that source) and visit order.
@@ -118,7 +128,7 @@ export function freightFlow(city: City, bal: ChainBalance[], access: Int32Array,
    if (r.raw && g.raw > 0) { const s = r.raw/g.raw; gate[a] += g.rawOut*s; local[a] += Math.min(g.raw, g.local)*s; }
   }
  }
- const flow = new Float32Array(N), trips = new Map<string, Trip>(), toPorts = tree(city, portTiles(city, access)), toProcs = tree(city, [...procs].sort((a, b) => a-b));
+ const flow = new Float32Array(N), trips = new Map<string, Trip>(), toPorts = tree(city, portTiles(city)), toProcs = tree(city, [...procs].sort((a, b) => a-b));
  carry(toPorts, gate, flow); carry(toProcs, local, flow);
  for (const [load, t] of [[gate, toPorts], [local, toProcs]] as const) for (let i = 0; i < N; i++) {
   if (!load[i] || t.root[i] < 0) continue;
@@ -128,6 +138,6 @@ export function freightFlow(city: City, bal: ChainBalance[], access: Int32Array,
  }
  const list = [...trips.values()].sort((p, q) => q.n-p.n || p.from-q.from || p.to-q.to).slice(0, MAX_FREIGHT_TRIPS);
  const sites = new Map<number, number>();
- for (const [id, b] of city.buildings) if (isFreight(b.kind)) { const a = at(b); sites.set(id, a >= 0 ? comp[a] : -1); }
+ for (const [id, b] of city.buildings) if (isFreight(b.kind)) { const a = freightFrontage(city, b.kind, b.x, b.y, b.w, b.d); sites.set(id, a >= 0 ? comp[a] : -1); }
  return { flow, trips: list, stats, nets, cargo: netCargo(bal), sites };
 }
