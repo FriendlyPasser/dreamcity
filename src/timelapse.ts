@@ -4,6 +4,14 @@ export type TimelapseFrame = { day: number; image: Blob };
 export const TIMELAPSE_SIZE = { w: 480, h: 300 };
 export const TIMELAPSE_MAX = 60, TIMELAPSE_MAX_BYTES = 1_500_000;
 const MONTH = 30, YEAR = 12*MONTH, MARCH_1 = 2*MONTH;
+const WEBP = 'image/webp', JPEG = 'image/jpeg', FRAME_QUALITY = .82;
+
+export function encodeTimelapseFrame(canvas: Pick<HTMLCanvasElement, 'toBlob'>, ready: (image: Blob) => void) {
+ canvas.toBlob(image => {
+  if (image?.type === WEBP) ready(image);
+  else canvas.toBlob(fallback => { if (fallback?.type === JPEG) ready(fallback); }, JPEG, FRAME_QUALITY);
+ }, WEBP, FRAME_QUALITY);
+}
 
 export class TimelapseClock {
  private generation = -1;
@@ -24,7 +32,7 @@ export function checkTimelapse(raw: unknown): TimelapseFrame[] {
  const years = new Map<number, TimelapseFrame>();
  for (const p of raw as TimelapseFrame[]) {
   if (!Number.isSafeInteger(p?.day) || p.day < 0 || !(p.image instanceof Blob) ||
-      p.image.type !== 'image/webp' || !p.image.size || p.image.size > TIMELAPSE_MAX_BYTES) continue;
+      (p.image.type !== WEBP && p.image.type !== JPEG) || !p.image.size || p.image.size > TIMELAPSE_MAX_BYTES) continue;
   const year = Math.floor((p.day+CAL_START-MARCH_1)/YEAR);
   if (!years.has(year)) years.set(year, p);
  }

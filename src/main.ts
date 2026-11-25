@@ -31,7 +31,7 @@ import { wireAlbum, albumDialog, albumState, renderAlbumImage, encodeAlbumImage 
 import { Celebration, builtBox, wholeCity, type Size as CelebSize } from './celebrate';
 import { Growth } from './growth';
 import { recordAppearances } from './appearance';
-import { ALBUM_FRAME, dataBytes } from './album'; import { TimelapseClock } from './timelapse';
+import { ALBUM_FRAME, dataBytes } from './album'; import { TimelapseClock, encodeTimelapseFrame } from './timelapse';
 import type { Snapshot } from './simhost';
 import { SimLink } from './simlink';
 import { METRO_TOOLS, UndergroundView } from './metroui';
@@ -442,7 +442,7 @@ function albumCanvas(annual:boolean){
   {setCamera:c=>{camera=c;annualView=annual&&c!==original;grid=!annualView&&wasGrid;underground.on=!annualView&&wasUnderground;},render,settle:()=>{if(annual)finishTransitions();else for(let i=0;i<60&&groundChunks.pending;i++)groundChunks.paintGround();}},annual);}
  finally{albumBusy=false;}
 }
-function keepTimelapse(id:string,day:number){albumCanvas(true)?.toBlob(image=>{if(image?.type==='image/webp')void saveStore.addTimelapseFrame(id,{day,image}).catch(e=>fail(zh`年度照片没存上：${saveErrorText(e)}。`));},'image/webp',.82);}
+function keepTimelapse(id:string,day:number){const cv=albumCanvas(true);if(cv)encodeTimelapseFrame(cv,image=>{void saveStore.addTimelapseFrame(id,{day,image}).catch(e=>fail(zh`年度照片没存上：${saveErrorText(e)}。`));});}
 function keepAlbumPhoto(id:string,level:number,name:string){const shot=albumShot();if(shot)saveStore.addAlbumPhoto(id,{level,name,day:shot.day,pop:shot.pop,season,image:shot.image}).catch(e=>fail(zh`相册照片没存上：${saveErrorText(e)}。`));}
 wireAlbum({load:id=>saveStore.getAlbum(id),loadTimelapse:id=>saveStore.getTimelapse(id),now:albumShot,status,fail});
 const toggleSound=wireSoundControls(sound,status);
