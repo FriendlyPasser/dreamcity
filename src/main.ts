@@ -437,7 +437,7 @@ function albumShot():{image:string;day:number;pop:number}|null{
  const t0=performance.now(),box=builtBox(city),center=box?defaultIso((box.x0+box.x1)/2,(box.y0+box.y1)/2):defaultIso(city.size/2,city.size/2);
  albumBusy=true;scene.settleXray();
  const image=renderAlbumImage({app,center,camera,hidden:[overlayLayer,markerLayer,infoLayer,celebLayer,growthLayer],background:hexs(mul(SCENE[1],tint))},
-  {setCamera:c=>{camera=c;},render,settle:()=>{for(let i=0;i<60&&groundChunks.pending;i++)groundChunks.paintGround();}});
+  {setCamera:c=>{camera=c;},render:()=>{render();scene.paintWater(0);},settle:()=>{for(let i=0;i<60&&groundChunks.pending;i++)groundChunks.paintGround();}});
  albumBusy=false;albumMs=performance.now()-t0;albumShots++;return image?{image,day:sim.day,pop:sim.pop}:null;
 }
 function keepAlbumPhoto(id:string,level:number,name:string){

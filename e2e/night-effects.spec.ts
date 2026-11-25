@@ -44,6 +44,33 @@ test('水岸夜景：灯塔倒影、澡堂炊烟与车灯', async ({ page, game 
  await expect.poll(()=>game.dc(d=>d.nightFx.smoke)).toBeGreaterThan(2);
  await expect.poll(()=>game.dc(d=>d.time)).toBeGreaterThan(.862);
  await page.screenshot({path:info.outputPath('waterfront-night.png')});
+ await page.click('[data-speed="1"]');
+ await game.look(85,85,1.55);
+ await expect.poll(()=>game.dc(d=>d.nightFx.ripples)).toBe(0);
+ let albumRipples: number | undefined;
+ await page.exposeFunction('recordAlbumRipples',(ripples:number)=>{albumRipples=ripples;});
+ await page.evaluate(()=>{
+  const capture=HTMLCanvasElement.prototype.toDataURL;
+  HTMLCanvasElement.prototype.toDataURL=function(type,quality){
+   if(type==='image/jpeg'){
+    HTMLCanvasElement.prototype.toDataURL=capture;
+    const state=window as unknown as {dreamcity:{nightFx:{ripples:number}};recordAlbumRipples:(n:number)=>void};
+    state.recordAlbumRipples(state.dreamcity.nightFx.ripples);
+   }
+   return capture.call(this,type,quality);
+  };
+ });
+ await game.openSettings();
+ await page.click('#cities');
+ await page.click('#city-list li.current [data-album]');
+ await expect(page.locator('#album-list .now img')).toBeVisible();
+ await expect.poll(()=>albumRipples).toBeGreaterThan(0);
+ await page.locator('#album-dialog').screenshot({path:info.outputPath('waterfront-album.png')});
+ expect(await game.dc(d=>d.nightFx.ripples)).toBe(0);
+ await page.click('#album-done');
+ await page.click('#welcome-close');
+ await game.look(132.5,129.5,1.55);
+ await expect.poll(()=>game.dc(d=>d.nightFx.ripples)).toBeGreaterThan(0);
  await game.openSettings();
  await page.click('#daynight');
  await expect.poll(()=>game.dc(d=>d.nightFx.ripples)).toBe(0);
