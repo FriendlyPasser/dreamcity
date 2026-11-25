@@ -192,8 +192,8 @@ test('elevation-aware tile and building picking work across all four camera faci
  assert.notEqual(groundTileCode(0, 0, false, true, false, TERRACE1), groundTileCode(0, 0, false, true, false, TERRACE2));
 });
 
-test('save v54 round-trips terrace preset and elevation, migrates v53, rejects invalid terrain/mixed footprints, and clones through SimHost', () => {
- assert.equal(SAVE_VERSION, 54);
+test('save v55 round-trips terrace preset and elevation, migrates v54, rejects invalid terrain/mixed footprints, and clones through SimHost', () => {
+ assert.equal(SAVE_VERSION, 55);
  const city = createNew(256, { preset: 'terrace', seed: 77 });
  const sim = newState();
  const stored = toStored({ city: city.serialize(), sim, savedAt: 1 });
@@ -201,11 +201,11 @@ test('save v54 round-trips terrace preset and elevation, migrates v53, rejects i
  assert.equal(roundTrip.city.land?.preset, 'terrace');
  assert.deepEqual(roundTrip.city.terrain, city.terrain);
 
- // v53 migration preserves plain city cleanly.
+ // v54 migration preserves plain city cleanly.
  const plain = createNew(256, { preset: 'plain', seed: 11 });
- const v53 = { ...toStored({ city: plain.serialize(), sim, savedAt: 1 }), version: 53 };
- assert.equal(migrate(v53).version, 54);
- assert.equal(readSave(v53).city.land?.preset, 'plain');
+ const v54 = { ...toStored({ city: plain.serialize(), sim, savedAt: 1 }), version: 54 };
+ assert.equal(migrate(v54).version, 55);
+ assert.equal(readSave(v54).city.land?.preset, 'plain');
 
  // Reject terrain value > 3.
  const badTerrain = structuredClone(stored);

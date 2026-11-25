@@ -276,6 +276,8 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 #building-card .voice{margin:0 0 var(--sp-3);font-family:var(--serif);line-height:1.6;color:var(--ink)}
 #building-card .city-name-row{margin:var(--sp-3) 0 var(--sp-2);gap:8px}
 #building-card #street-name{flex:1;min-width:0}
+#building-card #district-card{flex-wrap:nowrap}
+#building-card #district-name{min-width:0}
 #building-card .note{margin:0;color:var(--muted);line-height:1.55}
 #building-card .stat>span{white-space:nowrap;flex-shrink:0}
 .purchase-grid{display:grid;grid-template-columns:3em minmax(0,1fr) max-content;gap:8px;margin:12px 0 6px}

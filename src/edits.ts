@@ -5,6 +5,7 @@ import { GARBAGE, WASTE, isWaste, type WasteKind } from './garbage';
 import { City, lPath, specs, cloneBuilding, yuan, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type CleanKind, type CultureKind, type Point, type Zone, type ServiceKind } from './core';
 import { TREE_COST, SERVICES, newBudgets, pinFree, type SimState, type Taxes } from './sim';
 import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
+import { cleanDistrictName } from './districts';
 import { canUse, MILESTONES, unlockLevel } from './progress';
 import { normalizeCityName, cityShown } from './goals';
 import { resolveSoftEvent, forceEvent, softById, type Trace } from './events';
@@ -49,6 +50,7 @@ type ForwardEdit =
  | { t: 'sorting'; on: boolean } | { t: 'landfillPark'; id: number }
  | { t: 'funding'; key: FundingKey; tier: Funding[FundingKey] }
  | { t: 'rename'; name: string } | { t: 'street'; at: number; axis: 'x' | 'y'; name: string } | { t: 'event'; choice: string }
+ | { t: 'districtName'; block: number; name: string }
  // Test hook (like 'day'): queue a city event as if a month end had drawn it.
  | { t: 'queueEvent'; id: string }
  // Test hook (like 'day'): jump to a milestone without its reward, e.g. to get expansion claims in a browser test.
@@ -577,6 +579,14 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    sim.streets = r.stamps;
    return { ok: true, msg: r.msg };
   }
+  case 'districtName': {
+   if (!Number.isInteger(e.block) || city.open[e.block] !== 1 || typeof e.name !== 'string') return fail(zh('这里没有可以命名的街区。'));
+   const name = cleanDistrictName(e.name);
+   const names = sim.districtNames.filter(d => d.block !== e.block);
+   if (name) names.push({ block: e.block, name });
+   sim.districtNames = names.sort((a, b) => a.block-b.block);
+   return { ok: true };
+  }
   case 'milestone': sim.milestone = Math.max(0, Math.min(MILESTONES.length-1, Math.floor(e.level))); return { ok: true };
   case 'queueEvent': {
    if (sim.pendingEvent || !softById(e.id)) return fail(zh('已有待处理的城市小事。'));
@@ -632,4 +642,4 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
  }
 }
 // Edits that change the analysis (map, taxes, budget), as opposed to bookkeeping.
-export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='queueEvent' && e.t!=='borrow' && e.t!=='repay' && e.t!=='yearSeen';
+export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='districtName' && e.t!=='queueEvent' && e.t!=='borrow' && e.t!=='repay' && e.t!=='yearSeen';

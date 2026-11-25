@@ -35,20 +35,20 @@ export function frameRect(view: { w: number; h: number }, aspect: Aspect, panel 
  return { x: Math.round(margin+(aw-w)/2), y: Math.round(margin+(ah-h)/2), w, h };
 }
 
-export type PostcardLayout = { width: number; height: number; border: number; photo: Rect; title: number; sub: number; note: number; titleY: number; noteY: number };
+export type PostcardLayout = { width: number; height: number; border: number; photo: Rect; title: number; sub: number; note: number; titleY: number; districtY: number; noteY: number };
 /** A cream card: the photo with an even border, then a caption band (city name, date and residents, an optional line). */
-export function postcardLayout(photoW: number, photoH: number, hasNote: boolean, s = POSTCARD_SCALE): PostcardLayout {
+export function postcardLayout(photoW: number, photoH: number, hasNote: boolean, s = POSTCARD_SCALE, hasDistrict = false): PostcardLayout {
  const title = Math.round(Math.max(18*s, Math.min(30*s, photoW*.034))), sub = Math.round(title*.52), note = Math.round(title*.6);
  const border = Math.round(title*.9);
  const titleY = border+photoH+Math.round(title*1.45);
- const noteY = titleY+Math.round(note*1.9);
- const height = (hasNote ? noteY : titleY)+Math.round(border*.95);
- return { width: photoW+border*2, height, border, photo: { x: border, y: border, w: photoW, h: photoH }, title, sub, note, titleY, noteY };
+ const districtY = titleY+(hasDistrict ? Math.round(sub*1.55) : 0), noteY = districtY+Math.round(note*1.9);
+ const height = (hasNote ? noteY : districtY)+Math.round(border*.95);
+ return { width: photoW+border*2, height, border, photo: { x: border, y: border, w: photoW, h: photoH }, title, sub, note, titleY, districtY, noteY };
 }
 
-export type Caption = { title: string; date: string; pop: string; note: string };
-export function postcardCaption(cityName: string, day: number, pop: number, note: string): Caption {
- return { title: cityName, date: dateLabel(day), pop: zh`居民 ${pop.toLocaleString(LOCALE)} 人`, note: cleanNote(note) };
+export type Caption = { title: string; date: string; pop: string; note: string; district: string };
+export function postcardCaption(cityName: string, day: number, pop: number, note: string, district = ''): Caption {
+ return { title: cityName, date: dateLabel(day), pop: zh`居民 ${pop.toLocaleString(LOCALE)} 人`, note: cleanNote(note), district };
 }
 /** One line, at most NOTE_MAX characters (counted by code point, so emoji are not split). */
 export function cleanNote(raw: string) { return [...raw.replace(/\s+/g, ' ').trim()].slice(0, NOTE_MAX).join(''); }
