@@ -142,6 +142,7 @@ test('产业流量图：空城无假流量，自由建造的大数量保留完�
 
 test('产业面板：断了城外的路，日用品那一行标出短的一环（没有林场），点击跳到日用品供应图层', async ({ page, game }) => {
   await game.boot();
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   await page.mouse.click(720, 300); await page.keyboard.press('Space');
   await expect.poll(() => game.speed()).toBe('0');
   // The demo exported, its roads on the map edge taken out, and imported again: no road reaches the outside.
@@ -199,12 +200,8 @@ test('产业统计：首月等待、月内稳定、打开时原子切换至上�
 
 test('财政抽屉：按商品列出今天的进出口，另列上月工资总额和按收入交的税', async ({ page, game }) => {
   await game.boot();
+  await runToDay(page, 31);
   await page.click('[data-speed="3"]');
-  await page.waitForFunction(() => {
-    if ((window as any).dreamcity.sim.day < 31) return false;
-    document.querySelector<HTMLButtonElement>('[data-speed="3"]')!.click();
-    return true;
-  }, null, { timeout: 90_000 });
   await expect.poll(() => game.speed()).toBe('0');
   await game.settled();
   await page.click('#hud-money');
@@ -242,14 +239,15 @@ test('建筑卡：上月营业额、利润和供应冻结到下次月结；住�
   const before = await page.locator('#card-body').innerHTML();
   const settledDay = await game.dc(d => d.sim.buildingMonth.day);
   const day = await game.dc(d => d.sim.day);
-  await game.dc(d => d.setDayMs([Infinity, 500, 500, 500]));
-  await page.click('[data-speed="1"]');
-  await expect.poll(() => game.dc(d => d.sim.day)).toBeGreaterThan(day+1);
-  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
+  await runToDay(page, day+2);
   expect(await page.locator('#card-body').innerHTML()).toBe(before);
   await game.dc(d => d.setDayMs([Infinity, 20, 20, 20]));
-  await expect.poll(() => game.dc(d => d.sim.buildingMonth.day)).toBeGreaterThan(settledDay);
-  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
+  await page.waitForFunction(day => {
+    const d = (window as any).dreamcity;
+    if (d.sim.buildingMonth.day <= day) return false;
+    d.setDayMs([Infinity, Infinity, Infinity, Infinity]);
+    return true;
+  }, settledDay);
   await expect.poll(() => page.locator('#card-body').innerHTML()).not.toBe(before);
   await expect(page.locator('#card-body')).toContainText(await game.dc(d => d.sim.buildingMonth.label));
   await page.screenshot({ path: info.outputPath('building-month.png') });
