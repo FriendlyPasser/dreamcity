@@ -131,3 +131,14 @@ test('A and B confirm or cancel the map expansion dialog', async ({ page, game }
   await expect(dialog).toBeHidden();
   await expect.poll(async () => (await game.tile(x, y)).open).toBe(true);
 });
+
+test('Hide UI keeps the active controller cursor visible without restoring the HUD', async ({ page, game }) => {
+  const { tap } = await stubPad(page);
+  await game.boot();
+  await page.click('#hide-ui');
+  await expect(page.locator('#hide-ui')).toHaveAttribute('aria-pressed', 'true');
+  await tap(PAD.zoom);
+  await expect(page.locator('#gamepad-cursor')).toBeVisible();
+  await expect(page.locator('#gamepad-hints')).toBeHidden();
+  await expect(page.locator('.topbar .hud')).toBeHidden();
+});
