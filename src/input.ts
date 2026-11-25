@@ -39,6 +39,8 @@ export class Input {
  readonly gesture=new PointerGesture();
  readonly panKeys=new PanKeys();
  space=false;
+ // Held X shows through tall buildings in front of the cursor (scene.ts).
+ xray=false;
  private spaceDragged=false;
  private nativeSpace=false;
  constructor(private callbacks:InputCallbacks){}
@@ -52,7 +54,7 @@ export class Input {
   canvas.addEventListener('wheel',e=>{e.preventDefault();c.zoom(c.camera().zoom*Math.exp(-e.deltaY*.0012),e.clientX,e.clientY);},{passive:false});
  }
  bindKeyboard(){const c=this.callbacks;
-  window.addEventListener('keydown',e=>{if(isModifier(e)){this.panKeys.clear();this.space=false;}if(c.dialogOpen())return;
+  window.addEventListener('keydown',e=>{if(isModifier(e)){this.panKeys.clear();this.space=false;this.xray=false;}if(c.dialogOpen())return;
    if(isTypingTarget(e.target as HTMLElement|null)){if(e.key==='Escape')(e.target as HTMLElement).blur();return;}
    const diagnosisScroll=e.target instanceof Element&&!!e.target.closest('#line-diagnosis-details');
    if(diagnosisScroll&&e.code.startsWith('Arrow'))return;
@@ -61,11 +63,12 @@ export class Input {
     if(!this.nativeSpace)e.preventDefault();
     return;
    }
-   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();c.command('undo');return;}if(e.key==='F3'){e.preventDefault();c.command('debug');return;}if(e.key==='Escape'){c.command('escape');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&this.panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')c.command('sound');if(e.key.toLowerCase()==='h'&&!e.repeat)c.command('ui');const k=e.key.toLowerCase();if(k==='u'&&!e.repeat)c.command('underground');if(k==='g')c.command('grid');if(k==='p')c.command('pause');
+   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();c.command('undo');return;}if(e.key==='F3'){e.preventDefault();c.command('debug');return;}if(e.key==='Escape'){c.command('escape');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&this.panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')c.command('sound');if(e.key.toLowerCase()==='h'&&!e.repeat)c.command('ui');const k=e.key.toLowerCase();if(k==='u'&&!e.repeat)c.command('underground');if(k==='g')c.command('grid');if(k==='x')this.xray=true;if(k==='p')c.command('pause');
    if((k==='q'||k==='e')&&!e.repeat){e.preventDefault();c.command(k==='q'?'rotate-left':'rotate-right');}const n=Number(e.key);if(n>=1&&n<=c.toolCount)c.tool(n-1);});
  }
  bindKeyRelease(){const c=this.callbacks;
   window.addEventListener('keyup',e=>{if(isTypingTarget(e.target as HTMLElement|null)){this.space=false;this.panKeys.up(e);return;}if(isModifier(e))this.space=false;
+   if(isModifier(e)||e.code==='KeyX'||e.key.toLowerCase()==='x')this.xray=false;
    if(e.code==='Space'){
     if(this.space&&this.spaceDragged)e.preventDefault();
     else if(this.space&&!this.nativeSpace&&!c.dialogOpen()){e.preventDefault();c.command('pause');}
@@ -73,9 +76,9 @@ export class Input {
    }
    this.panKeys.up(e);
   });
-  window.addEventListener('blur',()=>{this.space=false;this.panKeys.clear();this.gesture.down=null;c.blur();});
+  window.addEventListener('blur',()=>{this.space=false;this.xray=false;this.panKeys.clear();this.gesture.down=null;c.blur();});
  }
- bindVisibility(){document.addEventListener('visibilitychange',()=>{if(document.hidden){this.space=false;this.panKeys.clear();this.callbacks.hidden();}});}
+ bindVisibility(){document.addEventListener('visibilitychange',()=>{if(document.hidden){this.space=false;this.xray=false;this.panKeys.clear();this.callbacks.hidden();}});}
  panFrame(dt:number){if(!this.panKeys.size)return;if(this.callbacks.dialogOpen()){this.panKeys.clear();this.space=false;return;}const {dx,dy}=this.panKeys.direction();if(!dx&&!dy)return;const camera=this.callbacks.camera(),sp=420*dt;this.callbacks.pan({x:camera.x+dx*sp,y:camera.y+dy*sp});}
 }
 
