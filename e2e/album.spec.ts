@@ -157,6 +157,10 @@ test('年度延时回放：自动采集、刷新后回放并导出成长对比�
   const frame = page.locator('#timelapse-frame img'), caption = page.locator('#timelapse-caption');
   await expect(caption).toHaveText(/第 1 年.*3 月 1 日.*1 \/ 2/);
   await expect.poll(() => frame.evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight])).toEqual([480, 300]);
+  const seek = page.getByRole('slider', { name: '回放进度' });
+  await seek.press('End');
+  await expect(caption).toHaveText(/第 2 年.*3 月 1 日.*2 \/ 2/);
+  await seek.press('Home');
   await expect(page.locator('#timelapse-speed option')).toHaveCount(7);
   await page.selectOption('#timelapse-speed', '2');
   await page.click('#timelapse-play');
@@ -168,6 +172,7 @@ test('年度延时回放：自动采集、刷新后回放并导出成长对比�
   await page.click('#timelapse-play');
   await expect(page.locator('#timelapse-play')).toContainText('暂停');
   await page.click('#timelapse-play');
+  await expect(page.locator('#album-export')).toHaveText('导出成长对比长图');
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#album-export')]);
   expect(download.suggestedFilename()).toMatch(/-成长对比\.png$/);
   const png = await readFile((await download.path())!);

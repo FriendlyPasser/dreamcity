@@ -56,7 +56,7 @@ export function wireAlbum(h: AlbumHooks) {
   <button type="button" class="icon-btn close" id="album-close" aria-label="关闭">✕</button>
   <h2 id="album-title">成长相册</h2><p class="note" id="album-note" title="每到一个里程碑，都会在城市中心用同一个机位拍一张。"></p>
   <ol class="album-list" id="album-list"></ol>
-  <div class="album-acts"><button type="button" id="album-export" class="btn primary">⎙ 导出拼图</button><button type="button" id="album-done" class="btn">合上相册</button></div>
+  <div class="album-acts"><button type="button" id="album-export" class="btn primary">导出拼图</button><button type="button" id="album-done" class="btn">合上相册</button></div>
  </dialog>`))
  const toggle = document.createElement('button');
  toggle.type = 'button'; toggle.id = 'album-timelapse'; toggle.className = 'btn';
@@ -123,7 +123,7 @@ function showReplay(on: boolean) {
  $('#album-note').hidden = $('#album-list').hidden = on;
  $('#timelapse').hidden = !on;
  const exp = $<HTMLButtonElement>('#album-export');
- exp.textContent = on ? zh('⎙ 导出成长对比长图') : zh('⎙ 导出拼图');
+ exp.textContent = on ? zh('导出成长对比长图') : zh('导出拼图');
  exp.disabled = on ? !frames.length : !shown.length;
  if (!on) return;
  if (!urls.length) urls = frames.map(f => URL.createObjectURL(f.image));
