@@ -8,7 +8,7 @@ export const EN: Record<string, string> = {
   "{0} 帧/秒": "{0} fps",
   "里程碑照片": "Milestone photos",
   "▶ 延时回放": "▶ Timelapse",
-  "还没有年度照片，每年从 3 月 1 日起会自动拍一张。": "No yearly photos yet. A photo is taken automatically on or after March 1 each year.",
+  "还没有年度照片，每年 3 月 1 日起会自动拍一张。": "No yearly photos yet. A photo is taken automatically on or after March 1 each year.",
   "暂时读不出年度照片。": "Could not load the yearly photos.",
   "导出成长对比长图": "Export growth comparison",
   "导出拼图": "Export collage",
