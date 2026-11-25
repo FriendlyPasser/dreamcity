@@ -29,10 +29,11 @@ import { FUNDING_LABELS, isFundingChoice, type Funding, type FundingKey } from '
 export type Facility = WasteKind | PassengerKind | ServiceKind | LandmarkKind | LargeKind | FreightKind | CultureKind | CleanKind | 'nursery' | 'library' | 'university';
 import { LOAN_TIERS, LOAN_TIER_ORDER, austerityBuildRefusal, borrowRefusal, canUndoBorrow, isConstructionEdit, noAusterity, type ActiveLoan, type LoanTier } from './loans';
 import { addInstallment, canInstall, INSTALLMENT_MONTHS } from './installments';
+import { chooseStory, closeMissingStories, sameKeepsake, type StoryChoice } from './stories';
 export type Edit = ForwardEdit | { t: 'undo' | 'redo'; rec: UndoRecord };
 type ForwardEdit =
- | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
- | { t: 'erase'; id: number } | { t: 'tree'; p: Point; decor?: number } | { t: 'service'; kind: Facility; p: Point; installments?: boolean }
+ | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | DemolitionEdit
+ | { t: 'tree'; p: Point; decor?: number } | { t: 'service'; kind: Facility; p: Point; installments?: boolean }
  // Bus (#57): a stop on a roadside tile; a line created (id 0) or replaced by id; a line removed.
  | { t: 'stop'; p: Point; mode?: 'tram' | 'metro'; installments?: boolean } | { t: 'line'; line: BusLine } | { t: 'unline'; id: number }
  // #108: a line's own vehicle count (1..MAX_VEHICLES at budget 1).
@@ -49,6 +50,7 @@ type ForwardEdit =
  | { t: 'sorting'; on: boolean } | { t: 'landfillPark'; id: number }
  | { t: 'funding'; key: FundingKey; tier: Funding[FundingKey] }
  | { t: 'rename'; name: string } | { t: 'street'; at: number; axis: 'x' | 'y'; name: string } | { t: 'event'; choice: string }
+ | { t: 'storyChoice'; building: number; started: number; act: number; choice: StoryChoice }
  // Test hook (like 'day'): queue a city event as if a month end had drawn it.
  | { t: 'queueEvent'; id: string }
  // Test hook (like 'day'): jump to a milestone without its reward, e.g. to get expansion claims in a browser test.
@@ -58,6 +60,16 @@ type ForwardEdit =
  // Free build (#84): turn this city into a free-build city. One way: nothing turns it back.
  | { t: 'freeBuild' }
  | { t: 'yearSeen'; day: number };
+export type DemolitionEdit = ({ t: 'clear'; a: Point; b: Point } | { t: 'erase'; id: number }) & { confirmedKeepsakes?: number[] };
+export function demolitionKeepsakes(city: City, e: DemolitionEdit) {
+ if (e.t === 'erase') return city.buildings.get(e.id)?.keepsake ? [e.id] : [];
+ const r = rect(clampCell(city, e.a), clampCell(city, e.b)), ids = new Set<number>();
+ for (let y=r.y0; y<=r.y1; y++) for (let x=r.x0; x<=r.x1; x++) {
+  const b = city.at(x, y);
+  if (b?.keepsake) ids.add(b.id);
+ }
+ return [...ids];
+}
 // sound names a cue in audio.ts; msg is the status line.
 export type EditResult = { ok: boolean; msg?: string; sound?: 'road'|'zone'|'demolish'|'plant'|'build'|'error'; n?: number };
 // Undo works on cells, not whole-city snapshots: a record keeps only the roads/zones of the touched cells and the buildings
@@ -232,6 +244,7 @@ function applyHistory(city: City, sim: SimState, u: UndoRecord, redo: boolean): 
  const removed = redo ? u.before.buildings.map(b => b.id) : u.after.ids;
  const now = idsOn(city, u.cells), expect = new Set([...removed, ...u.keep]);
  if (now.size !== expect.size || [...now].some(id => !expect.has(id))) return conflict(zh`无法撤销${u.label}：那里之后长出了或拆掉了建筑。`);
+ if (source.buildings.some(b => !sameKeepsake(b.keepsake, city.buildings.get(b.id)?.keepsake))) return conflict(zh('那家店后来挂上了铭牌，请用拆除工具确认。'));
  { const rule = cellsRule(city, sim, u.cells, target.roads, target.zones); if (rule) return fail(redo ? zh`无法重做${u.label}：${rule}` : zh`无法撤销${u.label}：${rule}`); }
  if (redo && (u.lanes || u.tracks)) {
   const changedRoads = new Map(u.cells.map((i, k) => [i, target.roads[k]]));
@@ -330,7 +343,11 @@ function tramStop(city: City, sim: SimState, p: Point): EditResult {
 // The worker runs this too, so free build is enforced there: a free city's money is put back after every edit (nothing it
 // builds can run it out, and undo refunds nothing), and canUse lets it build every facility.
 export function applyEdit(city: City, sim: SimState, e: Edit): EditResult {
+ if ((e.t === 'erase' || e.t === 'clear') && demolitionKeepsakes(city, e).some(id => !e.confirmedKeepsakes?.includes(id))) {
+  return fail(zh('这里还有挂着铭牌的老店，请先确认。'));
+ }
  const r = edit(city, sim, e); pinFree(sim);
+ if (r.ok) closeMissingStories(city, sim);
  // A bus lane lives on a 大道 (#108): when the road under it goes or changes level, the lane goes with it (undo brings it back).
  if (r.ok && sim.lanes.some(i => city.roads[i] !== LANE_LEVEL)) sim.lanes = sim.lanes.filter(i => city.roads[i] === LANE_LEVEL);
  // Tram track (#108 step 2) lives on a 街道 or 大道 the same way: taken up with the road, or when the road becomes a 小路.
@@ -583,6 +600,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (r.ok && !sim.free && sim.money > before && sim.bookMore) sim.bookMore.rewards += sim.money-before;
    return r.ok ? { ok: true, msg: r.note, sound: 'build' } : fail(zh('没有等待处理的城市小事。'));
   }
+  case 'storyChoice': return chooseStory(city, sim, e, e.choice) ? { ok: true } : fail(zh('这幕街坊故事已经翻篇了。'));
 
   case 'borrow': {
    if (!LOAN_TIER_ORDER.includes(e.tier)) return { ok: false };
@@ -627,4 +645,4 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
  }
 }
 // Edits that change the analysis (map, taxes, budget), as opposed to bookkeeping.
-export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='queueEvent' && e.t!=='borrow' && e.t!=='repay' && e.t!=='yearSeen';
+export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='queueEvent' && e.t!=='borrow' && e.t!=='repay' && e.t!=='yearSeen' && e.t!=='storyChoice';
