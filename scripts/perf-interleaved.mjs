@@ -91,6 +91,7 @@ function run(args) {
     writeFileSync(worker, `import { createDemo, City, ZONE_OF, isService, housesPeople, type Kind } from ${module('core')};
 import { newState, step, analyze, type SimState } from ${module('sim')};
 import { SimHost, BuildingMirror } from ${module('simhost')};
+import { zh } from ${module('i18n/index')};
 ${multimodal ? `import { transitDistrict } from ${module('balance')};` : ''}\n${body}`);
     return worker;
   });
