@@ -166,7 +166,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  if(ev.monthEnd&&s.sim.lastIncome>s.sim.lastUpkeep)sound.coin();
  if(ev.monthEnd)paintChallengeNote(city,s.sim);
  // Festivals (#82): a notice a week ahead, a word when one starts, and the summary when it ends.
- if(ev.festival){status(festivalSummary(ev.festival));sound.milestone();}else if(ev.days)hud.festNotice(s.sim.day);
+ if(ev.festival){status(festivalSummary(ev.festival),'ambient');sound.milestone();}else if(ev.days)hud.festNotice(s.sim.day);
  // A month end in any snapshot of this city makes an auto-save due, even when the snapshot itself is stale (see saving.ts).
  if(ev.monthEnd)saves.autoSave();
  // A challenge met (#84): said once and last (a festival line in the same days would hide it), with the stamp in the city list.
@@ -183,7 +183,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  if(s.analysis)analysis=s.analysis;
  autoBuild.tick();
  hud.foodDays(ev.days);
- if(!photoOn()&&seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(zh`${SEASON_LABEL[season]}天到了。`);}
+ if(!photoOn()&&seasonOf(sim.day)!==season){season=seasonOf(sim.day);if(ev.days)status(zh`${SEASON_LABEL[season]}天到了。`,'ambient');}
  mapChanged();refreshBuildingCard();hud.update();toolsUI.refreshExpand();cityUI.syncSoftEvent();updateGuide();updateAlerts();applyMs=performance.now()-now;
 }
 let selectedLot:{x:number;y:number}|null=null;
@@ -419,7 +419,8 @@ const cityUI=CityUI({
  setLayer:(...args)=>toolsUI.setLayer(...args),updateGuide:(...args)=>updateGuide(...args),
  updateAlerts:(...args)=>updateAlerts(...args),changed:(...args)=>changed(...args),
  refreshUnlocks:(...args)=>refreshUnlocks(...args),hideBuildingCard:(...args)=>hideBuildingCard(...args),
- playSound:(...args)=>toolsUI.playSound(...args),home:(...args)=>home(...args)
+ playSound:(...args)=>toolsUI.playSound(...args),home:(...args)=>home(...args),
+ busy:()=>Boolean(input.gesture.down)||photoOn()||dialogOpen()||document.querySelector('.drawer:not([hidden])')!==null
 });
 // Photo mode (#83, photoui.ts): the city pauses and tool overlays, markers and info layers step aside; the chosen time,
 // season and weather are a look only. Leaving restores the light, the season of the sim date, the overlays and the speed.

@@ -119,7 +119,7 @@ export class Input {
  bindKeyboard(){const c=this.callbacks;
   window.addEventListener('keydown',e=>{if(isModifier(e)){this.panKeys.clear();this.space=false;this.xray=false;}if(c.dialogOpen())return;
    if(isTypingTarget(e.target as HTMLElement|null)){if(e.key==='Escape')(e.target as HTMLElement).blur();return;}
-   const diagnosisScroll=e.target instanceof Element&&!!e.target.closest('#line-diagnosis-details');
+   const scroller=e.target instanceof Element?e.target.closest('#line-diagnosis-details,#guide-body'):null,diagnosisScroll=!!scroller&&scroller.scrollHeight>scroller.clientHeight;
    if(diagnosisScroll&&e.code.startsWith('Arrow'))return;
    if(e.code==='Space'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
     if(!e.repeat){this.space=true;this.spaceDragged=false;this.nativeSpace=diagnosisScroll||e.target instanceof HTMLButtonElement||e.target instanceof HTMLElement&&e.target.tagName==='SUMMARY';}
