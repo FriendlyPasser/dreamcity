@@ -596,5 +596,5 @@ loadWorker();groundChunks.resetChunks();cityUI.setSpeed(1);refreshUnlocks();home
  const last=list[0];
  if(!last){cityId=cityUI.newId();edit({t:'rename',name:cityUI.DEMO_NAME});saves.autoSave();return;}
  try{const g=await saveStore.getCity(last.id);if(ledger.loadSeq!==seq)return;if(g)return cityUI.resumeCity(g,last.id);}
- catch(e){if(ledger.loadSeq!==seq)return;fail(zh`读取「${last.name}」失败：${saveErrorText(e)}。`);}
+ catch(e){if(ledger.loadSeq!==seq)return;return cityUI.openCities(zh`读取「${last.name}」失败：${saveErrorText(e)}。`);}
  cityUI.openCities();})().finally(()=>{startupReady=true;});

@@ -537,6 +537,7 @@ dialog p{color:var(--muted)}
 #welcome .slot{padding:6px 8px;border-radius:var(--r-sm);background:var(--hover)}
 #welcome .slot b{color:var(--ink);font-weight:600;margin-right:6px}
 #welcome .slot.current{outline:1.5px solid var(--outline)}
+#city-error{color:var(--bad-ink)}
 #welcome .city-name-row{margin-top:var(--sp-3)}
 .new-city-tabs{display:inline-flex;margin:var(--sp-2) 0}
 .new-city-tabs button[aria-selected="true"]{background:var(--ink);color:var(--paper)}

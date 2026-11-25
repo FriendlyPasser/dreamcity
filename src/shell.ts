@@ -113,6 +113,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <dialog id="help-dialog"><h2>${zh`欢迎来到梦城`}</h2><p>${help.lead}</p>${help.items.map(x=>`<p><strong>${x.title}</strong>${COLON}${x.body}</p>`).join('')}<p>${help.foot}</p><button id="close-help" class="btn primary">${zh`开始建造`}</button></dialog>
  <dialog id="welcome" aria-labelledby="welcome-title"><button type="button" id="welcome-close" class="icon-btn close" aria-label="${zh`关闭`}" hidden>✕</button><h2 id="welcome-title">${zh`欢迎来到梦城`}</h2><p id="welcome-intro">${zh`一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。`}</p>
  <section id="city-list-box" hidden><div class="eyebrow">${zh`我的城市`}</div><ul class="slots" id="city-list" aria-label="${zh`我的城市`}"></ul><p class="note soft" id="persist-note" hidden></p></section>
+ <p class="note spaced" id="city-error" role="alert" hidden></p>
  <label class="row city-name-row">${zh`新城市名称`} <input id="new-name" type="text" maxlength="24" placeholder="${zh`给城市起个名字`}" autocomplete="off"></label>
  ${newCityTabs()}
  <div id="regular-start" role="tabpanel" aria-labelledby="regular-tab">
