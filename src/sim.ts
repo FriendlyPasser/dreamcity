@@ -707,7 +707,8 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   if (useCache && cache && freightNums) { cache.freightSig = freightNums; cache.freightNets = nets; }
  }
  const gateOk = (r: number) => { const net = nets.get(truckComp[r]); return !!(net?.lanes || net?.docks); }, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
- const first = balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), truckAccess, truckComp, nets);
+ const localRoads = truckComp === comp ? undefined : { comp, access };
+ const first = balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), truckAccess, truckComp, nets);
  if (timing) timing.chains1 = performance.now() - tChains10;
 
  const tTraffic0 = timing ? performance.now() : 0;
@@ -727,7 +728,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  // of money, so shops and imports follow what residents buy.
  const tChains20 = timing ? performance.now() : 0;
  const budgets = homeBudgets(city, traffic.employment, first, taxes, funding.childcare);
- const bal = budgets.afford.size ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, budgets.afford, nets, garbage.raw) : first;
+ const bal = budgets.afford.size ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, budgets.afford, nets, garbage.raw, localRoads) : first;
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
  const final = CHAINS.map(k => bal[k.id]), freight: FreightInfo = { ...trucks, stats: { ...freightFlowStats(final, nets), trucks: trucks.stats.trucks }, cargo: netCargo(final) }, trade = tradeNets(bal);
  const econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend, plan, access, traffic.transit.lines);

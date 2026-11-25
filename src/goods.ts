@@ -93,7 +93,8 @@ export type NetFreight = { cap: number; ship: number };
 // freight (#103 step 4): per road component, its freight cap and discount; a network not listed trades without a cap. Every
 // chain on a network shares its cap: when the day's imports (goods and raw material) are more than the cap, each is cut by the
 // same share, and the same for exports.
-export function economy(chains: readonly Commodity[], city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>, extraRaw?: ExtraRaw): ChainBalance[] {
+export type LocalRoads = { comp: Int32Array; access: Int32Array };
+export function economy(chains: readonly Commodity[], city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>, extraRaw?: ExtraRaw, localRoads?: LocalRoads): ChainBalance[] {
  const index = new Map<number, number>(), nets: { comp: number; outside: boolean }[] = [];
  const supplement: number[][] = [];
  const out: ChainBalance[] = chains.map(() => ({ groups: [], stats: noChain(), group: new Map(), share: new Map(), role: new Map() }));
@@ -103,7 +104,12 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   const extra = extraRaw?.get(id);
   const roles = chains.map(k => { const r = chainRole(k, b); return { ...r, raw: r.raw+(extra?.[k.id as ChainId] ?? 0) }; });
   if (roles.every(r => !r.need && !r.raw && !r.proc && !r.retail)) continue;
-  const road = buildingAccess(city, b, access), c = road >= 0 ? comp[road] : -1;
+  const road = buildingAccess(city, b, access);
+  let c = road >= 0 ? comp[road] : -1;
+  if (road < 0 && localRoads) {
+   const walk = buildingAccess(city, b, localRoads.access);
+   if (walk >= 0) c = -2-localRoads.comp[walk];
+  }
   let g = index.get(c);
   if (g === undefined) { g = nets.length; index.set(c, g); nets.push({ comp: c, outside: road >= 0 && gate(road) }); supplement.push(chains.map(() => 0)); for (const o of out) o.groups.push(blank(c, nets[g].outside, freight?.get(c)?.ship ?? 0)); }
   roles.forEach((r, k) => {

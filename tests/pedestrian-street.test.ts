@@ -93,6 +93,23 @@ test('a promenade barrier cuts off freight trade but leaves the district accessi
  assert.ok(cut.entry[home.y*n+home.x] >= 0);
 });
 
+test('disconnected promenade districts cannot share local goods', () => {
+ const city = new City(n), sim = newState();
+ city.roads.fill(4, at(2), at(24));
+ const home = city.place('home', 18, 17)!, shop = city.place('shop', 21, 17)!;
+ const factory = city.place('factory', 3, 17)!, farm = city.place('farm', 6, 17)!;
+ const connected = analyze(city, sim).food;
+ assert.ok(connected.share.get(home.id)! > 0);
+ assert.equal(connected.stats.imported, 0);
+ city.roads[at(12)] = 0;
+ const cut = analyze(city, sim).food;
+ assert.equal(cut.group.get(home.id), cut.group.get(shop.id));
+ assert.equal(cut.group.get(factory.id), cut.group.get(farm.id));
+ assert.notEqual(cut.group.get(home.id), cut.group.get(factory.id));
+ assert.equal(cut.share.get(home.id), 0);
+ assert.equal(cut.stats.imported, 0);
+});
+
 test('waste collection may enter a promenade for local pickup but cannot use it as a through road', () => {
  const city = corridor();
  city.place('garbage', 4, 14);
