@@ -49,7 +49,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div id="line-inspection" hidden><div id="line-inspection-detail" aria-live="polite"></div><details id="line-diagnosis"><summary>${zh('诊断详情')}</summary><ul id="line-diagnosis-details"></ul></details><button type="button" class="btn-text" id="line-inspection-close">${zh('关闭线路覆盖')}</button></div>
  <div class="layer-actions"><label for="layer-picker">${zh`切换图层`}</label><select id="layer-picker">${LAYERS.filter(([k])=>k!=='none').map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select>
  <button type="button" id="layer-return">${zh`返回普通地图`}</button></div></div>
- <aside id="drawer-finance" class="drawer" hidden aria-label="${zh`财政`}"><div class="panel-title">${zh`财政 · 税率与预算`}</div><button type="button" class="icon-btn close" data-close-drawer aria-label="${zh`关闭`}">✕</button>
+ <aside id="drawer-finance" class="drawer" hidden aria-label="${zh`财政`}"><div class="panel-body"><div class="panel-title">${zh`财政 · 税率与预算`}</div><button type="button" class="icon-btn close" data-close-drawer aria-label="${zh`关闭`}">✕</button>
  <details class="funding-box" id="funding-policies">
  <summary title="${zh`各笔支出月底入账`}">${zh`补贴与经费`}</summary>
  <p class="note" id="funding-status" hidden title="${zh`财政紧缩中：公交恢复原价，补贴与经费暂停。`}">${zh`⚠ 紧缩中 · 暂停`}</p>
@@ -64,8 +64,8 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div id="treasury-box" class="treasury-box" hidden><span id="treasury-sum"></span><button type="button" id="open-treasury" class="btn-text drawer-link">${zh`信用金库 ›`}</button></div>
  <section id="installment-plans" hidden aria-label="${zh`待付工程分期`}"><b>${zh`慢慢付，也记得住`}</b><ul id="installment-list"></ul></section>
  <div class="ledger" id="ledger"></div>
- <details class="trends-box" id="trends"><summary>${zh`月度趋势`}</summary><div class="trend-span" role="group" aria-label="${zh`趋势时间范围`}"><button type="button" data-trend-span="12" aria-pressed="true">${zh`近 1 年`}</button><button type="button" data-trend-span="36" aria-pressed="false">${zh`近 3 年`}</button></div><div id="trend-body"></div></details></aside>
- <aside id="drawer-settings" class="drawer" hidden aria-label="${zh`存档与设置`}"><div class="panel-title">${zh`存档与设置`}</div><button type="button" class="icon-btn close" data-close-drawer aria-label="${zh`关闭`}">✕</button>
+ <details class="trends-box" id="trends"><summary>${zh`月度趋势`}</summary><div class="trend-span" role="group" aria-label="${zh`趋势时间范围`}"><button type="button" data-trend-span="12" aria-pressed="true">${zh`近 1 年`}</button><button type="button" data-trend-span="36" aria-pressed="false">${zh`近 3 年`}</button></div><div id="trend-body"></div></details></div></aside>
+ <aside id="drawer-settings" class="drawer" hidden aria-label="${zh`存档与设置`}"><div class="panel-body"><div class="panel-title">${zh`存档与设置`}</div><button type="button" class="icon-btn close" data-close-drawer aria-label="${zh`关闭`}">✕</button>
  <label class="row city-name-row">${zh`城市名称`} <input id="city-name" type="text" maxlength="24" placeholder="${zh`未命名街区`}" autocomplete="off"></label>
  <label class="row lang-row">${zh`语言`} <select id="lang">${LANGS.map(l=>`<option value="${l.id}" lang="${l.id==='zh'?'zh-CN':'en'}">${l.label}</option>`).join('')}</select></label>
  <div class="row"><button id="cities" class="btn-text">${zh`☰ 我的城市 · 新城市`}</button><button id="expand-open" class="btn-text" title="${zh`查看和购买相邻的地块`}">${zh`⊞ 扩张地图`}</button><button id="go-free" class="btn-text" title="${zh`资金不限、设施全部解锁、整张地图开放；转了就不能再转回`}">${zh`∞ 转为自由建造`}</button></div>
@@ -79,7 +79,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div class="row"><button id="daynight" class="btn-text" aria-pressed="true">${zh`☾ 昼夜交替`}</button><button id="guide-again" class="btn-text">${zh`✎ 新手引导`}</button><button id="hints-again" class="btn-text" title="${zh`重置已看过的城市提示`}">${zh`💡 重置提示`}</button></div>
  <label class="slider"><span>${zh`总音量`}</span><input type="range" min="0" max="100" step="5" id="volume"><b id="volume-v" aria-hidden="true"></b></label>
  <label class="slider"><span>${zh`音乐`}</span><input type="range" min="0" max="100" step="5" id="music-volume"><b id="music-volume-v" aria-hidden="true"></b></label>
- <label class="slider"><span>${zh`音效`}</span><input type="range" min="0" max="100" step="5" id="effects-volume"><b id="effects-volume-v" aria-hidden="true"></b></label></aside>
+ <label class="slider"><span>${zh`音效`}</span><input type="range" min="0" max="100" step="5" id="effects-volume"><b id="effects-volume-v" aria-hidden="true"></b></label></div></aside>
  <div id="debug-panel" hidden><div class="eyebrow">${zh`调试 · F3 关闭`}</div><p id="perf">${zh`正在测量…`}</p><button id="stress" class="btn-text">${zh`载入密集测试城`}</button></div>
  <section id="guide" hidden aria-live="polite"><div class="guide-head"><span id="guide-step"></span><button id="guide-skip" class="btn-text" aria-label="${zh`跳过引导`}">${zh`跳过`}</button></div><b id="guide-title"></b><p id="guide-body"></p><div class="guide-foot" id="guide-actions" hidden><button id="guide-go" type="button" class="btn-text">${zh`带我去 ›`}</button></div></section>
  <div id="expand-bar" hidden role="status"><span id="expand-text"></span><button type="button" id="expand-done" class="btn-text">${zh`完成`}</button></div>
@@ -105,7 +105,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <button type="button" id="hud-money" class="money-box" title="${zh`点击查看税收财政`}" aria-controls="drawer-finance"><span class="eyebrow">${zh`资金`}</span><b id="money">0</b><small>${zh`税收 · 财政 ›`}</small></button></div></div>
  <div id="cost-tag" hidden></div>
  <div id="demand-tip" class="demand-tip" hidden role="tooltip"></div>
- <aside id="building-card" hidden aria-live="polite"><button type="button" id="card-close" class="icon-btn close" aria-label="${zh`关闭`}">✕</button><div id="card-body"></div></aside>
+ <aside id="building-card" hidden aria-live="polite"><div class="panel-body"><button type="button" id="card-close" class="icon-btn close" aria-label="${zh`关闭`}">✕</button><div id="card-body"></div></div></aside>
  <dialog id="confirm-dialog"><h2 id="confirm-title">${zh`确认`}</h2><p id="confirm-body"></p><div class="choices" id="confirm-choices"></div></dialog>
  <dialog id="help-dialog"><h2>${zh`欢迎来到梦城`}</h2><p>${help.lead}</p>${help.items.map(x=>`<p><strong>${x.title}</strong>${COLON}${x.body}</p>`).join('')}<p>${help.foot}</p><button id="close-help" class="btn primary">${zh`开始建造`}</button></dialog>
  <dialog id="welcome" aria-labelledby="welcome-title"><button type="button" id="welcome-close" class="icon-btn close" aria-label="${zh`关闭`}" hidden>✕</button><h2 id="welcome-title">${zh`欢迎来到梦城`}</h2><p id="welcome-intro">${zh`一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。`}</p>

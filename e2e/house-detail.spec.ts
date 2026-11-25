@@ -21,7 +21,7 @@ test('住宅消费分段条与助学说明 @layout', async ({ page, game }, info
   document.querySelector('#card-body')!.innerHTML = html;
   const card = document.querySelector<HTMLElement>('#building-card')!;
   card.hidden = false;
-  card.scrollTop = 0;
+  card.querySelector('.panel-body')!.scrollTop = 0;
  }, html);
  const bars = page.locator('.purchase-bar');
  await expect(bars).toHaveCount(3);
@@ -33,7 +33,7 @@ test('住宅消费分段条与助学说明 @layout', async ({ page, game }, info
  for (const [good, seg, width] of [['food', 'bought', '100%'], ['daily', 'poor', '36%'], ['appl', 'poor', '100%']]) {
   await expect(page.locator(`[data-good="${good}"] [data-seg="${seg}"]`)).toHaveAttribute('style', `width:${width}`);
  }
- expect(await page.locator('#building-card').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+ expect(await page.locator('#building-card .panel-body').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
  const details = page.locator('[data-library] details');
  await expect(details).not.toHaveAttribute('open', '');
  await page.locator('.purchase-grid').scrollIntoViewIfNeeded();
