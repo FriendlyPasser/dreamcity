@@ -17,10 +17,12 @@ import { type Season } from './seasons';
 import { Festive } from './festive';
 import { Fades } from './transitions';
 import { XRay, hidesCell } from './xray';
+import type { WalkerSubject } from './followcam';
 import { reflectedLight, shoreTiles, type WaterLight } from './waterfx';
 import { chimneyActive } from './ambience';
 
 export type Shown={sprite:Sprite;flag:Sprite|null;flags:Texture[]|null;lit:Sprite|null;key:string;bx:number;by:number;h:number;chimneys:Point[]};
+type TexturePixels={pixels:Uint8Array | Uint8ClampedArray;width:number;height:number};
 export const brighten=(c:number,k:number)=>{const m=(s:number)=>Math.round(((c>>s)&255)*(1-k)+255*k);return m(16)<<16|m(8)<<8|m(0);};
 export const SCENE=[0xfdfaf3,0xf7f2e6],hexs=(n:number)=>'#'+n.toString(16).padStart(6,'0');
 export const mul=(a:number,b:number)=>{const m=(s:number)=>Math.round(((a>>s)&255)*((b>>s)&255)/255);return m(16)<<16|m(8)<<8|m(0);};
@@ -168,10 +170,27 @@ export function Scene(view:SceneView,actions:SceneActions){
  // Walkers stand up to ~15px tall, so drawn flat under the buildings (like cars) a lawn or wall behind them hides their bodies.
  // Each frame they are slotted into the building order by the same depth key as the building sort, one Graphics per gap.
  const walkerPool:Graphics[]=[];
+ let followWalkers:WalkerSubject[]=[];
+ const occlusionPixels=new WeakMap<Texture,TexturePixels>();
+ function followOccluder(screen:Point,pixels:(texture:Texture)=>TexturePixels){
+  const opaque=(s:Sprite|null)=>{
+   if(!s?.visible||s.alpha<.5)return false;
+   const p=s.toLocal(screen),t=s.texture,u=p.x/t.width,v=p.y/t.height;
+   if(u<0||u>=1||v<0||v>=1)return false;
+   let data=occlusionPixels.get(t);
+   if(!data){data=pixels(t);occlusionPixels.set(t,data);}
+   return data.pixels[(Math.floor(v*data.height)*data.width+Math.floor(u*data.width))*4+3]*s.alpha>=128;
+  };
+  for(let i=view.ordered.length-1;i>=0;i--){
+   const b=view.ordered[i],s=view.sprites.get(b.id),prior=old.get(b.id);
+   if([s,prior].some(a=>a&&(opaque(a.sprite)||opaque(a.flag)||opaque(a.lit))))return b;
+  }
+ }
  function lifeWalkers(){return view.pedestrians.walkers.filter(w=>{const p=iso(w.x,w.y),x=view.camera.x+p.x*view.camera.zoom,y=view.camera.y+p.y*view.camera.zoom;return x>=0&&x<=innerWidth&&y>=20&&y<=innerHeight;});}
  function placeWalkers(){
   for(const g of walkerPool){g.clear();g.parent?.removeChild(g);}
-  const spots:LifeWalker[]=[...view.vehicles.walkers,...lifeWalkers()].sort((a,b)=>depth(a.x,a.y)-depth(b.x,b.y));if(!spots.length)return;
+  const spots:LifeWalker[]=[...view.vehicles.walkers,...lifeWalkers()].sort((a,b)=>depth(a.x,a.y)-depth(b.x,b.y));
+  followWalkers=spots.map(w=>w.subject);if(!spots.length)return;
   const keys=view.ordered.map(b=>depth(b.x+b.w/2,b.y+b.d/2));
   for(let start=0,used=0;start<spots.length;used++){
    const walkerDepth=depth(spots[start].x,spots[start].y);let lo=0,hi=keys.length;
@@ -348,6 +367,8 @@ export function Scene(view:SceneView,actions:SceneActions){
   get xrayFaded(){return xray.faded();},
   get litShown(){return litShown;},set litShown(value){litShown=value;},
   lifeWalkers,
+  get followWalkers(){return followWalkers;},
+  followOccluder,
   placeWalkers,
   paintSky,
   paintWater,

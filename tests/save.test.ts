@@ -119,6 +119,26 @@ test('every city has its own save; the list holds name, date and population, new
  assert.equal(await b.getCity('a'), undefined);
 });
 
+test('yearly photos are a local sidecar, isolated per city and removed with it', async () => {
+ const idb = new IDBFactory(), store = new SaveStore(() => idb), otherTab = new SaveStore(() => idb);
+ const frame = (day: number, text: string) => ({ day, image: new Blob([text], { type: 'image/webp' }) });
+ await store.putCity('a', game(180));
+ await store.putCity('b', game(540));
+ const before = await otherTab.getCity('a');
+ await store.addTimelapseFrame('a', frame(180, 'first'));
+ await Promise.all([
+  otherTab.addTimelapseFrame('a', frame(181, 'duplicate')),
+  otherTab.addTimelapseFrame('a', frame(540, 'second')),
+  store.addTimelapseFrame('b', frame(540, 'other'))
+ ]);
+ assert.deepEqual(await Promise.all((await otherTab.getTimelapse('a')).map(f => f.image.text())), ['first', 'second']);
+ assert.deepEqual(await otherTab.getCity('a'), before);
+ await store.deleteCity('a');
+ await otherTab.addTimelapseFrame('a', frame(900, 'late encoder'));
+ assert.deepEqual(await otherTab.getTimelapse('a'), []);
+ assert.equal(await (await otherTab.getTimelapse('b'))[0].image.text(), 'other');
+});
+
 test('old saves: the newest of 手动存档 / 自动存档 becomes the first city, once; a damaged one is skipped', async () => {
  const idb = new IDBFactory(), s = new SaveStore(() => idb);
  assert.equal(await s.listCities(), undefined, 'no index yet');
