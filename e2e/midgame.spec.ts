@@ -95,3 +95,24 @@ test('待处理的城市小事：导入后弹出，Esc 搁置后可从提醒栏�
   await importPending(page, game);
   await expect(dlg).toBeVisible();
 });
+
+test('待处理的城市小事不打断拖拽：只点亮提醒栏，松手后从提醒栏处理', async ({ page, game }) => {
+  await game.boot();
+  const dlg = page.locator('#event-dialog'), chip = page.locator('[data-alert="event"]');
+  const file = await pendingSave(page, game);
+  const vp = page.viewportSize()!, x = vp.width / 2, y = vp.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y + 20, { steps: 4 });
+  await page.locator('#import-file').setInputFiles(file);
+  await expect(chip).toBeVisible();
+  await expect(dlg).toBeHidden();
+  await page.mouse.move(x + 60, y + 30, { steps: 2 });
+  await page.mouse.up();
+  const n = await game.dc(d => d.worker.snapshots);
+  await expect.poll(() => game.dc(d => d.worker.snapshots)).toBeGreaterThan(n + 2);
+  await expect(dlg).toBeHidden();
+  await chip.click();
+  await expect(dlg).toBeVisible();
+  await expect(page.locator('#event-title')).toHaveText('邻里小聚');
+});
