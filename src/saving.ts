@@ -22,9 +22,9 @@ export class SaveManager {
  private autoFailing = false; private autoDue = false; private autoRunning: Promise<void> | null = null;
  private soonTimer: ReturnType<typeof setTimeout> | null = null;
  constructor(private store: Pick<SaveStore, 'putCity'>, private dump: () => Promise<Dump>, private gen: () => number, private onAuto: (r: SaveReport) => void = () => {}) {}
- async save(kind: SaveKind): Promise<SaveReport> {
+ async save(kind: SaveKind, monthEnd?: Dump): Promise<SaveReport> {
   let d: Dump;
-  try { d = await this.dump(); }
+  try { d = monthEnd ?? await this.dump(); }
   catch { return this.failed(kind, zh('没能从模拟线程取得城市状态')); }
   const city = d.city;
   if (!city) return { ok: false, kind, skipped: true };
@@ -34,7 +34,7 @@ export class SaveManager {
   catch (e) { return this.failed(kind, saveErrorText(e)); }
   // An auto-save whose city was replaced before its turn to write is dropped (its switch save already wrote it).
   const live = () => kind !== 'auto' || d.gen === this.gen();
-  try { if (!(await this.store.putCity(city, d.game, live))) return { ok: false, kind, skipped: true }; }
+  try { if (!(await this.store.putCity(city, d.game, live, !!monthEnd))) return { ok: false, kind, skipped: true }; }
   catch (e) { return this.failed(kind, saveErrorText(e)); }
   const recovered = this.autoFailing;
   this.autoFailing = false;
@@ -47,7 +47,8 @@ export class SaveManager {
   if (kind === 'auto') this.autoFailing = true;
   return { ok: false, kind, reason, notify };
  }
- // A save is due (month end, page hidden, rename). One auto-save runs at a time; requests arriving meanwhile make it run once
+ async saveMonthEnd(d: Dump) { this.onAuto(await this.save('auto', d)); }
+ // A save is due (page hidden, rename). One auto-save runs at a time; requests arriving meanwhile make it run once
  // more afterwards, from the then-latest state, so steady editing can never skip a due save.
  autoSave() {
   this.autoDue = true;

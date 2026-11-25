@@ -17,6 +17,10 @@ export const CITY_PREFIX = 'city:', INDEX_KEY = 'cities';
 // Each city's growth album (#83) sits beside its save under ALBUM_PREFIX + id: not part of the save, deleted with the city.
 export const ALBUM_PREFIX = 'album:';
 export const TIMELAPSE_PREFIX = 'timelapse:';
+const BACKUP_SLOTS = 3;
+const backupPrefix = (id: string) => `backup:${JSON.stringify(id)}:`;
+const backupKeys = (id: string) => IDBKeyRange.bound(backupPrefix(id), backupPrefix(id) + '\uffff');
+export type CitySave = SaveGame & { fromBackup?: true };
 // free (#84): a free-build city, marked in the list. Missing on index entries written before it (and on usual cities).
 // challenge / chMonths / chDone (#84): a challenge city's map, months on its clock, and whether it was stamped.
 export type CityMeta = { id: string; name: string; day: number; pop: number; savedAt: number; free?: boolean; challenge?: string; chMonths?: number; chDone?: boolean };
@@ -80,25 +84,58 @@ export class SaveStore {
  }
  // A slot's save, migrated and checked; undefined when empty. Rejects with kind corrupt / version for a bad save.
  get(slot: string): Promise<SaveGame | undefined> {
-  return this.enqueue(async () => {
-   const raw = await this.run<unknown>('readonly', s => s.get(slot));
-   if (raw === undefined) return undefined;
-   try { return readSave(raw); } catch (e) { throw asSaveError(e, 'corrupt'); }
-  });
+  return this.enqueue(() => this.readSlot(slot));
+ }
+ private async readSlot(slot: IDBValidKey): Promise<SaveGame | undefined> {
+  const raw = await this.run<unknown>('readonly', s => s.get(slot));
+  if (raw === undefined) return undefined;
+  try { return readSave(raw); } catch (e) { throw asSaveError(e, 'corrupt'); }
  }
  // One save per city, keyed by its id, plus a small index (name, date, population) so the city list never reads whole saves.
  // The save and its index entry are written in one transaction: both land or neither does.
- putCity(id: string, data: SaveGame, isCurrent: () => boolean = () => true): Promise<boolean> {
+ putCity(id: string, data: SaveGame, isCurrent: () => boolean = () => true, monthEnd = false): Promise<boolean> {
   const meta: CityMeta = { id, name: data.sim.cityName, day: data.sim.day, pop: data.sim.pop, savedAt: data.savedAt, ...(data.sim.free ? { free: true } : {}), ...(data.sim.challenge ? { challenge: data.sim.challenge, chMonths: data.sim.chMonths, ...(data.sim.chDone ? { chDone: true } : {}) } : {}) };
   return this.enqueue(async () => {
    if (!isCurrent()) return false;
-   await this.run('readwrite', s => { this.editIndex(s, l => [meta, ...l.filter(m => m.id !== id)]); return s.put(toStored(data), CITY_PREFIX + id); });
+   const stored = toStored(data);
+   await this.run('readwrite', s => { this.editIndex(s, l => [meta, ...l.filter(m => m.id !== id)]); return s.put(stored, CITY_PREFIX + id); });
+   // Rotate separately so a failed backup (e.g. quota) cannot roll back the primary save or discard older backups.
+   if (monthEnd) await this.run('readwrite', s => {
+    const city = s.getKey(CITY_PREFIX + id);
+    city.onsuccess = () => {
+     if (city.result === undefined) return;
+     s.put(stored, backupPrefix(id) + String(meta.day).padStart(10, '0'));
+     const keys = s.getAllKeys(backupKeys(id));
+     keys.onsuccess = () => { for (const key of keys.result.slice(0, -BACKUP_SLOTS)) s.delete(key); };
+    };
+    return s.count();
+   }).catch(() => {});
    return true;
   });
  }
- getCity(id: string) { return this.get(CITY_PREFIX + id); }
+ getCity(id: string): Promise<CitySave | undefined> {
+  return this.enqueue(async () => {
+   let failure: SaveError | undefined;
+   try {
+    const primary = await this.readSlot(CITY_PREFIX + id);
+    if (primary) return primary;
+   } catch (e) {
+    failure = asSaveError(e, 'failed');
+    if (failure.kind === 'version') throw failure;
+   }
+   const keys = await this.run('readonly', s => s.getAllKeys(backupKeys(id))).catch(e => { throw failure ?? e; });
+   for (const key of keys.reverse()) {
+    try {
+     const backup = await this.readSlot(key);
+     if (backup) return { ...backup, fromBackup: true };
+    } catch (e) { failure ??= asSaveError(e, 'failed'); }
+   }
+   if (failure) throw failure;
+   return undefined;
+  });
+ }
  deleteCity(id: string): Promise<void> {
-  return this.enqueue(() => this.run('readwrite', s => { this.editIndex(s, l => l.filter(m => m.id !== id)); s.delete(ALBUM_PREFIX + id); s.delete(TIMELAPSE_PREFIX + id); return s.delete(CITY_PREFIX + id); }).then(() => {}));
+  return this.enqueue(() => this.run('readwrite', s => { this.editIndex(s, l => l.filter(m => m.id !== id)); s.delete(ALBUM_PREFIX + id); s.delete(TIMELAPSE_PREFIX + id); s.delete(backupKeys(id)); return s.delete(CITY_PREFIX + id); }).then(() => {}));
  }
  // A city's album in level order; [] when it has none. Damaged entries are skipped, never fatal.
  getAlbum(id: string): Promise<AlbumPhoto[]> {

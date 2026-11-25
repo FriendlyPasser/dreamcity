@@ -171,8 +171,8 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  if(ev.monthEnd)paintChallengeNote(city,s.sim);
  // Festivals (#82): a notice a week ahead, a word when one starts, and the summary when it ends.
  if(ev.festival){status(festivalSummary(ev.festival),'ambient');sound.milestone();}else if(ev.days)hud.festNotice(s.sim.day);
- // A month end in any snapshot of this city makes an auto-save due, even when the snapshot itself is stale (see saving.ts).
- if(ev.monthEnd)saves.autoSave();
+ // Save the worker's exact month end, even when newer edits make the render snapshot stale.
+ if(s.monthEnd)void saves.saveMonthEnd({gen:ledger.loadSeq,city:cityId,game:{...s.monthEnd,savedAt:Date.now()}});
  // A challenge met (#84): said once and last (a festival line in the same days would hide it), with the stamp in the city list.
  if(ev.challenge){const ch=challengeById(ev.challenge);if(ch){status(zh`挑战「${ch.name}」完成了，用了 ${s.sim.chMonths} 个月。城市列表里盖上了章。`);sound.milestone();party('small');}}
  const due=timelapse.observe(ledger.loadSeq,s.sim.day,ev.days>0,use==='current'&&!!list&&!!cityId&&!photoOn()); if(use==='stale'||!list)return;
@@ -595,6 +595,6 @@ loadWorker();groundChunks.resetChunks();cityUI.setSpeed(1);refreshUnlocks();home
  if(!localStorage.getItem('dreamcity.welcomed'))return cityUI.openCities();
  const last=list[0];
  if(!last){cityId=cityUI.newId();edit({t:'rename',name:cityUI.DEMO_NAME});saves.autoSave();return;}
- try{const g=await saveStore.getCity(last.id);if(ledger.loadSeq!==seq)return;if(g){const note=cityUI.playSave(g,last.id);return status(zh`欢迎回到「${cityShown(g.sim.cityName)}」：${dateLabel(g.sim.day)}。${note}`);}}
+ try{const g=await saveStore.getCity(last.id);if(ledger.loadSeq!==seq)return;if(g)return cityUI.resumeCity(g,last.id);}
  catch(e){if(ledger.loadSeq!==seq)return;fail(zh`读取「${last.name}」失败：${saveErrorText(e)}。`);}
  cityUI.openCities();})().finally(()=>{startupReady=true;});
