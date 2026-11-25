@@ -227,7 +227,7 @@ const celebCamera=!E2E||new URLSearchParams(location.search).has('celebrate');
 function party(size:CelebSize){
  if(reducedMotion.matches){stillWhy='reduced';return;} // only the banner
  const box=builtBox(city);
- stillWhy=size==='small'?'small':!celebCamera?'e2e':!box?'empty':photoOn()?'photo':expandView?'expand':input.gesture.down?'drag':dialogOpen()?'dialog':'';
+ stillWhy=size==='small'?'small':!celebCamera?'e2e':!box?'empty':photoOn()?'photo':expandView?'expand':input.gesture.active?'drag':dialogOpen()?'dialog':'';
  const move=!stillWhy;
  celeb.start(size,{...camera},move?wholeCity(box!,{w:innerWidth,h:innerHeight},camera,iso):null);
  $('#banner-skip').hidden=!celeb.moving;
@@ -362,9 +362,10 @@ const input=new Input({
  zoom,tool:index=>toolsUI.selectTool(TOOLS[index]),
  command:command=>{switch(command){
   case 'undo':toolsUI.undoLast();break;
+  case 'redo':toolsUI.redoLast();break;
   case 'debug':cityUI.setDebug(!cityUI.debugMode,true);break;
   case 'escape':if(toolsUI.eyedropper){toolsUI.setEyedropper(false);return;}if(expandView){toolsUI.setExpandView(false);return;}if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){cityUI.closeDrawers();return;}toolsUI.selectTool('select');break;
-  case 'eyedropper':if(!photoOn()&&!expandView&&!input.gesture.down){toolsUI.setEyedropper(!toolsUI.eyedropper);if(toolsUI.eyedropper)status(zh('吸管：点击要拾取的道路、建筑或设施。'));}break;
+  case 'eyedropper':if(!photoOn()&&!expandView&&!input.gesture.active){toolsUI.setEyedropper(!toolsUI.eyedropper);if(toolsUI.eyedropper)status(zh('吸管：点击要拾取的道路、建筑或设施。'));}break;
   case 'sound':toggleSound();break;
   case 'ui':toggleUI();break;
   case 'underground':underground.toggle();toolsUI.setUnderground();break;
@@ -375,10 +376,13 @@ const input=new Input({
  }}
 });
 input.bindPointer(app.canvas);
-function zoom(value:number,x=innerWidth/2,y=innerHeight/2){camera={...camera,...zoomAt(camera,{x,y},Math.max(.3,Math.min(2.5,value)))};render();}
+function zoom(value:number,x=innerWidth/2,y=innerHeight/2,dx=0,dy=0){
+ const z=zoomAt(camera,{x:x-dx,y:y-dy},Math.max(.3,Math.min(2.5,value)));
+ camera={...camera,x:z.x+dx,y:z.y+dy,zoom:z.zoom};render();
+}
 const fadeTurn=cameraTurnFade(app.canvas);
 function rotate(delta:-1|1){
- if(input.gesture.down||dialogOpen())return;
+ if(input.gesture.active||dialogOpen())return;
  endParty();
  camera=rotateCamera(camera,{x:innerWidth/2,y:innerHeight/2},delta);
  hover=null;toolsUI.showCostTag(null);growth.clear();render();fadeTurn(reducedMotion.matches);

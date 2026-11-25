@@ -29,7 +29,7 @@ test('milestones advance once, pay rewards and unlock services in order', () => 
  s.pop = 10; assert.equal(advanceMilestone(s).length, 0); assert.equal(s.milestone, 3, 'never goes back');
  assert.ok(isUnlocked(0, 'utility') && isUnlocked(0, 'park') && !isUnlocked(0, 'police') && isUnlocked(1, 'fire') && !isUnlocked(1, 'school') && isUnlocked(2, 'clinic'));
  assert.equal(floorCap(2), 3); assert.equal(floorCap(3), Infinity);
- assert.equal(levelFor(960), 3); assert.equal(MILESTONES.length, 9);
+ assert.equal(levelFor(960), 3); assert.equal(MILESTONES.length, 11);
 });
 test('old saves keep the milestone their population earned', () => {
  assert.equal(upgradeState({ day: 40, pop: 160 }).milestone, 2);

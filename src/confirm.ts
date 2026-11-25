@@ -21,16 +21,23 @@ export class EditLedger {
  sentSeq = 0; loadSeq = 0;
  private pending = new Map<number, Pending>();
  private stack: UndoEntry[] = [];
+ private redoStack: UndoEntry[] = [];
+ private redoClearedAt = 0;
+ private wantedRedos = 0;
  private wanted = 0;
  // A new city: everything still in flight belongs to the old one.
- load() { this.loadSeq = ++this.sentSeq; this.pending.clear(); this.stack.length = 0; this.wanted = 0; return this.loadSeq; }
- send(edit: Edit, predicted: EditResult, undoing?: UndoEntry) { const seq = ++this.sentSeq; this.pending.set(seq, { edit, predicted, undoing }); return seq; }
+ load() { this.loadSeq = ++this.sentSeq; this.pending.clear(); this.stack.length = 0; this.wanted = 0; this.clearRedo(); return this.loadSeq; }
+ send(edit: Edit, predicted: EditResult, undoing?: UndoEntry) {
+  const seq = ++this.sentSeq;
+  if (UNDOABLE.has(edit.t)) this.clearRedo();
+  this.pending.set(seq, { edit, predicted, undoing }); return seq;
+ }
  snapshot(seq: number): SnapshotUse { return seq < this.loadSeq ? 'old-city' : seq < this.sentSeq ? 'stale' : 'current'; }
  get depth() { return this.stack.length; }
  get inFlight() { return this.pending.size; }
  get top(): UndoEntry | undefined { return this.stack[this.stack.length-1]; }
  // Undoable edits sent but not yet acked: their records are still on the way.
- get recording() { let n = 0; for (const p of this.pending.values()) if (UNDOABLE.has(p.edit.t)) n++; return n; }
+ get recording() { let n = 0; for (const p of this.pending.values()) if (UNDOABLE.has(p.edit.t) || p.edit.t === 'redo') n++; return n; }
  // Ctrl+Z while an undoable edit's record is still on its way waits for it, so the newest edit is undone rather than the one
  // before it. An undo still awaiting its verdict does not hold the next press: if it is refused, its record goes back to its
  // old slot (ack) and the following press drops it, so two quick presses still undo two steps. requestUndo says whether to undo now; releaseUndos, after each ack, how many waited presses to run.
@@ -43,14 +50,30 @@ export class EditLedger {
   const dropped = this.top?.refused ? this.stack.pop()! : null;
   return { entry: this.stack.pop() ?? null, dropped };
  }
+ requestRedo() { if (this.historyPending || this.wanted || this.wantedRedos) { this.wantedRedos++; return false; } return true; }
+ releaseRedos() { if (this.historyPending || this.wanted || !this.wantedRedos) return 0; const n = this.wantedRedos; this.wantedRedos = 0; return n; }
+ takeRedo() { return this.redoStack.pop() ?? null; }
+ private get historyPending() {
+  for (const { edit } of this.pending.values()) if (edit.t === 'undo' || edit.t === 'redo') return true;
+  return false;
+ }
+ private clearRedo() {
+  this.redoStack.length = 0; this.wantedRedos = 0; this.redoClearedAt = this.sentSeq;
+ }
  ack(a: EditAck): AckOutcome {
   if (a.seq <= this.loadSeq) return { kind: 'stale' };
   const p = this.pending.get(a.seq);
   if (!p) return { kind: 'stale' };
   this.pending.delete(a.seq);
   const r = a.result, base = { edit: p.edit, result: r, predicted: p.predicted, undoing: p.undoing };
-  if (p.undoing) {
-   if (r.ok) return { kind: 'confirmed', ...base };
+  if (p.undoing && p.edit.t === 'undo') {
+   if (r.ok) {
+    if (a.seq > this.redoClearedAt) {
+     this.redoStack.push(p.undoing);
+     if (this.redoStack.length > UNDO_DEPTH) this.redoStack.shift();
+    }
+    return { kind: 'confirmed', ...base };
+   }
    // Refused: the record goes back exactly where it was, above older and below newer records, and remembers why.
    p.undoing.refused = r.msg ?? zh('后台拒绝了这次撤销。');
    this.insert(p.undoing);
