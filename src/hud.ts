@@ -92,6 +92,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
  let toastTimer=0;
  const hideToast=(t:HTMLElement)=>{t.classList.remove('show');toastTimer=window.setTimeout(()=>{t.hidden=true;},600);};
  const status=(s:string)=>{const t=$('#toast');clearTimeout(toastTimer);t.textContent=s;if(!s){hideToast(t);return;}t.hidden=false;void t.offsetWidth;t.classList.add('show');toastTimer=window.setTimeout(()=>hideToast(t),5000);};
+ const dismissStatus=(s:string)=>{if($('#toast').textContent===s)status('');};
  const fail=(s:string)=>{status(s);sound.error();};
  // Population and money ease between simulation ticks; written every frame, touched only when the text changes.
  let hudText='';
@@ -313,7 +314,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
  $('#guide-again').onclick=()=>{const {sim}=state();if(sim.tutorial>=0)return;edit({t:'tutorial',step:0});updateGuide();status(zh('新手引导已打开，已完成的步骤会自动跳过。'));};
  $('#hints-again').onclick=()=>{seenHints.clear();saveSeenHints();updateGuide();status(zh('已重置城市提示：接下来遇到相关情况会重新提醒。'));};
  }
- return {status,fail,updateHud,hudFrame,update,updateGuide,updateAlerts,paintProblems,industryInput,festNotice,
+ return {status,dismissStatus,fail,updateHud,hudFrame,update,updateGuide,updateAlerts,paintProblems,industryInput,festNotice,
   bindTrends,bindDemandTips,bindGuide,
   snapshot:(s:Snapshot,now:number)=>numbers.snapshot(state().sim,s,now),
   foodDays:(days:number)=>{foodLowDays=lowFoodDays(foodLowDays,days,state().sim.food);},

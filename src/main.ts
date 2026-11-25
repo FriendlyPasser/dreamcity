@@ -153,7 +153,7 @@ const hud=Hud(markers,()=>({city,sim,analysis,tool,camera,cityVersion:scene.city
  closeDrawers:()=>cityUI.closeDrawers(),reopenSoftEvent:()=>cityUI.reopenSoftEvent(),locate:(spot,what)=>locate(spot,what),party:()=>party('small'),
  selectTool:t=>toolsUI.selectTool(t),selectService:k=>toolsUI.selectService(k),clearServicePreview:()=>toolsUI.clearServicePreview(),setLayer:(l,a)=>toolsUI.setLayer(l,a),setExpandView:on=>toolsUI.setExpandView(on)
 });
-const {status,fail,updateHud,updateGuide,updateAlerts}=hud;
+const {status,dismissStatus,fail,updateHud,updateGuide,updateAlerts}=hud;
 const workAccess=WorkAccessOverlay(workMarkers,b=>{camera={...camera,...centerOn(b,visibleRect(),camera.zoom,.9,iso)};render();});
 const born=new Map<number,number>();
 let workerStepMs=0,snapshots=0,applyMs=0,startupReady=false;
@@ -296,7 +296,7 @@ const toolsUI=ToolsUI({
  get cityVersion(){return scene.cityVersion;},get groundChunks(){return groundChunks;}
 },{
  zoneFor:(...args)=>zoneFor(...args),edit:(...args)=>edit(...args),
- status:(...args)=>status(...args),fail:(...args)=>fail(...args),
+ status:(...args)=>status(...args),dismissStatus,fail:(...args)=>fail(...args),
  closeDrawers:(...args)=>cityUI.closeDrawers(...args),party:(...args)=>party(...args),
  updateHud:(...args)=>updateHud(...args),updateGuide:(...args)=>updateGuide(...args),
  changed:(...args)=>changed(...args),mapChanged:(...args)=>mapChanged(...args),
@@ -365,7 +365,7 @@ const input=new Input({
   case 'redo':toolsUI.redoLast();break;
   case 'debug':cityUI.setDebug(!cityUI.debugMode,true);break;
   case 'escape':if(toolsUI.eyedropper){toolsUI.setEyedropper(false);return;}if(expandView){toolsUI.setExpandView(false);return;}if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){cityUI.closeDrawers();return;}toolsUI.selectTool('select');break;
-  case 'eyedropper':if(!photoOn()&&!expandView&&!input.gesture.active){toolsUI.setEyedropper(!toolsUI.eyedropper);if(toolsUI.eyedropper)status(zh('吸管：点击要拾取的道路、建筑或设施。'));}break;
+  case 'eyedropper':if(!photoOn()&&!expandView&&!input.gesture.active)toolsUI.setEyedropper(!toolsUI.eyedropper);break;
   case 'sound':toggleSound();break;
   case 'ui':toggleUI();break;
   case 'underground':underground.toggle();toolsUI.setUnderground();break;

@@ -83,6 +83,7 @@ type ToolsUIActions={
  zoneFor:(t: Tool) => Zone | undefined;
  edit:(e: Edit, undoing?: UndoEntry | undefined) => EditResult;
  status:(s: string) => void;
+ dismissStatus:(s: string) => void;
  fail:(s: string) => void;
  closeDrawers:() => void;
  party:(size: CelebSize) => void;
@@ -102,7 +103,11 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  const hitBuilding=(x:number,y:number)=>pickBuilding(view.camera,view.ordered,x,y);
  let eyedropper=false;
  function setEyedropper(on:boolean){
+  if(eyedropper===on)return;
   eyedropper=on;
+  const hint=zh('吸管：点击要拾取的道路、建筑或设施。');
+  if(on)actions.status(hint);
+  else actions.dismissStatus(hint);
   view.app.canvas.style.cursor=on||view.tool!=='select'?'crosshair':'grab';
   paintHover();
  }
@@ -430,7 +435,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  $('#expand-open').onclick=()=>setExpandView(true);
  $('#expand-done').onclick=()=>setExpandView(false);
  function selectTool(t:Tool){
-  eyedropper=false;
+  setEyedropper(false);
   if(t!=='select'&&view.expandView){view.expandView=false;$('#expand-bar').hidden=true;}
   if(t!==view.tool)view.payInParts=false;
   if(view.tool==='service'&&t!=='service'){clearServicePreview();setLayer(view.layerBeforeService);}
