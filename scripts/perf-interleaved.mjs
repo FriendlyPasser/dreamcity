@@ -89,6 +89,7 @@ function run(args) {
     const module = name => JSON.stringify(pathToFileURL(join(root, `src/${name}.ts`)).href);
     const worker = join(output, `${i ? 'main' : 'old'}-worker.ts`);
     writeFileSync(worker, `import { createDemo, City, ZONE_OF, isService, housesPeople, type Kind } from ${module('core')};
+import { zh } from ${JSON.stringify(pathToFileURL(join(main, 'src/i18n/index.ts')).href)};
 import { newState, step, analyze, type SimState } from ${module('sim')};
 import { SimHost, BuildingMirror } from ${module('simhost')};
 ${multimodal ? `import { transitDistrict } from ${module('balance')};` : ''}\n${body}`);
