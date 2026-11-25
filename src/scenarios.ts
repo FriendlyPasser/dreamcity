@@ -2,6 +2,7 @@ import { residentsOf, housesPeople, MAP_SIZE, BLOCK, WATER, TERRACE1, TERRACE2, 
 import { zh } from './i18n';
 import { createBareCity, noise1 } from './terrain';
 import { buildingAccess, roadAccess, roadComponents } from './traffic';
+import { sideTouches } from './freight';
 import { workingUniversity } from './university';
 import { nurseryCoverage } from './neighborhood';
 import { readAge } from './age';
@@ -120,7 +121,10 @@ const islandFerry = (c: City, a: Analysis) => a.transit.plan.lines.some(l => l.o
 export const SCENARIOS: Record<ScenarioId, Scenario> = {
  smoke: { introduction: zh('工坊包围着住宅，填埋场就在街边。账本入不敷出，街坊们想换一种活法。'), goals: [
   { text: zh('让至少 100 位居民住在低污染住宅里，全城住宅的污染低于 20%。'), met: (c,_s,a) => cleanHousing(c,a) },
-  { text: zh('保持住宅空气清洁，开出林场、科技厂房和城市公园，并让一个月的收入覆盖开支。'), met: (c,s,a) => s.day%30===0 && s.lastIncome>=s.lastUpkeep && cleanHousing(c,a) && (['forest','lab','citypark'] as const).every(k => buildings(c,k).some(b => a.dist[b.y*c.size+b.x]<=3)) },
+  { text: zh('保持住宅空气清洁，开出林场、科技厂房和城市公园，并让一个月的收入覆盖开支。'), met: (c,s,a) =>
+   s.day%30===0 && s.lastIncome>=s.lastUpkeep && cleanHousing(c,a) &&
+   (['forest','lab'] as const).every(k => buildings(c,k).some(b => a.dist[b.y*c.size+b.x]<=3)) &&
+   buildings(c,'citypark').some(b => sideTouches(b.x,b.y,b.w,b.d,(x,y) => c.road(x,y))) },
  ] },
  islands: { introduction: zh('三座岛隔水相望。码头都修好了，但还没有一班船，也没有一座桥。'), goals: [
   { text: zh('开通一条停靠三座岛的渡轮线路。'), met: (c,_s,a) => islandFerry(c,a) },

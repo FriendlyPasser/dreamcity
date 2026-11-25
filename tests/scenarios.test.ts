@@ -46,6 +46,22 @@ test('industry starts polluted and in deficit: clean homes first, then operating
  assert.equal(sim.scenarioStage, 2);
 });
 
+test('the smoke finale needs city park frontage, not a road near its northwest tile', () => {
+ const { city, sim, edit, road } = setup('smoke'), m = city.size/2;
+ for (const b of city.buildings.values()) if (b.kind==='factory' || b.kind==='landfill') city.remove(b.id);
+ city.place('forest',m-8,m-3); city.place('lab',m+4,m-3);
+ sim.day = 30; sim.lastIncome = sim.lastUpkeep;
+ const x = m+20, y = m-10;
+ road(x+3,y+2,x+3,y+2);
+ edit({ t:'service', kind:'citypark', p:{ x,y } });
+ const goal = SCENARIOS.smoke.goals[1];
+ const farFrontage = goal.met(city,sim,analyze(city,sim,false));
+ city.roads[(y+2)*city.size+x+3] = 0;
+ road(x-2,y,x-2,y);
+ const nearbyWithoutFrontage = goal.met(city,sim,analyze(city,sim,false));
+ assert.deepEqual({ farFrontage, nearbyWithoutFrontage }, { farFrontage:true, nearbyWithoutFrontage:false });
+});
+
 test('the three islands need a working three-pier ferry and both bridges', () => {
  const { city, sim, check, edit, road } = setup('islands'), m = city.size/2;
  const piers = [...city.buildings.values()].filter(b => b.kind==='pier').map(b => b.id);
