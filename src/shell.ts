@@ -69,7 +69,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <details class="trends-box" id="trends"><summary>${zh`月度趋势`}</summary><div class="trend-span" role="group" aria-label="${zh`趋势时间范围`}"><button type="button" data-trend-span="12" aria-pressed="true">${zh`近 1 年`}</button><button type="button" data-trend-span="36" aria-pressed="false">${zh`近 3 年`}</button></div><div id="trend-body"></div></details></div></aside>
  <aside id="drawer-settings" class="drawer" hidden aria-label="${zh`存档与设置`}"><div class="panel-body"><div class="panel-title">${zh`存档与设置`}</div><button type="button" class="icon-btn close" data-close-drawer aria-label="${zh`关闭`}">✕</button>
  <label class="row city-name-row">${zh`城市名称`} <input id="city-name" type="text" maxlength="24" placeholder="${zh`未命名街区`}" autocomplete="off"></label>
- <label class="row lang-row">${zh`语言`} <select id="lang">${LANGS.map(l=>`<option value="${l.id}" lang="${l.id==='zh'?'zh-CN':'en'}">${l.label}</option>`).join('')}</select></label>
+ <label class="row lang-row">${zh`语言`} <select id="lang">${LANGS.map(l=>`<option value="${l.id}" lang="${l.tag}">${l.label}</option>`).join('')}</select></label>
  <div class="row"><button id="cities" class="btn-text">${zh`☰ 我的城市 · 新城市`}</button><button id="expand-open" class="btn-text" title="${zh`查看和购买相邻的地块`}">${zh`⊞ 扩张地图`}</button><button id="go-free" class="btn-text" title="${zh`资金不限、设施全部解锁、整张地图开放；转了就不能再转回`}">${zh`∞ 转为自由建造`}</button></div>
  <p class="note" id="expand-note"></p>
  <p class="note challenge-note" id="challenge-note" hidden></p>

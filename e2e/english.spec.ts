@@ -145,5 +145,27 @@ test('settings: switching to English keeps the city and stays English after a re
   await page.waitForFunction(() => (window as any).dreamcity?.worker?.snapshots > 0, null, { timeout: 60_000 });
   expect(await page.evaluate(() => document.documentElement.lang)).toBe('en');
   const saves = await page.evaluate(() => Object.keys(localStorage).filter(k => k !== 'dreamcity.lang').map(k => localStorage.getItem(k) ?? '').join(''));
-  expect(saves).not.toContain('"lang"');
+ expect(saves).not.toContain('"lang"');
+});
+
+test('settings: switching through Japanese preserves the city and the local preference', async ({ page, game }) => {
+  await game.boot();
+  await pause(game);
+  await game.openSettings();
+  await page.locator('#city-name').fill('小王的城');
+  await page.locator('#city-name').press('Enter');
+  await game.settled();
+  const day = await game.dc(d => d.sim.day);
+  for (const [locale, tag, label] of [['ja', 'ja', '言語'], ['en', 'en', 'Language'], ['zh', 'zh-CN', '语言']]) {
+    await game.openSettings();
+    await Promise.all([page.waitForEvent('load'), page.selectOption('#lang', locale)]);
+    await page.waitForFunction(() => (window as any).dreamcity?.worker?.snapshots > 0, null, { timeout: 60_000 });
+    await expect(page.locator('html')).toHaveAttribute('lang', tag);
+    expect(await page.evaluate(() => localStorage.getItem('dreamcity.lang'))).toBe(locale);
+    expect(await game.dc(d => d.sim.cityName)).toBe('小王的城');
+    expect(await game.dc(d => d.sim.day)).toBeGreaterThanOrEqual(day);
+    await game.openSettings();
+    await expect(page.locator('.lang-row')).toContainText(label);
+    await expect(page.locator('#lang')).toHaveValue(locale);
+  }
 });

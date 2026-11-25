@@ -1,6 +1,9 @@
 // English copy, keyed by the Chinese source text passed to zh().
 // "{n}" is the n-th interpolated value; "{n:one|many}" picks a plural form for it.
-export const EN: Record<string, string> = {
+import type { LocaleKey } from './zh-CN';
+import type { MatchingPlaceholders } from './contract';
+
+const en = {
   "煤烟散去之后": "After the Smoke Clears",
   "潮声群岛": "Islands of the Tide",
   "银杏学园都市": "Ginkgo Campus Town",
@@ -2223,4 +2226,7 @@ export const EN: Record<string, string> = {
   "坡度太陡：道路一次只能跨一阶台地。": "Too steep: roads can climb at most one terrace step at a time.",
   "坡度太陡，一次只能跨一阶": "Too steep: one step at a time",
   "{0} 跨越了不同高度的台地": "{0} spans uneven terrace elevations",
-};
+} as const satisfies Record<LocaleKey, string>;
+
+const matchingPlaceholders: MatchingPlaceholders<typeof en> = true; void matchingPlaceholders;
+export const EN: Readonly<Record<string, string>> = en;

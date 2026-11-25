@@ -1,4 +1,4 @@
-// English version (#201): every Chinese text in the interface has an English entry, the browser language picks the
+// Every Chinese text in the interface has a translated entry, the browser language picks the
 // default, and switching language changes nothing in the simulation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +6,8 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { EN } from '../src/i18n/en';
-import { langFromBrowser, zh, plural, count } from '../src/i18n';
+import { JA } from '../src/i18n/ja';
+import { langFromBrowser, messageIn, zh, plural, count } from '../src/i18n';
 
 const HAN = /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/;
 const holes = (s: string) => [...new Set([...s.matchAll(/\{(\d+)(?::[^}]*)?\}/g)].map(m => m[1]))].sort().join();
@@ -29,22 +30,29 @@ function sourceKeys() {
  return keys;
 }
 
-test('every Chinese text passed to zh() has an English entry with the same values in it', () => {
+test('every Chinese text passed to zh() has English and Japanese entries with the same values', () => {
  const keys = sourceKeys();
  assert.ok(keys.size > 1900, `${keys.size} keys`);
- const missing = [...keys].filter(([k]) => HAN.test(k) && !Object.hasOwn(EN, k)).map(([k, at]) => `${at} ${k}`);
- assert.deepEqual(missing, []);
+ for (const dictionary of [EN, JA]) {
+  const missing = [...keys].filter(([k]) => HAN.test(k) && !Object.hasOwn(dictionary, k)).map(([k, at]) => `${at} ${k}`);
+  assert.deepEqual(missing, []);
+  for (const [k, v] of Object.entries(dictionary)) {
+   if (dictionary === JA) assert.ok(v.trim(), `empty Japanese translation for ${k}`);
+   assert.equal(holes(v), holes(k), `values in ${k} → ${v}`);
+  }
+ }
  for (const [k, v] of Object.entries(EN)) {
   assert.ok(!HAN.test(v), `CJK left in English for ${k}: ${v}`);
-  assert.equal(holes(v), holes(k), `values in ${k} → ${v}`);
  }
 });
 
-test('the browser language picks the first-launch default: Chinese for zh-*, English otherwise', () => {
+test('the browser language picks Chinese or Japanese when preferred, English otherwise', () => {
  assert.equal(langFromBrowser(['zh-CN', 'en']), 'zh');
  assert.equal(langFromBrowser(['zh-TW']), 'zh');
  assert.equal(langFromBrowser(['en-US', 'zh-CN']), 'en');
- assert.equal(langFromBrowser(['ja-JP']), 'en');
+ assert.equal(langFromBrowser(['ja-JP', 'en']), 'ja');
+ assert.equal(langFromBrowser(['ja']), 'ja');
+ assert.equal(langFromBrowser(['fr-FR', 'ja']), 'en');
  assert.equal(langFromBrowser([]), 'zh');
  assert.equal(langFromBrowser(undefined), 'zh');
 });
@@ -57,13 +65,22 @@ test('Chinese is shown as written; English plurals follow the count', () => {
  assert.equal(count(1, 'stop'), '1 stop');
 });
 
+test('the same resident count is formatted with English plural forms and a Japanese counter', () => {
+ assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 1), '東町 · 1 resident');
+ assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 3), '東町 · 3 residents');
+ assert.equal(messageIn('ja', '{0} · 居民 {1} 人', '東町', 1), '東町 · 住民1人');
+ assert.equal(messageIn('ja', '{0} · 居民 {1} 人', '東町', 3), '東町 · 住民3人');
+});
+
 const run = (lang: string) => JSON.parse(execFileSync(process.execPath, ['--import', 'tsx', 'tests/helpers/lang-run.ts', '120'],
  { env: { ...process.env, DREAMCITY_LANG: lang }, maxBuffer: 64 << 20 }).toString());
 
-test('the same city plays out day by day the same in Chinese and English, with names in each language', () => {
- const zhRun = run('zh'), enRun = run('en'), again = run('en');
+test('the same city plays out day by day the same in all three languages', () => {
+ const zhRun = run('zh'), enRun = run('en'), jaRun = run('ja'), again = run('en');
  assert.deepEqual(enRun.days, zhRun.days);
  assert.equal(enRun.city, zhRun.city);
+ assert.deepEqual(jaRun.days, zhRun.days);
+ assert.equal(jaRun.city, zhRun.city);
  assert.deepEqual(again.shops, enRun.shops, 'English names are fixed by the seed and the building');
  assert.deepEqual(again.addr, enRun.addr);
  assert.deepEqual(enRun.shops.map((p: [number, string]) => p[0]), zhRun.shops.map((p: [number, string]) => p[0]));

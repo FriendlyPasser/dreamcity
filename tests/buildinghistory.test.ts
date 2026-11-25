@@ -8,6 +8,7 @@ import { monthLabel } from '../src/seasons';
 import { decodeSaveFile, encodeSaveFile, readSave, toStored } from '../src/savefile';
 import { SimHost, type DumpReply, type Snapshot, type ToHost } from '../src/simhost';
 import { SimLink, type Port } from '../src/simlink';
+import { messageIn } from '../src/i18n';
 
 function district() {
  const city = new City(32), sim = newState(5);
@@ -211,4 +212,21 @@ test('a city saved in English loads in Chinese without its English month reports
  assert.equal(back.monthStats, null);
  assert.deepEqual(back.buildingSums, sim.buildingSums);
  assert.equal(back.day, sim.day);
+});
+
+test('a city with Japanese month reports loads in Chinese without discarding simulation state', () => {
+ const { city, sim } = district();
+ for (let d = 0; d < 33; d++) step(city, sim);
+ const month = sim.buildingMonth!, stats = sim.monthStats!;
+ const localized = {
+  ...sim,
+  monthStats: { ...stats, industry: stats.industry.map(r => r.id === 'food' ? { ...r, name: messageIn('ja', '食物') } : r) },
+  buildingMonth: { ...month, label: monthLabel(month.day-1, 'ja') },
+ };
+ const stored = toStored({ city: city.serialize(), sim: localized, savedAt: 1 });
+ const back = readSave(stored);
+ assert.deepEqual(back.city, stored.city);
+ assert.deepEqual(back.sim, { ...sim, monthStats: null, buildingMonth: null });
+ const buildingOnly = readSave({ ...stored, sim: { ...localized, monthStats: null } });
+ assert.deepEqual(buildingOnly.sim, back.sim);
 });

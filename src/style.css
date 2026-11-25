@@ -35,6 +35,10 @@
   --fs-min:11px; --fs-body:13px; --fs-num:15px; --fs-title:16px; --fs-display:24px;
   font-family:var(--sans); color:var(--ink); background:var(--page); font-size:var(--fs-body); font-synthesis:none;
 }
+:root:lang(ja){
+  --serif:"Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP",serif;
+  --sans:"Hiragino Sans","Yu Gothic","Noto Sans CJK JP",Arial,sans-serif;
+}
 
 /* ===== 基础 ===== */
 *{box-sizing:border-box}
@@ -217,7 +221,7 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .milestone b{font-family:var(--serif);font-size:var(--fs-body);font-weight:500;color:var(--ink)}
 .milestone .meter{margin:4px 0 3px}
 .milestone .meter>i{background:linear-gradient(90deg,var(--gold),var(--rose));transition:width .4s}
-.milestone small{display:block;line-height:1.4;color:var(--soft);font-size:var(--fs-min);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.milestone small{display:block;line-height:1.4;color:var(--soft);font-size:var(--fs-min);overflow-wrap:anywhere}
 
 .drawer,#building-card{--panel-awning-height:10.5px;display:flex;flex-direction:column;overflow:hidden;padding-top:var(--panel-awning-height);border-radius:var(--r-lg)}
 .panel-body{position:relative;overflow-y:auto;padding:calc(var(--sp-4) + 10px - var(--panel-awning-height)) 18px var(--sp-4)}
@@ -556,7 +560,7 @@ dialog p{color:var(--muted)}
 .preset-row{flex-wrap:wrap;gap:6px;align-items:center;font-size:var(--fs-min);color:var(--muted)}
 .preset-row>span{flex:none;white-space:nowrap}
 .preset{display:flex;align-items:center;gap:4px;padding:4px 8px;white-space:nowrap;border:1.5px solid var(--outline);border-radius:var(--r-md);cursor:pointer}
-.preset small{color:var(--muted);opacity:.8}
+.preset small{color:var(--muted);opacity:.8;font-size:var(--fs-min)}
 .preset:has(input:checked){border-color:var(--ink);color:var(--ink)}
 @media (max-width:1000px){.preset small{display:none}}
 /* Challenge maps (#84): the map picker, its line, the settings note, a ruled tile and the stamp in the city list. */
