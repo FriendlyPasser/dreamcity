@@ -8,6 +8,7 @@ import { levelFor } from '../src/progress';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { TRUCK } from '../src/freight';
 import { buildingAccess, neighbours, roadAccess, roadComponents } from '../src/traffic';
+import { motorRoad } from '../src/roads';
 import { garbageScenario } from '../src/balance';
 
 function fixture() {
@@ -35,6 +36,21 @@ function undoable(city: City, sim: ReturnType<typeof newState>, e: Edit) {
  const before = beginUndo(city, sim, e)!; assert.ok(before); assert.ok(applyEdit(city, sim, e).ok);
  return finishUndo(city, sim, before);
 }
+
+test('a promenade blocks station-to-processor transfers and the incinerator power forecast', () => {
+ const { city, sim } = fixture();
+ const station = city.place('garbage', 12, 21)!, incinerator = city.place('incinerator', 24, 21)!;
+ station.store = 100;
+ const before = analyze(city, sim).garbage;
+ assert.ok((before.processed.get(incinerator.id) ?? 0) > 0);
+ assert.ok(before.power > 0);
+ city.roads[20*64+20] = 4;
+ const after = analyze(city, sim).garbage;
+ assert.equal(after.processed.get(incinerator.id), undefined);
+ assert.equal(after.consumed.get(station.id), 0);
+ assert.equal(after.power, 0);
+ assert.equal(garbagePower(city, 1, false, roadAccess(city, ROAD_REACH, motorRoad), roadComponents(city, motorRoad)), 0);
+});
 
 test('generation follows final bought/sold/produced units, not demand or capacity; analyze is pure', () => {
  const { city, sim, home, shop, factory, lab } = fixture();

@@ -100,7 +100,7 @@ test('waste collection may enter a promenade for local pickup but cannot use it 
  const nearby = city.place('shop', 8, 17)!, distant = city.place('shop', 14, 17)!;
  nearby.trash = distant.trash = 20;
  const cov = new Float32Array(n*n).fill(1);
- const result = planGarbage(city, 1, false, roadAccess(city, 3), roadComponents(city), cov, 0, () => cov);
+ const result = planGarbage(city, 1, false, roadAccess(city, 3), roadAccess(city, 3, motorRoad), roadComponents(city, motorRoad), cov, 0, () => cov);
  assert.equal(result.removed.get(nearby.id), 20);
  assert.equal(result.removed.get(distant.id), undefined);
  assert.ok(result.trips[0].path.includes(at(8)));
