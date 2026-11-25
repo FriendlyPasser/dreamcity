@@ -46,6 +46,15 @@ for (const [locale, label] of [['zh-CN', '语言'], ['ja-JP', '言語'], ['en-US
       await pause(game);
       await expect(page.locator('#guide')).toBeVisible();
       await expectReadable(page, ['.topbar', '.info-rail', '.toolbar', '.tool-context', '.city-box', '.demand-box', '#guide']);
+      if (locale === 'ja-JP') {
+        const rail = page.locator('#rail-bus');
+        const tip = rail.locator('.info-tip');
+        await page.locator('#rail-food').press('Tab');
+        await expect(rail).toBeFocused();
+        await expect(tip).toContainText('まだ路線がありません');
+        await expect(tip).toHaveCSS('opacity', '1');
+        expect(inside((await boxOf(page, ['#rail-bus .info-tip']))[0], viewport(page))).toBe(true);
+      }
       for (const [button, panel] of [['#btn-settings', '#drawer-settings'], ['#hud-money', '#drawer-finance']]) {
         await page.click(button);
         await expect(page.locator(panel)).toBeVisible();
