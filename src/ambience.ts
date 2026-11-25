@@ -3,12 +3,20 @@
 import type { Graphics } from 'pixi.js';
 import { DAY_SECONDS, daylight, weatherOf, weatherTint, type Season, type Weather } from './seasons';
 import { INK, mix } from './art';
+import type { Kind, Point } from './core';
 type Rect = { x0: number; y0: number; x1: number; y1: number };
 type Bird = { x: number; y: number; vx: number; vy: number; phase: number };
 type Leaf = { x: number; y: number; ground: number; vx: number; phase: number; color: number; life: number };
 type Drop = { x: number; y: number; v: number; r: number };
 type Cloud = { x: number; y: number; rx: number; ry: number };
-export type AmbientView = { world: Rect; screen: { w: number; h: number }; zoom: number; season: Season; trees: { x: number; y: number; ginkgo: boolean }[] };
+type Puff = Point & { age: number; phase: number };
+export type AmbientView = { world: Rect; screen: { w: number; h: number }; zoom: number; season: Season; trees: { x: number; y: number; ginkgo: boolean }[]; smokeSources?: (time: number) => Point[] };
+export const MAX_SMOKE = 48;
+export function chimneyActive(kind: Kind, time: number, season: Season) {
+ if(kind==='factory')return time>=7/24&&time<17/24;
+ if(kind==='bathhouse')return time>=17/24&&time<21/24;
+ return (kind==='home'||kind==='cottage')&&season==='winter'&&time>=5/24&&time<8/24;
+}
 const LEAF: Partial<Record<Season, number[]>> = { autumn: [0xf6c343, 0xeaa92e, 0xf2bb3e], spring: [0xf6b9cb, 0xfbd5df, 0xfdfaf2] };
 export class Ambience {
  clock = DAY_SECONDS*.3; // start the first visit at about 07:00
@@ -29,12 +37,16 @@ export class Ambience {
  private leaves: Leaf[] = [];
  private drops: Drop[] = [];
  private clouds: Cloud[] = [];
+ private smoke: Puff[] = [];
+ private smokeDelay = 0;
+ private smokeCursor = 0;
  private nextFlock = 4;
  private seed = 11;
  constructor(private fx: Graphics, private sky: Graphics, private weatherRate = .25) {}
  private rand() { this.seed = Math.imul(1664525, this.seed)+1013904223|0; return (this.seed>>>0)/4294967296; }
  get time() { return this.pose?.time ?? (this.alwaysDay ? .46 : this.clock/DAY_SECONDS%1); }
  get posed() { return !!this.pose; }
+ get smokeCount() { return this.smoke.length; }
  hold(time: number | null, weather: Weather | null) { this.pose = { time, weather, mix: this.pose?.mix ?? { ...this.mix } }; }
  release() { if (this.pose) this.mix = this.pose.mix; this.pose = null; }
  get light() {
@@ -52,6 +64,7 @@ export class Ambience {
   const target = { cloud: this.weather==='clear' ? 0 : 1, rain: this.weather==='rain' ? 1 : 0, snow: this.weather==='snow' ? 1 : 0 };
   const k = this.pose ? 1 : running ? Math.min(1, dt * this.weatherRate) : 0; // a pose shows its weather at once
   for (const key of ['cloud', 'rain', 'snow'] as const) this.mix[key] += (target[key]-this.mix[key])*k;
+  if (!v.smokeSources) this.resetSmoke();
   if (running) this.step(dt, v);
   this.draw();
  }
@@ -79,6 +92,16 @@ export class Ambience {
    }
   }
   this.leaves = this.leaves.filter(l => { if (l.y < l.ground) { l.y += dt*(14+this.mix.rain*10); l.phase += dt*3; l.x += (l.vx+Math.sin(l.phase)*14)*dt; } else l.life -= dt*.6; return l.life > 0; });
+  this.smoke = this.smoke.filter(p => (p.age += dt) < 3);
+  this.smokeDelay -= dt;
+  if (v.smokeSources&&this.smokeDelay<=0) {
+   this.smokeDelay = .36;
+   const sources = v.smokeSources(this.time), count = Math.min(6,sources.length,MAX_SMOKE-this.smoke.length);
+   for(let i=0;i<count;i++){
+    const at=this.smokeCursor++,p=sources[at%sources.length];
+    this.smoke.push({...p,age:0,phase:at*2.4});
+   }
+  }
   // Rain and snow fall in screen space.
   const want = Math.round(this.mix.rain*170+this.mix.snow*130), s = v.screen;
   while (this.drops.length < want) this.drops.push({ x: this.rand()*s.w, y: this.rand()*s.h, v: .8+this.rand()*.4, r: this.rand() });
@@ -96,6 +119,12 @@ export class Ambience {
   const g = this.fx, s = this.sky; g.clear(); s.clear();
   if (this.mix.cloud > .02) for (const c of this.clouds) { g.ellipse(c.x, c.y, c.rx, c.ry).fill({ color: 0x7d76b0, alpha: .035*this.mix.cloud }); g.ellipse(c.x+c.rx*.4, c.y-c.ry*.2, c.rx*.6, c.ry*.7).fill({ color: 0x7d76b0, alpha: .03*this.mix.cloud }); }
   for (const l of this.leaves) { const a = Math.sin(l.phase)*.9; g.ellipse(l.x, l.y, 2.4, 1.3+Math.abs(a)*.6).fill({ color: l.color, alpha: Math.min(1, l.life*1.5) }); }
+  for (const p of this.smoke) {
+   const a=p.age, r=2.3+a*2.9, x=p.x+a*(4+Math.sin(p.phase+a*1.7)*2), y=p.y-a*9;
+   const alpha=.51*Math.min(1,.35+a*4)*(1-a/3)**1.4;
+   g.ellipse(x,y,r,r*.72).fill({color:0xffe8cf,alpha:alpha*.55});
+   g.ellipse(x-r*.18,y+r*.12,r*.7,r*.59).fill({color:0xfff7e6,alpha});
+  }
   for (const b of this.birds) {
    const flap = Math.sin(b.phase)*4, sh = 70; // shadow far below the bird
    g.ellipse(b.x+10, b.y+sh, 3, 1.2).fill({ color: 0x7a6258, alpha: .12 });
@@ -107,5 +136,6 @@ export class Ambience {
   }
  }
  // Drop particles that belong to another place (switching cities, big camera jumps).
- reset() { this.leaves = []; this.birds = []; this.clouds = []; }
+ resetSmoke() { this.smoke = []; this.smokeDelay = 0; this.smokeCursor = 0; }
+ reset() { this.leaves = []; this.birds = []; this.clouds = []; this.resetSmoke(); }
 }
