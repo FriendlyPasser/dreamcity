@@ -14,6 +14,7 @@ import { inspectBuilding } from '../src/inspect';
 import { readSave, toStored, migrate, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { industryScenario } from '../src/balance';
 import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
+import { storySeed } from '../src/stories';
 
 const N = 64;
 const road = (c: City, x0: number, x1: number, y: number) => { for (let x = x0; x <= x1; x++) c.roads[y*c.size+x] = 1; };
@@ -216,10 +217,12 @@ test('save 31 → 32: twelve letters are discarded and every other value survive
  const expected = toStored({ city: c.serialize(), sim: structuredClone(s), savedAt: 123 });
  expected.sim.yearFlow = newState().yearFlow;
  expected.sim.buildingSums = {};
+ expected.sim.storyRng = storySeed(s.rng);
  const { transitDays: _days, ridersSum: _riders, boardingsSum: _boardings, ...oldBook } = s.book;
  expected.sim.book = { ...newState().book, ...oldBook };
+ const { storyRng, stories, storyEndings, ...oldSim } = structuredClone(s);
  const old = { ...structuredClone(expected), version: 31, sim: {
-  ...structuredClone(s), book: oldBook, mailBorn: 1, mailSeen: ['needs', 'hiring:1'],
+  ...oldSim, book: oldBook, mailBorn: 1, mailSeen: ['needs', 'hiring:1'],
   letters: Array.from({ length: 12 }, (_, i) => ({ id: `${i}:needs`, trigger: 'needs', day: i, at: 100, building: 1, from: '绿町三丁目 · 小林', body: '旧来信', read: i % 2 === 0 })),
  } };
  const original = structuredClone(old);
