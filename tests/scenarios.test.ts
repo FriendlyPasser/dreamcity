@@ -7,6 +7,7 @@ import { analyze, step } from '../src/sim';
 import { decodeSaveFile, encodeSaveFile, readSave, toStored } from '../src/savefile';
 import { EN } from '../src/i18n/en';
 import { SCENARIO_NAMES } from '../src/goals';
+import { roadComponents } from '../src/traffic';
 
 function setup(id: ScenarioId) {
  const { city, sim } = createScenario(id);
@@ -75,6 +76,23 @@ test('the three islands need a working three-pier ferry and both bridges', () =>
  assert.equal(sim.scenarioStage, 1);
  road(m+7,m,m+14,m); check();
  assert.equal(sim.scenarioStage, 2);
+});
+
+test('the islands finale accepts connected bridges after rerouting a starter street', () => {
+ const { city, sim, edit, road } = setup('islands'), m = city.size/2;
+ const piers = [...city.buildings.values()].filter(b => b.kind==='pier').map(b => b.id);
+ edit({ t:'line', line:{ id:0, mode:'ferry', name:'', color:0, stops:piers } });
+ road(m-10,m,m-4,m); road(m+7,m,m+14,m);
+ const west = m-24, east = m-21, row = m*city.size;
+ edit({ t:'clear', a:{ x:west+1,y:m }, b:{ x:east-1,y:m } });
+ road(west,m,west,m-3); road(east,m,east,m-3); road(west,m-3,east,m-3);
+ const comp = roadComponents(city);
+ assert.ok(comp[row+west]>=0);
+ assert.equal(comp[row+west],comp[row+m+14]);
+ assert.equal(comp[row+west+1],-1);
+ const a = analyze(city,sim,false);
+ assert.ok(SCENARIOS.islands.goals[0].met(city,sim,a), 'the ferry still works');
+ assert.equal(SCENARIOS.islands.goals[1].met(city,sim,a),true);
 });
 
 test('an active library serves young campus homes before a three-stop campus tram completes the story', () => {

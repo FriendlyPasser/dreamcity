@@ -84,9 +84,18 @@ function harbor(c: City) {
 }
 
 const bridgeDistricts = (c: City) => {
- const comp = roadComponents(c), row = (c.size/2)*c.size;
- const [first, ...rest] = shores(c.size/2).map(([x]) => comp[row+x+3]);
- return first >= 0 && rest.every(k => k === first);
+ const n = c.size, comp = roadComponents(c), islands = shores(n/2);
+ const all = (1 << islands.length)-1, districts = new Map<number, number>();
+ for (const [island,[left,right]] of islands.entries()) {
+  for (let y = 0; y < n; y++) for (let x = left; x <= right; x++) {
+   const i = y*n+x, component = comp[i];
+   if (component < 0 || c.terrain[i] === WATER) continue;
+   const mask = (districts.get(component) ?? 0) | (1 << island);
+   if (mask === all) return true;
+   districts.set(component,mask);
+  }
+ }
+ return false;
 };
 const connectedPorts = (c: City) => {
  const road = roadAccess(c, 3), comp = roadComponents(c);
