@@ -119,7 +119,17 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   const {entry,dropped}=view.ledger.takeUndo(),gone=dropped?zh`已放弃无法撤销的「${dropped.rec.label}」`:'';
   if(!entry){actions.status(gone?zh`${gone}，没有更早的操作可撤销。`:zh('没有可撤销的操作。'));return;}
   if(gone)actions.status(zh`${gone}，正在撤销上一步${entry.rec.label}…`);
-  const r=actions.edit({t:'undo',rec:entry.rec},entry);if(r.ok){view.sound.demolish();actions.hideBuildingCard();view.selectedId=null;view.previewKey='';actions.mapChanged();}
+  applyHistory('undo',entry);
+ }
+ function redoLast(){
+  if(!view.ledger.requestRedo())return;
+  const entry=view.ledger.takeRedo();
+  if(!entry){actions.status(zh('没有可重做的操作。'));return;}
+  applyHistory('redo',entry);
+ }
+ function applyHistory(t:'undo'|'redo',entry:UndoEntry){
+  const r=actions.edit({t,rec:entry.rec},entry);
+  if(r.ok){if(t==='undo')view.sound.demolish();else playSound(r);actions.hideBuildingCard();view.selectedId=null;view.previewKey='';actions.mapChanged();}
  }
  const playSound=(r:EditResult)=>{if(r.sound==='road')view.sound.road(r.n!);else if(r.sound)view.sound[r.sound]();};
  // Apply an edit locally (instant picture and sound) and in the worker. A local refusal is shown at once; success is announced
@@ -127,12 +137,17 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  function act(e:Edit){const r=actions.edit(e);if(!r.ok&&r.msg)actions.status(r.msg);playSound(r);if(r.ok&&e.t==='service'&&isLandmark(e.kind))actions.party('small');if(r.ok&&e.t==='tree'&&e.decor===undefined&&!view.reducedMotion.matches){const t=view.city.at(e.p.x,e.p.y);if(t?.kind==='tree')view.growth.plant(t.id,performance.now());}if(r.ok){actions.hideBuildingCard();view.selectedId=null;}return r;}
  // The worker's verdict on an edit. Where it differs from the prediction, the next snapshot repairs the mirror; here the player
  // is told. A refused undo keeps its record (back in its old place) with the reason.
- function onAck(a:EditAck){const o=view.ledger.ack(a);if(o.kind!=='stale')reportAck(o);for(let n=view.ledger.releaseUndos();n>0;n--)undoLast();}
+ function onAck(a:EditAck){const o=view.ledger.ack(a);if(o.kind!=='stale')reportAck(o);for(let n=view.ledger.releaseUndos();n>0;n--)undoLast();for(let n=view.ledger.releaseRedos();n>0;n--)redoLast();}
  function reportAck(o:Exclude<AckOutcome,{kind:'stale'}>){
   const {edit:e,result:r,predicted:p}=o;
   if(e.t==='undo'){
    if(o.kind==='confirmed'){actions.status(r.msg??'');if(!p.ok){view.sound.demolish();actions.hideBuildingCard();}}
    else actions.fail(zh`${r.msg??zh('无法撤销。')}记录已保留，再按 Ctrl+Z 会放弃这一条、撤销更早的一步。`);
+   return;
+  }
+  if(e.t==='redo'){
+   if(o.kind==='confirmed'){actions.status(r.msg??'');if(!p.ok){playSound(r);actions.hideBuildingCard();}}
+   else actions.fail(r.msg??zh('无法重做。'));
    return;
   }
   // Edits made with act() are announced here. Buying land is the one of them that is not undoable; the other non-undoable
@@ -425,7 +440,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   clampCell,
   hitBuilding,
   placementCost,
-  undoLast,
+  undoLast,redoLast,
   playSound,
   act,
   setUnderground,

@@ -93,3 +93,46 @@ test('数字键切换工具，Esc 依次关闭建筑卡 / 抽屉，再回到浏�
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-tool="select"]')).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('双指捏合围绕移动的中心缩放，取消铺路预览且不建路', async ({ page, game }) => {
+  await game.boot();
+  await game.newCity();
+  await game.tool('road');
+  await game.look(120, 122, 1);
+  await game.settled();
+  const before = await game.state();
+  const { x, y } = await game.screenOf(120, 122);
+  const touch = await page.context().newCDPSession(page);
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+  const first = { x, y, id: 1 }, moved = { x: x + 40, y, id: 1 }, second = { x: x + 140, y, id: 2 };
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [first] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [moved] });
+  await expect(page.locator('#cost-tag')).toBeVisible();
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [moved, second] });
+  await expect(page.locator('#cost-tag')).toBeHidden();
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 20, y: y + 20, id: 1 }, { x: x + 220, y: y + 20, id: 2 }] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  const after = await game.state();
+  expect(after.camera.zoom).toBeCloseTo(2);
+  expect(after.camera.x).toBeCloseTo(x + 120 - (x + 90 - before.camera.x) * 2);
+  expect(after.camera.y).toBeCloseTo(y + 20 - (y - before.camera.y) * 2);
+  expect(after.depth).toBe(before.depth);
+  expect((await game.tile(120, 122)).road).toBe(false);
+});
+
+test('Ctrl+Y、Ctrl+Shift+Z、⌘+Shift+Z 都能重做铺路', async ({ page, game }) => {
+  await game.boot();
+  await game.newCity();
+  await game.look(120, 122, 1);
+  await game.tool('road');
+  await game.drag([120, 122], [120, 124]);
+  await game.settled();
+  for (const shortcut of ['Control+y', 'Control+Shift+z', 'Meta+Shift+z']) {
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await game.tile(120, 122)).road).toBe(false);
+    await page.keyboard.press(shortcut);
+    await game.settled();
+    await expect.poll(async () => (await game.tile(120, 122)).road).toBe(true);
+    await expect(page.locator('#toast')).toContainText('已重做铺路');
+  }
+});
