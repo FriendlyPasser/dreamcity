@@ -17,10 +17,12 @@ import { type Season } from './seasons';
 import { Festive } from './festive';
 import { Fades } from './transitions';
 import { XRay, hidesCell } from './xray';
+import type { FollowSubject } from './followcam';
 import { reflectedLight, shoreTiles, type WaterLight } from './waterfx';
 import { chimneyActive } from './ambience';
 
 export type Shown={sprite:BuildingSprite;flag:BuildingSprite|null;flags:Texture[]|null;lit:BuildingSprite|null;key:string;bx:number;by:number;h:number;chimneys:Point[]};
+type TexturePixels={pixels:Uint8Array | Uint8ClampedArray;width:number;height:number};
 export const brighten=(c:number,k:number)=>{const m=(s:number)=>Math.round(((c>>s)&255)*(1-k)+255*k);return m(16)<<16|m(8)<<8|m(0);};
 export const SCENE=[0xfdfaf3,0xf7f2e6],hexs=(n:number)=>'#'+n.toString(16).padStart(6,'0');
 export const mul=(a:number,b:number)=>{const m=(s:number)=>Math.round(((a>>s)&255)*((b>>s)&255)/255);return m(16)<<16|m(8)<<8|m(0);};
@@ -173,6 +175,22 @@ export function Scene(view:SceneView,actions:SceneActions){
  const xray=new XRay();
  // Tall street movers share the building order, batching each occupied gap.
  const moverPool:Graphics[]=[];
+ let followMovers:FollowSubject[]=[];
+ const followSlots=new Map<object,number>();
+ const occlusionPixels=new WeakMap<Texture,TexturePixels>();
+ function followOccluded(screen:Point,pixels:(texture:Texture)=>TexturePixels,subject:FollowSubject){
+  const opaque=(s:Sprite)=>{
+   if(s.parent!==view.objects||!s.visible||s.alpha<.5)return false;
+   const p=s.toLocal(screen),t=s.texture,u=p.x/t.width,v=p.y/t.height;
+   if(u<0||u>=1||v<0||v>=1)return false;
+   let data=occlusionPixels.get(t);
+   if(!data){data=pixels(t);occlusionPixels.set(t,data);}
+   return data.pixels[(Math.floor(v*data.height)*data.width+Math.floor(u*data.width))*4+3]*s.alpha>=128;
+  };
+  const slot=followSlots.get(subject.id)??0;
+  for(let i=anchors.length-1;i>=slot;i--)if(anchors[i].some(opaque))return true;
+  return false;
+ }
  function lifeWalkers(){return view.pedestrians.walkers.filter(w=>{const p=iso(w.x,w.y),x=view.camera.x+p.x*view.camera.zoom,y=view.camera.y+p.y*view.camera.zoom;return x>=0&&x<=innerWidth&&y>=20&&y<=innerHeight;});}
  function placeWalkers(){
   for(const g of moverPool){g.clear();g.parent?.removeChild(g);}
@@ -183,8 +201,11 @@ export function Scene(view:SceneView,actions:SceneActions){
   }).sort((a,b)=>a.key-b.key);
   // Wall bounds can move a batch, but its slot must not cross a deeper mover's slot.
   for(let i=spots.length-2;i>=0;i--)spots[i].hi=Math.min(spots[i].hi,spots[i+1].hi);
-  let previous=0;
-  for(const spot of spots)previous=spot.slot=Math.min(spot.hi,Math.max(spot.slot,spot.lo,previous));
+  let previous=0;followMovers=[];followSlots.clear();
+  for(const spot of spots){
+   previous=spot.slot=Math.min(spot.hi,Math.max(spot.slot,spot.lo,previous));
+   const subject=spot.m.subject;if(subject){followMovers.push(subject);followSlots.set(subject.id,spot.slot);}
+  }
   const alpha=(i:number)=>view.underground.on&&'tram' in spots[i].m ? .15 : 1;
   for(let start=0,used=0;start<spots.length;used++){
    const i=spots[start].slot,opacity=alpha(start);
@@ -359,6 +380,8 @@ export function Scene(view:SceneView,actions:SceneActions){
   get xrayFaded(){return xray.faded();},
   get litShown(){return litShown;},set litShown(value){litShown=value;},
   lifeWalkers,
+  get followMovers(){return followMovers;},
+  followOccluded,
   placeWalkers,
   get depthItems(){return items;},
   paintSky,

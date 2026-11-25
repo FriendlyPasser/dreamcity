@@ -1,0 +1,96 @@
+import { project, type Camera } from './camera';
+import type { Point } from './core';
+import { zh } from './i18n';
+import { clockLabel } from './seasons';
+import { hitsBus } from './vehicles';
+
+const ZOOM = 1.35;
+const DAMPING = 7;
+const VEHICLE_BOX = {
+ tram: [21, -23, 10], ferry: [29, -24, 15],
+ truck: [18, -23, 9], garbage: [18, -23, 9],
+} as const;
+const WALKER_BOX = {
+ child: [4, -15, 1], elder: [6, -19, 1], adult: [4, -19, 1],
+ sitting: [7, -15, 2], commuter: [4, -19, 1],
+} as const;
+type WalkerKind = keyof typeof WALKER_BOX;
+export type VehicleSubject = Point & { id: object } &
+ ({ kind: 'bus' | 'tram' | 'ferry'; line: string; alongX: boolean } | { kind: 'truck' | 'garbage' });
+export type WalkerSubject = Point & { id: object; kind: WalkerKind; destination?: 'highschool' };
+export type FollowSubject = VehicleSubject | WalkerSubject;
+
+export function hitFollow(screen: Point, camera: Camera, subjects: readonly FollowSubject[], occluded: (subject: FollowSubject) => boolean) {
+ const facing = camera.facing ?? 0, iso = project(facing);
+ const x = (screen.x-camera.x)/camera.zoom, y = (screen.y-camera.y)/camera.zoom;
+ for (let i = subjects.length-1; i >= 0; i--) {
+  const subject=subjects[i],p=iso(subject.x,subject.y),dx=x-p.x,dy=y-p.y;
+  if(subject.kind==='bus'){
+   if(!hitsBus(dx,dy,subject.alongX))continue;
+  }else{
+   const kind=subject.kind,box=kind==='tram'||kind==='ferry'||kind==='truck'||kind==='garbage'?VEHICLE_BOX[kind]:WALKER_BOX[kind];
+   if(Math.abs(dx)>box[0]||dy<box[1]||dy>box[2])continue;
+  }
+  if(!occluded(subject))return subject;
+ }
+}
+
+export function followFrame(camera: Camera, target: Point, center: Point, dt: number, reduced: boolean): Camera {
+ const p = project(camera.facing)(target.x,target.y), blend = reduced ? 1 : -Math.expm1(-DAMPING*dt);
+ const approach = (from: number, to: number, threshold: number) =>
+  Math.abs(from-to)<threshold ? to : from+(to-from)*blend;
+ const x = approach(camera.x,center.x-p.x*ZOOM,.05), y = approach(camera.y,center.y-(p.y-8)*ZOOM,.05);
+ const zoom = approach(camera.zoom,ZOOM,.00001);
+ return x===camera.x && y===camera.y && zoom===camera.zoom ? camera : {...camera,x,y,zoom};
+}
+
+function journey(subject: FollowSubject) {
+ switch (subject.kind) {
+  case 'tram': return zh`电车 · ${subject.line}`;
+  case 'ferry': return zh`渡轮 · ${subject.line}`;
+  case 'bus': return zh`公交 · ${subject.line}`;
+  case 'truck': return zh('货车 · 运送货物');
+  case 'garbage': return zh('垃圾车 · 收运垃圾');
+  case 'child': return subject.destination==='highschool' ? zh('家 → 高中') : zh('家 → 小学');
+  case 'elder': return zh('家 → 公园散步');
+  case 'sitting': return zh('家 → 公园休息');
+  case 'adult': return zh('下班 · 工作地点 → 家');
+  case 'commuter': return zh('步行通勤');
+ }
+}
+
+export class FollowCam {
+ private id: object | null = null;
+ get active() { return this.id !== null; }
+
+ constructor(private card: HTMLElement, private hint: HTMLElement) {
+  card.querySelector('button')!.onclick = () => this.stop();
+ }
+
+ start(subject: FollowSubject, time: number) {
+  this.id = subject.id;
+  this.card.querySelector('b')!.textContent = `${clockLabel(time)} · ${journey(subject)}`;
+  this.card.hidden = false; this.hint.hidden = true;
+ }
+
+ stop() {
+  if (!this.active) return false;
+  this.id = null;
+  this.card.hidden = true; this.hint.hidden = false;
+  return true;
+ }
+
+ target(vehicles: readonly VehicleSubject[], walkers: readonly WalkerSubject[]) {
+  const target = vehicles.find(s => s.id===this.id) ?? walkers.find(s => s.id===this.id);
+  if (!target) this.stop();
+  return target;
+ }
+
+ update(camera: Camera, vehicles: readonly VehicleSubject[], walkers: readonly { subject: WalkerSubject }[],
+  bounds: () => { x0: number; y0: number; x1: number; y1: number }, dt: number, reduced: boolean) {
+  const target = this.target(vehicles,walkers.map(w => w.subject));
+  if (!target) return camera;
+  const {x0,y0,x1,y1} = bounds();
+  return followFrame(camera,target,{x:(x0+x1)/2,y:(y0+y1)/2},dt,reduced);
+ }
+}
