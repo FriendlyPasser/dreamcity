@@ -340,8 +340,7 @@ const input=new Input({
  dragStart:p=>{toolsUI.drag={start:p,end:p};toolsUI.paintHover();},
  release:(_p,screen,{pan,button,moved,space},alt)=>{
  // Only a plain left click opens the building card; right / middle drags just pan.
- if(pan){if(photoOn())return;
-  if(!expandView&&!moved&&button===0&&!space&&(toolsUI.eyedropper||(tool==='select'&&alt))){toolsUI.pickTool(screen);return;}
+ if(pan){if(photoOn())return;if(!expandView&&!moved&&button===0&&!space&&(toolsUI.eyedropper||(tool==='select'&&alt))){toolsUI.pickTool(screen);return;}
   if(expandView&&!moved&&button===0&&!space){void toolsUI.expandClick(toolsUI.cell(screen.x,screen.y));return;}
   if(tool==='select'&&!moved&&button===0&&!space){const b=toolsUI.hitBuilding(screen.x,screen.y),c=toolsUI.cell(screen.x,screen.y);if(toolsUI.inspectAt(c,b))hideBuildingCard();else if(b)showBuildingCard(b);else if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&(showLotCard(c.x,c.y)||showStreetCard(c.x,c.y))))hideBuildingCard();}return;}
  const c=toolsUI.cell(screen.x,screen.y),d=toolsUI.drag;toolsUI.drag=null;
