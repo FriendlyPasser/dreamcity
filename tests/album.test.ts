@@ -8,6 +8,7 @@ import { SaveStore, ALBUM_PREFIX, CITY_PREFIX, type SaveGame } from '../src/save
 import { encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { ALBUM_MAX, PHOTO_MAX_BYTES, addPhoto, checkAlbum, collageLayout, collageFileName, photoCaption, dataBytes, THUMB, type AlbumPhoto } from '../src/album';
 import { MILESTONES } from '../src/progress';
+import { EN } from '../src/i18n/en';
 
 // #83 part 2: the growth album lives beside each city in IndexedDB, never inside the save.
 
@@ -30,6 +31,15 @@ test('one picture per milestone, in level order; past the cap the first stays an
  assert.equal(l[0].level, 1, 'where the city began is kept');
  assert.equal(l.at(-1)!.level, 4+ALBUM_MAX+2, 'the newest is kept');
  assert.ok(ALBUM_MAX*PHOTO_MAX_BYTES <= 768*1024, 'documented cap: 768 KB per city');
+});
+
+test('every milestone name fits the album in Chinese and English', () => {
+ for (const [level, m] of MILESTONES.entries()) {
+  const zh = photo(level);
+  const en = { ...zh, name: EN[m.name] };
+  assert.deepEqual(checkAlbum([zh]), [zh], m.name);
+  assert.deepEqual(checkAlbum([en]), [en], en.name);
+ }
 });
 
 test('damaged album entries are dropped, never fatal; oversized pictures are refused', () => {

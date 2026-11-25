@@ -4,7 +4,7 @@ import { City, BLOCK, WATER, createDemo, avenueStart, iso, type Preset } from '.
 import { newState, step, analyze, type SimState } from '../src/sim';
 import { applyEdit, beginUndo, finishUndo } from '../src/edits';
 import { generateTerrain, createBareCity, createNew, startView, wildGround, canExpand, expandPrice, expandLeft, startBlocks, blockInfo, nearWater, BRIDGE_EXTRA, EXPAND } from '../src/terrain';
-import { claimsAt, MILESTONES } from '../src/progress';
+import { advanceMilestone, claimsAt, levelFor, MILESTONES } from '../src/progress';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { roadCostTag, zoneCostTag, treeCostTag, serviceCostTag } from '../src/inspect';
 import { gateRoutes, roadComponents } from '../src/traffic';
@@ -126,6 +126,36 @@ test('expansion: milestones grant claims; buy adjacent blocks only, at a rising 
  assert.ok(applyEdit(c, s, { t: 'tree', p: { x: S/2-BLOCK-5, y: S/2-10 } }).ok, 'the bought block can be built on');
  s.milestone = 2; s.money = 10;
  r = applyEdit(c, s, { t: 'expand', block: 25 }); assert.ok(!r.ok); assert.match(r.msg!, /资金不够/);
+});
+
+test('expansion: the endgame milestones let a standard city buy all 64 blocks at capped prices', () => {
+ const c = createBareCity(S), s = rich(levelFor(7999), 3e6);
+ const nextBlock = () => c.open.findIndex((_, k) => canExpand(c, k));
+ for (const { pop, reward, claims, total } of [
+  { pop: 8000, reward: 32000, claims: 18, total: 22 },
+  { pop: 15000, reward: 45000, claims: 12, total: 34 },
+  { pop: 28000, reward: 68000, claims: 30, total: 64 },
+ ]) {
+  const money = s.money;
+  s.pop = pop-1; assert.deepEqual(advanceMilestone(s), []);
+  s.pop = pop;
+  assert.deepEqual(advanceMilestone(s).map(m => m.pop), [pop]);
+  assert.equal(s.money-money, reward);
+  assert.equal(expandLeft(c, s.milestone), claims);
+  for (let i = 0; i < claims; i++) {
+   const block = nextBlock(), before = s.money, bought = total-claims-4+i;
+   assert.ok(block >= 0, 'an unopened block is still adjacent');
+   const r = applyEdit(c, s, { t: 'expand', block }); assert.ok(r.ok, r.msg);
+   assert.equal(before-s.money, Math.min(36000, 4000+2000*bought));
+  }
+  assert.equal(c.open.filter(Boolean).length, total);
+  assert.equal(expandLeft(c, s.milestone), 0);
+  if (total < 64) assert.match(applyEdit(c, s, { t: 'expand', block: nextBlock() }).msg!, /名额用完/);
+ }
+ assert.equal(nextBlock(), -1);
+ const back = readSave(decodeSaveFile(encodeSaveFile({ city: c.serialize(), sim: s, savedAt: 1 })));
+ assert.equal(back.sim.milestone, levelFor(28000));
+ assert.ok(City.from(back.city).open.every(Boolean));
 });
 
 test('saves: v9 keeps terrain, open blocks and the preset; older saves load flat and fully open', () => {

@@ -98,7 +98,7 @@ test('library town unlock, cost, frontage, school-budget census/upkeep, undo and
 
 test('library kind round-trips at save version 40, invalid footprint fails, cards and preview explain its own coverage', () => {
  const { city, sim, near, at } = fixture(), idx = near.y*32+near.x;
- assert.ok(SAVE_VERSION >= 50);
+ assert.equal(SAVE_VERSION, 52);
  const dist = new Uint8Array(32*32), primary = analyze(city, sim).coverage.school.slice();
  const preview = servicePreview(city, 'library', 1, dist, at);
  assert.equal(preview.kind, 'library'); assert.ok(preview.gain.includes(idx));

@@ -18,7 +18,9 @@ export const MILESTONES: Milestone[] = [
  { pop: 2000, name: zh('梦城'), reward: 15000, unlocks: ['policehq', 'firehq', 'metro'], claims: 2, line: zh('这是一座会做梦的城市。公安分局和消防总站可以照看一大片街区了。地铁也能从地下，把远处的街区连在一起。') },
  { pop: 3000, name: zh('河港'), reward: 18000, unlocks: ['lighthouse', 'citypark', 'dock', 'pier', 'ferry'], claims: 3, line: zh('城市越过了第一道河岸，新的街区沿水展开。河口可以立一座灯塔，水边可以修码头和客运码头、开渡轮，城里也放得下一座城市公园了。') },
  { pop: 5000, name: zh('新城'), reward: 24000, unlocks: ['gallery', 'powerplant', 'university'], claims: 3, line: zh('一片新城在老城旁边长了出来。城里终于盖得起美术馆、大型水电站和大学了；大学的研究室给科技园带来新点子。') },
- { pop: 8000, name: zh('都会'), reward: 32000, unlocks: ['tvtower', 'airport'], claims: 4, line: zh('整张地图都可以是你的梦了。电视塔照看全城，小机场把远方的旅客带到这里。') },
+ { pop: 8000, name: zh('都会'), reward: 32000, unlocks: ['tvtower', 'airport'], claims: 4, line: zh('电视塔照看全城，小机场把远方的旅客带到这里。') },
+ { pop: 15000, name: zh('港湾都市'), reward: 45000, unlocks: [], claims: 12, line: zh('灯火沿着港湾铺开了。又有 12 块地可以买下来了。') },
+ { pop: 28000, name: zh('梦之都'), reward: 68000, unlocks: [], claims: 30, line: zh('最后 30 块地也可以买下来了。整张地图都可以是你的梦了。') },
 ];
 // Map blocks the player may have bought by this milestone (#58).
 export const claimsAt = (level: number) => MILESTONES.slice(0, level+1).reduce((a, m) => a+m.claims, 0);

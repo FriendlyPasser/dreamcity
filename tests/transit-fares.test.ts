@@ -102,19 +102,21 @@ test('monthly fares and subsidy use sampled days including days without service,
  assert.deepEqual(sim.book, { r: 0, b: 0, w: 0, days: 0, transitDays: 0, ridersSum: 0, boardingsSum: {} });
 });
 
-test('v50 migration starts a separate transit sample and current saves retain it mid-month', () => {
+test('v50 and v51 migrations start a separate transit sample and current saves retain it mid-month', () => {
  const { city, sim } = transitDistrict(5000, 'tram');
  sim.day = 10;
  step(city, sim);
  const stored = toStored({ city: city.serialize(), sim, savedAt: 0 });
  const { transitDays, ridersSum, boardingsSum, ...oldBook } = stored.sim.book;
  assert.ok(transitDays > 0 && ridersSum > 0 && Object.keys(boardingsSum).length > 0);
- assert.equal(SAVE_VERSION, 51);
+ assert.equal(SAVE_VERSION, 52);
  assert.deepEqual(decodeSaveFile(encodeSaveFile(stored)).sim.book, sim.book);
- const legacy = { ...stored, version: 50, sim: { ...stored.sim, book: oldBook } };
- const migrated = migrate(legacy) as typeof stored;
- assert.deepEqual(migrated.sim.book, { ...oldBook, transitDays: 0, ridersSum: 0, boardingsSum: {} });
- assert.deepEqual(readSave(legacy).sim.book, migrated.sim.book);
+ for (const version of [50, 51]) {
+  const legacy = { ...stored, version, sim: { ...stored.sim, book: oldBook } };
+  const migrated = migrate(legacy) as typeof stored;
+  assert.deepEqual(migrated.sim.book, { ...oldBook, transitDays: 0, ridersSum: 0, boardingsSum: {} });
+  assert.deepEqual(readSave(legacy).sim.book, migrated.sim.book);
+ }
  for (const [field, value] of [['transitDays', -1], ['ridersSum', -1], ['boardingsSum', { 'tram:2': -1 }]] as const) {
   assert.throws(() => readSave({ ...stored, sim: { ...sim, book: { ...sim.book, [field]: value } } }), new RegExp(`book\\.${field}`));
  }
