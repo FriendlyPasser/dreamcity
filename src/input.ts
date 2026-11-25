@@ -84,7 +84,7 @@ export class PointerGesture {
 }
 export type KeyCommand='undo'|'redo'|'debug'|'escape'|'sound'|'ui'|'underground'|'grid'|'pause'|'rotate-left'|'rotate-right'|'eyedropper';
 type InputCallbacks={
- camera:()=>Camera; city?:()=>City; panMode:()=>boolean; dragMode:()=>boolean; dialogOpen:()=>boolean; toolCount:number;
+ camera:()=>Camera; city?:()=>City|undefined; panMode:()=>boolean; dragMode:()=>boolean; dialogOpen:()=>boolean; toolCount:number;
  pointer:(p:Point)=>void; pan:(p:Point,moved:boolean)=>void; hover:(p:Point,screen:Point)=>void;
  dragStart:(p:Point)=>void; release:(p:Point,screen:Point,gesture:Release,alt:boolean)=>void;
  cancel:()=>void; leave:()=>void; blur:()=>void; hidden:()=>void;
