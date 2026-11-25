@@ -3,6 +3,7 @@ import { project, unproject, viewFootprint, type Camera } from './camera';
 import { heightOf } from './art';
 import type { DepthItem } from './depth';
 import { PanKeys, isModifier, isTypingTarget } from './keys';
+import { GamepadInput, PAD, gamepadOverlay, tileCenter } from './gamepad';
 
 export function screenWorld(camera:Camera,x:number,y:number){return {x:(x-camera.x)/camera.zoom,y:(y-camera.y)/camera.zoom};}
 export function mapPoint(camera:Camera,x:number,y:number,city?:City){
@@ -100,8 +101,79 @@ export class Input {
  private nativeSpace=false;
  private primary:number|null=null;
  private primaryType='';
+ private gamepad=new GamepadInput();
  constructor(private callbacks:InputCallbacks){}
  private resetPointer(){this.primary=null;this.gesture.reset();}
+ bindGamepad(canvas:HTMLCanvasElement,currentTool:()=>number,blocked:()=>boolean){
+  const c=this.callbacks, overlay=()=>gamepadOverlay(canvas.closest<HTMLElement>('#app')!);
+  let ui:ReturnType<typeof overlay>|undefined, raw:Point|null=null, shown:Point|null=null, tile:Point|null=null;
+  let press:{start:Point;pan:boolean;drag:boolean;moved:boolean}|null=null;
+  const cancel=()=>{if(press?.drag)c.cancel();press=null;};
+  const clear=()=>{if(!raw)return;cancel();raw=shown=tile=null;ui?.hide();c.leave();};
+  for(const event of ['pointermove','pointerdown','keydown','wheel','blur'])window.addEventListener(event,clear,{capture:true,passive:true});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();});
+  return (dt:number)=>{
+   const pad=this.gamepad.poll();
+   if(!pad){clear();return;}
+   if(!raw&&!pad.active)return;
+   if(document.hidden||!document.hasFocus()||this.gesture.active){clear();return;}
+   const confirmation=document.querySelector('#confirm-dialog[open]');
+   if(confirmation){
+    clear();
+    if(pad.pressed(PAD.cancel)){
+     confirmation.querySelector<HTMLButtonElement>('[data-choice="cancel"]')?.click();
+     return;
+    }
+    const activate=pad.pressed(PAD.confirm);
+    const next=pad.pressed(PAD.right)||pad.pressed(PAD.down), previous=pad.pressed(PAD.left)||pad.pressed(PAD.up);
+    if(activate||next!==previous){
+     const buttons=Array.from(confirmation.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+     const focused=buttons.findIndex(button=>button===document.activeElement);
+     if(activate)buttons[Math.max(0,focused)]?.click();
+     else if(buttons.length){
+      const index=focused<0?(next?0:buttons.length-1):(focused+(next?1:-1)+buttons.length)%buttons.length;
+      const button=buttons[index];
+      button.focus({focusVisible:true} as FocusOptions);
+      if(document.activeElement===button&&!button.classList.contains('gamepad-focus')){
+       button.classList.add('gamepad-focus');
+       button.addEventListener('blur',()=>button.classList.remove('gamepad-focus'),{once:true});
+      }
+     }
+    }
+    return;
+   }
+   if(blocked()||document.querySelector('dialog[open]')){clear();return;}
+   const {left,right}=pad;
+   raw??={x:innerWidth/2,y:innerHeight/2};
+   if(right.x||right.y){
+    const camera=c.camera();
+    if(pad.zoom){if(right.y)c.zoom(camera.zoom*Math.exp(-right.y*1.8*dt),raw.x,raw.y);}
+    else c.pan({x:camera.x-right.x*420*dt,y:camera.y-right.y*420*dt},true);
+   }
+   raw={x:Math.max(0,Math.min(innerWidth-1,raw.x+left.x*360*dt)),y:Math.max(0,Math.min(innerHeight-1,raw.y+left.y*360*dt))};
+   const cxl=pad.pressed(PAD.cancel), step=Number(pad.pressed(PAD.next))-Number(pad.pressed(PAD.previous));
+   if(cxl){if(press?.drag)cancel();else{cancel();c.command('escape');}}
+   else if(step){cancel();c.tool((currentTool()+step+c.toolCount)%c.toolCount);}
+   const camera=c.camera(),city=c.city?.(),picked=cell(camera,raw.x,raw.y,city),screen=tileCenter(camera,picked,city);
+   const changed=!tile||picked.x!==tile.x||picked.y!==tile.y;
+   if(press&&(press.start.x!==picked.x||press.start.y!==picked.y))press.moved=true;
+   if(cxl||step||changed||!shown||shown.x!==screen.x||shown.y!==screen.y){
+    tile=picked;shown=screen;
+    (ui??=overlay()).show(screen);c.pointer(screen);c.hover(picked,screen);
+   }
+   if(cxl||step)return;
+   if(pad.pressed(PAD.confirm)&&document.elementFromPoint(screen.x,screen.y)===canvas){
+    const pan=c.panMode(),drag=!pan&&c.dragMode();
+    press={start:picked,pan,drag,moved:false};
+    if(drag)c.dragStart(picked);
+   }
+   if(press&&pad.released(PAD.confirm)){
+    const {pan,moved}=press;
+    if(document.elementFromPoint(screen.x,screen.y)===canvas){press=null;c.release(picked,screen,{pan,button:0,moved,space:false},false);}
+    else {cancel();c.hover(picked,screen);}
+   }
+  };
+ }
  bindPointer(canvas:HTMLCanvasElement){const c=this.callbacks;
   canvas.addEventListener('contextmenu',e=>e.preventDefault());
   canvas.addEventListener('pointerdown',e=>{
