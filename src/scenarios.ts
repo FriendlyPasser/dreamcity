@@ -33,19 +33,30 @@ function inland(c: City, id: 'smoke' | 'academy' | 'spring') {
  const m = c.size/2, y = m-1;
  road(c,m-18,y,m+16,y); road(c,m-12,m-10,m-12,m+7); road(c,m+10,m-8,m+10,m+6); road(c,m-12,m+5,m+10,m+5);
  lot(c,'utility',m-4,y-2); lot(c,'garbage',m-8,m+6); lot(c,'shop',m-5,m+4);
+ lot(c,'shop',m-2,m+4); lot(c,'shop',m+11,m+1); lot(c,'shop',m+14,m+1);
+ lot(c,'police',m-5,m+6); lot(c,'fire',m-2,m+6); lot(c,'park',m+1,m+6);
  const age: AgeShare | undefined = id === 'spring' ? [.06,.29,.65] : id === 'academy' ? [.08,.48,.44] : undefined;
- for (const x of [-11,-8,-5,0,3,6]) lot(c,'home',m+x,m+1,age);
+ for (const x of [-11,-8,-5,0,3,6]) {
+  const home = lot(c,'home',m+x,m+1,age);
+  if (id!=='spring') home.occ = id==='smoke' ? .7 : .8;
+ }
  if (id === 'smoke') {
-  for (const x of [-11,-8,0,3,6]) lot(c,'factory',m+x,m-4);
-  lot(c,'landfill',m+13,m-4); lot(c,'factory',m+13,m+1);
-  lot(c,'hospital',m+11,m+6);
+  road(c,m-12,m-9,m+10,m-9);
+  for (const x of [-10,-7,3]) lot(c,'factory',m+x,m-11);
+  lot(c,'factory',m,m-3); lot(c,'landfill',m+13,m-4);
+  lot(c,'hospital',m+11,m+6); lot(c,'clinic',m-11,m+6); lot(c,'school',m+4,m+6);
+  lot(c,'park',m-8,m+3); lot(c,'park',m+8,m+2);
  } else if (id === 'academy') {
   lot(c,'university',m,y-4); lot(c,'shop',m+6,y-1); lot(c,'school',m-14,m-7);
+  lot(c,'clinic',m-11,m+6); lot(c,'lab',m+7,m+6); lot(c,'factory',m-14,m-10);
+  lot(c,'school',m-8,y-2);
   for (const x of [-11,5,7]) lot(c,'tree',m+x,y-3);
  } else {
   lot(c,'shrine',m-14,y-2); lot(c,'bathhouse',m+11,y-2);
-  lot(c,'park',m+4,m+6); lot(c,'shop',m+7,m+4);
+  lot(c,'park',m+4,m+6); lot(c,'shop',m+7,m+4); lot(c,'lab',m+7,m+6);
   lot(c,'school',m-14,m-7);
+  lot(c,'school',m-8,y-2); lot(c,'lab',m-2,y-2); lot(c,'forest',m+11,m+4);
+  lot(c,'police',m+1,y-2); lot(c,'fire',m+8,y-4); lot(c,'park',m+8,m+2);
   for (const x of [-10,-6,5,7]) lot(c,'cottage',m+x,y-2,age);
  }
 }
@@ -64,7 +75,13 @@ function archipelago(c: City) {
   if (k===2) { openAt(c,m+BLOCK,m); openAt(c,m+BLOCK,m-1); }
   const x = k===0 ? right-1 : left;
   lot(c,'pier',x,m+1); lot(c,'utility',left+3,m-2);
-  lot(c,'home',left+6,m+1); lot(c,'shop',left+7,m-1); lot(c,'park',left+3,m+1);
+  lot(c,'home',left+6,m+1).occ = .8;
+  lot(c,'shop',left+7,m-1); lot(c,'park',left+3,m+1);
+  road(c,left+2,m,left+2,m+5);
+  lot(c,'farm',left,m-2); lot(c,'factory',left,m+4);
+  lot(c,'fire',left+3,m+4); lot(c,'police',left+8,m-3);
+  lot(c,'shop',left+9,m-1); lot(c,'school',left+8,m+1);
+  lot(c,'garbage',left+10,m+1); lot(c,'clinic',left+10,m-3);
  }
 }
 
@@ -76,11 +93,15 @@ function harbor(c: City) {
   for (let y = 0; y < n; y++) c.terrain[y*n+i] = y >= m+9+offset ? WATER : y < m-7+offset ? TERRACE2 : y < m-2+offset ? TERRACE1 : 0;
  }
  for (const y of [m-1,m,m+8]) { openAt(c,n-1,y); openAt(c,n-BLOCK-1,y); }
- road(c,x,m-12,x,m+2); road(c,x,m-9,n-13,m-9); road(c,x,m-5,n-10,m-5);
+ road(c,x,m-12,x,m+2); road(c,x,m-9,n-1,m-9); road(c,x,m-5,n-10,m-5);
  road(c,n-12,m+6,n-3,m+6); road(c,n-12,m+3,n-12,m+6);
  lot(c,'station',n-3,m+1); lot(c,'pier',n-5,m+7); lot(c,'utility',n-10,m+1);
  lot(c,'home',x+1,m-11); lot(c,'home',x+4,m-11); lot(c,'home',x+1,m-7); lot(c,'home',x+6,m-7);
  lot(c,'shop',x+3,m-4); lot(c,'shrine',x+5,m-4); lot(c,'park',x+1,m+1);
+ lot(c,'shop',x+4,m-8); lot(c,'shop',x+7,m-8); lot(c,'shop',x+10,m-8);
+ lot(c,'lab',n-10,m-11); lot(c,'factory',n-7,m-11); lot(c,'lab',n-4,m-11);
+ lot(c,'school',x+7,m-11); lot(c,'fire',x-2,m-11); lot(c,'police',x-2,m-7);
+ lot(c,'clinic',x-2,m+1); lot(c,'garbage',x+1,m-4);
 }
 
 const bridgeDistricts = (c: City) => {
