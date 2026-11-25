@@ -80,11 +80,11 @@ function pocketPark(city:City,sim:SimState,land:ReturnType<typeof developmentLan
 }
 
 function residentialDensity(city:City,i:number):Zone{
- const n=city.size;
- let adjacentHomes=0;
- for(const tile of [i,i+1,i+n,i+n+1])for(const j of neighbours(tile,n))
-  if(j>=0 && housesPeople(city.zones[j] as Zone) && ++adjacentHomes>=2)return 1;
- return 4;
+ const x=i%city.size,y=(i/city.size)|0;
+ const home=(x:number,y:number)=>city.inside(x,y)&&housesPeople(city.zones[y*city.size+x] as Zone);
+ const sides=[home(x-1,y)||home(x-1,y+1),home(x+2,y)||home(x+2,y+1),
+  home(x,y-1)||home(x+1,y-1),home(x,y+2)||home(x+1,y+2)];
+ return sides.filter(Boolean).length>=2?1:4;
 }
 
 export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='standard'): { edit: Edit } | AutoPause {

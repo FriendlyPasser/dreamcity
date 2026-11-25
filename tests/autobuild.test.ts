@@ -17,6 +17,10 @@ test('standard stays unchanged; low-medium starts with low density and fills in 
  assert.ok('edit' in first && first.edit.t==='zone');
  assert.equal(first.edit.z,4);
  assert.ok(applyEdit(city,sim,first.edit).ok);
+ const extension=autoStep(city,sim,'low-medium');
+ assert.deepEqual(extension,{edit:{t:'zone',z:4,a:{x:4,y:6},b:{x:5,y:7}}});
+ city.zones[5*city.size+4]=4;
+ city.zones[5*city.size+5]=4;
  let medium=false;
  for(let i=0;i<12;i++){
   const next=autoStep(city,sim,'low-medium');
