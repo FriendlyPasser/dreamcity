@@ -76,6 +76,12 @@ test('the Japanese coastal goal includes both the population and commute limits'
  assert.match(goal, /平均通勤時間を12分以内/);
 });
 
+test('Japanese road and zoning tools use per-tile prices and density labels', () => {
+ const hint = messageIn('ja', '拖动铺设 L 形道路 · 可选步行商店街 / 小路 / 街道 / 大道 · 街道 ¥{0}/格', 10);
+ assert.match(hint, /ドラッグ.*¥10\/マス/);
+ assert.deepEqual((['低密度', '中密度', '高密度'] as const).map(key => messageIn('ja', key)), ['低密度', '中密度', '高密度']);
+});
+
 test('the same resident count is formatted with English plural forms and a Japanese counter', () => {
  assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 1), '東町 · 1 resident');
  assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 3), '東町 · 3 residents');
