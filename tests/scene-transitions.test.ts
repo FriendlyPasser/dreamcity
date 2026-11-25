@@ -3,7 +3,21 @@ import assert from 'node:assert/strict';
 import { Container, Graphics, Texture } from 'pixi.js';
 import { City } from '../src/core';
 import { Scene } from '../src/scene';
+import { newState } from '../src/sim';
 import type { Season } from '../src/seasons';
+
+test('district ink stays on the ground side of traffic, street labels and building sprites',()=>{
+ const world=new Container(),groundLayer=new Container(),cars=new Graphics(),streetLayer=new Container(),shoppingSigns=new Container(),objects=new Container();
+ world.addChild(groundLayer,cars,streetLayer,shoppingSigns,objects);
+ const view={city:new City(64),sim:newState(),camera:{zoom:.65},underground:{on:false},groundLayer,cars,streetLayer,shoppingSigns,objects} as Parameters<typeof Scene>[0];
+ const scene=Scene(view,{facadeOf:()=>false,xray:()=>null,visibleBounds:()=>({x0:0,y0:0,x1:63,y1:63})});
+ scene.paintStreetNames();
+ const ink=world.children[1];
+ assert.notEqual(ink,cars);
+ assert.deepEqual(world.children,[groundLayer,ink,cars,streetLayer,shoppingSigns,objects]);
+ scene.paintStreetNames();
+ assert.deepEqual(world.children,[groundLayer,ink,cars,streetLayer,shoppingSigns,objects]);
+});
 
 test('season and building look changes swap instantly without baking mismatched old window textures',()=>{
  const city=new City(64),b=city.place('university',10,10)!;

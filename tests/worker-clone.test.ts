@@ -18,6 +18,29 @@ function host() {
 }
 const cloneAll = (posted: FromHost[]) => { for (const m of posted) assert.doesNotThrow(() => structuredClone(m), `${m.type} must be clonable`); };
 
+test('district character and custom names survive worker snapshots and dumps', () => {
+ const { h, posted } = host(), c = createEmpty(32), sim = newState();
+ c.place('school', 4, 8); c.place('park', 8, 8);
+ h.handle({ type: 'speed', speed: 0 });
+ h.handle({ type: 'load', seq: 1, city: c.serialize(), sim }); h.tick(0);
+ const first = posted.find((m): m is Snapshot => m.type === 'state')!;
+ assert.equal(structuredClone(first).analysis?.districts[0].kind, 'academy');
+ h.handle(structuredClone({ type: 'edit', seq: 2, edit: { t: 'districtName', block: 0, name: '银杏町' } } as const));
+ const latest = posted.at(-1)!;
+ assert.ok(latest.type === 'state');
+ assert.equal(latest.analysis, null, 'renaming does not invalidate the analysis');
+ const names = [{ block: 0, name: '银杏町' }];
+ assert.deepEqual(structuredClone(latest).sim.districtNames, names);
+ h.handle({ type: 'dump', id: 3 });
+ const dump = posted.at(-1)!;
+ assert.ok(dump.type === 'dump');
+ const fresh = host();
+ fresh.h.handle(structuredClone({ type: 'load', seq: 1, city: dump.city, sim: dump.sim })); fresh.h.tick(0);
+ assert.deepEqual(fresh.h.sim.districtNames, names);
+ assert.equal(fresh.h.sim.rng, sim.rng);
+ cloneAll(posted); cloneAll(fresh.posted);
+});
+
 test('worker edits and dump preserve pedestrian streets through structured clone', () => {
  const { h, posted } = host(), c = createEmpty(32), s = newState();
  c.roads.fill(1, 10*32, 11*32);

@@ -1,5 +1,7 @@
 import { zh, LOCALE, lang, shown, paren, ENUM, isEn } from './i18n';
 import { cityShown } from './goals';
+import { syncDistrictCard } from './districtui';
+import { districtAtScreen } from './districts';
 import { Application, Container, Graphics, Rectangle } from 'pixi.js';
 import { boundPixiCaches } from './graphicspool';
 import { AutoBuildUI } from './autobuildui';
@@ -305,17 +307,15 @@ const toolsUI=ToolsUI({
  askChoice:(...args)=>cityUI.askChoice(...args)
 });
 hud.bindDemandTips();
-// After any change to the mirrored city: repaint dirty ground chunks and rebuild the draw list.
 autoBuild=AutoBuildUI(()=>({city,sim,speed,seq:ledger.sentSeq}),edit);
 function mapChanged(){scene.cityVersion++;groundChunks.markChanges();if(tool==='service')refreshUnlocks();render();}
 const changed=mapChanged;
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;}
 let cardMonth:SimState['buildingMonth']=null;
-function showBuildingCard(b:Building){selectedId=b.id;selectedLot=null;selectedStreet=null;cardMonth=sim.buildingMonth;$('#card-body').innerHTML=settledBuildingCard(b,cardMonth)+(b.kind==='landfill'&&(b.fill??0)>=GARBAGE.landfillCap?`<button type="button" id="landfill-park" class="btn-text">${zh`改造成公园 · ${sim.free?zh('免费'):`¥${GARBAGE.conversion}`}`}</button>`:'');const convert=document.querySelector<HTMLButtonElement>('#landfill-park');if(convert)convert.onclick=()=>{const result=toolsUI.act({t:'landfillPark',id:b.id});if(result.ok){changed();showBuildingCard(city.at(b.x,b.y)!);}else fail(result.msg??zh('暂时无法改造。'));};const card=$('#building-card');card.hidden=false;placeBuildingCard();}
-// The guide card shares the top-left corner; while it is open the building card sits right below it instead of on top.
+function districtCard(b:Building){syncDistrictCard($('#card-body'),city,b,analysis?.districts??[],sim.districtNames,(block,name)=>{const r=edit({t:'districtName',block,name});if(r.ok){saves.autoSave();scene.paintStreetNames();status(zh('町名已保存。'));}else if(r.msg)fail(r.msg);});}
+function showBuildingCard(b:Building){selectedId=b.id;selectedLot=null;selectedStreet=null;cardMonth=sim.buildingMonth;$('#card-body').innerHTML=settledBuildingCard(b,cardMonth)+(b.kind==='landfill'&&(b.fill??0)>=GARBAGE.landfillCap?`<button type="button" id="landfill-park" class="btn-text">${zh`改造成公园 · ${sim.free?zh('免费'):`¥${GARBAGE.conversion}`}`}</button>`:'');districtCard(b);const convert=document.querySelector<HTMLButtonElement>('#landfill-park');if(convert)convert.onclick=()=>{const result=toolsUI.act({t:'landfillPark',id:b.id});if(result.ok){changed();showBuildingCard(city.at(b.x,b.y)!);}else fail(result.msg??zh('暂时无法改造。'));};const card=$('#building-card');card.hidden=false;placeBuildingCard();}
 function placeBuildingCard(){const card=$('#building-card'),g=$('#guide');if(card.hidden)return;if(g.hidden||innerWidth<=760){card.style.top='';card.style.maxHeight='';return;}
  const top=Math.round(g.getBoundingClientRect().bottom+12);card.style.top=`${top}px`;card.style.maxHeight=`${Math.max(160,innerHeight-top-140)}px`;}
-// An empty zoned tile: why it is (not) growing (#28). False when the tile is not an empty zoned lot.
 function showLotCard(x:number,y:number){const r=inspectLot(city,sim,analysis,x,y);if(!r)return false;selectedId=null;selectedStreet=null;selectedLot={x,y};
  $('#card-body').innerHTML=`<div class="panel-title">${r.title}<small>${x}, ${y}</small></div><div class="eyebrow">${r.ok?zh('可以生长'):zh('为什么不生长')}</div><ul class="reasons${r.ok?' ok':''}">${r.reasons.map(t=>`<li>${t}</li>`).join('')}</ul>`;
  $('#building-card').hidden=false;placeBuildingCard();return true;}
@@ -330,7 +330,7 @@ function showStreetCard(x:number,y:number){
  input.addEventListener('change',()=>{const r=edit({t:'street',at:s.anchor,axis:s.axis,name:input.value});if(r.msg)status(r.msg);saves.autoSave();scene.paintStreetNames(true);showStreetCard(x,y);});
  $('#building-card').hidden=false;placeBuildingCard();return true;
 }
-function refreshBuildingCard(){if(selectedStreet){if(document.activeElement?.id==='street-name')return;const n=city.size,s=selectedStreet;if(!showStreetCard(s.at%n,(s.at/n)|0))hideBuildingCard();return;}if(selectedLot){if(!showLotCard(selectedLot.x,selectedLot.y)){const b=city.buildings.get(city.cells[selectedLot.y*city.size+selectedLot.x]);if(b)showBuildingCard(b);else hideBuildingCard();}return;}if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}if(cardMonth!==sim.buildingMonth)showBuildingCard(b);}
+function refreshBuildingCard(){if(selectedStreet){if(document.activeElement?.id==='street-name')return;const n=city.size,s=selectedStreet;if(!showStreetCard(s.at%n,(s.at/n)|0))hideBuildingCard();return;}if(selectedLot){if(!showLotCard(selectedLot.x,selectedLot.y)){const b=city.buildings.get(city.cells[selectedLot.y*city.size+selectedLot.x]);if(b)showBuildingCard(b);else hideBuildingCard();}return;}if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}if(cardMonth!==sim.buildingMonth&&!document.activeElement?.closest('#district-card'))showBuildingCard(b);else districtCard(b);}
 $('#card-close').onclick=()=>hideBuildingCard();
 const input=new Input({
  camera:()=>camera,panMode:()=>tool==='select'||toolsUI.eyedropper||photoOn(),dialogOpen:()=>dialogOpen(),toolCount:TOOLS.length,
@@ -429,7 +429,7 @@ wirePhoto({
  exit:()=>{const k=photoKeep!;photoKeep=null;ambience.release();overlayLayer.visible=markerLayer.visible=infoLayer.visible=true;if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);changed();}if(k.grid)toggleGrid();cityUI.setSpeed(k.speed);},
  pose:p=>{ambience.hold(p.time,p.weather);const s=p.season??seasonOf(sim.day);if(s!==season){season=s;changed();}},
  capture:async(f,scale)=>{ambientFrame(0);finishTransitions();return {image:app.renderer.extract.canvas({target:app.stage,frame:new Rectangle(f.x,f.y,f.w,f.h),resolution:scale}) as HTMLCanvasElement,bg:[mul(SCENE[0],tint),mul(SCENE[1],mix(tint,0xffffff,.1))]};},
- caption:()=>({name:cityShown(sim.cityName),day:sim.day,pop:sim.pop}),status,fail});
+ caption:()=>({name:cityShown(sim.cityName),day:sim.day,pop:sim.pop,district:districtAtScreen(city,camera,innerWidth/2,innerHeight/2,analysis?.districts??[],sim.districtNames)}),status,fail});
 document.querySelectorAll<HTMLButtonElement>('[data-turn]').forEach(b=>b.onclick=()=>rotate(b.dataset.turn==='left'?-1:1));
 $('#shot').onclick=()=>{sound.click();enterPhoto();};
 let albumMs=0,albumShots=0;

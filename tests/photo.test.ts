@@ -48,6 +48,16 @@ test('caption and file name keep Chinese and odd characters; only characters fil
  assert.equal([...cleanNote('🌸'.repeat(40))].length, NOTE_MAX, 'emoji counted whole');
 });
 
+test('a named district gets a subtitle with its own space above the optional note', () => {
+ const caption = postcardCaption('梦城', 0, 300, '晚安', '银杏书院町');
+ assert.equal(caption.district, '银杏书院町');
+ assert.equal(postcardCaption('梦城', 0, 300, '').district, '');
+ const without = postcardLayout(800, 600, true), withDistrict = postcardLayout(800, 600, true, POSTCARD_SCALE, true);
+ assert.deepEqual(withDistrict.photo, without.photo);
+ assert.ok(withDistrict.titleY < withDistrict.districtY && withDistrict.districtY < withDistrict.noteY);
+ assert.ok(withDistrict.height > without.height);
+});
+
 test('time presets read as their names and give the light they promise', () => {
  const at = (id: string) => TIMES.find(t => t.id === id)!.t!;
  assert.equal(clockLabel(at('noon')), '12:00');

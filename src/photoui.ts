@@ -12,7 +12,7 @@ export type PhotoHooks = {
  pose: (p: Pose) => void
  /** The stage inside `frame` (CSS pixels) at `scale`, and the two scene background colours behind it. */
  capture: (frame: Rect, scale: number) => Promise<{ image: HTMLCanvasElement; bg: [number, number] }>
- caption: () => { name: string; day: number; pop: number }
+ caption: () => { name: string; day: number; pop: number; district: string }
  status: (msg: string) => void
  fail: (msg: string) => void
 }
@@ -93,8 +93,8 @@ async function savePostcard() {
  const btn = $<HTMLButtonElement>('#photo-save'); btn.disabled = true
  try {
   const s = POSTCARD_SCALE, f = state.frame, { image, bg } = await hooks.capture(f, s)
-  const c = hooks.caption(), cap = postcardCaption(c.name, c.day, c.pop, $<HTMLInputElement>('#photo-note').value)
-  const L = postcardLayout(image.width, image.height, !!cap.note, s)
+  const c = hooks.caption(), cap = postcardCaption(c.name, c.day, c.pop, $<HTMLInputElement>('#photo-note').value, c.district)
+  const L = postcardLayout(image.width, image.height, !!cap.note, s, !!cap.district)
   const cv = document.createElement('canvas'); cv.width = L.width; cv.height = L.height
   const g = cv.getContext('2d')!
   g.fillStyle = '#fbf3e1'; g.fillRect(0, 0, L.width, L.height)
@@ -114,6 +114,7 @@ async function savePostcard() {
   const meta = Math.max(g.measureText(cap.date).width, g.measureText(cap.pop).width)
   g.textAlign = 'left'; g.fillStyle = '#5e524b'; g.font = `500 ${L.title}px ${serif}`
   g.fillText(fit(g, cap.title, right-left-meta-L.title), left, L.titleY)
+  if (cap.district) { g.fillStyle = '#8a3126'; g.font = `${L.sub}px ${serif}`; g.fillText(fit(g, cap.district, right-left), left, L.districtY) }
   if (cap.note) { g.fillStyle = '#76625f'; g.font = `${L.note}px ${serif}`; g.fillText(fit(g, quote(cap.note), right-left), left, L.noteY) }
   const file = postcardFileName(c.name, c.day), a = document.createElement('a')
   a.download = file; a.href = cv.toDataURL('image/png'); a.click()
