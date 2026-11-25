@@ -33,6 +33,8 @@ import { softById } from './events';
 import { SPEED_GLYPH, SPEED_LABEL, PAUSE_ICON, type Tool, type Layer } from './tools';
 import { createChallenge, startChallenge, challengeById } from './challenges';
 import { wireWelcome, pickedMode, pickedChallenge } from './challengeui';
+import { createScenario, SCENARIOS } from './scenarios';
+import { paintScenario, pickedScenario, scenarioTabActive, wireScenarioUI } from './scenarioui';
 import type { Shown } from './scene';
 
 type CityUIView={
@@ -111,7 +113,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  const newId=()=>globalThis.crypto?.randomUUID?.()??`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
  const DEMO_NAME=DEMO_CITY_NAME;
  // Play a city under an id (a new one unless it came from the list) and save it at once, so it shows in 我的城市.
- function playCity(c:City,s:SimState,id:string|null=newId()){replaceCity(c,s);view.cityId=id;if(id)view.saves.autoSave();}
+ function playCity(c:City,s:SimState,id:string|null=newId()){replaceCity(c,s);paintScenario(s);view.cityId=id;if(id)view.saves.autoSave();}
  // A saved city; returns a note for the status line when an old save got its free road out of town (#53).
  function playSave(g:SaveGame,id?:string){const {city:c,linked,districtNames}=loadCity(g,MAP_SIZE);view.hud.setDemo(g.sim.cityName===DEMO_NAME);playCity(c,{...g.sim,districtNames},id);return linked?zh`为了让城外居民能搬进来，已免费修通 ${linked} 格道路到地图边缘。`:'';}
  // The terrain preset picked in the new-city dialog; a fresh random seed every time (the seed is saved with the city).
@@ -202,8 +204,16 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  async function startNew(make:(name:string)=>void){const n=newName.value;leavingWelcome=true;welcome.close();welcomed();if(!(await switchCity(()=>make(n))))openCities();}
  $('#start-guided').onclick=()=>startNew(n=>newCity(true,n));
  $('#start-demo').onclick=()=>startNew(demoCity);
- wireWelcome();
- newName.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('#start-guided').click();}});
+ $('#start-scenario').onclick=()=>{
+  const id=pickedScenario();
+  return startNew(name=>{
+   const {city,sim}=createScenario(id);
+   if(name.trim())sim.cityName=normalizeCityName(name);
+   view.hud.setDemo(false);playCity(city,sim);actions.selectTool('select');actions.status(SCENARIOS[id].goals[0].text);
+  });
+ };
+ wireWelcome();wireScenarioUI();
+ newName.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$(scenarioTabActive()?'#start-scenario':'#start-guided').click();}});
  $('#welcome-close').onclick=()=>welcome.close();
  // With no city yet the dialog stays: Esc is held back at keydown (Chrome lets a cancel event through without user activation),
  // and a close that gets through anyway reopens it.

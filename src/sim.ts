@@ -12,6 +12,7 @@ import { isLarge, LARGE, largeOf, serviceOf } from './large';
 import { nearWater } from './terrain';
 import { computeTraffic, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type HomeJobs, type Trip } from './traffic';
 import { stepChallenge, limitsOf } from './challenges';
+import { stepScenario, type ScenarioId } from './scenarios';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
 import { claimReadyGoals, type GoalDef } from './goals';
 import { maybeQueueSoftEvent, liveTraces, type Trace } from './events';
@@ -113,6 +114,7 @@ export type SimState = {
  // Challenge maps (#84): the challenge id ('' for a usual or free-build city), months on its clock, and 1 once its goal was met
  // (the stamp; chMonths stops there). Set only on the day the city is made, never changed by an edit.
  challenge: string; chMonths: number; chDone: number;
+ scenario: ScenarioId | ''; scenarioStage: number;
  // Loans and austerity (#112 step 2): active loans (at most MAX_ACTIVE_LOANS), next loan id, and consecutive deficit austerity state.
  loans: ActiveLoan[]; nextLoanId: number; austerity: AusterityState;
  installments: InstallmentPlan[]; nextInstallmentId: number;
@@ -197,6 +199,7 @@ export const newState = (seed = 1): SimState => ({
  loans: [], nextLoanId: 1, austerity: noAusterity(),
  installments: [], nextInstallmentId: 1,
  funding: newFunding(), fundingBook: noFundingSpend(), busRiders: 0,
+ scenario: '', scenarioStage: 0,
 });
 // Older saves predate taxes, budget and the ledger (M2) and milestones (M4); they keep the milestones their population already earned.
 // A state without history starts recording on its current day (see MonthPoint).
@@ -896,7 +899,7 @@ export const POLLUTION_EMISSIONS: Partial<Record<Building['kind'], { radius: num
 export const FOREST_VALUE = { reach: 4, value: .06 };
 // Average pollution over a building's footprint at or above this marks the lot as polluted.
 export const POLLUTED_LOT = .2;
-const footprintPollution = (p: Float32Array, n: number, b: Lot) => { let t = 0; for (let j = b.y; j < b.y+b.d; j++) for (let i = b.x; i < b.x+b.w; i++) t += p[j*n+i]; return t/(b.w*b.d); };
+export const footprintPollution = (p: Float32Array, n: number, b: Lot) => { let t = 0; for (let j = b.y; j < b.y+b.d; j++) for (let i = b.x; i < b.x+b.w; i++) t += p[j*n+i]; return t/(b.w*b.d); };
 // Newcomers per day (#53): residential demand draws them, a happy city draws more, and each gate lane lets at most gateFlow
 // through. slack: a trickle still comes while demand is a little below zero. Without it a city of homes and workshops only
 // locks up: too few workers keeps industry from growing, too few jobs keeps residential demand at zero, and nobody comes.
@@ -1125,6 +1128,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
   if (soft) res.softEvent = soft.id;
   const stamped = stepChallenge(city, s); if (stamped) res.challenge = stamped.id;
  }
+ stepScenario(city, s, a);
  // Presentation only: does not call rand() or change money, mood or buildings.
  if (s.traces.length) s.traces = liveTraces(s);
  if (entrants !== null) {

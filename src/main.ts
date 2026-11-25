@@ -69,7 +69,7 @@ import { challengeById } from './challenges';
 import { paintLocks, paintChallengeNote } from './challengeui';
 import { type Draft, type TransitMode } from './transitui';
 import type { LinePlan } from './transit';
-import { startView } from './terrain';
+import { startView } from './terrain'; import { scenarioCenter } from './scenarios'; import { paintScenario, scenarioDialog } from './scenarioui';
 let resZone:Zone=1,indZone:Zone=3,roadLevel:RoadLevel=1;
 // The 树木 tool's option (#78): -1 a street tree, else a DECORS index.
 let green=-1;
@@ -181,9 +181,9 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  // New buildings rise and settle (growth.ts); with reduced motion they appear at full height at once.
  recordAppearances(city.buildings,list,born,now,ev.days>0,reducedMotion.matches);
  hud.snapshot(s,now);
- const level=sim.milestone;
+ const level=sim.milestone, scenarioStage=sim.scenarioStage;
  city.setBuildings(list,s.nextId);city.roads.set(s.roads);city.zones.set(s.zones);city.open.set(s.open);sim=s.sim;
- if(sim.milestone!==level)refreshUnlocks();
+ if(sim.milestone!==level)refreshUnlocks();if(sim.scenarioStage!==scenarioStage){paintScenario(sim);saves.autoSave();}
  if(s.analysis)analysis=s.analysis;
  autoBuild.tick();
  hud.foodDays(ev.days);
@@ -386,7 +386,7 @@ function rotate(delta:-1|1){
 }
 function toggleGrid(){grid=!grid;const b=$('#grid');b.textContent=grid?zh('▦ 隐藏网格'):zh('▦ 网格');b.setAttribute('aria-pressed',String(grid));groundChunks.paintGround();}
 $('#grid').onclick=toggleGrid;
-function home(){follow.stop();const z=Math.min(.82,Math.max(.35,(innerWidth-80)/1250)),p=startView(city.size,city.land),w=iso(p.x,p.y);camera={...camera,x:innerWidth*.51-w.x*z,y:innerHeight*.50-w.y*z,zoom:z};render();}
+function home(){follow.stop();const z=Math.min(.82,Math.max(.35,(innerWidth-80)/1250)),p=scenarioCenter(sim.scenario,city.size)??startView(city.size,city.land),w=iso(p.x,p.y);camera={...camera,x:innerWidth*.51-w.x*z,y:innerHeight*.50-w.y*z,zoom:z};render();}
 $('#reset').onclick=home;
 
 const cityUI=CityUI({
@@ -451,10 +451,10 @@ function toggleUI(){const hide=!document.body.classList.contains('ui-hidden');if
 $('#hide-ui').onclick=toggleUI;
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?zh('☀ 一直白天'):zh('☾ 昼夜交替');b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
-const dialogOpen=()=>albumDialog().open||cityUI.dialog.open||cityUI.welcome.open||cityUI.confirmDlg.open||eventDlg.open||industryDialog().open||serviceDialog().open||peopleDialog().open||ledgerDialog().open;
+const dialogOpen=()=>albumDialog().open||cityUI.dialog.open||cityUI.welcome.open||cityUI.confirmDlg.open||eventDlg.open||industryDialog().open||serviceDialog().open||peopleDialog().open||ledgerDialog().open||scenarioDialog().open;
 eventDlg.addEventListener('cancel',()=>{eventDeferred=sim.pendingEvent;status(zh('这件城市小事先放一放：点提醒栏「✧ 城市小事待处理」随时回来处理（处理前不会有新的小事）。'));queueMicrotask(updateAlerts);});
 // An event that arrived behind another dialog is announced once that one closes.
-for(const d of [cityUI.welcome,cityUI.dialog,cityUI.confirmDlg,industryDialog(),serviceDialog(),peopleDialog(),ledgerDialog()])d.addEventListener('close',()=>{cityUI.syncSoftEvent();updateGuide();});
+for(const d of [cityUI.welcome,cityUI.dialog,cityUI.confirmDlg,industryDialog(),serviceDialog(),peopleDialog(),ledgerDialog(),scenarioDialog()])d.addEventListener('close',()=>{cityUI.syncSoftEvent();updateGuide();});
 eventDlg.addEventListener('close',()=>updateGuide());
 // The industry panel (#103 step 5): a link jumps to its commodity's supply layer (the freight cap to the traffic layer).
 wireIndustry(l=>{toolsUI.clearServicePreview();toolsUI.setLayer(l as Layer,true);});

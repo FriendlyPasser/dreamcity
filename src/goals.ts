@@ -135,7 +135,10 @@ export const DEFAULT_CITY_NAME = '未命名街区';
 export const DEMO_CITY_NAME = '银杏街区';
 // Names the game gives a city, stored in Chinese whatever the language so they show in the player's language.
 export const CHALLENGE_CITY_NAMES: Record<string, string> = { island: '河心岛', nosmoke: '没有烟囱', shoestring: '小本经营', coast: '窄长海岸', buses: '公交之城' };
-const GIVEN_NAMES = new Set([DEFAULT_CITY_NAME, DEMO_CITY_NAME, ...Object.values(CHALLENGE_CITY_NAMES)]);
+export const SCENARIO_NAMES = {
+ smoke: '煤烟散去之后', islands: '潮声群岛', academy: '银杏学园都市', spring: '老街的春天', harbor: '坡道上的海港町',
+} as const;
+const GIVEN_NAMES = new Set([DEFAULT_CITY_NAME, DEMO_CITY_NAME, ...Object.values(CHALLENGE_CITY_NAMES), ...Object.values(SCENARIO_NAMES)]);
 export const cityShown = (name: string) => GIVEN_NAMES.has(name) ? zh(name) : name;
 export function normalizeCityName(raw: string): string {
  const t = raw.replace(/\s+/g, ' ').trim().slice(0, 24);

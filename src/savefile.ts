@@ -88,6 +88,7 @@
 // 55  Neighbourhood stories (#233): separate random stream, active stories, endings and optional shop plaques.
 // 56  Terrace micro-terrain (#233 D.3): city.terrain holds 0..3 (0 flat, 1 water, 2 step-1, 3 step-2) and land.preset
 //     adds 'terrace'. Older saves only hold 0..1 and plain/valley/bay, so the step only relabels.
+// 57  Story scenarios (#233 D.3): scenario ID and number of completed stages.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -107,6 +108,7 @@ import { FESTIVALS } from './festivals';
 import { FUNDING_KEYS, isFundingChoice, newFunding, noFundingSpend, type FundingSpend } from './funding';
 import { DECORS } from './decor';
 import { isChallengeId } from './challenges';
+import { isScenarioId, SCENARIOS } from './scenarios';
 import { isLandmark } from './landmarks';
 import { isLarge } from './large';
 import { MILESTONES } from './progress';
@@ -129,7 +131,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 56;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 57;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -298,6 +300,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  53: raw => ({ ...raw, version: 54, sim: isObj(raw.sim) ? { ...raw.sim, districtNames: [] } : raw.sim }),
  54: raw => ({ ...raw, version: 55, sim: isObj(raw.sim) ? { ...raw.sim, storyRng: storySeed(typeof raw.sim.rng === 'number' ? raw.sim.rng : 1), stories: [], storyEndings: [] } : raw.sim }),
  55: raw => ({ ...raw, version: 56 }),
+ 56: raw => ({ ...raw, version: 57, sim: isObj(raw.sim) ? { ...raw.sim, scenario: '', scenarioStage: 0 } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -738,6 +741,8 @@ function checkSim(raw: unknown, size: number): SimState {
  if (s.challenge && s.free) bad('challenge');
  if (!int(s.chMonths, 0, 1e7) || (!s.challenge && s.chMonths)) bad('chMonths');
  if (s.chDone !== 0 && s.chDone !== 1 || (!s.challenge && s.chDone)) bad('chDone');
+ if (s.scenario !== '' && (!isScenarioId(s.scenario) || s.challenge)) bad('scenario');
+ if (!int(s.scenarioStage, 0, isScenarioId(s.scenario) ? SCENARIOS[s.scenario].goals.length : 0)) bad('scenarioStage');
  if (raw.loans !== undefined && !Array.isArray(raw.loans)) bad('loans');
  if (!Array.isArray(s.loans) || s.loans.length > MAX_ACTIVE_LOANS) bad('loans');
  if (!Array.isArray(s.installments)) bad('installments');
