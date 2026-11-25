@@ -216,8 +216,10 @@ test('save 31 → 32: twelve letters are discarded and every other value survive
  const expected = toStored({ city: c.serialize(), sim: structuredClone(s), savedAt: 123 });
  expected.sim.yearFlow = newState().yearFlow;
  expected.sim.buildingSums = {};
+ const { transitDays: _days, ridersSum: _riders, boardingsSum: _boardings, ...oldBook } = s.book;
+ expected.sim.book = { ...newState().book, ...oldBook };
  const old = { ...structuredClone(expected), version: 31, sim: {
-  ...structuredClone(s), mailBorn: 1, mailSeen: ['needs', 'hiring:1'],
+  ...structuredClone(s), book: oldBook, mailBorn: 1, mailSeen: ['needs', 'hiring:1'],
   letters: Array.from({ length: 12 }, (_, i) => ({ id: `${i}:needs`, trigger: 'needs', day: i, at: 100, building: 1, from: '绿町三丁目 · 小林', body: '旧来信', read: i % 2 === 0 })),
  } };
  const original = structuredClone(old);

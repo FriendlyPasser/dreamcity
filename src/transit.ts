@@ -41,7 +41,7 @@ export const MODES: Record<ModeKind, TransitMode> = {
   capacity: 40, peak: 90, maxShare: .7, scale: 3, vehicles: 2, usesRoad: true, pcu: 2, jam: .5 },
  // Tram (#108 step 2): three buses' worth a run, a little faster, never slowed by cars (it keeps to its rails), but each run
  // still takes PCU of the street it shares. Dearer stops and cars; the track itself costs TRACK.
- tram: { name: zh('电车'), stopCost: 800, stopUpkeep: 10, vehicleUpkeep: 100, fare: 5, walkReach: 4, walkMinutes: 1.5, tileMinutes: .32, dwell: .5,
+ tram: { name: zh('电车'), stopCost: 800, stopUpkeep: 12, vehicleUpkeep: 100, fare: 5, walkReach: 4, walkMinutes: 1.5, tileMinutes: .32, dwell: .5,
   capacity: 120, peak: 90, maxShare: .75, scale: 3, vehicles: 2, usesRoad: true, pcu: 3, jam: 0 },
  metro: { name: zh('地铁'), stopCost: 6000, stopUpkeep: 120, vehicleUpkeep: 250, fare: 33, walkReach: 7, walkMinutes: 1.5, tileMinutes: .2, dwell: .5,
   capacity: 320, peak: 90, maxShare: .8, scale: 3, vehicles: 2, usesRoad: false, pcu: 0, jam: 0 },
@@ -56,6 +56,42 @@ export const modeOf = (l: Pick<BusLine, 'mode'>) => MODES[lineMode(l)];
 // adds to each lot beside a running tram line (quiet, and the shops near a stop do well).
 export const TRACK = { cost: 40, upkeep: .4, value: .03 };
 export const TRAM_QUIET_CAP = .3;
+export const TRAM_SHOP_BONUS = .08;
+export const TRAM_SHOP_REACH = 4;
+export const TRAM_SHOP_MIN_RIDERS = 25;
+export const TRAM_SHOP_FULL_RIDERS = 85;
+
+export function tramShopRoads(plan?: TransitPlan, boardings?: readonly number[]): Map<number, number> {
+ const out = new Map<number, number>();
+ if (!plan) return out;
+ for (let k = 0; k < plan.lines.length; k++) {
+  const l = plan.lines[k];
+  if (!l.ok || l.kind !== 'tram') continue;
+  const scale = boardings
+   ? Math.max(0, Math.min(1, ((boardings[k] ?? 0)-TRAM_SHOP_MIN_RIDERS)/(TRAM_SHOP_FULL_RIDERS-TRAM_SHOP_MIN_RIDERS)))
+   : 1;
+  if (scale <= 0) continue;
+  for (const [tile, [, steps]] of l.near) if (steps <= TRAM_SHOP_REACH) {
+   const prev = out.get(tile) ?? 0;
+   if (scale > prev) out.set(tile, scale);
+  }
+ }
+ return out;
+}
+
+export const CAPTIVE_TRANSIT = {
+ depWeight: .18,
+ poorBonus: .10,
+ richScale: .35,
+ toleranceMin: 32,
+ maxCaptive: .25,
+} as const;
+
+export function captiveTransitShare(age: readonly [number, number, number], tier: WealthTier): number {
+ const dependents = Math.max(0, Math.min(1, age[0]+age[2]));
+ const base = dependents*CAPTIVE_TRANSIT.depWeight*(tier === 'rich' ? CAPTIVE_TRANSIT.richScale : 1);
+ return Math.min(CAPTIVE_TRANSIT.maxCaptive, base+(tier === 'poor' ? CAPTIVE_TRANSIT.poorBonus : 0));
+}
 
 // Ridden trams replace noisier bus-equivalent road space; discount raw stamped noise before clamping.
 export function tramQuiet(city: City, plan: TransitPlan, boardings: readonly number[], noise: Float32Array) {
@@ -107,10 +143,36 @@ export function fareRidership(price: number) {
  return FARE.raised.ridership/(1+.01*(price-TRANSIT.fare*FARE.raised.multiplier));
 }
 
-export function transitFares(plan: TransitPlan, riders: number, boardings: readonly number[], policy: Funding['fare']) {
+export function transitFares(plan: { lines: readonly Pick<LinePlan, 'ok' | 'mode'>[] }, riders: number, boardings: readonly number[], policy: Funding['fare']) {
  const base = riders*TRANSIT.fare, multiplier = FARE[policy].multiplier;
  const surcharge = plan.lines.reduce((sum, l, i) => sum+(l.ok ? (boardings[i] ?? 0)*l.mode.fare : 0), 0);
  return { income: Math.round(base*multiplier+surcharge), subsidy: Math.round(base*Math.max(0, 1-multiplier)) };
+}
+
+export type TransitBook = { transitDays: number; ridersSum: number; boardingsSum: Record<string, number> };
+export const noTransitBook = (): TransitBook => ({ transitDays: 0, ridersSum: 0, boardingsSum: {} });
+
+export function countTransitDay(book: TransitBook, plan: TransitPlan, riders: number, boardings: readonly number[]): TransitBook {
+ const boardingsSum = { ...book.boardingsSum };
+ plan.lines.forEach((line, i) => {
+  if (!line.ok || !boardings[i]) return;
+  const key = `${line.kind}:${line.id}`;
+  boardingsSum[key] = (boardingsSum[key] ?? 0)+boardings[i];
+ });
+ return { transitDays: book.transitDays+1, ridersSum: book.ridersSum+riders, boardingsSum };
+}
+
+// Keep the mode with the line ID so even a line removed or disconnected before settlement earns its earlier fares.
+export function averageTransitFares(book: TransitBook, policy: Funding['fare']) {
+ const days = book.transitDays;
+ if (!days) return { income: 0, subsidy: 0 };
+ const lines: Pick<LinePlan, 'ok' | 'mode'>[] = [], boardings: number[] = [];
+ for (const [key, sum] of Object.entries(book.boardingsSum)) {
+  const kind = key.split(':', 1)[0] as ModeKind;
+  lines.push({ ok: true, mode: MODES[kind] });
+  boardings.push(sum/days);
+ }
+ return transitFares({ lines }, book.ridersSum/days, boardings, policy);
 }
 // A line's vehicle count at budget 1: its own (#108), or the mode's default.
 export const lineVehicles = (l: Pick<BusLine, 'vehicles' | 'mode'>, mode: TransitMode = modeOf(l)) => l.vehicles ?? mode.vehicles;
@@ -293,9 +355,11 @@ export class Seats {
  busRiders = 0;
  private cum: Float64Array[]; private trips = new Map<number, TransitTrip | null>();
  private segmentDeltas: Float64Array[];
+ private rem: Float64Array;
  constructor(readonly plan: TransitPlan, cost?: Float32Array, roads?: Uint8Array, private fare: Funding['fare'] = 'full', recordSegments = true) {
   this.left = plan.lines.map(l => l.ok ? l.capacity : 0); this.riders = plan.lines.map(() => 0);
   this.segmentDeltas = recordSegments ? plan.lines.map(l => new Float64Array(l.path.length)) : [];
+  this.rem = new Float64Array(plan.lines.length);
   const lane = new Set(plan.lanes);
   this.cum = plan.lines.map(l => {
    const c = new Float64Array(l.path.length);
@@ -336,15 +400,22 @@ export class Seats {
  }
  // Of t commuters from road tile a to s (car route cost dist), how many ride and at what minutes. The rest drive: a change
  // needs a seat on both lines, so riders who do not fit on either stay in their cars, never vanish.
- board(a: number, s: number, t: number, dist: number, tier?: WealthTier) {
+ board(a: number, s: number, t: number, dist: number, tier?: WealthTier, captive = 0, parkingMin = 0) {
   const trip = this.trip(a, s); if (!trip) return null;
   const eff = WEALTH_EFFECTS[tier ?? 'mid'];
   const byBus = this.plan.lines[trip.line].kind === 'bus' || (trip.next >= 0 && this.plan.lines[trip.next].kind === 'bus');
-  const car = BASE_COMMUTE+dist*MINUTES_PER_TILE;
-  const share = busShare(trip.minutes, car, this.plan.lines[trip.line].mode, eff.busBiasMin, eff.busMaxShareDelta);
+  const car = BASE_COMMUTE+dist*MINUTES_PER_TILE+parkingMin;
   const modes = [this.plan.lines[trip.line].kind]; if (trip.next >= 0) modes.push(this.plan.lines[trip.next].kind);
-  const want = Math.floor(t*Math.min(1, share*fareRidership(journeyFare(modes, this.fare))));
-  const n = Math.min(want, this.left[trip.line], trip.next >= 0 ? this.left[trip.next] : Infinity); if (n <= 0) return null;
+  const price = journeyFare(modes, this.fare);
+  const effCaptive = captive > 0 ? captive*Math.min(1, TRANSIT.fare/Math.max(TRANSIT.fare, price)) : 0;
+  const share = busShare(trip.minutes, car, this.plan.lines[trip.line].mode, eff.busBiasMin, eff.busMaxShareDelta, effCaptive);
+  const prob = Math.min(1, share*fareRidership(price));
+  const exact = t*prob+this.rem[trip.line];
+  const want = Math.min(Math.max(0, Math.floor(t)), Math.floor(exact));
+  const cap = Math.min(this.left[trip.line], trip.next >= 0 ? this.left[trip.next] : Infinity);
+  const n = Math.min(want, cap);
+  this.rem[trip.line] = cap > 0 && n === want ? Math.max(0, Math.min(1-1e-12, exact-want)) : 0;
+  if (n <= 0) return null;
   this.left[trip.line] -= n; this.riders[trip.line] += n; this.total += n;
   if (byBus) this.busRiders += n;
   if (trip.next >= 0) { this.left[trip.next] -= n; this.riders[trip.next] += n; this.transfers += n; }
@@ -352,7 +423,7 @@ export class Seats {
    this.loadLeg(trip.line, trip.legs[0], trip.legs[1], n);
    if (trip.next >= 0) this.loadLeg(trip.next, trip.legs[2], trip.legs[3], n);
   }
-  return { n, minutes: trip.minutes, line: trip.line, next: trip.next };
+  return { n, minutes: trip.minutes, line: trip.line, next: trip.next, fare: price };
  }
  private loadLeg(line: number, from: number, to: number, n: number) {
   const d = this.segmentDeltas[line], at = this.plan.lines[line].at, a = at[from], b = at[to];
@@ -370,8 +441,13 @@ export class Seats {
  }
 }
 // Share of a commute that would take the bus, given both trip times.
-export const busShare = (bus: number, car: number, mode: TransitMode = BUS, biasMinutes = 0, maxShareDelta = 0) =>
- Math.max(0.1, Math.min(0.92, mode.maxShare+maxShareDelta))/(1+Math.exp((bus-biasMinutes-car)/mode.scale));
+export const busShare = (bus: number, car: number, mode: TransitMode = BUS, biasMinutes = 0, maxShareDelta = 0, captive = 0) => {
+ const cap = Math.max(0.1, Math.min(0.92, mode.maxShare+maxShareDelta));
+ const choice = cap/(1+Math.exp((bus-biasMinutes-car)/mode.scale));
+ if (captive <= 0) return choice;
+ const c = Math.min(cap, captive)/(1+Math.exp((bus-car-CAPTIVE_TRANSIT.toleranceMin)/(mode.scale*3)));
+ return Math.min(cap, choice+(1-choice/cap)*c);
+};
 // Car equivalents the buses add along their paths (both directions on the same tiles). A bus in its own lane (#108) leaves
 // the car lanes alone.
 export function busFlow(plan: TransitPlan, flow: Float32Array) {

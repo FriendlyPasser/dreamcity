@@ -17,6 +17,7 @@ import { type AlbumPhoto } from './album';
 import { SimLink } from './simlink';
 import { GroundChunks, type CoveragePreview } from './ground';
 import { Hud } from './hud';
+import type { Notice } from './notices';
 import { store as saveStore, saveErrorText, type CityMeta } from './save';
 import { readSave, loadCity, toStored, encodeSaveFile, decodeSaveFile, saveFileName, SaveContentError, type SaveGame } from './savefile';
 import { PERSIST_NOTE, type PersistState } from './persist';
@@ -78,7 +79,7 @@ type CityUIActions={
  edit:(e: Edit, undoing?: UndoEntry | undefined) => EditResult;
  loadWorker:() => void;
  dumpWorker:() => Promise<Dump>;
- status:(s: string) => void;
+ status:(s: string, kind?: Notice) => void;
  fail:(s: string) => void;
  locate:(spot: Spot, what: string) => void;
  selectTool:(t: Tool) => void;
@@ -92,6 +93,8 @@ type CityUIActions={
  hideBuildingCard:() => void;
  playSound:(r: EditResult) => void;
  home:() => void;
+ /** The player is mid-drag, taking photos, or reading another dialog or drawer: a city event waits behind its alert. */
+ busy:() => boolean;
 };
 export function CityUI(view:CityUIView,actions:CityUIActions){
  const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
@@ -235,8 +238,8 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
   const id=view.sim.pendingEvent;
   if(!id||!softById(id)){if(view.eventDlg.open)view.eventDlg.close();view.eventDeferred=null;eventAnnounced=null;return;}
   if(view.eventDlg.open||dialog.open||welcome.open||confirmDlg.open)return;
-  if(open&&id!==view.eventDeferred){eventAnnounced=id;showSoftEvent(id);return;}
-  if(id!==eventAnnounced){eventAnnounced=id;actions.status(zh`城市小事「${softById(id)!.title}」：点右上角提醒栏「✧ 城市小事待处理」来处理。`);actions.updateAlerts();}
+  if(open&&id!==view.eventDeferred&&!actions.busy()){eventAnnounced=id;showSoftEvent(id);return;}
+  if(id!==eventAnnounced){eventAnnounced=id;actions.status(zh`城市小事「${softById(id)!.title}」：点右上角提醒栏「✧ 城市小事待处理」来处理。`,'ambient');actions.updateAlerts();}
  }
  function reopenSoftEvent(){view.eventDeferred=null;if(view.sim.pendingEvent)showSoftEvent(view.sim.pendingEvent);}
 

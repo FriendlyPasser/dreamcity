@@ -26,6 +26,7 @@ import type { Tool, Layer } from './tools';
 import type { Facility, Edit, EditResult } from './edits';
 import type { Sound } from './audio';
 import type { Snapshot } from './simhost';
+import { Notices, NOTICE_MS, type Notice } from './notices';
 
 type HudState={
  city:City;sim:SimState;analysis:Analysis|null;tool:Tool;camera:Camera;cityVersion:number;
@@ -89,10 +90,13 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
  const party=(_size:'small')=>actions.party();
  const numbers=new HudNumbers();
  // Notices sit under the top-right buttons, above the alerts, and fade out 5 s after the latest one; once faded they collapse.
- let toastTimer=0;
+ // Action notices come first: notices.ts.
+ let toastTimer=0;const notices=new Notices();
  const hideToast=(t:HTMLElement)=>{t.classList.remove('show');toastTimer=window.setTimeout(()=>{t.hidden=true;},600);};
- const status=(s:string)=>{const t=$('#toast');clearTimeout(toastTimer);t.textContent=s;if(!s){hideToast(t);return;}t.hidden=false;void t.offsetWidth;t.classList.add('show');toastTimer=window.setTimeout(()=>hideToast(t),5000);};
- const dismissStatus=(s:string)=>{if($('#toast').textContent===s)status('');};
+ const show=(s:string)=>{const t=$('#toast');clearTimeout(toastTimer);t.textContent=s;if(!s){hideToast(t);return;}t.hidden=false;void t.offsetWidth;t.classList.add('show');
+  toastTimer=window.setTimeout(()=>{const next=notices.expire(performance.now());if(next)show(next);else hideToast(t);},NOTICE_MS);};
+ const status=(s:string,kind:Notice='action')=>{const shown=notices.post(s,kind,performance.now());if(shown!==null)show(shown);};
+ const dismissStatus=(s:string)=>{if($('#toast').textContent===s)show(notices.expire(performance.now())??'');};
  const fail=(s:string)=>{status(s);sound.error();};
  // Population and money ease between simulation ticks; written every frame, touched only when the text changes.
  let hudText='';
@@ -177,9 +181,9 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
  let festSaid='';
  function festNotice(day:number){
   const on=festivalOn(day),year=Math.floor(day/360);
-  if(on){const k=`on|${year}|${on.fest.id}`;if(festSaid!==k&&on.dayOf===1){festSaid=k;party('small');status(zh`${on.fest.name}开始了。街上挂起了灯笼，路边摆出了屋台。`);}return;}
+  if(on){const k=`on|${year}|${on.fest.id}`;if(festSaid!==k&&on.dayOf===1){festSaid=k;party('small');status(zh`${on.fest.name}开始了。街上挂起了灯笼，路边摆出了屋台。`,'ambient');}return;}
   const nx=nextFestival(day),k=`soon|${Math.floor((day+nx.inDays)/360)}|${nx.fest.id}`;
-  if(nx.inDays<=7&&festSaid!==k){festSaid=k;status(zh`再过 ${nx.inDays} 天是${nx.fest.name}。${nx.fest.looks}越多，越热闹。`);}
+  if(nx.inDays<=7&&festSaid!==k){festSaid=k;status(zh`再过 ${nx.inDays} 天是${nx.fest.name}。${nx.fest.looks}越多，越热闹。`,'ambient');}
  }
  function updateAlerts(){const {city,sim,analysis,selectedId,selectedStreet,eventOpen}=state();
   problems=collectProblems(city,analysis);

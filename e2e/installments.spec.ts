@@ -58,7 +58,7 @@ test('工程分期：放置时选择，财政抽屉记着待付款与月结利�
  await expect(page.locator('#ledger')).toContainText('工程分期');
  await expect(page.locator('#ledger')).toContainText('储备金利息');
  if (process.env.FINANCE_SCREENSHOTS) {
-  await page.locator('#drawer-finance').evaluate(el => { el.scrollTop += document.querySelector('#installment-plans')!.getBoundingClientRect().top - el.getBoundingClientRect().top - 50; });
+  await page.locator('#drawer-finance .panel-body').evaluate(el => { el.scrollTop += document.querySelector('#installment-plans')!.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top - 50; });
   await page.screenshot({ path: 'docs/finance-installments-ledger.png' });
  }
  await page.click('#open-ledger');
