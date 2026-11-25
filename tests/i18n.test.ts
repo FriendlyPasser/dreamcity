@@ -118,6 +118,7 @@ test('Japanese trend notes do not add a year suffix to formatted months or dates
 
 test('Japanese industry reports count goods and label incoming materials', () => {
  assert.equal(messageIn('ja', '件'), '件');
+ assert.equal(messageIn('ja', '加工'), '加工');
  assert.equal(messageIn('ja', '城外运进{0}', messageIn('ja', '木材')), '木材を域外から輸入');
 });
 
@@ -129,6 +130,11 @@ test('Japanese HUD, settings and finance labels describe what they show', () => 
  assert.equal(messageIn('ja', '授信 {0} · 在贷 {1} 笔{2}', '¥30,000', 0, ''), '融資限度額 ¥30,000 · 返済中の借入 0件');
  assert.equal(messageIn('ja', '岗位供给 {0} · 待业 {1}{2}', 0, 0, ''), '求人数 0 · 失業者 0');
  assert.equal(messageIn('ja', '月结余'), '月間収支');
+ assert.equal(messageIn('ja', '{0} · 进 {1} / 出 {2}', '木材', 3, 5), '木材 · 輸入 3 / 輸出 5');
+ const noRoutes = messageIn('ja', '公共交通 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公共交通');
+ assert.ok(noRoutes.includes(`「${messageIn('ja', '小镇')}」で解放`));
+ assert.ok(noRoutes.includes(`「${messageIn('ja', '公交')}」ツールで停留所を建て、つないで路線を作りましょう`));
+ assert.match(noRoutes, /クリックして公共交通の詳細を表示$/);
  assert.equal(messageIn('ja', '一至二阶台地与坡道'), '1〜2段の台地と坂道');
 });
 
