@@ -3,6 +3,10 @@ import type { LocaleKey } from './zh-CN';
 import type { MatchingPlaceholders } from './contract';
 
 const ja = {
+  "光标": "カーソル",
+  "平移": "視点移動",
+  "缩放": "ズーム",
+  "切换工具": "ツール切り替え",
   "煤烟散去之后": "煙が晴れたあとで",
   "潮声群岛": "潮騒の島々",
   "银杏学园都市": "銀杏学園都市",

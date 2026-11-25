@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City } from '../src/core';
-import { findPath, computeTraffic, roadAccess, congestedCost, LANE_CAPACITY } from '../src/traffic';
+import { City, TERRACE1, TERRACE2 } from '../src/core';
+import { findPath, computeTraffic, roadAccess, congestedCost, LANE_CAPACITY, towardJobs } from '../src/traffic';
+import { motorRoad } from '../src/roads';
 import { analyze, newState } from '../src/sim';
 const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) c.roads[y*128+x] = 1; };
 const uniform = () => new Float32Array(128*128).fill(1);
@@ -25,6 +26,28 @@ test('A* finds the shortest road path, detours around gaps, and fails across dis
  for (const t of p) assert.equal(c.roads[t], 1);
  road(c, 30, 30, 35, 30);
  assert.equal(findPath(c, uniform(), 2, 30*128+33), null);
+});
+test('road routing preserves ties and promenade filtering across in-place road and terrain edits', () => {
+ const city = new City(5), cost = new Float32Array(25).fill(1);
+ for (const i of [0, 1, 2, 5, 6, 7, 23]) city.roads[i] = 1;
+ city.roads[1] = 4;
+ assert.deepEqual(findPath(city, cost, 0, 2), [0, 1, 2]);
+ assert.deepEqual(findPath(city, cost, 0, 2, motorRoad), [0, 5, 6, 7, 2]);
+ const tied = towardJobs(city, cost, [0]);
+ assert.equal(tied.dist[6], 2);
+ assert.equal(tied.next[6], 1);
+ assert.equal(tied.walk[6], 1);
+ assert.equal(towardJobs(city, cost, [2, 0], new Set([1])).src[1], 2);
+
+ city.terrain[2] = TERRACE2; city.terrain[7] = TERRACE1;
+ assert.deepEqual(findPath(city, cost, 0, 2), [0, 1, 6, 7, 2]);
+ city.roads[7] = 0;
+ assert.equal(findPath(city, cost, 0, 2), null);
+ assert.equal(towardJobs(city, cost, [0]).dist[2], Infinity);
+
+ city.roads[24] = 3;
+ assert.deepEqual(findPath(city, cost, 23, 24), [23, 24]);
+ assert.equal(towardJobs(city, cost, [23]).dist[24], 1);
 });
 test('congestion cost rises steeply past capacity', () => {
  assert.ok(congestedCost(0) === 1 && congestedCost(LANE_CAPACITY*.5) < 1.02);

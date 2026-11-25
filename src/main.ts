@@ -340,11 +340,11 @@ const input=new Input({
  pointer:p=>{pointer=p;},pan:(p,moved)=>{if(follow.active&&!moved)return;follow.stop();camera.x=p.x;camera.y=p.y;render();},
  hover:(p,screen)=>{hover=p;aiming=true;if(toolsUI.drag)toolsUI.drag.end=hover;toolsUI.picked=tool==='erase'?toolsUI.hitBuilding(screen.x,screen.y):undefined;toolsUI.paintHover();},
  dragStart:p=>{toolsUI.drag={start:p,end:p};toolsUI.paintHover();},
- release:(_p,screen,{pan,button,moved,space},alt)=>{ // Only a plain left click opens the building card; right / middle drags just pan.
- if(pan){if(photoOn()||moved||button!==0||space)return;if(expandView){void toolsUI.expandClick(toolsUI.cell(screen.x,screen.y));return;}
+ release:(c,screen,{pan,button,moved,space},alt)=>{ // Only a plain left click opens the building card; right / middle drags just pan.
+ if(pan){if(photoOn()||moved||button!==0||space)return;if(expandView){void toolsUI.expandClick(c);return;}
   if(toolsUI.eyedropper||(tool==='select'&&alt)){toolsUI.pickTool(screen);return;}
-  if(tool==='select'){const subject=!underground.on&&hitFollow(screen,camera,[...vehicles.followSubjects.filter(v=>v.kind!=='bus'&&v.kind!=='tram'),...scene.followMovers],s=>scene.followOccluded(screen,t=>app.renderer.extract.pixels(t),s));if(subject){hideBuildingCard();follow.start(subject,ambience.time);return;}follow.stop();const b=toolsUI.hitBuilding(screen.x,screen.y),c=toolsUI.cell(screen.x,screen.y);if(toolsUI.inspectAt(underground.on?pickCell(camera,screen.x,screen.y):c,b))hideBuildingCard();else if(b)showBuildingCard(b);else if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&(showLotCard(c.x,c.y)||showStreetCard(c.x,c.y))))hideBuildingCard();}return;}
- const c=toolsUI.cell(screen.x,screen.y),d=toolsUI.drag;toolsUI.drag=null;
+  if(tool==='select'){const subject=!underground.on&&hitFollow(screen,camera,[...vehicles.followSubjects.filter(v=>v.kind!=='bus'&&v.kind!=='tram'),...scene.followMovers],s=>scene.followOccluded(screen,t=>app.renderer.extract.pixels(t),s));if(subject){hideBuildingCard();follow.start(subject,ambience.time);return;}follow.stop();const b=toolsUI.hitBuilding(screen.x,screen.y);if(toolsUI.inspectAt(underground.on?pickCell(camera,screen.x,screen.y):c,b))hideBuildingCard();else if(b)showBuildingCard(b);else if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&(showLotCard(c.x,c.y)||showStreetCard(c.x,c.y))))hideBuildingCard();}return;}
+ const d=toolsUI.drag;toolsUI.drag=null;
  if(tool==='road'&&d){const [a,b]=screenL(toolsUI.clampCell(d.start),toolsUI.clampCell(c),camera.facing);toolsUI.act({t:'road',a,b,level:roadLevel});}
  else if(zoneFor(tool)&&d)toolsUI.act({t:'zone',a:d.start,b:c,z:zoneFor(tool)!});
  else if(tool==='erase'&&d){const b=!moved?toolsUI.hitBuilding(screen.x,screen.y):undefined;
@@ -372,7 +372,7 @@ const input=new Input({
   case 'rotate-right':rotate(1);break;
   case 'pause':cityUI.setSpeed(speed?0:lastSpeed);break;
  }}});
-input.bindPointer(app.canvas);window.addEventListener('wheel',()=>follow.stop(),{capture:true,passive:true});
+input.bindPointer(app.canvas);const gamepadFrame=input.bindGamepad(app.canvas,()=>TOOLS.indexOf(tool),()=>photoOn()||albumBusy||celeb.moving);window.addEventListener('wheel',()=>follow.stop(),{capture:true,passive:true});
 function zoom(value:number,x=innerWidth/2,y=innerHeight/2,dx=0,dy=0){
  follow.stop();const z=zoomAt(camera,{x:x-dx,y:y-dy},Math.max(.3,Math.min(2.5,value)));
  camera={...camera,x:z.x+dx,y:z.y+dy,zoom:z.zoom};render();
@@ -517,7 +517,7 @@ let frames:number[]=[];app.ticker.add(t=>{
  const displayed=layerFade.displayed;layerFade.update(t.elapsedMS/1000);ambience.lightFrame(t.elapsedMS/1000);
  if(displayed!==layerFade.displayed){groundChunks.invalidateInfo();groundChunks.paintGround();}
  applyLayerLight();
- input.panFrame(dt);
+ input.panFrame(dt);gamepadFrame(dt);
  vehicles.update(city,occlusionTraffic??(speed?analysis?.traffic??null:null),dt,occlusionTraffic?1:[0,1,1.5,2][speed],analysis?.moves,occlusionTraffic?.transit??analysis?.transit.plan,analysis?.freight,analysis?.garbage.trips,camera.facing,ambience.time);
  scene.paintTrashBags();
  pedestrians.update(city,scene.cityVersion,ambience.time,dt,speed>0,reducedMotion.matches);

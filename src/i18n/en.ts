@@ -4,6 +4,10 @@ import type { LocaleKey } from './zh-CN';
 import type { MatchingPlaceholders } from './contract';
 
 const en = {
+  "光标": "Cursor",
+  "平移": "Pan",
+  "缩放": "Zoom",
+  "切换工具": "Switch tools",
   "煤烟散去之后": "After the Smoke Clears",
   "潮声群岛": "Islands of the Tide",
   "银杏学园都市": "Ginkgo Campus Town",

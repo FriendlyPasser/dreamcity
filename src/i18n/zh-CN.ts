@@ -1,5 +1,9 @@
 // Chinese copy doubles as the canonical dictionary keys.
 export const ZH_CN = [
+  "光标",
+  "平移",
+  "缩放",
+  "切换工具",
   "煤烟散去之后",
   "潮声群岛",
   "银杏学园都市",

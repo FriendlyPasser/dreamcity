@@ -422,7 +422,7 @@ type AnalysisCache = {
  truckAccess: ReturnType<typeof roadAccess>;
  terrain: Uint8Array;
  shore: Float32Array<ArrayBuffer> | null;
- services: Partial<Record<ServiceKind, CachedService>>;
+ services: Partial<Record<CoverageKind, CachedService>>;
  stampSig: number[];
  stamps: CachedStamps | null;
  transitKey: string;
@@ -436,8 +436,10 @@ type AnalysisCache = {
 const ANALYSIS_CACHE = new WeakMap<City, AnalysisCache>();
 const KIND_CODE = new Map<string, number>();
 const kindCode = (k: string) => { let c = KIND_CODE.get(k); if (c === undefined) { c = KIND_CODE.size + 1; KIND_CODE.set(k, c); } return c; };
-const CAPPED_SERVICES: ServiceKind[] = ['police', 'fire', 'school', 'clinic'];
+const CAPPED_SERVICES: CoverageKind[] = ['police', 'fire', 'school', 'clinic', 'highschool'];
 const SVC_KIND_SET = new Set<ServiceKind>(SERVICE_KINDS.filter(k => k !== 'utility'));
+// Every coverage map analyze() keeps between days: the six services plus secondary education (its own reach and load, #78).
+const CACHED_KINDS: CoverageKind[] = [...SVC_KIND_SET, 'highschool'];
 const SVC_PARENT = new Map<Kind, ServiceKind>();
 for (const k of SVC_KIND_SET) { SVC_PARENT.set(k, k); if (largeOf(k)) SVC_PARENT.set(largeOf(k), k); }
 export function clearAnalysisCache(city?: City) { if (city) ANALYSIS_CACHE.delete(city); }
@@ -471,7 +473,7 @@ function transitSignature(city: City, s: Pick<SimState,'budget'> & Partial<Pick<
  const lanes = (s.lanes ?? []).join(','), tracks = (s.tracks ?? []).join(',');
  return `${s.budget}|${lines}|${lanes}|${tracks}|${(s.tunnels ?? []).join(',')}`;
 }
-function staticCatchment(city: City, kind: ServiceKind, raw: Float32Array, dist: Uint8Array) {
+function staticCatchment(city: City, kind: CoverageKind, raw: Float32Array, dist: Uint8Array) {
  const per = SERVICE_LOAD[kind]; if (!per) return null;
  const big = coverageLarge(kind), bigPer = big ? LARGE[big].capacity : per, n = city.size, N = n*n;
  const label = new Int32Array(N).fill(-1), ats: number[] = [], caps: number[] = [], q: number[] = [];
@@ -530,19 +532,20 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  // Single pass over buildings when caching to match structural signatures without re-scanning per subsystem.
  const tSvc0 = timing ? performance.now() : 0;
  const load: Partial<Record<CoverageKind, ServiceLoad>> = {};
- let coverage: Record<ServiceKind, Float32Array>;
+ let coverage: Record<ServiceKind, Float32Array>, secondary: { cov: Float32Array; load?: ServiceLoad };
  let stampsHit = false, freightHit = false;
  let stampNums: number[] | null = null, freightNums: number[] | null = null;
  if (useCache && cache) {
   const prevStamp = cache.stampSig, prevFreight = cache.freightSig;
-  const svcSigs: Partial<Record<ServiceKind, number[]>> = {};
-  for (const k of SVC_KIND_SET) svcSigs[k] = [];
+  const svcSigs: Partial<Record<CoverageKind, number[]>> = {};
+  for (const k of CACHED_KINDS) svcSigs[k] = [];
   const fNums: number[] = [];
   let sMatch = !!cache.stamps, sk = 0;
   if (!sMatch) stampNums = [];
   for (const b of city.buildings.values()) {
    const sv = SVC_PARENT.get(b.kind);
    if (sv) svcSigs[sv]!.push(b.id, kindCode(b.kind), b.x, b.y, b.w, b.d);
+   if (b.kind === 'highschool') svcSigs.highschool!.push(b.id, b.x, b.y, b.w, b.d);
    if (isFreight(b.kind)) fNums.push(b.id, kindCode(b.kind), b.x, b.y, b.w, b.d);
    if (isStampBuilding(b)) {
     const kc = kindCode(b.kind);
@@ -559,12 +562,13 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   freightNums = fNums;
   freightHit = !roadsChanged && !!cache.freightNetwork && sameNums(prevFreight, fNums);
 
-  const res: Partial<Record<ServiceKind, number[]>> = {};
-  for (const k of SVC_KIND_SET) {
-   const bgt = serviceBudget(s, k), sqrtB = Math.sqrt(bgt);
+  const res: Partial<Record<CoverageKind, number[]>> = {};
+  for (const k of CACHED_KINDS) {
+   const bgt = serviceBudget(s, k === 'highschool' ? 'school' : k), sqrtB = Math.sqrt(bgt);
    const sig = svcSigs[k]!, cs = cache.services[k];
    if (roadsChanged || !cs || cs.budget !== bgt || !sameNums(cs.sig, sig)) {
-    const raw = serviceCoverage(city, k, Math.round(SERVICES[k].radius*sqrtB), [], true, Math.round((LARGE[largeOf(k)]?.radius ?? SERVICES[k].radius)*sqrtB));
+    const radius = k === 'highschool' ? LARGE.highschool.radius : SERVICES[k].radius, big = coverageLarge(k);
+    const raw = serviceCoverage(city, k, Math.round(radius*sqrtB), [], true, Math.round((big ? LARGE[big].radius : radius)*sqrtB));
     const st = SERVICE_LOAD[k] ? staticCatchment(city, k, raw, dist) : null;
     cache.services[k] = { budget: bgt, sig, raw, label: st?.label ?? null, ats: st?.ats ?? [], caps: st?.caps ?? [] };
    }
@@ -578,8 +582,8 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
     if (cs.raw[idx] > SERVICE_CATCHMENT) res[k]![cs.label![idx]] += serviceDemandOf(b, k);
    }
   }
-  const covObj: Partial<Record<ServiceKind, Float32Array>> = {};
-  for (const k of SVC_KIND_SET) {
+  const covObj: Partial<Record<CoverageKind, Float32Array>> = {};
+  for (const k of CACHED_KINDS) {
    const cs = cache.services[k]!;
    if (!SERVICE_LOAD[k]) { covObj[k] = cs.raw.slice(); continue; }
    const rs = res[k]!, groups: CatchmentLoad[] = [], shares = new Float64Array(cs.ats.length);
@@ -594,11 +598,13 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
    if (share < 1) for (let i = 0; i < N; i++) { const g = cs.label![i]; if (g >= 0) cov[i] *= shares[g]; }
    covObj[k] = cov;
   }
-  coverage = covObj as Record<ServiceKind, Float32Array>;
+  const { highschool, ...services } = covObj;
+  coverage = services as Record<ServiceKind, Float32Array>;
+  secondary = { cov: highschool!, load: load.highschool };
  } else {
   coverage = Object.fromEntries(SERVICE_KINDS.filter(k => k!=='utility').map(k => { const e = effectiveCoverage(city, k, serviceBudget(s, k), dist); if (e.load) load[k] = e.load; return [k, e.cov]; })) as Record<ServiceKind, Float32Array>;
+  secondary = effectiveCoverage(city, 'highschool', serviceBudget(s, 'school'), dist);
  }
- const secondary = effectiveCoverage(city, 'highschool', serviceBudget(s, 'school'), dist);
  load.highschool = secondary.load;
  const educationCoverage = coverage.school.map((p, i) => Math.max(p, secondary.cov[i]));
  if (timing) timing.services = performance.now() - tSvc0;
