@@ -32,6 +32,16 @@ test('the five starts are deterministic, legal saves, and begin with an unmet fi
  }
 });
 
+test('story starts keep their opening budgets and emit no generic goal notices in the first three days', () => {
+ const budgets = { smoke:30000, islands:42000, academy:32000, spring:28000, harbor:36000 };
+ const actual = scenarioIds.map(id => {
+  const { city, sim } = createScenario(id);
+  const goals = Array.from({ length:3 }, () => step(city,sim).goals.map(g => g.id)).flat();
+  return { id, money:sim.money, goals };
+ });
+ assert.deepEqual(actual,scenarioIds.map(id => ({ id, money:budgets[id], goals:[] })));
+});
+
 test('industry starts polluted and in deficit: clean homes first, then operating replacements and a balanced month', () => {
  const { city, sim, check } = setup('smoke'), m = city.size/2;
  assert.ok(sim.lastIncome < sim.lastUpkeep);

@@ -106,6 +106,7 @@ export type GoalNote = { id: GoalId; name: string; line: string; reward: number;
 export const goalNote = (g: GoalDef): GoalNote => ({ id: g.id, name: g.name, line: g.line, reward: g.reward, facade: !!g.facade });
 
 export function openGoals(s: SimState): GoalDef[] {
+ if (s.scenario) return [];
  return GOALS.filter(g => s.milestone >= g.need && !s.goalsDone.includes(g.id));
 }
 
