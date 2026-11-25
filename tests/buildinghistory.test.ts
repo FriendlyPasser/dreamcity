@@ -33,6 +33,34 @@ test('shared inspection context preserves home, business and university reports'
  );
 });
 
+test('shared inspection context uses current library coverage when the analysis has no reading', () => {
+ const city = new City(32), sim = newState();
+ for (let x = 0; x < 30; x++) city.roads[15*32+x] = 1;
+ const home = city.place('home', 6, 13)!;
+ const a = analyze(city, sim);
+ city.place('library', 8, 13);
+ const context = buildingInspectionContext(city);
+ const first = inspectBuilding(city, sim, a, home, undefined, undefined, context);
+ assert.ok(first.library! > 0);
+ assert.deepEqual(first, inspectBuilding(city, sim, a, home));
+ assert.deepEqual(inspectBuilding(city, sim, null, home, undefined, undefined, context), inspectBuilding(city, sim, null, home));
+});
+
+test('shared inspection context looks up separate service catchments by their first tile', () => {
+ const city = new City(32), sim = newState();
+ for (let x = 0; x < 12; x++) { city.roads[5*32+x] = 1; city.roads[25*32+x] = 1; }
+ const facilities = [city.place('police', 3, 3)!, city.place('police', 3, 23)!];
+ city.place('home', 6, 3);
+ const a = analyze(city, sim), context = buildingInspectionContext(city), load = a.serviceLoad.police!;
+ assert.equal(load.groups.length, 2);
+ for (const [g, b] of facilities.entries()) {
+  const i = b.y*32+b.x, cov = a.coverage.police;
+  assert.equal(context.catchment(load, cov, i), load.groups[g]);
+  assert.equal(context.catchment(load, cov, load.groups[g].at), load.groups[g]);
+  assert.deepEqual(inspectBuilding(city, sim, a, b, undefined, undefined, context), inspectBuilding(city, sim, a, b));
+ }
+});
+
 test('worker settlement records monthly money totals and daily average output, frozen until the next month', () => {
  const { city, sim, forest, shop } = district();
  assert.match(settledBuildingCard(shop, sim.buildingMonth), /暂无上月记录/);

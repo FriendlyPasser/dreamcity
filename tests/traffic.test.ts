@@ -48,6 +48,18 @@ test('road routing preserves ties and promenade filtering across in-place road a
  city.roads[24] = 3;
  assert.deepEqual(findPath(city, cost, 23, 24), [23, 24]);
  assert.equal(towardJobs(city, cost, [23]).dist[24], 1);
+ const offRoad = towardJobs(city, cost, [22], new Set([24]));
+ assert.equal(offRoad.dist[24], 2);
+ assert.equal(offRoad.src[24], 22);
+ assert.equal(offRoad.next[23], 22);
+});
+test('many equal-cost sources keep the same ties when the routing heap grows', () => {
+ const city = new City(20), cost = new Float32Array(400).fill(1);
+ city.roads.fill(1);
+ city.roads[21] = 0;
+ const sources = Array.from(city.roads.keys()).filter(i => i !== 22 && i !== 23);
+ const { dist, next, src, walk } = towardJobs(city, cost, sources, new Set([22, 23]));
+ assert.deepEqual([22, 23].map(i => [dist[i], next[i], src[i], walk[i]]), [[1, 42, 42, 0], [1, 43, 43, 0]]);
 });
 test('congestion cost rises steeply past capacity', () => {
  assert.ok(congestedCost(0) === 1 && congestedCost(LANE_CAPACITY*.5) < 1.02);
@@ -60,6 +72,18 @@ test('commuters load the road between homes and jobs, and only that road', () =>
  assert.equal(t.flow[20*128+5] ?? 0, 0);
  assert.ok(t.trips.reduce((s, x) => s+x.n, 0)===t.commuters);
  assert.ok(t.avgCommute > 6);
+});
+test('a crowded workplace fills its single job by distance, then by building id', () => {
+ const city = new City(128);
+ road(city, 10, 20, 100, 20);
+ const first = city.place('home', 66, 18)!, second = city.place('home', 62, 18)!;
+ for (let x = 10; x < 60; x += 2) city.place('home', x, 18);
+ const work = city.place('factory', 64, 21)!;
+ const t = computeTraffic(city, roadAccess(city, 3), () => 12, 1, () => 1);
+ assert.equal(t.employment.filled.get(work.id), 1);
+ assert.equal(t.employment.homes.get(first.id)?.commuting, 1);
+ assert.equal(t.employment.homes.get(second.id)?.commuting, 0);
+ assert.deepEqual(t.trips.map(({ from, to, n }) => ({ from, to, n })), [{ from: 20*128+66, to: 20*128+64, n: 1 }]);
 });
 test('a parallel road relieves a congested corridor', () => {
  const residents = () => 28, jammed = corridor();
