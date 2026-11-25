@@ -62,6 +62,7 @@ export function samplePedestrians(city: City, time: number, reducedMotion: boole
 
 export class Pedestrians {
  private routes: LifeRoute[] = [];
+ private journeys = new WeakMap<LifeRoute, { lap: number }>();
  private city: City | null = null;
  private bucket: PedestrianKind | null = null;
  private version = -1;
@@ -87,10 +88,13 @@ export class Pedestrians {
     const x = park.x+.2+(park.w-.4)*r.phase+(r.sitting ? 0 : Math.sin(phase)*.25), y = park.y+park.d-.12+Math.cos(phase)*.18;
     return { kind: r.kind, x, y, color: 0xa894cc, walked: r.sitting ? 0 : this.elapsed*.25, sitting: r.sitting, subject: {id:r,kind:r.sitting?'sitting':'elder',x,y} };
    }
-   const pos = (r.phase*Math.max(1, len-1)+this.elapsed*.65)%Math.max(1, len-1), k = Math.floor(pos), a = r.path[k], b = r.path[Math.min(k+1, len-1)];
+   const length = Math.max(1, len-1), distance = r.phase*length+this.elapsed*.65, lap = Math.floor(distance/length);
+   let journey = this.journeys.get(r);
+   if (!journey || journey.lap!==lap) { journey = { lap }; this.journeys.set(r,journey); }
+   const pos = distance%length, k = Math.floor(pos), a = r.path[k], b = r.path[Math.min(k+1, len-1)];
    const f = pos-k, n = city.size;
    const x = a%n+(b%n-a%n)*f+.35, y = Math.floor(a/n)+(Math.floor(b/n)-Math.floor(a/n))*f+.35;
-   return { kind: r.kind, x, y, color: r.kind === 'child' ? 0x76b094 : 0x8496c4, walked: pos, subject:{id:r,kind:r.kind,x,y,destination:destination?.kind==='highschool'?'highschool':undefined} };
+   return { kind: r.kind, x, y, color: r.kind === 'child' ? 0x76b094 : 0x8496c4, walked: pos, subject:{id:journey,kind:r.kind,x,y,destination:destination?.kind==='highschool'?'highschool':undefined} };
   });
  }
 }
