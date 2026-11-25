@@ -2144,4 +2144,10 @@ export const EN: Record<string, string> = {
   "暂时无法建设，请在下一天重试。": "Can't build right now. Trying again tomorrow.",
   "自然地貌版本无效": "Invalid natural terrain version",
   "{0} 的野生树木标记无效": "Invalid wild-tree flag on {0}",
+  "台地": "Terrace",
+  "一至二阶台地与坡道": "1–2 step terraces and ramps",
+  "这里有台地高差，建筑需要平整的同阶地面。": "Uneven terrace elevation: buildings need level ground.",
+  "坡度太陡：道路一次只能跨一阶台地。": "Too steep: roads can climb at most one terrace step at a time.",
+  "坡度太陡，一次只能跨一阶": "Too steep: one step at a time",
+  "{0} 跨越了不同高度的台地": "{0} spans uneven terrace elevations",
 };

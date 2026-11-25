@@ -5,8 +5,8 @@
 import type { GarbageTrip } from './garbage';
 import type { Graphics } from 'pixi.js';
 import { project, swapsAxes, viewTile, viewDepth, type Facing } from './camera';
-import { iso, uniso, WATER, type City, type Building } from './core';
-import { findPath, type Traffic, type Trip } from './traffic';
+import { iso, uniso, WATER, isRoadRamp, surfaceElev, type City, type Building } from './core';
+import { findPath, RAMP_PENALTY, type Traffic, type Trip } from './traffic';
 import { motorRoad, roadSpec } from './roads';
 import { INK, faces, STATION_RAIL } from './art';
 import type { TransitPlan } from './transit';
@@ -15,7 +15,7 @@ import type { VehicleSubject, WalkerSubject } from './followcam';
 // bus (#57): the line it runs and the path indices of its stops; it pauses at each and turns round at the ends.
 // tram (#108 step 2): a bus mover that runs on rails: down the middle, never slowed by the cars, drawn as a two-car tram.
 type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; van?: boolean; truck?: boolean; garbage?: boolean; bus?: { line: number; name: string; stops: number[]; key: string; tram?: boolean; ferry?: boolean; metro?: boolean } };
-type SurfaceTransit = { x:number; y:number; alongX:boolean; forward:boolean; color:number; tram:boolean; subject:VehicleSubject };
+type SurfaceTransit = { x:number; y:number; z?:number; alongX:boolean; forward:boolean; color:number; tram:boolean; subject:VehicleSubject };
 const CAR_COLORS = [0xf5b3c1, 0xa3dabd, 0xb2c4f4, 0xf7d68a, 0xcdbbf2, 0xfdfaf2, 0xdf8a86];
 // Lane slot id: tile, travel direction, and which half of the tile.
 function slot(path: number[], pos: number, n: number) {
@@ -192,7 +192,8 @@ export class Vehicles {
    if (!passable(here) || (m.path[k+1]!==undefined && !passable(m.path[k+1]))) { if (!m.walker) this.taken.delete(slot(m.path, m.pos, n)); return false; }
    // Load is relative to the tile's own level (#57): a 大道 carries twice a 街道 before cars slow, and is faster when free.
    const r = roadSpec(city.roads[here]), load = traffic && r.capacity ? traffic.flow[here]/r.capacity : 0;
-   const next = m.pos+dt*pace*m.speed/(m.walker || m.bus?.ferry || m.bus?.metro ? 1 : m.bus?.tram ? r.time : r.time*(1+load*load*2.5));
+   const rampSlow = !m.walker && !m.bus?.ferry && !m.bus?.metro && isRoadRamp(city, here) ? RAMP_PENALTY : 1;
+   const next = m.pos+dt*pace*m.speed/((m.walker || m.bus?.ferry || m.bus?.metro ? 1 : m.bus?.tram ? r.time : r.time*(1+load*load*2.5))*rampSlow);
    if (m.walker) { m.pos = next; return m.pos < m.path.length-1; }
    if (m.bus) {
     if (m.wait > 0) { m.wait -= dt*pace; return true; }
@@ -218,9 +219,9 @@ export class Vehicles {
    const visit = trainVisit(b, n, this.railTime);
    if (visit) this.railCars.push(visit);
   }
-  this.redraw(n,facing);
+  this.redraw(city,n,facing);
  }
- redraw(n: number, facing: Facing) {
+ redraw(city: City, n: number, facing: Facing) {
   const g = this.g, worldIso=project(facing), point=(x:number,y:number)=>facing?viewTile(x,y,facing):{x,y}; g.clear();this.metroG?.clear();if(this.metroG)this.metroG.visible=this.underground;
   const placed = this.movers.map(m => {
    const k = Math.floor(m.pos), f = m.pos-k, a = m.path[k], b = m.path[k+1];
@@ -228,44 +229,45 @@ export class Vehicles {
    // Keep right: offset perpendicular to travel; walkers hug the curb.
    const off = m.walker ? .42 : m.bus?.tram || m.bus?.ferry || m.bus?.metro ? .03 : .2;
    const x = ax+.5+dx*f-dy*off, y = ay+.5+dy*f+dx*off;
+   const z = m.bus?.ferry || m.bus?.metro ? 0 : surfaceElev(city, x, y);
    const heading=point(dx,dy);
-   return { m, x, y, alongX: heading.x!==0, forward: heading.x+heading.y>=0 };
+   return { m, x, y, z, alongX: heading.x!==0, forward: heading.x+heading.y>=0 };
   }).sort((p, q) => viewDepth(p.x,p.y,facing)-viewDepth(q.x,q.y,facing));
   this.walkers = []; this.surfaceTransit = []; this.followSubjects = [];
   const rail = this.trainG ?? g; if (rail !== g) rail.clear();
-  for (const t of this.railCars){const p=point(t.x,t.y);train(rail,p.x,p.y,t.alongX!==swapsAxes(facing));}
+  for (const t of this.railCars){const p=point(t.x,t.y);train(rail,p.x,p.y,t.alongX!==swapsAxes(facing),surfaceElev(city,t.x,t.y));}
   for(const p of this.aircraft){
-   const s=p.back?-1:1,q=(dx:number,dy:number,z=0)=>worldIso(p.x+dx*s,p.y+dy*s,p.z+z);
-   const shadow=worldIso(p.x,p.y);g.ellipse(shadow.x,shadow.y,13,5).fill({color:0x5b5b64,alpha:.13});
+   const ez=surfaceElev(city,p.x,p.y),s=p.back?-1:1,q=(dx:number,dy:number,z=0)=>worldIso(p.x+dx*s,p.y+dy*s,ez+p.z+z);
+   const shadow=worldIso(p.x,p.y,ez);g.ellipse(shadow.x,shadow.y,13,5).fill({color:0x5b5b64,alpha:.13});
    rail.poly([q(.48,0),q(-.25,-.1),q(-.4,-.04),q(-.4,.04),q(-.25,.1)].flatMap(v=>[v.x,v.y])).fill(0xfbf7e9).stroke({color:INK,width:1});
    rail.poly([q(.06,-.43),q(.18,0),q(.06,.43),q(-.08,.43),q(-.06,0),q(-.08,-.43)].flatMap(v=>[v.x,v.y])).fill(0xa1bdcf).stroke({color:INK,width:.8});
    const nose=q(.3,0);rail.circle(nose.x,nose.y,2).fill(0x809dae);
   }
-  for(const {m,x,y,alongX,forward} of placed){
+  for(const {m,x,y,z,alongX,forward} of placed){
    if(m.bus?.metro){if(this.underground)metroTrain(this.metroG??g,m.path,m.pos,n,m.color,facing);continue;}
-   if(m.walker){this.walkers.push({x,y,color:m.color,walked:m.pos,subject:{id:m,kind:'commuter',x,y}});continue;}
+   if(m.walker){this.walkers.push({x,y,color:m.color,walked:m.pos,subject:{id:m,kind:'commuter',x,y,z}});continue;}
    if(m.bus){
-    const subject:VehicleSubject={id:m,kind:m.bus.ferry?'ferry':m.bus.tram?'tram':'bus',line:m.bus.name,x,y,alongX};
+    const subject:VehicleSubject={id:m,kind:m.bus.ferry?'ferry':m.bus.tram?'tram':'bus',line:m.bus.name,x,y,z,alongX};
     this.followSubjects.push(subject);
-    if(!m.bus.ferry){this.surfaceTransit.push({x,y,alongX,forward,color:m.color,tram:!!m.bus.tram,subject});continue;}
+    if(!m.bus.ferry){this.surfaceTransit.push({x,y,z,alongX,forward,color:m.color,tram:!!m.bus.tram,subject});continue;}
    }
    const p=point(x,y);
    if(this.night>.25){
     const length=m.bus ? .62 : m.truck ? .4 : m.van ? .3 : .22;
-    vehicleLights(g,p.x,p.y,alongX,forward,length,this.night);
+    vehicleLights(g,p.x,p.y,alongX,forward,length,this.night,z);
    }
    if(m.bus)ferry(g,p.x,p.y,alongX,m.color);
    else if(m.truck){
-    this.followSubjects.push({id:m,kind:m.garbage?'garbage':'truck',x,y});
-    truck(g,p.x,p.y,alongX,m.color,m.garbage,forward);
-   }else (m.van?van:car)(g,p.x,p.y,alongX,m.color,forward);
+    this.followSubjects.push({id:m,kind:m.garbage?'garbage':'truck',x,y,z});
+    truck(g,p.x,p.y,alongX,m.color,m.garbage,forward,z);
+   }else (m.van?van:car)(g,p.x,p.y,alongX,m.color,forward,z);
   }
  }
 }
 export function drawSurfaceTransit(g:Graphics,m:SurfaceTransit,facing:Facing,night:number){
- const p=viewTile(m.x,m.y,facing);
- vehicleLights(g,p.x,p.y,m.alongX,m.forward,m.tram?TRAM_HALF_LENGTH:BUS_LENGTH,night);
- (m.tram?tram:bus)(g,p.x,p.y,m.alongX,m.color,m.forward);
+ const p=viewTile(m.x,m.y,facing),z=m.z??0;
+ vehicleLights(g,p.x,p.y,m.alongX,m.forward,m.tram?TRAM_HALF_LENGTH:BUS_LENGTH,night,z);
+ (m.tram?tram:bus)(g,p.x,p.y,m.alongX,m.color,m.forward,z);
 }
 const TRAM_HALF_LENGTH=.5,TRAM_HALF_WIDTH=.13;
 export function surfaceTransitFootprint(m:SurfaceTransit,facing:Facing){
@@ -273,10 +275,10 @@ export function surfaceTransitFootprint(m:SurfaceTransit,facing:Facing){
  const hx=m.alongX?l:w,hy=m.alongX?w:l;
  return {x:x-hx,y:y-hy,w:2*hx,d:2*hy};
 }
-export function vehicleLights(g: Graphics, x: number, y: number, alongX: boolean, forward: boolean, length: number, night: number) {
+export function vehicleLights(g: Graphics, x: number, y: number, alongX: boolean, forward: boolean, length: number, night: number, zOff = 0) {
  if(night<=.25)return;
  const alpha=(night-.25)/.75, dir=forward?1:-1;
- const p=(along:number,across:number,z=0)=>iso(x+(alongX?dir*along:across),y+(alongX?across:dir*along),z);
+ const p=(along:number,across:number,z=0)=>iso(x+(alongX?dir*along:across),y+(alongX?across:dir*along),z+zOff);
  const cone=(reach:number,spread:number,opacity:number)=>{
   const a=p(length-.04,0,3),b=p(length+reach*.84,-spread*.76),c=p(length+reach,-spread*.33),
    d=p(length+reach,spread*.33),e=p(length+reach*.84,spread*.76);
@@ -291,24 +293,25 @@ export function vehicleLights(g: Graphics, x: number, y: number, alongX: boolean
  }
 }
 type Faces = ReturnType<typeof faces>;
-const boxer = (g: Graphics) => (x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, c: Faces) => {
+const boxer = (g: Graphics, zOff = 0) => (x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, c: Faces) => {
+ const b0 = z0 + zOff, b1 = z1 + zOff;
  const q = (pts: { x: number; y: number }[], col: number) => g.poly(pts.flatMap(p => [p.x, p.y])).fill(col).stroke({ color: INK, width: 1, join: 'round' });
- q([iso(x0, y1, z1), iso(x1, y1, z1), iso(x1, y1, z0), iso(x0, y1, z0)], c.left);
- q([iso(x1, y0, z1), iso(x1, y1, z1), iso(x1, y1, z0), iso(x1, y0, z0)], c.right);
- q([iso(x0, y0, z1), iso(x1, y0, z1), iso(x1, y1, z1), iso(x0, y1, z1)], c.top);
+ q([iso(x0, y1, b1), iso(x1, y1, b1), iso(x1, y1, b0), iso(x0, y1, b0)], c.left);
+ q([iso(x1, y0, b1), iso(x1, y1, b1), iso(x1, y1, b0), iso(x1, y0, b0)], c.right);
+ q([iso(x0, y0, b1), iso(x1, y0, b1), iso(x1, y1, b1), iso(x0, y1, b1)], c.top);
 };
 // A moving van: a cream box body behind a small coloured cab.
-function van(g: Graphics, cx: number, cy: number, alongX: boolean, color: number, forward = true) {
- const box = boxer(g), hx = alongX ? .3 : .13, hy = alongX ? .13 : .3;
- const s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 12, 5).fill({ color: 0x7a6258, alpha: .18 });
+function van(g: Graphics, cx: number, cy: number, alongX: boolean, color: number, forward = true, zOff = 0) {
+ const box = boxer(g, zOff), hx = alongX ? .3 : .13, hy = alongX ? .13 : .3;
+ const s = iso(cx+.05, cy+.05, zOff); g.ellipse(s.x, s.y, 12, 5).fill({ color: 0x7a6258, alpha: .18 });
  box(cx-hx, cy-hy, cx+hx, cy+hy, 1, 5, faces(color));
  box(cx-hx*(alongX&&!forward?.35:.95),cy-hy*(!alongX&&!forward?.35:.95),cx+hx*(alongX&&forward?.35:.95),cy+hy*(!alongX&&forward?.35:.95),5,13, faces(0xfdfaf2));
 }
 // A truck (#103 step 4): a long container in a soft colour behind a cream cab, a little larger than a van.
 const TRUCK_COLORS = [0xdf8a86, 0x8496c4, 0x76b094, 0xeabf6c, 0xe8a15a];
-function truck(g: Graphics, cx: number, cy: number, alongX: boolean, color: number, garbage = false, forward = true) {
- const box = boxer(g), hx = alongX ? .4 : .14, hy = alongX ? .14 : .4;
- const s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 15, 6).fill({ color: 0x7a6258, alpha: .2 });
+function truck(g: Graphics, cx: number, cy: number, alongX: boolean, color: number, garbage = false, forward = true, zOff = 0) {
+ const box = boxer(g, zOff), hx = alongX ? .4 : .14, hy = alongX ? .14 : .4;
+ const s = iso(cx+.05, cy+.05, zOff); g.ellipse(s.x, s.y, 15, 6).fill({ color: 0x7a6258, alpha: .2 });
  const part=(a:number,b:number,h:number,c:Faces)=>{
   const lo=forward?a:-b,hi=forward?b:-a;
   box(cx+hx*(alongX?lo:-1),cy+hy*(alongX?-1:lo),cx+hx*(alongX?hi:1),cy+hy*(alongX?1:hi),1,h,c);
@@ -317,9 +320,9 @@ function truck(g: Graphics, cx: number, cy: number, alongX: boolean, color: numb
  if(!forward)cab();
  part(-1,.4,14,faces(color));
  if(forward)cab();
- if(garbage){garbageMark(g,cx,cy);part(-1,-.5,10,faces(0xd7d5c7));}
+ if(garbage){garbageMark(g,cx,cy,zOff);part(-1,-.5,10,faces(0xd7d5c7));}
 }
-function garbageMark(g:Graphics,cx:number,cy:number){const p=iso(cx,cy,16);g.circle(p.x,p.y,3).fill(0xf9f6df);}
+function garbageMark(g:Graphics,cx:number,cy:number,zOff=0){const p=iso(cx,cy,16+zOff);g.circle(p.x,p.y,3).fill(0xf9f6df);}
 // A bus (#57): a long body in its line's colour with a band of windows and a white roof.
 const BUS_LENGTH = .42, BUS_WIDTH = .14;
 const BUS_BOXES = [[1,6,1],[6,11,1],[11,12.5,.96]] as const;
@@ -331,9 +334,9 @@ function hitsBody(p:{x:number;y:number},hx:number,hy:number,boxes:readonly (read
 export function hitsBus(dx: number, dy: number, alongX: boolean) {
  return hitsBody(uniso(dx,dy),alongX?BUS_LENGTH:BUS_WIDTH,alongX?BUS_WIDTH:BUS_LENGTH,BUS_BOXES);
 }
-function bus(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {
- const box = boxer(g), hx = alongX ? BUS_LENGTH : BUS_WIDTH, hy = alongX ? BUS_WIDTH : BUS_LENGTH;
- const s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 16, 6).fill({ color: 0x7a6258, alpha: .2 });
+function bus(g: Graphics, cx: number, cy: number, alongX: boolean, color: number, _forward = true, zOff = 0) {
+ const box = boxer(g, zOff), hx = alongX ? BUS_LENGTH : BUS_WIDTH, hy = alongX ? BUS_WIDTH : BUS_LENGTH;
+ const s = iso(cx+.05, cy+.05, zOff); g.ellipse(s.x, s.y, 16, 6).fill({ color: 0x7a6258, alpha: .2 });
  const colors = [faces(color), { top: 0xfdfaf2, left: 0xcfe3f7, right: 0xb4c8ee }, faces(0xfdfaf2)];
  BUS_BOXES.forEach(([bottom,top,scale],i) => box(cx-hx*scale,cy-hy*scale,cx+hx*scale,cy+hy*scale,bottom,top,colors[i]));
 }
@@ -355,10 +358,10 @@ function metroTrain(g: Graphics, path: number[], pos: number, n: number, color: 
   const p=iso(x,y,11);g.moveTo(p.x-5,p.y).lineTo(p.x+5,p.y).stroke({color:0xffffff,width:1.4});
  }
 }
-function train(g: Graphics, cx: number, cy: number, alongX: boolean) {
+function train(g: Graphics, cx: number, cy: number, alongX: boolean, zOff = 0) {
  for (const off of [-.48,.48]) {
-  const x=cx+(alongX?off:0),y=cy+(alongX?0:off); bus(g,x,y,alongX,0x789d85);
-  const p=iso(x,y,5);g.moveTo(p.x-11,p.y).lineTo(p.x+11,p.y).stroke({color:0xe7c583,width:2});
+  const x=cx+(alongX?off:0),y=cy+(alongX?0:off); bus(g,x,y,alongX,0x789d85,true,zOff);
+  const p=iso(x,y,5+zOff);g.moveTo(p.x-11,p.y).lineTo(p.x+11,p.y).stroke({color:0xe7c583,width:2});
  }
 }
 // A tram (#108 step 2): two short cars on one bogie, lower body in the line's colour, a cream window band and roof, and a
@@ -372,20 +375,20 @@ export function hitsTram(dx:number,dy:number,alongX:boolean){
   return hitsBody({x:p.x-(alongX?c:0),y:p.y-(alongX?0:c)},alongX?l:w,alongX?w:l,TRAM_BOXES);
  });
 }
-function tram(g: Graphics, cx: number, cy: number, alongX: boolean, color: number, forward = true) {
- const box = boxer(g), L = TRAM_HALF_LENGTH, W = TRAM_HALF_WIDTH, s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 20, 7).fill({ color: 0x7a6258, alpha: .2 });
+function tram(g: Graphics, cx: number, cy: number, alongX: boolean, color: number, forward = true, zOff = 0) {
+ const box = boxer(g, zOff), L = TRAM_HALF_LENGTH, W = TRAM_HALF_WIDTH, s = iso(cx+.05, cy+.05, zOff); g.ellipse(s.x, s.y, 20, 7).fill({ color: 0x7a6258, alpha: .2 });
  const colors=[faces(color),{top:0xfdfaf2,left:0xcfe3f7,right:0xb4c8ee},faces(0xfdfaf2)];
  for(const [a,b] of TRAM_CARS){
   const c=(a+b)/2,l=(b-a)/2,x=cx+(alongX?c:0),y=cy+(alongX?0:c),hx=alongX?l:W,hy=alongX?W:l;
   TRAM_BOXES.forEach(([bottom,top,scale],i)=>box(x-hx*scale,y-hy*scale,x+hx*scale,y+hy*scale,bottom,top,colors[i]));
  }
- const front=L*.5*(forward?1:-1),p=iso(alongX?cx+front:cx,alongX?cy:cy+front);
+ const front=L*.5*(forward?1:-1),p=iso(alongX?cx+front:cx,alongX?cy:cy+front,zOff);
  g.moveTo(p.x-4, p.y-12.5).lineTo(p.x, p.y-18).lineTo(p.x+4, p.y-12.5).stroke({ color: INK, width: 1 });
  g.moveTo(p.x-5, p.y-18).lineTo(p.x+5, p.y-18).stroke({ color: INK, width: 1.2 });
 }
-function car(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {
- const hx = alongX ? .22 : .12, hy = alongX ? .12 : .22, f = faces(color), box = boxer(g);
- const s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 9, 4).fill({ color: 0x7a6258, alpha: .18 });
+function car(g: Graphics, cx: number, cy: number, alongX: boolean, color: number, _forward = true, zOff = 0) {
+ const hx = alongX ? .22 : .12, hy = alongX ? .12 : .22, f = faces(color), box = boxer(g, zOff);
+ const s = iso(cx+.05, cy+.05, zOff); g.ellipse(s.x, s.y, 9, 4).fill({ color: 0x7a6258, alpha: .18 });
  box(cx-hx, cy-hy, cx+hx, cy+hy, 1, 6, f);
  const ix = alongX ? hx*.55 : hx*.8, iy = alongX ? hy*.8 : hy*.55;
  box(cx-ix, cy-iy, cx+ix, cy+iy, 6, 10, { top: f.top, left: 0xcfe3f7, right: 0xb4c8ee });

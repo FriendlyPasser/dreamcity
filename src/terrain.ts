@@ -1,6 +1,6 @@
 // Terrain and map expansion (#58). Pure and deterministic: the same preset and seed always give the same map.
 import { claimsAt } from './progress';
-import { City, BLOCK, WATER, MAP_SIZE, avenueStart, seeded, type Land } from './core';
+import { City, BLOCK, WATER, TERRACE1, TERRACE2, terrainStep, MAP_SIZE, avenueStart, seeded, type Land } from './core';
 
 // Smooth 1D value noise in [-1, 1] from a seeded lattice, for meanders and coastlines.
 export function noise1(seed: number, step: number) {
@@ -42,6 +42,40 @@ export function generateTerrain(size: number, land: Land) {
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
    const along = x+y, bay = land.nature ? Math.max(0, 1-((along-(size-BLOCK+10))/58)**2)**2 : 0;
    if ((size-1-y)+x < shore(along)+inlet*bay) wet(x, y, !land.nature);
+  }
+ } else if (land.preset === 'terrace') {
+  // Terraced hill town (#233 D.3): broad 1-step and 2-step plateaus rising north-west from the starting avenue,
+  // with a lowland stream to the south-east and guaranteed 1-step aprons so roads can climb everywhere.
+  const n1 = noise1(land.seed+11, 38), n2 = noise1(land.seed+12, 22), n3 = noise1(land.seed+13, 30);
+  const start = avenueStart(size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+   const along = (c - y) * .72 + (c - x) * .38;
+   const ridge = n1(x + y * .45) * 14 + n2(y - x * .35) * 9 + n3(x * .6 - y * .5) * 7;
+   const h = along + ridge;
+   if (h > 20) t[y*size+x] = TERRACE2;
+   else if (h > 4) t[y*size+x] = TERRACE1;
+  }
+  // A gentle foothill stream in the south-east lowland, kept clear of the starting avenue.
+  const stream = noise1(land.seed+14, 34), sw = noise1(land.seed+15, 20);
+  for (let y = Math.floor(c + 12); y < size; y++) {
+   const x0 = Math.round(c + 26 + stream(y) * 12), w = 3 + Math.round((sw(y) + 1) * 1.2);
+   for (let x = x0; x < x0 + w; x++) if (x >= 0 && x < size && t[y*size+x] === 0) t[y*size+x] = WATER;
+  }
+  // Keep the starting avenue clear of water.
+  for (let x = start; x < size; x++) for (const y of [c-1, c]) if (t[y*size+x] === WATER) t[y*size+x] = 0;
+  // Enforce a 1-step apron around every step-2 terrace so no step-2 tile directly touches step 0 or water.
+  for (let pass = 0; pass < 2; pass++) {
+   const prev = t.slice();
+   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = y*size+x;
+    if (prev[i] !== TERRACE2) continue;
+    let drops = false;
+    for (let dy = -1; dy <= 1 && !drops; dy++) for (let dx = -1; dx <= 1 && !drops; dx++) {
+     const nx = x+dx, ny = y+dy;
+     if (nx >= 0 && ny >= 0 && nx < size && ny < size && terrainStep(prev[ny*size+nx]) === 0) drops = true;
+    }
+    if (drops) t[i] = TERRACE1;
+   }
   }
  } else if (land.nature) {
   const ponds = 1+Math.floor(r()*3);
@@ -126,7 +160,7 @@ export const expandPrice = (city: City) => Math.min(EXPAND.max, EXPAND.base+EXPA
 export function blockInfo(city: City, k: number) {
  const B = city.blocks, n = city.size, x0 = (k%B)*BLOCK, y0 = Math.floor(k/B)*BLOCK;
  let water = 0, roads = 0, all = 0;
- for (let y = y0; y < Math.min(n, y0+BLOCK); y++) for (let x = x0; x < Math.min(n, x0+BLOCK); x++) { all++; const i = y*n+x; if (city.terrain[i]) water++; if (city.roads[i]) roads++; }
+ for (let y = y0; y < Math.min(n, y0+BLOCK); y++) for (let x = x0; x < Math.min(n, x0+BLOCK); x++) { all++; const i = y*n+x; if (city.terrain[i] === WATER) water++; if (city.roads[i]) roads++; }
  return { water: water/all, roads, x0, y0 };
 }
 // Water within reach tiles, as a 0..1 closeness per tile (1 next to the shore); all zero on a dry map.

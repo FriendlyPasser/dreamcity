@@ -59,7 +59,8 @@ export function WorkAccessOverlay(graphics: Graphics, locate: (b: Building) => v
   status.textContent = !employment ? WORK_ACCESS_WAIT : marks.size ? zh('点击图例可逐栋定位。') : WORK_ACCESS_CLEAR;
   const iso = project(facing);
   for (const [b, issues] of marks) {
-   const corners = [iso(b.x, b.y), iso(b.x+b.w, b.y), iso(b.x+b.w, b.y+b.d), iso(b.x, b.y+b.d)];
+   const ez = city.elev(b.x, b.y);
+   const corners = [iso(b.x, b.y, ez), iso(b.x+b.w, b.y, ez), iso(b.x+b.w, b.y+b.d, ez), iso(b.x, b.y+b.d, ez)];
    const color = COLORS[issues[0]];
    graphics.poly(corners.flatMap(p => [p.x, p.y])).fill({ color, alpha: .14 }).stroke({ color, width: 3 });
    const { x, y } = corners.reduce((front, p) => p.y > front.y ? p : front);

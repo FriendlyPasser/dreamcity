@@ -1,6 +1,6 @@
 import { Container, Graphics, Matrix, RenderTexture, Sprite, type Renderer } from 'pixi.js';
-import { CHUNK, SERVICE_KINDS, iso as defaultIso, seeded, roadShape, type City, type Point, type ServiceKind } from './core';
-import { project, viewDepth, type Facing, type Project } from './camera';
+import { CHUNK, SERVICE_KINDS, WATER, TERRACE_PX, iso as defaultIso, seeded, roadShape, rampSlope, surfaceElev, type City, type Point, type ServiceKind } from './core';
+import { project, viewDepth, visibleWalls, type Facing, type Project } from './camera';
 import { INK } from './art';
 import { ROAD_REACH, type Analysis, type SimState } from './sim';
 import type { Season } from './seasons';
@@ -42,15 +42,16 @@ export function paintUnderground(g:Graphics,city:City,sim:SimState,analysis:Anal
  }
 }
 
-export const groundTileCode=(road:number,zone:number,occupied:boolean,open:boolean,airport:boolean)=>
- road|zone<<3|(occupied?1<<7:0)|(open?0:1<<8)|(airport?1<<9:0);
+export const groundTileCode=(road:number,zone:number,occupied:boolean,open:boolean,airport:boolean,terrain=0)=>
+ road|zone<<3|(occupied?1<<7:0)|(open?0:1<<8)|(airport?1<<9:0)|(terrain<<10);
 
 export function GroundChunks(groundLayer:Container,lampLayer:Container,infoLayer:Container,read:()=>GroundState,visibleBounds:()=>Bounds,renderer?:Pick<Renderer,'render'>){
 let transitionMs=0,lastDetail=-1;
 const fades=new Fades<Lod>(),old=new Map<Lod,{g:Graphics;l:Graphics}>();
 let city:City,sim:SimState,analysis:Analysis|null,season:Season,grid:boolean,layer:Layer,coveragePreview:CoveragePreview,camera:{zoom:number;facing?:Facing};
-let iso=defaultIso;
-function sync(){({city,sim,analysis,season,grid,layer,coveragePreview,camera}=read());iso=project(camera.facing);}
+let baseIso=defaultIso,tileZ=0;
+const iso:Project=(x:number,y:number,z=0)=>baseIso(x,y,z+tileZ);
+function sync(){({city,sim,analysis,season,grid,layer,coveragePreview,camera}=read());baseIso=project(camera.facing);tileZ=0;}
 let ground=new Graphics(),lamps=new Graphics();
 let routeOf:{a:Analysis;data:ReturnType<typeof transitLayerData>}|null=null;
 // Distance (in tiles, capped) from roads, zones or buildings; drives sidewalks and the noise dissolve around the district.
@@ -231,7 +232,7 @@ function reorient(){
 function markChanges(){
  const S=city.size,airport=airportIn(city);let any=false;
  laneTiles=new Uint8Array(S*S);for(const i of sim.lanes)if(i<S*S)laneTiles[i]=1;for(const i of sim.tracks)if(i<S*S)laneTiles[i]|=2;
- for(let i=0;i<S*S;i++){const code=groundTileCode(city.roads[i],city.zones[i],!!city.cells[i],!!city.open[city.blockOf(i%S,(i/S)|0)],!!airport&&city.cells[i]===airport.id);if(code===shadow[i]&&laneTiles[i]===laneShadow[i])continue;shadow[i]=code;laneShadow[i]=laneTiles[i];any=true;
+ for(let i=0;i<S*S;i++){const code=groundTileCode(city.roads[i],city.zones[i],!!city.cells[i],!!city.open[city.blockOf(i%S,(i/S)|0)],!!airport&&city.cells[i]===airport.id,city.terrain[i]);if(code===shadow[i]&&laneTiles[i]===laneShadow[i])continue;shadow[i]=code;laneShadow[i]=laneTiles[i];any=true;
   const x=i%S,y=(i/S)|0;
   for(let cy=Math.max(0,((y-MARGIN)/CHUNK)|0);cy<=Math.min(chunkN-1,((y+MARGIN)/CHUNK)|0);cy++)for(let cx=Math.max(0,((x-MARGIN)/CHUNK)|0);cx<=Math.min(chunkN-1,((x+MARGIN)/CHUNK)|0);cx++)for(const v of chunks[cy*chunkN+cx].lod){if(!v.dirty){releaseRaster(v);v.dirty=true;}}}
  if(any)computeDev();
@@ -273,15 +274,94 @@ function paintGround(eager=false){
  }
  groundPending=k<todo.length;chunkMs=performance.now()-t0;
 }
+const TERRACE_TOP:Record<Season,[number,number]>={spring:[0xf5ebd3,0xf8f0dc],summer:[0xf3ead0,0xf7efda],autumn:[0xf5e9cd,0xf8efd9],winter:[0xf4f0e8,0xf8f6f0]};
+const TERRACE_WALL:Record<Season,[number,number]>={spring:[0xd6c4a5,0xc0ae90],summer:[0xd4c2a2,0xbeac8d],autumn:[0xd2bd9b,0xbba685],winter:[0xdcd8ce,0xc7c3b9]};
+const WALL_DEF={
+ '+y':{ax:0,ay:1,bx:1,by:1,dx:0,dy:1},
+ '+x':{ax:1,ay:0,bx:1,by:1,dx:1,dy:0},
+ '-y':{ax:0,ay:0,bx:1,by:0,dx:0,dy:-1},
+ '-x':{ax:0,ay:0,bx:0,by:1,dx:-1,dy:0},
+} as const;
+function paintTerraceWalls(x:number,y:number,step:number,detail:boolean){
+ const facing=camera.facing??0,walls=visibleWalls[facing],topZ=step*TERRACE_PX,palette=TERRACE_WALL[season];
+ walls.forEach((side,wIdx)=>{
+  const d=WALL_DEF[side],nx=x+d.dx,ny=y+d.dy,ns=city.inside(nx,ny)?city.step(nx,ny):0;
+  if(step<=ns)return;
+  const botZ=ns*TERRACE_PX;
+  const aTop=baseIso(x+d.ax,y+d.ay,topZ),bTop=baseIso(x+d.bx,y+d.by,topZ);
+  const bBot=baseIso(x+d.bx,y+d.by,botZ),aBot=baseIso(x+d.ax,y+d.ay,botZ);
+  ground.poly([aTop.x,aTop.y,bTop.x,bTop.y,bBot.x,bBot.y,aBot.x,aBot.y]).fill(palette[wIdx]);
+  if(detail){
+   // Subtle masonry courses and a soft ground shadow at the base of the retaining wall.
+   const courses=(step-ns)*2;
+   for(let k=1;k<courses;k++){
+    const z=botZ+(topZ-botZ)*k/courses;
+    line(ground,baseIso(x+d.ax,y+d.ay,z),baseIso(x+d.bx,y+d.by,z),0x8f7c64,.65);
+   }
+  }
+  line(ground,aTop,bTop,0xfbf5e6,1.1);
+  line(ground,aBot,bBot,INK,.75);
+ });
+}
+function paintRamp(x:number,y:number,road:number,slope:{dx:number;dy:number},detail:boolean){
+ const s=city.step(x,y),z0=s*TERRACE_PX,facing=camera.facing??0,walls=visibleWalls[facing],palette=TERRACE_WALL[season];
+ const zAt=(fx:number,fy:number)=>{const u=slope.dx>0?fx:slope.dx<0?1-fx:slope.dy>0?fy:1-fy;return z0+u*TERRACE_PX;};
+ const pt=(fx:number,fy:number)=>baseIso(x+fx,y+fy,zAt(fx,fy));
+ walls.forEach((side,wIdx)=>{
+  const d=WALL_DEF[side],nx=x+d.dx,ny=y+d.dy,zn=city.inside(nx,ny)?city.elev(nx,ny):0;
+  const za=zAt(d.ax,d.ay),zb=zAt(d.bx,d.by);
+  if(Math.max(za,zb)<=zn)return;
+  const aTop=baseIso(x+d.ax,y+d.ay,za),bTop=baseIso(x+d.bx,y+d.by,zb);
+  const bBot=baseIso(x+d.bx,y+d.by,Math.min(zb,zn)),aBot=baseIso(x+d.ax,y+d.ay,Math.min(za,zn));
+  ground.poly([aTop.x,aTop.y,bTop.x,bTop.y,bBot.x,bBot.y,aBot.x,aBot.y]).fill(palette[wIdx]);
+  line(ground,aBot,bBot,INK,.75);
+ });
+ const deck=[pt(0,0),pt(1,0),pt(1,1),pt(0,1)];
+ ground.poly(deck.flatMap(t=>[t.x,t.y])).fill(ROAD_FILL[road]??0xe0d8cb);
+ // Stone stair treads / ribbed ramp surface across the climb.
+ const steps=detail?5:3,alongX=slope.dx!==0;
+ for(let k=1;k<=steps;k++){
+  const t=k/(steps+1);
+  const a=alongX?pt(t,.08):pt(.08,t),b=alongX?pt(t,.92):pt(.92,t);
+  line(ground,a,b,0x99866e,road===4||road===2?1.5:1.1);
+  if(detail)line(ground,{x:a.x,y:a.y-1},{x:b.x,y:b.y-1},0xfaf4e4,.75);
+ }
+ // Low stone curbs / retaining parapets along both sides of the ramp.
+ for(const edge of [.04,.96]){
+  const a=alongX?pt(0,edge):pt(edge,0),b=alongX?pt(1,edge):pt(edge,1);
+  line(ground,a,b,0xb59e80,2.1);
+  line(ground,{x:a.x,y:a.y-1},{x:b.x,y:b.y-1},INK,.65);
+ }
+ if(laneTiles[y*city.size+x]&2){
+  for(const o of [-.065,.065]){
+   const a=alongX?pt(0,.5+o):pt(.5+o,0),b=alongX?pt(1,.5+o):pt(.5+o,1);
+   line(ground,a,b,0x6f6560,1.3);
+  }
+ }
+}
 function paintChunk(c:Chunk,v:Lod,detail:boolean){
- ground=v.g;lamps=v.l;ground.clear();lamps.clear();const S=city.size,L=LITTER[season];
- for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
-  const i=y*S+x,road=city.roads[i],zone=city.zones[i],p=iso(x,y),pts=[p,iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];
+ ground=v.g;lamps=v.l;ground.clear();lamps.clear();const S=city.size,L=LITTER[season],f=camera.facing??0;
+ const xStart=c.cx*CHUNK,xEnd=Math.min(S,xStart+CHUNK),yStart=c.cy*CHUNK,yEnd=Math.min(S,yStart+CHUNK);
+ const xs=f===2||f===3?-1:1,ys=f===1||f===2?-1:1;
+ const y0=ys>0?yStart:yEnd-1,yLim=ys>0?yEnd:yStart-1;
+ const x0=xs>0?xStart:xEnd-1,xLim=xs>0?xEnd:xStart-1;
+ for(let y=y0;y!==yLim;y+=ys)for(let x=x0;x!==xLim;x+=xs){
+  const i=y*S+x,road=city.roads[i],zone=city.zones[i],step=city.step(x,y);
+  tileZ=step*TERRACE_PX;
+  const p=iso(x,y),pts=[p,iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];
   const r=seeded(x*971+y*673+8),dist=Math.min(dev[i],Math.min(x,y,S-1-x,S-1-y));
   // Water (#58) is painted everywhere, developed or not; a bridge is a road on top of it.
-  if(city.terrain[i]){paintWater(x,y,r,detail);if(road){paintBridge(x,y,road,r,detail);}continue;}
+  if(city.terrain[i]===WATER){
+   paintWater(x,y,r,detail);
+   if(road){const slope=rampSlope(city,x,y);if(slope)paintRamp(x,y,road,slope,detail);else paintBridge(x,y,road,r,detail);}
+   continue;
+  }
+  const slope=road?rampSlope(city,x,y):null;
+  if(slope){paintRamp(x,y,road,slope,detail);continue;}
+  if(step>0)paintTerraceWalls(x,y,step,detail);
   const patch=!road&&!zone&&!city.cells[i]?cover?.[i]:0;
   if(dist>=3){
+   if(step>0)ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(TERRACE_TOP[season][step-1]);
    // Speckled dissolve: fewer, fainter grains further out.
    if(dist<7){const n=(7-dist)*(detail?9:4);for(let k=0;k<n;k++){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,.8+r()*1.2).fill({color:r()<.15?CONFETTI[(r()*4)|0]:0xe9d9b4,alpha:.5-dist*.05});}}
    if(patch)paintWildGround(x,y,patch,r,detail);
@@ -289,7 +369,7 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
    continue;
   }
   const sidewalk=!road&&!zone&&(isRoad(x+1,y)||isRoad(x-1,y)||isRoad(x,y+1)||isRoad(x,y-1));
-  ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(road?ROAD_FILL[road]??0xe0d8cb:sidewalk?L.walk:L.ground);
+  ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(road?ROAD_FILL[road]??0xe0d8cb:sidewalk?L.walk:step>0?TERRACE_TOP[season][step-1]:L.ground);
   if(patch)paintWildGround(x,y,patch,r,detail);
   const lot=city.buildings.get(city.cells[i]);
   if(lot?.kind==='airport'){
@@ -322,10 +402,11 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
    for(let k=0;k<3;k++)if(r()<.5){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,1.1).fill({color:CONFETTI[(r()*4)|0],alpha:.75});}
   }
  }
+ tileZ=0;
 // Closed blocks (#58) sit under a pale paper fog with soft hatching; the expansion view outlines the ones for sale.
- if(!city.open[city.blockOf(c.cx*CHUNK,c.cy*CHUNK)]){const x0=c.cx*CHUNK,y0=c.cy*CHUNK,x1=Math.min(S,x0+CHUNK),y1=Math.min(S,y0+CHUNK);
-  quad(ground,x0,y0,x1,y1,0xe4ddcf,.5);
-  if(detail)for(let k=2;k<CHUNK*2;k+=4){const a=Math.min(k,CHUNK),b=Math.max(0,k-CHUNK);line(ground,iso(x0+a,y0+b),iso(x0+b,y0+a),0xd9ccb0,.7);}}
+ if(!city.open[city.blockOf(c.cx*CHUNK,c.cy*CHUNK)]){const cx0=c.cx*CHUNK,cy0=c.cy*CHUNK,cx1=Math.min(S,cx0+CHUNK),cy1=Math.min(S,cy0+CHUNK);
+  quad(ground,cx0,cy0,cx1,cy1,0xe4ddcf,.5);
+  if(detail)for(let k=2;k<CHUNK*2;k+=4){const a=Math.min(k,CHUNK),b=Math.max(0,k-CHUNK);line(ground,iso(cx0+a,cy0+b),iso(cx0+b,cy0+a),0xd9ccb0,.7);}}
 }
 const WILD_GRASS:Record<Season,number>={spring:0xb5c797,summer:0xa7bd8e,autumn:0xb8bd88,winter:0xdce2d4};
 const WILD_FLOWERS:Record<Season,number[]>={spring:[0xeea7c1,0xfff5dc],summer:[0xa797d1,0xffed9d],autumn:[0xa887b9,0xffd57e],winter:[]};
@@ -374,11 +455,12 @@ function paintInfo(c:Chunk){
  const prev=(layer==='library'||isServiceLayer(layer))&&coveragePreview&&coveragePreview.kind===layer?coveragePreview:null;
  const library=layer==='library'?a?.library:null;
  // 公共交通 (#57, #108): stops' walking catchment, with each running line's route in its own colour on top.
- if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,data:transitLayerData(city,a.transit.plan,a.traffic.transit.segments,ROAD_REACH,iso)};
+ if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,data:transitLayerData(city,a.transit.plan,a.traffic.transit.segments,ROAD_REACH,(x,y,z=0)=>baseIso(x,y,z+surfaceElev(city,x,y)))};
  const m=layer==='library'?(prev?.cov??null):layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isServiceLayer(layer)?(prev?.cov??a?.coverage[layer]??null):a?a[layer]:null;
  if(!m&&!library&&(layer!=='traffic'||!a))return;
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
   const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3&&!(layer==='transit'&&routeOf?.data.edges.has(i)))continue;
+  tileZ=city.elev(x,y);
   if(layer==='transit'){const d=routeOf?.data;if(d&&d.colors[i]>=0)quad(g,x,y,x+1,y+1,d.colors[i],.18+.3*d.strength[i]);continue;}
   if(layer==='garbage'){const b=city.at(x,y);if(b&&trashSource(b))quad(g,x,y,x+1,y+1,ramp(trashRatio(b),true),.62);}
   else if(library&&!prev)quad(g,x,y,x+1,y+1,ramp(library.get(i)??0,false),.62);
@@ -387,10 +469,11 @@ function paintInfo(c:Chunk){
   else if(prev&&prev.gain[i])quad(g,x,y,x+1,y+1,0x6ec4a0,.75);
   else if(m[i]>=0)quad(g,x,y,x+1,y+1,ramp(m[i],BAD_HIGH.has(layer)),.62); // supply layers are -1 off their chain's buildings
  }
+ tileZ=0;
  if(layer==='transit'&&routeOf)for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
   const i=y*S+x,d=routeOf.data;
   for(const e of d.edges.get(i)??[]){g.moveTo(e.x0,e.y0).lineTo(e.x1,e.y1).stroke({color:0xfff9ec,width:e.width+2,alpha:.9,cap:'round'});g.moveTo(e.x0,e.y0).lineTo(e.x1,e.y1).stroke({color:e.color,width:e.width,cap:'round'});}
-  for(const s of d.stops.get(i)??[]){const p=iso(x+.5,y+.5);g.circle(p.x+s.offset,p.y,3.5).fill(s.color).stroke({color:0xfff9ec,width:1.5});}
+  for(const s of d.stops.get(i)??[]){const p=baseIso(x+.5,y+.5,surfaceElev(city,x+.5,y+.5));g.circle(p.x+s.offset,p.y,3.5).fill(s.color).stroke({color:0xfff9ec,width:1.5});}
  }
 }
 // Bad → middling → good: rose, butter, mint.

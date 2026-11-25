@@ -6,7 +6,7 @@
 // placed as sprites: hundreds of small vector shapes per frame cost a dense city about a fifth of its frame time (#82 perf).
 import { Container, Graphics, Rectangle, Sprite, type Renderer, type Texture } from 'pixi.js';
 import { project, viewDepth, type Facing, type Project } from './camera';
-import { ZONE_OF, housesPeople, type Building, type City } from './core';
+import { ZONE_OF, housesPeople, surfaceElev, type Building, type City } from './core';
 import { INK } from './art';
 import { hasShop } from './shops';
 import { festivalOn, localFestivalLive, type FestivalId } from './festivals';
@@ -89,7 +89,7 @@ export class Festive {
   for (const t of v.traces) {
    const x = t.at%n, y = (t.at/n)|0; if (!inView(x, y)) continue;
    const lk = hash(t.at)%3, h = look(lk);
-   this.put(this.stamp(`t|${t.kind}|${lk}`, (g, a, l) => drawTrace(g, a, l, t.kind, 0, 0, h,P)), P(x, y)); this.marks++;
+   this.put(this.stamp(`t|${t.kind}|${lk}`, (g, a, l) => drawTrace(g, a, l, t.kind, 0, 0, h,P)), P(x, y, v.city.elev(x, y))); this.marks++;
   }
   if (!on || v.zoom < .3) return;
   const th = THEME[on.fest.id], list: Building[] = [], id = on.fest.id, shrine = shrineCoverage(v.city);
@@ -106,16 +106,16 @@ export class Festive {
    this.put(this.stamp(`sh|${id}`, (_g, a, l) => {
     string(a, l, P(.60, 1.69, 33), P(1.42, 1.69, 33), th.lantern, false, 0, 5);
     stall(a, a, l, P(1.69, 1.74), th, 2);
-   }), P(bd.x, bd.y));
+   }), P(bd.x, bd.y, v.city.elev(bd.x, bd.y)));
   }
   for (const bd of list) {
    if (bd.kind === 'park' && this.pieces < MAX_PIECES) {
     this.pieces++; const lk = bd.id%2;
-    this.put(this.stamp(`p|${id}|${bd.w}|${bd.d}|${lk}`, (_g, a, l) => parkLanterns(a, l, { ...bd, x: 0, y: 0, id: lk }, th,P)), P(bd.x, bd.y));
+    this.put(this.stamp(`p|${id}|${bd.w}|${bd.d}|${lk}`, (_g, a, l) => parkLanterns(a, l, { ...bd, x: 0, y: 0, id: lk }, th,P)), P(bd.x, bd.y, v.city.elev(bd.x, bd.y)));
    }
    if (id === 'hanami' && bd.kind === 'tree' && bd.color === 1 && (hash(bd.id)%1000)/1000 < (.35+.65*v.live)*.5 && this.pieces < MAX_PIECES) {
     this.pieces++; const lk = hash(bd.id)%3;
-    this.put(this.stamp(`m|${lk}`, g => mat(g, 0, 0, look(lk),P)), P(bd.x, bd.y));
+    this.put(this.stamp(`m|${lk}`, g => mat(g, 0, 0, look(lk),P)), P(bd.x, bd.y, v.city.elev(bd.x, bd.y)));
    }
    if (draws(bd)) for (const t of streetsAround(v.city, bd)) if (!sites.has(t)) sites.set(t, bd);
   }
@@ -127,7 +127,8 @@ export class Festive {
    this.pieces++;
    const x = t%n, y = (t/n)|0, cx = bd.x+bd.w/2-x-.5, cy = bd.y+bd.d/2-y-.5, alongY = Math.abs(cx) > Math.abs(cy);
    // A string of lanterns or flags across the street, kerb to kerb (once per street and tile row).
-   const sp = acrossStreet(v.city, x, y, alongY,P);
+   const ez = surfaceElev(v.city, x+.5, y+.5);
+   const sp = acrossStreet(v.city, x, y, alongY, (px, py, pz = 0) => P(px, py, pz + ez));
    if (sp && !spans.has(sp.key)) {
     spans.add(sp.key);
     const flags = (h>>3)%3 === 0, seed = h%3, d = alongY ? P(sp.w, 0) : P(0, sp.w);
@@ -135,11 +136,11 @@ export class Festive {
    }
    const k = (h>>6)%4, sx = x+.5+(alongY ? Math.sign(cx)*.22 : 0), sy = y+.5+(alongY ? 0 : Math.sign(cy)*.22), lk = (h>>9)%LOOKS, hv = look(lk);
    if (id === 'yuki' && k < 3) {
-    this.put(this.stamp(`y|${lk}`, (g, _a, l) => snowLantern(g, l, hv,P)), P(x, y));
+    this.put(this.stamp(`y|${lk}`, (g, _a, l) => snowLantern(g, l, hv,P)), P(x, y, ez));
     this.snowLights.push(...snowLanterns(x,y,hv));
    }
-   else if (k <= 1) this.put(this.stamp(`b|${id}|${lk}`, (g, a, l) => stall(g, a, l, { x: 0, y: 0 }, th, hv)), P(sx, sy));
-   else this.put(this.stamp(`c|${lk}`, g => crowd(g, { x: 0, y: 0 }, hv)), P(x+.5, y+.5));
+   else if (k <= 1) this.put(this.stamp(`b|${id}|${lk}`, (g, a, l) => stall(g, a, l, { x: 0, y: 0 }, th, hv)), P(sx, sy, surfaceElev(v.city, sx, sy)));
+   else this.put(this.stamp(`c|${lk}`, g => crowd(g, { x: 0, y: 0 }, hv)), P(x+.5, y+.5, ez));
   }
  }
  /** Fireworks: a burst now and then on a festival night, unless the player asked for less motion. */

@@ -79,14 +79,40 @@ export function seeded(seed:number) { return () => { seed = Math.imul(1664525,se
 export const roadLine = (v:number) => v%9===4||v%9===5;
 // size is missing on saves made before M5 (always 128). terrain / open / land are missing before #58: flat, every block open.
 export type CityData = { version: 1; size?: number; roads: Uint8Array; zones: Uint8Array; buildings: Building[]; nextId: number; terrain?: Uint8Array; open?: Uint8Array; land?: Land; savings?: Uint8Array };
-// Terrain (#58): 0 flat land, 1 water. A road on water is a bridge.
-export const WATER = 1;
-export type Preset = 'plain' | 'valley' | 'bay';
-export const PRESET_LABEL: Record<Preset, string> = { plain: zh('平原'), valley: zh('河谷'), bay: zh('海湾') };
+// Terrain (#58, #233 D.3): 0 flat land, 1 water, 2 step-1 terrace (+14px), 3 step-2 terrace (+28px).
+export const WATER = 1, TERRACE1 = 2, TERRACE2 = 3, TERRAIN_MAX = 3, TERRACE_PX = 14;
+export const terrainStep = (t: number) => t === TERRACE1 ? 1 : t === TERRACE2 ? 2 : 0;
+export const terrainElev = (t: number) => terrainStep(t) * TERRACE_PX;
+export type Preset = 'plain' | 'valley' | 'bay' | 'terrace';
+export const PRESET_LABEL: Record<Preset, string> = { plain: zh('平原'), valley: zh('河谷'), bay: zh('海湾'), terrace: zh('台地') };
 // How a map's terrain was made, kept so the same seed and preset rebuild the same map.
 export type Land = { preset: Preset; seed: number; nature?: 1 };
 // Map expansion (#58): the map is cut into BLOCK×BLOCK blocks (aligned with ground chunks); open[k] = 1 when block k can be built on.
 export const BLOCK = 32;
+const RAMP_DIRS: readonly [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+export const roadConnected = (city: City, i: number, j: number) => Math.abs(terrainStep(city.terrain[i]) - terrainStep(city.terrain[j])) <= 1;
+// A road tile is a ramp when it meets a road tile one step higher; the ramp rises across the lower tile toward that neighbour.
+export function rampSlope(city: City, x: number, y: number): { dx: number; dy: number } | null {
+ if (!city.road(x, y)) return null;
+ const s = city.step(x, y);
+ let fallback: { dx: number; dy: number } | null = null;
+ for (const [dx, dy] of RAMP_DIRS) {
+  if (!city.road(x+dx, y+dy) || city.step(x+dx, y+dy) !== s+1) continue;
+  if (city.road(x-dx, y-dy)) return { dx, dy };
+  if (!fallback) fallback = { dx, dy };
+ }
+ return fallback;
+}
+export const isRoadRamp = (city: City, i: number) => rampSlope(city, i % city.size, (i / city.size) | 0) !== null;
+export function surfaceElev(city: City, x: number, y: number): number {
+ const tx = Math.floor(x), ty = Math.floor(y);
+ if (!city.inside(tx, ty)) return 0;
+ const s = city.step(tx, ty), slope = rampSlope(city, tx, ty);
+ if (!slope) return s * TERRACE_PX;
+ const fx = x - tx, fy = y - ty;
+ const u = slope.dx > 0 ? fx : slope.dx < 0 ? 1 - fx : slope.dy > 0 ? fy : 1 - fy;
+ return (s + Math.max(0, Math.min(1, u))) * TERRACE_PX;
+}
 export class City {
  readonly cells: Int32Array; readonly roads: Uint8Array; readonly zones: Uint8Array; readonly terrain: Uint8Array; readonly open: Uint8Array;
  readonly buildings = new Map<number,Building>();
@@ -102,6 +128,8 @@ export class City {
  }
  get blocks(){return Math.ceil(this.size/BLOCK);}
  water(x:number,y:number){return this.inside(x,y)&&this.terrain[y*this.size+x]===WATER;}
+ step(x:number,y:number){return this.inside(x,y)?terrainStep(this.terrain[y*this.size+x]):0;}
+ elev(x:number,y:number){return this.step(x,y)*TERRACE_PX;}
  blockOf(x:number,y:number){return Math.floor(y/BLOCK)*this.blocks+Math.floor(x/BLOCK);}
  isOpen(x:number,y:number){return this.inside(x,y)&&this.open[this.blockOf(x,y)]===1;}
  // Every tile of the rectangle is in an open block.
@@ -111,7 +139,9 @@ export class City {
  level(x:number,y:number){return this.inside(x,y)?this.roads[y*this.size+x]:0;}
  canPlace(x:number,y:number,w:number,d:number,clearWild=false) {
   if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x+w>this.size||y+d>this.size)return false;
-  for(let j=y;j<y+d;j++)for(let i=x;i<x+w;i++){const k=j*this.size+i;if(this.roads[k]||this.terrain[k]||(this.cells[k]&&!(clearWild&&this.buildings.get(this.cells[k])?.wild)))return false;}
+  const base=this.terrain[y*this.size+x];
+  if(base===WATER)return false;
+  for(let j=y;j<y+d;j++)for(let i=x;i<x+w;i++){const k=j*this.size+i;if(this.roads[k]||this.terrain[k]!==base||(this.cells[k]&&!(clearWild&&this.buildings.get(this.cells[k])?.wild)))return false;}
   return true;
  }
  place(kind:Kind,x:number,y:number,color=0,variant=0,size?:{w:number;d:number;floors:number},clearWild=false) {

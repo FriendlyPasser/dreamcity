@@ -15,16 +15,16 @@ const WALKER_BOX = {
  sitting: [7, -15, 2], commuter: [4, -19, 1],
 } as const;
 type WalkerKind = keyof typeof WALKER_BOX;
-export type VehicleSubject = Point & { id: object } &
+export type VehicleSubject = Point & { id: object; z?: number } &
  ({ kind: 'bus' | 'tram' | 'ferry'; line: string; alongX: boolean } | { kind: 'truck' | 'garbage' });
-export type WalkerSubject = Point & { id: object; kind: WalkerKind; destination?: 'highschool' };
+export type WalkerSubject = Point & { id: object; z?: number; kind: WalkerKind; destination?: 'highschool' };
 export type FollowSubject = VehicleSubject | WalkerSubject;
 
 export function hitFollow(screen: Point, camera: Camera, subjects: readonly FollowSubject[], occluded: (subject: FollowSubject) => boolean) {
  const facing = camera.facing ?? 0, iso = project(facing);
  const x = (screen.x-camera.x)/camera.zoom, y = (screen.y-camera.y)/camera.zoom;
  for (let i = subjects.length-1; i >= 0; i--) {
-  const subject=subjects[i],p=iso(subject.x,subject.y),dx=x-p.x,dy=y-p.y;
+  const subject=subjects[i],p=iso(subject.x,subject.y,subject.z??0),dx=x-p.x,dy=y-p.y;
   if(subject.kind==='bus'){
    if(!hitsBus(dx,dy,subject.alongX))continue;
   }else if(subject.kind==='tram'){
@@ -37,8 +37,8 @@ export function hitFollow(screen: Point, camera: Camera, subjects: readonly Foll
  }
 }
 
-export function followFrame(camera: Camera, target: Point, center: Point, dt: number, reduced: boolean): Camera {
- const p = project(camera.facing)(target.x,target.y), blend = reduced ? 1 : -Math.expm1(-DAMPING*dt);
+export function followFrame(camera: Camera, target: Point & { z?: number }, center: Point, dt: number, reduced: boolean): Camera {
+ const p = project(camera.facing)(target.x,target.y,target.z??0), blend = reduced ? 1 : -Math.expm1(-DAMPING*dt);
  const approach = (from: number, to: number, threshold: number) =>
   Math.abs(from-to)<threshold ? to : from+(to-from)*blend;
  const x = approach(camera.x,center.x-p.x*ZOOM,.05), y = approach(camera.y,center.y-(p.y-8)*ZOOM,.05);

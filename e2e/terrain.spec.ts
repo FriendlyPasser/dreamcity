@@ -106,3 +106,53 @@ test('示例街区：小河上的桥；在水面上种树被拒绝，跨河铺�
   await game.settled();
   const t = await game.tile(x+1, y); expect(t.road && t.water, 'a bridge').toBe(true);
 });
+
+test('台地新城：可跨一阶铺设坡道，混合高差拒绝建园，台地上可直接点击种树', async ({ page, game }) => {
+  test.setTimeout(180_000);
+  await game.boot();
+  await game.openSettings(); await page.click('#cities');
+  await page.locator('input[name="new-preset"][value="terrace"]').check();
+  await page.click('#start-guided');
+  await expect.poll(() => game.dc(d => d.land().preset)).toBe('terrace');
+  expect(await game.dc(d => d.land().terrace)).toBeGreaterThan(1000);
+  await page.mouse.click(720, 300); await page.keyboard.press('Space');
+  await expect.poll(() => game.speed()).toBe('0');
+
+  // Find an open 1-step terrace edge (clear of buildings/roads/water) to drag a ramp across and test mixed-elevation refusal.
+  const edge = await game.dc(d => {
+    for (let y = 96; y < 159; y++) for (let x = 96; x < 159; x++) {
+      const a = d.tile(x, y), b = d.tile(x + 1, y), e = d.tile(x, y + 1), c = d.tile(x + 1, y + 1);
+      if (!a.open || !b.open || !c.open || !e.open) continue;
+      if (a.water || b.water || c.water || e.water || a.road || b.road || c.road || e.road || a.kind || b.kind || c.kind || e.kind) continue;
+      if (Math.abs(a.step - b.step) === 1 && (a.step > 0 || b.step > 0)) {
+        const hi = a.step > b.step ? { x, y } : { x: x + 1, y };
+        const hiTree = a.step > b.step ? { x, y: y + 1 } : { x: x + 1, y: y + 1 };
+        if (d.tile(hiTree.x, hiTree.y).step === d.tile(hi.x, hi.y).step) return { x, y, hiTree };
+      }
+    }
+    return null;
+  });
+  expect(edge, 'open 1-step terrace edge').not.toBeNull();
+  const { x, y, hiTree } = edge!;
+  await game.look(x + 0.5, y + 0.5, 1.4);
+
+  // Building a 2×2 park straddling mixed terrace elevations is refused.
+  await game.tool('service');
+  await page.click('[data-service="park"]');
+  await game.clickTile(x, y); await game.settled();
+  expect((await game.tile(x, y)).kind).toBeUndefined();
+  await expect(page.locator('#toast')).toContainText('高差');
+
+  // Dragging a road across the 1-step terrace edge succeeds as a ramp.
+  await game.tool('road');
+  await game.drag([x, y], [x + 1, y]);
+  await game.settled();
+  expect((await game.tile(x, y)).road).toBe(true);
+  expect((await game.tile(x + 1, y)).road).toBe(true);
+
+  // Clicking on an elevated terrace tile plants a tree at the elevated tile.
+  await game.tool('tree');
+  await game.clickTile(hiTree.x, hiTree.y);
+  await game.settled();
+  expect((await game.tile(hiTree.x, hiTree.y)).kind).toBe('tree');
+});

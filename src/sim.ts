@@ -25,7 +25,7 @@ import { noChain, type ChainBalance, type ChainStats } from './goods';
 import { roadComponents, neighbours } from './traffic';
 import { roadSpec, isLevel, motorRoad } from './roads';
 import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, averageTransitFares, countTransitDay, noTransitBook, tramQuiet, recordLineRiders, type BusLine, type TransitPlan, type TransitBook } from './transit';
-import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, occOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
+import { City, createDemo, ZONE_OF, SERVICE_KINDS, TERRACE1, TERRACE2, housesPeople, offersJobs, isIndustry, isService, uses, occOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
 import { commutePenalty, computeSatisfaction, noPopFlow, worstNeed, type NeedScores, type PopFlow } from './people';
@@ -392,6 +392,8 @@ export function effectiveCoverage(city: City, kind: CoverageKind, budget: number
 export type TransitInfo = { plan: TransitPlan; riders: number[]; cover: Float32Array };
 // Land value next to water (#58): full bonus on the shore, fading out over reach tiles.
 export const WATERSIDE = { reach: 4, value: .1 };
+// Elevated terraces enjoy a scenic view bonus to land value (#233 D.3).
+export const TERRACE_VALUE = { step1: .04, step2: .08 };
 // econ (#103 step 3): the day's household and business books (wages.ts).
 // freight (#103 step 4): the day's trucks, freight cap and totals (freight.ts); trade: the day's import cost and export income
 // at each network's freight discount.
@@ -723,7 +725,8 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  for (let i = 0; i < N; i++) {
   noise[i] = clamp(noise[i], 0, 1);
   const safety = (c.police[i]+c.fire[i])/2, care = (educationCoverage[i]+c.clinic[i])/2;
-  lv[i] = clamp(lv[i]+(dist[i]===1 ? .05 : 0)+shore[i]*WATERSIDE.value+c.park[i]*.2+safety*.12+care*.12-pollution[i]*.45-noise[i]*.12, 0, 1);
+  const view = city.terrain[i] === TERRACE2 ? TERRACE_VALUE.step2 : city.terrain[i] === TERRACE1 ? TERRACE_VALUE.step1 : 0;
+  lv[i] = clamp(lv[i]+(dist[i]===1 ? .05 : 0)+shore[i]*WATERSIDE.value+view+c.park[i]*.2+safety*.12+care*.12-pollution[i]*.45-noise[i]*.12, 0, 1);
  }
  // Chains (#53, #103): a home short of food, daily goods or appliances loses mood in proportion; imports need money in the bank. supply (the layer) stays food's.
  // Wages (#103 step 3): balance once on supply alone, see what each home can pay for, and balance again when anyone is short

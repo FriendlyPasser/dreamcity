@@ -99,9 +99,9 @@ type ToolsUIActions={
 export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
  const screenWorld=(x:number,y:number)=>pickWorld(view.camera,x,y);
- const cell=(x:number,y:number)=>pickCell(view.camera,x,y);
+ const cell=(x:number,y:number)=>pickCell(view.camera,x,y,view.city);
  const clampCell=(p:Point)=>clampTo(view.city,p);
- const hitBuilding=(x:number,y:number)=>pickBuilding(view.camera,view.depthItems,x,y);
+ const hitBuilding=(x:number,y:number)=>pickBuilding(view.camera,view.depthItems,x,y,view.city);
  let eyedropper=false;
  function setEyedropper(on:boolean){
   if(eyedropper===on)return;
@@ -388,8 +388,8 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   if(view.expandView){paintExpand();return;}
   if(!view.hover){showCostTag(null);if(view.tool==='service')clearServicePreview();return;}
   const auster=!view.sim.free&&view.sim.austerity.active;
-  const tile=(x:number,y:number,c:number,a=.5)=>{const pts=[iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];view.overlay.poly(pts.flatMap(t=>[t.x,t.y])).fill({color:c,alpha:a}).stroke({color:INK,width:1,alpha:.35});};
-  if(view.tool==='road'){const [a,b]=drag?screenL(drag.start,drag.end,view.camera.facing):[view.hover,view.hover],plan=roadPlan(a,b),ruled=!!roadPlanRule(view.city,view.sim,plan,view.roadLevel);tag=roadCostTag(view.city,view.sim.money,a,b,view.roadLevel,auster,view.sim);for(const p of plan.path)tile(p.x,p.y,ruled||plan.blocked||plan.cost>view.sim.money?0xdf9696:0x9e98d6,.55);showCostTag(tag);return;}
+  const tile=(x:number,y:number,c:number,a=.5)=>{const ez=view.city.elev(x,y),pts=[iso(x,y,ez),iso(x+1,y,ez),iso(x+1,y+1,ez),iso(x,y+1,ez)];view.overlay.poly(pts.flatMap(t=>[t.x,t.y])).fill({color:c,alpha:a}).stroke({color:INK,width:1,alpha:.35});};
+  if(view.tool==='road'){const [a,b]=drag?screenL(drag.start,drag.end,view.camera.facing):[view.hover,view.hover],plan=roadPlan(a,b),ruled=!!roadPlanRule(view.city,view.sim,plan,view.roadLevel);tag=roadCostTag(view.city,view.sim.money,a,b,view.roadLevel,auster,view.sim);for(const p of plan.path)tile(p.x,p.y,ruled||plan.blocked||plan.steep||plan.cost>view.sim.money?0xdf9696:0x9e98d6,.55);showCostTag(tag);return;}
   const z=actions.zoneFor(view.tool);
   if(z||view.tool==='erase'){
    if(view.tool==='erase'&&!drag&&picked){const b=picked;tag=eraseCostTag(view.city,view.hover,view.hover,b);for(let y=b.y;y<b.y+b.d;y++)for(let x=b.x;x<b.x+b.w;x++)tile(x,y,0xe5a6a2,.6);showCostTag(tag);return;}
@@ -398,8 +398,8 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
    for(let y=r.y0;y<=r.y1;y++)for(let x=r.x0;x<=r.x1;x++)tile(x,y,z?ZONE_COLOR[z]:0xe5a6a2,.45);showCostTag(tag);return;
   }
   // The coverage layer under a facility is itself green/red, so the footprint gets a light fill and a haloed outline to stand out.
-  if(view.tool==='service'){const spot=serviceSpot(view.hover),ok=spot.ok,{x,y}=view.hover,{w,d}=spot;tag=serviceCostTag(view.city,placementSim(),view.serviceKind,view.hover);
-   const pts=[iso(x,y),iso(x+w,y),iso(x+w,y+d),iso(x,y+d)].flatMap(t=>[t.x,t.y]);
+  if(view.tool==='service'){const spot=serviceSpot(view.hover),ok=spot.ok,{x,y}=view.hover,{w,d}=spot,ez=view.city.elev(x,y);tag=serviceCostTag(view.city,placementSim(),view.serviceKind,view.hover);
+   const pts=[iso(x,y,ez),iso(x+w,y,ez),iso(x+w,y+d,ez),iso(x,y+d,ez)].flatMap(t=>[t.x,t.y]);
    view.overlay.poly(pts).fill({color:ok?0xfff8ea:0xd9534f,alpha:ok?.6:.55}).stroke({color:0xffffff,width:6,alpha:.95,join:'round'});
    view.overlay.poly(pts).stroke({color:ok?0x2f7a62:0xb53a36,width:2.5,alpha:1,join:'round'});
    updateServicePreview();showCostTag(tag);return;}
