@@ -7,6 +7,7 @@ export const EN: Record<string, string> = {
   "老街的春天": "Spring on the Old Street",
   "坡道上的海港町": "Harbor on the Hillside",
   "常规开局": "Standard Start",
+  "开局类别": "Start type",
   "故事剧本": "Story Scenarios",
   "选择剧本": "Choose a scenario",
   "开始剧本": "Start Scenario",

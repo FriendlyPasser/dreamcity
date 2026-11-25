@@ -3,7 +3,7 @@ import { SCENARIOS, scenarioIds, scenarioName, type ScenarioId } from './scenari
 import type { SimState } from './sim';
 
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector<T>(q)!;
-export const newCityTabs = () => `<div class="new-city-tabs seg" role="tablist" aria-label="${zh('新城市玩法')}">
+export const newCityTabs = () => `<div class="new-city-tabs seg" role="tablist" aria-label="${zh('开局类别')}">
  <button type="button" id="regular-tab" role="tab" aria-selected="true" aria-controls="regular-start">${zh('常规开局')}</button>
  <button type="button" id="scenario-tab" role="tab" aria-selected="false" aria-controls="scenario-start" tabindex="-1">${zh('故事剧本')}</button></div>`;
 export const scenarioPicker = () => `<div id="scenario-start" role="tabpanel" aria-labelledby="scenario-tab" hidden>
