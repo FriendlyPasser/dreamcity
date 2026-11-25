@@ -115,23 +115,21 @@ export class SaveStore {
  }
  getCity(id: string): Promise<CitySave | undefined> {
   return this.enqueue(async () => {
-   let failure: SaveError | undefined;
+   let failure: SaveError;
    try {
-    const primary = await this.readSlot(CITY_PREFIX + id);
-    if (primary) return primary;
+    return await this.readSlot(CITY_PREFIX + id);
    } catch (e) {
     failure = asSaveError(e, 'failed');
-    if (failure.kind === 'version') throw failure;
+    if (failure.kind !== 'corrupt') throw failure;
    }
-   const keys = await this.run('readonly', s => s.getAllKeys(backupKeys(id))).catch(e => { throw failure ?? e; });
+   const keys = await this.run('readonly', s => s.getAllKeys(backupKeys(id))).catch(() => { throw failure; });
    for (const key of keys.reverse()) {
     try {
      const backup = await this.readSlot(key);
      if (backup) return { ...backup, fromBackup: true };
-    } catch (e) { failure ??= asSaveError(e, 'failed'); }
+    } catch {}
    }
-   if (failure) throw failure;
-   return undefined;
+   throw failure;
   });
  }
  deleteCity(id: string): Promise<void> {

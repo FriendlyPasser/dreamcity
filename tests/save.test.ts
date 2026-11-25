@@ -121,6 +121,23 @@ test('a newer-version primary still tells the player to update instead of rollin
  await assert.rejects(store.getCity('a'), { kind: 'version' });
 });
 
+test('a transient read failure does not recover over an intact primary', async t => {
+ const idb = new IDBFactory(), store = new SaveStore(() => idb);
+ await store.putCity('a', game(30), undefined, true);
+ await store.putCity('a', game(31));
+ const get = IDBObjectStore.prototype.get;
+ let fail = true;
+ t.mock.method(IDBObjectStore.prototype, 'get', function (this: IDBObjectStore, key: IDBValidKey | IDBKeyRange) {
+  if (key === CITY_PREFIX + 'a' && fail) {
+   fail = false;
+   throw new DOMException('temporary read failure', 'UnknownError');
+  }
+  return get.call(this, key);
+ });
+ await assert.rejects(store.getCity('a'), { kind: 'failed' });
+ assert.equal((await store.getCity('a'))?.sim.day, 31);
+});
+
 test('month-end saves use the exact worker state and a refused backup cannot undo the primary', async t => {
  const idb = new IDBFactory(), store = new SaveStore(() => idb);
  const game30 = game(29);
