@@ -70,6 +70,12 @@ test('the Japanese cash warning shows months and the projected deadline', () => 
   '3か月後（建都1年目 · 12月）に資金が底をつく見込みです');
 });
 
+test('the Japanese coastal goal includes both the population and commute limits', () => {
+ const goal = messageIn('ja', '做到 1,500 人，且平均通勤不超过 12 分钟。');
+ assert.match(goal, /人口1,500人/);
+ assert.match(goal, /平均通勤時間を12分以内/);
+});
+
 test('the same resident count is formatted with English plural forms and a Japanese counter', () => {
  assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 1), '東町 · 1 resident');
  assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 3), '東町 · 3 residents');
