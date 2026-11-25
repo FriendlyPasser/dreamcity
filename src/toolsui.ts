@@ -4,6 +4,7 @@ import { setIndRate, setMaster, setResRate, type IndTaxKey } from './taxes';
 import type { WealthTier } from './core';
 import { canExpand, expandPrice, expandLeft, blockInfo, openCount } from './terrain';
 import { project, screenL, type Camera } from './camera';
+import type { DepthItem } from './depth';
 import { BLOCK, City, lPath, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { INK } from './art';
 import { effectiveCoverage, roadDistance, serviceBudget, ROAD_REACH, type SimState, type Analysis } from './sim';
@@ -74,7 +75,7 @@ type ToolsUIView={
  selectedId:number | null;
  readonly pointer:{ x: number; y: number; };
  readonly camera:Camera;
- readonly ordered:Building[];
+ readonly depthItems:readonly DepthItem[];
  readonly ledger:EditLedger;
  readonly cityVersion:number;
  readonly groundChunks:ReturnType<typeof GroundChunks>;
@@ -100,7 +101,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  const screenWorld=(x:number,y:number)=>pickWorld(view.camera,x,y);
  const cell=(x:number,y:number)=>pickCell(view.camera,x,y);
  const clampCell=(p:Point)=>clampTo(view.city,p);
- const hitBuilding=(x:number,y:number)=>pickBuilding(view.camera,view.ordered,x,y);
+ const hitBuilding=(x:number,y:number)=>pickBuilding(view.camera,view.depthItems,x,y);
  let eyedropper=false;
  function setEyedropper(on:boolean){
   if(eyedropper===on)return;

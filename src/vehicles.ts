@@ -14,6 +14,7 @@ import { cultureOpen } from './neighborhood';
 // bus (#57): the line it runs and the path indices of its stops; it pauses at each and turns round at the ends.
 // tram (#108 step 2): a bus mover that runs on rails: down the middle, never slowed by the cars, drawn as a two-car tram.
 type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; van?: boolean; truck?: boolean; garbage?: boolean; bus?: { line: number; stops: number[]; key: string; tram?: boolean; ferry?: boolean; metro?: boolean } };
+type SurfaceTransit = { x:number; y:number; alongX:boolean; forward:boolean; color:number; tram:boolean };
 const CAR_COLORS = [0xf5b3c1, 0xa3dabd, 0xb2c4f4, 0xf7d68a, 0xcdbbf2, 0xfdfaf2, 0xdf8a86];
 // Lane slot id: tile, travel direction, and which half of the tile.
 function slot(path: number[], pos: number, n: number) {
@@ -51,15 +52,16 @@ export class Vehicles {
  private paths = new Map<number, number[] | null>();
  private pathHits = 0;
  private pathMisses = 0;
- // Walkers this frame, back to front. They are tall, so main.ts sorts them in among the buildings instead of drawing them flat with the cars.
+ // Tall street movers for the building depth slots in scene.ts.
  walkers: { x: number; y: number; color: number; walked: number }[] = [];
+ surfaceTransit:SurfaceTransit[]=[];
  // Festival crowds (#82), 0..1: more people on foot (presentation only, set by main.ts from the festival's liveliness).
  crowd = 0;
  underground = false;
  constructor(private g: Graphics, private trainG?: Graphics, private metroG?: Graphics) {}
  get count() { return this.movers.length; }
  get pathStats() { return { hits: this.pathHits, misses: this.pathMisses, size: this.paths.size }; }
- clear() { this.railTime = 0; this.railCars = []; this.aircraft = []; this.movers = []; this.walkers = []; this.taken.clear(); this.paths.clear(); this.pathHits = 0; this.pathMisses = 0; this.g.clear(); this.trainG?.clear(); this.metroG?.clear(); }
+ clear() { this.railTime = 0; this.railCars = []; this.aircraft = []; this.movers = []; this.walkers = []; this.surfaceTransit = []; this.taken.clear(); this.paths.clear(); this.pathHits = 0; this.pathMisses = 0; this.g.clear(); this.trainG?.clear(); this.metroG?.clear(); }
  private pathBetween(city: City, cost: Float32Array, from: number, to: number) {
   const key = from * city.size * city.size + to;
   if (this.paths.has(key)) { this.pathHits++; return this.paths.get(key)!; }
@@ -195,6 +197,7 @@ export class Vehicles {
    return { m, x, y, alongX: heading.x!==0, forward: heading.x+heading.y>=0 };
   }).sort((p, q) => viewDepth(p.x,p.y,facing)-viewDepth(q.x,q.y,facing));
   this.walkers = [];
+  this.surfaceTransit = [];
   const rail = this.trainG ?? g; if (rail !== g) rail.clear();
   for (const t of this.railCars){const p=point(t.x,t.y);train(rail,p.x,p.y,t.alongX!==swapsAxes(facing));}
   for(const p of this.aircraft){
@@ -207,12 +210,17 @@ export class Vehicles {
   for(const {m,x,y,alongX,forward} of placed){
    if(m.bus?.metro){if(this.underground)metroTrain(this.metroG??g,m.path,m.pos,n,m.color,facing);continue;}
    if(m.walker){this.walkers.push({x,y,color:m.color,walked:m.pos});continue;}
+   if(m.bus&&!m.bus.ferry){this.surfaceTransit.push({x,y,alongX,forward,color:m.color,tram:!!m.bus.tram});continue;}
    const p=point(x,y);
-   if(m.bus)(m.bus.ferry?ferry:m.bus.tram?tram:bus)(g,p.x,p.y,alongX,m.color,forward);
+   if(m.bus)ferry(g,p.x,p.y,alongX,m.color);
    else if(m.truck)truck(g,p.x,p.y,alongX,m.color,m.garbage,forward);
    else (m.van?van:car)(g,p.x,p.y,alongX,m.color,forward);
   }
  }
+}
+export function drawSurfaceTransit(g:Graphics,m:SurfaceTransit,facing:Facing){
+ const p=viewTile(m.x,m.y,facing);
+ (m.tram?tram:bus)(g,p.x,p.y,m.alongX,m.color,m.forward);
 }
 type Faces = ReturnType<typeof faces>;
 const boxer = (g: Graphics) => (x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, c: Faces) => {

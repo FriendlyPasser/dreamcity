@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawOrder, depthKey } from '../src/core';
+import { drawOrder, depthKey, iso, type Building } from '../src/core';
+import { orderBuildings, viewDepth, viewFootprint, type Facing } from '../src/camera';
+import { depthItems, depthSlot } from '../src/depth';
+import { hitBuilding } from '../src/input';
 
 // #78 part one: large footprints draw in the right order. The rule: box a is behind box b when a lies wholly on the lower side
 // of one axis (a.x+a.w <= b.x, or a.y+a.d <= b.y) and not wholly on the higher side of the other. Only pairs that overlap on
@@ -28,6 +31,53 @@ test('draw order puts squares through 8×8 and existing 2×1 / 1×2 footprints b
  }
  assert.ok(pairs > 40000, `pairs checked: ${pairs}`);
  assert.deepEqual(wrong, []);
+});
+
+test('large rectangles use contiguous projected 1×1 columns at each facing', () => {
+ for(const [w,d] of [[6,2],[2,6],[4,3],[1,4],[4,1]])for(const f of [0,1,2,3] as const){
+  const b={x:10,y:20,w,d},box=viewFootprint(b,f);
+  const strips=depthItems([b],f).sort((a,b)=>a.left===b.left?0:a.left<b.left?-1:1);
+  assert.equal(strips.length,w+d-1);
+  assert.equal(strips[0].left,-Infinity);
+  assert.equal(strips.at(-1)!.right,Infinity);
+  for(const [i,s] of strips.entries()){
+   assert.equal(s.building,b);
+   assert.equal(s.key,depthKey(s.box));
+   assert.equal(s.box.w,1);
+   assert.equal(s.box.d,1);
+   assert.ok(s.box.x===box.x+box.w-1||s.box.y===box.y+box.d-1);
+   if(i)assert.equal(s.left,strips[i-1].right);
+  }
+ }
+ for(const [w,d] of [[1,1],[2,1],[1,2],[4,4]]){
+  const b={x:10,y:20,w,d};
+  assert.deepEqual(depthItems([b],0),[{building:b,box:b,left:-Infinity,right:Infinity,key:depthKey(b)}]);
+ }
+});
+
+test('the clicked column, not the rectangle centre, determines which building is in front', () => {
+ const home=(id:number,x:number,y:number,w:number,d:number)=>({id,x,y,w,d,kind:'home',floors:5}) as Building;
+ const wide=home(1,0,0,6,2),near=home(2,0,2,1,1),far=home(3,5,-1,1,1);
+ const buildings=orderBuildings([wide,near,far],0),columns=depthItems(buildings,0);
+ const camera={x:0,y:0,zoom:1};
+ const a=iso(.75,2.45,45),b=iso(5.4,-.35,45);
+ assert.equal(hitBuilding(camera,buildings,a.x,a.y),wide);
+ assert.equal(hitBuilding(camera,buildings,b.x,b.y),far);
+ assert.equal(hitBuilding(camera,columns,a.x,a.y),near);
+ assert.equal(hitBuilding(camera,columns,b.x,b.y),wide);
+});
+
+test('movers on either side of a tall rectangular building use the matching column’s depth at every facing', () => {
+ for(const facing of [0,1,2,3] as Facing[]){
+  const building={x:3,y:5,w:6,d:2},box=viewFootprint(building,facing),items=depthItems([building],facing);
+  for(const [x,y,front] of [[box.x+.55,box.y+box.d+.3,true],[box.x+box.w-.55,box.y-.47,false]] as const){
+   const screen=iso(x,y);
+   const index=items.findIndex(item=>screen.x>=item.left&&screen.x<item.right);
+   assert.ok(index>=0);
+   assert.equal(depthSlot(items,viewDepth(x,y,0))>index,front);
+   assert.equal(depthSlot(items,items[index].key)>index,true);
+  }
+ }
 });
 
 test('the order is a total order on the same footprints (consistent sort)', () => {

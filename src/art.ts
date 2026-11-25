@@ -1,6 +1,6 @@
 import { isLandmark } from './landmarks';
 import { isLarge, type LargeKind } from './large';
-import { Graphics, Rectangle, type Application, type Texture } from 'pixi.js';
+import { Graphics, Rectangle, Sprite, Texture, type Application } from 'pixi.js';
 import { project, viewTile, visibleWalls, type Facing } from './camera';
 import { palette, seeded, isService, ZONE_OF, housesPeople, type Building, type City, type CleanKind, type CultureKind, type Kind, type Point, type ServiceKind, type WealthTier } from './core';
 import type { Season } from './seasons';
@@ -1198,6 +1198,48 @@ function drawLandmark(g:Graphics,kind:'lighthouse'|'gallery'|'tvtower',season:Se
  return g;
 }
 type Tex={texture:Texture;x:number;y:number};
+type SpriteColumn={sprite:Sprite;left:number;right:number;frames:Map<Texture,{texture:Texture;offset:number}|null>};
+
+export class BuildingSprite extends Sprite {
+ private readonly columns=new Map<number,SpriteColumn>();
+ private readonly baseX:number;
+ constructor(art:Tex,origin:Point){
+  super(art.texture);
+  this.baseX=origin.x+art.x;this.position.set(this.baseX,origin.y+art.y);
+ }
+ column(left:number,right:number){
+  if(left===-Infinity&&right===Infinity)return this;
+  let column=this.columns.get(left);
+  if(!column){column={sprite:new Sprite(),left:left-this.baseX,right:right-this.baseX,frames:new Map()};this.columns.set(left,column);}
+  return column.sprite;
+ }
+ syncColumns(){
+  for(const {sprite,left,right,frames} of this.columns.values()){
+   const source=this.texture;
+   let frame=frames.get(source);
+   if(frame===undefined){
+    const x=Math.max(0,left),w=Math.min(source.width,right)-x;
+    frame=w>0?{offset:x,texture:new Texture({source:source.source,frame:new Rectangle(source.frame.x+x,source.frame.y,w,source.height)})}:null;
+    frames.set(source,frame);
+   }
+   sprite.visible=this.visible&&!!frame;
+   if(!frame)continue;
+   if(sprite.texture!==frame.texture)sprite.texture=frame.texture;
+   sprite.tint=this.tint;sprite.alpha=this.alpha;
+   sprite.position.set(this.x+frame.offset*this.scale.x,this.y);
+   sprite.scale.copyFrom(this.scale);
+  }
+ }
+ override destroy(){
+  for(const {sprite,frames} of this.columns.values()){
+   sprite.destroy();
+   for(const frame of frames.values())frame?.texture.destroy();
+  }
+  this.columns.clear();
+  super.destroy();
+ }
+}
+
 function drawUniversity(g:Graphics,season:Season,rand:()=>number){
  const winter=season==='winter';
  polygon(g,[iso(.06,.06),iso(3.94,.06),iso(3.94,3.94),iso(.06,3.94)],PAVING,1.6);
