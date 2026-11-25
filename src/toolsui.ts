@@ -99,8 +99,8 @@ type ToolsUIActions={
 export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
  const screenWorld=(x:number,y:number)=>pickWorld(view.camera,x,y);
- const undergroundGrid=()=>view.underground.on&&view.tool==='transit'&&(view.transitMode==='tunnel'||view.transitMode==='metrostation'||view.transitMode==='line');
- const cell=(x:number,y:number)=>pickCell(view.camera,x,y,undergroundGrid()?undefined:view.city);
+ const flatPick=()=>view.expandView||(view.underground.on&&((view.tool==='transit'&&(view.transitMode==='tunnel'||view.transitMode==='metrostation'||view.transitMode==='line'))||(view.tool==='select'&&view.layer==='transit')));
+ const cell=(x:number,y:number)=>pickCell(view.camera,x,y,flatPick()?undefined:view.city);
  const clampCell=(p:Point)=>clampTo(view.city,p);
  const hitBuilding=(x:number,y:number)=>pickBuilding(view.camera,view.depthItems,x,y,view.city);
  let eyedropper=false;
@@ -392,7 +392,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   if(view.expandView){paintExpand();return;}
   if(!view.hover){showCostTag(null);if(view.tool==='service')clearServicePreview();return;}
   const auster=!view.sim.free&&view.sim.austerity.active;
-  const tile=(x:number,y:number,c:number,a=.5)=>{const ez=undergroundGrid()?0:view.city.elev(x,y),pts=[iso(x,y,ez),iso(x+1,y,ez),iso(x+1,y+1,ez),iso(x,y+1,ez)];view.overlay.poly(pts.flatMap(t=>[t.x,t.y])).fill({color:c,alpha:a}).stroke({color:INK,width:1,alpha:.35});};
+  const tile=(x:number,y:number,c:number,a=.5)=>{const ez=flatPick()?0:view.city.elev(x,y),pts=[iso(x,y,ez),iso(x+1,y,ez),iso(x+1,y+1,ez),iso(x,y+1,ez)];view.overlay.poly(pts.flatMap(t=>[t.x,t.y])).fill({color:c,alpha:a}).stroke({color:INK,width:1,alpha:.35});};
   if(view.tool==='road'){const [a,b]=drag?screenL(drag.start,drag.end,view.camera.facing):[view.hover,view.hover],plan=roadPlan(a,b),ruled=!!roadPlanRule(view.city,view.sim,plan,view.roadLevel);tag=roadCostTag(view.city,view.sim.money,a,b,view.roadLevel,auster,view.sim);for(const p of plan.path)tile(p.x,p.y,ruled||plan.blocked||plan.steep||plan.cost>view.sim.money?0xdf9696:0x9e98d6,.55);showCostTag(tag);return;}
   const z=actions.zoneFor(view.tool);
   if(z||view.tool==='erase'){
