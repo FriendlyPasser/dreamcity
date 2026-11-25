@@ -1,7 +1,7 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
-import { City, uniso, type Building } from './core';
+import { City, uniso, type Building, type Point } from './core';
 import { project, orderBuildings, viewDepth, viewFootprint, type Camera } from './camera';
-import { ArtCache, BuildingSprite, artKey, isSeamlessPlot, plotMaskOf, INK, mix } from './art';
+import { ArtCache, BuildingSprite, artKey, isSeamlessPlot, plotMaskOf, INK, mix, LIGHTHOUSE_LANTERN } from './art';
 import { depthItems, depthSlot, transitDepthBounds, type DepthItem } from './depth';
 import { ROAD_REACH, type SimState, type Analysis } from './sim';
 import { trashRatio, trashSource } from './garbage';
@@ -17,8 +17,10 @@ import { type Season } from './seasons';
 import { Festive } from './festive';
 import { Fades } from './transitions';
 import { XRay, hidesCell } from './xray';
+import { reflectedLight, shoreTiles, type WaterLight } from './waterfx';
+import { chimneyActive } from './ambience';
 
-export type Shown={sprite:BuildingSprite;flag:BuildingSprite|null;flags:Texture[]|null;lit:BuildingSprite|null;key:string;bx:number;by:number;h:number};
+export type Shown={sprite:BuildingSprite;flag:BuildingSprite|null;flags:Texture[]|null;lit:BuildingSprite|null;key:string;bx:number;by:number;h:number;chimneys:Point[]};
 export const brighten=(c:number,k:number)=>{const m=(s:number)=>Math.round(((c>>s)&255)*(1-k)+255*k);return m(16)<<16|m(8)<<8|m(0);};
 export const SCENE=[0xfdfaf3,0xf7f2e6],hexs=(n:number)=>'#'+n.toString(16).padStart(6,'0');
 export const mul=(a:number,b:number)=>{const m=(s:number)=>Math.round(((a>>s)&255)*((b>>s)&255)/255);return m(16)<<16|m(8)<<8|m(0);};
@@ -26,6 +28,7 @@ export const mul=(a:number,b:number)=>{const m=(s:number)=>Math.round(((a>>s)&25
 type SceneView={
  readonly underground:UndergroundView;
  readonly groundLayer:Container;
+ readonly waterFxLayer:Graphics;
  readonly lampLayer:Container;
  readonly trashBags:Graphics;
  readonly cars:Graphics;
@@ -73,6 +76,48 @@ export function Scene(view:SceneView,actions:SceneActions){
  let cityVersion=0,objectsKey='',sortedKey='',sortedAll:Building[]=[];
  let items:DepthItem[]=[],anchors:Sprite[][]=[],maxItemSpan=0;
  const slicedSprites=new Set<BuildingSprite>();
+ let waterKey='',waterTime=0,snowLights:Festive['snowLights']|null=null;
+ let shores:{id?:number; light:WaterLight; tiles:ReturnType<typeof shoreTiles>}[]=[];
+ function onScreen(p:Point,margin=0){
+  const {x,y,zoom}=view.camera,sx=x+p.x*zoom,sy=y+p.y*zoom;
+  return sx>=-margin&&sx<=innerWidth+margin&&sy>=-margin&&sy<=innerHeight+margin;
+ }
+ function smokeSources(time:number){
+  const sources:Point[]=[];
+  for(const b of view.ordered){
+   if(view.born.has(b.id)||!chimneyActive(b.kind,time,view.season))continue;
+   for(const p of view.sprites.get(b.id)?.chimneys??[])if(onScreen(p,20))sources.push(p);
+  }
+  return sources;
+ }
+ function paintWater(dt:number){
+  const g=view.waterFxLayer,{camera,city,night}=view;
+  if(view.reducedMotion.matches)waterTime=0;else waterTime+=dt;
+  g.visible=night>.1&&!view.underground.on;
+  if(!g.visible)return;
+  if(waterKey!==objectsKey||snowLights!==view.festive.snowLights){
+   waterKey=objectsKey;snowLights=view.festive.snowLights;shores=[];
+   const facing=camera.facing??0;
+   for(const b of view.ordered){
+    const lit=view.sprites.get(b.id)?.lit;if(!lit)continue;
+    const tiles=shoreTiles(city,b,facing);if(!tiles.length)continue;
+    const beam=b.kind==='lighthouse',lantern=LIGHTHOUSE_LANTERN,base=beam?iso(b.x+lantern.x,b.y+lantern.y):iso(b.x+b.w/2,b.y+b.d/2);
+    const light=beam?{x:base.x,y:base.y-lantern.z}:{x:lit.x+lit.width/2,y:lit.y+lit.height/2};
+    shores.push({id:b.id,light:{base,light,width:beam?24:lit.width,color:0xffd391,beam},tiles});
+   }
+   for(const {x,y} of snowLights){
+    const tiles=shoreTiles(city,{x:Math.floor(x),y:Math.floor(y),w:1,d:1},facing);if(!tiles.length)continue;
+    const base=iso(x,y);
+    shores.push({light:{base,light:{x:base.x,y:base.y-4},width:12,color:0xffe9b5},tiles});
+   }
+  }
+  g.clear();
+  for(const {id,light,tiles} of shores){
+   if(!onScreen(light.light,40))continue;
+   const alpha=id===undefined?night:view.sprites.get(id)?.lit?.alpha??0;
+   if(alpha>0)reflectedLight(g,light,tiles,waterTime,Math.min(night,alpha)*(night-.1)/.9);
+  }
+ }
  const lookOf=(b:Building)=>b.kind==='station'?{...b,railAxis:(b.x===0||b.x+b.w===view.city.size?'x':'y') as 'x'|'y'}:isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(view.city,b)}:(b.thrivingDays??0)>=THRIVING_DAYS&&streetLayout(false).fronts.has(b.id)?{...b,shoppingFront:true}:b;
  function updateObjects(){
   const previousSeason=lastSeason,seasonChanged=lastSeason!==view.season;lastSeason=view.season;
@@ -101,7 +146,7 @@ export function Scene(view:SceneView,actions:SceneActions){
    let s=view.sprites.get(bd.id);
    if(!s||(!s.lit&&(view.night>0||view.glow>0))){
     const o=iso(bd.x,bd.y),look=lookOf(bd);
-    if(!s){const art=view.cache.get(look,view.season,actions.facadeOf(),view.camera.facing);s={sprite:new BuildingSprite(art,o),flag:null,flags:null,lit:null,key:artKey(look,view.season,actions.facadeOf(),view.camera.facing),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height};
+    if(!s){const art=view.cache.get(look,view.season,actions.facadeOf(),view.camera.facing);s={sprite:new BuildingSprite(art,o),flag:null,flags:null,lit:null,key:artKey(look,view.season,actions.facadeOf(),view.camera.facing),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height,chimneys:(art.chimneys??[]).map(p=>({x:o.x+p.x,y:o.y+p.y}))};
      if(art.flags){s.flags=[art.flags[0].texture,art.flags[1].texture];s.flag=new BuildingSprite(art.flags[0],o);}view.sprites.set(bd.id,s);}
     if(!s.lit&&(view.night>0||view.glow>0)){const lit=view.cache.lit(look,view.season,actions.facadeOf(),view.camera.facing);if(lit)s.lit=new BuildingSprite(lit,o);}
    }
@@ -144,7 +189,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   for(let start=0,used=0;start<spots.length;used++){
    const i=spots[start].slot,opacity=alpha(start);
    const g=moverPool[used]??(moverPool[used]=new Graphics());g.tint=view.tint;g.alpha=opacity;
-   do{const {m}=spots[start++];if('tram' in m)drawSurfaceTransit(g,m,facing);else drawLifeWalker(g,m,projection);}
+   do{const {m}=spots[start++];if('tram' in m)drawSurfaceTransit(g,m,facing,view.night);else drawLifeWalker(g,m,projection);}
    while(start<spots.length&&spots[start].slot===i&&alpha(start)===opacity);
    const next=anchors[i]?.find(n=>n.parent===view.objects);
    if(next)view.objects.addChildAt(g,view.objects.getChildIndex(next));else view.objects.addChild(g);
@@ -317,6 +362,8 @@ export function Scene(view:SceneView,actions:SceneActions){
   placeWalkers,
   get depthItems(){return items;},
   paintSky,
+  paintWater,
+  smokeSources,
   get streetPaint(){return streetPaint;},set streetPaint(value){streetPaint=value;},
   paintStreetNames,
   paintTrashBags

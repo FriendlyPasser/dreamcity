@@ -1,0 +1,77 @@
+import { test, expect } from './fixtures';
+import { City, WATER } from '../src/core';
+import { encodeSaveFile } from '../src/savefile';
+import { newState } from '../src/sim';
+
+test('水岸夜景：灯塔倒影、澡堂炊烟与车灯', async ({ page, game }, info) => {
+ const city=new City(),sim=newState(62),n=city.size;
+ sim.cityName='灯火水岸';sim.milestone=6;sim.money=36000;sim.day=159;
+ for(let y=0;y<n;y++)for(let x=135;x<n;x++)city.terrain[y*n+x]=WATER;
+ for(let x=0;x<135;x++)city.roads[129*n+x]=1;
+ for(let y=113;y<=142;y++)city.roads[y*n+134]=1;
+ city.place('utility',118,130,4);
+ for(let x=120;x<=128;x+=2)city.place('factory',x,130,1+x%3,0);
+ for(let x=121;x<=129;x+=2)city.place('home',x,127,x%5,2);
+ for(let y=118;y<=124;y+=2)city.place('mixed',132,y,y%5,y%3);
+ for(let y=133;y<=139;y+=2)city.place('cottage',132,y,y%5,0);
+ city.place('bathhouse',132,130,3);
+ const save=encodeSaveFile({city:city.serialize(),sim,savedAt:1});
+ await game.boot();
+ const speed=await game.speed();if(speed!=='0')await page.click(`[data-speed="${speed}"]`);
+ await page.locator('#import-file').setInputFiles({name:'waterfront.json',mimeType:'application/json',buffer:Buffer.from(save)});
+ await expect.poll(()=>game.dc(d=>d.sim.cityName)).toBe('灯火水岸');
+ await game.settled();
+ for(let i=0;i<8&&await page.locator('#guide-skip').isVisible();i++)await page.click('#guide-skip');
+ await game.look(132.5,129.5,1.55);
+ await game.tool('service');
+ await page.click('[data-service="lighthouse"]');
+ await game.clickTile(131,126);await game.settled();
+ expect((await game.tile(132,127)).kind).toBe('lighthouse');
+ await game.tool('select');
+ await game.dc(d=>{d.setDayMs([Infinity,Infinity,Infinity,Infinity]);d.setWeather('clear');d.setTime(.5);});
+ if(await game.speed()==='0')await page.click('[data-speed="1"]');
+ await expect.poll(()=>game.dc(d=>d.night)).toBe(0);
+ await expect.poll(()=>game.dc(d=>d.nightFx.smoke)).toBeGreaterThan(0);
+ await expect.poll(()=>game.dc(d=>d.time)).toBeGreaterThan(.51);
+ expect(await game.dc(d=>d.nightFx.ripples)).toBe(0);
+ await page.screenshot({path:info.outputPath('waterfront-day.png')});
+ await game.dc(d=>d.setTime(.92));
+ await expect.poll(()=>game.dc(d=>d.nightFx.smoke)).toBe(0);
+ await game.dc(d=>d.setTime(.85));
+ await expect.poll(()=>game.dc(d=>d.night)).toBeGreaterThan(.9);
+ await expect.poll(()=>game.dc(d=>d.nightFx.ripples)).toBeGreaterThan(0);
+ await expect.poll(()=>game.dc(d=>d.cars)).toBeGreaterThan(4);
+ await expect.poll(()=>game.dc(d=>d.nightFx.smoke)).toBeGreaterThan(2);
+ await expect.poll(()=>game.dc(d=>d.time)).toBeGreaterThan(.862);
+ await page.screenshot({path:info.outputPath('waterfront-night.png')});
+ await page.click('[data-speed="1"]');
+ await game.look(85,85,1.55);
+ await expect.poll(()=>game.dc(d=>d.nightFx.ripples)).toBe(0);
+ let albumRipples: number | undefined;
+ await page.exposeFunction('recordAlbumRipples',(ripples:number)=>{albumRipples=ripples;});
+ await page.evaluate(()=>{
+  const capture=HTMLCanvasElement.prototype.toDataURL;
+  HTMLCanvasElement.prototype.toDataURL=function(type,quality){
+   if(type==='image/jpeg'){
+    HTMLCanvasElement.prototype.toDataURL=capture;
+    const state=window as unknown as {dreamcity:{nightFx:{ripples:number}};recordAlbumRipples:(n:number)=>void};
+    state.recordAlbumRipples(state.dreamcity.nightFx.ripples);
+   }
+   return capture.call(this,type,quality);
+  };
+ });
+ await game.openSettings();
+ await page.click('#cities');
+ await page.click('#city-list li.current [data-album]');
+ await expect(page.locator('#album-list .now img')).toBeVisible();
+ await expect.poll(()=>albumRipples).toBeGreaterThan(0);
+ await page.locator('#album-dialog').screenshot({path:info.outputPath('waterfront-album.png')});
+ expect(await game.dc(d=>d.nightFx.ripples)).toBe(0);
+ await page.click('#album-done');
+ await page.click('#welcome-close');
+ await game.look(132.5,129.5,1.55);
+ await expect.poll(()=>game.dc(d=>d.nightFx.ripples)).toBeGreaterThan(0);
+ await game.openSettings();
+ await page.click('#daynight');
+ await expect.poll(()=>game.dc(d=>d.nightFx.ripples)).toBe(0);
+});
