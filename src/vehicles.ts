@@ -52,11 +52,13 @@ export class Vehicles {
  private paths = new Map<number, number[] | null>();
  private pathHits = 0;
  private pathMisses = 0;
+ private lastSize = 0;
  // Walkers this frame, back to front. They are tall, so main.ts sorts them in among the buildings instead of drawing them flat with the cars.
  walkers: { x: number; y: number; color: number; walked: number; subject: WalkerSubject }[] = [];
  followSubjects: VehicleSubject[] = [];
  // Festival crowds (#82), 0..1: more people on foot (presentation only, set by main.ts from the festival's liveliness).
  crowd = 0;
+ night = 0;
  underground = false;
  constructor(private g: Graphics, private trainG?: Graphics, private metroG?: Graphics) {}
  get count() { return this.movers.length; }
@@ -85,9 +87,21 @@ export class Vehicles {
  get planes() { return this.aircraft.length; }
  get metros() { return this.movers.filter(m => m.bus?.metro).length; }
  get trams() { return this.movers.filter(m => m.bus?.tram).length; }
+ soundscapeMovers(): { kind: 'tram' | 'ferry'; x: number; y: number }[] {
+  const n = this.lastSize; if (!n) return [];
+  const out: { kind: 'tram' | 'ferry'; x: number; y: number }[] = [];
+  for (const m of this.movers) {
+   if (!m.bus?.tram && !m.bus?.ferry) continue;
+   const k = Math.floor(m.pos), f = m.pos - k, a = m.path[k], b = m.path[k + 1] ?? a;
+   const ax = a % n, ay = (a / n) | 0, bx = b % n, by = (b / n) | 0;
+   out.push({ kind: m.bus.tram ? 'tram' : 'ferry', x: ax + .5 + (bx - ax) * f, y: ay + .5 + (by - ay) * f });
+  }
+  return out;
+ }
  // dt in seconds; pace 0 pauses everything. moves: the day's gate ↔ home trips (Analysis.moves). freight: the day's truck
  // trips and trucks a day (Analysis.freight).
  update(city: City, traffic: Traffic | null, dt: number, pace: number, moves: Trip[] = [], transit?: TransitPlan, freight?: { trips: Trip[]; stats: { trucks: number } }, garbage: GarbageTrip[] = [], facing: Facing = 0) {
+  this.lastSize = city.size;
   if (traffic !== this.source) {
    this.source = traffic; this.cumulative = []; this.paths.clear();
    let s = 0; for (const t of traffic?.trips ?? []) this.cumulative.push(s += t.n);
@@ -218,15 +232,35 @@ export class Vehicles {
    if(m.bus?.metro){if(this.underground)metroTrain(this.metroG??g,m.path,m.pos,n,m.color,facing);continue;}
    if(m.walker){this.walkers.push({x,y,color:m.color,walked:m.pos,subject:{id:m,kind:'commuter',x,y}});continue;}
    const p=point(x,y);
+   if(this.night>.25){
+    const length=m.bus?.ferry ? .62 : m.bus?.tram ? .5 : m.bus ? BUS_LENGTH : m.truck ? .4 : m.van ? .3 : .22;
+    vehicleLights(g,p.x,p.y,alongX,forward,length,this.night);
+   }
    if(m.bus){
     this.followSubjects.push({id:m,kind:m.bus.ferry?'ferry':m.bus.tram?'tram':'bus',line:m.bus.name,x,y,alongX});
     (m.bus.ferry?ferry:m.bus.tram?tram:bus)(g,p.x,p.y,alongX,m.color,forward);
    }else if(m.truck){
     this.followSubjects.push({id:m,kind:m.garbage?'garbage':'truck',x,y});
     truck(g,p.x,p.y,alongX,m.color,m.garbage,forward);
-   }
-   else (m.van?van:car)(g,p.x,p.y,alongX,m.color,forward);
+   }else (m.van?van:car)(g,p.x,p.y,alongX,m.color,forward);
   }
+ }
+}
+export function vehicleLights(g: Graphics, x: number, y: number, alongX: boolean, forward: boolean, length: number, night: number) {
+ if(night<=.25)return;
+ const alpha=(night-.25)/.75, dir=forward?1:-1;
+ const p=(along:number,across:number,z=0)=>iso(x+(alongX?dir*along:across),y+(alongX?across:dir*along),z);
+ const cone=(reach:number,spread:number,opacity:number)=>{
+  const a=p(length-.04,0,3),b=p(length+reach*.84,-spread*.76),c=p(length+reach,-spread*.33),
+   d=p(length+reach,spread*.33),e=p(length+reach*.84,spread*.76);
+  g.poly([a.x,a.y,b.x,b.y,c.x,c.y,d.x,d.y,e.x,e.y]).fill({color:0xffdd8a,alpha:opacity*alpha});
+ };
+ cone(1.22,.37,.20);cone(.79,.23,.24);
+ for(const side of [-.085,.085]){
+  const front=p(length+.045,side,3),rear=p(-length-.06,side,3);
+  g.circle(front.x,front.y,1.65).fill({color:0xffecae,alpha:.85*alpha});
+  g.circle(rear.x,rear.y,2.4).fill({color:0xf77973,alpha:.20*alpha});
+  g.circle(rear.x,rear.y,1.25).fill({color:0xff756a,alpha:.72*alpha});
  }
 }
 type Faces = ReturnType<typeof faces>;
