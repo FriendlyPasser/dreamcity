@@ -126,6 +126,7 @@ test('工具选项：公交（建站 / 线路 / 专用道 / 电车站 / 铺轨 /
   await page.click('[data-transit="lane"]');
   await expect(page.locator('#tool-hint')).toContainText('大道');
   await page.click('[data-transit="track"]');
+  await expect(page.locator('[data-transit="track"]')).toContainText('步行商店街');
   await expect(page.locator('#tool-hint')).toContainText('轨道');
   await page.click('[data-transit="tunnel"]');
   await expect(page.locator('#underground')).toHaveAttribute('aria-pressed', 'true');

@@ -131,6 +131,13 @@ test('track: not on 小路, the refusal says why; a second drag takes it up; unl
  const f = { ...newState(), free: 1, milestone: 0 }; pinFree(f); const m = f.money;
  assert.ok(applyEdit(c, f, { t: 'track', a: { x: 0, y: 14 }, b: { x: 20, y: 14 } }).ok); assert.equal(f.money, m, 'free build: no charge, unlocked');
 });
+test('track toast describes sharing with pedestrians only if all newly laid tiles are promenades', () => {
+ const c = new City(N), s = block(5000);
+ c.roads.set([4, 4, 1, 4], 12*N);
+ const lay = (a: number, b: number) => applyEdit(c, s, { t: 'track', a: { x: a, y: 12 }, b: { x: b, y: 12 } });
+ assert.match(lay(0, 1).msg!, /电车和行人共享步行商店街/);
+ assert.match(lay(1, 3).msg!, /电车和汽车同走一条街/);
+});
 test('tearing up the road takes the track with it, and undo brings both back; 大道 → 街道 keeps it, → 小路 does not', () => {
  const c = new City(N), s = block();
  for (let x = 0; x <= 20; x++) c.roads[12*N+x] = 3;

@@ -521,7 +521,11 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (sim.money < cost) return fail(zh`资金不够：需要 ${yuan(cost)}。`);
    sim.tracks = [...sim.tracks, ...p.add].sort((x, y) => x-y); sim.money -= cost;
    const skip = p.lanes ? zh('，小路太窄，跳过了') : p.skipped ? zh('，没有路的格子跳过了') : '';
-   return { ok: true, sound: 'road', n: p.add.length, msg: zh`铺好 ${p.add.length} 格电车轨道${skip}。轨道不占地，电车和汽车同走一条街。月维护 ${yuan(p.add.length*TRACK.upkeep)}。` };
+   const upkeep = yuan(p.add.length*TRACK.upkeep);
+   const msg = p.add.every(i => city.roads[i] === 4)
+    ? zh`铺好 ${p.add.length} 格电车轨道${skip}。轨道不占地，电车和行人共享步行商店街。月维护 ${upkeep}。`
+    : zh`铺好 ${p.add.length} 格电车轨道${skip}。轨道不占地，电车和汽车同走一条街。月维护 ${upkeep}。`;
+   return { ok: true, sound: 'road', n: p.add.length, msg };
   }
   case 'unline': {
    const l = sim.lines.find(x => x.id===e.id); if (!l) return fail(zh('这条线路已经不在了。'));
