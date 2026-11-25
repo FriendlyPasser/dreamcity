@@ -83,6 +83,7 @@
 // 50  Shopping streets (#221): optional thrivingDays on shops and mixed-use buildings; older shops start unobserved.
 // 51  Endgame milestones (#234): existing milestone IDs are unchanged.
 // 52  Monthly transit averages (#233): count only transit days observed after loading an older save.
+// 53  Pedestrian streets (#233): road level 4 and an optional fourth expense entry in the monthly accounts.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -122,7 +123,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 52;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 53;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -287,6 +288,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  49: raw => ({ ...raw, version: 50 }),
  50: raw => ({ ...raw, version: 51 }),
  51: raw => ({ ...raw, version: 52, sim: isObj(raw.sim) && isObj(raw.sim.book) ? { ...raw.sim, book: { ...raw.sim.book, ...noTransitBook() } } : raw.sim }),
+ 52: raw => ({ ...raw, version: 53 }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -300,7 +302,7 @@ export function migrate(raw: unknown, to = SAVE_VERSION): Raw {
  }
  return cur;
 }
-const ROAD_MAX = 3; // highest road level (roads.ts)
+const ROAD_MAX = 4; // highest road level (roads.ts)
 const MAX_SIZE = 1024, MIN_SIZE = 8, MAX_FLOORS = 40, MAX_SIDE = 4, ZONES = 9;
 const int = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
 const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
@@ -446,13 +448,13 @@ function checkMonthDetail(raw: unknown): MonthBreakdown {
  for (const k of DETAIL_NUMS) if (!fin(raw[k]) || (raw[k] as number) < 0) corrupt(zh`模拟状态 history.detail.${k} 无效`);
  if (raw.touristTax !== undefined && (!fin(raw.touristTax) || (raw.touristTax as number) < 0 || (raw.touristTax as number) > (raw.taxC as number))) corrupt(zh('模拟状态 history.detail.touristTax 无效'));
  const rl = raw.roadByLevel;
- if (!Array.isArray(rl) || rl.length !== 3 || !rl.every(v => fin(v) && (v as number) >= 0)) return corrupt(zh('模拟状态 history.detail.roadByLevel 无效'));
+ if (!Array.isArray(rl) || (rl.length !== 3 && rl.length !== 4) || !rl.every(v => fin(v) && (v as number) >= 0)) return corrupt(zh('模拟状态 history.detail.roadByLevel 无效'));
  if (!isObj(raw.svc)) return corrupt(zh('模拟状态 history.detail.svc 无效'));
  for (const k of SERVICE_KINDS) if (!fin(raw.svc[k]) || (raw.svc[k] as number) < 0) corrupt(zh`模拟状态 history.detail.svc.${k} 无效`);
  return {
   touristTax: fin(raw.touristTax) && (raw.touristTax as number) >= 0 ? raw.touristTax as number : 0,
   taxR: raw.taxR as number, taxC: raw.taxC as number, taxI: raw.taxI as number, fares: raw.fares as number, rewards: raw.rewards as number,
-  roads: raw.roads as number, roadByLevel: [rl[0] as number, rl[1] as number, rl[2] as number],
+  roads: raw.roads as number, roadByLevel: rl.slice() as MonthBreakdown['roadByLevel'],
   svc: Object.fromEntries(SERVICE_KINDS.map(k => [k, (raw.svc as Raw)[k] as number])) as Record<ServiceKind, number>,
   freight: raw.freight as number, trees: raw.trees as number, transit: raw.transit as number,
   loanInterest: raw.loanInterest as number, loanRepay: raw.loanRepay as number,

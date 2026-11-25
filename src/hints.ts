@@ -159,7 +159,7 @@ export function dueHints(ctx: HintContext): Hint[] {
   push({
    id: 'road',
    title: zh('这条路有点堵了'),
-   body: zh`道路分小路、街道、大道三级（容量 ${ROAD_LEVELS[2].capacity} / ${ROAD_LEVELS[1].capacity} / ${ROAD_LEVELS[3].capacity}）。选「道路」切到「大道」，直接拖过旧路就能升级，只收差价（¥${ROAD_LEVELS[3].cost - ROAD_LEVELS[1].cost}–¥${ROAD_LEVELS[3].cost - ROAD_LEVELS[2].cost}/格）。`,
+   body: zh`能通汽车的小路、街道、大道容量分别是 ${ROAD_LEVELS[2].capacity} / ${ROAD_LEVELS[1].capacity} / ${ROAD_LEVELS[3].capacity}。选「道路」切到「大道」，直接拖过旧路就能升级，只收差价（¥${ROAD_LEVELS[3].cost - ROAD_LEVELS[1].cost}–¥${ROAD_LEVELS[3].cost - ROAD_LEVELS[2].cost}/格）。`,
    goLabel: zh('带我去'),
    target: { spot: tileSpot(rx, ry), layer: 'traffic', tool: 'road', what: zh('拥堵路段') },
   });
@@ -255,7 +255,7 @@ export function helpParagraphs(): { lead: string; items: { title: string; body: 
   items: [
    {
     title: zh('道路与城外连接'),
-    body: zh`建筑在道路 ${ROAD_REACH} 格以内生长；通到地图边缘的道路是城外出入口，只有连着出入口的街区才能搬来新居民并买卖货物。道路分小路（¥${ROAD_LEVELS[2].cost}/格 · 容量 ${ROAD_LEVELS[2].capacity}）、街道（¥${ROAD_LEVELS[1].cost}/格 · ${ROAD_LEVELS[1].capacity}）和大道（¥${ROAD_LEVELS[3].cost}/格 · ${ROAD_LEVELS[3].capacity}），直接拖过已有道路就能改建、只收差价；拖过水面会自动架桥（每格多 ¥${BRIDGE_EXTRA}）。`,
+    body: zh`建筑在道路 ${ROAD_REACH} 格以内生长；通到地图边缘的道路是城外出入口。小路（¥${ROAD_LEVELS[2].cost}/格）、街道（¥${ROAD_LEVELS[1].cost}/格）和大道（¥${ROAD_LEVELS[3].cost}/格）可通汽车与货车；步行商店街（¥${ROAD_LEVELS[4].cost}/格）可铺电车轨道。拖过已有道路改建只收差价，拖过水面会自动架桥（每格多 ¥${BRIDGE_EXTRA}）。`,
    },
    {
     title: zh('分区、食物与三条产业链'),

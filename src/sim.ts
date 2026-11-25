@@ -19,11 +19,11 @@ import { FESTIVAL_FUND, FUNDING_KEYS, fundingOf, monthFunding, newFunding, noFun
 import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryGrowthMultiplier, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_FESTIVAL_BOOST } from './neighborhood';
 import type { FoodBalance, FoodStats } from './food';
 import { recordShopDay } from './shoppingstreet';
-import { freightFlow, freightNets, netCargo, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
+import { freightFlow, freightFrontages, freightNets, netCargo, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
 import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains } from './chains';
 import { noChain, type ChainBalance, type ChainStats } from './goods';
 import { roadComponents, neighbours } from './traffic';
-import { roadSpec, isLevel } from './roads';
+import { roadSpec, isLevel, motorRoad } from './roads';
 import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, averageTransitFares, countTransitDay, noTransitBook, tramQuiet, recordLineRiders, type BusLine, type TransitPlan, type TransitBook } from './transit';
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, occOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
@@ -118,7 +118,7 @@ export const EVENT_SALT = 0x5bd1e995;
 // Reconciled integer breakdown stored at month end (#112) so category trends & explanations need no guesswork.
 export type MonthBreakdown = {
  taxR: number; taxC: number; taxI: number; fares: number; rewards: number; touristTax?: number;
- roads: number; roadByLevel: [number, number, number];
+ roads: number; roadByLevel: [number, number, number, number?];
  svc: Record<ServiceKind, number>; freight: number; trees: number; transit: number;
  loanInterest: number; loanRepay: number;
  installments?: number; reserveInterest?: number;
@@ -407,6 +407,8 @@ type AnalysisCache = {
  routes: ReturnType<typeof gateRoutes>;
  entry: Int32Array<ArrayBuffer>;
  comp: ReturnType<typeof roadComponents>;
+ truckComp: ReturnType<typeof roadComponents>;
+ truckAccess: ReturnType<typeof roadAccess>;
  terrain: Uint8Array;
  shore: Float32Array<ArrayBuffer> | null;
  services: Partial<Record<ServiceKind, CachedService>>;
@@ -418,7 +420,7 @@ type AnalysisCache = {
  coverCells: Int32Array;
  transitCover: ReturnType<typeof transitCover> | null;
  freightSig: number[];
- freightNets: ReturnType<typeof freightNets> | null;
+ freightNetwork: { nets: ReturnType<typeof freightNets>; frontages: ReturnType<typeof freightFrontages> } | null;
 };
 const ANALYSIS_CACHE = new WeakMap<City, AnalysisCache>();
 const KIND_CODE = new Map<string, number>();
@@ -488,20 +490,25 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  let cache = useCache ? ANALYSIS_CACHE.get(city) : undefined;
  const roadsChanged = !cache || cache.size !== n || !sameU8(city.roads, cache.roads);
  let dist: ReturnType<typeof roadDistance>, access: ReturnType<typeof roadAccess>, routes: ReturnType<typeof gateRoutes>, entry: Int32Array<ArrayBuffer>, comp: ReturnType<typeof roadComponents>;
+ let truckComp: ReturnType<typeof roadComponents>, truckAccess: ReturnType<typeof roadAccess>;
  const tRoads0 = timing ? performance.now() : 0;
  if (useCache && !roadsChanged && cache) {
   dist = cache.dist.slice(); access = cache.access; routes = cache.routes; entry = cache.entry.slice(); comp = cache.comp;
+  truckComp = cache.truckComp; truckAccess = cache.truckAccess;
  } else {
   dist = roadDistance(city); access = roadAccess(city, ROAD_REACH); routes = gateRoutes(city); entry = new Int32Array(N);
   for (let i = 0; i < N; i++) entry[i] = access[i] >= 0 ? routes.dist[access[i]] : -1;
   comp = roadComponents(city);
+  const promenades = city.roads.includes(4);
+  truckComp = promenades ? roadComponents(city, motorRoad) : comp;
+  truckAccess = promenades ? roadAccess(city, ROAD_REACH, motorRoad) : access;
   if (useCache) {
    const next: AnalysisCache = {
-    size: n, roads: city.roads.slice(), dist: dist.slice(), access, routes, entry: entry.slice(), comp,
+    size: n, roads: city.roads.slice(), dist: dist.slice(), access, routes, entry: entry.slice(), comp, truckComp, truckAccess,
     terrain: new Uint8Array(0), shore: null, services: {},
     stampSig: [], stamps: null, transitKey: '', transitPlan: null,
     coverZones: new Uint8Array(0), coverCells: new Int32Array(0), transitCover: null,
-    freightSig: [], freightNets: null,
+    freightSig: [], freightNetwork: null,
    };
    cache = next;
    ANALYSIS_CACHE.set(city, next);
@@ -539,7 +546,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   if (sMatch && sk === prevStamp.length) stampsHit = !roadsChanged;
   else if (sMatch) stampNums = prevStamp.slice(0, sk);
   freightNums = fNums;
-  freightHit = !roadsChanged && !!cache.freightNets && sameNums(prevFreight, fNums);
+  freightHit = !roadsChanged && !!cache.freightNetwork && sameNums(prevFreight, fNums);
 
   const res: Partial<Record<ServiceKind, number[]>> = {};
   for (const k of SVC_KIND_SET) {
@@ -587,7 +594,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
 
  // Utilities: any lot within reach of a street is connected; the share of demand the plants can meet is its supply.
  const tUtil0 = timing ? performance.now() : 0;
- const garbage = planGarbage(city, serviceBudget(s, 'garbage'), s.sorting ?? false, access, comp, coverage.garbage, ROAD_REACH, (b, radius) => reach(city, radius, [b]));
+ const garbage = planGarbage(city, serviceBudget(s, 'garbage'), s.sorting ?? false, access, truckAccess, truckComp, coverage.garbage, ROAD_REACH, (b, radius) => reach(city, radius, [b]));
  const utility = utilitySupply(city, serviceBudget(s, 'utility')); utility.capacity += garbage.power;
  const share = utility.capacity<=0 ? 0 : utility.demand<=utility.capacity ? 1 : utility.capacity/utility.demand;
  coverage.utility = new Float32Array(N); if (share>0) for (let i = 0; i < N; i++) if (dist[i]<=ROAD_REACH) coverage.utility[i] = share;
@@ -692,15 +699,18 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  // Chains (#53, #103) balance before the commute: the first balance is on supply alone (no money yet), and its trucks (#103
  // step 4) are on the roads when commuters pick their routes. A dock is a way out for goods (not for newcomers).
  const tChains10 = timing ? performance.now() : 0;
- let nets: ReturnType<typeof freightNets>;
- if (useCache && cache && freightHit && cache.freightNets) {
-  nets = cache.freightNets;
+ let freightNetwork: NonNullable<AnalysisCache['freightNetwork']>;
+ if (useCache && cache && freightHit && cache.freightNetwork) {
+  freightNetwork = cache.freightNetwork;
  } else {
-  nets = freightNets(city, comp, access);
-  if (useCache && cache && freightNums) { cache.freightSig = freightNums; cache.freightNets = nets; }
+  const frontages = freightFrontages(city, truckComp);
+  freightNetwork = { frontages, nets: freightNets(city, truckComp, frontages) };
+  if (useCache && cache && freightNums) { cache.freightSig = freightNums; cache.freightNetwork = freightNetwork; }
  }
- const gateOk = (r: number) => routes.dist[r] >= 0 || !!nets.get(comp[r])?.docks, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
- const first = balanceChains(city, comp, access, gateOk, canImport, undefined, nets, garbage.raw), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), access, comp, nets);
+ const { nets, frontages } = freightNetwork;
+ const gateOk = (r: number) => { const net = nets.get(truckComp[r]); return !!(net?.lanes || net?.docks); }, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
+ const localRoads = truckComp === comp ? undefined : { comp, access };
+ const first = balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads), trucks = freightFlow(city, CHAINS.map(k => first[k.id]), truckAccess, truckComp, nets, frontages);
  if (timing) timing.chains1 = performance.now() - tChains10;
 
  const tTraffic0 = timing ? performance.now() : 0;
@@ -720,12 +730,12 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  // of money, so shops and imports follow what residents buy.
  const tChains20 = timing ? performance.now() : 0;
  const budgets = homeBudgets(city, traffic.employment, first, taxes, funding.childcare);
- const bal = budgets.afford.size ? balanceChains(city, comp, access, gateOk, canImport, budgets.afford, nets, garbage.raw) : first;
+ const bal = budgets.afford.size ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, budgets.afford, nets, garbage.raw, localRoads) : first;
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
  const final = CHAINS.map(k => bal[k.id]), freight: FreightInfo = { ...trucks, stats: { ...freightFlowStats(final, nets), trucks: trucks.stats.trucks }, cargo: netCargo(final) }, trade = tradeNets(bal);
  const econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend, plan, access, traffic.transit.lines);
  if (city.buildings.size) {
-  const air = airExportBooks(city, bal.appl, econ, taxes, comp);
+  const air = airExportBooks(city, bal.appl, econ, taxes, truckComp);
   trade.exports += air.premium;
  }
  const touristTax = touristSpending(city, econ, visitors.tourists, taxes.c, access, comp);
@@ -1068,9 +1078,9 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
    ...(totalFunding(funding) ? { funding } : {}),
   };
   const [taxC, taxI] = apportion(s.ledger.tax-s.ledger.taxR, [bm.c, bm.i]);
-  const roadRaw = [0, 0, 0];
+  const roadRaw = [0, 0, 0, 0];
   for (const r of city.roads) if (r) roadRaw[(isLevel(r) ? r : 1)-1] += roadSpec(r).upkeep;
-  const roadByLevel = apportion(s.ledger.roads, roadRaw) as [number, number, number];
+  const roadByLevel = apportion(s.ledger.roads, roadRaw[3] ? roadRaw : roadRaw.slice(0, 3)) as MonthBreakdown['roadByLevel'];
   const svcWeights = [...SERVICE_KINDS.map(kind => c.upkeepByService[kind]*(sameBudget ? s.budget : serviceBudget(s, kind))), c.freightUpkeep*s.budget];
   const svcAlloc = apportion(s.ledger.services, svcWeights);
   const svc = Object.fromEntries(SERVICE_KINDS.map((kind, idx) => [kind, svcAlloc[idx]])) as Record<ServiceKind, number>;

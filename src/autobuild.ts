@@ -6,6 +6,7 @@ import { garbagePower } from './garbage';
 import { expandRule, zoneRule } from './challenges';
 import { austerityBuildRefusal } from './loans';
 import { neighbours, roadAccess, roadComponents } from './traffic';
+import { motorRoad } from './roads';
 import { developmentRoad, repairRoad, roadReservations } from './autobuildroads';
 
 export const AUTO_BUILD_STRATEGIES = ['standard', 'green', 'low-medium'] as const;
@@ -118,7 +119,10 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  const wastePower=[...city.buildings.values()].some(b=>b.kind==='incinerator');
  const supply=utilitySupply(city,serviceBudget(sim,'utility'));
  const wasteBudget=serviceBudget(sim,'garbage');
- if(wastePower)supply.capacity+=garbagePower(city,wasteBudget,sim.sorting,access,comp);
+ if(wastePower){
+  const promenades=city.roads.includes(4);
+  supply.capacity+=garbagePower(city,wasteBudget,sim.sorting,promenades?roadAccess(city,ROAD_REACH,motorRoad):access,promenades?roadComponents(city,motorRoad):comp);
+ }
  const needsUtility=supply.capacity<=supply.demand;
  if(!zones.length && !needsUtility)return noDemand();
  const reserve=SERVICES.utility.upkeep+(needsUtility?SERVICES.utility.cost:0);

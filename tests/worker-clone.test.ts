@@ -18,6 +18,20 @@ function host() {
 }
 const cloneAll = (posted: FromHost[]) => { for (const m of posted) assert.doesNotThrow(() => structuredClone(m), `${m.type} must be clonable`); };
 
+test('worker edits and dump preserve pedestrian streets through structured clone', () => {
+ const { h, posted } = host(), c = createEmpty(32), s = newState();
+ c.roads.fill(1, 10*32, 11*32);
+ h.handle({ type: 'speed', speed: 0 });
+ h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s }); h.tick(0);
+ h.handle({ type: 'edit', seq: 2, edit: { t: 'road', a: { x: 4, y: 10 }, b: { x: 8, y: 10 }, level: 4 } }); h.tick(0);
+ const ack = posted.find(m => m.type === 'ack' && m.seq === 2);
+ assert.ok(ack?.type === 'ack' && ack.result.ok);
+ h.handle({ type: 'dump', id: 4 });
+ const dump = structuredClone(posted.find((m): m is Extract<FromHost, { type: 'dump' }> => m.type === 'dump')!);
+ assert.deepEqual(Array.from(dump.city.roads.slice(10*32+3, 10*32+10)), [1, 4, 4, 4, 4, 4, 1]);
+ cloneAll(posted);
+});
+
 test('installment placement acknowledgement, full/incremental snapshots and dump retain independent plans', () => {
  const { h, posted } = host(), c = createEmpty(32), s = newState(); s.milestone = 6;
  c.roads.fill(1, 10*32, 11*32);
