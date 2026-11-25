@@ -12,6 +12,10 @@ test('tall buildings in front of the cursor fade while building or holding X',as
  await game.tool('road');
  await page.mouse.move(behind.x+1,behind.y+1);
  await expect.poll(()=>game.dc(d=>d.xray.faded)).toContain(tower.building);
+ // Turning the camera and back with the mouse still keeps aiming at the cell under the pointer.
+ await page.keyboard.press('e');await page.keyboard.press('q');
+ await expect.poll(()=>game.dc(d=>d.camera.facing??0)).toBe(0);
+ await expect.poll(()=>game.dc(d=>d.xray.faded)).toContain(tower.building);
  await page.mouse.move(front.x,front.y);
  await expect.poll(()=>game.dc(d=>d.xray.faded)).toEqual([]);
  await game.tool('select');
