@@ -54,6 +54,7 @@ import { Festive } from './festive';
 import { festivalOn, festivalSummary, liveliness } from './festivals';
 import { Input, bindCelebrationInput } from './input';
 import { Sound } from './audio';
+import { wireSoundControls } from './soundui';
 import { MILESTONES, UNLOCK_LABEL, counts, canUse, levelFor, unlockLevel, type Milestone } from './progress';
 
 import './style.css';
@@ -438,18 +439,10 @@ function keepAlbumPhoto(id:string,level:number,name:string){
  saveStore.addAlbumPhoto(id,{level,name,day:shot.day,pop:shot.pop,season,image:shot.image}).catch(e=>fail(zh`相册照片没存上：${saveErrorText(e)}。`));
 }
 wireAlbum({load:id=>saveStore.getAlbum(id),now:albumShot,status,fail});
-// Audio can only start after a user gesture.
-window.addEventListener('pointerdown',()=>sound.start(),{capture:true});
-function toggleSound(){sound.start();sound.setMuted(!sound.muted);const b=$('#sound');b.classList.toggle('muted',sound.muted);b.setAttribute('aria-pressed',String(!sound.muted));status(sound.muted?zh('已静音。'):zh('声音已打开。'));showVolume();}
+const toggleSound=wireSoundControls(sound,status);
 // Hide every HUD panel so the whole city shows; the toggle itself stays in the top-right corner.
 function toggleUI(){const hide=!document.body.classList.contains('ui-hidden');if(hide){cityUI.closeDrawers();hideBuildingCard();}document.body.classList.toggle('ui-hidden',hide);const b=$('#hide-ui');b.innerHTML=hide?ICON.eyeOff:ICON.eye;b.setAttribute('aria-pressed',String(hide));const t=hide?zh('显示界面 · H'):zh('隐藏界面 · H');b.title=t;b.setAttribute('aria-label',t);}
 $('#hide-ui').onclick=toggleUI;
-$('#sound').onclick=toggleSound;$('#sound').classList.toggle('muted',sound.muted);$('#sound').setAttribute('aria-pressed',String(!sound.muted));
-// Volume slider in settings (#76), saved on this machine beside the mute switch. Moving it while muted turns the sound back on.
-const volumeIn=$<HTMLInputElement>('#volume');
-function showVolume(){const pct=Math.round(sound.volume*100);volumeIn.value=String(pct);$('#volume-v').textContent=sound.muted?zh('静音'):`${pct}%`;volumeIn.setAttribute('aria-valuetext',sound.muted?zh`静音（${pct}%）`:`${pct}%`);}
-volumeIn.oninput=()=>{sound.start();sound.setVolume(Number(volumeIn.value)/100);if(sound.muted)toggleSound();showVolume();};
-showVolume();
 function setAlwaysDay(on:boolean){ambience.alwaysDay=on;localStorage.setItem('dreamcity.alwaysDay',on?'1':'0');const b=$('#daynight');b.textContent=on?zh('☀ 一直白天'):zh('☾ 昼夜交替');b.setAttribute('aria-pressed',String(!on));}
 $('#daynight').onclick=()=>setAlwaysDay(!ambience.alwaysDay);setAlwaysDay(localStorage.getItem('dreamcity.alwaysDay')==='1');
 const dialogOpen=()=>albumDialog().open||cityUI.dialog.open||cityUI.welcome.open||cityUI.confirmDlg.open||eventDlg.open||industryDialog().open||serviceDialog().open||peopleDialog().open||ledgerDialog().open;
@@ -542,6 +535,7 @@ function ambientFrame(dt:number){
  if((night>0)!==scene.litShown){scene.litShown=night>0;scene.updateObjects();}
  scene.applyLight();scene.paintSky();
  sound.ambient({night,rain:ambience.mix.rain,traffic:speed?analysis?.traffic.commuters??0:0,running:speed>0});
+ sound.soundtrack({time:ambience.time,night,rain:ambience.mix.rain,season,population:sim.pop});
  const text=`${night>.5?'☾':ambience.mix.rain>.5?'☂':ambience.mix.snow>.5?'❄':'☀'} ${clockLabel(ambience.time)} · ${SEASON_LABEL[season]} · ${WEATHER_LABEL[ambience.weather]}`;
  if(text!==clockText){clockText=text;$('#clock').textContent=text;}
 }
