@@ -171,7 +171,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  if(ev.monthEnd)saves.autoSave();
  // A challenge met (#84): said once and last (a festival line in the same days would hide it), with the stamp in the city list.
  if(ev.challenge){const ch=challengeById(ev.challenge);if(ch){status(zh`挑战「${ch.name}」完成了，用了 ${s.sim.chMonths} 个月。城市列表里盖上了章。`);sound.milestone();party('small');}}
- const due=timelapse.observe(ledger.loadSeq,s.sim.day,ev.days>0,use==='current'&&!!list&&!photoOn()); if(use==='stale'||!list)return;
+ const due=timelapse.observe(ledger.loadSeq,s.sim.day,ev.days>0,use==='current'&&!!list&&!!cityId&&!photoOn()); if(use==='stale'||!list)return;
  workerStepMs=s.stepMs;
  const now=performance.now();
  // New buildings rise and settle (growth.ts); with reduced motion they appear at full height at once.

@@ -92,7 +92,7 @@ export async function openAlbum(city: { id: string; name: string }, current: boo
  if (open !== request) return;
  stopReplay(); releaseFrames();
  frames = timeline ?? [];
- $('#timelapse-empty').textContent = timeline ? zh('还没有年度照片，每年 3 月 1 日会自动拍一张。') : zh('暂时读不出年度照片。');
+ $('#timelapse-empty').textContent = timeline ? zh('还没有年度照片，每年从 3 月 1 日起会自动拍一张。') : zh('暂时读不出年度照片。');
  cityName = city.name
  shown = list.map(p => ({ ...photoCaption(p), image: p.image }))
  const now = current ? hooks.now() : null

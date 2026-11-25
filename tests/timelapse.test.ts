@@ -30,6 +30,18 @@ test('timelapse falls back to JPEG when WebP encoding returns PNG', () => {
  assert.deepEqual(checkTimelapse([frame(0), jpeg]), [frame(0), jpeg]);
 });
 
+test('timelapse catches up after a skipped March 1, but never in the next city year', () => {
+ const clock = new TimelapseClock();
+ assert.equal(clock.observe(1, march(0)-1, true, true), null);
+ assert.equal(clock.observe(1, march(0)+3, true, true), march(0)+3);
+ assert.equal(clock.observe(1, 359, true, true), null, 'only one photo for the year');
+ assert.equal(clock.observe(1, march(1)+50, true, false), null);
+ assert.equal(clock.observe(1, 710, false, true), 710, 'a pending photo can be taken later in that year');
+ assert.equal(clock.observe(1, march(2)+1, true, false), null);
+ assert.equal(clock.observe(1, 1080, true, true), null, 'do not carry a pending photo into the next year');
+ assert.equal(clock.observe(1, march(3)+1, true, true), march(3)+1);
+});
+
 test('timelapse retains the first WebP for each year and evicts the oldest frames to meet both bounds', () => {
  const oldest = frame(0), first = frame(1), later = { ...frame(1, 9), day: march(1)+1 };
  assert.deepEqual(checkTimelapse([first, oldest, later, null, { ...frame(2), image: new Blob(['png'], { type: 'image/png' }) }]), [oldest, first]);
