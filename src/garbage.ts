@@ -31,8 +31,9 @@ export function garbagePower(city: City, budget: number, sorting: boolean, truck
 export function planGarbage(city: City, budget: number, sorting: boolean, access: Int32Array, truckAccess: Int32Array, truckComp: Int32Array, coverage: Float32Array, walkReach: number, reach: (b: Building, radius: number) => Float32Array, powerOnly=false): GarbagePlan {
  const out: GarbagePlan = { processed: new Map(), consumed: new Map(), collected: new Map(), removed: new Map(), recyclable: new Map(), raw: new Map(), power: 0, flow: new Float32Array(powerOnly?0:city.size*city.size), trips: [] };
  const share = sorting ? .6 : .25;
- const buildings = [...city.buildings.values()].sort((a, b) => a.id-b.id), stations = buildings.filter(b => b.kind === 'garbage');
+ const stations = [...city.buildings.values()].filter(b => b.kind === 'garbage').sort((a, b) => a.id-b.id);
  if (!stations.length) return out;
+ const buildings = [...city.buildings.values()].sort((a, b) => a.id-b.id);
  const net = (b: Building) => { const r = buildingAccess(city, b, truckAccess); return r < 0 ? -1 : truckComp[r]; };
  const processors = buildings.filter(b => isWaste(b.kind) && b.kind !== 'garbage' && net(b) >= 0);
  for (const station of stations) {

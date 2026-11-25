@@ -978,13 +978,16 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  // A home or shop abandoned on polluted land is reclaimed by nature: every tile of its footprint turns into a tree.
  // Homes only fill with newcomers (#53): today's migrants go to homes on a network that reaches a gate, nearest gate first;
  // a home that is cut off, or still waiting its turn, keeps its residents. Leaving needs no room.
- const list = [...city.buildings.values()].filter(b => ZONE_OF[b.kind]>0);
- const targets = new Map(list.map(b => [b.id, targetOcc(b, a, s)])), want: { b: Building; e: number; room: number }[] = [];
- s.migrants = migrantRoom(s, a.gates, arrivalSites(city).filter(s => s.station).length, commutePressure(s.pop), a.traffic.avgCommute);
+ const list: Building[] = [], targets: number[] = [];
+ for (const b of city.buildings.values()) if (ZONE_OF[b.kind]>0) { list.push(b); targets.push(targetOcc(b, a, s)); }
+ const want: { b: Building; e: number; room: number }[] = [];
+ const stations = arrivalSites(city).filter(s => s.station).length;
+ s.migrants = migrantRoom(s, a.gates, stations, commutePressure(s.pop), a.traffic.avgCommute);
  const gone = new Map<number, number>();
- for (const b of list) {
+ for (let i = 0; i < list.length; i++) {
+  const b = list[i];
   recordShopDay(b, a.food);
-  const target = targets.get(b.id)!, o = occOf(b), next = Math.abs(target-o) < .02 ? target : o+Math.sign(target-o)*.02;
+  const target = targets[i], o = occOf(b), next = Math.abs(target-o) < .02 ? target : o+Math.sign(target-o)*.02;
   if (housesPeople(ZONE_OF[b.kind]) && next > o) { const e = buildingEntry(a.entry, n, b); if (e >= 0) want.push({ b, e, room: (next-o)*uses(b).r }); continue; }
   if (housesPeople(ZONE_OF[b.kind]) && next < o) {
    const lost = (o-next)*uses(b).r;
@@ -1064,7 +1067,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  { const t = a.trade; s.trade = { imports: s.trade.imports+t.imports, exports: s.trade.exports+t.exports }; }
  s.freight = { ...a.freight.stats };
  s.demand = computeDemand(c, s.taxes, s.happiness, s);
- if (arrivalSites(city).some(s => s.station)) s.demand.c = Math.min(1, s.demand.c+.05);
+ if (stations) s.demand.c = Math.min(1, s.demand.c+.05);
  s.pop = c.pop; s.jobs = c.cJobs+c.iJobs;
  const moneyPreRew = s.money;
  res.milestones = advanceMilestone(s, !limitsOf(s).noRewards);

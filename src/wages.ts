@@ -9,7 +9,7 @@
 //   no further (it never closes on its losses alone).
 import { ZONE_OF, housesPeople, offersJobs, uses, type City } from './core';
 import { CHAINS, type Chains } from './chains';
-import { importShare, shelfPrice, tradePrice, type ChainBalance, type ChainGroup } from './goods';
+import { importShare, shelfPrice, tradePrice, type ChainBalance } from './goods';
 import { buildingAccess, type Employment } from './traffic';
 import { TRAM_SHOP_BONUS, tramShopRoads, type TransitPlan } from './transit';
 import { dailyHouseholdBalance, resTaxRate, wealthTierOf } from './wealth';
@@ -50,12 +50,13 @@ export type Economy = { homes: Map<number, HomeBook>; firms: Map<number, FirmBoo
 export type { Taxes } from './taxes';
 import { bizRate, type Taxes } from './taxes';
 const list = (bal: Chains<ChainBalance>) => CHAINS.map(k => bal[k.id]);
-const groupOf = (b: ChainBalance, id: number): ChainGroup | undefined => { const g = b.group.get(id); return g === undefined ? undefined : b.groups[g]; };
 
 // Step one: what each home earns and what it can pay for, given the first balance (supply before money). afford holds, per
 // home short of money, the share of what it could find that it pays for (balanceChains' afford).
 export function homeBudgets(city: City, employment: Employment, bal: Chains<ChainBalance>, taxes: Taxes, childcare: Funding['childcare'] = 'none') {
  const homes = new Map<number, HomeBook>(), afford = new Map<number, number[]>(), bs = list(bal);
+ const prices = bs.map((b, ci) => b.groups.map(g => shelfPrice(CHAINS[ci], g)));
+ const fallback = CHAINS.map(k => shelfPrice(k, undefined));
  let childSpend = 0;
  for (const [id, b] of city.buildings) {
   const z = ZONE_OF[b.kind]; if (!housesPeople(z)) continue;
@@ -73,12 +74,13 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
   const transitSpend = (h?.transitFare ?? 0)/30;
   let left = Math.max(0, Math.max(0, income-tax)+savings*pop-transitSpend), short = false;
   const want: number[] = [], find: number[] = [], bought: number[] = [];
-  CHAINS.forEach((k, ci) => {
-   const r = bs[ci].role.get(id), w = r?.need ?? 0, f = w*(bs[ci].share.get(id) ?? 1), p = shelfPrice(k, groupOf(bs[ci], id));
+  for (let ci = 0; ci < bs.length; ci++) {
+   const B = bs[ci], g = B.group.get(id);
+   const w = B.role.get(id)?.need ?? 0, f = w*(B.share.get(id) ?? 1), p = g === undefined ? fallback[ci] : prices[ci][g];
    const got = f*p <= left ? f : Math.max(0, left/p);
    left = Math.max(0, left-got*p); want.push(w); find.push(f); bought.push(got);
    if (got < f-1e-9) short = true;
-  });
+  }
   homes.set(id, { income, wages, attendance, tax, spend: 0, transitSpend, want, find, bought, savings, draw: 0, net: 0, pricePremium: 0 });
   if (short) afford.set(id, find.map((f, ci) => f > 0 ? bought[ci]/f : 1));
  }
@@ -109,13 +111,16 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
  const firm = (id: number) => { let f = firms.get(id); if (!f) firms.set(id, f = { turnover: 0, stock: 0, wages: 0, tax: 0, profit: 0, margin: 0, imported: 0 }); return f; };
  CHAINS.forEach((k, ci) => {
   const B = bs[ci], P = k.price;
+  const prices = B.groups.map(g => {
+   const imported = importShare(g);
+   return { shelf: shelfPrice(k, g), trade: tradePrice(k, g), imported };
+  });
   for (const [id, r] of B.role) {
-   const g = groupOf(B, id)!, localSold = Math.min(g.sold, g.local), rawLocal = Math.min(g.raw, g.local), rawBought = g.local-rawLocal;
+   const gi = B.group.get(id)!, g = B.groups[gi], localSold = Math.min(g.sold, g.local), rawLocal = Math.min(g.raw, g.local), rawBought = g.local-rawLocal;
    // Outside prices at this network's freight discount (#103 step 4: a depot or a dock makes imports cheaper, exports dearer).
-   const T = tradePrice(k, g);
+   const { shelf: price, trade: T, imported } = prices[gi];
    const h = r.need ? homes.get(id) : undefined;
    if (h) {
-    const price = shelfPrice(k, g);
     const got = h.want[ci]*(B.share.get(id) ?? 1);
     const avail = Math.max(0, h.income-h.tax)+h.savings*homePop(id)-h.transitSpend;
     const wasShort = h.bought[ci] < h.find[ci]-1e-9;
@@ -136,7 +141,7 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
    }
    if (r.retail && g.retail > 0) {
     const f = firm(id), s = r.retail/g.retail, units = g.sold*s;
-    f.turnover += units*shelfPrice(k, g); f.stock += (localSold*P.gate+(g.sold-localSold)*T.goodIn)*s; f.imported += importShare(g)*units;
+    f.turnover += units*price; f.stock += (localSold*P.gate+(g.sold-localSold)*T.goodIn)*s; f.imported += imported*units;
    }
    if (r.proc && g.proc > 0) {
     const f = firm(id), s = r.proc/g.proc;
@@ -147,12 +152,13 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
  });
  const campus = workingUniversity(city);
  const tramRoads = tramShopRoads(transitPlan, lineRiders);
+ const promenades = city.roads.includes(4);
  for (const [id, b] of city.buildings) {
   const z = ZONE_OF[b.kind]; if (!offersJobs(z)) continue;
   const f = firm(id), wage = WAGE[z] ?? 0, u = uses(b), bill = u.c*(b.occ ?? 1)*(WAGE[2] ?? 0)+u.i*(b.occ ?? 1)*wage;
   if (z === 2 || z === 6) {
    let boost = campus ? universityCustom(campus, b) : 0;
-   if (pedestrianFrontage(city, b)) boost += PEDESTRIAN_SHOP_BOOST;
+   if (promenades && pedestrianFrontage(city, b)) boost += PEDESTRIAN_SHOP_BOOST;
    if (tramRoads.size && access) {
     const a = buildingAccess(city, b, access);
     const scale = a >= 0 ? tramRoads.get(a) ?? 0 : 0;

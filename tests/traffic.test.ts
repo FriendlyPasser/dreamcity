@@ -48,6 +48,18 @@ test('road routing preserves ties and promenade filtering across in-place road a
  city.roads[24] = 3;
  assert.deepEqual(findPath(city, cost, 23, 24), [23, 24]);
  assert.equal(towardJobs(city, cost, [23]).dist[24], 1);
+ const offRoad = towardJobs(city, cost, [22], new Set([24]));
+ assert.equal(offRoad.dist[24], 2);
+ assert.equal(offRoad.src[24], 22);
+ assert.equal(offRoad.next[23], 22);
+});
+test('many equal-cost sources keep the same ties when the routing heap grows', () => {
+ const city = new City(20), cost = new Float32Array(400).fill(1);
+ city.roads.fill(1);
+ city.roads[21] = 0;
+ const sources = Array.from(city.roads.keys()).filter(i => i !== 22 && i !== 23);
+ const { dist, next, src, walk } = towardJobs(city, cost, sources, new Set([22, 23]));
+ assert.deepEqual([22, 23].map(i => [dist[i], next[i], src[i], walk[i]]), [[1, 42, 42, 0], [1, 43, 43, 0]]);
 });
 test('congestion cost rises steeply past capacity', () => {
  assert.ok(congestedCost(0) === 1 && congestedCost(LANE_CAPACITY*.5) < 1.02);

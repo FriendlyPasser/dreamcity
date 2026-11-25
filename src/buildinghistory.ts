@@ -14,7 +14,9 @@ export function countBuildingDay(city: City, s: SimState, a: Analysis) {
   const firm = a.econ.firms.get(b.id);
   sum.turnover += firm?.turnover ?? 0;
   sum.profit += firm?.profit ?? 0;
-  [a.food, a.daily, a.appl].forEach((bal, i) => { sum.raw[i] += bal.role.get(b.id)?.raw ?? 0; });
+  sum.raw[0] += a.food.role.get(b.id)?.raw ?? 0;
+  sum.raw[1] += a.daily.role.get(b.id)?.raw ?? 0;
+  sum.raw[2] += a.appl.role.get(b.id)?.raw ?? 0;
  }
  for (const id of Object.keys(s.buildingSums)) if (!city.buildings.has(Number(id))) delete s.buildingSums[Number(id)];
 }

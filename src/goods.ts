@@ -57,11 +57,14 @@ export type ChainStats = Omit<ChainGroup, 'comp' | 'outside' | 'ship'> & { fed: 
 export const FLOW_KEYS = ['want', 'need', 'raw', 'proc', 'retail', 'local', 'rawIn', 'imported', 'exported', 'rawOut', 'sold', 'heldIn', 'heldOut'] as const;
 export const noChain = (): ChainStats => ({ want: 0, need: 0, raw: 0, proc: 0, retail: 0, local: 0, rawIn: 0, imported: 0, exported: 0, rawOut: 0, sold: 0, heldIn: 0, heldOut: 0, fed: 1 });
 export type ChainRole = { need: number; raw: number; proc: number; retail: number };
+type RoleBuilding = Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age' | 'wealth'>;
 // What each building puts into or takes from the chain at its current occupancy. proc is the building's full capacity; a
 // workshop shared with another chain gives this one only its split (ChainBalance.role holds the split values).
-export function chainRole(k: Commodity, b: Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age' | 'wealth'>): ChainRole {
- const z = ZONE_OF[b.kind], u = uses(b), o = b.occ ?? 1;
- const ageScale = k.ageWeights ? dotAge(readAge(b), k.ageWeights) : 1;
+export function chainRole(k: Commodity, b: RoleBuilding): ChainRole {
+ return chainRoleOf(k, b, ZONE_OF[b.kind], uses(b), b.occ ?? 1, readAge(b));
+}
+function chainRoleOf(k: Commodity, b: RoleBuilding, z: number, u: ReturnType<typeof uses>, o: number, age: ReturnType<typeof readAge>): ChainRole {
+ const ageScale = k.ageWeights ? dotAge(age, k.ageWeights) : 1;
  const homeScale = k.homes.includes(z) ? (k.id === 'appl' ? applianceWealthScale(z, wealthTierOf(b)) : 1) : 0;
  return {
   need: homeScale*u.r*o*k.perPerson*ageScale,
@@ -98,12 +101,20 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  const index = new Map<number, number>(), nets: { comp: number; outside: boolean }[] = [];
  const supplement: number[][] = [];
  const out: ChainBalance[] = chains.map(() => ({ groups: [], stats: noChain(), group: new Map(), share: new Map(), role: new Map() }));
+ const roles: (ChainRole | undefined)[] = new Array(chains.length);
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  for (const id of ids) {
-  const b = city.buildings.get(id)!; if (!ZONE_OF[b.kind] && !extraRaw?.has(id)) continue;
-  const extra = extraRaw?.get(id);
-  const roles = chains.map(k => { const r = chainRole(k, b); return { ...r, raw: r.raw+(extra?.[k.id as ChainId] ?? 0) }; });
-  if (roles.every(r => !r.need && !r.raw && !r.proc && !r.retail)) continue;
+  const b = city.buildings.get(id)!, z = ZONE_OF[b.kind], extra = extraRaw?.get(id);
+  if (!z && !extra) continue;
+  const u = uses(b), age = readAge(b), o = b.occ ?? 1;
+  let active = false;
+  for (let k = 0; k < chains.length; k++) {
+   const chain = chains[k], r = chainRoleOf(chain, b, z, u, o, age);
+   r.raw += extra?.[chain.id as ChainId] ?? 0;
+   const used = !!(r.need || r.raw || r.proc || r.retail);
+   roles[k] = used ? r : undefined; active ||= used;
+  }
+  if (!active) continue;
   const road = buildingAccess(city, b, access);
   let c = road >= 0 ? comp[road] : -1;
   if (road < 0 && localRoads) {
@@ -112,12 +123,14 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   }
   let g = index.get(c);
   if (g === undefined) { g = nets.length; index.set(c, g); nets.push({ comp: c, outside: road >= 0 && gate(road) }); supplement.push(chains.map(() => 0)); for (const o of out) o.groups.push(blank(c, nets[g].outside, freight?.get(c)?.ship ?? 0)); }
-  roles.forEach((r, k) => {
-   if (!r.need && !r.raw && !r.proc && !r.retail) return;
-   const G = out[k].groups[g!]; G.want += r.need; G.need += r.need*(afford?.get(id)?.[k] ?? 1); G.raw += r.raw; G.proc += r.proc; G.retail += r.retail;
-   supplement[g!][k] += extra?.[chains[k].id as ChainId] ?? 0;
-   out[k].group.set(id, g!); out[k].role.set(id, r);
-  });
+  const homeFunds = afford?.get(id);
+  for (let k = 0; k < roles.length; k++) {
+   const r = roles[k]; if (!r) continue;
+   const result = out[k], G = result.groups[g];
+   G.want += r.need; G.need += r.need*(homeFunds?.[k] ?? 1); G.raw += r.raw; G.proc += r.proc; G.retail += r.retail;
+   supplement[g][k] += extra?.[chains[k].id as ChainId] ?? 0;
+   result.group.set(id, g); result.role.set(id, r);
+  }
  }
  // Split shared processing capacity, network by network.
  const split = nets.map(() => chains.map(() => 1));
@@ -134,7 +147,7 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  const inTotal = nets.map(() => 0);
  chains.forEach((_, ci) => {
   const o = out[ci];
-  for (const [id, r] of o.role) if (r.proc) o.role.set(id, { ...r, proc: r.proc*split[o.group.get(id)!][ci] });
+  for (const [id, r] of o.role) if (r.proc) r.proc *= split[o.group.get(id)!][ci];
   o.groups.forEach((g, gi) => {
    // A network with a way out keeps its processors busy on bought raw material, then buys whatever goods its shops still lack.
    const trade = g.outside && canImport;

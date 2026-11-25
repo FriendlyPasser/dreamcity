@@ -32,6 +32,19 @@ test('shared inspection context preserves home, business and university reports'
  );
 });
 
+test('shared inspection context uses current library coverage when the analysis has no reading', () => {
+ const city = new City(32), sim = newState();
+ for (let x = 0; x < 30; x++) city.roads[15*32+x] = 1;
+ const home = city.place('home', 6, 13)!;
+ const a = analyze(city, sim);
+ city.place('library', 8, 13);
+ const context = buildingInspectionContext(city);
+ const first = inspectBuilding(city, sim, a, home, undefined, undefined, context);
+ assert.ok(first.library! > 0);
+ assert.deepEqual(first, inspectBuilding(city, sim, a, home));
+ assert.deepEqual(inspectBuilding(city, sim, null, home, undefined, undefined, context), inspectBuilding(city, sim, null, home));
+});
+
 test('worker settlement records monthly money totals and daily average output, frozen until the next month', () => {
  const { city, sim, forest, shop } = district();
  assert.match(settledBuildingCard(shop, sim.buildingMonth), /暂无上月记录/);
