@@ -1,5 +1,6 @@
 // Pure, deterministic city simulation. No rendering or DOM; all randomness comes from state.rng so saves replay identically.
-import { zh, isEn } from './i18n';
+import { LANGS, lang, messageIn, zh } from './i18n';
+import { monthLabel } from './seasons';
 import { GARBAGE, WASTE, isWaste, trashRatio, planGarbage, settleGarbage, type GarbagePlan } from './garbage';
 import { captureMonthStats, type MonthStats } from './monthstats';
 import { analyzeDistricts, type District, type DistrictName } from './districts';
@@ -1155,9 +1156,17 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
 export { dateLabel } from './seasons';
 // Month reports are written out in the language that was showing when the month closed. A city saved in the other
 // language drops them on load (they come back at the next month end) rather than show the wrong language.
-const hasHan = (t: string | undefined) => !!t && /[\u4e00-\u9fff]/.test(t);
 export function forThisLanguage(s: SimState): SimState {
- const probe = s.monthStats?.industry[0]?.name ?? s.buildingMonth?.label;
- if (probe === undefined || hasHan(probe) !== isEn) return s;
- return { ...s, monthStats: null, buildingMonth: null };
+ const otherLocales = LANGS.filter(l => l.id !== lang);
+ const food = s.monthStats?.industry?.[0];
+ const foreignStats = ([
+  ['食物', food?.name],
+  ['城外运进', food?.nodes?.[0]?.label],
+ ] as const).some(([key, value]) => value !== messageIn(lang, key) &&
+  otherLocales.some(l => value === messageIn(l.id, key)));
+ if (foreignStats) return { ...s, monthStats: null, buildingMonth: null };
+ const month = s.buildingMonth;
+ if (month && month.label !== monthLabel(month.day-1) &&
+  otherLocales.some(l => month.label === monthLabel(month.day-1, l.id))) return { ...s, buildingMonth: null };
+ return s;
 }

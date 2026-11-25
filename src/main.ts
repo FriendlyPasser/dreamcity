@@ -1,4 +1,4 @@
-import { zh, LOCALE, lang, shown, paren, ENUM, isEn } from './i18n';
+import { zh, LOCALE, lang, shown, paren, ENUM, LANG_TAG } from './i18n';
 import { cityShown } from './goals';
 import { syncDistrictCard } from './districtui';
 import { districtAtScreen } from './districts';
@@ -135,7 +135,7 @@ function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand
 // the worker answers each with its own result (EditAck, see confirm.ts), which decides the status line and the undo history.
 // Snapshots older than the last edit we sent are stale, so only their events (sounds, milestones) are used; snapshots and acks
 // from before the latest load belong to the previous city and are dropped.
-document.documentElement.lang=isEn?'en':'zh-CN';document.title=zh('梦城 Dreamcity · 慢慢建一座城');
+document.documentElement.lang=LANG_TAG;document.title=zh('梦城 Dreamcity · 慢慢建一座城');
 const worker=new Worker(new URL('./sim.worker.ts',import.meta.url),{type:'module',name:lang});
 let autoBuild:ReturnType<typeof AutoBuildUI>;
 const link=new SimLink(worker,{ack:a=>toolsUI.onAck(autoBuild.ack(a)),snapshot:(s,use,list)=>onSnapshot(s,use,list)}),ledger=link.ledger;
@@ -171,8 +171,8 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  if(ev.monthEnd)paintChallengeNote(city,s.sim);
  // Festivals (#82): a notice a week ahead, a word when one starts, and the summary when it ends.
  if(ev.festival){status(festivalSummary(ev.festival),'ambient');sound.milestone();}else if(ev.days)hud.festNotice(s.sim.day);
- // A month end in any snapshot of this city makes an auto-save due, even when the snapshot itself is stale (see saving.ts).
- if(ev.monthEnd)saves.autoSave();
+ // Back up the exact month end; the primary save uses a fresh worker dump.
+ if(s.monthEnd)void saves.saveMonthEnd({gen:ledger.loadSeq,city:cityId,game:{...s.monthEnd,savedAt:Date.now()}});
  // A challenge met (#84): said once and last (a festival line in the same days would hide it), with the stamp in the city list.
  if(ev.challenge){const ch=challengeById(ev.challenge);if(ch){status(zh`挑战「${ch.name}」完成了，用了 ${s.sim.chMonths} 个月。城市列表里盖上了章。`);sound.milestone();party('small');}}
  const due=timelapse.observe(ledger.loadSeq,s.sim.day,ev.days>0,use==='current'&&!!list&&!!cityId&&!photoOn()); if(use==='stale'||!list)return;
@@ -340,11 +340,11 @@ const input=new Input({
  pointer:p=>{pointer=p;},pan:(p,moved)=>{if(follow.active&&!moved)return;follow.stop();camera.x=p.x;camera.y=p.y;render();},
  hover:(p,screen)=>{hover=p;aiming=true;if(toolsUI.drag)toolsUI.drag.end=hover;toolsUI.picked=tool==='erase'?toolsUI.hitBuilding(screen.x,screen.y):undefined;toolsUI.paintHover();},
  dragStart:p=>{toolsUI.drag={start:p,end:p};toolsUI.paintHover();},
- release:(_p,screen,{pan,button,moved,space},alt)=>{ // Only a plain left click opens the building card; right / middle drags just pan.
- if(pan){if(photoOn()||moved||button!==0||space)return;if(expandView){void toolsUI.expandClick(toolsUI.cell(screen.x,screen.y));return;}
+ release:(c,screen,{pan,button,moved,space},alt)=>{ // Only a plain left click opens the building card; right / middle drags just pan.
+ if(pan){if(photoOn()||moved||button!==0||space)return;if(expandView){void toolsUI.expandClick(c);return;}
   if(toolsUI.eyedropper||(tool==='select'&&alt)){toolsUI.pickTool(screen);return;}
-  if(tool==='select'){const subject=!underground.on&&hitFollow(screen,camera,[...vehicles.followSubjects.filter(v=>v.kind!=='bus'&&v.kind!=='tram'),...scene.followMovers],s=>scene.followOccluded(screen,t=>app.renderer.extract.pixels(t),s));if(subject){hideBuildingCard();follow.start(subject,ambience.time);return;}follow.stop();const b=toolsUI.hitBuilding(screen.x,screen.y),c=toolsUI.cell(screen.x,screen.y);if(toolsUI.inspectAt(underground.on?pickCell(camera,screen.x,screen.y):c,b))hideBuildingCard();else if(b)showBuildingCard(b);else if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&(showLotCard(c.x,c.y)||showStreetCard(c.x,c.y))))hideBuildingCard();}return;}
- const c=toolsUI.cell(screen.x,screen.y),d=toolsUI.drag;toolsUI.drag=null;
+  if(tool==='select'){const subject=!underground.on&&hitFollow(screen,camera,[...vehicles.followSubjects.filter(v=>v.kind!=='bus'&&v.kind!=='tram'),...scene.followMovers],s=>scene.followOccluded(screen,t=>app.renderer.extract.pixels(t),s));if(subject){hideBuildingCard();follow.start(subject,ambience.time);return;}follow.stop();const b=toolsUI.hitBuilding(screen.x,screen.y);if(toolsUI.inspectAt(underground.on?pickCell(camera,screen.x,screen.y):c,b))hideBuildingCard();else if(b)showBuildingCard(b);else if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&(showLotCard(c.x,c.y)||showStreetCard(c.x,c.y))))hideBuildingCard();}return;}
+ const d=toolsUI.drag;toolsUI.drag=null;
  if(tool==='road'&&d){const [a,b]=screenL(toolsUI.clampCell(d.start),toolsUI.clampCell(c),camera.facing);toolsUI.act({t:'road',a,b,level:roadLevel});}
  else if(zoneFor(tool)&&d)toolsUI.act({t:'zone',a:d.start,b:c,z:zoneFor(tool)!});
  else if(tool==='erase'&&d){const b=!moved?toolsUI.hitBuilding(screen.x,screen.y):undefined;
@@ -372,7 +372,7 @@ const input=new Input({
   case 'rotate-right':rotate(1);break;
   case 'pause':cityUI.setSpeed(speed?0:lastSpeed);break;
  }}});
-input.bindPointer(app.canvas);window.addEventListener('wheel',()=>follow.stop(),{capture:true,passive:true});
+input.bindPointer(app.canvas);const gamepadFrame=input.bindGamepad(app.canvas,()=>TOOLS.indexOf(tool),()=>photoOn()||albumBusy||celeb.moving);window.addEventListener('wheel',()=>follow.stop(),{capture:true,passive:true});
 function zoom(value:number,x=innerWidth/2,y=innerHeight/2,dx=0,dy=0){
  follow.stop();const z=zoomAt(camera,{x:x-dx,y:y-dy},Math.max(.3,Math.min(2.5,value)));
  camera={...camera,x:z.x+dx,y:z.y+dy,zoom:z.zoom};render();
@@ -517,7 +517,7 @@ let frames:number[]=[];app.ticker.add(t=>{
  const displayed=layerFade.displayed;layerFade.update(t.elapsedMS/1000);ambience.lightFrame(t.elapsedMS/1000);
  if(displayed!==layerFade.displayed){groundChunks.invalidateInfo();groundChunks.paintGround();}
  applyLayerLight();
- input.panFrame(dt);
+ input.panFrame(dt);gamepadFrame(dt);
  vehicles.update(city,occlusionTraffic??(speed?analysis?.traffic??null:null),dt,occlusionTraffic?1:[0,1,1.5,2][speed],analysis?.moves,occlusionTraffic?.transit??analysis?.transit.plan,analysis?.freight,analysis?.garbage.trips,camera.facing,ambience.time);
  scene.paintTrashBags();
  pedestrians.update(city,scene.cityVersion,ambience.time,dt,speed>0,reducedMotion.matches);
@@ -595,6 +595,6 @@ loadWorker();groundChunks.resetChunks();cityUI.setSpeed(1);refreshUnlocks();home
  if(!localStorage.getItem('dreamcity.welcomed'))return cityUI.openCities();
  const last=list[0];
  if(!last){cityId=cityUI.newId();edit({t:'rename',name:cityUI.DEMO_NAME});saves.autoSave();return;}
- try{const g=await saveStore.getCity(last.id);if(ledger.loadSeq!==seq)return;if(g){const note=cityUI.playSave(g,last.id);return status(zh`欢迎回到「${cityShown(g.sim.cityName)}」：${dateLabel(g.sim.day)}。${note}`);}}
- catch(e){if(ledger.loadSeq!==seq)return;fail(zh`读取「${last.name}」失败：${saveErrorText(e)}。`);}
+ try{const g=await saveStore.getCity(last.id);if(ledger.loadSeq!==seq)return;if(g)return cityUI.resumeCity(g,last.id);}
+ catch(e){if(ledger.loadSeq!==seq)return;return cityUI.openCities(zh`读取「${last.name}」失败：${saveErrorText(e)}。`);}
  cityUI.openCities();})().finally(()=>{startupReady=true;});

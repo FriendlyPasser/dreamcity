@@ -29,12 +29,13 @@ test('click a visible bus to track it and exit with Escape, drag, or wheel', asy
  await game.dc(d => { d.setTime(.5); d.setWeather('clear'); });
  await game.look(123,128,.9);
  const card = page.locator('#follow-card'), hint = page.locator('#tool-hint');
- await expect.poll(() => game.dc(d => {
+ await page.waitForFunction(() => {
+  const d = (window as any).dreamcity;
   const v = d.vehicleSpots.find((v: any) => v.kind==='bus');
   if (!v || v.x < 120.95 || v.x > 121.22 || v.y < 128.5) return false;
   document.querySelector<HTMLElement>('[data-speed="1"]')!.click();
   return true;
- }), { intervals: [50] }).toBe(true);
+ });
  expect(await game.speed()).toBe('0');
  const besideTree = await game.dc(d => {
   const v = d.vehicleSpots.find((v: any) => v.kind==='bus'), p = d.screenOf(v.x-.5,v.y-.5);
@@ -43,25 +44,27 @@ test('click a visible bus to track it and exit with Escape, drag, or wheel', asy
  await page.mouse.click(besideTree.x,besideTree.y);
  await expect(card).toBeVisible();
  await page.keyboard.press('Escape');
- await page.locator('[data-speed="1"]').click();
- const clickBus = async () => {
-  const p = await game.dc(d => {
+ const clickBus = async (height = 8) => {
+  const p = await page.evaluate(height => {
+   const d = (window as any).dreamcity;
    const v = d.vehicleSpots.find((v: any) => v.kind==='bus'), p = d.screenOf(v.x-.5,v.y-.5);
-   return { x:p.x, y:p.y-8*d.camera.zoom };
-  });
+   return { x:p.x, y:p.y-height*d.camera.zoom };
+  }, height);
   await page.mouse.click(p.x,p.y);
   await expect(card).toContainText('公交 · 银杏环线');
   await expect(card).toBeVisible();
   await expect(hint).toBeHidden();
  };
  const sim = await game.dc(d => ({ day:d.sim.day, rng:d.sim.rng, edits:d.undoDepth() }));
- await clickBus();
+ await clickBus(12.5);
+ await page.locator('[data-speed="1"]').click();
  await expect.poll(() => game.dc(d => d.camera.zoom)).toBeCloseTo(1.35, 3);
  const x = await game.dc(d => d.camera.x);
  await expect.poll(async () => Math.abs((await game.dc(d => d.camera.x))-x)).toBeGreaterThan(35);
  const offset = await game.dc(d => {
   const v = d.vehicleSpots.find((v: any) => v.kind==='bus'), p = d.screenOf(v.x-.5,v.y-.5);
   const rail = document.querySelector('.info-rail')!.getBoundingClientRect().right;
+  document.querySelector<HTMLElement>('[data-speed="1"]')!.click();
   return p.x-(innerWidth+Math.min(rail,innerWidth/3))/2;
  });
  expect(Math.abs(offset)).toBeLessThan(30);

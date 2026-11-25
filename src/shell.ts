@@ -69,7 +69,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <details class="trends-box" id="trends"><summary>${zh`月度趋势`}</summary><div class="trend-span" role="group" aria-label="${zh`趋势时间范围`}"><button type="button" data-trend-span="12" aria-pressed="true">${zh`近 1 年`}</button><button type="button" data-trend-span="36" aria-pressed="false">${zh`近 3 年`}</button></div><div id="trend-body"></div></details></div></aside>
  <aside id="drawer-settings" class="drawer" hidden aria-label="${zh`存档与设置`}"><div class="panel-body"><div class="panel-title">${zh`存档与设置`}</div><button type="button" class="icon-btn close" data-close-drawer aria-label="${zh`关闭`}">✕</button>
  <label class="row city-name-row">${zh`城市名称`} <input id="city-name" type="text" maxlength="24" placeholder="${zh`未命名街区`}" autocomplete="off"></label>
- <label class="row lang-row">${zh`语言`} <select id="lang">${LANGS.map(l=>`<option value="${l.id}" lang="${l.id==='zh'?'zh-CN':'en'}">${l.label}</option>`).join('')}</select></label>
+ <label class="row lang-row">${zh`语言`} <select id="lang">${LANGS.map(l=>`<option value="${l.id}" lang="${l.tag}">${l.label}</option>`).join('')}</select></label>
  <div class="row"><button id="cities" class="btn-text">${zh`☰ 我的城市 · 新城市`}</button><button id="expand-open" class="btn-text" title="${zh`查看和购买相邻的地块`}">${zh`⊞ 扩张地图`}</button><button id="go-free" class="btn-text" title="${zh`资金不限、设施全部解锁、整张地图开放；转了就不能再转回`}">${zh`∞ 转为自由建造`}</button></div>
  <p class="note" id="expand-note"></p>
  <p class="note challenge-note" id="challenge-note" hidden></p>
@@ -113,6 +113,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <dialog id="help-dialog"><h2>${zh`欢迎来到梦城`}</h2><p>${help.lead}</p>${help.items.map(x=>`<p><strong>${x.title}</strong>${COLON}${x.body}</p>`).join('')}<p>${help.foot}</p><button id="close-help" class="btn primary">${zh`开始建造`}</button></dialog>
  <dialog id="welcome" aria-labelledby="welcome-title"><button type="button" id="welcome-close" class="icon-btn close" aria-label="${zh`关闭`}" hidden>✕</button><h2 id="welcome-title">${zh`欢迎来到梦城`}</h2><p id="welcome-intro">${zh`一座慢慢长大的小城：铺路、划区、建公共设施，居民会自己搬来。秋天银杏会变黄，傍晚窗户一扇扇亮起来。`}</p>
  <section id="city-list-box" hidden><div class="eyebrow">${zh`我的城市`}</div><ul class="slots" id="city-list" aria-label="${zh`我的城市`}"></ul><p class="note soft" id="persist-note" hidden></p></section>
+ <p class="note spaced" id="city-error" role="alert" hidden></p>
  <label class="row city-name-row">${zh`新城市名称`} <input id="new-name" type="text" maxlength="24" placeholder="${zh`给城市起个名字`}" autocomplete="off"></label>
  ${newCityTabs()}
  <div id="regular-start" role="tabpanel" aria-labelledby="regular-tab">

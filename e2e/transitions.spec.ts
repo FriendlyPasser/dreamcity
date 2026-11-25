@@ -34,7 +34,7 @@ test('season fades release textures and allow panning and building selection',as
  await game.settled();
  await expect.poll(()=>game.dc(d=>d.chunks.pending)).toBe(false);
  const baseline=await game.dc(d=>d.textures);
- await game.dc(d=>{d.setTransitionMs(12000);d.setDay(270);});
+ await game.dc(d=>{d.setTransitionMs(60000);d.setDay(270);});
  await expect.poll(()=>game.dc(d=>d.transitions.buildings)).toBeGreaterThan(0);
  await expect.poll(()=>game.dc(d=>d.transitions.ground)).toBeGreaterThan(0);
  await page.screenshot({path:info.outputPath('season-mid-fade.png')});
@@ -48,7 +48,7 @@ test('season fades release textures and allow panning and building selection',as
  await game.tool('select');await game.clickTile(building.x+.5,building.y+.5);
  await expect(page.locator('#building-card')).toBeVisible();
  expect(await game.dc(d=>d.transitions.buildings)).toBeGreaterThan(0);
- await game.dc(d=>d.setDay(180));
+ await game.dc(d=>{d.setTransitionMs(3000);d.setDay(180);});
  await expect.poll(()=>game.dc(d=>d.transitions.buildings+d.transitions.ground),{timeout:90_000}).toBe(0);
  await game.dc(d=>d.setDay(0));await game.settled();
  await expect.poll(()=>game.dc(d=>d.transitions.buildings+d.transitions.ground),{timeout:90_000}).toBe(0);

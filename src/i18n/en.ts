@@ -1,6 +1,13 @@
 // English copy, keyed by the Chinese source text passed to zh().
 // "{n}" is the n-th interpolated value; "{n:one|many}" picks a plural form for it.
-export const EN: Record<string, string> = {
+import type { LocaleKey } from './zh-CN';
+import type { MatchingPlaceholders } from './contract';
+
+const en = {
+  "光标": "Cursor",
+  "平移": "Pan",
+  "缩放": "Zoom",
+  "切换工具": "Switch tools",
   "煤烟散去之后": "After the Smoke Clears",
   "潮声群岛": "Islands of the Tide",
   "银杏学园都市": "Ginkgo Campus Town",
@@ -271,6 +278,7 @@ export const EN: Record<string, string> = {
   "读取「{0}」失败：{1}。当前城市没有变化。": "Couldn't read “{0}”: {1}. Your current city is unchanged.",
   "找不到「{0}」的存档。": "Can't find the save for “{0}”.",
   "欢迎回到「{0}」：{1}。{2}": "Welcome back to “{0}”: {1}. {2}",
+  "无法读取主存档，已从月末备份恢复「{0}」：{1}。{2}": "Couldn't read the main save. Restored “{0}” from its month-end backup: {1}. {2}",
   "删除「{0}」？": "Delete “{0}”?",
   "{0}。删除后无法找回；想留底可以先继续它再「导出」。": "{0}. It can't be recovered once deleted; to keep a copy, continue it and “Export” first.",
   "取消": "Cancel",
@@ -2223,4 +2231,7 @@ export const EN: Record<string, string> = {
   "坡度太陡：道路一次只能跨一阶台地。": "Too steep: roads can climb at most one terrace step at a time.",
   "坡度太陡，一次只能跨一阶": "Too steep: one step at a time",
   "{0} 跨越了不同高度的台地": "{0} spans uneven terrace elevations",
-};
+} as const satisfies Record<LocaleKey, string>;
+
+const matchingPlaceholders: MatchingPlaceholders<typeof en> = true; void matchingPlaceholders;
+export const EN: Readonly<Record<string, string>> = en;

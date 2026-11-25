@@ -1,4 +1,5 @@
 import { test, expect, expectClickable, inside, overlaps, viewport, boxOf, type Game } from './fixtures';
+import type { Page } from '@playwright/test';
 import { settleBuildingCards } from './monthstats';
 
 // @layout: runs at 1440×900, 1280×800, the 960×600 minimum desktop window and a 390px web viewport.
@@ -7,6 +8,64 @@ async function pause(game: Game) {
   const speed = await game.speed();
   if (speed !== '0') await game.page.click(`[data-speed="${speed}"]`);
   await game.settled();
+}
+
+async function expectReadable(page: Page, roots: string[]) {
+  const problems = await page.evaluate(selectors => {
+    const issues: string[] = [];
+    if (document.documentElement.scrollWidth > innerWidth) issues.push('document overflows horizontally');
+    for (const root of Array.from(document.querySelectorAll(selectors.join(',')))) {
+      for (const el of [root, ...Array.from(root.querySelectorAll('*'))]) {
+        if (!(el instanceof HTMLElement) || !el.checkVisibility() || el.closest('[aria-hidden="true"]')) continue;
+        const text = Array.from(el.childNodes).filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent).join('').trim();
+        const css = getComputedStyle(el);
+        const id = el.id || el.className || el.tagName;
+        if (text && parseFloat(css.fontSize) < 11) issues.push(`small text in ${id}: ${text}`);
+        if (text && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1 && css.overflowX !== 'auto' && css.overflowX !== 'scroll')
+          issues.push(`horizontal overflow in ${id}: ${text}`);
+        if (text && el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 1 && ['hidden', 'clip'].includes(css.overflowY))
+          issues.push(`clipped text in ${id}: ${text}`);
+      }
+    }
+    return issues;
+  }, roots);
+  expect(problems).toEqual([]);
+}
+
+for (const [locale, label] of [['zh-CN', '语言'], ['ja-JP', '言語'], ['en-US', 'Language']]) {
+  test.describe(`${locale} layouts`, () => {
+    test.use({ locale });
+
+    test('welcome, toolbar, settings and finance stay readable @layout', async ({ page, game }) => {
+      await game.boot({ welcome: true });
+      await expect(page.locator('html')).toHaveAttribute('lang', locale === 'zh-CN' ? locale : locale.slice(0, 2));
+      await expect(page.locator('#welcome')).toBeVisible();
+      expect(inside((await boxOf(page, ['#welcome']))[0], viewport(page))).toBe(true);
+      await expectReadable(page, ['#welcome']);
+      await page.click('#start-guided');
+      await pause(game);
+      await expect(page.locator('#guide')).toBeVisible();
+      await expectReadable(page, ['.topbar', '.info-rail', '.toolbar', '.tool-context', '.city-box', '.demand-box', '#guide']);
+      if (locale === 'ja-JP') {
+        const rail = page.locator('#rail-bus');
+        const tip = rail.locator('.info-tip');
+        await page.locator('#rail-food').press('Tab');
+        await expect(rail).toBeFocused();
+        await expect(tip).toContainText('まだ路線がありません');
+        await expect(tip).toHaveCSS('opacity', '1');
+        expect(inside((await boxOf(page, ['#rail-bus .info-tip']))[0], viewport(page))).toBe(true);
+      }
+      for (const [button, panel] of [['#btn-settings', '#drawer-settings'], ['#hud-money', '#drawer-finance']]) {
+        await page.click(button);
+        await expect(page.locator(panel)).toBeVisible();
+        expect(inside((await boxOf(page, [panel]))[0], viewport(page)), panel).toBe(true);
+        if (button === '#btn-settings') await expect(page.locator('.lang-row')).toContainText(label);
+        await expectReadable(page, [panel]);
+        await page.keyboard.press('Escape');
+        await expect(page.locator(panel)).toBeHidden();
+      }
+    });
+  });
 }
 
 test('主界面：关键控件都在视口内、可点击且互不重叠 @layout', async ({ page, game }) => {

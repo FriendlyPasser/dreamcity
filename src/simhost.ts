@@ -7,7 +7,6 @@ import { applyEdit, affectsAnalysis, beginUndo, finishUndo, type Edit } from './
 import type { EditAck } from './confirm';
 import type { Milestone } from './progress';
 import { goalNote, type GoalNote } from './goals';
-import { isEn } from './i18n';
 import type { FestivalNote } from './festivals';
 export type ToHost =
  | { type: 'edit'; seq: number; edit: Edit }
@@ -26,6 +25,8 @@ export type StepEvents = { days: number; grown: number; upgraded: number; remove
 export type FromHost = Snapshot | EditAck | DumpReply;
 // seq: the last edit/load applied. A snapshot with seq below what the main thread has sent is stale; only its events matter.
 export type Snapshot = {
+ // Exact month-end state, including fields omitted from the render snapshot.
+ monthEnd?: { city: CityData; sim: SimState };
  // SimLink restores the cached month; in-progress sums stay worker-side until a dump.
  buildingMonth?: SimState['buildingMonth'];
  type: 'state'; seq: number; at: number; dayMs: number; stepMs: number;
@@ -147,6 +148,7 @@ export class SimHost {
    size: c.size, buildings, nextId: c.nextId, roads: c.roads.slice(), zones: c.zones.slice(), open: c.open.slice(),
    sim: { ...structuredClone(dailySim), buildingMonth: null, buildingSums: {} }, analysis, events: this.pending,
    ...(sendMonth ? { buildingMonth: structuredClone(buildingMonth) } : {}),
+   ...(this.pending.monthEnd ? { monthEnd: { city: c.serialize(), sim: structuredClone(this.sim) } } : {}),
   };
   this.pending = noEvents(); this.unseen++;
   this.post(snap, [snap.roads.buffer as ArrayBuffer, snap.zones.buffer as ArrayBuffer, buildings.ids.buffer as ArrayBuffer, ...(analysis ? analysisBuffers(analysis) : []), ...(buildings.numeric ? [buildings.numeric.buffer as ArrayBuffer] : [])]);
