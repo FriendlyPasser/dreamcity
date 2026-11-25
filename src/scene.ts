@@ -2,7 +2,7 @@ import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import { City, uniso, type Building } from './core';
 import { project, orderBuildings, viewDepth, viewFootprint, type Camera } from './camera';
 import { ArtCache, BuildingSprite, artKey, isSeamlessPlot, plotMaskOf, INK, mix } from './art';
-import { depthItems, depthSlot, transitDepthSlot, type DepthItem } from './depth';
+import { depthItems, depthSlot, transitDepthBounds, type DepthItem } from './depth';
 import { ROAD_REACH, type SimState, type Analysis } from './sim';
 import { trashRatio, trashSource } from './garbage';
 import { buildingAccess, roadAccess } from './traffic';
@@ -133,9 +133,13 @@ export function Scene(view:SceneView,actions:SceneActions){
   for(const g of moverPool){g.clear();g.parent?.removeChild(g);}
   const facing=view.camera.facing??0,projection=project(facing);
   const spots=[...view.vehicles.walkers,...lifeWalkers(),...view.vehicles.surfaceTransit].map(m=>{
-   const key=depth(m.x,m.y),slot='tram' in m?transitDepthSlot(items,surfaceTransitFootprint(m,facing),maxItemSpan):depthSlot(items,key);
-   return {m,key,slot};
-  }).sort((a,b)=>a.slot-b.slot||a.key-b.key);
+   const key=depth(m.x,m.y),{lo,hi}='tram' in m?transitDepthBounds(items,surfaceTransitFootprint(m,facing),maxItemSpan):{lo:0,hi:items.length};
+   return {m,key,lo,hi,slot:depthSlot(items,key)};
+  }).sort((a,b)=>a.key-b.key);
+  // Wall bounds can move a batch, but its slot must not cross a deeper mover's slot.
+  for(let i=spots.length-2;i>=0;i--)spots[i].hi=Math.min(spots[i].hi,spots[i+1].hi);
+  let previous=0;
+  for(const spot of spots)previous=spot.slot=Math.min(spot.hi,Math.max(spot.slot,spot.lo,previous));
   const alpha=(i:number)=>view.underground.on&&'tram' in spots[i].m ? .15 : 1;
   for(let start=0,used=0;start<spots.length;used++){
    const i=spots[start].slot,opacity=alpha(start);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Container, Texture } from 'pixi.js';
+import { Container, Graphics, Texture } from 'pixi.js';
 import { City } from '../src/core';
 import { Scene } from '../src/scene';
 import type { Season } from '../src/seasons';
@@ -55,4 +55,10 @@ test('buses on opposite sides of a 2×1 shop follow the wall order even when the
  assert.equal(view.objects.getChildIndex(wall),1,'rear road: the bus tail still overlaps the wall');
  bus.x=10.1;bus.y=11.3;bus.forward=false;scene.placeWalkers();
  assert.equal(view.objects.getChildIndex(wall),0,'front road: the bus body overlaps the wall');
+ const near={...bus,x:9.75,y:11.7,forward:true,color:0x3040f0};
+ view.vehicles.surfaceTransit.push(near);scene.placeWalkers();
+ const paintOrder=view.objects.children.flatMap(child=>child instanceof Graphics
+  ?child.context.instructions.flatMap(instruction=>instruction.action==='fill'&&[bus.color,near.color].includes(instruction.data.style.color)?[instruction.data.style.color]:[]):[]);
+ assert.deepEqual([...new Set(paintOrder)],[bus.color,near.color],'near-lane bus draws last at the shop corner');
+ assert.equal(view.objects.getChildIndex(wall),0,'farther bus is still in front of the wall');
 });

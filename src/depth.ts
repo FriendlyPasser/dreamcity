@@ -41,7 +41,7 @@ export function depthSlot(items:readonly Pick<DepthItem,'key'>[],depth:number){
  return lo;
 }
 
-export function transitDepthSlot(items:readonly DepthItem[],body:Footprint,maxItemSpan:number){
+export function transitDepthBounds(items:readonly DepthItem[],body:Footprint,maxItemSpan:number){
  const key=depthKey(body),span=body.w+body.d+maxItemSpan;
  const left=iso(body.x,body.y+body.d).x,right=iso(body.x+body.w,body.y).x;
  let lo=0,hi=items.length;
@@ -52,5 +52,5 @@ export function transitDepthSlot(items:readonly DepthItem[],body:Footprint,maxIt
   if(body.x+body.w<=box.x||body.y+body.d<=box.y)hi=Math.min(hi,i);
   else if(x<=body.x||y<=body.y)lo=i+1;
  }
- return Math.min(hi,Math.max(lo,depthSlot(items,key)));
+ return {lo,hi};
 }
