@@ -44,12 +44,13 @@ export const photoCaption = (p: { name: string; day: number; pop: number }) => (
 
 export type CollageLayout = { width: number; height: number; cols: number; pad: number; head: number; cell: { w: number; h: number; cap: number }; at: (i: number) => { x: number; y: number } };
 /** A cream sheet: a title line, then the pictures in rows of up to four, each with its milestone and date underneath. */
-export function collageLayout(n: number): CollageLayout {
- const cols = Math.max(1, Math.min(4, n)), rows = Math.max(1, Math.ceil(n/cols)), pad = 28, head = 64, cap = 46;
- const cell = { w: THUMB.w, h: THUMB.h, cap };
+export function collageLayout(n: number, size = THUMB, maxCols = 4): CollageLayout {
+ const cols = Math.max(1, Math.min(maxCols, n)), rows = Math.max(1, Math.ceil(n/cols)), pad = 28, head = 64, cap = 46;
+ const cell = { ...size, cap };
  return { width: pad+cols*(cell.w+pad), height: head+pad+rows*(cell.h+cap+pad), cols, pad, head, cell,
   at: i => ({ x: pad+(i%cols)*(cell.w+pad), y: head+pad+Math.floor(i/cols)*(cell.h+cap+pad) }) };
 }
-export function collageFileName(cityName: string) {
- return zh`${cityName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || zh('梦城')}-成长相册.png`;
+export function collageFileName(cityName: string, replay = false) {
+ const name = cityName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || zh('梦城');
+ return replay ? zh`${name}-成长对比.png` : zh`${name}-成长相册.png`;
 }

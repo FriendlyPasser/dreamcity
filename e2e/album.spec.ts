@@ -106,5 +106,75 @@ test('成长相册对话框：四种视口内完整可点 @layout', async ({ pag
   const [box] = await boxOf(page, ['#album-dialog']);
   expect(inside(box, vp), JSON.stringify(box)).toBe(true);
   await expectClickable(page, ['#album-export', '#album-done', '#album-close'], 'album');
+  await page.click('#album-timelapse');
+  await expect(page.locator('#timelapse-empty')).toContainText('每年 3 月 1 日');
+  await expect(page.locator('#album-export')).toBeDisabled();
+  await expect(page.locator('#album-list')).toBeHidden();
+  await expectClickable(page, ['#album-timelapse', '#album-done', '#album-close'], 'empty timelapse');
   await closeAll(page);
+});
+
+test('年度延时回放：自动采集、刷新后回放并导出成长对比长图', async ({ page, game }, info) => {
+  test.setTimeout(300_000);
+  await game.boot();
+  await expect.poll(async () => (await keys(page, 'city:')).length).toBe(1);
+  if (await game.speed() !== '0') await page.keyboard.press('p');
+  await expect.poll(() => game.speed()).toBe('0');
+  const years = async () => page.evaluate(() => new Promise<number[]>((resolve, reject) => {
+    const open = indexedDB.open('dreamcity', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const cursor = open.result.transaction('saves').objectStore('saves').openCursor(IDBKeyRange.bound('timelapse:', 'timelapse:\uffff'));
+      cursor.onsuccess = () => resolve(cursor.result?.value.map((f: { day: number; image: Blob }) => f.image.type === 'image/webp' ? f.day : -1) ?? []);
+      cursor.onerror = () => reject(cursor.error);
+      open.result.close();
+    };
+  }));
+  const camera = await game.dc(d => d.camera);
+  for (const [i, day] of [180, 540].entries()) {
+    await page.evaluate(day => (window as any).dreamcity.setDay(day-1), day);
+    await game.settled();
+    await game.dc(d => d.setDayMs([Infinity, 500, Infinity, Infinity]));
+    await page.click('[data-speed="1"]');
+    await page.waitForFunction(day => {
+      const d = (window as any).dreamcity;
+      if (d.sim.day < day) return false;
+      d.setDayMs([Infinity, Infinity, Infinity, Infinity]);
+      return true;
+    }, day);
+    await expect.poll(years).toEqual([180, 540].slice(0, i+1));
+    await page.keyboard.press('p');
+    await expect.poll(() => game.speed()).toBe('0');
+  }
+  expect(await game.dc(d => d.camera)).toEqual(camera);
+
+  await page.reload();
+  await expect.poll(years).toEqual([180, 540]);
+  await page.waitForFunction(() => (window as any).dreamcity?.ready);
+  if (await page.locator('#event-dialog').isVisible()) await page.keyboard.press('Escape');
+  await openCurrentAlbum(page, game);
+  await page.click('#album-timelapse');
+  const frame = page.locator('#timelapse-frame img'), caption = page.locator('#timelapse-caption');
+  await expect(caption).toHaveText(/第 1 年.*3 月 1 日.*1 \/ 2/);
+  await expect.poll(() => frame.evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight])).toEqual([480, 300]);
+  await expect(page.locator('#timelapse-speed option')).toHaveCount(7);
+  await page.selectOption('#timelapse-speed', '2');
+  await page.click('#timelapse-play');
+  await expect(page.locator('#timelapse-play')).toContainText('暂停');
+  await expect(caption).toHaveText(/第 2 年.*3 月 1 日.*2 \/ 2/);
+  await page.screenshot({ path: info.outputPath('album-timelapse-playing.png') });
+  await page.click('#timelapse-play');
+  await page.selectOption('#timelapse-speed', '8');
+  await page.click('#timelapse-play');
+  await expect(page.locator('#timelapse-play')).toContainText('暂停');
+  await page.click('#timelapse-play');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#album-export')]);
+  expect(download.suggestedFilename()).toMatch(/-成长对比\.png$/);
+  const png = await readFile((await download.path())!);
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1044, 466]);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectClickable(page, ['#timelapse-play', '#timelapse-speed', '#album-timelapse', '#album-export', '#album-done'], 'mobile timelapse');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#album-dialog')).toBeHidden();
 });

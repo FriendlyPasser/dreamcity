@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { checkTimelapse, TimelapseClock, TIMELAPSE_MAX, TIMELAPSE_MAX_BYTES } from '../src/timelapse';
+
+const march = (year: number) => 180 + year*360;
+const frame = (year: number, bytes = 8) => ({ day: march(year), image: new Blob([new Uint8Array(bytes)], { type: 'image/webp' }) });
+
+test('timelapse is due on a simulated March 1, and waits for a current snapshot of that city', () => {
+ const clock = new TimelapseClock();
+ assert.equal(clock.observe(1, 179, true, true), null);
+ assert.equal(clock.observe(1, 180, false, true), null, 'loading or editing to March 1 does not take a photo');
+ assert.equal(clock.observe(1, 180, true, true), 180);
+ assert.equal(clock.observe(1, 181, true, true), null);
+ assert.equal(clock.observe(1, 540, true, false), null, 'do not photograph a stale view');
+ assert.equal(clock.observe(1, 541, true, true), 541);
+ assert.equal(clock.observe(1, 900, true, false), null);
+ assert.equal(clock.observe(2, 900, false, true), null, 'do not carry a pending photo across city loads');
+});
+
+test('timelapse retains the first WebP for each year and evicts the oldest frames to meet both bounds', () => {
+ const oldest = frame(0), first = frame(1), later = { ...frame(1, 9), day: march(1)+1 };
+ assert.deepEqual(checkTimelapse([first, oldest, later, null, { ...frame(2), image: new Blob(['png'], { type: 'image/png' }) }]), [oldest, first]);
+ const frames = Array.from({ length: TIMELAPSE_MAX+1 }, (_, i) => frame(i));
+ assert.deepEqual(checkTimelapse(frames), frames.slice(1));
+ const large = Array.from({ length: 4 }, (_, i) => frame(i, TIMELAPSE_MAX_BYTES/2));
+ assert.deepEqual(checkTimelapse([frame(4, TIMELAPSE_MAX_BYTES+1), ...large]), large.slice(-2));
+});
