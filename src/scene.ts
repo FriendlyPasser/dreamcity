@@ -120,6 +120,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   const kids=view.objects.children;
   if(kids.length!==list.length||list.some((v,i)=>kids[i]!==v)){view.objects.removeChildren();if(list.length)view.objects.addChild(...list);}
   applyLight();
+  placeWalkers();
  }
  // Per-frame light: tint the daytime art, fade lit windows in by night, flutter bunting when zoomed in.
  let litShown=false;
