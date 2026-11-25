@@ -8,6 +8,7 @@ export const EN: Record<string, string> = {
   "这里有街坊亲手挂上的老店铭牌。拆除后，这扇陪伴大家多年的店门就不会再开了。": "The neighbours hung a keepsake plaque here. If you demolish the shop, a door they've walked through for years won't open again.",
   "这里还有挂着铭牌的老店，请先确认。": "An old shop here has a keepsake plaque. Please confirm before demolishing it.",
   "那家店后来挂上了铭牌，请用拆除工具确认。": "That shop has since earned a keepsake plaque. Use the demolition tool to confirm.",
+  "无法撤销拆除：街坊故事的名额已满。": "Demolition can’t be undone: all neighbourhood story slots are taken.",
   "一位常来的客人问店主：能把什么留在这条街上？": "A regular asks the shopkeeper: what could we leave here for the street?",
   "在门边放一盏灯": "Set a lamp by the door",
   "在窗边摆一本留言簿": "Leave a guestbook by the window",

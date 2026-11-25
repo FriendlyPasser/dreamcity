@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, createEmpty } from '../src/core';
-import { applyEdit } from '../src/edits';
+import { applyEdit, beginUndo, finishUndo } from '../src/edits';
 import { decodeSaveFile, encodeSaveFile, readSave, toStored } from '../src/savefile';
 import { newState, step } from '../src/sim';
-import { FINAL_ACT, KEEPSAKE_TITLES, MAX_STORIES, MAX_STORY_DAYS, MIN_STORY_DAYS, stepStories, storySeed } from '../src/stories';
+import { FINAL_ACT, KEEPSAKE_TITLES, MAX_STORIES, MAX_STORY_DAYS, MAX_STORY_ENDINGS, MIN_STORY_DAYS, stepStories, storySeed } from '../src/stories';
 
 function fixture(seed = 8) {
  const city = createEmpty(32), s = newState(seed);
@@ -79,6 +79,47 @@ test('demolishing an active shop closes its arc; a plaque requires specific cons
  assert.ok(city.buildings.has(oldShop.id));
  assert.ok(applyEdit(city, s, { ...clear, confirmedKeepsakes: [oldShop.id] }).ok);
  assert.ok(!city.buildings.has(oldShop.id));
+});
+
+test('undo restores the demolished shop’s exact story without rolling back other arcs or RNG', () => {
+ const { city, s, shop, mixed, advance } = fixture(); advance(60);
+ for (const a of s.stories) assert.ok(applyEdit(city, s, { t: 'storyChoice', ...a, choice: 1 }).ok);
+ advance(4);
+ const arcs = structuredClone(s.stories), rng = s.storyRng;
+ const prior = Array.from({ length: MAX_STORY_ENDINGS }, (_, i) => ({ building: 100+i, day: i, outcome: 'lost' as const, title: null }));
+ s.storyEndings = prior;
+ const erase = { t: 'erase', id: shop.id } as const;
+ const pre = beginUndo(city, s, erase)!;
+ assert.ok(applyEdit(city, s, erase).ok);
+ const rec = structuredClone(finishUndo(city, s, pre));
+ assert.deepEqual(s.storyEndings, [...prior.slice(1), { building: shop.id, day: 64, outcome: 'lost', title: null }]);
+ advance(2);
+ assert.ok(applyEdit(city, s, { t: 'undo', rec }).ok);
+ assert.ok(city.buildings.has(shop.id));
+ assert.deepEqual(s.stories, arcs.map(a => a.building === mixed.id ? { ...a, days: a.days+2 } : a));
+ assert.deepEqual(s.storyEndings, prior);
+ assert.equal(s.storyRng, rng);
+
+ const redo = { t: 'redo', rec } as const, redoPre = beginUndo(city, s, redo)!;
+ assert.ok(applyEdit(city, s, redo).ok);
+ assert.deepEqual(s.storyEndings.at(-1), { building: shop.id, day: 66, outcome: 'lost', title: null });
+ assert.ok(applyEdit(city, s, { t: 'undo', rec: finishUndo(city, s, redoPre) }).ok);
+ assert.deepEqual(s.storyEndings, prior);
+});
+
+test('undo refuses to displace another active arc when the story slots have filled', () => {
+ const { city, s, shop, advance } = fixture(); advance(60);
+ city.place('shop', 16, 9);
+ const clear = { t: 'clear', a: { x: shop.x, y: shop.y }, b: { x: shop.x, y: shop.y } } as const;
+ const pre = beginUndo(city, s, clear)!;
+ assert.ok(applyEdit(city, s, clear).ok);
+ const rec = finishUndo(city, s, pre);
+ advance(30);
+ assert.equal(s.stories.length, MAX_STORIES);
+ const before = structuredClone(s);
+ assert.equal(applyEdit(city, s, { t: 'undo', rec }).ok, false);
+ assert.ok(!city.buildings.has(shop.id));
+ assert.deepEqual(s, before);
 });
 
 test('v53 migration adds an independent stream without inventing stories; current saves preserve and validate arcs and plaques', () => {

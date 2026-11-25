@@ -29,7 +29,7 @@ import { FUNDING_LABELS, isFundingChoice, type Funding, type FundingKey } from '
 export type Facility = WasteKind | PassengerKind | ServiceKind | LandmarkKind | LargeKind | FreightKind | CultureKind | CleanKind | 'nursery' | 'library' | 'university';
 import { LOAN_TIERS, LOAN_TIER_ORDER, austerityBuildRefusal, borrowRefusal, canUndoBorrow, isConstructionEdit, noAusterity, type ActiveLoan, type LoanTier } from './loans';
 import { addInstallment, canInstall, INSTALLMENT_MONTHS } from './installments';
-import { chooseStory, closeMissingStories, sameKeepsake, type StoryChoice } from './stories';
+import { chooseStory, closeMissingStories, MAX_STORIES, MAX_STORY_ENDINGS, sameKeepsake, type StoryArc, type StoryChoice, type StoryEnding } from './stories';
 export type Edit = ForwardEdit | { t: 'undo' | 'redo'; rec: UndoRecord };
 type ForwardEdit =
  | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | DemolitionEdit
@@ -92,6 +92,7 @@ export type UndoRecord = {
  tunnels?: { before: number[]; after: number[] };
  // City event choices (#82): the event as it was pending, and what the choice changed (money, mood lift, the trace it left).
  event?: { id: string; at: number; day: number; money: number; mood: number; trace: Trace | null };
+ storyLoss?: { arcs: { arc: StoryArc; index: number }[]; day: number; evicted: StoryEnding[] };
  // Loans (#112 step 2): borrowed loan record to undo before month-end settlement.
  loan?: { id: number; tier: LoanTier; principal: number; yearDay?: number };
  installment?: { id: number; total: number; label: string };
@@ -125,7 +126,9 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
  const n = city.size, set = new Set(touchedCells(city, e));
  for (const id of idsOn(city, [...set])) { const b = city.buildings.get(id)!; for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) set.add(y*n+x); }
  const cells = [...set];
- const buildings = [...idsOn(city, cells)].map(id => cloneBuilding(city.buildings.get(id)!));
+ const buildingIds = idsOn(city, cells);
+ const buildings = [...buildingIds].map(id => cloneBuilding(city.buildings.get(id)!));
+ const arcs = sim.stories.flatMap((arc, index) => buildingIds.has(arc.building) ? [{ arc: { ...arc }, index }] : []);
  const savings: [number, number][] = [];
  for (const b of buildings) {
   const s = city.savingsOf(b.id);
@@ -133,6 +136,7 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
  }
  return { label: e.t==='tree' && e.decor !== undefined ? zh('摆装饰') : e.t==='service' && isLandmark(e.kind) ? zh('建地标') : e.t==='stop' && e.mode==='metro' ? zh('建地铁站') : e.t==='stop' && e.mode==='tram' ? zh('建电车站') : e.t==='funding' ? zh`调整${FUNDING_LABELS[e.key]}` : UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
   buildings, savings, installmentId: sim.nextInstallmentId, original: e,
+  stories: arcs.length ? { arcs, endings: sim.storyEndings } : undefined,
   lines: e.t==='line' || e.t==='unline' || e.t==='vehicles' ? { before: copyLines(sim.lines), next: sim.nextLine } : undefined,
   lanes: [...sim.lanes], tracks: [...sim.tracks], tunnels: [...sim.tunnels],
   event: e.t==='event' && sim.pendingEvent ? { id: sim.pendingEvent, at: sim.eventAt, day: sim.eventDay, mood: sim.moodBoost, last: sim.traces[sim.traces.length-1] as Trace | undefined } : undefined,
@@ -165,6 +169,7 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
  const plan = sim.installments.find(p => p.id === pre.installmentId);
  const afterIds = [...ids].filter(id => !keepSet.has(id));
  const afterSavings = afterIds.map((id): [number, number] => [id, city.savingsOf(id)]).filter(([, value]) => value > 0);
+ const arcs = pre.stories?.arcs.filter(({ arc }) => !keepSet.has(arc.building)) ?? [];
  return { label: pre.label, cells: pre.cells, keep, spent: Math.max(0, pre.money - sim.money), original: pre.original,
   installment: plan ? { id: plan.id, total: plan.total, label: plan.label } : undefined,
   before: { roads: pre.roads, zones: pre.zones, buildings: pre.buildings.filter(b => !keepSet.has(b.id)), ...(savings.length > 0 ? { savings } : {}) },
@@ -176,6 +181,7 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
   tunnels: sameList(pre.tunnels, sim.tunnels) ? undefined : { before: pre.tunnels, after: [...sim.tunnels] },
   sorting: pre.sorting, funding: pre.funding,
   event: pre.event ? { id: pre.event.id, at: pre.event.at, day: pre.event.day, money: sim.money-pre.money, mood: sim.moodBoost-pre.event.mood, trace: newTrace(sim, pre.event.last) } : undefined,
+  storyLoss: pre.stories && arcs.length ? { arcs, day: sim.day, evicted: pre.stories.endings.filter(e => !sim.storyEndings.includes(e)) } : undefined,
   loan: pre.loanIdsBefore !== undefined
    ? (() => {
       const beforeSet = new Set(pre.loanIdsBefore);
@@ -245,6 +251,8 @@ function applyHistory(city: City, sim: SimState, u: UndoRecord, redo: boolean): 
  const now = idsOn(city, u.cells), expect = new Set([...removed, ...u.keep]);
  if (now.size !== expect.size || [...now].some(id => !expect.has(id))) return conflict(zh`无法撤销${u.label}：那里之后长出了或拆掉了建筑。`);
  if (source.buildings.some(b => !sameKeepsake(b.keepsake, city.buildings.get(b.id)?.keepsake))) return conflict(zh('那家店后来挂上了铭牌，请用拆除工具确认。'));
+ const storyLoss = redo ? undefined : u.storyLoss;
+ if (storyLoss && sim.stories.length + storyLoss.arcs.length > MAX_STORIES) return conflict(zh('无法撤销拆除：街坊故事的名额已满。'));
  { const rule = cellsRule(city, sim, u.cells, target.roads, target.zones); if (rule) return fail(redo ? zh`无法重做${u.label}：${rule}` : zh`无法撤销${u.label}：${rule}`); }
  if (redo && (u.lanes || u.tracks)) {
   const changedRoads = new Map(u.cells.map((i, k) => [i, target.roads[k]]));
@@ -256,6 +264,14 @@ function applyHistory(city: City, sim: SimState, u: UndoRecord, redo: boolean): 
  for (let k = 0; k < u.cells.length; k++) { city.roads[u.cells[k]] = target.roads[k]; city.zones[u.cells[k]] = target.zones[k]; }
  const savMap = new Map(target.savings);
  for (const b of target.buildings) city.restore(b, savMap.get(b.id) ?? 0);
+ if (storyLoss) {
+  const ids = new Set(storyLoss.arcs.map(({ arc }) => arc.building));
+  const restored = [...sim.stories];
+  for (const { arc, index } of storyLoss.arcs) restored.splice(index, 0, { ...arc });
+  sim.stories = restored;
+  const remaining = sim.storyEndings.filter(e => !(e.outcome === 'lost' && e.day === storyLoss.day && ids.has(e.building)));
+  sim.storyEndings = [...storyLoss.evicted.map(e => ({ ...e })), ...remaining].slice(-MAX_STORY_ENDINGS);
+ }
  if (u.lanes) sim.lanes = [...u.lanes[to]];
  if (u.tunnels) sim.tunnels = [...u.tunnels[to]];
  if (u.tracks) sim.tracks = [...u.tracks[to]];
