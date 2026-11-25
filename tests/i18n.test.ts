@@ -94,6 +94,13 @@ test('Japanese translations keep the units attached to numeric slots', () => {
   }
  }
  assert.equal(messageIn('ja', '{0} 月', 2), '2月');
+ assert.equal(messageIn('ja', '{0} 月 {1} 日 {2}:{3}', 11, 25, '13', '15'), '11月25日 13:15');
+});
+
+test('Japanese translations do not use simplified Chinese forms in place of standard kanji', () => {
+ const simplifiedOnly = /[临净击圾块垃头码盖实宽铁划拨这们说话进过边东车门开关处见问听买卖农长电计统类应传书图帮发专达线业务动时对难现结产导测显报馆项资环财该调级须转责货乡较层总压气续广录]/u;
+ for (const [key, value] of Object.entries(JA)) assert.doesNotMatch(value, simplifiedOnly, key);
+ assert.equal(messageIn('ja', '下一站「{0}」', '夢の街'), '次の目標：「夢の街」');
 });
 
 test('the same resident count is formatted with English plural forms and a Japanese counter', () => {
