@@ -385,7 +385,7 @@ export class Seats {
   const share = busShare(trip.minutes, car, this.plan.lines[trip.line].mode, eff.busBiasMin, eff.busMaxShareDelta, effCaptive);
   const prob = Math.min(1, share*fareRidership(price));
   const exact = t*prob+this.rem[trip.line];
-  const want = Math.min(t, Math.floor(exact));
+  const want = Math.min(Math.max(0, Math.floor(t)), Math.floor(exact));
   const cap = Math.min(this.left[trip.line], trip.next >= 0 ? this.left[trip.next] : Infinity);
   const n = Math.min(want, cap);
   this.rem[trip.line] = cap > 0 && n === want ? Math.max(0, Math.min(1-1e-12, exact-want)) : 0;

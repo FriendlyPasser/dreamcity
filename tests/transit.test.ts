@@ -184,6 +184,14 @@ test('transit: deterministic error-diffusion remainder carries fractional OD dem
  const first = run(), second = run();
  assert.equal(first, second, 'deterministic across runs');
  assert.ok(first > 0, `expected accumulated fractional riders > 0, got ${first}`);
+ // Fractional demand (e.g., tourist trips < 1) must still keep all boarding totals integral for save validation.
+ const fracSeats = new Seats(plan);
+ for (let k = 0; k < 5; k++) {
+  const b = fracSeats.board(from, to, .6, 20, 'mid', .15);
+  assert.ok(!b || (Number.isInteger(b.n) && b.n <= .6));
+ }
+ assert.ok(Number.isInteger(fracSeats.total));
+ assert.ok(fracSeats.riders.every(r => Number.isInteger(r)));
 });
 
 test('transit: captive transit share prioritizes children, seniors and poor households over rich working-age homes', () => {
