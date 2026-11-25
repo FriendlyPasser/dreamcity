@@ -84,7 +84,8 @@
 // 51  Endgame milestones (#234): existing milestone IDs are unchanged.
 // 52  Monthly transit averages (#233): count only transit days observed after loading an older save.
 // 53  Pedestrian streets (#233): road level 4 and an optional fourth expense entry in the monthly accounts.
-// 54  Neighbourhood stories (#233): separate random stream, active stories, endings and optional shop plaques.
+// 54  District names (#233): only names the player sets; automatic character and names are derived.
+// 55  Neighbourhood stories (#233): separate random stream, active stories, endings and optional shop plaques.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -94,6 +95,7 @@ import { CHAINS } from './chains';
 import { SVC_LAYER } from './services';
 import { GARBAGE, isWaste, trashSource } from './garbage';
 import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
+import { cleanDistrictName, type DistrictName } from './districts';
 import { defaultAgeOf, noPopYear } from './age';
 import { noYearFlow } from './yearbook';
 import { upgradeState, forThisLanguage, newBudgets, HISTORY_MONTHS, EVENT_SALT, type SimState, type MonthPoint, type MonthBreakdown } from './sim';
@@ -125,7 +127,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 54;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 55;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -291,7 +293,8 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  50: raw => ({ ...raw, version: 51 }),
  51: raw => ({ ...raw, version: 52, sim: isObj(raw.sim) && isObj(raw.sim.book) ? { ...raw.sim, book: { ...raw.sim.book, ...noTransitBook() } } : raw.sim }),
  52: raw => ({ ...raw, version: 53 }),
- 53: raw => ({ ...raw, version: 54, sim: isObj(raw.sim) ? { ...raw.sim, storyRng: storySeed(typeof raw.sim.rng === 'number' ? raw.sim.rng : 1), stories: [], storyEndings: [] } : raw.sim }),
+ 53: raw => ({ ...raw, version: 54, sim: isObj(raw.sim) ? { ...raw.sim, districtNames: [] } : raw.sim }),
+ 54: raw => ({ ...raw, version: 55, sim: isObj(raw.sim) ? { ...raw.sim, storyRng: storySeed(typeof raw.sim.rng === 'number' ? raw.sim.rng : 1), stories: [], storyEndings: [] } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -528,14 +531,22 @@ function checkStories(raw: Raw) {
  return { stories, storyEndings };
 }
 
-function checkSim(raw: unknown): SimState {
+function checkSim(raw: unknown, size: number): SimState {
  if (!isObj(raw)) return corrupt(zh('模拟状态缺失'));
+ const blocks = Math.ceil(size/BLOCK)**2, names = raw.districtNames;
+ if (!Array.isArray(names) || names.length > blocks) corrupt(zh('街区名称数据无效'));
+ const districtNames: DistrictName[] = [], seen = new Set<number>();
+ for (const d of names as unknown[]) {
+  if (!isObj(d) || !int(d.block, 0, blocks-1) || typeof d.name !== 'string' || !d.name || cleanDistrictName(d.name) !== d.name || seen.has(d.block as number)) return corrupt(zh('街区名称数据无效'));
+  districtNames.push({ block: d.block as number, name: d.name }); seen.add(d.block as number);
+ }
  if (raw.installments !== undefined && (!Array.isArray(raw.installments) || !raw.installments.every(isObj))) corrupt(zh('模拟状态 installments 无效'));
  if (!isObj(raw.funding) || !FUNDING_KEYS.every(k => isFundingChoice(k, (raw.funding as Raw)[k]))) corrupt(zh('模拟状态 funding 无效'));
  const fundingBook = checkFundingSpend(raw.fundingBook, 'fundingBook');
  for (const k of ['taxes', 'ledger', 'demand', 'food', 'daily', 'appl', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(zh`模拟状态 ${k} 无效`);
  if (raw.lines !== undefined && (!Array.isArray(raw.lines) || !raw.lines.every(isObj) || raw.lines.length > MAX_LINES)) corrupt(zh('模拟状态 lines 无效'));
  const s = forThisLanguage(upgradeState({ ...structuredClone(dropWishes(raw)), ...checkStories(raw) } as Partial<SimState>)), bad = (what: string) => corrupt(zh`模拟状态 ${what} 无效`);
+ s.districtNames = districtNames;
  checkBuildingHistory(s);
  s.fundingBook = fundingBook;
  if (!int(s.busRiders, 0, s.riders)) bad('busRiders');
@@ -758,9 +769,8 @@ function checkSim(raw: unknown): SimState {
 export function readSave(raw: unknown): SaveGame {
  const m = migrate(raw), gateFix = versionOf(raw) < 5;
  const savedAt = fin(m.savedAt) ? m.savedAt as number : 0;
- const city = checkCity(m.city), sim = checkSim(m.sim);
+ const city = checkCity(m.city), size = city.size ?? LEGACY_SIZE, sim = checkSim(m.sim, size);
  if (sim.stories.some(a => !city.buildings.some(b => b.id === a.building && keepsakeEligible(b)))) corrupt(zh`模拟状态 ${'stories'} 无效`);
- const size = city.size ?? LEGACY_SIZE;
  if (sim.tunnels.some(i => i >= size*size)) corrupt(zh('模拟状态 tunnels 无效'));
  return { city, sim, savedAt, ...(gateFix ? { gateFix } : {}) };
 }
@@ -768,7 +778,14 @@ export function readSave(raw: unknown): SaveGame {
 // to the map edge here, after centring, so it lands on the real edge; linked: the road tiles laid (0 when none were needed).
 export function loadCity(g: SaveGame, minSize: number) {
  const city = City.from(g.city, minSize);
- return { city, linked: g.gateFix ? connectToEdge(city) : 0 };
+ const from = g.city.size ?? LEGACY_SIZE, offset = (city.size-from)>>1, wide = Math.ceil(from/BLOCK);
+ const names = new Map<number, DistrictName>();
+ for (const { block, name } of g.sim.districtNames) {
+  const x = (block%wide)*BLOCK, y = Math.floor(block/wide)*BLOCK;
+  const at = city.blockOf(offset+(x+Math.min(x+BLOCK, from))/2, offset+(y+Math.min(y+BLOCK, from))/2);
+  if (!names.has(at)) names.set(at, { block: at, name });
+ }
+ return { city, districtNames: [...names.values()], linked: g.gateFix ? connectToEdge(city) : 0 };
 }
 
 // File export: JSON, with each Uint8Array written as { "$bytes": "<base64>" } so the file stays text and round-trips exactly.

@@ -4,7 +4,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { City, createDemo, LEGACY_SIZE, MAP_SIZE, type CityData } from '../src/core';
 import { newState, step, upgradeState, type SimState } from '../src/sim';
 import { SaveStore, SaveError, saveErrorText, MANUAL_SLOT, AUTO_SLOT, SAFETY_SLOT } from '../src/save';
-import { readSave, encodeSaveFile, decodeSaveFile, migrate, toStored, SAVE_VERSION, SAVE_FORMAT, SaveContentError, type SaveGame } from '../src/savefile';
+import { readSave, encodeSaveFile, decodeSaveFile, migrate, toStored, loadCity, SAVE_VERSION, SAVE_FORMAT, SaveContentError, type SaveGame } from '../src/savefile';
 import { SaveManager } from '../src/saving';
 
 // A played demo city: some days stepped so occupancy, money and rng have moved.
@@ -16,6 +16,21 @@ function played(days = 45): SaveGame {
 const run = (g: SaveGame, days: number) => { const c = City.from(g.city, MAP_SIZE), s = structuredClone(g.sim); for (let i = 0; i < days; i++) step(c, s); return { city: c.serialize(), sim: s }; };
 const rejects = (f: () => unknown, kind: 'corrupt' | 'version', re: RegExp) =>
  assert.throws(f, (e: unknown) => e instanceof SaveContentError && e.kind === kind && re.test(e.detail), String(re));
+
+test('v53 imports with no district names; overrides survive export, import and smaller map centering', () => {
+ const g = { city: new City(LEGACY_SIZE).serialize(), sim: newState(), savedAt: 1 };
+ const { districtNames, ...legacySim } = g.sim;
+ assert.deepEqual(readSave({ ...toStored(g), version: 53, sim: legacySim }).sim.districtNames, districtNames);
+ const names = [{ block: 0, name: '月见🌸' }, { block: 15, name: 'North Gate' }];
+ g.sim.districtNames = names;
+ const back = decodeSaveFile(encodeSaveFile(g));
+ assert.deepEqual(back.sim.districtNames, names);
+ const { city, districtNames: centered } = loadCity(back, MAP_SIZE);
+ assert.deepEqual(centered, [{ ...names[0], block: city.blockOf(64, 64) }, { ...names[1], block: city.blockOf(160, 160) }]);
+ for (const invalid of [null, [null], [{ block: -1, name: 'A' }], [{ block: 16, name: 'A' }], [{ block: 1, name: '🌸'.repeat(17) }], [{ block: 1, name: ' A' }], [names[0], names[0]]]) {
+  rejects(() => readSave({ ...toStored(g), sim: { ...g.sim, districtNames: invalid } }), 'corrupt', /街区名称数据无效/);
+ }
+});
 
 test('export → import gives back the same city and state, and both replay the same future', () => {
  const g = played(), text = encodeSaveFile(g), back = decodeSaveFile(text);

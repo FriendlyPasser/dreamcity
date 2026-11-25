@@ -142,11 +142,13 @@ test('demolition undo keeps newer storybook endings without reviving a supersede
  assert.deepEqual(s.storyEndings, [...prior.slice(2), kept]);
 });
 
-test('v53 migration adds an independent stream without inventing stories; current saves preserve and validate arcs and plaques', () => {
+test('v54 migration preserves district names and adds a stream without inventing stories; current saves preserve and validate arcs and plaques', () => {
  const { city, s, shop, mixed, advance } = fixture();
+ s.districtNames = [{ block: 0, name: '银杏町' }];
  const { storyRng, stories, storyEndings, ...legacy } = s;
- const old = readSave({ ...toStored({ city: city.serialize(), sim: s, savedAt: 1 }), version: 53, sim: { ...legacy, rng: -42 } });
+ const old = readSave({ ...toStored({ city: city.serialize(), sim: s, savedAt: 1 }), version: 54, sim: { ...legacy, rng: -42 } });
  assert.equal(old.sim.storyRng, storySeed(-42)); assert.equal(old.sim.rng, -42);
+ assert.deepEqual(old.sim.districtNames, s.districtNames);
  assert.deepEqual(old.sim.stories, []); assert.deepEqual(old.sim.storyEndings, []);
  assert.ok(old.city.buildings.every(b => !b.keepsake));
 
