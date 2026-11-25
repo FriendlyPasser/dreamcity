@@ -74,19 +74,18 @@ export function freightFrontage(city: City, kind: FreightKind, x: number, y: num
 export function freightFrontages(city: City, comp: Int32Array) {
  const sites = [...city.buildings.values()].filter(b => isFreight(b.kind)).sort((a, b) => a.id-b.id), frontages = new Map<number, number>();
  if (!sites.length) return frontages;
- const sizes = new Map<number, number>(), trading = new Set<number>();
+ const sizes = new Map<number, number>(), gates = new Set<number>();
  for (let i = 0; i < comp.length; i++) if (comp[i] >= 0 && motorRoad(city.roads[i])) {
   const c = comp[i];
   sizes.set(c, (sizes.get(c) ?? 0)+1);
-  if (edge(city.size, i)) trading.add(c);
+  if (edge(city.size, i)) gates.add(c);
  }
- const rank = (road: number) => {
-  const c = comp[road];
-  return (trading.has(c) ? comp.length : 0)+(sizes.get(c) ?? 0);
- };
- for (const { id, kind, x, y, w, d } of sites) if (kind === 'dock') frontages.set(id, freightFrontage(city, kind, x, y, w, d, rank));
+ const dockRank = (road: number) => (gates.has(comp[road]) ? 0 : comp.length)+(sizes.get(comp[road]) ?? 0);
+ for (const { id, kind, x, y, w, d } of sites) if (kind === 'dock') frontages.set(id, freightFrontage(city, kind, x, y, w, d, dockRank));
+ const trading = new Set(gates);
  for (const road of frontages.values()) if (road >= 0) trading.add(comp[road]);
- for (const { id, kind, x, y, w, d } of sites) if (kind === 'depot') frontages.set(id, freightFrontage(city, kind, x, y, w, d, rank));
+ const depotRank = (road: number) => (trading.has(comp[road]) ? comp.length : 0)+(sizes.get(comp[road]) ?? 0);
+ for (const { id, kind, x, y, w, d } of sites) if (kind === 'depot') frontages.set(id, freightFrontage(city, kind, x, y, w, d, depotRank));
  return frontages;
 }
 export const hasWater = (city: City) => city.terrain.some(v => v !== 0);
