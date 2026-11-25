@@ -158,7 +158,7 @@ export function connectToEdge(city: City) {
 export type JobGap = 'noRoad' | 'noRoute' | 'noJob';
 // by (#103 step 3): employed workers per job zone (index = zone; mixed-use residents working downstairs count under 6), so the
 // home's income can follow which kind of job each worker holds.
-export type HomeJobs = { workers: number; internal: number; commuting: number; minutes: number; gap: JobGap | null; jobless: number; bus: number; by: number[] };
+export type HomeJobs = { workers: number; internal: number; commuting: number; minutes: number; gap: JobGap | null; jobless: number; bus: number; by: number[]; transitFare?: number };
 export type Employment = {
  workers: number;   // residents looking for a job (adult workforce share of residents)
  jobs: number;      // job supply: every workplace's jobs, reachable or not
@@ -172,7 +172,7 @@ export type Employment = {
 // until no job is filled. That always ends: every round with a claim fills at least one job, and either fills every claimant
 // or empties at least one workplace.
 const FLOW_ALLOC_ROUNDS = 24;
-type Home = { id: number; a: number; workers: number; left: number; comp: number; minutes: number; commuting: number; internal: number; bus: number; by: number[]; wealth: WealthTier; edu: number };
+type Home = { id: number; a: number; workers: number; left: number; comp: number; minutes: number; commuting: number; internal: number; bus: number; by: number[]; wealth: WealthTier; edu: number; transitFare: number };
 type Work = { id: number; a: number; left: number; z: number };
 // Fill jobs on the given travel costs. Deterministic: homes are visited by building id; each round every unfilled workplace
 // pulls the homes whose nearest open workplace it is, closest first (ties by id), until its jobs run out; full workplaces drop
@@ -181,7 +181,10 @@ type Work = { id: number; a: number; left: number; z: number };
 // the approximate congestion rounds, never for the final count (a cap there would call reachable open jobs "no job").
 // seats: bus lines with room (#57); commuters who board leave the road flow and the vehicle trips.
 function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], comp: Int32Array, flow: Float32Array | null, maxRounds = Infinity, seats: Seats | null = null) {
- for (const h of homes) { h.left = h.workers; h.minutes = 0; h.commuting = 0; h.internal = 0; h.bus = 0; h.by = new Array(10).fill(0); }
+ for (const h of homes) { h.left = h.workers; h.minutes = 0; h.commuting = 0; h.internal = 0; h.bus = 0; h.transitFare = 0; h.by = new Array(10).fill(0); }
+ const boardHome = (h: Home, ride: { n: number; minutes: number; fare: number }) => {
+  h.minutes += ride.minutes*ride.n; h.bus += ride.n; h.transitFare += ride.fare*ride.n;
+ };
  const left = new Map<number, number>(), byTile = new Map<number, Work[]>(), trips = new Map<string, Trip & { minutes: number }>();
  for (const w of works) { left.set(w.id, w.left); if (w.a >= 0) { const l = byTile.get(w.a); if (l) l.push(w); else byTile.set(w.a, [w]); } }
  for (const h of homes) { const own = left.get(h.id); if (own && h.left) { const t = Math.min(own, h.left); h.left -= t; h.internal = t; h.by[6] += t; left.set(h.id, own-t); } }
@@ -214,7 +217,7 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
      const r = routes?.get(h.id) ?? route;
      left.set(w.id, room-t); h.left -= t; h.commuting += t; h.by[w.z] += t; filledNow += t;
      const minutes = BASE_COMMUTE+r.dist[h.a]*MINUTES_PER_TILE, bus = seats?.board(h.a, s, t, r.dist[h.a], h.wealth), drive = t-(bus?.n ?? 0);
-     h.minutes += minutes*drive; if (bus) { h.minutes += bus.minutes*bus.n; h.bus += bus.n; }
+     h.minutes += minutes*drive; if (bus) boardHome(h, bus);
      if (!drive) return;
      const key = `${h.a}>${s}`, trip = trips.get(key); if (trip) trip.n += drive; else trips.set(key, { from: h.a, to: s, n: drive, minutes });
      if (flow) for (let x = h.a; x >= 0; x = r.next[x]) flow[x] += drive;
@@ -242,7 +245,7 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
     const count = Math.min(left.get(w.id)!, h.left, techWorkers(h.workers, h.edu)-h.by[7]); if (count <= 0) break;
     const bus = seats.board(h.a, a, count, Infinity, h.wealth); if (!bus) break;
     left.set(w.id, left.get(w.id)!-bus.n); h.left -= bus.n; h.commuting += bus.n; h.by[7] += bus.n;
-    h.minutes += bus.minutes*bus.n; h.bus += bus.n;
+    boardHome(h, bus);
    }
   }
   for (const h of homes) {
@@ -255,7 +258,7 @@ function allocate(city: City, cost: Float32Array, homes: Home[], works: Work[], 
     const room = left.get(w.id)!; if (!room || !h.left) continue;
     const bus = seats.board(h.a, a, Math.min(room, h.left), Infinity, h.wealth); if (!bus) continue;
     left.set(w.id, room-bus.n); h.left -= bus.n; h.commuting += bus.n; h.by[w.z] += bus.n;
-    h.minutes += bus.minutes*bus.n; h.bus += bus.n;
+    boardHome(h, bus);
    }
   }
  }
@@ -276,7 +279,7 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  for (const id of ids) {
   const b = city.buildings.get(id)!, z = ZONE_OF[b.kind]; if (!z) continue;
   const a = buildingAccess(city, b, access);
-  if (housesPeople(z)) { const w = Math.round(residents(b)*workforceShareOf(b, nursery.get(b.y*n+b.x))); if (w > 0) homes.push({ id, a, workers: w, left: w, comp: a >= 0 ? comp[a] : -1, minutes: 0, commuting: 0, internal: 0, bus: 0, by: [], wealth: wealthTierOf(b), edu: educationOf(b) }); }
+  if (housesPeople(z)) { const w = Math.round(residents(b)*workforceShareOf(b, nursery.get(b.y*n+b.x))); if (w > 0) homes.push({ id, a, workers: w, left: w, comp: a >= 0 ? comp[a] : -1, minutes: 0, commuting: 0, internal: 0, bus: 0, by: [], wealth: wealthTierOf(b), edu: educationOf(b), transitFare: 0 }); }
   if (offersJobs(z)) { const j = Math.max(0, Math.round(jobs(b))); supply += j; if (j > 0) works.push({ id, a, left: j, z }); }
  }
  const carryVisitors = (seats: Seats | null, cost: Float32Array, flow: Float32Array | null) => {
@@ -315,7 +318,7 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
   // Average minutes of the workers who have a job; mixed-use residents working downstairs count as the base commute.
   const minutes = employed ? (h.minutes+h.internal*BASE_COMMUTE)/employed : Infinity;
   commute.set(h.id, minutes);
-  homeJobs.set(h.id, { workers: h.workers, internal: h.internal, commuting: h.commuting, minutes, gap, jobless: h.left, bus: h.bus, by: h.by });
+  homeJobs.set(h.id, { workers: h.workers, internal: h.internal, commuting: h.commuting, minutes, gap, jobless: h.left, bus: h.bus, by: h.by, transitFare: h.transitFare });
  }
  const employment: Employment = { workers, jobs: supply, employed: people+internal, internal, noJob, noRoute, noRoad, homes: homeJobs, filled: final.filled };
  return { flow, cost, commute, trips: final.trips, avgCommute: people ? total/people : 0, commuters: people, stranded: noRoute+noRoad, employment,

@@ -65,6 +65,7 @@ export type WealthHomeLedger = {
  income: number;
  tax: number;
  spend: number;
+ transitSpend?: number;
  net?: number;
 };
 
@@ -124,8 +125,11 @@ export const resTaxRate = (taxes: Pick<Taxes, 'r' | 'res'>, tier: WealthTier, ba
 export const applianceWealthScale = (zone: number, tier: WealthTier): number =>
  zone === 5 ? WEALTH_EFFECTS[tier].applMult : 0;
 
+export const dailyHouseholdBalance = (h: WealthHomeLedger): number =>
+ h.income - h.tax - h.spend - (h.transitSpend ?? 0);
+
 const netPerCapita = (h: WealthHomeLedger, pop: number): number =>
- h.net ?? (h.income - h.tax - h.spend) / pop;
+ h.net ?? dailyHouseholdBalance(h) / pop;
 
 const unpaidUnits = (h: { find: readonly number[]; bought: readonly number[] }): number => {
  let sum = 0;

@@ -81,6 +81,7 @@
 // 48  Settled monthly statistics (#189): older saves wait for the next settlement; no past report is invented.
 // 49  Wild nature (#196): only newly generated landscapes have wild trees and seed-based ground cover.
 // 50  Shopping streets (#221): optional thrivingDays on shops and mixed-use buildings; older shops start unobserved.
+// 51  Monthly transit averages (#233): count only transit days observed after loading an older save.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -102,7 +103,7 @@ import { isChallengeId } from './challenges';
 import { isLandmark } from './landmarks';
 import { isLarge } from './large';
 import { MILESTONES } from './progress';
-import { MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, type BusLine } from './transit';
+import { MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, noTransitBook, type BusLine } from './transit';
 import { connectToEdge } from './traffic';
 import { checkAlbum, type AlbumPhoto } from './album';
 import { FLOW_KEYS, noChain } from './goods';
@@ -120,7 +121,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 50;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 51;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -283,6 +284,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  47: raw => ({ ...raw, version: 48, sim: isObj(raw.sim) ? { ...raw.sim, monthStats: null } : raw.sim }),
  48: raw => ({ ...raw, version: 49 }),
  49: raw => ({ ...raw, version: 50 }),
+ 50: raw => ({ ...raw, version: 51, sim: isObj(raw.sim) && isObj(raw.sim.book) ? { ...raw.sim, book: { ...raw.sim.book, ...noTransitBook() } } : raw.sim }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -588,6 +590,10 @@ function checkSim(raw: unknown): SimState {
  if (raw.book !== undefined && !isObj(raw.book)) bad('book');
  for (const k of ['r', 'b', 'w'] as const) if (!fin(s.book[k]) || s.book[k] < 0) bad(`book.${k}`);
  if (!int(s.book.days, 0, 1e9)) bad('book.days');
+ if (!int(s.book.transitDays, 0, Math.min(30, s.book.days))) bad('book.transitDays');
+ if (!int(s.book.ridersSum, 0, Number.MAX_SAFE_INTEGER) || (!s.book.transitDays && s.book.ridersSum)) bad('book.ridersSum');
+ if (!isObj(s.book.boardingsSum) || Object.entries(s.book.boardingsSum).some(([k, v]) =>
+  !/^(bus|tram|ferry|metro):[1-9]\d*$/.test(k) || !int(v, 1, s.book.ridersSum))) bad('book.boardingsSum');
  if (raw.bookMore !== undefined && !isObj(raw.bookMore)) bad('bookMore');
  for (const k of ['c', 'i', 'rewards'] as const) if (!fin(s.bookMore[k]) || s.bookMore[k] < 0) bad(`bookMore.${k}`);
  for (const k of ['farm', 'mill', 'forest', 'lab'] as const) if (!fin(s.demand[k])) bad(`demand.${k}`);

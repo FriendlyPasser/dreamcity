@@ -107,10 +107,36 @@ export function fareRidership(price: number) {
  return FARE.raised.ridership/(1+.01*(price-TRANSIT.fare*FARE.raised.multiplier));
 }
 
-export function transitFares(plan: TransitPlan, riders: number, boardings: readonly number[], policy: Funding['fare']) {
+export function transitFares(plan: { lines: readonly Pick<LinePlan, 'ok' | 'mode'>[] }, riders: number, boardings: readonly number[], policy: Funding['fare']) {
  const base = riders*TRANSIT.fare, multiplier = FARE[policy].multiplier;
  const surcharge = plan.lines.reduce((sum, l, i) => sum+(l.ok ? (boardings[i] ?? 0)*l.mode.fare : 0), 0);
  return { income: Math.round(base*multiplier+surcharge), subsidy: Math.round(base*Math.max(0, 1-multiplier)) };
+}
+
+export type TransitBook = { transitDays: number; ridersSum: number; boardingsSum: Record<string, number> };
+export const noTransitBook = (): TransitBook => ({ transitDays: 0, ridersSum: 0, boardingsSum: {} });
+
+export function countTransitDay(book: TransitBook, plan: TransitPlan, riders: number, boardings: readonly number[]): TransitBook {
+ const boardingsSum = { ...book.boardingsSum };
+ plan.lines.forEach((line, i) => {
+  if (!line.ok || !boardings[i]) return;
+  const key = `${line.kind}:${line.id}`;
+  boardingsSum[key] = (boardingsSum[key] ?? 0)+boardings[i];
+ });
+ return { transitDays: book.transitDays+1, ridersSum: book.ridersSum+riders, boardingsSum };
+}
+
+// Keep the mode with the line ID so even a line removed or disconnected before settlement earns its earlier fares.
+export function averageTransitFares(book: TransitBook, policy: Funding['fare']) {
+ const days = book.transitDays;
+ if (!days) return { income: 0, subsidy: 0 };
+ const lines: Pick<LinePlan, 'ok' | 'mode'>[] = [], boardings: number[] = [];
+ for (const [key, sum] of Object.entries(book.boardingsSum)) {
+  const kind = key.split(':', 1)[0] as ModeKind;
+  lines.push({ ok: true, mode: MODES[kind] });
+  boardings.push(sum/days);
+ }
+ return transitFares({ lines }, book.ridersSum/days, boardings, policy);
 }
 // A line's vehicle count at budget 1: its own (#108), or the mode's default.
 export const lineVehicles = (l: Pick<BusLine, 'vehicles' | 'mode'>, mode: TransitMode = modeOf(l)) => l.vehicles ?? mode.vehicles;
@@ -343,7 +369,8 @@ export class Seats {
   const car = BASE_COMMUTE+dist*MINUTES_PER_TILE;
   const share = busShare(trip.minutes, car, this.plan.lines[trip.line].mode, eff.busBiasMin, eff.busMaxShareDelta);
   const modes = [this.plan.lines[trip.line].kind]; if (trip.next >= 0) modes.push(this.plan.lines[trip.next].kind);
-  const want = Math.floor(t*Math.min(1, share*fareRidership(journeyFare(modes, this.fare))));
+  const fare = journeyFare(modes, this.fare);
+  const want = Math.floor(t*Math.min(1, share*fareRidership(fare)));
   const n = Math.min(want, this.left[trip.line], trip.next >= 0 ? this.left[trip.next] : Infinity); if (n <= 0) return null;
   this.left[trip.line] -= n; this.riders[trip.line] += n; this.total += n;
   if (byBus) this.busRiders += n;
@@ -352,7 +379,7 @@ export class Seats {
    this.loadLeg(trip.line, trip.legs[0], trip.legs[1], n);
    if (trip.next >= 0) this.loadLeg(trip.next, trip.legs[2], trip.legs[3], n);
   }
-  return { n, minutes: trip.minutes, line: trip.line, next: trip.next };
+  return { n, minutes: trip.minutes, line: trip.line, next: trip.next, fare };
  }
  private loadLeg(line: number, from: number, to: number, n: number) {
   const d = this.segmentDeltas[line], at = this.plan.lines[line].at, a = at[from], b = at[to];

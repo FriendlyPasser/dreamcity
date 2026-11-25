@@ -143,7 +143,7 @@ test('saves: version 19 round-trips the books; a version-18 city starts an empty
  const before = census(oc), was = before.pop*os.taxes.r*.13+before.cJobs*os.taxes.c*.1+before.iJobs*os.taxes.i*.1;
  for (let d = 45; d < 60; d++) step(oc, os);
  assert.ok(Math.abs(os.ledger.tax/was-1) <= .15, `first month after loading: ${os.ledger.tax} vs ${Math.round(was)} before`);
- assert.deepEqual(upgradeState({}).book, { r: 0, b: 0, w: 0, days: 0 });
+ assert.deepEqual(upgradeState({}).book, { r: 0, b: 0, w: 0, days: 0, transitDays: 0, ridersSum: 0, boardingsSum: {} });
 });
 
 test('deterministic, clonable and the same in free build: two runs agree, the worker carries the books', () => {

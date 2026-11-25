@@ -226,6 +226,6 @@ test('fingerprint: a corridor town with one tram line, 60 days', () => {
    const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
    for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; }
  // #112 step 5: above-¥30,000 balances now earn reserve interest; population and RNG stay unchanged; #108 tram surcharge adds fares.
-  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 1589000077, pop: 70, money: 50018, rng: -398659272 });
+  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 1354474791, pop: 70, money: 50179, rng: -398659272 });
  } finally { FESTIVAL.effects = true; }
 });

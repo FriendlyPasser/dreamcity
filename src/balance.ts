@@ -412,7 +412,7 @@ export function fundingScenario(maximum: boolean) {
 export function oldSaveTax(make: () => { city: City; sim: SimState }, at = 45) {
  const { city, sim } = make();
  for (let d = 0; d < at; d++) step(city, sim);
- const atLoad = oldTax(city, sim); sim.book = { r: 0, b: 0, w: 0, days: 0 };
+ const atLoad = oldTax(city, sim); sim.book = newState().book;
  while (sim.day%30) step(city, sim);
  return { atLoad, atEnd: oldTax(city, sim), first: sim.ledger.tax };
 }

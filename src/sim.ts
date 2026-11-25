@@ -24,7 +24,7 @@ import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains 
 import { noChain, type ChainBalance, type ChainStats } from './goods';
 import { roadComponents, neighbours } from './traffic';
 import { roadSpec, isLevel } from './roads';
-import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, transitFares, tramQuiet, recordLineRiders, type BusLine, type TransitPlan } from './transit';
+import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, averageTransitFares, countTransitDay, noTransitBook, tramQuiet, recordLineRiders, type BusLine, type TransitPlan, type TransitBook } from './transit';
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, housesPeople, offersJobs, isIndustry, isService, uses, occOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
@@ -101,7 +101,7 @@ export type SimState = {
  // Wages and spending (#103 step 3): the day's economy totals, and this month's tax (residents r, businesses b) and wages so
  // far over the days counted. Tax is settled at month end from the days counted, scaled to 30 (a city loaded mid-month pays a
  // full month at the rate of its counted days).
- econ: EconStats; book: { r: number; b: number; w: number; days: number };
+ econ: EconStats; book: { r: number; b: number; w: number; days: number } & TransitBook;
  // Display-only ledger accumulators (#112): commercial/industrial tax split and rewards earned this month.
  bookMore: { c: number; i: number; rewards: number };
  // Freight (#103 step 4): the day's freight cap, goods in and out, what the cap kept out, and trucks (freight.ts).
@@ -188,7 +188,7 @@ export const newState = (seed = 1): SimState => ({
  sorting: false, yearFlow: noYearFlow(), yearReport: null, yearPrev: null, yearSeen: -1,
  food: noChain(), daily: noChain(), appl: noChain(), trade: { imports: 0, exports: 0 }, lines: [], nextLine: 1, riders: 0, lanes: [], tracks: [], tunnels: [], streets: [],
  festLast: [0, 0, 0, 0], festGain: 0, tourists: 0, touristTax: 0, festTourists: 0, eventRng: (seed^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [], free: 0, challenge: '', chMonths: 0, chDone: 0,
- econ: noEcon(), book: { r: 0, b: 0, w: 0, days: 0 }, bookMore: { c: 0, i: 0, rewards: 0 }, freight: noFreight(),
+ econ: noEcon(), book: { r: 0, b: 0, w: 0, days: 0, ...noTransitBook() }, bookMore: { c: 0, i: 0, rewards: 0 }, freight: noFreight(),
  loans: [], nextLoanId: 1, austerity: noAusterity(),
  installments: [], nextInstallmentId: 1,
  funding: newFunding(), fundingBook: noFundingSpend(), busRiders: 0,
@@ -1027,7 +1027,11 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  fundingBook.festival += FESTIVAL_FUND[policy.festival].daily;
  s.fundingBook = fundingBook;
  // Wages (#103 step 3): the day's taxes and wages go into the month's book.
- s.econ = { ...a.econ.stats }; s.book = { r: s.book.r+a.econ.stats.taxR, b: s.book.b+a.econ.stats.taxB, w: s.book.w+a.econ.stats.wages, days: s.book.days+1 };
+ s.econ = { ...a.econ.stats };
+ s.book = {
+  r: s.book.r+a.econ.stats.taxR, b: s.book.b+a.econ.stats.taxB, w: s.book.w+a.econ.stats.wages, days: s.book.days+1,
+  ...countTransitDay(s.book, a.transit.plan, s.riders, a.traffic.transit.lines),
+ };
  bm.c += a.econ.stats.taxC ?? 0; bm.i += a.econ.stats.taxI ?? 0;
  { const t = a.trade; s.trade = { imports: s.trade.imports+t.imports, exports: s.trade.exports+t.exports }; }
  s.freight = { ...a.freight.stats };
@@ -1050,7 +1054,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
   const installments = settleInstallments(s.free ? [] : s.installments);
   const reserve = reserveInterest(s.money, s.free);
   s.installments = installments.remaining;
-  const fare = transitFares(a.transit.plan, s.riders, a.traffic.transit.lines, policy.fare);
+  const fare = averageTransitFares(s.book, policy.fare);
   const funding = monthFunding(s.fundingBook, fare.subsidy);
   if (s.free) s.loans = [];
   else s.loans = settledLoans.remaining;
@@ -1078,7 +1082,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
    installments: s.ledger.installments, reserveInterest: s.ledger.reserveInterest,
    ...(s.ledger.funding ? { funding: s.ledger.funding } : {}),
   };
-  s.trade = { imports: 0, exports: 0 }; s.book = { r: 0, b: 0, w: 0, days: 0 };
+  s.trade = { imports: 0, exports: 0 }; s.book = { r: 0, b: 0, w: 0, days: 0, ...noTransitBook() };
   s.bookMore = { c: 0, i: 0, rewards: 0 }; s.touristTax = 0;
   s.fundingBook = noFundingSpend();
   s.lastIncome = s.ledger.tax+s.ledger.fares+reserve;
