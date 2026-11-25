@@ -89,6 +89,7 @@
 // 56  Terrace micro-terrain (#233 D.3): city.terrain holds 0..3 (0 flat, 1 water, 2 step-1, 3 step-2) and land.preset
 //     adds 'terrace'. Older saves only hold 0..1 and plain/valley/bay, so the step only relabels.
 // 57  Story scenarios (#233 D.3): scenario ID and number of completed stages.
+// 58  Japanese month reports (#233 E.2): no schema change; older games cannot validate Japanese labels.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -131,7 +132,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 57;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 58;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -301,6 +302,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  54: raw => ({ ...raw, version: 55, sim: isObj(raw.sim) ? { ...raw.sim, storyRng: storySeed(typeof raw.sim.rng === 'number' ? raw.sim.rng : 1), stories: [], storyEndings: [] } : raw.sim }),
  55: raw => ({ ...raw, version: 56 }),
  56: raw => ({ ...raw, version: 57, sim: isObj(raw.sim) ? { ...raw.sim, scenario: '', scenarioStage: 0 } : raw.sim }),
+ 57: raw => ({ ...raw, version: 58 }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
