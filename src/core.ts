@@ -21,8 +21,13 @@ export const WEALTH_TIERS = ['poor', 'mid', 'rich'] as const satisfies readonly 
 export const SAVINGS_SCALE = 1000;
 export const SAVINGS_CAP = 40;
 export const SAVINGS_RAW_MAX = SAVINGS_CAP * SAVINGS_SCALE;
-export type Building = { id: number; x: number; y: number; w: number; d: number; floors: number; color: number; kind: Kind; variant: number; wild?: true; occ?: number; age?: AgeShare; wealth?: WealthTier; edu?: number; health?: number; trash?: number; store?: number; recyclable?: number; fill?: number; thrivingDays?: number };
-export const cloneBuilding = (b: Building): Building => b.age ? { ...b, age: [...b.age] as AgeShare } : { ...b };
+export type Building = { id: number; x: number; y: number; w: number; d: number; floors: number; color: number; kind: Kind; variant: number; wild?: true; occ?: number; age?: AgeShare; wealth?: WealthTier; edu?: number; health?: number; trash?: number; store?: number; recyclable?: number; fill?: number; thrivingDays?: number; keepsake?: import('./stories').Keepsake };
+export const cloneBuilding = (b: Building): Building => {
+ const copy = { ...b };
+ if (b.age) copy.age = [...b.age];
+ if (b.keepsake) copy.keepsake = { ...b.keepsake };
+ return copy;
+};
 export const specs: Record<Kind, {w:number;d:number;floors:number;label:string}> = {
  university:{w:4,d:4,floors:4,label:zh('大学')},
  airport:{w:6,d:6,floors:2,label:zh('地方小机场')},

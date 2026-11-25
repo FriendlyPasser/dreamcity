@@ -7,6 +7,7 @@ import { BuildingMirror, SimHost, type Snapshot, type FromHost } from '../src/si
 import { GOALS } from '../src/goals';
 import { setWealthTier } from '../src/wealth';
 import { GARBAGE } from '../src/garbage';
+import { FINAL_ACT, KEEPSAKE_TITLES } from '../src/stories';
 
 // The worker hands every message to postMessage, which structured-clones it: a function anywhere (e.g. GoalDef.ready) throws
 // DataCloneError and the snapshot never arrives (#43 review). Clone every shape the host posts, with a goal completing.
@@ -17,6 +18,28 @@ function host() {
  return { h, posted };
 }
 const cloneAll = (posted: FromHost[]) => { for (const m of posted) assert.doesNotThrow(() => structuredClone(m), `${m.type} must be clonable`); };
+
+test('story choices and newly awarded plaques survive worker snapshots and dumps', () => {
+ const { h, posted } = host(), c = createEmpty(32), s = newState();
+ const shop = c.place('shop', 8, 9)!;
+ s.day = 451;
+ s.stories = [{ building: shop.id, started: 30, act: FINAL_ACT, days: 140, wait: 140, pending: true, choice: 0 }];
+ h.handle({ type: 'speed', speed: 0 });
+ h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s }); h.tick(0);
+ const latest = () => posted.filter((m): m is Snapshot => m.type === 'state').at(-1)!;
+ const mirror = new BuildingMirror();
+ mirror.apply(structuredClone(latest().buildings));
+ assert.equal(mirror.list(latest().buildings)[0].keepsake, undefined);
+ h.handle({ type: 'edit', seq: 2, edit: { t: 'storyChoice', building: shop.id, started: 30, act: FINAL_ACT, choice: 0 } });
+ const after = structuredClone(latest()); mirror.apply(after.buildings);
+ assert.deepEqual(mirror.list(after.buildings)[0].keepsake, { title: KEEPSAKE_TITLES[0], year: 2 });
+ assert.deepEqual(after.sim.stories, []);
+ assert.equal(after.sim.storyEndings[0].outcome, 'kept');
+ h.handle({ type: 'dump', id: 3 });
+ const dump = posted.find((m): m is Extract<FromHost, { type: 'dump' }> => m.type === 'dump')!;
+ assert.deepEqual(dump.city.buildings, mirror.list(after.buildings));
+ cloneAll(posted);
+});
 
 test('district character and custom names survive worker snapshots and dumps', () => {
  const { h, posted } = host(), c = createEmpty(32), sim = newState();

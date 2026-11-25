@@ -1,6 +1,7 @@
 // The authoritative simulation, driven by a fixed tick. Runs inside the Web Worker (sim.worker.ts) but has no worker globals,
 // so tests can drive it directly. The main thread keeps a mirror and replays its own edits on it until the host acknowledges them.
 import { City, cloneBuilding, type Building, type CityData } from './core';
+import { sameKeepsake } from './stories';
 import { analyze, step, upgradeState, forThisLanguage, DAY_MS, type Analysis, type SimState } from './sim';
 import { applyEdit, affectsAnalysis, beginUndo, finishUndo, type Edit } from './edits';
 import type { EditAck } from './confirm';
@@ -40,16 +41,16 @@ export type BuildingDelta = { full: boolean; set: Building[]; ids: Int32Array; n
 // Numeric rows: id, two presence bits per optional field, occupancy, age[0..2], education, health, thriving days.
 const NUMERIC_STRIDE = 9, NUMERIC_BATCH = 32;
 const presence = (b: Building, key: 'occ' | 'age' | 'edu' | 'health' | 'thrivingDays') => Object.hasOwn(b, key) ? b[key] === undefined ? 1 : 2 : 0;
-const sameShape = (a: Building, b: Building) => a.id===b.id && a.x===b.x && a.y===b.y && a.w===b.w && a.d===b.d && a.floors===b.floors && a.color===b.color && a.kind===b.kind && a.variant===b.variant && a.wealth===b.wealth && Object.hasOwn(a, 'wealth')===Object.hasOwn(b, 'wealth') && a.trash===b.trash && a.store===b.store && a.recyclable===b.recyclable && a.fill===b.fill && a.wild===b.wild;
+const sameShape = (a: Building, b: Building) => a.id===b.id && a.x===b.x && a.y===b.y && a.w===b.w && a.d===b.d && a.floors===b.floors && a.color===b.color && a.kind===b.kind && a.variant===b.variant && a.wealth===b.wealth && Object.hasOwn(a, 'wealth')===Object.hasOwn(b, 'wealth') && a.trash===b.trash && a.store===b.store && a.recyclable===b.recyclable && a.fill===b.fill && a.wild===b.wild && sameKeepsake(a.keepsake, b.keepsake);
 // Every field of Building: when one is added the type check below fails. Add it here and to sameBuilding.
-const FIELDS = ['id', 'x', 'y', 'w', 'd', 'floors', 'color', 'kind', 'variant', 'wild', 'occ', 'age', 'wealth', 'edu', 'health', 'trash', 'store', 'recyclable', 'fill', 'thrivingDays'] as const satisfies readonly (keyof Building)[];
+const FIELDS = ['id', 'x', 'y', 'w', 'd', 'floors', 'color', 'kind', 'variant', 'wild', 'occ', 'age', 'wealth', 'edu', 'health', 'trash', 'store', 'recyclable', 'fill', 'thrivingDays', 'keepsake'] as const satisfies readonly (keyof Building)[];
 type Missing = Exclude<keyof Building, typeof FIELDS[number]>;
 const allFields: Missing extends never ? true : Missing = true; void allFields;
 const sameAge = (a?: Building['age'], b?: Building['age']) =>
  a === b || (!!a && !!b && a[0]===b[0] && a[1]===b[1] && a[2]===b[2]);
 // Spelled out: a loop over FIELDS is several times slower on 12 000 buildings (keyed property access).
 const sameBuilding = (a: Building, b: Building) =>
- a.x===b.x && a.y===b.y && a.floors===b.floors && a.occ===b.occ && a.kind===b.kind && a.color===b.color && a.variant===b.variant && a.w===b.w && a.d===b.d && a.id===b.id && sameAge(a.age, b.age) && a.wealth===b.wealth && a.edu===b.edu && a.health===b.health && a.trash===b.trash && a.store===b.store && a.recyclable===b.recyclable && a.fill===b.fill && a.wild===b.wild && a.thrivingDays===b.thrivingDays;
+ a.x===b.x && a.y===b.y && a.floors===b.floors && a.occ===b.occ && a.kind===b.kind && a.color===b.color && a.variant===b.variant && a.w===b.w && a.d===b.d && a.id===b.id && sameAge(a.age, b.age) && a.wealth===b.wealth && a.edu===b.edu && a.health===b.health && a.trash===b.trash && a.store===b.store && a.recyclable===b.recyclable && a.fill===b.fill && a.wild===b.wild && a.thrivingDays===b.thrivingDays && sameKeepsake(a.keepsake, b.keepsake);
 // The receiving side: apply every snapshot's delta in order, stale ones included (later deltas build on them), then read the
 // list when the snapshot is used. Building objects are shared with whatever list() returned, so they must not be mutated in
 // place (the main thread never does: edits place, remove or restore copies).

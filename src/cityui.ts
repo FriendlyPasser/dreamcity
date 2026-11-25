@@ -5,6 +5,7 @@ import { PRESET_LABEL, type Preset, City, createDemo, MAP_SIZE } from './core';
 import { ArtCache } from './art';
 import { openDemo, dateLabel, type SimState, type Analysis } from './sim';
 import { applyEdit, type Edit, type EditResult, type Facility } from './edits';
+import { StoryUI } from './storiesui';
 import type { UndoEntry } from './confirm';
 import { streetsOf, streetAt } from './names';
 import { openIndustry, industryDialog } from './industryui';
@@ -130,6 +131,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
   const box=$('#confirm-choices');box.replaceChildren(...choices.map(([v,label,primary])=>{const b=document.createElement('button');b.className=primary?'btn primary':'btn';b.textContent=label;b.dataset.choice=v;b.onclick=()=>{confirmDlg.close();confirmResolve?.(v);confirmResolve=null;};return b;}));
   confirmDlg.showModal();});}
  confirmDlg.addEventListener('cancel',()=>{confirmResolve?.('cancel');confirmResolve=null;});
+ const syncStories = StoryUI(view, askChoice, actions.edit, actions.busy, actions.fail);
  // Leaving a city saves it first (saveBeforeSwitch in saving.ts); nothing is lost, so there is no "are you sure".
  async function switchCity(go:()=>void){closeDrawers();if(!(await saveBeforeSwitch(view.saves,askChoice)))return false;go();return true;}
  view.hud.bindGuide();
@@ -235,6 +237,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  }
  // open: called for a freshly loaded city (show its pending event); otherwise (snapshots, other dialogs closing) only announce.
  function syncSoftEvent(open=false){
+  syncStories(!view.sim.pendingEvent || !open);
   const id=view.sim.pendingEvent;
   if(!id||!softById(id)){if(view.eventDlg.open)view.eventDlg.close();view.eventDeferred=null;eventAnnounced=null;return;}
   if(view.eventDlg.open||dialog.open||welcome.open||confirmDlg.open)return;
