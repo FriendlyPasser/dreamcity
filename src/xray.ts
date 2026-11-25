@@ -34,10 +34,13 @@ export function hidesCell(b: Pick<Building,'x'|'y'|'w'|'d'|'floors'>, cell: Poin
 export class XRay {
  private alpha = new Map<number, number>();
  private last = 0;
+ private jump = false;
  get size() { return this.alpha.size; }
  faded() { return [...this.alpha].filter(([,a]) => a < .99).map(([id]) => id); }
  // Advance the clock once per paint; `snap` (reduced motion) jumps straight to the target.
- step(ms: number, snap: boolean) { const dt = Math.min(100, Math.max(0, ms-this.last)); this.last = ms; return snap ? 1 : 1-Math.exp(-dt/XRAY_MS); }
+ step(ms: number, snap: boolean) { const dt = Math.min(100, Math.max(0, ms-this.last)), jump = snap || this.jump; this.last = ms; this.jump = false; return jump ? 1 : 1-Math.exp(-dt/XRAY_MS); }
+ // The next step lands on the target (photos and album shots must not catch a fade midway).
+ settle() { this.jump = true; }
  // The alpha multiplier for one building this frame.
  of(id: number, fade: boolean, k: number) {
   const now = this.alpha.get(id) ?? 1, target = fade ? XRAY_ALPHA : 1, next = now+(target-now)*k;

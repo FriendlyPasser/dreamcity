@@ -40,3 +40,12 @@ test('the fade eases toward its target, snaps under reduced motion and forgets s
  x.keep(new Set([3])); assert.equal(x.size, 0);
  assert.equal(x.step(4000, false), 0);
 });
+
+test('settle makes the next step land on the target once', () => {
+ const x = new XRay();
+ x.step(0, false); x.of(1, true, x.step(16, false));
+ x.settle();
+ assert.equal(x.step(32, false), 1);
+ assert.equal(x.of(1, false, 1), 1);
+ assert.ok(x.step(48, false) < 1);
+});
