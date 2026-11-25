@@ -1,6 +1,19 @@
 // English copy, keyed by the Chinese source text passed to zh().
 // "{n}" is the n-th interpolated value; "{n:one|many}" picks a plural form for it.
 export const EN: Record<string, string> = {
+  "跟拍漫游": "Follow camera",
+  "退出跟拍": "Stop following",
+  "电车 · {0}": "Tram · {0}",
+  "渡轮 · {0}": "Ferry · {0}",
+  "公交 · {0}": "Bus · {0}",
+  "货车 · 运送货物": "Truck · Delivering freight",
+  "垃圾车 · 收运垃圾": "Garbage truck · Collecting waste",
+  "家 → 高中": "Home → High school",
+  "家 → 小学": "Home → Elementary school",
+  "家 → 公园散步": "Home → A walk in the park",
+  "家 → 公园休息": "Home → A rest in the park",
+  "下班 · 工作地点 → 家": "After work · Workplace → Home",
+  "步行通勤": "Commuting on foot",
   "{0} · 居民 {1} 人": "{0} · {1} {1:resident}",
   "{0}-成长相册.png": "{0}-growth-album.png",
   "回放进度": "Replay position",
@@ -45,7 +58,7 @@ export const EN: Record<string, string> = {
   "标准混建": "Standard mix",
   "留绿建园": "Pocket parks",
   "优先中低密": "Low / medium density",
-  "拖动画面探索 · I 或 Alt＋点击拾取建造工具": "Drag to explore · I or Alt+click to pick a build tool",
+  "拖动探索 · 点击车辆或行人跟拍 · I 或 Alt＋点击拾取工具": "Drag to explore · Click a vehicle or walker to follow · I or Alt+click to pick a tool",
   "吸管：点击要拾取的道路、建筑或设施。": "Eyedropper: click a road, building, or facility to pick it.",
   "吸管：尚未解锁。": "Eyedropper: not yet unlocked.",
   "吸管：这里没有可拾取的建造工具。": "Eyedropper: no build tool to pick here.",
