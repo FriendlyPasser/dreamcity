@@ -28,11 +28,11 @@ import { FUNDING_LABELS, isFundingChoice, type Funding, type FundingKey } from '
 // step 4, 3×3). Its footprint is specs[kind].
 export type Facility = WasteKind | PassengerKind | ServiceKind | LandmarkKind | LargeKind | FreightKind | CultureKind | CleanKind | 'nursery' | 'library' | 'university';
 import { LOAN_TIERS, LOAN_TIER_ORDER, austerityBuildRefusal, borrowRefusal, canUndoBorrow, isConstructionEdit, noAusterity, type ActiveLoan, type LoanTier } from './loans';
-import { addInstallment, canInstall } from './installments';
-export type Edit =
+import { addInstallment, canInstall, INSTALLMENT_MONTHS } from './installments';
+export type Edit = ForwardEdit | { t: 'undo' | 'redo'; rec: UndoRecord };
+type ForwardEdit =
  | { t: 'road'; a: Point; b: Point; level?: RoadLevel } | { t: 'zone'; a: Point; b: Point; z: Zone } | { t: 'clear'; a: Point; b: Point }
  | { t: 'erase'; id: number } | { t: 'tree'; p: Point; decor?: number } | { t: 'service'; kind: Facility; p: Point; installments?: boolean }
- | { t: 'undo'; rec: UndoRecord }
  // Bus (#57): a stop on a roadside tile; a line created (id 0) or replaced by id; a line removed.
  | { t: 'stop'; p: Point; mode?: 'tram' | 'metro'; installments?: boolean } | { t: 'line'; line: BusLine } | { t: 'unline'; id: number }
  // #108: a line's own vehicle count (1..MAX_VEHICLES at budget 1).
@@ -68,10 +68,11 @@ export type EditResult = { ok: boolean; msg?: string; sound?: 'road'|'zone'|'dem
 // (see confirm.ts) until the next Ctrl+Z gives it up.
 export type UndoRecord = {
  label: string; cells: number[]; spent: number; keep: number[];
- before: { roads: number[]; zones: number[]; buildings: Building[]; savings?: [number, number][] };
- after: { roads: number[]; zones: number[]; ids: number[] };
+ before: CellState;
+ after: CellState & { ids: number[] };
+ original?: ForwardEdit;
  // Line edits (#57) touch no cells: they keep the whole line list before and after instead.
- lines?: { before: BusLine[]; after: BusLine[]; next: number };
+ lines?: { before: BusLine[]; after: BusLine[]; next: number; afterNext: number };
  // Bus lanes (#108), when the edit changed them: painted or taken off, or pruned because a 大道 under them went away.
  lanes?: { before: number[]; after: number[] };
  // Tram track (#108 step 2), the same way: laid or taken up, or pruned because the road under it went away or became a 小路.
@@ -81,10 +82,11 @@ export type UndoRecord = {
  event?: { id: string; at: number; day: number; money: number; mood: number; trace: Trace | null };
  // Loans (#112 step 2): borrowed loan record to undo before month-end settlement.
  loan?: { id: number; tier: LoanTier; principal: number; yearDay?: number };
- installment?: { id: number; total: number };
+ installment?: { id: number; total: number; label: string };
  sorting?: { before: boolean; after: boolean };
  funding?: { key: FundingKey; before: Funding[FundingKey]; after: Funding[FundingKey] };
 };
+type CellState = { roads: number[]; zones: number[]; buildings: Building[]; savings?: [number, number][] };
 // Expansion is not undoable: the purchase is final (like a milestone).
 export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'vehicles', 'lane', 'track', 'tunnel', 'event', 'borrow', 'funding', 'sorting', 'landfillPark']);
 export const UNDO_DEPTH = 30;
@@ -106,7 +108,8 @@ function touchedCells(city: City, e: Edit): number[] {
 const idsOn = (city: City, cells: number[]) => { const s = new Set<number>(); for (const i of cells) if (city.cells[i]) s.add(city.cells[i]); return s; };
 // Call before applying an undoable edit; pass the result to finishUndo after it succeeds.
 export function beginUndo(city: City, sim: SimState, e: Edit) {
- if (!UNDOABLE.has(e.t)) return null;
+ if (e.t === 'redo') e = e.rec.original ?? e;
+ if ('rec' in e || !UNDOABLE.has(e.t)) return null;
  const n = city.size, set = new Set(touchedCells(city, e));
  for (const id of idsOn(city, [...set])) { const b = city.buildings.get(id)!; for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) set.add(y*n+x); }
  const cells = [...set];
@@ -117,7 +120,7 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
   if (s > 0) savings.push([b.id, s]);
  }
  return { label: e.t==='tree' && e.decor !== undefined ? zh('摆装饰') : e.t==='service' && isLandmark(e.kind) ? zh('建地标') : e.t==='stop' && e.mode==='metro' ? zh('建地铁站') : e.t==='stop' && e.mode==='tram' ? zh('建电车站') : e.t==='funding' ? zh`调整${FUNDING_LABELS[e.key]}` : UNDO_LABEL[e.t]!, cells, money: sim.money, roads: cells.map(i => city.roads[i]), zones: cells.map(i => city.zones[i]),
-  buildings, savings, installmentId: sim.nextInstallmentId,
+  buildings, savings, installmentId: sim.nextInstallmentId, original: e,
   lines: e.t==='line' || e.t==='unline' || e.t==='vehicles' ? { before: copyLines(sim.lines), next: sim.nextLine } : undefined,
   lanes: [...sim.lanes], tracks: [...sim.tracks], tunnels: [...sim.tunnels],
   event: e.t==='event' && sim.pendingEvent ? { id: sim.pendingEvent, at: sim.eventAt, day: sim.eventDay, mood: sim.moodBoost, last: sim.traces[sim.traces.length-1] as Trace | undefined } : undefined,
@@ -148,11 +151,14 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
  const keepSet = new Set(keep);
  const savings = pre.savings.filter(([id]) => !keepSet.has(id));
  const plan = sim.installments.find(p => p.id === pre.installmentId);
- return { label: pre.label, cells: pre.cells, keep, spent: Math.max(0, pre.money - sim.money),
-  installment: plan ? { id: plan.id, total: plan.total } : undefined,
+ const afterIds = [...ids].filter(id => !keepSet.has(id));
+ const afterSavings = afterIds.map((id): [number, number] => [id, city.savingsOf(id)]).filter(([, value]) => value > 0);
+ return { label: pre.label, cells: pre.cells, keep, spent: Math.max(0, pre.money - sim.money), original: pre.original,
+  installment: plan ? { id: plan.id, total: plan.total, label: plan.label } : undefined,
   before: { roads: pre.roads, zones: pre.zones, buildings: pre.buildings.filter(b => !keepSet.has(b.id)), ...(savings.length > 0 ? { savings } : {}) },
-  after: { roads: pre.cells.map(i => city.roads[i]), zones: pre.cells.map(i => city.zones[i]), ids: [...ids].filter(id => !keep.includes(id)) },
-  lines: pre.lines ? { before: pre.lines.before, after: copyLines(sim.lines), next: pre.lines.next } : undefined,
+  after: { roads: pre.cells.map(i => city.roads[i]), zones: pre.cells.map(i => city.zones[i]), ids: afterIds,
+   buildings: afterIds.map(id => cloneBuilding(city.buildings.get(id)!)), ...(afterSavings.length > 0 ? { savings: afterSavings } : {}) },
+  lines: pre.lines ? { before: pre.lines.before, after: copyLines(sim.lines), next: pre.lines.next, afterNext: sim.nextLine } : undefined,
   lanes: sameList(pre.lanes, sim.lanes) ? undefined : { before: pre.lanes, after: [...sim.lanes] },
   tracks: sameList(pre.tracks, sim.tracks) ? undefined : { before: pre.tracks, after: [...sim.tracks] },
   tunnels: sameList(pre.tunnels, sim.tunnels) ? undefined : { before: pre.tunnels, after: [...sim.tunnels] },
@@ -168,16 +174,30 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
 }
 // The trace a choice left: resolveSoftEvent appends a fresh object, so a last trace that is not the one from before is new.
 const newTrace = (sim: SimState, before: Trace | undefined) => { const t = sim.traces[sim.traces.length-1]; return t && t !== before ? { ...t } : null; };
-function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
+function applyHistory(city: City, sim: SimState, u: UndoRecord, redo: boolean): EditResult {
+ const from = redo ? 'before' : 'after', to = redo ? 'after' : 'before';
+ const conflict = (undoMessage: string) => fail(redo ? zh`无法重做${u.label}：相关状态之后变了。` : undoMessage);
+ const redone = (): EditResult => ({ ok: true, sound: 'build', msg: zh`已重做${u.label}。` });
+ if (redo && u.original && isConstructionEdit(u.original.t)) {
+  const why = austerityBuildRefusal(sim);
+  if (why) return fail(why);
+ }
  if (u.sorting) {
-  if (sim.sorting !== u.sorting.after) return fail(zh('垃圾分类之后又改过了。'));
-  sim.sorting = u.sorting.before; return { ok: true };
+  if (sim.sorting !== u.sorting[from]) return conflict(zh('垃圾分类之后又改过了。'));
+  sim.sorting = u.sorting[to]; return redo ? redone() : { ok: true };
  }
  if (u.funding) {
-  const { key, before, after } = u.funding;
-  if (sim.funding[key] !== after) return fail(zh`无法撤销${u.label}：档位之后又改过了。`);
-  const result = setFunding(sim, key, before);
-  return result.ok ? { ok: true, sound: 'demolish', msg: zh`已撤销${u.label}。` } : result;
+  const { key } = u.funding;
+  if (sim.funding[key] !== u.funding[from]) return conflict(zh`无法撤销${u.label}：档位之后又改过了。`);
+  const result = setFunding(sim, key, u.funding[to]);
+  return result.ok ? (redo ? redone() : { ok: true, sound: 'demolish', msg: zh`已撤销${u.label}。` }) : result;
+ }
+ if (redo && (u.loan || u.event)) {
+  if (!u.original || (u.event && (sim.pendingEvent !== u.event.id || sim.eventAt !== u.event.at || sim.eventDay !== u.event.day))) {
+   return conflict('');
+  }
+  const result = edit(city, sim, u.original);
+  return result.ok ? redone() : result;
  }
  if (u.loan) {
   const check = canUndoBorrow(sim, u.loan);
@@ -190,34 +210,50 @@ function applyUndo(city: City, sim: SimState, u: UndoRecord): EditResult {
  }
  if (u.event) return undoEvent(sim, u, u.event);
  if (u.lines) {
-  if (!sameLines(sim.lines, u.lines.after)) return fail(zh`无法撤销${u.label}：公交线路之后又改过了。`);
-  sim.lines = copyLines(u.lines.before).map(({ riderDays: _, stopEditDay: _day, ...line }): BusLine => {
+  if (!sameLines(sim.lines, u.lines[from])) return conflict(zh`无法撤销${u.label}：公交线路之后又改过了。`);
+  sim.lines = copyLines(u.lines[to]).map(({ riderDays: _, stopEditDay: _day, ...line }): BusLine => {
    const current = sim.lines.find(l => l.id === line.id);
    if (!current) return line;
    if (!sameList(current.stops, line.stops)) return { ...line, stopEditDay: sim.day };
    return { ...line, riderDays: current.riderDays, stopEditDay: current.stopEditDay };
-  }); sim.nextLine = u.lines.next;
-  return { ok: true, sound: 'demolish', msg: zh`已撤销${u.label}。` };
+  }); sim.nextLine = redo ? u.lines.afterNext : u.lines.next;
+  return redo ? redone() : { ok: true, sound: 'demolish', msg: zh`已撤销${u.label}。` };
  }
- if (u.lanes && !sameList(sim.lanes, u.lanes.after)) return fail(zh`无法撤销${u.label}：公交专用道之后又改过了。`);
- if (u.tunnels && !sameList(sim.tunnels, u.tunnels.after)) return fail(zh`无法撤销${u.label}：隧道之后又改过了。`);
- if (u.tracks && !sameList(sim.tracks, u.tracks.after)) return fail(zh`无法撤销${u.label}：电车轨道之后又改过了。`);
+ if (u.lanes && !sameList(sim.lanes, u.lanes[from])) return conflict(zh`无法撤销${u.label}：公交专用道之后又改过了。`);
+ if (u.tunnels && !sameList(sim.tunnels, u.tunnels[from])) return conflict(zh`无法撤销${u.label}：隧道之后又改过了。`);
+ if (u.tracks && !sameList(sim.tracks, u.tracks[from])) return conflict(zh`无法撤销${u.label}：电车轨道之后又改过了。`);
+ const source = u[from], target = u[to];
  for (let k = 0; k < u.cells.length; k++) {
   const i = u.cells[k];
-  if (city.roads[i] !== u.after.roads[k] || city.zones[i] !== u.after.zones[k]) return fail(zh`无法撤销${u.label}：那片地之后又有了变化。`);
+  if (city.roads[i] !== source.roads[k] || city.zones[i] !== source.zones[k]) return conflict(zh`无法撤销${u.label}：那片地之后又有了变化。`);
  }
  // The buildings on the touched cells must be exactly the ones the edit left there (a house that grew on a fresh zone,
  // or a lot demolished since, means the player has moved on): refuse rather than demolish or resurrect something unrelated.
- const now = idsOn(city, u.cells), expect = new Set([...u.after.ids, ...u.keep]);
- if (now.size !== expect.size || [...now].some(id => !expect.has(id))) return fail(zh`无法撤销${u.label}：那里之后长出了或拆掉了建筑。`);
- { const rule = cellsRule(city, sim, u.cells, u.before.roads, u.before.zones); if (rule) return fail(zh`无法撤销${u.label}：${rule}`); }
- for (const id of u.after.ids) city.remove(id);
- for (let k = 0; k < u.cells.length; k++) { city.roads[u.cells[k]] = u.before.roads[k]; city.zones[u.cells[k]] = u.before.zones[k]; }
- const savMap = new Map(u.before.savings);
- for (const b of u.before.buildings) city.restore(b, savMap.get(b.id) ?? 0);
- if (u.lanes) sim.lanes = [...u.lanes.before];
- if (u.tunnels) sim.tunnels = [...u.tunnels.before];
- if (u.tracks) sim.tracks = [...u.tracks.before];
+ const removed = redo ? u.before.buildings.map(b => b.id) : u.after.ids;
+ const now = idsOn(city, u.cells), expect = new Set([...removed, ...u.keep]);
+ if (now.size !== expect.size || [...now].some(id => !expect.has(id))) return conflict(zh`无法撤销${u.label}：那里之后长出了或拆掉了建筑。`);
+ { const rule = cellsRule(city, sim, u.cells, target.roads, target.zones); if (rule) return fail(redo ? zh`无法重做${u.label}：${rule}` : zh`无法撤销${u.label}：${rule}`); }
+ if (redo && (u.lanes || u.tracks)) {
+  const changedRoads = new Map(u.cells.map((i, k) => [i, target.roads[k]]));
+  const roadAt = (i: number) => changedRoads.get(i) ?? city.roads[i];
+  if (u.lanes?.after.some(i => roadAt(i) !== LANE_LEVEL) || u.tracks?.after.some(i => !isTrackRoad(roadAt(i)))) return conflict('');
+ }
+ if (redo && !sim.free && u.spent > 0 && u.spent > sim.money) return fail(zh`资金不够：需要 ${yuan(u.spent)}。`);
+ for (const id of removed) city.remove(id);
+ for (let k = 0; k < u.cells.length; k++) { city.roads[u.cells[k]] = target.roads[k]; city.zones[u.cells[k]] = target.zones[k]; }
+ const savMap = new Map(target.savings);
+ for (const b of target.buildings) city.restore(b, savMap.get(b.id) ?? 0);
+ if (u.lanes) sim.lanes = [...u.lanes[to]];
+ if (u.tunnels) sim.tunnels = [...u.tunnels[to]];
+ if (u.tracks) sim.tracks = [...u.tracks[to]];
+ if (redo) {
+  sim.money -= u.spent;
+  if (u.installment && !sim.free) {
+   const { label, total } = u.installment;
+   sim.installments = [...sim.installments, { id: sim.nextInstallmentId++, label, total, remaining: total, monthsLeft: INSTALLMENT_MONTHS }];
+  }
+  return redone();
+ }
  let refund = u.spent;
  if (u.installment) {
   const plan = sim.installments.find(p => p.id === u.installment!.id);
@@ -499,7 +535,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    city.open[e.block] = 1; sim.money -= price;
    return { ok: true, sound: 'build', msg: zh`买下了一块 ${BLOCK}×${BLOCK} 的新地，花费 ${yuan(price)}。已开放 ${openCount(city)} 块。` };
   }
-  case 'undo': return applyUndo(city, sim, e.rec);
+  case 'undo': case 'redo': return applyHistory(city, sim, e.rec, e.t === 'redo');
   case 'taxes': if (!isTaxes(e.taxes)) return { ok: false }; sim.taxes = cloneTaxes(e.taxes); return { ok: true };
   case 'sorting':
    if (typeof e.on !== 'boolean') return fail(zh('垃圾分类设置无效。'));

@@ -120,7 +120,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 50;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 51;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -283,6 +283,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  47: raw => ({ ...raw, version: 48, sim: isObj(raw.sim) ? { ...raw.sim, monthStats: null } : raw.sim }),
  48: raw => ({ ...raw, version: 49 }),
  49: raw => ({ ...raw, version: 50 }),
+ 50: raw => ({ ...raw, version: 51 }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
