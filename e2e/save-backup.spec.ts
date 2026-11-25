@@ -28,18 +28,25 @@ function saveState(page: Page, corrupt = false) {
 }
 
 test('月结自动备份：主存档损坏后自动恢复并告知玩家', async ({ page, game }, info) => {
- await game.boot();
+ await game.boot({ welcome: true });
+ await expect(page.locator('#welcome')).toBeVisible();
+ await page.click('#start-demo');
  await expect.poll(async () => (await saveState(page)).primaryDay).toBeDefined();
- await game.dc(d => { d.setDayMs([Infinity, Infinity, Infinity, Infinity]); d.setDay(29); });
- await expect.poll(async () => (await saveState(page)).primaryDay).toBe(29);
+ const monthEnd = await game.dc(d => {
+  d.setDayMs([Infinity, Infinity, Infinity, Infinity]);
+  const target = Math.floor(d.sim.day / 30) * 30 + 60;
+  d.setDay(target - 1);
+  return target;
+ });
+ await expect.poll(async () => (await saveState(page)).primaryDay).toBe(monthEnd - 1);
  await game.dc(d => d.setDayMs([Infinity, 500, Infinity, Infinity]));
- await expect.poll(async () => (await saveState(page)).backups).toEqual([30]);
+ await expect.poll(async () => (await saveState(page)).backups).toContain(monthEnd);
  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
  await saveState(page, true);
  await page.reload();
  const notice = page.locator('#toast');
  await expect(notice).toBeVisible();
  await expect(notice).toContainText('无法读取主存档，已从月末备份恢复');
- expect((await game.state()).day).toBeGreaterThanOrEqual(30);
+ expect((await game.state()).day).toBeGreaterThanOrEqual(monthEnd);
  await page.screenshot({ path: info.outputPath('month-end-recovery.png') });
 });
