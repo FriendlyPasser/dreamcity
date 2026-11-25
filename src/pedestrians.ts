@@ -5,10 +5,12 @@ import { readAge } from './age';
 import { buildingAccess, roadAccess, findPath } from './traffic';
 import { decorOf } from './decor';
 import { drawWalker } from './vehicles';
+import type { WalkerSubject } from './followcam';
 
 export type PedestrianKind = 'child' | 'elder' | 'adult';
 export type LifeRoute = { kind: PedestrianKind; path: number[]; phase: number; sitting: boolean; destination: number };
-export type LifeWalker = { kind?: PedestrianKind; x: number; y: number; color: number; walked: number; sitting?: boolean };
+export type LifeWalker = { kind?: PedestrianKind; x: number; y: number; color: number; walked: number; sitting?: boolean; subject: WalkerSubject };
+const routeKey = (r: LifeRoute) => `${r.kind}:${r.destination}:${r.phase}:${r.sitting}:${r.path.join(',')}`;
 export const MAX_LIFE_GROUP = 40, PEOPLE_PER_WALKER = 8;
 export function lifeBucket(time: number): PedestrianKind | null {
  const hour = ((time*24%24)+24)%24;
@@ -72,18 +74,23 @@ export class Pedestrians {
   this.age += dt;
   const bucket = lifeBucket(time);
   if (city !== this.city || bucket !== this.bucket || (version !== this.version && this.age >= 5)) {
-   this.routes = samplePedestrians(city, time, false); this.city = city; this.bucket = bucket; this.version = version; this.age = 0;
+   const previous = city===this.city && bucket===this.bucket ? new Map(this.routes.map(r => [routeKey(r),r])) : null;
+   this.routes = samplePedestrians(city, time, false).map(r => previous?.get(routeKey(r)) ?? r);
+   this.city = city; this.bucket = bucket; this.version = version; this.age = 0;
   }
   if (running) this.elapsed += dt;
   this.walkers = this.routes.map(r => {
-   const park = city.buildings.get(r.destination), len = r.path.length;
-   if (r.kind === 'elder' && park) {
+   const destination = city.buildings.get(r.destination), len = r.path.length;
+   if (r.kind === 'elder' && destination) {
+    const park = destination;
     const phase = r.phase*Math.PI*2+(r.sitting ? 0 : this.elapsed*.25);
-    return { kind: r.kind, x: park.x+.2+(park.w-.4)*r.phase+(r.sitting ? 0 : Math.sin(phase)*.25), y: park.y+park.d-.12+Math.cos(phase)*.18, color: 0xa894cc, walked: r.sitting ? 0 : this.elapsed*.25, sitting: r.sitting };
+    const x = park.x+.2+(park.w-.4)*r.phase+(r.sitting ? 0 : Math.sin(phase)*.25), y = park.y+park.d-.12+Math.cos(phase)*.18;
+    return { kind: r.kind, x, y, color: 0xa894cc, walked: r.sitting ? 0 : this.elapsed*.25, sitting: r.sitting, subject: {id:r,kind:r.sitting?'sitting':'elder',x,y} };
    }
    const pos = (r.phase*Math.max(1, len-1)+this.elapsed*.65)%Math.max(1, len-1), k = Math.floor(pos), a = r.path[k], b = r.path[Math.min(k+1, len-1)];
    const f = pos-k, n = city.size;
-   return { kind: r.kind, x: a%n+(b%n-a%n)*f+.35, y: Math.floor(a/n)+(Math.floor(b/n)-Math.floor(a/n))*f+.35, color: r.kind === 'child' ? 0x76b094 : 0x8496c4, walked: pos };
+   const x = a%n+(b%n-a%n)*f+.35, y = Math.floor(a/n)+(Math.floor(b/n)-Math.floor(a/n))*f+.35;
+   return { kind: r.kind, x, y, color: r.kind === 'child' ? 0x76b094 : 0x8496c4, walked: pos, subject:{id:r,kind:r.kind,x,y,destination:destination?.kind==='highschool'?'highschool':undefined} };
   });
  }
 }

@@ -59,7 +59,7 @@ export class PointerGesture {
 export type KeyCommand='undo'|'redo'|'debug'|'escape'|'sound'|'ui'|'underground'|'grid'|'pause'|'rotate-left'|'rotate-right'|'eyedropper';
 type InputCallbacks={
  camera:()=>Camera; panMode:()=>boolean; dragMode:()=>boolean; dialogOpen:()=>boolean; toolCount:number;
- pointer:(p:Point)=>void; pan:(p:Point)=>void; hover:(p:Point,screen:Point)=>void;
+ pointer:(p:Point)=>void; pan:(p:Point,moved:boolean)=>void; hover:(p:Point,screen:Point)=>void;
  dragStart:(p:Point)=>void; release:(p:Point,screen:Point,gesture:Release,alt:boolean)=>void;
  cancel:()=>void; leave:()=>void; blur:()=>void; hidden:()=>void;
  zoom:(value:number,x:number,y:number,dx?:number,dy?:number)=>void; command:(command:KeyCommand)=>void; tool:(index:number)=>void;
@@ -101,7 +101,7 @@ export class Input {
     if(e.pointerId!==this.primary)return;
    }
    if(this.gesture.pinching||this.primary!==null&&e.pointerId!==this.primary)return;
-   c.pointer(screen);const pan=this.gesture.move(e);if(pan)c.pan(pan);c.hover(cell(c.camera(),e.clientX,e.clientY),screen);
+   c.pointer(screen);const pan=this.gesture.move(e);if(pan)c.pan(pan,this.gesture.moved);c.hover(cell(c.camera(),e.clientX,e.clientY),screen);
   });
   const finish=(e:PointerEvent,commit:boolean)=>{
    if(e.pointerType==='touch')this.gesture.touchEnd(e.pointerId,c.camera().zoom);
@@ -147,7 +147,7 @@ export class Input {
   window.addEventListener('blur',()=>{this.space=false;this.xray=false;this.panKeys.clear();this.resetPointer();c.blur();});
  }
  bindVisibility(){document.addEventListener('visibilitychange',()=>{if(document.hidden){this.space=false;this.xray=false;this.panKeys.clear();if(this.gesture.active){this.resetPointer();this.callbacks.cancel();}this.callbacks.hidden();}});}
- panFrame(dt:number){if(!this.panKeys.size)return;if(this.callbacks.dialogOpen()){this.panKeys.clear();this.space=false;return;}const {dx,dy}=this.panKeys.direction();if(!dx&&!dy)return;const camera=this.callbacks.camera(),sp=420*dt;this.callbacks.pan({x:camera.x+dx*sp,y:camera.y+dy*sp});}
+ panFrame(dt:number){if(!this.panKeys.size)return;if(this.callbacks.dialogOpen()){this.panKeys.clear();this.space=false;return;}const {dx,dy}=this.panKeys.direction();if(!dx&&!dy)return;const camera=this.callbacks.camera(),sp=420*dt;this.callbacks.pan({x:camera.x+dx*sp,y:camera.y+dy*sp},true);}
 }
 
 export function bindCelebrationInput(canvas:HTMLCanvasElement,state:()=>{active:boolean;moving:boolean},skip:()=>void){

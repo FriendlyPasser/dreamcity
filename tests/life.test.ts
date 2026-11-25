@@ -107,6 +107,16 @@ test('children/adults walk roads toward nearest school/home; no connected route 
  home.age = [0, 1, 0]; assert.equal(samplePedestrians(city, 8/24, false).length, 0);
  city.roads.fill(0); assert.equal(samplePedestrians(city, 18/24, false).length, 0);
 });
+test('resident follow identities persist through a redraw of unchanged routes', () => {
+ const { city } = town([.6, .3, .1]), p = new Pedestrians();
+ p.update(city, 1, 8/24, 1, true, false);
+ const first = p.walkers[0].subject;
+ p.update(city, 2, 8/24, 5, true, false);
+ assert.equal(p.walkers[0].subject.id, first.id);
+ assert.notEqual(p.walkers[0].subject.x, first.x);
+ p.update(city, 2, 9/24, 1, true, false);
+ assert.ok(!p.walkers.some(w => w.subject.id===first.id));
+});
 test('age voices are stable, signed, preserve urgent reasons and require real arrivals for couples', () => {
  const base = { id: 2, zone: 1, why: [] };
  assert.match(voiceLine({ ...base, age: [.5, .4, .1] })!, /放学路上的孩子/);

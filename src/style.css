@@ -329,6 +329,11 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 .tool-context-head{display:flex;gap:var(--sp-3);align-items:baseline;flex-wrap:wrap}
 .tool-context-head b{font-family:var(--serif);font-size:var(--fs-body);font-weight:500;color:var(--ink)}
 .tool-context-head span{font-size:var(--fs-min);color:var(--muted);line-height:1.5}
+.tool-context:has(#follow-card:not([hidden])){background:color-mix(in srgb,var(--paper) 88%,transparent)}
+#follow-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;color:var(--ink)}
+#follow-card[hidden],#tool-context-head[hidden]{display:none}
+#follow-card span{color:var(--muted);font-size:var(--fs-min);margin-inline-end:8px}
+#follow-card b{font:500 var(--fs-body) var(--serif);overflow-wrap:anywhere}
 .services{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
 .services[hidden]{display:none}
 .densities{grid-template-columns:repeat(4,1fr)}
