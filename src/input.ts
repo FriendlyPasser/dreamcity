@@ -1,21 +1,35 @@
-import { iso, TERRACE_PX, type Building, type City, type Point } from './core';
+import { iso, TERRACE_PX, rampSlope, type Building, type City, type Point } from './core';
 import { project, unproject, viewFootprint, type Camera } from './camera';
 import { heightOf } from './art';
 import type { DepthItem } from './depth';
 import { PanKeys, isModifier, isTypingTarget } from './keys';
 
 export function screenWorld(camera:Camera,x:number,y:number){return {x:(x-camera.x)/camera.zoom,y:(y-camera.y)/camera.zoom};}
-export function mapPoint(camera:Camera,x:number,y:number){const p=screenWorld(camera,x,y);return unproject(p.x,p.y,camera.facing);}
-export function cell(camera:Camera,x:number,y:number,city?:City){
+export function mapPoint(camera:Camera,x:number,y:number,city?:City){
  const w=screenWorld(camera,x,y);
  if(city){
   for(let s=2;s>=0;s--){
    const p=unproject(w.x,w.y+s*TERRACE_PX,camera.facing),tx=Math.floor(p.x),ty=Math.floor(p.y);
-   if(city.inside(tx,ty)&&city.step(tx,ty)===s)return {x:tx,y:ty};
+   if(city.inside(tx,ty)&&city.step(tx,ty)===s&&!rampSlope(city,tx,ty))return p;
+   if(s>0){
+    const q0=unproject(w.x,w.y+(s-1)*TERRACE_PX,camera.facing),q1=p;
+    for(const u of [.85,.5,.15]){
+     const rx=Math.floor(q0.x+(q1.x-q0.x)*u),ry=Math.floor(q0.y+(q1.y-q0.y)*u);
+     if(!city.inside(rx,ry)||city.step(rx,ry)!==s-1)continue;
+     const sl=rampSlope(city,rx,ry);if(!sl)continue;
+     const rampU=(q:Point)=>sl.dx>0?q.x-rx:sl.dx<0?rx+1-q.x:sl.dy>0?q.y-ry:ry+1-q.y;
+     const u0=rampU(q0),u1=rampU(q1),den=1-u1+u0;
+     if(Math.abs(den)<1e-6)continue;
+     const t=u0/den;if(t<-1e-4||t>1+1e-4)continue;
+     const tc=Math.max(0,Math.min(1,t)),q={x:q0.x+(q1.x-q0.x)*tc,y:q0.y+(q1.y-q0.y)*tc};
+     if(Math.floor(q.x)===rx&&Math.floor(q.y)===ry)return q;
+    }
+   }
   }
  }
- const p=unproject(w.x,w.y,camera.facing);return {x:Math.floor(p.x),y:Math.floor(p.y)};
+ return unproject(w.x,w.y,camera.facing);
 }
+export function cell(camera:Camera,x:number,y:number,city?:City){const p=mapPoint(camera,x,y,city);return {x:Math.floor(p.x),y:Math.floor(p.y)};}
 export function hitBuilding(camera:Camera,ordered:readonly (Building|DepthItem)[],x:number,y:number,city?:City){const p=screenWorld(camera,x,y),f=camera.facing??0;for(let i=ordered.length-1;i>=0;i--){const item=ordered[i];
  if('building' in item&&(p.x<item.left||p.x>=item.right))continue;
  const b='building' in item?item.building:item,ez=city?city.elev(b.x,b.y):0;

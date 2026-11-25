@@ -10,7 +10,8 @@ import { planLine } from '../src/transit';
 import { SAVE_VERSION, toStored, readSave, migrate, encodeSaveFile, decodeSaveFile } from '../src/savefile';
 import { SimHost } from '../src/simhost';
 import { project, type Camera, type Facing } from '../src/camera';
-import { cell, hitBuilding } from '../src/input';
+import { cell, hitBuilding, mapPoint } from '../src/input';
+import { eyedropperTarget } from '../src/eyedropper';
 import { groundTileCode } from '../src/ground';
 
 test('terrace preset is deterministic, has 1–2 step terraces without raw 2-step cliffs, and keeps starting avenue level', () => {
@@ -166,6 +167,17 @@ test('elevation-aware tile and building picking work across all four camera faci
   const bPt = p(b.x + b.w / 2, b.y + b.d / 2, city.elev(b.x, b.y) + 8);
   const hit = hitBuilding(cam, [b], cam.x + bPt.x * cam.zoom, cam.y + bPt.y * cam.zoom, city);
   assert.equal(hit?.id, b.id, `building picking at facing ${facing}`);
+ }
+ // Ramp picking near the uphill end resolves the ramp tile itself across all four facings.
+ const rampCity = createBareCity(32);
+ for (let y = 8; y < 14; y++) for (let x = 8; x < 10; x++) rampCity.terrain[y * 32 + x] = TERRACE1;
+ rampCity.roads[10 * 32 + 9] = 1;
+ rampCity.roads[10 * 32 + 10] = 1; // climbs west (dx = -1) into step-1 (9, 10)
+ for (const facing of [0, 1, 2, 3] as Facing[]) {
+  const cam: Camera = { x: 640, y: 360, zoom: 1.2, facing };
+  const p = project(facing);
+  const uphill = p(10.12, 10.5, surfaceElev(rampCity, 10.12, 10.5));
+  assert.deepEqual(cell(cam, cam.x + uphill.x * cam.zoom, cam.y + uphill.y * cam.zoom, rampCity), { x: 10, y: 10 }, `uphill ramp pick at facing ${facing}`);
  }
  // groundTileCode separates terrain values cleanly.
  assert.notEqual(groundTileCode(0, 0, false, true, false, 0), groundTileCode(0, 0, false, true, false, TERRACE1));
