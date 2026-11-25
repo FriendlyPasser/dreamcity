@@ -23,17 +23,45 @@ export type Release={pan:boolean;button:number;moved:boolean;space:boolean};
 export class PointerGesture {
  down:{x:number;y:number;cx:number;cy:number;pan:boolean;button:number}|null=null;
  moved=false;
+ private pointers=new Map<number,Point>();
+ private multiTouch=false;
+ private pinch:{mid:Point;distance:number;zoom:number}|null=null;
+ get pinching(){return this.multiTouch;}
+ get active(){return this.down!==null||this.multiTouch;}
  start(e:Pointer,camera:Camera,pan:boolean){if(e.button>2)return false;this.down={x:e.clientX,y:e.clientY,cx:camera.x,cy:camera.y,pan,button:e.button};this.moved=false;return true;}
  move(e:Pick<Pointer,'clientX'|'clientY'>){if(!this.down)return;const dx=e.clientX-this.down.x,dy=e.clientY-this.down.y;if(Math.hypot(dx,dy)>5)this.moved=true;if(this.down.pan)return {x:this.down.cx+dx,y:this.down.cy+dy};}
  release(space:boolean):Release|undefined {if(!this.down)return;const {pan,button}=this.down;this.down=null;return {pan,button,moved:this.moved,space};}
+ private touchPair(){const [a,b]=this.pointers.values();return {mid:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},distance:Math.hypot(b.x-a.x,b.y-a.y)};}
+ touchStart(id:number,p:Point,zoom:number){
+  this.pointers.set(id,p);
+  if(this.pointers.size!==2)return false;
+  const starting=!this.multiTouch;
+  this.down=null;this.multiTouch=true;this.pinch={...this.touchPair(),zoom};
+  return starting;
+ }
+ touchMove(id:number,p:Point){
+  if(!this.pointers.has(id))return;
+  this.pointers.set(id,p);
+  if(!this.pinch)return;
+  const {mid,distance}=this.touchPair(), prev=this.pinch.mid;
+  this.pinch.mid=mid;
+  if(!this.pinch.distance&&distance)this.pinch.distance=distance;
+  return {mid,dx:mid.x-prev.x,dy:mid.y-prev.y,zoom:this.pinch.distance?this.pinch.zoom*distance/this.pinch.distance:this.pinch.zoom};
+ }
+ touchEnd(id:number,zoom:number){
+  if(!this.pointers.delete(id))return;
+  this.pinch=this.pointers.size>=2?{...this.touchPair(),zoom}:null;
+  if(!this.pointers.size)this.multiTouch=false;
+ }
+ reset(){this.down=null;this.pointers.clear();this.multiTouch=false;this.pinch=null;}
 }
-export type KeyCommand='undo'|'debug'|'escape'|'sound'|'ui'|'underground'|'grid'|'pause'|'rotate-left'|'rotate-right';
+export type KeyCommand='undo'|'redo'|'debug'|'escape'|'sound'|'ui'|'underground'|'grid'|'pause'|'rotate-left'|'rotate-right';
 type InputCallbacks={
  camera:()=>Camera; panMode:()=>boolean; dragMode:()=>boolean; dialogOpen:()=>boolean; toolCount:number;
  pointer:(p:Point)=>void; pan:(p:Point)=>void; hover:(p:Point,screen:Point)=>void;
  dragStart:(p:Point)=>void; release:(p:Point,screen:Point,gesture:Release)=>void;
  cancel:()=>void; leave:()=>void; blur:()=>void; hidden:()=>void;
- zoom:(value:number,x:number,y:number)=>void; command:(command:KeyCommand)=>void; tool:(index:number)=>void;
+ zoom:(value:number,x:number,y:number,dx?:number,dy?:number)=>void; command:(command:KeyCommand)=>void; tool:(index:number)=>void;
 };
 export class Input {
  readonly gesture=new PointerGesture();
@@ -41,14 +69,49 @@ export class Input {
  space=false;
  private spaceDragged=false;
  private nativeSpace=false;
+ private primary:number|null=null;
+ private primaryType='';
  constructor(private callbacks:InputCallbacks){}
+ private resetPointer(){this.primary=null;this.gesture.reset();}
  bindPointer(canvas:HTMLCanvasElement){const c=this.callbacks;
   canvas.addEventListener('contextmenu',e=>e.preventDefault());
-  canvas.addEventListener('pointerdown',e=>{if(e.button>2)return;if(this.space)this.spaceDragged=true;const pan=this.space||e.button!==0||c.panMode();this.gesture.start(e,c.camera(),pan);canvas.setPointerCapture(e.pointerId);if(!pan&&c.dragMode())c.dragStart(cell(c.camera(),e.clientX,e.clientY));});
-  canvas.addEventListener('pointermove',e=>{const screen={x:e.clientX,y:e.clientY};c.pointer(screen);const pan=this.gesture.move(e);if(pan)c.pan(pan);c.hover(cell(c.camera(),e.clientX,e.clientY),screen);});
-  canvas.addEventListener('pointerup',e=>{const release=this.gesture.release(this.space);if(release)c.release(cell(c.camera(),e.clientX,e.clientY),{x:e.clientX,y:e.clientY},release);});
-  canvas.addEventListener('pointercancel',()=>{this.gesture.down=null;c.cancel();});
-  canvas.addEventListener('pointerleave',()=>{if(!this.gesture.down)c.leave();});
+  canvas.addEventListener('pointerdown',e=>{
+   if(e.button>2)return;
+   if(e.pointerType==='touch'){
+    if(this.primary!==null&&this.primaryType!=='touch')return;
+    canvas.setPointerCapture(e.pointerId);
+    if(this.gesture.touchStart(e.pointerId,{x:e.clientX,y:e.clientY},c.camera().zoom)){this.primary=null;c.cancel();c.leave();}
+    if(this.gesture.pinching)return;
+   }else if(this.primary!==null||this.gesture.pinching)return;
+   else canvas.setPointerCapture(e.pointerId);
+   this.primary=e.pointerId;this.primaryType=e.pointerType;
+   if(this.space)this.spaceDragged=true;
+   const pan=this.space||e.button!==0||c.panMode();
+   this.gesture.start(e,c.camera(),pan);
+   if(!pan&&c.dragMode())c.dragStart(cell(c.camera(),e.clientX,e.clientY));
+  });
+  canvas.addEventListener('pointermove',e=>{
+   const screen={x:e.clientX,y:e.clientY};
+   if(e.pointerType==='touch'){
+    const pinch=this.gesture.touchMove(e.pointerId,screen);
+    if(pinch)c.zoom(pinch.zoom,pinch.mid.x,pinch.mid.y,pinch.dx,pinch.dy);
+    if(e.pointerId!==this.primary)return;
+   }
+   if(this.gesture.pinching||this.primary!==null&&e.pointerId!==this.primary)return;
+   c.pointer(screen);const pan=this.gesture.move(e);if(pan)c.pan(pan);c.hover(cell(c.camera(),e.clientX,e.clientY),screen);
+  });
+  const finish=(e:PointerEvent,commit:boolean)=>{
+   if(e.pointerType==='touch')this.gesture.touchEnd(e.pointerId,c.camera().zoom);
+   if(e.pointerId!==this.primary)return;
+   this.primary=null;
+   const release=this.gesture.release(this.space);
+   if(!commit)c.cancel();
+   else if(release)c.release(cell(c.camera(),e.clientX,e.clientY),{x:e.clientX,y:e.clientY},release);
+  };
+  canvas.addEventListener('pointerup',e=>finish(e,true));
+  canvas.addEventListener('pointercancel',e=>finish(e,false));
+  canvas.addEventListener('lostpointercapture',e=>finish(e,false));
+  canvas.addEventListener('pointerleave',()=>{if(!this.gesture.active)c.leave();});
   canvas.addEventListener('wheel',e=>{e.preventDefault();c.zoom(c.camera().zoom*Math.exp(-e.deltaY*.0012),e.clientX,e.clientY);},{passive:false});
  }
  bindKeyboard(){const c=this.callbacks;
@@ -61,7 +124,10 @@ export class Input {
     if(!this.nativeSpace)e.preventDefault();
     return;
    }
-   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();c.command('undo');return;}if(e.key==='F3'){e.preventDefault();c.command('debug');return;}if(e.key==='Escape'){c.command('escape');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&this.panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')c.command('sound');if(e.key.toLowerCase()==='h'&&!e.repeat)c.command('ui');const k=e.key.toLowerCase();if(k==='u'&&!e.repeat)c.command('underground');if(k==='g')c.command('grid');if(k==='p')c.command('pause');
+   const k=e.key.toLowerCase();
+   if(!e.altKey&&(e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();c.command(e.shiftKey?'redo':'undo');return;}
+   if(e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&k==='y'){e.preventDefault();c.command('redo');return;}
+   if(e.key==='F3'){e.preventDefault();c.command('debug');return;}if(e.key==='Escape'){c.command('escape');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&this.panKeys.down(e))e.preventDefault();if(k==='m')c.command('sound');if(k==='h'&&!e.repeat)c.command('ui');if(k==='u'&&!e.repeat)c.command('underground');if(k==='g')c.command('grid');if(k==='p')c.command('pause');
    if((k==='q'||k==='e')&&!e.repeat){e.preventDefault();c.command(k==='q'?'rotate-left':'rotate-right');}const n=Number(e.key);if(n>=1&&n<=c.toolCount)c.tool(n-1);});
  }
  bindKeyRelease(){const c=this.callbacks;
@@ -73,9 +139,9 @@ export class Input {
    }
    this.panKeys.up(e);
   });
-  window.addEventListener('blur',()=>{this.space=false;this.panKeys.clear();this.gesture.down=null;c.blur();});
+  window.addEventListener('blur',()=>{this.space=false;this.panKeys.clear();this.resetPointer();c.blur();});
  }
- bindVisibility(){document.addEventListener('visibilitychange',()=>{if(document.hidden){this.space=false;this.panKeys.clear();this.callbacks.hidden();}});}
+ bindVisibility(){document.addEventListener('visibilitychange',()=>{if(document.hidden){this.space=false;this.panKeys.clear();if(this.gesture.active){this.resetPointer();this.callbacks.cancel();}this.callbacks.hidden();}});}
  panFrame(dt:number){if(!this.panKeys.size)return;if(this.callbacks.dialogOpen()){this.panKeys.clear();this.space=false;return;}const {dx,dy}=this.panKeys.direction();if(!dx&&!dy)return;const camera=this.callbacks.camera(),sp=420*dt;this.callbacks.pan({x:camera.x+dx*sp,y:camera.y+dy*sp});}
 }
 

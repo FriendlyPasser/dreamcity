@@ -45,7 +45,7 @@ test('fingerprint: a corridor town with one metro line, 60 days', () => {
    const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
    for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   }
-  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 739740832, pop: 70, money: 50148, rng: 1009497494 });
+  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 397923252, pop: 70, money: 50363, rng: 1009497494 });
  } finally { FESTIVAL.effects = true; }
 });
 test('metro numbers and 梦城 unlock', () => {

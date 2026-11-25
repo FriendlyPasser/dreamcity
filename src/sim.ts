@@ -723,7 +723,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const bal = budgets.afford.size ? balanceChains(city, comp, access, gateOk, canImport, budgets.afford, nets, garbage.raw) : first;
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
  const final = CHAINS.map(k => bal[k.id]), freight: FreightInfo = { ...trucks, stats: { ...freightFlowStats(final, nets), trucks: trucks.stats.trucks }, cargo: netCargo(final) }, trade = tradeNets(bal);
- const econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend);
+ const econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend, plan, access, traffic.transit.lines);
  if (city.buildings.size) {
   const air = airExportBooks(city, bal.appl, econ, taxes, comp);
   trade.exports += air.premium;
