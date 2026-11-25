@@ -11,7 +11,7 @@ import { TIMELAPSE_SIZE, type TimelapseFrame } from './timelapse';
 type AlbumScene = { app: Application; center: { x: number; y: number }; camera: Camera; hidden: Container[]; background: string };
 type CaptureHooks = { setCamera: (c: Camera) => void; render: () => void; settle: () => void };
 
-export function renderAlbumImage({ app, center, camera, hidden, background }: AlbumScene, { setCamera, render, settle }: CaptureHooks, annual: boolean) {
+export function renderAlbumImage<T>({ app, center, camera, hidden, background }: AlbumScene, { setCamera, render, settle }: CaptureHooks, annual: boolean, encode: (cv: HTMLCanvasElement) => T) {
  const visible=hidden.map(layer=>layer.visible);
  try{
   setCamera({x:innerWidth/2-center.x*ALBUM_ZOOM,y:innerHeight/2-center.y*ALBUM_ZOOM,zoom:ALBUM_ZOOM});
@@ -22,17 +22,14 @@ export function renderAlbumImage({ app, center, camera, hidden, background }: Al
   const src=app.renderer.extract.canvas({target:app.stage,frame,resolution:w/fw}) as HTMLCanvasElement;
   const cv=document.createElement('canvas');cv.width=w;cv.height=h;const g=cv.getContext('2d')!;
   g.fillStyle=background;g.fillRect(0,0,w,h);g.drawImage(src,0,0,w,h);
-  return cv;
+  return encode(cv);
  }catch{return null;}
  finally{setCamera(camera);hidden.forEach((layer,i)=>{layer.visible=visible[i];});render();}
 }
 
-export function encodeAlbumImage(cv: HTMLCanvasElement | null) {
- if (!cv) return null;
- try {
-  let q=.82,image=cv.toDataURL('image/jpeg',q);while(dataBytes(image)>PHOTO_MAX_BYTES&&q>.3){q-=.15;image=cv.toDataURL('image/jpeg',q);}
-  return dataBytes(image)<=PHOTO_MAX_BYTES?image:null;
- } catch { return null; }
+export function encodeAlbumImage(cv: HTMLCanvasElement) {
+ let q=.82,image=cv.toDataURL('image/jpeg',q);while(dataBytes(image)>PHOTO_MAX_BYTES&&q>.3){q-=.15;image=cv.toDataURL('image/jpeg',q);}
+ return dataBytes(image)<=PHOTO_MAX_BYTES?image:null;
 }
 
 export type AlbumHooks = {
