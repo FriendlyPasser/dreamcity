@@ -15,6 +15,7 @@ import { Pedestrians, drawLifeWalker, type LifeWalker } from './pedestrians';
 import { type Season } from './seasons';
 import { Festive } from './festive';
 import { Fades } from './transitions';
+import { XRay, hidesCell } from './xray';
 
 export type Shown={sprite:Sprite;flag:Sprite|null;flags:Texture[]|null;lit:Sprite|null;key:string;bx:number;by:number;h:number};
 export const brighten=(c:number,k:number)=>{const m=(s:number)=>Math.round(((c>>s)&255)*(1-k)+255*k);return m(16)<<16|m(8)<<8|m(0);};
@@ -55,6 +56,8 @@ type SceneView={
 type SceneActions={
  facadeOf:() => boolean;
  visibleBounds:() => { x0: number; x1: number; y0: number; y1: number; };
+ // The cell to see through to (#233 B.3), or null when no build tool is aiming and X is not held; `skip` is a building to keep solid.
+ xray:() => { cell: { x: number; y: number }; skip?: number } | null;
 };
 export function Scene(view:SceneView,actions:SceneActions){
  const iso=(x:number,y:number,z?:number)=>project(view.camera.facing)(x,y,z);
@@ -112,6 +115,7 @@ export function Scene(view:SceneView,actions:SceneActions){
  }
  // Per-frame light: tint the daytime art, fade lit windows in by night, flutter bunting when zoomed in.
  let litShown=false;
+ const xray=new XRay();
  // Buildings that appeared in the last simulation tick rise from the ground over about one tick.
  // Walkers stand up to ~15px tall, so drawn flat under the buildings (like cars) a lawn or wall behind them hides their bodies.
  // Each frame they are slotted into the building order by the same depth key as the building sort, one Graphics per gap.
@@ -148,7 +152,10 @@ export function Scene(view:SceneView,actions:SceneActions){
   // A celebration's flash (#83) also brightens the bunting toward its daytime colour and sets it waving at every zoom.
   const flutter=view.camera.zoom>=.45||view.glow>0,rate=view.glow>0?7:2.2,now=ms/1000,flagTint=view.glow>0?brighten(view.tint,Math.min(1,view.glow)):view.tint;
   const swaying=view.growth.swayCount>0;
+  const aim=view.underground.on?null:actions.xray(),k=xray.step(ms,view.reducedMotion.matches),facing=view.camera.facing??0;
+  if(aim||xray.size){const seen=new Set<number>();for(const bd of view.ordered)seen.add(bd.id);xray.keep(seen);}
   for(const bd of view.ordered){const s=view.sprites.get(bd.id);if(!s)continue;s.sprite.tint=view.tint;s.sprite.alpha=view.underground.on&&bd.kind!=='metrostation'?.12:1;
+   const see=aim||xray.size?xray.of(bd.id,!!aim&&bd.id!==aim.skip&&hidesCell(bd,aim.cell,facing),k):1;s.sprite.alpha*=see;
    let grow=1,up=true;const t0=view.born.get(bd.id);
    if(t0!==undefined&&bd.kind==='home'){
     grow=appearanceScale(ms-t0);up=ms-t0>=APPEAR_MS;
@@ -163,8 +170,8 @@ export function Scene(view:SceneView,actions:SceneActions){
     s.sprite.y=s.by+(base.y-s.by)*(1-s.sprite.scale.y);
    }
    if(swaying&&bd.kind==='tree'){const a=view.growth.lean(bd.id,ms);if(a||s.sprite.skew.x){s.sprite.skew.x=a;s.sprite.x=s.bx-Math.sin(a)*s.h;}}
-   if(s.flag){s.flag.alpha=view.underground.on&&bd.kind!=='metrostation'?.12:1;s.flag.visible=up;s.flag.tint=flagTint;const f=flutter?((now*rate+bd.id*.37)|0)%2:0;if(s.flag.texture!==s.flags![f])s.flag.texture=s.flags![f];}
-   if(s.lit)s.lit.alpha=up?Math.max(view.night,view.glow)*(view.underground.on&&bd.kind!=='metrostation'?.12:1):0;}
+   if(s.flag){s.flag.alpha=(view.underground.on&&bd.kind!=='metrostation'?.12:1)*see;s.flag.visible=up;s.flag.tint=flagTint;const f=flutter?((now*rate+bd.id*.37)|0)%2:0;if(s.flag.texture!==s.flags![f])s.flag.texture=s.flags![f];}
+   if(s.lit)s.lit.alpha=up?Math.max(view.night,view.glow)*(view.underground.on&&bd.kind!=='metrostation'?.12:1)*see:0;}
   for(const [id,previous]of old){const s=view.sprites.get(id);if(!s)continue;
    previous.sprite.tint=view.tint;previous.sprite.alpha=s.sprite.alpha;
    previous.sprite.position.set(previous.bx+s.sprite.x-s.bx,previous.by+s.sprite.y-s.by);previous.sprite.scale.copyFrom(s.sprite.scale);previous.sprite.skew.copyFrom(s.sprite.skew);
@@ -285,10 +292,12 @@ export function Scene(view:SceneView,actions:SceneActions){
   set transitionMs(ms:number){transitionMs=ms;},
   get activeFades(){return fades.size;},
   transitionFrame(dt:number){fades.update(dt);if(needsPrune)prune();},
-  finishTransitions(){fades.finishAll();if(needsPrune)prune();applyLight();},
+  finishTransitions(){fades.finishAll();if(needsPrune)prune();xray.settle();applyLight();},
+  settleXray(){xray.settle();},
   updateObjects,
   get cityVersion(){return cityVersion;},set cityVersion(value){cityVersion=value;},
   applyLight,
+  get xrayFaded(){return xray.faded();},
   get litShown(){return litShown;},set litShown(value){litShown=value;},
   lifeWalkers,
   placeWalkers,
