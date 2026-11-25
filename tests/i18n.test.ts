@@ -65,6 +65,11 @@ test('Chinese is shown as written; English plurals follow the count', () => {
  assert.equal(count(1, 'stop'), '1 stop');
 });
 
+test('the Japanese cash warning shows months and the projected deadline', () => {
+ assert.equal(messageIn('ja', '预计 {0} 个月后（{1}）资金见底', 3, '建都1年目 · 12月'),
+  '3か月後（建都1年目 · 12月）に資金が底をつく見込みです');
+});
+
 test('the same resident count is formatted with English plural forms and a Japanese counter', () => {
  assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 1), '東町 · 1 resident');
  assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 3), '東町 · 3 residents');
