@@ -109,6 +109,18 @@ test('Japanese funding and city actions use the labels for their actual choices'
  assert.equal(messageIn('ja', '相册'), 'アルバム');
 });
 
+test('Japanese trend notes do not add a year suffix to formatted months or dates', () => {
+ const month = (m: number) => messageIn('ja', '{0} 月', m);
+ const date = messageIn('ja', '建城第 {0} 年 · {1} 月 {2} 日', 1, 9, 1);
+ assert.equal(messageIn('ja', '{0}至{1}，共 {2} 个月', month(9), month(2), 6), '9月〜2月、合計6か月');
+ assert.match(messageIn('ja', '旧存档：此前的月份没有记录，从 {0} 起开始记录，本月结束后显示第一个点', date), /建都1年目 · 9月1日から/);
+});
+
+test('Japanese industry reports count goods and label incoming materials', () => {
+ assert.equal(messageIn('ja', '件'), '件');
+ assert.equal(messageIn('ja', '城外运进{0}', messageIn('ja', '木材')), '木材を域外から輸入');
+});
+
 test('the same resident count is formatted with English plural forms and a Japanese counter', () => {
  assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 1), '東町 · 1 resident');
  assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 3), '東町 · 3 residents');
