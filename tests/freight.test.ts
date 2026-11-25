@@ -158,6 +158,27 @@ test('an isolated frontage does not pull a working dock or depot off its truck n
  }
 });
 
+test('a depot prefers a smaller avenue network that trades through a gate or a dock', () => {
+ for (const via of ['gate', 'dock'] as const) {
+  const { c, s } = town(3), x = 32;
+  c.roads.fill(0, 20*64+39, 21*64);
+  if (via === 'dock') {
+   c.roads.fill(0, 20*64, 20*64+3);
+   c.terrain[24*64+8] = 1;
+   assert.ok(build(c, s, 'dock', 8, 21).ok);
+  }
+  assert.ok(build(c, s, 'depot', x).ok);
+  const depot = c.at(x, 17)!;
+  const cap = FREIGHT_SITES.depot.cap+(via === 'gate' ? LANE_CARGO[3] : FREIGHT_SITES.dock.cap);
+  assert.equal(analyze(c, s).freight.stats.cap, cap);
+  c.roads.fill(3, 16*64+1, 16*64+63);
+  const after = analyze(c, s).freight, comp = roadComponents(c), connected = comp[20*64+x];
+  assert.notEqual(comp[16*64+x], connected);
+  assert.equal(after.sites.get(depot.id), connected, via);
+  assert.equal(after.nets.get(connected)?.cap, cap, via);
+ }
+});
+
 test('the depot unlocks at 城区 and the dock at 河港; free build has both; upkeep reaches the ledger', () => {
  const at = (k: Kind) => MILESTONES.find(m => (m.unlocks as string[]).includes(k))!.name;
  assert.deepEqual(FREIGHT_KINDS.map(at), ['城区', '河港']);

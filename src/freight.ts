@@ -60,24 +60,33 @@ export function sideTouches(x0: number, y0: number, w: number, d: number, hit: (
  for (let y = y0-1; y <= y0+d; y++) for (let x = x0-1; x <= x0+w; x++) { const side = (x===x0-1||x===x0+w)!==(y===y0-1||y===y0+d); if (side && hit(x, y)) return true; }
  return false;
 }
-export function freightFrontage(city: City, kind: FreightKind, x: number, y: number, w: number, d: number, sizeOf?: (road: number) => number) {
+export function freightFrontage(city: City, kind: FreightKind, x: number, y: number, w: number, d: number, rank?: (road: number) => number) {
  let road = -1, best = -1;
  sideTouches(x, y, w, d, (rx, ry) => {
   const level = city.level(rx, ry);
   if (!(kind === 'depot' ? level === 3 : motorRoad(level))) return false;
-  const tile = ry*city.size+rx, size = sizeOf ? sizeOf(tile) : 0;
-  if (size > best) { road = tile; best = size; }
-  return !sizeOf;
+  const tile = ry*city.size+rx, score = rank ? rank(tile) : 0;
+  if (score > best) { road = tile; best = score; }
+  return !rank;
  });
  return road;
 }
 export function freightFrontages(city: City, comp: Int32Array) {
  const sites = [...city.buildings.values()].filter(b => isFreight(b.kind)).sort((a, b) => a.id-b.id), frontages = new Map<number, number>();
  if (!sites.length) return frontages;
- const sizes = new Map<number, number>();
- for (let i = 0; i < comp.length; i++) if (comp[i] >= 0 && motorRoad(city.roads[i])) sizes.set(comp[i], (sizes.get(comp[i]) ?? 0)+1);
- const sizeOf = (road: number) => sizes.get(comp[road]) ?? 0;
- for (const { id, kind, x, y, w, d } of sites) if (isFreight(kind)) frontages.set(id, freightFrontage(city, kind, x, y, w, d, sizeOf));
+ const sizes = new Map<number, number>(), trading = new Set<number>();
+ for (let i = 0; i < comp.length; i++) if (comp[i] >= 0 && motorRoad(city.roads[i])) {
+  const c = comp[i];
+  sizes.set(c, (sizes.get(c) ?? 0)+1);
+  if (edge(city.size, i)) trading.add(c);
+ }
+ const rank = (road: number) => {
+  const c = comp[road];
+  return (trading.has(c) ? comp.length : 0)+(sizes.get(c) ?? 0);
+ };
+ for (const { id, kind, x, y, w, d } of sites) if (kind === 'dock') frontages.set(id, freightFrontage(city, kind, x, y, w, d, rank));
+ for (const road of frontages.values()) if (road >= 0) trading.add(comp[road]);
+ for (const { id, kind, x, y, w, d } of sites) if (kind === 'depot') frontages.set(id, freightFrontage(city, kind, x, y, w, d, rank));
  return frontages;
 }
 export const hasWater = (city: City) => city.terrain.some(v => v !== 0);
