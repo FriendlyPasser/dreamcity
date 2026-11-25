@@ -9,3 +9,5 @@
 - `airport-ledger`：对外运输维护下有地方小机场条目，游客消费含机场带来的游客；电器空运溢价进入科技园营业额、工业税和出口总额，不是凭空发给市政府一笔货款。
 
 必须先 harness launch → browser open → doctor，完毕 cleanup。真实路径截图和说明在 `docs/airport-validation.md`。准备城不是机场建造证明，公开工具与画布才是。
+
+在首月结算前，或本月才建好的机场，浏览卡片只有「地方小机场」和「暂无上月记录」，要等下一次月末才出现游客 / 空运 / 噪音 / 维护行（见 [lot-card](./lot-card.md) 的 month-books）。

@@ -37,3 +37,4 @@ Preconditions: healthy doctor; `browser open`. Easiest path: `browser new-city -
 - Culture maintenance uses the park budget slider; clean-energy supply and maintenance use the 水电 slider.
 - Resident wishes were removed; a shrine is placed from 公共 → 文化, not from a 心愿 tab.
 - The hovered tile is the building's back (top-left) corner.
+- Building cards use the closed 统计月 (see [lot and building card](./lot-card.md)): a building placed this month, or any building before the first month ends, shows only its kind label and `暂无上月记录` until the next close.

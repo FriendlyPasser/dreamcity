@@ -27,3 +27,4 @@ Grow to 新城 (5000 residents), 公共 → 大型 → 大学, click an empty 4�
 - Bonus uses direct frontage (like neighborhood facilities), not school coverage or a separate operating state. It does not replace schools or educate homes directly.
 - Commercial effect is shop/mixed-use turnover (external campus custom), not the global demand bar or household expenditure. Range uses the nearest campus edge, Chebyshev distance, multiplier `1 + .15 * max(0, 1-distance/11)`.
 - Research raises capacity, not guaranteed final output: parts and freight still constrain the chain.
+- Building cards use the closed 统计月 (see [lot and building card](./lot-card.md)): a building placed this month, or any building before the first month ends, shows only its kind label and `暂无上月记录` until the next close.

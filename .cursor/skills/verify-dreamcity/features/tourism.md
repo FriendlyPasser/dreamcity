@@ -45,3 +45,4 @@ Preconditions:
 - Stations need the actual map edge, not the edge of an opened block. Passenger piers are not freight docks.
 - Public-transport overlays dim buildings; use normal view to inspect pier art and the colored overlay separately to prove route coloring.
 - Normal UI labels remain at least 11px. The full layout suite covers 1440×900, 1280×800, 960×600 and 390×844.
+- Building cards use the closed 统计月 (see [lot and building card](./lot-card.md)): a building placed this month, or any building before the first month ends, shows only its kind label and `暂无上月记录` until the next close.

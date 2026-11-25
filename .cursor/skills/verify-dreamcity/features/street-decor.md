@@ -28,7 +28,7 @@ Preconditions:
 - **Place.** For each option v (0, 1, 2): `click --selector '[data-green="v"]'`, `hover --x X+k --y Y --peek '#cost-tag'` reads `花坛 · ¥40` (etc.), `click-tile`, `settled`; `tile` shows `kind: "decor"`, `variant: v`; money fell by the price; `#toast` reads `…摆好了。…`.
 - **Refuse.** With 喷泉 chosen, `hover` the bed's tile: `这里放不下喷泉`.
 - **Undo.** Place one more fountain, `press --key Control+z`, `settled`: the tile is empty, money is back, `#toast` `已撤销摆装饰，退回 ¥200。`
-- **Card.** `tool --name select`, `click-tile` the fountain: `#card-body` starts `喷泉 地景`, then `街角的小喷泉…`, then 地价. Screenshot `street-decor/card.png`.
+- **Card.** After the fountain has lived through a month end, `tool --name select`, `click-tile` it: `#card-body` starts `喷泉 地景`, then `街角的小喷泉…`, then 地价. A fountain placed this month (or before the first settlement) is only `街景装饰` / `暂无上月记录`. Screenshot `street-decor/card.png`.
 - **Looks.** `eval 'd => d.setTime(.5)'` / `.02` for day and night; `d.setDay(120|210|300)` for winter / spring / summer (this writes `sim.day`, not a camera-only pose; `setTime` / `setWeather` stay presentation-only). Screenshots `street-decor/day-*.png`, `night.png`.
 - **Persist.** Note decorations via `tile` reads; `new-city`; reopen the parked city from `#cities` → `#city-list li:not(.current) [data-open]`; the same tiles read `kind: "decor"` with the same variants.
 
@@ -39,3 +39,4 @@ Preconditions:
 - `list()` does not carry `variant`; read it from `tile`.
 - `setDay` is a test hook that changes the sim date (and therefore the calendar season). Do not treat it as a camera-only pose, and do not use it to stand in for play elsewhere.
 - Unlike a street tree, a decoration blocks a road plan across it and is skipped by zoning drags; the 拆除 tool (click or drag) removes it like any building.
+- Building cards use the closed 统计月 (see [lot and building card](./lot-card.md)). Inspect a decoration that already existed at last month end, or wait for the next close, before asserting 地景 / 地价.
