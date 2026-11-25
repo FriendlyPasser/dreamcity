@@ -2,7 +2,7 @@ import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import { City, uniso, type Building } from './core';
 import { project, orderBuildings, viewDepth, viewFootprint, type Camera } from './camera';
 import { ArtCache, BuildingSprite, artKey, isSeamlessPlot, plotMaskOf, INK, mix } from './art';
-import { depthItems, depthSlot, type DepthItem } from './depth';
+import { depthItems, depthSlot, transitDepthSlot, type DepthItem } from './depth';
 import { ROAD_REACH, type SimState, type Analysis } from './sim';
 import { trashRatio, trashSource } from './garbage';
 import { buildingAccess, roadAccess } from './traffic';
@@ -11,7 +11,7 @@ import { THRIVING_DAYS, shoppingClusters, type ShoppingCluster } from './shoppin
 import { Growth, advanceRise, SETTLE_END } from './growth';
 import { APPEAR_MS, appearanceScale } from './appearance';
 import { UndergroundView } from './metroui';
-import { Vehicles, drawSurfaceTransit } from './vehicles';
+import { Vehicles, drawSurfaceTransit, surfaceTransitFootprint } from './vehicles';
 import { Pedestrians, drawLifeWalker } from './pedestrians';
 import { type Season } from './seasons';
 import { Festive } from './festive';
@@ -71,7 +71,7 @@ export function Scene(view:SceneView,actions:SceneActions){
  // Visible buildings back to front; each may carry a bunting sprite and a night-window sprite drawn right above it.
  // Visible buildings back to front. The full order is sorted once per city change; panning only filters it.
  let cityVersion=0,objectsKey='',sortedKey='',sortedAll:Building[]=[];
- let items:DepthItem[]=[],anchors:Sprite[][]=[];
+ let items:DepthItem[]=[],anchors:Sprite[][]=[],maxItemSpan=0;
  const slicedSprites=new Set<BuildingSprite>();
  const lookOf=(b:Building)=>b.kind==='station'?{...b,railAxis:(b.x===0||b.x+b.w===view.city.size?'x':'y') as 'x'|'y'}:isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(view.city,b)}:(b.thrivingDays??0)>=THRIVING_DAYS&&streetLayout(false).fronts.has(b.id)?{...b,shoppingFront:true}:b;
  function updateObjects(){
@@ -96,6 +96,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   view.ordered=[];
   for(const e of sortedAll)if(e.x+e.w>=b.x0&&e.x<=b.x1&&e.y+e.d>=b.y0&&e.y<=b.y1)view.ordered.push(e);
   items=depthItems(view.ordered,facing);
+  maxItemSpan=items.reduce((max,{box})=>Math.max(max,box.w+box.d),0);
   for(const bd of view.ordered){
    let s=view.sprites.get(bd.id);
    if(!s||(!s.lit&&(view.night>0||view.glow>0))){
@@ -131,13 +132,16 @@ export function Scene(view:SceneView,actions:SceneActions){
  function placeWalkers(){
   for(const g of moverPool){g.clear();g.parent?.removeChild(g);}
   const facing=view.camera.facing??0,projection=project(facing);
-  const spots=[...view.vehicles.walkers,...lifeWalkers(),...view.vehicles.surfaceTransit].map(m=>({m,key:depth(m.x,m.y)})).sort((a,b)=>a.key-b.key);
+  const spots=[...view.vehicles.walkers,...lifeWalkers(),...view.vehicles.surfaceTransit].map(m=>{
+   const key=depth(m.x,m.y),slot='tram' in m?transitDepthSlot(items,surfaceTransitFootprint(m,facing),maxItemSpan):depthSlot(items,key);
+   return {m,key,slot};
+  }).sort((a,b)=>a.slot-b.slot||a.key-b.key);
   const alpha=(i:number)=>view.underground.on&&'tram' in spots[i].m ? .15 : 1;
   for(let start=0,used=0;start<spots.length;used++){
-   const i=depthSlot(items,spots[start].key),limit=items[i]?.key??Infinity,opacity=alpha(start);
+   const i=spots[start].slot,opacity=alpha(start);
    const g=moverPool[used]??(moverPool[used]=new Graphics());g.tint=view.tint;g.alpha=opacity;
    do{const {m}=spots[start++];if('tram' in m)drawSurfaceTransit(g,m,facing);else drawLifeWalker(g,m,projection);}
-   while(start<spots.length&&spots[start].key<limit&&alpha(start)===opacity);
+   while(start<spots.length&&spots[start].slot===i&&alpha(start)===opacity);
    const next=anchors[i]?.find(n=>n.parent===view.objects);
    if(next)view.objects.addChildAt(g,view.objects.getChildIndex(next));else view.objects.addChild(g);
   }

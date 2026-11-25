@@ -40,3 +40,17 @@ export function depthSlot(items:readonly Pick<DepthItem,'key'>[],depth:number){
  while(lo<hi){const mid=(lo+hi)>>1;if(items[mid].key<=depth)lo=mid+1;else hi=mid;}
  return lo;
 }
+
+export function transitDepthSlot(items:readonly DepthItem[],body:Footprint,maxItemSpan:number){
+ const key=depthKey(body),span=body.w+body.d+maxItemSpan;
+ const left=iso(body.x,body.y+body.d).x,right=iso(body.x+body.w,body.y).x;
+ let lo=0,hi=items.length;
+ // Overlapping projections can disagree with centre depth only within the combined footprint spans.
+ for(let i=depthSlot(items,key-span);i<items.length&&items[i].key<key+span;i++){
+  const {box,left:clipLeft,right:clipRight}=items[i],x=box.x+box.w,y=box.y+box.d;
+  if(right<=Math.max(clipLeft,iso(box.x,y).x)||left>=Math.min(clipRight,iso(x,box.y).x))continue;
+  if(body.x+body.w<=box.x||body.y+body.d<=box.y)hi=Math.min(hi,i);
+  else if(x<=body.x||y<=body.y)lo=i+1;
+ }
+ return Math.min(hi,Math.max(lo,depthSlot(items,key)));
+}

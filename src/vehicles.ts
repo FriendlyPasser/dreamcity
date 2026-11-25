@@ -235,6 +235,12 @@ export function drawSurfaceTransit(g:Graphics,m:SurfaceTransit,facing:Facing){
  const p=viewTile(m.x,m.y,facing);
  (m.tram?tram:bus)(g,p.x,p.y,m.alongX,m.color,m.forward);
 }
+const BUS_HALF_LENGTH=.42,BUS_HALF_WIDTH=.14,TRAM_HALF_LENGTH=.5,TRAM_HALF_WIDTH=.13;
+export function surfaceTransitFootprint(m:SurfaceTransit,facing:Facing){
+ const {x,y}=viewTile(m.x,m.y,facing),l=m.tram?TRAM_HALF_LENGTH:BUS_HALF_LENGTH,w=m.tram?TRAM_HALF_WIDTH:BUS_HALF_WIDTH;
+ const hx=m.alongX?l:w,hy=m.alongX?w:l;
+ return {x:x-hx,y:y-hy,w:2*hx,d:2*hy};
+}
 type Faces = ReturnType<typeof faces>;
 const boxer = (g: Graphics) => (x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, c: Faces) => {
  const q = (pts: { x: number; y: number }[], col: number) => g.poly(pts.flatMap(p => [p.x, p.y])).fill(col).stroke({ color: INK, width: 1, join: 'round' });
@@ -267,7 +273,7 @@ function truck(g: Graphics, cx: number, cy: number, alongX: boolean, color: numb
 function garbageMark(g:Graphics,cx:number,cy:number){const p=iso(cx,cy,16);g.circle(p.x,p.y,3).fill(0xf9f6df);}
 // A bus (#57): a long body in its line's colour with a band of windows and a white roof.
 function bus(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {
- const box = boxer(g), hx = alongX ? .42 : .14, hy = alongX ? .14 : .42;
+ const box = boxer(g), hx = alongX ? BUS_HALF_LENGTH : BUS_HALF_WIDTH, hy = alongX ? BUS_HALF_WIDTH : BUS_HALF_LENGTH;
  const s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 16, 6).fill({ color: 0x7a6258, alpha: .2 });
  box(cx-hx, cy-hy, cx+hx, cy+hy, 1, 6, faces(color));
  box(cx-hx, cy-hy, cx+hx, cy+hy, 6, 11, { top: 0xfdfaf2, left: 0xcfe3f7, right: 0xb4c8ee });
@@ -300,7 +306,7 @@ function train(g: Graphics, cx: number, cy: number, alongX: boolean) {
 // A tram (#108 step 2): two short cars on one bogie, lower body in the line's colour, a cream window band and roof, and a
 // pantograph on the front car.
 function tram(g: Graphics, cx: number, cy: number, alongX: boolean, color: number, forward = true) {
- const box = boxer(g), L = .5, W = .13, s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 20, 7).fill({ color: 0x7a6258, alpha: .2 });
+ const box = boxer(g), L = TRAM_HALF_LENGTH, W = TRAM_HALF_WIDTH, s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 20, 7).fill({ color: 0x7a6258, alpha: .2 });
  for (const [a, b] of [[-L, -.02], [.02, L]]) {
   const x0 = alongX ? cx+a : cx-W, x1 = alongX ? cx+b : cx+W, y0 = alongX ? cy-W : cy+a, y1 = alongX ? cy+W : cy+b;
   box(x0, y0, x1, y1, 1, 6, faces(color));

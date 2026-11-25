@@ -40,3 +40,19 @@ test('changing visible bounds keeps the current transit frame attached for a syn
  assert.equal(view.objects.children.length,1);
  assert.ok(view.objects.children[0]===frame);
 });
+
+test('buses on opposite sides of a 2×1 shop follow the wall order even when their centres cross its sort key',()=>{
+ const city=new City(64),shop=city.place('shop',10,10,0,0,{w:2,d:1,floors:2})!;
+ const bus={x:11.9,y:9.7,alongX:true,forward:true,color:0xf04030,tram:false};
+ const view={city,season:'spring',night:0,tint:0xffffff,glow:0,camera:{zoom:1},ordered:[],sprites:new Map(),born:new Map(),
+  underground:{on:false},reducedMotion:{matches:false},growth:{swayCount:0},groundLayer:new Container(),cars:new Container(),trainLayer:new Container(),fx:new Container(),lampLayer:new Container(),objects:new Container(),
+  festive:{ground:new Container(),air:new Container(),glow:new Container()},cache:{get:()=>({texture:Texture.EMPTY,x:0,y:0}),retain:()=>{}},
+  vehicles:{walkers:[],surfaceTransit:[bus]},pedestrians:{walkers:[]},
+ } as unknown as Parameters<typeof Scene>[0];
+ const scene=Scene(view,{facadeOf:()=>false,xray:()=>null,visibleBounds:()=>({x0:0,y0:0,x1:63,y1:63})});
+ scene.updateObjects();
+ const wall=view.sprites.get(shop.id)!.sprite;
+ assert.equal(view.objects.getChildIndex(wall),1,'rear road: the bus tail still overlaps the wall');
+ bus.x=10.1;bus.y=11.3;bus.forward=false;scene.placeWalkers();
+ assert.equal(view.objects.getChildIndex(wall),0,'front road: the bus body overlaps the wall');
+});
