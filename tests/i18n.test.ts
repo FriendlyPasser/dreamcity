@@ -103,6 +103,11 @@ test('Japanese translations do not use simplified Chinese forms in place of stan
  assert.equal(messageIn('ja', '下一站「{0}」', '夢の街'), '次の目標：「夢の街」');
 });
 
+test('Japanese funding and city actions use the labels for their actual choices', () => {
+ assert.equal(messageIn('ja', '不拨'), '支出なし');
+ assert.equal(messageIn('ja', '相册'), 'アルバム');
+});
+
 test('the same resident count is formatted with English plural forms and a Japanese counter', () => {
  assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 1), '東町 · 1 resident');
  assert.equal(messageIn('en', '{0} · 居民 {1} 人', '東町', 3), '東町 · 3 residents');
