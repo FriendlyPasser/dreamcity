@@ -12,7 +12,7 @@ export type PhotoHooks = {
  pose: (p: Pose) => void
  /** The stage inside `frame` (CSS pixels) at `scale`, and the two scene background colours behind it. */
  capture: (frame: Rect, scale: number) => Promise<{ image: HTMLCanvasElement; bg: [number, number] }>
- caption: (frame: Rect) => { name: string; day: number; pop: number; district: string }
+ caption: () => { name: string; day: number; pop: number; district: string }
  status: (msg: string) => void
  fail: (msg: string) => void
 }
@@ -93,7 +93,7 @@ async function savePostcard() {
  const btn = $<HTMLButtonElement>('#photo-save'); btn.disabled = true
  try {
   const s = POSTCARD_SCALE, f = state.frame, { image, bg } = await hooks.capture(f, s)
-  const c = hooks.caption(f), cap = postcardCaption(c.name, c.day, c.pop, $<HTMLInputElement>('#photo-note').value, c.district)
+  const c = hooks.caption(), cap = postcardCaption(c.name, c.day, c.pop, $<HTMLInputElement>('#photo-note').value, c.district)
   const L = postcardLayout(image.width, image.height, !!cap.note, s, !!cap.district)
   const cv = document.createElement('canvas'); cv.width = L.width; cv.height = L.height
   const g = cv.getContext('2d')!

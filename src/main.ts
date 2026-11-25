@@ -429,7 +429,7 @@ wirePhoto({
  exit:()=>{const k=photoKeep!;photoKeep=null;ambience.release();overlayLayer.visible=markerLayer.visible=infoLayer.visible=true;if(seasonOf(sim.day)!==season){season=seasonOf(sim.day);changed();}if(k.grid)toggleGrid();cityUI.setSpeed(k.speed);},
  pose:p=>{ambience.hold(p.time,p.weather);const s=p.season??seasonOf(sim.day);if(s!==season){season=s;changed();}},
  capture:async(f,scale)=>{ambientFrame(0);finishTransitions();return {image:app.renderer.extract.canvas({target:app.stage,frame:new Rectangle(f.x,f.y,f.w,f.h),resolution:scale}) as HTMLCanvasElement,bg:[mul(SCENE[0],tint),mul(SCENE[1],mix(tint,0xffffff,.1))]};},
- caption:f=>({name:cityShown(sim.cityName),day:sim.day,pop:sim.pop,district:districtAtScreen(city,camera,f.x+f.w/2,f.y+f.h/2,analysis?.districts??[],sim.districtNames)}),status,fail});
+ caption:()=>({name:cityShown(sim.cityName),day:sim.day,pop:sim.pop,district:districtAtScreen(city,camera,innerWidth/2,innerHeight/2,analysis?.districts??[],sim.districtNames)}),status,fail});
 document.querySelectorAll<HTMLButtonElement>('[data-turn]').forEach(b=>b.onclick=()=>rotate(b.dataset.turn==='left'?-1:1));
 $('#shot').onclick=()=>{sound.click();enterPhoto();};
 let albumMs=0,albumShots=0;

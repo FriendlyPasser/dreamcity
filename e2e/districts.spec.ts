@@ -49,6 +49,7 @@ test('emergent district can be renamed from a building and used on a postcard', 
    return fillText.call(this, text, x, y, maxWidth);
   };
  });
+ await game.look(128.5, 143.5, .65);
  const [postcard] = await Promise.all([page.waitForEvent('download'), page.locator('#photo-save').click()]);
  await expect(page.locator('body')).toHaveAttribute('data-caption-text', new RegExp(name));
  await writeFile(info.outputPath('district-postcard.png'), await readFile((await postcard.path())!));
