@@ -21,6 +21,7 @@ export class SaveManager {
  last: { kind: SaveKind; at: number; day: number } | null = null;
  private autoFailing = false; private autoDue = false; private autoRunning: Promise<void> | null = null;
  private soonTimer: ReturnType<typeof setTimeout> | null = null;
+ private monthEnds = new Set<Promise<SaveReport>>();
  constructor(private store: Pick<SaveStore, 'putCity'>, private dump: () => Promise<Dump>, private gen: () => number, private onAuto: (r: SaveReport) => void = () => {}) {}
  async save(kind: SaveKind, monthEnd?: Dump): Promise<SaveReport> {
   let d: Dump;
@@ -39,6 +40,7 @@ export class SaveManager {
   const recovered = this.autoFailing;
   this.autoFailing = false;
   this.last = { kind, at: d.game.savedAt, day: d.game.sim.day };
+  if (kind === 'switch') while (this.monthEnds.size) await Promise.all(this.monthEnds);
   return { ok: true, kind, at: d.game.savedAt, day: d.game.sim.day, recovered };
  }
  // Auto-save failures are announced once until a save succeeds again; switch failures always reach saveBeforeSwitch's dialog.
@@ -47,7 +49,12 @@ export class SaveManager {
   if (kind === 'auto') this.autoFailing = true;
   return { ok: false, kind, reason, notify };
  }
- async saveMonthEnd(d: Dump) { this.onAuto(await this.save('auto', d)); }
+ async saveMonthEnd(d: Dump) {
+  const pending = this.save('auto', d);
+  this.monthEnds.add(pending);
+  try { this.onAuto(await pending); }
+  finally { this.monthEnds.delete(pending); }
+ }
  // A save is due (page hidden, rename). One auto-save runs at a time; requests arriving meanwhile make it run once
  // more afterwards, from the then-latest state, so steady editing can never skip a due save.
  autoSave() {

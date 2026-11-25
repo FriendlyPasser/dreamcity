@@ -179,6 +179,29 @@ test('a month-end save includes a queued edit in the primary but not in the back
  assert.equal((await store.getCity('a'))?.sim.money, month.sim.money);
 });
 
+test('switching away waits for a month end received after the switch dump', async () => {
+ const idb = new IDBFactory(), store = new SaveStore(() => idb);
+ let gen = 1, dumps = 0, checkpoint: Promise<void> | undefined;
+ let resolveMonthDump!: (d: Dump) => void;
+ const monthDump = new Promise<Dump>(resolve => { resolveMonthDump = resolve; });
+ const outgoing = { gen, city: 'a', game: game(29) }, month = { ...outgoing, game: game(30) };
+ const persister = { putCity(...args: Parameters<SaveStore['putCity']>) {
+  const writing = store.putCity(...args);
+  if (args[1].sim.day === 29) void writing.then(() => {
+   checkpoint = m.saveMonthEnd(month);
+   setImmediate(() => resolveMonthDump(month));
+  });
+  return writing;
+ } };
+ const m = new SaveManager(persister, async () => ++dumps === 1 ? outgoing : monthDump, () => gen);
+ assert.equal(await saveBeforeSwitch(m, async () => 'cancel'), true);
+ gen++;
+ await checkpoint;
+ assert.equal((await store.getCity('a'))?.sim.day, 30);
+ await overwrite(idb, CITY_PREFIX + 'a', null);
+ assert.equal((await store.getCity('a'))?.fromBackup, true);
+});
+
 test('failed save before switching: cancelling keeps the city and its last save; retry can succeed; skipping needs a second, explicit yes', async () => {
  const idb = new IDBFactory(), real = new SaveStore(() => idb);
  await real.putCity('a', game(5));

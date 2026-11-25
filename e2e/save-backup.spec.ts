@@ -30,12 +30,11 @@ function saveState(page: Page, corrupt = false) {
 test('月结自动备份：主存档损坏后自动恢复并告知玩家', async ({ page, game }, info) => {
  await game.boot();
  await expect.poll(async () => (await saveState(page)).primaryDay).toBeDefined();
- if (await game.speed() !== '0') await page.keyboard.press('p');
- await game.dc(d => { d.setDay(29); d.setDayMs([Infinity, 500, Infinity, Infinity]); });
+ await game.dc(d => { d.setDayMs([Infinity, Infinity, Infinity, Infinity]); d.setDay(29); });
  await expect.poll(async () => (await saveState(page)).primaryDay).toBe(29);
- await page.click('[data-speed="1"]');
+ await game.dc(d => d.setDayMs([Infinity, 500, Infinity, Infinity]));
  await expect.poll(async () => (await saveState(page)).backups).toEqual([30]);
- await page.click('[data-speed="1"]');
+ await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
  await saveState(page, true);
  await page.reload();
  const notice = page.locator('#toast');
