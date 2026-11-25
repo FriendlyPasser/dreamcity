@@ -33,9 +33,9 @@ function seal(name: string) {
  } });
  t.anchor.set(.5);
  const w = t.width/2+16, h = 27, g = new Graphics();
- g.roundRect(-w, -h, 2*w, 2*h, 5).fill({ color: 0xfff2da, alpha: .87 }).stroke({ color: 0xb74135, width: 3 });
+ g.roundRect(-w, -h, 2*w, 2*h, 5).fill({ color: 0xfff2da, alpha: .4 }).stroke({ color: 0xb74135, width: 3 });
  g.roundRect(5-w, 5-h, 2*w-10, 2*h-10, 2).stroke({ color: 0xb74135, width: 1, alpha: .7 });
- stamp.addChild(g, t); stamp.alpha = .9;
+ stamp.addChild(g, t); stamp.alpha = .55;
  return stamp;
 }
 
@@ -87,7 +87,7 @@ export class DistrictInk {
    const key = JSON.stringify([name, district?.kind, facing, anchor, accents]);
    if (this.cache.get(block)?.key === key) continue;
    this.remove(block);
-   const stamp = seal(name), p = iso(anchor.x, anchor.y, 9);
+   const stamp = seal(name), p = iso(anchor.x, anchor.y);
    stamp.position.set(p.x, p.y); this.stamps.addChild(stamp);
    const art = district ? accents.map(({ x, y }) => {
     const g = accent(district.kind), p = iso(x, y);

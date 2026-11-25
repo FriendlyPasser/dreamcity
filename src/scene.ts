@@ -332,9 +332,9 @@ export function Scene(view:SceneView,actions:SceneActions){
   view.shoppingSigns.addChild(g,t);streetPaint.texts.push(g,t);
  }
  function paintStreetNames(force=false){
-  const parent=view.streetLayer.parent;
+  const parent=view.cars.parent;
   if(parent&&!districts){
-   districts=new DistrictInk();parent.addChildAt(districts.root,parent.getChildIndex(view.streetLayer));
+   districts=new DistrictInk();parent.addChildAt(districts.root,parent.getChildIndex(view.cars));
   }
   districts?.paint(view.city,cityVersion,view.camera,view.analysis?.districts??[],view.sim.districtNames,view.underground.on);
   const showNames=view.camera.zoom>=NAME_ZOOM,show=view.camera.zoom>=.8;
