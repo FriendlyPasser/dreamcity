@@ -92,3 +92,16 @@ test('cost rotation: bus at 2000, tram at 5000, metro at 8000 win by at least 30
   }
  }
 });
+
+test('small cities carry real bus riders and tram wins across a wider 3,000-5,000 window', () => {
+ for (const pop of [1000, 1500, 2000]) {
+  const b = transitBalance(pop, 'bus');
+  assert.ok(b.riders > 0, `${pop}: expected >0 bus riders, got ${b.riders}`);
+ }
+ for (const pop of [3000, 4000, 5000]) {
+  const b = transitBalance(pop, 'bus').monthlyNet;
+  const t = transitBalance(pop, 'tram').monthlyNet;
+  const m = transitBalance(pop, 'metro').monthlyNet;
+  assert.ok(t > b && t > m, `${pop}: tram (${t}) should beat bus (${b}) and metro (${m})`);
+ }
+});
