@@ -1,6 +1,10 @@
 // English copy, keyed by the Chinese source text passed to zh().
 // "{n}" is the n-th interpolated value; "{n:one|many}" picks a plural form for it.
 export const EN: Record<string, string> = {
+  "光标": "Cursor",
+  "平移": "Pan",
+  "缩放": "Zoom",
+  "切换工具": "Switch tools",
   "煤烟散去之后": "After the Smoke Clears",
   "潮声群岛": "Islands of the Tide",
   "银杏学园都市": "Ginkgo Campus Town",

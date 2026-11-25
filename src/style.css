@@ -40,7 +40,7 @@
 *{box-sizing:border-box}
 body{margin:0;overflow:hidden}
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
-button:focus-visible,summary:focus-visible,.bar:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+button:focus-visible,button.gamepad-focus:focus,summary:focus-visible,.bar:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
 button:disabled{opacity:.55;cursor:not-allowed}
 #scene{position:fixed;inset:0;background:radial-gradient(ellipse at 52% 53%,#fdfaf3 0,#f7f2e6 75%)}
 canvas{display:block;touch-action:none}
@@ -91,7 +91,7 @@ dialog{--aw:var(--awning-red)}
 .chip:active{transform:translateY(2px);box-shadow:0 1px 0 var(--extrude)}
 .chip.round{width:32px;padding:0;font-size:var(--fs-body)}
 .chip.round svg{width:18px;height:18px}
-body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar .hud,body.ui-hidden .top-actions>:not(#hide-ui){display:none!important}
+body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog):not(#gamepad-cursor),body.ui-hidden .topbar .hud,body.ui-hidden .top-actions>:not(#hide-ui){display:none!important}
 .chip.warn{background:var(--wall-i);box-shadow:0 3px 0 var(--wall-i-side);color:var(--warn-ink)}
 .chip.bad{background:var(--wall-rose);box-shadow:0 3px 0 var(--wall-rose-side);color:var(--bad-ink)}
 .chip.warn:hover,.chip.bad:hover{filter:brightness(.97)}
@@ -410,6 +410,12 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog),body.ui-hidden .topbar
 
 /* ===== 浮层：成本标签、需求说明 ===== */
 #cost-tag{position:fixed;z-index:40;pointer-events:none;padding:6px 10px;border-radius:var(--r-sm);font-size:var(--fs-min);color:var(--ink);white-space:nowrap;max-width:280px}
+#gamepad-cursor{position:fixed;top:0;left:0;pointer-events:none;z-index:14}
+#gamepad-cursor::before{content:'';display:block;width:14px;height:14px;transform:translate(-50%,-50%);border:2px solid white;border-radius:50%;box-shadow:0 0 0 2px #30294b;background:#30294b77}
+#gamepad-hints{position:fixed;z-index:19;top:var(--top);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);display:flex;flex-wrap:wrap;justify-content:center;gap:4px 10px;box-sizing:border-box;padding:5px 9px;border:1.5px solid var(--outline);border-radius:var(--r-md);background:var(--paper);color:var(--ink);font-size:var(--fs-min);pointer-events:none}
+#gamepad-hints[hidden]{display:none}
+#gamepad-hints span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+#gamepad-hints kbd{padding:0 4px;border:1px solid currentColor;border-radius:5px;font:inherit;font-weight:700}
 #cost-tag.bad{color:var(--bad-ink);border-color:var(--bad-line);background:var(--bad-bg)}
 #cost-tag[hidden]{display:none}
 .demand-tip{position:fixed;width:250px;max-width:calc(100vw - 20px);box-sizing:border-box;padding:10px var(--sp-3);border-radius:var(--r-md);background:var(--surface);font-size:var(--fs-min);color:var(--muted);line-height:1.55;z-index:20}
@@ -431,6 +437,7 @@ dialog h2{font-family:var(--serif);font-weight:500;font-size:var(--fs-display);m
 dialog p{color:var(--muted)}
 .choices{display:grid;gap:10px;margin-top:18px}
 .choices .btn{justify-content:space-between;align-items:baseline;text-align:left;padding:var(--sp-3) var(--sp-4)}
+#confirm-choices:has(.gamepad-focus:focus) .btn:not(:focus){background:var(--raised);box-shadow:0 3px 0 var(--extrude)}
 
 /* ===== 响应式 ===== */
 @media(max-height:720px),(max-width:760px){
