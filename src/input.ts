@@ -132,7 +132,12 @@ export class Input {
      if(activate)buttons[Math.max(0,focused)]?.click();
      else if(buttons.length){
       const index=focused<0?(next?0:buttons.length-1):(focused+(next?1:-1)+buttons.length)%buttons.length;
-      buttons[index].focus();
+      const button=buttons[index];
+      button.focus({focusVisible:true} as FocusOptions);
+      if(document.activeElement===button&&!button.classList.contains('gamepad-focus')){
+       button.classList.add('gamepad-focus');
+       button.addEventListener('blur',()=>button.classList.remove('gamepad-focus'),{once:true});
+      }
      }
     }
     return;

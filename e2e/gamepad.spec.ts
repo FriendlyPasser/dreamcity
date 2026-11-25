@@ -144,12 +144,34 @@ test('A on the focused Cancel button preserves a saved city', async ({ page, gam
   const remove = parked.getByRole('button', { name: /^Delete / });
   const dialog = page.locator('#confirm-dialog');
   const cancel = dialog.getByRole('button', { name: 'Cancel' });
+  const confirm = dialog.getByRole('button', { name: 'Delete' });
 
   await remove.click();
   await expect(cancel).toBeFocused();
   await tap(PAD.confirm);
   await expect(dialog).toBeHidden();
   await expect(remove).toBeFocused();
+  await expect(parked).toHaveCount(1);
+
+  await remove.click();
+  await expect(cancel).toBeFocused();
+  await page.mouse.move(0, 0);
+  const neutralBackground = await confirm.evaluate(button => getComputedStyle(button).backgroundColor);
+  const neutralShadow = await confirm.evaluate(button => getComputedStyle(button).boxShadow);
+  await expect(cancel).not.toHaveCSS('background-color', neutralBackground);
+  await tap(PAD.right);
+  await expect(confirm).toBeFocused();
+  await expect(confirm).toHaveCSS('outline-style', 'solid');
+  await expect(confirm).toHaveCSS('outline-width', '2px');
+  await expect(cancel).toHaveCSS('outline-style', 'none');
+  await expect(cancel).toHaveCSS('background-color', neutralBackground);
+  await expect(cancel).toHaveCSS('box-shadow', neutralShadow);
+  await tap(PAD.left);
+  await expect(cancel).toBeFocused();
+  await expect(cancel).toHaveCSS('outline-style', 'solid');
+  await expect(confirm).toHaveCSS('outline-style', 'none');
+  await tap(PAD.confirm);
+  await expect(dialog).toBeHidden();
   await expect(parked).toHaveCount(1);
 
   await remove.click();
