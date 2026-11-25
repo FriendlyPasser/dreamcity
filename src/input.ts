@@ -116,7 +116,15 @@ export class Input {
    const pad=this.gamepad.poll();
    if(!pad){clear();return;}
    if(!raw&&!pad.active)return;
-   if(document.hidden||!document.hasFocus()||this.gesture.active||blocked()||document.querySelector('dialog[open]')){clear();return;}
+   if(document.hidden||!document.hasFocus()||this.gesture.active){clear();return;}
+   const confirmation=document.querySelector('#confirm-dialog[open]');
+   if(confirmation){
+    clear();
+    const choice=pad.pressed(PAD.cancel)?'cancel':pad.pressed(PAD.confirm)?'ok':null;
+    if(choice)confirmation.querySelector<HTMLButtonElement>(`[data-choice="${choice}"]`)?.click();
+    return;
+   }
+   if(blocked()||document.querySelector('dialog[open]')){clear();return;}
    const {left,right}=pad;
    raw??={x:innerWidth/2,y:innerHeight/2};
    if(right.x||right.y){

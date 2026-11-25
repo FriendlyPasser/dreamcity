@@ -1,10 +1,11 @@
 import { join } from 'node:path';
+import type { Page } from '@playwright/test';
 import { PAD } from '../src/gamepad';
 import { expect, test } from './fixtures';
 
 test.use({ locale: 'en-US' });
 
-test('controller snaps to map tiles, confirms edits, cancels drafts and cycles tools', async ({ page, game }) => {
+async function stubPad(page: Page) {
   await page.addInitScript(() => {
     const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 8 }, () => ({ pressed: false })) };
     const state = { pad, reads: 0 };
@@ -23,6 +24,11 @@ test('controller snaps to map tiles, confirms edits, cancels drafts and cycles t
   const axes = async (values: number[]) => {
     await page.evaluate(next => { (window as any).stubGamepad.pad.axes = next; }, values);
   };
+  return { change, tap, axes };
+}
+
+test('controller snaps to map tiles, confirms edits, cancels drafts and cycles tools', async ({ page, game }) => {
+  const { change, tap, axes } = await stubPad(page);
   const hints = page.locator('#gamepad-hints'), cursor = page.locator('#gamepad-cursor');
   await game.boot();
   await page.keyboard.press('p');
@@ -99,4 +105,29 @@ test('controller snaps to map tiles, confirms edits, cancels drafts and cycles t
   await page.evaluate(() => { (window as any).stubGamepad.pad.connected = false; });
   await expect(cursor).toBeHidden();
   await expect(hints).toBeHidden();
+});
+
+test('A and B confirm or cancel the map expansion dialog', async ({ page, game }) => {
+  const { tap } = await stubPad(page);
+  await game.boot();
+  await game.newCity();
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
+  await game.dc(d => d.setMilestone(1));
+  await game.openSettings();
+  await page.click('#expand-open');
+  const x = 95, y = 121;
+  await game.look(x + .5, y + .5, 1.2);
+  const dialog = page.locator('#confirm-dialog');
+  expect((await game.tile(x, y)).open).toBe(false);
+  await tap(PAD.confirm);
+  await expect(dialog.locator('[data-choice="ok"]')).toBeVisible();
+  await tap(PAD.cancel);
+  await expect(dialog).toBeHidden();
+  expect((await game.tile(x, y)).open).toBe(false);
+
+  await tap(PAD.confirm);
+  await expect(dialog).toBeVisible();
+  await tap(PAD.confirm);
+  await expect(dialog).toBeHidden();
+  await expect.poll(async () => (await game.tile(x, y)).open).toBe(true);
 });
