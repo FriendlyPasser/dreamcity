@@ -2,21 +2,21 @@ import { project, viewDepth, type Camera } from './camera';
 import type { Building, Point } from './core';
 import { zh } from './i18n';
 import { clockLabel } from './seasons';
+import { hitsBus } from './vehicles';
 
 const ZOOM = 1.35;
 const DAMPING = 7;
 const VEHICLE_BOX = {
  tram: [21, -23, 10], ferry: [29, -24, 15],
- bus: [19, -22, 9], truck: [18, -23, 9], garbage: [18, -23, 9],
+ truck: [18, -23, 9], garbage: [18, -23, 9],
 } as const;
 const WALKER_BOX = {
  child: [4, -15, 1], elder: [6, -19, 1], adult: [4, -19, 1],
  sitting: [7, -15, 2], commuter: [4, -19, 1],
 } as const;
-type VehicleKind = keyof typeof VEHICLE_BOX;
 type WalkerKind = keyof typeof WALKER_BOX;
 export type VehicleSubject = Point & { id: object } &
- ({ kind: Extract<VehicleKind, 'bus' | 'tram' | 'ferry'>; line: string } | { kind: 'truck' | 'garbage' });
+ ({ kind: 'bus' | 'tram' | 'ferry'; line: string; alongX: boolean } | { kind: 'truck' | 'garbage' });
 export type WalkerSubject = Point & { id: object; kind: WalkerKind; destination?: 'highschool' };
 export type FollowSubject = VehicleSubject | WalkerSubject;
 
@@ -38,7 +38,8 @@ export function hitFollow(screen: Point, camera: Camera, vehicles: readonly Vehi
  }
  for (let i = vehicles.length-1; i >= 0; i--) {
   const v = vehicles[i];
-  if (hits(v,VEHICLE_BOX[v.kind])) return foreground() ? undefined : v;
+  const p = iso(v.x,v.y);
+  if (v.kind==='bus' ? hitsBus(x-p.x,y-p.y,v.alongX) : hits(v,VEHICLE_BOX[v.kind])) return foreground() ? undefined : v;
  }
 }
 

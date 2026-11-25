@@ -15,7 +15,7 @@ test('follow picking uses rotated sprite bounds and visual priority over buildin
  const point = screen(camera, pos.x, pos.y, 10);
  const clear = () => undefined;
  const vehicles: VehicleSubject[] = [
-  ...(['bus', 'tram', 'ferry'] as const).map(kind => ({ ...pos, id: {}, kind, line: 'River Loop' })),
+  ...(['bus', 'tram', 'ferry'] as const).map(kind => ({ ...pos, id: {}, kind, line: 'River Loop', alongX: true })),
   { ...pos, id: {}, kind: 'truck' }, { ...pos, id: {}, kind: 'garbage' },
  ];
  for (const v of vehicles) assert.equal(hitFollow(point, camera, [v], [], clear), v);
@@ -28,6 +28,13 @@ test('follow picking uses rotated sprite bounds and visual priority over buildin
  assert.equal(hitFollow(point, camera, vehicles, [w], () => foreground), undefined);
  assert.equal(hitFollow(point, camera, vehicles, [w], () => background), w);
  assert.equal(hitFollow(point, camera, vehicles, [w], clear), w);
+});
+
+test('a click below the bus body and its shadow does not start following', () => {
+ const bus: VehicleSubject = { ...pos, id: {}, kind: 'bus', line: 'River Loop', alongX: true };
+ const p = screen(camera,pos.x,pos.y), clear = () => undefined;
+ assert.equal(hitFollow({x:p.x,y:p.y-12*camera.zoom},camera,[bus],[],clear),bus);
+ assert.equal(hitFollow({x:p.x,y:p.y+8.9*camera.zoom},camera,[bus],[],clear),undefined);
 });
 
 test('damping is time-based, preserves facing and converges to 1.35 at the subject', () => {

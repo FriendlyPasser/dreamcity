@@ -5,7 +5,7 @@
 import type { GarbageTrip } from './garbage';
 import type { Graphics } from 'pixi.js';
 import { project, swapsAxes, viewTile, viewDepth, type Facing } from './camera';
-import { iso, WATER, type City, type Building } from './core';
+import { iso, uniso, WATER, type City, type Building } from './core';
 import { findPath, type Traffic, type Trip } from './traffic';
 import { roadSpec } from './roads';
 import { INK, faces, STATION_RAIL } from './art';
@@ -219,7 +219,7 @@ export class Vehicles {
    if(m.walker){this.walkers.push({x,y,color:m.color,walked:m.pos,subject:{id:m,kind:'commuter',x,y}});continue;}
    const p=point(x,y);
    if(m.bus){
-    this.followSubjects.push({id:m,kind:m.bus.ferry?'ferry':m.bus.tram?'tram':'bus',line:m.bus.name,x,y});
+    this.followSubjects.push({id:m,kind:m.bus.ferry?'ferry':m.bus.tram?'tram':'bus',line:m.bus.name,x,y,alongX});
     (m.bus.ferry?ferry:m.bus.tram?tram:bus)(g,p.x,p.y,alongX,m.color,forward);
    }else if(m.truck){
     this.followSubjects.push({id:m,kind:m.garbage?'garbage':'truck',x,y});
@@ -260,12 +260,21 @@ function truck(g: Graphics, cx: number, cy: number, alongX: boolean, color: numb
 }
 function garbageMark(g:Graphics,cx:number,cy:number){const p=iso(cx,cy,16);g.circle(p.x,p.y,3).fill(0xf9f6df);}
 // A bus (#57): a long body in its line's colour with a band of windows and a white roof.
+const BUS_LENGTH = .42, BUS_WIDTH = .14;
+const BUS_BOXES = [[1,6,1],[6,11,1],[11,12.5,.96]] as const;
+export function hitsBus(dx: number, dy: number, alongX: boolean) {
+ const p = uniso(dx,dy);
+ // At height z the same screen pixel projects to (p.x+z/32, p.y+z/32).
+ return BUS_BOXES.some(([bottom,top,scale]) => {
+  const hx = (alongX ? BUS_LENGTH : BUS_WIDTH)*scale, hy = (alongX ? BUS_WIDTH : BUS_LENGTH)*scale;
+  return Math.max(bottom,32*(-hx-p.x),32*(-hy-p.y))<=Math.min(top,32*(hx-p.x),32*(hy-p.y));
+ });
+}
 function bus(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {
- const box = boxer(g), hx = alongX ? .42 : .14, hy = alongX ? .14 : .42;
+ const box = boxer(g), hx = alongX ? BUS_LENGTH : BUS_WIDTH, hy = alongX ? BUS_WIDTH : BUS_LENGTH;
  const s = iso(cx+.05, cy+.05); g.ellipse(s.x, s.y, 16, 6).fill({ color: 0x7a6258, alpha: .2 });
- box(cx-hx, cy-hy, cx+hx, cy+hy, 1, 6, faces(color));
- box(cx-hx, cy-hy, cx+hx, cy+hy, 6, 11, { top: 0xfdfaf2, left: 0xcfe3f7, right: 0xb4c8ee });
- box(cx-hx*.96, cy-hy*.96, cx+hx*.96, cy+hy*.96, 11, 12.5, faces(0xfdfaf2));
+ const colors = [faces(color), { top: 0xfdfaf2, left: 0xcfe3f7, right: 0xb4c8ee }, faces(0xfdfaf2)];
+ BUS_BOXES.forEach(([bottom,top,scale],i) => box(cx-hx*scale,cy-hy*scale,cx+hx*scale,cy+hy*scale,bottom,top,colors[i]));
 }
 function ferry(g: Graphics, cx: number, cy: number, alongX: boolean, color: number) {
  const box = boxer(g), hx = alongX ? .62 : .26, hy = alongX ? .26 : .62;
