@@ -15,7 +15,7 @@ import { ROAD_LEVELS, ROAD_ORDER } from './roads';
 import { TRANSIT, LANE_COST, MODES, TRACK, TUNNEL } from './transit';
 import { PRESET_LABEL } from './core';
 import { CHALLENGES } from './challenges';
-const PRESET_HINT = { plain: zh('一整片平地'), valley: zh('一条河穿过，要架桥'), bay: zh('西南面临海') } as const;
+const PRESET_HINT = { plain: zh('一整片平地'), valley: zh('一条河穿过，要架桥'), bay: zh('西南面临海'), terrace: zh('一至二阶台地与坡道') } as const;
 import { TOOLS, TOOL_INFO, SPEED_GLYPH, DENSITIES, INDUSTRIES, GREENS, ICON, LAYERS, LAYER_ICON, INFO_RAIL, RAIL_LAYERS } from './tools';
 import { helpParagraphs } from './hints';
 import { CLEAN, CLEAN_KINDS, CULTURE, CULTURE_KINDS, NURSERY, LIBRARY, isCulture } from './neighborhood';
@@ -115,7 +115,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div class="row preset-row" role="radiogroup" aria-label="${zh`新城市玩法`}"><span>${zh`玩法`}</span><label class="preset"><input type="radio" name="new-mode" value="build" checked>${zh`经营`}<small>${zh`¥20,000 起步`}</small></label><label class="preset"><input type="radio" name="new-mode" value="free">${zh`自由建造`}<small>${zh`资金不限`}</small></label><label class="preset"><input type="radio" name="new-mode" value="challenge">${zh`挑战`}<small>${zh`五张图`}</small></label></div>
  <div class="row preset-row challenge-row" id="challenge-row" role="radiogroup" aria-label="${zh`挑战地图`}" hidden><span>${zh`地图`}</span>${CHALLENGES.map((c,i)=>`<label class="preset"><input type="radio" name="new-challenge" value="${c.id}"${i===0?' checked':''}>${c.name}</label>`).join('')}</div>
  <p class="note challenge-line" id="challenge-line" hidden></p>
- <div class="row preset-row" id="preset-row" role="radiogroup" aria-label="${zh`新城市地形`}"><span>${zh`地形`}</span>${(['plain','valley','bay'] as const).map((k,i)=>`<label class="preset"><input type="radio" name="new-preset" value="${k}"${i===0?' checked':''}>${PRESET_LABEL[k]}<small>${PRESET_HINT[k]}</small></label>`).join('')}</div>
+ <div class="row preset-row" id="preset-row" role="radiogroup" aria-label="${zh`新城市地形`}"><span>${zh`地形`}</span>${(['plain','valley','bay','terrace'] as const).map((k,i)=>`<label class="preset"><input type="radio" name="new-preset" value="${k}"${i===0?' checked':''}>${PRESET_LABEL[k]}<small>${PRESET_HINT[k]}</small></label>`).join('')}</div>
  <div class="choices"><button id="start-guided" class="btn primary">${zh`从一片空地开始`} <small>${zh`带新手引导`}</small></button><button id="start-demo" class="btn">${zh`先逛逛银杏街区`} <small>${zh`已经建好的示例`}</small></button></div></dialog>
  <dialog id="event-dialog"><small class="eyebrow">${zh`城市小事`}</small><h2 id="event-title"></h2><p id="event-body"></p><p id="event-place" class="event-place"></p><div class="choices" id="event-choices"></div></dialog>
  <dialog id="industry-dialog" class="industry-dialog" aria-labelledby="industry-title"><button type="button" class="icon-btn close" id="industry-close" aria-label="${zh`关闭`}">✕</button><h2 id="industry-title">${zh`产业`}</h2><div class="ind-legend" aria-label="${zh`流量图图例`}"><span><i class="ind-key local"></i>${zh`城里产`}</span><span><i class="ind-key outside"></i>${zh`城外`}</span><span><i class="ind-key gap"></i>${zh`没买到`}</span></div><div id="industry-rows" class="ind-rows"></div></dialog>

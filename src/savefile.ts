@@ -86,6 +86,8 @@
 // 53  Pedestrian streets (#233): road level 4 and an optional fourth expense entry in the monthly accounts.
 // 54  District names (#233): only names the player sets; automatic character and names are derived.
 // 55  Neighbourhood stories (#233): separate random stream, active stories, endings and optional shop plaques.
+// 56  Terrace micro-terrain (#233 D.3): city.terrain holds 0..3 (0 flat, 1 water, 2 step-1, 3 step-2) and land.preset
+//     adds 'terrace'. Older saves only hold 0..1 and plain/valley/bay, so the step only relabels.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -94,7 +96,7 @@ import { CHAIN_LAYER, STAGES } from './industry';
 import { CHAINS } from './chains';
 import { SVC_LAYER } from './services';
 import { GARBAGE, isWaste, trashSource } from './garbage';
-import { City, BLOCK, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type ServiceKind, type WealthTier } from './core';
+import { City, BLOCK, WATER, TERRAIN_MAX, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type Preset, type ServiceKind, type WealthTier } from './core';
 import { cleanDistrictName, type DistrictName } from './districts';
 import { defaultAgeOf, noPopYear } from './age';
 import { noYearFlow } from './yearbook';
@@ -127,7 +129,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 55;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 56;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -295,6 +297,7 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  52: raw => ({ ...raw, version: 53 }),
  53: raw => ({ ...raw, version: 54, sim: isObj(raw.sim) ? { ...raw.sim, districtNames: [] } : raw.sim }),
  54: raw => ({ ...raw, version: 55, sim: isObj(raw.sim) ? { ...raw.sim, storyRng: storySeed(typeof raw.sim.rng === 'number' ? raw.sim.rng : 1), stories: [], storyEndings: [] } : raw.sim }),
+ 55: raw => ({ ...raw, version: 56 }),
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -349,16 +352,16 @@ function checkCity(raw: unknown): CityData {
  if (!int(size, MIN_SIZE, MAX_SIZE)) corrupt(zh`地图尺寸 ${String(size)} 无效`);
  const n = size as number, N = n*n;
  const roads = bytes(raw.roads, N, ROAD_MAX, zh('道路数据')), zones = bytes(raw.zones, N, ZONES, zh('分区数据'));
- // #58: terrain and open blocks are optional (older saves: flat and fully open).
- const terrain = raw.terrain === undefined ? undefined : bytes(raw.terrain, N, 1, zh('地形数据'));
+ // #58, #233 D.3: terrain (0 flat, 1 water, 2..3 terrace steps) and open blocks are optional (older saves: flat and fully open).
+ const terrain = raw.terrain === undefined ? undefined : bytes(raw.terrain, N, TERRAIN_MAX, zh('地形数据'));
  const B = Math.ceil(n/BLOCK), open = raw.open === undefined ? undefined : bytes(raw.open, B*B, 1, zh('地块开放数据'));
  const cleanSavings = raw.savings === undefined ? undefined : checkSavings(raw.savings);
  let land: CityData['land'];
  if (raw.land !== undefined) {
   const l = raw.land as Raw;
-  if (!isObj(l) || !['plain', 'valley', 'bay'].includes(l.preset as string) || !int(l.seed, 0, 2**31-1)) corrupt(zh('地形预设无效'));
+  if (!isObj(l) || !['plain', 'valley', 'bay', 'terrace'].includes(l.preset as string) || !int(l.seed, 0, 2**31-1)) corrupt(zh('地形预设无效'));
   if (l.nature !== undefined && l.nature !== 1) corrupt(zh('自然地貌版本无效'));
-  land = { preset: l.preset as 'plain', seed: l.seed as number };
+  land = { preset: l.preset as Preset, seed: l.seed as number };
   if (l.nature === 1) land.nature = 1;
  }
  if (!Array.isArray(raw.buildings)) corrupt(zh('建筑列表缺失'));
@@ -417,7 +420,14 @@ function checkCity(raw: unknown): CityData {
   for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) {
    const c = j*n+i; if (grid[c]) corrupt(zh`${at} 与建筑 #${grid[c]} 占地重叠`); grid[c] = id;
   }
-  if (terrain) for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) if (terrain[j*n+i]) corrupt(zh`${at} 建在水面上`);
+  if (terrain) {
+   const base = terrain[y*n+x];
+   for (let j = y; j < y+d; j++) for (let i = x; i < x+w; i++) {
+    const t = terrain[j*n+i];
+    if (t === WATER) corrupt(zh`${at} 建在水面上`);
+    if (t !== base) corrupt(zh`${at} 跨越了不同高度的台地`);
+   }
+  }
   const clean: Building = { id, x, y, w, d, floors: o.floors as number, color: o.color as number, kind: o.kind as Kind, variant: o.variant as number };
   if (o.wild !== undefined) {
    if (kind !== 'tree' || w !== 1 || d !== 1 || o.wild !== true) corrupt(zh`${at} 的野生树木标记无效`);

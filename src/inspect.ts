@@ -70,7 +70,7 @@ export function zonePlan(city: City, a: Point, b: Point, z: Zone): ZonePlan {
  let cells = 0, water = 0, closed = 0;
  for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) {
   const i = y*city.size+x, o = city.at(x, y);
-  if (city.terrain[i]) { water++; continue; } if (!city.isOpen(x, y)) { closed++; continue; }
+  if (city.water(x, y)) { water++; continue; } if (!city.isOpen(x, y)) { closed++; continue; }
   if (city.roads[i] || (o && o.kind!=='tree' && ZONE_OF[o.kind]!==z)) continue;
   if (city.zones[i]!==z) cells++;
  }
@@ -84,6 +84,7 @@ export function roadCostTag(city: City, money: number, a: Point, b: Point, level
  const plan = roadPlan(city, money, a, b, level);
  if (plan.closed) return { text: zh('未开放的地块：先在「扩张」里买下'), bad: true };
  const rule = rules ? roadPlanRule(city, rules, plan, level) : ''; if (rule) return { text: rule, bad: true };
+ if (plan.steep) return { text: zh('坡度太陡，一次只能跨一阶'), bad: true };
  if (plan.blocked) return { text: zh('被建筑挡住'), bad: true };
  if (!plan.fresh.length && !plan.changed.length) return { text: zh`已是${name}`, bad: true };
  const what = [plan.fresh.length ? zh`${plan.fresh.length} 格${name}` : '', plan.bridges ? zh`含 ${plan.bridges} 格桥` : '', plan.changed.length ? zh`改建 ${plan.changed.length} 格` : ''].filter(Boolean).join(' · ');

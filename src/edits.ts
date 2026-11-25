@@ -324,15 +324,19 @@ export function roadPlan(city: City, money: number, a: Point, b: Point, level: R
  const fresh = path.filter(p => !city.road(p.x, p.y)), changed = path.filter(p => { const v = city.roads[p.y*n+p.x]; return v!==0 && v!==level; });
  const blocked = path.some(p => { const o = city.at(p.x, p.y); return o && o.kind!=='tree' && !city.road(p.x, p.y); });
  // #58: every new tile must be in an open block; new tiles on water are bridges and cost BRIDGE_EXTRA more.
+ // #233 D.3: roads can climb or descend at most one terrace step per tile.
  const closed = fresh.some(p => !city.isOpen(p.x, p.y)), bridges = fresh.filter(p => city.water(p.x, p.y)).length;
+ const steep = path.some((p, idx) => idx > 0 && Math.abs(city.step(p.x, p.y) - city.step(path[idx-1].x, path[idx-1].y)) > 1);
  let cost = fresh.length*ROAD_LEVELS[level].cost+bridges*BRIDGE_EXTRA; for (const p of changed) cost += levelCost(city.roads[p.y*n+p.x], level);
- return { path, fresh, changed, blocked, closed, bridges, cost, level, ok: !blocked && !closed && cost<=money && fresh.length+changed.length>0 };
+ return { path, fresh, changed, blocked, closed, bridges, steep, cost, level, ok: !blocked && !closed && !steep && cost<=money && fresh.length+changed.length>0 };
 }
-// Why a w×d spot can't be built on because of the map itself (#58), or '' when the map allows it.
+// Why a w×d spot can't be built on because of the map itself (#58, #233 D.3), or '' when the map allows it.
 export function landReason(city: City, p: Point, w = 1, d = 1) {
  if (!city.inside(p.x, p.y) || !city.inside(p.x+w-1, p.y+d-1)) return '';
  if (!city.openRect(p.x, p.y, p.x+w-1, p.y+d-1)) return zh('这块地还没开放：在「扩张」里买下它。');
  for (let y = p.y; y < p.y+d; y++) for (let x = p.x; x < p.x+w; x++) if (city.water(x, y)) return zh('水面不能建造，只能铺桥。');
+ const base = city.terrain[p.y*city.size+p.x];
+ for (let y = p.y; y < p.y+d; y++) for (let x = p.x; x < p.x+w; x++) if (city.terrain[y*city.size+x] !== base) return zh('这里有台地高差，建筑需要平整的同阶地面。');
  return '';
 }
 export const NOT_OPEN = zh('这块地还没开放：在「扩张」里买下它。');
@@ -413,6 +417,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (plan.closed) return fail(NOT_OPEN);
    // Challenge rules (#84): a road level the map does not allow, or a bridge away from the fords.
    const rule = roadPlanRule(city, sim, plan, level); if (rule) return fail(rule);
+   if (plan.steep) return fail(zh('坡度太陡：道路一次只能跨一阶台地。'));
    if (plan.blocked) return fail(zh('道路被建筑挡住了，先拆除或换一条线。'));
    if (!plan.fresh.length && !plan.changed.length) return { ok: false, msg: zh`这里已经是${name}了。` };
    if (plan.cost > sim.money) return fail(zh`资金不够：需要 ${yuan(plan.cost)}。`);
@@ -426,7 +431,7 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    { const rule = zoneRule(sim, e.z); if (rule) return fail(rule); }
    const r = rect(clampCell(city, e.a), clampCell(city, e.b)); let k = 0, water = 0, closed = 0;
    for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) { const i = y*n+x, o = city.at(x, y);
-    if (city.terrain[i]) { water++; continue; } if (!city.isOpen(x, y)) { closed++; continue; }
+    if (city.water(x, y)) { water++; continue; } if (!city.isOpen(x, y)) { closed++; continue; }
     if (city.roads[i] || (o && o.kind!=='tree' && ZONE_OF[o.kind]!==e.z)) continue;
     if (city.zones[i]!==e.z) { if (o?.wild) city.remove(o.id); city.zones[i] = e.z; k++; } }
    const skipped = [water ? zh`跳过 ${water} 格水面` : '', closed ? zh`${closed} 格未开放` : ''].filter(Boolean).join('，');

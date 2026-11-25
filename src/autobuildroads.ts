@@ -60,7 +60,7 @@ export function developmentRoad(city:City,sim:SimState,roads:number[],empty:(x:n
    }
    if(!usable.size)continue;
    const plan=roadPlan(city,sim.money,a,b,1);
-   if(plan.blocked || plan.closed || plan.bridges || roadPlanRule(city,sim,plan,1))continue;
+   if(plan.blocked || plan.closed || plan.bridges || plan.steep || roadPlanRule(city,sim,plan,1))continue;
    const cost=plan.cost+reserve+Math.ceil(length*ROAD_LEVELS[1].upkeep);
    if(cost>sim.money){needed=Math.min(needed,cost);continue;}
    const value=usable.size/(1+distance((a.x+b.x)/2,(a.y+b.y)/2)/256);

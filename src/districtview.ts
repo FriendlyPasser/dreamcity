@@ -1,6 +1,6 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import { project, type Camera } from './camera';
-import type { City, Point } from './core';
+import { WATER, surfaceElev, type City, type Point } from './core';
 import { districtBounds, districtName, type District, type DistrictKind, type DistrictName } from './districts';
 
 function findSpots(city: City, block: number, focus?: Point) {
@@ -10,7 +10,7 @@ function findSpots(city: City, block: number, focus?: Point) {
  const corners: (Point & { rank: number })[] = [];
  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
   const i = y*city.size+x, road = city.roads[i];
-  if (city.terrain[i] || city.cells[i]) continue;
+  if (city.terrain[i] === WATER || city.cells[i]) continue;
   const dist = (x+.5-cx)**2+(y+.5-cy)**2;
   const cost = dist+(road ? 0 : 24);
   if (cost < best) { best = cost; anchor = { x: x+.5, y: y+.5 }; }
@@ -87,10 +87,10 @@ export class DistrictInk {
    const key = JSON.stringify([name, district?.kind, facing, anchor, accents]);
    if (this.cache.get(block)?.key === key) continue;
    this.remove(block);
-   const stamp = seal(name), p = iso(anchor.x, anchor.y);
+   const stamp = seal(name), p = iso(anchor.x, anchor.y, surfaceElev(city, anchor.x, anchor.y));
    stamp.position.set(p.x, p.y); this.stamps.addChild(stamp);
    const art = district ? accents.map(({ x, y }) => {
-    const g = accent(district.kind), p = iso(x, y);
+    const g = accent(district.kind), p = iso(x, y, surfaceElev(city, x, y));
     g.position.set(p.x, p.y); this.accents.addChild(g); return g;
    }) : [];
    this.cache.set(block, { key, stamp, accents: art });

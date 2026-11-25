@@ -1,5 +1,5 @@
 // Commute traffic on the road network. Pure and deterministic; the renderer samples vehicles from the result.
-import { City, ZONE_OF, housesPeople, offersJobs, residentsOf, jobsOf, type Building, type WealthTier } from './core';
+import { City, ZONE_OF, TERRACE1, housesPeople, offersJobs, residentsOf, jobsOf, roadConnected, isRoadRamp, type Building, type WealthTier } from './core';
 import { readAge, workforceShareOf } from './age';
 import { ROAD_LEVELS, roadSpec } from './roads';
 import { Seats, busFlow, captiveTransitShare, type TransitPlan } from './transit';
@@ -8,7 +8,7 @@ import { wealthTierOf } from './wealth';
 import { educationOf, techWorkers } from './education';
 import { nurseryCoverage } from './neighborhood';
 export const LANE_CAPACITY = ROAD_LEVELS[1].capacity; // 街道: commuters per road tile before it starts to slow down (levels: roads.ts)
-export const MINUTES_PER_TILE = .5, BASE_COMMUTE = 5, MAX_SLOWDOWN = 5, PARKING_PENALTY = 1.8;
+export const MINUTES_PER_TILE = .5, BASE_COMMUTE = 5, MAX_SLOWDOWN = 5, PARKING_PENALTY = 1.8, RAMP_PENALTY = 1.15;
 export const parkingPenalty = (b: Pick<Building, 'kind' | 'floors' | 'occ'>) => {
  const z = ZONE_OF[b.kind];
  if (b.floors < 3 || (z !== 1 && z !== 2 && z !== 5 && z !== 6)) return 0;
@@ -52,7 +52,7 @@ export function roadAccess(city: City, reach: number, passable = (level: number)
  const n = city.size, access = new Int32Array(n*n).fill(-1), dist = new Uint8Array(n*n).fill(255), q: number[] = [];
  for (let i = 0; i < n*n; i++) if (passable(city.roads[i])) { access[i] = i; dist[i] = 0; q.push(i); }
  for (let h = 0; h < q.length; h++) { const i = q[h], d = dist[i]+1; if (d > reach) continue;
-  for (const j of neighbours(i, n)) if (j>=0 && dist[j]===255) { dist[j] = d; access[j] = access[i]; q.push(j); } }
+  for (const j of neighbours(i, n)) if (j>=0 && dist[j]===255 && roadConnected(city, i, j)) { dist[j] = d; access[j] = access[i]; q.push(j); } }
  return access;
 }
 // Best access road for a building: the nearest road tile reachable from any of its footprint tiles.
@@ -69,7 +69,7 @@ export function findPath(city: City, cost: Float32Array, from: number, to: numbe
  while (heap.size) {
   const [, i] = heap.pop(); if (done[i]) continue; done[i] = 1;
   if (i===to) { const path = [i]; for (let p = prev[i]; p >= 0; p = prev[p]) path.push(p); return path.reverse(); }
-  for (const j of neighbours(i, n)) { if (j<0 || !passable(city.roads[j]) || done[j]) continue;
+  for (const j of neighbours(i, n)) { if (j<0 || !passable(city.roads[j]) || done[j] || !roadConnected(city, i, j)) continue;
    const c = g[i]+(cost[j] || 1); if (c < g[j]) { g[j] = c; prev[j] = i; heap.push(c+h(j), j); } }
  }
  return null;
@@ -88,7 +88,7 @@ export function towardJobs(city: City, cost: Float32Array, sources: number[], ta
   const x = i%n, c = d+cost[i], roads = city.roads;
   for (let k = 0; k < 4; k++) {
    const j = k===0 ? (x>0 ? i-1 : -1) : k===1 ? (x<n-1 ? i+1 : -1) : k===2 ? i-n : i+n;
-   if (j<0 || j>=n*n || !roads[j]) continue;
+   if (j<0 || j>=n*n || !roads[j] || !roadConnected(city, i, j)) continue;
    if (c < dist[j]) { dist[j] = c; next[j] = i; src[j] = src[i]; walk[j] = walk[i] || Number(roads[j] === 4); heap.push(c, j); }
   }
  }
@@ -118,7 +118,7 @@ export function roadComponents(city: City, passable = (level: number) => !!level
  for (let s = 0; s < n*n; s++) {
   if (!passable(city.roads[s]) || label[s] >= 0) continue;
   const q = [s]; label[s] = next;
-  for (let h = 0; h < q.length; h++) for (const j of neighbours(q[h], n)) if (j>=0 && passable(city.roads[j]) && label[j] < 0) { label[j] = next; q.push(j); }
+  for (let h = 0; h < q.length; h++) for (const j of neighbours(q[h], n)) if (j>=0 && passable(city.roads[j]) && label[j] < 0 && roadConnected(city, q[h], j)) { label[j] = next; q.push(j); }
   next++;
  }
  return label;
@@ -130,14 +130,14 @@ export function gateRoutes(city: City, sources: number[] = []) {
  for (let i = 0; i < n*n; i++) { const x = i%n, y = (i/n)|0; if (city.roads[i] && (x===0 || y===0 || x===n-1 || y===n-1)) { dist[i] = 0; q.push(i); } }
  const gates = q.length;
  for (const i of sources) if (dist[i] < 0) { dist[i] = 0; q.push(i); }
- for (let h = 0; h < q.length; h++) for (const j of neighbours(q[h], n)) if (j>=0 && city.roads[j] && dist[j] < 0) { dist[j] = dist[q[h]]+1; q.push(j); }
+ for (let h = 0; h < q.length; h++) for (const j of neighbours(q[h], n)) if (j>=0 && city.roads[j] && dist[j] < 0 && roadConnected(city, q[h], j)) { dist[j] = dist[q[h]]+1; q.push(j); }
  return { dist, gates };
 }
 // The gate a road tile is reached from, walking down the gate distances (dist as from gateRoutes); -1 when cut off.
 export function gateOf(city: City, dist: Int32Array, from: number) {
  const n = city.size; let i = from;
  if (dist[i] < 0) return -1;
- while (dist[i] > 0) { const d = dist[i]; let next = -1; for (const j of neighbours(i, n)) if (j>=0 && dist[j]===d-1) { next = j; break; } if (next < 0) return -1; i = next; }
+ while (dist[i] > 0) { const d = dist[i]; let next = -1; for (const j of neighbours(i, n)) if (j>=0 && dist[j]===d-1 && roadConnected(city, i, j)) { next = j; break; } if (next < 0) return -1; i = next; }
  return i;
 }
 // Old saves (#53): a city whose roads never touch the map edge would stop growing, so one free road is laid from its largest
@@ -310,7 +310,10 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  };
  const cost = new Float32Array(N), flow = new Float32Array(N), bus = transit?.lines.some(l => l.ok) ? transit : null;
  const lane = new Uint8Array(N); for (const i of transit?.lanes ?? []) lane[i] = 1;
- for (let i = 0; i < N; i++) if (city.roads[i]) cost[i] = base?.[i] ? congestedCost(base[i], city.roads[i], lane[i]===1) : roadSpec(city.roads[i]).time;
+ const hasTerrace = city.terrain.some(v => v >= TERRACE1);
+ const ramp = hasTerrace ? new Uint8Array(N) : null;
+ if (ramp) for (let i = 0; i < N; i++) if (city.roads[i] && isRoadRamp(city, i)) ramp[i] = 1;
+ for (let i = 0; i < N; i++) if (city.roads[i]) { const c = base?.[i] ? congestedCost(base[i], city.roads[i], lane[i]===1) : roadSpec(city.roads[i]).time; cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c; }
  // Method of successive averages: reassign on congested costs and blend, so traffic spreads over parallel routes.
  for (let r = 1; r <= rounds; r++) {
   const round = new Float32Array(N);
@@ -318,7 +321,7 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
   allocate(city, cost, homes, works, comp, round, FLOW_ALLOC_ROUNDS, seats);
   carryVisitors(seats, cost, round);
   if (bus) busFlow(bus, round);
-  for (let i = 0; i < N; i++) { flow[i] += (round[i]-flow[i])/r; if (city.roads[i]) cost[i] = congestedCost(base?.[i] ? flow[i]+base[i] : flow[i], city.roads[i], lane[i]===1); }
+  for (let i = 0; i < N; i++) { flow[i] += (round[i]-flow[i])/r; if (city.roads[i]) { const c = congestedCost(base?.[i] ? flow[i]+base[i] : flow[i], city.roads[i], lane[i]===1); cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c; } }
  }
  if (base) for (let i = 0; i < N; i++) if (base[i]) flow[i] += base[i];
  const seats = bus ? new Seats(bus, cost, city.roads, fare) : null, final = allocate(city, cost, homes, works, comp, null, Infinity, seats);

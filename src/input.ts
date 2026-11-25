@@ -1,21 +1,44 @@
-import { iso, type Building, type Point } from './core';
+import { iso, TERRACE_PX, rampSlope, type Building, type City, type Point } from './core';
 import { project, unproject, viewFootprint, type Camera } from './camera';
 import { heightOf } from './art';
 import type { DepthItem } from './depth';
 import { PanKeys, isModifier, isTypingTarget } from './keys';
 
 export function screenWorld(camera:Camera,x:number,y:number){return {x:(x-camera.x)/camera.zoom,y:(y-camera.y)/camera.zoom};}
-export function mapPoint(camera:Camera,x:number,y:number){const p=screenWorld(camera,x,y);return unproject(p.x,p.y,camera.facing);}
-export function cell(camera:Camera,x:number,y:number){const p=mapPoint(camera,x,y);return {x:Math.floor(p.x),y:Math.floor(p.y)};}
-export function hitBuilding(camera:Camera,ordered:readonly (Building|DepthItem)[],x:number,y:number){const p=screenWorld(camera,x,y),f=camera.facing??0;for(let i=ordered.length-1;i>=0;i--){const item=ordered[i];
+export function mapPoint(camera:Camera,x:number,y:number,city?:City){
+ const w=screenWorld(camera,x,y);
+ if(city){
+  for(let s=2;s>=0;s--){
+   const p=unproject(w.x,w.y+s*TERRACE_PX,camera.facing),tx=Math.floor(p.x),ty=Math.floor(p.y);
+   if(city.inside(tx,ty)&&city.step(tx,ty)===s&&!rampSlope(city,tx,ty))return p;
+   if(s>0){
+    const q0=unproject(w.x,w.y+(s-1)*TERRACE_PX,camera.facing),q1=p;
+    for(const u of [.85,.5,.15]){
+     const rx=Math.floor(q0.x+(q1.x-q0.x)*u),ry=Math.floor(q0.y+(q1.y-q0.y)*u);
+     if(!city.inside(rx,ry)||city.step(rx,ry)!==s-1)continue;
+     const sl=rampSlope(city,rx,ry);if(!sl)continue;
+     const rampU=(q:Point)=>sl.dx>0?q.x-rx:sl.dx<0?rx+1-q.x:sl.dy>0?q.y-ry:ry+1-q.y;
+     const u0=rampU(q0),u1=rampU(q1),den=1-u1+u0;
+     if(Math.abs(den)<1e-6)continue;
+     const t=u0/den;if(t<-1e-4||t>1+1e-4)continue;
+     const tc=Math.max(0,Math.min(1,t)),q={x:q0.x+(q1.x-q0.x)*tc,y:q0.y+(q1.y-q0.y)*tc};
+     if(Math.floor(q.x)===rx&&Math.floor(q.y)===ry)return q;
+    }
+   }
+  }
+ }
+ return unproject(w.x,w.y,camera.facing);
+}
+export function cell(camera:Camera,x:number,y:number,city?:City){const p=mapPoint(camera,x,y,city);return {x:Math.floor(p.x),y:Math.floor(p.y)};}
+export function hitBuilding(camera:Camera,ordered:readonly (Building|DepthItem)[],x:number,y:number,city?:City){const p=screenWorld(camera,x,y),f=camera.facing??0;for(let i=ordered.length-1;i>=0;i--){const item=ordered[i];
  if('building' in item&&(p.x<item.left||p.x>=item.right))continue;
- const b='building' in item?item.building:item;
+ const b='building' in item?item.building:item,ez=city?city.elev(b.x,b.y):0;
  if(b.kind==='tree'||b.kind==='decor'){
-  const o=project(f)(b.x+.5,b.y+.5),dx=p.x-o.x,dy=p.y-o.y;
+  const o=project(f)(b.x+.5,b.y+.5,ez),dx=p.x-o.x,dy=p.y-o.y;
   if(b.kind==='tree'?Math.abs(dx)<24&&dy>-71&&dy<4:Math.abs(dx)<30&&dy>-46&&dy<16)return b;
   continue;
  }
- const box=f?viewFootprint(b,f):b,o=iso(box.x,box.y),lx=p.x-o.x,ly=p.y-o.y;
+ const box=f?viewFootprint(b,f):b,o=iso(box.x,box.y,ez),lx=p.x-o.x,ly=p.y-o.y;
  const h=heightOf(b),{w,d}=box;
  const poly=[iso(0,0,h),iso(w,0,h),iso(w,0),iso(w,d),iso(0,d),iso(0,d,h)];let inside=false;
  for(let j=0,k=poly.length-1;j<poly.length;k=j++){const a=poly[j],v=poly[k];if((a.y>ly)!==(v.y>ly)&&lx<(v.x-a.x)*(ly-a.y)/(v.y-a.y)+a.x)inside=!inside;}
@@ -61,7 +84,7 @@ export class PointerGesture {
 }
 export type KeyCommand='undo'|'redo'|'debug'|'escape'|'sound'|'ui'|'underground'|'grid'|'pause'|'rotate-left'|'rotate-right'|'eyedropper';
 type InputCallbacks={
- camera:()=>Camera; panMode:()=>boolean; dragMode:()=>boolean; dialogOpen:()=>boolean; toolCount:number;
+ camera:()=>Camera; city?:()=>City|undefined; panMode:()=>boolean; dragMode:()=>boolean; dialogOpen:()=>boolean; toolCount:number;
  pointer:(p:Point)=>void; pan:(p:Point,moved:boolean)=>void; hover:(p:Point,screen:Point)=>void;
  dragStart:(p:Point)=>void; release:(p:Point,screen:Point,gesture:Release,alt:boolean)=>void;
  cancel:()=>void; leave:()=>void; blur:()=>void; hidden:()=>void;
@@ -94,7 +117,7 @@ export class Input {
    if(this.space)this.spaceDragged=true;
    const pan=this.space||e.button!==0||c.panMode();
    this.gesture.start(e,c.camera(),pan);
-   if(!pan&&c.dragMode())c.dragStart(cell(c.camera(),e.clientX,e.clientY));
+   if(!pan&&c.dragMode())c.dragStart(cell(c.camera(),e.clientX,e.clientY,c.city?.()));
   });
   canvas.addEventListener('pointermove',e=>{
    const screen={x:e.clientX,y:e.clientY};
@@ -104,7 +127,7 @@ export class Input {
     if(e.pointerId!==this.primary)return;
    }
    if(this.gesture.pinching||this.primary!==null&&e.pointerId!==this.primary)return;
-   c.pointer(screen);const pan=this.gesture.move(e);if(pan)c.pan(pan,this.gesture.moved);c.hover(cell(c.camera(),e.clientX,e.clientY),screen);
+   c.pointer(screen);const pan=this.gesture.move(e);if(pan)c.pan(pan,this.gesture.moved);c.hover(cell(c.camera(),e.clientX,e.clientY,c.city?.()),screen);
   });
   const finish=(e:PointerEvent,commit:boolean)=>{
    if(e.pointerType==='touch')this.gesture.touchEnd(e.pointerId,c.camera().zoom);
@@ -112,7 +135,7 @@ export class Input {
    this.primary=null;
    const release=this.gesture.release(this.space);
    if(!commit)c.cancel();
-   else if(release)c.release(cell(c.camera(),e.clientX,e.clientY),{x:e.clientX,y:e.clientY},release,e.altKey);
+   else if(release)c.release(cell(c.camera(),e.clientX,e.clientY,c.city?.()),{x:e.clientX,y:e.clientY},release,e.altKey);
   };
   canvas.addEventListener('pointerup',e=>finish(e,true));
   canvas.addEventListener('pointercancel',e=>finish(e,false));

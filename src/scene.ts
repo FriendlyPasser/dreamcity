@@ -1,5 +1,5 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
-import { City, uniso, type Building, type Point } from './core';
+import { City, uniso, surfaceElev, type Building, type Point } from './core';
 import { project, orderBuildings, viewDepth, viewFootprint, type Camera } from './camera';
 import { ArtCache, BuildingSprite, artKey, isSeamlessPlot, plotMaskOf, INK, mix, LIGHTHOUSE_LANTERN } from './art';
 import { depthItems, depthSlot, transitDepthBounds, type DepthItem } from './depth';
@@ -152,7 +152,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   for(const bd of view.ordered){
    let s=view.sprites.get(bd.id);
    if(!s||(!s.lit&&(view.night>0||view.glow>0))){
-    const o=iso(bd.x,bd.y),look=lookOf(bd);
+    const o=iso(bd.x,bd.y,view.city.elev(bd.x,bd.y)),look=lookOf(bd);
     if(!s){const art=view.cache.get(look,view.season,actions.facadeOf(),view.camera.facing);s={sprite:new BuildingSprite(art,o),flag:null,flags:null,lit:null,key:artKey(look,view.season,actions.facadeOf(),view.camera.facing),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height,chimneys:(art.chimneys??[]).map(p=>({x:o.x+p.x,y:o.y+p.y}))};
      if(art.flags){s.flags=[art.flags[0].texture,art.flags[1].texture];s.flag=new BuildingSprite(art.flags[0],o);}view.sprites.set(bd.id,s);}
     if(!s.lit&&(view.night>0||view.glow>0)){const lit=view.cache.lit(look,view.season,actions.facadeOf(),view.camera.facing);if(lit)s.lit=new BuildingSprite(lit,o);}
@@ -196,10 +196,10 @@ export function Scene(view:SceneView,actions:SceneActions){
   for(let i=anchors.length-1;i>=slot;i--)if(anchors[i].some(opaque))return true;
   return false;
  }
- function lifeWalkers(){return view.pedestrians.walkers.filter(w=>{const p=iso(w.x,w.y),x=view.camera.x+p.x*view.camera.zoom,y=view.camera.y+p.y*view.camera.zoom;return x>=0&&x<=innerWidth&&y>=20&&y<=innerHeight;});}
+ function lifeWalkers(){return view.pedestrians.walkers.filter(w=>{const p=iso(w.x,w.y,surfaceElev(view.city,w.x,w.y)),x=view.camera.x+p.x*view.camera.zoom,y=view.camera.y+p.y*view.camera.zoom;return x>=0&&x<=innerWidth&&y>=20&&y<=innerHeight;});}
  function placeWalkers(){
   for(const g of moverPool){g.clear();g.parent?.removeChild(g);}
-  const facing=view.camera.facing??0,projection=project(facing);
+  const facing=view.camera.facing??0,baseProj=project(facing),projection=(x:number,y:number,z=0)=>baseProj(x,y,z+surfaceElev(view.city,x,y));
   const spots=[...view.vehicles.walkers,...lifeWalkers(),...view.vehicles.surfaceTransit].map(m=>{
    const key=depth(m.x,m.y),{lo,hi}='tram' in m?transitDepthBounds(items,surfaceTransitFootprint(m,facing),maxItemSpan):{lo:0,hi:items.length};
    return {m,key,lo,hi,slot:depthSlot(items,key)};
@@ -209,7 +209,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   let previous=0;followMovers=[];followSlots.clear();
   for(const spot of spots){
    previous=spot.slot=Math.min(spot.hi,Math.max(spot.slot,spot.lo,previous));
-   const subject=spot.m.subject;if(subject){followMovers.push(subject);followSlots.set(subject.id,spot.slot);}
+   const subject=spot.m.subject;if(subject){subject.z=surfaceElev(view.city,subject.x,subject.y);followMovers.push(subject);followSlots.set(subject.id,spot.slot);}
   }
   const alpha=(i:number)=>view.underground.on&&'tram' in spots[i].m ? .15 : 1;
   for(let start=0,used=0;start<spots.length;used++){
@@ -225,9 +225,9 @@ export function Scene(view:SceneView,actions:SceneActions){
  // zoomed in enough to see it; the caps in growth.ts keep a burst of growth cheap.
  function landing(bd:Building){
   if(view.camera.zoom<.45||view.reducedMotion.matches)return;
-  const o=iso(bd.x,bd.y),art=view.cache.get(lookOf(bd),view.season,actions.facadeOf(),view.camera.facing);
+  const ez=view.city.elev(bd.x,bd.y),o=iso(bd.x,bd.y,ez),art=view.cache.get(lookOf(bd),view.season,actions.facadeOf(),view.camera.facing);
   const box=viewFootprint(bd,view.camera.facing??0),p=project();
-  view.growth.land([p(box.x,box.y+box.d),p(box.x+box.w,box.y+box.d),p(box.x+box.w,box.y)],art.signs.map(p=>({x:o.x+p.x,y:o.y+p.y})));
+  view.growth.land([p(box.x,box.y+box.d,ez),p(box.x+box.w,box.y+box.d,ez),p(box.x+box.w,box.y,ez)],art.signs.map(p=>({x:o.x+p.x,y:o.y+p.y})));
   if(bd.kind==='tree')view.growth.plant(bd.id,performance.now());
  }
 
@@ -239,7 +239,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   const aim=view.underground.on?null:actions.xray(),k=xray.step(ms,view.reducedMotion.matches),facing=view.camera.facing??0;
   if(aim||xray.size){const seen=new Set<number>();for(const bd of view.ordered)seen.add(bd.id);xray.keep(seen);}
   for(const bd of view.ordered){const s=view.sprites.get(bd.id);if(!s)continue;s.sprite.tint=view.tint;s.sprite.alpha=view.underground.on&&bd.kind!=='metrostation'?.12:1;
-   const see=aim||xray.size?xray.of(bd.id,!!aim&&bd.id!==aim.skip&&hidesCell(bd,aim.cell,facing),k):1;s.sprite.alpha*=see;
+   const see=aim||xray.size?xray.of(bd.id,!!aim&&bd.id!==aim.skip&&hidesCell(bd,aim.cell,facing,view.city.elev(bd.x,bd.y),view.city.elev(aim.cell.x,aim.cell.y)),k):1;s.sprite.alpha*=see;
    let grow=1,up=true;const t0=view.born.get(bd.id);
    if(t0!==undefined&&bd.kind==='home'){
     grow=appearanceScale(ms-t0);up=ms-t0>=APPEAR_MS;
@@ -249,7 +249,7 @@ export function Scene(view:SceneView,actions:SceneActions){
    }
    if(t0!==undefined||s.sprite.scale.x!==1||s.sprite.scale.y!==1){
     s.sprite.scale.set(bd.kind==='home'?grow:1,Math.max(.05,grow));
-    const base=bd.kind==='home'?iso(bd.x+bd.w/2,bd.y+bd.d/2):{x:s.bx,y:s.by+s.h};
+    const base=bd.kind==='home'?iso(bd.x+bd.w/2,bd.y+bd.d/2,view.city.elev(bd.x,bd.y)):{x:s.bx,y:s.by+s.h};
     s.sprite.x=s.bx+(base.x-s.bx)*(1-s.sprite.scale.x);
     s.sprite.y=s.by+(base.y-s.by)*(1-s.sprite.scale.y);
    }
@@ -299,9 +299,9 @@ export function Scene(view:SceneView,actions:SceneActions){
    .sort((a,b)=>Math.abs(along(a)-mid)-Math.abs(along(b)-mid)||Number(b===c.tile)-Number(a===c.tile));
   const cos=Math.cos(angle),sin=Math.sin(angle),halfHeight=width*Math.abs(sin)+11*cos;
   const samples=[-width,-width/2,0,width/2,width].flatMap(u=>[-9,0,9].map(v=>uniso(u*cos-v*sin,u*sin+v*cos)));
-  let fallback=iso(c.tile%n+.5,Math.floor(c.tile/n)+.5),rise=Infinity;
+  let fallback=iso(c.tile%n+.5,Math.floor(c.tile/n)+.5,surfaceElev(view.city,c.tile%n+.5,Math.floor(c.tile/n)+.5)),rise=Infinity;
   for(const tile of tiles){
-   const p=iso(tile%n+.5,Math.floor(tile/n)+.5);
+   const tx=tile%n+.5,ty=Math.floor(tile/n)+.5,p=iso(tx,ty,surfaceElev(view.city,tx,ty));
    const hits=(y:number)=>{
     const at=uniso(p.x,y);
     // In screen projection a vertical ray moves equally along both ground axes.
@@ -354,7 +354,7 @@ export function Scene(view:SceneView,actions:SceneActions){
    else for(let t=4;t<len-1;t+=12)spots.push((s.axis==='x'?s.x0:s.y0)+t);
    for(const a of spots){
     if(byStreet.get(s)?.some(c=>a>=c.first-1&&a<=c.last+1))continue;
-    const p=s.axis==='x'?iso(a+.5,mid):iso(mid,a+.5);
+    const sx=s.axis==='x'?a+.5:mid,sy=s.axis==='x'?mid:a+.5,p=iso(sx,sy,surfaceElev(view.city,sx,sy));
     const t=new Text({text:s.name,style});t.anchor.set(.5,.5);t.position.set(p.x,p.y);t.rotation=angle;t.alpha=.55;
     view.streetLayer.addChild(t);streetPaint.texts.push(t);
    }
@@ -375,7 +375,7 @@ export function Scene(view:SceneView,actions:SceneActions){
    if(!trashSource(b)||trashRatio(b)<.08)continue;
    const road=buildingAccess(view.city,b,trashRoads.access);if(road<0)continue;
    const x=road%view.city.size+.5,y=Math.floor(road/view.city.size)+.5,dx=b.x+b.w/2-x,dy=b.y+b.d/2-y,len=Math.hypot(dx,dy)||1;
-   for(let k=0;k<Math.ceil(trashRatio(b)*3);k++){const p=iso(x+dx/len*.35+k*.13,y+dy/len*.35-k*.13);view.trashBags.ellipse(p.x,p.y-3,4,4).fill(0x536d67).stroke({color:INK,width:.7});view.trashBags.circle(p.x,p.y-7,1.4).fill(0xd1d9bc);}
+   for(let k=0;k<Math.ceil(trashRatio(b)*3);k++){const tx=x+dx/len*.35+k*.13,ty=y+dy/len*.35-k*.13,p=iso(tx,ty,surfaceElev(view.city,tx,ty));view.trashBags.ellipse(p.x,p.y-3,4,4).fill(0x536d67).stroke({color:INK,width:.7});view.trashBags.circle(p.x,p.y-7,1.4).fill(0xd1d9bc);}
   }
  }
  return {

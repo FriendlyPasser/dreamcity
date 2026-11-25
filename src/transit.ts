@@ -8,7 +8,7 @@
 // wait half a headway, ride, walk again, versus the congested car route. Each line carries at most its capacity a day; riders who
 // do not fit drive. Riders leave the road flow; each bus run adds BUS_PCU car equivalents on every tile of the line's path.
 import { zh } from './i18n';
-import { City, WATER, lPath, type Point, type WealthTier } from './core';
+import { City, WATER, lPath, roadConnected, isRoadRamp, type Point, type WealthTier } from './core';
 import { findPath, neighbours, MINUTES_PER_TILE, BASE_COMMUTE } from './traffic';
 import { motorRoad, roadSpec } from './roads';
 import { WEALTH_EFFECTS } from './wealth';
@@ -236,12 +236,12 @@ export function tramStopSpot(city: City, tracks: readonly number[], p: { x: numb
  return { free, road, track, ok: free && track };
 }
 // Shortest run along the track between two tracked road tiles (breadth-first, fixed neighbour order), null when none.
-function trackPath(n: number, tracks: ReadonlySet<number>, from: number, to: number) {
+function trackPath(n: number, tracks: ReadonlySet<number>, from: number, to: number, city?: City) {
  if (!tracks.has(from) || !tracks.has(to)) return null;
  const prev = new Map<number, number>([[from, -1]]), q = [from];
  for (let h = 0; h < q.length; h++) { const i = q[h];
   if (i === to) { const path = [i]; for (let p = prev.get(i)!; p >= 0; p = prev.get(p)!) path.push(p); return path.reverse(); }
-  for (const j of neighbours(i, n)) if (j>=0 && tracks.has(j) && !prev.has(j)) { prev.set(j, i); q.push(j); } }
+  for (const j of neighbours(i, n)) if (j>=0 && tracks.has(j) && !prev.has(j) && (!city || roadConnected(city, i, j))) { prev.set(j, i); q.push(j); } }
  return null;
 }
 // A spot for a stop: an empty 1×1 tile, not a road, with a road beside it (four-neighbour).
@@ -293,17 +293,18 @@ export function planLine(city: City, line: BusLine, budget: number, tracks: Read
  const path: number[] = water?.path ?? (metro ? [] : [stopRoadTiles[0]]), at = water?.at ?? [0];
  for (let k = 1; !ferry && k < stops.length; k++) {
   const seg = free ? findPath(city, free, stopRoadTiles[k-1], stopRoadTiles[k], motorRoad)
-   : metro ? tunnelPath(n, tunnels, under[k-1], under[k]) : trackPath(n, tracks, stopRoadTiles[k-1], stopRoadTiles[k]);
+   : metro ? tunnelPath(n, tunnels, under[k-1], under[k]) : trackPath(n, tracks, stopRoadTiles[k-1], stopRoadTiles[k], city);
   if (!seg) return { ...base, why: metro ? zh('有两站之间没有隧道相连') : tram ? zh('有两站之间没有轨道相连') : zh('有两站之间没有道路相连') };
   path.push(...(path[path.length-1] === seg[0] ? seg.slice(1) : seg)); at.push(path.length-1);
  }
- const buses = vehiclesFor(mode, budget, lineVehicles(line, mode)), roundTrip = 2*(path.length*mode.tileMinutes+stops.length*mode.dwell);
+ const rampTiles = !metro && !ferry ? path.filter(i => isRoadRamp(city, i)).length : 0;
+ const buses = vehiclesFor(mode, budget, lineVehicles(line, mode)), roundTrip = 2*((path.length+rampTiles*.15)*mode.tileMinutes+stops.length*mode.dwell);
  const runs = buses*Math.max(1, Math.floor(mode.peak/roundTrip)), headway = roundTrip/buses;
  const near = new Map<number, [number, number]>();
  stopRoadTiles.forEach((s, k) => {
   const dist = new Map<number, number>([[s, 0]]), q = [s];
   for (let h = 0; h < q.length; h++) { const i = q[h], d = dist.get(i)!; if (d >= mode.walkReach) continue;
-   for (const j of neighbours(i, n)) if (j>=0 && city.roads[j] && !dist.has(j)) { dist.set(j, d+1); q.push(j); } }
+   for (const j of neighbours(i, n)) if (j>=0 && city.roads[j] && !dist.has(j) && roadConnected(city, i, j)) { dist.set(j, d+1); q.push(j); } }
   for (const [i, d] of dist) { const was = near.get(i); if (!was || d < was[1]) near.set(i, [k, d]); }
  });
  return { ...base, ok: true, at, path, buses, runs, capacity: runs*mode.capacity, headway, roundTrip, near };
