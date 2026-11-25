@@ -92,7 +92,6 @@ function run(args) {
 import { zh } from ${JSON.stringify(pathToFileURL(join(main, 'src/i18n/index.ts')).href)};
 import { newState, step, analyze, type SimState } from ${module('sim')};
 import { SimHost, BuildingMirror } from ${module('simhost')};
-import { zh } from ${module('i18n/index')};
 ${multimodal ? `import { transitDistrict } from ${module('balance')};` : ''}\n${body}`);
     return worker;
   });
