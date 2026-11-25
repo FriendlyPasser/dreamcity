@@ -7,7 +7,6 @@ import { applyEdit, affectsAnalysis, beginUndo, finishUndo, type Edit } from './
 import type { EditAck } from './confirm';
 import type { Milestone } from './progress';
 import { goalNote, type GoalNote } from './goals';
-import { isEn } from './i18n';
 import type { FestivalNote } from './festivals';
 export type ToHost =
  | { type: 'edit'; seq: number; edit: Edit }

@@ -79,6 +79,12 @@ test('v50 milestone saves migrate unchanged to v51 and endgame milestones round-
  assert.deepEqual(decodeSaveFile(text).sim, g.sim);
 });
 
+test('v57 saves migrate to v58 without changing city or simulation data', () => {
+ const game = played(), current = toStored(game), previous = { ...current, version: 57 };
+ assert.deepEqual(migrate(previous), current);
+ assert.deepEqual(readSave(previous), readSave(current));
+});
+
 test('damaged content is refused with a reason; a newer version is told apart', () => {
  const g = played(5), ok = () => structuredClone(toStored(g)) as any;
  let r = ok(); r.city.roads = r.city.roads.subarray(0, 100); rejects(() => readSave(r), 'corrupt', /道路数据长度/);

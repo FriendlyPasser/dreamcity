@@ -1,4 +1,4 @@
-import { zh, LOCALE, lang, shown, paren, ENUM, isEn } from './i18n';
+import { zh, LOCALE, lang, shown, paren, ENUM, LANG_TAG } from './i18n';
 import { cityShown } from './goals';
 import { syncDistrictCard } from './districtui';
 import { districtAtScreen } from './districts';
@@ -135,7 +135,7 @@ function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand
 // the worker answers each with its own result (EditAck, see confirm.ts), which decides the status line and the undo history.
 // Snapshots older than the last edit we sent are stale, so only their events (sounds, milestones) are used; snapshots and acks
 // from before the latest load belong to the previous city and are dropped.
-document.documentElement.lang=isEn?'en':'zh-CN';document.title=zh('梦城 Dreamcity · 慢慢建一座城');
+document.documentElement.lang=LANG_TAG;document.title=zh('梦城 Dreamcity · 慢慢建一座城');
 const worker=new Worker(new URL('./sim.worker.ts',import.meta.url),{type:'module',name:lang});
 let autoBuild:ReturnType<typeof AutoBuildUI>;
 const link=new SimLink(worker,{ack:a=>toolsUI.onAck(autoBuild.ack(a)),snapshot:(s,use,list)=>onSnapshot(s,use,list)}),ledger=link.ledger;

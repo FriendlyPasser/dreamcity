@@ -1,11 +1,11 @@
 // Calendar, seasons, day–night light and weather. Pure functions: no DOM, no PixiJS.
 // Day 0 is 1 September so a new city opens in ginkgo season.
-import { zh } from './i18n';
+import { lang, messageIn, zh, type Lang } from './i18n';
 export const CAL_START = 240;
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 export const SEASON_LABEL: Record<Season, string> = { spring: zh('春'), summer: zh('夏'), autumn: zh('秋'), winter: zh('冬') };
 export const monthOf = (day: number) => Math.floor((day+CAL_START)%360/30); // 0 = January
-export const monthLabel = (day: number) => zh`建城第 ${Math.floor(day/360)+1} 年 · ${monthOf(day)+1} 月`;
+export const monthLabel = (day: number, locale: Lang = lang) => messageIn(locale, '建城第 {0} 年 · {1} 月', Math.floor(day/360)+1, monthOf(day)+1);
 const SEASONS: Season[] = ['winter','winter','spring','spring','spring','summer','summer','summer','autumn','autumn','autumn','winter'];
 export const seasonOf = (day: number) => SEASONS[monthOf(day)];
 // Years count from the founding day; months and days follow the calendar.
