@@ -160,3 +160,21 @@ test('v36 migrates homes to zero; education roundtrips, replays and rejects inva
   assert.throws(() => readSave(raw), /受教育程度无效/);
  }
 });
+
+test('secondary education coverage and load are cached between days and match an uncached analysis', () => {
+ const c = new City(64), s = newState(); street(c);
+ for (let x = 4; x < 60; x += 2) { const h = c.place('home', x, 18)!; h.occ = 40; }
+ c.place('highschool', 2, 21);
+ const same = () => {
+  const on = analyze(c, s), off = analyze(c, s, false);
+  assert.deepEqual(on.coverage.highschool, off.coverage.highschool);
+  assert.deepEqual(on.serviceLoad.highschool, off.serviceLoad.highschool);
+  return on;
+ };
+ const first = same(), again = same();
+ assert.notEqual(again.coverage.highschool, first.coverage.highschool, 'each analysis owns its coverage buffer (it is transferred)');
+ assert.ok(first.serviceLoad.highschool!.residents > 0);
+ s.budgets = { ...s.budgets, school: .5 } as typeof s.budgets; same();
+ const second = c.place('highschool', 40, 21)!; same();
+ c.remove(second.id); same();
+});
