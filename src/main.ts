@@ -262,13 +262,7 @@ const scene=Scene({
  get night(){return night;},get numberDuration(){return hud.numberDuration;}
 },{
  facadeOf:(...args)=>facadeOf(...args),visibleBounds:(...args)=>visibleBounds(...args),
- xray:()=>{
-  if(!aiming||albumBusy||photoOn()||dialogOpen()||!(input.xray||tool==='road'||tool==='erase'||tool==='service'||tool==='transit'||zoneFor(tool)))return null;
-  // A dragged erase clears ground, so the tower under the press point fades like the rest.
-  const d=toolsUI.drag,dragging=!!d&&(d.start.x!==d.end.x||d.start.y!==d.end.y);
-  // Hit-test now: the camera may have panned or turned under a still pointer since `picked` was set.
-  return {cell:toolsUI.cell(pointer.x,pointer.y),skip:tool!=='erase'||dragging?undefined:toolsUI.hitBuilding(pointer.x,pointer.y)?.id};
- }
+ xray:()=>{if(!aiming||albumBusy||photoOn()||dialogOpen()||!(input.xray||tool==='road'||tool==='erase'||tool==='service'||tool==='transit'||zoneFor(tool)))return null;const d=toolsUI.drag,dragging=!!d&&(d.start.x!==d.end.x||d.start.y!==d.end.y);return {cell:toolsUI.cell(pointer.x,pointer.y),skip:tool!=='erase'||dragging?undefined:toolsUI.hitBuilding(pointer.x,pointer.y)?.id};}
 });
 function applyLayerLight(){infoLayer.alpha=underground.on?0:layerFade.alpha;objects.alpha=underground.on?1:layerFade.dim;festive.ground.alpha=festive.air.alpha=objects.alpha;workMarkers.visible=layer==='workAccess'&&!underground.on;}
 let renderedFacing:Facing=0;
