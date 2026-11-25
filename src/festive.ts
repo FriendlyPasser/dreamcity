@@ -47,6 +47,7 @@ export class Festive {
  private gl = new Layer(); private al = new Layer(); private ll = new Layer();
  ground = this.gl.c; air = this.al.c; glow = this.ll.c; sky = new Graphics();
  pieces = 0; marks = 0; bursts = 0; festival: FestivalId | null = null;
+ snowLights: { x: number; y: number }[] = [];
  private key = ''; private sparks: Spark[] = []; private wait = .5; private seed = 7;
  // Baked pieces: festival ones are dropped when the festival changes; event traces are kept.
  private stamps = new Map<string, Stamp>(); private stampFest: FestivalId | null = null;
@@ -78,7 +79,7 @@ export class Festive {
   const key = `${facing}|${on?.fest.id ?? '-'}|${v.version}|${q(b.x0)},${q(b.y0)},${q(b.x1)},${q(b.y1)}|${v.traces.map(t => `${t.kind}${t.at}`).join(',')}|${Math.round(v.live*10)}|${v.zoom >= .3}`;
   if (key === this.key) return;
   this.key = key; this.festival = on?.fest.id ?? null; this.gl.reset(); this.al.reset(); this.ll.reset();
-  this.dropFestival(this.festival,facing); this.pieces = 0; this.marks = 0;
+  this.dropFestival(this.festival,facing); this.pieces = 0; this.marks = 0; this.snowLights = [];
   try { this.layout(v, on); } finally { this.gl.finish(); this.al.finish(); this.ll.finish(); }
  }
  private layout(v: FestiveView, on: ReturnType<typeof festivalOn>) {
@@ -133,7 +134,10 @@ export class Festive {
     this.put(this.stamp(`s|${id}|${alongY}|${sp.w}|${flags}|${seed}`, (_g, a, l) => string(a, l, pole(a, 0, 0, 34), pole(a, d.x, d.y, 34), flags ? th.flag : th.lantern, flags, seed, 7)), sp.p);
    }
    const k = (h>>6)%4, sx = x+.5+(alongY ? Math.sign(cx)*.22 : 0), sy = y+.5+(alongY ? 0 : Math.sign(cy)*.22), lk = (h>>9)%LOOKS, hv = look(lk);
-   if (id === 'yuki' && k < 3) this.put(this.stamp(`y|${lk%2}`, (g, _a, l) => snowLantern(g, l, 0, 0, hv,P)), P(x, y));
+   if (id === 'yuki' && k < 3) {
+    this.put(this.stamp(`y|${lk}`, (g, _a, l) => snowLantern(g, l, hv,P)), P(x, y));
+    this.snowLights.push(...snowLanterns(x,y,hv));
+   }
    else if (k <= 1) this.put(this.stamp(`b|${id}|${lk}`, (g, a, l) => stall(g, a, l, { x: 0, y: 0 }, th, hv)), P(sx, sy));
    else this.put(this.stamp(`c|${lk}`, g => crowd(g, { x: 0, y: 0 }, hv)), P(x+.5, y+.5));
   }
@@ -228,9 +232,10 @@ function mat(g: Graphics, x: number, y: number, h: number,P:Project) {
  g.poly([p.x-6, p.y-3, p.x, p.y-6, p.x+6, p.y-3, p.x, p.y]).fill({ color: 0xffffff, alpha: .45 });
  person(g, p.x-4, p.y+2, SHIRTS[h%SHIRTS.length]); person(g, p.x+5, p.y+1, SHIRTS[(h>>3)%SHIRTS.length]);
 }
-function snowLantern(g: Graphics, l: Graphics, x: number, y: number, h: number,P:Project) {
- for (let i = 0; i < 2; i++) {
-  const p = P(x+.25+i*.5, y+.25+((h>>i)%2)*.5);
+const snowLanterns = (x: number, y: number, h: number) => [0,1].map(i => ({ x:x+.25+i*.5, y:y+.25+((h>>i)%2)*.5 }));
+function snowLantern(g: Graphics, l: Graphics, h: number,P:Project) {
+ for (const {x,y} of snowLanterns(0,0,h)) {
+  const p = P(x,y);
   g.ellipse(p.x, p.y, 5, 2.4).fill(0xfdfcf8).stroke({ color: INK, width: .6 });
   g.roundRect(p.x-3.5, p.y-8, 7, 8, 3.5).fill(0xfdfcf8).stroke({ color: INK, width: .8 });
   g.circle(p.x, p.y-4, 1.6).fill(0xf6c36b);

@@ -56,6 +56,7 @@ export class Vehicles {
  walkers: { x: number; y: number; color: number; walked: number }[] = [];
  // Festival crowds (#82), 0..1: more people on foot (presentation only, set by main.ts from the festival's liveliness).
  crowd = 0;
+ night = 0;
  underground = false;
  constructor(private g: Graphics, private trainG?: Graphics, private metroG?: Graphics) {}
  get count() { return this.movers.length; }
@@ -232,10 +233,31 @@ export class Vehicles {
    if(m.bus?.metro){if(this.underground)metroTrain(this.metroG??g,m.path,m.pos,n,m.color,facing);continue;}
    if(m.walker){this.walkers.push({x,y,color:m.color,walked:m.pos});continue;}
    const p=point(x,y);
+   if(this.night>.25){
+    const length=m.bus?.ferry ? .62 : m.bus?.tram ? .5 : m.bus ? .42 : m.truck ? .4 : m.van ? .3 : .22;
+    vehicleLights(g,p.x,p.y,alongX,forward,length,this.night);
+   }
    if(m.bus)(m.bus.ferry?ferry:m.bus.tram?tram:bus)(g,p.x,p.y,alongX,m.color,forward);
    else if(m.truck)truck(g,p.x,p.y,alongX,m.color,m.garbage,forward);
    else (m.van?van:car)(g,p.x,p.y,alongX,m.color,forward);
   }
+ }
+}
+export function vehicleLights(g: Graphics, x: number, y: number, alongX: boolean, forward: boolean, length: number, night: number) {
+ if(night<=.25)return;
+ const alpha=(night-.25)/.75, dir=forward?1:-1;
+ const p=(along:number,across:number,z=0)=>iso(x+(alongX?dir*along:across),y+(alongX?across:dir*along),z);
+ const cone=(reach:number,spread:number,opacity:number)=>{
+  const a=p(length-.04,0,3),b=p(length+reach*.84,-spread*.76),c=p(length+reach,-spread*.33),
+   d=p(length+reach,spread*.33),e=p(length+reach*.84,spread*.76);
+  g.poly([a.x,a.y,b.x,b.y,c.x,c.y,d.x,d.y,e.x,e.y]).fill({color:0xffdd8a,alpha:opacity*alpha});
+ };
+ cone(1.22,.37,.20);cone(.79,.23,.24);
+ for(const side of [-.085,.085]){
+  const front=p(length+.045,side,3),rear=p(-length-.06,side,3);
+  g.circle(front.x,front.y,1.65).fill({color:0xffecae,alpha:.85*alpha});
+  g.circle(rear.x,rear.y,2.4).fill({color:0xf77973,alpha:.20*alpha});
+  g.circle(rear.x,rear.y,1.25).fill({color:0xff756a,alpha:.72*alpha});
  }
 }
 type Faces = ReturnType<typeof faces>;
