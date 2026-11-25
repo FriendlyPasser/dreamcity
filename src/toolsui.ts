@@ -26,7 +26,7 @@ import { METRO_TOOLS, UndergroundView, metroHint, metroStationCostTag, tunnelCos
 import { GroundChunks, type CoveragePreview } from './ground';
 import { Vehicles } from './vehicles';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
-import { screenWorld as pickWorld, cell as pickCell, hitBuilding as pickBuilding } from './input';
+import { screenWorld as pickWorld, cell as pickCell, hitBuilding as pickBuilding, mapPoint } from './input';
 import { eyedropperTarget } from './eyedropper';
 import { Sound } from './audio';
 import { MILESTONES, canUse, unlockLevel } from './progress';
@@ -106,8 +106,9 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   view.app.canvas.style.cursor=on||view.tool!=='select'?'crosshair':'grab';
   paintHover();
  }
- function pickTool(tile:Point,building?:Building){
-  const target=eyedropperTarget(view.city,view.sim,tile,building,view.underground.on);
+ function pickTool(screen:Point){
+  const p=mapPoint(view.camera,screen.x,screen.y),building=hitBuilding(screen.x,screen.y);
+  const target=eyedropperTarget(view.city,view.sim,p,building,view.underground.on);
   setEyedropper(false);
   if(target==='locked'){actions.status(zh('吸管：尚未解锁。'));return;}
   if(!target){actions.status(zh('吸管：这里没有可拾取的建造工具。'));return;}

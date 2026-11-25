@@ -19,6 +19,19 @@ test('eyedropper picks road tiers and visible transit overlays, not stale markin
  city.roads[i]=0;assert.equal(pick(),undefined);
 });
 
+test('on a shared avenue the red outer curb picks bus lane and the median picks tram track',()=>{
+ const city=new City(16),sim=newState(1);sim.free=1;
+ for(const y of [8,9])for(let x=0;x<city.size;x++)city.roads[y*city.size+x]=3;
+ sim.lanes=[8*16+5,9*16+5];sim.tracks=[...sim.lanes];
+ const pick=(y:number)=>eyedropperTarget(city,sim,{x:5.5,y},undefined,false);
+ assert.deepEqual(pick(8.15),{tool:'transit',mode:'lane'});
+ assert.deepEqual(pick(8.5),{tool:'transit',mode:'track'});
+ assert.deepEqual(pick(8.85),{tool:'transit',mode:'track'});
+ assert.deepEqual(pick(9.85),{tool:'transit',mode:'lane'});
+ for(let y=5;y<=7;y++)city.roads[y*city.size+6]=1;
+ assert.deepEqual(pick(8.15),{tool:'transit',mode:'track'});
+});
+
 test('eyedropper picks the visible building subtype and respects facility unlocks',()=>{
  const sim=newState(1);
  const pick=(kind:Kind)=>{

@@ -4,6 +4,7 @@ import { canUse } from './progress';
 import { isLevel, type RoadLevel } from './roads';
 import type { SimState } from './sim';
 import { isTrackRoad, LANE_LEVEL } from './transit';
+import { onBusLanePaint } from './roadmarkings';
 
 type PickTarget =
  | { tool:'road'; level:RoadLevel }
@@ -13,7 +14,7 @@ type PickTarget =
  | { tool:'service'; kind:Facility };
 
 export function eyedropperTarget(city:City,sim:SimState,p:Point,building:Building|undefined,underground:boolean):PickTarget|'locked'|undefined {
- const i=p.y*city.size+p.x,inside=city.inside(p.x,p.y);
+ const x=Math.floor(p.x),y=Math.floor(p.y),i=y*city.size+x,inside=city.inside(x,y);
  if(underground && inside && sim.tunnels.includes(i))return canUse(sim,'metro')?{tool:'transit',mode:'tunnel'}:'locked';
  if(building){
   const k=building.kind,z=ZONE_OF[k];
@@ -27,8 +28,8 @@ export function eyedropperTarget(city:City,sim:SimState,p:Point,building:Buildin
   return canUse(sim,kind)?{tool:'service',kind}:'locked';
  }
  if(!inside)return;
- const level=city.roads[i];
- if(isTrackRoad(level) && sim.tracks.includes(i))return canUse(sim,'tram')?{tool:'transit',mode:'track'}:'locked';
- if(level===LANE_LEVEL && sim.lanes.includes(i))return canUse(sim,'bus')?{tool:'transit',mode:'lane'}:'locked';
+ const level=city.roads[i],track=isTrackRoad(level)&&sim.tracks.includes(i),lane=level===LANE_LEVEL&&sim.lanes.includes(i);
+ if(lane&&(!track||onBusLanePaint(city,p,x,y)))return canUse(sim,'bus')?{tool:'transit',mode:'lane'}:'locked';
+ if(track)return canUse(sim,'tram')?{tool:'transit',mode:'track'}:'locked';
  if(isLevel(level))return {tool:'road',level};
 }
