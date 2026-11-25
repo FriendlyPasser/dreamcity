@@ -332,15 +332,17 @@ function showStreetCard(x:number,y:number){
 function refreshBuildingCard(){if(selectedStreet){if(document.activeElement?.id==='street-name')return;const n=city.size,s=selectedStreet;if(!showStreetCard(s.at%n,(s.at/n)|0))hideBuildingCard();return;}if(selectedLot){if(!showLotCard(selectedLot.x,selectedLot.y)){const b=city.buildings.get(city.cells[selectedLot.y*city.size+selectedLot.x]);if(b)showBuildingCard(b);else hideBuildingCard();}return;}if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}if(cardMonth!==sim.buildingMonth)showBuildingCard(b);}
 $('#card-close').onclick=()=>hideBuildingCard();
 const input=new Input({
- camera:()=>camera,panMode:()=>tool==='select'||photoOn(),
+ camera:()=>camera,panMode:()=>tool==='select'||toolsUI.eyedropper||photoOn(),
  dragMode:()=>!!(tool==='road'||tool==='erase'||zoneFor(tool)||(tool==='transit'&&(transitMode==='lane'||transitMode==='track'||transitMode==='tunnel'))),
  dialogOpen:()=>dialogOpen(),toolCount:TOOLS.length,
  pointer:p=>{pointer=p;},pan:p=>{camera.x=p.x;camera.y=p.y;render();},
  hover:(p,screen)=>{hover=p;if(toolsUI.drag)toolsUI.drag.end=hover;toolsUI.picked=tool==='erase'?toolsUI.hitBuilding(screen.x,screen.y):undefined;toolsUI.paintHover();},
  dragStart:p=>{toolsUI.drag={start:p,end:p};toolsUI.paintHover();},
- release:(_p,screen,{pan,button,moved,space})=>{
+ release:(p,screen,{pan,button,moved,space},alt)=>{
  // Only a plain left click opens the building card; right / middle drags just pan.
- if(pan){if(photoOn())return;if(expandView&&!moved&&button===0&&!space){void toolsUI.expandClick(toolsUI.cell(screen.x,screen.y));return;}
+ if(pan){if(photoOn())return;
+  if(!expandView&&!moved&&button===0&&!space&&(toolsUI.eyedropper||(tool==='select'&&alt))){toolsUI.pickTool(p,toolsUI.hitBuilding(screen.x,screen.y));return;}
+  if(expandView&&!moved&&button===0&&!space){void toolsUI.expandClick(toolsUI.cell(screen.x,screen.y));return;}
   if(tool==='select'&&!moved&&button===0&&!space){const b=toolsUI.hitBuilding(screen.x,screen.y),c=toolsUI.cell(screen.x,screen.y);if(toolsUI.inspectAt(c,b))hideBuildingCard();else if(b)showBuildingCard(b);else if(!(c.x>=0&&c.y>=0&&c.x<city.size&&c.y<city.size&&(showLotCard(c.x,c.y)||showStreetCard(c.x,c.y))))hideBuildingCard();}return;}
  const c=toolsUI.cell(screen.x,screen.y),d=toolsUI.drag;toolsUI.drag=null;
  if(tool==='road'&&d){const [a,b]=screenL(toolsUI.clampCell(d.start),toolsUI.clampCell(c),camera.facing);toolsUI.act({t:'road',a,b,level:roadLevel});}
@@ -361,7 +363,8 @@ const input=new Input({
  command:command=>{switch(command){
   case 'undo':toolsUI.undoLast();break;
   case 'debug':cityUI.setDebug(!cityUI.debugMode,true);break;
-  case 'escape':if(expandView){toolsUI.setExpandView(false);return;}if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){cityUI.closeDrawers();return;}toolsUI.selectTool('select');break;
+  case 'escape':if(toolsUI.eyedropper){toolsUI.setEyedropper(false);return;}if(expandView){toolsUI.setExpandView(false);return;}if(!$('#building-card').hidden){hideBuildingCard();return;}if(Array.from(document.querySelectorAll('.drawer')).some(d=>!(d as HTMLElement).hidden)){cityUI.closeDrawers();return;}toolsUI.selectTool('select');break;
+  case 'eyedropper':if(!photoOn()&&!expandView&&!input.gesture.down){toolsUI.setEyedropper(!toolsUI.eyedropper);if(toolsUI.eyedropper)status(zh('吸管：点击要拾取的道路、建筑或设施。'));}break;
   case 'sound':toggleSound();break;
   case 'ui':toggleUI();break;
   case 'underground':underground.toggle();toolsUI.setUnderground();break;

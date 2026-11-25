@@ -8,6 +8,9 @@ import { austerityBuildRefusal } from './loans';
 import { neighbours, roadAccess, roadComponents } from './traffic';
 import { developmentRoad, repairRoad, roadReservations } from './autobuildroads';
 
+export const AUTO_BUILD_STRATEGIES = ['standard', 'green', 'low-medium'] as const;
+export type AutoBuildStrategy = typeof AUTO_BUILD_STRATEGIES[number];
+
 function buffer(n:number) {
  const stride=n+1, grid=new Int32Array(stride*stride);
  return {
@@ -50,7 +53,41 @@ function utilitySite(city:City,sim:SimState,land:ReturnType<typeof developmentLa
  return best;
 }
 
-export function autoStep(city: City, sim: SimState): { edit: Edit } | AutoPause {
+function pocketPark(city:City,sim:SimState,land:ReturnType<typeof developmentLand>,unsafe:Uint8Array,reserve:number,distance:(x:number,y:number)=>number):Edit|undefined{
+ const park=SERVICES.park;
+ if(!sim.free && (sim.money<reserve+park.cost+park.upkeep || serviceBudget(sim,'park')<=0))return;
+ const n=city.size,{w,d}=specs.park,nearHomes=buffer(n),nearParks=buffer(n),{available,reserved}=land;
+ const reach=Math.floor(park.radius/2);
+ for(let i=0;i<n*n;i++)if(housesPeople(city.zones[i] as Zone))nearHomes.add(i%n,(i/n)|0,1,1,reach);
+ for(const b of city.buildings.values()){
+  if(housesPeople(ZONE_OF[b.kind]))nearHomes.add(b.x,b.y,b.w,b.d,reach);
+  if(b.kind==='park'||b.kind==='citypark')nearParks.add(b.x,b.y,b.w,b.d,reach);
+ }
+ const homes=nearHomes.finish(),covered=nearParks.finish();
+ let best:Edit|undefined,score=Infinity;
+ for(let y=0;y<=n-d;y++)for(let x=0;x<=n-w;x++){
+  const i=y*n+x,dist=distance(x+(w-1)/2,y+(d-1)/2);
+  if(dist>=score || !homes[i] || covered[i])continue;
+  let free=true;
+  for(let dy=0;dy<d && free;dy++)for(let dx=0;dx<w;dx++){
+   const j=i+dy*n+dx;
+   if(unsafe[j]||covered[j]||reserved[j]||!available(x+dx,y+dy)){free=false;break;}
+  }
+  if(!free || !serviceSpot(city,sim,'park',{x,y}).ok)continue;
+  score=dist;best={t:'service',kind:'park',p:{x,y}};
+ }
+ return best;
+}
+
+function residentialDensity(city:City,i:number):Zone{
+ const n=city.size;
+ let adjacentHomes=0;
+ for(const tile of [i,i+1,i+n,i+n+1])for(const j of neighbours(tile,n))
+  if(j>=0 && housesPeople(city.zones[j] as Zone) && ++adjacentHomes>=2)return 1;
+ return 4;
+}
+
+export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='standard'): { edit: Edit } | AutoPause {
  const refusal = austerityBuildRefusal(sim);
  if (refusal) return pause('紧缩暂停建设',refusal);
  const demanded = ([1, 2, 3] as Zone[]).filter(z => demandOf(sim.demand,z)>GROW_MIN_DEMAND).sort((a, b) => demandOf(sim.demand, b)-demandOf(sim.demand, a));
@@ -104,7 +141,11 @@ export function autoStep(city: City, sim: SimState): { edit: Edit } | AutoPause 
    if(unsafe && (unsafe[i] || unsafe[i+1] || unsafe[i+n] || unsafe[i+n+1]))continue;
    const d=distance(x+.5,y+.5);if(d<score){score=d;best=i;}
   }
-  if(best>=0 && !needsUtility){const x=best%n,y=(best/n)|0;return {edit:{t:'zone',z,a:{x,y},b:{x:x+1,y:y+1}}};}
+  if(best>=0 && !needsUtility){
+   if(strategy==='green'){const park=pocketPark(city,sim,land,unsafeHome,reserve,distance);if(park)return {edit:park};}
+   const x=best%n,y=(best/n)|0,low=z===1 && strategy==='low-medium' && !zoneRule(sim,4);
+   return {edit:{t:'zone',z:low?residentialDensity(city,best):z,a:{x,y},b:{x:x+1,y:y+1}}};
+  }
  }
  const next=developmentRoad(city,sim,roads,empty,available,safe,reserved,distance,reserve,needsUtility?(path,cost)=>{
   const preview:City=Object.assign(Object.create(city),{roads:city.roads.slice()});

@@ -27,11 +27,11 @@ export class PointerGesture {
  move(e:Pick<Pointer,'clientX'|'clientY'>){if(!this.down)return;const dx=e.clientX-this.down.x,dy=e.clientY-this.down.y;if(Math.hypot(dx,dy)>5)this.moved=true;if(this.down.pan)return {x:this.down.cx+dx,y:this.down.cy+dy};}
  release(space:boolean):Release|undefined {if(!this.down)return;const {pan,button}=this.down;this.down=null;return {pan,button,moved:this.moved,space};}
 }
-export type KeyCommand='undo'|'debug'|'escape'|'sound'|'ui'|'underground'|'grid'|'pause'|'rotate-left'|'rotate-right';
+export type KeyCommand='undo'|'debug'|'escape'|'sound'|'ui'|'underground'|'grid'|'pause'|'rotate-left'|'rotate-right'|'eyedropper';
 type InputCallbacks={
  camera:()=>Camera; panMode:()=>boolean; dragMode:()=>boolean; dialogOpen:()=>boolean; toolCount:number;
  pointer:(p:Point)=>void; pan:(p:Point)=>void; hover:(p:Point,screen:Point)=>void;
- dragStart:(p:Point)=>void; release:(p:Point,screen:Point,gesture:Release)=>void;
+ dragStart:(p:Point)=>void; release:(p:Point,screen:Point,gesture:Release,alt:boolean)=>void;
  cancel:()=>void; leave:()=>void; blur:()=>void; hidden:()=>void;
  zoom:(value:number,x:number,y:number)=>void; command:(command:KeyCommand)=>void; tool:(index:number)=>void;
 };
@@ -46,7 +46,7 @@ export class Input {
   canvas.addEventListener('contextmenu',e=>e.preventDefault());
   canvas.addEventListener('pointerdown',e=>{if(e.button>2)return;if(this.space)this.spaceDragged=true;const pan=this.space||e.button!==0||c.panMode();this.gesture.start(e,c.camera(),pan);canvas.setPointerCapture(e.pointerId);if(!pan&&c.dragMode())c.dragStart(cell(c.camera(),e.clientX,e.clientY));});
   canvas.addEventListener('pointermove',e=>{const screen={x:e.clientX,y:e.clientY};c.pointer(screen);const pan=this.gesture.move(e);if(pan)c.pan(pan);c.hover(cell(c.camera(),e.clientX,e.clientY),screen);});
-  canvas.addEventListener('pointerup',e=>{const release=this.gesture.release(this.space);if(release)c.release(cell(c.camera(),e.clientX,e.clientY),{x:e.clientX,y:e.clientY},release);});
+  canvas.addEventListener('pointerup',e=>{const release=this.gesture.release(this.space);if(release)c.release(cell(c.camera(),e.clientX,e.clientY),{x:e.clientX,y:e.clientY},release,e.altKey);});
   canvas.addEventListener('pointercancel',()=>{this.gesture.down=null;c.cancel();});
   canvas.addEventListener('pointerleave',()=>{if(!this.gesture.down)c.leave();});
   canvas.addEventListener('wheel',e=>{e.preventDefault();c.zoom(c.camera().zoom*Math.exp(-e.deltaY*.0012),e.clientX,e.clientY);},{passive:false});
@@ -62,6 +62,7 @@ export class Input {
     return;
    }
    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();c.command('undo');return;}if(e.key==='F3'){e.preventDefault();c.command('debug');return;}if(e.key==='Escape'){c.command('escape');return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if(!(e.target instanceof HTMLInputElement)&&this.panKeys.down(e))e.preventDefault();if(e.key.toLowerCase()==='m')c.command('sound');if(e.key.toLowerCase()==='h'&&!e.repeat)c.command('ui');const k=e.key.toLowerCase();if(k==='u'&&!e.repeat)c.command('underground');if(k==='g')c.command('grid');if(k==='p')c.command('pause');
+   if(k==='i'&&!e.repeat){e.preventDefault();c.command('eyedropper');}
    if((k==='q'||k==='e')&&!e.repeat){e.preventDefault();c.command(k==='q'?'rotate-left':'rotate-right');}const n=Number(e.key);if(n>=1&&n<=c.toolCount)c.tool(n-1);});
  }
  bindKeyRelease(){const c=this.callbacks;

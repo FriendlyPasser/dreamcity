@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { City, type Kind } from '../src/core';
+import { eyedropperTarget } from '../src/eyedropper';
+import { newState } from '../src/sim';
+
+test('eyedropper picks road tiers and visible transit overlays, not stale markings',()=>{
+ const city=new City(16),sim=newState(1),p={x:2,y:2},i=34;
+ const pick=(underground=false)=>eyedropperTarget(city,sim,p,undefined,underground);
+ for(const level of [1,2,3]){
+  city.roads[i]=level;
+  assert.deepEqual(pick(),{tool:'road',level});
+ }
+ sim.lanes=[i];assert.equal(pick(),'locked');
+ sim.free=1;assert.deepEqual(pick(),{tool:'transit',mode:'lane'});
+ sim.tracks=[i];assert.deepEqual(pick(),{tool:'transit',mode:'track'});
+ sim.tunnels=[i];assert.deepEqual(pick(true),{tool:'transit',mode:'tunnel'});
+ city.roads[i]=2;assert.deepEqual(pick(),{tool:'road',level:2});
+ city.roads[i]=0;assert.equal(pick(),undefined);
+});
+
+test('eyedropper picks the visible building subtype and respects facility unlocks',()=>{
+ const sim=newState(1);
+ const pick=(kind:Kind)=>{
+  const city=new City(16),building=city.place(kind,2,2)!;
+  return eyedropperTarget(city,sim,{x:0,y:0},building,false);
+ };
+ for(const [kind,zone] of [['cottage',4],['tower',1],['highrise',5],['mixed',6]] as const)
+  assert.deepEqual(pick(kind),{tool:'zoneR',zone});
+ assert.deepEqual(pick('shop'),{tool:'zoneC'});
+ for(const [kind,zone] of [['factory',3],['lab',7],['farm',8],['forest',9]] as const)
+  assert.deepEqual(pick(kind),{tool:'zoneI',zone});
+ assert.deepEqual(pick('utility'),{tool:'service',kind:'utility'});
+ assert.equal(pick('police'),'locked');
+ sim.free=1;
+ assert.deepEqual(pick('police'),{tool:'service',kind:'police'});
+ assert.deepEqual(pick('tramstop'),{tool:'transit',mode:'tramstop'});
+ assert.equal(pick('tree'),undefined);
+});

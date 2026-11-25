@@ -11,6 +11,40 @@ import { roadAccess } from '../src/traffic';
 import { CHALLENGES, createChallenge, startChallenge, zoneRule, roadPlanRule, limitsOf } from '../src/challenges';
 
 function setup(){const city=new City(16),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};for(let x=0;x<8;x++)city.roads[8*16+x]=1;city.place('utility',0,6,1);return {city,sim};}
+test('standard stays unchanged; low-medium starts with low density and fills in with medium density',()=>{
+ const {city,sim}=setup(),first=autoStep(city,sim,'low-medium');
+ assert.deepEqual(autoStep(city,sim,'standard'),autoStep(city,sim));
+ assert.ok('edit' in first && first.edit.t==='zone');
+ assert.equal(first.edit.z,4);
+ assert.ok(applyEdit(city,sim,first.edit).ok);
+ let medium=false;
+ for(let i=0;i<12;i++){
+  const next=autoStep(city,sim,'low-medium');
+  assert.ok('edit' in next);
+  if(next.edit.t==='zone'){assert.ok(next.edit.z===4 || next.edit.z===1);medium ||= next.edit.z===1;}
+  assert.ok(applyEdit(city,sim,next.edit).ok);
+  if(medium)break;
+ }
+ assert.ok(medium);
+});
+
+test('green strategy adds a reachable pocket park by homes without spending the utility reserve',()=>{
+ const {city,sim}=setup(),first=autoStep(city,sim,'green');
+ assert.ok('edit' in first && first.edit.t==='zone');
+ assert.ok(applyEdit(city,sim,first.edit).ok);
+ const money=sim.money;
+ sim.money=800;
+ const tight=autoStep(city,sim,'green');
+ assert.ok('edit' in tight && tight.edit.t==='zone');
+ sim.money=money;
+ const green=autoStep(city,sim,'green');
+ assert.ok('edit' in green && green.edit.t==='service');
+ assert.equal(green.edit.kind,'park');
+ assert.ok(applyEdit(city,sim,green.edit).ok);
+ const next=autoStep(city,sim,'green');
+ assert.ok('edit' in next && next.edit.t==='zone');
+});
+
 test('industry stays beyond the full pollution reach of homes and reserved mixed land',()=>{
  for(const built of [false,true]){
   const city=new City(32),sim=newState(1);sim.money=10000;sim.demand={r:0,c:0,i:1};
