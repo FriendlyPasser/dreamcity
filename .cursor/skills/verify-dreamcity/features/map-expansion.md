@@ -1,6 +1,6 @@
 # Map expansion
 
-A new city opens only its middle 2×2 blocks (32×32 tiles each, x/y 96–159 on the 256 map); the rest of the map sits under a pale fog. Building, zoning, paving, or planting on a closed block is refused with `这块地还没开放：在「扩张」里买下它。`. Each population milestone grants expansion claims (小村 1, 小镇 1, 街区 2, …). In the expansion view (设置 → `⊞ 扩张地图`) the blocks next to the open area are outlined in green; hovering one shows its price, water share, and existing roads, and clicking it asks to confirm and then buys it. The first block costs ¥4,000 and each later one ¥2,000 more. Old saves and the demo city are fully open.
+A new city opens only its middle 2×2 blocks (32×32 tiles each, x/y 96–159 on the 256 map); the rest of the map sits under a pale fog. Building, zoning, paving, or planting on a closed block is refused with `这块地还没开放：在「扩张」里买下它。`. Each population milestone grants expansion claims (小村 1, 小镇 1, 街区 2, …, and later 港湾都市 at 15,000 people with 12 claims and 梦之都 at 28,000 with 30, which together open the remaining blocks). Reaching those last two by play is a long run; name them rather than calling `setMilestone`. In the expansion view (设置 → `⊞ 扩张地图`) the blocks next to the open area are outlined in green; hovering one shows its price, water share, and existing roads, and clicking it asks to confirm and then buys it. The first block costs ¥4,000 and each later one ¥2,000 more. Old saves and the demo city are fully open.
 
 ## Sub-features
 

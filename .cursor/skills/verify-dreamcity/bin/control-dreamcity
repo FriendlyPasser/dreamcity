@@ -7,15 +7,16 @@
  *   control-dreamcity launch [--mode preview|dev] [--port 5179]
  *   control-dreamcity doctor
  *   control-dreamcity cleanup
- *   control-dreamcity browser open [--welcome] [--lang zh|en] [--query "?debug"]
+ *   control-dreamcity browser open [--welcome] [--lang zh|ja|en] [--query "?debug"]
  *   control-dreamcity browser click --selector '#btn-settings'
  *   control-dreamcity browser tool --name road
  *   control-dreamcity browser look --x 106 --y 121 [--zoom 1.2]
  *   control-dreamcity browser drag --from 106,126 --to 106,115 [--peek '#cost-tag'] [--audio]
  *   control-dreamcity browser hover --x 100 --y 125 [--peek '#cost-tag']
  *   control-dreamcity browser click-tile --x 100 --y 125 [--audio]
+ *   control-dreamcity browser click-xy --x 720 --y 400
  *   control-dreamcity browser settled
- *   control-dreamcity browser new-city [--preset plain|valley|bay] [--mode build|free|challenge] [--challenge island|nosmoke|shoestring|coast|buses]
+ *   control-dreamcity browser new-city [--preset plain|valley|bay|terrace] [--mode build|free|challenge] [--challenge island|nosmoke|shoestring|coast|buses] [--scenario smoke|islands|academy|spring|harbor]
  *   control-dreamcity browser press --key Control+z
  *   control-dreamcity browser fill --selector '#new-name' --value '晨光镇'
  *   control-dreamcity browser select --selector '#lang' --value en
@@ -299,9 +300,9 @@ async function cmdBrowserOpen(args) {
   if (!args.welcome) {
     await page.addInitScript(() => localStorage.setItem('dreamcity.welcomed', '1'));
   }
-  // Pin Chinese unless the key already exists (a language switch reloads and must keep en)
-  // or the caller asked for English on a fresh profile.
-  const lang = args.lang === 'en' ? 'en' : 'zh';
+  // Pin Chinese unless the key already exists (a language switch reloads and must keep ja/en)
+  // or the caller asked for 日本語 or English on a fresh profile.
+  const lang = args.lang === 'ja' || args.lang === 'en' ? args.lang : 'zh';
   await page.addInitScript((l) => {
     if (!localStorage.getItem('dreamcity.lang')) localStorage.setItem('dreamcity.lang', l);
   }, lang);
@@ -445,6 +446,12 @@ async function cmdBrowser(args) {
         const { audio } = await withAudio(page, !!args.audio, () => page.mouse.click(p.x, p.y));
         return { ok: true, tile: [x, y], screen: p, ...(audio ? { audio } : {}) };
       }
+      case 'click-xy': {
+        const x = Number(args.x), y = Number(args.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) die("--x and --y required (CSS pixels)");
+        await page.mouse.click(x, y);
+        return { ok: true, screen: { x, y } };
+      }
       case 'viewport': {
         // Resize the page (layout checks at 1280×800, 960×600, 390×844). The next `browser open` puts it back to 1440×900.
         const width = Number(args.width), height = Number(args.height);
@@ -463,6 +470,38 @@ async function cmdBrowser(args) {
         const openSettings = async () => { if (await page.locator('#drawer-settings').isHidden()) await page.click('#btn-settings'); };
         await openSettings();
         try { await page.click('#cities', { timeout: 5_000 }); } catch { await openSettings(); await page.click('#cities'); }
+        const SCENARIOS = ['smoke', 'islands', 'academy', 'spring', 'harbor'];
+        if (args.scenario) {
+          const scenario = args.scenario;
+          if (!SCENARIOS.includes(scenario)) die('--scenario must be smoke|islands|academy|spring|harbor');
+          if (args.mode && args.mode !== true) die('do not combine --scenario with --mode');
+          if (args.preset && args.preset !== true) die('do not combine --scenario with --preset');
+          if (args.challenge && args.challenge !== true) die('do not combine --scenario with --challenge');
+          await page.click('#scenario-tab');
+          await page.locator(`input[name="new-scenario"][value="${scenario}"]`).check();
+          const toastBefore = await page.evaluate(() => document.querySelector('#toast')?.textContent ?? '');
+          await page.click('#start-scenario');
+          // Scenario starts are already playable towns (pop > 0). Wait for the script id, not the empty-city toast.
+          await page.waitForFunction(
+            ([prev, id]) => {
+              const toast = document.querySelector('#toast')?.textContent ?? '';
+              const d = window.dreamcity;
+              return toast !== prev && d?.sim?.scenario === id && d.worker?.snapshots > 0;
+            },
+            [toastBefore, scenario],
+            { timeout: 30_000 },
+          );
+          const sim = await page.evaluate(() => ({
+            scenario: window.dreamcity.sim.scenario,
+            scenarioStage: window.dreamcity.sim.scenarioStage,
+            buildings: window.dreamcity.buildings,
+            pop: window.dreamcity.sim.pop,
+            cityName: window.dreamcity.sim.cityName,
+          }));
+          return { ok: true, ...sim, mode: 'scenario' };
+        }
+        // Regular start: the 故事剧本 tab hides 玩法 / 地形, so always return to 常规开局 first.
+        if (await page.locator('#regular-tab').count()) await page.click('#regular-tab');
         // 玩法 (#84) keeps its last choice within a page session, like 地形: always set both (defaults 经营, 平原). Set the mode
         // first: 挑战 hides the terrain row (its map is fixed) and shows the map row instead.
         const mode = args.mode || 'build';
@@ -474,7 +513,7 @@ async function cmdBrowser(args) {
           await page.locator(`input[name="new-challenge"][value="${challenge}"]`).check();
         } else {
           const preset = args.preset || 'plain';
-          if (!['plain', 'valley', 'bay'].includes(preset)) die('--preset must be plain|valley|bay');
+          if (!['plain', 'valley', 'bay', 'terrace'].includes(preset)) die('--preset must be plain|valley|bay|terrace');
           await page.locator(`input[name="new-preset"][value="${preset}"]`).check();
         }
         const toastBefore = await page.evaluate(() => document.querySelector('#toast')?.textContent ?? '');

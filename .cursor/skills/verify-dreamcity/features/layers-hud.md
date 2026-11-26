@@ -29,6 +29,7 @@ The left info rail toggles coverage / traffic / happiness / age / wealth / healt
 - Click the **资金** chip, then optionally 账本明细与预测 / 服务详情与覆盖 / 信用金库.
 - Press **H** or click the eye chip in the top-right.
 - Press **Q** / **E**, or click the ↶ / ↷ chips next to 设置, to rotate the camera.
+- In 浏览, click a vehicle or pedestrian to start 跟拍漫游; see [follow camera](./follow-camera.md). Press I or Alt+click to pick a tool; see [eyedropper](./eyedropper.md). Hold X (or use a build tool) to fade tall buildings in front of the cursor (`dreamcity.xray`).
 
 ## Driving it with control-dreamcity
 
@@ -54,4 +55,6 @@ Preconditions:
 - Layer buttons use `data-info="layer:…"`, not `data-layer`.
 - When UI is hidden, drawer open state is forced closed — restore UI before asserting drawers.
 - Do not prove hide-UI or camera rotation while focus is inside `#city-name` or other text fields (keys type literally).
+- Two-finger pinch zoom has no harness command; wheel / `look --zoom` is the live zoom path. Hold-X needs a keydown (not a tap `press`); if `xray.faded` stays empty on a low-rise demo, report that rather than inventing a fade.
+- At width ≤1100px the date / festival / clock chips are hidden; see [festivals](./festivals.md).
 - `click-tile` / `drag` follow the current facing. Put facing back to 0 before recipes that use map coordinates from this map.

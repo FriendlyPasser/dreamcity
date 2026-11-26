@@ -36,4 +36,4 @@ Preconditions:
 - While `sim.tutorial` is 0…6 the card is the novice guide, not a city hint. Skip or finish it first. `#guide-skip` means two different things: on the novice guide it is 跳过 and dismisses the whole tutorial; on a city hint it is 知道了 and only marks that one hint seen.
 - Only one hint is shown at a time, in priority order. A city that is also short of food and missing a bridge will show the earlier one first (道路要连着城外, then 扩张, then 食物, …, then 架桥).
 - Go-labels are not always 带我去: 扩张 uses 去扩张, food uses 看食物供应, buses 去建公交, high-rise 看服务覆盖.
-- `#help` (操作说明) shares copy with these hints but is a different dialog (`#help-dialog`). Do not treat it as a hint card.
+- `#help` (操作说明) shares copy with these hints but is a different dialog (`#help-dialog`). Do not treat it as a hint card. The foot of that dialog also names 触屏双指捏合缩放, 按住 X 透视高楼, and Ctrl+Y 或 Ctrl/⌘+Shift+Z 重做, and the 道路与城外连接 paragraph names 步行商店街（¥35/格）可铺电车轨道. `click --selector '#help'` and read those lines; screenshot `hints/help.png`.

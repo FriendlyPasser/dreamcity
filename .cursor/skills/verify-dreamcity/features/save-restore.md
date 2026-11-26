@@ -1,11 +1,12 @@
 # Save and restore cities
 
-Cities autosave on month end, rename, city switch, tab hide, and ~1s after edits (`saveSoon(1000)` edit-idle debounce). Starting another city parks the current one under 我的城市; reopening it restores buildings, day, money, and each home's 富裕程度 tier plus 积蓄. A named first city reloads after refresh. Older city files migrate silently: every home starts 小康 with ¥0 积蓄, then tiers evolve in play. Version 32 also drops old `letters`, `mailSeen`, and `mailBorn`: there is no mailbox after loading, and a subsequent export contains none of those fields.
+Cities autosave on month end, rename, city switch, tab hide, and ~1s after edits (`saveSoon(1000)` edit-idle debounce). At month end the game also rotates a rolling primary-save backup; if the main slot cannot be read, the city is restored from the latest backup and the welcome toast is `无法读取主存档，已从月末备份恢复「…」：…`. Deleting a city clears its `backup:` keys as well. Starting another city parks the current one under 我的城市; reopening it restores buildings, day, money, and each home's 富裕程度 tier plus 积蓄. A named first city reloads after refresh. Older city files migrate silently: every home starts 小康 with ¥0 积蓄, then tiers evolve in play. Version 32 also drops old `letters`, `mailSeen`, and `mailBorn`: there is no mailbox after loading, and a subsequent export contains none of those fields.
 
 ## Sub-features
 
 - `autosave-edit-idle` debounces a quiet save ~1s after each successful edit (`saveSoon(1000)`).
 - `autosave-on-switch` writes the current city when starting another.
+- `month-end-backup` writes a rolling month-end copy of the primary save. It is automatic and only surfaces when the primary slot fails (the `fromBackup` welcome toast). A healthy run will not see that toast; still document it, and do not corrupt a save as proof.
 - `reopen-city` loads a parked city from the city list, including each home's `wealth` tier and `savings`.
 - `reload-welcome-back` shows 欢迎回到「…」 after a full page reload of a named city.
 - `export-import` round-trips a city file (optional deeper check).
