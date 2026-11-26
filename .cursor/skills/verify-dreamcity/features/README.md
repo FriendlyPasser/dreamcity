@@ -40,14 +40,17 @@ Keep implementation details out of the map. Name only user paths, stable handles
 
 ## Features
 
-- [Welcome and new city](./welcome-new-city.md) covers first-visit naming, guided empty start, demo start, and skipping the guide.
+- [Welcome and new city](./welcome-new-city.md) covers first-visit naming, guided empty start, demo start, skipping the guide, the 故事剧本 tab, and the 台地 terrain radio.
+- [Story scenarios](./story-scenarios.md) covers the five 故事剧本 starts, the 剧本 n/2 chip, and the in-city script dialog.
 - [Build utility, road, and zones](./build-utility-road-zone.md) covers the core grow loop on a new city.
-- [Auto-build](./auto-build.md) covers the construction-toolbar **自动建设** button: turning it on and off, the 11px status note, one zone or road step per sim day, and the pause reasons.
-- [Save and restore cities](./save-restore.md) covers autosave, city switch, and reload, including each home's 富裕程度 and 积蓄.
+- [Auto-build](./auto-build.md) covers the construction-toolbar **自动建设** button: turning it on and off, the 自动建设策略 picker (标准混建 / 留绿建园 / 优先中低密), the 11px status note, one zone or road step per sim day, and the pause reasons.
+- [Save and restore cities](./save-restore.md) covers autosave, city switch, and reload, including each home's 富裕程度 and 积蓄, plus rolling month-end backups and the restore-from-backup toast.
 - [Layers and HUD](./layers-hud.md) covers info layers (including 富裕程度 and 健康 in the two-column layer strip, and 当前就业可达性 in the legend picker), four-way camera rotation (top-bar ↶↷ and Q / E), the legend's 切换图层 picker and 返回普通地图, finance drawer, and hide-UI.
-- [Road levels](./road-levels.md) covers 小路 / 街道 / 大道 pave, upgrade-with-diff pricing, and free downgrades with no refund.
+- [Follow camera](./follow-camera.md) covers 跟拍漫游 from 浏览 clicks on vehicles or pedestrians, and leaving with Esc.
+- [Eyedropper](./eyedropper.md) covers key I / Alt+click 吸管 picks of roads, zones and facilities.
+- [Road levels](./road-levels.md) covers 步行商店街 / 小路 / 街道 / 大道 pave, upgrade-with-diff pricing, free downgrades with no refund, and redo (Ctrl+Y).
 - [Lot and building card](./lot-card.md) covers the 浏览-tool card for buildings and empty lots, including the building card's opening sentence (no diagnostic 空置或不生长 list), the home `.purchase-grid` / `.home-money` rows, the food-gap line on empty lots, and the home-card 富裕程度 row.
-- [Terrain, water, and bridges](./terrain-water.md) covers the 平原 / 河谷 / 海湾 presets (a new city starts with wild trees, flower patches and, on 平原, ponds; 河谷 shows the river from the opening view), refusals on water (with the error sound), zone drags that skip water, and bridge pricing.
+- [Terrain, water, and bridges](./terrain-water.md) covers the 平原 / 河谷 / 海湾 / 台地 presets (a new city starts with wild trees, flower patches and, on 平原, ponds; 河谷 shows the river from the opening view), refusals on water (with the error sound), zone drags that skip water, and bridge pricing.
 - [Map expansion](./map-expansion.md) covers closed blocks, milestone claims, the 扩张地图 view, buying and pricing a block, and persistence.
 - [Bus lines](./bus-lines.md) covers bus stops, drafting and saving a line, adding or removing vehicles, bus lanes on 大道, buses running, transfers in the 公交 rail tip, deleting the line, and 查覆盖 when a line is running empty.
 - [Trams](./trams.md) covers laying tram track on 街道 / 大道 (and the 小路 refusal), tram stops, a tram line, trams running, and track going with a torn-up road.
@@ -56,12 +59,17 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [University](./university.md) covers the one-per-city 4×4 campus under 公共 → 大型 · 客运 (新城 / 5000), street frontage, the research and shop-custom bonuses, undo, and day / night / winter looks.
 - [Local airport](./airport.md) covers the one-per-city 6×6 地方小机场 under 公共 → 大型 · 客运 (都会 / 8000), the card (tourists, air freight, noise, upkeep), runway looks, planes, and the ledger rows.
 - [Neighborhood culture and clean energy](./neighborhood.md) covers the 公共 groups 文化 / 清洁能源: 神社、澡堂、社区中心, 太阳能板 and 风车, frontage refusals, supply on an exposed windmill, and persistence.
-- [Language](./language.md) covers 设置 → 语言 (中文 / English): the preference is local, the page reloads, and this harness pins 中文 unless `--lang en` is passed.
+- [Language](./language.md) covers 设置 → 语言 (中文 / 日本語 / English): the preference is local, the page reloads, and this harness pins 中文 unless `--lang ja` or `--lang en` is passed.
+- [Background music and soundscape](./city-audio.md) covers the 设置 volume sliders, mute, and zoom-aware street soundscape.
+- [Night reflections, smoke and lights](./night-effects.md) covers 写真馆 夜晚, chimney smoke, and 昼夜交替 / 一直白天.
 - [Photo mode and postcards](./photo-postcard.md) covers the 拍照 button, the 写真馆 panel (time, season, weather, frame), saving a postcard, and leaving with the date and save unchanged.
-- [Growth album](./album.md) covers the milestone pictures, the 相册 button in 我的城市, the collage export, carrying the album in a city file, and deleting it with the city.
+- [Growth album](./album.md) covers the milestone pictures, yearly 延时回放, the 相册 button in 我的城市, the collage export, carrying the album in a city file, and deleting it with the city.
 - [Milestone celebration](./celebration.md) covers the fireworks, confetti, window flash and whole-city camera move at a milestone, the small version for goals / landmarks / festivals, skipping, reduced motion, and the album picture taken during the hold.
 - [Growth touches](./growth.md) covers a new building's settle bounce and landing dust (homes use a short ground-anchored ease instead of the overshoot), a new shop's sign flash, a planted tree's sway, their caps, and reduced motion turning them off.
-- [Festivals and city events](./festivals.md) covers the 节庆 countdown chip (including 明天是银杏祭 on the last day), festival decorations, fireworks and summary, and city-event (城市小事, 15 kinds including 入学式 / 成人式 / 婚礼 / 金婚) traces and undo.
+- [Festivals and city events](./festivals.md) covers the 节庆 countdown chip (including 明天是银杏祭 on the last day, and the chip hiding on compact viewports), festival decorations, fireworks and summary, and city-event (城市小事, 15 kinds including 入学式 / 成人式 / 婚礼 / 金婚) traces and undo.
+- [Neighbourhood stories](./neighborhood-stories.md) covers the 街坊故事有新一幕 chip, 4-act shop stories, and keepsake plaques.
+- [District character and 町名](./districts.md) covers emergent district seals and renaming a 町名.
+- [Gamepad and Steam Deck](./gamepad.md) covers the on-screen gamepad cursor and hints (physical pad required; otherwise verified-unreachable).
 - [Street decorations](./street-decor.md) covers the 树木 tool's options (银杏树 / 花坛 / 小广场 / 喷泉), placing, refusals, undo, the decoration card, day / night / season looks and keeping them through a city switch.
 - [Landmarks](./landmarks.md) covers the three 3×3 landmarks in the 公共 tool (locked until their milestone), placing one, the one-per-city refusal, undo, the landmark card, day / night / winter looks with buildings in front correctly hiding the base, and keeping them through a city switch.
 - [Free build](./free-build.md) covers 玩法 → 自由建造 in the new-city dialog (money 不限, everything unlocked, whole map open), converting a usual city from settings after a confirm (one way), the 自由建造 mark in 我的城市, and milestones without rewards.

@@ -61,6 +61,7 @@ Preconditions:
 - Click an empty tile with the **浏览** tool; with a zone tool active the click paints instead of inspecting.
 - The food line is absent while the network feeds itself or nobody lives there yet (the demo 银杏街区 feeds itself, so its lots show no food line). A new city with no residents also shows none.
 - On a lot with no water/power the reason line is `…没有水电…` and the food line can still follow; assert by substring, not the whole card.
+- A building in a characterful 32×32 block also grows `#district-card` / `#district-name` (see [districts](./districts.md)). Clicking a vehicle or pedestrian in 浏览 starts 跟拍 and closes the building card (see [follow camera](./follow-camera.md)).
 - The sentence is chosen by building id, so neighbours with the same problem can say different things: assert on `.voice` being present and non-empty, not on one exact sentence. Do not expect a 空置或不生长 / 状态尚可 list on a building card; empty-lot `.reasons` are unchanged.
 - `click-tile` on the demo can land on the building next door (isometric picking); read the card title before asserting.
 - A building in front can cover the lot you click; `look` the camera at the lot first.

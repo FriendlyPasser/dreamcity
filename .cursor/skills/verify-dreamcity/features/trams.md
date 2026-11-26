@@ -1,11 +1,11 @@
 # Trams
 
-From 街区 (400 residents) the 公交 tool can lay tram track on existing 街道 and 大道 (¥40 a tile, no extra land), place tram stops beside tracked roads (¥800 each), and join two or more tram stops into a tram line. Trams run along the track, stop at each station, and are counted apart from buses. A 小路 cannot take track, and tearing up a road takes its track with it (undo brings both back).
+From 街区 (400 residents) the 公交 tool can lay tram track on existing 街道, 大道 and 步行商店街 (¥40 a tile, no extra land), place tram stops beside tracked roads (¥800 each), and join two or more tram stops into a tram line. Trams run along the track, stop at each station, and are counted apart from buses. A 小路 cannot take track, and tearing up a road takes its track with it (undo brings both back).
 
 ## Sub-features
 
-- `refuse` drags 公交 → 铺轨 (`[data-transit="track"]`) over a 小路. The cost tag reads `小路太窄，铺不了轨道`, the toast reads `小路太窄，铺不了电车轨道。轨道只能铺在街道和大道上。`, and `sim.tracks` does not grow.
-- `track` drags 铺轨 along a 街道 or 大道. The cost tag reads `电车轨道 N 格 · ¥…` (¥40 a tile), `sim.tracks` grows by N, and rails appear on the road: in grey setts on a 街道, on a green median with sleepers on a 大道, with a yellow box and white stripes where the track crosses another street. A second drag over track that is all there takes it up (`拆掉 N 格轨道`).
+- `refuse` drags 公交 → 铺轨 (`[data-transit="track"]`) over a 小路. The cost tag reads `小路太窄，铺不了轨道`, the toast reads `小路太窄，铺不了电车轨道。轨道只能铺在街道、大道和步行商店街上。`, and `sim.tracks` does not grow.
+- `track` drags 铺轨 along a 街道, 大道 or 步行商店街. The cost tag reads `电车轨道 N 格 · ¥…` (¥40 a tile), `sim.tracks` grows by N, and rails appear on the road: in grey setts on a 街道, on a green median with sleepers on a 大道, with a yellow box and white stripes where the track crosses another street. A second drag over track that is all there takes it up (`拆掉 N 格轨道`).
 - `stop` places a tram stop with 电车站 (`[data-transit="tramstop"]`) on a free tile beside a tracked road. The tile `kind` becomes `tramstop` and ¥800 is spent. Beside a road without track the toast reads `电车站要挨着铺了轨道的路。…`.
 - `line` drafts a tram line with 线路 (`[data-transit="line"]`) by clicking tram stops. `#line-draft-text` reads `新电车线路：2 站 · …`. A bus stop clicked into a tram draft is refused (`一条线路只能连接同一种站点；渡轮请连接客运码头。`).
 - `run` saves the line: `#line-list` shows `电车 1 号线` with a `电车` tag and the fare suffix ` · 月票 +¥5/段`, `sim.lines[0].mode` is `tram`, and `trams > 0` once the sim runs (`buses` stays 0).
