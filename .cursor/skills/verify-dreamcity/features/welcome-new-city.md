@@ -39,7 +39,7 @@ Preconditions:
 - Without `--welcome`, init script sets `dreamcity.welcomed=1` and skips the naming dialog — correct for most features, wrong for this one. The same open pins `dreamcity.lang` to 中文 when the key is missing; see [language](./language.md).
 - Until a name is committed, the in-memory default is still the demo (`openDemo()`) under the modal (`cityId` is null). `browser open --welcome` / `doctor` may report demo building/pop counts; assert `#welcome` open state and the post-name `cityName`, not those counts.
 - Before the Escape check, run `wait --fn '() => document.querySelector("#welcome").open'`; in one run, a read straight after a relaunch saw the dialog still closed.
-- The dialog also holds the 地形 radios (平原 / 河谷 / 海湾, default 平原); terrain is covered in [terrain-water](./terrain-water.md).
+- The dialog also holds the 地形 radios (平原 / 河谷 / 海湾 / 台地, default 平原); terrain is covered in [terrain-water](./terrain-water.md).
 - It also holds the 玩法 radios (经营 / 自由建造 / 挑战, default 经营); free build is covered in [free-build](./free-build.md). `new-city` sets the mode (and 挑战 map) as well as the terrain.
 - `browser open` refuses while a browser from this run is alive (`browser already open`). Run `cleanup` and `launch` before `open --welcome`.
 - Esc while the name field is focused may commit/blur depending on drawer state; assert `#welcome` open state, not focus.
