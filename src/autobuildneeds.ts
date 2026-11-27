@@ -1,8 +1,9 @@
 // What auto build (#262) does besides roads and zones: facilities the city lacks, chores that wait on the player (city events,
 // street stories), and the purse (taxes, budgets, funding, loans). Each need looks at the city and returns one edit or nothing.
 import { City, ZONE_OF, housesPeople, specs, type Point, type ServiceKind } from './core';
-import { SERVICES, serviceBudget, type Analysis, type SimState } from './sim';
+import { POLLUTION_EMISSIONS, SERVICES, serviceBudget, type Analysis, type SimState } from './sim';
 import { facilityInfo, landReason, roadPlan, serviceSpot, type Edit, type Facility } from './edits';
+import { clearForSite } from './autobuildremodel';
 import { roadPlanRule } from './challenges';
 import { canUse, type Unlock } from './progress';
 import { canInstall } from './installments';
@@ -21,6 +22,8 @@ export type AutoCtx = {
  reserved: Uint8Array; roads: readonly number[];
  // access: each tile's nearest road within reach (-1 none); connected: road tiles joined to the map edge.
  access: Int32Array; connected: Uint8Array;
+ unsafeIndustry?: Uint8Array;
+ unsafeWaste?: Uint8Array;
  distance: (x: number, y: number) => number;
 };
 type Need = (c: AutoCtx) => Edit | undefined;
@@ -43,7 +46,7 @@ export const spare = (c: AutoCtx) => c.sim.free ? Infinity : c.sim.money-c.reser
 
 /** The site for a facility nearest (tx, ty): beside a connected road, on open dry flat land, off the street reservations.
  *  `zoned` also takes zoned tiles nothing has grown on yet (the building clears the zone). */
-export function facilitySite(c: AutoCtx, kind: Facility, tx: number, ty: number, zoned = false, spacing = 0): Point | undefined {
+export function facilitySite(c: AutoCtx, kind: Facility, tx: number, ty: number, zoned = false, spacing = 0, avoid?: Uint8Array): Point | undefined {
  const { city, sim, n, reserved } = c, { w, d } = specs[kind], seen = new Uint8Array(n*n), cands: number[] = [];
  const same = spacing ? [...city.buildings.values()].filter(b => b.kind === kind) : [];
  for (const r of c.roads) {
@@ -56,7 +59,7 @@ export function facilitySite(c: AutoCtx, kind: Facility, tx: number, ty: number,
  const dist = (i: number) => (i%n+w/2-tx)**2+(((i/n)|0)+d/2-ty)**2;
  cands.sort((p, q) => dist(p)-dist(q));
  const tile = (i: number) => {
-  if (city.roads[i] || reserved[i] || !city.isOpen(i%n, (i/n)|0) || c.access[i] < 0 || !c.connected[c.access[i]]) return false;
+  if (avoid?.[i] || city.roads[i] || reserved[i] || !city.isOpen(i%n, (i/n)|0) || c.access[i] < 0 || !c.connected[c.access[i]]) return false;
   if (city.zones[i] && (!zoned || city.cells[i])) return false;
   const id = city.cells[i]; return !id || !!city.buildings.get(id)?.wild;
  };
@@ -70,7 +73,7 @@ export function facilitySite(c: AutoCtx, kind: Facility, tx: number, ty: number,
 }
 
 /** Build `kind` near (tx, ty) if the purse allows: outright, or in installments for a big one. 'save' when only cash is missing. */
-function build(c: AutoCtx, kind: Facility, tx: number, ty: number, spacing = 0): Edit | 'save' | undefined {
+function build(c: AutoCtx, kind: Facility, tx: number, ty: number, spacing = 0, avoid?: Uint8Array, onNoSite?: () => Edit | undefined): Edit | 'save' | undefined {
  const key = kind;
  if (!canUse(c.sim, kind as Unlock) || waiting(c, key)) return;
  const { cost, upkeep } = facilityInfo(kind), money = spare(c);
@@ -79,8 +82,12 @@ function build(c: AutoCtx, kind: Facility, tx: number, ty: number, spacing = 0):
  const installments = money < cost && canInstall(c.sim, cost) && money >= 0 && c.sim.installments.length < 2;
  if (money < cost && !installments) { skip(c, kind, 'cash'); return 'save'; }
  // Street frontage fills with zones early, so a facility may also take zoned lots nothing has grown on.
- const p = facilitySite(c, kind, tx, ty, false, spacing) ?? facilitySite(c, kind, tx, ty, true, spacing);
- if (!p) { miss(c, key); skip(c, kind, 'site'); return; }
+ const p = facilitySite(c, kind, tx, ty, false, spacing, avoid) ?? facilitySite(c, kind, tx, ty, true, spacing, avoid);
+ if (!p) {
+  const clear = onNoSite?.();
+  if (clear) return clear;
+  miss(c, key); skip(c, kind, 'site'); return;
+ }
  return { t: 'service', kind, p, ...(installments ? { installments: true } : {}) };
 }
 
@@ -105,15 +112,23 @@ function coverage(c: AutoCtx): Edit | 'save' | undefined {
  for (const kind of COVERED) {
   if (!canUse(c.sim, kind) || serviceBudget(c.sim, kind) <= 0 || (have.get(kind) ?? 0) >= stationCap(c.sim.pop)) continue;
   let count = 0, best = Infinity, tx = 0, ty = 0;
+  const uncoveredIds = new Set<number>();
   for (const b of city.buildings.values()) {
    if (!housesPeople(ZONE_OF[b.kind])) continue;
    const i = b.y*n+b.x;
    if (a.coverage.utility[i] <= 0 || a.coverage[kind][i] >= LOW_COVER) continue;
    count++;
+   uncoveredIds.add(b.id);
    const d = c.distance(b.x, b.y); if (d < best) { best = d; tx = b.x; ty = b.y; }
   }
   if (count < MIN_UNCOVERED) continue;
-  const e = build(c, kind, tx, ty, SERVICES[kind].radius*(SPACING[kind] ?? .5));
+  const spacing = SERVICES[kind].radius*(SPACING[kind] ?? .5);
+  const e = build(c, kind, tx, ty, spacing, undefined, kind === 'park' ? undefined : () => clearForSite(c, kind, tx, ty, {
+   spacing,
+   maxDist: SERVICES[kind].radius,
+   minUncovered: { uncoveredIds, total: count, threshold: MIN_UNCOVERED },
+   minPop: { current: c.sim.pop, floor: (have.get(kind) ?? 0) * RESIDENTS_PER_STATION },
+  }));
   if (e) return e;
  }
 }
@@ -129,7 +144,8 @@ function catalogue(c: AutoCtx): Edit | undefined {
  for (const kind of ONE_EACH) {
   want.set(kind, (want.get(kind) ?? 0)+1);
   if ((have.get(kind) ?? 0) >= want.get(kind)!) continue;
-  const e = build(c, kind, at.x, at.y); if (e && e !== 'save') return e;
+  const avoid = POLLUTION_EMISSIONS[kind as keyof typeof POLLUTION_EMISSIONS] ? (c.unsafeWaste ?? c.unsafeIndustry) : undefined;
+  const e = build(c, kind, at.x, at.y, 0, avoid); if (e && e !== 'save') return e;
  }
 }
 

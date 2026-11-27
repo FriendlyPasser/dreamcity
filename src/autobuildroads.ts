@@ -7,7 +7,7 @@ import { neighbours } from './traffic';
 import { isClean } from './neighborhood';
 
 const DIRECTIONS=[[1,0],[0,1],[-1,0],[0,-1]];
-const STREET_LENGTH=12, STREET_SPACING=8;
+export const STREET_LENGTH=12, STREET_SPACING=8;
 
 export function roadReservations(city:City, roads:number[], empty:(x:number,y:number)=>boolean){
  const n=city.size,out=new Uint8Array(n*n);
@@ -73,8 +73,7 @@ export function developmentRoad(city:City,sim:SimState,roads:number[],empty:(x:n
  return {edit:candidates.find(c=>!accept || accept(c.path,c.cost))?.edit,needed,water,closed};
 }
 
-export function repairRoad(city:City,sim:SimState,roads:number[],connected:Uint8Array,comp:Int32Array,empty:(x:number,y:number)=>boolean,reserve:number,powerReserve=reserve):Edit|undefined {
- if(!roads.length || sim.money<powerReserve+ROAD_LEVELS[1].cost)return;
+export function repairTargets(city:City,connected:Uint8Array,comp:Int32Array):{targets:Uint8Array;power:Uint8Array;any:boolean} {
  const n=city.size,N=n*n,near=new Uint8Array(N).fill(ROAD_REACH+1),targets=new Uint8Array(N);
  const power=new Uint8Array(N),stations=new Set<number>();let outsideIncinerator=false;
  for(const b of city.buildings.values()){
@@ -95,7 +94,13 @@ export function repairRoad(city:City,sim:SimState,roads:number[],connected:Uint8
   near[i]=Math.min(near[i],i%n<n-1?near[i+1]+1:near[i],i<N-n?near[i+n]+1:near[i]);
   if(comp[i]>=0 && !connected[i] && near[i]<=ROAD_REACH)targets[comp[i]]=1;
  }
- if(!targets.some(Boolean))return;
+ return {targets,power,any:targets.some(Boolean)};
+}
+
+export function repairRoad(city:City,sim:SimState,roads:number[],connected:Uint8Array,comp:Int32Array,empty:(x:number,y:number)=>boolean,reserve:number,powerReserve=reserve):Edit|undefined {
+ if(!roads.length || sim.money<powerReserve+ROAD_LEVELS[1].cost)return;
+ const n=city.size,N=n*n,{targets,power,any}=repairTargets(city,connected,comp);
+ if(!any)return;
  const dist=new Int8Array(N).fill(-1),prev=new Int32Array(N).fill(-1),queue=[...roads];
  for(const i of roads)dist[i]=0;
  for(let h=0;h<queue.length;h++){
