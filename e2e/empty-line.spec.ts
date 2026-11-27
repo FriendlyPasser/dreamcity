@@ -55,6 +55,7 @@ test('空驶地铁：在地图上查步行覆盖，换站后更新住宅与岗�
  await expect(diagnoses.getByText(/开车更快/)).toBeVisible();
  const viewport = page.viewportSize()!;
  await page.setViewportSize({ width: 390, height: 400 });
+ await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => done())));
  expect(await diagnoses.evaluate(list => list.scrollHeight)).toBeGreaterThan(await diagnoses.evaluate(list => list.clientHeight));
  await page.keyboard.press('Tab');
  await expect(diagnoses).toBeFocused();
@@ -66,6 +67,7 @@ test('空驶地铁：在地图上查步行覆盖，换站后更新住宅与岗�
  await page.keyboard.press('Space');
  expect(await game.speed()).toBe(speedBeforeScroll);
  await page.setViewportSize({ width: 900, height: 400 });
+ await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => done())));
  await expect(diagnoses).toBeFocused();
  const beforeDrag = await game.state();
  await page.keyboard.down('Space');

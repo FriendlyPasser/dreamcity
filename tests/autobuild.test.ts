@@ -72,7 +72,7 @@ test('homes avoid existing polluters and industrial land that has not grown yet'
   if(kind)city.place(kind,20,13,1);else city.zones[15*32+20]=3;
   const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,'zone');
   if(r.edit.t!=='zone')continue;assert.equal(r.edit.z,1);
-  const a=analyze(city,sim);for(let y=r.edit.a.y;y<=r.edit.b.y;y++)for(let x=r.edit.a.x;x<=r.edit.b.x;x++)assert.ok(a.pollution[y*32+x]<POLLUTED_LOT);
+  const a=analyze(city,sim);for(let y=r.edit.a.y;y<=r.edit.b.y;y++)for(let x: number=r.edit.a.x;x<=r.edit.b.x;x++)assert.ok(a.pollution[y*32+x]<POLLUTED_LOT);
   const radius=POLLUTION_EMISSIONS[kind??'factory']!.radius;
   const b=kind?city.at(20,13)!:{x:20,y:15,w:1,d:1};
   assert.ok(r.edit.b.x<b.x-radius || r.edit.a.x>b.x+b.w-1+radius || r.edit.b.y<b.y-radius || r.edit.a.y>b.y+b.d-1+radius);
@@ -469,7 +469,7 @@ for(const preset of ['plain','valley','bay'] as const){
   assert.deepEqual([...city.buildings.values()].filter(b=>!ZONE_OF[b.kind] && b.kind!=='tree').map(b=>b.kind),['utility'],'no facility but the plant in the first days');
   for(let k=0;k<120;k++){
    sim.demand={r:1,c:.2,i:.5};const r=autoStep(city,sim);if('pause' in r)break;
-   if(r.edit.t==='zone')for(let y=r.edit.a.y;y<=r.edit.b.y;y++)for(let x=r.edit.a.x;x<=r.edit.b.x;x++)assert.ok(city.isOpen(x,y));
+   if(r.edit.t==='zone')for(let y=r.edit.a.y;y<=r.edit.b.y;y++)for(let x: number=r.edit.a.x;x<=r.edit.b.x;x++)assert.ok(city.isOpen(x,y));
    assert.ok(applyEdit(city,sim,r.edit).ok);
   }
   let zoned=0;
@@ -491,7 +491,7 @@ for(const ch of CHALLENGES)test(`automatic edits obey every rule of ${ch.name}`,
    const e=r.edit;
    if(e.t==='zone'){
     assert.equal(zoneRule(sim,e.z),'');
-    for(let y=e.a.y;y<=e.b.y;y++)for(let x=e.a.x;x<=e.b.x;x++)assert.ok(city.isOpen(x,y));
+    for(let y=e.a.y;y<=e.b.y;y++)for(let x: number=e.a.x;x<=e.b.x;x++)assert.ok(city.isOpen(x,y));
    }
    if(e.t==='road'){
     const level=e.level??1,plan=roadPlan(city,sim.money,e.a,e.b,level);
