@@ -83,7 +83,7 @@ export function freshCity(map: string): { city: City; sim: SimState } {
  return { city, sim };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+async function main() {
  const [map = 'plain', days = '3600', strategy = 'standard'] = process.argv.slice(2);
  if (!AUTO_BUILD_STRATEGIES.includes(strategy as AutoBuildStrategy)) throw new Error(`strategy: ${AUTO_BUILD_STRATEGIES.join(' | ')}`);
  const maps = map === 'all' ? ['plain', 'valley', 'bay', 'terrace'] : map === 'challenges' ? CHALLENGES.map(c => c.id) : [map];
@@ -111,3 +111,4 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   console.log(`未解锁 ${r.locked.join(' ') || '无'}`);
  }
 }
+if (import.meta.url === `file://${process.argv[1]}`) void main();

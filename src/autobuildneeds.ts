@@ -16,6 +16,8 @@ import { FUNDING_KEYS, newFunding } from './funding';
 export type AutoCtx = {
  city: City; sim: SimState; a: Analysis; n: number;
  reserve: number; needsUtility: boolean;
+ // Water and power drawn against supply (utilitySupply), to build the next plant before the town runs short.
+ utility: { demand: number; capacity: number };
  reserved: Uint8Array; roads: readonly number[];
  // access: each tile's nearest road within reach (-1 none); connected: road tiles joined to the map edge.
  access: Int32Array; connected: Uint8Array;
@@ -24,7 +26,7 @@ export type AutoCtx = {
 type Need = (c: AutoCtx) => Edit | undefined;
 type Chore = (city: City, sim: SimState) => Edit | undefined;
 
-const SPARE = 1500, KEEP = 50, RETRY_DAYS = 30, LOW_COVER = .2, MIN_UNCOVERED = 4;
+const SPARE = 1500, KEEP = 50, MAX_AUTO_LOANS = 2, RETRY_DAYS = 30, LOW_COVER = .2, MIN_UNCOVERED = 4;
 const RICH = 40000, POOR = 3000, FUND_SURPLUS = 300, LEAN_BUDGET = .8, MAX_TAX = BASE_TAX+4, MIN_TAX = BASE_TAX-2, RICH_BUDGET = 1.2;
 // A facility the planner looked for and could not place waits RETRY_DAYS before the next search (sites are the slow part).
 const misses = new WeakMap<City, Map<string, number>>();
@@ -36,7 +38,8 @@ const skipped = new WeakMap<City, Map<string, string>>();
 export const skipReasons = (city: City) => skipped.get(city) ?? new Map<string, string>();
 const skip = (c: AutoCtx, kind: string, why: string) => { let m = skipped.get(c.city); if (!m) skipped.set(c.city, m = new Map()); m.set(kind, why); };
 
-export const spare = (c: AutoCtx) => c.sim.free ? Infinity : c.sim.money-c.reserve-SPARE;
+// Money free to spend: a month's upkeep stays in hand, since three month-ends below zero bring austerity.
+export const spare = (c: AutoCtx) => c.sim.free ? Infinity : c.sim.money-c.reserve-Math.max(SPARE, c.sim.lastUpkeep);
 
 /** The site for a facility nearest (tx, ty): beside a connected road, on open dry flat land, off the street reservations.
  *  `zoned` also takes zoned tiles nothing has grown on yet (the building clears the zone). */
@@ -130,19 +133,25 @@ function catalogue(c: AutoCtx): Edit | undefined {
  }
 }
 
-// Water and power: the first source that fits, on free land or (`zoned`) on zoned lots nothing has grown on.
-const POWER: readonly Facility[] = ['utility', 'powerplant', 'windmill', 'solar'];
-export function powerSource(c: AutoCtx, zoned: boolean): Edit | undefined {
+// Water and power: the first source that fits, on free land or (`zoned`) on zoned lots nothing has grown on. Plants come
+// before wind and sun: a panel adds a sliver of supply, so a town that reaches for the cheapest fit buys panels forever.
+export const PLANTS: readonly Facility[] = ['utility', 'powerplant'], CLEAN: readonly Facility[] = ['windmill', 'solar'];
+export function powerSource(c: AutoCtx, zoned: boolean, kinds: readonly Facility[] = PLANTS): Edit | undefined {
  const at = centre(c);
- for (const kind of POWER) {
+ for (const kind of kinds) {
   if (!canUse(c.sim, kind as Unlock) || (!c.sim.free && c.sim.money < facilityInfo(kind).cost+SERVICES.utility.upkeep)) continue;
   const p = facilitySite(c, kind, at.x, at.y, zoned); if (p) return { t: 'service', kind, p };
  }
 }
-/** A loan when the city cannot pay for what it needs now (`cost`), the smallest tier that covers it. */
+/** A loan when the city cannot pay for what it needs now (`cost`): the smallest tier that covers it and whose monthly
+ *  repayment last month's surplus can carry. A loan the surplus cannot carry turns a cash gap into a monthly loss. */
 export function borrowFor(sim: SimState, cost: number): Edit | undefined {
- for (const tier of ['small', 'medium', 'large'] as const)
-  if (sim.money+LOAN_TIERS[tier].principal >= cost && !borrowRefusal(sim, tier)) return { t: 'borrow', tier };
+ if (sim.loans.length >= MAX_AUTO_LOANS) return;
+ const surplus = sim.lastIncome-sim.lastUpkeep;
+ for (const tier of ['small', 'medium', 'large'] as const) {
+  const { principal, months, monthlyRate } = LOAN_TIERS[tier];
+  if (sim.money+principal >= cost && surplus >= principal/months+principal*monthlyRate && !borrowRefusal(sim, tier)) return { t: 'borrow', tier };
+ }
 }
 
 // Choices that wait on the player: a city event, a street story's next act.
@@ -162,17 +171,22 @@ const purse: Chore = (_city, sim) => {
  if (sim.free) return;
  const loan = sim.loans.find(l => sim.money-l.remaining >= RICH);
  if (loan) return { t: 'repay', id: loan.id };
- // Three month-ends below zero bring austerity (AUSTERITY_MONTHS): a small loan the day cash turns negative keeps it away.
+ // Three month-ends below zero bring austerity (AUSTERITY_MONTHS): a loan the day cash turns negative keeps it away.
  if (sim.money < 0 && !sim.austerity.active) { const bridge = borrowFor(sim, 0); if (bridge) return bridge; }
+ // Below zero, every service but water and power runs lean at once: austerity only lifts at a month-end in the black.
+ const kinds = Object.keys(SERVICES) as ServiceKind[];
+ if (sim.money < 0 || sim.austerity.active) {
+  const k = kinds.find(k => k !== 'utility' && serviceBudget(sim, k) > LEAN_BUDGET); if (k) return { t: 'budget', kind: k, budget: LEAN_BUDGET };
+  const empty = sim.lines.find(l => !l.riderDays); if (empty) return { t: 'unline', id: empty.id };
+ }
  if (sim.day%30) return;
  const losing = sim.lastIncome < sim.lastUpkeep, t = sim.taxes;
- const broke = sim.austerity.active || sim.money < 0, tight = broke || sim.money < POOR;
- if (losing && tight && t.r < MAX_TAX) return { t: 'taxes', taxes: { ...cloneTaxes(t), r: t.r+1, c: t.c+1, i: t.i+1 } };
+ const broke = sim.austerity.active || sim.money < 0;
+ if (losing && broke && t.r < MAX_TAX) return { t: 'taxes', taxes: { ...cloneTaxes(t), r: t.r+1, c: t.c+1, i: t.i+1 } };
  const floor = sim.money > RICH && sim.happiness < .5 ? MIN_TAX : BASE_TAX;
- if (!losing && !tight && t.r > floor) return { t: 'taxes', taxes: { ...cloneTaxes(t), r: t.r-1, c: t.c-1, i: t.i-1 } };
- const kinds = Object.keys(SERVICES) as ServiceKind[];
+ if (!losing && !broke && sim.money > POOR && t.r > floor) return { t: 'taxes', taxes: { ...cloneTaxes(t), r: t.r-1, c: t.c-1, i: t.i-1 } };
  if (sim.money > RICH && !sim.austerity.active) { const k = kinds.find(k => serviceBudget(sim, k) < RICH_BUDGET); if (k) return { t: 'budget', kind: k, budget: RICH_BUDGET }; }
- if (losing && tight) {
+ if (losing && broke) {
   const k = kinds.find(k => k !== 'utility' && serviceBudget(sim, k) > 1) ?? kinds.find(k => k !== 'utility' && serviceBudget(sim, k) > LEAN_BUDGET);
   if (k) return { t: 'budget', kind: k, budget: serviceBudget(sim, k) > 1 ? 1 : LEAN_BUDGET };
  }
@@ -202,8 +216,18 @@ function avenue(c: AutoCtx): Edit | undefined {
  return { t: 'road', a: from, b: to, level: AVENUE };
 }
 
+// The next plant goes up while there is still headroom: a town that waits until it runs short has to borrow for it or stop
+// growing while it saves up.
+const HEADROOM = .85;
+function nextPlant(c: AutoCtx): Edit | undefined {
+ const { demand, capacity } = c.utility;
+ if (!capacity || demand < capacity*HEADROOM || spare(c) < SERVICES.utility.cost) return;
+ return powerSource(c, false) ?? powerSource(c, true);
+}
+
 /** Facilities and road upgrades, after water and power and before the next zone. */
 export function facilities(c: AutoCtx): Edit | undefined {
+ const plant = nextPlant(c); if (plant) return plant;
  const gap = coverage(c);
  return gap === 'save' ? undefined : gap ?? avenue(c) ?? catalogue(c);
 }

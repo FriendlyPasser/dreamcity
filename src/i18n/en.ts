@@ -117,6 +117,7 @@ const en = {
   "水电维护": "Power & water upkeep",
   "水电经费为零，请先恢复水电经费": "Power & water funding is zero. Restore it first",
   "道路及后续水电维护": "Roads, plus power & water upkeep later",
+  "扩张地块": "Buying the next block of land",
   "空地受水面/未开放地块阻挡，请在「扩张」购地": "Free land is blocked by water or closed plots. Buy land under “Expand”",
   "附近地块未开放，请在「扩张」购地": "Nearby plots aren't open yet. Buy land under “Expand”",
   "附近空地被水面阻挡，请在「扩张」选干地": "Nearby land is under water. Pick dry land under “Expand”",

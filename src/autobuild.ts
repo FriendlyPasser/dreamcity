@@ -8,7 +8,7 @@ import { austerityBuildRefusal } from './loans';
 import { neighbours, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
 import { bridgeRoad, developmentRoad, repairRoad, roadReservations } from './autobuildroads';
-import { CHORES, borrowFor, facilities, first, powerSource, spare, type AutoCtx } from './autobuildneeds';
+import { CHORES, CLEAN, borrowFor, facilities, first, powerSource, spare, type AutoCtx } from './autobuildneeds';
 import { transitStep } from './autobuildtransit';
 import { canExpand, expandLeft, expandPrice } from './terrain';
 import { canUse } from './progress';
@@ -97,7 +97,7 @@ function residentialDensity(city:City,i:number):Zone{
 const ZONES:readonly Zone[]=[1,2,3,7,8,9];
 // Residential land value sits around .29–.40 in auto-built towns (measured, docs/autobuild): the top tenth goes high-rise, the
 // bottom twentieth low-rise, once the town is past its first streets (a 街区).
-const HIGH_VALUE=.37,LOW_VALUE=.295,MIXED_DENSITY_POP=400,WAIT_LOTS=24;
+const TRANSIT_SURPLUS=300,HIGH_VALUE=.37,LOW_VALUE=.295,MIXED_DENSITY_POP=400,WAIT_LOTS=24;
 // The zone a lot counts toward when deciding whether more of it is needed (densities and 商住 share their base zone's demand).
 const BASE_ZONE:Record<Zone,Zone>={0:0,1:1,4:1,5:1,2:2,6:2,3:3,7:7,8:8,9:9};
 // Zoned lots that would grow today, per base zone. Every one rolls for a building each day, so these are what keeps a city
@@ -115,8 +115,8 @@ function zoneFor(city:City,sim:SimState,a:Analysis,z:Zone,i:number,strategy:Auto
  return z;
 }
 // The block to buy next: beside the open land, most dry land, nearest the town.
-function expansion(city:City,sim:SimState,reserve:number,distance:(x:number,y:number)=>number):Edit|undefined{
- if(expandRule(sim) || expandLeft(city,sim.milestone)<=0 || (!sim.free && sim.money<expandPrice(city)+reserve))return;
+function expansion(city:City,sim:SimState,spare:number,distance:(x:number,y:number)=>number):Edit|undefined{
+ if(expandRule(sim) || expandLeft(city,sim.milestone)<=0 || spare<expandPrice(city))return;
  const B=city.blocks;let best=-1,score=-Infinity;
  for(let k=0;k<B*B;k++){
   if(!canExpand(city,k))continue;
@@ -172,7 +172,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  }
  const needsUtility=supply.capacity<=supply.demand && (supply.demand>0 || city.zones.some(Boolean) || zones.length>0);
  const reserve=SERVICES.utility.upkeep+(needsUtility?SERVICES.utility.cost:0);
- const ctx:AutoCtx={city,sim,a,n,reserve,needsUtility,reserved,roads,access,connected,distance};
+ const ctx:AutoCtx={city,sim,a,n,reserve,needsUtility,utility:supply,reserved,roads,access,connected,distance};
  if(!zones.length && !needsUtility){const facility=roads.length?facilities(ctx):undefined;return facility?{edit:facility}:noDemand();}
  const repair=repairRoad(city,sim,roads,connected,comp,empty,reserve,SERVICES.utility.upkeep);
  if(repair)return {edit:repair};
@@ -189,7 +189,9 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   return moneyPause(reserve,needsUtility?zh('水电站及维护'):zh('水电维护'));
  }
  if(!needsUtility && roads.length){
-  const built=facilities(ctx) ?? transitStep(city,sim,a,spare(ctx));
+  // Lines cost upkeep every month whether anyone rides or not, so new ones wait for a surplus that can carry them.
+  const transit=sim.free || sim.lastIncome-sim.lastUpkeep>=TRANSIT_SURPLUS?transitStep(city,sim,a,spare(ctx)):undefined;
+  const built=facilities(ctx) ?? transit;
   if(built)return {edit:built};
  }
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
@@ -215,9 +217,23 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   return utilitySite(preview,{...sim,money:sim.money-cost},developmentLand(preview),distance)>=0;
  }:undefined);
  if(next.edit)return {edit:next.edit};
- const cleared=needsUtility && sim.money>=reserve?powerSource(ctx,true):undefined;
+ const cleared=needsUtility && sim.money>=reserve?powerSource(ctx,true) ?? powerSource(ctx,false,CLEAN) ?? powerSource(ctx,true,CLEAN):undefined;
  if(cleared)return {edit:cleared};
- const more=expansion(city,sim,reserve,distance) ?? bridgeRoad(city,sim,roads,empty,reserve);
+ // Land zoned for what nobody wants (its demand at or below the growth threshold) and still empty goes to a zone that is wanted.
+ if(!needsUtility)for(const z of zones){
+  const unsafe=unsafeFor(z),idle=(i:number)=>{
+   const w=city.zones[i] as Zone;
+   return !!w && BASE_ZONE[w]!==BASE_ZONE[z] && !city.cells[i] && !city.roads[i] && demandOf(sim.demand,w)<=GROW_MIN_DEMAND
+    && access[i]>=0 && !!connected[access[i]] && !unsafe?.[i] && city.isOpen(i%n,(i/n)|0);
+  };
+  let best=-1,score=Infinity;
+  for(let i=0;i<n*(n-1);i++){
+   if(i%n===n-1 || !idle(i) || !idle(i+1) || !idle(i+n) || !idle(i+n+1))continue;
+   const d=distance(i%n+.5,((i/n)|0)+.5);if(d<score){score=d;best=i;}
+  }
+  if(best>=0){const x=best%n,y=(best/n)|0;return {edit:{t:'zone',z:zoneFor(city,sim,a,z,best,strategy),a:{x,y},b:{x:x+1,y:y+1}}};}
+ }
+ const more=expansion(city,sim,spare(ctx),distance) ?? bridgeRoad(city,sim,roads,empty,reserve);
  if(more)return {edit:more};
  if(Number.isFinite(next.needed))return moneyPause(next.needed,zh('道路及后续水电维护'));
  let vacant=false,closed=false,water=false;
@@ -228,8 +244,11 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   else if(city.water(x,y) && !city.roads[i] && !city.zones[i] && !city.at(x,y))water=true;
  }
  const lots=!needsUtility && allowed.reduce((sum:number,z)=>sum+waiting()[z],0)>=WAIT_LOTS;
+ // Buying land is the one way on, and only money stands in the way.
+ const claim=!expandRule(sim) && expandLeft(city,sim.milestone)>0 && closed;
  if(vacant){
   if(lots)return growing();
+  if(claim && !needsUtility)return moneyPause(expandPrice(city)+sim.money-spare(ctx),zh('扩张地块'));
   if(needsUtility)return pause('缺水电',zh('水电供给不足，已开放空地仍在，但当前路网旁放不下水电站；请接通道路或调整已有布局。'));
   return pause('建设受阻',zh`已开放空地仍在，但${next.water || next.closed?zh('水面或未开放地块、'):''}已有布局或污染间距阻挡了安全的临街地块；请接通道路或调整布局。`);
  }

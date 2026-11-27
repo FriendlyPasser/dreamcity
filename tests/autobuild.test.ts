@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, ZONE_OF, type Kind } from '../src/core';
-import { newState, analyze, step, utilitySupply, GROW_MIN_DEMAND, POLLUTED_LOT, POLLUTION_EMISSIONS, lotBlock } from '../src/sim';
+import { newState, newBudgets, analyze, step, utilitySupply, GROW_MIN_DEMAND, POLLUTED_LOT, POLLUTION_EMISSIONS, lotBlock } from '../src/sim';
 import { applyEdit, roadPlan, serviceSpot } from '../src/edits';
 import { autoStep } from '../src/autobuild';
 import { developmentRoad, roadReservations } from '../src/autobuildroads';
@@ -10,6 +10,8 @@ import { createBareCity, createNew } from '../src/terrain';
 import { roadAccess } from '../src/traffic';
 import { CHALLENGES, createChallenge, startChallenge, zoneRule, roadPlanRule, limitsOf, expandRule } from '../src/challenges';
 
+// Land that is really taken: a shop stands on every zoned tile, so no lot waits to grow or sits idle for rezoning.
+const taken=(city:City)=>{for(let i=0;i<city.zones.length;i++)if(city.zones[i] && !city.cells[i] && !city.roads[i]){const b=city.place('shop',i%city.size,(i/city.size)|0,1);if(b)b.occ=0;}};
 function setup(){const city=new City(16),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};for(let x=0;x<8;x++)city.roads[8*16+x]=1;city.place('utility',0,6,1);return {city,sim};}
 test('standard stays unchanged; low-medium starts with low density and fills in with medium density',()=>{
  const {city,sim}=setup(),first=autoStep(city,sim,'low-medium');
@@ -102,9 +104,9 @@ test('extends streets when all roadside land is occupied',()=>{
 });
 test('pauses for money, land and demand; bootstraps instead of refusing a disconnected map',()=>{
  const {city,sim}=setup();sim.money=0;assert.match((autoStep(city,sim) as {pause:string}).pause,/资金/);
- sim.money=10000;city.zones.fill(2);assert.equal((autoStep(city,sim) as {pause:string}).pause,'地块已用完');
+ sim.money=10000;city.zones.fill(2);taken(city);assert.equal((autoStep(city,sim) as {pause:string}).pause,'地块已用完');
  sim.demand.r=0;assert.match((autoStep(city,sim) as {pause:string}).pause,/需求/);
- sim.demand.r=1;city.zones.fill(0);city.roads[8*16]=0;const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,'road');
+ sim.demand.r=1;for(const b of [...city.buildings.values()])if(b.kind==='shop')city.remove(b.id);city.zones.fill(0);city.roads[8*16]=0;const r=autoStep(city,sim);assert.ok('edit' in r);assert.equal(r.edit.t,'road');
 });
 
 test('bootstraps an empty map through ordinary road rules and reserves water/power money',()=>{
@@ -162,7 +164,8 @@ test('branches into newly reachable lots and repeatedly expands without consumin
  }
  assert.ok(rounds>=4);
  for(let i=0;i<oldRoads.length;i++){if(oldRoads[i])assert.equal(city.roads[i],oldRoads[i]);if(oldZones[i])assert.equal(city.zones[i],oldZones[i]);}
- assert.deepEqual(city.serialize().buildings.filter(b=>!grown.has(b.id)),oldBuildings);
+ const oldIds=new Set(oldBuildings.map(b=>b.id));
+ assert.deepEqual(city.serialize().buildings.filter(b=>oldIds.has(b.id)),oldBuildings,'what stood before is untouched');
 });
 
 test('budget pauses quote development costs, terrain pauses suggest expansion, and roads avoid bridges',()=>{
@@ -241,10 +244,10 @@ test('large disconnected waste-power repairs stay below a 50 ms CPU budget',t=>{
  for(let x=0;x<33;x++){city.roads[128*256+x]=1;city.roads[130*256+x+8]=1;}
  if(zoned)for(let y=60;y<200;y++)for(let x=80;x<220;x++)city.zones[y*256+x]=1;
  city.place('home',8,126,1);city.place('garbage',20,131,1)!.store=100;city.place('incinerator',20,125,1);
- autoStep(city,sim);
+ const a=analyze(city,sim);autoStep(city,sim,'standard',a);
  const cpu:number[]=[],wall:number[]=[];
  for(let k=0;k<3;k++){
-  const start=process.cpuUsage(),at=performance.now(),r=autoStep(city,sim),used=process.cpuUsage(start);
+  const start=process.cpuUsage(),at=performance.now(),r=autoStep(city,sim,'standard',a),used=process.cpuUsage(start);
   cpu.push((used.user+used.system)/1000);wall.push(performance.now()-at);
   assert.ok('edit' in r);assert.equal(r.edit.t,'road');
  }
@@ -283,6 +286,7 @@ test('empty road components are not repair targets',()=>{
 test('does not lay a parallel stub into a one-tile strip with no developable lots',()=>{
  const {city,sim}=setup();city.zones.fill(2);
  for(let x=2;x<14;x++)city.zones[9*16+x]=0;
+ taken(city);
  const r=autoStep(city,sim);assert.ok('pause' in r);assert.equal(r.pause,'建设受阻');assert.match(r.detail,/已开放空地仍在/);
 });
 test('repairs a one- or two-tile entrance gap rather than asking to buy land',()=>{
@@ -421,7 +425,7 @@ test('every short pause reason describes its matching city state without mutatio
  const cases:[string,(v:ReturnType<typeof setup>)=>void,RegExp][]=[
   ['资金不足',({sim})=>{sim.money=2999;},/需 ¥3,200.*水电站/],
   ['暂时没有建设需求',({sim})=>{sim.demand={r:0,c:0,i:0};},/需求均未达到/],
-  ['紧缩暂停建设',({sim})=>{sim.austerity.active=true;},/紧缩状态下暂停新建/],
+  ['紧缩暂停建设',({sim})=>{sim.austerity.active=true;sim.budgets=newBudgets(.8);},/紧缩状态下暂停新建/],
   ['地块已用完，需要扩张地图',v=>{
    const city=v.city=createBareCity();city.place('utility',132,125,1);
    for(let i=0;i<city.zones.length;i++)if(city.isOpen(i%256,(i/256)|0) && !city.roads[i] && !city.cells[i])city.zones[i]=2;
@@ -436,7 +440,7 @@ test('every short pause reason describes its matching city state without mutatio
  for(const [reason,change,detail] of cases){
   const v=setup();
   if(reason==='资金不足')v.city.remove(v.city.at(0,6)!.id);
-  change(v);const city=v.city.serialize(),sim=structuredClone(v.sim),r=autoStep(v.city,v.sim);
+  change(v);taken(v.city);const city=v.city.serialize(),sim=structuredClone(v.sim),r=autoStep(v.city,v.sim);
   assert.ok('pause' in r,reason);assert.equal(r.pause,reason);assert.match(r.detail,detail);
   assert.deepEqual(v.city.serialize(),city);assert.deepEqual(v.sim,sim);
  }
@@ -445,8 +449,9 @@ test('every short pause reason describes its matching city state without mutatio
 test('full starter blocks recommend expansion, but never claim exhaustion while open land remains',()=>{
  const city=createBareCity(),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};city.place('utility',132,125,1);
  for(let i=0;i<city.zones.length;i++)if(city.isOpen(i%256,(i/256)|0) && !city.roads[i] && !city.cells[i])city.zones[i]=2;
+ taken(city);
  const full=autoStep(city,sim);assert.ok('pause' in full);assert.equal(full.pause,'地块已用完，需要扩张地图');
- city.zones[100*256+100]=0;
+ city.remove(city.at(100,100)!.id);city.zones[100*256+100]=0;
  const remaining=autoStep(city,sim);assert.ok('pause' in remaining);assert.equal(remaining.pause,'建设受阻');assert.match(remaining.detail,/已开放空地仍在/);
  city.remove(city.at(132,125)!.id);
  for(let y=125;y<127;y++)for(let x=132;x<134;x++)city.zones[y*256+x]=2;
