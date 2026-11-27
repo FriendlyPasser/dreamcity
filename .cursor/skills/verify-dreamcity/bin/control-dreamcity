@@ -90,9 +90,17 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
+      const eq = a.indexOf('=');
+      if (eq !== -1) {
+        out[a.slice(2, eq)] = a.slice(eq + 1);
+        continue;
+      }
       const key = a.slice(2);
       const next = argv[i + 1];
-      if (!next || next.startsWith('--')) out[key] = true;
+      // An empty string is a real value (`fill --value ''`). Only treat the
+      // flag as boolean when there is no next token, or the next token is
+      // another long option.
+      if (next === undefined || (next.startsWith('--') && next.length > 2)) out[key] = true;
       else { out[key] = next; i++; }
     } else out._.push(a);
   }

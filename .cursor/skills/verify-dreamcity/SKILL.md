@@ -110,6 +110,7 @@ Extra drive options:
 
 - `browser open [--welcome] [--lang zh|ja|en] [--query]` pins `dreamcity.lang` to 中文 when the key is missing (pass `--lang ja` or `--lang en` to start in 日本語 or English). A language switch reloads the page and is not overwritten.
 - `browser new-city [--preset plain|valley|bay|terrace] [--mode build|free|challenge] [--challenge island|nosmoke|shoestring|coast|buses]` always sets the 玩法 radio (default 经营) and then the 地形 radio (default 平原, including 台地) or, for 挑战, the 地图 radio (default 河心岛), because they keep their last choice in the page session. It returns the resulting `preset`, `mode` and `challenge`. `--scenario smoke|islands|academy|spring|harbor` instead opens 故事剧本, starts that script, and returns `scenario`, `pop` and `mode: "scenario"` (do not combine it with `--mode` / `--preset` / `--challenge`).
+- `browser fill --selector S --value V` types into an input. An empty `--value ''` is a real empty string (for example clearing 町名 before 保存町名); the CLI must not coerce it to the boolean `true`.
 - `browser click-xy --x --y` clicks CSS pixels (needed to hit a follow-cam sprite; derive them from `vehicleSpots` + `screenOf`).
 - `browser hover --x X --y Y [--peek '#cost-tag']` moves the mouse onto a tile and returns the element's text (the hover cost or refusal tag).
 - `browser drag … --peek '#cost-tag'` reads the tag while the button is still down, before release.
