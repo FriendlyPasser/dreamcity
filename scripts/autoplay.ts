@@ -23,7 +23,7 @@ const NEEDS: Partial<Record<typeof OTHER[number], Unlock>> = { 'zone:5': 'tower'
 export function featuresOf(e: Edit, msg = ''): string[] {
  switch (e.t) {
   case 'service': return [e.kind, ...(e.installments ? ['installments'] : [])];
-  case 'zone': return [`zone:${e.z}`];
+  case 'zone': return [`zone:${e.z}`, ...(e.z === 5 ? ['tower'] : [])];
   case 'road': return [e.level === 3 ? 'road:avenue' : 'road', ...(msg.includes('是桥') ? ['bridge'] : [])];
   case 'stop': return [e.mode ?? 'bus'];
   case 'line': return [e.line.mode ?? 'bus'];
@@ -36,12 +36,12 @@ export function featuresOf(e: Edit, msg = ''): string[] {
 export type Stall = { reason: string; from: number; days: number };
 export type AutoplayReport = {
  map: string; days: number; pop: number; milestone: string; money: number; happiness: number;
- quarters: string[]; stalls: Stall[]; worstStall: Stall | null; utilityShortDays: number; failedEdits: number;
+ quarters: string[]; stalls: Stall[]; worstStall: Stall | null; utilityShortDays: number; failedEdits: number; failures: string[];
  usage: Record<string, number>; unused: string[]; why: Record<string, string>; locked: string[];
 };
 
 export function autoplay(city: City, sim: SimState, map: string, days: number, strategy: AutoBuildStrategy = 'standard'): AutoplayReport {
- const usage: Record<string, number> = {}, stalls: Stall[] = [], quarters: string[] = [];
+ const usage: Record<string, number> = {}, stalls: Stall[] = [], quarters: string[] = [], failures: string[] = [];
  let open: Stall | null = null, utilityShortDays = 0, failedEdits = 0, a: Analysis | undefined;
  for (let d = 0; d < days; d++) {
   // Like the game: auto build reads the analysis the last day's step made (the worker's snapshot), not a fresh one.
@@ -53,7 +53,7 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
    open = null;
    const res = applyEdit(city, sim, r.edit);
    if (res.ok) for (const f of featuresOf(r.edit, res.msg)) usage[f] = (usage[f] ?? 0)+1;
-   else failedEdits++;
+   else { failedEdits++; failures.push(`d${sim.day} ${JSON.stringify(r.edit)} ${res.msg ?? ''}`); }
   }
   a = step(city, sim).analysis;
   const u = utilitySupply(city, serviceBudget(sim, 'utility'));
@@ -65,7 +65,7 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
  const worstStall = stalls.filter(s => !EXEMPT_STALLS.includes(s.reason)).sort((a, b) => b.days-a.days)[0] ?? null;
  return {
   map, days, pop: sim.pop, milestone: MILESTONES[sim.milestone].name, money: Math.round(sim.money), happiness: +sim.happiness.toFixed(2),
-  quarters, stalls: stalls.filter(s => s.days > 1), worstStall, utilityShortDays, failedEdits, usage,
+  quarters, stalls: stalls.filter(s => s.days > 1), worstStall, utilityShortDays, failedEdits, failures, usage,
   unused: all.filter(f => unlocked(f) && !usage[f]), locked: all.filter(f => !unlocked(f)),
   why: Object.fromEntries(all.filter(f => unlocked(f) && !usage[f]).map(f => [f, WHY[skipReasons(city).get(f) ?? ''] ?? '没有触发'])),
  };
@@ -104,6 +104,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   for (const q of r.quarters) console.log(q);
   console.log(`结果 人口 ${r.pop}（${r.milestone}） 资金 ${r.money} 幸福 ${r.happiness} 缺水电 ${r.utilityShortDays} 天 失败 ${r.failedEdits} 次`);
   console.log(`停住 ${r.stalls.map(s => `${s.reason}@d${s.from}×${s.days}`).join('，') || '无'}`);
+  for (const f of r.failures) console.log(`失败 ${f}`);
   console.log(`最长停住 ${r.worstStall ? `${r.worstStall.reason} ${r.worstStall.days} 天` : '无'}`);
   console.log(`用过 ${Object.entries(r.usage).map(([k, v]) => `${k}×${v}`).join(' ')}`);
   console.log(`已解锁未用 ${r.unused.map(f => `${f}（${r.why[f]}）`).join(' ') || '无'}`);

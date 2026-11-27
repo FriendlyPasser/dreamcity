@@ -91,10 +91,16 @@ function centre(c: AutoCtx) {
 // home. A gap the city cannot pay for yet holds the cheaper ones below it, so the money is saved for it instead of spent on parks.
 const COVERED: readonly ServiceKind[] = ['police', 'fire', 'clinic', 'school', 'garbage', 'park'];
 const SPACING: Partial<Record<ServiceKind, number>> = { park: 1 };
+// Stations a town of this size may have of one kind. Coverage is capped by each station's load, so a growing town always shows
+// some homes outside reach; without a cap one service soaks up every month's surplus and the others never come.
+const RESIDENTS_PER_STATION = 800;
+const stationCap = (pop: number) => 1+Math.floor(pop/RESIDENTS_PER_STATION);
 function coverage(c: AutoCtx): Edit | 'save' | undefined {
  const { city, a, n } = c;
+ const have = new Map<string, number>();
+ for (const b of city.buildings.values()) have.set(b.kind, (have.get(b.kind) ?? 0)+1);
  for (const kind of COVERED) {
-  if (!canUse(c.sim, kind) || serviceBudget(c.sim, kind) <= 0) continue;
+  if (!canUse(c.sim, kind) || serviceBudget(c.sim, kind) <= 0 || (have.get(kind) ?? 0) >= stationCap(c.sim.pop)) continue;
   let count = 0, best = Infinity, tx = 0, ty = 0;
   for (const b of city.buildings.values()) {
    if (!housesPeople(ZONE_OF[b.kind])) continue;
@@ -156,22 +162,24 @@ const purse: Chore = (_city, sim) => {
  if (sim.free) return;
  const loan = sim.loans.find(l => sim.money-l.remaining >= RICH);
  if (loan) return { t: 'repay', id: loan.id };
+ // Three month-ends below zero bring austerity (AUSTERITY_MONTHS): a small loan the day cash turns negative keeps it away.
+ if (sim.money < 0 && !sim.austerity.active) { const bridge = borrowFor(sim, 0); if (bridge) return bridge; }
  if (sim.day%30) return;
  const losing = sim.lastIncome < sim.lastUpkeep, t = sim.taxes;
- const broke = sim.austerity.active || sim.money < 0;
- if (losing && broke && t.r < MAX_TAX) return { t: 'taxes', taxes: { ...cloneTaxes(t), r: t.r+1, c: t.c+1, i: t.i+1 } };
+ const broke = sim.austerity.active || sim.money < 0, tight = broke || sim.money < POOR;
+ if (losing && tight && t.r < MAX_TAX) return { t: 'taxes', taxes: { ...cloneTaxes(t), r: t.r+1, c: t.c+1, i: t.i+1 } };
  const floor = sim.money > RICH && sim.happiness < .5 ? MIN_TAX : BASE_TAX;
- if (!losing && !broke && sim.money > POOR && t.r > floor) return { t: 'taxes', taxes: { ...cloneTaxes(t), r: t.r-1, c: t.c-1, i: t.i-1 } };
+ if (!losing && !tight && t.r > floor) return { t: 'taxes', taxes: { ...cloneTaxes(t), r: t.r-1, c: t.c-1, i: t.i-1 } };
  const kinds = Object.keys(SERVICES) as ServiceKind[];
  if (sim.money > RICH && !sim.austerity.active) { const k = kinds.find(k => serviceBudget(sim, k) < RICH_BUDGET); if (k) return { t: 'budget', kind: k, budget: RICH_BUDGET }; }
- if (losing && (sim.money < POOR || sim.austerity.active)) {
+ if (losing && tight) {
   const k = kinds.find(k => k !== 'utility' && serviceBudget(sim, k) > 1) ?? kinds.find(k => k !== 'utility' && serviceBudget(sim, k) > LEAN_BUDGET);
   if (k) return { t: 'budget', kind: k, budget: serviceBudget(sim, k) > 1 ? 1 : LEAN_BUDGET };
  }
  const base = newFunding(), surplus = sim.lastIncome-sim.lastUpkeep;
+ if (broke) { const k = FUNDING_KEYS.find(k => k !== 'fare' && sim.funding[k] !== base[k]); return k && !sim.austerity.active ? { t: 'funding', key: k, tier: base[k] } : undefined; }
  if (surplus > FUND_SURPLUS && sim.funding.festival === base.festival) return { t: 'funding', key: 'festival', tier: 'low' };
  if (surplus > FUND_SURPLUS*2 && sim.funding.childcare === base.childcare) return { t: 'funding', key: 'childcare', tier: 'low' };
- if (losing && broke) { const k = FUNDING_KEYS.find(k => k !== 'fare' && sim.funding[k] !== base[k]); if (k) return { t: 'funding', key: k, tier: base[k] }; }
 };
 
 /** Free or bookkeeping edits, done before anything is built (also in austerity: they are how a city gets out of it). */

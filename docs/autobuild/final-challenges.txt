@@ -1,0 +1,80 @@
+
+## island · 720 天 · standard
+d90 人口 198 资金 17977 水电 363/2000 幸福 0.38 需求 r0.23 c0.22 i0.05
+d180 人口 370 资金 14882 水电 677/2000 幸福 0.34 需求 r0.25 c0.12 i0.05
+d270 人口 467 资金 13677 水电 879/2000 幸福 0.33 需求 r0.27 c0.13 i-0.01
+d360 人口 544 资金 11584 水电 1010/2000 幸福 0.32 需求 r0.23 c0.15 i0.05
+d450 人口 602 资金 9521 水电 1126/2000 幸福 0.31 需求 r0.26 c0.02 i0.07
+d540 人口 692 资金 8204 水电 1279/2000 幸福 0.30 需求 r0.21 c0.10 i0.10
+d630 人口 819 资金 1075 水电 1533/2120 幸福 0.31 需求 r0.22 c0.11 i0.07
+d720 人口 908 资金 342 水电 1699/2120 幸福 0.30 需求 r0.23 c0.09 i0.06
+结果 人口 908（街区） 资金 342 幸福 0.3 缺水电 0 天 失败 0 次
+停住 资金不足@d676×5，资金不足@d695×25
+最长停住 无
+用过 utility×1 zone:1×485 road×71 bridge×1 zone:8×16 zone:2×38 zone:6×2 zone:3×5 zone:9×20 event×5 storyChoice×11 bus×9 vehicles×1 road:avenue×7 lane×1 tram×10 zone:5×3 solar×1 garbage×3 zone:7×1
+已解锁未用 park（钱不够） police（月结余养不起维护费） fire（月结余养不起维护费） landfill（月结余养不起维护费） school（月结余养不起维护费） nursery（月结余养不起维护费） library（月结余养不起维护费） clinic（月结余养不起维护费） shrine（月结余养不起维护费） bathhouse（月结余养不起维护费） community（月结余养不起维护费） recycler（月结余养不起维护费） tower（没有触发） windmill（月结余养不起维护费） zone:4（没有触发） expand（没有触发） taxes（没有触发） budget（没有触发） funding（没有触发） borrow（没有触发） repay（没有触发） sorting（没有触发） landfillPark（没有触发） installments（没有触发）
+未解锁 incinerator highschool hospital depot station policehq firehq metro lighthouse citypark dock pier ferry gallery powerplant university tvtower airport
+
+## nosmoke · 720 天 · standard
+d90 人口 132 资金 17089 水电 241/2000 幸福 0.32 需求 r0.24 c0.11 i0.07
+d180 人口 247 资金 18550 水电 452/2000 幸福 0.28 需求 r0.20 c0.14 i0.07
+d270 人口 327 资金 14668 水电 616/2000 幸福 0.29 需求 r0.25 c0.07 i0.03
+d360 人口 387 资金 12284 水电 718/2000 幸福 0.28 需求 r0.25 c0.09 i0.03
+d450 人口 477 资金 10706 水电 855/2000 幸福 0.28 需求 r0.23 c0.01 i0.14
+d540 人口 574 资金 8248 水电 1019/2000 幸福 0.27 需求 r0.21 c0.08 i0.13
+d630 人口 755 资金 4086 水电 1326/2000 幸福 0.29 需求 r0.17 c0.18 i0.15
+d720 人口 926 资金 3135 水电 1672/2000 幸福 0.31 需求 r0.23 c0.05 i0.13
+结果 人口 926（街区） 资金 3135 幸福 0.31 缺水电 0 天 失败 0 次
+停住 等待生长@d665×25，等待生长@d693×27
+最长停住 无
+用过 utility×1 zone:1×460 zone:8×17 zone:2×15 storyChoice×12 zone:9×20 zone:7×3 road×81 event×5 bus×13 vehicles×1 zone:6×25 tram×10 zone:5×3 budget×1
+已解锁未用 park（月结余养不起维护费） police（月结余养不起维护费） fire（月结余养不起维护费） garbage（月结余养不起维护费） landfill（月结余养不起维护费） school（月结余养不起维护费） nursery（月结余养不起维护费） library（月结余养不起维护费） clinic（月结余养不起维护费） shrine（月结余养不起维护费） bathhouse（月结余养不起维护费） community（月结余养不起维护费） solar（月结余养不起维护费） recycler（月结余养不起维护费） tower（没有触发） windmill（月结余养不起维护费） zone:3（没有触发） zone:4（没有触发） road:avenue（没有触发） bridge（没有触发） expand（没有触发） lane（没有触发） taxes（没有触发） funding（没有触发） borrow（没有触发） repay（没有触发） sorting（没有触发） landfillPark（没有触发） installments（没有触发）
+未解锁 incinerator highschool hospital depot station policehq firehq metro lighthouse citypark dock pier ferry gallery powerplant university tvtower airport
+
+## shoestring · 720 天 · standard
+d90 人口 145 资金 3638 水电 273/2000 幸福 0.33 需求 r0.27 c0.09 i0.01
+d180 人口 247 资金 1156 水电 474/2000 幸福 0.33 需求 r0.31 c0.10 i-0.07
+d270 人口 380 资金 347 水电 723/2000 幸福 0.31 需求 r0.28 c0.04 i0.01
+d360 人口 449 资金 452 水电 836/2000 幸福 0.31 需求 r0.26 c0.05 i0.05
+d450 人口 529 资金 547 水电 973/2000 幸福 0.28 需求 r0.26 c0.04 i0.05
+d540 人口 602 资金 577 水电 1100/2000 幸福 0.27 需求 r0.25 c0.07 i0.03
+d630 人口 687 资金 635 水电 1255/2000 幸福 0.27 需求 r0.22 c0.09 i0.08
+d720 人口 776 资金 749 水电 1410/2000 幸福 0.28 需求 r0.22 c0.08 i0.09
+结果 人口 776（街区） 资金 749 幸福 0.28 缺水电 0 天 失败 0 次
+停住 资金不足@d228×12，资金不足@d243×27，资金不足@d277×23，资金不足@d309×13，资金不足@d340×3，资金不足@d344×7，资金不足@d352×8，资金不足@d369×21，资金不足@d399×21，资金不足@d434×16，资金不足@d469×11，资金不足@d528×12，资金不足@d557×13，资金不足@d588×12，资金不足@d617×13，资金不足@d647×13，资金不足@d678×2，资金不足@d712×8
+最长停住 无
+用过 utility×1 zone:1×352 zone:8×8 zone:2×27 storyChoice×12 zone:3×4 zone:9×16 road×51 event×5 budget×3 funding×1 zone:5×4 zone:4×1
+已解锁未用 park（月结余养不起维护费） police（钱不够） fire（月结余养不起维护费） garbage（钱不够） landfill（月结余养不起维护费） school（月结余养不起维护费） nursery（月结余养不起维护费） library（月结余养不起维护费） clinic（月结余养不起维护费） bus（没有触发） shrine（月结余养不起维护费） bathhouse（月结余养不起维护费） community（月结余养不起维护费） solar（月结余养不起维护费） recycler（没有触发） tower（没有触发） tram（没有触发） windmill（没有触发） zone:6（没有触发） zone:7（没有触发） road:avenue（没有触发） bridge（没有触发） expand（没有触发） lane（没有触发） taxes（没有触发） borrow（没有触发） repay（没有触发） sorting（没有触发） landfillPark（没有触发） installments（没有触发） vehicles（没有触发）
+未解锁 incinerator highschool hospital depot station policehq firehq metro lighthouse citypark dock pier ferry gallery powerplant university tvtower airport
+
+## coast · 720 天 · standard
+d90 人口 179 资金 21517 水电 324/2000 幸福 0.31 需求 r0.24 c0.02 i0.10
+d180 人口 250 资金 16018 水电 479/2000 幸福 0.28 需求 r0.25 c0.13 i-0.05
+d270 人口 325 资金 13385 水电 614/2000 幸福 0.26 需求 r0.27 c-0.04 i0.01
+d360 人口 392 资金 10179 水电 740/2000 幸福 0.25 需求 r0.24 c0.12 i-0.04
+d450 人口 507 资金 6334 水电 930/2000 幸福 0.24 需求 r0.19 c0.07 i0.08
+d540 人口 652 资金 2679 水电 1203/2000 幸福 0.24 需求 r0.17 c0.10 i0.09
+d630 人口 819 资金 220 水电 1489/2000 幸福 0.26 需求 r0.17 c0.10 i0.13
+d720 人口 1098 资金 1383 水电 2012/2000 幸福 0.30 需求 r0.22 c0.03 i0.11
+结果 人口 1098（城区） 资金 1383 幸福 0.3 缺水电 1 天 失败 0 次
+停住 等待生长@d603×38，等待生长@d642×48，资金不足@d698×9
+最长停住 无
+用过 utility×1 zone:1×362 zone:8×14 zone:3×8 zone:2×33 storyChoice×12 zone:9×11 event×5 road×90 bus×17 vehicles×1 road:avenue×6 lane×1 tram×12 zone:5×28 budget×1 zone:6×12 bridge×1 zone:7×4 police×7
+已解锁未用 park（月结余养不起维护费） fire（月结余养不起维护费） garbage（钱不够） landfill（月结余养不起维护费） school（月结余养不起维护费） nursery（月结余养不起维护费） library（月结余养不起维护费） clinic（月结余养不起维护费） shrine（月结余养不起维护费） bathhouse（月结余养不起维护费） community（月结余养不起维护费） solar（月结余养不起维护费） recycler（月结余养不起维护费） tower（没有触发） windmill（月结余养不起维护费） incinerator（没有触发） highschool（没有触发） hospital（没有触发） depot（没有触发） station（没有触发） zone:4（没有触发） expand（没有触发） taxes（没有触发） funding（没有触发） borrow（没有触发） repay（没有触发） sorting（没有触发） landfillPark（没有触发） installments（没有触发）
+未解锁 policehq firehq metro lighthouse citypark dock pier ferry gallery powerplant university tvtower airport
+
+## buses · 720 天 · standard
+d90 人口 145 资金 17638 水电 273/2000 幸福 0.33 需求 r0.27 c0.09 i0.01
+d180 人口 278 资金 17665 水电 524/2000 幸福 0.33 需求 r0.32 c0.13 i-0.10
+d270 人口 389 资金 15294 水电 717/2000 幸福 0.32 需求 r0.24 c0.14 i0.04
+d360 人口 494 资金 15370 水电 947/2000 幸福 0.31 需求 r0.33 c-0.00 i-0.06
+d450 人口 610 资金 12922 水电 1135/2000 幸福 0.29 需求 r0.24 c0.12 i0.03
+d540 人口 695 资金 11436 水电 1290/2000 幸福 0.28 需求 r0.24 c0.05 i0.05
+d630 人口 926 资金 119 水电 1668/2000 幸福 0.33 需求 r0.22 c0.07 i0.13
+d720 人口 1028 资金 9476 水电 1876/2000 幸福 0.32 需求 r0.25 c0.05 i0.07
+结果 人口 1028（城区） 资金 9476 幸福 0.32 缺水电 0 天 失败 0 次
+停住 资金不足@d626×4，资金不足@d631×10，资金不足@d642×18，资金不足@d661×23，资金不足@d693×14
+最长停住 无
+用过 utility×1 zone:1×421 zone:8×38 zone:2×45 storyChoice×12 zone:3×4 zone:9×12 road×77 event×5 bus×9 vehicles×1 tram×6 zone:5×5 zone:4×1 park×11 budget×2
+已解锁未用 police（月结余养不起维护费） fire（月结余养不起维护费） garbage（月结余养不起维护费） landfill（月结余养不起维护费） school（月结余养不起维护费） nursery（月结余养不起维护费） library（月结余养不起维护费） clinic（月结余养不起维护费） shrine（月结余养不起维护费） bathhouse（月结余养不起维护费） community（月结余养不起维护费） solar（月结余养不起维护费） recycler（月结余养不起维护费） tower（没有触发） windmill（月结余养不起维护费） incinerator（月结余养不起维护费） highschool（月结余养不起维护费） hospital（月结余养不起维护费） depot（月结余养不起维护费） station（月结余养不起维护费） zone:6（没有触发） zone:7（没有触发） road:avenue（没有触发） bridge（没有触发） expand（没有触发） lane（没有触发） taxes（没有触发） funding（没有触发） borrow（没有触发） repay（没有触发） sorting（没有触发） landfillPark（没有触发） installments（没有触发）
+未解锁 policehq firehq metro lighthouse citypark dock pier ferry gallery powerplant university tvtower airport
