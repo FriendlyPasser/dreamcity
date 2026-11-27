@@ -4,12 +4,14 @@ import { createNew } from '../src/terrain';
 import { newState, step, utilitySupply, serviceBudget, type SimState } from '../src/sim';
 import { applyEdit, type Edit } from '../src/edits';
 import { autoStep, AUTO_BUILD_STRATEGIES, type AutoBuildStrategy } from '../src/autobuild';
+import { skipReasons } from '../src/autobuildneeds';
 import { MILESTONES, canUse, type Unlock } from '../src/progress';
 import { createChallenge, startChallenge, challengeById, CHALLENGES, type ChallengeId } from '../src/challenges';
 import { census, computeDemand } from '../src/sim';
 import { levelFor } from '../src/progress';
 import type { City, Preset } from '../src/core';
 
+const WHY: Record<string, string> = { cash: '钱不够', surplus: '月结余养不起维护费', site: '找不到能建的位置' };
 export const EXEMPT_STALLS = ['资金不足', '挑战规则不允许', '等待生长'];
 const UNLOCKS = [...new Set(MILESTONES.flatMap(m => m.unlocks))] as Unlock[];
 // Everything else the city can do; available from day one unless listed in `needs`.
@@ -21,7 +23,7 @@ export function featuresOf(e: Edit, msg = ''): string[] {
  switch (e.t) {
   case 'service': return [e.kind, ...(e.installments ? ['installments'] : [])];
   case 'zone': return [`zone:${e.z}`];
-  case 'road': return [e.level === 2 ? 'road:avenue' : 'road', ...(msg.includes('是桥') ? ['bridge'] : [])];
+  case 'road': return [e.level === 3 ? 'road:avenue' : 'road', ...(msg.includes('是桥') ? ['bridge'] : [])];
   case 'stop': return [e.mode ?? 'bus'];
   case 'line': return [e.line.mode ?? 'bus'];
   case 'track': return ['tram'];
@@ -34,7 +36,7 @@ export type Stall = { reason: string; from: number; days: number };
 export type AutoplayReport = {
  map: string; days: number; pop: number; milestone: string; money: number; happiness: number;
  quarters: string[]; stalls: Stall[]; worstStall: Stall | null; utilityShortDays: number; failedEdits: number;
- usage: Record<string, number>; unused: string[]; locked: string[];
+ usage: Record<string, number>; unused: string[]; why: Record<string, string>; locked: string[];
 };
 
 export function autoplay(city: City, sim: SimState, map: string, days: number, strategy: AutoBuildStrategy = 'standard'): AutoplayReport {
@@ -63,6 +65,7 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
   map, days, pop: sim.pop, milestone: MILESTONES[sim.milestone].name, money: Math.round(sim.money), happiness: +sim.happiness.toFixed(2),
   quarters, stalls: stalls.filter(s => s.days > 1), worstStall, utilityShortDays, failedEdits, usage,
   unused: all.filter(f => unlocked(f) && !usage[f]), locked: all.filter(f => !unlocked(f)),
+  why: Object.fromEntries(all.filter(f => unlocked(f) && !usage[f]).map(f => [f, WHY[skipReasons(city).get(f) ?? ''] ?? '没有触发'])),
  };
 }
 
@@ -90,7 +93,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   console.log(`停住 ${r.stalls.map(s => `${s.reason}@d${s.from}×${s.days}`).join('，') || '无'}`);
   console.log(`最长停住 ${r.worstStall ? `${r.worstStall.reason} ${r.worstStall.days} 天` : '无'}`);
   console.log(`用过 ${Object.entries(r.usage).map(([k, v]) => `${k}×${v}`).join(' ')}`);
-  console.log(`已解锁未用 ${r.unused.join(' ') || '无'}`);
+  console.log(`已解锁未用 ${r.unused.map(f => `${f}（${r.why[f]}）`).join(' ') || '无'}`);
   console.log(`未解锁 ${r.locked.join(' ') || '无'}`);
  }
 }

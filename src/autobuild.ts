@@ -8,7 +8,8 @@ import { austerityBuildRefusal } from './loans';
 import { neighbours, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
 import { bridgeRoad, developmentRoad, repairRoad, roadReservations } from './autobuildroads';
-import { CHORES, borrowFor, facilities, first, powerSource, type AutoCtx } from './autobuildneeds';
+import { CHORES, borrowFor, facilities, first, powerSource, spare, type AutoCtx } from './autobuildneeds';
+import { transitStep } from './autobuildtransit';
 import { canExpand, expandLeft, expandPrice } from './terrain';
 import { canUse } from './progress';
 import { BLOCK } from './core';
@@ -184,7 +185,10 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   if(loan)return {edit:loan};
   return moneyPause(reserve,needsUtility?zh('水电站及维护'):zh('水电维护'));
  }
- if(!needsUtility && roads.length){const facility=facilities(ctx);if(facility)return {edit:facility};}
+ if(!needsUtility && roads.length){
+  const built=facilities(ctx) ?? transitStep(city,sim,a,spare(ctx));
+  if(built)return {edit:built};
+ }
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
  for(const z of freshStreet || !roads.length?[]:zones){
   let best=-1,score=Infinity;

@@ -2,7 +2,8 @@
 // street stories), and the purse (taxes, budgets, funding, loans). Each need looks at the city and returns one edit or nothing.
 import { City, ZONE_OF, housesPeople, specs, type Point, type ServiceKind } from './core';
 import { SERVICES, serviceBudget, type Analysis, type SimState } from './sim';
-import { facilityInfo, landReason, serviceSpot, type Edit, type Facility } from './edits';
+import { facilityInfo, landReason, roadPlan, serviceSpot, type Edit, type Facility } from './edits';
+import { roadPlanRule } from './challenges';
 import { canUse, type Unlock } from './progress';
 import { canInstall } from './installments';
 import { softById } from './events';
@@ -29,6 +30,11 @@ const RICH = 40000, POOR = 3000, LEAN_BUDGET = .8, MAX_TAX = BASE_TAX+4, MIN_TAX
 const misses = new WeakMap<City, Map<string, number>>();
 const waiting = (c: AutoCtx, key: string) => c.sim.day < (misses.get(c.city)?.get(key) ?? -1);
 const miss = (c: AutoCtx, key: string) => { let m = misses.get(c.city); if (!m) misses.set(c.city, m = new Map()); m.set(key, c.sim.day+RETRY_DAYS); };
+
+// Why each facility was last passed over ('cash', 'surplus', 'site'), for the autoplay report; the planner never reads it.
+const skipped = new WeakMap<City, Map<string, string>>();
+export const skipReasons = (city: City) => skipped.get(city) ?? new Map<string, string>();
+const skip = (c: AutoCtx, kind: string, why: string) => { let m = skipped.get(c.city); if (!m) skipped.set(c.city, m = new Map()); m.set(kind, why); };
 
 export const spare = (c: AutoCtx) => c.sim.free ? Infinity : c.sim.money-c.reserve-SPARE;
 
@@ -66,11 +72,11 @@ function build(c: AutoCtx, kind: Facility, tx: number, ty: number, spacing = 0):
  if (!canUse(c.sim, kind as Unlock) || waiting(c, key)) return;
  const { cost, upkeep } = facilityInfo(kind), money = spare(c);
  // Its upkeep has to fit last month's surplus: a city that builds on savings alone goes broke a year later.
- if (!c.sim.free && (c.sim.day < 30 || c.sim.lastIncome-c.sim.lastUpkeep < upkeep+KEEP)) return;
+ if (!c.sim.free && (c.sim.day < 30 || c.sim.lastIncome-c.sim.lastUpkeep < upkeep+KEEP)) { skip(c, kind, 'surplus'); return; }
  const installments = money < cost && canInstall(c.sim, cost) && money >= 0 && c.sim.installments.length < 2;
- if (money < cost && !installments) return 'save';
+ if (money < cost && !installments) { skip(c, kind, 'cash'); return 'save'; }
  const p = facilitySite(c, kind, tx, ty, false, spacing);
- if (!p) { miss(c, key); return; }
+ if (!p) { miss(c, key); skip(c, kind, 'site'); return; }
  return { t: 'service', kind, p, ...(installments ? { installments: true } : {}) };
 }
 
@@ -168,9 +174,27 @@ const purse: Chore = (_city, sim) => {
 
 /** Free or bookkeeping edits, done before anything is built (also in austerity: they are how a city gets out of it). */
 export const CHORES: readonly Chore[] = [chores, purse];
-/** Facilities, after water and power and before the next zone. */
+// The most congested street becomes a 大道 along its straight run: more room for cars, and the frontage a freight depot needs.
+const AVENUE = 3, JAMMED = 1.3, RUN = 12;
+function avenue(c: AutoCtx): Edit | undefined {
+ const { city, sim, a, n } = c;
+ let worst = -1, cost = JAMMED;
+ for (const i of c.roads) if (city.roads[i] === 1 && a.traffic.cost[i] > cost) { cost = a.traffic.cost[i]; worst = i; }
+ if (worst < 0) return;
+ const x = worst%n, y = (worst/n)|0, street = (x: number, y: number) => city.inside(x, y) && city.roads[y*n+x] === 1;
+ const horizontal = street(x-1, y) || street(x+1, y);
+ const [dx, dy] = horizontal ? [1, 0] : [0, 1];
+ let lo = 0, hi = 0;
+ while (lo < RUN/2 && street(x-dx*(lo+1), y-dy*(lo+1))) lo++;
+ while (hi < RUN/2 && street(x+dx*(hi+1), y+dy*(hi+1))) hi++;
+ const from = { x: x-dx*lo, y: y-dy*lo }, to = { x: x+dx*hi, y: y+dy*hi }, plan = roadPlan(city, sim.money, from, to, AVENUE);
+ if (!plan.ok || plan.fresh.length || roadPlanRule(city, sim, plan, AVENUE) || plan.cost > spare(c)) return;
+ return { t: 'road', a: from, b: to, level: AVENUE };
+}
+
+/** Facilities and road upgrades, after water and power and before the next zone. */
 export function facilities(c: AutoCtx): Edit | undefined {
  const gap = coverage(c);
- return gap === 'save' ? undefined : gap ?? catalogue(c);
+ return gap === 'save' ? undefined : gap ?? avenue(c) ?? catalogue(c);
 }
 export function first<A extends unknown[]>(needs: readonly ((...a: A) => Edit | undefined)[], ...a: A) { for (const need of needs) { const e = need(...a); if (e) return e; } }
