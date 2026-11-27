@@ -95,7 +95,9 @@ function residentialDensity(city:City,i:number):Zone{
 
 // Every kind of zone auto build lays; homes and shops pick their density per lot (zoneFor).
 const ZONES:readonly Zone[]=[1,2,3,7,8,9];
-const HIGH_VALUE=.6,LOW_VALUE=.25,WAIT_LOTS=24;
+// Residential land value sits around .29–.40 in auto-built towns (measured, docs/autobuild): the top tenth goes high-rise, the
+// bottom twentieth low-rise, once the town is past its first streets (a 街区).
+const HIGH_VALUE=.37,LOW_VALUE=.295,MIXED_DENSITY_POP=400,WAIT_LOTS=24;
 // The zone a lot counts toward when deciding whether more of it is needed (densities and 商住 share their base zone's demand).
 const BASE_ZONE:Record<Zone,Zone>={0:0,1:1,4:1,5:1,2:2,6:2,3:3,7:7,8:8,9:9};
 // Zoned lots that would grow today, per base zone. Every one rolls for a building each day, so these are what keeps a city
@@ -107,6 +109,7 @@ function waitingLots(city:City,sim:SimState,a:Analysis){
 }
 function zoneFor(city:City,sim:SimState,a:Analysis,z:Zone,i:number,strategy:AutoBuildStrategy):Zone{
  if(z===1 && strategy==='low-medium')return zoneRule(sim,4)?1:residentialDensity(city,i);
+ if(z===1 && sim.pop<MIXED_DENSITY_POP)return 1;
  if(z===1){const v=a.landValue[i];return v>HIGH_VALUE && canUse(sim,'tower') && !zoneRule(sim,5)?5:v<LOW_VALUE && !zoneRule(sim,4)?4:1;}
  if(z===2 && demandOf(sim.demand,1)>GROW_MIN_DEMAND && residentialDensity(city,i)===1 && !zoneRule(sim,6))return 6;
  return z;

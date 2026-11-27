@@ -11,7 +11,7 @@ import { GARBAGE } from './garbage';
 import { LOAN_TIERS, borrowRefusal } from './loans';
 import { BASE_TAX } from './sim';
 import { cloneTaxes } from './taxes';
-import { newFunding } from './funding';
+import { FUNDING_KEYS, newFunding } from './funding';
 
 export type AutoCtx = {
  city: City; sim: SimState; a: Analysis; n: number;
@@ -25,7 +25,7 @@ type Need = (c: AutoCtx) => Edit | undefined;
 type Chore = (city: City, sim: SimState) => Edit | undefined;
 
 const SPARE = 1500, KEEP = 50, RETRY_DAYS = 30, LOW_COVER = .2, MIN_UNCOVERED = 4;
-const RICH = 40000, POOR = 3000, LEAN_BUDGET = .8, MAX_TAX = BASE_TAX+4, MIN_TAX = BASE_TAX-2, RICH_BUDGET = 1.2;
+const RICH = 40000, POOR = 3000, FUND_SURPLUS = 300, LEAN_BUDGET = .8, MAX_TAX = BASE_TAX+4, MIN_TAX = BASE_TAX-2, RICH_BUDGET = 1.2;
 // A facility the planner looked for and could not place waits RETRY_DAYS before the next search (sites are the slow part).
 const misses = new WeakMap<City, Map<string, number>>();
 const waiting = (c: AutoCtx, key: string) => c.sim.day < (misses.get(c.city)?.get(key) ?? -1);
@@ -75,7 +75,8 @@ function build(c: AutoCtx, kind: Facility, tx: number, ty: number, spacing = 0):
  if (!c.sim.free && (c.sim.day < 30 || c.sim.lastIncome-c.sim.lastUpkeep < upkeep+KEEP)) { skip(c, kind, 'surplus'); return; }
  const installments = money < cost && canInstall(c.sim, cost) && money >= 0 && c.sim.installments.length < 2;
  if (money < cost && !installments) { skip(c, kind, 'cash'); return 'save'; }
- const p = facilitySite(c, kind, tx, ty, false, spacing);
+ // Street frontage fills with zones early, so a facility may also take zoned lots nothing has grown on.
+ const p = facilitySite(c, kind, tx, ty, false, spacing) ?? facilitySite(c, kind, tx, ty, true, spacing);
  if (!p) { miss(c, key); skip(c, kind, 'site'); return; }
  return { t: 'service', kind, p, ...(installments ? { installments: true } : {}) };
 }
@@ -167,9 +168,10 @@ const purse: Chore = (_city, sim) => {
   const k = kinds.find(k => k !== 'utility' && serviceBudget(sim, k) > 1) ?? kinds.find(k => k !== 'utility' && serviceBudget(sim, k) > LEAN_BUDGET);
   if (k) return { t: 'budget', kind: k, budget: serviceBudget(sim, k) > 1 ? 1 : LEAN_BUDGET };
  }
- const base = newFunding();
- if (sim.money > RICH && sim.funding.festival === base.festival) return { t: 'funding', key: 'festival', tier: 'low' };
- if (sim.money > RICH*2 && sim.funding.childcare === base.childcare) return { t: 'funding', key: 'childcare', tier: 'low' };
+ const base = newFunding(), surplus = sim.lastIncome-sim.lastUpkeep;
+ if (surplus > FUND_SURPLUS && sim.funding.festival === base.festival) return { t: 'funding', key: 'festival', tier: 'low' };
+ if (surplus > FUND_SURPLUS*2 && sim.funding.childcare === base.childcare) return { t: 'funding', key: 'childcare', tier: 'low' };
+ if (losing && broke) { const k = FUNDING_KEYS.find(k => k !== 'fare' && sim.funding[k] !== base[k]); if (k) return { t: 'funding', key: k, tier: base[k] }; }
 };
 
 /** Free or bookkeeping edits, done before anything is built (also in austerity: they are how a city gets out of it). */

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, type Kind } from '../src/core';
+import { City, ZONE_OF, type Kind } from '../src/core';
 import { newState, analyze, step, utilitySupply, GROW_MIN_DEMAND, POLLUTED_LOT, POLLUTION_EMISSIONS, lotBlock } from '../src/sim';
 import { applyEdit, roadPlan, serviceSpot } from '../src/edits';
 import { autoStep } from '../src/autobuild';
@@ -404,10 +404,11 @@ test('prospective utility roads on a 256 map stay below a 50 ms CPU budget',t=>{
  const access=roadAccess(city,3);
  for(let i=0;i<access.length;i++)if(access[i]>=0 && !city.roads[i])city.zones[i]=1;
  for(let x=33;x<45;x++)city.zones[128*256+x]=0;
- const before=city.serialize(),state=structuredClone(sim);autoStep(city,sim);
+ // The game hands auto build the worker's analysis (autobuildui), so the budget covers the planner alone.
+ const before=city.serialize(),state=structuredClone(sim),a=analyze(city,sim);autoStep(city,sim,'standard',a);
  const cpu:number[]=[],wall:number[]=[];
  for(let k=0;k<3;k++){
-  const start=process.cpuUsage(),at=performance.now(),r=autoStep(city,sim),used=process.cpuUsage(start);
+  const start=process.cpuUsage(),at=performance.now(),r=autoStep(city,sim,'standard',a),used=process.cpuUsage(start);
   cpu.push((used.user+used.system)/1000);wall.push(performance.now()-at);
   assert.ok('edit' in r);assert.equal(r.edit.t,'road');
  }
@@ -460,7 +461,7 @@ for(const preset of ['plain','valley','bay'] as const){
    const r=autoStep(city,sim);assert.ok('edit' in r,JSON.stringify(r));assert.ok(applyEdit(city,sim,r.edit).ok);step(city,sim);
   }
   assert.ok(sim.pop>0);assert.ok(sim.day<=60);assert.ok(city.zones.some(Boolean));
-  assert.deepEqual([...city.buildings.values()].filter(b=>!['home','shop','factory','tree'].includes(b.kind)).map(b=>b.kind),['utility']);
+  assert.deepEqual([...city.buildings.values()].filter(b=>!ZONE_OF[b.kind] && b.kind!=='tree').map(b=>b.kind),['utility'],'no facility but the plant in the first days');
   for(let k=0;k<120;k++){
    sim.demand={r:1,c:.2,i:.5};const r=autoStep(city,sim);if('pause' in r)break;
    if(r.edit.t==='zone')for(let y=r.edit.a.y;y<=r.edit.b.y;y++)for(let x=r.edit.a.x;x<=r.edit.b.x;x++)assert.ok(city.isOpen(x,y));
