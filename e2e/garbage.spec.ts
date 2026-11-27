@@ -46,7 +46,7 @@ test('垃圾：分类、预算、图层、四种设施与卡片 @layout',async({
   await page.click('#card-close');await game.look(landfill.x-4,landfill.y,2);await page.keyboard.press('h');
   await game.dc(()=>document.querySelector<HTMLButtonElement>('[data-speed="1"]')!.click());
   await expect.poll(()=>game.dc(d=>d.garbageTrucks)).toBeGreaterThan(0);
-  await page.screenshot({path:'/home/ubuntu/work/stage2.png'});
+  await page.screenshot({path:info.outputPath('stage2.png')});
  }
 });
 test('填埋场已满：从卡片改造成公园并撤销',async({page,game})=>{

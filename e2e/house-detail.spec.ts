@@ -37,9 +37,9 @@ test('住宅消费分段条与助学说明 @layout', async ({ page, game }, info
  const details = page.locator('[data-library] details');
  await expect(details).not.toHaveAttribute('open', '');
  await page.locator('.purchase-grid').scrollIntoViewIfNeeded();
- await page.screenshot({ path: `/home/ubuntu/shots/house-detail-${info.project.name}.png` });
+ await page.screenshot({ path: info.outputPath('house-detail.png') });
  await page.locator('[data-library]').scrollIntoViewIfNeeded();
- await page.screenshot({ path: `/home/ubuntu/shots/house-library-${info.project.name}.png` });
+ await page.screenshot({ path: info.outputPath('house-library.png') });
  await page.locator('[data-library] summary').click();
  await expect(details).toHaveAttribute('open', '');
  await expect(details).toContainText('只加快上升');

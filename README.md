@@ -12,7 +12,7 @@
 
 ## 本地运行
 
-需要 Node.js 22.12+（验证环境为 Node.js 25.9）。
+本地开发、构建和浏览器测试使用 Node.js 26.x LTS。使用 nvm 时，先运行 `nvm install 26` 和 `nvm use 26`。
 
 ```sh
 npm ci
