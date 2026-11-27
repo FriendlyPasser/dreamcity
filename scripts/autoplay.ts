@@ -1,7 +1,8 @@
 // Auto build, headless (#262): a fresh city runs with only 自动建设 on, one autoStep a day like the toolbar button, and the
 // report says where it stalled and which unlocked features it never used. `npm run autoplay -- <preset> <days> [strategy]`.
 import { createNew } from '../src/terrain';
-import { newState, step, utilitySupply, serviceBudget, type SimState } from '../src/sim';
+import { newState, step, utilitySupply, serviceBudget, type Analysis, type SimState } from '../src/sim';
+import { spawn } from 'node:child_process';
 import { applyEdit, type Edit } from '../src/edits';
 import { autoStep, AUTO_BUILD_STRATEGIES, type AutoBuildStrategy } from '../src/autobuild';
 import { skipReasons } from '../src/autobuildneeds';
@@ -41,9 +42,10 @@ export type AutoplayReport = {
 
 export function autoplay(city: City, sim: SimState, map: string, days: number, strategy: AutoBuildStrategy = 'standard'): AutoplayReport {
  const usage: Record<string, number> = {}, stalls: Stall[] = [], quarters: string[] = [];
- let open: Stall | null = null, utilityShortDays = 0, failedEdits = 0;
+ let open: Stall | null = null, utilityShortDays = 0, failedEdits = 0, a: Analysis | undefined;
  for (let d = 0; d < days; d++) {
-  const r = autoStep(city, sim, strategy);
+  // Like the game: auto build reads the analysis the last day's step made (the worker's snapshot), not a fresh one.
+  const r = autoStep(city, sim, strategy, a);
   if ('pause' in r) {
    if (open?.reason === r.pause) open.days++;
    else { open = { reason: r.pause, from: sim.day, days: 1 }; stalls.push(open); }
@@ -53,7 +55,7 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
    if (res.ok) for (const f of featuresOf(r.edit, res.msg)) usage[f] = (usage[f] ?? 0)+1;
    else failedEdits++;
   }
-  step(city, sim);
+  a = step(city, sim).analysis;
   const u = utilitySupply(city, serviceBudget(sim, 'utility'));
   if (u.capacity < u.demand) utilityShortDays++;
   if (sim.day%90 === 0) quarters.push(`d${sim.day} 人口 ${sim.pop} 资金 ${Math.round(sim.money)} 水电 ${u.demand}/${u.capacity} 幸福 ${sim.happiness.toFixed(2)} 需求 ${['r', 'c', 'i'].map(k => k+(sim.demand as Record<string, number>)[k].toFixed(2)).join(' ')}`);
@@ -85,6 +87,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
  const [map = 'plain', days = '3600', strategy = 'standard'] = process.argv.slice(2);
  if (!AUTO_BUILD_STRATEGIES.includes(strategy as AutoBuildStrategy)) throw new Error(`strategy: ${AUTO_BUILD_STRATEGIES.join(' | ')}`);
  const maps = map === 'all' ? ['plain', 'valley', 'bay', 'terrace'] : map === 'challenges' ? CHALLENGES.map(c => c.id) : [map];
+ // Several maps run side by side, one process each, and print in order.
+ if (maps.length > 1) {
+  const runs = maps.map(m => new Promise<string>(done => {
+   let out = '';
+   const child = spawn(process.execPath, [...process.execArgv, process.argv[1], m, days, strategy]);
+   child.stdout.on('data', b => out += b); child.stderr.on('data', b => out += b);
+   child.on('close', () => done(out));
+  }));
+  for (const out of await Promise.all(runs)) process.stdout.write(out);
+  process.exit(0);
+ }
  for (const m of maps) {
   const { city, sim } = freshCity(m), r = autoplay(city, sim, m, +days, strategy as AutoBuildStrategy);
   console.log(`\n## ${m} · ${r.days} 天 · ${strategy}`);
