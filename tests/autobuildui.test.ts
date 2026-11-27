@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AutoBuildUI } from '../src/autobuildui';
 import { City } from '../src/core';
-import { newState } from '../src/sim';
+import { newState, newBudgets } from '../src/sim';
 
 function pauseNote(){
  const attrs=new Map<string,string>();
@@ -56,13 +56,13 @@ test('pause detail toggles on activation, survives daily retries and exposes the
   note.onclick();assert.equal(note.textContent,'资金不足');assert.equal(note.getAttribute('aria-expanded'),'false');
   let stopped=0;const space={code:'Space',stopPropagation(){stopped++;}} as KeyboardEvent;
   note.onkeydown(space);note.onkeyup(space);assert.equal(stopped,2);
-  note.onclick();sim.austerity.active=true;sim.day++;ui.tick();
+  note.onclick();sim.austerity.active=true;sim.budgets=newBudgets(.8);sim.day++;ui.tick();
   assert.equal(note.textContent,'紧缩暂停建设');assert.equal(note.getAttribute('aria-expanded'),'false');assert.match(note.getAttribute('aria-label')!,/紧缩状态/);
   note.onclick();ui.stop();assert.equal(note.hidden,true);assert.equal(note.textContent,'');assert.equal(note.title,'');assert.equal(note.getAttribute('aria-label'),'');assert.equal(note.getAttribute('aria-expanded'),'false');
-  button.onclick();sim.austerity.active=false;sim.money=10000;sim.budgets.utility=0;sim.day++;ui.tick();
-  assert.equal(note.textContent,'缺水电');assert.equal(note.getAttribute('aria-label'),`缺水电：${note.title}`);assert.ok(!note.title.includes('缺水电'));
+  button.onclick();sim.austerity.active=false;sim.money=10000;sim.demand={r:0,c:0,i:0};sim.day++;ui.tick();
+  assert.equal(note.textContent,'暂时没有建设需求');assert.equal(note.getAttribute('aria-label'),`暂时没有建设需求：${note.title}`);assert.ok(!note.title.includes('暂时没有建设需求'));
   note.onclick();assert.equal(note.textContent,note.title);assert.equal(note.getAttribute('aria-label'),note.textContent);
   note.onclick();assert.ok(note.getAttribute('aria-label')!.startsWith(note.textContent));
-  sim.budgets.utility=1;sim.day++;ui.tick();assert.equal(note.hidden,true);assert.equal(note.title,'');assert.equal(note.getAttribute('aria-label'),'');
+  sim.demand={r:1,c:0,i:0};sim.day++;ui.tick();assert.equal(note.hidden,true);assert.equal(note.title,'');assert.equal(note.getAttribute('aria-label'),'');
  }finally{restore();}
 });

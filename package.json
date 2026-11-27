@@ -17,7 +17,8 @@
     "balance:challenges": "tsx scripts/challenges.ts",
     "test:e2e": "npm run build && playwright test",
     "check": "npm test && npm run test:e2e",
-    "perf": "tsx scripts/perf.ts"
+    "perf": "tsx scripts/perf.ts",
+    "autoplay": "tsx scripts/autoplay.ts"
   },
   "dependencies": {
     "pixi.js": "^8.14.0"

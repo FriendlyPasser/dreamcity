@@ -309,7 +309,7 @@ const toolsUI=ToolsUI({
  askChoice:(...args)=>cityUI.askChoice(...args)
 });
 hud.bindDemandTips();
-autoBuild=AutoBuildUI(()=>({city,sim,speed,seq:ledger.sentSeq}),edit);
+autoBuild=AutoBuildUI(()=>({city,sim,speed,seq:ledger.sentSeq,analysis}),edit);
 function mapChanged(){scene.cityVersion++;groundChunks.markChanges();if(tool==='service')refreshUnlocks();render();}
 const changed=mapChanged;
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;}

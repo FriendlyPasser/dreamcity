@@ -1,11 +1,11 @@
 import { zh, COLON } from './i18n';
 import { autoStep, AUTO_BUILD_STRATEGIES } from './autobuild';
 import type { City } from './core';
-import type { SimState } from './sim';
+import type { Analysis, SimState } from './sim';
 import type { Edit, EditResult } from './edits';
 import type { EditAck } from './confirm';
 
-export function AutoBuildUI(view:()=>{city:City;sim:SimState;speed:number;seq:number}, edit:(e:Edit)=>EditResult) {
+export function AutoBuildUI(view:()=>{city:City;sim:SimState;speed:number;seq:number;analysis?:Analysis|null}, edit:(e:Edit)=>EditResult) {
  const button=document.querySelector<HTMLButtonElement>('#auto-build')!, note=document.querySelector<HTMLButtonElement>('#auto-build-note')!;
  const picker=document.querySelector<HTMLSelectElement>('#auto-build-strategy')!, strategyKey='dreamcity.autoBuildStrategy';
  const stored=localStorage.getItem(strategyKey);
@@ -34,7 +34,7 @@ export function AutoBuildUI(view:()=>{city:City;sim:SimState;speed:number;seq:nu
   stop(){on=false;explain();pending.clear();paint();},
   ack(a:EditAck){if(!pending.delete(a.seq))return a;explain(a.result.ok?'':zh('建设受阻'),a.result.ok?'':a.result.msg??zh('暂时无法建设，请在下一天重试。'));return {...a,undo:undefined};},
   tick(){const v=view();if(!on || !v.speed || v.sim.day===day)return;day=v.sim.day;
-   const next=autoStep(v.city,v.sim,strategy);if('pause' in next){explain(zh(next.pause),next.detail);return;}
+   const next=autoStep(v.city,v.sim,strategy,v.analysis??undefined);if('pause' in next){explain(zh(next.pause),next.detail);return;}
    explain();edit(next.edit);pending.add(view().seq);
   }
  };
