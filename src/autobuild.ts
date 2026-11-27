@@ -1,13 +1,17 @@
 import { zh } from './i18n';
 import { City, ZONE_OF, housesPeople, yuan, specs, type Zone } from './core';
-import { demandOf, GROW_MIN_DEMAND, POLLUTION_EMISSIONS, ROAD_REACH, SERVICES, utilitySupply, serviceBudget, type SimState } from './sim';
+import { analyze, demandOf, lotBlock, GROW_MIN_DEMAND, POLLUTION_EMISSIONS, ROAD_REACH, SERVICES, utilitySupply, serviceBudget, type Analysis, type SimState } from './sim';
 import { landReason, serviceSpot, type Edit } from './edits';
 import { garbagePower } from './garbage';
 import { expandRule, zoneRule } from './challenges';
 import { austerityBuildRefusal } from './loans';
 import { neighbours, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
-import { developmentRoad, repairRoad, roadReservations } from './autobuildroads';
+import { bridgeRoad, developmentRoad, repairRoad, roadReservations } from './autobuildroads';
+import { CHORES, FACILITIES, borrowFor, first, powerSource, type AutoCtx } from './autobuildneeds';
+import { canExpand, expandLeft, expandPrice } from './terrain';
+import { canUse } from './progress';
+import { BLOCK } from './core';
 
 export const AUTO_BUILD_STRATEGIES = ['standard', 'green', 'low-medium'] as const;
 export type AutoBuildStrategy = typeof AUTO_BUILD_STRATEGIES[number];
@@ -25,7 +29,7 @@ function buffer(n:number) {
  };
 }
 
-type AutoPause = { pause: '资金不足' | '缺水电' | '暂时没有建设需求' | '挑战规则不允许' | '紧缩暂停建设' | '地块已用完，需要扩张地图' | '地块已用完' | '水面阻挡' | '建设受阻'; detail: string };
+type AutoPause = { pause: '资金不足' | '缺水电' | '暂时没有建设需求' | '挑战规则不允许' | '紧缩暂停建设' | '地块已用完，需要扩张地图' | '地块已用完' | '水面阻挡' | '建设受阻' | '等待生长'; detail: string };
 const pause=(reason:AutoPause['pause'],detail:string):AutoPause=>({pause:reason,detail});
 
 function developmentLand(city:City){
@@ -88,13 +92,49 @@ function residentialDensity(city:City,i:number):Zone{
  return sides.filter(Boolean).length>=2?1:4;
 }
 
-export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='standard'): { edit: Edit } | AutoPause {
+// Every kind of zone auto build lays; homes and shops pick their density per lot (zoneFor).
+const ZONES:readonly Zone[]=[1,2,3,7,8,9];
+const HIGH_VALUE=.6,LOW_VALUE=.25,WAIT_LOTS=24;
+// The zone a lot counts toward when deciding whether more of it is needed (densities and 商住 share their base zone's demand).
+const BASE_ZONE:Record<Zone,Zone>={0:0,1:1,4:1,5:1,2:2,6:2,3:3,7:7,8:8,9:9};
+// Zoned lots that would grow today, per base zone: while enough wait, more roads and zones only add upkeep.
+function waitingLots(city:City,sim:SimState,a:Analysis){
+ const out=new Array<number>(10).fill(0),n=city.size;
+ for(let i=0;i<n*n;i++){const z=city.zones[i] as Zone;if(z && !city.cells[i] && !city.roads[i] && !lotBlock(city,a,sim,i))out[BASE_ZONE[z]]++;}
+ return out;
+}
+function zoneFor(city:City,sim:SimState,a:Analysis,z:Zone,i:number,strategy:AutoBuildStrategy):Zone{
+ if(z===1 && strategy==='low-medium')return zoneRule(sim,4)?1:residentialDensity(city,i);
+ if(z===1){const v=a.landValue[i];return v>HIGH_VALUE && canUse(sim,'tower') && !zoneRule(sim,5)?5:v<LOW_VALUE && !zoneRule(sim,4)?4:1;}
+ if(z===2 && demandOf(sim.demand,1)>GROW_MIN_DEMAND && residentialDensity(city,i)===1 && !zoneRule(sim,6))return 6;
+ return z;
+}
+// The block to buy next: beside the open land, most dry land, nearest the town.
+function expansion(city:City,sim:SimState,reserve:number,distance:(x:number,y:number)=>number):Edit|undefined{
+ if(expandRule(sim) || expandLeft(city,sim.milestone)<=0 || (!sim.free && sim.money<expandPrice(city)+reserve))return;
+ const B=city.blocks;let best=-1,score=-Infinity;
+ for(let k=0;k<B*B;k++){
+  if(!canExpand(city,k))continue;
+  const x0=(k%B)*BLOCK,y0=((k/B)|0)*BLOCK;let dry=0;
+  for(let y=y0;y<y0+BLOCK;y+=2)for(let x=x0;x<x0+BLOCK;x+=2)if(!city.water(x,y))dry++;
+  const value=dry/(1+Math.sqrt(distance(x0+BLOCK/2,y0+BLOCK/2)));
+  if(dry && value>score){score=value;best=k;}
+ }
+ return best>=0?{t:'expand',block:best}:undefined;
+}
+
+export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='standard', analysis?:Analysis): { edit: Edit } | AutoPause {
+ const chore=first(CHORES,city,sim);
+ if(chore)return {edit:chore};
  const refusal = austerityBuildRefusal(sim);
  if (refusal) return pause('紧缩暂停建设',refusal);
- const demanded = ([1, 2, 3] as Zone[]).filter(z => demandOf(sim.demand,z)>GROW_MIN_DEMAND).sort((a, b) => demandOf(sim.demand, b)-demandOf(sim.demand, a));
- const zones = demanded.filter(z => !zoneRule(sim,z));
- const noDemand=()=>demanded.length?pause('挑战规则不允许',zoneRule(sim,demanded[0])):pause('暂时没有建设需求',zh('住宅、商业和工业需求均未达到建设门槛，需求回升后会自动重试。'));
- if (!zones.length && !city.zones.some(Boolean)) return noDemand();
+ const a = analysis ?? analyze(city, sim);
+ const demanded = ZONES.filter(z => demandOf(sim.demand,z)>GROW_MIN_DEMAND).sort((a, b) => demandOf(sim.demand, b)-demandOf(sim.demand, a));
+ const waiting = waitingLots(city,sim,a);
+ const allowed = demanded.filter(z => !zoneRule(sim,z));
+ const zones = allowed.filter(z => waiting[z]<WAIT_LOTS);
+ const growing=()=>pause('等待生长',zh`已划好的空地有 ${allowed.reduce((sum:number,z)=>sum+waiting[z],0)} 格可以生长，等它们住满再划新区。`);
+ const noDemand=()=>allowed.length?growing():demanded.length?pause('挑战规则不允许',zoneRule(sim,demanded[0])):pause('暂时没有建设需求',zh('住宅、商业和工业需求均未达到建设门槛，需求回升后会自动重试。'));
  const moneyPause=(cost:number,why:string)=>pause('资金不足',zh`资金不足，需 ${yuan(cost)}（${why}）。`);
  const n=city.size,land=developmentLand(city),{connected,roads,access,empty,available,reserved}=land,comp=roadComponents(city);
  const homes=buffer(n),polluters=buffer(n),radius=POLLUTION_EMISSIONS.factory!.radius;
@@ -115,7 +155,8 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  if(!count){cx=n/2;cy=n/2;count=1;}
  cx/=count||1;cy/=count||1;
  const distance=(x:number,y:number)=>(x-cx)**2+(y-cy)**2;
- const safe=(patch:number[])=>needsUtility || zones.some(z=>patch.every(i=>z===3?!unsafeIndustry[i]:z===1?!unsafeHome[i]:true));
+ const unsafeFor=(z:Zone)=>z===3 || z===7?unsafeIndustry:housesPeople(z)?unsafeHome:null;
+ const safe=(patch:number[])=>needsUtility || zones.some(z=>patch.every(i=>!unsafeFor(z)?.[i]));
  const wastePower=[...city.buildings.values()].some(b=>b.kind==='incinerator');
  const supply=utilitySupply(city,serviceBudget(sim,'utility'));
  const wasteBudget=serviceBudget(sim,'garbage');
@@ -123,21 +164,29 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   const promenades=city.roads.includes(4);
   supply.capacity+=garbagePower(city,wasteBudget,sim.sorting,promenades?roadAccess(city,ROAD_REACH,motorRoad):access,promenades?roadComponents(city,motorRoad):comp);
  }
- const needsUtility=supply.capacity<=supply.demand;
- if(!zones.length && !needsUtility)return noDemand();
+ const needsUtility=supply.capacity<=supply.demand && (supply.demand>0 || city.zones.some(Boolean) || zones.length>0);
  const reserve=SERVICES.utility.upkeep+(needsUtility?SERVICES.utility.cost:0);
+ const ctx:AutoCtx={city,sim,a,n,reserve,needsUtility,reserved,roads,access,connected,distance};
+ if(!zones.length && !needsUtility){const facility=roads.length?first(FACILITIES,ctx):undefined;return facility?{edit:facility}:noDemand();}
  const repair=repairRoad(city,sim,roads,connected,comp,empty,reserve,SERVICES.utility.upkeep);
  if(repair)return {edit:repair};
- if(sim.money<reserve)return moneyPause(reserve,needsUtility?zh('水电站及维护'):zh('水电维护'));
- if(needsUtility && serviceBudget(sim,'utility')<=0)return pause('缺水电',zh('水电经费为零，请先恢复水电经费；自动建设不会替你调整预算。'));
- const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
+ if(needsUtility && serviceBudget(sim,'utility')<1)return {edit:{t:'budget',kind:'utility',budget:1}};
  if(needsUtility && roads.length){
   const best=utilitySite(city,sim,land,distance);
   if(best>=0)return {edit:{t:'service',kind:'utility',p:{x:best%n,y:(best/n)|0}}};
+  const plant=sim.money>=reserve?powerSource(ctx,false):undefined;
+  if(plant)return {edit:plant};
  }
+ if(sim.money<reserve){
+  const loan=needsUtility && city.zones.some(Boolean)?borrowFor(sim,reserve):undefined;
+  if(loan)return {edit:loan};
+  return moneyPause(reserve,needsUtility?zh('水电站及维护'):zh('水电维护'));
+ }
+ if(!needsUtility && roads.length){const facility=first(FACILITIES,ctx);if(facility)return {edit:facility};}
+ const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
  for(const z of freshStreet || !roads.length?[]:zones){
   let best=-1,score=Infinity;
-  const unsafe=z===3?unsafeIndustry:z===1?unsafeHome:null;
+  const unsafe=unsafeFor(z);
   for (let i=0; i<n*n; i++) {
    const x=i%n,y=(i/n)|0;
    if (!available(x,y) || !available(x+1,y) || !available(x,y+1) || !available(x+1,y+1)) continue;
@@ -147,8 +196,8 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   }
   if(best>=0 && !needsUtility){
    if(strategy==='green'){const park=pocketPark(city,sim,land,unsafeHome,reserve,distance);if(park)return {edit:park};}
-   const x=best%n,y=(best/n)|0,low=z===1 && strategy==='low-medium' && !zoneRule(sim,4);
-   return {edit:{t:'zone',z:low?residentialDensity(city,best):z,a:{x,y},b:{x:x+1,y:y+1}}};
+   const x=best%n,y=(best/n)|0;
+   return {edit:{t:'zone',z:zoneFor(city,sim,a,z,best,strategy),a:{x,y},b:{x:x+1,y:y+1}}};
   }
  }
  const next=developmentRoad(city,sim,roads,empty,available,safe,reserved,distance,reserve,needsUtility?(path,cost)=>{
@@ -157,6 +206,10 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   return utilitySite(preview,{...sim,money:sim.money-cost},developmentLand(preview),distance)>=0;
  }:undefined);
  if(next.edit)return {edit:next.edit};
+ const cleared=needsUtility && sim.money>=reserve?powerSource(ctx,true):undefined;
+ if(cleared)return {edit:cleared};
+ const more=expansion(city,sim,reserve,distance) ?? bridgeRoad(city,sim,roads,empty,reserve);
+ if(more)return {edit:more};
  if(Number.isFinite(next.needed))return moneyPause(next.needed,zh('道路及后续水电维护'));
  let vacant=false,closed=false,water=false;
  for(let i=0;i<n*n;i++){

@@ -120,3 +120,22 @@ export function repairRoad(city:City,sim:SimState,roads:number[],connected:Uint8
   }
  }
 }
+
+const MAX_BRIDGE=16,LANDING=4;
+/** A straight road from the network across water to dry open land that nothing has claimed, shortest crossing first. */
+export function bridgeRoad(city:City,sim:SimState,roads:readonly number[],empty:(x:number,y:number)=>boolean,reserve:number):Edit|undefined{
+ const n=city.size;let best:Edit|undefined,score=Infinity;
+ for(const i of roads)for(const [dx,dy] of DIRECTIONS){
+  const x0=i%n+dx,y0=((i/n)|0)+dy;
+  if(!city.inside(x0,y0) || !city.water(x0,y0) || city.road(x0,y0))continue;
+  let k=0;while(k<MAX_BRIDGE && city.inside(x0+dx*k,y0+dy*k) && city.water(x0+dx*k,y0+dy*k))k++;
+  if(k>=MAX_BRIDGE || k>=score)continue;
+  let land=0;while(land<LANDING && empty(x0+dx*(k+land),y0+dy*(k+land)))land++;
+  if(land<LANDING)continue;
+  const a={x:x0,y:y0},b={x:x0+dx*(k+land-1),y:y0+dy*(k+land-1)},plan=roadPlan(city,sim.money,a,b,1);
+  if(!plan.ok || !plan.bridges || plan.closed || plan.steep || roadPlanRule(city,sim,plan,1))continue;
+  if(!sim.free && plan.cost+reserve+Math.ceil((k+land)*ROAD_LEVELS[1].upkeep)>sim.money)continue;
+  score=k;best={t:'road',a,b,level:1};
+ }
+ return best;
+}

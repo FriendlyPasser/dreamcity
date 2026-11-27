@@ -10,7 +10,7 @@ import { census, computeDemand } from '../src/sim';
 import { levelFor } from '../src/progress';
 import type { City, Preset } from '../src/core';
 
-export const EXEMPT_STALLS = ['资金不足', '挑战规则不允许'];
+export const EXEMPT_STALLS = ['资金不足', '挑战规则不允许', '等待生长'];
 const UNLOCKS = [...new Set(MILESTONES.flatMap(m => m.unlocks))] as Unlock[];
 // Everything else the city can do; available from day one unless listed in `needs`.
 const OTHER = ['zone:1', 'zone:2', 'zone:3', 'zone:4', 'zone:5', 'zone:6', 'zone:7', 'zone:8', 'zone:9', 'road', 'road:avenue', 'bridge', 'expand',
