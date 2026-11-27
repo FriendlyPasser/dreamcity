@@ -60,16 +60,15 @@ export function facilitySite(c: AutoCtx, kind: Facility, tx: number, ty: number,
  }
 }
 
-/** Build `kind` near (tx, ty) if the purse allows: outright, or in installments for a big one. */
-function build(c: AutoCtx, kind: Facility, tx: number, ty: number, spacing = 0): Edit | undefined {
+/** Build `kind` near (tx, ty) if the purse allows: outright, or in installments for a big one. 'save' when only cash is missing. */
+function build(c: AutoCtx, kind: Facility, tx: number, ty: number, spacing = 0): Edit | 'save' | undefined {
  const key = kind;
  if (!canUse(c.sim, kind as Unlock) || waiting(c, key)) return;
  const { cost, upkeep } = facilityInfo(kind), money = spare(c);
- // Savings have to carry the upkeep the surplus cannot for a year: a city that builds on savings alone goes broke.
- const short = Math.max(0, upkeep+KEEP-(c.sim.lastIncome-c.sim.lastUpkeep));
- if (!c.sim.free && (c.sim.day < 30 || money-Math.min(cost, money) < short*12)) return;
+ // Its upkeep has to fit last month's surplus: a city that builds on savings alone goes broke a year later.
+ if (!c.sim.free && (c.sim.day < 30 || c.sim.lastIncome-c.sim.lastUpkeep < upkeep+KEEP)) return;
  const installments = money < cost && canInstall(c.sim, cost) && money >= 0 && c.sim.installments.length < 2;
- if (money < cost && !installments) return;
+ if (money < cost && !installments) return 'save';
  const p = facilitySite(c, kind, tx, ty, false, spacing);
  if (!p) { miss(c, key); return; }
  return { t: 'service', kind, p, ...(installments ? { installments: true } : {}) };
@@ -81,12 +80,14 @@ function centre(c: AutoCtx) {
  return { x, y };
 }
 
-// Neighbourhood services: wherever enough homes sit outside a service's reach, build one beside the first such home.
-const COVERED: readonly ServiceKind[] = ['police', 'fire', 'school', 'clinic', 'garbage', 'park'];
-const coverage: Need = c => {
+// Neighbourhood services, most needed first: wherever enough homes sit outside a service's reach, build one beside the first such
+// home. A gap the city cannot pay for yet holds the cheaper ones below it, so the money is saved for it instead of spent on parks.
+const COVERED: readonly ServiceKind[] = ['police', 'fire', 'clinic', 'school', 'garbage', 'park'];
+const SPACING: Partial<Record<ServiceKind, number>> = { park: 1 };
+function coverage(c: AutoCtx): Edit | 'save' | undefined {
  const { city, a, n } = c;
  for (const kind of COVERED) {
-  if (!canUse(c.sim, kind) || serviceBudget(c.sim, kind) <= 0 || spare(c) < SERVICES[kind].cost) continue;
+  if (!canUse(c.sim, kind) || serviceBudget(c.sim, kind) <= 0) continue;
   let count = 0, best = Infinity, tx = 0, ty = 0;
   for (const b of city.buildings.values()) {
    if (!housesPeople(ZONE_OF[b.kind])) continue;
@@ -96,24 +97,25 @@ const coverage: Need = c => {
    const d = c.distance(b.x, b.y); if (d < best) { best = d; tx = b.x; ty = b.y; }
   }
   if (count < MIN_UNCOVERED) continue;
-  const e = build(c, kind, tx, ty, SERVICES[kind].radius/2); if (e) return e;
+  const e = build(c, kind, tx, ty, SERVICES[kind].radius*(SPACING[kind] ?? .5));
+  if (e) return e;
  }
-};
+}
 
 // Everything else the city can have, one of each once it is unlocked, in the order milestones unlock them.
 const ONE_EACH: readonly Facility[] = ['shrine', 'bathhouse', 'community', 'nursery', 'library', 'landfill', 'solar', 'recycler', 'windmill',
  'highschool', 'hospital', 'incinerator', 'depot', 'station', 'policehq', 'firehq', 'lighthouse', 'citypark', 'dock', 'pier', 'pier',
  'gallery', 'powerplant', 'university', 'tvtower', 'airport'];
-const catalogue: Need = c => {
+function catalogue(c: AutoCtx): Edit | undefined {
  const have = new Map<string, number>();
  for (const b of c.city.buildings.values()) have.set(b.kind, (have.get(b.kind) ?? 0)+1);
  const want = new Map<string, number>(), at = centre(c);
  for (const kind of ONE_EACH) {
   want.set(kind, (want.get(kind) ?? 0)+1);
   if ((have.get(kind) ?? 0) >= want.get(kind)!) continue;
-  const e = build(c, kind, at.x, at.y); if (e) return e;
+  const e = build(c, kind, at.x, at.y); if (e && e !== 'save') return e;
  }
-};
+}
 
 // Water and power: the first source that fits, on free land or (`zoned`) on zoned lots nothing has grown on.
 const POWER: readonly Facility[] = ['utility', 'powerplant', 'windmill', 'solar'];
@@ -141,15 +143,18 @@ const chores: Chore = (city, sim) => {
   if (b.kind === 'landfill' && (b.fill ?? 0) >= GARBAGE.landfillCap) return { t: 'landfillPark', id: b.id };
 };
 
-// The purse, looked at once a month: loans repaid when cash allows, taxes and budgets follow the balance.
+// The purse, looked at once a month: loans repaid when cash allows, budgets follow the balance. Taxes rise only to leave
+// austerity and fall back after: every point above the base rate costs residential demand (DEMAND.tax) for as long as it stays.
 const purse: Chore = (_city, sim) => {
  if (sim.free) return;
  const loan = sim.loans.find(l => sim.money-l.remaining >= RICH);
  if (loan) return { t: 'repay', id: loan.id };
  if (sim.day%30) return;
  const losing = sim.lastIncome < sim.lastUpkeep, t = sim.taxes;
- if (losing && (sim.money < POOR*3 || sim.austerity.active) && t.r < MAX_TAX) return { t: 'taxes', taxes: { ...cloneTaxes(t), r: t.r+1, c: t.c+1, i: t.i+1 } };
- if (!losing && sim.money > RICH && sim.happiness < .5 && t.r > MIN_TAX) return { t: 'taxes', taxes: { ...cloneTaxes(t), r: t.r-1, c: t.c-1, i: t.i-1 } };
+ const broke = sim.austerity.active || sim.money < 0;
+ if (losing && broke && t.r < MAX_TAX) return { t: 'taxes', taxes: { ...cloneTaxes(t), r: t.r+1, c: t.c+1, i: t.i+1 } };
+ const floor = sim.money > RICH && sim.happiness < .5 ? MIN_TAX : BASE_TAX;
+ if (!losing && !broke && sim.money > POOR && t.r > floor) return { t: 'taxes', taxes: { ...cloneTaxes(t), r: t.r-1, c: t.c-1, i: t.i-1 } };
  const kinds = Object.keys(SERVICES) as ServiceKind[];
  if (sim.money > RICH && !sim.austerity.active) { const k = kinds.find(k => serviceBudget(sim, k) < RICH_BUDGET); if (k) return { t: 'budget', kind: k, budget: RICH_BUDGET }; }
  if (losing && (sim.money < POOR || sim.austerity.active)) {
@@ -164,5 +169,8 @@ const purse: Chore = (_city, sim) => {
 /** Free or bookkeeping edits, done before anything is built (also in austerity: they are how a city gets out of it). */
 export const CHORES: readonly Chore[] = [chores, purse];
 /** Facilities, after water and power and before the next zone. */
-export const FACILITIES: readonly Need[] = [coverage, catalogue];
+export function facilities(c: AutoCtx): Edit | undefined {
+ const gap = coverage(c);
+ return gap === 'save' ? undefined : gap ?? catalogue(c);
+}
 export function first<A extends unknown[]>(needs: readonly ((...a: A) => Edit | undefined)[], ...a: A) { for (const need of needs) { const e = need(...a); if (e) return e; } }

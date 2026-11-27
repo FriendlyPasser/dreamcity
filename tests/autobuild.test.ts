@@ -169,7 +169,7 @@ test('budget pauses quote development costs, terrain pauses suggest expansion, a
  const city=new City(32),sim=newState(1);sim.demand={r:1,c:0,i:0};sim.money=3200;
  const r=autoStep(city,sim);assert.ok('pause' in r);assert.equal(r.pause,'资金不足');assert.match(r.detail,/3,\d+.*道路/);
  sim.money=3000;const utility=autoStep(city,sim);assert.ok('pause' in utility);assert.equal(utility.pause,'资金不足');assert.match(utility.detail,/3,200.*水电/);
- sim.money=10000;city.terrain.fill(1);const terrain=autoStep(city,sim);assert.ok('pause' in terrain);assert.equal(terrain.pause,'水面阻挡');assert.match(terrain.detail,/水面.*不会架桥/);
+ sim.money=10000;city.terrain.fill(1);const terrain=autoStep(city,sim);assert.ok('pause' in terrain);assert.equal(terrain.pause,'水面阻挡');assert.match(terrain.detail,/水面.*架桥/);
  city.terrain.fill(0);city.open.fill(0);const closed=autoStep(city,sim);assert.ok('pause' in closed);assert.equal(closed.pause,'地块已用完，需要扩张地图');assert.match(closed.detail,/未开放.*扩张/);
 });
 
@@ -426,7 +426,7 @@ test('every short pause reason describes its matching city state without mutatio
    for(let i=0;i<city.zones.length;i++)if(city.isOpen(i%256,(i/256)|0) && !city.roads[i] && !city.cells[i])city.zones[i]=2;
   },/未开放.*扩张/],
   ['地块已用完',({city})=>{for(let i=0;i<city.zones.length;i++)if(!city.roads[i] && !city.cells[i])city.zones[i]=2;},/整张地图已开放/],
-  ['水面阻挡',({city})=>{for(let i=0;i<city.terrain.length;i++)if(!city.roads[i] && !city.cells[i])city.terrain[i]=1;},/水面.*不会架桥/],
+  ['水面阻挡',({city})=>{for(let i=0;i<city.terrain.length;i++)if(!city.roads[i] && !city.cells[i])city.terrain[i]=1;},/水面.*架桥/],
   ['建设受阻',({city})=>{
    for(let i=0;i<city.zones.length;i++)if(!city.roads[i] && !city.cells[i])city.zones[i]=2;
    for(let x=2;x<14;x++)city.zones[9*16+x]=0;

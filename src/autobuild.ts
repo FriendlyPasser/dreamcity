@@ -8,7 +8,7 @@ import { austerityBuildRefusal } from './loans';
 import { neighbours, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
 import { bridgeRoad, developmentRoad, repairRoad, roadReservations } from './autobuildroads';
-import { CHORES, FACILITIES, borrowFor, first, powerSource, type AutoCtx } from './autobuildneeds';
+import { CHORES, borrowFor, facilities, first, powerSource, type AutoCtx } from './autobuildneeds';
 import { canExpand, expandLeft, expandPrice } from './terrain';
 import { canUse } from './progress';
 import { BLOCK } from './core';
@@ -97,7 +97,8 @@ const ZONES:readonly Zone[]=[1,2,3,7,8,9];
 const HIGH_VALUE=.6,LOW_VALUE=.25,WAIT_LOTS=24;
 // The zone a lot counts toward when deciding whether more of it is needed (densities and 商住 share their base zone's demand).
 const BASE_ZONE:Record<Zone,Zone>={0:0,1:1,4:1,5:1,2:2,6:2,3:3,7:7,8:8,9:9};
-// Zoned lots that would grow today, per base zone: while enough wait, more roads and zones only add upkeep.
+// Zoned lots that would grow today, per base zone. Every one rolls for a building each day, so these are what keeps a city
+// growing while no new lot can be found.
 function waitingLots(city:City,sim:SimState,a:Analysis){
  const out=new Array<number>(10).fill(0),n=city.size;
  for(let i=0;i<n*n;i++){const z=city.zones[i] as Zone;if(z && !city.cells[i] && !city.roads[i] && !lotBlock(city,a,sim,i))out[BASE_ZONE[z]]++;}
@@ -130,11 +131,12 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  if (refusal) return pause('紧缩暂停建设',refusal);
  const a = analysis ?? analyze(city, sim);
  const demanded = ZONES.filter(z => demandOf(sim.demand,z)>GROW_MIN_DEMAND).sort((a, b) => demandOf(sim.demand, b)-demandOf(sim.demand, a));
- const waiting = waitingLots(city,sim,a);
+ let waitingMemo:number[]|undefined;
+ const waiting=()=>waitingMemo??=waitingLots(city,sim,a);
  const allowed = demanded.filter(z => !zoneRule(sim,z));
- const zones = allowed.filter(z => waiting[z]<WAIT_LOTS);
- const growing=()=>pause('等待生长',zh`已划好的空地有 ${allowed.reduce((sum:number,z)=>sum+waiting[z],0)} 格可以生长，等它们住满再划新区。`);
- const noDemand=()=>allowed.length?growing():demanded.length?pause('挑战规则不允许',zoneRule(sim,demanded[0])):pause('暂时没有建设需求',zh('住宅、商业和工业需求均未达到建设门槛，需求回升后会自动重试。'));
+ const zones = allowed;
+ const growing=()=>pause('等待生长',zh`已划好的空地有 ${allowed.reduce((sum:number,z)=>sum+waiting()[z],0)} 格可以生长，等它们住满再划新区。`);
+ const noDemand=()=>demanded.length?pause('挑战规则不允许',zoneRule(sim,demanded[0])):pause('暂时没有建设需求',zh('住宅、商业和工业需求均未达到建设门槛，需求回升后会自动重试。'));
  const moneyPause=(cost:number,why:string)=>pause('资金不足',zh`资金不足，需 ${yuan(cost)}（${why}）。`);
  const n=city.size,land=developmentLand(city),{connected,roads,access,empty,available,reserved}=land,comp=roadComponents(city);
  const homes=buffer(n),polluters=buffer(n),radius=POLLUTION_EMISSIONS.factory!.radius;
@@ -167,7 +169,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  const needsUtility=supply.capacity<=supply.demand && (supply.demand>0 || city.zones.some(Boolean) || zones.length>0);
  const reserve=SERVICES.utility.upkeep+(needsUtility?SERVICES.utility.cost:0);
  const ctx:AutoCtx={city,sim,a,n,reserve,needsUtility,reserved,roads,access,connected,distance};
- if(!zones.length && !needsUtility){const facility=roads.length?first(FACILITIES,ctx):undefined;return facility?{edit:facility}:noDemand();}
+ if(!zones.length && !needsUtility){const facility=roads.length?facilities(ctx):undefined;return facility?{edit:facility}:noDemand();}
  const repair=repairRoad(city,sim,roads,connected,comp,empty,reserve,SERVICES.utility.upkeep);
  if(repair)return {edit:repair};
  if(needsUtility && serviceBudget(sim,'utility')<1)return {edit:{t:'budget',kind:'utility',budget:1}};
@@ -182,7 +184,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   if(loan)return {edit:loan};
   return moneyPause(reserve,needsUtility?zh('水电站及维护'):zh('水电维护'));
  }
- if(!needsUtility && roads.length){const facility=first(FACILITIES,ctx);if(facility)return {edit:facility};}
+ if(!needsUtility && roads.length){const facility=facilities(ctx);if(facility)return {edit:facility};}
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
  for(const z of freshStreet || !roads.length?[]:zones){
   let best=-1,score=Infinity;
@@ -218,7 +220,9 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   else if(empty(x,y))vacant=true;
   else if(city.water(x,y) && !city.roads[i] && !city.zones[i] && !city.at(x,y))water=true;
  }
+ const lots=!needsUtility && allowed.reduce((sum:number,z)=>sum+waiting()[z],0)>=WAIT_LOTS;
  if(vacant){
+  if(lots)return growing();
   if(needsUtility)return pause('缺水电',zh('水电供给不足，已开放空地仍在，但当前路网旁放不下水电站；请接通道路或调整已有布局。'));
   return pause('建设受阻',zh`已开放空地仍在，但${next.water || next.closed?zh('水面或未开放地块、'):''}已有布局或污染间距阻挡了安全的临街地块；请接通道路或调整布局。`);
  }
@@ -226,6 +230,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   const rule=expandRule(sim);
   return rule?pause('挑战规则不允许',zh`${rule}已开放的干地已用完，请调整已有布局。`):pause('地块已用完，需要扩张地图',zh('已开放的干地已用完，其余地块未开放；请在「扩张」购地。'));
  }
- if(water)return pause('水面阻挡',zh('剩余空地被水面阻挡，自动建设不会架桥；请手动接通可开发的干地。'));
+ if(lots)return growing();
+ if(water)return pause('水面阻挡',zh('剩余空地被水面阻挡，附近找不到能架桥的岸；请手动接通可开发的干地。'));
  return pause('地块已用完',zh('整张地图已开放，空地已被已有布局占用；请调整布局释放空间。'));
 }

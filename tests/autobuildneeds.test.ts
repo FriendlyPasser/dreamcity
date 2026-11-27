@@ -47,8 +47,8 @@ test('answers a waiting city event and a street story without the player', () =>
  assert.deepEqual(edit(autoStep(city, sim)), { t: 'storyChoice', building: 7, started: 3, act: 1, choice: sim.day%2 });
 });
 
-test('builds a police station by homes outside police reach once it is unlocked and savings carry its upkeep for a year', () => {
- const city = new City(32), sim = newState(1); sim.money = 4500; sim.demand = { r: 0, c: 0, i: 0 };
+test('builds a police station by homes outside police reach once it is unlocked and last month surplus keeps it', () => {
+ const city = new City(32), sim = newState(1); sim.money = 20000; sim.demand = { r: 0, c: 0, i: 0 };
  sim.day = 61; sim.lastIncome = 1000; sim.lastUpkeep = 950;
  for (let x = 0; x < 32; x++) city.roads[16*32+x] = 1;
  city.place('utility', 0, 17, 1);
@@ -57,8 +57,8 @@ test('builds a police station by homes outside police reach once it is unlocked 
  const police = (r: ReturnType<typeof autoStep>) => 'edit' in r && r.edit.t === 'service' && r.edit.kind === 'police';
  assert.ok(!police(autoStep(city, sim)), 'police is locked before 小村');
  sim.milestone = levelFor(50);
- assert.ok(!police(autoStep(city, sim)), '¥800 spare after building cannot carry a ¥100 monthly shortfall for a year');
- sim.money = 20000;
+ assert.ok(!police(autoStep(city, sim)), 'a ¥50 surplus cannot keep a ¥100 station');
+ sim.lastUpkeep = 600;
  const e = edit(autoStep(city, sim));
  assert.ok(e.t === 'service' && e.kind === 'police', JSON.stringify(e));
  assert.ok(applyEdit(city, sim, e).ok);
