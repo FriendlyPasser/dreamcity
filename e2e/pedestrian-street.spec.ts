@@ -42,7 +42,7 @@ test('build a waterfront promenade and see stonework replace the old road', asyn
   ctx.drawImage(img, 0, 0);
   const { data } = ctx.getImageData(p.x-24, p.y-11, 48, 22);
   let count = 0;
-  for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i]-221)<=4 && Math.abs(data[i+1]-192)<=4 && Math.abs(data[i+2]-155)<=4) count++;
+  for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i]-221)<=10 && Math.abs(data[i+1]-192)<=10 && Math.abs(data[i+2]-155)<=10) count++; // the paper grain (#274) shifts colours a few levels
   return count;
  }, { src: `data:image/png;base64,${png.toString('base64')}`, p });
  expect(stonePixels).toBeGreaterThan(20);

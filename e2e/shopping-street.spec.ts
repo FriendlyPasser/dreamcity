@@ -36,7 +36,7 @@ async function signPixels(page: Page, png: Buffer, point: { x: number; y: number
   const ctx = canvas.getContext('2d')!; ctx.drawImage(img, 0, 0);
   const { data } = ctx.getImageData(Math.round(x)-radius, Math.round(y)-Math.ceil(radius/2), radius*2, radius);
   let pixels = 0;
-  for (let i = 0; i < data.length; i += 4) if (data[i] === 0x31 && data[i+1] === 0x5d && data[i+2] === 0x50) pixels++;
+  for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i]-0x31) <= 10 && Math.abs(data[i+1]-0x5d) <= 10 && Math.abs(data[i+2]-0x50) <= 10) pixels++; // within the paper grain's shift (#274)
   return pixels;
  }, { url: `data:image/png;base64,${png.toString('base64')}`, ...point, radius });
 }

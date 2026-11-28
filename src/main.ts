@@ -69,7 +69,7 @@ import { challengeById } from './challenges';
 import { paintLocks, paintChallengeNote } from './challengeui';
 import { type Draft, type TransitMode } from './transitui';
 import type { LinePlan } from './transit';
-import { startView } from './terrain'; import { scenarioCenter } from './scenarios'; import { paintScenario, scenarioDialog } from './scenarioui';
+import { startView } from './terrain'; import { paperLayer } from './paper'; import { scenarioCenter } from './scenarios'; import { paintScenario, scenarioDialog } from './scenarioui';
 let resZone:Zone=1,indZone:Zone=3,roadLevel:RoadLevel=1;
 // The 树木 tool's option (#78): -1 a street tree, else a DECORS index.
 let green=-1;
@@ -107,7 +107,7 @@ const pedestrians=new Pedestrians(),follow=new FollowCam($('#follow-card'),$('#t
 const festive=new Festive(app.renderer,E2E?{resolution:1,antialias:false}:undefined);world.addChildAt(festive.ground,world.getChildIndex(objects));world.addChildAt(festive.air,world.getChildIndex(objects)+1);world.addChildAt(festive.glow,world.getChildIndex(festive.air)+1);app.stage.addChildAt(festive.sky,app.stage.getChildIndex(sky));
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 // Celebrations (#83, celebrate.ts): fireworks and confetti in screen space over everything, under the HUD.
-const celebLayer=new Graphics(),celeb=new Celebration(celebLayer);app.stage.addChild(celebLayer);let glow=0;
+const celebLayer=new Graphics(),celeb=new Celebration(celebLayer),paper=paperLayer();app.stage.addChild(celebLayer,paper.sprite);let glow=0;
 // Growth touches (#83 part 5, growth.ts): dust and sign flashes in world space just above the buildings. Off with reduced motion.
 const growthLayer=new Graphics(),growth=new Growth(growthLayer);world.addChildAt(growthLayer,world.getChildIndex(objects)+1);
 const landed=new Set<number>();
@@ -272,7 +272,7 @@ function applyLayerLight(){infoLayer.alpha=underground.on?0:layerFade.alpha;obje
 let renderedFacing:Facing=0;
 function render(){const facing=camera.facing??0,turned=facing!==renderedFacing;renderedFacing=facing;
  if(turned){groundChunks.reorient();vehicles.redraw(city,city.size,facing);ambience.resetSmoke();hud.paintProblems();}
- scene.paintSky();applyLayerLight();if(layer==='workAccess')workAccess.paint(city,analysis?.traffic.employment??null,facing);cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);groundChunks.paintGround(turned);paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on,project(facing));scene.updateObjects();scene.paintTrashBags();scene.paintStreetNames();paintFestive();toolsUI.paintHover();updateHud();}
+ scene.paintSky();applyLayerLight();if(layer==='workAccess')workAccess.paint(city,analysis?.traffic.employment??null,facing);cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);paper.place(camera);groundChunks.paintGround(turned);paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on,project(facing));scene.updateObjects();scene.paintTrashBags();scene.paintStreetNames();paintFestive();toolsUI.paintHover();updateHud();}
 function setTransitionMs(ms:number){const duration=Number.isFinite(ms)?Math.max(0,ms):0;scene.transitionMs=groundChunks.transitionMs=duration;layerFade.scale=duration/3000;ambience.lightTransitionMs=duration/3;layerFade.update(0);}
 setTransitionMs(E2E?0:3000);
 function finishTransitions(){scene.updateObjects();groundChunks.finishTransitions();scene.finishTransitions();render();}

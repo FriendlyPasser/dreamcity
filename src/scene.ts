@@ -1,7 +1,7 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import { City, uniso, surfaceElev, type Building, type Point } from './core';
 import { project, orderBuildings, viewDepth, viewFootprint, type Camera } from './camera';
-import { ArtCache, BuildingSprite, artKey, isSeamlessPlot, plotMaskOf, INK, mix, LIGHTHOUSE_LANTERN, type Caster } from './art';
+import { ArtCache, BuildingSprite, artKey, hasFarArt, isSeamlessPlot, plotMaskOf, INK, mix, LIGHTHOUSE_LANTERN, type Caster } from './art';
 import { paintShadows } from './shadows';
 import { depthItems, depthSlot, transitDepthBounds, type DepthItem } from './depth';
 import { ROAD_REACH, type SimState, type Analysis } from './sim';
@@ -24,7 +24,7 @@ import type { FollowSubject } from './followcam';
 import { reflectedLight, shoreTiles, type WaterLight } from './waterfx';
 import { chimneyActive } from './ambience';
 
-export type Shown={sprite:BuildingSprite;flag:BuildingSprite|null;flags:Texture[]|null;lit:BuildingSprite|null;key:string;bx:number;by:number;h:number;chimneys:Point[];cast:Caster};
+export type Shown={sprite:BuildingSprite;flag:BuildingSprite|null;flags:Texture[]|null;lit:BuildingSprite|null;key:string;bx:number;by:number;h:number;chimneys:Point[];cast:Caster;far:boolean};
 type TexturePixels={pixels:Uint8Array | Uint8ClampedArray;width:number;height:number};
 export const brighten=(c:number,k:number)=>{const m=(s:number)=>Math.round(((c>>s)&255)*(1-k)+255*k);return m(16)<<16|m(8)<<8|m(0);};
 export const SCENE=[0xfdfaf3,0xf7f2e6],hexs=(n:number)=>'#'+n.toString(16).padStart(6,'0');
@@ -127,13 +127,18 @@ export function Scene(view:SceneView,actions:SceneActions){
    if(alpha>0)reflectedLight(g,light,tiles,waterTime,Math.min(night,alpha)*(night-.1)/.9);
   }
  }
- const lookOf=(b:Building)=>b.kind==='station'?{...b,railAxis:(b.x===0||b.x+b.w===view.city.size?'x':'y') as 'x'|'y'}:isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(view.city,b)}:
+ // Far art from zoom .42 down, back to full detail above .48 (#274); the gap keeps a zoom near the edge from rebaking every frame.
+ let farArt=false,lodPending=false;
+ const LOD_BAKES=24;
+ const lookOf=(b:Building)=>farArt?{...plainLook(b),far:true}:plainLook(b);
+ const plainLook=(b:Building)=>b.kind==='station'?{...b,railAxis:(b.x===0||b.x+b.w===view.city.size?'x':'y') as 'x'|'y'}:isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(view.city,b)}:
   (b.kind==='shop'||b.kind==='mixed')&&pedestrianFrontage(view.city,b)?{...b,promenade:true}:
   (b.thrivingDays??0)>=THRIVING_DAYS&&streetLayout(false).fronts.has(b.id)?{...b,shoppingFront:true}:b;
  function updateObjects(){
   const previousSeason=lastSeason,seasonChanged=lastSeason!==view.season;lastSeason=view.season;
   for(const [id,s]of old)if(!view.sprites.has(id)||view.sprites.get(id)!.sprite.destroyed)fades.finish(id);
-  const facing=view.camera.facing??0,b=actions.visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${view.season}|${facing}|${view.night>0||view.glow>0}`;
+  if(view.camera.zoom<.42)farArt=true;else if(view.camera.zoom>.48)farArt=false;
+  const facing=view.camera.facing??0,b=actions.visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${view.season}|${facing}|${farArt}|${view.night>0||view.glow>0}`;
   if(key===objectsKey){applyLight();return;}objectsKey=key;
   if(sortedKey!==`${cityVersion}|${view.season}|${facing}`){sortedKey=`${cityVersion}|${view.season}|${facing}`;
    sortedAll=orderBuildings([...view.city.buildings.values()],facing);
@@ -153,11 +158,17 @@ export function Scene(view:SceneView,actions:SceneActions){
   for(const e of sortedAll)if(e.x+e.w>=b.x0&&e.x<=b.x1&&e.y+e.d>=b.y0&&e.y<=b.y1)view.ordered.push(e);
   items=depthItems(view.ordered,facing);
   maxItemSpan=items.reduce((max,{box})=>Math.max(max,box.w+box.d),0);
+  // Crossing the far-art zoom swaps a few dozen textures a frame; the rest keep their current art until transitionFrame comes back.
+  let bakes=0;lodPending=false;
   for(const bd of view.ordered){
    let s=view.sprites.get(bd.id);
+   if(s&&s.far!==farArt&&hasFarArt(bd.kind)){
+    if(bakes<LOD_BAKES||view.cache.has(artKey(lookOf(bd),view.season,actions.facadeOf(),view.camera.facing))){bakes++;destroy(s);view.sprites.delete(bd.id);s=undefined;needsPrune=true;}
+    else lodPending=true;
+   }
    if(!s||(!s.lit&&(view.night>0||view.glow>0))){
     const o=iso(bd.x,bd.y,view.city.elev(bd.x,bd.y)),look=lookOf(bd);
-    if(!s){const art=view.cache.get(look,view.season,actions.facadeOf(),view.camera.facing);s={sprite:new BuildingSprite(art,o),flag:null,flags:null,lit:null,key:artKey(look,view.season,actions.facadeOf(),view.camera.facing),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height,chimneys:(art.chimneys??[]).map(p=>({x:o.x+p.x,y:o.y+p.y})),cast:art.cast};
+    if(!s){const art=view.cache.get(look,view.season,actions.facadeOf(),view.camera.facing);s={sprite:new BuildingSprite(art,o),flag:null,flags:null,lit:null,key:artKey(look,view.season,actions.facadeOf(),view.camera.facing),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height,chimneys:(art.chimneys??[]).map(p=>({x:o.x+p.x,y:o.y+p.y})),cast:art.cast,far:farArt};
      if(art.flags){s.flags=[art.flags[0].texture,art.flags[1].texture];s.flag=new BuildingSprite(art.flags[0],o);}view.sprites.set(bd.id,s);}
     if(!s.lit&&(view.night>0||view.glow>0)){const lit=view.cache.lit(look,view.season,actions.facadeOf(),view.camera.facing);if(lit)s.lit=new BuildingSprite(lit,o);}
    }
@@ -395,7 +406,7 @@ export function Scene(view:SceneView,actions:SceneActions){
  return {
   set transitionMs(ms:number){transitionMs=ms;},
   get activeFades(){return fades.size;},
-  transitionFrame(dt:number){fades.update(dt);if(needsPrune)prune();},
+  transitionFrame(dt:number){fades.update(dt);if(lodPending){objectsKey='';updateObjects();}else if(needsPrune)prune();},
   finishTransitions(){fades.finishAll();if(needsPrune)prune();xray.settle();applyLight();},
   settleXray(){xray.settle();},
   updateObjects,

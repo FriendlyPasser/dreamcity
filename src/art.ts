@@ -48,6 +48,9 @@ const wallQuad=(side:Axis,x:number,y:number,u0:number,u1:number,z0:number,z1:num
 // Side layers filled while drawing one building: lit windows for night, and two bunting frames that flutter.
 let glow:Graphics|null=null,flags:Graphics[]|null=null,signs:Point[]|null=null;
 let chimneys:Point[]|null=null,cast:Caster=null;
+// Far art (#274): from far out a building keeps its outline, wall and roof colours, awnings and night windows; windows,
+// balconies, laundry and roof props are left out because their lines turn into grey noise at that size.
+let far=false;
 const mark=(p:Point)=>{signs?.push({x:p.x,y:p.y});};
 const LIT=0xffd98a;
 function light(pts:Point[]){if(!glow||!pts.length)return;const c=pts.reduce((a,p)=>({x:a.x+p.x/pts.length,y:a.y+p.y/pts.length}),{x:0,y:0});
@@ -100,6 +103,7 @@ function windows(g:Graphics,side:'L'|'R',x:number,y:number,len:number,floors:num
  for(let f=from;f<floors;f++)for(let i=0;i<cols;i++){
   const z=BASE+f*FLOOR+5,u=(i+.5)*gap-ww/2,r=rand();
   if(!visible)continue;
+  if(far){if(r<.6)light(wallQuad(side,x,y,u,u+ww,z,z+11,normal));continue;}
   const glass=r<.16?0xffe7a3:left?0xe2e7ea:0xc9d2dc;
   polygon(g,wallQuad(side,x,y,u,u+ww,z,z+11,normal),glass,1.4);
   if(r>=.16&&r<.5){const a=wallQuad(side,x,y,u+.05,u+.11,z+3,z+9,normal);polygon(g,a,0xffffff,false,.75);} // glint
@@ -160,15 +164,28 @@ export function plotMaskOf(city: Pick<City, 'at'>, b: Pick<Building, 'x' | 'y' |
  if ((mask & (1 << (2 * w - 1))) && (mask & (1 << (2 * w + 2 * d - 1))) && same(x + w, y + d)) mask |= 1 << (c + 3);
  return mask;
 }
-export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number;wealth?:WealthTier;plotMask?:PlotMask;railAxis?:'x'|'y';fill?:number;shoppingFront?:boolean;promenade?:boolean};
+export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{far?:boolean;id?:number;wealth?:WealthTier;plotMask?:PlotMask;railAxis?:'x'|'y';fill?:number;shoppingFront?:boolean;promenade?:boolean};
 export const factoryStyle=(b:Pick<Look,'id'|'variant'>)=>(Math.abs(b.id??0)+b.variant)%4;
 export function drawBuilding(b:Look,season:Season='autumn',facade=false,angle:Facing=0):BuildingArt{
  const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()],signs:[],chimneys:[],cast:null};
- glow=out.glow;flags=out.flags;signs=out.signs;chimneys=out.chimneys;cast=null;facing=angle;iso=project(angle);
- try{drawInto(out.g,b,season,facade);out.cast=cast;}finally{glow=null;flags=null;signs=null;chimneys=null;cast=null;facing=0;iso=project();}
+ glow=out.glow;flags=out.flags;signs=out.signs;chimneys=out.chimneys;cast=null;far=!!b.far&&hasFarArt(b.kind);facing=angle;iso=project(angle);
+ try{drawInto(out.g,b,season,facade);out.cast=cast;inkWeights(out.g,b);}finally{glow=null;flags=null;signs=null;chimneys=null;cast=null;far=false;facing=0;iso=project();}
  return out;
 }
 const ROOFS=[0xd9806f,0x7f8fc9,0x6fae9c];
+// Homes, shops and mixed-use: the art that has a far version (windows and roof props left out). Everything else draws the same at every zoom.
+export const hasFarArt=(k:Kind)=>!isService(k)&&!isLandmark(k)&&!isLarge(k)&&!isWaste(k)&&!isCulture(k)&&!isClean(k)&&
+ !['tree','decor','university','depot','dock','station','pier','airport','library','nursery','park','farm','forest','stop','tramstop','metrostation','factory','lab'].includes(k);
+// Ink weights (#274): silhouettes get a heavier line, inner details a finer one, and each stroke wavers a little as if hand drawn.
+// Seeded by the look so a texture comes out the same every time it is baked.
+function inkWeights(g:Graphics,b:Look){
+ const q=seeded(b.color*7+b.variant*13+b.floors*31+b.w*3+b.d*5+1);
+ for(const ins of g.context.instructions){
+  if(ins.action!=='stroke')continue;
+  const st=ins.data.style,w=st.width;
+  st.width=(w>=1.5?w*1.3:w*.7)*(.92+q()*.16);
+ }
+}
 function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  // A shop kind brings its own wall colour, so the colour drops out of the texture key (artKey).
  const shop=SHOPS[shopIndex(b)];if(shop)b={...b,color:shop.wall};
@@ -206,7 +223,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  // Mixed-use always has shops on the ground floor; cottages never do.
  const shopFront=b.kind==='shop'||b.kind==='mixed'||(b.variant===1&&b.kind!=='cottage'),corner=(b.kind==='shop'||b.kind==='mixed')&&b.variant===2&&d>.7;
  const gable=(b.kind==='home'&&b.floors<=2&&b.variant===2)||b.kind==='cottage',extras=b.floors>=3?1:2;
- if(wealth==='poor')drawPatches(g,x0,y0,w,d,h,wallCol,shopFront,corner,gable,b.color*31+b.variant*7+b.floors);
+ if(wealth==='poor'&&!far)drawPatches(g,x0,y0,w,d,h,wallCol,shopFront,corner,gable,b.color*31+b.variant*7+b.floors);
  windows(g,'L',x0,yl,w,b.floors,shopFront?1:0,rand,extras,wealth);
  windows(g,'R',xr,y0,d,b.floors,corner?1:0,rand,0,wealth);
  if(!wallVisible('L'))windows(g,'L',x0,y0,w,b.floors,0,seeded(b.color*31+b.variant*7),0,wealth,-1);
@@ -219,7 +236,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
   storefront(g,'L',x0,yl,w,top,warm);
   awning(g,'L',x0,yl,.08,w-.08,top-6,shop.awning,shop.style);
   if(corner){storefront(g,'R',xr,y0,d,top,warm);awning(g,'R',xr,y0,.08,d-.08,top-6,shop.awning,shop.style);}
-  if(wallVisible('L')){shopSign(g,shop,x0,yl,w,top);shopProps(g,shop,x0,yl,w,top);}
+  if(wallVisible('L')){shopSign(g,shop,x0,yl,w,top);if(!far)shopProps(g,shop,x0,yl,w,top);}
   if(warm){shopLanterns(g,'L',x0,yl,w,top,b.promenade);if(corner)shopLanterns(g,'R',xr,y0,d,top,b.promenade);}
   // Taller shops and mixed-use towers also hang a tall sign off the front corner.
   if(wallVisible('L')&&b.floors>=(b.kind==='shop'?2:3))tallSign(g,shop,xr,yl,top+8,Math.min(h-3,top+8+FLOOR*1.6));
@@ -236,21 +253,19 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
   polygon(g,wallQuad('L',x0,yl,u-.06,u+.34,15,17),0xfdfaf2,1.2);
   const p=iso(x0+u+.36,yl+.02,13);g.circle(p.x,p.y,1.8).fill(0xfdfaf2).stroke({color:INK,width:.8});glow?.circle(p.x,p.y,4).fill({color:LIT,alpha:.55});
  }
- if(wealth==='poor')drawLaundry(g,x0,y0,w,d,b.floors,shopFront,corner,extras,b.color*17+b.variant*13);
+ if(wealth==='poor'&&!far)drawLaundry(g,x0,y0,w,d,b.floors,shopFront,corner,extras,b.color*17+b.variant*13);
  if(gable)return pitchedRoof(g,x0,y0,w,d,h,wallCol,b.color,rand,true);
  if(wealth==='rich'){
   polygon(g,wallQuad('L',x0,yl,0,w,h-2.5,h),0xfdfaf2,.8);
   polygon(g,wallQuad('R',xr,y0,0,d,h-2.5,h),0xfdfaf2,.8);
  }
  // Roof: inner parapet line, then props.
- const ins=.1,R=(px:number,py:number)=>iso(px,py,h);
+ const ins=.1,R=(px:number,py:number)=>iso(px,py,h),tower=b.floors>=4;
+ if(far){if(tower)beacon(g,x0,yl,h);return;}
  g.poly([R(x0+ins,y0+ins),R(xr-ins,y0+ins),R(xr-ins,yl-ins),R(x0+ins,yl-ins)].flatMap(p=>[p.x,p.y])).stroke({color:INK,width:1,alpha:.35});
- const tower=b.floors>=4;
  for(const prop of roofProps(b))ROOF_ART[prop](g,x0,y0,w,d,h,rand);
  if(tower){
-  // Antenna with a beacon; the beacon glows at night.
-  const a=iso(x0+.2,yl-.25,h),e=iso(x0+.2,yl-.25,h+26);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:1.4});
-  g.moveTo(e.x-4,e.y+6).lineTo(e.x+4,e.y+6).stroke({color:INK,width:1});g.circle(e.x,e.y,1.8).fill(RED);glow?.circle(e.x,e.y,4).fill({color:RED,alpha:.7});
+  beacon(g,x0,yl,h);
   if(b.variant===0){const q=iso(xr-.3,yl-.3,h+6);g.moveTo(q.x,q.y+6).lineTo(q.x,q.y).stroke({color:INK,width:1.2});g.ellipse(q.x,q.y-2,5,3.5).fill(0xf3f1ee).stroke({color:INK,width:1});}
  }
  // Mid-game「绿意满城」: a continuous planter along the front parapet (#31).
@@ -338,6 +353,11 @@ function hangLine(g:Graphics,side:'L'|'R',x:number,yWall:number,yOut:number,u0:n
   g.poly([px-hw,py,px+hw,py,px+bw,py+gh,px-bw,py+gh]).fill(col).stroke({color:INK,width:.9,join:'round'});
  }
 }
+// Antenna with a beacon; the beacon glows at night.
+function beacon(g:Graphics,x0:number,yl:number,h:number){
+ const a=iso(x0+.2,yl-.25,h),e=iso(x0+.2,yl-.25,h+26);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:1.4});
+ g.moveTo(e.x-4,e.y+6).lineTo(e.x+4,e.y+6).stroke({color:INK,width:1});g.circle(e.x,e.y,1.8).fill(RED);glow?.circle(e.x,e.y,4).fill({color:RED,alpha:.7});
+}
 function drawLaundry(g:Graphics,x0:number,y0:number,w:number,d:number,floors:number,shopFront:boolean,corner:boolean,extras:number,seed:number){
  const xr=x0+w,yl=y0+d,from=shopFront?1:0,to=Math.min(floors,shopFront?3:2);
  for(let f=from;f<to;f++){
@@ -373,6 +393,7 @@ function tallSign(g:Graphics,s:Shop,xr:number,yl:number,z0:number,z1:number){
 }
 // A picture on the sign instead of lettering, about 10 px across, centred on (x, y).
 function icon(g:Graphics,k:Shop['icon'],x:number,y:number){
+ if(far)return;
  const S={color:INK,width:.8},C=0xfdfaf2;
  switch(k){
   case 'bread':g.ellipse(x,y,4.6,2.8).fill(0xe8b56e).stroke(S);for(const d of [-2,0,2])g.moveTo(x+d-.8,y-1.6).lineTo(x+d+.8,y+1.2).stroke({color:C,width:.9});break;
@@ -1310,6 +1331,7 @@ export const artKey=(b:Look,season:Season,facade=false,angle:Facing=0)=>{
  if(isWaste(b.kind))parts.push(season,b.kind==='landfill'?landfillStage(b.fill??0):'');
  if(wk)parts.push(wk);
  if(angle)parts.push(`r${angle}`);
+ if(b.far&&hasFarArt(b.kind))parts.push('lo');
  if(isSeamlessPlot(b.kind)&&b.plotMask)parts.push(`m${b.plotMask.toString(36)}`);
  return parts.join('/');
 };
@@ -1318,15 +1340,17 @@ export class ArtCache {
  private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null;signs:Point[];chimneys:Point[];cast:Caster}>();
  private textures=0;
  constructor(private app:Application,private bakeOpts:{resolution?:number;antialias?:boolean}={}){}
- private bake(g:Graphics):Tex|null{const b=g.getLocalBounds();if(!b.width){g.destroy();return null;}const t={texture:this.app.renderer.generateTexture({target:g,frame:new Rectangle(b.x,b.y,b.width,b.height),resolution:this.bakeOpts.resolution??2,antialias:this.bakeOpts.antialias??true}),x:b.x,y:b.y};g.destroy();this.textures++;return t;}
+ // Far art is only ever shown zoomed out, so it bakes at half the texels.
+ private bake(g:Graphics,far=false):Tex|null{const b=g.getLocalBounds();if(!b.width){g.destroy();return null;}const res=this.bakeOpts.resolution??2,t={texture:this.app.renderer.generateTexture({target:g,frame:new Rectangle(b.x,b.y,b.width,b.height),resolution:far?Math.min(1,res):res,antialias:this.bakeOpts.antialias??true}),x:b.x,y:b.y};g.destroy();this.textures++;return t;}
  get(b:Look,season:Season,facade=false,angle:Facing=0){
   const key=artKey(b,season,facade,angle);let v=this.cache.get(key);
-  if(!v){const art=drawBuilding(b,season,facade,angle),main=this.bake(art.g)!,f=art.flags.map(g=>this.bake(g));
+  if(!v){const art=drawBuilding(b,season,facade,angle),far=!!b.far&&hasFarArt(b.kind),main=this.bake(art.g,far)!,f=art.flags.map(g=>this.bake(g,far));
    if(b.kind==='tree'&&angle){const p=project(angle)(.5,.5);main.x+=p.x;main.y+=p.y-16;}
    v={...main,flags:f[0]&&f[1]?[f[0],f[1]]:null,glow:art.glow,lit:null,signs:art.signs,chimneys:art.chimneys,cast:art.cast};this.cache.set(key,v);}
   return v;
  }
- lit(b:Look,season:Season,facade=false,angle:Facing=0){const v=this.get(b,season,facade,angle);if(v.glow){v.lit=this.bake(v.glow);v.glow=null;}return v.lit;}
+ lit(b:Look,season:Season,facade=false,angle:Facing=0){const v=this.get(b,season,facade,angle);if(v.glow){v.lit=this.bake(v.glow,!!b.far&&hasFarArt(b.kind));v.glow=null;}return v.lit;}
+ has(key:string){return this.cache.has(key);}
  get size(){return this.textures;}
  get rgbaBytes(){
   let bytes=0;
