@@ -1,18 +1,20 @@
-// What auto build (#262) does besides roads and zones: facilities the city lacks, chores that wait on the player (city events,
-// street stories), and the purse (taxes, budgets, funding, loans). Each need looks at the city and returns one edit or nothing.
-import { City, ZONE_OF, housesPeople, specs, type Point, type ServiceKind } from './core';
-import { POLLUTION_EMISSIONS, SERVICES, serviceBudget, type Analysis, type SimState } from './sim';
+// What auto build (#262, #264) does besides roads and zones: facilities the city lacks, chores that wait on the player (city
+// events, street stories), and the purse (taxes, budgets, funding, loans). Each need looks at the city and returns one edit or nothing.
+import { BLOCK, City, WATER, ZONE_OF, housesPeople, specs, type Point, type ServiceKind } from './core';
+import { BASE_TAX, POLLUTION_EMISSIONS, SERVICES, UTILITY_CAPACITY, serviceBudget, type Analysis, type SimState } from './sim';
 import { facilityInfo, landReason, roadPlan, serviceSpot, type Edit, type Facility } from './edits';
-import { clearForSite } from './autobuildremodel';
-import { roadPlanRule } from './challenges';
+import { activeStoryIds, clearForSite, isProtected, projectedUpkeep } from './autobuildremodel';
+import { expandRule, roadPlanRule, roadRule } from './challenges';
 import { canUse, type Unlock } from './progress';
-import { canInstall } from './installments';
+import { canInstall, installmentTotal } from './installments';
 import { softById } from './events';
 import { GARBAGE } from './garbage';
 import { LOAN_TIERS, borrowRefusal } from './loans';
-import { BASE_TAX } from './sim';
 import { cloneTaxes } from './taxes';
 import { FUNDING_KEYS, newFunding } from './funding';
+import type { LargeKind } from './large';
+import { sideTouches } from './freight';
+import { expandLeft, expandPrice } from './terrain';
 
 export type AutoCtx = {
  city: City; sim: SimState; a: Analysis; n: number;
@@ -31,6 +33,7 @@ type Chore = (city: City, sim: SimState) => Edit | undefined;
 
 const SPARE = 1500, KEEP = 50, MAX_AUTO_LOANS = 2, RETRY_DAYS = 30, LOW_COVER = .2, MIN_UNCOVERED = 4;
 const RICH = 40000, POOR = 3000, FUND_SURPLUS = 300, LEAN_BUDGET = .8, MAX_TAX = BASE_TAX+4, MIN_TAX = BASE_TAX-2, RICH_BUDGET = 1.2;
+const AVENUE = 3, JAMMED = 1.3, RUN = 12;
 // A facility the planner looked for and could not place waits RETRY_DAYS before the next search (sites are the slow part).
 const misses = new WeakMap<City, Map<string, number>>();
 const waiting = (c: AutoCtx, key: string) => c.sim.day < (misses.get(c.city)?.get(key) ?? -1);
@@ -51,6 +54,17 @@ export const recordSkip = (city: City, key: string, reason: SkipReason) => {
  m.set(key, reason);
 };
 
+const projCache = new WeakMap<AutoCtx, number>();
+export function liveSurplus(c: AutoCtx): number {
+ if (c.sim.free) return Infinity;
+ let u = projCache.get(c);
+ if (u === undefined) projCache.set(c, u = projectedUpkeep(c.city, c.sim, c.a));
+ return c.sim.lastIncome - Math.max(c.sim.lastUpkeep, u);
+}
+
+// Money free to spend: a month's upkeep stays in hand, since three month-ends below zero bring austerity.
+export const spare = (c: AutoCtx) => c.sim.free ? Infinity : c.sim.money-c.reserve-Math.max(SPARE, c.sim.lastUpkeep);
+
 function siteDetail(c: AutoCtx, kind: Facility): 'noEdge' | 'noWater' | 'noAvenue' | 'noWaterPair' | undefined {
  const { city, n } = c;
  if (kind === 'station') {
@@ -60,21 +74,76 @@ function siteDetail(c: AutoCtx, kind: Facility): 'noEdge' | 'noWater' | 'noAvenu
   return 'noEdge';
  }
  if (kind === 'dock' || kind === 'pier') {
-  let openWater = false;
-  for (let y = 0; y < n && !openWater; y++) for (let x = 0; x < n; x++) if (city.isOpen(x, y) && city.water(x, y)) { openWater = true; break; }
-  if (!openWater) return 'noWater';
+  if (!hasOpenWater(city)) return 'noWater';
   if (kind === 'pier' && [...city.buildings.values()].some(b => b.kind === 'pier')) return 'noWaterPair';
  }
  if (kind === 'depot' && !c.roads.some(i => city.roads[i] === AVENUE)) return 'noAvenue';
  return undefined;
 }
 
-// Money free to spend: a month's upkeep stays in hand, since three month-ends below zero bring austerity.
-export const spare = (c: AutoCtx) => c.sim.free ? Infinity : c.sim.money-c.reserve-Math.max(SPARE, c.sim.lastUpkeep);
+const waterCache = new WeakMap<City, { comp: Int32Array; sizes: number[] }>();
+function waterComponents(city: City): { comp: Int32Array; sizes: number[] } {
+ const hit = waterCache.get(city);
+ if (hit) return hit;
+ const n = city.size, N = n * n, comp = new Int32Array(N).fill(-1), sizes: number[] = [];
+ const q: number[] = [];
+ for (let i = 0; i < N; i++) {
+  if (city.terrain[i] !== WATER || comp[i] >= 0) continue;
+  const id = sizes.length;
+  let count = 0;
+  q.length = 0;
+  q.push(i);
+  comp[i] = id;
+  for (let h = 0; h < q.length; h++) {
+   const cur = q[h], x = cur % n, y = (cur / n) | 0;
+   count++;
+   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    const nx = x + dx, ny = y + dy;
+    if (nx < 0 || ny < 0 || nx >= n || ny >= n) continue;
+    const j = ny * n + nx;
+    if (city.terrain[j] === WATER && comp[j] < 0) { comp[j] = id; q.push(j); }
+   }
+  }
+  sizes.push(count);
+ }
+ const out = { comp, sizes };
+ waterCache.set(city, out);
+ return out;
+}
+
+function touchedWaterComps(city: City, comp: Int32Array, p: Point, w: number, d: number): Set<number> {
+ const out = new Set<number>(), n = city.size;
+ sideTouches(p.x, p.y, w, d, (wx, wy) => {
+  if (city.inside(wx, wy) && city.terrain[wy * n + wx] === WATER) out.add(comp[wy * n + wx]);
+  return false;
+ });
+ return out;
+}
+
+function hasOpenWater(city: City): boolean {
+ const n = city.size, B = city.blocks;
+ for (let by = 0; by < B; by++) for (let bx = 0; bx < B; bx++) {
+  if (!city.open[by * B + bx]) continue;
+  const yEnd = Math.min(n, (by + 1) * BLOCK), xEnd = Math.min(n, (bx + 1) * BLOCK);
+  for (let y = by * BLOCK; y < yEnd; y++) for (let x = bx * BLOCK; x < xEnd; x++) {
+   if (city.terrain[y * n + x] === WATER) return true;
+  }
+ }
+ return false;
+}
 
 /** The site for a facility nearest (tx, ty): beside a connected road, on open dry flat land, off the street reservations.
  *  `zoned` also takes zoned tiles nothing has grown on yet (the building clears the zone). */
-export function facilitySite(c: AutoCtx, kind: Facility, tx: number, ty: number, zoned = false, spacing = 0, avoid?: Uint8Array): Point | undefined {
+export function facilitySite(
+ c: AutoCtx,
+ kind: Facility,
+ tx: number,
+ ty: number,
+ zoned = false,
+ spacing = 0,
+ avoid?: Uint8Array,
+ siteFilter?: (p: Point) => boolean,
+): Point | undefined {
  const { city, sim, n, reserved } = c, { w, d } = specs[kind], seen = new Uint8Array(n*n), cands: number[] = [];
  const same = spacing ? [...city.buildings.values()].filter(b => b.kind === kind) : [];
  for (const r of c.roads) {
@@ -93,6 +162,7 @@ export function facilitySite(c: AutoCtx, kind: Facility, tx: number, ty: number,
  };
  for (const i of cands) {
   const x = i%n, y = (i/n)|0;
+  if (siteFilter && !siteFilter({ x, y })) continue;
   let free = true;
   for (let oy = 0; oy < d && free; oy++) for (let ox = 0; ox < w; ox++) if (!tile(i+oy*n+ox)) { free = false; break; }
   if (!free || landReason(city, { x, y }, w, d) || same.some(b => (b.x-x)**2+(b.y-y)**2 < spacing**2)) continue;
@@ -100,25 +170,43 @@ export function facilitySite(c: AutoCtx, kind: Facility, tx: number, ty: number,
  }
 }
 
-/** Build `kind` near (tx, ty) if the purse allows: outright, or in installments for a big one. 'save' when only cash is missing. */
-function build(c: AutoCtx, kind: Facility, tx: number, ty: number, spacing = 0, avoid?: Uint8Array, onNoSite?: () => Edit | undefined): Edit | 'save' | undefined {
+type BuildOpts = {
+ spacing?: number;
+ avoid?: Uint8Array;
+ onNoSite?: () => Edit | undefined;
+ netUpkeep?: number;
+ unique?: boolean;
+ siteFilter?: (p: Point) => boolean;
+};
+
+/** Build `kind` near (tx, ty) if the purse allows: outright, or safely in installments for a big one. 'save' when only cash is missing. */
+function build(c: AutoCtx, kind: Facility, tx: number, ty: number, opts: BuildOpts = {}): Edit | 'save' | undefined {
  const key = kind;
  if (!canUse(c.sim, kind as Unlock) || waiting(c, key)) return;
- const { cost, upkeep } = facilityInfo(kind), money = spare(c);
- const surplus = c.sim.lastIncome - c.sim.lastUpkeep, needSurplus = upkeep + KEEP;
- // Its upkeep has to fit last month's surplus: a city that builds on savings alone goes broke a year later.
- if (!c.sim.free && (c.sim.day < 30 || surplus < needSurplus)) { recordSkip(c.city, kind, { kind: 'surplus', have: Math.round(surplus), need: Math.round(needSurplus) }); return; }
- const installments = money < cost && canInstall(c.sim, cost) && money >= 0 && c.sim.installments.length < 2;
+ const { cost, upkeep } = facilityInfo(kind), money = spare(c), surplus = liveSurplus(c);
+ const effUpkeep = opts.netUpkeep ?? upkeep, needSurplus = effUpkeep + KEEP;
+ // Unique/large facilities may dip into cash runway if the town is growing and reserves cover >=12 months of the small gap.
+ const cashRunway = !!opts.unique && c.sim.pop >= 800 && effUpkeep - surplus <= 150
+  && c.sim.money - cost >= Math.max(SPARE, c.sim.lastUpkeep) + 12 * Math.max(0, effUpkeep - surplus);
+ if (!c.sim.free && (c.sim.day < 30 || (surplus < needSurplus && !cashRunway))) {
+  recordSkip(c.city, kind, { kind: 'surplus', have: Math.round(surplus), need: Math.round(needSurplus) });
+  return;
+ }
+ const installments = money < cost && canInstall(c.sim, cost) && money >= 0 && c.sim.installments.length < 1
+  && surplus >= needSurplus
+  && c.sim.money + Math.max(0, surplus - effUpkeep) * 12 >= installmentTotal(cost) + SPARE + c.sim.lastUpkeep;
  if (money < cost && !installments) {
   if (canInstall(c.sim, cost)) recordSkip(c.city, 'installments', { kind: 'condition', code: 'installmentGate', have: Math.round(money), need: 0 });
   recordSkip(c.city, kind, { kind: 'cash', have: Math.round(money), need: cost });
   return 'save';
  }
  if (money >= cost && canInstall(c.sim, cost)) recordSkip(c.city, 'installments', { kind: 'condition', code: 'paidCash', have: Math.round(money), need: cost });
+ const spacing = opts.spacing ?? 0;
  // Street frontage fills with zones early, so a facility may also take zoned lots nothing has grown on.
- const p = facilitySite(c, kind, tx, ty, false, spacing, avoid) ?? facilitySite(c, kind, tx, ty, true, spacing, avoid);
+ const p = facilitySite(c, kind, tx, ty, false, spacing, opts.avoid, opts.siteFilter)
+  ?? facilitySite(c, kind, tx, ty, true, spacing, opts.avoid, opts.siteFilter);
  if (!p) {
-  const clear = onNoSite?.();
+  const clear = opts.onNoSite?.();
   if (clear) return clear;
   miss(c, key);
   const detail = siteDetail(c, kind);
@@ -142,12 +230,98 @@ const SPACING: Partial<Record<ServiceKind, number>> = { park: 1 };
 // some homes outside reach; without a cap one service soaks up every month's surplus and the others never come.
 const RESIDENTS_PER_STATION = 800;
 const stationCap = (pop: number) => 1+Math.floor(pop/RESIDENTS_PER_STATION);
-function coverage(c: AutoCtx): Edit | 'save' | undefined {
- const { city, a, n } = c;
+
+type UpgradeSpec = { large: LargeKind; small: ServiceKind; equivalent: number; minSmall: number };
+const UPGRADES: readonly UpgradeSpec[] = [
+ { large: 'hospital', small: 'clinic', equivalent: 3, minSmall: 2 },
+ { large: 'policehq', small: 'police', equivalent: 3, minSmall: 2 },
+ { large: 'firehq', small: 'fire', equivalent: 3, minSmall: 2 },
+ { large: 'citypark', small: 'park', equivalent: 3, minSmall: 2 },
+ { large: 'powerplant', small: 'utility', equivalent: 3, minSmall: 2 },
+];
+const UPGRADE_FOR_SMALL = new Map<ServiceKind, UpgradeSpec>(UPGRADES.map(u => [u.small, u]));
+
+function buildingCounts(city: City): Map<string, number> {
  const have = new Map<string, number>();
  for (const b of city.buildings.values()) have.set(b.kind, (have.get(b.kind) ?? 0)+1);
+ return have;
+}
+
+function smallCentroid(city: City, small: ServiceKind, fallback: Point): Point {
+ let sx = 0, sy = 0, cnt = 0;
+ for (const b of city.buildings.values()) if (b.kind === small) { sx += b.x + b.w / 2; sy += b.y + b.d / 2; cnt++; }
+ return cnt ? { x: sx / cnt, y: sy / cnt } : fallback;
+}
+
+function retireSuperseded(c: AutoCtx): Edit | undefined {
+ const { city, sim } = c;
+ const stories = activeStoryIds(sim);
+ const cap = stationCap(sim.pop);
+ for (const { large, small, equivalent } of UPGRADES) {
+  const larges = [...city.buildings.values()].filter(b => b.kind === large);
+  if (!larges.length) continue;
+  const smalls = [...city.buildings.values()].filter(b => b.kind === small && !isProtected(b, stories));
+  if (!smalls.length) continue;
+  if (small === 'utility') {
+   const unit = UTILITY_CAPACITY * serviceBudget(sim, 'utility');
+   if (c.utility.capacity - unit < Math.max(c.utility.demand * 1.2, c.utility.demand + 400)) continue;
+  } else if (smalls.length + larges.length * equivalent <= cap + 1) {
+   continue;
+  }
+  let bestId = -1, bestDist = Infinity;
+  for (const s of smalls) {
+   let minDist = Infinity;
+   for (const l of larges) {
+    const d = (s.x - l.x) ** 2 + (s.y - l.y) ** 2;
+    if (d < minDist) minDist = d;
+   }
+   if (minDist < bestDist || (minDist === bestDist && s.id < bestId)) { bestDist = minDist; bestId = s.id; }
+  }
+  if (bestId >= 0) return { t: 'erase', id: bestId };
+ }
+}
+
+function upgradeSmall(c: AutoCtx): Edit | 'save' | undefined {
+ const have = buildingCounts(c.city), cap = stationCap(c.sim.pop), at = centre(c);
+ for (const { large, small, equivalent, minSmall } of UPGRADES) {
+  const smallCount = have.get(small) ?? 0;
+  if (!canUse(c.sim, large) || (have.get(large) ?? 0) >= 1 || smallCount < minSmall || waiting(c, large)) continue;
+  const retirable = small === 'utility'
+   ? Math.min(smallCount, 2)
+   : Math.min(smallCount, Math.max(0, smallCount + equivalent - (cap + 1)));
+  const netUpkeep = Math.max(0, facilityInfo(large).upkeep - retirable * SERVICES[small].upkeep);
+  const target = smallCentroid(c.city, small, at);
+  const e = build(c, large, target.x, target.y, {
+   netUpkeep,
+   unique: true,
+   onNoSite: () => clearForSite(c, large, target.x, target.y),
+  });
+  if (e === 'save') {
+   if (spare(c) >= facilityInfo(large).cost * 0.4) return 'save';
+   continue;
+  }
+  if (e) return e;
+ }
+}
+
+function hasCoreBaseline(c: AutoCtx): boolean {
+ const have = buildingCounts(c.city);
  for (const kind of COVERED) {
-  if (!canUse(c.sim, kind) || serviceBudget(c.sim, kind) <= 0 || (have.get(kind) ?? 0) >= stationCap(c.sim.pop)) continue;
+  if (!canUse(c.sim, kind) || serviceBudget(c.sim, kind) <= 0) continue;
+  const up = UPGRADE_FOR_SMALL.get(kind);
+  const eff = (have.get(kind) ?? 0) + (up ? (have.get(up.large) ?? 0) * up.equivalent : 0);
+  if (eff < 1) return false;
+ }
+ return true;
+}
+
+function coverage(c: AutoCtx): Edit | 'save' | undefined {
+ const { city, a, n } = c;
+ const have = buildingCounts(city);
+ for (const kind of COVERED) {
+  const up = UPGRADE_FOR_SMALL.get(kind);
+  const eff = (have.get(kind) ?? 0) + (up ? (have.get(up.large) ?? 0) * up.equivalent : 0);
+  if (!canUse(c.sim, kind) || serviceBudget(c.sim, kind) <= 0 || eff >= stationCap(c.sim.pop)) continue;
   let count = 0, best = Infinity, tx = 0, ty = 0;
   const uncoveredIds = new Set<number>();
   for (const b of city.buildings.values()) {
@@ -160,30 +334,130 @@ function coverage(c: AutoCtx): Edit | 'save' | undefined {
   }
   if (count < MIN_UNCOVERED) continue;
   const spacing = SERVICES[kind].radius*(SPACING[kind] ?? .5);
-  const e = build(c, kind, tx, ty, spacing, undefined, kind === 'park' ? undefined : () => clearForSite(c, kind, tx, ty, {
+  const e = build(c, kind, tx, ty, {
    spacing,
-   maxDist: SERVICES[kind].radius,
-   minUncovered: { uncoveredIds, total: count, threshold: MIN_UNCOVERED },
-   minPop: { current: c.sim.pop, floor: (have.get(kind) ?? 0) * RESIDENTS_PER_STATION },
-  }));
+   onNoSite: kind === 'park' ? undefined : () => clearForSite(c, kind, tx, ty, {
+    spacing,
+    maxDist: SERVICES[kind].radius,
+    minUncovered: { uncoveredIds, total: count, threshold: MIN_UNCOVERED },
+    minPop: { current: c.sim.pop, floor: (have.get(kind) ?? 0) * RESIDENTS_PER_STATION },
+   }),
+  });
   if (e) return e;
  }
 }
 
-// Everything else the city can have, one of each once it is unlocked, in the order milestones unlock them.
-const ONE_EACH: readonly Facility[] = ['shrine', 'bathhouse', 'community', 'nursery', 'library', 'landfill', 'solar', 'recycler', 'windmill',
- 'highschool', 'hospital', 'incinerator', 'depot', 'station', 'policehq', 'firehq', 'lighthouse', 'citypark', 'dock', 'pier', 'pier',
- 'gallery', 'powerplant', 'university', 'tvtower', 'airport'];
-function catalogue(c: AutoCtx): Edit | undefined {
- const have = new Map<string, number>();
- for (const b of c.city.buildings.values()) have.set(b.kind, (have.get(b.kind) ?? 0)+1);
+function stationCorridorExpand(c: AutoCtx): Edit | undefined {
+ const { city, sim, n } = c;
+ for (let i = 0; i < n; i++) {
+  if (city.isOpen(i, 0) || city.isOpen(i, n - 1) || city.isOpen(0, i) || city.isOpen(n - 1, i)) return undefined;
+ }
+ if (sim.pop < 2000 || expandRule(sim) || !city.land) return undefined;
+ const B = city.blocks, by = Math.floor((n / 2 - 1) / BLOCK), startBx = Math.floor(B / 2) + 1;
+ const closed: number[] = [];
+ for (let bx = startBx; bx < B; bx++) {
+  const k = by * B + bx;
+  if (!city.open[k]) closed.push(k);
+ }
+ if (!closed.length || expandLeft(city, sim.milestone) < closed.length) return undefined;
+ if (!sim.free && spare(c) < expandPrice(city) + 2500) return undefined;
+ return { t: 'expand', block: closed[0] };
+}
+
+function pierSiteFilter(c: AutoCtx): { tx: number; ty: number; siteFilter?: (p: Point) => boolean; fallbackFilter?: (p: Point) => boolean } {
+ const at = centre(c), piers = [...c.city.buildings.values()].filter(b => b.kind === 'pier');
+ const { comp, sizes } = waterComponents(c.city);
+ if (!piers.length) {
+  const largeEnough = (p: Point) => [...touchedWaterComps(c.city, comp, p, 2, 2)].some(id => sizes[id] >= 8);
+  return { tx: at.x, ty: at.y, siteFilter: largeEnough };
+ }
+ const first = piers[0], firstComps = touchedWaterComps(c.city, comp, first, first.w, first.d);
+ const sameWater = (minDistSq: number) => (p: Point) => {
+  if ((p.x - first.x) ** 2 + (p.y - first.y) ** 2 < minDistSq) return false;
+  for (const id of touchedWaterComps(c.city, comp, p, 2, 2)) if (firstComps.has(id)) return true;
+  return false;
+ };
+ return { tx: first.x, ty: first.y, siteFilter: sameWater(36), fallbackFilter: sameWater(9) };
+}
+
+const ONE_EACH_DRY: readonly Facility[] = [
+ 'shrine', 'bathhouse', 'community', 'nursery', 'library', 'landfill', 'solar', 'recycler', 'windmill',
+ 'highschool', 'hospital', 'depot', 'policehq', 'firehq', 'citypark', 'station', 'incinerator',
+ 'lighthouse', 'dock', 'pier', 'pier', 'gallery', 'powerplant', 'university', 'tvtower', 'airport',
+];
+const ONE_EACH_WET: readonly Facility[] = [
+ 'shrine', 'bathhouse', 'community', 'nursery', 'library', 'landfill', 'solar', 'recycler', 'windmill',
+ 'pier', 'pier', 'highschool', 'hospital', 'depot', 'policehq', 'firehq', 'dock', 'lighthouse',
+ 'citypark', 'station', 'incinerator', 'gallery', 'powerplant', 'university', 'tvtower', 'airport',
+];
+const CLEARABLE_UNIQUE = new Set<Facility>([
+ 'highschool', 'hospital', 'depot', 'policehq', 'firehq', 'citypark', 'station', 'incinerator',
+ 'lighthouse', 'dock', 'pier', 'gallery', 'powerplant', 'university', 'tvtower', 'airport',
+]);
+
+function catalogue(c: AutoCtx): Edit | 'save' | undefined {
+ const have = buildingCounts(c.city);
  const want = new Map<string, number>(), at = centre(c);
- for (const kind of ONE_EACH) {
+ const order = hasOpenWater(c.city) ? ONE_EACH_WET : ONE_EACH_DRY;
+ const landfills = [...c.city.buildings.values()].filter(b => b.kind === 'landfill');
+ const landfillDone = landfills.some(b => (b.fill ?? 0) >= 120000);
+ let saving: 'save' | undefined;
+
+ for (const kind of order) {
   want.set(kind, (want.get(kind) ?? 0)+1);
   if ((have.get(kind) ?? 0) >= want.get(kind)!) continue;
+  if (kind === 'incinerator' && c.sim.day < 2000 && !landfillDone) continue;
+  if (!canUse(c.sim, kind as Unlock) || waiting(c, kind)) continue;
+
   const avoid = POLLUTION_EMISSIONS[kind as keyof typeof POLLUTION_EMISSIONS] ? (c.unsafeWaste ?? c.unsafeIndustry) : undefined;
-  const e = build(c, kind, at.x, at.y, 0, avoid); if (e && e !== 'save') return e;
+  let tx = at.x, ty = at.y, siteFilter: ((p: Point) => boolean) | undefined;
+  let fallbackFilter: ((p: Point) => boolean) | undefined;
+
+  if (kind === 'station') {
+   const expand = stationCorridorExpand(c);
+   if (expand) return expand;
+   tx = c.n - 3; ty = c.n / 2 - 4;
+  } else if (kind === 'depot') {
+   const av = c.roads.find(i => c.city.roads[i] === AVENUE);
+   if (av === undefined) {
+    const dep = facilityInfo('depot');
+    if (c.sim.free || (liveSurplus(c) >= dep.upkeep + KEEP && spare(c) >= dep.cost * 0.5)) {
+     const paved = avenue(c, true);
+     if (paved) return paved;
+    }
+   } else {
+    tx = av % c.n; ty = (av / c.n) | 0;
+   }
+  } else if (kind === 'pier') {
+   const pf = pierSiteFilter(c);
+   tx = pf.tx; ty = pf.ty; siteFilter = pf.siteFilter; fallbackFilter = pf.fallbackFilter;
+  } else {
+   const up = UPGRADES.find(u => u.large === kind);
+   if (up && (have.get(up.small) ?? 0) > 0) {
+    const t = smallCentroid(c.city, up.small, at);
+    tx = t.x; ty = t.y;
+   }
+  }
+
+  const onNoSite = CLEARABLE_UNIQUE.has(kind)
+   ? () => clearForSite(c, kind, tx, ty, { avoid, siteFilter })
+   : undefined;
+  let e = build(c, kind, tx, ty, { avoid, onNoSite, unique: true, siteFilter });
+  if (!e && fallbackFilter) {
+   e = build(c, kind, tx, ty, {
+    avoid,
+    unique: true,
+    siteFilter: fallbackFilter,
+    onNoSite: () => clearForSite(c, kind, tx, ty, { avoid, siteFilter: fallbackFilter }),
+   });
+  }
+  if (e === 'save') {
+   if (!saving && spare(c) >= facilityInfo(kind).cost * 0.35) saving = 'save';
+   continue;
+  }
+  if (e) return e;
  }
+ return saving;
 }
 
 // Water and power: the first source that fits, on free land or (`zoned`) on zoned lots nothing has grown on. Plants come
@@ -273,9 +547,57 @@ const purse: Chore = (city, sim) => {
 /** Free or bookkeeping edits, done before anything is built (also in austerity: they are how a city gets out of it). */
 export const CHORES: readonly Chore[] = [chores, purse];
 // The most congested street becomes a 大道 along its straight run: more room for cars, and the frontage a freight depot needs.
-const AVENUE = 3, JAMMED = 1.3, RUN = 12;
-function avenue(c: AutoCtx): Edit | undefined {
+function hasDepotLot(c: AutoCtx, from: Point, to: Point): boolean {
+ const { city, n, reserved } = c, stories = activeStoryIds(c.sim);
+ const minX = Math.min(from.x, to.x), maxX = Math.max(from.x, to.x);
+ const minY = Math.min(from.y, to.y), maxY = Math.max(from.y, to.y);
+ const okBox = (bx: number, by: number): boolean => {
+  if (bx < 0 || by < 0 || bx + 3 > n || by + 3 > n) return false;
+  const base = city.terrain[by * n + bx];
+  for (let oy = 0; oy < 3; oy++) for (let ox = 0; ox < 3; ox++) {
+   const j = (by + oy) * n + (bx + ox);
+   if (reserved[j] || !city.isOpen(bx + ox, by + oy) || city.water(bx + ox, by + oy) || city.roads[j] || city.terrain[j] !== base) return false;
+   const b = city.at(bx + ox, by + oy);
+   if (b && (isProtected(b, stories) || (b.kind !== 'tree' && b.kind !== 'decor' && ZONE_OF[b.kind] === 0))) return false;
+  }
+  return true;
+ };
+ for (let ry = minY; ry <= maxY; ry++) for (let rx = minX; rx <= maxX; rx++) {
+  for (let k = 0; k < 3; k++) {
+   if (okBox(rx - 3, ry - k) || okBox(rx + 1, ry - k) || okBox(rx - k, ry - 3) || okBox(rx - k, ry + 1)) return true;
+  }
+ }
+ return false;
+}
+
+function avenue(c: AutoCtx, forDepot = false): Edit | undefined {
  const { city, sim, a, n } = c;
+ if (forDepot && (roadRule(sim, AVENUE) !== '' || c.roads.some(i => city.roads[i] === AVENUE))) return;
+ const street = (x: number, y: number) => city.inside(x, y) && city.roads[y*n+x] === 1;
+ const buildSpan = (i: number, half: number) => {
+  const x = i%n, y = (i/n)|0, horizontal = street(x-1, y) || street(x+1, y);
+  const [dx, dy] = horizontal ? [1, 0] : [0, 1];
+  let lo = 0, hi = 0;
+  while (lo < half && street(x-dx*(lo+1), y-dy*(lo+1))) lo++;
+  while (hi < half && street(x+dx*(hi+1), y+dy*(hi+1))) hi++;
+  return { from: { x: x-dx*lo, y: y-dy*lo }, to: { x: x+dx*hi, y: y+dy*hi } };
+ };
+ if (forDepot) {
+  const sorted = c.roads.filter(i => city.roads[i] === 1)
+   .sort((p, q) => (a.traffic.cost[q] - c.distance(q % n, (q / n) | 0) * 1e-6) - (a.traffic.cost[p] - c.distance(p % n, (p / n) | 0) * 1e-6));
+  const tried = new Set<string>();
+  for (const i of sorted) {
+   const { from, to } = buildSpan(i, 2);
+   const key = `${from.x},${from.y}-${to.x},${to.y}`;
+   if (tried.has(key)) continue;
+   tried.add(key);
+   if (!hasDepotLot(c, from, to)) continue;
+   const plan = roadPlan(city, sim.money, from, to, AVENUE);
+   if (!plan.ok || plan.fresh.length || roadPlanRule(city, sim, plan, AVENUE) || plan.cost > spare(c)) continue;
+   return { t: 'road', a: from, b: to, level: AVENUE };
+  }
+  return;
+ }
  let worst = -1, cost = JAMMED, peak = 0;
  for (const i of c.roads) if (city.roads[i] === 1) {
   if (a.traffic.cost[i] > peak) peak = a.traffic.cost[i];
@@ -285,13 +607,7 @@ function avenue(c: AutoCtx): Edit | undefined {
   recordSkip(city, 'road:avenue', { kind: 'condition', code: 'traffic', have: Math.round(peak * 100) / 100, need: JAMMED });
   return;
  }
- const x = worst%n, y = (worst/n)|0, street = (x: number, y: number) => city.inside(x, y) && city.roads[y*n+x] === 1;
- const horizontal = street(x-1, y) || street(x+1, y);
- const [dx, dy] = horizontal ? [1, 0] : [0, 1];
- let lo = 0, hi = 0;
- while (lo < RUN/2 && street(x-dx*(lo+1), y-dy*(lo+1))) lo++;
- while (hi < RUN/2 && street(x+dx*(hi+1), y+dy*(hi+1))) hi++;
- const from = { x: x-dx*lo, y: y-dy*lo }, to = { x: x+dx*hi, y: y+dy*hi }, plan = roadPlan(city, sim.money, from, to, AVENUE);
+ const { from, to } = buildSpan(worst, RUN / 2), plan = roadPlan(city, sim.money, from, to, AVENUE);
  if (!plan.ok || plan.fresh.length || roadPlanRule(city, sim, plan, AVENUE) || plan.cost > spare(c)) return;
  return { t: 'road', a: from, b: to, level: AVENUE };
 }
@@ -308,7 +624,23 @@ function nextPlant(c: AutoCtx): Edit | undefined {
 /** Facilities and road upgrades, after water and power and before the next zone. */
 export function facilities(c: AutoCtx): Edit | undefined {
  const plant = nextPlant(c); if (plant) return plant;
+ const retire = retireSuperseded(c); if (retire) return retire;
+ const up = upgradeSmall(c);
+ if (up === 'save') return;
+ if (up) return up;
+ if (hasCoreBaseline(c)) {
+  const cat = catalogue(c);
+  if (cat === 'save') return;
+  if (cat) return cat;
+  const av = avenue(c); if (av) return av;
+  const gap = coverage(c);
+  return gap === 'save' ? undefined : gap;
+ }
  const gap = coverage(c);
- return gap === 'save' ? undefined : gap ?? avenue(c) ?? catalogue(c);
+ if (gap === 'save') return;
+ if (gap) return gap;
+ const av = avenue(c); if (av) return av;
+ const cat = catalogue(c);
+ return cat === 'save' ? undefined : cat;
 }
 export function first<A extends unknown[]>(needs: readonly ((...a: A) => Edit | undefined)[], ...a: A) { for (const need of needs) { const e = need(...a); if (e) return e; } }

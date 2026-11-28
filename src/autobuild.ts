@@ -8,7 +8,7 @@ import { austerityBuildRefusal } from './loans';
 import { neighbours, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
 import { bridgeRoad, developmentRoad, repairRoad, roadReservations } from './autobuildroads';
-import { CHORES, CLEAN, borrowFor, facilities, first, powerSource, recordSkip, spare, type AutoCtx } from './autobuildneeds';
+import { CHORES, CLEAN, borrowFor, facilities, first, liveSurplus, powerSource, recordSkip, spare, type AutoCtx } from './autobuildneeds';
 import { BASE_ZONE, REDEV_WAIT_LOTS, austerityTrim, clearForCorridor, clearForRedevelop, clearForRepair, clearForUtility, clearPolluter, type RemodelCtx } from './autobuildremodel';
 import { transitStep } from './autobuildtransit';
 import { canExpand, expandLeft, expandPrice } from './terrain';
@@ -98,7 +98,7 @@ function residentialDensity(city:City,i:number):Zone{
 const ZONES:readonly Zone[]=[1,2,3,7,8,9];
 // Residential land value sits around .29–.40 in auto-built towns (measured, docs/autobuild): the top tenth goes high-rise, the
 // bottom twentieth low-rise, once the town is past its first streets (a 街区).
-const TRANSIT_SURPLUS=300,HIGH_VALUE=.37,LOW_VALUE=.295,MIXED_DENSITY_POP=400,WAIT_LOTS=24;
+const TRANSIT_SURPLUS=300,HIGH_VALUE=.37,LOW_VALUE=.32,MIXED_DENSITY_POP=400,WAIT_LOTS=24;
 // Zoned lots that would grow today, per base zone. Every one rolls for a building each day, so these are what keeps a city
 // growing while no new lot can be found.
 function waitingLots(city:City,sim:SimState,a:Analysis){
@@ -196,7 +196,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  if(!needsUtility){const clean=clearPolluter(remodelCtx,false);if(clean)return {edit:clean};}
  if(!needsUtility && roads.length){
   // Lines cost upkeep every month whether anyone rides or not, so new ones wait for a surplus that can carry them.
-  const surplus = sim.lastIncome - sim.lastUpkeep;
+  const surplus = liveSurplus(ctx);
   let transit: Edit | undefined;
   if (sim.free || surplus >= TRANSIT_SURPLUS) {
    transit = transitStep(city, sim, a, spare(ctx));

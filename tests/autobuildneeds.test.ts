@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLOCK, City } from '../src/core';
+import { BLOCK, City, WATER } from '../src/core';
 import { newState, analyze } from '../src/sim';
 import { applyEdit } from '../src/edits';
 import { autoStep } from '../src/autobuild';
+import { projectedUpkeep } from '../src/autobuildremodel';
 import { createBareCity } from '../src/terrain';
 import { SOFT_EVENTS } from '../src/events';
 import { levelFor } from '../src/progress';
@@ -96,4 +97,182 @@ test('rezones empty lots nobody wants for a zone that is wanted when no free lan
  sim.demand = { r: .6, c: 0, i: -.2 };
  const r = autoStep(city, sim);
  assert.ok(!('edit' in r && r.edit.t === 'zone' && r.edit.z === 1 && city.zones[r.edit.a.y*16+r.edit.a.x] === 1), 'homes in demand keep their own lots');
+});
+
+test('upgrades 2 clinics to hospital on thin surplus and retires superseded clinics without oscillation', () => {
+ const city = new City(48), sim = newState(1);
+ sim.day = 61; sim.money = 30000; sim.demand = { r: 0, c: 0, i: 0 };
+ sim.pop = 1200; sim.milestone = levelFor(1200);
+ for (let x = 0; x < 48; x++) city.roads[24*48+x] = 1;
+ city.place('utility', 2, 25, 1);
+ city.place('police', 6, 25, 1); city.place('fire', 9, 25, 1);
+ city.place('school', 12, 25, 1); city.place('garbage', 15, 25, 1); city.place('park', 18, 25, 1);
+ city.place('clinic', 21, 25, 1); city.place('clinic', 25, 25, 1);
+ for (let x = 4; x < 36; x += 2) { city.zones[22*48+x] = 1; city.zones[22*48+x+1] = 1; city.place('home', x, 22, 1)!.occ = 1; }
+ // Surplus ~200 is below hospital's raw 280+50 upkeep, yet net upkeep after retiring 2 clinics is only 20.
+ const a = analyze(city, sim);
+ const baseUpkeep = Math.round(48 * 0.5) + 200 + 100 + 100 + 120 + 60 + 40 + 260;
+ sim.lastUpkeep = baseUpkeep;
+ sim.lastIncome = baseUpkeep + 200;
+
+ const up = edit(autoStep(city, sim, 'standard', a));
+ assert.ok(up.t === 'service' && up.kind === 'hospital', JSON.stringify(up));
+ assert.ok(applyEdit(city, sim, up).ok);
+
+ // Next steps retire superseded clinics until count fits cap + 1, then stop without rebuilding clinics.
+ const actions: string[] = [];
+ for (let k = 0; k < 5; k++) {
+  const next = autoStep(city, sim);
+  if ('edit' in next) {
+   actions.push(next.edit.t);
+   if (next.edit.t === 'erase') assert.equal(city.buildings.get(next.edit.id)?.kind, 'clinic');
+   assert.ok(applyEdit(city, sim, next.edit).ok);
+   assert.ok(!(next.edit.t === 'service' && next.edit.kind === 'clinic'), 'does not oscillate by rebuilding clinic');
+  }
+ }
+ assert.ok(actions.includes('erase'), 'retires overlapping clinic');
+ assert.equal([...city.buildings.values()].filter(b => b.kind === 'clinic').length, 0);
+ assert.equal([...city.buildings.values()].filter(b => b.kind === 'hospital').length, 1);
+});
+
+test('upgrades police, fire, and park to large facilities and respects stationCap hysteresis', () => {
+ const city = new City(48), sim = newState(1);
+ sim.day = 61; sim.money = 60000; sim.demand = { r: 0, c: 0, i: 0 };
+ sim.pop = 3000; sim.milestone = levelFor(3000);
+ for (let x = 0; x < 48; x++) city.roads[24*48+x] = 1;
+ city.place('powerplant', 2, 25, 1);
+ city.place('school', 6, 25, 1); city.place('garbage', 9, 25, 1); city.place('hospital', 12, 25, 1);
+ city.place('police', 16, 25, 1); city.place('police', 19, 25, 1);
+ city.place('fire', 22, 25, 1); city.place('fire', 25, 25, 1);
+ city.place('park', 28, 25, 1); city.place('park', 31, 25, 1);
+ sim.lastUpkeep = 1600; sim.lastIncome = 2400;
+
+ const built: string[] = [];
+ for (let k = 0; k < 8; k++) {
+  const r = autoStep(city, sim);
+  if ('pause' in r) break;
+  if (r.edit.t === 'service') built.push(r.edit.kind);
+  assert.ok(applyEdit(city, sim, r.edit).ok);
+ }
+ assert.ok(built.includes('policehq'), JSON.stringify(built));
+ assert.ok(built.includes('firehq'), JSON.stringify(built));
+ assert.ok(built.includes('citypark'), JSON.stringify(built));
+});
+
+test('pier #2 picks a site on the same water component as pier #1 and ignores a disconnected pond', () => {
+ const city = new City(48), sim = newState(1);
+ sim.day = 61; sim.money = 60000; sim.demand = { r: 0, c: 0, i: 0 };
+ sim.pop = 3000; sim.milestone = levelFor(3000);
+ // Main river along y = 18..20 from x = 4..44 (keeps pier at y=21..22 off y=24 street reservation)
+ for (let y = 18; y <= 20; y++) for (let x = 4; x < 44; x++) city.terrain[y*48+x] = WATER;
+ // Small disconnected pond at x = 8..11, y = 30..33
+ for (let y = 30; y <= 33; y++) for (let x = 8; x <= 11; x++) city.terrain[y*48+x] = WATER;
+ for (let x = 0; x < 48; x++) city.roads[23*48+x] = 1;
+ for (let y = 18; y < 35; y++) city.roads[y*48+4] = 1;
+ city.place('powerplant', 5, 25, 1);
+ city.place('police', 9, 25, 1); city.place('fire', 12, 25, 1); city.place('clinic', 15, 25, 1);
+ city.place('school', 18, 25, 1); city.place('garbage', 21, 25, 1); city.place('park', 25, 25, 1);
+ let cx = 2;
+ for (const k of ['shrine', 'bathhouse', 'community', 'nursery', 'library', 'landfill', 'solar', 'recycler', 'windmill'] as const) {
+  city.place(k, cx, 29, 0);
+  for (let rx = cx; rx < cx + 3; rx++) city.roads[28*48+rx] = 1;
+  cx += 4;
+ }
+ // Pier #1 placed along the main river at (10, 21) touching y=20 water and y=23 road
+ city.place('pier', 10, 21, 0);
+ sim.lastUpkeep = 1200; sim.lastIncome = 2400;
+
+ let pier2: { x: number; y: number } | undefined;
+ for (let k = 0; k < 5; k++) {
+  const r = autoStep(city, sim);
+  if ('edit' in r && r.edit.t === 'service' && r.edit.kind === 'pier') {
+   pier2 = r.edit.p;
+   assert.ok(applyEdit(city, sim, r.edit).ok);
+   break;
+  }
+  if ('edit' in r) assert.ok(applyEdit(city, sim, r.edit).ok);
+ }
+ assert.ok(pier2, 'second pier was placed');
+ assert.ok(pier2.y <= 22 && pier2.y >= 16, `expected pier2 on main river, got ${JSON.stringify(pier2)}`);
+ assert.ok((pier2.x - 10) ** 2 + (pier2.y - 21) ** 2 >= 36, 'pier2 spaced apart from pier1');
+});
+
+test('station expands east along the avenue corridor when no map edge is open and places on the edge', () => {
+ const city = createBareCity(), sim = newState(1);
+ sim.day = 100; sim.money = 80000; sim.demand = { r: 0, c: 0, i: 0 };
+ sim.pop = 2000; sim.milestone = levelFor(2000); sim.sorting = true;
+ city.place('powerplant', 130, 124, 1);
+ city.place('police', 134, 125, 1); city.place('fire', 137, 125, 1); city.place('clinic', 140, 125, 1);
+ city.place('school', 143, 125, 1); city.place('garbage', 146, 125, 1); city.place('park', 149, 125, 1);
+ for (let x = 96; x < 156; x++) city.roads[123*256+x] = 1;
+ city.roads[124*256+128] = 1; city.roads[125*256+128] = 1; city.roads[126*256+128] = 1;
+ let sx = 97;
+ for (const k of ['shrine', 'bathhouse', 'community', 'nursery', 'library', 'landfill', 'solar', 'recycler', 'windmill', 'highschool', 'hospital', 'depot', 'policehq', 'firehq'] as const) {
+  assert.ok(city.place(k, sx, 120, 0), `placed ${k} at ${sx}`);
+  sx += 4;
+ }
+ sim.lastUpkeep = projectedUpkeep(city, sim, analyze(city, sim));
+ sim.lastIncome = sim.lastUpkeep + 600;
+
+ let builtStation = false;
+ for (let k = 0; k < 6; k++) {
+  const r = autoStep(city, sim);
+  assert.ok('edit' in r, JSON.stringify(r));
+  assert.ok(applyEdit(city, sim, r.edit).ok, JSON.stringify(r.edit));
+  if (r.edit.t === 'service' && r.edit.kind === 'station') { builtStation = true; break; }
+ }
+ assert.ok(builtStation, 'expanded to east edge and built station');
+});
+
+test('depot upgrades a street to avenue when none exists and builds depot', () => {
+ const city = new City(48), sim = newState(1);
+ sim.day = 61; sim.money = 60000; sim.demand = { r: 0, c: 0, i: 0 };
+ sim.pop = 1200; sim.milestone = levelFor(1200); sim.sorting = true;
+ for (let x = 0; x < 48; x++) city.roads[24*48+x] = 1;
+ city.place('powerplant', 2, 25, 1);
+ city.place('police', 6, 25, 1); city.place('fire', 9, 25, 1); city.place('clinic', 12, 25, 1);
+ city.place('school', 15, 25, 1); city.place('garbage', 18, 25, 1); city.place('park', 21, 25, 1);
+ let dx = 2;
+ for (const k of ['shrine', 'bathhouse', 'community', 'nursery', 'library', 'landfill', 'solar', 'recycler', 'windmill', 'highschool', 'hospital'] as const) {
+  for (let rx = dx; rx < dx + 3; rx++) city.roads[23*48+rx] = 1;
+  assert.ok(city.place(k, dx, 20, 0), `placed ${k}`);
+  dx += 4;
+ }
+ sim.lastUpkeep = 1200; sim.lastIncome = 3000;
+
+ let sawAvenue = false, sawDepot = false;
+ for (let k = 0; k < 6; k++) {
+  const r = autoStep(city, sim);
+  if ('pause' in r) break;
+  if (r.edit.t === 'road' && r.edit.level === 3) sawAvenue = true;
+  if (r.edit.t === 'service' && r.edit.kind === 'depot') { sawDepot = true; assert.ok(applyEdit(city, sim, r.edit).ok); break; }
+  assert.ok(applyEdit(city, sim, r.edit).ok, JSON.stringify(r.edit));
+ }
+ assert.ok(sawAvenue, 'upgraded a street to avenue for depot');
+ assert.ok(sawDepot, 'built depot along the new avenue');
+});
+
+test('liveSurplus prevents building a second heavy facility in the same month after surplus is consumed', () => {
+ const city = new City(48), sim = newState(1);
+ sim.day = 61; sim.money = 40000; sim.demand = { r: 0, c: 0, i: 0 };
+ sim.pop = 1200; sim.milestone = levelFor(1200); sim.sorting = true;
+ for (let x = 0; x < 48; x++) city.roads[24*48+x] = 1;
+ city.place('utility', 2, 25, 1);
+ city.place('police', 6, 25, 1); city.place('fire', 9, 25, 1); city.place('clinic', 12, 25, 1);
+ city.place('school', 15, 25, 1); city.place('garbage', 18, 25, 1); city.place('park', 21, 25, 1);
+ let lx = 2;
+ for (const k of ['shrine', 'bathhouse', 'community', 'nursery', 'library', 'landfill', 'solar', 'recycler', 'windmill'] as const) {
+  for (let rx = lx; rx < lx + 3; rx++) city.roads[23*48+rx] = 1;
+  assert.ok(city.place(k, lx, 20, 0), `placed ${k}`);
+  lx += 4;
+ }
+ const upk = projectedUpkeep(city, sim, analyze(city, sim));
+ sim.lastUpkeep = upk; sim.lastIncome = upk + 320;
+ const first = edit(autoStep(city, sim));
+ assert.ok(first.t === 'service' && first.kind === 'highschool', JSON.stringify(first));
+ assert.ok(applyEdit(city, sim, first).ok);
+
+ sim.money = 4000; // below cashRunway threshold too, so only surplus check applies
+ const second = autoStep(city, sim);
+ assert.ok('pause' in second || (second.edit.t !== 'service' || second.edit.kind !== 'hospital'), JSON.stringify(second));
 });

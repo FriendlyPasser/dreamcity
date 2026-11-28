@@ -55,6 +55,7 @@ export type ClearSiteOpts = {
  allow?: (b: Building) => boolean;
  minUncovered?: { uncoveredIds: ReadonlySet<number>; total: number; threshold: number };
  minPop?: { current: number; floor: number };
+ siteFilter?: (p: Point) => boolean;
 };
 
 export const activeStoryIds = (sim: SimState): Set<number> => new Set(sim.stories.map(s => s.building));
@@ -482,6 +483,7 @@ export function clearForSite(
  for (const i of cands) {
   const x = i % n, y = (i / n) | 0;
   if (opts?.maxDist !== undefined && Math.abs(x - tx) + Math.abs(y - ty) > opts.maxDist) continue;
+  if (opts?.siteFilter && !opts.siteFilter({ x, y })) continue;
   if (same.some(b => (b.x - x) ** 2 + (b.y - y) ** 2 < spacing ** 2)) continue;
 
   let tilesOk = true;
