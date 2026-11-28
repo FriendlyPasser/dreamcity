@@ -98,7 +98,7 @@ function residentialDensity(city:City,i:number):Zone{
 const ZONES:readonly Zone[]=[1,2,3,7,8,9];
 // Residential land value sits around .29–.40 in auto-built towns (measured, docs/autobuild): the top tenth goes high-rise, the
 // bottom twentieth low-rise, once the town is past its first streets (a 街区).
-const HIGH_VALUE=.37,LOW_VALUE=.32,MIXED_DENSITY_POP=400,WAIT_LOTS=24;
+const HIGH_VALUE=.37,LOW_VALUE=.305,MIXED_DENSITY_POP=400,WAIT_LOTS=24;
 // Zoned lots that would grow today, per base zone. Every one rolls for a building each day, so these are what keeps a city
 // growing while no new lot can be found.
 function waitingLots(city:City,sim:SimState,a:Analysis){
@@ -195,7 +195,8 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  }
  if(!needsUtility){const clean=clearPolluter(remodelCtx,false);if(clean)return {edit:clean};}
  if(!needsUtility && roads.length){
-  const built=facilities(ctx) ?? transitStep(city,sim,a,spare(ctx),liveSurplus(ctx)) ?? proactiveBridge(city,sim,roads,empty,access,connected,spare(ctx),reserve);
+  const powerHold=supply.capacity>0 && supply.demand>=supply.capacity*.8 && spare(ctx)<SERVICES.utility.cost;
+  const built=facilities(ctx) ?? (powerHold?undefined:transitStep(city,sim,a,spare(ctx),liveSurplus(ctx)) ?? proactiveBridge(city,sim,roads,empty,access,connected,spare(ctx),reserve));
   if(built)return {edit:built};
  }
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);

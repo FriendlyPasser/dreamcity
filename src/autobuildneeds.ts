@@ -352,7 +352,8 @@ function stationCorridorExpand(c: AutoCtx): Edit | undefined {
  for (let i = 0; i < n; i++) {
   if (city.isOpen(i, 0) || city.isOpen(i, n - 1) || city.isOpen(0, i) || city.isOpen(n - 1, i)) return undefined;
  }
- if (sim.pop < 2000 || expandRule(sim) || !city.land) return undefined;
+ if (sim.pop < 1200 || expandRule(sim) || !city.land) return undefined;
+ if (!sim.free && liveSurplus(c) < 200) return undefined;
  const B = city.blocks, by = Math.floor((n / 2 - 1) / BLOCK), startBx = Math.floor(B / 2) + 1;
  const closed: number[] = [];
  for (let bx = startBx; bx < B; bx++) {
@@ -360,7 +361,7 @@ function stationCorridorExpand(c: AutoCtx): Edit | undefined {
   if (!city.open[k]) closed.push(k);
  }
  if (!closed.length || expandLeft(city, sim.milestone) < closed.length) return undefined;
- if (!sim.free && spare(c) < expandPrice(city) + 2500) return undefined;
+ if (!sim.free && spare(c) < expandPrice(city) + 1500) return undefined;
  return { t: 'expand', block: closed[0] };
 }
 
@@ -382,13 +383,13 @@ function pierSiteFilter(c: AutoCtx): { tx: number; ty: number; siteFilter?: (p: 
 
 const ONE_EACH_DRY: readonly Facility[] = [
  'shrine', 'bathhouse', 'community', 'nursery', 'library', 'landfill', 'solar', 'recycler', 'windmill',
- 'highschool', 'hospital', 'depot', 'policehq', 'firehq', 'citypark', 'station', 'incinerator',
- 'lighthouse', 'dock', 'pier', 'pier', 'gallery', 'powerplant', 'university', 'tvtower', 'airport',
+ 'station', 'highschool', 'hospital', 'depot', 'incinerator', 'policehq', 'firehq', 'lighthouse',
+ 'citypark', 'dock', 'pier', 'pier', 'gallery', 'powerplant', 'university', 'tvtower', 'airport',
 ];
 const ONE_EACH_WET: readonly Facility[] = [
  'shrine', 'bathhouse', 'community', 'nursery', 'library', 'landfill', 'solar', 'recycler', 'windmill',
- 'pier', 'pier', 'highschool', 'hospital', 'depot', 'policehq', 'firehq', 'dock', 'lighthouse',
- 'citypark', 'station', 'incinerator', 'gallery', 'powerplant', 'university', 'tvtower', 'airport',
+ 'station', 'highschool', 'hospital', 'depot', 'incinerator', 'policehq', 'firehq', 'lighthouse',
+ 'pier', 'pier', 'dock', 'citypark', 'gallery', 'powerplant', 'university', 'tvtower', 'airport',
 ];
 const CLEARABLE_UNIQUE = new Set<Facility>([
  'highschool', 'hospital', 'depot', 'policehq', 'firehq', 'citypark', 'station', 'incinerator',
@@ -399,14 +400,13 @@ function catalogue(c: AutoCtx): Edit | 'save' | undefined {
  const have = buildingCounts(c.city);
  const want = new Map<string, number>(), at = centre(c);
  const order = hasOpenWater(c.city) ? ONE_EACH_WET : ONE_EACH_DRY;
- const landfills = [...c.city.buildings.values()].filter(b => b.kind === 'landfill');
- const landfillDone = landfills.some(b => (b.fill ?? 0) >= 120000);
+ const landfillDone = [...c.city.buildings.values()].some(b => b.kind === 'landfill' && (b.fill ?? 0) >= 120000);
  let saving: 'save' | undefined;
 
  for (const kind of order) {
   want.set(kind, (want.get(kind) ?? 0)+1);
   if ((have.get(kind) ?? 0) >= want.get(kind)!) continue;
-  if (kind === 'incinerator' && c.sim.day < 2000 && !landfillDone) continue;
+  if (kind === 'incinerator' && (have.get('landfill') ?? 0) > 0 && !landfillDone && c.sim.day < 1500) continue;
   if (!canUse(c.sim, kind as Unlock) || waiting(c, kind)) continue;
 
   const avoid = POLLUTION_EMISSIONS[kind as keyof typeof POLLUTION_EMISSIONS] ? (c.unsafeWaste ?? c.unsafeIndustry) : undefined;
@@ -416,6 +416,10 @@ function catalogue(c: AutoCtx): Edit | 'save' | undefined {
   if (kind === 'station') {
    const expand = stationCorridorExpand(c);
    if (expand) return expand;
+   if (siteDetail(c, 'station') === 'noEdge') {
+    recordSkip(c.city, 'station', { kind: 'site', detail: 'noEdge' });
+    continue;
+   }
    tx = c.n - 3; ty = c.n / 2 - 4;
   } else if (kind === 'depot') {
    const av = c.roads.find(i => c.city.roads[i] === AVENUE);
@@ -530,7 +534,7 @@ const purse: Chore = (city, sim) => {
   if (k) return { t: 'budget', kind: k, budget: serviceBudget(sim, k) > 1 ? 1 : LEAN_BUDGET };
  }
  const base = newFunding(), surplus = sim.lastIncome-sim.lastUpkeep;
- if (broke) { const k = FUNDING_KEYS.find(k => k !== 'fare' && sim.funding[k] !== base[k]); return k && !sim.austerity.active ? { t: 'funding', key: k, tier: base[k] } : undefined; }
+ if (broke || (losing && surplus < -50)) { const k = FUNDING_KEYS.find(k => k !== 'fare' && sim.funding[k] !== base[k]); if (k && !sim.austerity.active) return { t: 'funding', key: k, tier: base[k] }; }
  if (surplus > FUND_SURPLUS && sim.funding.festival === base.festival) return { t: 'funding', key: 'festival', tier: 'low' };
  if (surplus > FUND_SURPLUS*2 && sim.funding.childcare === base.childcare) return { t: 'funding', key: 'childcare', tier: 'low' };
  if (!broke) {
@@ -614,7 +618,7 @@ function avenue(c: AutoCtx, forDepot = false): Edit | undefined {
 
 // The next plant goes up while there is still headroom: a town that waits until it runs short has to borrow for it or stop
 // growing while it saves up.
-const HEADROOM = .85;
+const HEADROOM = .80;
 function nextPlant(c: AutoCtx): Edit | undefined {
  const { demand, capacity } = c.utility;
  if (!capacity || demand < capacity*HEADROOM || spare(c) < SERVICES.utility.cost) return;
@@ -625,6 +629,7 @@ function nextPlant(c: AutoCtx): Edit | undefined {
 export function facilities(c: AutoCtx): Edit | undefined {
  const plant = nextPlant(c); if (plant) return plant;
  const retire = retireSuperseded(c); if (retire) return retire;
+ if (!c.sim.free && c.utility.capacity > 0 && c.utility.demand >= c.utility.capacity*HEADROOM && spare(c) < SERVICES.utility.cost) return;
  const up = upgradeSmall(c);
  if (up === 'save') return;
  if (up) return up;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BLOCK, City, WATER } from '../src/core';
-import { newState, analyze } from '../src/sim';
+import { newState, analyze, utilitySupply } from '../src/sim';
 import { applyEdit, roadPlan } from '../src/edits';
 import { autoStep } from '../src/autobuild';
 import { proactiveBridge } from '../src/autobuildroads';
@@ -181,9 +181,18 @@ test('pier #2 picks a site on the same water component as pier #1 and ignores a 
   for (let rx = cx; rx < cx + 3; rx++) city.roads[28*48+rx] = 1;
   cx += 4;
  }
+ for (let x = 2; x < 46; x++) city.roads[37*48+x] = 1;
+ for (let y = 24; y <= 37; y++) city.roads[y*48+4] = 1;
+ let ux = 5;
+ for (const k of ['station', 'highschool', 'hospital', 'depot', 'policehq', 'firehq', 'lighthouse'] as const) {
+  assert.ok(city.place(k, ux, 38, 0), `placed ${k} at ${ux}`);
+  ux += 5;
+ }
  // Pier #1 placed along the main river at (10, 21) touching y=20 water and y=23 road
  city.place('pier', 10, 21, 0);
- sim.lastUpkeep = 1200; sim.lastIncome = 2400;
+ sim.sorting = true;
+ sim.lastUpkeep = projectedUpkeep(city, sim, analyze(city, sim));
+ sim.lastIncome = sim.lastUpkeep + 800;
 
  let pier2: { x: number; y: number } | undefined;
  for (let k = 0; k < 5; k++) {
@@ -264,7 +273,7 @@ test('liveSurplus prevents building a second heavy facility in the same month af
  city.place('police', 6, 25, 1); city.place('fire', 9, 25, 1); city.place('clinic', 12, 25, 1);
  city.place('school', 15, 25, 1); city.place('garbage', 18, 25, 1); city.place('park', 21, 25, 1);
  let lx = 2;
- for (const k of ['shrine', 'bathhouse', 'community', 'nursery', 'library', 'landfill', 'solar', 'recycler', 'windmill'] as const) {
+ for (const k of ['shrine', 'bathhouse', 'community', 'nursery', 'library', 'landfill', 'solar', 'recycler', 'windmill', 'station'] as const) {
   for (let rx = lx; rx < lx + 3; rx++) city.roads[23*48+rx] = 1;
   assert.ok(city.place(k, lx, 20, 0), `placed ${k}`);
   lx += 4;
@@ -344,5 +353,23 @@ test('proactiveBridge respects island challenge ford rules', () => {
    assert.equal(bridgeRule(city, sim, tiles), '');
   }
   assert.ok(applyEdit(city, sim, r.edit).ok);
+ }
+});
+
+test('holds discretionary facilities and transit at 80% power load when saving for next utility plant', () => {
+ const city = new City(48), sim = newState(1);
+ sim.day = 61; sim.money = 5000; sim.pop = 1200; sim.milestone = levelFor(1200);
+ sim.lastUpkeep = 1200; sim.lastIncome = 2400;
+ for (let x = 0; x < 48; x++) city.roads[24*48+x] = 1;
+ city.place('utility', 2, 25, 1);
+ for (let x = 6; x < 30; x += 2) {
+  const b = city.place('factory', x, 25, 1); if (b) b.occ = 1;
+  const h = city.place('home', x, 22, 0, 0, { w: 2, d: 2, floors: 4 }); if (h) h.occ = 1;
+ }
+ const u = utilitySupply(city, 1);
+ assert.ok(u.demand >= u.capacity * 0.8 && u.demand <= u.capacity, `expected 80-100% power load, got ${u.demand}/${u.capacity}`);
+ const r = autoStep(city, sim);
+ if ('edit' in r) {
+  assert.ok(r.edit.t !== 'service' && r.edit.t !== 'stop' && r.edit.t !== 'track' && r.edit.t !== 'tunnel', `should hold discretionary facility/transit while saving for plant, got ${JSON.stringify(r.edit)}`);
  }
 });
