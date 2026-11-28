@@ -908,8 +908,8 @@ function drawLab(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,floor
  g.ellipse(p.x-2,p.y-10,5,3).fill(0xf3f1ee).stroke({color:INK,width:1});glow?.circle(p.x,p.y-8,3).fill({color:0x8fe3f0,alpha:.6});
  return g;
 }
-// Farmland: tilled rows behind a low fence. Each plot grows one of five crops (picked by its colour) so a farm district reads
-// as a patchwork: [row colour, speck colour or none] per season. Rows run along x or y by variant; winter is snow for all.
+// Farmland: one solid crop field behind a low fence. Each plot grows one of five crops (picked by its colour) so a farm district reads
+// as a patchwork: [field colour, speck colour or none] per season; winter is snow for all.
 type Crop=Record<Exclude<Season,'winter'>,[number,number|null]>;
 const CROPS:Crop[]=[
  {spring:[0xa8d77a,null],summer:[0x9cc65a,null],autumn:[0xf0c75a,0xe0a840]}, // wheat
@@ -918,7 +918,6 @@ const CROPS:Crop[]=[
  {spring:[0x7fcf8a,null],summer:[0x5fb86e,0x3f9a58],autumn:[0x8fbf5a,0xf08a3c]}, // vegetables, pumpkins in autumn
  {spring:[0xf4a3b6,0xfdf6ec],summer:[0x6dbf6b,0xe0525a],autumn:[0xd98a5a,null]}, // flowers / strawberries
 ];
-const SOIL=[0x8a6a4a,0x9a7656,0x7d5f45];
 const PLOT_M=.04,PLOT_IN=.02,PLOT_BLEED=.04;
 function runs(len:number,pred:(k:number)=>boolean):[number,number][]{
  const out:[number,number][]=[];let start=-1;
@@ -995,33 +994,11 @@ function drawSeamlessGround(g:Graphics,w:number,d:number,fill:number,mask:PlotMa
 }
 function drawFarm(g:Graphics,w:number,d:number,color:number,variant:number,season:Season,rand:()=>number,mask:PlotMask=0){
  const M=PLOT_M,winter=season==='winter';
- const [crop,speck]=winter?[0xf4f6fb,null]:CROPS[color%CROPS.length][season],soil=winter?0xd9dbe6:SOIL[variant%SOIL.length];
- const {hasPeer,openN,openS,openW,openE}=drawSeamlessGround(g,w,d,soil,mask);
+ const [crop,speck]=winter?[0xf4f6fb,null]:CROPS[color%CROPS.length][season];
+ const {hasPeer,openS}=drawSeamlessGround(g,w,d,crop,mask);
 
- // 3. Furrows: per-tile slices along x or y so rows align across seams without crossing concave/open edges.
- const alongX=variant%2===0;
- const allN=openN.length===0,allS=openS.length===0,allW=openW.length===0,allE=openE.length===0;
- if(alongX){
-  for(let j=0;j<d;j++){
-   const fx0=hasPeer(-1,j)?M:M+.06,fx1=hasPeer(w,j)?w-M:w-M-.06;
-   const ya=j===0&&!allN?M:j,yb=j===d-1&&!allS?d-M:j+1,step=(yb-ya)/4;
-   for(let r=0;r<4;r++){
-    const a=ya+r*step+step*.225,b=a+step*.55;
-    fillQuad(g,fx0,a,fx1,b,crop);
-    if(speck!==null)for(let k=0;k<3;k++)if(rand()<.7){const t=fx0+.08+rand()*(fx1-fx0-.16),p=iso(t,(a+b)/2);g.circle(p.x,p.y-1,1.5).fill(speck);}
-   }
-  }
- }else{
-  for(let i=0;i<w;i++){
-   const fy0=hasPeer(i,-1)?M:M+.06,fy1=hasPeer(i,d)?d-M:d-M-.06;
-   const xa=i===0&&!allW?M:i,xb=i===w-1&&!allE?w-M:i+1,step=(xb-xa)/4;
-   for(let r=0;r<4;r++){
-    const a=xa+r*step+step*.225,b=a+step*.55;
-    fillQuad(g,a,fy0,b,fy1,crop);
-    if(speck!==null)for(let k=0;k<3;k++)if(rand()<.7){const t=fy0+.08+rand()*(fy1-fy0-.16),p=iso((a+b)/2,t);g.circle(p.x,p.y-1,1.5).fill(speck);}
-   }
-  }
- }
+ // 3. One solid crop field (no furrows); specks scattered across the whole plot.
+ if(speck!==null)for(let k=0;k<w*d*6;k++)if(rand()<.7){const p=iso(M+.1+rand()*(w-2*M-.2),M+.1+rand()*(d-2*M-.2));g.circle(p.x,p.y-1,1.5).fill(speck);}
 
  // 4. Fence posts and rail along open front (+y) runs only.
  for(const [i0,i1] of openS){
