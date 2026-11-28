@@ -16,7 +16,12 @@ export const STATION_RAIL=2.55;
 export const heightOf=(b:Pick<Building,'floors'>)=>b.floors*FLOOR+BASE;
 const hex=(s:string)=>parseInt(s.slice(1),16);
 export function mix(a:number,b:number,t:number){const m=(s:number)=>Math.round(((a>>s)&255)*(1-t)+((b>>s)&255)*t);return m(16)<<16|m(8)<<8|m(0);}
-export const faces=(c:number)=>({top:mix(c,0xfff8ec,.36),left:c,right:mix(c,SHADE,.2)});
+export const faces=(c:number)=>({top:mix(c,0xfff8ec,.36),left:c,right:mix(c,SHADE,.34)});
+// Flat roofs sit one step below the sunlit wall so blocks still read apart from far away (#273).
+const ROOF_TONE=0x9a7462;
+const roofOf=(c:number)=>mix(c,ROOF_TONE,.3);
+// Toward the colour's own grey: everyday homes step back so landmarks, shrines, awnings and lanterns carry the colour.
+const muted=(c:number,k:number)=>{const l=Math.round(((c>>16)&255)*.3+((c>>8)&255)*.59+(c&255)*.11);return mix(c,l<<16|l<<8|l,k);};
 // Building colours are pulled a little toward cream so the pastels stay soft.
 const soften=(c:number)=>mix(c,0xf3e6d3,.14);
 export function polygon(g:Graphics,pts:Point[],color:number,stroke:number|false=LINE,alpha=1){if(!pts.length)return;g.poly(pts.flatMap(p=>[p.x,p.y])).fill({color,alpha});if(stroke)g.stroke({color:INK,width:stroke,join:'round'});}
@@ -28,13 +33,13 @@ const wallVisible=(axis:Axis,normal=1)=>visibleWalls[facing].some(side=>side===w
 const wallOnLeft=(axis:Axis,normal=1)=>visibleWalls[facing][0]===wallOf(axis,normal);
 const normalX=()=>wallVisible('R')?1:-1;
 const normalY=()=>wallVisible('L')?1:-1;
-function block(g:Graphics,x:number,y:number,w:number,d:number,z:number,h:number,c:number,lw=LINE){
+function block(g:Graphics,x:number,y:number,w:number,d:number,z:number,h:number,c:number,lw=LINE,top?:number){
  const f=faces(c),a=iso(x,y,z+h),b=iso(x+w,y,z+h),c1=iso(x+w,y+d,z+h),e=iso(x,y+d,z+h);
  const nx=normalX(),ny=normalY(),xr=nx>0?x+w:x,yl=ny>0?y+d:y;
  const drawX=()=>polygon(g,wallQuad('R',xr,y,0,d,z,z+h,nx),wallOnLeft('R',nx)?f.left:f.right,lw);
  const drawY=()=>polygon(g,wallQuad('L',x,yl,0,w,z,z+h,ny),wallOnLeft('L',ny)?f.left:f.right,lw);
  if(wallOnLeft('L',ny)){drawY();drawX();}else{drawX();drawY();}
- polygon(g,[a,b,c1,e],f.top,lw);
+ polygon(g,[a,b,c1,e],top??f.top,lw);
 }
 // u runs along the world wall; its normal determines whether it is visible.
 const wallQuad=(side:Axis,x:number,y:number,u0:number,u1:number,z0:number,z1:number,normal=1):Point[]=>!wallVisible(side,normal)?[]:side==='L'
@@ -42,7 +47,7 @@ const wallQuad=(side:Axis,x:number,y:number,u0:number,u1:number,z0:number,z1:num
  :[iso(x,y+u0,z1),iso(x,y+u1,z1),iso(x,y+u1,z0),iso(x,y+u0,z0)];
 // Side layers filled while drawing one building: lit windows for night, and two bunting frames that flutter.
 let glow:Graphics|null=null,flags:Graphics[]|null=null,signs:Point[]|null=null;
-let chimneys:Point[]|null=null;
+let chimneys:Point[]|null=null,cast:Caster=null;
 const mark=(p:Point)=>{signs?.push({x:p.x,y:p.y});};
 const LIT=0xffd98a;
 function light(pts:Point[]){if(!glow||!pts.length)return;const c=pts.reduce((a,p)=>({x:a.x+p.x/pts.length,y:a.y+p.y/pts.length}),{x:0,y:0});
@@ -119,7 +124,9 @@ function balcony(g:Graphics,x:number,y:number,len:number,z:number){
  for(let k=0;k<=4;k++){const p=iso(x+len*k/4,y+.16,z),q=iso(x+len*k/4,y+.16,z+7);g.moveTo(p.x,p.y).lineTo(q.x,q.y).stroke({color:INK,width:.8});}
 }
 // signs: centres of a shop's signs in the art's local space (the opening flash, #83 part 5).
-export type BuildingArt={g:Graphics;glow:Graphics;flags:Graphics[];signs:Point[];chimneys:Point[]};
+// cast: pixel height of the box that throws a ground shadow (shadows.ts), 'tree' for a tree, null for flat or irregular art.
+export type Caster=number|'tree'|null;
+export type BuildingArt={g:Graphics;glow:Graphics;flags:Graphics[];signs:Point[];chimneys:Point[];cast:Caster};
 // id picks the shop kind of shops and mixed-use buildings (#81); without it they get the plain storefront.
 export type PlotKind = 'farm' | 'forest';
 export const isSeamlessPlot = (k: Kind): k is PlotKind => k === 'farm' || k === 'forest';
@@ -156,9 +163,9 @@ export function plotMaskOf(city: Pick<City, 'at'>, b: Pick<Building, 'x' | 'y' |
 export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{id?:number;wealth?:WealthTier;plotMask?:PlotMask;railAxis?:'x'|'y';fill?:number;shoppingFront?:boolean;promenade?:boolean};
 export const factoryStyle=(b:Pick<Look,'id'|'variant'>)=>(Math.abs(b.id??0)+b.variant)%4;
 export function drawBuilding(b:Look,season:Season='autumn',facade=false,angle:Facing=0):BuildingArt{
- const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()],signs:[],chimneys:[]};
- glow=out.glow;flags=out.flags;signs=out.signs;chimneys=out.chimneys;facing=angle;iso=project(angle);
- try{drawInto(out.g,b,season,facade);}finally{glow=null;flags=null;signs=null;chimneys=null;facing=0;iso=project();}
+ const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()],signs:[],chimneys:[],cast:null};
+ glow=out.glow;flags=out.flags;signs=out.signs;chimneys=out.chimneys;cast=null;facing=angle;iso=project(angle);
+ try{drawInto(out.g,b,season,facade);out.cast=cast;}finally{glow=null;flags=null;signs=null;chimneys=null;cast=null;facing=0;iso=project();}
  return out;
 }
 const ROOFS=[0xd9806f,0x7f8fc9,0x6fae9c];
@@ -166,7 +173,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  // A shop kind brings its own wall colour, so the colour drops out of the texture key (artKey).
  const shop=SHOPS[shopIndex(b)];if(shop)b={...b,color:shop.wall};
  const c=soften(hex(palette[b.color])),rand=seeded(b.color*131+b.variant*17+b.floors*7+b.w*3+b.d+(b.kind==='shop'?999:0));
- if(b.kind==='tree')return drawTree(g,b.color,b.variant,season);
+ if(b.kind==='tree'){cast='tree';return drawTree(g,b.color,b.variant,season);}
  if(b.kind==='decor')return drawDecor(g,b.variant,season);
  if(isLandmark(b.kind))return drawLandmark(g,b.kind,season);
  if(isWaste(b.kind))return drawWaste(g,b.kind,season,b.fill??0);
@@ -183,14 +190,15 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  if(b.kind==='tramstop')return drawTramStop(g,season);
  if(b.kind==='metrostation')return drawMetroStation(g,season);
  const x0=.08,y0=.08,w=b.w-.16,d=b.d-.16,h=heightOf(b),xr=x0+w,yl=y0+d;
- // Paint shadows in view space so the sun stays to the upper left.
- const a=viewTile(x0,y0,facing),b0=viewTile(xr,yl,facing),p=project(),u0=Math.min(a.x,b0.x),u1=Math.max(a.x,b0.x),v0=Math.min(a.y,b0.y),v1=Math.max(a.y,b0.y),s=Math.min(1.1,h/70);
- polygon(g,[p(u1,v0+.25),p(u1+s,v0+.25+s*.15),p(u1+s,v1+s*.15),p(u1,v1)],SHADOW,false,.16);
- polygon(g,[p(u0-.04,v1),p(u1,v1),p(u1+.06,v1+.06),p(u0,v1+.06)],SHADOW,false,.12);
+ cast=h;
+ // Contact darkening hugging the foot of the two front walls (view space); the cast shadow is its own layer.
+ const a=viewTile(x0,y0,facing),b0=viewTile(xr,yl,facing),p=project(),u0=Math.min(a.x,b0.x),u1=Math.max(a.x,b0.x),v0=Math.min(a.y,b0.y),v1=Math.max(a.y,b0.y);
+ polygon(g,[p(u0-.04,v1),p(u1,v1),p(u1+.08,v1+.08),p(u0,v1+.08)],SHADOW,false,.3);
+ polygon(g,[p(u1,v0),p(u1,v1),p(u1+.08,v1+.08),p(u1+.08,v0)],SHADOW,false,.3);
  const isRes=housesPeople(ZONE_OF[b.kind]);
  const wealth:WealthTier=isRes?(b.wealth??'mid'):'mid';
- const wallCol=wealth==='rich'?mix(c,0xfffaf0,.22):wealth==='poor'?mix(c,0x9b8e84,.28):c;
- block(g,x0,y0,w,d,0,h,wallCol);
+ const tone=isRes&&!shop?muted(c,.16):c,wallCol=wealth==='rich'?mix(tone,0xfffaf0,.22):wealth==='poor'?mix(tone,0x9b8e84,.28):tone;
+ block(g,x0,y0,w,d,0,h,wallCol,LINE,roofOf(wallCol));
  if(b.kind==='factory')return drawFactory(g,x0,y0,w,d,h,c,rand,factoryStyle(b));
  if(b.kind==='lab')return drawLab(g,x0,y0,w,d,h,b.floors,rand);
  if(isService(b.kind))return drawService(g,b.kind,b.floors,x0,y0,w,d,h,c,rand);
@@ -237,14 +245,8 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  // Roof: inner parapet line, then props.
  const ins=.1,R=(px:number,py:number)=>iso(px,py,h);
  g.poly([R(x0+ins,y0+ins),R(xr-ins,y0+ins),R(xr-ins,yl-ins),R(x0+ins,yl-ins)].flatMap(p=>[p.x,p.y])).stroke({color:INK,width:1,alpha:.35});
- const style=(b.variant+b.color+b.floors)%4,tower=b.floors>=4;
- block(g,x0+.25,y0+.25,.42,.36,h,11,0xf6f5f8,1.6); // AC unit
- const fan=iso(x0+.46,y0+.61,h+5);g.circle(fan.x,fan.y,2.2).stroke({color:INK,width:1});
- if(style===0){for(let i=0;i<5;i++){const p=iso(x0+.6+rand()*(w-.9),y0+.5+rand()*(d-.75),h);g.ellipse(p.x,p.y,4.2,2.6).fill(i%2?0x58b88a:0xf08aa0).stroke({color:INK,width:1.2});}}
- else if(style===1&&w>.9)solar(g,x0+.25,y0+d*.55,Math.min(w-.4,1.2),h);
- else if(style===2&&w>.9&&d>.9)waterTank(g,xr-.45,y0+.45,h);
- else if(style===3&&w>.9&&d>.9)pergola(g,xr-.75,yl-.7,.55,.5,h);
- else{const p=iso(xr-.45,y0+.45,h);g.ellipse(p.x,p.y+1,7,4).fill(0x7cc3a4).stroke({color:INK,width:1.2});g.ellipse(p.x,p.y-3,7,4).fill(0x9bd6bb).stroke({color:INK,width:1.2});}
+ const tower=b.floors>=4;
+ for(const prop of roofProps(b))ROOF_ART[prop](g,x0,y0,w,d,h,rand);
  if(tower){
   // Antenna with a beacon; the beacon glows at night.
   const a=iso(x0+.2,yl-.25,h),e=iso(x0+.2,yl-.25,h+26);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:1.4});
@@ -435,6 +437,37 @@ function bunting(x0:number,xr:number,yl:number,h:number,w:number,color:number){
   g.moveTo(a.x,a.y).lineTo(a.x,a.y+7).moveTo(e.x,e.y).lineTo(e.x,e.y+7).stroke({color:INK,width:1.2});
  });
 }
+// Rooftop props (#273): one main prop picked by the look, sometimes an AC unit as well, so a block of roofs does not repeat.
+export type RoofProp='ac'|'planters'|'laundry'|'solar'|'antenna'|'garden'|'coop'|'tank'|'pergola'|'cistern';
+type RoofSpot={prop:RoofProp;wide?:boolean;back?:boolean};
+const ROOF_MAIN:RoofSpot[]=[{prop:'planters'},{prop:'laundry'},{prop:'solar',wide:true},{prop:'antenna'},{prop:'garden',wide:true},{prop:'coop'},{prop:'tank',wide:true,back:true},{prop:'pergola',wide:true},{prop:'cistern',back:true}];
+export function roofProps(b:Look):RoofProp[]{
+ let h=Math.imul(b.color+1,0x9e3779b1)^Math.imul(b.variant+7,0x85ebca6b)^Math.imul(b.floors+3,0xc2b2ae35)^Math.imul(b.w*5+b.d+11,0x27d4eb2f)^Math.imul(shopIndex(b)+2,0x165667b1)^(!housesPeople(ZONE_OF[b.kind])?0:b.wealth==='rich'?0x5bd1e995:b.wealth==='poor'?0x1b873593:0);
+ h^=h>>>15;h=Math.imul(h,0x2c1b3c6d);h^=h>>>12;h>>>=0;
+ const wide=b.w>1.06&&b.d>1.06,choices=ROOF_MAIN.filter(s=>wide||!s.wide),main=choices[h%choices.length];
+ return (h>>>8)%10<3&&(wide||!main.back)?['ac',main.prop]:[main.prop];
+}
+type RoofArt=(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,rand:()=>number)=>void;
+const ROOF_ART:Record<RoofProp,RoofArt>={
+ ac:(g,x0,y0,_w,_d,h)=>{block(g,x0+.25,y0+.25,.42,.36,h,11,0xf6f5f8,1.6);const fan=iso(x0+.46,y0+.61,h+5);g.circle(fan.x,fan.y,2.2).stroke({color:INK,width:1});},
+ planters:(g,x0,y0,w,d,h,rand)=>{for(let i=0;i<5;i++){const p=iso(x0+.2+rand()*(w-.45),y0+.3+rand()*(d-.5),h);g.ellipse(p.x,p.y,4.2,2.6).fill(i%2?0x58b88a:0xf08aa0).stroke({color:INK,width:1.2});}},
+ laundry:(g,x0,y0,w,d,h,rand)=>{const y=y0+d*.62,a=iso(x0+.18,y,h),e=iso(x0+w-.18,y,h),k=(rand()*5)|0;
+  g.moveTo(a.x,a.y).lineTo(a.x,a.y-14).moveTo(e.x,e.y).lineTo(e.x,e.y-14).stroke({color:INK,width:1.2});
+  g.moveTo(a.x,a.y-13).quadraticCurveTo((a.x+e.x)/2,(a.y+e.y)/2-9,e.x,e.y-13).stroke({color:INK,width:.9});
+  for(let i=0;i<3;i++){const t=.25+i*.25,px=a.x+(e.x-a.x)*t,py=a.y+(e.y-a.y)*t-13+8*t*(1-t);const [hw,bw,gh]=GARMENT_SHAPES[(i+k)%GARMENT_SHAPES.length];
+   g.poly([px-hw,py,px+hw,py,px+bw,py+gh,px-bw,py+gh]).fill(GARMENTS[(i*2+k)%GARMENTS.length]).stroke({color:INK,width:.8,join:'round'});}},
+ solar:(g,x0,y0,w,d,h)=>solar(g,x0+.25,y0+d*.55,Math.min(w-.4,1.2),h),
+ antenna:(g,x0,y0,w,_d,h)=>{const p=iso(x0+w-.18,y0+.2,h);g.moveTo(p.x,p.y).lineTo(p.x,p.y-24).stroke({color:INK,width:1.2});
+  for(const [z,r] of [[-22,7],[-18,5.5],[-14,4]])g.moveTo(p.x-r,p.y+z+r*.5).lineTo(p.x+r,p.y+z-r*.5).stroke({color:INK,width:.9});},
+ garden:(g,x0,y0,w,d,h)=>{const gx=x0+.22,gy=y0+d*.5,gw=Math.min(w-.44,1.1),gd=Math.min(d*.42,.7);block(g,gx,gy,gw,gd,h,3,0x9a6e4c,1.1,0x7a5a3e);
+  for(let r=0;r<3;r++)for(let i=0;i<4;i++){const p=iso(gx+gw*(i+.5)/4,gy+gd*(r+.5)/3,h+3);g.ellipse(p.x,p.y-1,2.6,1.7).fill(r%2?0x7cbf6a:0x5fa864);}},
+ coop:(g,x0,y0,w,d,h)=>{const cx=x0+w-.5,cy=y0+d-.48;block(g,cx,cy,.34,.3,h,9,0xd8b48a,1.1,0x8c6a4a);
+  const door=iso(cx+.17,cy+.3,h+4);g.rect(door.x-1.6,door.y-2.5,3.2,4).fill(0x5a4a44);
+  for(const [u,c] of [[.08,0xb8bcc8],[.24,0xe9e4dc]] as const){const p=iso(cx+u,cy+.12,h+9);g.ellipse(p.x,p.y-1.6,2.2,1.5).fill(c).stroke({color:INK,width:.6});g.circle(p.x+1.8,p.y-3,1).fill(c);}},
+ tank:(g,_x0,y0,w,_d,h)=>waterTank(g,_x0+w-.45,y0+.45,h),
+ pergola:(g,x0,y0,w,d,h)=>pergola(g,x0+w-.75,y0+d-.7,.55,.5,h),
+ cistern:(g,x0,y0,w,_d,h)=>{const p=iso(x0+w-.45,y0+.45,h);g.ellipse(p.x,p.y+1,7,4).fill(0x7cc3a4).stroke({color:INK,width:1.2});g.ellipse(p.x,p.y-3,7,4).fill(0x9bd6bb).stroke({color:INK,width:1.2});},
+};
 function solar(g:Graphics,x:number,y:number,len:number,h:number){
  for(let i=0,n=Math.max(1,Math.round(len/.42));i<n;i++){const a=x+i*len/n,e=a+len/n-.06;
   polygon(g,[iso(a,y,h+3),iso(e,y,h+3),iso(e,y+.34,h+9),iso(a,y+.34,h+9)],0x5f79c4,1.2);
@@ -1048,7 +1081,7 @@ function bare(g:Graphics,x:number,y:number,k=1){
 }
 function drawTree(g:Graphics,color:number,variant:number,season:Season){
  const c=crownOf(color,season),ginkgo=color===3,r=17+variant*1.5,litter=LITTER[season];
- g.ellipse(8,17,19,7).fill({color:SHADOW,alpha:.15});
+ g.ellipse(0,17,9,4).fill({color:SHADOW,alpha:.25});
  if(litter.length&&(ginkgo||season!=='autumn')){g.ellipse(0,17,17,7).fill({color:litter[0],alpha:season==='winter'?.9:.55});const q=seeded(variant+5);for(let i=0;i<10;i++)g.ellipse((q()-.5)*38,17+(q()-.5)*13,1.8,1.1).fill(litter[1]);}
  g.roundRect(-3,-12,6,30,2.5).fill(0x8c5d43).stroke({color:INK,width:1.8});
  if(c<0){bare(g,0,-8);return g;}
@@ -1282,7 +1315,7 @@ export const artKey=(b:Look,season:Season,facade=false,angle:Facing=0)=>{
 };
 // Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.
 export class ArtCache {
- private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null;signs:Point[];chimneys:Point[]}>();
+ private cache=new Map<string,Tex&{flags:Tex[]|null;glow:Graphics|null;lit:Tex|null;signs:Point[];chimneys:Point[];cast:Caster}>();
  private textures=0;
  constructor(private app:Application,private bakeOpts:{resolution?:number;antialias?:boolean}={}){}
  private bake(g:Graphics):Tex|null{const b=g.getLocalBounds();if(!b.width){g.destroy();return null;}const t={texture:this.app.renderer.generateTexture({target:g,frame:new Rectangle(b.x,b.y,b.width,b.height),resolution:this.bakeOpts.resolution??2,antialias:this.bakeOpts.antialias??true}),x:b.x,y:b.y};g.destroy();this.textures++;return t;}
@@ -1290,7 +1323,7 @@ export class ArtCache {
   const key=artKey(b,season,facade,angle);let v=this.cache.get(key);
   if(!v){const art=drawBuilding(b,season,facade,angle),main=this.bake(art.g)!,f=art.flags.map(g=>this.bake(g));
    if(b.kind==='tree'&&angle){const p=project(angle)(.5,.5);main.x+=p.x;main.y+=p.y-16;}
-   v={...main,flags:f[0]&&f[1]?[f[0],f[1]]:null,glow:art.glow,lit:null,signs:art.signs,chimneys:art.chimneys};this.cache.set(key,v);}
+   v={...main,flags:f[0]&&f[1]?[f[0],f[1]]:null,glow:art.glow,lit:null,signs:art.signs,chimneys:art.chimneys,cast:art.cast};this.cache.set(key,v);}
   return v;
  }
  lit(b:Look,season:Season,facade=false,angle:Facing=0){const v=this.get(b,season,facade,angle);if(v.glow){v.lit=this.bake(v.glow);v.glow=null;}return v.lit;}

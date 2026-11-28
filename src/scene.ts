@@ -1,7 +1,8 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import { City, uniso, surfaceElev, type Building, type Point } from './core';
 import { project, orderBuildings, viewDepth, viewFootprint, type Camera } from './camera';
-import { ArtCache, BuildingSprite, artKey, isSeamlessPlot, plotMaskOf, INK, mix, LIGHTHOUSE_LANTERN } from './art';
+import { ArtCache, BuildingSprite, artKey, isSeamlessPlot, plotMaskOf, INK, mix, LIGHTHOUSE_LANTERN, type Caster } from './art';
+import { paintShadows } from './shadows';
 import { depthItems, depthSlot, transitDepthBounds, type DepthItem } from './depth';
 import { ROAD_REACH, type SimState, type Analysis } from './sim';
 import { trashRatio, trashSource } from './garbage';
@@ -15,7 +16,7 @@ import { APPEAR_MS, appearanceScale } from './appearance';
 import { UndergroundView } from './metroui';
 import { Vehicles, drawSurfaceTransit, surfaceTransitFootprint } from './vehicles';
 import { Pedestrians, drawLifeWalker } from './pedestrians';
-import { type Season } from './seasons';
+import { sunShadow, type Season } from './seasons';
 import { Festive } from './festive';
 import { Fades } from './transitions';
 import { XRay, hidesCell } from './xray';
@@ -23,7 +24,7 @@ import type { FollowSubject } from './followcam';
 import { reflectedLight, shoreTiles, type WaterLight } from './waterfx';
 import { chimneyActive } from './ambience';
 
-export type Shown={sprite:BuildingSprite;flag:BuildingSprite|null;flags:Texture[]|null;lit:BuildingSprite|null;key:string;bx:number;by:number;h:number;chimneys:Point[]};
+export type Shown={sprite:BuildingSprite;flag:BuildingSprite|null;flags:Texture[]|null;lit:BuildingSprite|null;key:string;bx:number;by:number;h:number;chimneys:Point[];cast:Caster};
 type TexturePixels={pixels:Uint8Array | Uint8ClampedArray;width:number;height:number};
 export const brighten=(c:number,k:number)=>{const m=(s:number)=>Math.round(((c>>s)&255)*(1-k)+255*k);return m(16)<<16|m(8)<<8|m(0);};
 export const SCENE=[0xfdfaf3,0xf7f2e6],hexs=(n:number)=>'#'+n.toString(16).padStart(6,'0');
@@ -33,6 +34,7 @@ type SceneView={
  readonly underground:UndergroundView;
  readonly groundLayer:Container;
  readonly waterFxLayer:Graphics;
+ readonly shadowLayer:Graphics;
  readonly lampLayer:Container;
  readonly trashBags:Graphics;
  readonly cars:Graphics;
@@ -59,6 +61,8 @@ type SceneView={
  readonly season:Season;
  readonly tint:number;
  readonly night:number;
+ readonly time:number;
+ readonly cloud:number;
  readonly numberDuration:number;
 };
 type SceneActions={
@@ -153,7 +157,7 @@ export function Scene(view:SceneView,actions:SceneActions){
    let s=view.sprites.get(bd.id);
    if(!s||(!s.lit&&(view.night>0||view.glow>0))){
     const o=iso(bd.x,bd.y,view.city.elev(bd.x,bd.y)),look=lookOf(bd);
-    if(!s){const art=view.cache.get(look,view.season,actions.facadeOf(),view.camera.facing);s={sprite:new BuildingSprite(art,o),flag:null,flags:null,lit:null,key:artKey(look,view.season,actions.facadeOf(),view.camera.facing),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height,chimneys:(art.chimneys??[]).map(p=>({x:o.x+p.x,y:o.y+p.y}))};
+    if(!s){const art=view.cache.get(look,view.season,actions.facadeOf(),view.camera.facing);s={sprite:new BuildingSprite(art,o),flag:null,flags:null,lit:null,key:artKey(look,view.season,actions.facadeOf(),view.camera.facing),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height,chimneys:(art.chimneys??[]).map(p=>({x:o.x+p.x,y:o.y+p.y})),cast:art.cast};
      if(art.flags){s.flags=[art.flags[0].texture,art.flags[1].texture];s.flag=new BuildingSprite(art.flags[0],o);}view.sprites.set(bd.id,s);}
     if(!s.lit&&(view.night>0||view.glow>0)){const lit=view.cache.lit(look,view.season,actions.facadeOf(),view.camera.facing);if(lit)s.lit=new BuildingSprite(lit,o);}
    }
@@ -231,7 +235,17 @@ export function Scene(view:SceneView,actions:SceneActions){
   if(bd.kind==='tree')view.growth.plant(bd.id,performance.now());
  }
 
+ let shadowKey='';
+ function paintShadowLayer(){
+  const g=view.shadowLayer;g.visible=!view.underground.on;g.tint=view.tint;if(!g.visible)return;
+  // The sun moves in steps; from far out the steps are coarser because one repaint covers the whole city.
+  const sun=sunShadow(view.time,view.cloud),steps=view.camera.zoom<.5?60:120,key=`${objectsKey}|${Math.round(view.time*steps)}|${Math.round(sun.alpha*40)}`;
+  if(key===shadowKey)return;shadowKey=key;
+  const casters=[];for(const b of view.ordered){const s=view.sprites.get(b.id);if(s?.cast)casters.push({b,cast:s.cast});}
+  paintShadows(g,casters,sun,view.camera.facing??0,view.city);
+ }
  function applyLight(ms=performance.now()){
+  paintShadowLayer();
   view.groundLayer.tint=view.tint;view.cars.tint=view.tint;view.trainLayer.tint=view.tint;view.fx.tint=view.tint;view.lampLayer.alpha=view.night;view.festive.ground.tint=view.tint;view.festive.air.tint=view.tint;view.festive.glow.alpha=view.night;view.festive.glow.visible=view.night>0;
   // A celebration's flash (#83) also brightens the bunting toward its daytime colour and sets it waving at every zoom.
   const flutter=view.camera.zoom>=.45||view.glow>0,rate=view.glow>0?7:2.2,now=ms/1000,flagTint=view.glow>0?brighten(view.tint,Math.min(1,view.glow)):view.tint;
