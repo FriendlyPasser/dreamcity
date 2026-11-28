@@ -7,7 +7,7 @@ import { expandRule, zoneRule } from './challenges';
 import { austerityBuildRefusal } from './loans';
 import { neighbours, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
-import { bridgeRoad, developmentRoad, repairRoad, roadReservations } from './autobuildroads';
+import { bridgeRoad, developmentRoad, proactiveBridge, repairRoad, roadReservations } from './autobuildroads';
 import { CHORES, CLEAN, borrowFor, facilities, first, liveSurplus, powerSource, recordSkip, spare, type AutoCtx } from './autobuildneeds';
 import { BASE_ZONE, REDEV_WAIT_LOTS, austerityTrim, clearForCorridor, clearForRedevelop, clearForRepair, clearForUtility, clearPolluter, type RemodelCtx } from './autobuildremodel';
 import { transitStep } from './autobuildtransit';
@@ -209,7 +209,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
     recordSkip(city, 'vehicles', { kind: 'surplus', have: Math.round(surplus), need: TRANSIT_SURPLUS });
    }
   }
-  const built=facilities(ctx) ?? transit;
+  const built=facilities(ctx) ?? transit ?? proactiveBridge(city,sim,roads,empty,access,connected,spare(ctx),reserve);
   if(built)return {edit:built};
  }
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);

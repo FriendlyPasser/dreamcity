@@ -2,12 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BLOCK, City, WATER } from '../src/core';
 import { newState, analyze } from '../src/sim';
-import { applyEdit } from '../src/edits';
+import { applyEdit, roadPlan } from '../src/edits';
 import { autoStep } from '../src/autobuild';
+import { proactiveBridge } from '../src/autobuildroads';
 import { projectedUpkeep } from '../src/autobuildremodel';
 import { createBareCity } from '../src/terrain';
 import { SOFT_EVENTS } from '../src/events';
 import { levelFor } from '../src/progress';
+import { createChallenge, startChallenge, bridgeRule } from '../src/challenges';
+import { roadAccess, roadComponents } from '../src/traffic';
 
 const edit = (r: ReturnType<typeof autoStep>) => { assert.ok('edit' in r, JSON.stringify(r)); return r.edit; };
 
@@ -275,4 +278,71 @@ test('liveSurplus prevents building a second heavy facility in the same month af
  sim.money = 4000; // below cashRunway threshold too, so only surplus check applies
  const second = autoStep(city, sim);
  assert.ok('pause' in second || (second.edit.t !== 'service' || second.edit.kind !== 'hospital'), JSON.stringify(second));
+});
+
+test('proactiveBridge builds a bridge to a 24+ tile unreached bank even while near-bank space remains', () => {
+ const city = new City(48), sim = newState(1);
+ sim.day = 61; sim.money = 30000; sim.pop = 300; sim.milestone = levelFor(300);
+ sim.demand = { r: 1, c: 0.2, i: 0 };
+ // River at x = 22..25; road reaches x = 21 along y = 24 while plenty of open land stays on x < 22.
+ for (let y = 0; y < 48; y++) for (let x = 22; x <= 25; x++) city.terrain[y*48+x] = WATER;
+ for (let x = 0; x <= 21; x++) city.roads[24*48+x] = 1;
+ city.place('utility', 2, 25, 1);
+ city.place('police', 6, 25, 1); city.place('fire', 9, 25, 1); city.place('clinic', 12, 25, 1);
+ city.place('school', 15, 25, 1); city.place('garbage', 18, 25, 1); city.place('park', 2, 21, 1);
+ sim.lastUpkeep = 800; sim.lastIncome = 850;
+ const e = edit(autoStep(city, sim));
+ assert.equal(e.t, 'road', JSON.stringify(e));
+ const res = applyEdit(city, sim, e);
+ assert.ok(res.ok && (res.msg ?? '').includes('桥'), res.msg);
+ assert.ok(city.road(26, 24), 'bridge lands on far bank');
+});
+
+test('proactiveBridge ignores small ponds and tiny <24-tile islands', () => {
+ const city = new City(32), sim = newState(1);
+ sim.day = 61; sim.money = 30000; sim.pop = 300; sim.milestone = levelFor(300);
+ sim.demand = { r: 1, c: 0.2, i: 0 };
+ // Tiny pond x = 10..12, y = 12..15, surrounded by open land already connected to the main road at y = 16
+ for (let y = 12; y <= 15; y++) for (let x = 10; x <= 12; x++) city.terrain[y*32+x] = WATER;
+ for (let x = 0; x < 32; x++) city.roads[16*32+x] = 1;
+ for (let y = 10; y <= 16; y++) city.roads[y*32+9] = 1;
+ city.place('utility', 2, 17, 1);
+ city.place('police', 5, 17, 1); city.place('fire', 8, 17, 1); city.place('clinic', 11, 17, 1);
+ city.place('school', 14, 17, 1); city.place('garbage', 17, 17, 1); city.place('park', 20, 17, 1);
+ sim.lastUpkeep = 800; sim.lastIncome = 850;
+ const e = edit(autoStep(city, sim));
+ if (e.t === 'road') assert.equal(roadPlan(city, sim.money, e.a, e.b, e.level ?? 1).bridges, 0, 'does not bridge a connected pond');
+
+ // Direct check: an isolated 4x5 (20 < 24) dry island across water also does not trigger proactiveBridge
+ const island = new City(32);
+ island.terrain.fill(WATER);
+ for (let y = 12; y < 20; y++) for (let x = 0; x < 10; x++) island.terrain[y*32+x] = 0;
+ for (let x = 0; x < 10; x++) island.roads[16*32+x] = 1;
+ for (let y = 14; y < 18; y++) for (let x = 14; x < 19; x++) island.terrain[y*32+x] = 0; // 4x5 = 20 dry tiles
+ const roads = Array.from({ length: 10 }, (_, x) => 16 * 32 + x);
+ const empty = (x: number, y: number) => island.inside(x, y) && !island.water(x, y) && !island.road(x, y);
+ const access = roadAccess(island, 3), comp = roadComponents(island);
+ const connected = new Uint8Array(32 * 32); for (const r of roads) connected[r] = 1;
+ assert.equal(proactiveBridge(island, sim, roads, empty, access, connected, 10000, 3200), undefined);
+});
+
+test('proactiveBridge respects island challenge ford rules', () => {
+ const city = createChallenge('island'), sim = newState(1);
+ startChallenge(sim, 'island');
+ sim.day = 61; sim.money = 30000; sim.pop = 300; sim.milestone = levelFor(300);
+ sim.demand = { r: 1, c: 0.2, i: 0 };
+ city.place('utility', 148, 125, 1);
+ for (let x = 148; x <= 153; x++) city.roads[127*256+x] = 1;
+ for (let k = 0; k < 20; k++) {
+  const r = autoStep(city, sim);
+  if ('pause' in r) break;
+  if (r.edit.t === 'road') {
+   const tiles = [];
+   const sx = Math.sign(r.edit.b.x - r.edit.a.x), sy = Math.sign(r.edit.b.y - r.edit.a.y);
+   for (let x = r.edit.a.x; ; x += sx) { tiles.push({ x, y: r.edit.a.y }); if (x === r.edit.b.x) break; }
+   for (let y = r.edit.a.y + sy; sy !== 0; y += sy) { tiles.push({ x: r.edit.b.x, y }); if (y === r.edit.b.y) break; }
+   assert.equal(bridgeRule(city, sim, tiles), '');
+  }
+  assert.ok(applyEdit(city, sim, r.edit).ok);
+ }
 });
