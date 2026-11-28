@@ -24,6 +24,15 @@ export function daylight(t: number) {
  tint = mixc(tint, 0xffc39e, dusk*.5*(1-night*.7));
  return { night, dusk, tint };
 }
+// Cast shadows in view space (+u is screen down-right, +v screen down-left). The sun swings from the morning side to the
+// evening side; shadows are longest at dawn and dusk, shortest at noon, and fade out at night and under cloud.
+// length: tiles of shadow per pixel of height.
+export function sunShadow(t: number, cloud = 0) {
+ t = ((t%1)+1)%1;
+ const a = Math.max(-1, Math.min(1, (t-.5)/.3)), angle = (50+60*a)*Math.PI/180, high = Math.cos(a*Math.PI/2);
+ const alpha = .36*(1-daylight(t).night)*(1-.6*Math.max(0, Math.min(1, cloud)));
+ return { du: Math.cos(angle), dv: Math.sin(angle), length: (1+2.4*(1-high))/60, alpha };
+}
 export const clockLabel = (t: number) => { const m = Math.floor((((t%1)+1)%1)*1440); return `${String(Math.floor(m/60)).padStart(2, '0')}:${String(m%60).padStart(2, '0')}`; };
 export type Weather = 'clear' | 'cloudy' | 'rain' | 'snow';
 export const WEATHER_LABEL: Record<Weather, string> = { clear: zh('晴'), cloudy: zh('多云'), rain: zh('小雨'), snow: zh('小雪') };

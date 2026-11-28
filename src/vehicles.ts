@@ -388,7 +388,7 @@ function tram(g: Graphics, cx: number, cy: number, alongX: boolean, color: numbe
 }
 function car(g: Graphics, cx: number, cy: number, alongX: boolean, color: number, _forward = true, zOff = 0) {
  const hx = alongX ? .22 : .12, hy = alongX ? .12 : .22, f = faces(color), box = boxer(g, zOff);
- const s = iso(cx+.05, cy+.05, zOff); g.ellipse(s.x, s.y, 9, 4).fill({ color: 0x7a6258, alpha: .18 });
+ const s = iso(cx+.05, cy+.05, zOff); g.ellipse(s.x, s.y, 9, 4).fill({ color: 0x7a6258, alpha: .28 });
  box(cx-hx, cy-hy, cx+hx, cy+hy, 1, 6, f);
  const ix = alongX ? hx*.55 : hx*.8, iy = alongX ? hy*.8 : hy*.55;
  box(cx-ix, cy-iy, cx+ix, cy+iy, 6, 10, { top: f.top, left: 0xcfe3f7, right: 0xb4c8ee });
