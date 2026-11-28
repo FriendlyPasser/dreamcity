@@ -7,7 +7,7 @@ import { neighbours } from './traffic';
 import { isClean } from './neighborhood';
 
 const DIRECTIONS=[[1,0],[0,1],[-1,0],[0,-1]];
-const STREET_LENGTH=12, STREET_SPACING=8;
+export const STREET_LENGTH=12, STREET_SPACING=8;
 
 export function roadReservations(city:City, roads:number[], empty:(x:number,y:number)=>boolean){
  const n=city.size,out=new Uint8Array(n*n);
@@ -73,8 +73,7 @@ export function developmentRoad(city:City,sim:SimState,roads:number[],empty:(x:n
  return {edit:candidates.find(c=>!accept || accept(c.path,c.cost))?.edit,needed,water,closed};
 }
 
-export function repairRoad(city:City,sim:SimState,roads:number[],connected:Uint8Array,comp:Int32Array,empty:(x:number,y:number)=>boolean,reserve:number,powerReserve=reserve):Edit|undefined {
- if(!roads.length || sim.money<powerReserve+ROAD_LEVELS[1].cost)return;
+export function repairTargets(city:City,connected:Uint8Array,comp:Int32Array):{targets:Uint8Array;power:Uint8Array;any:boolean} {
  const n=city.size,N=n*n,near=new Uint8Array(N).fill(ROAD_REACH+1),targets=new Uint8Array(N);
  const power=new Uint8Array(N),stations=new Set<number>();let outsideIncinerator=false;
  for(const b of city.buildings.values()){
@@ -95,7 +94,13 @@ export function repairRoad(city:City,sim:SimState,roads:number[],connected:Uint8
   near[i]=Math.min(near[i],i%n<n-1?near[i+1]+1:near[i],i<N-n?near[i+n]+1:near[i]);
   if(comp[i]>=0 && !connected[i] && near[i]<=ROAD_REACH)targets[comp[i]]=1;
  }
- if(!targets.some(Boolean))return;
+ return {targets,power,any:targets.some(Boolean)};
+}
+
+export function repairRoad(city:City,sim:SimState,roads:number[],connected:Uint8Array,comp:Int32Array,empty:(x:number,y:number)=>boolean,reserve:number,powerReserve=reserve):Edit|undefined {
+ if(!roads.length || sim.money<powerReserve+ROAD_LEVELS[1].cost)return;
+ const n=city.size,N=n*n,{targets,power,any}=repairTargets(city,connected,comp);
+ if(!any)return;
  const dist=new Int8Array(N).fill(-1),prev=new Int32Array(N).fill(-1),queue=[...roads];
  for(const i of roads)dist[i]=0;
  for(let h=0;h<queue.length;h++){
@@ -121,7 +126,7 @@ export function repairRoad(city:City,sim:SimState,roads:number[],connected:Uint8
  }
 }
 
-const MAX_BRIDGE=16,LANDING=4;
+const MAX_BRIDGE=16,LANDING=4,FAR_BANK_MIN=24,BRIDGE_SPACING=16,DRY_DETOUR=14;
 /** A straight road from the network across water to dry open land that nothing has claimed, shortest crossing first. */
 export function bridgeRoad(city:City,sim:SimState,roads:readonly number[],empty:(x:number,y:number)=>boolean,reserve:number):Edit|undefined{
  const n=city.size;let best:Edit|undefined,score=Infinity;
@@ -136,6 +141,60 @@ export function bridgeRoad(city:City,sim:SimState,roads:readonly number[],empty:
   if(!plan.ok || !plan.bridges || plan.closed || plan.steep || roadPlanRule(city,sim,plan,1))continue;
   if(!sim.free && plan.cost+reserve+Math.ceil((k+land)*ROAD_LEVELS[1].upkeep)>sim.money)continue;
   score=k;best={t:'road',a,b,level:1};
+ }
+ return best;
+}
+
+/** Bridge to an unreached far bank while dry land remains, skipping ponds reachable around shore. */
+export function proactiveBridge(
+ city: City, sim: SimState, roads: readonly number[],
+ empty: (x: number, y: number) => boolean,
+ access: Int32Array, connected: Uint8Array,
+ spare: number, reserve: number,
+): Edit | undefined {
+ if (sim.pop < 200 || !roads.length || (!sim.free && spare < 1000)) return;
+ const n = city.size;
+ const existing: number[] = [];
+ for (const i of roads) if (city.water(i % n, (i / n) | 0)) existing.push(i);
+ const isReached = (x: number, y: number) => access[y * n + x] >= 0 && !!connected[access[y * n + x]];
+ const unreached = (x: number, y: number) => empty(x, y) && !isReached(x, y);
+ const farBankSeparated = (sx: number, sy: number): boolean => {
+  const start = sy * n + sx;
+  const q: number[] = [start], dist = new Map<number, number>([[start, 0]]);
+  let unreachedCount = 1;
+  for (let h = 0; h < q.length; h++) {
+   const cur = q[h], d = dist.get(cur)!, cx = cur % n, cy = (cur / n) | 0;
+   if (d >= DRY_DETOUR && unreachedCount >= FAR_BANK_MIN) break;
+   for (const [dx, dy] of DIRECTIONS) {
+    const nx = cx + dx, ny = cy + dy, ni = ny * n + nx;
+    if (!city.inside(nx, ny) || !city.isOpen(nx, ny) || city.water(nx, ny) || dist.has(ni)) continue;
+    if (d + 1 <= DRY_DETOUR && (city.roads[ni] ? !!connected[ni] : isReached(nx, ny))) return false;
+    if (!empty(nx, ny)) continue;
+    dist.set(ni, d + 1);
+    q.push(ni);
+    if (!isReached(nx, ny)) unreachedCount++;
+   }
+  }
+  return unreachedCount >= FAR_BANK_MIN;
+ };
+ let best: Edit | undefined, score = Infinity;
+ for (const i of roads) for (const [dx, dy] of DIRECTIONS) {
+  const x0 = i % n + dx, y0 = ((i / n) | 0) + dy;
+  if (!city.inside(x0, y0) || !city.water(x0, y0) || city.road(x0, y0)) continue;
+  if (existing.some(b => Math.abs((b % n) - x0) + Math.abs(((b / n) | 0) - y0) < BRIDGE_SPACING)) continue;
+  let k = 0;
+  while (k < MAX_BRIDGE && city.inside(x0 + dx * k, y0 + dy * k) && city.water(x0 + dx * k, y0 + dy * k)) k++;
+  if (!k || k >= MAX_BRIDGE || k >= score) continue;
+  let land = 0;
+  while (land < LANDING && empty(x0 + dx * (k + land), y0 + dy * (k + land))) land++;
+  if (land < LANDING) continue;
+  const lx = x0 + dx * k, ly = y0 + dy * k;
+  if (!unreached(lx, ly) || !farBankSeparated(lx, ly)) continue;
+  const a = { x: x0, y: y0 }, b = { x: x0 + dx * (k + land - 1), y: y0 + dy * (k + land - 1) };
+  const plan = roadPlan(city, sim.money, a, b, 1);
+  if (!plan.ok || !plan.bridges || plan.closed || plan.steep || roadPlanRule(city, sim, plan, 1)) continue;
+  if (!sim.free && (plan.cost + reserve + Math.ceil((k + land) * ROAD_LEVELS[1].upkeep) > sim.money || spare < plan.cost + 1000)) continue;
+  score = k; best = { t: 'road', a, b, level: 1 };
  }
  return best;
 }

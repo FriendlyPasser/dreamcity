@@ -10,8 +10,8 @@ import { createBareCity, createNew } from '../src/terrain';
 import { roadAccess } from '../src/traffic';
 import { CHALLENGES, createChallenge, startChallenge, zoneRule, roadPlanRule, limitsOf, expandRule } from '../src/challenges';
 
-// Land that is really taken: a shop stands on every zoned tile, so no lot waits to grow or sits idle for rezoning.
-const taken=(city:City)=>{for(let i=0;i<city.zones.length;i++)if(city.zones[i] && !city.cells[i] && !city.roads[i]){const b=city.place('shop',i%city.size,(i/city.size)|0,1);if(b)b.occ=0;}};
+// Land that is really taken: protected heritage shops stand on every zoned tile so pause-reason fixtures stay unremovable.
+const taken=(city:City)=>{for(let i=0;i<city.zones.length;i++)if(city.zones[i] && !city.cells[i] && !city.roads[i]){const b=city.place('shop',i%city.size,(i/city.size)|0,1);if(b){b.occ=0;b.keepsake={title:'街角常明',year:1};}}};
 function setup(){const city=new City(16),sim=newState(1);sim.money=10000;sim.demand={r:1,c:0,i:0};for(let x=0;x<8;x++)city.roads[8*16+x]=1;city.place('utility',0,6,1);return {city,sim};}
 test('standard stays unchanged; low-medium starts with low density and fills in with medium density',()=>{
  const {city,sim}=setup(),first=autoStep(city,sim,'low-medium');

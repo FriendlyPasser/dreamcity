@@ -172,3 +172,18 @@ test('自动建设策略可在各窗口切换，刷新后保留 @layout',async({
  await strategy.selectOption('low-medium');
  await expect(strategy).toHaveValue('low-medium');
 });
+
+test('水电站被既有建筑堵死时自动拆除腾地并建成水电站',async({page,game})=>{
+ const city=createEmpty(),sim=newState(17);
+ sim.money=10000;sim.demand={r:1,c:0,i:0};sim.cityName='自动拆建验收';sim.tutorial=99;
+ const n=city.size;
+ for(let x=94;x<n;x++)for(const y of [125,126,129,130])city.place('shop',x,y,1,0,{w:1,d:1,floors:1})!.occ=0.1;
+ for(const [x,y] of [[93,127],[93,128],[92,127],[92,128]])city.place('shop',x,y,1,0,{w:1,d:1,floors:1})!.occ=0.1;
+ await importCity(game,city,sim);
+ const beforeShops=await game.dc(d=>d.list().filter((b:any)=>b.kind==='shop').length);
+ await page.click('#auto-build');
+ if(await game.speed()==='0')await page.click('[data-speed="1"]');
+ await expect.poll(()=>game.dc(d=>d.list().some((b:any)=>b.kind==='utility')),{timeout:60000}).toBe(true);
+ await game.settled();
+ expect(await game.dc(d=>d.list().filter((b:any)=>b.kind==='shop').length)).toBeLessThan(beforeShops);
+});

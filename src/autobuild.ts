@@ -7,8 +7,9 @@ import { expandRule, zoneRule } from './challenges';
 import { austerityBuildRefusal } from './loans';
 import { neighbours, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
-import { bridgeRoad, developmentRoad, repairRoad, roadReservations } from './autobuildroads';
-import { CHORES, CLEAN, borrowFor, facilities, first, powerSource, spare, type AutoCtx } from './autobuildneeds';
+import { bridgeRoad, developmentRoad, proactiveBridge, repairRoad, roadReservations } from './autobuildroads';
+import { CHORES, CLEAN, borrowFor, facilities, first, isPowerHold, liveSurplus, powerSource, recordSkip, spare, type AutoCtx } from './autobuildneeds';
+import { BASE_ZONE, REDEV_WAIT_LOTS, austerityTrim, clearForCorridor, clearForRedevelop, clearForRepair, clearForUtility, clearPolluter, type RemodelCtx } from './autobuildremodel';
 import { transitStep } from './autobuildtransit';
 import { canExpand, expandLeft, expandPrice } from './terrain';
 import { canUse } from './progress';
@@ -95,11 +96,8 @@ function residentialDensity(city:City,i:number):Zone{
 
 // Every kind of zone auto build lays; homes and shops pick their density per lot (zoneFor).
 const ZONES:readonly Zone[]=[1,2,3,7,8,9];
-// Residential land value sits around .29–.40 in auto-built towns (measured, docs/autobuild): the top tenth goes high-rise, the
-// bottom twentieth low-rise, once the town is past its first streets (a 街区).
-const TRANSIT_SURPLUS=300,HIGH_VALUE=.37,LOW_VALUE=.295,MIXED_DENSITY_POP=400,WAIT_LOTS=24;
-// The zone a lot counts toward when deciding whether more of it is needed (densities and 商住 share their base zone's demand).
-const BASE_ZONE:Record<Zone,Zone>={0:0,1:1,4:1,5:1,2:2,6:2,3:3,7:7,8:8,9:9};
+// Residential land value sits around .29-.40 in auto-built towns (docs/autobuild/README.md).
+const HIGH_VALUE=.34,LOW_VALUE=.297,MIXED_DENSITY_POP=400,WAIT_LOTS=24,ZONE_BUFFER=24;
 // Zoned lots that would grow today, per base zone. Every one rolls for a building each day, so these are what keeps a city
 // growing while no new lot can be found.
 function waitingLots(city:City,sim:SimState,a:Analysis){
@@ -131,29 +129,34 @@ function expansion(city:City,sim:SimState,spare:number,distance:(x:number,y:numb
 export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='standard', analysis?:Analysis): { edit: Edit } | AutoPause {
  const chore=first(CHORES,city,sim);
  if(chore)return {edit:chore};
+ const a = analysis ?? analyze(city, sim);
+ const trim = austerityTrim(city, sim, a);
+ if (trim) return { edit: trim };
  const refusal = austerityBuildRefusal(sim);
  if (refusal) return pause('紧缩暂停建设',refusal);
- const a = analysis ?? analyze(city, sim);
  const demanded = ZONES.filter(z => demandOf(sim.demand,z)>GROW_MIN_DEMAND).sort((a, b) => demandOf(sim.demand, b)-demandOf(sim.demand, a));
  let waitingMemo:number[]|undefined;
  const waiting=()=>waitingMemo??=waitingLots(city,sim,a);
  const allowed = demanded.filter(z => !zoneRule(sim,z));
  const zones = allowed;
+ const zoneOrder = allowed.length > 1
+  ? [...allowed].sort((x, y) => Number(waiting()[BASE_ZONE[x]] >= ZONE_BUFFER) - Number(waiting()[BASE_ZONE[y]] >= ZONE_BUFFER))
+  : allowed;
  const growing=()=>pause('等待生长',zh`已划好的空地有 ${allowed.reduce((sum:number,z)=>sum+waiting()[z],0)} 格可以生长，等它们住满再划新区。`);
  const noDemand=()=>demanded.length?pause('挑战规则不允许',zoneRule(sim,demanded[0])):pause('暂时没有建设需求',zh('住宅、商业和工业需求均未达到建设门槛，需求回升后会自动重试。'));
  const moneyPause=(cost:number,why:string)=>pause('资金不足',zh`资金不足，需 ${yuan(cost)}（${why}）。`);
  const n=city.size,land=developmentLand(city),{connected,roads,access,empty,available,reserved}=land,comp=roadComponents(city);
- const homes=buffer(n),polluters=buffer(n),radius=POLLUTION_EMISSIONS.factory!.radius;
+ const homes=buffer(n),wasteHomes=buffer(n),polluters=buffer(n),radius=POLLUTION_EMISSIONS.factory!.radius,wasteRadius=POLLUTION_EMISSIONS.landfill!.radius;
  for(let i=0;i<n*n;i++){
   const z=city.zones[i] as Zone,x=i%n,y=(i/n)|0;
-  if(housesPeople(z))homes.add(x,y,1,1,radius);
+  if(housesPeople(z)){homes.add(x,y,1,1,radius);wasteHomes.add(x,y,1,1,wasteRadius);}
   if(z===3 || z===7)polluters.add(x,y,1,1,POLLUTION_EMISSIONS[z===3?'factory':'lab']!.radius);
  }
  for(const b of city.buildings.values()){
-  if(housesPeople(ZONE_OF[b.kind]))homes.add(b.x,b.y,b.w,b.d,radius);
+  if(housesPeople(ZONE_OF[b.kind])){homes.add(b.x,b.y,b.w,b.d,radius);wasteHomes.add(b.x,b.y,b.w,b.d,wasteRadius);}
   const p=POLLUTION_EMISSIONS[b.kind];if(p)polluters.add(b.x,b.y,b.w,b.d,p.radius);
  }
- const unsafeIndustry=homes.finish(),unsafeHome=polluters.finish();
+ const unsafeIndustry=homes.finish(),unsafeWaste=wasteHomes.finish(),unsafeHome=polluters.finish();
  let cx=0,cy=0,count=0;
  for(let i=0;i<n*n;i++)if(city.zones[i]){cx+=i%n;cy+=(i/n)|0;count++;}
  for(const b of city.buildings.values())if(b.kind!=='tree' && b.kind!=='decor'){cx+=b.x+(b.w-1)/2;cy+=b.y+(b.d-1)/2;count++;}
@@ -172,9 +175,13 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  }
  const needsUtility=supply.capacity<=supply.demand && (supply.demand>0 || city.zones.some(Boolean) || zones.length>0);
  const reserve=SERVICES.utility.upkeep+(needsUtility?SERVICES.utility.cost:0);
- const ctx:AutoCtx={city,sim,a,n,reserve,needsUtility,utility:supply,reserved,roads,access,connected,distance};
- if(!zones.length && !needsUtility){const facility=roads.length?facilities(ctx):undefined;return facility?{edit:facility}:noDemand();}
- const repair=repairRoad(city,sim,roads,connected,comp,empty,reserve,SERVICES.utility.upkeep);
+ const ctx:AutoCtx={city,sim,a,n,reserve,needsUtility,utility:supply,reserved,roads,access,connected,unsafeIndustry,unsafeWaste,distance};
+ const remodelCtx:RemodelCtx={...ctx,zones,empty,available,unsafeIndustry,unsafeHome,unsafeFor,waiting,comp};
+ if(!zones.length && !needsUtility){
+  const edit=(roads.length?facilities(ctx):undefined) ?? clearPolluter(remodelCtx,false);
+  return edit?{edit}:noDemand();
+ }
+ const repair=repairRoad(city,sim,roads,connected,comp,empty,reserve,SERVICES.utility.upkeep) ?? clearForRepair(remodelCtx,SERVICES.utility.upkeep);
  if(repair)return {edit:repair};
  if(needsUtility && serviceBudget(sim,'utility')<1)return {edit:{t:'budget',kind:'utility',budget:1}};
  if(needsUtility && roads.length){
@@ -188,14 +195,14 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   if(loan)return {edit:loan};
   return moneyPause(reserve,needsUtility?zh('水电站及维护'):zh('水电维护'));
  }
+ if(!needsUtility){const clean=clearPolluter(remodelCtx,false);if(clean)return {edit:clean};}
  if(!needsUtility && roads.length){
-  // Lines cost upkeep every month whether anyone rides or not, so new ones wait for a surplus that can carry them.
-  const transit=sim.free || sim.lastIncome-sim.lastUpkeep>=TRANSIT_SURPLUS?transitStep(city,sim,a,spare(ctx)):undefined;
-  const built=facilities(ctx) ?? transit;
+  const powerHold=isPowerHold(ctx);
+  const built=facilities(ctx) ?? (powerHold?undefined:transitStep(city,sim,a,spare(ctx),liveSurplus(ctx)) ?? proactiveBridge(city,sim,roads,empty,access,connected,spare(ctx),reserve));
   if(built)return {edit:built};
  }
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
- for(const z of freshStreet || !roads.length?[]:zones){
+ for(const z of freshStreet || !roads.length?[]:zoneOrder){
   let best=-1,score=Infinity;
   const unsafe=unsafeFor(z);
   for (let i=0; i<n*n; i++) {
@@ -208,7 +215,11 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   if(best>=0 && !needsUtility){
    if(strategy==='green'){const park=pocketPark(city,sim,land,unsafeHome,reserve,distance);if(park)return {edit:park};}
    const x=best%n,y=(best/n)|0;
-   return {edit:{t:'zone',z:zoneFor(city,sim,a,z,best,strategy),a:{x,y},b:{x:x+1,y:y+1}}};
+   const chosen = zoneFor(city,sim,a,z,best,strategy);
+   if (z === 1 && sim.pop >= MIXED_DENSITY_POP && chosen !== 4) {
+    recordSkip(city, 'zone:4', { kind: 'condition', code: 'landValueMin', have: Math.round(a.landValue[best] * 1000) / 1000, need: LOW_VALUE });
+   }
+   return {edit:{t:'zone',z:chosen,a:{x,y},b:{x:x+1,y:y+1}}};
   }
  }
  const next=developmentRoad(city,sim,roads,empty,available,safe,reserved,distance,reserve,needsUtility?(path,cost)=>{
@@ -235,6 +246,14 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  }
  const more=expansion(city,sim,spare(ctx),distance) ?? bridgeRoad(city,sim,roads,empty,reserve);
  if(more)return {edit:more};
+ if (!expandRule(sim)) {
+  recordSkip(city, 'expand', expandLeft(city, sim.milestone) <= 0
+   ? { kind: 'condition', code: 'noClaims' }
+   : spare(ctx) < expandPrice(city)
+    ? { kind: 'cash', have: Math.round(spare(ctx)), need: expandPrice(city) }
+    : { kind: 'condition', code: 'openLandLeft' });
+ }
+ recordSkip(city, 'bridge', { kind: 'condition', code: 'noBridgeNeed' });
  if(Number.isFinite(next.needed))return moneyPause(next.needed,zh('道路及后续水电维护'));
  let vacant=false,closed=false,water=false;
  for(let i=0;i<n*n;i++){
@@ -243,9 +262,15 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   else if(empty(x,y))vacant=true;
   else if(city.water(x,y) && !city.roads[i] && !city.zones[i] && !city.at(x,y))water=true;
  }
- const lots=!needsUtility && allowed.reduce((sum:number,z)=>sum+waiting()[z],0)>=WAIT_LOTS;
+ const waitCount=allowed.reduce((sum:number,z)=>sum+waiting()[z],0);
+ const lots=!needsUtility && waitCount>=WAIT_LOTS;
  // Buying land is the one way on, and only money stands in the way.
  const claim=!expandRule(sim) && expandLeft(city,sim.milestone)>0 && closed;
+ if(needsUtility && roads.length){const clear=clearForUtility(remodelCtx);if(clear)return {edit:clear};}
+ if(!needsUtility && !lots){
+  if(vacant){const clear=clearForCorridor(remodelCtx) ?? clearPolluter(remodelCtx,true);if(clear)return {edit:clear};}
+  if(!claim){const clear=clearForRedevelop(remodelCtx,(z,i)=>zoneFor(city,sim,a,z,i,strategy),{low:LOW_VALUE,high:HIGH_VALUE,mixedPop:MIXED_DENSITY_POP});if(clear)return {edit:clear};}
+ }
  if(vacant){
   if(lots)return growing();
   if(claim && !needsUtility)return moneyPause(expandPrice(city)+sim.money-spare(ctx),zh('扩张地块'));
@@ -257,6 +282,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   return rule?pause('挑战规则不允许',zh`${rule}已开放的干地已用完，请调整已有布局。`):pause('地块已用完，需要扩张地图',zh('已开放的干地已用完，其余地块未开放；请在「扩张」购地。'));
  }
  if(lots)return growing();
+ if(!needsUtility && waitCount>=REDEV_WAIT_LOTS)return growing();
  if(water)return pause('水面阻挡',zh('剩余空地被水面阻挡，附近找不到能架桥的岸；请手动接通可开发的干地。'));
  return pause('地块已用完',zh('整张地图已开放，空地已被已有布局占用；请调整布局释放空间。'));
 }
