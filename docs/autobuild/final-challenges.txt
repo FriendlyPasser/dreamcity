@@ -1,80 +1,94 @@
 
-## island · 720 天 · standard
-d90 人口 198 资金 19582 水电 364/2000 幸福 0.37 需求 r0.22 c0.22 i0.07
-d180 人口 378 资金 10453 水电 718/2120 幸福 0.34 需求 r0.31 c0.10 i-0.06
-d270 人口 543 资金 14416 水电 992/2120 幸福 0.32 需求 r0.20 c0.16 i0.09
-d360 人口 664 资金 7502 水电 1258/2120 幸福 0.33 需求 r0.26 c0.09 i0.00
-d450 人口 804 资金 1746 水电 1560/2120 幸福 0.33 需求 r0.30 c0.15 i-0.10
-d540 人口 953 资金 482 水电 1784/2120 幸福 0.33 需求 r0.28 c0.05 i0.01
-d630 人口 1162 资金 1682 水电 2160/4120 幸福 0.38 需求 r0.31 c0.07 i0.01
-d720 人口 1292 资金 299 水电 2410/4120 幸福 0.37 需求 r0.31 c0.11 i-0.01
-结果 人口 1292（城区） 资金 299 幸福 0.37 缺水电 0 天 失败 0 次
-停住 资金不足@d559×6，资金不足@d716×4
+> dreamcity@0.1.0 autoplay
+> tsx scripts/autoplay.ts challenges 720
+
+
+## island (seed 1) · 720 天 · standard
+d90 人口 169 资金 19469 水电 353/2000 幸福 0.37 需求 r0.49 c-0.10 i-0.30
+d180 人口 341 资金 16895 水电 635/2120 幸福 0.33 需求 r0.29 c0.05 i0.01
+d270 人口 511 资金 16969 水电 954/2120 幸福 0.30 需求 r0.23 c0.09 i0.06
+d360 人口 829 资金 4005 水电 1551/2120 幸福 0.37 需求 r0.27 c0.10 i0.04
+d450 人口 1082 资金 7682 水电 2015/4120 幸福 0.36 需求 r0.24 c0.16 i0.05
+d540 人口 1296 资金 5123 水电 2401/4540 幸福 0.36 需求 r0.24 c0.10 i0.08
+d630 人口 1543 资金 1370 水电 2852/4540 幸福 0.36 需求 r0.24 c0.15 i0.06
+d720 人口 1809 资金 1557 水电 3329/4540 幸福 0.36 需求 r0.24 c0.15 i0.05
+结果 人口 1809（城区） 资金 1557 幸福 0.36 缺水电 0 天 失败 0 次
+停住 无
 最长停住 无
-用过 utility×2 zone:1×433 road×72 bridge×1 zone:8×14 zone:2×100 zone:6×2 zone:3×16 zone:9×27 event×5 storyChoice×11 park×1 shrine×1 bathhouse×1 nursery×1 library×1 solar×1 zone:5×4 tower×4 zone:7×4 garbage×1 road:avenue×2 community×1 landfill×1 police×2 fire×2 clinic×2
-已解锁未用 school（月结余养不起维护费） bus（没有触发） recycler（月结余养不起维护费） tram（没有触发） windmill（月结余养不起维护费） incinerator（月结余养不起维护费） highschool（月结余养不起维护费） hospital（月结余养不起维护费） depot（月结余养不起维护费） station（月结余养不起维护费） zone:4（没有触发） expand（没有触发） lane（没有触发） taxes（没有触发） budget（没有触发） funding（没有触发） borrow（没有触发） repay（没有触发） sorting（没有触发） landfillPark（没有触发） installments（没有触发） vehicles（没有触发）
+用过 utility×2 zone:1×347 road×74 bridge×1 zone:8×25 zone:2×110 storyChoice×12 zone:9×22 zone:3×15 event×5 zone:7×12 solar×1 park×1 garbage×2 zone:5×72 tower×72 shrine×1 road:avenue×7 bathhouse×1 police×1 fire×1 school×1 community×1 nursery×1 library×1 recycler×1 sorting×1 windmill×1 clinic×1 funding×1
+已解锁未用 landfill（条件不满足（可用资金 ¥-1488 < 需 ¥1800）） bus（条件不满足（可用资金 ¥-1488 < 需 ¥300）） tram（条件不满足（可用资金 ¥-1488 < 需 ¥480）） incinerator（条件不满足（可用资金 ¥-1488 < 需 ¥8500）） highschool（条件不满足（可用资金 ¥-1488 < 需 ¥6500）） hospital（条件不满足（可用资金 ¥-1488 < 需 ¥7000）） depot（条件不满足（可用资金 ¥-1488 < 需 ¥6000）） station（条件不满足（无已开放地图边缘地块）） zone:4（条件不满足（住宅地价 0.34 >= 低密阈值 0.297）） zone:6（还没轮到） expand（还没轮到） lane（条件不满足（无运行公交线）） taxes（条件不满足（财政健康 ¥1107 >= 0，无需紧缩/借贷）） budget（条件不满足（资金 ¥1107 未达扩支线 ¥40000）） borrow（条件不满足（财政健康 ¥1107 >= 0，无需紧缩/借贷）） repay（条件不满足（当前无在贷）） landfillPark（条件不满足（无填埋场）） installments（条件不满足（可用资金 ¥-1488 < 0 或分期已满）） vehicles（条件不满足（无运行线路））
 未解锁 policehq firehq metro lighthouse citypark dock pier ferry gallery powerplant university tvtower airport
 
-## nosmoke · 720 天 · standard
-d90 人口 132 资金 17089 水电 241/2000 幸福 0.32 需求 r0.24 c0.11 i0.07
-d180 人口 247 资金 18550 水电 452/2000 幸福 0.28 需求 r0.20 c0.14 i0.07
-d270 人口 313 资金 16233 水电 583/2000 幸福 0.28 需求 r0.24 c0.06 i0.05
-d360 人口 407 资金 19925 水电 724/2000 幸福 0.28 需求 r0.20 c0.05 i0.16
-d450 人口 558 资金 9958 水电 989/2120 幸福 0.27 需求 r0.18 c0.05 i0.19
-d540 人口 745 资金 7061 水电 1335/2120 幸福 0.26 需求 r0.18 c0.16 i0.10
-d630 人口 980 资金 2400 水电 1777/2120 幸福 0.28 需求 r0.20 c0.07 i0.12
-d720 人口 1190 资金 2405 水电 2116/4120 幸福 0.35 需求 r0.22 c0.12 i0.13
-结果 人口 1190（城区） 资金 2405 幸福 0.35 缺水电 0 天 失败 0 次
-停住 等待生长@d654×6，等待生长@d662×28，等待生长@d693×27
+## nosmoke (seed 1) · 720 天 · standard
+d90 人口 158 资金 21098 水电 293/2000 幸福 0.34 需求 r0.27 c0.01 i0.08
+d180 人口 212 资金 18597 水电 412/2000 幸福 0.32 需求 r0.32 c0.08 i-0.09
+d270 人口 319 资金 16214 水电 581/2000 幸福 0.31 需求 r0.25 c0.13 i0.03
+d360 人口 412 资金 19964 水电 746/2000 幸福 0.30 需求 r0.24 c0.05 i0.09
+d450 人口 710 资金 13988 水电 1286/2000 幸福 0.29 需求 r0.20 c0.13 i0.10
+d540 人口 991 资金 2768 水电 1790/2120 幸福 0.29 需求 r0.19 c0.08 i0.13
+d630 人口 1265 资金 6965 水电 2311/4540 幸福 0.29 需求 r0.19 c0.14 i0.09
+d720 人口 1463 资金 1529 水电 2675/4540 幸福 0.29 需求 r0.17 c0.19 i0.10
+结果 人口 1463（城区） 资金 1529 幸福 0.29 缺水电 0 天 失败 0 次
+停住 无
 最长停住 无
-用过 utility×2 zone:1×461 zone:8×21 zone:2×15 storyChoice×12 zone:9×18 zone:7×4 road×81 event×5 zone:6×7 garbage×1 park×1 shrine×1 bathhouse×1 nursery×1 library×1 solar×1 zone:5×13 tower×13 road:avenue×6 police×2 fire×2 clinic×2
-已解锁未用 landfill（月结余养不起维护费） school（月结余养不起维护费） bus（没有触发） community（月结余养不起维护费） recycler（月结余养不起维护费） tram（没有触发） windmill（月结余养不起维护费） incinerator（月结余养不起维护费） highschool（月结余养不起维护费） hospital（月结余养不起维护费） depot（月结余养不起维护费） station（月结余养不起维护费） zone:3（没有触发） zone:4（没有触发） bridge（没有触发） expand（没有触发） lane（没有触发） taxes（没有触发） budget（没有触发） funding（没有触发） borrow（没有触发） repay（没有触发） sorting（没有触发） landfillPark（没有触发） installments（没有触发） vehicles（没有触发）
+用过 utility×2 zone:1×414 zone:8×22 zone:2×42 zone:9×22 storyChoice×12 zone:7×19 road×88 event×5 zone:6×3 zone:5×73 tower×73 park×2 police×1 nursery×1 road:avenue×3 fire×1 solar×1 shrine×1 bathhouse×1 community×1 library×1 zone:4×1 windmill×1 recycler×1 sorting×1 expand×1
+已解锁未用 garbage（条件不满足（可用资金 ¥-101 < 需 ¥1200）） landfill（找不到能建的位置） school（条件不满足（月结余 ¥160 < 需要 ¥170）） clinic（条件不满足（可用资金 ¥-591 < 需 ¥2500）） bus（条件不满足（可用资金 ¥-591 < 需 ¥300）） tram（条件不满足（可用资金 ¥-591 < 需 ¥480）） incinerator（条件不满足（月结余 ¥51 < 需要 ¥230）） highschool（条件不满足（月结余 ¥51 < 需要 ¥310）） hospital（条件不满足（月结余 ¥51 < 需要 ¥330）） depot（条件不满足（月结余 ¥51 < 需要 ¥250）） station（条件不满足（无已开放地图边缘地块）） zone:3（还没轮到） bridge（还没轮到） lane（条件不满足（无运行公交线）） taxes（条件不满足（财政健康 ¥2203 >= 0，无需紧缩/借贷）） budget（条件不满足（资金 ¥2203 未达扩支线 ¥40000）） funding（条件不满足（月结余 ¥178 < 需要 ¥300）） borrow（条件不满足（财政健康 ¥2203 >= 0，无需紧缩/借贷）） repay（条件不满足（当前无在贷）） landfillPark（条件不满足（无填埋场）） installments（条件不满足（现金充足，未触发分期）） vehicles（条件不满足（无运行线路））
 未解锁 policehq firehq metro lighthouse citypark dock pier ferry gallery powerplant university tvtower airport
 
-## shoestring · 720 天 · standard
-d90 人口 145 资金 3638 水电 273/2000 幸福 0.33 需求 r0.27 c0.09 i0.01
-d180 人口 254 资金 1132 水电 482/2000 幸福 0.33 需求 r0.30 c0.14 i-0.07
-d270 人口 398 资金 367 水电 737/2000 幸福 0.31 需求 r0.22 c0.17 i0.03
-d360 人口 499 资金 543 水电 906/2000 幸福 0.30 需求 r0.23 c0.08 i0.09
-d450 人口 573 资金 520 水电 1057/2000 幸福 0.29 需求 r0.26 c0.06 i0.04
-d540 人口 649 资金 625 水电 1209/2000 幸福 0.29 需求 r0.26 c0.07 i0.00
-d630 人口 700 资金 667 水电 1302/2000 幸福 0.29 需求 r0.26 c0.06 i0.01
-d720 人口 757 资金 745 水电 1401/2000 幸福 0.30 需求 r0.27 c0.07 i0.00
-结果 人口 757（街区） 资金 745 幸福 0.3 缺水电 0 天 失败 0 次
-停住 资金不足@d225×15，资金不足@d249×21，资金不足@d277×15，资金不足@d313×8，资金不足@d339×4，资金不足@d344×7，资金不足@d352×8，资金不足@d377×7，资金不足@d385×5，资金不足@d403×7，资金不足@d412×6，资金不足@d434×10，资金不足@d445×5，资金不足@d468×12，资金不足@d538×2，资金不足@d559×11，资金不足@d588×12，资金不足@d619×2，资金不足@d626×4，资金不足@d649×3，资金不足@d716×4
+## shoestring (seed 1) · 720 天 · standard
+d90 人口 183 资金 3717 水电 369/2000 幸福 0.35 需求 r0.37 c0.04 i-0.16
+d180 人口 311 资金 1564 水电 589/2000 幸福 0.32 需求 r0.27 c0.07 i0.00
+d270 人口 468 资金 472 水电 870/2000 幸福 0.31 需求 r0.23 c0.13 i0.04
+d360 人口 706 资金 751 水电 1313/2000 幸福 0.31 需求 r0.22 c0.17 i0.03
+d450 人口 888 资金 855 水电 1681/2000 幸福 0.31 需求 r0.25 c0.12 i-0.01
+d540 人口 1110 资金 1959 水电 2066/4000 幸福 0.30 需求 r0.21 c0.15 i0.04
+d630 人口 1335 资金 1124 水电 2485/4000 幸福 0.31 需求 r0.21 c0.12 i0.07
+d720 人口 1592 资金 1914 水电 3002/4000 幸福 0.32 需求 r0.23 c0.10 i0.05
+结果 人口 1592（城区） 资金 1914 幸福 0.32 缺水电 0 天 失败 0 次
+停住 资金不足@d252×18，资金不足@d279×4，资金不足@d285×2，资金不足@d290×3，资金不足@d295×3，资金不足@d318×4，资金不足@d353×7，资金不足@d385×5，资金不足@d416×2，资金不足@d475×2，资金不足@d623×7
 最长停住 无
-用过 utility×1 zone:1×358 zone:8×24 zone:2×55 storyChoice×12 zone:3×13 zone:9×15 road×54 event×5 zone:6×1 funding×1 zone:5×1 tower×1 zone:4×1 zone:7×5
-已解锁未用 park（钱不够） police（钱不够） fire（月结余养不起维护费） garbage（钱不够） landfill（月结余养不起维护费） school（月结余养不起维护费） nursery（月结余养不起维护费） library（月结余养不起维护费） clinic（月结余养不起维护费） bus（没有触发） shrine（月结余养不起维护费） bathhouse（月结余养不起维护费） community（月结余养不起维护费） solar（月结余养不起维护费） recycler（没有触发） tram（没有触发） windmill（没有触发） road:avenue（没有触发） bridge（没有触发） expand（没有触发） lane（没有触发） taxes（没有触发） budget（没有触发） borrow（没有触发） repay（没有触发） sorting（没有触发） landfillPark（没有触发） installments（没有触发） vehicles（没有触发）
-未解锁 incinerator highschool hospital depot station policehq firehq metro lighthouse citypark dock pier ferry gallery powerplant university tvtower airport
-
-## coast · 720 天 · standard
-d90 人口 179 资金 21517 水电 324/2000 幸福 0.31 需求 r0.24 c0.02 i0.10
-d180 人口 259 资金 18914 水电 482/2000 幸福 0.29 需求 r0.24 c0.14 i-0.00
-d270 人口 349 资金 16556 水电 660/2000 幸福 0.27 需求 r0.26 c0.03 i-0.01
-d360 人口 409 资金 20542 水电 761/2000 幸福 0.26 需求 r0.22 c0.06 i0.05
-d450 人口 591 资金 9843 水电 1096/2120 幸福 0.26 需求 r0.20 c0.12 i0.04
-d540 人口 765 资金 7005 水电 1409/2120 幸福 0.26 需求 r0.16 c0.13 i0.11
-d630 人口 990 资金 519 水电 1843/2120 幸福 0.26 需求 r0.17 c0.11 i0.10
-d720 人口 1154 资金 -85 水电 2168/4120 幸福 0.29 需求 r0.19 c0.15 i0.07
-结果 人口 1154（城区） 资金 -85 幸福 0.29 缺水电 0 天 失败 0 次
-停住 资金不足@d580×11，资金不足@d596×4，资金不足@d603×4，资金不足@d615×15，资金不足@d699×20
-最长停住 无
-用过 utility×2 zone:1×408 zone:8×26 zone:3×6 zone:2×25 storyChoice×12 zone:9×12 event×5 road×95 zone:5×30 tower×30 road:avenue×8 park×1 shrine×1 bathhouse×1 nursery×1 library×1 solar×1 zone:6×3 garbage×1 community×1 landfill×1 bridge×1 zone:7×14 police×2 fire×2 clinic×1 bus×5
-已解锁未用 school（月结余养不起维护费） recycler（月结余养不起维护费） tram（没有触发） windmill（月结余养不起维护费） incinerator（月结余养不起维护费） highschool（月结余养不起维护费） hospital（月结余养不起维护费） depot（月结余养不起维护费） station（月结余养不起维护费） zone:4（没有触发） expand（没有触发） lane（没有触发） taxes（没有触发） budget（没有触发） funding（没有触发） borrow（没有触发） repay（没有触发） sorting（没有触发） landfillPark（没有触发） installments（没有触发） vehicles（没有触发）
+用过 utility×2 zone:1×268 zone:8×39 zone:2×102 zone:3×17 zone:9×41 storyChoice×8 zone:7×13 road×95 event×5 zone:5×63 tower×63 funding×2 police×1 bus×1 zone:4×1 zone:6×2
+已解锁未用 park（条件不满足（月结余 ¥63 < 需要 ¥90）） fire（条件不满足（可用资金 ¥-1017 < 需 ¥2000）） garbage（条件不满足（月结余 ¥63 < 需要 ¥110）） landfill（条件不满足（月结余 ¥63 < 需要 ¥120）） school（条件不满足（月结余 ¥63 < 需要 ¥170）） nursery（条件不满足（月结余 ¥63 < 需要 ¥95）） library（条件不满足（月结余 ¥63 < 需要 ¥100）） clinic（条件不满足（月结余 ¥63 < 需要 ¥180）） shrine（条件不满足（月结余 ¥63 < 需要 ¥105）） bathhouse（条件不满足（月结余 ¥63 < 需要 ¥105）） community（条件不满足（月结余 ¥63 < 需要 ¥120）） solar（条件不满足（月结余 ¥63 < 需要 ¥78）） recycler（条件不满足（月结余 ¥63 < 需要 ¥200）） tram（条件不满足（可用资金 ¥-1017 < 需 ¥480）） windmill（条件不满足（月结余 ¥63 < 需要 ¥145）） incinerator（还没轮到） highschool（还没轮到） hospital（还没轮到） depot（还没轮到） station（还没轮到） road:avenue（条件不满足（最大拥堵 1.02 < 1.3）） bridge（条件不满足（无需跨水架桥）） expand（条件不满足（可用资金 ¥-1496 < 需 ¥4000）） lane（条件不满足（无运行公交线）） taxes（条件不满足（财政健康 ¥1187 >= 0，无需紧缩/借贷）） budget（条件不满足（资金 ¥1187 未达扩支线 ¥40000）） borrow（条件不满足（财政健康 ¥1187 >= 0，无需紧缩/借贷）） repay（条件不满足（当前无在贷）） sorting（条件不满足（无回收中心）） landfillPark（条件不满足（无填埋场）） installments（还没轮到） vehicles（条件不满足（无运行线路））
 未解锁 policehq firehq metro lighthouse citypark dock pier ferry gallery powerplant university tvtower airport
 
-## buses · 720 天 · standard
-d90 人口 145 资金 17638 水电 273/2000 幸福 0.33 需求 r0.27 c0.09 i0.01
-d180 人口 254 资金 19132 水电 482/2000 幸福 0.33 需求 r0.30 c0.14 i-0.07
-d270 人口 404 资金 22757 水电 753/2120 幸福 0.31 需求 r0.26 c0.07 i0.02
-d360 人口 596 资金 3380 水电 1071/2540 幸福 0.38 需求 r0.24 c0.12 i0.14
-d450 人口 694 资金 389 水电 1293/2540 幸福 0.35 需求 r0.29 c0.06 i0.02
-d540 人口 797 资金 -127 水电 1454/2540 幸福 0.33 需求 r0.25 c0.11 i0.06
-d630 人口 797 资金 74 水电 1411/2540 幸福 0.29 需求 r0.19 c0.11 i0.04
-d720 人口 981 资金 567 水电 1692/2540 幸福 0.34 需求 r0.17 c0.13 i0.13
-结果 人口 981（街区） 资金 567 幸福 0.34 缺水电 0 天 失败 0 次
-停住 资金不足@d471×3，资金不足@d475×5，资金不足@d500×3，资金不足@d507×3，资金不足@d511×29，资金不足@d547×23，资金不足@d571×29，紧缩暂停建设@d601×29，资金不足@d630×11，资金不足@d642×18，资金不足@d663×18，资金不足@d703×17
-最长停住 紧缩暂停建设 29 天
-用过 utility×1 zone:1×356 zone:8×25 zone:2×39 storyChoice×12 zone:3×6 zone:9×15 road×49 event×5 zone:6×1 solar×1 police×1 fire×1 garbage×1 park×1 shrine×1 bathhouse×1 community×1 nursery×1 library×1 landfill×1 windmill×1 budget×6 taxes×1 zone:5×4 tower×4
-已解锁未用 school（月结余养不起维护费） clinic（月结余养不起维护费） bus（没有触发） recycler（月结余养不起维护费） tram（没有触发） zone:4（没有触发） zone:7（没有触发） road:avenue（没有触发） bridge（没有触发） expand（没有触发） lane（没有触发） funding（没有触发） borrow（没有触发） repay（没有触发） sorting（没有触发） landfillPark（没有触发） installments（没有触发） vehicles（没有触发）
-未解锁 incinerator highschool hospital depot station policehq firehq metro lighthouse citypark dock pier ferry gallery powerplant university tvtower airport
+## coast (seed 1) · 720 天 · standard
+d90 人口 141 资金 17869 水电 268/2000 幸福 0.27 需求 r0.20 c0.28 i-0.07
+d180 人口 226 资金 18535 水电 429/2000 幸福 0.28 需求 r0.30 c0.05 i-0.08
+d270 人口 294 资金 16213 水电 559/2000 幸福 0.27 需求 r0.25 c0.01 i0.03
+d360 人口 364 资金 13854 水电 704/2000 幸福 0.26 需求 r0.27 c0.05 i-0.03
+d450 人口 564 资金 17183 水电 1048/2120 幸福 0.27 需求 r0.20 c0.15 i0.05
+d540 人口 925 资金 1946 水电 1749/2120 幸福 0.33 需求 r0.25 c0.12 i0.01
+d630 人口 1112 资金 5278 水电 2093/4540 幸福 0.31 需求 r0.24 c0.10 i0.03
+d720 人口 1329 资金 1870 水电 2456/4540 幸福 0.32 需求 r0.22 c0.17 i0.05
+结果 人口 1329（城区） 资金 1870 幸福 0.32 缺水电 0 天 失败 0 次
+停住 无
+最长停住 无
+用过 utility×2 zone:1×379 zone:8×19 zone:3×12 zone:2×96 zone:9×18 storyChoice×12 zone:7×7 event×5 road×93 bridge×1 zone:5×54 tower×54 solar×1 police×1 zone:6×1 fire×1 garbage×2 park×1 road:avenue×8 shrine×1 bathhouse×1 community×1 nursery×1 library×1 recycler×1 sorting×1 windmill×1
+已解锁未用 landfill（条件不满足（月结余 ¥48 < 需要 ¥120）） school（条件不满足（月结余 ¥48 < 需要 ¥170）） clinic（条件不满足（月结余 ¥48 < 需要 ¥180）） bus（条件不满足（月结余 ¥48 < 需要 ¥100）） tram（条件不满足（月结余 ¥48 < 需要 ¥200）） incinerator（条件不满足（月结余 ¥48 < 需要 ¥230）） highschool（条件不满足（月结余 ¥48 < 需要 ¥310）） hospital（条件不满足（月结余 ¥48 < 需要 ¥330）） depot（条件不满足（月结余 ¥48 < 需要 ¥250）） station（条件不满足（月结余 ¥48 < 需要 ¥230）） zone:4（条件不满足（住宅地价 0.3 >= 低密阈值 0.297）） expand（还没轮到） lane（条件不满足（无运行公交线）） taxes（条件不满足（财政健康 ¥4683 >= 0，无需紧缩/借贷）） budget（条件不满足（资金 ¥4683 未达扩支线 ¥40000）） funding（条件不满足（月结余 ¥5 < 需要 ¥300）） borrow（条件不满足（财政健康 ¥4683 >= 0，无需紧缩/借贷）） repay（条件不满足（当前无在贷）） landfillPark（条件不满足（无填埋场）） installments（条件不满足（现金充足，未触发分期）） vehicles（条件不满足（无运行线路））
+未解锁 policehq firehq metro lighthouse citypark dock pier ferry gallery powerplant university tvtower airport
+
+## buses (seed 1) · 720 天 · standard
+d90 人口 183 资金 21717 水电 369/2000 幸福 0.35 需求 r0.37 c0.04 i-0.16
+d180 人口 311 资金 19564 水电 589/2000 幸福 0.32 需求 r0.27 c0.07 i0.00
+d270 人口 488 资金 22169 水电 904/2120 幸福 0.30 需求 r0.23 c0.14 i0.03
+d360 人口 713 资金 15708 水电 1351/2120 幸福 0.33 需求 r0.26 c0.05 i0.03
+d450 人口 944 资金 2419 水电 1802/2540 幸福 0.32 需求 r0.24 c0.06 i0.03
+d540 人口 1238 资金 3133 水电 2305/4540 幸福 0.30 需求 r0.19 c0.16 i0.07
+d630 人口 1579 资金 1520 水电 2932/4540 幸福 0.33 需求 r0.19 c0.19 i0.09
+d720 人口 1964 资金 2709 水电 3601/4540 幸福 0.36 需求 r0.20 c0.19 i0.10
+结果 人口 1964（城区） 资金 2709 幸福 0.36 缺水电 0 天 失败 0 次
+停住 等待生长@d647×13，等待生长@d661×29，等待生长@d692×28
+最长停住 无
+用过 utility×2 zone:1×285 zone:8×24 zone:2×78 zone:3×15 zone:9×30 storyChoice×8 zone:7×10 road×83 event×5 solar×1 zone:5×79 tower×79 garbage×1 police×1 park×2 fire×1 clinic×1 nursery×1 shrine×1 bathhouse×1 community×1 library×1 windmill×1 recycler×1 sorting×1 zone:4×1 zone:6×10 school×1 landfill×1 bus×1 funding×1 highschool×1 installments×1
+已解锁未用 tram（条件不满足（月结余 ¥-189 < 需要 ¥200）） incinerator（条件不满足（月结余 ¥40 < 需要 ¥230）） hospital（条件不满足（月结余 ¥-189 < 需要 ¥330）） depot（条件不满足（月结余 ¥-189 < 需要 ¥250）） station（条件不满足（无已开放地图边缘地块）） road:avenue（条件不满足（最大拥堵 1.23 < 1.3）） bridge（条件不满足（无需跨水架桥）） expand（条件不满足（可用资金 ¥275 < 需 ¥4000）） lane（条件不满足（无运行公交线）） taxes（条件不满足（财政健康 ¥1520 >= 0，无需紧缩/借贷）） budget（条件不满足（资金 ¥1520 未达扩支线 ¥40000）） borrow（条件不满足（财政健康 ¥1520 >= 0，无需紧缩/借贷）） repay（条件不满足（当前无在贷）） landfillPark（条件不满足（填埋场填充 3863 < 180000）） vehicles（条件不满足（无运行线路））
+未解锁 policehq firehq metro lighthouse citypark dock pier ferry gallery powerplant university tvtower airport
+
+## 汇总
+island: 人口 [1809] 中位数 1809 · 最长停住 0 天 · 最高缺水电 0 天 · 失败 0 次
+nosmoke: 人口 [1463] 中位数 1463 · 最长停住 0 天 · 最高缺水电 0 天 · 失败 0 次
+shoestring: 人口 [1592] 中位数 1592 · 最长停住 0 天 · 最高缺水电 0 天 · 失败 0 次
+coast: 人口 [1329] 中位数 1329 · 最长停住 0 天 · 最高缺水电 0 天 · 失败 0 次
+buses: 人口 [1964] 中位数 1964 · 最长停住 0 天 · 最高缺水电 0 天 · 失败 0 次
+功能覆盖 utility:5/5 park:4/5 police:5/5 fire:4/5 garbage:3/5 landfill:1/5 school:2/5 nursery:4/5 library:4/5 clinic:2/5 bus:2/5 shrine:4/5 bathhouse:4/5 community:4/5 solar:4/5 recycler:4/5 tower:5/5 tram:0/5 windmill:4/5 incinerator:0/5 highschool:1/5 hospital:0/5 depot:0/5 station:0/5 zone:1:5/5 zone:2:5/5 zone:3:4/5 zone:4:3/5 zone:5:5/5 zone:6:4/5 zone:7:5/5 zone:8:5/5 zone:9:5/5 road:5/5 road:avenue:3/5 bridge:2/5 expand:1/5 lane:0/5 taxes:0/5 budget:0/5 funding:3/5 borrow:0/5 repay:0/5 sorting:4/5 landfillPark:0/5 event:5/5 storyChoice:5/5 installments:1/5 vehicles:0/5
+已解锁全未用 tram（条件不满足（可用资金 ¥-1488 < 需 ¥480）） incinerator（条件不满足（可用资金 ¥-1488 < 需 ¥8500）） hospital（条件不满足（可用资金 ¥-1488 < 需 ¥7000）） depot（条件不满足（可用资金 ¥-1488 < 需 ¥6000）） station（条件不满足（无已开放地图边缘地块）） lane（条件不满足（无运行公交线）） taxes（条件不满足（财政健康 ¥1107 >= 0，无需紧缩/借贷）） budget（条件不满足（资金 ¥1107 未达扩支线 ¥40000）） borrow（条件不满足（财政健康 ¥1107 >= 0，无需紧缩/借贷）） repay（条件不满足（当前无在贷）） landfillPark（条件不满足（无填埋场）） vehicles（条件不满足（无运行线路））
+全程未解锁(最高人口 1964, 共 5 次) policehq firehq metro lighthouse citypark dock pier ferry gallery powerplant university tvtower airport
