@@ -5,6 +5,7 @@ import { readAge } from './age';
 import { buildingAccess, roadAccess, findPath } from './traffic';
 import { decorOf } from './decor';
 import { drawWalker } from './vehicles';
+import { INK } from './art';
 import type { WalkerSubject } from './followcam';
 
 export type PedestrianKind = 'child' | 'elder' | 'adult';
@@ -98,7 +99,18 @@ export class Pedestrians {
   });
  }
 }
-export function drawLifeWalker(g: Graphics, w: LifeWalker, project = iso) {
+const UMBRELLAS = [0xe07a7a, 0x7f98d0, 0xf0c95c, 0x7cbf95, 0xfdfaf2];
+function umbrella(g: Graphics, x: number, y: number, r: number, color: number) {
+ g.moveTo(x, y).lineTo(x, y+r*.9).stroke({ color: INK, width: .8 });
+ g.moveTo(x-r, y).arc(x, y, r, Math.PI, 0).closePath().fill(color).stroke({ color: INK, width: .8 });
+}
+export function drawLifeWalker(g: Graphics, w: LifeWalker, project = iso, rain = false) {
+ if (rain && !(w.kind === 'elder' && w.sitting)) {
+  drawLifeWalker(g, w, project);
+  const p = project(w.x, w.y), child = w.kind === 'child';
+  umbrella(g, p.x+.5, p.y-(child ? 15 : 20), child ? 5 : 7, UMBRELLAS[w.color%UMBRELLAS.length]);
+  return;
+ }
  if (w.kind === 'elder' && w.sitting) {
   const p = project(w.x, w.y);
   g.moveTo(p.x-5, p.y-4).lineTo(p.x+5, p.y-4).moveTo(p.x-4, p.y-4).lineTo(p.x-4, p.y+1).moveTo(p.x+4, p.y-4).lineTo(p.x+4, p.y+1).stroke({ color: 0x956f50, width: 1.8 });

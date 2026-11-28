@@ -255,13 +255,14 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  }
  if(!far&&!shop&&wallVisible('L')){const prop=doorstepProp(b);if(prop)DOORSTEP_ART[prop](g,x0+(shopFront?w-.34:w*.16),yl);}
  if(wealth==='poor'&&!far)drawLaundry(g,x0,y0,w,d,b.floors,shopFront,corner,extras,b.color*17+b.variant*13);
- if(gable)return pitchedRoof(g,x0,y0,w,d,h,wallCol,b.color,rand,true);
+ if(gable)return pitchedRoof(g,x0,y0,w,d,h,wallCol,b.color,rand,true,season==='winter');
  if(wealth==='rich'){
   polygon(g,wallQuad('L',x0,yl,0,w,h-2.5,h),0xfdfaf2,.8);
   polygon(g,wallQuad('R',xr,y0,0,d,h-2.5,h),0xfdfaf2,.8);
  }
  // Roof: inner parapet line, then props.
  const ins=.1,R=(px:number,py:number)=>iso(px,py,h),tower=b.floors>=4;
+ if(season==='winter')snowTop(g,x0,y0,w,d,h);
  if(far){if(tower)beacon(g,x0,yl,h);return;}
  g.poly([R(x0+ins,y0+ins),R(xr-ins,y0+ins),R(xr-ins,yl-ins),R(x0+ins,yl-ins)].flatMap(p=>[p.x,p.y])).stroke({color:INK,width:1,alpha:.35});
  for(const prop of roofProps(b))ROOF_ART[prop](g,x0,y0,w,d,h,rand);
@@ -532,7 +533,7 @@ function pergola(g:Graphics,x:number,y:number,w:number,d:number,h:number){
  const p=iso(x+w*.5,y+d*.5,h);g.roundRect(p.x-5,p.y-4,10,3,1).fill(0xfdfaf2).stroke({color:INK,width:.8});
 }
 // The ridge runs along world x. Lay the far slope down first and show only the near gable.
-function pitchedRoof(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,c:number,color:number,rand:()=>number,hearth=false){
+function pitchedRoof(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,c:number,color:number,rand:()=>number,hearth=false,snow=false){
  const xr=x0+w,yl=y0+d,ym=y0+d/2,rise=Math.min(18,8+d*7),e=.07,f=faces(ROOFS[color%ROOFS.length]),wall=faces(c);
  const nx=normalX(),ny=normalY(),near=ny>0?yl+e:y0-e,far=ny>0?y0-e:yl+e,gable=nx>0?xr:x0;
  const slope=(y:number,color:number)=>polygon(g,[iso(x0-e,y,h),iso(xr+e,y,h),iso(xr+e,ym,h+rise),iso(x0-e,ym,h+rise)],color,1.6);
@@ -545,6 +546,8 @@ function pitchedRoof(g:Graphics,x0:number,y0:number,w:number,d:number,h:number,c
  if(ny>0)chimney();
  slope(near,f.top);
  for(let k=1;k<4;k++){const t=k/4,y=ym+(near-ym)*t,z=h+rise*(1-t),a=iso(x0-e,y,z),b=iso(xr+e,y,z);g.moveTo(a.x,a.y).lineTo(b.x,b.y).stroke({color:f.left,width:1.2});}
+ // Snow lies on the near slope from the ridge down, leaving a strip of tiles at the eave (#276).
+ if(snow){const k=.82;polygon(g,[iso(x0-e,ym,h+rise),iso(xr+e,ym,h+rise),iso(xr+e,ym+(near-ym)*k,h+rise*(1-k)),iso(x0-e,ym+(near-ym)*k,h+rise*(1-k))],SNOW,false,.96);}
  const r1=iso(x0-e,ym,h+rise),r2=iso(xr+e,ym,h+rise);g.moveTo(r1.x,r1.y).lineTo(r2.x,r2.y).stroke({color:INK,width:2});
  if(ny<0)chimney();
 }
@@ -1345,7 +1348,7 @@ function wealthKey(b:Look):''|'W0'|'W2'{
 }
 export const artKey=(b:Look,season:Season,facade=false,angle:Facing=0)=>{
  const s=shopIndex(b),wk=wealthKey(b);
- const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='university'||b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='metrostation'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'||b.kind==='library'||b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind)?season:'',facade&&b.floors>=3?'F':''];
+ const parts:(string|number)[]=[b.kind,b.w,b.d,b.floors,s<0?b.color:`s${s}`,b.variant,b.kind==='university'||b.kind==='tree'||b.kind==='decor'||isLandmark(b.kind)||b.kind==='park'||b.kind==='citypark'||b.kind==='powerplant'||b.kind==='farm'||b.kind==='forest'||b.kind==='stop'||b.kind==='tramstop'||b.kind==='metrostation'||b.kind==='depot'||b.kind==='dock'||b.kind==='station'||b.kind==='pier'||b.kind==='library'||b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind)?season:season==='winter'&&hasFarArt(b.kind)?season:'',facade&&b.floors>=3?'F':''];
  if(b.kind==='station')parts.push(b.railAxis??'x');
  if(s>=0&&(b.promenade||b.shoppingFront))parts.push(b.promenade?'promenade':'shopping');
  if(b.kind==='factory')parts.push(factoryStyle(b));

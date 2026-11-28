@@ -51,7 +51,8 @@ test('texture budget: a kind replaces the colour in the key, so the dense city g
  assert.ok(shops.size <= SHOPS.length*3, `${shops.size} shop keys`);
  const shop = [...c.buildings.values()].find(b => b.kind === 'shop')!;
  assert.equal(artKey(shop, 'autumn'), artKey({ ...shop, color: (shop.color+1)%5 }, 'autumn'), 'the colour no longer splits shop keys');
- assert.equal(artKey(shop, 'spring'), artKey(shop, 'winter'));
+ assert.equal(artKey(shop, 'spring'), artKey(shop, 'autumn'));
+ assert.notEqual(artKey(shop, 'spring'), artKey(shop, 'winter'), 'winter roofs carry snow (#276)');
 });
 
 test('the card names the kind under the title; a mixed-use home on a good day talks about the shop downstairs', () => {

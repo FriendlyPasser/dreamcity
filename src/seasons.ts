@@ -44,7 +44,7 @@ export function weatherOf(index: number, season: Season): Weather {
  const wet = season==='spring' ? .28 : season==='summer' ? .22 : .15;
  return r < wet ? 'rain' : r < wet+.25 ? 'cloudy' : 'clear';
 }
-// Weather pulls the light toward a cool grey.
+// Weather pulls the light toward a cool grey. Rain only a little: its grey comes from the wet ground and the haze (#276).
 export function weatherTint(tint: number, w: { cloud: number; rain: number; snow: number }) {
- return mixc(tint, 0xb9c0d8, Math.min(1, w.cloud*.18+w.rain*.32+w.snow*.12));
+ return mixc(tint, 0xb9c0d8, Math.min(1, w.cloud*.18+w.rain*.12+w.snow*.12));
 }

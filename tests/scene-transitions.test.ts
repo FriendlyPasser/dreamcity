@@ -23,7 +23,7 @@ test('season and building look changes swap instantly without baking mismatched 
  const city=new City(64),b=city.place('university',10,10)!;
  let season:Season='autumn',litCalls=0;
  const view={city,get season(){return season;},night:0,tint:0xffffff,glow:0,camera:{zoom:1},ordered:[],sprites:new Map(),born:new Map(),
-  underground:{on:false},reducedMotion:{matches:false},growth:{swayCount:0},groundLayer:new Container(),cars:new Container(),trainLayer:new Container(),fx:new Container(),lampLayer:new Container(),shadowLayer:new Graphics(),time:.5,cloud:0,objects:new Container(),
+  underground:{on:false},reducedMotion:{matches:false},growth:{swayCount:0},groundLayer:new Container(),cars:new Container(),trainLayer:new Container(),fx:new Container(),lampLayer:new Container(),shadowLayer:new Graphics(),time:.5,cloud:0,rain:0,objects:new Container(),
   festive:{ground:new Container(),air:new Container(),glow:new Container()},
   vehicles:{walkers:[],surfaceTransit:[]},pedestrians:{walkers:[]},
   cache:{get:()=>({texture:Texture.EMPTY,x:0,y:0,flags:null}),retain:()=>{},lit:()=>{litCalls++;return null;}},
@@ -42,7 +42,7 @@ test('changing visible bounds keeps the current transit frame attached for a syn
  const city=new City(64);city.place('university',40,10);
  let x1=63;
  const view={city,season:'spring',night:0,tint:0xffffff,glow:0,camera:{zoom:1},ordered:[],sprites:new Map(),born:new Map(),
-  underground:{on:false},reducedMotion:{matches:false},growth:{swayCount:0},groundLayer:new Container(),cars:new Container(),trainLayer:new Container(),fx:new Container(),lampLayer:new Container(),shadowLayer:new Graphics(),time:.5,cloud:0,objects:new Container(),
+  underground:{on:false},reducedMotion:{matches:false},growth:{swayCount:0},groundLayer:new Container(),cars:new Container(),trainLayer:new Container(),fx:new Container(),lampLayer:new Container(),shadowLayer:new Graphics(),time:.5,cloud:0,rain:0,objects:new Container(),
   festive:{ground:new Container(),air:new Container(),glow:new Container()},cache:{get:()=>({texture:Texture.EMPTY,x:0,y:0}),retain:()=>{}},
   vehicles:{walkers:[],surfaceTransit:[{x:10.5,y:11.5,alongX:true,forward:true,color:0xf04030,tram:false},{x:12.5,y:11.5,alongX:true,forward:true,color:0x3040f0,tram:true}]},pedestrians:{walkers:[]},
  } as unknown as Parameters<typeof Scene>[0];
@@ -60,7 +60,7 @@ test('buses on opposite sides of a 2×1 shop follow the wall order even when the
  const subject={id:{},kind:'bus' as const,line:'',x:11.9,y:9.7,alongX:true};
  const bus={x:11.9,y:9.7,alongX:true,forward:true,color:0xf04030,tram:false,subject};
  const view={city,season:'spring',night:0,tint:0xffffff,glow:0,camera:{zoom:1},ordered:[],sprites:new Map(),born:new Map(),
-  underground:{on:false},reducedMotion:{matches:false},growth:{swayCount:0},groundLayer:new Container(),cars:new Container(),trainLayer:new Container(),fx:new Container(),lampLayer:new Container(),shadowLayer:new Graphics(),time:.5,cloud:0,objects:new Container(),
+  underground:{on:false},reducedMotion:{matches:false},growth:{swayCount:0},groundLayer:new Container(),cars:new Container(),trainLayer:new Container(),fx:new Container(),lampLayer:new Container(),shadowLayer:new Graphics(),time:.5,cloud:0,rain:0,objects:new Container(),
   festive:{ground:new Container(),air:new Container(),glow:new Container()},cache:{get:()=>({texture:Texture.WHITE,x:0,y:0}),retain:()=>{}},
   vehicles:{walkers:[],surfaceTransit:[bus]},pedestrians:{walkers:[]},
  } as unknown as Parameters<typeof Scene>[0];
