@@ -119,9 +119,14 @@ test('isProtected and clearRectCheck respect keepsake and active story overhangs
  assert.equal(isProtected(keep, stories), true);
  assert.equal(isProtected(storyShop, stories), true);
  assert.equal(isProtected(normal, stories), false);
- assert.equal(isRemovableForSpace(keep, stories), false);
- assert.equal(isRemovableForSpace(storyShop, stories), false);
- assert.equal(isRemovableForSpace(normal, stories), true);
+ assert.equal(isRemovableForSpace(keep, stories, sim), false);
+ assert.equal(isRemovableForSpace(storyShop, stories, sim), false);
+ assert.equal(isRemovableForSpace(normal, stories, sim), true);
+ const lived = city.place('home', 1, 10, 0, 0, { w: 2, d: 2, floors: 1 })!;
+ lived.occ = 0.9; sim.demand = { r: .5, c: 0, i: 0 };
+ assert.equal(isRemovableForSpace(lived, stories, sim), false, 'a full home whose zone is wanted stays');
+ sim.demand = { r: 0, c: 0, i: 0 };
+ assert.equal(isRemovableForSpace(lived, stories, sim), true, 'nobody wants homes: it may go');
 
  const overKeep = clearRectCheck(city, sim, stories, 5, 5, 2, 2, { flat: true, allow: () => true });
  assert.equal(overKeep.ok, false);
@@ -129,7 +134,7 @@ test('isProtected and clearRectCheck respect keepsake and active story overhangs
  const overStory = clearRectCheck(city, sim, stories, 9, 5, 2, 2, { flat: true, allow: () => true });
  assert.equal(overStory.ok, false);
 
- const overNormal = clearRectCheck(city, sim, stories, 13, 5, 2, 2, { flat: true, allow: b => isRemovableForSpace(b, stories) });
+ const overNormal = clearRectCheck(city, sim, stories, 13, 5, 2, 2, { flat: true, allow: b => isRemovableForSpace(b, stories, sim) });
  assert.equal(overNormal.ok, true);
  if (overNormal.ok) {
   assert.equal(overNormal.buildings.size, 1);
@@ -518,6 +523,8 @@ test('clearForRedevelop swaps low-occ/unwanted zones, guards same-zone/higher-zo
  a2.landValue[6 * 16 + 6] = 0.36;
  assert.equal(clearForRedevelop(makeCtx(city2, sim2, a2), (_z, i) => a2.landValue[i] < 0.295 ? 4 : 1, { low: .295, high: .37, mixedPop: 400 }), undefined);
  a2.landValue[6 * 16 + 6] = 0.41;
+ assert.equal(clearForRedevelop(makeCtx(city2, sim2, a2), (_z, i) => a2.landValue[i] < 0.295 ? 4 : 1, { low: .295, high: .37, mixedPop: 400 }), undefined, 'a full cottage is not knocked down to densify');
+ cot.occ = 0.2;
  const e2 = clearForRedevelop(makeCtx(city2, sim2, a2), (_z, i) => a2.landValue[i] < 0.295 ? 4 : 1, { low: .295, high: .37, mixedPop: 400 });
  assert.deepEqual(e2, { t: 'clear', a: { x: 6, y: 6 }, b: { x: 7, y: 7 } });
 });

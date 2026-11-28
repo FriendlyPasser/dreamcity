@@ -118,7 +118,7 @@ function clearable2x2(c: Ctx, q: Point): boolean {
  const stories = activeStoryIds(sim);
  return clearRectCheck(city, sim, stories, q.x, q.y, 2, 2, {
   flat: true,
-  allow: b => isRemovableForSpace(b, stories),
+  allow: b => isRemovableForSpace(b, stories, sim),
   allowEmptyZones: true,
  }).ok;
 }
@@ -164,7 +164,7 @@ function clearMetroEnd(c: Ctx, end: number): Edit | undefined {
    if (!hasTunnel || !touchesRoad2x2(city, n, p.x, p.y)) continue;
    const check = clearRectCheck(city, sim, stories, p.x, p.y, 2, 2, {
     flat: true,
-    allow: b => isRemovableForSpace(b, stories),
+    allow: b => isRemovableForSpace(b, stories, sim),
     allowEmptyZones: true,
    });
    if (check.ok && check.score < bestScore) {

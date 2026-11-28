@@ -63,8 +63,12 @@ export const activeStoryIds = (sim: SimState): Set<number> => new Set(sim.storie
 export const isProtected = (b: Building, stories: ReadonlySet<number>): boolean =>
  Boolean(b.keepsake) || stories.has(b.id);
 
-export const isRemovableForSpace = (b: Building, stories: ReadonlySet<number>): boolean =>
- !isProtected(b, stories) && (b.kind === 'tree' || b.kind === 'decor' || ZONE_OF[b.kind] > 0);
+// Auto build never knocks down a place people live or work in that its zone still wants: only trees, decor, and zoned
+// buildings that stand mostly empty or whose zone has no demand. Its edits cannot be undone by the player.
+export const VACANT = .35;
+export const isRemovableForSpace = (b: Building, stories: ReadonlySet<number>, sim: Pick<SimState, 'demand'>): boolean =>
+ !isProtected(b, stories) && (b.kind === 'tree' || b.kind === 'decor'
+  || (ZONE_OF[b.kind] > 0 && ((b.occ ?? 1) < VACANT || demandOf(sim.demand, ZONE_OF[b.kind]) <= GROW_MIN_DEMAND)));
 
 export function buildingLoss(b: Building, sim: SimState): number {
  if (b.wild) return 0;
@@ -154,10 +158,10 @@ const CORE_BUDGET_KIND: Record<CoreGroup, 'police' | 'fire' | 'clinic' | 'school
 
 const TIER1_PARK_CULTURE = new Set<Kind>(['park', 'citypark', 'bathhouse', 'community', 'shrine']);
 const TIER1_SCHOOL = new Set<Kind>(['library', 'nursery', 'university']);
-const TIER1_FREIGHT_PASSENGER = new Set<Kind>(['airport', 'depot', 'dock', 'station']);
+const FARE_AND_FREIGHT = new Set<Kind>(['airport', 'depot', 'dock', 'station']);
 
 export function austerityTrim(city: City, sim: SimState, a: Analysis): Edit | undefined {
- if (sim.free || (!sim.austerity.active && sim.money >= 0) || sim.day < 30) return undefined;
+ if (sim.free || !sim.austerity.active || sim.day < 30) return undefined;
  if (projectedUpkeep(city, sim, a) <= sim.lastIncome) return undefined;
 
  const stories = activeStoryIds(sim);
@@ -200,8 +204,9 @@ export function austerityTrim(city: City, sim: SimState, a: Analysis): Edit | un
   } else if (TIER1_SCHOOL.has(b.kind)) {
    tier = 1;
    monthlyUpkeep = facilityInfo(b.kind as Facility).upkeep * serviceBudget(sim, 'school');
-  } else if (TIER1_FREIGHT_PASSENGER.has(b.kind)) {
-   tier = 1;
+  } else if (FARE_AND_FREIGHT.has(b.kind)) {
+   // They bring in tourists, fares and cheaper freight, so they go last.
+   tier = 5;
    monthlyUpkeep = facilityInfo(b.kind as Facility).upkeep * sim.budget;
   } else if (b.kind === 'utility' || b.kind === 'powerplant' || isClean(b.kind)) {
    if (powerCount > 1 && currentCap - powerCapOf(b) > Math.max(u.demand * 1.15, u.demand + 100)) {
@@ -405,7 +410,7 @@ export function clearForRepair(ctx: RemodelCtx, powerReserve: number): Edit | un
      const rw = Math.abs(pB.x - pA.x) + 1, rd = Math.abs(pB.y - pA.y) + 1;
      const check = clearRectCheck(city, sim, stories, rx, ry, rw, rd, {
       flat: false,
-      allow: b => isRemovableForSpace(b, stories),
+      allow: b => isRemovableForSpace(b, stories, sim),
       allowEmptyZones: true,
      });
      if (check.ok) return { t: 'clear', a: { x: rx, y: ry }, b: { x: rx + rw - 1, y: ry + rd - 1 } };
@@ -419,7 +424,7 @@ export function clearForRepair(ctx: RemodelCtx, powerReserve: number): Edit | un
      if (!city.isOpen(nx, ny) || city.water(nx, ny) || city.roads[j]) continue;
      const b = city.at(nx, ny);
      if (b) {
-      if (!isRemovableForSpace(b, stories)) continue;
+      if (!isRemovableForSpace(b, stories, sim)) continue;
       stepCost = 100 + buildingLoss(b, sim);
      } else {
       stepCost = 100;
@@ -460,7 +465,7 @@ export function clearForSite(
  if (need === 'water' && !hasWater(city)) return undefined;
 
  const stories = activeStoryIds(sim);
- const allow = opts?.allow ?? ((b: Building) => isRemovableForSpace(b, stories));
+ const allow = opts?.allow ?? ((b: Building) => isRemovableForSpace(b, stories, sim));
  const spacing = opts?.spacing ?? 0;
  const same = spacing ? [...city.buildings.values()].filter(b => b.kind === kind) : [];
 
@@ -590,7 +595,7 @@ export function clearForCorridor(ctx: RemodelCtx): Edit | undefined {
     if (!city.inside(x, y) || !city.isOpen(x, y) || city.water(x, y) || city.roads[idx] || !roadConnected(city, prevIdx, idx)) break;
     if (k >= 2 && [1, 2].some(d => city.road(x + dy * d, y - dx * d) || city.road(x - dy * d, y + dx * d))) break;
     const b = city.at(x, y);
-    if (b && !isRemovableForSpace(b, stories)) break;
+    if (b && !isRemovableForSpace(b, stories, sim)) break;
 
     if (!empty(x, y)) {
      blockedCount++;
@@ -612,7 +617,7 @@ export function clearForCorridor(ctx: RemodelCtx): Edit | undefined {
    const clw = Math.abs(pB.x - pA.x) + 1, cld = Math.abs(pB.y - pA.y) + 1;
    const check = clearRectCheck(city, sim, stories, clx, cly, clw, cld, {
     flat: false,
-    allow: b => isRemovableForSpace(b, stories),
+    allow: b => isRemovableForSpace(b, stories, sim),
     allowEmptyZones: priority < 2,
    });
    if (!check.ok) continue;
@@ -733,10 +738,7 @@ export function clearForRedevelop(
    const x = i % n, y = (i / n) | 0;
    const check = clearRectCheck(city, sim, stories, x, y, 2, 2, {
     flat: true,
-    allow: b => isRemovableForSpace(b, stories) && (
-     b.kind === 'tree' || b.kind === 'decor'
-     || (BASE_ZONE[ZONE_OF[b.kind]] !== BASE_ZONE[z] && ((b.occ ?? 1) < 0.35 || demandOf(sim.demand, ZONE_OF[b.kind]) <= GROW_MIN_DEMAND))
-    ),
+    allow: b => isRemovableForSpace(b, stories, sim) && (b.kind === 'tree' || b.kind === 'decor' || BASE_ZONE[ZONE_OF[b.kind]] !== BASE_ZONE[z]),
    });
    if (!check.ok) continue;
    const rank = check.score * 10000 + distance(x + 0.5, y + 0.5);
@@ -766,7 +768,7 @@ export function clearForRedevelop(
     flat: true,
     allow: b => !isProtected(b, stories) && (
      b.kind === 'tree' || b.kind === 'decor'
-     || (housesPeople(ZONE_OF[b.kind]) && densityRank(ZONE_OF[b.kind]) > 0 && densityRank(ZONE_OF[b.kind]) < nextRank && b.floors <= 2)
+     || (housesPeople(ZONE_OF[b.kind]) && densityRank(ZONE_OF[b.kind]) > 0 && densityRank(ZONE_OF[b.kind]) < nextRank && b.floors <= 2 && (b.occ ?? 1) < VACANT)
     ),
    });
    if (!check.ok) continue;
