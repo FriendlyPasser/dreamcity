@@ -342,11 +342,24 @@ async function cmdBrowserOpen(args) {
     indexedDB.deleteDatabase('dreamcity');
   });
 
-  await page.goto(href, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-  await page.waitForFunction(() => window.dreamcity?.worker?.snapshots > 0, null, { timeout: 90_000 });
-  // The first-visit dialog opens a beat after the first snapshot; return only once it is up.
-  if (args.welcome) {
-    await page.waitForFunction(() => document.querySelector('#welcome')?.open === true, null, { timeout: 30_000 });
+  try {
+    try {
+      await page.goto(href, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    } catch (err) {
+      // Playwright 1.65 + Chrome 159 can abort the first navigation (net::ERR_ABORTED).
+      // Retry once; if that also fails, the outer catch kills this Chromium so the CDP port is not left busy.
+      const msg = String(err && err.message || err);
+      if (!msg.includes('ERR_ABORTED')) throw err;
+      await page.goto(href, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    }
+    await page.waitForFunction(() => window.dreamcity?.worker?.snapshots > 0, null, { timeout: 90_000 });
+    // The first-visit dialog opens a beat after the first snapshot; return only once it is up.
+    if (args.welcome) {
+      await page.waitForFunction(() => document.querySelector('#welcome')?.open === true, null, { timeout: 30_000 });
+    }
+  } catch (err) {
+    killTree(chrome.pid);
+    throw err;
   }
 
   s.browserPid = chrome.pid;

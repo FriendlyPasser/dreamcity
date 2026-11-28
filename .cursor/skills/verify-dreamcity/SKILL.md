@@ -11,7 +11,7 @@ Never drive an instance you did not start. Never kill by process name — only t
 
 ## Launch
 
-From the repo root (`FriendlyPasser/dreamcity`):
+From the repo root (`FriendlyPasser/dreamcity`). Node.js 26.x LTS is required (see `.node-version`); if `node -v` is not 26.x, run `nvm install 26 && nvm use 26` first.
 
 ```bash
 # One-time per machine
@@ -58,7 +58,7 @@ Harness: **`control-dreamcity browser …`** reconnects over CDP to the Chromium
 | Handle | Meaning |
 | --- | --- |
 | `[data-tool="road"]` etc. | Toolbar tools: `select` `road` `zoneR` `zoneC` `zoneI` `service` `transit` `tree` `erase` |
-| `#auto-build` `#auto-build-note` `#auto-build-strategy` | Construction-toolbar 自动建设 / 停止自动建设 (`aria-pressed`), its 11px status note, and 自动建设策略 (`standard` 标准混建 / `green` 留绿建园 / `low-medium` 优先中低密) |
+| `#auto-build` `#auto-build-note` `#auto-build-strategy` | Construction-toolbar 自动建设 / 停止自动建设 (`aria-pressed`), its 11px status note, and 自动建设策略 (`standard` 标准混建 / `green` 留绿建园 / `low-medium` 优先中低密). While on, a day may also adjust books, place facilities or transit, expand, or build a bridge |
 | `[data-speed="1\|2\|3"]` | Speed; pressed speed is paused when clicked again → `aria-pressed` of none / `0` via state |
 | `[data-facility-group="services\|culture\|energy\|garbage"]` `[data-service="utility"]` etc. | Public facility groups (公共服务 / 文化 / 清洁能源 / 垃圾) and tiles (水电站; 文化: `shrine` / `bathhouse` / `community`; 清洁能源: `solar` / `windmill`; 大型 · 客运 also 货运站 / 码头: `depot` / `dock`, 火车站 / 客运码头 / 大学 / 地方小机场: `station` / `pier` / `university` / `airport`) |
 | `[data-road-level="1\|2\|3\|4"]` | 街道 / 小路 / 大道 / 步行商店街 (`4`) |

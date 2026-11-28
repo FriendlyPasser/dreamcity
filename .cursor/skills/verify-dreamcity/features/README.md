@@ -43,7 +43,7 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Welcome and new city](./welcome-new-city.md) covers first-visit naming, guided empty start, demo start, skipping the guide, the 故事剧本 tab, and the 台地 terrain radio.
 - [Story scenarios](./story-scenarios.md) covers the five 故事剧本 starts, the 剧本 n/2 chip, and the in-city script dialog.
 - [Build utility, road, and zones](./build-utility-road-zone.md) covers the core grow loop on a new city.
-- [Auto-build](./auto-build.md) covers the construction-toolbar **自动建设** button: turning it on and off, the 自动建设策略 picker (标准混建 / 留绿建园 / 优先中低密), the 11px status note, one zone or road step per sim day, and the pause reasons.
+- [Auto-build](./auto-build.md) covers the construction-toolbar **自动建设** button: turning it on and off, the 自动建设策略 picker (标准混建 / 留绿建园 / 优先中低密), the 11px status note, one edit per sim day (zones and roads, plus services, transit, books, expansion and bridges), and the pause reasons (including 等待生长).
 - [Save and restore cities](./save-restore.md) covers autosave, city switch, and reload, including each home's 富裕程度 and 积蓄, plus rolling month-end backups and the restore-from-backup toast.
 - [Layers and HUD](./layers-hud.md) covers info layers (including 富裕程度 and 健康 in the two-column layer strip, and 当前就业可达性 in the legend picker), four-way camera rotation (top-bar ↶↷ and Q / E), the legend's 切换图层 picker and 返回普通地图, finance drawer, and hide-UI.
 - [Follow camera](./follow-camera.md) covers 跟拍漫游 from 浏览 clicks on vehicles or pedestrians, and leaving with Esc.
