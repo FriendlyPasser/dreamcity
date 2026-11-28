@@ -8,7 +8,7 @@ import { austerityBuildRefusal } from './loans';
 import { neighbours, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
 import { bridgeRoad, developmentRoad, repairRoad, roadReservations } from './autobuildroads';
-import { CHORES, CLEAN, borrowFor, facilities, first, powerSource, spare, type AutoCtx } from './autobuildneeds';
+import { CHORES, CLEAN, borrowFor, facilities, first, powerSource, recordSkip, spare, type AutoCtx } from './autobuildneeds';
 import { BASE_ZONE, REDEV_WAIT_LOTS, austerityTrim, clearForCorridor, clearForRedevelop, clearForRepair, clearForUtility, clearPolluter, type RemodelCtx } from './autobuildremodel';
 import { transitStep } from './autobuildtransit';
 import { canExpand, expandLeft, expandPrice } from './terrain';
@@ -196,7 +196,19 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  if(!needsUtility){const clean=clearPolluter(remodelCtx,false);if(clean)return {edit:clean};}
  if(!needsUtility && roads.length){
   // Lines cost upkeep every month whether anyone rides or not, so new ones wait for a surplus that can carry them.
-  const transit=sim.free || sim.lastIncome-sim.lastUpkeep>=TRANSIT_SURPLUS?transitStep(city,sim,a,spare(ctx)):undefined;
+  const surplus = sim.lastIncome - sim.lastUpkeep;
+  let transit: Edit | undefined;
+  if (sim.free || surplus >= TRANSIT_SURPLUS) {
+   transit = transitStep(city, sim, a, spare(ctx));
+  } else {
+   for (const m of ['bus', 'tram', 'metro', 'ferry'] as const) {
+    if (canUse(sim, m)) recordSkip(city, m, { kind: 'surplus', have: Math.round(surplus), need: TRANSIT_SURPLUS });
+   }
+   if (canUse(sim, 'bus')) {
+    recordSkip(city, 'lane', { kind: 'surplus', have: Math.round(surplus), need: TRANSIT_SURPLUS });
+    recordSkip(city, 'vehicles', { kind: 'surplus', have: Math.round(surplus), need: TRANSIT_SURPLUS });
+   }
+  }
   const built=facilities(ctx) ?? transit;
   if(built)return {edit:built};
  }
@@ -214,7 +226,11 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   if(best>=0 && !needsUtility){
    if(strategy==='green'){const park=pocketPark(city,sim,land,unsafeHome,reserve,distance);if(park)return {edit:park};}
    const x=best%n,y=(best/n)|0;
-   return {edit:{t:'zone',z:zoneFor(city,sim,a,z,best,strategy),a:{x,y},b:{x:x+1,y:y+1}}};
+   const chosen = zoneFor(city,sim,a,z,best,strategy);
+   if (z === 1 && sim.pop >= MIXED_DENSITY_POP && chosen !== 4) {
+    recordSkip(city, 'zone:4', { kind: 'condition', code: 'landValueMin', have: Math.round(a.landValue[best] * 1000) / 1000, need: LOW_VALUE });
+   }
+   return {edit:{t:'zone',z:chosen,a:{x,y},b:{x:x+1,y:y+1}}};
   }
  }
  const next=developmentRoad(city,sim,roads,empty,available,safe,reserved,distance,reserve,needsUtility?(path,cost)=>{
@@ -241,6 +257,14 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  }
  const more=expansion(city,sim,spare(ctx),distance) ?? bridgeRoad(city,sim,roads,empty,reserve);
  if(more)return {edit:more};
+ if (!expandRule(sim)) {
+  recordSkip(city, 'expand', expandLeft(city, sim.milestone) <= 0
+   ? { kind: 'condition', code: 'noClaims' }
+   : spare(ctx) < expandPrice(city)
+    ? { kind: 'cash', have: Math.round(spare(ctx)), need: expandPrice(city) }
+    : { kind: 'condition', code: 'openLandLeft' });
+ }
+ recordSkip(city, 'bridge', { kind: 'condition', code: 'noBridgeNeed' });
  if(Number.isFinite(next.needed))return moneyPause(next.needed,zh('道路及后续水电维护'));
  let vacant=false,closed=false,water=false;
  for(let i=0;i<n*n;i++){

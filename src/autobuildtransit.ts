@@ -10,6 +10,7 @@ import { motorRoad } from './roads';
 import { neighbours } from './traffic';
 import type { Analysis, SimState } from './sim';
 import { MODES, STOP_KIND, MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, LANE_LEVEL, LANE_COST, TRACK, TUNNEL, RIDER_DAYS, isTrackRoad, lineMode, lineVehicles, stopSpot, tramStopSpot, metroStopSpot, lanePlan, trackPlan, tunnelPlan, planLine, type ModeKind, type BusLine, type LinePlan } from './transit';
+import { recordSkip } from './autobuildneeds';
 
 const ORDER: ModeKind[] = ['bus', 'tram', 'metro', 'ferry'];
 const BUS_LINES = 4, RIDDEN = 20, LONG_HOMES = 10, LANE_MIN = 3, TRACK_MIN = 12, TRACK_MAX = 60, TRIES = 24, LOAD = .8, PIERS = 6;
@@ -266,6 +267,53 @@ function context(city: City, sim: SimState, a: Analysis, spare: number, modes: M
  return { city, sim, a, spare, n: city.size, tracks: new Set(sim.tracks), tunnels: new Set(sim.tunnels), stops, orphans, lines, count, busy: new Set() };
 }
 
+function diagnoseTransit(c: Ctx, modes: readonly ModeKind[]) {
+ const { city, a, spare } = c;
+ for (const m of modes) {
+  if (c.count[m] > 0) continue;
+  if (m === 'ferry') {
+   const piers = c.orphans.ferry.length + c.stops.ferry.length;
+   recordSkip(city, 'ferry', piers < 2
+    ? { kind: 'condition', code: 'needPiers', have: piers, need: 2 }
+    : { kind: 'site', detail: 'noWaterPair' });
+   continue;
+  }
+  const [minD, maxD, minR] = m === 'metro' ? [20, 80, 8] : m === 'tram' ? [TRACK_MIN, Math.min(TRACK_MAX, Math.floor(spare / TRACK.cost)), 6] : [12, Infinity, 6];
+  if (m === 'tram' && maxD < TRACK_MIN) {
+   recordSkip(city, 'tram', { kind: 'cash', have: Math.round(spare), need: TRACK_MIN * TRACK.cost });
+   continue;
+  }
+  let maxDist = 0, maxRiders = 0;
+  for (const t of a.traffic.trips) {
+   const d = dist(t.from, t.to, c.n);
+   if (d > maxDist) maxDist = d;
+   if (d >= minD && d <= maxD && t.n > maxRiders) maxRiders = t.n;
+  }
+  if (maxDist < minD) recordSkip(city, m, { kind: 'condition', code: 'commuteDist', have: maxDist, need: minD });
+  else if (maxRiders < minR) recordSkip(city, m, { kind: 'condition', code: 'commuteRiders', have: Math.round(maxRiders), need: minR });
+  else recordSkip(city, m, { kind: 'site' });
+ }
+ if (modes.includes('bus')) {
+  if (!c.lines.bus.length) {
+   recordSkip(city, 'lane', { kind: 'condition', code: 'noBusLine' });
+  } else if (!city.roads.includes(LANE_LEVEL)) {
+   recordSkip(city, 'lane', { kind: 'condition', code: 'noAvenue' });
+  } else {
+   recordSkip(city, 'lane', { kind: 'condition', code: 'noAvenueRun' });
+  }
+  const allLines = ORDER.flatMap(k => c.lines[k]);
+  if (!allLines.length) {
+   recordSkip(city, 'vehicles', { kind: 'condition', code: 'noTransitLine' });
+  } else {
+   let peakPct = 0;
+   for (const l of allLines) {
+    if (l.plan.capacity > 0) peakPct = Math.max(peakPct, Math.round((l.riders / l.plan.capacity) * 100));
+   }
+   recordSkip(city, 'vehicles', { kind: 'condition', code: 'transitLoad', have: peakPct, need: Math.round(LOAD * 100) });
+  }
+ }
+}
+
 // Today's transit edit for auto build, or undefined. spare: what the caller lets this spend today, net of its reserves.
 export function transitStep(city: City, sim: SimState, a: Analysis, spare: number): Edit | undefined {
  if (austerityBuildRefusal(sim)) return;
@@ -273,6 +321,11 @@ export function transitStep(city: City, sim: SimState, a: Analysis, spare: numbe
  const c = context(city, sim, a, spare, modes);
  for (const stage of STAGES) for (const m of modes) {
   const e = stage(c, m, MODE_PLAN[m]);
-  if (e && price(c, e) <= spare) return e;
+  if (e) {
+   const cost = price(c, e);
+   if (cost <= spare) return e;
+   recordSkip(city, e.t === 'lane' ? 'lane' : e.t === 'vehicles' ? 'vehicles' : m, { kind: 'cash', have: Math.round(spare), need: Math.round(cost) });
+  }
  }
+ diagnoseTransit(c, modes);
 }

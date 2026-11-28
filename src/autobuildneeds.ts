@@ -36,10 +36,38 @@ const misses = new WeakMap<City, Map<string, number>>();
 const waiting = (c: AutoCtx, key: string) => c.sim.day < (misses.get(c.city)?.get(key) ?? -1);
 const miss = (c: AutoCtx, key: string) => { let m = misses.get(c.city); if (!m) misses.set(c.city, m = new Map()); m.set(key, c.sim.day+RETRY_DAYS); };
 
-// Why each facility was last passed over ('cash', 'surplus', 'site'), for the autoplay report; the planner never reads it.
-const skipped = new WeakMap<City, Map<string, string>>();
-export const skipReasons = (city: City) => skipped.get(city) ?? new Map<string, string>();
-const skip = (c: AutoCtx, kind: string, why: string) => { let m = skipped.get(c.city); if (!m) skipped.set(c.city, m = new Map()); m.set(kind, why); };
+export type SkipReason =
+ | { kind: 'cash'; have: number; need: number }
+ | { kind: 'surplus'; have: number; need: number }
+ | { kind: 'site'; detail?: 'noEdge' | 'noWater' | 'noAvenue' | 'noWaterPair' }
+ | { kind: 'condition'; code: string; have?: number; need?: number };
+
+// Why each facility or action was last passed over, for the autoplay report; the planner never reads it.
+const skipped = new WeakMap<City, Map<string, SkipReason>>();
+export const skipReasons = (city: City) => skipped.get(city) ?? new Map<string, SkipReason>();
+export const recordSkip = (city: City, key: string, reason: SkipReason) => {
+ let m = skipped.get(city);
+ if (!m) skipped.set(city, m = new Map());
+ m.set(key, reason);
+};
+
+function siteDetail(c: AutoCtx, kind: Facility): 'noEdge' | 'noWater' | 'noAvenue' | 'noWaterPair' | undefined {
+ const { city, n } = c;
+ if (kind === 'station') {
+  for (let i = 0; i < n; i++) {
+   if (city.isOpen(i, 0) || city.isOpen(i, n - 1) || city.isOpen(0, i) || city.isOpen(n - 1, i)) return undefined;
+  }
+  return 'noEdge';
+ }
+ if (kind === 'dock' || kind === 'pier') {
+  let openWater = false;
+  for (let y = 0; y < n && !openWater; y++) for (let x = 0; x < n; x++) if (city.isOpen(x, y) && city.water(x, y)) { openWater = true; break; }
+  if (!openWater) return 'noWater';
+  if (kind === 'pier' && [...city.buildings.values()].some(b => b.kind === 'pier')) return 'noWaterPair';
+ }
+ if (kind === 'depot' && !c.roads.some(i => city.roads[i] === AVENUE)) return 'noAvenue';
+ return undefined;
+}
 
 // Money free to spend: a month's upkeep stays in hand, since three month-ends below zero bring austerity.
 export const spare = (c: AutoCtx) => c.sim.free ? Infinity : c.sim.money-c.reserve-Math.max(SPARE, c.sim.lastUpkeep);
@@ -77,16 +105,25 @@ function build(c: AutoCtx, kind: Facility, tx: number, ty: number, spacing = 0, 
  const key = kind;
  if (!canUse(c.sim, kind as Unlock) || waiting(c, key)) return;
  const { cost, upkeep } = facilityInfo(kind), money = spare(c);
+ const surplus = c.sim.lastIncome - c.sim.lastUpkeep, needSurplus = upkeep + KEEP;
  // Its upkeep has to fit last month's surplus: a city that builds on savings alone goes broke a year later.
- if (!c.sim.free && (c.sim.day < 30 || c.sim.lastIncome-c.sim.lastUpkeep < upkeep+KEEP)) { skip(c, kind, 'surplus'); return; }
+ if (!c.sim.free && (c.sim.day < 30 || surplus < needSurplus)) { recordSkip(c.city, kind, { kind: 'surplus', have: Math.round(surplus), need: Math.round(needSurplus) }); return; }
  const installments = money < cost && canInstall(c.sim, cost) && money >= 0 && c.sim.installments.length < 2;
- if (money < cost && !installments) { skip(c, kind, 'cash'); return 'save'; }
+ if (money < cost && !installments) {
+  if (canInstall(c.sim, cost)) recordSkip(c.city, 'installments', { kind: 'condition', code: 'installmentGate', have: Math.round(money), need: 0 });
+  recordSkip(c.city, kind, { kind: 'cash', have: Math.round(money), need: cost });
+  return 'save';
+ }
+ if (money >= cost && canInstall(c.sim, cost)) recordSkip(c.city, 'installments', { kind: 'condition', code: 'paidCash', have: Math.round(money), need: cost });
  // Street frontage fills with zones early, so a facility may also take zoned lots nothing has grown on.
  const p = facilitySite(c, kind, tx, ty, false, spacing, avoid) ?? facilitySite(c, kind, tx, ty, true, spacing, avoid);
  if (!p) {
   const clear = onNoSite?.();
   if (clear) return clear;
-  miss(c, key); skip(c, kind, 'site'); return;
+  miss(c, key);
+  const detail = siteDetail(c, kind);
+  recordSkip(c.city, kind, { kind: 'site', ...(detail ? { detail } : {}) });
+  return;
  }
  return { t: 'service', kind, p, ...(installments ? { installments: true } : {}) };
 }
@@ -176,14 +213,26 @@ const chores: Chore = (city, sim) => {
  if (ev?.choices.length) return { t: 'event', choice: ev.choices[sim.day%ev.choices.length].id };
  const arc = sim.stories.find(s => s.pending);
  if (arc) return { t: 'storyChoice', building: arc.building, started: arc.started, act: arc.act, choice: (sim.day%2) as 0 | 1 };
- if (!sim.sorting && [...city.buildings.values()].some(b => b.kind === 'recycler')) return { t: 'sorting', on: true };
- if (sim.free || sim.money >= GARBAGE.conversion+SPARE) for (const b of city.buildings.values())
-  if (b.kind === 'landfill' && (b.fill ?? 0) >= GARBAGE.landfillCap) return { t: 'landfillPark', id: b.id };
+ const hasRecycler = [...city.buildings.values()].some(b => b.kind === 'recycler');
+ if (!sim.sorting && hasRecycler) return { t: 'sorting', on: true };
+ if (!sim.sorting && canUse(sim, 'recycler')) recordSkip(city, 'sorting', { kind: 'condition', code: 'noRecycler' });
+ let maxFill = -1;
+ for (const b of city.buildings.values()) {
+  if (b.kind !== 'landfill') continue;
+  const fill = b.fill ?? 0;
+  if (fill > maxFill) maxFill = fill;
+  if (fill >= GARBAGE.landfillCap && (sim.free || sim.money >= GARBAGE.conversion + SPARE)) return { t: 'landfillPark', id: b.id };
+ }
+ if (canUse(sim, 'landfill')) {
+  recordSkip(city, 'landfillPark', maxFill < 0
+   ? { kind: 'condition', code: 'noLandfill' }
+   : { kind: 'condition', code: 'landfillFill', have: Math.round(maxFill), need: GARBAGE.landfillCap });
+ }
 };
 
 // The purse, looked at once a month: loans repaid when cash allows, budgets follow the balance. Taxes rise only to leave
 // austerity and fall back after: every point above the base rate costs residential demand (DEMAND.tax) for as long as it stays.
-const purse: Chore = (_city, sim) => {
+const purse: Chore = (city, sim) => {
  if (sim.free) return;
  const loan = sim.loans.find(l => sim.money-l.remaining >= RICH);
  if (loan) return { t: 'repay', id: loan.id };
@@ -210,6 +259,15 @@ const purse: Chore = (_city, sim) => {
  if (broke) { const k = FUNDING_KEYS.find(k => k !== 'fare' && sim.funding[k] !== base[k]); return k && !sim.austerity.active ? { t: 'funding', key: k, tier: base[k] } : undefined; }
  if (surplus > FUND_SURPLUS && sim.funding.festival === base.festival) return { t: 'funding', key: 'festival', tier: 'low' };
  if (surplus > FUND_SURPLUS*2 && sim.funding.childcare === base.childcare) return { t: 'funding', key: 'childcare', tier: 'low' };
+ if (!broke) {
+  recordSkip(city, 'taxes', { kind: 'condition', code: 'healthyMoney', have: Math.round(sim.money), need: 0 });
+  recordSkip(city, 'borrow', { kind: 'condition', code: 'healthyMoney', have: Math.round(sim.money), need: 0 });
+  recordSkip(city, 'budget', { kind: 'condition', code: 'budgetNormal', have: Math.round(sim.money), need: RICH });
+ }
+ recordSkip(city, 'repay', sim.loans.length
+  ? { kind: 'condition', code: 'cashBelowRich', have: Math.round(sim.money), need: RICH }
+  : { kind: 'condition', code: 'noLoans' });
+ recordSkip(city, 'funding', { kind: 'condition', code: 'surplus', have: Math.round(surplus), need: FUND_SURPLUS });
 };
 
 /** Free or bookkeeping edits, done before anything is built (also in austerity: they are how a city gets out of it). */
@@ -218,9 +276,15 @@ export const CHORES: readonly Chore[] = [chores, purse];
 const AVENUE = 3, JAMMED = 1.3, RUN = 12;
 function avenue(c: AutoCtx): Edit | undefined {
  const { city, sim, a, n } = c;
- let worst = -1, cost = JAMMED;
- for (const i of c.roads) if (city.roads[i] === 1 && a.traffic.cost[i] > cost) { cost = a.traffic.cost[i]; worst = i; }
- if (worst < 0) return;
+ let worst = -1, cost = JAMMED, peak = 0;
+ for (const i of c.roads) if (city.roads[i] === 1) {
+  if (a.traffic.cost[i] > peak) peak = a.traffic.cost[i];
+  if (a.traffic.cost[i] > cost) { cost = a.traffic.cost[i]; worst = i; }
+ }
+ if (worst < 0) {
+  recordSkip(city, 'road:avenue', { kind: 'condition', code: 'traffic', have: Math.round(peak * 100) / 100, need: JAMMED });
+  return;
+ }
  const x = worst%n, y = (worst/n)|0, street = (x: number, y: number) => city.inside(x, y) && city.roads[y*n+x] === 1;
  const horizontal = street(x-1, y) || street(x+1, y);
  const [dx, dy] = horizontal ? [1, 0] : [0, 1];
