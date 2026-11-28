@@ -98,7 +98,7 @@ function residentialDensity(city:City,i:number):Zone{
 const ZONES:readonly Zone[]=[1,2,3,7,8,9];
 // Residential land value sits around .29–.40 in auto-built towns (measured, docs/autobuild): the top tenth goes high-rise, the
 // bottom twentieth low-rise, once the town is past its first streets (a 街区).
-const TRANSIT_SURPLUS=300,HIGH_VALUE=.37,LOW_VALUE=.32,MIXED_DENSITY_POP=400,WAIT_LOTS=24;
+const HIGH_VALUE=.37,LOW_VALUE=.32,MIXED_DENSITY_POP=400,WAIT_LOTS=24;
 // Zoned lots that would grow today, per base zone. Every one rolls for a building each day, so these are what keeps a city
 // growing while no new lot can be found.
 function waitingLots(city:City,sim:SimState,a:Analysis){
@@ -195,21 +195,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  }
  if(!needsUtility){const clean=clearPolluter(remodelCtx,false);if(clean)return {edit:clean};}
  if(!needsUtility && roads.length){
-  // Lines cost upkeep every month whether anyone rides or not, so new ones wait for a surplus that can carry them.
-  const surplus = liveSurplus(ctx);
-  let transit: Edit | undefined;
-  if (sim.free || surplus >= TRANSIT_SURPLUS) {
-   transit = transitStep(city, sim, a, spare(ctx));
-  } else {
-   for (const m of ['bus', 'tram', 'metro', 'ferry'] as const) {
-    if (canUse(sim, m)) recordSkip(city, m, { kind: 'surplus', have: Math.round(surplus), need: TRANSIT_SURPLUS });
-   }
-   if (canUse(sim, 'bus')) {
-    recordSkip(city, 'lane', { kind: 'surplus', have: Math.round(surplus), need: TRANSIT_SURPLUS });
-    recordSkip(city, 'vehicles', { kind: 'surplus', have: Math.round(surplus), need: TRANSIT_SURPLUS });
-   }
-  }
-  const built=facilities(ctx) ?? transit ?? proactiveBridge(city,sim,roads,empty,access,connected,spare(ctx),reserve);
+  const built=facilities(ctx) ?? transitStep(city,sim,a,spare(ctx),liveSurplus(ctx)) ?? proactiveBridge(city,sim,roads,empty,access,connected,spare(ctx),reserve);
   if(built)return {edit:built};
  }
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
