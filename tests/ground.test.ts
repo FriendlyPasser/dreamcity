@@ -7,7 +7,7 @@ import { GroundChunks, groundTileCode } from '../src/ground';
 import type { Season } from '../src/seasons';
 
 function setup(size=64){
- const state={city:new City(size),sim:newState(1),analysis:null,season:'spring' as Season,grid:false,layer:'none' as const,coveragePreview:null,camera:{zoom:1}};
+ const state={city:new City(size),sim:newState(1),analysis:null,season:'spring' as Season,grid:false,zoning:false,layer:'none' as const,coveragePreview:null,camera:{zoom:1}};
  const layers=[new Container(),new Container(),new Container()] as const;
  const ground=GroundChunks(...layers,()=>state,()=>({x0:0,y0:0,x1:state.city.size-1,y1:state.city.size-1}),{render(){}});
  const paint=()=>{do{ground.paintGround();}while(ground.pending);};

@@ -3,6 +3,7 @@ import { City, uniso, surfaceElev, type Building, type Point } from './core';
 import { project, orderBuildings, viewDepth, viewFootprint, type Camera } from './camera';
 import { ArtCache, BuildingSprite, artKey, hasFarArt, isSeamlessPlot, plotMaskOf, INK, mix, LIGHTHOUSE_LANTERN, type Caster } from './art';
 import { paintShadows } from './shadows';
+import { drawPole, polesOf } from './poles';
 import { depthItems, depthSlot, transitDepthBounds, type DepthItem } from './depth';
 import { ROAD_REACH, type SimState, type Analysis } from './sim';
 import { trashRatio, trashSource } from './garbage';
@@ -187,12 +188,35 @@ export function Scene(view:SceneView,actions:SceneActions){
   });
   const kids=view.objects.children;
   if(kids.length!==list.length||list.some((v,i)=>kids[i]!==v)){view.objects.removeChildren();if(list.length)view.objects.addChild(...list);}
+  placePoles();
   applyLight();
   placeWalkers();
  }
  // Per-frame light: tint the daytime art, fade lit windows in by night, flutter bunting when zoomed in.
  let litShown=false;
  const xray=new XRay();
+ // Utility poles (#275) are tall too, so they also sit in the building order. Each pole is drawn once into its own Graphics
+ // (rebuilt only when the roads or the view direction change); an update just moves the visible ones into place. Left out from
+ // far away, where the wires would only be noise.
+ let poles:{x:number;y:number;g:Graphics}[]=[],poleRoads=new Uint8Array(0),poleFacing=-1,polesShown:Graphics[]=[];
+ function placePoles(){
+  for(const g of polesShown)g.parent?.removeChild(g);polesShown=[];
+  if(farArt||view.underground.on)return;
+  const facing=view.camera.facing??0,roads=view.city.roads;
+  if(facing!==poleFacing||roads.length!==poleRoads.length||roads.some((v,i)=>v!==poleRoads[i])){
+   for(const p of poles)p.g.destroy();
+   poleRoads=roads.slice();poleFacing=facing;
+   const ground=(x:number,y:number)=>iso(x,y,surfaceElev(view.city,x,y));
+   poles=polesOf(view.city).map(p=>{const g=new Graphics();drawPole(g,ground(p.x,p.y),p.to&&ground(p.to.x,p.to.y),p.transformer);return {x:p.x,y:p.y,g};});
+  }
+  const b=actions.visibleBounds();
+  for(const p of poles){
+   if(p.x<b.x0-1||p.x>b.x1+1||p.y<b.y0-1||p.y>b.y1+1)continue;
+   const next=anchors[depthSlot(items,viewDepth(p.x,p.y,facing))]?.find(n=>n.parent===view.objects);
+   if(next)view.objects.addChildAt(p.g,view.objects.getChildIndex(next));else view.objects.addChild(p.g);
+   polesShown.push(p.g);
+  }
+ }
  // Tall street movers share the building order, batching each occupied gap.
  const moverPool:Graphics[]=[];
  let followMovers:FollowSubject[]=[];
@@ -257,6 +281,7 @@ export function Scene(view:SceneView,actions:SceneActions){
  }
  function applyLight(ms=performance.now()){
   paintShadowLayer();
+  for(const g of polesShown)g.tint=view.tint;
   view.groundLayer.tint=view.tint;view.cars.tint=view.tint;view.trainLayer.tint=view.tint;view.fx.tint=view.tint;view.lampLayer.alpha=view.night;view.festive.ground.tint=view.tint;view.festive.air.tint=view.tint;view.festive.glow.alpha=view.night;view.festive.glow.visible=view.night>0;
   // A celebration's flash (#83) also brightens the bunting toward its daytime colour and sets it waving at every zoom.
   const flutter=view.camera.zoom>=.45||view.glow>0,rate=view.glow>0?7:2.2,now=ms/1000,flagTint=view.glow>0?brighten(view.tint,Math.min(1,view.glow)):view.tint;

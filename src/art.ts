@@ -253,6 +253,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
   polygon(g,wallQuad('L',x0,yl,u-.06,u+.34,15,17),0xfdfaf2,1.2);
   const p=iso(x0+u+.36,yl+.02,13);g.circle(p.x,p.y,1.8).fill(0xfdfaf2).stroke({color:INK,width:.8});glow?.circle(p.x,p.y,4).fill({color:LIT,alpha:.55});
  }
+ if(!far&&!shop&&wallVisible('L')){const prop=doorstepProp(b);if(prop)DOORSTEP_ART[prop](g,x0+(shopFront?w-.34:w*.16),yl);}
  if(wealth==='poor'&&!far)drawLaundry(g,x0,y0,w,d,b.floors,shopFront,corner,extras,b.color*17+b.variant*13);
  if(gable)return pitchedRoof(g,x0,y0,w,d,h,wallCol,b.color,rand,true);
  if(wealth==='rich'){
@@ -458,6 +459,27 @@ function bunting(x0:number,xr:number,yl:number,h:number,w:number,color:number){
   g.moveTo(a.x,a.y).lineTo(a.x,a.y+7).moveTo(e.x,e.y).lineTo(e.x,e.y+7).stroke({color:INK,width:1.2});
  });
 }
+// Street things by the front door (#275): what a Japanese side street has outside its houses and corner shops.
+export type DoorstepProp='vending'|'bike'|'pots'|'board';
+const DOORSTEP:readonly(DoorstepProp|null)[]=['vending','bike','pots','board','pots','bike',null,null,null];
+export function doorstepProp(b:Look):DoorstepProp|null{
+ if(b.kind==='cottage')return null;
+ let h=Math.imul(b.color+3,0x2c1b3c6d)^Math.imul(b.variant+11,0x9e3779b1)^Math.imul(b.floors*7+b.w*3+b.d+5,0x85ebca6b);h^=h>>>13;h=Math.imul(h,0x165667b1);h^=h>>>16;
+ return DOORSTEP[(h>>>0)%DOORSTEP.length];
+}
+type DoorstepArt=(g:Graphics,x:number,yl:number)=>void;
+const DOORSTEP_ART:Record<DoorstepProp,DoorstepArt>={
+ vending:(g,x,yl)=>{block(g,x,yl+.04,.2,.14,0,18,0xe06a66,1.2);const q=wallQuad('L',x,yl+.18,.03,.17,7,16);polygon(g,q,0xfdf6ec,.8);light(q);
+  for(const z of [10,13])g.moveTo(iso(x+.05,yl+.18,z).x,iso(x+.05,yl+.18,z).y).lineTo(iso(x+.15,yl+.18,z).x,iso(x+.15,yl+.18,z).y).stroke({color:0x8496c4,width:1});},
+ bike:(g,x,yl)=>{const a=iso(x+.02,yl+.24,3.2),e=iso(x+.26,yl+.24,3.2);for(const p of [a,e])g.circle(p.x,p.y,3.2).stroke({color:INK,width:1});
+  const s=iso(x+.1,yl+.24,8),hb=iso(x+.22,yl+.24,9);g.moveTo(a.x,a.y).lineTo(s.x,s.y).lineTo(e.x,e.y).moveTo(s.x,s.y).lineTo(hb.x,hb.y).lineTo(e.x,e.y).stroke({color:0x5f79c4,width:1.1});
+  g.moveTo(s.x-1.5,s.y-1).lineTo(s.x+1.5,s.y-1).stroke({color:INK,width:1.2});},
+ pots:(g,x,yl)=>{for(let k=0;k<3;k++){const p=iso(x+k*.1,yl+.16+(k%2)*.06,0);g.poly([p.x-2.6,p.y-4,p.x+2.6,p.y-4,p.x+1.8,p.y,p.x-1.8,p.y]).fill(0xc58a5c).stroke({color:INK,width:.7});
+  g.ellipse(p.x,p.y-5.5,3,2.2).fill(k===1?0xf08aa0:0x6dbf8b).stroke({color:INK,width:.6});}},
+ board:(g,x,yl)=>{for(const u of [0,.3]){const a=iso(x+u,yl+.22,0),e=iso(x+u,yl+.22,14);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:0x8c5d43,width:1.2});}
+  polygon(g,wallQuad('L',x,yl+.22,0,.3,6,13),0x7d9b86,1);for(const [u,z] of [[.04,8],[.16,9]] as const)polygon(g,wallQuad('L',x,yl+.225,u,u+.09,z,z+3),0xfdfaf2,false);
+  const r0=iso(x-.03,yl+.22,15),r1=iso(x+.33,yl+.22,15);g.moveTo(r0.x,r0.y).lineTo(r1.x,r1.y).stroke({color:0x8c5d43,width:1.6});},
+};
 // Rooftop props (#273): one main prop picked by the look, sometimes an AC unit as well, so a block of roofs does not repeat.
 export type RoofProp='ac'|'planters'|'laundry'|'solar'|'antenna'|'garden'|'coop'|'tank'|'pergola'|'cistern';
 type RoofSpot={prop:RoofProp;wide?:boolean;back?:boolean};

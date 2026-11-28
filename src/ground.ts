@@ -1,7 +1,7 @@
 import { Container, Graphics, Matrix, RenderTexture, Sprite, type Renderer } from 'pixi.js';
 import { CHUNK, SERVICE_KINDS, WATER, TERRACE_PX, iso as defaultIso, seeded, roadShape, rampSlope, surfaceElev, type City, type Point, type ServiceKind } from './core';
 import { project, viewDepth, visibleWalls, type Facing, type Project } from './camera';
-import { INK } from './art';
+import { INK, mix } from './art';
 import { ROAD_REACH, type Analysis, type SimState } from './sim';
 import type { Season } from './seasons';
 import { ZONE_COLOR, BAD_HIGH, type Layer } from './tools';
@@ -14,7 +14,7 @@ import { wildGround } from './terrain';
 import { approachesRoadCrossing, AVENUE_TRACK_HALF_WIDTH, BUS_LANE_INNER_EDGES } from './roadmarkings';
 
 export type CoveragePreview={kind:ServiceKind|'highschool'|'library';cov:Float32Array;gain:Float32Array}|null;
-type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;layer:Layer;coveragePreview:CoveragePreview;camera:{zoom:number;facing?:Facing}};
+type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;zoning:boolean;layer:Layer;coveragePreview:CoveragePreview;camera:{zoom:number;facing?:Facing}};
 type Bounds={x0:number;x1:number;y0:number;y1:number};
 
 export function paintUnderground(g:Graphics,city:City,sim:SimState,analysis:Analysis|null,bounds:Bounds,on:boolean,iso:Project=defaultIso){
@@ -48,10 +48,10 @@ export const groundTileCode=(road:number,zone:number,occupied:boolean,open:boole
 export function GroundChunks(groundLayer:Container,lampLayer:Container,infoLayer:Container,read:()=>GroundState,visibleBounds:()=>Bounds,renderer?:Pick<Renderer,'render'>){
 let transitionMs=0,lastDetail=-1;
 const fades=new Fades<Lod>(),old=new Map<Lod,{g:Graphics;l:Graphics}>();
-let city:City,sim:SimState,analysis:Analysis|null,season:Season,grid:boolean,layer:Layer,coveragePreview:CoveragePreview,camera:{zoom:number;facing?:Facing};
+let city:City,sim:SimState,analysis:Analysis|null,season:Season,grid:boolean,zoning:boolean,layer:Layer,coveragePreview:CoveragePreview,camera:{zoom:number;facing?:Facing};
 let baseIso=defaultIso,tileZ=0;
 const iso:Project=(x:number,y:number,z=0)=>baseIso(x,y,z+tileZ);
-function sync(){({city,sim,analysis,season,grid,layer,coveragePreview,camera}=read());baseIso=project(camera.facing);tileZ=0;}
+function sync(){({city,sim,analysis,season,grid,zoning,layer,coveragePreview,camera}=read());baseIso=project(camera.facing);tileZ=0;}
 let ground=new Graphics(),lamps=new Graphics();
 let routeOf:{a:Analysis;data:ReturnType<typeof transitLayerData>}|null=null;
 // Distance (in tiles, capped) from roads, zones or buildings; drives sidewalks and the noise dissolve around the district.
@@ -95,6 +95,15 @@ function paintPromenade(x:number,y:number,detail:boolean){
   line(ground,{x:p.x,y:p.y-3},{x:q.x,y:q.y-3},0xa2684a,3);
  }
 }
+// Worn asphalt (#275): a patched square now and then, a hairline crack, a manhole on the lane. Kept within a few shades of the
+// road so street names stay easy to read.
+function asphalt(x:number,y:number,fill:number,alongX:boolean,r:()=>number){
+ const roll=r();
+ if(roll<.14){const u=.15+r()*.4,v=.2+r()*.4,w=.18+r()*.2,d=.14+r()*.16;quad(ground,x+u,y+v,x+u+w,y+v+d,mix(fill,0x8a8070,.12));}
+ else if(roll<.22){const a=iso(x+.2+r()*.5,y+.2+r()*.5),k=r()<.5?1:-1;ground.moveTo(a.x,a.y).lineTo(a.x+4*k,a.y+1.5).lineTo(a.x+6*k,a.y-.5).lineTo(a.x+10*k,a.y+1).stroke({color:mix(fill,0x6e6458,.3),width:.7});}
+ else if(roll<.27){const q=alongX?iso(x+.5,y+.3):iso(x+.3,y+.5);ground.ellipse(q.x,q.y,5,2.5).fill(mix(fill,0x7d7468,.32)).stroke({color:mix(fill,0x5e564c,.4),width:.7});
+  ground.moveTo(q.x-3,q.y).lineTo(q.x+3,q.y).stroke({color:mix(fill,0x5e564c,.3),width:.5});}
+}
 function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
  if(city.level(x,y)===4){paintPromenade(x,y,detail);return;}
  // Curb lines where road meets pavement.
@@ -103,6 +112,7 @@ function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
  if(!isRoad(x,y+1))line(ground,iso(x,y+1),iso(x+1,y+1),0xcbbfae,1.4);
  if(!isRoad(x+1,y))line(ground,iso(x+1,y),iso(x+1,y+1),0xcbbfae,1.4);
  const sh=roadShape(city,x,y),level=city.level(x,y);if(sh.cross||(!sh.alongX&&!sh.alongY))return;
+ if(detail&&level!==3)asphalt(x,y,ROAD_FILL[level]??0xe0d8cb,sh.alongX,r);
  // Road levels (#57): a 小路 is a narrow lane between paved verges with no centre line; a 大道 has two lanes each way and
  // street trees along its curbs. Both read at a glance next to an ordinary 街道.
  const L=LITTER[season],tree=(px:number,py:number)=>{const q=iso(px,py);ground.ellipse(q.x,q.y+1.5,5.5,2.6).fill({color:0x000000,alpha:.08});line(ground,q,{x:q.x,y:q.y-5},0x8a6a4f,1.6);ground.circle(q.x,q.y-8,6).fill(season==='winter'?0xe9efe8:season==='autumn'?0xe9b84a:0x8cc79a).stroke({color:0x5b4a3c,width:.8,alpha:.5});ground.circle(q.x-1.8,q.y-9.8,2.2).fill({color:0xffffff,alpha:.35});};
@@ -245,7 +255,7 @@ function paintGround(eager=false){
   for(const c of chunks){const v=c.lod[detail];if(v.key.split('|')[0]!==season)v.key='';}
   lastDetail=detail;
  }
- const keyOf=(d:number)=>`${season}|${grid}|${d}`,key=keyOf(detail),other=keyOf(1-detail);
+ const keyOf=(d:number)=>`${season}|${grid}|${zoning}|${d}`,key=keyOf(detail),other=keyOf(1-detail);
  const c0x=(b.x0/CHUNK)|0,c1x=(b.x1/CHUNK)|0,c0y=(b.y0/CHUNK)|0,c1y=(b.y1/CHUNK)|0,mx=(c0x+c1x)/2,my=(c0y+c1y)/2;
  rasterX=mx;rasterY=my;
  const todo:Chunk[]=[];
@@ -387,19 +397,22 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
    continue;
   }
   if(zone&&!road&&!city.cells[i]){
-   // Empty zoned lot: soft tint with an inset outline.
-   quad(ground,x,y,x+1,y+1,ZONE_COLOR[zone],.22);
-   const q=[iso(x+.12,y+.12),iso(x+.88,y+.12),iso(x+.88,y+.88),iso(x+.12,y+.88)];ground.poly(q.flatMap(t=>[t.x,t.y])).stroke({color:ZONE_COLOR[zone],width:1.2,alpha:.7});
+   // Empty zoned lot (#275): a weedy plot behind a low fence, faintly tinted by its zone; the outline only while zoning.
+   quad(ground,x,y,x+1,y+1,ZONE_COLOR[zone],.1);
+   if(detail)emptyLot(x,y,zone,r);
+   if(zoning){const q=[iso(x+.12,y+.12),iso(x+.88,y+.12),iso(x+.88,y+.88),iso(x+.12,y+.88)];ground.poly(q.flatMap(t=>[t.x,t.y])).stroke({color:ZONE_COLOR[zone],width:1.2,alpha:.7});}
   }else if(dist===2&&!sidewalk&&!road){for(let k=0;k<10;k++){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,1.4).fill({color:0xfbf7ee,alpha:.9});}}
   if(grid)ground.poly(pts.flatMap(t=>[t.x,t.y])).stroke({color:0xc9bfa5,width:.6,alpha:.6});
   if(road){paintRoad(x,y,r,detail);paintTrack(x,y,detail);continue;}
   if(sidewalk&&detail){
    // Paving seams and fallen ginkgo leaves.
    line(ground,iso(x+.5,y),iso(x+.5,y+1),0xe2cc9f,.8);line(ground,iso(x,y+.5),iso(x+1,y+.5),0xe2cc9f,.8);
+   for(const t of [.25,.75])ground.moveTo(iso(x+t,y).x,iso(x+t,y).y).lineTo(iso(x+t,y+.5).x,iso(x+t,y+.5).y).moveTo(iso(x+t-.25,y+.5).x,iso(x+t-.25,y+.5).y).lineTo(iso(x+t-.25,y+1).x,iso(x+t-.25,y+1).y).stroke({color:0xe2cc9f,width:.6,alpha:.6});
    for(let k=0,n=(r()*L.n)|0;k<n;k++){const q=iso(x+r(),y+r());ground.ellipse(q.x,q.y,2.2,1.3).fill(L.color);}
    if(r()<.07&&!city.cells[i]&&!city.at(x-1,y)&&!city.at(x,y-1)&&!city.at(x-1,y-1))person(x+.5,y+.5,r);
   }else if(detail&&!zone){
    for(let k=0;k<3;k++)if(r()<.5){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,1.1).fill({color:CONFETTI[(r()*4)|0],alpha:.75});}
+   if(!city.cells[i])for(let k=0;k<6;k++){const q=iso(x+r(),y+r());ground.ellipse(q.x,q.y,1.1+r()*.6,.7).fill({color:GRAVEL[k%3],alpha:.55});}
   }
  }
  tileZ=0;
@@ -409,12 +422,30 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
   if(detail)for(let k=2;k<CHUNK*2;k+=4){const a=Math.min(k,CHUNK),b=Math.max(0,k-CHUNK);line(ground,iso(cx0+a,cy0+b),iso(cx0+b,cy0+a),0xd9ccb0,.7);}}
 }
 const WILD_GRASS:Record<Season,number>={spring:0xb5c797,summer:0xa7bd8e,autumn:0xb8bd88,winter:0xdce2d4};
+const GRAVEL=[0xcfc3ae,0xbfb3a0,0xe2d8c6];
+// A tuft of three blades, a few pixels tall.
+function tuft(px:number,py:number,color:number){const q=iso(px,py);ground.moveTo(q.x-2,q.y).lineTo(q.x-3,q.y-3.5).moveTo(q.x,q.y).lineTo(q.x,q.y-4.5).moveTo(q.x+2,q.y).lineTo(q.x+3.2,q.y-3.2).stroke({color,width:.9});}
+// Fence posts and a rail along each edge of an empty lot that does not continue into the next empty lot of the same zone.
+function emptyLot(x:number,y:number,zone:number,r:()=>number){
+ const same=(dx:number,dy:number)=>city.inside(x+dx,y+dy)&&city.zones[(y+dy)*city.size+x+dx]===zone&&!city.road(x+dx,y+dy)&&!city.cells[(y+dy)*city.size+x+dx];
+ const grass=mix(WILD_GRASS[season],0xffffff,.15);
+ ground.ellipse(iso(x+.5,y+.5).x,iso(x+.5,y+.5).y,18+r()*6,8+r()*3).fill({color:grass,alpha:.45});
+ if(season!=='winter')for(let k=0;k<5;k++)tuft(x+.15+r()*.7,y+.15+r()*.7,mix(WILD_GRASS[season],0x5e7a4a,.4));
+ const fence=0xb89a7c,edges:[number,number,number,number,number,number][]=[[0,-1,0,.04,1,.04],[0,1,0,.96,1,.96],[-1,0,.04,0,.04,1],[1,0,.96,0,.96,1]];
+ for(const [dx,dy,ax,ay,bx,by] of edges){
+  if(same(dx,dy))continue;
+  const a=iso(x+ax,y+ay),e=iso(x+bx,y+by);
+  for(let k=0;k<=4;k++){const t=k/4,px=a.x+(e.x-a.x)*t,py=a.y+(e.y-a.y)*t;ground.moveTo(px,py).lineTo(px,py-5).stroke({color:fence,width:1});}
+  ground.moveTo(a.x,a.y-4).lineTo(e.x,e.y-4).stroke({color:fence,width:.9});
+ }
+}
 const WILD_FLOWERS:Record<Season,number[]>={spring:[0xeea7c1,0xfff5dc],summer:[0xa797d1,0xffed9d],autumn:[0xa887b9,0xffd57e],winter:[]};
 function paintWildGround(x:number,y:number,patch:number,r:()=>number,detail:boolean){
  const q=iso(x+.55,y+.48);
  ground.ellipse(q.x,q.y,25+r()*9,11+r()*4).fill({color:WILD_GRASS[season],alpha:.4+r()*.22});
  if(patch===2&&detail){
   const flowers=WILD_FLOWERS[season];
+  if(season!=='winter')for(let k=0;k<4;k++)tuft(x+.15+r()*.7,y+.15+r()*.7,mix(WILD_GRASS[season],0x5e7a4a,.35));
   for(let k=0;k<5&&flowers.length;k++){
    const p=iso(x+.2+r()*.7,y+.2+r()*.7);
    ground.ellipse(p.x,p.y,2.8,1.9).fill(flowers[k%flowers.length]);
