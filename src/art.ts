@@ -1071,14 +1071,27 @@ function drawSeamlessGround(g:Graphics,w:number,d:number,fill:number,mask:PlotMa
  }
  return {hasPeer,openN,openS,openW,openE};
 }
+type FarmMark=(g:Graphics,w:number,season:Season)=>void;
+const scarecrow:FarmMark=(g,w)=>{const p=iso(w-.5,.45);g.moveTo(p.x,p.y).lineTo(p.x,p.y-16).moveTo(p.x-6,p.y-11).lineTo(p.x+6,p.y-11).stroke({color:0x8c5d43,width:1.4});
+ g.circle(p.x,p.y-17,2.6).fill(0xf3e3c0).stroke({color:INK,width:.8});g.poly([p.x-5,p.y-19,p.x+5,p.y-19,p.x,p.y-23]).fill(0xd9b56a).stroke({color:INK,width:.8});
+ g.poly([p.x-3.5,p.y-11,p.x+3.5,p.y-11,p.x+2.5,p.y-5,p.x-2.5,p.y-5]).fill(0x8496c4).stroke({color:INK,width:.7});};
+const shed:FarmMark=(g,w)=>{block(g,w-.6,.18,.42,.34,0,10,0xb98a62,1.2,0x7d5a46);};
+const greenhouse:FarmMark=(g,w,season)=>{const x=w-.95,y=.16,len=.8,dd=.42,h=9,tint=season==='winter'?0xeef1f4:0xe4f1ee;
+ for(let i=0;i<=6;i++){const t=i/6,a=iso(x+len*t,y,0),b=iso(x+len*t,y+dd/2,h),c=iso(x+len*t,y+dd,0);g.moveTo(a.x,a.y).quadraticCurveTo(b.x,b.y-3,c.x,c.y);}
+ g.stroke({color:0xb9c8c4,width:.8});
+ const a=iso(x,y+dd/2,h),e=iso(x+len,y+dd/2,h);polygon(g,[iso(x,y,0),a,e,iso(x+len,y,0)],tint,.9,.8);polygon(g,[a,iso(x,y+dd,0),iso(x+len,y+dd,0),e],mix(tint,0xb9c8c4,.3),.9,.85);};
+const FARM_MARKS:readonly(FarmMark|null)[]=[scarecrow,shed,greenhouse,scarecrow,null];
 function drawFarm(g:Graphics,w:number,d:number,color:number,variant:number,season:Season,rand:()=>number,mask:PlotMask=0){
  const M=PLOT_M,winter=season==='winter';
- const [crop,speck]=winter?[0xf4f6fb,null]:CROPS[color%CROPS.length][season];
+ // Winter fields lie fallow: dark turned soil with a dusting of snow, so they never read as plain snow (#271).
+ const [crop,speck]=winter?[0x8a6a4e,0xf4f6fb]:CROPS[color%CROPS.length][season];
  const {hasPeer,openS}=drawSeamlessGround(g,w,d,crop,mask);
 
  // 3. One solid crop field (no furrows); specks scattered across the whole plot.
  if(speck!==null)for(let k=0;k<w*d*6;k++)if(rand()<.7){const p=iso(M+.1+rand()*(w-2*M-.2),M+.1+rand()*(d-2*M-.2));g.circle(p.x,p.y-1,1.5).fill(speck);}
 
+ // 3b. Something a farm has, at the back corner (#271): a scarecrow, a shed or a plastic greenhouse, so a plot reads as a field from far out.
+ const mark=FARM_MARKS[(variant+color*3)%FARM_MARKS.length];if(mark)mark(g,w,season);
  // 4. Fence posts and rail along open front (+y) runs only.
  for(const [i0,i1] of openS){
   const xa=i0===0?(hasPeer(-1,d-1)?0:M):i0-M,xb=i1===w-1?(hasPeer(w,d-1)?w:w-M):i1+1+M;

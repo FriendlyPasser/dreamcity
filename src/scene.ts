@@ -4,6 +4,7 @@ import { project, orderBuildings, viewDepth, viewFootprint, type Camera } from '
 import { ArtCache, BuildingSprite, artKey, hasFarArt, isSeamlessPlot, plotMaskOf, INK, mix, LIGHTHOUSE_LANTERN, type Caster } from './art';
 import { paintShadows } from './shadows';
 import { drawPole, polesOf } from './poles';
+import { skylineFloors } from './skyline';
 import { depthItems, depthSlot, transitDepthBounds, type DepthItem } from './depth';
 import { ROAD_REACH, type SimState, type Analysis } from './sim';
 import { trashRatio, trashSource } from './garbage';
@@ -132,7 +133,19 @@ export function Scene(view:SceneView,actions:SceneActions){
  // Far art from zoom .42 down, back to full detail above .48 (#274); the gap keeps a zoom near the edge from rebaking every frame.
  let farArt=false,lodPending=false;
  const LOD_BAKES=24;
- const lookOf=(b:Building)=>farArt?{...plainLook(b),far:true}:plainLook(b);
+ // Skyline (#271): the floors a building is shown with. Refreshed from the land value at most every few seconds; a building
+ // whose shown height changes gets new art. Picking and see-through use the same shown height (depthItems, hidesCell).
+ let skyline=new Map<number,number>(),skylineFrom:Analysis|null=null,skylineAt=-Infinity,skylineVersion=0;
+ const shown=(b:Building)=>{const k=skyline.get(b.id);return k?{...b,floors:b.floors+k}:b;};
+ function refreshSkyline(){
+  const a=view.analysis,now=performance.now();
+  if(!a||a===skylineFrom||now-skylineAt<4000)return;
+  skylineFrom=a;skylineAt=now;
+  const next=skylineFloors(view.city,a.landValue);let changed=false;
+  for(const [id,s] of view.sprites)if((next.get(id)??0)!==(skyline.get(id)??0)){destroy(s);view.sprites.delete(id);changed=true;}
+  skyline=next;if(changed){skylineVersion++;needsPrune=true;}
+ }
+ const lookOf=(b:Building)=>farArt?{...plainLook(shown(b)),far:true}:plainLook(shown(b));
  const plainLook=(b:Building)=>b.kind==='station'?{...b,railAxis:(b.x===0||b.x+b.w===view.city.size?'x':'y') as 'x'|'y'}:isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(view.city,b)}:
   (b.kind==='shop'||b.kind==='mixed')&&pedestrianFrontage(view.city,b)?{...b,promenade:true}:
   (b.thrivingDays??0)>=THRIVING_DAYS&&streetLayout(false).fronts.has(b.id)?{...b,shoppingFront:true}:b;
@@ -140,7 +153,8 @@ export function Scene(view:SceneView,actions:SceneActions){
   const previousSeason=lastSeason,seasonChanged=lastSeason!==view.season;lastSeason=view.season;
   for(const [id,s]of old)if(!view.sprites.has(id)||view.sprites.get(id)!.sprite.destroyed)fades.finish(id);
   if(view.camera.zoom<.42)farArt=true;else if(view.camera.zoom>.48)farArt=false;
-  const facing=view.camera.facing??0,b=actions.visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${view.season}|${facing}|${farArt}|${view.night>0||view.glow>0}`;
+  refreshSkyline();
+  const facing=view.camera.facing??0,b=actions.visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${view.season}|${facing}|${farArt}|${skylineVersion}|${view.night>0||view.glow>0}`;
   if(key===objectsKey){applyLight();return;}objectsKey=key;
   if(sortedKey!==`${cityVersion}|${view.season}|${facing}`){sortedKey=`${cityVersion}|${view.season}|${facing}`;
    sortedAll=orderBuildings([...view.city.buildings.values()],facing);
@@ -158,7 +172,7 @@ export function Scene(view:SceneView,actions:SceneActions){
    prune();}
   view.ordered=[];
   for(const e of sortedAll)if(e.x+e.w>=b.x0&&e.x<=b.x1&&e.y+e.d>=b.y0&&e.y<=b.y1)view.ordered.push(e);
-  items=depthItems(view.ordered,facing);
+  items=depthItems(view.ordered.map(shown),facing);
   maxItemSpan=items.reduce((max,{box})=>Math.max(max,box.w+box.d),0);
   // Crossing the far-art zoom swaps a few dozen textures a frame; the rest keep their current art until transitionFrame comes back.
   let bakes=0;lodPending=false;
@@ -291,7 +305,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   const aim=view.underground.on?null:actions.xray(),k=xray.step(ms,view.reducedMotion.matches),facing=view.camera.facing??0;
   if(aim||xray.size){const seen=new Set<number>();for(const bd of view.ordered)seen.add(bd.id);xray.keep(seen);}
   for(const bd of view.ordered){const s=view.sprites.get(bd.id);if(!s)continue;s.sprite.tint=view.tint;s.sprite.alpha=view.underground.on&&bd.kind!=='metrostation'?.12:1;
-   const see=aim||xray.size?xray.of(bd.id,!!aim&&bd.id!==aim.skip&&hidesCell(bd,aim.cell,facing,view.city.elev(bd.x,bd.y),view.city.elev(aim.cell.x,aim.cell.y)),k):1;s.sprite.alpha*=see;
+   const see=aim||xray.size?xray.of(bd.id,!!aim&&bd.id!==aim.skip&&hidesCell(shown(bd),aim.cell,facing,view.city.elev(bd.x,bd.y),view.city.elev(aim.cell.x,aim.cell.y)),k):1;s.sprite.alpha*=see;
    let grow=1,up=true;const t0=view.born.get(bd.id);
    if(t0!==undefined&&bd.kind==='home'){
     grow=appearanceScale(ms-t0);up=ms-t0>=APPEAR_MS;

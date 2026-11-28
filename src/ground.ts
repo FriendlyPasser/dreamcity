@@ -140,6 +140,10 @@ function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
   // Lane lines a third of the way in from each side, a double centre line on the seam of a two-tile avenue, trees on the verge.
   for(const t of BUS_LANE_INNER_EDGES)line(ground,alongX?iso(x+.15,y+t):iso(x+t,y+.15),alongX?iso(x+.55,y+t):iso(x+t,y+.55),0xfdfbf5,1.6);
   if(before)for(const d of [-.025,.025])line(ground,alongX?iso(x,y+d):iso(x+d,y),alongX?iso(x+1,y+d):iso(x+d,y+1),0xf2cf72,1.3);
+  // From far out an avenue is a darker road between continuous bands of street trees, so the main roads read (#271).
+  if(!detail){const band=season==='winter'?0xc9d2c6:season==='autumn'?0xd99a3c:0x6fae7c,w=.3;quad(ground,x,y,x+1,y+1,0xb9ae9c);
+   if(alongX){if(!isRoad(x,y-1))quad(ground,x,y,x+1,y+w,band);if(!isRoad(x,y+1))quad(ground,x,y+1-w,x+1,y+1,band);}
+   else{if(!isRoad(x-1,y))quad(ground,x,y,x+w,y+1,band);if(!isRoad(x+1,y))quad(ground,x+1-w,y,x+1,y+1,band);}}
   if(detail&&(alongX?x:y)%3===1){if(alongX){if(!isRoad(x,y-1))tree(x+.5,y-.12);if(!isRoad(x,y+1))tree(x+.5,y+1.12);}else{if(!isRoad(x-1,y))tree(x-.12,y+.5);if(!isRoad(x+1,y))tree(x+1.12,y+.5);}}
   return;
  }
@@ -372,6 +376,7 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
   const patch=!road&&!zone&&!city.cells[i]?cover?.[i]:0;
   if(dist>=3){
    if(step>0)ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(TERRACE_TOP[season][step-1]);
+   countryside(x,y,dist,r,detail);
    // Speckled dissolve: fewer, fainter grains further out.
    if(dist<7){const n=(7-dist)*(detail?9:4);for(let k=0;k<n;k++){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,.8+r()*1.2).fill({color:r()<.15?CONFETTI[(r()*4)|0]:0xe9d9b4,alpha:.5-dist*.05});}}
    if(patch)paintWildGround(x,y,patch,r,detail);
@@ -418,11 +423,35 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
  tileZ=0;
 // Closed blocks (#58) sit under a pale paper fog with soft hatching; the expansion view outlines the ones for sale.
  if(!city.open[city.blockOf(c.cx*CHUNK,c.cy*CHUNK)]){const cx0=c.cx*CHUNK,cy0=c.cy*CHUNK,cx1=Math.min(S,cx0+CHUNK),cy1=Math.min(S,cy0+CHUNK);
-  quad(ground,cx0,cy0,cx1,cy1,0xe4ddcf,.5);
+  quad(ground,cx0,cy0,cx1,cy1,0xe4ddcf,.25);
   if(detail)for(let k=2;k<CHUNK*2;k+=4){const a=Math.min(k,CHUNK),b=Math.max(0,k-CHUNK);line(ground,iso(cx0+a,cy0+b),iso(cx0+b,cy0+a),0xd9ccb0,.7);}}
 }
 const WILD_GRASS:Record<Season,number>={spring:0xb5c797,summer:0xa7bd8e,autumn:0xb8bd88,winter:0xdce2d4};
 const GRAVEL=[0xcfc3ae,0xbfb3a0,0xe2d8c6];
+// Countryside (#271): beyond the town the land turns into a patchwork of fields and copses instead of bare ground, fading in
+// over a few tiles from the edge of development so the town does not stop on a hard line.
+const FIELDS:Record<Season,number[]>={spring:[0xd6e4b4,0xe6e8bf,0xdcd6ae,0xcbe0b0],summer:[0xc4dba8,0xd3dea8,0xe2dab0,0xb8d3a0],autumn:[0xe8d9a4,0xdcc89a,0xcfcfa2,0xe9dfb6],winter:[0xebe8df,0xe0d9cb,0xefebe3,0xdcd4c6]};
+const WOODS:Record<Season,[number,number]>={spring:[0xb3cf9e,0x8db97c],summer:[0xa2c592,0x7aa96c],autumn:[0xc2c08e,0xc98f52],winter:[0xd9ded5,0xb9c2b5]};
+// Smooth noise on a coarse grid: which stretches are fields, which woods.
+function landNoise(x:number,y:number){
+ const C=6,gx=x/C,gy=y/C,ix=Math.floor(gx),iy=Math.floor(gy),fx=gx-ix,fy=gy-iy,e=(t:number)=>t*t*(3-2*t);
+ const h=(a:number,b:number)=>{let v=Math.imul(a*73856093^b*19349663,0x27d4eb2d);v^=v>>>15;return (v>>>0)/4294967296;};
+ const top=h(ix,iy)*(1-e(fx))+h(ix+1,iy)*e(fx),bot=h(ix,iy+1)*(1-e(fx))+h(ix+1,iy+1)*e(fx);
+ return top*(1-e(fy))+bot*e(fy);
+}
+function countryside(x:number,y:number,dist:number,r:()=>number,detail:boolean){
+ const t=Math.max(0,Math.min(1,(dist-3)/5));if(t<=0)return;
+ const v=landNoise(x,y);
+ if(v<.42){
+  const px=Math.floor(x/3),py=Math.floor(y/2),f=FIELDS[season],c=f[Math.abs(Math.imul(px*31+py*17,0x45d9f3b)>>>3)%f.length];
+  quad(ground,x,y,x+1,y+1,c,.75*t);
+  if(detail&&x%3===0)line(ground,iso(x,y),iso(x,y+1),mix(c,0x8a7a5c,.25),.8);
+  if(detail&&y%2===0)line(ground,iso(x,y),iso(x+1,y),mix(c,0x8a7a5c,.25),.8);
+ }else if(v>.6){
+  const [base,dark]=WOODS[season];quad(ground,x,y,x+1,y+1,base,.7*t);
+  if(detail)for(let k=0;k<2;k++)if(r()<.75*t){const q=iso(x+.2+r()*.6,y+.2+r()*.6);ground.circle(q.x,q.y-4,4+r()*2).fill(dark).stroke({color:INK,width:.6,alpha:.4});}
+ }
+}
 // A tuft of three blades, a few pixels tall.
 function tuft(px:number,py:number,color:number){const q=iso(px,py);ground.moveTo(q.x-2,q.y).lineTo(q.x-3,q.y-3.5).moveTo(q.x,q.y).lineTo(q.x,q.y-4.5).moveTo(q.x+2,q.y).lineTo(q.x+3.2,q.y-3.2).stroke({color,width:.9});}
 // Fence posts and a rail along each edge of an empty lot that does not continue into the next empty lot of the same zone.
