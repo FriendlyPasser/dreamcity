@@ -37,9 +37,11 @@ test('only homes and shops get far art, so other kinds keep one texture at every
 
 test('paper grain only darkens a few levels and tiles without a seam', () => {
  const size = 64, px = paperPixels(size);
- let min = 255, edge = 0, inner = 0;
- for (let i = 0; i < size * size; i++) min = Math.min(min, px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
- assert.ok(min >= 225, `darkest channel ${min}`);
- for (let y = 0; y < size; y++) { edge += Math.abs(px[(y * size) * 4 + 1] - px[(y * size + size - 1) * 4 + 1]); inner += Math.abs(px[(y * size + 31) * 4 + 1] - px[(y * size + 32) * 4 + 1]); }
+ let max = 0, edge = 0, inner = 0;
+ for (let i = 0; i < size * size; i++) max = Math.max(max, px[i * 4 + 3]);
+ assert.ok(max > 8 && max <= 40, `strongest grain alpha ${max}`);
+ // Over the page background (238, 231, 218) the darkest grain moves a channel by under 20 levels.
+ assert.ok(Math.round(238 - (238 - px[0]) * max / 255) >= 218);
+ for (let y = 0; y < size; y++) { edge += Math.abs(px[(y * size) * 4 + 3] - px[(y * size + size - 1) * 4 + 3]); inner += Math.abs(px[(y * size + 31) * 4 + 3] - px[(y * size + 32) * 4 + 3]); }
  assert.ok(edge < inner * 2 + size * 2, `edge ${edge} vs inner ${inner}`);
 });
