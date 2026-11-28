@@ -1,4 +1,3 @@
-// Auto build's transit planner (#262, #264): at most one edit a day that opens, extends and tunes bus, tram, metro and ferry lines.
 // Pure and deterministic. Everything is read back from the city each day (stops no line serves, track or tunnel no line runs
 // on), so a line built over several days needs no memory between calls.
 import { lPath, roadConnected, type City, type Point } from './core';
@@ -37,7 +36,7 @@ type ModeRow = Sites & {
  spacing: number;  // path tiles between two stops before another fits in between
  reach: number;    // way steps from a corridor end a stop may stand
  way: (c: Ctx, i: number) => boolean; // tiles the mode's stops attach to
- minSurplus: (c: Ctx) => number;      // monthly surplus needed to open a new corridor of this mode
+ minSurplus: (c: Ctx) => number;
  wanted: (c: Ctx) => number;          // lines of this mode worth having
  corridor: (c: Ctx) => Corridor | undefined;
 };
@@ -64,8 +63,7 @@ function siteNear(c: Ctx, s: Sites, start: number, depth: number, way: (i: numbe
   if (d < depth) for (const j of neighbours(w, c.n)) if (j >= 0 && !seen.has(j) && way(j)) { seen.set(j, d+1); q.push(j); }
  }
 }
-// Home→work road trips between min and max tiles long that no line of mode m carries yet, best first.
-// Metro ignores whether a bus already covers the corridor so it targets the busiest trunk lines.
+// Metro ignores whether any transit line already covers the corridor so it targets the busiest trunk lines.
 function commutes(c: Ctx, m: ModeKind, min: number, max: number, riders: number) {
  const own = served(c.lines[m]), any = served(ORDER.flatMap(k => c.lines[k])), out: { from: number; to: number; score: number; fresh: boolean }[] = [];
  const preferFresh = m !== 'metro';
@@ -107,14 +105,16 @@ function trackLine(c: Ctx): Edit | undefined {
  }
 }
 
+function touchesRoad2x2(city: City, n: number, x0: number, y0: number): boolean {
+ for (let y = y0; y < y0 + 2; y++) for (let x = x0; x < x0 + 2; x++) {
+  if (neighbours(y * n + x, n).some(j => j >= 0 && city.roads[j] !== 0)) return true;
+ }
+ return false;
+}
+
 function clearable2x2(c: Ctx, q: Point): boolean {
  const { city, sim, n } = c;
- if (q.x < 0 || q.y < 0 || q.x + 2 > n || q.y + 2 > n) return false;
- let hasRoad = false;
- for (let y = q.y; y < q.y + 2 && !hasRoad; y++) for (let x = q.x; x < q.x + 2; x++) {
-  if (neighbours(y * n + x, n).some(j => j >= 0 && city.roads[j] !== 0)) { hasRoad = true; break; }
- }
- if (!hasRoad) return false;
+ if (q.x < 0 || q.y < 0 || q.x + 2 > n || q.y + 2 > n || !touchesRoad2x2(city, n, q.x, q.y)) return false;
  const stories = activeStoryIds(sim);
  return clearRectCheck(city, sim, stories, q.x, q.y, 2, 2, {
   flat: true,
@@ -161,12 +161,7 @@ function clearMetroEnd(c: Ctx, end: number): Edit | undefined {
   for (const p of cover(pt(w, n))) {
    if (p.x + 2 > n || p.y + 2 > n) continue;
    const hasTunnel = [p.y*n+p.x, p.y*n+p.x+1, (p.y+1)*n+p.x, (p.y+1)*n+p.x+1].some(i => c.tunnels.has(i));
-   if (!hasTunnel) continue;
-   let hasRoad = false;
-   for (let y = p.y; y < p.y + 2 && !hasRoad; y++) for (let x = p.x; x < p.x + 2; x++) {
-    if (neighbours(y * n + x, n).some(j => j >= 0 && city.roads[j] !== 0)) { hasRoad = true; break; }
-   }
-   if (!hasRoad) continue;
+   if (!hasTunnel || !touchesRoad2x2(city, n, p.x, p.y)) continue;
    const check = clearRectCheck(city, sim, stories, p.x, p.y, 2, 2, {
     flat: true,
     allow: b => isRemovableForSpace(b, stories),
@@ -200,7 +195,6 @@ const MODE_PLAN: Record<ModeKind, ModeRow> = {
   fits: (c, p) => stopSpot(c.city, p).ok && !landReason(c.city, p),
   attach: (c, p) => firstSide(c, p, j => motorRoad(c.city.roads[j])),
   minSurplus: c => !c.count.bus ? 100 : 260,
-  // Another bus line once every line carries riders and commutes run long (#262), yielding to unlocked higher modes first.
   wanted: c => {
    if (!c.count.bus) return 1;
    if (waitingForHigherMode(c)) return c.count.bus;
@@ -306,7 +300,6 @@ const STAGES: { modes: (c: Ctx, list: readonly ModeKind[]) => readonly ModeKind[
   },
  },
  // found: a new line, built over a few days: its way, a stop by each end, then the line itself.
- // In-progress corridors finish first, then unstarted modes, then additional lines of existing modes.
  {
   modes: (c, list) => [
    ...list.filter(m => !c.count[m] && finishingCorridor(c, m)),
@@ -375,7 +368,6 @@ const STAGES: { modes: (c: Ctx, list: readonly ModeKind[]) => readonly ModeKind[
  },
 ];
 
-// Money an edit commits: its build price, or a month of the upkeep it adds (a new line's vehicles, one more vehicle).
 function price(c: Ctx, e: Edit) {
  switch (e.t) {
   case 'clear': return 0;
@@ -455,7 +447,7 @@ function diagnoseTransit(c: Ctx, modes: readonly ModeKind[], recorded: ReadonlyS
  }
 }
 
-// Today's transit edit for auto build, or undefined. spare: what the caller lets this spend today, net of its reserves.
+// Today's transit edit for auto build, or undefined; spare and surplus cap spend against reserves and monthly balance.
 export function transitStep(city: City, sim: SimState, a: Analysis, spare: number, surplus = Infinity): Edit | undefined {
  if (austerityBuildRefusal(sim)) return;
  const modes = ORDER.filter(m => canUse(sim, m)); if (!modes.length) return;

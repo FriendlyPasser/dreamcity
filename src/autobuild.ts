@@ -8,7 +8,7 @@ import { austerityBuildRefusal } from './loans';
 import { neighbours, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
 import { bridgeRoad, developmentRoad, proactiveBridge, repairRoad, roadReservations } from './autobuildroads';
-import { CHORES, CLEAN, borrowFor, facilities, first, liveSurplus, powerSource, recordSkip, spare, type AutoCtx } from './autobuildneeds';
+import { CHORES, CLEAN, borrowFor, facilities, first, isPowerHold, liveSurplus, powerSource, recordSkip, spare, type AutoCtx } from './autobuildneeds';
 import { BASE_ZONE, REDEV_WAIT_LOTS, austerityTrim, clearForCorridor, clearForRedevelop, clearForRepair, clearForUtility, clearPolluter, type RemodelCtx } from './autobuildremodel';
 import { transitStep } from './autobuildtransit';
 import { canExpand, expandLeft, expandPrice } from './terrain';
@@ -96,8 +96,7 @@ function residentialDensity(city:City,i:number):Zone{
 
 // Every kind of zone auto build lays; homes and shops pick their density per lot (zoneFor).
 const ZONES:readonly Zone[]=[1,2,3,7,8,9];
-// Residential land value sits around .29–.40 in auto-built towns (measured, docs/autobuild): the top tenth goes high-rise, the
-// bottom twentieth low-rise, once the town is past its first streets (a 街区).
+// Residential land value sits around .29-.40 in auto-built towns (docs/autobuild/README.md).
 const HIGH_VALUE=.34,LOW_VALUE=.297,MIXED_DENSITY_POP=400,WAIT_LOTS=24,ZONE_BUFFER=24;
 // Zoned lots that would grow today, per base zone. Every one rolls for a building each day, so these are what keeps a city
 // growing while no new lot can be found.
@@ -198,7 +197,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  }
  if(!needsUtility){const clean=clearPolluter(remodelCtx,false);if(clean)return {edit:clean};}
  if(!needsUtility && roads.length){
-  const powerHold=supply.capacity>0 && supply.demand>=supply.capacity*.75 && spare(ctx)<SERVICES.utility.cost;
+  const powerHold=isPowerHold(ctx);
   const built=facilities(ctx) ?? (powerHold?undefined:transitStep(city,sim,a,spare(ctx),liveSurplus(ctx)) ?? proactiveBridge(city,sim,roads,empty,access,connected,spare(ctx),reserve));
   if(built)return {edit:built};
  }

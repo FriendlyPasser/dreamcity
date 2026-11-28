@@ -145,8 +145,7 @@ export function bridgeRoad(city:City,sim:SimState,roads:readonly number[],empty:
  return best;
 }
 
-/** Proactively bridge across water when an unreached far bank has at least FAR_BANK_MIN open dry tiles
- *  and cannot be reached around the water within DRY_DETOUR dry steps (skips small ponds). */
+/** Bridge to an unreached far bank while dry land remains, skipping ponds reachable around shore. */
 export function proactiveBridge(
  city: City, sim: SimState, roads: readonly number[],
  empty: (x: number, y: number) => boolean,

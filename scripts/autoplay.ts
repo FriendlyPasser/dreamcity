@@ -1,6 +1,3 @@
-// Auto build, headless (#262, #264): a fresh city runs with only 自动建设 on, one autoStep a day like the toolbar button, and the
-// report says where it stalled and which unlocked features it never used.
-// Usage: `npm run autoplay -- <preset|all|challenges> <days> [strategy] [seeds]`.
 import { createNew } from '../src/terrain';
 import { newState, step, utilitySupply, serviceBudget, census, computeDemand, type Analysis, type SimState } from '../src/sim';
 import { spawn } from 'node:child_process';
@@ -13,7 +10,7 @@ import type { City, Preset } from '../src/core';
 
 export const EXEMPT_STALLS = ['资金不足', '挑战规则不允许', '等待生长'];
 const UNLOCKS = [...new Set(MILESTONES.flatMap(m => m.unlocks))] as Unlock[];
-// Everything else the city can do; available from day one unless listed in `needs`.
+// Everything else the city can do; available from day one unless listed in `NEEDS`.
 const OTHER = ['zone:1', 'zone:2', 'zone:3', 'zone:4', 'zone:5', 'zone:6', 'zone:7', 'zone:8', 'zone:9', 'road', 'road:avenue', 'bridge', 'expand',
  'lane', 'taxes', 'budget', 'funding', 'borrow', 'repay', 'sorting', 'landfillPark', 'event', 'storyChoice', 'installments', 'vehicles'] as const;
 const NEEDS: Partial<Record<typeof OTHER[number], Unlock>> = { 'zone:5': 'tower', lane: 'bus', vehicles: 'bus', sorting: 'recycler', landfillPark: 'landfill' };

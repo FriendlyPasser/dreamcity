@@ -1,5 +1,3 @@
-// What auto build (#262, #264) does besides roads and zones: facilities the city lacks, chores that wait on the player (city
-// events, street stories), and the purse (taxes, budgets, funding, loans). Each need looks at the city and returns one edit or nothing.
 import { BLOCK, City, WATER, ZONE_OF, housesPeople, specs, type Point, type ServiceKind } from './core';
 import { BASE_TAX, POLLUTION_EMISSIONS, SERVICES, UTILITY_CAPACITY, serviceBudget, type Analysis, type SimState } from './sim';
 import { facilityInfo, landReason, roadPlan, serviceSpot, type Edit, type Facility } from './edits';
@@ -28,7 +26,6 @@ export type AutoCtx = {
  unsafeWaste?: Uint8Array;
  distance: (x: number, y: number) => number;
 };
-type Need = (c: AutoCtx) => Edit | undefined;
 type Chore = (city: City, sim: SimState) => Edit | undefined;
 
 const SPARE = 1500, KEEP = 50, MAX_AUTO_LOANS = 2, RETRY_DAYS = 30, LOW_COVER = .2, MIN_UNCOVERED = 4;
@@ -195,13 +192,11 @@ type BuildOpts = {
  siteFilter?: (p: Point) => boolean;
 };
 
-/** Build `kind` near (tx, ty) if the purse allows: outright, or safely in installments for a big one. 'save' when only cash is missing. */
 function build(c: AutoCtx, kind: Facility, tx: number, ty: number, opts: BuildOpts = {}): Edit | 'save' | undefined {
  const key = kind;
  if (!canUse(c.sim, kind as Unlock) || waiting(c, key)) return;
  const { cost, upkeep } = facilityInfo(kind), money = spare(c), surplus = liveSurplus(c);
  const effUpkeep = opts.netUpkeep ?? upkeep, needSurplus = effUpkeep + KEEP;
- // Unique/large facilities may dip into cash runway if the town is growing and reserves cover >=12 months of the small gap.
  const cashRunway = !!opts.unique && c.sim.pop >= 800 && effUpkeep - surplus <= 150
   && c.sim.money - cost >= Math.max(SPARE, c.sim.lastUpkeep) + 12 * Math.max(0, effUpkeep - surplus);
  if (!c.sim.free && (c.sim.day < 30 || (surplus < needSurplus && !cashRunway))) {
@@ -238,8 +233,6 @@ function centre(c: AutoCtx) {
  return { x, y };
 }
 
-// Neighbourhood services, most needed first: wherever enough homes sit outside a service's reach, build one beside the first such
-// home. A gap the city cannot pay for yet holds the cheaper ones below it, so the money is saved for it instead of spent on parks.
 const COVERED: readonly ServiceKind[] = ['police', 'fire', 'clinic', 'school', 'garbage', 'park'];
 const SPACING: Partial<Record<ServiceKind, number>> = { park: 1 };
 // Stations a town of this size may have of one kind. Coverage is capped by each station's load, so a growing town always shows
@@ -527,7 +520,6 @@ export function borrowFor(sim: SimState, cost: number): Edit | undefined {
  }
 }
 
-// Choices that wait on the player: a city event, a street story's next act.
 const chores: Chore = (city, sim) => {
  const ev = sim.pendingEvent ? softById(sim.pendingEvent) : undefined;
  if (ev?.choices.length) return { t: 'event', choice: ev.choices[sim.day%ev.choices.length].id };
@@ -550,8 +542,7 @@ const chores: Chore = (city, sim) => {
  }
 };
 
-// The purse, looked at once a month: loans repaid when cash allows, budgets follow the balance. Taxes rise only to leave
-// austerity and fall back after: every point above the base rate costs residential demand (DEMAND.tax) for as long as it stays.
+// Taxes rise only to leave austerity and fall back after: every point above the base rate costs residential demand (DEMAND.tax, src/sim.ts).
 const purse: Chore = (city, sim) => {
  if (sim.free) return;
  const loan = sim.loans.find(l => sim.money-l.remaining >= RICH);
@@ -592,7 +583,6 @@ const purse: Chore = (city, sim) => {
 
 /** Free or bookkeeping edits, done before anything is built (also in austerity: they are how a city gets out of it). */
 export const CHORES: readonly Chore[] = [chores, purse];
-// The most congested street becomes a 大道 along its straight run: more room for cars, and the frontage a freight depot needs.
 function hasDepotLot(c: AutoCtx, from: Point, to: Point): boolean {
  const { city, n, reserved } = c, stories = activeStoryIds(c.sim);
  const minX = Math.min(from.x, to.x), maxX = Math.max(from.x, to.x);
@@ -616,6 +606,7 @@ function hasDepotLot(c: AutoCtx, from: Point, to: Point): boolean {
  return false;
 }
 
+// The most congested street becomes a 大道 along its straight run: more room for cars, and the frontage a freight depot needs.
 function avenue(c: AutoCtx, forDepot = false): Edit | undefined {
  const { city, sim, a, n } = c;
  if (forDepot && (roadRule(sim, AVENUE) !== '' || c.roads.some(i => city.roads[i] === AVENUE))) return;
@@ -661,17 +652,18 @@ function avenue(c: AutoCtx, forDepot = false): Edit | undefined {
 // The next plant goes up while there is still headroom: a town that waits until it runs short has to borrow for it or stop
 // growing while it saves up.
 const HEADROOM = .75;
+export const isPowerHold = (c: AutoCtx) => !c.sim.free && c.utility.capacity > 0 && c.utility.demand >= c.utility.capacity*HEADROOM && spare(c) < SERVICES.utility.cost;
 function nextPlant(c: AutoCtx): Edit | undefined {
  const { demand, capacity } = c.utility;
  if (!capacity || demand < capacity*HEADROOM || spare(c) < SERVICES.utility.cost) return;
  return powerSource(c, false) ?? (demand >= capacity*.85 ? powerSource(c, true) : undefined);
 }
 
-/** Facilities and road upgrades, after water and power and before the next zone. */
+/** Power headroom, upgrades, facilities, and avenues before the next zone. */
 export function facilities(c: AutoCtx): Edit | undefined {
  const plant = nextPlant(c); if (plant) return plant;
  const retire = retireSuperseded(c); if (retire) return retire;
- if (!c.sim.free && c.utility.capacity > 0 && c.utility.demand >= c.utility.capacity*HEADROOM && spare(c) < SERVICES.utility.cost) return;
+ if (isPowerHold(c)) return;
  if (hasCoreBaseline(c) && canUse(c.sim, 'station')) {
   const cor = stationCorridorExpand(c);
   if (cor === 'save') {
