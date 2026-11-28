@@ -1,8 +1,4 @@
 
-> dreamcity@0.1.0 autoplay
-> tsx scripts/autoplay.ts challenges 720
-
-
 ## island (seed 1) · 720 天 · standard
 d90 人口 169 资金 19469 水电 353/2000 幸福 0.37 需求 r0.49 c-0.10 i-0.30
 d180 人口 341 资金 16895 水电 635/2120 幸福 0.33 需求 r0.29 c0.05 i0.01
