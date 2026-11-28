@@ -18,7 +18,7 @@ test('rapid layer clicks keep the last target and allow pan, zoom and selection 
  await page.mouse.move(800,400);await page.mouse.wheel(0,-80);
  await expect.poll(()=>game.dc(d=>d.camera.zoom)).not.toBe(before.zoom);
  await game.clickTile(building.x+.5,building.y+.5);await expect(page.locator('#building-card')).toBeVisible();
- await expect.poll(()=>game.dc(d=>d.layerTransition)).toEqual({displayed:'wealth',target:'wealth',alpha:1,dim:.35});
+ await expect.poll(()=>game.dc(d=>d.layerTransition)).toEqual({displayed:'wealth',target:'wealth',alpha:1,dim:.45}); // buildings stay readable over a data layer (#276)
  await page.click('#layer-return');
  await expect.poll(()=>game.dc(d=>d.layerTransition)).toEqual({displayed:'none',target:'none',alpha:0,dim:1});
 });

@@ -69,7 +69,7 @@ import { challengeById } from './challenges';
 import { paintLocks, paintChallengeNote } from './challengeui';
 import { type Draft, type TransitMode } from './transitui';
 import type { LinePlan } from './transit';
-import { startView } from './terrain'; import { paperLayer } from './paper'; import { scenarioCenter } from './scenarios'; import { paintScenario, scenarioDialog } from './scenarioui';
+import { startView } from './terrain'; import { paperLayer } from './paper'; import { hazeLayer } from './haze'; import { scenarioCenter } from './scenarios'; import { paintScenario, scenarioDialog } from './scenarioui';
 let resZone:Zone=1,indZone:Zone=3,roadLevel:RoadLevel=1;
 // The 树木 tool's option (#78): -1 a street tree, else a DECORS index.
 let green=-1;
@@ -107,7 +107,7 @@ const pedestrians=new Pedestrians(),follow=new FollowCam($('#follow-card'),$('#t
 const festive=new Festive(app.renderer,E2E?{resolution:1,antialias:false}:undefined);world.addChildAt(festive.ground,world.getChildIndex(objects));world.addChildAt(festive.air,world.getChildIndex(objects)+1);world.addChildAt(festive.glow,world.getChildIndex(festive.air)+1);app.stage.addChildAt(festive.sky,app.stage.getChildIndex(sky));
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 // Celebrations (#83, celebrate.ts): fireworks and confetti in screen space over everything, under the HUD.
-const celebLayer=new Graphics(),celeb=new Celebration(celebLayer),paper=paperLayer();app.stage.addChild(celebLayer,paper.sprite);let glow=0;
+const celebLayer=new Graphics(),celeb=new Celebration(celebLayer),paper=paperLayer(),haze=hazeLayer();app.stage.addChild(celebLayer,haze.sprite,paper.sprite);let glow=0;
 // Growth touches (#83 part 5, growth.ts): dust and sign flashes in world space just above the buildings. Off with reduced motion.
 const growthLayer=new Graphics(),growth=new Growth(growthLayer);world.addChildAt(growthLayer,world.getChildIndex(objects)+1);
 const landed=new Set<number>();
@@ -118,7 +118,7 @@ const facadeOf=()=>sim.facade===1;
 let expandView=false;
 let city=openDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,lastSpeed=1,stress=false;
 let serviceKind:Facility='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
-const layerFade=new LayerFade<Layer>('none',l=>l==='none'?1:l==='workAccess'?.7:l==='traffic'?.6:.35);
+const layerFade=new LayerFade<Layer>('none',l=>l==='none'?1:l==='workAccess'?.7:l==='traffic'?.6:.45);
 let coveragePreview:CoveragePreview=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null,selectedStreet:{at:number,axis:'x'|'y'}|null=null;
 let pointer:{x:number;y:number}={x:0,y:0},aiming=false,albumBusy=false,annualView=false;
 
@@ -250,7 +250,7 @@ bindCelebrationInput(app.canvas,()=>celeb,endParty);
 const groundChunks=GroundChunks(groundLayer,lampLayer,infoLayer,()=>({city,sim,analysis,season,grid,zoning:tool==='zoneR'||tool==='zoneC'||tool==='zoneI',layer:layerFade.displayed,coveragePreview,camera}),visibleBounds,app.renderer);
 function visibleBounds(){const x=annualView?(innerWidth-ALBUM_FRAME.w)/2:0,y=annualView?(innerHeight-ALBUM_FRAME.h)/2:0,r=innerWidth-x,b=innerHeight-y+180;const p=[uniso((x-camera.x)/camera.zoom,(y-camera.y)/camera.zoom),uniso((r-camera.x)/camera.zoom,(y-camera.y)/camera.zoom),uniso((x-camera.x)/camera.zoom,(b-camera.y)/camera.zoom),uniso((r-camera.x)/camera.zoom,(b-camera.y)/camera.zoom)];return {x0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.x)))-3),x1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.x)))+3),y0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.y)))-3),y1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.y)))+3)};}
 const scene=Scene({
- get underground(){return underground;},get groundLayer(){return groundLayer;},get waterFxLayer(){return waterFxLayer;},get shadowLayer(){return shadowLayer;},get time(){return ambience.time;},get cloud(){return ambience.mix.cloud;},
+ get underground(){return underground;},get groundLayer(){return groundLayer;},get waterFxLayer(){return waterFxLayer;},get shadowLayer(){return shadowLayer;},get time(){return ambience.time;},get rain(){return ambience.mix.rain;},get cloud(){return ambience.mix.cloud;},
  get lampLayer(){return lampLayer;},get trashBags(){return trashBags;},
  get cars(){return cars;},get trainLayer(){return trainLayer;},
  get objects(){return objects;},get streetLayer(){return streetLayer;},get shoppingSigns(){return shoppingSigns;},
@@ -536,7 +536,7 @@ function ambientFrame(dt:number){
  const tl=toolsUI.screenWorld(0,0),br=toolsUI.screenWorld(innerWidth,innerHeight),trees:{x:number;y:number;ginkgo:boolean}[]=[];
  if(camera.zoom>=.45)for(const b of ordered)if(b.kind==='tree'){const p=iso(b.x,b.y,city.elev(b.x,b.y));trees.push({x:p.x,y:p.y,ginkgo:b.color===3});}
  ambience.update(dt,speed>0,{world:{x0:tl.x,y0:tl.y,x1:br.x,y1:br.y},screen:{w:innerWidth,h:innerHeight},zoom:camera.zoom,season,trees,smokeSources:reducedMotion.matches||underground.on?undefined:scene.smokeSources});
- const l=ambience.light;tint=l.tint;night=vehicles.night=l.night;
+ const l=ambience.light;tint=l.tint;night=vehicles.night=l.night;haze.update(ambience.mix);
  festive.frame(dt,speed>0,night,{w:innerWidth,h:innerHeight},reducedMotion.matches);vehicles.crowd=festive.festival?.4+.6*festLive():0;
  if((night>0)!==scene.litShown){scene.litShown=night>0;scene.updateObjects();}
  scene.applyLight();scene.paintWater(speed>0||ambience.posed?dt:0);scene.paintSky();

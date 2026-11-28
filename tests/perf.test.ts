@@ -89,7 +89,8 @@ test('day step on demo stays deterministic after path-cache code (same seed → 
   assert.deepEqual(run(), run());
 });
 
-test('artKey still ignores season for non-tree buildings', () => {
+test('a home shares one texture from spring to autumn and gets a second, snowy one in winter (#276)', () => {
   const b = [...createDemo(false).buildings.values()].find(x => x.kind === 'home')!;
-  assert.equal(artKey(b, 'spring'), artKey(b, 'winter'));
+  assert.equal(artKey(b, 'spring'), artKey(b, 'autumn'));
+  assert.notEqual(artKey(b, 'spring'), artKey(b, 'winter'));
 });

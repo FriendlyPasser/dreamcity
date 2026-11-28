@@ -498,13 +498,27 @@ function paintInfo(c:Chunk){
   else if(!m){if(city.roads[i]&&city.roads[i]!==4)quad(g,x,y,x+1,y+1,ramp(loadOf(city.roads,a!.traffic.flow,i,(laneTiles[i]&1)===1)/1.2,true),.8);} // full = this level's own capacity (#57)
   // Low values keep the rose end of the ramp (an uncovered block reads as red); cells the planned facility adds turn mint.
   else if(prev&&prev.gain[i])quad(g,x,y,x+1,y+1,0x6ec4a0,.75);
-  else if(m[i]>=0)quad(g,x,y,x+1,y+1,ramp(m[i],BAD_HIGH.has(layer)),.62); // supply layers are -1 off their chain's buildings
+  else if(m[i]>=0)wash(g,x,y,m,BAD_HIGH.has(layer)); // supply layers are -1 off their chain's buildings
  }
  tileZ=0;
  if(layer==='transit'&&routeOf)for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
   const i=y*S+x,d=routeOf.data;
   for(const e of d.edges.get(i)??[]){g.moveTo(e.x0,e.y0).lineTo(e.x1,e.y1).stroke({color:0xfff9ec,width:e.width+2,alpha:.9,cap:'round'});g.moveTo(e.x0,e.y0).lineTo(e.x1,e.y1).stroke({color:e.color,width:e.width,cap:'round'});}
   for(const s of d.stops.get(i)??[]){const p=baseIso(x+.5,y+.5,surfaceElev(city,x+.5,y+.5));g.circle(p.x+s.offset,p.y,3.5).fill(s.color).stroke({color:0xfff9ec,width:1.5});}
+ }
+}
+// A data layer as a watercolour wash (#276): a light fill crossed by a faint hatch, and where the value steps to another band (or the wash ends) a
+// darker line just inside the edge, like pigment pooling at the rim. The bands follow the legend's ramp.
+const WASH_BANDS=4;
+function wash(g:Graphics,x:number,y:number,m:Float32Array|number[],badHigh:boolean){
+ const S=city.size,i=y*S+x,band=(j:number)=>m[j]>=0?Math.round(m[j]*WASH_BANDS):-1,own=band(i),color=ramp(m[i],badHigh),rim=mix(color,INK,.3);
+ quad(g,x,y,x+1,y+1,color,.45);
+ if(y%2===0){const h0=iso(x,y+.5),h1=iso(x+1,y+.5);g.moveTo(h0.x,h0.y).lineTo(h1.x,h1.y).stroke({color:rim,width:1,alpha:.35});}
+ const k=.07;
+ for(const [dx,dy,ax,ay,bx,by] of [[0,-1,0,k,1,k],[0,1,0,1-k,1,1-k],[-1,0,k,0,k,1],[1,0,1-k,0,1-k,1]] as const){
+  const nx=x+dx,ny=y+dy;
+  if(nx>=0&&ny>=0&&nx<S&&ny<S&&band(ny*S+nx)===own)continue;
+  const a=iso(x+ax,y+ay),e=iso(x+bx,y+by);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:rim,width:1.8,alpha:.7,cap:'round'});
  }
 }
 // Bad → middling → good: rose, butter, mint.

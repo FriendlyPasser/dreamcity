@@ -63,6 +63,7 @@ type SceneView={
  readonly tint:number;
  readonly night:number;
  readonly time:number;
+ readonly rain:number;
  readonly cloud:number;
  readonly numberDuration:number;
 };
@@ -254,7 +255,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   for(let start=0,used=0;start<spots.length;used++){
    const i=spots[start].slot,opacity=alpha(start);
    const g=moverPool[used]??(moverPool[used]=new Graphics());g.tint=view.tint;g.alpha=opacity;
-   do{const {m}=spots[start++];if('tram' in m)drawSurfaceTransit(g,m,facing,view.night);else drawLifeWalker(g,m,projection);}
+   do{const {m}=spots[start++];if('tram' in m)drawSurfaceTransit(g,m,facing,view.night);else drawLifeWalker(g,m,projection,view.rain>.5);}
    while(start<spots.length&&spots[start].slot===i&&alpha(start)===opacity);
    const next=anchors[i]?.find(n=>n.parent===view.objects);
    if(next)view.objects.addChildAt(g,view.objects.getChildIndex(next));else view.objects.addChild(g);
@@ -282,7 +283,8 @@ export function Scene(view:SceneView,actions:SceneActions){
  function applyLight(ms=performance.now()){
   paintShadowLayer();
   for(const g of polesShown)g.tint=view.tint;
-  view.groundLayer.tint=view.tint;view.cars.tint=view.tint;view.trainLayer.tint=view.tint;view.fx.tint=view.tint;view.lampLayer.alpha=view.night;view.festive.ground.tint=view.tint;view.festive.air.tint=view.tint;view.festive.glow.alpha=view.night;view.festive.glow.visible=view.night>0;
+  // Wet ground (#276): roads and pavements darken toward a cool slate in the rain, the buildings keep their colours.
+  view.groundLayer.tint=view.rain>0?mix(view.tint,mul(view.tint,0x98a0b4),view.rain*.6):view.tint;view.cars.tint=view.tint;view.trainLayer.tint=view.tint;view.fx.tint=view.tint;view.lampLayer.alpha=view.night;view.festive.ground.tint=view.tint;view.festive.air.tint=view.tint;view.festive.glow.alpha=view.night;view.festive.glow.visible=view.night>0;
   // A celebration's flash (#83) also brightens the bunting toward its daytime colour and sets it waving at every zoom.
   const flutter=view.camera.zoom>=.45||view.glow>0,rate=view.glow>0?7:2.2,now=ms/1000,flagTint=view.glow>0?brighten(view.tint,Math.min(1,view.glow)):view.tint;
   const swaying=view.growth.swayCount>0;
