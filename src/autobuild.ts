@@ -98,7 +98,7 @@ function residentialDensity(city:City,i:number):Zone{
 const ZONES:readonly Zone[]=[1,2,3,7,8,9];
 // Residential land value sits around .29–.40 in auto-built towns (measured, docs/autobuild): the top tenth goes high-rise, the
 // bottom twentieth low-rise, once the town is past its first streets (a 街区).
-const HIGH_VALUE=.37,LOW_VALUE=.305,MIXED_DENSITY_POP=400,WAIT_LOTS=24;
+const HIGH_VALUE=.34,LOW_VALUE=.297,MIXED_DENSITY_POP=400,WAIT_LOTS=24,ZONE_BUFFER=24;
 // Zoned lots that would grow today, per base zone. Every one rolls for a building each day, so these are what keeps a city
 // growing while no new lot can be found.
 function waitingLots(city:City,sim:SimState,a:Analysis){
@@ -140,6 +140,9 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  const waiting=()=>waitingMemo??=waitingLots(city,sim,a);
  const allowed = demanded.filter(z => !zoneRule(sim,z));
  const zones = allowed;
+ const zoneOrder = allowed.length > 1
+  ? [...allowed].sort((x, y) => Number(waiting()[BASE_ZONE[x]] >= ZONE_BUFFER) - Number(waiting()[BASE_ZONE[y]] >= ZONE_BUFFER))
+  : allowed;
  const growing=()=>pause('等待生长',zh`已划好的空地有 ${allowed.reduce((sum:number,z)=>sum+waiting()[z],0)} 格可以生长，等它们住满再划新区。`);
  const noDemand=()=>demanded.length?pause('挑战规则不允许',zoneRule(sim,demanded[0])):pause('暂时没有建设需求',zh('住宅、商业和工业需求均未达到建设门槛，需求回升后会自动重试。'));
  const moneyPause=(cost:number,why:string)=>pause('资金不足',zh`资金不足，需 ${yuan(cost)}（${why}）。`);
@@ -195,12 +198,12 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  }
  if(!needsUtility){const clean=clearPolluter(remodelCtx,false);if(clean)return {edit:clean};}
  if(!needsUtility && roads.length){
-  const powerHold=supply.capacity>0 && supply.demand>=supply.capacity*.8 && spare(ctx)<SERVICES.utility.cost;
+  const powerHold=supply.capacity>0 && supply.demand>=supply.capacity*.75 && spare(ctx)<SERVICES.utility.cost;
   const built=facilities(ctx) ?? (powerHold?undefined:transitStep(city,sim,a,spare(ctx),liveSurplus(ctx)) ?? proactiveBridge(city,sim,roads,empty,access,connected,spare(ctx),reserve));
   if(built)return {edit:built};
  }
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
- for(const z of freshStreet || !roads.length?[]:zones){
+ for(const z of freshStreet || !roads.length?[]:zoneOrder){
   let best=-1,score=Infinity;
   const unsafe=unsafeFor(z);
   for (let i=0; i<n*n; i++) {
