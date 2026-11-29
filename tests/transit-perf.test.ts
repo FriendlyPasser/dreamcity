@@ -78,6 +78,19 @@ test('grouped visitor routes retain per-trip Dijkstra distances, tie paths, and 
  c.roads[4] = 0; check();
  assert.deepEqual(visitorPaths(c, cost, []), []);
 });
+test('a tile reached on one visitor search starts a fresh path as the next destination', () => {
+ const c = new City(5), cost = new Float32Array(25).fill(1);
+ for (const i of [0, 1, 2, 24]) c.roads[i] = 1;
+ assert.deepEqual(visitorPaths(c, cost, [
+  { from: 2, to: 0, n: 1 },
+  { from: 0, to: 2, n: 1 },
+  { from: 2, to: 24, n: 1 },
+ ]), [
+  { distance: 2, tiles: [2, 1, 0] },
+  { distance: 2, tiles: [0, 1, 2] },
+  { distance: Infinity, tiles: [] },
+ ]);
+});
 
 test('destination choices refresh when arrival count changes and when targets lose access', () => {
  const c = new City(64), s = newState();

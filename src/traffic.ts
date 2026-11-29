@@ -71,9 +71,21 @@ class Heap {
   }
   const k = this.k, v = this.v;
   while (i > 0) { const p = (i-1)>>1; if (k[p] <= key) break; k[i] = k[p]; v[i] = v[p]; i = p; } k[i] = key; v[i] = val; }
- pop() { const k = this.k, v = this.v, top = v[0], size = --this.size, lk = k[size], lv = v[size];
+ pop() { const k = this.k, v = this.v, top = v[0], size = --this.size;
   this.key = k[0];
-  if (size) { let i = 0; for (;;) { let c = 2*i+1; if (c >= size) break; if (c+1 < size && k[c+1] < k[c]) c++; if (k[c] >= lk) break; k[i] = k[c]; v[i] = v[c]; i = c; } k[i] = lk; v[i] = lv; }
+  if (size) {
+   const lk = k[size], lv = v[size], parents = size>>>1;
+   k[size] = Infinity;
+   let i = 0;
+   while (i < parents) {
+    let c = 2*i+1, key = k[c];
+    const right = k[c+1];
+    if (right < key) { c++; key = right; }
+    if (key >= lk) break;
+    k[i] = key; v[i] = v[c]; i = c;
+   }
+   k[i] = lk; v[i] = lv;
+  }
   return top; }
 }
 // Nearest road tile for every tile within reach (grid BFS), -1 otherwise.
@@ -117,15 +129,16 @@ export function towardJobs(city: City, cost: Float32Array, sources: number[], ta
  return { dist, next, src, walk };
 }
 function routeScratch(size: number) {
- return { dist: new Float64Array(size), next: new Int32Array(size), src: new Int32Array(size), walk: new Uint8Array(size), wanted: new Uint8Array(size), heap: new Heap() };
+ return { dist: new Float64Array(size), next: new Int32Array(size).fill(-1), src: new Int32Array(size).fill(-1), walk: new Uint8Array(size), wanted: new Uint8Array(size), heap: new Heap() };
 }
 type RouteScratch = ReturnType<typeof routeScratch>;
+// In reused scratch, path metadata is valid only where distance is finite.
 function towardJobsOn(city: City, { offsets, edges }: RoadAdjacency, cost: Float32Array, sources: number[], wanted: Uint8Array, pending: number, scratch: RouteScratch) {
  const { dist, next, src, walk, heap } = scratch;
  const n = city.size;
- dist.fill(Infinity); next.fill(-1); src.fill(-1); walk.fill(0); heap.size = 0;
+ dist.fill(Infinity); heap.size = 0;
  const roads = city.roads;
- for (const s of sources) if (dist[s] > 0) { dist[s] = 0; src[s] = s; walk[s] = Number(roads[s] === 4); heap.push(0, s); }
+ for (const s of sources) if (dist[s] > 0) { dist[s] = 0; next[s] = -1; src[s] = s; walk[s] = Number(roads[s] === 4); heap.push(0, s); }
  while (heap.size) {
   const i = heap.pop(), d = heap.key; if (d > dist[i]) continue;
   if (wanted[i] && --pending === 0) break;
