@@ -43,6 +43,16 @@ test('each map-edge lane carries LANE_CARGO a day by road level, an avenue the m
  assert.equal(freightNets(c, roadComponents(c)).size, 1);
 });
 
+test('freight cap counts each motor-road corner once and excludes interior and promenade roads', () => {
+ const c = new City(5);
+ for (const i of [0, 2, 4, 10, 14, 20, 22, 24]) c.roads[i] = 1;
+ c.roads[22] = 4;
+ c.roads[12] = 3;
+ const nets = freightNets(c, roadComponents(c));
+ assert.deepEqual([...nets.values()].map(n => n.lanes), new Array(7).fill(1));
+ assert.deepEqual([...nets.values()].map(n => n.cap), new Array(7).fill(LANE_CARGO[1]));
+});
+
 test('imports above the cap stay outside: shops run short and say why; an avenue out lets them in', () => {
  const lane = hungry(2), a = analyze(lane.c, lane.s), st = cargo(a), cap = 2*LANE_CARGO[2];
  assert.equal(st.cap, cap);

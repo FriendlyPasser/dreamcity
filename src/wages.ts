@@ -106,39 +106,19 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
  const grants = noFundingSpend();
  grants.childcare = childSpend;
  const firms = new Map<number, FirmBook>(), bs = list(bal), st = noEcon();
- const localCost = new Map<number, number>();
  const homePop = (id: number) => { const b = city.buildings.get(id); return b ? uses(b).r*(b.occ ?? 1) : 0; };
  const firm = (id: number) => { let f = firms.get(id); if (!f) firms.set(id, f = { turnover: 0, stock: 0, wages: 0, tax: 0, profit: 0, margin: 0, imported: 0 }); return f; };
+ const prices = bs.map((B, ci) => {
+  const k = CHAINS[ci];
+  return B.groups.map(g => ({ shelf: shelfPrice(k, g), trade: tradePrice(k, g), imported: importShare(g) }));
+ });
  CHAINS.forEach((k, ci) => {
   const B = bs[ci], P = k.price;
-  const prices = B.groups.map(g => {
-   const imported = importShare(g);
-   return { shelf: shelfPrice(k, g), trade: tradePrice(k, g), imported };
-  });
   for (const [id, r] of B.role) {
+   if (!r.retail && !r.proc && !r.raw) continue;
    const gi = B.group.get(id)!, g = B.groups[gi], localSold = Math.min(g.sold, g.local), rawLocal = Math.min(g.raw, g.local), rawBought = g.local-rawLocal;
    // Outside prices at this network's freight discount (#103 step 4: a depot or a dock makes imports cheaper, exports dearer).
-   const { shelf: price, trade: T, imported } = prices[gi];
-   const h = r.need ? homes.get(id) : undefined;
-   if (h) {
-    const got = h.want[ci]*(B.share.get(id) ?? 1);
-    const avail = Math.max(0, h.income-h.tax)+h.savings*homePop(id)-h.transitSpend;
-    const wasShort = h.bought[ci] < h.find[ci]-1e-9;
-    // What the final balance could not supply after all counts as not found; guard Pass-2 against overshooting avail.
-    if (got < h.bought[ci]) {
-     h.find[ci] -= h.bought[ci]-got;
-     h.bought[ci] = got;
-    } else if (wasShort) {
-     const cap = price > 0 ? Math.max(0, avail-h.spend)/price : h.bought[ci];
-     h.bought[ci] = Math.min(h.bought[ci], cap);
-    } else {
-     const cap = price > 0 ? Math.max(0, avail-h.spend)/price : got;
-     h.find[ci] = Math.max(h.find[ci], got);
-     h.bought[ci] = Math.min(got, cap);
-    }
-    h.spend += h.bought[ci]*price;
-    localCost.set(id, (localCost.get(id) ?? 0)+h.bought[ci]*k.price.shelf);
-   }
+   const { shelf: price, trade: T, imported } = prices[ci][gi];
    if (r.retail && g.retail > 0) {
     const f = firm(id), s = r.retail/g.retail, units = g.sold*s;
     f.turnover += units*price; f.stock += (localSold*P.gate+(g.sold-localSold)*T.goodIn)*s; f.imported += imported*units;
@@ -177,9 +157,31 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
  for (const [id, h] of homes) {
   const pop = homePop(id);
   const disp = Math.max(0, h.income-h.tax);
+  const avail = disp+h.savings*pop-h.transitSpend;
+  let lc = 0;
+  for (let ci = 0; ci < bs.length; ci++) {
+   const B = bs[ci];
+   if (!B.role.get(id)?.need) continue;
+   const price = prices[ci][B.group.get(id)!].shelf;
+   const got = h.want[ci]*(B.share.get(id) ?? 1);
+   const wasShort = h.bought[ci] < h.find[ci]-1e-9;
+   // What the final balance could not supply after all counts as not found; guard Pass-2 against overshooting avail.
+   if (got < h.bought[ci]) {
+    h.find[ci] -= h.bought[ci]-got;
+    h.bought[ci] = got;
+   } else if (wasShort) {
+    const cap = price > 0 ? Math.max(0, avail-h.spend)/price : h.bought[ci];
+    h.bought[ci] = Math.min(h.bought[ci], cap);
+   } else {
+    const cap = price > 0 ? Math.max(0, avail-h.spend)/price : got;
+    h.find[ci] = Math.max(h.find[ci], got);
+    h.bought[ci] = Math.min(got, cap);
+   }
+   h.spend += h.bought[ci]*price;
+   lc += h.bought[ci]*CHAINS[ci].price.shelf;
+  }
   h.draw = Math.min(h.savings*pop, Math.max(0, h.spend+h.transitSpend-disp));
   h.net = pop > 1e-9 ? dailyHouseholdBalance(h)/pop : 0;
-  const lc = localCost.get(id) ?? 0;
   h.pricePremium = lc > 1e-9 ? Math.max(0, (h.spend-lc)/lc) : 0;
   st.income += h.income; st.wages += h.wages; st.taxR += h.tax; st.spend += h.spend;
   for (let ci = 0; ci < h.want.length; ci++) { st.noFind += h.want[ci]-h.find[ci]; st.noAfford += h.find[ci]-h.bought[ci]; }
