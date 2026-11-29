@@ -6,6 +6,24 @@ import { motorRoad } from '../src/roads';
 import { analyze, newState } from '../src/sim';
 const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) c.roads[y*128+x] = 1; };
 const uniform = () => new Float32Array(128*128).fill(1);
+test('compact commute routes preserve grid tile ties and flow, including after a road edit', () => {
+ const city = new City(128), y = 70;
+ road(city, 50, y, 65, y);
+ city.place('home', 57, y-2);
+ city.place('factory', 54, y+1);
+ city.place('factory', 60, y+1);
+ const inactive = city.place('shop', 99, 99)!;
+ const jobs = (b: { id: number }) => b.id === inactive.id ? 0 : 8;
+ for (let edit = 0; edit < 2; edit++) {
+  if (edit) city.roads[y*128+58] = 0;
+  const compact = roadAccess(city, 3), grid = compact.slice();
+  grid[99*128+99] = 99*128+99;
+  const a = computeTraffic(city, compact, () => 3, 3, jobs);
+  assert.deepEqual(a, computeTraffic(city, grid, () => 3, 3, jobs));
+  assert.deepEqual(a.trips.map(t => [t.from, t.to]), [[y*128+57, y*128+(edit ? 54 : 60)]]);
+ }
+});
+
 // Homes on the west end of a single street, workshops on the east end.
 function corridor(floors = 4) {
  const c = new City(128);
