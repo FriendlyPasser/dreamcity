@@ -39,6 +39,14 @@ export const noPopFlow = (): PopFlow => ({
  reasons: { living: 0, goods: 0, work: 0, safety: 0, joy: 0 },
 });
 
+/** Count residents who left the map (move-out, abandonment, or demolition) in the month and year tallies. */
+export function recordMoveOut(s: { popFlow: PopFlow; yearFlow: { movedOut: number } }, lost: number, reason?: NeedKind) {
+ if (lost <= 0) return;
+ s.popFlow.movedOut += lost;
+ s.yearFlow.movedOut += lost;
+ if (reason) s.popFlow.reasons[reason] = (s.popFlow.reasons[reason] ?? 0) + lost;
+}
+
 export const WHY_NEED: Partial<Record<Why, NeedKind>> = {
  noPower: 'living',
  lowPower: 'living',

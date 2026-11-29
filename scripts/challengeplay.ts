@@ -121,7 +121,8 @@ function plainTown(jobs: Zone, o: { north?: Z[][]; south?: Z[][]; first?: Z[][];
   ...CIVIC(),
  ];
 }
-const BUS_STOPS: Point[][] = [[110, 129, 147].map(y => P(109, y)), [119, 129, 138].map(y => P(127, y))];
+// Both lines run beside a homes-to-industry corridor (roads at x=117 and x=126), same stop rows.
+const BUS_STOPS: Point[][] = [[119, 129, 138].map(y => P(118, y)), [119, 129, 138].map(y => P(127, y))];
 // Each zone step followed (same tick) by clearing the given tiles, so nothing grows where a stop will stand.
 const withClear = (steps: Step[], tiles: Point[]) => steps.flatMap(st => st.e.t === 'zone' ? [st, ...tiles.map(p => clear(p.x, p.y, st.pop))] : [st]);
 // Coast cells, columns from (from) on: two rows alternating mixed-use homes (shops downstairs) with shops and tech parks;

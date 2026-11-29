@@ -52,6 +52,19 @@ export const MODES: Record<ModeKind, TransitMode> = {
 export const STOP_KIND = { bus: 'stop', tram: 'tramstop', ferry: 'pier', metro: 'metrostation' } as const satisfies Record<ModeKind, string>;
 export const lineMode = (l: Pick<BusLine, 'mode'>): ModeKind => l.mode === 'metro' ? 'metro' : l.mode === 'ferry' ? 'ferry' : l.mode === 'tram' ? 'tram' : 'bus';
 export const modeOf = (l: Pick<BusLine, 'mode'>) => MODES[lineMode(l)];
+/** Stop ids on the line that still stand as that mode's stop. */
+export const liveStops = (city: City, line: BusLine) =>
+ line.stops.filter(id => city.buildings.get(id)?.kind === STOP_KIND[lineMode(line)]);
+/** Drop missing stops after a demolition; drop a line that no longer has two standing stops. */
+export function pruneLines(city: City, lines: readonly BusLine[]): BusLine[] {
+ const out: BusLine[] = [];
+ for (const l of lines) {
+  const stops = liveStops(city, l);
+  if (stops.length === l.stops.length && stops.every((id, i) => id === l.stops[i])) out.push(l);
+  else if (stops.length >= 2) out.push({ ...l, stops });
+ }
+ return out;
+}
 // Tram track (#108 step 2), per road tile: laid on 街道 (1) and 大道 (3), never on a 小路 (too narrow). value: land value it
 // adds to each lot beside a running tram line (quiet, and the shops near a stop do well).
 export const TRACK = { cost: 40, upkeep: .4, value: .03 };
