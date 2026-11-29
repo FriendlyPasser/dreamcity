@@ -418,6 +418,7 @@ type AnalysisCache = {
  roads: Uint8Array;
  dist: ReturnType<typeof roadDistance>;
  access: ReturnType<typeof roadAccess>;
+ accessTerrain: Uint8Array;
  routes: ReturnType<typeof gateRoutes>;
  entry: Int32Array<ArrayBuffer>;
  comp: ReturnType<typeof roadComponents>;
@@ -520,7 +521,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   truckAccess = promenades ? roadAccess(city, ROAD_REACH, motorRoad) : access;
   if (useCache) {
    const next: AnalysisCache = {
-    size: n, roads: city.roads.slice(), dist: dist.slice(), access, routes, entry: entry.slice(), comp, truckComp, truckAccess,
+    size: n, roads: city.roads.slice(), dist: dist.slice(), access, accessTerrain: city.terrain.slice(), routes, entry: entry.slice(), comp, truckComp, truckAccess,
     terrain: new Uint8Array(0), shore: null, services: {},
     stampSig: [], stamps: null, transitKey: '', transitPlan: null,
     coverZones: new Uint8Array(0), coverCells: new Int32Array(0), transitCover: null,
@@ -845,19 +846,25 @@ function lotFits(city: City, a: Analysis, z: Zone, x: number, y: number, w: numb
 // Shops without stock, workshops without raw material and raw sites without buyers (#53, #103) are capped the same way, by
 // their supply in their chain (chainSupply).
 export function targetOcc(b: Building, a: Analysis, s: SimState) {
- const idx = b.y*Math.round(Math.sqrt(a.dist.length))+b.x;
-const sup = chainSupply(b, a), capped = (t: number) => sup>=1 ? t : Math.min(t, .25+(t-.25)*sup);
- const z = ZONE_OF[b.kind], h = a.happiness[idx], v = a.landValue[idx], u = a.coverage.utility[idx];
+ return targetOccAt(b, a, s, b.y*Math.round(Math.sqrt(a.dist.length))+b.x);
+}
+function targetOccAt(b: Building, a: Analysis, s: SimState, idx: number) {
+ const u = a.coverage.utility[idx];
  if (u <= 0) return .25;
+ const z = ZONE_OF[b.kind], residential = housesPeople(z);
+ const home = residential ? clamp(.15+a.happiness[idx]*1.15, 0, 1) : 0;
+ if (residential && z !== 6) return u>=1 ? home : Math.min(home, .25+(home-.25)*u);
+ const sup = chainSupply(b, a);
  const tax = bizRate(s.taxes, z);
  // A business's books (#103 step 3) move its target: profit fills it up, losses slowly empty it (profitTarget).
  // Mixed-use is a home first: its ground-floor shops' books show on its card but do not empty the homes above them.
  const firm = a.econ?.firms.get(b.id);
- const books = (t: number) => Math.min(1, (firm && z !== 6 ? profitTarget(t, firm.margin) : t)+.5*(firm?.grantMargin ?? 0));
- const home = clamp(.15+h*1.15, 0, 1), work = () => books(capped(clamp(.55+v*.6-(tax-BASE_TAX)*.03-(z!==3 ? a.pollution[idx]*.4 : 0), 0, 1)));
+ const base = clamp(.55+a.landValue[idx]*.6-(tax-BASE_TAX)*.03-(z!==3 ? a.pollution[idx]*.4 : 0), 0, 1);
+ const capped = sup>=1 ? base : Math.min(base, .25+(base-.25)*sup);
+ const work = Math.min(1, (firm && z !== 6 ? profitTarget(capped, firm.margin) : capped)+.5*(firm?.grantMargin ?? 0));
  // Mixed-use (#27): the homes upstairs fill by mood like any home, and the ground-floor shops need land value and spare
  // commercial demand; the building settles at the weaker of the two, so it is never an unconditional upgrade on plain housing.
- const t = z===6 ? Math.min(home, work()) : housesPeople(z) ? home : work();
+ const t = z===6 ? Math.min(home, work) : work;
  return u>=1 ? t : Math.min(t, .25+(t-.25)*u);
 }
 // The demo city as a new player opens it (#80): createDemo's layout with every zoned building at the occupancy it settles at,
@@ -925,9 +932,11 @@ export function buildingEntry(entry: Int32Array, n: number, b: Lot) {
 }
 // Moving vans for the renderer: the busiest MAX_VANS homes' arrivals (gate → home) and departures (home → gate). Not saved.
 const MAX_VANS = 40;
-function movingVans(city: City, a: Analysis, came: Map<number, number>, gone: Map<number, number>): Trip[] {
+function movingVans(city: City, a: Analysis, came: Map<number, number>, gone: Map<number, number>, useCache: boolean): Trip[] {
  if (!came.size && !gone.size) return [];
- const n = city.size, access = roadAccess(city, ROAD_REACH), gateDist = new Int32Array(n*n).fill(-1);
+ const cached = useCache ? ANALYSIS_CACHE.get(city) : undefined;
+ const access = cached && sameU8(city.roads, cached.roads) && sameU8(city.terrain, cached.accessTerrain) ? cached.access : roadAccess(city, ROAD_REACH);
+ const n = city.size, gateDist = new Int32Array(n*n).fill(-1);
  for (let i = 0; i < n*n; i++) if (city.roads[i]) gateDist[i] = a.entry[i];
  const out: Trip[] = [], top = (m: Map<number, number>) => [...m].sort((p, q) => q[1]-p[1] || p[0]-q[0]).slice(0, MAX_VANS/2);
  for (const [list, inbound] of [[top(came), true], [top(gone), false]] as const) for (const [id, k] of list) {
@@ -983,7 +992,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  // Homes only fill with newcomers (#53): today's migrants go to homes on a network that reaches a gate, nearest gate first;
  // a home that is cut off, or still waiting its turn, keeps its residents. Leaving needs no room.
  const list: Building[] = [], targets: number[] = [];
- for (const b of city.buildings.values()) if (ZONE_OF[b.kind]>0) { list.push(b); targets.push(targetOcc(b, a, s)); }
+ for (const b of city.buildings.values()) if (ZONE_OF[b.kind]>0) { list.push(b); targets.push(targetOccAt(b, a, s, b.y*n+b.x)); }
  const want: { b: Building; e: number; room: number }[] = [];
  const stations = arrivalSites(city).filter(s => s.station).length;
  s.migrants = migrantRoom(s, a.gates, stations, commutePressure(s.pop), a.traffic.avgCommute);
@@ -1020,7 +1029,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
   s.popYear = { day: s.day, ...yr };
  }
  syncWealthTiers(city, a.econ.homes);
- a.moves = movingVans(city, a, came, gone);
+ a.moves = movingVans(city, a, came, gone, useCache);
  // Homes waiting for newcomers are not abandoned while anyone is coming at all.
  const waiting = new Set(s.migrants > 0 ? want.map(w => w.b.id) : []);
  for (const b of list) {

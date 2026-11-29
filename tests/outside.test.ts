@@ -85,6 +85,18 @@ test('moving vans: arrivals run gate → home on the step\'s analysis; a fresh a
  assert.deepEqual(analyze(c, s).moves, []);
 });
 
+test('moving vans keep the same routes with or without cached road access', () => {
+ const { c, s } = town(true), fresh = City.from(c.serialize()), freshState = structuredClone(s);
+ let trips = 0;
+ for (let day = 0; day < 45; day++) {
+  if (day === 20) { road(c, 30, 20, 30, 30); road(fresh, 30, 20, 30, 30); }
+  const cached = step(c, s).analysis.moves, uncached = step(fresh, freshState, false).analysis.moves;
+  assert.deepEqual(cached, uncached);
+  if (day >= 20) trips += cached.length;
+ }
+ assert.ok(trips > 0, 'vans still ran after the road edit');
+});
+
 test('the new map reaches the edge and does not shrink over a year', () => {
  for (const make of [() => createDemo(), () => createDemo(true)]) assert.ok(analyze(make()).gates > 0);
  // A guided new city: plant, a street and homes / jobs along the avenue.
