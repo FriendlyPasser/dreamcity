@@ -43,9 +43,9 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Welcome and new city](./welcome-new-city.md) covers first-visit naming, guided empty start, demo start, skipping the guide, the 故事剧本 tab, and the 台地 terrain radio.
 - [Story scenarios](./story-scenarios.md) covers the five 故事剧本 starts, the 剧本 n/2 chip, and the in-city script dialog.
 - [Build utility, road, and zones](./build-utility-road-zone.md) covers the core grow loop on a new city.
-- [Auto-build](./auto-build.md) covers the construction-toolbar **自动建设** button: turning it on and off, the 自动建设策略 picker (标准混建 / 留绿建园 / 优先中低密), the 11px status note, one edit per sim day (zones and roads, plus services, transit, books, expansion and bridges), and the pause reasons (including 等待生长).
+- [Auto-build](./auto-build.md) covers the construction-toolbar **自动建设** button: turning it on and off, the 自动建设策略 picker (标准混建 / 留绿建园 / 优先中低密), the 11px status note, one edit per sim day (zones and roads, plus services, large facilities, metro / 渡轮 / 有轨电车, books, installments, expansion, bridges, and remodeling / limited demolition), and the pause reasons (including 等待生长 at 24 lots, or 8 after remodeling options fail).
 - [Save and restore cities](./save-restore.md) covers autosave, city switch, and reload, including each home's 富裕程度 and 积蓄, plus rolling month-end backups and the restore-from-backup toast.
-- [Layers and HUD](./layers-hud.md) covers info layers (including 富裕程度 and 健康 in the two-column layer strip, and 当前就业可达性 in the legend picker), four-way camera rotation (top-bar ↶↷ and Q / E), the legend's 切换图层 picker and 返回普通地图, finance drawer, and hide-UI.
+- [Layers and HUD](./layers-hud.md) covers info layers (including 富裕程度, 健康 and 垃圾 in the two-column layer strip, and 当前就业可达性 in the legend picker; data layers use a watercolour wash), four-way camera rotation (top-bar ↶↷ and Q / E), the legend's 切换图层 picker and 返回普通地图, finance drawer, and hide-UI.
 - [Follow camera](./follow-camera.md) covers 跟拍漫游 from 浏览 clicks on vehicles or pedestrians, and leaving with Esc.
 - [Eyedropper](./eyedropper.md) covers key I / Alt+click 吸管 picks of roads, zones and facilities.
 - [Road levels](./road-levels.md) covers 步行商店街 / 小路 / 街道 / 大道 pave, upgrade-with-diff pricing, free downgrades with no refund, and redo (Ctrl+Y).
@@ -61,7 +61,8 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Neighborhood culture and clean energy](./neighborhood.md) covers the 公共 groups 文化 / 清洁能源: 神社、澡堂、社区中心, 太阳能板 and 风车, frontage refusals, supply on an exposed windmill, and persistence.
 - [Language](./language.md) covers 设置 → 语言 (中文 / 日本語 / English): the preference is local, the page reloads, and this harness pins 中文 unless `--lang ja` or `--lang en` is passed.
 - [Background music and soundscape](./city-audio.md) covers the 设置 volume sliders, mute, and zoom-aware street soundscape.
-- [Night reflections, smoke and lights](./night-effects.md) covers 写真馆 夜晚 (and ripples at a waterfront), factory chimney smoke under 写真馆 正午 / daytime 7–17h, and 昼夜交替 / 一直白天.
+- [Night reflections, smoke and lights](./night-effects.md) covers 写真馆 夜晚 (and ripples at a waterfront), factory chimney smoke under 写真馆 正午 / daytime 7–17h, 昼夜交替 / 一直白天, time-of-day ground shadows, rain/snow haze, wet-ground grading, and winter roof snow on ordinary buildings.
+- [City look](./city-look.md) covers the display-only city-centre skyline, paper grain, doorstep and roof props, farm marks and solid crop colour, rain umbrellas, and far-art LOD.
 - [Photo mode and postcards](./photo-postcard.md) covers the 拍照 button, the 写真馆 panel (time, season, weather, frame), saving a postcard, and leaving with the date and save unchanged.
 - [Growth album](./album.md) covers the milestone pictures, yearly 延时回放, the 相册 button in 我的城市, the collage export, carrying the album in a city file, and deleting it with the city.
 - [Milestone celebration](./celebration.md) covers the fireworks, confetti, window flash and whole-city camera move at a milestone, the small version for goals / landmarks / festivals, skipping, reduced motion, and the album picture taken during the hold.

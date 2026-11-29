@@ -1,6 +1,6 @@
 # Road levels
 
-Roads come in four grades, shown in picker order 步行商店街, 小路, 街道, 大道. Dragging over empty ground paves; dragging over existing road upgrades or downgrades. An upgrade charges only the cost difference; a downgrade is free and does not refund. The tool hint still says 升级或降级，只收差价. 步行商店街 (¥35/格) bans cars and trucks, allows tram track, and gives along-street shops a +12% boost.
+Roads come in four grades, shown in picker order 步行商店街, 小路, 街道, 大道. Dragging over empty ground paves; dragging over existing road upgrades or downgrades. An upgrade charges only the cost difference; a downgrade is free and does not refund. The tool hint still says 升级或降级，只收差价. 步行商店街 (¥35/格) bans cars and trucks, allows tram track, and gives along-street shops a +12% boost. Ordinary 街道 and 小路 (not 大道 or 步行商店街) stand a utility pole every third tile on one curb, wired to the next pole on that line; poles drop out under far art and in the underground view. At far zoom, 大道 read a shade darker between continuous tree belts.
 
 ## Sub-features
 

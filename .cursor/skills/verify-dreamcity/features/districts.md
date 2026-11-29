@@ -1,6 +1,6 @@
 # District character, name seals and 町名
 
-The **町名** form (`#district-card` / `#district-name` / **保存町名**) appears on the building card of any non-wild building, even when the 32×32 block has no character yet (the placeholder is then 未命名). Saving a name stores it on the city (`sim.districtNames`); an empty save restores the automatic name, or clears the custom name when there is no character. When a block does develop a character (学园町, 汤屋老街, 中央商店街, 里山村落, 创科港湾), a name seal is drawn on the map. The saved name can also appear on a postcard.
+The **町名** form (`#district-card` / `#district-name` / **保存町名**) appears on the building card of any non-wild building, even when the 32×32 block has no character yet (the placeholder is then 未命名). Saving a name stores it on the city (`sim.districtNames`); an empty save restores the automatic name, or clears the custom name when there is no character. When a block develops a character (学园町, 汤屋老街, 中央商店街, 里山村落, 创科港湾), or already has a saved custom name, a name seal can be drawn on the map, but only while camera zoom is in about 0.35–0.75 (a building-card look at zoom 1.2 will not show it). The saved name can also appear on a postcard.
 
 ## Sub-features
 
@@ -13,7 +13,7 @@ The **町名** form (`#district-card` / `#district-name` / **保存町名**) app
 ## How to get to it (user POV)
 
 - Browse any non-wild building (住宅, 商店, 公共设施, …) to see the 町名 form.
-- A map seal appears only after that 32×32 block has developed a character.
+- A map seal appears after that 32×32 block has developed a character, or after a custom 町名 is saved, and only at mid zoom (about 0.35–0.75).
 - Optionally take a 拍照 over a named district.
 
 ## Driving it with control-dreamcity
