@@ -54,7 +54,7 @@ test('空驶地铁：在地图上查步行覆盖，换站后更新住宅与岗�
  await expect(diagnoses.getByText(/6 栋建筑缺水电/)).toBeVisible();
  await expect(diagnoses.getByText(/开车更快/)).toBeVisible();
  const viewport = page.viewportSize()!;
- await page.setViewportSize({ width: 390, height: 400 });
+ await page.setViewportSize({ width: 390, height: 240 });
  await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => done())));
  expect(await diagnoses.evaluate(list => list.scrollHeight)).toBeGreaterThan(await diagnoses.evaluate(list => list.clientHeight));
  await page.keyboard.press('Tab');
@@ -66,13 +66,14 @@ test('空驶地铁：在地图上查步行覆盖，换站后更新住宅与岗�
  await expect.poll(() => diagnoses.evaluate(list => list.scrollTop)).toBeGreaterThan(0);
  await page.keyboard.press('Space');
  expect(await game.speed()).toBe(speedBeforeScroll);
- await page.setViewportSize({ width: 900, height: 400 });
+ await page.setViewportSize({ width: 900, height: 240 });
  await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => done())));
+ expect(await diagnoses.evaluate(list => list.scrollHeight)).toBeGreaterThan(await diagnoses.evaluate(list => list.clientHeight));
  await expect(diagnoses).toBeFocused();
  const beforeDrag = await game.state();
  await page.keyboard.down('Space');
- await page.mouse.move(800, 210); await page.mouse.down();
- await page.mouse.move(860, 230, { steps: 5 }); await page.mouse.up();
+ await page.mouse.move(800, 120); await page.mouse.down();
+ await page.mouse.move(860, 140, { steps: 5 }); await page.mouse.up();
  await page.keyboard.up('Space');
  expect(Math.round((await game.state()).camera.x-beforeDrag.camera.x)).toBe(60);
  expect(await game.speed()).toBe(speedBeforeScroll);
