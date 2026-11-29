@@ -1108,21 +1108,33 @@ const WOOD_CROWN:Record<Season,number[]>={spring:[0xa8d98a,0x8fcf7e,0xc4e08a],su
 function drawForest(g:Graphics,w:number,d:number,color:number,variant:number,season:Season,rand:()=>number,mask:PlotMask=0){
  const winter=season==='winter',firs=.25+(color%3)*.2;
  drawSeamlessGround(g,w,d,winter?0xe4e8ee:variant%2?0x9fbf78:0x8fb56e,mask);
- const k=3,spots:[number,number,boolean,number][]=[];
- for(let j=0;j<d*k;j++)for(let i=0;i<w*k;i++)if(rand()<.85)spots.push([(i+.5+(rand()-.5)*.5)/k,(j+.5+(rand()-.5)*.5)/k,rand()<firs,rand()]);
+ // Two rows of trees per tile (#288), each drawn about as big as a street tree so the stand reads as woods, not saplings.
+ const k=2,spots:[number,number,boolean,number][]=[];
+ for(let j=0;j<d*k;j++)for(let i=0;i<w*k;i++)if(rand()<.85)spots.push([(i+.5+(rand()-.5)*.3)/k,(j+.5+(rand()-.5)*.3)/k,rand()<firs,rand()]);
  spots.sort((p,q)=>(p[0]+p[1])-(q[0]+q[1]));
+ const left=iso(0,d).x,right=iso(w,0).x;
  for(const [x,y,fir,r] of spots){
-  const p=iso(x,y),h=fir?18+r*8:14+r*6;
-  g.ellipse(p.x+2,p.y+1,5,2.2).fill({color:SHADOW,alpha:.18});
-  g.moveTo(p.x,p.y).lineTo(p.x,p.y-h*.45).stroke({color:0x7a5a3e,width:1.6});
-  if(fir){const top=p.y-h,c=0x3f7f56;
-   g.poly([p.x-6,p.y-h*.3,p.x,top,p.x+6,p.y-h*.3]).fill(c).stroke({color:INK,width:.9});
-   if(winter)g.poly([p.x-3,top+h*.35,p.x,top,p.x+3,top+h*.35]).fill(SNOW);}
-  else if(!winter){const c=WOOD_CROWN[season][Math.floor(r*3)%3];g.circle(p.x,p.y-h*.6,5.5+r*1.5).fill(c).stroke({color:INK,width:.9});}
-  else for(const dx of [-3,3])g.moveTo(p.x,p.y-h*.45).lineTo(p.x+dx,p.y-h*.75).stroke({color:0x7a5a3e,width:1});
+  const p=iso(x,y),h=fir?34+r*10:26+r*8,rr=fir?8.5:10+r*3;
+  p.x=Math.min(right-rr-1,Math.max(left+rr+1,p.x));
+  g.ellipse(p.x+3,p.y+1,rr*.8,rr*.35).fill({color:SHADOW,alpha:.2});
+  g.roundRect(p.x-1.6,p.y-h*.4,3.2,h*.4+1,1.2).fill(0x8c5d43).stroke({color:INK,width:1});
+  if(fir){
+   // Three stacked tiers, darkest at the bottom; snow caps each tier in winter.
+   const f=faces(0x4a8a5e);
+   for(let t=0;t<3;t++){const base=p.y-h*(.28+t*.22),top=base-h*.36,hw=rr*(1-t*.22);
+    g.poly([p.x-hw,base,p.x,top,p.x+hw,base]).fill(t===2?f.left:f.right).stroke({color:INK,width:1});
+    g.poly([p.x-hw*.55,base-1,p.x,top+1,p.x+hw*.1,base-1]).fill(f.left);
+    if(winter)g.poly([p.x-hw*.45,top+h*.14,p.x,top,p.x+hw*.45,top+h*.14]).fill(SNOW);}
+  }else if(!winter){
+   const c=WOOD_CROWN[season][Math.floor(r*3)%3],f=faces(c),cy=p.y-h+rr;
+   g.ellipse(p.x,cy,rr,rr*.92).fill(f.right);
+   g.ellipse(p.x-1.8,cy-1.8,rr-2.2,rr*.92-2.2).fill(c);
+   g.ellipse(p.x,cy,rr,rr*.92).stroke({color:INK,width:1.2});
+   g.ellipse(p.x-rr*.4,cy-rr*.42,rr*.24,rr*.17).fill({color:0xffffff,alpha:.55});
+  }else bare(g,p.x,p.y-h*.4,.5);
  }
  // Logs stacked by the front edge.
- const a=iso(w-.49,d-.16);for(let t=0;t<3;t++){const y=a.y-t*2.6,x=a.x+(t%2)*2;g.ellipse(x,y,5,1.6).fill(0xc99a6b).stroke({color:INK,width:.8});g.circle(x+5,y,1.6).fill(0xe8c79a).stroke({color:INK,width:.6});}
+ const a=iso(w-.45,d-.14);for(let t=0;t<3;t++){const y=a.y-t*3.6,x=a.x+(t%2)*3;g.ellipse(x,y,7,2.2).fill(0xc99a6b).stroke({color:INK,width:.9});g.circle(x+7,y,2.2).fill(0xe8c79a).stroke({color:INK,width:.7});}
  return g;
 }
 const CROWNS=[0xf4a3b6,0x6cc497,0x86b9e8,0xf6c343,0xc3a5ec];
