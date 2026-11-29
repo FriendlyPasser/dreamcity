@@ -357,7 +357,7 @@ const input=new Input({
  cancel:()=>{follow.stop();toolsUI.drag=null;toolsUI.showCostTag(null);},
  leave:()=>{hover=null;aiming=false;toolsUI.paintHover();toolsUI.showCostTag(null);},
  blur:()=>{toolsUI.drag=null;},hidden:()=>{if(cityId)saves.autoSave();},
- zoom,tool:index=>toolsUI.selectTool(TOOLS[index]),
+ zoom,tool:index=>toolsUI.toggleTool(TOOLS[index]),
  command:command=>{switch(command){
   case 'undo':toolsUI.undoLast();break;
   case 'redo':toolsUI.redoLast();break;

@@ -94,6 +94,24 @@ test('数字键切换工具，Esc 依次关闭建筑卡 / 抽屉，再回到浏�
   await expect(page.locator('[data-tool="select"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('工具栏按钮和数字键再按一次会关掉面板，回到浏览', async ({ page, game }) => {
+  await game.boot();
+  await page.click('[data-tool="transit"]');
+  await expect(page.locator('[data-tool="transit"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#transit')).toBeVisible();
+  await page.click('[data-tool="transit"]');
+  await expect(page.locator('#transit')).toBeHidden();
+  await expect(page.locator('[data-tool="select"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.click(720, 300);
+  await page.keyboard.press('3');
+  await expect(page.locator('#densities')).toBeVisible();
+  await page.keyboard.press('3');
+  await expect(page.locator('#densities')).toBeHidden();
+  await expect(page.locator('[data-tool="select"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.click('[data-tool="select"]');
+  await expect(page.locator('[data-tool="select"]')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('I 和浏览时 Alt + 点击可拾取大道，不修改地图', async ({ page, game }) => {
   await game.boot();
   await game.look(182, 131, .8);

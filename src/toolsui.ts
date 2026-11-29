@@ -451,13 +451,16 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   if(t==='service')selectService(view.serviceKind);if(t==='zoneR')selectDensity(view.resZone);else if(t==='zoneI')selectIndustry(view.indZone);else if(t!=='select')actions.hideBuildingCard();if(t==='road')selectRoadLevel(view.roadLevel);if(t==='tree')selectGreen(view.green);if(t==='transit')selectTransitMode(view.transitMode);
   view.app.canvas.style.cursor=t==='select'?'grab':'crosshair';drag=null;paintHover();
  }
- document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>b.onclick=()=>{view.sound.tool();selectTool(b.dataset.tool as Tool);});
+ // Toolbar buttons and the 1-9 keys toggle: picking the tool that is already active closes its panel and goes back to browse.
+ function toggleTool(t:Tool){selectTool(t!=='select'&&view.tool===t?'select':t);}
+ document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>b.onclick=()=>{view.sound.tool();toggleTool(b.dataset.tool as Tool);});
  return {
   onAck,
   updateInstallmentOption,
   renderLines,
   inspectAt,
   selectTool,
+  toggleTool,
   get eyedropper(){return eyedropper;},
   setEyedropper,
   pickTool,

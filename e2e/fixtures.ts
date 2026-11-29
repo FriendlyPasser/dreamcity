@@ -45,7 +45,8 @@ export class Game {
     await this.page.mouse.up();
   }
   async clickTile(x: number, y: number) { const p = await this.screenOf(x, y); await this.page.mouse.click(p.x, p.y); }
-  async tool(name: string) { await this.page.click(`[data-tool="${name}"]`); await expect(this.page.locator(`[data-tool="${name}"]`)).toHaveAttribute('aria-pressed', 'true'); }
+  // Toolbar buttons toggle (a second click goes back to browse), so only click when the tool is not already on.
+  async tool(name: string) { const b = this.page.locator(`[data-tool="${name}"]`); if (await b.getAttribute('aria-pressed') !== 'true') await b.click(); await expect(this.page.locator(`[data-tool="${name}"]`)).toHaveAttribute('aria-pressed', 'true'); }
   async newCity() {
     await this.openSettings(); await this.page.click('#cities');
     await this.page.click('#start-guided');
