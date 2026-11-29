@@ -9,7 +9,7 @@ Every time the city reaches a milestone (小村, 小镇, 街区, … through 港
 - `album-dialog`: `#city-list li[data-city] [data-album]` opens `#album-dialog`; `#album-list li` one per picture, `li.now` last for the current city; `#album-note` is a short count (`⎙ N 张 · first → 现在`) or `还没有里程碑照片 · 现在` when the current city has no milestone shots, with the full sentence as its `title`.
 - `album-collage`: `#album-export` downloads `城市名-成长相册.png`; toast `成长相册拼图已存到本机：…（W×H）。`.
 - `timelapse`: each 3 月 1 日 also stores an annual frame in IndexedDB `timelapse:<cityId>` (max 60, 480×300). `#album-timelapse` toggles **▶ 延时回放** / **里程碑照片**. The empty copy is `还没有年度照片，每年 3 月 1 日起会自动拍一张。` Play/seek are disabled until there are at least two yearly frames (`#timelapse-play` ▶ 播放 / Ⅱ 暂停, `#timelapse-seek` 回放进度, `#timelapse-speed` default 4 帧/秒). In replay, `#album-export` relabels to **导出成长对比长图** (file `城市名-成长对比.png`, toast `成长对比长图已存到本机：…`). Yearly frames are not written into the exported city file.
-- `album-file`: `#export-album` checked → exported JSON has `album`; unchecked → no `album` key. Import of such a file: toast `相册 N 张也一起导入了`.
+- `album-file`: `#export-album` checked → exported JSON has `album`; unchecked → no `album` key. Import of such a file: toast `相册 N 张也一起导入了。` (full stop included).
 - `album-delete`: deleting a city in 我的城市 removes `album:<id>` and `timelapse:<id>`; other cities keep theirs.
 
 ## How to get to it (user POV)

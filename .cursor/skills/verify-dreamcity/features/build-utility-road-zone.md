@@ -1,6 +1,6 @@
 # Build utility, road, and zones
 
-On a new empty city the player places a 水电站, drags an L-shaped road from the starter avenue, paints residential and commercial zones beside it, and can speed up time until zoned lots grow buildings.
+On a new empty city the player places a 水电站, drags an L-shaped road from the starter avenue, paints residential and commercial zones beside it, and can speed up time until zoned lots grow buildings. An empty zoned tile (no building yet) is drawn as a weedy, zone-tinted plot behind a low fence; the zone grid shows only while a zone tool is selected.
 
 ## Sub-features
 

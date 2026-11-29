@@ -4,7 +4,7 @@ A connected standard-mapping gamepad shows `#gamepad-cursor` and `#gamepad-hints
 
 ## Sub-features
 
-- `overlay`: hints and cursor appear once the pad is active (stick beyond the dead zone, or a button) and hide when it goes idle or disconnects.
+- `overlay`: hints and cursor appear once the pad is active (stick beyond the dead zone, or a button) and hide when the pad disconnects, when mouse / keyboard / wheel / blur or an open dialog / photo / album / celebration takes over, or when the document is hidden — not merely because sticks and buttons have been released while the pad stays connected.
 - `move-confirm-cancel`: left stick moves the cursor; A confirms, B cancels.
 - `tools`: LB/RB cycle tools.
 - `zoom`: RT + right stick.
