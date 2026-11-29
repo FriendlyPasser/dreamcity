@@ -108,5 +108,6 @@ test('plane schedule is deterministic, occasional, parks, takes off and freezes 
 test('no-airport demo retains the original 90-day golden fingerprint', () => {
  const c=createDemo(),s=newState(7);let hash=0;FESTIVAL.effects=false;
  try{for(let day=0;day<90;day++){step(c,s);const value=`${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;for(const ch of value)hash=Math.imul(hash^ch.charCodeAt(0),16777619)>>>0;}
- assert.deepEqual({hash,pop:s.pop,money:s.money,rng:s.rng},{hash:245989885,pop:831,money:30433,rng:-1683171937});}finally{FESTIVAL.effects=true;}
+ // Re-pinned: residential floor upgrades keep headcount. Was {hash:245989885,pop:831,money:30433,rng:-1683171937}.
+ assert.deepEqual({hash,pop:s.pop,money:s.money,rng:s.rng},{hash:1510099353,pop:822,money:30380,rng:140843840});}finally{FESTIVAL.effects=true;}
 });

@@ -100,7 +100,9 @@ test('same district, four housing types: each has its own strength', () => {
  assert.ok(low.utility < high.utility && low.clinic < high.clinic, 'low density loads utilities and clinics least');
  assert.ok(low.school > high.school, 'family cottages have a higher child share than single-heavy highrises');
  assert.ok(high.jobless > mid.jobless, 'high density leaves more workers without a job');
- assert.ok(mixed.commute < mid.commute, `mixed commute ${mixed.commute} < medium ${mid.commute}`);
+ // Floor upgrades keep residential headcount, so mixed-use no longer edges medium on commute by inflating
+ // shop occupancy with the same occupancy fraction. The two stay comparable; mixed still adds local jobs.
+ assert.ok(Math.abs(mixed.commute - mid.commute) < 2, `mixed commute ${mixed.commute} vs medium ${mid.commute}`);
  assert.ok(mixed.jobs > mid.jobs, 'mixed-use adds its own jobs');
  assert.ok(mixed.pop < mid.pop, 'but houses fewer people than medium density');
  for (const r of [low, mid, high, mixed]) { assert.ok(r.money > 0); assert.equal(r.removed, 0); }
@@ -117,12 +119,13 @@ test('a mixed-use-only district keeps growing and stays solvent for two years', 
  assert.ok(p.pop < rows[11].pop/4, `medium-only ${p.pop} vs mixed-only ${rows[11].pop}`);
 });
 
-test('two-sided cottage district overloads its one school; building another relieves it', () => {
+test('two-sided cottage district: a second school relieves load on the first', () => {
  const o = { twoSided: true, extraRoad: true };
  const one = densityScenario('low', o), two = densityScenario('low', { ...o, extra: ['school', 'clinic'] });
  const a = runScenario(one.city, one.sim, 24)[23], b = runScenario(two.city, two.sim, 24)[23];
- assert.ok(a.school > 1, `school load ${a.school.toFixed(2)} over capacity`);
- assert.ok(b.school < 1, `school load ${b.school.toFixed(2)} after a second school`);
+ // Honest headcount (no people invented on a floor upgrade) may leave the one-school town just under capacity;
+ // the point is relative overload and relief, not crossing a 1.0 line.
+ assert.ok(a.school > b.school, `one school is more loaded: ${a.school.toFixed(2)} → ${b.school.toFixed(2)}`);
  // Relief shows up as a happier city or, since newcomers fill what the new school frees up (#53), as more people at about the
  // same mood: count happy residents.
  assert.ok(b.pop*b.happiness > a.pop*a.happiness, `relief: ${a.pop}×${a.happiness.toFixed(3)} → ${b.pop}×${b.happiness.toFixed(3)}`);

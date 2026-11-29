@@ -31,7 +31,7 @@ import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, averageTransi
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, TERRACE1, TERRACE2, housesPeople, offersJobs, isIndustry, isService, uses, occOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
-import { commutePenalty, computeSatisfaction, noPopFlow, worstNeed, type NeedScores, type PopFlow } from './people';
+import { commutePenalty, computeSatisfaction, noPopFlow, recordMoveOut, worstNeed, type NeedScores, type PopFlow } from './people';
 import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, readAge, serviceDemandOf, settleAnnualAge, workersOf, type AnnualPopStats } from './age';
 import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity, type ActiveLoan, type AusterityState } from './loans';
 import { reserveInterest, settleInstallments, type InstallmentPlan } from './installments';
@@ -900,6 +900,18 @@ export const homeShort = (b: Building, a: Pick<Analysis, 'daily' | 'appl'>) => (
 // Whether a building may add a floor today (before the day's dice): demand for its zone, mostly occupied, below its height
 // limits, on valuable enough land, (a home) not short of daily goods or appliances, and (a business, #103 step 3) not losing money.
 export const losing = (b: Building, a: Partial<Pick<Analysis, 'econ'>>) => (a.econ?.firms.get(b.id)?.profit ?? 0) < 0;
+// Adding a floor must not invent residents: occupancy is a share of capacity, so it is scaled to keep the current headcount
+// and the new rooms fill through newcomers (#53).
+export function addFloor(b: Building) {
+ const z = ZONE_OF[b.kind], head = housesPeople(z) ? uses(b).r * occOf(b) : 0;
+ b.floors++;
+ if (z===1 && b.floors>=4 && b.w*b.d>=2) b.kind = 'tower';
+ if (head > 0) {
+  const cap = uses(b).r;
+  b.occ = cap > 0 ? Math.min(1, head / cap) : 0;
+ }
+}
+
 export function canAddFloor(b: Building, a: Pick<Analysis, 'daily' | 'appl' | 'landValue'> & Partial<Pick<Analysis, 'econ'>>, s: Pick<SimState, 'demand' | 'milestone' | 'free'>) {
  const z = ZONE_OF[b.kind], n = Math.round(Math.sqrt(a.landValue.length)), v = a.landValue[b.y*n+b.x];
  return demandOf(s.demand, z) > .1 && occOf(b) > .7 && !(housesPeople(z) && homeShort(b, a)) && !(offersJobs(z) && z !== 6 && losing(b, a)) && b.floors < Math.min(maxFloors(b), floorCap(s.milestone, s.free)) && v > .38+b.floors*(z===5 ? .04 : .08);
@@ -1034,6 +1046,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  for (const b of list) {
   if (occOf(b) < .2 && !waiting.has(b.id) && rand(s) < .01) {
    const dirty = (housesPeople(ZONE_OF[b.kind]) || ZONE_OF[b.kind]===2) && footprintPollution(a.pollution, n, b) >= POLLUTED_LOT;
+   if (housesPeople(ZONE_OF[b.kind])) recordMoveOut(s, uses(b).r * occOf(b), worstNeed(a.needs, b.y * n + b.x, readAge(b)));
    city.remove(b.id); res.removed.push(b);
    if (dirty) for (let j = b.y; j < b.y+b.d; j++) for (let i = b.x; i < b.x+b.w; i++) {
     const t = city.place('tree', i, j, rand(s) < .4 ? 1 : 3, Math.floor(rand(s)*3)); if (t) res.grown.push(t);
@@ -1045,8 +1058,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  for (let k = 0; k < Math.min(2, alive.length); k++) {
   const b = alive[Math.floor(rand(s)*alive.length)];
   if (canAddFloor(b, a, s) && rand(s) < .2) {
-   const z = ZONE_OF[b.kind];
-   b.floors++; if (z===1 && b.floors>=4 && b.w*b.d>=2) b.kind = 'tower'; res.upgraded.push(b);
+   addFloor(b); res.upgraded.push(b);
   }
  }
  const c = census(city);
