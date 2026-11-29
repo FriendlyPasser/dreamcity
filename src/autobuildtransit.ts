@@ -11,7 +11,7 @@ import { neighbours } from './traffic';
 import type { Analysis, SimState } from './sim';
 import { MODES, STOP_KIND, MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, LANE_LEVEL, LANE_COST, TRACK, TUNNEL, RIDER_DAYS, isTrackRoad, lineMode, lineVehicles, stopSpot, tramStopSpot, metroStopSpot, lanePlan, trackPlan, tunnelPlan, planLine, type ModeKind, type BusLine, type LinePlan } from './transit';
 import { recordSkip } from './autobuildneeds';
-import { activeStoryIds, clearRectCheck, isRemovableForSpace } from './autobuildremodel';
+import { clearRectCheck, isRemovableForSpace } from './autobuildremodel';
 
 const ORDER: ModeKind[] = ['bus', 'tram', 'metro', 'ferry'];
 const BUS_LINES = 4, RIDDEN = 20, LONG_HOMES = 10, LANE_MIN = 3, TRACK_MIN = 12, TRACK_MAX = 60, TUNNEL_MIN = 12, TUNNEL_MAX = 48, TRIES = 24, LOAD = .8, PIERS = 6;
@@ -115,10 +115,9 @@ function touchesRoad2x2(city: City, n: number, x0: number, y0: number): boolean 
 function clearable2x2(c: Ctx, q: Point): boolean {
  const { city, sim, n } = c;
  if (q.x < 0 || q.y < 0 || q.x + 2 > n || q.y + 2 > n || !touchesRoad2x2(city, n, q.x, q.y)) return false;
- const stories = activeStoryIds(sim);
- return clearRectCheck(city, sim, stories, q.x, q.y, 2, 2, {
+ return clearRectCheck(city, sim, q.x, q.y, 2, 2, {
   flat: true,
-  allow: b => isRemovableForSpace(b, stories, sim),
+  allow: b => isRemovableForSpace(b, sim),
   allowEmptyZones: true,
  }).ok;
 }
@@ -153,7 +152,7 @@ function metroTunnel(c: Ctx): Edit | undefined {
 }
 
 function clearMetroEnd(c: Ctx, end: number): Edit | undefined {
- const { city, sim, n } = c, stories = activeStoryIds(sim);
+ const { city, sim, n } = c;
  const seen = new Map<number, number>([[end, 0]]), q = [end];
  let bestScore = Infinity, bestPoint: Point | undefined;
  for (let h = 0; h < q.length; h++) {
@@ -162,9 +161,9 @@ function clearMetroEnd(c: Ctx, end: number): Edit | undefined {
    if (p.x + 2 > n || p.y + 2 > n) continue;
    const hasTunnel = [p.y*n+p.x, p.y*n+p.x+1, (p.y+1)*n+p.x, (p.y+1)*n+p.x+1].some(i => c.tunnels.has(i));
    if (!hasTunnel || !touchesRoad2x2(city, n, p.x, p.y)) continue;
-   const check = clearRectCheck(city, sim, stories, p.x, p.y, 2, 2, {
+   const check = clearRectCheck(city, sim, p.x, p.y, 2, 2, {
     flat: true,
-    allow: b => isRemovableForSpace(b, stories, sim),
+    allow: b => isRemovableForSpace(b, sim),
     allowEmptyZones: true,
    });
    if (check.ok && check.score < bestScore) {

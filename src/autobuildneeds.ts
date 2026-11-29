@@ -1,7 +1,7 @@
 import { BLOCK, City, WATER, ZONE_OF, housesPeople, specs, type Point, type ServiceKind } from './core';
 import { BASE_TAX, POLLUTION_EMISSIONS, SERVICES, UTILITY_CAPACITY, serviceBudget, type Analysis, type SimState } from './sim';
 import { facilityInfo, landReason, roadPlan, serviceSpot, type Edit, type Facility } from './edits';
-import { activeStoryIds, clearForSite, isProtected, projectedUpkeep } from './autobuildremodel';
+import { clearForSite, projectedUpkeep } from './autobuildremodel';
 import { expandRule, roadPlanRule, roadRule } from './challenges';
 import { canUse, type Unlock } from './progress';
 import { canInstall, installmentTotal } from './installments';
@@ -264,12 +264,11 @@ function smallCentroid(city: City, small: ServiceKind, fallback: Point): Point {
 
 function retireSuperseded(c: AutoCtx): Edit | undefined {
  const { city, sim } = c;
- const stories = activeStoryIds(sim);
  const cap = stationCap(sim.pop);
  for (const { large, small, equivalent } of UPGRADES) {
   const larges = [...city.buildings.values()].filter(b => b.kind === large);
   if (!larges.length) continue;
-  const smalls = [...city.buildings.values()].filter(b => b.kind === small && !isProtected(b, stories));
+  const smalls = [...city.buildings.values()].filter(b => b.kind === small);
   if (!smalls.length) continue;
   if (small === 'utility') {
    const unit = UTILITY_CAPACITY * serviceBudget(sim, 'utility');
@@ -523,8 +522,6 @@ export function borrowFor(sim: SimState, cost: number): Edit | undefined {
 const chores: Chore = (city, sim) => {
  const ev = sim.pendingEvent ? softById(sim.pendingEvent) : undefined;
  if (ev?.choices.length) return { t: 'event', choice: ev.choices[sim.day%ev.choices.length].id };
- const arc = sim.stories.find(s => s.pending);
- if (arc) return { t: 'storyChoice', building: arc.building, started: arc.started, act: arc.act, choice: (sim.day%2) as 0 | 1 };
  const hasRecycler = [...city.buildings.values()].some(b => b.kind === 'recycler');
  if (!sim.sorting && hasRecycler) return { t: 'sorting', on: true };
  if (!sim.sorting && canUse(sim, 'recycler')) recordSkip(city, 'sorting', { kind: 'condition', code: 'noRecycler' });
@@ -584,7 +581,7 @@ const purse: Chore = (city, sim) => {
 /** Free or bookkeeping edits, done before anything is built (also in austerity: they are how a city gets out of it). */
 export const CHORES: readonly Chore[] = [chores, purse];
 function hasDepotLot(c: AutoCtx, from: Point, to: Point): boolean {
- const { city, n, reserved } = c, stories = activeStoryIds(c.sim);
+ const { city, n, reserved } = c;
  const minX = Math.min(from.x, to.x), maxX = Math.max(from.x, to.x);
  const minY = Math.min(from.y, to.y), maxY = Math.max(from.y, to.y);
  const okBox = (bx: number, by: number): boolean => {
@@ -594,7 +591,7 @@ function hasDepotLot(c: AutoCtx, from: Point, to: Point): boolean {
    const j = (by + oy) * n + (bx + ox);
    if (reserved[j] || !city.isOpen(bx + ox, by + oy) || city.water(bx + ox, by + oy) || city.roads[j] || city.terrain[j] !== base) return false;
    const b = city.at(bx + ox, by + oy);
-   if (b && (isProtected(b, stories) || (b.kind !== 'tree' && b.kind !== 'decor' && ZONE_OF[b.kind] === 0))) return false;
+   if (b && b.kind !== 'tree' && b.kind !== 'decor' && ZONE_OF[b.kind] === 0) return false;
   }
   return true;
  };

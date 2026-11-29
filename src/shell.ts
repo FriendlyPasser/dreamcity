@@ -86,7 +86,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <section id="guide" hidden aria-live="polite"><div class="guide-head"><span id="guide-step"></span><button id="guide-skip" class="btn-text" aria-label="${zh`跳过引导`}">${zh`跳过`}</button></div><b id="guide-title"></b><p id="guide-body" tabindex="0"></p><div class="guide-foot" id="guide-actions" hidden><button id="guide-go" type="button" class="btn-text">${zh`带我去 ›`}</button></div></section>
  <div id="expand-bar" hidden role="status"><span id="expand-text"></span><button type="button" id="expand-done" class="btn-text">${zh`完成`}</button></div>
  <div id="banner" role="status" hidden><small>${zh`里程碑`}</small><b id="banner-name"></b><span id="banner-line"></span><em id="banner-reward"></em><small id="banner-skip" hidden>${zh`点一下或按任意键跳过`}</small></div>
- <div class="notices"><div id="toast" role="status" hidden></div><button type="button" id="story-notice" class="chip" hidden></button><div id="alerts" class="alerts" hidden aria-live="polite"></div></div>
+ <div class="notices"><div id="toast" role="status" hidden></div><div id="alerts" class="alerts" hidden aria-live="polite"></div></div>
  <div class="dock">
  <section class="tool-context" aria-label="${zh`当前工具`}"><div id="tool-context-head" class="tool-context-head"><b id="tool-name">${TOOL_INFO.select.label}</b><span id="tool-hint">${TOOL_INFO.select.hint}</span></div>
  <div id="follow-card" hidden><div role="status"><span>${zh('跟拍漫游')}</span> <b></b></div><button type="button" class="btn-text">${zh('退出跟拍')} <kbd>Esc</kbd></button></div>

@@ -90,6 +90,7 @@
 //     adds 'terrace'. Older saves only hold 0..1 and plain/valley/bay, so the step only relabels.
 // 57  Story scenarios (#233 D.3): scenario ID and number of completed stages.
 // 58  Japanese month reports (#233 E.2): no schema change; older games cannot validate Japanese labels.
+// 59  Neighbourhood stories removed (#290): storyRng, stories, storyEndings and shop plaques (building.keepsake) are dropped.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -125,14 +126,13 @@ import { formatBuildingCard, type BuildingReport } from './inspect';
 import { monthLabel } from './seasons';
 import { hasShop } from './shops';
 import { MAX_THRIVING_DAYS } from './shoppingstreet';
-import { FINAL_ACT, KEEPSAKE_TITLES, MAX_STORIES, MAX_STORY_DAYS, MIN_STORY_DAYS, MAX_STORY_ENDINGS, keepsakeEligible, storySeed } from './stories';
 
 function dropWishes(s: Raw): Raw {
  const clean = { ...s };
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 58;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 59;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -299,11 +299,14 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  51: raw => ({ ...raw, version: 52, sim: isObj(raw.sim) && isObj(raw.sim.book) ? { ...raw.sim, book: { ...raw.sim.book, ...noTransitBook() } } : raw.sim }),
  52: raw => ({ ...raw, version: 53 }),
  53: raw => ({ ...raw, version: 54, sim: isObj(raw.sim) ? { ...raw.sim, districtNames: [] } : raw.sim }),
- 54: raw => ({ ...raw, version: 55, sim: isObj(raw.sim) ? { ...raw.sim, storyRng: storySeed(typeof raw.sim.rng === 'number' ? raw.sim.rng : 1), stories: [], storyEndings: [] } : raw.sim }),
+ 54: raw => ({ ...raw, version: 55 }),
  55: raw => ({ ...raw, version: 56 }),
  56: raw => ({ ...raw, version: 57, sim: isObj(raw.sim) ? { ...raw.sim, scenario: '', scenarioStage: 0 } : raw.sim }),
  57: raw => ({ ...raw, version: 58 }),
+ 58: raw => ({ ...raw, version: 59, sim: dropStories(raw.sim), city: isObj(raw.city) && Array.isArray(raw.city.buildings)
+  ? { ...raw.city, buildings: raw.city.buildings.map(b => { if (!isObj(b)) return b; const { keepsake: _, ...rest } = b; return rest; }) } : raw.city }),
 };
+const dropStories = (sim: unknown) => { if (!isObj(sim)) return sim; const { storyRng: _r, stories: _s, storyEndings: _e, ...rest } = sim; return rest; };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
 // to: stop at that version (tests check one step at a time); every load goes all the way.
@@ -319,7 +322,6 @@ export function migrate(raw: unknown, to = SAVE_VERSION): Raw {
 const ROAD_MAX = 4; // highest road level (roads.ts)
 const MAX_SIZE = 1024, MIN_SIZE = 8, MAX_FLOORS = 40, MAX_SIDE = 4, ZONES = 9;
 const int = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
-const plaqueTitle = (v: unknown): v is typeof KEEPSAKE_TITLES[number] => KEEPSAKE_TITLES.some(title => title === v);
 const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
 const isByte = (v: unknown): v is number => int(v, 0, 255);
 const isWealthTier = (v: unknown): v is WealthTier => WEALTH_TIERS.some(t => t === v);
@@ -448,11 +450,6 @@ function checkCity(raw: unknown): CityData {
   if (o.recyclable !== undefined) clean.recyclable = o.recyclable as number;
   if (o.fill !== undefined) clean.fill = o.fill as number;
   if (o.thrivingDays) clean.thrivingDays = o.thrivingDays as number;
-  if (o.keepsake !== undefined) {
-   const k = o.keepsake;
-   if (!hasShop(kind) || !isObj(k) || !plaqueTitle(k.title) || !int(k.year, 1, Math.floor(1e9/360)+1)) return corrupt(zh`${at} 的 ${'keepsake'} 无效`);
-   clean.keepsake = { title: k.title, year: k.year as number };
-  }
   buildings.push(clean);
  }
  // A next id at or below an existing id would hand out duplicates; it is derived data, so it is repaired, not rejected.
@@ -519,33 +516,6 @@ function checkBuildingHistory(s: SimState) {
  }
 }
 
-function checkStories(raw: Raw) {
- const bad = (what: string) => corrupt(zh`模拟状态 ${what} 无效`);
- const day = typeof raw.day === 'number' ? raw.day : 0;
- if (!int(raw.storyRng, -(2**31), 2**31-1)) bad('storyRng');
- if (!Array.isArray(raw.stories) || raw.stories.length > MAX_STORIES) return bad('stories');
- if (!Array.isArray(raw.storyEndings) || raw.storyEndings.length > MAX_STORY_ENDINGS) return bad('storyEndings');
- const active = new Set<number>();
- const stories = raw.stories.map(a => {
-  if (!isObj(a) || !int(a.building, 1, 2**31-1) || !int(a.started, 0, day) || !int(a.act, 0, FINAL_ACT) ||
-      typeof a.pending !== 'boolean' || active.has(a.building as number)) return bad('stories');
-  const {building, started, act, days, wait, pending, choice} = a as SimState['stories'][number];
-  if (act === 0 && pending) {
-   if (days !== 0 || wait !== 0 || choice !== null) return bad('stories');
-  } else if ((act === FINAL_ACT && !pending) || (choice !== 0 && choice !== 1) ||
-             !int(wait, MIN_STORY_DAYS, MAX_STORY_DAYS) || !int(days, 0, pending ? wait : wait-1) ||
-             (pending && days !== wait)) return bad('stories');
-  active.add(building);
-  return {building, started, act, days, wait, pending, choice};
- });
- const storyEndings = raw.storyEndings.map(e => {
-  if (!isObj(e) || !int(e.building, 1, 2**31-1) || !int(e.day, 0, day) ||
-      !(e.outcome === 'lost' ? e.title === null : e.outcome === 'kept' && plaqueTitle(e.title))) return bad('storyEndings');
-  return {building: e.building as number, day: e.day as number, outcome: e.outcome as 'lost'|'kept', title: e.title as string|null};
- });
- return { stories, storyEndings };
-}
-
 function checkSim(raw: unknown, size: number): SimState {
  if (!isObj(raw)) return corrupt(zh('模拟状态缺失'));
  const blocks = Math.ceil(size/BLOCK)**2, names = raw.districtNames;
@@ -560,7 +530,7 @@ function checkSim(raw: unknown, size: number): SimState {
  const fundingBook = checkFundingSpend(raw.fundingBook, 'fundingBook');
  for (const k of ['taxes', 'ledger', 'demand', 'food', 'daily', 'appl', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(zh`模拟状态 ${k} 无效`);
  if (raw.lines !== undefined && (!Array.isArray(raw.lines) || !raw.lines.every(isObj) || raw.lines.length > MAX_LINES)) corrupt(zh('模拟状态 lines 无效'));
- const s = forThisLanguage(upgradeState({ ...structuredClone(dropWishes(raw)), ...checkStories(raw) } as Partial<SimState>)), bad = (what: string) => corrupt(zh`模拟状态 ${what} 无效`);
+ const s = forThisLanguage(upgradeState(structuredClone(dropWishes(raw)) as Partial<SimState>)), bad = (what: string) => corrupt(zh`模拟状态 ${what} 无效`);
  s.districtNames = districtNames;
  checkBuildingHistory(s);
  s.fundingBook = fundingBook;
@@ -787,7 +757,6 @@ export function readSave(raw: unknown): SaveGame {
  const m = migrate(raw), gateFix = versionOf(raw) < 5;
  const savedAt = fin(m.savedAt) ? m.savedAt as number : 0;
  const city = checkCity(m.city), size = city.size ?? LEGACY_SIZE, sim = checkSim(m.sim, size);
- if (sim.stories.some(a => !city.buildings.some(b => b.id === a.building && keepsakeEligible(b)))) corrupt(zh`模拟状态 ${'stories'} 无效`);
  if (sim.tunnels.some(i => i >= size*size)) corrupt(zh('模拟状态 tunnels 无效'));
  return { city, sim, savedAt, ...(gateFix ? { gateFix } : {}) };
 }

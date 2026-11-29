@@ -150,9 +150,6 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog):not(#gamepad-cursor),b
 .notices{position:fixed;right:var(--edge);top:var(--top);display:flex;flex-direction:column;align-items:flex-end;gap:var(--sp-2);pointer-events:none;z-index:16}
 .alerts{display:flex;flex-direction:column;gap:6px;align-items:flex-end;pointer-events:auto}
 .alerts[hidden]{display:none}
-#story-notice{pointer-events:auto}
-#story-notice[hidden]{display:none}
-.keepsake-badge{width:fit-content;margin:0 0 8px;padding:4px 9px;border:1px solid #d8aa50;border-radius:var(--r-sm);background:#fff0c8;color:#765019;font-size:var(--fs-min);font-weight:600}
 #confirm-body{white-space:pre-line}
 /* #28 monthly trends in the finance drawer, collapsed until opened */
 .trends-box{margin-top:var(--sp-3);padding-top:var(--sp-2);border-top:1px solid var(--line);font-size:var(--fs-min)}

@@ -47,8 +47,6 @@ test('answers a waiting city event and a street story without the player', () =>
  assert.equal(e.t, 'event');
  assert.ok(applyEdit(city, sim, e).ok);
  assert.equal(sim.pendingEvent, null);
- sim.stories = [{ building: 7, started: 3, act: 1, days: 0, wait: 0, pending: true, choice: null }];
- assert.deepEqual(edit(autoStep(city, sim)), { t: 'storyChoice', building: 7, started: 3, act: 1, choice: sim.day%2 });
 });
 
 test('builds a police station by homes outside police reach once it is unlocked and last month surplus keeps it', () => {
