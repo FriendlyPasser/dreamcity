@@ -118,22 +118,29 @@ test('台地新城：可跨一阶铺设坡道，混合高差拒绝建园，台�
   await page.mouse.click(720, 300); await page.keyboard.press('Space');
   await expect.poll(() => game.speed()).toBe('0');
 
-  // Find an open 1-step terrace edge (clear of buildings/roads/water) to drag a ramp across and test mixed-elevation refusal.
-  const edge = await game.dc(d => {
-    for (let y = 96; y < 159; y++) for (let x = 96; x < 159; x++) {
-      const a = d.tile(x, y), b = d.tile(x + 1, y), e = d.tile(x, y + 1), c = d.tile(x + 1, y + 1);
-      if (!a.open || !b.open || !c.open || !e.open) continue;
-      if (a.water || b.water || c.water || e.water || a.road || b.road || c.road || e.road || a.kind || b.kind || c.kind || e.kind) continue;
-      if (Math.abs(a.step - b.step) === 1 && (a.step > 0 || b.step > 0)) {
-        const hi = a.step > b.step ? { x, y } : { x: x + 1, y };
-        const hiTree = a.step > b.step ? { x, y: y + 1 } : { x: x + 1, y: y + 1 };
-        if (d.tile(hiTree.x, hiTree.y).step === d.tile(hi.x, hi.y).step) return { x, y, hiTree };
-      }
+  // The seed is random, so search the start area: an empty 2×2 straddling a 1-step terrace edge for the park and the ramp,
+  // and, apart from it, the nearest empty elevated tile in the middle of a flat plateau for the tree.
+  const spot = await game.dc(d => {
+    const free = (t: ReturnType<typeof d.tile>) => t.open && !t.water && !t.road && !t.kind;
+    let edge: { x: number; y: number } | null = null;
+    for (let y = 96; y < 159 && !edge; y++) for (let x = 96; x < 159 && !edge; x++) {
+      const sq = [d.tile(x, y), d.tile(x + 1, y), d.tile(x, y + 1), d.tile(x + 1, y + 1)];
+      if (sq.every(free) && Math.abs(sq[0].step - sq[1].step) === 1) edge = { x, y };
     }
-    return null;
+    if (!edge) return null;
+    let tree: { x: number; y: number } | null = null, best = Infinity;
+    for (let y = 97; y < 159; y++) for (let x = 97; x < 159; x++) {
+      const t = d.tile(x, y);
+      if (!free(t) || t.step < 1 || (x >= edge.x - 1 && x <= edge.x + 2 && y >= edge.y - 1 && y <= edge.y + 2)) continue;
+      let flat = true;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const n = d.tile(x + dx, y + dy); if (n.step !== t.step || n.water) flat = false; }
+      const dist = Math.hypot(x - edge.x, y - edge.y);
+      if (flat && dist < best) { best = dist; tree = { x, y }; }
+    }
+    return tree && { ...edge, tree };
   });
-  expect(edge, 'open 1-step terrace edge').not.toBeNull();
-  const { x, y, hiTree } = edge!;
+  expect(spot, 'open 1-step terrace edge and a flat elevated tile').not.toBeNull();
+  const { x, y, tree } = spot!;
   await game.look(x + 0.5, y + 0.5, 1.4);
 
   // Building a 2×2 park straddling mixed terrace elevations is refused.
@@ -152,7 +159,8 @@ test('台地新城：可跨一阶铺设坡道，混合高差拒绝建园，台�
 
   // Clicking on an elevated terrace tile plants a tree at the elevated tile.
   await game.tool('tree');
-  await game.clickTile(hiTree.x, hiTree.y);
+  await game.look(tree.x + 0.5, tree.y + 0.5, 1.4);
+  await game.clickTile(tree.x, tree.y);
   await game.settled();
-  expect((await game.tile(hiTree.x, hiTree.y)).kind).toBe('tree');
+  expect((await game.tile(tree.x, tree.y)).kind).toBe('tree');
 });
