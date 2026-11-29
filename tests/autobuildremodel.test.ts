@@ -10,9 +10,9 @@ import { autoStep } from '../src/autobuild';
 import { facilities } from '../src/autobuildneeds';
 import { developmentRoad, roadReservations } from '../src/autobuildroads';
 import {
- BASE_ZONE, activeStoryIds, austerityTrim, buildingLoss,
+ BASE_ZONE, austerityTrim, buildingLoss,
  clearForCorridor, clearForRedevelop, clearForRepair, clearForSite,
- clearForUtility, clearPolluter, clearRectCheck, isProtected,
+ clearForUtility, clearPolluter, clearRectCheck,
  isRemovableForSpace, projectedUpkeep, type RemodelCtx,
 } from '../src/autobuildremodel';
 import { neighbours, roadAccess, roadComponents } from '../src/traffic';
@@ -106,41 +106,27 @@ function addRoadLine(city: City, x0: number, y0: number, x1: number, y1: number)
  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) city.roads[y * n + x] = 1;
 }
 
-test('isProtected and clearRectCheck respect keepsake and active story overhangs without mutation', () => {
+test('isRemovableForSpace and clearRectCheck keep wanted buildings and leave the city untouched', () => {
  const city = new City(16), sim = newState(1);
- const keep = city.place('shop', 4, 4, 0, 0, { w: 2, d: 2, floors: 1 })!;
- keep.keepsake = { title: '街角常明', year: 1 };
- const storyShop = city.place('shop', 8, 4, 0, 0, { w: 2, d: 2, floors: 1 })!;
- sim.stories = [{ building: storyShop.id, started: 10, act: 1, days: 5, wait: 100, pending: false, choice: null }];
  const normal = city.place('home', 12, 4, 0, 0, { w: 2, d: 2, floors: 1 })!;
  normal.occ = 0.1;
-
- const stories = activeStoryIds(sim);
- assert.equal(isProtected(keep, stories), true);
- assert.equal(isProtected(storyShop, stories), true);
- assert.equal(isProtected(normal, stories), false);
- assert.equal(isRemovableForSpace(keep, stories, sim), false);
- assert.equal(isRemovableForSpace(storyShop, stories, sim), false);
- assert.equal(isRemovableForSpace(normal, stories, sim), true);
+ assert.equal(isRemovableForSpace(normal, sim), true);
  const lived = city.place('home', 1, 10, 0, 0, { w: 2, d: 2, floors: 1 })!;
  lived.occ = 0.9; sim.demand = { r: .5, c: 0, i: 0 };
- assert.equal(isRemovableForSpace(lived, stories, sim), false, 'a full home whose zone is wanted stays');
+ assert.equal(isRemovableForSpace(lived, sim), false, 'a full home whose zone is wanted stays');
+ const overLived = clearRectCheck(city, sim, 1, 10, 2, 2, { flat: true, allow: b => isRemovableForSpace(b, sim) });
+ assert.equal(overLived.ok, false);
  sim.demand = { r: 0, c: 0, i: 0 };
- assert.equal(isRemovableForSpace(lived, stories, sim), true, 'nobody wants homes: it may go');
+ assert.equal(isRemovableForSpace(lived, sim), true, 'nobody wants homes: it may go');
 
- const overKeep = clearRectCheck(city, sim, stories, 5, 5, 2, 2, { flat: true, allow: () => true });
- assert.equal(overKeep.ok, false);
-
- const overStory = clearRectCheck(city, sim, stories, 9, 5, 2, 2, { flat: true, allow: () => true });
- assert.equal(overStory.ok, false);
-
- const overNormal = clearRectCheck(city, sim, stories, 13, 5, 2, 2, { flat: true, allow: b => isRemovableForSpace(b, stories, sim) });
+ const overNormal = clearRectCheck(city, sim, 13, 5, 2, 2, { flat: true, allow: b => isRemovableForSpace(b, sim) });
  assert.equal(overNormal.ok, true);
  if (overNormal.ok) {
   assert.equal(overNormal.buildings.size, 1);
   assert.ok(overNormal.buildings.has(normal.id));
   assert.equal(overNormal.score, buildingLoss(normal, sim));
  }
+ assert.ok(city.buildings.has(normal.id), 'checking does not demolish');
 });
 
 test('projectedUpkeep matches month-end settled upkeep across services, transit, loans, installments, and funding', () => {
@@ -279,7 +265,7 @@ test('clearPolluter blockedOnly leaves civic waste facilities alone and catalogu
  assert.equal(clearPolluter(makeCtx(city, sim), true), undefined);
 });
 
-test('clearForRepair punches blocked shortest path while avoiding keepsakes and respecting reserve', () => {
+test('clearForRepair punches blocked shortest path while respecting reserve', () => {
  const city = new City(32), sim = newState(1);
  sim.money = 5000;
  sim.demand = { r: 1, c: 0, i: 0 };
@@ -309,7 +295,6 @@ test('clearForRepair punches blocked shortest path while avoiding keepsakes and 
  city2.place('utility', 1, 6, 1);
  city2.place('home', 10, 6, 1)!.occ = 1;
  const ks = city2.place('shop', 6, 7, 1, 0, { w: 2, d: 2, floors: 1 })!;
- ks.keepsake = { title: '街角常明', year: 1 };
  assert.equal(clearForRepair(makeCtx(city2, sim2), SERVICES.utility.upkeep), undefined);
 });
 
@@ -453,8 +438,8 @@ test('clearForCorridor prioritizes dead ends and grid lines, punches <=4 tiles, 
  for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
   const near = Math.abs(x - 8) <= 3 || Math.abs(y - 16) <= 3;
   if (near && !city2.roads[y * 32 + x] && !city2.cells[y * 32 + x]) {
-   const h = city2.place('shop', x, y, 1, 0, { w: 1, d: 1, floors: 1 });
-   if (h) h.keepsake = { title: '街角常明', year: 1 };
+   const h = city2.place('home', x, y, 1, 0, { w: 1, d: 1, floors: 1 });
+   if (h) h.occ = 1;
   }
  }
  for (let y = 11; y <= 12; y++) for (let x = 9; x <= 11; x++) {
@@ -513,7 +498,6 @@ test('clearForRedevelop swaps low-occ/unwanted zones, guards same-zone/higher-zo
  for (const [hx, hy] of [[4, 6], [8, 6], [6, 4]] as const) {
   const k = city2.place('home', hx, hy, 1)!;
   k.occ = 1;
-  k.keepsake = { title: 'k', year: 1 };
  }
  const cot = city2.place('cottage', 6, 6, 1, 0, { w: 2, d: 1, floors: 1 })!;
  cot.occ = 1;

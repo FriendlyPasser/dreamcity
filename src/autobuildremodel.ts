@@ -58,17 +58,12 @@ export type ClearSiteOpts = {
  siteFilter?: (p: Point) => boolean;
 };
 
-export const activeStoryIds = (sim: SimState): Set<number> => new Set(sim.stories.map(s => s.building));
-
-export const isProtected = (b: Building, stories: ReadonlySet<number>): boolean =>
- Boolean(b.keepsake) || stories.has(b.id);
-
 // Auto build never knocks down a place people live or work in that its zone still wants: only trees, decor, and zoned
 // buildings that stand mostly empty or whose zone has no demand. Its edits cannot be undone by the player.
 export const VACANT = .35;
-export const isRemovableForSpace = (b: Building, stories: ReadonlySet<number>, sim: Pick<SimState, 'demand'>): boolean =>
- !isProtected(b, stories) && (b.kind === 'tree' || b.kind === 'decor'
-  || (ZONE_OF[b.kind] > 0 && ((b.occ ?? 1) < VACANT || demandOf(sim.demand, ZONE_OF[b.kind]) <= GROW_MIN_DEMAND)));
+export const isRemovableForSpace = (b: Building, sim: Pick<SimState, 'demand'>): boolean =>
+ b.kind === 'tree' || b.kind === 'decor'
+  || (ZONE_OF[b.kind] > 0 && ((b.occ ?? 1) < VACANT || demandOf(sim.demand, ZONE_OF[b.kind]) <= GROW_MIN_DEMAND));
 
 export function buildingLoss(b: Building, sim: SimState): number {
  if (b.wild) return 0;
@@ -85,7 +80,6 @@ export function buildingLoss(b: Building, sim: SimState): number {
 export function clearRectCheck(
  city: City,
  sim: SimState,
- stories: ReadonlySet<number>,
  x: number,
  y: number,
  w: number,
@@ -110,7 +104,7 @@ export function clearRectCheck(
  }
 
  for (const b of buildings.values()) {
-  if (isProtected(b, stories) || !opts.allow(b)) return { ok: false };
+  if (!opts.allow(b)) return { ok: false };
  }
 
  if (buildings.size === 0 && (!opts.allowEmptyZones || zoneCount === 0)) return { ok: false };
@@ -164,7 +158,6 @@ export function austerityTrim(city: City, sim: SimState, a: Analysis): Edit | un
  if (sim.free || !sim.austerity.active || sim.day < 30) return undefined;
  if (projectedUpkeep(city, sim, a) <= sim.lastIncome) return undefined;
 
- const stories = activeStoryIds(sim);
  const usedStops = new Set(sim.lines.flatMap(l => l.stops));
  const groupCounts: Record<CoreGroup, number> = { police: 0, fire: 0, clinic: 0, school: 0, garbage: 0, waste: 0 };
  let powerCount = 0;
@@ -190,7 +183,7 @@ export function austerityTrim(city: City, sim: SimState, a: Analysis): Edit | un
  let bestId = Infinity;
 
  for (const b of city.buildings.values()) {
-  if (isProtected(b, stories) || ZONE_OF[b.kind] > 0) continue;
+  if (ZONE_OF[b.kind] > 0) continue;
 
   let tier = -1;
   let monthlyUpkeep = 0;
@@ -238,10 +231,9 @@ export function austerityTrim(city: City, sim: SimState, a: Analysis): Edit | un
 
 export function clearPolluter(ctx: RemodelCtx, blockedOnly: boolean): Edit | undefined {
  const { city, sim, a, n } = ctx;
- const stories = activeStoryIds(sim);
 
  const canRemovePolluter = (p: Building): boolean => {
-  if (!POLLUTION_EMISSIONS[p.kind] || isProtected(p, stories)) return false;
+  if (!POLLUTION_EMISSIONS[p.kind]) return false;
   if (blockedOnly && p.kind !== 'factory' && p.kind !== 'lab') return false;
   if (!city.openRect(p.x, p.y, p.x + p.w - 1, p.y + p.d - 1)) return false;
   if (p.kind === 'incinerator') {
@@ -358,7 +350,6 @@ export function clearForRepair(ctx: RemodelCtx, powerReserve: number): Edit | un
  if (!any || !roads.length || (!sim.free && sim.money < powerReserve + ROAD_LEVELS[1].cost) || roadRule(sim, 1)) return undefined;
 
  const N = n * n;
- const stories = activeStoryIds(sim);
  const bestCost = new Float64Array(N).fill(Infinity);
  const steps = new Int8Array(N).fill(-1);
  const prev = new Int32Array(N).fill(-1);
@@ -408,9 +399,9 @@ export function clearForRepair(ctx: RemodelCtx, powerReserve: number): Edit | un
      const pA = lp[s], pB = lp[e];
      const rx = Math.min(pA.x, pB.x), ry = Math.min(pA.y, pB.y);
      const rw = Math.abs(pB.x - pA.x) + 1, rd = Math.abs(pB.y - pA.y) + 1;
-     const check = clearRectCheck(city, sim, stories, rx, ry, rw, rd, {
+     const check = clearRectCheck(city, sim, rx, ry, rw, rd, {
       flat: false,
-      allow: b => isRemovableForSpace(b, stories, sim),
+      allow: b => isRemovableForSpace(b, sim),
       allowEmptyZones: true,
      });
      if (check.ok) return { t: 'clear', a: { x: rx, y: ry }, b: { x: rx + rw - 1, y: ry + rd - 1 } };
@@ -424,7 +415,7 @@ export function clearForRepair(ctx: RemodelCtx, powerReserve: number): Edit | un
      if (!city.isOpen(nx, ny) || city.water(nx, ny) || city.roads[j]) continue;
      const b = city.at(nx, ny);
      if (b) {
-      if (!isRemovableForSpace(b, stories, sim)) continue;
+      if (!isRemovableForSpace(b, sim)) continue;
       stepCost = 100 + buildingLoss(b, sim);
      } else {
       stepCost = 100;
@@ -464,8 +455,7 @@ export function clearForSite(
  const need = isFreight(kind) ? FREIGHT_SITES[kind].need : kind === 'pier' ? 'water' : null;
  if (need === 'water' && !hasWater(city)) return undefined;
 
- const stories = activeStoryIds(sim);
- const allow = opts?.allow ?? ((b: Building) => isRemovableForSpace(b, stories, sim));
+ const allow = opts?.allow ?? ((b: Building) => isRemovableForSpace(b, sim));
  const spacing = opts?.spacing ?? 0;
  const same = spacing ? [...city.buildings.values()].filter(b => b.kind === kind) : [];
 
@@ -508,7 +498,7 @@ export function clearForSite(
   if (isFreight(kind) && freightFrontage(city, kind, x, y, w, d) < 0) continue;
   if (need === 'water' && !sideTouches(x, y, w, d, (rx, ry) => city.water(rx, ry) && !city.road(rx, ry))) continue;
 
-  const check = clearRectCheck(city, sim, stories, x, y, w, d, { flat: true, allow });
+  const check = clearRectCheck(city, sim, x, y, w, d, { flat: true, allow });
   if (!check.ok) continue;
 
   if (opts?.minUncovered) {
@@ -560,7 +550,6 @@ export function clearForCorridor(ctx: RemodelCtx): Edit | undefined {
  const minCost = 3 * (ROAD_LEVELS[1].cost + ROAD_LEVELS[1].upkeep);
  if (!sim.free && sim.money < reserve + minCost) return undefined;
 
- const stories = activeStoryIds(sim);
  const safe = (patch: number[]) => ctx.needsUtility || ctx.zones.some(z => patch.every(j => !ctx.unsafeFor(z)?.[j]));
  const maxAfford = sim.free ? STREET_LENGTH : Math.floor((sim.money - reserve) / (ROAD_LEVELS[1].cost + ROAD_LEVELS[1].upkeep));
 
@@ -595,7 +584,7 @@ export function clearForCorridor(ctx: RemodelCtx): Edit | undefined {
     if (!city.inside(x, y) || !city.isOpen(x, y) || city.water(x, y) || city.roads[idx] || !roadConnected(city, prevIdx, idx)) break;
     if (k >= 2 && [1, 2].some(d => city.road(x + dy * d, y - dx * d) || city.road(x - dy * d, y + dx * d))) break;
     const b = city.at(x, y);
-    if (b && !isRemovableForSpace(b, stories, sim)) break;
+    if (b && !isRemovableForSpace(b, sim)) break;
 
     if (!empty(x, y)) {
      blockedCount++;
@@ -615,9 +604,9 @@ export function clearForCorridor(ctx: RemodelCtx): Edit | undefined {
    const pB = { x: ax + dx * lastBlocked, y: ay + dy * lastBlocked };
    const clx = Math.min(pA.x, pB.x), cly = Math.min(pA.y, pB.y);
    const clw = Math.abs(pB.x - pA.x) + 1, cld = Math.abs(pB.y - pA.y) + 1;
-   const check = clearRectCheck(city, sim, stories, clx, cly, clw, cld, {
+   const check = clearRectCheck(city, sim, clx, cly, clw, cld, {
     flat: false,
-    allow: b => isRemovableForSpace(b, stories, sim),
+    allow: b => isRemovableForSpace(b, sim),
     allowEmptyZones: priority < 2,
    });
    if (!check.ok) continue;
@@ -706,7 +695,6 @@ export function clearForRedevelop(
  thresholds: { low: number; high: number; mixedPop: number },
 ): Edit | undefined {
  const { city, sim, a, n, access, connected, reserved, unsafeFor, unsafeHome, distance } = ctx;
- const stories = activeStoryIds(sim);
  const wait = ctx.waiting();
 
  const anchors: number[] = [];
@@ -736,9 +724,9 @@ export function clearForRedevelop(
    if (unsafe && (unsafe[i] || unsafe[i + 1] || unsafe[i + n] || unsafe[i + n + 1])) continue;
    if (higher.some(z0 => { const u0 = unsafeFor(z0); return !u0 || (!u0[i] && !u0[i + 1] && !u0[i + n] && !u0[i + n + 1]); })) continue;
    const x = i % n, y = (i / n) | 0;
-   const check = clearRectCheck(city, sim, stories, x, y, 2, 2, {
+   const check = clearRectCheck(city, sim, x, y, 2, 2, {
     flat: true,
-    allow: b => isRemovableForSpace(b, stories, sim) && (b.kind === 'tree' || b.kind === 'decor' || BASE_ZONE[ZONE_OF[b.kind]] !== BASE_ZONE[z]),
+    allow: b => isRemovableForSpace(b, sim) && (b.kind === 'tree' || b.kind === 'decor' || BASE_ZONE[ZONE_OF[b.kind]] !== BASE_ZONE[z]),
    });
    if (!check.ok) continue;
    const rank = check.score * 10000 + distance(x + 0.5, y + 0.5);
@@ -764,9 +752,9 @@ export function clearForRedevelop(
    if (nextRank <= 1) continue;
 
    const x = i % n, y = (i / n) | 0;
-   const check = clearRectCheck(city, sim, stories, x, y, 2, 2, {
+   const check = clearRectCheck(city, sim, x, y, 2, 2, {
     flat: true,
-    allow: b => !isProtected(b, stories) && (
+    allow: b => (
      b.kind === 'tree' || b.kind === 'decor'
      || (housesPeople(ZONE_OF[b.kind]) && densityRank(ZONE_OF[b.kind]) > 0 && densityRank(ZONE_OF[b.kind]) < nextRank && b.floors <= 2 && (b.occ ?? 1) < VACANT)
     ),

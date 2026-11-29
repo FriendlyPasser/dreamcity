@@ -514,9 +514,8 @@ function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, b: B
 
 export function settledBuildingCard(b: Building, month: BuildingMonth | null): string {
  const report = month?.reports[b.id];
- const plaque = b.keepsake ? `<p class="keepsake-badge">${zh`老店铭牌 · ${escapeCardText(zh(b.keepsake.title))} · 建城第 ${b.keepsake.year} 年`}</p>` : '';
- if (!report) return `${plaque}<div class="panel-title">${specs[b.kind].label}</div><p>${zh`暂无上月记录`}</p>`;
- return `${plaque}<p class="eyebrow">${zh`${escapeCardText(month!.label)} 统计`}</p>${formatBuildingCard(escapeCardText(report) as BuildingReport)}`;
+ if (!report) return `<div class="panel-title">${specs[b.kind].label}</div><p>${zh`暂无上月记录`}</p>`;
+ return `<p class="eyebrow">${zh`${escapeCardText(month!.label)} 统计`}</p>${formatBuildingCard(escapeCardText(report) as BuildingReport)}`;
 }
 
 function escapeCardText(value: unknown): unknown {

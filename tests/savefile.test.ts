@@ -160,3 +160,17 @@ test('legacy pending and accepted resident wishes are discarded without paying o
   assert.deepEqual(decodeSaveFile(text).sim, expected);
  }
 });
+
+test('save 58 → 59: neighbourhood stories and shop plaques are dropped, everything else loads', () => {
+ const g = played(), raw = toStored(g), shop = raw.city.buildings.find(b => b.kind === 'shop')!;
+ const old = structuredClone(raw) as unknown as { version: number; city: { buildings: Record<string, unknown>[] }; sim: Record<string, unknown> };
+ old.version = 58;
+ old.sim.storyRng = 123;
+ old.sim.stories = [{ building: shop.id, started: 1, act: 1, days: 0, wait: 120, pending: false, choice: 0 }];
+ old.sim.storyEndings = [{ building: shop.id, day: 2, outcome: 'kept', title: '街角常明' }];
+ old.city.buildings.find(b => b.id === shop.id)!.keepsake = { title: '街角常明', year: 1 };
+ const back = readSave(old);
+ for (const k of ['storyRng', 'stories', 'storyEndings']) assert.equal(k in back.sim, false, k);
+ assert.ok(back.city.buildings.every(b => !('keepsake' in b)));
+ assert.deepEqual(toStored(back), { ...raw, version: SAVE_VERSION });
+});
