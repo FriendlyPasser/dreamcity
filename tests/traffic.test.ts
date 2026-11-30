@@ -173,6 +173,23 @@ test('a bypass relieves the final dense commute bottleneck', () => {
  assert.ok(after.flow[y*128+40] < before.flow[y*128+40], 'the original bottleneck carries fewer cars');
  assert.ok(after.avgCommute < before.avgCommute, `${after.avgCommute} vs ${before.avgCommute} minutes`);
 });
+test('dense flow counts a trip once when congestion moves its workplace past the round budget', () => {
+ const city = new City(128), y = 100;
+ for (let row = 2; row < 86; row += 2) {
+  road(city, 10, row+1, 109, row+1);
+  for (let x = 10; x < 110; x++) city.place('cottage', x, row, 0, 0, { w: 1, d: 1, floors: 1 });
+ }
+ road(city, 54, y, 79, y);
+ const home = city.place('home', 64, y-2)!;
+ for (const x of [54, 75, 76, 77, 78, 79]) assert.ok(city.place('factory', x, y+1, 0, 0, { w: 1, d: 1, floors: 1 }));
+ const traffic = computeTraffic(city, roadAccess(city, 3), b => b.id === home.id ? 800 : 3, 3, b => b.x === 54 ? 240 : 10);
+ assert.equal(traffic.employment.employed, 290);
+ const west = traffic.trips.find(t => t.to === y*128+54)!;
+ assert.equal(west.n, 240);
+ assert.equal(traffic.flow[y*128+60], west.n);
+ const assigned = traffic.trips.reduce((sum, t) => sum+t.n*(Math.abs(t.to-t.from)+1), 0);
+ assert.equal(traffic.flow.reduce((sum, n) => sum+n, 0), assigned, 'every assigned car contributes once per tile on its path');
+});
 test('long commutes lower residential happiness', () => {
  const near = corridor(1), far = corridor(1);
  road(far, 70, 20, 125, 20); for (const b of [...far.buildings.values()]) if (b.kind==='factory') far.remove(b.id);
