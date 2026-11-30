@@ -35,7 +35,7 @@ Preconditions: healthy doctor; `browser open` on the demo; pause with `press --k
 
 ## Gotchas
 
-- A new 城市小事 toasts `城市小事「…」：点右上角提醒栏「✧ 城市小事待处理」来处理。` and shows the chip `✧ 城市小事待处理` (`[data-alert="event"]`). Esc on the dialog defers it: `这件城市小事先放一放：点提醒栏「✧ 城市小事待处理」随时回来处理（处理前不会有新的小事）。`. If the sim is paused when Esc defers the dialog, the chip can be missing until the next sim snapshot (typically after unpausing a day or two): `updateAlerts` in `src/hud.ts` rebuilds the strip when its markup key changes, which usually happens on a snapshot, not on dialog close. The toast still tells the player to click the chip. This is a product quirk — assert the toast immediately, and wait for a snapshot before requiring the chip; do not paper over it by only testing the unpaused path.
+- A new 城市小事 toasts `城市小事「…」：点右上角提醒栏「✧ 城市小事待处理」来处理。` and shows the chip `✧ 城市小事待处理` (`[data-alert="event"]`). Esc on the dialog defers it: `这件城市小事先放一放：点提醒栏「✧ 城市小事待处理」随时回来处理（处理前不会有新的小事）。`. Esc or cancel now queues `updateAlerts` from the dialog's `cancel` listener (`src/main.ts`), so the chip should appear without unpausing. Assert the toast immediately; if the chip is still missing after a short wait, that is a product gap, not a reason to only test the unpaused path.
 
 
 - Sim days (500 ms at 1×) and the visual day/night cycle (150 s, real time) are separate: `setTime` sets the look, not the sim date. Fireworks need night light (> .35) and an unpaused game; they freeze while paused.

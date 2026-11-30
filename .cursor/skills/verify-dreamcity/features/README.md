@@ -15,6 +15,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 - Start every recipe from baseline (`browser open`, then `new-city` when the feature needs an empty map) unless its preconditions say otherwise.
 - Prefer `data-tool`, `data-service`, `data-speed`, and element ids from `src/shell.ts` over coordinates. Use `click-tile` / `drag` only for the isometric canvas.
+- Toolbar tools and the 1-9 keys toggle: pressing the already-active tool (except 浏览) closes its panel and returns to 浏览. `browser tool --name X` selects X and will not toggle it off if it is already active; to prove dismiss-by-toggle, `click` the `[data-tool]` button or press the number key while that tool is on.
 - Treat every command as literal. Keep Chinese UI labels when asserting visible text.
 - Restore or abandon mutated cities via `new-city` / cleanup; do not remove proof artifacts during cleanup.
 
@@ -68,7 +69,6 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Milestone celebration](./celebration.md) covers the fireworks, confetti, window flash and whole-city camera move at a milestone, the small version for goals / landmarks / festivals, skipping, reduced motion, and the album picture taken during the hold.
 - [Growth touches](./growth.md) covers a new building's settle bounce and landing dust (homes use a short ground-anchored ease instead of the overshoot), a new shop's sign flash, a planted tree's sway, their caps, and reduced motion turning them off.
 - [Festivals and city events](./festivals.md) covers the 节庆 countdown chip (including 明天是银杏祭 on the last day, and the chip hiding on compact viewports), festival decorations, fireworks and summary, and city-event (城市小事, 15 kinds including 入学式 / 成人式 / 婚礼 / 金婚) traces and undo.
-- [Neighbourhood stories](./neighborhood-stories.md) covers the 街坊故事有新一幕 chip, 4-act shop stories, and keepsake plaques.
 - [District character and 町名](./districts.md) covers the 町名 form on any non-wild building card (placeholder 未命名 when the block has no character) and the emergent district seals.
 - [Gamepad and Steam Deck](./gamepad.md) covers the on-screen gamepad cursor and hints (physical pad required; otherwise verified-unreachable).
 - [Street decorations](./street-decor.md) covers the 树木 tool's options (银杏树 / 花坛 / 小广场 / 喷泉), placing, refusals, undo, the decoration card, day / night / season looks and keeping them through a city switch.

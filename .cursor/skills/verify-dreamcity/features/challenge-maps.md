@@ -43,3 +43,4 @@ Preconditions:
 - `d.act(...)` is a test hook (a front end sending an edit); never use it to stand in for building when verifying play.
 - The months on the clock are sim months since the city was made, not real time.
 - The 公交之城 picker blurb may still say only 没有大道 even though 步行商店街 is also locked. Assert the disabled road-level buttons and their tooltip, not that one-line blurb.
+- Demolishing a bus stop prunes it off its line; a line left with fewer than two standing stops is dropped. 公交之城 progress and ready counts only standing `kind: "stop"` buildings.
