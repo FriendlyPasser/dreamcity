@@ -49,6 +49,19 @@ test('chain settlement reuses unchanged inputs and refreshes after tax, construc
  assert.deepEqual(rebuilt, analyze(c, s, false));
 });
 
+test('chain books update when passenger capacity moves tourist spending between networks', () => {
+ const { c } = commuteTown(), s = newState(1);
+ road(c, 0, 10, 40);
+ c.place('station', 0, 17);
+ const before = analyze(c, s);
+ assert.ok(before.touristTax > 0);
+ c.place('station', 0, 37);
+ const after = analyze(c, s);
+ assert.equal(after.tourists, before.tourists);
+ assert.ok(after.touristTax < before.touristTax);
+ assert.deepEqual(after, analyze(c, s, false));
+});
+
 test('wages: cut a residential area off its jobs and its income, spending and the nearby shops\' turnover all fall', () => {
  const { c, homes, shops } = commuteTown(), s = newState(1);
  const look = () => {

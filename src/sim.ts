@@ -518,7 +518,7 @@ function chainInputSignature(city: City, raw: GarbagePlan['raw']) {
  const sig: number[] = [];
  for (const [id, b] of city.buildings) {
   const z = ZONE_OF[b.kind], extra = raw.get(id);
-  if (!z && !extra && b.kind !== 'university' && b.kind !== 'airport') continue;
+  if (!z && !extra && b.kind !== 'university' && !isPassenger(b.kind)) continue;
   sig.push(id, kindCode(b.kind), b.x, b.y, b.w, b.d, b.floors, occOf(b),
    b.age?.[0] ?? -1, b.age?.[1] ?? -1, b.age?.[2] ?? -1,
    b.wealth === 'poor' ? -1 : b.wealth === 'rich' ? 1 : 0, extra?.daily ?? 0, extra?.appl ?? 0);
