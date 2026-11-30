@@ -27,6 +27,28 @@ function commuteTown() {
 }
 const sum = (xs: number[]) => xs.reduce((a, b) => a+b, 0);
 
+test('chain settlement reuses unchanged inputs and refreshes after tax, construction and demolition', () => {
+ const { c, homes, shops } = commuteTown(), s = newState(1), id = homes[0].id;
+ const before = analyze(c, s);
+ const supply = structuredClone(before.supply, { transfer: [before.supply.buffer] });
+ const unchanged = analyze(c, s);
+ assert.equal(unchanged.econ, before.econ);
+ assert.equal(unchanged.food, before.food);
+ assert.deepEqual(unchanged.supply, supply);
+ s.taxes.r *= 2;
+ const taxed = analyze(c, s);
+ assert.ok(taxed.econ.homes.get(id)!.tax > unchanged.econ.homes.get(id)!.tax);
+ assert.deepEqual(taxed, analyze(c, s, false));
+ for (const b of shops) c.remove(b.id);
+ const after = analyze(c, s);
+ assert.equal(after.econ.homes.get(id)!.bought[0], 0);
+ assert.deepEqual(after, analyze(c, s, false));
+ put(c, 'shop', 4, 21);
+ const rebuilt = analyze(c, s);
+ assert.ok(rebuilt.econ.homes.get(id)!.bought[0] > 0);
+ assert.deepEqual(rebuilt, analyze(c, s, false));
+});
+
 test('wages: cut a residential area off its jobs and its income, spending and the nearby shops\' turnover all fall', () => {
  const { c, homes, shops } = commuteTown(), s = newState(1);
  const look = () => {
