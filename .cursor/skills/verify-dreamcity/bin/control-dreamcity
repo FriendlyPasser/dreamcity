@@ -425,11 +425,20 @@ async function cmdBrowser(args) {
       }
       case 'tool': {
         if (!args.name) die('--name required (select|road|zoneR|zoneC|zoneI|service|transit|tree|erase)');
-        await page.click(`[data-tool="${args.name}"]`);
-        await page.waitForFunction(
+        // After toolbar dismiss-by-toggle, a second click on the active tool returns to 浏览.
+        // This command means "select this tool": if it is already pressed, do not click again.
+        const already = await page.evaluate(
           name => document.querySelector(`[data-tool="${name}"]`)?.getAttribute('aria-pressed') === 'true',
           args.name,
         );
+        if (!already) {
+          await page.click(`[data-tool="${args.name}"]`);
+          await page.waitForFunction(
+            name => document.querySelector(`[data-tool="${name}"]`)?.getAttribute('aria-pressed') === 'true',
+            args.name,
+            { timeout: 10_000 },
+          );
+        }
         return { ok: true, tool: args.name };
       }
       case 'look': {
