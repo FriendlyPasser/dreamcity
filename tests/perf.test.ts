@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createDemo } from '../src/core';
 import { newState, step } from '../src/sim';
 import { Vehicles } from '../src/vehicles';
@@ -39,6 +40,16 @@ test('stress counters include packed changes before transfer without counting th
   assert.ok(m.snap.buildings > 1000);
   assert.equal(m.snap.analysisBytes, buffers.reduce((sum, b) => sum+b.byteLength, 0));
   assert.equal(m.snap.transfer, 4+buffers.length);
+});
+
+test('dense commute budget: 30-day stress fingerprint', () => {
+  const { city, sim } = loadScenario('stress'), hash = createHash('sha256');
+  for (let day = 0; day < 30; day++) {
+    const { analysis: { traffic, food } } = step(city, sim);
+    hash.update([sim.pop, sim.jobs, sim.money, sim.rng, sim.commute, sim.happiness, traffic.employment.employed, food.stats.fed].join('|')+'\n');
+  }
+  // Fewer congestion claims and quantized routing costs shift route choices and the daily economy.
+  assert.equal(hash.digest('hex'), 'e5533e529d27873dd94397a631ab472afc422b6a6bbbfccc8b627a8a383f53ca');
 });
 
 test('path cache in Vehicles reuses findPath results while Traffic is unchanged', () => {

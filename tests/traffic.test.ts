@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { City, TERRACE1, TERRACE2 } from '../src/core';
 import { findPath, computeTraffic, roadAccess, congestedCost, LANE_CAPACITY, towardJobs } from '../src/traffic';
 import { motorRoad } from '../src/roads';
-import { analyze, newState } from '../src/sim';
+import { analyze, newState, step } from '../src/sim';
 const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) c.roads[y*128+x] = 1; };
 const uniform = () => new Float32Array(128*128).fill(1);
 test('compact commute routes preserve grid tile ties and flow, including after a road edit', () => {
@@ -114,6 +114,28 @@ test('a parallel road relieves a congested corridor', () => {
  assert.ok(after.flow[mid] < before.flow[mid]*.7, `${after.flow[mid]} vs ${before.flow[mid]}`);
  assert.ok(after.flow[24*128+45] > 0, 'traffic uses the new street');
  assert.ok(after.avgCommute < before.avgCommute);
+});
+test('dense commute allocation responds on the first day after a road is cut', () => {
+ const city = new City(128), sim = newState(7);
+ for (let y = 2; y < 86; y += 2) {
+  road(city, 10, y+1, 109, y+1);
+  for (let x = 10; x < 110; x++) city.place('cottage', x, y, 0, 0, { w: 1, d: 1, floors: 1 });
+ }
+ road(city, 10, 100, 70, 100);
+ const home = city.place('home', 10, 98)!;
+ const work = city.place('factory', 65, 101)!;
+ const before = step(city, sim).analysis.traffic;
+ assert.ok(before.employment.workers > 4200);
+ assert.ok(before.employment.homes.get(home.id)!.commuting > 0);
+ assert.ok(before.employment.filled.get(work.id)! > 0);
+ const cut = 100*city.size+40;
+ assert.ok(before.flow[cut] > 0);
+
+ city.roads[cut] = 0;
+ const after = step(city, sim).analysis.traffic;
+ assert.equal(after.employment.homes.get(home.id)!.gap, 'noRoute');
+ assert.equal(after.employment.filled.get(work.id), 0);
+ assert.equal(after.flow[cut], 0);
 });
 test('long commutes lower residential happiness', () => {
  const near = corridor(1), far = corridor(1);
