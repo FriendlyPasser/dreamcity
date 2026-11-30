@@ -217,6 +217,7 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
 
   const i0 = b.y * n + b.x;
   const bonus = healthBonus(b)+LIBRARY.bonus*(inp.library?.get(i0) ?? 0);
+  const penalty = GARBAGE.happyPenalty*trashRatio(b), sortingPenalty = inp.sorting ? GARBAGE.sortingPenalty : 0;
   const f = inp.supply[i0] >= 0 ? inp.supply[i0] : baseGoods;
   const d = inp.supplyDaily[i0] >= 0 ? inp.supplyDaily[i0] : 1;
   const ap = inp.supplyAppl[i0] >= 0 ? inp.supplyAppl[i0] : 1;
@@ -249,13 +250,16 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
     goods[i] = gScore;
     work[i] = wScore;
     joy[i] = clamp01(joyRaw + inp.moodBoost);
-    const baseValue = inp.garbageLand?.[i] || inp.landValue[i];
-    const cleanLiving = tileLiving(inp.coverage.utility[i], baseValue, pol, inp.noise[i], tr, sr, wEff, sh);
     const drag = tileSmogDrag(pol, sr)+commute;
-    const cleanHappy = clamp(weightedHappiness(cleanLiving, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, drag)+bonus);
     const dirtyHappy = clamp(weightedHappiness(liv, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, drag)+bonus);
-    const penalty = GARBAGE.happyPenalty*trashRatio(b), landDrag = Math.max(0, cleanHappy-dirtyHappy);
-    happiness[i] = clamp(dirtyHappy-Math.max(0, penalty-landDrag)-(inp.sorting ? GARBAGE.sortingPenalty : 0));
+    const baseValue = inp.garbageLand?.[i] || inp.landValue[i];
+    let landDrag = 0;
+    if (penalty > 0 && baseValue !== inp.landValue[i]) {
+     const cleanLiving = tileLiving(inp.coverage.utility[i], baseValue, pol, inp.noise[i], tr, sr, wEff, sh);
+     const cleanHappy = clamp(weightedHappiness(cleanLiving, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, drag)+bonus);
+     landDrag = Math.max(0, cleanHappy-dirtyHappy);
+    }
+    happiness[i] = clamp(dirtyHappy-Math.max(0, penalty-landDrag)-sortingPenalty);
    }
   }
  }
