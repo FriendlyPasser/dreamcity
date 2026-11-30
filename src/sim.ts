@@ -28,7 +28,7 @@ import { noChain, type ChainBalance, type ChainStats } from './goods';
 import { roadComponents, neighbours } from './traffic';
 import { roadSpec, isLevel, motorRoad } from './roads';
 import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, averageTransitFares, countTransitDay, noTransitBook, tramQuiet, recordLineRiders, type BusLine, type TransitPlan, type TransitBook } from './transit';
-import { City, createDemo, ZONE_OF, SERVICE_KINDS, TERRACE1, TERRACE2, housesPeople, offersJobs, isIndustry, isService, uses, occOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
+import { City, createDemo, ZONE_OF, SERVICE_KINDS, TERRACE1, TERRACE2, housesPeople, offersJobs, isIndustry, isService, uses, occOf, jobsOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
 import { commutePenalty, computeSatisfaction, noPopFlow, recordMoveOut, worstNeed, type NeedScores, type PopFlow } from './people';
@@ -456,10 +456,16 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
     && visitors.every((v, i) => v.from === prev.visitors[i].from && v.to === prev.visitors[i].to && v.n === prev.visitors[i].n)) {
   // Reuse through normal occupancy churn, but do not defer a large build or demolition.
   const limit = Math.max(1, Math.floor(prev.sites.size*.01));
-  let changes = 0, matched = 0, count = 0;
+  const workplaces = prev.traffic.employment.filled;
+  let changes = 0, matched = 0, count = 0, open = 0;
   for (const [id, b] of city.buildings) {
    const z = ZONE_OF[b.kind]; if (!z) continue;
-   count += Number(housesPeople(z))+Number(offersJobs(z));
+   const offers = offersJobs(z);
+   count += Number(housesPeople(z))+Number(offers);
+   if (offers && jobsOf(b) > 0) {
+    if (!workplaces.has(id)) { changes = limit+1; break; }
+    open++;
+   }
    const old = prev.sites.get(id);
    if (!old) changes++;
    else {
@@ -469,7 +475,7 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
    }
    if (changes > limit) break;
   }
-  if (count >= COMMUTE_REUSE_SITES && changes+prev.sites.size-matched <= limit) return copyTrafficBuffers(prev.traffic);
+  if (open === workplaces.size && count >= COMMUTE_REUSE_SITES && changes+prev.sites.size-matched <= limit) return copyTrafficBuffers(prev.traffic);
  }
  const traffic = computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, base, visitors, fare);
  const sites = prev?.sites ?? new Map<number, number>();

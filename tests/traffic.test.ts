@@ -154,6 +154,26 @@ test('dense commute reuse survives transfer and refreshes on the third day', () 
  }
  assert.ok(step(city, sim).analysis.traffic.employment.jobs < first.employment.jobs);
 });
+test('dense commute stops paying wages the day after a staffed workplace is abandoned', () => {
+ const { city, sim, home } = denseCorridor();
+ const work = city.place('factory', 65, 101)!;
+ work.occ = .1;
+ sim.rng = 1972;
+ const before = step(city, sim);
+ assert.ok(before.analysis.traffic.employment.filled.get(work.id)! > 0);
+ assert.ok(before.analysis.econ.homes.get(home.id)!.wages > 0);
+ assert.ok(before.removed.includes(work));
+ const after = step(city, sim).analysis;
+ assert.equal(after.econ.homes.get(home.id)!.wages, 0);
+ assert.ok(!after.traffic.employment.filled.has(work.id));
+});
+test('dense commute stops paying wages when the only workplace loses all its jobs', () => {
+ const { city, sim, home } = denseCorridor();
+ const work = city.place('factory', 65, 101)!;
+ assert.ok(step(city, sim).analysis.econ.homes.get(home.id)!.wages > 0);
+ work.occ = 0;
+ assert.equal(step(city, sim).analysis.econ.homes.get(home.id)!.wages, 0);
+});
 test('dense commute allocation includes a newly built workplace on the next step', () => {
  const { city, sim, home } = denseCorridor();
  assert.equal(step(city, sim).analysis.traffic.employment.homes.get(home.id)?.commuting, 0);
