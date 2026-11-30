@@ -5,7 +5,7 @@ import { MAP_SIZE, TERRACE1, TERRACE2, WATER } from '../src/core';
 import { createScenario, scenarioIds, SCENARIOS, stepScenario, type ScenarioId } from '../src/scenarios';
 import { analyze, step } from '../src/sim';
 import { decodeSaveFile, encodeSaveFile, readSave, toStored } from '../src/savefile';
-import { EN } from '../src/i18n/en';
+import { MESSAGES } from '../src/i18n/messages';
 import { SCENARIO_NAMES } from '../src/goals';
 import { roadComponents } from '../src/traffic';
 
@@ -21,7 +21,7 @@ test('the five starts are deterministic, legal saves, and begin with an unmet fi
  assert.equal(scenarioIds.length, 5);
  for (const id of scenarioIds) {
   const { city, sim } = createScenario(id), second = createScenario(id);
-  assert.ok(EN[SCENARIO_NAMES[id]], id);
+  assert.ok(MESSAGES[SCENARIO_NAMES[id]]?.en, id);
   assert.deepEqual(city.serialize(), second.city.serialize(), id);
   assert.deepEqual(sim, second.sim, id);
   assert.ok(sim.pop > 0, id);

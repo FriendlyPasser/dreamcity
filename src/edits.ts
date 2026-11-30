@@ -1,6 +1,6 @@
 // Player edits as plain commands. Pure and deterministic: the main thread applies them at once to its mirror for instant feedback,
 // the simulation worker applies the same command to the authoritative city, so both stay identical.
-import { zh, LOCALE, shown, LIST, paren } from './i18n';
+import { zh, LOCALE, LIST, paren } from './i18n';
 import { GARBAGE, WASTE, isWaste, type WasteKind } from './garbage';
 import { City, lPath, specs, cloneBuilding, yuan, uses, occOf, housesPeople, type Building, ZONE_OF, ZONE_NAME, SERVICE_COLOR, type CleanKind, type CultureKind, type Point, type Zone, type ServiceKind } from './core';
 import { TREE_COST, SERVICES, newBudgets, pinFree, type SimState, type Taxes } from './sim';
@@ -9,7 +9,7 @@ import { cleanDistrictName } from './districts';
 import { canUse, MILESTONES, unlockLevel } from './progress';
 import { normalizeCityName, cityShown } from './goals';
 import { resolveSoftEvent, forceEvent, softById, type Trace } from './events';
-import { zoneRule, roadRule, bridgeRule, roadPlanRule, expandRule, cellsRule, challengeById } from './challenges';
+import { zoneRule, roadPlanRule, expandRule, cellsRule, challengeById } from './challenges';
 import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './terrain';
 import { BLOCK } from './core';
 import { cloneTaxes, isTaxes } from './taxes';

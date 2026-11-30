@@ -151,7 +151,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   (b.thrivingDays??0)>=THRIVING_DAYS&&streetLayout(false).fronts.has(b.id)?{...b,shoppingFront:true}:b;
  function updateObjects(){
   const previousSeason=lastSeason,seasonChanged=lastSeason!==view.season;lastSeason=view.season;
-  for(const [id,s]of old)if(!view.sprites.has(id)||view.sprites.get(id)!.sprite.destroyed)fades.finish(id);
+  for(const id of old.keys())if(!view.sprites.has(id)||view.sprites.get(id)!.sprite.destroyed)fades.finish(id);
   if(view.camera.zoom<.42)farArt=true;else if(view.camera.zoom>.48)farArt=false;
   refreshSkyline();
   const facing=view.camera.facing??0,b=actions.visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${view.season}|${facing}|${farArt}|${skylineVersion}|${view.night>0||view.glow>0}`;

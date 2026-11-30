@@ -1,7 +1,6 @@
 import { BLOCK, housesPeople, residentsOf, ZONE_OF, type City } from './core';
 import { readAge } from './age';
 
-export const CHILD_DISTRICT_SHARE = .3, ELDER_DISTRICT_SHARE = .4, DISTRICT_GROUP_MIN = 8;
 export type DistrictAge = { population: number; children: number; adults: number; seniors: number };
 export const districtKey = (city: City, x: number, y: number) => Math.floor(y/BLOCK)*Math.ceil(city.size/BLOCK)+Math.floor(x/BLOCK);
 export function districtAges(city: City): Map<number, DistrictAge> {

@@ -1,7 +1,7 @@
 // Pure, deterministic loans and austerity state machine (#112 step 2).
 // No DOM, no worker imports. POJO data only (100% structuredClone-safe).
 import { zh } from './i18n';
-import { SERVICE_KINDS, type ServiceKind } from './core';
+import { SERVICE_KINDS } from './core';
 import type { SimState } from './sim';
 
 export type LoanTier = 'small' | 'medium' | 'large';

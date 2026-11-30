@@ -361,7 +361,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  document.querySelectorAll<HTMLInputElement>('[data-tax-ind]').forEach(i=>i.oninput=()=>{actions.edit({t:'taxes',taxes:setIndRate(view.sim.taxes,i.dataset.taxInd as IndTaxKey,Number(i.value))});actions.updateHud();});
  document.querySelectorAll<HTMLInputElement>('[data-budget]').forEach(i=>i.oninput=()=>{actions.edit({t:'budget',kind:i.dataset.budget as ServiceKind,budget:Number(i.value)/100});actions.updateHud();});
  document.querySelectorAll<HTMLSelectElement>('[data-funding]').forEach(i=>i.onchange=()=>{view.sound.click();act({t:'funding',key:i.dataset.funding as FundingKey,tier:i.value as Funding[FundingKey]});actions.updateHud();});
- $('#open-services').onclick=()=>{view.sound.click();actions.closeDrawers();openServices(view.city,view.sim,view.analysis);};
+ $('#open-services').onclick=()=>{view.sound.click();actions.closeDrawers();openServices(view.sim);};
  $('#open-ledger').onclick=()=>{view.sound.click();actions.closeDrawers();openLedger(view.city,view.sim,view.analysis);};
  $('#open-treasury').onclick=()=>{view.sound.click();actions.closeDrawers();openLedger(view.city,view.sim,view.analysis);focusTreasury();};
  let drag:{start:Point;end:Point}|null=null,picked:Building|undefined;
