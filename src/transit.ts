@@ -374,12 +374,28 @@ export class Seats {
   this.left = plan.lines.map(l => l.ok ? l.capacity : 0); this.riders = plan.lines.map(() => 0);
   this.segmentDeltas = recordSegments ? plan.lines.map(l => new Float64Array(l.path.length)) : [];
   this.rem = new Float64Array(plan.lines.length);
-  const lane = new Set(plan.lanes);
-  this.cum = plan.lines.map(l => {
+  this.cum = this.lineTimes(cost, roads);
+ }
+ private lineTimes(cost?: Float32Array, roads?: Uint8Array) {
+  const lane = new Set(this.plan.lanes);
+  return this.plan.lines.map(l => {
    const c = new Float64Array(l.path.length);
    for (let p = 1; p < l.path.length; p++) { const i = l.path[p], slow = cost && roads?.[i] && l.mode.usesRoad && !lane.has(i) ? 1+l.mode.jam*(cost[i]/roadSpec(roads[i]).time-1) : 1; c[p] = c[p-1]+l.mode.tileMinutes*slow; }
    return c;
   });
+ }
+ reprice(cost: Float32Array, roads: Uint8Array) {
+  const previous = this.cum, updated = this.lineTimes(cost, roads);
+  const delta = (k: number, from: number, to: number) => {
+   const line = this.plan.lines[k], a = line.at[from], b = line.at[to];
+   return Math.abs(updated[k][b]-updated[k][a])-Math.abs(previous[k][b]-previous[k][a]);
+  };
+  for (const trip of this.trips.values()) if (trip?.legs) {
+   const [a, b, c, d] = trip.legs;
+   trip.minutes += delta(trip.line, a, b);
+   if (trip.next >= 0) trip.minutes += delta(trip.next, c, d);
+  }
+  this.cum = updated;
  }
  // Minutes riding line k from its stop i to its stop j, with the stops served on the way.
  ride(k: number, i: number, j: number) { const l = this.plan.lines[k], c = this.cum[k]; return Math.abs(c[l.at[j]]-c[l.at[i]])+Math.abs(j-i)*l.mode.dwell; }

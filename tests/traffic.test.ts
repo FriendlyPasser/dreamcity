@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { City, TERRACE1, TERRACE2 } from '../src/core';
 import { findPath, computeTraffic, roadAccess, congestedCost, LANE_CAPACITY, towardJobs } from '../src/traffic';
 import { motorRoad } from '../src/roads';
-import { analyze, newState } from '../src/sim';
+import { analyze, newState, step } from '../src/sim';
 const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) c.roads[y*128+x] = 1; };
 const uniform = () => new Float32Array(128*128).fill(1);
 test('compact commute routes preserve grid tile ties and flow, including after a road edit', () => {
@@ -114,6 +114,98 @@ test('a parallel road relieves a congested corridor', () => {
  assert.ok(after.flow[mid] < before.flow[mid]*.7, `${after.flow[mid]} vs ${before.flow[mid]}`);
  assert.ok(after.flow[24*128+45] > 0, 'traffic uses the new street');
  assert.ok(after.avgCommute < before.avgCommute);
+});
+test('dense commute allocation responds on the first day after a road is cut', () => {
+ const city = new City(128), sim = newState(7);
+ for (let y = 2; y < 86; y += 2) {
+  road(city, 10, y+1, 109, y+1);
+  for (let x = 10; x < 110; x++) city.place('cottage', x, y, 0, 0, { w: 1, d: 1, floors: 1 });
+ }
+ road(city, 10, 100, 70, 100);
+ const home = city.place('home', 10, 98)!;
+ const work = city.place('factory', 65, 101)!;
+ const before = step(city, sim).analysis.traffic;
+ assert.ok(before.employment.workers > 4200);
+ assert.ok(before.employment.homes.get(home.id)!.commuting > 0);
+ assert.ok(before.employment.filled.get(work.id)! > 0);
+ const cut = 100*city.size+40;
+ assert.ok(before.flow[cut] > 0);
+
+ city.roads[cut] = 0;
+ const after = step(city, sim).analysis.traffic;
+ assert.equal(after.employment.homes.get(home.id)!.gap, 'noRoute');
+ assert.equal(after.employment.filled.get(work.id), 0);
+ assert.equal(after.flow[cut], 0);
+});
+test('dense commute loads and travel times include jobs assigned after the congestion round budget', () => {
+ const city = new City(128), y = 100;
+ for (let row = 2; row < 86; row += 2) {
+  road(city, 10, row+1, 109, row+1);
+  for (let x = 10; x < 110; x++) city.place('cottage', x, row, 0, 0, { w: 1, d: 1, floors: 1 });
+ }
+ road(city, 10, y, 60, y);
+ const home = city.place('home', 10, y-2)!;
+ for (const x of [20, 24, 28, 32, 36, 60]) assert.ok(city.place('factory', x, y+1));
+ const traffic = computeTraffic(city, roadAccess(city, 3), b => b.id === home.id ? 2_000 : 3, 3, b => b.x === 60 ? 600 : 10);
+ const trip = traffic.trips.find(t => t.to === y*128+60)!;
+ assert.equal(trip.n, 600);
+ assert.equal(traffic.flow[y*128+50], trip.n);
+ assert.equal(traffic.cost[y*128+50], Math.fround(congestedCost(trip.n)));
+ assert.ok(trip.minutes! > 30, 'the last trip is slower than free flow');
+ const minutes = traffic.trips.reduce((sum, t) => sum+t.n*t.minutes!, 0)/traffic.employment.homes.get(home.id)!.commuting;
+ assert.ok(Math.abs(traffic.commute.get(home.id)!-minutes) < 1e-9);
+});
+test('a bypass relieves the final dense commute bottleneck', () => {
+ const city = new City(128), y = 100;
+ for (let row = 2; row < 86; row += 2) {
+  road(city, 10, row+1, 109, row+1);
+  for (let x = 10; x < 110; x++) city.place('cottage', x, row, 0, 0, { w: 1, d: 1, floors: 1 });
+ }
+ road(city, 10, y, 60, y);
+ const home = city.place('home', 10, y-2)!;
+ assert.ok(city.place('factory', 60, y+1));
+ const commute = () => computeTraffic(city, roadAccess(city, 3), b => b.id === home.id ? 800 : 3, 3, () => 180);
+ const before = commute();
+ road(city, 12, y+4, 58, y+4); road(city, 12, y, 12, y+4); road(city, 58, y, 58, y+4);
+ const after = commute();
+ assert.equal(after.employment.employed, before.employment.employed);
+ assert.ok(after.flow[(y+4)*128+40] > 0, 'the bypass retains commuter flow');
+ assert.ok(after.flow[y*128+40] < before.flow[y*128+40], 'the original bottleneck carries fewer cars');
+ assert.ok(after.avgCommute < before.avgCommute, `${after.avgCommute} vs ${before.avgCommute} minutes`);
+});
+test('dense flow counts a trip once when congestion moves its workplace past the round budget', () => {
+ const city = new City(128), y = 100;
+ for (let row = 2; row < 86; row += 2) {
+  road(city, 10, row+1, 109, row+1);
+  for (let x = 10; x < 110; x++) city.place('cottage', x, row, 0, 0, { w: 1, d: 1, floors: 1 });
+ }
+ road(city, 54, y, 79, y);
+ const home = city.place('home', 64, y-2)!;
+ for (const x of [54, 75, 76, 77, 78, 79]) assert.ok(city.place('factory', x, y+1, 0, 0, { w: 1, d: 1, floors: 1 }));
+ const traffic = computeTraffic(city, roadAccess(city, 3), b => b.id === home.id ? 800 : 3, 3, b => b.x === 54 ? 240 : 10);
+ assert.equal(traffic.employment.employed, 290);
+ const west = traffic.trips.find(t => t.to === y*128+54)!;
+ assert.equal(west.n, 240);
+ assert.equal(traffic.flow[y*128+60], west.n);
+ const assigned = traffic.trips.reduce((sum, t) => sum+t.n*(Math.abs(t.to-t.from)+1), 0);
+ assert.equal(traffic.flow.reduce((sum, n) => sum+n, 0), assigned, 'every assigned car contributes once per tile on its path');
+});
+test('dense visitor traffic retains both parallel routes without adding extra cars', () => {
+ const city = new City(128), y = 100;
+ for (let row = 2; row < 86; row += 2) {
+  road(city, 10, row+1, 109, row+1);
+  for (let x = 10; x < 110; x++) city.place('cottage', x, row, 0, 0, { w: 1, d: 1, floors: 1 });
+ }
+ road(city, 10, y-2, 60, y-2); road(city, 10, y+2, 60, y+2);
+ road(city, 10, y-2, 10, y+2); road(city, 60, y-2, 60, y+2);
+ const trip = { from: y*128+10, to: y*128+60, n: 240 };
+ const { flow, employment } = computeTraffic(city, roadAccess(city, 3), () => 3, 3, () => 0, undefined, undefined, undefined, [trip]);
+ assert.equal(employment.employed, 0);
+ const north = flow[(y-2)*128+40], south = flow[(y+2)*128+40];
+ assert.ok(north > 0 && south > 0, `parallel flows: ${north}, ${south}`);
+ assert.equal(north+south, trip.n);
+ assert.equal(flow[trip.from], trip.n);
+ assert.equal(flow[trip.to], trip.n);
 });
 test('long commutes lower residential happiness', () => {
  const near = corridor(1), far = corridor(1);

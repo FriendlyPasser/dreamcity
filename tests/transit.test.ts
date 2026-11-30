@@ -49,6 +49,27 @@ test('transit: riders never exceed a line\'s seats; the rest drive', () => {
  assert.ok(t.transit.lines[0] <= 12 && t.transit.lines[0] > 0, `${t.transit.lines[0]}`);
  assert.ok(t.transit.riders < t.commuters);
 });
+test('dense commuter bus rides use final congestion on their boarded line', () => {
+ const city = new City(N), y = 100;
+ for (let row = 2; row < 86; row += 2) {
+  for (let x = 10; x < 110; x++) {
+   city.roads[(row+1)*N+x] = 1;
+   city.place('cottage', x, row, 0, 0, { w: 1, d: 1, floors: 1 });
+  }
+ }
+ for (let x = 10; x <= 60; x++) city.roads[y*N+x] = 1;
+ const home = city.place('home', 10, y-2)!;
+ for (const x of [20, 24, 28, 32, 36, 60]) assert.ok(city.place('factory', x, y+1));
+ const a = city.place('stop', 10, y+1, 2)!, b = city.place('stop', 60, y-1, 2)!;
+ const plan = planTransit(city, [{ id: 1, name: '1 路', color: LINE_COLORS[0], stops: [a.id, b.id], vehicles: 4 }]);
+ const traffic = computeTraffic(city, roadAccess(city, 3), b => b.id === home.id ? 2_000 : 3, 3, b => b.x === 60 ? 600 : 10, undefined, plan);
+ const { bus, commuting, minutes } = traffic.employment.homes.get(home.id)!;
+ assert.ok(bus > 0, 'the late workplace has bus riders');
+ const ride = new Seats(plan, traffic.cost, city.roads).trip(y*N+10, y*N+60)!;
+ const driveMinutes = traffic.trips.reduce((sum, t) => sum+t.n*t.minutes!, 0);
+ const expected = (driveMinutes+bus*ride.minutes)/commuting;
+ assert.ok(Math.abs(minutes-expected) < 1e-9, `${minutes} vs final-cost commute ${expected}`);
+});
 test('bus fare tiers change boardings and receipts; the subsidy is a separate expense', () => {
  const { c, a, b } = corridor(), access = roadAccess(c, 3);
  const plan = planTransit(c, [{ id: 1, name: '1 路', color: LINE_COLORS[0], stops: [a, b], vehicles: 8 }]);

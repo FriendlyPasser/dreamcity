@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createDemo } from '../src/core';
 import { newState, step } from '../src/sim';
 import { Vehicles } from '../src/vehicles';
@@ -39,6 +40,16 @@ test('stress counters include packed changes before transfer without counting th
   assert.ok(m.snap.buildings > 1000);
   assert.equal(m.snap.analysisBytes, buffers.reduce((sum, b) => sum+b.byteLength, 0));
   assert.equal(m.snap.transfer, 4+buffers.length);
+});
+
+test('dense commute budget: 30-day stress fingerprint', () => {
+  const { city, sim } = loadScenario('stress'), hash = createHash('sha256');
+  for (let day = 0; day < 30; day++) {
+    const { analysis: { traffic, food } } = step(city, sim);
+    hash.update([sim.pop, sim.jobs, sim.money, sim.rng, sim.commute, sim.happiness, traffic.employment.employed, food.stats.fed].join('|')+'\n');
+  }
+  // Final resident and visitor loads retain sampled route splits without adding sampled trips to the totals.
+  assert.equal(hash.digest('hex'), 'c9a9bbbadd65a6d878c18375412c12c96377103e1450b070646accf08f208585');
 });
 
 test('path cache in Vehicles reuses findPath results while Traffic is unchanged', () => {

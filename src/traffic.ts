@@ -2,7 +2,7 @@
 import { City, ZONE_OF, TERRACE1, housesPeople, offersJobs, residentsOf, jobsOf, roadConnected, isRoadRamp, type Building, type WealthTier } from './core';
 import { readAge, workforceShareOf } from './age';
 import { ROAD_LEVELS, roadSpec } from './roads';
-import { Seats, busFlow, captiveTransitShare, type TransitPlan } from './transit';
+import { Seats, busFlow, captiveTransitShare, type TransitPlan, type TransitTrip } from './transit';
 import type { Funding } from './funding';
 import { wealthTierOf } from './wealth';
 import { educationOf, techWorkers } from './education';
@@ -76,6 +76,7 @@ class Heap {
  private k = new Float64Array(256); private v = new Int32Array(256);
  size = 0;
  key = 0;
+ reset() { this.size = 0; }
  push(key: number, val: number) {
   let i = this.size++;
   if (i === this.k.length) {
@@ -100,6 +101,42 @@ class Heap {
    k[i] = lk; v[i] = lv;
   }
   return top; }
+}
+// Quantized weights fit a circular queue wider than the most expensive single road step.
+const ROUTE_COST_SCALE = 64;
+const MAX_ROUTE_STEP = Math.max(...Object.values(ROAD_LEVELS).map(r => r.time*(r.capacity ? MAX_SLOWDOWN : 1)))*RAMP_PENALTY;
+const ROUTE_COST_BUCKETS = 2**Math.ceil(Math.log2(1+Math.round(MAX_ROUTE_STEP*ROUTE_COST_SCALE)));
+const ROUTE_COST_MASK = ROUTE_COST_BUCKETS-1;
+class CostBuckets {
+ private readonly heads = new Int32Array(ROUTE_COST_BUCKETS).fill(-1);
+ private values: Int32Array;
+ private next: Int32Array;
+ private write = 0;
+ private cursor = 0;
+ size = 0;
+ key = 0;
+ constructor(size: number) { this.values = new Int32Array(size || 1); this.next = new Int32Array(size || 1); }
+ reset() { this.heads.fill(-1); this.cursor = this.write = this.size = 0; }
+ push(key: number, value: number) {
+  const i = this.write++, bucket = (key*ROUTE_COST_SCALE)&ROUTE_COST_MASK;
+  if (i === this.values.length) {
+   const values = new Int32Array(i*2), next = new Int32Array(i*2);
+   values.set(this.values); next.set(this.next);
+   this.values = values; this.next = next;
+  }
+  this.size++;
+  this.values[i] = value;
+  this.next[i] = this.heads[bucket];
+  this.heads[bucket] = i;
+ }
+ pop() {
+  let bucket = this.cursor&ROUTE_COST_MASK, i = this.heads[bucket];
+  while (i < 0) { bucket = ++this.cursor&ROUTE_COST_MASK; i = this.heads[bucket]; }
+  this.key = this.cursor/ROUTE_COST_SCALE;
+  this.heads[bucket] = this.next[i];
+  this.size--;
+  return this.values[i];
+ }
 }
 // Nearest road tile for every tile within reach (grid BFS), -1 otherwise.
 export function roadAccess(city: City, reach: number, passable = (level: number) => !!level) {
@@ -141,15 +178,15 @@ export function towardJobs(city: City, cost: Float32Array, sources: number[], ta
  const { dist, next, src, walk } = scratch;
  return { dist, next, src, walk };
 }
-function routeScratch(size: number) {
- return { dist: new Float64Array(size), next: new Int32Array(size).fill(-1), src: new Int32Array(size).fill(-1), walk: new Uint8Array(size), wanted: new Uint8Array(size), heap: new Heap() };
+function routeScratch(size: number, bucketed = false) {
+ return { dist: new Float64Array(size), next: new Int32Array(size).fill(-1), src: new Int32Array(size).fill(-1), walk: new Uint8Array(size), wanted: new Uint8Array(size), heap: bucketed ? new CostBuckets(size) : new Heap() };
 }
 type RouteScratch = ReturnType<typeof routeScratch>;
 // In reused scratch, path metadata is valid only where distance is finite.
 function towardJobsOn(city: City, { offsets, edges, levels: roads, index }: RoutingGraph, cost: Float32Array, sources: number[], wanted: Uint8Array, pending: number, scratch: RouteScratch) {
  const { dist, next, src, walk, heap } = scratch;
  const n = city.size;
- dist.fill(Infinity); heap.size = 0;
+ dist.fill(Infinity); heap.reset();
  for (const tile of sources) {
   const s = index ? index[tile] : tile;
   if (dist[s] > 0) { dist[s] = 0; next[s] = -1; src[s] = s; walk[s] = Number(roads[s] === 4); heap.push(0, s); }
@@ -263,6 +300,10 @@ export type Employment = {
 // until no job is filled. That always ends: every round with a claim fills at least one job, and either fills every claimant
 // or empties at least one workplace.
 const FLOW_ALLOC_ROUNDS = 24;
+// Bound the cost of estimating congestion at scale. The final job allocation is still exhaustive.
+const DENSE_COMMUTE_SITES = 4_000;
+const DENSE_FLOW_PASSES = 2;
+const DENSE_FLOW_ALLOC_ROUNDS = 5;
 type Home = { id: number; a: number; routeAt: number; workers: number; left: number; comp: number; minutes: number; commuting: number; internal: number; bus: number; by: number[]; wealth: WealthTier; edu: number; tech: number; captive: number; parking: number; transitFare: number };
 type Work = { id: number; a: number; jobs: number; left: number; z: number; parking: number };
 function siftClaims(homes: Home[], i: number, compare: (a: Home, b: Home) => number) {
@@ -274,19 +315,66 @@ function siftClaims(homes: Home[], i: number, compare: (a: Home, b: Home) => num
  }
  homes[i] = home;
 }
+type SampledRoutes = Map<number, number[]>;
+class FinalCommutes {
+ readonly flow: Float32Array;
+ private readonly paths: { tiles: number[]; home: Home; people: number; trip?: Trip & { minutes: number } }[] = [];
+ private readonly rides: { home: Home; people: number; trip: TransitTrip }[] = [];
+ private readonly offsets: number[];
+ constructor(size: number, private readonly samples: SampledRoutes[]) {
+  this.flow = new Float32Array(size);
+  this.offsets = new Array(samples.length+2).fill(0);
+ }
+ add(home: Home, people: number, route: RouteScratch, tiles?: Uint32Array, trip?: Trip & { minutes: number }, key?: number) {
+  const path: number[] = [];
+  for (let i = home.routeAt; i >= 0; i = route.next[i]) path.push(tiles ? tiles[i] : i);
+  if (!trip) { this.paths.push({ tiles: path, home, people }); return; }
+  const choices = [path];
+  for (const sample of this.samples) {
+   const alternative = sample.get(key!);
+   if (alternative) choices.push(alternative);
+  }
+  const count = choices.length, share = Math.floor(people/count), extra = people%count, offset = this.offsets[count];
+  this.offsets[count] = (offset+extra)%count;
+  for (let i = 0; i < count; i++) {
+   const tiles = choices[(offset+i)%count], assigned = share+Number(i < extra);
+   if (!assigned) continue;
+   for (const tile of tiles) this.flow[tile] += assigned;
+   this.paths.push({ tiles, home, people: assigned, trip });
+  }
+ }
+ addRide(home: Home, people: number, trip: TransitTrip) {
+  this.rides.push({ home, people, trip });
+ }
+ settle(cost: Float32Array) {
+  for (const { tiles, home, people, trip } of this.paths) {
+   let distance = 0;
+   for (let i = 1; i < tiles.length; i++) distance += cost[tiles[i]];
+   const minutes = (BASE_COMMUTE+distance*MINUTES_PER_TILE)*people;
+   home.minutes += minutes;
+   if (trip) trip.minutes += minutes;
+  }
+  for (const { home, people, trip } of this.rides) home.minutes += people*trip.minutes;
+ }
+}
 // Fill jobs on the given travel costs. Deterministic: homes are visited by building id; each round every unfilled workplace
 // pulls the homes whose nearest open workplace it is, closest first (ties by id), until its jobs run out; full workplaces drop
 // out and the rest look again. Mixed-use residents first take their own building's shop jobs (no commute).
 // A home claims one workplace per round, so a big home among many small shops needs many rounds: maxRounds caps that only for
 // the approximate congestion rounds, never for the final count (a cap there would call reachable open jobs "no job").
 // seats: bus lines with room (#57); commuters who board leave the road flow and the vehicle trips.
-function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Home[], works: Work[], comp: Int32Array, flow: Float32Array | null, scratch: RouteScratch, altScratch: () => RouteScratch, maxRounds = Infinity, seats: Seats | null = null) {
+function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Home[], works: Work[], comp: Int32Array, flow: Float32Array | null, scratch: RouteScratch, altScratch: () => RouteScratch, maxRounds = Infinity, seats: Seats | null = null, actual?: FinalCommutes, sample?: SampledRoutes) {
  const tiles = graph.tiles;
  const routeCost = tiles ? new Float32Array(tiles.length) : cost;
- if (tiles) for (let i = 0; i < tiles.length; i++) routeCost[i] = cost[tiles[i]];
+ if (tiles) {
+  const buckets = scratch.heap instanceof CostBuckets;
+  for (let i = 0; i < tiles.length; i++) routeCost[i] = buckets ? Math.round(cost[tiles[i]]*ROUTE_COST_SCALE)/ROUTE_COST_SCALE : cost[tiles[i]];
+ }
  for (const h of homes) { h.left = h.workers; h.minutes = 0; h.commuting = 0; h.internal = 0; h.bus = 0; h.transitFare = 0; h.by = new Array(10).fill(0); }
- const boardHome = (h: Home, ride: { n: number; minutes: number; fare: number }) => {
-  h.minutes += ride.minutes*ride.n; h.bus += ride.n; h.transitFare += ride.fare*ride.n;
+ const boardHome = (h: Home, to: number, ride: { n: number; minutes: number; fare: number }) => {
+  if (actual) actual.addRide(h, ride.n, seats!.trip(h.a, to)!);
+  else h.minutes += ride.minutes*ride.n;
+  h.bus += ride.n; h.transitFare += ride.fare*ride.n;
  };
  const mixed = new Map<number, Work>(), byTile = new Map<number, Work[]>(), trips = new Map<number, Trip & { minutes: number }>(), walks = new Map<number, Trip>();
  let hasTech = false;
@@ -339,18 +427,34 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
      w.left -= t; h.left -= t; h.commuting += t; h.by[w.z] += t; filledNow += t;
      const parking = Math.max(h.parking, w.parking);
      const distance = r.dist[h.routeAt], minutes = BASE_COMMUTE+distance*MINUTES_PER_TILE, bus = seats?.board(h.a, s, t, distance, h.wealth, h.captive, parking), drive = t-(bus?.n ?? 0);
-     h.minutes += minutes*drive; if (bus) boardHome(h, bus);
+     if (!actual) h.minutes += minutes*drive;
+     if (bus) boardHome(h, s, bus);
      if (!drive) return;
      if (r.walk[h.routeAt]) {
       if (!flow) {
        const key = h.a*city.roads.length+s, walk = walks.get(key);
        if (walk) walk.n += drive; else walks.set(key, { from: h.a, to: s, n: drive });
+       actual?.add(h, drive, r, tiles);
       }
       return;
      }
-     if (flow) for (let x = h.routeAt; x >= 0; x = r.next[x]) flow[tiles ? tiles[x] : x] += drive;
-     else {
-      const key = h.a*city.roads.length+s, trip = trips.get(key); if (trip) trip.n += drive; else trips.set(key, { from: h.a, to: s, n: drive, minutes });
+     if (flow) {
+      let path: number[] | undefined;
+      if (sample) {
+       const key = h.a*city.roads.length+s;
+       if (!sample.has(key)) sample.set(key, path = []);
+      }
+      for (let x = h.routeAt; x >= 0; x = r.next[x]) {
+       const i = tiles ? tiles[x] : x;
+       flow[i] += drive;
+       path?.push(i);
+      }
+     } else {
+      const key = h.a*city.roads.length+s;
+      let trip = trips.get(key);
+      if (trip) trip.n += drive;
+      else trips.set(key, trip = { from: h.a, to: s, n: drive, minutes: actual ? 0 : minutes });
+      actual?.add(h, drive, r, tiles, trip, key);
      }
    };
    if (worksHere.length === 1 && worksHere[0].z !== 7 && list.length >= 16) {
@@ -391,7 +495,7 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
     const count = Math.min(w.left, h.left, h.tech-h.by[7]); if (count <= 0) break;
     const bus = seats.board(h.a, a, count, Infinity, h.wealth, h.captive); if (!bus) break;
     w.left -= bus.n; h.left -= bus.n; h.commuting += bus.n; h.by[7] += bus.n;
-    boardHome(h, bus);
+    boardHome(h, a, bus);
    }
   }
   for (const h of homes) {
@@ -404,7 +508,7 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
     const room = w.left; if (!room || !h.left) continue;
     const bus = seats.board(h.a, a, Math.min(room, h.left), Infinity, h.wealth, h.captive); if (!bus) continue;
     w.left -= bus.n; h.left -= bus.n; h.commuting += bus.n; h.by[w.z] += bus.n;
-    boardHome(h, bus);
+    boardHome(h, a, bus);
    }
   }
  }
@@ -421,28 +525,38 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  const n = city.size, N = n*n, homes: Home[] = [], works: Work[] = [];
  const nursery = nurseryCoverage(city);
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
- let supply = 0, roadOnly = true;
+ let supply = 0, roadOnly = true, commuteSites = 0;
  for (const id of ids) {
   const b = city.buildings.get(id)!, z = ZONE_OF[b.kind]; if (!z) continue;
   const a = buildingAccess(city, b, access);
   if (a >= 0 && !city.roads[a]) roadOnly = false;
   const p = parkingPenalty(b);
-  if (housesPeople(z)) { const w = Math.round(residents(b)*workforceShareOf(b, nursery.get(b.y*n+b.x))), tier = wealthTierOf(b); if (w > 0) { const edu = educationOf(b); homes.push({ id, a, routeAt: a, workers: w, left: w, comp: a >= 0 ? comp[a] : -1, minutes: 0, commuting: 0, internal: 0, bus: 0, by: [], wealth: tier, edu, tech: techWorkers(w, edu), captive: captiveTransitShare(readAge(b), tier), parking: p, transitFare: 0 }); } }
-  if (offersJobs(z)) { const j = Math.max(0, Math.round(jobs(b))); supply += j; if (j > 0) works.push({ id, a, jobs: j, left: j, z, parking: p }); }
+  if (housesPeople(z)) { const w = Math.round(residents(b)*workforceShareOf(b, nursery.get(b.y*n+b.x))), tier = wealthTierOf(b); if (w > 0) { const edu = educationOf(b); homes.push({ id, a, routeAt: a, workers: w, left: w, comp: a >= 0 ? comp[a] : -1, minutes: 0, commuting: 0, internal: 0, bus: 0, by: [], wealth: tier, edu, tech: techWorkers(w, edu), captive: captiveTransitShare(readAge(b), tier), parking: p, transitFare: 0 }); if (a >= 0) commuteSites++; } }
+  if (offersJobs(z)) { const j = Math.max(0, Math.round(jobs(b))); supply += j; if (j > 0) { works.push({ id, a, jobs: j, left: j, z, parking: p }); if (a >= 0) commuteSites++; } }
  }
  const grid = roadAdjacency(city), graph = roadOnly ? compactRoads(grid) : grid;
  if (graph.index) for (const h of homes) if (h.a >= 0) h.routeAt = graph.index[h.a];
- const scratch = routeScratch(graph.levels.length);
+ const dense = commuteSites >= DENSE_COMMUTE_SITES, bucketed = dense && !!graph.tiles;
+ const scratch = routeScratch(graph.levels.length, bucketed);
  let alt: RouteScratch | undefined, localVisitors: RouteScratch | undefined;
- const altScratch = () => alt ??= routeScratch(graph.levels.length);
- const carryVisitors = (seats: Seats | null, cost: Float32Array, flow: Float32Array | null) => {
+ const altScratch = () => alt ??= routeScratch(graph.levels.length, bucketed);
+ const visitorSamples: (number[] | undefined)[][] = [];
+ const carryVisitors = (seats: Seats | null, cost: Float32Array, flow: Float32Array | null, sample?: (number[] | undefined)[], final = false) => {
   if (!visitors.length || (!seats && !flow)) return;
   const paths = visitorPathsOn(city, grid, cost, visitors, graph === grid ? scratch : (localVisitors ??= routeScratch(N)));
   for (let k = 0; k < visitors.length; k++) {
    const t = visitors[k], route = paths[k];
    if (!isFinite(route.distance)) continue;
    const boarded = seats?.board(t.from, t.to, t.n, route.distance)?.n ?? 0;
-   if (flow && !route.tiles.some(i => city.roads[i] === 4)) for (const i of route.tiles) flow[i] += t.n-boarded;
+   const cars = t.n-boarded;
+   if (!flow || cars <= 0 || route.tiles.some(i => city.roads[i] === 4)) continue;
+   if (sample) sample[k] = route.tiles;
+   if (final) {
+    const choices = [route.tiles];
+    for (const pass of visitorSamples) if (pass[k]) choices.push(pass[k]!);
+    const share = cars/choices.length;
+    for (const tiles of choices) for (const i of tiles) flow[i] += share;
+   } else for (const i of route.tiles) flow[i] += cars;
   }
  };
  const cost = new Float32Array(N), flow = new Float32Array(N), bus = transit?.lines.some(l => l.ok) ? transit : null;
@@ -451,19 +565,39 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  const ramp = hasTerrace ? new Uint8Array(N) : null;
  if (ramp) for (let i = 0; i < N; i++) if (city.roads[i] && isRoadRamp(city, i)) ramp[i] = 1;
  for (let i = 0; i < N; i++) if (city.roads[i]) { const c = base?.[i] ? congestedCost(base[i], city.roads[i], lane[i]===1) : roadSpec(city.roads[i]).time; cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c; }
+ const passes = dense ? Math.min(DENSE_FLOW_PASSES, rounds) : rounds;
+ const samples: SampledRoutes[] = [];
  // Method of successive averages: reassign on congested costs and blend, so traffic spreads over parallel routes.
- for (let r = 1; r <= rounds; r++) {
+ for (let r = 1; r <= passes; r++) {
   const round = new Float32Array(N);
   const seats = bus ? new Seats(bus, cost, city.roads, fare, false) : null;
-  allocate(city, graph, cost, homes, works, comp, round, scratch, altScratch, FLOW_ALLOC_ROUNDS, seats);
-  carryVisitors(seats, cost, round);
+  const sample = dense ? new Map<number, number[]>() : undefined;
+  if (sample) samples.push(sample);
+  allocate(city, graph, cost, homes, works, comp, round, scratch, altScratch, dense ? DENSE_FLOW_ALLOC_ROUNDS : FLOW_ALLOC_ROUNDS, seats, undefined, sample);
+  const visitorSample = dense && visitors.length ? new Array<number[] | undefined>(visitors.length) : undefined;
+  if (visitorSample) visitorSamples.push(visitorSample);
+  carryVisitors(seats, cost, round, visitorSample);
   if (bus) busFlow(bus, round);
   for (let i = 0; i < N; i++) { flow[i] += (round[i]-flow[i])/r; if (city.roads[i]) { const c = congestedCost(base?.[i] ? flow[i]+base[i] : flow[i], city.roads[i], lane[i]===1); cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c; } }
  }
- if (base) for (let i = 0; i < N; i++) if (base[i]) flow[i] += base[i];
- const seats = bus ? new Seats(bus, cost, city.roads, fare) : null, final = allocate(city, graph, cost, homes, works, comp, null, scratch, altScratch, Infinity, seats);
+ // Samples provide alternative paths, not traffic. Only the final assignment contributes commuters to the reported loads.
+ const actual = samples.length ? new FinalCommutes(N, samples) : undefined;
+ const seats = bus ? new Seats(bus, cost, city.roads, fare) : null, final = allocate(city, graph, cost, homes, works, comp, null, scratch, altScratch, Infinity, seats, actual);
  const residentRiders = seats?.total ?? 0, residentTransfers = seats?.transfers ?? 0;
- carryVisitors(seats, cost, null);
+ carryVisitors(seats, cost, actual?.flow ?? null, undefined, !!actual);
+ if (actual && bus) busFlow(bus, actual.flow);
+ if (actual) {
+  for (let i = 0; i < N; i++) {
+   flow[i] = actual.flow[i]+(base?.[i] ?? 0);
+   if (city.roads[i]) {
+    const c = congestedCost(flow[i], city.roads[i], lane[i] === 1);
+    cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c;
+   }
+  }
+  seats?.reprice(cost, city.roads);
+  actual.settle(cost);
+  for (const trip of final.trips) trip.minutes /= trip.n;
+ } else if (base) for (let i = 0; i < N; i++) if (base[i]) flow[i] += base[i];
  const commute = new Map<number, number>(), homeJobs = new Map<number, HomeJobs>();
  let total = 0, people = 0, internal = 0, noJob = 0, noRoute = 0, noRoad = 0, workers = 0;
  for (const h of homes) {
