@@ -48,8 +48,8 @@ test('dense commute budget: 30-day stress fingerprint', () => {
     const { analysis: { traffic, food } } = step(city, sim);
     hash.update([sim.pop, sim.jobs, sim.money, sim.rng, sim.commute, sim.happiness, traffic.employment.employed, food.stats.fed].join('|')+'\n');
   }
-  // Fewer congestion claims and quantized routing costs shift route choices and the daily economy.
-  assert.equal(hash.digest('hex'), 'e5533e529d27873dd94397a631ab472afc422b6a6bbbfccc8b627a8a383f53ca');
+  // Dense routes use bounded congestion estimates, then final trip loads determine commute times and affect the economy.
+  assert.equal(hash.digest('hex'), '6ab335564df8ddfe544d9cfb9b36199ff7f146afb8d5ca7e9bad159f619694fd');
 });
 
 test('path cache in Vehicles reuses findPath results while Traffic is unchanged', () => {
