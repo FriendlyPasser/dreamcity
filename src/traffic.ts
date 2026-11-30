@@ -2,7 +2,7 @@
 import { City, ZONE_OF, TERRACE1, housesPeople, offersJobs, residentsOf, jobsOf, roadConnected, isRoadRamp, type Building, type WealthTier } from './core';
 import { readAge, workforceShareOf } from './age';
 import { ROAD_LEVELS, roadSpec } from './roads';
-import { Seats, busFlow, captiveTransitShare, type TransitPlan } from './transit';
+import { Seats, busFlow, captiveTransitShare, type TransitPlan, type TransitTrip } from './transit';
 import type { Funding } from './funding';
 import { wealthTierOf } from './wealth';
 import { educationOf, techWorkers } from './education';
@@ -320,6 +320,7 @@ class FinalCommutes {
  readonly lateFlow: Float32Array;
  private readonly tiles: number[] = [];
  private readonly paths: { end: number; home: Home; people: number; trip?: Trip & { minutes: number } }[] = [];
+ private readonly rides: { home: Home; people: number; trip: TransitTrip }[] = [];
  constructor(size: number) {
   this.earlyFlow = new Float32Array(size);
   this.lateFlow = new Float32Array(size);
@@ -333,6 +334,9 @@ class FinalCommutes {
   }
   this.paths.push({ end: this.tiles.length, home, people, trip });
  }
+ addRide(home: Home, people: number, trip: TransitTrip) {
+  this.rides.push({ home, people, trip });
+ }
  settle(cost: Float32Array) {
   let start = 0;
   for (const { end, home, people, trip } of this.paths) {
@@ -343,6 +347,7 @@ class FinalCommutes {
    if (trip) trip.minutes += minutes;
    start = end;
   }
+  for (const { home, people, trip } of this.rides) home.minutes += people*trip.minutes;
  }
 }
 // Fill jobs on the given travel costs. Deterministic: homes are visited by building id; each round every unfilled workplace
@@ -359,8 +364,10 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
   for (let i = 0; i < tiles.length; i++) routeCost[i] = buckets ? Math.round(cost[tiles[i]]*ROUTE_COST_SCALE)/ROUTE_COST_SCALE : cost[tiles[i]];
  }
  for (const h of homes) { h.left = h.workers; h.minutes = 0; h.commuting = 0; h.internal = 0; h.bus = 0; h.transitFare = 0; h.by = new Array(10).fill(0); }
- const boardHome = (h: Home, ride: { n: number; minutes: number; fare: number }) => {
-  h.minutes += ride.minutes*ride.n; h.bus += ride.n; h.transitFare += ride.fare*ride.n;
+ const boardHome = (h: Home, to: number, ride: { n: number; minutes: number; fare: number }) => {
+  if (actual) actual.addRide(h, ride.n, seats!.trip(h.a, to)!);
+  else h.minutes += ride.minutes*ride.n;
+  h.bus += ride.n; h.transitFare += ride.fare*ride.n;
  };
  const mixed = new Map<number, Work>(), byTile = new Map<number, Work[]>(), trips = new Map<number, Trip & { minutes: number }>(), walks = new Map<number, Trip>();
  let hasTech = false;
@@ -414,7 +421,7 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
      const parking = Math.max(h.parking, w.parking);
      const distance = r.dist[h.routeAt], minutes = BASE_COMMUTE+distance*MINUTES_PER_TILE, bus = seats?.board(h.a, s, t, distance, h.wealth, h.captive, parking), drive = t-(bus?.n ?? 0);
      if (!actual) h.minutes += minutes*drive;
-     if (bus) boardHome(h, bus);
+     if (bus) boardHome(h, s, bus);
      if (!drive) return;
      if (r.walk[h.routeAt]) {
       if (!flow) {
@@ -471,7 +478,7 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
     const count = Math.min(w.left, h.left, h.tech-h.by[7]); if (count <= 0) break;
     const bus = seats.board(h.a, a, count, Infinity, h.wealth, h.captive); if (!bus) break;
     w.left -= bus.n; h.left -= bus.n; h.commuting += bus.n; h.by[7] += bus.n;
-    boardHome(h, bus);
+    boardHome(h, a, bus);
    }
   }
   for (const h of homes) {
@@ -484,7 +491,7 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
     const room = w.left; if (!room || !h.left) continue;
     const bus = seats.board(h.a, a, Math.min(room, h.left), Infinity, h.wealth, h.captive); if (!bus) continue;
     w.left -= bus.n; h.left -= bus.n; h.commuting += bus.n; h.by[w.z] += bus.n;
-    boardHome(h, bus);
+    boardHome(h, a, bus);
    }
   }
  }
@@ -556,6 +563,7 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
     cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c;
    }
   }
+  seats?.reprice(cost, city.roads);
   actual.settle(cost);
   for (const trip of final.trips) trip.minutes /= trip.n;
  } else if (base) for (let i = 0; i < N; i++) if (base[i]) flow[i] += base[i];
