@@ -181,7 +181,7 @@ for (const mode of ['bus', 'tram'] as const) test(`metro ↔ ${mode} transfers u
 test('save 41 round-trip, v40 migration, tunnel validation and empty state', () => {
  const { c, ma, mb, tunnels } = corridor(), s = { ...state(), tunnels, lines: [metro([ma, mb])], nextLine: 2 };
  const raw = toStored({ city: c.serialize(), sim: s, savedAt: 1 }), back = readSave(raw);
- assert.equal(SAVE_VERSION, 59); assert.deepEqual(back.sim.tunnels, tunnels); assert.deepEqual(back.sim.lines, s.lines);
+ assert.equal(SAVE_VERSION, 60); assert.deepEqual(back.sim.tunnels, tunnels); assert.deepEqual(back.sim.lines, s.lines);
  assert.deepEqual(decodeSaveFile(encodeSaveFile({ city: c.serialize(), sim: s, savedAt: 1 })).sim.tunnels, tunnels);
  assert.equal(back.city.buildings.find(b => b.id === ma)!.kind, 'metrostation');
  const old = structuredClone(raw); old.version = 40; delete (old.sim as Partial<typeof s>).tunnels;

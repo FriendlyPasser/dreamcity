@@ -11,7 +11,8 @@ import { UNIVERSITY } from './university';
 import { AIRPORT } from './airport';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
 import { nearWater } from './terrain';
-import { computeTraffic, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type TrafficReprice, type HomeJobs, type Trip } from './traffic';
+import { computeTraffic, restoreCommutePricing, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type TrafficReprice, type HomeJobs, type Trip } from './traffic';
+import { packCommute, unpackCommute, type CommuteSite } from './commutesave';
 import { stepChallenge, limitsOf } from './challenges';
 import { stepScenario, type ScenarioId } from './scenarios';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
@@ -506,6 +507,40 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
  return traffic;
 }
 const ANALYSIS_CACHE = new WeakMap<City, AnalysisCache>();
+
+export function serializeSimulationCity(city: City, state: SimState) {
+ const data = city.serialize(), cache = ANALYSIS_CACHE.get(city), prev = cache?.commute;
+ if (!cache || !prev || prev.state !== state || !prev.settledCells || prev.plan !== cache.transitPlan
+     || state.day <= prev.day || state.day-prev.day >= COMMUTE_REFRESH_DAYS || state.day%COMMUTE_REFRESH_DAYS === 0
+     || !sameU8(city.roads, cache.roads) || !sameU8(city.terrain, cache.accessTerrain)
+     || !sameI32(city.cells, prev.settledCells) || transitSignature(city, state) !== cache.transitKey) return data;
+ const sites: CommuteSite[] = [];
+ for (const [id, i] of prev.sites) {
+  const g = prev.geometry;
+  sites.push([id, g[i], g[i+1], g[i+2], g[i+3], g[i+4], g[i+5]]);
+ }
+ data.commute = packCommute({ day: prev.day, sites, transitKey: cache.transitKey, fare: prev.fare, visitors: prev.visitors,
+  canImport: prev.canImport, base: prev.base, traffic: prev.traffic, pricing: prev.reprice?.snapshot() }, city.size);
+ return data;
+}
+
+function restoreDailyCommute(city: City, state: AnalysisState, cache: AnalysisCache, plan: TransitPlan) {
+ const bytes = city.takeCommute(), day = state.day;
+ if (!bytes || day === undefined || day%COMMUTE_REFRESH_DAYS === 0) return;
+ let saved: ReturnType<typeof unpackCommute>;
+ try { saved = unpackCommute(bytes, city.size); } catch (error) {
+  if (error instanceof RangeError || error instanceof TypeError) return;
+  throw error;
+ }
+ if (day <= saved.day || day-saved.day >= COMMUTE_REFRESH_DAYS || saved.transitKey !== cache.transitKey) return;
+ if (saved.traffic.transit.segments.length !== plan.lines.length || saved.traffic.transit.segments.some((seg, i) => seg.length !== Math.max(0, plan.lines[i].path.length-1))) return;
+ const reprice = saved.pricing && restoreCommutePricing(city, plan, saved.traffic, saved.pricing);
+ if (saved.pricing && !reprice) return;
+ const sites = new Map<number, number>(), geometry = new Int32Array(saved.sites.length*6);
+ for (const [id, ...g] of saved.sites) { geometry.set(g, sites.size*6); sites.set(id, sites.size*6); }
+ cache.commute = { state, day: saved.day, sites, geometry, plan, fare: saved.fare, visitors: saved.visitors,
+  canImport: saved.canImport, base: saved.base, traffic: saved.traffic, reprice, settledCells: city.cells.slice() };
+}
 const KIND_CODE = new Map<string, number>();
 const kindCode = (k: string) => { let c = KIND_CODE.get(k); if (c === undefined) { c = KIND_CODE.size + 1; KIND_CODE.set(k, c); } return c; };
 const CAPPED_SERVICES: CoverageKind[] = ['police', 'fire', 'school', 'clinic', 'highschool'];
@@ -816,6 +851,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   plan = planTransit(city, s.lines, s.budget, s.lanes, s.tracks, s.tunnels);
   if (useCache && cache) { cache.transitKey = tKey; cache.transitPlan = plan; cache.transitCover = null; }
  }
+ if (cache && !cache.commute) restoreDailyCommute(city, s, cache, plan);
  if (useCache && cache && planHit && cache.transitCover && sameU8(city.zones, cache.coverZones) && sameI32(city.cells, cache.coverCells)) {
   cover = cache.transitCover.slice();
  } else {

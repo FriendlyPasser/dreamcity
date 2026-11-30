@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo } from '../src/core';
 import { newState, step, analyze, type SimState } from '../src/sim';
-import { computeTraffic, roadAccess, roadComponents, parkingPenalty, PARKING_PENALTY, type TrafficReprice } from '../src/traffic';
+import { computeTraffic, restoreCommutePricing, roadAccess, roadComponents, parkingPenalty, PARKING_PENALTY, type TrafficReprice } from '../src/traffic';
+import { packCommute, unpackCommute } from '../src/commutesave';
 import { applyEdit, beginUndo, finishUndo, type Edit } from '../src/edits';
 import { planTransit, planLine, vehiclesFor, MODES, TRANSIT, LINE_COLORS, MAX_LINES, Seats, busShare, captiveTransitShare, CAPTIVE_TRANSIT, tramShopRoads, TRAM_SHOP_BONUS, TRAM_SHOP_MIN_RIDERS, TRAM_SHOP_FULL_RIDERS } from '../src/transit';
 import { toggleStop, draftLine, draftText, lineListHtml, routeColors } from '../src/transitui';
@@ -82,6 +83,15 @@ test('dense commuter bus rides use final congestion on their boarded line', () =
  assert.ok(newRide.minutes > new Seats(plan, cached.cost, city.roads).trip(y*N+10, y*N+60)!.minutes);
  assert.ok(Math.abs(priced.employment.homes.get(home.id)!.minutes-(newDriveMinutes+cachedHome.bus*newRide.minutes)/cachedHome.commuting) < 1e-9);
  assert.equal(traffic.employment.homes.get(home.id)!.minutes, minutes);
+ const bytes = packCommute({ day: 0, transitKey: '', fare: 'full', canImport: true, sites: [],
+  visitors: [{ from: y*N+10, to: y*N+60, n: 1/3 }], base: new Float32Array(N*N), traffic: cached, pricing: reuse.reprice!.snapshot(),
+ }, N);
+ const loaded = unpackCommute(bytes, N);
+ assert.equal(loaded.visitors[0].n, 1/3);
+ const restored = restoreCommutePricing(city, plan, loaded.traffic, loaded.pricing!);
+ assert.ok(restored);
+ freight[y*N+40] = 300;
+ assert.deepEqual(restored(freight, loaded.traffic), reuse.reprice!(freight, cached));
 });
 test('bus fare tiers change boardings and receipts; the subsidy is a separate expense', () => {
  const { c, a, b } = corridor(), access = roadAccess(c, 3);

@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { IDBFactory } from 'fake-indexeddb';
 import { City, createDemo, LEGACY_SIZE, MAP_SIZE, type CityData } from '../src/core';
-import { newState, step, upgradeState, type SimState } from '../src/sim';
+import { newState, step, upgradeState, serializeSimulationCity, type SimState } from '../src/sim';
+import { SimHost, type DumpReply } from '../src/simhost';
 import { SaveStore, SaveError, saveErrorText, MANUAL_SLOT, AUTO_SLOT, SAFETY_SLOT } from '../src/save';
 import { readSave, encodeSaveFile, decodeSaveFile, migrate, toStored, loadCity, SAVE_VERSION, SAVE_FORMAT, SaveContentError, type SaveGame } from '../src/savefile';
 import { SaveManager } from '../src/saving';
@@ -174,3 +176,49 @@ test('save 58 → 59: neighbourhood stories and shop plaques are dropped, everyt
  assert.ok(back.city.buildings.every(b => !('keepsake' in b)));
  assert.deepEqual(toStored(back), { ...raw, version: SAVE_VERSION });
 });
+
+for (const changedFreight of [false, true]) {
+ test(`v60 resumes dense commute reuse with ${changedFreight ? 'changed' : 'unchanged'} freight`, () => {
+  const city = new City(128), sim = newState(7), y = 100;
+  for (let row = 2; row < 86; row += 2) for (let x = 10; x < 110; x++) {
+   city.roads[(row+1)*city.size+x] = 1;
+   city.place('cottage', x, row, 0, 0, { w: 1, d: 1, floors: 1 });
+  }
+  for (let x = changedFreight ? 0 : 10; x <= 70; x++) city.roads[y*city.size+x] = 1;
+  const home = city.place('home', 10, y-2)!, factory = city.place('factory', 65, y+1, 0, 0,
+   changedFreight ? { w: 3, d: 3, floors: 4 } : undefined)!;
+  if (changedFreight) factory.occ = .05;
+  let dump: DumpReply | undefined;
+  const host = new SimHost(() => {}, undefined, m => { if (m.type === 'dump') dump = m; });
+  host.handle({ type: 'load', seq: 1, city: city.serialize(), sim });
+  const first = host.advance().analysis;
+  host.city.buildings.get(factory.id)!.occ = changedFreight ? 1 : .5;
+  host.handle({ type: 'dump', id: 1 });
+  assert.ok(dump?.city.commute?.length);
+  const g = { city: dump.city, sim: dump.sim, savedAt: 1 }, saved = decodeSaveFile(encodeSaveFile(g));
+  const older = readSave({ ...toStored(g), version: 59 });
+  assert.equal(older.city.commute, undefined);
+  const resumed = new SimHost(() => {});
+  resumed.handle({ type: 'load', seq: 1, city: saved.city, sim: saved.sim });
+  resumed.tick(0);
+  const fingerprint = (h: SimHost) => createHash('sha256').update(JSON.stringify([
+   h.sim.pop, h.sim.jobs, h.sim.money, h.sim.rng, h.sim.commute, h.sim.happiness, h.sim.econ, h.sim.ledger,
+  ])).digest('hex');
+  for (let i = 0; i < 5; i++) {
+   const live = host.advance().analysis, loaded = resumed.advance().analysis;
+   if (i < 2) assert.equal(live.traffic.employment.filled, first.traffic.employment.filled);
+   if (i === 0) {
+    const tile = y*city.size+40;
+    assert.equal(live.freight.flow[tile] !== first.freight.flow[tile], changedFreight);
+   }
+   assert.deepEqual(loaded.traffic.employment, live.traffic.employment);
+   assert.deepEqual(loaded.traffic.commute, live.traffic.commute);
+   assert.equal(loaded.econ.homes.get(home.id)!.wages, live.econ.homes.get(home.id)!.wages);
+   assert.equal(loaded.econ.homes.get(home.id)!.tax, live.econ.homes.get(home.id)!.tax);
+   assert.deepEqual(loaded.econ, live.econ);
+   assert.equal(fingerprint(resumed), fingerprint(host));
+   assert.deepEqual(resumed.sim, host.sim);
+   assert.deepEqual(serializeSimulationCity(resumed.city, resumed.sim), serializeSimulationCity(host.city, host.sim));
+  }
+ });
+}
