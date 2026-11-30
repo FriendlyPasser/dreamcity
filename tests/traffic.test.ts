@@ -190,6 +190,23 @@ test('dense flow counts a trip once when congestion moves its workplace past the
  const assigned = traffic.trips.reduce((sum, t) => sum+t.n*(Math.abs(t.to-t.from)+1), 0);
  assert.equal(traffic.flow.reduce((sum, n) => sum+n, 0), assigned, 'every assigned car contributes once per tile on its path');
 });
+test('dense visitor traffic retains both parallel routes without adding extra cars', () => {
+ const city = new City(128), y = 100;
+ for (let row = 2; row < 86; row += 2) {
+  road(city, 10, row+1, 109, row+1);
+  for (let x = 10; x < 110; x++) city.place('cottage', x, row, 0, 0, { w: 1, d: 1, floors: 1 });
+ }
+ road(city, 10, y-2, 60, y-2); road(city, 10, y+2, 60, y+2);
+ road(city, 10, y-2, 10, y+2); road(city, 60, y-2, 60, y+2);
+ const trip = { from: y*128+10, to: y*128+60, n: 240 };
+ const { flow, employment } = computeTraffic(city, roadAccess(city, 3), () => 3, 3, () => 0, undefined, undefined, undefined, [trip]);
+ assert.equal(employment.employed, 0);
+ const north = flow[(y-2)*128+40], south = flow[(y+2)*128+40];
+ assert.ok(north > 0 && south > 0, `parallel flows: ${north}, ${south}`);
+ assert.equal(north+south, trip.n);
+ assert.equal(flow[trip.from], trip.n);
+ assert.equal(flow[trip.to], trip.n);
+});
 test('long commutes lower residential happiness', () => {
  const near = corridor(1), far = corridor(1);
  road(far, 70, 20, 125, 20); for (const b of [...far.buildings.values()]) if (b.kind==='factory') far.remove(b.id);

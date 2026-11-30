@@ -540,14 +540,23 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  const scratch = routeScratch(graph.levels.length, bucketed);
  let alt: RouteScratch | undefined, localVisitors: RouteScratch | undefined;
  const altScratch = () => alt ??= routeScratch(graph.levels.length, bucketed);
- const carryVisitors = (seats: Seats | null, cost: Float32Array, flow: Float32Array | null) => {
+ const visitorSamples: (number[] | undefined)[][] = [];
+ const carryVisitors = (seats: Seats | null, cost: Float32Array, flow: Float32Array | null, sample?: (number[] | undefined)[], final = false) => {
   if (!visitors.length || (!seats && !flow)) return;
   const paths = visitorPathsOn(city, grid, cost, visitors, graph === grid ? scratch : (localVisitors ??= routeScratch(N)));
   for (let k = 0; k < visitors.length; k++) {
    const t = visitors[k], route = paths[k];
    if (!isFinite(route.distance)) continue;
    const boarded = seats?.board(t.from, t.to, t.n, route.distance)?.n ?? 0;
-   if (flow && !route.tiles.some(i => city.roads[i] === 4)) for (const i of route.tiles) flow[i] += t.n-boarded;
+   const cars = t.n-boarded;
+   if (!flow || cars <= 0 || route.tiles.some(i => city.roads[i] === 4)) continue;
+   if (sample) sample[k] = route.tiles;
+   if (final) {
+    const choices = [route.tiles];
+    for (const pass of visitorSamples) if (pass[k]) choices.push(pass[k]!);
+    const share = cars/choices.length;
+    for (const tiles of choices) for (const i of tiles) flow[i] += share;
+   } else for (const i of route.tiles) flow[i] += cars;
   }
  };
  const cost = new Float32Array(N), flow = new Float32Array(N), bus = transit?.lines.some(l => l.ok) ? transit : null;
@@ -565,7 +574,9 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
   const sample = dense ? new Map<number, number[]>() : undefined;
   if (sample) samples.push(sample);
   allocate(city, graph, cost, homes, works, comp, round, scratch, altScratch, dense ? DENSE_FLOW_ALLOC_ROUNDS : FLOW_ALLOC_ROUNDS, seats, undefined, sample);
-  carryVisitors(seats, cost, round);
+  const visitorSample = dense && visitors.length ? new Array<number[] | undefined>(visitors.length) : undefined;
+  if (visitorSample) visitorSamples.push(visitorSample);
+  carryVisitors(seats, cost, round, visitorSample);
   if (bus) busFlow(bus, round);
   for (let i = 0; i < N; i++) { flow[i] += (round[i]-flow[i])/r; if (city.roads[i]) { const c = congestedCost(base?.[i] ? flow[i]+base[i] : flow[i], city.roads[i], lane[i]===1); cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c; } }
  }
@@ -573,7 +584,7 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  const actual = samples.length ? new FinalCommutes(N, samples) : undefined;
  const seats = bus ? new Seats(bus, cost, city.roads, fare) : null, final = allocate(city, graph, cost, homes, works, comp, null, scratch, altScratch, Infinity, seats, actual);
  const residentRiders = seats?.total ?? 0, residentTransfers = seats?.transfers ?? 0;
- carryVisitors(seats, cost, actual?.flow ?? null);
+ carryVisitors(seats, cost, actual?.flow ?? null, undefined, !!actual);
  if (actual && bus) busFlow(bus, actual.flow);
  if (actual) {
   for (let i = 0; i < N; i++) {
