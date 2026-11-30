@@ -1,8 +1,8 @@
 // Service budget & coverage breakdown dialog (#109). Updates rows in place so live ticks never break range dragging.
 import { zh, LOCALE } from './i18n';
-import { SERVICE_KINDS, type City, type ServiceKind } from './core';
+import { SERVICE_KINDS, type ServiceKind } from './core';
 import type { Spot } from './blockers';
-import { SVC_NAME, serviceBudget, type Analysis, type SimState } from './sim';
+import { SVC_NAME, serviceBudget, type SimState } from './sim';
 import { paintStatsTitle } from './monthstatsui';
 import type { ServiceRow } from './services';
 
@@ -146,8 +146,8 @@ function updateRow(r: ServiceRow) {
  }
 }
 
-/** Repaint service dialog metrics in place from the latest city, sim, and analysis. */
-export function paintServices(city: City, sim: SimState, analysis: Analysis | null) {
+/** Repaint service dialog metrics in place from the latest simulation state. */
+export function paintServices(sim: SimState) {
  const stats = sim.monthStats;
  paintStatsTitle('#service-title', zh('设施预算与覆盖'), stats?.day);
  let wait = document.querySelector<HTMLElement>('#service-wait');
@@ -180,13 +180,12 @@ export function paintServices(city: City, sim: SimState, analysis: Analysis | nu
    row.append(label, values); return row;
   }));
   if (!s.facilities.length) { const note = document.createElement('p'); note.className = 'note'; note.textContent = zh('还没有垃圾设施。小镇起，可在公共 → 垃圾里建设。'); detail.append(note); }
-  document.querySelector<HTMLInputElement>('#garbage-sorting')!.checked=sim.sorting;
  }
 }
 
 /** Paint and open the service panel modal. */
-export function openServices(city: City, sim: SimState, analysis: Analysis | null) {
- paintServices(city, sim, analysis);
+export function openServices(sim: SimState) {
+ paintServices(sim);
  const dlg = serviceDialog();
  if (!dlg.open) dlg.showModal();
 }

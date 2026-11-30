@@ -22,7 +22,7 @@ import {
  type Analysis, type SimState,
 } from './sim';
 import { MODES } from './transit';
-import { neighbours } from './traffic';
+import { MinHeap, neighbours } from './traffic';
 
 export const BASE_ZONE: Record<Zone, Zone> = { 0: 0, 1: 1, 4: 1, 5: 1, 2: 2, 6: 2, 3: 3, 7: 7, 8: 8, 9: 9 };
 export const REDEV_WAIT_LOTS = 8;
@@ -230,7 +230,7 @@ export function austerityTrim(city: City, sim: SimState, a: Analysis): Edit | un
 }
 
 export function clearPolluter(ctx: RemodelCtx, blockedOnly: boolean): Edit | undefined {
- const { city, sim, a, n } = ctx;
+ const { city, a, n } = ctx;
 
  const canRemovePolluter = (p: Building): boolean => {
   if (!POLLUTION_EMISSIONS[p.kind]) return false;
@@ -293,57 +293,6 @@ export function clearPolluter(ctx: RemodelCtx, blockedOnly: boolean): Edit | und
  return best ? { t: 'clear', a: { x: best.x, y: best.y }, b: { x: best.x + best.w - 1, y: best.y + best.d - 1 } } : undefined;
 }
 
-class MinHeap {
- private keys = new Float64Array(256);
- private vals = new Int32Array(256);
- size = 0;
- lastKey = 0;
-
- push(key: number, val: number) {
-  let i = this.size++;
-  if (i === this.keys.length) {
-   const nk = new Float64Array(i * 2), nv = new Int32Array(i * 2);
-   nk.set(this.keys);
-   nv.set(this.vals);
-   this.keys = nk;
-   this.vals = nv;
-  }
-  const keys = this.keys, vals = this.vals;
-  while (i > 0) {
-   const p = (i - 1) >> 1;
-   if (keys[p] <= key) break;
-   keys[i] = keys[p];
-   vals[i] = vals[p];
-   i = p;
-  }
-  keys[i] = key;
-  vals[i] = val;
- }
-
- pop(): number {
-  const keys = this.keys, vals = this.vals;
-  const top = vals[0];
-  this.lastKey = keys[0];
-  const size = --this.size;
-  if (size) {
-   const lk = keys[size], lv = vals[size];
-   let i = 0;
-   for (;;) {
-    let c = i * 2 + 1;
-    if (c >= size) break;
-    if (c + 1 < size && keys[c + 1] < keys[c]) c++;
-    if (keys[c] >= lk) break;
-    keys[i] = keys[c];
-    vals[i] = vals[c];
-    i = c;
-   }
-   keys[i] = lk;
-   vals[i] = lv;
-  }
-  return top;
- }
-}
-
 export function clearForRepair(ctx: RemodelCtx, powerReserve: number): Edit | undefined {
  const { city, sim, roads, connected, comp, empty, reserve, n } = ctx;
  const { targets, power, any } = repairTargets(city, connected, comp);
@@ -363,7 +312,7 @@ export function clearForRepair(ctx: RemodelCtx, powerReserve: number): Edit | un
 
  while (heap.size) {
   const cur = heap.pop();
-  if (heap.lastKey > bestCost[cur]) continue;
+  if (heap.key > bestCost[cur]) continue;
   const curSteps = steps[cur];
 
   for (const j of neighbours(cur, n)) {

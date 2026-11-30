@@ -1,4 +1,4 @@
-import { zh, LOCALE, shown, LIST, ENUM, STOP, paren } from './i18n';
+import { zh, LOCALE, LIST, ENUM, STOP, paren } from './i18n';
 import type { Graphics } from 'pixi.js';
 import { project, type Camera } from './camera';
 import { SERVICE_KINDS, yuan, type City } from './core';
@@ -149,7 +149,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
    const t=f.need?zh`产业 · ${more}。点击看产业面板`:zh('产业 · 还没有居民。点击看产业面板');$('#rail-food .info-tip').textContent=t;$('#rail-food').setAttribute('aria-label',t);
    if(industryDialog().open)paintIndustry(sim.monthStats);}
   const u=analysis?.utility;$('#power').textContent=u?`${kilo(u.demand)}/${kilo(u.capacity)}`:'—';$('#rail-power').classList.toggle('warn',!!u&&u.demand>u.capacity);
-  if(serviceDialog().open)paintServices(city,sim,analysis);
+  if(serviceDialog().open)paintServices(sim);
   if(peopleDialog().open)paintPeople(city,sim,analysis,{id:selectedId,street:selectedStreet});
   if(ledgerDialog().open)paintLedger(city,sim,analysis);
   [sim.demand.r,sim.demand.c,sim.demand.i].forEach((v,i)=>{const e=$(`#d${i}`);e.style.width=`${Math.abs(v)*50}%`;e.style.left=v>=0?'50%':`${50-Math.abs(v)*50}%`;e.classList.toggle('neg',v<0);});
@@ -185,7 +185,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
   const nx=nextFestival(day),k=`soon|${Math.floor((day+nx.inDays)/360)}|${nx.fest.id}`;
   if(nx.inDays<=7&&festSaid!==k){festSaid=k;status(zh`再过 ${nx.inDays} 天是${nx.fest.name}。${nx.fest.looks}越多，越热闹。`,'ambient');}
  }
- function updateAlerts(){const {city,sim,analysis,selectedId,selectedStreet,eventOpen}=state();
+ function updateAlerts(){const {city,sim,analysis,eventOpen}=state();
   problems=collectProblems(city,analysis);
   const key=alertMarkup(sim,problems,eventOpen);
   const box=$('#alerts');
@@ -269,7 +269,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
  const saveSeenHints=()=>{try{localStorage.setItem(HINTS_KEY,JSON.stringify([...seenHints]));}catch{}};
  let inDemo=true,foodLowDays=0,activeHint:Hint|null=null;
  function updateGuide(){guideStep();placeBuildingCard();}
- function guideStep(){const {city,sim,analysis,tool,speed,lastSpeed,stress,expandView,photo,celebrating}=state();
+ function guideStep(){const {city,sim,analysis,speed,lastSpeed,stress,expandView,photo,celebrating}=state();
   const card=$('#guide'),actions=$('#guide-actions'),skip=$('#guide-skip');
   document.querySelectorAll('.guide-pulse').forEach(e=>e.classList.remove('guide-pulse'));
   if(sim.tutorial>=0&&sim.tutorial<TUTORIAL.length){

@@ -71,8 +71,8 @@ function compactRoads(graph: RoadAdjacency): RoutingGraph {
  starts.push(edges.length);
  return graph.compact = { offsets: Uint32Array.from(starts), edges: edges.map(i => index[i]), levels: Uint8Array.from(roads), tiles: Uint32Array.from(tiles), index };
 }
-// Minimal binary heap keyed by cost.
-class Heap {
+// Binary min-heap used by road searches. The last popped cost is stored in key.
+export class MinHeap {
  private k = new Float64Array(256); private v = new Int32Array(256);
  size = 0;
  key = 0;
@@ -155,7 +155,7 @@ export function buildingAccess(city: City, b: Building, access: Int32Array) {
 export function findPath(city: City, cost: Float32Array, from: number, to: number, passable = (level: number) => !!level) {
  const n = city.size; if (!passable(city.roads[from]) || !passable(city.roads[to])) return null;
  const graph = passable(0) ? null : roadAdjacency(city);
- const g = new Float64Array(n*n).fill(Infinity), prev = new Int32Array(n*n).fill(-1), done = new Uint8Array(n*n), heap = new Heap();
+ const g = new Float64Array(n*n).fill(Infinity), prev = new Int32Array(n*n).fill(-1), done = new Uint8Array(n*n), heap = new MinHeap();
  const tx = to%n, ty = (to/n)|0, h = (i: number) => Math.abs(i%n-tx)+Math.abs(((i/n)|0)-ty);
  g[from] = 0; heap.push(h(from), from);
  while (heap.size) {
@@ -179,7 +179,7 @@ export function towardJobs(city: City, cost: Float32Array, sources: number[], ta
  return { dist, next, src, walk };
 }
 function routeScratch(size: number, bucketed = false) {
- return { dist: new Float64Array(size), next: new Int32Array(size).fill(-1), src: new Int32Array(size).fill(-1), walk: new Uint8Array(size), wanted: new Uint8Array(size), heap: bucketed ? new CostBuckets(size) : new Heap() };
+ return { dist: new Float64Array(size), next: new Int32Array(size).fill(-1), src: new Int32Array(size).fill(-1), walk: new Uint8Array(size), wanted: new Uint8Array(size), heap: bucketed ? new CostBuckets(size) : new MinHeap() };
 }
 type RouteScratch = ReturnType<typeof routeScratch>;
 // In reused scratch, path metadata is valid only where distance is finite.

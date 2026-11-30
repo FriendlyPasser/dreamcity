@@ -103,7 +103,7 @@ import { City, BLOCK, WATER, TERRAIN_MAX, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_
 import { cleanDistrictName, type DistrictName } from './districts';
 import { defaultAgeOf, noPopYear } from './age';
 import { noYearFlow } from './yearbook';
-import { upgradeState, forThisLanguage, newBudgets, HISTORY_MONTHS, EVENT_SALT, type SimState, type MonthPoint, type MonthBreakdown } from './sim';
+import { upgradeState, withoutStories, forThisLanguage, newBudgets, HISTORY_MONTHS, EVENT_SALT, type SimState, type MonthPoint, type MonthBreakdown } from './sim';
 import { NEED_KINDS, noPopFlow } from './people';
 import { MAX_TRACES, TRACE_KINDS, SOFT_EVENTS } from './events';
 import { FESTIVALS } from './festivals';
@@ -157,8 +157,9 @@ export function versionOf(raw: unknown): number {
  if (isObj(raw.city) && isObj(raw.sim)) return 1;
  return corrupt(zh('缺少城市或模拟数据'));
 }
-// MIGRATIONS[v] turns a version-v save into version v+1.
-export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
+// A step either patches the save or just advances the version, as listed above.
+const VERSION_ONLY = new Set([6, 7, 8, 11, 13, 14, 15, 20, 30, 34, 38, 39, 41, 48, 49, 50, 52, 54, 55, 57]);
+const MIGRATIONS: Partial<Record<number, (raw: Raw) => Raw>> = {
  1: raw => ({ format: SAVE_FORMAT, version: 2, savedAt: raw.savedAt ?? 0, city: raw.city, sim: raw.sim }),
  2: raw => ({ ...raw, version: 3, sim: isObj(raw.sim) ? { ...raw.sim, history: [], historyFrom: raw.sim.day } : raw.sim }),
  3: raw => ({ ...raw, version: 4, sim: isObj(raw.sim) ? {
@@ -175,23 +176,12 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
    ...raw.sim,
    history: Array.isArray(raw.sim.history) ? raw.sim.history.map(p => isObj(p) ? { food: 0, fed: 1, imports: 0, exports: 0, ...p } : p) : raw.sim.history,
   } : raw.sim }),
- // Road levels (#57): roads were 0/1 and 1 is now 街道, so the map data carries over unchanged.
- 6: raw => ({ ...raw, version: 7 }),
- 7: raw => ({ ...raw, version: 8 }),
- 8: raw => ({ ...raw, version: 9 }),
  // Player-renamed streets (#81). Older saves have none.
  9: raw => ({ ...raw, version: 10, sim: isObj(raw.sim) ? { ...raw.sim, streets: Array.isArray(raw.sim.streets) ? raw.sim.streets : [] } : raw.sim }),
  // Resident mailbox (#81). Older saves start empty; mailBorn 0 means prime on load.
  10: raw => ({ ...raw, version: 11, sim: isObj(raw.sim) ? { ...raw.sim, letters: Array.isArray(raw.sim.letters) ? raw.sim.letters : [], mailSeen: Array.isArray(raw.sim.mailSeen) ? raw.sim.mailSeen : [], mailBorn: raw.sim.mailBorn === 1 ? 1 : 0 } : raw.sim }),
- 11: raw => ({ ...raw, version: 12 }),
  // Festivals and city events (#82). No festival held yet, no traces; the event stream is derived from the sim rng.
  12: raw => ({ ...raw, version: 13, sim: isObj(raw.sim) ? { ...raw.sim, festLast: [0, 0, 0, 0], festGain: 0, eventRng: ((typeof raw.sim.rng === 'number' ? raw.sim.rng : 1)^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [] } : raw.sim }),
- // Street decorations (#78). Older saves have none: nothing to fill.
- 13: raw => ({ ...raw, version: 14 }),
- // Landmarks (#78). Older saves have none: nothing to fill.
- 14: raw => ({ ...raw, version: 15 }),
- // Large facilities (#78). Older saves have none: nothing to fill.
- 15: raw => ({ ...raw, version: 16 }),
  // Free build (#84). Older saves are usual cities.
  16: raw => ({ ...raw, version: 17, sim: isObj(raw.sim) ? { ...raw.sim, free: 0 } : raw.sim }),
  // Daily goods and appliances (#103). Food's flows get neutral names; the new chains start empty.
@@ -217,8 +207,6 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   const held = (f: unknown) => isObj(f) ? { heldIn: 0, heldOut: 0, ...f } : f;
   return { ...raw, version: 20, sim: { freight: noFreight(), ...sim, food: held(sim.food), daily: held(sim.daily), appl: held(sim.appl) } };
  },
- // Industry letters (#103 step 5). Older saves have none: nothing to fill.
- 20: raw => ({ ...raw, version: 21 }),
  // Challenge maps (#84). Every older save is a usual city: no challenge, no clock, no stamp.
  21: raw => ({ ...raw, version: 22, sim: isObj(raw.sim) ? { ...raw.sim, challenge: '', chMonths: 0, chDone: 0 } : raw.sim }),
  // #108: no bus lanes yet; lines keep no vehicles field, which reads as the old two buses per line.
@@ -269,8 +257,6 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     : raw.sim.history,
   } : raw.sim,
  }),
- // Residential wealth tiers and savings (#111 step 4): older saves start at savings = 0 ('mid'), no grace period.
- 30: raw => ({ ...raw, version: 31 }),
  31: raw => {
   if (!isObj(raw.sim)) return { ...raw, version: 32 };
   const { letters, mailSeen, mailBorn, ...sim } = raw.sim;
@@ -278,35 +264,23 @@ export const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
  },
  32: raw => ({ ...raw, version: 33, sim: isObj(raw.sim) ? { ...raw.sim, tourists: 0, touristTax: 0, festTourists: 0 } : raw.sim }),
  33: raw => ({ ...raw, version: 34, sim: isObj(raw.sim) ? { ...raw.sim, yearFlow: noYearFlow(), yearReport: null, yearPrev: null, yearSeen: -1 } : raw.sim }),
- 34: raw => ({ ...raw, version: 35 }),
  35: raw => ({ ...raw, version: 36, sim: isObj(raw.sim) ? { ...raw.sim, funding: newFunding(), fundingBook: noFundingSpend(), busRiders: 0 } : raw.sim }),
  36: raw => ({ ...raw, version: 37, city: isObj(raw.city) && Array.isArray(raw.city.buildings) ? { ...raw.city, buildings: raw.city.buildings.map(b => isObj(b) && housesPeople(ZONE_OF[b.kind as Kind]) ? { ...b, edu: b.edu ?? 0 } : b) } : raw.city }),
  37: raw => ({ ...raw, version: 38, city: isObj(raw.city) && Array.isArray(raw.city.buildings) ? { ...raw.city, buildings: raw.city.buildings.map(b => isObj(b) && housesPeople(ZONE_OF[b.kind as Kind]) ? { ...b, health: b.health ?? 0 } : b) } : raw.city }),
- 38: raw => ({ ...raw, version: 39 }),
- 39: raw => ({ ...raw, version: 40 }),
+ 40: raw => ({ ...raw, version: 41, sim: isObj(raw.sim) ? { ...raw.sim, tunnels: [] } : raw.sim }),
+ 42: raw => ({ ...raw, version: 43, sim: isObj(raw.sim) ? { ...raw.sim, installments: [], nextInstallmentId: 1 } : raw.sim }),
  43: raw => ({ ...raw, version: 44, city: isObj(raw.city) && Array.isArray(raw.city.buildings) ? { ...raw.city, buildings: raw.city.buildings.map(b => isObj(b) && trashSource(b as unknown as Building) ? { ...b, trash: b.trash ?? 0 } : b) } : raw.city,
   sim: isObj(raw.sim) ? { ...raw.sim, sorting: false, budgets: { ...(isObj(raw.sim.budgets) ? raw.sim.budgets : newBudgets()), garbage: 1 }, history: Array.isArray(raw.sim.history) ? raw.sim.history.map(p => isObj(p) && isObj(p.detail) && isObj(p.detail.svc) ? { ...p, detail: { ...p.detail, svc: { ...p.detail.svc, garbage: 0 } } } : p) : raw.sim.history } : raw.sim }),
  44: raw => ({ ...raw, version: 45, sim: isObj(raw.sim) ? dropWishes(raw.sim) : raw.sim }),
- 40: raw => ({ ...raw, version: 41, sim: isObj(raw.sim) ? { ...raw.sim, tunnels: [] } : raw.sim }),
- 41: raw => ({ ...raw, version: 42 }),
- 42: raw => ({ ...raw, version: 43, sim: isObj(raw.sim) ? { ...raw.sim, installments: [], nextInstallmentId: 1 } : raw.sim }),
  45: raw => ({ ...raw, version: 46, sim: isObj(raw.sim) ? { ...raw.sim, buildingMonth: null, buildingSums: {} } : raw.sim }),
  46: raw => ({ ...raw, version: 47, sim: isObj(raw.sim) && Array.isArray(raw.sim.lines) ? { ...raw.sim, lines: raw.sim.lines.map(l => { if (!isObj(l)) return l; const { riderDays: _, ...line } = l; return line; }) } : raw.sim }),
  47: raw => ({ ...raw, version: 48, sim: isObj(raw.sim) ? { ...raw.sim, monthStats: null } : raw.sim }),
- 48: raw => ({ ...raw, version: 49 }),
- 49: raw => ({ ...raw, version: 50 }),
- 50: raw => ({ ...raw, version: 51 }),
  51: raw => ({ ...raw, version: 52, sim: isObj(raw.sim) && isObj(raw.sim.book) ? { ...raw.sim, book: { ...raw.sim.book, ...noTransitBook() } } : raw.sim }),
- 52: raw => ({ ...raw, version: 53 }),
  53: raw => ({ ...raw, version: 54, sim: isObj(raw.sim) ? { ...raw.sim, districtNames: [] } : raw.sim }),
- 54: raw => ({ ...raw, version: 55 }),
- 55: raw => ({ ...raw, version: 56 }),
  56: raw => ({ ...raw, version: 57, sim: isObj(raw.sim) ? { ...raw.sim, scenario: '', scenarioStage: 0 } : raw.sim }),
- 57: raw => ({ ...raw, version: 58 }),
- 58: raw => ({ ...raw, version: 59, sim: dropStories(raw.sim), city: isObj(raw.city) && Array.isArray(raw.city.buildings)
+ 58: raw => ({ ...raw, version: 59, sim: isObj(raw.sim) ? withoutStories(raw.sim) : raw.sim, city: isObj(raw.city) && Array.isArray(raw.city.buildings)
   ? { ...raw.city, buildings: raw.city.buildings.map(b => { if (!isObj(b)) return b; const { keepsake: _, ...rest } = b; return rest; }) } : raw.city }),
 };
-const dropStories = (sim: unknown) => { if (!isObj(sim)) return sim; const { storyRng: _r, stories: _s, storyEndings: _e, ...rest } = sim; return rest; };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
 // to: stop at that version (tests check one step at a time); every load goes all the way.
@@ -314,8 +288,10 @@ export function migrate(raw: unknown, to = SAVE_VERSION): Raw {
  let v = versionOf(raw), cur = raw as Raw;
  if (v > SAVE_VERSION) throw new SaveContentError('version', zh`存档版本 ${v}，当前游戏只支持到版本 ${SAVE_VERSION}`);
  while (v < to) {
-  const step = MIGRATIONS[v]; if (!step) return corrupt(zh`无法从版本 ${v} 升级`);
-  cur = step(cur); v++;
+  const step = MIGRATIONS[v];
+  if (!step && !VERSION_ONLY.has(v)) return corrupt(zh`无法从版本 ${v} 升级`);
+  cur = step ? step(cur) : { ...cur, version: v+1 };
+  v++;
  }
  return cur;
 }

@@ -1,5 +1,5 @@
 // Happiness need breakdown (5 categories) and monthly population inflow/outflow analysis (#111). Pure, no DOM.
-import { isEn, zh } from './i18n';
+import { zh } from './i18n';
 import { City, ZONE_OF, housesPeople, uses, clamp01, occOf, type Building, type ServiceKind, type WealthTier } from './core';
 import { DEFAULT_AGE_BY_ZONE, NEED_WEIGHTS_BY_AGE, SENIOR_ENV, readAge } from './age';
 import { cityNames } from './names';

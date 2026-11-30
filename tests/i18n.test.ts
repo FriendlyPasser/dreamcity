@@ -5,8 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import ts from 'typescript';
-import { EN } from '../src/i18n/en';
-import { JA } from '../src/i18n/ja';
+import { MESSAGES } from '../src/i18n/messages';
 import { langFromBrowser, messageIn, zh, plural, count } from '../src/i18n';
 
 const HAN = /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/;
@@ -33,16 +32,13 @@ function sourceKeys() {
 test('every Chinese text passed to zh() has English and Japanese entries with the same values', () => {
  const keys = sourceKeys();
  assert.ok(keys.size > 1900, `${keys.size} keys`);
- for (const dictionary of [EN, JA]) {
-  const missing = [...keys].filter(([k]) => HAN.test(k) && !Object.hasOwn(dictionary, k)).map(([k, at]) => `${at} ${k}`);
-  assert.deepEqual(missing, []);
-  for (const [k, v] of Object.entries(dictionary)) {
-   if (dictionary === JA) assert.ok(v.trim(), `empty Japanese translation for ${k}`);
-   assert.equal(holes(v), holes(k), `values in ${k} → ${v}`);
-  }
- }
- for (const [k, v] of Object.entries(EN)) {
-  assert.ok(!HAN.test(v), `CJK left in English for ${k}: ${v}`);
+ const missing = [...keys].filter(([k]) => HAN.test(k) && !Object.hasOwn(MESSAGES, k)).map(([k, at]) => `${at} ${k}`);
+ assert.deepEqual(missing, []);
+ for (const [k, { en, ja }] of Object.entries(MESSAGES)) {
+  assert.ok(ja.trim(), `empty Japanese translation for ${k}`);
+  assert.equal(holes(en), holes(k), `values in ${k} → ${en}`);
+  assert.equal(holes(ja), holes(k), `values in ${k} → ${ja}`);
+  assert.ok(!HAN.test(en), `CJK left in English for ${k}: ${en}`);
  }
 });
 
@@ -87,7 +83,7 @@ test('Japanese translations keep the units attached to numeric slots', () => {
   个月: '(?:か月|ヶ月|カ月|箇月|月間)', 月: '月', 年: '年', 日: '日', 天: '日',
   格: 'マス', 人: '人', 分: '分', 分钟: '分', 秒: '秒', '%': '[%％]', '％': '[%％]',
  };
- for (const [key, value] of Object.entries(JA)) {
+ for (const [key, { ja: value }] of Object.entries(MESSAGES)) {
   if (key === '{0}天到了。') continue;
   for (const [, slot, per, unit] of key.matchAll(/\{(\d+)\}\s*(\/\s*)?(个月|月(?!份|维护)|年|日|天|格|人(?!口)|分钟|分|秒|[%％])/g)) {
    const suffix = per ? '\\/\\s*' : '';
@@ -100,7 +96,7 @@ test('Japanese translations keep the units attached to numeric slots', () => {
 
 test('Japanese translations do not use simplified Chinese forms in place of standard kanji', () => {
  const simplifiedOnly = /[临净击圾块垃头码盖实宽铁划拨这们说话进过边东车门开关处见问听买卖农长电计统类应传书图帮发专达线业务动时对难现结产导测显报馆项资环财该调级须转责货乡较层总压气续广录]/u;
- for (const [key, value] of Object.entries(JA)) assert.doesNotMatch(value, simplifiedOnly, key);
+ for (const [key, { ja }] of Object.entries(MESSAGES)) assert.doesNotMatch(ja, simplifiedOnly, key);
  assert.equal(messageIn('ja', '下一站「{0}」', '夢の街'), '次の目標：「夢の街」');
 });
 

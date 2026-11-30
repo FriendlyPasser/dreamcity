@@ -2,12 +2,11 @@
 // The language is chosen once per page load (and per worker, via the worker's name) and never changes afterwards:
 // switching it in settings saves the city and reloads, so module-level tables can translate at import time.
 // It is a local preference only (localStorage), never part of a save, and never read by the simulation.
-import { EN } from './en';
-import { JA } from './ja';
+import type { Translation } from './contract';
+import { MESSAGES, type LocaleKey } from './messages';
 import { plural, count } from './plural';
-import type { LocaleKey } from './zh-CN';
 
-export type Lang = 'zh' | 'ja' | 'en';
+export type Lang = 'zh' | keyof Translation;
 export const LANGS: readonly { id: Lang; label: string; tag: string }[] = [
  { id: 'zh', label: '中文', tag: 'zh-CN' },
  { id: 'ja', label: '日本語', tag: 'ja' },
@@ -37,8 +36,6 @@ export const lang: Lang = detect();
 export const isEn = lang === 'en';
 export const LANG_TAG = LANGS.find(l => l.id === lang)!.tag;
 export const LOCALE = isEn ? 'en-US' : LANG_TAG;
-const dictionaries = { zh: null, ja: JA, en: EN } satisfies Record<Lang, Readonly<Record<string, string>> | null>;
-const dictionary = dictionaries[lang];
 
 /** Store the preference for the next load. The caller reloads the page. */
 export function saveLang(next: Lang) { try { localStorage.setItem(LANG_KEY, next); } catch { /* storage blocked */ } }
@@ -49,34 +46,27 @@ const fill = (text: string, args: readonly unknown[]) => text.replace(/\{(\d+)(?
  const v = args[+i] as number | string;
  return one === undefined ? String(v) : plural(v, one, many);
 });
-export const messageIn = (locale: Lang, key: LocaleKey, ...args: unknown[]) =>
- fill(dictionaries[locale]?.[key] ?? key, args);
-const missing = new Set<string>();
-/** Keys the active translation lacks (the Chinese text is shown instead); read by tests. */
-export const missingKeys = () => [...missing];
-function look(key: string, args: readonly unknown[], zh: () => string): string {
- if (!dictionary) return zh();
- const text = Object.hasOwn(dictionary, key) ? dictionary[key] : undefined;
- if (text === undefined) { if (/[\u4e00-\u9fff]/.test(key)) missing.add(key); return zh(); }
- return args.length ? fill(text, args) : text;
-}
+const lookup = (locale: Lang, key: string) =>
+ locale !== 'zh' && Object.hasOwn(MESSAGES, key) ? MESSAGES[key][locale] : undefined;
+export const messageIn = (locale: Lang, key: LocaleKey, ...args: unknown[]) => fill(lookup(locale, key) ?? key, args);
 const keys = new WeakMap<TemplateStringsArray, string>();
 const join = (strings: readonly string[], args: readonly unknown[]) => { let out = strings[0]; for (let i = 0; i < args.length; i++) out += String(args[i])+strings[i+1]; return out; };
 /** Chinese text shown in the interface language: zh('设置'), or a sentence with values in it, zh`居民 ${n} 人` (keyed '居民 {0} 人'). */
 export function zh(text: string): string;
 export function zh(strings: TemplateStringsArray, ...args: unknown[]): string;
 export function zh(text: string | TemplateStringsArray, ...args: unknown[]): string {
- if (typeof text === 'string') return dictionary ? look(text, [], () => text) : text;
- if (!dictionary) return join(text, args);
+ if (typeof text === 'string') return lookup(lang, text) ?? text;
+ if (lang === 'zh') return join(text, args);
  let key = keys.get(text);
  if (key === undefined) { key = text.reduce((a, s, i) => a+(i ? `{${i-1}}` : '')+s, ''); keys.set(text, key); }
- return look(key, args, () => join(text, args));
+ const translated = lookup(lang, key);
+ return translated === undefined ? join(text, args) : fill(translated, args);
 }
 // A short label where English needs a tighter word than the shared translation (toolbar, demand meters).
 export const pick = (key: LocaleKey, en: string) => isEn ? en : zh(key);
 /** Text that was stored before it could be translated (a save's installment label, a default city name): shown in the current language when it is one of ours. */
 export const shown = (stored: string) => zh(stored);
-/** A whole number in the interface's style (1,234). */
+/** A number formatted for the interface language. */
 export const num = (v: number, opts?: Intl.NumberFormatOptions) => v.toLocaleString(LOCALE, opts);
 export { plural, count };
 export const unitOf = (n: number, u: string) => isEn && Math.round(n) === 1 && u.endsWith('s') ? u.slice(0, -1) : u;
