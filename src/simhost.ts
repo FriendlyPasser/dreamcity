@@ -1,7 +1,7 @@
 // The authoritative simulation, driven by a fixed tick. Runs inside the Web Worker (sim.worker.ts) but has no worker globals,
 // so tests can drive it directly. The main thread keeps a mirror and replays its own edits on it until the host acknowledges them.
 import { City, cloneBuilding, type Building, type CityData } from './core';
-import { analyze, step, upgradeState, forThisLanguage, DAY_MS, type Analysis, type SimState } from './sim';
+import { analyze, step, serializeSimulationCity, upgradeState, forThisLanguage, DAY_MS, type Analysis, type SimState } from './sim';
 import { applyEdit, affectsAnalysis, beginUndo, finishUndo, type Edit } from './edits';
 import type { EditAck } from './confirm';
 import type { Milestone } from './progress';
@@ -111,7 +111,7 @@ export class SimHost {
   if (m.type==='seen') { this.unseen = Math.max(0, this.unseen-1); return; }
   if (m.type==='speed') { this.speed = m.speed; return; }
   if (m.type==='dayMs') { this.dayMs = m.dayMs; return; }
-  if (m.type==='dump') { this.reply({ type: 'dump', id: m.id, seq: this.seq, city: this.city.serialize(), sim: structuredClone(this.sim) }); return; }
+  if (m.type==='dump') { this.reply({ type: 'dump', id: m.id, seq: this.seq, city: serializeSimulationCity(this.city, this.sim), sim: structuredClone(this.sim) }); return; }
   this.seq = m.seq;
   if (m.type==='load') { this.city = City.from(m.city); this.sim = forThisLanguage(upgradeState(m.sim)); this.acc = 0; this.dirty = true; this.full = true; return; }
   const pre = beginUndo(this.city, this.sim, m.edit), result = applyEdit(this.city, this.sim, m.edit);
@@ -147,7 +147,7 @@ export class SimHost {
    size: c.size, buildings, nextId: c.nextId, roads: c.roads.slice(), zones: c.zones.slice(), open: c.open.slice(),
    sim: { ...structuredClone(dailySim), buildingMonth: null, buildingSums: {} }, analysis, events: this.pending,
    ...(sendMonth ? { buildingMonth: structuredClone(buildingMonth) } : {}),
-   ...(this.pending.monthEnd ? { monthEnd: { city: c.serialize(), sim: structuredClone(this.sim) } } : {}),
+   ...(this.pending.monthEnd ? { monthEnd: { city: serializeSimulationCity(c, this.sim), sim: structuredClone(this.sim) } } : {}),
   };
   this.pending = noEvents(); this.unseen++;
   this.post(snap, [snap.roads.buffer as ArrayBuffer, snap.zones.buffer as ArrayBuffer, buildings.ids.buffer as ArrayBuffer, ...(analysis ? analysisBuffers(analysis) : []), ...(buildings.numeric ? [buildings.numeric.buffer as ArrayBuffer] : [])]);

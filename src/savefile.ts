@@ -91,6 +91,7 @@
 // 57  Story scenarios (#233 D.3): scenario ID and number of completed stages.
 // 58  Japanese month reports (#233 E.2): no schema change; older games cannot validate Japanese labels.
 // 59  Neighbourhood stories removed (#290): storyRng, stories, storyEndings and shop plaques (building.keepsake) are dropped.
+// 60  Dense-city commute assignments survive reloading, so saving does not change the next day's simulation.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -132,7 +133,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 59;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 60;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -280,6 +281,11 @@ const MIGRATIONS: Partial<Record<number, (raw: Raw) => Raw>> = {
  56: raw => ({ ...raw, version: 57, sim: isObj(raw.sim) ? { ...raw.sim, scenario: '', scenarioStage: 0 } : raw.sim }),
  58: raw => ({ ...raw, version: 59, sim: isObj(raw.sim) ? withoutStories(raw.sim) : raw.sim, city: isObj(raw.city) && Array.isArray(raw.city.buildings)
   ? { ...raw.city, buildings: raw.city.buildings.map(b => { if (!isObj(b)) return b; const { keepsake: _, ...rest } = b; return rest; }) } : raw.city }),
+ 59: raw => {
+  if (!isObj(raw.city)) return { ...raw, version: 60 };
+  const { commute: _, ...city } = raw.city;
+  return { ...raw, version: 60, city };
+ },
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -433,6 +439,7 @@ function checkCity(raw: unknown): CityData {
  const out: CityData = { version: 1, size: n, roads, zones, buildings, nextId };
  if (terrain) out.terrain = terrain; if (open) out.open = open; if (land) out.land = land;
  if (cleanSavings && cleanSavings.byteLength > 0) out.savings = cleanSavings;
+ if (raw.commute instanceof Uint8Array && raw.commute.length) out.commute = raw.commute;
  return out;
 }
 const MONTH_KEYS: (keyof MonthPoint)[] = ['day', 'pop', 'jobs', 'employed', 'jobless', 'stranded', 'income', 'upkeep', 'money', 'happiness', 'commute', 'food', 'fed', 'imports', 'exports'];
