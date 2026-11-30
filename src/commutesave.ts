@@ -10,9 +10,18 @@ export type SavedCommute = {
 
 const MAX_INT = 0x7fffffff;
 const MAX_PATH_RUN = 32;
+const pathTileBudget = (size: number) => Math.min(32*size*size, 2**22);
+const pathCountLimit = (size: number) => Math.min(4*size*size, 2**17);
 const fares = Object.keys(FARE) as Funding['fare'][];
 const gaps: (JobGap | null)[] = [null, 'noRoad', 'noRoute', 'noJob'];
 const fail = (): never => { throw new RangeError('Invalid saved commute'); };
+
+export function fitsCommutePaths(pricing: CommutePricing, size: number) {
+ if (pricing.paths.length > pathCountLimit(size)) return false;
+ let remaining = pathTileBudget(size);
+ for (const [, , , tiles] of pricing.paths) if ((remaining -= tiles.length) < 0) return false;
+ return true;
+}
 
 class Writer {
  private bytes = new Uint8Array(1024);
@@ -181,20 +190,21 @@ export function unpackCommute(bytes: Uint8Array, size: number): SavedCommute {
  if (r.int(1)) {
   const flow = r.vector(N), rideCost = r.int(1) ? r.vector(N) : undefined;
   const home = () => { const id = r.int(); return homes.has(id) ? id : fail(); };
-  const paths = r.list<CommutePricing['paths'][number]>(32*N, () => {
+  let remainingTiles = pathTileBudget(size);
+  const steps = [-size, -1, 1, size];
+  const paths = r.list<CommutePricing['paths'][number]>(pathCountLimit(size), () => {
    const id = home(), n = r.int(), trip = r.int(carTrips.length)-1;
-   const length = r.int(N);
+   const length = r.int(Math.min(N, remainingTiles));
    if (!length) return fail();
-   const tiles = [tile()], steps = [-size, -1, 1, size];
+   remainingTiles -= length;
+   const tiles = [tile()];
    while (tiles.length < length) {
     const code = r.int(4*Math.min(MAX_PATH_RUN, length-tiles.length))-1;
     if (code < 0) { tiles.push(tile()); continue; }
     const step = steps[code%4], count = 1+Math.floor(code/4);
-    for (let i = 0; i < count; i++) {
-     const next = tiles[tiles.length-1]+step;
-     if (next < 0 || next >= N) return fail();
-     tiles.push(next);
-    }
+    const start = tiles[tiles.length-1], end = start+step*count;
+    if (end < 0 || end >= N || (Math.abs(step) === 1 && Math.floor(start/size) !== Math.floor(end/size))) return fail();
+    for (let next = start+step; next !== end+step; next += step) tiles.push(next);
    }
    return [id, n, trip, tiles];
   });

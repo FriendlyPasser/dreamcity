@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { IDBFactory } from 'fake-indexeddb';
 import { City, createDemo, LEGACY_SIZE, MAP_SIZE, type CityData } from '../src/core';
-import { newState, step, upgradeState, serializeSimulationCity, type SimState } from '../src/sim';
+import { packCommute, unpackCommute } from '../src/commutesave';
+import { analyze, newState, step, upgradeState, serializeSimulationCity, type SimState } from '../src/sim';
+import type { CommutePricing } from '../src/traffic';
 import { SimHost, type DumpReply } from '../src/simhost';
 import { SaveStore, SaveError, saveErrorText, MANUAL_SLOT, AUTO_SLOT, SAFETY_SLOT } from '../src/save';
 import { readSave, encodeSaveFile, decodeSaveFile, migrate, toStored, loadCity, SAVE_VERSION, SAVE_FORMAT, SaveContentError, type SaveGame } from '../src/savefile';
@@ -175,6 +177,42 @@ test('save 58 → 59: neighbourhood stories and shop plaques are dropped, everyt
  for (const k of ['storyRng', 'stories', 'storyEndings']) assert.equal(k in back.sim, false, k);
  assert.ok(back.city.buildings.every(b => !('keepsake' in b)));
  assert.deepEqual(toStored(back), { ...raw, version: SAVE_VERSION });
+});
+
+test('v60 drops commute caches with too many decoded path tiles or invalid tile indices', () => {
+ const city = new City(8), sim = newState(7), size = city.size, N = size*size;
+ const home = city.place('cottage', 2, 2, 0, 0, { w: 1, d: 1, floors: 1 })!;
+ city.roads.fill(1, 3*size, 4*size);
+ sim.day = 1;
+ const { traffic } = analyze(city, sim), base = new Float32Array(N);
+ assert.ok(traffic.employment.homes.has(home.id));
+ const tiles = Array.from({ length: N }, (_, i) => Math.floor(i/size)*size+(Math.floor(i/size)%2 ? size-1-i%size : i%size));
+ const path: CommutePricing['paths'][number] = [home.id, 1, -1, tiles];
+ const cache = (paths: CommutePricing['paths']) => packCommute({
+  day: 0, transitKey: `${sim.budget}||||`, fare: sim.funding.fare, canImport: true,
+  sites: [], visitors: [], base, traffic, pricing: { flow: base, paths, rides: [] },
+ }, size);
+ const atLimit = Array.from({ length: 32 }, () => path);
+ assert.equal(unpackCommute(cache(atLimit), size).pricing!.paths.length, 32);
+ const hostFrom = (data: CityData) => {
+  const g = decodeSaveFile(encodeSaveFile({ city: data, sim, savedAt: 1 }));
+  const host = new SimHost(() => {});
+  host.handle({ type: 'load', seq: 1, city: g.city, sim: g.sim });
+  assert.deepEqual(host.city.serialize().commute, data.commute);
+  host.tick(0);
+  return host;
+ };
+ const data = city.serialize(), control = hostFrom(data);
+ const fresh = control.advance().analysis;
+ for (const paths of [[...atLimit, path], [[home.id, 1, -1, [N-1, N]]], [[home.id, 1, -1, [size-1, size]]]] satisfies CommutePricing['paths'][]) {
+  const bytes = cache(paths);
+  assert.throws(() => unpackCommute(bytes, size), /Invalid saved commute/);
+  const restored = hostFrom({ ...data, commute: bytes });
+  assert.equal(serializeSimulationCity(restored.city, restored.sim).commute, undefined);
+  const next = restored.advance().analysis;
+  assert.deepEqual(next.traffic, fresh.traffic);
+  assert.deepEqual(restored.sim, control.sim);
+ }
 });
 
 for (const changedFreight of [false, true]) {
