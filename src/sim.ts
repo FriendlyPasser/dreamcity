@@ -442,17 +442,17 @@ type AnalysisCache = {
  chainLayers?: ReturnType<typeof chainLayers>;
  chainBooks?: { policies: string; balance: Chains<ChainBalance>; traffic: Traffic; plan: TransitPlan; tourists: number; econ: Economy; touristTax: number; airPremium: number };
 };
-type DailyCommute = { state: AnalysisState; day: number; sites: Map<number, number>; geometry: Int32Array; plan: TransitPlan; fare: Funding['fare']; visitors: Trip[]; traffic: Traffic; settledCells?: Int32Array };
+type DailyCommute = { state: AnalysisState; day: number; sites: Map<number, number>; geometry: Int32Array; plan: TransitPlan; fare: Funding['fare']; visitors: Trip[]; canImport: boolean; base: Float32Array; traffic: Traffic; settledCells?: Int32Array };
 const COMMUTE_REFRESH_DAYS = 3, COMMUTE_REUSE_SITES = 4_000;
 function copyTrafficBuffers(t: Traffic): Traffic {
  return { ...t, flow: t.flow.slice(), cost: t.cost.slice(), transit: { ...t.transit, segments: t.transit.segments.map(v => v.slice()) } };
 }
 const trafficResidents = (b: Building) => uses(b).r*occOf(b);
-function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, day: number, access: Int32Array, comp: ReturnType<typeof roadComponents>, plan: TransitPlan, base: Float32Array, visitors: Trip[], fare: Funding['fare']): Traffic {
+function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, day: number, access: Int32Array, comp: ReturnType<typeof roadComponents>, plan: TransitPlan, base: Float32Array, visitors: Trip[], fare: Funding['fare'], canImport: boolean): Traffic {
  const prev = cache.commute;
  if (prev && prev.state === state && day > prev.day && day-prev.day < COMMUTE_REFRESH_DAYS && day%COMMUTE_REFRESH_DAYS !== 0
     && prev.settledCells && sameI32(city.cells, prev.settledCells)
-    && plan === prev.plan && fare === prev.fare && visitors.length === prev.visitors.length
+    && plan === prev.plan && fare === prev.fare && canImport === prev.canImport && sameNums(base, prev.base) && visitors.length === prev.visitors.length
     && visitors.every((v, i) => v.from === prev.visitors[i].from && v.to === prev.visitors[i].to && v.n === prev.visitors[i].n)) {
   // Reuse through normal occupancy churn, but do not defer a large build or demolition.
   const limit = Math.max(1, Math.floor(prev.sites.size*.01));
@@ -491,7 +491,11 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
   count += Number(housesPeople(z))+Number(offersJobs(z));
  }
  // Worker snapshots transfer these arrays. Keep a private copy attached across days.
- cache.commute = count >= COMMUTE_REUSE_SITES ? { state, day, sites, geometry, plan, fare, visitors, traffic: copyTrafficBuffers(traffic), settledCells: prev?.settledCells } : undefined;
+ if (count >= COMMUTE_REUSE_SITES) {
+  const savedBase = prev?.base ?? new Float32Array(base.length);
+  savedBase.set(base);
+  cache.commute = { state, day, sites, geometry, plan, fare, visitors, canImport, base: savedBase, traffic: copyTrafficBuffers(traffic), settledCells: prev?.settledCells };
+ } else cache.commute = undefined;
  return traffic;
 }
 const ANALYSIS_CACHE = new WeakMap<City, AnalysisCache>();
@@ -519,7 +523,7 @@ function sameI32(a: Int32Array, b: Int32Array): boolean {
  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
  return true;
 }
-function sameNums(a: readonly number[], b: readonly number[]): boolean {
+function sameNums(a: readonly number[] | Float32Array, b: readonly number[] | Float32Array): boolean {
  if (a.length !== b.length) return false;
  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
  return true;
@@ -861,7 +865,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  for (let i = 0; i < N; i++) trucks.flow[i] += garbage.flow[i];
  const visitors = touristTrips(city, s, access, comp);
  const traffic = dailyStep && denseCache && s.day !== undefined
-  ? dailyTraffic(city, denseCache, s, s.day, access, comp, plan, trucks.flow, visitors.trips, funding.fare)
+  ? dailyTraffic(city, denseCache, s, s.day, access, comp, plan, trucks.flow, visitors.trips, funding.fare, canImport)
   : computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, trucks.flow, visitors.trips, funding.fare);
  if (timing) timing.traffic = performance.now() - tTraffic0;
  tramQuiet(city, plan, traffic.transit.lines, noise);

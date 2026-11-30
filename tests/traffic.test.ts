@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, TERRACE1, TERRACE2 } from '../src/core';
+import { applyEdit } from '../src/edits';
 import { findPath, computeTraffic, roadAccess, congestedCost, LANE_CAPACITY, towardJobs } from '../src/traffic';
 import { motorRoad } from '../src/roads';
 import { analyze, newState, step } from '../src/sim';
@@ -173,6 +174,21 @@ test('dense commute stops paying wages when the only workplace loses all its job
  assert.ok(step(city, sim).analysis.econ.homes.get(home.id)!.wages > 0);
  work.occ = 0;
  assert.equal(step(city, sim).analysis.econ.homes.get(home.id)!.wages, 0);
+});
+test('dense commute reflects freight as soon as a loan restores imports', () => {
+ const { city, sim } = denseCorridor();
+ road(city, 0, 100, 10, 100);
+ city.place('shop', 65, 101)!;
+ sim.money = -1;
+ const tile = 100*city.size+40;
+ const before = step(city, sim).analysis;
+ assert.equal(before.freight.flow[tile], 0);
+ assert.ok(applyEdit(city, sim, { t: 'borrow', tier: 'small' }).ok);
+ const fresh = analyze(city, sim, false);
+ const after = step(city, sim).analysis;
+ assert.ok(after.freight.flow[tile] > 0);
+ assert.deepEqual(after.traffic, fresh.traffic);
+ assert.deepEqual(after.econ, fresh.econ);
 });
 test('dense commute allocation includes a newly built workplace on the next step', () => {
  const { city, sim, home } = denseCorridor();

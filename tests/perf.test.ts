@@ -45,7 +45,7 @@ test('stress counters include packed changes before transfer without counting th
   assert.equal(m.snap.transfer, 4+buffers.length);
 });
 
-test('dense commute reuse: 30-day stress fingerprint and same-seed replay', () => {
+test('dense commute: 30-day stress fingerprint and same-seed replay', () => {
  const fingerprint = () => {
   const { city, sim } = loadScenario('stress'), hash = createHash('sha256');
   for (let day = 0; day < 30; day++) {
@@ -54,9 +54,9 @@ test('dense commute reuse: 30-day stress fingerprint and same-seed replay', () =
   }
   return hash.digest('hex');
  };
- // Dense traffic reuses the last assignment and road loads for up to two days, which changes commute pay and the city's ledger.
- assert.equal(fingerprint(), 'ce2a9c313cc34a1714ce394e31b610ddf1abc569727d5227e598992ccefc07c4');
- assert.equal(fingerprint(), 'ce2a9c313cc34a1714ce394e31b610ddf1abc569727d5227e598992ccefc07c4');
+ // Stress freight loads change daily, so commute reuse no longer changes the baseline stress fingerprint.
+ assert.equal(fingerprint(), 'c9a9bbbadd65a6d878c18375412c12c96377103e1450b070646accf08f208585');
+ assert.equal(fingerprint(), 'c9a9bbbadd65a6d878c18375412c12c96377103e1450b070646accf08f208585');
 });
 
 test('path cache in Vehicles reuses findPath results while Traffic is unchanged', () => {
