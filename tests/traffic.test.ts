@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, TERRACE1, TERRACE2 } from '../src/core';
+import { applyEdit } from '../src/edits';
 import { findPath, computeTraffic, roadAccess, congestedCost, LANE_CAPACITY, towardJobs } from '../src/traffic';
 import { motorRoad } from '../src/roads';
 import { analyze, newState, step } from '../src/sim';
@@ -115,7 +116,7 @@ test('a parallel road relieves a congested corridor', () => {
  assert.ok(after.flow[24*128+45] > 0, 'traffic uses the new street');
  assert.ok(after.avgCommute < before.avgCommute);
 });
-test('dense commute allocation responds on the first day after a road is cut', () => {
+function denseCorridor() {
  const city = new City(128), sim = newState(7);
  for (let y = 2; y < 86; y += 2) {
   road(city, 10, y+1, 109, y+1);
@@ -123,6 +124,10 @@ test('dense commute allocation responds on the first day after a road is cut', (
  }
  road(city, 10, 100, 70, 100);
  const home = city.place('home', 10, 98)!;
+ return { city, sim, home };
+}
+test('dense commute allocation responds on the first day after a road is cut', () => {
+ const { city, sim, home } = denseCorridor();
  const work = city.place('factory', 65, 101)!;
  const before = step(city, sim).analysis.traffic;
  assert.ok(before.employment.workers > 4200);
@@ -135,6 +140,73 @@ test('dense commute allocation responds on the first day after a road is cut', (
  const after = step(city, sim).analysis.traffic;
  assert.equal(after.employment.homes.get(home.id)!.gap, 'noRoute');
  assert.equal(after.employment.filled.get(work.id), 0);
+ assert.equal(after.flow[cut], 0);
+});
+test('dense commute reuse survives transfer and refreshes on the third day', () => {
+ const { city, sim } = denseCorridor();
+ const work = city.place('factory', 65, 101)!;
+ const first = step(city, sim).analysis.traffic;
+ const flow = structuredClone(first.flow, { transfer: [first.flow.buffer] });
+ work.occ = .5;
+ for (let i = 0; i < 2; i++) {
+  const cached = step(city, sim).analysis.traffic;
+  assert.deepEqual(cached.flow, flow);
+  assert.equal(cached.employment.jobs, first.employment.jobs);
+ }
+ assert.ok(step(city, sim).analysis.traffic.employment.jobs < first.employment.jobs);
+});
+test('dense commute stops paying wages the day after a staffed workplace is abandoned', () => {
+ const { city, sim, home } = denseCorridor();
+ const work = city.place('factory', 65, 101)!;
+ work.occ = .1;
+ sim.rng = 1972;
+ const before = step(city, sim);
+ assert.ok(before.analysis.traffic.employment.filled.get(work.id)! > 0);
+ assert.ok(before.analysis.econ.homes.get(home.id)!.wages > 0);
+ assert.ok(before.removed.includes(work));
+ const after = step(city, sim).analysis;
+ assert.equal(after.econ.homes.get(home.id)!.wages, 0);
+ assert.ok(!after.traffic.employment.filled.has(work.id));
+});
+test('dense commute stops paying wages when the only workplace loses all its jobs', () => {
+ const { city, sim, home } = denseCorridor();
+ const work = city.place('factory', 65, 101)!;
+ assert.ok(step(city, sim).analysis.econ.homes.get(home.id)!.wages > 0);
+ work.occ = 0;
+ assert.equal(step(city, sim).analysis.econ.homes.get(home.id)!.wages, 0);
+});
+test('dense commute reflects freight as soon as a loan restores imports', () => {
+ const { city, sim } = denseCorridor();
+ road(city, 0, 100, 10, 100);
+ city.place('shop', 65, 101)!;
+ sim.money = -1;
+ const tile = 100*city.size+40;
+ const before = step(city, sim).analysis;
+ assert.equal(before.freight.flow[tile], 0);
+ assert.ok(applyEdit(city, sim, { t: 'borrow', tier: 'small' }).ok);
+ const fresh = analyze(city, sim, false);
+ const after = step(city, sim).analysis;
+ assert.ok(after.freight.flow[tile] > 0);
+ assert.deepEqual(after.traffic, fresh.traffic);
+ assert.deepEqual(after.econ, fresh.econ);
+});
+test('dense commute allocation includes a newly built workplace on the next step', () => {
+ const { city, sim, home } = denseCorridor();
+ assert.equal(step(city, sim).analysis.traffic.employment.homes.get(home.id)?.commuting, 0);
+ const work = city.place('factory', 65, 101)!;
+ const after = step(city, sim).analysis.traffic;
+ assert.ok(after.employment.homes.get(home.id)!.commuting > 0);
+ assert.ok(after.employment.filled.get(work.id)! > 0);
+});
+test('dense commute allocation drops a demolished workplace on the next step', () => {
+ const { city, sim, home } = denseCorridor();
+ const work = city.place('factory', 65, 101)!;
+ const cut = 100*city.size+40;
+ assert.ok(step(city, sim).analysis.traffic.flow[cut] > 0);
+ city.remove(work.id);
+ const after = step(city, sim).analysis.traffic;
+ assert.equal(after.employment.homes.get(home.id)?.commuting, 0);
+ assert.ok(!after.employment.filled.has(work.id));
  assert.equal(after.flow[cut], 0);
 });
 test('dense commute loads and travel times include jobs assigned after the congestion round budget', () => {

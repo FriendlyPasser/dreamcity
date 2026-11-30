@@ -26,9 +26,12 @@ test('mixed city places low/medium/high/mixed housing plus jobs on one map', () 
 });
 
 test('measureSim returns finite stats and a transferred analysis buffer on stress', () => {
-  const m = measureSim('demo', 2, 5);
-  assert.equal(m.name, 'demo');
-  assert.ok(m.step.p50 > 0 && m.step.p95 >= m.step.p50);
+ const m = measureSim('demo', 2, 5);
+ assert.equal(m.name, 'demo');
+ assert.ok(m.step.p50 > 0 && m.step.p95 >= m.step.p50);
+ assert.equal(m.stepDays.reused.n, 0);
+ assert.equal(m.stepDays.recompute.n+m.stepDays.monthEnd.n, m.step.n);
+ assert.equal(m.stepDays.ordinary.n+m.stepDays.monthEnd.n, m.step.n);
   assert.ok(m.snap.analysisBytes > 1_000_000);
   // roads + zones + building ids + packed numeric delta + every analysis buffer
   assert.equal(m.snap.transfer, 4 + analysisBuffers(step(createDemo(false), newState(7)).analysis).length);
@@ -42,14 +45,18 @@ test('stress counters include packed changes before transfer without counting th
   assert.equal(m.snap.transfer, 4+buffers.length);
 });
 
-test('dense commute budget: 30-day stress fingerprint', () => {
+test('dense commute: 30-day stress fingerprint and same-seed replay', () => {
+ const fingerprint = () => {
   const { city, sim } = loadScenario('stress'), hash = createHash('sha256');
   for (let day = 0; day < 30; day++) {
-    const { analysis: { traffic, food } } = step(city, sim);
-    hash.update([sim.pop, sim.jobs, sim.money, sim.rng, sim.commute, sim.happiness, traffic.employment.employed, food.stats.fed].join('|')+'\n');
+   const { analysis: { traffic, food } } = step(city, sim);
+   hash.update([sim.pop, sim.jobs, sim.money, sim.rng, sim.commute, sim.happiness, traffic.employment.employed, food.stats.fed].join('|')+'\n');
   }
-  // Final resident and visitor loads retain sampled route splits without adding sampled trips to the totals.
-  assert.equal(hash.digest('hex'), 'c9a9bbbadd65a6d878c18375412c12c96377103e1450b070646accf08f208585');
+  return hash.digest('hex');
+ };
+ // Stress freight loads change daily, so commute reuse no longer changes the baseline stress fingerprint.
+ assert.equal(fingerprint(), 'c9a9bbbadd65a6d878c18375412c12c96377103e1450b070646accf08f208585');
+ assert.equal(fingerprint(), 'c9a9bbbadd65a6d878c18375412c12c96377103e1450b070646accf08f208585');
 });
 
 test('path cache in Vehicles reuses findPath results while Traffic is unchanged', () => {
