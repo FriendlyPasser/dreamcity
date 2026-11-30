@@ -316,14 +316,20 @@ function siftClaims(homes: Home[], i: number, compare: (a: Home, b: Home) => num
  homes[i] = home;
 }
 class FinalCommutes {
+ readonly earlyFlow: Float32Array;
+ readonly lateFlow: Float32Array;
  private readonly tiles: number[] = [];
  private readonly paths: { end: number; home: Home; people: number; trip?: Trip & { minutes: number } }[] = [];
- constructor(private readonly flow: Float32Array) {}
- add(home: Home, people: number, route: RouteScratch, tiles?: Uint32Array, trip?: Trip & { minutes: number }) {
+ constructor(size: number) {
+  this.earlyFlow = new Float32Array(size);
+  this.lateFlow = new Float32Array(size);
+ }
+ add(home: Home, people: number, route: RouteScratch, early: boolean, tiles?: Uint32Array, trip?: Trip & { minutes: number }) {
+  const flow = early ? this.earlyFlow : this.lateFlow;
   for (let i = home.routeAt; i >= 0; i = route.next[i]) {
    const tile = tiles ? tiles[i] : i;
    this.tiles.push(tile);
-   if (trip) this.flow[tile] += people;
+   if (trip) flow[tile] += people;
   }
   this.paths.push({ end: this.tiles.length, home, people, trip });
  }
@@ -414,7 +420,7 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
       if (!flow) {
        const key = h.a*city.roads.length+s, walk = walks.get(key);
        if (walk) walk.n += drive; else walks.set(key, { from: h.a, to: s, n: drive });
-       actual?.add(h, drive, r, tiles);
+       actual?.add(h, drive, r, round < DENSE_FLOW_ALLOC_ROUNDS, tiles);
       }
       return;
      }
@@ -424,7 +430,7 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
       let trip = trips.get(key);
       if (trip) trip.n += drive;
       else trips.set(key, trip = { from: h.a, to: s, n: drive, minutes: actual ? 0 : minutes });
-      actual?.add(h, drive, r, tiles, trip);
+      actual?.add(h, drive, r, round < DENSE_FLOW_ALLOC_ROUNDS, tiles, trip);
      }
    };
    if (worksHere.length === 1 && worksHere[0].z !== 7 && list.length >= 16) {
@@ -536,21 +542,23 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
   if (bus) busFlow(bus, round);
   for (let i = 0; i < N; i++) { flow[i] += (round[i]-flow[i])/r; if (city.roads[i]) { const c = congestedCost(base?.[i] ? flow[i]+base[i] : flow[i], city.roads[i], lane[i]===1); cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c; } }
  }
- // Estimated loads pick the routes; dense cities measure and price the trips actually assigned on those routes.
- const actual = dense && passes >= 1 ? new FinalCommutes(flow.fill(0)) : undefined;
+ const actual = dense && passes >= 1 ? new FinalCommutes(N) : undefined;
  const seats = bus ? new Seats(bus, cost, city.roads, fare) : null, final = allocate(city, graph, cost, homes, works, comp, null, scratch, altScratch, Infinity, seats, actual);
  const residentRiders = seats?.total ?? 0, residentTransfers = seats?.transfers ?? 0;
- carryVisitors(seats, cost, actual ? flow : null);
- if (actual && bus) busFlow(bus, flow);
- if (base) for (let i = 0; i < N; i++) if (base[i]) flow[i] += base[i];
+ carryVisitors(seats, cost, actual?.earlyFlow ?? null);
+ if (actual && bus) busFlow(bus, actual.earlyFlow);
  if (actual) {
-  for (let i = 0; i < N; i++) if (city.roads[i]) {
-   const c = congestedCost(flow[i], city.roads[i], lane[i] === 1);
-   cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c;
+  // One more averaged pass preserves the early route split. Trips over budget were never sampled; count them in full.
+  for (let i = 0; i < N; i++) {
+   flow[i] += (actual.earlyFlow[i]-flow[i])/(passes+1)+actual.lateFlow[i]+(base?.[i] ?? 0);
+   if (city.roads[i]) {
+    const c = congestedCost(flow[i], city.roads[i], lane[i] === 1);
+    cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c;
+   }
   }
   actual.settle(cost);
   for (const trip of final.trips) trip.minutes /= trip.n;
- }
+ } else if (base) for (let i = 0; i < N; i++) if (base[i]) flow[i] += base[i];
  const commute = new Map<number, number>(), homeJobs = new Map<number, HomeJobs>();
  let total = 0, people = 0, internal = 0, noJob = 0, noRoute = 0, noRoad = 0, workers = 0;
  for (const h of homes) {

@@ -155,6 +155,24 @@ test('dense commute loads and travel times include jobs assigned after the conge
  const minutes = traffic.trips.reduce((sum, t) => sum+t.n*t.minutes!, 0)/traffic.employment.homes.get(home.id)!.commuting;
  assert.ok(Math.abs(traffic.commute.get(home.id)!-minutes) < 1e-9);
 });
+test('a bypass relieves the final dense commute bottleneck', () => {
+ const city = new City(128), y = 100;
+ for (let row = 2; row < 86; row += 2) {
+  road(city, 10, row+1, 109, row+1);
+  for (let x = 10; x < 110; x++) city.place('cottage', x, row, 0, 0, { w: 1, d: 1, floors: 1 });
+ }
+ road(city, 10, y, 60, y);
+ const home = city.place('home', 10, y-2)!;
+ assert.ok(city.place('factory', 60, y+1));
+ const commute = () => computeTraffic(city, roadAccess(city, 3), b => b.id === home.id ? 800 : 3, 3, () => 180);
+ const before = commute();
+ road(city, 12, y+4, 58, y+4); road(city, 12, y, 12, y+4); road(city, 58, y, 58, y+4);
+ const after = commute();
+ assert.equal(after.employment.employed, before.employment.employed);
+ assert.ok(after.flow[(y+4)*128+40] > 0, 'the bypass retains commuter flow');
+ assert.ok(after.flow[y*128+40] < before.flow[y*128+40], 'the original bottleneck carries fewer cars');
+ assert.ok(after.avgCommute < before.avgCommute, `${after.avgCommute} vs ${before.avgCommute} minutes`);
+});
 test('long commutes lower residential happiness', () => {
  const near = corridor(1), far = corridor(1);
  road(far, 70, 20, 125, 20); for (const b of [...far.buildings.values()]) if (b.kind==='factory') far.remove(b.id);
