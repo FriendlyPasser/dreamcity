@@ -436,21 +436,19 @@ type AnalysisCache = {
  freightSig: number[];
  freightNetwork: { nets: ReturnType<typeof freightNets>; frontages: ReturnType<typeof freightFrontages> } | null;
  commute?: DailyCommute;
- chainInputs?: { sig: number[]; freight: AnalysisCache['freightNetwork']; canImport: boolean; first: Chains<ChainBalance> };
+ chainSignature?: ChainSignature;
+ chainInputs?: { freight: AnalysisCache['freightNetwork']; canImport: boolean; first: Chains<ChainBalance> };
  affordability?: { first: Chains<ChainBalance>; shares: Map<number, number[]>; balance: Chains<ChainBalance> };
  chainLayers?: ReturnType<typeof chainLayers>;
- chainBooks?: { healthAndSavings: number[]; policies: string; balance: Chains<ChainBalance>; traffic: Traffic; plan: TransitPlan; tourists: number; econ: Economy; touristTax: number; airPremium: number };
+ chainBooks?: { policies: string; balance: Chains<ChainBalance>; traffic: Traffic; plan: TransitPlan; tourists: number; econ: Economy; touristTax: number; airPremium: number };
 };
-type DailyCommute = { state: AnalysisState; day: number; sites: Map<number, readonly number[]>; plan: TransitPlan; fare: Funding['fare']; visitors: Trip[]; traffic: Traffic; settledCells?: Int32Array };
+type DailyCommute = { state: AnalysisState; day: number; sites: Map<number, number>; geometry: Int32Array; plan: TransitPlan; fare: Funding['fare']; visitors: Trip[]; traffic: Traffic; settledCells?: Int32Array };
 const COMMUTE_REFRESH_DAYS = 3, COMMUTE_REUSE_SITES = 4_000;
 function copyTrafficBuffers(t: Traffic): Traffic {
  return { ...t, flow: t.flow.slice(), cost: t.cost.slice(), transit: { ...t.transit, segments: t.transit.segments.map(v => v.slice()) } };
 }
-function dailyTraffic(city: City, cache: AnalysisCache | undefined, state: AnalysisState | undefined, access: Int32Array, comp: ReturnType<typeof roadComponents>, plan: TransitPlan, base: Float32Array, visitors: Trip[], fare: Funding['fare']): Traffic {
- const route = () => computeTraffic(city, access, b => uses(b).r*occOf(b), undefined, undefined, comp, plan, base, visitors, fare);
- const day = state?.day;
- if (!cache || !state || day === undefined) return route();
- if (city.buildings.size < COMMUTE_REUSE_SITES) { cache.commute = undefined; return route(); }
+const trafficResidents = (b: Building) => uses(b).r*occOf(b);
+function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, day: number, access: Int32Array, comp: ReturnType<typeof roadComponents>, plan: TransitPlan, base: Float32Array, visitors: Trip[], fare: Funding['fare']): Traffic {
  const prev = cache.commute;
  if (prev && prev.state === state && day > prev.day && day-prev.day < COMMUTE_REFRESH_DAYS && day%COMMUTE_REFRESH_DAYS !== 0
     && prev.settledCells && sameI32(city.cells, prev.settledCells)
@@ -466,22 +464,28 @@ function dailyTraffic(city: City, cache: AnalysisCache | undefined, state: Analy
    if (!old) changes++;
    else {
     matched++;
-    if (old[0] !== z || old[1] !== b.x || old[2] !== b.y || old[3] !== b.w || old[4] !== b.d || old[5] !== b.floors) changes += 2;
+    const g = prev.geometry;
+    if (g[old] !== z || g[old+1] !== b.x || g[old+2] !== b.y || g[old+3] !== b.w || g[old+4] !== b.d || g[old+5] !== b.floors) changes += 2;
    }
    if (changes > limit) break;
   }
   if (count >= COMMUTE_REUSE_SITES && changes+prev.sites.size-matched <= limit) return copyTrafficBuffers(prev.traffic);
  }
- const traffic = route();
- const sites = new Map<number, readonly number[]>();
- let count = 0;
+ const traffic = computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, base, visitors, fare);
+ const sites = prev?.sites ?? new Map<number, number>();
+ sites.clear();
+ const needed = city.buildings.size*6;
+ const geometry = prev && prev.geometry.length >= needed ? prev.geometry : new Int32Array(Math.ceil(needed*1.25));
+ let count = 0, i = 0;
  for (const [id, b] of city.buildings) {
   const z = ZONE_OF[b.kind]; if (!z) continue;
-  sites.set(id, [z, b.x, b.y, b.w, b.d, b.floors]);
+  sites.set(id, i);
+  geometry[i++] = z; geometry[i++] = b.x; geometry[i++] = b.y;
+  geometry[i++] = b.w; geometry[i++] = b.d; geometry[i++] = b.floors;
   count += Number(housesPeople(z))+Number(offersJobs(z));
  }
  // Worker snapshots transfer these arrays. Keep a private copy attached across days.
- cache.commute = count >= COMMUTE_REUSE_SITES ? { state, day, sites, plan, fare, visitors, traffic: copyTrafficBuffers(traffic) } : undefined;
+ cache.commute = count >= COMMUTE_REUSE_SITES ? { state, day, sites, geometry, plan, fare, visitors, traffic: copyTrafficBuffers(traffic), settledCells: prev?.settledCells } : undefined;
  return traffic;
 }
 const ANALYSIS_CACHE = new WeakMap<City, AnalysisCache>();
@@ -514,16 +518,39 @@ function sameNums(a: readonly number[], b: readonly number[]): boolean {
  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
  return true;
 }
-function chainInputSignature(city: City, raw: GarbagePlan['raw']) {
- const sig: number[] = [];
+type ChainSignature = { role: Float64Array; homes: Float64Array; roleLength: number; homeLength: number };
+function chainInputChanges(cache: AnalysisCache, city: City, raw: GarbagePlan['raw']) {
+ const size = city.buildings.size, prev = cache.chainSignature;
+ const sig = prev && prev.role.length >= size*14 ? prev : {
+  role: new Float64Array(Math.ceil(size*1.25)*14), homes: new Float64Array(Math.ceil(size*1.25)*2), roleLength: -1, homeLength: -1,
+ };
+ const { role, homes } = sig;
+ let r = 0, h = 0, rolesMatch = sig === prev, homesMatch = sig === prev;
  for (const [id, b] of city.buildings) {
-  const z = ZONE_OF[b.kind], extra = raw.get(id);
+  const z = ZONE_OF[b.kind], extra = raw.size ? raw.get(id) : undefined;
   if (!z && !extra && b.kind !== 'university' && !isPassenger(b.kind)) continue;
-  sig.push(id, kindCode(b.kind), b.x, b.y, b.w, b.d, b.floors, occOf(b),
-   b.age?.[0] ?? -1, b.age?.[1] ?? -1, b.age?.[2] ?? -1,
-   b.wealth === 'poor' ? -1 : b.wealth === 'rich' ? 1 : 0, extra?.daily ?? 0, extra?.appl ?? 0);
+  const kind = kindCode(b.kind), occ = occOf(b), age = b.age;
+  const c = age?.[0] ?? -1, a = age?.[1] ?? -1, s = age?.[2] ?? -1;
+  const wealth = b.wealth === 'poor' ? -1 : b.wealth === 'rich' ? 1 : 0, daily = extra?.daily ?? 0, appl = extra?.appl ?? 0;
+  if (rolesMatch) rolesMatch = role[r] === id && role[r+1] === kind && role[r+2] === b.x && role[r+3] === b.y && role[r+4] === b.w && role[r+5] === b.d
+   && role[r+6] === b.floors && role[r+7] === occ && role[r+8] === c && role[r+9] === a && role[r+10] === s && role[r+11] === wealth && role[r+12] === daily && role[r+13] === appl;
+  if (rolesMatch) r += 14;
+  else {
+   role[r++] = id; role[r++] = kind; role[r++] = b.x; role[r++] = b.y; role[r++] = b.w; role[r++] = b.d;
+   role[r++] = b.floors; role[r++] = occ; role[r++] = c; role[r++] = a; role[r++] = s; role[r++] = wealth; role[r++] = daily; role[r++] = appl;
+  }
+  if (housesPeople(z)) {
+   const health = b.health ?? 0, savings = city.savings.get(id) ?? 0;
+   if (homesMatch) homesMatch = homes[h] === health && homes[h+1] === savings;
+   if (homesMatch) h += 2;
+   else { homes[h++] = health; homes[h++] = savings; }
+  }
  }
- return sig;
+ rolesMatch &&= sig.roleLength === r;
+ homesMatch &&= sig.homeLength === h;
+ sig.roleLength = r; sig.homeLength = h;
+ cache.chainSignature = sig;
+ return { rolesMatch, homesMatch };
 }
 function sameAffordability(a: Map<number, number[]>, b: Map<number, number[]>) {
  if (a.size !== b.size) return false;
@@ -814,10 +841,12 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const { nets, frontages } = freightNetwork;
  const gateOk = (r: number) => { const net = nets.get(truckComp[r]); return !!(net?.lanes || net?.docks); }, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
  const localRoads = truckComp === comp ? undefined : { comp, access };
- const chainSig = cache && chainInputSignature(city, garbage.raw), prevChains = cache?.chainInputs;
- const first = chainSig && prevChains?.freight === freightNetwork && prevChains.canImport === canImport && sameNums(chainSig, prevChains.sig)
+ const denseCache = city.buildings.size >= COMMUTE_REUSE_SITES ? cache : undefined;
+ if (cache && !denseCache) cache.commute = undefined;
+ const changes = denseCache && chainInputChanges(denseCache, city, garbage.raw), prevChains = denseCache?.chainInputs;
+ const first = changes?.rolesMatch && prevChains?.freight === freightNetwork && prevChains.canImport === canImport
   ? prevChains.first : balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads);
- if (cache && chainSig && first !== prevChains?.first) cache.chainInputs = { sig: chainSig, freight: freightNetwork, canImport, first };
+ if (denseCache && first !== prevChains?.first) denseCache.chainInputs = { freight: freightNetwork, canImport, first };
  const trucks = freightFlow(city, CHAINS.map(k => first[k.id]), truckAccess, truckComp, nets, frontages);
  if (timing) timing.chains1 = performance.now() - tChains10;
 
@@ -825,7 +854,9 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const funding = fundingOf(s);
  for (let i = 0; i < N; i++) trucks.flow[i] += garbage.flow[i];
  const visitors = touristTrips(city, s, access, comp);
- const traffic = dailyTraffic(city, cache, dailyStep ? s : undefined, access, comp, plan, trucks.flow, visitors.trips, funding.fare);
+ const traffic = dailyStep && denseCache && s.day !== undefined
+  ? dailyTraffic(city, denseCache, s, s.day, access, comp, plan, trucks.flow, visitors.trips, funding.fare)
+  : computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, trucks.flow, visitors.trips, funding.fare);
  if (timing) timing.traffic = performance.now() - tTraffic0;
  tramQuiet(city, plan, traffic.transit.lines, noise);
  for (let i = 0; i < N; i++) {
@@ -838,37 +869,37 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  // Wages (#103 step 3): balance once on supply alone, see what each home can pay for, and balance again when anyone is short
  // of money, so shops and imports follow what residents buy.
  const tChains20 = timing ? performance.now() : 0;
- const prevBooks = cache?.chainBooks;
- const healthAndSavings: number[] = [];
- if (cache) for (const [id, b] of city.buildings) if (housesPeople(ZONE_OF[b.kind])) healthAndSavings.push(b.health ?? 0, city.savings.get(id) ?? 0);
- const policies = cache ? [taxes.c, ...IND_TAX_KEYS.map(k => indRate(taxes, k)), ...RES_TAX_KEYS.map(k => resRate(taxes, k)), ...FUNDING_KEYS.map(k => funding[k])].join('|') : '';
+ const prevBooks = denseCache?.chainBooks, prevAfford = denseCache?.affordability;
+ const policies = denseCache ? [taxes.c, ...IND_TAX_KEYS.map(k => indRate(taxes, k)), ...RES_TAX_KEYS.map(k => resRate(taxes, k)), ...FUNDING_KEYS.map(k => funding[k])].join('|') : '';
  let bal: Chains<ChainBalance>, econ: Economy, touristTax: number, airPremium: number;
  if (prevBooks && prevChains?.first === first && prevBooks.plan === plan && prevBooks.tourists === visitors.tourists
-    && prevBooks.policies === policies && sameNums(prevBooks.healthAndSavings, healthAndSavings) && samePayroll(prevBooks.traffic, traffic)) {
+    && prevBooks.policies === policies && changes?.homesMatch && samePayroll(prevBooks.traffic, traffic)) {
   ({ balance: bal, econ, touristTax, airPremium } = prevBooks);
  } else {
-  const budgets = homeBudgets(city, traffic.employment, first, taxes, funding.childcare), prevAfford = cache?.affordability;
+  const budgets = homeBudgets(city, traffic.employment, first, taxes, funding.childcare);
   bal = first;
   if (budgets.afford.size) {
    bal = prevAfford?.first === first && sameAffordability(budgets.afford, prevAfford.shares) ? prevAfford.balance
     : balanceChains(city, truckComp, truckAccess, gateOk, canImport, budgets.afford, nets, garbage.raw, localRoads);
-   if (cache && bal !== prevAfford?.balance) cache.affordability = { first, shares: budgets.afford, balance: bal };
-  } else if (cache) cache.affordability = undefined;
+   if (denseCache && bal !== prevAfford?.balance) denseCache.affordability = { first, shares: budgets.afford, balance: bal };
+  } else if (denseCache) denseCache.affordability = undefined;
   econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend, plan, access, traffic.transit.lines);
   airPremium = city.buildings.size ? airExportBooks(city, bal.appl, econ, taxes, truckComp).premium : 0;
   touristTax = touristSpending(city, econ, visitors.tourists, taxes.c, access, comp);
   applyIndustryGrants(city, econ, taxes, funding);
-  if (cache) cache.chainBooks = { healthAndSavings, policies, balance: bal, traffic, plan, tourists: visitors.tourists, econ, touristTax, airPremium };
+  if (denseCache) denseCache.chainBooks = { policies, balance: bal, traffic, plan, tourists: visitors.tourists, econ, touristTax, airPremium };
  }
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
- let layers = cache?.chainLayers;
+ let layers = denseCache?.chainLayers;
+ // Do not clone one-use layers just to keep an unused snapshot on a changing day.
+ const keepLayers = !!denseCache && (bal === prevChains?.first || bal === prevAfford?.balance);
  if (!layers || layers.bal !== bal) {
   layers = chainLayers(city, bal, nets);
-  if (cache) cache.chainLayers = layers;
+  if (denseCache) denseCache.chainLayers = keepLayers ? layers : undefined;
  }
  const freight: FreightInfo = { ...trucks, stats: { ...layers.stats, trucks: trucks.stats.trucks }, cargo: layers.cargo };
  const trade = { ...layers.trade, exports: layers.trade.exports+airPremium };
- const supply = cache ? layers.supply.slice() : layers.supply, supplyDaily = cache ? layers.supplyDaily.slice() : layers.supplyDaily, supplyAppl = cache ? layers.supplyAppl.slice() : layers.supplyAppl;
+ const supply = keepLayers ? layers.supply.slice() : layers.supply, supplyDaily = keepLayers ? layers.supplyDaily.slice() : layers.supplyDaily, supplyAppl = keepLayers ? layers.supplyAppl.slice() : layers.supplyAppl;
  const { food, daily, appl } = bal;
  const library = libraryCoverage(city, serviceBudget(s, 'school'));
  const garbageLand = new Float32Array(N);
@@ -1273,7 +1304,10 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  pinFree(s); // goals may have paid out
  if (monthStats) s.monthStats = monthStats;
  const commute = useCache ? ANALYSIS_CACHE.get(city)?.commute : undefined;
- if (commute) commute.settledCells = city.cells.slice();
+ if (commute && s.day%COMMUTE_REFRESH_DAYS !== 0) {
+  if (commute.settledCells) commute.settledCells.set(city.cells);
+  else commute.settledCells = city.cells.slice();
+ }
  return res;
 }
 export { dateLabel } from './seasons';

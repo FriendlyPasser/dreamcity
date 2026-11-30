@@ -19,22 +19,29 @@ const put = (c: City, k: Kind, x: number, y: number, floors = 1) => { const b = 
 
 // One street from the map edge (x 0) to x 60. West: three high-rises (north) and two shops (south). East, past x 30: six farms,
 // where most of the high-rises' workers have their jobs. Cutting x 30–31 strands those workers; the shops stay with the homes.
-function commuteTown() {
- const c = new City(N); road(c, 0, 60, 20);
+function commuteTown(size = N) {
+ const c = new City(size); road(c, 0, 60, 20);
  const homes = [4, 6, 8].map(x => put(c, 'highrise', x, 18, 3)), shops = [4, 6].map(x => put(c, 'shop', x, 21));
  const farms = [36, 38, 40, 42, 44, 46].map(x => put(c, 'farm', x, 21));
  return { c, homes, shops, farms };
 }
 const sum = (xs: number[]) => xs.reduce((a, b) => a+b, 0);
+function denseCommuteTown() {
+ const town = commuteTown(128);
+ for (let i = 0; i < 4000; i++) town.c.place('tree', i%128, 50+Math.floor(i/128));
+ return town;
+}
 
 test('chain settlement reuses unchanged inputs and refreshes after tax, construction and demolition', () => {
- const { c, homes, shops } = commuteTown(), s = newState(1), id = homes[0].id;
+ const { c, homes, shops } = denseCommuteTown(), s = newState(1), id = homes[0].id;
  const before = analyze(c, s);
  const supply = structuredClone(before.supply, { transfer: [before.supply.buffer] });
  const unchanged = analyze(c, s);
  assert.equal(unchanged.econ, before.econ);
  assert.equal(unchanged.food, before.food);
  assert.deepEqual(unchanged.supply, supply);
+ structuredClone(unchanged.supply, { transfer: [unchanged.supply.buffer] });
+ assert.deepEqual(analyze(c, s).supply, supply);
  s.taxes.r *= 2;
  const taxed = analyze(c, s);
  assert.ok(taxed.econ.homes.get(id)!.tax > unchanged.econ.homes.get(id)!.tax);
@@ -50,7 +57,7 @@ test('chain settlement reuses unchanged inputs and refreshes after tax, construc
 });
 
 test('chain books update when passenger capacity moves tourist spending between networks', () => {
- const { c } = commuteTown(), s = newState(1);
+ const { c } = denseCommuteTown(), s = newState(1);
  road(c, 0, 10, 40);
  c.place('station', 0, 17);
  const before = analyze(c, s);
