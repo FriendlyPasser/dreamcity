@@ -26,9 +26,9 @@ export function settleBuildingMonth(city: City, s: SimState, a: Analysis, settle
  const context = buildingInspectionContext(city);
  for (const b of city.buildings.values()) {
   const sum = s.buildingSums[b.id] ?? { days: 0, turnover: 0, profit: 0, raw: [0, 0, 0] };
-  const report = structuredClone(Object.fromEntries(Object.entries(inspectBuilding(city, lastDay, a, b, names, sum, context)).filter(([, value]) => value !== undefined))) as BuildingReport;
+  const report = Object.fromEntries(Object.entries(inspectBuilding(city, lastDay, a, b, names, sum, context)).filter(([, value]) => value !== undefined)) as BuildingReport;
   reports[b.id] = report;
  }
- s.buildingMonth = { day: settledDay, label: monthLabel(settledDay-1), reports };
+ s.buildingMonth = { day: settledDay, label: monthLabel(settledDay-1), reports: structuredClone(reports) };
  s.buildingSums = {};
 }

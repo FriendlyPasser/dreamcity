@@ -32,7 +32,7 @@ import { City, createDemo, ZONE_OF, SERVICE_KINDS, TERRACE1, TERRACE2, housesPeo
 import type { StreetStamp } from './names';
 import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
 import { commutePenalty, computeSatisfaction, noPopFlow, recordMoveOut, worstNeed, type NeedScores, type PopFlow } from './people';
-import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, readAge, serviceDemandOf, settleAnnualAge, workersOf, type AnnualPopStats } from './age';
+import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, readAge, serviceDemandOf, settleAnnualAge, workforceShareOf, type AnnualPopStats } from './age';
 import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity, type ActiveLoan, type AusterityState } from './loans';
 import { reserveInterest, settleInstallments, type InstallmentPlan } from './installments';
 import { computeWealthLayer, diluteSavingsOnArrival, seedSteadyWealth, settleDailySavings, syncWealthTiers, wealthTierOf } from './wealth';
@@ -224,8 +224,14 @@ export function census(city: City) {
  for (const b of city.buildings.values()) {
   if (b.wild) continue;
   const z = ZONE_OF[b.kind];
-  if (z) { const u = uses(b), o = occOf(b); pop += Math.round(u.r*o); if (housesPeople(z)) workers += workersOf(b, nursery.get(b.y*city.size+b.x)); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o);
-   if (housesPeople(z)) { const t = wealthTierOf(b); resPop[t] = (resPop[t] ?? 0)+Math.round(u.r*o); } }
+  if (z) {
+   const u = uses(b), o = occOf(b), residents = u.r*o, count = Math.round(residents);
+   pop += count; cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o);
+   if (housesPeople(z)) {
+    workers += Math.round(residents*workforceShareOf(b, nursery.get(b.y*city.size+b.x)));
+    const t = wealthTierOf(b); resPop[t] = (resPop[t] ?? 0)+count;
+   }
+  }
   else if (b.kind === 'university') { services.school++; upkeepByService.school += UNIVERSITY.upkeep; serviceUpkeep += UNIVERSITY.upkeep; }
   else if (b.kind === 'library') { services.school++; upkeepByService.school += LIBRARY.upkeep; serviceUpkeep += LIBRARY.upkeep; }
   else if (b.kind === 'nursery') { services.school++; upkeepByService.school += NURSERY.upkeep; serviceUpkeep += NURSERY.upkeep; }

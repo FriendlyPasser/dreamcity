@@ -27,6 +27,20 @@ function commuteTown() {
 }
 const sum = (xs: number[]) => xs.reduce((a, b) => a+b, 0);
 
+test('daily household accounts respond to tax and retail changes on the next step', () => {
+ const { c, homes, shops } = commuteTown(), s = newState(1);
+ const home = homes[0], id = home.id, tile = home.y*c.size+home.x;
+ const before = step(c, s).analysis;
+ const old = before.econ.homes.get(id)!;
+ assert.ok(old.bought[0] > 0);
+ s.taxes.r *= 2;
+ for (const b of shops) c.remove(b.id);
+ const after = step(c, s).analysis, current = after.econ.homes.get(id)!;
+ assert.ok(current.tax/current.income > old.tax/old.income);
+ assert.equal(current.bought[0], 0);
+ assert.ok(after.needs.goods[tile] < before.needs.goods[tile]);
+});
+
 test('wages: cut a residential area off its jobs and its income, spending and the nearby shops\' turnover all fall', () => {
  const { c, homes, shops } = commuteTown(), s = newState(1);
  const look = () => {

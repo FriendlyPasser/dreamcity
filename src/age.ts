@@ -230,7 +230,7 @@ export function computeAgeLayer(city: City): Float32Array {
  const out = new Float32Array(n * n).fill(-1);
  for (const b of city.buildings.values()) {
   if (!housesPeople(ZONE_OF[b.kind])) continue;
-  const [c, , s] = ageOf(b);
+  const [c, , s] = readAge(b);
   const v = clamp01(0.5 + (c - s) * 1.4);
   for (let y = b.y; y < b.y + b.d; y++) for (let x = b.x; x < b.x + b.w; x++) out[y * n + x] = v;
  }

@@ -157,7 +157,7 @@ function weightedHappiness(
 /** Compute the 5 residential need scores and age-weighted unboosted happiness in two zero-alloc passes. */
 export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionResult {
  const n = city.size, N = n * n;
- const living = new Float32Array(N);
+ const living = new Float32Array(N).fill(-1);
  const goods = new Float32Array(N);
  const work = new Float32Array(N);
  const safety = new Float32Array(N);
@@ -185,21 +185,7 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
  safety.fill(defaultSafety); joy.fill(clamp(defaultJoy+inp.moodBoost)); goods.fill(baseGoods); work.fill(defaultWork);
  happiness.fill(weightedHappiness(0, baseGoods, defaultWork, defaultSafety, defaultJoy, wLiv0, wGds0, wWrk0, wSaf0, wJoy0, defaultDrag));
 
- for (let i = 0; i < N; i++) {
-  if (inp.coverage.utility[i] === 0 && inp.coverage.police[i] === 0 && inp.coverage.fire[i] === 0 && inp.coverage.clinic[i] === 0 && inp.coverage.park[i] === 0 && inp.coverage.school[i] === 0 && inp.cheer[i] === 0 && inp.pollution[i] === 0) continue;
-  const pol = inp.pollution[i];
-  const tr = trCov && trCov[i] > 0 ? trCov[i] : 0;
-  const sh = inp.shore ? inp.shore[i] : 0;
-  const gr = inp.green ? inp.green[i] : 0;
-  const liv = tileLiving(inp.coverage.utility[i], inp.landValue[i], pol, inp.noise[i], tr, s0, mid, sh);
-  const saf = clamp(0.15 + 0.35 * inp.coverage.police[i] + 0.25 * inp.coverage.fire[i] + 0.25 * inp.coverage.clinic[i]);
-  const joyRaw = tileJoyRaw(inp.coverage.park[i], inp.coverage.school[i], inp.cheer[i], mid, gr);
-
-  living[i] = liv;
-  safety[i] = saf;
-  joy[i] = clamp(joyRaw + inp.moodBoost);
-  happiness[i] = weightedHappiness(liv, baseGoods, defaultWork, saf, joyRaw, wLiv0, wGds0, wWrk0, wSaf0, wJoy0, tileSmogDrag(pol, s0)+defaultDrag);
- }
+ const safetyAt = (i: number) => clamp(0.15 + 0.35 * inp.coverage.police[i] + 0.25 * inp.coverage.fire[i] + 0.25 * inp.coverage.clinic[i]);
 
  for (const b of city.buildings.values()) {
   const z = ZONE_OF[b.kind];
@@ -235,6 +221,7 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
    commute = commutePenalty(minutes, false)*empShare*pressure;
   }
 
+  const penalty = GARBAGE.happyPenalty*trashRatio(b);
   for (let y = b.y; y < b.y + b.d; y++) {
    for (let x = b.x; x < b.x + b.w; x++) {
     const i = y * n + x;
@@ -249,15 +236,34 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
     goods[i] = gScore;
     work[i] = wScore;
     joy[i] = clamp01(joyRaw + inp.moodBoost);
+    safety[i] = safetyAt(i);
     const baseValue = inp.garbageLand?.[i] || inp.landValue[i];
-    const cleanLiving = tileLiving(inp.coverage.utility[i], baseValue, pol, inp.noise[i], tr, sr, wEff, sh);
     const drag = tileSmogDrag(pol, sr)+commute;
-    const cleanHappy = clamp(weightedHappiness(cleanLiving, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, drag)+bonus);
     const dirtyHappy = clamp(weightedHappiness(liv, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, drag)+bonus);
-    const penalty = GARBAGE.happyPenalty*trashRatio(b), landDrag = Math.max(0, cleanHappy-dirtyHappy);
+    let landDrag = 0;
+    if (penalty > 0 && baseValue !== inp.landValue[i]) {
+     const cleanLiving = tileLiving(inp.coverage.utility[i], baseValue, pol, inp.noise[i], tr, sr, wEff, sh);
+     const cleanHappy = clamp(weightedHappiness(cleanLiving, gScore, wScore, safety[i], joyRaw, wLiv, wGds, wWrk, wSaf, wJoy, drag)+bonus);
+     landDrag = Math.max(0, cleanHappy-dirtyHappy);
+    }
     happiness[i] = clamp(dirtyHappy-Math.max(0, penalty-landDrag)-(inp.sorting ? GARBAGE.sortingPenalty : 0));
    }
   }
+ }
+
+ for (let i = 0; i < N; i++) {
+  if (living[i] !== -1) continue;
+  if (inp.coverage.utility[i] === 0 && inp.coverage.police[i] === 0 && inp.coverage.fire[i] === 0 && inp.coverage.clinic[i] === 0 && inp.coverage.park[i] === 0 && inp.coverage.school[i] === 0 && inp.cheer[i] === 0 && inp.pollution[i] === 0) {
+   living[i] = 0; continue;
+  }
+  const pol = inp.pollution[i], tr = trCov && trCov[i] > 0 ? trCov[i] : 0;
+  const sh = inp.shore ? inp.shore[i] : 0, gr = inp.green ? inp.green[i] : 0;
+  const liv = tileLiving(inp.coverage.utility[i], inp.landValue[i], pol, inp.noise[i], tr, s0, mid, sh);
+  const saf = safetyAt(i), joyRaw = tileJoyRaw(inp.coverage.park[i], inp.coverage.school[i], inp.cheer[i], mid, gr);
+  living[i] = liv;
+  safety[i] = saf;
+  joy[i] = clamp(joyRaw + inp.moodBoost);
+  happiness[i] = weightedHappiness(liv, baseGoods, defaultWork, saf, joyRaw, wLiv0, wGds0, wWrk0, wSaf0, wJoy0, tileSmogDrag(pol, s0)+defaultDrag);
  }
 
  return { needs: { living, goods, work, safety, joy }, happiness };
