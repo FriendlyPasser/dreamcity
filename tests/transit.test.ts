@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo } from '../src/core';
 import { newState, step, analyze, type SimState } from '../src/sim';
-import { computeTraffic, roadAccess, roadComponents, parkingPenalty, PARKING_PENALTY } from '../src/traffic';
+import { computeTraffic, roadAccess, roadComponents, parkingPenalty, PARKING_PENALTY, type TrafficReprice } from '../src/traffic';
 import { applyEdit, beginUndo, finishUndo, type Edit } from '../src/edits';
 import { planTransit, planLine, vehiclesFor, MODES, TRANSIT, LINE_COLORS, MAX_LINES, Seats, busShare, captiveTransitShare, CAPTIVE_TRANSIT, tramShopRoads, TRAM_SHOP_BONUS, TRAM_SHOP_MIN_RIDERS, TRAM_SHOP_FULL_RIDERS } from '../src/transit';
 import { toggleStop, draftLine, draftText, lineListHtml, routeColors } from '../src/transitui';
@@ -69,6 +69,19 @@ test('dense commuter bus rides use final congestion on their boarded line', () =
  const driveMinutes = traffic.trips.reduce((sum, t) => sum+t.n*t.minutes!, 0);
  const expected = (driveMinutes+bus*ride.minutes)/commuting;
  assert.ok(Math.abs(minutes-expected) < 1e-9, `${minutes} vs final-cost commute ${expected}`);
+ const reuse: { reprice?: TrafficReprice } = {};
+ const cached = computeTraffic(city, roadAccess(city, 3), b => b.id === home.id ? 2_000 : 3, 3, b => b.x === 60 ? 140 : 10, undefined, plan, undefined, [], undefined, reuse);
+ const cachedHome = cached.employment.homes.get(home.id)!;
+ assert.ok(cachedHome.bus > 0);
+ const freight = new Float32Array(N*N);
+ freight[y*N+40] = 500;
+ const priced = reuse.reprice!(freight, cached);
+ const newRide = new Seats(plan, priced.cost, city.roads).trip(y*N+10, y*N+60)!;
+ const newDriveMinutes = priced.trips.reduce((sum, t) => sum+t.n*t.minutes!, 0);
+ assert.equal(priced.employment.filled, cached.employment.filled);
+ assert.ok(newRide.minutes > new Seats(plan, cached.cost, city.roads).trip(y*N+10, y*N+60)!.minutes);
+ assert.ok(Math.abs(priced.employment.homes.get(home.id)!.minutes-(newDriveMinutes+cachedHome.bus*newRide.minutes)/cachedHome.commuting) < 1e-9);
+ assert.equal(traffic.employment.homes.get(home.id)!.minutes, minutes);
 });
 test('bus fare tiers change boardings and receipts; the subsidy is a separate expense', () => {
  const { c, a, b } = corridor(), access = roadAccess(c, 3);

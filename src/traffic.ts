@@ -16,6 +16,7 @@ export const parkingPenalty = (b: Pick<Building, 'kind' | 'floors' | 'occ'>) => 
  return occ > .5 ? PARKING_PENALTY*Math.min(1, (occ-.5)*2) : 0;
 };
 export type Trip = { from: number; to: number; n: number };
+export type TrafficReprice = (base: Float32Array, cached: Traffic) => Traffic;
 export type Traffic = {
  flow: Float32Array;   // commuters crossing each road tile, plus the day's trucks in passenger cars (#103 step 4)
  cost: Float32Array;   // congested travel cost per road tile (1 = free flow)
@@ -321,7 +322,7 @@ class FinalCommutes {
  private readonly paths: { tiles: number[]; home: Home; people: number; trip?: Trip & { minutes: number } }[] = [];
  private readonly rides: { home: Home; people: number; trip: TransitTrip }[] = [];
  private readonly offsets: number[];
- constructor(size: number, private readonly samples: SampledRoutes[]) {
+ constructor(size: number, private samples: SampledRoutes[]) {
   this.flow = new Float32Array(size);
   this.offsets = new Array(samples.length+2).fill(0);
  }
@@ -346,6 +347,7 @@ class FinalCommutes {
  addRide(home: Home, people: number, trip: TransitTrip) {
   this.rides.push({ home, people, trip });
  }
+ finishAllocation() { this.samples = []; }
  settle(cost: Float32Array) {
   for (const { tiles, home, people, trip } of this.paths) {
    let distance = 0;
@@ -521,7 +523,7 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
 // comp: the road components, when the caller already has them (roadComponents). transit: planned bus lines (transit.ts).
 // base (#103 step 4): traffic already on the roads before anyone commutes, per road tile in passenger cars (the day's trucks,
 // freight.ts). Commuters route around it, and it is part of the flow and cost returned.
-export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf, comp = roadComponents(city), transit?: TransitPlan, base?: Float32Array, visitors: Trip[] = [], fare?: Funding['fare']): Traffic {
+export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf, comp = roadComponents(city), transit?: TransitPlan, base?: Float32Array, visitors: Trip[] = [], fare?: Funding['fare'], reuse?: { reprice?: TrafficReprice }): Traffic {
  const n = city.size, N = n*n, homes: Home[] = [], works: Work[] = [];
  const nursery = nurseryCoverage(city);
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
@@ -586,14 +588,20 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  const residentRiders = seats?.total ?? 0, residentTransfers = seats?.transfers ?? 0;
  carryVisitors(seats, cost, actual?.flow ?? null, undefined, !!actual);
  if (actual && bus) busFlow(bus, actual.flow);
- if (actual) {
+ const priceFlow = (assigned: Float32Array, base: Float32Array | undefined, flow: Float32Array, cost: Float32Array, oldCost?: Float32Array) => {
+  let changed = false;
   for (let i = 0; i < N; i++) {
-   flow[i] = actual.flow[i]+(base?.[i] ?? 0);
-   if (city.roads[i]) {
-    const c = congestedCost(flow[i], city.roads[i], lane[i] === 1);
-    cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c;
-   }
+   flow[i] = assigned[i]+(base?.[i] ?? 0);
+   if (!city.roads[i]) continue;
+   const c = congestedCost(flow[i], city.roads[i], lane[i] === 1);
+   cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c;
+   if (oldCost && cost[i] !== oldCost[i]) changed = true;
   }
+  return changed;
+ };
+ if (actual) {
+  priceFlow(actual.flow, base, flow, cost);
+  actual.finishAllocation();
   seats?.reprice(cost, city.roads);
   actual.settle(cost);
   for (const trip of final.trips) trip.minutes /= trip.n;
@@ -611,6 +619,26 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
   homeJobs.set(h.id, { workers: h.workers, internal: h.internal, commuting: h.commuting, minutes, gap, jobless: h.left, bus: h.bus, by: h.by, transitFare: h.transitFare });
  }
  const employment: Employment = { workers, jobs: supply, employed: people+internal, internal, noJob, noRoute, noRoad, homes: homeJobs, filled: final.filled };
- return { flow, cost, commute, trips: final.trips, walks: final.walks, avgCommute: people ? total/people : 0, commuters: people, stranded: noRoute+noRoad, employment,
+ const pricedTrips = () => final.trips.map(t => ({ ...t }));
+ if (reuse && actual) reuse.reprice = (base, cached) => {
+  const flow = new Float32Array(N), cost = new Float32Array(N);
+  const changed = priceFlow(actual.flow, base, flow, cost, cached.cost);
+  if (!changed || !people) return { ...cached, flow, cost };
+  for (const h of homes) h.minutes = 0;
+  for (const trip of final.trips) trip.minutes = 0;
+  seats?.reprice(cost, city.roads);
+  actual.settle(cost);
+  for (const trip of final.trips) trip.minutes /= trip.n;
+  const commute = new Map(cached.commute), employment = { ...cached.employment, homes: new Map(cached.employment.homes) };
+  let total = 0;
+  for (const h of homes) if (h.commuting) {
+   const minutes = (h.minutes+h.internal*BASE_COMMUTE)/(h.commuting+h.internal);
+   commute.set(h.id, minutes);
+   employment.homes.set(h.id, { ...employment.homes.get(h.id)!, minutes });
+   total += h.minutes;
+  }
+  return { ...cached, flow, cost, commute, employment, trips: pricedTrips(), avgCommute: total/people };
+ };
+ return { flow, cost, commute, trips: reuse?.reprice ? pricedTrips() : final.trips, walks: final.walks, avgCommute: people ? total/people : 0, commuters: people, stranded: noRoute+noRoad, employment,
   transit: { riders: seats?.total ?? 0, busRiders: seats?.busRiders ?? 0, residentRiders, transfers: residentTransfers, lines: transit ? transit.lines.map((_, k) => seats?.riders[k] ?? 0) : [], segments: seats?.segments ?? transit?.lines.map(l => new Uint32Array(Math.max(0, l.path.length-1))) ?? [] } };
 }

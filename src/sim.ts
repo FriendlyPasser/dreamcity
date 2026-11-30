@@ -11,7 +11,7 @@ import { UNIVERSITY } from './university';
 import { AIRPORT } from './airport';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
 import { nearWater } from './terrain';
-import { computeTraffic, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type HomeJobs, type Trip } from './traffic';
+import { computeTraffic, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type TrafficReprice, type HomeJobs, type Trip } from './traffic';
 import { stepChallenge, limitsOf } from './challenges';
 import { stepScenario, type ScenarioId } from './scenarios';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
@@ -442,7 +442,7 @@ type AnalysisCache = {
  chainLayers?: ReturnType<typeof chainLayers>;
  chainBooks?: { policies: string; balance: Chains<ChainBalance>; traffic: Traffic; plan: TransitPlan; tourists: number; econ: Economy; touristTax: number; airPremium: number };
 };
-type DailyCommute = { state: AnalysisState; day: number; sites: Map<number, number>; geometry: Int32Array; plan: TransitPlan; fare: Funding['fare']; visitors: Trip[]; canImport: boolean; base: Float32Array; traffic: Traffic; settledCells?: Int32Array };
+type DailyCommute = { state: AnalysisState; day: number; sites: Map<number, number>; geometry: Int32Array; plan: TransitPlan; fare: Funding['fare']; visitors: Trip[]; canImport: boolean; base: Float32Array; traffic: Traffic; reprice?: TrafficReprice; settledCells?: Int32Array };
 const COMMUTE_REFRESH_DAYS = 3, COMMUTE_REUSE_SITES = 4_000;
 function copyTrafficBuffers(t: Traffic): Traffic {
  return { ...t, flow: t.flow.slice(), cost: t.cost.slice(), transit: { ...t.transit, segments: t.transit.segments.map(v => v.slice()) } };
@@ -452,7 +452,7 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
  const prev = cache.commute;
  if (prev && prev.state === state && day > prev.day && day-prev.day < COMMUTE_REFRESH_DAYS && day%COMMUTE_REFRESH_DAYS !== 0
     && prev.settledCells && sameI32(city.cells, prev.settledCells)
-    && plan === prev.plan && fare === prev.fare && canImport === prev.canImport && sameNums(base, prev.base) && visitors.length === prev.visitors.length
+    && plan === prev.plan && fare === prev.fare && canImport === prev.canImport && visitors.length === prev.visitors.length
     && visitors.every((v, i) => v.from === prev.visitors[i].from && v.to === prev.visitors[i].to && v.n === prev.visitors[i].n)) {
   // Reuse through normal occupancy churn, but do not defer a large build or demolition.
   const limit = Math.max(1, Math.floor(prev.sites.size*.01));
@@ -475,9 +475,16 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
    }
    if (changes > limit) break;
   }
-  if (open === workplaces.size && count >= COMMUTE_REUSE_SITES && changes+prev.sites.size-matched <= limit) return copyTrafficBuffers(prev.traffic);
+  if (open === workplaces.size && count >= COMMUTE_REUSE_SITES && changes+prev.sites.size-matched <= limit) {
+   if (sameNums(base, prev.base)) return copyTrafficBuffers(prev.traffic);
+   if (prev.reprice) {
+    const traffic = prev.reprice(base, prev.traffic);
+    return { ...traffic, transit: { ...traffic.transit, segments: traffic.transit.segments.map(v => v.slice()) } };
+   }
+  }
  }
- const traffic = computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, base, visitors, fare);
+ const reuse: { reprice?: TrafficReprice } = {};
+ const traffic = computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, base, visitors, fare, reuse);
  const sites = prev?.sites ?? new Map<number, number>();
  sites.clear();
  const needed = city.buildings.size*6;
@@ -494,7 +501,7 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
  if (count >= COMMUTE_REUSE_SITES) {
   const savedBase = prev?.base ?? new Float32Array(base.length);
   savedBase.set(base);
-  cache.commute = { state, day, sites, geometry, plan, fare, visitors, canImport, base: savedBase, traffic: copyTrafficBuffers(traffic), settledCells: prev?.settledCells };
+  cache.commute = { state, day, sites, geometry, plan, fare, visitors, canImport, base: savedBase, traffic: copyTrafficBuffers(traffic), reprice: reuse.reprice, settledCells: prev?.settledCells };
  } else cache.commute = undefined;
  return traffic;
 }
