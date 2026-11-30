@@ -215,6 +215,36 @@ test('v60 drops commute caches with too many decoded path tiles or invalid tile 
  }
 });
 
+test('v60 reroutes oversized commute assignments in both uninterrupted and reloaded cities', () => {
+ const city = new City(128), sim = newState(7), n = city.size;
+ for (let k = 0; k < 24; k++) {
+  const y = 2+3*k;
+  city.roads.fill(1, y*n+1, y*n+127);
+  if (k < 23) {
+   const x = k%2 ? 1 : 126;
+   city.roads[(y+1)*n+x] = city.roads[(y+2)*n+x] = 1;
+  }
+  if (k < 18) for (const row of [y-1, y+1]) for (let x = 4; x < 124; x++) {
+   city.place('cottage', x, row, 0, 0, { w: 1, d: 1, floors: 1 });
+  }
+ }
+ city.place('factory', 124, 73, 0, 0, { w: 4, d: 4, floors: 10 });
+ city.place('factory', 4, 72, 0, 0, { w: 4, d: 4, floors: 10 });
+ const first = step(city, sim).analysis;
+ assert.ok(first.traffic.commuters > 0);
+ const saved = serializeSimulationCity(city, sim);
+ assert.equal(saved.commute, undefined);
+ const loaded = decodeSaveFile(encodeSaveFile({ city: saved, sim, savedAt: 1 }));
+ const resumed = City.from(loaded.city);
+ for (let day = 0; day < 2; day++) {
+  const live = step(city, sim).analysis, back = step(resumed, loaded.sim).analysis;
+  assert.notEqual(live.traffic.employment.filled, first.traffic.employment.filled);
+  assert.deepEqual(back.traffic, live.traffic);
+  assert.deepEqual(back.econ, live.econ);
+  assert.deepEqual(loaded.sim, sim);
+ }
+});
+
 for (const changedFreight of [false, true]) {
  test(`v60 resumes dense commute reuse with ${changedFreight ? 'changed' : 'unchanged'} freight`, () => {
   const city = new City(128), sim = newState(7), y = 100;

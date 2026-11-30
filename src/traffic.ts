@@ -7,6 +7,7 @@ import type { Funding } from './funding';
 import { wealthTierOf } from './wealth';
 import { educationOf, techWorkers } from './education';
 import { nurseryCoverage } from './neighborhood';
+import { fitsCommutePaths } from './commutesave';
 export const LANE_CAPACITY = ROAD_LEVELS[1].capacity; // 街道: commuters per road tile before it starts to slow down (levels: roads.ts)
 export const MINUTES_PER_TILE = .5, BASE_COMMUTE = 5, MAX_SLOWDOWN = 5, PARKING_PENALTY = 1.8, RAMP_PENALTY = 1.15;
 export const parkingPenalty = (b: Pick<Building, 'kind' | 'floors' | 'occ'>) => {
@@ -16,7 +17,7 @@ export const parkingPenalty = (b: Pick<Building, 'kind' | 'floors' | 'occ'>) => 
  return occ > .5 ? PARKING_PENALTY*Math.min(1, (occ-.5)*2) : 0;
 };
 export type Trip = { from: number; to: number; n: number };
-export type TrafficReprice = ((base: Float32Array, cached: Traffic) => Traffic) & { snapshot: () => CommutePricing };
+export type TrafficReprice = ((base: Float32Array, cached: Traffic) => Traffic) & { fitsSave: boolean; snapshot: () => CommutePricing };
 export type Traffic = {
  flow: Float32Array;   // commuters crossing each road tile, plus the day's trucks in passenger cars (#103 step 4)
  cost: Float32Array;   // congested travel cost per road tile (1 = free flow)
@@ -328,6 +329,7 @@ export type CommutePricing = {
 class FinalCommutes {
  readonly flow: Float32Array;
  private readonly paths: PathPrice[] = [];
+ private pathTiles = 0;
  private readonly rides: RidePrice[] = [];
  private readonly offsets: number[];
  constructor(size: number, private samples: SampledRoutes[]) {
@@ -337,7 +339,7 @@ class FinalCommutes {
  add(home: Home, people: number, route: RouteScratch, tiles?: Uint32Array, trip?: Trip & { minutes: number }, key?: number) {
   const path: number[] = [];
   for (let i = home.routeAt; i >= 0; i = route.next[i]) path.push(tiles ? tiles[i] : i);
-  if (!trip) { this.paths.push({ tiles: path, home, people }); return; }
+  if (!trip) { this.addPath({ tiles: path, home, people }); return; }
   const choices = [path];
   for (const sample of this.samples) {
    const alternative = sample.get(key!);
@@ -349,9 +351,14 @@ class FinalCommutes {
    const tiles = choices[(offset+i)%count], assigned = share+Number(i < extra);
    if (!assigned) continue;
    for (const tile of tiles) this.flow[tile] += assigned;
-   this.paths.push({ tiles, home, people: assigned, trip });
+   this.addPath({ tiles, home, people: assigned, trip });
   }
  }
+ private addPath(path: PathPrice) {
+  this.paths.push(path);
+  this.pathTiles += path.tiles.length;
+ }
+ fitsSave(size: number) { return fitsCommutePaths(size, this.paths.length, this.pathTiles); }
  addRide(home: Home, people: number, trip: TransitTrip) {
   this.rides.push({ home, people, trip });
  }
@@ -365,7 +372,7 @@ class FinalCommutes {
  }
  restore(saved: CommutePricing, homes: Map<number, PricedHome>, trips: (Trip & { minutes: number })[]) {
   this.flow.set(saved.flow);
-  for (const [id, people, index, tiles] of saved.paths) this.paths.push({ tiles, home: homes.get(id)!, people, trip: trips[index] });
+  for (const [id, people, index, tiles] of saved.paths) this.addPath({ tiles, home: homes.get(id)!, people, trip: trips[index] });
   for (const [id, people, trip] of saved.rides) this.rides.push({ home: homes.get(id)!, people, trip });
  }
  boardedTrips() { return new Set(this.rides.map(r => r.trip)); }
@@ -425,7 +432,7 @@ function commuteRepricer(city: City, lane: Uint8Array, ramp: Uint8Array | null, 
   }
   return { ...cached, flow, cost, commute, employment, trips: trips.map(t => ({ ...t })), avgCommute: total/cached.commuters };
  };
- return Object.assign(reprice, { snapshot: () => actual.snapshot(trips, rideCost) });
+ return Object.assign(reprice, { fitsSave: actual.fitsSave(city.size), snapshot: () => actual.snapshot(trips, rideCost) });
 }
 
 export function restoreCommutePricing(city: City, plan: TransitPlan, traffic: Traffic, saved: CommutePricing): TrafficReprice | undefined {

@@ -12,7 +12,7 @@ import { AIRPORT } from './airport';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
 import { nearWater } from './terrain';
 import { computeTraffic, restoreCommutePricing, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type TrafficReprice, type HomeJobs, type Trip } from './traffic';
-import { fitsCommutePaths, packCommute, unpackCommute, type CommuteSite } from './commutesave';
+import { packCommute, unpackCommute, type CommuteSite } from './commutesave';
 import { stepChallenge, limitsOf } from './challenges';
 import { stepScenario, type ScenarioId } from './scenarios';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
@@ -486,6 +486,10 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
  }
  const reuse: { reprice?: TrafficReprice } = {};
  const traffic = computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, base, visitors, fare, reuse);
+ if (reuse.reprice?.fitsSave === false) {
+  cache.commute = undefined;
+  return traffic;
+ }
  const sites = prev?.sites ?? new Map<number, number>();
  sites.clear();
  const needed = city.buildings.size*6;
@@ -514,15 +518,13 @@ export function serializeSimulationCity(city: City, state: SimState) {
      || state.day <= prev.day || state.day-prev.day >= COMMUTE_REFRESH_DAYS || state.day%COMMUTE_REFRESH_DAYS === 0
      || !sameU8(city.roads, cache.roads) || !sameU8(city.terrain, cache.accessTerrain)
      || !sameI32(city.cells, prev.settledCells) || transitSignature(city, state) !== cache.transitKey) return data;
- const pricing = prev.reprice?.snapshot();
- if (pricing && !fitsCommutePaths(pricing, city.size)) return data;
  const sites: CommuteSite[] = [];
  for (const [id, i] of prev.sites) {
   const g = prev.geometry;
   sites.push([id, g[i], g[i+1], g[i+2], g[i+3], g[i+4], g[i+5]]);
  }
  data.commute = packCommute({ day: prev.day, sites, transitKey: cache.transitKey, fare: prev.fare, visitors: prev.visitors,
-  canImport: prev.canImport, base: prev.base, traffic: prev.traffic, pricing }, city.size);
+  canImport: prev.canImport, base: prev.base, traffic: prev.traffic, pricing: prev.reprice?.snapshot() }, city.size);
  return data;
 }
 

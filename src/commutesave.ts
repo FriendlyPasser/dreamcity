@@ -16,11 +16,8 @@ const fares = Object.keys(FARE) as Funding['fare'][];
 const gaps: (JobGap | null)[] = [null, 'noRoad', 'noRoute', 'noJob'];
 const fail = (): never => { throw new RangeError('Invalid saved commute'); };
 
-export function fitsCommutePaths(pricing: CommutePricing, size: number) {
- if (pricing.paths.length > pathCountLimit(size)) return false;
- let remaining = pathTileBudget(size);
- for (const [, , , tiles] of pricing.paths) if ((remaining -= tiles.length) < 0) return false;
- return true;
+export function fitsCommutePaths(size: number, paths: number, tiles: number) {
+ return paths <= pathCountLimit(size) && tiles <= pathTileBudget(size);
 }
 
 class Writer {
