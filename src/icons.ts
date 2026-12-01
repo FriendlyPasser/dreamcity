@@ -16,6 +16,7 @@ export const ICON={
  bus:svg('<rect x="5" y="3.5" width="14" height="14" rx="3"/><path d="M5 10.5h14M8 20.5v-3M16 20.5v-3"/><circle cx="8.5" cy="14" r=".8"/><circle cx="15.5" cy="14" r=".8"/>'),
  eye:svg('<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'),
  factory:svg('<path d="M3.5 20V10l5 3V10l5 3V6.5h3V20z"/><path d="M3.5 20h17M17.5 6.5V4M7 16.5h1.5M12 16.5h1.5"/>'),
+ briefcase:svg('<rect x="4" y="8" width="16" height="11" rx="2.5"/><path d="M9 8V6.5A2.5 2.5 0 0 1 11.5 4h1A2.5 2.5 0 0 1 15 6.5V8M4 12.5h16"/>'),
  eyeOff:svg('<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/><path d="M4 4l16 16"/>'),
  age:svg('<circle cx="8.5" cy="7.5" r="2.8"/><path d="M4 19c.5-3.2 2.2-5 4.5-5s4 1.8 4.5 5"/><circle cx="16.5" cy="11" r="2.1"/><path d="M13.5 19c.4-2.2 1.6-3.5 3-3.5s2.6 1.3 3 3.5"/>'),
  wealth:svg('<path d="M6.5 6.5 15 4.5l1.5 2"/><rect x="3.5" y="6.5" width="17" height="12" rx="2.5"/><path d="M15 10.5h5.5v4H15a2 2 0 0 1 0-4z"/><circle cx="15.5" cy="12.5" r=".5"/>'),

@@ -2615,6 +2615,8 @@ const messages = {
   "中学覆盖": { en: "Secondary school coverage", ja: "中学校のサービス範囲" },
   "图书馆覆盖": { en: "Library coverage", ja: "図書館のカバー" },
   "{0}覆盖": { en: "{0} coverage", ja: "{0} カバー" },
+  "岗位 · 点击看人口面板": { en: "Jobs · click for the population panel", ja: "求人 · クリックして人口パネルを表示" },
+  "岗位 · 游客 {0}/天": { en: "Jobs · {0} tourists/day", ja: "求人 · 観光客 {0}/日" },
   "居民与岗位 · 点击看人口面板": { en: "Residents and jobs · click for the population panel", ja: "住民と求人数 · クリックして人口パネルを表示" },
   "满意度 · 点击看图层": { en: "Happiness · click for the layer", ja: "満足度 グラフをクリック" },
   "平均通勤 · 点击看交通": { en: "Average commute · click for traffic", ja: "平均交通 - 交通をクリック" },

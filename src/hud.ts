@@ -122,7 +122,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
   $('#tax-split-r-note').textContent=sim.taxes.res?zh('（已细分）'):'';$('#tax-split-i-note').textContent=sim.taxes.ind?zh('（已细分）'):'';
   const maxBudgetPct=!sim.free&&sim.austerity.active?100:150;
   for(const k of SERVICE_KINDS){const v=Math.min(Math.round(serviceBudget(sim,k)*100),maxBudgetPct);const inp=$<HTMLInputElement>(`[data-budget="${k}"]`);inp.max=String(maxBudgetPct);inp.value=String(v);$(`#budget-${k}`).textContent=`${v}%`;}
-  $('#tourists').textContent=zh`游客 ${sim.tourists ?? 0}/天`;
+  $('#tourists').textContent=sim.tourists?zh`岗位 · 游客 ${sim.tourists}/天`:zh('岗位');
   $('#tourists').title=airportIn(city)?zh`含机场客运 · 运力上限 ${PASSENGER_SITES.airport.cap} 人/天（实际受景点吸引力限制）`:zh('每天来城里逛逛的旅客');
   const funding=fundingOf(sim);
   for(const k of FUNDING_KEYS){const sel=$<HTMLSelectElement>(`[data-funding="${k}"]`);sel.value=funding[k];sel.disabled=sim.austerity.active;}
@@ -138,7 +138,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
   hudFrame();
   {const on=sim.lines.length>0,all=analysis?.traffic.commuters??0,riders=analysis?.traffic.transit.residentRiders??0,pct=all?Math.round(100*riders/all):0,xf=analysis?.traffic.transit.transfers??0,trams=sim.lines.filter(l=>l.mode==='tram').length,t=on?zh`公共交通 · 今日 ${riders} 人乘公共交通上班，占通勤 ${pct}%${xf?zh`，其中 ${xf} 人换乘一次`:''}，${sim.lines.length} 条线路${trams?zh`（电车 ${trams} 条）`:''}。点击看公共交通`:zh('公共交通 · 还没有线路（小镇解锁，用「公交」工具建站连线）。点击看公共交通');$('#bus').textContent=on?`${pct}%`:'—';$('#rail-bus .info-tip').textContent=t;$('#rail-bus').setAttribute('aria-label',t);}
   if(tool==='transit')renderLines();
-  $('#date').textContent=dateLabel(sim.day);paintFestChip();$('#jobs').textContent=`${sim.pop}/${sim.jobs}`;
+  $('#date').textContent=dateLabel(sim.day);paintFestChip();$('#jobs').textContent=sim.jobs.toLocaleString(LOCALE);
   // #53: residents arrive from outside over roads that reach the map edge.
   $('.city-pop').title=analysis&&!analysis.gates?zh('没有道路通往地图边缘：城外的人搬不进来'):zh`今日从城外迁入 ${sim.movedIn} 人`;
   {const t=jobsTip(sim.pop,analysis?.traffic.employment);$('#rail-jobs .info-tip').textContent=t;$('#rail-jobs').setAttribute('aria-label',t);}
@@ -156,7 +156,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
   const m=MILESTONES[sim.milestone],next=MILESTONES[sim.milestone+1];
   $('#ms-name').textContent=m.name;$('.city-box').title=`${cityShown(sim.cityName)} · ${m.line}`;const nameEl=$('#city-name') as HTMLInputElement;if(nameEl && document.activeElement!==nameEl)nameEl.value=sim.cityName===DEFAULT_CITY_NAME?'':cityShown(sim.cityName);
   $('#ms-fill').style.width=next?`${Math.min(100,(sim.pop-m.pop)/(next.pop-m.pop)*100)}%`:'100%';
-  $('#ms-count').textContent=next?`${sim.pop} / ${next.pop}`:'';$('#ms-next').textContent=next?zh`下一站「${next.name}」`:zh('所有里程碑都达成了');
+  $('#ms-count').textContent=next?`→ ${next.pop.toLocaleString(LOCALE)}`:'';$('#ms-next').textContent=next?zh`下一站「${next.name}」`:zh('所有里程碑都达成了');
   $('#ms-next').title=next?.unlocks.length?zh`解锁${next.unlocks.map(u=>UNLOCK_LABEL[u]).join(ENUM)}`:'';
   updateGuide();
  }
