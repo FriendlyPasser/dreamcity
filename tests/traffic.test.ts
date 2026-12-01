@@ -197,17 +197,19 @@ test('dense commute keeps the assignment but reprices flow and wages after a fre
  road(city, 0, 100, 10, 100);
  const factory = city.place('factory', 65, 101, 0, 0, { w: 3, d: 3, floors: 4 })!;
  factory.occ = .05;
- const tile = 100*city.size+40;
+ const tile = 100*city.size+16;
  const before = step(city, sim).analysis;
  const minutes = before.traffic.commute.get(home.id)!, trip = before.traffic.trips[0].minutes;
  factory.occ = 1;
+ step(city, sim); // Dispatch the larger shipment. The previous load was already on the road.
  const after = step(city, sim).analysis;
  assert.equal(after.traffic.employment.filled, before.traffic.employment.filled);
  assert.ok(after.freight.flow[tile] > before.freight.flow[tile]);
  assert.ok(after.traffic.flow[tile] > before.traffic.flow[tile]);
  assert.ok(after.traffic.cost[tile] > before.traffic.cost[tile]);
  assert.ok(after.traffic.commute.get(home.id)! > minutes);
- assert.ok(after.econ.homes.get(home.id)!.wages < before.econ.homes.get(home.id)!.wages);
+ const oldPay = before.econ.homes.get(home.id)!, newPay = after.econ.homes.get(home.id)!;
+ assert.ok(newPay.wages/newPay.attendance! < oldPay.wages/oldPay.attendance!, 'slower commutes lower pay at equal attendance');
  assert.equal(before.traffic.commute.get(home.id), minutes);
  assert.equal(before.traffic.trips[0].minutes, trip);
  assert.ok(after.traffic.trips[0].minutes! > trip!);

@@ -41,7 +41,7 @@ test('export → import gives back the same city and state, and both replay the 
  assert.equal(typeof text, 'string'); assert.match(text, /"\$bytes":/, 'typed arrays are base64, not number lists');
  const monthStatsSize = JSON.stringify(g.sim.monthStats).length;
  assert.ok(monthStatsSize < 20_000, `compact monthly statistics (${monthStatsSize} chars)`);
- assert.ok(text.length - monthStatsSize < 400_000, `compact file excluding monthly statistics (${text.length} chars total)`);
+ assert.ok(text.length - monthStatsSize < 410_000, `compact file including the truck routes but excluding monthly statistics (${text.length} chars total)`);
  assert.ok(back.city.roads instanceof Uint8Array && back.city.zones instanceof Uint8Array);
  assert.deepEqual(back.city, { ...g.city, version: 1 });
  assert.deepEqual(back.sim, g.sim); assert.equal(back.savedAt, g.savedAt);
@@ -84,8 +84,9 @@ test('v50 milestone saves migrate unchanged to v51 and endgame milestones round-
 });
 
 test('v57 saves migrate to v58 without changing city or simulation data', () => {
- const game = played(), current = toStored(game), previous = { ...current, version: 57 };
- assert.deepEqual(migrate(previous), current);
+ const game = played(), current = toStored({ ...game, sim: { ...game.sim, rawFreight: newState().rawFreight } });
+ const { rawFreight: _freight, ...sim } = current.sim, previous = { ...current, version: 57, sim };
+ assert.deepEqual(migrate(previous, 58), { ...previous, version: 58 });
  assert.deepEqual(readSave(previous), readSave(current));
 });
 
@@ -169,6 +170,7 @@ test('save 58 → 59: neighbourhood stories and shop plaques are dropped, everyt
  const g = played(), raw = toStored(g), shop = raw.city.buildings.find(b => b.kind === 'shop')!;
  const old = structuredClone(raw) as unknown as { version: number; city: { buildings: Record<string, unknown>[] }; sim: Record<string, unknown> };
  old.version = 58;
+ delete old.sim.rawFreight;
  old.sim.storyRng = 123;
  old.sim.stories = [{ building: shop.id, started: 1, act: 1, days: 0, wait: 120, pending: false, choice: 0 }];
  old.sim.storyEndings = [{ building: shop.id, day: 2, outcome: 'kept', title: '街角常明' }];
@@ -176,7 +178,7 @@ test('save 58 → 59: neighbourhood stories and shop plaques are dropped, everyt
  const back = readSave(old);
  for (const k of ['storyRng', 'stories', 'storyEndings']) assert.equal(k in back.sim, false, k);
  assert.ok(back.city.buildings.every(b => !('keepsake' in b)));
- assert.deepEqual(toStored(back), { ...raw, version: SAVE_VERSION });
+ assert.deepEqual(toStored(back), { ...raw, version: SAVE_VERSION, sim: { ...raw.sim, rawFreight: newState().rawFreight } });
 });
 
 test('v60 drops commute caches with too many decoded path tiles or invalid tile indices', () => {
@@ -246,7 +248,7 @@ test('v60 reroutes oversized commute assignments in both uninterrupted and reloa
 });
 
 for (const changedFreight of [false, true]) {
- test(`v60 resumes dense commute reuse with ${changedFreight ? 'changed' : 'unchanged'} freight`, () => {
+ test(`the save resumes dense commute reuse with ${changedFreight ? 'changed' : 'unchanged'} freight`, () => {
   const city = new City(128), sim = newState(7), y = 100;
   for (let row = 2; row < 86; row += 2) for (let x = 10; x < 110; x++) {
    city.roads[(row+1)*city.size+x] = 1;
@@ -276,7 +278,7 @@ for (const changedFreight of [false, true]) {
    const live = host.advance().analysis, loaded = resumed.advance().analysis;
    if (i < 2) assert.equal(live.traffic.employment.filled, first.traffic.employment.filled);
    if (i === 0) {
-    const tile = y*city.size+40;
+    const tile = y*city.size+16;
     assert.equal(live.freight.flow[tile] !== first.freight.flow[tile], changedFreight);
    }
    assert.deepEqual(loaded.traffic.employment, live.traffic.employment);

@@ -1,7 +1,37 @@
 import { test, expect, expectClickable, inside, viewport, boxOf } from './fixtures';
 import { readFile } from 'node:fs/promises';
 import { industryRows } from '../src/industry';
+import { City, MAP_SIZE } from '../src/core';
+import { encodeSaveFile } from '../src/savefile';
+import { newState } from '../src/sim';
 import { runToDay } from './monthstats';
+
+test('运料货车到厂前，建筑卡显示等待，厂内产量为零', async ({ page, game }) => {
+  const city = new City(MAP_SIZE), sim = newState(7), y = 124;
+  sim.cityName = '到货验收';
+  for (let x = 97; x <= 159; x++) city.roads[y*city.size+x] = 1;
+  city.place('farm', 98, y+1, 0, 0, { w: 2, d: 2, floors: 1 });
+  const mill = city.place('factory', 154, y+1, 0, 0, { w: 2, d: 2, floors: 1 })!;
+  await game.boot();
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
+  await game.openSettings();
+  const text = encodeSaveFile({ city: city.serialize(), sim, savedAt: 1 });
+  await page.locator('#import-file').setInputFiles({ name: 'raw-delivery.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe(sim.cityName);
+  await game.tool('select');
+  await game.look(mill.x+1, mill.y+1, 1.4);
+  await game.clickTile(mill.x+1, mill.y+1);
+  const delivery = page.locator('#building-card [data-raw-delivery]');
+  await expect(delivery).toBeVisible();
+  await runToDay(page, 1);
+  await expect(delivery).toContainText('等货车到厂');
+  await expect(delivery).toContainText('已产 0');
+  expect(await game.dc(d => d.sim.food.local)).toBe(0);
+  await expect.poll(() => game.dc(d => d.vehicleSpots.some((v: { kind: string; x: number }) => v.kind === 'truck' && v.x >= 98 && v.x < 154))).toBe(true);
+  await runToDay(page, 3);
+  await expect.poll(() => game.dc(d => d.sim.food.local)).toBeGreaterThan(0);
+  await expect(delivery).toContainText(/已产 [1-9]/);
+});
 
 // #103 step 5: the industry panel. Opens from the 产业 entry on the info rail; one row per commodity, fully visible at every
 // viewport (@layout: 1440×900, 1280×800, 960×600, 390×844); a link jumps to that commodity's supply layer.
@@ -32,11 +62,13 @@ test('产业面板：三种商品各一张流量卡，在视口内完整可见�
       expect(await path.getAttribute('d')).toMatch(/^M .* C /);
     }
   }
-  for (const node of await dlg.locator('.ind-node:not([hidden]) button').all()) {
-    expect(await node.evaluate(e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1), 'station text fits without clipping').toBe(true);
-    const bounds = await node.boundingBox();
-    expect(bounds!.width).toBe(32); expect(bounds!.height).toBe(32);
-    await expect(node.locator('.ind-label')).toBeHidden();
+  const stationButtonSizes = await dlg.locator('.ind-node:not([hidden]) button').evaluateAll(buttons => buttons.map(e => {
+    const { width, height } = e.getBoundingClientRect();
+    const label = e.querySelector('.ind-label')!;
+    return { width, height, fits: e.scrollWidth <= e.clientWidth+1 && e.scrollHeight <= e.clientHeight+1, labelVisible: label.getClientRects().length > 0 };
+  }));
+  for (const size of stationButtonSizes) {
+    expect(size, 'station text fits without clipping and its icon stands alone').toEqual({ width: 32, height: 32, fits: true, labelVisible: false });
   }
   if (vp.width < 600) for (const label of await dlg.locator('.ind-label, .ind-parts').all()) await expect(label).toBeHidden();
   const station = await dlg.locator('[data-chain="daily"] [data-stage="proc"]').elementHandle();

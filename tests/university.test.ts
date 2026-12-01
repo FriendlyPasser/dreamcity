@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, specs } from '../src/core';
-import { newState, analyze, census, step, FREE_MONEY } from '../src/sim';
+import { newState, analyze, census, seedRawSupplies, step, FREE_MONEY } from '../src/sim';
 import { applyEdit, beginUndo, finishUndo, serviceSpot } from '../src/edits';
 import { UNIVERSITY, universityIn, universityCustom, workingUniversity } from '../src/university';
 import { canUse, levelFor } from '../src/progress';
@@ -36,10 +36,12 @@ test('university: 5000 unlock, 4×4 frontage, cost, one per city with coordinate
 });
 test('university: bounded 20% tech output, no bonus without campus or when its frontage is removed', () => {
  const { c, s } = street(); const lab = c.place('lab', 30, 21)!;
+ seedRawSupplies(c, s);
  const before = analyze(c, s).appl, capacity = before.role.get(lab.id)!.proc;
  assert.ok(before.stats.local > 0);
  const campus = c.place('university', 4, 21)!;
  assert.equal(workingUniversity(c)?.id, campus.id);
+ seedRawSupplies(c, s);
  const after = analyze(c, s).appl;
  assert.equal(after.role.get(lab.id)!.proc, capacity*(1+UNIVERSITY.output));
  assert.ok(after.stats.local > before.stats.local);
@@ -53,7 +55,7 @@ test('university: monthly upkeep uses education budget counts as one education f
  assert.equal(census(c).services.school, 1); step(c, s);
  assert.equal(s.ledger.services, UNIVERSITY.upkeep*1.5);
 });
-test('university absent: original demo daily golden fingerprint remains unchanged', () => {
+test('university absent: the demo has a stable daily fingerprint', () => {
  const c = createDemo(), s = newState(7); let hash = 0;
  FESTIVAL.effects = false;
  try {
@@ -63,7 +65,7 @@ test('university absent: original demo daily golden fingerprint remains unchange
    for (const ch of value) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
   }
   // Re-pinned: residential floor upgrades keep headcount (new rooms fill via newcomers). Was { hash: 245989885, pop: 831, money: 30433, rng: -1683171937 }.
-  assert.deepEqual({ hash, pop: s.pop, money: s.money, rng: s.rng }, { hash: 1510099353, pop: 822, money: 30380, rng: 140843840 });
+  assert.deepEqual({ hash, pop: s.pop, money: s.money, rng: s.rng }, { hash: 1488023669, pop: 822, money: 30373, rng: 140843840 });
  } finally { FESTIVAL.effects = true; }
 });
 test('university: local shop custom falls linearly, outside ten tiles and disconnected campus unchanged', () => {
@@ -85,7 +87,7 @@ test('university: local shop custom falls linearly, outside ten tiles and discon
 });
 test('university: save round trip, version-only 38 migration, malformed footprint and duplicate rejected', () => {
  const { c, s } = street(); c.place('university', 4, 21);
- const game = { city: c.serialize(), sim: s, savedAt: 1 }, stored = toStored(game); assert.equal(SAVE_VERSION, 60);
+ const game = { city: c.serialize(), sim: s, savedAt: 1 }, stored = toStored(game); assert.equal(SAVE_VERSION, 61);
  const saved = decodeSaveFile(encodeSaveFile(game));
  assert.equal(saved.city.buildings[0].kind, 'university'); assert.equal(saved.city.buildings[0].w, 4);
  const old = structuredClone(stored); old.version = 38; old.city.buildings = [];

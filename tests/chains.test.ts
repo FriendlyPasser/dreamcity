@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, ZONE_OF, uses, type Kind } from '../src/core';
-import { analyze, canAddFloor, chainSupply, computeDemand, demandOf, newState, openDemo, step, upgradeState, type SimState } from '../src/sim';
+import { analyze, canAddFloor, chainSupply, computeDemand, demandOf, newState, openDemo, seedRawSupplies, step, upgradeState, type SimState } from '../src/sim';
 import { balanceChains, chainPulls, tradeNets, APPL_CHAIN, CHAINS, DAILY_CHAIN, GROW_SUPPLY } from '../src/chains';
 import { FOOD, FOOD_CHAIN } from '../src/food';
 import { chainGaps, chainRole } from '../src/goods';
@@ -103,7 +103,9 @@ test('workshops split their capacity between crops and wood by how much of each 
  const fNeed = z.food.groups[0].need, dNeed = z.daily.groups[0].need, split = fNeed+dNeed;
  assert.ok(Math.abs(z.food.groups[0].proc-cap*fNeed/split) < 1e-9 && Math.abs(z.daily.groups[0].proc-cap*dNeed/split) < 1e-9);
  // A workshop's occupancy follows the raw material of both chains, weighted by its split.
- const cut = street(false, [['home', 2], ['home', 2]], [['shop', 1], ['factory', 1], ['forest', 1]]), a = analyze(cut.c, newState(1));
+ const cut = street(false, [['home', 2], ['home', 2]], [['shop', 1], ['factory', 1], ['forest', 1]]), sCut = newState(1);
+ seedRawSupplies(cut.c, sCut);
+ const a = analyze(cut.c, sCut);
  const share = a.daily.share.get(cut.s[1].id)!; assert.ok(share > 0 && share < 1);
  assert.equal(chainSupply(cut.s[1], a), share, 'all capacity went to wood (no crops grown)');
 });
@@ -114,7 +116,9 @@ test('shortage: daily goods and appliances cost less than a third of food\'s moo
  // A cut-off high-rise with food but no daily goods or appliances loses their full penalties right away.
  const cut = street(false, [['highrise', 3]], [['shop', 1], ['factory', 1], ['farm', 1], ['farm', 1], ['utility', 1], ['park', 0]]);
  const fed = street(true, [['highrise', 3]], [['shop', 1], ['factory', 1], ['farm', 1], ['farm', 1], ['utility', 1], ['park', 0]]);
- const i = 18*N+4, s = newState(1), a = analyze(cut.c, s), b = analyze(fed.c, s);
+ const i = 18*N+4, s = newState(1), sFed = newState(1);
+ seedRawSupplies(cut.c, s); seedRawSupplies(fed.c, sFed);
+ const a = analyze(cut.c, s), b = analyze(fed.c, sFed);
  assert.ok(a.happiness[i] > 0, 'not clamped');
  assert.equal(a.food.share.get(cut.n[0].id), 1); assert.equal(a.daily.share.get(cut.n[0].id), 0); assert.equal(a.appl.share.get(cut.n[0].id), 0);
  assert.equal(b.food.share.get(fed.n[0].id), 1); assert.equal(b.daily.share.get(fed.n[0].id), 1); assert.equal(b.appl.share.get(fed.n[0].id), 1);
@@ -126,6 +130,7 @@ test('shortage: daily goods and appliances cost less than a third of food\'s moo
 test('a home short of daily goods or appliances adds no floors; it resumes once supply returns', () => {
  const { c, n } = street(false, [['highrise', 2]], [['shop', 1], ['factory', 1], ['farm', 1], ['farm', 1]]);
  const b = n[0], s = { ...newState(1), milestone: 8, demand: { r: .8, c: .5, i: .5 } } as SimState;
+ seedRawSupplies(c, s);
  const a = analyze(c, s); a.landValue.fill(.9);
  assert.ok(a.appl.share.get(b.id)! < GROW_SUPPLY);
  assert.equal(canAddFloor(b, a, s), false, 'short of appliances: stays');
@@ -189,7 +194,8 @@ test('saves: version 17–20 migrate without needsFrom and take full shortage pe
  const cutV18 = { ...toStored({ city: cut.c.serialize(), sim: newState(1), savedAt: 1 }), version: 18, sim: { ...newState(1), day: 30, needsFrom: 30 } };
  const gCut = readSave(cutV18);
  const aCut = analyze(City.from(gCut.city), gCut.sim), aFed = analyze(fed.c, newState(1));
- assert.ok(Math.abs(aFed.happiness[18*N+4]-aCut.happiness[18*N+4]-0.25*(0.20+0.15)) < 1e-6);
+ assert.equal(aCut.food.stats.fed, 0, 'a migrated city starts with no received raw material');
+ assert.ok(Math.abs(aFed.happiness[18*N+4]-aCut.happiness[18*N+4]-0.25) < 1e-6);
  // A new city carries its own chains; it round-trips, forestry and zone 9 included.
  c.zones[5*c.size+5] = 9; c.place('forest', 5, 5, 0, 0);
  const back = readSave(structuredClone(toStored({ city: c.serialize(), sim: s, savedAt: 2 })));
@@ -216,11 +222,13 @@ test('save 31 → 32: twelve letters are discarded and every other value survive
  const expected = toStored({ city: c.serialize(), sim: structuredClone(s), savedAt: 123 });
  expected.sim.yearFlow = newState().yearFlow;
  expected.sim.buildingSums = {};
+ expected.sim.rawFreight = newState().rawFreight;
  const { transitDays: _days, ridersSum: _riders, boardingsSum: _boardings, ...oldBook } = s.book;
  expected.sim.book = { ...newState().book, ...oldBook };
  const oldSim = structuredClone(s);
+ const { rawFreight: _freight, ...historicalSim } = oldSim;
  const old = { ...structuredClone(expected), version: 31, sim: {
-  ...oldSim, book: oldBook, mailBorn: 1, mailSeen: ['needs', 'hiring:1'],
+  ...historicalSim, book: oldBook, mailBorn: 1, mailSeen: ['needs', 'hiring:1'],
   letters: Array.from({ length: 12 }, (_, i) => ({ id: `${i}:needs`, trigger: 'needs', day: i, at: 100, building: 1, from: '绿町三丁目 · 小林', body: '旧来信', read: i % 2 === 0 })),
  } };
  const original = structuredClone(old);

@@ -44,8 +44,8 @@ test('story starts keep their opening budgets and emit no generic goal notices i
 
 for (const id of scenarioIds) test(`${id} can sustain its starting city for a month without player input`, () => {
  const { city, sim } = createScenario(id), startingPop = sim.pop;
- for (let day = 0; day <= 30; day++) {
-  const a = day < 30 ? step(city,sim).analysis : analyze(city,sim);
+ for (let day = 1; day <= 30; day++) {
+  const { analysis: a } = step(city,sim);
   const { workers, employed } = a.traffic.employment;
   const when = `${id}, day ${day}`;
   assert.ok(a.food.stats.fed >= .9, `${when}: residents got ${a.food.stats.fed} of their food`);

@@ -8,7 +8,7 @@ import { AutoBuildUI } from './autobuildui';
 import { project, unproject, rotateCamera, cameraTurnFade, cameraGlance, screenL, type Camera, type Facing } from './camera';
 import { City, WATER, TERRACE1, surfaceElev, iso as defaultIso, zoomAt, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone } from './core';
 import { ArtCache, mix } from './art';
-import { newState, openDemo, census, computeDemand, dateLabel, type SimState, type Analysis } from './sim';
+import { newState, openDemo, census, computeDemand, dateLabel, DAY_MS, seedRawSupplies, type SimState, type Analysis } from './sim';
 import { applyEdit, facilityInfo, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, landmarkIn } from './landmarks';
 import { universityIn } from './university';
@@ -18,7 +18,7 @@ import { GARBAGE, isWaste } from './garbage';
 import { isPassenger } from './tourism';
 import { isFreight } from './freight';
 import type { UndoEntry } from './confirm';
-import { settledBuildingCard, clearCutsOutside } from './inspect';
+import { settledBuildingCard, rawDeliveryRows, clearCutsOutside } from './inspect';
 import { streetsOf, streetAt } from './names';
 import { wireIndustry, industryDialog } from './industryui';
 import { wireServices, serviceDialog } from './serviceui';
@@ -127,7 +127,7 @@ const uniso=(x:number,y:number)=>unproject(x,y,camera.facing);
 
 const sprites=new Map<number,Shown>();let ordered:Building[]=[];
 let season:Season=seasonOf(0),tint=0xffffff,night=0;
-function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand(k,s.taxes,s.happiness);s.pop=k.pop;s.jobs=k.cJobs+k.iJobs;s.milestone=levelFor(s.pop);return s;}
+function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand(k,s.taxes,s.happiness);s.pop=k.pop;s.jobs=k.cJobs+k.iJobs;s.milestone=levelFor(s.pop);seedRawSupplies(c,s);return s;}
 // --- Simulation worker --------------------------------------------------------
 // The worker owns the authoritative city and steps it on a fixed tick. Edits apply here at once (prediction) and are sent along;
 // the worker answers each with its own result (EditAck, see confirm.ts), which decides the status line and the undo history.
@@ -158,7 +158,7 @@ const hud=Hud(markers,()=>({city,sim,analysis,tool,camera,cityVersion:scene.city
 const {status,dismissStatus,fail,updateHud,updateGuide,updateAlerts}=hud;
 const workAccess=WorkAccessOverlay(workMarkers,b=>{follow.stop();camera={...camera,...centerOn(b,visibleRect(),camera.zoom,.9,iso)};render();});
 const born=new Map<number,number>();
-let workerStepMs=0,snapshots=0,applyMs=0,startupReady=false; const timelapse=new TimelapseClock();
+let workerStepMs=0,snapshots=0,applyMs=0,startupReady=false,rawTruckDayMs=DAY_MS[1]; const timelapse=new TimelapseClock();
 // Snapshots older than the last edit we sent are stale: only their events (sounds, milestones, the auto-save) count.
 function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  const ev=s.events;snapshots++;
@@ -174,7 +174,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  // A challenge met (#84): said once and last (a festival line in the same days would hide it), with the stamp in the city list.
  if(ev.challenge){const ch=challengeById(ev.challenge);if(ch){status(zh`挑战「${ch.name}」完成了，用了 ${s.sim.chMonths} 个月。城市列表里盖上了章。`);sound.milestone();party('small');}}
  const due=timelapse.observe(ledger.loadSeq,s.sim.day,ev.days>0,use==='current'&&!!list&&!!cityId&&!photoOn()); if(use==='stale'||!list)return;
- workerStepMs=s.stepMs;
+ workerStepMs=s.stepMs;if(Number.isFinite(s.dayMs))rawTruckDayMs=s.dayMs;
  const now=performance.now();
  // New buildings rise and settle (growth.ts); with reduced motion they appear at full height at once.
  recordAppearances(city.buildings,list,born,now,ev.days>0,reducedMotion.matches);
@@ -313,7 +313,7 @@ const changed=mapChanged;
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;}
 let cardMonth:SimState['buildingMonth']=null;trackPointer();function openCard(){const card=$('#building-card'),opening=card.hidden;card.hidden=false;placeBuildingCard();if(opening)popFrom(card);}
 function districtCard(b:Building){syncDistrictCard($('#card-body'),city,b,analysis?.districts??[],sim.districtNames,(block,name)=>{const r=edit({t:'districtName',block,name});if(r.ok){saves.autoSave();scene.paintStreetNames();status(zh('町名已保存。'));}else if(r.msg)fail(r.msg);});}
-function showBuildingCard(b:Building){const body=$('#card-body'),same=selectedId===b.id,moreOpen=same&&!!body.querySelector<HTMLDetailsElement>('details.card-more')?.open,libraryOpen=same&&!!body.querySelector<HTMLDetailsElement>('.home-library details')?.open;const before=same&&!$('#building-card').hidden?readCard(body):null;selectedId=b.id;selectedLot=null;selectedStreet=null;cardMonth=sim.buildingMonth;body.innerHTML=settledBuildingCard(b,cardMonth)+(b.kind==='landfill'&&(b.fill??0)>=GARBAGE.landfillCap?`<button type="button" id="landfill-park" class="btn-text">${zh`改造成公园 · ${sim.free?zh('免费'):`¥${GARBAGE.conversion}`}`}</button>`:'');if(moreOpen){const d=body.querySelector<HTMLDetailsElement>('details.card-more');if(d)d.open=true;}if(libraryOpen){const d=body.querySelector<HTMLDetailsElement>('.home-library details');if(d)d.open=true;}districtCard(b);const convert=document.querySelector<HTMLButtonElement>('#landfill-park');if(convert)convert.onclick=()=>{const result=toolsUI.act({t:'landfillPark',id:b.id});if(result.ok){changed();showBuildingCard(city.at(b.x,b.y)!);}else fail(result.msg??zh('暂时无法改造。'));};openCard();if(before)easeCard(body,before);}
+function showBuildingCard(b:Building){const body=$('#card-body'),same=selectedId===b.id,moreOpen=same&&!!body.querySelector<HTMLDetailsElement>('details.card-more')?.open,libraryOpen=same&&!!body.querySelector<HTMLDetailsElement>('.home-library details')?.open;const before=same&&!$('#building-card').hidden?readCard(body):null;selectedId=b.id;selectedLot=null;selectedStreet=null;cardMonth=sim.buildingMonth;body.innerHTML=settledBuildingCard(b,cardMonth,analysis)+(b.kind==='landfill'&&(b.fill??0)>=GARBAGE.landfillCap?`<button type="button" id="landfill-park" class="btn-text">${zh`改造成公园 · ${sim.free?zh('免费'):`¥${GARBAGE.conversion}`}`}</button>`:'');if(moreOpen){const d=body.querySelector<HTMLDetailsElement>('details.card-more');if(d)d.open=true;}if(libraryOpen){const d=body.querySelector<HTMLDetailsElement>('.home-library details');if(d)d.open=true;}districtCard(b);const convert=document.querySelector<HTMLButtonElement>('#landfill-park');if(convert)convert.onclick=()=>{const result=toolsUI.act({t:'landfillPark',id:b.id});if(result.ok){changed();showBuildingCard(city.at(b.x,b.y)!);}else fail(result.msg??zh('暂时无法改造。'));};openCard();if(before)easeCard(body,before);}
 function placeBuildingCard(){const card=$('#building-card'),g=$('#guide');if(card.hidden)return;if(g.hidden||innerWidth<=760){card.style.top='';card.style.maxHeight='';return;}
  const top=Math.round(g.getBoundingClientRect().bottom+12);card.style.top=`${top}px`;card.style.maxHeight=`${Math.max(160,innerHeight-top-140)}px`;}
 function showLotCard(x:number,y:number){const r=inspectLot(city,sim,analysis,x,y);if(!r)return false;selectedId=null;selectedStreet=null;selectedLot={x,y};
@@ -330,7 +330,7 @@ function showStreetCard(x:number,y:number){
  input.addEventListener('change',()=>{const r=edit({t:'street',at:s.anchor,axis:s.axis,name:input.value});if(r.msg)status(r.msg);saves.autoSave();scene.paintStreetNames(true);showStreetCard(x,y);});
  openCard();return true;
 }
-function refreshBuildingCard(){if(selectedStreet){if(document.activeElement?.id==='street-name')return;const n=city.size,s=selectedStreet;if(!showStreetCard(s.at%n,(s.at/n)|0))hideBuildingCard();return;}if(selectedLot){if(!showLotCard(selectedLot.x,selectedLot.y)){const b=city.buildings.get(city.cells[selectedLot.y*city.size+selectedLot.x]);if(b)showBuildingCard(b);else hideBuildingCard();}return;}if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}if(cardMonth!==sim.buildingMonth&&!document.activeElement?.closest('#district-card'))showBuildingCard(b);else districtCard(b);}
+function refreshBuildingCard(){if(selectedStreet){if(document.activeElement?.id==='street-name')return;const n=city.size,s=selectedStreet;if(!showStreetCard(s.at%n,(s.at/n)|0))hideBuildingCard();return;}if(selectedLot){if(!showLotCard(selectedLot.x,selectedLot.y)){const b=city.buildings.get(city.cells[selectedLot.y*city.size+selectedLot.x]);if(b)showBuildingCard(b);else hideBuildingCard();}return;}if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}if(cardMonth!==sim.buildingMonth&&!document.activeElement?.closest('#district-card'))showBuildingCard(b);else{districtCard(b);const delivery=document.querySelector('[data-raw-delivery]');if(delivery)delivery.innerHTML=rawDeliveryRows(b,analysis);}}
 $('#card-close').onclick=()=>hideBuildingCard();
 const input=new Input({
  camera:()=>camera,city:()=>(expandView||(underground.on&&tool==='transit'&&(transitMode==='tunnel'||transitMode==='metrostation'||transitMode==='line')))?undefined:city,panMode:()=>tool==='select'||toolsUI.eyedropper||photoOn(),dialogOpen:()=>dialogOpen(),toolCount:TOOLS.length,
@@ -518,7 +518,7 @@ let frames:number[]=[];app.ticker.add(t=>{
  if(displayed!==layerFade.displayed){groundChunks.invalidateInfo();groundChunks.paintGround();}
  applyLayerLight();
  input.panFrame(dt);gamepadFrame(dt);
- vehicles.update(city,occlusionTraffic??(speed?analysis?.traffic??null:null),dt,occlusionTraffic?1:[0,1,1.5,2][speed],analysis?.moves,occlusionTraffic?.transit??analysis?.transit.plan,analysis?.freight,analysis?.garbage.trips,camera.facing,ambience.time);
+ vehicles.update(city,occlusionTraffic??(speed?analysis?.traffic??null:null),dt,occlusionTraffic?1:[0,1,1.5,2][speed],analysis?.moves,occlusionTraffic?.transit??analysis?.transit.plan,analysis?.freight,analysis?.garbage.trips,camera.facing,ambience.time,{trucks:sim.rawFreight.trucks,day:sim.day,dayMs:speed?rawTruckDayMs:Infinity});
  scene.paintTrashBags();
  pedestrians.update(city,scene.cityVersion,ambience.time,dt,speed>0,reducedMotion.matches);
  if(follow.active){if(tool!=='select'||expandView||underground.on||toolsUI.eyedropper||photoOn()||celeb.moving||dialogOpen())follow.stop();else if(!input.gesture.active){const next=follow.update(camera,vehicles.followSubjects,[...pedestrians.walkers,...vehicles.walkers],visibleRect,dt,reducedMotion.matches);if(next!==camera){camera=next;render();}}}scene.placeWalkers();

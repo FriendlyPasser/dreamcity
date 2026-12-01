@@ -30,7 +30,7 @@ export type Challenge = {
  progress: (city: City, s: SimState) => string;
 };
 const people = (s: SimState, n: number) => zh`${s.pop.toLocaleString(LOCALE)} / ${n.toLocaleString(LOCALE)} 人`;
-const minutes = (s: SimState) => zh`通勤 ${s.employed > 0 && s.commute > 0 ? s.commute.toFixed(1) : '—'} / 12 分`;
+const minutes = (s: SimState) => zh`通勤 ${s.employed > 0 ? s.commute.toFixed(1) : '—'} / 12 分`;
 // Months in a row, counted back from the newest, whose income covered upkeep.
 export const balancedRun = (s: Pick<SimState, 'history'>) => { let k = 0; for (let i = s.history.length-1; i >= 0 && s.history[i].income >= s.history[i].upkeep; i--) k++; return k; };
 // Lines with at least three standing stops (公交之城).
@@ -92,7 +92,7 @@ export const CHALLENGES: Challenge[] = [
   goal: zh('做到 1,500 人，且平均通勤不超过 12 分钟。'), rules: [zh('只开放沿海一排地块'), zh('不能扩张地图')],
   land: { preset: 'bay', seed: 5517 }, money: 20000, limits: { noExpand: true },
   open: c => blocksIn(c, COAST_ROW, COAST_ROW, 0, c.blocks-1), shape: coastShape,
-  ready: (_c, s) => s.pop >= 1500 && s.employed > 0 && s.commute > 0 && s.commute <= 12, progress: (_c, s) => `${people(s, 1500)} · ${minutes(s)}`,
+  ready: (_c, s) => s.pop >= 1500 && s.employed > 0 && s.commute <= 12, progress: (_c, s) => `${people(s, 1500)} · ${minutes(s)}`,
  },
  {
   id: 'buses', name: zh('公交之城'), line: zh('路只能修小路和街道，没有大道。早点把公交线开起来。'),

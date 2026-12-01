@@ -214,8 +214,9 @@ test('save 22: a challenge round-trips; every older save loads as a usual city; 
 test('save 22: an old (version 21) save loads as a usual city and runs day by day exactly as before', () => {
  const city = createDemo(), s = newState(7); for (let d = 0; d < 20; d++) step(city, s);
  const now = toStored({ city: city.serialize(), sim: structuredClone(s), savedAt: 1 });
- const { challenge: _a, chMonths: _b, chDone: _c, ...oldSim } = now.sim, old = { ...now, version: 21, sim: oldSim };
+ const { challenge: _a, chMonths: _b, chDone: _c, rawFreight: _f, ...oldSim } = now.sim, old = { ...now, version: 21, sim: oldSim };
  const g = readSave(structuredClone(old)), c2 = loadCity(g, city.size).city, s2 = g.sim;
+ s.rawFreight = newState().rawFreight;
  const a: string[] = [], b: string[] = [];
  for (let d = 0; d < 60; d++) { step(city, s); step(c2, s2); a.push(`${s.pop}|${s.money}|${s.rng}|${s.milestone}|${city.buildings.size}`); b.push(`${s2.pop}|${s2.money}|${s2.rng}|${s2.milestone}|${c2.buildings.size}`); }
  assert.equal(s2.challenge, ''); assert.equal(s2.chMonths, 0); assert.deepEqual(b, a);
@@ -245,7 +246,7 @@ test('city list: a challenge city names its map; a stamped one shows the stamp a
 // that moves them has to update that table too.
 // #109 garbage: the scripted player now pays for collection and landfill capacity as the town grows.
 // Re-pinned after residential floor upgrades keep headcount: island was 37, coast was 13; nosmoke, shoestring and buses stay.
-const REFERENCE: Record<ChallengeId, number> = { island: 39, nosmoke: 17, shoestring: 7, coast: 12, buses: 17 };
+const REFERENCE: Record<ChallengeId, number> = { island: 39, nosmoke: 23, shoestring: 7, coast: 12, buses: 18 };
 test('challenge balance: the scripted player completes every map, in its reference months, without breaking a rule', () => {
  for (const ch of CHALLENGES) {
   const log: string[] = [], r = playChallenge(ch.id, PLAYS[ch.id], REFERENCE[ch.id]+2, log);
@@ -255,9 +256,9 @@ test('challenge balance: the scripted player completes every map, in its referen
   assert.deepEqual(log.filter(l => l.includes(`「${ch.name}」`)), [], ch.id);
   if (ch.id === 'island' || ch.id === 'coast') assert.ok(r.rows.at(-1)!.bridges > 0, ch.id);
   if (ch.id === 'buses') {
-   const setup = playChallenge('buses', PLAYS.buses, REFERENCE.buses-1);
    for (const riding of [0, 1, 2]) {
-    const city = City.from(setup.city.serialize()), s = structuredClone(setup.sim), original = structuredClone(s.lines);
+    const city = City.from(r.city.serialize()), s = structuredClone(r.sim), original = structuredClone(s.lines);
+    s.chDone = 0;
     const emptyStops = [82, 85, 88].map(x => city.place('stop', x, 126)!.id);
     const editLine = (k: number, stops: number[]) => assert.ok(applyEdit(city, s, { t: 'line', line: { ...original[k], stops } }).ok);
     editLine(0, emptyStops); editLine(1, emptyStops);
@@ -267,7 +268,7 @@ test('challenge balance: the scripted player completes every map, in its referen
     assert.equal(s.chDone, 0, 'adjusted stops never stamp mid-month');
     const result = step(city, s);
     assert.equal(result.monthEnd, true);
-    assert.equal(s.chDone, riding === 2 ? 1 : 0, `${riding} ridden lines on the same month-${REFERENCE.buses-1} challenge setup`);
+    assert.equal(s.chDone, riding === 2 ? 1 : 0, `${riding} ridden lines at the next month end`);
     if (!riding) assert.equal(s.riders, 0);
     else assert.ok(s.riders > 0);
    }

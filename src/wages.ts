@@ -88,12 +88,12 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
 }
 export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, taxes: Taxes, comp: Int32Array) {
  const air = airportAir(city, appl, comp);
- if (!air.amount || !air.group?.proc) return air;
- for (const [id, role] of appl.role) {
-  if (!role.proc || appl.groups[appl.group.get(id)!] !== air.group) continue;
+ if (!air.amount || !air.group?.local) return air;
+ for (const [id, made] of appl.made) {
+  if (!made || appl.groups[appl.group.get(id)!] !== air.group) continue;
   const f = econ.firms.get(id); if (!f) continue;
   const b = city.buildings.get(id)!, u = uses(b), bill = (u.c*WAGE[2]+u.i*(WAGE[ZONE_OF[b.kind]] ?? 0))*(b.occ ?? 1);
-  const extra = air.premium*role.proc/air.group.proc, levy = extra*ECON.bizTax*bizRate(taxes, ZONE_OF[b.kind]);
+  const extra = air.premium*made/air.group.local, levy = extra*ECON.bizTax*bizRate(taxes, ZONE_OF[b.kind]);
   f.turnover += extra; f.tax += levy; f.profit += extra-levy;
   f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill)) : 0;
   econ.stats.turnover += extra; econ.stats.taxB += levy; econ.stats.taxI = (econ.stats.taxI ?? 0)+levy; econ.stats.profit += extra-levy;
@@ -116,7 +116,7 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
    return { shelf: shelfPrice(k, g), trade: tradePrice(k, g), imported };
   });
   for (const [id, r] of B.role) {
-   const gi = B.group.get(id)!, g = B.groups[gi], localSold = Math.min(g.sold, g.local), rawLocal = Math.min(g.raw, g.local), rawBought = g.local-rawLocal;
+   const gi = B.group.get(id)!, g = B.groups[gi], localSold = Math.min(g.sold, g.local), rawLocal = Math.min(g.raw, g.rawOrder), rawBought = g.rawIn;
    // Outside prices at this network's freight discount (#103 step 4: a depot or a dock makes imports cheaper, exports dearer).
    const { shelf: price, trade: T, imported } = prices[gi];
    const h = r.need ? homes.get(id) : undefined;
@@ -143,9 +143,11 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
     const f = firm(id), s = r.retail/g.retail, units = g.sold*s;
     f.turnover += units*price; f.stock += (localSold*P.gate+(g.sold-localSold)*T.goodIn)*s; f.imported += imported*units;
    }
-   if (r.proc && g.proc > 0) {
-    const f = firm(id), s = r.proc/g.proc;
-    f.turnover += (localSold*P.gate+g.exported*T.goodOut)*s; f.stock += (rawLocal*P.farm+rawBought*T.rawIn)*s; f.imported += rawBought*s;
+   if (r.proc) {
+    const f = firm(id), order = g.rawOrder ? (B.orders.get(id) ?? 0)/g.rawOrder : 0;
+    const made = g.local ? (B.made.get(id) ?? 0)/g.local : 0;
+    f.turnover += (localSold*P.gate+g.exported*T.goodOut)*made;
+    f.stock += (rawLocal*P.farm+rawBought*T.rawIn)*order; f.imported += rawBought*order;
    }
    if (r.raw && g.raw > 0 && ZONE_OF[city.buildings.get(id)!.kind]) { const f = firm(id), s = r.raw/g.raw; f.turnover += (rawLocal*P.farm+g.rawOut*T.rawOut)*s; }
   }

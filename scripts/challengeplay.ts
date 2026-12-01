@@ -130,7 +130,7 @@ const withClear = (steps: Step[], tiles: Point[]) => steps.flatMap(st => st.e.t 
 const coastCells = (from: number, cols: number): Z[][] => [0, 1].map(r => Array.from({ length: cols }, (_, k) => { const i = from+k; return i === 4 || i === 8 || i === 12 ? 0 : (r ? [2, 6, 7, 6] : [6, 2, 6, 7])[((i%4)+4)%4] as Z; }));
 const PLANT_SPOTS: Point[] = [P(96, 129), P(156, 125), P(156, 129), P(160, 125)];
 export const PLAYS: Record<ChallengeId, Play> = {
- nosmoke: { plants: PLANT_SPOTS, steps: plainTown(7) },
+ nosmoke: { plants: PLANT_SPOTS, steps: plainTown(7), budget: .92, taxes: { r: 10, c: 10, i: 9 } },
  shoestring: { plants: PLANT_SPOTS, steps: [build('utility', 96, 125), build('park', 127, 122, 30), ...grid(99, 109, 3, 2, [[1, 1, 1], [1, 1, 1]], { level: 2 }), ...grid(99, 128, 3, 1, [[2, 2, 3]], { level: 2 })] },
  // Short walks to homes and workplaces, with frequent buses to reduce waiting.
  buses: { plants: PLANT_SPOTS, lines: BUS_STOPS.map(stops => ({ pop: 1000, stops, vehicles: 8 })), steps: withClear(plainTown(3).map(st => st.e.t === 'service' && st.e.kind === 'police' ? build('police', 130, 119, st.pop) : st), BUS_STOPS.flat()) },

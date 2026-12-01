@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, ZONE_OF, type Building, type Kind } from '../src/core';
-import { analyze, newState, openDemo, step, type Analysis, type SimState } from '../src/sim';
+import { analyze, newState, openDemo, seedRawSupplies, step, type Analysis, type SimState } from '../src/sim';
 import { inspectBuilding, formatBuildingCard, type BuildingReport, type Why } from '../src/inspect';
 import { cityNames } from '../src/names';
 import { voiceLine, voiceOf, GOOD, SAYS, DOWNSTAIRS, type Voice } from '../src/voice';
@@ -105,8 +105,9 @@ test('cut off from the map edge: homes, shops and workshops each say what they l
 
 test('the demo district: good days in every voice, and every sentence agrees with its card', () => {
  const c = openDemo(), s = newState(7);
- for (let d = 0; d < 30; d++) step(c, s);
- const a = analyze(c, s);
+ seedRawSupplies(c, s);
+ let a = analyze(c, s);
+ for (let d = 0; d < 30; d++) a = step(c, s).analysis;
  assert.ok(checkCity(c, s, a) > 50);
  const good = new Set<Voice>();
  for (const b of c.buildings.values()) { const { r } = card(c, s, a, b); if (!r.why.length && ZONE_OF[b.kind] > 0) good.add(voiceOf(r.zone)!); }

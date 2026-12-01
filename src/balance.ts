@@ -2,7 +2,7 @@
 // Pure and deterministic; used by tests and by `npm run balance` to print the before/after numbers.
 import { zh } from './i18n';
 import { createEmpty, City, ZONE_OF, housesPeople, roadLine, specs, type Building, type Kind, type Zone, type ServiceKind } from './core';
-import { newState, step, analyze, census, effectiveCoverage, roadDistance, utilitySupply, uses, SERVICES, UTILITY_CAPACITY, transitUpkeep, maxFloors, type SimState } from './sim';
+import { newState, step, analyze, census, effectiveCoverage, roadDistance, utilitySupply, uses, SERVICES, UTILITY_CAPACITY, transitUpkeep, maxFloors, seedRawSupplies, type SimState } from './sim';
 import { LARGE, isLarge, largeOf, serviceOf } from './large';
 import { ageSummary, defaultAgeOf } from './age';
 import { creditLimit, borrowCheck, LOAN_TIERS, type LoanTier } from './loans';
@@ -63,6 +63,7 @@ export function transitDistrict(population: number, setup: TransitSetup) {
  sim.tracks.sort((a, b) => a-b); sim.tunnels.sort((a, b) => a-b);
  const counts = census(city);
  sim.pop = counts.pop; sim.jobs = counts.cJobs+counts.iJobs; sim.money = 1_000_000; sim.milestone = 7;
+ seedRawSupplies(city, sim);
  return { city, sim };
 }
 

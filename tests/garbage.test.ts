@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, type Building } from '../src/core';
-import { analyze, census, newState, ROAD_REACH, serviceBudget, step } from '../src/sim';
+import { analyze, census, newState, ROAD_REACH, seedRawSupplies, serviceBudget, step } from '../src/sim';
 import { GARBAGE, WASTE, WASTE_KINDS, garbageGeneration, garbagePower, isWaste, settleGarbage, trashSource } from '../src/garbage';
 import { applyEdit, beginUndo, finishUndo, type Edit } from '../src/edits';
 import { levelFor } from '../src/progress';
@@ -54,6 +54,7 @@ test('a promenade blocks station-to-processor transfers and the incinerator powe
 
 test('generation follows final bought/sold/produced units, not demand or capacity; analyze is pure', () => {
  const { city, sim, home, shop, factory, lab } = fixture();
+ seedRawSupplies(city, sim);
  const a = analyze(city, sim), gen = garbageGeneration(city, a), h = a.econ.homes.get(home.id)!;
  assert.ok(h.bought.reduce((s, n) => s+n, 0) > 0);
  assert.equal(gen.get(home.id), h.bought.reduce((s, n) => s+n, 0)*GARBAGE.home);
@@ -62,7 +63,7 @@ test('generation follows final bought/sold/produced units, not demand or capacit
   for (const bal of [a.food, a.daily, a.appl]) {
    const r = bal.role.get(b.id); if (!r) continue;
    const g = bal.groups[bal.group.get(b.id)!];
-   units += b === shop ? g.sold*r.retail/g.retail*GARBAGE.shop : g.proc > 0 ? g.local*r.proc/g.proc*GARBAGE.industry : 0;
+   units += b === shop ? g.sold*r.retail/g.retail*GARBAGE.shop : (bal.made.get(b.id) ?? 0)*GARBAGE.industry;
   }
   assert.equal(gen.get(b.id), units); assert.ok(units > 0);
  }
@@ -266,11 +267,13 @@ test('recycling never reclassifies stored residue, including after sorting chang
 test('recycled wood and parts enter balances on their own component, including a network without a gate', () => {
  const { city, sim, station, recycler } = waste(); station.store = 400;
  city.roads[20*64] = 0; city.roads[20*64+63] = 0;
- const a = analyze(city, sim), amount = a.garbage.processed.get(recycler.id)!;
+ const a = step(city, sim).analysis, amount = a.garbage.processed.get(recycler.id)!;
  assert.equal(a.daily.role.get(recycler.id)!.raw, amount*GARBAGE.wood);
  assert.equal(a.appl.role.get(recycler.id)!.raw, amount*GARBAGE.parts);
  assert.equal(a.daily.stats.raw, amount*GARBAGE.wood); assert.equal(a.appl.stats.raw, amount*GARBAGE.parts);
- assert.ok(a.daily.stats.local > 0 && a.appl.stats.local > 0); assert.equal(a.appl.stats.rawIn, 0);
+ assert.equal(a.daily.stats.local+a.appl.stats.local, 0); assert.equal(a.appl.stats.rawIn, 0);
+ const arrived = step(city, sim).analysis;
+ assert.ok(arrived.daily.stats.local > 0 && arrived.appl.stats.local > 0);
  const detached = city.place('recycler', 40, 40)!; assert.ok(!a.appl.role.has(detached.id));
  const replay = City.from(city.serialize()), state = structuredClone(sim);
  step(city, sim); step(replay, state); assert.deepEqual(city.serialize(), replay.serialize()); assert.deepEqual(sim, state);
@@ -299,14 +302,16 @@ test('recycled wood supplements workshops without replacing all food production 
  const after = analyze(city, sim);
  assert.ok(after.garbage.raw.size > 0);
  assert.ok(after.food.role.get(factory.id)!.proc > 0);
- assert.ok(after.food.stats.rawIn > 0 && after.food.stats.local > 0);
+ assert.ok(after.food.stats.rawIn > 0);
  assert.ok(after.daily.role.get(factory.id)!.proc > before.daily.role.get(factory.id)!.proc);
  assert.ok(Math.abs(after.food.stats.proc+after.daily.stats.proc-before.food.stats.proc-before.daily.stats.proc) < 1e-9);
  city.roads[20*64] = 0; city.roads[20*64+63] = 0;
  const closed = analyze(city, sim);
  assert.equal(closed.food.stats.rawIn, 0); assert.equal(closed.food.stats.local, 0);
  assert.equal(closed.daily.stats.proc, after.food.stats.proc+after.daily.stats.proc);
- assert.ok(closed.daily.stats.local > 0);
+ assert.equal(closed.daily.stats.local, 0);
+ step(city, sim);
+ assert.ok(step(city, sim).analysis.daily.stats.local > 0);
 });
 
 test('garbage budget scales only waste collection/processing/upkeep, not other service coverage', () => {
@@ -339,7 +344,7 @@ test('v41–43 migration fills garbage defaults and historical budgets; v44 vali
  const { city, sim, home, station, landfill } = waste(); home.trash = 12; station.store = 30; landfill.fill = 55; sim.sorting = true;
  sim.day = 29; step(city, sim);
  const game = () => ({ city: city.serialize(), sim, savedAt: 1 });
- assert.equal(SAVE_VERSION, 60); const back = decodeSaveFile(encodeSaveFile(game())); assert.deepEqual(back.city, game().city); assert.equal(back.sim.sorting, true);
+ assert.equal(SAVE_VERSION, 61); const back = decodeSaveFile(encodeSaveFile(game())); assert.deepEqual(back.city, game().city); assert.equal(back.sim.sorting, true);
  const old = structuredClone(toStored(game())); old.version = 41; delete (old.sim as Partial<typeof sim>).sorting; delete (old.sim.budgets as Partial<typeof sim.budgets>).garbage;
  for (const b of old.city.buildings) { delete b.trash; delete b.store; delete b.recyclable; delete b.fill; }
  for (const p of old.sim.history) if (p.detail) delete (p.detail.svc as Partial<typeof p.detail.svc>).garbage;
