@@ -116,3 +116,37 @@ test('待处理的城市小事不打断拖拽：只点亮提醒栏，松手后�
   await expect(dlg).toBeVisible();
   await expect(page.locator('#event-title')).toHaveText('邻里小聚');
 });
+
+test('城市小事处理后镜头看一眼就回来；玩家拖动后不再回来', async ({ page, game }) => {
+  test.setTimeout(120_000);
+  const cam = () => game.dc(d => ({ ...d.camera }));
+  await game.boot();
+  const dlg = page.locator('#event-dialog');
+
+  await importPending(page, game);
+  await expect(dlg).toBeVisible();
+  await game.look(30, 30, .8);
+  const before = await cam();
+  await page.click('#event-choices [data-choice="help"]');
+  await expect.poll(cam).not.toEqual(before);
+  await expect.poll(cam, { timeout: 7_000 }).toEqual(before);
+  await expect(page.locator('#building-card')).toBeHidden();
+
+  await importPending(page, game);
+  await expect(dlg).toBeVisible();
+  await game.look(30, 30, .8);
+  const beforePan = await cam();
+  await page.click('#event-choices [data-choice="help"]');
+  await expect.poll(cam).not.toEqual(beforePan);
+  const jumped = await cam();
+  const vp = page.viewportSize()!, x = vp.width / 2, y = vp.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 48, y + 24, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  const panned = await cam();
+  expect(panned).not.toEqual(jumped);
+  await page.waitForTimeout(5_300);
+  expect(await cam()).toEqual(panned);
+});
