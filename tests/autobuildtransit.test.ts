@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, WATER } from '../src/core';
-import { newState, analyze, step, type SimState } from '../src/sim';
+import { newState, analyze, census, step, type SimState } from '../src/sim';
 import { applyEdit, type Edit } from '../src/edits';
+import { autoStep } from '../src/autobuild';
 import { transitStep } from '../src/autobuildtransit';
 import { MODES, STOP_KIND, RIDER_DAYS, lineMode, lineVehicles, type ModeKind } from '../src/transit';
 import { unlockLevel } from '../src/progress';
@@ -38,6 +39,25 @@ test('a bus line with stops at both ends of the commute opens and carries riders
  assert.ok(bus.stops.length >= 3, 'stops in between the two ends');
  const a = analyze(city, sim), k = a.transit.plan.lines.findIndex(p => p.id === bus.id);
  assert.ok(a.transit.plan.lines[k].ok);
+ assert.ok(a.transit.riders[k] > 0, 'commuters ride it');
+});
+
+test('auto build opens a bus line when there is no demand for new zoning', () => {
+ const { city, sim } = corridor('bus', 3, 12000, 2);
+ sim.day = 1;
+ sim.pop = census(city).pop;
+ sim.lastIncome = 1200;
+ sim.demand = { r: 0, c: 0, i: 0 };
+ for (let d = 0; d < 10 && !sim.lines.length; d++, sim.day++) {
+  const next = autoStep(city, sim);
+  assert.ok('edit' in next, JSON.stringify(next));
+  const result = applyEdit(city, sim, next.edit);
+  assert.ok(result.ok, result.msg);
+ }
+ const [bus] = linesOf(city, sim, 'bus');
+ assert.ok(bus, 'a bus line runs without new zoning');
+ const a = analyze(city, sim), k = a.transit.plan.lines.findIndex(p => p.id === bus.id);
+ assert.ok(a.transit.plan.lines[k]?.ok);
  assert.ok(a.transit.riders[k] > 0, 'commuters ride it');
 });
 
