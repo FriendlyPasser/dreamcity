@@ -228,6 +228,7 @@ test('建筑卡：上月营业额、利润和供应冻结到下次月结；住�
     for (const b of list.filter((b: any) => kinds.includes(b.kind))) {
       const x = b.x+b.w-1, y = b.y+b.d-1;
       await game.look(x, y, 1.4); await game.clickTile(x, y);
+      await page.locator('#card-body details.card-more > summary').click();
       const card = await page.locator('#building-card').innerText().catch(() => '');
       if (card.includes(want)) return card;
     }
@@ -249,6 +250,7 @@ test('建筑卡：上月营业额、利润和供应冻结到下次月结；住�
     return true;
   }, settledDay);
   await expect.poll(() => page.locator('#card-body').innerHTML()).not.toBe(before);
+  await expect(page.locator('#card-body details.card-more')).toHaveAttribute('open', '');
   await expect(page.locator('#card-body')).toContainText(await game.dc(d => d.sim.buildingMonth.label));
   await page.screenshot({ path: info.outputPath('building-month.png') });
   await expect(page.locator('#card-body .reasons, #card-body .ok-line')).toHaveCount(0);

@@ -28,6 +28,7 @@ import { isPassenger, PASSENGER_SITES, TOURIST, touristCap, type PassengerKind }
 import { AIRPORT, airportAir } from './airport';
 import { buildingAccess, roadAccess } from './traffic';
 import { voiceLine, touristVoice } from './voice';
+import { ICON } from './icons';
 import { NEED_KINDS, NEED_LABEL, WHY_NEED, needsAt, worstNeed, type NeedKind } from './people';
 import { participationOf, readAge, workersOf } from './age';
 import { explainWealth, wealthTierOf, type WealthCardInfo } from './wealth';
@@ -221,6 +222,61 @@ export type BuildingReport = {
  wealth?: WealthCardInfo;
  age?: Readonly<AgeShare>; recentMoveIn?: boolean;
 };
+
+
+export type ProblemChip = { icon: string; label: string; value: string };
+const chainsOf = (r: BuildingReport) => [r.food, ...(r.goods ?? [])].filter(l => l !== null);
+const chainLineValue = (l: NonNullable<BuildingReport['food']>) => pct(l.purchase?.bought ?? l.share);
+const chainFor = (r: BuildingReport, good: 'food' | 'daily' | 'appl') => good === 'food' ? r.food : r.goods?.[good === 'daily' ? 0 : 1] ?? null;
+const chainValue = (r: BuildingReport, good?: 'food' | 'daily' | 'appl') => {
+ const lines = good ? [chainFor(r, good)].filter(l => l !== null) : chainsOf(r);
+ if (!lines.length) return '—';
+ return chainLineValue(lines.reduce((a, b) => (a.share <= b.share ? a : b)));
+};
+const worstPurchase = (r: BuildingReport, key: 'short' | 'poor') => pct(Math.max(0, ...chainsOf(r).map(l => l.purchase?.[key] ?? 0)));
+const fillRate = (r: BuildingReport) => r.jobs ? pct((r.filled ?? 0)/r.jobs) : pct(r.occ);
+const serviceLow = (r: BuildingReport, kinds: ServiceKind[]) => pct(Math.min(...kinds.map(k => r.coverage[k])));
+const bookSigned = (r: BuildingReport) => r.books.find(([, v]) => v.startsWith('−') || v.startsWith('+'))?.[1] ?? fillRate(r);
+const PROBLEM_CHIP: Record<Why, (r: BuildingReport) => ProblemChip> = {
+ noFood: r => ({ icon: ICON.bread, label: zh('食物不足'), value: chainValue(r, 'food') }),
+ noStock: r => ({ icon: ICON.bread, label: zh('货源不足'), value: chainValue(r) }),
+ noCrops: r => ({ icon: ICON.factory, label: zh('原料不足'), value: chainValue(r, 'food') }),
+ surplus: r => ({ icon: ICON.tree, label: zh('销路不足'), value: chainValue(r, 'food') }),
+ noDaily: r => ({ icon: ICON.factory, label: zh('日用品不足'), value: chainValue(r, 'daily') }),
+ noWood: r => ({ icon: ICON.tree, label: zh('木材不足'), value: chainValue(r, 'daily') }),
+ noAppl: r => ({ icon: ICON.bolt, label: zh('电器不足'), value: chainValue(r, 'appl') }),
+ noParts: r => ({ icon: ICON.bolt, label: zh('零件不足'), value: chainValue(r, 'appl') }),
+ noPower: r => ({ icon: ICON.bolt, label: zh('没有水电'), value: pct(r.coverage.utility) }),
+ lowPower: r => ({ icon: ICON.bolt, label: zh('水电不足'), value: pct(r.coverage.utility) }),
+ cutoff: r => ({ icon: ICON.swap, label: zh('不通城外'), value: pct(r.occ) }),
+ noMigrants: r => ({ icon: ICON.people, label: zh('无人迁入'), value: pct(r.occ) }),
+ safety: r => ({ icon: ICON.shield, label: zh('治安消防不足'), value: serviceLow(r, ['police', 'fire']) }),
+ police: r => ({ icon: ICON.shield, label: zh('缺少派出所'), value: pct(r.coverage.police) }),
+ fire: r => ({ icon: ICON.flame, label: zh('缺少消防站'), value: pct(r.coverage.fire) }),
+ care: r => ({ icon: ICON.cross, label: zh('缺少学校诊所'), value: serviceLow(r, ['school', 'clinic']) }),
+ school: r => ({ icon: ICON.book, label: zh('缺少学校'), value: pct(r.coverage.school) }),
+ clinic: r => ({ icon: ICON.cross, label: zh('缺少诊所'), value: pct(r.coverage.clinic) }),
+ overload: r => ({ icon: ICON.people, label: zh('服务超载'), value: serviceLow(r, ['school', 'clinic', 'police', 'fire']) }),
+ park: r => ({ icon: ICON.tree, label: zh('缺少公园'), value: pct(r.coverage.park) }),
+ smog: r => ({ icon: ICON.cloud, label: zh('污染偏高'), value: pct(r.pollution) }),
+ noise: r => ({ icon: ICON.sound, label: zh('噪音偏高'), value: pct(r.noise) }),
+ stranded: r => ({ icon: ICON.swap, label: zh('通勤断绝'), value: String(r.employment?.jobless ?? 0) }),
+ noJob: r => ({ icon: ICON.factory, label: zh('待业'), value: String(r.employment?.jobless ?? 0) }),
+ commute: r => ({ icon: ICON.bus, label: zh('通勤过久'), value: r.commute !== null && isFinite(r.commute) ? zh`${Math.round(r.commute)} 分钟` : '—' }),
+ tax: r => ({ icon: ICON.wealth, label: zh('税率偏高'), value: r.tax ? `${r.tax.rate}%` : r.homeMoney ? money(r.homeMoney.tax) : '—' }),
+ gloomy: r => ({ icon: ICON.heart, label: zh('心情低落'), value: pct(r.happiness) }),
+ quiet: r => ({ icon: ICON.eye, label: zh('客流不足'), value: pct(r.landValue) }),
+ smogShop: r => ({ icon: ICON.cloud, label: zh('污染偏高'), value: pct(r.pollution) }),
+ taxShop: r => ({ icon: ICON.wealth, label: zh('商业税偏高'), value: `${r.tax?.rate ?? 0}%` }),
+ movingIn: r => ({ icon: ICON.people, label: zh('正在迁入'), value: pct(r.occ) }),
+ vacant: r => ({ icon: '⌂', label: zh('空置'), value: pct(r.occ) }),
+ poor: r => ({ icon: ICON.wealth, label: zh('买不起'), value: worstPurchase(r, 'poor') }),
+ loss: r => ({ icon: ICON.wealth, label: zh('亏损'), value: bookSigned(r) }),
+};
+export function topProblem(r: BuildingReport): ProblemChip | null {
+ const why = r.why[0];
+ return why ? PROBLEM_CHIP[why](r) : null;
+}
 
 export function buildingInspectionContext(city: City) {
  const libraries = new Map<number, ReturnType<typeof libraryCoverage>>();
@@ -570,6 +626,11 @@ export function formatBuildingCard(r: BuildingReport): string {
  }
  // #81: a sentence from whoever lives or works here, about the card's first reason (or a good day); the numbers follow.
  const voice = r.decor ?? voiceLine(r);
+ const problem = r.zone > 0 ? topProblem(r) : null;
+ if (problem) {
+  const tip = (voice ?? `${problem.label} ${problem.value}`).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  lines.push(`<div class="top-problem" title="${tip}"><span class="problem-icon">${problem.icon}</span><span>${problem.label}</span><b>${problem.value}</b></div>`);
+ }
  if (voice) lines.push(`<p class="voice">${voice}</p>`);
  // A decoration (#78) serves nobody: its card is its line and the land value where it stands.
  if (r.kind==='decor') { lines.push(`<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`); return lines.join(''); }
@@ -577,51 +638,55 @@ export function formatBuildingCard(r: BuildingReport): string {
  // A facility (#78): its reach and load, then the land value at its door.
  if (r.facility) { lines.push(...r.facility.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`), `<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`); return lines.join(''); }
  if (isLandmark(r.kind)) { const l = LANDMARKS[r.kind]; lines.push(`<div class="stat"><span>${zh`影响范围`}</span><b>${zh`周边 ${l.reach} 格的地价与满意度`}</b></div>`, `<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`); return lines.join(''); }
+ const detail: string[] = [];
  if (r.zone > 0) {
-  lines.push(`<div class="stat"><span>${zh`入住率`}</span><b>${pct(r.occ)}</b></div>`);
-  lines.push(`<div class="stat"><span>${r.residents && r.jobs ? zh('居民 / 岗位') : r.residents ? zh('居民') : zh('岗位')}</span><b>${r.residents && r.jobs ? `${r.residents} / ${r.jobs}` : r.residents || r.jobs}</b></div>`);
+  detail.push(`<div class="stat"><span>${zh`入住率`}</span><b>${pct(r.occ)}</b></div>`);
+  detail.push(`<div class="stat"><span>${r.residents && r.jobs ? zh('居民 / 岗位') : r.residents ? zh('居民') : zh('岗位')}</span><b>${r.residents && r.jobs ? `${r.residents} / ${r.jobs}` : r.residents || r.jobs}</b></div>`);
   // Job supply is not employment: show who actually works (#26).
   const e = r.employment;
-  if (e && e.workers) lines.push(`<div class="stat"><span>${zh`劳动力就业`}</span><b>${e.employed} / ${e.workers}${e.internal ? zh`（楼内 ${e.internal}）` : ''}${e.jobless ? zh` · 待业 ${e.jobless}` : ''}</b></div>`);
-  if (r.filled !== null && r.jobs) lines.push(`<div class="stat"><span>${zh`在岗 / 岗位`}</span><b>${r.filled} / ${r.jobs}</b></div>`);
+  if (e && e.workers) detail.push(`<div class="stat"><span>${zh`劳动力就业`}</span><b>${e.employed} / ${e.workers}${e.internal ? zh`（楼内 ${e.internal}）` : ''}${e.jobless ? zh` · 待业 ${e.jobless}` : ''}</b></div>`);
+  if (r.filled !== null && r.jobs) detail.push(`<div class="stat"><span>${zh`在岗 / 岗位`}</span><b>${r.filled} / ${r.jobs}</b></div>`);
   const chains = [r.food, ...(r.goods ?? [])].filter(l => l !== null);
   if (chains.some(l => l.purchase)) {
-   lines.push(`<div class="purchase-grid">${chains.filter(l => l.purchase).map(l => {
+   detail.push(`<div class="purchase-grid">${chains.filter(l => l.purchase).map(l => {
     const p = l.purchase!, labels = { bought: zh('买到'), short: zh('缺货（买不到）'), poor: zh('钱不够（买不起）') };
     const description = (Object.keys(labels) as (keyof typeof labels)[]).map(k => `${labels[k]} ${pct(p[k])}`).join(' · ');
     return `<div class="purchase-row" data-good="${p.good}"><span>${l.label}</span><div class="purchase-bar" role="img" aria-label="${l.label}${COLON}${description}" title="${description}">${(Object.keys(labels) as (keyof typeof labels)[]).map(k => `<i data-seg="${k}" style="width:${Math.max(0, Math.min(1, p[k]))*100}%"></i>`).join('')}</div><b>${p.demand}</b></div>`;
    }).join('')}</div><div class="purchase-legend"><span data-seg="bought">${zh`买到`}</span><span data-seg="short">${zh`缺货`}</span><span data-seg="poor">${zh`钱不够`}</span></div>`);
   }
-  for (const l of chains) if (!l.purchase) lines.push(`<div class="stat"><span>${l.label}</span><b>${l.value}</b></div>`);
-  if (r.homeMoney) lines.push(`<div class="home-money">${([[zh('收入'), '◈', r.homeMoney.income], [zh('工资'), '⚒', r.homeMoney.wages], [zh('税款'), '▤', r.homeMoney.tax]] as const).map(([label, icon, amount]) => `<span title="${zh`${label} / 天`}"><small>${icon} ${label}</small><b>${money(amount)}</b></span>`).join('')}</div>`);
+  for (const l of chains) if (!l.purchase) detail.push(`<div class="stat"><span>${l.label}</span><b>${l.value}</b></div>`);
+  if (r.homeMoney) detail.push(`<div class="home-money">${([[zh('收入'), '◈', r.homeMoney.income], [zh('工资'), '⚒', r.homeMoney.wages], [zh('税款'), '▤', r.homeMoney.tax]] as const).map(([label, icon, amount]) => `<span title="${zh`${label} / 天`}"><small>${icon} ${label}</small><b>${money(amount)}</b></span>`).join('')}</div>`);
   for (const [k, v] of r.books ?? []) {
    if (k === zh('收入') && r.homeMoney) continue;
    if (k === zh('图书馆助学') && r.library !== undefined) {
-    lines.push(`<section class="home-library" data-library><div class="stat"><span>${zh`图书馆助学`}</span><b>${zh`覆盖 ${pct(r.library)}`}</b></div><progress aria-label="${zh`图书馆助学覆盖率`}" max="1" value="${r.library}"></progress><div class="library-bonus"><span>${zh`增长`} <b>${libraryGrowthMultiplier(r.library).toFixed(2)}×</b></span><span>${zh`满意度`} <b>${zh`+${(100*LIBRARY.bonus*r.library).toFixed(1)} 点`}</b></span></div><details><summary>${zh`计算说明`}</summary><p>${v}</p></details></section>`);
-   } else lines.push(`<div class="stat${v.replace(/<[^>]*>/g, '').length > 28 ? ' note' : ''}"><span>${k}</span><b>${v}</b></div>`);
+    detail.push(`<section class="home-library" data-library><div class="stat"><span>${zh`图书馆助学`}</span><b>${zh`覆盖 ${pct(r.library)}`}</b></div><progress aria-label="${zh`图书馆助学覆盖率`}" max="1" value="${r.library}"></progress><div class="library-bonus"><span>${zh`增长`} <b>${libraryGrowthMultiplier(r.library).toFixed(2)}×</b></span><span>${zh`满意度`} <b>${zh`+${(100*LIBRARY.bonus*r.library).toFixed(1)} 点`}</b></span></div><details><summary>${zh`计算说明`}</summary><p>${v}</p></details></section>`);
+   } else detail.push(`<div class="stat${v.replace(/<[^>]*>/g, '').length > 28 ? ' note' : ''}"><span>${k}</span><b>${v}</b></div>`);
   }
-  if (r.wealth) lines.push(`<div class="stat"><span>${zh`富裕程度`}</span><b><span class="wealth-pill ${r.wealth.tier}">${r.wealth.label}</span>${zh`人均 ¥${r.wealth.savings.toFixed(1)} · ${r.wealth.reason}`}</b></div>`);
-  for (const [k, v] of r.transit) lines.push(`<div class="stat"><span>${k}</span><b>${v}</b></div>`);
-  if (!work) lines.push(`<div class="stat"><span>${zh`满意度`}</span><b>${pct(r.happiness)}</b></div>`);
+  if (r.wealth) detail.push(`<div class="stat"><span>${zh`富裕程度`}</span><b><span class="wealth-pill ${r.wealth.tier}">${r.wealth.label}</span>${zh`人均 ¥${r.wealth.savings.toFixed(1)} · ${r.wealth.reason}`}</b></div>`);
+  for (const [k, v] of r.transit) detail.push(`<div class="stat"><span>${k}</span><b>${v}</b></div>`);
+  if (!work) detail.push(`<div class="stat"><span>${zh`满意度`}</span><b>${pct(r.happiness)}</b></div>`);
  }
  // Shops and workshops fill by land value, their tax and (shops) pollution only (sim targetOcc); mood and the other
  // services reach them at most through land value, so their card shows just what moves them.
  if (work) {
-  lines.push(`<div class="coverage">${meterRow(zh('水电'), r.coverage.utility)}</div>`);
-  lines.push(`<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`);
-  if (r.zone===2 || r.zone===7 || r.zone===8 || r.zone===9) lines.push(`<div class="stat"><span>${zh`污染`}</span><b>${pct(r.pollution)}</b></div>`);
-  lines.push(`<div class="stat"><span>${r.tax!.label}</span><b>${r.tax!.rate}%</b></div>`);
-  return lines.join('');
+  detail.push(`<div class="coverage">${meterRow(zh('水电'), r.coverage.utility)}</div>`);
+  detail.push(`<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`);
+  if (r.zone===2 || r.zone===7 || r.zone===8 || r.zone===9) detail.push(`<div class="stat"><span>${zh`污染`}</span><b>${pct(r.pollution)}</b></div>`);
+  detail.push(`<div class="stat"><span>${r.tax!.label}</span><b>${r.tax!.rate}%</b></div>`);
+ } else {
+  const cov = ([[zh('水电'), r.coverage.utility], [zh('治安'), r.coverage.police], [zh('消防'), r.coverage.fire], [zh('教育'), r.coverage.school], [zh('医疗'), r.coverage.clinic], [zh('公园'), r.coverage.park]] as const)
+   .map(([n, v]) => meterRow(n, v)).join('');
+  detail.push(`<div class="eyebrow">${zh`服务覆盖`}</div><div class="coverage">${cov}</div>`);
+  detail.push(`<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`);
+  detail.push(`<div class="stat"><span>${zh`污染 / 噪音`}</span><b>${pct(r.pollution)} / ${pct(r.noise)}</b></div>`);
+  if (r.tax) detail.push(`<div class="stat"><span>${r.tax.label}</span><b>${r.tax.rate}%</b></div>`);
+  if (r.commute !== null) detail.push(`<div class="stat"><span>${zh`通勤`}</span><b>${isFinite(r.commute) ? zh`${Math.round(r.commute)} 分钟` : GAP_TEXT[r.employment?.gap ?? 'noRoute']}</b></div>`);
  }
- const cov = ([[zh('水电'), r.coverage.utility], [zh('治安'), r.coverage.police], [zh('消防'), r.coverage.fire], [zh('教育'), r.coverage.school], [zh('医疗'), r.coverage.clinic], [zh('公园'), r.coverage.park]] as const)
-  .map(([n, v]) => meterRow(n, v)).join('');
- lines.push(`<div class="eyebrow">${zh`服务覆盖`}</div><div class="coverage">${cov}</div>`);
- lines.push(`<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`);
- lines.push(`<div class="stat"><span>${zh`污染 / 噪音`}</span><b>${pct(r.pollution)} / ${pct(r.noise)}</b></div>`);
- if (r.tax) lines.push(`<div class="stat"><span>${r.tax.label}</span><b>${r.tax.rate}%</b></div>`);
- if (r.commute !== null) lines.push(`<div class="stat"><span>${zh`通勤`}</span><b>${isFinite(r.commute) ? zh`${Math.round(r.commute)} 分钟` : GAP_TEXT[r.employment?.gap ?? 'noRoute']}</b></div>`);
+ if (r.zone > 0) lines.push(`<details class="card-more"><summary>${zh('详情')}</summary>${detail.join('')}</details>`);
+ else lines.push(...detail);
  return lines.join('');
 }
+
 // Re-export ROAD_COST for callers that only need inspect.
 export { ROAD_COST, TREE_COST, yuan, pct };
 

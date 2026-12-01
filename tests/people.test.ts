@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { City, createDemo, ZONE_OF, housesPeople } from '../src/core';
 import { analyze, newState, openDemo, step } from '../src/sim';
 import { applyEdit } from '../src/edits';
-import { formatBuildingCard, inspectBuilding } from '../src/inspect';
+import { formatBuildingCard, inspectBuilding, topProblem } from '../src/inspect';
 import { cityNames } from '../src/names';
 import { SAVE_VERSION, SaveContentError, decodeSaveFile, encodeSaveFile, migrate, readSave, toStored } from '../src/savefile';
 import { NEED_KINDS, computeSatisfaction, currentWorkDiagnosis, peopleReport, worstNeed } from '../src/people';
@@ -162,6 +162,31 @@ test('building card: residential shows 5 need cells before voice; non-residentia
  const rShop = inspectBuilding(c, s, a, shop);
  assert.equal(rShop.needs, undefined);
  assert.equal(formatBuildingCard(rShop).includes('needs-bar'), false);
+});
+
+test('building card: the top problem is glanceable and calculations stay collapsed', () => {
+ const c = new City(32), s = newState(1);
+ c.open.fill(1);
+ stripRoad(c, 0, 16, 31);
+ const home = c.place('home', 10, 14, 0, 0)!;
+ home.occ = 1;
+ home.age = [1, 0, 0];
+ for (const [kind, x, y] of [['utility', 6, 14], ['police', 8, 14], ['fire', 12, 14], ['clinic', 14, 14], ['park', 16, 14], ['shop', 18, 14]] as const) {
+  const b = c.place(kind, x, y, 0, 0)!;
+  b.occ = 1;
+ }
+ const report = inspectBuilding(c, s, analyze(c, s, false), home);
+ assert.equal(report.why[0], 'school');
+ assert.deepEqual({ label: topProblem(report)?.label, value: topProblem(report)?.value }, { label: '缺少学校', value: '0%' });
+ const html = formatBuildingCard(report);
+ assert.match(html, /top-problem[\s\S]*缺少学校[\s\S]*<b>0%<\/b>/);
+ assert.ok(html.indexOf('class="top-problem"') < html.indexOf('<p class="voice">'));
+ const detailsAt = html.indexOf('<details class="card-more"');
+ assert.ok(detailsAt >= 0);
+ for (const text of ['健康因素', '计算说明', '入住率', '服务覆盖']) assert.ok(html.indexOf(text) > detailsAt, text);
+ const clear = formatBuildingCard({ ...report, why: [] });
+ assert.equal(topProblem({ ...report, why: [] }), null);
+ assert.equal(clear.includes('top-problem'), false);
 });
 
 test('popFlow: tracks monthly inflows/outflows by worst need and resets on new month', () => {

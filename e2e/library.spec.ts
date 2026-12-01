@@ -64,6 +64,7 @@ test('图书馆：公共服务选择器、实建与住宅助学卡适配四种�
  await page.keyboard.press('Escape');
  await game.look(site.home.x+3, site.home.y+3, 1.4);
  await game.clickTile(site.home.x, site.home.y);
+ await page.locator('#card-body details.card-more > summary').click();
  await expect(page.locator('#card-body')).toContainText('图书馆助学');
  await expect(page.locator('[data-library] details')).not.toHaveAttribute('open', '');
  await page.locator('[data-library] summary').click();
