@@ -6,6 +6,7 @@ test('对外客运：贴边拒绝、火车站和撤销、游客、双岸码头�
  await page.locator('#import-file').setInputFiles({ name: 'river.json', mimeType: 'application/json', buffer: Buffer.from(tourismCity()) });
  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('河风小城');
  await game.settled();
+ await expect(page.locator('#tourists')).toHaveText('岗位');
  const speed = await game.speed(); if (speed !== '0') await page.click(`[data-speed="${speed}"]`);
  await page.keyboard.press('Escape');
  for (let i = 0; i < 8 && await page.locator('#guide-skip').isVisible(); i++) await page.click('#guide-skip');
@@ -20,7 +21,8 @@ test('对外客运：贴边拒绝、火车站和撤销、游客、双岸码头�
  expect((await game.tile(1, 111)).kind).not.toBe('station');
  await game.clickTile(0, 110); await game.settled();
  expect((await game.tile(1, 111)).kind).toBe('station');
- await expect(page.locator('#tourists')).toContainText(/游客 \d+\/天/);
+ await expect(page.locator('#tourists')).toHaveText('岗位');
+ await expect(page.locator('#jobs')).not.toContainText('/');
  await page.click('[data-service="pier"]'); await game.look(12, 114, 1.7);
  await game.clickTile(8, 110); await game.settled();
  await game.look(21, 114, 1.7); await game.clickTile(17, 110); await game.settled();
@@ -35,6 +37,8 @@ test('对外客运：贴边拒绝、火车站和撤销、游客、双岸码头�
  await expect.poll(() => game.dc(d => d.sim.riders), { timeout: 45_000 }).toBeGreaterThan(0);
  await expect.poll(() => game.dc(d => d.sim.tourists)).toBeGreaterThan(50);
  await expect.poll(() => game.dc(d => d.ferries)).toBeGreaterThan(0);
- await expect(page.locator('#tourists')).not.toHaveText('游客 0/天');
+ await expect(page.locator('#tourists')).toContainText(/岗位\s*游客 [1-9]\d*/);
+ const [railRight, cardLeft] = await page.evaluate(() => [document.querySelector('.info-rail')!.getBoundingClientRect().right, parseFloat(getComputedStyle(document.querySelector('#building-card')!).left)]);
+ if (page.viewportSize()!.width > 760) expect(railRight, 'tourist count must not widen the rail under the building card').toBeLessThanOrEqual(cardLeft);
  expect(await game.dc(d => d.land().water)).toBeGreaterThan(0);
 });

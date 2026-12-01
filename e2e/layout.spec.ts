@@ -232,6 +232,7 @@ test('建筑卡：点击建筑弹出，不挡工具栏，Esc 关闭 @layout', as
   await page.mouse.click(vp.width / 2, vp.height / 2);
   const card = page.locator('#building-card');
   await expect(card).toBeVisible();
+  await page.locator('#card-body details.card-more > summary').click();
   await expect(page.locator('#card-body')).toContainText(/入住|居民|满意/);
   const [box] = await boxOf(page, ['#building-card']);
   expect(inside(box, vp), 'card inside the viewport').toBe(true);

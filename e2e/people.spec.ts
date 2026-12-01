@@ -81,6 +81,7 @@ test('人口面板与建筑卡需求拆解：从信息条与左下角人口打�
  await game.look(home.x + home.w / 2, home.y + home.d / 2, 1.2);
  await page.mouse.click(vp.width / 2, vp.height / 2);
  await expect(card).toBeVisible();
+ await page.locator('#card-body details.card-more > summary').click();
  await expect(card).toContainText('富裕程度');
  await expect(card.locator('.wealth-pill')).toHaveText(/^(拮据|小康|宽裕)$/);
 });

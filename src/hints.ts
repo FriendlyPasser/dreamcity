@@ -16,6 +16,14 @@ export type HintTarget = { spot?: Spot; tool?: Tool; layer?: Layer; service?: Se
 export type Hint = { id: HintId; title: string; body: string; goLabel: string; target: HintTarget };
 export type HintContext = { city: City; sim: SimState; analysis: Analysis | null; seen?: ReadonlySet<string>; foodLowDays?: number; demo?: boolean };
 
+export const HINT_GAP_DAYS = 30;
+export const HINT_QUIET_MS = 5 * 60_000;
+export type HintPace = { loadedAt: number; closedDay: number | null; closedAt: number | null };
+export function hintReady(p: HintPace, day: number, now: number): boolean {
+ if (p.closedDay === null) return true;
+ return day-p.closedDay >= HINT_GAP_DAYS && now-p.loadedAt >= HINT_QUIET_MS;
+}
+
 export const HINT_ORDER: HintId[] = ['outside', 'expand', 'food', 'road', 'bus', 'bridge', 'highrise', 'pollution'];
 
 const tileSpot = (x: number, y: number, id?: number): Spot => ({ x, y, w: 1, d: 1, tx: x, ty: y, tiles: 1, ...(id != null ? { id } : {}) });

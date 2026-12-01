@@ -63,6 +63,7 @@ test('保育园：临街建造、价格与托育详情，住宅显示教育与�
   const home = await game.dc(d => d.list().find((b: any) => b.kind === 'home')) as { x: number; y: number };
   await game.look(home.x+3, home.y+3, 2);
   await game.clickTile(home.x, home.y);
+  await page.locator('#card-body details.card-more > summary').click();
   await expect(page.locator('#card-body')).toContainText('受教育程度');
   await expect(page.locator('#card-body')).toContainText('教育与收入');
   await page.screenshot({ path: info.outputPath('education-home-card.png') });

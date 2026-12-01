@@ -364,6 +364,43 @@ test('公交：路边建两个站，连成线路开通，街上跑起公交车�
   await expect.poll(() => game.dc(d => d.sim.lines.length)).toBe(0);
   await expect.poll(() => game.dc(d => d.buses), { timeout: 30_000 }).toBe(0);
 });
+test('情景提示：上一条关闭后，下一条不会立刻接手', async ({ page, game }) => {
+ await game.boot({ welcome: true });
+ await page.click('#start-guided');
+ await expect(page.locator('#guide')).toBeVisible();
+ await page.click('#guide-skip');
+ await game.dc(d => {
+  d.act({ t: 'road', a: { x: 102, y: 102 }, b: { x: 108, y: 102 }, level: 1 });
+  d.act({ t: 'service', kind: 'utility', p: { x: 102, y: 103 } });
+  d.act({ t: 'zone', z: 1, a: { x: 103, y: 100 }, b: { x: 107, y: 101 } });
+ });
+ await page.click('[data-speed="1"]');
+ await expect.poll(() => game.dc(d => d.hints().active), { timeout: 15_000 }).toBe('outside');
+ await expect(page.locator('#guide-title')).toHaveText('道路要连着城外');
+ await game.dc(d => {
+  const n = d.mapSize, open = d.land().open, size = 32, blocks = Math.ceil(n/size);
+  let minX = n, minY = n, maxX = 0, maxY = 0;
+  for (let by = 0; by < blocks; by++) for (let bx = 0; bx < blocks; bx++) if (open[by*blocks+bx]) {
+   minX = Math.min(minX, bx*size); maxX = Math.max(maxX, Math.min(n-1, bx*size+size-1));
+   minY = Math.min(minY, by*size); maxY = Math.max(maxY, Math.min(n-1, by*size+size-1));
+  }
+  d.setMilestone(2);
+  const zoned = d.act({ t: 'zone', z: 1, a: { x: minX, y: minY }, b: { x: maxX, y: minY+Math.floor((maxY-minY+1)*.85)-1 } });
+  if (!zoned.ok) throw new Error(zoned.msg ?? 'zone failed');
+ });
+ expect(await game.dc(d => d.hints().due)).toContain('expand');
+ expect(await game.dc(d => d.hints().active)).toBe('outside');
+ await page.click('#guide-skip');
+ await expect.poll(() => game.dc(d => d.hints().active)).toBe(null);
+ await expect(page.locator('#guide')).toBeHidden();
+ expect(await game.dc(d => d.hints().due)).toContain('expand');
+ await page.waitForTimeout(800);
+ expect(await game.dc(d => d.hints().active)).toBe(null);
+ const pace = await game.dc(d => d.hints().pace);
+ expect(pace.closedDay).toBe(await game.dc(d => d.sim.day));
+ expect(pace.closedAt).not.toBe(null);
+});
+
 test('情景提示：跳过引导后孤立街区触发「道路要连着城外」，点「带我去」定位切工具且设置可重置', async ({ page, game }) => {
   await game.boot({ welcome: true });
   await page.click('#start-guided');

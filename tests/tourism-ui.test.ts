@@ -85,7 +85,7 @@ test('each edge station keeps both train cars on its rails throughout arrivals a
 });
 test('tourist HUD and finance row are visible chrome, with no labels below 11px', () => {
  const shell = readFileSync('src/shell.ts', 'utf8'), hud = readFileSync('src/hud.ts', 'utf8'), css = readFileSync('src/style.css', 'utf8');
- assert.match(shell, /id="tourists"/); assert.match(shell, /PASSENGER_SITES/); assert.match(hud, /<span>\$\{zh`游客消费`\}<\/span>/);
+ assert.match(shell, /id="tourists"/); assert.match(shell, /PASSENGER_SITES/); assert.match(hud, /游客 \$\{sim\.tourists\}`/); assert.match(hud, /sim\.jobs\.toLocaleString\(LOCALE\)/); assert.match(hud, /<span>\$\{zh`游客消费`\}<\/span>/);
  assert.match(hud, /<em class="ledger-h">第一个月结束后显示账目<\/em>/);
  for (const m of css.matchAll(/font-size:\s*(\d+)px/g)) assert.ok(Number(m[1]) >= 11);
 });

@@ -21,6 +21,7 @@ test('健康图层：信息栏按钮可见，图例和住宅卡解释医疗与�
  const vp = page.viewportSize()!;
  await page.mouse.click(vp.width/2, vp.height/2);
  await expect(page.locator('#building-card')).toBeVisible();
+ await page.locator('#card-body details.card-more > summary').click();
  for (const label of ['健康度', '健康因素', '污染', '噪音', '健康与收入']) await expect(page.locator('#card-body')).toContainText(label);
  await page.screenshot({ path: info.outputPath('health-card.png') });
 });

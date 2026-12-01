@@ -84,6 +84,7 @@ type CityUIActions={
  status:(s: string, kind?: Notice) => void;
  fail:(s: string) => void;
  locate:(spot: Spot, what: string) => void;
+ glance:(spot: Spot, what: string) => void;
  selectTool:(t: Tool) => void;
  selectService:(k: Facility) => void;
  clearServicePreview:() => void;
@@ -242,7 +243,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
   const box=$('#event-choices');box.innerHTML=ev.choices.map(c=>`<button type="button" class="btn" data-choice="${c.id}">${c.label}</button>`).join('');
   box.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach(b=>b.onclick=()=>{view.eventDeferred=null;view.eventDlg.close();const r=actions.edit({t:'event',choice:b.dataset.choice!});
    const t=r.ok?view.sim.traces[view.sim.traces.length-1]:undefined,p=t?eventPlace(t.at):null;
-   if(p)actions.locate({x:p.x,y:p.y,w:1,d:1,tx:p.x,ty:p.y,tiles:1},p.name??ev.title);
+   if(p)actions.glance({x:p.x,y:p.y,w:1,d:1,tx:p.x,ty:p.y,tiles:1},p.name??ev.title);
    if(r.msg)actions.status(r.msg);actions.playSound(r);actions.updateAlerts();});
   view.eventDlg.showModal();actions.updateAlerts();
  }

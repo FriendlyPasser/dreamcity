@@ -5,7 +5,7 @@ import { districtAtScreen } from './districts';
 import { Application, Container, Graphics, Rectangle } from 'pixi.js';
 import { boundPixiCaches } from './graphicspool';
 import { AutoBuildUI } from './autobuildui';
-import { project, unproject, rotateCamera, cameraTurnFade, screenL, type Camera, type Facing } from './camera';
+import { project, unproject, rotateCamera, cameraTurnFade, cameraGlance, screenL, type Camera, type Facing } from './camera';
 import { City, WATER, TERRACE1, surfaceElev, iso as defaultIso, zoomAt, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone } from './core';
 import { ArtCache, mix } from './art';
 import { newState, openDemo, census, computeDemand, dateLabel, type SimState, type Analysis } from './sim';
@@ -191,11 +191,11 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
 let selectedLot:{x:number;y:number}|null=null;
 function visibleRect(){const top=document.querySelector('.topbar')!.getBoundingClientRect().bottom,dock=document.querySelector('.dock')!.getBoundingClientRect().top,rail=document.querySelector('.info-rail')!.getBoundingClientRect().right;
  return {x0:Math.min(rail,innerWidth/3),y0:top,x1:innerWidth,y1:Math.max(top+120,dock)};}
-function locate(spot:Spot,what:string){
- follow.stop();camera={...camera,...centerOn(spot,visibleRect(),camera.zoom,.9,project(camera.facing))};hud.focus(spot);
+function jumpTo(spot:Spot,what:string){follow.stop();camera={...camera,...centerOn(spot,visibleRect(),camera.zoom,.9,project(camera.facing))};hud.focus(spot);
  const b=spot.id!=null?city.buildings.get(spot.id):undefined;if(b)showBuildingCard(b);else if(!showLotCard(spot.tx,spot.ty))hideBuildingCard();
- hud.paintProblems();render();status(zh`已定位：${what}`);
-}
+ hud.paintProblems();render();status(zh`已定位：${what}`);}
+const glanceMove=cameraGlance<Spot>(()=>camera,jumpTo,c=>{camera={...c};hideBuildingCard();render();}),cancelGlance=glanceMove.cancel,glance=glanceMove.glance;
+function locate(spot:Spot,what:string){cancelGlance();jumpTo(spot,what);}
 hud.bindTrends();
 function refreshUnlocks(){toolsUI.refreshExpand();
  // Challenge rules (#84): locked tiles say why; a locked pick falls back to one the map allows.
@@ -313,7 +313,7 @@ const changed=mapChanged;
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;}
 let cardMonth:SimState['buildingMonth']=null;
 function districtCard(b:Building){syncDistrictCard($('#card-body'),city,b,analysis?.districts??[],sim.districtNames,(block,name)=>{const r=edit({t:'districtName',block,name});if(r.ok){saves.autoSave();scene.paintStreetNames();status(zh('町名已保存。'));}else if(r.msg)fail(r.msg);});}
-function showBuildingCard(b:Building){selectedId=b.id;selectedLot=null;selectedStreet=null;cardMonth=sim.buildingMonth;$('#card-body').innerHTML=settledBuildingCard(b,cardMonth)+(b.kind==='landfill'&&(b.fill??0)>=GARBAGE.landfillCap?`<button type="button" id="landfill-park" class="btn-text">${zh`改造成公园 · ${sim.free?zh('免费'):`¥${GARBAGE.conversion}`}`}</button>`:'');districtCard(b);const convert=document.querySelector<HTMLButtonElement>('#landfill-park');if(convert)convert.onclick=()=>{const result=toolsUI.act({t:'landfillPark',id:b.id});if(result.ok){changed();showBuildingCard(city.at(b.x,b.y)!);}else fail(result.msg??zh('暂时无法改造。'));};const card=$('#building-card');card.hidden=false;placeBuildingCard();}
+function showBuildingCard(b:Building){const body=$('#card-body'),same=selectedId===b.id,moreOpen=same&&!!body.querySelector<HTMLDetailsElement>('details.card-more')?.open,libraryOpen=same&&!!body.querySelector<HTMLDetailsElement>('.home-library details')?.open;selectedId=b.id;selectedLot=null;selectedStreet=null;cardMonth=sim.buildingMonth;body.innerHTML=settledBuildingCard(b,cardMonth)+(b.kind==='landfill'&&(b.fill??0)>=GARBAGE.landfillCap?`<button type="button" id="landfill-park" class="btn-text">${zh`改造成公园 · ${sim.free?zh('免费'):`¥${GARBAGE.conversion}`}`}</button>`:'');if(moreOpen){const d=body.querySelector<HTMLDetailsElement>('details.card-more');if(d)d.open=true;}if(libraryOpen){const d=body.querySelector<HTMLDetailsElement>('.home-library details');if(d)d.open=true;}districtCard(b);const convert=document.querySelector<HTMLButtonElement>('#landfill-park');if(convert)convert.onclick=()=>{const result=toolsUI.act({t:'landfillPark',id:b.id});if(result.ok){changed();showBuildingCard(city.at(b.x,b.y)!);}else fail(result.msg??zh('暂时无法改造。'));};const card=$('#building-card');card.hidden=false;placeBuildingCard();}
 function placeBuildingCard(){const card=$('#building-card'),g=$('#guide');if(card.hidden)return;if(g.hidden||innerWidth<=760){card.style.top='';card.style.maxHeight='';return;}
  const top=Math.round(g.getBoundingClientRect().bottom+12);card.style.top=`${top}px`;card.style.maxHeight=`${Math.max(160,innerHeight-top-140)}px`;}
 function showLotCard(x:number,y:number){const r=inspectLot(city,sim,analysis,x,y);if(!r)return false;selectedId=null;selectedStreet=null;selectedLot={x,y};
@@ -335,7 +335,7 @@ $('#card-close').onclick=()=>hideBuildingCard();
 const input=new Input({
  camera:()=>camera,city:()=>(expandView||(underground.on&&tool==='transit'&&(transitMode==='tunnel'||transitMode==='metrostation'||transitMode==='line')))?undefined:city,panMode:()=>tool==='select'||toolsUI.eyedropper||photoOn(),dialogOpen:()=>dialogOpen(),toolCount:TOOLS.length,
  dragMode:()=>!!(tool==='road'||tool==='erase'||zoneFor(tool)||(tool==='transit'&&(transitMode==='lane'||transitMode==='track'||transitMode==='tunnel'))),
- pointer:p=>{pointer=p;},pan:(p,moved)=>{if(follow.active&&!moved)return;follow.stop();camera.x=p.x;camera.y=p.y;render();},
+ pointer:p=>{pointer=p;},pan:(p,moved)=>{if(follow.active&&!moved)return;cancelGlance();follow.stop();camera.x=p.x;camera.y=p.y;render();},
  hover:(p,screen)=>{hover=p;aiming=true;if(toolsUI.drag)toolsUI.drag.end=hover;toolsUI.picked=tool==='erase'?toolsUI.hitBuilding(screen.x,screen.y):undefined;toolsUI.paintHover();},
  dragStart:p=>{toolsUI.drag={start:p,end:p};toolsUI.paintHover();},
  release:(c,screen,{pan,button,moved,space},alt)=>{ // Only a plain left click opens the building card; right / middle drags just pan.
@@ -374,13 +374,13 @@ const input=new Input({
  }}});
 input.bindPointer(app.canvas);const gamepadFrame=input.bindGamepad(app.canvas,()=>TOOLS.indexOf(tool),()=>photoOn()||albumBusy||celeb.moving);window.addEventListener('wheel',()=>follow.stop(),{capture:true,passive:true});
 function zoom(value:number,x=innerWidth/2,y=innerHeight/2,dx=0,dy=0){
- follow.stop();const z=zoomAt(camera,{x:x-dx,y:y-dy},Math.max(.3,Math.min(2.5,value)));
+ cancelGlance();follow.stop();const z=zoomAt(camera,{x:x-dx,y:y-dy},Math.max(.3,Math.min(2.5,value)));
  camera={...camera,x:z.x+dx,y:z.y+dy,zoom:z.zoom};render();
 }
 const fadeTurn=cameraTurnFade(app.canvas);
 function rotate(delta:-1|1){
  if(input.gesture.active||dialogOpen())return;
- follow.stop();endParty();
+ cancelGlance();follow.stop();endParty();
  camera=rotateCamera(camera,{x:innerWidth/2,y:innerHeight/2},delta);
  hover=null;toolsUI.showCostTag(null);growth.clear();render();fadeTurn(reducedMotion.matches);
 }
@@ -413,7 +413,7 @@ const cityUI=CityUI({
  freshSim:(...args)=>freshSim(...args),edit:(...args)=>edit(...args),
  loadWorker:(...args)=>loadWorker(...args),dumpWorker:(...args)=>dumpWorker(...args),
  status:(...args)=>status(...args),fail:(...args)=>fail(...args),
- locate:(...args)=>locate(...args),selectTool:(...args)=>toolsUI.selectTool(...args),
+ locate:(...args)=>locate(...args),glance:(...args)=>glance(...args),selectTool:(...args)=>toolsUI.selectTool(...args),
  selectService:(...args)=>toolsUI.selectService(...args),clearServicePreview:(...args)=>toolsUI.clearServicePreview(...args),
  setLayer:(...args)=>toolsUI.setLayer(...args),updateGuide:(...args)=>updateGuide(...args),
  updateAlerts:(...args)=>updateAlerts(...args),changed:(...args)=>changed(...args),

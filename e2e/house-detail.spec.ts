@@ -23,6 +23,7 @@ test('住宅消费分段条与助学说明 @layout', async ({ page, game }, info
   card.hidden = false;
   card.querySelector('.panel-body')!.scrollTop = 0;
  }, html);
+ await page.locator('#card-body details.card-more > summary').click();
  const bars = page.locator('.purchase-bar');
  await expect(bars).toHaveCount(3);
  await expect(bars.nth(0)).toHaveAttribute('aria-label', /买到 100%/);

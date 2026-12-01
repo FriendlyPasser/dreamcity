@@ -75,10 +75,10 @@ test('河谷新城：水面不能建造，开局只开放中间 2×2 块；拿�
   await game.openSettings();
   await game.dc(d => d.setMilestone(8));
   await expect(page.locator('#ms-next')).toContainText('港湾都市');
-  await expect(page.locator('#ms-count')).toContainText('/ 15000');
+  await expect(page.locator('#ms-count')).toHaveText('→ 15,000');
   await game.dc(d => d.setMilestone(9));
   await expect(page.locator('#ms-next')).toContainText('梦之都');
-  await expect(page.locator('#ms-count')).toContainText('/ 28000');
+  await expect(page.locator('#ms-count')).toHaveText('→ 28,000');
   await expect(page.locator('#expand-note')).toContainText('扩张名额 29');
   await game.dc(d => d.setMilestone(10));
   await expect(page.locator('#ms-next')).toHaveText('所有里程碑都达成了');
