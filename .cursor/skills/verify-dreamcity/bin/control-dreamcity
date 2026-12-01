@@ -425,11 +425,20 @@ async function cmdBrowser(args) {
       }
       case 'tool': {
         if (!args.name) die('--name required (select|road|zoneR|zoneC|zoneI|service|transit|tree|erase)');
-        await page.click(`[data-tool="${args.name}"]`);
-        await page.waitForFunction(
+        // After toolbar dismiss-by-toggle, a second click on the active tool returns to 浏览.
+        // This command means "select this tool": if it is already pressed, do not click again.
+        const already = await page.evaluate(
           name => document.querySelector(`[data-tool="${name}"]`)?.getAttribute('aria-pressed') === 'true',
           args.name,
         );
+        if (!already) {
+          await page.click(`[data-tool="${args.name}"]`);
+          await page.waitForFunction(
+            name => document.querySelector(`[data-tool="${name}"]`)?.getAttribute('aria-pressed') === 'true',
+            args.name,
+            { timeout: 10_000 },
+          );
+        }
         return { ok: true, tool: args.name };
       }
       case 'look': {
@@ -486,11 +495,15 @@ async function cmdBrowser(args) {
         return { ok: true, inFlight: 0 };
       }
       case 'new-city': {
-        // The settings drawer can read as open on connect and be shut a moment later (seen after a CDP reconnect with the
-        // drawer left open), so open it, and once more if #cities is not clickable yet.
-        const openSettings = async () => { if (await page.locator('#drawer-settings').isHidden()) await page.click('#btn-settings'); };
-        await openSettings();
-        try { await page.click('#cities', { timeout: 5_000 }); } catch { await openSettings(); await page.click('#cities'); }
+        // First visit (#welcome already open): same radios/start buttons live in that dialog, and
+        // #btn-settings is intercepted. Otherwise open 我的城市. The settings drawer can read as open
+        // on connect and be shut a moment later, so open it, and once more if #cities is not clickable yet.
+        const welcomeOpen = await page.evaluate(() => document.querySelector('#welcome')?.open === true);
+        if (!welcomeOpen) {
+          const openSettings = async () => { if (await page.locator('#drawer-settings').isHidden()) await page.click('#btn-settings'); };
+          await openSettings();
+          try { await page.click('#cities', { timeout: 5_000 }); } catch { await openSettings(); await page.click('#cities'); }
+        }
         const SCENARIOS = ['smoke', 'islands', 'academy', 'spring', 'harbor'];
         if (args.scenario) {
           const scenario = args.scenario;

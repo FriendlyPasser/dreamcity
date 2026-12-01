@@ -384,13 +384,13 @@ export class Seats {
    return c;
   });
  }
- reprice(cost: Float32Array, roads: Uint8Array) {
+ reprice(cost: Float32Array, roads: Uint8Array, trips: Iterable<TransitTrip | null> = this.trips.values()) {
   const previous = this.cum, updated = this.lineTimes(cost, roads);
   const delta = (k: number, from: number, to: number) => {
    const line = this.plan.lines[k], a = line.at[from], b = line.at[to];
    return Math.abs(updated[k][b]-updated[k][a])-Math.abs(previous[k][b]-previous[k][a]);
   };
-  for (const trip of this.trips.values()) if (trip?.legs) {
+  for (const trip of trips) if (trip?.legs) {
    const [a, b, c, d] = trip.legs;
    trip.minutes += delta(trip.line, a, b);
    if (trip.next >= 0) trip.minutes += delta(trip.next, c, d);

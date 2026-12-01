@@ -54,9 +54,9 @@ test('dense commute: 30-day stress fingerprint and same-seed replay', () => {
   }
   return hash.digest('hex');
  };
- // Stress freight loads change daily, so commute reuse no longer changes the baseline stress fingerprint.
- assert.equal(fingerprint(), 'c9a9bbbadd65a6d878c18375412c12c96377103e1450b070646accf08f208585');
- assert.equal(fingerprint(), 'c9a9bbbadd65a6d878c18375412c12c96377103e1450b070646accf08f208585');
+ // Reusing assignments while repricing daily freight changes commute pay and settlement.
+ assert.equal(fingerprint(), '9c25cf036cafab106aa8effcfb7bd14ccb27e679ae30aaa7b1d2ed8e33032a54');
+ assert.equal(fingerprint(), '9c25cf036cafab106aa8effcfb7bd14ccb27e679ae30aaa7b1d2ed8e33032a54');
 });
 
 test('path cache in Vehicles reuses findPath results while Traffic is unchanged', () => {

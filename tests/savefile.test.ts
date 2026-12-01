@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { IDBFactory } from 'fake-indexeddb';
 import { City, createDemo, LEGACY_SIZE, MAP_SIZE, type CityData } from '../src/core';
-import { newState, step, upgradeState, type SimState } from '../src/sim';
+import { packCommute, unpackCommute } from '../src/commutesave';
+import { analyze, newState, step, upgradeState, serializeSimulationCity, type SimState } from '../src/sim';
+import type { CommutePricing } from '../src/traffic';
+import { SimHost, type DumpReply } from '../src/simhost';
 import { SaveStore, SaveError, saveErrorText, MANUAL_SLOT, AUTO_SLOT, SAFETY_SLOT } from '../src/save';
 import { readSave, encodeSaveFile, decodeSaveFile, migrate, toStored, loadCity, SAVE_VERSION, SAVE_FORMAT, SaveContentError, type SaveGame } from '../src/savefile';
 import { SaveManager } from '../src/saving';
@@ -174,3 +178,115 @@ test('save 58 → 59: neighbourhood stories and shop plaques are dropped, everyt
  assert.ok(back.city.buildings.every(b => !('keepsake' in b)));
  assert.deepEqual(toStored(back), { ...raw, version: SAVE_VERSION });
 });
+
+test('v60 drops commute caches with too many decoded path tiles or invalid tile indices', () => {
+ const city = new City(8), sim = newState(7), size = city.size, N = size*size;
+ const home = city.place('cottage', 2, 2, 0, 0, { w: 1, d: 1, floors: 1 })!;
+ city.roads.fill(1, 3*size, 4*size);
+ sim.day = 1;
+ const { traffic } = analyze(city, sim), base = new Float32Array(N);
+ assert.ok(traffic.employment.homes.has(home.id));
+ const tiles = Array.from({ length: N }, (_, i) => Math.floor(i/size)*size+(Math.floor(i/size)%2 ? size-1-i%size : i%size));
+ const path: CommutePricing['paths'][number] = [home.id, 1, -1, tiles];
+ const cache = (paths: CommutePricing['paths']) => packCommute({
+  day: 0, transitKey: `${sim.budget}||||`, fare: sim.funding.fare, canImport: true,
+  sites: [], visitors: [], base, traffic, pricing: { flow: base, paths, rides: [] },
+ }, size);
+ const atLimit = Array.from({ length: 32 }, () => path);
+ assert.equal(unpackCommute(cache(atLimit), size).pricing!.paths.length, 32);
+ const hostFrom = (data: CityData) => {
+  const g = decodeSaveFile(encodeSaveFile({ city: data, sim, savedAt: 1 }));
+  const host = new SimHost(() => {});
+  host.handle({ type: 'load', seq: 1, city: g.city, sim: g.sim });
+  assert.deepEqual(host.city.serialize().commute, data.commute);
+  host.tick(0);
+  return host;
+ };
+ const data = city.serialize(), control = hostFrom(data);
+ const fresh = control.advance().analysis;
+ for (const paths of [[...atLimit, path], [[home.id, 1, -1, [N-1, N]]], [[home.id, 1, -1, [size-1, size]]]] satisfies CommutePricing['paths'][]) {
+  const bytes = cache(paths);
+  assert.throws(() => unpackCommute(bytes, size), /Invalid saved commute/);
+  const restored = hostFrom({ ...data, commute: bytes });
+  assert.equal(serializeSimulationCity(restored.city, restored.sim).commute, undefined);
+  const next = restored.advance().analysis;
+  assert.deepEqual(next.traffic, fresh.traffic);
+  assert.deepEqual(restored.sim, control.sim);
+ }
+});
+
+test('v60 reroutes oversized commute assignments in both uninterrupted and reloaded cities', () => {
+ const city = new City(128), sim = newState(7), n = city.size;
+ for (let k = 0; k < 24; k++) {
+  const y = 2+3*k;
+  city.roads.fill(1, y*n+1, y*n+127);
+  if (k < 23) {
+   const x = k%2 ? 1 : 126;
+   city.roads[(y+1)*n+x] = city.roads[(y+2)*n+x] = 1;
+  }
+  if (k < 18) for (const row of [y-1, y+1]) for (let x = 4; x < 124; x++) {
+   city.place('cottage', x, row, 0, 0, { w: 1, d: 1, floors: 1 });
+  }
+ }
+ city.place('factory', 124, 73, 0, 0, { w: 4, d: 4, floors: 10 });
+ city.place('factory', 4, 72, 0, 0, { w: 4, d: 4, floors: 10 });
+ const first = step(city, sim).analysis;
+ assert.ok(first.traffic.commuters > 0);
+ const saved = serializeSimulationCity(city, sim);
+ assert.equal(saved.commute, undefined);
+ const loaded = decodeSaveFile(encodeSaveFile({ city: saved, sim, savedAt: 1 }));
+ const resumed = City.from(loaded.city);
+ for (let day = 0; day < 2; day++) {
+  const live = step(city, sim).analysis, back = step(resumed, loaded.sim).analysis;
+  assert.notEqual(live.traffic.employment.filled, first.traffic.employment.filled);
+  assert.deepEqual(back.traffic, live.traffic);
+  assert.deepEqual(back.econ, live.econ);
+  assert.deepEqual(loaded.sim, sim);
+ }
+});
+
+for (const changedFreight of [false, true]) {
+ test(`v60 resumes dense commute reuse with ${changedFreight ? 'changed' : 'unchanged'} freight`, () => {
+  const city = new City(128), sim = newState(7), y = 100;
+  for (let row = 2; row < 86; row += 2) for (let x = 10; x < 110; x++) {
+   city.roads[(row+1)*city.size+x] = 1;
+   city.place('cottage', x, row, 0, 0, { w: 1, d: 1, floors: 1 });
+  }
+  for (let x = changedFreight ? 0 : 10; x <= 70; x++) city.roads[y*city.size+x] = 1;
+  const home = city.place('home', 10, y-2)!, factory = city.place('factory', 65, y+1, 0, 0,
+   changedFreight ? { w: 3, d: 3, floors: 4 } : undefined)!;
+  if (changedFreight) factory.occ = .05;
+  let dump: DumpReply | undefined;
+  const host = new SimHost(() => {}, undefined, m => { if (m.type === 'dump') dump = m; });
+  host.handle({ type: 'load', seq: 1, city: city.serialize(), sim });
+  const first = host.advance().analysis;
+  host.city.buildings.get(factory.id)!.occ = changedFreight ? 1 : .5;
+  host.handle({ type: 'dump', id: 1 });
+  assert.ok(dump?.city.commute?.length);
+  const g = { city: dump.city, sim: dump.sim, savedAt: 1 }, saved = decodeSaveFile(encodeSaveFile(g));
+  const older = readSave({ ...toStored(g), version: 59 });
+  assert.equal(older.city.commute, undefined);
+  const resumed = new SimHost(() => {});
+  resumed.handle({ type: 'load', seq: 1, city: saved.city, sim: saved.sim });
+  resumed.tick(0);
+  const fingerprint = (h: SimHost) => createHash('sha256').update(JSON.stringify([
+   h.sim.pop, h.sim.jobs, h.sim.money, h.sim.rng, h.sim.commute, h.sim.happiness, h.sim.econ, h.sim.ledger,
+  ])).digest('hex');
+  for (let i = 0; i < 5; i++) {
+   const live = host.advance().analysis, loaded = resumed.advance().analysis;
+   if (i < 2) assert.equal(live.traffic.employment.filled, first.traffic.employment.filled);
+   if (i === 0) {
+    const tile = y*city.size+40;
+    assert.equal(live.freight.flow[tile] !== first.freight.flow[tile], changedFreight);
+   }
+   assert.deepEqual(loaded.traffic.employment, live.traffic.employment);
+   assert.deepEqual(loaded.traffic.commute, live.traffic.commute);
+   assert.equal(loaded.econ.homes.get(home.id)!.wages, live.econ.homes.get(home.id)!.wages);
+   assert.equal(loaded.econ.homes.get(home.id)!.tax, live.econ.homes.get(home.id)!.tax);
+   assert.deepEqual(loaded.econ, live.econ);
+   assert.equal(fingerprint(resumed), fingerprint(host));
+   assert.deepEqual(resumed.sim, host.sim);
+   assert.deepEqual(serializeSimulationCity(resumed.city, resumed.sim), serializeSimulationCity(host.city, host.sim));
+  }
+ });
+}

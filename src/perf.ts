@@ -159,8 +159,8 @@ export function measureSim(name: ScenarioName, warm = 10, samples = 40, useCache
     city = City.from(saved.city); sim = structuredClone(saved.sim);
     analyze(city, sim, useCache);
   };
-  let previousEmployment: ReturnType<typeof step>['analysis']['traffic']['employment'] | undefined;
-  for (let i = 0; i < warm; i++) { reset(); previousEmployment = step(city, sim, useCache).analysis.traffic.employment; }
+  let previousAssignment: ReturnType<typeof step>['analysis']['traffic']['employment']['filled'] | undefined;
+  for (let i = 0; i < warm; i++) { reset(); previousAssignment = step(city, sim, useCache).analysis.traffic.employment.filled; }
   const stepMs: number[] = [], analyzeMs: number[] = [], advanceMs: number[] = [], publishMs: number[] = [], mergeMs: number[] = [];
   const ordinary: number[] = [], reused: number[] = [], recompute: number[] = [], monthEnd: number[] = [];
   let snap = { buildings: 0, roadBytes: 0, zoneBytes: 0, analysisBytes: 0, transfer: 0 };
@@ -186,13 +186,13 @@ export function measureSim(name: ScenarioName, warm = 10, samples = 40, useCache
     reset();
     if (saved) { host.handle({ type: 'load', seq: 1, city: saved.city, sim: structuredClone(saved.sim) }); host.tick(0); }
     let t0 = performance.now(); const day = step(city, sim, useCache), elapsed = performance.now() - t0; stepMs.push(elapsed);
-    const employment = day.analysis.traffic.employment;
+    const assignment = day.analysis.traffic.employment.filled;
     if (day.monthEnd) monthEnd.push(elapsed);
     else {
       ordinary.push(elapsed);
-      (employment === previousEmployment ? reused : recompute).push(elapsed);
+      (assignment === previousAssignment ? reused : recompute).push(elapsed);
     }
-    previousEmployment = employment;
+    previousAssignment = assignment;
     t0 = performance.now(); analyze(city, sim, useCache); analyzeMs.push(performance.now() - t0);
     t0 = performance.now(); host.advance(); advanceMs.push(performance.now() - t0);
     mergeMs.push(lastMerge);

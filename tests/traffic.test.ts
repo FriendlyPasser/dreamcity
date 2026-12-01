@@ -176,7 +176,7 @@ test('dense commute stops paying wages when the only workplace loses all its job
  assert.equal(step(city, sim).analysis.econ.homes.get(home.id)!.wages, 0);
 });
 test('dense commute reflects freight as soon as a loan restores imports', () => {
- const { city, sim } = denseCorridor();
+ const { city, sim, home } = denseCorridor();
  road(city, 0, 100, 10, 100);
  city.place('shop', 65, 101)!;
  sim.money = -1;
@@ -187,8 +187,30 @@ test('dense commute reflects freight as soon as a loan restores imports', () => 
  const fresh = analyze(city, sim, false);
  const after = step(city, sim).analysis;
  assert.ok(after.freight.flow[tile] > 0);
+ assert.ok(after.traffic.commute.get(home.id)! > before.traffic.commute.get(home.id)!);
+ assert.notEqual(after.econ.homes.get(home.id)!.wages, before.econ.homes.get(home.id)!.wages);
  assert.deepEqual(after.traffic, fresh.traffic);
  assert.deepEqual(after.econ, fresh.econ);
+});
+test('dense commute keeps the assignment but reprices flow and wages after a freight surge', () => {
+ const { city, sim, home } = denseCorridor();
+ road(city, 0, 100, 10, 100);
+ const factory = city.place('factory', 65, 101, 0, 0, { w: 3, d: 3, floors: 4 })!;
+ factory.occ = .05;
+ const tile = 100*city.size+40;
+ const before = step(city, sim).analysis;
+ const minutes = before.traffic.commute.get(home.id)!, trip = before.traffic.trips[0].minutes;
+ factory.occ = 1;
+ const after = step(city, sim).analysis;
+ assert.equal(after.traffic.employment.filled, before.traffic.employment.filled);
+ assert.ok(after.freight.flow[tile] > before.freight.flow[tile]);
+ assert.ok(after.traffic.flow[tile] > before.traffic.flow[tile]);
+ assert.ok(after.traffic.cost[tile] > before.traffic.cost[tile]);
+ assert.ok(after.traffic.commute.get(home.id)! > minutes);
+ assert.ok(after.econ.homes.get(home.id)!.wages < before.econ.homes.get(home.id)!.wages);
+ assert.equal(before.traffic.commute.get(home.id), minutes);
+ assert.equal(before.traffic.trips[0].minutes, trip);
+ assert.ok(after.traffic.trips[0].minutes! > trip!);
 });
 test('dense commute allocation includes a newly built workplace on the next step', () => {
  const { city, sim, home } = denseCorridor();

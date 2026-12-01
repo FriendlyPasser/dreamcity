@@ -114,6 +114,22 @@ test('default need tiles retain Float32 values, ignore powerless shore/green, an
  assert.equal(changed.happiness[2], base.happiness[2]);
 });
 
+test('garbage happiness counts only the penalty not already applied through land value', () => {
+ const city = new City(16), home = city.place('home', 4, 4)!;
+ const a = analyze(city, newState()), tile = 4*city.size+4;
+ a.coverage.utility.fill(1);
+ for (const key of ['park', 'police', 'fire', 'clinic', 'school'] as const) a.coverage[key].fill(.5);
+ a.landValue.fill(.4);
+ const input = { ...a, cheer: new Float32Array(256), taxesR: 9, moodBoost: 0, foodFed: 1, dailyFed: 1, applFed: 1 };
+ const garbageLand = new Float32Array(256);
+ garbageLand[tile] = .7;
+ const clean = computeSatisfaction(city, input).happiness[tile];
+ assert.equal(computeSatisfaction(city, { ...input, garbageLand }).happiness[tile], clean);
+ home.trash = 100;
+ assert.ok(computeSatisfaction(city, input).happiness[tile] < clean);
+ assert.equal(computeSatisfaction(city, { ...input, garbageLand }).happiness[tile], clean);
+});
+
 test('needs breakdown: identifies living when unpowered and goods when cut off from supply', () => {
  // Unpowered home -> living is 0 and worstNeed is 'living'.
  const c1 = new City(32);

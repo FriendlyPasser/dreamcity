@@ -82,7 +82,7 @@ export function seeded(seed:number) { return () => { seed = Math.imul(1664525,se
 // Preset streets are two lanes wide on a 9-tile rhythm.
 export const roadLine = (v:number) => v%9===4||v%9===5;
 // size is missing on saves made before M5 (always 128). terrain / open / land are missing before #58: flat, every block open.
-export type CityData = { version: 1; size?: number; roads: Uint8Array; zones: Uint8Array; buildings: Building[]; nextId: number; terrain?: Uint8Array; open?: Uint8Array; land?: Land; savings?: Uint8Array };
+export type CityData = { version: 1; size?: number; roads: Uint8Array; zones: Uint8Array; buildings: Building[]; nextId: number; terrain?: Uint8Array; open?: Uint8Array; land?: Land; savings?: Uint8Array; commute?: Uint8Array };
 // Terrain (#58, #233 D.3): 0 flat land, 1 water, 2 step-1 terrace (+14px), 3 step-2 terrace (+28px).
 export const WATER = 1, TERRACE1 = 2, TERRACE2 = 3, TERRAIN_MAX = 3, TERRACE_PX = 14;
 export const terrainStep = (t: number) => t === TERRACE1 ? 1 : t === TERRACE2 ? 2 : 0;
@@ -121,6 +121,7 @@ export class City {
  readonly cells: Int32Array; readonly roads: Uint8Array; readonly zones: Uint8Array; readonly terrain: Uint8Array; readonly open: Uint8Array;
  readonly buildings = new Map<number,Building>();
  readonly savings = new Map<number,number>();
+ private savedCommute?: { data: Uint8Array; roads: Uint8Array; terrain: Uint8Array; cells: Int32Array };
  nextId=1; land:Land|null=null;
  constructor(readonly size=MAP_SIZE){const N=size*size,B=Math.ceil(size/BLOCK);this.cells=new Int32Array(N);this.roads=new Uint8Array(N);this.zones=new Uint8Array(N);this.terrain=new Uint8Array(N);this.open=new Uint8Array(B*B).fill(1);}
  savingsOf(id: number): number { return (this.savings.get(id) ?? 0) / SAVINGS_SCALE; }
@@ -168,7 +169,14 @@ export class City {
   this.nextId=Math.max(this.nextId,c.id+1);return true;
  }
  at(x:number,y:number) { return this.inside(x,y)?this.buildings.get(this.cells[y*this.size+x]):undefined; }
+ private pendingCommute() {
+  const saved = this.savedCommute;
+  if (saved && (this.roads.some((v,i)=>v!==saved.roads[i]) || this.terrain.some((v,i)=>v!==saved.terrain[i]) || this.cells.some((v,i)=>v!==saved.cells[i]))) this.savedCommute = undefined;
+  return this.savedCommute?.data;
+ }
+ takeCommute() { const data = this.pendingCommute(); this.savedCommute = undefined; return data; }
  serialize():CityData { const d:CityData={version:1,size:this.size,roads:this.roads.slice(),zones:this.zones.slice(),buildings:[...this.buildings.values()].map(cloneBuilding),nextId:this.nextId};
+  const commute = this.pendingCommute(); if (commute) d.commute = commute.slice();
   // Flat, fully open maps (every save before #58, the demo and test cities) keep the old shape.
   if(this.terrain.some(v=>v!==0))d.terrain=this.terrain.slice();
   if(this.open.some(v=>v!==1))d.open=this.open.slice();
@@ -194,6 +202,7 @@ export class City {
   if(data.open&&from===size)c.open.set(data.open);
   if(data.land)c.land={...data.land};
   c.setBuildings(data.buildings.map(b=>({ ...cloneBuilding(b), x:b.x+o, y:b.y+o })),data.nextId);
+  if(data.commute&&from===size)c.savedCommute={data:data.commute.slice(),roads:c.roads.slice(),terrain:c.terrain.slice(),cells:c.cells.slice()};
   if(data.savings&&data.savings.byteLength%8===0){
    const view=new DataView(data.savings.buffer,data.savings.byteOffset,data.savings.byteLength);
    for(let off=0;off<data.savings.byteLength;off+=8){
