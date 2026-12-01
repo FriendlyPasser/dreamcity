@@ -455,6 +455,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   view.tool=t;document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>{const active=b.dataset.tool===t;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
   $('#tool-name').textContent=TOOL_INFO[t].label;setHint(TOOL_INFO[t].hint);$('#services').hidden=t!=='service';$('#densities').hidden=t!=='zoneR';$('#industries').hidden=t!=='zoneI';$('#roadlevels').hidden=t!=='road';$('#greens').hidden=t!=='tree';$('#transit').hidden=t!=='transit';
   if(t==='service')selectService(view.serviceKind);if(t==='zoneR')selectDensity(view.resZone);else if(t==='zoneI')selectIndustry(view.indZone);else if(t!=='select')actions.hideBuildingCard();if(t==='road')selectRoadLevel(view.roadLevel);if(t==='tree')selectGreen(view.green);if(t==='transit')selectTransitMode(view.transitMode);
+  updateInstallmentOption();
   view.app.canvas.style.cursor=t==='select'?'grab':'crosshair';drag=null;paintHover();
  }
  // Toolbar buttons and the 1-9 keys toggle: picking the tool that is already active closes its panel and goes back to browse.

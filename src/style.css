@@ -73,7 +73,7 @@ dialog{--aw:var(--awning-red)}
 /* 面板进出场（#278）：[hidden] / [open] 切换时，display 留到退场过渡结束；退场一开始就不接点击 */
 .drawer,#building-card,#guide,#follow-card,#tool-context-head,.tool-context>.services,.tool-context>.transit-box,.tool-context>.line-draft,dialog,dialog::backdrop{
   transition:opacity var(--dur-mid) var(--ease-out),translate var(--dur-mid) var(--ease-out),scale var(--dur-mid) var(--ease-out),display var(--dur-mid) allow-discrete,overlay var(--dur-mid) allow-discrete}
-:is(.drawer,#building-card,#guide,#follow-card,#tool-context-head)[hidden],dialog:not([open]),dialog:not([open])::backdrop{
+:is(.drawer,#building-card,#guide,#follow-card,#tool-context-head,.tool-context>.services,.tool-context>.transit-box,.tool-context>.line-draft)[hidden],dialog:not([open]),dialog:not([open])::backdrop{
   opacity:0;pointer-events:none;transition-duration:var(--dur-exit);transition-timing-function:var(--ease-in)}
 .drawer[hidden]{translate:14px 0}
 #building-card{transform-origin:var(--pop-origin,0 0)}
@@ -357,7 +357,8 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog):not(#gamepad-cursor),b
 #toast{max-width:300px;font-size:var(--fs-min);color:var(--muted);letter-spacing:.4px;line-height:1.6;padding:10px 16px;border-radius:var(--r-md);box-shadow:var(--shadow-1);pointer-events:none;opacity:0;transform:translateY(-6px);transition:opacity var(--dur-slow) var(--ease-in),transform var(--dur-slow) var(--ease-in)}
 #toast[hidden]{display:none}
 #toast.show{opacity:1;transform:none;transition-duration:var(--dur-mid);transition-timing-function:var(--ease-out)}
-.tool-context{position:relative;width:min(620px,calc(100vw - 48px));padding:6px 12px;border-radius:var(--r-lg);z-index:18;pointer-events:auto}
+.tool-context{position:relative;width:min(620px,calc(100vw - 48px));padding:6px 12px;border-radius:var(--r-lg);z-index:18;pointer-events:none}
+.tool-context>:not([hidden]){pointer-events:auto}
 .tool-context-head{display:flex;gap:var(--sp-3);align-items:baseline;flex-wrap:wrap}
 .tool-context-head b{font-family:var(--serif);font-size:var(--fs-body);font-weight:500;color:var(--ink)}
 .tool-context-head span{font-size:var(--fs-min);color:var(--muted);line-height:1.5}
