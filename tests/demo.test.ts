@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newState, census, computeDemand, step, analyze, openDemo } from '../src/sim';
+import { newState, census, computeDemand, step, analyze, openDemo, seedRawSupplies } from '../src/sim';
 import { levelFor } from '../src/progress';
 import { collectProblems } from '../src/inspect';
 // The demo district as the game opens it (main.ts: openDemo, then freshSim).
 function open() {
  const c = openDemo(), s = newState(7), k = census(c);
  s.demand = computeDemand(k, s.taxes, s.happiness); s.pop = k.pop; s.jobs = k.cJobs+k.iJobs; s.milestone = levelFor(s.pop);
+ seedRawSupplies(c, s);
  return { c, s, k };
 }
 test('the demo district opens balanced, happy, with no reminders, and grows over six months', () => {

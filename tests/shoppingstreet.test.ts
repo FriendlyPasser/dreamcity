@@ -10,7 +10,7 @@ import { newState } from '../src/sim';
 test('shops and mixed-use frontages accrue and lose thriving days based on occupation, supply and sales', () => {
  const city = new City(32);
  const shop = city.place('shop', 4, 4)!, mixed = city.place('mixed', 6, 4)!, home = city.place('home', 10, 4)!;
- const group = { ...noChain(), comp: 0, outside: true, ship: 1, retail: 50, need: 45, sold: 42 };
+ const group = { ...noChain(), comp: 0, outside: true, ship: 1, rawOrder: 0, retail: 50, need: 45, sold: 42 };
  const food = { group: new Map([shop, mixed, home].map(b => [b.id, 0])), groups: [group] };
  for (let i = 0; i < MAX_THRIVING_DAYS+2; i++) for (const b of [shop, mixed, home]) recordShopDay(b, food);
  assert.equal(shop.thrivingDays, MAX_THRIVING_DAYS);

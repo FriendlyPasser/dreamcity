@@ -1,7 +1,7 @@
 // Commodity chains (#103). One balancing framework, parameterized per commodity: raw material grows on one zone (or, for
 // parts, only comes from outside), a processing zone turns it into goods, shops sell the goods, residents use them.
-// Pure and deterministic. Balanced per road network, the way service load is pooled per catchment (#27): within one network
-// every stage feeds the next, with no trucks or stock. A network that reaches a city gate trades: it imports goods it is short
+// Pure and deterministic. Balanced per road network. In the simulation, processors use only their delivered stock; the
+// raw material ordered today goes onto trucks in rawfreight.ts. A network that reaches a city gate can import goods it is short
 // of (while the city can pay) and exports what it cannot use. Step 2 runs three chains (chains.ts): food, daily goods and
 // appliances. Workshops process two of them and split their capacity between them (see economy).
 import { City, ZONE_OF, uses, type Building } from './core';
@@ -49,11 +49,11 @@ export type ChainWords = {
 // heldIn / heldOut (#103 step 4): goods and raw material the network's freight cap kept out (imports that could not come in,
 // exports that could not leave). ship: the network's freight discount, 0..1 (a depot or a dock, see freight.ts).
 export type ChainGroup = {
- comp: number; outside: boolean; want: number; need: number; raw: number; proc: number; retail: number;
+ comp: number; outside: boolean; want: number; need: number; raw: number; proc: number; rawOrder: number; retail: number;
  local: number; rawIn: number; imported: number; exported: number; rawOut: number; sold: number; heldIn: number; heldOut: number; ship: number;
 };
 // City totals of the same, plus fed: the share of want that was met (1 with nobody to supply).
-export type ChainStats = Omit<ChainGroup, 'comp' | 'outside' | 'ship'> & { fed: number };
+export type ChainStats = Omit<ChainGroup, 'comp' | 'outside' | 'ship' | 'rawOrder'> & { fed: number };
 export const FLOW_KEYS = ['want', 'need', 'raw', 'proc', 'retail', 'local', 'rawIn', 'imported', 'exported', 'rawOut', 'sold', 'heldIn', 'heldOut'] as const;
 export const noChain = (): ChainStats => ({ want: 0, need: 0, raw: 0, proc: 0, retail: 0, local: 0, rawIn: 0, imported: 0, exported: 0, rawOut: 0, sold: 0, heldIn: 0, heldOut: 0, fed: 1 });
 export type ChainRole = { need: number; raw: number; proc: number; retail: number };
@@ -79,11 +79,13 @@ export type ChainBalance = {
  // are, shops how stocked, processors how much of their capacity has raw material, raw sites how much of their harvest is
  // used; and its role in this chain (proc after the split).
  group: Map<number, number>; share: Map<number, number>; role: Map<number, ChainRole>;
+ made: Map<number, number>; orders: Map<number, number>;
 };
-const blank = (comp: number, outside: boolean, ship: number): ChainGroup => ({ comp, outside, want: 0, need: 0, raw: 0, proc: 0, retail: 0, local: 0, rawIn: 0, imported: 0, exported: 0, rawOut: 0, sold: 0, heldIn: 0, heldOut: 0, ship });
+const blank = (comp: number, outside: boolean, ship: number): ChainGroup => ({ comp, outside, want: 0, need: 0, raw: 0, proc: 0, rawOrder: 0, retail: 0, local: 0, rawIn: 0, imported: 0, exported: 0, rawOut: 0, sold: 0, heldIn: 0, heldOut: 0, ship });
 // A road network's freight (#103 step 4, freight.ts): cap, the goods and raw material a day that may come in through its way out
 // and, separately, go out; ship, its freight discount (0..1).
-export type ExtraRaw = ReadonlyMap<number, Partial<Record<ChainId, number>>>;
+export type Materials = Partial<Record<ChainId, number>>;
+export type ExtraRaw = ReadonlyMap<number, Materials>;
 export type NetFreight = { cap: number; ship: number };
 // comp: road component per tile (roadComponents); access: nearest road per tile; gate: road tile → reaches a gate.
 // canImport: the city can pay for imports (money above zero).
@@ -97,10 +99,10 @@ export type NetFreight = { cap: number; ship: number };
 // chain on a network shares its cap: when the day's imports (goods and raw material) are more than the cap, each is cut by the
 // same share, and the same for exports.
 export type LocalRoads = { comp: Int32Array; access: Int32Array };
-export function economy(chains: readonly Commodity[], city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>, extraRaw?: ExtraRaw, localRoads?: LocalRoads): ChainBalance[] {
+export function economy(chains: readonly Commodity[], city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>, extraRaw?: ExtraRaw, localRoads?: LocalRoads, delivered?: ExtraRaw): ChainBalance[] {
  const index = new Map<number, number>(), nets: { comp: number; outside: boolean }[] = [];
- const supplement: number[][] = [];
- const out: ChainBalance[] = chains.map(() => ({ groups: [], stats: noChain(), group: new Map(), share: new Map(), role: new Map() }));
+ const supplement: number[][] = [], stock: number[][] = [];
+ const out: ChainBalance[] = chains.map(() => ({ groups: [], stats: noChain(), group: new Map(), share: new Map(), role: new Map(), made: new Map(), orders: new Map() }));
  const roles: (ChainRole | undefined)[] = new Array(chains.length);
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  for (const id of ids) {
@@ -122,13 +124,14 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
    if (walk >= 0) c = -2-localRoads.comp[walk];
   }
   let g = index.get(c);
-  if (g === undefined) { g = nets.length; index.set(c, g); nets.push({ comp: c, outside: road >= 0 && gate(road) }); supplement.push(chains.map(() => 0)); for (const o of out) o.groups.push(blank(c, nets[g].outside, freight?.get(c)?.ship ?? 0)); }
-  const homeFunds = afford?.get(id);
+  if (g === undefined) { g = nets.length; index.set(c, g); nets.push({ comp: c, outside: road >= 0 && gate(road) }); supplement.push(chains.map(() => 0)); stock.push(chains.map(() => 0)); for (const o of out) o.groups.push(blank(c, nets[g].outside, freight?.get(c)?.ship ?? 0)); }
+  const homeFunds = afford?.get(id), materials = delivered?.get(id);
   for (let k = 0; k < roles.length; k++) {
    const r = roles[k]; if (!r) continue;
    const result = out[k], G = result.groups[g];
    G.want += r.need; G.need += r.need*(homeFunds?.[k] ?? 1); G.raw += r.raw; G.proc += r.proc; G.retail += r.retail;
    supplement[g][k] += extra?.[chains[k].id as ChainId] ?? 0;
+   if (r.proc) stock[g][k] += materials?.[chains[k].id as ChainId] ?? 0;
    result.group.set(id, g); result.role.set(id, r);
   }
  }
@@ -140,19 +143,30 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
    const raw = ks.map(i => out[i].groups[g].raw), need = ks.map(i => out[i].groups[g].need);
    const extra = ks.map(i => supplement[g][i]), primary = raw.map((v, j) => Math.max(0, v-extra[j]));
    const base = primary.some(v => v > 0) ? primary : need.some(v => v > 0) ? need : ks.map(() => 1);
-   const w = nets[g].outside && canImport ? base.map((v, j) => v+extra[j]) : raw.some(v => v > 0) ? raw : base, sum = w.reduce((a, v) => a+v, 0);
+   const forecast = nets[g].outside && canImport ? base.map((v, j) => v+extra[j]) : raw.some(v => v > 0) ? raw : base;
+   const w = forecast.map((v, j) => v || stock[g][ks[j]]), sum = w.reduce((a, v) => a+v, 0);
    ks.forEach((i, j) => { split[g][i] = w[j]/sum; out[i].groups[g].proc *= w[j]/sum; });
   });
  }
  const inTotal = nets.map(() => 0);
- chains.forEach((_, ci) => {
+ chains.forEach((chain, ci) => {
   const o = out[ci];
-  for (const [id, r] of o.role) if (r.proc) r.proc *= split[o.group.get(id)!][ci];
+  for (const [id, r] of o.role) {
+   if (!r.proc) continue;
+   const gi = o.group.get(id)!, g = o.groups[gi];
+   r.proc *= split[gi][ci];
+   const available = delivered?.get(id)?.[chain.id as ChainId] ?? 0;
+   const made = Math.min(r.proc, available);
+   if (delivered) { o.made.set(id, made); g.local += made; }
+   const order = delivered && g.comp < 0 ? 0 : Math.max(0, r.proc-(available-made));
+   if (order > 0) { o.orders.set(id, order); g.rawOrder += order; }
+  }
   o.groups.forEach((g, gi) => {
    // A network with a way out keeps its processors busy on bought raw material, then buys whatever goods its shops still lack.
    const trade = g.outside && canImport;
-   g.rawIn = trade ? Math.max(0, g.proc-g.raw) : 0;
-   g.imported = trade ? Math.max(0, Math.min(g.need, g.retail)-Math.min(g.raw+g.rawIn, g.proc)) : 0;
+   g.rawIn = trade ? Math.max(0, g.rawOrder-g.raw) : 0;
+   const local = delivered ? g.local : Math.min(g.raw+g.rawIn, g.proc);
+   g.imported = trade ? Math.max(0, Math.min(g.need, g.retail)-local) : 0;
    inTotal[gi] += g.rawIn+g.imported;
   });
  });
@@ -162,9 +176,9 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  chains.forEach((_, ci) => out[ci].groups.forEach((g, gi) => {
   const f = fin[gi]; g.heldIn = f < 1 ? (g.rawIn+g.imported)*(1-f) : 0;
   if (f < 1) { g.rawIn *= f; g.imported *= f; }
-  g.local = Math.min(g.raw+g.rawIn, g.proc);
+  if (!delivered) g.local = Math.min(g.raw+g.rawIn, g.proc);
   g.sold = Math.min(Math.min(g.need, g.retail), g.local+g.imported);
-  if (g.outside) { g.exported = Math.max(0, g.local-g.sold); g.rawOut = Math.max(0, g.raw-g.proc); outTotal[gi] += g.exported+g.rawOut; }
+  if (g.outside) { g.exported = Math.max(0, g.local-g.sold); g.rawOut = Math.max(0, g.raw-g.rawOrder); outTotal[gi] += g.exported+g.rawOut; }
  }));
  const fout = share(outTotal);
  chains.forEach((_, ci) => {
@@ -179,10 +193,11 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
    const g = o.groups[o.group.get(id)!], want = Math.min(g.need, g.retail), supplied = g.local+g.imported;
    // A mixed-use building is judged as a home (its residents' supply); its shops show up in the network's figures.
    const f = r.need ? afford?.get(id)?.[ci] ?? 1 : 1;
+   if (r.proc && !delivered) o.made.set(id, g.local*r.proc/g.proc);
    const s = r.need ? (g.need > 0 ? f*g.sold/g.need : (f ? 1 : 0))
     : r.retail ? (want ? Math.min(1, supplied/want) : 1)
-    : r.proc ? Math.min(1, (g.raw+g.rawIn)/g.proc)
-    : r.raw ? (g.outside ? 1 : g.raw ? Math.min(1, g.proc/g.raw) : 1)
+    : r.proc ? delivered ? o.made.get(id)!/r.proc : Math.min(1, (g.raw+g.rawIn)/g.proc)
+    : r.raw ? (g.outside ? 1 : g.raw ? Math.min(1, g.rawOrder/g.raw) : 1)
     : 1; // a workshop whose whole capacity went to the other chain
    o.share.set(id, s);
   }

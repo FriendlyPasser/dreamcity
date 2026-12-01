@@ -3,12 +3,10 @@
 //   Each lane lets LANE_CARGO goods and raw material a day in and, separately, as much out; an avenue the most. A freight depot
 //   on an avenue adds to the cap of its road network and takes some freight off its prices; a dock does more of both and is a
 //   way out of its own (ships). Above the cap, imports stay outside and exports go unsold (goods.ts economy).
-//   Trucks are presentation and traffic: from the day's balance they carry imports and exports between the ways out and the
-//   buildings, and local raw material and goods between raw sites, workshops and shops. Each is counted on the roads it takes
-//   (TRUCK.pce passenger cars), so the commute sees the industrial streets and the exits fill up as freight grows.
-// Pure and deterministic, run inside analyze(). Not saved apart from the day's totals (SimState.freight).
+//   Finished goods and raw exports generate traffic from the day's balance. Incoming raw material travels in the simulation
+//   (rawfreight.ts). All of that traffic counts toward road congestion.
 import { zh } from './i18n';
-import { City, type Building, type Kind } from './core';
+import { City, roadConnected, type Building, type Kind } from './core';
 import { buildingAccess, type Trip } from './traffic';
 import { isLevel, motorRoad, type RoadLevel } from './roads';
 import type { ChainBalance, NetFreight } from './goods';
@@ -97,11 +95,16 @@ function tree(city: City, sources: number[]) {
   const i = order[h], x = i%n;
   for (let k = 0; k < 4; k++) {
    const j = k===0 ? (x>0 ? i-1 : -1) : k===1 ? (x<n-1 ? i+1 : -1) : k===2 ? i-n : i+n;
-   if (j<0 || j>=N || !motorRoad(city.roads[j]) || root[j] >= 0) continue;
+   if (j<0 || j>=N || !motorRoad(city.roads[j]) || root[j] >= 0 || !roadConnected(city, i, j)) continue;
    root[j] = root[i]; parent[j] = i; order.push(j);
   }
  }
  return { parent, root, order };
+}
+export const freightPortRoutes = (city: City, frontages: Map<number, number>) => tree(city, portTiles(city, frontages));
+export function freightNetwork(city: City, comp: Int32Array) {
+ const frontages = freightFrontages(city, comp);
+ return { frontages, nets: freightNets(city, comp, frontages), ports: freightPortRoutes(city, frontages) };
 }
 // Carry the goods loaded on each tile down the tree to its root, adding the trucks to every tile they cross (in PCE).
 function carry(t: ReturnType<typeof tree>, load: Float64Array, flow: Float32Array) {
@@ -132,21 +135,21 @@ export function freightStats(bal: ChainBalance[], nets: Map<number, FreightNet>)
  for (const B of bal) for (const g of B.groups) { st.cargoIn += g.rawIn+g.imported; st.cargoOut += g.exported+g.rawOut; st.heldIn += g.heldIn; st.heldOut += g.heldOut; }
  return st;
 }
-// From a balance (chains order): the goods each building sends to or gets from the outside go to the nearest way out; the
-// local goods a shop sells and the raw material a raw site sells in town go to the nearest workshop or tech park.
-export function freightFlow(city: City, bal: ChainBalance[], access: Int32Array, comp: Int32Array, nets: Map<number, FreightNet>, frontages: Map<number, number>): FreightInfo {
- const n = city.size, N = n*n, gate = new Float64Array(N), local = new Float64Array(N), stats = freightStats(bal, nets), procs = new Set<number>();
+// Finished goods and raw exports are accounted for by road, alongside the raw trucks that are actually on it.
+export function freightFlow(city: City, bal: ChainBalance[], access: Int32Array, comp: Int32Array, nets: Map<number, FreightNet>, frontages: Map<number, number>, toPorts: ReturnType<typeof freightPortRoutes>, raw: { flow: Float32Array; trucks: number }): FreightInfo {
+ const N = city.roads.length, gate = new Float64Array(N), local = new Float64Array(N), stats = freightStats(bal, nets), procs = new Set<number>();
+ stats.trucks = raw.trucks;
  const at = (b: Building) => buildingAccess(city, b, access);
  for (const B of bal) {
   for (const [id, r] of B.role) {
    const g = B.groups[B.group.get(id)!], b = city.buildings.get(id)!, a = at(b); if (a < 0) continue;
-   if (r.proc) procs.add(a);
+   const made = B.made.get(id) ?? 0;
+   if (made > 0) { procs.add(a); gate[a] += g.exported*made/g.local; }
    if (r.retail && g.retail > 0) { const s = r.retail/g.retail; gate[a] += g.imported*s; local[a] += Math.min(g.sold, g.local)*s; }
-   if (r.proc && g.proc > 0) gate[a] += (g.rawIn+g.exported)*r.proc/g.proc;
-   if (r.raw && g.raw > 0) { const s = r.raw/g.raw; gate[a] += g.rawOut*s; local[a] += Math.min(g.raw, g.local)*s; }
+   if (r.raw && g.raw > 0) gate[a] += g.rawOut*r.raw/g.raw;
   }
  }
- const flow = new Float32Array(N), trips = new Map<string, Trip>(), toPorts = tree(city, portTiles(city, frontages)), toProcs = tree(city, [...procs].sort((a, b) => a-b));
+ const flow = raw.flow, trips = new Map<string, Trip>(), toProcs = tree(city, [...procs].sort((a, b) => a-b));
  carry(toPorts, gate, flow); carry(toProcs, local, flow);
  for (const [load, t] of [[gate, toPorts], [local, toProcs]] as const) for (let i = 0; i < N; i++) {
   if (!load[i] || t.root[i] < 0) continue;

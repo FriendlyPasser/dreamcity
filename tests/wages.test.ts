@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, uses, type Kind } from '../src/core';
-import { analyze, census, newState, openDemo, step, targetOcc, upgradeState, type SimState } from '../src/sim';
+import { analyze, census, newState, openDemo, seedRawSupplies, step, targetOcc, upgradeState, type SimState } from '../src/sim';
 import { CHAINS } from '../src/chains';
 import { FOOD_CHAIN } from '../src/food';
 import { shelfPrice } from '../src/goods';
@@ -119,7 +119,9 @@ function twoNetworks() {
  return { c, imp, loc };
 }
 test('profit: shops on a network with its own complete chain earn more than shops living on imports; residents pay less', () => {
- const { c, imp, loc } = twoNetworks(), a = analyze(c, newState(1));
+ const { c, imp, loc } = twoNetworks(), s = newState(1);
+ seedRawSupplies(c, s);
+ const a = analyze(c, s);
  const p = (b: { id: number }) => a.econ.firms.get(b.id)!;
  assert.ok(a.food.share.get(loc.homes[0].id) === 1 && a.food.share.get(imp.homes[0].id) === 1, 'both fed');
  assert.ok(p(loc.shops[0]).profit > p(imp.shops[0]).profit, `${p(loc.shops[0]).profit} > ${p(imp.shops[0]).profit}`);

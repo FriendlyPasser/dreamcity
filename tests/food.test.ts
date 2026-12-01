@@ -131,7 +131,7 @@ test('demand: food gaps lift shops, farms and workshops, and never hold them bac
 test('scenarios: the full chain feeds itself and exports; cutting it off stops trade but not the local chain', () => {
  const self = foodScenario('self'), rows = runScenario(self.city, self.sim, 12), last = rows[11];
  assert.ok(last.pop > 300 && last.fed > .99, `${last.pop} residents, fed ${last.fed}`);
- assert.equal(self.sim.food.imported, 0, 'no food bought');
+ assert.ok(self.sim.food.imported < self.sim.food.sold*.01, 'imports only top up gaps between deliveries');
  assert.ok(last.exports > last.imports, `exports ¥${last.exports} > crop purchases ¥${last.imports}`);
  const imports = foodScenario('imports'), r2 = runScenario(imports.city, imports.sim, 6)[5];
  assert.ok(r2.fed > .99 && r2.imports > 0, `fed ${r2.fed} on ¥${r2.imports} of imports`);

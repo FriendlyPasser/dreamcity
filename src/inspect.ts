@@ -312,8 +312,9 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  const reasons: string[] = [], why: Why[] = [], say = (w: Why) => { why.push(w); };
  // Bus stops are not zoned and get no sentence, so their untagged reasons never reach the voice line.
  const hb = analysis?.econ?.homes.get(b.id), fb = analysis?.econ?.firms.get(b.id);
- const food = chainLine(FOOD_CHAIN, 0, analysis?.food, b, say, hb, month);
- const goods = [chainLine(DAILY_CHAIN, 1, analysis?.daily, b, say, hb, month), chainLine(APPL_CHAIN, 2, analysis?.appl, b, say, hb, month)].filter(l => l !== null), transit = transitRows(city, analysis, b, reasons);
+ const waiting = analysis?.rawInTransit.get(b.id);
+ const food = chainLine(FOOD_CHAIN, 0, analysis?.food, b, say, hb, month, waiting?.food);
+ const goods = [chainLine(DAILY_CHAIN, 1, analysis?.daily, b, say, hb, month, waiting?.daily), chainLine(APPL_CHAIN, 2, analysis?.appl, b, say, hb, month, waiting?.appl)].filter(l => l !== null), transit = transitRows(city, analysis, b, reasons);
  const books: [string, string][] = [];
  let library: number | undefined;
  if (hb && hb.income > 0) books.push([zh('收入'), zh`每天 ${money(hb.income)}（工资 ${money(hb.wages)}）· 交税 ${money(hb.tax)}`]);
@@ -427,14 +428,14 @@ export function sourceRows(a: Pick<Analysis, 'food' | 'daily' | 'appl'>, id: num
   const bal = a[k.id], gi = bal.group.get(id), r = bal.role.get(id); if (gi === undefined || !r) continue;
   const g = bal.groups[gi], w = k.words;
   if (r.retail && g.sold > 0) stock.push(`${w.goods} ${split(importShare(g))}`);
-  if (r.proc && g.local > 0) {
-   const bought = g.local-Math.min(g.raw, g.local);
-   raw.push(`${w.raw} ${k.raw ? split(bought/g.local) : zh('城外')}`);
+  const ordered = Math.min(g.raw, g.rawOrder)+g.rawIn;
+  if (bal.orders.has(id) && ordered > 0) raw.push(`${w.raw} ${split(g.rawIn/ordered)}`);
+  if (bal.made.get(id)) {
    const out = g.exported/(Math.min(g.sold, g.local)+g.exported || 1);
    if (Math.min(g.sold, g.local)+g.exported > 0) sold.push(`${w.goods} ${out < .01 ? zh('本城商店') : out > .99 ? zh('运到城外') : zh`本城商店 ${pct(1-out)} · 运到城外 ${pct(out)}`}`);
   }
   if (r.raw && g.raw > 0) {
-   const used = Math.min(g.raw, g.proc), out = g.rawOut/g.raw;
+   const used = Math.min(g.raw, g.rawOrder), out = g.rawOut/g.raw;
    sold.push(`${w.raw} ${out < .01 ? zh`本城${w.procSite}` : used < 1e-6 && out > .99 ? zh('运到城外') : zh`本城${w.procSite} ${pct(1-out)} · 运到城外 ${pct(out)}`}`);
   }
  }
@@ -541,7 +542,7 @@ const CHAIN_WHY: Record<string, [Why, Why]> = { food: ['noFood', 'noCrops'], dai
 // Money on a card: whole yuan from ¥10, one decimal below.
 const money = (v: number) => `¥${v >= 10 ? Math.round(v).toLocaleString(LOCALE) : v.toFixed(1)}`;
 // ci: the chain's index in CHAINS (its slot in a home's book). hb: the home's book (#103 step 3), to tell 买不到 from 买不起.
-function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, b: Building, say: (w: Why) => void, hb?: HomeBook, month?: BuildingMonthSum): BuildingReport['food'] {
+function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, b: Building, say: (w: Why) => void, hb?: HomeBook, month?: BuildingMonthSum, inTransit = 0): BuildingReport['food'] {
  const gi = bal?.group.get(b.id), r = bal?.role.get(b.id); if (!bal || gi === undefined || !r) return null;
  const g = bal.groups[gi], share = bal.share.get(b.id) ?? 1, n = (v: number) => Math.round(v), low = share < .95, w = k.words, u = w.unit;
  const [home, raw] = CHAIN_WHY[k.id] ?? CHAIN_WHY.food;
@@ -559,19 +560,39 @@ function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, b: B
   return { label: zh`${w.goods}零售`, value: zh`最多 ${n(r.retail)} ${unitOf(r.retail, u)}/天 · 货源 ${pct(share)}`, share };
  }
  if (r.proc) {
-  if (low) say(raw);
-  return { label: `${k.raw ? zh('加工') : zh('组装')}${w.goods}`, value: zh`${n(r.proc)} ${unitOf(r.proc, u)}/天 · ${w.raw} ${pct(share)}${g.heldOut >= 1 ? zh(' · 出城货运满了，有货运不出去') : ''}`, share };
+  const made = bal.made.get(b.id) ?? 0, waiting = !month && inTransit > 1e-6;
+  if (low && !waiting) say(raw);
+  const label = `${k.raw ? zh('加工') : zh('组装')}${w.goods}`, exports = g.heldOut >= 1 ? zh(' · 出城货运满了，有货运不出去') : '';
+  if (month) return { label, value: zh`${n(r.proc)} ${unitOf(r.proc, u)}/天 · ${w.raw} ${pct(share)}${exports}`, share };
+  const production = zh`已产 ${n(made)} / 产能 ${n(r.proc)} ${unitOf(r.proc, u)}/天`;
+  const supply = waiting
+   ? `${made > 0 ? '' : zh('等货车到厂 · ')}${zh`${w.raw}在途 ${n(inTransit)} ${unitOf(inTransit, u)}`}`
+   : `${w.raw} ${pct(share)}`;
+  return { label, value: `${production} · ${supply}${exports}`, share };
  }
  if (!r.raw) return null;
  if (low) say('surplus');
  const output = month ? (month.days ? month.raw[ci]/month.days : 0) : r.raw;
- return { label: zh`${w.raw}产出`, value: zh`${n(output)} ${u}/天${g.outside && g.raw > g.proc ? zh` · 富余${w.raw}出口` : ''}`, share };
+ return { label: zh`${w.raw}产出`, value: zh`${n(output)} ${u}/天${g.rawOut > 0 ? zh` · 富余${w.raw}出口` : ''}`, share };
 }
 
-export function settledBuildingCard(b: Building, month: BuildingMonth | null): string {
+export function rawDeliveryRows(b: Building, a: Analysis | null): string {
+ if (!a) return '';
+ const waiting = a.rawInTransit.get(b.id), rows: string[] = [];
+ for (const [i, k] of CHAINS.entries()) {
+  const bal = a[k.id];
+  if (!bal.role.get(b.id)?.proc) continue;
+  const line = chainLine(k, i, bal, b, () => {}, undefined, undefined, waiting?.[k.id]);
+  if (line) rows.push(`<div class="stat"><span>${line.label}</span><b>${line.value}</b></div>`);
+ }
+ return rows.join('');
+}
+
+export function settledBuildingCard(b: Building, month: BuildingMonth | null, a: Analysis | null = null): string {
  const report = month?.reports[b.id];
- if (!report) return `<div class="panel-title">${specs[b.kind].label}</div><p>${zh`暂无上月记录`}</p>`;
- return `<p class="eyebrow">${zh`${escapeCardText(month!.label)} 统计`}</p>${formatBuildingCard(escapeCardText(report) as BuildingReport)}`;
+ const live = b.kind === 'lab' || b.kind === 'factory' ? `<section data-raw-delivery>${rawDeliveryRows(b, a)}</section>` : '';
+ if (!report) return `<div class="panel-title">${specs[b.kind].label}</div>${live}<p>${zh`暂无上月记录`}</p>`;
+ return `${live}<p class="eyebrow">${zh`${escapeCardText(month!.label)} 统计`}</p>${formatBuildingCard(escapeCardText(report) as BuildingReport)}`;
 }
 
 function escapeCardText(value: unknown): unknown {

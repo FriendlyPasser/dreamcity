@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, SERVICE_KINDS, type Building } from '../src/core';
-import { analyze, newState, step, type MonthBreakdown, type MonthPoint, type SimState } from '../src/sim';
+import { analyze, census, newState, step, type MonthBreakdown, type MonthPoint, type SimState } from '../src/sim';
 import { ROAD_LEVELS } from '../src/roads';
 import { ledgerReport, cashForecast, type LedgerReport, type LedgerRow } from '../src/ledger';
 import { readSave, toStored, migrate, encodeSaveFile, decodeSaveFile, SAVE_VERSION, SaveContentError } from '../src/savefile';
@@ -299,9 +299,12 @@ test('history without detail (pre-v28 saves) falls back to a breakdown split fro
   assert.equal(rep.settled, true);
   assertReconciles(rep, s);
   const inc = amounts(rep.incomeRows), exp = amounts(rep.expenseRows);
-  assert.deepEqual([inc.taxR, inc.fares, inc.rewards], [125, 37, 0]);
+  assert.deepEqual([inc.taxR, inc.fares, inc.rewards], [s.ledger.taxR, 37, 0]);
   // Commercial vs industrial tax is weighted by the analysis when there is one, otherwise by jobs × tax rate.
-  assert.deepEqual([inc.taxC, inc.taxI], withAnalysis ? [18, 34] : [12, 40]);
+  const counts = census(d60.c), stats = withAnalysis ? analyze(d60.c, s).econ.stats : undefined;
+  const c = stats?.taxC ?? counts.cJobs*s.taxes.c, i = stats?.taxI ?? counts.iJobs*s.taxes.i;
+  const business = s.ledger.tax-s.ledger.taxR, commercial = Math.round(business*c/(c+i));
+  assert.deepEqual([inc.taxC, inc.taxI], [commercial, business-commercial]);
   assert.deepEqual(exp, { garbage: 0, roads: 41, utility: 700, police: 140, fire: 100, school: 120, clinic: 130, park: 28, freight: 200, transit: 90, trees: 2, loanInterest: 25, loanRepay: 416 });
   assert.deepEqual(items(rep.expenseRows, 'roads'), [6, 12, 23]);
   assert.deepEqual(items(rep.expenseRows, 'utility'), [200, 500]);

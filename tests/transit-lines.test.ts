@@ -210,6 +210,6 @@ test('fingerprint: a corridor town with one bus line, 60 days', () => {
    const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
    for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; }
  // #112 step 5: above-¥30,000 balances now earn reserve interest; #233 B.2 adds remainder accumulation & captive bus share (pop & rng unchanged).
-  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 1930546924, pop: 70, money: 56288, rng: 1889988605 });
+  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 1161209316, pop: 70, money: 56282, rng: 1009497494 });
  } finally { FESTIVAL.effects = true; }
 });

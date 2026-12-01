@@ -4,7 +4,7 @@ import { zh, COLON } from './i18n';
 import { City, ZONE_OF, ZONE_NAME, housesPeople, iso, type Zone } from './core';
 import { FOOD_CHAIN } from './food';
 import { CHAINS } from './chains';
-import { chainGaps, supplyShort, type ChainBalance, type ChainGroup, type Commodity } from './goods';
+import { chainGaps, supplyShort, type ChainBalance, type ChainGroup, type Commodity, type ExtraRaw } from './goods';
 import { roadComponents } from './traffic';
 import { LONG_COMMUTE } from './workaccess';
 import { lotBlock, lotOpen, demandOf, plantsFull, buildingEntry, GROW_MIN_DEMAND, ROAD_REACH, type Analysis, type LotBlock, type SimState } from './sim';
@@ -88,25 +88,32 @@ export function growthBlockers(city: City, sim: Pick<SimState, 'demand'> & Parti
  add('noJob', zh`岗位不足：${by.noJob.count} 名劳动力待业`, zh('可达岗位已满：增建商业 / 工业区'));
  add('commute', zh`${by.commute.count} 栋住宅通勤超过 ${LONG_COMMUTE} 分钟`, zh('在附近设岗位，或加修道路分流'));
  add('service', zh`${by.service.count} 栋住宅入住不足且缺少服务覆盖`, zh('派出所、消防站、小学、诊所覆盖不足会压低满意度和入住率'));
- for (const k of CHAINS) chainBlockers(k, a[k.id as 'food' | 'daily' | 'appl'], city, sim.money ?? 1, out);
+ for (const k of CHAINS) chainBlockers(k, a[k.id], a.rawInTransit, city, sim.money ?? 1, out);
  const weight = (b: Blocker) => b.key === 'plantFull' ? 1e9 : b.key === 'space' ? 1e8 : b.count;
  return out.sort((p, q) => weight(q)-weight(p) || p.title.localeCompare(q.title));
 }
 // One commodity chain (#53, #103): residents short of it, shops out of stock, processors without raw material, and goods bought
 // from outside. Each hint names the weakest stage of the networks involved, the same causes as the building card.
 const SHORT = .95;
-function chainBlockers(k: Commodity, f: ChainBalance, city: City, money: number, out: Blocker[]) {
+function chainBlockers(k: (typeof CHAINS)[number], f: ChainBalance, waiting: ExtraRaw, city: City, money: number, out: Blocker[]) {
  const hungry: Spot[] = [], goods: Spot[] = [], crops: Spot[] = [], shops: Spot[] = [], short = new Set<ChainGroup>(), w = k.words;
+ const enRoute = new Set<ChainGroup>();
  let unfed = 0;
  for (const [id, share] of f.share) {
   const b = city.buildings.get(id); if (!b) continue;
   const g = f.groups[f.group.get(id)!], r = f.role.get(id)!, spot = (tiles: number): Spot => ({ x: b.x, y: b.y, w: b.w, d: b.d, tx: b.x, ty: b.y, id, tiles });
   if (r.need) { if (share < SHORT) { const n = Math.round(r.need*(1-share)); unfed += n; hungry.push(spot(n)); short.add(g); } }
   else if (r.retail) { if (share < SHORT) goods.push(spot(1)); if (g.imported > 0) shops.push(spot(1)); }
-  else if (r.proc && share < SHORT) crops.push(spot(1));
+  else if (r.proc && share < SHORT) {
+   if (waiting.get(id)?.[k.id]) enRoute.add(g); else crops.push(spot(1));
+  }
  }
  const top = (l: Spot[]) => l.sort((p, q) => q.tiles-p.tiles).slice(0, MAX_SPOTS), gs = [...short];
- const stage = (gl: ChainGroup[]) => { const t = gl.reduce((s, g) => ({ raw: s.raw+g.raw, proc: s.proc+g.proc }), { raw: 0, proc: 0 }); return !k.raw || t.raw > t.proc ? zh`加工跟不上：增建${w.procSite}（${w.procZone}）` : zh`缺${w.raw}：划${w.rawZone}`; };
+ const stage = (gl: ChainGroup[]) => {
+  if (gl.some(g => enRoute.has(g))) return zh('原料还在路上，货车到厂后开始加工');
+  const t = gl.reduce((s, g) => ({ raw: s.raw+g.raw, proc: s.proc+g.proc }), { raw: 0, proc: 0 });
+  return !k.raw || t.raw > t.proc ? zh`加工跟不上：增建${w.procSite}（${w.procZone}）` : zh`缺${w.raw}：划${w.rawZone}`;
+ };
  if (unfed) {
   const hint = !gs.some(supplyShort) ? zh`附近商店不够，居民买不到${w.name}：增建商业区`
    : gs.some(g => !g.outside) ? zh`路网不通城外，${w.name}只能本地产：${stage(gs)}，或把道路修到地图边缘以进口`

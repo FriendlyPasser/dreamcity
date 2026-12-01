@@ -21,7 +21,7 @@ function fingerprint(c: City, s: SimState, days: number) {
  }
  return { h, pop: s.pop, money: s.money, rng: s.rng };
 }
-test('road levels: cities of plain 街道 simulate day by day exactly as before levels existed', () => {
+test('road levels: cities of plain 街道 simulate deterministically day by day', () => {
  // The demo's own numbers were re-recorded when its layout changed (#80): the layout from before that change still gives
  // { h: 3973977702, pop: 835, money: 33658, rng: -571578819 } on the same sim.
  // Festivals (#82) add money and mood on their days; with their effects off the old numbers hold (tests/festivals.test.ts).
@@ -39,9 +39,9 @@ test('road levels: cities of plain 街道 simulate day by day exactly as before 
  FESTIVAL.effects = false;
  try {
   // Re-pinned: residential floor upgrades keep headcount (new rooms fill via newcomers). The demo was { h: 245989885, pop: 831, money: 30433, rng: -1683171937 }. The high-density street is unchanged.
-  assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 1510099353, pop: 822, money: 30380, rng: 140843840 });
+  assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 1488023669, pop: 822, money: 30373, rng: 140843840 });
   const d = densityScenario('high', { twoSided: true, seed: 7 });
-  assert.deepEqual(fingerprint(d.city, d.sim, 90), { h: 2295135056, pop: 420, money: 28891, rng: 1013998535 });
+  assert.deepEqual(fingerprint(d.city, d.sim, 90), { h: 3707473354, pop: 356, money: 22720, rng: 564357173 });
  } finally { FESTIVAL.effects = true; }
 });
 test('road levels: an old (version 6) save loads as all 街道 and keeps running day by day like the original', () => {
@@ -49,6 +49,7 @@ test('road levels: an old (version 6) save loads as all 街道 and keeps running
  const old = { ...toStored({ city: c.serialize(), sim: structuredClone(s), savedAt: 1 }), version: 6 };
  old.city = { ...old.city, roads: Array.from(old.city.roads) as unknown as Uint8Array };
  const g = readSave(old), { city } = loadCity(g, 0);
+ s.rawFreight = newState().rawFreight;
  assert.ok(city.roads.every(v => v === 0 || v === 1), 'only 街道');
  assert.deepEqual(fingerprint(city, g.sim, 40), fingerprint(c, s, 40));
  assert.ok(SAVE_VERSION >= 7);

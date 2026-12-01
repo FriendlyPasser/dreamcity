@@ -63,7 +63,7 @@ export type IndustryRow = {
 export function industryRows(chains: Record<ChainId, { bal?: ChainBalance | null; stats: ChainStats }>): IndustryRow[] {
  return CHAINS.map(k => {
   const { bal, stats: s } = chains[k.id], w = k.words, u = w.unit;
-  const groups: ChainGroup[] = bal?.groups ?? [{ ...s, comp: 0, outside: s.imported+s.rawIn+s.exported+s.rawOut > 0, ship: 0 }];
+  const groups: ChainGroup[] = bal?.groups ?? [{ ...s, rawOrder: s.proc, comp: 0, outside: s.imported+s.rawIn+s.exported+s.rawOut > 0, ship: 0 }];
   const short = s.want >= 1 || s.heldOut >= 1 ? worstShort(shortfalls(k, groups), Math.max(1, .02*s.want)) : null, at = short ? STAGE_OF[short] : null;
   const nodes: Node[] = [
    { stage: 'import', label: zh('城外运进'), value: s.rawIn+s.imported, capacity: null, short: at === 'import' },

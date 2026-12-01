@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, type Kind } from '../src/core';
-import { analyze, newState, step, type Analysis, type SimState } from '../src/sim';
+import { analyze, newState, seedRawSupplies, step, type Analysis, type SimState } from '../src/sim';
 import { industryDistrict } from '../src/balance';
 import { industryRows, shortfalls, worstShort, tradeByChain, CHAIN_LAYER, STAGES } from '../src/industry';
 import { CHAINS, DAILY_CHAIN, APPL_CHAIN, tradeNets } from '../src/chains';
@@ -18,8 +18,8 @@ import { LAYERS } from '../src/tools';
 const input = (a: Analysis | null, s: SimState) => ({ food: { bal: a?.food, stats: s.food }, daily: { bal: a?.daily, stats: s.daily }, appl: { bal: a?.appl, stats: s.appl } });
 function run(plan: Parameters<typeof industryDistrict>[0], days = 40) {
  const { city, sim } = industryDistrict(plan);
- for (let d = 0; d < days; d++) step(city, sim);
- const a = analyze(city, sim);
+ let a = analyze(city, sim);
+ for (let d = 0; d < days; d++) a = step(city, sim).analysis;
  return { city, sim, a, rows: industryRows(input(a, sim)) };
 }
 const byKind = (c: City, k: Kind) => [...c.buildings.values()].filter(b => b.kind === k).sort((p, q) => p.id-q.id);
@@ -146,6 +146,7 @@ test('finance drawer: airport premium belongs to daily appliance exports and agr
  const city = new City(64), sim = newState(9);
  for (let x = 0; x < 64; x++) city.roads[20*64+x] = 1;
  city.place('lab', 30, 21); const airport = city.place('airport', 8, 21)!;
+ seedRawSupplies(city, sim);
  sim.day = 29; const a = step(city, sim).analysis;
  const ordinary = tradeByChain(input(a, sim)), premium = a.trade.exports-tradeNets(a).exports;
  const rows = tradeByChain(input(a, sim), { appl: premium });

@@ -6,7 +6,7 @@ import { sideTouches } from './freight';
 import { workingUniversity } from './university';
 import { nurseryCoverage } from './neighborhood';
 import { readAge } from './age';
-import { census, computeDemand, footprintPollution, newState, POLLUTED_LOT, type Analysis, type SimState } from './sim';
+import { census, computeDemand, footprintPollution, newState, POLLUTED_LOT, seedRawSupplies, type Analysis, type SimState } from './sim';
 import { levelFor } from './progress';
 import { SCENARIO_NAMES } from './goals';
 
@@ -193,6 +193,7 @@ export function createScenario(id: ScenarioId) {
  sim.scenario = id; sim.cityName = SCENARIO_NAMES[id]; sim.money = money;
  sim.pop = k.pop; sim.jobs = k.cJobs+k.iJobs; sim.milestone = Math.max(level,levelFor(k.pop));
  sim.demand = computeDemand(k,sim.taxes,sim.happiness);
+ seedRawSupplies(city, sim);
  if (id==='smoke') {
   sim.lastIncome = sim.ledger.tax = 180;
   sim.ledger.services = Math.round(k.serviceUpkeep); sim.ledger.roads = Math.round(k.roadUpkeep);
