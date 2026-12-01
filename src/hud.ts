@@ -122,7 +122,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
   $('#tax-split-r-note').textContent=sim.taxes.res?zh('（已细分）'):'';$('#tax-split-i-note').textContent=sim.taxes.ind?zh('（已细分）'):'';
   const maxBudgetPct=!sim.free&&sim.austerity.active?100:150;
   for(const k of SERVICE_KINDS){const v=Math.min(Math.round(serviceBudget(sim,k)*100),maxBudgetPct);const inp=$<HTMLInputElement>(`[data-budget="${k}"]`);inp.max=String(maxBudgetPct);inp.value=String(v);$(`#budget-${k}`).textContent=`${v}%`;}
-  $('#tourists').textContent=sim.tourists?zh`岗位 · 游客 ${sim.tourists}/天`:zh('岗位');
+  $('#tourists').textContent=sim.tourists?`${zh('岗位')}\n${zh`游客 ${sim.tourists}`}`:zh('岗位');
   $('#tourists').title=sim.tourists?airportIn(city)?zh`含机场客运 · 运力上限 ${PASSENGER_SITES.airport.cap} 人/天（实际受景点吸引力限制）`:zh('每天来城里逛逛的旅客'):'';
   const funding=fundingOf(sim);
   for(const k of FUNDING_KEYS){const sel=$<HTMLSelectElement>(`[data-funding="${k}"]`);sel.value=funding[k];sel.disabled=sim.austerity.active;}

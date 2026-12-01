@@ -37,6 +37,8 @@ test('对外客运：贴边拒绝、火车站和撤销、游客、双岸码头�
  await expect.poll(() => game.dc(d => d.sim.riders), { timeout: 45_000 }).toBeGreaterThan(0);
  await expect.poll(() => game.dc(d => d.sim.tourists)).toBeGreaterThan(50);
  await expect.poll(() => game.dc(d => d.ferries)).toBeGreaterThan(0);
- await expect(page.locator('#tourists')).toContainText(/岗位 · 游客 [1-9]\d*\/天/);
+ await expect(page.locator('#tourists')).toContainText(/岗位\s*游客 [1-9]\d*/);
+ const [railRight, cardLeft] = await page.evaluate(() => [document.querySelector('.info-rail')!.getBoundingClientRect().right, parseFloat(getComputedStyle(document.querySelector('#building-card')!).left)]);
+ if (page.viewportSize()!.width > 760) expect(railRight, 'tourist count must not widen the rail under the building card').toBeLessThanOrEqual(cardLeft);
  expect(await game.dc(d => d.land().water)).toBeGreaterThan(0);
 });

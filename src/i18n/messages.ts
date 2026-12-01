@@ -1162,7 +1162,7 @@ const messages = {
   "储备金利息": { en: "Reserve interest", ja: "貯蓄金利" },
   "{0}分": { en: "{0} min", ja: "{0} 分" },
   "（已细分）": { en: "(split)", ja: "(分別)" },
-  "游客 {0}/天": { en: "Tourists {0}/day", ja: "観光客 {0}/日" },
+  "游客 {0}": { en: "Tourists {0}", ja: "観光客 {0}" },
   "含机场客运 · 运力上限 {0} 人/天（实际受景点吸引力限制）": {
     en: "Includes airport passengers · capacity {0}/day (actual numbers depend on attractions)",
     ja: "空港客運 運航力最大{0}人/日 (実際は観光地が限られている)",
@@ -2616,7 +2616,6 @@ const messages = {
   "图书馆覆盖": { en: "Library coverage", ja: "図書館のカバー" },
   "{0}覆盖": { en: "{0} coverage", ja: "{0} カバー" },
   "岗位 · 点击看人口面板": { en: "Jobs · click for the population panel", ja: "求人 · クリックして人口パネルを表示" },
-  "岗位 · 游客 {0}/天": { en: "Jobs · {0} tourists/day", ja: "求人 · 観光客 {0}/日" },
   "居民与岗位 · 点击看人口面板": { en: "Residents and jobs · click for the population panel", ja: "住民と求人数 · クリックして人口パネルを表示" },
   "满意度 · 点击看图层": { en: "Happiness · click for the layer", ja: "満足度 グラフをクリック" },
   "平均通勤 · 点击看交通": { en: "Average commute · click for traffic", ja: "平均交通 - 交通をクリック" },
