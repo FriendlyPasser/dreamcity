@@ -177,8 +177,9 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  const reserve=SERVICES.utility.upkeep+(needsUtility?SERVICES.utility.cost:0);
  const ctx:AutoCtx={city,sim,a,n,reserve,needsUtility,utility:supply,reserved,roads,access,connected,unsafeIndustry,unsafeWaste,distance};
  const remodelCtx:RemodelCtx={...ctx,zones,empty,available,unsafeIndustry,unsafeHome,unsafeFor,waiting,comp};
+ const planTransit=()=>roads.length && !isPowerHold(ctx) ? transitStep(city,sim,a,spare(ctx),liveSurplus(ctx)) : undefined;
  if(!zones.length && !needsUtility){
-  const edit=(roads.length?facilities(ctx):undefined) ?? clearPolluter(remodelCtx,false);
+  const edit=(roads.length?facilities(ctx):undefined) ?? clearPolluter(remodelCtx,false) ?? planTransit();
   return edit?{edit}:noDemand();
  }
  const repair=repairRoad(city,sim,roads,connected,comp,empty,reserve,SERVICES.utility.upkeep) ?? clearForRepair(remodelCtx,SERVICES.utility.upkeep);
@@ -197,8 +198,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  }
  if(!needsUtility){const clean=clearPolluter(remodelCtx,false);if(clean)return {edit:clean};}
  if(!needsUtility && roads.length){
-  const powerHold=isPowerHold(ctx);
-  const built=facilities(ctx) ?? (powerHold?undefined:transitStep(city,sim,a,spare(ctx),liveSurplus(ctx)) ?? proactiveBridge(city,sim,roads,empty,access,connected,spare(ctx),reserve));
+  const built=facilities(ctx) ?? planTransit() ?? proactiveBridge(city,sim,roads,empty,access,connected,spare(ctx),reserve);
   if(built)return {edit:built};
  }
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
