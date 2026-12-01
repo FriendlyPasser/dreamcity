@@ -9,7 +9,7 @@ test('地铁：无隧道拒绝、跨河铺设、车站撤销重建、真实通�
  await game.settled();
  const speed = await game.speed(); if (speed !== '0') await page.click(`[data-speed="${speed}"]`);
  await page.keyboard.press('Escape');
- for (let i = 0; i < 8 && await page.locator('#guide-skip').isVisible(); i++) await page.click('#guide-skip');
+ for (let i = 0; i < 8 && await page.locator('#guide:not([hidden]) #guide-skip').isVisible(); i++) await page.click('#guide-skip');
  const day = await game.dc(d => d.sim.day);
  await game.look(113, 117, 1.2); await game.tool('transit');
  await page.click('[data-transit="metrostation"]');

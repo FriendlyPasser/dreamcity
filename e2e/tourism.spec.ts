@@ -9,7 +9,7 @@ test('对外客运：贴边拒绝、火车站和撤销、游客、双岸码头�
  await expect(page.locator('#tourists')).toHaveText('岗位');
  const speed = await game.speed(); if (speed !== '0') await page.click(`[data-speed="${speed}"]`);
  await page.keyboard.press('Escape');
- for (let i = 0; i < 8 && await page.locator('#guide-skip').isVisible(); i++) await page.click('#guide-skip');
+ for (let i = 0; i < 8 && await page.locator('#guide:not([hidden]) #guide-skip').isVisible(); i++) await page.click('#guide-skip');
  await game.look(3, 111, 1.5); await game.tool('service'); await page.click('[data-size="large"]');
  await page.click('[data-service="station"]');
  await game.clickTile(4, 103); await game.settled();

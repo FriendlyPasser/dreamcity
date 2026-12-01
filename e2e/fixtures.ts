@@ -55,7 +55,7 @@ export class Game {
       return d.sim.pop === 0 && d.list().every((b: Hook) => b.wild);
     }, null, { timeout: 30_000 });
   }
-  async openSettings() { if (await this.page.locator('#drawer-settings').isHidden()) await this.page.click('#btn-settings'); await expect(this.page.locator('#drawer-settings')).toBeVisible(); }
+  async openSettings() { if (await this.page.locator('#drawer-settings:not([hidden])').isHidden()) await this.page.click('#btn-settings'); await expect(this.page.locator('#drawer-settings')).toBeVisible(); }
 }
 
 export const viewport = (page: Page) => page.viewportSize()!;
@@ -67,6 +67,7 @@ export function overlaps(a: Box, b: Box) { return a.x < b.x + b.width - 1 && b.x
  * actually hits (nothing covers it). Checked in one round trip: the page renders continuously, so each call is costly.
  */
 export async function expectClickable(page: Page, selectors: string[], what = '') {
+  await settleMotion(page);
   const problems = await page.evaluate(sels => {
     const out: string[] = [], W = innerWidth, H = innerHeight;
     for (const sel of sels) {
@@ -85,7 +86,11 @@ export async function expectClickable(page: Page, selectors: string[], what = ''
   expect(problems, what || 'controls are on screen and not covered').toEqual([]);
 }
 
-/** Bounding boxes of the first match of each selector, in one round trip. */
-export const boxOf = (page: Page, sels: string[]) => page.evaluate(sels => sels.map(s => {
+/** Waits out panel enter / exit transitions (#278) so geometry checks see where panels come to rest. Looping pulses are skipped. */
+export const settleMotion = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations()
+  .filter(a => a.effect?.getComputedTiming().endTime !== Infinity).map(a => a.finished.catch(() => undefined))));
+
+/** Bounding boxes of the first match of each selector, in one round trip, once panels have stopped moving. */
+export const boxOf = async (page: Page, sels: string[]) => (await settleMotion(page), page.evaluate(sels => sels.map(s => {
   const r = document.querySelector(s)!.getBoundingClientRect(); return { s, x: r.x, y: r.y, width: r.width, height: r.height };
-}), sels);
+}), sels));

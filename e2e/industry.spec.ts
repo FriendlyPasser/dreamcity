@@ -73,7 +73,7 @@ test('产业流量图：空城无假流量，自由建造的大数量保留完�
   await game.boot();
   await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   await game.newCity();
-  if (await page.locator('#guide-skip').isVisible()) await page.click('#guide-skip');
+  if (await page.locator('#guide:not([hidden]) #guide-skip').isVisible()) await page.click('#guide-skip');
   // Guided starts leave the utility picker open; close it before using the rail on a phone.
   await game.tool('select');
   if (await game.speed() !== '0') await page.click(`[data-speed="${await game.speed()}"]`);
@@ -178,7 +178,7 @@ test('产业统计：首月等待、月内稳定、打开时原子切换至上�
  await game.boot();
  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
  await game.newCity();
- if (await page.locator('#guide-skip').isVisible()) await page.click('#guide-skip');
+ if (await page.locator('#guide:not([hidden]) #guide-skip').isVisible()) await page.click('#guide-skip');
  await game.tool('select');
  await page.click('#rail-food');
  const rows = page.locator('#industry-rows'), title = page.locator('#industry-title');

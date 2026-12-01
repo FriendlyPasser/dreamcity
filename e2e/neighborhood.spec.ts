@@ -40,7 +40,7 @@ test('在实际地图上建造五种小设施，节日会场与迎风供给可�
  await page.locator('#import-file').setInputFiles({ name: 'coast.json', mimeType: 'application/json', buffer: Buffer.from(save) });
  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('风铃海岸');
  await game.settled();
- for (let i = 0; i < 8 && await page.locator('#guide-skip').isVisible(); i++) await page.click('#guide-skip');
+ for (let i = 0; i < 8 && await page.locator('#guide:not([hidden]) #guide-skip').isVisible(); i++) await page.click('#guide-skip');
  await game.dc(d => { d.setWeather('clear'); d.setTime(.5); });
  await game.look(128.5, 130, 1.8);
  await game.tool('service');

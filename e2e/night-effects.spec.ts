@@ -21,7 +21,7 @@ test('水岸夜景：灯塔倒影、澡堂炊烟与车灯', async ({ page, game 
  await page.locator('#import-file').setInputFiles({name:'waterfront.json',mimeType:'application/json',buffer:Buffer.from(save)});
  await expect.poll(()=>game.dc(d=>d.sim.cityName)).toBe('灯火水岸');
  await game.settled();
- for(let i=0;i<8&&await page.locator('#guide-skip').isVisible();i++)await page.click('#guide-skip');
+ for(let i=0;i<8&&await page.locator('#guide:not([hidden]) #guide-skip').isVisible();i++)await page.click('#guide-skip');
  await game.look(132.5,129.5,1.55);
  await game.tool('service');
  await page.click('[data-service="lighthouse"]');
