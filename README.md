@@ -27,6 +27,10 @@ npm run dev
 
 桌面版（Tauri 2）需要另装 Rust（[rustup](https://rustup.rs/)）：`npm run desktop` 开发运行，`npm run desktop:build` 打包到 `src-tauri/target/release/bundle/`。发布前跑 `npm run desktop:verify`（构建 + 版本/CSP/离线检查）。若 `.dmg` 一步因 Finder 自动化权限失败，可用 `CI=true npx tauri bundle --bundles dmg` 跳过窗口排版。检查单与 macOS 实机项见 [`docs/desktop-release.md`](docs/desktop-release.md)。
 
+## 贡献
+
+如果你正在处理某个 Issue，请在该 Issue 下留言告知其他贡献者，避免重复工作。
+
 ## 操作
 
 - **地方小机场**：都会 8000 人解锁，公共 → 大型 · 客运；每城一座、6×6 临街正方形，¥36,000 / 月 ¥900。游客运力 1500 人/天，本路网已出口电器最多 12 台/天精选空运、每台溢价 ¥0.48；周边 12 格大噪音，需要远离住宅。地面跑道、后侧小航站楼与塔台，偶尔有小飞机起降，暂停也停。见[机场验收](docs/airport-validation.md)。
