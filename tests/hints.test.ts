@@ -7,7 +7,7 @@ import { TUTORIAL, MILESTONES, unlockLevel } from '../src/progress';
 import { ROAD_LEVELS } from '../src/roads';
 import { TRACK } from '../src/transit';
 import { carCapacity } from '../src/traffic';
-import { dueHints, helpParagraphs, HINT_ORDER } from '../src/hints';
+import { dueHints, helpParagraphs, HINT_ORDER, HINT_GAP_DAYS, HINT_QUIET_MS, hintReady } from '../src/hints';
 
 const N = 64;
 const road = (c: City, x0: number, y0: number, x1: number, y1: number) => {
@@ -144,6 +144,16 @@ test('all 8 contextual hints trigger with valid targets in priority order', () =
   }
 
   assert.deepEqual(HINT_ORDER, ['outside', 'expand', 'food', 'road', 'bus', 'bridge', 'highrise', 'pollution']);
+});
+
+test('hintReady allows the first hint, then waits for quiet time and game days together', () => {
+ const loadedAt = 10_000, closedAt = 20_000;
+ assert.equal(hintReady({ loadedAt, closedDay: null, closedAt: null }, 0, loadedAt), true);
+ const pace = { loadedAt, closedDay: 100, closedAt };
+ assert.equal(hintReady(pace, 100+HINT_GAP_DAYS, loadedAt+HINT_QUIET_MS-1), false, 'within five real minutes');
+ assert.equal(hintReady(pace, 100+HINT_GAP_DAYS-1, loadedAt+HINT_QUIET_MS), false, 'before thirty game days');
+ assert.equal(hintReady(pace, 100+HINT_GAP_DAYS, loadedAt+HINT_QUIET_MS), true, 'both boundaries met');
+ assert.equal(hintReady(pace, 100+HINT_GAP_DAYS+10, loadedAt+HINT_QUIET_MS+10), true);
 });
 
 test('helpParagraphs stays synced with live simulation constants', () => {

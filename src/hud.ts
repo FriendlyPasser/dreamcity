@@ -20,7 +20,7 @@ import { cycle, type Spot } from './blockers';
 import { formatTrends } from './trends';
 import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts } from './progress';
 import { DEFAULT_CITY_NAME, cityShown } from './goals';
-import { dueHints, type Hint } from './hints';
+import { dueHints, hintReady, type Hint, type HintPace } from './hints';
 import { FESTIVALS, FESTIVAL_DAYS, festivalChip, festivalOn, liveliness, nextFestival } from './festivals';
 import type { Tool, Layer } from './tools';
 import type { Facility, Edit, EditResult } from './edits';
@@ -123,7 +123,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
   const maxBudgetPct=!sim.free&&sim.austerity.active?100:150;
   for(const k of SERVICE_KINDS){const v=Math.min(Math.round(serviceBudget(sim,k)*100),maxBudgetPct);const inp=$<HTMLInputElement>(`[data-budget="${k}"]`);inp.max=String(maxBudgetPct);inp.value=String(v);$(`#budget-${k}`).textContent=`${v}%`;}
   $('#tourists').textContent=sim.tourists?zh`岗位 · 游客 ${sim.tourists}/天`:zh('岗位');
-  $('#tourists').title=airportIn(city)?zh`含机场客运 · 运力上限 ${PASSENGER_SITES.airport.cap} 人/天（实际受景点吸引力限制）`:zh('每天来城里逛逛的旅客');
+  $('#tourists').title=sim.tourists?airportIn(city)?zh`含机场客运 · 运力上限 ${PASSENGER_SITES.airport.cap} 人/天（实际受景点吸引力限制）`:zh('每天来城里逛逛的旅客'):'';
   const funding=fundingOf(sim);
   for(const k of FUNDING_KEYS){const sel=$<HTMLSelectElement>(`[data-funding="${k}"]`);sel.value=funding[k];sel.disabled=sim.austerity.active;}
   $('#funding-status').hidden=!sim.austerity.active;
@@ -267,7 +267,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
  const HINTS_KEY='dreamcity.hints';
  const seenHints=readSeenHints(()=>localStorage.getItem(HINTS_KEY));
  const saveSeenHints=()=>{try{localStorage.setItem(HINTS_KEY,JSON.stringify([...seenHints]));}catch{}};
- let inDemo=true,foodLowDays=0,activeHint:Hint|null=null;
+ let inDemo=true,foodLowDays=0,activeHint:Hint|null=null,hintPace:HintPace={loadedAt:performance.now(),closedDay:null,closedAt:null};
  function updateGuide(){guideStep();placeBuildingCard();}
  function guideStep(){const {city,sim,analysis,speed,lastSpeed,stress,expandView,photo,celebrating}=state();
   const card=$('#guide'),actions=$('#guide-actions'),skip=$('#guide-skip');
@@ -285,8 +285,16 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
    return;
   }
   const suppressed=inDemo||stress||photo||celebrating||expandView||!!sim.pendingEvent||document.querySelector('dialog[open]')!==null;
-  const next=suppressed?null:dueHints({city,sim,analysis,seen:seenHints,foodLowDays,demo:inDemo})[0]??null;
-  activeHint=next;
+  const due=dueHints({city,sim,analysis,seen:seenHints,foodLowDays,demo:inDemo});
+  const active=activeHint;
+  if(active&&!due.some(h=>h.id===active.id)){hintPace.closedDay=sim.day;hintPace.closedAt=performance.now();activeHint=null;}
+  let next:Hint|null=null;
+  if(!suppressed){
+   const keep=activeHint;
+   if(keep)next=keep;
+   else if(hintReady(hintPace,sim.day,performance.now()))next=due[0]??null;
+   activeHint=next;
+  }
   if(!next){card.hidden=true;actions.hidden=true;return;}
   card.hidden=false;actions.hidden=false;skip.textContent=zh('知道了');skip.setAttribute('aria-label',zh('知道了，不再提示这条'));
   $('#guide-step').textContent=zh('城市提示');$('#guide-title').textContent=next.title;$('#guide-body').textContent=next.body;$('#guide-go').textContent=`${next.goLabel} ›`;
@@ -316,17 +324,17 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
  function bindGuide(){$('#guide-skip').onclick=()=>{const {sim}=state();if(sim.tutorial>=0&&sim.tutorial<TUTORIAL.length){edit({t:'tutorial',step:-1});updateGuide();status(zh('已跳过引导。随时可以在顶栏「设置」里重新打开。'));return;}if(activeHint){seenHints.add(activeHint.id);saveSeenHints();updateGuide();}};
  $('#guide-go').onclick=()=>{const h=activeHint;if(!h)return;seenHints.add(h.id);saveSeenHints();const t=h.target;if(t.tool)selectTool(t.tool);if(t.service)selectService(t.service);if(t.layer&&t.layer!=='none'){clearServicePreview();setLayer(t.layer,true);}if(t.expand)setExpandView(true);if(t.spot)locate(t.spot,t.what);else status(zh`已打开：${t.what}`);updateGuide();};
  $('#guide-again').onclick=()=>{const {sim}=state();if(sim.tutorial>=0)return;edit({t:'tutorial',step:0});updateGuide();status(zh('新手引导已打开，已完成的步骤会自动跳过。'));};
- $('#hints-again').onclick=()=>{seenHints.clear();saveSeenHints();updateGuide();status(zh('已重置城市提示：接下来遇到相关情况会重新提醒。'));};
+ $('#hints-again').onclick=()=>{seenHints.clear();saveSeenHints();hintPace.closedDay=null;hintPace.closedAt=null;updateGuide();status(zh('已重置城市提示：接下来遇到相关情况会重新提醒。'));};
  }
  return {status,dismissStatus,fail,updateHud,hudFrame,update,updateGuide,updateAlerts,paintProblems,industryInput,festNotice,
   bindTrends,bindDemandTips,bindGuide,
   snapshot:(s:Snapshot,now:number)=>numbers.snapshot(state().sim,s,now),
   foodDays:(days:number)=>{foodLowDays=lowFoodDays(foodLowDays,days,state().sim.food);},
-  reset:()=>{foodLowDays=0;activeHint=null;focus=null;cursor.clear();numbers.reset(state().sim);},
+  reset:()=>{foodLowDays=0;activeHint=null;hintPace={loadedAt:performance.now(),closedDay:null,closedAt:null};focus=null;cursor.clear();numbers.reset(state().sim);},
   focus:(spot:Spot)=>{focus={spot,at:performance.now()};},
   setDemo:(demo:boolean)=>{inDemo=demo;},
   snapMoney:()=>{numbers.fromMoney=state().sim.money;},
   get numberDuration(){return numbers.ms;},
-  hints:()=>({active:activeHint?.id??null,seen:[...seenHints],inDemo,foodLowDays})
+  hints:()=>{const {city,sim,analysis}=state();return {active:activeHint?.id??null,seen:[...seenHints],inDemo,foodLowDays,due:dueHints({city,sim,analysis,seen:seenHints,foodLowDays,demo:inDemo}).map(h=>h.id),pace:{...hintPace}};}
  };
 }
