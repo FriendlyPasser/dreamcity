@@ -8,7 +8,7 @@ test('空驶地铁：在地图上查步行覆盖，换站后更新住宅与岗�
  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('河谷通勤测试城');
  await game.settled();
  await page.keyboard.press('Escape');
- for (let i = 0; i < 8 && await page.locator('#guide-skip').isVisible(); i++) await page.click('#guide-skip');
+ for (let i = 0; i < 8 && await page.locator('#guide:not([hidden]) #guide-skip').isVisible(); i++) await page.click('#guide-skip');
  await game.look(159, 128, .9);
  await game.tool('select');
  await page.click('#rail-bus');

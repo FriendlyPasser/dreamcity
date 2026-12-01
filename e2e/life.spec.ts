@@ -10,7 +10,7 @@ test('生活的小人：清晨孩子去学校、午后公园老人、减弱动�
  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('春风街区');
  await game.settled();
  const speed = await game.speed(); if (speed !== '0') await page.click(`[data-speed="${speed}"]`);
- for (let i = 0; i < 8 && await page.locator('#guide-skip').isVisible(); i++) await page.click('#guide-skip');
+ for (let i = 0; i < 8 && await page.locator('#guide:not([hidden]) #guide-skip').isVisible(); i++) await page.click('#guide-skip');
  await game.dc(d => d.setTime(8/24)); await game.look(124, 125, 1.7);
  await expect.poll(() => game.dc(d => d.pedestrians.child)).toBeGreaterThan(0);
  const child = await game.dc(d => d.pedestrianSpots.find((p: any) => p.kind === 'child'));
@@ -36,7 +36,7 @@ test('年度小结：真实经营十八个月的账本 @layout', async ({ page, 
  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('春风街区'); await game.settled();
  const speed = await game.speed(); if (speed !== '0') await page.click(`[data-speed="${speed}"]`);
  await page.keyboard.press('Escape');
- for (let i = 0; i < 8 && await page.locator('#guide-skip').isVisible(); i++) await page.click('#guide-skip');
+ for (let i = 0; i < 8 && await page.locator('#guide:not([hidden]) #guide-skip').isVisible(); i++) await page.click('#guide-skip');
  await expect(page.locator('[data-alert="yearbook"]')).toBeVisible();
  await page.screenshot({ path: info.outputPath('annual-notice.png') });
  await page.click('[data-alert="yearbook"]');

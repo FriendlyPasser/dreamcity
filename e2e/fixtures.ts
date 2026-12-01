@@ -55,7 +55,7 @@ export class Game {
       return d.sim.pop === 0 && d.list().every((b: Hook) => b.wild);
     }, null, { timeout: 30_000 });
   }
-  async openSettings() { if (await this.page.locator('#drawer-settings').isHidden()) await this.page.click('#btn-settings'); await expect(this.page.locator('#drawer-settings')).toBeVisible(); }
+  async openSettings() { if (await this.page.locator('#drawer-settings:not([hidden])').isHidden()) await this.page.click('#btn-settings'); await expect(this.page.locator('#drawer-settings')).toBeVisible(); }
 }
 
 export const viewport = (page: Page) => page.viewportSize()!;

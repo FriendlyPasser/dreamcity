@@ -45,9 +45,10 @@ test('rapid open-close of a drawer ends fully open or fully out of the way', asy
 
 test('choosing a tool eases the tool panel to its new height', async ({ page, game }) => {
   await game.boot();
+  await page.locator('.tool-context').evaluate(ctx => { const animate = ctx.animate.bind(ctx), ids: string[] = []; (window as any).morphs = ids; ctx.animate = (k, o) => { ids.push(String((o as KeyframeAnimationOptions)?.id)); return animate(k, o); }; });
   await page.click('[data-tool="zoneR"]');
-  expect(await page.locator('.tool-context').evaluate(e => e.getAnimations().some(a => a.id === 'morph-height'))).toBe(true);
   await expect(page.locator('#densities')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).morphs)).toContain('morph-height');
 });
 
 test('reduced motion opens and closes panels at once', async ({ page, game }) => {

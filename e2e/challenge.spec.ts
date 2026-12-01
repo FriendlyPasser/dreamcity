@@ -7,7 +7,7 @@ test('公交之城：客流进度和空驶线路在地图旁可见', async ({ pa
  await page.locator('#import-file').setInputFiles({ name: 'bus-challenge.json', mimeType: 'application/json', buffer: Buffer.from(emptyBusChallenge()) });
  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('公交客流观察');
  await game.settled();
- for (let i = 0; i < 8 && await page.locator('#guide-skip').isVisible(); i++) await page.click('#guide-skip');
+ for (let i = 0; i < 8 && await page.locator('#guide:not([hidden]) #guide-skip').isVisible(); i++) await page.click('#guide-skip');
  await game.openSettings();
  await expect(page.locator('#challenge-note')).toContainText('有客流的线路 0/2');
  await page.screenshot({ path: test.info().outputPath('bus-city-ridership-progress.png') });
