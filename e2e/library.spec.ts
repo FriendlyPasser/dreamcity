@@ -57,7 +57,7 @@ test('图书馆：公共服务选择器、实建与住宅助学卡适配四种�
  expect(money-(await game.state()).money).toBe(1500);
  await settleBuildingCards(page);
  if (compact) await page.keyboard.press('h');
- await game.tool('select'); await game.clickTile(site.x, site.y);
+ await game.tool('select'); await game.look(site.x+1, site.y+1, 1.4); await game.clickTile(site.x, site.y);
  await expect(page.locator('#card-body')).toContainText('没有学校不会提高教育程度');
  await expect(page.locator('#card-body')).toContainText('最高 +2 个百分点');
  await page.screenshot({ path: info.outputPath('library-card.png') });

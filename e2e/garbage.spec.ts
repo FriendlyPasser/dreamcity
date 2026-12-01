@@ -39,7 +39,12 @@ test('垃圾：分类、预算、图层、四种设施与卡片 @layout',async({
  await expect(page.locator('#layer-legend-high')).toHaveText('积存');
  const layer=page.locator('[data-info="layer:garbage"]');await expect(layer).toHaveAttribute('aria-pressed','true');await layer.click();
  const landfill=await game.dc(d=>d.list().find((b:any)=>b.kind==='landfill'));
- await game.tool('select');await game.look(landfill.x+1.5,landfill.y+1.5,1.2);const vp=page.viewportSize()!;await page.mouse.click(vp.width/2,vp.height/2);
+ await game.tool('select');
+ if(await page.locator('#guide:not([hidden]) #guide-skip').isVisible())await page.locator('#guide-skip').click();
+ const compact=(page.viewportSize()?.width??0)<1100;
+ if(compact)await page.keyboard.press('h');
+ await game.look(landfill.x+1.5,landfill.y+1.5,1.2);await game.clickTile(landfill.x+1,landfill.y+1);
+ if(compact)await page.keyboard.press('h');
  await expect(page.locator('#card-body')).toContainText('累计填埋');await expect(page.locator('#card-body')).toContainText('今天处理');
  await page.screenshot({path:info.outputPath('garbage-card.png')});
  if(info.project.name==='1440x900'){

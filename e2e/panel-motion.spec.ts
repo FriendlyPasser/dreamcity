@@ -60,3 +60,17 @@ test('reduced motion opens and closes panels at once', async ({ page, game }) =>
   await page.click('[data-tool="zoneR"]');
   expect(await page.locator('.tool-context').evaluate(e => e.getAnimations().length)).toBe(0);
 });
+
+test('switching back to browse does not let the shrinking tool panel swallow map clicks', async ({ page, game }) => {
+  await game.boot();
+  await game.tool('service');
+  const tall = (await page.locator('.tool-context').boundingBox())!;
+  await game.tool('select');
+  const x = tall.x + tall.width / 2, y = tall.y + Math.min(tall.height - 24, Math.max(120, tall.height * 0.45));
+  const hit = await page.evaluate(({ x, y }) => {
+    const t = document.elementFromPoint(x, y);
+    return t?.closest('.tool-context') ? (t.id || (t as HTMLElement).className || t.tagName) : 'map';
+  }, { x, y });
+  expect(hit, 'the receding public panel must not cover the map').toBe('map');
+});
+
