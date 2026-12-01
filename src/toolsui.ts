@@ -37,6 +37,7 @@ import { toggleStop, draftLine, draftPlan, draftText, lineListHtml, laneCostTag,
 import { emptyLine, inspectLine } from './transitinspect';
 import { lanePlan, trackPlan, LANE_LEVEL, isTrackRoad, MODES } from './transit';
 import type { LinePlan } from './transit';
+import { fadeIn, morphHeight } from './motion';
 import type { EditLedger } from './confirm';
 
 export const facilityGroup=(k:Facility)=>isWaste(k)?'garbage':isCulture(k)?'culture':isClean(k)?'energy':'services';
@@ -438,7 +439,12 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   act({t:'expand',block:k});actions.changed();refreshExpand();paintHover();}
  $('#expand-open').onclick=()=>setExpandView(true);
  $('#expand-done').onclick=()=>setExpandView(false);
+ // The tool panel eases to its new height and the tool name fades in (#278).
  function selectTool(t:Tool){
+  const ctx=$('.tool-context'),head=$('#tool-context-head'),renamed=TOOL_INFO[t].label!==$('#tool-name').textContent;
+  morphHeight(ctx,()=>pickToolNow(t));if(renamed)fadeIn(head);
+ }
+ function pickToolNow(t:Tool){
   setEyedropper(false);
   if(t!=='select'&&view.expandView){view.expandView=false;$('#expand-bar').hidden=true;}
   if(t!==view.tool)view.payInParts=false;

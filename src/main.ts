@@ -66,7 +66,7 @@ import { mountShell } from './shell';
 import { challengeById } from './challenges';
 import { paintLocks, paintChallengeNote } from './challengeui';
 import { type Draft, type TransitMode } from './transitui';
-import type { LinePlan } from './transit';
+import type { LinePlan } from './transit'; import { easeCard, popFrom, readCard, trackPointer } from './motion';
 import { startView } from './terrain'; import { paperLayer } from './paper'; import { hazeLayer } from './haze'; import { scenarioCenter } from './scenarios'; import { paintScenario, scenarioDialog } from './scenarioui';
 let resZone:Zone=1,indZone:Zone=3,roadLevel:RoadLevel=1;
 // The 树木 tool's option (#78): -1 a street tree, else a DECORS index.
@@ -311,14 +311,14 @@ autoBuild=AutoBuildUI(()=>({city,sim,speed,seq:ledger.sentSeq,analysis}),edit);
 function mapChanged(){scene.cityVersion++;groundChunks.markChanges();if(tool==='service')refreshUnlocks();render();}
 const changed=mapChanged;
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;}
-let cardMonth:SimState['buildingMonth']=null;
+let cardMonth:SimState['buildingMonth']=null;trackPointer();function openCard(){const card=$('#building-card'),opening=card.hidden;card.hidden=false;placeBuildingCard();if(opening)popFrom(card);}
 function districtCard(b:Building){syncDistrictCard($('#card-body'),city,b,analysis?.districts??[],sim.districtNames,(block,name)=>{const r=edit({t:'districtName',block,name});if(r.ok){saves.autoSave();scene.paintStreetNames();status(zh('町名已保存。'));}else if(r.msg)fail(r.msg);});}
-function showBuildingCard(b:Building){const body=$('#card-body'),same=selectedId===b.id,moreOpen=same&&!!body.querySelector<HTMLDetailsElement>('details.card-more')?.open,libraryOpen=same&&!!body.querySelector<HTMLDetailsElement>('.home-library details')?.open;selectedId=b.id;selectedLot=null;selectedStreet=null;cardMonth=sim.buildingMonth;body.innerHTML=settledBuildingCard(b,cardMonth)+(b.kind==='landfill'&&(b.fill??0)>=GARBAGE.landfillCap?`<button type="button" id="landfill-park" class="btn-text">${zh`改造成公园 · ${sim.free?zh('免费'):`¥${GARBAGE.conversion}`}`}</button>`:'');if(moreOpen){const d=body.querySelector<HTMLDetailsElement>('details.card-more');if(d)d.open=true;}if(libraryOpen){const d=body.querySelector<HTMLDetailsElement>('.home-library details');if(d)d.open=true;}districtCard(b);const convert=document.querySelector<HTMLButtonElement>('#landfill-park');if(convert)convert.onclick=()=>{const result=toolsUI.act({t:'landfillPark',id:b.id});if(result.ok){changed();showBuildingCard(city.at(b.x,b.y)!);}else fail(result.msg??zh('暂时无法改造。'));};const card=$('#building-card');card.hidden=false;placeBuildingCard();}
+function showBuildingCard(b:Building){const body=$('#card-body'),same=selectedId===b.id,moreOpen=same&&!!body.querySelector<HTMLDetailsElement>('details.card-more')?.open,libraryOpen=same&&!!body.querySelector<HTMLDetailsElement>('.home-library details')?.open;const before=same&&!$('#building-card').hidden?readCard(body):null;selectedId=b.id;selectedLot=null;selectedStreet=null;cardMonth=sim.buildingMonth;body.innerHTML=settledBuildingCard(b,cardMonth)+(b.kind==='landfill'&&(b.fill??0)>=GARBAGE.landfillCap?`<button type="button" id="landfill-park" class="btn-text">${zh`改造成公园 · ${sim.free?zh('免费'):`¥${GARBAGE.conversion}`}`}</button>`:'');if(moreOpen){const d=body.querySelector<HTMLDetailsElement>('details.card-more');if(d)d.open=true;}if(libraryOpen){const d=body.querySelector<HTMLDetailsElement>('.home-library details');if(d)d.open=true;}districtCard(b);const convert=document.querySelector<HTMLButtonElement>('#landfill-park');if(convert)convert.onclick=()=>{const result=toolsUI.act({t:'landfillPark',id:b.id});if(result.ok){changed();showBuildingCard(city.at(b.x,b.y)!);}else fail(result.msg??zh('暂时无法改造。'));};openCard();if(before)easeCard(body,before);}
 function placeBuildingCard(){const card=$('#building-card'),g=$('#guide');if(card.hidden)return;if(g.hidden||innerWidth<=760){card.style.top='';card.style.maxHeight='';return;}
  const top=Math.round(g.getBoundingClientRect().bottom+12);card.style.top=`${top}px`;card.style.maxHeight=`${Math.max(160,innerHeight-top-140)}px`;}
 function showLotCard(x:number,y:number){const r=inspectLot(city,sim,analysis,x,y);if(!r)return false;selectedId=null;selectedStreet=null;selectedLot={x,y};
  $('#card-body').innerHTML=`<div class="panel-title">${r.title}<small>${x}, ${y}</small></div><div class="eyebrow">${r.ok?zh('可以生长'):zh('为什么不生长')}</div><ul class="reasons${r.ok?' ok':''}">${r.reasons.map(t=>`<li>${t}</li>`).join('')}</ul>`;
- $('#building-card').hidden=false;placeBuildingCard();return true;}
+ openCard();return true;}
 const STREET_KIND:{[k:number]:string}={1:zh('街道'),2:zh('小路'),3:zh('大道')};
 function showStreetCard(x:number,y:number){
  const map=streetsOf(city,sim.streets),s=streetAt(map,x,y,city.size);if(!s)return false;
@@ -328,7 +328,7 @@ function showStreetCard(x:number,y:number){
  $('#card-body').innerHTML=`<div class="panel-title">${s.name}<small>${STREET_KIND[s.level]??zh('道路')}</small></div><label class="row city-name-row">${zh`街名`} <input id="street-name" type="text" maxlength="16" value="${(keep??s.name).replace(/"/g,'&quot;')}" autocomplete="off" spellcheck="false" placeholder="${s.auto}" title="${zh`改过的名字会记进存档；留空则恢复自动生成的名字`}"></label>${hint}`;
  const input=$('#street-name') as HTMLInputElement;
  input.addEventListener('change',()=>{const r=edit({t:'street',at:s.anchor,axis:s.axis,name:input.value});if(r.msg)status(r.msg);saves.autoSave();scene.paintStreetNames(true);showStreetCard(x,y);});
- $('#building-card').hidden=false;placeBuildingCard();return true;
+ openCard();return true;
 }
 function refreshBuildingCard(){if(selectedStreet){if(document.activeElement?.id==='street-name')return;const n=city.size,s=selectedStreet;if(!showStreetCard(s.at%n,(s.at/n)|0))hideBuildingCard();return;}if(selectedLot){if(!showLotCard(selectedLot.x,selectedLot.y)){const b=city.buildings.get(city.cells[selectedLot.y*city.size+selectedLot.x]);if(b)showBuildingCard(b);else hideBuildingCard();}return;}if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}if(cardMonth!==sim.buildingMonth&&!document.activeElement?.closest('#district-card'))showBuildingCard(b);else districtCard(b);}
 $('#card-close').onclick=()=>hideBuildingCard();
