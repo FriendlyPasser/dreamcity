@@ -101,6 +101,21 @@ test('worker settlement records monthly money totals and daily average output, f
  assert.equal(monthLabel(360), '建城第 2 年 · 9 月');
 });
 
+test('a saved farm report replaces its obsolete foot traffic warning with its recorded staffing', () => {
+ const { city, sim } = district();
+ const farm = city.place('farm', 4, 13)!;
+ sim.day = 30;
+ settleBuildingMonth(city, sim, analyze(city, sim));
+ const month = sim.buildingMonth!, report = month.reports[farm.id];
+ report.why = ['quiet'];
+ const { sim: restored } = readSave(toStored({ city: city.serialize(), sim, savedAt: 1 }));
+ const html = settledBuildingCard(farm, restored.buildingMonth);
+ assert.match(html, /缺少工人<\/span><b>0 \/ 12<\/b>/);
+ assert.doesNotMatch(html, /客流不足/);
+ report.filled = report.jobs;
+ assert.doesNotMatch(settledBuildingCard(farm, month), /缺少工人|客流不足/);
+});
+
 test('partial-month averages use counted days and loss uses the whole month rather than the last day', () => {
  const { city, sim, forest, shop } = district(), a = analyze(city, sim);
  const firm = a.econ.firms.get(shop.id)!;

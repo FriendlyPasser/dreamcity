@@ -9,6 +9,7 @@ import { SimHost, type Snapshot } from '../src/simhost';
 function corridor() {
  const city = new City(64), state = newState(7), row = 20*city.size;
  for (let x = 2; x <= 62; x++) city.roads[row+x] = 1;
+ city.place('highrise', 12, 18, 0, 0, { w: 2, d: 2, floors: 4 });
  const farm = city.place('farm', 3, 21, 0, 0, { w: 2, d: 2, floors: 1 })!;
  const near = city.place('factory', 8, 21, 0, 0, { w: 1, d: 1, floors: 1 })!;
  const far = city.place('factory', 56, 21, 0, 0, { w: 1, d: 1, floors: 1 })!;

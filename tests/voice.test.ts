@@ -21,7 +21,7 @@ const CLAIM: Partial<Record<Why, (r: BuildingReport) => boolean>> = {
  park: r => r.coverage.park < .15, smog: r => r.pollution > .35, smogShop: r => r.pollution > .4, noise: r => r.noise > .4,
  commute: r => r.commute !== null && r.commute > 25, noFood: r => !!r.food && r.food.share < .95, noStock: r => !!r.food && r.food.share < .95,
  noCrops: r => !!r.food && r.food.share < .95, noJob: r => !!r.employment?.jobless, stranded: r => !!r.employment?.jobless || r.commute === Infinity,
- quiet: r => r.landValue < .35, movingIn: r => r.occ < .35, vacant: r => r.occ < .35,
+ quiet: r => r.landValue < .35, farmWorkers: r => r.filled !== null && r.filled < r.jobs, movingIn: r => r.occ < .35, vacant: r => r.occ < .35,
 };
 function checkCity(c: City, s: SimState, a: Analysis) {
  let n = 0; const names = cityNames(c, s.streets);
@@ -43,7 +43,7 @@ test('every reason and every kind of building has at least three lines, in the #
   ...(['noFood', 'cutoff', 'noMigrants', 'safety', 'police', 'fire', 'care', 'school', 'clinic', 'overload', 'park', 'noise', 'stranded', 'noJob', 'commute', 'gloomy', 'movingIn', 'noDaily', 'noAppl', 'poor'] as Why[]).map(w => [w, ['home']] as [Why, Voice[]]),
   ['noStock', ['shop']], ['noCrops', ['mill']], ['noWood', ['mill']], ['noParts', ['mill']], ['surplus', ['farm', 'forest']], ['smogShop', ['shop']], ['taxShop', ['shop']], ['loss', ['shop', 'mill', 'farm', 'forest']],
   ['noPower', ['home', 'shop', 'mill', 'farm', 'forest']], ['lowPower', ['home', 'shop', 'mill', 'farm', 'forest']],
-  ['smog', ['home', 'mill', 'farm', 'forest']], ['tax', ['home', 'mill', 'farm', 'forest']], ['quiet', ['shop', 'mill', 'farm', 'forest']], ['vacant', ['shop', 'mill', 'farm', 'forest']],
+  ['smog', ['home', 'mill', 'farm', 'forest']], ['tax', ['home', 'mill', 'farm', 'forest']], ['quiet', ['shop', 'mill', 'forest']], ['farmWorkers', ['farm']], ['vacant', ['shop', 'mill', 'farm', 'forest']],
  ];
  assert.deepEqual(new Set(reach.map(([w]) => w)), new Set(Object.keys(SAYS)), 'every tag is listed');
  for (const [w, vs] of reach) for (const v of vs) { const l = linesOf(w, v); assert.ok(l.length >= 3, `${w}/${v}`); all.push(...l); }
@@ -112,10 +112,9 @@ test('the demo district: good days in every voice, and every sentence agrees wit
  const good = new Set<Voice>();
  for (const b of c.buildings.values()) { const { r } = card(c, s, a, b); if (!r.why.length && ZONE_OF[b.kind] > 0) good.add(voiceOf(r.zone)!); }
  for (const v of ['home', 'shop', 'farm'] as Voice[]) assert.ok(good.has(v), `a ${v} on a good day`);
- // Its workshops sit where land is cheap: they say so in a workshop's voice.
+ // Its workshops sit where land is cheap. A supply or profit problem can take priority.
  const mill = [...c.buildings.values()].find(b => b.kind === 'factory')!;
- assert.equal(card(c, s, a, mill).r.why[0], 'quiet');
- assert.ok(linesOf('quiet', 'mill').includes(card(c, s, a, mill).line!));
+ assert.ok(card(c, s, a, mill).r.why.includes('quiet'));
  // A thriving home keeps its voice without a summary placeholder.
  const home = [...c.buildings.values()].find(b => b.kind === 'home' && !card(c, s, a, b).r.why.length)!;
  const { html, line } = card(c, s, a, home);
