@@ -10,7 +10,7 @@ export type RawTruck = { id: number; factory: number; commodity: ChainId; amount
 export type RawFreightState = { nextId: number; trucks: RawTruck[]; stock: { factory: number; materials: Materials }[] };
 export const noRawFreight = (): RawFreightState => ({ nextId: 1, trucks: [], stock: [] });
 
-const TRAVEL_PER_DAY = 32; // Free-flow street tiles per simulated day.
+const TRAVEL_PER_DAY = 2; // Free-flow street tiles per simulated day.
 const EPSILON = 1e-9;
 type Routes = { paths: Map<number, number[] | null>; cost: Float32Array };
 const ROUTES = new WeakMap<Int32Array, Routes>();
@@ -28,12 +28,12 @@ function route(city: City, comp: Int32Array, from: number, to: number) {
  return routes.paths.get(key) ?? null;
 }
 
-function followsRoad(city: City, path: number[], from: number) {
- if (!motorRoad(city.roads[path[from]])) return false;
- for (let i = from+1; i < path.length; i++) {
-  if (!motorRoad(city.roads[path[i]]) || !roadConnected(city, path[i-1], path[i])) return false;
+// The first tile from which the rest of the assigned route is still driveable.
+function firstConnectedTile(city: City, path: number[]) {
+ for (let i = path.length-1; i >= 0; i--) {
+  if (!motorRoad(city.roads[path[i]]) || (i+1 < path.length && !roadConnected(city, path[i], path[i+1]))) return i+1;
  }
- return true;
+ return 0;
 }
 
 function portPath(ports: ReturnType<typeof freightPortRoutes>, to: number) {
@@ -78,6 +78,7 @@ export function rawInTransit(trucks: readonly RawTruck[]): ExtraRaw {
 
 export function receiveRaw(city: City, freight: RawFreightState, access: Int32Array, comp: Int32Array, advance: boolean) {
  const stock = new Map<number, Materials>(), trucks: RawTruck[] = [], flow = new Float32Array(comp.length);
+ const routeStarts = new Map<number[], number>();
  for (const s of freight.stock) {
   const kind = city.buildings.get(s.factory)?.kind;
   if (kind === 'factory' || kind === 'lab') stock.set(s.factory, { ...s.materials });
@@ -88,7 +89,12 @@ export function receiveRaw(city: City, freight: RawFreightState, access: Int32Ar
   if (!factory || factory.kind !== (truck.commodity === 'appl' ? 'lab' : 'factory')) continue;
   const target = buildingAccess(city, factory, access), i = Math.floor(truck.position), from = truck.path[i];
   if (target < 0 || comp[target] !== comp[from]) continue;
-  if (truck.path.at(-1) !== target || !followsRoad(city, truck.path, i)) {
+  let start = routeStarts.get(truck.path);
+  if (start === undefined) {
+   start = firstConnectedTile(city, truck.path);
+   routeStarts.set(truck.path, start);
+  }
+  if (truck.path.at(-1) !== target || i < start) {
    const path = route(city, comp, from, target);
    if (path) trucks.push({ ...truck, path, position: 0 });
    continue;

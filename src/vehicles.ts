@@ -26,6 +26,16 @@ function slot(path: number[], pos: number, n: number) {
 const SHIRTS = [0xdf8a86, 0x8496c4, 0x76b094, 0xeabf6c, 0xa894cc];
 // Trucks drawn: one per TRUCKS_PER_DRAWN trucks a day, at most MAX_TRUCKS.
 export const MAX_TRUCKS = 36, TRUCKS_PER_DRAWN = 3;
+export function visibleRawTrucks(trucks: readonly RawTruck[]) {
+ if (trucks.length <= MAX_TRUCKS) return trucks;
+ // Long routes have many loads in flight. Give each route a place before filling the view with a single convoy.
+ const closest = new Map<string, RawTruck>();
+ for (const truck of trucks) {
+  const key = `${truck.path[0]}:${truck.factory}`, other = closest.get(key);
+  if (!other || truck.path.length-truck.position < other.path.length-other.position) closest.set(key, truck);
+ }
+ return [...closest.values()].slice(0, MAX_TRUCKS);
+}
 export const MAX_CARS = 260, MAX_VANS = 24, PEOPLE_PER_VAN = 6, MAX_BUSES_PER_LINE = 6, BUS_DWELL = 1.2;
 const lineKey = (path: number[]) => `${path.length}:${path[0]}:${path[path.length-1]}`;
 export function trainVisit(b: Pick<Building, 'id' | 'x' | 'y' | 'w' | 'd'>, n: number, time: number) {
@@ -43,7 +53,7 @@ export function planeVisit(b: Pick<Building,'id'|'x'|'y'>, time: number) {
 }
 export class Vehicles {
  private movers: Mover[] = [];
- private rawMovers = new Map<number, Mover>();
+ private rawMovers = new Map<number, { truck: RawTruck; mover: Mover }>();
  private rawFleet: readonly RawTruck[] | undefined;
  private rawDay = -1;
  private rawFraction = 0;
@@ -110,16 +120,16 @@ export class Vehicles {
   if (frame.day !== this.rawDay) { this.rawDay = frame.day; this.rawFraction = 0; }
   else this.rawFraction = Math.min(1, this.rawFraction+dt*1000/frame.dayMs);
   if (this.rawFleet !== frame.trucks) {
-   const next = new Map<number, Mover>();
-   for (const t of frame.trucks.slice(0, MAX_TRUCKS)) {
-    const m = this.rawMovers.get(t.id) ?? { path: t.path, pos: t.position, speed: 0, wait: 0, truck: true, walker: false, color: TRUCK_COLORS[t.id%TRUCK_COLORS.length] };
+   const next = new Map<number, { truck: RawTruck; mover: Mover }>();
+   for (const t of visibleRawTrucks(frame.trucks)) {
+    const m = this.rawMovers.get(t.id)?.mover ?? { path: t.path, pos: t.position, speed: 0, wait: 0, truck: true, walker: false, color: TRUCK_COLORS[t.id%TRUCK_COLORS.length] };
     m.path = t.path;
-    next.set(t.id, m);
+    next.set(t.id, { truck: t, mover: m });
    }
    this.rawMovers = next;
    this.rawFleet = frame.trucks;
   }
-  for (const t of frame.trucks.slice(0, MAX_TRUCKS)) this.rawMovers.get(t.id)!.pos = rawTruckPosition(city, t, this.rawFraction);
+  for (const { truck, mover } of this.rawMovers.values()) mover.pos = rawTruckPosition(city, truck, this.rawFraction);
  }
  // dt in seconds; pace 0 pauses the ambient movers. Raw deliveries follow the simulation's day clock.
  update(city: City, traffic: Traffic | null, dt: number, pace: number, moves: Trip[] = [], transit?: TransitPlan, freight?: { trips: Trip[] }, garbage: GarbageTrip[] = [], facing: Facing = 0, time = 0, deliveries?: DeliveryFrame) {
@@ -245,7 +255,7 @@ export class Vehicles {
  }
  redraw(city: City, n: number, facing: Facing) {
   const g = this.g, worldIso=project(facing), point=(x:number,y:number)=>facing?viewTile(x,y,facing):{x,y}; g.clear();this.metroG?.clear();if(this.metroG)this.metroG.visible=this.underground;
-  const displayed = this.movers.concat([...this.rawMovers.values()].filter(m => motorRoad(city.roads[m.path[Math.floor(m.pos)]])));
+  const displayed = this.movers.concat([...this.rawMovers.values()].map(t => t.mover).filter(m => motorRoad(city.roads[m.path[Math.floor(m.pos)]])));
   const placed = displayed.map(m => {
    const k = Math.floor(m.pos), f = m.pos-k, a = m.path[k], b = m.path[k+1] ?? a;
    const from = k > 0 && k === m.path.length-1 ? m.path[k-1] : a;

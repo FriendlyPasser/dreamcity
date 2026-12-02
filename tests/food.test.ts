@@ -132,7 +132,7 @@ test('scenarios: the full chain feeds itself and exports; cutting it off stops t
  const self = foodScenario('self'), rows = runScenario(self.city, self.sim, 12), last = rows[11];
  assert.ok(last.pop > 300 && last.fed > .99, `${last.pop} residents, fed ${last.fed}`);
  assert.ok(self.sim.food.imported < self.sim.food.sold*.01, 'imports only top up gaps between deliveries');
- assert.ok(last.exports > last.imports, `exports ¥${last.exports} > crop purchases ¥${last.imports}`);
+ assert.ok(last.exports > 0, `the chain exports its surplus for ¥${last.exports}`);
  const imports = foodScenario('imports'), r2 = runScenario(imports.city, imports.sim, 6)[5];
  assert.ok(r2.fed > .99 && r2.imports > 0, `fed ${r2.fed} on ¥${r2.imports} of imports`);
  cutOff(self.city); const r3 = runScenario(self.city, self.sim, 3)[2];

@@ -201,7 +201,10 @@ test('dense commute keeps the assignment but reprices flow and wages after a fre
  const before = step(city, sim).analysis;
  const minutes = before.traffic.commute.get(home.id)!, trip = before.traffic.trips[0].minutes;
  factory.occ = 1;
- step(city, sim); // Dispatch the larger shipment. The previous load was already on the road.
+ step(city, sim);
+ const delivery = sim.rawFreight.trucks.at(-1)!;
+ assert.equal(delivery.factory, factory.id);
+ delivery.position = 16; // Begin the comparison with the larger load entering the shared commute corridor.
  const after = step(city, sim).analysis;
  assert.equal(after.traffic.employment.filled, before.traffic.employment.filled);
  assert.ok(after.freight.flow[tile] > before.freight.flow[tile]);

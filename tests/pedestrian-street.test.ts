@@ -109,6 +109,7 @@ test('only motor roads deliver raw material, and disconnected promenade district
  assert.equal(cut.share.get(home.id), 0);
  city.roads.fill(1, at(2), at(24));
  assert.equal(step(city, sim).analysis.food.share.get(home.id), 0);
+ assert.equal(step(city, sim).analysis.food.share.get(home.id), 0);
  assert.ok(step(city, sim).analysis.food.share.get(home.id)! > 0);
  assert.equal(cut.stats.imported, 0);
 });
