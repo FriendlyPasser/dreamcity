@@ -192,9 +192,11 @@ export function austerityTrim(city: City, sim: SimState, a: Analysis): Edit | un
    tier = 0;
    monthlyUpkeep = b.kind === 'stop' ? MODES.bus.stopUpkeep : b.kind === 'tramstop' ? MODES.tram.stopUpkeep : MODES.metro.stopUpkeep;
   } else if (TIER1_PARK_CULTURE.has(b.kind)) {
+   if (sim.happiness < .5) continue;
    tier = 1;
    monthlyUpkeep = facilityInfo(b.kind as Facility).upkeep * serviceBudget(sim, 'park');
   } else if (TIER1_SCHOOL.has(b.kind)) {
+   if (sim.happiness < .5) continue;
    tier = 1;
    monthlyUpkeep = facilityInfo(b.kind as Facility).upkeep * serviceBudget(sim, 'school');
   } else if (FARE_AND_FREIGHT.has(b.kind)) {
@@ -207,6 +209,7 @@ export function austerityTrim(city: City, sim: SimState, a: Analysis): Edit | un
     monthlyUpkeep = facilityInfo(b.kind as Facility).upkeep * utilityBgt;
    }
   } else if (CORE_GROUP[b.kind]) {
+   if (sim.happiness < .5) continue;
    const g = CORE_GROUP[b.kind]!;
    const incOk = b.kind !== 'incinerator' || currentCap - (a.garbage.processed.get(b.id) ?? 0) * GARBAGE.power > u.demand;
    if (groupCounts[g] >= 2 && incOk) {

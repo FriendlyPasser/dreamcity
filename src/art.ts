@@ -50,10 +50,10 @@ let glow:Graphics|null=null,flags:Graphics[]|null=null,signs:Point[]|null=null;
 let chimneys:Point[]|null=null,cast:Caster=null;
 // Far art (#274): from far out a building keeps its outline, wall and roof colours, awnings and night windows; windows,
 // balconies, laundry and roof props are left out because their lines turn into grey noise at that size.
-let far=false;
+let far=false,vacantArt=false;
 const mark=(p:Point)=>{signs?.push({x:p.x,y:p.y});};
 const LIT=0xffd98a;
-function light(pts:Point[]){if(!glow||!pts.length)return;const c=pts.reduce((a,p)=>({x:a.x+p.x/pts.length,y:a.y+p.y/pts.length}),{x:0,y:0});
+function light(pts:Point[]){if(vacantArt||!glow||!pts.length)return;const c=pts.reduce((a,p)=>({x:a.x+p.x/pts.length,y:a.y+p.y/pts.length}),{x:0,y:0});
  glow.poly(pts.flatMap(p=>[c.x+(p.x-c.x)*1.6,c.y+(p.y-c.y)*1.6])).fill({color:0xffe7a3,alpha:.28});polygon(glow,pts,LIT,1.2);}
 const STRIPES:[number,number][]=[[0xdf8a86,0xfdf6ec],[0x8496c4,0xfdf6ec],[0x76b094,0xfdf6ec],[0xeabf6c,0xfdf6ec]];
 const FLAGS=[0xdf8a86,0x8496c4,0xeabf6c,0x76b094,0xfdf6ec];
@@ -96,6 +96,15 @@ function flowerBox(g: Graphics, side: 'L' | 'R', x: number, y: number, u0: numbe
   g.circle(p.x, p.y, r).fill(BOX_BLOOMS[k]);
  }
 }
+function vacantWeeds(g:Graphics,x0:number,y0:number,w:number,d:number,rand:()=>number){
+ const n=Math.max(3,Math.round((w+d)*2));
+ for(let i=0;i<n;i++){
+  const along=rand()*(w+d);
+  const x=along<w?x0+along:x0+w+rand()*.12,y=along<w?y0+d+rand()*.12:y0+(along-w);
+  const p=iso(x,y,0),h=2+rand()*5,lean=(rand()-.5)*2.2;
+  g.moveTo(p.x,p.y).lineTo(p.x+lean,p.y-h).stroke({color:rand()>.45?0x6a8a4e:0x7b9a58,width:1,cap:'round'});
+ }
+}
 // Windows lit by day stay lit; about half the rest light up after dusk. Mid-rise fronts get balconies, low ones flower boxes.
 function windows(g:Graphics,side:'L'|'R',x:number,y:number,len:number,floors:number,from:number,rand:()=>number,extras=0,wealth:WealthTier='mid',normal=1){
  const visible=wallVisible(side,normal),left=wallOnLeft(side,normal);
@@ -103,6 +112,16 @@ function windows(g:Graphics,side:'L'|'R',x:number,y:number,len:number,floors:num
  for(let f=from;f<floors;f++)for(let i=0;i<cols;i++){
   const z=BASE+f*FLOOR+5,u=(i+.5)*gap-ww/2,r=rand();
   if(!visible)continue;
+  if(vacantArt){
+   polygon(g,wallQuad(side,x,y,u,u+ww,z,z+11,normal),0x4a4a52,1.4);
+   if(!far){
+    const cloth=r<.5?0xcbb89a:0xb39a86;
+    polygon(g,wallQuad(side,x,y,u+.02,u+ww-.02,z+1,z+10.5,normal),cloth,1);
+    const a=wallPt(side,x,y,u+ww*.45,.02,z+2,normal),e=wallPt(side,x,y,u+ww*.45,.02,z+10,normal);
+    g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:.8,alpha:.55});
+   }
+   continue;
+  }
   if(far){if(r<.6)light(wallQuad(side,x,y,u,u+ww,z,z+11,normal));continue;}
   const glass=r<.16?0xffe7a3:left?0xe2e7ea:0xc9d2dc;
   polygon(g,wallQuad(side,x,y,u,u+ww,z,z+11,normal),glass,1.4);
@@ -164,12 +183,12 @@ export function plotMaskOf(city: Pick<City, 'at'>, b: Pick<Building, 'x' | 'y' |
  if ((mask & (1 << (2 * w - 1))) && (mask & (1 << (2 * w + 2 * d - 1))) && same(x + w, y + d)) mask |= 1 << (c + 3);
  return mask;
 }
-export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{far?:boolean;id?:number;wealth?:WealthTier;plotMask?:PlotMask;railAxis?:'x'|'y';fill?:number;shoppingFront?:boolean;promenade?:boolean};
+export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{far?:boolean;id?:number;wealth?:WealthTier;plotMask?:PlotMask;railAxis?:'x'|'y';fill?:number;shoppingFront?:boolean;promenade?:boolean;vacant?:boolean};
 export const factoryStyle=(b:Pick<Look,'id'|'variant'>)=>(Math.abs(b.id??0)+b.variant)%4;
 export function drawBuilding(b:Look,season:Season='autumn',facade=false,angle:Facing=0):BuildingArt{
  const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()],signs:[],chimneys:[],cast:null};
- glow=out.glow;flags=out.flags;signs=out.signs;chimneys=out.chimneys;cast=null;far=!!b.far&&hasFarArt(b.kind);facing=angle;iso=project(angle);
- try{drawInto(out.g,b,season,facade);out.cast=cast;inkWeights(out.g,b);}finally{glow=null;flags=null;signs=null;chimneys=null;cast=null;far=false;facing=0;iso=project();}
+ glow=out.glow;flags=out.flags;signs=out.signs;chimneys=out.chimneys;cast=null;far=!!b.far&&hasFarArt(b.kind);vacantArt=!!b.vacant;facing=angle;iso=project(angle);
+ try{drawInto(out.g,b,season,facade);if(vacantArt)out.glow.clear();out.cast=cast;inkWeights(out.g,b);}finally{glow=null;flags=null;signs=null;chimneys=null;cast=null;far=false;vacantArt=false;facing=0;iso=project();}
  return out;
 }
 const ROOFS=[0xd9806f,0x7f8fc9,0x6fae9c];
@@ -228,6 +247,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  windows(g,'R',xr,y0,d,b.floors,corner?1:0,rand,0,wealth);
  if(!wallVisible('L'))windows(g,'L',x0,y0,w,b.floors,0,seeded(b.color*31+b.variant*7),0,wealth,-1);
  if(!wallVisible('R'))windows(g,'R',x0,y0,d,b.floors,0,seeded(b.color*17+b.variant*11),0,wealth,-1);
+ if(vacantArt&&!far)vacantWeeds(g,x0,y0,w,d,rand);
  const awn=(b.color+b.variant+b.w)%3,stripes=STRIPES[(b.color+b.variant)%STRIPES.length];
  // Ground floor: storefront band + awning, or a simple door.
  if(shop){
@@ -1382,6 +1402,7 @@ export const artKey=(b:Look,season:Season,facade=false,angle:Facing=0)=>{
  if(wk)parts.push(wk);
  if(angle)parts.push(`r${angle}`);
  if(b.far&&hasFarArt(b.kind))parts.push('lo');
+ if(b.vacant)parts.push('vacant');
  if(isSeamlessPlot(b.kind)&&b.plotMask)parts.push(`m${b.plotMask.toString(36)}`);
  return parts.join('/');
 };

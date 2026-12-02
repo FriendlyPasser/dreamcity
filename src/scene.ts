@@ -13,6 +13,7 @@ import { streetsOf, NAME_ZOOM, type Street } from './names';
 import { DistrictInk } from './districtview';
 import { THRIVING_DAYS, shoppingClusters, type ShoppingCluster } from './shoppingstreet';
 import { pedestrianFrontage } from './roads';
+import { looksAbandoned } from './inspect';
 import { Growth, advanceRise, SETTLE_END } from './growth';
 import { APPEAR_MS, appearanceScale } from './appearance';
 import { UndergroundView } from './metroui';
@@ -146,9 +147,11 @@ export function Scene(view:SceneView,actions:SceneActions){
   skyline=next;if(changed){skylineVersion++;needsPrune=true;}
  }
  const lookOf=(b:Building)=>farArt?{...plainLook(shown(b)),far:true}:plainLook(shown(b));
- const plainLook=(b:Building)=>b.kind==='station'?{...b,railAxis:(b.x===0||b.x+b.w===view.city.size?'x':'y') as 'x'|'y'}:isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(view.city,b)}:
+ const withVacant=(look:ReturnType<typeof baseLook>,b:Building)=>looksAbandoned(b,view.analysis??null,view.city.size)?{...look,vacant:true as const}:look;
+ const baseLook=(b:Building)=>b.kind==='station'?{...b,railAxis:(b.x===0||b.x+b.w===view.city.size?'x':'y') as 'x'|'y'}:isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(view.city,b)}:
   (b.kind==='shop'||b.kind==='mixed')&&pedestrianFrontage(view.city,b)?{...b,promenade:true}:
   (b.thrivingDays??0)>=THRIVING_DAYS&&streetLayout(false).fronts.has(b.id)?{...b,shoppingFront:true}:b;
+ const plainLook=(b:Building)=>withVacant(baseLook(b),b);
  function updateObjects(){
   const previousSeason=lastSeason,seasonChanged=lastSeason!==view.season;lastSeason=view.season;
   for(const id of old.keys())if(!view.sprites.has(id)||view.sprites.get(id)!.sprite.destroyed)fades.finish(id);
