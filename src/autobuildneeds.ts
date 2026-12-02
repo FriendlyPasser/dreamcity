@@ -1,18 +1,21 @@
-import { BLOCK, City, WATER, ZONE_OF, housesPeople, specs, type Point, type ServiceKind } from './core';
-import { BASE_TAX, POLLUTION_EMISSIONS, SERVICES, UTILITY_CAPACITY, serviceBudget, type Analysis, type SimState } from './sim';
+import { BLOCK, City, WATER, ZONE_OF, housesPeople, residentsOf, specs, type Point, type ServiceKind } from './core';
+import { BASE_TAX, GROW_MIN_DEMAND, POLLUTION_EMISSIONS, SERVICES, TREE_COST, UTILITY_CAPACITY, demandOf, serviceBudget, type Analysis, type SimState } from './sim';
 import { facilityInfo, landReason, roadPlan, serviceSpot, type Edit, type Facility } from './edits';
-import { clearForSite, projectedUpkeep } from './autobuildremodel';
+import { clearForSite, isRemovableForSpace, projectedUpkeep } from './autobuildremodel';
 import { expandRule, roadPlanRule, roadRule } from './challenges';
 import { canUse, type Unlock } from './progress';
 import { canInstall, installmentTotal } from './installments';
 import { softById } from './events';
-import { GARBAGE } from './garbage';
+import { GARBAGE, trashRatio } from './garbage';
 import { LOAN_TIERS, borrowRefusal } from './loans';
 import { cloneTaxes } from './taxes';
 import { FUNDING_KEYS, newFunding } from './funding';
-import type { LargeKind } from './large';
+import { LARGE, type LargeKind } from './large';
 import { sideTouches } from './freight';
 import { expandLeft, expandPrice } from './terrain';
+import { collectProblems } from './inspect';
+import { THRIVING_DAYS } from './shoppingstreet';
+
 
 export type AutoCtx = {
  city: City; sim: SimState; a: Analysis; n: number;
@@ -155,6 +158,7 @@ export function facilitySite(
  avoid?: Uint8Array,
  siteFilter?: (p: Point) => boolean,
  installments = false,
+ holeCover?: Float32Array,
 ): Point | undefined {
  const { city, sim, n, reserved } = c, { w, d } = specs[kind], seen = new Uint8Array(n*n), cands: number[] = [];
  const same = spacing ? [...city.buildings.values()].filter(b => b.kind === kind) : [];
@@ -177,11 +181,14 @@ export function facilitySite(
   if (siteFilter && !siteFilter({ x, y })) continue;
   let free = true;
   for (let oy = 0; oy < d && free; oy++) for (let ox = 0; ox < w; ox++) if (!tile(i+oy*n+ox)) { free = false; break; }
-  if (!free || landReason(city, { x, y }, w, d) || same.some(b => (b.x-x)**2+(b.y-y)**2 < spacing**2)) continue;
+  const inHole = holeCover ? holeCover[y * n + x] < LOW_COVER : false;
+  const sp = inHole ? spacing * .6 : spacing;
+  if (!free || landReason(city, { x, y }, w, d) || same.some(b => (b.x-x)**2+(b.y-y)**2 < sp**2)) continue;
   const s = serviceSpot(city, sim, kind, { x, y });
   if (s.ok || (installments && s.edge && s.free && s.road && s.avenue && s.shore && s.wet && !s.taken && canUse(sim, kind))) return { x, y };
  }
 }
+
 
 type BuildOpts = {
  spacing?: number;
@@ -190,6 +197,8 @@ type BuildOpts = {
  netUpkeep?: number;
  unique?: boolean;
  siteFilter?: (p: Point) => boolean;
+ coverHeal?: boolean;
+ holeCover?: Float32Array;
 };
 
 function build(c: AutoCtx, kind: Facility, tx: number, ty: number, opts: BuildOpts = {}): Edit | 'save' | undefined {
@@ -199,14 +208,30 @@ function build(c: AutoCtx, kind: Facility, tx: number, ty: number, opts: BuildOp
  const effUpkeep = opts.netUpkeep ?? upkeep, needSurplus = effUpkeep + KEEP;
  const cashRunway = !!opts.unique && c.sim.pop >= 800 && effUpkeep - surplus <= 150
   && c.sim.money - cost >= Math.max(SPARE, c.sim.lastUpkeep) + 12 * Math.max(0, effUpkeep - surplus);
- if (!c.sim.free && (c.sim.day < 30 || (surplus < needSurplus && !cashRunway))) {
+ // spare() withholds a full month of upkeep, so ¥20,960 in the bank can still leave
+ // nothing to spend (plain-1n year 16). When mood is low, the month is in the black,
+ // and cash is already above ¥10k, coverage may use half a month's upkeep as the floor.
+ // Do not open this in a deficit (1j) or before the treasury is fat (1o early-game drift).
+ // liveSurplus subtracts projectedUpkeep, which runs ahead of the ledger, so a city
+ // can post a black month (cash rising) while liveSurplus stays red — richHeal then
+ // never fires, which is why 1q and 1r were identical through year 20. Gate on the
+ // realized month instead. Keep SPARE + reserve, and a 12-month cushion only for the
+ // *new* upkeep the build adds. Still refuse a realized deficit (1j).
+ const realized = c.sim.lastIncome - c.sim.lastUpkeep;
+ const richHeal = !!opts.coverHeal && shouldHealCoverage(c) && c.sim.pop >= 400
+  && realized >= 0 && c.sim.money > 10000;
+ const pay = richHeal ? c.sim.money - c.reserve - SPARE : money;
+ const healRunway = richHeal
+  && pay >= cost
+  && c.sim.money - cost - 12 * Math.max(0, effUpkeep - realized) >= SPARE;
+ if (!c.sim.free && (c.sim.day < 30 || (surplus < needSurplus && !cashRunway && !healRunway))) {
   recordSkip(c.city, kind, { kind: 'surplus', have: Math.round(surplus), need: Math.round(needSurplus) });
-  return;
+  return opts.coverHeal ? 'save' : undefined;
  }
- const installments = money < cost && canInstall(c.sim, cost) && money >= 0 && c.sim.installments.length < 2
+ const installments = pay < cost && canInstall(c.sim, cost) && c.sim.money >= 0 && c.sim.installments.length < 2
   && surplus >= needSurplus
   && c.sim.money + Math.max(0, surplus - effUpkeep) * 12 >= installmentTotal(cost);
- if (money < cost && !installments) {
+ if (pay < cost && !installments) {
   if (canInstall(c.sim, cost)) recordSkip(c.city, 'installments', { kind: 'condition', code: 'installmentGate', have: Math.round(money), need: 0 });
   recordSkip(c.city, kind, { kind: 'cash', have: Math.round(money), need: cost });
   return 'save';
@@ -214,8 +239,8 @@ function build(c: AutoCtx, kind: Facility, tx: number, ty: number, opts: BuildOp
  if (money >= cost && canInstall(c.sim, cost)) recordSkip(c.city, 'installments', { kind: 'condition', code: 'paidCash', have: Math.round(money), need: cost });
  const spacing = opts.spacing ?? 0;
  // Street frontage fills with zones early, so a facility may also take zoned lots nothing has grown on.
- const p = facilitySite(c, kind, tx, ty, false, spacing, opts.avoid, opts.siteFilter, installments)
-  ?? facilitySite(c, kind, tx, ty, true, spacing, opts.avoid, opts.siteFilter, installments);
+ const p = facilitySite(c, kind, tx, ty, false, spacing, opts.avoid, opts.siteFilter, installments, opts.holeCover)
+  ?? facilitySite(c, kind, tx, ty, true, spacing, opts.avoid, opts.siteFilter, installments, opts.holeCover);
  if (!p) {
   const clear = opts.onNoSite?.();
   if (clear) return clear;
@@ -239,11 +264,15 @@ const SPACING: Partial<Record<ServiceKind, number>> = { park: 1 };
 // some homes outside reach; without a cap one service soaks up every month's surplus and the others never come.
 const RESIDENTS_PER_STATION = 800;
 const stationCap = (pop: number) => 1+Math.floor(pop/RESIDENTS_PER_STATION);
+const healCap = (pop: number, kind?: ServiceKind) => 1+Math.floor(pop / (kind === 'park' ? 150 : 200));
+const coverageCap = (c: Pick<AutoCtx, 'sim'>) => shouldHealCoverage(c) ? healCap(c.sim.pop) : stationCap(c.sim.pop);
+
 
 type UpgradeSpec = { large: LargeKind; small: ServiceKind; equivalent: number; minSmall: number };
 const UPGRADES: readonly UpgradeSpec[] = [
- { large: 'hospital', small: 'clinic', equivalent: 3, minSmall: 2 },
+ { large: 'highschool', small: 'school', equivalent: 3, minSmall: 2 },
  { large: 'policehq', small: 'police', equivalent: 3, minSmall: 2 },
+ { large: 'hospital', small: 'clinic', equivalent: 3, minSmall: 2 },
  { large: 'firehq', small: 'fire', equivalent: 3, minSmall: 2 },
  { large: 'citypark', small: 'park', equivalent: 3, minSmall: 2 },
  { large: 'powerplant', small: 'utility', equivalent: 3, minSmall: 2 },
@@ -264,7 +293,7 @@ function smallCentroid(city: City, small: ServiceKind, fallback: Point): Point {
 
 function retireSuperseded(c: AutoCtx): Edit | undefined {
  const { city, sim } = c;
- const cap = stationCap(sim.pop);
+ const cap = coverageCap(c);
  for (const { large, small, equivalent } of UPGRADES) {
   const larges = [...city.buildings.values()].filter(b => b.kind === large);
   if (!larges.length) continue;
@@ -273,8 +302,31 @@ function retireSuperseded(c: AutoCtx): Edit | undefined {
   if (small === 'utility') {
    const unit = UTILITY_CAPACITY * serviceBudget(sim, 'utility');
    if (c.utility.capacity - unit < Math.max(c.utility.demand * 1.2, c.utility.demand + 400)) continue;
-  } else if (smalls.length + larges.length * equivalent <= cap + 1) {
-   continue;
+  } else {
+   // A small sitting inside a large's reach is already served. Drop it even while mood
+   // is still under HEAL_HAPPINESS: 1s never left the heal path, so the cap-based
+   // retire below never ran and the city would pay both upkeeps.
+   // Keep at least two edge stations; only erase one whose centre is well inside
+   // the large's radius (0.45 × tiles), so outskirts stay covered.
+   if (smalls.length >= 3) {
+    const reach = LARGE[large].radius * .45;
+    let overlapId = -1, overlapDist = Infinity;
+    for (const s of smalls) {
+     const sx = s.x + s.w / 2, sy = s.y + s.d / 2;
+     for (const l of larges) {
+      const d = Math.hypot(sx - (l.x + l.w / 2), sy - (l.y + l.d / 2));
+      if (d <= reach && d < overlapDist) { overlapDist = d; overlapId = s.id; }
+     }
+    }
+    if (overlapId >= 0) return { t: 'erase', id: overlapId };
+   }
+   if (smalls.length + larges.length * equivalent <= cap + 1) {
+    continue;
+   } else if (c.sim.happiness < HEAL_HAPPINESS || uncoveredHomes(c, small).count >= MIN_UNCOVERED) {
+    // Don't use shouldHealCoverage here: austerity flips that flag off and we used to
+    // retire parks/police while mood was still low (plain-1h: erase:park×28, erase:police×23).
+    continue;
+   }
   }
   let bestId = -1, bestDist = Infinity;
   for (const s of smalls) {
@@ -289,19 +341,26 @@ function retireSuperseded(c: AutoCtx): Edit | undefined {
  }
 }
 
-function upgradeSmall(c: AutoCtx): Edit | 'save' | undefined {
- const have = buildingCounts(c.city), cap = stationCap(c.sim.pop), at = centre(c);
+function upgradeSmall(c: AutoCtx, opts?: { coverHeal?: boolean; servicesOnly?: boolean }): Edit | 'save' | undefined {
+ const have = buildingCounts(c.city), cap = coverageCap(c), at = centre(c);
  for (const { large, small, equivalent, minSmall } of UPGRADES) {
+  if (opts?.servicesOnly && small === 'utility') continue;
   const smallCount = have.get(small) ?? 0;
   if (!canUse(c.sim, large) || (have.get(large) ?? 0) >= 1 || smallCount < minSmall || waiting(c, large)) continue;
+  // During a coverage heal, healCap is so high that the usual retirable count is 0
+  // and netUpkeep looks like the full large bill. We will retire up to `equivalent`
+  // overlapping smalls, so count them here.
   const retirable = small === 'utility'
    ? Math.min(smallCount, 2)
-   : Math.min(smallCount, Math.max(0, smallCount + equivalent - (cap + 1)));
+   : opts?.coverHeal
+    ? Math.min(Math.max(0, smallCount - 2), equivalent)
+    : Math.min(smallCount, Math.max(0, smallCount + equivalent - (cap + 1)));
   const netUpkeep = Math.max(0, facilityInfo(large).upkeep - retirable * SERVICES[small].upkeep);
   const target = smallCentroid(c.city, small, at);
   const e = build(c, large, target.x, target.y, {
    netUpkeep,
    unique: true,
+   coverHeal: opts?.coverHeal,
    onNoSite: () => clearForSite(c, large, target.x, target.y),
   });
   if (e === 'save') {
@@ -317,20 +376,43 @@ function effectiveServiceCount(have: ReadonlyMap<string, number>, kind: ServiceK
  return (have.get(kind) ?? 0) + (up ? (have.get(up.large) ?? 0) * up.equivalent : 0);
 }
 
-function uncoveredHomes(c: AutoCtx, kind: ServiceKind) {
+function uncoveredHomes(c: AutoCtx, kind: ServiceKind, densest = false, minCover = LOW_COVER) {
  const { city, a, n } = c;
- let count = 0, best = Infinity, tx = 0, ty = 0;
- const uncoveredIds = new Set<number>();
+ const homes: { id: number; x: number; y: number; w: number }[] = [];
  for (const b of city.buildings.values()) {
   if (!housesPeople(ZONE_OF[b.kind])) continue;
   const i = b.y * n + b.x;
-  if (a.coverage.utility[i] <= 0 || a.coverage[kind][i] >= LOW_COVER) continue;
-  count++;
-  uncoveredIds.add(b.id);
-  const d = c.distance(b.x, b.y);
-  if (d < best) { best = d; tx = b.x; ty = b.y; }
+  if (a.coverage.utility[i] <= 0 || a.coverage[kind][i] >= minCover) continue;
+  // City happiness is resident-weighted (uses.r × occupancy). A high-rise gap moves
+  // the average more than the same number of cottages, so we aim at people, not lots.
+  homes.push({ id: b.id, x: b.x, y: b.y, w: Math.max(1, residentsOf(b)) });
  }
- return { count, tx, ty, uncoveredIds };
+ const uncoveredIds = new Set(homes.map(h => h.id));
+ const residents = homes.reduce((s, h) => s + h.w, 0);
+ if (!homes.length) return { count: 0, residents: 0, tx: 0, ty: 0, uncoveredIds };
+ let tx = homes[0].x, ty = homes[0].y, best = c.distance(tx, ty);
+ if (densest) {
+  const cell = Math.max(1, Math.floor(SERVICES[kind].radius / 2));
+  const buckets = new Map<string, { w: number; x: number; y: number }>();
+  for (const h of homes) {
+   const key = `${Math.floor(h.x / cell)},${Math.floor(h.y / cell)}`;
+   const b = buckets.get(key);
+   if (b) { b.w += h.w; b.x += h.x * h.w; b.y += h.y * h.w; }
+   else buckets.set(key, { w: h.w, x: h.x * h.w, y: h.y * h.w });
+  }
+  let most = -1;
+  for (const b of buckets.values()) if (b.w > most) {
+   most = b.w;
+   tx = Math.round(b.x / b.w);
+   ty = Math.round(b.y / b.w);
+  }
+ } else {
+  for (const h of homes) {
+   const d = c.distance(h.x, h.y);
+   if (d < best) { best = d; tx = h.x; ty = h.y; }
+  }
+ }
+ return { count: homes.length, residents, tx, ty, uncoveredIds };
 }
 
 function hasCoreBaseline(c: AutoCtx): boolean {
@@ -342,28 +424,130 @@ function hasCoreBaseline(c: AutoCtx): boolean {
  return true;
 }
 
-function coverage(c: AutoCtx): Edit | 'save' | undefined {
+export const HEAL_HAPPINESS = .6;
+/** Low mood and a treasury that can still spend: close coverage gaps before saving for a unique or laying more lots. */
+export function shouldHealCoverage(c: Pick<AutoCtx, 'sim'>): boolean {
+ return c.sim.happiness < HEAL_HAPPINESS && (!!c.sim.free || c.sim.money > 0) && !c.sim.austerity.active;
+}
+
+/** True when a coverage kind is still short of the heal cap and at least MIN_UNCOVERED homes sit outside it. */
+export function hasCoverageGap(c: AutoCtx): boolean {
+ const have = buildingCounts(c.city), cap = coverageCap(c);
+ // Hold new lots only for homes still outside reach (< LOW_COVER). Using HEAL_COVER
+ // here (1u) froze industrial zoning, jobs dried up, and goods/work slipped off a 0.51 peak.
+ for (const kind of COVERED) {
+  if (!canUse(c.sim, kind) || serviceBudget(c.sim, kind) <= 0) continue;
+  if (effectiveServiceCount(have, kind) >= cap) continue;
+  if (uncoveredHomes(c, kind).count >= MIN_UNCOVERED) return true;
+ }
+ return false;
+}
+
+
+type CoverageOpts = { byGap?: boolean; ignoreCap?: boolean };
+
+function coverage(c: AutoCtx, opts?: CoverageOpts): Edit | 'save' | undefined {
  const have = buildingCounts(c.city);
+ // Unlimited stations of one kind soak the surplus (we measured 229 parks and still 8% cover).
+ // Healing may run at twice the usual cap so a gap can actually close.
+ const capFor = (kind: ServiceKind) => opts?.ignoreCap ? healCap(c.sim.pop, kind) : stationCap(c.sim.pop);
+ type Cand = { kind: (typeof COVERED)[number]; count: number; residents: number; tx: number; ty: number; uncoveredIds: Set<number> };
+ const cands: Cand[] = [];
  for (const tier of [0, 1, 2] as const) {
   for (const kind of COVERED) {
    const eff = effectiveServiceCount(have, kind);
-   if (!canUse(c.sim, kind) || serviceBudget(c.sim, kind) <= 0 || eff >= stationCap(c.sim.pop)) continue;
+   if (!canUse(c.sim, kind) || serviceBudget(c.sim, kind) <= 0) continue;
+   if (eff >= capFor(kind)) continue;
    if (tier === 0 ? eff !== 0 : tier === 1 ? eff !== 1 : eff < 2) continue;
-   const { count, tx, ty, uncoveredIds } = uncoveredHomes(c, kind);
+   const { count, residents, tx, ty, uncoveredIds } = uncoveredHomes(c, kind, !!opts?.byGap);
    if (count < MIN_UNCOVERED) continue;
-   const spacing = SERVICES[kind].radius*(SPACING[kind] ?? .5);
-   const e = build(c, kind, tx, ty, {
-    spacing,
-    onNoSite: kind === 'park' ? undefined : () => clearForSite(c, kind, tx, ty, {
-     spacing,
-     maxDist: SERVICES[kind].radius,
-     minUncovered: { uncoveredIds, total: count, threshold: MIN_UNCOVERED },
-     minPop: { current: c.sim.pop, floor: (have.get(kind) ?? 0) * RESIDENTS_PER_STATION },
-    }),
-   });
-   if (e) return e;
+   cands.push({ kind, count, residents, tx, ty, uncoveredIds });
   }
  }
+ if (opts?.byGap) {
+  // Rank by uncovered residents × need weight so a high-rise gap outranks an equal
+  // number of cottages (sim.happiness is resident-weighted).
+  const w: Partial<Record<ServiceKind, number>> = { school: .45, police: .35, fire: .25, clinic: .25, park: .22, garbage: .1 };
+  cands.sort((a, b) => b.residents * (w[b.kind] ?? .1) / (1 + .25 * effectiveServiceCount(have, b.kind))
+   - a.residents * (w[a.kind] ?? .1) / (1 + .25 * effectiveServiceCount(have, a.kind)));
+ }
+ for (const { kind, count, tx, ty, uncoveredIds } of cands) {
+  // Parks pack tighter (short radius). Other kinds keep 0.5× spacing, but facilitySite
+  // may sit closer when the tile itself is still a coverage hole.
+  const spacing = SERVICES[kind].radius * (opts?.byGap ? (kind === 'park' ? .35 : .5) : (SPACING[kind] ?? .5));
+  const holeCover = opts?.byGap && kind !== 'park' && kind !== 'garbage' ? c.a.coverage[kind] : undefined;
+  const e = build(c, kind, tx, ty, {
+   spacing,
+   coverHeal: !!opts?.byGap,
+   holeCover,
+   onNoSite: kind === 'park' && !opts?.byGap ? undefined : () => clearForSite(c, kind, tx, ty, {
+    spacing: holeCover ? spacing * .6 : spacing,
+    maxDist: SERVICES[kind].radius * (opts?.byGap ? 2 : 1),
+    minUncovered: { uncoveredIds, total: count, threshold: MIN_UNCOVERED },
+    // The usual floor (stations × 800 residents) is at odds with healCap (pop/200): once
+    // a kind is past pop/800, every packed-neighbourhood site is rejected and surplus sits.
+    minPop: { current: c.sim.pop, floor: opts?.byGap ? Math.floor(c.sim.pop * .85) : (have.get(kind) ?? 0) * RESIDENTS_PER_STATION },
+    allow: b => isRemovableForSpace(b, c.sim) || (!!opts?.byGap && housesPeople(ZONE_OF[b.kind])),
+   }),
+  });
+  // Don't fall through to a cheaper park when a school/clinic is only short on this month's surplus.
+  if (e === 'save') return e;
+  if (e) return e;
+ }
+}
+
+const prevAbandoned = new WeakMap<City, number>();
+const VACANT_ACT = 3;
+
+type VacancyWhy = 'vacantCommute' | 'vacantJobs' | 'vacantDemand';
+
+function vacancyWhyOf(c: AutoCtx, b: { id: number; x: number; y: number; kind: keyof typeof ZONE_OF }): VacancyWhy {
+ const z = ZONE_OF[b.kind];
+ const idx = b.y * c.n + b.x;
+ const minutes = c.a.traffic.commute.get(b.id) ?? 0;
+ const work = c.a.needs.work[idx] ?? 1;
+ // Unwanted zones first: an empty home the city still wants is a jobs or commute problem, not "no demand".
+ if (demandOf(c.sim.demand, z) <= GROW_MIN_DEMAND) return 'vacantDemand';
+ if (housesPeople(z) && Number.isFinite(minutes) && minutes >= 24) return 'vacantCommute';
+ if (housesPeople(z) && (!Number.isFinite(minutes) || work < .55)) return 'vacantJobs';
+ return work < .7 ? 'vacantJobs' : 'vacantDemand';
+}
+
+/** When empty buildings pile up, clear or unzone one, and always record why (#270). */
+export function relieveVacancy(c: AutoCtx): Edit | undefined {
+ const abandoned = collectProblems(c.city, c.a).filter(p => p.kind === 'abandoned');
+ const n = abandoned.length;
+ const prev = prevAbandoned.get(c.city) ?? 0;
+ prevAbandoned.set(c.city, n);
+ if (!n) return;
+ const tallies: Record<VacancyWhy, number> = { vacantCommute: 0, vacantJobs: 0, vacantDemand: 0 };
+ const picks: { id: number; why: VacancyWhy }[] = [];
+ for (const p of abandoned) {
+  const b = c.city.buildings.get(p.id);
+  if (!b || (b.thrivingDays ?? 0) >= THRIVING_DAYS) continue;
+  const why = vacancyWhyOf(c, b);
+  tallies[why]++;
+  picks.push({ id: b.id, why });
+ }
+ const dominant = (Object.entries(tallies) as [VacancyWhy, number][]).sort((a, b) => b[1] - a[1])[0][0];
+ recordSkip(c.city, 'vacant', { kind: 'condition', code: dominant, have: n, need: 0 });
+ // Challenges that cannot buy land keep their standing buildings; the report still names the reason.
+ if (expandRule(c.sim)) return;
+ const rising = n > prev;
+ if (n < VACANT_ACT || (!rising && n < 8) || !picks.length) return;
+ // Demolish shells nobody wants, or hopeless long-commute homes when mood is already low.
+ // Empty homes the city still wants (no nearby jobs) stay up; the report carries the reason.
+ const demandPick = picks.find(p => p.why === 'vacantDemand');
+ const commutePick = shouldHealCoverage(c) ? picks.find(p => p.why === 'vacantCommute') : undefined;
+ const chosen = demandPick ?? commutePick;
+ if (!chosen) return;
+ const b = c.city.buildings.get(chosen.id);
+ if (!b) return;
+ return { t: 'clear', a: { x: b.x, y: b.y }, b: { x: b.x + b.w - 1, y: b.y + b.d - 1 } };
+}
+
+export function vacancyTally(city: City): number {
+ return prevAbandoned.get(city) ?? 0;
 }
 
 function stationCorridorExpand(c: AutoCtx): Edit | 'save' | undefined {
@@ -530,7 +714,19 @@ const chores: Chore = (city, sim) => {
   if (b.kind !== 'landfill') continue;
   const fill = b.fill ?? 0;
   if (fill > maxFill) maxFill = fill;
-  if (fill >= GARBAGE.landfillCap && (sim.free || sim.money >= GARBAGE.conversion + SPARE)) return { t: 'landfillPark', id: b.id };
+  // 1ak converted all three landfills into parks far from homes (no joy) and
+  // lost processing. 1an used `others < NEED` (660); incinerator+2 landfills
+  // is 840, converting one left exactly 660, the remaining landfill was nearly
+  // full, and effective throughput collapsed back toward 480. Those parks do
+  // not raise city-wide fun. Keep a full incinerator's headroom above NEED.
+  if (fill >= GARBAGE.landfillCap && (sim.free || sim.money >= GARBAGE.conversion + SPARE)) {
+   const others = wasteThroughputOf(city, sim, b.id);
+   if (others < WASTE_THROUGHPUT_NEED + INCINERATOR_THROUGHPUT) {
+    recordSkip(city, 'landfillPark', { kind: 'condition', code: 'landfillFill', have: Math.round(fill), need: GARBAGE.landfillCap });
+    continue;
+   }
+   return { t: 'landfillPark', id: b.id };
+  }
  }
  if (canUse(sim, 'landfill')) {
   recordSkip(city, 'landfillPark', maxFill < 0
@@ -657,10 +853,138 @@ function nextPlant(c: AutoCtx): Edit | undefined {
 }
 
 /** Power headroom, upgrades, facilities, and avenues before the next zone. */
+// Garbage stations only collect if they can empty into a landfill, incinerator or
+// recycler. 1ad never left the heal path, so catalogue never built any, stations
+// filled, homes sat at trashCap, and every resident paid GARBAGE.happyPenalty
+// (0.04). That gap is almost the whole 0.508 → 0.55 climb. Three landfills
+// (throughput 180 each, upkeep 70) are the cheap processor set.
+const LANDFILL_THROUGHPUT = 180, INCINERATOR_THROUGHPUT = 480, RECYCLER_THROUGHPUT = 100;
+const WASTE_THROUGHPUT_NEED = 500;
+
+function wasteThroughputOf(city: { buildings: Map<number, { kind: string; fill?: number; id: number }> }, sim: { budgets?: { garbage?: number } }, ignoreId = -1): number {
+ const bgt = serviceBudget(sim as Parameters<typeof serviceBudget>[0], 'garbage') || 1;
+ let land = 0, inc = 0, rec = 0;
+ for (const b of city.buildings.values()) {
+  if (b.id === ignoreId) continue;
+  if (b.kind === 'landfill' && (b.fill ?? 0) < GARBAGE.landfillCap) land++;
+  else if (b.kind === 'incinerator') inc++;
+  else if (b.kind === 'recycler') rec++;
+ }
+ return (land * LANDFILL_THROUGHPUT + inc * INCINERATOR_THROUGHPUT + rec * RECYCLER_THROUGHPUT) * bgt;
+}
+
+const GARBAGE_STATION_CAP = 16;
+
+function densestTrash(c: AutoCtx): Point | undefined {
+ const { city, n } = c, cell = 6;
+ const buckets = new Map<string, { w: number; x: number; y: number }>();
+ for (const b of city.buildings.values()) {
+  if (!housesPeople(ZONE_OF[b.kind])) continue;
+  if (trashRatio(b) < .3) continue;
+  const i = b.y * n + b.x;
+  if ((c.a.coverage.garbage[i] ?? 0) >= .2) continue;
+  const w = Math.max(1, residentsOf(b));
+  const key = `${Math.floor(b.x / cell)},${Math.floor(b.y / cell)}`;
+  const buck = buckets.get(key);
+  if (buck) { buck.w += w; buck.x += b.x * w; buck.y += b.y * w; }
+  else buckets.set(key, { w, x: b.x * w, y: b.y * w });
+ }
+ let most = 0, tx = 0, ty = 0;
+ for (const b of buckets.values()) if (b.w > most) {
+  most = b.w; tx = Math.round(b.x / b.w); ty = Math.round(b.y / b.w);
+ }
+ return most > 0 ? { x: tx, y: ty } : undefined;
+}
+
+function healWaste(c: AutoCtx): Edit | 'save' | undefined {
+ const have = buildingCounts(c.city);
+ const at = centre(c);
+ if (wasteThroughputOf(c.city, c.sim) < WASTE_THROUGHPUT_NEED) {
+  // An incinerator does not fill up, so it is the durable processor. A lone
+  // landfill unblocks collection for ~1000 days, then fills (1ak). Cap at one
+  // landfill so 1an/1ak's extra pits do not come back.
+  if (canUse(c.sim, 'incinerator') && (have.get('incinerator') ?? 0) < 1 && !waiting(c, 'incinerator')) {
+   const e = build(c, 'incinerator', at.x, at.y, {
+    coverHeal: true,
+    unique: true,
+    avoid: c.unsafeIndustry,
+    netUpkeep: Math.max(0, facilityInfo('incinerator').upkeep - 100),
+    onNoSite: () => clearForSite(c, 'incinerator', at.x, at.y, { avoid: c.unsafeIndustry }),
+   });
+   if (e === 'save' || e) return e;
+  }
+  if (canUse(c.sim, 'landfill') && (have.get('landfill') ?? 0) < 1 && !waiting(c, 'landfill')) {
+   const e = build(c, 'landfill', at.x, at.y, {
+    coverHeal: true,
+    avoid: c.unsafeWaste ?? c.unsafeIndustry,
+    onNoSite: () => clearForSite(c, 'landfill', at.x, at.y, { avoid: c.unsafeWaste ?? c.unsafeIndustry }),
+   });
+   if (e === 'save' || e) return e;
+  }
+ }
+ // 1al: incinerator+landfill only collected ~33% of residents (penalty still 0.027).
+ // Coverage-heal ranks garbage at weight 0.1, so school/police always win. Site
+ // extra stations on high-trash homes still outside reach.
+ if ((have.get('garbage') ?? 0) >= GARBAGE_STATION_CAP || !canUse(c.sim, 'garbage') || waiting(c, 'garbage')) return;
+ if (wasteThroughputOf(c.city, c.sim) < LANDFILL_THROUGHPUT) return; // no processor yet
+ const target = densestTrash(c);
+ if (!target) return;
+ const e = build(c, 'garbage', target.x, target.y, {
+  coverHeal: true,
+  spacing: GARBAGE.radius * .5,
+  onNoSite: () => clearForSite(c, 'garbage', target.x, target.y),
+ });
+ if (e === 'save' || e) return e;
+}
+
+/** Plant a ginkgo by the most polluted home still over the smog threshold. Trees are cheap and
+ *  subtract local pollution; stacked factories were leaving a ~0.13 mood drag after coverage recovered (#270). */
+function plantCleanAir(c: AutoCtx): Edit | undefined {
+ const { city, a, n } = c;
+ if (spare(c) < TREE_COST + KEEP) return;
+ const SMOG = .35;
+ let bestPol = SMOG, best: Point | undefined, bestDist = Infinity;
+ for (const b of city.buildings.values()) {
+  if (!housesPeople(ZONE_OF[b.kind])) continue;
+  const pol = a.pollution[b.y * n + b.x] ?? 0;
+  if (pol < SMOG) continue;
+  for (let y = b.y - 2; y < b.y + b.d + 2; y++) for (let x = b.x - 2; x < b.x + b.w + 2; x++) {
+   if (x < 0 || y < 0 || x >= n || y >= n) continue;
+   const i = y * n + x;
+   if (city.roads[i] || city.water(x, y) || !city.isOpen(x, y) || city.at(x, y) || c.reserved[i]) continue;
+   if (landReason(city, { x, y })) continue;
+   const d = (x - b.x) ** 2 + (y - b.y) ** 2;
+   if (pol > bestPol || (pol === bestPol && d < bestDist)) { bestPol = pol; best = { x, y }; bestDist = d; }
+  }
+ }
+ return best ? { t: 'tree', p: best } : undefined;
+}
+
 export function facilities(c: AutoCtx): Edit | undefined {
  const plant = nextPlant(c); if (plant) return plant;
  const retire = retireSuperseded(c); if (retire) return retire;
  if (isPowerHold(c)) return;
+ if (shouldHealCoverage(c)) {
+  // 1s never reached 0.60 happiness, so catalogue/upgradeSmall never ran and the
+  // city finished year 20 with only small stations. After year 11 (1s's balance
+  // already set), prefer one large service — more coverage per upkeep — over
+  // another small school. Years 1–11 stay on the 1s path (`day > 360 * 11`).
+  if (c.sim.day > 360 * 11) {
+   // Landfills first: they unlock collection and drop the 0.04 trash penalty,
+   // which is larger than the year-20 lift larges alone achieved (1s 0.498 → 1ad 0.508).
+   const waste = healWaste(c);
+   if (waste && waste !== 'save') return waste;
+   // Do not freeze larges while saving for an incinerator (1al delayed HQs and safety slipped).
+   const up = upgradeSmall(c, { coverHeal: true, servicesOnly: true });
+   if (up && up !== 'save') return up;
+   if (up === 'save') return;
+  }
+  const heal = coverage(c, { byGap: true, ignoreCap: true });
+  if (heal && heal !== 'save') return heal;
+  const tree = plantCleanAir(c);
+  if (tree) return tree;
+  if (heal === 'save' || hasCoverageGap(c)) return;
+ }
  if (hasCoreBaseline(c) && canUse(c.sim, 'station')) {
   const cor = stationCorridorExpand(c);
   if (cor === 'save') {

@@ -8,7 +8,7 @@ import { austerityBuildRefusal } from './loans';
 import { neighbours, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
 import { bridgeRoad, developmentRoad, proactiveBridge, repairRoad, roadReservations } from './autobuildroads';
-import { CHORES, CLEAN, borrowFor, facilities, first, isPowerHold, liveSurplus, powerSource, recordSkip, spare, type AutoCtx } from './autobuildneeds';
+import { CHORES, CLEAN, borrowFor, facilities, first, hasCoverageGap, isPowerHold, liveSurplus, powerSource, recordSkip, relieveVacancy, shouldHealCoverage, spare, type AutoCtx } from './autobuildneeds';
 import { BASE_ZONE, REDEV_WAIT_LOTS, austerityTrim, clearForCorridor, clearForRedevelop, clearForRepair, clearForUtility, clearPolluter, type RemodelCtx } from './autobuildremodel';
 import { transitStep } from './autobuildtransit';
 import { canExpand, expandLeft, expandPrice } from './terrain';
@@ -179,7 +179,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  const remodelCtx:RemodelCtx={...ctx,zones,empty,available,unsafeIndustry,unsafeHome,unsafeFor,waiting,comp};
  const planTransit=()=>roads.length && !isPowerHold(ctx) ? transitStep(city,sim,a,spare(ctx),liveSurplus(ctx)) : undefined;
  if(!zones.length && !needsUtility){
-  const edit=(roads.length?facilities(ctx):undefined) ?? clearPolluter(remodelCtx,false) ?? planTransit();
+  const edit=(roads.length?facilities(ctx)??relieveVacancy(ctx):undefined) ?? clearPolluter(remodelCtx,false) ?? planTransit();
   return edit?{edit}:noDemand();
  }
  const repair=repairRoad(city,sim,roads,connected,comp,empty,reserve,SERVICES.utility.upkeep) ?? clearForRepair(remodelCtx,SERVICES.utility.upkeep);
@@ -197,12 +197,19 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   return moneyPause(reserve,needsUtility?zh('水电站及维护'):zh('水电维护'));
  }
  if(!needsUtility){const clean=clearPolluter(remodelCtx,false);if(clean)return {edit:clean};}
+ const holdLots=shouldHealCoverage(ctx) && hasCoverageGap(ctx) && sim.money>10000 && sim.pop>=400;
  if(!needsUtility && roads.length){
-  const built=facilities(ctx) ?? planTransit() ?? proactiveBridge(city,sim,roads,empty,access,connected,spare(ctx),reserve);
+  const built=facilities(ctx);
   if(built)return {edit:built};
+  const vacant=relieveVacancy(ctx);
+  if(vacant)return {edit:vacant};
+  // Still allow transit while holding lots: commute drag (minutes past 14) is a large
+  // bite out of happiness, and buses do not sprawl the map the way new zoning does.
+  const more=planTransit() ?? (holdLots?undefined:proactiveBridge(city,sim,roads,empty,access,connected,spare(ctx),reserve));
+  if(more)return {edit:more};
  }
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
- for(const z of freshStreet || !roads.length?[]:zoneOrder){
+ for(const z of holdLots || freshStreet || !roads.length?[]:zoneOrder){
   let best=-1,score=Infinity;
   const unsafe=unsafeFor(z);
   for (let i=0; i<n*n; i++) {
@@ -227,7 +234,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   for(const p of path)preview.roads[p.y*n+p.x]=1;
   return utilitySite(preview,{...sim,money:sim.money-cost},developmentLand(preview),distance)>=0;
  }:undefined);
- if(next.edit)return {edit:next.edit};
+ if(next.edit && !holdLots)return {edit:next.edit};
  const cleared=needsUtility && sim.money>=reserve?powerSource(ctx,true) ?? powerSource(ctx,false,CLEAN) ?? powerSource(ctx,true,CLEAN):undefined;
  if(cleared)return {edit:cleared};
  // Land zoned for what nobody wants (its demand at or below the growth threshold) and still empty goes to a zone that is wanted.

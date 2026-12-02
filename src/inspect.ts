@@ -718,6 +718,16 @@ export type Problem = { kind: ProblemKind; id: number; x: number; y: number; w: 
 
 /** Zoned buildings missing utilities, or nearly empty (abandoned-looking). Prefer「没有水电」over「已废弃」. A nearly empty home
  * that is still filling (it reaches a city gate and its mood would fill it, #53) is moving in, not abandoned. */
+/** A powered, nearly empty zoned building that is not still filling. Used by the HUD and by vacant art (#270). */
+export function looksAbandoned(b: Building, analysis: Analysis | null, size: number): boolean {
+ const z = ZONE_OF[b.kind];
+ if (z <= 0 || (b.occ ?? 1) >= .25 || !analysis) return false;
+ const idx = b.y * size + b.x;
+ if (analysis.coverage.utility[idx] <= 0) return false;
+ if (housesPeople(z) && buildingEntry(analysis.entry, size, b) >= 0 && .15+analysis.happiness[idx]*1.15 >= .25) return false;
+ return true;
+}
+
 export function collectProblems(city: City, analysis: Analysis | null): Problem[] {
  const out: Problem[] = [];
  if (!analysis) return out;
@@ -725,10 +735,9 @@ export function collectProblems(city: City, analysis: Analysis | null): Problem[
   const z = ZONE_OF[b.kind];
   if (z <= 0) continue;
   const idx = b.y * city.size + b.x;
-  const o = b.occ ?? 1;
   if (analysis.coverage.utility[idx] <= 0)
    out.push({ kind: 'noUtility', id: b.id, x: b.x, y: b.y, w: b.w, d: b.d, label: specs[b.kind].label });
-  else if (o < .25 && !(housesPeople(z) && buildingEntry(analysis.entry, city.size, b) >= 0 && .15+analysis.happiness[idx]*1.15 >= .25))
+  else if (looksAbandoned(b, analysis, city.size))
    out.push({ kind: 'abandoned', id: b.id, x: b.x, y: b.y, w: b.w, d: b.d, label: specs[b.kind].label });
  }
  return out;

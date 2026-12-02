@@ -104,6 +104,8 @@ test('upgrades 2 clinics to hospital on thin surplus and retires superseded clin
  const city = new City(48), sim = newState(1);
  sim.day = 61; sim.money = 30000; sim.demand = { r: 0, c: 0, i: 0 };
  sim.pop = 1200; sim.milestone = levelFor(1200);
+ // Coverage-heal runs first while mood is below the cutoff; this test is the upgrade path after that.
+ sim.happiness = 0.6;
  for (let x = 0; x < 48; x++) city.roads[24*48+x] = 1;
  city.place('utility', 2, 25, 1);
  city.place('police', 6, 25, 1); city.place('fire', 9, 25, 1);
@@ -413,6 +415,7 @@ test('coverage builds missing core service before duplicates and incinerator use
  const incCity = new City(32), incSim = newState(1);
  incSim.day = 1201; incSim.money = 30000; incSim.demand = { r: 0, c: 0, i: 0 };
  incSim.pop = 1000; incSim.milestone = levelFor(1000); incSim.sorting = true;
+ incSim.happiness = 0.6; // catalogue path (incinerator siting), not coverage-heal uniques
  for (let x = 0; x < 32; x++) { incCity.roads[16 * 32 + x] = 1; incCity.roads[20 * 32 + x] = 1; }
  for (let y = 16; y <= 20; y++) incCity.roads[y * 32 + 0] = 1;
  for (let y = 13; y <= 15; y++) for (let x = 21; x < 32; x++) incCity.terrain[y * 32 + x] = WATER;
@@ -463,6 +466,8 @@ test('tiered coverage builds 2nd clinic before 3rd police once catalogue is clea
  const city = new City(48), sim = newState(1);
  sim.day = 101; sim.money = 30000; sim.demand = { r: 0, c: 0, i: 0 };
  sim.pop = 1600; sim.milestone = levelFor(400); sim.sorting = true;
+ // Gap-heal ranks by uncovered residents, not the catalogue tier order this test checks.
+ sim.happiness = 0.6;
  for (let x = 0; x < 48; x++) { city.roads[24 * 48 + x] = 1; city.roads[20 * 48 + x] = 1; }
  for (let y = 20; y <= 24; y++) city.roads[y * 48 + 0] = 1;
  city.place('powerplant', 0, 21, 1);
@@ -512,6 +517,7 @@ test('facilitySite accepts installment builds when cash is below sticker cost', 
  const city = new City(48), sim = newState(1);
  sim.day = 101; sim.money = 10000; sim.demand = { r: 0, c: 0, i: 0 };
  sim.pop = 1000; sim.milestone = levelFor(1000); sim.sorting = true;
+ sim.happiness = 0.6; // station installment path, not a heal unique
  for (let x = 0; x < 48; x++) { city.roads[24 * 48 + x] = 1; city.roads[20 * 48 + x] = 1; }
  for (let y = 20; y <= 24; y++) city.roads[y * 48 + 0] = 1;
  city.place('powerplant', 0, 21, 1);
@@ -527,4 +533,60 @@ test('facilitySite accepts installment builds when cash is below sticker cost', 
  const built = edit(autoStep(city, sim));
  assert.ok(built.t === 'service' && built.kind === 'station' && built.installments === true, `expected station on installments when cash < 12000, got ${JSON.stringify(built)}`);
  assert.ok(applyEdit(city, sim, built).ok, 'installment station edit applies');
+});
+
+test('after year 11, coverage-heal prefers a high school and retires a school in its reach', () => {
+ const city = new City(48), sim = newState(1);
+ sim.day = 360 * 11 + 1; sim.money = 20000; sim.demand = { r: 0, c: 0, i: 0 };
+ sim.pop = 6400; sim.milestone = levelFor(6400);
+ sim.happiness = 0.5;
+ for (let x = 0; x < 48; x++) city.roads[24 * 48 + x] = 1;
+ city.place('utility', 2, 25, 1);
+ city.place('police', 6, 25, 1); city.place('fire', 9, 25, 1);
+ city.place('clinic', 12, 25, 1); city.place('garbage', 15, 25, 1); city.place('park', 18, 25, 1);
+ city.place('school', 21, 25, 1); city.place('school', 25, 25, 1);
+ city.place('school', 29, 25, 1); city.place('school', 44, 25, 1);
+ // Landfills come first after year 11; this test is the high-school upgrade after that.
+ city.place('landfill', 1, 1, 1); city.place('landfill', 4, 1, 1); city.place('landfill', 7, 1, 1);
+ for (let x = 4; x < 36; x += 2) { city.zones[22 * 48 + x] = 1; city.zones[22 * 48 + x + 1] = 1; city.place('home', x, 22, 1)!.occ = 1; }
+ sim.lastUpkeep = 8000; sim.lastIncome = 8800;
+
+ const up = edit(autoStep(city, sim, 'standard', analyze(city, sim)));
+ assert.ok(up.t === 'service' && up.kind === 'highschool', JSON.stringify(up));
+ assert.ok(applyEdit(city, sim, up).ok);
+
+ assert.equal([...city.buildings.values()].filter(b => b.kind === 'highschool').length, 1);
+
+ // A school sitting inside the high school's reach is retired even while mood is still 0.5.
+ const hs = [...city.buildings.values()].find(b => b.kind === 'highschool')!;
+ city.place('school', Math.max(0, hs.x - 2), hs.y, 1);
+ city.place('school', hs.x + hs.w + 1, hs.y, 1);
+ const erases: string[] = [];
+ for (let k = 0; k < 6; k++) {
+  const next = autoStep(city, sim);
+  if (!('edit' in next)) break;
+  if (next.edit.t === 'erase') {
+   erases.push(city.buildings.get(next.edit.id)?.kind ?? '?');
+   assert.equal(city.buildings.get(next.edit.id)?.kind, 'school');
+  }
+  assert.ok(applyEdit(city, sim, next.edit).ok);
+ }
+ assert.ok(erases.includes('school'), `retires a school inside the high school's reach, got ${erases.join(',')}`);
+ assert.ok([...city.buildings.values()].filter(b => b.kind === 'school').length >= 2, 'keeps edge schools');
+});
+
+test('healWaste builds an incinerator after year 11 so garbage stations can empty', () => {
+ const city = new City(48), sim = newState(1);
+ sim.day = 360 * 11 + 1; sim.money = 15000; sim.demand = { r: 0, c: 0, i: 0 };
+ sim.pop = 6400; sim.milestone = levelFor(6400);
+ sim.happiness = 0.5;
+ for (let x = 0; x < 48; x++) city.roads[24 * 48 + x] = 1;
+ city.place('utility', 2, 25, 1);
+ city.place('police', 6, 25, 1); city.place('fire', 9, 25, 1);
+ city.place('clinic', 12, 25, 1); city.place('garbage', 15, 25, 1); city.place('park', 18, 25, 1);
+ city.place('school', 21, 25, 1); city.place('school', 25, 25, 1);
+ for (let x = 4; x < 36; x += 2) { city.zones[22 * 48 + x] = 1; city.zones[22 * 48 + x + 1] = 1; city.place('home', x, 22, 1)!.occ = 1; }
+ sim.lastUpkeep = 8000; sim.lastIncome = 8600;
+ const e = edit(autoStep(city, sim, 'standard', analyze(city, sim)));
+ assert.ok(e.t === 'service' && e.kind === 'incinerator', JSON.stringify(e));
 });

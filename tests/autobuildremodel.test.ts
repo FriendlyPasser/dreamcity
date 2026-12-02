@@ -305,6 +305,9 @@ test('clearForSite and autobuildneeds coverage clear obstacles for essential ser
  sim.lastIncome = 2000;
  sim.lastUpkeep = 200;
  sim.milestone = 2;
+ // Coverage-heal ranks school above police (weight 0.45 vs 0.35). This case
+ // is the police clear-and-build path, so the other core services stay off.
+ for (const k of ['fire', 'clinic', 'school', 'garbage', 'park'] as const) sim.budgets[k] = 0;
  addRoadLine(city, 0, 16, 31, 16);
  city.place('utility', 0, 14, 1);
  for (let x = 2; x < 32; x += 2) {
@@ -346,6 +349,8 @@ test('clearForSite and autobuildneeds coverage clear obstacles for essential ser
  // Guard against dropping sim.pop below the 800-resident stationCap threshold
  const cityCap = new City(32), simCap = newState(1);
  simCap.day = 40; simCap.money = 20000; simCap.lastIncome = 2000; simCap.lastUpkeep = 200; simCap.milestone = 2;
+ // Heal (happiness < 0.60) ignores stationCap. This case checks the cap when heal is off.
+ simCap.happiness = 0.6;
  simCap.pop = 805;
  for (const k of ['fire', 'clinic', 'school', 'garbage', 'park'] as const) simCap.budgets[k] = 0;
  addRoadLine(cityCap, 0, 16, 31, 16);
@@ -359,6 +364,7 @@ test('clearForSite and autobuildneeds coverage clear obstacles for essential ser
 
  const cityPark = new City(16), simPark = newState(1);
  simPark.day = 40; simPark.money = 20000; simPark.lastIncome = 2000; simPark.lastUpkeep = 200;
+ simPark.happiness = 0.6;
  addRoadLine(cityPark, 0, 8, 15, 8);
  cityPark.place('utility', 0, 6, 1);
  for (let x = 2; x < 16; x += 2) {
@@ -607,6 +613,7 @@ test('E2E scenario 5 (clearForSite): autoStep clears trees for essential police 
  const city = new City(32), sim = newState(1);
  sim.day = 40; sim.money = 20000; sim.lastIncome = 2000; sim.lastUpkeep = 200; sim.milestone = 2;
  sim.demand = { r: 0, c: 0, i: 0 };
+ for (const k of ['fire', 'clinic', 'school', 'garbage', 'park'] as const) sim.budgets[k] = 0;
  addRoadLine(city, 0, 16, 31, 16);
  city.place('utility', 0, 14, 1);
  for (let x = 2; x < 32; x += 2) {

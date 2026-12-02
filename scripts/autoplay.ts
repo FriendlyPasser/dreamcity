@@ -4,9 +4,11 @@ import { spawn } from 'node:child_process';
 import { applyEdit, type Edit } from '../src/edits';
 import { autoStep, AUTO_BUILD_STRATEGIES, type AutoBuildStrategy } from '../src/autobuild';
 import { skipReasons, type SkipReason } from '../src/autobuildneeds';
+import { projectedUpkeep } from '../src/autobuildremodel';
 import { MILESTONES, canUse, levelFor, type Unlock } from '../src/progress';
 import { createChallenge, startChallenge, challengeById, CHALLENGES, type ChallengeId } from '../src/challenges';
-import type { City, Preset } from '../src/core';
+import { housesPeople, ZONE_OF, type City, type Preset, type ServiceKind } from '../src/core';
+import { collectProblems, summarizeProblems } from '../src/inspect';
 
 export const EXEMPT_STALLS = ['资金不足', '挑战规则不允许', '等待生长'];
 const UNLOCKS = [...new Set(MILESTONES.flatMap(m => m.unlocks))] as Unlock[];
@@ -55,6 +57,9 @@ export function formatSkip(reason: SkipReason | undefined): string {
     case 'noBridgeNeed': return '条件不满足（无需跨水架桥）';
     case 'paidCash': return '条件不满足（现金充足，未触发分期）';
     case 'installmentGate': return `条件不满足（可用资金 ¥${h} < 0 或分期已满）`;
+    case 'vacantCommute': return `空置原因（通勤过远，${h} 栋）`;
+    case 'vacantJobs': return `空置原因（没有岗位，${h} 栋）`;
+    case 'vacantDemand': return `空置原因（需求不足，${h} 栋）`;
     default: return `条件不满足（${reason.code}${reason.have !== undefined ? ` ${h}/${n}` : ''}）`;
    }
   }
@@ -75,15 +80,70 @@ export function featuresOf(e: Edit, msg = ''): string[] {
 }
 
 export type Stall = { reason: string; from: number; days: number };
+export type CoverShare = { school: number; clinic: number; park: number; police: number; fire: number };
+
 export type AutoplayReport = {
  map: string; seed: number; days: number; pop: number; milestone: string; money: number; happiness: number;
  quarters: string[]; stalls: Stall[]; worstStall: Stall | null; utilityShortDays: number; failedEdits: number; failures: string[];
  usage: Record<string, number>; unused: string[]; why: Record<string, string>; locked: string[];
+ abandoned?: number; cover?: CoverShare; vacancyWhy?: string; abandonedSeries?: number[];
+ richStuckQuarters?: number;
 };
+
+const COVER_KINDS = ['school', 'clinic', 'park', 'police', 'fire'] as const;
+const COVER_LABEL: Record<(typeof COVER_KINDS)[number], string> = {
+ school: '学校', clinic: '诊所', park: '公园', police: '警察', fire: '消防',
+};
+
+export function coverShare(city: City, a: Analysis | undefined, kind: ServiceKind): number {
+ if (!a) return 0;
+ let homes = 0, covered = 0;
+ for (const b of city.buildings.values()) {
+  if (!housesPeople(ZONE_OF[b.kind])) continue;
+  homes++;
+  if (a.coverage[kind][b.y * city.size + b.x] >= .2) covered++;
+ }
+ return homes ? Math.round(covered / homes * 1000) / 10 : 0;
+}
+
+export function snapshotMood(city: City, a: Analysis | undefined) {
+ const abandoned = a ? summarizeProblems(collectProblems(city, a)).abandoned : 0;
+ const cover = { school: 0, clinic: 0, park: 0, police: 0, fire: 0 } as CoverShare;
+ if (a) for (const k of COVER_KINDS) cover[k] = coverShare(city, a, k);
+ const coverText = COVER_KINDS.map(k => `${COVER_LABEL[k]}${cover[k]}%`).join(' ');
+ const have: Record<string, number> = {};
+ if (a) for (const b of city.buildings.values()) have[b.kind] = (have[b.kind] ?? 0) + 1;
+ const haveText = COVER_KINDS.map(k => `${COVER_LABEL[k]}${have[k] ?? 0}`).join(' ');
+ let needsText = '';
+ if (a) {
+  const n = city.size, kinds = ['living', 'goods', 'work', 'safety', 'joy'] as const;
+  const acc: Record<string, { s: number; w: number }> = Object.fromEntries(kinds.map(k => [k, { s: 0, w: 0 }]));
+  for (const b of city.buildings.values()) {
+   if (!housesPeople(ZONE_OF[b.kind])) continue;
+   const i = b.y * n + b.x, w = Math.max(0.01, b.occ ?? 1);
+   for (const k of kinds) { acc[k].s += a.needs[k][i] * w; acc[k].w += w; }
+  }
+  if (acc.living.w) needsText = ' 分项 ' + kinds.map(k => `${k[0]}${(acc[k].s / acc[k].w).toFixed(2)}`).join(' ');
+ }
+ let polText = '';
+ if (a) {
+  let s = 0, n = 0, dirty = 0;
+  for (const b of city.buildings.values()) {
+   if (!housesPeople(ZONE_OF[b.kind])) continue;
+   const p = a.pollution[b.y * city.size + b.x] ?? 0;
+   s += p; n++;
+   if (p > .35) dirty++;
+  }
+  if (n) polText = ` 污染 ${(s / n).toFixed(2)}/${dirty}`;
+ }
+ return { abandoned, cover, text: `空置 ${abandoned} 覆盖 ${coverText} 座 ${haveText}${needsText}${polText}` };
+}
 
 export function autoplay(city: City, sim: SimState, map: string, days: number, strategy: AutoBuildStrategy = 'standard', seed = 1): AutoplayReport {
  const usage: Record<string, number> = {}, stalls: Stall[] = [], quarters: string[] = [], failures: string[] = [];
+ const abandonedSeries: number[] = [];
  let open = null as Stall | null, utilityShortDays = 0, failedEdits = 0, a: Analysis | undefined;
+ let lastHappy: number | undefined, richStuckQuarters = 0, lastMood = snapshotMood(city, a);
  for (let d = 0; d < days; d++) {
   // Like the game: auto build reads the analysis the last day's step made (the worker's snapshot), not a fresh one.
   const r = autoStep(city, sim, strategy, a);
@@ -92,23 +152,40 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
    else { open = { reason: r.pause, from: sim.day, days: 1 }; stalls.push(open); }
   } else {
    open = null;
+   const erased = r.edit.t === 'erase' ? (city.buildings.get(r.edit.id)?.kind ?? '?') : '';
    const res = applyEdit(city, sim, r.edit);
-   if (res.ok) for (const f of featuresOf(r.edit, res.msg)) usage[f] = (usage[f] ?? 0)+1;
+   if (res.ok) {
+    if (erased) usage[`erase:${erased}`] = (usage[`erase:${erased}`] ?? 0)+1;
+    for (const f of featuresOf(r.edit, res.msg)) usage[f] = (usage[f] ?? 0)+1;
+   }
    else { failedEdits++; failures.push(`d${sim.day} ${JSON.stringify(r.edit)} ${res.msg ?? ''}`); }
   }
   a = step(city, sim).analysis;
   const u = utilitySupply(city, serviceBudget(sim, 'utility'));
   if (u.capacity < u.demand) utilityShortDays++;
-  if (sim.day%90 === 0) quarters.push(`d${sim.day} 人口 ${sim.pop} 资金 ${Math.round(sim.money)} 水电 ${u.demand}/${u.capacity} 幸福 ${sim.happiness.toFixed(2)} 需求 ${['r', 'c', 'i'].map(k => k+(sim.demand as Record<string, number>)[k].toFixed(2)).join(' ')}`);
+  if (sim.day%90 === 0) {
+   lastMood = snapshotMood(city, a);
+   abandonedSeries.push(lastMood.abandoned);
+   if (sim.money > 10000 && lastHappy !== undefined && Math.abs(sim.happiness - lastHappy) < 0.01) richStuckQuarters++;
+   lastHappy = sim.happiness;
+   const realized = sim.lastIncome - sim.lastUpkeep;
+   const live = sim.lastIncome - Math.max(sim.lastUpkeep, projectedUpkeep(city, sim, a));
+   const books = sim.day % 360 === 0 ? ` 账 维护${Math.round(sim.lastUpkeep)} 收入${Math.round(sim.lastIncome)} 实余${Math.round(realized)} 结余${Math.round(live)}` : '';
+   quarters.push(`d${sim.day} 人口 ${sim.pop} 资金 ${Math.round(sim.money)} 水电 ${u.demand}/${u.capacity} 幸福 ${sim.happiness.toFixed(2)} 通勤 ${sim.commute.toFixed(1)} ${lastMood.text} 需求 ${['r', 'c', 'i'].map(k => k+(sim.demand as Record<string, number>)[k].toFixed(2)).join(' ')}${books}`);
+  }
  }
  const unlocked = (f: string) => UNLOCKS.includes(f as Unlock) ? canUse(sim, f as Unlock) : !NEEDS[f as keyof typeof NEEDS] || canUse(sim, NEEDS[f as keyof typeof NEEDS]!);
  const worstStall = stalls.filter(s => !EXEMPT_STALLS.includes(s.reason)).sort((a, b) => b.days-a.days)[0] ?? null;
  const skips = skipReasons(city);
+ lastMood = snapshotMood(city, a);
+ const vacancyWhy = formatSkip(skips.get('vacant'));
  return {
-  map, seed, days, pop: sim.pop, milestone: MILESTONES[sim.milestone].name, money: Math.round(sim.money), happiness: +sim.happiness.toFixed(2),
+  map, seed, days, pop: sim.pop, milestone: MILESTONES[sim.milestone].name, money: Math.round(sim.money), happiness: +sim.happiness.toFixed(3),
   quarters, stalls: stalls.filter(s => s.days > 1), worstStall, utilityShortDays, failedEdits, failures, usage,
   unused: ALL_FEATURES.filter(f => unlocked(f) && !usage[f]), locked: ALL_FEATURES.filter(f => !unlocked(f)),
   why: Object.fromEntries(ALL_FEATURES.filter(f => unlocked(f) && !usage[f]).map(f => [f, formatSkip(skips.get(f))])),
+  abandoned: lastMood.abandoned, cover: lastMood.cover, vacancyWhy: vacancyWhy === '还没轮到' ? undefined : vacancyWhy,
+  abandonedSeries, richStuckQuarters,
  };
 }
 
@@ -164,7 +241,15 @@ export function median(nums: readonly number[]): number {
  return sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
 }
 
-export type MapAggregate = { map: string; pops: number[]; medianPop: number; maxStallDays: number; maxUtilityShortDays: number; failedEdits: number };
+export function medianFloat(nums: readonly number[]): number {
+ if (!nums.length) return 0;
+ const sorted = [...nums].sort((a, b) => a - b);
+ const mid = sorted.length >> 1;
+ return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+export type MapAggregate = { map: string; pops: number[]; medianPop: number; happinesses: number[]; medianHappiness: number; abandoneds: number[]; maxStallDays: number; maxUtilityShortDays: number; failedEdits: number; richStuckQuarters: number };
+
 export type FeatureCoverageRow = { feature: string; usedRuns: number; unlockedRuns: number; sampleWhy: string };
 
 export function aggregateReports(reports: readonly AutoplayReport[]) {
@@ -178,13 +263,19 @@ export function aggregateReports(reports: readonly AutoplayReport[]) {
  const byMap: MapAggregate[] = byMapOrder.map(m => {
   const rs = grouped.get(m)!;
   const pops = rs.map(r => r.pop);
+  const happinesses = rs.map(r => r.happiness);
+  const abandoneds = rs.map(r => r.abandoned ?? 0);
   return {
    map: m,
    pops,
    medianPop: median(pops),
+   happinesses,
+   medianHappiness: Math.round(medianFloat(happinesses) * 1000) / 1000,
+   abandoneds,
    maxStallDays: Math.max(0, ...rs.map(r => r.worstStall?.days ?? 0)),
    maxUtilityShortDays: Math.max(0, ...rs.map(r => r.utilityShortDays)),
    failedEdits: rs.reduce((s, r) => s + r.failedEdits, 0),
+   richStuckQuarters: rs.reduce((s, r) => s + (r.richStuckQuarters ?? 0), 0),
   };
  });
  const featureCoverage: FeatureCoverageRow[] = ALL_FEATURES.map(feature => {
@@ -207,7 +298,9 @@ function formatReport(r: AutoplayReport, strategy: AutoBuildStrategy): string {
  const lines: string[] = [];
  lines.push(`\n## ${r.map} (seed ${r.seed}) · ${r.days} 天 · ${strategy}`);
  for (const q of r.quarters) lines.push(q);
- lines.push(`结果 人口 ${r.pop}（${r.milestone}） 资金 ${r.money} 幸福 ${r.happiness} 缺水电 ${r.utilityShortDays} 天 失败 ${r.failedEdits} 次`);
+ const cover = r.cover ? ` 覆盖 学校${r.cover.school}% 诊所${r.cover.clinic}% 公园${r.cover.park}%` : '';
+ lines.push(`结果 人口 ${r.pop}（${r.milestone}） 资金 ${r.money} 幸福 ${r.happiness} 空置 ${r.abandoned ?? '—'} 栋${cover} 缺水电 ${r.utilityShortDays} 天 失败 ${r.failedEdits} 次`);
+ if (r.vacancyWhy) lines.push(r.vacancyWhy);
  lines.push(`停住 ${r.stalls.map(s => `${s.reason}@d${s.from}×${s.days}`).join('，') || '无'}`);
  for (const f of r.failures) lines.push(`失败 ${f}`);
  lines.push(`最长停住 ${r.worstStall ? `${r.worstStall.reason} ${r.worstStall.days} 天` : '无'}`);
@@ -222,7 +315,7 @@ function formatAggregate(reports: readonly AutoplayReport[]): string {
  const total = reports.length;
  const lines: string[] = ['\n## 汇总'];
  for (const row of byMap) {
-  lines.push(`${row.map}: 人口 [${row.pops.join(', ')}] 中位数 ${row.medianPop} · 最长停住 ${row.maxStallDays} 天 · 最高缺水电 ${row.maxUtilityShortDays} 天 · 失败 ${row.failedEdits} 次`);
+  lines.push(`${row.map}: 人口 [${row.pops.join(', ')}] 中位数 ${row.medianPop} · 满意度 [${row.happinesses.join(', ')}] 中位数 ${row.medianHappiness} · 空置 [${row.abandoneds.join(', ')}] · 最长停住 ${row.maxStallDays} 天 · 最高缺水电 ${row.maxUtilityShortDays} 天 · 资金充足但满意度停滞 ${row.richStuckQuarters} 季 · 失败 ${row.failedEdits} 次`);
  }
  const unlockedAll = featureCoverage.filter(c => c.unlockedRuns > 0);
  lines.push(`功能覆盖 ${unlockedAll.map(c => `${c.feature}:${c.usedRuns}/${c.unlockedRuns}`).join(' ')}`);
