@@ -246,7 +246,7 @@ test('city list: a challenge city names its map; a stamped one shows the stamp a
 // that moves them has to update that table too.
 // #109 garbage: the scripted player now pays for collection and landfill capacity as the town grows.
 // Re-pinned after residential floor upgrades keep headcount: island was 37, coast was 13; nosmoke, shoestring and buses stay.
-const REFERENCE: Record<ChallengeId, number> = { island: 39, nosmoke: 23, shoestring: 7, coast: 12, buses: 18 };
+const REFERENCE: Record<ChallengeId, number> = { island: 39, nosmoke: 22, shoestring: 7, coast: 12, buses: 17 };
 test('challenge balance: the scripted player completes every map, in its reference months, without breaking a rule', () => {
  for (const ch of CHALLENGES) {
   const log: string[] = [], r = playChallenge(ch.id, PLAYS[ch.id], REFERENCE[ch.id]+2, log);

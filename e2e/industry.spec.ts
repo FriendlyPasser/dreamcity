@@ -10,6 +10,7 @@ test('运料货车到厂前，建筑卡显示等待，厂内产量为零', async
   const city = new City(MAP_SIZE), sim = newState(7), y = 124;
   sim.cityName = '到货验收';
   for (let x = 97; x <= 159; x++) city.roads[y*city.size+x] = 1;
+  city.place('highrise', 98, y-2, 0, 0, { w: 2, d: 2, floors: 4 });
   city.place('farm', 98, y+1, 0, 0, { w: 2, d: 2, floors: 1 });
   const mill = city.place('factory', 154, y+1, 0, 0, { w: 2, d: 2, floors: 1 })!;
   await game.boot();

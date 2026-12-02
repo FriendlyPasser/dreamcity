@@ -78,7 +78,7 @@ function archipelago(c: City) {
   lot(c,'home',left+6,m+1).occ = .8;
   lot(c,'shop',left+7,m-1); lot(c,'park',left+3,m+1);
   road(c,left+2,m,left+2,m+5);
-  lot(c,'farm',left,m-2); lot(c,'factory',left,m+4);
+  lot(c,'farm',left+6,m-4); lot(c,'factory',left,m+4);
   lot(c,'fire',left+3,m+4); lot(c,'police',left+8,m-3);
   lot(c,'shop',left+9,m-1); lot(c,'school',left+8,m+1);
   lot(c,'garbage',left+10,m+1); lot(c,'clinic',left+10,m-3);

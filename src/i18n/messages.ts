@@ -3328,18 +3328,6 @@ const messages = {
   },
   "周围空荡荡的。下班以后，连吃饭的地方都要走很远。": { en: "It's empty all around. After work, even somewhere to eat is a long walk.", ja: "昼食を食べる場所まで 遠ざかっている。" },
   "附近没什么人来。厂房的门，常常一整天都关着。": { en: "Hardly anyone comes by. The factory doors often stay shut all day.", ja: "工場の門はいつも一日中閉ざされている。" },
-  "田边的路很少有人走。收成要运很远才卖得出去。": {
-    en: "Few people walk the path by the fields. The harvest has to travel far to sell.",
-    ja: "田舎の道ではほとんどの人が行かない。収穫は遠くから運ばれていて、売れる。",
-  },
-  "这一带很冷清。来帮忙收割的人，一年比一年少。": {
-    en: "It's quiet out here. Fewer people come to help with the harvest every year.",
-    ja: "この帯は寒い。収穫の手伝いに来る人は、一年も少ない。",
-  },
-  "附近没什么人家。傍晚的田里，只听得见虫叫。": {
-    en: "Hardly any homes nearby. At dusk the fields hold only the sound of insects.",
-    ja: "近くでは誰もいない。夕方、田舎では虫の叫びしか聞こえない。",
-  },
   "林子边的路很少有人走。木头要运很远才卖得出去。": {
     en: "Few people walk the path by the woods. The timber has to travel far to sell.",
     ja: "森の道ではほとんどの人が歩かない。木は遠くまで運ばれて出売される。",
@@ -3349,6 +3337,9 @@ const messages = {
     en: "It's quiet out here. Fewer people come to help at the tree farm every year.",
     ja: "この帯は寒い。林場で助かった人は、一年も少なくて一年も少なくて",
   },
+  "还缺几双手。田里的活得慢慢来。": { en: "We're still a few hands short. The work in the fields will take a while.", ja: "まだ人手が足りない。畑仕事は少しずつ進めるしかない。" },
+  "招工的纸贴在门口。还等人来问。": { en: "The help wanted sign is up. We're waiting for someone to ask.", ja: "入口に求人の貼り紙を出した。誰か来てくれるのを待っている。" },
+  "农忙的时候，总盼有人来搭把手。": { en: "When the fields get busy, I always wish we had another pair of hands.", ja: "農繁期になると、誰か手を貸してくれないかと思う。" },
   "楼下停着搬家的车。新邻居正在往楼上搬纸箱。": {
     en: "A moving van is parked downstairs. New neighbours are carrying boxes upstairs.",
     ja: "新近人は紙箱を運ぶために上階を移動している。",
@@ -3590,6 +3581,7 @@ const messages = {
   "税率偏高": { en: "Tax rate high", ja: "税率が高い" },
   "心情低落": { en: "Spirits low", ja: "気分が沈んでいる" },
   "客流不足": { en: "Foot traffic low", ja: "来客不足" },
+  "缺少工人": { en: "Short of workers", ja: "人手不足" },
   "商业税偏高": { en: "Commercial tax high", ja: "商業税率が高い" },
   "正在迁入": { en: "Moving in", ja: "移住中" },
   "空置": { en: "Vacant", ja: "空き" },
