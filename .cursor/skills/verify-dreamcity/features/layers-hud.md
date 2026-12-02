@@ -16,7 +16,8 @@ The left info rail toggles coverage / traffic / happiness / age / wealth / healt
 - `layer-picker` (visible only while a layer is open) changes the layer from `#layer-picker` without returning to the rail; the `<select>` lists every layer except `none`, including 中学覆盖, 图书馆覆盖 and 当前就业可达性 (`workAccess`). `#layer-return` (返回普通地图) sets the layer to none and hides the legend.
 - `work-access-layer` opens 当前就业可达性 from `#layer-picker` (value `workAccess`) or from `#pop-work-map` in the population dialog. `#layer-legend-name` is 当前就业可达性; `.layer-scale` is hidden; `#work-access-legend` is visible, with keys 道路到不了岗位 / 平均通勤超过 25 分钟 / 可达岗位已满或无合适空缺 and a status line (点击图例可逐栋定位。 / 当前未发现就业可达性问题。 / 正在获取当前就业数据。). It is not a `.layer-btn` on the rail.
 - `camera-rotate` clicks `.top-actions [data-turn="right"]` or `press --key e`: `dreamcity.camera.facing` advances 0 → 1 → 2 → 3 → 0 (missing `facing` counts as 0). ↶ / `q` turns the other way. A fourth click/key returns to facing 0. The same buttons also appear in photo mode; use `.top-actions [data-turn]` when the 写真馆 is closed.
-- `rail-shortcut` opens a layer from a rail metric button (`#rail-mood` → 满意度, `#rail-commute` → 交通拥堵, `#rail-bus` → 公共交通). `#rail-food` opens `#industry-dialog`; `#rail-jobs` opens `#pop-dialog` (see [population](./people.md)); `#rail-power` opens `#service-dialog` (see [services](./services.md)).
+- `rail-shortcut` opens a layer from a rail metric button (`#rail-mood` → 满意度, `#rail-commute` → 交通拥堵, `#rail-bus` → 公共交通). `#rail-food` opens `#industry-dialog`; `#rail-jobs` (岗位) opens `#pop-dialog` (see [population](./people.md)); `#rail-power` opens `#service-dialog` (see [services](./services.md)).
+- `jobs-rail` is the first rail button `#rail-jobs`: label/tooltip is `jobsTip` (居民 / 劳动力 / 岗位供给 / 实际就业 / 待业), `#jobs` is a locale number with no `/`, and `#tourists` is `岗位` or a wrapping `岗位\n游客 N` without `/天`.
 - `age-layer` opens the 年龄结构 layer via `.layer-btn[data-info="layer:age"]`; the legend low/high labels are 老人多 / 儿童多.
 - `wealth-layer` opens the 富裕程度 layer via `.layer-btn[data-info="layer:wealth"]`; the legend is name 富裕程度, low 拮据, high 宽裕, note 人均积蓄.
 - `finance-drawer` opens `#drawer-finance` from `#hud-money`. From the drawer, `#open-ledger` (账本明细与预测 →) and `#open-treasury` (信用金库 ›) open `#ledger-dialog` (see [ledger](./ledger.md)); `#open-services` (服务详情与覆盖 →) opens `#service-dialog`.
@@ -25,7 +26,7 @@ The left info rail toggles coverage / traffic / happiness / age / wealth / healt
 ## How to get to it (user POV)
 
 - Click a layer icon on the two-column strip on the left rail (派出所图层, 富裕程度图层, etc.). While the legend is open, use **切换图层** to jump to a layer that is not on the rail, or **返回普通地图** to close it.
-- Click 满意度 / 平均通勤 / 公交 rail buttons to open those layers (公交 opens 公共交通, not a label that says 公交覆盖). The 产业 rail button opens the industry panel; 居民与岗位 opens the population dialog; 水电与服务 opens the service dialog.
+- Click 满意度 / 平均通勤 / 公交 rail buttons to open those layers (公交 opens 公共交通, not a label that says 公交覆盖). The 产业 rail button opens the industry panel; the **岗位** button (`#rail-jobs`) opens the population dialog — its tooltip/aria is `居民 N · 劳动力 N · 岗位供给 N · 实际就业 N · 待业 N` (or `居民 N · 岗位供给统计中` before analysis), `#jobs` is the job-supply count only (not `人口/岗位`), and `#tourists` under that button reads `岗位`, or two lines `岗位` / `游客 N` when there are tourists (no `/天`; that meaning is in the title). 水电与服务 opens the service dialog. The milestone count `#ms-count` is `→ {next.pop}`, not `pop / next`.
 - Click the **资金** chip, then optionally 账本明细与预测 / 服务详情与覆盖 / 信用金库.
 - Press **H** or click the eye chip in the top-right.
 - Press **Q** / **E**, or click the ↶ / ↷ chips next to 设置, to rotate the camera.
