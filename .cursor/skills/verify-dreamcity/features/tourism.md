@@ -7,7 +7,7 @@
 ## Sub-features
 
 - `station` refuses an off-edge footprint, builds a 3×3 station at the edge, and undoes with Ctrl+Z.
-- `tourists` shows `游客 N/天` in `#tourists`; station inspection shows `游客 / 天` and `新增迁入容量`.
+- `tourists` shows `#tourists` under the 岗位 rail button: `岗位` when there are no tourists, or two lines `岗位` / `游客 N` when `sim.tourists > 0` (no `/天`; that meaning is in the element's `title`, e.g. 每天来城里逛逛的旅客 or the airport cap). Station inspection still shows `游客 / 天` and `新增迁入容量`.
 - `pier` builds 2×2 terminals with both a water side and a road side; inspection lists ferry lines.
 - `ferry` saves a two-pier water route; `#line-list` appends ` · 月票 +¥0/段` (ferry fare is 0). Actual `sim.riders > 0` and a moving `ferries > 0` prove service, not just a drawn line.
 - `spending` opens finance and shows the separately labelled `游客消费` tax without double-counting commercial tax.

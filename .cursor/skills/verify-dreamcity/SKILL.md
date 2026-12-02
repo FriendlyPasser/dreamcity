@@ -66,7 +66,7 @@ Harness: **`control-dreamcity browser …`** reconnects over CDP to the Chromium
 | `[data-green="-1\|0\|1\|2"]` | 树木 tool options: 银杏树 / 花坛 / 小广场 / 喷泉 |
 | `[data-transit="stop\|line\|lane\|tramstop\|track\|ferry\|metrostation\|tunnel"]` `#line-save` `#line-list` `[data-line-del="N"]` `[data-line-veh]` | Bus / tram / metro stops, lines, bus lanes, tram track, tunnels, ferry lines, per-line vehicles |
 | `#underground` / key `u`, `dreamcity.metros` | Underground view toggle (`aria-pressed`); metro train count, not proof of real riders |
-| `#tourists` `#rail-bus` `#guide-skip` `#import-file` | Tourist count, actual commuter ridership tooltip, dismiss current city hint, import a fixture through the save-file UI |
+| `#tourists` `#rail-bus` `#guide-skip` `#import-file` | `#tourists` sits under `#rail-jobs`: `岗位`, or two lines `岗位` / `游客 N` (no `/天`; meaning is in `title`). `#rail-bus` is actual commuter ridership tooltip; `#guide-skip` dismisses the current city hint; `#import-file` imports a fixture through the save-file UI |
 | `input[name="new-preset"][value="plain\|valley\|bay\|terrace"]` | 地形 radios in the 新城市 dialog (台地 is `terrace`) |
 | `#regular-tab` `#scenario-tab` `input[name="new-scenario"]` `#start-scenario` `#open-scenario` `#scenario-dialog` | 常规开局 / 故事剧本 in the 新城市 dialog; in-city 剧本 n/2 chip |
 | `input[name="new-mode"][value="build\|free\|challenge"]` `#go-free` | 玩法 radios (经营 / 自由建造 / 挑战) in the 新城市 dialog; convert-to-free in settings |
@@ -76,7 +76,7 @@ Harness: **`control-dreamcity browser …`** reconnects over CDP to the Chromium
 | `#btn-settings` `#cities` `#start-guided` `#start-demo` `#guide-again` `#hints-again` `#guide-go` | Settings → 我的城市 → new / demo; 新手引导 / 城市提示 |
 | `#hud-money` `#drawer-finance` `#funding-policies` `[data-funding]` `#tax-split-r` `#tax-split-i` `#installment-plans` `#installment-option` `#installment-toggle` `#drawer-settings` `#open-ledger` `#open-services` `#open-treasury` `#ledger-dialog` `#pop-dialog` `#pop-yearbook` `#service-dialog` | Finance / settings drawers; 补贴与经费; tax splits; 12-month installments; 账本 / 人口 (含年度小结 charts) / 服务 dialogs |
 | `#rail-food` `#industry-dialog` `.ind-row[data-chain]` `.ind-node[data-stage]` `.ind-band[data-flow]` `.ind-short[data-reason]` `.ind-stages` `.ind-detail` | 产业 panel: quantity-scaled flow cards, icon-only stage nodes, 工序图例, `.ind-detail` amounts, supply-layer stations and bottleneck icons |
-| `.layer-btn[data-info="layer:police"]` `.layer-btn[data-info="layer:age"]` `.layer-btn[data-info="layer:wealth"]` `.layer-btn[data-info="layer:health"]` `#layer-picker` `#layer-return` `#work-access-legend` `#rail-jobs` `#rail-power` | Coverage layers (年龄结构, 富裕程度 and 健康 in the two-column `.rail-layers` grid; 中学覆盖 / 图书馆覆盖 / 当前就业可达性 are not on the rail but are in `#layer-picker`); legend 返回普通地图; rail panel openers for 人口 / 服务 |
+| `.layer-btn[data-info="layer:police"]` `.layer-btn[data-info="layer:age"]` `.layer-btn[data-info="layer:wealth"]` `.layer-btn[data-info="layer:health"]` `#layer-picker` `#layer-return` `#work-access-legend` `#rail-jobs` `#jobs` `#ms-count` `#rail-power` `.top-problem` `details.card-more` `[data-raw-delivery]` | Coverage layers (年龄结构, 富裕程度 and 健康 in the two-column `.rail-layers` grid; 中学覆盖 / 图书馆覆盖 / 当前就业可达性 are not on the rail but are in `#layer-picker`); legend 返回普通地图; `#rail-jobs` opens 人口 (tooltip is `jobsTip`: 居民 / 劳动力 / 岗位供给 / 实际就业 / 待业; `#jobs` is the job count only; `#ms-count` is `→ {next.pop}`); `#rail-power` opens 服务. On a zoned building card: `.top-problem`, closed `details.card-more` (详情), and 工坊/科技园 `[data-raw-delivery]` |
 | `.top-actions [data-turn]` / keys `q` `e` | Four-way isometric camera rotation; proof is `dreamcity.camera.facing` |
 | `#lang` | 设置 → 语言 (中文 / 日本語 / English); changing it reloads the page |
 | `#follow-card` | 跟拍漫游 / 退出跟拍 Esc |
@@ -120,7 +120,7 @@ Extra drive options:
 
 `browser tool --name X` selects tool X (idempotent). After dismiss-by-toggle, a second click on the already-active tool returns to 浏览; this command will not click again and will not hang. To prove the toggle, `browser click --selector '[data-tool="X"]'` (or press the number key) while X is already active.
 
-Follow the feature file under `features/` for the journey you are proving. Recipes act through the real canvas and DOM — do not call internal setters to fake a completed user action (hooks like `look` / `screenOf` are camera/read helpers only).
+Follow the feature file under `features/` for the journey you are proving. Recipes act through the real canvas and DOM — do not call internal setters to fake a completed user action (hooks like `look` / `screenOf` are camera/read helpers only). Panels, cards and `#guide` use enter/exit motion: assert the `hidden` attribute (not on-screen visibility mid-exit), and do not click a control that is leaving.
 
 ## Evidence
 
