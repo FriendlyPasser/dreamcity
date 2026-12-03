@@ -202,8 +202,8 @@ test('tourist boardings pay fares and enter forecasts without inflating the resi
  assert.equal(s.riders, traffic.transit.riders);
  assert.ok(100*resident/traffic.commuters <= 100, 'the resident commute share stays within 100%');
  assert.ok(traffic.transit.transfers <= resident, 'transfers count residents only');
- assert.equal(monthEnd, true); assert.equal(s.ledger.fares, Math.round(s.riders*TRANSIT.fare));
- assert.ok(s.ledger.fares > resident*TRANSIT.fare, 'tourists add fare revenue');
+ assert.equal(monthEnd, true); assert.equal(s.ledger.fares, Math.round(s.riders*TRANSIT.fare/30));
+ assert.ok(s.riders > resident, 'tourist journeys are included in the fare calculation before rounding');
  const report = ledgerReport(c, s, analysis), residentOnly = ledgerReport(c, s, { ...analysis, traffic: { ...traffic, transit: { ...traffic.transit, riders: resident } } });
  assert.equal(report.mtd.projectedIncome-residentOnly.mtd.projectedIncome, (s.riders-resident)*TRANSIT.fare);
 });

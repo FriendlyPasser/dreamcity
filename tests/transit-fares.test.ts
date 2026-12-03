@@ -5,7 +5,7 @@ import { City, occOf, uses } from '../src/core';
 import { transitDistrict } from '../src/balance';
 import { analyze, step } from '../src/sim';
 import { FARE, type Funding } from '../src/funding';
-import { MODES, TRANSIT, journeyFare, fareRidership, transitFares, planTransit, Seats, type ModeKind } from '../src/transit';
+import { MODES, TRANSIT, countTransitDay, noTransitBook, settledTransitFares, journeyFare, fareRidership, transitFares, planTransit, Seats, type ModeKind } from '../src/transit';
 import { ledgerReport } from '../src/ledger';
 import { lineListHtml } from '../src/transitui';
 import { transitRows } from '../src/inspect';
@@ -72,8 +72,8 @@ test('fare settlement and projection support a single sampled day across all far
  for (const setup of ['bus', 'tram', 'metro'] as const) for (const policy of policies) {
   const { city, sim } = transitDistrict(5000, setup); sim.day = 29; sim.funding.fare = policy;
   const { analysis } = step(city, sim), t = analysis.traffic.transit;
-  assert.equal(sim.ledger.fares, transitFares(analysis.transit.plan, t.riders, t.lines, policy).income);
-  assert.equal(ledgerReport(city, sim, analysis).mtd.projectedIncome, sim.ledger.tax+sim.ledger.fares+reserveInterest(sim.money, sim.free));
+  assert.equal(sim.ledger.fares, transitFares(analysis.transit.plan, t.riders/30, t.lines.map(n => n/30), policy).income);
+  assert.equal(ledgerReport(city, sim, analysis).mtd.projectedIncome, sim.ledger.tax+transitFares(analysis.transit.plan, t.riders, t.lines, policy).income+reserveInterest(sim.money, sim.free));
  }
  const { city, sim } = transitDistrict(5000, 'metro'), a = analyze(city, sim);
  assert.equal(ledgerReport(city, sim).mtd.projectedIncome, transitFares(a.transit.plan, a.traffic.transit.riders, a.traffic.transit.lines, sim.funding.fare).income+reserveInterest(sim.money, sim.free));
@@ -89,17 +89,26 @@ test('monthly fares and subsidy use sampled days including days without service,
  assert.equal(sim.book.ridersSum, t.riders);
  assert.deepEqual(sim.book.boardingsSum, Object.fromEntries(a.transit.plan.lines.flatMap((l, i) =>
   t.lines[i] > 0 ? [[`${l.kind}:${l.id}`, t.lines[i]]] : [])));
- sim.lines = [];
+ sim.lines = []; sim.funding.fare = 'free';
  const before = ledgerReport(city, sim, analyze(city, sim));
- const forOneDay = transitFares(a.transit.plan, t.riders, t.lines, 'half');
+ const forOneDay = transitFares(a.transit.plan, t.riders/30, t.lines.map(n => n/30), 'half');
  assert.equal(before.mtd.projectedIncome, Math.round((sim.book.r+sim.book.b)*30)+forOneDay.income+reserveInterest(sim.money, sim.free));
- const expected = transitFares(a.transit.plan, t.riders/2, t.lines.map(n => n/2), 'half');
+ const expected = forOneDay;
  const final = step(city, sim);
  assert.equal(final.analysis.traffic.transit.riders, 0);
  assert.equal(sim.ledger.fares, expected.income);
  assert.equal(sim.ledger.funding?.fare, expected.subsidy);
  assert.equal(sim.history.at(-1)?.detail?.fares, expected.income);
- assert.deepEqual(sim.book, { r: 0, b: 0, w: 0, days: 0, transitDays: 0, ridersSum: 0, boardingsSum: {} });
+ assert.deepEqual(sim.book, { r: 0, b: 0, w: 0, days: 0, ...noTransitBook() });
+});
+
+test('the last day switching to free does not reprice the preceding 29 days', () => {
+ const plan = planTransit(new City(32), []);
+ let book = noTransitBook();
+ for (let day = 0; day < 30; day++) book = countTransitDay(book, plan, 100, [], day === 29 ? 'free' : 'full');
+ assert.equal(book.fareIncomeSum/30, 2900/30);
+ assert.equal(book.fareSubsidySum/30, 100/30);
+ assert.deepEqual(settledTransitFares(book), { income: 97, subsidy: 3 });
 });
 
 test('v50 and v51 migrations start a separate transit sample and current saves retain it mid-month', () => {
@@ -107,17 +116,18 @@ test('v50 and v51 migrations start a separate transit sample and current saves r
  sim.day = 10;
  step(city, sim);
  const stored = toStored({ city: city.serialize(), sim, savedAt: 0 });
- const { transitDays, ridersSum, boardingsSum, ...oldBook } = stored.sim.book;
+ const { transitDays, ridersSum, boardingsSum, fareIncomeSum: _income, fareSubsidySum: _subsidy, ...oldBook } = stored.sim.book;
  assert.ok(transitDays > 0 && ridersSum > 0 && Object.keys(boardingsSum).length > 0);
- assert.equal(SAVE_VERSION, 61);
+ assert.equal(SAVE_VERSION, 62);
  assert.deepEqual(decodeSaveFile(encodeSaveFile(stored)).sim.book, sim.book);
+ assert.deepEqual(readSave({ ...stored, version: 61, sim: { ...stored.sim, book: { ...oldBook, transitDays, ridersSum, boardingsSum } } }).sim.book, sim.book);
  for (const version of [50, 51]) {
   const legacy = { ...stored, version, sim: { ...stored.sim, book: oldBook } };
   const migrated = migrate(legacy) as typeof stored;
-  assert.deepEqual(migrated.sim.book, { ...oldBook, transitDays: 0, ridersSum: 0, boardingsSum: {} });
+  assert.deepEqual(migrated.sim.book, { ...oldBook, ...noTransitBook() });
   assert.deepEqual(readSave(legacy).sim.book, migrated.sim.book);
  }
- for (const [field, value] of [['transitDays', -1], ['ridersSum', -1], ['boardingsSum', { 'tram:2': -1 }]] as const) {
+ for (const [field, value] of [['transitDays', -1], ['ridersSum', -1], ['boardingsSum', { 'tram:2': -1 }], ['fareIncomeSum', -1], ['fareSubsidySum', Infinity]] as const) {
   assert.throws(() => readSave({ ...stored, sim: { ...sim, book: { ...sim.book, [field]: value } } }), new RegExp(`book\\.${field}`));
  }
 });

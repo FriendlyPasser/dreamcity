@@ -20,7 +20,7 @@ import {
  type MonthBreakdown,
  type SimState,
 } from './sim';
-import { MODES, planTransit, TUNNEL, TRACK, TRANSIT, averageTransitFares, transitFares } from './transit';
+import { MODES, planTransit, TUNNEL, TRACK, TRANSIT, projectedTransitFares } from './transit';
 import { IND_TAX, IND_TAX_KEYS, RES_TAX, RES_TAX_KEYS } from './taxes';
 import { LOAN_TIERS, installmentFor, settleLoansMonthEnd } from './loans';
 import { reserveInterest, settleInstallments } from './installments';
@@ -405,10 +405,11 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
  const projTaxTotal = s.book.days ? Math.round((s.book.r + s.book.b) * scale) : Math.round(((analysis?.econ?.stats?.taxR ?? 0) + (analysis?.econ?.stats?.taxB ?? 0)) * 30);
  const [projTaxC, projTaxI] = apportion(Math.max(0, projTaxTotal - projTaxR), [bm.c || (analysis?.econ?.stats?.taxC ?? 0), bm.i || (analysis?.econ?.stats?.taxI ?? 0)]);
  const policy = fundingOf(s);
- const fareAnalysis = analysis ?? (!s.book.transitDays && plan.lines.some(l => l.mode.fare > 0) ? analyze(city, s) : null);
- const projectedFare = s.book.transitDays ? averageTransitFares(s.book, policy.fare)
-  : transitFares(plan, fareAnalysis?.traffic.transit.riders ?? s.riders, fareAnalysis?.traffic.transit.lines ?? [], policy.fare);
- const projFares = projectedFare.income, remainingDays = 30 - elapsedDays;
+ const fareAnalysis = analysis ?? (plan.lines.some(l => l.ok) ? analyze(city, s) : null);
+ const remainingDays = 30 - elapsedDays;
+ const projectedFare = projectedTransitFares(s.book, remainingDays, fareAnalysis?.transit.plan ?? plan,
+  fareAnalysis?.traffic.transit.riders ?? 0, fareAnalysis?.traffic.transit.lines ?? [], policy.fare);
+ const projFares = projectedFare.income;
  const projectedFundingBook = { ...s.fundingBook };
  for (const key of FUNDING_KEYS) {
   const daily = analysis?.econ.grants?.[key] ?? (elapsedDays > 0 ? s.fundingBook[key]/elapsedDays : 0);

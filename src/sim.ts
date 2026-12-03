@@ -29,7 +29,7 @@ import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains 
 import { noChain, type ChainBalance, type ChainStats, type ExtraRaw } from './goods';
 import { roadComponents, neighbours } from './traffic';
 import { roadSpec, isLevel, motorRoad } from './roads';
-import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, averageTransitFares, countTransitDay, noTransitBook, tramQuiet, recordLineRiders, type BusLine, type TransitPlan, type TransitBook } from './transit';
+import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, settledTransitFares, countTransitDay, noTransitBook, tramQuiet, recordLineRiders, type BusLine, type TransitPlan, type TransitBook } from './transit';
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, TERRACE1, TERRACE2, roadConnected, housesPeople, offersJobs, isIndustry, isService, uses, occOf, jobsOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
@@ -1338,7 +1338,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
  s.econ = { ...a.econ.stats };
  s.book = {
   r: s.book.r+a.econ.stats.taxR, b: s.book.b+a.econ.stats.taxB, w: s.book.w+a.econ.stats.wages, days: s.book.days+1,
-  ...countTransitDay(s.book, a.transit.plan, s.riders, a.traffic.transit.lines),
+  ...countTransitDay(s.book, a.transit.plan, s.riders, a.traffic.transit.lines, policy.fare),
  };
  bm.c += a.econ.stats.taxC ?? 0; bm.i += a.econ.stats.taxI ?? 0;
  { const t = a.trade; s.trade = { imports: s.trade.imports+t.imports, exports: s.trade.exports+t.exports }; }
@@ -1362,7 +1362,7 @@ export function step(city: City, s: SimState, useCache = true): StepResult {
   const installments = settleInstallments(s.free ? [] : s.installments);
   const reserve = reserveInterest(s.money, s.free);
   s.installments = installments.remaining;
-  const fare = averageTransitFares(s.book, policy.fare);
+  const fare = settledTransitFares(s.book);
   const funding = monthFunding(s.fundingBook, fare.subsidy);
   if (s.free) s.loans = [];
   else s.loans = settledLoans.remaining;
