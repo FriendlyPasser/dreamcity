@@ -380,7 +380,7 @@ function effectiveServiceCount(have: ReadonlyMap<string, number>, kind: ServiceK
  return (have.get(kind) ?? 0) + (up ? (have.get(up.large) ?? 0) * up.equivalent : 0);
 }
 
-function uncoveredHomes(c: AutoCtx, kind: ServiceKind, densest = false, minCover = LOW_COVER) {
+function uncoveredHomes(c: Pick<AutoCtx, 'city' | 'a' | 'n' | 'distance'>, kind: ServiceKind, densest = false, minCover = LOW_COVER) {
  const { city, a, n } = c;
  const homes: { id: number; x: number; y: number; w: number }[] = [];
  for (const b of city.buildings.values()) {
@@ -435,7 +435,7 @@ export function shouldHealCoverage(c: Pick<AutoCtx, 'sim'>): boolean {
 }
 
 /** True when a coverage kind is still short of the heal cap and at least MIN_UNCOVERED homes sit outside it. */
-export function hasCoverageGap(c: AutoCtx): boolean {
+export function hasCoverageGap(c: Pick<AutoCtx, 'city' | 'sim' | 'a' | 'n' | 'distance'>): boolean {
  const have = buildingCounts(c.city), cap = coverageCap(c);
  // Hold new lots only for homes still outside reach (< LOW_COVER). Using HEAL_COVER
  // here (1u) froze industrial zoning, jobs dried up, and goods/work slipped off a 0.51 peak.
