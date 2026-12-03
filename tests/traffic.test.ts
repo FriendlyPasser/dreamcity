@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, TERRACE1, TERRACE2 } from '../src/core';
 import { applyEdit } from '../src/edits';
-import { findPath, computeTraffic, roadAccess, congestedCost, LANE_CAPACITY, BASE_COMMUTE, MINUTES_PER_TILE, towardJobs, type TrafficReprice } from '../src/traffic';
+import { findPath, computeTraffic, roadAccess, congestedCost, LANE_CAPACITY, BASE_COMMUTE, MINUTES_PER_TILE, towardJobs, restoreCommutePricing, type Traffic, type TrafficReprice } from '../src/traffic';
 import { motorRoad } from '../src/roads';
 import { analyze, newState, step } from '../src/sim';
-import { busFlow, planTransit } from '../src/transit';
+import { busFlow, planTransit, Seats } from '../src/transit';
 const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) c.roads[y*128+x] = 1; };
 const uniform = () => new Float32Array(128*128).fill(1);
 test('compact commute routes preserve grid tile ties and flow, including after a road edit', () => {
@@ -315,6 +315,48 @@ test('walking commutes use the corrected costs on links shared with final-only d
  const expected = (driverMinutes+walk.n*walkMinutes)/traffic.commuters;
  assert.ok(Math.abs(traffic.commute.get(home.id)!-expected) < 1e-9);
  assert.ok(Math.abs(traffic.avgCommute-expected) < 1e-9);
+});
+test('final-only congestion updates ride times, visitor choices and cached ride pricing', () => {
+ for (const mode of ['bus', 'tram'] as const) {
+  const { city, home, work, y, tile } = finalOnlyCorridor();
+  const stop = mode === 'bus' ? 'stop' : 'tramstop';
+  const a = city.place(stop, 10, y+1)!, b = city.place(stop, 100, y-1)!;
+  const from = tile(10), to = tile(100), tracks = Array.from({ length: to-from+1 }, (_, i) => from+i);
+  const plan = planTransit(city, [{ id: 1, name: '1', color: 0, stops: [a.id, b.id], vehicles: 4, mode }], 1, [], tracks);
+  assert.ok(plan.lines[0].ok);
+  const visitors = mode === 'bus' ? [{ from, to, n: 30 }] : [], base = new Float32Array(city.roads.length), access = roadAccess(city, 3);
+  const run = (reuse?: { reprice?: TrafficReprice }) =>
+   computeTraffic(city, access, h => h === home ? 600 : 4, 3, b => b === work ? 250 : 1, undefined, plan, base, visitors, undefined, reuse);
+  const reuse: { reprice?: TrafficReprice } = {}, traffic = run(reuse);
+  assert.deepEqual(traffic, run());
+  const verify = (result: Traffic) => {
+   const h = result.employment.homes.get(home.id)!, seats = new Seats(plan, result.cost, city.roads);
+   assert.ok(h.bus > 0);
+   assert.ok(result.trips.find(t => t.to === to)!.n > 0);
+   const inCars = result.trips.reduce((sum, t) => sum+t.n*t.minutes!, 0);
+   const expected = (inCars+h.bus*seats.trip(from, to)!.minutes)/h.commuting;
+   assert.ok(Math.abs(h.minutes-expected) < 1e-9, `${mode}: ${h.minutes} vs ${expected}`);
+   assert.ok(Math.abs(result.avgCommute-expected) < 1e-9);
+   return seats;
+  };
+  const seats = verify(traffic);
+  if (visitors.length) {
+   const residentRiders = traffic.transit.residentRiders, visitorRiders = traffic.transit.riders-residentRiders;
+   seats.left[0] -= residentRiders;
+   const distance = traffic.cost.subarray(from+1, to+1).reduce((sum, cost) => sum+cost, 0);
+   const expected = seats.board(from, to, visitors[0].n, distance)!.n;
+   assert.ok(visitorRiders > 15 && Math.abs(visitorRiders-expected) <= 1, `${visitorRiders} vs ${expected}`);
+  }
+  const snapshot = structuredClone(reuse.reprice!.snapshot());
+  assert.deepEqual(snapshot.rideCost, traffic.cost);
+  const restored = restoreCommutePricing(city, plan, traffic, snapshot)!;
+  const freight = base.slice();
+  freight[tile(95)] = 80;
+  const repriced = reuse.reprice!(freight, traffic);
+  assert.ok(repriced.avgCommute > traffic.avgCommute);
+  verify(repriced);
+  assert.deepEqual(restored(freight, traffic), repriced);
+ }
 });
 test('a bypass relieves the final dense commute bottleneck', () => {
  const city = new City(128), y = 100;

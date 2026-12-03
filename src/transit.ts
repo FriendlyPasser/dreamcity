@@ -396,6 +396,7 @@ export class Seats {
    if (trip.next >= 0) trip.minutes += delta(trip.next, c, d);
   }
   this.cum = updated;
+  this.trips.clear();
  }
  // Minutes riding line k from its stop i to its stop j, with the stops served on the way.
  ride(k: number, i: number, j: number) { const l = this.plan.lines[k], c = this.cum[k]; return Math.abs(c[l.at[j]]-c[l.at[i]])+Math.abs(j-i)*l.mode.dwell; }
