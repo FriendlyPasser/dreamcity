@@ -25,6 +25,7 @@ export type AutoCtx = {
  reserved: Uint8Array; roads: readonly number[];
  // access: each tile's nearest road within reach (-1 none); connected: road tiles joined to the map edge.
  access: Int32Array; connected: Uint8Array;
+ utilitySiteFilter?: (i: number) => boolean;
  unsafeIndustry?: Uint8Array;
  unsafeWaste?: Uint8Array;
  distance: (x: number, y: number) => number;
@@ -689,7 +690,9 @@ export function powerSource(c: AutoCtx, zoned: boolean, kinds: readonly Facility
  const at = centre(c);
  for (const kind of kinds) {
   if (!canUse(c.sim, kind as Unlock) || (!c.sim.free && c.sim.money < facilityInfo(kind).cost+SERVICES.utility.upkeep)) continue;
-  const p = facilitySite(c, kind, at.x, at.y, zoned); if (p) return { t: 'service', kind, p };
+  const p = facilitySite(c, kind, at.x, at.y, zoned, 0, undefined,
+   c.utilitySiteFilter ? ({ x, y }) => c.utilitySiteFilter!(y*c.n+x) : undefined);
+  if (p) return { t: 'service', kind, p };
  }
 }
 /** A loan when the city cannot pay for what it needs now (`cost`): the smallest tier that covers it and whose monthly
