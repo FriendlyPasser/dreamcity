@@ -379,19 +379,20 @@ class FinalCommutes {
 
 class UnmodeledCommutes {
  private readonly missing = new Map<number, number>();
- private readonly charges: { home: Home; trip: Trip & { minutes: number }; people: number; tiles: number[] }[] = [];
+ private readonly charges: PathPrice[] = [];
  constructor(private readonly modeledCars: Uint8Array, private readonly modeledFlow: Float32Array, private readonly cost: Float32Array) {}
- add(home: Home, trip: Trip & { minutes: number }, people: number, route: RouteScratch, tiles?: Uint32Array) {
+ add(home: Home, people: number, route: RouteScratch, tiles?: Uint32Array, trip?: Trip & { minutes: number }) {
   let charge: number[] | undefined;
   for (let x = home.routeAt; x >= 0; x = route.next[x]) {
    const i = tiles ? tiles[x] : x;
    if (this.modeledCars[i]) continue;
-   this.missing.set(i, (this.missing.get(i) ?? 0)+people);
+   if (trip) this.missing.set(i, (this.missing.get(i) ?? 0)+people);
    if (x !== home.routeAt) (charge ??= []).push(i);
   }
   if (charge) this.charges.push({ home, trip, people, tiles: charge });
  }
  settle(city: City, lane: Uint8Array, ramp: Uint8Array | null, base?: Float32Array, pricing?: FinalCommutes) {
+  if (!this.any) return;
   const delta = new Map<number, number>();
   for (const [i, people] of this.missing) {
    this.modeledFlow[i] += people;
@@ -403,9 +404,9 @@ class UnmodeledCommutes {
   }
   for (const { home, trip, people, tiles } of this.charges) {
    let extra = 0;
-   for (const i of tiles) extra += delta.get(i)!;
+   for (const i of tiles) extra += delta.get(i) ?? 0;
    home.minutes += extra*people;
-   trip.minutes += extra*people/trip.n;
+   if (trip) trip.minutes += extra*people/trip.n;
   }
  }
  get any() { return this.missing.size > 0; }
@@ -553,6 +554,7 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
        const key = h.a*city.roads.length+s, walk = walks.get(key);
        if (walk) walk.n += drive; else walks.set(key, { from: h.a, to: s, n: drive });
        actual?.add(h, drive, r, tiles);
+       unmodeled?.add(h, drive, r, tiles);
       }
       return;
      }
@@ -568,7 +570,7 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
       if (trip) trip.n += drive;
       else trips.set(key, trip = { from: h.a, to: s, n: drive, minutes });
       actual?.add(h, drive, r, tiles, trip);
-      unmodeled?.add(h, trip, drive, r, tiles);
+      unmodeled?.add(h, drive, r, tiles, trip);
      }
    };
    if (worksHere.length === 1 && worksHere[0].z !== 7 && list.length >= 16) {

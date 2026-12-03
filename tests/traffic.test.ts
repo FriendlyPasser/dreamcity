@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, TERRACE1, TERRACE2 } from '../src/core';
 import { applyEdit } from '../src/edits';
-import { findPath, computeTraffic, roadAccess, congestedCost, LANE_CAPACITY, towardJobs, type TrafficReprice } from '../src/traffic';
+import { findPath, computeTraffic, roadAccess, congestedCost, LANE_CAPACITY, BASE_COMMUTE, MINUTES_PER_TILE, towardJobs, type TrafficReprice } from '../src/traffic';
 import { motorRoad } from '../src/roads';
 import { analyze, newState, step } from '../src/sim';
 import { busFlow, planTransit } from '../src/transit';
@@ -298,6 +298,23 @@ test('final-only car loads add to bus and visitor flow rather than replacing it'
   assert.equal(traffic.flow[approach], background+90);
   assert.equal(traffic.cost[approach], Math.fround(congestedCost(background+90)));
  }
+});
+test('walking commutes use the corrected costs on links shared with final-only drivers', () => {
+ const { city, home, work, y, tile } = finalOnlyCorridor();
+ road(city, 101, y, 110, y);
+ city.roads.fill(4, tile(105), tile(111));
+ const walkWork = city.place('factory', 110, y+1)!;
+ const traffic = computeTraffic(city, roadAccess(city, 3), h => h === home ? 400 : 4, 3, b => b === work || b === walkWork ? 90 : 1);
+ const drive = traffic.trips.find(t => t.to === tile(100))!, walk = traffic.walks.find(t => t.to === tile(110))!;
+ assert.equal(drive.n, 90);
+ assert.equal(walk.n, 90);
+ assert.equal(traffic.flow[tile(95)], drive.n, 'walkers do not add car load');
+ assert.equal(traffic.flow[tile(102)], 0, 'the walking-only tail carries no cars');
+ const walkMinutes = BASE_COMMUTE+MINUTES_PER_TILE*traffic.cost.subarray(walk.from+1, walk.to+1).reduce((sum, cost) => sum+cost, 0);
+ const driverMinutes = traffic.trips.reduce((sum, t) => sum+t.n*t.minutes!, 0);
+ const expected = (driverMinutes+walk.n*walkMinutes)/traffic.commuters;
+ assert.ok(Math.abs(traffic.commute.get(home.id)!-expected) < 1e-9);
+ assert.ok(Math.abs(traffic.avgCommute-expected) < 1e-9);
 });
 test('a bypass relieves the final dense commute bottleneck', () => {
  const city = new City(128), y = 100;
