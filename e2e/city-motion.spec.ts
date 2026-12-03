@@ -14,10 +14,10 @@ async function freeLot(game: any, page: any) {
     }
     return null;
   });
-  if (!site) return null;
+  if (!site) throw new Error('no free 2×2 lot by a road');
   const paved = await page.evaluate((s: { x: number; y: number }) =>
     (window as any).dreamcity.act({ t: 'road', a: { x: s.x, y: s.y + 2 }, b: { x: s.x + 1, y: s.y + 2 } }), site);
-  if (!paved.ok) return null;
+  if (!paved.ok) throw new Error(`road along the lot failed: ${paved.msg}`);
   return { x: site.x, y: site.y };
 }
 
@@ -25,8 +25,8 @@ test('暂停时放置设施会播放长出和落地，拆除会下沉淡出并�
   await game.boot();
   await page.mouse.click(720, 300); await page.keyboard.press('Space');
   await expect.poll(() => game.speed()).toBe('0');
-  const at = await freeLot(game, page); expect(at, 'a 2×2 lot by a road').not.toBeNull();
-  await game.look(at!.x, at!.y, 1.6);
+  const at = await freeLot(game, page);
+  await game.look(at.x, at.y, 1.6);
   const placed = await page.evaluate(p => (window as any).dreamcity.act({ t: 'service', kind: 'park', p }), at);
   expect(placed, placed.msg ?? 'park placement').toMatchObject({ ok: true });
   await expect.poll(() => game.dc((d: any) => d.growth.rising)).toBeGreaterThan(0);
@@ -63,7 +63,7 @@ test('暂停时放置设施会播放长出和落地，拆除会下沉淡出并�
   expect(midDemolish.shots.some(s => s.alpha !== null && s.alpha < 1), 'the building fades while sinking').toBe(true);
   expect(Math.max(...midDemolish.shots.map(s => s.landings))).toBeGreaterThan(puffs0);
   await expect.poll(() => game.dc((d: any) => d.cityMotion.departing), { timeout: 4_000 }).toBe(0);
-  expect((await game.tile(at!.x, at!.y)).building).toBeFalsy();
+  expect((await game.tile(at.x, at.y)).building).toBeFalsy();
 });
 
 test('拖出的道路沿路径一格一格出现，整段在 300ms 内铺完', async ({ page, game }) => {
@@ -141,14 +141,14 @@ test('减少动态效果：放置、拆除、铺路和换季都是瞬切', async
   await game.boot();
   await page.mouse.click(720, 300); await page.keyboard.press('Space');
   await expect.poll(() => game.speed()).toBe('0');
-  const at = await freeLot(game, page); expect(at).not.toBeNull();
-  await game.look(at!.x, at!.y, 1.6);
+  const at = await freeLot(game, page);
+  await game.look(at.x, at.y, 1.6);
   const placed = await page.evaluate(p => (window as any).dreamcity.act({ t: 'service', kind: 'park', p }), at);
   expect(placed, placed.msg ?? 'park placement').toMatchObject({ ok: true });
   expect(await game.dc((d: any) => d.growth.rising)).toBe(0);
   const id = await page.evaluate(p => (window as any).dreamcity.tile(p.x, p.y).building, at);
   await game.tool('erase');
-  await game.clickTile(at!.x + 0.5, at!.y + 0.5);
+  await game.clickTile(at.x + 0.5, at.y + 0.5);
   await game.settled();
   expect(await page.evaluate(bid => (window as any).dreamcity.departingPose(bid), id)).toBe(null);
   expect(await game.dc((d: any) => d.cityMotion.departing)).toBe(0);
