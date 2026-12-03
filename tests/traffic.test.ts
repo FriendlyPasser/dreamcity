@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, TERRACE1, TERRACE2 } from '../src/core';
 import { applyEdit } from '../src/edits';
-import { findPath, computeTraffic, roadAccess, congestedCost, LANE_CAPACITY, towardJobs } from '../src/traffic';
+import { findPath, computeTraffic, roadAccess, congestedCost, LANE_CAPACITY, towardJobs, type TrafficReprice } from '../src/traffic';
 import { motorRoad } from '../src/roads';
 import { analyze, newState, step } from '../src/sim';
 const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) c.roads[y*128+x] = 1; };
@@ -253,6 +253,29 @@ test('dense commute loads and travel times include jobs assigned after the conge
  assert.ok(trip.minutes! > 30, 'the last trip is slower than free flow');
  const minutes = traffic.trips.reduce((sum, t) => sum+t.n*t.minutes!, 0)/traffic.employment.homes.get(home.id)!.commuting;
  assert.ok(Math.abs(traffic.commute.get(home.id)!-minutes) < 1e-9);
+});
+test('both commute modes load and price a road reached only by the final allocation', () => {
+ const { city, home } = denseCorridor(), y = 100, tile = (x: number) => y*city.size+x;
+ road(city, 10, y, 100, y);
+ for (let x = 11; x <= 34; x++) assert.ok(city.place('shop', x, y+1, 0, 0, { w: 1, d: 1, floors: 1 }));
+ const work = city.place('factory', 100, y+1)!;
+ const access = roadAccess(city, 3), base = new Float32Array(city.roads.length);
+ const run = (dense: boolean, reuse?: { reprice?: TrafficReprice }) =>
+  computeTraffic(city, access, b => b === home ? 400 : 4, 3, b => b === work ? 90 : 1, undefined, undefined, base, [], undefined, reuse, dense);
+ const reuse: { reprice?: TrafficReprice } = {}, dense = run(true, reuse), exact = run(false);
+ assert.deepEqual(dense, exact);
+ const far = dense.trips.find(t => t.to === tile(100))!;
+ assert.equal(dense.employment.filled.get(work.id), 90);
+ assert.equal(far.n, 90);
+ assert.equal(dense.flow[tile(95)], far.n);
+ assert.equal(dense.cost[tile(95)], Math.fround(congestedCost(far.n)));
+ assert.ok(far.minutes! > 5+(far.to-far.from)*.5, 'the final-only road is not priced at free flow');
+ assert.equal(dense.flow[tile(25)], 10, 'already-modeled links retain their MSA loads');
+ const freight = base.slice();
+ freight[tile(95)] = 60;
+ const repriced = reuse.reprice!(freight, dense);
+ assert.equal(repriced.flow[tile(95)], far.n+60);
+ assert.ok(repriced.trips.find(t => t.to === far.to)!.minutes! > far.minutes!);
 });
 test('a bypass relieves the final dense commute bottleneck', () => {
  const city = new City(128), y = 100;
