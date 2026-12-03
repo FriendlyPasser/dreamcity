@@ -7,7 +7,7 @@ import {
 } from './core';
 import { decorOf } from './decor';
 import { facilityInfo, landReason, type Edit, type Facility } from './edits';
-import { FREIGHT_SITES, freightFrontage, isFreight, hasWater, sideTouches } from './freight';
+import { FREIGHT_SITES, freightFrontage, isFreight, outsideShore, outsideWater, sideTouches } from './freight';
 import { totalFunding } from './funding';
 import { GARBAGE } from './garbage';
 import { installmentPart } from './installments';
@@ -405,7 +405,8 @@ export function clearForSite(
  const { city, sim, n, reserved } = c;
  const { w, d } = specs[kind];
  const need = isFreight(kind) ? FREIGHT_SITES[kind].need : kind === 'pier' ? 'water' : null;
- if (need === 'water' && !hasWater(city)) return undefined;
+ const water = need === 'water' ? outsideWater(city) : undefined;
+ if (water && !water.includes(1)) return undefined;
 
  const allow = opts?.allow ?? ((b: Building) => isRemovableForSpace(b, sim));
  const spacing = opts?.spacing ?? 0;
@@ -448,7 +449,7 @@ export function clearForSite(
   if (!isClean(kind) && !sideTouches(x, y, w, d, (rx, ry) => city.road(rx, ry) && !!c.connected[ry * n + rx])) continue;
   if (kind === 'station' && x !== 0 && y !== 0 && x + w !== n && y + d !== n) continue;
   if (isFreight(kind) && freightFrontage(city, kind, x, y, w, d) < 0) continue;
-  if (need === 'water' && !sideTouches(x, y, w, d, (rx, ry) => city.water(rx, ry) && !city.road(rx, ry))) continue;
+  if (water && !outsideShore(city, x, y, w, d, water)) continue;
 
   const check = clearRectCheck(city, sim, x, y, w, d, { flat: true, allow });
   if (!check.ok) continue;
@@ -488,7 +489,9 @@ export function clearForUtility(ctx: RemodelCtx): Edit | undefined {
  for (const kind of ['utility', 'powerplant', 'windmill', 'solar'] as const) {
   if (!canUse(ctx.sim, kind)) continue;
   if (!ctx.sim.free && ctx.sim.money < facilityInfo(kind).cost + SERVICES.utility.upkeep) continue;
-  const edit = clearForSite(ctx, kind, cx, cy);
+  const edit = clearForSite(ctx, kind, cx, cy, {
+   siteFilter: ctx.utilitySiteFilter && (({ x, y }) => ctx.utilitySiteFilter!(y * ctx.n + x)),
+  });
   if (edit) return edit;
  }
 }

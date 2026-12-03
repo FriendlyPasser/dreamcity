@@ -9,6 +9,7 @@ import { ECON, WAGE, type Economy } from './wages';
 import { noChain } from './goods';
 import { cultureOpen, SHRINE_ATTRACTION } from './neighborhood';
 import { AIRPORT } from './airport';
+import { outsideShore, outsideWater } from './freight';
 
 type TouristMood = Partial<Pick<SimState, 'day' | 'pop' | 'happiness' | 'food' | 'funding' | 'austerity'>>;
 
@@ -66,8 +67,10 @@ export function arrivalSites(city: City, access?: Int32Array) {
  const out: { road: number; cap: number; station: boolean }[] = [];
  const n = city.size;
  for (let i = 0; i < n*n; i++) if (city.roads[i] && (i%n === 0 || i%n === n-1 || i < n || i >= n*(n-1))) out.push({ road: i, cap: TOURIST.gate, station: false });
+ let water: Uint8Array | undefined;
  for (const b of [...city.buildings.values()].filter(b => isPassenger(b.kind)).sort((a, b) => a.id-b.id)) if (isPassenger(b.kind)) {
   if (b.kind === 'airport' && !cultureOpen(city, b)) continue;
+  if (b.kind === 'pier' && !outsideShore(city, b.x, b.y, b.w, b.d, water ??= outsideWater(city))) continue;
   access ??= roadAccess(city, 3);
   const road = buildingAccess(city, b, access);
   if (road >= 0) out.push({ road, cap: PASSENGER_SITES[b.kind].cap, station: b.kind === 'station' });

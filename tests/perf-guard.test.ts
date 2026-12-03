@@ -23,7 +23,7 @@ function measureDemo() {
 
 test('demo single-day step and daily analysis buffers stay within budget', () => {
   const stepLimitMs = 27;
-  const analysisLimitBytes = 8_355_840;
+  const analysisLimitBytes = 8_749_056;
   const p50s: number[] = [];
   for (let round = 0; round < 3; round++) {
     const { p50, analysisBytes } = measureDemo();

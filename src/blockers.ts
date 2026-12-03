@@ -7,7 +7,7 @@ import { CHAINS } from './chains';
 import { chainGaps, supplyShort, type ChainBalance, type ChainGroup, type Commodity, type ExtraRaw } from './goods';
 import { roadComponents } from './traffic';
 import { LONG_COMMUTE } from './workaccess';
-import { lotBlock, lotOpen, demandOf, plantsFull, buildingEntry, GROW_MIN_DEMAND, ROAD_REACH, type AnalysisView, type LotBlock, type SimState } from './sim';
+import { lotBlock, lotOpen, lotUtility, demandOf, buildingEntry, GROW_MIN_DEMAND, ROAD_REACH, type AnalysisView, type LotBlock, type SimState } from './sim';
 // A place to show: its bounding box, a tile inside it (tx, ty) for the lot card, and the building id when it is one.
 export type Spot = { x: number; y: number; w: number; d: number; tx: number; ty: number; id?: number; tiles: number };
 export type BlockerKey = LotBlock | 'space' | 'cutoff' | 'stranded' | 'noJob' | 'commute' | 'service' | 'noFood' | 'noGoods' | 'noCrops' | 'imports'
@@ -50,20 +50,21 @@ export function growthBlockers(city: City, sim: Pick<SimState, 'demand'> & Parti
   if (city.cells[i]) continue;
   if (lotOpen(city, a, i)) open[z]++;
   const b = lotBlock(city, a, sim, i); if (!b) continue;
-  const k = b === 'plantFull' ? 'plantFull' : `${b}:${z}`;
+  const k = b === 'plantFull' ? `plantFull:0:${a.utilityComponent[i]}` : `${b}:${z}`;
   let m = marks.get(k); if (!m) marks.set(k, m = new Uint8Array(N));
   m[i] = 1; counts.set(k, (counts.get(k) ?? 0)+1);
  }
  for (const [k, m] of marks) {
   const [b, zs] = k.split(':') as [LotBlock, string], z = Number(zs ?? 0) as Zone, [title, hint] = LOT_TEXT[b](z);
   const d = b === 'demand' ? zh` · 当前 ${demandOf(sim.demand, z) >= 0 ? '+' : ''}${demandOf(sim.demand, z).toFixed(2)}` : '';
-  const util = b === 'plantFull' ? zh`（需求 ${a.utility.demand} / 供给 ${a.utility.capacity}）` : '';
+  const u = b === 'plantFull' ? lotUtility(a, m.indexOf(1)) : undefined;
+  const util = u ? zh`（需求 ${Math.round(u.demand)} / 供给 ${Math.round(u.capacity)}）` : '';
   out.push({ key: b, zone: z || undefined, title: title+d+util, hint, count: counts.get(k)!, spots: clusters(n, m).slice(0, MAX_SPOTS) });
  }
  // Demand without room: a zone that wants to grow but has no open lot left.
- if (!plantsFull(a)) for (const z of ZONES) {
+ if ([...a.utilityNetworks.values()].some(u => u.capacity > u.demand)) for (const z of ZONES) {
   const dem = demandOf(sim.demand, z);
-  if (zoned[z] && !open[z] && dem > GROW_MIN_DEMAND) {
+  if (zoned[z] && !open[z] && dem > GROW_MIN_DEMAND && !out.some(b => b.zone === z && b.key === 'utility')) {
    const m = new Uint8Array(N); for (let i = 0; i < N; i++) if (city.zones[i] === z && !city.roads[i]) m[i] = 1;
    out.push({ key: 'space', zone: z, title: zh`${short(z)}需求 +${dem.toFixed(2)}，但已无可建空地`, hint: zh`在道路两侧再划${ZONE_NAME[z]}`, count: 1, spots: clusters(n, m).slice(0, MAX_SPOTS) });
   }

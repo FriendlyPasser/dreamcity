@@ -1,5 +1,5 @@
 import { zh } from './i18n';
-import { City, ZONE_OF, housesPeople, yuan, specs, type Zone } from './core';
+import { City, ZONE_OF, housesPeople, roadConnected, yuan, specs, type Zone } from './core';
 import { analyze, demandOf, lotBlock, GROW_MIN_DEMAND, POLLUTION_EMISSIONS, ROAD_REACH, SERVICES, utilitySupply, serviceBudget, type AnalysisView, type SimState } from './sim';
 import { landReason, serviceSpot, type Edit } from './edits';
 import { garbagePower } from './garbage';
@@ -37,7 +37,7 @@ const pause=(reason:AutoPause['pause'],detail:string):AutoPause=>({pause:reason,
 function developmentLand(city:City){
  const n=city.size,connected=new Uint8Array(n*n),roads:number[]=[];
  for(let i=0;i<n*n;i++)if(city.roads[i] && (i%n===0 || i%n===n-1 || i<n || i>=n*(n-1))){connected[i]=1;roads.push(i);}
- for(let h=0;h<roads.length;h++)for(const j of neighbours(roads[h],n))if(j>=0 && city.roads[j] && !connected[j]){connected[j]=1;roads.push(j);}
+ for(let h=0;h<roads.length;h++)for(const j of neighbours(roads[h],n))if(j>=0 && city.roads[j] && !connected[j] && roadConnected(city,roads[h],j)){connected[j]=1;roads.push(j);}
  const access=roadAccess(city,ROAD_REACH);
  const empty=(x:number,y:number)=>{
   if(!city.inside(x,y) || landReason(city,{x,y}) || city.roads[y*n+x] || city.zones[y*n+x])return false;
@@ -47,11 +47,11 @@ function developmentLand(city:City){
  return {connected,roads,access,empty,available,reserved:roadReservations(city,roads,empty)};
 }
 
-function utilitySite(city:City,sim:SimState,land:ReturnType<typeof developmentLand>,distance:(x:number,y:number)=>number){
+function utilitySite(city:City,sim:SimState,land:ReturnType<typeof developmentLand>,distance:(x:number,y:number)=>number,network?: (i:number)=>boolean){
  const n=city.size,{available,reserved,access,connected}=land,{w,d}=specs.utility;
  let best=-1,score=Infinity;
  for(let i=0;i<n*n;i++){
-  if(access[i]<0 || !connected[access[i]] || reserved[i])continue;
+  if(access[i]<0 || !connected[access[i]] || reserved[i] || (network && !network(i)))continue;
   const x=i%n,y=(i/n)|0;let free=true;
   for(let oy=0;oy<d && free;oy++)for(let ox=0;ox<w;ox++)if(!available(x+ox,y+oy) || reserved[(y+oy)*n+x+ox]){free=false;break;}
   if(!free || !serviceSpot(city,sim,'utility',{x,y}).ok || landReason(city,{x,y},w,d))continue;
@@ -166,6 +166,25 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  const distance=(x:number,y:number)=>(x-cx)**2+(y-cy)**2;
  const unsafeFor=(z:Zone)=>z===3 || z===7?unsafeIndustry:housesPeople(z)?unsafeHome:null;
  const safe=(patch:number[])=>needsUtility || zones.some(z=>patch.every(i=>!unsafeFor(z)?.[i]));
+ const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
+ const holdLots=sim.money>10000 && sim.pop>=400 && shouldHealCoverage({sim}) && hasCoverageGap({city,sim,a,n,distance});
+ const canZone=roads.length>0 && !holdLots && !freshStreet;
+ const zoneSite=(powered:boolean)=>{
+  for(const z of zoneOrder){
+   let best=-1,score=Infinity;
+   const unsafe=unsafeFor(z);
+   for(let i=0;i<n*n;i++){
+    const x=i%n,y=(i/n)|0;
+    if(!available(x,y) || !available(x+1,y) || !available(x,y+1) || !available(x+1,y+1))continue;
+    const patch=[i,i+1,i+n,i+n+1];
+    if(patch.some(k=>reserved[k] || unsafe?.[k] || powered && a.coverage.utility[k]<=0))continue;
+    const d=distance(x+.5,y+.5);if(d<score){score=d;best=i;}
+   }
+   if(best>=0)return {z,best};
+  }
+  return null;
+ };
+ let poweredSite:ReturnType<typeof zoneSite>|undefined;
  const wastePower=[...city.buildings.values()].some(b=>b.kind==='incinerator');
  const supply=utilitySupply(city,serviceBudget(sim,'utility'));
  const wasteBudget=serviceBudget(sim,'garbage');
@@ -173,9 +192,24 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   const promenades=city.roads.includes(4);
   supply.capacity+=garbagePower(city,wasteBudget,sim.sorting,promenades?roadAccess(city,ROAD_REACH,motorRoad):access,promenades?roadComponents(city,motorRoad):comp);
  }
- const needsUtility=supply.capacity<=supply.demand && (supply.demand>0 || city.zones.some(Boolean) || zones.length>0);
+ const shortage=new Set<number>();
+ for(let i=0;i<n*n;i++){
+  if(!city.zones[i] || !connected[access[i]])continue;
+  const c=a.utilityComponent[i],u=a.utilityNetworks.get(c);
+  if(!u || u.capacity<=u.demand)shortage.add(c);
+ }
+ if(!shortage.size && supply.capacity>supply.demand && canZone && zones.length && roads.some(i=>a.coverage.utility[i]<=0)){
+  poweredSite=zoneSite(true);
+  const candidate=poweredSite?null:zoneSite(false);
+  if(candidate){
+   const i=candidate.best;
+   for(const k of [i,i+1,i+n,i+n+1])if(a.coverage.utility[k]<=0)shortage.add(a.utilityComponent[k]);
+  }
+ }
+ const utilitySiteFilter=shortage.size ? (i:number)=>shortage.has(comp[access[i]]) : undefined;
+ const needsUtility=!!shortage.size || supply.capacity<=supply.demand && (supply.demand>0 || city.zones.some(Boolean) || zones.length>0);
  const reserve=SERVICES.utility.upkeep+(needsUtility?SERVICES.utility.cost:0);
- const ctx:AutoCtx={city,sim,a,n,reserve,needsUtility,utility:supply,reserved,roads,access,connected,unsafeIndustry,unsafeWaste,distance};
+ const ctx:AutoCtx={city,sim,a,n,reserve,needsUtility,utility:supply,reserved,roads,access,connected,unsafeIndustry,unsafeWaste,distance,utilitySiteFilter};
  const remodelCtx:RemodelCtx={...ctx,zones,empty,available,unsafeIndustry,unsafeHome,unsafeFor,waiting,comp};
  const planTransit=()=>roads.length && !isPowerHold(ctx) ? transitStep(city,sim,a,spare(ctx),liveSurplus(ctx)) : undefined;
  if(!zones.length && !needsUtility){
@@ -186,7 +220,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  if(repair)return {edit:repair};
  if(needsUtility && serviceBudget(sim,'utility')<1)return {edit:{t:'budget',kind:'utility',budget:1}};
  if(needsUtility && roads.length){
-  const best=utilitySite(city,sim,land,distance);
+  const best=utilitySite(city,sim,land,distance,utilitySiteFilter);
   if(best>=0)return {edit:{t:'service',kind:'utility',p:{x:best%n,y:(best/n)|0}}};
   const plant=sim.money>=reserve?powerSource(ctx,false):undefined;
   if(plant)return {edit:plant};
@@ -197,7 +231,6 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   return moneyPause(reserve,needsUtility?zh('水电站及维护'):zh('水电维护'));
  }
  if(!needsUtility){const clean=clearPolluter(remodelCtx,false);if(clean)return {edit:clean};}
- const holdLots=shouldHealCoverage(ctx) && hasCoverageGap(ctx) && sim.money>10000 && sim.pop>=400;
  if(!needsUtility && roads.length){
   const built=facilities(ctx);
   if(built)return {edit:built};
@@ -208,18 +241,10 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   const more=planTransit() ?? (holdLots?undefined:proactiveBridge(city,sim,roads,empty,access,connected,spare(ctx),reserve));
   if(more)return {edit:more};
  }
- const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
- for(const z of holdLots || freshStreet || !roads.length?[]:zoneOrder){
-  let best=-1,score=Infinity;
-  const unsafe=unsafeFor(z);
-  for (let i=0; i<n*n; i++) {
-   const x=i%n,y=(i/n)|0;
-   if (!available(x,y) || !available(x+1,y) || !available(x,y+1) || !available(x+1,y+1)) continue;
-   if(reserved[i] || reserved[i+1] || reserved[i+n] || reserved[i+n+1])continue;
-   if(unsafe && (unsafe[i] || unsafe[i+1] || unsafe[i+n] || unsafe[i+n+1]))continue;
-   const d=distance(x+.5,y+.5);if(d<score){score=d;best=i;}
-  }
-  if(best>=0 && !needsUtility){
+ if(canZone && !needsUtility){
+  const site=poweredSite===undefined?zoneSite(true):poweredSite;
+  if(site){
+   const {z,best}=site;
    if(strategy==='green'){const park=pocketPark(city,sim,land,unsafeHome,reserve,distance);if(park)return {edit:park};}
    const x=best%n,y=(best/n)|0;
    const chosen = zoneFor(city,sim,a,z,best,strategy);
@@ -232,7 +257,10 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  const next=developmentRoad(city,sim,roads,empty,available,safe,reserved,distance,reserve,needsUtility?(path,cost)=>{
   const preview:City=Object.assign(Object.create(city),{roads:city.roads.slice()});
   for(const p of path)preview.roads[p.y*n+p.x]=1;
-  return utilitySite(preview,{...sim,money:sim.money-cost},developmentLand(preview),distance)>=0;
+  const nextLand=developmentLand(preview);
+  const nextComp=shortage.size?roadComponents(preview):undefined;
+  const target=nextComp?new Set(roads.filter(i=>shortage.has(comp[i])).map(i=>nextComp[i])):undefined;
+  return utilitySite(preview,{...sim,money:sim.money-cost},nextLand,distance,target && (i=>target.has(nextComp![nextLand.access[i]])))>=0;
  }:undefined);
  if(next.edit && !holdLots)return {edit:next.edit};
  const cleared=needsUtility && sim.money>=reserve?powerSource(ctx,true) ?? powerSource(ctx,false,CLEAN) ?? powerSource(ctx,true,CLEAN):undefined;

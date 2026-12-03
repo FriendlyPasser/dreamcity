@@ -9,8 +9,8 @@ import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TA
 import { dateLabel } from './seasons';
 import { canUse, MILESTONES, unlockLevel } from './progress';
 import { roadPlanRule } from './challenges';
-import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, freightReason, passengerReason, type Facility } from './edits';
-import { isFreight, FREIGHT_SITES, LANE_CARGO, type FreightKind } from './freight';
+import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, freightReason, passengerReason, portWaterReason, type Facility } from './edits';
+import { isFreight, FREIGHT_SITES, LANE_CARGO, outsideShore, type FreightKind } from './freight';
 import { isLandmark, LANDMARKS, type LandmarkKind } from './landmarks';
 import { UNIVERSITY, universityCustom, workingUniversity } from './university';
 import { isLarge, LARGE, serviceOf } from './large';
@@ -498,11 +498,16 @@ function facilityRows(city: City, sim: SimState, a: AnalysisView | null, b: Buil
   if (a) rows.push([zh('全城用量 / 供给'), `${a.utility.demand} / ${a.utility.capacity}`]);
   return rows;
  }
- if (isFreight(b.kind)) return freightRows(a, b.id, b.kind);
+ if (isFreight(b.kind)) {
+  if (b.kind === 'dock' && !outsideShore(city, b.x, b.y, b.w, b.d)) return [[zh('货运量'), '0'], [zh('路网'), portWaterReason()]];
+  return freightRows(a, b.id, b.kind);
+ }
  if (isPassenger(b.kind)) {
   const access = roadAccess(city, 3), road = b.kind === 'airport' && !cultureOpen(city, b) ? -1 : buildingAccess(city, b, access), cap = touristCap(city, access);
-  const arrivals = road >= 0 && cap ? Math.round((a?.tourists ?? sim.tourists)*PASSENGER_SITES[b.kind].cap/cap) : 0;
-  const rows: [string, string][] = [[zh('游客 / 天'), zh`约 ${arrivals} 人 · 上限 ${PASSENGER_SITES[b.kind].cap}`]];
+  const outside = b.kind !== 'pier' || outsideShore(city, b.x, b.y, b.w, b.d), max = outside ? PASSENGER_SITES[b.kind].cap : 0;
+  const arrivals = road >= 0 && cap ? Math.round((a?.tourists ?? sim.tourists)*max/cap) : 0;
+  const rows: [string, string][] = [[zh('游客 / 天'), zh`约 ${arrivals} 人 · 上限 ${max}`]];
+  if (!outside) rows.push([zh('路网'), portWaterReason()]);
   if (b.kind === 'station') rows.push([zh('新增迁入容量'), zh`${road >= 0 ? TOURIST.migrants : 0} 人/天`]);
   else if (b.kind === 'airport') {
    const air = a ? airportAir(city, a.appl) : null;
@@ -586,11 +591,20 @@ function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, b: B
 export function rawDeliveryRows(b: Building, a: AnalysisView | null): string {
  if (!a) return '';
  const waiting = a.rawInTransit.get(b.id), rows: string[] = [];
+ let active = 0;
+ const shortages: string[] = [];
  for (const [i, k] of CHAINS.entries()) {
   const bal = a[k.id];
   if (!bal.role.get(b.id)?.proc) continue;
   const line = chainLine(k, i, bal, b, () => {}, undefined, undefined, waiting?.[k.id]);
-  if (line) rows.push(`<div class="stat"><span>${line.label}</span><b>${line.value}</b></div>`);
+  if (!line) continue;
+  rows.push(`<div class="stat"><span>${line.label}</span><b>${line.value}</b></div>`);
+  if ((bal.made.get(b.id) ?? 0) > 1e-6) active++;
+  if (line.share < .95) shortages.push(`${k.words.raw} ${pct(1-line.share)}`);
+ }
+ if (b.kind === 'factory') {
+  rows.unshift(`<div class="stat"><span>${zh('今日开工产线')}</span><b>${active}</b></div>`);
+  if (shortages.length) rows.push(`<div class="stat"><span>${zh('原料不足')}</span><b>${shortages.join(' · ')}</b></div>`);
  }
  return rows.join('');
 }
@@ -599,7 +613,8 @@ export function settledBuildingCard(b: Building, month: BuildingMonth | null, a:
  const report = month?.reports[b.id];
  const live = b.kind === 'lab' || b.kind === 'factory' ? `<section data-raw-delivery>${rawDeliveryRows(b, a)}</section>` : '';
  if (!report) return `<div class="panel-title">${specs[b.kind].label}</div>${live}<p>${zh`暂无上月记录`}</p>`;
- return `${live}<p class="eyebrow">${zh`${escapeCardText(month!.label)} 统计`}</p>${formatBuildingCard(escapeCardText(report) as BuildingReport)}`;
+ const monthly = b.kind === 'factory' ? { ...report, why: report.why.filter(w => w !== 'noCrops' && w !== 'noWood') } : report;
+ return `${live}<p class="eyebrow">${zh`${escapeCardText(month!.label)} 统计`}</p>${formatBuildingCard(escapeCardText(monthly) as BuildingReport)}`;
 }
 
 function escapeCardText(value: unknown): unknown {
