@@ -9,8 +9,8 @@ import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TA
 import { dateLabel } from './seasons';
 import { canUse, MILESTONES, unlockLevel } from './progress';
 import { roadPlanRule } from './challenges';
-import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, freightReason, passengerReason, type Facility } from './edits';
-import { isFreight, FREIGHT_SITES, LANE_CARGO, type FreightKind } from './freight';
+import { clampCell, rect, roadPlan, serviceSpot, landReason, facilityInfo, freightReason, passengerReason, portWaterReason, type Facility } from './edits';
+import { isFreight, FREIGHT_SITES, LANE_CARGO, outsideShore, type FreightKind } from './freight';
 import { isLandmark, LANDMARKS, type LandmarkKind } from './landmarks';
 import { UNIVERSITY, universityCustom, workingUniversity } from './university';
 import { isLarge, LARGE, serviceOf } from './large';
@@ -498,11 +498,16 @@ function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building
   if (a) rows.push([zh('全城用量 / 供给'), `${a.utility.demand} / ${a.utility.capacity}`]);
   return rows;
  }
- if (isFreight(b.kind)) return freightRows(a, b.id, b.kind);
+ if (isFreight(b.kind)) {
+  if (b.kind === 'dock' && !outsideShore(city, b.x, b.y, b.w, b.d)) return [[zh('货运量'), '0'], [zh('路网'), portWaterReason()]];
+  return freightRows(a, b.id, b.kind);
+ }
  if (isPassenger(b.kind)) {
   const access = roadAccess(city, 3), road = b.kind === 'airport' && !cultureOpen(city, b) ? -1 : buildingAccess(city, b, access), cap = touristCap(city, access);
-  const arrivals = road >= 0 && cap ? Math.round((a?.tourists ?? sim.tourists)*PASSENGER_SITES[b.kind].cap/cap) : 0;
-  const rows: [string, string][] = [[zh('游客 / 天'), zh`约 ${arrivals} 人 · 上限 ${PASSENGER_SITES[b.kind].cap}`]];
+  const outside = b.kind !== 'pier' || outsideShore(city, b.x, b.y, b.w, b.d), max = outside ? PASSENGER_SITES[b.kind].cap : 0;
+  const arrivals = road >= 0 && cap ? Math.round((a?.tourists ?? sim.tourists)*max/cap) : 0;
+  const rows: [string, string][] = [[zh('游客 / 天'), zh`约 ${arrivals} 人 · 上限 ${max}`]];
+  if (!outside) rows.push([zh('路网'), portWaterReason()]);
   if (b.kind === 'station') rows.push([zh('新增迁入容量'), zh`${road >= 0 ? TOURIST.migrants : 0} 人/天`]);
   else if (b.kind === 'airport') {
    const air = a ? airportAir(city, a.appl) : null;

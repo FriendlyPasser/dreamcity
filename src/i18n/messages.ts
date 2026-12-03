@@ -550,6 +550,7 @@ const messages = {
   "这张地图没有水面": { en: "This map has no water", ja: "この地図に水面はありません" },
   "这张地图没有河，也没有海，建不了码头。": { en: "This map has no river or sea, so docks can't be built.", ja: "この地図には川も海もなく 港は建設できない。" },
   "要挨着水边": { en: "Must touch the water", ja: "水辺に接している必要があります" },
+  "码头要挨着通往地图边缘的水域。": { en: "The dock must touch water that reaches the map edge.", ja: "船着き場はマップの端につながる水域に接している必要があります。" },
   "码头要挨着水边，船才靠得了岸。往河边或海边挪一挪。": {
     en: "Docks must touch the water so boats can moor. Move it toward the river or the sea.",
     ja: "港に近づくと、船は岸に着いたのです。そして川や海に移動しました。",

@@ -30,9 +30,28 @@ test('station and pier placement: edge, side road, side water, clear Chinese ref
  let p = serviceSpot(c, s, 'pier', { x: 10, y: 18 }); assert.match(passengerReason(p, 'pier'), /没有河/);
  c.terrain[17*64+9] = WATER;
  p = serviceSpot(c, s, 'pier', { x: 10, y: 18 }); assert.match(passengerReason(p, 'pier'), /一侧挨着水边/);
- c.terrain[17*64+10] = WATER;
+ c.terrain.fill(WATER, 17*64, 17*64+11);
  assert.ok(applyEdit(c, s, { t: 'service', kind: 'pier', p: { x: 10, y: 18 } }).ok);
  assert.equal(census(c).serviceUpkeep, 220+40);
+});
+test('inland ponds cannot support outside freight or passenger capacity, even in an existing city', () => {
+ const c = new City(32), s = newState(), n = c.size;
+ s.milestone = 8; s.money = 1e6;
+ c.terrain[9*n+10] = WATER;
+ c.roads.fill(1, 8*n+4, 8*n+14);
+ c.roads.fill(1, 13*n+4, 13*n+14);
+ for (let y = 8; y <= 13; y++) c.roads[y*n+4] = 1;
+ // The same one-cell pond borders both footprints.
+ for (const [kind, x, y] of [['pier', 8, 9], ['dock', 10, 10]] as const) {
+  assert.match(applyEdit(c, s, { t: 'service', kind, p: { x, y } }).msg!, /通往地图边缘/);
+  assert.ok(c.place(kind, x, y), 'simulate a dock from an older save');
+ }
+ const loaded = City.from(c.serialize());
+ assert.equal(touristCap(loaded), 0);
+ assert.equal(analyze(loaded, s).freight.stats.cap, 0);
+ loaded.terrain.fill(WATER, 9*n+10, 10*n);
+ assert.equal(touristCap(loaded), 300);
+ assert.equal(analyze(loaded, s).freight.stats.cap, 6000);
 });
 test('passenger unlocks and free build use the existing paths', () => {
  const { c, s } = town(); s.milestone = 0;

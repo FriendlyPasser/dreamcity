@@ -166,8 +166,8 @@ test('pier #2 picks a site on the same water component as pier #1 and ignores a 
  const city = new City(48), sim = newState(1);
  sim.day = 61; sim.money = 60000; sim.demand = { r: 0, c: 0, i: 0 };
  sim.pop = 3000; sim.milestone = levelFor(3000);
- // Main river along y = 18..20 from x = 4..44 (keeps pier at y=21..22 off y=24 street reservation)
- for (let y = 18; y <= 20; y++) for (let x = 4; x < 44; x++) city.terrain[y*48+x] = WATER;
+ // Main river along y = 18..20 reaches the western edge.
+ for (let y = 18; y <= 20; y++) for (let x = 0; x < 44; x++) city.terrain[y*48+x] = WATER;
  // Small disconnected pond at x = 8..11, y = 30..33
  for (let y = 30; y <= 33; y++) for (let x = 8; x <= 11; x++) city.terrain[y*48+x] = WATER;
  for (let x = 0; x < 48; x++) city.roads[23*48+x] = 1;

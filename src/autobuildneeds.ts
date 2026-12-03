@@ -11,7 +11,7 @@ import { LOAN_TIERS, borrowRefusal } from './loans';
 import { cloneTaxes } from './taxes';
 import { FUNDING_KEYS, newFunding } from './funding';
 import { LARGE, type LargeKind } from './large';
-import { sideTouches } from './freight';
+import { outsideWater, sideTouches } from './freight';
 import { expandLeft, expandPrice } from './terrain';
 import { collectProblems } from './inspect';
 import { THRIVING_DAYS } from './shoppingstreet';
@@ -162,6 +162,7 @@ export function facilitySite(
  holeCover?: Float32Array,
 ): Point | undefined {
  const { city, sim, n, reserved } = c, { w, d } = specs[kind], seen = new Uint8Array(n*n), cands: number[] = [];
+ const water = kind === 'dock' || kind === 'pier' ? outsideWater(city) : undefined;
  const same = spacing ? [...city.buildings.values()].filter(b => b.kind === kind) : [];
  for (const r of c.roads) {
   const rx = r%n, ry = (r/n)|0;
@@ -185,8 +186,8 @@ export function facilitySite(
   const inHole = holeCover ? holeCover[y * n + x] < LOW_COVER : false;
   const sp = inHole ? spacing * .6 : spacing;
   if (!free || landReason(city, { x, y }, w, d) || same.some(b => (b.x-x)**2+(b.y-y)**2 < sp**2)) continue;
-  const s = serviceSpot(city, sim, kind, { x, y });
-  if (s.ok || (installments && s.edge && s.free && s.road && s.avenue && s.shore && s.wet && !s.taken && canUse(sim, kind))) return { x, y };
+  const s = serviceSpot(city, sim, kind, { x, y }, water);
+  if (s.ok || (installments && s.edge && s.free && s.road && s.avenue && s.shore && s.wet && s.outside && !s.taken && canUse(sim, kind))) return { x, y };
  }
 }
 
