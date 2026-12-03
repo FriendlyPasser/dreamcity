@@ -129,11 +129,11 @@ test('festivals and events never move the sim rng; effects off keeps the golden 
  // Re-pinned for #111 step 3 (age-differentiated service loads, workforce, commodity demand, and 5-need happiness weights): off was { h: 2766355291, pop: 839, money: 31537 }, on { h: 4247425677, pop: 839, money: 31733 }; same rng.
  const off = play(false), on = play(true);
  // Re-pinned: residential floor upgrades keep headcount (new rooms fill via newcomers). Off was { h: 245989885, pop: 831, money: 30433, rng: -1683171937 }, on { h: 881935606, pop: 831, money: 30623, rng: -1683171937 }.
- assert.deepEqual({ h: off.h, pop: off.pop, money: off.money, rng: off.rng }, { h: 784508092, pop: 810, money: 30248, rng: 140843840 });
+ assert.deepEqual({ h: off.h, pop: off.pop, money: off.money, rng: off.rng }, { h: 3005705103, pop: 828, money: 30188, rng: 140843840 });
  assert.deepEqual(on.rngs, off.rngs, 'the sim rng draws exactly the same numbers every day');
  const first = on.moneys.findIndex((m, i) => m !== off.moneys[i]);
  assert.equal(first, firstDay('ginkgo'), 'the first difference is the first day of 银杏祭');
- assert.deepEqual({ h: on.h, pop: on.pop, money: on.money, rng: on.rng }, { h: 564505280, pop: 810, money: 30437, rng: 140843840 });
+ assert.deepEqual({ h: on.h, pop: on.pop, money: on.money, rng: on.rng }, { h: 4246178742, pop: 828, money: 30377, rng: 140843840 });
 });
 
 test('answering every city event changes money and mood only, never the sim rng', () => {

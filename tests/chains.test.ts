@@ -96,9 +96,9 @@ test('workshops split their capacity between crops and wood by how much of each 
  assert.ok(Math.abs(f.proc-cap*2/3) < 1e-9 && Math.abs(d.proc-cap/3) < 1e-9, `${f.proc} / ${d.proc} of ${cap}`);
  assert.ok(Math.abs(b.food.role.get(mill.id)!.proc+b.daily.role.get(mill.id)!.proc-cap) < 1e-9, 'the split adds up to the workshop');
  // Only crops: all of it goes to food. Nothing grown: split by what residents want (64 food : 32 daily goods).
- const only = street(true, [['home', 2], ['home', 2]], [['shop', 1], ['factory', 1], ['farm', 1]]).c, o = bal(only);
- assert.equal(o.food.groups[0].proc, cap); assert.equal(o.daily.groups[0].proc, 0); assert.equal(o.daily.role.get(only.at(6, 21)!.id)!.proc, 0, 'the workshop gives wood nothing');
- assert.equal(inspectBuilding(only, newState(1), analyze(only, newState(1)), only.at(6, 21)!).goods.length, 0, 'so its card has no daily-goods row');
+ const only = street(true, [['home', 2], ['home', 2]], [['shop', 1], ['farm', 1], ['factory', 1]]), o = bal(only.c);
+ assert.equal(o.food.groups[0].proc, cap); assert.equal(o.daily.groups[0].proc, 0); assert.equal(o.daily.role.get(only.s[2].id)!.proc, 0, 'the workshop gives wood nothing');
+ assert.equal(inspectBuilding(only.c, newState(1), analyze(only.c, newState(1)), only.s[2]).goods.length, 0, 'so its card has no daily-goods row');
  const none = street(true, [['home', 2], ['home', 2]], [['shop', 1], ['factory', 1]]).c, z = bal(none);
  const fNeed = z.food.groups[0].need, dNeed = z.daily.groups[0].need, split = fNeed+dNeed;
  assert.ok(Math.abs(z.food.groups[0].proc-cap*fNeed/split) < 1e-9 && Math.abs(z.daily.groups[0].proc-cap*dNeed/split) < 1e-9);
@@ -114,8 +114,8 @@ test('shortage: daily goods and appliances cost less than a third of food\'s moo
  assert.ok(DAILY_CHAIN.short < FOOD_CHAIN.short/3 && APPL_CHAIN.short < FOOD_CHAIN.short/3);
  assert.ok(DAILY_CHAIN.short+APPL_CHAIN.short < FOOD_CHAIN.short/2, 'both together still well under food');
  // A cut-off high-rise with food but no daily goods or appliances loses their full penalties right away.
- const cut = street(false, [['highrise', 3]], [['shop', 1], ['factory', 1], ['farm', 1], ['farm', 1], ['utility', 1], ['park', 0]]);
- const fed = street(true, [['highrise', 3]], [['shop', 1], ['factory', 1], ['farm', 1], ['farm', 1], ['utility', 1], ['park', 0]]);
+ const cut = street(false, [['highrise', 3]], [['shop', 1], ['farm', 1], ['factory', 1], ['farm', 1], ['utility', 1], ['park', 0]]);
+ const fed = street(true, [['highrise', 3]], [['shop', 1], ['farm', 1], ['factory', 1], ['farm', 1], ['utility', 1], ['park', 0]]);
  const i = 18*N+4, s = newState(1), sFed = newState(1);
  seedRawSupplies(cut.c, s); seedRawSupplies(fed.c, sFed);
  const a = analyze(cut.c, s), b = analyze(fed.c, sFed);
@@ -128,7 +128,7 @@ test('shortage: daily goods and appliances cost less than a third of food\'s moo
 });
 
 test('a home short of daily goods or appliances adds no floors; it resumes once supply returns', () => {
- const { c, n } = street(false, [['highrise', 2]], [['shop', 1], ['factory', 1], ['farm', 1], ['farm', 1]]);
+ const { c, n } = street(false, [['highrise', 2]], [['shop', 1], ['farm', 1], ['factory', 1], ['farm', 1]]);
  const b = n[0], s = { ...newState(1), milestone: 8, demand: { r: .8, c: .5, i: .5 } } as SimState;
  seedRawSupplies(c, s);
  const a = analyze(c, s); a.landValue.fill(.9);

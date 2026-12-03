@@ -3,7 +3,7 @@ import { zh, LOCALE, shown, SEMI, ENUM, COLON, unitOf } from './i18n';
 import { wasteRows } from './garbageview';
 import { DECORS, decorOf } from './decor';
 import { GARBAGE, WASTE, isWaste, trashSource } from './garbage';
-import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, specs, yuan, type AgeShare, type Building, type Point, type Zone, type ServiceKind } from './core';
+import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, jobsOf, specs, yuan, type AgeShare, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, demandWorkers, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type DemandCensus, type SimState, type Analysis, type ServiceLoad } from './sim';
 import { dateLabel } from './seasons';
@@ -185,7 +185,7 @@ export function transitRows(city: City, analysis: Analysis | null, b: Building, 
 // Conditions used by the opening voice line (#81).
 export type Why = 'noFood' | 'noStock' | 'noCrops' | 'surplus' | 'noDaily' | 'noWood' | 'noAppl' | 'noParts' | 'noPower' | 'lowPower' | 'cutoff' | 'noMigrants'
  | 'safety' | 'police' | 'fire' | 'care' | 'school' | 'clinic' | 'overload' | 'park' | 'smog' | 'noise'
- | 'stranded' | 'noJob' | 'commute' | 'tax' | 'gloomy' | 'quiet' | 'smogShop' | 'taxShop' | 'movingIn' | 'vacant' | 'poor' | 'loss';
+ | 'stranded' | 'noJob' | 'commute' | 'tax' | 'gloomy' | 'quiet' | 'farmWorkers' | 'smogShop' | 'taxShop' | 'movingIn' | 'vacant' | 'poor' | 'loss';
 export type BuildingReport = {
  id: number; label: string; kind: Building['kind'];
  // The kind of shop (#81) of a shop or of a mixed-use building's ground floor; null for other buildings.
@@ -266,6 +266,7 @@ const PROBLEM_CHIP: Record<Why, (r: BuildingReport) => ProblemChip> = {
  tax: r => ({ icon: ICON.wealth, label: zh('税率偏高'), value: r.tax ? `${r.tax.rate}%` : r.homeMoney ? money(r.homeMoney.tax) : '—' }),
  gloomy: r => ({ icon: ICON.heart, label: zh('心情低落'), value: pct(r.happiness) }),
  quiet: r => ({ icon: ICON.eye, label: zh('客流不足'), value: pct(r.landValue) }),
+ farmWorkers: r => ({ icon: ICON.people, label: zh('缺少工人'), value: `${r.filled} / ${r.jobs}` }),
  smogShop: r => ({ icon: ICON.cloud, label: zh('污染偏高'), value: pct(r.pollution) }),
  taxShop: r => ({ icon: ICON.wealth, label: zh('商业税偏高'), value: `${r.tax?.rate ?? 0}%` }),
  movingIn: r => ({ icon: ICON.people, label: zh('正在迁入'), value: pct(r.occ) }),
@@ -277,6 +278,8 @@ export function topProblem(r: BuildingReport): ProblemChip | null {
  const why = r.why[0];
  return why ? PROBLEM_CHIP[why](r) : null;
 }
+const farmNeedsWorkers = ({ coverage, filled, jobs }: Pick<BuildingReport, 'coverage' | 'filled' | 'jobs'>) =>
+ coverage.utility >= 1 && filled != null && filled < jobs;
 
 export function buildingInspectionContext(city: City) {
  const libraries = new Map<number, ReturnType<typeof libraryCoverage>>();
@@ -308,8 +311,12 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  const happiness = analysis?.happiness[idx] ?? 0;
  const commute = analysis && housesPeople(z) ? (analysis.traffic.commute.get(b.id) ?? null) : null;
  const job = analysis && housesPeople(z) ? analysis.traffic.employment.homes.get(b.id) : undefined;
+ const jobs = jobsOf(b);
+ const assigned = analysis && offersJobs(z) ? analysis.traffic.employment.filled.get(b.id) ?? 0 : null;
+ const filled = b.kind === 'farm' && assigned !== null ? Math.min(jobs, assigned) : assigned;
  const named = names ?? cityNames(city, sim.streets);
  const reasons: string[] = [], why: Why[] = [], say = (w: Why) => { why.push(w); };
+ if (b.kind === 'farm' && farmNeedsWorkers({ coverage, filled, jobs })) say('farmWorkers');
  // Bus stops are not zoned and get no sentence, so their untagged reasons never reach the voice line.
  const hb = analysis?.econ?.homes.get(b.id), fb = analysis?.econ?.firms.get(b.id);
  const waiting = analysis?.rawInTransit.get(b.id);
@@ -386,7 +393,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
    if (pollution > .4) say('smogShop');
    if (sim.taxes.c > BASE_TAX+3) say('taxShop');
   } else if (isIndustry(z)) {
-   if (landValue < .3) say('quiet');
+   if (b.kind !== 'farm' && landValue < .3) say('quiet');
    if (z!==3 && pollution > .4) say('smog');
    if (bizRate(sim.taxes, z) > BASE_TAX+3) say('tax');
   }
@@ -400,7 +407,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
  }
  return {
   id: b.id, label: decorOf(b)?.label ?? specs[b.kind].label, decor: decorOf(b)?.line ?? (b.kind === 'university' ? UNIVERSITY.line : isLandmark(b.kind) ? LANDMARKS[b.kind].line : isLarge(b.kind) ? LARGE[b.kind].line : isFreight(b.kind) ? FREIGHT_SITES[b.kind].line : isPassenger(b.kind) ? touristVoice(analysis?.tourists ?? sim.tourists) : null), shop: shopOf(b)?.name ?? null, shopName: named.shops.get(b.id) ?? null,
-  address: named.addr.get(b.id) ?? null, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs: Math.round((u.c+u.i)*occ),
+  address: named.addr.get(b.id) ?? null, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs,
   coverage, landValue, pollution, noise, happiness, age,
   recentMoveIn: !!(age && age[1] >= .7 && analysis?.moves.length && (() => {
    const access = buildingAccess(city, b, roadAccess(city, 3));
@@ -410,7 +417,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
   commute: commute !== null && isFinite(commute) ? commute : (commute === null ? null : Infinity),
   reasons, why, tourists: analysis?.tourists ?? sim.tourists,
   employment: job ? { workers: job.workers, employed: job.workers-job.jobless, internal: job.internal, jobless: job.jobless, gap: job.gap } : null,
-  filled: analysis && offersJobs(z) ? analysis.traffic.employment.filled.get(b.id) ?? 0 : null,
+  filled,
   food, goods, books, transit, facility: facilityRows(city, sim, analysis, b, context),
   homeMoney: hb ? { income: hb.income, wages: hb.wages, tax: hb.tax } : undefined,
   library,
@@ -570,10 +577,10 @@ function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, b: B
    : `${w.raw} ${pct(share)}`;
   return { label, value: `${production} · ${supply}${exports}`, share };
  }
- if (!r.raw) return null;
- if (low) say('surplus');
+ if (!r.raw && k.raw?.zone !== ZONE_OF[b.kind]) return null;
+ if (r.raw && low) say('surplus');
  const output = month ? (month.days ? month.raw[ci]/month.days : 0) : r.raw;
- return { label: zh`${w.raw}产出`, value: zh`${n(output)} ${u}/天${g.rawOut > 0 ? zh` · 富余${w.raw}出口` : ''}`, share };
+ return { label: zh`${w.raw}产出`, value: zh`${n(output)} ${u}/天${r.raw > 0 && g.rawOut > 0 ? zh` · 富余${w.raw}出口` : ''}`, share };
 }
 
 export function rawDeliveryRows(b: Building, a: Analysis | null): string {
@@ -630,7 +637,14 @@ function cardSub(r: BuildingReport) {
  if (r.shop) bits.push(r.zone===6 ? zh`底层${shown(r.shop)}` : shown(r.shop));
  return bits.join(' · ');
 }
-export function formatBuildingCard(r: BuildingReport): string {
+export function formatBuildingCard(report: BuildingReport): string {
+ let r = report;
+ // Earlier saves can still have a farm's low-land-value warning in their last settled month.
+ if (r.kind === 'farm' && r.why.includes('quiet')) {
+  const why = r.why.filter(w => w !== 'quiet');
+  if (farmNeedsWorkers(r)) why.unshift('farmWorkers');
+  r = { ...r, why };
+ }
  const lines: string[] = [], work = r.zone===2 || isIndustry(r.zone as Zone);
  lines.push(`<div class="panel-title">${cardTitle(r)}<small>${cardSub(r)}</small></div>`);
  if (r.needs) {
@@ -661,12 +675,12 @@ export function formatBuildingCard(r: BuildingReport): string {
  if (isLandmark(r.kind)) { const l = LANDMARKS[r.kind]; lines.push(`<div class="stat"><span>${zh`影响范围`}</span><b>${zh`周边 ${l.reach} 格的地价与满意度`}</b></div>`, `<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`); return lines.join(''); }
  const detail: string[] = [];
  if (r.zone > 0) {
-  detail.push(`<div class="stat"><span>${zh`入住率`}</span><b>${pct(r.occ)}</b></div>`);
-  detail.push(`<div class="stat"><span>${r.residents && r.jobs ? zh('居民 / 岗位') : r.residents ? zh('居民') : zh('岗位')}</span><b>${r.residents && r.jobs ? `${r.residents} / ${r.jobs}` : r.residents || r.jobs}</b></div>`);
+  if (r.kind !== 'farm') detail.push(`<div class="stat"><span>${zh`入住率`}</span><b>${pct(r.occ)}</b></div>`);
+  if (r.kind !== 'farm' || r.filled == null) detail.push(`<div class="stat"><span>${r.residents && r.jobs ? zh('居民 / 岗位') : r.residents ? zh('居民') : zh('岗位')}</span><b>${r.residents && r.jobs ? `${r.residents} / ${r.jobs}` : r.residents || r.jobs}</b></div>`);
   // Job supply is not employment: show who actually works (#26).
   const e = r.employment;
   if (e && e.workers) detail.push(`<div class="stat"><span>${zh`劳动力就业`}</span><b>${e.employed} / ${e.workers}${e.internal ? zh`（楼内 ${e.internal}）` : ''}${e.jobless ? zh` · 待业 ${e.jobless}` : ''}</b></div>`);
-  if (r.filled !== null && r.jobs) detail.push(`<div class="stat"><span>${zh`在岗 / 岗位`}</span><b>${r.filled} / ${r.jobs}</b></div>`);
+  if (r.filled != null && (r.jobs || r.kind === 'farm')) detail.push(`<div class="stat"><span>${zh`在岗 / 岗位`}</span><b>${r.filled} / ${r.jobs}</b></div>`);
   const chains = [r.food, ...(r.goods ?? [])].filter(l => l !== null);
   if (chains.some(l => l.purchase)) {
    detail.push(`<div class="purchase-grid">${chains.filter(l => l.purchase).map(l => {
@@ -687,11 +701,10 @@ export function formatBuildingCard(r: BuildingReport): string {
   for (const [k, v] of r.transit) detail.push(`<div class="stat"><span>${k}</span><b>${v}</b></div>`);
   if (!work) detail.push(`<div class="stat"><span>${zh`满意度`}</span><b>${pct(r.happiness)}</b></div>`);
  }
- // Shops and workshops fill by land value, their tax and (shops) pollution only (sim targetOcc); mood and the other
- // services reach them at most through land value, so their card shows just what moves them.
+ // Show the conditions that affect a workplace's capacity, including land value where it affects hiring.
  if (work) {
   detail.push(`<div class="coverage">${meterRow(zh('水电'), r.coverage.utility)}</div>`);
-  detail.push(`<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`);
+  if (r.kind !== 'farm') detail.push(`<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`);
   if (r.zone===2 || r.zone===7 || r.zone===8 || r.zone===9) detail.push(`<div class="stat"><span>${zh`污染`}</span><b>${pct(r.pollution)}</b></div>`);
   detail.push(`<div class="stat"><span>${r.tax!.label}</span><b>${r.tax!.rate}%</b></div>`);
  } else {

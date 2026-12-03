@@ -30,6 +30,15 @@ function hungry(level = 2) {
  for (let k = 0; k < 10; k++) t.c.place('shop', 30+k*2, 21, 0, 0, { w: 2, d: 2, floors: 3 });
  return t;
 }
+function farmingTown(level: number, plots: number) {
+ const t = town(level);
+ for (let k = 0; k < plots; k++) {
+  const x = 2+k*2;
+  t.c.place('highrise', x, 18, 0, 0, { w: 2, d: 2, floors: 2 });
+  t.c.place('farm', x, 21);
+ }
+ return t;
+}
 const cargo = (a: ReturnType<typeof analyze>) => a.freight.stats;
 
 test('each map-edge lane carries LANE_CARGO a day by road level, an avenue the most; the cap is per road network', () => {
@@ -58,8 +67,7 @@ test('imports above the cap stay outside: shops run short and say why; an avenue
 });
 
 test('exports above the cap go unsold', () => {
- const { c, s } = town(2);
- for (let k = 0; k < 28; k++) c.place('farm', k*2, 21+(k%2)*2, 0, 0, { w: 2, d: 2, floors: 1 });
+ const { c, s } = farmingTown(2, 28);
  const a = analyze(c, s), st = cargo(a), raw = a.food.stats.raw, cap = 2*LANE_CARGO[2];
  assert.ok(raw > cap, `${raw} grown`);
  assert.ok(Math.abs(st.cargoOut-cap) < 1e-6 && Math.abs(st.heldOut-(raw-cap)) < 1e-6, JSON.stringify(st));
@@ -216,8 +224,7 @@ test('the depot unlocks at 城区 and the dock at 河港; free build has both; u
 });
 
 test('trucks run between the ways out and industry, and the more freight, the busier the roads by it', () => {
- const farms = (n: number) => { const t = town(3); for (let k = 0; k < n; k++) t.c.place('farm', 2+k*2, 21, 0, 0, { w: 2, d: 2, floors: 1 }); return t; };
- const few = farms(4), many = farms(16), af = analyze(few.c, few.s), am = analyze(many.c, many.s), exit = 20*64+63;
+ const few = farmingTown(3, 4), many = farmingTown(3, 16), af = analyze(few.c, few.s), am = analyze(many.c, many.s), exit = 20*64+63;
  // Trucks carry the crops to the nearer edge; the busiest trip runs from a gate to a farm.
  const top = am.freight.trips[0]; assert.ok(top.from === 20*64 || top.from === exit, `${top.from}`);
  assert.ok(am.freight.stats.trucks > af.freight.stats.trucks*3);

@@ -54,7 +54,8 @@ test('each industry grant independently raises profit and occupation target; gra
    const l = low.econ.firms.get(b.id)!, h = high.econ.firms.get(b.id)!;
    if (industryGrantOf(ZONE_OF[b.kind]) === key) {
     assert.ok(a.profit < l.profit && l.profit < h.profit, key);
-    assert.ok(targetOcc(b, base, sim) < targetOcc(b, high, sim), key);
+    const target = targetOcc(b, base, sim), subsidized = targetOcc(b, high, sim);
+    assert.ok(target === 1 ? subsidized === 1 : target < subsidized, key);
     assert.ok(h.profit - a.profit <= h.tax + 1e-9, key);
     assert.equal(h.tax, a.tax);
    } else assert.deepEqual(h, a);

@@ -587,7 +587,7 @@ test('cash-strapped lot draws savings before noAfford, becomes poor, and amplifi
   stripRoad(cPoorShort, 4, 32, 40);
   cPoorShort.place('utility', 8, 30, 0, 0);
   putBuilding(cPoorShort, 'shop', 10, 30, 2, 1);
-  const smallFarm = cPoorShort.place('farm', 12, 30, 0, 0, { w: 1, d: 1, floors: 1 })!;
+  const smallFarm = cPoorShort.place('farm', 16, 33, 0, 0, { w: 1, d: 1, floors: 1 })!;
   smallFarm.occ = 1;
   putBuilding(cPoorShort, 'factory', 14, 30, 1, 1);
   const pHome = putBuilding(cPoorShort, 'home', 16, 30, 2, 1);

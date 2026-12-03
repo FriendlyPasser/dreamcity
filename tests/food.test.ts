@@ -1,14 +1,14 @@
 // #53 part two: food demand and the farm → workshop → shop → home chain, balanced per road network, with trade at the gates.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, createDemo } from '../src/core';
-import { analyze, census, computeDemand, demandOf, newState, step, upgradeState, type SimState } from '../src/sim';
+import { City, uses } from '../src/core';
+import { analyze, census, computeDemand, demandOf, newState, openDemo, seedRawSupplies, step, targetOcc, upgradeState, type SimState } from '../src/sim';
 import { FOOD, FOOD_CHAIN } from '../src/food';
 import { chainGaps, chainRole, chainTrade } from '../src/goods';
 import { balanceChains } from '../src/chains';
 import { roadAccess, roadComponents, gateRoutes } from '../src/traffic';
 import { growthBlockers } from '../src/blockers';
-import { inspectBuilding } from '../src/inspect';
+import { formatBuildingCard, inspectBuilding } from '../src/inspect';
 import { foodScenario, cutOff, runScenario } from '../src/balance';
 import { readSave, toStored, SAVE_VERSION } from '../src/savefile';
 import { trendRows } from '../src/trends';
@@ -40,6 +40,41 @@ test('roles: residents eat, farms grow crops, workshops process, shops sell — 
  assert.ok(mixed.need > 0 && mixed.retail > 0, 'mixed-use eats and sells');
  // A 2×2 farm feeds about 120; a one-floor workshop processes about three farms; a small shop serves about 120.
  assert.equal(4*FOOD.farmPerTile, 120); assert.ok(40*FOOD.millPerJob/(4*FOOD.farmPerTile) > 3);
+});
+
+test('farm output and the staffing warning follow the workers who can reach the farm', () => {
+ const { c } = street(true, { homes: 0, shops: 0 }), s = newState();
+ c.place('utility', 1, 17);
+ const farm = c.place('farm', 34, 23)!;
+ const jobs = uses(farm).i, fullYield = farm.w*farm.d*FOOD.farmPerTile;
+ let a = analyze(c, s), r = inspectBuilding(c, s, a, farm);
+ assert.ok(r.landValue < .3, 'the farm is on cheap land');
+ assert.equal(r.filled, 0);
+ assert.equal(a.food.stats.raw, 0);
+ assert.equal(a.food.stats.rawOut, 0);
+ assert.equal(a.freight.stats.trucks, 0);
+ assert.match(formatBuildingCard(r), /缺少工人<\/span><b>0 \/ 12<\/b>/);
+ assert.match(r.food!.value, /^0 份\/天/);
+
+ // Workers on a different road network cannot fill these jobs.
+ road(c, 34, 30, 40, 30);
+ c.place('home', 35, 31, 0, 0, { w: 2, d: 2, floors: 2 });
+ assert.equal(analyze(c, s).food.stats.raw, 0);
+
+ c.place('home', 34, 18, 0, 0, { w: 2, d: 2, floors: 1 });
+ a = analyze(c, s); r = inspectBuilding(c, s, a, farm);
+ assert.ok(r.filled !== null && r.filled > 0 && r.filled < jobs);
+ assert.equal(a.food.stats.raw, fullYield*r.filled/jobs);
+ assert.equal(r.why[0], 'farmWorkers');
+
+ c.place('home', 37, 18, 0, 0, { w: 2, d: 2, floors: 1 });
+ a = analyze(c, s); r = inspectBuilding(c, s, a, farm);
+ assert.equal(r.filled, jobs);
+ assert.equal(a.food.stats.raw, fullYield);
+ assert.doesNotMatch(formatBuildingCard(r), /缺少工人|客流不足/);
+ const index = farm.y*c.size+farm.x, landValue = a.landValue.slice();
+ landValue[index] = 1;
+ assert.equal(targetOcc(farm, a, s), targetOcc(farm, { ...a, landValue }, s));
 });
 
 test('a self-sufficient network: farms → workshop → shop → homes, no imports, the surplus is exported', () => {
@@ -140,8 +175,9 @@ test('scenarios: the full chain feeds itself and exports; cutting it off stops t
 });
 
 test('the demo district is fed from the start and over its first year, partly from its own farms', () => {
- const c = createDemo(), s = newState(7), k = census(c);
+ const c = openDemo(), s = newState(7), k = census(c);
  s.demand = computeDemand(k, s.taxes, s.happiness); s.pop = k.pop;
+ seedRawSupplies(c, s);
  assert.ok([...c.buildings.values()].some(b => b.kind === 'farm'));
  let lowFed = 1; for (let d = 0; d < 360; d++) { step(c, s); lowFed = Math.min(lowFed, s.food.fed); }
  assert.ok(lowFed > .99, `lowest fed ${lowFed}`); assert.ok(s.food.raw > 0 && s.food.local > 0);

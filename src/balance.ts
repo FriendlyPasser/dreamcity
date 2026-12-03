@@ -220,6 +220,9 @@ export function foodScenario(plan: FoodPlan, seed = 7) {
  for (const x of [53, 61, 71, 81, 91]) for (let y = 58; y < 63; y++) c.roads[y*N+x] = 1;
  stripGarbage(c);
  if (plan === 'self' || plan === 'cut') {
+  // Connect the farms to their workforce and put some processing beside the fields.
+  for (const x of [70, 80, 90]) for (let y = 65; y < 71; y++) c.roads[y*N+x] = 1;
+  for (let x = 73; x <= 77; x++) for (const y of [72, 73, 74]) c.zones[y*N+x] = 3;
   for (let x = 39; x <= 48; x++) c.roads[75*N+x] = 1;
   for (let y = 72; y < 75; y++) c.roads[y*N+39] = 1;
   for (let x = 40; x < 48; x++) for (let y = 76; y < 78; y++) c.zones[y*N+x] = 3;
