@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, TERRACE1, TERRACE2 } from '../src/core';
 import { applyEdit } from '../src/edits';
-import { findPath, computeTraffic, roadAccess, congestedCost, LANE_CAPACITY, towardJobs } from '../src/traffic';
+import { findPath, computeTraffic, roadAccess, congestedCost, LANE_CAPACITY, BASE_COMMUTE, MINUTES_PER_TILE, towardJobs, restoreCommutePricing, type Traffic, type TrafficReprice } from '../src/traffic';
 import { motorRoad } from '../src/roads';
 import { analyze, newState, step } from '../src/sim';
+import { busFlow, planTransit, Seats } from '../src/transit';
 const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) c.roads[y*128+x] = 1; };
 const uniform = () => new Float32Array(128*128).fill(1);
 test('compact commute routes preserve grid tile ties and flow, including after a road edit', () => {
@@ -253,6 +254,109 @@ test('dense commute loads and travel times include jobs assigned after the conge
  assert.ok(trip.minutes! > 30, 'the last trip is slower than free flow');
  const minutes = traffic.trips.reduce((sum, t) => sum+t.n*t.minutes!, 0)/traffic.employment.homes.get(home.id)!.commuting;
  assert.ok(Math.abs(traffic.commute.get(home.id)!-minutes) < 1e-9);
+});
+function finalOnlyCorridor() {
+ const { city, home } = denseCorridor(), y = 100, tile = (x: number) => y*city.size+x;
+ road(city, 10, y, 100, y);
+ for (let x = 11; x <= 34; x++) assert.ok(city.place('shop', x, y+1, 0, 0, { w: 1, d: 1, floors: 1 }));
+ const work = city.place('factory', 100, y+1)!;
+ return { city, home, work, y, tile };
+}
+test('both commute modes load and price a road reached only by the final allocation', () => {
+ const { city, home, work, tile } = finalOnlyCorridor();
+ const access = roadAccess(city, 3), base = new Float32Array(city.roads.length);
+ const run = (dense: boolean, reuse?: { reprice?: TrafficReprice }) =>
+  computeTraffic(city, access, b => b === home ? 400 : 4, 3, b => b === work ? 90 : 1, undefined, undefined, base, [], undefined, reuse, dense);
+ const reuse: { reprice?: TrafficReprice } = {}, dense = run(true, reuse), exact = run(false);
+ assert.deepEqual(dense, exact);
+ const far = dense.trips.find(t => t.to === tile(100))!;
+ assert.equal(dense.employment.filled.get(work.id), 90);
+ assert.equal(far.n, 90);
+ assert.equal(dense.flow[tile(95)], far.n);
+ assert.equal(dense.cost[tile(95)], Math.fround(congestedCost(far.n)));
+ assert.ok(far.minutes! > 5+(far.to-far.from)*.5, 'the final-only road is not priced at free flow');
+ assert.equal(dense.flow[tile(25)], 10, 'already-modeled links retain their MSA loads');
+ const freight = base.slice();
+ freight[tile(95)] = 60;
+ const repriced = reuse.reprice!(freight, dense);
+ assert.equal(repriced.flow[tile(95)], far.n+60);
+ assert.ok(repriced.trips.find(t => t.to === far.to)!.minutes! > far.minutes!);
+});
+test('final-only car loads add to bus and visitor flow rather than replacing it', () => {
+ const { city, home, work, y, tile } = finalOnlyCorridor();
+ const a = city.place('stop', 80, y-1)!, b = city.place('stop', 100, y-1)!;
+ const plan = planTransit(city, [{ id: 1, name: '1', color: 0, stops: [a.id, b.id] }]);
+ assert.ok(plan.lines[0].ok);
+ const buses = new Float32Array(city.roads.length);
+ busFlow(plan, buses);
+ const approach = tile(95), visitors = [{ from: tile(80), to: tile(100), n: 17 }];
+ assert.ok(buses[approach] > 0);
+ for (const [transit, trips, background] of [[plan, [], buses[approach]], [undefined, visitors, 17]] as const) {
+  const traffic = computeTraffic(city, roadAccess(city, 3), h => h === home ? 400 : 4, 3, b => b === work ? 90 : 1, undefined, transit, undefined, [...trips]);
+  assert.equal(traffic.transit.residentRiders, 0);
+  assert.equal(traffic.trips.find(t => t.to === tile(100))?.n, 90);
+  assert.equal(traffic.flow[approach], background+90);
+  assert.equal(traffic.cost[approach], Math.fround(congestedCost(background+90)));
+ }
+});
+test('walking commutes use the corrected costs on links shared with final-only drivers', () => {
+ const { city, home, work, y, tile } = finalOnlyCorridor();
+ road(city, 101, y, 110, y);
+ city.roads.fill(4, tile(105), tile(111));
+ const walkWork = city.place('factory', 110, y+1)!;
+ const traffic = computeTraffic(city, roadAccess(city, 3), h => h === home ? 400 : 4, 3, b => b === work || b === walkWork ? 90 : 1);
+ const drive = traffic.trips.find(t => t.to === tile(100))!, walk = traffic.walks.find(t => t.to === tile(110))!;
+ assert.equal(drive.n, 90);
+ assert.equal(walk.n, 90);
+ assert.equal(traffic.flow[tile(95)], drive.n, 'walkers do not add car load');
+ assert.equal(traffic.flow[tile(102)], 0, 'the walking-only tail carries no cars');
+ const walkMinutes = BASE_COMMUTE+MINUTES_PER_TILE*traffic.cost.subarray(walk.from+1, walk.to+1).reduce((sum, cost) => sum+cost, 0);
+ const driverMinutes = traffic.trips.reduce((sum, t) => sum+t.n*t.minutes!, 0);
+ const expected = (driverMinutes+walk.n*walkMinutes)/traffic.commuters;
+ assert.ok(Math.abs(traffic.commute.get(home.id)!-expected) < 1e-9);
+ assert.ok(Math.abs(traffic.avgCommute-expected) < 1e-9);
+});
+test('final-only congestion updates ride times, visitor choices and cached ride pricing', () => {
+ for (const mode of ['bus', 'tram'] as const) {
+  const { city, home, work, y, tile } = finalOnlyCorridor();
+  const stop = mode === 'bus' ? 'stop' : 'tramstop';
+  const a = city.place(stop, 10, y+1)!, b = city.place(stop, 100, y-1)!;
+  const from = tile(10), to = tile(100), tracks = Array.from({ length: to-from+1 }, (_, i) => from+i);
+  const plan = planTransit(city, [{ id: 1, name: '1', color: 0, stops: [a.id, b.id], vehicles: 4, mode: mode === 'tram' ? mode : undefined }], 1, [], tracks);
+  assert.ok(plan.lines[0].ok);
+  const visitors = mode === 'bus' ? [{ from, to, n: 30 }] : [], base = new Float32Array(city.roads.length), access = roadAccess(city, 3);
+  const run = (reuse?: { reprice?: TrafficReprice }) =>
+   computeTraffic(city, access, h => h === home ? 600 : 4, 3, b => b === work ? 250 : 1, undefined, plan, base, visitors, undefined, reuse);
+  const reuse: { reprice?: TrafficReprice } = {}, traffic = run(reuse);
+  assert.deepEqual(traffic, run());
+  const verify = (result: Traffic) => {
+   const h = result.employment.homes.get(home.id)!, seats = new Seats(plan, result.cost, city.roads);
+   assert.ok(h.bus > 0);
+   assert.ok(result.trips.find(t => t.to === to)!.n > 0);
+   const inCars = result.trips.reduce((sum, t) => sum+t.n*t.minutes!, 0);
+   const expected = (inCars+h.bus*seats.trip(from, to)!.minutes)/h.commuting;
+   assert.ok(Math.abs(h.minutes-expected) < 1e-9, `${mode}: ${h.minutes} vs ${expected}`);
+   assert.ok(Math.abs(result.avgCommute-expected) < 1e-9);
+   return seats;
+  };
+  const seats = verify(traffic);
+  if (visitors.length) {
+   const residentRiders = traffic.transit.residentRiders, visitorRiders = traffic.transit.riders-residentRiders;
+   seats.left[0] -= residentRiders;
+   const distance = traffic.cost.subarray(from+1, to+1).reduce((sum, cost) => sum+cost, 0);
+   const expected = seats.board(from, to, visitors[0].n, distance)!.n;
+   assert.ok(visitorRiders > 15 && Math.abs(visitorRiders-expected) <= 1, `${visitorRiders} vs ${expected}`);
+  }
+  const snapshot = structuredClone(reuse.reprice!.snapshot());
+  assert.deepEqual(snapshot.rideCost, traffic.cost);
+  const restored = restoreCommutePricing(city, plan, traffic, snapshot)!;
+  const freight = base.slice();
+  freight[tile(25)] = 80;
+  const repriced = reuse.reprice!(freight, traffic);
+  assert.ok(repriced.avgCommute > traffic.avgCommute);
+  verify(repriced);
+  assert.deepEqual(restored(freight, traffic), repriced);
+ }
 });
 test('a bypass relieves the final dense commute bottleneck', () => {
  const city = new City(128), y = 100;

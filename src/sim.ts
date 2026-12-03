@@ -11,7 +11,7 @@ import { UNIVERSITY } from './university';
 import { AIRPORT } from './airport';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
 import { nearWater } from './terrain';
-import { computeTraffic, restoreCommutePricing, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type TrafficReprice, type HomeJobs, type Trip } from './traffic';
+import { computeTraffic, hasDenseCommuteSites, restoreCommutePricing, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type TrafficReprice, type HomeJobs, type Trip } from './traffic';
 import { packCommute, unpackCommute, type CommuteSite } from './commutesave';
 import { stepChallenge, limitsOf } from './challenges';
 import { stepScenario, type ScenarioId } from './scenarios';
@@ -463,7 +463,9 @@ type AnalysisCache = {
  chainBooks?: { policies: string; balance: Chains<ChainBalance>; traffic: Traffic; plan: TransitPlan; tourists: number; econ: Economy; touristTax: number; airPremium: number };
 };
 type DailyCommute = { state: AnalysisState; day: number; sites: Map<number, number>; geometry: Int32Array; plan: TransitPlan; fare: Funding['fare']; visitors: Trip[]; canImport: boolean; base: Float32Array; traffic: Traffic; reprice?: TrafficReprice; settledCells?: Int32Array };
-const COMMUTE_REFRESH_DAYS = 3, COMMUTE_REUSE_SITES = 4_000;
+const COMMUTE_REFRESH_DAYS = 3;
+const CHAIN_CACHE_BUILDINGS = 4_000;
+type CommuteMode = 'exact' | 'dense';
 function copyTrafficBuffers(t: Traffic): Traffic {
  return { ...t, flow: t.flow.slice(), cost: t.cost.slice(), transit: { ...t.transit, segments: t.transit.segments.map(v => v.slice()) } };
 }
@@ -489,11 +491,10 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
   // Reuse through normal occupancy churn, but do not defer a large build or demolition.
   const limit = Math.max(1, Math.floor(prev.sites.size*.01));
   const workplaces = prev.traffic.employment.filled;
-  let changes = 0, matched = 0, count = 0, open = 0;
+  let changes = 0, matched = 0, open = 0;
   for (const [id, b] of city.buildings) {
    const z = ZONE_OF[b.kind]; if (!z) continue;
    const offers = offersJobs(z);
-   count += Number(housesPeople(z))+Number(offers);
    if (offers && jobsOf(b) > 0) {
     if (!workplaces.has(id)) { changes = limit+1; break; }
     open++;
@@ -507,7 +508,7 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
    }
    if (changes > limit) break;
   }
-  if (open === workplaces.size && count >= COMMUTE_REUSE_SITES && changes+prev.sites.size-matched <= limit) {
+  if (open === workplaces.size && changes+prev.sites.size-matched <= limit) {
    if (sameNums(base, prev.base)) return copyTrafficBuffers(prev.traffic);
    if (prev.reprice) {
     const traffic = prev.reprice(base, prev.traffic);
@@ -516,7 +517,7 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
   }
  }
  const reuse: { reprice?: TrafficReprice } = {};
- const traffic = computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, base, visitors, fare, reuse);
+ const traffic = computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, base, visitors, fare, reuse, true);
  if (reuse.reprice?.fitsSave === false) {
   cache.commute = undefined;
   return traffic;
@@ -525,20 +526,17 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
  sites.clear();
  const needed = city.buildings.size*6;
  const geometry = prev && prev.geometry.length >= needed ? prev.geometry : new Int32Array(Math.ceil(needed*1.25));
- let count = 0, i = 0;
+ let i = 0;
  for (const [id, b] of city.buildings) {
   const z = ZONE_OF[b.kind]; if (!z) continue;
   sites.set(id, i);
   geometry[i++] = z; geometry[i++] = b.x; geometry[i++] = b.y;
   geometry[i++] = b.w; geometry[i++] = b.d; geometry[i++] = b.floors;
-  count += Number(housesPeople(z))+Number(offersJobs(z));
  }
  // Worker snapshots transfer these arrays. Keep a private copy attached across days.
- if (count >= COMMUTE_REUSE_SITES) {
-  const savedBase = prev?.base ?? new Float32Array(base.length);
-  savedBase.set(base);
-  cache.commute = { state, day, sites, geometry, plan, fare, visitors, canImport, base: savedBase, traffic: copyTrafficBuffers(traffic), reprice: reuse.reprice, settledCells: prev?.settledCells };
- } else cache.commute = undefined;
+ const savedBase = prev?.base ?? new Float32Array(base.length);
+ savedBase.set(base);
+ cache.commute = { state, day, sites, geometry, plan, fare, visitors, canImport, base: savedBase, traffic: copyTrafficBuffers(traffic), reprice: reuse.reprice, settledCells: prev?.settledCells };
  return traffic;
 }
 const ANALYSIS_CACHE = new WeakMap<City, AnalysisCache>();
@@ -698,7 +696,7 @@ export function analyzeTimed(city: City, s: AnalysisState = newState(), useCache
  const { analysis } = analyzeImpl(city, s, useCache, timing);
  return { analysis, timing };
 }
-function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: AnalyzeBreakdown, dailyStep = false): { analysis: Analysis; rawFreight: RawFreightState } {
+function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: AnalyzeBreakdown, dailyStep = false, commuteMode?: CommuteMode): { analysis: Analysis; rawFreight: RawFreightState } {
  const tStart = timing ? performance.now() : 0;
  const n = city.size, N = n*n;
  let cache = useCache ? ANALYSIS_CACHE.get(city) : undefined;
@@ -932,12 +930,14 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const gateOk = (r: number) => { const net = nets.get(truckComp[r]); return !!(net?.lanes || net?.docks); }, canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes;
  const localRoads = truckComp === comp ? undefined : { comp, access };
  const priorRaw = s.rawFreight ?? noRawFreight(), received = receiveRaw(city, priorRaw, truckAccess, truckComp, dailyStep);
- const denseCache = city.buildings.size >= COMMUTE_REUSE_SITES ? cache : undefined;
- if (cache && !denseCache) cache.commute = undefined;
- const changes = denseCache && chainInputChanges(denseCache, city, garbage.raw), prevChains = denseCache?.chainInputs;
+ const dense = commuteMode ? commuteMode === 'dense' : hasDenseCommuteSites(city, access, trafficResidents);
+ const commuteCache = dense ? cache : undefined;
+ const chainCache = city.buildings.size >= CHAIN_CACHE_BUILDINGS ? cache : undefined;
+ if (cache && !commuteCache) cache.commute = undefined;
+ const changes = chainCache && chainInputChanges(chainCache, city, garbage.raw), prevChains = chainCache?.chainInputs;
  const first = changes?.rolesMatch && prevChains?.freight === freightNetwork && prevChains.canImport === canImport && sameStock(prevChains.stock, received.stock)
   ? prevChains.first : balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads, received.stock);
- if (denseCache && first !== prevChains?.first) denseCache.chainInputs = { freight: freightNetwork, canImport, stock: received.stock, first };
+ if (chainCache && first !== prevChains?.first) chainCache.chainInputs = { freight: freightNetwork, canImport, stock: received.stock, first };
  const estimatedTrucks = freightFlow(city, CHAINS.map(k => first[k.id]), truckAccess, truckComp, nets, frontages, ports, { flow: received.flow.slice(), trucks: received.truckCount });
  if (timing) timing.chains1 = performance.now() - tChains10;
 
@@ -945,9 +945,9 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const funding = fundingOf(s);
  for (let i = 0; i < N; i++) estimatedTrucks.flow[i] += garbage.flow[i];
  const visitors = touristTrips(city, s, access, comp);
- const traffic = dailyStep && denseCache && s.day !== undefined
-  ? dailyTraffic(city, denseCache, s, s.day, access, comp, plan, estimatedTrucks.flow, visitors.trips, funding.fare, canImport)
-  : computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, estimatedTrucks.flow, visitors.trips, funding.fare);
+ const traffic = dailyStep && commuteCache && s.day !== undefined
+  ? dailyTraffic(city, commuteCache, s, s.day, access, comp, plan, estimatedTrucks.flow, visitors.trips, funding.fare, canImport)
+  : computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, estimatedTrucks.flow, visitors.trips, funding.fare, undefined, dense);
  if (timing) timing.traffic = performance.now() - tTraffic0;
  tramQuiet(city, plan, traffic.transit.lines, noise);
  for (let i = 0; i < N; i++) {
@@ -962,8 +962,8 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const tChains20 = timing ? performance.now() : 0;
  // Freight estimates guide commuters' routes. The harvest and shipments use the workers who actually got there.
  const staffed = staffing(city, traffic.employment.filled);
- const prevBooks = denseCache?.chainBooks, prevAfford = denseCache?.affordability;
- const policies = denseCache ? [taxes.c, ...IND_TAX_KEYS.map(k => indRate(taxes, k)), ...RES_TAX_KEYS.map(k => resRate(taxes, k)), ...FUNDING_KEYS.map(k => funding[k])].join('|') : '';
+ const prevBooks = chainCache?.chainBooks, prevAfford = chainCache?.affordability;
+ const policies = chainCache ? [taxes.c, ...IND_TAX_KEYS.map(k => indRate(taxes, k)), ...RES_TAX_KEYS.map(k => resRate(taxes, k)), ...FUNDING_KEYS.map(k => funding[k])].join('|') : '';
  let bal: Chains<ChainBalance>, econ: Economy, touristTax: number, airPremium: number;
  if (prevBooks && prevChains?.first === first && prevBooks.plan === plan && prevBooks.tourists === visitors.tourists
     && prevBooks.policies === policies && changes?.homesMatch && samePayroll(prevBooks.traffic, traffic)) {
@@ -977,21 +977,21 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   if (budgets.afford.size) {
    bal = prevAfford?.first === available && sameAffordability(budgets.afford, prevAfford.shares) ? prevAfford.balance
     : balanceChains(city, truckComp, truckAccess, gateOk, canImport, budgets.afford, nets, garbage.raw, localRoads, received.stock, staffed);
-   if (denseCache && bal !== prevAfford?.balance) denseCache.affordability = { first: available, shares: budgets.afford, balance: bal };
-  } else if (denseCache) denseCache.affordability = undefined;
+   if (chainCache && bal !== prevAfford?.balance) chainCache.affordability = { first: available, shares: budgets.afford, balance: bal };
+  } else if (chainCache) chainCache.affordability = undefined;
   econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend, plan, access, traffic.transit.lines);
   airPremium = city.buildings.size ? airExportBooks(city, bal.appl, econ, taxes, truckComp).premium : 0;
   touristTax = touristSpending(city, econ, visitors.tourists, taxes.c, access, comp);
   applyIndustryGrants(city, econ, taxes, funding);
-  if (denseCache) denseCache.chainBooks = { policies, balance: bal, traffic, plan, tourists: visitors.tourists, econ, touristTax, airPremium };
+  if (chainCache) chainCache.chainBooks = { policies, balance: bal, traffic, plan, tourists: visitors.tourists, econ, touristTax, airPremium };
  }
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
- let layers = denseCache?.chainLayers;
+ let layers = chainCache?.chainLayers;
  // Do not clone one-use layers just to keep an unused snapshot on a changing day.
- const keepLayers = !!denseCache && (bal === prevChains?.first || bal === prevAfford?.balance);
+ const keepLayers = !!chainCache && (bal === prevChains?.first || bal === prevAfford?.balance);
  if (!layers || layers.bal !== bal) {
   layers = chainLayers(city, bal, nets);
-  if (denseCache) denseCache.chainLayers = keepLayers ? layers : undefined;
+  if (chainCache) chainCache.chainLayers = keepLayers ? layers : undefined;
  }
  const trucks = staffed
   ? freightFlow(city, CHAINS.map(k => bal[k.id]), truckAccess, truckComp, nets, frontages, ports, { flow: received.flow, trucks: received.truckCount })
@@ -1212,9 +1212,9 @@ function movingVans(city: City, a: Analysis, came: Map<number, number>, gone: Ma
 export type StepResult = { challenge?: string; // id of a challenge stamped this day (#84)
   grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; goals: GoalDef[]; softEvent: string | null; festival: FestivalNote | null; analysis: Analysis };
 // One simulated day.
-export function step(city: City, s: SimState, useCache = true): StepResult {
+export function step(city: City, s: SimState, useCache = true, commuteMode?: CommuteMode): StepResult {
  if (s.day > 0 && s.day % 30 === 0) s.popFlow = noPopFlow();
- const { analysis: a, rawFreight } = analyzeImpl(city, s, useCache, undefined, true), n = city.size;
+ const { analysis: a, rawFreight } = analyzeImpl(city, s, useCache, undefined, true, commuteMode), n = city.size;
  s.rawFreight = rawFreight;
  countBuildingDay(city, s, a);
  if ((s.day+1)%30 === 0) settleBuildingMonth(city, s, a, s.day+1);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createDemo } from '../src/core';
+import { City, createDemo } from '../src/core';
 import { newState, step } from '../src/sim';
 import { Vehicles } from '../src/vehicles';
 import { analysisBuffers } from '../src/simhost';
@@ -45,6 +45,14 @@ test('stress counters include packed changes before transfer without counting th
   assert.equal(m.snap.transfer, 4+buffers.length);
 });
 
+test('real city day-one commute differs by no more than 5% in exact and dense mode', () => {
+ const { city, sim } = loadScenario('real'), saved = city.serialize();
+ const average = (mode: 'exact' | 'dense') =>
+  step(City.from(saved), structuredClone(sim), true, mode).analysis.traffic.avgCommute;
+ const exact = average('exact'), dense = average('dense');
+ assert.ok(exact > 0 && Math.abs(dense-exact)/exact <= .05, `${exact} vs ${dense} minutes`);
+});
+
 test('dense commute: 30-day stress fingerprint and same-seed replay', () => {
  const fingerprint = () => {
   const { city, sim } = loadScenario('stress'), hash = createHash('sha256');
@@ -54,9 +62,9 @@ test('dense commute: 30-day stress fingerprint and same-seed replay', () => {
   }
   return hash.digest('hex');
  };
- // Reusing assignments while repricing daily freight changes commute pay and settlement.
- assert.equal(fingerprint(), '91b0891783793ba168ce6e39f3c03160f83bba05a589c221bb8d08f0f3921fd3');
- assert.equal(fingerprint(), '91b0891783793ba168ce6e39f3c03160f83bba05a589c221bb8d08f0f3921fd3');
+ // Dense uses the same successive averaging as exact and reprices reused assignments for daily freight.
+ assert.equal(fingerprint(), '318a4418cc8663032e71dc0bcc35e6ef6a8c81fa1502e4a800932672b198dcd3');
+ assert.equal(fingerprint(), '318a4418cc8663032e71dc0bcc35e6ef6a8c81fa1502e4a800932672b198dcd3');
 });
 
 test('path cache in Vehicles reuses findPath results while Traffic is unchanged', () => {
