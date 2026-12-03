@@ -337,7 +337,12 @@ const INDUSTRY_GRID: Record<IndustryPlan, BlockKind[][]> = {
 };
 const CIVIC: Kind[][] = [['utility', 'police', 'fire', 'park'], ['school', 'clinic', 'park', 'utility'], ['police', 'fire', 'park', 'school', 'clinic'], ['school', 'clinic', 'park', 'utility']];
 export function industryDistrict(plan: IndustryPlan) {
- const n = N, c = new City(n), O = 6, grid = INDUSTRY_GRID[plan], rows = grid.length, cols = grid[0].length;
+ return buildIndustryDistrict(plan);
+}
+function buildIndustryDistrict(plan: IndustryPlan, garbageLayout = false) {
+ const grid = INDUSTRY_GRID[plan].slice();
+ if (garbageLayout) grid[1] = ['lab', '', 'highrise', '', 'highrise', ''];
+ const n = N, c = new City(n), O = 6, rows = grid.length, cols = grid[0].length;
  const endX = O+9*cols-2, endY = O+9*rows-2;
  for (let v = O-2; v <= Math.max(endX, endY); v++) if (roadLine(v)) {
   if (v <= endY) for (let u = O-2; u <= endX; u++) c.roads[v*n+u] = 1;
@@ -349,7 +354,10 @@ export function industryDistrict(plan: IndustryPlan) {
   if (!t) return;
   const x0 = O+9*bx, y0 = O+9*by, lots: [number, number][] = [];
   for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) lots.push([x0+i*2+(i === 2 ? 1 : 0), y0+j*2+(j === 2 ? 1 : 0)]);
-  if (t === 'civic') { for (const [k, kind] of CIVIC[civic++].entries()) c.place(kind, lots[k][0], lots[k][1], 0); return; }
+  if (t === 'civic') {
+   for (const [k, kind] of CIVIC[civic++].entries()) if (!garbageLayout || kind !== 'utility') c.place(kind, lots[k][0], lots[k][1], 0);
+   return;
+  }
   const kind: Kind = t === 'shop2' ? 'shop' : t, floors = t === 'home' ? 3 : t === 'highrise' ? 5 : t === 'shop' ? 2 : t === 'shop2' ? 2 : 1;
   for (const [x, y] of lots) {
    for (let yy = y; yy < y+2; yy++) for (let xx = x; xx < x+2; xx++) c.zones[yy*n+xx] = ZONE_OF[kind];
@@ -358,6 +366,7 @@ export function industryDistrict(plan: IndustryPlan) {
   }
  }));
  for (const [x, y] of [[15, 17], [33, 17], [51, 17], [8, 38], [42, 38], [47, 38]]) c.place('garbage', x, y, 0);
+ if (garbageLayout && !c.place('powerplant', 51, 19)) throw new Error('garbage scenario: powerplant does not fit');
  for (let y = 40; y <= 54; y++) c.roads[y*n+4] = 1;
  for (const x of [5, 9, 13]) { c.place('landfill', x, 52, 0); for (let xx = 4; xx <= x+2; xx++) c.roads[51*n+xx] = 1; }
  const s = newState(7); s.milestone = 8;
@@ -371,7 +380,7 @@ export function industryScenario(plan: IndustryPlan, months = 6, seed = 7) {
 
 export type GarbageStrategy = 'landfill' | 'incinerator' | 'sorting';
 export function garbageScenario(strategy: GarbageStrategy, months = 12) {
- const { city, sim } = industryDistrict('self');
+ const { city, sim } = buildIndustryDistrict('self', true);
  for (const b of [...city.buildings.values()]) if (isWaste(b.kind) && b.kind !== 'garbage') city.remove(b.id);
  for (let x = 4; x <= 27; x++) city.roads[51*city.size+x] = 1;
  const kinds: WasteKind[] = strategy === 'landfill' ? ['landfill','landfill','landfill'] : strategy === 'incinerator' ? ['incinerator','incinerator'] : ['recycler','recycler','recycler','landfill','landfill'];
