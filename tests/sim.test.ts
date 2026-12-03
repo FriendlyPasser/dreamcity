@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, createEmpty, createDemo, lPath, roadShape, isService } from '../src/core';
+import { City, createEmpty, createDemo, lPath, roadShape, isService, TERRACE1, TERRACE2 } from '../src/core';
 import { newState, upgradeState, step, computeDemand, roadDistance, serviceCoverage, analyze, lotBlock, utilitySupply, UTILITY_CAPACITY, START_MONEY } from '../src/sim';
 // Empty map with residential and industrial strips flanking the avenue (rows 63–64).
 function zonedCity() {
@@ -95,6 +95,19 @@ test('utilities and growth capacity are local to each connected road network', (
  for (let y = 6; y < 20; y++) c.roads[at(0, y)] = 1;
  a = analyze(c, s);
  assert.equal(a.coverage.utility[at(home.x, home.y)], a.coverage.utility[at(10, 4)]);
+});
+test('service coverage cannot cross an impassable terrace but follows a ramp', () => {
+ const c = new City(16), at = (x: number, y: number) => y*c.size+x;
+ c.place('police', 3, 4);
+ for (let y = 0; y < c.size; y++) c.terrain.fill(TERRACE2, at(6, y), at(0, y+1));
+ for (let x = 3; x < 10; x++) c.roads[at(x, 6)] = 1;
+ const coverage = () => serviceCoverage(c, 'police', 16);
+ assert.equal(coverage()[at(4, 6)], 1);
+ assert.equal(coverage()[at(6, 6)], 0);
+ assert.equal(coverage()[at(6, 7)], 0);
+ c.terrain[at(5, 6)] = TERRACE1;
+ assert.ok(coverage()[at(6, 6)] > 0);
+ assert.ok(coverage()[at(6, 7)] > 0);
 });
 test('service coverage follows the road network, not straight-line distance', () => {
  const c = new City(128);

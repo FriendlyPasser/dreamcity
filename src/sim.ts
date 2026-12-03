@@ -30,7 +30,7 @@ import { noChain, type ChainBalance, type ChainStats, type ExtraRaw } from './go
 import { roadComponents, neighbours } from './traffic';
 import { roadSpec, isLevel, motorRoad } from './roads';
 import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, averageTransitFares, countTransitDay, noTransitBook, tramQuiet, recordLineRiders, type BusLine, type TransitPlan, type TransitBook } from './transit';
-import { City, createDemo, ZONE_OF, SERVICE_KINDS, TERRACE1, TERRACE2, housesPeople, offersJobs, isIndustry, isService, uses, occOf, jobsOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
+import { City, createDemo, ZONE_OF, SERVICE_KINDS, TERRACE1, TERRACE2, roadConnected, housesPeople, offersJobs, isIndustry, isService, uses, occOf, jobsOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
 import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
 import { commutePenalty, computeSatisfaction, noPopFlow, recordMoveOut, worstNeed, type NeedScores, type PopFlow } from './people';
@@ -325,19 +325,19 @@ export function reach(city: City, radius: number, lots: Lot[]) {
   for (let y = y0; y < y0+d; y++) for (let x = x0; x < x0+w; x++) {
    if (x<0||y<0||x>=n||y>=n) continue;
    const i = y*n+x; cov[i] = 1;
-   for (const j of neighbours(i, n)) if (j>=0 && city.roads[j] && rd[j]<0) { rd[j] = 0; q.push(j); }
+   for (const j of neighbours(i, n)) if (j>=0 && city.roads[j] && rd[j]<0 && roadConnected(city, i, j)) { rd[j] = 0; q.push(j); }
   }
  };
  for (const e of lots) seed(e.x, e.y, e.w, e.d);
  for (let h = 0; h < q.length; h++) {
   const i = q[h], d = rd[i]+1; if (d > radius) continue;
-  for (const j of neighbours(i, n)) if (j>=0 && city.roads[j] && rd[j]<0) { rd[j] = d; q.push(j); }
+  for (const j of neighbours(i, n)) if (j>=0 && city.roads[j] && rd[j]<0 && roadConnected(city, i, j)) { rd[j] = d; q.push(j); }
  }
  const steps = new Uint8Array(n*n), spread: number[] = [];
  for (const i of q) { cov[i] = Math.max(cov[i], 1-(rd[i]/(radius+1))**2); spread.push(i); }
  for (let h = 0; h < spread.length; h++) {
   const i = spread[h], v = cov[i]*.9; if (steps[i] >= ROAD_REACH) continue;
-  for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j] && cov[j] < v-1e-6) { cov[j] = v; steps[j] = steps[i]+1; spread.push(j); }
+  for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j] && cov[j] < v-1e-6 && roadConnected(city, i, j)) { cov[j] = v; steps[j] = steps[i]+1; spread.push(j); }
  }
  return cov;
 }
