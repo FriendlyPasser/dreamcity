@@ -5,6 +5,12 @@ import type { DepthItem } from './depth';
 import { PanKeys, isModifier, isTypingTarget } from './keys';
 import { GamepadInput, PAD, gamepadOverlay, tileCenter } from './gamepad';
 
+/** A discrete mouse-wheel notch (or a line/page delta). Trackpad pixel streams and ctrl-pinch stay direct. */
+export function isMouseWheel(e:{deltaY:number;deltaMode:number;ctrlKey:boolean}){
+ if(e.ctrlKey)return false;
+ if(e.deltaMode!==0)return true;
+ return Math.abs(e.deltaY)>=40;
+}
 export function screenWorld(camera:Camera,x:number,y:number){return {x:(x-camera.x)/camera.zoom,y:(y-camera.y)/camera.zoom};}
 export function mapPoint(camera:Camera,x:number,y:number,city?:City){
  const w=screenWorld(camera,x,y);
@@ -86,10 +92,11 @@ export class PointerGesture {
 export type KeyCommand='undo'|'redo'|'debug'|'escape'|'sound'|'ui'|'underground'|'grid'|'pause'|'rotate-left'|'rotate-right'|'eyedropper';
 type InputCallbacks={
  camera:()=>Camera; city?:()=>City|undefined; panMode:()=>boolean; dragMode:()=>boolean; dialogOpen:()=>boolean; toolCount:number;
- pointer:(p:Point)=>void; pan:(p:Point,moved:boolean)=>void; hover:(p:Point,screen:Point)=>void;
+ pointer:(p:Point)=>void; pan:(p:Point,moved:boolean,timeStamp?:number)=>void; hover:(p:Point,screen:Point)=>void;
  dragStart:(p:Point)=>void; release:(p:Point,screen:Point,gesture:Release,alt:boolean)=>void;
  cancel:()=>void; leave:()=>void; blur:()=>void; hidden:()=>void;
- zoom:(value:number,x:number,y:number,dx?:number,dy?:number)=>void; command:(command:KeyCommand)=>void; tool:(index:number)=>void;
+ zoom:(value:number,x:number,y:number,dx?:number,dy?:number,smooth?:boolean)=>void; command:(command:KeyCommand)=>void; tool:(index:number)=>void;
+ interrupt?:()=>void;
 };
 export class Input {
  readonly gesture=new PointerGesture();
@@ -178,6 +185,7 @@ export class Input {
   canvas.addEventListener('contextmenu',e=>e.preventDefault());
   canvas.addEventListener('pointerdown',e=>{
    if(e.button>2)return;
+   c.interrupt?.();
    if(e.pointerType==='touch'){
     if(this.primary!==null&&this.primaryType!=='touch')return;
     canvas.setPointerCapture(e.pointerId);
@@ -199,7 +207,7 @@ export class Input {
     if(e.pointerId!==this.primary)return;
    }
    if(this.gesture.pinching||this.primary!==null&&e.pointerId!==this.primary)return;
-   c.pointer(screen);const pan=this.gesture.move(e);if(pan)c.pan(pan,this.gesture.moved);c.hover(cell(c.camera(),e.clientX,e.clientY,c.city?.()),screen);
+   c.pointer(screen);const pan=this.gesture.move(e);if(pan)c.pan(pan,this.gesture.moved,e.timeStamp);c.hover(cell(c.camera(),e.clientX,e.clientY,c.city?.()),screen);
   });
   const finish=(e:PointerEvent,commit:boolean)=>{
    if(e.pointerType==='touch')this.gesture.touchEnd(e.pointerId,c.camera().zoom);
@@ -211,9 +219,9 @@ export class Input {
   };
   canvas.addEventListener('pointerup',e=>finish(e,true));
   canvas.addEventListener('pointercancel',e=>finish(e,false));
-  canvas.addEventListener('lostpointercapture',e=>finish(e,false));
+  canvas.addEventListener('lostpointercapture',e=>finish(e,true));
   canvas.addEventListener('pointerleave',()=>{if(!this.gesture.active)c.leave();});
-  canvas.addEventListener('wheel',e=>{e.preventDefault();c.zoom(c.camera().zoom*Math.exp(-e.deltaY*.0012),e.clientX,e.clientY);},{passive:false});
+  canvas.addEventListener('wheel',e=>{e.preventDefault();c.zoom(c.camera().zoom*Math.exp(-e.deltaY*.0012),e.clientX,e.clientY,0,0,isMouseWheel(e));},{passive:false});
  }
  bindKeyboard(){const c=this.callbacks;
   window.addEventListener('keydown',e=>{if(isModifier(e)){this.panKeys.clear();this.space=false;this.xray=false;}if(c.dialogOpen())return;

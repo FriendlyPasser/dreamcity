@@ -75,7 +75,8 @@ test('空驶地铁：在地图上查步行覆盖，换站后更新住宅与岗�
  await page.mouse.move(800, 120); await page.mouse.down();
  await page.mouse.move(860, 140, { steps: 5 }); await page.mouse.up();
  await page.keyboard.up('Space');
- expect(Math.round((await game.state()).camera.x-beforeDrag.camera.x)).toBe(60);
+ await expect.poll(() => game.dc(d => d.cameraMotion.coasting)).toBe(false);
+ expect((await game.state()).camera.x-beforeDrag.camera.x).toBeGreaterThanOrEqual(60);
  expect(await game.speed()).toBe(speedBeforeScroll);
  await page.setViewportSize(viewport);
  await diagnosticToggle.click();

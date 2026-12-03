@@ -72,9 +72,10 @@ test('空格：轻按暂停 / 继续，按住拖动平移且不改变速度', as
   await page.mouse.move(900, 450, { steps: 10 });
   await page.mouse.up();
   await page.keyboard.up('Space');
+  await expect.poll(() => game.dc(d => d.cameraMotion.coasting)).toBe(false);
   const after = await game.state();
-  expect(Math.round(after.camera.x - before.camera.x)).toBe(200);
-  expect(Math.round(after.camera.y - before.camera.y)).toBe(50);
+  expect(after.camera.x - before.camera.x).toBeGreaterThanOrEqual(200);
+  expect(after.camera.y - before.camera.y).toBeGreaterThanOrEqual(50);
   expect(await game.speed(), 'held Space does not toggle pause').toBe('1');
   expect(after.depth, 'nothing was built').toBe(before.depth);
   await expect(grid).toHaveAttribute('aria-pressed', 'true');
