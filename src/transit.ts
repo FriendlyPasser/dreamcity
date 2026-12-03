@@ -156,36 +156,46 @@ export function fareRidership(price: number) {
  return FARE.raised.ridership/(1+.01*(price-TRANSIT.fare*FARE.raised.multiplier));
 }
 
-export function transitFares(plan: { lines: readonly Pick<LinePlan, 'ok' | 'mode'>[] }, riders: number, boardings: readonly number[], policy: Funding['fare']) {
+type FarePlan = { lines: readonly Pick<LinePlan, 'ok' | 'mode'>[] };
+function fareAmounts(plan: FarePlan, riders: number, boardings: readonly number[], policy: Funding['fare']) {
  const base = riders*TRANSIT.fare, multiplier = FARE[policy].multiplier;
  const surcharge = plan.lines.reduce((sum, l, i) => sum+(l.ok ? (boardings[i] ?? 0)*l.mode.fare : 0), 0);
- return { income: Math.round(base*multiplier+surcharge), subsidy: Math.round(base*Math.max(0, 1-multiplier)) };
+ return { income: base*multiplier+surcharge, subsidy: base*Math.max(0, 1-multiplier) };
 }
+const roundFares = ({ income, subsidy }: ReturnType<typeof fareAmounts>) => ({ income: Math.round(income), subsidy: Math.round(subsidy) });
+export const transitFares = (plan: FarePlan, riders: number, boardings: readonly number[], policy: Funding['fare']) =>
+ roundFares(fareAmounts(plan, riders, boardings, policy));
 
-export type TransitBook = { transitDays: number; ridersSum: number; boardingsSum: Record<string, number> };
-export const noTransitBook = (): TransitBook => ({ transitDays: 0, ridersSum: 0, boardingsSum: {} });
+export type TransitBook = { transitDays: number; ridersSum: number; boardingsSum: Record<string, number>; fareIncomeSum: number; fareSubsidySum: number };
+export const noTransitBook = (): TransitBook => ({ transitDays: 0, ridersSum: 0, boardingsSum: {}, fareIncomeSum: 0, fareSubsidySum: 0 });
 
-export function countTransitDay(book: TransitBook, plan: TransitPlan, riders: number, boardings: readonly number[]): TransitBook {
+export function countTransitDay(book: TransitBook, plan: TransitPlan, riders: number, boardings: readonly number[], policy: Funding['fare']): TransitBook {
  const boardingsSum = { ...book.boardingsSum };
  plan.lines.forEach((line, i) => {
   if (!line.ok || !boardings[i]) return;
   const key = `${line.kind}:${line.id}`;
   boardingsSum[key] = (boardingsSum[key] ?? 0)+boardings[i];
  });
- return { transitDays: book.transitDays+1, ridersSum: book.ridersSum+riders, boardingsSum };
+ const { income, subsidy } = fareAmounts(plan, riders, boardings, policy);
+ return { transitDays: book.transitDays+1, ridersSum: book.ridersSum+riders, boardingsSum,
+  fareIncomeSum: book.fareIncomeSum+income, fareSubsidySum: book.fareSubsidySum+subsidy };
 }
 
-// Keep the mode with the line ID so even a line removed or disconnected before settlement earns its earlier fares.
-export function averageTransitFares(book: TransitBook, policy: Funding['fare']) {
- const days = book.transitDays;
- if (!days) return { income: 0, subsidy: 0 };
+export function legacyFareBook(book: Pick<TransitBook, 'ridersSum' | 'boardingsSum'>, policy: Funding['fare']) {
  const lines: Pick<LinePlan, 'ok' | 'mode'>[] = [], boardings: number[] = [];
  for (const [key, sum] of Object.entries(book.boardingsSum)) {
   const kind = key.split(':', 1)[0] as ModeKind;
+  if (!Object.hasOwn(MODES, kind)) continue;
   lines.push({ ok: true, mode: MODES[kind] });
-  boardings.push(sum/days);
+  boardings.push(sum);
  }
- return transitFares({ lines }, book.ridersSum/days, boardings, policy);
+ const { income, subsidy } = fareAmounts({ lines }, book.ridersSum, boardings, policy);
+ return { fareIncomeSum: income, fareSubsidySum: subsidy };
+}
+export const settledTransitFares = (book: TransitBook) => roundFares({ income: book.fareIncomeSum/30, subsidy: book.fareSubsidySum/30 });
+export function projectedTransitFares(book: TransitBook, remaining: number, plan: FarePlan, riders: number, boardings: readonly number[], policy: Funding['fare']) {
+ const { income, subsidy } = fareAmounts(plan, riders, boardings, policy);
+ return roundFares({ income: (book.fareIncomeSum+income*remaining)/30, subsidy: (book.fareSubsidySum+subsidy*remaining)/30 });
 }
 // A line's vehicle count at budget 1: its own (#108), or the mode's default.
 export const lineVehicles = (l: Pick<BusLine, 'vehicles' | 'mode'>, mode: TransitMode = modeOf(l)) => l.vehicles ?? mode.vehicles;

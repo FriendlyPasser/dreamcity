@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, ZONE_OF, type Kind } from '../src/core';
+import { City, WATER, ZONE_OF, type Kind } from '../src/core';
 import { newState, newBudgets, analyze, step, utilitySupply, GROW_MIN_DEMAND, POLLUTED_LOT, POLLUTION_EMISSIONS, lotBlock } from '../src/sim';
 import { applyEdit, roadPlan, serviceSpot } from '../src/edits';
 import { autoStep } from '../src/autobuild';
@@ -125,6 +125,26 @@ test('new city installs required water/power before branching from the supplied 
  const first=autoStep(city,sim);assert.ok('edit' in first);assert.equal(first.edit.t,'service');assert.ok(applyEdit(city,sim,first.edit).ok);
  const second=autoStep(city,sim);assert.ok('edit' in second);assert.equal(second.edit.t,'road');assert.ok(applyEdit(city,sim,second.edit).ok);
  const third=autoStep(city,sim);assert.ok('edit' in third);assert.equal(third.edit.t,'zone');
+});
+
+test('powers the only road network with room to zone before extending roads',()=>{
+ const city=new City(32),sim=newState();sim.money=10000;sim.demand={r:1,c:0,i:0};
+ city.terrain.fill(WATER);
+ for(const y of [8,24]){
+  city.terrain.fill(0,y*32,(y+1)*32);
+  city.roads.fill(1,y*32,(y+1)*32);
+ }
+ for(const y of [6,7])city.terrain.fill(0,y*32+3,y*32+5);
+ for(let y=20;y<24;y++)city.terrain.fill(0,y*32+3,y*32+24);
+ assert.ok(city.place('utility',3,6,1));
+ assert.ok(city.zones.every(z=>z===0));
+
+ const power=autoStep(city,sim);
+ assert.ok('edit' in power && power.edit.t==='service' && power.edit.kind==='utility',JSON.stringify(power));
+ assert.ok(power.edit.p.y>=20);
+ assert.ok(applyEdit(city,sim,power.edit).ok);
+ const zone=autoStep(city,sim);
+ assert.ok('edit' in zone && zone.edit.t==='zone' && zone.edit.a.y>=20,JSON.stringify(zone));
 });
 
 test('new city auto-build clears wild trees for its water/power plant and first street',()=>{

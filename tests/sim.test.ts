@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, createEmpty, createDemo, lPath, roadShape, isService } from '../src/core';
-import { newState, upgradeState, step, computeDemand, roadDistance, serviceCoverage, analyze, utilitySupply, UTILITY_CAPACITY, START_MONEY } from '../src/sim';
+import { City, createEmpty, createDemo, lPath, roadShape, isService, TERRACE1, TERRACE2 } from '../src/core';
+import { newState, upgradeState, step, computeDemand, roadDistance, serviceCoverage, analyze, lotBlock, utilitySupply, UTILITY_CAPACITY, START_MONEY } from '../src/sim';
 // Empty map with residential and industrial strips flanking the avenue (rows 63–64).
 function zonedCity() {
  const c = createEmpty(128);
@@ -72,6 +72,42 @@ test('utilities reach every street-front lot; shortage scales supply and stops g
  assert.ok(share > 0 && share < 1 && Math.abs(share-u.capacity/u.demand) < 1e-6);
  const s = newState(1); s.demand = { r: 1, c: 1, i: 1 };
  assert.equal(step(c, s).grown.length, 0, 'nothing new moves in while short');
+});
+test('utilities and growth capacity are local to each connected road network', () => {
+ const c = new City(32), s = newState(), at = (x: number, y: number) => y*c.size+x;
+ for (const y of [5, 20]) c.roads.fill(1, at(0, y), at(18, y));
+ c.place('solar', 5, 4);
+ const home = c.place('home', 5, 19, 0, 0, { w: 1, d: 1, floors: 1 })!;
+ c.zones[at(10, 19)] = c.zones[at(10, 4)] = 1;
+ s.demand.r = 1;
+ let a = analyze(c, s);
+ assert.equal(a.coverage.utility[at(home.x, home.y)], 0);
+ assert.equal(lotBlock(c, a, s, at(10, 19)), 'utility');
+ assert.equal(lotBlock(c, a, s, at(10, 4)), null);
+
+ c.place('utility', 2, 21);
+ for (const x of [11, 15]) for (const y of [17, 21]) c.place('highrise', x, y, 0, 0, { w: 3, d: 3, floors: 12 });
+ a = analyze(c, s);
+ assert.ok(a.coverage.utility[at(home.x, home.y)] > 0 && a.coverage.utility[at(home.x, home.y)] < 1);
+ assert.equal(lotBlock(c, a, s, at(10, 19)), 'plantFull');
+ assert.equal(lotBlock(c, a, s, at(10, 4)), null);
+
+ for (let y = 6; y < 20; y++) c.roads[at(0, y)] = 1;
+ a = analyze(c, s);
+ assert.equal(a.coverage.utility[at(home.x, home.y)], a.coverage.utility[at(10, 4)]);
+});
+test('service coverage cannot cross an impassable terrace but follows a ramp', () => {
+ const c = new City(16), at = (x: number, y: number) => y*c.size+x;
+ c.place('police', 3, 4);
+ for (let y = 0; y < c.size; y++) c.terrain.fill(TERRACE2, at(6, y), at(0, y+1));
+ for (let x = 3; x < 10; x++) c.roads[at(x, 6)] = 1;
+ const coverage = () => serviceCoverage(c, 'police', 16);
+ assert.equal(coverage()[at(4, 6)], 1);
+ assert.equal(coverage()[at(6, 6)], 0);
+ assert.equal(coverage()[at(6, 7)], 0);
+ c.terrain[at(5, 6)] = TERRACE1;
+ assert.ok(coverage()[at(6, 6)] > 0);
+ assert.ok(coverage()[at(6, 7)] > 0);
 });
 test('service coverage follows the road network, not straight-line distance', () => {
  const c = new City(128);

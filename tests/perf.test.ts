@@ -62,9 +62,9 @@ test('dense commute: 30-day stress fingerprint and same-seed replay', () => {
   }
   return hash.digest('hex');
  };
- // Dense commute prices use the same successive averaging as exact.
- assert.equal(fingerprint(), '611fb4c137ebe95ba16a0db34e5ef3ee6eab251689e7f5ec74d8585e55da95e8');
- assert.equal(fingerprint(), '611fb4c137ebe95ba16a0db34e5ef3ee6eab251689e7f5ec74d8585e55da95e8');
+ // Dense uses the same successive averaging as exact and reprices reused assignments for daily freight.
+ assert.equal(fingerprint(), '318a4418cc8663032e71dc0bcc35e6ef6a8c81fa1502e4a800932672b198dcd3');
+ assert.equal(fingerprint(), '318a4418cc8663032e71dc0bcc35e6ef6a8c81fa1502e4a800932672b198dcd3');
 });
 
 test('path cache in Vehicles reuses findPath results while Traffic is unchanged', () => {

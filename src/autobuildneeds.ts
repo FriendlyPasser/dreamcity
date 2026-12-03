@@ -11,7 +11,7 @@ import { LOAN_TIERS, borrowRefusal } from './loans';
 import { cloneTaxes } from './taxes';
 import { FUNDING_KEYS, newFunding } from './funding';
 import { LARGE, type LargeKind } from './large';
-import { sideTouches } from './freight';
+import { outsideWater, sideTouches } from './freight';
 import { expandLeft, expandPrice } from './terrain';
 import { collectProblems } from './inspect';
 import { THRIVING_DAYS } from './shoppingstreet';
@@ -25,6 +25,7 @@ export type AutoCtx = {
  reserved: Uint8Array; roads: readonly number[];
  // access: each tile's nearest road within reach (-1 none); connected: road tiles joined to the map edge.
  access: Int32Array; connected: Uint8Array;
+ utilitySiteFilter?: (i: number) => boolean;
  unsafeIndustry?: Uint8Array;
  unsafeWaste?: Uint8Array;
  distance: (x: number, y: number) => number;
@@ -161,6 +162,7 @@ export function facilitySite(
  holeCover?: Float32Array,
 ): Point | undefined {
  const { city, sim, n, reserved } = c, { w, d } = specs[kind], seen = new Uint8Array(n*n), cands: number[] = [];
+ const water = kind === 'dock' || kind === 'pier' ? outsideWater(city) : undefined;
  const same = spacing ? [...city.buildings.values()].filter(b => b.kind === kind) : [];
  for (const r of c.roads) {
   const rx = r%n, ry = (r/n)|0;
@@ -184,8 +186,8 @@ export function facilitySite(
   const inHole = holeCover ? holeCover[y * n + x] < LOW_COVER : false;
   const sp = inHole ? spacing * .6 : spacing;
   if (!free || landReason(city, { x, y }, w, d) || same.some(b => (b.x-x)**2+(b.y-y)**2 < sp**2)) continue;
-  const s = serviceSpot(city, sim, kind, { x, y });
-  if (s.ok || (installments && s.edge && s.free && s.road && s.avenue && s.shore && s.wet && !s.taken && canUse(sim, kind))) return { x, y };
+  const s = serviceSpot(city, sim, kind, { x, y }, water);
+  if (s.ok || (installments && s.edge && s.free && s.road && s.avenue && s.shore && s.wet && s.outside && !s.taken && canUse(sim, kind))) return { x, y };
  }
 }
 
@@ -299,10 +301,7 @@ function retireSuperseded(c: AutoCtx): Edit | undefined {
   if (!larges.length) continue;
   const smalls = [...city.buildings.values()].filter(b => b.kind === small);
   if (!smalls.length) continue;
-  if (small === 'utility') {
-   const unit = UTILITY_CAPACITY * serviceBudget(sim, 'utility');
-   if (c.utility.capacity - unit < Math.max(c.utility.demand * 1.2, c.utility.demand + 400)) continue;
-  } else {
+  if (small !== 'utility') {
    // A small sitting inside a large's reach is already served. Drop it even while mood
    // is still under HEAL_HAPPINESS: 1s never left the heal path, so the cap-based
    // retire below never ran and the city would pay both upkeeps.
@@ -330,6 +329,11 @@ function retireSuperseded(c: AutoCtx): Edit | undefined {
   }
   let bestId = -1, bestDist = Infinity;
   for (const s of smalls) {
+   if (small === 'utility') {
+    const network = c.a.utilityNetworks.get(c.a.utilityComponent[s.y * c.n + s.x]);
+    const unit = UTILITY_CAPACITY * serviceBudget(sim, 'utility');
+    if (!network || network.capacity - unit < Math.max(network.demand * 1.2, network.demand + 400)) continue;
+   }
    let minDist = Infinity;
    for (const l of larges) {
     const d = (s.x - l.x) ** 2 + (s.y - l.y) ** 2;
@@ -376,7 +380,7 @@ function effectiveServiceCount(have: ReadonlyMap<string, number>, kind: ServiceK
  return (have.get(kind) ?? 0) + (up ? (have.get(up.large) ?? 0) * up.equivalent : 0);
 }
 
-function uncoveredHomes(c: AutoCtx, kind: ServiceKind, densest = false, minCover = LOW_COVER) {
+function uncoveredHomes(c: Pick<AutoCtx, 'city' | 'a' | 'n' | 'distance'>, kind: ServiceKind, densest = false, minCover = LOW_COVER) {
  const { city, a, n } = c;
  const homes: { id: number; x: number; y: number; w: number }[] = [];
  for (const b of city.buildings.values()) {
@@ -431,7 +435,7 @@ export function shouldHealCoverage(c: Pick<AutoCtx, 'sim'>): boolean {
 }
 
 /** True when a coverage kind is still short of the heal cap and at least MIN_UNCOVERED homes sit outside it. */
-export function hasCoverageGap(c: AutoCtx): boolean {
+export function hasCoverageGap(c: Pick<AutoCtx, 'city' | 'sim' | 'a' | 'n' | 'distance'>): boolean {
  const have = buildingCounts(c.city), cap = coverageCap(c);
  // Hold new lots only for homes still outside reach (< LOW_COVER). Using HEAL_COVER
  // here (1u) froze industrial zoning, jobs dried up, and goods/work slipped off a 0.51 peak.
@@ -689,7 +693,9 @@ export function powerSource(c: AutoCtx, zoned: boolean, kinds: readonly Facility
  const at = centre(c);
  for (const kind of kinds) {
   if (!canUse(c.sim, kind as Unlock) || (!c.sim.free && c.sim.money < facilityInfo(kind).cost+SERVICES.utility.upkeep)) continue;
-  const p = facilitySite(c, kind, at.x, at.y, zoned); if (p) return { t: 'service', kind, p };
+  const p = facilitySite(c, kind, at.x, at.y, zoned, 0, undefined,
+   c.utilitySiteFilter ? ({ x, y }) => c.utilitySiteFilter!(y*c.n+x) : undefined);
+  if (p) return { t: 'service', kind, p };
  }
 }
 /** A loan when the city cannot pay for what it needs now (`cost`): the smallest tier that covers it and whose monthly

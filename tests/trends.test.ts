@@ -84,8 +84,8 @@ test('blockers name the real rule and point at the lots: far from road, no utili
  bs = growthBlockers(c, low, a);
  assert.ok(bs.some(b => b.key === 'demand' && b.zone === 1 && /-0\.30/.test(b.title)));
  assert.ok(!bs.some(b => b.key === 'demand' && b.zone === 2), 'commercial demand is fine');
- // Plants at capacity stop all growth, and it is listed first.
- const full = { ...a, utility: { demand: 5000, capacity: 2000 } };
+ // Plants at capacity stop growth on their road network, and it is listed first.
+ const full = { ...a, utilityNetworks: new Map([[a.utilityComponent[9*N+2], { demand: 5000, capacity: 2000 }]]) };
  bs = growthBlockers(c, s, full); assert.equal(bs[0].key, 'plantFull'); assert.match(bs[0].title, /需求 5000 \/ 供给 2000/);
  // Every commercial tile built: demand with nowhere to grow.
  for (let x = 20; x <= 24; x++) put(c, 'shop', x, 11, 0, 0, { w: 1, d: 2, floors: 1 });

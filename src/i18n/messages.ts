@@ -550,6 +550,7 @@ const messages = {
   "这张地图没有水面": { en: "This map has no water", ja: "この地図に水面はありません" },
   "这张地图没有河，也没有海，建不了码头。": { en: "This map has no river or sea, so docks can't be built.", ja: "この地図には川も海もなく 港は建設できない。" },
   "要挨着水边": { en: "Must touch the water", ja: "水辺に接している必要があります" },
+  "码头要挨着通往地图边缘的水域。": { en: "The dock must touch water that reaches the map edge.", ja: "船着き場はマップの端につながる水域に接している必要があります。" },
   "码头要挨着水边，船才靠得了岸。往河边或海边挪一挪。": {
     en: "Docks must touch the water so boats can moor. Move it toward the river or the sea.",
     ja: "港に近づくと、船は岸に着いたのです。そして川や海に移動しました。",
@@ -1751,7 +1752,8 @@ const messages = {
   "工坊 / 科技园 / 农田 / 林场": { en: "Workshops / tech parks / farms / tree farms", ja: "工房 / 技術団地 / 農地 / 林業地" },
   "{0} 岗 · 税率 {1}": { en: "{0} jobs · rate {1}", ja: "{0} トン · 税率 {1}" },
   "乘客车票收入": { en: "Passenger fares", ja: "乗車運賃収入" },
-  "按结算时的客流和票价计入": { en: "Counted from riders and fares at settlement", ja: "決算時の利用者数と運賃で計上" },
+  "每天按当天的客流和票价计入": { en: "Recorded daily using that day's ridership and fares", ja: "その日の利用者数と運賃に基づき毎日計上" },
+  "每天按当天的票价计算补贴": { en: "Subsidies are recorded daily at that day's fare", ja: "その日の運賃に基づき補助金を毎日計上" },
   "里程碑 / 目标 / 节日与小事": { en: "Milestones / goals / festivals and happenings", ja: "里程碑 / 目標 / 祭りと小事" },
   "一次性奖励（不计入预测基数）": { en: "One-off rewards (not part of the forecast)", ja: "予見基数を含まない1回の賞金" },
   "上月无额外奖励": { en: "No extra rewards last month", ja: "先月の追加報奨金なし" },
@@ -2979,10 +2981,7 @@ const messages = {
     en: "There's a big empty space in the warehouse. Everyone's waiting for crops from the fields.",
     ja: "倉庫に大きな塊が空いた。みんな畑の収穫を待っていた。",
   },
-  "今天只开了一条线。剩下的人坐在门口，看着路的那一头。": {
-    en: "Only one line ran today. The rest sat by the door, watching the far end of the road.",
-    ja: "今日、一線だけ開けました。残りの人々は門口に座って、道路の向こう側を見ています。",
-  },
+  "大家坐在门口，等着送原料的车。": { en: "Everyone's sitting by the door, waiting for the truck with the raw materials.", ja: "みんな戸口に座って、原料を運ぶトラックを待っている。" },
   "想换一把椅子，店里说要等城外的货。先将就着坐吧。": {
     en: "I wanted a new chair, but the shop says it's waiting on goods from outside. I'll make do for now.",
     ja: "椅子を変えたいと店で言う。町の外で物品を待って。座ってね。",
@@ -3559,6 +3558,7 @@ const messages = {
   "食物不足": { en: "Food shortage", ja: "食料不足" },
   "货源不足": { en: "Stock shortage", ja: "品薄" },
   "原料不足": { en: "Raw material shortage", ja: "原料不足" },
+  "今日开工产线": { en: "Production lines running today", ja: "本日の稼働ライン数" },
   "销路不足": { en: "No outlet for output", ja: "出荷先不足" },
   "日用品不足": { en: "Household goods shortage", ja: "日用品不足" },
   "木材不足": { en: "Wood shortage", ja: "木材不足" },

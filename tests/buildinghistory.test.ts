@@ -18,6 +18,29 @@ function district() {
  return { city, sim, forest, shop };
 }
 
+test('workshop production and shortages on the card describe the current day, not the settled month', () => {
+ const city = new City(32), sim = newState();
+ city.roads.fill(1, 15*32+2, 15*32+28);
+ city.place('utility', 3, 13);
+ city.place('highrise', 7, 13, 0, 0, { w: 2, d: 2, floors: 6 });
+ const workshop = city.place('factory', 10, 16, 0, 0, { w: 1, d: 1, floors: 1 })!;
+ sim.day = 29;
+ const scarce = step(city, sim).analysis;
+ const month = sim.buildingMonth!;
+ assert.ok(month.reports[workshop.id].why.includes('noCrops'));
+ assert.match(settledBuildingCard(workshop, month, scarce), /今日开工产线<\/span><b>0/);
+ assert.match(settledBuildingCard(workshop, month, scarce), /原料不足/);
+
+ sim.rawFreight.stock = [{ factory: workshop.id, materials: { food: 100, daily: 0, appl: 0 } }];
+ assert.match(settledBuildingCard(workshop, month, analyze(city, sim)), /今日开工产线<\/span><b>1/);
+ sim.rawFreight.stock[0].materials.daily = 100;
+ const restored = analyze(city, sim), card = settledBuildingCard(workshop, month, restored);
+ assert.ok(restored.food.made.get(workshop.id)! > 0 && restored.daily.made.get(workshop.id)! > 0);
+ assert.match(card, /今日开工产线<\/span><b>2/);
+ assert.doesNotMatch(card, /原料不足|今天只开了一条线/);
+ assert.ok(month.reports[workshop.id].why.includes('noCrops'), 'the historical report itself is preserved');
+});
+
 test('shared inspection context preserves home, business and university reports', () => {
  const city = new City(32), sim = newState();
  for (let x = 0; x < 30; x++) city.roads[15*32+x] = 1;

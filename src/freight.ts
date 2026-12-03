@@ -6,8 +6,8 @@
 //   Finished goods and raw exports generate traffic from the day's balance. Incoming raw material travels in the simulation
 //   (rawfreight.ts). All of that traffic counts toward road congestion.
 import { zh } from './i18n';
-import { City, roadConnected, type Building, type Kind } from './core';
-import { buildingAccess, type Trip } from './traffic';
+import { City, WATER, roadConnected, type Building, type Kind } from './core';
+import { buildingAccess, neighbours, type Trip } from './traffic';
 import { isLevel, motorRoad, type RoadLevel } from './roads';
 import type { ChainBalance, NetFreight } from './goods';
 
@@ -58,6 +58,17 @@ export function sideTouches(x0: number, y0: number, w: number, d: number, hit: (
  for (let y = y0-1; y <= y0+d; y++) for (let x = x0-1; x <= x0+w; x++) { const side = (x===x0-1||x===x0+w)!==(y===y0-1||y===y0+d); if (side && hit(x, y)) return true; }
  return false;
 }
+export function outsideWater(city: City) {
+ const n = city.size, outside = new Uint8Array(n*n), q: number[] = [];
+ const visit = (i: number) => {
+  if (i >= 0 && !outside[i] && city.terrain[i] === WATER) { outside[i] = 1; q.push(i); }
+ };
+ for (let i = 0; i < n; i++) { visit(i); visit((n-1)*n+i); visit(i*n); visit(i*n+n-1); }
+ for (let h = 0; h < q.length; h++) for (const j of neighbours(q[h], n)) visit(j);
+ return outside;
+}
+export const outsideShore = (city: City, x: number, y: number, w: number, d: number, water: Uint8Array = outsideWater(city)) =>
+ sideTouches(x, y, w, d, (rx, ry) => city.inside(rx, ry) && !!water[ry*city.size+rx] && !city.road(rx, ry));
 export function freightFrontage(city: City, kind: FreightKind, x: number, y: number, w: number, d: number, rank?: (road: number) => number) {
  let road = -1, best = -1;
  sideTouches(x, y, w, d, (rx, ry) => {
@@ -79,14 +90,18 @@ export function freightFrontages(city: City, comp: Int32Array) {
   if (edge(city.size, i)) gates.add(c);
  }
  const dockRank = (road: number) => (gates.has(comp[road]) ? 0 : comp.length)+(sizes.get(comp[road]) ?? 0);
- for (const { id, kind, x, y, w, d } of sites) if (kind === 'dock') frontages.set(id, freightFrontage(city, kind, x, y, w, d, dockRank));
+ let water: Uint8Array | undefined;
+ for (const { id, kind, x, y, w, d } of sites) if (kind === 'dock') {
+  water ??= outsideWater(city);
+  frontages.set(id, outsideShore(city, x, y, w, d, water) ? freightFrontage(city, kind, x, y, w, d, dockRank) : -1);
+ }
  const trading = new Set(gates);
  for (const road of frontages.values()) if (road >= 0) trading.add(comp[road]);
  const depotRank = (road: number) => (trading.has(comp[road]) ? comp.length : 0)+(sizes.get(comp[road]) ?? 0);
  for (const { id, kind, x, y, w, d } of sites) if (kind === 'depot') frontages.set(id, freightFrontage(city, kind, x, y, w, d, depotRank));
  return frontages;
 }
-export const hasWater = (city: City) => city.terrain.some(v => v !== 0);
+export const hasWater = (city: City) => city.terrain.includes(WATER);
 // Unweighted road BFS from sources: parent (toward the nearest source), root (that source) and visit order.
 function tree(city: City, sources: number[]) {
  const n = city.size, N = n*n, parent = new Int32Array(N).fill(-1), root = new Int32Array(N).fill(-1), order: number[] = [];
