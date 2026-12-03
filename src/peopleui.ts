@@ -2,7 +2,7 @@
 import { zh, LOCALE, shown, ENUM } from './i18n';
 import { ZONE_OF, housesPeople, specs, type Building, type City } from './core';
 import type { Spot } from './blockers';
-import type { Analysis, SimState } from './sim';
+import type { AnalysisView, SimState } from './sim';
 import { currentWorkDiagnosis, LOW_NEED_SCORE, NEED_KINDS, NEED_LABEL, type NeedKind, type NeedRow } from './people';
 import { ageSummary } from './age';
 import { paintStatsTitle } from './monthstatsui';
@@ -200,7 +200,7 @@ function makeAgeBar(label: string, share: readonly [number, number, number], pop
 }
 
 /** Repaint population dialog contents in place from the latest city, sim, and analysis. */
-export function paintPeople(city: City, sim: SimState, analysis: Analysis | null, sel?: PopSelection) {
+export function paintPeople(city: City, sim: SimState, analysis: AnalysisView | null, sel?: PopSelection) {
  const stats = sim.monthStats;
  paintStatsTitle('#pop-title', zh('居民生活得怎么样'), stats?.day);
  paintYearbook(sim);
@@ -363,7 +363,7 @@ function paintYearbook(sim: SimState) {
 }
 
 /** Paint and open the population breakdown modal. */
-export function openPeople(city: City, sim: SimState, analysis: Analysis | null, sel?: PopSelection) {
+export function openPeople(city: City, sim: SimState, analysis: AnalysisView | null, sel?: PopSelection) {
  paintPeople(city, sim, analysis, sel);
  const dlg = peopleDialog();
  if (!dlg.open) dlg.showModal();

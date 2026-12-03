@@ -6,7 +6,7 @@ import { attendanceOf, computeHealthLayer, HEALTH, healthBonus, healthOf, health
 import { computeSatisfaction, type NeedInput } from '../src/people';
 import { decodeSaveFile, encodeSaveFile, migrate, readSave, SAVE_VERSION, toStored } from '../src/savefile';
 import { inspectBuilding, formatBuildingCard } from '../src/inspect';
-import { analysisBuffers } from '../src/simhost';
+import { analysisBuffers, SimHost, type FromHost } from '../src/simhost';
 import { ECON } from '../src/wages';
 
 const street = (c: City, y = 20) => c.roads.fill(1, y*c.size, (y+1)*c.size);
@@ -87,7 +87,19 @@ test('health layer covers residence footprints only, transfers independently and
  assert.equal(a.health[f.y*32+f.x], -1);
  assert.equal(a.health[0], -1);
  assert.deepEqual(a.health, computeHealthLayer(c));
- assert.ok(analysisBuffers(a).includes(a.health.buffer));
+ const posted: FromHost[] = [];
+ const post = (m: FromHost, transfer?: ArrayBuffer[]) => {
+  if (m.type === 'layer') assert.ok(transfer?.includes(m.data.map.buffer as ArrayBuffer));
+  posted.push(structuredClone(m, { transfer }));
+ };
+ const host = new SimHost(post, undefined, post);
+ host.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s });
+ host.tick(0);
+ assert.equal(analysisBuffers(a).includes(a.health.buffer), false);
+ host.handle({ type: 'layer', layer: 'health', revision: 1 });
+ const layer = posted.at(-1)!;
+ assert.ok(layer.type === 'layer' && layer.data.layer === 'health');
+ assert.deepEqual(layer.data.map, a.health);
  assert.equal(new Set(analysisBuffers(a)).size, analysisBuffers(a).length);
  const html = formatBuildingCard(inspectBuilding(c, s, a, h));
  for (const text of ['健康度', '80%', '健康因素', '污染', '噪音', '缺少诊所', '缺少公园', '健康与收入', '15%']) assert.ok(html.includes(text), text);

@@ -8,7 +8,7 @@ import { austerityBuildRefusal } from './loans';
 import { LONG_COMMUTE } from './workaccess';
 import { motorRoad } from './roads';
 import { neighbours } from './traffic';
-import type { Analysis, SimState } from './sim';
+import type { AnalysisView, SimState } from './sim';
 import { MODES, STOP_KIND, MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, LANE_LEVEL, LANE_COST, TRACK, TUNNEL, RIDER_DAYS, isTrackRoad, lineMode, lineVehicles, stopSpot, tramStopSpot, metroStopSpot, lanePlan, trackPlan, tunnelPlan, planLine, type ModeKind, type BusLine, type LinePlan } from './transit';
 import { recordSkip } from './autobuildneeds';
 import { clearRectCheck, isRemovableForSpace } from './autobuildremodel';
@@ -18,7 +18,7 @@ const BUS_LINES = 4, RIDDEN = 20, LONG_HOMES = 10, LANE_MIN = 3, TRACK_MIN = 12,
 
 type Line = { line: BusLine; plan: LinePlan; riders: number; path: Set<number> };
 type Ctx = {
- city: City; sim: SimState; a: Analysis; spare: number; surplus: number; n: number;
+ city: City; sim: SimState; a: AnalysisView; spare: number; surplus: number; n: number;
  tracks: Set<number>; tunnels: Set<number>;
  stops: Record<ModeKind, number[]>;   // standing stops of each mode that a line serves, in building order
  orphans: Record<ModeKind, number[]>; // and the ones no line serves
@@ -380,7 +380,7 @@ function price(c: Ctx, e: Edit) {
  }
 }
 
-function context(city: City, sim: SimState, a: Analysis, spare: number, surplus: number, modes: ModeKind[]): Ctx {
+function context(city: City, sim: SimState, a: AnalysisView, spare: number, surplus: number, modes: ModeKind[]): Ctx {
  const kinds = new Map<string, ModeKind>(modes.map(m => [STOP_KIND[m], m])), on = new Set(sim.lines.flatMap(l => l.stops));
  const stops: Record<ModeKind, number[]> = { bus: [], tram: [], metro: [], ferry: [] }, orphans: Record<ModeKind, number[]> = { bus: [], tram: [], metro: [], ferry: [] };
  for (const b of city.buildings.values()) { const m = kinds.get(b.kind); if (m) (on.has(b.id) ? stops : orphans)[m].push(b.id); }
@@ -447,7 +447,7 @@ function diagnoseTransit(c: Ctx, modes: readonly ModeKind[], recorded: ReadonlyS
 }
 
 // Today's transit edit for auto build, or undefined; spare and surplus cap spend against reserves and monthly balance.
-export function transitStep(city: City, sim: SimState, a: Analysis, spare: number, surplus = Infinity): Edit | undefined {
+export function transitStep(city: City, sim: SimState, a: AnalysisView, spare: number, surplus = Infinity): Edit | undefined {
  if (austerityBuildRefusal(sim)) return;
  const modes = ORDER.filter(m => canUse(sim, m)); if (!modes.length) return;
  const c = context(city, sim, a, spare, surplus, modes);

@@ -7,7 +7,7 @@ import { CHAINS } from './chains';
 import { chainGaps, supplyShort, type ChainBalance, type ChainGroup, type Commodity, type ExtraRaw } from './goods';
 import { roadComponents } from './traffic';
 import { LONG_COMMUTE } from './workaccess';
-import { lotBlock, lotOpen, lotUtility, demandOf, buildingEntry, GROW_MIN_DEMAND, ROAD_REACH, type Analysis, type LotBlock, type SimState } from './sim';
+import { lotBlock, lotOpen, lotUtility, demandOf, buildingEntry, GROW_MIN_DEMAND, ROAD_REACH, type AnalysisView, type LotBlock, type SimState } from './sim';
 // A place to show: its bounding box, a tile inside it (tx, ty) for the lot card, and the building id when it is one.
 export type Spot = { x: number; y: number; w: number; d: number; tx: number; ty: number; id?: number; tiles: number };
 export type BlockerKey = LotBlock | 'space' | 'cutoff' | 'stranded' | 'noJob' | 'commute' | 'service' | 'noFood' | 'noGoods' | 'noCrops' | 'imports'
@@ -40,7 +40,7 @@ const LOT_TEXT: Record<LotBlock, (z: Zone) => [string, string]> = {
  demand: z => [zh`${short(z)}需求不足`, zh('需求为正才会生长：看底栏需求条的说明（岗位、税率、满意度）')],
 };
 /** Every growth blocker with its spots, most widespread first. */
-export function growthBlockers(city: City, sim: Pick<SimState, 'demand'> & Partial<Pick<SimState, 'money'>>, a: Analysis): Blocker[] {
+export function growthBlockers(city: City, sim: Pick<SimState, 'demand'> & Partial<Pick<SimState, 'money'>>, a: AnalysisView): Blocker[] {
  const n = city.size, N = n*n, out: Blocker[] = [];
  // Empty zoned tiles, by the first rule that stops them (per zone, so each group points at one kind of district).
  const marks = new Map<string, Uint8Array>(), counts = new Map<string, number>(), open = new Array(7).fill(0), zoned = new Array(7).fill(0);
@@ -128,7 +128,7 @@ function chainBlockers(k: (typeof CHAINS)[number], f: ChainBalance, waiting: Ext
   hint: zh`本地自给更省钱：${stage(f.groups.filter(g => g.imported > 0))}`, count: Math.round(s.imported), spots: top(shops) });
 }
 // Why one empty zoned tile is (not) growing, for the lot card. Same rules as growthBlockers.
-export function inspectLot(city: City, sim: Pick<SimState, 'demand'>, a: Analysis | null, x: number, y: number) {
+export function inspectLot(city: City, sim: Pick<SimState, 'demand'>, a: AnalysisView | null, x: number, y: number) {
  const n = city.size, i = y*n+x, z = city.zones[i] as Zone;
  if (!z || city.cells[i] || city.roads[i]) return null;
  const title = zh`${ZONE_NAME[z]} · 空地`;
@@ -141,7 +141,7 @@ export function inspectLot(city: City, sim: Pick<SimState, 'demand'>, a: Analysi
 }
 // The food chain on the lot card (#59): what the lot's road network is short of, and whether this lot's zone is the fix.
 // Same gaps the demand pulls on (chainGaps); null when the network feeds itself or nobody there needs food yet.
-export const lotFood = (city: City, a: Analysis, x: number, y: number) => lotChain(FOOD_CHAIN, a.food, city, x, y);
+export const lotFood = (city: City, a: AnalysisView, x: number, y: number) => lotChain(FOOD_CHAIN, a.food, city, x, y);
 export function lotChain(k: Commodity, bal: ChainBalance, city: City, x: number, y: number): string | null {
  const n = city.size, z = city.zones[y*n+x] as Zone;
  let road = -1;

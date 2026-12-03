@@ -2,7 +2,7 @@ import { zh, LOCALE, LIST, ENUM, STOP, paren } from './i18n';
 import type { Graphics } from 'pixi.js';
 import { project, type Camera } from './camera';
 import { SERVICE_KINDS, yuan, type City } from './core';
-import { census, serviceBudget, dateLabel, type SimState, type Analysis } from './sim';
+import { census, serviceBudget, dateLabel, type SimState, type AnalysisView } from './sim';
 import { IND_TAX_KEYS, RES_TAX_KEYS, indRate, resRate } from './taxes';
 import { airportIn } from './airport';
 import { PASSENGER_SITES } from './tourism';
@@ -29,7 +29,7 @@ import type { Snapshot } from './simhost';
 import { Notices, NOTICE_MS, type Notice } from './notices';
 
 type HudState={
- city:City;sim:SimState;analysis:Analysis|null;tool:Tool;camera:Camera;cityVersion:number;
+ city:City;sim:SimState;analysis:AnalysisView|null;tool:Tool;camera:Camera;cityVersion:number;
  selectedId:number|null;selectedStreet:{at:number;axis:'x'|'y'}|null;
  speed:number;lastSpeed:number;stress:boolean;expandView:boolean;photo:boolean;celebrating:boolean;eventOpen:boolean;
 };

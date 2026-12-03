@@ -6,7 +6,7 @@ import { paintShadows } from './shadows';
 import { drawPole, polesOf } from './poles';
 import { skylineFloors } from './skyline';
 import { depthItems, depthSlot, transitDepthBounds, type DepthItem } from './depth';
-import { ROAD_REACH, type SimState, type Analysis } from './sim';
+import { ROAD_REACH, type SimState, type AnalysisView } from './sim';
 import { trashRatio, trashSource } from './garbage';
 import { buildingAccess, roadAccess } from './traffic';
 import { streetsOf, NAME_ZOOM, type Street } from './names';
@@ -58,7 +58,7 @@ type SceneView={
  readonly cache:ArtCache;
  readonly sim:SimState;
  readonly city:City;
- readonly analysis:Analysis | null;
+ readonly analysis:AnalysisView | null;
  readonly camera:Camera;
  readonly sprites:Map<number, Shown>;
  ordered:Building[];
@@ -140,7 +140,7 @@ export function Scene(view:SceneView,actions:SceneActions){
  const LOD_BAKES=24;
  // Skyline (#271): the floors a building is shown with. Refreshed from the land value at most every few seconds; a building
  // whose shown height changes gets new art. Picking and see-through use the same shown height (depthItems, hidesCell).
- let skyline=new Map<number,number>(),skylineFrom:Analysis|null=null,skylineAt=-Infinity,skylineVersion=0;
+ let skyline=new Map<number,number>(),skylineFrom:AnalysisView|null=null,skylineAt=-Infinity,skylineVersion=0;
  const shown=(b:Building)=>{const k=skyline.get(b.id);return k?{...b,floors:b.floors+k}:b;};
  function refreshSkyline(){
   const a=view.analysis,now=performance.now();

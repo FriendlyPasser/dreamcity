@@ -16,7 +16,7 @@ import {
  SERVICES,
  SVC_NAME,
  transitUpkeep,
- type Analysis,
+ type AnalysisView,
  type MonthBreakdown,
  type SimState,
 } from './sim';
@@ -116,7 +116,7 @@ function emptyBreakdown(): MonthBreakdown {
 }
 
 /** Synthesize a settled MonthBreakdown reconciled strictly to `s.ledger` when `history.at(-1)?.detail` is absent (pre-v28 save). */
-function fallbackBreakdown(s: SimState, analysis: Analysis | null | undefined, c: ReturnType<typeof census>, counts: CityCounts): MonthBreakdown {
+function fallbackBreakdown(s: SimState, analysis: AnalysisView | null | undefined, c: ReturnType<typeof census>, counts: CityCounts): MonthBreakdown {
  const L = s.ledger;
  const taxR = Math.min(L.tax, L.taxR);
  const cWeight = analysis?.econ?.stats?.taxC ?? c.cJobs * s.taxes.c;
@@ -219,7 +219,7 @@ function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: n
 }
 
 /** Build the complete categorized ledger report, month-to-date snapshot, 6-month forecast and change summary. */
-export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null): LedgerReport {
+export function ledgerReport(city: City, s: SimState, analysis?: AnalysisView | null): LedgerReport {
  const c = census(city);
  const counts = countCityItems(city);
  const settled = s.day >= 30;

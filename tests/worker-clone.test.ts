@@ -342,7 +342,7 @@ test('loan borrow, borrow undo record, repay, and snapshot with active loans all
  cloneAll(posted);
 });
 
-test('wealth snapshots (Analysis.wealth, HomeBook fields, Building.wealth) and clear+undo ack with savings survive structuredClone', () => {
+test('wealth layer, HomeBook fields, Building.wealth and clear+undo ack with savings survive structuredClone', () => {
  const { h, posted } = host();
  const c = createDemo(), s = newState(5);
  const home = [...c.buildings.values()].find(b => b.kind === 'home')!;
@@ -353,7 +353,10 @@ test('wealth snapshots (Analysis.wealth, HomeBook fields, Building.wealth) and c
  h.advance();
  const snap = posted.find((m): m is Snapshot => m.type === 'state' && !!m.analysis);
  assert.ok(snap, 'snapshot with analysis emitted');
- assert.ok(snap.analysis!.wealth instanceof Float32Array, 'Analysis.wealth is a Float32Array');
+ assert.equal('wealth' in snap.analysis!, false);
+ h.handle({ type: 'layer', layer: 'wealth', revision: 1 });
+ const layer = posted.at(-1)!;
+ assert.ok(layer.type === 'layer' && layer.data.map instanceof Float32Array);
  const hb = snap.analysis!.econ.homes.get(home.id);
  assert.ok(hb, 'HomeBook exists for home');
  assert.equal(typeof hb.savings, 'number');

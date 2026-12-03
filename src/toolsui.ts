@@ -7,7 +7,7 @@ import { project, screenL, type Camera } from './camera';
 import type { DepthItem } from './depth';
 import { BLOCK, City, lPath, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { INK } from './art';
-import { effectiveCoverage, roadDistance, serviceBudget, ROAD_REACH, type SimState, type Analysis } from './sim';
+import { effectiveCoverage, roadDistance, serviceBudget, ROAD_REACH, type SimState, type AnalysisView } from './sim';
 import { clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, LANDMARKS } from './landmarks';
 import { serviceOf, isLarge, largeOf, LARGE_KINDS } from './large';
@@ -68,7 +68,7 @@ type ToolsUIView={
  readonly hover:Point | null;
  serviceKind:Facility;
  layer:Layer;
- readonly analysis:Analysis | null;
+ readonly analysis:AnalysisView | null;
  layerBeforeService:Layer;
  coveragePreview:CoveragePreview;
  previewKey:string;
@@ -267,7 +267,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   const open=canUse(view.sim,'bus'),tramOpen=canUse(view.sim,'tram');setHint(metroHint(m,view.sim)??(!open?zh`公交在居民达到 ${MILESTONES[unlockLevel('bus')].pop} 人（小镇）时解锁`:view.TRAM_MODES.includes(m)&&!tramOpen?zh`路面电车在居民达到 ${MILESTONES[unlockLevel('tram')].pop} 人（街区）时解锁`:m==='ferry'&&!canUse(view.sim,'ferry')?zh`渡轮在居民达到 ${MILESTONES[unlockLevel('ferry')].pop} 人（河港）时解锁`:m==='ferry'?zh('依次点击客运码头连成渡轮线路，再点「开通」 · 水路相连即可，无需桥梁'):m==='track'?zh('在街道、大道或步行商店街上拖动，铺电车轨道 · 不另占地，小路太窄铺不了 · 拖过已有的轨道可以拆掉'):m==='tramstop'?zh('点击铺了轨道的路边一格空地建电车站 · 电车每趟载 120 人，不怕堵车'):m==='stop'?zh('点击路边的一格空地建公交站 · 住在站点 4 格路程内的居民可以步行去坐车'):m==='lane'?zh('在大道上拖动，画出公交专用道 · 公交走这里不堵车，小汽车容量减半 · 拖过已有的专用道可以撤掉'):zh('依次点击公交站、电车站、地铁站或客运码头连成线路（一条线只走一种车），再点一次可去掉；选好后点「开通」')));setUnderground();renderLines();paintHover();}
  function setDraft(d:Draft|null){view.draft=d;view.draftP=d&&d.stops.length>=2?draftPlan(view.city,d,view.sim.lines,view.sim.nextLine,view.sim.budget,view.sim.tracks,view.sim.tunnels):null;renderLines();paintHover();}
  let linesHtml='';
- let inspected: number | null = null, inspectedCity = view.city, inspectionAnalysis: Analysis | null = null, inspectionVersion = -1, paintedLine: number | null = null, inspectionFacing = view.camera.facing;
+ let inspected: number | null = null, inspectedCity = view.city, inspectionAnalysis: AnalysisView | null = null, inspectionVersion = -1, paintedLine: number | null = null, inspectionFacing = view.camera.facing;
  const catchment = new Graphics(), stopLabels = new Container();
  view.overlayLayer.addChildAt(catchment,0);view.overlayLayer.addChild(stopLabels);
  const inspectionPanel = $('#line-inspection'), inspectionDetail = $('#line-inspection-detail');

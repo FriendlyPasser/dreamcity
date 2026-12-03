@@ -1,11 +1,11 @@
 import { zh, COLON } from './i18n';
 import { autoStep, AUTO_BUILD_STRATEGIES } from './autobuild';
 import type { City } from './core';
-import type { Analysis, SimState } from './sim';
+import type { AnalysisView, SimState } from './sim';
 import type { Edit, EditResult } from './edits';
 import type { EditAck } from './confirm';
 
-export function AutoBuildUI(view:()=>{city:City;sim:SimState;speed:number;seq:number;analysis?:Analysis|null}, edit:(e:Edit)=>EditResult) {
+export function AutoBuildUI(view:()=>{city:City;sim:SimState;speed:number;seq:number;analysis?:AnalysisView|null}, edit:(e:Edit)=>EditResult) {
  const button=document.querySelector<HTMLButtonElement>('#auto-build')!, note=document.querySelector<HTMLButtonElement>('#auto-build-note')!;
  const picker=document.querySelector<HTMLSelectElement>('#auto-build-strategy')!, strategyKey='dreamcity.autoBuildStrategy';
  const stored=localStorage.getItem(strategyKey);

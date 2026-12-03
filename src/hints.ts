@@ -1,7 +1,7 @@
 // Contextual hints & shared help copy (#77): pure rules driving mid-play nudges ("带我去") and the ? help dialog from one source.
 import { zh } from './i18n';
 import { City, ZONE_OF, housesPeople, WATER, type ServiceKind, type Building } from './core';
-import { ROAD_REACH, POLLUTED_LOT, SERVICE_LOAD, type Analysis, type SimState } from './sim';
+import { ROAD_REACH, POLLUTED_LOT, SERVICE_LOAD, type AnalysisView, type SimState } from './sim';
 import { growthBlockers, type Spot } from './blockers';
 import { ROAD_LEVELS } from './roads';
 import { BRIDGE_EXTRA, expandLeft } from './terrain';
@@ -14,7 +14,7 @@ import type { Layer, Tool } from './tools';
 export type HintId = 'outside' | 'expand' | 'food' | 'road' | 'bus' | 'bridge' | 'highrise' | 'pollution';
 export type HintTarget = { spot?: Spot; tool?: Tool; layer?: Layer; service?: ServiceKind; expand?: boolean; what: string };
 export type Hint = { id: HintId; title: string; body: string; goLabel: string; target: HintTarget };
-export type HintContext = { city: City; sim: SimState; analysis: Analysis | null; seen?: ReadonlySet<string>; foodLowDays?: number; demo?: boolean };
+export type HintContext = { city: City; sim: SimState; analysis: AnalysisView | null; seen?: ReadonlySet<string>; foodLowDays?: number; demo?: boolean };
 
 export const HINT_GAP_DAYS = 30;
 export const HINT_QUIET_MS = 5 * 60_000;
@@ -42,7 +42,7 @@ function openRatio(city: City): number {
  return dry > 0 ? used / dry : 0;
 }
 
-function disconnectedHome(city: City, a: Analysis): Building | undefined {
+function disconnectedHome(city: City, a: AnalysisView): Building | undefined {
  const n = city.size;
  for (const b of city.buildings.values()) {
   if (!housesPeople(ZONE_OF[b.kind])) continue;
@@ -55,7 +55,7 @@ function disconnectedHome(city: City, a: Analysis): Building | undefined {
  return undefined;
 }
 
-function crowdedRoadTile(city: City, a: Analysis, maxLevel = 3): { i: number; ratio: number } | null {
+function crowdedRoadTile(city: City, a: AnalysisView, maxLevel = 3): { i: number; ratio: number } | null {
  let best: { i: number; ratio: number } | null = null;
  const flow = a.traffic.flow;
  for (let i = 0; i < city.roads.length; i++) {

@@ -8,7 +8,7 @@ import { AutoBuildUI } from './autobuildui';
 import { project, unproject, rotateCamera, cameraGlance, screenL, type Camera, type Facing } from './camera';
 import { City, WATER, TERRACE1, surfaceElev, iso as defaultIso, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone } from './core';
 import { ArtCache, mix } from './art';
-import { newState, openDemo, census, computeDemand, dateLabel, DAY_MS, seedRawSupplies, type SimState, type Analysis } from './sim';
+import { newState, openDemo, census, computeDemand, dateLabel, DAY_MS, seedRawSupplies, isOnDemandLayer, type SimState, type AnalysisView as Analysis } from './sim';
 import { applyEdit, facilityInfo, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, landmarkIn } from './landmarks';
 import { universityIn } from './university';
@@ -135,7 +135,7 @@ function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand
 document.documentElement.lang=LANG_TAG;document.title=zh('梦城 Dreamcity · 慢慢建一座城');
 const worker=new Worker(new URL('./sim.worker.ts',import.meta.url),{type:'module',name:lang});
 let autoBuild:ReturnType<typeof AutoBuildUI>;
-const link=new SimLink(worker,{ack:a=>toolsUI.onAck(autoBuild.ack(a)),snapshot:(s,use,list)=>onSnapshot(s,use,list)}),ledger=link.ledger;
+const link=new SimLink(worker,{ack:a=>toolsUI.onAck(autoBuild.ack(a)),snapshot:onSnapshot,layer:()=>{groundChunks.invalidateInfo();groundChunks.paintGround();}}),ledger=link.ledger;
 if(E2E)link.setDayMs([Infinity,500,80,20]);
 function edit(e:Edit,undoing?:UndoEntry):EditResult{const before=captureCity(city),r=applyEdit(city,sim,e);if(r.ok)cityMotion.note(before,city,e,performance.now(),reducedMotion.matches,born);link.send(e,r,undoing);if(cityId)saves.saveSoon();return r;}
 function loadWorker(){autoBuild?.stop();link.load(city,sim);}
@@ -244,7 +244,7 @@ function celebrationFrame(dt:number){
 // Any click, wheel or key skips. A click on the map while the camera is moving is swallowed (it would land somewhere the
 // player did not aim); Esc only skips.
 bindCelebrationInput(app.canvas,()=>celeb,endParty);
-const groundChunks=GroundChunks(groundLayer,lampLayer,infoLayer,()=>({city,sim,analysis,season,grid,zoning:tool==='zoneR'||tool==='zoneC'||tool==='zoneI',layer:layerFade.displayed,coveragePreview,camera,roadAt:i=>cityMotion.roadAt(city,i),zoneAt:i=>cityMotion.zoneAt(city,i),tileSeason:(x,y)=>cityMotion.tileSeasonAt(x,y,season)}),visibleBounds,app.renderer);
+const groundChunks=GroundChunks(groundLayer,lampLayer,infoLayer,()=>({city,sim,analysis,season,grid,zoning:tool==='zoneR'||tool==='zoneC'||tool==='zoneI',layer:layerFade.displayed,layerData:link.layerData,coveragePreview,camera,roadAt:i=>cityMotion.roadAt(city,i),zoneAt:i=>cityMotion.zoneAt(city,i),tileSeason:(x,y)=>cityMotion.tileSeasonAt(x,y,season)}),visibleBounds,app.renderer);
 function visibleBounds(){const x=annualView?(innerWidth-ALBUM_FRAME.w)/2:0,y=annualView?(innerHeight-ALBUM_FRAME.h)/2:0,r=innerWidth-x,b=innerHeight-y+180;const p=[uniso((x-camera.x)/camera.zoom,(y-camera.y)/camera.zoom),uniso((r-camera.x)/camera.zoom,(y-camera.y)/camera.zoom),uniso((x-camera.x)/camera.zoom,(b-camera.y)/camera.zoom),uniso((r-camera.x)/camera.zoom,(b-camera.y)/camera.zoom)];return {x0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.x)))-3),x1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.x)))+3),y0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.y)))-3),y1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.y)))+3)};}
 const scene=Scene({
  get underground(){return underground;},get groundLayer(){return groundLayer;},get waterFxLayer(){return waterFxLayer;},get shadowLayer(){return shadowLayer;},get time(){return ambience.time;},get rain(){return ambience.mix.rain;},get cloud(){return ambience.mix.cloud;},
@@ -289,7 +289,7 @@ const toolsUI=ToolsUI({
  get growth(){return growth;},get sim(){return sim;},
  get expandView(){return expandView;},set expandView(value){expandView=value;},get city(){return city;},
  get tool(){return tool;},set tool(value){tool=value;},get hover(){return hover;},
- get serviceKind(){return serviceKind;},set serviceKind(value){serviceKind=value;},get layer(){return layer;},set layer(value){layer=value;layerFade.select(value);},
+ get serviceKind(){return serviceKind;},set serviceKind(value){serviceKind=value;},get layer(){return layer;},set layer(value){layer=value;link.selectLayer(isOnDemandLayer(value)?value:null);layerFade.select(value);},
  get analysis(){return analysis;},get layerBeforeService(){return layerBeforeService;},set layerBeforeService(value){layerBeforeService=value;},
  get coveragePreview(){return coveragePreview;},set coveragePreview(value){coveragePreview=value;},get previewKey(){return previewKey;},set previewKey(value){previewKey=value;},
  get previewChunks(){return previewChunks;},set previewChunks(value){previewChunks=value;},get selectedId(){return selectedId;},set selectedId(value){selectedId=value;},

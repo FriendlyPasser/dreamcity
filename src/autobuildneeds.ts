@@ -1,5 +1,5 @@
 import { BLOCK, City, WATER, ZONE_OF, housesPeople, residentsOf, specs, type Point, type ServiceKind } from './core';
-import { BASE_TAX, GROW_MIN_DEMAND, POLLUTION_EMISSIONS, SERVICES, TREE_COST, UTILITY_CAPACITY, demandOf, serviceBudget, type Analysis, type SimState } from './sim';
+import { BASE_TAX, GROW_MIN_DEMAND, POLLUTION_EMISSIONS, SERVICES, TREE_COST, UTILITY_CAPACITY, demandOf, serviceBudget, type AnalysisView, type SimState } from './sim';
 import { facilityInfo, landReason, roadPlan, serviceSpot, type Edit, type Facility } from './edits';
 import { clearForSite, isRemovableForSpace, projectedUpkeep } from './autobuildremodel';
 import { expandRule, roadPlanRule, roadRule } from './challenges';
@@ -18,7 +18,7 @@ import { THRIVING_DAYS } from './shoppingstreet';
 
 
 export type AutoCtx = {
- city: City; sim: SimState; a: Analysis; n: number;
+ city: City; sim: SimState; a: AnalysisView; n: number;
  reserve: number; needsUtility: boolean;
  // Water and power drawn against supply (utilitySupply), to build the next plant before the town runs short.
  utility: { demand: number; capacity: number };

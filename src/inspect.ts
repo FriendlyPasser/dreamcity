@@ -5,7 +5,7 @@ import { DECORS, decorOf } from './decor';
 import { GARBAGE, WASTE, isWaste, trashSource } from './garbage';
 import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, jobsOf, specs, yuan, type AgeShare, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
-import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, demandWorkers, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type DemandCensus, type SimState, type Analysis, type ServiceLoad } from './sim';
+import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, demandWorkers, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type DemandCensus, type SimState, type AnalysisView, type ServiceLoad } from './sim';
 import { dateLabel } from './seasons';
 import { canUse, MILESTONES, unlockLevel } from './progress';
 import { roadPlanRule } from './challenges';
@@ -168,7 +168,7 @@ export function tramStopCostTag(city: City, sim: SimState, p: Point): CostTag {
  return { text: zh`电车站 · ${yuan(tram.stopCost)} · 月维护 ${yuan(tram.stopUpkeep)}`, bad: false };
 }
 // Bus card rows (#57): for a stop, each line serving it; for a home, how many of its workers ride.
-export function transitRows(city: City, analysis: Analysis | null, b: Building, reasons: string[]): [string, string][] {
+export function transitRows(city: City, analysis: AnalysisView | null, b: Building, reasons: string[]): [string, string][] {
  if (!analysis) return [];
  if (b.kind === 'stop' || b.kind === 'tramstop' || b.kind === 'metrostation') {
   const t = analysis.transit, rows: [string, string][] = [], tram = b.kind === 'tramstop', metro = b.kind === 'metrostation';
@@ -298,7 +298,7 @@ export function buildingInspectionContext(city: City) {
 }
 type BuildingInspectionContext = ReturnType<typeof buildingInspectionContext>;
 
-export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | null, b: Building, names?: CityNames, month?: BuildingMonthSum, context?: BuildingInspectionContext): BuildingReport {
+export function inspectBuilding(city: City, sim: SimState, analysis: AnalysisView | null, b: Building, names?: CityNames, month?: BuildingMonthSum, context?: BuildingInspectionContext): BuildingReport {
  const n = city.size, idx = b.y*n+b.x, z = ZONE_OF[b.kind], occ = b.occ ?? 1;
  const zero = { garbage: 0, utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  const age = housesPeople(z) ? readAge(b) : undefined;
@@ -429,7 +429,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: Analysis | 
 // stock (made in town or brought from outside), a processor's raw material, and where a processor's goods and a raw site's
 // harvest are sold. 本地 / 城外 alone when it is all one or the other.
 const split = (outside: number) => outside < .01 ? zh('本地') : outside > .99 ? zh('城外') : zh`本地 ${pct(1-outside)} · 城外 ${pct(outside)}`;
-export function sourceRows(a: Pick<Analysis, 'food' | 'daily' | 'appl'>, id: number): [string, string][] {
+export function sourceRows(a: Pick<AnalysisView, 'food' | 'daily' | 'appl'>, id: number): [string, string][] {
  const stock: string[] = [], raw: string[] = [], sold: string[] = [];
  for (const k of CHAINS) {
   const bal = a[k.id], gi = bal.group.get(id), r = bal.role.get(id); if (gi === undefined || !r) continue;
@@ -454,7 +454,7 @@ export function sourceRows(a: Pick<Analysis, 'food' | 'daily' | 'appl'>, id: num
 }
 // Card rows of a facility (#78): coverage reach at today's budget, its own capacity, and its catchment's residents against the
 // capacity of every facility sharing it (the same numbers the overload reason uses); for a plant, its supply and the city's.
-function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building, context?: BuildingInspectionContext): [string, string][] | null {
+function facilityRows(city: City, sim: SimState, a: AnalysisView | null, b: Building, context?: BuildingInspectionContext): [string, string][] | null {
  if(isWaste(b.kind))return wasteRows(b,sim,a);
  if (b.kind === 'university') {
   const open = !!(context ? context.campus : workingUniversity(city));
@@ -537,7 +537,7 @@ function facilityRows(city: City, sim: SimState, a: Analysis | null, b: Building
  return rows;
 }
 // Card rows of a freight depot or dock (#103 step 4): what it adds, and its road network's freight today against the cap.
-function freightRows(a: Analysis | null, id: number, kind: FreightKind): [string, string][] {
+function freightRows(a: AnalysisView | null, id: number, kind: FreightKind): [string, string][] {
  const f = FREIGHT_SITES[kind], rows: [string, string][] = [[zh('货运量'), zh`路网每天 +${f.cap.toLocaleString(LOCALE)} 件`], [zh('运费'), zh`进口便宜 ${Math.round(f.ship*FREIGHT_SHARE*100)}%，出口多卖 ${Math.round(f.ship*FREIGHT_SHARE*100)}%`]];
  const c = a?.freight.sites.get(id), net = c === undefined ? undefined : a!.freight.nets.get(c), load = c === undefined ? undefined : a!.freight.cargo.get(c);
  if (!a) return rows;
@@ -588,7 +588,7 @@ function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, b: B
  return { label: zh`${w.raw}产出`, value: zh`${n(output)} ${u}/天${r.raw > 0 && g.rawOut > 0 ? zh` · 富余${w.raw}出口` : ''}`, share };
 }
 
-export function rawDeliveryRows(b: Building, a: Analysis | null): string {
+export function rawDeliveryRows(b: Building, a: AnalysisView | null): string {
  if (!a) return '';
  const waiting = a.rawInTransit.get(b.id), rows: string[] = [];
  let active = 0;
@@ -609,7 +609,7 @@ export function rawDeliveryRows(b: Building, a: Analysis | null): string {
  return rows.join('');
 }
 
-export function settledBuildingCard(b: Building, month: BuildingMonth | null, a: Analysis | null = null): string {
+export function settledBuildingCard(b: Building, month: BuildingMonth | null, a: AnalysisView | null = null): string {
  const report = month?.reports[b.id];
  const live = b.kind === 'lab' || b.kind === 'factory' ? `<section data-raw-delivery>${rawDeliveryRows(b, a)}</section>` : '';
  if (!report) return `<div class="panel-title">${specs[b.kind].label}</div>${live}<p>${zh`暂无上月记录`}</p>`;
@@ -747,7 +747,7 @@ export type Problem = { kind: ProblemKind; id: number; x: number; y: number; w: 
 /** Zoned buildings missing utilities, or nearly empty (abandoned-looking). Prefer「没有水电」over「已废弃」. A nearly empty home
  * that is still filling (it reaches a city gate and its mood would fill it, #53) is moving in, not abandoned. */
 /** A powered, nearly empty zoned building that is not still filling. Used by the HUD and by vacant art (#270). */
-export function looksAbandoned(b: Building, analysis: Analysis | null, size: number): boolean {
+export function looksAbandoned(b: Building, analysis: AnalysisView | null, size: number): boolean {
  const z = ZONE_OF[b.kind];
  if (z <= 0 || (b.occ ?? 1) >= .25 || !analysis) return false;
  const idx = b.y * size + b.x;
@@ -756,7 +756,7 @@ export function looksAbandoned(b: Building, analysis: Analysis | null, size: num
  return true;
 }
 
-export function collectProblems(city: City, analysis: Analysis | null): Problem[] {
+export function collectProblems(city: City, analysis: AnalysisView | null): Problem[] {
  const out: Problem[] = [];
  if (!analysis) return out;
  for (const b of city.buildings.values()) {
