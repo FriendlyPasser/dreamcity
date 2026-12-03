@@ -100,7 +100,7 @@ test('supply layers: the worker sends them as transferable buffers', () => {
  assert.ok(a.supplyDaily.some(v => v >= 0) && a.supplyAppl.some(v => v >= 0));
 });
 test('building cards: a home says what it wants and gets; a shop where its goods come from; a workshop its raw material and buyers', () => {
- const imp = run('imports'), self = run('self');
+ const imp = run('imports'), self = run('self', 45);
  const home = inspectBuilding(self.city, self.sim, self.a, byKind(self.city, 'highrise')[0]);
  assert.match(home.books[0][1], /^每天 ¥[\d.,]+（工资 ¥[\d.,]+）· 交税/);
  assert.match(home.food!.value, /^想买 \d+ 份\/天 · 买到 \d+%/); assert.match(home.goods[0].value, /^想买 \d+ 件\/天/);
@@ -109,7 +109,9 @@ test('building cards: a home says what it wants and gets; a shop where its goods
  assert.ok(row(shopImp, '上月营业额') && row(shopImp, '上月利润'));
  assert.match(row(shopImp, '货从哪里来')!, /食品 城外；家具杂货 城外/);
  assert.match(row(shopSelf, '货从哪里来')!, /食品 本地；家具杂货 本地；电器 本地/);
- const mill = inspectBuilding(self.city, self.sim, self.a, byKind(self.city, 'factory')[0]).books;
+ const orderingMill = byKind(self.city, 'factory').find(b => self.a.food.orders.has(b.id) && self.a.daily.orders.has(b.id));
+ assert.ok(orderingMill);
+ const mill = inspectBuilding(self.city, self.sim, self.a, orderingMill).books;
  assert.match(row(mill, '原料从哪里来')!, /作物 .*；木材 /); assert.match(row(mill, '货卖到哪里')!, /食品 本城商店/);
  const forest = inspectBuilding(self.city, self.sim, self.a, byKind(self.city, 'forest')[0]).books;
  assert.match(row(forest, '货卖到哪里')!, /^木材 本城工坊/);

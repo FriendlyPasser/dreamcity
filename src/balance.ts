@@ -359,6 +359,7 @@ export function industryDistrict(plan: IndustryPlan) {
  for (let y = 40; y <= 54; y++) c.roads[y*n+4] = 1;
  for (const x of [5, 9, 13]) { c.place('landfill', x, 52, 0); for (let xx = 4; xx <= x+2; xx++) c.roads[51*n+xx] = 1; }
  const s = newState(7); s.milestone = 8;
+ seedRawSupplies(c, s);
  return { city: c, sim: s };
 }
 export function industryScenario(plan: IndustryPlan, months = 6, seed = 7) {

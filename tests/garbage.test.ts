@@ -272,8 +272,13 @@ test('recycled wood and parts enter balances on their own component, including a
  assert.equal(a.appl.role.get(recycler.id)!.raw, amount*GARBAGE.parts);
  assert.equal(a.daily.stats.raw, amount*GARBAGE.wood); assert.equal(a.appl.stats.raw, amount*GARBAGE.parts);
  assert.equal(a.daily.stats.local+a.appl.stats.local, 0); assert.equal(a.appl.stats.rawIn, 0);
- const arrived = step(city, sim).analysis;
- assert.ok(arrived.daily.stats.local > 0 && arrived.appl.stats.local > 0);
+ const travelling = step(city, sim).analysis;
+ assert.equal(travelling.daily.stats.local+travelling.appl.stats.local, 0);
+ const wood = step(city, sim).analysis;
+ assert.ok(wood.daily.stats.local > 0);
+ assert.equal(wood.appl.stats.local, 0);
+ step(city, sim);
+ assert.ok(step(city, sim).analysis.appl.stats.local > 0);
  const detached = city.place('recycler', 40, 40)!; assert.ok(!a.appl.role.has(detached.id));
  const replay = City.from(city.serialize()), state = structuredClone(sim);
  step(city, sim); step(replay, state); assert.deepEqual(city.serialize(), replay.serialize()); assert.deepEqual(sim, state);
@@ -310,6 +315,7 @@ test('recycled wood supplements workshops without replacing all food production 
  assert.equal(closed.food.stats.rawIn, 0); assert.equal(closed.food.stats.local, 0);
  assert.equal(closed.daily.stats.proc, after.food.stats.proc+after.daily.stats.proc);
  assert.equal(closed.daily.stats.local, 0);
+ step(city, sim);
  step(city, sim);
  assert.ok(step(city, sim).analysis.daily.stats.local > 0);
 });

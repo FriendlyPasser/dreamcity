@@ -2,19 +2,40 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { City } from '../src/core';
 import { inspectBuilding } from '../src/inspect';
+import { rawTruckPosition, type RawTruck } from '../src/rawfreight';
 import { decodeSaveFile, encodeSaveFile, loadCity, readSave, toStored } from '../src/savefile';
 import { analyze, newState, step } from '../src/sim';
 import { SimHost, type Snapshot } from '../src/simhost';
+import { MAX_TRUCKS, visibleRawTrucks } from '../src/vehicles';
 
 function corridor() {
  const city = new City(64), state = newState(7), row = 20*city.size;
  for (let x = 2; x <= 62; x++) city.roads[row+x] = 1;
  city.place('highrise', 12, 18, 0, 0, { w: 2, d: 2, floors: 4 });
+ city.place('home', 3, 18, 0, 0, { w: 2, d: 2, floors: 3 });
  const farm = city.place('farm', 3, 21, 0, 0, { w: 2, d: 2, floors: 1 })!;
- const near = city.place('factory', 8, 21, 0, 0, { w: 1, d: 1, floors: 1 })!;
- const far = city.place('factory', 56, 21, 0, 0, { w: 1, d: 1, floors: 1 })!;
+ const near = city.place('factory', 5, 21, 0, 0, { w: 1, d: 1, floors: 1 })!;
+ const far = city.place('factory', 9, 21, 0, 0, { w: 1, d: 1, floors: 1 })!;
  return { city, state, row, farm, near, far };
 }
+
+test('the same truck advances two street tiles per day and one tile per half day', () => {
+ const { city, row, far } = corridor();
+ const truck: RawTruck = { id: 1, factory: far.id, commodity: 'food', amount: 20, path: [3, 4, 5, 6, 7, 8, 9].map(x => row+x), position: 0 };
+ assert.equal(rawTruckPosition(city, truck, .5), 1);
+ assert.equal(rawTruckPosition(city, truck), 2);
+ city.roads[row+4] = 2;
+ assert.ok(rawTruckPosition(city, truck) < 2, 'a narrow road slows the truck');
+});
+
+test('the display includes deliveries on other routes when one route fills the truck budget', () => {
+ const trucks: RawTruck[] = Array.from({ length: MAX_TRUCKS }, (_, i) => ({
+  id: i+1, factory: 1, commodity: 'food', amount: 20, path: [0, 1, 2], position: i/MAX_TRUCKS,
+ }));
+ const other: RawTruck = { ...trucks[0], id: MAX_TRUCKS+1, factory: 2, path: [64, 65, 66] };
+ assert.deepEqual(visibleRawTrucks([trucks[0], other]), [trucks[0], other]);
+ assert.deepEqual(visibleRawTrucks([...trucks, other]), [trucks.at(-1), other]);
+});
 
 test('a workshop produces only after its own truck arrives, even on a shared road network', () => {
  const { city, state, row, near, far } = corridor();
@@ -34,9 +55,10 @@ test('a workshop produces only after its own truck arrives, even on a shared roa
  assert.ok((second.food.made.get(near.id) ?? 0) > 0);
  assert.equal(second.food.made.get(far.id), 0);
  assert.ok(state.rawFreight.trucks.find(t => t.id === farTruck.id)!.position > 0);
- assert.ok(second.freight.flow[row+18] > 0, 'the moving delivery contributes to traffic');
- const third = step(city, state).analysis;
- assert.ok((third.food.made.get(far.id) ?? 0) > 0);
+ assert.ok(second.freight.flow[row+4] > 0, 'the moving delivery contributes to traffic');
+ assert.equal(step(city, state).analysis.food.made.get(far.id), 0);
+ const fourth = step(city, state).analysis;
+ assert.ok((fourth.food.made.get(far.id) ?? 0) > 0);
  assert.ok(!state.rawFreight.trucks.some(t => t.id === farTruck.id), 'a delivered load is removed');
 });
 
@@ -44,12 +66,13 @@ test('a severed road cannot deliver its cargo across the gap, and reopening it d
  const { city, state, row, near, far } = corridor();
  step(city, state);
  const original = state.rawFreight.trucks.find(t => t.factory === far.id)!;
- city.roads[row+37] = 4;
+ city.roads[row+7] = 4;
  const severed = step(city, state).analysis;
  assert.ok((severed.food.made.get(near.id) ?? 0) > 0);
  assert.equal(severed.food.made.get(far.id), 0);
  assert.ok(!state.rawFreight.trucks.some(t => t.id === original.id || t.factory === far.id));
- city.roads[row+37] = 1;
+ city.roads[row+7] = 1;
+ assert.equal(step(city, state).analysis.food.made.get(far.id), 0);
  assert.equal(step(city, state).analysis.food.made.get(far.id), 0);
  assert.equal(step(city, state).analysis.food.made.get(far.id), 0);
  assert.ok((step(city, state).analysis.food.made.get(far.id) ?? 0) > 0);
@@ -57,15 +80,16 @@ test('a severed road cannot deliver its cargo across the gap, and reopening it d
 
 test('a truck can take a detour and must travel it before the factory can use its load', () => {
  const { city, state, row, near } = corridor();
- for (let x = 4; x <= 7; x++) city.roads[row-city.size+x] = 1;
+ for (let x = 3; x <= 5; x++) city.roads[row-city.size+x] = 1;
  step(city, state);
  const direct = state.rawFreight.trucks.find(t => t.factory === near.id)!;
- assert.ok(direct.path.includes(row+6));
- city.roads[row+6] = 0;
+ assert.ok(direct.path.includes(row+4));
+ city.roads[row+4] = 0;
  assert.equal(step(city, state).analysis.food.made.get(near.id), 0);
  const detour = state.rawFreight.trucks.find(t => t.id === direct.id)!;
- assert.ok(detour.path.includes(row-city.size+6));
+ assert.ok(detour.path.includes(row-city.size+4));
  assert.equal(detour.position, 0);
+ assert.equal(step(city, state).analysis.food.made.get(near.id), 0);
  assert.ok((step(city, state).analysis.food.made.get(near.id) ?? 0) > 0);
 });
 
@@ -86,7 +110,7 @@ test('unloaded raw material stays in the factory when capacity falls', () => {
 test('imported parts travel to the technology park and cannot produce electronics en route', () => {
  const city = new City(64), state = newState(7), row = 20*city.size;
  for (let x = 0; x <= 50; x++) city.roads[row+x] = 1;
- const lab = city.place('lab', 10, 21)!;
+ const lab = city.place('lab', 2, 21)!;
  const first = step(city, state).analysis;
  assert.ok(first.appl.stats.rawIn > 0);
  assert.equal(first.appl.stats.local, 0);
@@ -115,6 +139,8 @@ test('the worker snapshot and save restore an in-flight truck without bringing i
  assert.equal(moved.position, truck.position);
  const loaded = new SimHost(() => {});
  loaded.handle({ type: 'load', seq: 1, city: saved.city, sim: saved.sim });
+ assert.equal(host.advance().analysis.food.made.get(far.id), 0);
+ assert.equal(loaded.advance().analysis.food.made.get(far.id), 0);
  const result = host.advance().analysis;
  const replay = loaded.advance().analysis;
  assert.ok((result.food.made.get(far.id) ?? 0) > 0);

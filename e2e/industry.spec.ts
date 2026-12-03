@@ -3,16 +3,17 @@ import { readFile } from 'node:fs/promises';
 import { industryRows } from '../src/industry';
 import { City, MAP_SIZE } from '../src/core';
 import { encodeSaveFile } from '../src/savefile';
-import { newState } from '../src/sim';
+import { newState, step } from '../src/sim';
 import { runToDay } from './monthstats';
 
 test('运料货车到厂前，建筑卡显示等待，厂内产量为零', async ({ page, game }) => {
   const city = new City(MAP_SIZE), sim = newState(7), y = 124;
   sim.cityName = '到货验收';
-  for (let x = 97; x <= 159; x++) city.roads[y*city.size+x] = 1;
-  city.place('highrise', 98, y-2, 0, 0, { w: 2, d: 2, floors: 4 });
-  city.place('farm', 98, y+1, 0, 0, { w: 2, d: 2, floors: 1 });
-  const mill = city.place('factory', 154, y+1, 0, 0, { w: 2, d: 2, floors: 1 })!;
+  for (let x = 120; x <= 137; x++) city.roads[y*city.size+x] = 1;
+  city.place('highrise', 126, y-2, 0, 0, { w: 2, d: 2, floors: 4 });
+  city.place('farm', 126, y+1, 0, 0, { w: 2, d: 2, floors: 1 });
+  const mill = city.place('factory', 132, y+1, 0, 0, { w: 2, d: 2, floors: 1 })!;
+  step(city, sim);
   await game.boot();
   await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   await game.openSettings();
@@ -24,12 +25,11 @@ test('运料货车到厂前，建筑卡显示等待，厂内产量为零', async
   await game.clickTile(mill.x+1, mill.y+1);
   const delivery = page.locator('#building-card [data-raw-delivery]');
   await expect(delivery).toBeVisible();
-  await runToDay(page, 1);
   await expect(delivery).toContainText('等货车到厂');
   await expect(delivery).toContainText('已产 0');
   expect(await game.dc(d => d.sim.food.local)).toBe(0);
-  await expect.poll(() => game.dc(d => d.vehicleSpots.some((v: { kind: string; x: number }) => v.kind === 'truck' && v.x >= 98 && v.x < 154))).toBe(true);
-  await runToDay(page, 3);
+  await expect.poll(() => game.dc(d => d.vehicleSpots.some((v: { kind: string; x: number }) => v.kind === 'truck' && v.x >= 126 && v.x <= 128.5))).toBe(true);
+  await runToDay(page, 4);
   await expect.poll(() => game.dc(d => d.sim.food.local)).toBeGreaterThan(0);
   await expect(delivery).toContainText(/已产 [1-9]/);
 });

@@ -41,7 +41,7 @@ test('export → import gives back the same city and state, and both replay the 
  assert.equal(typeof text, 'string'); assert.match(text, /"\$bytes":/, 'typed arrays are base64, not number lists');
  const monthStatsSize = JSON.stringify(g.sim.monthStats).length;
  assert.ok(monthStatsSize < 20_000, `compact monthly statistics (${monthStatsSize} chars)`);
- assert.ok(text.length - monthStatsSize < 410_000, `compact file including the truck routes but excluding monthly statistics (${text.length} chars total)`);
+ assert.ok(text.length - monthStatsSize < 470_000, `compact file including the longer queue of in-flight truckloads (${text.length} chars total)`);
  assert.ok(back.city.roads instanceof Uint8Array && back.city.zones instanceof Uint8Array);
  assert.deepEqual(back.city, { ...g.city, version: 1 });
  assert.deepEqual(back.sim, g.sim); assert.equal(back.savedAt, g.savedAt);
@@ -278,7 +278,7 @@ for (const changedFreight of [false, true]) {
    const live = host.advance().analysis, loaded = resumed.advance().analysis;
    if (i < 2) assert.equal(live.traffic.employment.filled, first.traffic.employment.filled);
    if (i === 0) {
-    const tile = y*city.size+16;
+    const tile = y*city.size+1;
     assert.equal(live.freight.flow[tile] !== first.freight.flow[tile], changedFreight);
    }
    assert.deepEqual(loaded.traffic.employment, live.traffic.employment);
