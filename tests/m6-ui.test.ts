@@ -134,7 +134,7 @@ test('explainDemand mentions jobs, tax and happiness drivers', () => {
  const r = explainDemand(1, c, taxes, 0.3, d);
  assert.match(r.title, /住宅/);
  assert.ok(r.lines.some(l => /岗位|就业/.test(l)));
- assert.ok(r.lines.some(l => /税率/.test(l)));
+ assert.ok(r.lines.some(l => /住宅税档位/.test(l)));
  assert.ok(r.lines.some(l => /满意度/.test(l)));
  const com = explainDemand(2, c, taxes, 0.5, d);
  assert.ok(com.lines.some(l => /客流|商业/.test(l)));
