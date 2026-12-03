@@ -489,7 +489,9 @@ export function clearForUtility(ctx: RemodelCtx): Edit | undefined {
  for (const kind of ['utility', 'powerplant', 'windmill', 'solar'] as const) {
   if (!canUse(ctx.sim, kind)) continue;
   if (!ctx.sim.free && ctx.sim.money < facilityInfo(kind).cost + SERVICES.utility.upkeep) continue;
-  const edit = clearForSite(ctx, kind, cx, cy);
+  const edit = clearForSite(ctx, kind, cx, cy, {
+   siteFilter: ctx.utilitySiteFilter && (({ x, y }) => ctx.utilitySiteFilter!(y * ctx.n + x)),
+  });
   if (edit) return edit;
  }
 }

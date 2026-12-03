@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, ZONE_OF, housesPeople, type Zone } from '../src/core';
+import { City, WATER, ZONE_OF, housesPeople, type Zone } from '../src/core';
 import {
  GROW_MIN_DEMAND, POLLUTED_LOT, POLLUTION_EMISSIONS, ROAD_REACH, SERVICES,
  analyze, demandOf, newState, step, type Analysis, type SimState,
@@ -607,6 +607,24 @@ test('E2E scenario 4 (clearForUtility): autoStep clears obstacle for utility pla
  assert.ok(applyEdit(city, sim, r1.edit).ok);
  const r2 = autoStep(city, sim);
  assert.ok('edit' in r2 && r2.edit.t === 'service' && r2.edit.kind === 'utility', `expected utility, got ${JSON.stringify(r2)}`);
+});
+
+test('autoStep does not clear a utility site in a different network from the shortage', () => {
+ const city = new City(32), sim = newState();
+ sim.money = 10000; sim.demand = { r: 1, c: 0, i: 0 };
+ city.terrain.fill(WATER);
+ for (const y of [8, 24]) {
+  city.terrain.fill(0, y * 32, (y + 1) * 32);
+  addRoadLine(city, 0, y, 31, y);
+ }
+ city.terrain[7 * 32 + 8] = 0;
+ city.zones[7 * 32 + 8] = 1;
+ for (const y of [22, 23]) for (const x of [3, 4, 12, 13]) city.terrain[y * 32 + x] = 0;
+ assert.ok(city.place('utility', 3, 22, 1));
+ assert.ok(city.place('shop', 12, 22, 1, 0, { w: 2, d: 2, floors: 1 }));
+
+ const planned = autoStep(city, sim);
+ assert.ok('pause' in planned, JSON.stringify(planned));
 });
 
 test('E2E scenario 5 (clearForSite): autoStep clears trees for essential police station and builds it', () => {
