@@ -257,7 +257,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   },
   {
    id: 'fares', kind: 'income', label: zh('公交车费'), amount: detail.fares, spark: spark(d => d.fares),
-   items: [{ label: zh('乘客车票收入'), meta: zh('按结算时的客流和票价计入'), amount: detail.fares }],
+   items: [{ label: zh('乘客车票收入'), meta: zh('每天按当天的客流和票价计入'), amount: detail.fares }],
   },
   {
    id: 'rewards', kind: 'income', label: zh('奖励'), amount: detail.rewards, spark: spark(d => d.rewards),
@@ -381,7 +381,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: Analysis | null
   const label = fundingExpenseLabel(key), amount = detail.funding?.[key] ?? 0, history = spark(d => d.funding?.[key] ?? 0);
   if (amount > 0 || history.some(v => v > 0)) expenseRows.push({
    id: `funding-${key}`, kind: 'expense', label, amount, spark: history,
-   items: [{ label, meta: zh('按实际补贴或拨款结算'), amount }],
+   items: [{ label, meta: key === 'fare' ? zh('每天按当天的票价计算补贴') : zh('按实际补贴或拨款结算'), amount }],
   });
  }
 

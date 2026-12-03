@@ -7,6 +7,7 @@ import { analyze, step } from '../src/sim';
 import { FARE, type Funding } from '../src/funding';
 import { MODES, TRANSIT, countTransitDay, noTransitBook, settledTransitFares, journeyFare, fareRidership, transitFares, planTransit, Seats, type ModeKind } from '../src/transit';
 import { ledgerReport } from '../src/ledger';
+import { lang, messageIn } from '../src/i18n';
 import { lineListHtml } from '../src/transitui';
 import { transitRows } from '../src/inspect';
 import { decodeSaveFile, encodeSaveFile, migrate, readSave, SAVE_VERSION, toStored } from '../src/savefile';
@@ -99,6 +100,9 @@ test('monthly fares and subsidy use sampled days including days without service,
  assert.equal(sim.ledger.fares, expected.income);
  assert.equal(sim.ledger.funding?.fare, expected.subsidy);
  assert.equal(sim.history.at(-1)?.detail?.fares, expected.income);
+ const report = ledgerReport(city, sim, final.analysis);
+ assert.equal(report.incomeRows.find(r => r.id === 'fares')?.items[0].meta, messageIn(lang, '每天按当天的客流和票价计入'));
+ assert.equal(report.expenseRows.find(r => r.id === 'funding-fare')?.items[0].meta, messageIn(lang, '每天按当天的票价计算补贴'));
  assert.deepEqual(sim.book, { r: 0, b: 0, w: 0, days: 0, ...noTransitBook() });
 });
 
