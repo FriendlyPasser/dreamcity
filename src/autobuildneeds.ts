@@ -32,6 +32,8 @@ export type AutoCtx = {
 };
 type Chore = (city: City, sim: SimState) => Edit | undefined;
 
+// #270: cash above RICH_HEAL may carry a small monthly deficit for coverage, as long as it lasts RICH_HEAL_MONTHS.
+const RICH_HEAL = 10000, RICH_HEAL_MONTHS = 36;
 const SPARE = 1500, KEEP = 50, MAX_AUTO_LOANS = 2, RETRY_DAYS = 30, LOW_COVER = .2, MIN_UNCOVERED = 4;
 const RICH = 40000, POOR = 3000, FUND_SURPLUS = 300, LEAN_BUDGET = .8, MAX_TAX = BASE_TAX+4, MIN_TAX = BASE_TAX-2, RICH_BUDGET = 1.2;
 const AVENUE = 3, JAMMED = 1.3, RUN = 12;
@@ -221,7 +223,7 @@ function build(c: AutoCtx, kind: Facility, tx: number, ty: number, opts: BuildOp
  // *new* upkeep the build adds. Still refuse a realized deficit (1j).
  const realized = c.sim.lastIncome - c.sim.lastUpkeep;
  const richHeal = !!opts.coverHeal && shouldHealCoverage(c) && c.sim.pop >= 400
-  && realized >= 0 && c.sim.money > 10000;
+  && c.sim.money > RICH_HEAL && realized >= -(c.sim.money - RICH_HEAL) / RICH_HEAL_MONTHS;
  const pay = richHeal ? c.sim.money - c.reserve - SPARE : money;
  const healRunway = richHeal
   && pay >= cost
@@ -609,6 +611,28 @@ const CLEARABLE_UNIQUE = new Set<Facility>([
  'lighthouse', 'dock', 'pier', 'gallery', 'powerplant', 'university', 'tvtower', 'airport',
 ]);
 
+// Where a depot goes: beside the first avenue, or pave one first (an Edit) when the treasury can carry the depot after it.
+function depotAt(c: AutoCtx, heal: boolean): Point | Edit | undefined {
+ const av = c.roads.find(i => c.city.roads[i] === AVENUE);
+ if (av !== undefined) return { x: av % c.n, y: (av / c.n) | 0 };
+ const dep = facilityInfo('depot');
+ const afford = heal ? c.sim.money - c.reserve - SPARE >= dep.cost : liveSurplus(c) >= dep.upkeep + KEEP && spare(c) >= dep.cost * 0.5;
+ if (c.sim.free || afford) return avenue(c, true);
+}
+
+// #270: goods the freight cap keeps outside the gate leave every home short of shopping (goods ~0.65 in year 20 when
+// no depot stood). While mood is low the catalogue never runs, so a full gate gets its depot here.
+const HELD_SHARE = .03, MAX_DEPOTS = 3;
+export function freightRelief(c: AutoCtx): Edit | 'save' | undefined {
+ const want = c.sim.food.want + c.sim.daily.want + c.sim.appl.want, held = c.a.freight.stats.heldIn;
+ if (held < 1 || held < want * HELD_SHARE || !canUse(c.sim, 'depot' as Unlock)) return;
+ if ((buildingCounts(c.city).get('depot') ?? 0) >= MAX_DEPOTS) return;
+ const at = depotAt(c, true);
+ if (!at) return;
+ if ('t' in at) return at;
+ return build(c, 'depot', at.x, at.y, { coverHeal: true, unique: true, onNoSite: () => clearForSite(c, 'depot', at.x, at.y, {}) });
+}
+
 function catalogue(c: AutoCtx): Edit | 'save' | undefined {
  const have = buildingCounts(c.city);
  const want = new Map<string, number>(), at = centre(c);
@@ -637,16 +661,9 @@ function catalogue(c: AutoCtx): Edit | 'save' | undefined {
    }
    tx = c.n - 3; ty = c.n / 2 - 4;
   } else if (kind === 'depot') {
-   const av = c.roads.find(i => c.city.roads[i] === AVENUE);
-   if (av === undefined) {
-    const dep = facilityInfo('depot');
-    if (c.sim.free || (liveSurplus(c) >= dep.upkeep + KEEP && spare(c) >= dep.cost * 0.5)) {
-     const paved = avenue(c, true);
-     if (paved) return paved;
-    }
-   } else {
-    tx = av % c.n; ty = (av / c.n) | 0;
-   }
+   const at = depotAt(c, false);
+   if (at && 't' in at) return at;
+   if (at) { tx = at.x; ty = at.y; }
   } else if (kind === 'pier') {
    const pf = pierSiteFilter(c);
    tx = pf.tx; ty = pf.ty; siteFilter = pf.siteFilter; fallbackFilter = pf.fallbackFilter;
@@ -971,6 +988,8 @@ export function facilities(c: AutoCtx): Edit | undefined {
  const retire = retireSuperseded(c); if (retire) return retire;
  if (isPowerHold(c)) return;
  if (shouldHealCoverage(c)) {
+  const freight = freightRelief(c);
+  if (freight && freight !== 'save') return freight;
   // 1s never reached 0.60 happiness, so catalogue/upgradeSmall never ran and the
   // city finished year 20 with only small stations. After year 11 (1s's balance
   // already set), prefer one large service — more coverage per upkeep — over

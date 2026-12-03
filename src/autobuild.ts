@@ -1,5 +1,5 @@
 import { zh } from './i18n';
-import { City, ZONE_OF, housesPeople, roadConnected, yuan, specs, type Zone } from './core';
+import { City, ZONE_OF, housesPeople, roadConnected, uses, yuan, specs, type Zone } from './core';
 import { analyze, demandOf, lotBlock, GROW_MIN_DEMAND, POLLUTION_EMISSIONS, ROAD_REACH, SERVICES, utilitySupply, serviceBudget, type AnalysisView, type SimState } from './sim';
 import { landReason, serviceSpot, type Edit } from './edits';
 import { garbagePower } from './garbage';
@@ -126,6 +126,18 @@ function expansion(city:City,sim:SimState,spare:number,distance:(x:number,y:numb
  return best>=0?{t:'expand',block:best}:undefined;
 }
 
+export const ROOMY_HOMES=.7, STALL_MONTHS=12;
+/** Mood rose by less than a point over the last STALL_MONTHS month ends. */
+export function moodStalled(sim:Pick<SimState,'history'>):boolean{
+ const h=sim.history;
+ return h.length>=STALL_MONTHS && h[h.length-1].happiness-h[h.length-STALL_MONTHS].happiness<.01;
+}
+/** Residents over the homes' full capacity. */
+export function homeOccupancy(city:City):number{
+ let cap=0,res=0;
+ for(const b of city.buildings.values()){const r=uses(b).r;if(!r)continue;cap+=r;res+=r*(b.occ??1);}
+ return cap?res/cap:1;
+}
 export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='standard', analysis?:AnalysisView): { edit: Edit } | AutoPause {
  const chore=first(CHORES,city,sim);
  if(chore)return {edit:chore};
@@ -168,9 +180,14 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  const safe=(patch:number[])=>needsUtility || zones.some(z=>patch.every(i=>!unsafeFor(z)?.[i]));
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
  const holdLots=sim.money>10000 && sim.pop>=400 && shouldHealCoverage({sim}) && hasCoverageGap({city,sim,a,n,distance});
+ // #270: home occupancy follows mood, so while mood is low and homes stand far emptier than they could be, more home lots
+ // only spread the same residents thinner across the stations. Jobs and shops still zone. A year of flat mood lets homes zone
+ // again: the hold is not paying off, and a town that cannot afford stations needs the rent (plain-2 froze at 2,100 people).
+ const holdHomes=shouldHealCoverage({sim}) && sim.pop>=400 && homeOccupancy(city)<ROOMY_HOMES && !moodStalled(sim);
  const canZone=roads.length>0 && !holdLots && !freshStreet;
  const zoneSite=(powered:boolean)=>{
   for(const z of zoneOrder){
+   if(holdHomes && housesPeople(z)){recordSkip(city,`zone:${z}`,{kind:'condition',code:'roomyHomes',have:Math.round(homeOccupancy(city)*100),need:ROOMY_HOMES*100});continue;}
    let best=-1,score=Infinity;
    const unsafe=unsafeFor(z);
    for(let i=0;i<n*n;i++){

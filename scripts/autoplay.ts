@@ -51,6 +51,7 @@ export function formatSkip(reason: SkipReason | undefined): string {
     case 'noAvenueRun': return '条件不满足（公交线未经过连续 3 格大道）';
     case 'noTransitLine': return '条件不满足（无运行线路）';
     case 'transitLoad': return `条件不满足（线路最高满载 ${h}% < ${n}%）`;
+    case 'roomyHomes': return `条件不满足（住宅入住 ${h}% < ${n}%，先补服务让现有住宅住满）`;
     case 'landValueMin': return `条件不满足（住宅地价 ${h} >= 低密阈值 ${n}）`;
     case 'noClaims': return '条件不满足（扩张名额已用完）';
     case 'openLandLeft': return '条件不满足（已开放区尚有可建空地）';
@@ -171,7 +172,7 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
    const realized = sim.lastIncome - sim.lastUpkeep;
    const live = sim.lastIncome - Math.max(sim.lastUpkeep, projectedUpkeep(city, sim, a));
    const books = sim.day % 360 === 0 ? ` 账 维护${Math.round(sim.lastUpkeep)} 收入${Math.round(sim.lastIncome)} 实余${Math.round(realized)} 结余${Math.round(live)}` : '';
-   quarters.push(`d${sim.day} 人口 ${sim.pop} 资金 ${Math.round(sim.money)} 水电 ${u.demand}/${u.capacity} 幸福 ${sim.happiness.toFixed(2)} 通勤 ${sim.commute.toFixed(1)} ${lastMood.text} 需求 ${['r', 'c', 'i'].map(k => k+(sim.demand as Record<string, number>)[k].toFixed(2)).join(' ')}${books}`);
+   quarters.push(`d${sim.day} 人口 ${sim.pop} 资金 ${Math.round(sim.money)} 水电 ${u.demand}/${u.capacity} 幸福 ${sim.happiness.toFixed(2)} 通勤 ${sim.commute.toFixed(1)} ${lastMood.text} 货运受阻 ${Math.round(sim.freight.heldIn)} 需求 ${['r', 'c', 'i'].map(k => k+(sim.demand as Record<string, number>)[k].toFixed(2)).join(' ')}${books}`);
   }
  }
  const unlocked = (f: string) => UNLOCKS.includes(f as Unlock) ? canUse(sim, f as Unlock) : !NEEDS[f as keyof typeof NEEDS] || canUse(sim, NEEDS[f as keyof typeof NEEDS]!);
