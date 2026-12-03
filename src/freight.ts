@@ -67,7 +67,7 @@ export function outsideWater(city: City) {
  for (let h = 0; h < q.length; h++) for (const j of neighbours(q[h], n)) visit(j);
  return outside;
 }
-export const outsideShore = (city: City, x: number, y: number, w: number, d: number, water = outsideWater(city)) =>
+export const outsideShore = (city: City, x: number, y: number, w: number, d: number, water: Uint8Array = outsideWater(city)) =>
  sideTouches(x, y, w, d, (rx, ry) => city.inside(rx, ry) && !!water[ry*city.size+rx] && !city.road(rx, ry));
 export function freightFrontage(city: City, kind: FreightKind, x: number, y: number, w: number, d: number, rank?: (road: number) => number) {
  let road = -1, best = -1;
