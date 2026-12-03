@@ -187,6 +187,7 @@ test('building card: the top problem is glanceable and calculations stay collaps
  const home = c.place('home', 10, 14, 0, 0)!;
  home.occ = 1;
  home.age = [1, 0, 0];
+ c.place('home', 20, 14);
  for (const [kind, x, y] of [['utility', 6, 14], ['police', 8, 14], ['fire', 12, 14], ['clinic', 14, 14], ['park', 16, 14], ['shop', 18, 14]] as const) {
   const b = c.place(kind, x, y, 0, 0)!;
   b.occ = 1;

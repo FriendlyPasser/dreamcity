@@ -41,8 +41,10 @@ function inland(c: City, id: 'smoke' | 'academy' | 'spring') {
   if (id!=='spring') home.occ = id==='smoke' ? .7 : .8;
  }
  if (id === 'smoke') {
+  lot(c,'home',m-14,m+1).occ = .7;
   road(c,m-12,m-9,m+10,m-9);
-  for (const x of [-10,-7,3]) lot(c,'factory',m+x,m-11);
+  for (const x of [-10,-7]) lot(c,'factory',m+x,m-11).occ = .7;
+  lot(c,'factory',m+3,m-11);
   lot(c,'factory',m,m-3); lot(c,'landfill',m+13,m-4);
   lot(c,'hospital',m+11,m+6); lot(c,'clinic',m-11,m+6); lot(c,'school',m+4,m+6);
   lot(c,'park',m-8,m+3); lot(c,'park',m+8,m+2);
@@ -78,7 +80,7 @@ function archipelago(c: City) {
   lot(c,'home',left+6,m+1).occ = .8;
   lot(c,'shop',left+7,m-1); lot(c,'park',left+3,m+1);
   road(c,left+2,m,left+2,m+5);
-  lot(c,'farm',left+6,m-4); lot(c,'factory',left,m+4);
+  lot(c,'farm',left+6,m-4).occ = .3; lot(c,'factory',left+4,m-4);
   lot(c,'fire',left+3,m+4); lot(c,'police',left+8,m-3);
   lot(c,'shop',left+9,m-1); lot(c,'school',left+8,m+1);
   lot(c,'garbage',left+10,m+1); lot(c,'clinic',left+10,m-3);

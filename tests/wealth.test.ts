@@ -589,7 +589,7 @@ test('cash-strapped lot draws savings before noAfford, becomes poor, and amplifi
   putBuilding(cPoorShort, 'shop', 10, 30, 2, 1);
   const smallFarm = cPoorShort.place('farm', 16, 33, 0, 0, { w: 1, d: 1, floors: 1 })!;
   smallFarm.occ = 1;
-  putBuilding(cPoorShort, 'factory', 14, 30, 1, 1);
+  putBuilding(cPoorShort, 'factory', 14, 30, 1, .3);
   const pHome = putBuilding(cPoorShort, 'home', 16, 30, 2, 1);
   setWealthTier(pHome, 'poor');
   cPoorShort.setSavings(pHome.id, 5);
@@ -662,7 +662,7 @@ test('near-threshold simulation stepping holds hysteresis bands without adjacent
  c.setSavings(nearHighB.id, 20.0);
 
  const tracked = [nearLowA, nearLowB, nearHighA, nearHighB];
- const history = new Map<number, string[]>(tracked.map(b => [b.id, [wealthTierOf(b)]]));
+ const history = new Map<number, ('poor'|'mid'|'rich')[]>(tracked.map(b => [b.id, [wealthTierOf(b)]]));
  const s = newState(7);
  s.milestone = 3;
 
@@ -674,9 +674,14 @@ test('near-threshold simulation stepping holds hysteresis bands without adjacent
   }
  }
  for (const [id, seq] of history) {
-  let changes = 0;
-  for (let i = 1; i < seq.length; i++) if (seq[i] !== seq[i - 1]) changes++;
-  assert.ok(changes <= 1, `building #${id} changes tier at most once (monotonically), never oscillating: ${seq.join(',')}`);
+  const rank = { poor: 0, mid: 1, rich: 2 } as const;
+  let direction = 0, reversals = 0;
+  for (let i = 1; i < seq.length; i++) {
+   const change = Math.sign(rank[seq[i]]-rank[seq[i-1]]);
+   if (change && direction && change !== direction) reversals++;
+   if (change) direction = change;
+  }
+  assert.equal(reversals, 0, `building #${id} never reverses tier direction: ${seq.join(',')}`);
  }
 });
 

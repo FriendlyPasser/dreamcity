@@ -454,15 +454,17 @@ function copyTrafficBuffers(t: Traffic): Traffic {
  return { ...t, flow: t.flow.slice(), cost: t.cost.slice(), transit: { ...t.transit, segments: t.transit.segments.map(v => v.slice()) } };
 }
 const trafficResidents = (b: Building) => uses(b).r*occOf(b);
-function farmRawActivity(city: City, filled: ReadonlyMap<number, number>) {
- let activity: Map<number, number> | undefined;
+function staffing(city: City, filled: ReadonlyMap<number, number>) {
+ let shares: Map<number, number> | undefined;
  for (const b of city.buildings.values()) {
-  if (b.kind !== 'farm') continue;
+  if (!offersJobs(ZONE_OF[b.kind])) continue;
+  const capacity = uses(b).c+uses(b).i;
+  if (!capacity) continue;
   const workers = Math.min(filled.get(b.id) ?? 0, jobsOf(b));
-  const share = workers/uses(b).i;
-  if (share === 0 || share !== occOf(b)) (activity ??= new Map()).set(b.id, share);
+  const share = workers/capacity;
+  if (share === 0 || share !== occOf(b)) (shares ??= new Map()).set(b.id, share);
  }
- return activity;
+ return shares;
 }
 function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, day: number, access: Int32Array, comp: ReturnType<typeof roadComponents>, plan: TransitPlan, base: Float32Array, visitors: Trip[], fare: Funding['fare'], canImport: boolean): Traffic {
  const prev = cache.commute;
@@ -942,7 +944,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  // of money, so shops and imports follow what residents buy.
  const tChains20 = timing ? performance.now() : 0;
  // Freight estimates guide commuters' routes. The harvest and shipments use the workers who actually got there.
- const rawActivity = farmRawActivity(city, traffic.employment.filled);
+ const staffed = staffing(city, traffic.employment.filled);
  const prevBooks = denseCache?.chainBooks, prevAfford = denseCache?.affordability;
  const policies = denseCache ? [taxes.c, ...IND_TAX_KEYS.map(k => indRate(taxes, k)), ...RES_TAX_KEYS.map(k => resRate(taxes, k)), ...FUNDING_KEYS.map(k => funding[k])].join('|') : '';
  let bal: Chains<ChainBalance>, econ: Economy, touristTax: number, airPremium: number;
@@ -950,14 +952,14 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
     && prevBooks.policies === policies && changes?.homesMatch && samePayroll(prevBooks.traffic, traffic)) {
   ({ balance: bal, econ, touristTax, airPremium } = prevBooks);
  } else {
-  const available = rawActivity
-   ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads, received.stock, rawActivity)
+  const available = staffed
+   ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads, received.stock, staffed)
    : first;
   const budgets = homeBudgets(city, traffic.employment, available, taxes, funding.childcare);
   bal = available;
   if (budgets.afford.size) {
    bal = prevAfford?.first === available && sameAffordability(budgets.afford, prevAfford.shares) ? prevAfford.balance
-    : balanceChains(city, truckComp, truckAccess, gateOk, canImport, budgets.afford, nets, garbage.raw, localRoads, received.stock, rawActivity);
+    : balanceChains(city, truckComp, truckAccess, gateOk, canImport, budgets.afford, nets, garbage.raw, localRoads, received.stock, staffed);
    if (denseCache && bal !== prevAfford?.balance) denseCache.affordability = { first: available, shares: budgets.afford, balance: bal };
   } else if (denseCache) denseCache.affordability = undefined;
   econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend, plan, access, traffic.transit.lines);
@@ -974,10 +976,10 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   layers = chainLayers(city, bal, nets);
   if (denseCache) denseCache.chainLayers = keepLayers ? layers : undefined;
  }
- const trucks = rawActivity
+ const trucks = staffed
   ? freightFlow(city, CHAINS.map(k => bal[k.id]), truckAccess, truckComp, nets, frontages, ports, { flow: received.flow, trucks: received.truckCount })
   : estimatedTrucks;
- if (rawActivity) for (let i = 0; i < N; i++) trucks.flow[i] += garbage.flow[i];
+ if (staffed) for (let i = 0; i < N; i++) trucks.flow[i] += garbage.flow[i];
  const freight: FreightInfo = { ...trucks, stats: { ...layers.stats, trucks: trucks.stats.trucks }, cargo: layers.cargo };
  const trade = { ...layers.trade, exports: layers.trade.exports+airPremium };
  const supply = keepLayers ? layers.supply.slice() : layers.supply, supplyDaily = keepLayers ? layers.supplyDaily.slice() : layers.supplyDaily, supplyAppl = keepLayers ? layers.supplyAppl.slice() : layers.supplyAppl;
@@ -1089,8 +1091,8 @@ export function seedRawSupplies(city: City, s: SimState) {
  const comp = roadComponents(city, motorRoad), access = roadAccess(city, ROAD_REACH, motorRoad);
  const { nets, ports } = connectedFreight(city, comp), empty = noRawFreight();
  const traffic = computeTraffic(city, roadAccess(city, ROAD_REACH), trafficResidents);
- const rawActivity = farmRawActivity(city, traffic.employment.filled);
- const balance = balanceChains(city, comp, access, road => nets.has(comp[road]), s.money > 0, undefined, nets, undefined, undefined, undefined, rawActivity);
+ const staffed = staffing(city, traffic.employment.filled);
+ const balance = balanceChains(city, comp, access, road => nets.has(comp[road]), s.money > 0, undefined, nets, undefined, undefined, undefined, staffed);
  const dispatch = sendRaw(city, receiveRaw(city, empty, access, comp, false), empty.nextId, balance, access, comp, ports);
  s.rawFreight = seedRawFreight(city, dispatch.trucks);
 }

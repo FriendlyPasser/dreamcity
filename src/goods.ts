@@ -63,14 +63,14 @@ type RoleBuilding = Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age'
 export function chainRole(k: Commodity, b: RoleBuilding): ChainRole {
  return chainRoleOf(k, b, ZONE_OF[b.kind], uses(b), b.occ ?? 1, readAge(b));
 }
-function chainRoleOf(k: Commodity, b: RoleBuilding, z: number, u: ReturnType<typeof uses>, o: number, age: ReturnType<typeof readAge>, rawActivity = o): ChainRole {
+function chainRoleOf(k: Commodity, b: RoleBuilding, z: number, u: ReturnType<typeof uses>, o: number, age: ReturnType<typeof readAge>, staffing = o): ChainRole {
  const ageScale = k.ageWeights ? dotAge(age, k.ageWeights) : 1;
  const homeScale = k.homes.includes(z) ? (k.id === 'appl' ? applianceWealthScale(z, wealthTierOf(b)) : 1) : 0;
  return {
   need: homeScale*u.r*o*k.perPerson*ageScale,
-  raw: k.raw && z===k.raw.zone ? b.w*b.d*k.raw.perTile*rawActivity : 0,
-  proc: z===k.proc.zone ? u.i*o*k.proc.perJob : 0,
-  retail: u.c*o*k.retailPerJob,
+  raw: k.raw && z===k.raw.zone ? b.w*b.d*k.raw.perTile*staffing : 0,
+  proc: z===k.proc.zone ? u.i*staffing*k.proc.perJob : 0,
+  retail: u.c*staffing*k.retailPerJob,
  };
 }
 export type ChainBalance = {
@@ -98,9 +98,9 @@ export type NetFreight = { cap: number; ship: number };
 // freight (#103 step 4): per road component, its freight cap and discount; a network not listed trades without a cap. Every
 // chain on a network shares its cap: when the day's imports (goods and raw material) are more than the cap, each is cut by the
 // same share, and the same for exports.
-// rawActivity: per-site share of raw production capacity after assigning workers. Without a reading, use occupancy.
+// staffing: per-workplace share of production capacity after assigning workers. Without a reading, use occupancy.
 export type LocalRoads = { comp: Int32Array; access: Int32Array };
-export function economy(chains: readonly Commodity[], city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>, extraRaw?: ExtraRaw, localRoads?: LocalRoads, delivered?: ExtraRaw, rawActivity?: ReadonlyMap<number, number>): ChainBalance[] {
+export function economy(chains: readonly Commodity[], city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>, extraRaw?: ExtraRaw, localRoads?: LocalRoads, delivered?: ExtraRaw, staffing?: ReadonlyMap<number, number>): ChainBalance[] {
  const index = new Map<number, number>(), nets: { comp: number; outside: boolean }[] = [];
  const supplement: number[][] = [], stock: number[][] = [];
  const out: ChainBalance[] = chains.map(() => ({ groups: [], stats: noChain(), group: new Map(), share: new Map(), role: new Map(), made: new Map(), orders: new Map() }));
@@ -109,12 +109,12 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  for (const id of ids) {
   const b = city.buildings.get(id)!, z = ZONE_OF[b.kind], extra = extraRaw?.get(id);
   if (!z && !extra) continue;
-  const u = uses(b), age = readAge(b), o = b.occ ?? 1, activity = rawActivity?.get(id);
+  const u = uses(b), age = readAge(b), o = b.occ ?? 1, activity = staffing?.get(id);
   let active = false;
   for (let k = 0; k < chains.length; k++) {
    const chain = chains[k], r = chainRoleOf(chain, b, z, u, o, age, activity);
    r.raw += extra?.[chain.id as ChainId] ?? 0;
-   const used = !!(r.need || r.raw || r.proc || r.retail) || (activity !== undefined && chain.raw?.zone === z);
+   const used = !!(r.need || r.raw || r.proc || r.retail) || (activity !== undefined && (chain.raw?.zone === z || chain.proc.zone === z || u.c > 0));
    roles[k] = used ? r : undefined; active ||= used;
   }
   if (!active) continue;

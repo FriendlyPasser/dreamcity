@@ -36,6 +36,7 @@ test('university: 5000 unlock, 4×4 frontage, cost, one per city with coordinate
 });
 test('university: bounded 20% tech output, no bonus without campus or when its frontage is removed', () => {
  const { c, s } = street(); const lab = c.place('lab', 30, 21)!;
+ c.place('home', 30, 18, 0, 0, { w: 2, d: 2, floors: 2 });
  seedRawSupplies(c, s);
  const before = analyze(c, s).appl, capacity = before.role.get(lab.id)!.proc;
  assert.ok(before.stats.local > 0);
@@ -65,7 +66,7 @@ test('university absent: the demo has a stable daily fingerprint', () => {
    for (const ch of value) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
   }
   // Re-pinned: residential floor upgrades keep headcount (new rooms fill via newcomers). Was { hash: 245989885, pop: 831, money: 30433, rng: -1683171937 }.
-  assert.deepEqual({ hash, pop: s.pop, money: s.money, rng: s.rng }, { hash: 3005705103, pop: 828, money: 30188, rng: 140843840 });
+  assert.deepEqual({ hash, pop: s.pop, money: s.money, rng: s.rng }, { hash: 4239603381, pop: 826, money: 30181, rng: -1258158043 });
  } finally { FESTIVAL.effects = true; }
 });
 test('university: local shop custom falls linearly, outside ten tiles and disconnected campus unchanged', () => {

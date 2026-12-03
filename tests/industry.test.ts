@@ -16,8 +16,9 @@ import { SimHost, analysisBuffers, type Snapshot, type FromHost } from '../src/s
 import { LAYERS } from '../src/tools';
 
 const input = (a: Analysis | null, s: SimState) => ({ food: { bal: a?.food, stats: s.food }, daily: { bal: a?.daily, stats: s.daily }, appl: { bal: a?.appl, stats: s.appl } });
-function run(plan: Parameters<typeof industryDistrict>[0], days = 40) {
+function run(plan: Parameters<typeof industryDistrict>[0], days = 40, setup?: (sim: SimState) => void) {
  const { city, sim } = industryDistrict(plan);
+ setup?.(sim);
  let a = analyze(city, sim);
  for (let d = 0; d < days; d++) a = step(city, sim).analysis;
  return { city, sim, a, rows: industryRows(input(a, sim)) };
@@ -100,12 +101,12 @@ test('supply layers: the worker sends them as transferable buffers', () => {
  assert.ok(a.supplyDaily.some(v => v >= 0) && a.supplyAppl.some(v => v >= 0));
 });
 test('building cards: a home says what it wants and gets; a shop where its goods come from; a workshop its raw material and buyers', () => {
- const imp = run('imports'), self = run('self', 45);
+ const imp = run('imports'), self = run('self', 45, sim => { for (const stock of sim.rawFreight.stock) stock.materials.appl = 0; });
  const home = inspectBuilding(self.city, self.sim, self.a, byKind(self.city, 'highrise')[0]);
  assert.match(home.books[0][1], /^每天 ¥[\d.,]+（工资 ¥[\d.,]+）· 交税/);
  assert.match(home.food!.value, /^想买 \d+ 份\/天 · 买到 \d+%/); assert.match(home.goods[0].value, /^想买 \d+ 件\/天/);
  const row = (r: [string, string][], k: string) => r.find(([l]) => l === k)?.[1];
- const shopImp = imp.sim.buildingMonth!.reports[byKind(imp.city, 'shop')[0].id].books, shopSelf = self.sim.buildingMonth!.reports[byKind(self.city, 'shop')[0].id].books;
+ const shopImp = byKind(imp.city, 'shop').map(b => imp.sim.buildingMonth!.reports[b.id].books).find(books => row(books, '货从哪里来'))!, shopSelf = self.sim.buildingMonth!.reports[byKind(self.city, 'shop')[0].id].books;
  assert.ok(row(shopImp, '上月营业额') && row(shopImp, '上月利润'));
  assert.match(row(shopImp, '货从哪里来')!, /食品 城外；家具杂货 城外/);
  assert.match(row(shopSelf, '货从哪里来')!, /食品 本地；家具杂货 本地；电器 本地/);
@@ -147,7 +148,8 @@ test('finance drawer: trade by commodity adds up to the day\'s trade, at each ne
 test('finance drawer: airport premium belongs to daily appliance exports and agrees with the monthly books', () => {
  const city = new City(64), sim = newState(9);
  for (let x = 0; x < 64; x++) city.roads[20*64+x] = 1;
- city.place('lab', 30, 21); const airport = city.place('airport', 8, 21)!;
+ city.place('lab', 30, 21); city.place('home', 30, 18, 0, 0, { w: 2, d: 2, floors: 2 });
+ const airport = city.place('airport', 8, 21)!;
  seedRawSupplies(city, sim);
  sim.day = 29; const a = step(city, sim).analysis;
  const ordinary = tradeByChain(input(a, sim)), premium = a.trade.exports-tradeNets(a).exports;

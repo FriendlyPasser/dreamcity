@@ -36,9 +36,9 @@ export const APPL_CHAIN: Commodity = {
 export type Chain = Commodity & { id: ChainId };
 export const CHAINS = [FOOD_CHAIN, DAILY_CHAIN, APPL_CHAIN] as readonly Chain[];
 export type Chains<T> = Record<ChainId, T>;
-export function balanceChains(city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>, extraRaw?: ExtraRaw, localRoads?: LocalRoads, delivered?: ExtraRaw, rawActivity?: ReadonlyMap<number, number>): Chains<ChainBalance> {
+export function balanceChains(city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>, extraRaw?: ExtraRaw, localRoads?: LocalRoads, delivered?: ExtraRaw, staffing?: ReadonlyMap<number, number>): Chains<ChainBalance> {
  const chains = workingUniversity(city) ? [FOOD_CHAIN, DAILY_CHAIN, { ...APPL_CHAIN, proc: { ...APPL_CHAIN.proc, perJob: APPL_CHAIN.proc.perJob*(1+UNIVERSITY.output) } }] : CHAINS;
- const [food, daily, appl] = economy(chains, city, comp, access, gate, canImport, afford, freight, extraRaw, localRoads, delivered, rawActivity);
+ const [food, daily, appl] = economy(chains, city, comp, access, gate, canImport, afford, freight, extraRaw, localRoads, delivered, staffing);
  return { food, daily, appl };
 }
 // The day's trade money, network by network at each network's freight discount (#103 step 4): what the city's shops and workshops paid.

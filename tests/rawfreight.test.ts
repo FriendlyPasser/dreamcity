@@ -111,6 +111,7 @@ test('imported parts travel to the technology park and cannot produce electronic
  const city = new City(64), state = newState(7), row = 20*city.size;
  for (let x = 0; x <= 50; x++) city.roads[row+x] = 1;
  const lab = city.place('lab', 2, 21)!;
+ city.place('home', 2, 18, 0, 0, { w: 2, d: 2, floors: 2 });
  const first = step(city, state).analysis;
  assert.ok(first.appl.stats.rawIn > 0);
  assert.equal(first.appl.stats.local, 0);

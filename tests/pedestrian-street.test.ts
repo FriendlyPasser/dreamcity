@@ -98,6 +98,7 @@ test('only motor roads deliver raw material, and disconnected promenade district
  city.roads.fill(4, at(2), at(24));
  const home = city.place('home', 18, 17)!, shop = city.place('shop', 21, 17)!;
  const factory = city.place('factory', 3, 17)!, farm = city.place('farm', 6, 17)!;
+ city.place('home', 3, 14); city.place('home', 6, 14); city.place('home', 9, 14);
  const connected = analyze(city, sim).food;
  assert.equal(connected.share.get(home.id), 0, 'a walkable connection alone cannot deliver to the factory');
  assert.equal(connected.stats.imported, 0);
