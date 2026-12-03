@@ -591,11 +591,20 @@ function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, b: B
 export function rawDeliveryRows(b: Building, a: Analysis | null): string {
  if (!a) return '';
  const waiting = a.rawInTransit.get(b.id), rows: string[] = [];
+ let active = 0;
+ const shortages: string[] = [];
  for (const [i, k] of CHAINS.entries()) {
   const bal = a[k.id];
   if (!bal.role.get(b.id)?.proc) continue;
   const line = chainLine(k, i, bal, b, () => {}, undefined, undefined, waiting?.[k.id]);
-  if (line) rows.push(`<div class="stat"><span>${line.label}</span><b>${line.value}</b></div>`);
+  if (!line) continue;
+  rows.push(`<div class="stat"><span>${line.label}</span><b>${line.value}</b></div>`);
+  if ((bal.made.get(b.id) ?? 0) > 1e-6) active++;
+  if (line.share < .95) shortages.push(`${k.words.raw} ${pct(1-line.share)}`);
+ }
+ if (b.kind === 'factory') {
+  rows.unshift(`<div class="stat"><span>${zh('今日开工产线')}</span><b>${active}</b></div>`);
+  if (shortages.length) rows.push(`<div class="stat"><span>${zh('原料不足')}</span><b>${shortages.join(' · ')}</b></div>`);
  }
  return rows.join('');
 }
@@ -604,7 +613,8 @@ export function settledBuildingCard(b: Building, month: BuildingMonth | null, a:
  const report = month?.reports[b.id];
  const live = b.kind === 'lab' || b.kind === 'factory' ? `<section data-raw-delivery>${rawDeliveryRows(b, a)}</section>` : '';
  if (!report) return `<div class="panel-title">${specs[b.kind].label}</div>${live}<p>${zh`暂无上月记录`}</p>`;
- return `${live}<p class="eyebrow">${zh`${escapeCardText(month!.label)} 统计`}</p>${formatBuildingCard(escapeCardText(report) as BuildingReport)}`;
+ const monthly = b.kind === 'factory' ? { ...report, why: report.why.filter(w => w !== 'noCrops' && w !== 'noWood') } : report;
+ return `${live}<p class="eyebrow">${zh`${escapeCardText(month!.label)} 统计`}</p>${formatBuildingCard(escapeCardText(monthly) as BuildingReport)}`;
 }
 
 function escapeCardText(value: unknown): unknown {

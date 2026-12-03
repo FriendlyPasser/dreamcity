@@ -56,7 +56,7 @@ export const SAYS: Record<Why, Lines> = {
  noCrops: [
   zh('原料没有送来，机器停了半天。'),
   zh('仓库里空出了一大块。大家在等田里的作物运过来。'),
-  zh('今天只开了一条线。剩下的人坐在门口，看着路的那一头。'),
+  zh('大家坐在门口，等着送原料的车。'),
  ],
  // #103: daily goods and appliances. Softer than food: an inconvenience, not a hunger.
  noDaily: [

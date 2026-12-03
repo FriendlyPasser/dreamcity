@@ -2980,10 +2980,7 @@ const messages = {
     en: "There's a big empty space in the warehouse. Everyone's waiting for crops from the fields.",
     ja: "倉庫に大きな塊が空いた。みんな畑の収穫を待っていた。",
   },
-  "今天只开了一条线。剩下的人坐在门口，看着路的那一头。": {
-    en: "Only one line ran today. The rest sat by the door, watching the far end of the road.",
-    ja: "今日、一線だけ開けました。残りの人々は門口に座って、道路の向こう側を見ています。",
-  },
+  "大家坐在门口，等着送原料的车。": { en: "Everyone's sitting by the door, waiting for the truck with the raw materials.", ja: "みんな戸口に座って、原料を運ぶトラックを待っている。" },
   "想换一把椅子，店里说要等城外的货。先将就着坐吧。": {
     en: "I wanted a new chair, but the shop says it's waiting on goods from outside. I'll make do for now.",
     ja: "椅子を変えたいと店で言う。町の外で物品を待って。座ってね。",
@@ -3560,6 +3557,7 @@ const messages = {
   "食物不足": { en: "Food shortage", ja: "食料不足" },
   "货源不足": { en: "Stock shortage", ja: "品薄" },
   "原料不足": { en: "Raw material shortage", ja: "原料不足" },
+  "今日开工产线": { en: "Production lines running today", ja: "本日の稼働ライン数" },
   "销路不足": { en: "No outlet for output", ja: "出荷先不足" },
   "日用品不足": { en: "Household goods shortage", ja: "日用品不足" },
   "木材不足": { en: "Wood shortage", ja: "木材不足" },
