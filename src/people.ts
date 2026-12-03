@@ -6,7 +6,7 @@ import { cityNames } from './names';
 import type { Spot } from './blockers';
 import type { Why } from './inspect';
 import type { Traffic } from './traffic';
-import type { Analysis, SimState } from './sim';
+import type { AnalysisView, SimState } from './sim';
 import { WEALTH_EFFECTS, wealthTierOf, type WealthHomeInput, type WealthModifiers } from './wealth';
 import { LIBRARY } from './neighborhood';
 import { GARBAGE, trashRatio } from './garbage';
@@ -349,7 +349,7 @@ const WORK_SCORE_FACTORS = ['tax', 'joblessness', 'commute'] as const;
 type WorkScoreFactor = typeof WORK_SCORE_FACTORS[number];
 
 /** Break the lowest current district's work-score deficit into the model's three inputs. */
-export function currentWorkDiagnosis(city: City, sim: Pick<SimState, 'taxes' | 'streets'>, a: Pick<Analysis, 'needs' | 'traffic'>) {
+export function currentWorkDiagnosis(city: City, sim: Pick<SimState, 'taxes' | 'streets'>, a: Pick<AnalysisView, 'needs' | 'traffic'>) {
  const districts = new Map<string, { name: string; pop: number; score: number; losses: Record<WorkScoreFactor, number> }>();
  for (const { b, district: name, districtKey, pop, idx } of populatedHomes(city, sim.streets)) {
   let district = districts.get(districtKey);
@@ -383,7 +383,7 @@ export function currentWorkDiagnosis(city: City, sim: Pick<SimState, 'taxes' | '
 }
 
 /** Build the population summary, 5-need city averages, worst districts, and monthly move-out breakdown. */
-export function peopleReport(city: City, sim: SimState, a: Analysis | null): PeopleReport {
+export function peopleReport(city: City, sim: SimState, a: AnalysisView | null): PeopleReport {
  const homes = populatedHomes(city, sim.streets);
  const totalPop = homes.reduce((sum, h) => sum + h.pop, 0);
 

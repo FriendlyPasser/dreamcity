@@ -12,7 +12,7 @@ import { AIRPORT } from '../src/airport';
 import { FOOD_CHAIN } from '../src/food';
 import { inspectBuilding, sourceRows } from '../src/inspect';
 import { readSave, toStored, migrate, SAVE_VERSION } from '../src/savefile';
-import { SimHost, analysisBuffers, type Snapshot, type FromHost } from '../src/simhost';
+import { SimHost, type FromHost } from '../src/simhost';
 import { LAYERS } from '../src/tools';
 
 const input = (a: Analysis | null, s: SimState) => ({ food: { bal: a?.food, stats: s.food }, daily: { bal: a?.daily, stats: s.daily }, appl: { bal: a?.appl, stats: s.appl } });
@@ -90,15 +90,28 @@ test('supply layers: one per commodity, -1 off its buildings, each building its 
  assert.deepEqual(LAYERS.filter(([k]) => k.startsWith('supply')).map(([, l]) => l), ['食物供应', '日用品供应', '电器供应']);
  assert.deepEqual(Object.values(CHAIN_LAYER), ['supply', 'supplyDaily', 'supplyAppl']);
 });
-test('supply layers: the worker sends them as transferable buffers', () => {
- const posted: FromHost[] = [], transfers: ArrayBuffer[][] = []; let clock = 0;
+test('supply layers: the worker transfers only the requested commodity map', () => {
+ const posted: FromHost[] = [];
+ let clock = 0;
  const { city, sim } = industryDistrict('self');
- const host = new SimHost((s, t) => { posted.push(s as unknown as FromHost); transfers.push(t); }, () => clock++);
+ const post = (m: FromHost, transfer?: ArrayBuffer[]) => {
+  if (m.type === 'layer') assert.ok(transfer?.includes(m.data.map.buffer as ArrayBuffer));
+  posted.push(structuredClone(m, { transfer }));
+ };
+ const host = new SimHost(post, () => clock++, post);
  host.handle({ type: 'load', seq: 1, city: city.serialize(), sim }); host.tick(0);
- const snap = posted.at(-1) as unknown as Snapshot, a = snap.analysis!;
- assert.ok(a.supplyDaily instanceof Float32Array && a.supplyAppl instanceof Float32Array);
- assert.ok(analysisBuffers(a).includes(a.supplyDaily.buffer as ArrayBuffer) && analysisBuffers(a).includes(a.supplyAppl.buffer as ArrayBuffer));
- assert.ok(a.supplyDaily.some(v => v >= 0) && a.supplyAppl.some(v => v >= 0));
+ const snap = posted.at(-1)!;
+ assert.ok(snap.type === 'state' && snap.analysis);
+ assert.equal(snap.layer, undefined);
+ assert.equal('supplyDaily' in snap.analysis, false);
+ assert.equal('supplyAppl' in snap.analysis, false);
+ for (const [revision, layer] of ['supplyDaily', 'supplyAppl'].entries()) {
+  assert.ok(layer === 'supplyDaily' || layer === 'supplyAppl');
+  host.handle({ type: 'layer', layer, revision });
+  const reply = posted.at(-1)!;
+  assert.ok(reply.type === 'layer' && reply.data.layer === layer);
+  assert.ok(reply.data.map instanceof Float32Array && reply.data.map.some(v => v >= 0));
+ }
 });
 test('building cards: a home says what it wants and gets; a shop where its goods come from; a workshop its raw material and buyers', () => {
  const imp = run('imports'), self = run('self', 45, sim => { for (const stock of sim.rawFreight.stock) stock.materials.appl = 0; });

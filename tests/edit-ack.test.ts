@@ -39,7 +39,7 @@ function rig(make: () => City = createDemo) {
     for (let n = ledger.releaseRedos(); n > 0; n--) redo();
     continue;
    }
-   if (msg.type === 'dump') continue;
+   if (msg.type !== 'state') continue;
    const use = ledger.snapshot(msg.seq); uses.push(use);
    // Like main.ts: every delta of this city is merged, stale ones included; only a current snapshot is applied.
    if (use !== 'old-city') mirror.apply(msg.buildings);

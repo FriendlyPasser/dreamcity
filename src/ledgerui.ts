@@ -12,7 +12,7 @@ import {
  installmentFor,
  type LoanTier,
 } from './loans';
-import type { Analysis, SimState } from './sim';
+import type { AnalysisView, SimState } from './sim';
 import { sparkPoints } from './trends';
 
 export const ledgerDialog = () => document.querySelector<HTMLDialogElement>('#ledger-dialog')!;
@@ -428,7 +428,7 @@ function ensureSections(incomeRows: LedgerRow[], expenseRows: LedgerRow[]) {
 }
 
 /** Paint the ledger dialog with current city, sim, and analysis data. */
-export function paintLedger(city: City, sim: SimState, analysis?: Analysis | null) {
+export function paintLedger(city: City, sim: SimState, analysis?: AnalysisView | null) {
  wireLedger();
  const tDom = ensureTreasuryDom();
  if (tDom) updateTreasuryDom(tDom, sim);
@@ -470,7 +470,7 @@ export function paintLedger(city: City, sim: SimState, analysis?: Analysis | nul
 }
 
 /** Paint and open the ledger & forecast dialog. */
-export function openLedger(city: City, sim: SimState, analysis?: Analysis | null) {
+export function openLedger(city: City, sim: SimState, analysis?: AnalysisView | null) {
  paintLedger(city, sim, analysis);
  const dlg = ledgerDialog();
  if (!dlg.open) dlg.showModal();

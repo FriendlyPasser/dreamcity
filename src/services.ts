@@ -2,7 +2,7 @@
 import { City, SERVICE_KINDS, ZONE_OF, housesPeople, occOf, type Building, type ServiceKind } from './core';
 import { isLarge, serviceOf } from './large';
 import { cityNames } from './names';
-import { uses, census, serviceBudget, SERVICE_CATCHMENT, SERVICE_LOAD, SVC_NAME, type Analysis, type SimState } from './sim';
+import { uses, census, serviceBudget, SERVICE_CATCHMENT, SERVICE_LOAD, SVC_NAME, type AnalysisView, type SimState } from './sim';
 import type { Spot } from './blockers';
 import type { Layer } from './tools';
 
@@ -36,7 +36,7 @@ export const SVC_LAYER: Record<ServiceKind, Layer | null> = {
 const spotOf = (b: Building): Spot => ({ x: b.x, y: b.y, w: b.w, d: b.d, tx: b.x, ty: b.y, id: b.id, tiles: b.w * b.d });
 
 /** Compute per-service coverage, load/capacity, upkeep, and worst district for the current snapshot. */
-export function serviceRows(city: City, sim: SimState, a: Analysis | null): ServiceRow[] {
+export function serviceRows(city: City, sim: SimState, a: AnalysisView | null): ServiceRow[] {
  const n = city.size;
  const c = census(city);
  const counts: Record<ServiceKind, number> = { ...c.services };

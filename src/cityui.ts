@@ -3,7 +3,7 @@ import { Container } from 'pixi.js';
 import { createNew } from './terrain';
 import { PRESET_LABEL, type Preset, City, createDemo, MAP_SIZE } from './core';
 import { ArtCache } from './art';
-import { openDemo, dateLabel, type SimState, type Analysis } from './sim';
+import { openDemo, dateLabel, type SimState, type AnalysisView } from './sim';
 import { applyEdit, type Edit, type EditResult, type Facility } from './edits';
 import type { UndoEntry } from './confirm';
 import { streetsOf, streetAt } from './names';
@@ -44,7 +44,7 @@ type CityUIView={
  readonly streetLayer:Container;
  readonly vehicles:Vehicles;
  readonly ambience:Ambience;
- occlusionTraffic:Analysis['traffic']|null;
+ occlusionTraffic:AnalysisView['traffic']|null;
  readonly celeb:Celebration;
  glow:number;
  readonly growth:Growth;
@@ -59,7 +59,7 @@ type CityUIView={
  lastSpeed:number;
  stress:boolean;
  readonly layer:Layer;
- analysis:Analysis | null;
+ analysis:AnalysisView | null;
  coveragePreview:CoveragePreview;
  previewKey:string;
  previewChunks:Set<number>;

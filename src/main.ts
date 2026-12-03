@@ -8,7 +8,7 @@ import { AutoBuildUI } from './autobuildui';
 import { project, unproject, rotateCamera, cameraGlance, screenL, type Camera, type Facing } from './camera';
 import { City, WATER, TERRACE1, surfaceElev, iso as defaultIso, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone } from './core';
 import { ArtCache, mix } from './art';
-import { newState, openDemo, census, computeDemand, dateLabel, DAY_MS, seedRawSupplies, type SimState, type Analysis } from './sim';
+import { newState, openDemo, census, computeDemand, dateLabel, DAY_MS, seedRawSupplies, isOnDemandLayer, type SimState, type AnalysisView as Analysis } from './sim';
 import { applyEdit, facilityInfo, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, landmarkIn } from './landmarks';
 import { universityIn } from './university';
@@ -33,7 +33,7 @@ import { wireAlbum, albumDialog, albumState, renderAlbumImage, encodeAlbumImage 
 import { Celebration, builtBox, wholeCity, type Size as CelebSize } from './celebrate';
 import { Growth } from './growth';import { recordAppearances } from './appearance';
 import { ALBUM_FRAME, dataBytes } from './album'; import { TimelapseClock, encodeTimelapseFrame } from './timelapse';
-import type { Snapshot } from './simhost';
+import type { LayerData, Snapshot } from './simhost';
 import { SimLink } from './simlink';
 import { METRO_TOOLS, UndergroundView } from './metroui';
 import { GroundChunks, paintUnderground, type CoveragePreview } from './ground';
@@ -115,6 +115,7 @@ const facadeOf=()=>sim.facade===1;
 let expandView=false;
 let city=openDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,lastSpeed=1,stress=false;
 let serviceKind:Facility='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
+let layerData:LayerData|undefined;
 const layerFade=new LayerFade<Layer>('none',l=>l==='none'?1:l==='workAccess'?.7:l==='traffic'?.6:.45);
 let coveragePreview:CoveragePreview=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null,selectedStreet:{at:number,axis:'x'|'y'}|null=null;
 let pointer:{x:number;y:number}={x:0,y:0},aiming=false,albumBusy=false,annualView=false;
@@ -135,10 +136,11 @@ function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand
 document.documentElement.lang=LANG_TAG;document.title=zh('梦城 Dreamcity · 慢慢建一座城');
 const worker=new Worker(new URL('./sim.worker.ts',import.meta.url),{type:'module',name:lang});
 let autoBuild:ReturnType<typeof AutoBuildUI>;
-const link=new SimLink(worker,{ack:a=>toolsUI.onAck(autoBuild.ack(a)),snapshot:(s,use,list)=>onSnapshot(s,use,list)}),ledger=link.ledger;
+const link=new SimLink(worker,{ack:a=>toolsUI.onAck(autoBuild.ack(a)),snapshot:(s,use,list)=>onSnapshot(s,use,list),
+ layer:data=>{layerData=data;groundChunks.invalidateInfo();groundChunks.paintGround();}}),ledger=link.ledger;
 if(E2E)link.setDayMs([Infinity,500,80,20]);
 function edit(e:Edit,undoing?:UndoEntry):EditResult{const before=captureCity(city),r=applyEdit(city,sim,e);if(r.ok)cityMotion.note(before,city,e,performance.now(),reducedMotion.matches,born);link.send(e,r,undoing);if(cityId)saves.saveSoon();return r;}
-function loadWorker(){autoBuild?.stop();link.load(city,sim);}
+function loadWorker(){autoBuild?.stop();layerData=undefined;link.load(city,sim);}
 // Saves take the worker's authoritative state (every edit sent before the request applied or refused), not the mirror.
 // cityId: the city being played, its id in 我的城市; null before one is chosen (first visit) and for the stress-test city.
 let cityId:string|null=null;
@@ -182,6 +184,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  city.setBuildings(list,s.nextId);city.roads.set(s.roads);city.zones.set(s.zones);city.open.set(s.open);sim=s.sim;
  if(sim.milestone!==level)refreshUnlocks();if(sim.scenarioStage!==scenarioStage){paintScenario(sim);saves.autoSave();}
  if(s.analysis)analysis=s.analysis;
+ if(s.layer)layerData=s.layer;
  autoBuild.tick();
  hud.foodDays(ev.days);
  if(!photoOn()&&seasonOf(sim.day)!==season){const next=seasonOf(sim.day);cityMotion.beginSeason(season,next,sim.day,reducedMotion.matches||!speed);if(!cityMotion.mixing)season=next;if(ev.days)status(zh`${SEASON_LABEL[next]}天到了。`,'ambient');}
@@ -244,7 +247,7 @@ function celebrationFrame(dt:number){
 // Any click, wheel or key skips. A click on the map while the camera is moving is swallowed (it would land somewhere the
 // player did not aim); Esc only skips.
 bindCelebrationInput(app.canvas,()=>celeb,endParty);
-const groundChunks=GroundChunks(groundLayer,lampLayer,infoLayer,()=>({city,sim,analysis,season,grid,zoning:tool==='zoneR'||tool==='zoneC'||tool==='zoneI',layer:layerFade.displayed,coveragePreview,camera,roadAt:i=>cityMotion.roadAt(city,i),zoneAt:i=>cityMotion.zoneAt(city,i),tileSeason:(x,y)=>cityMotion.tileSeasonAt(x,y,season)}),visibleBounds,app.renderer);
+const groundChunks=GroundChunks(groundLayer,lampLayer,infoLayer,()=>({city,sim,analysis,season,grid,zoning:tool==='zoneR'||tool==='zoneC'||tool==='zoneI',layer:layerFade.displayed,layerData,coveragePreview,camera,roadAt:i=>cityMotion.roadAt(city,i),zoneAt:i=>cityMotion.zoneAt(city,i),tileSeason:(x,y)=>cityMotion.tileSeasonAt(x,y,season)}),visibleBounds,app.renderer);
 function visibleBounds(){const x=annualView?(innerWidth-ALBUM_FRAME.w)/2:0,y=annualView?(innerHeight-ALBUM_FRAME.h)/2:0,r=innerWidth-x,b=innerHeight-y+180;const p=[uniso((x-camera.x)/camera.zoom,(y-camera.y)/camera.zoom),uniso((r-camera.x)/camera.zoom,(y-camera.y)/camera.zoom),uniso((x-camera.x)/camera.zoom,(b-camera.y)/camera.zoom),uniso((r-camera.x)/camera.zoom,(b-camera.y)/camera.zoom)];return {x0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.x)))-3),x1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.x)))+3),y0:Math.max(0,Math.floor(Math.min(...p.map(v=>v.y)))-3),y1:Math.min(city.size-1,Math.ceil(Math.max(...p.map(v=>v.y)))+3)};}
 const scene=Scene({
  get underground(){return underground;},get groundLayer(){return groundLayer;},get waterFxLayer(){return waterFxLayer;},get shadowLayer(){return shadowLayer;},get time(){return ambience.time;},get rain(){return ambience.mix.rain;},get cloud(){return ambience.mix.cloud;},
@@ -289,7 +292,10 @@ const toolsUI=ToolsUI({
  get growth(){return growth;},get sim(){return sim;},
  get expandView(){return expandView;},set expandView(value){expandView=value;},get city(){return city;},
  get tool(){return tool;},set tool(value){tool=value;},get hover(){return hover;},
- get serviceKind(){return serviceKind;},set serviceKind(value){serviceKind=value;},get layer(){return layer;},set layer(value){layer=value;layerFade.select(value);},
+ get serviceKind(){return serviceKind;},set serviceKind(value){serviceKind=value;},get layer(){return layer;},set layer(value){
+  if(layer!==value){layerData=undefined;link.selectLayer(isOnDemandLayer(value)?value:null);}
+  layer=value;layerFade.select(value);
+ },
  get analysis(){return analysis;},get layerBeforeService(){return layerBeforeService;},set layerBeforeService(value){layerBeforeService=value;},
  get coveragePreview(){return coveragePreview;},set coveragePreview(value){coveragePreview=value;},get previewKey(){return previewKey;},set previewKey(value){previewKey=value;},
  get previewChunks(){return previewChunks;},set previewChunks(value){previewChunks=value;},get selectedId(){return selectedId;},set selectedId(value){selectedId=value;},

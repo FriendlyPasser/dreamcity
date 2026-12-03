@@ -19,7 +19,7 @@ import { ROAD_LEVELS } from './roads';
 import {
  GROW_MIN_DEMAND, POLLUTED_LOT, POLLUTION_EMISSIONS, ROAD_REACH, SERVICES, UTILITY_CAPACITY,
  census, demandOf, footprintPollution, serviceBudget, transitUpkeep, utilitySupply,
- type Analysis, type SimState,
+ type AnalysisView, type SimState,
 } from './sim';
 import { MODES } from './transit';
 import { MinHeap, neighbours } from './traffic';
@@ -114,7 +114,7 @@ export function clearRectCheck(
  return { ok: true, buildings, score };
 }
 
-export function projectedUpkeep(city: City, sim: SimState, a: Analysis): number {
+export function projectedUpkeep(city: City, sim: SimState, a: AnalysisView): number {
  const c = census(city);
  const sameBudget = SERVICE_KINDS.every(k => serviceBudget(sim, k) === sim.budget);
  const services = sameBudget
@@ -154,7 +154,7 @@ const TIER1_PARK_CULTURE = new Set<Kind>(['park', 'citypark', 'bathhouse', 'comm
 const TIER1_SCHOOL = new Set<Kind>(['library', 'nursery', 'university']);
 const FARE_AND_FREIGHT = new Set<Kind>(['airport', 'depot', 'dock', 'station']);
 
-export function austerityTrim(city: City, sim: SimState, a: Analysis): Edit | undefined {
+export function austerityTrim(city: City, sim: SimState, a: AnalysisView): Edit | undefined {
  if (sim.free || !sim.austerity.active || sim.day < 30) return undefined;
  if (projectedUpkeep(city, sim, a) <= sim.lastIncome) return undefined;
 

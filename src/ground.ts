@@ -2,7 +2,8 @@ import { Container, Graphics, Matrix, RenderTexture, Sprite, type Renderer } fro
 import { CHUNK, SERVICE_KINDS, WATER, TERRACE_PX, iso as defaultIso, seeded, roadShape, rampSlope, surfaceElev, type City, type Point, type ServiceKind } from './core';
 import { project, viewDepth, visibleWalls, type Facing, type Project } from './camera';
 import { INK, mix } from './art';
-import { ROAD_REACH, type Analysis, type SimState } from './sim';
+import { isOnDemandLayer, ROAD_REACH, type AnalysisView as Analysis, type SimState } from './sim';
+import type { LayerData } from './simhost';
 import type { Season } from './seasons';
 import { ZONE_COLOR, BAD_HIGH, type Layer } from './tools';
 import { transitLayerData } from './transitui';
@@ -14,7 +15,7 @@ import { wildGround } from './terrain';
 import { approachesRoadCrossing, AVENUE_TRACK_HALF_WIDTH, BUS_LANE_INNER_EDGES } from './roadmarkings';
 
 export type CoveragePreview={kind:ServiceKind|'highschool'|'library';cov:Float32Array;gain:Float32Array}|null;
-type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;zoning:boolean;layer:Layer;coveragePreview:CoveragePreview;camera:{zoom:number;facing?:Facing};roadAt?:(i:number)=>number;zoneAt?:(i:number)=>number;tileSeason?:(x:number,y:number)=>Season};
+type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;zoning:boolean;layer:Layer;layerData?:LayerData;coveragePreview:CoveragePreview;camera:{zoom:number;facing?:Facing};roadAt?:(i:number)=>number;zoneAt?:(i:number)=>number;tileSeason?:(x:number,y:number)=>Season};
 type Bounds={x0:number;x1:number;y0:number;y1:number};
 
 export function paintUnderground(g:Graphics,city:City,sim:SimState,analysis:Analysis|null,bounds:Bounds,on:boolean,iso:Project=defaultIso){
@@ -49,10 +50,11 @@ export function GroundChunks(groundLayer:Container,lampLayer:Container,infoLayer
 let transitionMs=0,lastDetail=-1;
 const fades=new Fades<Lod>(),old=new Map<Lod,{g:Graphics;l:Graphics}>();
 let city:City,sim:SimState,analysis:Analysis|null,season:Season,grid:boolean,zoning:boolean,layer:Layer,coveragePreview:CoveragePreview,camera:{zoom:number;facing?:Facing};
+let layerData:LayerData|undefined;
 let roadOf=(i:number)=>0,zoneOf=(i:number)=>0,seasonAt=(x:number,y:number)=>season,tileS:Season='autumn';
 let baseIso=defaultIso,tileZ=0;
 const iso:Project=(x:number,y:number,z=0)=>baseIso(x,y,z+tileZ);
-function sync(){const s=read();({city,sim,analysis,season,grid,zoning,layer,coveragePreview,camera}=s);roadOf=s.roadAt??(i=>city.roads[i]);zoneOf=s.zoneAt??(i=>city.zones[i]);seasonAt=s.tileSeason??((_x,_y)=>season);tileS=season;baseIso=project(camera.facing);tileZ=0;}
+function sync(){const s=read();({city,sim,analysis,season,grid,zoning,layer,layerData,coveragePreview,camera}=s);roadOf=s.roadAt??(i=>city.roads[i]);zoneOf=s.zoneAt??(i=>city.zones[i]);seasonAt=s.tileSeason??((_x,_y)=>season);tileS=season;baseIso=project(camera.facing);tileZ=0;}
 let ground=new Graphics(),lamps=new Graphics();
 let routeOf:{a:Analysis;data:ReturnType<typeof transitLayerData>}|null=null;
 // Distance (in tiles, capped) from roads, zones or buildings; drives sidewalks and the noise dissolve around the district.
@@ -516,9 +518,9 @@ function paintInfo(c:Chunk){
  const prev=(layer==='library'||isServiceLayer(layer))&&coveragePreview&&coveragePreview.kind===layer?coveragePreview:null;
  const library=layer==='library'?a?.library:null;
  // 公共交通 (#57, #108): stops' walking catchment, with each running line's route in its own colour on top.
- if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,data:transitLayerData(city,a.transit.plan,a.traffic.transit.segments,ROAD_REACH,(x,y,z=0)=>baseIso(x,y,z+surfaceElev(city,x,y)))};
- const m=layer==='library'?(prev?.cov??null):layer==='traffic'?null:layer==='transit'?a?.transit.cover??null:isServiceLayer(layer)?(prev?.cov??a?.coverage[layer]??null):a?a[layer]:null;
+ const m=layer==='library'?(prev?.cov??null):layer==='traffic'?null:isOnDemandLayer(layer)?(layerData?.layer===layer?layerData.map:null):isServiceLayer(layer)?(prev?.cov??a?.coverage[layer]??null):a?a[layer]:null;
  if(!m&&!library&&(layer!=='traffic'||!a))return;
+ if(layer==='transit'&&a&&routeOf?.a!==a)routeOf={a,data:transitLayerData(city,a.transit.plan,a.traffic.transit.segments,ROAD_REACH,(x,y,z=0)=>baseIso(x,y,z+surfaceElev(city,x,y)))};
  for(let y=c.cy*CHUNK;y<Math.min(S,(c.cy+1)*CHUNK);y++)for(let x=c.cx*CHUNK;x<Math.min(S,(c.cx+1)*CHUNK);x++){
   const i=y*S+x;if(Math.min(dev[i],x,y,S-1-x,S-1-y)>=3&&!(layer==='transit'&&routeOf?.data.edges.has(i)))continue;
   tileZ=city.elev(x,y);

@@ -1,6 +1,6 @@
 import { zh } from './i18n';
 import { City, ZONE_OF, housesPeople, yuan, specs, type Zone } from './core';
-import { analyze, demandOf, lotBlock, GROW_MIN_DEMAND, POLLUTION_EMISSIONS, ROAD_REACH, SERVICES, utilitySupply, serviceBudget, type Analysis, type SimState } from './sim';
+import { analyze, demandOf, lotBlock, GROW_MIN_DEMAND, POLLUTION_EMISSIONS, ROAD_REACH, SERVICES, utilitySupply, serviceBudget, type AnalysisView, type SimState } from './sim';
 import { landReason, serviceSpot, type Edit } from './edits';
 import { garbagePower } from './garbage';
 import { expandRule, zoneRule } from './challenges';
@@ -100,12 +100,12 @@ const ZONES:readonly Zone[]=[1,2,3,7,8,9];
 const HIGH_VALUE=.34,LOW_VALUE=.297,MIXED_DENSITY_POP=400,WAIT_LOTS=24,ZONE_BUFFER=24;
 // Zoned lots that would grow today, per base zone. Every one rolls for a building each day, so these are what keeps a city
 // growing while no new lot can be found.
-function waitingLots(city:City,sim:SimState,a:Analysis){
+function waitingLots(city:City,sim:SimState,a:AnalysisView){
  const out=new Array<number>(10).fill(0),n=city.size;
  for(let i=0;i<n*n;i++){const z=city.zones[i] as Zone;if(z && !city.cells[i] && !city.roads[i] && !lotBlock(city,a,sim,i))out[BASE_ZONE[z]]++;}
  return out;
 }
-function zoneFor(city:City,sim:SimState,a:Analysis,z:Zone,i:number,strategy:AutoBuildStrategy):Zone{
+function zoneFor(city:City,sim:SimState,a:AnalysisView,z:Zone,i:number,strategy:AutoBuildStrategy):Zone{
  if(z===1 && strategy==='low-medium')return zoneRule(sim,4)?1:residentialDensity(city,i);
  if(z===1 && sim.pop<MIXED_DENSITY_POP)return 1;
  if(z===1){const v=a.landValue[i];return v>HIGH_VALUE && canUse(sim,'tower') && !zoneRule(sim,5)?5:v<LOW_VALUE && !zoneRule(sim,4)?4:1;}
@@ -126,7 +126,7 @@ function expansion(city:City,sim:SimState,spare:number,distance:(x:number,y:numb
  return best>=0?{t:'expand',block:best}:undefined;
 }
 
-export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='standard', analysis?:Analysis): { edit: Edit } | AutoPause {
+export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='standard', analysis?:AnalysisView): { edit: Edit } | AutoPause {
  const chore=first(CHORES,city,sim);
  if(chore)return {edit:chore};
  const a = analysis ?? analyze(city, sim);

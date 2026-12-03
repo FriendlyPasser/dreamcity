@@ -2,10 +2,10 @@ import { zh } from './i18n';
 import { type Building, type City } from './core';
 import { GARBAGE, WASTE, garbageGeneration, isWaste } from './garbage';
 import { levelFor } from './progress';
-import { serviceBudget, type Analysis, type SimState } from './sim';
+import { serviceBudget, type AnalysisView, type SimState } from './sim';
 
 const sum = (m: ReadonlyMap<number, number>) => [...m.values()].reduce((s, n) => s+n, 0);
-export function garbageSummary(city: City, sim: SimState, a: Analysis | null) {
+export function garbageSummary(city: City, sim: SimState, a: AnalysisView | null) {
  const facilities = [...city.buildings.values()].filter(b => isWaste(b.kind)).sort((a,b)=>a.id-b.id);
  return {
   generated: a && sim.milestone >= levelFor(150) ? sum(garbageGeneration(city,a)) : 0,
@@ -16,7 +16,7 @@ export function garbageSummary(city: City, sim: SimState, a: Analysis | null) {
   facilities,
  };
 }
-export function wasteRows(b: Building, sim: SimState, a: Analysis | null): [string,string][] {
+export function wasteRows(b: Building, sim: SimState, a: AnalysisView | null): [string,string][] {
  if(!isWaste(b.kind))return [];
  const budget=serviceBudget(sim,'garbage'), amount=a?.garbage.processed.get(b.id)??0;
  const rows:[string,string][]=[[zh('日处理能力'),zh`${(WASTE[b.kind].throughput*budget).toFixed(1)} / 天`],[zh('今天处理'),zh`${amount.toFixed(1)} / 天`]];

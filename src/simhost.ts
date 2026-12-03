@@ -1,7 +1,7 @@
 // The authoritative simulation, driven by a fixed tick. Runs inside the Web Worker (sim.worker.ts) but has no worker globals,
 // so tests can drive it directly. The main thread keeps a mirror and replays its own edits on it until the host acknowledges them.
 import { City, cloneBuilding, type Building, type CityData } from './core';
-import { analyze, step, serializeSimulationCity, upgradeState, forThisLanguage, DAY_MS, type Analysis, type SimState } from './sim';
+import { analyze, step, serializeSimulationCity, upgradeState, forThisLanguage, DAY_MS, type Analysis, type AnalysisView, type LayerMaps, type SimState } from './sim';
 import { applyEdit, affectsAnalysis, beginUndo, finishUndo, type Edit } from './edits';
 import type { EditAck } from './confirm';
 import type { Milestone } from './progress';
@@ -12,16 +12,19 @@ export type ToHost =
  | { type: 'load'; seq: number; city: CityData; sim: SimState }
  | { type: 'speed'; speed: number }
  | { type: 'dayMs'; dayMs: readonly number[] }
+ | { type: 'layer'; layer: keyof LayerMaps | null; revision: number }
  // Ask for the authoritative city and state, e.g. to save it: answered with a DumpReply after every message sent before it.
  | { type: 'dump'; id: number }
  // The main thread has handled one more snapshot (see maxUnseen).
  | { type: 'seen' };
 export type DumpReply = { type: 'dump'; id: number; seq: number; city: CityData; sim: SimState };
+export type LayerData = { layer: keyof LayerMaps; revision: number; map: Float32Array };
+export type LayerReply = { type: 'layer'; seq: number; data: LayerData };
 // Everything here is posted from the worker, so it must survive structuredClone: no functions, no class instances (#43 review).
 export type StepEvents = { days: number; grown: number; upgraded: number; removed: number; milestones: Milestone[]; goals: GoalNote[]; softEvent: string | null; monthEnd: boolean; festival: FestivalNote | null;
  // A challenge stamped in these days (#84): its id.
  challenge: string | null };
-export type FromHost = Snapshot | EditAck | DumpReply;
+export type FromHost = Snapshot | EditAck | DumpReply | LayerReply;
 // seq: the last edit/load applied. A snapshot with seq below what the main thread has sent is stale; only its events matter.
 export type Snapshot = {
  // Exact month-end state, including fields omitted from the render snapshot.
@@ -32,7 +35,7 @@ export type Snapshot = {
  size: number; buildings: BuildingDelta; nextId: number; roads: Uint8Array; zones: Uint8Array; sim: SimState;
  // Open map blocks (#58): tiny, so sent whole; terrain never changes after a load and is not sent.
  open: Uint8Array;
- analysis: Analysis | null; events: StepEvents;
+ analysis: AnalysisView | null; layer?: LayerData; events: StepEvents;
 };
 // Buildings go out as a change list (#59): the ones added or changed since the last snapshot, plus the id order of all of
 // them (an Int32Array, transferred). full: the first snapshot after a load, which carries every building; the receiver
@@ -88,8 +91,8 @@ export class BuildingMirror {
 }
 const noEvents = (): StepEvents => ({ days: 0, grown: 0, upgraded: 0, removed: 0, milestones: [], goals: [], softEvent: null, monthEnd: false, festival: null, challenge: null });
 // Every typed array in an analysis is freshly allocated, so it can be transferred instead of copied.
-export function analysisBuffers(a: Analysis): ArrayBuffer[] {
- const buffers = [a.garbage.flow, a.supply, a.supplyDaily, a.supplyAppl, a.entry, a.dist, a.pollution, a.noise, a.landValue, a.happiness, a.age, a.wealth, a.health, a.traffic.flow, a.traffic.cost, a.freight.flow, ...Object.values(a.coverage), ...Object.values(a.needs)].map(v => v.buffer as ArrayBuffer);
+export function analysisBuffers(a: AnalysisView): ArrayBuffer[] {
+ const buffers = [a.supply, a.entry, a.dist, a.pollution, a.noise, a.landValue, a.happiness, a.traffic.flow, a.traffic.cost, ...Object.values(a.coverage), ...Object.values(a.needs)].map(v => v.buffer as ArrayBuffer);
  if (a.traffic.transit.segments.length) {
   const seen = new Set(buffers);
   for (const v of a.traffic.transit.segments) if (!seen.has(v.buffer as ArrayBuffer)) { seen.add(v.buffer as ArrayBuffer); buffers.push(v.buffer as ArrayBuffer); }
@@ -98,6 +101,9 @@ export function analysisBuffers(a: Analysis): ArrayBuffer[] {
 }
 export class SimHost {
  private sentMonth: SimState['buildingMonth'] = null;
+ private maps: LayerMaps | null = null;
+ private layer: keyof LayerMaps | null = null;
+ private layerRevision = 0;
  city = new City(); sim = upgradeState({});
  seq = 0; speed = 1;
  private dayMs: readonly number[] = DAY_MS;
@@ -106,14 +112,23 @@ export class SimHost {
  // would otherwise queue snapshots (and their buffers) without limit until Chrome's renderer runs out of memory (#228).
  maxUnseen = Infinity; private unseen = 0;
  // reply receives the authoritative result of every edit, in order, right after it is applied (see confirm.ts), and dumps.
- constructor(private post: (s: Snapshot, transfer: ArrayBuffer[]) => void, private now: () => number = () => performance.now(), private reply: (m: EditAck | DumpReply) => void = () => {}) {}
+ constructor(private post: (s: Snapshot, transfer: ArrayBuffer[]) => void, private now: () => number = () => performance.now(), private reply: (m: EditAck | DumpReply | LayerReply, transfer?: ArrayBuffer[]) => void = () => {}) {}
  handle(m: ToHost) {
   if (m.type==='seen') { this.unseen = Math.max(0, this.unseen-1); return; }
   if (m.type==='speed') { this.speed = m.speed; return; }
   if (m.type==='dayMs') { this.dayMs = m.dayMs; return; }
+  if (m.type==='layer') {
+   this.layer = m.layer; this.layerRevision = m.revision;
+   if (this.layer && this.dirty && this.unseen < this.maxUnseen) this.refresh();
+   else if (this.layer && !this.dirty) {
+    const data = this.layerData();
+    if (data) this.reply({ type: 'layer', seq: this.seq, data }, [data.map.buffer as ArrayBuffer]);
+   }
+   return;
+  }
   if (m.type==='dump') { this.reply({ type: 'dump', id: m.id, seq: this.seq, city: serializeSimulationCity(this.city, this.sim), sim: structuredClone(this.sim) }); return; }
   this.seq = m.seq;
-  if (m.type==='load') { this.city = City.from(m.city); this.sim = forThisLanguage(upgradeState(m.sim)); this.acc = 0; this.dirty = true; this.full = true; return; }
+  if (m.type==='load') { this.city = City.from(m.city); this.sim = forThisLanguage(upgradeState(m.sim)); this.acc = 0; this.dirty = true; this.maps = null; this.full = true; return; }
   const pre = beginUndo(this.city, this.sim, m.edit), result = applyEdit(this.city, this.sim, m.edit);
   this.reply({ type: 'ack', seq: m.seq, t: m.edit.t, result, undo: result.ok && pre ? finishUndo(this.city, this.sim, pre) : undefined });
   if (affectsAnalysis(m.edit)) this.dirty = true;
@@ -127,8 +142,13 @@ export class SimHost {
   if (!isFinite(dayMs)) this.acc = 0;
   else this.acc = Math.min(this.acc+elapsed, dayMs*2);
   if (this.acc >= dayMs) { this.acc -= dayMs; this.advance(); return true; }
-  if (this.dirty) { this.dirty = false; this.publish(analyze(this.city, this.sim)); return true; }
+  if (this.dirty) { this.refresh(); return true; }
   return false;
+ }
+ private refresh() { this.dirty = false; this.publish(analyze(this.city, this.sim)); }
+ private layerData(): LayerData | undefined {
+  const layer = this.layer;
+  if (layer && this.maps) return { layer, revision: this.layerRevision, map: this.maps[layer].slice() };
  }
  // One simulated day.
  advance() {
@@ -139,18 +159,26 @@ export class SimHost {
   return r;
  }
  private publish(analysis: Analysis | null) {
+  let view: AnalysisView | null = null;
+  if (analysis) {
+   const { supplyDaily, supplyAppl, age, wealth, health, transit: { cover, ...transit }, garbage: { flow: _garbageFlow, ...garbage }, freight: { flow: _freightFlow, ...freight }, ...daily } = analysis;
+   this.maps = { supplyDaily, supplyAppl, age, wealth, health, transit: cover };
+   view = { ...daily, transit, garbage, freight };
+  }
+  const layer = view ? this.layerData() : undefined;
   const sendMonth = this.full || this.sentMonth !== this.sim.buildingMonth;
   this.sentMonth = this.sim.buildingMonth;
   const { buildingMonth, buildingSums: _sums, ...dailySim } = this.sim;
   const c = this.city, buildings = this.delta(), snap: Snapshot = {
    type: 'state', seq: this.seq, at: this.now(), dayMs: this.dayMs[this.speed], stepMs: this.stepMs,
    size: c.size, buildings, nextId: c.nextId, roads: c.roads.slice(), zones: c.zones.slice(), open: c.open.slice(),
-   sim: { ...structuredClone(dailySim), buildingMonth: null, buildingSums: {} }, analysis, events: this.pending,
+   sim: { ...structuredClone(dailySim), buildingMonth: null, buildingSums: {} }, analysis: view, events: this.pending,
+   ...(layer ? { layer } : {}),
    ...(sendMonth ? { buildingMonth: structuredClone(buildingMonth) } : {}),
    ...(this.pending.monthEnd ? { monthEnd: { city: serializeSimulationCity(c, this.sim), sim: structuredClone(this.sim) } } : {}),
   };
   this.pending = noEvents(); this.unseen++;
-  this.post(snap, [snap.roads.buffer as ArrayBuffer, snap.zones.buffer as ArrayBuffer, buildings.ids.buffer as ArrayBuffer, ...(analysis ? analysisBuffers(analysis) : []), ...(buildings.numeric ? [buildings.numeric.buffer as ArrayBuffer] : [])]);
+  this.post(snap, [snap.roads.buffer as ArrayBuffer, snap.zones.buffer as ArrayBuffer, buildings.ids.buffer as ArrayBuffer, ...(view ? analysisBuffers(view) : []), ...(layer ? [layer.map.buffer as ArrayBuffer] : []), ...(buildings.numeric ? [buildings.numeric.buffer as ArrayBuffer] : [])]);
  }
  // What changed since the last snapshot, by comparing every building with the copy sent then (cheap next to cloning them all).
  private delta(): BuildingDelta {
