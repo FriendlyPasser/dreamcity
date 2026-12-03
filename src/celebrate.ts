@@ -17,7 +17,7 @@ export const MAX_SPARKS = 320, MAX_CONFETTI = 160;
 const SPARK = [0xffd36b, 0xff8a6b, 0x8fd0ff, 0xc7a5ff, 0xfff4c9, 0xffd6e4];
 const PAPER = [0xe8705f, 0xf3b45a, 0x9fd3a8, 0x8fb8e8, 0xf6b9cb, 0xfdfaf2];
 
-const smooth = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k*k*(3-2*k); };
+export const smooth = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k*k*(3-2*k); };
 export function builtBox(city: City) {
  let x0 = city.size, y0 = city.size, x1 = 0, y1 = 0;
  for (const b of city.buildings.values()) {

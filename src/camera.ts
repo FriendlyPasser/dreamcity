@@ -4,10 +4,10 @@ export type Facing = 0 | 1 | 2 | 3;
 export type Camera = { x: number; y: number; zoom: number; facing?: Facing };
 const sameCamera = (a: Camera, b: Camera) => a.x===b.x && a.y===b.y && a.zoom===b.zoom && (a.facing??0)===(b.facing??0);
 export const GLANCE_MS = 5000;
-export function cameraGlance<T>(camera:()=>Camera,jump:(spot:T,what:string)=>void,restore:(camera:Camera)=>void,ms=GLANCE_MS){
+export function cameraGlance<T>(camera:()=>Camera,jump:(spot:T,what:string)=>Camera|void,restore:(camera:Camera)=>void,ms=GLANCE_MS){
  let timer=0;
  const cancel=()=>{if(timer){clearTimeout(timer);timer=0;}};
- return {cancel,glance:(spot:T,what:string)=>{cancel();const back={...camera()};jump(spot,what);const there={...camera()};
+ return {cancel,glance:(spot:T,what:string)=>{cancel();const back={...camera()};const there={...(jump(spot,what)??camera())};
   timer=window.setTimeout(()=>{timer=0;if(sameCamera(camera(),there))restore(back);},ms);}};
 }
 export type Project = typeof iso;
@@ -39,14 +39,6 @@ export function rotateCamera(camera: Camera, pivot: Point, delta: -1 | 1): Camer
  const p = unproject((pivot.x-camera.x)/zoom,(pivot.y-camera.y)/zoom,camera.facing);
  const facing = turn(camera.facing??0,delta), q = project(facing)(p.x,p.y);
  return {x:pivot.x-q.x*zoom,y:pivot.y-q.y*zoom,zoom,facing};
-}
-
-export function cameraTurnFade(canvas: HTMLCanvasElement) {
- let fade: Animation | undefined;
- return (reducedMotion: boolean) => {
-  fade?.cancel();
-  fade=reducedMotion?undefined:canvas.animate([{opacity:.64},{opacity:1}],{duration:180,easing:'ease-out'});
- };
 }
 
 export function viewFootprint(b: Footprint, facing: Facing): Footprint {
