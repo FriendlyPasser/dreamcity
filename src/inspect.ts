@@ -803,10 +803,10 @@ export function explainDemand(
   if (happiness < DEMAND.happyPivot - .05) lines.push(zh`满意度偏低（${Math.round(happiness * 100)}%），压低住宅需求`);
   else if (happiness > DEMAND.happyPivot + .15) lines.push(zh`满意度较好（${Math.round(happiness * 100)}%），抬高住宅需求`);
   else lines.push(zh`满意度中等（${Math.round(happiness * 100)}%）`);
-  if (taxes.r > BASE_TAX) lines.push(zh`住宅税率 ${taxes.r}%（基准 ${BASE_TAX}%），每高 1 点需求约降 ${DEMAND.tax}`);
-  else if (taxes.r < BASE_TAX) lines.push(zh`住宅税率 ${taxes.r}% 低于基准，有利于迁入`);
-  else lines.push(zh`住宅税率 ${taxes.r}%（基准）`);
-  if (taxes.res) lines.push(zh`按富裕程度细分：${RES_TAX_KEYS.map(t => `${RES_TAX[t]} ${taxes.res![t]}%`).join(' · ')}`);
+  if (taxes.r > BASE_TAX) lines.push(zh`住宅税档位 ${taxes.r}（基准 ${BASE_TAX}），每高 1 点需求约降 ${DEMAND.tax}`);
+  else if (taxes.r < BASE_TAX) lines.push(zh`住宅税档位 ${taxes.r} 低于基准，有利于迁入`);
+  else lines.push(zh`住宅税档位 ${taxes.r}（基准）`);
+  if (taxes.res) lines.push(zh`按富裕程度细分：${RES_TAX_KEYS.map(t => `${RES_TAX[t]} ${zh`${taxes.res![t]} 点`}`).join(' · ')}`);
  } else if (zone === 2) {
   const shoppers = c.pop * DEMAND.shoppers, gap = shoppers - c.cJobs;
   if (gap > 5) lines.push(zh`客流大于店铺岗位（约 ${Math.round(shoppers)} 对 ${Math.round(c.cJobs)}），商业需求偏高`);

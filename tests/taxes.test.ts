@@ -8,8 +8,16 @@ import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from
 import { RES_TAX_KEYS, bizRate, blendedRes, indTaxKeyOf, setIndRate, setMaster, setResRate, type Taxes } from '../src/taxes';
 import { resTaxRate, setWealthTier } from '../src/wealth';
 import { ECON } from '../src/wages';
+import { ledgerReport } from '../src/ledger';
 
 const base: Taxes = { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX };
+test('the ledger shows effective household rates, including the wealth multiplier', () => {
+ const city = openDemo(), sim = newState();
+ sim.taxes = setResRate(base, 'rich', 14);
+ const row = ledgerReport(city, sim).incomeRows.find(r => r.id === 'taxR')!;
+ assert.match(row.items[0].meta, /小康 5\.4%.*宽裕 9\.66%/);
+});
+
 const run = (taxes: Taxes, days = 20) => {
  const city = openDemo(), sim = newState();
  sim.taxes = taxes;

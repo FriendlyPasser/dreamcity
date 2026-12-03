@@ -1590,12 +1590,13 @@ const messages = {
   "满意度偏低（{0}%），压低住宅需求": { en: "Happiness is low ({0}%), holding down residential demand", ja: "{0}%の満足度が低下し、住宅需要が低下した" },
   "满意度较好（{0}%），抬高住宅需求": { en: "Happiness is good ({0}%), lifting residential demand", ja: "{0}%の満足度が上がり、住宅需要が上昇しました" },
   "满意度中等（{0}%）": { en: "Happiness is fair ({0}%)", ja: "満足度は普通（{0}%）" },
-  "住宅税率 {0}%（基准 {1}%），每高 1 点需求约降 {2}": {
-    en: "Residential tax {0}% (base {1}%); each extra point lowers demand by about {2}",
-    ja: "住宅税率{0}%（基準{1}%）。税率が1ポイント上がるごとに需要が約{2}低下",
+  "住宅税档位 {0}（基准 {1}），每高 1 点需求约降 {2}": {
+    en: "Residential tax setting {0} (base {1}); each extra point lowers demand by about {2}",
+    ja: "住宅税の設定値{0}（基準{1}）。1ポイント上がるごとに需要が約{2}低下",
   },
-  "住宅税率 {0}% 低于基准，有利于迁入": { en: "Residential tax {0}% is below base, which helps people move in", ja: "住宅税率{0}%が基値を下回り、移住に有利" },
-  "住宅税率 {0}%（基准）": { en: "Residential tax {0}% (base)", ja: "住宅税率{0}%（基準）" },
+  "住宅税档位 {0} 低于基准，有利于迁入": { en: "Residential tax setting {0} is below base, which helps people move in", ja: "住宅税の設定値{0}は基準を下回り、転入を促す" },
+  "住宅税档位 {0}（基准）": { en: "Residential tax setting {0} (base)", ja: "住宅税の設定値{0}（基準）" },
+  "{0} 点": { en: "{0} pts", ja: "{0} ポイント" },
   "按富裕程度细分：{0}": { en: "By wealth: {0}", ja: "資産階層別：{0}" },
   "客流大于店铺岗位（约 {0} 对 {1}），商业需求偏高": {
     en: "More shoppers than shop jobs (about {0} vs {1}); commercial demand is high",
@@ -1742,7 +1743,7 @@ const messages = {
   "满两个月后即可对照变化最大的一类收支。": { en: "After two full months you can compare the category that changed most.", ja: "2ヶ月後に最大額の支払いを可決する。" },
   "首月进行中": { en: "First month in progress", ja: "最初の月が進行中" },
   "居民收入按率征收": { en: "Levied as a share of residents' income", ja: "住民所得の税率" },
-  "{0} 人 · 税率 {1}": { en: "{0} residents · rate {1}", ja: "{0} 人 税率 {1}" },
+  "{0} 人 · 当前税率 {1}": { en: "{0} residents · current rates {1}", ja: "{0} 人 · 現在の税率 {1}" },
   "居民工资总额（参考）": { en: "Residents' total wages (for reference)", ja: "住民の給与総額（参考）" },
   "上月实际发放": { en: "Actually paid last month", ja: "先月の実際の支給額" },
   "商店与商住混合商铺": { en: "Shops and mixed-use storefronts", ja: "商店と商住混合区の店舗" },
