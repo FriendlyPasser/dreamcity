@@ -301,10 +301,7 @@ function retireSuperseded(c: AutoCtx): Edit | undefined {
   if (!larges.length) continue;
   const smalls = [...city.buildings.values()].filter(b => b.kind === small);
   if (!smalls.length) continue;
-  if (small === 'utility') {
-   const unit = UTILITY_CAPACITY * serviceBudget(sim, 'utility');
-   if (c.utility.capacity - unit < Math.max(c.utility.demand * 1.2, c.utility.demand + 400)) continue;
-  } else {
+  if (small !== 'utility') {
    // A small sitting inside a large's reach is already served. Drop it even while mood
    // is still under HEAL_HAPPINESS: 1s never left the heal path, so the cap-based
    // retire below never ran and the city would pay both upkeeps.
@@ -332,6 +329,11 @@ function retireSuperseded(c: AutoCtx): Edit | undefined {
   }
   let bestId = -1, bestDist = Infinity;
   for (const s of smalls) {
+   if (small === 'utility') {
+    const network = c.a.utilityNetworks.get(c.a.utilityComponent[s.y * c.n + s.x]);
+    const unit = UTILITY_CAPACITY * serviceBudget(sim, 'utility');
+    if (!network || network.capacity - unit < Math.max(network.demand * 1.2, network.demand + 400)) continue;
+   }
    let minDist = Infinity;
    for (const l of larges) {
     const d = (s.x - l.x) ** 2 + (s.y - l.y) ** 2;

@@ -14,6 +14,20 @@ import { roadAccess, roadComponents } from '../src/traffic';
 
 const edit = (r: ReturnType<typeof autoStep>) => { assert.ok('edit' in r, JSON.stringify(r)); return r.edit; };
 
+test('only retires a utility station when its own road network has replacement capacity', () => {
+ const city = new City(32), sim = newState();
+ sim.money = 10000; sim.demand = { r: 0, c: 0, i: 0 };
+ for (const y of [8, 24]) city.roads.fill(1, y * 32, (y + 1) * 32);
+ city.place('powerplant', 3, 25, 1);
+ const station = city.place('utility', 3, 6, 1)!;
+ city.place('home', 8, 6, 1);
+ city.zones[6 * 32 + 8] = 1;
+ assert.ok(!('edit' in autoStep(city, sim)), 'the far plant cannot replace the only local supply');
+
+ city.place('powerplant', 12, 9, 1);
+ assert.deepEqual(autoStep(city, sim), { edit: { t: 'erase', id: station.id } });
+});
+
 test('buys the next block once the open land is used up and a claim is free', () => {
  const city = createBareCity(), sim = newState(1); sim.money = 20000; sim.demand = { r: 1, c: .2, i: 0 }; sim.milestone = 1;
  city.place('utility', 132, 125, 1);
