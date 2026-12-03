@@ -18,6 +18,8 @@ export class SimLink {
  private buildingMonth: SimState['buildingMonth'] = null;
  private layer: keyof LayerMaps | null = null;
  private layerRevision = 0;
+ private selectedMap?: LayerData;
+ get layerData() { return this.selectedMap; }
  readonly ledger = new EditLedger();
  private mirror = new BuildingMirror(); private dumps = new Map<number, (d: DumpReply) => void>(); private dumpId = 0;
  constructor(private port: Port, private on: LinkEvents, private timers: { set(f: () => void, ms: number): number; clear(id: number): void } =
@@ -26,12 +28,13 @@ export class SimLink {
  }
  // An edit already applied to the mirror (the prediction, r), sent for the worker to confirm.
  send(e: Edit, r: EditResult, undoing?: UndoEntry) { this.port.postMessage({ type: 'edit', seq: this.ledger.send(e, r, undoing), edit: e }); }
- load(city: City, sim: SimState) { this.port.postMessage({ type: 'load', seq: this.ledger.load(), city: city.serialize(), sim: structuredClone(sim) }); }
+ load(city: City, sim: SimState) { this.selectedMap = undefined; this.port.postMessage({ type: 'load', seq: this.ledger.load(), city: city.serialize(), sim: structuredClone(sim) }); }
  speed(speed: number) { this.port.postMessage({ type: 'speed', speed }); }
  setDayMs(dayMs: readonly number[]) { this.port.postMessage({ type: 'dayMs', dayMs }); }
  selectLayer(layer: keyof LayerMaps | null) {
   if (layer === this.layer) return;
   this.layer = layer;
+  this.selectedMap = undefined;
   this.port.postMessage({ type: 'layer', layer, revision: ++this.layerRevision });
  }
  private wants(data: LayerData) { return data.revision === this.layerRevision && data.layer === this.layer; }
@@ -48,7 +51,10 @@ export class SimLink {
   if (m.type === 'ack') { this.on.ack(m); return; }
   if (m.type === 'dump') { this.dumps.get(m.id)?.(m); this.dumps.delete(m.id); return; }
   if (m.type === 'layer') {
-   if (m.seq >= this.ledger.loadSeq && this.wants(m.data)) this.on.layer?.(m.data);
+   if (m.seq >= this.ledger.loadSeq && this.wants(m.data)) {
+    this.selectedMap = m.data;
+    this.on.layer?.(m.data);
+   }
    return;
   }
   const use = this.ledger.snapshot(m.seq);
@@ -60,7 +66,10 @@ export class SimLink {
   // Every delta of this city is merged, stale ones included: later ones build on it.
   this.mirror.apply(m.buildings);
   try {
-   if (use === 'stale' && layer) this.on.layer?.(layer);
+   if (layer) {
+    this.selectedMap = layer;
+    if (use === 'stale') this.on.layer?.(layer);
+   }
    this.on.snapshot(m, use, use === 'current' ? this.mirror.list(m.buildings) : null);
   }
   finally { this.port.postMessage({ type: 'seen' }); }
