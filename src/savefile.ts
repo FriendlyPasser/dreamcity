@@ -109,14 +109,14 @@ import { upgradeState, withoutStories, forThisLanguage, newBudgets, HISTORY_MONT
 import { NEED_KINDS, noPopFlow } from './people';
 import { MAX_TRACES, TRACE_KINDS, SOFT_EVENTS } from './events';
 import { FESTIVALS } from './festivals';
-import { FUNDING_KEYS, isFundingChoice, newFunding, noFundingSpend, type FundingSpend } from './funding';
+import { FUNDING_KEYS, isFundingChoice, newFunding, noFundingSpend, type Funding, type FundingSpend } from './funding';
 import { DECORS } from './decor';
 import { isChallengeId } from './challenges';
 import { isScenarioId, SCENARIOS } from './scenarios';
 import { isLandmark } from './landmarks';
 import { isLarge } from './large';
 import { MILESTONES } from './progress';
-import { MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, noTransitBook, type BusLine } from './transit';
+import { MAX_LINES, MAX_LINE_STOPS, MAX_VEHICLES, legacyFareBook, noTransitBook, type BusLine } from './transit';
 import { connectToEdge } from './traffic';
 import { checkAlbum, type AlbumPhoto } from './album';
 import { FLOW_KEYS, noChain, type Materials } from './goods';
@@ -135,7 +135,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 61;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 62;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -289,6 +289,19 @@ const MIGRATIONS: Partial<Record<number, (raw: Raw) => Raw>> = {
   return { ...raw, version: 60, city };
  },
  60: raw => ({ ...raw, version: 61, sim: isObj(raw.sim) ? { ...raw.sim, rawFreight: noRawFreight() } : raw.sim }),
+ 61: raw => {
+  const version = 62, sim = raw.sim;
+  if (!isObj(sim) || !isObj(sim.book)) return { ...raw, version };
+  const { ridersSum, boardingsSum } = sim.book;
+  const savedFare = isObj(sim.funding) ? sim.funding.fare : undefined;
+  const policy = isObj(sim.austerity) && sim.austerity.active === true ? 'full'
+   : isFundingChoice('fare', savedFare) ? savedFare as Funding['fare'] : 'full';
+  // Earlier saves know how many trips took place, not the policy on each of those days.
+  const fares = typeof ridersSum === 'number' && isObj(boardingsSum)
+   ? legacyFareBook({ ridersSum, boardingsSum: boardingsSum as Record<string, number> }, policy)
+   : { fareIncomeSum: 0, fareSubsidySum: 0 };
+  return { ...raw, version, sim: { ...sim, book: { ...sim.book, ...fares } } };
+ },
 };
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -678,6 +691,7 @@ function checkSim(raw: unknown, size: number): SimState {
  if (!int(s.book.ridersSum, 0, Number.MAX_SAFE_INTEGER) || (!s.book.transitDays && s.book.ridersSum)) bad('book.ridersSum');
  if (!isObj(s.book.boardingsSum) || Object.entries(s.book.boardingsSum).some(([k, v]) =>
   !/^(bus|tram|ferry|metro):[1-9]\d*$/.test(k) || !int(v, 1, s.book.ridersSum))) bad('book.boardingsSum');
+ for (const k of ['fareIncomeSum', 'fareSubsidySum'] as const) if (!fin(s.book[k]) || s.book[k] < 0 || (!s.book.transitDays && s.book[k])) bad(`book.${k}`);
  if (raw.bookMore !== undefined && !isObj(raw.bookMore)) bad('bookMore');
  for (const k of ['c', 'i', 'rewards'] as const) if (!fin(s.bookMore[k]) || s.bookMore[k] < 0) bad(`bookMore.${k}`);
  for (const k of ['farm', 'mill', 'forest', 'lab'] as const) if (!fin(s.demand[k])) bad(`demand.${k}`);

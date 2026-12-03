@@ -223,7 +223,7 @@ test('save 31 → 32: twelve letters are discarded and every other value survive
  expected.sim.yearFlow = newState().yearFlow;
  expected.sim.buildingSums = {};
  expected.sim.rawFreight = newState().rawFreight;
- const { transitDays: _days, ridersSum: _riders, boardingsSum: _boardings, ...oldBook } = s.book;
+ const { transitDays: _days, ridersSum: _riders, boardingsSum: _boardings, fareIncomeSum: _income, fareSubsidySum: _subsidy, ...oldBook } = s.book;
  expected.sim.book = { ...newState().book, ...oldBook };
  const oldSim = structuredClone(s);
  const { rawFreight: _freight, ...historicalSim } = oldSim;

@@ -104,7 +104,7 @@ test("a 码头 only stands on the water's edge, on a map that has water; it is a
  assert.equal(build(dry.c, dry.s, 'dock', 4).msg, '这张地图没有河，也没有海，建不了码头。');
  assert.deepEqual(serviceCostTag(dry.c, dry.s, 'dock', { x: 4, y: 17 }), { text: '码头 · 这张地图没有水面', bad: true });
  const { c, s } = town(1);
- for (let y = 10; y <= 16; y++) for (let x = 30; x < 46; x++) c.terrain[y*64+x] = 1;
+ for (let y = 0; y <= 16; y++) for (let x = 30; x < 46; x++) c.terrain[y*64+x] = 1;
  const far = build(c, s, 'dock', 4);
  assert.equal(far.ok, false); assert.equal(far.msg, '码头要挨着水边，船才靠得了岸。往河边或海边挪一挪。');
  assert.deepEqual(serviceCostTag(c, s, 'dock', { x: 4, y: 17 }), { text: '码头 · 要挨着水边', bad: true });
@@ -125,7 +125,7 @@ test("a 码头 only stands on the water's edge, on a map that has water; it is a
 
 test('freight docks need truck frontage and depots use the avenue beside their footprint', () => {
  const dock = town(4), x = 32;
- for (let i = x; i < x+specs.dock.w; i++) dock.c.terrain[16*64+i] = 1;
+ for (let y = 0; y <= 16; y++) for (let i = x; i < x+specs.dock.w; i++) dock.c.terrain[y*64+i] = 1;
  const money = dock.s.money;
  assert.equal(build(dock.c, dock.s, 'dock', x).ok, false);
  assert.equal(dock.s.money, money);
@@ -146,7 +146,7 @@ test('an isolated frontage does not pull a working dock or depot off its truck n
   const level = kind === 'dock' ? 1 : 3, { c, s } = town(level), x = 32;
   if (kind === 'dock') {
    c.roads[20*64] = c.roads[20*64+63] = 0;
-   c.terrain[17*64+x-1] = 1;
+   for (let y = 0; y <= 17; y++) c.terrain[y*64+x-1] = 1;
   }
   assert.ok(build(c, s, kind, x).ok);
   const b = c.at(x, 17)!;
@@ -171,7 +171,7 @@ test('a dock keeps trading for its network when the other frontage gains a gate'
  c.roads[20*64] = 0;
  c.roads.fill(0, 20*64+51, 21*64);
  c.roads.fill(3, 16*64+x, 16*64+63);
- c.terrain[17*64+x-1] = 1;
+ for (let y = 0; y <= 17; y++) c.terrain[y*64+x-1] = 1;
  assert.ok(build(c, s, 'dock', x).ok);
  assert.ok(build(c, s, 'depot', 42).ok);
  const dock = c.at(x, 17)!, depot = c.at(42, 17)!;
@@ -195,7 +195,7 @@ test('a depot prefers a smaller avenue network that trades through a gate or a d
   c.roads.fill(0, 20*64+39, 21*64);
   if (via === 'dock') {
    c.roads.fill(0, 20*64, 20*64+3);
-   c.terrain[24*64+8] = 1;
+   for (let y = 24; y < 64; y++) c.terrain[y*64+8] = 1;
    assert.ok(build(c, s, 'dock', 8, 21).ok);
   }
   assert.ok(build(c, s, 'depot', x).ok);
@@ -250,7 +250,7 @@ test('freight: the same seed gives the same days; undo takes a depot back and re
 
 test('depots and docks survive the worker snapshot, save, export / import; save 19 → 20 holds nothing at the gate', () => {
  const posted: FromHost[] = [], h = new SimHost(x => posted.push(x), () => 0, m => posted.push(m));
- const { c, s } = hungry(3); for (let y = 10; y <= 16; y++) for (let x = 40; x < 56; x++) c.terrain[y*64+x] = 1;
+ const { c, s } = hungry(3); for (let y = 0; y <= 16; y++) for (let x = 40; x < 56; x++) c.terrain[y*64+x] = 1;
  h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s });
  h.handle({ type: 'edit', seq: 2, edit: { t: 'service', kind: 'depot', p: { x: 4, y: 17 } } });
  h.handle({ type: 'edit', seq: 3, edit: { t: 'service', kind: 'dock', p: { x: 44, y: 17 } } });
