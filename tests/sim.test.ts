@@ -77,7 +77,7 @@ test('utilities and growth capacity are local to each connected road network', (
  const c = new City(32), s = newState(), at = (x: number, y: number) => y*c.size+x;
  for (const y of [5, 20]) c.roads.fill(1, at(0, y), at(18, y));
  c.place('solar', 5, 4);
- const home = c.place('home', 5, 19)!;
+ const home = c.place('home', 5, 19, 0, 0, { w: 1, d: 1, floors: 1 })!;
  c.zones[at(10, 19)] = c.zones[at(10, 4)] = 1;
  s.demand.r = 1;
  let a = analyze(c, s);
