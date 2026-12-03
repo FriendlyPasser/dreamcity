@@ -45,10 +45,12 @@ test('地铁：无隧道拒绝、跨河铺设、车站撤销重建、真实通�
  });
  await page.click('#underground'); await page.click('[data-speed="1"]');
  await expect.poll(() => game.dc(d => d.metros)).toBeGreaterThan(0);
+ const animationDay = await game.dc(d => d.sim.day);
+ expect(animationDay).toBeGreaterThan(day);
  await expect(page.locator('#underground')).toHaveAttribute('aria-pressed', 'true');
  await page.keyboard.press('u');
  await expect(page.locator('#underground')).toHaveAttribute('aria-pressed', 'false');
- expect(await game.dc(d => d.sim.day)).toBe(day+1);
+ expect(await game.dc(d => d.sim.day)).toBe(animationDay);
  expect(await game.dc(d => d.sim.riders)).toBeGreaterThan(0);
  expect(await game.dc(d => Array.from({ length: d.mapSize }, (_, y) => Array.from({ length: 7 }, (_, x) => d.tile(110+x, y).road)).flat().some(Boolean))).toBe(false);
 });
