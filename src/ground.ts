@@ -14,7 +14,7 @@ import { wildGround } from './terrain';
 import { approachesRoadCrossing, AVENUE_TRACK_HALF_WIDTH, BUS_LANE_INNER_EDGES } from './roadmarkings';
 
 export type CoveragePreview={kind:ServiceKind|'highschool'|'library';cov:Float32Array;gain:Float32Array}|null;
-type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;zoning:boolean;layer:Layer;coveragePreview:CoveragePreview;camera:{zoom:number;facing?:Facing}};
+type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;zoning:boolean;layer:Layer;coveragePreview:CoveragePreview;camera:{zoom:number;facing?:Facing};roadAt?:(i:number)=>number;zoneAt?:(i:number)=>number;tileSeason?:(x:number,y:number)=>Season};
 type Bounds={x0:number;x1:number;y0:number;y1:number};
 
 export function paintUnderground(g:Graphics,city:City,sim:SimState,analysis:Analysis|null,bounds:Bounds,on:boolean,iso:Project=defaultIso){
@@ -49,9 +49,10 @@ export function GroundChunks(groundLayer:Container,lampLayer:Container,infoLayer
 let transitionMs=0,lastDetail=-1;
 const fades=new Fades<Lod>(),old=new Map<Lod,{g:Graphics;l:Graphics}>();
 let city:City,sim:SimState,analysis:Analysis|null,season:Season,grid:boolean,zoning:boolean,layer:Layer,coveragePreview:CoveragePreview,camera:{zoom:number;facing?:Facing};
+let roadOf=(i:number)=>0,zoneOf=(i:number)=>0,seasonAt=(x:number,y:number)=>season,tileS:Season='autumn';
 let baseIso=defaultIso,tileZ=0;
 const iso:Project=(x:number,y:number,z=0)=>baseIso(x,y,z+tileZ);
-function sync(){({city,sim,analysis,season,grid,zoning,layer,coveragePreview,camera}=read());baseIso=project(camera.facing);tileZ=0;}
+function sync(){const s=read();({city,sim,analysis,season,grid,zoning,layer,coveragePreview,camera}=s);roadOf=s.roadAt??(i=>city.roads[i]);zoneOf=s.zoneAt??(i=>city.zones[i]);seasonAt=s.tileSeason??((_x,_y)=>season);tileS=season;baseIso=project(camera.facing);tileZ=0;}
 let ground=new Graphics(),lamps=new Graphics();
 let routeOf:{a:Analysis;data:ReturnType<typeof transitLayerData>}|null=null;
 // Distance (in tiles, capped) from roads, zones or buildings; drives sidewalks and the noise dissolve around the district.
@@ -60,11 +61,11 @@ let cover:Uint8Array|undefined;
 function computeDev(){
  const S=city.size,N=S*S;if(dev.length!==N)dev=new Uint8Array(N);
  dev.fill(255);const q:number[]=[];
- for(let i=0;i<N;i++)if(city.roads[i]||city.zones[i]||(city.cells[i]&&(!cover||!city.buildings.get(city.cells[i])?.wild))){dev[i]=0;q.push(i);}
+ for(let i=0;i<N;i++)if(roadOf(i)||zoneOf(i)||(city.cells[i]&&(!cover||!city.buildings.get(city.cells[i])?.wild))){dev[i]=0;q.push(i);}
  for(let h=0;h<q.length;h++){const i=q[h],x=i%S,y=(i/S)|0,n=dev[i]+1;if(n>6)continue;
   for(const [dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=S||Y>=S)continue;const j=Y*S+X;if(dev[j]>n){dev[j]=n;q.push(j);}}}
 }
-const isRoad=(x:number,y:number)=>city.road(x,y);
+const isRoad=(x:number,y:number)=>city.inside(x,y)&&roadOf(y*city.size+x)!==0;
 // Asphalt by road level (#57): 街道, a paler 小路, a darker 大道.
 const ROAD_FILL:Record<number,number>={1:0xe0d8cb,2:0xebe3d3,3:0xd3cabc,4:0xe0bd94};
 // Ground litter and tones by season: petals, a few green leaves, ginkgo gold, snow.
@@ -115,7 +116,7 @@ function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
  if(detail&&level!==3)asphalt(x,y,ROAD_FILL[level]??0xe0d8cb,sh.alongX,r);
  // Road levels (#57): a 小路 is a narrow lane between paved verges with no centre line; a 大道 has two lanes each way and
  // street trees along its curbs. Both read at a glance next to an ordinary 街道.
- const L=LITTER[season],tree=(px:number,py:number)=>{const q=iso(px,py);ground.ellipse(q.x,q.y+1.5,5.5,2.6).fill({color:0x000000,alpha:.08});line(ground,q,{x:q.x,y:q.y-5},0x8a6a4f,1.6);ground.circle(q.x,q.y-8,6).fill(season==='winter'?0xe9efe8:season==='autumn'?0xe9b84a:0x8cc79a).stroke({color:0x5b4a3c,width:.8,alpha:.5});ground.circle(q.x-1.8,q.y-9.8,2.2).fill({color:0xffffff,alpha:.35});};
+ const L=LITTER[tileS],tree=(px:number,py:number)=>{const q=iso(px,py);ground.ellipse(q.x,q.y+1.5,5.5,2.6).fill({color:0x000000,alpha:.08});line(ground,q,{x:q.x,y:q.y-5},0x8a6a4f,1.6);ground.circle(q.x,q.y-8,6).fill(tileS==='winter'?0xe9efe8:tileS==='autumn'?0xe9b84a:0x8cc79a).stroke({color:0x5b4a3c,width:.8,alpha:.5});ground.circle(q.x-1.8,q.y-9.8,2.2).fill({color:0xffffff,alpha:.35});};
  if(level===2){
   if(sh.alongX){if(!isRoad(x,y-1))quad(ground,x,y,x+1,y+.2,L.walk);if(!isRoad(x,y+1))quad(ground,x,y+.8,x+1,y+1,L.walk);}
   else{if(!isRoad(x-1,y))quad(ground,x,y,x+.2,y+1,L.walk);if(!isRoad(x+1,y))quad(ground,x+.8,y,x+1,y+1,L.walk);}
@@ -141,7 +142,7 @@ function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
   for(const t of BUS_LANE_INNER_EDGES)line(ground,alongX?iso(x+.15,y+t):iso(x+t,y+.15),alongX?iso(x+.55,y+t):iso(x+t,y+.55),0xfdfbf5,1.6);
   if(before)for(const d of [-.025,.025])line(ground,alongX?iso(x,y+d):iso(x+d,y),alongX?iso(x+1,y+d):iso(x+d,y+1),0xf2cf72,1.3);
   // From far out an avenue is a darker road between continuous bands of street trees, so the main roads read (#271).
-  if(!detail){const band=season==='winter'?0xc9d2c6:season==='autumn'?0xd99a3c:0x6fae7c,w=.3;quad(ground,x,y,x+1,y+1,0xb9ae9c);
+  if(!detail){const band=tileS==='winter'?0xc9d2c6:tileS==='autumn'?0xd99a3c:0x6fae7c,w=.3;quad(ground,x,y,x+1,y+1,0xb9ae9c);
    if(alongX){if(!isRoad(x,y-1))quad(ground,x,y,x+1,y+w,band);if(!isRoad(x,y+1))quad(ground,x,y+1-w,x+1,y+1,band);}
    else{if(!isRoad(x-1,y))quad(ground,x,y,x+w,y+1,band);if(!isRoad(x+1,y))quad(ground,x+1-w,y,x+1,y+1,band);}}
   if(detail&&(alongX?x:y)%3===1){if(alongX){if(!isRoad(x,y-1))tree(x+.5,y-.12);if(!isRoad(x,y+1))tree(x+.5,y+1.12);}else{if(!isRoad(x-1,y))tree(x-.12,y+.5);if(!isRoad(x+1,y))tree(x+1.12,y+.5);}}
@@ -149,7 +150,7 @@ function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
  }
  if(!before&&!after)line(ground,alongX?iso(x+.2,y+.5):iso(x+.5,y+.2),alongX?iso(x+.7,y+.5):iso(x+.5,y+.7),0xfdfbf5,2.2);
  else if(before)line(ground,alongX?iso(x+.2,y):iso(x,y+.2),alongX?iso(x+.7,y):iso(x,y+.7),0xfdfbf5,2.2);
- if(detail&&r()<.03*LITTER[season].n){const q=iso(x+r(),y+r());ground.ellipse(q.x,q.y,2,1.1).fill(LITTER[season].color);}
+ if(detail&&r()<.03*LITTER[tileS].n){const q=iso(x+r(),y+r());ground.ellipse(q.x,q.y,2,1.1).fill(LITTER[tileS].color);}
 }
 // Tram track (#108 step 2): a bed and two rails from the tile's centre towards each neighbour with track (along the road on a
 // straight, every way at a crossing or a bend). On a 街道 the rails sit in a band of grey setts; on a 大道 on a green median
@@ -160,7 +161,7 @@ function paintTrack(x:number,y:number,detail:boolean){
  const sh=roadShape(city,x,y),avenue=city.level(x,y)===3,open=sh.cross||(!sh.alongX&&!sh.alongY);
  let dirs=([[1,0],[-1,0],[0,1],[0,-1]] as const).filter(([dx,dy])=>has(dx,dy)&&(open||(sh.alongX?dy===0:dx===0))).map(d=>[d[0],d[1]] as [number,number]);
  if(!dirs.length)dirs=sh.alongY&&!sh.alongX?[[0,1],[0,-1]]:[[1,0],[-1,0]];
- const w=avenue?AVENUE_TRACK_HALF_WIDTH:.15,bed=avenue?(season==='winter'?0xe3ebe2:season==='autumn'?0xc9cf8a:0x9fcf94):0xc2b9ad,cx=x+.5,cy=y+.5;
+ const w=avenue?AVENUE_TRACK_HALF_WIDTH:.15,bed=avenue?(tileS==='winter'?0xe3ebe2:tileS==='autumn'?0xc9cf8a:0x9fcf94):0xc2b9ad,cx=x+.5,cy=y+.5;
  quad(ground,cx-w,cy-w,cx+w,cy+w,bed,.95);
  for(const [dx,dy] of dirs)quad(ground,dx<0?x:dx>0?cx:cx-w,dy<0?y:dy>0?cy:cy-w,dx<0?cx:dx>0?x+1:cx+w,dy<0?cy:dy>0?y+1:cy+w,bed,.95);
  for(const [dx,dy] of dirs){const px=-dy,py=dx;
@@ -246,7 +247,7 @@ function reorient(){
 function markChanges(){
  const S=city.size,airport=airportIn(city);let any=false;
  laneTiles=new Uint8Array(S*S);for(const i of sim.lanes)if(i<S*S)laneTiles[i]=1;for(const i of sim.tracks)if(i<S*S)laneTiles[i]|=2;
- for(let i=0;i<S*S;i++){const code=groundTileCode(city.roads[i],city.zones[i],!!city.cells[i],!!city.open[city.blockOf(i%S,(i/S)|0)],!!airport&&city.cells[i]===airport.id,city.terrain[i]);if(code===shadow[i]&&laneTiles[i]===laneShadow[i])continue;shadow[i]=code;laneShadow[i]=laneTiles[i];any=true;
+ for(let i=0;i<S*S;i++){const code=groundTileCode(roadOf(i),zoneOf(i),!!city.cells[i],!!city.open[city.blockOf(i%S,(i/S)|0)],!!airport&&city.cells[i]===airport.id,city.terrain[i]);if(code===shadow[i]&&laneTiles[i]===laneShadow[i])continue;shadow[i]=code;laneShadow[i]=laneTiles[i];any=true;
   const x=i%S,y=(i/S)|0;
   for(let cy=Math.max(0,((y-MARGIN)/CHUNK)|0);cy<=Math.min(chunkN-1,((y+MARGIN)/CHUNK)|0);cy++)for(let cx=Math.max(0,((x-MARGIN)/CHUNK)|0);cx<=Math.min(chunkN-1,((x+MARGIN)/CHUNK)|0);cx++)for(const v of chunks[cy*chunkN+cx].lod){if(!v.dirty){releaseRaster(v);v.dirty=true;}}}
  if(any)computeDev();
@@ -297,7 +298,7 @@ const WALL_DEF={
  '-x':{ax:0,ay:0,bx:0,by:1,dx:-1,dy:0},
 } as const;
 function paintTerraceWalls(x:number,y:number,step:number,detail:boolean){
- const facing=camera.facing??0,walls=visibleWalls[facing],topZ=step*TERRACE_PX,palette=TERRACE_WALL[season];
+ const facing=camera.facing??0,walls=visibleWalls[facing],topZ=step*TERRACE_PX,palette=TERRACE_WALL[tileS];
  walls.forEach((side,wIdx)=>{
   const d=WALL_DEF[side],nx=x+d.dx,ny=y+d.dy,ns=city.inside(nx,ny)?city.step(nx,ny):0;
   if(step<=ns)return;
@@ -318,7 +319,7 @@ function paintTerraceWalls(x:number,y:number,step:number,detail:boolean){
  });
 }
 function paintRamp(x:number,y:number,road:number,slope:{dx:number;dy:number},detail:boolean){
- const s=city.step(x,y),z0=s*TERRACE_PX,facing=camera.facing??0,walls=visibleWalls[facing],palette=TERRACE_WALL[season];
+ const s=city.step(x,y),z0=s*TERRACE_PX,facing=camera.facing??0,walls=visibleWalls[facing],palette=TERRACE_WALL[tileS];
  const zAt=(fx:number,fy:number)=>{const u=slope.dx>0?fx:slope.dx<0?1-fx:slope.dy>0?fy:1-fy;return z0+u*TERRACE_PX;};
  const pt=(fx:number,fy:number)=>baseIso(x+fx,y+fy,zAt(fx,fy));
  walls.forEach((side,wIdx)=>{
@@ -354,13 +355,13 @@ function paintRamp(x:number,y:number,road:number,slope:{dx:number;dy:number},det
  }
 }
 function paintChunk(c:Chunk,v:Lod,detail:boolean){
- ground=v.g;lamps=v.l;ground.clear();lamps.clear();const S=city.size,L=LITTER[season],f=camera.facing??0;
+ ground=v.g;lamps=v.l;ground.clear();lamps.clear();const S=city.size,f=camera.facing??0;
  const xStart=c.cx*CHUNK,xEnd=Math.min(S,xStart+CHUNK),yStart=c.cy*CHUNK,yEnd=Math.min(S,yStart+CHUNK);
  const xs=f===2||f===3?-1:1,ys=f===1||f===2?-1:1;
  const y0=ys>0?yStart:yEnd-1,yLim=ys>0?yEnd:yStart-1;
  const x0=xs>0?xStart:xEnd-1,xLim=xs>0?xEnd:xStart-1;
  for(let y=y0;y!==yLim;y+=ys)for(let x=x0;x!==xLim;x+=xs){
-  const i=y*S+x,road=city.roads[i],zone=city.zones[i],step=city.step(x,y);
+  const i=y*S+x,road=roadOf(i),zone=zoneOf(i),step=city.step(x,y);tileS=seasonAt(x,y);const L=LITTER[tileS];
   tileZ=step*TERRACE_PX;
   const p=iso(x,y),pts=[p,iso(x+1,y),iso(x+1,y+1),iso(x,y+1)];
   const r=seeded(x*971+y*673+8),dist=Math.min(dev[i],Math.min(x,y,S-1-x,S-1-y));
@@ -375,7 +376,7 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
   if(step>0)paintTerraceWalls(x,y,step,detail);
   const patch=!road&&!zone&&!city.cells[i]?cover?.[i]:0;
   if(dist>=3){
-   if(step>0)ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(TERRACE_TOP[season][step-1]);
+   if(step>0)ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(TERRACE_TOP[tileS][step-1]);
    countryside(x,y,dist,r,detail);
    // Speckled dissolve: fewer, fainter grains further out.
    if(dist<7){const n=(7-dist)*(detail?9:4);for(let k=0;k<n;k++){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,.8+r()*1.2).fill({color:r()<.15?CONFETTI[(r()*4)|0]:0xe9d9b4,alpha:.5-dist*.05});}}
@@ -384,13 +385,13 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
    continue;
   }
   const sidewalk=!road&&!zone&&(isRoad(x+1,y)||isRoad(x-1,y)||isRoad(x,y+1)||isRoad(x,y-1));
-  ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(road?ROAD_FILL[road]??0xe0d8cb:sidewalk?L.walk:step>0?TERRACE_TOP[season][step-1]:L.ground);
+  ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(road?ROAD_FILL[road]??0xe0d8cb:sidewalk?L.walk:step>0?TERRACE_TOP[tileS][step-1]:L.ground);
   if(patch)paintWildGround(x,y,patch,r,detail);
   const lot=city.buildings.get(city.cells[i]);
   if(lot?.kind==='airport'){
-   quad(ground,x,y,x+1,y+1,season==='winter'?0xf1f2e9:0xa6bc96);
+   quad(ground,x,y,x+1,y+1,tileS==='winter'?0xf1f2e9:0xa6bc96);
    const dx=x-lot.x,dy=y-lot.y;
-   if(dy<3)quad(ground,x,y,x+1,y+1,season==='winter'?0xe2e0d9:0xd4cdbb);
+   if(dy<3)quad(ground,x,y,x+1,y+1,tileS==='winter'?0xe2e0d9:0xd4cdbb);
    if(dy===3||dy===4){
     quad(ground,Math.max(x,lot.x+.35),Math.max(y,lot.y+3.25),Math.min(x+1,lot.x+5.65),Math.min(y+1,lot.y+4.75),0x8f9697);
     if(dy===4){
@@ -443,12 +444,12 @@ function countryside(x:number,y:number,dist:number,r:()=>number,detail:boolean){
  const t=Math.max(0,Math.min(1,(dist-3)/5));if(t<=0)return;
  const v=landNoise(x,y);
  if(v<.42){
-  const px=Math.floor(x/3),py=Math.floor(y/2),f=FIELDS[season],c=f[Math.abs(Math.imul(px*31+py*17,0x45d9f3b)>>>3)%f.length];
+  const px=Math.floor(x/3),py=Math.floor(y/2),f=FIELDS[tileS],c=f[Math.abs(Math.imul(px*31+py*17,0x45d9f3b)>>>3)%f.length];
   quad(ground,x,y,x+1,y+1,c,.75*t);
   if(detail&&x%3===0)line(ground,iso(x,y),iso(x,y+1),mix(c,0x8a7a5c,.25),.8);
   if(detail&&y%2===0)line(ground,iso(x,y),iso(x+1,y),mix(c,0x8a7a5c,.25),.8);
  }else if(v>.6){
-  const [base,dark]=WOODS[season];quad(ground,x,y,x+1,y+1,base,.7*t);
+  const [base,dark]=WOODS[tileS];quad(ground,x,y,x+1,y+1,base,.7*t);
   if(detail)for(let k=0;k<2;k++)if(r()<.75*t){const q=iso(x+.2+r()*.6,y+.2+r()*.6);ground.circle(q.x,q.y-4,4+r()*2).fill(dark).stroke({color:INK,width:.6,alpha:.4});}
  }
 }
@@ -456,10 +457,10 @@ function countryside(x:number,y:number,dist:number,r:()=>number,detail:boolean){
 function tuft(px:number,py:number,color:number){const q=iso(px,py);ground.moveTo(q.x-2,q.y).lineTo(q.x-3,q.y-3.5).moveTo(q.x,q.y).lineTo(q.x,q.y-4.5).moveTo(q.x+2,q.y).lineTo(q.x+3.2,q.y-3.2).stroke({color,width:.9});}
 // Fence posts and a rail along each edge of an empty lot that does not continue into the next empty lot of the same zone.
 function emptyLot(x:number,y:number,zone:number,r:()=>number){
- const same=(dx:number,dy:number)=>city.inside(x+dx,y+dy)&&city.zones[(y+dy)*city.size+x+dx]===zone&&!city.road(x+dx,y+dy)&&!city.cells[(y+dy)*city.size+x+dx];
- const grass=mix(WILD_GRASS[season],0xffffff,.15);
+ const same=(dx:number,dy:number)=>city.inside(x+dx,y+dy)&&zoneOf((y+dy)*city.size+x+dx)===zone&&!isRoad(x+dx,y+dy)&&!city.cells[(y+dy)*city.size+x+dx];
+ const grass=mix(WILD_GRASS[tileS],0xffffff,.15);
  ground.ellipse(iso(x+.5,y+.5).x,iso(x+.5,y+.5).y,18+r()*6,8+r()*3).fill({color:grass,alpha:.45});
- if(season!=='winter')for(let k=0;k<5;k++)tuft(x+.15+r()*.7,y+.15+r()*.7,mix(WILD_GRASS[season],0x5e7a4a,.4));
+ if(tileS!=='winter')for(let k=0;k<5;k++)tuft(x+.15+r()*.7,y+.15+r()*.7,mix(WILD_GRASS[tileS],0x5e7a4a,.4));
  const fence=0xb89a7c,edges:[number,number,number,number,number,number][]=[[0,-1,0,.04,1,.04],[0,1,0,.96,1,.96],[-1,0,.04,0,.04,1],[1,0,.96,0,.96,1]];
  for(const [dx,dy,ax,ay,bx,by] of edges){
   if(same(dx,dy))continue;
@@ -471,10 +472,10 @@ function emptyLot(x:number,y:number,zone:number,r:()=>number){
 const WILD_FLOWERS:Record<Season,number[]>={spring:[0xeea7c1,0xfff5dc],summer:[0xa797d1,0xffed9d],autumn:[0xa887b9,0xffd57e],winter:[]};
 function paintWildGround(x:number,y:number,patch:number,r:()=>number,detail:boolean){
  const q=iso(x+.55,y+.48);
- ground.ellipse(q.x,q.y,25+r()*9,11+r()*4).fill({color:WILD_GRASS[season],alpha:.4+r()*.22});
+ ground.ellipse(q.x,q.y,25+r()*9,11+r()*4).fill({color:WILD_GRASS[tileS],alpha:.4+r()*.22});
  if(patch===2&&detail){
-  const flowers=WILD_FLOWERS[season];
-  if(season!=='winter')for(let k=0;k<4;k++)tuft(x+.15+r()*.7,y+.15+r()*.7,mix(WILD_GRASS[season],0x5e7a4a,.35));
+  const flowers=WILD_FLOWERS[tileS];
+  if(tileS!=='winter')for(let k=0;k<4;k++)tuft(x+.15+r()*.7,y+.15+r()*.7,mix(WILD_GRASS[tileS],0x5e7a4a,.35));
   for(let k=0;k<5&&flowers.length;k++){
    const p=iso(x+.2+r()*.7,y+.2+r()*.7);
    ground.ellipse(p.x,p.y,2.8,1.9).fill(flowers[k%flowers.length]);
@@ -484,8 +485,8 @@ function paintWildGround(x:number,y:number,patch:number,r:()=>number,detail:bool
 // Water (#58): macaron blue with polka dots and a darker shoreline; ice with hairline cracks in winter.
 const WATER_FILL:Record<Season,number>={spring:0xa9dcee,summer:0x9fd6ee,autumn:0xa6d4e6,winter:0xe2eff4};
 function paintWater(x:number,y:number,r:()=>number,detail:boolean){
- const pts=[iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)],ice=season==='winter';
- ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(WATER_FILL[season]);
+ const pts=[iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)],ice=tileS==='winter';
+ ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(WATER_FILL[tileS]);
  if(detail){if(ice){if(r()<.25)line(ground,iso(x+r(),y+r()),iso(x+r(),y+r()),0xffffff,.8);}
   else{for(let k=0;k<2;k++){const q=iso(x+.2+r()*.6,y+.2+r()*.6);ground.circle(q.x,q.y,1.3+r()).fill({color:0xffffff,alpha:.45});}
    if(r()<.06){const q=iso(x+.5,y+.5);ground.ellipse(q.x,q.y,7,1.6).fill({color:0xffffff,alpha:.55});}}}

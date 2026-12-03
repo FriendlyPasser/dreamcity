@@ -22,6 +22,7 @@ import { Pedestrians, drawLifeWalker } from './pedestrians';
 import { sunShadow, type Season } from './seasons';
 import { Festive } from './festive';
 import { Fades } from './transitions';
+import { demolishPose, type CityMotion } from './citymotion';
 import { XRay, hidesCell } from './xray';
 import type { FollowSubject } from './followcam';
 import { reflectedLight, shoreTiles, type WaterLight } from './waterfx';
@@ -68,6 +69,7 @@ type SceneView={
  readonly rain:number;
  readonly cloud:number;
  readonly numberDuration:number;
+ readonly cityMotion?:CityMotion;
 };
 type SceneActions={
  facadeOf:() => boolean;
@@ -79,6 +81,8 @@ export function Scene(view:SceneView,actions:SceneActions){
  let districts:DistrictInk|undefined;
  const iso=(x:number,y:number,z?:number)=>project(view.camera.facing)(x,y,z);
  const depth=(x:number,y:number)=>viewDepth(x,y,view.camera.facing??0);
+ const artSeason=(b:Building)=>view.cityMotion?.buildingSeason(b,view.season)??view.season;
+ const ghostOf=(id:number)=>view.cityMotion?.departing.get(id)?.building;
  let transitionMs=0,lastSeason=view.season,needsPrune=false;
  const fades=new Fades<number>(),old=new Map<number,Shown>(),blending=new Map<number,number>();
  const destroy=(s:Shown)=>{s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();};
@@ -158,12 +162,14 @@ export function Scene(view:SceneView,actions:SceneActions){
   if(view.camera.zoom<.42)farArt=true;else if(view.camera.zoom>.48)farArt=false;
   refreshSkyline();
   const facing=view.camera.facing??0,b=actions.visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${view.season}|${facing}|${farArt}|${skylineVersion}|${view.night>0||view.glow>0}`;
-  if(key===objectsKey){applyLight();return;}objectsKey=key;
+  if(key===objectsKey){if(view.cityMotion?.mixing&&view.ordered.some(bd=>{const s=view.sprites.get(bd.id);return !s||artKey(lookOf(bd),artSeason(bd),actions.facadeOf(),view.camera.facing)!==s.key;}))objectsKey='';else{applyLight();return;}}objectsKey=key;
   if(sortedKey!==`${cityVersion}|${view.season}|${facing}`){sortedKey=`${cityVersion}|${view.season}|${facing}`;
-   sortedAll=orderBuildings([...view.city.buildings.values()],facing);
+   const living=[...view.city.buildings.values()];
+   if(view.cityMotion)for(const d of view.cityMotion.departing.values())if(!view.city.buildings.has(d.building.id))living.push(d.building);
+   sortedAll=orderBuildings(living,facing);
    for(const [id,s]of view.sprites){
-    const bb=view.city.buildings.get(id);
-    if(bb&&artKey(lookOf(bb),view.season,actions.facadeOf(),view.camera.facing)===s.key)continue;
+    const bb=view.city.buildings.get(id)??ghostOf(id);
+    if(bb&&artKey(lookOf(bb),artSeason(bb),actions.facadeOf(),view.camera.facing)===s.key)continue;
     fades.finish(id);
     if(bb&&seasonChanged&&transitionMs>0&&artKey(lookOf(bb),previousSeason,actions.facadeOf(),view.camera.facing)===s.key&&bb.x+bb.w>=b.x0&&bb.x<=b.x1&&bb.y+bb.d>=b.y0&&bb.y<=b.y1){
      if(!s.lit){const lit=view.cache.lit(lookOf(bb),previousSeason,actions.facadeOf(),view.camera.facing);if(lit)s.lit=new BuildingSprite(lit,iso(bb.x,bb.y));}
@@ -182,14 +188,14 @@ export function Scene(view:SceneView,actions:SceneActions){
   for(const bd of view.ordered){
    let s=view.sprites.get(bd.id);
    if(s&&s.far!==farArt&&hasFarArt(bd.kind)){
-    if(bakes<LOD_BAKES||view.cache.has(artKey(lookOf(bd),view.season,actions.facadeOf(),view.camera.facing))){bakes++;destroy(s);view.sprites.delete(bd.id);s=undefined;needsPrune=true;}
+    if(bakes<LOD_BAKES||view.cache.has(artKey(lookOf(bd),artSeason(bd),actions.facadeOf(),view.camera.facing))){bakes++;destroy(s);view.sprites.delete(bd.id);s=undefined;needsPrune=true;}
     else lodPending=true;
    }
    if(!s||(!s.lit&&(view.night>0||view.glow>0))){
     const o=iso(bd.x,bd.y,view.city.elev(bd.x,bd.y)),look=lookOf(bd);
-    if(!s){const art=view.cache.get(look,view.season,actions.facadeOf(),view.camera.facing);s={sprite:new BuildingSprite(art,o),flag:null,flags:null,lit:null,key:artKey(look,view.season,actions.facadeOf(),view.camera.facing),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height,chimneys:(art.chimneys??[]).map(p=>({x:o.x+p.x,y:o.y+p.y})),cast:art.cast,far:farArt};
+    if(!s){const art=view.cache.get(look,artSeason(bd),actions.facadeOf(),view.camera.facing);s={sprite:new BuildingSprite(art,o),flag:null,flags:null,lit:null,key:artKey(look,artSeason(bd),actions.facadeOf(),view.camera.facing),bx:o.x+art.x,by:o.y+art.y,h:art.texture.height,chimneys:(art.chimneys??[]).map(p=>({x:o.x+p.x,y:o.y+p.y})),cast:art.cast,far:farArt};
      if(art.flags){s.flags=[art.flags[0].texture,art.flags[1].texture];s.flag=new BuildingSprite(art.flags[0],o);}view.sprites.set(bd.id,s);}
-    if(!s.lit&&(view.night>0||view.glow>0)){const lit=view.cache.lit(look,view.season,actions.facadeOf(),view.camera.facing);if(lit)s.lit=new BuildingSprite(lit,o);}
+    if(!s.lit&&(view.night>0||view.glow>0)){const lit=view.cache.lit(look,artSeason(bd),actions.facadeOf(),view.camera.facing);if(lit)s.lit=new BuildingSprite(lit,o);}
    }
    const previous=old.get(bd.id);
    if(previous){
@@ -282,7 +288,7 @@ export function Scene(view:SceneView,actions:SceneActions){
  // zoomed in enough to see it; the caps in growth.ts keep a burst of growth cheap.
  function landing(bd:Building){
   if(view.camera.zoom<.45||view.reducedMotion.matches)return;
-  const ez=view.city.elev(bd.x,bd.y),o=iso(bd.x,bd.y,ez),art=view.cache.get(lookOf(bd),view.season,actions.facadeOf(),view.camera.facing);
+  const ez=view.city.elev(bd.x,bd.y),o=iso(bd.x,bd.y,ez),art=view.cache.get(lookOf(bd),artSeason(bd),actions.facadeOf(),view.camera.facing);
   const box=viewFootprint(bd,view.camera.facing??0),p=project();
   view.growth.land([p(box.x,box.y+box.d,ez),p(box.x+box.w,box.y+box.d,ez),p(box.x+box.w,box.y,ez)],art.signs.map(p=>({x:o.x+p.x,y:o.y+p.y})));
   if(bd.kind==='tree')view.growth.plant(bd.id,performance.now());
@@ -323,6 +329,7 @@ export function Scene(view:SceneView,actions:SceneActions){
     s.sprite.y=s.by+(base.y-s.by)*(1-s.sprite.scale.y);
    }
    if(swaying&&bd.kind==='tree'){const a=view.growth.lean(bd.id,ms);if(a||s.sprite.skew.x){s.sprite.skew.x=a;s.sprite.x=s.bx-Math.sin(a)*s.h;}}
+   const departing=view.cityMotion?.departing.get(bd.id);if(departing){const pose=demolishPose(ms-departing.t0,bd.kind,view.reducedMotion.matches);s.sprite.alpha*=pose.alpha;s.sprite.y=s.by+pose.sink*22;if(pose.fall){s.sprite.skew.x=pose.fall;s.sprite.x=s.bx-Math.sin(pose.fall)*s.h;}if(s.flag)s.flag.alpha*=pose.alpha;if(s.lit)s.lit.alpha*=pose.alpha;}
    if(s.flag){s.flag.alpha=(view.underground.on&&bd.kind!=='metrostation'?.12:1)*see;s.flag.visible=up;s.flag.tint=flagTint;const f=flutter?((now*rate+bd.id*.37)|0)%2:0;if(s.flag.texture!==s.flags![f])s.flag.texture=s.flags![f];}
    if(s.lit)s.lit.alpha=up?Math.max(view.night,view.glow)*(view.underground.on&&bd.kind!=='metrostation'?.12:1)*see:0;}
   for(const [id,previous]of old){const s=view.sprites.get(id);if(!s)continue;
@@ -454,6 +461,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   finishTransitions(){fades.finishAll();if(needsPrune)prune();xray.settle();applyLight();},
   settleXray(){xray.settle();},
   updateObjects,
+  landBuilding:landing,
   get cityVersion(){return cityVersion;},set cityVersion(value){cityVersion=value;},
   applyLight,
   get xrayFaded(){return xray.faded();},
