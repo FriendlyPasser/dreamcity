@@ -322,7 +322,7 @@ test('final-only congestion updates ride times, visitor choices and cached ride 
   const stop = mode === 'bus' ? 'stop' : 'tramstop';
   const a = city.place(stop, 10, y+1)!, b = city.place(stop, 100, y-1)!;
   const from = tile(10), to = tile(100), tracks = Array.from({ length: to-from+1 }, (_, i) => from+i);
-  const plan = planTransit(city, [{ id: 1, name: '1', color: 0, stops: [a.id, b.id], vehicles: 4, mode }], 1, [], tracks);
+  const plan = planTransit(city, [{ id: 1, name: '1', color: 0, stops: [a.id, b.id], vehicles: 4, mode: mode === 'tram' ? mode : undefined }], 1, [], tracks);
   assert.ok(plan.lines[0].ok);
   const visitors = mode === 'bus' ? [{ from, to, n: 30 }] : [], base = new Float32Array(city.roads.length), access = roadAccess(city, 3);
   const run = (reuse?: { reprice?: TrafficReprice }) =>
@@ -351,7 +351,7 @@ test('final-only congestion updates ride times, visitor choices and cached ride 
   assert.deepEqual(snapshot.rideCost, traffic.cost);
   const restored = restoreCommutePricing(city, plan, traffic, snapshot)!;
   const freight = base.slice();
-  freight[tile(95)] = 80;
+  freight[tile(25)] = 80;
   const repriced = reuse.reprice!(freight, traffic);
   assert.ok(repriced.avgCommute > traffic.avgCommute);
   verify(repriced);
