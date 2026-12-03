@@ -22,7 +22,7 @@ function printGrowth() {
 }
 if (process.argv.includes('--growth-only')) { printGrowth(); process.exit(0); }
 function printGarbage() {
- console.log('\n### 垃圾三策略：同一约 2000 人产业街区，种子 7，经营 12 个月（正常税率 / 预算，建设费已扣）');
+ console.log('\n### 垃圾三策略：同一约 2400 人产业街区，种子 7，经营 12 个月（正常税率 / 预算，垃圾设施建设费已扣）');
  console.log('| 策略 | 期末人口 | 造价 | 垃圾月维护 | 最低月结余 | 第12月结余 | 全图污染 Σ | 产生/收运/处理 每天 | 填埋 每天/累计 | 木材/零件 每天 | 余热水电 |');
  console.log('|---|---:|---:|---:|---:|---:|---:|---|---|---|---:|');
  for (const [strategy,label] of [['landfill','只填埋'],['incinerator','焚烧'],['sorting','回收加分类']] as [GarbageStrategy,string][]) {
