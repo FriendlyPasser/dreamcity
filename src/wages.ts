@@ -34,6 +34,7 @@ export const WAGE: Readonly<Record<number, number>> = { 2: .5, 6: .5, 3: .6, 7: 
 export const ECON = {
  base: .45, commute: { from: 30, per: .01, max: .3 }, resTax: .006, bizTax: .0016, jobTax: .0022,
 } as const;
+export const residentialTaxRate = (taxes: Taxes, tier: ReturnType<typeof wealthTierOf>) => resTaxRate(taxes, tier, ECON.resTax);
 // margin = profit / the business's wage bill at its occupancy. A margin of +1 lifts the occupancy target by gain, −1 lowers it
 // by loss, never below floor because of losses (other causes may still pull it lower).
 export const PROFIT = { gain: .15, loss: .5, floor: .25, step: .25 } as const;
@@ -69,7 +70,7 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
   childSpend += childPay;
   const income = earned+childPay;
   const tier = wealthTierOf(b);
-  const tax = earned*resTaxRate(taxes, tier, ECON.resTax);
+  const tax = earned*residentialTaxRate(taxes, tier);
   const savings = city.savingsOf(id);
   const transitSpend = (h?.transitFare ?? 0)/30;
   let left = Math.max(0, Math.max(0, income-tax)+savings*pop-transitSpend), short = false;

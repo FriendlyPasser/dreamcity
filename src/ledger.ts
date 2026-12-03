@@ -22,6 +22,7 @@ import {
 } from './sim';
 import { MODES, planTransit, TUNNEL, TRACK, TRANSIT, projectedTransitFares } from './transit';
 import { IND_TAX, IND_TAX_KEYS, RES_TAX, RES_TAX_KEYS } from './taxes';
+import { residentialTaxRate } from './wages';
 import { LOAN_TIERS, installmentFor, settleLoansMonthEnd } from './loans';
 import { reserveInterest, settleInstallments } from './installments';
 import { FESTIVAL_FUND, FUNDING_KEYS, fundingExpenseLabel, fundingOf, monthFunding, totalFunding, type FundingSpend } from './funding';
@@ -239,7 +240,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: AnalysisView | 
   {
    id: 'taxR', kind: 'income', label: zh('住宅税'), amount: detail.taxR, spark: spark(d => d.taxR),
    items: [
-    { label: zh('居民收入按率征收'), meta: zh`${fmt(s.pop)} 人 · 税率 ${s.taxes.res ? RES_TAX_KEYS.map(t => `${RES_TAX[t]} ${s.taxes.res![t]}%`).join(' / ') : `${s.taxes.r}%`}`, amount: detail.taxR },
+    { label: zh('居民收入按率征收'), meta: zh`${fmt(s.pop)} 人 · 当前税率 ${RES_TAX_KEYS.map(t => `${RES_TAX[t]} ${residentialTaxRate(s.taxes, t).toLocaleString(LOCALE, { style: 'percent', maximumFractionDigits: 2 })}`).join(' / ')}`, amount: detail.taxR },
     ...(settled && s.ledger.wages > 0 ? [{ label: zh('居民工资总额（参考）'), meta: zh('上月实际发放'), amount: s.ledger.wages }] : []),
    ],
   },

@@ -66,6 +66,7 @@ test('details omit diagnostic tips and placeholders without changing the remaini
  const r = inspectBuilding(c, s, a, b, undefined, { days: 1, turnover: 10, profit: -20, raw: [0, 0, 0] });
  for (const w of ['loss', 'quiet', 'smog'] as Why[]) assert.ok(r.why.includes(w));
  const html = formatBuildingCard(r);
+ assert.match(formatBuildingCard({ ...r, why: ['quiet'] }), /地价偏低<\/span><b>10%<\/b>/);
  for (const text of ['上月营业额', '上月利润', '−¥20', '入住率', '地价', '污染', '工业税']) assert.ok(html.includes(text), text);
  assert.equal(voiceLine(r), null);
  assert.doesNotMatch(html, /class="voice"/);

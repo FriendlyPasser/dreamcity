@@ -21,10 +21,13 @@ test('财政：总滑杆带动细分税率，展开后可单独调整，账本�
  await res.getByLabel('宽裕税率').fill('14');
  await game.settled();
  await expect.poll(() => game.dc(d => d.sim.taxes.res)).toEqual({ poor: 9, mid: 9, rich: 14 });
+ await expect(page.locator('#tax-r')).toHaveText('9 点');
+ await expect(page.locator('#tax-res-mid')).toHaveText('5.4%');
+ await expect(page.locator('#tax-res-rich')).toHaveText('9.66%');
  await page.click('#open-ledger');
  const ledger = page.locator('#ledger-dialog');
  await ledger.locator('[data-led-toggle="taxI"]').click();
  await expect(ledger.locator('[data-led-row="taxI"] .led-items')).toContainText('农田 7%');
  await ledger.locator('[data-led-toggle="taxR"]').click();
- await expect(ledger.locator('[data-led-row="taxR"] .led-items')).toContainText('宽裕 14%');
+ await expect(ledger.locator('[data-led-row="taxR"] .led-items')).toContainText('宽裕 9.66%');
 });
