@@ -672,7 +672,7 @@ function chainLayers(city: City, bal: Chains<ChainBalance>, nets: FreightInfo['n
  return { bal, supply, supplyDaily, supplyAppl, stats: freightFlowStats(final, nets), cargo: netCargo(final), trade: tradeNets(bal) };
 }
 function isStampBuilding(b: Building): boolean {
- if (b.wild) return false;
+ if (b.wild) return b.kind === 'tree';
  const z = ZONE_OF[b.kind];
  return b.kind==='landfill' || b.kind==='incinerator' || b.kind==='airport' || b.kind==='station' || z===3||z===7||z===8||z===9||z===2||z===6||z===4 || b.kind==='tree' || isLandmark(b.kind) || b.kind==='decor' || b.kind==='utility' || b.kind==='powerplant' || b.kind==='citypark' || isCulture(b.kind);
 }
@@ -756,7 +756,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
    if (b.kind === 'highschool') svcSigs.highschool!.push(b.id, b.x, b.y, b.w, b.d);
    if (isFreight(b.kind)) fNums.push(b.id, kindCode(b.kind), b.x, b.y, b.w, b.d);
    if (isStampBuilding(b)) {
-    const kc = kindCode(b.kind);
+    const kc = kindCode(b.kind) * (b.wild ? -1 : 1);
     if (sMatch && sk + 8 <= prevStamp.length && prevStamp[sk]===b.id && prevStamp[sk+1]===kc && prevStamp[sk+2]===b.x && prevStamp[sk+3]===b.y && prevStamp[sk+4]===b.w && prevStamp[sk+5]===b.d && prevStamp[sk+6]===b.floors && prevStamp[sk+7]===b.variant) {
      sk += 8;
     } else {
@@ -845,6 +845,11 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   // Road noise by level (#57): 大道 roar, 小路 hum; a 小路 also lifts the value of the lots along it a little.
   for (let i = 0; i < N; i++) if (city.roads[i]) { const r = roadSpec(city.roads[i]); noise[i] += r.noise; for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) { noise[j] += r.side; lv[j] += r.value; } }
   for (const b of city.buildings.values()) {
+   if (b.kind === 'tree') {
+    stamp(pollution, n, b, 2, -.08);
+    if (!b.wild) { stamp(lv, n, b, 3, .07); stamp(green, n, b, 3, 0.25); }
+    continue;
+   }
    if (b.wild) continue;
    const z = ZONE_OF[b.kind];
    const emission = POLLUTION_EMISSIONS[b.kind];
@@ -856,7 +861,6 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
    else if (z===2) { stamp(noise, n, b, 2, .15); stamp(lv, n, b, 4, .025*b.floors); }
    else if (z===6) { stamp(noise, n, b, 2, .1); stamp(lv, n, b, 4, .03); }
    else if (z===4) stamp(lv, n, b, 2, .03); // garden lots
-   else if (b.kind==='tree') { stamp(lv, n, b, 3, .07); stamp(pollution, n, b, 2, -.08); stamp(green, n, b, 3, 0.25); }
    else if (isLandmark(b.kind)) { const l = LANDMARKS[b.kind]; stamp(lv, n, b, l.reach, l.value); stamp(cheer, n, b, l.reach, l.cheer); }
    else if (b.kind==='decor') { const d = decorOf(b); if (d) { stamp(lv, n, b, d.reach, d.value); if (d.id === 'bed') stamp(green, n, b, d.reach, 0.18); } } // #78: no air cleaning
    else if (b.kind==='station') stamp(lv, n, b, 6, .08);

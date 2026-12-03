@@ -13,6 +13,24 @@ import { roadAccess, roadComponents } from '../src/traffic';
 
 const street = (c: City, y: number) => c.roads.fill(1, y*c.size, (y+1)*c.size);
 
+test('wild trees clean nearby air without the planted tree land-value bonus', () => {
+ const city = new City(32), sim = newState();
+ assert.ok(city.place('factory', 8, 8));
+ const tile = 9*city.size+10, before = analyze(city, sim);
+ const tree = city.place('tree', 10, 9)!;
+ tree.wild = true;
+ const wild = analyze(city, sim);
+ assert.ok(wild.pollution[tile] < before.pollution[tile]);
+ assert.deepEqual(wild.pollution, analyze(city, sim, false).pollution);
+
+ delete tree.wild;
+ const planted = analyze(city, sim);
+ assert.equal(planted.pollution[tile], wild.pollution[tile]);
+ assert.ok(planted.landValue[tile] > wild.landValue[tile]);
+ city.remove(tree.id);
+ assert.equal(analyze(city, sim).pollution[tile], before.pollution[tile]);
+});
+
 test('clean energy tiles combine without roads; wind gets one bonus at a shore or map edge', () => {
  const c = new City(32), s = newState(); s.milestone = 3;
  c.terrain[10*32+18] = WATER;
