@@ -28,15 +28,19 @@ test('season fades release textures and allow panning and building selection',as
  await game.boot();
  await game.dc(d=>{d.setDayMs([Infinity,Infinity,Infinity,Infinity]);d.setWeather('clear');d.setTime(.5);d.setDay(0);});
  await game.settled();
- await page.click('[data-speed="1"]');
+ if((await game.speed())!=='1')await page.click('[data-speed="1"]');
+ await expect.poll(()=>game.speed()).toBe('1');
  await game.look(125,130,1.2);
- await game.dc(d=>{d.setDay(270);d.setDay(0);});
- await game.settled();
  await expect.poll(()=>game.dc(d=>d.chunks.pending)).toBe(false);
  const baseline=await game.dc(d=>d.textures);
- await game.dc(d=>{d.setTransitionMs(60000);d.setDay(270);});
- await expect.poll(()=>game.dc(d=>d.transitions.buildings)).toBeGreaterThan(0);
- await expect.poll(()=>game.dc(d=>d.transitions.ground)).toBeGreaterThan(0);
+ await game.dc(d=>d.setDay(270));
+ await expect.poll(()=>game.dc(d=>d.cityMotion.season!=null)).toBe(true);
+ await game.dc(d=>d.seekSeason(.5));
+ const mixed=await game.dc(d=>{
+  const trees=d.list().filter((b:any)=>b.kind==='tree').slice(0,120).map((b:any)=>d.treeSeason(b.x,b.y));
+  return [...new Set(trees)].length;
+ });
+ expect(mixed).toBe(2);
  await page.screenshot({path:info.outputPath('season-mid-fade.png')});
  const before=await game.dc(d=>d.camera.x);
  await page.keyboard.down('ArrowRight');
@@ -47,11 +51,13 @@ test('season fades release textures and allow panning and building selection',as
  expect(building).toBeTruthy();
  await game.tool('select');await game.clickTile(building.x+.5,building.y+.5);
  await expect(page.locator('#building-card')).toBeVisible();
- expect(await game.dc(d=>d.transitions.buildings)).toBeGreaterThan(0);
- await game.dc(d=>{d.setTransitionMs(3000);d.setDay(180);});
- await expect.poll(()=>game.dc(d=>d.transitions.buildings+d.transitions.ground),{timeout:90_000}).toBe(0);
- await game.dc(d=>d.setDay(0));await game.settled();
- await expect.poll(()=>game.dc(d=>d.transitions.buildings+d.transitions.ground),{timeout:90_000}).toBe(0);
- await expect.poll(()=>game.dc(d=>d.chunks.pending)).toBe(false);
- expect(await game.dc(d=>d.textures)).toBe(baseline);
+ await game.dc(d=>d.seekSeason(1));
+ await expect.poll(()=>game.dc(d=>d.cityMotion.season)).toBe(null);
+ await page.mouse.click(720, 300);await page.keyboard.press('Space');
+ await expect.poll(()=>game.speed()).toBe('0');
+ await game.dc(d=>d.setDay(0));
+ await expect.poll(()=>game.dc(d=>d.season)).toBe('autumn');
+ await expect.poll(()=>game.dc(d=>d.chunks.pending),{timeout:90_000}).toBe(false);
+ // Mid-mix builds a second season's art, then releases it; the count may drop below the pre-mix baseline as the cache drops unused variants.
+ expect(await game.dc(d=>d.textures)).toBeLessThanOrEqual(baseline);
 });

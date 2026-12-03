@@ -24,6 +24,7 @@ import { PERSIST_NOTE, type PersistState } from './persist';
 import { SaveManager, saveBeforeSwitch, cityLine, type Dump } from './saving';
 import { type Spot } from './blockers';
 import { Vehicles } from './vehicles';
+import type { CityMotion } from './citymotion';
 import { seasonOf, type Season } from './seasons';
 import { Ambience } from './ambience';
 import { Sound } from './audio';
@@ -47,6 +48,7 @@ type CityUIView={
  readonly celeb:Celebration;
  glow:number;
  readonly growth:Growth;
+ readonly cityMotion:CityMotion;
  readonly landed:Set<number>;
  readonly born:Map<number, number>;
  readonly cache:ArtCache;
@@ -104,7 +106,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  // No separate pause button: clicking the running speed pauses, and that button shows a pause icon until it is clicked again to resume.
  function setSpeed(s:number){view.speed=s;if(s)view.lastSpeed=s;view.link.speed(s);actions.updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===view.lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));if(paused)b.innerHTML=PAUSE_ICON;else b.textContent=SPEED_GLYPH[n];b.setAttribute('aria-label',paused?zh`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?zh`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
  document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===view.speed?0:n);});
- function replaceCity(next:City,nextSim:SimState){view.celeb.cancel();view.growth.clear();view.landed.clear();view.albumDue=[];view.glow=0;$('#banner-skip').hidden=true;if(view.expandView){view.expandView=false;$('#expand-bar').hidden=true;}view.city=next;view.sim=nextSim;view.analysis=null;view.selectedLot=null;view.coveragePreview=null;view.previewKey='';view.previewChunks=new Set();view.born.clear();view.selectedId=null;actions.hideBuildingCard();view.hud.reset();view.vehicles.clear();view.ambience.reset();for(const s of view.sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}view.sprites.clear();view.cache.clear();for(const t of view.streetPaint.texts)t.destroy();view.streetLayer.removeChildren();view.streetPaint={key:'',texts:[]};view.season=seasonOf(view.sim.day);
+ function replaceCity(next:City,nextSim:SimState){view.celeb.cancel();view.growth.clear();view.cityMotion.finish();view.landed.clear();view.albumDue=[];view.glow=0;$('#banner-skip').hidden=true;if(view.expandView){view.expandView=false;$('#expand-bar').hidden=true;}view.city=next;view.sim=nextSim;view.analysis=null;view.selectedLot=null;view.coveragePreview=null;view.previewKey='';view.previewChunks=new Set();view.born.clear();view.selectedId=null;actions.hideBuildingCard();view.hud.reset();view.vehicles.clear();view.ambience.reset();for(const s of view.sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}view.sprites.clear();view.cache.clear();for(const t of view.streetPaint.texts)t.destroy();view.streetLayer.removeChildren();view.streetPaint={key:'',texts:[]};view.season=seasonOf(view.sim.day);
   view.occlusionTraffic=null;actions.loadWorker();setSpeed(view.speed);view.groundChunks.resetChunks();view.cityVersion++;actions.refreshUnlocks();actions.home();view.eventDeferred=null;eventAnnounced=null;if(view.eventDlg.open)view.eventDlg.close();if(industryDialog().open)industryDialog().close();if(serviceDialog().open)serviceDialog().close();if(peopleDialog().open)peopleDialog().close();syncSoftEvent(true);}
  // The stress-test city is not kept (no id); leaving it opens 我的城市.
  $('#stress').onclick=async()=>{if(view.stress){view.stress=false;$('#stress').textContent=zh('载入密集测试城');return openCities();}
