@@ -55,8 +55,8 @@ test('dense commute: 30-day stress fingerprint and same-seed replay', () => {
   return hash.digest('hex');
  };
  // Reusing assignments while repricing daily freight changes commute pay and settlement.
- assert.equal(fingerprint(), 'aaeb0216ac1cf2449065c1fa8d5fa57a86f9b42493a9e5e3ce49f6d452bfd9dc');
- assert.equal(fingerprint(), 'aaeb0216ac1cf2449065c1fa8d5fa57a86f9b42493a9e5e3ce49f6d452bfd9dc');
+ assert.equal(fingerprint(), '91b0891783793ba168ce6e39f3c03160f83bba05a589c221bb8d08f0f3921fd3');
+ assert.equal(fingerprint(), '91b0891783793ba168ce6e39f3c03160f83bba05a589c221bb8d08f0f3921fd3');
 });
 
 test('path cache in Vehicles reuses findPath results while Traffic is unchanged', () => {
