@@ -3,8 +3,9 @@ import { transitLayerCity } from './transit-layer-city';
 
 test('公共交通图层：方式覆盖与实际客流图例完整可见、开关恢复 @layout', async ({ page, game }) => {
  await game.boot();
- await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('银杏街区');
+ await expect.poll(() => game.dc(d => d.ready)).toBe(true);
  await game.settled();
+ await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('银杏街区');
  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
  await page.locator('#import-file').setInputFiles({ name: 'transit-layer.json', mimeType: 'application/json', buffer: Buffer.from(transitLayerCity()) });
  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('多方式换乘·公共交通图层');
