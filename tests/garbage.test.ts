@@ -16,6 +16,7 @@ function fixture() {
  city.roads.fill(1, 20*64, 21*64); sim.milestone = levelFor(150); sim.money = 100000;
  const home = city.place('home', 12, 18)!, shop = city.place('shop', 16, 18)!, factory = city.place('factory', 20, 18)!, lab = city.place('lab', 24, 18)!;
  city.place('utility', 8, 18); home.health = 1;
+ for (const x of [28, 32, 36]) city.place('home', x, 18);
  return { city, sim, home, shop, factory, lab };
 }
 const sum = (m: ReadonlyMap<number, number>) => [...m.values()].reduce((s, n) => s+n, 0);

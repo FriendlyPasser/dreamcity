@@ -34,7 +34,8 @@ export function transitDistrict(population: number, setup: TransitSetup) {
  }
  for (const y of [33, 35, 37, 73, 75, 77]) for (const x of [65, 67, 69, 73, 75, 77, 81, 83, 85, 89, 91, 93, 97, 99, 101]) {
   if (busLots.some(([sx, sy]) => sx >= x && sx < x+2 && sy >= y && sy < y+2)) continue;
-  const kind = x%8 === 1 ? 'shop' : 'factory', floors = maxFloors({ kind, w: 2, d: 2 });
+  // Staffed shops need most of the district's workforce: two retail lots for every workshop lot.
+  const kind = x%8 !== 3 ? 'shop' : 'factory', floors = maxFloors({ kind, w: 2, d: 2 });
   const b = city.place(kind, x, y, 0, 0, { w: 2, d: 2, floors })!;
   b.occ = Math.min(1, population/8000);
  }
@@ -210,7 +211,7 @@ export function foodScenario(plan: FoodPlan, seed = 7) {
  const c = createEmpty(N);
  for (let x = 40; x < 100; x++) {
   for (const y of [60, 61, 62]) c.zones[y*N+x] = 1;
-  if (x < 70) for (const y of [65, 66, 67]) c.zones[y*N+x] = 2;
+  if (x < 60) for (const y of [65, 66, 67]) c.zones[y*N+x] = 2;
   // #103: the whole chain also grows its own wood (forestry x 88–99), so daily goods are local too.
   if (plan !== 'imports') for (const y of [72, 73, 74]) { const z = x < 56 ? 3 : x >= 88 && plan !== 'noMill' ? 9 : 8; if (z !== 3 || plan !== 'noMill') c.zones[y*N+x] = z; }
  }
@@ -222,7 +223,7 @@ export function foodScenario(plan: FoodPlan, seed = 7) {
  if (plan === 'self' || plan === 'cut') {
   // Connect the farms to their workforce and put some processing beside the fields.
   for (const x of [70, 80, 90]) for (let y = 65; y < 71; y++) c.roads[y*N+x] = 1;
-  for (let x = 73; x <= 77; x++) for (const y of [72, 73, 74]) c.zones[y*N+x] = 3;
+  for (const [x0, x1] of [[56, 61], [64, 69], [72, 77], [80, 85]]) for (let x = x0; x <= x1; x++) for (const y of [72, 73, 74]) c.zones[y*N+x] = 3;
   for (let x = 39; x <= 48; x++) c.roads[75*N+x] = 1;
   for (let y = 72; y < 75; y++) c.roads[y*N+39] = 1;
   for (let x = 40; x < 48; x++) for (let y = 76; y < 78; y++) c.zones[y*N+x] = 3;
@@ -349,10 +350,11 @@ export function industryDistrict(plan: IndustryPlan) {
   const x0 = O+9*bx, y0 = O+9*by, lots: [number, number][] = [];
   for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) lots.push([x0+i*2+(i === 2 ? 1 : 0), y0+j*2+(j === 2 ? 1 : 0)]);
   if (t === 'civic') { for (const [k, kind] of CIVIC[civic++].entries()) c.place(kind, lots[k][0], lots[k][1], 0); return; }
-  const kind: Kind = t === 'shop2' ? 'shop' : t, floors = t === 'home' ? 3 : t === 'highrise' ? 5 : t === 'shop' ? 3 : t === 'shop2' ? 2 : 1;
+  const kind: Kind = t === 'shop2' ? 'shop' : t, floors = t === 'home' ? 3 : t === 'highrise' ? 5 : t === 'shop' ? 2 : t === 'shop2' ? 2 : 1;
   for (const [x, y] of lots) {
    for (let yy = y; yy < y+2; yy++) for (let xx = x; xx < x+2; xx++) c.zones[yy*n+xx] = ZONE_OF[kind];
-   const b = c.place(kind, x, y, (x+y)%5, 0, { w: 2, d: 2, floors }); if (b) b.occ = housesPeople(ZONE_OF[kind]) ? .9 : .8;
+   // Workshops start part-empty, leaving workers for the tech parks.
+   const b = c.place(kind, x, y, (x+y)%5, 0, { w: 2, d: 2, floors }); if (b) b.occ = housesPeople(ZONE_OF[kind]) ? .9 : kind === 'factory' ? .6 : .8;
   }
  }));
  for (const [x, y] of [[15, 17], [33, 17], [51, 17], [8, 38], [42, 38], [47, 38]]) c.place('garbage', x, y, 0);

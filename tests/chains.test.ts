@@ -103,7 +103,7 @@ test('workshops split their capacity between crops and wood by how much of each 
  const fNeed = z.food.groups[0].need, dNeed = z.daily.groups[0].need, split = fNeed+dNeed;
  assert.ok(Math.abs(z.food.groups[0].proc-cap*fNeed/split) < 1e-9 && Math.abs(z.daily.groups[0].proc-cap*dNeed/split) < 1e-9);
  // A workshop's occupancy follows the raw material of both chains, weighted by its split.
- const cut = street(false, [['home', 2], ['home', 2]], [['shop', 1], ['factory', 1], ['forest', 1]]), sCut = newState(1);
+ const cut = street(false, [['home', 2], ['home', 2], ['home', 2]], [['shop', 1], ['factory', 1], ['forest', 1]]), sCut = newState(1);
  seedRawSupplies(cut.c, sCut);
  const a = analyze(cut.c, sCut);
  const share = a.daily.share.get(cut.s[1].id)!; assert.ok(share > 0 && share < 1);
@@ -128,7 +128,7 @@ test('shortage: daily goods and appliances cost less than a third of food\'s moo
 });
 
 test('a home short of daily goods or appliances adds no floors; it resumes once supply returns', () => {
- const { c, n } = street(false, [['highrise', 2]], [['shop', 1], ['farm', 1], ['factory', 1], ['farm', 1]]);
+ const { c, n } = street(false, [['highrise', 2], ['home', 1]], [['shop', 1], ['farm', 1], ['factory', 1], ['farm', 1]]);
  const b = n[0], s = { ...newState(1), milestone: 8, demand: { r: .8, c: .5, i: .5 } } as SimState;
  seedRawSupplies(c, s);
  const a = analyze(c, s); a.landValue.fill(.9);

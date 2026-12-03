@@ -106,9 +106,9 @@ test('the islands finale accepts connected bridges after rerouting a starter str
  const piers = [...city.buildings.values()].filter(b => b.kind==='pier').map(b => b.id);
  edit({ t:'line', line:{ id:0, mode:'ferry', name:'', color:0, stops:piers } });
  road(m-10,m,m-4,m); road(m+7,m,m+14,m);
- const west = m-24, east = m-21, row = m*city.size;
+ const west = m-24, east = m-14, row = m*city.size;
  edit({ t:'clear', a:{ x:west+1,y:m }, b:{ x:east-1,y:m } });
- road(west,m,west,m-3); road(east,m,east,m-3); road(west,m-3,east,m-3);
+ road(west,m,west,m-6); road(east,m,east,m-6); road(west,m-6,east,m-6);
  const comp = roadComponents(city);
  assert.ok(comp[row+west]>=0);
  assert.equal(comp[row+west],comp[row+m+14]);

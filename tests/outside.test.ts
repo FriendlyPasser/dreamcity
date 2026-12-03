@@ -16,7 +16,7 @@ const homes = (c: City) => [...c.buildings.values()].filter(b => housesPeople(ZO
 // A street with a plant, homes north and shops / workshops south. edge: whether the street runs on to the map edge.
 function town(edge: boolean) {
  const c = new City(N); road(c, edge ? 0 : 2, 30, 60, 30); c.place('utility', 2, 31);
- zone(c, 1, 8, 27, 40, 29); zone(c, 2, 8, 31, 24, 33); zone(c, 3, 26, 31, 40, 33);
+ zone(c, 1, 8, 27, 40, 29); zone(c, 2, 8, 31, 24, 33); zone(c, 3, 42, 31, 56, 33);
  return { c, s: newState(3) };
 }
 
@@ -64,8 +64,9 @@ test('new homes start empty and fill with the day\'s migrants; the quota follows
  for (let d = 0; d < 60 && !first; d++) { const r = step(c, s); first = r.grown.find(b => housesPeople(ZONE_OF[b.kind])); }
  assert.ok(first, 'a home grew');
  assert.ok((first!.occ ?? 1) <= .02+1e-9, `a new home opens (nearly) empty: ${first!.occ}`);
- days(c, s, 60);
- assert.ok((c.buildings.get(first!.id)?.occ ?? 0) > .2, 'and fills from outside');
+ for (let d = 0; d < 60; d++) step(c, s);
+ const filled = c.buildings.get(first!.id)?.occ ?? 0;
+ assert.ok(filled > .2, `and fills from outside (final occupancy ${filled})`);
  assert.ok(s.movedIn <= s.migrants);
  const happy = { demand: { r: .5, c: 0, i: 0 }, happiness: .8 };
  assert.ok(migrantRoom(happy, 2) > migrantRoom({ ...happy, happiness: .2 }, 2), 'a happier city draws more');
