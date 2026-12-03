@@ -265,7 +265,7 @@ const PROBLEM_CHIP: Record<Why, (r: BuildingReport) => ProblemChip> = {
  commute: r => ({ icon: ICON.bus, label: zh('通勤过久'), value: r.commute !== null && isFinite(r.commute) ? zh`${Math.round(r.commute)} 分钟` : '—' }),
  tax: r => ({ icon: ICON.wealth, label: zh('税率偏高'), value: r.tax ? `${r.tax.rate}%` : r.homeMoney ? money(r.homeMoney.tax) : '—' }),
  gloomy: r => ({ icon: ICON.heart, label: zh('心情低落'), value: pct(r.happiness) }),
- quiet: r => ({ icon: ICON.eye, label: zh('客流不足'), value: pct(r.landValue) }),
+ quiet: r => ({ icon: ICON.eye, label: zh('地价偏低'), value: pct(r.landValue) }),
  farmWorkers: r => ({ icon: ICON.people, label: zh('缺少工人'), value: `${r.filled} / ${r.jobs}` }),
  smogShop: r => ({ icon: ICON.cloud, label: zh('污染偏高'), value: pct(r.pollution) }),
  taxShop: r => ({ icon: ICON.wealth, label: zh('商业税偏高'), value: `${r.tax?.rate ?? 0}%` }),

@@ -1596,7 +1596,6 @@ const messages = {
   },
   "住宅税档位 {0} 低于基准，有利于迁入": { en: "Residential tax setting {0} is below base, which helps people move in", ja: "住宅税の設定値{0}は基準を下回り、転入を促す" },
   "住宅税档位 {0}（基准）": { en: "Residential tax setting {0} (base)", ja: "住宅税の設定値{0}（基準）" },
-  "{0} 点": { en: "{0} pts", ja: "{0} ポイント" },
   "按富裕程度细分：{0}": { en: "By wealth: {0}", ja: "資産階層別：{0}" },
   "客流大于店铺岗位（约 {0} 对 {1}），商业需求偏高": {
     en: "More shoppers than shop jobs (about {0} vs {1}); commercial demand is high",
@@ -3581,7 +3580,7 @@ const messages = {
   "通勤过久": { en: "Commute too long", ja: "通勤が長い" },
   "税率偏高": { en: "Tax rate high", ja: "税率が高い" },
   "心情低落": { en: "Spirits low", ja: "気分が沈んでいる" },
-  "客流不足": { en: "Foot traffic low", ja: "来客不足" },
+  "地价偏低": { en: "Low land value", ja: "地価が低い" },
   "缺少工人": { en: "Short of workers", ja: "人手不足" },
   "商业税偏高": { en: "Commercial tax high", ja: "商業税率が高い" },
   "正在迁入": { en: "Moving in", ja: "移住中" },
