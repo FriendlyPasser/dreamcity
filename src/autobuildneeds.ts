@@ -12,6 +12,8 @@ import { cloneTaxes } from './taxes';
 import { FUNDING_KEYS, newFunding } from './funding';
 import { LARGE, type LargeKind } from './large';
 import { outsideWater, sideTouches } from './freight';
+import { roadComponents } from './traffic';
+import { motorRoad } from './roads';
 import { expandLeft, expandPrice } from './terrain';
 import { collectProblems } from './inspect';
 import { THRIVING_DAYS } from './shoppingstreet';
@@ -614,12 +616,12 @@ const CLEARABLE_UNIQUE = new Set<Facility>([
 ]);
 
 // Where a depot goes: beside the first avenue, or pave one first (an Edit) when the treasury can carry the depot after it.
-function depotAt(c: AutoCtx, heal: boolean): Point | Edit | undefined {
- const av = c.roads.find(i => c.city.roads[i] === AVENUE);
+function depotAt(c: AutoCtx, heal: boolean, on?: (i: number) => boolean): Point | Edit | undefined {
+ const av = c.roads.find(i => c.city.roads[i] === AVENUE && (!on || on(i)));
  if (av !== undefined) return { x: av % c.n, y: (av / c.n) | 0 };
  const dep = facilityInfo('depot');
  const afford = heal ? c.sim.money - c.reserve - SPARE >= dep.cost : liveSurplus(c) >= dep.upkeep + KEEP && spare(c) >= dep.cost * 0.5;
- if (c.sim.free || afford) return avenue(c, true);
+ if (c.sim.free || afford) return avenue(c, true, on);
 }
 
 // #270: goods the freight cap keeps outside the gate leave every home short of shopping (goods ~0.65 in year 20 when
@@ -629,10 +631,16 @@ export function freightRelief(c: AutoCtx): Edit | 'save' | undefined {
  const want = c.sim.food.want + c.sim.daily.want + c.sim.appl.want, held = c.a.freight.stats.heldIn;
  if (held < 1 || held < want * HELD_SHARE || !canUse(c.sim, 'depot' as Unlock)) return;
  if ((buildingCounts(c.city).get('depot') ?? 0) >= MAX_DEPOTS) return;
- const at = depotAt(c, true);
+ // Cap stays on the depot's own road network, so the depot goes on the network whose gate holds the most goods.
+ let worst = -1, most = 0;
+ for (const [k, v] of c.a.freight.cargo) if (v.heldIn > most) { most = v.heldIn; worst = k; }
+ const comp = roadComponents(c.city, motorRoad);
+ const on = worst < 0 ? undefined : (i: number) => comp[i] === worst;
+ const at = depotAt(c, true, on);
  if (!at) return;
  if ('t' in at) return at;
- return build(c, 'depot', at.x, at.y, { coverHeal: true, unique: true, onNoSite: () => clearForSite(c, 'depot', at.x, at.y, {}) });
+ const siteFilter = on && ((p: Point) => { const r = c.access[p.y * c.n + p.x]; return r >= 0 && on(r); });
+ return build(c, 'depot', at.x, at.y, { coverHeal: true, unique: true, siteFilter, onNoSite: () => clearForSite(c, 'depot', at.x, at.y, {}) });
 }
 
 function catalogue(c: AutoCtx): Edit | 'save' | undefined {
@@ -825,9 +833,9 @@ function hasDepotLot(c: AutoCtx, from: Point, to: Point): boolean {
 }
 
 // The most congested street becomes a 大道 along its straight run: more room for cars, and the frontage a freight depot needs.
-function avenue(c: AutoCtx, forDepot = false): Edit | undefined {
+function avenue(c: AutoCtx, forDepot = false, on: (i: number) => boolean = () => true): Edit | undefined {
  const { city, sim, a, n } = c;
- if (forDepot && (roadRule(sim, AVENUE) !== '' || c.roads.some(i => city.roads[i] === AVENUE))) return;
+ if (forDepot && (roadRule(sim, AVENUE) !== '' || c.roads.some(i => city.roads[i] === AVENUE && on(i)))) return;
  const street = (x: number, y: number) => city.inside(x, y) && city.roads[y*n+x] === 1;
  const buildSpan = (i: number, half: number) => {
   const x = i%n, y = (i/n)|0, horizontal = street(x-1, y) || street(x+1, y);
@@ -838,7 +846,7 @@ function avenue(c: AutoCtx, forDepot = false): Edit | undefined {
   return { from: { x: x-dx*lo, y: y-dy*lo }, to: { x: x+dx*hi, y: y+dy*hi } };
  };
  if (forDepot) {
-  const sorted = c.roads.filter(i => city.roads[i] === 1)
+  const sorted = c.roads.filter(i => city.roads[i] === 1 && on(i))
    .sort((p, q) => (a.traffic.cost[q] - c.distance(q % n, (q / n) | 0) * 1e-6) - (a.traffic.cost[p] - c.distance(p % n, (p / n) | 0) * 1e-6));
   const tried = new Set<string>();
   for (const i of sorted) {

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BLOCK, City, WATER, housesPeople } from '../src/core';
 import { newState, analyze, utilitySupply, POLLUTED_LOT, footprintPollution } from '../src/sim';
-import { applyEdit, roadPlan } from '../src/edits';
+import { applyEdit, roadPlan, type Edit } from '../src/edits';
 import { autoStep } from '../src/autobuild';
 import { proactiveBridge } from '../src/autobuildroads';
 import { projectedUpkeep } from '../src/autobuildremodel';
@@ -627,6 +627,29 @@ test('a full freight gate gets a depot even while low mood holds the catalogue (
   if (e.t === 'service' && e.kind === 'depot') break;
  }
  assert.ok(steps.includes('depot'), `builds a depot for held goods, got ${steps.join(',')}`);
+});
+
+test('the relief depot goes on the road network whose gate holds the goods (#270)', () => {
+ const city = new City(48), sim = newState(1);
+ sim.day = 400; sim.money = 30000; sim.demand = { r: 0, c: 0, i: 0 };
+ sim.pop = 2400; sim.milestone = levelFor(2400); sim.happiness = 0.45;
+ for (let x = 0; x < 48; x++) { city.roads[10 * 48 + x] = 3; city.roads[34 * 48 + x] = 1; }
+ city.place('utility', 2, 11, 1); city.place('utility', 2, 35, 1);
+ for (const [k, x] of [['police', 6], ['fire', 9], ['clinic', 12], ['garbage', 15], ['park', 18], ['school', 21]] as const) city.place(k, x, 11, 1);
+ sim.lastUpkeep = 3000; sim.lastIncome = 3400;
+ sim.food = { ...sim.food, want: 2000 }; sim.daily = { ...sim.daily, want: 1000 };
+ const steps: Edit[] = [];
+ for (let k = 0; k < 4; k++) {
+  const a = analyze(city, sim), held = roadComponents(city)[34 * 48 + 5];
+  a.freight.stats.heldIn = 400;
+  a.freight.cargo = new Map([[held, { in: 0, out: 0, heldIn: 400, heldOut: 0 }]]);
+  const e = edit(autoStep(city, sim, 'standard', a));
+  steps.push(e);
+  assert.ok(applyEdit(city, sim, e).ok, JSON.stringify(e));
+  if (e.t === 'service' && e.kind === 'depot') break;
+ }
+ const depot = steps.find(e => e.t === 'service' && e.kind === 'depot');
+ assert.ok(depot && depot.t === 'service' && depot.p.y > 22, `depot on the southern network, got ${JSON.stringify(steps)}`);
 });
 
 test('low mood with half-empty homes holds new home lots until a year of flat mood (#270)', async () => {
