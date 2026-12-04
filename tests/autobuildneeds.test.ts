@@ -652,6 +652,23 @@ test('the relief depot goes on the road network whose gate holds the goods (#270
  assert.ok(depot && depot.t === 'service' && depot.p.y > 22, `depot on the southern network, got ${JSON.stringify(steps)}`);
 });
 
+test('a gate with no room for a depot leaves the relief depot to the next held network (#270)', () => {
+ const city = new City(48), sim = newState(1);
+ sim.day = 400; sim.money = 30000; sim.demand = { r: 0, c: 0, i: 0 };
+ sim.pop = 2400; sim.milestone = levelFor(2400); sim.happiness = 0.45;
+ for (let x = 0; x < 48; x++) { city.roads[10 * 48 + x] = 3; city.roads[47 * 48 + x] = 1; }
+ for (let y = 40; y < 47; y++) for (let x = 0; x < 48; x++) city.terrain[y * 48 + x] = WATER;
+ city.place('utility', 2, 11, 1);
+ for (const [k, x] of [['police', 6], ['fire', 9], ['clinic', 12], ['garbage', 15], ['park', 18], ['school', 21]] as const) city.place(k, x, 11, 1);
+ sim.lastUpkeep = 3000; sim.lastIncome = 3400;
+ sim.food = { ...sim.food, want: 2000 }; sim.daily = { ...sim.daily, want: 1000 };
+ const comp = roadComponents(city), a = analyze(city, sim);
+ a.freight.stats.heldIn = 500;
+ a.freight.cargo = new Map([[comp[47 * 48 + 5], { in: 0, out: 0, heldIn: 400, heldOut: 0 }], [comp[10 * 48 + 5], { in: 0, out: 0, heldIn: 100, heldOut: 0 }]]);
+ const e = edit(autoStep(city, sim, 'standard', a));
+ assert.ok(e.t === 'service' && e.kind === 'depot' && e.p.y < 20, `depot on the northern network, got ${JSON.stringify(e)}`);
+});
+
 test('low mood with half-empty homes holds new home lots until a year of flat mood (#270)', async () => {
  const { homeOccupancy } = await import('../src/autobuild');
  const setup = (occ: number, stalled = false) => {

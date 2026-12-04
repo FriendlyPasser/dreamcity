@@ -631,16 +631,20 @@ export function freightRelief(c: AutoCtx): Edit | 'save' | undefined {
  const want = c.sim.food.want + c.sim.daily.want + c.sim.appl.want, held = c.a.freight.stats.heldIn;
  if (held < 1 || held < want * HELD_SHARE || !canUse(c.sim, 'depot' as Unlock)) return;
  if ((buildingCounts(c.city).get('depot') ?? 0) >= MAX_DEPOTS) return;
- // Cap stays on the depot's own road network, so the depot goes on the network whose gate holds the most goods.
- let worst = -1, most = 0;
- for (const [k, v] of c.a.freight.cargo) if (v.heldIn > most) { most = v.heldIn; worst = k; }
+ // Cap stays on the depot's own road network, so the depot goes on a network whose gate holds goods, the fullest one first
+ // that has an avenue (or a street to widen) and a lot, cleared or free, beside it.
  const comp = roadComponents(c.city, motorRoad);
- const on = worst < 0 ? undefined : (i: number) => comp[i] === worst;
- const at = depotAt(c, true, on);
- if (!at) return;
- if ('t' in at) return at;
- const siteFilter = on && ((p: Point) => { const r = c.access[p.y * c.n + p.x]; return r >= 0 && on(r); });
- return build(c, 'depot', at.x, at.y, { coverHeal: true, unique: true, siteFilter, onNoSite: () => clearForSite(c, 'depot', at.x, at.y, {}) });
+ const nets = [...c.a.freight.cargo].filter(([, v]) => v.heldIn > 0).sort((p, q) => q[1].heldIn - p[1].heldIn).map(([k]) => k);
+ for (const net of nets.length ? nets : [undefined]) {
+  const on = net === undefined ? undefined : (i: number) => comp[i] === net;
+  const at = depotAt(c, true, on);
+  if (!at) continue;
+  if ('t' in at) return at;
+  const siteFilter = on && ((p: Point) => { const r = c.access[p.y * c.n + p.x]; return r >= 0 && on(r); });
+  const clear = () => clearForSite(c, 'depot', at.x, at.y, { siteFilter });
+  if (on && !facilitySite(c, 'depot', at.x, at.y, false, 0, undefined, siteFilter) && !facilitySite(c, 'depot', at.x, at.y, true, 0, undefined, siteFilter) && !clear()) continue;
+  return build(c, 'depot', at.x, at.y, { coverHeal: true, unique: true, siteFilter, onNoSite: clear });
+ }
 }
 
 function catalogue(c: AutoCtx): Edit | 'save' | undefined {
