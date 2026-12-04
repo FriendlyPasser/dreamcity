@@ -634,7 +634,7 @@ test('low mood with half-empty homes holds new home lots until a year of flat mo
  const setup = (occ: number, stalled = false) => {
   const city = new City(48), sim = newState(1);
   if (stalled) sim.history = Array.from({ length: 12 }, (_, k) => ({ day: 30 * k, pop: 600, happiness: 0.4 }) as unknown as typeof sim.history[number]);
-  sim.day = 400; sim.money = 12000; sim.demand = { r: 0.5, c: -0.5, i: -0.5 };
+  sim.day = 1500; sim.money = 9000; sim.demand = { r: 0.5, c: -0.5, i: -0.5 };
   sim.pop = 600; sim.milestone = levelFor(600); sim.happiness = 0.4;
   for (let x = 0; x < 48; x++) city.roads[24 * 48 + x] = 1;
   for (let y = 25; y < 40; y++) city.roads[y * 48 + 30] = 1;
@@ -647,7 +647,8 @@ test('low mood with half-empty homes holds new home lots until a year of flat mo
  const homeLots = (occ: number, stalled = false) => {
   const { city, sim } = setup(occ, stalled);
   let n = 0;
-  for (let k = 0; k < 16; k++) {
+  for (let k = 0; k < 40; k++) {
+   sim.money = 9000;
    const r = autoStep(city, sim, 'standard', analyze(city, sim));
    if (!('edit' in r)) continue;
    if (r.edit.t === 'zone' && housesPeople(r.edit.z)) n++;
@@ -660,4 +661,21 @@ test('low mood with half-empty homes holds new home lots until a year of flat mo
  assert.equal(half.n, 0, 'no new home lots while homes are 40% full and the month is in the black');
  assert.ok(full.n > 0, 'full homes still get new lots');
  assert.ok(flat.n > 0, 'a year of flat mood zones homes again');
+});
+
+test('rich coverage healing may run a small deficit only from year 3, not on the starting grant (#270)', () => {
+ const step = (day: number) => {
+  const city = new City(48), sim = newState(1);
+  sim.day = day; sim.money = 19000; sim.demand = { r: 0, c: 0, i: 0 };
+  sim.pop = 2400; sim.milestone = levelFor(2400); sim.happiness = 0.4;
+  for (let x = 0; x < 48; x++) city.roads[24 * 48 + x] = 1;
+  city.place('utility', 2, 25, 1);
+  for (const [k, x] of [['police', 6], ['fire', 9], ['clinic', 12], ['school', 15], ['garbage', 18], ['park', 21]] as const) city.place(k, x, 25, 1);
+  for (let x = 4; x < 46; x += 2) { city.zones[22 * 48 + x] = 1; city.zones[22 * 48 + x + 1] = 1; city.place('home', x, 22, 1)!.occ = .9; }
+  sim.lastUpkeep = 3000; sim.lastIncome = 2900;
+  return autoStep(city, sim, 'standard', analyze(city, sim));
+ };
+ const early = step(400), late = step(1500);
+ assert.ok(!('edit' in early && early.edit.t === 'service'), `no station at a loss in year 2, got ${JSON.stringify(early)}`);
+ assert.ok('edit' in late && late.edit.t === 'service', `a station at a small loss with ¥19,000 in year 5, got ${JSON.stringify(late)}`);
 });

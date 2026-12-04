@@ -32,8 +32,9 @@ export type AutoCtx = {
 };
 type Chore = (city: City, sim: SimState) => Edit | undefined;
 
-// #270: cash above RICH_HEAL may carry a small monthly deficit for coverage, as long as it lasts RICH_HEAL_MONTHS.
-const RICH_HEAL = 10000, RICH_HEAL_MONTHS = 36;
+// #270: from year 3, cash above RICH_HEAL may carry a small monthly deficit for coverage, as long as it lasts
+// RICH_HEAL_MONTHS. Earlier cash is the starting grant, not savings: spending it at a loss sent bay-2 into austerity.
+const RICH_HEAL = 10000, RICH_HEAL_MONTHS = 36, RICH_HEAL_DAY = 1080;
 const SPARE = 1500, KEEP = 50, MAX_AUTO_LOANS = 2, RETRY_DAYS = 30, LOW_COVER = .2, MIN_UNCOVERED = 4;
 const RICH = 40000, POOR = 3000, FUND_SURPLUS = 300, LEAN_BUDGET = .8, MAX_TAX = BASE_TAX+4, MIN_TAX = BASE_TAX-2, RICH_BUDGET = 1.2;
 const AVENUE = 3, JAMMED = 1.3, RUN = 12;
@@ -220,10 +221,10 @@ function build(c: AutoCtx, kind: Facility, tx: number, ty: number, opts: BuildOp
  // can post a black month (cash rising) while liveSurplus stays red — richHeal then
  // never fires, which is why 1q and 1r were identical through year 20. Gate on the
  // realized month instead. Keep SPARE + reserve, and a 12-month cushion only for the
- // *new* upkeep the build adds. Still refuse a realized deficit (1j).
+ // *new* upkeep the build adds. Refuse a deeper realized deficit (1j).
  const realized = c.sim.lastIncome - c.sim.lastUpkeep;
  const richHeal = !!opts.coverHeal && shouldHealCoverage(c) && c.sim.pop >= 400
-  && c.sim.money > RICH_HEAL && realized >= -(c.sim.money - RICH_HEAL) / RICH_HEAL_MONTHS;
+  && c.sim.money > RICH_HEAL && realized >= (c.sim.day < RICH_HEAL_DAY ? 0 : -(c.sim.money - RICH_HEAL) / RICH_HEAL_MONTHS);
  const pay = richHeal ? c.sim.money - c.reserve - SPARE : money;
  const healRunway = richHeal
   && pay >= cost

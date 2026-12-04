@@ -126,7 +126,7 @@ function expansion(city:City,sim:SimState,spare:number,distance:(x:number,y:numb
  return best>=0?{t:'expand',block:best}:undefined;
 }
 
-export const ROOMY_HOMES=.7, STALL_MONTHS=12;
+export const ROOMY_HOMES=.7, STALL_MONTHS=12, HOLD_MIN_CASH=2000;
 /** Mood rose by less than a point over the last STALL_MONTHS month ends. */
 export function moodStalled(sim:Pick<SimState,'history'>):boolean{
  const h=sim.history;
@@ -183,7 +183,8 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  // #270: home occupancy follows mood, so while mood is low and homes stand far emptier than they could be, more home lots
  // only spread the same residents thinner across the stations. Jobs and shops still zone. A year of flat mood lets homes zone
  // again: the hold is not paying off, and a town that cannot afford stations needs the rent (plain-2 froze at 2,100 people).
- const holdHomes=shouldHealCoverage({sim}) && sim.pop>=400 && homeOccupancy(city)<ROOMY_HOMES && !moodStalled(sim);
+ // A town short of cash needs the rent too (bay-2 slid into austerity in year 2 while its homes were held).
+ const holdHomes=sim.money>=HOLD_MIN_CASH && shouldHealCoverage({sim}) && sim.pop>=400 && homeOccupancy(city)<ROOMY_HOMES && !moodStalled(sim);
  const canZone=roads.length>0 && !holdLots && !freshStreet;
  const zoneSite=(powered:boolean)=>{
   for(const z of zoneOrder){
