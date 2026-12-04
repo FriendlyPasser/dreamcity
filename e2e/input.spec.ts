@@ -115,6 +115,7 @@ test('工具栏按钮和数字键再按一次会关掉面板，回到浏览', as
 
 test('I 和浏览时 Alt + 点击可拾取大道，不修改地图', async ({ page, game }) => {
   await game.boot();
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   await game.look(182, 131, .8);
   await game.tool('road');
   await page.locator('[data-road-level="3"]').click();

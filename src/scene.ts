@@ -161,9 +161,9 @@ export function Scene(view:SceneView,actions:SceneActions){
   for(const id of old.keys())if(!view.sprites.has(id)||view.sprites.get(id)!.sprite.destroyed)fades.finish(id);
   if(view.camera.zoom<.42)farArt=true;else if(view.camera.zoom>.48)farArt=false;
   refreshSkyline();
-  const facing=view.camera.facing??0,b=actions.visibleBounds(),key=`${b.x0},${b.y0},${b.x1},${b.y1}|${cityVersion}|${view.season}|${facing}|${farArt}|${skylineVersion}|${view.night>0||view.glow>0}`;
+  const facing=view.camera.facing??0,b=actions.visibleBounds(),orderKey=`${cityVersion}|${view.season}|${facing}|${view.cityMotion?.departing.size??0}`,key=`${b.x0},${b.y0},${b.x1},${b.y1}|${orderKey}|${farArt}|${skylineVersion}|${view.night>0||view.glow>0}`;
   if(key===objectsKey){if(view.cityMotion?.mixing&&view.ordered.some(bd=>{const s=view.sprites.get(bd.id);return !s||artKey(lookOf(bd),artSeason(bd),actions.facadeOf(),view.camera.facing)!==s.key;}))objectsKey='';else{applyLight();return;}}objectsKey=key;
-  if(sortedKey!==`${cityVersion}|${view.season}|${facing}`){sortedKey=`${cityVersion}|${view.season}|${facing}`;
+  if(sortedKey!==orderKey){sortedKey=orderKey;
    const living=[...view.city.buildings.values()];
    if(view.cityMotion)for(const d of view.cityMotion.departing.values())if(!view.city.buildings.has(d.building.id))living.push(d.building);
    sortedAll=orderBuildings(living,facing);
