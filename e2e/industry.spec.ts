@@ -95,7 +95,8 @@ test('产业面板：三种商品各一张流量卡，在视口内完整可见�
   await dlg.locator('.ind-detail button').click();
   await expect(dlg).toBeHidden();
   await expect(page.locator('#layer-legend-name')).toHaveText('日用品供应');
-  await page.click('#rail-food');
+  await page.mouse.move(0, 0);
+  await page.locator('#rail-food').press('Enter');
   await expect(dlg).toBeVisible();
   const keyboardNode = dlg.locator('.ind-row[data-chain="daily"] .ind-node[data-stage="proc"] button');
   await keyboardNode.focus();

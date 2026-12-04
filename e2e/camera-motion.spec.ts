@@ -113,18 +113,24 @@ test('旋转视角不改画布透明度，减少动态效果时定位和滚轮�
   await game.look(125, 130, 1);
   const opacity = () => page.locator('#scene canvas:not(.camera-turn)').evaluate(el => getComputedStyle(el).opacity);
   expect(await opacity()).toBe('1');
-  await page.keyboard.press('e');
-  await expect.poll(async () => {
-    return page.evaluate(() => {
+  const turn = await page.locator('#scene').evaluateHandle(scene => {
+    const state: { sample?: { facing: number; turning: boolean; opacity: string } } = {};
+    const observer = new MutationObserver(records => {
+      if (!records.some(record => Array.from(record.addedNodes).some(node => node instanceof HTMLCanvasElement && node.matches('.camera-turn')))) return;
       const d = (window as any).dreamcity;
-      const gameCanvas = document.querySelector('#scene canvas:not(.camera-turn)') as HTMLElement;
-      return {
+      state.sample = {
         facing: d.camera.facing,
-        turning: d.cameraMotion.turning || !!document.querySelector('#scene .camera-turn'),
-        opacity: getComputedStyle(gameCanvas).opacity,
+        turning: d.cameraMotion.turning,
+        opacity: getComputedStyle(scene.querySelector('canvas:not(.camera-turn)')!).opacity,
       };
+      observer.disconnect();
     });
-  }).toMatchObject({ facing: 1, turning: true, opacity: '1' });
+    observer.observe(scene, { childList: true });
+    return state;
+  });
+  await page.keyboard.press('e');
+  expect(await turn.evaluate(state => state.sample)).toEqual({ facing: 1, turning: true, opacity: '1' });
+  await turn.dispose();
   await expect.poll(() => idle(game)).toBe(true);
   expect(await page.locator('#scene .camera-turn').count()).toBe(0);
   expect(await opacity()).toBe('1');
