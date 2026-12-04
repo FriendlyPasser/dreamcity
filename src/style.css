@@ -605,6 +605,9 @@ dialog p{color:var(--muted)}
 .challenge-code-row input{min-width:0;border:1px solid var(--outline);border-radius:var(--r-sm);padding:4px 8px;background:var(--paper);color:var(--ink);font:inherit;font-size:var(--fs-body)}
 .challenge-code-row button{flex:none;margin:0}
 #challenge-code[aria-invalid="true"]{border-color:var(--bad)}
+@media (max-height:650px){
+ #welcome:has(#regular-start:not([hidden]) #challenge-redeem:not([hidden])){padding-block:28px 16px}
+}
 .tile.ruled{opacity:.55;cursor:not-allowed}
 .tile.ruled span{color:var(--muted)}
 .stamp{display:inline-block;margin-left:8px;padding:0 5px;border:1.5px solid #c8553d;border-radius:4px;color:#c8553d;font-size:var(--fs-min);font-weight:600;transform:rotate(-5deg);white-space:nowrap}
