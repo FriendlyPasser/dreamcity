@@ -5,7 +5,7 @@ const FIND = `d => { const n = d.mapSize; for (let y = 4; y < n-8; y++) for (let
  for (let j = 0; j < 3 && ok; j++) for (let i = 0; i < 3 && ok; i++) { const t = d.tile(x+i, y+j); ok = !t.road && !t.building && !t.water && t.open; }
  if (ok && [0, 1, 2].some(i => d.tile(x+i, y+3).road)) return { x, y }; } return null; }`;
 
-test('自由建造：新城市选「自由建造」，资金显示不限、整张地图开放、电视塔第一天就能建，城市列表标明', async ({ page, game }) => {
+test('自由建造：新城市选「自由建造」，资金显示不限、整张地图开放、电视塔第一天就能建，城市列表标明 @smoke', async ({ page, game }) => {
   test.setTimeout(240_000);
   await game.boot();
   await game.openSettings(); await page.click('#cities');

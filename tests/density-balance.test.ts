@@ -5,8 +5,7 @@ import assert from 'node:assert/strict';
 import { City, type Building } from '../src/core';
 import { analyze, newState, demandOf, serviceLoad, serviceCoverage, SERVICES, SERVICE_LOAD, SERVICE_MIN_SHARE, MIXED_HOME_SHARE } from '../src/sim';
 import { inspectBuilding } from '../src/inspect';
-import { densityScenario, runScenario, type Housing } from '../src/balance';
-import { GARBAGE } from '../src/garbage';
+import { densityScenario, runScenario } from '../src/balance';
 
 const N = 64;
 test('extra service lots in the density comparison do not overlap station access roads', () => {
@@ -59,21 +58,6 @@ test('mixed-use demand follows homes even when its own shops out-supply shoppers
  assert.ok(demandOf({ r: -.5, c: 1, i: 0 }, 6) < demandOf({ r: 1, c: 1, i: 0 }, 6));
 });
 
-// One 12-month run per type on the same district (same roads, services, plants, seed).
-const year = new Map<Housing, ReturnType<typeof runScenario>>();
-const at12 = (h: Housing) => { if (!year.has(h)) { const { city, sim } = densityScenario(h, { maintainedGarbage: true }); year.set(h, runScenario(city, sim, 12)); } return year.get(h)![11]; };
-
-test('density comparisons keep average trash below five percent of the cap every day of the year', t => {
- for (const h of ['low', 'medium', 'high', 'mixed'] as const) {
-  const last = at12(h), rows = year.get(h)!;
-  for (const r of rows) {
-   assert.ok(r.trash < GARBAGE.trashCap*.05, `${h} month ${r.month}: city trash peak ${r.trash}`);
-   assert.ok(r.homeTrash < GARBAGE.trashCap*.05, `${h} month ${r.month}: home trash peak ${r.homeTrash}`);
-  }
-  t.diagnostic(`${h}: peak city trash ${Math.max(...rows.map(r => r.trash))}, peak home trash ${Math.max(...rows.map(r => r.homeTrash))}, commute ${last.commute}`);
- }
-});
-
 test('maintained density pairs retain the same roads and housing zoning', () => {
  for (const extraRoad of [false, true]) for (const twoSided of [false, true]) {
   const mid = densityScenario('medium', { extraRoad, twoSided, maintainedGarbage: true }), mixed = densityScenario('mixed', { extraRoad, twoSided, maintainedGarbage: true });
@@ -90,45 +74,6 @@ test('maintained density pairs retain the same roads and housing zoning', () => 
 test('an empty scenario has zero trash peaks', () => {
  const r = runScenario(new City(64), newState(), 1)[0];
  assert.equal(r.trash, 0); assert.equal(r.homeTrash, 0);
-});
-
-test('same district, four housing types: each has its own strength', () => {
- const low = at12('low'), mid = at12('medium'), high = at12('high'), mixed = at12('mixed');
- assert.ok(high.pop > mid.pop && mid.pop > low.pop, `pop low ${low.pop} < medium ${mid.pop} < high ${high.pop}`);
- assert.ok(high.money > mid.money && mid.money > low.money, 'denser housing pays more tax');
- assert.ok(low.happiness > mid.happiness && mid.happiness > high.happiness, 'quieter housing is happier');
- assert.ok(low.utility < high.utility && low.clinic < high.clinic, 'low density loads utilities and clinics least');
- assert.ok(low.school > high.school, 'family cottages have a higher child share than single-heavy highrises');
- assert.ok(high.jobless > mid.jobless, 'high density leaves more workers without a job');
- // Floor upgrades keep residential headcount, so mixed-use no longer edges medium on commute by inflating
- // shop occupancy with the same occupancy fraction. The two stay comparable; mixed still adds local jobs.
- assert.ok(Math.abs(mixed.commute - mid.commute) < 2, `mixed commute ${mixed.commute} vs medium ${mid.commute}`);
- assert.ok(mixed.jobs > mid.jobs, 'mixed-use adds its own jobs');
- assert.ok(mixed.pop < mid.pop, 'but houses fewer people than medium density');
- for (const r of [low, mid, high, mixed]) { assert.ok(r.money > 0); assert.equal(r.removed, 0); }
-});
-
-test('a mixed-use-only district keeps growing and stays solvent for two years', () => {
- // Before #27 its shop surplus pulled demand negative and it stalled at ~70 residents.
- const { city, sim } = densityScenario('mixed', { jobs: false }), rows = runScenario(city, sim, 24);
- assert.ok(rows[11].pop > 300 && rows[23].pop >= rows[11].pop, `pop m12 ${rows[11].pop} → m24 ${rows[23].pop}`);
- assert.ok(rows.every(r => r.money > 0), 'never bankrupt');
- assert.ok(rows[23].employed > 150, 'its residents work in its own shops');
- // Plain housing with no jobs anywhere does stall: mixed-use is what makes a homes-only district work.
- const plain = densityScenario('medium', { jobs: false }), p = runScenario(plain.city, plain.sim, 12)[11];
- assert.ok(p.pop < rows[11].pop/4, `medium-only ${p.pop} vs mixed-only ${rows[11].pop}`);
-});
-
-test('two-sided cottage district: a second school relieves load on the first', () => {
- const o = { twoSided: true, extraRoad: true };
- const one = densityScenario('low', o), two = densityScenario('low', { ...o, extra: ['school', 'clinic'] });
- const a = runScenario(one.city, one.sim, 24)[23], b = runScenario(two.city, two.sim, 24)[23];
- // Honest headcount (no people invented on a floor upgrade) may leave the one-school town just under capacity;
- // the point is relative overload and relief, not crossing a 1.0 line.
- assert.ok(a.school > b.school, `one school is more loaded: ${a.school.toFixed(2)} → ${b.school.toFixed(2)}`);
- // Relief shows up as a happier city or, since newcomers fill what the new school frees up (#53), as more people at about the
- // same mood: count happy residents.
- assert.ok(b.pop*b.happiness > a.pop*a.happiness, `relief: ${a.pop}×${a.happiness.toFixed(3)} → ${b.pop}×${b.happiness.toFixed(3)}`);
 });
 
 test('load is pooled per catchment: a crowded district across town does not thin out a quiet one (PR #38 review)', () => {

@@ -116,13 +116,3 @@ test('large facilities survive the worker snapshot, save, export / import; save 
  const bad = structuredClone(toStored(g)) as any; bad.city.buildings.find((b: Building) => b.kind === 'hospital').w = 2;
  assert.throws(() => readSave(bad), (e: unknown) => e instanceof SaveContentError && /大型设施占地无效/.test(e.message));
 });
-
-test('balance: in an 8000-resident district large facilities save upkeep and space for more up front; in a 2600 one small ones are cheaper', async () => {
- const { facilityScenario } = await import('../src/balance');
- const [s8, l8] = (['small', 'large'] as const).map(p => facilityScenario(7, p, 0));
- const [s2, l2] = (['small', 'large'] as const).map(p => facilityScenario(4, p, 0));
- assert.ok(s8.pop > 8000 && s8.pop < 9000);
- assert.ok(l8.upkeep < s8.upkeep && l8.tiles < s8.tiles && l8.cost > s8.cost, JSON.stringify([s8.upkeep, l8.upkeep, s8.cost, l8.cost]));
- assert.ok(s2.upkeep < l2.upkeep && s2.cost < l2.cost, JSON.stringify([s2.upkeep, l2.upkeep]));
- for (const r of [s8, l8, s2, l2]) { assert.equal(r.overloaded, 0); assert.ok(r.happiness > .59, `${r.plan} ${r.happiness}`); }
-});

@@ -126,7 +126,7 @@ test('English: a month in the sample district — rail, building card, finance, 
   }
 });
 
-test('settings: switching to English keeps the city and stays English after a reload', async ({ page, game }) => {
+test('settings: switching to English keeps the city and stays English after a reload @smoke', async ({ page, game }) => {
   await game.boot();
   await pause(game);
   await page.click('#btn-settings');

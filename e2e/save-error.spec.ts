@@ -1,6 +1,6 @@
 import { expect, inside, test, viewport } from './fixtures';
 
-test('城市列表：所有存档损坏时，在窗口内显示读取错误 @layout', async ({ page, game }, info) => {
+test('城市列表：所有存档损坏时，在窗口内显示读取错误 @layout @smoke', async ({ page, game }, info) => {
  await page.route('**/save-fixture', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
  await page.goto('/save-fixture');
  await page.evaluate(() => new Promise<void>((resolve, reject) => {

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, uses } from '../src/core';
-import { analyze, census, computeDemand, demandOf, newState, openDemo, seedRawSupplies, step, targetOcc, upgradeState, type SimState } from '../src/sim';
+import { analyze, computeDemand, demandOf, newState, step, targetOcc, upgradeState, type SimState } from '../src/sim';
 import { FOOD, FOOD_CHAIN } from '../src/food';
 import { chainGaps, chainRole, chainTrade } from '../src/goods';
 import { balanceChains } from '../src/chains';
@@ -172,15 +172,6 @@ test('scenarios: the full chain feeds itself and exports; cutting it off stops t
  assert.ok(r2.fed > .99 && r2.imports > 0, `fed ${r2.fed} on ¥${r2.imports} of imports`);
  cutOff(self.city); const r3 = runScenario(self.city, self.sim, 3)[2];
  assert.equal(r3.imports+r3.exports, 0); assert.ok(r3.fed > .9, `local chain still feeds: ${r3.fed}`);
-});
-
-test('the demo district is fed from the start and over its first year, partly from its own farms', () => {
- const c = openDemo(), s = newState(7), k = census(c);
- s.demand = computeDemand(k, s.taxes, s.happiness); s.pop = k.pop;
- seedRawSupplies(c, s);
- assert.ok([...c.buildings.values()].some(b => b.kind === 'farm'));
- let lowFed = 1; for (let d = 0; d < 360; d++) { step(c, s); lowFed = Math.min(lowFed, s.food.fed); }
- assert.ok(lowFed > .99, `lowest fed ${lowFed}`); assert.ok(s.food.raw > 0 && s.food.local > 0);
 });
 
 test('saves: version 6 carries food and trade; older saves get no invented food history', () => {

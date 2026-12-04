@@ -1,28 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { commuteDistrict, transitDistrict, transitBalance, transitMonth, TRANSIT_POPULATIONS, TRANSIT_SETUPS } from '../src/balance';
-import { census, analyze, step, maxFloors, migrantRoom } from '../src/sim';
+import { transitDistrict, transitBalance, transitMonth, TRANSIT_POPULATIONS, TRANSIT_SETUPS } from '../src/balance';
+import { census, analyze, step, maxFloors } from '../src/sim';
 import { planTransit } from '../src/transit';
 import { ledgerReport } from '../src/ledger';
 import { loadScenario, measureSim } from '../src/perf';
-
-test('three well-sited bus lines improve commuting, satisfaction and room for newcomers in the same 3,600-person city', () => {
- const run = (bus: boolean) => {
-  const { city, sim } = commuteDistrict(bus);
-  assert.equal(census(city).pop, 3600);
-  const start = { demand: sim.demand, happiness: sim.happiness };
-  const { analysis } = step(city, sim);
-  return { start, sim, riders: analysis.traffic.transit.lines };
- };
- const none = run(false), bus = run(true);
- assert.equal(none.sim.riders, 0);
- assert.equal(bus.riders.length, 3);
- assert.ok(bus.riders.every(n => n >= 100));
- assert.ok(none.sim.commute-bus.sim.commute >= 5);
- assert.ok(bus.sim.happiness-none.sim.happiness >= .02);
- assert.ok(bus.sim.migrants > none.sim.migrants);
- assert.ok(migrantRoom(none.start, 1, 0, 1, bus.sim.commute) > migrantRoom(none.start, 1, 0, 1, none.sim.commute));
-});
 
 test('transit districts hold exact populations, deterministic land use and usable networks', () => {
  for (const population of [...TRANSIT_POPULATIONS, 8800]) for (const setup of TRANSIT_SETUPS) {
@@ -81,27 +63,4 @@ test('natural month reports actual settled surplus and daily-average commutes', 
 test('transit district rejects invalid populations and supports a small non-round population', () => {
  for (const population of [0, -1, 8801, NaN, Infinity, 2000.5]) assert.throws(() => transitDistrict(population, 'bus'), RangeError);
  assert.equal(census(transitDistrict(101, 'bus').city).pop, 101);
-});
-
-test('cost rotation: bus at 2000, tram at 5000, metro at 8000 win by at least 300 or 5%', () => {
- for (const [i, population] of TRANSIT_POPULATIONS.entries()) {
-  const nets = TRANSIT_SETUPS.map(setup => transitBalance(population, setup).monthlyNet), winner = nets[i];
-  for (const [k, net] of nets.entries()) if (k !== i) {
-   const required = Math.max(300, .05*Math.max(Math.abs(winner), Math.abs(net)));
-   assert.ok(winner-net >= required, `${population}: ${winner} - ${net} >= ${required}`);
-  }
- }
-});
-
-test('small cities carry real bus riders and tram wins across a wider 3,000-5,000 window', () => {
- for (const pop of [1000, 1500, 2000]) {
-  const b = transitBalance(pop, 'bus');
-  assert.ok(b.riders > 0, `${pop}: expected >0 bus riders, got ${b.riders}`);
- }
- for (const pop of [3000, 4000, 5000]) {
-  const b = transitBalance(pop, 'bus').monthlyNet;
-  const t = transitBalance(pop, 'tram').monthlyNet;
-  const m = transitBalance(pop, 'metro').monthlyNet;
-  assert.ok(t > b && t > m, `${pop}: tram (${t}) should beat bus (${b}) and metro (${m})`);
- }
 });

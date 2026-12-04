@@ -62,7 +62,7 @@ test('挑战：欢迎框选「挑战」后换成地图选择，整个对话框�
   await expect(page.locator('#start-guided')).toContainText('从一片空地开始');
 });
 
-test('挑战：三种玩法都能开新城；挑战城的工具条锁定写明原因，设置里有进度', async ({ page, game }) => {
+test('挑战：三种玩法都能开新城；挑战城的工具条锁定写明原因，设置里有进度 @smoke', async ({ page, game }) => {
   test.setTimeout(240_000);
   await game.boot();
   await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
