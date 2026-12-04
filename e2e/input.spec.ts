@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, settleMotion } from './fixtures';
 
 // Keyboard and pointer handling (1440×900). Synthetic key events: the macOS case where Cmd swallows a native keyup is
 // replayed as the event sequence the browser delivers, which is not a substitute for the manual check on a real Mac.
@@ -174,11 +174,14 @@ test('双指捏合围绕移动的中心缩放，取消铺路预览且不建路',
 
 test('Ctrl+Y、Ctrl+Shift+Z、⌘+Shift+Z 都能重做铺路', async ({ page, game }) => {
   await game.boot();
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   await game.newCity();
   await game.look(120, 122, 1);
   await game.tool('road');
+  await settleMotion(page);
   await game.drag([120, 122], [120, 124]);
   await game.settled();
+  expect((await game.tile(120, 122)).road, 'road exists before undo').toBe(true);
   for (const shortcut of ['Control+y', 'Control+Shift+z', 'Meta+Shift+z']) {
     await page.keyboard.press('Control+z');
     await expect.poll(async () => (await game.tile(120, 122)).road).toBe(false);
