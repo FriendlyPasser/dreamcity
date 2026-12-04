@@ -50,7 +50,7 @@ test('挑战：欢迎框选「挑战」后换成地图选择，整个对话框�
   expect(inside(box, vp), `dialog inside ${vp.width}×${vp.height}`).toBe(true);
   // One screen: nothing to scroll inside the dialog either.
   expect(await page.$eval('#welcome', d => d.scrollHeight <= d.clientHeight+1)).toBe(true);
-  await expectClickable(page, ['label.preset:has(input[name="new-mode"])', 'label.preset:has(input[name="new-challenge"])', '#start-guided', '#start-demo', '#new-name']);
+  await expectClickable(page, ['label.preset:has(input[name="new-mode"])', 'label.preset:has(input[name="new-challenge"])', '#start-guided', '#start-demo', '#new-name', '#challenge-code', '#use-challenge-code']);
   await page.screenshot({ path: test.info().outputPath(`welcome-challenge-${vp.width}x${vp.height}.png`) });
   // Switching to 自由建造 keeps the terrain row while arming free build; back to 经营 keeps the starter button copy.
   await expect(page.locator('[aria-label="新城市玩法"]')).toBeVisible();
@@ -60,6 +60,47 @@ test('挑战：欢迎框选「挑战」后换成地图选择，整个对话框�
   await pick(page, 'build');
   await expect(page.locator('#preset-row')).toBeVisible(); await expect(page.locator('#challenge-row')).toBeHidden();
   await expect(page.locator('#start-guided')).toContainText('从一片空地开始');
+});
+
+test('挑战分享码：复制开局，拒绝无效码，再以相同地图与规则新建挑战', async ({ context, page, game }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await game.boot({ welcome: true });
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
+  await pick(page, 'challenge'); await pickMap(page, 'shoestring');
+  await page.locator('#new-name').fill('分享者');
+  await page.locator('#start-guided').click();
+  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('分享者');
+  const start = () => game.dc(d => ({ land: d.land(), challenge: d.sim.challenge, money: d.sim.money, months: d.sim.chMonths }));
+  const first = await start();
+  expect(first).toMatchObject({ challenge: 'shoestring', money: 8000, months: 0 });
+  await game.openSettings();
+  await page.locator('#copy-challenge-code').click();
+  await expect(page.locator('#challenge-share-status')).toContainText('已复制');
+  const code = await page.evaluate(() => navigator.clipboard.readText());
+  expect(code).toBe('DC1-SHOESTRING-XJ');
+  await page.screenshot({ path: test.info().outputPath('challenge-code-copied.png') });
+
+  await page.locator('#cities').click();
+  await pickMap(page, 'coast');
+  const input = page.locator('#challenge-code');
+  await input.fill('DC2-SHOESTRING-XJ');
+  await input.press('Enter');
+  await expect(page.locator('#challenge-code-status')).toContainText('无效或版本不受支持');
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('input[name="new-challenge"][value="coast"]')).toBeChecked();
+  await expect(page.locator('#welcome')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('challenge-code-invalid.png') });
+  await input.fill(code);
+  await page.locator('#use-challenge-code').click();
+  await expect(page.locator('input[name="new-challenge"][value="shoestring"]')).toBeChecked();
+  await expect(page.locator('#challenge-code-status')).toContainText('已选中分享的开局');
+  await page.locator('#new-name').fill('接收者');
+  await page.screenshot({ path: test.info().outputPath('challenge-code-redeemed.png') });
+  await page.locator('#start-guided').click();
+  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('接收者');
+  expect(await start()).toEqual(first);
+  await game.openSettings(); await page.locator('#cities').click();
+  await expect(page.locator('#city-list')).toContainText('分享者');
 });
 
 test('挑战：三种玩法都能开新城；挑战城的工具条锁定写明原因，设置里有进度 @smoke', async ({ page, game }) => {

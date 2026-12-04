@@ -3,6 +3,7 @@
 // file only shows them.
 import { zh, LIST } from './i18n';
 import { challengeById, zoneRule, roadRule, expandRule, type ChallengeId } from './challenges';
+import { challengeCode, readChallengeCode, shareableChallengeCode } from './challengecode';
 import type { City, Zone } from './core';
 import type { RoadLevel } from './roads';
 import type { SimState } from './sim';
@@ -15,15 +16,58 @@ const START_LABEL = zh('从一片空地开始 <small>带新手引导</small>'), 
 // Every player who picks a map gets the same city, so months can be compared (no online board).
 export const SAME_START = zh('谁选这张图都是同一个开局，可以和朋友比谁用的月份少。');
 // The welcome dialog: 挑战 swaps the terrain row for the map row and says what the picked map asks.
-export function syncWelcome() {
+function syncWelcome() {
  const on = pickedMode() === 'challenge', ch = challengeById(pickedChallenge())!;
  $('#challenge-row').hidden = !on; $('#challenge-line').hidden = !on; $('#preset-row').hidden = on;
+ $('#challenge-redeem').hidden = !on;
  $('#challenge-line').textContent = on ? zh`${ch.line}目标：${ch.goal}${SAME_START}` : '';
  $('#start-guided').innerHTML = on ? CHALLENGE_LABEL : START_LABEL;
 }
+function codeStatus(message = '', invalid = false) {
+ $('#challenge-code-status').textContent = message;
+ $<HTMLInputElement>('#challenge-code').setAttribute('aria-invalid', String(invalid));
+}
+export function resetChallengeCode() {
+ $<HTMLInputElement>('#challenge-code').value = '';
+ codeStatus();
+}
 export function wireWelcome() {
- document.querySelectorAll<HTMLInputElement>('input[name="new-mode"], input[name="new-challenge"]').forEach(i => i.addEventListener('change', syncWelcome));
+ document.querySelectorAll<HTMLInputElement>('input[name="new-mode"], input[name="new-challenge"]').forEach(i => i.addEventListener('change', () => {
+  resetChallengeCode(); syncWelcome();
+ }));
+ const input = $<HTMLInputElement>('#challenge-code');
+ const redeem = () => {
+  const id = readChallengeCode(input.value);
+  if (!id) { codeStatus(zh('挑战码无效或版本不受支持。'), true); input.focus(); return; }
+  $<HTMLInputElement>(`input[name="new-challenge"][value="${id}"]`).checked = true;
+  input.value = challengeCode(id);
+  syncWelcome();
+  codeStatus(zh('已选中分享的开局。点「开始挑战」新建城市。'));
+ };
+ input.addEventListener('input', () => codeStatus());
+ input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); redeem(); } });
+ $('#use-challenge-code').onclick = redeem;
  syncWelcome();
+}
+export function wireChallengeShare() {
+ const input = $<HTMLInputElement>('#challenge-share-code'), status = $('#challenge-share-status');
+ $('#copy-challenge-code').onclick = async () => {
+  const code = input.value;
+  try {
+   await navigator.clipboard.writeText(code);
+   if (input.value === code) status.textContent = zh('已复制。朋友可以用它从同一张挑战地图开始。');
+  } catch {
+   if (input.value !== code) return;
+   input.focus(); input.select();
+   status.textContent = zh('无法自动复制，请手动复制选中的挑战码。');
+  }
+ };
+}
+export function paintChallengeShare(city: City, s: SimState) {
+ const code = shareableChallengeCode(city, s.challenge);
+ $('#challenge-share').hidden = !code;
+ $<HTMLInputElement>('#challenge-share-code').value = code ?? '';
+ $('#challenge-share-status').textContent = '';
 }
 // One tile in the tool bar: locked (disabled, the rule as its line and tooltip) or back to its own line.
 function lockTile(b: HTMLButtonElement, why: string) {
