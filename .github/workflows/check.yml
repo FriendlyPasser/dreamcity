@@ -11,13 +11,13 @@ concurrency:
 
 jobs:
   check:
-    name: tsc 和 npm test · 分片 ${{ matrix.shard }}/4
+    name: tsc 和 npm test · 分片 ${{ matrix.shard }}/5
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,6 +27,5 @@ jobs:
       - run: npm ci
       - if: matrix.shard == 1
         run: npx tsc --noEmit
-      # Same files as `npm test`. Node ignores --test-* flags placed after the file list, so this cannot go through npm test --.
-      # The default concurrency is cores - 1, which is 1 on the 2-core runner; 2 keeps both cores busy.
-      - run: node --import tsx --test --test-concurrency=2 --test-shard=${{ matrix.shard }}/4 tests/*.test.ts
+      # Same files as `npm test`, split by scripts/test-shard.mjs. Node's default concurrency is cores - 1, which is 1 here; the script uses 2.
+      - run: node scripts/test-shard.mjs ${{ matrix.shard }} 5
