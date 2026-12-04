@@ -579,6 +579,17 @@ test('E2E scenario 2 (clearPolluter): autoStep clears polluter blocking homes an
  assert.ok('edit' in r && r.edit.t === 'clear' && r.edit.a.x === fac.x && r.edit.a.y === fac.y, `expected clear factory, got ${JSON.stringify(r)}`);
 });
 
+test('clearPolluter blockedOnly keeps a factory the town still wants (#270)', () => {
+ const city = new City(32), sim = newState(1);
+ addRoadLine(city, 0, 16, 31, 16);
+ city.place('utility', 2, 17, 1);
+ const fac = city.place('factory', 14, 14, 1)!;
+ sim.demand = { r: 1, c: 0, i: 0 };
+ assert.deepEqual(clearPolluter(makeCtx(city, sim), true), { t: 'clear', a: { x: fac.x, y: fac.y }, b: { x: fac.x + 1, y: fac.y + 1 } });
+ sim.demand = { r: 1, c: 0, i: 0.5 };
+ assert.equal(clearPolluter(makeCtx(city, sim), true), undefined);
+});
+
 test('E2E scenario 3 (clearForRepair): autoStep clears obstacle blocking road repair and reconnects', () => {
  const city = new City(32), sim = newState(1);
  sim.money = 10000; sim.demand = { r: 1, c: 0, i: 0 };
