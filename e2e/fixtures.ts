@@ -6,6 +6,8 @@ type Hook = any;
 // Every test fails on an uncaught page error or console error, and gets a booted game.
 export const test = base.extend<{ errors: string[]; game: Game }>({
   errors: async ({ page }, use, info) => {
+    // Full Chromium (used on machines with a GPU) asks for /favicon.ico, which the game does not ship.
+    await page.route('**/favicon.ico', r => r.fulfill({ status: 204 }));
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(String(e)));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });

@@ -118,7 +118,8 @@ test('财政抽屉：内容滚动时裁切在雨棚下方 @layout', async ({ pag
     const left = title.getBoundingClientRect().left + 5;
     const stripeY = panel.getBoundingClientRect().top + 6;
     const bodyTop = body.getBoundingClientRect().top;
-    body.scrollTop = title.getBoundingClientRect().top - stripeY + 3;
+    // Relative: the body may already have scrolled a little to keep the clicked summary in view.
+    body.scrollTop += title.getBoundingClientRect().top - stripeY + 3;
     return {
       scrolled: body.scrollTop > 0 && title.getBoundingClientRect().top < stripeY,
       awningExposed: document.elementFromPoint(left, stripeY) === panel,
