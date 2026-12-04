@@ -237,7 +237,7 @@ test('snapshots with a completed goal, acks and dumps all survive structuredClon
  const c = createEmpty(64);
  for (let i = 0; i < 3; i++) c.place('park', 4+i*3, 4);
  for (let i = 0; i < 40; i++) c.place('tree', 10+(i%10), 10+((i/10)|0));
- const s = newState(5); s.milestone = 3; s.pop = 0; s.pendingEvent = 'neighbor';
+ const s = newState(5); s.milestone = 3; s.pop = 0;
  h.handle({ type: 'load', seq: 1, city: c.serialize(), sim: s });
  h.advance();
  const snap = posted.find((m): m is Snapshot => m.type==='state' && m.events.goals.length > 0);
@@ -248,11 +248,9 @@ test('snapshots with a completed goal, acks and dumps all survive structuredClon
 
  h.handle({ type: 'edit', seq: 2, edit: { t: 'rename', name: '银杏' } });
  h.handle({ type: 'edit', seq: 3, edit: { t: 'road', a: { x: 1, y: 1 }, b: { x: 5, y: 1 } } });
- h.handle({ type: 'edit', seq: 4, edit: { t: 'event', choice: 'help' } });
  h.handle({ type: 'dump', id: 7 });
  h.tick(1e6);
- assert.ok(posted.filter(m => m.type==='ack').length === 3 && posted.some(m => m.type==='dump'));
- assert.equal(h.sim.pendingEvent, null);
+ assert.ok(posted.filter(m => m.type==='ack').length === 2 && posted.some(m => m.type==='dump'));
  cloneAll(posted);
 });
 
@@ -284,7 +282,7 @@ test('mid-month transit boardings survive worker snapshots, dumps and reloads', 
  cloneAll(posted); cloneAll(fresh.posted);
 });
 
-test('a festival summary in the step events, an event answer and its undo record all clone (#82)', () => {
+test('a festival summary in the step events clones (#82)', () => {
  const { h, posted } = host();
  const c = createDemo(), s = newState(5);
  s.day = 68; // the last day of 银杏祭 in the first year
@@ -293,14 +291,6 @@ test('a festival summary in the step events, an event answer and its undo record
  const snap = posted.find((m): m is Snapshot => m.type==='state' && !!m.events.festival);
  assert.equal(snap?.events.festival?.index, 3);
  assert.ok(h.sim.festLast[3] > 0);
- h.handle({ type: 'edit', seq: 2, edit: { t: 'queueEvent', id: 'market' } });
- h.handle({ type: 'edit', seq: 3, edit: { t: 'event', choice: 'host' } });
- const ack = [...posted].reverse().find(m => m.type==='ack') as Extract<FromHost, { type: 'ack' }>;
- assert.ok(ack.result.ok && ack.undo?.event?.trace);
- assert.equal(h.sim.traces.length, 1);
- h.handle({ type: 'edit', seq: 4, edit: { t: 'undo', rec: ack.undo! } });
- assert.equal(h.sim.pendingEvent, 'market');
- assert.equal(h.sim.traces.length, 0);
  h.handle({ type: 'dump', id: 11 });
  h.tick(1e6);
  cloneAll(posted);

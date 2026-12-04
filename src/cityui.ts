@@ -6,7 +6,6 @@ import { ArtCache } from './art';
 import { openDemo, dateLabel, type SimState, type AnalysisView } from './sim';
 import { applyEdit, type Edit, type EditResult, type Facility } from './edits';
 import type { UndoEntry } from './confirm';
-import { streetsOf, streetAt } from './names';
 import { openIndustry, industryDialog } from './industryui';
 import { openServices, serviceDialog } from './serviceui';
 import { openPeople, peopleDialog } from './peopleui';
@@ -29,7 +28,6 @@ import { seasonOf, type Season } from './seasons';
 import { Ambience } from './ambience';
 import { Sound } from './audio';
 import { normalizeCityName, DEFAULT_CITY_NAME, DEMO_CITY_NAME, cityShown, CHALLENGE_CITY_NAMES } from './goals';
-import { softById } from './events';
 import { SPEED_GLYPH, SPEED_LABEL, PAUSE_ICON, type Tool, type Layer } from './tools';
 import { createChallenge, startChallenge, challengeById } from './challenges';
 import { wireWelcome, wireChallengeShare, paintChallengeShare, resetChallengeCode, pickedMode, pickedChallenge } from './challengeui';
@@ -39,8 +37,6 @@ import type { Shown } from './scene';
 
 type CityUIView={
  readonly sound:Sound;
- readonly eventDlg:HTMLDialogElement;
- eventDeferred:string | null;
  readonly streetLayer:Container;
  readonly vehicles:Vehicles;
  readonly ambience:Ambience;
@@ -86,7 +82,6 @@ type CityUIActions={
  status:(s: string, kind?: Notice) => void;
  fail:(s: string) => void;
  locate:(spot: Spot, what: string) => void;
- glance:(spot: Spot, what: string) => void;
  selectTool:(t: Tool) => void;
  selectService:(k: Facility) => void;
  clearServicePreview:() => void;
@@ -98,8 +93,6 @@ type CityUIActions={
  hideBuildingCard:() => void;
  playSound:(r: EditResult) => void;
  home:() => void;
- /** The player is mid-drag, taking photos, or reading another dialog or drawer: a city event waits behind its alert. */
- busy:() => boolean;
 };
 export function CityUI(view:CityUIView,actions:CityUIActions){
  const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
@@ -107,7 +100,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  function setSpeed(s:number){view.speed=s;if(s)view.lastSpeed=s;view.link.speed(s);actions.updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===view.lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));if(paused)b.innerHTML=PAUSE_ICON;else b.textContent=SPEED_GLYPH[n];b.setAttribute('aria-label',paused?zh`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?zh`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
  document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===view.speed?0:n);});
  function replaceCity(next:City,nextSim:SimState){view.celeb.cancel();view.growth.clear();view.cityMotion.finish();view.landed.clear();view.albumDue=[];view.glow=0;$('#banner-skip').hidden=true;if(view.expandView){view.expandView=false;$('#expand-bar').hidden=true;}view.city=next;view.sim=nextSim;view.analysis=null;view.selectedLot=null;view.coveragePreview=null;view.previewKey='';view.previewChunks=new Set();view.born.clear();view.selectedId=null;actions.hideBuildingCard();view.hud.reset();view.vehicles.clear();view.ambience.reset();for(const s of view.sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}view.sprites.clear();view.cache.clear();for(const t of view.streetPaint.texts)t.destroy();view.streetLayer.removeChildren();view.streetPaint={key:'',texts:[]};view.season=seasonOf(view.sim.day);
-  view.occlusionTraffic=null;actions.loadWorker();setSpeed(view.speed);view.groundChunks.resetChunks();view.cityVersion++;actions.refreshUnlocks();actions.home();view.eventDeferred=null;eventAnnounced=null;if(view.eventDlg.open)view.eventDlg.close();if(industryDialog().open)industryDialog().close();if(serviceDialog().open)serviceDialog().close();if(peopleDialog().open)peopleDialog().close();syncSoftEvent(true);}
+  view.occlusionTraffic=null;actions.loadWorker();setSpeed(view.speed);view.groundChunks.resetChunks();view.cityVersion++;actions.refreshUnlocks();actions.home();if(industryDialog().open)industryDialog().close();if(serviceDialog().open)serviceDialog().close();if(peopleDialog().open)peopleDialog().close();}
  // The stress-test city is not kept (no id); leaving it opens 我的城市.
  $('#stress').onclick=async()=>{if(view.stress){view.stress=false;$('#stress').textContent=zh('载入密集测试城');return openCities();}
   if(!(await switchCity(()=>{const c=createDemo(true);playCity(c,actions.freshSim(c),null);})))return;
@@ -231,34 +224,6 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
   const r=actions.edit({t:'freeBuild'});if(!r.ok)return actions.fail(r.msg??zh('没能改成自由建造。'));
   actions.status(r.msg!);view.sound.milestone();actions.refreshUnlocks();actions.changed();};
 
- // Soft city events (#31; #43 review). The pending event lives in sim.pendingEvent (saved with the city) and blocks new ones until
- // answered. An event that arrives during play never opens a modal by itself (it would swallow clicks and shortcuts mid-drag): it
- // is announced once in the status line and waits as 「✉ 城市小事待处理」 in the alerts bar until clicked. Loading or importing a
- // city whose save has one pending opens it at once — the player just asked for that city. Esc (dialog cancel) means "later".
- let eventAnnounced:string|null=null;
- // Where an event happens (#82): the street its trace will go on, named in the dialog; after the choice the camera goes there.
- function eventPlace(at:number){if(at<0)return null;const n=view.city.size,x=at%n,y=(at/n)|0,st=streetAt(streetsOf(view.city,view.sim.streets),x,y,n);return {x,y,name:st?.name??null};}
- function showSoftEvent(id:string){
-  const ev=softById(id);if(!ev||view.eventDlg.open)return;
-  const place=eventPlace(view.sim.eventAt);
-  $('#event-title').textContent=ev.title;$('#event-body').textContent=ev.body;$('#event-place').textContent=place?.name?zh`地点：${place.name}`:'';
-  const box=$('#event-choices');box.innerHTML=ev.choices.map(c=>`<button type="button" class="btn" data-choice="${c.id}">${c.label}</button>`).join('');
-  box.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach(b=>b.onclick=()=>{view.eventDeferred=null;view.eventDlg.close();const r=actions.edit({t:'event',choice:b.dataset.choice!});
-   const t=r.ok?view.sim.traces[view.sim.traces.length-1]:undefined,p=t?eventPlace(t.at):null;
-   if(p)actions.glance({x:p.x,y:p.y,w:1,d:1,tx:p.x,ty:p.y,tiles:1},p.name??ev.title);
-   if(r.msg)actions.status(r.msg);actions.playSound(r);actions.updateAlerts();});
-  view.eventDlg.showModal();actions.updateAlerts();
- }
- // open: called for a freshly loaded city (show its pending event); otherwise (snapshots, other dialogs closing) only announce.
- function syncSoftEvent(open=false){
-  const id=view.sim.pendingEvent;
-  if(!id||!softById(id)){if(view.eventDlg.open)view.eventDlg.close();view.eventDeferred=null;eventAnnounced=null;return;}
-  if(view.eventDlg.open||dialog.open||welcome.open||confirmDlg.open)return;
-  if(open&&id!==view.eventDeferred&&!actions.busy()){eventAnnounced=id;showSoftEvent(id);return;}
-  if(id!==eventAnnounced){eventAnnounced=id;actions.status(zh`城市小事「${softById(id)!.title}」：点右上角提醒栏「✧ 城市小事待处理」来处理。`,'ambient');actions.updateAlerts();}
- }
- function reopenSoftEvent(){view.eventDeferred=null;if(view.sim.pendingEvent)showSoftEvent(view.sim.pendingEvent);}
-
  const nameInput=$('#city-name') as HTMLInputElement;
  const langSel=document.getElementById('lang') as HTMLSelectElement;langSel.value=lang;
  langSel.addEventListener('change',async()=>{const next=langSel.value as Lang;if(next===lang)return;if(!(await saveBeforeSwitch(view.saves,askChoice))){langSel.value=lang;return;}saveLang(next);location.reload();});
@@ -267,8 +232,6 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  return {
   renderPersist,
   closeDrawers,
-  reopenSoftEvent,
-  syncSoftEvent,
   askChoice,
   setDebug,
   get debugMode(){return debugMode;},

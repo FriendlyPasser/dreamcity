@@ -32,12 +32,12 @@ import { Notices, NOTICE_MS, type Notice } from './notices';
 type HudState={
  city:City;sim:SimState;analysis:AnalysisView|null;tool:Tool;camera:Camera;cityVersion:number;
  selectedId:number|null;selectedStreet:{at:number;axis:'x'|'y'}|null;
- speed:number;lastSpeed:number;stress:boolean;expandView:boolean;photo:boolean;celebrating:boolean;eventOpen:boolean;
+ speed:number;lastSpeed:number;stress:boolean;expandView:boolean;photo:boolean;celebrating:boolean;
 };
 type HudActions={
  sound:Pick<Sound,'error'|'click'|'coin'>;edit:(edit:Edit)=>EditResult;autoSave:()=>void;
  updateInstallmentOption:()=>void;renderLines:()=>void;placeBuildingCard:()=>void;
- closeDrawers:()=>void;reopenSoftEvent:()=>void;locate:(spot:Spot,what:string)=>void;party:()=>void;
+ closeDrawers:()=>void;locate:(spot:Spot,what:string)=>void;party:()=>void;
  selectTool:(tool:Tool)=>void;selectService:(kind:Facility)=>void;clearServicePreview:()=>void;
  setLayer:(layer:Layer,announce:boolean)=>void;setExpandView:(on:boolean)=>void;
 };
@@ -59,9 +59,8 @@ export class HudNumbers {
 }
 export const lowFoodDays=(previous:number,days:number,food:SimState['food'])=>days?(food.need>0&&food.sold<food.need*.9?previous+days:0):previous;
 
-export function alertMarkup(sim:SimState,problems:Problem[],eventOpen:boolean){
+export function alertMarkup(sim:SimState,problems:Problem[]){
  const sum=summarizeProblems(problems);
- const ne=sim.pendingEvent&&!eventOpen?sim.pendingEvent:'';
  const bits:string[]=[];
  if(sim.yearReport&&sim.yearSeen!==sim.yearReport.day){
   bits.push(zh('<button type="button" class="chip" data-alert="yearbook">✧ 年度小结，写好了</button>'));
@@ -75,7 +74,6 @@ export function alertMarkup(sim:SimState,problems:Problem[],eventOpen:boolean){
   const t=fc.alreadyOut?zh('资金已见底'):zh`预计 ${fc.depletionMonths} 个月后（${fc.depletionMonthLabel}）资金见底`;
   bits.push(`<button type="button" class="chip bad" data-alert="cash" title="${zh`点击打开财政账本`}">${t}</button>`);
  }
- if(ne)bits.push(zh(`<button type="button" class="chip warn" data-alert="event" title="有一件城市小事等你决定，点击处理">✧ 城市小事待处理</button>`));
  return bits.join('');
 }
 export function tutorialStep(city:City,sim:SimState){
@@ -86,7 +84,7 @@ export function tutorialStep(city:City,sim:SimState){
 
 export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
  const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
- const {sound,edit,updateInstallmentOption,renderLines,placeBuildingCard,closeDrawers,reopenSoftEvent,locate,selectTool,selectService,clearServicePreview,setLayer,setExpandView}=actions;
+ const {sound,edit,updateInstallmentOption,renderLines,placeBuildingCard,closeDrawers,locate,selectTool,selectService,clearServicePreview,setLayer,setExpandView}=actions;
  const saves={autoSave:actions.autoSave};
  const party=(_size:'small')=>actions.party();
  const numbers=new HudNumbers();
@@ -186,9 +184,9 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
   const nx=nextFestival(day),k=`soon|${Math.floor((day+nx.inDays)/360)}|${nx.fest.id}`;
   if(nx.inDays<=7&&festSaid!==k){festSaid=k;status(zh`再过 ${nx.inDays} 天是${nx.fest.name}。${nx.fest.looks}越多，越热闹。`,'ambient');}
  }
- function updateAlerts(){const {city,sim,analysis,eventOpen}=state();
+ function updateAlerts(){const {city,sim,analysis}=state();
   problems=collectProblems(city,analysis);
-  const key=alertMarkup(sim,problems,eventOpen);
+  const key=alertMarkup(sim,problems);
   const box=$('#alerts');
   // Rebuilt only when the chips' markup changes (not on every snapshot), so a chip under the pointer stays clickable.
   if(key!==problemKey){
@@ -203,7 +201,6 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
      if(kind==='yearbook')openPeople(city,sim,analysis,{id:selectedId,street:selectedStreet});
      updateAlerts();saves.autoSave();return;
     }
-    if(kind==='event'){reopenSoftEvent();return;}
     if(kind==='austerity'){closeDrawers();openLedger(city,sim,analysis);focusTreasury();return;}
     if(kind==='cash'){closeDrawers();openLedger(city,sim,analysis);return;}
     const list=problems.filter(x=>x.kind===kind);if(!list.length)return;
@@ -285,7 +282,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
    if(t.waitForTime&&!speed)document.querySelector(`[data-speed="${lastSpeed}"]`)?.classList.add('guide-pulse');
    return;
   }
-  const suppressed=inDemo||stress||photo||celebrating||expandView||!!sim.pendingEvent||document.querySelector('dialog[open]')!==null;
+  const suppressed=inDemo||stress||photo||celebrating||expandView||document.querySelector('dialog[open]')!==null;
   const due=dueHints({city,sim,analysis,seen:seenHints,foodLowDays,demo:inDemo});
   const active=activeHint;
   if(active&&!due.some(h=>h.id===active.id)){hintPace.closedDay=sim.day;hintPace.closedAt=performance.now();activeHint=null;}

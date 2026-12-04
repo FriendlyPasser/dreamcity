@@ -55,7 +55,6 @@ test('成长相册：里程碑自动拍照，刷新后还在，可导出拼图�
   await page.waitForFunction(() => (window as any).dreamcity?.worker?.snapshots > 0);
   await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   await expect(page.locator('#toast')).toContainText('欢迎回到');
-  if (await page.locator('#event-dialog[open]').isVisible()) await page.keyboard.press('Escape');
   // The city resumes on load; pause so a festival notice does not cover the export notes below.
   if (await game.speed() !== '0') await page.keyboard.press('p');
   await game.settled();
@@ -77,7 +76,6 @@ test('成长相册：里程碑自动拍照，刷新后还在，可导出拼图�
   // Import it: a new city, with the album.
   await page.locator('#import-file').setInputFiles({ name: 'city.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
   await expect(page.locator('#toast')).toContainText(`相册 ${n-1} 张也一起导入了`);
-  if (await page.locator('#event-dialog[open]').isVisible()) await page.keyboard.press('Escape');
   await openCurrentAlbum(page, game);
   await expect(page.locator('#album-list li:not(.now)')).toHaveCount(n-1);
   const secondId = await page.getAttribute('#city-list li.current', 'data-city');
@@ -151,7 +149,6 @@ test('年度延时回放：自动采集、刷新后回放并导出成长对比�
   await page.reload();
   await expect.poll(years).toEqual([180, 540]);
   await page.waitForFunction(() => (window as any).dreamcity?.ready);
-  if (await page.locator('#event-dialog[open]').isVisible()) await page.keyboard.press('Escape');
   await openCurrentAlbum(page, game);
   await page.click('#album-timelapse');
   const frame = page.locator('#timelapse-frame img'), caption = page.locator('#timelapse-caption');

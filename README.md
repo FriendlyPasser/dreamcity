@@ -110,7 +110,7 @@ Vite + TypeScript + PixiJS v8。256×256 地块（M4 之前的 128×128 存档�
 - `src/freight.ts`：货运（#103 第 4 步）：出入口和码头的货运上限、货运站与码头、货车路线和它们在道路上的流量。
 - `src/traffic.ts`：道路图寻路（A*）、按岗位容量的通勤分配（多源 Dijkstra + BPR）、拥堵成本、路网分量、城市出入口与旧存档补路。
 - `src/vehicles.ts`：表现层车辆、行人和搬家车（抽样、A* 路径、按车道半格排队）。
-- `src/blockers.ts`：增长阻碍与空地原因（与模拟同一套规则）；`src/trends.ts`：月度趋势；`src/goals.ts`：中后期目标与城市小事。
+- `src/blockers.ts`：增长阻碍与空地原因（与模拟同一套规则）；`src/trends.ts`：月度趋势；`src/goals.ts`：中后期目标。
 - `docs/industry.md`：产业循环（#103）的规则和平衡数字。
 - `src/balance.ts` / `scripts/balance.ts`：住宅密度、食物产业链和三条链合起来的产业街区平衡场景（`npm run balance`）。
 - `src/progress.ts`：里程碑、解锁、新手引导步骤（纯函数）；`src/hints.ts`：八条中后期情景提示（城外连接、扩张、食物链、道路等级、公交、架桥、高密度服务与工坊污染）与 `?` 操作说明共用的纯函数文案（#77）。

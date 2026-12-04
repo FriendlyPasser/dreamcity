@@ -3,10 +3,8 @@ import assert from 'node:assert/strict';
 import { City, createEmpty, createDemo, WATER } from '../src/core';
 import { newState, step, type SimState } from '../src/sim';
 import { seasonOf } from '../src/seasons';
-import { applyEdit, beginUndo, finishUndo } from '../src/edits';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { FESTIVALS, FESTIVAL, FESTIVAL_DAYS, FEST_BOOST, FULL, festivalOn, nextFestival, festivalChip, liveliness, stepFestival, festivalSummary, attendance, yearDay, type FestivalId } from '../src/festivals';
-import { SOFT_EVENTS, TRACE_KINDS, TRACE_DAYS, EVENT_COOLDOWN, AGE_EVENT, eventCandidates, maybeQueueSoftEvent, resolveSoftEvent, forceEvent, type SoftEventId } from '../src/events';
 
 // Sim day of a festival's first day in the first year (day 0 is 1 September).
 const firstDay = (id: FestivalId) => { const f = FESTIVALS.find(x => x.id === id)!; for (let d = 0; d < 360; d++) if (yearDay(d) === f.start) return d; throw 0; };
@@ -116,9 +114,8 @@ function fingerprint(c: City, s: SimState, days: number, each?: (d: number) => v
  }
  return { h, pop: s.pop, money: s.money, rng: s.rng, rngs: rng, moneys: money };
 }
-const answerAll = (c: City, s: SimState) => { if (s.pendingEvent) applyEdit(c, s, { t: 'event', choice: SOFT_EVENTS.find(e => e.id === s.pendingEvent)!.choices[0].id }); };
 
-test('festivals and events never move the sim rng; effects off keeps the golden fingerprint, effects on is pinned', () => {
+test('festivals never move the sim rng; effects off keeps the golden fingerprint, effects on is pinned', () => {
  const play = (effects: boolean) => {
   FESTIVAL.effects = effects;
   try { const c = createDemo(), s = newState(7); return fingerprint(c, s, 90); } finally { FESTIVAL.effects = true; }
@@ -136,99 +133,16 @@ test('festivals and events never move the sim rng; effects off keeps the golden 
  assert.deepEqual({ h: on.h, pop: on.pop, money: on.money, rng: on.rng }, { h: 2778052432, pop: 826, money: 30370, rng: -1258158043 });
 });
 
-test('answering every city event changes money and mood only, never the sim rng', () => {
- const run = (answer: boolean) => { const c = createDemo(), s = newState(7); const f = fingerprint(c, s, 200, () => { if (answer) answerAll(c, s); }); return { f, s }; };
- const quiet = run(false), busy = run(true);
- assert.deepEqual(busy.f.rngs, quiet.f.rngs);
- assert.ok(busy.s.eventDay > 0, 'at least one event came and was answered');
-});
-
-test('more than ten events, each picked by season and city state; every choice leaves its own mark', () => {
- assert.ok(SOFT_EVENTS.length >= 10);
- for (const e of SOFT_EVENTS) {
-  assert.equal(e.choices.length, 2);
-  assert.notEqual(e.choices[0].trace, e.choices[1].trace, `${e.title}: the two choices look different on the map`);
-  for (const ch of e.choices) { assert.ok(TRACE_KINDS.includes(ch.trace)); assert.ok(!/[！？!]/.test(ch.note)); }
- }
- // A town with everything: homes, shops, cherry and ginkgo trees, a farm, a bridge and a bus line.
- const c = createDemo(), n = c.size, s = newState(3);
- for (const b of c.buildings.values()) if (b.kind === 'home') b.age = b.x < 128 ? [.2, .8, 0] : [.1, .2, .7];
- s.popYear.grewUp = AGE_EVENT.grewUp;
- const road = c.roads.findIndex(v => v > 0); c.terrain[road] = WATER;
- const farm = c.place('farm', 2, 2)!; c.roads[2*n+4] = 1;
- const ids = [...c.buildings.values()].filter(b => b.kind === 'home').slice(0, 2).map(b => b.id);
- s.lines = [{ id: 1, name: '', color: 0, stops: ids }]; s.movedIn = 5;
- void farm;
- const at = (day: number) => { s.day = day; return new Set(eventCandidates(c, s).map(x => x.e.id)); };
- const winter = at(120), spring = at(210), summer = at(300), autumn = at(0);
- assert.ok(winter.has('snow_day') && !winter.has('neighbor') && !winter.has('picnic'));
- assert.ok(spring.has('picnic') && spring.has('rain_day') && !spring.has('snow_day'));
- assert.ok(summer.has('cool_night') && !summer.has('leaves'));
- assert.ok(autumn.has('harvest') && autumn.has('leaves') && !autumn.has('cool_night'));
- for (const set of [winter, spring, summer, autumn]) for (const id of ['market', 'bridge_open', 'first_bus', 'newcomers'] as SoftEventId[]) assert.ok(set.has(id), id);
- const all = new Set([...winter, ...spring, ...summer, ...autumn]);
- assert.deepEqual([...all].sort(), SOFT_EVENTS.map(e => e.id).sort(), 'every event can come');
- // City state matters: no farm, no harvest; no bridge, no bridge opening; once is once.
- const bare = createEmpty(64), b = newState(3);
- b.day = 0; assert.ok(!eventCandidates(bare, b).some(x => ['harvest', 'bridge_open', 'first_bus', 'market'].includes(x.e.id)));
- s.eventOnce = ['bridge_open']; assert.ok(!at(0).has('bridge_open'));
- s.eventLast = 'market'; assert.ok(!at(0).has('market'), 'not the same event twice in a row');
-});
-
-test('events roll on their own stream, answer with a trace on the spot, and the trace leaves after a while', () => {
- const c = createDemo(), s = newState(9);
- s.day = 120; s.eventDay = 0;
- const rng = s.rng;
- let ev = null; for (let k = 0; k < 40 && !ev; k++) ev = maybeQueueSoftEvent(c, s);
- assert.ok(ev && s.eventAt >= 0);
- assert.equal(s.rng, rng);
- const at = s.eventAt, money = s.money, choice = ev!.choices.find(ch => ch.money) ?? ev!.choices[0];
- const r = resolveSoftEvent(s, choice.id, c);
- assert.ok(r.ok);
- assert.deepEqual(s.traces, [{ kind: choice.trace, at, until: 120+TRACE_DAYS }]);
- assert.equal(s.money, money+(choice.money ?? 0));
- assert.equal(maybeQueueSoftEvent(c, s), null, 'cooldown');
- s.day = 120+EVENT_COOLDOWN-1; assert.equal(maybeQueueSoftEvent(c, s), null);
- for (let d = 0; d < TRACE_DAYS+1; d++) { s.day = 121+d-1; step(c, s); }
- assert.deepEqual(s.traces, []);
-});
-
-test('undo: an answered event comes back with its money, mood and trace; refused once a new event came', () => {
- const c = createDemo(), s = newState(4);
- assert.ok(forceEvent(c, s, 'market'));
- const before = { money: s.money, mood: s.moodBoost, at: s.eventAt, day: s.eventDay };
- const e = { t: 'event' as const, choice: 'host' }, pre = beginUndo(c, s, e)!;
- assert.ok(applyEdit(c, s, e).ok);
- const rec = finishUndo(c, s, pre);
- assert.deepEqual(rec.event?.trace, s.traces[0]);
- assert.equal(rec.event?.money, 500);
- assert.ok(applyEdit(c, s, { t: 'undo', rec }).ok);
- assert.deepEqual({ money: s.money, mood: s.moodBoost, at: s.eventAt, day: s.eventDay, pending: s.pendingEvent, traces: s.traces.length }, { ...before, pending: 'market', traces: 0 });
- // Answer again, then another event comes: the first answer can no longer be undone.
- const pre2 = beginUndo(c, s, e)!; applyEdit(c, s, e); const rec2 = finishUndo(c, s, pre2);
- forceEvent(c, s, 'neighbor');
- assert.equal(applyEdit(c, s, { t: 'undo', rec: rec2 }).ok, false);
- assert.equal(s.pendingEvent, 'neighbor');
-});
-
-test('save: festivals and traces round-trip; a version-12 save migrates without inventing a past', () => {
+test('save: festivals round-trip; a version-12 save migrates without inventing a past', () => {
  const c = createDemo(), s = newState(7);
- s.festLast = [0, 300, 0, 1200]; s.festGain = 40; s.eventOnce = ['first_bus']; s.eventLast = 'market';
- forceEvent(c, s, 'market'); applyEdit(c, s, { t: 'event', choice: 'host' });
- forceEvent(c, s, 'neighbor');
+ s.festLast = [0, 300, 0, 1200]; s.festGain = 40;
  const back = decodeSaveFile(encodeSaveFile({ city: c.serialize(), sim: s, savedAt: 1 }));
  assert.ok(SAVE_VERSION >= 13);
- for (const k of ['festLast', 'festGain', 'eventRng', 'eventAt', 'eventOnce', 'eventLast', 'traces', 'pendingEvent'] as const) assert.deepEqual(back.sim[k], s[k], k);
+ for (const k of ['festLast', 'festGain'] as const) assert.deepEqual(back.sim[k], s[k], k);
  const raw = JSON.parse(JSON.stringify(toStored({ city: c.serialize(), sim: s, savedAt: 1 }), (_k, v) => ArrayBuffer.isView(v) ? Array.from(v as Uint8Array) : v));
  const old = { ...raw, version: 12, sim: { ...raw.sim } };
- for (const k of ['festLast', 'festGain', 'eventRng', 'eventAt', 'eventOnce', 'eventLast', 'traces']) delete old.sim[k];
+ for (const k of ['festLast', 'festGain']) delete old.sim[k];
  const m = readSave(old);
- assert.deepEqual([m.sim.festLast, m.sim.festGain, m.sim.eventAt, m.sim.eventOnce, m.sim.eventLast, m.sim.traces], [[0, 0, 0, 0], 0, -1, [], '', []]);
- assert.equal(m.sim.pendingEvent, 'neighbor');
- // The old pending event, answered: its trace goes on a road.
- const r = resolveSoftEvent(m.sim, 'help', c);
- assert.ok(r.ok && r.trace && c.roads[r.trace.at] > 0);
- assert.throws(() => readSave({ ...raw, sim: { ...raw.sim, traces: [{ kind: 'moon', at: 1, until: 2 }] } }));
+ assert.deepEqual([m.sim.festLast, m.sim.festGain], [[0, 0, 0, 0], 0]);
  assert.throws(() => readSave({ ...raw, sim: { ...raw.sim, festLast: [1, 2] } }));
- assert.throws(() => readSave({ ...raw, sim: { ...raw.sim, eventOnce: ['moon'] } }));
 });

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createEmpty, createDemo } from '../src/core';
 import { newState, upgradeState, step } from '../src/sim';
 import { GOALS, claimReadyGoals, readyGoals, normalizeCityName, DEFAULT_CITY_NAME } from '../src/goals';
-import { resolveSoftEvent, maybeQueueSoftEvent } from '../src/events';
 import { applyEdit } from '../src/edits';
 import { SAVE_VERSION, readSave, toStored, encodeSaveFile, decodeSaveFile } from '../src/savefile';
 
@@ -39,28 +38,10 @@ test('books goal needs three surplus months; green sets facade', () => {
   assert.equal(claimReadyGoals(c, s).length, 0);
 });
 
-test('soft events resolve once and respect cooldown', () => {
-  const c = createDemo(), s = newState(9);
-  s.day = 120; s.eventDay = 0;
-  let queued = null;
-  for (let k = 0; k < 30 && !queued; k++) queued = maybeQueueSoftEvent(c, s);
-  assert.ok(queued);
-  assert.equal(s.pendingEvent, queued!.id);
-  assert.equal(maybeQueueSoftEvent(c, s), null);
-  const r = resolveSoftEvent(s, queued!.choices[0].id);
-  assert.equal(r.ok, true);
-  assert.equal(s.pendingEvent, null);
-  assert.equal(s.eventDay, 120);
-  assert.equal(resolveSoftEvent(s, 'help').ok, false);
-});
-
-test('rename and event edits round-trip through applyEdit', () => {
+test('rename round-trips through applyEdit', () => {
   const c = createEmpty(32), s = newState(2);
-  s.pendingEvent = 'neighbor';
   assert.equal(applyEdit(c, s, { t: 'rename', name: '  银杏巷  ' }).ok, true);
   assert.equal(s.cityName, '银杏巷');
-  assert.equal(applyEdit(c, s, { t: 'event', choice: 'help' }).ok, true);
-  assert.equal(s.pendingEvent, null);
 });
 
 test('save v4 migrates city name and goals; rewards survive reload', () => {
@@ -71,7 +52,6 @@ test('save v4 migrates city name and goals; rewards survive reload', () => {
   // Strip mid-game fields and pretend it is v3.
   const v3 = { ...raw, version: 3, sim: { ...raw.sim } } as Record<string, unknown>;
   delete (v3.sim as any).cityName; delete (v3.sim as any).goalsDone; delete (v3.sim as any).facade;
-  delete (v3.sim as any).pendingEvent; delete (v3.sim as any).eventDay;
   const g = readSave(v3);
   assert.equal(g.sim.cityName, DEFAULT_CITY_NAME);
   assert.deepEqual(g.sim.goalsDone, []);
@@ -102,16 +82,16 @@ test('step can claim a ready commute goal without double pay', () => {
   assert.equal(s.money, money);
 });
 
-test('an event\'s mood lift outlasts the daily recompute, then fades (PR #43 review)', () => {
-  const run = (choice: string | null) => {
+test('a mood lift outlasts the daily recompute, then fades (PR #43 review)', () => {
+  const run = (lift: number) => {
     const c = createEmpty(64), s = newState(4);
     for (let d = 0; d < 3; d++) step(c, s);
-    if (choice) { s.pendingEvent = 'neighbor'; assert.equal(resolveSoftEvent(s, choice).ok, true); }
+    s.moodBoost = lift;
     const days: number[] = [];
     for (let d = 0; d < 60; d++) { step(c, s); days.push(s.happiness); }
     return { days, s };
   };
-  const base = run(null), lifted = run('help');
+  const base = run(0), lifted = run(.04);
   assert.ok(lifted.days[0] > base.days[0] + .03, `day after: ${lifted.days[0]} vs ${base.days[0]}`);
   assert.ok(lifted.days[10] > base.days[10], 'still lifted ten days later');
   assert.ok(lifted.days[59] - base.days[59] < .01, 'faded after two months');

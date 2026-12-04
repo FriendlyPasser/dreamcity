@@ -5,7 +5,6 @@ import { clearForSite, isRemovableForSpace, projectedUpkeep } from './autobuildr
 import { expandRule, roadPlanRule, roadRule } from './challenges';
 import { canUse, type Unlock } from './progress';
 import { canInstall, installmentTotal } from './installments';
-import { softById } from './events';
 import { GARBAGE, trashRatio } from './garbage';
 import { LOAN_TIERS, borrowRefusal } from './loans';
 import { cloneTaxes } from './taxes';
@@ -742,8 +741,6 @@ export function borrowFor(sim: SimState, cost: number): Edit | undefined {
 }
 
 const chores: Chore = (city, sim) => {
- const ev = sim.pendingEvent ? softById(sim.pendingEvent) : undefined;
- if (ev?.choices.length) return { t: 'event', choice: ev.choices[sim.day%ev.choices.length].id };
  const hasRecycler = [...city.buildings.values()].some(b => b.kind === 'recycler');
  if (!sim.sorting && hasRecycler) return { t: 'sorting', on: true };
  if (!sim.sorting && canUse(sim, 'recycler')) recordSkip(city, 'sorting', { kind: 'condition', code: 'noRecycler' });

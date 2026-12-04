@@ -48,15 +48,3 @@ test('年度小结：真实经营十八个月的账本 @layout', async ({ page, 
  await page.screenshot({ path: info.outputPath('annual-comparison.png') });
  await page.click('#pop-close');
 });
-
-test('年龄城市小事：实际经营中选中的新事件可读可回应', async ({ page, game }, info) => {
- const played = lifeCity(true);
- expect(['school_entry', 'coming_age', 'wedding', 'golden_wedding']).toContain(played.sim.pendingEvent);
- await game.boot();
- await page.locator('#import-file').setInputFiles({ name: 'event.json', mimeType: 'application/json', buffer: Buffer.from(played.save) });
- await expect(page.locator('#event-dialog')).toBeVisible();
- await expect(page.locator('#event-title')).toHaveText(/入学式|成人式|街区里的婚礼|金婚纪念/);
- await page.screenshot({ path: info.outputPath('age-event.png') });
- await page.locator('#event-choices button').first().click();
- await expect(page.locator('#event-dialog')).toBeHidden();
-});

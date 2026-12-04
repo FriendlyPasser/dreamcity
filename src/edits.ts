@@ -8,7 +8,6 @@ import { ROAD_LEVELS, levelCost, type RoadLevel } from './roads';
 import { cleanDistrictName } from './districts';
 import { canUse, MILESTONES, unlockLevel } from './progress';
 import { normalizeCityName, cityShown } from './goals';
-import { resolveSoftEvent, forceEvent, softById, type Trace } from './events';
 import { zoneRule, roadPlanRule, expandRule, cellsRule, challengeById } from './challenges';
 import { BRIDGE_EXTRA, canExpand, expandPrice, expandLeft, openCount } from './terrain';
 import { BLOCK } from './core';
@@ -50,10 +49,8 @@ type ForwardEdit =
  | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number; kind?: ServiceKind } | { t: 'tutorial'; step: number } | { t: 'day'; day: number }
  | { t: 'sorting'; on: boolean } | { t: 'landfillPark'; id: number }
  | { t: 'funding'; key: FundingKey; tier: Funding[FundingKey] }
- | { t: 'rename'; name: string } | { t: 'street'; at: number; axis: 'x' | 'y'; name: string } | { t: 'event'; choice: string }
+ | { t: 'rename'; name: string } | { t: 'street'; at: number; axis: 'x' | 'y'; name: string }
  | { t: 'districtName'; block: number; name: string }
- // Test hook (like 'day'): queue a city event as if a month end had drawn it.
- | { t: 'queueEvent'; id: string }
  // Test hook (like 'day'): jump to a milestone without its reward, e.g. to get expansion claims in a browser test.
  | { t: 'milestone'; level: number }
  // Loans (#112 step 2): borrow a tiered loan or repay early to waive future interest.
@@ -82,8 +79,6 @@ export type UndoRecord = {
  // Tram track (#108 step 2), the same way: laid or taken up, or pruned because the road under it went away or became a 小路.
  tracks?: { before: number[]; after: number[] };
  tunnels?: { before: number[]; after: number[] };
- // City event choices (#82): the event as it was pending, and what the choice changed (money, mood lift, the trace it left).
- event?: { id: string; at: number; day: number; money: number; mood: number; trace: Trace | null };
  // Loans (#112 step 2): borrowed loan record to undo before month-end settlement.
  loan?: { id: number; tier: LoanTier; principal: number; yearDay?: number };
  installment?: { id: number; total: number; label: string };
@@ -93,9 +88,9 @@ export type UndoRecord = {
 };
 type CellState = { roads: number[]; zones: number[]; buildings: Building[]; savings?: [number, number][] };
 // Expansion is not undoable: the purchase is final (like a milestone).
-export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'vehicles', 'lane', 'track', 'tunnel', 'event', 'borrow', 'funding', 'sorting', 'landfillPark']);
+export const UNDOABLE = new Set<Edit['t']>(['road', 'zone', 'clear', 'erase', 'tree', 'service', 'stop', 'line', 'unline', 'vehicles', 'lane', 'track', 'tunnel', 'borrow', 'funding', 'sorting', 'landfillPark']);
 export const UNDO_DEPTH = 30;
-const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { sorting: zh('垃圾分类'), landfillPark: zh('改造成公园'), road: zh('铺路'), zone: zh('划区'), clear: zh('拆除'), erase: zh('拆除'), tree: zh('种树'), service: zh('建设施'), stop: zh('建公交站'), line: zh('规划公交线'), unline: zh('删除公交线'), vehicles: zh('调整车辆'), lane: zh('公交专用道'), track: zh('铺电车轨道'), tunnel: zh('铺隧道'), event: zh('城市小事的选择'), borrow: zh('借入贷款') };
+const UNDO_LABEL: Partial<Record<Edit['t'], string>> = { sorting: zh('垃圾分类'), landfillPark: zh('改造成公园'), road: zh('铺路'), zone: zh('划区'), clear: zh('拆除'), erase: zh('拆除'), tree: zh('种树'), service: zh('建设施'), stop: zh('建公交站'), line: zh('规划公交线'), unline: zh('删除公交线'), vehicles: zh('调整车辆'), lane: zh('公交专用道'), track: zh('铺电车轨道'), tunnel: zh('铺隧道'), borrow: zh('借入贷款') };
 function touchedCells(city: City, e: Edit): number[] {
  const n = city.size, out: number[] = [], box = (x0: number, y0: number, x1: number, y1: number) => {
   for (let y = Math.max(0, y0); y <= Math.min(n-1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(n-1, x1); x++) out.push(y*n+x);
@@ -129,20 +124,9 @@ export function beginUndo(city: City, sim: SimState, e: Edit) {
   buildings, savings, installmentId: sim.nextInstallmentId, original: e, movedOut: sim.popFlow.movedOut,
   lines: { before: copyLines(sim.lines), next: sim.nextLine },
   lanes: [...sim.lanes], tracks: [...sim.tracks], tunnels: [...sim.tunnels],
-  event: e.t==='event' && sim.pendingEvent ? { id: sim.pendingEvent, at: sim.eventAt, day: sim.eventDay, mood: sim.moodBoost, last: sim.traces[sim.traces.length-1] as Trace | undefined } : undefined,
   loanIdsBefore: e.t === 'borrow' ? sim.loans.map(l => l.id) : undefined,
   sorting: e.t === 'sorting' ? { before: sim.sorting, after: e.on } : undefined,
   funding: e.t === 'funding' ? { key: e.key, before: sim.funding[e.key], after: e.tier } : undefined };
-}
-// Undo an event choice only while nothing came after it: no new event pending or answered, and its trace still on the map.
-function undoEvent(sim: SimState, u: UndoRecord, r: NonNullable<UndoRecord['event']>): EditResult {
- const k = r.trace ? sim.traces.findIndex(t => t.kind === r.trace!.kind && t.at === r.trace!.at && t.until === r.trace!.until) : -1;
- if (sim.pendingEvent || (r.trace && k < 0) || !softById(r.id)) return fail(zh`无法撤销${u.label}：之后城里又有了新的小事。`);
- sim.money -= r.money; sim.moodBoost = Math.max(0, sim.moodBoost-r.mood);
- if (r.money > 0 && sim.bookMore) sim.bookMore.rewards = Math.max(0, sim.bookMore.rewards-r.money);
- if (k >= 0) sim.traces = sim.traces.filter((_, i) => i !== k);
- sim.pendingEvent = r.id; sim.eventAt = r.at; sim.eventDay = r.day;
- return { ok: true, msg: zh`已撤销${u.label}。这件小事又在等你决定了。` };
 }
 const copyLines = (l: BusLine[]) => l.map(x => ({ ...x, stops: [...x.stops] }));
 const sameLines = (a: BusLine[], b: BusLine[]) => {
@@ -171,7 +155,6 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
   tracks: sameList(pre.tracks, sim.tracks) ? undefined : { before: pre.tracks, after: [...sim.tracks] },
   tunnels: sameList(pre.tunnels, sim.tunnels) ? undefined : { before: pre.tunnels, after: [...sim.tunnels] },
   sorting: pre.sorting, funding: pre.funding,
-  event: pre.event ? { id: pre.event.id, at: pre.event.at, day: pre.event.day, money: sim.money-pre.money, mood: sim.moodBoost-pre.event.mood, trace: newTrace(sim, pre.event.last) } : undefined,
   loan: pre.loanIdsBefore !== undefined
    ? (() => {
       const beforeSet = new Set(pre.loanIdsBefore);
@@ -180,8 +163,6 @@ export function finishUndo(city: City, sim: SimState, pre: NonNullable<ReturnTyp
      })()
    : undefined };
 }
-// The trace a choice left: resolveSoftEvent appends a fresh object, so a last trace that is not the one from before is new.
-const newTrace = (sim: SimState, before: Trace | undefined) => { const t = sim.traces[sim.traces.length-1]; return t && t !== before ? { ...t } : null; };
 function applyHistory(city: City, sim: SimState, u: UndoRecord, redo: boolean): EditResult {
  const from = redo ? 'before' : 'after', to = redo ? 'after' : 'before';
  const conflict = (undoMessage: string) => fail(redo ? zh`无法重做${u.label}：相关状态之后变了。` : undoMessage);
@@ -200,10 +181,8 @@ function applyHistory(city: City, sim: SimState, u: UndoRecord, redo: boolean): 
   const result = setFunding(sim, key, u.funding[to]);
   return result.ok ? (redo ? redone() : { ok: true, sound: 'demolish', msg: zh`已撤销${u.label}。` }) : result;
  }
- if (redo && (u.loan || u.event)) {
-  if (!u.original || (u.event && (sim.pendingEvent !== u.event.id || sim.eventAt !== u.event.at || sim.eventDay !== u.event.day))) {
-   return conflict('');
-  }
+ if (redo && u.loan) {
+  if (!u.original) return conflict('');
   const result = edit(city, sim, u.original);
   return result.ok ? redone() : result;
  }
@@ -216,7 +195,6 @@ function applyHistory(city: City, sim: SimState, u: UndoRecord, redo: boolean): 
   else if (sim.yearReport) sim.yearReport.borrowed = Math.max(0, sim.yearReport.borrowed - u.loan.principal);
   return { ok: true, sound: 'demolish', msg: zh`已撤销${u.label}，退还借款本金 ${yuan(u.loan.principal)}。` };
  }
- if (u.event) return undoEvent(sim, u, u.event);
  if (u.lines && !sameLines(sim.lines, u.lines[from])) return conflict(zh`无法撤销${u.label}：公交线路之后又改过了。`);
  if (u.lanes && !sameList(sim.lanes, u.lanes[from])) return conflict(zh`无法撤销${u.label}：公交专用道之后又改过了。`);
  if (u.tunnels && !sameList(sim.tunnels, u.tunnels[from])) return conflict(zh`无法撤销${u.label}：隧道之后又改过了。`);
@@ -618,16 +596,6 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    return { ok: true };
   }
   case 'milestone': sim.milestone = Math.max(0, Math.min(MILESTONES.length-1, Math.floor(e.level))); return { ok: true };
-  case 'queueEvent': {
-   if (sim.pendingEvent || !softById(e.id)) return fail(zh('已有待处理的城市小事。'));
-   forceEvent(city, sim, e.id); return { ok: true };
-  }
-  case 'event': {
-   const before = sim.money;
-   const r = resolveSoftEvent(sim, e.choice, city);
-   if (r.ok && !sim.free && sim.money > before && sim.bookMore) sim.bookMore.rewards += sim.money-before;
-   return r.ok ? { ok: true, msg: r.note, sound: 'build' } : fail(zh('没有等待处理的城市小事。'));
-  }
 
   case 'borrow': {
    if (!LOAN_TIER_ORDER.includes(e.tier)) return { ok: false };
@@ -672,4 +640,4 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
  }
 }
 // Edits that change the analysis (map, taxes, budget), as opposed to bookkeeping.
-export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='districtName' && e.t!=='queueEvent' && e.t!=='borrow' && e.t!=='repay' && e.t!=='yearSeen';
+export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='districtName' && e.t!=='borrow' && e.t!=='repay' && e.t!=='yearSeen';

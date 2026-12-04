@@ -2,14 +2,6 @@ import { drawOrder, iso, uniso, type Building, type Point } from './core';
 
 export type Facing = 0 | 1 | 2 | 3;
 export type Camera = { x: number; y: number; zoom: number; facing?: Facing };
-const sameCamera = (a: Camera, b: Camera) => a.x===b.x && a.y===b.y && a.zoom===b.zoom && (a.facing??0)===(b.facing??0);
-export const GLANCE_MS = 5000;
-export function cameraGlance<T>(camera:()=>Camera,jump:(spot:T,what:string)=>Camera|void,restore:(camera:Camera)=>void,ms=GLANCE_MS){
- let timer=0;
- const cancel=()=>{if(timer){clearTimeout(timer);timer=0;}};
- return {cancel,glance:(spot:T,what:string)=>{cancel();const back={...camera()};const there={...(jump(spot,what)??camera())};
-  timer=window.setTimeout(()=>{timer=0;if(sameCamera(camera(),there))restore(back);},ms);}};
-}
 export type Project = typeof iso;
 type Footprint = Pick<Building, 'x' | 'y' | 'w' | 'd'>;
 

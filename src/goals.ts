@@ -1,4 +1,4 @@
-// Mid-game goals and soft city events (#31). Pure: no DOM. Goals unlock after population milestones
+// Mid-game goals (#31). Pure: no DOM. Goals unlock after population milestones
 // and ask for commute / books / greenery — not more people. Claiming is idempotent.
 import { zh } from './i18n';
 import { WATER, type City } from './core';
@@ -127,9 +127,8 @@ export function claimReadyGoals(city: City, s: SimState): GoalDef[] {
  return got;
 }
 
-// Mood from an event or a festival: happiness itself is recomputed from the map every day, so a lift goes into sim.moodBoost
+// Mood from a festival: happiness itself is recomputed from the map every day, so a lift goes into sim.moodBoost
 // instead, which step() lays on top of the day's happiness and lets fade (PR #43 review). Capped so it stays a nudge.
-// The city events themselves live in events.ts (#82).
 export const MOOD_BOOST_MAX = .1;
 
 export const DEFAULT_CITY_NAME = '未命名街区';
