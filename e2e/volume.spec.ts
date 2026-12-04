@@ -33,7 +33,6 @@ test('音量：设置里的滑块可见可拖，保存在本机，M 键照样静
   await page.reload();
   await page.waitForFunction(() => (window as any).dreamcity?.worker?.snapshots > 0, null, { timeout: 60_000 });
   expect(await game.dc(d => ({ m: d.muted, v: d.volume }))).toEqual({ m: true, v: .35 });
-  // Read the closed drawer: a 城市小事 dialog can open right after a reload and would cover the settings button.
   await expect(label).toHaveText('静音');
   await expect(slider).toHaveValue('35');
 });

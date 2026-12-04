@@ -1,8 +1,8 @@
-// Presentation of festivals and event traces (#82). Draws what the sim date and sim.traces say should be on the map: lanterns
+// Presentation of festivals (#82). Draws what the sim date says should be on the map: lanterns
 // and bunting over parks and shopping streets, 屋台 stalls with people in front of them, seasonal extras (picnic mats under
-// cherry trees, snow lanterns along the streets), the marks city events left, and fireworks at festival nights. Nothing here
+// cherry trees, snow lanterns along the streets), and fireworks at festival nights. Nothing here
 // touches the simulation or the save; the static parts are laid out again only when the view, the city or the day's festival
-// change. Each piece (a stall, a string of lanterns, a trace) is drawn once into a texture, like the buildings in art.ts, and
+// change. Each piece (a stall, a string of lanterns) is drawn once into a texture, like the buildings in art.ts, and
 // placed as sprites: hundreds of small vector shapes per frame cost a dense city about a fifth of its frame time (#82 perf).
 import { Container, Graphics, Rectangle, Sprite, type Renderer, type Texture } from 'pixi.js';
 import { project, viewDepth, type Facing, type Project } from './camera';
@@ -11,7 +11,6 @@ import { INK } from './art';
 import { hasShop } from './shops';
 import { festivalOn, localFestivalLive, type FestivalId } from './festivals';
 import { cultureOpen, shrineCoverage } from './neighborhood';
-import type { Trace, TraceKind } from './events';
 
 type Theme = { lantern: number[]; flag: number[]; roof: number; spark: number[] };
 const THEME: Record<FestivalId, Theme> = {
@@ -23,7 +22,7 @@ const THEME: Record<FestivalId, Theme> = {
 const SHIRTS = [0xdf8a86, 0x8496c4, 0x76b094, 0xeabf6c, 0xa894cc, 0xf2a7bd];
 const hash = (v: number) => { let h = Math.imul(v+0x9e37, 2654435761)>>>0; h ^= h>>>15; h = Math.imul(h, 2246822519)>>>0; return (h^(h>>>13))>>>0; };
 export type Bounds = { x0: number; y0: number; x1: number; y1: number };
-export type FestiveView = { city: City; day: number; traces: Trace[]; bounds: Bounds; version: number; live: number; zoom: number; facing?: Facing };
+export type FestiveView = { city: City; day: number; bounds: Bounds; version: number; live: number; zoom: number; facing?: Facing };
 type Spark = { x: number; y: number; vx: number; vy: number; life: number; color: number };
 // At most this many festival pieces in view: enough to fill a screen, few enough that a dense city keeps its frame time.
 export const MAX_PIECES = 320;
@@ -46,10 +45,10 @@ class Layer {
 export class Festive {
  private gl = new Layer(); private al = new Layer(); private ll = new Layer();
  ground = this.gl.c; air = this.al.c; glow = this.ll.c; sky = new Graphics();
- pieces = 0; marks = 0; bursts = 0; festival: FestivalId | null = null;
+ pieces = 0; bursts = 0; festival: FestivalId | null = null;
  snowLights: { x: number; y: number }[] = [];
  private key = ''; private sparks: Spark[] = []; private wait = .5; private seed = 7;
- // Baked pieces: festival ones are dropped when the festival changes; event traces are kept.
+ // Baked pieces, dropped when the festival or the facing changes.
  private stamps = new Map<string, Stamp>(); private stampFest: FestivalId | null = null;
  constructor(private renderer?: Renderer, private bakeOpts: { resolution?: number; antialias?: boolean } = {}) {}
  get textures() { return this.stamps.size; }
@@ -70,28 +69,23 @@ export class Festive {
  private dropFestival(id: FestivalId | null, facing: Facing) {
   const turned=facing!==this.stampFacing;
   if (!turned&&id === this.stampFest) return;
-  for (const [k, st] of this.stamps) if (turned||!k.startsWith('t|')) { for (const t of [st.g, st.a, st.l]) t?.texture.destroy(true); this.stamps.delete(k); }
+  for (const st of this.stamps.values()) for (const t of [st.g, st.a, st.l]) t?.texture.destroy(true);
+  this.stamps.clear();
   this.stampFest = id;this.stampFacing=facing;
  }
  /** Lay out the static parts when anything they depend on changed. Cheap to call every frame. */
  update(v: FestiveView) {
   const facing=v.facing??0,on = festivalOn(v.day), b = v.bounds, q = (k: number) => Math.floor(k/8);
-  const key = `${facing}|${on?.fest.id ?? '-'}|${v.version}|${q(b.x0)},${q(b.y0)},${q(b.x1)},${q(b.y1)}|${v.traces.map(t => `${t.kind}${t.at}`).join(',')}|${Math.round(v.live*10)}|${v.zoom >= .3}`;
+  const key = `${facing}|${on?.fest.id ?? '-'}|${v.version}|${q(b.x0)},${q(b.y0)},${q(b.x1)},${q(b.y1)}|${Math.round(v.live*10)}|${v.zoom >= .3}`;
   if (key === this.key) return;
   this.key = key; this.festival = on?.fest.id ?? null; this.gl.reset(); this.al.reset(); this.ll.reset();
-  this.dropFestival(this.festival,facing); this.pieces = 0; this.marks = 0; this.snowLights = [];
+  this.dropFestival(this.festival,facing); this.pieces = 0; this.snowLights = [];
   try { this.layout(v, on); } finally { this.gl.finish(); this.al.finish(); this.ll.finish(); }
  }
  private layout(v: FestiveView, on: ReturnType<typeof festivalOn>) {
-  if (!on && !v.traces.length) return;
+  if (!on || v.zoom < .3) return;
   const f=v.facing??0,P=project(f),b = v.bounds, n = v.city.size, x0 = Math.max(0, b.x0-8), y0 = Math.max(0, b.y0-8), x1 = Math.min(n-1, b.x1+8), y1 = Math.min(n-1, b.y1+8);
   const inView = (x: number, y: number) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
-  for (const t of v.traces) {
-   const x = t.at%n, y = (t.at/n)|0; if (!inView(x, y)) continue;
-   const lk = hash(t.at)%3, h = look(lk);
-   this.put(this.stamp(`t|${t.kind}|${lk}`, (g, a, l) => drawTrace(g, a, l, t.kind, 0, 0, h,P)), P(x, y, v.city.elev(x, y))); this.marks++;
-  }
-  if (!on || v.zoom < .3) return;
   const th = THEME[on.fest.id], list: Building[] = [], id = on.fest.id, shrine = shrineCoverage(v.city);
   for (const bd of v.city.buildings.values()) if (inView(bd.x, bd.y)) list.push(bd);
   list.sort((p, q2) => viewDepth(p.x,p.y,f)-viewDepth(q2.x,q2.y,f) || p.id-q2.id);
@@ -241,35 +235,5 @@ function snowLantern(g: Graphics, l: Graphics, h: number,P:Project) {
   g.roundRect(p.x-3.5, p.y-8, 7, 8, 3.5).fill(0xfdfcf8).stroke({ color: INK, width: .8 });
   g.circle(p.x, p.y-4, 1.6).fill(0xf6c36b);
   l.circle(p.x, p.y-4, 9).fill({ color: 0xffd98a, alpha: .3 }); l.circle(p.x, p.y-4, 2.6).fill({ color: 0xfff1c4, alpha: .9 });
- }
-}
-
-// The marks city events leave (events.ts). Each is a few strokes on the street tile the event happened on.
-function drawTrace(g: Graphics, a: Graphics, l: Graphics, k: TraceKind, x: number, y: number, h: number,P:Project) {
- const c = P(x+.5, y+.5);
- switch (k) {
-  case 'table': g.poly([c.x-16, c.y, c.x, c.y-8, c.x+16, c.y, c.x, c.y+8]).fill(0xc99a6b).stroke({ color: INK, width: .9 }); g.poly([c.x-12, c.y, c.x, c.y-6, c.x+12, c.y, c.x, c.y+6]).fill(0xfdfaf2);
-   for (const [dx, dy] of [[-12, 6], [0, 11], [12, 6], [-12, -4]]) person(g, c.x+dx, c.y+dy, SHIRTS[(h+dx+dy)&3]); break;
-  case 'lamps': for (const d of [-14, 0, 14]) { const top = pole(a, c.x+d, c.y+d*.5, 14); lantern(a, l, top.x, top.y+3, 0xf3b45a, 2.4); } break;
-  case 'benches': for (const d of [-10, 10]) { g.rect(c.x+d-8, c.y+d*.5-5, 16, 3).fill(0xc99a6b).stroke({ color: INK, width: .8 }); g.rect(c.x+d-7, c.y+d*.5-2, 1.5, 4).fill(INK); g.rect(c.x+d+5.5, c.y+d*.5-2, 1.5, 4).fill(INK); } person(g, c.x-6, c.y+2, SHIRTS[h%6]); break;
-  case 'umbrellas': g.roundRect(c.x-5, c.y-10, 10, 10, 2).fill(0x9fb8d8).stroke({ color: INK, width: .8 });
-   for (const [d, col] of [[-3, 0xe8705f], [0, 0xf6d36b], [3, 0x5f9fd8]] as const) { g.moveTo(c.x+d, c.y-10).lineTo(c.x+d*1.5, c.y-20).stroke({ color: INK, width: 1 }); g.circle(c.x+d*1.5, c.y-21, 2.2).fill(col); } break;
-  case 'stalls': for (let i = -1; i <= 1; i++) { const p = { x: c.x+i*18, y: c.y+i*9 };
-    g.rect(p.x-8, p.y-8, 16, 8).fill(0xc99a6b).stroke({ color: INK, width: .8 }); a.poly([p.x-10, p.y-16, p.x+10, p.y-16, p.x+8, p.y-20, p.x-8, p.y-20]).fill([0xe8705f, 0x5f9fd8, 0x76b094][(i+1+h)%3]).stroke({ color: INK, width: .8 });
-    g.rect(p.x-6, p.y-10.5, 4, 2.5).fill(0xf3b45a); g.rect(p.x+1, p.y-10.5, 4, 2.5).fill(0x9fd3a8); person(g, p.x+2, p.y+8, SHIRTS[(h>>i+2)%6]); } break;
-  case 'poster': { const top = pole(a, c.x, c.y, 12); a.rect(top.x-7, top.y-10, 14, 10).fill(0xfdfaf2).stroke({ color: INK, width: .8 }); a.rect(top.x-5, top.y-8, 10, 1.2).fill(0xe8705f); a.rect(top.x-5, top.y-5, 8, 1).fill(INK); a.rect(top.x-5, top.y-3, 6, 1).fill(INK); break; }
-  case 'snowman': for (const d of [-10, 10]) { const p = { x: c.x+d, y: c.y+d*.4 }; g.circle(p.x, p.y-5, 5).fill(0xfdfcf8).stroke({ color: INK, width: .8 }); g.circle(p.x, p.y-13, 3.6).fill(0xfdfcf8).stroke({ color: INK, width: .8 }); g.rect(p.x-4, p.y-10.5, 8, 1.8).fill(0xe8705f); g.circle(p.x+1.2, p.y-13, .7).fill(0xf3a35a); } break;
-  case 'shovel': for (const d of [-14, 0, 14]) g.ellipse(c.x+d, c.y+d*.5-2, 7, 4).fill(0xfdfcf8).stroke({ color: INK, width: .7 }); g.moveTo(c.x+6, c.y-2).lineTo(c.x+10, c.y-16).stroke({ color: 0x8c5d43, width: 1.6 }); break;
-  case 'crates': for (const [dx, dy, col] of [[-8, 0, 0xf3a35a], [0, 4, 0xe8705f], [8, 0, 0x9fd3a8]] as const) { g.rect(c.x+dx-5, c.y+dy-6, 10, 6).fill(0xc99a6b).stroke({ color: INK, width: .8 }); g.circle(c.x+dx-2, c.y+dy-7, 2).fill(col); g.circle(c.x+dx+2, c.y+dy-7, 2).fill(col); } person(g, c.x+12, c.y+8, SHIRTS[h%6]); break;
-  case 'stand': g.rect(c.x-7, c.y-10, 14, 10).fill(0xc99a6b).stroke({ color: INK, width: .8 }); a.poly([c.x-9, c.y-16, c.x+9, c.y-16, c.x, c.y-22]).fill(0xb98b5e).stroke({ color: INK, width: .8 });
-   g.ellipse(c.x-3, c.y-11, 3, 1.6).fill(0xf3a35a); g.ellipse(c.x+3, c.y-11, 3, 1.6).fill(0x9fd3a8); break;
-  case 'ribbon': case 'bunting': { const p = pole(a, c.x-16, c.y-6, 22), q = pole(a, c.x+16, c.y+6, 22); string(a, l, p, q, [0xe8705f, 0xf6d36b, 0x5f9fd8, 0xfdfaf2], true, h); break; }
-  case 'lanterns': { const p = pole(a, c.x-16, c.y-6, 22), q = pole(a, c.x+16, c.y+6, 22); string(a, l, p, q, [0xf3b45a, 0xfdfaf2, 0xe8705f], false, h); break; }
-  case 'flowers': for (const d of [-9, 0, 9]) { g.poly([c.x+d-3, c.y+d*.4-4, c.x+d+3, c.y+d*.4-4, c.x+d+2, c.y+d*.4, c.x+d-2, c.y+d*.4]).fill(0xc9805a).stroke({ color: INK, width: .7 }); for (const e of [-2, 0, 2]) g.circle(c.x+d+e, c.y+d*.4-6-Math.abs(e)*.3, 1.6).fill([0xf2a7bd, 0xf6d36b, 0xe8705f][(h+d+e+30)%3]); } break;
-  case 'mats': mat(g, x, y, h,P); break;
-  case 'chimes': for (const d of [-8, 8]) { const top = pole(a, c.x+d, c.y+d*.5, 16); a.moveTo(top.x, top.y).lineTo(top.x, top.y+4).stroke({ color: INK, width: .6 }); a.ellipse(top.x, top.y+6, 2.4, 2).fill(0xbfe0ff).stroke({ color: INK, width: .6 }); a.rect(top.x-1.5, top.y+8, 3, 4).fill(0xfdfaf2); } break;
-  case 'leaves': for (let i = 0; i < 16; i++) { const r = hash(h+i); g.ellipse(c.x+(r%40)-20, c.y+((r>>8)%20)-10, 2.2, 1.2).fill([0xf6c343, 0xeaa92e][i&1]); } g.ellipse(c.x, c.y, 18, 8).fill({ color: 0xf6c343, alpha: .35 }); break;
-  case 'leafpile': for (const d of [-10, 8]) g.ellipse(c.x+d, c.y+d*.4-2, 7, 4).fill(0xeaa92e).stroke({ color: INK, width: .7 }); g.moveTo(c.x, c.y-3).lineTo(c.x+1, c.y-12).stroke({ color: 0xcfcfcf, width: 2, alpha: .5 }); person(g, c.x+2, c.y+6, SHIRTS[h%6]); break;
-  case 'boxes': for (const d of [-10, -2, 6]) g.rect(c.x+d-3.5, c.y+d*.5-7, 7, 7).fill(0xd8b07e).stroke({ color: INK, width: .8 }); person(g, c.x+12, c.y+4, SHIRTS[h%6]); person(g, c.x-14, c.y+2, SHIRTS[(h>>2)%6]); break;
  }
 }

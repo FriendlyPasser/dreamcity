@@ -262,7 +262,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: AnalysisView | 
   },
   {
    id: 'rewards', kind: 'income', label: zh('奖励'), amount: detail.rewards, spark: spark(d => d.rewards),
-   items: [{ label: zh('里程碑 / 目标 / 节日与小事'), meta: detail.rewards > 0 ? zh('一次性奖励（不计入预测基数）') : zh('上月无额外奖励'), amount: detail.rewards }],
+   items: [{ label: zh('里程碑 / 目标 / 节日'), meta: detail.rewards > 0 ? zh('一次性奖励（不计入预测基数）') : zh('上月无额外奖励'), amount: detail.rewards }],
   },
  ];
 

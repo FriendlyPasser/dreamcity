@@ -7,7 +7,6 @@ import { autoStep } from '../src/autobuild';
 import { proactiveBridge } from '../src/autobuildroads';
 import { projectedUpkeep } from '../src/autobuildremodel';
 import { createBareCity } from '../src/terrain';
-import { SOFT_EVENTS } from '../src/events';
 import { levelFor } from '../src/progress';
 import { createChallenge, startChallenge, bridgeRule } from '../src/challenges';
 import { roadAccess, roadComponents } from '../src/traffic';
@@ -52,15 +51,6 @@ test('bridges the river to dry land on the far bank when the near bank is full',
  const r = applyEdit(city, sim, e);
  assert.ok(r.ok); assert.match(r.msg ?? '', /桥/);
  assert.ok(city.road(18, 16), 'the road lands on the far bank');
-});
-
-test('answers a waiting city event and a street story without the player', () => {
- const city = new City(16), sim = newState(1); sim.demand = { r: 0, c: 0, i: 0 };
- sim.pendingEvent = SOFT_EVENTS[0].id;
- const e = edit(autoStep(city, sim));
- assert.equal(e.t, 'event');
- assert.ok(applyEdit(city, sim, e).ok);
- assert.equal(sim.pendingEvent, null);
 });
 
 test('builds a police station by homes outside police reach once it is unlocked and last month surplus keeps it', () => {

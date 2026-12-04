@@ -149,7 +149,6 @@ test('settings: switching to English keeps the city and stays English after a re
 });
 
 test('settings: switching through Japanese preserves the city and the local preference', async ({ page, game }) => {
-  await page.addLocatorHandler(page.locator('#event-dialog'), () => page.keyboard.press('Escape'));
   await game.boot();
   await pause(game);
   await game.openSettings();

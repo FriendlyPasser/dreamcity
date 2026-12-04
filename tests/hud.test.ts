@@ -40,15 +40,14 @@ test('food-shortage streak advances only on days and resets at the exact ninety-
  assert.equal(lowFoodDays(4,0,{...food,need:0,sold:0}),4);
 });
 
-test('alerts preserve problem ordering, suppress an open event, and hide financial warnings in free build',()=>{
+test('alerts preserve problem ordering and hide financial warnings in free build',()=>{
  const s=newState(1),problem=(kind:Problem['kind'],id:number):Problem=>({kind,id,x:1,y:2,w:1,d:1,label:'住宅'});
- assert.equal(alertMarkup(s,[],false),'');
- s.pendingEvent='test';s.austerity.active=true;
- const markup=alertMarkup(s,[problem('abandoned',1),problem('noUtility',2),problem('noUtility',3)],false);
- assert.deepEqual([...markup.matchAll(/data-alert="([^"]+)"/g)].map(m=>m[1]),['austerity','noUtility','abandoned','event']);
+ assert.equal(alertMarkup(s,[]),'');
+ s.austerity.active=true;
+ const markup=alertMarkup(s,[problem('abandoned',1),problem('noUtility',2),problem('noUtility',3)]);
+ assert.deepEqual([...markup.matchAll(/data-alert="([^"]+)"/g)].map(m=>m[1]),['austerity','noUtility','abandoned']);
  assert.match(markup,/2 处无水电/);assert.match(markup,/1 栋空置/);
- assert.doesNotMatch(alertMarkup(s,[],true),/data-alert="event"/);
- s.free=1;assert.equal(alertMarkup(s,[],true),'');
+ s.free=1;assert.equal(alertMarkup(s,[]),'');
 });
 
 test('tutorial skips completed steps without editing the simulation and respects inactive or finished guides',()=>{

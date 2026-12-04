@@ -17,7 +17,6 @@ import { stepChallenge, limitsOf } from './challenges';
 import { stepScenario, type ScenarioId } from './scenarios';
 import { advanceMilestone, floorCap, levelFor, type Milestone } from './progress';
 import { claimReadyGoals, type GoalDef } from './goals';
-import { maybeQueueSoftEvent, liveTraces, type Trace } from './events';
 import { festivalOn, stepFestival, type FestivalNote } from './festivals';
 import { FESTIVAL_FUND, FUNDING_KEYS, fundingOf, monthFunding, newFunding, noFundingSpend, totalFunding, type Funding, type FundingSpend } from './funding';
 import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryGrowthMultiplier, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_FESTIVAL_BOOST } from './neighborhood';
@@ -73,9 +72,9 @@ export type SimState = {
  // history: one point per month end, the last HISTORY_MONTHS (#28). historyFrom: the day recording began — 0 for a city
  // started on this version, the load day for an older save (its past was never recorded, so it is not made up).
  history: MonthPoint[]; historyFrom: number;
- // Mid-game (#31): cityName for keepsakes; goalsDone claimed once; facade rooftop gardens; soft-event queue + cooldown day.
- cityName: string; goalsDone: string[]; facade: number; pendingEvent: string | null; eventDay: number;
- // moodBoost: happiness added by city events, fading day by day (see goals.ts).
+ // Mid-game (#31): cityName for keepsakes; goalsDone claimed once; facade rooftop gardens.
+ cityName: string; goalsDone: string[]; facade: number;
+ // moodBoost: happiness added by festivals, fading day by day (see goals.ts).
  moodBoost: number;
  // migrants: today's room for newcomers from outside (#53); movedIn: how many of them actually moved in today.
  // popFlow (#111): month-to-date inflow/outflow and move-out totals attributed by worst need.
@@ -98,9 +97,6 @@ export type SimState = {
  // the current festival has brought so far (said in its summary).
  festLast: number[]; festGain: number;
  tourists: number; touristTax: number; festTourists: number;
- // City events (#82): their own random stream, where the pending event happens (-1: nowhere in particular), events that come
- // only once and already came, the last event (not asked twice in a row), and the marks chosen events left on the map.
- eventRng: number; eventAt: number; eventOnce: string[]; eventLast: string; traces: Trace[];
  // Free build (#84): 1 when money is no limit, everything is unlocked and the whole map is open. A city only ever turns free,
  // never back (there is no edit that clears it). 0: the usual city.
  free: number;
@@ -122,7 +118,6 @@ export type SimState = {
  installments: InstallmentPlan[]; nextInstallmentId: number;
  funding: Funding; fundingBook: FundingSpend; busRiders: number;
 };
-export const EVENT_SALT = 0x5bd1e995;
 // Reconciled integer breakdown stored at month end (#112) so category trends & explanations need no guesswork.
 export type MonthBreakdown = {
  taxR: number; taxC: number; taxI: number; fares: number; rewards: number; touristTax?: number;
@@ -206,10 +201,10 @@ export const newState = (seed = 1): SimState => ({
  buildingMonth: null, buildingSums: {},
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3, farm: 0, mill: 0, forest: 0, lab: 0 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
  taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, budgets: newBudgets(), happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0, imports: 0, exports: 0, fares: 0, transit: 0, taxR: 0, wages: 0, loanInterest: 0, loanRepay: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, tutorial: -1, history: [], historyFrom: 0,
- cityName: '未命名街区', goalsDone: [], facade: 0, pendingEvent: null, eventDay: 0, moodBoost: 0, migrants: 0, movedIn: 0, popFlow: noPopFlow(), popYear: noPopYear(),
+ cityName: '未命名街区', goalsDone: [], facade: 0, moodBoost: 0, migrants: 0, movedIn: 0, popFlow: noPopFlow(), popYear: noPopYear(),
  sorting: false, yearFlow: noYearFlow(), yearReport: null, yearPrev: null, yearSeen: -1,
  food: noChain(), daily: noChain(), appl: noChain(), trade: { imports: 0, exports: 0 }, lines: [], nextLine: 1, riders: 0, lanes: [], tracks: [], tunnels: [], streets: [], districtNames: [],
- festLast: [0, 0, 0, 0], festGain: 0, tourists: 0, touristTax: 0, festTourists: 0, eventRng: (seed^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [], free: 0, challenge: '', chMonths: 0, chDone: 0,
+ festLast: [0, 0, 0, 0], festGain: 0, tourists: 0, touristTax: 0, festTourists: 0, free: 0, challenge: '', chMonths: 0, chDone: 0,
  econ: noEcon(), book: { r: 0, b: 0, w: 0, days: 0, ...noTransitBook() }, bookMore: { c: 0, i: 0, rewards: 0 }, freight: noFreight(), rawFreight: noRawFreight(),
  loans: [], nextLoanId: 1, austerity: noAusterity(),
  installments: [], nextInstallmentId: 1,
@@ -226,7 +221,7 @@ export function withoutStories<T extends object>(state: T & RetiredStoryFields) 
  const { storyRng: _rng, stories: _stories, storyEndings: _endings, ...rest } = state;
  return rest;
 }
-export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...withoutStories(s), budgets: s.budgets ? { ...newBudgets(s.budget ?? 1), ...s.budgets, garbage: s.budgets.garbage ?? 1 } : newBudgets(s.budget ?? 1), popFlow: s.popFlow ? { movedIn: s.popFlow.movedIn ?? 0, movedOut: s.popFlow.movedOut ?? 0, reasons: { ...noPopFlow().reasons, ...s.popFlow.reasons } } : noPopFlow(), popYear: s.popYear ? { day: s.popYear.day ?? -1, births: s.popYear.births ?? 0, grewUp: s.popYear.grewUp ?? 0, left: s.popYear.left ?? 0 } : noPopYear(), history: s.history ? s.history.map(p => ({ ...MONTH_FOOD, ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: cloneTaxes({ ...newState().taxes, ...s.taxes }), ledger: { ...newState().ledger, ...s.ledger }, demand: { ...newState().demand, ...s.demand }, food: { ...noChain(), ...s.food }, daily: { ...noChain(), ...s.daily }, appl: { ...noChain(), ...s.appl }, trade: { ...newState().trade, ...s.trade }, lines: s.lines ? s.lines.map(l => ({ ...l, stops: [...l.stops] })) : [], lanes: s.lanes ? [...s.lanes] : [], streets: s.streets ? s.streets.map(p => ({ ...p })) : [], festLast: s.festLast ? [...s.festLast] : [0, 0, 0, 0], eventRng: s.eventRng ?? ((s.rng ?? 1)^EVENT_SALT)|0, eventOnce: s.eventOnce ? [...s.eventOnce] : [], traces: s.traces ? s.traces.map(t => ({ ...t })) : [], econ: { ...noEcon(), ...s.econ }, book: { ...newState().book, ...s.book }, bookMore: { ...newState().bookMore, ...s.bookMore }, freight: { ...noFreight(), ...s.freight }, installments: (s.installments ?? []).map(p => ({ ...p })), nextInstallmentId: s.nextInstallmentId ?? 1, loans: s.loans ? s.loans.map(l => ({ ...l })) : [], nextLoanId: s.nextLoanId ?? 1, austerity: s.austerity ? { ...s.austerity } : noAusterity() });
+export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...withoutStories(s), budgets: s.budgets ? { ...newBudgets(s.budget ?? 1), ...s.budgets, garbage: s.budgets.garbage ?? 1 } : newBudgets(s.budget ?? 1), popFlow: s.popFlow ? { movedIn: s.popFlow.movedIn ?? 0, movedOut: s.popFlow.movedOut ?? 0, reasons: { ...noPopFlow().reasons, ...s.popFlow.reasons } } : noPopFlow(), popYear: s.popYear ? { day: s.popYear.day ?? -1, births: s.popYear.births ?? 0, grewUp: s.popYear.grewUp ?? 0, left: s.popYear.left ?? 0 } : noPopYear(), history: s.history ? s.history.map(p => ({ ...MONTH_FOOD, ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: cloneTaxes({ ...newState().taxes, ...s.taxes }), ledger: { ...newState().ledger, ...s.ledger }, demand: { ...newState().demand, ...s.demand }, food: { ...noChain(), ...s.food }, daily: { ...noChain(), ...s.daily }, appl: { ...noChain(), ...s.appl }, trade: { ...newState().trade, ...s.trade }, lines: s.lines ? s.lines.map(l => ({ ...l, stops: [...l.stops] })) : [], lanes: s.lanes ? [...s.lanes] : [], streets: s.streets ? s.streets.map(p => ({ ...p })) : [], festLast: s.festLast ? [...s.festLast] : [0, 0, 0, 0], econ: { ...noEcon(), ...s.econ }, book: { ...newState().book, ...s.book }, bookMore: { ...newState().bookMore, ...s.bookMore }, freight: { ...noFreight(), ...s.freight }, installments: (s.installments ?? []).map(p => ({ ...p })), nextInstallmentId: s.nextInstallmentId ?? 1, loans: s.loans ? s.loans.map(l => ({ ...l })) : [], nextLoanId: s.nextLoanId ?? 1, austerity: s.austerity ? { ...s.austerity } : noAusterity() });
 export function rand(s: SimState) { s.rng = Math.imul(1664525, s.rng)+1013904223|0; return (s.rng>>>0)/4294967296; }
 const clamp = (v: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
 export { uses };
@@ -1223,7 +1218,7 @@ function movingVans(city: City, a: Analysis, came: Map<number, number>, gone: Ma
  return out;
 }
 export type StepResult = { challenge?: string; // id of a challenge stamped this day (#84)
-  grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; goals: GoalDef[]; softEvent: string | null; festival: FestivalNote | null; analysis: Analysis };
+  grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; goals: GoalDef[]; festival: FestivalNote | null; analysis: Analysis };
 // One simulated day.
 export function step(city: City, s: SimState, useCache = true, commuteMode?: CommuteMode): StepResult {
  if (s.day > 0 && s.day % 30 === 0) s.popFlow = noPopFlow();
@@ -1237,7 +1232,7 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  const policy = fundingOf(s);
  settleDailySavings(city, a.econ.homes);
  s.tourists = a.tourists; s.touristTax += a.touristTax;
- const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, milestones: [], goals: [], softEvent: null, festival: null, analysis: a };
+ const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, milestones: [], goals: [], festival: null, analysis: a };
  let entrants: number | null = null;
  // Growth: sample empty, zoned, serviced lots within reach of a road.
  // New buildings only move in while the plants have spare capacity.
@@ -1336,7 +1331,7 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  let weight = 0, mood = 0;
  for (const b of city.buildings.values()) if (housesPeople(ZONE_OF[b.kind])) { const w = uses(b).r*occOf(b); weight += w; mood += w*a.happiness[b.y*n+b.x]; }
  s.happiness = weight ? mood/weight : .5;
- // An event's lift sits on top of the day's mood and fades (half-life about two weeks).
+ // A festival's lift sits on top of the day's mood and fades (half-life about two weeks).
  if (s.moodBoost > 0) { s.happiness = clamp(s.happiness+s.moodBoost, 0, 1); s.moodBoost = s.moodBoost > .002 ? s.moodBoost*.95 : 0; }
  s.commute = a.traffic.avgCommute;
  { const e = a.traffic.employment; s.employed = e.employed; s.jobless = e.noJob+e.noRoute+e.noRoad; }
@@ -1419,16 +1414,12 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
    food: Math.round(s.food.need), fed: Math.round(s.food.fed*1000)/1000, imports: s.ledger.imports, exports: s.ledger.exports,
    detail,
   }].slice(-HISTORY_MONTHS);
-  // City events roll on their own stream now (#82). The sim rng still draws the two numbers it drew when events rolled on it,
-  // so every city, old or new, keeps exactly the same days.
+  // Two draws once spent on rolling city events (removed in #341): keeping them keeps every city's days, and the pinned
+  // simulation fingerprints, the same as before.
   rand(s); rand(s);
-  const soft = maybeQueueSoftEvent(city, s);
-  if (soft) res.softEvent = soft.id;
   const stamped = stepChallenge(city, s); if (stamped) res.challenge = stamped.id;
  }
  stepScenario(city, s, a);
- // Presentation only: does not call rand() or change money, mood or buildings.
- if (s.traces.length) s.traces = liveTraces(s);
  if (entrants !== null) {
   s.yearPrev = s.yearReport;
   s.yearReport = buildYearReport(s, s.popYear, entrants, s.pop);

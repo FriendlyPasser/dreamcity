@@ -562,10 +562,6 @@ dialog p{color:var(--muted)}
 /* Mid-game keepsakes (#31) */
 .city-name-row{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.4rem 0 .6rem;font-size:.85rem;color:var(--muted,#6b6570)}
 .city-name-row input{flex:1;min-width:8rem;border:1px solid var(--line,#d9d2c8);border-radius:8px;padding:.35rem .55rem;background:var(--panel,#fffdf8);color:inherit;font:inherit}
-#event-dialog{max-width:22rem}
-#event-dialog .event-place{font-size:12px;color:var(--faint);margin-top:.3rem}
-#event-dialog .event-place:empty{display:none}
-#event-dialog .choices{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.8rem}
 /* 欢迎 / 我的城市 */
 #welcome{position:fixed;width:min(520px,calc(100vw - 32px))}
 #welcome .close{top:14px;right:14px}#welcome .close[hidden]{display:none}

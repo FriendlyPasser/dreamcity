@@ -93,6 +93,7 @@
 // 59  Neighbourhood stories removed (#290): storyRng, stories, storyEndings and shop plaques (building.keepsake) are dropped.
 // 60  Dense-city commute assignments survive reloading, so saving does not change the next day's simulation.
 // 61  Raw cargo trucks and each processor's arrived stock survive reloading. Older cities begin with empty stock.
+// 63  City events removed (#341): pendingEvent, eventDay, eventRng, eventAt, eventOnce, eventLast and traces are dropped.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -105,9 +106,8 @@ import { City, BLOCK, WATER, TERRAIN_MAX, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_
 import { cleanDistrictName, type DistrictName } from './districts';
 import { defaultAgeOf, noPopYear } from './age';
 import { noYearFlow } from './yearbook';
-import { upgradeState, withoutStories, forThisLanguage, newBudgets, HISTORY_MONTHS, EVENT_SALT, type SimState, type MonthPoint, type MonthBreakdown } from './sim';
+import { upgradeState, withoutStories, forThisLanguage, newBudgets, HISTORY_MONTHS, type SimState, type MonthPoint, type MonthBreakdown } from './sim';
 import { NEED_KINDS, noPopFlow } from './people';
-import { MAX_TRACES, TRACE_KINDS, SOFT_EVENTS } from './events';
 import { FESTIVALS } from './festivals';
 import { FUNDING_KEYS, isFundingChoice, newFunding, noFundingSpend, type Funding, type FundingSpend } from './funding';
 import { DECORS } from './decor';
@@ -135,7 +135,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 62;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 63;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -170,8 +170,6 @@ const MIGRATIONS: Partial<Record<number, (raw: Raw) => Raw>> = {
    cityName: typeof raw.sim.cityName === 'string' ? raw.sim.cityName : zh('未命名街区'),
    goalsDone: Array.isArray(raw.sim.goalsDone) ? raw.sim.goalsDone : [],
    facade: raw.sim.facade === 1 ? 1 : 0,
-   pendingEvent: typeof raw.sim.pendingEvent === 'string' ? raw.sim.pendingEvent : null,
-   eventDay: typeof raw.sim.eventDay === 'number' ? raw.sim.eventDay : 0,
    moodBoost: typeof raw.sim.moodBoost === 'number' ? raw.sim.moodBoost : 0,
   } : raw.sim }),
  4: raw => ({ ...raw, version: 5, sim: isObj(raw.sim) ? { ...raw.sim, migrants: 0, movedIn: 0 } : raw.sim }),
@@ -183,8 +181,8 @@ const MIGRATIONS: Partial<Record<number, (raw: Raw) => Raw>> = {
  9: raw => ({ ...raw, version: 10, sim: isObj(raw.sim) ? { ...raw.sim, streets: Array.isArray(raw.sim.streets) ? raw.sim.streets : [] } : raw.sim }),
  // Resident mailbox (#81). Older saves start empty; mailBorn 0 means prime on load.
  10: raw => ({ ...raw, version: 11, sim: isObj(raw.sim) ? { ...raw.sim, letters: Array.isArray(raw.sim.letters) ? raw.sim.letters : [], mailSeen: Array.isArray(raw.sim.mailSeen) ? raw.sim.mailSeen : [], mailBorn: raw.sim.mailBorn === 1 ? 1 : 0 } : raw.sim }),
- // Festivals and city events (#82). No festival held yet, no traces; the event stream is derived from the sim rng.
- 12: raw => ({ ...raw, version: 13, sim: isObj(raw.sim) ? { ...raw.sim, festLast: [0, 0, 0, 0], festGain: 0, eventRng: ((typeof raw.sim.rng === 'number' ? raw.sim.rng : 1)^EVENT_SALT)|0, eventAt: -1, eventOnce: [], eventLast: '', traces: [] } : raw.sim }),
+ // Festivals (#82). No festival held yet.
+ 12: raw => ({ ...raw, version: 13, sim: isObj(raw.sim) ? { ...raw.sim, festLast: [0, 0, 0, 0], festGain: 0 } : raw.sim }),
  // Free build (#84). Older saves are usual cities.
  16: raw => ({ ...raw, version: 17, sim: isObj(raw.sim) ? { ...raw.sim, free: 0 } : raw.sim }),
  // Daily goods and appliances (#103). Food's flows get neutral names; the new chains start empty.
@@ -302,7 +300,9 @@ const MIGRATIONS: Partial<Record<number, (raw: Raw) => Raw>> = {
    : { fareIncomeSum: 0, fareSubsidySum: 0 };
   return { ...raw, version, sim: { ...sim, book: { ...sim.book, ...fares } } };
  },
+ 62: raw => ({ ...raw, version: 63, sim: isObj(raw.sim) ? dropEvents(raw.sim) : raw.sim }),
 };
+const dropEvents = ({ pendingEvent: _p, eventDay: _d, eventRng: _r, eventAt: _a, eventOnce: _o, eventLast: _l, traces: _t, ...sim }: Raw) => sim;
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
 // to: stop at that version (tests check one step at a time); every load goes all the way.
@@ -716,8 +716,6 @@ function checkSim(raw: unknown, size: number): SimState {
  if (!Array.isArray(s.goalsDone) || !s.goalsDone.every(id => typeof id === 'string')) bad('goalsDone');
  s.goalsDone = [...new Set(s.goalsDone)];
  if (s.facade !== 0 && s.facade !== 1) bad('facade');
- if (s.pendingEvent !== null && typeof s.pendingEvent !== 'string') bad('pendingEvent');
- if (!int(s.eventDay, 0, 1e9)) bad('eventDay');
  if (!fin(s.moodBoost) || s.moodBoost < 0 || s.moodBoost > 1) bad('moodBoost');
  if (!int(s.migrants, 0, 1e9)) bad('migrants');
  if (!int(s.movedIn, 0, 1e9)) bad('movedIn');
@@ -759,17 +757,6 @@ function checkSim(raw: unknown, size: number): SimState {
  if (!Array.isArray(s.festLast) || s.festLast.length !== FESTIVALS.length || !s.festLast.every(v => int(v, 0, 1e9))) bad('festLast');
  if (!int(s.festGain, 0, 1e12)) bad('festGain');
  for (const k of ['tourists', 'touristTax', 'festTourists'] as const) if (!fin(s[k]) || s[k] < 0) bad(k);
- if (!int(s.eventRng, -(2**31), 2**31-1)) bad('eventRng');
- if (!int(s.eventAt, -1, 2**31-1)) bad('eventAt');
- const events = new Set<string>(SOFT_EVENTS.map(e => e.id)), traces = new Set<string>(TRACE_KINDS);
- if (!Array.isArray(s.eventOnce) || !s.eventOnce.every(k => events.has(k))) bad('eventOnce');
- s.eventOnce = [...new Set(s.eventOnce)];
- if (typeof s.eventLast !== 'string' || (s.eventLast && !events.has(s.eventLast))) bad('eventLast');
- if (!Array.isArray(s.traces) || s.traces.length > MAX_TRACES) bad('traces');
- s.traces = s.traces.map(t => {
-  if (!isObj(t) || !traces.has(t.kind as string) || !int(t.at, 0, 2**31-1) || !int(t.until, 0, 1e9)) bad('traces');
-  return { kind: t.kind, at: t.at, until: t.until };
- });
  if (s.free !== 0 && s.free !== 1) bad('free');
  if (typeof s.challenge !== 'string' || (s.challenge && !isChallengeId(s.challenge))) bad('challenge');
  if (s.challenge && s.free) bad('challenge');

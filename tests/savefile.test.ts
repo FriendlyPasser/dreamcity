@@ -181,6 +181,17 @@ test('save 58 → 59: neighbourhood stories and shop plaques are dropped, everyt
  assert.deepEqual(toStored(back), { ...raw, version: SAVE_VERSION, sim: { ...raw.sim, rawFreight: newState().rawFreight } });
 });
 
+test('save 62 → 63: a pending city event and its traces are dropped, everything else loads', () => {
+ const g = played(), raw = toStored(g);
+ const old = structuredClone(raw) as unknown as { version: number; sim: Record<string, unknown> };
+ old.version = 62;
+ const events = { pendingEvent: 'market', eventDay: 30, eventRng: 123, eventAt: 5, eventOnce: ['first_bus'], eventLast: 'market', traces: [{ kind: 'stalls', at: 5, until: 50 }] };
+ Object.assign(old.sim, events);
+ const back = readSave(old);
+ for (const k of Object.keys(events)) assert.equal(k in back.sim, false, k);
+ assert.deepEqual(toStored(back), raw);
+});
+
 test('v60 drops commute caches with too many decoded path tiles or invalid tile indices', () => {
  const city = new City(8), sim = newState(7), size = city.size, N = size*size;
  const home = city.place('cottage', 2, 2, 0, 0, { w: 1, d: 1, floors: 1 })!;
