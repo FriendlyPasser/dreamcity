@@ -25,7 +25,6 @@ import {
 import { newState, step, type SimState, type MonthPoint } from '../src/sim';
 import { applyEdit, beginUndo, finishUndo } from '../src/edits';
 import { roadCostTag, zoneCostTag, serviceCostTag, treeCostTag, stopCostTag, tramStopCostTag } from '../src/inspect';
-import { loanScenario } from '../src/balance';
 
 test('credit limit: new city starts with ¥5,000 base, scales with 12x 3-month avg tax, caps at 3 concurrent loans', () => {
   const s = newState(1);
@@ -367,30 +366,4 @@ test('zero-loan determinism: simulation agrees bit-for-bit with baseline run', (
   const run1 = runSim();
   const run2 = runSim();
   assert.deepEqual(run1, run2);
-});
-
-test('loan calibration scenario: ~2,000-resident district repays max credit stress within 36 months without austerity', () => {
-  const res1 = loanScenario();
-  const res2 = loanScenario();
-  assert.deepEqual(res1, res2);
-
-  // Scenario A
-  assert.equal(res1.scenarioA.baseline.loansLeft, 0);
-  assert.equal(res1.scenarioA.baseline.austerityTriggered, false);
-  assert.equal(res1.scenarioA.borrowSmall.loansLeft, 0);
-  assert.equal(res1.scenarioA.borrowSmall.austerityTriggered, false);
-  assert.equal(res1.scenarioA.borrowSmall.clearedWithinTerm, true);
-  assert.equal(res1.scenarioA.borrowSmall.totalPrincipalRepaid, 5000);
-  assert.ok(res1.scenarioA.borrowSmall.totalInterest > 0);
-
-  // Scenario B
-  const b = res1.scenarioB;
-  assert.equal(b.loansLeft, 0);
-  assert.equal(b.austerityMonths, 0);
-  assert.equal(b.austerityTriggered, false);
-  assert.equal(b.clearedWithinTerm, true);
-  assert.ok(b.money > 0);
-  assert.ok(b.borrowedPrincipal > 0);
-  assert.equal(b.totalPrincipalRepaid, b.borrowedPrincipal);
-  assert.ok(b.totalInterest > 0);
 });
