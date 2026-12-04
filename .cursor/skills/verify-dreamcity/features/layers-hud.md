@@ -1,6 +1,6 @@
 # Layers and HUD
 
-The left info rail toggles coverage / traffic / happiness / age / wealth / health layers with a legend. Layer icons sit in a two-column `.rail-layers` grid (污染, 噪音, 年龄结构, 富裕程度, 健康, 垃圾, then the service-coverage layers). Pollution, noise, age, wealth and health use a light watercolour wash with a faint hatch and a darker rim at band edges; garbage, traffic and transit keep solid fills or route strokes. While a data layer is on, buildings dim to 0.45, except 当前就业可达性 (0.7) and 交通拥堵 (0.6). 中学覆盖, 图书馆覆盖 and 当前就业可达性 exist as layers but are not in the rail; open them from a facility hover or card, from the population dialog's `#pop-work-map`, or from the legend's **切换图层** picker (`#layer-picker`) once any layer is open. The same legend has **返回普通地图** (`#layer-return`). The top bar has ↶ / ↷ chips (`[data-turn]`, titles 向左旋转 · Q / 向右旋转 · E) and the Q / E keys rotate the isometric camera through four facings around the screen centre, with a short fade. The money chip opens the finance drawer (and from there the ledger, service, and treasury dialogs); H or the eye button hides all chrome and restores it.
+The left info rail toggles coverage / traffic / happiness / age / wealth / health layers with a legend. Layer icons sit in a two-column `.rail-layers` grid (污染, 噪音, 年龄结构, 富裕程度, 健康, 垃圾, then the service-coverage layers). Pollution, noise, age, wealth and health use a light watercolour wash with a faint hatch and a darker rim at band edges; garbage, traffic and transit keep solid fills or route strokes. While a data layer is on, buildings dim to 0.45, except 当前就业可达性 (0.7) and 交通拥堵 (0.6). 中学覆盖, 图书馆覆盖 and 当前就业可达性 exist as layers but are not in the rail; open them from a facility hover or card, from the population dialog's `#pop-work-map`, or from the legend's **切换图层** picker (`#layer-picker`) once any layer is open. The same legend has **返回普通地图** (`#layer-return`). The top bar has ↶ / ↷ chips (`[data-turn]`, titles 向左旋转 · Q / 向右旋转 · E) and the Q / E keys rotate the isometric camera through four facings around the screen centre, with a 400 ms viewport-screenshot crossfade (not a canvas fade). 带我去, 服务「最缺」, and the 无水电 / 空置 HUD chips fly to the target in 300-800 ms and open the card only when the flight arrives. A mouse-wheel tick eases zoom in about 150 ms under the pointer; a fast pan coasts about 300 ms after release (a click or slow drag does not). prefers-reduced-motion snaps all of these. The harness `look` hook still snaps immediately (`finishCamera('takeover')`); `dreamcity.locate` flies. Read `dreamcity.cameraMotion` (`flying` / `zooming` / `coasting` / `turning`). `camera.facing` is omitted until the first turn (treat missing as 0). The money chip opens the finance drawer (and from there the ledger, service, and treasury dialogs); H or the eye button hides all chrome and restores it.
 
 ## 垃圾图层（#109）
 
@@ -22,6 +22,7 @@ The left info rail toggles coverage / traffic / happiness / age / wealth / healt
 - `wealth-layer` opens the 富裕程度 layer via `.layer-btn[data-info="layer:wealth"]`; the legend is name 富裕程度, low 拮据, high 宽裕, note 人均积蓄.
 - `finance-drawer` opens `#drawer-finance` from `#hud-money`. From the drawer, `#open-ledger` (账本明细与预测 →) and `#open-treasury` (信用金库 ›) open `#ledger-dialog` (see [ledger](./ledger.md)); `#open-services` (服务详情与覆盖 →) opens `#service-dialog`.
 - `hide-ui` hides toolbars/drawers via `#hide-ui` or key `h`, then restores.
+- `camera-motion`: 定位 flights, wheel easing, rotation crossfade and pan inertia as above. Prove a flight by calling `dreamcity.locate` with a full Spot (x, y, w, d, tx, ty, tiles); `cameraMotion.flying` is true at once, then false within about 800 ms. `look` must not set `flying`. After Q / E, wait until `cameraMotion.turning` is false (about 400 ms) before asserting `camera.facing`.
 
 ## How to get to it (user POV)
 
@@ -29,7 +30,7 @@ The left info rail toggles coverage / traffic / happiness / age / wealth / healt
 - Click 满意度 / 平均通勤 / 公交 rail buttons to open those layers (公交 opens 公共交通, not a label that says 公交覆盖). The 产业 rail button opens the industry panel; the **岗位** button (`#rail-jobs`) opens the population dialog — its tooltip/aria is `居民 N · 劳动力 N · 岗位供给 N · 实际就业 N · 待业 N` (or `居民 N · 岗位供给统计中` before analysis), `#jobs` is the job-supply count only (not `人口/岗位`), and `#tourists` under that button reads `岗位`, or two lines `岗位` / `游客 N` when there are tourists (no `/天`; that meaning is in the title). 水电与服务 opens the service dialog. The milestone count `#ms-count` is `→ {next.pop}`, not `pop / next`.
 - Click the **资金** chip, then optionally 账本明细与预测 / 服务详情与覆盖 / 信用金库.
 - Press **H** or click the eye chip in the top-right.
-- Press **Q** / **E**, or click the ↶ / ↷ chips next to 设置, to rotate the camera.
+- Press **Q** / **E**, or click the ↶ / ↷ chips next to 设置, to rotate the camera (wait for the crossfade). Click 带我去, a 无水电 / 空置 chip, or 最缺 to fly to a spot.
 - In 浏览, click a vehicle or pedestrian to start 跟拍漫游; see [follow camera](./follow-camera.md). Press I or Alt+click to pick a tool; see [eyedropper](./eyedropper.md). Hold X (or use a build tool) to fade tall buildings in front of the cursor (`dreamcity.xray`).
 
 ## Driving it with control-dreamcity
@@ -48,7 +49,7 @@ Preconditions:
 - **Wealth layer.** Run `click --selector '.layer-btn[data-info="layer:wealth"]'`. `#layer-legend-name` is 富裕程度; `#layer-legend-low` is 拮据; `#layer-legend-high` is 宽裕; `#layer-legend-note` is 人均积蓄.
 - **Finance.** Run `click --selector '#hud-money'`. `#drawer-finance` visible. `#open-ledger`, `#open-services`, and `#open-treasury` are in the drawer (prove the dialogs in their own feature files). Close with `click --selector '#drawer-finance [data-close-drawer]'`.
 - **Hide UI.** Run `press --key h` (or click `#hide-ui`). `body` has class `ui-hidden`; `.toolbar` hidden. Press `h` again to restore; toolbar visible and tools clickable.
-- **Rotate camera.** Read `eval --expr 'd => d.camera.facing ?? 0'` (expect 0). `click --selector '.top-actions [data-turn="right"]'`. Facing is 1. `press --key q` returns facing to 0. Screenshot `layers-hud/facing-1.png` at facing 1, then return to 0 before other recipes that click tiles.
+- **Rotate camera.** Read `eval --expr 'd => d.camera.facing ?? 0'` (expect 0). `click --selector '.top-actions [data-turn="right"]'`. Wait until `cameraMotion.turning` is false (about 400 ms). Facing is 1. `press --key q`, wait again, and facing returns to 0. Screenshot `layers-hud/facing-1.png` at facing 1, then return to 0 before other recipes that click tiles.
 - **Proof.** `screenshot --path layers-hud/legend.png` while a layer is open and the picker is visible; `snapshot --path layers-hud/legend.json` recording `layersPressed` and `drawers`.
 
 ## Gotchas
