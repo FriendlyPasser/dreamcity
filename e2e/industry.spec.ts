@@ -55,12 +55,21 @@ test('产业面板：三种商品各一张流量卡，在视口内完整可见�
   await expectClickable(page, ['#industry-dialog .ind-name', '#industry-dialog .ind-node:not([hidden]) button', '#industry-close'], 'industry panel');
   await expect(dlg.locator('#industry-title')).toContainText('产业 · 建城第 1 年 · 9 月');
   await expect(dlg.locator('.ind-note, .ind-sub')).toHaveCount(0);
-  for (const row of await dlg.locator('.ind-row').all()) {
-    await expect(row.locator('.ind-node:not([data-stage="export"])')).toHaveCount(5);
-    await expect(row.locator('.ind-fed')).toContainText('买到');
-    for (const path of await row.locator('.ind-band').all()) {
-      expect(Number(await path.getAttribute('data-amount'))).toBeGreaterThanOrEqual(0);
-      expect(await path.getAttribute('d')).toMatch(/^M .* C /);
+  const rows = await dlg.locator('.ind-row').evaluateAll(elements => elements.map(row => ({
+    stations: row.querySelectorAll('.ind-node:not([data-stage="export"])').length,
+    fed: row.querySelector('.ind-fed')?.textContent,
+    bands: Array.from(row.querySelectorAll('.ind-band'), path => ({
+      amount: path.getAttribute('data-amount'),
+      geometry: path.getAttribute('d'),
+    })),
+  })));
+  for (const { stations, fed, bands } of rows) {
+    expect(stations).toBe(5);
+    expect(fed).toContain('买到');
+    for (const { amount, geometry } of bands) {
+      expect(amount).not.toBeNull();
+      expect(Number(amount)).toBeGreaterThanOrEqual(0);
+      expect(geometry).toMatch(/^M .* C /);
     }
   }
   const stationButtonSizes = await dlg.locator('.ind-node:not([hidden]) button').evaluateAll(buttons => buttons.map(e => {
@@ -71,7 +80,9 @@ test('产业面板：三种商品各一张流量卡，在视口内完整可见�
   for (const size of stationButtonSizes) {
     expect(size, 'station text fits without clipping and its icon stands alone').toEqual({ width: 32, height: 32, fits: true, labelVisible: false });
   }
-  if (vp.width < 600) for (const label of await dlg.locator('.ind-label, .ind-parts').all()) await expect(label).toBeHidden();
+  if (vp.width < 600) {
+    expect(await dlg.locator('.ind-label:visible, .ind-parts:visible').count()).toBe(0);
+  }
   const station = await dlg.locator('[data-chain="daily"] [data-stage="proc"]').elementHandle();
   const band = await dlg.locator('[data-chain="daily"] [data-flow="stock"]').elementHandle();
   await runToDay(page, 32);
@@ -84,7 +95,8 @@ test('产业面板：三种商品各一张流量卡，在视口内完整可见�
   await dlg.locator('.ind-detail button').click();
   await expect(dlg).toBeHidden();
   await expect(page.locator('#layer-legend-name')).toHaveText('日用品供应');
-  await page.click('#rail-food');
+  await page.mouse.move(0, 0);
+  await page.locator('#rail-food').press('Enter');
   await expect(dlg).toBeVisible();
   const keyboardNode = dlg.locator('.ind-row[data-chain="daily"] .ind-node[data-stage="proc"] button');
   await keyboardNode.focus();
@@ -116,12 +128,17 @@ test('产业流量图：空城无假流量，自由建造的大数量保留完�
   await expect(dlg).toBeVisible();
   await expect(dlg.locator('#industry-rows')).toHaveText('首月结算后可查看');
   await runToDay(page, 30);
-  for (const band of await dlg.locator('.ind-band').all()) {
-    await expect(band).toHaveAttribute('data-amount', '0');
-    expect(await band.evaluate(e => getComputedStyle(e).display)).toBe('none');
+  await expect(dlg.locator('#industry-rows')).toHaveAttribute('data-month', '30');
+  const bands = await dlg.locator('.ind-band').evaluateAll(paths => paths.map(path => ({
+    amount: path.getAttribute('data-amount'),
+    display: getComputedStyle(path).display,
+  })));
+  for (const band of bands) {
+    expect(band).toEqual({ amount: '0', display: 'none' });
   }
-  for (const meter of await dlg.locator('[data-stage="proc"] .ind-meter i').all())
-    expect(await meter.evaluate(e => e.style.width)).toBe('0%');
+  const procWidths = await dlg.locator('[data-stage="proc"] .ind-meter i')
+    .evaluateAll(meters => meters.map(meter => meter.style.width));
+  expect(procWidths).toEqual(['0%', '0%', '0%']);
   await page.keyboard.press('Escape');
   await game.openSettings();
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
@@ -147,8 +164,14 @@ test('产业流量图：空城无假流量，自由建造的大数量保留完�
   await page.click('#rail-food');
   await expect(dlg).toBeVisible();
   expect(await dlg.evaluate(e => e.scrollHeight <= e.clientHeight+1 && e.scrollWidth <= e.clientWidth+1)).toBe(true);
-  for (const node of await dlg.locator('.ind-node:not([hidden]) button').all()) {
-    const dimensions = await node.evaluate(e => ({label:e.getAttribute('aria-label'),width:e.clientWidth,scrollWidth:e.scrollWidth,height:e.clientHeight,scrollHeight:e.scrollHeight}));
+  const nodeDimensions = await dlg.locator('.ind-node:not([hidden]) button').evaluateAll(nodes => nodes.map(e => ({
+    label: e.getAttribute('aria-label'),
+    width: e.clientWidth,
+    scrollWidth: e.scrollWidth,
+    height: e.clientHeight,
+    scrollHeight: e.scrollHeight,
+  })));
+  for (const dimensions of nodeDimensions) {
     expect(dimensions.scrollHeight <= dimensions.height+1 && dimensions.scrollWidth <= dimensions.width+1, `large numbers stay complete: ${JSON.stringify(dimensions)}`).toBe(true);
   }
   await expect(dlg.locator('[data-chain="food"] [data-stage="want"] button')).toHaveAttribute('aria-label', /2,200,000 \/ 3,000,000 份/);

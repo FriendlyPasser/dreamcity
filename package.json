@@ -20,7 +20,9 @@
     "balance:challenges": "tsx scripts/challenges.ts",
     "pretest:e2e": "node scripts/check-node.mjs",
     "test:e2e": "npm run build && playwright test",
-    "check": "npm test && npm run test:e2e",
+    "pretest:e2e:smoke": "node scripts/check-node.mjs",
+    "test:e2e:smoke": "npm run build && playwright test --grep @smoke",
+    "check": "npm test && npm run test:e2e:smoke",
     "perf": "tsx scripts/perf.ts",
     "autoplay": "tsx scripts/autoplay.ts"
   },

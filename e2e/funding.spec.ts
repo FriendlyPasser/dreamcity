@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 
-test('财政：档位操作可撤销，节日经费与育儿补贴分别入账', async ({ page, game }) => {
+test('财政：档位操作可撤销，节日经费与育儿补贴分别入账 @smoke', async ({ page, game }) => {
  await page.addInitScript(() => {
   const frame = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = callback => window.setTimeout(() => frame(callback), 100);

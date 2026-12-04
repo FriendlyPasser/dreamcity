@@ -16,8 +16,9 @@ export default defineConfig({
   expect: { timeout: 30_000 },
   // Every test boots its own page, so parallel workers split by test, not by file.
   fullyParallel: true,
-  // Multiple SwiftShader WebGL instances contend on the CPU and slow down teardown; local hardware GPUs can run 2 workers.
-  workers: useSwiftShader ? 1 : 2,
+  // Multiple SwiftShader WebGL instances contend on the CPU and slow down teardown. On a 10-core Mac with GPU Chromium,
+  // 4 workers ran the suite in 8.4 min; 5 or more contended on the GPU and WindowServer and took longer.
+  workers: useSwiftShader ? 1 : 4,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
   outputDir: 'test-results',
@@ -27,6 +28,8 @@ export default defineConfig({
     locale: 'zh-CN',
     screenshot: 'only-on-failure',
     trace: 'on-first-retry',
+    // The default headless shell renders WebGL in software even on a GPU machine (~90 ms a frame); full Chromium uses the GPU.
+    channel: useSwiftShader ? undefined : 'chromium',
     launchOptions: useSwiftShader
       ? { args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }
       : undefined,

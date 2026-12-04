@@ -27,7 +27,7 @@ function saveState(page: Page, corrupt = false) {
  }), corrupt);
 }
 
-test('月结自动备份：主存档损坏后自动恢复并告知玩家', async ({ page, game }, info) => {
+test('月结自动备份：主存档损坏后自动恢复并告知玩家 @smoke', async ({ page, game }, info) => {
  await game.boot({ welcome: true });
  await expect(page.locator('#welcome')).toBeVisible();
  await page.click('#start-demo');

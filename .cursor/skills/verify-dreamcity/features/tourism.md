@@ -8,7 +8,7 @@
 
 - `station` refuses an off-edge footprint, builds a 3×3 station at the edge, and undoes with Ctrl+Z.
 - `tourists` shows `#tourists` under the 岗位 rail button: `岗位` when there are no tourists, or two lines `岗位` / `游客 N` when `sim.tourists > 0` (no `/天`; that meaning is in the element's `title`, e.g. 每天来城里逛逛的旅客 or the airport cap). Station inspection still shows `游客 / 天` and `新增迁入容量`.
-- `pier` builds 2×2 terminals with both a water side and a road side; inspection lists ferry lines.
+- `pier` builds 2×2 terminals with both a road side and a water side that reaches the map edge; hover/click on inland water (a 平原 pond) toasts `码头要挨着通往地图边缘的水域。`. Inspection lists ferry lines. Old inland piers may remain but give no off-map capacity.
 - `ferry` saves a two-pier water route; `#line-list` appends ` · 月票 +¥0/段` (ferry fare is 0). Actual `sim.riders > 0` and a moving `ferries > 0` prove service, not just a drawn line.
 - `spending` opens finance and shows the separately labelled `游客消费` tax without double-counting commercial tax.
 - `art` shows trains on the station rails, wooden passenger piers, boats on water, and lit terminal windows at night.
@@ -42,7 +42,7 @@ Preconditions:
 - The ferry catches homes/jobs within walking distance along each bank's roads. Nearby same-bank shop jobs can absorb every worker: a ferry line and a boat alone do **not** prove commuters used it.
 - A pier uses its first adjacent road tile as its walking entrance. Two different road sides can put that entrance beyond walking range even when another road looks close; the fixture keeps the station approach away from the west side of the western pier so both piers enter through the bank roads at y=112.
 - Let at least one simulation day pass after saving the line; fresh edit snapshots need not contain the next day's ridership yet. Do not overwrite `sim.riders` or `sim.tourists` for screenshots.
-- Stations need the actual map edge, not the edge of an opened block. Passenger piers are not freight docks.
+- Stations need the actual map edge, not the edge of an opened block. Passenger piers are not freight docks, but both piers and freight docks need water that reaches the map edge.
 - Public-transport overlays dim buildings; use normal view to inspect pier art and the colored overlay separately to prove route coloring.
 - Normal UI labels remain at least 11px. The full layout suite covers 1440×900, 1280×800, 960×600 and 390×844.
 - Building cards use the closed 统计月 (see [lot and building card](./lot-card.md)): a building placed this month, or any building before the first month ends, shows only its kind label and `暂无上月记录` until the next close.

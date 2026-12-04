@@ -68,7 +68,7 @@ for (const [locale, label] of [['zh-CN', '语言'], ['ja-JP', '言語'], ['en-US
   });
 }
 
-test('主界面：关键控件都在视口内、可点击且互不重叠 @layout', async ({ page, game }) => {
+test('主界面：关键控件都在视口内、可点击且互不重叠 @layout @smoke', async ({ page, game }) => {
   await game.boot();
   await pause(game);
   await expect(page.locator('[data-alert="mail"], #mail-dialog')).toHaveCount(0);
@@ -78,7 +78,7 @@ test('主界面：关键控件都在视口内、可点击且互不重叠 @layout
     expect(overlaps(boxes[i], boxes[j]), `${boxes[i].s} × ${boxes[j].s}`).toBe(false);
 });
 
-test('抽屉：财政与设置在视口内、不挡底部工具，Esc 与点外部可关闭 @layout', async ({ page, game }) => {
+test('抽屉：财政与设置在视口内、不挡底部工具，Esc 与点外部可关闭 @layout @smoke', async ({ page, game }) => {
   await game.boot();
   await pause(game);
   const vp = viewport(page);
@@ -118,7 +118,8 @@ test('财政抽屉：内容滚动时裁切在雨棚下方 @layout', async ({ pag
     const left = title.getBoundingClientRect().left + 5;
     const stripeY = panel.getBoundingClientRect().top + 6;
     const bodyTop = body.getBoundingClientRect().top;
-    body.scrollTop = title.getBoundingClientRect().top - stripeY + 3;
+    // Relative: the body may already have scrolled a little to keep the clicked summary in view.
+    body.scrollTop += title.getBoundingClientRect().top - stripeY + 3;
     return {
       scrolled: body.scrollTop > 0 && title.getBoundingClientRect().top < stripeY,
       awningExposed: document.elementFromPoint(left, stripeY) === panel,
@@ -221,7 +222,7 @@ test('需求浮层：悬停每一项需求都在视口内显示说明 @layout', 
   }
 });
 
-test('建筑卡：点击建筑弹出，不挡工具栏，Esc 关闭 @layout', async ({ page, game }) => {
+test('建筑卡：点击建筑弹出，不挡工具栏，Esc 关闭 @layout @smoke', async ({ page, game }) => {
   await game.boot();
   await pause(game);
   await settleBuildingCards(page);

@@ -3,7 +3,7 @@ import { test, expect, expectClickable } from './fixtures';
 // Whole play loops through the real canvas and controls (1440×900 only). The new city has a two-lane avenue on
 // rows 127–128 from x = 94; tiles below are chosen next to it.
 
-test('新城市：建水电站 → 铺路 → 划区 → 生长 → 存档 → 换城 → 读档恢复', async ({ page, game }) => {
+test('新城市：建水电站 → 铺路 → 划区 → 生长 → 存档 → 换城 → 读档恢复 @smoke', async ({ page, game }) => {
   test.setTimeout(480_000);
   await game.boot();
   await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
@@ -57,7 +57,7 @@ test('新城市：建水电站 → 铺路 → 划区 → 生长 → 存档 → �
   expect(back.money).toBe(saved.money);
 });
 
-test('道路：费用预览、拆除、撤销；连按撤销逐步还原，资金一致（#10 回归）', async ({ page, game }) => {
+test('道路：费用预览、拆除、撤销；连按撤销逐步还原，资金一致（#10 回归） @smoke', async ({ page, game }) => {
   test.setTimeout(360_000);
   await game.boot();
   await game.newCity();
@@ -102,7 +102,7 @@ test('道路：费用预览、拆除、撤销；连按撤销逐步还原，资�
   await expect(page.locator('#toast')).toContainText(/没有|撤销/);
 });
 
-test('覆盖图层：侧栏按钮打开 / 关闭图层与图例', async ({ page, game }) => {
+test('覆盖图层：侧栏按钮打开 / 关闭图层与图例 @smoke', async ({ page, game }) => {
   await game.boot();
   const btn = page.locator('.layer-btn[data-info="layer:police"]');
   await btn.click();
@@ -172,7 +172,7 @@ test('隐藏界面：H 与按钮都能隐藏并恢复，恢复后控件可用', 
   await expect(page.locator('.toolbar')).toBeVisible();
 });
 
-test('第一次进入起名；离开页面自动保存，刷新后直接回到这座城市', async ({ page, game }) => {
+test('第一次进入起名；离开页面自动保存，刷新后直接回到这座城市 @smoke', async ({ page, game }) => {
   await game.boot({ welcome: true });
   await expect(page.locator('#welcome')).toBeVisible();
   await expect(page.locator('#welcome-close'), 'no city yet: the dialog cannot be dismissed').toBeHidden();
@@ -201,7 +201,7 @@ test('第一次进入起名；离开页面自动保存，刷新后直接回到�
   expect((await game.tile(120, 122)).road).toBe(true);
 });
 
-test('道路等级：铺一条小路，再拖成大道只收差价，撤销回到小路', async ({ page, game }) => {
+test('道路等级：铺一条小路，再拖成大道只收差价，撤销回到小路 @smoke', async ({ page, game }) => {
   await game.boot();
   await game.newCity();
   await game.look(106, 121, 1.2);
@@ -322,9 +322,11 @@ test('路面电车（#108）：小路铺不了轨道，街道上拖动铺轨、�
   await expect.poll(() => game.dc(d => d.sim.tracks.length)).toBe(15);
   expect((await game.tile(106, 116)).road).toBe(true);
 });
-test('公交：路边建两个站，连成线路开通，街上跑起公交车，账本记车费与运营', async ({ page, game }) => {
+test('公交：路边建两个站，连成线路开通，街上跑起公交车，账本记车费与运营 @smoke', async ({ page, game }) => {
   await game.boot();
   await expect.poll(() => game.dc(d => d.sim.milestone)).toBeGreaterThanOrEqual(2);
+  // Keep the calendar frozen when the speed button later resumes vehicle animation.
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   await game.look(128, 121, 1);
   // Paused, so a month's upkeep cannot land between the two money readings on a slow CI runner.
   await page.mouse.click(720, 300);

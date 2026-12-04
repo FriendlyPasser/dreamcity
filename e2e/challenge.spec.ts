@@ -62,19 +62,21 @@ test('挑战：欢迎框选「挑战」后换成地图选择，整个对话框�
   await expect(page.locator('#start-guided')).toContainText('从一片空地开始');
 });
 
-test('挑战：三种玩法都能开新城；挑战城的工具条锁定写明原因，设置里有进度', async ({ page, game }) => {
+test('挑战：三种玩法都能开新城；挑战城的工具条锁定写明原因，设置里有进度 @smoke', async ({ page, game }) => {
   test.setTimeout(240_000);
   await game.boot();
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   const start = async (mode: string, map?: string) => {
     await game.openSettings(); await page.click('#cities');
     await expect(page.locator('#welcome')).toBeVisible();
     await pick(page, mode); if (map) await pickMap(page, map);
     await page.click('#start-guided');
-    await page.waitForFunction((mode) => {
+    // Match the challenge id, not just "a challenge": going from one challenge city to the next, the old one already passes.
+    await page.waitForFunction(([mode, map]) => {
       const d = (window as any).dreamcity;
       return d.sim.pop === 0 && Boolean(d.sim.free) === (mode === 'free') &&
-        Boolean(d.sim.challenge) === (mode === 'challenge') && d.list().every((b: any) => b.wild);
-    }, mode, { timeout: 30_000 });
+        d.sim.challenge === (mode === 'challenge' ? map : '') && d.list().every((b: any) => b.wild);
+    }, [mode, map ?? ''], { timeout: 30_000 });
     await game.settled();
   };
   // 经营

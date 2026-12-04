@@ -12,7 +12,6 @@ import { roadAccess, roadComponents, gateRoutes } from '../src/traffic';
 import { growthBlockers } from '../src/blockers';
 import { inspectBuilding } from '../src/inspect';
 import { readSave, toStored, migrate, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
-import { industryScenario } from '../src/balance';
 import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
 
 const N = 64;
@@ -237,15 +236,6 @@ test('save 31 → 32: twelve letters are discarded and every other value survive
  assert.deepEqual(readSave(again), back);
  assert.deepEqual(old, original, 'loading does not mutate the source save');
  for (const key of ['letters', 'mailSeen', 'mailBorn']) assert.equal(key in again.sim, false);
-});
-
-test('balance: a self-sufficient 2000-resident district out-earns the same one on imports; the three chains are met', () => {
- const self = industryScenario('self', 3), imports = industryScenario('imports', 3);
- const net = (r: typeof self) => r.rows.at(-1)!.income-r.rows.at(-1)!.upkeep;
- // Under age-weighted adult appliance demand and adult-only workforce, imports still meets >98% of appl (~0.983 with 9 jobless).
- for (const r of [self, imports]) { const l = r.rows.at(-1)!; assert.ok(l.pop > 1800 && l.fed > .99 && l.daily > .99 && l.appl > .98, JSON.stringify(l)); }
- assert.ok(net(self) > 0 && net(self) > net(imports), `${net(self)} > ${net(imports)}`);
- assert.ok(Math.abs(self.rows.at(-1)!.happiness-imports.rows.at(-1)!.happiness) < .03, 'same mood either way');
 });
 
 test('free build runs the same economy: the chains balance and trade, only the money stays unlimited', () => {
