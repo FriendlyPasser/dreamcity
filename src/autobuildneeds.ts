@@ -12,6 +12,8 @@ import { cloneTaxes } from './taxes';
 import { FUNDING_KEYS, newFunding } from './funding';
 import { LARGE, type LargeKind } from './large';
 import { outsideWater, sideTouches } from './freight';
+import { roadComponents } from './traffic';
+import { motorRoad } from './roads';
 import { expandLeft, expandPrice } from './terrain';
 import { collectProblems } from './inspect';
 import { THRIVING_DAYS } from './shoppingstreet';
@@ -32,6 +34,10 @@ export type AutoCtx = {
 };
 type Chore = (city: City, sim: SimState) => Edit | undefined;
 
+// #270: from year 3, cash above RICH_HEAL may build coverage while the month runs a deficit no deeper than the cash above
+// RICH_HEAL spread over RICH_HEAL_MONTHS; healRunway below still demands 12 months of the deficit after the build's own
+// upkeep. Earlier cash is the starting grant, not savings: spending it at a loss sent bay-2 into austerity.
+const RICH_HEAL = 10000, RICH_HEAL_MONTHS = 36, RICH_HEAL_DAY = 1080;
 const SPARE = 1500, KEEP = 50, MAX_AUTO_LOANS = 2, RETRY_DAYS = 30, LOW_COVER = .2, MIN_UNCOVERED = 4;
 const RICH = 40000, POOR = 3000, FUND_SURPLUS = 300, LEAN_BUDGET = .8, MAX_TAX = BASE_TAX+4, MIN_TAX = BASE_TAX-2, RICH_BUDGET = 1.2;
 const AVENUE = 3, JAMMED = 1.3, RUN = 12;
@@ -218,10 +224,10 @@ function build(c: AutoCtx, kind: Facility, tx: number, ty: number, opts: BuildOp
  // can post a black month (cash rising) while liveSurplus stays red — richHeal then
  // never fires, which is why 1q and 1r were identical through year 20. Gate on the
  // realized month instead. Keep SPARE + reserve, and a 12-month cushion only for the
- // *new* upkeep the build adds. Still refuse a realized deficit (1j).
+ // *new* upkeep the build adds. Refuse a deeper realized deficit (1j).
  const realized = c.sim.lastIncome - c.sim.lastUpkeep;
  const richHeal = !!opts.coverHeal && shouldHealCoverage(c) && c.sim.pop >= 400
-  && realized >= 0 && c.sim.money > 10000;
+  && c.sim.money > RICH_HEAL && realized >= (c.sim.day < RICH_HEAL_DAY ? 0 : -(c.sim.money - RICH_HEAL) / RICH_HEAL_MONTHS);
  const pay = richHeal ? c.sim.money - c.reserve - SPARE : money;
  const healRunway = richHeal
   && pay >= cost
@@ -609,6 +615,39 @@ const CLEARABLE_UNIQUE = new Set<Facility>([
  'lighthouse', 'dock', 'pier', 'gallery', 'powerplant', 'university', 'tvtower', 'airport',
 ]);
 
+// Where a depot goes: beside the first avenue, or pave one first (an Edit) when the treasury can carry the depot after it.
+function depotAt(c: AutoCtx, heal: boolean, on?: (i: number) => boolean): Point | Edit | undefined {
+ const av = c.roads.find(i => c.city.roads[i] === AVENUE && (!on || on(i)));
+ if (av !== undefined) return { x: av % c.n, y: (av / c.n) | 0 };
+ const dep = facilityInfo('depot');
+ const afford = heal ? c.sim.money - c.reserve - SPARE >= dep.cost : liveSurplus(c) >= dep.upkeep + KEEP && spare(c) >= dep.cost * 0.5;
+ if (c.sim.free || afford) return avenue(c, true, on);
+}
+
+// #270: goods the freight cap keeps outside the gate leave every home short of shopping (goods ~0.65 in year 20 when
+// no depot stood). While mood is low the catalogue never runs, so a full gate gets its depot here.
+const HELD_SHARE = .03, MAX_DEPOTS = 3;
+export function freightRelief(c: AutoCtx): Edit | 'save' | undefined {
+ const want = c.sim.food.want + c.sim.daily.want + c.sim.appl.want, held = c.a.freight.stats.heldIn;
+ if (held < 1 || held < want * HELD_SHARE || !canUse(c.sim, 'depot' as Unlock)) return;
+ if ((buildingCounts(c.city).get('depot') ?? 0) >= MAX_DEPOTS) return;
+ // Cap stays on the depot's own road network, so the depot goes on a network whose gate holds goods, the fullest one first
+ // that has an avenue (or a street to widen) and a lot, cleared or free, beside it.
+ const comp = roadComponents(c.city, motorRoad);
+ const nets = [...c.a.freight.cargo].filter(([, v]) => v.heldIn > 0).sort((p, q) => q[1].heldIn - p[1].heldIn).map(([k]) => k);
+ for (const net of nets.length ? nets : [undefined]) {
+  const on = net === undefined ? undefined : (i: number) => comp[i] === net;
+  const at = depotAt(c, true, on);
+  if (!at) continue;
+  if ('t' in at) return at;
+  const siteFilter = on && ((p: Point) => { const r = c.access[p.y * c.n + p.x]; return r >= 0 && on(r); });
+  const clear = () => clearForSite(c, 'depot', at.x, at.y, { siteFilter });
+  // A lot that only lacks the cash still counts: build may pay for it in installments.
+  if (on && !facilitySite(c, 'depot', at.x, at.y, false, 0, undefined, siteFilter, true) && !facilitySite(c, 'depot', at.x, at.y, true, 0, undefined, siteFilter, true) && !clear()) continue;
+  return build(c, 'depot', at.x, at.y, { coverHeal: true, unique: true, siteFilter, onNoSite: clear });
+ }
+}
+
 function catalogue(c: AutoCtx): Edit | 'save' | undefined {
  const have = buildingCounts(c.city);
  const want = new Map<string, number>(), at = centre(c);
@@ -637,16 +676,9 @@ function catalogue(c: AutoCtx): Edit | 'save' | undefined {
    }
    tx = c.n - 3; ty = c.n / 2 - 4;
   } else if (kind === 'depot') {
-   const av = c.roads.find(i => c.city.roads[i] === AVENUE);
-   if (av === undefined) {
-    const dep = facilityInfo('depot');
-    if (c.sim.free || (liveSurplus(c) >= dep.upkeep + KEEP && spare(c) >= dep.cost * 0.5)) {
-     const paved = avenue(c, true);
-     if (paved) return paved;
-    }
-   } else {
-    tx = av % c.n; ty = (av / c.n) | 0;
-   }
+   const at = depotAt(c, false);
+   if (at && 't' in at) return at;
+   if (at) { tx = at.x; ty = at.y; }
   } else if (kind === 'pier') {
    const pf = pierSiteFilter(c);
    tx = pf.tx; ty = pf.ty; siteFilter = pf.siteFilter; fallbackFilter = pf.fallbackFilter;
@@ -806,9 +838,9 @@ function hasDepotLot(c: AutoCtx, from: Point, to: Point): boolean {
 }
 
 // The most congested street becomes a 大道 along its straight run: more room for cars, and the frontage a freight depot needs.
-function avenue(c: AutoCtx, forDepot = false): Edit | undefined {
+function avenue(c: AutoCtx, forDepot = false, on: (i: number) => boolean = () => true): Edit | undefined {
  const { city, sim, a, n } = c;
- if (forDepot && (roadRule(sim, AVENUE) !== '' || c.roads.some(i => city.roads[i] === AVENUE))) return;
+ if (forDepot && (roadRule(sim, AVENUE) !== '' || c.roads.some(i => city.roads[i] === AVENUE && on(i)))) return;
  const street = (x: number, y: number) => city.inside(x, y) && city.roads[y*n+x] === 1;
  const buildSpan = (i: number, half: number) => {
   const x = i%n, y = (i/n)|0, horizontal = street(x-1, y) || street(x+1, y);
@@ -819,7 +851,7 @@ function avenue(c: AutoCtx, forDepot = false): Edit | undefined {
   return { from: { x: x-dx*lo, y: y-dy*lo }, to: { x: x+dx*hi, y: y+dy*hi } };
  };
  if (forDepot) {
-  const sorted = c.roads.filter(i => city.roads[i] === 1)
+  const sorted = c.roads.filter(i => city.roads[i] === 1 && on(i))
    .sort((p, q) => (a.traffic.cost[q] - c.distance(q % n, (q / n) | 0) * 1e-6) - (a.traffic.cost[p] - c.distance(p % n, (p / n) | 0) * 1e-6));
   const tried = new Set<string>();
   for (const i of sorted) {
@@ -971,6 +1003,8 @@ export function facilities(c: AutoCtx): Edit | undefined {
  const retire = retireSuperseded(c); if (retire) return retire;
  if (isPowerHold(c)) return;
  if (shouldHealCoverage(c)) {
+  const freight = freightRelief(c);
+  if (freight && freight !== 'save') return freight;
   // 1s never reached 0.60 happiness, so catalogue/upgradeSmall never ran and the
   // city finished year 20 with only small stations. After year 11 (1s's balance
   // already set), prefer one large service — more coverage per upkeep — over

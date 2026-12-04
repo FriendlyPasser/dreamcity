@@ -238,6 +238,9 @@ export function clearPolluter(ctx: RemodelCtx, blockedOnly: boolean): Edit | und
  const canRemovePolluter = (p: Building): boolean => {
   if (!POLLUTION_EMISSIONS[p.kind]) return false;
   if (blockedOnly && p.kind !== 'factory' && p.kind !== 'lab') return false;
+  // #270: clearing industry the town still wants only for home lots churns: the zone comes back as industry, the next
+  // factory goes, and terrace-1 lost 81 factories, its goods and 100 homes in four months of year 20.
+  if (blockedOnly && demandOf(ctx.sim.demand, ZONE_OF[p.kind] as Zone) > GROW_MIN_DEMAND) return false;
   if (!city.openRect(p.x, p.y, p.x + p.w - 1, p.y + p.d - 1)) return false;
   if (p.kind === 'incinerator') {
    const loss = (a.garbage.processed.get(p.id) ?? 0) * GARBAGE.power;

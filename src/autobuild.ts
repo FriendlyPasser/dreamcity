@@ -1,5 +1,5 @@
 import { zh } from './i18n';
-import { City, ZONE_OF, housesPeople, roadConnected, yuan, specs, type Zone } from './core';
+import { City, ZONE_OF, housesPeople, roadConnected, uses, yuan, specs, type Zone } from './core';
 import { analyze, demandOf, lotBlock, GROW_MIN_DEMAND, POLLUTION_EMISSIONS, ROAD_REACH, SERVICES, utilitySupply, serviceBudget, type AnalysisView, type SimState } from './sim';
 import { landReason, serviceSpot, type Edit } from './edits';
 import { garbagePower } from './garbage';
@@ -105,11 +105,11 @@ function waitingLots(city:City,sim:SimState,a:AnalysisView){
  for(let i=0;i<n*n;i++){const z=city.zones[i] as Zone;if(z && !city.cells[i] && !city.roads[i] && !lotBlock(city,a,sim,i))out[BASE_ZONE[z]]++;}
  return out;
 }
-function zoneFor(city:City,sim:SimState,a:AnalysisView,z:Zone,i:number,strategy:AutoBuildStrategy):Zone{
+function zoneFor(city:City,sim:SimState,a:AnalysisView,z:Zone,i:number,strategy:AutoBuildStrategy,holdHomes=false):Zone{
  if(z===1 && strategy==='low-medium')return zoneRule(sim,4)?1:residentialDensity(city,i);
  if(z===1 && sim.pop<MIXED_DENSITY_POP)return 1;
  if(z===1){const v=a.landValue[i];return v>HIGH_VALUE && canUse(sim,'tower') && !zoneRule(sim,5)?5:v<LOW_VALUE && !zoneRule(sim,4)?4:1;}
- if(z===2 && demandOf(sim.demand,1)>GROW_MIN_DEMAND && residentialDensity(city,i)===1 && !zoneRule(sim,6))return 6;
+ if(z===2 && !holdHomes && demandOf(sim.demand,1)>GROW_MIN_DEMAND && residentialDensity(city,i)===1 && !zoneRule(sim,6))return 6;
  return z;
 }
 // The block to buy next: beside the open land, most dry land, nearest the town.
@@ -126,6 +126,18 @@ function expansion(city:City,sim:SimState,spare:number,distance:(x:number,y:numb
  return best>=0?{t:'expand',block:best}:undefined;
 }
 
+export const ROOMY_HOMES=.7, STALL_MONTHS=12, HOLD_MIN_CASH=2000;
+/** Mood rose by less than a point over the last STALL_MONTHS month ends. */
+export function moodStalled(sim:Pick<SimState,'history'>):boolean{
+ const h=sim.history;
+ return h.length>=STALL_MONTHS && h[h.length-1].happiness-h[h.length-STALL_MONTHS].happiness<.01;
+}
+/** Residents over the homes' full capacity. */
+export function homeOccupancy(city:City):number{
+ let cap=0,res=0;
+ for(const b of city.buildings.values()){const r=uses(b).r;if(!r)continue;cap+=r;res+=r*(b.occ??1);}
+ return cap?res/cap:1;
+}
 export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='standard', analysis?:AnalysisView): { edit: Edit } | AutoPause {
  const chore=first(CHORES,city,sim);
  if(chore)return {edit:chore};
@@ -168,9 +180,15 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  const safe=(patch:number[])=>needsUtility || zones.some(z=>patch.every(i=>!unsafeFor(z)?.[i]));
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
  const holdLots=sim.money>10000 && sim.pop>=400 && shouldHealCoverage({sim}) && hasCoverageGap({city,sim,a,n,distance});
+ // #270: home occupancy follows mood, so while mood is low and homes stand far emptier than they could be, more home lots
+ // only spread the same residents thinner across the stations. Jobs and shops still zone. A year of flat mood lets homes zone
+ // again: the hold is not paying off, and a town that cannot afford stations needs the rent (plain-2 froze at 2,100 people).
+ // A town short of cash needs the rent too (bay-2 slid into austerity in year 2 while its homes were held).
+ const holdHomes=sim.money>=HOLD_MIN_CASH && shouldHealCoverage({sim}) && sim.pop>=400 && homeOccupancy(city)<ROOMY_HOMES && !moodStalled(sim);
  const canZone=roads.length>0 && !holdLots && !freshStreet;
  const zoneSite=(powered:boolean)=>{
   for(const z of zoneOrder){
+   if(holdHomes && housesPeople(z)){recordSkip(city,`zone:${z}`,{kind:'condition',code:'roomyHomes',have:Math.round(homeOccupancy(city)*100),need:ROOMY_HOMES*100});continue;}
    let best=-1,score=Infinity;
    const unsafe=unsafeFor(z);
    for(let i=0;i<n*n;i++){
@@ -247,7 +265,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
    const {z,best}=site;
    if(strategy==='green'){const park=pocketPark(city,sim,land,unsafeHome,reserve,distance);if(park)return {edit:park};}
    const x=best%n,y=(best/n)|0;
-   const chosen = zoneFor(city,sim,a,z,best,strategy);
+   const chosen = zoneFor(city,sim,a,z,best,strategy,holdHomes);
    if (z === 1 && sim.pop >= MIXED_DENSITY_POP && chosen !== 4) {
     recordSkip(city, 'zone:4', { kind: 'condition', code: 'landValueMin', have: Math.round(a.landValue[best] * 1000) / 1000, need: LOW_VALUE });
    }
@@ -267,6 +285,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  if(cleared)return {edit:cleared};
  // Land zoned for what nobody wants (its demand at or below the growth threshold) and still empty goes to a zone that is wanted.
  if(!needsUtility)for(const z of zones){
+  if(holdHomes && housesPeople(z))continue;
   const unsafe=unsafeFor(z),idle=(i:number)=>{
    const w=city.zones[i] as Zone;
    return !!w && BASE_ZONE[w]!==BASE_ZONE[z] && !city.cells[i] && !city.roads[i] && demandOf(sim.demand,w)<=GROW_MIN_DEMAND
@@ -277,7 +296,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
    if(i%n===n-1 || !idle(i) || !idle(i+1) || !idle(i+n) || !idle(i+n+1))continue;
    const d=distance(i%n+.5,((i/n)|0)+.5);if(d<score){score=d;best=i;}
   }
-  if(best>=0){const x=best%n,y=(best/n)|0;return {edit:{t:'zone',z:zoneFor(city,sim,a,z,best,strategy),a:{x,y},b:{x:x+1,y:y+1}}};}
+  if(best>=0){const x=best%n,y=(best/n)|0;return {edit:{t:'zone',z:zoneFor(city,sim,a,z,best,strategy,holdHomes),a:{x,y},b:{x:x+1,y:y+1}}};}
  }
  const more=expansion(city,sim,spare(ctx),distance) ?? bridgeRoad(city,sim,roads,empty,reserve);
  if(more)return {edit:more};

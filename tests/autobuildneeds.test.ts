@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLOCK, City, WATER } from '../src/core';
+import { BLOCK, City, WATER, housesPeople } from '../src/core';
 import { newState, analyze, utilitySupply, POLLUTED_LOT, footprintPollution } from '../src/sim';
-import { applyEdit, roadPlan } from '../src/edits';
+import { applyEdit, roadPlan, type Edit } from '../src/edits';
 import { autoStep } from '../src/autobuild';
 import { proactiveBridge } from '../src/autobuildroads';
 import { projectedUpkeep } from '../src/autobuildremodel';
@@ -603,4 +603,119 @@ test('healWaste builds an incinerator after year 11 so garbage stations can empt
  sim.lastUpkeep = 8000; sim.lastIncome = 8600;
  const e = edit(autoStep(city, sim, 'standard', analyze(city, sim)));
  assert.ok(e.t === 'service' && e.kind === 'incinerator', JSON.stringify(e));
+});
+
+test('a full freight gate gets a depot even while low mood holds the catalogue (#270)', () => {
+ const city = new City(48), sim = newState(1);
+ sim.day = 400; sim.money = 30000; sim.demand = { r: 0, c: 0, i: 0 };
+ sim.pop = 2400; sim.milestone = levelFor(2400);
+ sim.happiness = 0.45;
+ for (let x = 0; x < 48; x++) city.roads[24 * 48 + x] = 1;
+ city.place('utility', 2, 25, 1);
+ city.place('police', 6, 25, 1); city.place('fire', 9, 25, 1);
+ city.place('clinic', 12, 25, 1); city.place('garbage', 15, 25, 1); city.place('park', 18, 25, 1);
+ city.place('school', 21, 25, 1);
+ sim.lastUpkeep = 3000; sim.lastIncome = 3400;
+ sim.food = { ...sim.food, want: 2000 }; sim.daily = { ...sim.daily, want: 1000 };
+ const steps: string[] = [];
+ for (let k = 0; k < 4; k++) {
+  const a = analyze(city, sim);
+  a.freight.stats.heldIn = 400;
+  const e = edit(autoStep(city, sim, 'standard', a));
+  steps.push(e.t === 'service' ? e.kind : e.t === 'road' ? `road${e.level ?? ''}` : e.t);
+  assert.ok(applyEdit(city, sim, e).ok, JSON.stringify(e));
+  if (e.t === 'service' && e.kind === 'depot') break;
+ }
+ assert.ok(steps.includes('depot'), `builds a depot for held goods, got ${steps.join(',')}`);
+});
+
+test('the relief depot goes on the road network whose gate holds the goods (#270)', () => {
+ const city = new City(48), sim = newState(1);
+ sim.day = 400; sim.money = 30000; sim.demand = { r: 0, c: 0, i: 0 };
+ sim.pop = 2400; sim.milestone = levelFor(2400); sim.happiness = 0.45;
+ for (let x = 0; x < 48; x++) { city.roads[10 * 48 + x] = 3; city.roads[34 * 48 + x] = 1; }
+ city.place('utility', 2, 11, 1); city.place('utility', 2, 35, 1);
+ for (const [k, x] of [['police', 6], ['fire', 9], ['clinic', 12], ['garbage', 15], ['park', 18], ['school', 21]] as const) city.place(k, x, 11, 1);
+ sim.lastUpkeep = 3000; sim.lastIncome = 3400;
+ sim.food = { ...sim.food, want: 2000 }; sim.daily = { ...sim.daily, want: 1000 };
+ const steps: Edit[] = [];
+ for (let k = 0; k < 4; k++) {
+  const a = analyze(city, sim), held = roadComponents(city)[34 * 48 + 5];
+  a.freight.stats.heldIn = 400;
+  a.freight.cargo = new Map([[held, { in: 0, out: 0, heldIn: 400, heldOut: 0 }]]);
+  const e = edit(autoStep(city, sim, 'standard', a));
+  steps.push(e);
+  assert.ok(applyEdit(city, sim, e).ok, JSON.stringify(e));
+  if (e.t === 'service' && e.kind === 'depot') break;
+ }
+ const depot = steps.find(e => e.t === 'service' && e.kind === 'depot');
+ assert.ok(depot && depot.t === 'service' && depot.p.y > 22, `depot on the southern network, got ${JSON.stringify(steps)}`);
+});
+
+test('a gate with no room for a depot leaves the relief depot to the next held network (#270)', () => {
+ const city = new City(48), sim = newState(1);
+ sim.day = 400; sim.money = 30000; sim.demand = { r: 0, c: 0, i: 0 };
+ sim.pop = 2400; sim.milestone = levelFor(2400); sim.happiness = 0.45;
+ for (let x = 0; x < 48; x++) { city.roads[10 * 48 + x] = 3; city.roads[47 * 48 + x] = 1; }
+ for (let y = 40; y < 47; y++) for (let x = 0; x < 48; x++) city.terrain[y * 48 + x] = WATER;
+ city.place('utility', 2, 11, 1);
+ for (const [k, x] of [['police', 6], ['fire', 9], ['clinic', 12], ['garbage', 15], ['park', 18], ['school', 21]] as const) city.place(k, x, 11, 1);
+ sim.lastUpkeep = 3000; sim.lastIncome = 3400;
+ sim.food = { ...sim.food, want: 2000 }; sim.daily = { ...sim.daily, want: 1000 };
+ const comp = roadComponents(city), a = analyze(city, sim);
+ a.freight.stats.heldIn = 500;
+ a.freight.cargo = new Map([[comp[47 * 48 + 5], { in: 0, out: 0, heldIn: 400, heldOut: 0 }], [comp[10 * 48 + 5], { in: 0, out: 0, heldIn: 100, heldOut: 0 }]]);
+ const e = edit(autoStep(city, sim, 'standard', a));
+ assert.ok(e.t === 'service' && e.kind === 'depot' && e.p.y < 20, `depot on the northern network, got ${JSON.stringify(e)}`);
+});
+
+test('low mood with half-empty homes holds new home lots until a year of flat mood (#270)', async () => {
+ const { homeOccupancy } = await import('../src/autobuild');
+ const setup = (occ: number, stalled = false) => {
+  const city = new City(48), sim = newState(1);
+  if (stalled) sim.history = Array.from({ length: 12 }, (_, k) => ({ day: 30 * k, pop: 600, happiness: 0.4 }) as unknown as typeof sim.history[number]);
+  sim.day = 1500; sim.money = 9000; sim.demand = { r: 0.5, c: -0.5, i: -0.5 };
+  sim.pop = 600; sim.milestone = levelFor(600); sim.happiness = 0.4;
+  for (let x = 0; x < 48; x++) city.roads[24 * 48 + x] = 1;
+  for (let y = 25; y < 40; y++) city.roads[y * 48 + 30] = 1;
+  city.place('utility', 2, 25, 1);
+  for (const [k, x] of [['police', 6], ['fire', 9], ['clinic', 12], ['school', 15], ['garbage', 18], ['park', 21]] as const) city.place(k, x, 25, 1);
+  for (let x = 4; x < 40; x += 2) { city.zones[22 * 48 + x] = 1; city.zones[22 * 48 + x + 1] = 1; city.place('home', x, 22, 1)!.occ = occ; }
+  sim.lastUpkeep = 1000; sim.lastIncome = 5000;
+  return { city, sim };
+ };
+ const homeLots = (occ: number, stalled = false) => {
+  const { city, sim } = setup(occ, stalled);
+  let n = 0;
+  for (let k = 0; k < 40; k++) {
+   sim.money = 9000;
+   const r = autoStep(city, sim, 'standard', analyze(city, sim));
+   if (!('edit' in r)) continue;
+   if (r.edit.t === 'zone' && housesPeople(r.edit.z)) n++;
+   applyEdit(city, sim, r.edit);
+  }
+  return { n, occ: homeOccupancy(city) };
+ };
+ const half = homeLots(.4), full = homeLots(.95), flat = homeLots(.4, true);
+ assert.ok(half.occ < .7 && full.occ > .7);
+ assert.equal(half.n, 0, 'no new home lots while homes are 40% full and the month is in the black');
+ assert.ok(full.n > 0, 'full homes still get new lots');
+ assert.ok(flat.n > 0, 'a year of flat mood zones homes again');
+});
+
+test('rich coverage healing may run a small deficit only from year 3, not on the starting grant (#270)', () => {
+ const step = (day: number) => {
+  const city = new City(48), sim = newState(1);
+  sim.day = day; sim.money = 19000; sim.demand = { r: 0, c: 0, i: 0 };
+  sim.pop = 2400; sim.milestone = levelFor(2400); sim.happiness = 0.4;
+  for (let x = 0; x < 48; x++) city.roads[24 * 48 + x] = 1;
+  city.place('utility', 2, 25, 1);
+  for (const [k, x] of [['police', 6], ['fire', 9], ['clinic', 12], ['school', 15], ['garbage', 18], ['park', 21]] as const) city.place(k, x, 25, 1);
+  for (let x = 4; x < 46; x += 2) { city.zones[22 * 48 + x] = 1; city.zones[22 * 48 + x + 1] = 1; city.place('home', x, 22, 1)!.occ = .9; }
+  sim.lastUpkeep = 3000; sim.lastIncome = 2900;
+  return autoStep(city, sim, 'standard', analyze(city, sim));
+ };
+ const early = step(400), late = step(1500);
+ assert.ok(!('edit' in early && early.edit.t === 'service'), `no station at a loss in year 2, got ${JSON.stringify(early)}`);
+ assert.ok('edit' in late && late.edit.t === 'service', `a station at a small loss with ¥19,000 in year 5, got ${JSON.stringify(late)}`);
 });
