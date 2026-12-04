@@ -183,7 +183,11 @@ test('水电站被既有建筑堵死时自动拆除腾地并建成水电站',asy
  const beforeShops=await game.dc(d=>d.list().filter((b:any)=>b.kind==='shop').length);
  await page.click('#auto-build');
  if(await game.speed()==='0')await page.click('[data-speed="1"]');
- await expect.poll(()=>game.dc(d=>d.list().some((b:any)=>b.kind==='utility')),{timeout:60000}).toBe(true);
+ await page.waitForFunction(()=>{
+  const d=(window as any).dreamcity;
+  if(!d.list().some((b:any)=>b.kind==='utility'))return false;
+  d.setDayMs([Infinity,Infinity,Infinity,Infinity]);return true;
+ },null,{timeout:60000});
  await game.settled();
  expect(await game.dc(d=>d.list().filter((b:any)=>b.kind==='shop').length)).toBeLessThan(beforeShops);
 });

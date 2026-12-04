@@ -325,6 +325,8 @@ test('路面电车（#108）：小路铺不了轨道，街道上拖动铺轨、�
 test('公交：路边建两个站，连成线路开通，街上跑起公交车，账本记车费与运营', async ({ page, game }) => {
   await game.boot();
   await expect.poll(() => game.dc(d => d.sim.milestone)).toBeGreaterThanOrEqual(2);
+  // Keep the calendar frozen when the speed button later resumes vehicle animation.
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   await game.look(128, 121, 1);
   // Paused, so a month's upkeep cannot land between the two money readings on a slow CI runner.
   await page.mouse.click(720, 300);
