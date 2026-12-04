@@ -73,6 +73,10 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div class="row"><button id="cities" class="btn-text">${zh`☰ 我的城市 · 新城市`}</button><button id="expand-open" class="btn-text" title="${zh`查看和购买相邻的地块`}">${zh`⊞ 扩张地图`}</button><button id="go-free" class="btn-text" title="${zh`资金不限、设施全部解锁、整张地图开放；转了就不能再转回`}">${zh`∞ 转为自由建造`}</button></div>
  <p class="note" id="expand-note"></p>
  <p class="note challenge-note" id="challenge-note" hidden></p>
+ <div id="challenge-share" hidden>
+  <div class="row challenge-code-row"><input id="challenge-share-code" type="text" readonly aria-label="${zh('挑战开局分享码')}"><button type="button" class="btn-text" id="copy-challenge-code">${zh('复制挑战码')}</button></div>
+  <p class="note" id="challenge-share-status" role="status"></p>
+ </div>
  <p class="note" id="save-note" title="${zh`城市会自动保存：每月底、改名、切换城市和离开页面时。`}">${zh`✓ 自动保存`}</p>
  <div class="row"><button id="export" class="btn-text" title="${zh`把当前城市导出为文件；换电脑时在新电脑「导入」`}">${zh`⇪ 导出`}</button><button id="import" class="btn-text" title="${zh`从文件导入，作为一座新城市加入列表`}">${zh`⇫ 导入`}</button><button id="shot" class="btn-text" title="${zh`拍照模式：挑时刻、季节、天气和画幅，存成明信片`}">${zh`⎙ 拍照`}</button></div>
  <label class="row export-album" title="${zh`照片会让文件变大一些（每张几十 KB）`}"><input type="checkbox" id="export-album"> ${zh`导出时带上成长相册`}</label>
@@ -120,6 +124,10 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div class="row preset-row" role="radiogroup" aria-label="${zh`新城市玩法`}"><span>${zh`玩法`}</span><label class="preset"><input type="radio" name="new-mode" value="build" checked>${zh`经营`}<small>${zh`¥20,000 起步`}</small></label><label class="preset"><input type="radio" name="new-mode" value="free">${zh`自由建造`}<small>${zh`资金不限`}</small></label><label class="preset"><input type="radio" name="new-mode" value="challenge">${zh`挑战`}<small>${zh`五张图`}</small></label></div>
  <div class="row preset-row challenge-row" id="challenge-row" role="radiogroup" aria-label="${zh`挑战地图`}" hidden><span>${zh`地图`}</span>${CHALLENGES.map((c,i)=>`<label class="preset"><input type="radio" name="new-challenge" value="${c.id}"${i===0?' checked':''}>${c.name}</label>`).join('')}</div>
  <p class="note challenge-line" id="challenge-line" hidden></p>
+ <div id="challenge-redeem" hidden>
+  <div class="row challenge-code-row"><input id="challenge-code" type="text" aria-label="${zh('挑战开局分享码')}" placeholder="${zh('粘贴挑战码')}" autocomplete="off" spellcheck="false" aria-describedby="challenge-code-status"><button type="button" class="btn-text" id="use-challenge-code">${zh('使用挑战码')}</button></div>
+  <p class="note" id="challenge-code-status" role="status"></p>
+ </div>
  <div class="row preset-row" id="preset-row" role="radiogroup" aria-label="${zh`新城市地形`}"><span>${zh`地形`}</span>${(['plain','valley','bay','terrace'] as const).map((k,i)=>`<label class="preset"><input type="radio" name="new-preset" value="${k}"${i===0?' checked':''}>${PRESET_LABEL[k]}<small>${PRESET_HINT[k]}</small></label>`).join('')}</div>
  <div class="choices"><button id="start-guided" class="btn primary">${zh`从一片空地开始`} <small>${zh`带新手引导`}</small></button><button id="start-demo" class="btn">${zh`先逛逛银杏街区`} <small>${zh`已经建好的示例`}</small></button></div></div>
  ${scenarioPicker()}</dialog>

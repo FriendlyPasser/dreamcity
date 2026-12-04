@@ -32,7 +32,7 @@ import { normalizeCityName, DEFAULT_CITY_NAME, DEMO_CITY_NAME, cityShown, CHALLE
 import { softById } from './events';
 import { SPEED_GLYPH, SPEED_LABEL, PAUSE_ICON, type Tool, type Layer } from './tools';
 import { createChallenge, startChallenge, challengeById } from './challenges';
-import { wireWelcome, pickedMode, pickedChallenge } from './challengeui';
+import { wireWelcome, wireChallengeShare, paintChallengeShare, resetChallengeCode, pickedMode, pickedChallenge } from './challengeui';
 import { createScenario, SCENARIOS } from './scenarios';
 import { paintScenario, pickedScenario, scenarioTabActive, wireScenarioUI } from './scenarioui';
 import type { Shown } from './scene';
@@ -161,7 +161,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  document.querySelectorAll<HTMLButtonElement>('.info-btn').forEach(b=>{const [kind,arg]=(b.dataset.info??'').split(':');if(!kind)return b.classList.add('static');b.onclick=kind==='panel'?()=>{view.sound.click();if(arg==='service')openServices(view.sim);else if(arg==='people')openPeople(view.city,view.sim,view.analysis,{id:view.selectedId,street:view.selectedStreet});else openIndustry(view.sim.monthStats);}:()=>{view.sound.click();actions.clearServicePreview();actions.setLayer(view.layer===arg?'none':arg as Layer,true);};});
  $('.city-pop').onclick=()=>{view.sound.click();openPeople(view.city,view.sim,view.analysis,{id:view.selectedId,street:view.selectedStreet});};
  $('#hud-money').onclick=()=>{view.sound.click();openDrawer('finance');};
- $('#btn-settings').onclick=()=>{view.sound.click();openDrawer('settings');};
+ $('#btn-settings').onclick=()=>{view.sound.click();if($('#drawer-settings').hidden)paintChallengeShare(view.city,view.sim);openDrawer('settings');};
  document.querySelectorAll('[data-close-drawer]').forEach(b=>(b as HTMLButtonElement).onclick=()=>closeDrawers());
  document.addEventListener('pointerdown',e=>{const t=e.target as Node;if(!(t instanceof Element))return;if(t.closest('.drawer')||t.closest('[aria-controls^="drawer-"]')||t.closest('dialog'))return;closeDrawers();});
  // Debug panel: ?debug on load, F3 toggles.
@@ -178,7 +178,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  async function openCities(readError=''){
   try{cityList=(await saveStore.listCities())??[];}catch(e){cityList=[];readError||=zh`读取城市列表失败：${saveErrorText(e)}。`;}
   showCityError(readError);
-  renderCities();newName.value='';
+  renderCities();newName.value='';resetChallengeCode();
   const first=!view.cityId;$('#welcome-close').hidden=first;$('#welcome-title').textContent=first?zh('欢迎来到梦城'):zh('我的城市');$('#welcome-intro').hidden=!first;
   if(!welcome.open)welcome.showModal();if(!cityList.length)newName.focus();
  }
@@ -216,7 +216,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
    view.hud.setDemo(false);playCity(city,sim);actions.selectTool('select');actions.status(SCENARIOS[id].goals[0].text);
   });
  };
- wireWelcome();wireScenarioUI();
+ wireWelcome();wireChallengeShare();wireScenarioUI();
  newName.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$(scenarioTabActive()?'#start-scenario':'#start-guided').click();}});
  $('#welcome-close').onclick=()=>welcome.close();
  // With no city yet the dialog stays: Esc is held back at keydown (Chrome lets a cancel event through without user activation),
