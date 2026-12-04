@@ -55,7 +55,7 @@ test('没有烟囱挑战：自动建设只划允许的区，并长出居民',asy
  await page.screenshot({path:test.info().outputPath('challenge-nosmoke.png')});
 });
 
-test('新城自动起步：无需手动铺路或水电，自动铺路划区并长出住宅',async({page,game})=>{
+test('新城自动起步：无需手动铺路或水电，自动铺路划区并长出住宅 @smoke',async({page,game})=>{
  await importAutoCity(game);const before=await mapCounts(game);await page.click('#auto-build');
  if(await game.speed()==='0')await page.click('[data-speed="1"]');
  await expect.poll(()=>mapCounts(game).then(s=>s.roads),{timeout:30000}).toBeGreaterThan(before.roads);

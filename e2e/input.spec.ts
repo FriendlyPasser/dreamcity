@@ -6,7 +6,7 @@ import { test, expect } from './fixtures';
 const camX = (game: any) => game.dc((d: any) => d.camera.x) as Promise<number>;
 async function still(game: any, ms = 400) { const a = await camX(game); await game.page.waitForTimeout(ms); return a === await camX(game); }
 
-test('WASD / 方向键平移，松开即停；修饰键组合不平移（#8 回归）', async ({ page, game }) => {
+test('WASD / 方向键平移，松开即停；修饰键组合不平移（#8 回归） @smoke', async ({ page, game }) => {
   await game.boot();
   await page.mouse.click(720, 300);
   const x0 = await camX(game);
@@ -81,7 +81,7 @@ test('空格：轻按暂停 / 继续，按住拖动平移且不改变速度', as
   await expect(grid).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('数字键切换工具，Esc 依次关闭建筑卡 / 抽屉，再回到浏览', async ({ page, game }) => {
+test('数字键切换工具，Esc 依次关闭建筑卡 / 抽屉，再回到浏览 @smoke', async ({ page, game }) => {
   await game.boot();
   await page.mouse.click(720, 300);
   await page.keyboard.press('2');

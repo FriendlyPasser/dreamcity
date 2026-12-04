@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, inside, viewport } from './fixtures';
 
 // #112 step 1: ledger modal, category drill-down sparklines, MTD, 6-month forecast, 1y/3y trends, and cash-depletion alert.
-test('财政账本面板：分类明细可展开、含本月进行中与预测、1年/3年趋势切换，在四端视口内完整可见 @layout', async ({ page, game }) => {
+test('财政账本面板：分类明细可展开、含本月进行中与预测、1年/3年趋势切换，在四端视口内完整可见 @layout @smoke', async ({ page, game }) => {
  await game.boot();
  await page.click('[data-speed="3"]');
  await page.waitForFunction(() => {
