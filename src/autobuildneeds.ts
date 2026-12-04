@@ -32,8 +32,9 @@ export type AutoCtx = {
 };
 type Chore = (city: City, sim: SimState) => Edit | undefined;
 
-// #270: from year 3, cash above RICH_HEAL may carry a small monthly deficit for coverage, as long as it lasts
-// RICH_HEAL_MONTHS. Earlier cash is the starting grant, not savings: spending it at a loss sent bay-2 into austerity.
+// #270: from year 3, cash above RICH_HEAL may build coverage while the month runs a deficit no deeper than the cash above
+// RICH_HEAL spread over RICH_HEAL_MONTHS; healRunway below still demands 12 months of the deficit after the build's own
+// upkeep. Earlier cash is the starting grant, not savings: spending it at a loss sent bay-2 into austerity.
 const RICH_HEAL = 10000, RICH_HEAL_MONTHS = 36, RICH_HEAL_DAY = 1080;
 const SPARE = 1500, KEEP = 50, MAX_AUTO_LOANS = 2, RETRY_DAYS = 30, LOW_COVER = .2, MIN_UNCOVERED = 4;
 const RICH = 40000, POOR = 3000, FUND_SURPLUS = 300, LEAN_BUDGET = .8, MAX_TAX = BASE_TAX+4, MIN_TAX = BASE_TAX-2, RICH_BUDGET = 1.2;

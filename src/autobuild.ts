@@ -105,11 +105,11 @@ function waitingLots(city:City,sim:SimState,a:AnalysisView){
  for(let i=0;i<n*n;i++){const z=city.zones[i] as Zone;if(z && !city.cells[i] && !city.roads[i] && !lotBlock(city,a,sim,i))out[BASE_ZONE[z]]++;}
  return out;
 }
-function zoneFor(city:City,sim:SimState,a:AnalysisView,z:Zone,i:number,strategy:AutoBuildStrategy):Zone{
+function zoneFor(city:City,sim:SimState,a:AnalysisView,z:Zone,i:number,strategy:AutoBuildStrategy,holdHomes=false):Zone{
  if(z===1 && strategy==='low-medium')return zoneRule(sim,4)?1:residentialDensity(city,i);
  if(z===1 && sim.pop<MIXED_DENSITY_POP)return 1;
  if(z===1){const v=a.landValue[i];return v>HIGH_VALUE && canUse(sim,'tower') && !zoneRule(sim,5)?5:v<LOW_VALUE && !zoneRule(sim,4)?4:1;}
- if(z===2 && demandOf(sim.demand,1)>GROW_MIN_DEMAND && residentialDensity(city,i)===1 && !zoneRule(sim,6))return 6;
+ if(z===2 && !holdHomes && demandOf(sim.demand,1)>GROW_MIN_DEMAND && residentialDensity(city,i)===1 && !zoneRule(sim,6))return 6;
  return z;
 }
 // The block to buy next: beside the open land, most dry land, nearest the town.
@@ -265,7 +265,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
    const {z,best}=site;
    if(strategy==='green'){const park=pocketPark(city,sim,land,unsafeHome,reserve,distance);if(park)return {edit:park};}
    const x=best%n,y=(best/n)|0;
-   const chosen = zoneFor(city,sim,a,z,best,strategy);
+   const chosen = zoneFor(city,sim,a,z,best,strategy,holdHomes);
    if (z === 1 && sim.pop >= MIXED_DENSITY_POP && chosen !== 4) {
     recordSkip(city, 'zone:4', { kind: 'condition', code: 'landValueMin', have: Math.round(a.landValue[best] * 1000) / 1000, need: LOW_VALUE });
    }
@@ -285,6 +285,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  if(cleared)return {edit:cleared};
  // Land zoned for what nobody wants (its demand at or below the growth threshold) and still empty goes to a zone that is wanted.
  if(!needsUtility)for(const z of zones){
+  if(holdHomes && housesPeople(z))continue;
   const unsafe=unsafeFor(z),idle=(i:number)=>{
    const w=city.zones[i] as Zone;
    return !!w && BASE_ZONE[w]!==BASE_ZONE[z] && !city.cells[i] && !city.roads[i] && demandOf(sim.demand,w)<=GROW_MIN_DEMAND
@@ -295,7 +296,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
    if(i%n===n-1 || !idle(i) || !idle(i+1) || !idle(i+n) || !idle(i+n+1))continue;
    const d=distance(i%n+.5,((i/n)|0)+.5);if(d<score){score=d;best=i;}
   }
-  if(best>=0){const x=best%n,y=(best/n)|0;return {edit:{t:'zone',z:zoneFor(city,sim,a,z,best,strategy),a:{x,y},b:{x:x+1,y:y+1}}};}
+  if(best>=0){const x=best%n,y=(best/n)|0;return {edit:{t:'zone',z:zoneFor(city,sim,a,z,best,strategy,holdHomes),a:{x,y},b:{x:x+1,y:y+1}}};}
  }
  const more=expansion(city,sim,spare(ctx),distance) ?? bridgeRoad(city,sim,roads,empty,reserve);
  if(more)return {edit:more};
