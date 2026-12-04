@@ -22,51 +22,50 @@ async function freeLot(game: any, page: any) {
 }
 
 test('暂停时放置设施会播放长出和落地，拆除会下沉淡出并扬尘', async ({ page, game }, info) => {
+  await page.clock.install();
   await game.boot();
   await page.mouse.click(720, 300); await page.keyboard.press('Space');
   await expect.poll(() => game.speed()).toBe('0');
   const at = await freeLot(game, page);
   await game.look(at.x, at.y, 1.6);
+  await game.settled();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 30_000);
+  const visibleBefore = await game.dc(d => d.visible);
   const placed = await page.evaluate(p => (window as any).dreamcity.act({ t: 'service', kind: 'park', p }), at);
   expect(placed, placed.msg ?? 'park placement').toMatchObject({ ok: true });
-  await expect.poll(() => game.dc((d: any) => d.growth.rising)).toBeGreaterThan(0);
-  const mid = await page.evaluate(() => new Promise<any>(ok => {
-    const d = () => (window as any).dreamcity, t0 = performance.now(), s = { rising: 0, puffs: 0 };
-    const f = () => { const g = d().growth; s.rising = Math.max(s.rising, g.rising); s.puffs = Math.max(s.puffs, g.puffs); if (performance.now() - t0 < 900) requestAnimationFrame(f); else ok(s); };
-    requestAnimationFrame(f);
-  }));
-  expect(mid.rising).toBeGreaterThan(0);
-  expect(mid.puffs).toBeGreaterThan(0);
-  await expect.poll(() => game.dc((d: any) => d.growth.rising), { timeout: 8_000 }).toBe(0);
+  await page.clock.fastForward(100);
+  expect(await game.dc(d => d.growth.rising)).toBeGreaterThan(0);
+  await page.clock.fastForward(1200);
+  const landed = await game.dc(d => d.growth);
+  expect(landed.puffs).toBeGreaterThan(0);
+  expect(landed.rising).toBe(0);
   await page.screenshot({ path: info.outputPath('placed-park.png') });
 
   const id = await page.evaluate(p => (window as any).dreamcity.tile(p.x, p.y).building, at);
   expect(id).toBeTruthy();
-  const puffs0 = await game.dc((d: any) => d.growth.landings);
-  const midDemolish = await page.evaluate(async (bid: number) => {
-    const d = () => (window as any).dreamcity;
-    const r = d().act({ t: 'erase', id: bid });
-    const shots: { departing: number; alpha: number | null; landings: number }[] = [];
-    const t0 = performance.now();
-    await new Promise<void>(ok => {
-      const f = () => {
-        const pose = d().departingPose(bid);
-        shots.push({ departing: d().cityMotion.departing, alpha: pose ? pose.alpha : null, landings: d().growth.landings });
-        if (performance.now() - t0 < 400) requestAnimationFrame(f); else ok();
-      };
-      requestAnimationFrame(f);
-    });
-    return { ok: r.ok, shots };
+  const erase = await page.evaluate((bid: number) => {
+    const d = (window as any).dreamcity;
+    return { ok: d.act({ t: 'erase', id: bid }).ok, pose: d.departingPose(bid) };
   }, id);
-  expect(midDemolish.ok).toBe(true);
-  expect(midDemolish.shots.some(s => s.departing > 0), 'a mid-sink frame exists').toBe(true);
-  expect(midDemolish.shots.some(s => s.alpha !== null && s.alpha < 1), 'the building fades while sinking').toBe(true);
-  expect(Math.max(...midDemolish.shots.map(s => s.landings))).toBeGreaterThan(puffs0);
-  await expect.poll(() => game.dc((d: any) => d.cityMotion.departing), { timeout: 4_000 }).toBe(0);
+  expect(erase.ok).toBe(true);
+  expect(erase.pose).not.toBeNull();
+  await page.clock.fastForward(150);
+  const mid = await page.evaluate((bid: number) => {
+    const d = (window as any).dreamcity;
+    return { pose: d.departingPose(bid), landings: d.growth.landings };
+  }, id);
+  expect(mid.pose, 'a mid-sink frame exists').not.toBeNull();
+  expect(mid.pose.alpha, 'the building fades while sinking').toBeLessThan(erase.pose.alpha);
+  expect(mid.pose.y, 'the building sinks').toBeGreaterThan(erase.pose.y);
+  expect(mid.landings).toBeGreaterThan(landed.landings);
+  await page.clock.fastForward(150);
+  expect(await game.dc(d => d.cityMotion.departing)).toBe(0);
+  expect(await game.dc(d => d.visible), 'no demolished sprite remains').toBe(visibleBefore);
   expect((await game.tile(at.x, at.y)).building).toBeFalsy();
 });
 
 test('拖出的道路沿路径一格一格出现，整段在 300ms 内铺完', async ({ page, game }) => {
+  await page.clock.install();
   await game.boot();
   await page.mouse.click(720, 300); await page.keyboard.press('Space');
   await expect.poll(() => game.speed()).toBe('0');
@@ -80,24 +79,14 @@ test('拖出的道路沿路径一格一格出现，整段在 300ms 内铺完', a
   expect(stretch, 'a 4-tile clear stretch').not.toBeNull();
   const roadAt = stretch!;
   await game.look(roadAt.x + 1.5, roadAt.y, 1.6);
-  const shots = await page.evaluate(async ({ x, y }) => {
-    const d = () => (window as any).dreamcity;
-    const r = d().act({ t: 'road', a: { x, y }, b: { x: x + 3, y } });
-    const seen: number[] = [];
-    const t0 = performance.now();
-    await new Promise<void>(ok => {
-      const f = () => {
-        seen.push([0, 1, 2, 3].filter(i => d().roadShown(x + i, y) > 0).length);
-        if (performance.now() - t0 < 350) requestAnimationFrame(f); else ok();
-      };
-      requestAnimationFrame(f);
-    });
-    return { ok: r.ok, seen };
-  }, roadAt);
-  expect(shots.ok).toBe(true);
-  const seen = shots.seen;
-  expect(Math.min(...seen), 'some frames show a partial stretch').toBeLessThan(4);
-  expect(Math.max(...seen)).toBe(4);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 30_000);
+  const laid = await page.evaluate(({ x, y }) => (window as any).dreamcity.act({ t: 'road', a: { x, y }, b: { x: x + 3, y } }), roadAt);
+  expect(laid, laid.msg).toMatchObject({ ok: true });
+  const shown = () => page.evaluate(({ x, y }) => [0, 1, 2, 3].map(i => (window as any).dreamcity.roadShown(x + i, y) > 0), roadAt);
+  await page.clock.fastForward(100);
+  expect(await shown()).toEqual([true, true, false, false]);
+  await page.clock.fastForward(200);
+  expect(await shown()).toEqual([true, true, true, true]);
   for (let i = 0; i < 4; i++) expect((await game.tile(roadAt.x + i, roadAt.y)).road).toBeTruthy();
 });
 
