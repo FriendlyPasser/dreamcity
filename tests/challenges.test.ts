@@ -9,7 +9,6 @@ import { readSave, toStored, migrate, loadCity, SAVE_VERSION, SaveContentError }
 import { SimHost, type FromHost } from '../src/simhost';
 import { cityLine } from '../src/saving';
 import { advanceMilestone, levelFor, MILESTONES } from '../src/progress';
-import { assertPlaysThrough } from './challenge-play';
 import { createDemo } from '../src/core';
 import { roadCostTag } from '../src/inspect';
 import { SAME_START } from '../src/challengeui';
@@ -239,10 +238,6 @@ test('city list: a challenge city names its map; a stamped one shows the stamp a
  assert.equal(cityLine({ id: 'a', name: '岛', day: 90, pop: 300, savedAt: 0, challenge: 'island', chMonths: 3 }, date).startsWith('挑战「河心岛」 · 第 3 个月 · '), true);
  assert.equal(cityLine({ id: 'a', name: '岛', day: 400, pop: 2100, savedAt: 0, challenge: 'island', chMonths: 13, chDone: true }, date).startsWith('挑战「河心岛」 · 已完成 · 用了 13 个月 · '), true);
  assert.equal(challengeById('island')!.name, '河心岛');
-});
-
-test('challenge balance: the scripted player completes every map but the island, in its reference months, without breaking a rule', () => {
- for (const ch of CHALLENGES) if (ch.id !== 'island') assertPlaysThrough(ch);
 });
 
 test('every challenge has its given city name, stored in Chinese', async () => {

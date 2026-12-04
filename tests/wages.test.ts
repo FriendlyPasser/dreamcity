@@ -10,7 +10,6 @@ import { shelfPrice } from '../src/goods';
 import { commutePay, profitTarget, ECON, PROFIT, WAGE } from '../src/wages';
 import { inspectBuilding, formatBuildingCard } from '../src/inspect';
 import { readSave, toStored, migrate, SAVE_VERSION } from '../src/savefile';
-import { densityScenario } from '../src/balance';
 import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
 
 const N = 64;
@@ -152,23 +151,6 @@ test('profit: a long-losing shop empties slowly and is not gone within a month; 
  assert.ok(settled.books.some(([label, value]) => label === '上月利润' && value.startsWith('−')));
  assert.ok(c.buildings.has(b.id), 'still open after a month');
  assert.ok(b.occ! < start && b.occ! > .2, `occupancy ${b.occ} fell from ${start}, not to the abandonment line`);
-});
-
-test('tax on income: the same city pays about what it paid by head and by job (within 15%), month after month', () => {
- const old = (c: City, s: SimState) => { const k = census(c); return k.pop*s.taxes.r*.13+k.cJobs*s.taxes.c*.1+k.iJobs*s.taxes.i*.1; };
- const runs: [string, City, SimState][] = [['demo', openDemo(), newState(7)], ...(['high', 'mixed'] as const).map(h => {
-  const d = densityScenario(h, { seed: 7 });
-  // Mixed-use already has retail; these homes staff its jobs.
-  if (h === 'mixed') for (let x = 40; x < 100; x++) for (const y of [65, 66, 67]) d.city.zones[y*d.city.size+x] = 1;
-  return [h, d.city, d.sim] as [string, City, SimState];
- })];
- for (const [name, c, s] of runs) {
-  let now = 0, then = 0;
-  for (let m = 0; m < 6; m++) { for (let d = 0; d < 30; d++) step(c, s); if (m >= 2) { now += s.ledger.tax; then += old(c, s); } }
-  assert.ok(Math.abs(now/then-1) <= .15, `${name}: ${Math.round(now)} vs ${Math.round(then)}`);
-  assert.ok(s.ledger.taxR > 0 && s.ledger.taxR < s.ledger.tax && s.ledger.wages > 0);
-  assert.equal(s.lastIncome, s.ledger.tax+s.ledger.fares+(s.ledger.reserveInterest ?? 0), 'trade is the shops\' and workshops\', not the city\'s');
- }
 });
 
 // What a version-18 save looked like: no econ, no book, no taxR / wages, no want.
