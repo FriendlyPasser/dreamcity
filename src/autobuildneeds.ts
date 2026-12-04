@@ -642,7 +642,8 @@ export function freightRelief(c: AutoCtx): Edit | 'save' | undefined {
   if ('t' in at) return at;
   const siteFilter = on && ((p: Point) => { const r = c.access[p.y * c.n + p.x]; return r >= 0 && on(r); });
   const clear = () => clearForSite(c, 'depot', at.x, at.y, { siteFilter });
-  if (on && !facilitySite(c, 'depot', at.x, at.y, false, 0, undefined, siteFilter) && !facilitySite(c, 'depot', at.x, at.y, true, 0, undefined, siteFilter) && !clear()) continue;
+  // A lot that only lacks the cash still counts: build may pay for it in installments.
+  if (on && !facilitySite(c, 'depot', at.x, at.y, false, 0, undefined, siteFilter, true) && !facilitySite(c, 'depot', at.x, at.y, true, 0, undefined, siteFilter, true) && !clear()) continue;
   return build(c, 'depot', at.x, at.y, { coverHeal: true, unique: true, siteFilter, onNoSite: clear });
  }
 }
