@@ -31,7 +31,7 @@ Preconditions:
 
 ## Gotchas
 
-- A 城市小事 waiting for a choice (`sim.pendingEvent`), an open `<dialog>`, photo mode, a celebration, or the 扩张地图 view all hide the hint card until that is cleared. The last title may still sit in the hidden `#guide` element; `dreamcity.hints().active` is the real signal.
+- An open `<dialog>`, photo mode, a celebration, or the 扩张地图 view all hide the hint card until that is cleared. The last title may still sit in the hidden `#guide` element; `dreamcity.hints().active` is the real signal.
 - `browser open` on the demo (银杏街区) never shows these hints. Always use `new-city` (or a saved usual city).
 - While `sim.tutorial` is 0…6 the card is the novice guide, not a city hint. Skip or finish it first. `#guide-skip` means two different things: on the novice guide it is 跳过 and dismisses the whole tutorial; on a city hint it is 知道了 and only marks that one hint seen.
 - Only one hint is shown at a time, in priority order. A city that is also short of food and missing a bridge will show the earlier one first (道路要连着城外, then 扩张, then 食物, …, then 架桥).

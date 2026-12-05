@@ -34,6 +34,6 @@ Preconditions:
 
 - There is **no manual save button**; proofs that look for one are wrong.
 - City list labels may be `未命名街区` for guided starts. Disambiguate with `:not(.current)` plus unique row text, e.g. `li:not(.current):has-text("11 月") [data-open]`; read the rows first, because the date and pop in a row change while the city runs.
-- A reopened city with a pending 城市小事 opens `#event-dialog` at once, and it blocks clicks. Answer it with `click --selector '#event-dialog [data-choice]'` only when the dialog is open (a click while closed waits ~30s). The choice can change `money` vs the fingerprint; assert `list` / `day` / buildings first.
+- Save format 63 drops leftover 城市小事 fields (`pendingEvent`, `eventDay`, `eventRng`, `eventAt`, `eventOnce`, `eventLast`, and `traces`) when an older city is loaded. There is no `#event-dialog` to dismiss.
 - Reload proofs need a committed name (`cityName`) and a real navigation; CDP session survives soft reloads via `page.reload` only if you add that command — today prefer switch/reopen through the UI list.
 - Import does not confirm through `#confirm-dialog` when the outgoing city saves successfully: the current city is parked and the file becomes a new city in 我的城市. `#confirm-dialog` appears only if that outgoing save fails, with 重试 / 不保存，继续… / 取消，留在当前城市 (a second confirm asks 不保存就离开？).

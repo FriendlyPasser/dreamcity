@@ -18,7 +18,7 @@ A first-time visitor cannot dismiss `#welcome` (title 欢迎来到梦城) with E
 - Choose **先逛逛银杏街区** for the demo.
 - Open **设置 → ☰ 我的城市 · 新城市** later to start another city.
 - Click **跳过** on the guide card, or finish its steps.
-- 设置 → ✎ 新手引导 to reopen the guide. 玩法 → 挑战 hides 地形 and relabels the primary button 开始挑战 (no 7-step guide); see [challenge maps](./challenge-maps.md).
+- 设置 → ✎ 新手引导 to reopen the guide. 玩法 → 挑战 hides 地形, relabels the primary button 开始挑战 (no 7-step guide), and shows the 挑战开局分享码 row (`#challenge-redeem`); see [challenge maps](./challenge-maps.md).
 
 ## Driving it with control-dreamcity
 

@@ -22,7 +22,7 @@ Preconditions:
 
 - **Default is Chinese.** `click --selector '#btn-settings'`. `#lang` is `zh`; `document.documentElement.lang` is `zh-CN`; `#btn-settings` reads 设置. Screenshot `language/zh-settings.png`.
 - **Switch to English.** `select --selector '#lang' --value en` (the command waits for the reload and `dreamcity.ready`). `document.documentElement.lang` is `en`; `localStorage.dreamcity.lang` is `en`; `#btn-settings` reads Settings. Screenshot `language/en-settings.png`.
-- **Switch to 日本語.** Dismiss any `#event-dialog` or `#confirm-dialog` that opened after the reload, pause the sim, reopen 设置, then `select --selector '#lang' --value ja`. After ready, `document.documentElement.lang` is `ja`, `localStorage.dreamcity.lang` is `ja`, and `#btn-settings` reads 設定. Screenshot `language/ja-settings.png`.
+- **Switch to 日本語.** Pause the sim after the reload (speed resumes), dismiss `#confirm-dialog` if it opened, reopen 设置, then `select --selector '#lang' --value ja`. After ready, `document.documentElement.lang` is `ja`, `localStorage.dreamcity.lang` is `ja`, and `#btn-settings` reads 設定. Screenshot `language/ja-settings.png`.
 - **Switch back.** `select --selector '#lang' --value zh` and confirm 设置 and `lang=zh-CN`.
 - **Proof.** The three screenshots plus the `lang` / `localStorage` reads above.
 
@@ -33,4 +33,4 @@ Preconditions:
 - The language is chosen once per page load. Do not expect labels to change before the reload finishes.
 - Player-typed names stay as typed; English uses a Latin face, with the CJK face kept as fallback.
 - Do not treat `DREAMCITY_LANG` (unit tests / worker) as a browser proof path.
-- A language switch reloads the page. A pending 城市小事 can open `#event-dialog` after `dreamcity.ready` and intercept the next click (settings, `#lang`, tools). The sim also resumes at its previous speed. Dismiss or defer the dialog (Escape defers it) and pause before continuing. Month-end reports and album captions keep the language they were written in.
+- A language switch reloads the page. The sim resumes at its previous speed, so pause before continuing. Dismiss `#confirm-dialog` if it opened. Month-end reports and album captions keep the language they were written in.

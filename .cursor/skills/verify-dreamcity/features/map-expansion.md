@@ -37,5 +37,4 @@ Preconditions:
 
 - `window.dreamcity.setMilestone(n)` is an e2e test hook that skips the population requirement. Don't use it for a verification proof; reach the milestone by playing (or report `buy` as unreached with the pop you got to).
 - The city must be paused before you read money for the ¥4,000 delta, or a month end can land in between.
-- A reopened city can open `#event-dialog` (城市小事) at once, and it blocks every click. Only click `#event-dialog [data-choice]` when `document.querySelector("#event-dialog").open` is true — a click on a closed dialog waits ~30s and times out.
 - Hover only works on tiles that are on screen; `peek: null` usually means the tile is off the viewport.
