@@ -92,7 +92,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <div id="banner" role="status" hidden><small>${zh`里程碑`}</small><b id="banner-name"></b><span id="banner-line"></span><em id="banner-reward"></em><small id="banner-skip" hidden>${zh`点一下或按任意键跳过`}</small></div>
  <div class="notices"><div id="toast" role="status" hidden></div><div id="alerts" class="alerts" hidden aria-live="polite"></div></div>
  <div class="dock">
- <section class="tool-context" aria-label="${zh`当前工具`}"><div id="tool-context-head" class="tool-context-head"><b id="tool-name">${TOOL_INFO.select.label}</b><span id="tool-hint">${TOOL_INFO.select.hint}</span></div>
+ <section class="tool-context" aria-label="${zh`当前工具`}"><div id="tool-context-head" class="tool-context-head"><b id="tool-name">${TOOL_INFO.select.label}</b><span id="tool-hint">${TOOL_INFO.select.hint}</span><button type="button" id="services-toggle" class="btn-text" hidden aria-controls="services" aria-expanded="false">${zh`换设施 ▾`}</button></div>
  <div id="follow-card" hidden><div role="status"><span>${zh('跟拍漫游')}</span> <b></b></div><button type="button" class="btn-text">${zh('退出跟拍')} <kbd>Esc</kbd></button></div>
  <label id="installment-option" hidden><input id="installment-toggle" type="checkbox"> <span id="installment-price"></span></label>
  <div class="services densities" id="densities" hidden>${DENSITIES.map(([z,n,d])=>`<button class="tile" data-density="${z}" aria-pressed="false"><b><i class="swatch z${z}"></i>${n}</b><span>${d}</span></button>`).join('')}</div>

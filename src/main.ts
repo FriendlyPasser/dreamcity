@@ -382,7 +382,10 @@ function rotate(delta:-1|1){
 }
 function toggleGrid(){grid=!grid;const b=$('#grid');b.textContent=grid?zh('▦ 隐藏网格'):zh('▦ 网格');b.setAttribute('aria-pressed',String(grid));groundChunks.paintGround();}
 $('#grid').onclick=toggleGrid;
-function home(){follow.stop();finishCamera('takeover');const z=Math.min(.82,Math.max(.35,(innerWidth-80)/1250)),p=scenarioCenter(sim.scenario,city.size)??startView(city.size,city.land),w=iso(p.x,p.y);camera={...camera,x:innerWidth*.51-w.x*z,y:innerHeight*.50-w.y*z,zoom:z};render();}
+function home(){follow.stop();finishCamera('takeover');const z=Math.min(.82,Math.max(.35,(innerWidth-80)/1250)),p=scenarioCenter(sim.scenario,city.size)??startView(city.size,city.land),w=iso(p.x,p.y);
+ // Centred between the top bar and the dock row, so the folded 公共 panel above the dock leaves the start in view (#347).
+ const top=document.querySelector('.topbar')!.getBoundingClientRect().bottom,bottom=document.querySelector('.dock-row')!.getBoundingClientRect().top;
+ camera={...camera,x:innerWidth*.51-w.x*z,y:(top+bottom)/2-w.y*z,zoom:z};render();}
 $('#reset').onclick=home;
 
 const cityUI=CityUI({

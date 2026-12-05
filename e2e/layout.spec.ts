@@ -267,6 +267,7 @@ test('设施选项：大型客货运设施不重叠，末项可点 @layout', asy
   await page.click('#start-new');
   await pause(game);
   await game.dc(d => d.setMilestone(8));
+  await game.tool('service');
   await page.click('[data-size="large"]');
   const context = page.locator('.tool-context');
   for (const selector of ['.toolbar', '#hud-money', '.city-box', '.demand-box']) {
@@ -300,4 +301,25 @@ test('底栏保留人口与城市进度，不再显示居民任务 @layout', asy
  await expect(page.locator('#wish-btn, #wish-count, #wish-list, [data-wish]')).toHaveCount(0);
  await expect(page.locator('.dock')).not.toContainText('心愿');
  expect(await game.dc(d => Object.keys(d.sim).filter(k => /wish/i.test(k)))).toEqual([]);
+});
+
+test('新城市：不挪镜头，大道两侧紧挨路的格子各点一下就放上水电站 @smoke @layout', async ({ page, game }) => {
+  await game.boot();
+  await game.newCity();
+  await expect(page.locator('[data-service="utility"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#services')).toBeHidden();
+  const plants = () => game.dc(d => d.list().filter((b: any) => b.kind === 'utility').length);
+  const { x, c } = await game.dc(d => {
+    const c = d.mapSize/2;
+    let x = 0, gap = Infinity;
+    for (let i = c-34; i < d.mapSize; i++) { const g = Math.abs(d.screenOf(i, c).x-innerWidth/2); if (g < gap) { gap = g; x = i; } }
+    return { x, c };
+  });
+  for (const [i, y] of [[1, c-2], [2, c+1]]) {
+    const p = await game.screenOf(x, y);
+    const onMap = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.tagName === 'CANVAS', [p.x, p.y]);
+    expect(onMap, `(${x}, ${y}) is not covered by the panel`).toBe(true);
+    await game.clickTile(x, y);
+    await expect.poll(plants, `plant ${i} placed by one click at (${x}, ${y})`).toBe(i);
+  }
 });

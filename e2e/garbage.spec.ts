@@ -26,8 +26,8 @@ test('垃圾：分类、预算、图层、四种设施与卡片 @layout',async({
  await expect.poll(()=>game.dc(d=>d.sim.cityName)).toBe('清晨收运町');await game.settled();
  await page.waitForFunction(()=>{const d=(window as any).dreamcity;if(document.querySelector('[data-speed][aria-pressed="true"]'))document.querySelector<HTMLButtonElement>('[data-speed][aria-pressed="true"]')!.click();return d.worker.inFlight===0;});
  await game.tool('service');await page.click('[data-facility-group="garbage"]');
- for(const kind of ['garbage','landfill','incinerator','recycler']){const b=page.locator(`[data-service="${kind}"]`);await expect(b).toBeVisible();await expect(b).toBeEnabled();await expect(b).toContainText('免费');await b.click();await expect(b).toHaveAttribute('aria-pressed','true');}
- await expectClickable(page,['[data-facility-group]','#services [data-service]:not([hidden])'],'waste picker');
+ for(const kind of ['garbage','landfill','incinerator','recycler']){await game.tool('service');const b=page.locator(`[data-service="${kind}"]`);await expect(b).toBeVisible();await expect(b).toBeEnabled();await expect(b).toContainText('免费');await b.click();await expect(b).toHaveAttribute('aria-pressed','true');}
+ await game.tool('service');await expectClickable(page,['[data-facility-group]','#services [data-service]:not([hidden])'],'waste picker');
  await page.screenshot({path:info.outputPath('garbage-picker.png')});
  await page.click('#rail-power');const row=page.locator('[data-svc="garbage"]');await row.scrollIntoViewIfNeeded();
  for(const label of ['产生','收运','处理','站内暂存','填埋剩余','再生木材','再生零件','余热水电'])await expect(row).toContainText(label);

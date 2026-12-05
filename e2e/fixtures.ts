@@ -48,7 +48,12 @@ export class Game {
   }
   async clickTile(x: number, y: number) { const p = await this.screenOf(x, y); await this.page.mouse.click(p.x, p.y); }
   // Toolbar buttons toggle (a second click goes back to browse), so only click when the tool is not already on.
-  async tool(name: string) { const b = this.page.locator(`[data-tool="${name}"]`); if (await b.getAttribute('aria-pressed') !== 'true') await b.click(); await expect(this.page.locator(`[data-tool="${name}"]`)).toHaveAttribute('aria-pressed', 'true'); }
+  // For 公共 the facility grid is opened as well: it folds away once a facility is picked (#347).
+  async tool(name: string) {
+    const b = this.page.locator(`[data-tool="${name}"]`); if (await b.getAttribute('aria-pressed') !== 'true') await b.click(); await expect(b).toHaveAttribute('aria-pressed', 'true');
+    if (name === 'service' && await this.page.locator('#services-toggle').getAttribute('aria-expanded') === 'false') await this.page.click('#services-toggle');
+    if (name === 'service') await expect(this.page.locator('#services')).toBeVisible();
+  }
   async newCity() {
     await this.openSettings(); await this.page.click('#cities');
     await this.page.click('#start-new');

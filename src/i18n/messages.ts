@@ -1048,6 +1048,8 @@ const messages = {
   "再过 {0} 天是{1}。{2}越多，越热闹。": { en: "{1} is {0} {0:day} away. The more {2}, the livelier it'll be.", ja: "{0}日は{1}です。{2}は、もっと暑い日です。" },
   "没有水电": { en: "No power & water", ja: "電気がない" },
   "空置 / 废弃边缘": { en: "Empty / about to be abandoned", ja: "空置 / 捨てられた辺" },
+  "换设施 ▾": { en: "Change ▾", ja: "施設を変える ▾" },
+  "收起 ▴": { en: "Hide ▴", ja: "たたむ ▴" },
   "知道了": { en: "Got it", ja: "分かってる" },
   "知道了，不再提示这条": { en: "Got it, don't show this again", ja: "了解、このヒントを非表示" },
   "城市提示": { en: "City tip", ja: "都市への提示" },

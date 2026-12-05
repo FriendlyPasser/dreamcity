@@ -425,16 +425,3 @@ test('情景提示：孤立街区触发「道路要连着城外」，点「带�
   await expect.poll(() => game.dc(d => d.hints().active), { timeout: 15_000 }).toBe('outside');
   await expect(page.locator('#guide')).toBeVisible();
 });
-
-test('新城市：水电站点在大道任一侧紧挨路的格子上，一次就放上 @smoke', async ({ page, game }) => {
-  await game.boot();
-  await game.newCity();
-  await game.look(106, 127, 1.4);
-  await expect(page.locator('[data-service="utility"]')).toHaveAttribute('aria-pressed', 'true');
-  const plants = () => game.dc(d => d.list().filter((b: any) => b.kind === 'utility').map((b: any) => [b.x, b.y]));
-  await game.clickTile(104, 126);
-  await expect.poll(plants).toEqual([[104, 125]]);
-  await game.look(114, 133, 1.4);
-  await game.clickTile(110, 129);
-  await expect.poll(plants).toEqual([[104, 125], [110, 129]]);
-});

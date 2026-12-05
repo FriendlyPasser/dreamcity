@@ -23,7 +23,7 @@ test('对外客运：贴边拒绝、火车站和撤销、游客、双岸码头�
  expect((await game.tile(1, 111)).kind).toBe('station');
  await expect(page.locator('#tourists')).toHaveText('岗位');
  await expect(page.locator('#jobs')).not.toContainText('/');
- await page.click('[data-service="pier"]'); await game.look(12, 114, 1.7);
+ await game.tool('service'); await page.click('[data-service="pier"]'); await game.look(12, 114, 1.7);
  await game.clickTile(8, 110); await game.settled();
  await game.look(21, 114, 1.7); await game.clickTile(17, 110); await game.settled();
  expect((await game.tile(8, 110)).kind).toBe('pier'); expect((await game.tile(17, 110)).kind).toBe('pier');
