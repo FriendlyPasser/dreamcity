@@ -15,7 +15,7 @@ The milestone's album picture ([Growth album](./album.md)) is taken when the pul
 
 ## How to get to it (user POV)
 
-- Grow a city past a milestone (a new guided city reaches 小村 at 50 residents) and leave the mouse alone for 5 seconds.
+- Grow a city past a milestone (a new city reaches 小村 at 50 residents) and leave the mouse alone for 5 seconds.
 - Click anywhere, scroll or press a key to skip.
 - Turn on the OS "reduce motion" setting: only the banner appears.
 
@@ -30,7 +30,7 @@ Preconditions: healthy doctor. **`browser open --query "?celebrate"`**: the harn
 
 ## Gotchas
 
-- Harness commands that click, drag or press keys skip a running celebration (goals reached during the guided build start small ones). Wait for the one you want before acting.
+- Harness commands that click, drag or press keys skip a running celebration (goals reached during the build start small ones). Wait for the one you want before acting.
 - Several milestones passed in one step get one celebration and all their pictures.
 - A milestone during a small celebration upgrades it; a small one during a milestone only adds sparkle.
 - Switching city cancels a celebration and drops pictures not yet taken.
