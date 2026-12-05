@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createEmpty } from '../src/core';
 import { newState, upgradeState, step, dateLabel } from '../src/sim';
 import { seasonOf, monthOf, daylight, weatherOf, DAY_SECONDS } from '../src/seasons';
-import { MILESTONES, TUTORIAL, advanceMilestone, counts, floorCap, isUnlocked, levelFor } from '../src/progress';
+import { MILESTONES, advanceMilestone, floorCap, isUnlocked, levelFor } from '../src/progress';
 test('calendar opens in September and seasons follow the months', () => {
  assert.equal(dateLabel(0), '建城第 1 年 · 9 月 1 日'); assert.equal(seasonOf(0), 'autumn');
  assert.equal(monthOf(120), 0); assert.equal(seasonOf(120), 'winter'); assert.equal(dateLabel(360), '建城第 2 年 · 9 月 1 日');
@@ -34,7 +34,6 @@ test('milestones advance once, pay rewards and unlock services in order', () => 
 test('old saves keep the milestone their population earned', () => {
  assert.equal(upgradeState({ day: 40, pop: 160 }).milestone, 2);
  assert.equal(upgradeState({ day: 40, pop: 160, milestone: 1 }).milestone, 1);
- assert.equal(upgradeState({}).tutorial, -1);
 });
 test('buildings stay at three floors until the 街区 milestone', () => {
  const c = createEmpty(128), s = newState(3);
@@ -42,16 +41,4 @@ test('buildings stay at three floors until the 街区 milestone', () => {
  c.place('utility', 34, 61); c.place('park', 50, 61); c.place('park', 80, 61);
  for (let i = 0; i < 720; i++) { const r = step(c, s); if (s.milestone < 3) for (const b of r.upgraded) assert.ok(b.floors <= 3, `${b.floors} floors at milestone ${s.milestone}`); }
  assert.ok(s.milestone >= 1, 'a two-year strip town reaches at least 小村');
-});
-test('the tutorial walks a fresh map from utility plant to 小村', () => {
- const c = createEmpty(128), s = { pop: 0, milestone: 0 };
- const at = () => { let k = 0; while (k < TUTORIAL.length && TUTORIAL[k].done(counts(c), s)) k++; return k; };
- assert.equal(at(), 0);
- c.place('utility', 60, 61); assert.equal(at(), 1);
- for (let y = 55; y < 63; y++) c.roads[y*128+70] = 1; assert.equal(at(), 2);
- for (let y = 55; y < 61; y++) for (const x of [68, 69]) c.zones[y*128+x] = 1; assert.equal(at(), 3);
- for (let y = 55; y < 58; y++) for (const x of [71, 72]) { c.zones[y*128+x] = 2; c.zones[(y+4)*128+x] = 3; } assert.equal(at(), 4);
- s.pop = 25; assert.equal(at(), 5);
- c.place('park', 66, 56); assert.equal(at(), 6);
- s.milestone = 1; assert.equal(at(), TUTORIAL.length);
 });

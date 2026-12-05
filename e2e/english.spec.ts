@@ -46,7 +46,7 @@ async function clipped(page: Page, roots: string[]) {
   }, roots);
 }
 
-test('English: welcome dialog and tutorial show no Chinese and fit the viewport @layout', async ({ page, game }) => {
+test('English: welcome dialog and a new city show no Chinese and fit the viewport @layout', async ({ page, game }) => {
   await english(page);
   await game.boot({ welcome: true });
   expect(await page.evaluate(() => document.documentElement.lang)).toBe('en');
@@ -57,11 +57,10 @@ test('English: welcome dialog and tutorial show no Chinese and fit the viewport 
   const vp = viewport(page);
   expect(inside((await boxOf(page, ['#welcome']))[0], vp), 'welcome inside the viewport').toBe(true);
   if (vp.width === 1440) await page.screenshot({ path: 'test-results/en-welcome.png' });
-  await page.click('#start-guided');
+  await page.click('#start-new');
   await pause(game);
-  await expect(page.locator('#guide')).toBeVisible();
   expect(await cjk(page)).toEqual([]);
-  expect(await clipped(page, ['#guide', '.info-rail', '.toolbar', '.tool-context'])).toEqual([]);
+  expect(await clipped(page, ['.info-rail', '.toolbar', '.tool-context'])).toEqual([]);
 });
 
 test('English: job access and transit legends clear the rail and show the selected layer @layout', async ({ page, game }) => {

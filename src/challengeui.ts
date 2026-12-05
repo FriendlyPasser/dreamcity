@@ -12,7 +12,7 @@ const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySele
 export type NewMode = 'build' | 'free' | 'challenge';
 export const pickedMode = () => (document.querySelector<HTMLInputElement>('input[name="new-mode"]:checked')?.value ?? 'build') as NewMode;
 export const pickedChallenge = () => (document.querySelector<HTMLInputElement>('input[name="new-challenge"]:checked')?.value ?? 'island') as ChallengeId;
-const START_LABEL = zh('从一片空地开始 <small>带新手引导</small>'), CHALLENGE_LABEL = zh('开始挑战 <small>月份从今天算起</small>');
+const START_LABEL = zh('从一片空地开始'), CHALLENGE_LABEL = zh('开始挑战 <small>月份从今天算起</small>');
 // Every player who picks a map gets the same city, so months can be compared (no online board).
 export const SAME_START = zh('谁选这张图都是同一个开局，可以和朋友比谁用的月份少。');
 // The welcome dialog: 挑战 swaps the terrain row for the map row and says what the picked map asks.
@@ -21,7 +21,7 @@ function syncWelcome() {
  $('#challenge-row').hidden = !on; $('#challenge-line').hidden = !on; $('#preset-row').hidden = on;
  $('#challenge-redeem').hidden = !on;
  $('#challenge-line').textContent = on ? zh`${ch.line}目标：${ch.goal}${SAME_START}` : '';
- $('#start-guided').innerHTML = on ? CHALLENGE_LABEL : START_LABEL;
+ $('#start-new').innerHTML = on ? CHALLENGE_LABEL : START_LABEL;
 }
 function codeStatus(message = '', invalid = false) {
  $('#challenge-code-status').textContent = message;

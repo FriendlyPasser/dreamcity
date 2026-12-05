@@ -42,10 +42,9 @@ for (const [locale, label] of [['zh-CN', '语言'], ['ja-JP', '言語'], ['en-US
       await expect(page.locator('#welcome')).toBeVisible();
       expect(inside((await boxOf(page, ['#welcome']))[0], viewport(page))).toBe(true);
       await expectReadable(page, ['#welcome']);
-      await page.click('#start-guided');
+      await page.click('#start-new');
       await pause(game);
-      await expect(page.locator('#guide')).toBeVisible();
-      await expectReadable(page, ['.topbar', '.info-rail', '.toolbar', '.tool-context', '.city-box', '.demand-box', '#guide']);
+      await expectReadable(page, ['.topbar', '.info-rail', '.toolbar', '.tool-context', '.city-box', '.demand-box']);
       if (locale === 'ja-JP') {
         const rail = page.locator('#rail-bus');
         const tip = rail.locator('.info-tip');
@@ -242,23 +241,13 @@ test('建筑卡：点击建筑弹出，不挡工具栏，Esc 关闭 @layout @smo
   await expect(card).toBeHidden();
 });
 
-test('新手引导：引导卡不挡工具栏和信息栏，打开设施选项后仍可见 @layout', async ({ page, game }) => {
+test('城市提示卡不挡工具栏和信息栏 @layout', async ({ page, game }) => {
   await game.boot({ welcome: true });
   await expect(page.locator('#welcome')).toBeVisible();
-  await page.click('#start-guided');
+  await page.click('#start-new');
   await pause(game);
-  const guide = page.locator('#guide');
-  await expect(guide).toBeVisible();
-  await expect(page.locator('#guide-title')).not.toBeEmpty();
+  await expect(page.locator('#guide')).toBeHidden();
   const vp = viewport(page);
-  for (const step of ['initial', 'service options open']) {
-    if (step !== 'initial') { await game.tool('service'); await expect(page.locator('#services')).toBeVisible(); }
-    const [g, ...others] = await boxOf(page, ['#guide', '.toolbar', '.info-rail', '#hud-money', '.tool-context']);
-    expect(inside(g, vp), `guide inside the viewport (${step})`).toBe(true);
-    for (const o of others) expect(overlaps(g, o), `guide × ${o.s} (${step})`).toBe(false);
-    await expectClickable(page, ['[data-tool]', '#guide-skip'], step);
-  }
-  await page.click('#guide-skip');
   await game.tool('select');
   await game.dc(d => {
     d.act({ t: 'road', a: { x: 102, y: 102 }, b: { x: 108, y: 102 }, level: 1 });
@@ -272,24 +261,18 @@ test('新手引导：引导卡不挡工具栏和信息栏，打开设施选项�
   await expectClickable(page, ['[data-tool]', '#guide-skip', '#guide-go'], 'contextual hint');
 });
 
-test('设施选项：长引导与大型客货运设施不重叠，滚动可达末项 @layout', async ({ page, game }) => {
+test('设施选项：大型客货运设施不重叠，末项可点 @layout', async ({ page, game }) => {
   test.skip(viewport(page).width > 760 && viewport(page).height > 720, 'compact picker viewports');
   await game.boot({ welcome: true });
-  await page.click('#start-guided');
+  await page.click('#start-new');
   await pause(game);
   await game.dc(d => d.setMilestone(8));
   await page.click('[data-size="large"]');
-  await page.locator('#guide-body').evaluate(e => { e.textContent = '先沿着大道规划城市，让居民能走到公共设施。'.repeat(5); });
   const context = page.locator('.tool-context');
-  await expect.poll(async () => {
-    const [g, c] = await boxOf(page, ['#guide', '.tool-context']);
-    return c.y - g.y - g.height;
-  }).toBeGreaterThanOrEqual(11);
   for (const selector of ['.toolbar', '#hud-money', '.city-box', '.demand-box']) {
     const [c, b] = await boxOf(page, ['.tool-context', selector]);
     expect(overlaps(c, b), `picker × ${selector}`).toBe(false);
   }
-  await expect.poll(() => context.evaluate(e => e.scrollHeight > e.clientHeight)).toBe(true);
   const tiles = page.locator('#services [data-service]:not([hidden])');
   await expect(page.locator('[data-service="station"]')).not.toHaveAttribute('hidden');
   await expect(page.locator('[data-service="depot"]')).not.toHaveAttribute('hidden');
@@ -298,7 +281,7 @@ test('设施选项：长引导与大型客货运设施不重叠，滚动可达�
     await expect(page.locator(`[data-service="${kind}"]`)).toBeEnabled();
   }
   await tiles.last().scrollIntoViewIfNeeded();
-  await expectClickable(page, [`[data-service="${await tiles.last().getAttribute('data-service')}"]`, '[data-tool]', '#guide-skip']);
+  await expectClickable(page, [`[data-service="${await tiles.last().getAttribute('data-service')}"]`, '[data-tool]']);
   await expect(context).toBeInViewport();
   await page.setViewportSize({ width: 568, height: 320 });
   await expect.poll(async () => {

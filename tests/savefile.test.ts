@@ -51,7 +51,7 @@ test('export → import gives back the same city and state, and both replay the 
 });
 
 test('version 1 saves migrate: old 128 map is centred, missing later fields get defaults, density / mixed buildings survive', () => {
- // A pre-M5 save: no size (128×128), sim without taxes, ledger, milestone or tutorial, saved before the container existed.
+ // A pre-M5 save: no size (128×128), sim without taxes, ledger or milestone, saved before the container existed.
  const c = new City(LEGACY_SIZE);
  for (let x = 10; x < 30; x++) c.roads[20*LEGACY_SIZE+x] = 1;
  c.place('cottage', 10, 18); c.place('highrise', 12, 18, 0, 0, { w: 2, d: 2, floors: 6 }); c.place('mixed', 14, 18); c.place('home', 16, 18);
@@ -65,7 +65,7 @@ test('version 1 saves migrate: old 128 map is centred, missing later fields get 
  assert.equal(city.roads[(20+o)*MAP_SIZE+10+o], 1);
  assert.deepEqual([...city.buildings.values()].map(b => [b.kind, b.x-o, b.y-o, b.floors]), [['cottage', 10, 18, 1], ['highrise', 12, 18, 6], ['mixed', 14, 18, 2], ['home', 16, 18, 2]]);
  assert.equal(city.zones[(18+o)*MAP_SIZE+14+o], 6);
- assert.deepEqual(g.sim.taxes, newState().taxes); assert.equal(g.sim.milestone, 2, 'milestone from population'); assert.equal(g.sim.tutorial, -1);
+ assert.deepEqual(g.sim.taxes, newState().taxes); assert.equal(g.sim.milestone, 2, 'milestone from population');
  assert.equal(g.sim.money, 1234);
  // A JSON-ish legacy object with plain arrays still loads.
  const plain = { city: { ...c.serialize(), roads: [...c.roads], zones: [...c.zones] }, sim: oldSim, savedAt: 1 };
@@ -189,6 +189,15 @@ test('save 62 → 63: a pending city event and its traces are dropped, everythin
  Object.assign(old.sim, events);
  const back = readSave(old);
  for (const k of Object.keys(events)) assert.equal(k in back.sim, false, k);
+ assert.deepEqual(toStored(back), raw);
+});
+
+test('save 63 → 64: the tutorial step is dropped, everything else loads', () => {
+ const g = played(), raw = toStored(g);
+ const old = structuredClone(raw) as unknown as { version: number; sim: Record<string, unknown> };
+ old.version = 63; old.sim.tutorial = 2;
+ const back = readSave(old);
+ assert.equal('tutorial' in back.sim, false);
  assert.deepEqual(toStored(back), raw);
 });
 

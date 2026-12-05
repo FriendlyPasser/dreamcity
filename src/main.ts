@@ -147,7 +147,7 @@ const askKeep=()=>void persist().then(p=>{persistState=p;cityUI.renderPersist();
 const reportSave=(r:SaveReport)=>{if(r.ok)askKeep();const t=saveText(r,dateLabel);if(t)(r.ok?status:fail)(t);};
 const saves=new SaveManager(saveStore,dumpWorker,()=>ledger.loadSeq,reportSave);
 // Render-side interpolation between fixed ticks: HUD numbers ease from the previous day's values, new buildings grow in.
-const hud=Hud(markers,()=>({city,sim,analysis,tool,camera,cityVersion:scene.cityVersion,selectedId,selectedStreet,speed,lastSpeed,stress,expandView,photo:photoOn(),celebrating:celeb.active}),{
+const hud=Hud(markers,()=>({city,sim,analysis,tool,camera,cityVersion:scene.cityVersion,selectedId,selectedStreet,stress,expandView,photo:photoOn(),celebrating:celeb.active}),{
  sound,edit,autoSave:()=>saves.autoSave(),updateInstallmentOption:()=>toolsUI.updateInstallmentOption(),renderLines:()=>toolsUI.renderLines(),placeBuildingCard:()=>placeBuildingCard(),
  closeDrawers:()=>cityUI.closeDrawers(),locate:(spot,what)=>locate(spot,what),party:()=>party('small'),
  selectTool:t=>toolsUI.selectTool(t),selectService:k=>toolsUI.selectService(k),clearServicePreview:()=>toolsUI.clearServicePreview(),setLayer:(l,a)=>toolsUI.setLayer(l,a),setExpandView:on=>toolsUI.setExpandView(on)
@@ -346,7 +346,7 @@ const input=new Input({
   else if(!clearCutsOutside(city,d.start,c))toolsUI.act({t:'clear',a:d.start,b:c});
   else{const a=d.start;void cityUI.askChoice(zh('拆掉最后一个城外出入口？'),zh('这是最后一段通到地图边缘的道路。拆掉后没人能从城外搬进来，住宅会停止增长。'),[['cancel',zh('保留'),true],['ok',zh('仍然拆除')]]).then(k=>{if(k==='ok')toolsUI.act({t:'clear',a,b:c});});}}
  else if(tool==='tree'&&!moved)toolsUI.act(green<0?{t:'tree',p:c}:{t:'tree',p:c,decor:green});
- else if(tool==='service'&&!moved)toolsUI.act({t:'service',kind:serviceKind,p:c,installments:payInParts&&canInstall(sim,toolsUI.placementCost())});
+ else if(tool==='service'&&!moved)toolsUI.act({t:'service',kind:serviceKind,p:toolsUI.serviceAt(c),installments:payInParts&&canInstall(sim,toolsUI.placementCost())});
  else if(tool==='transit'&&d&&(transitMode==='lane'||transitMode==='tunnel'||transitMode==='track')){const [a,b]=screenL(toolsUI.clampCell(d.start),toolsUI.clampCell(c),camera.facing);toolsUI.act({t:transitMode,a,b});}
  else if(tool==='transit'&&!moved)toolsUI.transitClick(c,screen.x,screen.y);
  changed();toolsUI.showCostTag(null);},

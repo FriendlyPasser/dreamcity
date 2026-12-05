@@ -6,7 +6,7 @@ import { growthBlockers, type Spot } from './blockers';
 import { ROAD_LEVELS } from './roads';
 import { BRIDGE_EXTRA, expandLeft } from './terrain';
 import { expandRule } from './challenges';
-import { canUse, MILESTONES, unlockLevel, TUTORIAL } from './progress';
+import { canUse, MILESTONES, unlockLevel } from './progress';
 import { carCapacity } from './traffic';
 import { TRACK } from './transit';
 import type { Layer, Tool } from './tools';
@@ -100,10 +100,10 @@ function bridgeCandidate(city: City): Spot | null {
  return nearRoad >= 0 ? tileSpot(nearRoad % n, (nearRoad / n) | 0) : null;
 }
 
-/** Return unmet contextual hints in fixed priority order (suppressed during tutorial, demo, or missing analysis). */
+/** Return unmet contextual hints in fixed priority order (suppressed during demo or missing analysis). */
 export function dueHints(ctx: HintContext): Hint[] {
  const { city, sim, analysis: a, seen, foodLowDays = 0, demo = false } = ctx;
- if (demo || !a || (sim.tutorial >= 0 && sim.tutorial < TUTORIAL.length)) return [];
+ if (demo || !a) return [];
  const n = city.size;
  const out: Hint[] = [];
  const push = (h: Hint) => { if (!seen?.has(h.id)) out.push(h); };

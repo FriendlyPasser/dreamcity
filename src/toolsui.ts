@@ -8,7 +8,7 @@ import type { DepthItem } from './depth';
 import { BLOCK, City, lPath, yuan, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { INK } from './art';
 import { effectiveCoverage, roadDistance, serviceBudget, ROAD_REACH, type SimState, type AnalysisView } from './sim';
-import { clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
+import { clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFor, serviceAnchor, facilityInfo, UNDOABLE, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, LANDMARKS } from './landmarks';
 import { serviceOf, isLarge, largeOf, LARGE_KINDS } from './large';
 import { isWaste } from './garbage';
@@ -135,6 +135,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  const roadPlan=(a:Point,b:Point)=>planRoad(view.city,view.sim.money,a,b,view.roadLevel);
  const placementSim=()=>view.payInParts&&canInstall(view.sim,placementCost())?{...view.sim,money:Math.max(view.sim.money,placementCost())}:view.sim;
  const serviceSpot=(p:Point)=>spotFor(view.city,placementSim(),view.serviceKind,p);
+ const serviceAt=(p:Point)=>serviceAnchor(view.city,placementSim(),view.serviceKind,p);
  function placementCost(){return view.tool==='service'?facilityInfo(view.serviceKind).cost:view.tool==='transit'&&view.transitMode==='metrostation'?MODES.metro.stopCost:0;}
  function updateInstallmentOption(){
   const cost=placementCost(),available=canInstall(view.sim,cost);
@@ -183,7 +184,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
    return;
   }
   // Edits made with act() are announced here. Buying land is the one of them that is not undoable; the other non-undoable
-  // edits (rename, event, tutorial, …) announce themselves or stay silent.
+  // edits (rename, street, …) announce themselves or stay silent.
   if(!UNDOABLE.has(e.t)&&e.t!=='expand')return;
   if(o.kind==='confirmed'){if(r.msg)actions.status(r.msg);if(!p.ok)playSound(r);}
   else if(p.ok)actions.fail(zh`没有成功：${r.msg??zh('那里在这之前已经变了。')}`);
@@ -376,10 +377,10 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   const kind=view.serviceKind==='library'?'library':view.serviceKind==='highschool'?'highschool':serviceOf(view.serviceKind);
   if(view.tool!=='service'||!view.hover||!kind||kind==='utility'){clearServicePreview();return;}
   const bgt=serviceBudget(view.sim,kind==='highschool'||kind==='library'?'school':kind);
-  const key=`${view.serviceKind}:${view.hover.x},${view.hover.y}:${view.cityVersion}:${bgt}`;if(key===view.previewKey)return;view.previewKey=key;
+  const at=serviceAt(view.hover),key=`${view.serviceKind}:${at.x},${at.y}:${view.cityVersion}:${bgt}`;if(key===view.previewKey)return;view.previewKey=key;
   const bk=`${view.serviceKind}:${view.cityVersion}:${bgt}`;
   if(previewBase?.key!==bk){const dist=previewBase&&previewBase.key.endsWith(`:${view.cityVersion}:${bgt}`)?previewBase.dist:roadDistance(view.city);previewBase={key:bk,dist,cur:kind==='library'?libraryLayer(view.city,bgt):effectiveCoverage(view.city,kind,bgt,dist).cov};}
-  const m=servicePreview(view.city,view.serviceKind,bgt,previewBase.dist,view.hover,previewBase.cur);
+  const m=servicePreview(view.city,view.serviceKind,bgt,previewBase.dist,at,previewBase.cur);
   const gain=new Float32Array(m.cov.length);for(const i of m.gain)gain[i]=1;
   view.coveragePreview={kind:m.kind,cov:m.cov,gain};
   const touched=new Set<number>();for(const i of m.changed)touched.add(view.groundChunks.chunkKey(i));
@@ -403,7 +404,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
    for(let y=r.y0;y<=r.y1;y++)for(let x=r.x0;x<=r.x1;x++)tile(x,y,z?ZONE_COLOR[z]:0xe5a6a2,.45);showCostTag(tag);return;
   }
   // The coverage layer under a facility is itself green/red, so the footprint gets a light fill and a haloed outline to stand out.
-  if(view.tool==='service'){const spot=serviceSpot(view.hover),ok=spot.ok,{x,y}=view.hover,{w,d}=spot,ez=view.city.elev(x,y);tag=serviceCostTag(view.city,placementSim(),view.serviceKind,view.hover);
+  if(view.tool==='service'){const at=serviceAt(view.hover),spot=serviceSpot(at),ok=spot.ok,{x,y}=at,{w,d}=spot,ez=view.city.elev(x,y);tag=serviceCostTag(view.city,placementSim(),view.serviceKind,at);
    const pts=[iso(x,y,ez),iso(x+w,y,ez),iso(x+w,y+d,ez),iso(x,y+d,ez)].flatMap(t=>[t.x,t.y]);
    view.overlay.poly(pts).fill({color:ok?0xfff8ea:0xd9534f,alpha:ok?.6:.55}).stroke({color:0xffffff,width:6,alpha:.95,join:'round'});
    view.overlay.poly(pts).stroke({color:ok?0x2f7a62:0xb53a36,width:2.5,alpha:1,join:'round'});
@@ -472,6 +473,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   setEyedropper,
   pickTool,
   selectService,
+  serviceAt,
   clearServicePreview,
   setLayer,
   setExpandView,

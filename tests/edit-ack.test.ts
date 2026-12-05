@@ -246,7 +246,7 @@ test('a refused undo goes back under later records, and the next presses skip it
 
 test('acks and snapshots from the replaced city are dropped', () => {
  const r = rig(), { ledger, m } = r, p = freeRun(m.city, 2);
- r.edit({ t: 'tree', p }); r.edit({ t: 'tutorial', step: 2 }); // bookkeeping edits publish a snapshot right away
+ r.edit({ t: 'tree', p }); r.edit({ t: 'rename', name: 'x' }); // bookkeeping edits publish a snapshot right away
  const next = createEmpty(), s = newState(9); s.money = 1234;
  r.load(next, s);
  r.toWorker(); r.toMain();

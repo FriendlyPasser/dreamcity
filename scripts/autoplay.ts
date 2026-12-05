@@ -193,12 +193,11 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
 export function freshCity(map: string, seed = 1): { city: City; sim: SimState } {
  if (challengeById(map as ChallengeId)) {
   const city = createChallenge(map as ChallengeId), sim = newState(1), k = census(city);
-  sim.demand = computeDemand(k, sim.taxes, sim.happiness); sim.milestone = levelFor(k.pop); sim.tutorial = 99;
+  sim.demand = computeDemand(k, sim.taxes, sim.happiness); sim.milestone = levelFor(k.pop);
   startChallenge(sim, map as ChallengeId);
   return { city, sim };
  }
  const city = createNew(undefined, { preset: map as Preset, seed }), sim = newState(seed);
- sim.tutorial = 99;
  return { city, sim };
 }
 

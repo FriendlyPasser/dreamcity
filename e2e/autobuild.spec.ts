@@ -42,7 +42,7 @@ for(const preset of ['plain','valley','bay'] as const)test(`${PRESET_LABEL[prese
 
 test('没有烟囱挑战：自动建设只划允许的区，并长出居民',async({page,game})=>{
  const city=createChallenge('nosmoke'),sim=newState(17);startChallenge(sim,'nosmoke');
- sim.cityName='没有烟囱 · 自动建设验收';sim.tutorial=99;sim.demand={r:1,c:.5,i:1.5};
+ sim.cityName='没有烟囱 · 自动建设验收';sim.demand={r:1,c:.5,i:1.5};
  await importCity(game,city,sim);await page.click('#auto-build');if(await game.speed()==='0')await page.click('[data-speed="1"]');
  await page.waitForFunction(()=>{
   const d=(window as any).dreamcity;if(d.sim.day<20)return false;
@@ -119,7 +119,7 @@ for(const blocked of ['money','terrain'] as const)test(`自动建设受阻显示
 test('自动建设接入住宅并长出房屋，停止后不再划区铺路', async ({page,game})=>{
  await game.boot();
  const city=createEmpty(),sim=newState(17);
- city.place('utility',250,125,1);sim.money=100000;sim.demand={r:1,c:.2,i:.5};sim.cityName='自动建设验收';sim.tutorial=99;
+ city.place('utility',250,125,1);sim.money=100000;sim.demand={r:1,c:.2,i:.5};sim.cityName='自动建设验收';
  await game.openSettings();
  await page.locator('#import-file').setInputFiles({name:'auto.json',mimeType:'application/json',buffer:Buffer.from(encodeSaveFile({city:city.serialize(),sim,savedAt:1}))});
  await expect.poll(()=>game.dc(d=>d.sim.cityName)).toBe('自动建设验收');
@@ -175,7 +175,7 @@ test('自动建设策略可在各窗口切换，刷新后保留 @layout',async({
 
 test('水电站被既有建筑堵死时自动拆除腾地并建成水电站',async({page,game})=>{
  const city=createEmpty(),sim=newState(17);
- sim.money=10000;sim.demand={r:1,c:0,i:0};sim.cityName='自动拆建验收';sim.tutorial=99;
+ sim.money=10000;sim.demand={r:1,c:0,i:0};sim.cityName='自动拆建验收';
  const n=city.size;
  for(let x=94;x<n;x++)for(const y of [125,126,129,130])city.place('shop',x,y,1,0,{w:1,d:1,floors:1})!.occ=0.1;
  for(const [x,y] of [[93,127],[93,128],[92,127],[92,128]])city.place('shop',x,y,1,0,{w:1,d:1,floors:1})!.occ=0.1;

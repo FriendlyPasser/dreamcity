@@ -182,7 +182,6 @@ test('第一次进入起名；离开页面自动保存，刷新后直接回到�
   await page.press('#new-name', 'Enter');
   await expect(page.locator('#welcome')).toBeHidden();
   await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('晨光镇');
-  await page.click('#guide-skip');
   await game.look(120, 122, 1.2);
   await game.tool('road');
   await game.drag([120, 126], [120, 119]);
@@ -368,9 +367,7 @@ test('公交：路边建两个站，连成线路开通，街上跑起公交车�
 });
 test('情景提示：上一条关闭后，下一条不会立刻接手', async ({ page, game }) => {
  await game.boot({ welcome: true });
- await page.click('#start-guided');
- await expect(page.locator('#guide')).toBeVisible();
- await page.click('#guide-skip');
+ await page.click('#start-new');
  await game.dc(d => {
   d.act({ t: 'road', a: { x: 102, y: 102 }, b: { x: 108, y: 102 }, level: 1 });
   d.act({ t: 'service', kind: 'utility', p: { x: 102, y: 103 } });
@@ -403,11 +400,9 @@ test('情景提示：上一条关闭后，下一条不会立刻接手', async ({
  expect(pace.closedAt).not.toBe(null);
 });
 
-test('情景提示：跳过引导后孤立街区触发「道路要连着城外」，点「带我去」定位切工具且设置可重置', async ({ page, game }) => {
+test('情景提示：孤立街区触发「道路要连着城外」，点「带我去」定位切工具且设置可重置', async ({ page, game }) => {
   await game.boot({ welcome: true });
-  await page.click('#start-guided');
-  await expect(page.locator('#guide')).toBeVisible();
-  await page.click('#guide-skip');
+  await page.click('#start-new');
   await expect(page.locator('#guide')).toBeHidden();
   await game.dc(d => {
     d.act({ t: 'road', a: { x: 102, y: 102 }, b: { x: 108, y: 102 }, level: 1 });
@@ -429,4 +424,17 @@ test('情景提示：跳过引导后孤立街区触发「道路要连着城外�
   await page.click('#btn-settings');
   await expect.poll(() => game.dc(d => d.hints().active), { timeout: 15_000 }).toBe('outside');
   await expect(page.locator('#guide')).toBeVisible();
+});
+
+test('新城市：水电站点在大道任一侧紧挨路的格子上，一次就放上 @smoke', async ({ page, game }) => {
+  await game.boot();
+  await game.newCity();
+  await game.look(106, 127, 1.4);
+  await expect(page.locator('[data-service="utility"]')).toHaveAttribute('aria-pressed', 'true');
+  const plants = () => game.dc(d => d.list().filter((b: any) => b.kind === 'utility').map((b: any) => [b.x, b.y]));
+  await game.clickTile(104, 126);
+  await expect.poll(plants).toEqual([[104, 125]]);
+  await game.look(114, 133, 1.4);
+  await game.clickTile(110, 129);
+  await expect.poll(plants).toEqual([[104, 125], [110, 129]]);
 });

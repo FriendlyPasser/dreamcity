@@ -82,12 +82,12 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
  <label class="row export-album" title="${zh`照片会让文件变大一些（每张几十 KB）`}"><input type="checkbox" id="export-album"> ${zh`导出时带上成长相册`}</label>
  <input type="file" id="import-file" accept=".json,application/json" hidden>
  <div class="row"><button id="grid" class="btn-text" aria-pressed="false">${zh`▦ 网格`}</button><button id="reset" class="btn-text">${zh`◎ 回到中心`}</button></div>
- <div class="row"><button id="daynight" class="btn-text" aria-pressed="true">${zh`☾ 昼夜交替`}</button><button id="guide-again" class="btn-text">${zh`✎ 新手引导`}</button><button id="hints-again" class="btn-text" title="${zh`重置已看过的城市提示`}">${zh`💡 重置提示`}</button></div>
+ <div class="row"><button id="daynight" class="btn-text" aria-pressed="true">${zh`☾ 昼夜交替`}</button><button id="hints-again" class="btn-text" title="${zh`重置已看过的城市提示`}">${zh`💡 重置提示`}</button></div>
  <label class="slider"><span>${zh`总音量`}</span><input type="range" min="0" max="100" step="5" id="volume"><b id="volume-v" aria-hidden="true"></b></label>
  <label class="slider"><span>${zh`音乐`}</span><input type="range" min="0" max="100" step="5" id="music-volume"><b id="music-volume-v" aria-hidden="true"></b></label>
  <label class="slider"><span>${zh`音效`}</span><input type="range" min="0" max="100" step="5" id="effects-volume"><b id="effects-volume-v" aria-hidden="true"></b></label></div></aside>
  <div id="debug-panel" hidden><div class="eyebrow">${zh`调试 · F3 关闭`}</div><p id="perf">${zh`正在测量…`}</p><button id="stress" class="btn-text">${zh`载入密集测试城`}</button></div>
- <section id="guide" hidden aria-live="polite"><div class="guide-head"><span id="guide-step"></span><button id="guide-skip" class="btn-text" aria-label="${zh`跳过引导`}">${zh`跳过`}</button></div><b id="guide-title"></b><p id="guide-body" tabindex="0"></p><div class="guide-foot" id="guide-actions" hidden><button id="guide-go" type="button" class="btn-text">${zh`带我去 ›`}</button></div></section>
+ <section id="guide" hidden aria-live="polite"><div class="guide-head"><span id="guide-step"></span><button id="guide-skip" class="btn-text" aria-label="${zh`知道了，不再提示这条`}">${zh`知道了`}</button></div><b id="guide-title"></b><p id="guide-body" tabindex="0"></p><div class="guide-foot" id="guide-actions" hidden><button id="guide-go" type="button" class="btn-text">${zh`带我去 ›`}</button></div></section>
  <div id="expand-bar" hidden role="status"><span id="expand-text"></span><button type="button" id="expand-done" class="btn-text">${zh`完成`}</button></div>
  <div id="banner" role="status" hidden><small>${zh`里程碑`}</small><b id="banner-name"></b><span id="banner-line"></span><em id="banner-reward"></em><small id="banner-skip" hidden>${zh`点一下或按任意键跳过`}</small></div>
  <div class="notices"><div id="toast" role="status" hidden></div><div id="alerts" class="alerts" hidden aria-live="polite"></div></div>
@@ -129,7 +129,7 @@ export function mountShell(root: HTMLElement = document.querySelector<HTMLElemen
   <p class="note" id="challenge-code-status" role="status"></p>
  </div>
  <div class="row preset-row" id="preset-row" role="radiogroup" aria-label="${zh`新城市地形`}"><span>${zh`地形`}</span>${(['plain','valley','bay','terrace'] as const).map((k,i)=>`<label class="preset"><input type="radio" name="new-preset" value="${k}"${i===0?' checked':''}>${PRESET_LABEL[k]}<small>${PRESET_HINT[k]}</small></label>`).join('')}</div>
- <div class="choices"><button id="start-guided" class="btn primary">${zh`从一片空地开始`} <small>${zh`带新手引导`}</small></button><button id="start-demo" class="btn">${zh`先逛逛银杏街区`} <small>${zh`已经建好的示例`}</small></button></div></div>
+ <div class="choices"><button id="start-new" class="btn primary">${zh`从一片空地开始`}</button><button id="start-demo" class="btn">${zh`先逛逛银杏街区`} <small>${zh`已经建好的示例`}</small></button></div></div>
  ${scenarioPicker()}</dialog>
  ${scenarioDialogMarkup()}
  <dialog id="industry-dialog" class="industry-dialog" aria-labelledby="industry-title"><button type="button" class="icon-btn close" id="industry-close" aria-label="${zh`关闭`}">✕</button><h2 id="industry-title">${zh`产业`}</h2><div class="ind-legend" aria-label="${zh`流量图图例`}"><span><i class="ind-key local"></i>${zh`城里产`}</span><span><i class="ind-key outside"></i>${zh`城外`}</span><span><i class="ind-key gap"></i>${zh`没买到`}</span></div><div id="industry-rows" class="ind-rows"></div></dialog>

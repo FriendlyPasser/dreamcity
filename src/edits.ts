@@ -46,7 +46,7 @@ type ForwardEdit =
  | { t: 'tunnel'; a: Point; b: Point }
  // Map expansion (#58): buy block k (row-major over the BLOCK grid).
  | { t: 'expand'; block: number }
- | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number; kind?: ServiceKind } | { t: 'tutorial'; step: number } | { t: 'day'; day: number }
+ | { t: 'taxes'; taxes: Taxes } | { t: 'budget'; budget: number; kind?: ServiceKind } | { t: 'day'; day: number }
  | { t: 'sorting'; on: boolean } | { t: 'landfillPark'; id: number }
  | { t: 'funding'; key: FundingKey; tier: Funding[FundingKey] }
  | { t: 'rename'; name: string } | { t: 'street'; at: number; axis: 'x' | 'y'; name: string }
@@ -295,6 +295,14 @@ export function serviceSpot(city: City, sim: SimState, kind: Facility, p: Point,
  const outside = need !== 'water' || shore && outsideShore(city, p.x, p.y, w, d, water);
  const edge = kind !== 'station' || p.x === 0 || p.y === 0 || p.x+w === city.size || p.y+d === city.size;
  const cost = facilityInfo(kind).cost; return { free, road, avenue, shore, wet, edge, outside, cost, taken, w, d, ok: edge && free && road && avenue && shore && wet && outside && !taken && (!!sim.free || cost<=sim.money) && canUse(sim, kind) };
+}
+// Where a facility clicked at p goes (#342): p as its corner when that spot works, else the first other footprint over p
+// that does, so a click beside a road on any side of it lands. Money and unlocks do not move the spot.
+export function serviceAnchor(city: City, sim: SimState, kind: Facility, p: Point): Point {
+ const { w, d } = specs[kind];
+ const fits = (q: Point) => { const s = serviceSpot(city, sim, kind, q); return s.edge && s.free && s.road && s.avenue && s.shore && s.wet && s.outside && !s.taken && !landReason(city, q, w, d); };
+ for (let dy = 0; dy < d; dy++) for (let dx = 0; dx < w; dx++) { const q = { x: p.x-dx, y: p.y-dy }; if (fits(q)) return q; }
+ return p;
 }
 export const facilityInfo = (k: Facility): { label: string; cost: number; upkeep: number; desc: string } => isWaste(k) ? WASTE[k] : k === 'university' ? UNIVERSITY : k === 'library' ? LIBRARY : k === 'nursery' ? NURSERY : isCulture(k) ? CULTURE[k] : isClean(k) ? CLEAN[k] : isPassenger(k) ? PASSENGER_SITES[k] : isLandmark(k) ? { ...LANDMARKS[k], upkeep: 0 } : isLarge(k) ? LARGE[k] : isFreight(k) ? FREIGHT_SITES[k] : SERVICES[k];
 // Why a freight site cannot stand here (#103 step 4), '' when it can. Shared by the edit and the cost tag.
@@ -575,7 +583,6 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
    if (e.kind) sim.budgets = { ...sim.budgets, [e.kind]: e.budget };
    else { sim.budget = e.budget; sim.budgets = newBudgets(e.budget); }
    return { ok: true };
-  case 'tutorial': sim.tutorial = e.step; return { ok: true };
   case 'day': sim.day = e.day; return { ok: true };
   case 'rename': {
    sim.cityName = normalizeCityName(e.name);
@@ -640,4 +647,4 @@ function edit(city: City, sim: SimState, e: Edit): EditResult {
  }
 }
 // Edits that change the analysis (map, taxes, budget), as opposed to bookkeeping.
-export const affectsAnalysis = (e: Edit) => e.t!=='tutorial' && e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='districtName' && e.t!=='borrow' && e.t!=='repay' && e.t!=='yearSeen';
+export const affectsAnalysis = (e: Edit) => e.t!=='day' && e.t!=='rename' && e.t!=='street' && e.t!=='districtName' && e.t!=='borrow' && e.t!=='repay' && e.t!=='yearSeen';

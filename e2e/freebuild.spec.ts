@@ -12,7 +12,7 @@ test('自由建造：新城市选「自由建造」，资金显示不限、整�
   await expect(page.locator('#welcome')).toBeVisible();
   await page.fill('#new-name', '风铃町');
   await page.locator('label.preset', { hasText: '自由建造' }).click();
-  await page.click('#start-guided');
+  await page.click('#start-new');
   await page.waitForFunction(() => (window as any).dreamcity.sim.free === 1 && (window as any).dreamcity.sim.pop === 0, null, { timeout: 30_000 });
   await expect(page.locator('#money')).toHaveText('不限');
   const land = await game.dc(d => d.land());

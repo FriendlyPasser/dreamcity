@@ -8,7 +8,7 @@ test('河谷新城：水面不能建造，开局只开放中间 2×2 块；拿�
   await game.boot();
   await game.openSettings(); await page.click('#cities');
   await page.locator('input[name="new-preset"][value="valley"]').check();
-  await page.click('#start-guided');
+  await page.click('#start-new');
   await expect.poll(() => game.dc(d => d.land().preset)).toBe('valley');
   // #84: the mode left at its default is the usual 经营 city: real money, nothing unlocked early.
   expect(await game.dc(d => d.sim.free)).toBe(0);
@@ -112,7 +112,7 @@ test('台地新城：可跨一阶铺设坡道，混合高差拒绝建园，台�
   await game.boot();
   await game.openSettings(); await page.click('#cities');
   await page.locator('input[name="new-preset"][value="terrace"]').check();
-  await page.click('#start-guided');
+  await page.click('#start-new');
   await expect.poll(() => game.dc(d => d.land().preset)).toBe('terrace');
   expect(await game.dc(d => d.land().terrace)).toBeGreaterThan(1000);
   await page.mouse.click(720, 300); await page.keyboard.press('Space');

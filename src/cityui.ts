@@ -117,11 +117,11 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  const pickedPreset=()=>(document.querySelector<HTMLInputElement>('input[name="new-preset"]:checked')?.value??'plain') as Preset;
  // The play mode picked in the new-city dialog (#84): 经营 (the usual city), 自由建造 or 挑战 (challengeui.ts).
  // A free-build city starts as a usual one and takes the same one-way edit a converted city takes (edits.ts), so both are one rule.
- // A challenge is its fixed map (challenges.ts), a fresh sim turned into its start, and no guide.
- function newCity(guided:boolean,name:string){const mode=pickedMode();view.hud.setDemo(false);
-  if(mode==='challenge'){const id=pickedChallenge(),ch=challengeById(id)!,c=createChallenge(id,MAP_SIZE),s=actions.freshSim(c);startChallenge(s,id);s.tutorial=-1;s.cityName=normalizeCityName(name||CHALLENGE_CITY_NAMES[id]||ch.name);playCity(c,s);actions.selectTool('road');
+ // A challenge is its fixed map (challenges.ts) and a fresh sim turned into its start.
+ function newCity(name:string){const mode=pickedMode();view.hud.setDemo(false);
+  if(mode==='challenge'){const id=pickedChallenge(),ch=challengeById(id)!,c=createChallenge(id,MAP_SIZE),s=actions.freshSim(c);startChallenge(s,id);s.cityName=normalizeCityName(name||CHALLENGE_CITY_NAMES[id]||ch.name);playCity(c,s);actions.selectTool('road');
    actions.status(zh`「${cityShown(s.cityName)}」：挑战「${ch.name}」。${ch.goal}月份从今天算起，设置里看进度。`);return;}
-  const c=createNew(MAP_SIZE,{preset:pickedPreset(),seed:(Math.random()*2**31)>>>0}),s=actions.freshSim(c),free=mode==='free';s.tutorial=guided?0:-1;s.cityName=normalizeCityName(name);if(free)applyEdit(c,s,{t:'freeBuild'});playCity(c,s);actions.selectTool(guided?'service':'road');if(guided)actions.selectService('utility');actions.status(zh`「${cityShown(s.cityName)}」：一片新的${PRESET_LABEL[c.land!.preset]}${free?zh('，自由建造：资金不限，整张地图都开放'):''}。先在大道边建一座水电站，再拖出第一条街吧。`);}
+  const c=createNew(MAP_SIZE,{preset:pickedPreset(),seed:(Math.random()*2**31)>>>0}),s=actions.freshSim(c),free=mode==='free';s.cityName=normalizeCityName(name);if(free)applyEdit(c,s,{t:'freeBuild'});playCity(c,s);actions.selectTool('service');actions.selectService('utility');actions.status(zh`「${cityShown(s.cityName)}」：一片新的${PRESET_LABEL[c.land!.preset]}${free?zh('，自由建造：资金不限，整张地图都开放'):''}。先在大道边建一座水电站，再拖出第一条街吧。`);}
  function demoCity(name:string){const c=openDemo(),s=actions.freshSim(c);s.cityName=normalizeCityName(name||DEMO_NAME);view.hud.setDemo(true);playCity(c,s);actions.status(zh`欢迎来到「${cityShown(s.cityName)}」。铺路、划区，看城市慢慢长大。`);}
  const confirmDlg=$<HTMLDialogElement>('#confirm-dialog');
  let confirmResolve:((choice:string)=>void)|null=null;
@@ -199,7 +199,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
   await openCities();}
  let leavingWelcome=false;
  async function startNew(make:(name:string)=>void){const n=newName.value;leavingWelcome=true;welcome.close();welcomed();if(!(await switchCity(()=>make(n))))openCities();}
- $('#start-guided').onclick=()=>startNew(n=>newCity(true,n));
+ $('#start-new').onclick=()=>startNew(newCity);
  $('#start-demo').onclick=()=>startNew(demoCity);
  $('#start-scenario').onclick=()=>{
   const id=pickedScenario();
@@ -210,7 +210,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
   });
  };
  wireWelcome();wireChallengeShare();wireScenarioUI();
- newName.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$(scenarioTabActive()?'#start-scenario':'#start-guided').click();}});
+ newName.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$(scenarioTabActive()?'#start-scenario':'#start-new').click();}});
  $('#welcome-close').onclick=()=>welcome.close();
  // With no city yet the dialog stays: Esc is held back at keydown (Chrome lets a cancel event through without user activation),
  // and a close that gets through anyway reopens it.
