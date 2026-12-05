@@ -41,7 +41,7 @@ Keep implementation details out of the map. Name only user paths, stable handles
 
 ## Features
 
-- [Welcome and new city](./welcome-new-city.md) covers first-visit naming, guided empty start, demo start, skipping the guide, the 故事剧本 tab, and the 台地 terrain radio.
+- [Welcome and new city](./welcome-new-city.md) covers first-visit naming, empty start, demo start, the 故事剧本 tab, and the 台地 terrain radio.
 - [Story scenarios](./story-scenarios.md) covers the five 故事剧本 starts, the 剧本 n/2 chip, and the in-city script dialog.
 - [Build utility, road, and zones](./build-utility-road-zone.md) covers the core grow loop on a new city.
 - [Auto-build](./auto-build.md) covers the construction-toolbar **自动建设** button: turning it on and off, the 自动建设策略 picker (标准混建 / 留绿建园 / 优先中低密), the 11px status note, one edit per sim day (zones and roads, plus services, large facilities, metro / 渡轮 / 有轨电车, books, installments, expansion, bridges, and remodeling / limited demolition), and the pause reasons (including 等待生长 at 24 lots, or 8 after remodeling options fail).

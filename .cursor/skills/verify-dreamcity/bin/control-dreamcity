@@ -552,7 +552,7 @@ async function cmdBrowser(args) {
         }
         const toastBefore = await page.evaluate(() => document.querySelector('#toast')?.textContent ?? '');
         const toastNeedle = mode === 'challenge' ? '挑战「' : '一片新的';
-        await page.click('#start-guided');
+        await page.click('#start-new');
         // New cities now spawn wild trees, so buildings is no longer 0. The start toast is the unique
         // signal that this click created a city (two empty-land cities would otherwise look the same).
         await page.waitForFunction(

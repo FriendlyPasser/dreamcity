@@ -1,6 +1,6 @@
 # Contextual city hints
 
-After the 7-step novice guide is skipped or finished, the same `#guide` card can show one **城市提示** at a time: a short nudge about something already going on in the city, with a **带我去** (or a more specific go-label) button that opens the right tool, layer, or spot. There are eight hints, in a fixed order, and each is shown at most once until the player resets them. After a hint is dismissed (or its situation clears), the next one waits until 30 sim days have passed and 5 real minutes have elapsed since the city was loaded (`HINT_GAP_DAYS` / `HINT_QUIET_MS` vs `loadedAt`; `dreamcity.hints()` also returns `due` and `pace`). 设置 → 💡 重置提示 (`#hints-again`) clears the seen list and that spacing, so a still-due hint can return at once. The ? 操作说明 dialog (`#help` → `#help-dialog`) uses the same help copy, including the line that Q / E 旋转镜头. Hints do not appear in the demo district, or while the novice guide is still running.
+The `#guide` card can show one **城市提示** at a time: a short nudge about something already going on in the city, with a **带我去** (or a more specific go-label) button that opens the right tool, layer, or spot. There are eight hints, in a fixed order, and each is shown at most once until the player resets them. After a hint is dismissed (or its situation clears), the next one waits until 30 sim days have passed and 5 real minutes have elapsed since the city was loaded (`HINT_GAP_DAYS` / `HINT_QUIET_MS` vs `loadedAt`; `dreamcity.hints()` also returns `due` and `pace`). 设置 → 💡 重置提示 (`#hints-again`) clears the seen list and that spacing, so a still-due hint can return at once. The ? 操作说明 dialog (`#help` → `#help-dialog`) uses the same help copy, including the line that Q / E 旋转镜头. Hints do not appear in the demo district.
 
 ## Sub-features
 
@@ -12,18 +12,17 @@ After the 7-step novice guide is skipped or finished, the same `#guide` card can
 
 ## How to get to it (user POV)
 
-- Play a usual (non-demo) city after skipping or finishing 新手引导, until one of the eight situations is true.
+- Play a usual (non-demo) city until one of the eight situations is true.
 - Click **带我去 ›** (or the specific go-label), or **知道了** to dismiss just that hint.
 - 设置 → 💡 重置提示 to see a due hint again.
-- 设置 → ✎ 新手引导 is the 7-step guide, not these hints — see [welcome and new city](./welcome-new-city.md).
 
 ## Driving it with control-dreamcity
 
 Preconditions:
 
-- Healthy doctor; a usual city, not the demo, with the novice guide already skipped or finished (`sim.tutorial` is `< 0` or past the last step). Analysis must be ready (`dreamcity.worker.snapshots > 0`).
+- Healthy doctor; a usual city, not the demo. Analysis must be ready (`dreamcity.worker.snapshots > 0`).
 
-- **No hint on a fresh empty city.** After `browser new-city` and `#guide-skip`, `#guide` stays hidden: a new map has a road to the edge, the river on 河谷 sits on unbought land, and there are no residents yet, so none of the eight situations is due.
+- **No hint on a fresh empty city.** After `browser new-city`, `#guide` stays hidden: a new map has a road to the edge, the river on 河谷 sits on unbought land, and there are no residents yet, so none of the eight situations is due.
 - **Outside connection.** The hint is due only when a zoned empty lot is blocked as `outside`, or a home is on a disconnected network (`dueHints` in `src/hints.ts` via `growthBlockers` / `disconnectedHome`). Cutting the starting avenue on a still-unzoned empty map is not enough — `#guide` stays hidden. In that usual city, first place a 水电站, keep a road to a small 住宅区 (the [build-utility-road-zone](./build-utility-road-zone.md) loop is enough), then erase the avenue where it leaves the open land toward the map edge (on the default map, around x 150–180, y 127–128; also check the west exit if one remains). After analysis updates (a short run at speed 1 is enough; do not leave it running for years), `#guide` is visible, `#guide-step` is 城市提示, `#guide-title` is 道路要连着城外, `#guide-go` reads 带我去 ›, and `#guide-skip` reads 知道了.
 - **Go.** `click --selector '#guide-go'`. The card hides (`#guide[hidden]`; the card has enter/exit motion), that hint is marked seen, the 道路 tool is selected, the camera pans, and `#toast` reads `已定位：不通城外的街区`. If another hint is already in `hints().due`, `#guide` stays hidden until the 30-day / 5-minute gap (`hints().pace`).
 - **Reset.** `click --selector '#btn-settings'`, then `click --selector '#hints-again'`. Toast reads `已重置城市提示：接下来遇到相关情况会重新提醒。` Close settings. If the road is still cut, the same 城市提示 returns immediately (reset also clears the spacing).
@@ -33,7 +32,6 @@ Preconditions:
 
 - An open `<dialog>`, photo mode, a celebration, or the 扩张地图 view all hide the hint card until that is cleared. The last title may still sit in the hidden `#guide` element; `dreamcity.hints().active` is the real signal.
 - `browser open` on the demo (银杏街区) never shows these hints. Always use `new-city` (or a saved usual city).
-- While `sim.tutorial` is 0…6 the card is the novice guide, not a city hint. Skip or finish it first. `#guide-skip` means two different things: on the novice guide it is 跳过 and dismisses the whole tutorial; on a city hint it is 知道了 and only marks that one hint seen.
 - Only one hint is shown at a time, in priority order. A city that is also short of food and missing a bridge will show the earlier one first (道路要连着城外, then 扩张, then 食物, …, then 架桥).
 - Go-labels are not always 带我去: 扩张 uses 去扩张, food uses 看食物供应, buses 去建公交, high-rise 看服务覆盖.
 - An empty, unzoned city with the avenue cut will not show 道路要连着城外. `growthBlockers` only marks empty *zoned* lots, and `disconnectedHome` needs a home. Zone (or wait for a house) before treating a missing card as a product gap.

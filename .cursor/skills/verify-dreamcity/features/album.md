@@ -14,7 +14,7 @@ Every time the city reaches a milestone (小村, 小镇, 街区, … through 港
 
 ## How to get to it (user POV)
 
-- Grow a city past a milestone (a new guided city reaches 小村 at 50 residents).
+- Grow a city past a milestone (a new city reaches 小村 at 50 residents).
 - Open 设置 → **☰ 我的城市 · 新城市**, click **相册** beside the city.
 - Click **⎙ 导出拼图**; close with **合上相册**.
 - In 设置, tick **导出时带上成长相册** before **⇪ 导出** to carry the album in the file.
