@@ -8,7 +8,7 @@ import { dueHints } from '../src/hints';
 
 test('blockers and hints skip commodity-chain buildings removed since analysis', () => {
  for (const kind of ['home', 'shop', 'factory'] as const) {
-  const city = new City(64), sim = newState(7); sim.tutorial = -1; sim.money = 0;
+  const city = new City(64), sim = newState(7); sim.money = 0;
   for (let x = 0; x < city.size; x++) city.roads[20*city.size+x] = 1;
   const home = city.place('home', 10, 18)!, shop = city.place('shop', 14, 18)!, factory = city.place('factory', 18, 18)!;
   city.place('utility', 22, 18);
@@ -29,7 +29,7 @@ test('blockers and hints skip commodity-chain buildings removed since analysis',
 
 test('natural abandonment can publish analysis safely to hints on the same day', () => {
  const { city, sim } = densityScenario('high', { seed: 7 });
- sim.tutorial = -1; sim.taxes = { r: 20, c: 20, i: 20 };
+ sim.taxes = { r: 20, c: 20, i: 20 };
  let removed = 0;
  for (let day = 0; day < 30; day++) {
   const result = step(city, sim);

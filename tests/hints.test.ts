@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { City, WATER } from '../src/core';
 import { analyze, newState, ROAD_REACH, SERVICE_LOAD, POLLUTED_LOT } from '../src/sim';
 import { createNew, BRIDGE_EXTRA } from '../src/terrain';
-import { TUTORIAL, MILESTONES, unlockLevel } from '../src/progress';
+import { MILESTONES, unlockLevel } from '../src/progress';
 import { ROAD_LEVELS } from '../src/roads';
 import { TRACK } from '../src/transit';
 import { carCapacity } from '../src/traffic';
@@ -14,24 +14,16 @@ const road = (c: City, x0: number, y0: number, x1: number, y1: number) => {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) c.roads[y * c.size + x] = 1;
 };
 
-test('tutorial step 2 explains outside road connection', () => {
-  assert.match(TUTORIAL[1].body, /城外/);
-});
-
-test('dueHints suppresses output during demo, tutorial, missing analysis, or seen ids', () => {
+test('dueHints suppresses output during demo, missing analysis, or seen ids', () => {
   const c = new City(N);
   road(c, 5, 10, 15, 10);
   c.place('home', 6, 8);
   const s = newState(0);
-  s.tutorial = -1;
   const a = analyze(c, s);
 
   assert.equal(dueHints({ city: c, sim: s, analysis: a })[0]?.id, 'outside');
   assert.deepEqual(dueHints({ city: c, sim: s, analysis: a, demo: true }), []);
   assert.deepEqual(dueHints({ city: c, sim: s, analysis: null }), []);
-  const sTut = newState(0);
-  sTut.tutorial = 0;
-  assert.deepEqual(dueHints({ city: c, sim: sTut, analysis: a }), []);
   assert.equal(dueHints({ city: c, sim: s, analysis: a, seen: new Set(['outside']) }).find(h => h.id === 'outside'), undefined);
 });
 
@@ -41,7 +33,7 @@ test('all 8 contextual hints trigger with valid targets in priority order', () =
     const c = new City(N);
     road(c, 8, 12, 16, 12);
     c.place('home', 10, 10);
-    const s = newState(0); s.tutorial = -1;
+    const s = newState(0);
     const hints = dueHints({ city: c, sim: s, analysis: analyze(c, s) });
     assert.equal(hints[0]?.id, 'outside');
     assert.equal(hints[0]?.target.tool, 'road');
@@ -51,7 +43,7 @@ test('all 8 contextual hints trigger with valid targets in priority order', () =
   // 2. expand (with open area >= 70% used and expansion quota available)
   {
     const c = createNew(N, { preset: 'plain', seed: 1 });
-    const s = newState(0); s.tutorial = -1; s.milestone = 2;
+    const s = newState(0); s.milestone = 2;
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       if (c.isOpen(x, y) && c.terrain[y * N + x] !== WATER && !c.roads[y * N + x]) c.zones[y * N + x] = 1;
     }
@@ -66,7 +58,7 @@ test('all 8 contextual hints trigger with valid targets in priority order', () =
     const c = new City(N);
     road(c, 0, 20, 30, 20);
     const home = c.place('home', 10, 18)!;
-    const s = newState(0); s.tutorial = -1; s.pop = 100; s.day = 5;
+    const s = newState(0); s.pop = 100; s.day = 5;
     s.food = { ...s.food, need: 100, sold: 20 };
     const a = analyze(c, s);
     a.supply[home.y * N + home.x] = 0.2;
@@ -82,7 +74,7 @@ test('all 8 contextual hints trigger with valid targets in priority order', () =
     const c = new City(N);
     road(c, 0, 20, 30, 20);
     const i = 20 * N + 10;
-    const s = newState(0); s.tutorial = -1;
+    const s = newState(0);
     s.milestone = unlockLevel('bus');
     s.commute = 25;
     const a = analyze(c, s);
@@ -105,7 +97,7 @@ test('all 8 contextual hints trigger with valid targets in priority order', () =
     const c = new City(N);
     road(c, 0, 20, 10, 20);
     c.terrain[20 * N + 11] = WATER;
-    const s = newState(0); s.tutorial = -1;
+    const s = newState(0);
     const bridge = dueHints({ city: c, sim: s, analysis: analyze(c, s) }).find(h => h.id === 'bridge');
     assert.ok(bridge, 'bridge hint triggers when road stops near water without a bridge');
     assert.equal(bridge.target.tool, 'road');
@@ -118,7 +110,7 @@ test('all 8 contextual hints trigger with valid targets in priority order', () =
     road(c, 0, 20, 20, 20);
     c.place('highrise', 8, 17);
     const school = c.place('school', 12, 18)!;
-    const s = newState(0); s.tutorial = -1; s.pop = 450;
+    const s = newState(0); s.pop = 450;
     const a = analyze(c, s);
     a.serviceLoad.school = { residents: 600, capacity: SERVICE_LOAD.school!, share: 0.6, groups: [] };
     const highrise = dueHints({ city: c, sim: s, analysis: a }).find(h => h.id === 'highrise');
@@ -133,7 +125,7 @@ test('all 8 contextual hints trigger with valid targets in priority order', () =
     const c = new City(N);
     road(c, 0, 20, 20, 20);
     const home = c.place('home', 8, 18)!;
-    const s = newState(0); s.tutorial = -1;
+    const s = newState(0);
     const a = analyze(c, s);
     a.pollution[home.y * N + home.x] = POLLUTED_LOT + 0.05;
     const pollution = dueHints({ city: c, sim: s, analysis: a }).find(h => h.id === 'pollution');

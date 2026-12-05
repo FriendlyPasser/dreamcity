@@ -4,13 +4,12 @@ import { City, createDemo, createEmpty, emptyRoads, MAP_SIZE, CHUNK } from '../s
 import { newState, step, analyze, clearAnalysisCache, DAY_MS, type Analysis } from '../src/sim';
 import { applyEdit, type Edit } from '../src/edits';
 import { SimHost, BuildingMirror, type Snapshot } from '../src/simhost';
-import { counts, TUTORIAL } from '../src/progress';
+import { counts } from '../src/progress';
 test('new maps are 256×256 and split evenly into 32×32 chunks', () => {
  const c = createEmpty();
  assert.equal(MAP_SIZE, 256); assert.equal(c.size, 256); assert.equal(c.roads.length, 256*256); assert.equal(c.size%CHUNK, 0);
  assert.equal(counts(c).roads, emptyRoads(256));
  assert.equal(emptyRoads(128), 196, 'the 128 map keeps its original avenue');
- assert.equal(TUTORIAL[1].done(counts(c), { pop: 0, milestone: 0 }), false);
 });
 test('the 256 demo is the 128 demo moved to the centre', () => {
  const small = createDemo(false, 128), big = createDemo();

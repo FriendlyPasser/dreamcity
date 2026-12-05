@@ -19,7 +19,7 @@ import { industryRows, tradeByChain } from './industry';
 import { cashForecast } from './ledger';
 import { cycle, type Spot } from './blockers';
 import { formatTrends } from './trends';
-import { MILESTONES, TUTORIAL, UNLOCK_LABEL, counts } from './progress';
+import { MILESTONES, UNLOCK_LABEL } from './progress';
 import { DEFAULT_CITY_NAME, cityShown } from './goals';
 import { dueHints, hintReady, type Hint, type HintPace } from './hints';
 import { FESTIVALS, FESTIVAL_DAYS, festivalChip, festivalOn, liveliness, nextFestival } from './festivals';
@@ -32,7 +32,7 @@ import { Notices, NOTICE_MS, type Notice } from './notices';
 type HudState={
  city:City;sim:SimState;analysis:AnalysisView|null;tool:Tool;camera:Camera;cityVersion:number;
  selectedId:number|null;selectedStreet:{at:number;axis:'x'|'y'}|null;
- speed:number;lastSpeed:number;stress:boolean;expandView:boolean;photo:boolean;celebrating:boolean;
+ stress:boolean;expandView:boolean;photo:boolean;celebrating:boolean;
 };
 type HudActions={
  sound:Pick<Sound,'error'|'click'|'coin'>;edit:(edit:Edit)=>EditResult;autoSave:()=>void;
@@ -75,11 +75,6 @@ export function alertMarkup(sim:SimState,problems:Problem[]){
   bits.push(`<button type="button" class="chip bad" data-alert="cash" title="${zh`点击打开财政账本`}">${t}</button>`);
  }
  return bits.join('');
-}
-export function tutorialStep(city:City,sim:SimState){
- const k=counts(city);let at=sim.tutorial;if(at<0)return at;
- while(at<TUTORIAL.length&&TUTORIAL[at].done(k,sim))at++;
- return at;
 }
 
 export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
@@ -261,27 +256,15 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
  // not per frame or per render.
  function update(){updateAlerts();refreshDemandTips();refreshTrends();}
 
- // Tutorial & contextual hint card (#77): advance tutorial steps when active; otherwise show at most one due hint with "带我去".
+ // Contextual hint card (#77): show at most one due hint with "带我去".
  const HINTS_KEY='dreamcity.hints';
  const seenHints=readSeenHints(()=>localStorage.getItem(HINTS_KEY));
  const saveSeenHints=()=>{try{localStorage.setItem(HINTS_KEY,JSON.stringify([...seenHints]));}catch{}};
  let inDemo=true,foodLowDays=0,activeHint:Hint|null=null,hintPace:HintPace={loadedAt:performance.now(),closedDay:null,closedAt:null};
  function updateGuide(){guideStep();placeBuildingCard();}
- function guideStep(){const {city,sim,analysis,speed,lastSpeed,stress,expandView,photo,celebrating}=state();
-  const card=$('#guide'),actions=$('#guide-actions'),skip=$('#guide-skip');
+ function guideStep(){const {city,sim,analysis,stress,expandView,photo,celebrating}=state();
+  const card=$('#guide'),actions=$('#guide-actions');
   document.querySelectorAll('.guide-pulse').forEach(e=>e.classList.remove('guide-pulse'));
-  if(sim.tutorial>=0&&sim.tutorial<TUTORIAL.length){
-   activeHint=null;actions.hidden=true;skip.textContent=zh('跳过');skip.setAttribute('aria-label',zh('跳过引导'));
-   const at=tutorialStep(city,sim);
-   if(at!==sim.tutorial){sound.coin();edit({t:'tutorial',step:at<TUTORIAL.length?at:-1});}
-   if(at>=TUTORIAL.length){card.hidden=true;status(zh('引导完成。剩下的，就按你喜欢的样子慢慢建吧。'));return;}
-   const t=TUTORIAL[sim.tutorial];card.hidden=false;
-   $('#guide-step').textContent=zh`新手引导 ${sim.tutorial+1} / ${TUTORIAL.length}`;$('#guide-title').textContent=t.title;$('#guide-body').textContent=t.body;
-   if(t.tool!=='select')document.querySelector(`[data-tool="${t.tool}"]`)?.classList.add('guide-pulse');
-   if(t.service)document.querySelector(`[data-service="${t.service}"]`)?.classList.add('guide-pulse');
-   if(t.waitForTime&&!speed)document.querySelector(`[data-speed="${lastSpeed}"]`)?.classList.add('guide-pulse');
-   return;
-  }
   const suppressed=inDemo||stress||photo||celebrating||expandView||document.querySelector('dialog[open]')!==null;
   const due=dueHints({city,sim,analysis,seen:seenHints,foodLowDays,demo:inDemo});
   const active=activeHint;
@@ -294,7 +277,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
    activeHint=next;
   }
   if(!next){card.hidden=true;actions.hidden=true;return;}
-  card.hidden=false;actions.hidden=false;skip.textContent=zh('知道了');skip.setAttribute('aria-label',zh('知道了，不再提示这条'));
+  card.hidden=false;actions.hidden=false;
   $('#guide-step').textContent=zh('城市提示');$('#guide-title').textContent=next.title;$('#guide-body').textContent=next.body;$('#guide-go').textContent=`${next.goLabel} ›`;
   if(next.target.tool&&next.target.tool!=='select')document.querySelector(`[data-tool="${next.target.tool}"]`)?.classList.add('guide-pulse');
   if(next.target.service)document.querySelector(`[data-service="${next.target.service}"]`)?.classList.add('guide-pulse');
@@ -319,9 +302,8 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
   el.addEventListener('blur',()=>hideDemandTip());
  });
  }
- function bindGuide(){$('#guide-skip').onclick=()=>{const {sim}=state();if(sim.tutorial>=0&&sim.tutorial<TUTORIAL.length){edit({t:'tutorial',step:-1});updateGuide();status(zh('已跳过引导。随时可以在顶栏「设置」里重新打开。'));return;}if(activeHint){seenHints.add(activeHint.id);saveSeenHints();updateGuide();}};
+ function bindGuide(){$('#guide-skip').onclick=()=>{if(activeHint){seenHints.add(activeHint.id);saveSeenHints();updateGuide();}};
  $('#guide-go').onclick=()=>{const h=activeHint;if(!h)return;seenHints.add(h.id);saveSeenHints();const t=h.target;if(t.tool)selectTool(t.tool);if(t.service)selectService(t.service);if(t.layer&&t.layer!=='none'){clearServicePreview();setLayer(t.layer,true);}if(t.expand)setExpandView(true);if(t.spot)locate(t.spot,t.what);else status(zh`已打开：${t.what}`);updateGuide();};
- $('#guide-again').onclick=()=>{const {sim}=state();if(sim.tutorial>=0)return;edit({t:'tutorial',step:0});updateGuide();status(zh('新手引导已打开，已完成的步骤会自动跳过。'));};
  $('#hints-again').onclick=()=>{seenHints.clear();saveSeenHints();hintPace.closedDay=null;hintPace.closedAt=null;updateGuide();status(zh('已重置城市提示：接下来遇到相关情况会重新提醒。'));};
  }
  return {status,dismissStatus,fail,updateHud,hudFrame,update,updateGuide,updateAlerts,paintProblems,industryInput,festNotice,

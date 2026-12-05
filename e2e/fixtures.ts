@@ -51,7 +51,7 @@ export class Game {
   async tool(name: string) { const b = this.page.locator(`[data-tool="${name}"]`); if (await b.getAttribute('aria-pressed') !== 'true') await b.click(); await expect(this.page.locator(`[data-tool="${name}"]`)).toHaveAttribute('aria-pressed', 'true'); }
   async newCity() {
     await this.openSettings(); await this.page.click('#cities');
-    await this.page.click('#start-guided');
+    await this.page.click('#start-new');
     await this.page.waitForFunction(() => {
       const d = (window as Hook).dreamcity;
       return d.sim.pop === 0 && d.list().every((b: Hook) => b.wild);

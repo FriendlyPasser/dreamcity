@@ -5,7 +5,7 @@ import { encodeSaveFile } from '../src/savefile';
 
 function followCity() {
  const city = new City(256), sim = newState(31);
- sim.free = 1; pinFree(sim); sim.cityName = '河畔漫游'; sim.tutorial = -1;
+ sim.free = 1; pinFree(sim); sim.cityName = '河畔漫游'; 
  for (let x = 111; x <= 151; x++) city.roads[128*city.size+x] = 2;
  const stops = [113, 149].map(x => city.place('stop', x, 127)!.id);
  for (const x of [120, 124, 128, 132, 136]) {

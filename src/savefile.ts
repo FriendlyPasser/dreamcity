@@ -94,6 +94,7 @@
 // 60  Dense-city commute assignments survive reloading, so saving does not change the next day's simulation.
 // 61  Raw cargo trucks and each processor's arrived stock survive reloading. Older cities begin with empty stock.
 // 63  City events removed (#341): pendingEvent, eventDay, eventRng, eventAt, eventOnce, eventLast and traces are dropped.
+// 64  New-city tutorial removed (#342): tutorial is dropped.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -135,7 +136,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 63;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 64;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -301,7 +302,9 @@ const MIGRATIONS: Partial<Record<number, (raw: Raw) => Raw>> = {
   return { ...raw, version, sim: { ...sim, book: { ...sim.book, ...fares } } };
  },
  62: raw => ({ ...raw, version: 63, sim: isObj(raw.sim) ? dropEvents(raw.sim) : raw.sim }),
+ 63: raw => ({ ...raw, version: 64, sim: isObj(raw.sim) ? dropTutorial(raw.sim) : raw.sim }),
 };
+const dropTutorial = ({ tutorial: _t, ...sim }: Raw) => sim;
 const dropEvents = ({ pendingEvent: _p, eventDay: _d, eventRng: _r, eventAt: _a, eventOnce: _o, eventLast: _l, traces: _t, ...sim }: Raw) => sim;
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
 const renameFlows = (f: Raw) => Object.fromEntries(Object.entries(f).map(([k, v]) => [RENAMED[k] ?? k, v]));
@@ -701,7 +704,6 @@ function checkSim(raw: unknown, size: number): SimState {
  }
  for (const k of ['imports', 'exports'] as const) if (!fin(s.trade[k]) || s.trade[k] < 0) bad(`trade.${k}`);
  if (!int(s.milestone, 0, MILESTONES.length-1)) bad('milestone');
- if (!int(s.tutorial, -1, 99)) bad('tutorial');
  if (!int(s.historyFrom, 0, 1e9)) bad('historyFrom');
  if (!Array.isArray(s.history)) bad('history');
  // Only the last HISTORY_MONTHS are kept; a longer list (hand-edited file) is trimmed, not rejected.

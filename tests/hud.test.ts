@@ -2,9 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createEmpty } from '../src/core';
 import { newState } from '../src/sim';
-import { TUTORIAL } from '../src/progress';
 import type { Problem } from '../src/inspect';
-import { HudNumbers, readSeenHints, kilo, lowFoodDays, alertMarkup, tutorialStep } from '../src/hud';
+import { HudNumbers, readSeenHints, kilo, lowFoodDays, alertMarkup } from '../src/hud';
 
 test('seen hints keep only strings and tolerate empty, malformed or inaccessible storage',()=>{
  assert.deepEqual([...readSeenHints(()=>'["outside",4,null,"food","outside"]')],['outside','food']);
@@ -50,15 +49,6 @@ test('alerts preserve problem ordering and hide financial warnings in free build
  s.free=1;assert.equal(alertMarkup(s,[]),'');
 });
 
-test('tutorial skips completed steps without editing the simulation and respects inactive or finished guides',()=>{
- const c=createEmpty(64),s=newState(1);s.tutorial=0;
- assert.equal(tutorialStep(c,s),0);
- c.place('utility',10,10);assert.equal(tutorialStep(c,s),1);assert.equal(s.tutorial,0);
- s.tutorial=4;s.pop=20;assert.equal(tutorialStep(c,s),5);
- c.place('park',12,12);s.milestone=1;assert.equal(tutorialStep(c,s),TUTORIAL.length);
- s.tutorial=-1;assert.equal(tutorialStep(c,s),-1);
- s.tutorial=TUTORIAL.length;assert.equal(tutorialStep(c,s),TUTORIAL.length);
-});
 
 test('compact HUD amounts retain the existing thresholds and precision',()=>{
  assert.deepEqual([0,999,1000,9999,10000,-1000].map(kilo),['0','999','1.0k','10.0k','10k','-1000']);

@@ -25,7 +25,7 @@ test('故事剧本 tab works by keyboard and exposes five choices @layout', asyn
  await story.focus();
  await page.keyboard.press('Home');
  await expect(regular).toBeFocused();
- await expect(page.locator('#start-guided')).toBeVisible();
+ await expect(page.locator('#start-new')).toBeVisible();
 });
 
 for (const [id,title,kind] of starts) {
@@ -54,7 +54,7 @@ for (const [id,title,kind] of starts) {
   await game.openSettings();
   await page.locator('#cities').click();
   await page.getByRole('tab',{ name:'常规开局' }).click();
-  await page.locator('#start-guided').click();
+  await page.locator('#start-new').click();
   await expect(page.locator('#open-scenario')).toBeHidden();
   await game.openSettings();
   await page.locator('#cities').click();

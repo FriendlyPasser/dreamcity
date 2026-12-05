@@ -41,7 +41,7 @@ test('挑战：欢迎框选「挑战」后换成地图选择，整个对话框�
   await pick(page, 'challenge');
   await expect(page.locator('#challenge-row')).toBeVisible();
   await expect(page.locator('#preset-row')).toBeHidden();
-  await expect(page.locator('#start-guided')).toContainText('开始挑战');
+  await expect(page.locator('#start-new')).toContainText('开始挑战');
   await expect(page.locator('#challenge-line')).toContainText('目标：做到 2,000 人');
   await expect(page.locator('#challenge-line')).toContainText('同一个开局，可以和朋友比谁用的月份少');
   await pickMap(page, 'coast');
@@ -50,7 +50,7 @@ test('挑战：欢迎框选「挑战」后换成地图选择，整个对话框�
   expect(inside(box, vp), `dialog inside ${vp.width}×${vp.height}`).toBe(true);
   // One screen: nothing to scroll inside the dialog either.
   expect(await page.$eval('#welcome', d => d.scrollHeight <= d.clientHeight+1)).toBe(true);
-  await expectClickable(page, ['label.preset:has(input[name="new-mode"])', 'label.preset:has(input[name="new-challenge"])', '#start-guided', '#start-demo', '#new-name', '#challenge-code', '#use-challenge-code']);
+  await expectClickable(page, ['label.preset:has(input[name="new-mode"])', 'label.preset:has(input[name="new-challenge"])', '#start-new', '#start-demo', '#new-name', '#challenge-code', '#use-challenge-code']);
   await page.screenshot({ path: test.info().outputPath(`welcome-challenge-${vp.width}x${vp.height}.png`) });
   // Switching to 自由建造 keeps the terrain row while arming free build; back to 经营 keeps the starter button copy.
   await expect(page.locator('[aria-label="新城市玩法"]')).toBeVisible();
@@ -59,7 +59,7 @@ test('挑战：欢迎框选「挑战」后换成地图选择，整个对话框�
   await expect(page.locator('#preset-row')).toBeVisible(); await expect(page.locator('#challenge-row')).toBeHidden();
   await pick(page, 'build');
   await expect(page.locator('#preset-row')).toBeVisible(); await expect(page.locator('#challenge-row')).toBeHidden();
-  await expect(page.locator('#start-guided')).toContainText('从一片空地开始');
+  await expect(page.locator('#start-new')).toContainText('从一片空地开始');
 });
 
 test('挑战分享码：复制开局，拒绝无效码，再以相同地图与规则新建挑战', async ({ context, page, game }) => {
@@ -68,7 +68,7 @@ test('挑战分享码：复制开局，拒绝无效码，再以相同地图与�
   await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   await pick(page, 'challenge'); await pickMap(page, 'shoestring');
   await page.locator('#new-name').fill('分享者');
-  await page.locator('#start-guided').click();
+  await page.locator('#start-new').click();
   await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('分享者');
   const start = () => game.dc(d => ({ land: d.land(), challenge: d.sim.challenge, money: d.sim.money, months: d.sim.chMonths }));
   const first = await start();
@@ -96,7 +96,7 @@ test('挑战分享码：复制开局，拒绝无效码，再以相同地图与�
   await expect(page.locator('#challenge-code-status')).toContainText('已选中分享的开局');
   await page.locator('#new-name').fill('接收者');
   await page.screenshot({ path: test.info().outputPath('challenge-code-redeemed.png') });
-  await page.locator('#start-guided').click();
+  await page.locator('#start-new').click();
   await expect.poll(() => game.dc(d => d.sim.cityName)).toBe('接收者');
   expect(await start()).toEqual(first);
   await game.openSettings(); await page.locator('#cities').click();
@@ -111,7 +111,7 @@ test('挑战：三种玩法都能开新城；挑战城的工具条锁定写明�
     await game.openSettings(); await page.click('#cities');
     await expect(page.locator('#welcome')).toBeVisible();
     await pick(page, mode); if (map) await pickMap(page, map);
-    await page.click('#start-guided');
+    await page.click('#start-new');
     // Match the challenge id, not just "a challenge": going from one challenge city to the next, the old one already passes.
     await page.waitForFunction(([mode, map]) => {
       const d = (window as any).dreamcity;
@@ -169,7 +169,7 @@ test('挑战：河心岛渡口外架桥，拖动时就写明不行，松手也�
   await game.boot();
   await game.openSettings(); await page.click('#cities');
   await pick(page, 'challenge'); await pickMap(page, 'island');
-  await page.click('#start-guided');
+  await page.click('#start-new');
   await page.waitForFunction(() => (window as any).dreamcity.sim.challenge === 'island', null, { timeout: 30_000 });
   await game.settled();
   await game.tool('road');
@@ -202,7 +202,7 @@ test('挑战：小本经营真的做到后，月底盖章，城市列表显示�
   await game.openSettings(); await page.click('#cities');
   await page.fill('#new-name', '算盘町');
   await pick(page, 'challenge'); await pickMap(page, 'shoestring');
-  await page.click('#start-guided');
+  await page.click('#start-new');
   await page.waitForFunction(() => (window as any).dreamcity.sim.challenge === 'shoestring', null, { timeout: 30_000 });
   expect(await game.dc(d => d.sim.money)).toBe(8000);
   // The balance run's first town, sent as edits through the front end; then the city grows on its own until the map stamps it.

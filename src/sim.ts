@@ -67,8 +67,8 @@ export type SimState = {
  // employed / jobless: workers with and without a job (no road, no route or too few jobs), from the day's commute analysis
  // (like commute, measured before the day's growth). jobs above is job supply from the census.
  employed: number; jobless: number;
- // milestone: index into MILESTONES; tutorial: current tutorial step, -1 when off.
- milestone: number; tutorial: number;
+ // milestone: index into MILESTONES.
+ milestone: number;
  // history: one point per month end, the last HISTORY_MONTHS (#28). historyFrom: the day recording began — 0 for a city
  // started on this version, the load day for an older save (its past was never recorded, so it is not made up).
  history: MonthPoint[]; historyFrom: number;
@@ -200,7 +200,7 @@ export const newState = (seed = 1): SimState => ({
  monthStats: null,
  buildingMonth: null, buildingSums: {},
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3, farm: 0, mill: 0, forest: 0, lab: 0 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
- taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, budgets: newBudgets(), happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0, imports: 0, exports: 0, fares: 0, transit: 0, taxR: 0, wages: 0, loanInterest: 0, loanRepay: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, tutorial: -1, history: [], historyFrom: 0,
+ taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, budgets: newBudgets(), happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0, imports: 0, exports: 0, fares: 0, transit: 0, taxR: 0, wages: 0, loanInterest: 0, loanRepay: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, history: [], historyFrom: 0,
  cityName: '未命名街区', goalsDone: [], facade: 0, moodBoost: 0, migrants: 0, movedIn: 0, popFlow: noPopFlow(), popYear: noPopYear(),
  sorting: false, yearFlow: noYearFlow(), yearReport: null, yearPrev: null, yearSeen: -1,
  food: noChain(), daily: noChain(), appl: noChain(), trade: { imports: 0, exports: 0 }, lines: [], nextLine: 1, riders: 0, lanes: [], tracks: [], tunnels: [], streets: [], districtNames: [],

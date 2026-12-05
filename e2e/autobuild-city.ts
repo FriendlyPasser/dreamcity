@@ -5,7 +5,7 @@ import type { Land } from '../src/core';
 
 export function autoBuildCity(developed=false,land?:Land) {
  const city=createBareCity(undefined,land),sim=newState(17);
- sim.money=100000;sim.demand={r:1,c:.2,i:.5};sim.cityName=developed?'自动扩路验收':'自动起步验收';sim.tutorial=99;
+ sim.money=100000;sim.demand={r:1,c:.2,i:.5};sim.cityName=developed?'自动扩路验收':'自动起步验收';
  if(developed){
   const access=roadAccess(city,3),n=city.size;
   for(let i=0;i<n*n;i++)if(access[i]>=0 && city.isOpen(i%n,(i/n)|0) && !city.roads[i])city.zones[i]=2;
