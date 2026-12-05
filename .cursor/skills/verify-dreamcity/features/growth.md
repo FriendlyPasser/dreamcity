@@ -11,7 +11,7 @@ Dust, flashes and sways are capped (90 puffs, 16 flashes, 40 swaying trees); pas
 - `growth-sign`: `growth.flashes` > 0 after a shop lands, ≤ 16; `flashed` counts them.
 - `growth-sway`: `growth.sways` > 0 for ~1.4 s after a tree is planted; `swayed` counts them, `maxLean` is the largest lean applied to a sprite (radians, ~0.1).
 - `growth-reduced`: with reduced motion, `rising`, `puffs`, `flashes`, `sways` stay 0 and `regrow` returns 0; demolish and season also snap (`cityMotion.departing` stays 0).
-- `demolish-sink`: after a real 拆除 (`tool --name erase` + `click-tile`), `cityMotion.departing` is 1 for about 300 ms and `departingPose(id)` shows falling alpha (trees also skew). The toast is 拆除完成。
+- `demolish-sink`: after a real 拆除 (`tool --name erase` + `click-tile`), `cityMotion.departing` is 1 for about 300 ms and `departingPose(id)` shows falling alpha (trees also skew). When `departing` returns to 0, `departingPose(id)` is null and the tile has no building — the sprite must not linger. The toast is 拆除完成。
 - `edit-reveal`: a dragged road or zone appears tile by tile (`cityMotion.revealing` > 0 mid-drag or just after).
 - `season-mix`: after a season boundary with the clock running, `cityMotion.season` has `from`, `to` and `progress` until it completes; pause or 写真馆 season snaps.
 
