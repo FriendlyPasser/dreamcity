@@ -46,15 +46,15 @@ test('在实际地图上建造五种小设施，节日会场与迎风供给可�
  await game.tool('service');
  await page.click(group('culture'));
  for (const [kind, x] of [['shrine', 121], ['bathhouse', 124], ['community', 127]] as const) {
-  await page.click(tile(kind)); await game.clickTile(x, 128); await game.settled();
+  await game.tool('service'); await page.click(tile(kind)); await game.clickTile(x, 128); await game.settled();
   expect((await game.tile(x+1,129)).kind).toBe(kind);
  }
- await page.click(group('energy'));
+ await game.tool('service'); await page.click(group('energy'));
  await page.click(tile('solar'));
  for (const [x, y] of [[130, 128], [131, 128], [130, 129], [131, 129]]) {
   await game.clickTile(x,y); await game.settled(); expect((await game.tile(x,y)).kind).toBe('solar');
  }
- await page.click(tile('windmill'));
+ await game.tool('service'); await page.click(tile('windmill'));
  const p = await game.screenOf(134,128);
  await page.mouse.move(p.x, p.y);
  await expect(page.locator('#cost-tag')).toContainText('供给 630');

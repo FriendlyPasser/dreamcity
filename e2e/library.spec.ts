@@ -8,6 +8,7 @@ test('图书馆切换大型设施时不会继续放置隐藏的图书馆', async
  await game.dc(d => d.setMilestone(4));
  await game.tool('service');
  await page.locator('[data-service="library"]').click();
+ await game.tool('service');
  await page.locator('[data-size="large"]').click();
  await expect(page.locator('[data-service="library"]')).toBeHidden();
  await expect(page.locator('[data-service="highschool"]')).toHaveAttribute('aria-pressed', 'true');
@@ -27,6 +28,7 @@ test('图书馆：公共服务选择器、实建与住宅助学卡适配四种�
  await library.click();
  await expect(page.locator('[data-facility-group="services"]')).toHaveAttribute('aria-pressed', 'true');
  await expect(page.locator('#tool-hint')).toContainText('教育增长最高 2×');
+ await game.tool('service');
  const panel = await page.locator('.tool-context').boundingBox();
  expect(panel && inside(panel, viewport(page)), 'library picker and hint fit').toBeTruthy();
  await expectClickable(page, ['#services [data-service]:not([hidden])', '[data-facility-group]', '[data-tool]'], 'library picker');

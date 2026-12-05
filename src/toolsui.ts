@@ -357,7 +357,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   const group=b.dataset.facilityGroup;if(group===facilityGroup(view.serviceKind))return;view.sound.click();
   selectService(group==='garbage'?'garbage':group==='culture'?CULTURE_KINDS[0]:group==='energy'?CLEAN_KINDS[0]:serviceSize==='large'?largeOf('utility'):'utility');
  });
- document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>b.onclick=()=>{view.sound.click();selectService(b.dataset.service as Facility);if(view.tool!=='service')selectTool('service');});
+ document.querySelectorAll<HTMLButtonElement>('[data-service]').forEach(b=>b.onclick=()=>{view.sound.click();selectService(b.dataset.service as Facility);if(view.tool!=='service')selectTool('service');fold(false);});
  document.querySelectorAll<HTMLInputElement>('[data-tax]').forEach(i=>i.oninput=()=>{actions.edit({t:'taxes',taxes:setMaster(view.sim.taxes,i.dataset.tax as 'r'|'c'|'i',Number(i.value))});actions.updateHud();});
  document.querySelectorAll<HTMLInputElement>('[data-tax-res]').forEach(i=>i.oninput=()=>{actions.edit({t:'taxes',taxes:setResRate(view.sim.taxes,i.dataset.taxRes as WealthTier,Number(i.value))});actions.updateHud();});
  document.querySelectorAll<HTMLInputElement>('[data-tax-ind]').forEach(i=>i.oninput=()=>{actions.edit({t:'taxes',taxes:setIndRate(view.sim.taxes,i.dataset.taxInd as IndTaxKey,Number(i.value))});actions.updateHud();});
@@ -454,13 +454,21 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   if(view.tool==='transit'&&t!=='transit'){view.underground.tool(false);view.vehicles.underground=view.underground.on;$('#underground').setAttribute('aria-pressed',String(view.underground.on));view.draft=null;view.draftP=null;setLayer(view.layerBeforeTransit);}
   if(t==='transit'&&view.tool!=='transit'){view.layerBeforeTransit=view.layer;setLayer('transit');}
   view.tool=t;document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>{const active=b.dataset.tool===t;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
-  $('#tool-name').textContent=TOOL_INFO[t].label;setHint(TOOL_INFO[t].hint);$('#services').hidden=t!=='service';$('#densities').hidden=t!=='zoneR';$('#industries').hidden=t!=='zoneI';$('#roadlevels').hidden=t!=='road';$('#greens').hidden=t!=='tree';$('#transit').hidden=t!=='transit';
+  $('#tool-name').textContent=TOOL_INFO[t].label;setHint(TOOL_INFO[t].hint);$('#densities').hidden=t!=='zoneR';$('#industries').hidden=t!=='zoneI';$('#roadlevels').hidden=t!=='road';$('#greens').hidden=t!=='tree';$('#transit').hidden=t!=='transit';
+  setPicking(t==='service'&&picking);
   if(t==='service')selectService(view.serviceKind);if(t==='zoneR')selectDensity(view.resZone);else if(t==='zoneI')selectIndustry(view.indZone);else if(t!=='select')actions.hideBuildingCard();if(t==='road')selectRoadLevel(view.roadLevel);if(t==='tree')selectGreen(view.green);if(t==='transit')selectTransitMode(view.transitMode);
   updateInstallmentOption();
   view.app.canvas.style.cursor=t==='select'?'grab':'crosshair';drag=null;paintHover();
  }
  // Toolbar buttons and the 1-9 keys toggle: picking the tool that is already active closes its panel and goes back to browse.
- function toggleTool(t:Tool){selectTool(t!=='select'&&view.tool===t?'select':t);}
+ // The facility grid covers much of the map (#347), so it is open only while the player is choosing: switching to 公共 from
+ // the toolbar or keys, or 换设施. Picking a facility, or arriving at one any other way, folds it to the head line.
+ let picking=false;
+ function setPicking(on:boolean){picking=on;const t=$<HTMLButtonElement>('#services-toggle'),svc=view.tool==='service';
+  $('#services').hidden=!svc||!on;t.hidden=!svc;t.setAttribute('aria-expanded',String(on));t.textContent=on?zh('收起 ▴'):zh('换设施 ▾');}
+ const fold=(on:boolean)=>morphHeight($('.tool-context'),()=>setPicking(on));
+ $('#services-toggle').onclick=()=>{view.sound.click();fold(!picking);};
+ function toggleTool(t:Tool){const next=t!=='select'&&view.tool===t?'select':t;if(next==='service')picking=true;selectTool(next);}
  document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(b=>b.onclick=()=>{view.sound.tool();toggleTool(b.dataset.tool as Tool);});
  return {
   onAck,

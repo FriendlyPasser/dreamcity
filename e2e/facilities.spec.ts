@@ -1,7 +1,7 @@
 import { test, expect, expectClickable, inside, viewport } from './fixtures';
 import { settleBuildingCards } from './monthstats';
 
-test('保育园：公共服务组紧邻小学，选择后面板完整可见 @layout', async ({ page, game }, info) => {
+test('保育园：公共服务组紧邻小学，选中后网格收起、换设施可再展开 @layout', async ({ page, game }, info) => {
   await game.boot();
   await page.locator('[data-speed="1"]').click();
   await expect.poll(() => game.speed()).toBe('0');
@@ -15,9 +15,13 @@ test('保育园：公共服务组紧邻小学，选择后面板完整可见 @lay
   await expect(page.locator('[data-facility-group="services"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#tool-hint')).toContainText('2×2');
   await expect(page.locator('#tool-hint')).toContainText('99%');
+  await expect(page.locator('#services')).toBeHidden();
+  await expectClickable(page, ['#services-toggle', '[data-tool]'], 'folded nursery picker');
+  await game.tool('service');
+  await expect(nursery).toHaveAttribute('aria-pressed', 'true');
   const panel = await page.locator('.tool-context').boundingBox();
   expect(panel && inside(panel, viewport(page)), 'whole nursery picker and hint fit').toBeTruthy();
-  await expectClickable(page, ['#services [data-service]:not([hidden])', '[data-facility-group]', '[data-tool]'], 'nursery picker');
+  await expectClickable(page, ['#services [data-service]:not([hidden])', '[data-facility-group]', '[data-tool]', '#services-toggle'], 'nursery picker');
   await page.screenshot({ path: info.outputPath('nursery-picker.png') });
 });
 
@@ -94,6 +98,7 @@ test('大型设施：「大型」切换显示六种 3×3 设施，未解锁时�
   await expect(page.locator('#tool-hint')).toContainText('3×3');
   await expect(page.locator('#tool-hint')).toContainText('容量 2400 人');
   // 标准 carries the selection over to the 小学, 大型 back to the 中学.
+  await game.tool('service');
   await page.click('[data-size="small"]');
   await expect(school).toHaveAttribute('aria-pressed', 'true');
   await page.click('[data-size="large"]');

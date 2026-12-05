@@ -363,6 +363,8 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog):not(#gamepad-cursor),b
 .tool-context-head{display:flex;gap:var(--sp-3);align-items:baseline;flex-wrap:wrap}
 .tool-context-head b{font-family:var(--serif);font-size:var(--fs-body);font-weight:500;color:var(--ink)}
 .tool-context-head span{font-size:var(--fs-min);color:var(--muted);line-height:1.5}
+#services-toggle{margin-left:auto;font-size:var(--fs-min)}
+#services-toggle[hidden]{display:none}
 .tool-context:has(#follow-card:not([hidden])){background:color-mix(in srgb,var(--paper) 88%,transparent)}
 #follow-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;color:var(--ink)}
 #follow-card[hidden],#tool-context-head[hidden]{display:none}

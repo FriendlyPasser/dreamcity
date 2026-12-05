@@ -91,7 +91,7 @@ test('3×3 大型设施在示例街区：近景白天、夜晚、冬天', async 
       for (let j = 0; j < 3 && ok; j++) for (let i = 0; i < 3 && ok; i++) { const t = d.tile(x+i, y+j); ok = !t.road && !t.building && !t.zone && !t.water && t.open; }
       if (ok && [0, 1, 2].some(i => d.tile(x+i, y-1).road || d.tile(x+i, y+3).road || d.tile(x-1, y+i).road || d.tile(x+3, y+i).road)) return { x, y }; } return null; });
     if (!at) break;
-    await page.click(`[data-service="${k}"]`);
+    await game.tool('service'); await page.click(`[data-service="${k}"]`);
     await game.look(at.x+4, at.y+4, 1.4);
     const target = await game.screenOf(at.x, at.y);
     expect(await page.evaluate(p => document.elementFromPoint(p.x, p.y)?.tagName, target)).toBe('CANVAS');

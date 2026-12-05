@@ -28,7 +28,7 @@ Preconditions:
 - **Blocked dismiss.** Press Escape. Run `control-dreamcity browser press --key Escape`. The `#welcome` dialog stays open (`welcomeVisible` true in a snapshot); `#welcome-close` is hidden when there is no current city.
 - **Name city.** Fill the name and commit. Run `control-dreamcity browser fill --selector '#new-name' --value '晨光镇'` then `control-dreamcity browser press --key Enter`. `#welcome` closes and `browser state` shows `cityName` `晨光镇`.
 - **Empty start (returning session).** Open without `--welcome`, then run `control-dreamcity browser new-city`. Population is 0 and there are no zones, but wild trees are already placed (`dreamcity.buildings` is not 0). `#guide` is hidden and `[data-service="utility"]` has `aria-pressed` `true`.
-- **Plant by the avenue.** Click the tile just north of the avenue, then the tile just south of it (`clickTile`). Each click places a 水电站 whose footprint touches the avenue (#342 snapping); pan first if the 公共 panel covers the south side (#347).
+- **Plant by the avenue.** Click the tile just north of the avenue, then the tile just south of it (`clickTile`). Each click places a 水电站 whose footprint touches the avenue (#342 snapping). The 公共 grid starts folded (`#services` hidden, `#services-toggle` reads 换设施 ▾), so both tiles are on the canvas without panning (#347).
 - **Proof.** Run `control-dreamcity browser snapshot --path welcome-new-city/after-name.json` and `control-dreamcity browser screenshot --path welcome-new-city/after-name.png`. Artifacts show the named city chrome (date/money/pop) without the welcome dialog.
 
 ## Gotchas
