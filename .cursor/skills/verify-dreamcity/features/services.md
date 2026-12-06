@@ -11,7 +11,7 @@
 
 ## Sub-features
 
-- `nursery`: 公共 → 公共服务 → 保育园 (`[data-service="nursery"]`，紧邻小学)。小镇解锁，2×2、临街、¥1,200 / 月 ¥45；周边 4 格托育提高成人劳动参与率，最高 99%，不代替小学。自由建造免费。选择后在 1440×900、1280×800、960×600、390×844 检查整个提示与选择面板可见；建造后卡片显示覆盖、托育、月维护。截图 `education-nursery/nursery-picker-<视口>.png`。
+- `nursery`: 公共 → 公共服务 → 保育园 (`[data-service="nursery"]`，紧邻小学)。小镇解锁，2×2、临街、¥1,200 / 月 ¥45；周边 4 格托育提高成人劳动参与率，最高 99%，不代替小学。自由建造免费。用 `tool --name service` 或 `#services-toggle`（换设施 ▾）展开网格后，在 1440×900、1280×800、960×600、390×844 检查提示与选择面板可见；点中保育园后网格收起成标题行（#347）。建造后卡片显示覆盖、托育、月维护。截图 `education-nursery/nursery-picker-<视口>.png`。
 - `two-level-school`: 小学 800、中学独立 2400，不合并容量。只有小学时教育逐渐趋近 50%，两级齐备趋近 100%；只有中学不产生基础教育，但保留满意度 / 地价便利。
 
 - `open-rail` opens `#service-dialog` from `#rail-power`. There are seven `.svc-row[data-svc]` (utility / police / fire / school / clinic / park / garbage).
@@ -42,7 +42,7 @@ Preconditions:
 ## Gotchas
 
 - **图书馆（#109）**：小镇（150 人，同保育园）解锁，公共 → 公共服务 → 保育园旁的图书馆；2×2、临街、¥1,500 / 月 ¥50，计入教育设施数量和教育经费。悬停显示独立「图书馆覆盖」预览，不覆盖小学或中学数据；降低教育经费会缩小 / 减弱助学覆盖。自由建造免费。四视口检查选择器完整可点，证据 `artifacts/library/library-picker-*.png`。
-- 紧凑视口中选择器会挡住画布中心；选好设施后可按 H 临时隐藏界面来落位，再按 H 恢复并浏览建筑卡。
+- 挑选时展开的设施网格在紧凑视口仍可能挡住画布中心；点中设施后网格收起成标题行（#347），开局大道两侧紧挨格不必先按 H。若收起后的底栏仍挡住大型设施，再按 H 临时隐藏界面来落位，然后按 H 恢复并浏览建筑卡。
 
 - During austerity the sliders' `max` is `100` in both the dialog and the finance drawer; 140% cannot be set until austerity lifts. See [ledger, loans, and austerity](./ledger.md).
 - The 公共 tool's 公共服务 / 文化 / 清洁能源 groups, and the 标准 / 大型 · 客运 switch under 公共服务, are [neighborhood culture and clean energy](./neighborhood.md) and [large facilities](./large-facilities.md), not this panel. This panel only budgets and explains coverage of facilities already in the city.

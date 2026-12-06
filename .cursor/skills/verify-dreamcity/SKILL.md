@@ -120,7 +120,7 @@ Extra drive options:
 - `browser viewport --width W --height H` resizes the page (layout checks at 1280×800, 960×600, 390×844); `browser open` puts it back to 1440×900.
 - `browser wait --fn` accepts either an expression or a `() => …` function and polls until it is truthy.
 
-`browser tool --name X` selects tool X (idempotent). After dismiss-by-toggle, a second click on the already-active tool returns to 浏览; this command will not click again and will not hang. To prove the toggle, `browser click --selector '[data-tool="X"]'` (or press the number key) while X is already active.
+`browser tool --name X` selects tool X (idempotent). After dismiss-by-toggle, a second click on the already-active tool returns to 浏览; this command will not click again and will not hang. To prove the toggle, `browser click --selector '[data-tool="X"]'` (or press the number key) while X is already active. For 公共, this command also opens the facility grid: if the grid is folded (new-city preselect, a prior pick, 带我去, or 吸管 — `#services-toggle` reads 换设施 ▾), it clicks the toggle and waits until `#services` is visible, matching the e2e `game.tool('service')` helper. To place the preselected 水电站 without opening the grid, do not call `tool --name service`; just `click-tile` (see [welcome-new-city](features/welcome-new-city.md)).
 
 Follow the feature file under `features/` for the journey you are proving. Recipes act through the real canvas and DOM — do not call internal setters to fake a completed user action (hooks like `look` / `screenOf` are camera/read helpers only). Panels, cards and `#guide` use enter/exit motion: assert the `hidden` attribute (not on-screen visibility mid-exit), and do not click a control that is leaving.
 

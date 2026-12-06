@@ -439,6 +439,19 @@ async function cmdBrowser(args) {
             { timeout: 10_000 },
           );
         }
+        // #347: the 公共 grid folds after a facility is picked, and a new city starts folded with 水电站 preselected.
+        // This command means "select this tool so the player can pick a facility": if the grid is folded, click 换设施
+        // (same as e2e game.tool('service')). To place the preselected 水电站 without opening the grid, just click-tile.
+        if (args.name === 'service') {
+          const folded = await page.evaluate(
+            () => document.querySelector('#services-toggle')?.getAttribute('aria-expanded') === 'false',
+          );
+          if (folded) await page.click('#services-toggle');
+          await page.waitForFunction(
+            () => document.querySelector('#services') && !document.querySelector('#services').hidden,
+            { timeout: 10_000 },
+          );
+        }
         return { ok: true, tool: args.name };
       }
       case 'look': {

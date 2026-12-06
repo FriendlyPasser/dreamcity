@@ -40,6 +40,6 @@ Preconditions:
 - It also holds the 玩法 radios (经营 / 自由建造 / 挑战, default 经营); free build is covered in [free-build](./free-build.md). `new-city` sets the mode (and 挑战 map) as well as the terrain.
 - `browser open` refuses while a browser from this run is alive (`browser already open`). Run `cleanup` and `launch` before `open --welcome`.
 - Esc while the name field is focused may commit/blur depending on drawer state; assert `#welcome` open state, not focus.
-- `new-city` clicks `#start-new` through settings.
+- `new-city` clicks `#start-new` through settings. A first-visit start, or a new city started after 浏览, folds the 公共 grid. If the previous city left the grid open (`#services-toggle` still reads 收起 ▴), starting another city from 我的城市 currently keeps it open. Treat that as a product gap; the #347 proof path is first-visit / post-浏览.
 - Demo start leaves a populated map — do not use it as the baseline for build-loop proofs.
 - The 玩法 radios include 挑战; picking it is covered in [challenge-maps](./challenge-maps.md). `#challenge-line` appends 谁选这张图都是同一个开局，可以和朋友比谁用的月份少。 and `#start-new` becomes `开始挑战 <small>月份从今天算起</small>`.
