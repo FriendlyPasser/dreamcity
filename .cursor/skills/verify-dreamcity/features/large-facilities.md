@@ -30,7 +30,7 @@ Preconditions:
 - Find a 3×3 lot with `eval` (no road / building / zone / water, `open`, a road tile along one side). The stress city is full: clear a block first with `tool --name erase` and `drag --from 123,123 --to 129,129` (and `132,123 → 138,129`); its corners `123,123`, `127,123`, `123,127`, `127,127`, `132,123`, `136,123` then fit one each.
 
 - **Switch.** `tool --name service`, `click --selector '[data-size="large"]'`; `[data-service="highschool"]` is visible, `[data-service="school"]` hidden. Screenshot `facilities/picker-large.png`.
-- **Place.** For each kind: `click --selector '[data-service="K"]'`, `look --x X+1 --y Y+1 --zoom 1` (the panel covers the middle of the screen at small zooms), `hover --x X --y Y --peek '#cost-tag'`, `click-tile --x X --y Y`, `settled`; `tile --x X+1 --y Y+1` reads `kind: "K"`; `#toast` `…建好了。…`.
+- **Place.** For each kind: `tool --name service` if the grid is folded, `click --selector '[data-service="K"]'` (the grid then folds to the title row, #347), `look --x X+1 --y Y+1 --zoom 1` to frame the 3×3 lot, `hover --x X --y Y --peek '#cost-tag'`, `click-tile --x X --y Y`, `settled`; `tile --x X+1 --y Y+1` reads `kind: "K"`; `#toast` `…建好了。…`. The dock / title row can still clip a large footprint at low zoom — press H if `click-tile` hits chrome.
 - **Card.** `tool --name select`, `click-tile` one of its tiles; read `#card-body`.
 - **Looks.** `eval 'd => d.setTime(.5)'` / `.02`, `d.setDay(120)` for winter; `look --zoom .45` for far. Screenshots `facilities/*-day|night|winter.png`.
 

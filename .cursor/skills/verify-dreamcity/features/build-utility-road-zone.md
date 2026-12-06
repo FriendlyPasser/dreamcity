@@ -33,6 +33,7 @@ Preconditions:
 
 ## Gotchas
 
+- A new city starts with 公共 → 水电站 already selected and the facility grid folded (`#services-toggle` reads 换设施 ▾). `browser tool --name service` reopens the grid so the next `click --selector '[data-service="utility"]'` can see the tile; the click then folds it again before `click-tile`. To place the preselected 水电站 without opening the grid, just `click-tile` (see [welcome-new-city](./welcome-new-city.md)).
 - During fiscal austerity, construction hover and toast become `... · 紧缩中暂停新建` / `紧缩状态下暂停新建...` and hide the usual refuse strings. See [ledger, loans, and austerity](./ledger.md).
 - Tiles are chosen next to the **starter two-lane avenue**; random far tiles often fail placement (not adjacent to road / no edge access).
 - Growth needs power: without 水电站, zones do not grow — a zero-building wait is a failed journey, not a flaky timeout.
