@@ -4,10 +4,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, uses, type Kind } from '../src/core';
 import { analyze, census, newState, openDemo, seedRawSupplies, step, targetOcc, upgradeState, type SimState } from '../src/sim';
-import { CHAINS } from '../src/chains';
+import { balanceChains, CHAINS } from '../src/chains';
 import { FOOD_CHAIN } from '../src/food';
 import { shelfPrice } from '../src/goods';
-import { commutePay, profitTarget, ECON, PROFIT, WAGE } from '../src/wages';
+import { commutePay, economyBooks, homeBudgets, profitTarget, ECON, PROFIT, WAGE } from '../src/wages';
+import { roadAccess, roadComponents } from '../src/traffic';
 import { inspectBuilding, formatBuildingCard } from '../src/inspect';
 import { readSave, toStored, migrate, SAVE_VERSION } from '../src/savefile';
 import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
@@ -30,6 +31,23 @@ function denseCommuteTown() {
  for (let i = 0; i < 4000; i++) town.c.place('tree', i%128, 50+Math.floor(i/128));
  return town;
 }
+
+test('workshops are not paid by shops for stock that no household buys', () => {
+ const c = new City(N), s = newState();
+ road(c, 3, 60, 20);
+ put(c, 'home', 38, 18);
+ const shop = put(c, 'shop', 5, 21), workshop = put(c, 'factory', 12, 21);
+ const bal = balanceChains(c, roadComponents(c), roadAccess(c, 3), () => false, false,
+  undefined, undefined, undefined, undefined, new Map([[workshop.id, { food: 100 }]]));
+ const employment = analyze(c, s).traffic.employment;
+ const { homes } = homeBudgets(c, employment, bal, s.taxes);
+ const econ = economyBooks(c, bal, homes, employment, s.taxes), { food } = bal;
+ const g = food.groups[food.group.get(shop.id)!];
+ assert.ok(g.ordered! > 0);
+ assert.equal(g.sold, 0);
+ assert.equal(econ.firms.get(shop.id)!.stock, 0);
+ assert.equal(econ.firms.get(workshop.id)!.turnover, 0);
+});
 
 test('chain settlement reuses unchanged inputs and refreshes after tax, construction and demolition', () => {
  const { c, homes, shops } = denseCommuteTown(), s = newState(1), id = homes[0].id;

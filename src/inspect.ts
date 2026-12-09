@@ -475,7 +475,7 @@ export function sourceRows(a: Pick<AnalysisView, 'food' | 'daily' | 'appl'>, id:
   const ordered = Math.min(g.raw, g.rawOrder)+g.rawIn;
   if (bal.orders.has(id) && ordered > 0) raw.push(`${w.raw} ${split(g.rawIn/ordered)}`);
   if (bal.made.get(id)) {
-   const total = Math.min(stockOrders(g), g.local)+g.exported, out = g.exported/(total || 1);
+   const total = g.sold*(1-importShare(g))+g.exported, out = g.exported/(total || 1);
    if (total > 0) sold.push(`${w.goods} ${out < .01 ? zh('本城商店') : out > .99 ? zh('运到城外') : zh`本城商店 ${pct(1-out)} · 运到城外 ${pct(out)}`}`);
   }
   if (r.raw && g.raw > 0) {

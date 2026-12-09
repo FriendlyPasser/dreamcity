@@ -9,7 +9,7 @@
 //   no further (it never closes on its losses alone).
 import { ZONE_OF, housesPeople, offersJobs, residentsOf, uses, type City } from './core';
 import { CHAINS, type Chains } from './chains';
-import { importShare, shelfPrice, stockOrders, tradePrice, type ChainBalance } from './goods';
+import { importShare, shelfPrice, tradePrice, type ChainBalance } from './goods';
 import { buildingAccess, type Employment } from './traffic';
 import { TRAM_SHOP_BONUS, tramShopRoads, type TransitPlan } from './transit';
 import { dailyHouseholdBalance, resTaxRate, wealthTierOf } from './wealth';
@@ -123,7 +123,7 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
    return { shelf: shelfPrice(k, g), trade: tradePrice(k, g), imported };
   });
   for (const [id, r] of B.role) {
-   const gi = B.group.get(id)!, g = B.groups[gi], localSold = Math.min(stockOrders(g), g.local), rawLocal = Math.min(g.raw, g.rawOrder), rawBought = g.rawIn;
+   const gi = B.group.get(id)!, g = B.groups[gi], rawLocal = Math.min(g.raw, g.rawOrder), rawBought = g.rawIn;
    // Outside prices at this network's freight discount (#103 step 4: a depot or a dock makes imports cheaper, exports dearer).
    const { shelf: price, trade: T, imported } = prices[gi];
    const h = r.need ? homes.get(id) : undefined;
@@ -153,7 +153,7 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
    if (r.proc) {
     const f = firm(id), order = g.rawOrder ? (B.orders.get(id) ?? 0)/g.rawOrder : 0;
     const made = g.local ? (B.made.get(id) ?? 0)/g.local : 0;
-    f.turnover += (localSold*P.gate+g.exported*T.goodOut)*made;
+    f.turnover += (g.sold*(1-imported)*P.gate+g.exported*T.goodOut)*made;
     f.stock += (rawLocal*P.farm+rawBought*T.rawIn)*order; f.imported += rawBought*order;
    }
    if (r.raw && g.raw > 0 && ZONE_OF[city.buildings.get(id)!.kind]) { const f = firm(id), s = r.raw/g.raw; f.turnover += (rawLocal*P.farm+g.rawOut*T.rawOut)*s; }
