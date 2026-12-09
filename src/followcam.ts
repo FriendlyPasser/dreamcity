@@ -13,6 +13,7 @@ const VEHICLE_BOX = {
 const WALKER_BOX = {
  child: [4, -15, 1], elder: [6, -19, 1], adult: [4, -19, 1],
  sitting: [7, -15, 2], commuter: [4, -19, 1],
+ outbound: [4, -19, 1], homeward: [4, -19, 1], waiting: [4, -19, 1], arrival: [4, -19, 1],
 } as const;
 type WalkerKind = keyof typeof WALKER_BOX;
 export type VehicleSubject = Point & { id: object; z?: number } &
@@ -58,6 +59,10 @@ function journey(subject: FollowSubject) {
   case 'sitting': return zh('家 → 公园休息');
   case 'adult': return zh('下班 · 工作地点 → 家');
   case 'commuter': return zh('步行通勤');
+  case 'outbound': return zh('家 → 车站');
+  case 'homeward': return zh('车站 → 家');
+  case 'waiting': return zh('候车');
+  case 'arrival': return zh('下火车');
  }
 }
 
