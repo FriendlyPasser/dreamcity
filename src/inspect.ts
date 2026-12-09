@@ -5,7 +5,7 @@ import { DECORS, decorOf } from './decor';
 import { GARBAGE, WASTE, isWaste, trashSource } from './garbage';
 import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, jobsOf, specs, yuan, type AgeShare, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
-import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, demandWorkers, uses, effectiveCoverage, loadAt, buildingEntry, homeTargetOccupancy, serviceBudget, type DemandCensus, type SimState, type AnalysisView, type ServiceLoad } from './sim';
+import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, demandWorkers, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type DemandCensus, type SimState, type AnalysisView, type ServiceLoad } from './sim';
 import { dateLabel } from './seasons';
 import { canUse, MILESTONES, unlockLevel } from './progress';
 import { roadPlanRule } from './challenges';
@@ -752,7 +752,7 @@ export function looksAbandoned(b: Building, analysis: AnalysisView | null, size:
  if (z <= 0 || (b.occ ?? 1) >= .25 || !analysis) return false;
  const idx = b.y * size + b.x;
  if (analysis.coverage.utility[idx] <= 0) return false;
- if (housesPeople(z) && buildingEntry(analysis.entry, size, b) >= 0 && homeTargetOccupancy(analysis.happiness[idx], analysis.coverage.utility[idx]) >= .25) return false;
+ if (housesPeople(z) && buildingEntry(analysis.entry, size, b) >= 0 && .15+analysis.happiness[idx]*1.15 >= .25) return false;
  return true;
 }
 

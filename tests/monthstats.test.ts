@@ -9,7 +9,7 @@ import { industryRows } from '../src/industry';
 import { peopleReport } from '../src/people';
 import { serviceRows } from '../src/services';
 import { ageSummary } from '../src/age';
-import { SAVINGS_DECAY, wealthSummary } from '../src/wealth';
+import { wealthSummary } from '../src/wealth';
 import { garbageSummary, wasteRows } from '../src/garbageview';
 
 test('industry snapshot keeps the closing day rates, flows and network shortages', () => {
@@ -34,9 +34,8 @@ test('monthly wealth uses settled savings alongside the closing day wealth tiers
  sim.day = 29;
  const { analysis } = step(city, sim);
  assert.equal(home.wealth, 'rich');
- const before = analysis.econ.homes.get(home.id)!;
- assert.equal(before.savings, 21.99);
- assert.equal(city.savingsOf(home.id), Math.round((before.savings * (1 - SAVINGS_DECAY) + before.net) * 1000) / 1000);
+ assert.equal(analysis.econ.homes.get(home.id)!.savings, 21.99);
+ assert.equal(city.savingsOf(home.id), 22.196);
  const wealth = sim.monthStats!.wealth;
  assert.equal(wealth.rich, wealth.pop);
  assert.ok(wealth.pop > 0);

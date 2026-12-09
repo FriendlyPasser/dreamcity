@@ -30,8 +30,9 @@ export const WAGE: Readonly<Record<number, number>> = { 2: .5, 6: .5, 3: .6, 7: 
 // commute: past `from` minutes a worker earns `per` less a minute, down to 1 − max of the wage.
 // resTax: tax per point of the residential slider on a home's income. A business pays, per point of its slider, bizTax on its
 // value added (turnover − stock) and jobTax on each job at its occupancy, so one that buys local and sells well pays more.
+// Calibrated so a city pays about the tax it paid by head and by job before #103 step 3 (docs/industry.md).
 export const ECON = {
- base: .45, commute: { from: 30, per: .01, max: .3 }, resTax: .0075, bizTax: .0016, jobTax: .0022,
+ base: .45, commute: { from: 30, per: .01, max: .3 }, resTax: .006, bizTax: .0016, jobTax: .0022,
 } as const;
 export const residentialTaxRate = (taxes: Taxes, tier: ReturnType<typeof wealthTierOf>) => resTaxRate(taxes, tier, ECON.resTax);
 // margin = profit / the business's wage bill at its occupancy. A margin of +1 lifts the occupancy target by gain, −1 lowers it
