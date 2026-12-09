@@ -38,6 +38,19 @@ test('a household visits its next-nearest shop after the closest sells out', () 
  assert.equal(food.share.get(home.id), 1);
 });
 
+test('neighbors can shop across a pedestrian link without connecting their freight networks', () => {
+ const { city, state, place } = street();
+ city.roads[20*city.size+6] = 4;
+ const shop = place('shop', 4), home = place('home', 8);
+ const a = analyze(city, state);
+ assert.notEqual(a.food.group.get(shop.id), a.food.group.get(home.id));
+ assert.equal(a.food.share.get(home.id), 1);
+ assert.equal(a.food.sales.get(shop.id), a.food.role.get(home.id)!.need);
+ assert.equal(a.shopping.missing.has(home.id), false);
+ assert.ok(a.shopping.trips.some(t => t.home === home.id && t.shop === shop.id && t.walk));
+ assert.equal(a.econ.homes.get(home.id)!.spend, a.econ.firms.get(shop.id)!.turnover);
+});
+
 test('later balances reuse purchases only for goods with unchanged local allocation inputs', () => {
  const { city, place } = street();
  const home = place('highrise', 6, 8), shop = place('shop', 5);

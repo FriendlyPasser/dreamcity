@@ -83,8 +83,9 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
   cash.set(id, left);
   const want: number[] = [], find: number[] = [], bought: number[] = [];
   for (let ci = 0; ci < bs.length; ci++) {
-   const B = bs[ci], g = B.group.get(id);
-   const w = B.role.get(id)?.need ?? 0, f = w*(B.share.get(id) ?? 1), p = g === undefined ? fallback[ci] : prices[ci][g];
+   const B = bs[ci], g = B.retailGroup?.get(id) ?? B.group.get(id);
+   const w = B.role.get(id)?.need ?? 0, f = w*(B.share.get(id) ?? 1);
+   const p = f && B.spend?.has(id) ? B.spend.get(id)!/f : g === undefined ? fallback[ci] : prices[ci][g];
    const got = f*p <= left ? f : Math.max(0, left/p);
    left = Math.max(0, left-got*p); want.push(w); find.push(f); bought.push(got);
    if (got < f-1e-9) short = true;
@@ -138,7 +139,7 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
      h.find[ci] = Math.max(h.find[ci], got);
     }
     h.bought[ci] = got;
-    h.spend += h.bought[ci]*price;
+    h.spend += B.spend?.get(id) ?? h.bought[ci]*price;
     localCost.set(id, (localCost.get(id) ?? 0)+h.bought[ci]*k.price.shelf);
    }
    if (r.retail && g.retail > 0) {
