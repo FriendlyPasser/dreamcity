@@ -118,6 +118,23 @@ test('a workshop does not order wood for shoppers fully served by a closer shop 
  assert.equal(food.made.get(workshop.id), 100);
 });
 
+test('a fallback workshop orders wood when a closer shop cannot import enough finished goods', () => {
+ const { city, place } = street(), row = 20*city.size;
+ city.roads[row+6] = 4;
+ city.roads[row+12] = 4;
+ const workshop = place('factory', 8), fallback = place('shop', 9, 3);
+ const resident = place('home', 13, 4), closer = place('shop', 14, 2);
+ place('cottage', 5, 20);
+ const comp = roadComponents(city, motorRoad), access = roadAccess(city, 3, motorRoad);
+ const freight = new Map([[comp[row+14], { cap: 1, ship: 0 }]]);
+ const { daily } = balanceChains(city, comp, access, () => true, true,
+  undefined, freight, undefined, { comp: roadComponents(city), access: roadAccess(city, 3) },
+  new Map([[workshop.id, { food: 100 }]]));
+ assert.ok(daily.sales.get(closer.id)! < daily.role.get(resident.id)!.need);
+ assert.ok(daily.sales.get(fallback.id)! > 0);
+ assert.ok(daily.orders.get(workshop.id)! > 0);
+});
+
 test('later balances reuse purchases only for goods with unchanged local allocation inputs', () => {
  const { city, place } = street();
  const home = place('highrise', 6, 8), shop = place('shop', 5);
