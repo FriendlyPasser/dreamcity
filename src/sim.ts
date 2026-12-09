@@ -28,6 +28,7 @@ import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains 
 import { noChain, type ChainBalance, type ChainStats, type ExtraRaw } from './goods';
 import { roadComponents, neighbours } from './traffic';
 import { roadSpec, isLevel, motorRoad } from './roads';
+import { ROAD_NOISE_BASE, stampRoadTraffic } from './roadenvironment';
 import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, settledTransitFares, countTransitDay, noTransitBook, tramQuiet, recordLineRiders, type BusLine, type TransitPlan, type TransitBook } from './transit';
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, TERRACE1, TERRACE2, roadConnected, housesPeople, offersJobs, isIndustry, isService, uses, occOf, jobsOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
@@ -426,7 +427,7 @@ export const TERRACE_VALUE = { step1: .04, step2: .08 };
 // econ (#103 step 3): the day's household and business books (wages.ts).
 // freight (#103 step 4): the day's trucks, freight cap and totals (freight.ts); trade: the day's import cost and export income
 // at each network's freight discount.
-export type Analysis = { garbage: GarbagePlan; tourists: number; touristTax: number; freight: FreightInfo; rawInTransit: ExtraRaw; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<CoverageKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<CoverageKind, Float32Array>; utility: UtilityNetwork; utilityNetworks: Map<number, UtilityNetwork>; utilityComponent: Int32Array; pollution: Float32Array; noise: Float32Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array; wealth: Float32Array; health: Float32Array; library: Map<number, number>; districts: District[] };
+export type Analysis = { garbage: GarbagePlan; tourists: number; touristTax: number; freight: FreightInfo; rawInTransit: ExtraRaw; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<CoverageKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<CoverageKind, Float32Array>; utility: UtilityNetwork; utilityNetworks: Map<number, UtilityNetwork>; utilityComponent: Int32Array; pollution: Float32Array; noise: Float32Array; trafficEnvironment: Uint8Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array; wealth: Float32Array; health: Float32Array; library: Map<number, number>; districts: District[] };
 export type LayerMaps = Pick<Analysis, 'supplyDaily' | 'supplyAppl' | 'age' | 'wealth' | 'health'> & { transit: TransitInfo['cover'] };
 export function isOnDemandLayer(layer: string): layer is keyof LayerMaps {
  return layer === 'supplyDaily' || layer === 'supplyAppl' || layer === 'age' || layer === 'wealth' || layer === 'health' || layer === 'transit';
@@ -549,6 +550,8 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
  return traffic;
 }
 const ANALYSIS_CACHE = new WeakMap<City, AnalysisCache>();
+type RoadTrafficDay = { state: AnalysisState; day: number; plan: TransitPlan; traffic: Pick<Traffic, 'flow' | 'transit'>; base: Float32Array };
+const ROAD_TRAFFIC_DAY = new WeakMap<City, RoadTrafficDay>();
 
 export function serializeSimulationCity(city: City, state: SimState) {
  const data = city.serialize(), cache = ANALYSIS_CACHE.get(city), prev = cache?.commute;
@@ -842,8 +845,11 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   ({ culture, shrine } = cache.stamps);
  } else {
   pollution = new Float32Array(N); noise = new Float32Array(N); lv = new Float32Array(N).fill(.3); cheer = new Float32Array(N); green = new Float32Array(N);
-  // Road noise by level (#57): 大道 roar, 小路 hum; a 小路 also lifts the value of the lots along it a little.
-  for (let i = 0; i < N; i++) if (city.roads[i]) { const r = roadSpec(city.roads[i]); noise[i] += r.noise; for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) { noise[j] += r.side; lv[j] += r.value; } }
+  for (let i = 0; i < N; i++) if (city.roads[i]) {
+   const r = roadSpec(city.roads[i]), base = r.capacity ? ROAD_NOISE_BASE : 1;
+   noise[i] += r.noise*base;
+   for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) { noise[j] += r.side*base; lv[j] += r.value; }
+  }
   for (const b of city.buildings.values()) {
    if (b.kind === 'tree') {
     stamp(pollution, n, b, 2, -.08);
@@ -874,7 +880,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
    }
    else if (b.kind==='citypark') { const l = LARGE.citypark; stamp(lv, n, b, l.reach!, l.value!); stamp(green, n, b, 6, 0.35); }
   }
-  for (let i = 0; i < N; i++) { pollution[i] = clamp(pollution[i], 0, 1); green[i] = clamp(green[i], 0, 1); }
+  for (let i = 0; i < N; i++) green[i] = clamp(green[i], 0, 1);
   if (useCache && cache && stampNums) {
    cache.stampSig = stampNums;
    cache.stamps = { pollution: pollution.slice(), noise: noise.slice(), lvBase: lv.slice(), cheer, green, culture, shrine };
@@ -901,6 +907,14 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   if (useCache && cache) { cache.transitKey = tKey; cache.transitPlan = plan; cache.transitCover = null; }
  }
  if (cache && !cache.commute) restoreDailyCommute(city, s, cache, plan);
+ const trafficEnvironment = new Uint8Array(N);
+ const previousRoadTraffic = ROAD_TRAFFIC_DAY.get(city);
+ const yesterday = previousRoadTraffic && previousRoadTraffic.state === s && previousRoadTraffic.day === (s.day ?? 0)-1
+  ? previousRoadTraffic : cache?.commute?.state === s && cache.commute.day < (s.day ?? 0) ? cache.commute : undefined;
+ if (yesterday) {
+  stampRoadTraffic(city, yesterday.traffic.flow, yesterday.base, yesterday.plan, pollution, noise, trafficEnvironment);
+  tramQuiet(city, yesterday.plan, yesterday.traffic.transit.lines, noise);
+ }
  if (useCache && cache && planHit && cache.transitCover && sameU8(city.zones, cache.coverZones) && sameI32(city.cells, cache.coverCells)) {
   cover = cache.transitCover.slice();
  } else {
@@ -963,8 +977,14 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   ? dailyTraffic(city, commuteCache, s, s.day, access, comp, plan, estimatedTrucks.flow, visitors.trips, funding.fare, canImport)
   : computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, estimatedTrucks.flow, visitors.trips, funding.fare, undefined, dense);
  if (timing) timing.traffic = performance.now() - tTraffic0;
- tramQuiet(city, plan, traffic.transit.lines, noise);
+ if (dailyStep && s.day !== undefined) {
+  // The worker transfers the published traffic buffers, so keep a private copy for tomorrow.
+  const flow = previousRoadTraffic?.traffic.flow ?? new Float32Array(N);
+  flow.set(traffic.flow);
+  ROAD_TRAFFIC_DAY.set(city, { state: s, day: s.day, plan, traffic: { flow, transit: traffic.transit }, base: estimatedTrucks.flow });
+ }
  for (let i = 0; i < N; i++) {
+  pollution[i] = clamp(pollution[i], 0, 1);
   noise[i] = clamp(noise[i], 0, 1);
   const safety = (c.police[i]+c.fire[i])/2, care = (educationCoverage[i]+c.clinic[i])/2;
   const view = city.terrain[i] === TERRACE2 ? TERRACE_VALUE.step2 : city.terrain[i] === TERRACE1 ? TERRACE_VALUE.step1 : 0;
@@ -1051,7 +1071,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const health = computeHealthLayer(city);
  const districts = analyzeDistricts(city);
  if (timing) { timing.chains2 = performance.now() - tChains20; timing.total = performance.now() - tStart; }
- const analysis: Analysis = { garbage, tourists: visitors.tourists, touristTax, econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage: { ...coverage, highschool: secondary.cov }, utility, utilityNetworks: networks, utilityComponent, pollution, noise, landValue: lv, happiness, needs, age, wealth, health, library, freight, rawInTransit: waiting, trade, districts };
+ const analysis: Analysis = { garbage, tourists: visitors.tourists, touristTax, econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage: { ...coverage, highschool: secondary.cov }, utility, utilityNetworks: networks, utilityComponent, pollution, noise, trafficEnvironment, landValue: lv, happiness, needs, age, wealth, health, library, freight, rawInTransit: waiting, trade, districts };
  stationArrivals.set(analysis, arrivals);
  return { analysis, rawFreight, access, comp };
 }

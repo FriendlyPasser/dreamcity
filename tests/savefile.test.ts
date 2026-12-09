@@ -257,13 +257,18 @@ test('v60 reroutes oversized commute assignments in both uninterrupted and reloa
  const saved = serializeSimulationCity(city, sim);
  assert.equal(saved.commute, undefined);
  const loaded = decodeSaveFile(encodeSaveFile({ city: saved, sim, savedAt: 1 }));
- const resumed = City.from(loaded.city);
+ const resumed = City.from(loaded.city), control = City.from(saved), controlSim = structuredClone(sim);
  for (let day = 0; day < 2; day++) {
   const live = step(city, sim).analysis, back = step(resumed, loaded.sim).analysis;
   assert.notEqual(live.traffic.employment.filled, first.traffic.employment.filled);
-  assert.deepEqual(back.traffic, live.traffic);
-  assert.deepEqual(back.econ, live.econ);
-  assert.deepEqual(loaded.sim, sim);
+  if (day === 0) {
+   assert.ok(live.trafficEnvironment.some(Boolean));
+   assert.ok(!back.trafficEnvironment.some(Boolean), 'a save without commute data starts with no prior traffic');
+  }
+  const fresh = step(control, controlSim).analysis;
+  assert.deepEqual(back.traffic, fresh.traffic);
+  assert.deepEqual(back.econ, fresh.econ);
+  assert.deepEqual(loaded.sim, controlSim);
  }
 });
 
@@ -303,6 +308,7 @@ for (const changedFreight of [false, true]) {
    }
    assert.deepEqual(loaded.traffic.employment, live.traffic.employment);
    assert.deepEqual(loaded.traffic.commute, live.traffic.commute);
+   assert.deepEqual(loaded.trafficEnvironment, live.trafficEnvironment);
    assert.equal(loaded.econ.homes.get(home.id)!.wages, live.econ.homes.get(home.id)!.wages);
    assert.equal(loaded.econ.homes.get(home.id)!.tax, live.econ.homes.get(home.id)!.tax);
    assert.deepEqual(loaded.econ, live.econ);
