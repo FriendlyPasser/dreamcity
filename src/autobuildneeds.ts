@@ -16,6 +16,12 @@ import { motorRoad } from './roads';
 import { expandLeft, expandPrice } from './terrain';
 import { collectProblems } from './inspect';
 import { THRIVING_DAYS } from './shoppingstreet';
+import { shoppingCatchment } from './shopping';
+
+export function localShopSites(city: City, a: AnalysisView, access: Int32Array) {
+ const unmet = shoppingCatchment(city, access, a.shopping.missing);
+ return (i: number) => unmet.get(access[i]) ?? 0;
+}
 
 
 export type AutoCtx = {

@@ -413,7 +413,7 @@ test('age-differentiated satisfaction: child-heavy homes react more to joy/schoo
   c.open.fill(1);
   stripRoad(c, 0, 32, 63);
   c.place('utility', 10, 30, 0, 0);
-  c.place('shop', 12, 30, 0, 0)!.occ = 1;
+  c.place('shop', 12, 30, 0, 0, { w: 2, d: 2, floors: 2 })!.occ = 1;
   const hA = c.place('home', 20, 30, 0, 0, { w: 2, d: 2, floors: 2 })!;
   const hB = c.place('home', 24, 30, 0, 0, { w: 2, d: 2, floors: 2 })!;
   hA.occ = 1;

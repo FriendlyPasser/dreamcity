@@ -66,13 +66,13 @@ test('university absent: the demo has a stable daily fingerprint', () => {
    for (const ch of value) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
   }
   // Re-pinned: residential floor upgrades keep headcount (new rooms fill via newcomers). Was { hash: 245989885, pop: 831, money: 30433, rng: -1683171937 }.
-  assert.deepEqual({ hash, pop: s.pop, money: s.money, rng: s.rng }, { hash: 173636413, pop: 838, money: 30240, rng: 140843840 });
+  assert.deepEqual({ hash, pop: s.pop, money: s.money, rng: s.rng }, { hash: 2120824119, pop: 771, money: 29980, rng: 1995699492 });
  } finally { FESTIVAL.effects = true; }
 });
 test('university: local shop custom falls linearly, outside ten tiles and disconnected campus unchanged', () => {
  const { c, s } = street();
  const shops = [10, 14, 30].map(x => c.place('shop', x, 21)!);
- for (const x of [36, 38, 40, 42]) c.place('home', x, 21);
+ for (const x of [10, 14, 36, 38, 40, 42]) c.place('home', x, 18);
  const before = analyze(c, s), campus = c.place('university', 4, 21)!;
  assert.ok(universityCustom(campus, shops[0]) > universityCustom(campus, shops[1]));
  assert.equal(universityCustom(campus, { x: 18, y: 21 }), 0);

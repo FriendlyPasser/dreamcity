@@ -139,7 +139,7 @@ test('profit: a long-losing shop empties slowly and is not gone within a month; 
  const shops = [8, 10, 12, 14, 16, 18].map(x => put(c, 'shop', x, 21, 2));
  for (let x = 20; x < 40; x += 2) put(c, 'home', x, 18, 2);
  c.place('utility', 50, 18, 0, 0);
- const s = newState(1), a = analyze(c, s), b = shops.at(-1)!;
+ const s = newState(1), a = analyze(c, s), b = shops[1];
  assert.ok(a.econ.firms.get(b.id)!.profit < 0, 'losing');
  assert.ok(targetOcc(b, a, s) < targetOcc(b, { ...a, econ: { ...a.econ, firms: new Map() } }, s), 'losses lower the target');
  assert.ok(inspectBuilding(c, s, a, b).why.includes('loss'));

@@ -8,7 +8,7 @@ import { austerityBuildRefusal } from './loans';
 import { neighbours, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
 import { bridgeRoad, developmentRoad, proactiveBridge, repairRoad, roadReservations } from './autobuildroads';
-import { CHORES, CLEAN, borrowFor, facilities, fillSevereFireGap, first, hasCoverageGap, isPowerHold, liveSurplus, powerSource, recordSkip, relieveVacancy, shouldHealCoverage, spare, type AutoCtx } from './autobuildneeds';
+import { CHORES, CLEAN, borrowFor, facilities, fillSevereFireGap, first, hasCoverageGap, isPowerHold, liveSurplus, localShopSites, powerSource, recordSkip, relieveVacancy, shouldHealCoverage, spare, type AutoCtx } from './autobuildneeds';
 import { BASE_ZONE, REDEV_WAIT_LOTS, austerityTrim, clearForCorridor, clearForRedevelop, clearForRepair, clearForUtility, clearPolluter, type RemodelCtx } from './autobuildremodel';
 import { transitStep } from './autobuildtransit';
 import { canExpand, expandLeft, expandPrice } from './terrain';
@@ -186,17 +186,20 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  // A town short of cash needs the rent too (bay-2 slid into austerity in year 2 while its homes were held).
  const holdHomes=sim.money>=HOLD_MIN_CASH && shouldHealCoverage({sim}) && sim.pop>=400 && homeOccupancy(city)<ROOMY_HOMES && !moodStalled(sim);
  const canZone=roads.length>0 && !holdLots && !freshStreet;
+ let localShops:ReturnType<typeof localShopSites>|undefined;
  const zoneSite=(powered:boolean)=>{
   for(const z of zoneOrder){
    if(holdHomes && housesPeople(z)){recordSkip(city,`zone:${z}`,{kind:'condition',code:'roomyHomes',have:Math.round(homeOccupancy(city)*100),need:ROOMY_HOMES*100});continue;}
-   let best=-1,score=Infinity;
+   let best=-1,score=Infinity,customers=0;
+   const nearby=z===2 && a.shopping.missing.size ? localShops??=localShopSites(city,a,access) : undefined;
    const unsafe=unsafeFor(z);
    for(let i=0;i<n*n;i++){
     const x=i%n,y=(i/n)|0;
     if(!available(x,y) || !available(x+1,y) || !available(x,y+1) || !available(x+1,y+1))continue;
     const patch=[i,i+1,i+n,i+n+1];
     if(patch.some(k=>reserved[k] || unsafe?.[k] || powered && a.coverage.utility[k]<=0))continue;
-    const d=distance(x+.5,y+.5);if(d<score){score=d;best=i;}
+    const d=distance(x+.5,y+.5),want=nearby?Math.max(...patch.map(nearby)):0;
+    if(want>customers || want===customers && d<score){customers=want;score=d;best=i;}
    }
    if(best>=0)return {z,best};
   }

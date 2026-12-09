@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { City } from '../src/core';
-import { noChain } from '../src/goods';
 import { shopNames, streetsOf } from '../src/names';
 import { decodeSaveFile, encodeSaveFile, readSave, toStored } from '../src/savefile';
 import { MAX_THRIVING_DAYS, THRIVING_DAYS, recordShopDay, shoppingClusters } from '../src/shoppingstreet';
@@ -10,19 +9,22 @@ import { newState } from '../src/sim';
 test('shops and mixed-use frontages accrue and lose thriving days based on occupation, supply and sales', () => {
  const city = new City(32);
  const shop = city.place('shop', 4, 4)!, mixed = city.place('mixed', 6, 4)!, home = city.place('home', 10, 4)!;
- const group = { ...noChain(), comp: 0, outside: true, ship: 1, rawOrder: 0, retail: 50, need: 45, sold: 42 };
- const food = { group: new Map([shop, mixed, home].map(b => [b.id, 0])), groups: [group] };
+ const food = {
+  role: new Map([shop, mixed, home].map(b => [b.id, { retail: 50, need: 0, raw: 0, proc: 0 }])),
+  sales: new Map([shop, mixed, home].map(b => [b.id, 42])),
+  customers: new Map([shop, mixed, home].map(b => [b.id, 45])),
+ };
  for (let i = 0; i < MAX_THRIVING_DAYS+2; i++) for (const b of [shop, mixed, home]) recordShopDay(b, food);
  assert.equal(shop.thrivingDays, MAX_THRIVING_DAYS);
  assert.equal(mixed.thrivingDays, MAX_THRIVING_DAYS);
  assert.equal(home.thrivingDays, undefined);
  shop.occ = .5; recordShopDay(shop, food);
  assert.equal(shop.thrivingDays, MAX_THRIVING_DAYS-2);
- group.sold = 20; recordShopDay(mixed, food);
+ food.sales.set(mixed.id, 20); recordShopDay(mixed, food);
  assert.equal(mixed.thrivingDays, MAX_THRIVING_DAYS-2, 'customers without enough stock');
- group.need = group.sold = 1; recordShopDay(mixed, food);
+ food.customers.set(mixed.id, 1); food.sales.set(mixed.id, 1); recordShopDay(mixed, food);
  assert.equal(mixed.thrivingDays, MAX_THRIVING_DAYS-4, 'available stock with too few customers');
- food.group.delete(mixed.id);
+ food.role.delete(mixed.id);
  for (let i = 0; i < MAX_THRIVING_DAYS; i++) recordShopDay(mixed, food);
  assert.equal(mixed.thrivingDays, undefined);
 });

@@ -8,7 +8,7 @@ const ZOOM = 1.35;
 const DAMPING = 7;
 const VEHICLE_BOX = {
  ferry: [29, -24, 15],
- truck: [18, -23, 9], garbage: [18, -23, 9],
+ truck: [18, -23, 9], garbage: [18, -23, 9], shoppingCar: [12, -15, 7],
 } as const;
 const WALKER_BOX = {
  child: [4, -15, 1], elder: [6, -19, 1], adult: [4, -19, 1],
@@ -17,8 +17,8 @@ const WALKER_BOX = {
 } as const;
 type WalkerKind = keyof typeof WALKER_BOX;
 export type VehicleSubject = Point & { id: object; z?: number } &
- ({ kind: 'bus' | 'tram' | 'ferry'; line: string; alongX: boolean } | { kind: 'truck' | 'garbage' });
-export type WalkerSubject = Point & { id: object; z?: number; kind: WalkerKind; destination?: 'highschool' };
+ ({ kind: 'bus' | 'tram' | 'ferry'; line: string; alongX: boolean } | { kind: 'truck' | 'garbage' } | { kind: 'shoppingCar'; shop: string });
+export type WalkerSubject = Point & { id: object; z?: number; kind: WalkerKind; destination?: 'highschool'; shop?: string };
 export type FollowSubject = VehicleSubject | WalkerSubject;
 
 export function hitFollow(screen: Point, camera: Camera, subjects: readonly FollowSubject[], occluded: (subject: FollowSubject) => boolean) {
@@ -31,7 +31,7 @@ export function hitFollow(screen: Point, camera: Camera, subjects: readonly Foll
   }else if(subject.kind==='tram'){
    if(!hitsTram(dx,dy,subject.alongX))continue;
   }else{
-   const kind=subject.kind,box=kind==='ferry'||kind==='truck'||kind==='garbage'?VEHICLE_BOX[kind]:WALKER_BOX[kind];
+   const kind=subject.kind,box=kind==='ferry'||kind==='truck'||kind==='garbage'||kind==='shoppingCar'?VEHICLE_BOX[kind]:WALKER_BOX[kind];
    if(Math.abs(dx)>box[0]||dy<box[1]||dy>box[2])continue;
   }
   if(!occluded(subject))return subject;
@@ -58,7 +58,8 @@ function journey(subject: FollowSubject) {
   case 'elder': return zh('家 → 公园散步');
   case 'sitting': return zh('家 → 公园休息');
   case 'adult': return zh('下班 · 工作地点 → 家');
-  case 'commuter': return zh('步行通勤');
+  case 'shoppingCar': return zh`家 → ${subject.shop}`;
+  case 'commuter': return subject.shop ? zh`家 → ${subject.shop}` : zh('步行通勤');
   case 'outbound': return zh('家 → 车站');
   case 'homeward': return zh('车站 → 家');
   case 'waiting': return zh('候车');

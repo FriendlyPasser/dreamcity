@@ -23,11 +23,11 @@ function town(level = 1, milestone = 8, money = 1e6) {
  return { c, s };
 }
 const build = (c: City, s: SimState, kind: Facility, x: number, y = 20-specs[kind].d) => applyEdit(c, s, { t: 'service', kind, p: { x, y } });
-// Tall homes and shops south of the street that want far more than one lane of 小路 carries: imports to the cap.
+// Tall homes and nearby shops that want far more than one lane of 小路 carries: imports to the cap.
 function hungry(level = 2) {
  const t = town(level);
  for (let k = 0; k < 12; k++) t.c.place('highrise', 2+k*2, 21, 0, 0, { w: 2, d: 2, floors: 10 });
- for (let k = 0; k < 10; k++) t.c.place('shop', 30+k*2, 21, 0, 0, { w: 2, d: 2, floors: 3 });
+ for (let k = 0; k < 10; k++) t.c.place('shop', 8+k*2, 18, 0, 0, { w: 2, d: 2, floors: 3 });
  return t;
 }
 function farmingTown(level: number, plots: number) {

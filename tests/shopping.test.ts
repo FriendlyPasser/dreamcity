@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { City, type Kind } from '../src/core';
+import { analyze, newState, step } from '../src/sim';
+import { balanceChains } from '../src/chains';
+import { roadAccess, roadComponents } from '../src/traffic';
+import { addShoppingFlow, retailRoutes, SHOPPING, type ShoppingTrip } from '../src/shopping';
+import { decodeSaveFile, encodeSaveFile } from '../src/savefile';
+
+function street() {
+ const city = new City(64), state = newState(23);
+ for (let x = 0; x < 63; x++) city.roads[20*64+x] = 1;
+ const place = (kind: Kind, x: number, floors = 1) => city.place(kind, x, 21, 0, 0, { w: 1, d: 1, floors })!;
+ const balance = () => balanceChains(city, roadComponents(city), roadAccess(city, 3), () => true, true);
+ return { city, state, place, balance };
+}
+
+test('retail reaches nearby homes, not distant homes even on the same road network', () => {
+ const { city, state, place, balance } = street();
+ place('shop', 4);
+ const near = place('home', 6), far = place('home', 25), cottage = place('cottage', 26);
+ const { food } = balance();
+ assert.equal(food.share.get(near.id), 1);
+ assert.equal(food.share.get(far.id), 0);
+ assert.equal(food.share.get(cottage.id), 1);
+ const a = analyze(city, state);
+ assert.equal(a.supply[far.y*city.size+far.x], 0);
+ assert.ok(a.supply[near.y*city.size+near.x] > 0);
+ assert.ok(a.shopping.missing.has(far.id));
+});
+
+test('a household visits its next-nearest shop after the closest sells out', () => {
+ const { place, balance } = street();
+ const first = place('shop', 5), second = place('shop', 10), home = place('highrise', 6, 8);
+ const { food } = balance();
+ assert.equal(food.sales.get(first.id), food.role.get(first.id)!.retail);
+ assert.ok(food.sales.get(second.id)! > 0);
+ assert.equal(food.share.get(home.id), 1);
+});
+
+test('cached retail routes survive occupancy changes but refresh after shop and road edits', () => {
+ const { city, place } = street();
+ const home = place('home', 4), shop = place('shop', 10);
+ const routes = () => retailRoutes(city, roadAccess(city, 3));
+ const first = routes();
+ assert.ok(first.nearby.has(home.id));
+ home.occ = .5;
+ assert.equal(routes(), first);
+ city.remove(shop.id);
+ assert.equal(routes().nearby.has(home.id), false);
+ place('shop', 10);
+ assert.ok(routes().nearby.has(home.id));
+ city.roads[20*city.size+7] = 0;
+ assert.equal(routes().nearby.has(home.id), false);
+});
+
+test('equal-sized shops with unequal nearby populations have different turnover and stock costs', () => {
+ const { city, state, place } = street();
+ const busy = place('shop', 5), quiet = place('shop', 35);
+ for (const x of [4, 6, 7]) place('home', x);
+ place('home', 36);
+ const { econ } = analyze(city, state);
+ assert.ok(econ.firms.get(busy.id)!.turnover > econ.firms.get(quiet.id)!.turnover);
+ assert.ok(econ.firms.get(busy.id)!.stock > econ.firms.get(quiet.id)!.stock);
+});
+
+test('a mixed-use household buys downstairs before any shop at the same distance', () => {
+ const { city, balance } = street();
+ const nextDoor = city.place('shop', 5, 19, 0, 0, { w: 1, d: 1, floors: 1 })!;
+ const mixed = city.place('mixed', 5, 21, 0, 0, { w: 1, d: 1, floors: 2 })!;
+ const { food } = balance();
+ assert.equal(food.sales.get(mixed.id), food.role.get(mixed.id)!.need);
+ assert.equal(food.sales.get(nextDoor.id), undefined);
+});
+
+test('only motor shopping trips add peak traffic', () => {
+ const { city, place } = street(), n = city.size;
+ const shop = place('shop', 4), near = place('home', 6), far = place('home', 12);
+ const make = (b: typeof near, walk: boolean): ShoppingTrip =>
+  ({ home: b.id, shop: shop.id, from: 20*n+b.x, to: 20*n+shop.x, n: 8, walk });
+ const flow = new Float32Array(n*n), access = roadAccess(city, 3);
+ addShoppingFlow(city, [make(near, true)], flow, access);
+ assert.equal(flow.some(Boolean), false);
+ addShoppingFlow(city, [make(near, true), make(far, false)], flow, access);
+ assert.equal(flow[20*n+near.x], 8*SHOPPING.peak);
+ assert.equal(flow.filter(Boolean).length, far.x-shop.x+1);
+});
+
+test('shopping is deterministic and derived again after a save file round trip', () => {
+ const { city, state, place } = street();
+ place('shop', 5); place('home', 8); place('home', 17); place('home', 45);
+ const load = () => {
+  const save = decodeSaveFile(encodeSaveFile({ city: city.serialize(), sim: state, savedAt: 1 }));
+  return { city: City.from(save.city), sim: save.sim };
+ };
+ const original = analyze(city, state), a = load(), b = load();
+ assert.deepEqual(analyze(a.city, a.sim).shopping, original.shopping);
+ assert.deepEqual(analyze(a.city, a.sim).supply, original.supply);
+ for (let i = 0; i < 3; i++) {
+  const one = step(a.city, a.sim).analysis, two = step(b.city, b.sim).analysis;
+  assert.deepEqual(one.shopping, two.shopping);
+  assert.deepEqual(one.traffic.flow, two.traffic.flow);
+  assert.deepEqual(one.econ, two.econ);
+ }
+});

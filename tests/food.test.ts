@@ -131,9 +131,9 @@ test('imports: homes and shops only are fed from outside while the city can pay;
 test('too few shops: residents cannot buy enough even when food is plentiful', () => {
  const { c, homes } = street(true, { homes: 6, shops: 1 });
  const f = balance(c);
- assert.equal(f.stats.sold, 120); assert.ok(Math.abs(f.share.get(homes[0].id)!-120/192) < 1e-9);
+ assert.equal(f.stats.sold, 120); assert.equal(f.share.get(homes[0].id), 1); assert.equal(f.share.get(homes.at(-1)!.id), 0);
  const s = newState(1), a = analyze(c, s);
- assert.ok(inspectBuilding(c, s, a, homes[0]).why.includes('noFood'));
+ assert.ok(inspectBuilding(c, s, a, homes.at(-1)!).why.includes('noFood'));
  assert.ok(growthBlockers(c, s, a).some(b => b.key === 'noFood' && /增建商业区/.test(b.hint)));
  // With no food at all, more shops would not help: the card blames the supply, not the shops.
  const bare = street(false, { homes: 6, shops: 1 }), ab = analyze(bare.c, s), why = inspectBuilding(bare.c, s, ab, bare.homes[0]).why.join(' / ');

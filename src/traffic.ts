@@ -58,7 +58,7 @@ function sameRoadBytes(a: Uint8Array, b: Uint8Array) {
  for (let i = words*4; i < a.length; i++) if (a[i] !== b[i]) return false;
  return true;
 }
-function roadAdjacency(city: City): RoadAdjacency {
+export function roadAdjacency(city: City): RoadAdjacency {
  // City arrays are edited in place (including by the renderer), so exact snapshots identify the road revision.
  const { roads, terrain, size } = city, cached = ROAD_ADJACENCY.get(city);
  if (cached && sameRoadBytes(roads, cached.roads) && sameRoadBytes(terrain, cached.terrain)) return cached;

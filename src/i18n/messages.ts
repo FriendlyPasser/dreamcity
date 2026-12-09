@@ -89,6 +89,8 @@ const messages = {
   "下班 · 工作地点 → 家": { en: "After work · Workplace → Home", ja: "退勤 · 職場 → 自宅" },
   "步行通勤": { en: "Commuting on foot", ja: "歩行通勤" },
   "家 → 车站": { en: "Home → Stop", ja: "自宅 → 停留所" },
+  "家 → {0}": { en: "Home → {0}", ja: "自宅 → {0}" },
+  "附近 {0} 户买不到": { en: "{0} nearby {0:household|households} unable to shop", ja: "買い物できない近隣世帯 {0} 戸" },
   "车站 → 家": { en: "Stop → Home", ja: "停留所 → 自宅" },
   "候车": { en: "Waiting to board", ja: "乗車待ち" },
   "下火车": { en: "Leaving the train", ja: "列車から降車" },
