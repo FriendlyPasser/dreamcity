@@ -243,9 +243,9 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   for (let i = 0; i < frontageCount; i++) {
    if (stock[i]) stock[i] *= stocked[retailGroups[i]];
   }
-  const ordered = reuseRetail && !cash && !localRoads && o.groups.map(g => g.ordered!);
+  const ordered = reuseRetail && !cash && !localRoads ? o.groups.map(g => g.ordered!) : undefined;
   const previous = reuseRetail?.[ci], saved = previous && allocations.get(previous);
-  const reused = !cash && !localRoads && saved && saved.routes === routes && sameValues(saved.ordered, ordered!) &&
+  const reused = ordered && saved && saved.routes === routes && sameValues(saved.ordered, ordered) &&
    sameValues(saved.groups, retailGroups) && sameValues(saved.need, need) && sameValues(saved.stock, stock) && sameValues(saved.sells, sells);
   const remainingHome = reused ? saved.remaining : ordered ? need.slice() : need;
   if (reused) {
