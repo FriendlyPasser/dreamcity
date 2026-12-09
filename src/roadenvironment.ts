@@ -55,10 +55,14 @@ export function stampRoadTraffic(city: City, flow: Float32Array, trucks: Float32
   if (above >= 0) roadsideNoise(roads, noise, sources, above, side);
   if (below < roads.length) roadsideNoise(roads, noise, sources, below, side);
   // Trams occupy the street but have no tailpipe; bus-lane service is not in the priced car-lane flow.
-  const motor = Math.max(0, volume-(hasTrams ? (trams.get(i) ?? 0) : 0));
-  if (motor <= 1e-6) continue;
-  const slowdown = Math.min(STOP_GO_CAP, congestedCost(flow[i], level, lane)/r.time);
-  const exhaust = EXHAUST_PER_CAR*(motor+Math.min(motor, trucks[i])*(TRUCK_EXHAUST-1))*slowdown;
+  const motor = Math.max(0, flow[i]-(hasTrams ? (trams.get(i) ?? 0) : 0));
+  if (motor <= 1e-6 && !bus) continue;
+  // Dedicated-lane buses contribute exhaust at free flow, independent of congestion in the car lane.
+  let exhaust = EXHAUST_PER_CAR*bus;
+  if (motor > 1e-6) {
+   const slowdown = Math.min(STOP_GO_CAP, congestedCost(flow[i], level, lane)/r.time);
+   exhaust += EXHAUST_PER_CAR*(motor+Math.min(motor, trucks[i])*(TRUCK_EXHAUST-1))*slowdown;
+  }
   const near = exhaust*.55, far = exhaust*.18;
   exhaustAt(pollution, sources, i, exhaust);
   if (x > 0) exhaustAt(pollution, sources, i-1, near);

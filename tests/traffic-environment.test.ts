@@ -97,6 +97,25 @@ test('overlapping exhaust stamps stay within the map and keep roadside noise off
  assert.deepEqual(sources, expectedSources);
 });
 
+test('buses in dedicated lanes emit at free flow even beside congested cars', () => {
+ const { city, y, tile, stops } = corridor(), n = city.size;
+ city.roads.fill(3, y*n, y*n+72);
+ const plan = planTransit(city, [{ id: 1, name: '', color: 0, stops }], 1, [tile]);
+ const empty = planTransit(city, [], 1, [tile]);
+ assert.ok(plan.lines[0].ok && plan.lines[0].path.includes(tile) && plan.lanes.includes(tile));
+ const flow = new Float32Array(n*n), trucks = flow.slice(), noise = flow.slice(), sources = new Uint8Array(n*n);
+ const excess = (cars: number) => {
+  flow[tile] = cars;
+  const withBus = trucks.slice(), withoutBus = trucks.slice();
+  stampRoadTraffic(city, flow, trucks, plan, withBus, noise, sources);
+  stampRoadTraffic(city, flow, trucks, empty, withoutBus, noise, sources);
+  return withBus[tile]-withoutBus[tile];
+ };
+ const freeFlow = excess(0), congested = excess(160);
+ assert.ok(freeFlow > 0);
+ assert.ok(Math.abs(freeFlow-congested) < 1e-7, `${freeFlow} vs ${congested}`);
+});
+
 test('daily traffic environment is deterministic on a seeded replay', () => {
  const run = () => {
   const { city, sim } = corridor();
