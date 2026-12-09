@@ -550,7 +550,7 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
  return traffic;
 }
 const ANALYSIS_CACHE = new WeakMap<City, AnalysisCache>();
-type RoadTrafficDay = { state: AnalysisState; day: number; plan: TransitPlan; traffic: Pick<Traffic, 'flow' | 'transit'>; base: Float32Array };
+type RoadTrafficDay = { state: AnalysisState; day: number; plan: TransitPlan; traffic: Pick<Traffic, 'flow' | 'transit'>; base: Float32Array; flowBuffer?: Float32Array };
 const ROAD_TRAFFIC_DAY = new WeakMap<City, RoadTrafficDay>();
 
 export function serializeSimulationCity(city: City, state: SimState) {
@@ -978,10 +978,16 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   : computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, estimatedTrucks.flow, visitors.trips, funding.fare, undefined, dense);
  if (timing) timing.traffic = performance.now() - tTraffic0;
  if (dailyStep && s.day !== undefined) {
-  // The worker transfers the published traffic buffers, so keep a private copy for tomorrow.
-  const flow = previousRoadTraffic?.traffic.flow ?? new Float32Array(N);
-  flow.set(traffic.flow);
-  ROAD_TRAFFIC_DAY.set(city, { state: s, day: s.day, plan, traffic: { flow, transit: traffic.transit }, base: estimatedTrucks.flow });
+  // A fresh commute already owns a private copy; otherwise copy the transferable flow into our scratch buffer.
+  const settled = commuteCache?.commute;
+  let flowBuffer = previousRoadTraffic?.flowBuffer;
+  let flow: Float32Array;
+  if (settled?.state === s && settled.day === s.day) flow = settled.traffic.flow;
+  else {
+   flow = flowBuffer ??= new Float32Array(N);
+   flow.set(traffic.flow);
+  }
+  ROAD_TRAFFIC_DAY.set(city, { state: s, day: s.day, plan, traffic: { flow, transit: traffic.transit }, base: estimatedTrucks.flow, flowBuffer });
  }
  for (let i = 0; i < N; i++) {
   pollution[i] = clamp(pollution[i], 0, 1);

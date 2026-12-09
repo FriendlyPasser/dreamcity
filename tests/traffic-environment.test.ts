@@ -74,6 +74,29 @@ test('tram road space has no exhaust and buses in dedicated lanes still emit', (
  }
 });
 
+test('overlapping exhaust stamps stay within the map and keep roadside noise off roads', () => {
+ const n = 6, city = new City(n), roadTiles = [0, 1, n-1, n+1, 3*n+3, n*n-1];
+ const flow = new Float32Array(n*n), pollution = new Float32Array(n*n), noise = new Float32Array(n*n), sources = new Uint8Array(n*n);
+ const expectedPollution = pollution.slice(), expectedNoise = noise.slice(), expectedSources = sources.slice();
+ for (const i of roadTiles) { city.roads[i] = 1; flow[i] = 40; }
+ const exhaust = .00065*40*(1+.15*(40/80)**4), share = (1-.4)*(40/80);
+ for (const i of roadTiles) for (let j = 0; j < flow.length; j++) {
+  const distance = Math.abs(i%n-j%n)+Math.abs((i/n|0)-(j/n|0));
+  if (distance <= 2) {
+   expectedPollution[j] += exhaust*[1, .55, .18][distance];
+   expectedSources[j] |= ROAD_EXHAUST;
+  }
+  if (distance === 0 || (distance === 1 && !city.roads[j])) {
+   expectedNoise[j] += (distance === 0 ? .25 : .08)*share;
+   expectedSources[j] |= ROAD_TRAFFIC_NOISE;
+  }
+ }
+ stampRoadTraffic(city, flow, new Float32Array(n*n), planTransit(city, []), pollution, noise, sources);
+ assert.deepEqual(pollution, expectedPollution);
+ assert.deepEqual(noise, expectedNoise);
+ assert.deepEqual(sources, expectedSources);
+});
+
 test('daily traffic environment is deterministic on a seeded replay', () => {
  const run = () => {
   const { city, sim } = corridor();
