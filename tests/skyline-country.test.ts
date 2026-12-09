@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { City } from '../src/core';
+import { City, WATER } from '../src/core';
 import { skylineFloors } from '../src/skyline';
-import { drawBuilding } from '../src/art';
+import { artKey, drawBuilding } from '../src/art';
+import { waterfrontEdges } from '../src/waterfront';
 
 // A grid of apartment blocks and homes whose land value peaks around (cx, cy).
 function town(blocks: number, cx = 40, cy = 40) {
@@ -30,6 +31,42 @@ test('a big town grows a skyline where land value is high, and keeps its edges l
 test('a small town stays low', () => {
  const { city, lv } = town(150);
  assert.equal(skylineFloors(city, lv).size, 0);
+});
+
+test('a city of mostly low-rise shops has one centre even with another high-value neighbourhood', () => {
+ const city = new City(96), lv = new Float32Array(96*96);
+ for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) {
+  city.place('shop', x, y, 0, 0, { w: 1, d: 1, floors: 1 });
+  lv[y*96+x] = .7;
+ }
+ for (let y = 65; y < 80; y++) for (let x = 65; x < 80; x++) {
+  city.place('shop', x, y, 0, 0, { w: 1, d: 1, floors: 1 })!.occ = .65;
+  lv[y*96+x] = .9;
+ }
+ const extra = skylineFloors(city, lv);
+ const tall = [...city.buildings.values()].filter(b => (extra.get(b.id) ?? 0) >= 3);
+ assert.ok(tall.length > 1);
+ assert.ok([...extra.keys()].every(id => city.buildings.get(id)!.x < 30));
+ assert.ok(tall.every(b => b.floors === 1), 'saved height is unchanged');
+});
+
+test('waterfront shop art follows the shore, even across an empty bank and in far art', () => {
+ const city = new City(32);
+ const shop = city.place('shop', 12, 12, 0, 0, { w: 1, d: 1, floors: 1 })!;
+ city.terrain[14*32+12] = WATER;
+ const waterfront = waterfrontEdges(city, 12, 12, 1, 1, true);
+ assert.equal(waterfront, 4);
+ assert.equal(waterfrontEdges(city, 12, 12), 0);
+ const inland = { ...shop, far: true }, quay = { ...inland, waterfront };
+ assert.notEqual(artKey(inland, 'summer'), artKey(quay, 'summer'));
+ for (const facing of [0, 2] as const) {
+  const fills = drawBuilding(quay, 'summer', false, facing).g.context.instructions
+   .filter(i => i.action === 'fill').map(i => (i.data as { style: { color: number } }).style.color);
+  assert.equal(fills.includes(0x438981), facing === 0);
+  assert.ok(fills.includes(0x26736f), 'the rooftop edge identifies the shop from either side at far zoom');
+ }
+ city.place('home', 12, 13, 0, 0, { w: 1, d: 1, floors: 1 });
+ assert.equal(waterfrontEdges(city, 12, 12, 1, 1, true), 0);
 });
 
 test('farms carry a landmark and lie fallow in winter rather than white', () => {

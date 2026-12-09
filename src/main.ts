@@ -41,6 +41,7 @@ import { Hud } from './hud';
 import { ToolsUI } from './toolsui';
 import { Scene, SCENE, hexs, mul, type Shown } from './scene';
 import { CityUI } from './cityui';
+import { shouldAutoResumeOnAutoBuild, shouldAutoResumeOnEdit } from './firstbuild';
 import { store as saveStore, saveErrorText, type CityMeta } from './save';
 import { persistOnce, type PersistState } from './persist';
 import { SaveManager, migrateLegacy, saveText, type Dump, type SaveReport } from './saving';
@@ -111,7 +112,7 @@ const cache=new ArtCache(app,E2E?{resolution:1,antialias:false}:undefined);
 const facadeOf=()=>sim.facade===1;
 // expandView: the map-expansion view (#58) is open over the 浏览 tool.
 let expandView=false;
-let city=openDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,lastSpeed=1,stress=false;
+let city=openDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,lastSpeed=1,awaitFirstBuild=false,stress=false;
 let serviceKind:Facility='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
 const layerFade=new LayerFade<Layer>('none',l=>l==='none'?1:l==='workAccess'?.7:l==='traffic'?.6:.45);
 let coveragePreview:CoveragePreview=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null,selectedStreet:{at:number,axis:'x'|'y'}|null=null;
@@ -135,7 +136,7 @@ const worker=new Worker(new URL('./sim.worker.ts',import.meta.url),{type:'module
 let autoBuild:ReturnType<typeof AutoBuildUI>;
 const link=new SimLink(worker,{ack:a=>toolsUI.onAck(autoBuild.ack(a)),snapshot:onSnapshot,layer:()=>{groundChunks.invalidateInfo();groundChunks.paintGround();}}),ledger=link.ledger;
 if(E2E)link.setDayMs([Infinity,500,80,20]);
-function edit(e:Edit,undoing?:UndoEntry):EditResult{const before=captureCity(city),r=applyEdit(city,sim,e);if(r.ok)cityMotion.note(before,city,e,performance.now(),reducedMotion.matches,born);link.send(e,r,undoing);if(cityId)saves.saveSoon();return r;}
+function edit(e:Edit,undoing?:UndoEntry):EditResult{const before=captureCity(city),r=applyEdit(city,sim,e);if(r.ok)cityMotion.note(before,city,e,performance.now(),reducedMotion.matches,born);link.send(e,r,undoing);if(shouldAutoResumeOnEdit({waiting:awaitFirstBuild,speed,lastSpeed},e.t,r.ok))cityUI.setSpeed(1);if(cityId)saves.saveSoon();return r;}
 function loadWorker(){autoBuild?.stop();link.load(city,sim);}
 // Saves take the worker's authoritative state (every edit sent before the request applied or refused), not the mirror.
 // cityId: the city being played, its id in 我的城市; null before one is chosen (first visit) and for the stress-test city.
@@ -304,7 +305,7 @@ const toolsUI=ToolsUI({
  askChoice:(...args)=>cityUI.askChoice(...args)
 });
 hud.bindDemandTips();
-autoBuild=AutoBuildUI(()=>({city,sim,speed,seq:ledger.sentSeq,analysis}),edit);
+autoBuild=AutoBuildUI(()=>({city,sim,speed,seq:ledger.sentSeq,analysis}),edit,()=>{if(shouldAutoResumeOnAutoBuild({waiting:awaitFirstBuild,speed,lastSpeed}))cityUI.setSpeed(1);});
 function mapChanged(){scene.cityVersion++;groundChunks.markChanges();if(tool==='service')refreshUnlocks();render();}
 const changed=mapChanged;
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;}
@@ -397,7 +398,7 @@ const cityUI=CityUI({
  get landed(){return landed;},get born(){return born;},
  get cache(){return cache;},get sim(){return sim;},set sim(value){sim=value;},
  get expandView(){return expandView;},set expandView(value){expandView=value;},get city(){return city;},set city(value){city=value;},
- get speed(){return speed;},set speed(value){speed=value;},get lastSpeed(){return lastSpeed;},set lastSpeed(value){lastSpeed=value;},
+ get speed(){return speed;},set speed(value){speed=value;},get lastSpeed(){return lastSpeed;},set lastSpeed(value){lastSpeed=value;},get awaitFirstBuild(){return awaitFirstBuild;},set awaitFirstBuild(value){awaitFirstBuild=value;},
  get stress(){return stress;},set stress(value){stress=value;},get layer(){return layer;},
  get analysis(){return analysis;},set analysis(value){analysis=value;},get coveragePreview(){return coveragePreview;},set coveragePreview(value){coveragePreview=value;},
  get previewKey(){return previewKey;},set previewKey(value){previewKey=value;},get previewChunks(){return previewChunks;},set previewChunks(value){previewChunks=value;},
@@ -551,6 +552,7 @@ Object.defineProperty(window,'dreamcity',{get:()=>({renderer:app.renderer.name,b
  panKeys:input.panKeys.size,xray:{held:input.xray,faded:scene.xrayFaded},transitions:{buildings:scene.activeFades,ground:groundChunks.activeFades},layerTransition:{displayed:layerFade.displayed,target:layerFade.target,alpha:layerFade.alpha,dim:layerFade.dim},
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
  ...(E2E?{ready:startupReady,nightFx:{ripples:waterFxLayer.visible?waterFxLayer.context.instructions.length:0,smoke:ambience.smokeCount},setTransitionMs,seekSeason:(p:number)=>{const to=cityMotion.mix?.to;cityMotion.seek(p);if(p>=1&&to)season=to;changed();},setDayMs:(ms:readonly number[])=>link.setDayMs(ms),vehicleSpots:vehicles.followSubjects.map(({x,y,kind})=>({x,y,kind})),
+  skylineRoof:(x:number,y:number)=>{const b=city.at(x,y),s=b&&sprites.get(b.id);return b&&s?{shown:scene.depthItems.find(i=>i.building.id===b.id)?.building.floors,saved:b.floors}:null;},
   sampleHouseAppearance:(id:number,age:number)=>{const t0=born.get(id),s=sprites.get(id);if(t0===undefined||!s||city.buildings.get(id)?.kind!=='home')return null;
    scene.applyLight(t0+age);app.render();return {x:s.sprite.x,y:s.sprite.y,scale:s.sprite.scale.x};},
   sampleTreeSway:(x:number,y:number,ages:readonly number[])=>{const b=city.at(x,y);if(reducedMotion.matches||b?.kind!=='tree'||!sprites.has(b.id))return [];
