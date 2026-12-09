@@ -19,6 +19,7 @@ import type { StationArrivals } from './sim';
 type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; blocked?: number; commute?: boolean; visitor?: boolean; van?: boolean; truck?: boolean; garbage?: boolean; bus?: { line: number; name: string; stops: number[]; key: string; lineIndex: number; back: boolean; tram?: boolean; ferry?: boolean; metro?: boolean } };
 type SurfaceTransit = { x:number; y:number; z?:number; alongX:boolean; forward:boolean; color:number; tram:boolean; load?:number; alpha?:number; subject:VehicleSubject };
 type DeliveryFrame = { trucks: readonly RawTruck[]; day: number; dayMs: number };
+export type StreetViewport = { x: number; y: number; zoom: number; width: number; height: number };
 const CAR_COLORS = [0xf5b3c1, 0xa3dabd, 0xb2c4f4, 0xf7d68a, 0xcdbbf2, 0xfdfaf2, 0xdf8a86];
 const roadMover = (m: Mover) => !m.walker && !m.bus?.tram && !m.bus?.ferry && !m.bus?.metro;
 const moverAlpha = (m: Mover) => Math.min(1, Math.max(0, 7-(m.blocked ?? 0)));
@@ -83,7 +84,7 @@ export class Vehicles {
  crowd = 0;
  night = 0;
  underground = false;
- constructor(private g: Graphics, private trainG?: Graphics, private metroG?: Graphics) {}
+ constructor(private g: Graphics, private trainG?: Graphics, private metroG?: Graphics, private viewport?: () => StreetViewport | undefined) {}
  get count() { return this.movers.length+this.rawMovers.size; }
  get pathStats() { return { hits: this.pathHits, misses: this.pathMisses, size: this.paths.size }; }
  clear() { this.railTime = 0; this.railCars = []; this.aircraft = []; this.movers = []; this.rawMovers.clear(); this.rawFleet = undefined; this.rawDay = -1; this.rawFraction = 0; this.walkers = []; this.arrivalWalkers = []; this.stationVisits.clear(); this.surfaceTransit = []; this.followSubjects = []; this.queue = undefined; this.source = null; this.street = undefined; this.period = undefined; this.rand = streetRandom(1); this.paths.clear(); this.pathHits = 0; this.pathMisses = 0; this.g.clear(); this.trainG?.clear(); this.metroG?.clear(); }
@@ -229,9 +230,13 @@ export class Vehicles {
   const retry: Mover[] = [];
   this.movers = this.movers.filter(m => {
    const k = Math.floor(m.pos), here = m.path[k];
-   const passable = (i: number) => m.bus?.metro ? transit?.tunnels.includes(i) : m.bus?.ferry ? city.terrain[i] === WATER :
-    m.walker || m.garbage ? !!city.roads[i] : m.bus?.tram ? transit?.tracks.includes(i) : motorRoad(city.roads[i]);
-   if (!passable(here) || (m.path[k+1]!==undefined && !passable(m.path[k+1]))) { if (roadMover(m)) queue.leave(m); return false; }
+   const ahead = m.path[k+1] ?? here;
+   const passable = m.bus?.metro ? transit?.tunnels.includes(here) && transit.tunnels.includes(ahead) :
+    m.bus?.ferry ? city.terrain[here] === WATER && city.terrain[ahead] === WATER :
+    m.walker || m.garbage ? city.roads[here] && city.roads[ahead] :
+    m.bus?.tram ? transit?.tracks.includes(here) && transit.tracks.includes(ahead) :
+    motorRoad(city.roads[here]) && motorRoad(city.roads[ahead]);
+   if (!passable) { if (roadMover(m)) queue.leave(m); return false; }
    // Load is relative to the tile's own level (#57): a 大道 carries twice a 街道 before cars slow, and is faster when free.
    const r = roadSpec(city.roads[here]), load = traffic && r.capacity ? traffic.flow[here]/r.capacity : 0;
    const rampSlow = !m.walker && !m.bus?.ferry && !m.bus?.metro && isRoadRamp(city, here) ? RAMP_PENALTY : 1;
@@ -301,8 +306,8 @@ export class Vehicles {
    const x = ax+.5+dx*f-dy*off, y = ay+.5+dy*f+dx*off;
    const z = m.bus?.ferry || m.bus?.metro ? 0 : surfaceElev(city, x, y);
    const heading=point(dx,dy);
-   return { m, x, y, z, alongX: heading.x!==0, forward: heading.x+heading.y>=0 };
-  }).sort((p, q) => viewDepth(p.x,p.y,facing)-viewDepth(q.x,q.y,facing));
+   return { m, x, y, z, alongX: heading.x!==0, forward: heading.x+heading.y>=0, depth:viewDepth(x,y,facing) };
+  }).sort((p, q) => p.depth-q.depth);
   this.walkers = [...this.arrivalWalkers]; this.surfaceTransit = []; this.followSubjects = [];
   const rail = this.trainG ?? g; if (rail !== g) rail.clear();
   for (const t of this.railCars){const p=point(t.x,t.y);train(rail,p.x,p.y,t.alongX!==swapsAxes(facing),surfaceElev(city,t.x,t.y));}
@@ -313,6 +318,7 @@ export class Vehicles {
    rail.poly([q(.06,-.43),q(.18,0),q(.06,.43),q(-.08,.43),q(-.06,0),q(-.08,-.43)].flatMap(v=>[v.x,v.y])).fill(0xa1bdcf).stroke({color:INK,width:.8});
    const nose=q(.3,0);rail.circle(nose.x,nose.y,2).fill(0x809dae);
   }
+  const viewport = this.viewport?.();
   for(const {m,x,y,z,alongX,forward} of placed){
    if(m.bus?.metro){if(this.underground)metroTrain(this.metroG??g,m.path,m.pos,n,m.color,facing);continue;}
    if(m.walker){this.walkers.push({x,y,color:m.color,walked:m.pos,subject:{id:m,kind:'commuter',x,y,z}});continue;}
@@ -326,6 +332,8 @@ export class Vehicles {
      this.surfaceTransit.push({x,y,z,alongX,forward,color:m.color,tram:!!m.bus.tram,load:runs ? riders/(runs*capacity) : 0,alpha:moverAlpha(m),subject});continue;
     }
    }
+   if(m.truck) this.followSubjects.push({id:m,kind:m.garbage?'garbage':'truck',x,y,z});
+   if(viewport && !inStreetViewport(worldIso(x,y,z),viewport)) continue;
    const p=point(x,y);
    const alpha = moverAlpha(m);
    if(this.night>.25 && alpha===1){
@@ -333,12 +341,14 @@ export class Vehicles {
     vehicleLights(g,p.x,p.y,alongX,forward,length,this.night,z);
    }
    if(m.bus)ferry(g,p.x,p.y,alongX,m.color);
-   else if(m.truck){
-    this.followSubjects.push({id:m,kind:m.garbage?'garbage':'truck',x,y,z});
-    truck(g,p.x,p.y,alongX,m.color,m.garbage,forward,z,alpha);
-   }else (m.van?van:car)(g,p.x,p.y,alongX,m.color,forward,z,alpha);
+   else if(m.truck) truck(g,p.x,p.y,alongX,m.color,m.garbage,forward,z,alpha);
+   else (m.van?van:car)(g,p.x,p.y,alongX,m.color,forward,z,alpha);
   }
  }
+}
+export function inStreetViewport(p: { x: number; y: number }, viewport: StreetViewport) {
+ const {zoom,width,height}=viewport, pad=96*zoom, x=viewport.x+p.x*zoom, y=viewport.y+p.y*zoom;
+ return x>=-pad && x<=width+pad && y>=-pad && y<=height+pad;
 }
 export function drawSurfaceTransit(g:Graphics,m:SurfaceTransit,facing:Facing,night:number){
  const p=viewTile(m.x,m.y,facing),z=m.z??0;

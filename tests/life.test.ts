@@ -59,6 +59,22 @@ test('a road-connected home outside school coverage spawns no children', () => {
  city.place('school', 44, 29);
  assert.equal(samplePedestrians(city, 8/24, false).length, 0);
 });
+test('park strolls supplement both rush hours without creating commutes', () => {
+ const { city, park } = town([0, 0, 1]), p = new Pedestrians();
+ for (const hour of [8, 12, 18]) {
+  p.update(city, 1, hour/24, 1, true, false);
+  assert.equal(p.walkers.length, 16);
+  assert.ok(p.walkers.every(w => w.kind === 'elder'));
+ }
+ const before = p.walkers.find(w => !w.sitting)!;
+ p.update(city, 1, 18/24, 1, true, false);
+ assert.notDeepEqual([p.walkers[1].x, p.walkers[1].y], [before.x, before.y]);
+ p.update(city, 1, 3/24, 1, true, false);
+ assert.equal(p.walkers.length, 0);
+ city.remove(park.id);
+ p.update(city, 2, 8/24, 1, true, false);
+ assert.equal(p.walkers.length, 0);
+});
 test('resident follow identities persist through a redraw of unchanged routes', () => {
  const { city } = town([.6, .3, .1]), p = new Pedestrians();
  p.update(city, 1, 8/24, 1, true, false);

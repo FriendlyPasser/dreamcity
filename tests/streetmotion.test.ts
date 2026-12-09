@@ -4,7 +4,7 @@ import { Graphics } from 'pixi.js';
 import { City, createDemo } from '../src/core';
 import { newState, step } from '../src/sim';
 import { sampleStreetTrips, stopDemand, StreetQueue, tripPool } from '../src/streetmotion';
-import { Vehicles } from '../src/vehicles';
+import { inStreetViewport, Vehicles } from '../src/vehicles';
 
 test('commuting car directions and counts follow the typical day, independent of transit', () => {
  const trips = tripPool([{ from: 2, to: 8, n: 140 }]);
@@ -22,6 +22,14 @@ test('commuting car directions and counts follow the typical day, independent of
 test('stop demand is inferred from load changes on the adjoining edges', () => {
  const loads = Uint32Array.of(40, 40, 16, 16);
  assert.deepEqual([0, 1, 2, 4].map(i => stopDemand(loads,i)), [40,0,24,16]);
+});
+
+test('street viewport culls distant geometry but keeps sprites near a zoomed edge', () => {
+ const view = {x:-400,y:-100,zoom:2,width:1000,height:600};
+ assert.equal(inStreetViewport({x:0,y:300},view),false);
+ assert.equal(inStreetViewport({x:150,y:300},view),true);
+ assert.equal(inStreetViewport({x:500,y:300},view),true);
+ assert.equal(inStreetViewport({x:500,y:900},view),false);
 });
 
 test('changing photo time preserves frozen traffic until the city resumes', () => {

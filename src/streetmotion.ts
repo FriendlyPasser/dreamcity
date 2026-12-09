@@ -81,6 +81,7 @@ export class StreetQueue {
   const other = this.slots.get(slot);
   if (other && other !== m) return false;
   const tile = this.crossing(slot), active = this.crossings.get(tile) ?? 0;
+  if (!(active & ~(3 << (slot%8 & ~1)))) return true;
   const own = this.slots.get(from) === m && this.crossing(from) === tile ? 1<<(from%8) : 0;
   return !(active & ~own & ~(3 << (slot%8 & ~1)));
  }
@@ -93,8 +94,10 @@ export class StreetQueue {
  leave(m: RoadMover) { this.release(lane(m.path,m.pos,this.city.size),m); }
  advance(m: RoadMover, target: number) {
   const n = this.city.size, end = Math.min(target,m.path.length-1);
+  let p = (Math.floor(m.pos*2)+1)/2;
+  if (p > end) { m.pos = end; return true; }
   let from = lane(m.path,m.pos,n);
-  for (let p = (Math.floor(m.pos*2)+1)/2; p <= end; p += .5) {
+  for (; p <= end; p += .5) {
    const to = lane(m.path,p,n);
    if (!this.free(to,m,from)) {
     m.pos = Math.max(m.pos,p-.001);
