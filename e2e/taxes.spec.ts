@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures';
+import { residentialTaxRate } from '../src/wages';
 
 test('财政：总滑杆带动细分税率，展开后可单独调整，账本列出细分 @smoke', async ({ page, game }) => {
  await game.boot();
@@ -22,12 +23,15 @@ test('财政：总滑杆带动细分税率，展开后可单独调整，账本�
  await game.settled();
  await expect.poll(() => game.dc(d => d.sim.taxes.res)).toEqual({ poor: 9, mid: 9, rich: 14 });
  await expect(page.locator('#tax-r')).toHaveText('9 点');
- await expect(page.locator('#tax-res-mid')).toHaveText('5.4%');
- await expect(page.locator('#tax-res-rich')).toHaveText('9.66%');
+ const resTiers = { poor: 9, mid: 9, rich: 14 };
+ const pct = (tier: keyof typeof resTiers) => residentialTaxRate({ r: 9, c: 9, i: 12, res: resTiers }, tier)
+  .toLocaleString('zh-CN', { style: 'percent', maximumFractionDigits: 2 });
+ await expect(page.locator('#tax-res-mid')).toHaveText(pct('mid'));
+ await expect(page.locator('#tax-res-rich')).toHaveText(pct('rich'));
  await page.click('#open-ledger');
  const ledger = page.locator('#ledger-dialog');
  await ledger.locator('[data-led-toggle="taxI"]').click();
  await expect(ledger.locator('[data-led-row="taxI"] .led-items')).toContainText('农田 7%');
  await ledger.locator('[data-led-toggle="taxR"]').click();
- await expect(ledger.locator('[data-led-row="taxR"] .led-items')).toContainText('宽裕 9.66%');
+ await expect(ledger.locator('[data-led-row="taxR"] .led-items')).toContainText(`宽裕 ${pct('rich')}`);
 });

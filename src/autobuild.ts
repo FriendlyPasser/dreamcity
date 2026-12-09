@@ -180,7 +180,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  const safe=(patch:number[])=>needsUtility || zones.some(z=>patch.every(i=>!unsafeFor(z)?.[i]));
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
  const holdLots=sim.money>10000 && sim.pop>=400 && shouldHealCoverage({sim}) && hasCoverageGap({city,sim,a,n,distance});
- // #270: home occupancy follows mood, so while mood is low and homes stand far emptier than they could be, more home lots
+ // While mood is low and homes stand far emptier than they could be, more home lots
  // only spread the same residents thinner across the stations. Jobs and shops still zone. A year of flat mood lets homes zone
  // again: the hold is not paying off, and a town that cannot afford stations needs the rent (plain-2 froze at 2,100 people).
  // A town short of cash needs the rent too (bay-2 slid into austerity in year 2 while its homes were held).

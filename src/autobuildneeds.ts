@@ -453,7 +453,7 @@ export function hasCoverageGap(c: Pick<AutoCtx, 'city' | 'sim' | 'a' | 'n' | 'di
 }
 
 
-type CoverageOpts = { byGap?: boolean; ignoreCap?: boolean };
+type CoverageOpts = { byGap?: boolean; ignoreCap?: boolean; severeFireGap?: boolean };
 
 function coverage(c: AutoCtx, opts?: CoverageOpts): Edit | 'save' | undefined {
  const have = buildingCounts(c.city);
@@ -464,12 +464,14 @@ function coverage(c: AutoCtx, opts?: CoverageOpts): Edit | 'save' | undefined {
  const cands: Cand[] = [];
  for (const tier of [0, 1, 2] as const) {
   for (const kind of COVERED) {
+   if (opts?.severeFireGap && kind !== 'fire') continue;
    const eff = effectiveServiceCount(have, kind);
    if (!canUse(c.sim, kind) || serviceBudget(c.sim, kind) <= 0) continue;
    if (eff >= capFor(kind)) continue;
    if (tier === 0 ? eff !== 0 : tier === 1 ? eff !== 1 : eff < 2) continue;
    const { count, residents, tx, ty, uncoveredIds } = uncoveredHomes(c, kind, !!opts?.byGap);
    if (count < MIN_UNCOVERED) continue;
+   if (opts?.severeFireGap && residents < c.sim.pop * .4) continue;
    cands.push({ kind, count, residents, tx, ty, uncoveredIds });
   }
  }
@@ -999,6 +1001,10 @@ export function facilities(c: AutoCtx): Edit | undefined {
  const plant = nextPlant(c); if (plant) return plant;
  const retire = retireSuperseded(c); if (retire) return retire;
  if (isPowerHold(c)) return;
+ if (c.sim.pop >= 1000) {
+  const fire = coverage(c, { byGap: true, severeFireGap: true });
+  if (fire && fire !== 'save') return fire;
+ }
  if (shouldHealCoverage(c)) {
   const freight = freightRelief(c);
   if (freight && freight !== 'save') return freight;

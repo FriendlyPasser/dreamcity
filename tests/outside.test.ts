@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, createEmpty, LEGACY_SIZE, MAP_SIZE, ZONE_OF, housesPeople, type Building, type CityData } from '../src/core';
-import { analyze, lotBlock, newState, step, buildingEntry, migrantRoom, type SimState } from '../src/sim';
+import { analyze, lotBlock, newState, step, buildingEntry, migrantRoom, homeTargetOccupancy, targetOcc, type SimState } from '../src/sim';
 import { gateRoutes, connectToEdge } from '../src/traffic';
 import { growthBlockers } from '../src/blockers';
 import { clearCutsOutside, inspectBuilding, collectProblems } from '../src/inspect';
@@ -86,6 +86,47 @@ test('moving vans: arrivals run gate → home on the step\'s analysis; a fresh a
  assert.deepEqual(analyze(c, s).moves, []);
 });
 
+test('positive demand can fill powered homes, including mixed-use, without high satisfaction', () => {
+ const { c, s } = town(true);
+ const ordinary = c.place('home', 8, 28);
+ const mixed = c.place('mixed', 12, 28);
+ assert.ok(ordinary && mixed);
+ const a = analyze(c, s);
+ assert.ok(s.demand.r > 0);
+ for (const b of [ordinary, mixed]) {
+  const i = b.y*N+b.x;
+  a.happiness[i] = .45;
+  assert.equal(a.coverage.utility[i], 1);
+  assert.equal(targetOcc(b, a, s), 1, b.kind);
+  a.happiness[i] = 0;
+  assert.ok(targetOcc(b, a, s) < 1, 'severely unhappy homes still lose capacity');
+  a.happiness[i] = .45;
+  a.coverage.utility[i] = 0;
+  assert.ok(targetOcc(b, a, s) < 1, 'utilities still matter');
+ }
+});
+
+test('services help residents stay even when neither home is over capacity', () => {
+ const { c, s } = town(true);
+ c.zones.fill(0);
+ c.place('shop', 8, 31);
+ c.place('factory', 14, 27);
+ const home = c.place('home', 8, 28);
+ assert.ok(home);
+ home.occ = .1;
+ const better = City.from(c.serialize()), betterState = structuredClone(s);
+ better.place('police', 12, 31);
+ better.place('fire', 15, 31);
+ better.place('clinic', 18, 31);
+ better.place('school', 21, 31);
+ better.place('park', 24, 31);
+ const original = step(c, s).analysis, improved = step(better, betterState).analysis, i = 28*N+8;
+ assert.ok(improved.happiness[i] > original.happiness[i], 'services improve local mood');
+ assert.ok(homeTargetOccupancy(original.happiness[i], original.coverage.utility[i]) > .1);
+ assert.ok(homeTargetOccupancy(improved.happiness[i], improved.coverage.utility[i]) > .1);
+ assert.ok(betterState.popFlow.movedOut < s.popFlow.movedOut, 'better moods reduce actual departures');
+});
+
 test('moving vans keep the same routes with or without cached road access', () => {
  const { c, s } = town(true), fresh = City.from(c.serialize()), freshState = structuredClone(s);
  let trips = 0;
@@ -124,7 +165,7 @@ test('clearing the last edge road asks first; clearing one of several does not',
 test('a nearly empty home that is still filling is not marked abandoned', () => {
  const { c, s } = town(true), fresh = c.place('home', 10, 27)!; fresh.occ = 0;
  const a = analyze(c, s);
- assert.ok(.15+a.happiness[27*N+10]*1.15 > .25, 'its mood would fill it');
+ assert.ok(targetOcc(fresh, a, s) > .25, 'its mood would fill it');
  assert.ok(!collectProblems(c, a).some(p => p.id === fresh.id), 'moving in, not abandoned');
  const island = new City(N); road(island, 10, 10, 20, 10); island.place('utility', 10, 11); const h = island.place('home', 14, 8)!; h.occ = .1;
  assert.ok(collectProblems(island, analyze(island)).some(p => p.id === h.id && p.kind === 'abandoned'), 'a cut-off empty home is');

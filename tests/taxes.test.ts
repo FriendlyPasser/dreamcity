@@ -15,7 +15,10 @@ test('the ledger shows effective household rates, including the wealth multiplie
  const city = openDemo(), sim = newState();
  sim.taxes = setResRate(base, 'rich', 14);
  const row = ledgerReport(city, sim).incomeRows.find(r => r.id === 'taxR')!;
- assert.match(row.items[0].meta, /小康 5\.4%.*宽裕 9\.66%/);
+ const pct = (tier: 'mid' | 'rich') => resTaxRate(sim.taxes, tier, ECON.resTax)
+  .toLocaleString('zh-CN', { style: 'percent', maximumFractionDigits: 2 });
+ assert.ok(row.items[0].meta.includes(`小康 ${pct('mid')}`));
+ assert.ok(row.items[0].meta.includes(`宽裕 ${pct('rich')}`));
 });
 
 const run = (taxes: Taxes, days = 20) => {

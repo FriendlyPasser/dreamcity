@@ -100,7 +100,7 @@ test('erasing an occupied home records the residents as movedOut, and undo resto
 
 test('abandoning a low-occupancy home records the remaining residents as movedOut', () => {
  const city = new City(32);
- for (let x = 0; x < 32; x++) city.roads[16 * 32 + x] = 1;
+ for (let x = 1; x < 31; x++) city.roads[16 * 32 + x] = 1;
  city.place('utility', 2, 14);
  const home = city.place('home', 8, 14, 0, 0, { w: 2, d: 2, floors: 2 })!;
  home.occ = 0.15;
