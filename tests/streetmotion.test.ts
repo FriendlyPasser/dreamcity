@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Graphics } from 'pixi.js';
+import { transitDistrict } from '../src/balance';
 import { City, createDemo } from '../src/core';
-import { newState, step } from '../src/sim';
+import { analyze, newState, step } from '../src/sim';
 import { sampleStreetTrips, stopDemand, StreetQueue, tripPool } from '../src/streetmotion';
+import { streetTripsOf } from '../src/traffic';
 import { inStreetViewport, Vehicles } from '../src/vehicles';
 
 test('commuting car directions and counts follow the typical day, independent of transit', () => {
@@ -17,6 +19,21 @@ test('commuting car directions and counts follow the typical day, independent of
  assert.deepEqual(sampleStreetTrips(tripPool([]), 8/24, 60, 'commute'), []);
  const visitors = sampleStreetTrips(tripPool([{ from: 1, to: 12, n: 4 }]), 18/24, 260, 'visitor');
  assert.deepEqual(visitors, [{ from: 1, to: 12, back: false, kind: 'visitor' }]);
+});
+
+test('live commute cars peak in both rush hours after equal warm-up', () => {
+ const { city, sim } = transitDistrict(4000, 'bus'), analysis = analyze(city, sim);
+ const { traffic, moves, transit, freight, garbage } = analysis, street = streetTripsOf(traffic);
+ const g = new Graphics(), vehicles = new Vehicles(g);
+ for (const dt of [1/60, .1]) {
+  vehicles.clear();
+  const [day, morning, evening, night] = [10+56/60, 7+58/60, 17+58/60, 23+58/60].map(hour => {
+   for (let i = 0; i < 60; i++) vehicles.update(city, traffic, dt, 1, moves, transit.plan, freight, garbage.trips, 0, hour/24, undefined, street);
+   return vehicles['movers'].filter(m => m.commute && !m.walker && (m.blocked ?? 0) < 7).length;
+  });
+  assert.ok(morning > day && evening > day && day > night && night > 0, JSON.stringify({ dt, day, morning, evening, night }));
+ }
+ g.destroy();
 });
 
 test('stop demand is inferred from load changes on the adjoining edges', () => {
