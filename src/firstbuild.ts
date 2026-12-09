@@ -10,7 +10,13 @@ export type StartPauseState = {
 
 export function onCityReplace(state: StartPauseState, pauseUntilBuild: boolean): StartPauseState {
   const wasAutoPaused = state.waiting && state.speed === 0;
-  if (pauseUntilBuild) return { waiting: true, speed: 0, lastSpeed: 1 };
+  if (pauseUntilBuild) {
+    return {
+      waiting: true,
+      speed: 0,
+      lastSpeed: state.speed > 0 ? state.speed : (state.lastSpeed || 1),
+    };
+  }
   return {
     waiting: false,
     speed: wasAutoPaused ? (state.lastSpeed || 1) : state.speed,

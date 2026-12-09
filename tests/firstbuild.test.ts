@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onCityReplace, onSpeedChange, shouldAutoResumeOnEdit, type StartPauseState } from '../src/firstbuild';
 
-test('new city starts paused at 1x resume target and auto-resumes on first successful construction edit', () => {
+test('new city starts paused, preserves previous speed for switch-back, and auto-resumes on first successful construction edit', () => {
   const initial: StartPauseState = { waiting: false, speed: 3, lastSpeed: 3 };
   const started = onCityReplace(initial, true);
-  assert.deepEqual(started, { waiting: true, speed: 0, lastSpeed: 1 });
+  assert.deepEqual(started, { waiting: true, speed: 0, lastSpeed: 3 });
+
+  // Switching back without building restores the previous speed (3x).
+  assert.deepEqual(onCityReplace(started, false), { waiting: false, speed: 3, lastSpeed: 3 });
 
   // Failed construction edits and non-construction edits keep the city paused.
   assert.equal(shouldAutoResumeOnEdit(started, 'road', false), false);
