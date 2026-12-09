@@ -61,7 +61,7 @@ test('道路：费用预览、拆除、撤销；连按撤销逐步还原，资�
   test.setTimeout(360_000);
   await game.boot();
   await game.newCity();
-  await page.click('[data-speed="1"]'); // pause so money only moves with edits
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity])); // freeze clock so money only moves with edits
   await expect.poll(() => game.speed()).toBe('0');
   await game.look(120, 122, 1.2);
   await game.settled();
@@ -204,9 +204,8 @@ test('道路等级：铺一条小路，再拖成大道只收差价，撤销回�
   await game.boot();
   await game.newCity();
   await game.look(106, 121, 1.2);
-  // Paused, so a month's upkeep cannot land between the two money readings on a slow CI runner.
-  await page.mouse.click(720, 300);
-  await page.keyboard.press('Space');
+  // Frozen, so a month's upkeep cannot land between the two money readings on a slow CI runner.
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   await expect.poll(() => game.speed()).toBe('0');
   await game.tool('road');
   await page.click('[data-road-level="2"]');
@@ -231,8 +230,7 @@ test('公交（#108）：大道上画专用道，再拖一次撤掉；线路面�
   await game.boot();
   await game.newCity();
   await game.look(106, 122, 1.2);
-  await page.mouse.click(720, 300);
-  await page.keyboard.press('Space');
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   await expect.poll(() => game.speed()).toBe('0');
   await game.dc(d => { d.act({ t: 'milestone', level: 2 }); d.act({ t: 'road', a: { x: 106, y: 126 }, b: { x: 106, y: 108 }, level: 3 }); });
   await game.settled();
@@ -269,12 +267,12 @@ test('路面电车（#108）：小路铺不了轨道，街道上拖动铺轨、�
   await game.boot();
   await game.newCity();
   await game.look(106, 122, 1.2);
-  await page.mouse.click(720, 300);
-  await page.keyboard.press('Space');
   await expect.poll(() => game.speed()).toBe('0');
   await game.dc(d => { d.act({ t: 'milestone', level: 3 }); d.act({ t: 'road', a: { x: 106, y: 126 }, b: { x: 106, y: 108 }, level: 1 });
     d.act({ t: 'road', a: { x: 100, y: 126 }, b: { x: 100, y: 116 }, level: 2 }); });
   await game.settled();
+  await page.click('[data-speed="1"]');
+  await expect.poll(() => game.speed()).toBe('0');
   await game.tool('transit');
   expect(await page.locator('[data-transit]').evaluateAll(es => es.map(e => (e as HTMLElement).dataset.transit))).toEqual(['stop', 'line', 'ferry', 'lane', 'tramstop', 'track', 'metrostation', 'tunnel']);
   await page.click('[data-transit="track"]');
@@ -424,4 +422,53 @@ test('情景提示：孤立街区触发「道路要连着城外」，点「带�
   await page.click('#btn-settings');
   await expect.poll(() => game.dc(d => d.hints().active), { timeout: 15_000 }).toBe('outside');
   await expect(page.locator('#guide')).toBeVisible();
+});
+
+test('新城开局暂停，首次建设自动切一倍速；手动切速与挑战开局不变（#348） @smoke', async ({ page, game }) => {
+  test.setTimeout(180_000);
+  await game.boot({ welcome: true });
+  await page.click('#start-new');
+  await page.waitForFunction(() => (window as any).dreamcity.sim.pop === 0 && (window as any).dreamcity.list().every((b: any) => b.wild), null, { timeout: 30_000 });
+  await expect.poll(() => game.speed()).toBe('0');
+  await expect(page.locator('[data-speed="1"]')).toHaveClass(/\bpaused\b/);
+
+  // Waiting without building keeps the calendar at day 0 (at 1x = 500 ms/day, 1.5 s would advance 2+ days).
+  await page.waitForTimeout(1500);
+  expect(await game.dc(d => d.sim.day)).toBe(0);
+  expect(await game.speed()).toBe('0');
+
+  // Laying the first road resumes at 1x and starts advancing the calendar.
+  await game.look(120, 122, 1.2);
+  await game.tool('road');
+  await game.drag([120, 126], [120, 120]);
+  await game.settled();
+  await expect.poll(() => game.speed()).toBe('1');
+  await expect.poll(() => game.dc(d => d.sim.day), { timeout: 10_000 }).toBeGreaterThan(0);
+
+  // Starting a challenge (even from an auto-paused new city) runs from day 0 without pausing.
+  await game.openSettings(); await page.click('#cities');
+  await page.click('#start-new');
+  await page.waitForFunction(() => (window as any).dreamcity.sim.day === 0 && (window as any).dreamcity.sim.pop === 0, null, { timeout: 30_000 });
+  await expect.poll(() => game.speed()).toBe('0');
+
+  await game.openSettings(); await page.click('#cities');
+  await page.locator('input[name="new-mode"][value="challenge"]').check();
+  await page.click('#start-new');
+  await page.waitForFunction(() => Boolean((window as any).dreamcity.sim.challenge), null, { timeout: 30_000 });
+  await expect.poll(() => game.speed()).toBe('1');
+  await expect.poll(() => game.dc(d => d.sim.day), { timeout: 10_000 }).toBeGreaterThan(0);
+
+  // Free-build new city also starts paused; manual 2x before building is kept after building.
+  await game.openSettings(); await page.click('#cities');
+  await page.locator('label.preset', { hasText: '自由建造' }).click();
+  await page.click('#start-new');
+  await page.waitForFunction(() => (window as any).dreamcity.sim.free === 1 && (window as any).dreamcity.sim.pop === 0, null, { timeout: 30_000 });
+  await expect.poll(() => game.speed()).toBe('0');
+  await page.click('[data-speed="2"]');
+  await expect.poll(() => game.speed()).toBe('2');
+  await game.look(120, 122, 1.2);
+  await game.tool('road');
+  await game.drag([120, 126], [120, 122]);
+  await game.settled();
+  expect(await game.speed()).toBe('2');
 });
