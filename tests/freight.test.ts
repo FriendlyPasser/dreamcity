@@ -11,6 +11,7 @@ import { readSave, decodeSaveFile, encodeSaveFile, toStored, migrate, SAVE_VERSI
 import { FREIGHT_SITES, FREIGHT_KINDS, LANE_CARGO, TRUCK, freightNets } from '../src/freight';
 import { FREIGHT_SHARE, tradePrice } from '../src/goods';
 import { FOOD_CHAIN } from '../src/food';
+import { balanceChains } from '../src/chains';
 import { MILESTONES, canUse } from '../src/progress';
 import { serviceCostTag, inspectBuilding, formatBuildingCard, freightHint } from '../src/inspect';
 import { roadAccess, roadComponents, computeTraffic } from '../src/traffic';
@@ -71,6 +72,23 @@ test('exports above the cap go unsold', () => {
  const a = analyze(c, s), st = cargo(a), raw = a.food.stats.raw, cap = 2*LANE_CARGO[2];
  assert.ok(raw > cap, `${raw} grown`);
  assert.ok(Math.abs(st.cargoOut-cap) < 1e-6 && Math.abs(st.heldOut-(raw-cap)) < 1e-6, JSON.stringify(st));
+});
+
+test('out-of-range households do not use up the inbound freight cap for nearby shoppers', () => {
+ const { c } = town();
+ const near = c.place('cottage', 4, 21, 0, 0, { w: 1, d: 1, floors: 2 })!;
+ const far = c.place('cottage', 60, 21, 0, 0, { w: 2, d: 2, floors: 1 })!;
+ const shop = c.place('shop', 5, 21, 0, 0, { w: 1, d: 1, floors: 1 })!;
+ shop.occ = .4;
+ c.place('shop', 30, 21, 0, 0, { w: 1, d: 1, floors: 1 });
+ const comp = roadComponents(c), access = roadAccess(c, 3);
+ const cap = 6, nets = new Map([[comp[20*64], { cap, ship: 0 }]]);
+ const { food } = balanceChains(c, comp, access, () => true, true, undefined, nets);
+ assert.ok(food.role.get(far.id)!.need > 0);
+ assert.equal(food.share.get(far.id), 0);
+ assert.equal(food.share.get(near.id), 1);
+ assert.equal(food.stats.imported, food.role.get(near.id)!.need);
+ assert.equal(food.stats.heldIn, 0);
 });
 
 test('a 货运站 needs an avenue along one side; it raises the cap and takes freight off the prices', () => {

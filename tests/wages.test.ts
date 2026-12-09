@@ -58,7 +58,7 @@ test('unused shelf orders do not buy imports or reserve local output from export
   undefined, new Map([[0, { cap: 3, ship: 0 }]]), undefined, undefined,
   new Map([[workshop.id, { food: 8 }]]));
  const g = bal.food.groups[bal.food.group.get(shop.id)!];
- assert.ok(g.ordered! > g.local);
+ assert.ok(Math.min(g.need, g.retail) > g.local);
  assert.equal(g.sold, 0);
  assert.equal(g.imported, 0);
  assert.equal(g.exported, 3);
