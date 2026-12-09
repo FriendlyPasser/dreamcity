@@ -8,7 +8,7 @@ import { AutoBuildUI } from './autobuildui';
 import { project, unproject, rotateCamera, screenL, type Camera, type Facing } from './camera';
 import { City, WATER, TERRACE1, surfaceElev, iso as defaultIso, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone } from './core';
 import { ArtCache, mix } from './art';
-import { newState, openDemo, census, computeDemand, dateLabel, DAY_MS, seedRawSupplies, isOnDemandLayer, type SimState, type AnalysisView as Analysis } from './sim';
+import { newState, openDemo, census, computeDemand, dateLabel, DAY_MS, seedRawSupplies, isOnDemandLayer, serviceBudget, type SimState, type AnalysisView as Analysis } from './sim';
 import { applyEdit, facilityInfo, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, landmarkIn } from './landmarks';
 import { universityIn } from './university';
@@ -95,7 +95,7 @@ $('#scene').appendChild(app.canvas);const motion=new CameraMotion($('#scene'));
 // Ground, lamp pools and info layers are cached per 32×32 chunk.
 const world=new Container(),groundLayer=new Container(),waterFxLayer=new Graphics(),shadowLayer=new Graphics(),lampLayer=new Container(),infoLayer=new Container(),trashBags=new Graphics(),undergroundLayer=new Graphics(),metroTrains=new Graphics(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),shoppingSigns=new Container(),fx=new Graphics(),overlayLayer=new Container(),overlay=new Graphics(),markerLayer=new Container(),markers=new Graphics(),workMarkers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,waterFxLayer,shadowLayer,lampLayer,infoLayer,undergroundLayer,trashBags,cars,streetLayer,shoppingSigns,objects,trainLayer,metroTrains,fx,overlayLayer,markerLayer);overlayLayer.addChild(overlay);markerLayer.addChild(markers,workMarkers);
 const vehicles=new Vehicles(cars,trainLayer,metroTrains),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
-let occlusionTraffic:(Analysis['traffic']&{transit?:Analysis['transit']['plan']})|null=null;
+let occlusionTraffic:(Analysis['traffic']&{transitPlan?:Analysis['transit']['plan']})|null=null;
 const pedestrians=new Pedestrians(),follow=new FollowCam($('#follow-card'),$('#tool-context-head'));
 // Festivals (#82): stalls and people on the ground under the buildings, lanterns and bunting over them, their
 // night glow untinted (like lamp pools), fireworks in screen space under the rain.
@@ -511,9 +511,9 @@ let frames:number[]=[];app.ticker.add(t=>{
  if(displayed!==layerFade.displayed){groundChunks.invalidateInfo();groundChunks.paintGround();}
  applyLayerLight();
  input.panFrame(dt);gamepadFrame(dt);{const step=motion.frame(dt,camera,{w:innerWidth,h:innerHeight});if(step.render||step.arrive){camera=step.camera;panDirty=false;render();step.arrive?.();}else if(panDirty){panDirty=false;render();}}
- vehicles.update(city,occlusionTraffic??(speed?analysis?.traffic??null:null),dt,occlusionTraffic?1:[0,1,1.5,2][speed],analysis?.moves,occlusionTraffic?.transit??analysis?.transit.plan,analysis?.freight,analysis?.garbage.trips,camera.facing,ambience.time,{trucks:sim.rawFreight.trucks,day:sim.day,dayMs:speed?rawTruckDayMs:Infinity});
+ vehicles.update(city,occlusionTraffic??analysis?.traffic??null,dt,occlusionTraffic?1:[0,1,1.5,2][speed],analysis?.moves,occlusionTraffic?.transitPlan??analysis?.transit.plan,analysis?.freight,analysis?.garbage.trips,camera.facing,ambience.time,{trucks:sim.rawFreight.trucks,day:sim.day,dayMs:speed?rawTruckDayMs:Infinity},analysis?.street,analysis?.stationArrivals,reducedMotion.matches&&!occlusionTraffic);
  scene.paintTrashBags();
- pedestrians.update(city,scene.cityVersion,ambience.time,dt,speed>0,reducedMotion.matches);
+ pedestrians.update(city,scene.cityVersion,ambience.time,dt,speed>0,reducedMotion.matches,analysis??undefined,serviceBudget(sim,'school'));
  if(follow.active){if(tool!=='select'||expandView||underground.on||toolsUI.eyedropper||photoOn()||celeb.moving||dialogOpen())follow.stop();else if(!input.gesture.active){const next=follow.update(camera,vehicles.followSubjects,[...pedestrians.walkers,...vehicles.walkers],visibleRect,dt,reducedMotion.matches);if(next!==camera){camera=next;render();}}}scene.placeWalkers();
  celebrationFrame(dt);
  growth.frame(dt);
@@ -559,7 +559,7 @@ Object.defineProperty(window,'dreamcity',{get:()=>({renderer:app.renderer.name,b
    if(![4,6,8].includes(size))throw new Error('Expected a 4×4, 6×6 or 8×8 square');
    const {occlusionFixture}=await import('./occlusion-fixture');
    const fixture=occlusionFixture(size,depth);cityId=null;cityUI.setSpeed(0);cityUI.replaceCity(fixture.city,freshSim(fixture.city));
-   occlusionTraffic=Object.assign(fixture.traffic,{transit:fixture.transit});ambience.hold(.5,'clear');
+   occlusionTraffic={...fixture.traffic,transitPlan:fixture.transit};ambience.hold(.5,'clear');
    const p=iso(120+size/2,120+depth/2);finishCamera('takeover');camera={...camera,x:innerWidth/2-p.x,y:innerHeight/2-p.y,zoom:1};render();
   },occlusionNight:(on:boolean)=>ambience.hold(on ? .02 : .5,'clear'),
   occlusionWalkers:()=>vehicles.walkers.map(w=>({x:w.x,y:w.y}))} :{}),

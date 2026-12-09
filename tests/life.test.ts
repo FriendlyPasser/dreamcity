@@ -27,7 +27,7 @@ test('pedestrian time buckets, age scaling, group caps and reduced motion', () =
  assert.ok(samplePedestrians(city, 12/24, false).length > elders);
  assert.ok(samplePedestrians(city, 12/24, false).some(w => w.kind === 'elder' && w.sitting));
  assert.ok(samplePedestrians(city, 18/24, false).every(w => w.kind === 'adult'));
- home.age = [.1, .8, .1]; assert.ok(samplePedestrians(city, 18/24, false).length > adults);
+ home.age = [.1, .8, .1]; assert.equal(samplePedestrians(city, 18/24, false).length, adults, 'age alone cannot create a commute');
  for (const time of [8/24, 12/24, 18/24]) assert.equal(samplePedestrians(city, time, true).length, 0);
  assert.equal(samplePedestrians(city, 0, false).length, 0);
  home.age = [.6, .3, .1]; assert.deepEqual(city.serialize(), before);
@@ -37,17 +37,26 @@ test('pedestrian time buckets, age scaling, group caps and reduced motion', () =
  const p = new Pedestrians(); p.update(city, 1, 8/24, 1, true, false); assert.ok(p.walkers.length);
  p.update(city, 1, 8/24, 1, true, true); assert.equal(p.walkers.length, 0);
 });
-test('children/adults walk roads toward nearest school/home; no connected route means none', () => {
+test('children walk to a covering school; adults need a real transit trip', () => {
  const { city, home, school } = town();
  city.place('school', 40, 29);
  const kids = samplePedestrians(city, 8/24, false);
  assert.ok(kids.every(r => r.destination === school.id && r.path.every(i => city.roads[i])));
  const access = roadAccess(city, 3), h = buildingAccess(city, home, access), schoolRoad = buildingAccess(city, school, access);
  assert.ok(kids.every(r => r.path[0] === h && r.path.at(-1) === schoolRoad));
- const adults = samplePedestrians(city, 18/24, false); assert.ok(adults.length);
+ const analysis = { ...analyze(city), street: { visitorCars: [], homeToStop: [{ from: h, to: schoolRoad, n: 16 }] } };
+ assert.equal(samplePedestrians(city, 18/24, false).length, 0);
+ const adults = samplePedestrians(city, 18/24, false, 11, analysis); assert.ok(adults.length);
+ assert.ok(adults.every(r => r.path[0] === schoolRoad));
  assert.ok(adults.every(r => r.path.every(i => city.roads[i]) && r.path.at(-1) === h));
  home.age = [0, 1, 0]; assert.equal(samplePedestrians(city, 8/24, false).length, 0);
- city.roads.fill(0); assert.equal(samplePedestrians(city, 18/24, false).length, 0);
+ city.roads.fill(0); assert.equal(samplePedestrians(city, 18/24, false, 11, analysis).length, 0);
+});
+test('a road-connected home outside school coverage spawns no children', () => {
+ const { city, school } = town();
+ city.remove(school.id);
+ city.place('school', 44, 29);
+ assert.equal(samplePedestrians(city, 8/24, false).length, 0);
 });
 test('resident follow identities persist through a redraw of unchanged routes', () => {
  const { city } = town([.6, .3, .1]), p = new Pedestrians();

@@ -1,36 +1,80 @@
 // Sampled lives, not simulated residents. Routes and the random stream belong only to the picture.
 import type { Graphics } from 'pixi.js';
-import { housesPeople, offersJobs, residentsOf, uses, occOf, ZONE_OF, iso, type Building, type City } from './core';
+import { housesPeople, residentsOf, roadConnected, ZONE_OF, iso, type Building, type City } from './core';
 import { readAge } from './age';
-import { buildingAccess, roadAccess, findPath } from './traffic';
+import { buildingAccess, roadAccess, findPath, neighbours, type Trip } from './traffic';
 import { decorOf } from './decor';
 import { drawWalker } from './vehicles';
 import { INK } from './art';
 import type { WalkerSubject } from './followcam';
+import { reach, ROAD_REACH, SERVICES, type AnalysisView } from './sim';
+import { LARGE } from './large';
+import { sampleStreetTrips, stopDemand, streetRandom, tripPool } from './streetmotion';
 
 export type PedestrianKind = 'child' | 'elder' | 'adult';
-export type LifeRoute = { kind: PedestrianKind; path: number[]; phase: number; sitting: boolean; destination: number };
+export type LifeRoute = { kind: PedestrianKind; path: number[]; phase: number; sitting: boolean; destination: number; passenger?: 'outbound' | 'homeward' };
 export type LifeWalker = { kind?: PedestrianKind; x: number; y: number; color: number; walked: number; sitting?: boolean; subject: WalkerSubject };
-const routeKey = (r: LifeRoute) => `${r.kind}:${r.destination}:${r.phase}:${r.sitting}:${r.path.join(',')}`;
-export const MAX_LIFE_GROUP = 40, PEOPLE_PER_WALKER = 8;
+const routeKey = (r: LifeRoute) => `${r.kind}:${r.destination}:${r.phase}:${r.sitting}:${r.passenger}:${r.path.join(',')}`;
+export const MAX_LIFE_GROUP = 60, PEOPLE_PER_WALKER = 8;
+type StreetLife = Pick<AnalysisView, 'street' | 'coverage' | 'transit' | 'traffic'>;
 export function lifeBucket(time: number): PedestrianKind | null {
  const hour = ((time*24%24)+24)%24;
  return hour >= 7 && hour < 9 ? 'child' : hour >= 9 && hour < 17 ? 'elder' : hour >= 17 && hour < 19 ? 'adult' : null;
 }
-export function samplePedestrians(city: City, time: number, reducedMotion: boolean, seed = 11): LifeRoute[] {
+function schoolRoads(city: City, school: Building, radius: number) {
+ const paths = new Map<number, number>(), q: number[] = [], n = city.size;
+ for (let y = school.y; y < school.y+school.d; y++) for (let x = school.x; x < school.x+school.w; x++) {
+  const i = y*n+x;
+  for (const j of neighbours(i, n)) if (j >= 0 && city.roads[j] && roadConnected(city, i, j) && !paths.has(j)) { paths.set(j, -1); q.push(j); }
+ }
+ const distances = new Map(q.map(i => [i, 0]));
+ for (let h = 0; h < q.length; h++) {
+  const i = q[h], d = distances.get(i)!;
+  if (d >= radius+ROAD_REACH) continue;
+  for (const j of neighbours(i, n)) if (j >= 0 && city.roads[j] && !paths.has(j) && roadConnected(city, i, j)) {
+   paths.set(j, i); distances.set(j, d+1); q.push(j);
+  }
+ }
+ return { paths, distances };
+}
+
+function schoolRoute(city: City, home: Building, start: number, schools: Building[], budget: number, coverage: StreetLife['coverage'] | undefined,
+ cache: Map<number, { reach: Float32Array; roads: ReturnType<typeof schoolRoads> }>) {
+ const i = home.y*city.size+home.x;
+ let found: { path: number[]; destination: number } | null = null;
+ for (const school of schools) {
+  const kind = school.kind as 'school' | 'highschool';
+  if (coverage && !coverage[kind][i]) continue;
+  let data = cache.get(school.id);
+  if (!data) {
+   const radius = Math.round((kind === 'school' ? SERVICES.school.radius : LARGE.highschool.radius)*Math.sqrt(budget));
+   data = { reach: reach(city, radius, [school]), roads: schoolRoads(city, school, radius) };
+   cache.set(school.id, data);
+  }
+  const { paths, distances } = data.roads, distance = distances.get(start);
+  if (!data.reach[i] || distance === undefined || (found && distance >= found.path.length-1)) continue;
+  const path = [start];
+  for (let at = paths.get(start)!; at >= 0; at = paths.get(at)!) path.push(at);
+  found = { path, destination: school.id };
+ }
+ return found;
+}
+
+export function samplePedestrians(city: City, time: number, reducedMotion: boolean, seed = 11, analysis?: StreetLife, schoolBudget = 1): LifeRoute[] {
  const kind = lifeBucket(time);
  if (reducedMotion || !kind) return [];
+ const passengers = kind === 'elder' ? [] : samplePassengerWalks(city, time, analysis?.street?.homeToStop ?? [], seed);
  const buildings = [...city.buildings.values()], homes = buildings.filter(b => housesPeople(ZONE_OF[b.kind]) && residentsOf(b) > 0);
- const group = kind === 'child' ? 0 : kind === 'adult' ? 1 : 2;
+ if (kind === 'adult') return passengers;
+ const group = kind === 'child' ? 0 : 2;
  const weighted = homes.map(b => ({ b, n: residentsOf(b)*readAge(b)[group] })).filter(v => v.n > 0);
  const total = weighted.reduce((s, v) => s+v.n, 0), want = Math.min(MAX_LIFE_GROUP, Math.round(total/PEOPLE_PER_WALKER));
- if (!want) return [];
- const schools = buildings.filter(b => b.kind === 'school' || b.kind === 'highschool');
+ if (!want) return passengers;
+ const schools = buildings.filter(b => b.kind === 'school' || b.kind === 'highschool').sort((a,b) => a.id-b.id);
  const parks = buildings.filter(b => b.kind === 'park' || b.kind === 'citypark' || decorOf(b)?.id === 'plaza');
- const jobs = buildings.filter(b => offersJobs(ZONE_OF[b.kind]) && (uses(b).c+uses(b).i)*occOf(b) > 0);
- if (!(kind === 'child' ? schools : kind === 'elder' ? parks : jobs).length) return [];
+ if (!(kind === 'child' ? schools : parks).length) return passengers;
  const access = roadAccess(city, 3), cost = new Float32Array(city.size*city.size).fill(1), out: LifeRoute[] = [];
- const rand = () => { seed = Math.imul(1664525, seed)+1013904223|0; return (seed>>>0)/4294967296; };
+ const rand = streetRandom(seed), schoolCache = new Map<number, { reach: Float32Array; roads: ReturnType<typeof schoolRoads> }>();
  const routeCache = new Map<number, { path: number[]; destination: number } | null>();
  const distance = (a: Building, b: Building) => Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
  let chosen: { path: number[]; destination: number } | null = null;
@@ -39,13 +83,12 @@ export function samplePedestrians(city: City, time: number, reducedMotion: boole
    let pick = rand()*total;
    const home = weighted.find(v => (pick -= v.n) <= 0)?.b ?? weighted[weighted.length-1].b;
    if (!routeCache.has(home.id)) {
-    const targets = [...(kind === 'child' ? schools : kind === 'elder' ? parks : jobs)].sort((a, b) => distance(home, a)-distance(home, b) || a.id-b.id);
-    let found: typeof chosen = null;
     const h = buildingAccess(city, home, access);
-    for (const target of targets) {
+    let found: typeof chosen = kind === 'child' ? schoolRoute(city, home, h, schools, schoolBudget, analysis?.coverage, schoolCache) : null;
+    if (kind === 'elder') for (const target of [...parks].sort((a, b) => distance(home, a)-distance(home, b) || a.id-b.id)) {
      const t = buildingAccess(city, target, access);
      if (h < 0 || t < 0) continue;
-     const path = findPath(city, cost, kind === 'adult' ? t : h, kind === 'adult' ? h : t);
+     const path = findPath(city, cost, h, t);
      if (path) { found = { path, destination: target.id }; break; }
     }
     routeCache.set(home.id, found);
@@ -58,6 +101,20 @@ export function samplePedestrians(city: City, time: number, reducedMotion: boole
    out.push({ kind, ...chosen, phase: kind === 'child' ? Math.floor(i/3)*.19+(i%3)*.18/Math.max(1, chosen.path.length-1) : kind === 'elder' ? neighbours/8 : rand(), sitting: kind === 'elder' && neighbours%2 === 0 });
   }
  }
+ out.push(...passengers);
+ return out;
+}
+
+function samplePassengerWalks(city: City, time: number, trips: readonly Trip[], seed: number): LifeRoute[] {
+ const sampled = sampleStreetTrips(tripPool(trips), time, MAX_LIFE_GROUP, 'commute', seed, PEOPLE_PER_WALKER);
+ if (!sampled.length) return [];
+ const cost = new Float32Array(city.roads.length), routes = new Map<number, number[] | null>(), out: LifeRoute[] = [];
+ for (const t of sampled) {
+  const key = t.from*city.roads.length+t.to;
+  if (!routes.has(key)) routes.set(key, findPath(city, cost, t.from, t.to));
+  const path = routes.get(key);
+  if (path && path.length > 1) out.push({ kind:'adult', path, phase:out.length*.237%1, sitting:false, destination:-1, passenger:t.back ? 'homeward' : 'outbound' });
+ }
  return out;
 }
 
@@ -67,21 +124,26 @@ export class Pedestrians {
  private city: City | null = null;
  private bucket: PedestrianKind | null = null;
  private version = -1;
+ private analysis?: StreetLife;
+ private schoolBudget = 1;
+ private waiting: LifeWalker[] = [];
  private age = 0;
  private elapsed = 0;
  walkers: LifeWalker[] = [];
- reset() { this.routes = []; this.walkers = []; this.city = null; this.age = 0; this.elapsed = 0; }
- update(city: City, version: number, time: number, dt: number, running: boolean, reduced: boolean) {
+ reset() { this.routes = []; this.walkers = []; this.waiting = []; this.analysis = undefined; this.city = null; this.age = 0; this.elapsed = 0; }
+ update(city: City, version: number, time: number, dt: number, running: boolean, reduced: boolean, analysis?: StreetLife, schoolBudget = 1) {
   if (reduced) { this.reset(); return; }
   this.age += dt;
   const bucket = lifeBucket(time);
-  if (city !== this.city || bucket !== this.bucket || (version !== this.version && this.age >= 5)) {
+  if (city !== this.city || bucket !== this.bucket || schoolBudget !== this.schoolBudget || ((version !== this.version || analysis !== this.analysis) && this.age >= 5)) {
    const previous = city===this.city && bucket===this.bucket ? new Map(this.routes.map(r => [routeKey(r),r])) : null;
-   this.routes = samplePedestrians(city, time, false).map(r => previous?.get(routeKey(r)) ?? r);
+   this.routes = samplePedestrians(city, time, false, 11, analysis, schoolBudget).map(r => previous?.get(routeKey(r)) ?? r);
+   this.waiting = waitingPassengers(city, analysis);
+   this.analysis = analysis; this.schoolBudget = schoolBudget;
    this.city = city; this.bucket = bucket; this.version = version; this.age = 0;
   }
   if (running) this.elapsed += dt;
-  this.walkers = this.routes.map(r => {
+  this.walkers = this.routes.map<LifeWalker>(r => {
    const destination = city.buildings.get(r.destination), len = r.path.length;
    if (r.kind === 'elder' && destination) {
     const park = destination;
@@ -95,9 +157,30 @@ export class Pedestrians {
    const pos = distance%length, k = Math.floor(pos), a = r.path[k], b = r.path[Math.min(k+1, len-1)];
    const f = pos-k, n = city.size;
    const x = a%n+(b%n-a%n)*f+.35, y = Math.floor(a/n)+(Math.floor(b/n)-Math.floor(a/n))*f+.35;
-   return { kind: r.kind, x, y, color: r.kind === 'child' ? 0x76b094 : 0x8496c4, walked: pos, subject:{id:journey,kind:r.kind,x,y,destination:destination?.kind==='highschool'?'highschool':undefined} };
-  });
+   return { kind: r.kind, x, y, color: r.kind === 'child' ? 0x76b094 : 0x8496c4, walked: pos, subject:{id:journey,kind:r.passenger ?? r.kind,x,y,destination:destination?.kind==='highschool'?'highschool':undefined} };
+  }).concat(this.waiting);
  }
+}
+
+function waitingPassengers(city: City, analysis?: StreetLife): LifeWalker[] {
+ const out: LifeWalker[] = [], counts = new Map<number, number>();
+ analysis?.transit.plan.lines.forEach((line, i) => {
+  const segments = analysis.traffic.transit.segments[i];
+  if (!line.ok || !segments) return;
+  line.at.forEach((at, j) => {
+   const stop = line.stops[j], before = counts.get(stop) ?? 0;
+   counts.set(stop, before+stopDemand(segments, at));
+  });
+ });
+ for (const [id, count] of counts) {
+  const b = city.buildings.get(id);
+  if (!b) continue;
+  for (let i = 0; i < Math.min(6, Math.ceil(count/PEOPLE_PER_WALKER)); i++) {
+   const x = b.x+.18+(i%3)*.28, y = b.y+b.d-.12-Math.floor(i/3)*.22;
+   out.push({x,y,color:0x8496c4,walked:0,subject:{id:{},kind:'waiting',x,y}});
+  }
+ }
+ return out;
 }
 const UMBRELLAS = [0xe07a7a, 0x7f98d0, 0xf0c95c, 0x7cbf95, 0xfdfaf2];
 function umbrella(g: Graphics, x: number, y: number, r: number, color: number) {
