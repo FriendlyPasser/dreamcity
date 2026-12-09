@@ -187,7 +187,7 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  for (const z of new Set(chains.map(k => k.proc.zone))) {
   const ks = chains.map((k, i) => k.proc.zone === z ? i : -1).filter(i => i >= 0); if (ks.length < 2) continue;
   nets.forEach((_, g) => {
-   const raw = ks.map(i => out[i].groups[g].raw), need = ks.map(i => out[i].groups[g].need);
+   const raw = ks.map(i => out[i].groups[g].raw), need = ks.map(i => reachableNeed ? reachableNeed[i][g] : out[i].groups[g].need);
    const extra = ks.map(i => supplement[g][i]), primary = raw.map((v, j) => Math.max(0, v-extra[j]));
    const base = primary.some(v => v > 0) ? primary : need.some(v => v > 0) ? need : ks.map(() => 1);
    const forecast = nets[g].outside && canImport ? base.map((v, j) => v+extra[j]) : raw.some(v => v > 0) ? raw : base;

@@ -82,6 +82,24 @@ test('a pedestrian link beyond walking distance provides neither a shopping driv
  assert.equal(sites.get(home.y*city.size+home.x), 1);
 });
 
+test('a workshop without local crops or wood makes food for shoppers across a pedestrian link', () => {
+ const { city, place } = street();
+ city.roads[20*city.size+6] = 4;
+ const workshop = place('factory', 4), shop = place('shop', 5, 2), home = place('cottage', 8, 20);
+ const comp = roadComponents(city, motorRoad), access = roadAccess(city, 3, motorRoad);
+ const { food, daily } = balanceChains(city, comp, access, road => comp[road] === comp[20*city.size], true,
+  undefined, undefined, undefined, { comp: roadComponents(city), access: roadAccess(city, 3) },
+  new Map([[workshop.id, { food: 60 }]]));
+ const group = food.group.get(shop.id)!;
+ assert.notEqual(group, food.group.get(home.id));
+ assert.equal(food.groups[group].need, 0);
+ assert.equal(food.groups[group].raw, 0);
+ assert.equal(daily.groups[group].raw, 0);
+ assert.equal(food.made.get(workshop.id), 60);
+ assert.equal(food.sales.get(shop.id), 60);
+ assert.equal(food.stats.imported, 0);
+});
+
 test('later balances reuse purchases only for goods with unchanged local allocation inputs', () => {
  const { city, place } = street();
  const home = place('highrise', 6, 8), shop = place('shop', 5);
