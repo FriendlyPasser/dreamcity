@@ -9,7 +9,9 @@ test('污染与噪音图层、住宅详情显示沿街车流', async ({ page, ga
  for (let x = 103; x < 124; x += 2) city.place('home', x, y-2, 0, 0, { w: 2, d: 2, floors: 4 });
  for (let x = 146; x < 161; x += 2) city.place('factory', x, y+1);
  sim.cityName = '车流测试';
- step(city, sim, true, 'dense');
+ sim.day = 28;
+ while (sim.day < 31) step(city, sim, true, 'dense');
+ expect(sim.buildingMonth?.reports[city.at(123, y-1)!.id]?.trafficEnvironment).toBeTruthy();
  const saved = serializeSimulationCity(city, sim);
  expect(saved.commute?.length).toBeGreaterThan(0);
  const save = encodeSaveFile({ city: saved, sim, savedAt: 1 });
