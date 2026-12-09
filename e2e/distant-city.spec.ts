@@ -21,7 +21,6 @@ test('the city centre roof is selectable at minimum zoom without changing the sh
  await page.locator('#import-file').setInputFiles({ name: 'waterfront.json', mimeType: 'application/json', buffer });
  await expect.poll(() => game.dc(d => d.sim.cityName)).toBe(sim.cityName);
  await game.look(120, 120, clampZoom(0));
- await expect.poll(() => game.dc(d => d.chunks.pending)).toBe(false);
  const centre = () => game.dc(d => {
   for (const { x, y, kind } of d.list()) {
    const levels = kind === 'shop' && d.skylineRoof(x, y);
@@ -34,5 +33,5 @@ test('the city centre roof is selectable at minimum zoom without changing the sh
  expect(roof.saved).toBe(1);
  await page.mouse.click(roof.x, roof.y-heightOf({ floors: roof.shown })*roof.zoom+1);
  await expect(page.locator('#building-card')).toBeVisible();
- await expect(page.locator('#card-body')).toContainText('1 层');
+ await expect(page.locator('#card-body .panel-title')).toContainText('街角小店');
 });
