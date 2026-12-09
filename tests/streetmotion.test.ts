@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City } from '../src/core';
+import { Graphics } from 'pixi.js';
+import { City, createDemo } from '../src/core';
+import { newState, step } from '../src/sim';
 import { sampleStreetTrips, stopDemand, StreetQueue, tripPool } from '../src/streetmotion';
+import { Vehicles } from '../src/vehicles';
 
 test('commuting car directions and counts follow the typical day, independent of transit', () => {
  const trips = tripPool([{ from: 2, to: 8, n: 140 }]);
@@ -19,6 +22,24 @@ test('commuting car directions and counts follow the typical day, independent of
 test('stop demand is inferred from load changes on the adjoining edges', () => {
  const loads = Uint32Array.of(40, 40, 16, 16);
  assert.deepEqual([0, 1, 2, 4].map(i => stopDemand(loads,i)), [40,0,24,16]);
+});
+
+test('changing photo time preserves frozen traffic until the city resumes', () => {
+ const city = createDemo(false), sim = newState(7), g = new Graphics(), vehicles = new Vehicles(g);
+ const traffic = step(city, sim).analysis.traffic;
+ const street = { visitorCars:[traffic.trips[0]], homeToStop:[] };
+ const update = (hour: number, pace: number) => vehicles.update(city, traffic, .05, pace, [], undefined, undefined, [], 0, hour/24, undefined, street);
+ for (let i = 0; i < 120; i++) update(8, 1);
+ const morning = vehicles.count;
+ assert.ok(morning > 3);
+ update(3, 0);
+ assert.equal(vehicles.count, morning);
+ update(8, 0);
+ assert.equal(vehicles.count, morning);
+ update(3, 0);
+ update(3, 1);
+ assert.ok(vehicles.count < morning);
+ g.destroy();
 });
 
 test('crossing traffic yields until the first direction clears', () => {

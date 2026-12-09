@@ -162,7 +162,7 @@ export class Vehicles {
    }
   }
   const n = city.size, period = commutePeriod(time);
-  if (period !== this.period) {
+  if (pace > 0 && period !== this.period) {
    this.movers = this.movers.filter(m => {
     if (m.commute || m.visitor) { if (roadMover(m)) this.queue?.leave(m); return false; }
     return true;
