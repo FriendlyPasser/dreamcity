@@ -47,6 +47,7 @@ test('children walk to a covering school; adults need a real transit trip', () =
  const analysis = { ...analyze(city), street: { visitorCars: [], homeToStop: [{ from: h, to: schoolRoad, n: 16 }] } };
  assert.equal(samplePedestrians(city, 18/24, false).length, 0);
  const adults = samplePedestrians(city, 18/24, false, 11, analysis); assert.ok(adults.length);
+ assert.equal(adults.length, 8);
  assert.ok(adults.every(r => r.path[0] === schoolRoad));
  assert.ok(adults.every(r => r.path.every(i => city.roads[i]) && r.path.at(-1) === h));
  home.age = [0, 1, 0]; assert.equal(samplePedestrians(city, 8/24, false).length, 0);

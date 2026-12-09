@@ -16,6 +16,7 @@ export type LifeRoute = { kind: PedestrianKind; path: number[]; phase: number; s
 export type LifeWalker = { kind?: PedestrianKind; x: number; y: number; color: number; walked: number; sitting?: boolean; subject: WalkerSubject };
 const routeKey = (r: LifeRoute) => `${r.kind}:${r.destination}:${r.phase}:${r.sitting}:${r.passenger}:${r.path.join(',')}`;
 export const MAX_LIFE_GROUP = 60, PEOPLE_PER_WALKER = 8;
+const MAX_PASSENGER_WALKERS = 80, RIDERS_PER_WALKER = 2, MAX_WAITING_AT_STOP = 8;
 type StreetLife = Pick<AnalysisView, 'street' | 'coverage' | 'transit' | 'traffic'>;
 export function lifeBucket(time: number): PedestrianKind | null {
  const hour = ((time*24%24)+24)%24;
@@ -106,7 +107,7 @@ export function samplePedestrians(city: City, time: number, reducedMotion: boole
 }
 
 function samplePassengerWalks(city: City, time: number, trips: readonly Trip[], seed: number): LifeRoute[] {
- const sampled = sampleStreetTrips(tripPool(trips), time, MAX_LIFE_GROUP, 'commute', seed, PEOPLE_PER_WALKER);
+ const sampled = sampleStreetTrips(tripPool(trips), time, MAX_PASSENGER_WALKERS, 'commute', seed, RIDERS_PER_WALKER);
  if (!sampled.length) return [];
  const cost = new Float32Array(city.roads.length), routes = new Map<number, number[] | null>(), out: LifeRoute[] = [];
  for (const t of sampled) {
@@ -175,7 +176,7 @@ function waitingPassengers(city: City, analysis?: StreetLife): LifeWalker[] {
  for (const [id, count] of counts) {
   const b = city.buildings.get(id);
   if (!b) continue;
-  for (let i = 0; i < Math.min(6, Math.ceil(count/PEOPLE_PER_WALKER)); i++) {
+  for (let i = 0; i < Math.min(MAX_WAITING_AT_STOP, Math.ceil(count/RIDERS_PER_WALKER)); i++) {
    const x = b.x+.18+(i%3)*.28, y = b.y+b.d-.12-Math.floor(i/3)*.22;
    out.push({x,y,color:0x8496c4,walked:0,subject:{id:{},kind:'waiting',x,y}});
   }
