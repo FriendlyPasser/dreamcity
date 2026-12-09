@@ -1,5 +1,5 @@
 import { BLOCK, City, WATER, ZONE_OF, housesPeople, residentsOf, specs, type Point, type ServiceKind } from './core';
-import { BASE_TAX, GROW_MIN_DEMAND, POLLUTION_EMISSIONS, SERVICES, TREE_COST, UTILITY_CAPACITY, demandOf, serviceBudget, type AnalysisView, type SimState } from './sim';
+import { BASE_TAX, GROW_MIN_DEMAND, POLLUTION_EMISSIONS, ROAD_REACH, SERVICES, TREE_COST, UTILITY_CAPACITY, demandOf, serviceBudget, type AnalysisView, type SimState } from './sim';
 import { facilityInfo, landReason, roadPlan, serviceSpot, type Edit, type Facility } from './edits';
 import { clearForSite, isRemovableForSpace, projectedUpkeep } from './autobuildremodel';
 import { expandRule, roadPlanRule, roadRule } from './challenges';
@@ -11,7 +11,7 @@ import { cloneTaxes } from './taxes';
 import { FUNDING_KEYS, newFunding } from './funding';
 import { LARGE, type LargeKind } from './large';
 import { outsideWater, sideTouches } from './freight';
-import { roadComponents } from './traffic';
+import { roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
 import { expandLeft, expandPrice } from './terrain';
 import { collectProblems } from './inspect';
@@ -19,8 +19,9 @@ import { THRIVING_DAYS } from './shoppingstreet';
 import { shoppingCatchment } from './shopping';
 
 export function localShopSites(city: City, a: AnalysisView, access: Int32Array) {
- const unmet = shoppingCatchment(city, access, a.shopping.missing);
- return (i: number) => unmet.get(access[i]) ?? 0;
+ const motorAccess = a.shopping.missing.size && city.roads.includes(4) ? roadAccess(city, ROAD_REACH, motorRoad) : access;
+ const unmet = shoppingCatchment(city, access, a.shopping.missing, motorAccess);
+ return (i: number) => unmet.get(i) ?? 0;
 }
 
 

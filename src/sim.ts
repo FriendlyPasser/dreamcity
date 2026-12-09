@@ -1004,7 +1004,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const chainCache = city.buildings.size >= CHAIN_CACHE_BUILDINGS ? cache : undefined;
  if (cache && !commuteCache) cache.commute = undefined;
  const changes = chainCache && chainInputChanges(chainCache, city, garbage.raw), prevChains = chainCache?.chainInputs;
- const retail = retailRoutes(city, access);
+ const retail = retailRoutes(city, access, truckAccess);
  const first = changes?.rolesMatch && prevChains?.retail === retail && prevChains.freight === freightNetwork && prevChains.canImport === canImport && sameStock(prevChains.stock, received.stock)
   ? prevChains.first : balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads, received.stock, undefined, retail);
  if (chainCache && first !== prevChains?.first) chainCache.chainInputs = { freight: freightNetwork, canImport, stock: received.stock, first, retail };
@@ -1020,7 +1020,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const visitors = touristTrips(city, s, access, comp, arrivals);
  const fixed: FixedJobs = { prior: city.workplaces, day: dailyStep ? s.day : undefined, wage: WAGE };
  const shoppingBase = expectedTrips.some(t => !t.walk) ? new Float32Array(N) : undefined;
- if (shoppingBase) addShoppingFlow(city, expectedTrips, shoppingBase, truckAccess);
+ if (shoppingBase) addShoppingFlow(city, expectedTrips, shoppingBase);
  const base = shoppingBase ? estimatedTrucks.flow.slice() : estimatedTrucks.flow;
  if (shoppingBase) for (let i = 0; i < N; i++) base[i] += shoppingBase[i];
  const traffic = dailyStep && commuteCache && s.day !== undefined
@@ -1083,7 +1083,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const shopping = shoppingInfo(bal, retail, visits, sameShopping ? expectedTrips : retailTrips(city, bal, retail, visits));
  if (!sameShopping) {
   if (shoppingBase) for (let i = 0; i < N; i++) traffic.flow[i] -= shoppingBase[i];
-  addShoppingFlow(city, shopping.trips, traffic.flow, truckAccess);
+  addShoppingFlow(city, shopping.trips, traffic.flow);
  }
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
  let layers = chainCache?.chainLayers;

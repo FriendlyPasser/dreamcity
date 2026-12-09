@@ -3,18 +3,20 @@ import { motorRoad } from './roads';
 import { buildingAccess, roadAdjacency, type Trip } from './traffic';
 
 export const SHOPPING = { reach: 16, lowDensityReach: 24, walk: 6, trips: .3, peak: .25 } as const;
-export type RetailRoutes = { buyers: Uint32Array; sellers: Uint32Array; distances: Uint8Array; runs: Uint32Array; fronts: Frontage[]; nearby: Set<number>; uncovered: Frontage[]; index: Map<number, number> };
-type Frontage = { id: number; road: number; low: boolean; shop: boolean; home: boolean; index: number };
+export type RetailRoutes = { buyers: Uint32Array; sellers: Uint32Array; walks: Uint8Array; runs: Uint32Array; fronts: Frontage[]; nearby: Set<number>; uncovered: Frontage[]; index: Map<number, number> };
+type Frontage = { id: number; road: number; motor: number; low: boolean; shop: boolean; home: boolean; index: number };
 type RoadGraph = ReturnType<typeof roadAdjacency>;
 type LocalReach = { tiles: Int32Array; distances: Int8Array; parents: Int32Array };
 type RouteCache = { graph: RoadGraph; routes: RetailRoutes };
 const routeCache = new WeakMap<City, RouteCache>();
 const reachCache = new WeakMap<RoadGraph, Map<number, LocalReach>>();
+const motorReachCache = new WeakMap<RoadGraph, Map<number, LocalReach>>();
 
-function localRoads(graph: RoadGraph) {
- let reaches = reachCache.get(graph);
- if (!reaches) reachCache.set(graph, reaches = new Map());
- const { offsets, edges } = graph;
+function localRoads(graph: RoadGraph, motor = false) {
+ const cache = motor ? motorReachCache : reachCache;
+ let reaches = cache.get(graph);
+ if (!reaches) cache.set(graph, reaches = new Map());
+ const { offsets, edges, levels } = graph;
  let steps: Int8Array | undefined, queue: Int32Array | undefined, parents: Int32Array | undefined;
  return (origin: number) => {
   const cached = reaches.get(origin);
@@ -29,7 +31,7 @@ function localRoads(graph: RoadGraph) {
    const i = queue[head], distance = steps[i];
    if (distance === SHOPPING.lowDensityReach) continue;
    for (let k = offsets[i]; k < offsets[i+1]; k++) {
-    const j = edges[k]; if (steps[j] >= 0) continue;
+    const j = edges[k]; if (steps[j] >= 0 || (motor && !motorRoad(levels[j]))) continue;
     steps[j] = distance+1; parents[tail] = head; queue[tail++] = j;
    }
   }
@@ -42,24 +44,25 @@ function localRoads(graph: RoadGraph) {
 }
 
 // Cached road catchments, shared by the three commodities and the affordability pass.
-export function retailRoutes(city: City, access: Int32Array): RetailRoutes {
+export function retailRoutes(city: City, access: Int32Array, motorAccess = access): RetailRoutes {
  const graph = roadAdjacency(city);
  const cached = routeCache.get(city);
- if (cached?.graph === graph && sameFrontages(city, access, cached.routes)) return cached.routes;
+ if (cached?.graph === graph && sameFrontages(city, access, motorAccess, cached.routes)) return cached.routes;
  const fronts: Frontage[] = [];
  for (const b of city.buildings.values()) {
   const z = ZONE_OF[b.kind], shop = z === 2 || z === 6, home = housesPeople(z) && uses(b).r > 0;
-  if (home || shop) fronts.push({ id: b.id, road: buildingAccess(city, b, access), low: z === 4, shop, home, index: 0 });
+  if (home || shop) fronts.push({ id: b.id, road: buildingAccess(city, b, access), motor: buildingAccess(city, b, motorAccess), low: z === 4, shop, home, index: 0 });
  }
  fronts.sort((a, b) => a.id-b.id);
  const buckets = Array.from({ length: SHOPPING.lowDensityReach+1 }, () => [] as number[]);
  const self: number[] = [], nearby = new Set<number>(), homes: Frontage[] = [];
- const shops = new Map<number, Frontage[]>(), index = new Map<number, number>();
+ const shops = new Map<number, Frontage[]>(), motorShops = new Map<number, Frontage[]>(), index = new Map<number, number>();
+ const separate = motorAccess !== access;
  for (const f of fronts) {
   f.index = index.size;
   index.set(f.id, f.index);
   if (f.home && f.shop) {
-   self.push(f.index, f.index);
+   self.push(f.index, f.index, 1);
    nearby.add(f.id);
   }
   if (f.road < 0) continue;
@@ -67,59 +70,74 @@ export function retailRoutes(city: City, access: Int32Array): RetailRoutes {
   if (f.shop) {
    const at = shops.get(f.road);
    if (at) at.push(f); else shops.set(f.road, [f]);
+   if (separate && f.motor >= 0) {
+    const at = motorShops.get(f.motor);
+    if (at) at.push(f); else motorShops.set(f.motor, [f]);
+   }
   }
  }
  if (homes.length && shops.size) {
   const reach = localRoads(graph);
-  const byRoad = new Map<number, { shop: Frontage; distance: number }[]>();
-  for (const f of homes) {
-   const from = f.road, limit = f.low ? SHOPPING.lowDensityReach : SHOPPING.reach;
-   let candidates = byRoad.get(from);
+  const drive = separate ? localRoads(graph, true) : reach;
+  const byRoad = new Map<number, { shop: Frontage; distance: number }[]>(), byMotor = new Map<number, { shop: Frontage; distance: number }[]>();
+  const candidatesAt = (from: number, cache: typeof byRoad, sites: typeof shops, search: typeof reach, limit: number) => {
+   let candidates = cache.get(from);
    if (!candidates) {
-    byRoad.set(from, candidates = []);
-    const { tiles, distances } = reach(from);
-    for (let i = 0; i < tiles.length; i++) {
-     const at = shops.get(tiles[i]);
+    cache.set(from, candidates = []);
+    const { tiles, distances } = search(from);
+    for (let i = 0; i < tiles.length && distances[i] <= limit; i++) {
+     const at = sites.get(tiles[i]);
      if (at) for (const shop of at) candidates.push({ shop, distance: distances[i] });
     }
     candidates.sort((a, b) => a.distance-b.distance || a.shop.id-b.shop.id);
    }
-   let served = false;
-   for (const { shop, distance } of candidates) {
+   return candidates;
+  };
+  for (const f of homes) {
+   const limit = f.low ? SHOPPING.lowDensityReach : SHOPPING.reach;
+   const walking = candidatesAt(f.road, byRoad, shops, reach, separate ? SHOPPING.walk : SHOPPING.lowDensityReach);
+   const walked = separate && f.motor >= 0 ? new Set(walking.map(c => c.shop)) : undefined;
+   const candidates = walked ? [
+    ...walking.map(c => ({ ...c, walk: true })),
+    ...candidatesAt(f.motor, byMotor, motorShops, drive, SHOPPING.lowDensityReach).filter(c => !walked.has(c.shop)).map(c => ({ ...c, walk: false })),
+   ].sort((a, b) => a.distance-b.distance || a.shop.id-b.shop.id) : walking;
+   for (const candidate of candidates) {
+    const { shop, distance } = candidate;
     if (distance > limit) break;
     if (shop === f) continue;
-    buckets[distance].push(f.index, shop.index);
-    served = true;
+    const walk = 'walk' in candidate ? candidate.walk : distance <= SHOPPING.walk;
+    buckets[distance].push(f.index, shop.index, Number(walk));
+    nearby.add(f.id);
    }
-   if (served) nearby.add(f.id);
   }
  }
- const size = (self.length+buckets.reduce((n, b) => n+b.length, 0))/2;
- const buyers = new Uint32Array(size), sellers = new Uint32Array(size), distances = new Uint8Array(size);
+ const size = (self.length+buckets.reduce((n, b) => n+b.length, 0))/3;
+ const buyers = new Uint32Array(size), sellers = new Uint32Array(size), walks = new Uint8Array(size);
  const runs: number[] = [0];
  let at = 0;
- function append(pairs: number[], distance: number) {
-  for (let i = 0; i < pairs.length; i += 2) {
+ function append(pairs: number[]) {
+  for (let i = 0; i < pairs.length; i += 3) {
    if (at && buyers[at-1] !== pairs[i]) runs.push(at);
-   buyers[at] = pairs[i]; sellers[at] = pairs[i+1]; distances[at++] = distance;
+   buyers[at] = pairs[i]; sellers[at] = pairs[i+1]; walks[at++] = pairs[i+2];
   }
  }
- append(self, 0);
+ append(self);
  buckets.forEach(append);
  if (size) runs.push(size);
  const uncovered = fronts.filter(f => f.home && !nearby.has(f.id));
- const routes = { buyers, sellers, distances, runs: Uint32Array.from(runs), fronts, nearby, uncovered, index };
+ const routes = { buyers, sellers, walks, runs: Uint32Array.from(runs), fronts, nearby, uncovered, index };
  routeCache.set(city, { graph, routes });
  return routes;
 }
 
-function sameFrontages(city: City, access: Int32Array, { fronts, index }: RetailRoutes) {
+function sameFrontages(city: City, access: Int32Array, motorAccess: Int32Array, { fronts, index }: RetailRoutes) {
  let count = 0;
  for (const b of city.buildings.values()) {
   const z = ZONE_OF[b.kind], shop = z === 2 || z === 6, home = housesPeople(z) && uses(b).r > 0;
   if (!home && !shop) continue;
   const f = fronts[index.get(b.id)!];
-  if (!f || f.home !== home || f.shop !== shop || f.low !== (z === 4) || f.road !== buildingAccess(city, b, access)) return false;
+  if (!f || f.home !== home || f.shop !== shop || f.low !== (z === 4) || f.road !== buildingAccess(city, b, access) ||
+   (motorAccess !== access ? f.motor !== buildingAccess(city, b, motorAccess) : f.motor !== f.road)) return false;
   count++;
  }
  return count === fronts.length;
@@ -127,10 +145,40 @@ function sameFrontages(city: City, access: Int32Array, { fronts, index }: Retail
 
 export type ShoppingTrip = Trip & { home: number; shop: number; walk: boolean };
 export type ShoppingInfo = { trips: ShoppingTrip[]; missing: Map<number, number>; customers: Map<number, number[]> };
-export function shoppingCatchment(city: City, access: Int32Array, missing: ReadonlyMap<number, number>) {
+export function shoppingCatchment(city: City, access: Int32Array, missing: ReadonlyMap<number, number>, motorAccess = access) {
  const counts = new Map<number, number>();
  if (!missing.size) return counts;
  const roadsFrom = localRoads(roadAdjacency(city));
+ if (motorAccess !== access) {
+  const driveFrom = localRoads(roadAdjacency(city), true);
+  const tilesByWalk = new Map<number, number[]>(), tilesByMotor = new Map<number, number[]>();
+  for (let i = 0; i < access.length; i++) {
+   for (const [road, sites] of [[access[i], tilesByWalk], [motorAccess[i], tilesByMotor]] as const) {
+    if (road < 0) continue;
+    const tiles = sites.get(road);
+    if (tiles) tiles.push(i); else sites.set(road, [i]);
+   }
+  }
+  for (const [id, reach] of missing) {
+   const b = city.buildings.get(id);
+   if (!b) continue;
+   const found = new Set<number>(), walk = buildingAccess(city, b, access), motor = buildingAccess(city, b, motorAccess);
+   if (walk >= 0) {
+    const { tiles, distances } = roadsFrom(walk);
+    for (let i = 0; i < tiles.length && distances[i] <= SHOPPING.walk; i++) {
+     for (const site of tilesByWalk.get(tiles[i]) ?? []) found.add(site);
+    }
+   }
+   if (motor >= 0) {
+    const { tiles, distances } = driveFrom(motor);
+    for (let i = 0; i < tiles.length && distances[i] <= reach; i++) {
+     for (const site of tilesByMotor.get(tiles[i]) ?? []) found.add(site);
+    }
+   }
+   for (const site of found) counts.set(site, (counts.get(site) ?? 0)+1);
+  }
+  return counts;
+ }
  const origins = new Map<number, [number, number]>(), totals = new Uint32Array(city.roads.length);
  for (const [id, reach] of missing) {
   const b = city.buildings.get(id);
@@ -148,7 +196,7 @@ export function shoppingCatchment(city: City, access: Int32Array, missing: Reado
    totals[tiles[i]] += low+(distances[i] <= SHOPPING.reach ? normal : 0);
   }
  }
- for (let i = 0; i < totals.length; i++) if (totals[i]) counts.set(i, totals[i]);
+ for (let i = 0; i < totals.length; i++) if (totals[access[i]]) counts.set(i, totals[access[i]]);
  return counts;
 }
 export function shoppingTrips(city: City, routes: RetailRoutes, visits: ReadonlyMap<number, number>, demand: (home: number) => number) {
@@ -157,19 +205,20 @@ export function shoppingTrips(city: City, routes: RetailRoutes, visits: Readonly
  for (const [i, units] of visits) {
   const buyer = routes.buyers[i], seller = routes.sellers[i];
   if (buyer === seller) continue;
-  const { id: home, road: from } = routes.fronts[buyer], { id: shop, road: to } = routes.fronts[seller];
+  const from = routes.fronts[buyer], to = routes.fronts[seller], walk = !!routes.walks[i];
+  const home = from.id, shop = to.id;
   if (!want[buyer]) {
    const b = city.buildings.get(home)!;
    pop[buyer] = uses(b).r*(b.occ ?? 1)*SHOPPING.trips;
    want[buyer] = demand(home);
   }
   const n = pop[buyer]*units/want[buyer];
-  trips.push({ from, to, n, home, shop, walk: routes.distances[i] <= SHOPPING.walk });
+  trips.push({ from: walk ? from.road : from.motor, to: walk ? to.road : to.motor, n, home, shop, walk });
  }
  return trips;
 }
 
-export function addShoppingFlow(city: City, trips: readonly ShoppingTrip[], flow: Float32Array, access: Int32Array) {
+export function addShoppingFlow(city: City, trips: readonly ShoppingTrip[], flow: Float32Array) {
  if (!trips.some(t => !t.walk)) return;
  const graph = roadAdjacency(city);
  const { offsets, edges, levels } = graph;
@@ -205,8 +254,7 @@ export function addShoppingFlow(city: City, trips: readonly ShoppingTrip[], flow
  const byShop = new Map<number, Map<number, number>>();
  for (const t of trips) {
   if (t.walk) continue;
-  const from = buildingAccess(city, city.buildings.get(t.home)!, access), to = buildingAccess(city, city.buildings.get(t.shop)!, access);
-  if (from < 0 || to < 0) continue;
+  const { from, to } = t;
   let starts = byShop.get(to);
   if (!starts) byShop.set(to, starts = new Map());
   starts.set(from, (starts.get(from) ?? 0)+t.n*SHOPPING.peak);

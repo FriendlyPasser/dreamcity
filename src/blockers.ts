@@ -6,6 +6,7 @@ import { FOOD_CHAIN } from './food';
 import { CHAINS } from './chains';
 import { chainGaps, supplyShort, type ChainBalance, type ChainGroup, type Commodity, type ExtraRaw } from './goods';
 import { roadAccess, roadComponents } from './traffic';
+import { motorRoad } from './roads';
 import { LONG_COMMUTE } from './workaccess';
 import { lotBlock, lotOpen, lotUtility, demandOf, buildingEntry, GROW_MIN_DEMAND, ROAD_REACH, type AnalysisView, type LotBlock, type SimState } from './sim';
 import { shoppingCatchment } from './shopping';
@@ -139,7 +140,8 @@ export function inspectLot(city: City, sim: Pick<SimState, 'demand'>, a: Analysi
  const b = lotBlock(city, a, sim, i), dem = demandOf(sim.demand, z);
  const food = lotFood(city, a, x, y), more = food ? [food] : [];
  if (a.shopping.missing.size) {
-  const access = roadAccess(city, ROAD_REACH), nearby = shoppingCatchment(city, access, a.shopping.missing).get(access[i]) ?? 0;
+  const access = roadAccess(city, ROAD_REACH), motorAccess = city.roads.includes(4) ? roadAccess(city, ROAD_REACH, motorRoad) : access;
+  const nearby = shoppingCatchment(city, access, a.shopping.missing, motorAccess).get(i) ?? 0;
   if (nearby) more.push(shoppingShortage(nearby));
  }
  if (!b) return { title, zone: z, reasons: [zh`条件已满足，等待开发（需求 +${dem.toFixed(2)}，越高长得越快）`, ...more], ok: true };

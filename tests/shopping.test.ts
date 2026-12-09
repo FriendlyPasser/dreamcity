@@ -4,7 +4,8 @@ import { City, type Kind } from '../src/core';
 import { analyze, newState, step } from '../src/sim';
 import { balanceChains } from '../src/chains';
 import { roadAccess, roadComponents } from '../src/traffic';
-import { addShoppingFlow, retailRoutes, SHOPPING, type ShoppingTrip } from '../src/shopping';
+import { addShoppingFlow, retailRoutes, shoppingCatchment, SHOPPING, type ShoppingTrip } from '../src/shopping';
+import { motorRoad } from '../src/roads';
 import { decodeSaveFile, encodeSaveFile } from '../src/savefile';
 
 function street() {
@@ -49,6 +50,36 @@ test('neighbors can shop across a pedestrian link without connecting their freig
  assert.equal(a.shopping.missing.has(home.id), false);
  assert.ok(a.shopping.trips.some(t => t.home === home.id && t.shop === shop.id && t.walk));
  assert.equal(a.econ.homes.get(home.id)!.spend, a.econ.firms.get(shop.id)!.turnover);
+});
+
+test('a stocked shop across a pedestrian link can serve a home with an unstocked shop on its own freight network', () => {
+ const { city, place } = street();
+ city.roads[20*city.size+6] = 4;
+ const stocked = place('shop', 5), home = place('home', 8), unstocked = place('shop', 9);
+ const comp = roadComponents(city, motorRoad), access = roadAccess(city, 3, motorRoad);
+ const { food } = balanceChains(city, comp, access, road => comp[road] === comp[20*city.size], true,
+  undefined, undefined, undefined, { comp: roadComponents(city), access: roadAccess(city, 3) });
+ const g = (id: number) => food.groups[food.group.get(id)!];
+ assert.equal(g(unstocked.id), g(home.id));
+ assert.equal(g(unstocked.id).outside, false);
+ assert.equal(g(stocked.id).outside, true);
+ assert.equal(food.sales.get(unstocked.id), undefined);
+ assert.equal(food.sales.get(stocked.id), food.role.get(home.id)!.need);
+ assert.equal(food.share.get(home.id), 1);
+});
+
+test('a pedestrian link beyond walking distance provides neither a shopping drive nor coverage', () => {
+ const { city, state, place } = street(), row = 20*city.size;
+ city.roads[row+6] = 4;
+ const shop = place('shop', 4), home = place('home', 12);
+ const a = analyze(city, state);
+ assert.equal(a.food.share.get(home.id), 0);
+ assert.ok(a.shopping.missing.has(home.id));
+ assert.ok(!a.shopping.trips.some(t => t.home === home.id));
+ const access = roadAccess(city, 3), motorAccess = roadAccess(city, 3, motorRoad);
+ const sites = shoppingCatchment(city, access, a.shopping.missing, motorAccess);
+ assert.equal(sites.has(shop.y*city.size+shop.x), false);
+ assert.equal(sites.get(home.y*city.size+home.x), 1);
 });
 
 test('later balances reuse purchases only for goods with unchanged local allocation inputs', () => {
@@ -109,10 +140,10 @@ test('only motor shopping trips add peak traffic', () => {
  const shop = place('shop', 4), near = place('home', 6), far = place('home', 12);
  const make = (b: typeof near, walk: boolean): ShoppingTrip =>
   ({ home: b.id, shop: shop.id, from: 20*n+b.x, to: 20*n+shop.x, n: 8, walk });
- const flow = new Float32Array(n*n), access = roadAccess(city, 3);
- addShoppingFlow(city, [make(near, true)], flow, access);
+ const flow = new Float32Array(n*n);
+ addShoppingFlow(city, [make(near, true)], flow);
  assert.equal(flow.some(Boolean), false);
- addShoppingFlow(city, [make(near, true), make(far, false)], flow, access);
+ addShoppingFlow(city, [make(near, true), make(far, false)], flow);
  assert.equal(flow[20*n+near.x], 8*SHOPPING.peak);
  assert.equal(flow.filter(Boolean).length, far.x-shop.x+1);
 });

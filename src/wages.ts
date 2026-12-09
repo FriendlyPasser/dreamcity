@@ -83,7 +83,7 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
   cash.set(id, left);
   const want: number[] = [], find: number[] = [], bought: number[] = [];
   for (let ci = 0; ci < bs.length; ci++) {
-   const B = bs[ci], g = B.retailGroup?.get(id) ?? B.group.get(id);
+   const B = bs[ci], g = B.group.get(id);
    const w = B.role.get(id)?.need ?? 0, f = w*(B.share.get(id) ?? 1);
    const p = f && B.spend?.has(id) ? B.spend.get(id)!/f : g === undefined ? fallback[ci] : prices[ci][g];
    const got = f*p <= left ? f : Math.max(0, left/p);
