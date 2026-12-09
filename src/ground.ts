@@ -13,6 +13,7 @@ import { airportIn } from './airport';
 import { Fades } from './transitions';
 import { wildGround } from './terrain';
 import { approachesRoadCrossing, AVENUE_TRACK_HALF_WIDTH, BUS_LANE_INNER_EDGES } from './roadmarkings';
+import { SHORE_EDGES, waterfrontEdges } from './waterfront';
 
 export type CoveragePreview={kind:ServiceKind|'highschool'|'library';cov:Float32Array;gain:Float32Array}|null;
 type GroundState={city:City;sim:SimState;analysis:Analysis|null;season:Season;grid:boolean;zoning:boolean;layer:Layer;layerData?:LayerData;coveragePreview:CoveragePreview;camera:{zoom:number;facing?:Facing};roadAt?:(i:number)=>number;zoneAt?:(i:number)=>number;tileSeason?:(x:number,y:number)=>Season};
@@ -70,6 +71,8 @@ function computeDev(){
 const isRoad=(x:number,y:number)=>city.inside(x,y)&&roadOf(y*city.size+x)!==0;
 // Asphalt by road level (#57): 街道, a paler 小路, a darker 大道.
 const ROAD_FILL:Record<number,number>={1:0xe0d8cb,2:0xebe3d3,3:0xd3cabc,4:0xe0bd94};
+const FAR_AVENUE=0x8d8178;
+const roadFill=(road:number,detail:boolean)=>!detail&&road===3?FAR_AVENUE:ROAD_FILL[road]??0xe0d8cb;
 // Ground litter and tones by season: petals, a few green leaves, ginkgo gold, snow.
 const LITTER:Record<Season,{color:number;n:number;ground:number;walk:number}>={
  spring:{color:0xf6b9cb,n:3,ground:0xf6ead0,walk:0xf1dfba},summer:{color:0x9ad47f,n:1,ground:0xf4ead0,walk:0xf1dfba},
@@ -107,14 +110,20 @@ function asphalt(x:number,y:number,fill:number,alongX:boolean,r:()=>number){
  else if(roll<.27){const q=alongX?iso(x+.5,y+.3):iso(x+.3,y+.5);ground.ellipse(q.x,q.y,5,2.5).fill(mix(fill,0x7d7468,.32)).stroke({color:mix(fill,0x5e564c,.4),width:.7});
   ground.moveTo(q.x-3,q.y).lineTo(q.x+3,q.y).stroke({color:mix(fill,0x5e564c,.3),width:.5});}
 }
-function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
- if(city.level(x,y)===4){paintPromenade(x,y,detail);return;}
+function paintRoad(x:number,y:number,level:number,r:()=>number,detail:boolean){
+ if(level===4){paintPromenade(x,y,detail);return;}
+ if(!detail&&level===3){
+  const band=tileS==='winter'?0xd7e2d8:tileS==='autumn'?0xe3a84e:0x8ab787;
+  for(const {dx,dy,ax,ay,bx,by} of SHORE_EDGES)if(!isRoad(x+dx,y+dy))
+   line(ground,iso(x+ax-dx*.12,y+ay-dy*.12),iso(x+bx-dx*.12,y+by-dy*.12),band,7);
+  return;
+ }
  // Curb lines where road meets pavement.
  if(!isRoad(x,y-1))line(ground,iso(x,y),iso(x+1,y),0xcbbfae,1.4);
  if(!isRoad(x-1,y))line(ground,iso(x,y),iso(x,y+1),0xcbbfae,1.4);
  if(!isRoad(x,y+1))line(ground,iso(x,y+1),iso(x+1,y+1),0xcbbfae,1.4);
  if(!isRoad(x+1,y))line(ground,iso(x+1,y),iso(x+1,y+1),0xcbbfae,1.4);
- const sh=roadShape(city,x,y),level=city.level(x,y);if(sh.cross||(!sh.alongX&&!sh.alongY))return;
+ const sh=roadShape(city,x,y);if(sh.cross||(!sh.alongX&&!sh.alongY))return;
  if(detail&&level!==3)asphalt(x,y,ROAD_FILL[level]??0xe0d8cb,sh.alongX,r);
  // Road levels (#57): a 小路 is a narrow lane between paved verges with no centre line; a 大道 has two lanes each way and
  // street trees along its curbs. Both read at a glance next to an ordinary 街道.
@@ -143,10 +152,6 @@ function paintRoad(x:number,y:number,r:()=>number,detail:boolean){
   // Lane lines a third of the way in from each side, a double centre line on the seam of a two-tile avenue, trees on the verge.
   for(const t of BUS_LANE_INNER_EDGES)line(ground,alongX?iso(x+.15,y+t):iso(x+t,y+.15),alongX?iso(x+.55,y+t):iso(x+t,y+.55),0xfdfbf5,1.6);
   if(before)for(const d of [-.025,.025])line(ground,alongX?iso(x,y+d):iso(x+d,y),alongX?iso(x+1,y+d):iso(x+d,y+1),0xf2cf72,1.3);
-  // From far out an avenue is a darker road between continuous bands of street trees, so the main roads read (#271).
-  if(!detail){const band=tileS==='winter'?0xc9d2c6:tileS==='autumn'?0xd99a3c:0x6fae7c,w=.3;quad(ground,x,y,x+1,y+1,0xb9ae9c);
-   if(alongX){if(!isRoad(x,y-1))quad(ground,x,y,x+1,y+w,band);if(!isRoad(x,y+1))quad(ground,x,y+1-w,x+1,y+1,band);}
-   else{if(!isRoad(x-1,y))quad(ground,x,y,x+w,y+1,band);if(!isRoad(x+1,y))quad(ground,x+1-w,y,x+1,y+1,band);}}
   if(detail&&(alongX?x:y)%3===1){if(alongX){if(!isRoad(x,y-1))tree(x+.5,y-.12);if(!isRoad(x,y+1))tree(x+.5,y+1.12);}else{if(!isRoad(x-1,y))tree(x-.12,y+.5);if(!isRoad(x+1,y))tree(x+1.12,y+.5);}}
   return;
  }
@@ -334,7 +339,7 @@ function paintRamp(x:number,y:number,road:number,slope:{dx:number;dy:number},det
   line(ground,aBot,bBot,INK,.75);
  });
  const deck=[pt(0,0),pt(1,0),pt(1,1),pt(0,1)];
- ground.poly(deck.flatMap(t=>[t.x,t.y])).fill(ROAD_FILL[road]??0xe0d8cb);
+ ground.poly(deck.flatMap(t=>[t.x,t.y])).fill(roadFill(road,detail));
  // Stone stair treads / ribbed ramp surface across the climb.
  const steps=detail?5:3,alongX=slope.dx!==0;
  for(let k=1;k<=steps;k++){
@@ -387,7 +392,7 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
    continue;
   }
   const sidewalk=!road&&!zone&&(isRoad(x+1,y)||isRoad(x-1,y)||isRoad(x,y+1)||isRoad(x,y-1));
-  ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(road?ROAD_FILL[road]??0xe0d8cb:sidewalk?L.walk:step>0?TERRACE_TOP[tileS][step-1]:L.ground);
+  ground.poly(pts.flatMap(t=>[t.x,t.y])).fill(road?roadFill(road,detail):sidewalk?L.walk:step>0?TERRACE_TOP[tileS][step-1]:L.ground);
   if(patch)paintWildGround(x,y,patch,r,detail);
   const lot=city.buildings.get(city.cells[i]);
   if(lot?.kind==='airport'){
@@ -411,7 +416,9 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
    if(zoning){const q=[iso(x+.12,y+.12),iso(x+.88,y+.12),iso(x+.88,y+.88),iso(x+.12,y+.88)];ground.poly(q.flatMap(t=>[t.x,t.y])).stroke({color:ZONE_COLOR[zone],width:1.2,alpha:.7});}
   }else if(dist===2&&!sidewalk&&!road){for(let k=0;k<10;k++){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,1.4).fill({color:0xfbf7ee,alpha:.9});}}
   if(grid)ground.poly(pts.flatMap(t=>[t.x,t.y])).stroke({color:0xc9bfa5,width:.6,alpha:.6});
-  if(road){paintRoad(x,y,r,detail);paintTrack(x,y,detail);continue;}
+  if(road){paintRoad(x,y,road,r,detail);paintTrack(x,y,detail);}
+  if(city.isOpen(x,y)&&dev[i]<3)paintQuay(x,y,road,!!lot);
+  if(road)continue;
   if(sidewalk&&detail){
    // Paving seams and fallen ginkgo leaves.
    line(ground,iso(x+.5,y),iso(x+.5,y+1),0xe2cc9f,.8);line(ground,iso(x,y+.5),iso(x+1,y+.5),0xe2cc9f,.8);
@@ -499,10 +506,25 @@ function paintWater(x:number,y:number,r:()=>number,detail:boolean){
  if(land(1,0))line(ground,iso(x+1,y),iso(x+1,y+1),shore,1.6);
 }
 // A bridge: the road deck of its level over the water, with wooden railings where the deck has no road beside it.
+function paintQuay(x:number,y:number,road:number,occupied:boolean){
+ const mask=waterfrontEdges(city,x,y);if(!mask)return;
+ for(const {bit,dx,dy,ax,ay,bx,by} of SHORE_EDGES){
+  if(!(mask&bit)||isRoad(x+dx,y+dy))continue;
+  const width=occupied?.09:road?.19:.52,a=x+ax,b=y+ay,c=x+bx,d=y+by;
+  const u=a-dx*width,v=b-dy*width,s=c-dx*width,t=d-dy*width;
+  quad(ground,Math.min(a,u),Math.min(b,v),Math.max(c,s),Math.max(d,t),0xe0b482);
+  line(ground,iso(a,b),iso(c,d),0x7d6653,3.2);
+  if(occupied||road||(dx?y:x)%3!==1)continue;
+  const q=iso((u+s)/2,(v+t)/2),winter=tileS==='winter';
+  line(ground,q,{x:q.x,y:q.y-12},0x7d6653,2);
+  ground.ellipse(q.x,q.y-12,8,10).fill(winter?0xc1cfbe:0x729c64);
+  ground.ellipse(q.x-2,q.y-16,5,6).fill(winter?0xe3e9dc:0xa6be79);
+ }
+}
 function paintBridge(x:number,y:number,level:number,r:()=>number,detail:boolean){
  quad(ground,x,y+.05,x+1,y+.95,0x000000,.06);
- ground.poly([iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)].flatMap(t=>[t.x,t.y])).fill(ROAD_FILL[level]??0xe0d8cb);
- paintRoad(x,y,r,detail);paintTrack(x,y,detail);
+ ground.poly([iso(x,y),iso(x+1,y),iso(x+1,y+1),iso(x,y+1)].flatMap(t=>[t.x,t.y])).fill(roadFill(level,detail));
+ paintRoad(x,y,level,r,detail);paintTrack(x,y,detail);
  const rail=(a:Point,b:Point)=>{line(ground,a,b,0xa47e60,2);if(detail)for(const t of [.15,.5,.85]){const q={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t};line(ground,q,{x:q.x,y:q.y-4},0x8a6a4f,1.4);}};
  if(!isRoad(x,y-1))rail(iso(x,y+.06),iso(x+1,y+.06));
  if(!isRoad(x,y+1))rail(iso(x,y+.94),iso(x+1,y+.94));

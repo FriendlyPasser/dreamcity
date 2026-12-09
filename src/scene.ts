@@ -5,6 +5,7 @@ import { ArtCache, BuildingSprite, artKey, hasFarArt, isSeamlessPlot, plotMaskOf
 import { paintShadows } from './shadows';
 import { drawPole, polesOf } from './poles';
 import { skylineFloors } from './skyline';
+import { waterfrontEdges } from './waterfront';
 import { depthItems, depthSlot, transitDepthBounds, type DepthItem } from './depth';
 import { ROAD_REACH, type SimState, type AnalysisView } from './sim';
 import { trashRatio, trashSource } from './garbage';
@@ -140,10 +141,11 @@ export function Scene(view:SceneView,actions:SceneActions){
  const LOD_BAKES=24;
  // Skyline (#271): the floors a building is shown with. Refreshed from the land value at most every few seconds; a building
  // whose shown height changes gets new art. Picking and see-through use the same shown height (depthItems, hidesCell).
- let skyline=new Map<number,number>(),skylineFrom:AnalysisView|null=null,skylineAt=-Infinity,skylineVersion=0;
+ let skyline=new Map<number,number>(),skylineFrom:AnalysisView|null=null,skylineCity:City|null=null,skylineAt=-Infinity,skylineVersion=0;
  const shown=(b:Building)=>{const k=skyline.get(b.id);return k?{...b,floors:b.floors+k}:b;};
  function refreshSkyline(){
   const a=view.analysis,now=performance.now();
+  if(view.city!==skylineCity){skylineCity=view.city;skyline.clear();skylineFrom=null;skylineAt=-Infinity;skylineVersion++;}
   if(!a||a===skylineFrom||now-skylineAt<4000)return;
   skylineFrom=a;skylineAt=now;
   const next=skylineFloors(view.city,a.landValue);let changed=false;
@@ -155,7 +157,11 @@ export function Scene(view:SceneView,actions:SceneActions){
  const baseLook=(b:Building)=>b.kind==='station'?{...b,railAxis:(b.x===0||b.x+b.w===view.city.size?'x':'y') as 'x'|'y'}:isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(view.city,b)}:
   (b.kind==='shop'||b.kind==='mixed')&&pedestrianFrontage(view.city,b)?{...b,promenade:true}:
   (b.thrivingDays??0)>=THRIVING_DAYS&&streetLayout(false).fronts.has(b.id)?{...b,shoppingFront:true}:b;
- const plainLook=(b:Building)=>withVacant(baseLook(b),b);
+ const plainLook=(b:Building)=>{
+  const look=withVacant(baseLook(b),b);
+  const waterfront=b.kind==='shop'||b.kind==='mixed'?waterfrontEdges(view.city,b.x,b.y,b.w,b.d,true):0;
+  return waterfront?{...look,waterfront}:look;
+ };
  function updateObjects(){
   const previousSeason=lastSeason,seasonChanged=lastSeason!==view.season;lastSeason=view.season;
   for(const id of old.keys())if(!view.sprites.has(id)||view.sprites.get(id)!.sprite.destroyed)fades.finish(id);
