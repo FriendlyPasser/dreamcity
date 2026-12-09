@@ -564,8 +564,11 @@ export function serializeSimulationCity(city: City, state: SimState) {
   const g = prev.geometry;
   sites.push([id, g[i], g[i+1], g[i+2], g[i+3], g[i+4], g[i+5]]);
  }
+ const latest = ROAD_TRAFFIC_DAY.get(city);
+ const roadTraffic = prev.reprice && latest?.state === state && latest.day === state.day-1 && latest.day > prev.day
+  && !sameNums(latest.base, prev.base) ? { base: latest.base, flow: latest.traffic.flow } : undefined;
  data.commute = packCommute({ day: prev.day, sites, transitKey: cache.transitKey, fare: prev.fare, visitors: prev.visitors,
-  canImport: prev.canImport, base: prev.base, traffic: prev.traffic, pricing: prev.reprice?.snapshot() }, city.size);
+  canImport: prev.canImport, base: prev.base, traffic: prev.traffic, pricing: prev.reprice?.snapshot(), roadTraffic }, city.size);
  return data;
 }
 
@@ -585,6 +588,10 @@ function restoreDailyCommute(city: City, state: AnalysisState, cache: AnalysisCa
  for (const [id, ...g] of saved.sites) { geometry.set(g, sites.size*6); sites.set(id, sites.size*6); }
  cache.commute = { state, day: saved.day, sites, geometry, plan, fare: saved.fare, visitors: saved.visitors,
   canImport: saved.canImport, base: saved.base, traffic: saved.traffic, reprice, settledCells: city.cells.slice() };
+ if (saved.roadTraffic && day > saved.day+1) {
+  const { base, flow } = saved.roadTraffic;
+  ROAD_TRAFFIC_DAY.set(city, { state, day: day-1, plan, base, traffic: { flow, transit: saved.traffic.transit } });
+ }
 }
 const KIND_CODE = new Map<string, number>();
 const kindCode = (k: string) => { let c = KIND_CODE.get(k); if (c === undefined) { c = KIND_CODE.size + 1; KIND_CODE.set(k, c); } return c; };

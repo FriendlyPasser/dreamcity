@@ -299,12 +299,28 @@ for (const changedFreight of [false, true]) {
   const fingerprint = (h: SimHost) => createHash('sha256').update(JSON.stringify([
    h.sim.pop, h.sim.jobs, h.sim.money, h.sim.rng, h.sim.commute, h.sim.happiness, h.sim.econ, h.sim.ledger,
   ])).digest('hex');
+  let afterReprice: SimHost | undefined;
   for (let i = 0; i < 5; i++) {
    const live = host.advance().analysis, loaded = resumed.advance().analysis;
    if (i < 2) assert.equal(live.traffic.employment.filled, first.traffic.employment.filled);
    if (i === 0) {
     const tile = y*city.size+1;
     assert.equal(live.freight.flow[tile] !== first.freight.flow[tile], changedFreight);
+    if (changedFreight) {
+     assert.notEqual(live.traffic.flow[tile], first.traffic.flow[tile]);
+     const reused = serializeSimulationCity(host.city, host.sim);
+     assert.equal(unpackCommute(reused.commute!, city.size).day, host.sim.day-2);
+     const savedAfterReprice = decodeSaveFile(encodeSaveFile({ city: reused, sim: host.sim, savedAt: 2 }));
+     afterReprice = new SimHost(() => {});
+     afterReprice.handle({ type: 'load', seq: 1, city: savedAfterReprice.city, sim: savedAfterReprice.sim });
+     afterReprice.tick(0);
+    }
+   } else if (i === 1 && afterReprice) {
+    const next = afterReprice.advance().analysis;
+    assert.deepEqual(next.pollution, live.pollution);
+    assert.deepEqual(next.noise, live.noise);
+    assert.deepEqual(next.trafficEnvironment, live.trafficEnvironment);
+    assert.deepEqual(afterReprice.sim, host.sim);
    }
    assert.deepEqual(loaded.traffic.employment, live.traffic.employment);
    assert.deepEqual(loaded.traffic.commute, live.traffic.commute);

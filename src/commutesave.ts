@@ -6,6 +6,7 @@ export type CommuteSite = [id: number, zone: number, x: number, y: number, w: nu
 export type SavedCommute = {
  day: number; transitKey: string; fare: Funding['fare']; canImport: boolean;
  sites: CommuteSite[]; visitors: Trip[]; base: Float32Array; traffic: Traffic; pricing?: CommutePricing;
+ roadTraffic?: { base: Float32Array; flow: Float32Array };
 };
 
 const MAX_INT = 0x7fffffff;
@@ -99,6 +100,7 @@ class Reader {
   }
   return out;
  }
+ more() { return this.at < this.bytes.length; }
  done() { if (this.at !== this.bytes.length) fail(); }
 }
 
@@ -152,6 +154,11 @@ export function packCommute(saved: SavedCommute, size: number): Uint8Array {
   }
   w.int(pricing.rides.length);
   for (const [id, n, trip] of pricing.rides) { ints(id, n, trip.line, trip.next+1, ...trip.legs!.map(i => i+1)); w.double(trip.minutes); }
+ }
+ if (saved.roadTraffic) {
+  w.int(1);
+  w.vector(saved.roadTraffic.base);
+  w.vector(saved.roadTraffic.flow);
  }
  return w.result();
 }
@@ -212,6 +219,11 @@ export function unpackCommute(bytes: Uint8Array, size: number): SavedCommute {
   });
   pricing = { flow, rideCost, paths, rides };
  }
+ let roadTraffic: SavedCommute['roadTraffic'];
+ if (r.more()) {
+  if (!pricing || r.int(1) !== 1) return fail();
+  roadTraffic = { base: r.vector(N), flow: r.vector(N) };
+ }
  r.done();
- return { day, transitKey, fare, canImport, sites, visitors, base, traffic, pricing };
+ return { day, transitKey, fare, canImport, sites, visitors, base, traffic, pricing, roadTraffic };
 }
