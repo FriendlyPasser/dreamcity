@@ -110,9 +110,8 @@ export function touristTrips(city: City, s: TouristMood, access: Int32Array, com
    cache.choices.set(site.road, choice);
   }
   const { stops, shops } = choice;
-  const visiting = shops.filter(ids => ids.length);
-  for (const ids of visiting) for (const id of ids) {
-   shoppers.set(id, (shoppers.get(id) ?? 0)+tourists*site.cap/cap/visiting.length/ids.length);
+  for (const ids of shops) for (const id of ids) {
+   shoppers.set(id, (shoppers.get(id) ?? 0)+tourists*site.cap/cap/stops.length/ids.length);
   }
   for (const { road: to } of stops) trips.push({ from: site.road, to, n: tourists*site.cap/sampledCap/stops.length*TOURIST.peak });
  }

@@ -142,7 +142,14 @@ test('tourist spending is zero without arrivals or reachable shops and respects 
  const access = roadAccess(townWithStation.c, 3);
  const shoppers = touristTrips(townWithStation.c, townWithStation.s, access, roadComponents(townWithStation.c)).shoppers;
  assert.equal(touristSpending(townWithStation.c, a.econ, shoppers, 0), 0);
- assert.ok(Math.abs(a.econ.stats.turnover-before-a.tourists*TOURIST.spend) < 1e-9);
+ assert.ok(Math.abs(a.econ.stats.turnover-before-a.tourists*TOURIST.spend/2) < 1e-9);
+});
+test('a landmark without nearby shops does not give its visitors’ spending to another stop', () => {
+ const { c, s } = town(true), shop = c.at(40, 21)!;
+ const visits = touristTrips(c, s, roadAccess(c, 3), roadComponents(c));
+ assert.ok(visits.trips.some(t => t.to === 20*64+50));
+ assert.ok(visits.trips.some(t => t.to === 20*64+40));
+ assert.ok(Math.abs(visits.shoppers.get(shop.id)!-visits.tourists/2) < 1e-9);
 });
 test('disconnected shops receive only their own gate share, not a shopless station network budget', () => {
  const c = new City(64), s = newState();
