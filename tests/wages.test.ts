@@ -49,6 +49,26 @@ test('workshops are not paid by shops for stock that no household buys', () => {
  assert.equal(econ.firms.get(workshop.id)!.turnover, 0);
 });
 
+test('freed shelf stock is sold only to households that can pay for it', () => {
+ const c = new City(N), s = newState();
+ road(c, 0, 60, 20);
+ const near = put(c, 'highrise', 4, 18, 8), far = put(c, 'highrise', 12, 18, 8);
+ const shop = put(c, 'shop', 4, 21);
+ const access = roadAccess(c, 3), comp = roadComponents(c);
+ const balance = (afford?: Map<number, number[]>, cash?: Map<number, number>) =>
+  balanceChains(c, comp, access, () => true, true, afford, undefined, undefined, undefined, undefined, undefined, undefined, undefined, cash);
+ const first = balance();
+ assert.ok(first.food.share.get(near.id)! > 0);
+ assert.equal(first.food.share.get(far.id), 0);
+ const afford = new Map([[near.id, [0, 1, 1]]]), cash = new Map([[near.id, 0], [far.id, 1]]);
+ const final = balance(afford, cash);
+ const g = final.food.groups[final.food.group.get(shop.id)!];
+ const paid = 1/shelfPrice(FOOD_CHAIN, g);
+ assert.ok(Math.abs(final.food.sales.get(shop.id)!-paid) < 1e-9);
+ assert.ok(Math.abs(final.food.share.get(far.id)!*final.food.role.get(far.id)!.need-paid) < 1e-9);
+ assert.equal(final.food.purchases.size, 1);
+});
+
 test('chain settlement reuses unchanged inputs and refreshes after tax, construction and demolition', () => {
  const { c, homes, shops } = denseCommuteTown(), s = newState(1), id = homes[0].id;
  const before = analyze(c, s);

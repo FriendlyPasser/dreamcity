@@ -470,7 +470,7 @@ type AnalysisCache = {
  commute?: DailyCommute;
  chainSignature?: ChainSignature;
  chainInputs?: { freight: AnalysisCache['freightNetwork']; canImport: boolean; stock: ExtraRaw; first: Chains<ChainBalance>; retail: ReturnType<typeof retailRoutes> };
- affordability?: { first: Chains<ChainBalance>; shares: Map<number, number[]>; balance: Chains<ChainBalance> };
+ affordability?: { first: Chains<ChainBalance>; shares: Map<number, number[]>; cash: ReadonlyMap<number, number>; balance: Chains<ChainBalance> };
  chainLayers?: ReturnType<typeof chainLayers>;
  chainBooks?: { policies: string; balance: Chains<ChainBalance>; traffic: Traffic; plan: TransitPlan; shoppers: ReadonlyMap<number, number>; econ: Economy; touristTax: number; airPremium: number };
 };
@@ -1067,9 +1067,10 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   const budgets = homeBudgets(city, traffic.employment, available, taxes, funding.childcare, taxPop);
   bal = available;
   if (budgets.afford.size) {
-   bal = prevAfford?.first === available && sameAffordability(budgets.afford, prevAfford.shares) ? prevAfford.balance
-    : balanceChains(city, truckComp, truckAccess, gateOk, canImport, budgets.afford, nets, garbage.raw, localRoads, received.stock, staffed, retail, available);
-   if (chainCache && bal !== prevAfford?.balance) chainCache.affordability = { first: available, shares: budgets.afford, balance: bal };
+   bal = prevAfford?.first === available && sameAffordability(budgets.afford, prevAfford.shares)
+    && budgets.cash.size === prevAfford.cash.size && [...budgets.cash].every(([id, cash]) => cash === prevAfford.cash.get(id)) ? prevAfford.balance
+    : balanceChains(city, truckComp, truckAccess, gateOk, canImport, budgets.afford, nets, garbage.raw, localRoads, received.stock, staffed, retail, available, budgets.cash);
+   if (chainCache && bal !== prevAfford?.balance) chainCache.affordability = { first: available, shares: budgets.afford, cash: budgets.cash, balance: bal };
   } else if (chainCache) chainCache.affordability = undefined;
   econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend, plan, access, traffic.transit.lines);
   airPremium = city.buildings.size ? airExportBooks(city, bal.appl, econ, taxes, truckComp).premium : 0;

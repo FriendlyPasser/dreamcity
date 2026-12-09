@@ -61,7 +61,7 @@ const list = (bal: Chains<ChainBalance>) => CHAINS.map(k => bal[k.id]);
 // Step one: what each home earns and what it can pay for, given the first balance (supply before money). afford holds, per
 // home short of money, the share of what it could find that it pays for (balanceChains' afford).
 export function homeBudgets(city: City, employment: Employment, bal: Chains<ChainBalance>, taxes: Taxes, childcare: Funding['childcare'] = 'none', cityPop = 0) {
- const homes = new Map<number, HomeBook>(), afford = new Map<number, number[]>(), bs = list(bal);
+ const homes = new Map<number, HomeBook>(), afford = new Map<number, number[]>(), cash = new Map<number, number>(), bs = list(bal);
  const prices = bs.map((b, ci) => b.groups.map(g => shelfPrice(CHAINS[ci], g)));
  const fallback = CHAINS.map(k => shelfPrice(k, undefined));
  let childSpend = 0;
@@ -80,6 +80,7 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
   const savings = city.savingsOf(id);
   const transitSpend = (h?.transitFare ?? 0)/30;
   let left = Math.max(0, Math.max(0, income-tax)+savings*pop-transitSpend), short = false;
+  cash.set(id, left);
   const want: number[] = [], find: number[] = [], bought: number[] = [];
   for (let ci = 0; ci < bs.length; ci++) {
    const B = bs[ci], g = B.group.get(id);
@@ -91,7 +92,7 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
   homes.set(id, { income, wages, attendance, tax, spend: 0, transitSpend, want, find, bought, savings, draw: 0, net: 0, pricePremium: 0 });
   if (short) afford.set(id, find.map((f, ci) => bought[ci] < f-1e-9 ? bought[ci]/want[ci] : 1));
  }
- return { homes, afford, childSpend };
+ return { homes, afford, cash, childSpend };
 }
 export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, taxes: Taxes, comp: Int32Array) {
  const air = airportAir(city, appl, comp);
@@ -129,20 +130,14 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
    const h = r.need ? homes.get(id) : undefined;
    if (h) {
     const got = h.want[ci]*(B.share.get(id) ?? 1);
-    const avail = Math.max(0, h.income-h.tax)+h.savings*homePop(id)-h.transitSpend;
     const wasShort = h.bought[ci] < h.find[ci]-1e-9;
-    // What the final balance could not supply after all counts as not found; guard Pass-2 against overshooting avail.
+    // A household that was already cash-limited still records the goods it found before applying its spending limit.
     if (got < h.bought[ci]-1e-9) {
      h.find[ci] -= h.bought[ci]-got;
-     h.bought[ci] = got;
-    } else if (wasShort) {
-     const cap = price > 0 ? Math.max(0, avail-h.spend)/price : h.bought[ci];
-     h.bought[ci] = Math.min(h.bought[ci], cap);
-    } else {
-     const cap = price > 0 ? Math.max(0, avail-h.spend)/price : got;
+    } else if (!wasShort) {
      h.find[ci] = Math.max(h.find[ci], got);
-     h.bought[ci] = Math.min(got, cap);
     }
+    h.bought[ci] = got;
     h.spend += h.bought[ci]*price;
     localCost.set(id, (localCost.get(id) ?? 0)+h.bought[ci]*k.price.shelf);
    }
