@@ -417,7 +417,7 @@ function paintChunk(c:Chunk,v:Lod,detail:boolean){
   }else if(dist===2&&!sidewalk&&!road){for(let k=0;k<10;k++){const q=iso(x+r(),y+r());ground.circle(q.x,q.y,1.4).fill({color:0xfbf7ee,alpha:.9});}}
   if(grid)ground.poly(pts.flatMap(t=>[t.x,t.y])).stroke({color:0xc9bfa5,width:.6,alpha:.6});
   if(road){paintRoad(x,y,road,r,detail);paintTrack(x,y,detail);}
-  if(city.isOpen(x,y)&&dev[i]<3)paintQuay(x,y,road,!!lot);
+  if(city.isOpen(x,y)&&dev[i]<3)paintQuay(x,y,road,!!lot&&!lot.wild,detail);
   if(road)continue;
   if(sidewalk&&detail){
    // Paving seams and fallen ginkgo leaves.
@@ -506,19 +506,25 @@ function paintWater(x:number,y:number,r:()=>number,detail:boolean){
  if(land(1,0))line(ground,iso(x+1,y),iso(x+1,y+1),shore,1.6);
 }
 // A bridge: the road deck of its level over the water, with wooden railings where the deck has no road beside it.
-function paintQuay(x:number,y:number,road:number,occupied:boolean){
+function paintQuay(x:number,y:number,road:number,occupied:boolean,detail:boolean){
  const mask=waterfrontEdges(city,x,y);if(!mask)return;
  for(const {bit,dx,dy,ax,ay,bx,by} of SHORE_EDGES){
   if(!(mask&bit)||isRoad(x+dx,y+dy))continue;
-  const width=occupied?.09:road?.19:.52,a=x+ax,b=y+ay,c=x+bx,d=y+by;
+  const width=occupied?.15:road?.23:.82,a=x+ax,b=y+ay,c=x+bx,d=y+by;
   const u=a-dx*width,v=b-dy*width,s=c-dx*width,t=d-dy*width;
-  quad(ground,Math.min(a,u),Math.min(b,v),Math.max(c,s),Math.max(d,t),0xe0b482);
-  line(ground,iso(a,b),iso(c,d),0x7d6653,3.2);
+  quad(ground,Math.min(a,u),Math.min(b,v),Math.max(c,s),Math.max(d,t),0xc18d56);
+  line(ground,iso(u,v),iso(s,t),0x966d4e,detail?2:3.5);
+  line(ground,iso(a,b),iso(c,d),0xfcdfac,detail?3:6);
+  if(detail&&!road&&!occupied)for(const f of [.25,.5,.75]){
+   const px=a+(c-a)*f,py=b+(d-b)*f;
+   line(ground,iso(px,py),iso(px-dx*width,py-dy*width),0xa47650,1.1);
+  }
   if(occupied||road||(dx?y:x)%3!==1)continue;
   const q=iso((u+s)/2,(v+t)/2),winter=tileS==='winter';
-  line(ground,q,{x:q.x,y:q.y-12},0x7d6653,2);
-  ground.ellipse(q.x,q.y-12,8,10).fill(winter?0xc1cfbe:0x729c64);
-  ground.ellipse(q.x-2,q.y-16,5,6).fill(winter?0xe3e9dc:0xa6be79);
+  line(ground,q,{x:q.x-2,y:q.y-25},0x775c41,3.5);
+  ground.ellipse(q.x-2,q.y-22,14,10).fill(winter?0x9aad9e:0x568050);
+  ground.ellipse(q.x+6,q.y-15,6,12).fill(winter?0xc1cfbe:0x6e9852);
+  ground.ellipse(q.x-7,q.y-19,6,11).fill(winter?0xe3e9dc:0xa0ba67);
  }
 }
 function paintBridge(x:number,y:number,level:number,r:()=>number,detail:boolean){

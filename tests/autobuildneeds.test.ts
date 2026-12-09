@@ -4,6 +4,7 @@ import { BLOCK, City, WATER, housesPeople } from '../src/core';
 import { newState, analyze, utilitySupply, POLLUTED_LOT, footprintPollution } from '../src/sim';
 import { applyEdit, roadPlan, type Edit } from '../src/edits';
 import { autoStep } from '../src/autobuild';
+import { hasCoverageGap, shouldHealCoverage } from '../src/autobuildneeds';
 import { proactiveBridge } from '../src/autobuildroads';
 import { projectedUpkeep } from '../src/autobuildremodel';
 import { createBareCity } from '../src/terrain';
@@ -238,6 +239,26 @@ test('station expands east along the avenue corridor when no map edge is open an
   if (r.edit.t === 'service' && r.edit.kind === 'station') { builtStation = true; break; }
  }
  assert.ok(builtStation, 'expanded to east edge and built station');
+});
+
+test('an affordable arterial upgrade is not deferred by power headroom or a coverage gap', () => {
+ const n = 32, city = new City(n), sim = newState(1);
+ sim.day = 1440; sim.money = 3000; sim.lastUpkeep = 2000; sim.lastIncome = 2200;
+ sim.pop = 800; sim.milestone = levelFor(sim.pop); sim.happiness = .48;
+ sim.demand = { r: 0, c: 0, i: 0 };
+ city.roads.fill(1, 16*n, 17*n);
+ city.place('utility', 2, 17);
+ for (let x = 8; x < 20; x += 2) city.place('highrise', x, 14, 0, 0, {w:2,d:2,floors:13});
+ const a = analyze(city, sim);
+ assert.deepEqual(utilitySupply(city), {demand:1560, capacity:2000});
+ assert.ok(shouldHealCoverage({ sim }));
+ assert.ok(hasCoverageGap({city, sim, a, n, distance: () => 0}));
+ a.traffic.cost[16*n+16] = 2.7;
+ const arterial: Edit = { t: 'road', a: {x:10,y:16}, b: {x:22,y:16}, level: 3 };
+ assert.notDeepEqual(autoStep(city, {...sim, money: 2300}, 'standard', a), {edit: arterial});
+ assert.deepEqual(autoStep(city, sim, 'standard', a), {edit: arterial});
+ assert.ok(applyEdit(city, sim, arterial).ok);
+ assert.equal(city.roads.filter(level => level === 3).length, 13);
 });
 
 test('depot upgrades a street to avenue when none exists and builds depot', () => {

@@ -75,14 +75,20 @@ function awning(g:Graphics,side:'L'|'R',x:number,y:number,u0:number,u1:number,z:
 const BOX_BLOOMS = [0xf08aa0, 0xfdfaf2, 0xf6c343] as const;
 const wallPt = (side: 'L' | 'R', x: number, y: number, u: number, out: number, z: number, normal=1): Point =>
  side === 'L' ? iso(x + u, y + out*normal, z) : iso(x + out*normal, y + u, z);
-function waterfrontShop(g:Graphics,mask:number,x0:number,y0:number,x1:number,y1:number){
+function waterfrontShop(g:Graphics,mask:number,x0:number,y0:number,x1:number,y1:number,h:number,far:boolean){
  for(const {bit,dx,dy} of SHORE_EDGES){
-  const side=dx?'R':'L',normal=dx||dy;if(!(mask&bit)||!wallVisible(side,normal))continue;
+  if(!(mask&bit))continue;
+  const side=dx?'R':'L',normal=dx||dy;
   const x=dx>0?x1:x0,y=dy>0?y1:y0,len=dx?y1-y0:x1-x0;
   const p=(u:number,out:number,z:number)=>wallPt(side,x,y,u,out,z,normal);
+  if(far){
+   polygon(g,[p(.08,-.06,h+1),p(len-.08,-.06,h+1),p(len-.08,-.32,h+1),p(.08,-.32,h+1)],0x26736f,1.5);
+   polygon(g,[p(len*.4,-.06,h+1),p(len*.6,-.06,h+1),p(len*.6,-.32,h+1),p(len*.4,-.32,h+1)],0xffe7ad,false);
+  }
+  if(!wallVisible(side,normal))continue;
   polygon(g,[p(.06,0,3),p(len-.06,0,3),p(len-.06,0,18),p(.06,0,18)],0x356a68,1.2);
   const m=len/2;
-  for(const [a,b,color] of [[.02,m,0x438981],[m,len-.02,0xf6dfb2]])polygon(g,[p(a,0,22),p(b,0,22),p(b,.27,15),p(a,.27,15)],color,1.1);
+  for(const [a,b,color] of [[.02,m,0x438981],[m,len-.02,0xf6dfb2]])polygon(g,[p(a,0,22),p(b,0,22),p(b,.38,15),p(a,.38,15)],color,1.1);
  }
 }
 function flowerBox(g: Graphics, side: 'L' | 'R', x: number, y: number, u0: number, u1: number, z: number, rich: boolean, normal=1) {
@@ -284,7 +290,7 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
   polygon(g,wallQuad('L',x0,yl,u-.06,u+.34,15,17),0xfdfaf2,1.2);
   const p=iso(x0+u+.36,yl+.02,13);g.circle(p.x,p.y,1.8).fill(0xfdfaf2).stroke({color:INK,width:.8});glow?.circle(p.x,p.y,4).fill({color:LIT,alpha:.55});
  }
- if(shop&&b.waterfront&&!b.vacant)waterfrontShop(g,b.waterfront,x0,y0,xr,yl);
+ if(shop&&b.waterfront&&!b.vacant)waterfrontShop(g,b.waterfront,x0,y0,xr,yl,h,far);
  if(!far&&!shop&&wallVisible('L')){const prop=doorstepProp(b);if(prop)DOORSTEP_ART[prop](g,x0+(shopFront?w-.34:w*.16),yl);}
  if(wealth==='poor'&&!far)drawLaundry(g,x0,y0,w,d,b.floors,shopFront,corner,extras,b.color*17+b.variant*13);
  if(gable)return pitchedRoof(g,x0,y0,w,d,h,wallCol,b.color,rand,true,season==='winter');

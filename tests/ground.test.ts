@@ -159,6 +159,8 @@ test('far avenues stay dark through junctions and onto bridges, and developed ba
  const fills=(color:number)=>instructions.filter(i=>i.action==='fill'&&i.data.style.color===color).length;
  assert.equal(fills(0x8d8178),19,'all avenue tiles including the junction and bridge');
  assert.equal(fills(0xe0d8cb),6,'ordinary streets retain their colour');
- assert.ok(fills(0xe0b482)>0,'a quay where the bridge connects to the developed bank');
- assert.ok(fills(0xe0b482)<2*n,'an undeveloped shoreline is not paved');
+ assert.ok(fills(0xc18d56)>0,'a quay where the bridge connects to the developed bank');
+ assert.ok(fills(0xc18d56)<2*n,'an undeveloped shoreline is not paved');
+ assert.ok(fills(0x568050)>0,'willow silhouettes are drawn at the minimum zoom');
+ assert.ok(instructions.some(i=>i.action==='stroke'&&i.data.style.color===0xfcdfac&&i.data.style.width===6),'the far bank has a continuous high-contrast edge');
 });

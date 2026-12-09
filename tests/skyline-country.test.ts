@@ -63,6 +63,7 @@ test('waterfront shop art follows the shore, even across an empty bank and in fa
   const fills = drawBuilding(quay, 'summer', false, facing).g.context.instructions
    .filter(i => i.action === 'fill').map(i => (i.data as { style: { color: number } }).style.color);
   assert.equal(fills.includes(0x438981), facing === 0);
+  assert.ok(fills.includes(0x26736f), 'the rooftop edge identifies the shop from either side at far zoom');
  }
  city.place('home', 12, 13, 0, 0, { w: 1, d: 1, floors: 1 });
  assert.equal(waterfrontEdges(city, 12, 12, 1, 1, true), 0);
