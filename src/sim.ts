@@ -1062,13 +1062,13 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   ({ balance: bal, econ, touristTax, airPremium } = prevBooks);
  } else {
   const available = staffed
-   ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads, received.stock, staffed, retail)
+   ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads, received.stock, staffed, retail, first)
    : first;
   const budgets = homeBudgets(city, traffic.employment, available, taxes, funding.childcare, taxPop);
   bal = available;
   if (budgets.afford.size) {
    bal = prevAfford?.first === available && sameAffordability(budgets.afford, prevAfford.shares) ? prevAfford.balance
-    : balanceChains(city, truckComp, truckAccess, gateOk, canImport, budgets.afford, nets, garbage.raw, localRoads, received.stock, staffed, retail);
+    : balanceChains(city, truckComp, truckAccess, gateOk, canImport, budgets.afford, nets, garbage.raw, localRoads, received.stock, staffed, retail, available);
    if (chainCache && bal !== prevAfford?.balance) chainCache.affordability = { first: available, shares: budgets.afford, balance: bal };
   } else if (chainCache) chainCache.affordability = undefined;
   econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend, plan, access, traffic.transit.lines);
@@ -1077,9 +1077,10 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   applyIndustryGrants(city, econ, taxes, funding);
   if (chainCache) chainCache.chainBooks = { policies, balance: bal, traffic, plan, shoppers: visitors.shoppers, econ, touristTax, airPremium };
  }
- const visits = bal === first ? estimatedVisits : shoppingVisits(bal);
- const shopping = shoppingInfo(bal, retail, visits, bal === first ? expectedTrips : retailTrips(city, bal, retail, visits));
- if (bal !== first) {
+ const sameShopping = CHAINS.every(k => bal[k.id].purchases === first[k.id].purchases);
+ const visits = sameShopping ? estimatedVisits : shoppingVisits(bal);
+ const shopping = shoppingInfo(bal, retail, visits, sameShopping ? expectedTrips : retailTrips(city, bal, retail, visits));
+ if (!sameShopping) {
   if (shoppingBase) for (let i = 0; i < N; i++) traffic.flow[i] -= shoppingBase[i];
   addShoppingFlow(city, shopping.trips, traffic.flow, truckAccess);
  }

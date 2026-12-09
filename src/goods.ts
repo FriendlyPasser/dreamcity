@@ -103,7 +103,17 @@ export type NetFreight = { cap: number; ship: number };
 // same share, and the same for exports.
 // staffing: per-workplace share of production capacity after assigning workers. Without a reading, use occupancy.
 export type LocalRoads = { comp: Int32Array; access: Int32Array };
-export function economy(chains: readonly Commodity[], city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>, extraRaw?: ExtraRaw, localRoads?: LocalRoads, delivered?: ExtraRaw, staffing?: ReadonlyMap<number, number>, routes: RetailRoutes = retailRoutes(city, localRoads?.access ?? access)): ChainBalance[] {
+type RetailAllocation = {
+ routes: RetailRoutes; groups: Int32Array; need: Float64Array; stock: Float64Array; sells: Uint8Array; ordered: number[];
+ remaining: Float64Array; sold: number[];
+};
+const allocations = new WeakMap<ChainBalance, RetailAllocation>();
+function sameValues(a: ArrayLike<number>, b: ArrayLike<number>) {
+ if (a.length !== b.length) return false;
+ for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+ return true;
+}
+export function economy(chains: readonly Commodity[], city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>, extraRaw?: ExtraRaw, localRoads?: LocalRoads, delivered?: ExtraRaw, staffing?: ReadonlyMap<number, number>, routes: RetailRoutes = retailRoutes(city, localRoads?.access ?? access), reuseRetail?: readonly ChainBalance[]): ChainBalance[] {
  const index = new Map<number, number>(), nets: { comp: number; outside: boolean }[] = [];
  const supplement: number[][] = [], stock: number[][] = [];
  const out: ChainBalance[] = chains.map(() => ({ groups: [], stats: noChain(), group: new Map(), share: new Map(), role: new Map(), made: new Map(), orders: new Map(), sales: new Map(), customers: new Map(), purchases: new Map() }));
@@ -111,6 +121,7 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  const retailGroups = new Int32Array(frontageCount).fill(-1), retailRoles = chains.map(() => ({
   need: new Float64Array(frontageCount), stock: new Float64Array(frontageCount), sells: new Uint8Array(frontageCount),
  }));
+ const processors = chains.map(() => [] as { id: number; role: ChainRole; group: number; available: number }[]);
  const roles: (ChainRole | undefined)[] = new Array(chains.length);
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  for (const id of ids) {
@@ -147,7 +158,11 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
     retailRoles[k].sells[frontage] = Number(!!r.retail || !!r.need);
    }
    supplement[g][k] += extra?.[chains[k].id as ChainId] ?? 0;
-   if (r.proc) stock[g][k] += materials?.[chains[k].id as ChainId] ?? 0;
+   if (r.proc) {
+    const available = materials?.[chains[k].id as ChainId] ?? 0;
+    stock[g][k] += available;
+    processors[k].push({ id, role: r, group: g, available });
+   }
    result.group.set(id, g); result.role.set(id, r);
   }
  }
@@ -165,13 +180,11 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   });
  }
  const inTotal = nets.map(() => 0);
- chains.forEach((chain, ci) => {
+ chains.forEach((_, ci) => {
   const o = out[ci];
-  for (const [id, r] of o.role) {
-   if (!r.proc) continue;
-   const gi = o.group.get(id)!, g = o.groups[gi];
+  for (const { id, role: r, group: gi, available } of processors[ci]) {
+   const g = o.groups[gi];
    r.proc *= split[gi][ci];
-   const available = delivered?.get(id)?.[chain.id as ChainId] ?? 0;
    const made = Math.min(r.proc, available);
    if (delivered) { o.made.set(id, made); g.local += made; }
    const order = delivered && g.comp < 0 ? 0 : Math.max(0, r.proc-(available-made));
@@ -199,37 +212,54 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  const fout = share(outTotal);
  chains.forEach((_, ci) => {
   const o = out[ci];
-  const { need: remainingHome, stock: remainingShop, sells } = retailRoles[ci];
-  const customers = new Float64Array(frontageCount), sales = new Float64Array(frontageCount);
+  const { need, stock, sells } = retailRoles[ci];
   const stocked = o.groups.map(g => {
    const order = Math.min(g.need, g.retail);
    return order ? Math.min(1, (g.local+g.imported)/order) : 0;
   });
   for (let i = 0; i < frontageCount; i++) {
-   if (remainingShop[i]) remainingShop[i] *= stocked[retailGroups[i]];
+   if (stock[i]) stock[i] *= stocked[retailGroups[i]];
   }
-  const { buyers, sellers, runs } = routes;
-  const runEnd = o.groups.some(g => g.need) ? runs.length : 0;
-  for (let r = 1; r < runEnd; r++) {
-   const start = runs[r-1], buyer = buyers[start];
-   let want = remainingHome[buyer];
-   if (!want) continue;
-   const gi = retailGroups[buyer], g = o.groups[gi], end = runs[r];
-   for (let i = start; i < end && want; i++) {
-    const seller = sellers[i];
-    if (retailGroups[seller] !== gi || !sells[seller]) continue;
-    customers[seller] += want;
-    const stock = remainingShop[seller];
-    if (!stock) continue;
-    const units = Math.min(stock, want, Math.max(0, g.ordered!-g.sold));
-    if (!units) continue;
-    want -= units; remainingShop[seller] = stock-units;
-    sales[seller] += units;
-    o.purchases.set(i, units);
-    g.sold += units;
+  const ordered = reuseRetail && o.groups.map(g => g.ordered!);
+  const previous = reuseRetail?.[ci], saved = previous && allocations.get(previous);
+  const reused = saved && saved.routes === routes && sameValues(saved.ordered, ordered!) &&
+   sameValues(saved.groups, retailGroups) && sameValues(saved.need, need) && sameValues(saved.stock, stock) && sameValues(saved.sells, sells);
+  const remainingHome = reused ? saved.remaining : ordered ? need.slice() : need;
+  if (reused) {
+   o.purchases = previous!.purchases; o.sales = previous!.sales; o.customers = previous!.customers;
+   o.groups.forEach((g, gi) => { g.sold = saved.sold[gi]; });
+  } else {
+   const remainingShop = ordered ? stock.slice() : stock;
+   const customers = new Float64Array(frontageCount), sales = new Float64Array(frontageCount);
+   const { buyers, sellers, runs } = routes;
+   const runEnd = o.groups.some(g => g.need) ? runs.length : 0;
+   for (let r = 1; r < runEnd; r++) {
+    const start = runs[r-1], buyer = buyers[start];
+    let want = remainingHome[buyer];
+    if (!want) continue;
+    const gi = retailGroups[buyer], g = o.groups[gi], end = runs[r];
+    for (let i = start; i < end && want; i++) {
+     const seller = sellers[i];
+     if (retailGroups[seller] !== gi || !sells[seller]) continue;
+     customers[seller] += want;
+     const stock = remainingShop[seller];
+     if (!stock) continue;
+     const units = Math.min(stock, want, Math.max(0, g.ordered!-g.sold));
+     if (!units) continue;
+     want -= units; remainingShop[seller] = stock-units;
+     sales[seller] += units;
+     o.purchases.set(i, units);
+     g.sold += units;
+    }
+    remainingHome[buyer] = want;
    }
-   remainingHome[buyer] = want;
+   for (let i = 0; i < frontageCount; i++) {
+    if (customers[i]) o.customers.set(routes.fronts[i].id, customers[i]);
+    if (sales[i]) o.sales.set(routes.fronts[i].id, sales[i]);
+   }
   }
+  if (ordered) allocations.set(o, reused ? saved : { routes, groups: retailGroups, need, stock, sells, ordered,
+   remaining: remainingHome, sold: o.groups.map(g => g.sold) });
   o.groups.forEach((g, gi) => {
    const f = fout[gi]; g.heldOut = f < 1 ? (g.exported+g.rawOut)*(1-f) : 0;
    if (f < 1) { g.exported *= f; g.rawOut *= f; }
@@ -239,10 +269,6 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   for (const [id, r] of o.role) {
    const ix = routes.index.get(id)!;
    // A mixed-use building is judged as a home (its residents' supply); its shops show up in the network's figures.
-   if (ix !== undefined) {
-    if (customers[ix]) o.customers.set(id, customers[ix]);
-    if (sales[ix]) o.sales.set(id, sales[ix]);
-   }
    let s: number;
    if (r.need) s = (r.need*(afford?.get(id)?.[ci] ?? 1)-remainingHome[ix])/r.need;
    else {

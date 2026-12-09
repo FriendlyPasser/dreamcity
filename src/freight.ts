@@ -157,6 +157,7 @@ export function freightFlow(city: City, bal: ChainBalance[], access: Int32Array,
  const at = (b: Building) => buildingAccess(city, b, access);
  for (const B of bal) {
   for (const [id, r] of B.role) {
+   if (!r.retail && !r.raw && !r.proc) continue;
    const g = B.groups[B.group.get(id)!], b = city.buildings.get(id)!, a = at(b); if (a < 0) continue;
    const made = B.made.get(id) ?? 0;
    if (made > 0) { procs.add(a); gate[a] += g.exported*made/g.local; }

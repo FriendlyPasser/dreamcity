@@ -38,6 +38,24 @@ test('a household visits its next-nearest shop after the closest sells out', () 
  assert.equal(food.share.get(home.id), 1);
 });
 
+test('later balances reuse purchases only for goods with unchanged local allocation inputs', () => {
+ const { city, place } = street();
+ const home = place('highrise', 6, 8), shop = place('shop', 5);
+ place('shop', 10);
+ const access = roadAccess(city, 3), comp = roadComponents(city), routes = retailRoutes(city, access);
+ const balance = (afford?: Map<number, number[]>, staffed?: Map<number, number>, reuse?: ReturnType<typeof balanceChains>) =>
+  balanceChains(city, comp, access, () => true, true, afford, undefined, undefined, undefined, undefined, staffed, routes, reuse);
+ const first = balance();
+ const afford = new Map([[home.id, [.5, 1, 1]]]);
+ const final = balance(afford, undefined, first);
+ assert.equal(final.daily.purchases, first.daily.purchases);
+ assert.equal(final.appl.purchases, first.appl.purchases);
+ assert.notEqual(final.food.purchases, first.food.purchases);
+ assert.deepEqual(final, balance(afford));
+ const staffed = new Map([[shop.id, .25]]);
+ assert.deepEqual(balance(undefined, staffed, first), balance(undefined, staffed));
+});
+
 test('cached retail routes survive occupancy changes but refresh after shop and road edits', () => {
  const { city, place } = street();
  const home = place('home', 4), shop = place('shop', 10);
