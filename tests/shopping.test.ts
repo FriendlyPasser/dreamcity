@@ -100,6 +100,24 @@ test('a workshop without local crops or wood makes food for shoppers across a pe
  assert.equal(food.stats.imported, 0);
 });
 
+test('a workshop does not order wood for shoppers fully served by a closer shop across a pedestrian link', () => {
+ const { city, place } = street();
+ city.roads[20*city.size+6] = 4;
+ city.roads[20*city.size+12] = 4;
+ const workshop = place('factory', 8), localShop = place('shop', 9, 3);
+ const resident = place('home', 13, 4), closerShop = place('shop', 14, 2);
+ place('cottage', 5, 20);
+ const comp = roadComponents(city, motorRoad), access = roadAccess(city, 3, motorRoad);
+ const { food, daily } = balanceChains(city, comp, access, () => true, true,
+  undefined, undefined, undefined, { comp: roadComponents(city), access: roadAccess(city, 3) },
+  new Map([[workshop.id, { food: 100 }]]));
+ assert.notEqual(daily.group.get(localShop.id), daily.group.get(closerShop.id));
+ assert.equal(daily.sales.get(closerShop.id), daily.role.get(resident.id)!.need);
+ assert.equal(daily.sales.has(localShop.id), false);
+ assert.equal(daily.orders.has(workshop.id), false);
+ assert.equal(food.made.get(workshop.id), 100);
+});
+
 test('later balances reuse purchases only for goods with unchanged local allocation inputs', () => {
  const { city, place } = street();
  const home = place('highrise', 6, 8), shop = place('shop', 5);
