@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { onCityReplace, onSpeedChange, shouldAutoResumeOnEdit, type StartPauseState } from '../src/firstbuild';
+import { onCityReplace, onSpeedChange, shouldAutoResumeOnAutoBuild, shouldAutoResumeOnEdit, type StartPauseState } from '../src/firstbuild';
 
 test('new city starts paused, preserves previous speed for switch-back, and auto-resumes on first successful construction edit', () => {
   const initial: StartPauseState = { waiting: false, speed: 3, lastSpeed: 3 };
@@ -54,4 +54,9 @@ test('photo-mode setSpeed(0) while waiting preserves waiting; switching to chall
   const manuallyPaused: StartPauseState = { waiting: false, speed: 0, lastSpeed: 2 };
   const challengeFromManualPause = onCityReplace(manuallyPaused, false);
   assert.deepEqual(challengeFromManualPause, { waiting: false, speed: 0, lastSpeed: 2 });
+
+  // Enabling auto-build auto-resumes an untouched auto-paused new city, but respects manual pause.
+  assert.equal(shouldAutoResumeOnAutoBuild(started), true);
+  assert.equal(shouldAutoResumeOnAutoBuild(manuallyPaused), false);
+  assert.equal(shouldAutoResumeOnAutoBuild({ waiting: false, speed: 1, lastSpeed: 1 }), false);
 });

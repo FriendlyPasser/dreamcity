@@ -5,7 +5,7 @@ import type { AnalysisView, SimState } from './sim';
 import type { Edit, EditResult } from './edits';
 import type { EditAck } from './confirm';
 
-export function AutoBuildUI(view:()=>{city:City;sim:SimState;speed:number;seq:number;analysis?:AnalysisView|null}, edit:(e:Edit)=>EditResult) {
+export function AutoBuildUI(view:()=>{city:City;sim:SimState;speed:number;seq:number;analysis?:AnalysisView|null}, edit:(e:Edit)=>EditResult, onStart?:()=>void) {
  const button=document.querySelector<HTMLButtonElement>('#auto-build')!, note=document.querySelector<HTMLButtonElement>('#auto-build-note')!;
  const picker=document.querySelector<HTMLSelectElement>('#auto-build-strategy')!, strategyKey='dreamcity.autoBuildStrategy';
  const stored=localStorage.getItem(strategyKey);
@@ -29,7 +29,7 @@ export function AutoBuildUI(view:()=>{city:City;sim:SimState;speed:number;seq:nu
  note.onclick=()=>{if(label){expanded=!expanded;paintNote();}};
  note.onkeydown=note.onkeyup=e=>{if(e.code==='Space')e.stopPropagation();};
  function paint(){button.textContent=on?zh('停止自动建设'):zh('自动建设');button.setAttribute('aria-pressed',String(on));}
- button.onclick=()=>{on=!on;day=view().sim.day;explain();paint();};
+ button.onclick=()=>{on=!on;day=view().sim.day;explain();paint();if(on)onStart?.();};
  return {
   stop(){on=false;explain();pending.clear();paint();},
   ack(a:EditAck){if(!pending.delete(a.seq))return a;explain(a.result.ok?'':zh('建设受阻'),a.result.ok?'':a.result.msg??zh('暂时无法建设，请在下一天重试。'));return {...a,undo:undefined};},

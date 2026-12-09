@@ -35,3 +35,7 @@ export function onSpeedChange(state: StartPauseState, speed: number): StartPause
 export function shouldAutoResumeOnEdit(state: StartPauseState, editType: string, ok: boolean): boolean {
   return state.waiting && state.speed === 0 && ok && isConstructionEdit(editType);
 }
+
+export function shouldAutoResumeOnAutoBuild(state: StartPauseState): boolean {
+  return state.waiting && state.speed === 0;
+}

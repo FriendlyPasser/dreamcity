@@ -41,7 +41,7 @@ import { Hud } from './hud';
 import { ToolsUI } from './toolsui';
 import { Scene, SCENE, hexs, mul, type Shown } from './scene';
 import { CityUI } from './cityui';
-import { shouldAutoResumeOnEdit } from './firstbuild';
+import { shouldAutoResumeOnAutoBuild, shouldAutoResumeOnEdit } from './firstbuild';
 import { store as saveStore, saveErrorText, type CityMeta } from './save';
 import { persistOnce, type PersistState } from './persist';
 import { SaveManager, migrateLegacy, saveText, type Dump, type SaveReport } from './saving';
@@ -304,7 +304,7 @@ const toolsUI=ToolsUI({
  askChoice:(...args)=>cityUI.askChoice(...args)
 });
 hud.bindDemandTips();
-autoBuild=AutoBuildUI(()=>({city,sim,speed,seq:ledger.sentSeq,analysis}),edit);
+autoBuild=AutoBuildUI(()=>({city,sim,speed,seq:ledger.sentSeq,analysis}),edit,()=>{if(shouldAutoResumeOnAutoBuild({waiting:awaitFirstBuild,speed,lastSpeed}))cityUI.setSpeed(1);});
 function mapChanged(){scene.cityVersion++;groundChunks.markChanges();if(tool==='service')refreshUnlocks();render();}
 const changed=mapChanged;
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;}
