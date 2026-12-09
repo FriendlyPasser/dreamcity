@@ -49,6 +49,22 @@ test('workshops are not paid by shops for stock that no household buys', () => {
  assert.equal(econ.firms.get(workshop.id)!.turnover, 0);
 });
 
+test('unused shelf orders do not buy imports or reserve local output from export', () => {
+ const c = new City(N);
+ road(c, 0, 60, 20);
+ put(c, 'home', 38, 18);
+ const shop = put(c, 'shop', 5, 21), workshop = put(c, 'factory', 12, 21);
+ const bal = balanceChains(c, roadComponents(c), roadAccess(c, 3), () => true, true,
+  undefined, new Map([[0, { cap: 3, ship: 0 }]]), undefined, undefined,
+  new Map([[workshop.id, { food: 8 }]]));
+ const g = bal.food.groups[bal.food.group.get(shop.id)!];
+ assert.ok(g.ordered! > g.local);
+ assert.equal(g.sold, 0);
+ assert.equal(g.imported, 0);
+ assert.equal(g.exported, 3);
+ assert.equal(g.heldOut, 5);
+});
+
 test('freed shelf stock is sold only to households that can pay for it', () => {
  const c = new City(N), s = newState();
  road(c, 0, 60, 20);

@@ -3,7 +3,7 @@
 // analysis yet) and never touches the simulation.
 import { zh, LOCALE } from './i18n';
 import { CHAINS } from './chains';
-import { chainTrade, type ChainBalance, type ChainGroup, type ChainId, type ChainStats, type Commodity } from './goods';
+import { chainTrade, supplyGap, type ChainBalance, type ChainGroup, type ChainId, type ChainStats, type Commodity } from './goods';
 
 export const STAGES = ['import', 'raw', 'proc', 'sell', 'want'] as const;
 export type Stage = typeof STAGES[number] | 'export';
@@ -20,7 +20,7 @@ export function shortfalls(k: Commodity, groups: readonly ChainGroup[]): Record<
  for (const g of groups) {
   r.poor += Math.max(0, g.want-g.need);
   r.shops += Math.max(0, g.need-g.retail);
-  const gap = Math.max(0, Math.min(g.need, g.retail)-(g.local+g.imported));
+  const gap = supplyGap(g);
   r.out += g.heldOut;
   if (gap < 1e-6) continue;
   if (g.heldIn >= 1) r.freight += gap;

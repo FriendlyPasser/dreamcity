@@ -222,15 +222,13 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  });
  // The freight cap (#103 step 4): imports above it stay outside, every chain cut by the same share; then exports the same way.
  const share = (total: number[]) => nets.map((n, gi) => { const cap = freight?.get(n.comp)?.cap; return cap === undefined || total[gi] <= cap ? 1 : cap/total[gi]; });
- const fin = share(inTotal), outTotal = nets.map(() => 0);
+ const fin = share(inTotal);
  chains.forEach((_, ci) => out[ci].groups.forEach((g, gi) => {
   const f = fin[gi]; g.heldIn = f < 1 ? (g.rawIn+g.imported)*(1-f) : 0;
   if (f < 1) { g.rawIn *= f; g.imported *= f; }
   if (!delivered) g.local = Math.min(g.raw+g.rawIn, g.proc);
   g.ordered = Math.min(Math.min(g.need, g.retail), g.local+g.imported);
-  if (g.outside) { g.exported = Math.max(0, g.local-g.ordered); g.rawOut = Math.max(0, g.raw-g.rawOrder); outTotal[gi] += g.exported+g.rawOut; }
  }));
- const fout = share(outTotal);
  let remainingCash: Float64Array | undefined;
  if (cash) remainingCash = Float64Array.from(routes.fronts, f => cash.get(f.id) ?? Infinity);
  chains.forEach((chain, ci) => {
@@ -293,12 +291,6 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   }
   if (ordered) allocations.set(o, reused ? saved : { routes, groups: retailGroups, need, stock, sells, ordered,
    remaining: remainingHome, sold: o.groups.map(g => g.sold) });
-  o.groups.forEach((g, gi) => {
-   const f = fout[gi]; g.heldOut = f < 1 ? (g.exported+g.rawOut)*(1-f) : 0;
-   if (f < 1) { g.exported *= f; g.rawOut *= f; }
-   for (const f of FLOW_KEYS) o.stats[f] += g[f];
-  });
-  o.stats.fed = o.stats.want > 0 ? o.stats.sold/o.stats.want : 1;
   for (const [id, r] of o.role) {
    const ix = routes.index.get(id)!;
    // A mixed-use building is judged as a home (its residents' supply); its shops show up in the network's figures.
@@ -318,6 +310,24 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
    o.share.set(id, s);
   }
  });
+ const outTotal = nets.map(() => 0);
+ for (const o of out) o.groups.forEach((g, gi) => {
+  const imported = g.sold*importShare(g);
+  g.imported = imported;
+  if (!g.outside) return;
+  g.exported = Math.max(0, g.local-(g.sold-imported));
+  g.rawOut = Math.max(0, g.raw-g.rawOrder);
+  outTotal[gi] += g.exported+g.rawOut;
+ });
+ const fout = share(outTotal);
+ for (const o of out) {
+  o.groups.forEach((g, gi) => {
+   const f = fout[gi]; g.heldOut = f < 1 ? (g.exported+g.rawOut)*(1-f) : 0;
+   if (f < 1) { g.exported *= f; g.rawOut *= f; }
+   for (const key of FLOW_KEYS) o.stats[key] += g[key];
+  });
+  o.stats.fed = o.stats.want > 0 ? o.stats.sold/o.stats.want : 1;
+ }
  return out;
 }
 // One chain on its own (no other chain shares its processors).
@@ -339,7 +349,8 @@ export const importShare = (g: Pick<ChainGroup, 'sold' | 'local' | 'ordered'>) =
 };
 export const shelfPrice = (k: Commodity, g: Pick<ChainGroup, 'sold' | 'local' | 'ordered' | 'ship'> | undefined) => k.price.shelf+(g ? importShare(g) : 0)*Math.max(0, tradePrice(k, g).goodIn-k.price.gate)*PASS_ON;
 // Whether a network's shops are short of stock (as opposed to short of shops): they cannot sell all residents want.
-export const supplyShort = (g: Pick<ChainGroup, 'local' | 'imported' | 'need' | 'retail'>) => g.local+g.imported < Math.min(g.need, g.retail)-1e-6;
+export const supplyGap = (g: Pick<ChainGroup, 'local' | 'imported' | 'need' | 'retail' | 'ordered'>) => Math.max(0, Math.min(g.need, g.retail)-(g.ordered ?? g.local+g.imported));
+export const supplyShort = (g: Parameters<typeof supplyGap>[0]) => supplyGap(g) > 1e-6;
 // Daily trade money: imports cost (goods more than raw material), exports earn (goods more than raw material).
 // With a network's discount (ship) when given one (#103 step 4).
 export const chainTrade = (k: Commodity, s: Pick<ChainStats, 'rawIn' | 'imported' | 'exported' | 'rawOut'> & { ship?: number }) => {
