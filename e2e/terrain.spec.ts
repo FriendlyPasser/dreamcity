@@ -14,9 +14,9 @@ test('河谷新城：水面不能建造，开局只开放中间 2×2 块；拿�
   expect(await game.dc(d => d.sim.free)).toBe(0);
   await expect(page.locator('#money')).toHaveText('¥20,000');
   expect(await game.dc(d => d.land().water)).toBeGreaterThan(S*3);
-  // Paused, so money readings are not crossed by a month end.
-  await page.mouse.click(720, 300); await page.keyboard.press('Space');
+  // New cities start paused; freeze the clock too so money readings stay exact after buying land.
   await expect.poll(() => game.speed()).toBe('0');
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
 
   // The avenue crosses the river on a bridge east of the start area.
   const bridge = await game.dc(d => { for (let x = 160; x < 256; x++) { const t = d.tile(x, 127); if (t.water && t.road) return x; } return -1; });
@@ -115,7 +115,6 @@ test('台地新城：可跨一阶铺设坡道，混合高差拒绝建园，台�
   await page.click('#start-new');
   await expect.poll(() => game.dc(d => d.land().preset)).toBe('terrace');
   expect(await game.dc(d => d.land().terrace)).toBeGreaterThan(1000);
-  await page.mouse.click(720, 300); await page.keyboard.press('Space');
   await expect.poll(() => game.speed()).toBe('0');
 
   // The seed is random, so search the start area: an empty 2×2 straddling a 1-step terrace edge for the park and the ramp,
