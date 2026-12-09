@@ -65,8 +65,8 @@ type RoleBuilding = Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age'
 export function chainRole(k: Commodity, b: RoleBuilding): ChainRole {
  return chainRoleOf(k, b, ZONE_OF[b.kind], uses(b), b.occ ?? 1, readAge(b));
 }
-function chainRoleOf(k: Commodity, b: RoleBuilding, z: number, u: ReturnType<typeof uses>, o: number, age: ReturnType<typeof readAge>, staffing = o): ChainRole {
- const ageScale = k.ageWeights ? dotAge(age, k.ageWeights) : 1;
+function chainRoleOf(k: Commodity, b: RoleBuilding, z: number, u: ReturnType<typeof uses>, o: number, age: ReturnType<typeof readAge> | undefined, staffing = o): ChainRole {
+ const ageScale = k.ageWeights && age ? dotAge(age, k.ageWeights) : 1;
  const homeScale = k.homes.includes(z) ? (k.id === 'appl' ? applianceWealthScale(z, wealthTierOf(b)) : 1) : 0;
  return {
   need: homeScale*u.r*o*k.perPerson*ageScale,
@@ -125,13 +125,18 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  const roles: (ChainRole | undefined)[] = new Array(chains.length);
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  for (const id of ids) {
-  const b = city.buildings.get(id)!, z = ZONE_OF[b.kind], extra = extraRaw?.get(id);
+  const b = city.buildings.get(id)!, z = ZONE_OF[b.kind], extra = extraRaw?.size ? extraRaw.get(id) : undefined;
   if (!z && !extra) continue;
-  const u = uses(b), age = readAge(b), o = b.occ ?? 1, activity = staffing?.get(id);
+  const u = uses(b), age = u.r > 0 ? readAge(b) : undefined, o = b.occ ?? 1, activity = staffing?.get(id);
   let active = false;
   for (let k = 0; k < chains.length; k++) {
-   const chain = chains[k], r = chainRoleOf(chain, b, z, u, o, age, activity);
-   r.raw += extra?.[chain.id as ChainId] ?? 0;
+   const chain = chains[k], supplement = extra?.[chain.id as ChainId] ?? 0;
+   if (!u.c && !(u.r && chain.homes.includes(z)) && chain.raw?.zone !== z && chain.proc.zone !== z && !supplement) {
+    roles[k] = undefined;
+    continue;
+   }
+   const r = chainRoleOf(chain, b, z, u, o, age, activity);
+   r.raw += supplement;
    const used = !!(r.need || r.raw || r.proc || r.retail) || (activity !== undefined && (chain.raw?.zone === z || chain.proc.zone === z || u.c > 0));
    roles[k] = used ? r : undefined; active ||= used;
   }
@@ -247,10 +252,12 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   const { buyers, sellers, runs, walks } = routes;
   const retailDemand = (ci: number) => {
    const o = out[ci], { need, stock } = retailRoles[ci];
+   if (!remainingCash && !o.groups.some((g, gi) => limited[gi] && g.imported > 0)) return;
    o.groups.forEach((g, gi) => setOrder(g, ci, gi));
    const homes = need.slice(), shops = stock.slice(), sold = o.groups.map(() => 0);
    const prices = remainingCash && o.groups.map(g => shelfPrice(chains[ci], g));
-   for (let r = 1; r < runs.length; r++) {
+   const target = !remainingCash && o.groups.length === 1 ? o.groups[0].ordered! : Infinity;
+   for (let r = 1; r < runs.length && sold[0] < target; r++) {
     const start = runs[r-1], buyer = buyers[start], buyerGroup = retailGroups[buyer];
     let want = homes[buyer];
     for (let i = start; i < runs[r] && want; i++) {
@@ -318,11 +325,11 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
      if (!sells[seller] || (gi !== buyerGroup && !(localRoads && routes.walks[i]))) continue;
      const g = o.groups[gi];
      customers[seller] += want;
-     const stock = remainingShop[seller];
-     if (!stock) continue;
+     const stock = remainingShop[seller], available = g.ordered!-g.sold;
+     if (!stock || available <= 0) continue;
      const price = prices?.[gi] ?? 0;
      const payable = price > 0 && remainingCash ? remainingCash[buyer]/price : Infinity;
-     const units = Math.min(stock, want, Math.max(0, g.ordered!-g.sold), payable);
+     const units = Math.min(stock, want, available, payable);
      if (!units) continue;
      want -= units; remainingShop[seller] = stock-units;
      if (price > 0 && remainingCash) remainingCash[buyer] = Math.max(0, remainingCash[buyer]-units*price);
