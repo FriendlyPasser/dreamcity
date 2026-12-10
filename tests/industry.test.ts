@@ -74,6 +74,20 @@ test('industry panel: without an analysis (just loaded) it reads the saved day t
  const rows = industryRows(input(null, sim));
  assert.equal(rows[2].short, 'cutoff'); assert.equal(rows[0].nodes[3].value, sim.food.sold);
 });
+test('industry panel: stocked shelves with cash-limited shoppers warn about affordability', () => {
+ const city = new City(64), sim = newState(23), y = 20;
+ city.roads.fill(1, y*64, y*64+63);
+ city.place('utility', 4, y+1);
+ city.place('shop', 8, y+1, 0, 0, { w: 1, d: 1, floors: 6 });
+ const home = city.place('home', 6, y+1, 0, 0, { w: 1, d: 1, floors: 4 })!;
+ sim.taxes.r = 100;
+ const a = step(city, sim).analysis, book = a.econ.homes.get(home.id)!;
+ assert.equal(book.find[0], book.want[0]);
+ assert.ok(book.find[0]-book.bought[0] > 1);
+ assert.equal(shortfalls(FOOD_CHAIN, a.food.groups).poor, book.find[0]-book.bought[0]);
+ assert.equal(industryRows(input(a, sim))[0].short, 'poor');
+ assert.equal(industryRows(input(null, sim))[0].short, 'poor');
+});
 test('supply layers: one per commodity, -1 off its buildings, each building its share in that chain', () => {
  const { city, a } = run('self'), n = city.size;
  for (const [k, m] of [[FOOD_CHAIN, a.supply], [DAILY_CHAIN, a.supplyDaily], [APPL_CHAIN, a.supplyAppl]] as const) {
@@ -155,7 +169,11 @@ test('finance drawer: trade by commodity adds up to the day\'s trade, at each ne
   assert.ok(Math.abs(sum('imports')-a.trade.imports) < 1e-6 && Math.abs(sum('exports')-a.trade.exports) < 1e-6, plan);
   assert.ok(Math.abs(t[0].unitsIn-(sim.food.imported+sim.food.rawIn)) < 1e-6);
  }
- const { a, sim } = run('imports'), t = tradeByChain(input(a, sim));
+ const { city, sim } = industryDistrict('imports');
+ for (const b of [...city.buildings.values()]) if (b.kind === 'lab') city.remove(b.id);
+ let a = step(city, sim).analysis;
+ for (let d = 1; d < 40; d++) a = step(city, sim).analysis;
+ const t = tradeByChain(input(a, sim));
  assert.ok(t[0].imports > 0 && t[1].imports > 0 && t[2].imports > 0, 'an importing city pays for all three');
 });
 test('finance drawer: airport premium belongs to daily appliance exports and agrees with the monthly books', () => {

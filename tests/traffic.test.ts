@@ -179,7 +179,8 @@ test('dense commute stops paying wages when the only workplace loses all its job
 test('dense commute reflects freight as soon as a loan restores imports', () => {
  const { city, sim, home } = denseCorridor();
  road(city, 0, 100, 10, 100);
- city.place('shop', 65, 101)!;
+ city.place('shop', 65, 101, 0, 0, { w: 2, d: 2, floors: 1 })!;
+ city.place('cottage', 64, 98)!;
  sim.money = -1;
  const tile = 100*city.size+40;
  const before = step(city, sim).analysis;

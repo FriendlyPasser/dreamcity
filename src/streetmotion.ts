@@ -12,7 +12,7 @@ export function streetRandom(seed: number) {
  return () => { seed = Math.imul(1664525, seed)+1013904223|0; return (seed>>>0)/4294967296; };
 }
 
-export function tripPool(trips: readonly Trip[]) {
+export function tripPool<T extends Trip>(trips: readonly T[]) {
  const valid = trips.filter(t => t.n > 0);
  let total = 0;
  const weights = valid.map(t => total += t.n);

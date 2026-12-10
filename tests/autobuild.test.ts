@@ -92,6 +92,61 @@ test('grows beside the existing town instead of the edge gate',()=>{
  if(r.edit.t==='zone'){assert.ok(r.edit.a.x>=23);assert.ok(Math.abs(r.edit.a.y-16)<=3);}
  assert.deepEqual(autoStep(city,sim),r);
 });
+test('zones shops by the frontage their buildings will use, not a closer corner of the patch',()=>{
+ const city=new City(32),sim=newState(1);sim.money=10000;sim.demand={r:0,c:1,i:0};
+ for(let x=0;x<32;x++)city.roads[16*32+x]=1;
+ city.place('utility',0,17);
+ const home=city.place('home',27,15,0,0,{w:1,d:1,floors:1})!;
+ for(let y=13;y<=15;y++)for(let x=0;x<10;x++)city.zones[y*32+x]=3;
+ const a=analyze(city,sim);
+ assert.ok(a.shopping.missing.has(home.id));
+ const r=autoStep(city,sim,'standard',a);
+ assert.ok('edit' in r && r.edit.t==='zone' && r.edit.z===2);
+ const shop=city.place('shop',r.edit.a.x,r.edit.a.y)!;
+ assert.ok(!analyze(city,sim).shopping.missing.has(home.id));
+});
+test('autobuild prefers commercial lots that can serve households with sold-out shops',()=>{
+ const city=new City(64),sim=newState(1);sim.money=10000;sim.demand={r:0,c:1,i:0};
+ for(let x=0;x<64;x++)city.roads[32*64+x]=1;
+ city.place('utility',27,33);
+ const shop=city.place('shop',44,31,0,0,{w:1,d:1,floors:1})!;
+ const home=city.place('highrise',45,31,0,0,{w:1,d:1,floors:8})!;
+ const a=analyze(city,sim);
+ assert.equal(a.shopping.missing.size,0);
+ assert.ok(a.shopping.shortHomes.has(home.id));
+ const r=autoStep(city,sim,'standard',a);
+ assert.ok('edit' in r && r.edit.t==='zone' && r.edit.z===2);
+ assert.ok(Math.abs(r.edit.a.x-home.x)<=16);
+ const extra=city.place('shop',r.edit.a.x,r.edit.a.y,0,0,{w:1,d:1,floors:3})!;
+ const after=analyze(city,sim);
+ assert.ok(after.shopping.customers.get(extra.id)?.includes(home.id));
+ assert.ok(after.food.share.get(home.id)!>a.food.share.get(home.id)!);
+ assert.ok(after.shopping.customers.get(shop.id)?.includes(home.id));
+});
+test('local sold-out demand zones and grows shops even without citywide commercial demand',()=>{
+ const city=new City(64),sim=newState(1);sim.money=10000;sim.demand={r:0,c:0,i:0};
+ for(let x=0;x<64;x++)city.roads[32*64+x]=1;
+ city.place('utility',27,33);
+ city.place('shop',4,31,0,0,{w:2,d:2,floors:3});
+ city.place('shop',44,31,0,0,{w:1,d:1,floors:1});
+ const home=city.place('highrise',45,31,0,0,{w:1,d:1,floors:8})!;
+ city.zones[31*64+8]=2;
+ const a=analyze(city,sim);
+ assert.ok(a.shopping.shortHomes.has(home.id));
+ const r=autoStep(city,sim,'standard',a);
+ assert.ok('edit' in r && r.edit.t==='zone' && r.edit.z===2);
+ assert.ok(Math.abs(r.edit.a.x-home.x)<=16);
+ assert.ok(applyEdit(city,sim,r.edit).ok);
+ assert.equal(lotBlock(city,a,sim,r.edit.a.y*64+r.edit.a.x),null);
+ assert.equal(lotBlock(city,a,sim,31*64+8),'demand');
+ let grew=false;
+ for(let day=0;day<90 && !grew;day++){
+  sim.demand={r:0,c:0,i:0};
+  grew=step(city,sim).grown.some(b=>b.kind==='shop' && Math.abs(b.x-home.x)<=16);
+ }
+ assert.ok(grew);
+ assert.equal(city.at(8,31),undefined);
+});
 test('zones residential land by an outside-connected road without mutation',()=>{
  const {city,sim}=setup(), before=city.serialize(),r=autoStep(city,sim);
  assert.deepEqual(city.serialize(),before);assert.ok('edit' in r);assert.equal(r.edit.t,'zone');

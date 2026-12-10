@@ -131,9 +131,9 @@ test('imports: homes and shops only are fed from outside while the city can pay;
 test('too few shops: residents cannot buy enough even when food is plentiful', () => {
  const { c, homes } = street(true, { homes: 6, shops: 1 });
  const f = balance(c);
- assert.equal(f.stats.sold, 120); assert.ok(Math.abs(f.share.get(homes[0].id)!-120/192) < 1e-9);
+ assert.equal(f.stats.sold, 120); assert.equal(f.share.get(homes[0].id), 1); assert.equal(f.share.get(homes.at(-1)!.id), 0);
  const s = newState(1), a = analyze(c, s);
- assert.ok(inspectBuilding(c, s, a, homes[0]).why.includes('noFood'));
+ assert.ok(inspectBuilding(c, s, a, homes.at(-1)!).why.includes('noFood'));
  assert.ok(growthBlockers(c, s, a).some(b => b.key === 'noFood' && /增建商业区/.test(b.hint)));
  // With no food at all, more shops would not help: the card blames the supply, not the shops.
  const bare = street(false, { homes: 6, shops: 1 }), ab = analyze(bare.c, s), why = inspectBuilding(bare.c, s, ab, bare.homes[0]).why.join(' / ');
@@ -172,12 +172,15 @@ test('scenarios: the full chain feeds itself and exports; cutting it off stops t
   if (x < 60) { city.zones[65*n+x] = 0; city.zones[68*n+x] = 2; }
   if (x >= 88 && x < 98) for (const y of [72, 73, 74]) city.zones[y*n+x] = 3;
  }
+ for (const x of [40, 42]) city.place('factory', x, 76, 0, 0, { w: 2, d: 2, floors: 3 });
  const rows = runScenario(city, self.sim, 12), last = rows[11];
  assert.ok(last.pop > 300 && last.fed > .99, `${last.pop} residents, fed ${last.fed}`);
  // Workers keep their jobs (#355), so a fully employed town staffs new workshops slowly: imports still only top up local food.
  assert.ok(self.sim.food.imported < self.sim.food.sold*.5, 'imports only top up gaps between deliveries');
  assert.ok(last.exports > 0, `the chain exports its surplus for ¥${last.exports}`);
- const imports = foodScenario('imports'), r2 = runScenario(imports.city, imports.sim, 6)[5];
+ const imports = foodScenario('imports');
+ for (const x of [44, 56, 68, 80, 92]) imports.city.place('shop', x, 65, 0, 0, { w: 2, d: 2, floors: 2 });
+ const r2 = runScenario(imports.city, imports.sim, 6)[5];
  assert.ok(r2.fed > .99 && r2.imports > 0, `fed ${r2.fed} on ¥${r2.imports} of imports`);
  cutOff(self.city); const cut = runScenario(self.city, self.sim, 3), fed = cut.reduce((s, r) => s+r.fed, 0)/cut.length;
  assert.equal(cut[2].imports+cut[2].exports, 0);

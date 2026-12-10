@@ -202,7 +202,7 @@ export function runScenario(city: ReturnType<typeof densityScenario>['city'], s:
  return rows;
 }
 // Food chain scenarios (#53), on the same 128 map: homes north of the avenue, shops south of it, and behind a back street
-// (row 71) workshops (x 40–55), farmland (x 56–87) and forestry (x 88–99; farmland too for noMill). imports: homes and shops only, fed from outside. self: the whole chain.
+// (row 71) workshops and farmland, plus forestry for self and cut. imports: homes and shops only, fed from outside. self: the whole chain.
 // noMill: farms but no workshops. cut: the whole chain, cut off from the map edge (no trade, no newcomers) by cutOff.
 export type FoodPlan = 'imports' | 'self' | 'noMill' | 'cut';
 // Cut the avenue short of the map edge: no more trade or newcomers.
@@ -211,7 +211,7 @@ export function foodScenario(plan: FoodPlan, seed = 7) {
  const c = createEmpty(N);
  for (let x = 40; x < 100; x++) {
   for (const y of [60, 61, 62]) c.zones[y*N+x] = 1;
-  if (x < 60) for (const y of [65, 66, 67]) c.zones[y*N+x] = 2;
+  if ((x-40)%12 < 4) for (const y of [65, 66, 67]) c.zones[y*N+x] = 2;
   // #103: the whole chain also grows its own wood (forestry x 88–99), so daily goods are local too.
   if (plan !== 'imports') for (const y of [72, 73, 74]) { const z = x < 56 ? 3 : x >= 88 && plan !== 'noMill' ? 9 : 8; if (z !== 3 || plan !== 'noMill') c.zones[y*N+x] = z; }
  }
@@ -223,7 +223,7 @@ export function foodScenario(plan: FoodPlan, seed = 7) {
  if (plan === 'self' || plan === 'cut') {
   // Connect the farms to their workforce and put some processing beside the fields.
   for (const x of [70, 80, 90]) for (let y = 65; y < 71; y++) c.roads[y*N+x] = 1;
-  for (const [x0, x1] of [[56, 61], [64, 69], [72, 77], [80, 85]]) for (let x = x0; x <= x1; x++) for (const y of [72, 73, 74]) c.zones[y*N+x] = 3;
+  for (let x = 40; x < 94; x++) for (const y of [72, 73, 74]) c.zones[y*N+x] = x%8 < 4 ? 3 : 8;
   for (let x = 39; x <= 48; x++) c.roads[75*N+x] = 1;
   for (let y = 72; y < 75; y++) c.roads[y*N+39] = 1;
   for (let x = 40; x < 48; x++) for (let y = 76; y < 78; y++) c.zones[y*N+x] = 3;

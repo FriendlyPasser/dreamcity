@@ -13,7 +13,7 @@ import { sampleStreetTrips, stopDemand, streetRandom, tripPool } from './streetm
 
 export type PedestrianKind = 'child' | 'elder' | 'adult';
 export type LifeRoute = { kind: PedestrianKind; path: number[]; phase: number; sitting: boolean; destination: number; passenger?: 'outbound' | 'homeward' };
-export type LifeWalker = { kind?: PedestrianKind; x: number; y: number; color: number; walked: number; sitting?: boolean; subject: WalkerSubject };
+export type LifeWalker = { kind?: PedestrianKind; x: number; y: number; color: number; walked: number; sitting?: boolean; bag?: boolean; subject: WalkerSubject };
 const routeKey = (r: LifeRoute) => `${r.kind}:${r.destination}:${r.phase}:${r.sitting}:${r.passenger}:${r.path.join(',')}`;
 export const MAX_LIFE_GROUP = 60, PEOPLE_PER_WALKER = 8;
 const MAX_PASSENGER_WALKERS = 80, RIDERS_PER_WALKER = 2, MAX_WAITING_AT_STOP = 8;
@@ -235,6 +235,11 @@ export function drawLifeWalker(g: Graphics, w: LifeWalker, project = iso, rain =
  }
  if (w.kind !== 'child') {
   drawWalker(g, w.x, w.y, w.color, w.walked, project);
+  if (w.bag) {
+   const p = project(w.x, w.y), y = p.y-6+Math.sin(w.walked*20);
+   g.circle(p.x+4,y-2,1.4).stroke({color:INK,width:.7});
+   g.roundRect(p.x+2,y-1,4,5,.5).fill(0xe6ad45).stroke({color:INK,width:.6});
+  }
   if (w.kind === 'elder') {
    const p = project(w.x, w.y);
    g.ellipse(p.x, p.y-16, 2.6, 1.6).fill(0xc8c4c5);

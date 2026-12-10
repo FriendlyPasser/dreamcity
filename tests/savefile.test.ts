@@ -272,6 +272,35 @@ test('v60 reroutes oversized commute assignments in both uninterrupted and reloa
  }
 });
 
+test('dense commute saves rebuild shopping and freight flow instead of persisting the traffic base', () => {
+ const city = new City(128), sim = newState(7), road = 100*city.size;
+ for (let row = 2; row < 86; row += 2) for (let x = 10; x < 110; x++) {
+  city.roads[(row+1)*city.size+x] = 1;
+  city.place('cottage', x, row, 0, 0, { w: 1, d: 1, floors: 1 });
+ }
+ city.roads.fill(1, road, road+city.size);
+ city.place('home', 8, 101);
+ city.place('shop', 18, 101);
+ const first = step(city, sim).analysis;
+ assert.ok(first.shopping.trips.some(t => !t.walk && t.n > 0));
+ assert.ok(first.freight.flow.some(Boolean));
+ const data = serializeSimulationCity(city, sim);
+ assert.ok(data.commute?.length);
+ const commute = unpackCommute(data.commute, city.size);
+ assert.ok(!commute.base.some(Boolean));
+ assert.deepEqual(commute.traffic.flow, commute.pricing!.flow);
+ const saved = decodeSaveFile(encodeSaveFile({ city: data, sim, savedAt: 1 }));
+ const resumed = City.from(saved.city);
+ for (let day = 0; day < 2; day++) {
+  const live = step(city, sim).analysis;
+  const loaded = step(resumed, saved.sim).analysis;
+  assert.equal(live.traffic.employment.filled, first.traffic.employment.filled);
+  assert.deepEqual(loaded.traffic, live.traffic);
+  assert.deepEqual(loaded.shopping, live.shopping);
+  assert.deepEqual(saved.sim, sim);
+ }
+});
+
 for (const changedFreight of [false, true]) {
  test(`the save resumes dense commute reuse with ${changedFreight ? 'changed' : 'unchanged'} freight`, () => {
   const city = new City(128), sim = newState(7), y = 100;

@@ -4,10 +4,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, uses, type Kind } from '../src/core';
 import { analyze, census, newState, openDemo, seedRawSupplies, step, targetOcc, upgradeState, type SimState } from '../src/sim';
-import { CHAINS } from '../src/chains';
+import { balanceChains, CHAINS } from '../src/chains';
 import { FOOD_CHAIN } from '../src/food';
 import { shelfPrice } from '../src/goods';
-import { commutePay, profitTarget, ECON, PROFIT, WAGE } from '../src/wages';
+import { commutePay, economyBooks, homeBudgets, profitTarget, ECON, PROFIT, WAGE } from '../src/wages';
+import { roadAccess, roadComponents } from '../src/traffic';
 import { inspectBuilding, formatBuildingCard } from '../src/inspect';
 import { readSave, toStored, migrate, SAVE_VERSION } from '../src/savefile';
 import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
@@ -30,6 +31,92 @@ function denseCommuteTown() {
  for (let i = 0; i < 4000; i++) town.c.place('tree', i%128, 50+Math.floor(i/128));
  return town;
 }
+
+test('workshops are not paid by shops for stock that no household buys', () => {
+ const c = new City(N), s = newState();
+ road(c, 3, 60, 20);
+ put(c, 'home', 38, 18);
+ const shop = put(c, 'shop', 5, 21), workshop = put(c, 'factory', 12, 21);
+ const bal = balanceChains(c, roadComponents(c), roadAccess(c, 3), () => false, false,
+  undefined, undefined, undefined, undefined, new Map([[workshop.id, { food: 100 }]]));
+ const employment = analyze(c, s).traffic.employment;
+ const { homes } = homeBudgets(c, employment, s.taxes);
+ const econ = economyBooks(c, bal, homes, employment, s.taxes), { food } = bal;
+ const g = food.groups[food.group.get(shop.id)!];
+ assert.ok(g.ordered! > 0);
+ assert.equal(g.sold, 0);
+ assert.equal(econ.firms.get(shop.id)!.stock, 0);
+ assert.equal(econ.firms.get(workshop.id)!.turnover, 0);
+});
+
+test('unused shelf orders do not buy imports or reserve local output from export', () => {
+ const c = new City(N);
+ road(c, 0, 60, 20);
+ put(c, 'home', 38, 18);
+ const shop = put(c, 'shop', 5, 21), workshop = put(c, 'factory', 12, 21);
+ const bal = balanceChains(c, roadComponents(c), roadAccess(c, 3), () => true, true,
+  undefined, new Map([[0, { cap: 3, ship: 0 }]]), undefined, undefined,
+  new Map([[workshop.id, { food: 8 }]]));
+ const g = bal.food.groups[bal.food.group.get(shop.id)!];
+ assert.ok(Math.min(g.need, g.retail) > g.local);
+ assert.equal(g.sold, 0);
+ assert.equal(g.imported, 0);
+ assert.equal(g.exported, 3);
+ assert.equal(g.heldOut, 5);
+});
+
+test('freed shelf stock is sold only to households that can pay for it', () => {
+ const c = new City(N), s = newState();
+ road(c, 0, 60, 20);
+ const near = put(c, 'highrise', 4, 18, 8), far = put(c, 'highrise', 12, 18, 8);
+ const shop = put(c, 'shop', 4, 21);
+ const access = roadAccess(c, 3), comp = roadComponents(c);
+ const balance = (afford?: Map<number, number[]>, cash?: Map<number, number>) =>
+  balanceChains(c, comp, access, () => true, true, afford, undefined, undefined, undefined, undefined, undefined, undefined, undefined, cash);
+ const first = balance();
+ assert.ok(first.food.share.get(near.id)! > 0);
+ assert.equal(first.food.share.get(far.id), 0);
+ const afford = new Map([[near.id, [0, 1, 1]]]), cash = new Map([[near.id, 0], [far.id, 1]]);
+ const final = balance(afford, cash);
+ const g = final.food.groups[final.food.group.get(shop.id)!];
+ const paid = 1/shelfPrice(FOOD_CHAIN, g);
+ assert.ok(Math.abs(final.food.sales.get(shop.id)!-paid) < 1e-9);
+ assert.ok(Math.abs(final.food.share.get(far.id)!*final.food.role.get(far.id)!.need-paid) < 1e-9);
+ assert.equal(final.food.purchases.size, 1);
+});
+
+test('a cash-limited buyer finds shelf stock without taking it from later buyers', () => {
+ const c = new City(N);
+ road(c, 0, 60, 20);
+ const near = put(c, 'highrise', 4, 18, 8), far = put(c, 'highrise', 12, 18, 8);
+ const shop = put(c, 'shop', 4, 21);
+ const comp = roadComponents(c), access = roadAccess(c, 3), cash = new Map([[near.id, 0], [far.id, 1]]);
+ const { food } = balanceChains(c, comp, access, () => true, true, undefined, undefined, undefined,
+  undefined, undefined, undefined, undefined, undefined, cash);
+ const g = food.groups[food.group.get(shop.id)!], price = shelfPrice(FOOD_CHAIN, g);
+ assert.equal(food.found?.get(near.id), food.role.get(shop.id)!.retail);
+ assert.equal(food.share.get(near.id), 0);
+ assert.ok(Math.abs(food.sales.get(shop.id)!-1/price) < 1e-9);
+ assert.equal(food.purchases.size, 1);
+});
+
+test('industry affordability counts shared unsold stock only once', () => {
+ const c = new City(N);
+ road(c, 0, 60, 20);
+ const near = put(c, 'highrise', 4, 18, 8), far = put(c, 'highrise', 12, 18, 8);
+ const shop = put(c, 'shop', 4, 21), cash = new Map([[near.id, 0], [far.id, 0]]);
+ const access = roadAccess(c, 3), comp = roadComponents(c);
+ const balance = () => balanceChains(c, comp, access, () => true, true, undefined, undefined, undefined,
+  undefined, undefined, undefined, undefined, undefined, cash).food;
+ const food = balance(), stock = food.role.get(shop.id)!.retail;
+ assert.equal(food.found?.get(near.id), stock);
+ assert.equal(food.found?.get(far.id), stock);
+ assert.equal(food.stats.unaffordable, stock);
+ cash.set(far.id, 1);
+ const partial = balance();
+ assert.ok(partial.stats.sold > 0);
+ assert.equal(partial.stats.unaffordable, stock-partial.stats.sold);
+});
 
 test('chain settlement reuses unchanged inputs and refreshes after tax, construction and demolition', () => {
  const { c, homes, shops } = denseCommuteTown(), s = newState(1), id = homes[0].id;
@@ -139,7 +226,7 @@ test('profit: a long-losing shop empties slowly and is not gone within a month; 
  const shops = [8, 10, 12, 14, 16, 18].map(x => put(c, 'shop', x, 21, 2));
  for (let x = 20; x < 40; x += 2) put(c, 'home', x, 18, 2);
  c.place('utility', 50, 18, 0, 0);
- const s = newState(1), a = analyze(c, s), b = shops.at(-1)!;
+ const s = newState(1), a = analyze(c, s), b = shops[1];
  assert.ok(a.econ.firms.get(b.id)!.profit < 0, 'losing');
  assert.ok(targetOcc(b, a, s) < targetOcc(b, { ...a, econ: { ...a.econ, firms: new Map() } }, s), 'losses lower the target');
  assert.ok(inspectBuilding(c, s, a, b).why.includes('loss'));

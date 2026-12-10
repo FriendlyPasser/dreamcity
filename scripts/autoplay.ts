@@ -90,6 +90,9 @@ export type AutoplayReport = {
  abandoned?: number; cover?: CoverShare; vacancyWhy?: string; abandonedSeries?: number[];
  richStuckQuarters?: number;
  years?: ReturnType<typeof snapshotYear>[];
+ monthly?: { income: number; upkeep: number; happiness: number }[];
+ yearly?: { movedIn: number; movedOut: number }[];
+ medianHappiness?: number; homeOccupancy?: number; shopVacancy?: number;
 };
 
 function snapshotYear(city: City, sim: SimState, a: Analysis, lowCashMonths: number) {
@@ -172,6 +175,8 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
  const abandonedSeries: number[] = [];
  const years: NonNullable<AutoplayReport['years']> = [];
  let lowCashMonths = 0;
+ const monthly: NonNullable<AutoplayReport['monthly']> = [], yearly: NonNullable<AutoplayReport['yearly']> = [];
+ let movedIn = 0, movedOut = 0;
  let open = null as Stall | null, utilityShortDays = 0, failedEdits = 0, a: Analysis | undefined;
  let lastHappy: number | undefined, richStuckQuarters = 0, lastMood = snapshotMood(city, a);
  for (let d = 0; d < days; d++) {
@@ -196,6 +201,11 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
    years.push(snapshotYear(city, sim, a, lowCashMonths));
    lowCashMonths = 0;
   }
+  if (sim.day%30 === 0) {
+   monthly.push({ income: sim.lastIncome, upkeep: sim.lastUpkeep, happiness: sim.happiness });
+   movedIn += sim.popFlow.movedIn; movedOut += sim.popFlow.movedOut;
+  }
+  if (sim.day%360 === 0) { yearly.push({ movedIn, movedOut }); movedIn = movedOut = 0; }
   const u = utilitySupply(city, serviceBudget(sim, 'utility'));
   if (u.capacity < u.demand) utilityShortDays++;
   if (sim.day%90 === 0) {
@@ -214,6 +224,11 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
  const skips = skipReasons(city);
  lastMood = snapshotMood(city, a);
  const vacancyWhy = formatSkip(skips.get('vacant'));
+ let residents = 0, housing = 0, workers = 0, retail = 0;
+ for (const b of city.buildings.values()) {
+  const u = uses(b), o = occOf(b);
+  residents += u.r*o; housing += u.r; workers += u.c*o; retail += u.c;
+ }
  return {
   map, seed, days, pop: sim.pop, milestone: MILESTONES[sim.milestone].name, money: Math.round(sim.money), happiness: +sim.happiness.toFixed(3),
   quarters, stalls: stalls.filter(s => s.days > 1), worstStall, utilityShortDays, failedEdits, failures, usage,
@@ -221,6 +236,8 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
   why: Object.fromEntries(ALL_FEATURES.filter(f => unlocked(f) && !usage[f]).map(f => [f, formatSkip(skips.get(f))])),
   abandoned: lastMood.abandoned, cover: lastMood.cover, vacancyWhy: vacancyWhy === '还没轮到' ? undefined : vacancyWhy,
   abandonedSeries, richStuckQuarters, years,
+  monthly, yearly, medianHappiness: medianFloat(monthly.map(m => m.happiness)),
+  homeOccupancy: housing ? residents/housing : 0, shopVacancy: retail ? 1-workers/retail : 0,
  };
 }
 

@@ -29,6 +29,11 @@ function referenceTrips(city: City, s = newState()) {
  return { tourists, trips };
 }
 
+function actualTrips(city: City, s: ReturnType<typeof newState>) {
+ const { tourists, trips } = touristTrips(city, s, roadAccess(city, 3), roadComponents(city));
+ return { tourists, trips };
+}
+
 function grid() {
  const c = new City(32);
  for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) if (x%4 === 0 || y%4 === 0) c.roads[y*32+x] = 1+(x+y)%3;
@@ -40,7 +45,7 @@ function grid() {
 
 test('cached unit-distance destinations match per-entrance Dijkstra after road and target edits', () => {
  const c = grid(), s = newState(7);
- const check = () => assert.deepEqual(touristTrips(c, s, roadAccess(c, 3), roadComponents(c)), referenceTrips(c, s));
+ const check = () => assert.deepEqual(actualTrips(c, s), referenceTrips(c, s));
  check(); check();
  for (let y = 0; y < 32; y++) c.roads[y*32+16] = 0;
  check();
@@ -50,9 +55,9 @@ test('cached unit-distance destinations match per-entrance Dijkstra after road a
  s.day = 330; check();
  c.roads.fill(0); check();
  const other = grid();
- assert.deepEqual(touristTrips(other, s, roadAccess(other, 3), roadComponents(other)), referenceTrips(other, s));
+ assert.deepEqual(actualTrips(other, s), referenceTrips(other, s));
  const empty = new City(16);
- assert.deepEqual(touristTrips(empty, s, roadAccess(empty, 3), roadComponents(empty)), { tourists: 0, trips: [] });
+ assert.deepEqual(actualTrips(empty, s), { tourists: 0, trips: [] });
 });
 
 test('grouped visitor routes retain per-trip Dijkstra distances, tie paths, and input order', () => {
@@ -97,7 +102,7 @@ test('destination choices refresh when arrival count changes and when targets lo
  for (let x = 0; x < 64; x++) c.roads[20*64+x] = 1;
  c.place('station', 0, 17);
  for (let x = 5; x < 60; x += 2) c.place('shop', x, 21, 0, 0, { w: 1, d: 1, floors: 1 });
- const check = () => assert.deepEqual(touristTrips(c, s, roadAccess(c, 3), roadComponents(c)), referenceTrips(c, s));
+ const check = () => assert.deepEqual(actualTrips(c, s), referenceTrips(c, s));
  check(); c.place('station', 61, 17); check();
  const b = [...c.buildings.values()].find(b => b.kind === 'shop')!;
  c.remove(b.id); c.place('shop', 8, 50); check();

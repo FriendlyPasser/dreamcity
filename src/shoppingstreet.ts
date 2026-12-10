@@ -5,11 +5,11 @@ import { hasShop } from './shops';
 
 export const THRIVING_DAYS = 24, MAX_THRIVING_DAYS = 30;
 
-export function recordShopDay(b: Building, food: Pick<FoodBalance, 'group' | 'groups'>) {
+export function recordShopDay(b: Building, food: Pick<FoodBalance, 'role' | 'sales' | 'customers'>) {
  if (!hasShop(b.kind)) return;
- const group = food.groups[food.group.get(b.id) ?? -1];
- const thriving = occOf(b) >= .6 && group && group.retail > 0 && group.sold >= group.retail*.25
-  && group.sold >= Math.min(group.need, group.retail)*.8;
+ const retail = food.role.get(b.id)?.retail ?? 0, sold = food.sales.get(b.id) ?? 0;
+ const thriving = occOf(b) >= .6 && retail > 0 && sold >= retail*.25
+  && sold >= Math.min(food.customers.get(b.id) ?? 0, retail)*.8;
  const days = b.thrivingDays ?? 0;
  if (thriving) b.thrivingDays = Math.min(MAX_THRIVING_DAYS, days+1);
  else if (days > 2) b.thrivingDays = days-2;

@@ -11,6 +11,15 @@ export type Opening = { b: Building; e: number; room: number; score?: number };
 export type Move = { from: number; to: number; n: number };
 
 const byScore = (p: Opening, q: Opening) => q.score!-p.score! || p.e-q.e || p.b.id-q.b.id;
+type IndexedOpening = { opening: Opening; mood: number; x: number; y: number; next: number };
+
+function available(open: IndexedOpening[], i: number) {
+ while (i < open.length && open[i].next !== i) {
+  const next = open[i].next;
+  i = open[i].next = next < open.length ? open[next].next : next;
+ }
+ return i;
+}
 
 /** Score every opening and sort each list best first; the distance to a city entrance only breaks ties. */
 export function rankOpenings(city: City, a: Analysis, access: Int32Array, lists: Opening[][]) {
@@ -30,31 +39,36 @@ export function rankOpenings(city: City, a: Analysis, access: Int32Array, lists:
  for (const l of lists) l.sort(byScore);
 }
 
-const centre = (b: Building) => [b.x+b.w/2, b.y+b.d/2];
-const apart = (p: Building, q: Building) => { const [px, py] = centre(p), [qx, qy] = centre(q); return Math.abs(px-qx)+Math.abs(py-qy); };
-
 /** Residents leaving a home (`leaving`, by building id) first take a better opening on the same road network: one that is more
  * satisfying, or nearer the job most of its workers hold. Movers take their jobs with them and their savings; whoever
  * finds nothing leaves the city. Openings must be ranked; their room shrinks as movers take it. Returns the moves. */
 export function moveWithin(city: City, a: Analysis, access: Int32Array, comp: Int32Array, leaving: Map<number, number>, openings: Opening[], ages?: ReadonlyMap<number, AgeShare>): Move[] {
  const n = city.size, moves: Move[] = [];
- const open = openings.filter(o => !leaving.has(o.b.id));
- if (!open.length) return moves;
+ if (!leaving.size || !openings.length) return moves;
  const compOf = (b: Building) => { const at = buildingAccess(city, b, access); return at >= 0 ? comp[at] : -1; };
- const destComp = open.map(o => compOf(o.b));
+ const networks = new Map<number, IndexedOpening[]>();
+ for (const o of openings) {
+  if (o.room <= 0 || leaving.has(o.b.id)) continue;
+  const b = o.b, net = compOf(b);
+  if (net < 0) continue;
+  let open = networks.get(net);
+  if (!open) networks.set(net, open = []);
+  open.push({ opening: o, mood: a.happiness[b.y*n+b.x], x: b.x+b.w/2, y: b.y+b.d/2, next: open.length });
+ }
  for (const [id, lost] of [...leaving].sort((p, q) => p[0]-q[0])) {
-  const b = city.buildings.get(id), net = b ? compOf(b) : -1; if (!b || net < 0) continue;
+  const b = city.buildings.get(id), open = b && networks.get(compOf(b)); if (!b || !open) continue;
   const mood = a.happiness[b.y*n+b.x], places = city.workplaces.get(id) ?? [];
   const main = places.reduce<Workplace | null>((m, p) => !m || p.n > m.n ? p : m, null), job = main ? city.buildings.get(main.id) : undefined;
+  const x = job ? job.x+job.w/2 : 0, y = job ? job.y+job.d/2 : 0;
+  const limit = job ? (Math.abs(b.x+b.w/2-x)+Math.abs(b.y+b.d/2-y))*MINUTES_PER_TILE-HOME_PICK.nearer : -1;
   let left = lost;
-  for (let i = 0; i < open.length && left > 0; i++) {
-   const o = open[i]; if (o.room <= 0 || destComp[i] !== net) continue;
-   const better = a.happiness[o.b.y*n+o.b.x] >= mood+HOME_PICK.better;
-   const nearer = job && apart(o.b, job)*MINUTES_PER_TILE <= apart(b, job)*MINUTES_PER_TILE-HOME_PICK.nearer;
-   if (!better && !nearer) continue;
+  for (let i = available(open, 0); i < open.length && left > 0; i = available(open, i+1)) {
+   const { opening: o, mood: expected, x: tx, y: ty } = open[i];
+   if (!(expected >= mood+HOME_PICK.better || job && (Math.abs(tx-x)+Math.abs(ty-y))*MINUTES_PER_TILE <= limit)) continue;
    const k = Math.min(left, o.room);
    carry(city, a, b, o.b, k, lost, ages?.get(id));
    o.room -= k; left -= k;
+   if (o.room <= 0) open[i].next = available(open, i+1);
    moves.push({ from: id, to: o.b.id, n: k });
   }
   if (left < lost) leaving.set(id, left);

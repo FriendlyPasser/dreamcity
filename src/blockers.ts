@@ -5,9 +5,13 @@ import { City, ZONE_OF, ZONE_NAME, housesPeople, iso, type Zone } from './core';
 import { FOOD_CHAIN } from './food';
 import { CHAINS } from './chains';
 import { chainGaps, supplyShort, type ChainBalance, type ChainGroup, type Commodity, type ExtraRaw } from './goods';
-import { roadComponents } from './traffic';
+import { roadAccess, roadComponents } from './traffic';
+import { motorRoad } from './roads';
 import { LONG_COMMUTE } from './workaccess';
 import { lotBlock, lotOpen, lotUtility, demandOf, buildingEntry, GROW_MIN_DEMAND, ROAD_REACH, type AnalysisView, type LotBlock, type SimState } from './sim';
+import { shoppingCatchment } from './shopping';
+import { ICON } from './icons';
+export const shoppingShortage = (nearby: number) => `<span aria-hidden="true">${ICON.bread}</span> ${zh`附近 ${nearby} 户买不到`}`;
 // A place to show: its bounding box, a tile inside it (tx, ty) for the lot card, and the building id when it is one.
 export type Spot = { x: number; y: number; w: number; d: number; tx: number; ty: number; id?: number; tiles: number };
 export type BlockerKey = LotBlock | 'space' | 'cutoff' | 'stranded' | 'noJob' | 'commute' | 'service' | 'noFood' | 'noGoods' | 'noCrops' | 'imports'
@@ -135,7 +139,14 @@ export function inspectLot(city: City, sim: Pick<SimState, 'demand'>, a: Analysi
  if (!a) return { title, zone: z, reasons: [zh('正在统计…')], ok: false };
  const b = lotBlock(city, a, sim, i), dem = demandOf(sim.demand, z);
  const food = lotFood(city, a, x, y), more = food ? [food] : [];
- if (!b) return { title, zone: z, reasons: [zh`条件已满足，等待开发（需求 +${dem.toFixed(2)}，越高长得越快）`, ...more], ok: true };
+ if (a.shopping.missing.size) {
+  const access = roadAccess(city, ROAD_REACH), motorAccess = city.roads.includes(4) ? roadAccess(city, ROAD_REACH, motorRoad) : access;
+  const nearby = shoppingCatchment(city, access, a.shopping.missing, motorAccess).get(i) ?? 0;
+  if (nearby) more.push(shoppingShortage(nearby));
+ }
+ if (!b) return { title, zone: z, reasons: [dem <= GROW_MIN_DEMAND
+  ? zh`附近商店供不应求，等待开发`
+  : zh`条件已满足，等待开发（需求 +${dem.toFixed(2)}，越高长得越快）`, ...more], ok: true };
  const [t, hint] = LOT_TEXT[b](z);
  return { title, zone: z, reasons: [`${t}${b === 'demand' ? zh`（当前 ${dem >= 0 ? '+' : ''}${dem.toFixed(2)}）` : ''}${COLON}${hint}`, ...more], ok: false };
 }
