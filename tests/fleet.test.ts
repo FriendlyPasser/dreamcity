@@ -5,7 +5,7 @@ import { City, uses } from '../src/core';
 import { WORKSHOP_FLEET, finishFleet, finishedCapacity, fleetEndOfDay, fleetOrders, fleetSize, noWorkshopFleet, planFleet, receiveFleet } from '../src/fleet';
 import { FOOD } from '../src/food';
 import { freightNetwork } from '../src/freight';
-import { economy, importShare, type ExtraRaw } from '../src/goods';
+import { economy, importShare, type ExtraRaw, type FleetMarket } from '../src/goods';
 import { noRawFreight, receiveRaw, sendRaw } from '../src/rawfreight';
 import { motorRoad } from '../src/roads';
 import { readSave, toStored } from '../src/savefile';
@@ -250,4 +250,27 @@ test('a large fleet reaches unrestricted throughput for 30 days after a long-rou
  assert.equal(firstDay,0);
  assert.ok(Math.abs(delivered-expected*30)<1e-6, `${delivered} delivered, expected ${expected*30}`);
  assert.ok(Math.abs(raw-ordered*30)<1e-6, `${raw} raw arrived, expected ${ordered*30}`);
+});
+
+test('fleet orders still account for earlier import-only purchases sharing the same cash',()=>{
+ const {city,row,factory,net}=corridor(10);
+ city.roads[row]=1;
+ const home=city.place('highrise',4,17,0,0,{w:2,d:2,floors:3})!;
+ const shop=city.place('shop',10,17,0,0,{w:2,d:2,floors:3})!;
+ const chains=[CHAINS[1],CHAINS[0],CHAINS[2]];
+ const stock=new Map([[factory.id,{food:400}]]);
+ const market=(cash?: Map<number,number>, fleet?: FleetMarket) =>
+  economy(chains,city,net.comp,net.access,()=>true,true,undefined,undefined,undefined,undefined,stock,
+   undefined,undefined,undefined,cash,fleet);
+ const cash=new Map([[home.id,15]]);
+ const expected=market(cash);
+ assert.ok(expected[0].sales.get(shop.id)!>0);
+ assert.ok(expected[1].sales.get(shop.id)!<(market()[1].sales.get(shop.id) ?? 0));
+ const empty=new Map();
+ market(cash,{local:empty,shipped:empty,exports:empty,plan:forecast=>{
+  assert.deepEqual(forecast[1].sales,expected[1].sales);
+  assert.equal(forecast[1].groups[0].exported,expected[1].groups[0].exported);
+  assert.equal(forecast[2].sales.size,0);
+  return {made:chains.map(()=>empty),picked:chains.map(()=>empty),supplied:chains.map(()=>empty)};
+ }});
 });

@@ -15,7 +15,9 @@ test('运料货车到厂前，建筑卡显示等待，厂内产量为零', async
   city.place('home', 152, y-2, 0, 0, { w: 2, d: 2, floors: 3 });
   const mill = city.place('factory', 152, y+1, 0, 0, { w: 2, d: 2, floors: 1 })!;
   step(city, sim);
-  step(city, sim);
+  const trip = sim.workshopFleet.trips.find(t => t.factory === mill.id && t.cargo === 'raw' && !t.unloaded)!;
+  expect(trip).toBeDefined();
+  const nextTile = trip.path[Math.floor(trip.position)], truckX = nextTile % city.size + .5;
   await game.boot();
   await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   const runningSpeed = page.locator('[data-speed][aria-pressed="true"]');
@@ -35,12 +37,15 @@ test('运料货车到厂前，建筑卡显示等待，厂内产量为零', async
   await expect(delivery).toContainText(/🚚.*\d+ \/ \d+/);
   expect(await game.dc(d => d.sim.food.local)).toBe(0);
   await game.look(139, y, .7);
-  await expect.poll(() => game.dc(d => d.vehicleSpots.some((v: { kind: string; x: number; y: number }) => v.kind === 'truck' && v.x >= 126 && v.x <= 129.5 && Math.floor(v.y) === 124))).toBe(true);
+  await expect.poll(() => page.evaluate(({ x, y }) => (window as any).dreamcity.vehicleSpots.some(
+    (v: { kind: string; x: number; y: number }) => v.kind === 'truck' && Math.abs(v.x-x) <= 1 && Math.floor(v.y) === y,
+  ), { x: truckX, y })).toBe(true);
   await game.dc(d => d.setDayMs([Infinity, 1500, Infinity, Infinity]));
   await page.locator('[data-speed="1"]').click();
   await page.waitForFunction(() => {
     const game = (window as any).dreamcity;
-    if (game.sim.food.local <= 0) return false;
+    const card = document.querySelector('#building-card [data-raw-delivery]');
+    if (game.sim.food.local <= 0 || !/已产 [1-9]/.test(card?.textContent ?? '')) return false;
     game.setDayMs([Infinity, Infinity, Infinity, Infinity]);
     return true;
   }, null, { polling: 50 });

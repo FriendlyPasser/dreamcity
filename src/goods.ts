@@ -353,9 +353,18 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  return limited;
  };
  const allocateRetail = (limited: boolean[], record: boolean, forecastFleet = false) => {
+  // Later chains cannot affect earlier purchases. A forecast needs only the sales that can turn into local shipments.
+  let lastForecast = -1;
+  const forecastLocal = forecastFleet && out.map((o, ci) => o.groups.some((g, gi) =>
+   g.local > 0 && (reachableNeed?.[ci][gi] ?? g.need) > 0 && g.retail > 0));
+  if (forecastLocal) {
+   lastForecast = forecastLocal.lastIndexOf(true);
+   if (lastForecast < 0) return;
+  }
   const remainingCash = cash && Float64Array.from(routes.fronts, f => cash.get(f.id) ?? Infinity);
   chains.forEach((chain, ci) => {
    const o = out[ci];
+   if (forecastLocal && (ci > lastForecast || (!remainingCash && !forecastLocal[ci]))) return;
    const { need, stock, sells } = retailRoles[ci];
    const stocked = o.groups.map((g, gi) => {
     const order = Math.min(reachableNeed ? reachableNeed[ci][gi] : g.need, g.retail);
@@ -378,11 +387,12 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
    const unpaid = record && remainingCash ? new Float64Array(frontageCount) : undefined;
    const unpaidByNetwork = unpaid ? new Map<number, Map<number, number>>() : undefined;
    if (reused) {
-    o.purchases = previous!.purchases; o.sales = previous!.sales; o.customers = previous!.customers;
+    o.sales = previous!.sales;
+    if (!forecastFleet) { o.purchases = previous!.purchases; o.customers = previous!.customers; }
     o.groups.forEach((g, gi) => { g.sold = saved.sold[gi]; });
    } else {
     const prices = (remainingCash || localRoads) && o.groups.map(g => shelfPrice(chain, g));
-    const remainingShop = ordered ? shelves.slice() : shelves;
+    const remainingShop = ordered && !forecastFleet ? shelves.slice() : shelves;
     const customers = record && !forecastFleet && new Float64Array(frontageCount), sales = record && new Float64Array(frontageCount);
     const { buyers, sellers, runs } = routes;
     const runEnd = o.groups.some(g => g.need) ? runs.length : 0;
@@ -500,7 +510,7 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   for (const o of out) o.groups.forEach((g, gi) => {g.exported*=limits[gi];});
   const hauling=fleet.plan(out);
   for (const o of out) {
-   o.purchases=new Map(); o.sales=new Map(); o.customers=new Map();
+   o.sales=new Map();
    for (const g of o.groups) {g.sold=0;delete g.unaffordable;}
   }
   allocateRetail(settleWholesale(hauling),true);
