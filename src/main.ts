@@ -8,7 +8,7 @@ import { AutoBuildUI } from './autobuildui';
 import { project, unproject, rotateCamera, screenL, type Camera, type Facing } from './camera';
 import { City, WATER, TERRACE1, surfaceElev, iso as defaultIso, ZONE_OF, housesPeople, yuan, type Building, type Point, type Zone } from './core';
 import { ArtCache, mix } from './art';
-import { newState, openDemo, census, computeDemand, dateLabel, DAY_MS, seedRawSupplies, isOnDemandLayer, type SimState, type AnalysisView as Analysis } from './sim';
+import { newState, openDemo, census, computeDemand, dateLabel, DAY_MS, seedRawSupplies, isOnDemandLayer, serviceBudget, type SimState, type AnalysisView as Analysis } from './sim';
 import { applyEdit, facilityInfo, type Edit, type EditResult, type Facility } from './edits';
 import { isLandmark, landmarkIn } from './landmarks';
 import { universityIn } from './university';
@@ -41,6 +41,7 @@ import { Hud } from './hud';
 import { ToolsUI } from './toolsui';
 import { Scene, SCENE, hexs, mul, type Shown } from './scene';
 import { CityUI } from './cityui';
+import { shouldAutoResumeOnAutoBuild, shouldAutoResumeOnEdit } from './firstbuild';
 import { store as saveStore, saveErrorText, type CityMeta } from './save';
 import { persistOnce, type PersistState } from './persist';
 import { SaveManager, migrateLegacy, saveText, type Dump, type SaveReport } from './saving';
@@ -94,8 +95,8 @@ $('#scene').appendChild(app.canvas);const motion=new CameraMotion($('#scene'));
 // Lamp light pools sit on the ground untinted, so they glow when the scene darkens; fx (birds, leaves, cloud shadows) floats above the city; sky (rain, snow) is in screen space.
 // Ground, lamp pools and info layers are cached per 32×32 chunk.
 const world=new Container(),groundLayer=new Container(),waterFxLayer=new Graphics(),shadowLayer=new Graphics(),lampLayer=new Container(),infoLayer=new Container(),trashBags=new Graphics(),undergroundLayer=new Graphics(),metroTrains=new Graphics(),cars=new Graphics(),trainLayer=new Graphics(),objects=new Container(),streetLayer=new Container(),shoppingSigns=new Container(),fx=new Graphics(),overlayLayer=new Container(),overlay=new Graphics(),markerLayer=new Container(),markers=new Graphics(),workMarkers=new Graphics(),sky=new Graphics();world.addChild(groundLayer,waterFxLayer,shadowLayer,lampLayer,infoLayer,undergroundLayer,trashBags,cars,streetLayer,shoppingSigns,objects,trainLayer,metroTrains,fx,overlayLayer,markerLayer);overlayLayer.addChild(overlay);markerLayer.addChild(markers,workMarkers);
-const vehicles=new Vehicles(cars,trainLayer,metroTrains),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
-let occlusionTraffic:(Analysis['traffic']&{transit?:Analysis['transit']['plan']})|null=null;
+const vehicles=new Vehicles(cars,trainLayer,metroTrains,()=>albumBusy?undefined:{...camera,width:innerWidth,height:innerHeight}),ambience=new Ambience(fx,sky,E2E?8:.25);app.stage.addChild(world,sky);
+let occlusionTraffic:(Analysis['traffic']&{transitPlan?:Analysis['transit']['plan']})|null=null;
 const pedestrians=new Pedestrians(),follow=new FollowCam($('#follow-card'),$('#tool-context-head'));
 // Festivals (#82): stalls and people on the ground under the buildings, lanterns and bunting over them, their
 // night glow untinted (like lamp pools), fireworks in screen space under the rain.
@@ -111,7 +112,7 @@ const cache=new ArtCache(app,E2E?{resolution:1,antialias:false}:undefined);
 const facadeOf=()=>sim.facade===1;
 // expandView: the map-expansion view (#58) is open over the 浏览 tool.
 let expandView=false;
-let city=openDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,lastSpeed=1,stress=false;
+let city=openDemo(),sim:SimState=freshSim(city),tool:Tool='select',grid=false,hover:Point|null=null,speed=1,lastSpeed=1,awaitFirstBuild=false,stress=false;
 let serviceKind:Facility='utility',layer:Layer='none',analysis:Analysis|null=null,layerBeforeService:Layer='none';
 const layerFade=new LayerFade<Layer>('none',l=>l==='none'?1:l==='workAccess'?.7:l==='traffic'?.6:.45);
 let coveragePreview:CoveragePreview=null,previewKey='',previewChunks=new Set<number>(),selectedId:number|null=null,selectedStreet:{at:number,axis:'x'|'y'}|null=null;
@@ -135,7 +136,7 @@ const worker=new Worker(new URL('./sim.worker.ts',import.meta.url),{type:'module
 let autoBuild:ReturnType<typeof AutoBuildUI>;
 const link=new SimLink(worker,{ack:a=>toolsUI.onAck(autoBuild.ack(a)),snapshot:onSnapshot,layer:()=>{groundChunks.invalidateInfo();groundChunks.paintGround();}}),ledger=link.ledger;
 if(E2E)link.setDayMs([Infinity,500,80,20]);
-function edit(e:Edit,undoing?:UndoEntry):EditResult{const before=captureCity(city),r=applyEdit(city,sim,e);if(r.ok)cityMotion.note(before,city,e,performance.now(),reducedMotion.matches,born);link.send(e,r,undoing);if(cityId)saves.saveSoon();return r;}
+function edit(e:Edit,undoing?:UndoEntry):EditResult{const before=captureCity(city),r=applyEdit(city,sim,e);if(r.ok)cityMotion.note(before,city,e,performance.now(),reducedMotion.matches,born);link.send(e,r,undoing);if(shouldAutoResumeOnEdit({waiting:awaitFirstBuild,speed,lastSpeed},e.t,r.ok))cityUI.setSpeed(1);if(cityId)saves.saveSoon();return r;}
 function loadWorker(){autoBuild?.stop();link.load(city,sim);}
 // Saves take the worker's authoritative state (every edit sent before the request applied or refused), not the mirror.
 // cityId: the city being played, its id in 我的城市; null before one is chosen (first visit) and for the stress-test city.
@@ -265,7 +266,8 @@ const scene=Scene({
 function applyLayerLight(){infoLayer.alpha=underground.on?0:layerFade.alpha;objects.alpha=annualView||underground.on?1:layerFade.dim;festive.ground.alpha=festive.air.alpha=objects.alpha;workMarkers.visible=layer==='workAccess'&&!underground.on;}
 let renderedFacing:Facing=0;
 function render(){const facing=camera.facing??0,turned=facing!==renderedFacing;renderedFacing=facing;
- if(turned){groundChunks.reorient();vehicles.redraw(city,city.size,facing);ambience.resetSmoke();hud.paintProblems();}
+ if(turned){groundChunks.reorient();ambience.resetSmoke();hud.paintProblems();}
+ if(turned||albumBusy)vehicles.redraw(city,city.size,facing);
  scene.paintSky();applyLayerLight();if(layer==='workAccess')workAccess.paint(city,analysis?.traffic.employment??null,facing);cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);paper.place(camera);groundChunks.paintGround(turned);paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on,project(facing));scene.updateObjects();scene.paintTrashBags();scene.paintStreetNames();paintFestive();toolsUI.paintHover();updateHud();}
 function setTransitionMs(ms:number){const duration=Number.isFinite(ms)?Math.max(0,ms):0;scene.transitionMs=groundChunks.transitionMs=duration;layerFade.scale=reducedMotion.matches?0:duration/3000;ambience.lightTransitionMs=duration/3;layerFade.update(0);}
 setTransitionMs(E2E?0:3000);
@@ -303,7 +305,7 @@ const toolsUI=ToolsUI({
  askChoice:(...args)=>cityUI.askChoice(...args)
 });
 hud.bindDemandTips();
-autoBuild=AutoBuildUI(()=>({city,sim,speed,seq:ledger.sentSeq,analysis}),edit);
+autoBuild=AutoBuildUI(()=>({city,sim,speed,seq:ledger.sentSeq,analysis}),edit,()=>{if(shouldAutoResumeOnAutoBuild({waiting:awaitFirstBuild,speed,lastSpeed}))cityUI.setSpeed(1);});
 function mapChanged(){scene.cityVersion++;groundChunks.markChanges();if(tool==='service')refreshUnlocks();render();}
 const changed=mapChanged;
 function hideBuildingCard(){$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;}
@@ -396,7 +398,7 @@ const cityUI=CityUI({
  get landed(){return landed;},get born(){return born;},
  get cache(){return cache;},get sim(){return sim;},set sim(value){sim=value;},
  get expandView(){return expandView;},set expandView(value){expandView=value;},get city(){return city;},set city(value){city=value;},
- get speed(){return speed;},set speed(value){speed=value;},get lastSpeed(){return lastSpeed;},set lastSpeed(value){lastSpeed=value;},
+ get speed(){return speed;},set speed(value){speed=value;},get lastSpeed(){return lastSpeed;},set lastSpeed(value){lastSpeed=value;},get awaitFirstBuild(){return awaitFirstBuild;},set awaitFirstBuild(value){awaitFirstBuild=value;},
  get stress(){return stress;},set stress(value){stress=value;},get layer(){return layer;},
  get analysis(){return analysis;},set analysis(value){analysis=value;},get coveragePreview(){return coveragePreview;},set coveragePreview(value){coveragePreview=value;},
  get previewKey(){return previewKey;},set previewKey(value){previewKey=value;},get previewChunks(){return previewChunks;},set previewChunks(value){previewChunks=value;},
@@ -511,9 +513,9 @@ let frames:number[]=[];app.ticker.add(t=>{
  if(displayed!==layerFade.displayed){groundChunks.invalidateInfo();groundChunks.paintGround();}
  applyLayerLight();
  input.panFrame(dt);gamepadFrame(dt);{const step=motion.frame(dt,camera,{w:innerWidth,h:innerHeight});if(step.render||step.arrive){camera=step.camera;panDirty=false;render();step.arrive?.();}else if(panDirty){panDirty=false;render();}}
- vehicles.update(city,occlusionTraffic??(speed?analysis?.traffic??null:null),dt,occlusionTraffic?1:[0,1,1.5,2][speed],analysis?.moves,occlusionTraffic?.transit??analysis?.transit.plan,analysis?.freight,analysis?.garbage.trips,camera.facing,ambience.time,{trucks:sim.rawFreight.trucks,day:sim.day,dayMs:speed?rawTruckDayMs:Infinity});
+ vehicles.update(city,occlusionTraffic??analysis?.traffic??null,dt,occlusionTraffic?1:[0,1,1.5,2][speed],analysis?.moves,occlusionTraffic?.transitPlan??analysis?.transit.plan,analysis?.freight,analysis?.garbage.trips,camera.facing,ambience.time,{trucks:sim.rawFreight.trucks,day:sim.day,dayMs:speed?rawTruckDayMs:Infinity},analysis?.street,analysis?.stationArrivals,reducedMotion.matches&&!occlusionTraffic);
  scene.paintTrashBags();
- pedestrians.update(city,scene.cityVersion,ambience.time,dt,speed>0,reducedMotion.matches);
+ pedestrians.update(city,scene.cityVersion,ambience.time,dt,speed>0,reducedMotion.matches,analysis??undefined,serviceBudget(sim,'school'));
  if(follow.active){if(tool!=='select'||expandView||underground.on||toolsUI.eyedropper||photoOn()||celeb.moving||dialogOpen())follow.stop();else if(!input.gesture.active){const next=follow.update(camera,vehicles.followSubjects,[...pedestrians.walkers,...vehicles.walkers],visibleRect,dt,reducedMotion.matches);if(next!==camera){camera=next;render();}}}scene.placeWalkers();
  celebrationFrame(dt);
  growth.frame(dt);
@@ -550,6 +552,7 @@ Object.defineProperty(window,'dreamcity',{get:()=>({renderer:app.renderer.name,b
  panKeys:input.panKeys.size,xray:{held:input.xray,faded:scene.xrayFaded},transitions:{buildings:scene.activeFades,ground:groundChunks.activeFades},layerTransition:{displayed:layerFade.displayed,target:layerFade.target,alpha:layerFade.alpha,dim:layerFade.dim},
  // Test hooks for acceptance checks: jump the visual clock or force a season repaint.
  ...(E2E?{ready:startupReady,nightFx:{ripples:waterFxLayer.visible?waterFxLayer.context.instructions.length:0,smoke:ambience.smokeCount},setTransitionMs,seekSeason:(p:number)=>{const to=cityMotion.mix?.to;cityMotion.seek(p);if(p>=1&&to)season=to;changed();},setDayMs:(ms:readonly number[])=>link.setDayMs(ms),vehicleSpots:vehicles.followSubjects.map(({x,y,kind})=>({x,y,kind})),
+  skylineRoof:(x:number,y:number)=>{const b=city.at(x,y),s=b&&sprites.get(b.id);return b&&s?{shown:scene.depthItems.find(i=>i.building.id===b.id)?.building.floors,saved:b.floors}:null;},
   sampleHouseAppearance:(id:number,age:number)=>{const t0=born.get(id),s=sprites.get(id);if(t0===undefined||!s||city.buildings.get(id)?.kind!=='home')return null;
    scene.applyLight(t0+age);app.render();return {x:s.sprite.x,y:s.sprite.y,scale:s.sprite.scale.x};},
   sampleTreeSway:(x:number,y:number,ages:readonly number[])=>{const b=city.at(x,y);if(reducedMotion.matches||b?.kind!=='tree'||!sprites.has(b.id))return [];
@@ -559,7 +562,7 @@ Object.defineProperty(window,'dreamcity',{get:()=>({renderer:app.renderer.name,b
    if(![4,6,8].includes(size))throw new Error('Expected a 4×4, 6×6 or 8×8 square');
    const {occlusionFixture}=await import('./occlusion-fixture');
    const fixture=occlusionFixture(size,depth);cityId=null;cityUI.setSpeed(0);cityUI.replaceCity(fixture.city,freshSim(fixture.city));
-   occlusionTraffic=Object.assign(fixture.traffic,{transit:fixture.transit});ambience.hold(.5,'clear');
+   occlusionTraffic={...fixture.traffic,transitPlan:fixture.transit};ambience.hold(.5,'clear');
    const p=iso(120+size/2,120+depth/2);finishCamera('takeover');camera={...camera,x:innerWidth/2-p.x,y:innerHeight/2-p.y,zoom:1};render();
   },occlusionNight:(on:boolean)=>ambience.hold(on ? .02 : .5,'clear'),
   occlusionWalkers:()=>vehicles.walkers.map(w=>({x:w.x,y:w.y}))} :{}),

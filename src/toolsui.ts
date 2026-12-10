@@ -103,7 +103,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  const flatPick=()=>view.expandView||(view.underground.on&&view.tool==='transit'&&(view.transitMode==='tunnel'||view.transitMode==='metrostation'||view.transitMode==='line'));
  const cell=(x:number,y:number)=>pickCell(view.camera,x,y,flatPick()?undefined:view.city);
  const clampCell=(p:Point)=>clampTo(view.city,p);
- const hitBuilding=(x:number,y:number)=>{const b=pickBuilding(view.camera,view.depthItems,x,y,view.city);return b&&view.city.buildings.has(b.id)?b:undefined;};
+ const hitBuilding=(x:number,y:number)=>{const b=pickBuilding(view.camera,view.depthItems,x,y,view.city);return b?view.city.buildings.get(b.id):undefined;};
  let eyedropper=false;
  function setEyedropper(on:boolean){
   if(eyedropper===on)return;

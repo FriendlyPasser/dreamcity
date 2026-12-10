@@ -64,7 +64,7 @@ export function touristWant(city: City, s: TouristMood) {
  return { want: Math.round(Object.values(parts).reduce((a, b) => a+b, 0)*factor), parts };
 }
 export function arrivalSites(city: City, access?: Int32Array) {
- const out: { road: number; cap: number; station: boolean }[] = [];
+ const out: { road: number; cap: number; station: boolean; id?: number }[] = [];
  const n = city.size;
  for (let i = 0; i < n*n; i++) if (city.roads[i] && (i%n === 0 || i%n === n-1 || i < n || i >= n*(n-1))) out.push({ road: i, cap: TOURIST.gate, station: false });
  let water: Uint8Array | undefined;
@@ -73,15 +73,16 @@ export function arrivalSites(city: City, access?: Int32Array) {
   if (b.kind === 'pier' && !outsideShore(city, b.x, b.y, b.w, b.d, water ??= outsideWater(city))) continue;
   access ??= roadAccess(city, 3);
   const road = buildingAccess(city, b, access);
-  if (road >= 0) out.push({ road, cap: PASSENGER_SITES[b.kind].cap, station: b.kind === 'station' });
+  if (road >= 0) out.push({ road, cap: PASSENGER_SITES[b.kind].cap, station: b.kind === 'station', id: b.id });
  }
  return out;
 }
 export const touristCap = (city: City, access?: Int32Array) => arrivalSites(city, access).reduce((n, s) => n+s.cap, 0);
-export function touristTrips(city: City, s: TouristMood, access: Int32Array, comp: Int32Array) {
+export function touristTrips(city: City, s: TouristMood, access: Int32Array, comp: Int32Array, stationArrivals?: Map<number, number>) {
  const sites = arrivalSites(city, access), cap = sites.reduce((n, s) => n+s.cap, 0);
  const tourists = cap+1e-9 >= 1 ? Math.floor(Math.min(touristWant(city, s).want, cap)+1e-9) : 0, trips: Trip[] = [];
  if (!tourists) return { tourists, trips };
+ if (stationArrivals) for (const site of sites) if (site.station) stationArrivals.set(site.id!, tourists*site.cap/cap);
  const targets = [...city.buildings.values()].filter(b => ZONE_OF[b.kind] === 2 || ZONE_OF[b.kind] === 6 || attraction(city, b)).sort((a, b) => a.id-b.id)
   .map(b => ({ id: b.id, road: buildingAccess(city, b, access), landmark: attraction(city, b) })).filter(t => t.road >= 0);
  const { distanceFrom, cache } = destinationDistances(city);

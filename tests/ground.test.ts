@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Container, Graphics, Sprite } from 'pixi.js';
-import { City } from '../src/core';
+import { City, WATER } from '../src/core';
 import { newState } from '../src/sim';
 import { GroundChunks, groundTileCode } from '../src/ground';
 import type { Season } from '../src/seasons';
@@ -146,4 +146,21 @@ test('reset destroys old chunk geometry and reads the replacement city',()=>{
  assert.ok(old.every(c=>c.destroyed));
  assert.equal(ground.stats.total,1);assert.equal(ground.stats.visible,1);
  assert.deepEqual(layers.map(l=>l.children.length),[2,2,1]);
+});
+
+test('far avenues stay dark through junctions and onto bridges, and developed banks get quays',()=>{
+ const {ground,state,layers,paint}=setup(32),n=state.city.size;
+ for(let y=3;y<13;y++)for(let x=0;x<n;x++)state.city.terrain[y*n+x]=WATER;
+ for(let y=1;y<20;y++)state.city.roads[y*n+10]=3;
+ for(let x=7;x<=13;x++)if(x!==10)state.city.roads[14*n+x]=1;
+ state.camera.zoom=.3;ground.markChanges();paint();
+ const visible=layers[0].children.find(g=>g.visible) as Graphics;
+ const instructions=visible.context.instructions;
+ const fills=(color:number)=>instructions.filter(i=>i.action==='fill'&&i.data.style.color===color).length;
+ assert.equal(fills(0x8d8178),19,'all avenue tiles including the junction and bridge');
+ assert.equal(fills(0xe0d8cb),6,'ordinary streets retain their colour');
+ assert.ok(fills(0xc18d56)>0,'a quay where the bridge connects to the developed bank');
+ assert.ok(fills(0xc18d56)<2*n,'an undeveloped shoreline is not paved');
+ assert.ok(fills(0x568050)>0,'willow silhouettes are drawn at the minimum zoom');
+ assert.ok(instructions.some(i=>i.action==='stroke'&&i.data.style.color===0xfcdfac&&i.data.style.width===6),'the far bank has a continuous high-contrast edge');
 });

@@ -19,6 +19,7 @@ export function occlusionFixture(size: 4 | 6 | 8, depth: number = size) {
  const traffic = computeTraffic(city, roadAccess(city, 4));
  const corners = [[x-1,y-1],[x+size,y-1],[x+size,y+depth],[x-1,y+depth]].map(([a,b])=>b*n+a);
  traffic.trips = corners.map((from,i)=>({from,to:corners[(i+1)%4],n:100}));
+ traffic.walks = corners.map((from,i)=>({from,to:corners[(i+1)%4],n:40}));
  traffic.commuters = 700;
  if(size===depth)return { city, traffic };
  const stops = (kind: 'stop' | 'tramstop', row: number, reverse = false) =>

@@ -1,7 +1,8 @@
 // The authoritative simulation, driven by a fixed tick. Runs inside the Web Worker (sim.worker.ts) but has no worker globals,
 // so tests can drive it directly. The main thread keeps a mirror and replays its own edits on it until the host acknowledges them.
 import { City, cloneBuilding, type Building, type CityData } from './core';
-import { analyze, step, serializeSimulationCity, upgradeState, forThisLanguage, DAY_MS, type Analysis, type AnalysisView, type LayerMaps, type SimState } from './sim';
+import { analyze, step, serializeSimulationCity, upgradeState, forThisLanguage, stationArrivalsOf, DAY_MS, type Analysis, type AnalysisView, type LayerMaps, type SimState } from './sim';
+import { streetTripsOf } from './traffic';
 import { applyEdit, affectsAnalysis, beginUndo, finishUndo, type Edit } from './edits';
 import type { EditAck } from './confirm';
 import type { Milestone } from './progress';
@@ -163,7 +164,7 @@ export class SimHost {
   if (analysis) {
    const { supplyDaily, supplyAppl, age, wealth, health, transit: { cover, ...transit }, garbage: { flow: _garbageFlow, ...garbage }, freight: { flow: _freightFlow, ...freight }, ...daily } = analysis;
    this.maps = { supplyDaily, supplyAppl, age, wealth, health, transit: cover };
-   view = { ...daily, transit, garbage, freight };
+   view = { ...daily, transit, garbage, freight, street: streetTripsOf(analysis.traffic), stationArrivals: stationArrivalsOf(analysis) };
   }
   const layer = view ? this.layerData() : undefined;
   const sendMonth = this.full || this.sentMonth !== this.sim.buildingMonth;

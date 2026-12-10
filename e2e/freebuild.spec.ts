@@ -20,7 +20,6 @@ test('自由建造：新城市选「自由建造」，资金显示不限、整�
   await game.settled();
   expect(await game.dc(d => d.sim.free)).toBe(1);
 
-  await page.mouse.click(720, 300); await page.keyboard.press('Space');
   await expect.poll(() => game.speed()).toBe('0');
   await game.tool('service');
   await page.click('[data-size="large"]');

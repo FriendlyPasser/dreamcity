@@ -1006,6 +1006,7 @@ export function fillSevereFireGap(c: AutoCtx): Edit | undefined {
 export function facilities(c: AutoCtx): Edit | undefined {
  const plant = nextPlant(c); if (plant) return plant;
  const retire = retireSuperseded(c); if (retire) return retire;
+ const arterial = avenue(c); if (arterial) return arterial;
  if (isPowerHold(c)) return;
  if (shouldHealCoverage(c)) {
   const freight = freightRelief(c);
@@ -1045,14 +1046,12 @@ export function facilities(c: AutoCtx): Edit | undefined {
   const cat = catalogue(c);
   if (cat === 'save') return;
   if (cat) return cat;
-  const av = avenue(c); if (av) return av;
   const gap = coverage(c);
   return gap === 'save' ? undefined : gap;
  }
  const gap = coverage(c);
  if (gap === 'save') return;
  if (gap) return gap;
- const av = avenue(c); if (av) return av;
  const cat = catalogue(c);
  return cat === 'save' ? undefined : cat;
 }

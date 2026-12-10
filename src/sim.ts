@@ -11,7 +11,7 @@ import { UNIVERSITY } from './university';
 import { AIRPORT } from './airport';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
 import { nearWater } from './terrain';
-import { computeTraffic, hasDenseCommuteSites, restoreCommutePricing, roadAccess, buildingAccess, gateRoutes, gateOf, type Traffic, type TrafficReprice, type HomeJobs, type Trip } from './traffic';
+import { computeTraffic, copyStreetTrips, hasDenseCommuteSites, restoreCommutePricing, roadAccess, buildingAccess, gateRoutes, gateOf, type StreetTrips, type Traffic, type TrafficReprice, type HomeJobs, type Trip } from './traffic';
 import { packCommute, unpackCommute, type CommuteSite } from './commutesave';
 import { stepChallenge, limitsOf } from './challenges';
 import { stepScenario, type ScenarioId } from './scenarios';
@@ -416,6 +416,9 @@ export function effectiveCoverage(city: City, kind: CoverageKind, budget: number
 // share), -1 off buildings that take part. supplyDaily / supplyAppl (#103 step 5): the same for daily goods and appliances.
 // transit (#57): the day's bus plan, per-line riders, and the walking catchment of stops per tile (-1 off-road, unreached).
 export type TransitInfo = { plan: TransitPlan; riders: number[]; cover: Float32Array };
+export type StationArrivals = Map<number, number>;
+const stationArrivals = new WeakMap<Analysis, StationArrivals>();
+export const stationArrivalsOf = (a: Analysis) => stationArrivals.get(a);
 // Land value next to water (#58): full bonus on the shore, fading out over reach tiles.
 export const WATERSIDE = { reach: 4, value: .1 };
 // Elevated terraces enjoy a scenic view bonus to land value (#233 D.3).
@@ -432,6 +435,8 @@ export type AnalysisView = Omit<Analysis, keyof LayerMaps | 'garbage' | 'freight
  garbage: Omit<GarbagePlan, 'flow'>;
  freight: Omit<FreightInfo, 'flow'>;
  transit: Omit<TransitInfo, 'cover'>;
+ street?: StreetTrips;
+ stationArrivals?: StationArrivals;
 };
 export type AnalyzeBreakdown = { roads: number; services: number; utility: number; stamps: number; transit: number; shore: number; chains1: number; traffic: number; chains2: number; total: number };
 type CachedService = { budget: number; sig: number[]; raw: Float32Array; label: Int32Array | null; ats: number[]; caps: number[] };
@@ -471,7 +476,7 @@ const COMMUTE_REFRESH_DAYS = 3;
 const CHAIN_CACHE_BUILDINGS = 4_000;
 type CommuteMode = 'exact' | 'dense';
 function copyTrafficBuffers(t: Traffic): Traffic {
- return { ...t, flow: t.flow.slice(), cost: t.cost.slice(), transit: { ...t.transit, segments: t.transit.segments.map(v => v.slice()) } };
+ return copyStreetTrips(t, { ...t, flow: t.flow.slice(), cost: t.cost.slice(), transit: { ...t.transit, segments: t.transit.segments.map(v => v.slice()) } });
 }
 const trafficResidents = (b: Building) => uses(b).r*occOf(b);
 function staffing(city: City, filled: ReadonlyMap<number, number>) {
@@ -516,7 +521,7 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
    if (sameNums(base, prev.base)) return copyTrafficBuffers(prev.traffic);
    if (prev.reprice) {
     const traffic = prev.reprice(base, prev.traffic);
-    return { ...traffic, transit: { ...traffic.transit, segments: traffic.transit.segments.map(v => v.slice()) } };
+    return copyStreetTrips(prev.traffic, { ...traffic, transit: { ...traffic.transit, segments: traffic.transit.segments.map(v => v.slice()) } });
    }
   }
  }
@@ -952,7 +957,8 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const tTraffic0 = timing ? performance.now() : 0;
  const funding = fundingOf(s);
  for (let i = 0; i < N; i++) estimatedTrucks.flow[i] += garbage.flow[i];
- const visitors = touristTrips(city, s, access, comp);
+ const arrivals: StationArrivals = new Map();
+ const visitors = touristTrips(city, s, access, comp, arrivals);
  const traffic = dailyStep && commuteCache && s.day !== undefined
   ? dailyTraffic(city, commuteCache, s, s.day, access, comp, plan, estimatedTrucks.flow, visitors.trips, funding.fare, canImport)
   : computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, estimatedTrucks.flow, visitors.trips, funding.fare, undefined, dense);
@@ -1045,6 +1051,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const districts = analyzeDistricts(city);
  if (timing) { timing.chains2 = performance.now() - tChains20; timing.total = performance.now() - tStart; }
  const analysis: Analysis = { garbage, tourists: visitors.tourists, touristTax, econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage: { ...coverage, highschool: secondary.cov }, utility, utilityNetworks: networks, utilityComponent, pollution, noise, landValue: lv, happiness, needs, age, wealth, health, library, freight, rawInTransit: waiting, trade, districts };
+ stationArrivals.set(analysis, arrivals);
  return { analysis, rawFreight, access, comp };
 }
 export { commutePenalty };
@@ -1231,11 +1238,21 @@ function movingVans(city: City, a: Analysis, came: Map<number, number>, gone: Ma
  const access = cached && sameU8(city.roads, cached.roads) && sameU8(city.terrain, cached.accessTerrain) ? cached.access : roadAccess(city, ROAD_REACH);
  const n = city.size, gateDist = new Int32Array(n*n).fill(-1);
  for (let i = 0; i < n*n; i++) if (city.roads[i]) gateDist[i] = a.entry[i];
+ const arrivals = stationArrivalsOf(a), stations = new Map<number, number>();
+ if (arrivals && came.size) {
+  for (const site of arrivalSites(city, access)) if (site.station && !stations.has(site.road)) stations.set(site.road, site.id!);
+  if (stations.size) for (const [id, count] of came) {
+   const b = city.buildings.get(id);
+   if (!b) continue;
+   const home = buildingAccess(city, b, access), station = home >= 0 ? stations.get(gateOf(city, gateDist, home)) : undefined;
+   if (station !== undefined) arrivals.set(station, (arrivals.get(station) ?? 0)+count);
+  }
+ }
  const out: Trip[] = [], top = (m: Map<number, number>) => [...m].sort((p, q) => q[1]-p[1] || p[0]-q[0]).slice(0, MAX_VANS/2);
  for (const [list, inbound] of [[top(came), true], [top(gone), false]] as const) for (const [id, k] of list) {
   const b = city.buildings.get(id); if (!b || k < .5) continue;
   const home = buildingAccess(city, b, access), gate = home >= 0 ? gateOf(city, gateDist, home) : -1;
-  if (gate >= 0 && gate !== home) out.push(inbound ? { from: gate, to: home, n: Math.round(k) || 1 } : { from: home, to: gate, n: Math.round(k) || 1 });
+   if (gate >= 0 && gate !== home) out.push(inbound ? { from: gate, to: home, n: Math.round(k) || 1 } : { from: home, to: gate, n: Math.round(k) || 1 });
  }
  return out;
 }

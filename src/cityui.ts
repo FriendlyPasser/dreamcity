@@ -29,6 +29,7 @@ import { Ambience } from './ambience';
 import { Sound } from './audio';
 import { normalizeCityName, DEFAULT_CITY_NAME, DEMO_CITY_NAME, cityShown, CHALLENGE_CITY_NAMES } from './goals';
 import { SPEED_GLYPH, SPEED_LABEL, PAUSE_ICON, type Tool, type Layer } from './tools';
+import { onCityReplace, onSpeedChange } from './firstbuild';
 import { createChallenge, startChallenge, challengeById } from './challenges';
 import { wireWelcome, wireChallengeShare, paintChallengeShare, resetChallengeCode, pickedMode, pickedChallenge } from './challengeui';
 import { createScenario, SCENARIOS } from './scenarios';
@@ -53,6 +54,7 @@ type CityUIView={
  city:City;
  speed:number;
  lastSpeed:number;
+ awaitFirstBuild:boolean;
  stress:boolean;
  readonly layer:Layer;
  analysis:AnalysisView | null;
@@ -97,9 +99,9 @@ type CityUIActions={
 export function CityUI(view:CityUIView,actions:CityUIActions){
  const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
  // No separate pause button: clicking the running speed pauses, and that button shows a pause icon until it is clicked again to resume.
- function setSpeed(s:number){view.speed=s;if(s)view.lastSpeed=s;view.link.speed(s);actions.updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===view.lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));if(paused)b.innerHTML=PAUSE_ICON;else b.textContent=SPEED_GLYPH[n];b.setAttribute('aria-label',paused?zh`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?zh`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
+ function setSpeed(s:number){const next=onSpeedChange({waiting:view.awaitFirstBuild,speed:view.speed,lastSpeed:view.lastSpeed},s);view.awaitFirstBuild=next.waiting;view.speed=next.speed;view.lastSpeed=next.lastSpeed;view.link.speed(s);actions.updateGuide();document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>{const n=Number(b.dataset.speed),on=n===s,paused=!s&&n===view.lastSpeed;b.classList.toggle('active',on);b.classList.toggle('paused',paused);b.setAttribute('aria-pressed',String(on));if(paused)b.innerHTML=PAUSE_ICON;else b.textContent=SPEED_GLYPH[n];b.setAttribute('aria-label',paused?zh`已暂停 · 点击或按空格以${SPEED_LABEL[n]}继续`:on?zh`${SPEED_LABEL[n]} · 再点或按空格暂停`:SPEED_LABEL[n]);b.title=b.getAttribute('aria-label')!;});}
  document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.speed);setSpeed(n===view.speed?0:n);});
- function replaceCity(next:City,nextSim:SimState){view.celeb.cancel();view.growth.clear();view.cityMotion.finish();view.landed.clear();view.albumDue=[];view.glow=0;$('#banner-skip').hidden=true;if(view.expandView){view.expandView=false;$('#expand-bar').hidden=true;}view.city=next;view.sim=nextSim;view.analysis=null;view.selectedLot=null;view.coveragePreview=null;view.previewKey='';view.previewChunks=new Set();view.born.clear();view.selectedId=null;actions.hideBuildingCard();view.hud.reset();view.vehicles.clear();view.ambience.reset();for(const s of view.sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}view.sprites.clear();view.cache.clear();for(const t of view.streetPaint.texts)t.destroy();view.streetLayer.removeChildren();view.streetPaint={key:'',texts:[]};view.season=seasonOf(view.sim.day);
+ function replaceCity(next:City,nextSim:SimState,pauseUntilBuild=false){const nextPause=onCityReplace({waiting:view.awaitFirstBuild,speed:view.speed,lastSpeed:view.lastSpeed},pauseUntilBuild);view.awaitFirstBuild=nextPause.waiting;view.speed=nextPause.speed;view.lastSpeed=nextPause.lastSpeed;view.celeb.cancel();view.growth.clear();view.cityMotion.finish();view.landed.clear();view.albumDue=[];view.glow=0;$('#banner-skip').hidden=true;if(view.expandView){view.expandView=false;$('#expand-bar').hidden=true;}view.city=next;view.sim=nextSim;view.analysis=null;view.selectedLot=null;view.coveragePreview=null;view.previewKey='';view.previewChunks=new Set();view.born.clear();view.selectedId=null;actions.hideBuildingCard();view.hud.reset();view.vehicles.clear();view.ambience.reset();for(const s of view.sprites.values()){s.sprite.destroy();s.flag?.destroy();s.lit?.destroy();}view.sprites.clear();view.cache.clear();for(const t of view.streetPaint.texts)t.destroy();view.streetLayer.removeChildren();view.streetPaint={key:'',texts:[]};view.season=seasonOf(view.sim.day);
   view.occlusionTraffic=null;actions.loadWorker();setSpeed(view.speed);view.groundChunks.resetChunks();view.cityVersion++;actions.refreshUnlocks();actions.home();if(industryDialog().open)industryDialog().close();if(serviceDialog().open)serviceDialog().close();if(peopleDialog().open)peopleDialog().close();}
  // The stress-test city is not kept (no id); leaving it opens 我的城市.
  $('#stress').onclick=async()=>{if(view.stress){view.stress=false;$('#stress').textContent=zh('载入密集测试城');return openCities();}
@@ -108,7 +110,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  const newId=()=>globalThis.crypto?.randomUUID?.()??`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
  const DEMO_NAME=DEMO_CITY_NAME;
  // Play a city under an id (a new one unless it came from the list) and save it at once, so it shows in 我的城市.
- function playCity(c:City,s:SimState,id:string|null=newId()){replaceCity(c,s);paintScenario(s);view.cityId=id;if(id)view.saves.autoSave();}
+ function playCity(c:City,s:SimState,id:string|null=newId(),pauseUntilBuild=false){replaceCity(c,s,pauseUntilBuild);paintScenario(s);view.cityId=id;if(id)view.saves.autoSave();}
  // A saved city; returns a note for the status line when an old save got its free road out of town (#53).
  function playSave(g:SaveGame,id?:string){const {city:c,linked,districtNames,rawFreight}=loadCity(g,MAP_SIZE);view.hud.setDemo(g.sim.cityName===DEMO_NAME);playCity(c,{...g.sim,districtNames,rawFreight},id);return linked?zh`为了让城外居民能搬进来，已免费修通 ${linked} 格道路到地图边缘。`:'';}
  function resumeCity(g:CitySave,id:string){const note=playSave(g,id),name=cityShown(g.sim.cityName),date=dateLabel(g.sim.day);
@@ -121,7 +123,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  function newCity(name:string){const mode=pickedMode();view.hud.setDemo(false);
   if(mode==='challenge'){const id=pickedChallenge(),ch=challengeById(id)!,c=createChallenge(id,MAP_SIZE),s=actions.freshSim(c);startChallenge(s,id);s.cityName=normalizeCityName(name||CHALLENGE_CITY_NAMES[id]||ch.name);playCity(c,s);actions.selectTool('road');
    actions.status(zh`「${cityShown(s.cityName)}」：挑战「${ch.name}」。${ch.goal}月份从今天算起，设置里看进度。`);return;}
-  const c=createNew(MAP_SIZE,{preset:pickedPreset(),seed:(Math.random()*2**31)>>>0}),s=actions.freshSim(c),free=mode==='free';s.cityName=normalizeCityName(name);if(free)applyEdit(c,s,{t:'freeBuild'});playCity(c,s);actions.selectTool('service');actions.selectService('utility');actions.status(zh`「${cityShown(s.cityName)}」：一片新的${PRESET_LABEL[c.land!.preset]}${free?zh('，自由建造：资金不限，整张地图都开放'):''}。先在大道边建一座水电站，再拖出第一条街吧。`);}
+  const c=createNew(MAP_SIZE,{preset:pickedPreset(),seed:(Math.random()*2**31)>>>0}),s=actions.freshSim(c),free=mode==='free';s.cityName=normalizeCityName(name);if(free)applyEdit(c,s,{t:'freeBuild'});playCity(c,s,newId(),true);actions.selectTool('service');actions.selectService('utility');actions.status(zh`「${cityShown(s.cityName)}」：一片新的${PRESET_LABEL[c.land!.preset]}${free?zh('，自由建造：资金不限，整张地图都开放'):''}。先在大道边建一座水电站，再拖出第一条街吧。`);}
  function demoCity(name:string){const c=openDemo(),s=actions.freshSim(c);s.cityName=normalizeCityName(name||DEMO_NAME);view.hud.setDemo(true);playCity(c,s);actions.status(zh`欢迎来到「${cityShown(s.cityName)}」。铺路、划区，看城市慢慢长大。`);}
  const confirmDlg=$<HTMLDialogElement>('#confirm-dialog');
  let confirmResolve:((choice:string)=>void)|null=null;
