@@ -171,6 +171,7 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
  FLEET_COMMODITIES.forEach((commodity,ci)=>{
   const balance = balances[ci], sources = new Map<number,Source[]>(), recyclers = new Map<number,Source[]>(), shops = new Map<number,Source[]>();
   for (const [id,role] of balance.role) {
+   if (role.raw <= EPSILON && role.retail <= EPSILON) continue;
    const b = city.buildings.get(id)!, road = buildingAccess(city,b,access);
    if (road < 0) continue;
    const group = balance.group.get(id)!;
@@ -214,8 +215,8 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
   if (!appendRoute(net,path,road)) return false;
   const pickup=path.length-1;
   let at=road, amount=0, target=req.target, cargo=req.cargo;
-  const stops=req.stops.filter(s=>s.amount>EPSILON).sort((a,b)=>distance(road,a.road)-distance(road,b.road)||a.id-b.id);
   if (cargo==='raw') {
+   const stops=req.stops.filter(s=>s.amount>EPSILON).sort((a,b)=>distance(road,a.road)-distance(road,b.road)||a.id-b.id);
    for (const source of stops) {
     if (!appendRoute(net,path,source.road)) continue;
     const load=Math.min(WORKSHOP_FLEET.load-amount,req.amount-amount,source.amount);
@@ -227,7 +228,12 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
    if (!amount || !appendRoute(net,path,road)) return false;
    at=road; picked[ci].set(factory,(picked[ci].get(factory) ?? 0)+amount);
   } else {
-   const shop=stops[0], gate=ports.root[road], booked=reservedOut.get(component) ?? 0;
+   let shop: Source | undefined, nearest=Infinity;
+   for (const stop of req.stops) if (stop.amount>EPSILON) {
+    const d=distance(road,stop.road);
+    if (d<nearest || d===nearest && stop.id<shop!.id) { shop=stop; nearest=d; }
+   }
+   const gate=ports.root[road], booked=reservedOut.get(component) ?? 0;
    if (shop) { target=shop.id; at=shop.road; amount=Math.min(req.amount,shop.amount,WORKSHOP_FLEET.load); }
    else {
     cargo='export'; at=gate;
@@ -259,7 +265,13 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
    priorities.push(priorities.splice(priorities.indexOf(req),1)[0]);
   }
  }
- for (const [id,list] of ordered.sort((a,b)=>b[1].reduce((sum,r)=>sum+(demand(r)?r.amount:0),0)-a[1].reduce((sum,r)=>sum+(demand(r)?r.amount:0),0)||a[0]-b[0])) {
+ const relief: { id: number; list: Request[]; remaining: number }[]=[];
+ for (const [id,list] of ordered) {
+  const owner=statuses.get(id)!;
+  if (depots.has(comp[owner.road])) relief.push({id,list,remaining:list.reduce((sum,r)=>sum+(demand(r)?r.amount:0),0)});
+  else owner.short=list.some(demand);
+ }
+ for (const {id,list} of relief.sort((a,b)=>b.remaining-a.remaining||a.id-b.id)) {
   const owner=statuses.get(id)!, available=depots.get(comp[owner.road]) ?? [];
   for (const req of list) while (demand(req)) {
    const depot=available.filter(i=>statuses.get(i)!.away<statuses.get(i)!.total)
