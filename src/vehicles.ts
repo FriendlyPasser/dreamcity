@@ -309,7 +309,7 @@ export class Vehicles {
     m.blocked = (m.blocked ?? 0)+dt*pace;
     if (m.blocked < 7) return true;
     queue.leave(m);
-    if (m.returning) { m.path = [...m.path].reverse(); m.returning = false; }
+    if (m.returning) return false;
     m.pos = 0; m.blocked = 0; retry.push(m); return false;
    }
    if (!m.bus && m.pos === end) { queue.leave(m); return false; }

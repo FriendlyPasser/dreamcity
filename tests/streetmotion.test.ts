@@ -126,6 +126,22 @@ test('freight and garbage trucks turn around in place and leave at their origina
  assert.equal(vehicles.count,0);
 });
 
+test('a returning truck fades out in gridlock instead of restarting its delivery', () => {
+ const {city,row,traffic} = straightStreet(), vehicles = new Vehicles(new Graphics());
+ const freight = {trips:[{from:row+2,to:row+5,n:150}]};
+ vehicles.update(city,traffic,0,1,[],undefined,freight);
+ const [truck] = vehicles['movers'];
+ for (let i=0;i<50 && !truck.returning;i++) vehicles.update(city,traffic,.1,1);
+ assert.ok(truck.returning);
+ vehicles['queue']!.seed({path:truck.path,pos:.55});
+ vehicles.update(city,traffic,6.5,1);
+ assert.ok(vehicles.followSubjects.some(s=>s.id===truck));
+ vehicles.update(city,traffic,.5,1);
+ assert.equal(vehicles.trucks,0);
+ assert.equal(vehicles.followSubjects.length,0);
+ assert.ok(truck.returning);
+});
+
 test('raw returns preserve truck identity and share the freight drawing budget', () => {
  const {city,row,traffic} = straightStreet(), vehicles = new Vehicles(new Graphics());
  const factory = city.place('factory',3,21)!;
