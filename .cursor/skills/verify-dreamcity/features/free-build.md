@@ -4,7 +4,7 @@ A city can be played as 自由建造 (#84): money reads 不限, every facility a
 
 ## Sub-features
 
-- `free-new` picks 玩法 → 自由建造 in the new-city dialog; the city starts with money 不限 and every map block open.
+- `free-new` picks 玩法 → 自由建造 in the new-city dialog; the city starts with money 不限 and every map block open, and like a 经营 empty start it begins paused until the first successful construction edit (see [welcome-new-city](./welcome-new-city.md) `start-paused`).
 - `free-unlocked` lets the 公共 tool build any facility (e.g. 电视塔) on the first day, with nothing spent.
 - `free-convert` turns a usual city into free build from 设置 → ∞ 转为自由建造, after a confirm; 再想想 leaves it as it was.
 - `free-one-way` hides the convert button once a city is free; there is no way back.
@@ -24,7 +24,7 @@ Preconditions:
 - `control-dreamcity doctor` reports healthy.
 - Session opened with `control-dreamcity browser open` (demo city, usual mode).
 
-- **New free city.** Run `control-dreamcity browser new-city --mode free`. It returns `"mode": "free"`; `browser eval --expr 'd => [d.sim.free, document.querySelector("#money").textContent, d.land().open.every(v => v === 1)]'` gives `[1, "不限", true]`.
+- **New free city.** Run `control-dreamcity browser new-city --mode free`. It returns `"mode": "free"`; `browser eval --expr 'd => [d.sim.free, document.querySelector("#money").textContent, d.land().open.every(v => v === 1)]'` gives `[1, "不限", true]`. Speed is `0` with no `[data-speed]` pressed until the first successful build.
 - **Build a locked facility.** Run `browser tool --name service`, `browser click --selector '[data-size="large"]'`, `browser click --selector '[data-service="tvtower"]'`, then `browser click-tile` on a free 3×3 lot whose south side touches the avenue, and `browser settled`. `browser tile` on the lot's centre shows `kind: "tvtower"`, `#toast` says 电视塔落成了, `#money` still reads 不限.
 - **Convert a usual city.** In a usual city run `browser click --selector '#btn-settings'`, `browser click --selector '#go-free'`. `#confirm-dialog` opens and `#confirm-body` says 不能再改回经营. `browser click --selector '[data-choice="cancel"]'` leaves `d.sim.free` 0 and closes the settings drawer; click `#btn-settings` and `#go-free` again, then `[data-choice="ok"]` gives `d.sim.free` 1 and `#money` 不限. `#expand-note` is emptied and hidden once every block is open (no challenge rule); `整张地图都已开放` is the `#expand-open` tooltip (no 地图扩张： prefix), and `整张地图都已开放。` is a toast only if the player opens 扩张地图. Conversion also clears outstanding loans, installment plans and austerity.
 - **One way.** Reopen settings: `#go-free` is hidden.
