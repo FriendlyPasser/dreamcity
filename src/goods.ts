@@ -200,7 +200,7 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  };
  const splitProcessing = (sales?: number[][]) => {
   for (const ks of shared) {
-   const byWorkshop = new Map<number, { chain: number; role: ChainRole; capacity: number; limit: number; weight: number }[]>();
+   const byWorkshop = new Map<number, { role: ChainRole; capacity: number; limit: number; weight: number }[]>();
    const limitedInputs = sales && delivered && nets.map((n, g) => !(n.outside && canImport) &&
     ks.every(i => !out[i].groups[g].raw));
    const weights = limitedInputs && nets.map((_, g) => limitedInputs[g] ? workshopWeights(g, ks, sales) : undefined);
@@ -220,7 +220,7 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
      if (!w) continue;
      let work = byWorkshop.get(p.id);
      if (!work) byWorkshop.set(p.id, work = []);
-     work.push({ chain: ci, role: p.role, capacity: p.capacity, limit: Math.min(1, p.available/p.capacity), weight: w[j] || p.available });
+     work.push({ role: p.role, capacity: p.capacity, limit: Math.min(1, p.available/p.capacity), weight: w[j] || p.available });
     }
    });
    for (const work of byWorkshop.values()) {
@@ -231,10 +231,17 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
      const capped = eligible.filter(p => p.limit <= remaining*(p.weight/total));
      if (!capped.length) {
       for (const p of eligible) p.role.proc = p.capacity*remaining*(p.weight/total);
+      remaining = 0;
       break;
      }
      for (const p of capped) { p.role.proc = p.capacity*p.limit; remaining -= p.limit; }
      eligible = eligible.filter(p => !capped.includes(p));
+    }
+    if (remaining > 0) {
+     // Count idle capacity in the material-supply denominator without taking it from a stocked line.
+     const lines = work.some(p => p.limit > 0) ? work.filter(p => p.limit > 0) : work;
+     const total = lines.reduce((sum, p) => sum+p.weight, 0);
+     for (const p of lines) p.role.proc += p.capacity*remaining*(total > 0 ? p.weight/total : 1/lines.length);
     }
    }
    for (const ci of ks) for (const p of processors[ci]) {

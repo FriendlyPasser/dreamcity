@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, type Kind } from '../src/core';
-import { analyze, newState, step } from '../src/sim';
+import { analyze, chainSupply, newState, step } from '../src/sim';
 import { balanceChains } from '../src/chains';
 import { roadAccess, roadComponents } from '../src/traffic';
 import { addShoppingFlow, retailRoutes, shoppingCatchment, SHOPPING, type ShoppingTrip } from '../src/shopping';
@@ -224,6 +224,22 @@ test('an inland workshop without wood uses its capacity to make food', () => {
  assert.equal(daily.made.get(cropWorkshop.id), 0);
  assert.equal(food.sales.get(shop.id), food.role.get(resident.id)!.need);
  assert.equal(daily.sales.get(shop.id), daily.role.get(resident.id)!.need);
+});
+
+test('an inland workshop short on delivered material is not fully supplied', () => {
+ const { city, place } = street(), row = 20*city.size;
+ city.roads[row+2] = 4;
+ const workshop = place('factory', 5);
+ place('shop', 6, 12);
+ place('home', 7, 24);
+ const comp = roadComponents(city, motorRoad), access = roadAccess(city, 3, motorRoad);
+ const local = { comp: roadComponents(city), access: roadAccess(city, 3) };
+ const balance = (food: number) => balanceChains(city, comp, access, () => false, true, undefined, undefined, undefined,
+  local, new Map([[workshop.id, { food }]]));
+ const partial = balance(25);
+ assert.equal(partial.food.made.get(workshop.id), 25);
+ assert.equal(chainSupply(workshop, partial), .25);
+ assert.equal(chainSupply(workshop, balance(0)), 0);
 });
 
 test('later balances reuse purchases only for goods with unchanged local allocation inputs', () => {
