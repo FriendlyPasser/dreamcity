@@ -205,8 +205,8 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   }
  };
  const share = (total: number[]) => nets.map((n, gi) => { const cap = freight?.get(n.comp)?.cap; return cap === undefined || total[gi] <= cap ? 1 : cap/total[gi]; });
- const applyWholesale = (sales?: number[][]) => {
-  splitProcessing(sales);
+ const applyWholesale = (sales?: number[][], forecast = false) => {
+  if (!forecast) splitProcessing(sales);
   const inTotal = nets.map(() => 0);
   chains.forEach((_, ci) => {
    const o = out[ci];
@@ -277,7 +277,6 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  }));
  return limited;
  };
- let limited = applyWholesale();
  const allocateRetail = (limited: boolean[], record: boolean) => {
   const remainingCash = cash && Float64Array.from(routes.fronts, f => cash.get(f.id) ?? Infinity);
   chains.forEach((chain, ci) => {
@@ -364,11 +363,10 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
    }
   });
  };
- if (localRoads && shared.some(ks => nets.some((_, gi) =>
+ const feedback = localRoads && shared.some(ks => nets.some((_, gi) =>
   ks.some(ci => out[ci].groups[gi].proc > 0 && out[ci].groups[gi].retail > 0) &&
-  ks.every(ci => out[ci].groups[gi].raw <= supplement[gi][ci])))) {
-  allocateRetail(limited, false);
-  const sales = out.map(o => o.groups.map(g => g.sold));
+  ks.every(ci => out[ci].groups[gi].raw <= supplement[gi][ci])));
+ const resetWholesale = () => {
   out.forEach((o, ci) => {
    o.made.clear(); o.orders.clear();
    o.groups.forEach(g => { g.proc = 0; g.local = 0; g.rawOrder = 0; g.sold = 0; });
@@ -377,9 +375,21 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
     o.groups[p.group].proc += p.capacity;
    }
   });
-  limited = applyWholesale(sales);
+ };
+ let sales: number[][] | undefined;
+ if (feedback) {
+  allocateRetail(applyWholesale(undefined, true), false);
+  const demand = out.map(o => o.groups.map(g => g.sold));
+  resetWholesale();
+  allocateRetail(applyWholesale(demand), false);
+  // Keep reachable demand that the split could not fill, as well as sales at fallback shops.
+  out.forEach((o, ci) => o.groups.forEach((g, gi) => {
+   demand[ci][gi] = Math.max(demand[ci][gi], g.sold);
+  }));
+  resetWholesale();
+  sales = demand;
  }
- allocateRetail(limited, true);
+ allocateRetail(applyWholesale(sales), true);
  const outTotal = nets.map(() => 0);
  for (const o of out) o.groups.forEach((g, gi) => {
   const imported = g.sold*importShare(g);

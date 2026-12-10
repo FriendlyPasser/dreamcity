@@ -197,6 +197,20 @@ test('a farther workshop picks up purchases beyond an inland workshop’s per-go
  assert.ok(food.role.get(farWorkshop.id)!.proc > daily.role.get(farWorkshop.id)!.proc);
 });
 
+test('distant cottages do not divert inland workshop output from nearby daily-goods shoppers', () => {
+ const { city, place } = street(), row = 20*city.size;
+ city.roads[row+2] = 4;
+ const workshop = place('factory', 5), shop = place('shop', 6, 4), resident = place('home', 7, 4);
+ for (let x = 38; x < 48; x++) place('cottage', x, 30);
+ const comp = roadComponents(city, motorRoad), access = roadAccess(city, 3, motorRoad);
+ const local = { comp: roadComponents(city), access: roadAccess(city, 3) };
+ const { food, daily } = balanceChains(city, comp, access, () => false, true, undefined, undefined, undefined,
+  local, new Map([[workshop.id, { food: 100, daily: 100 }]]));
+ assert.equal(food.share.get(resident.id), 1);
+ assert.equal(daily.sales.get(shop.id), daily.role.get(resident.id)!.need);
+ assert.equal(daily.share.get(resident.id), 1);
+});
+
 test('later balances reuse purchases only for goods with unchanged local allocation inputs', () => {
  const { city, place } = street();
  const home = place('highrise', 6, 8), shop = place('shop', 5);
