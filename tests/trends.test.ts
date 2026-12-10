@@ -50,7 +50,7 @@ test('raising the residential tax shows up in the income trend the next month', 
 
 test('connecting cut-off homes to jobs: stranded workers fall in the next month\'s point and the blocker clears', () => {
  const c = new City(N);
- road(c, 0, 20, 30, 20); put(c, 'utility', 2, 21, 0, 0); zone(c, 1, 6, 17, 28, 19); // reaches the map edge (#53)
+ road(c, 0, 20, 30, 20); put(c, 'solar', 2, 21, 0, 0); zone(c, 1, 6, 17, 28, 19); // reaches the map edge (#53)
  road(c, 40, 20, 60, 20); put(c, 'utility', 40, 21, 0, 0); zone(c, 3, 42, 21, 58, 23); // industry on a separate street
  const s = newState(5); days(c, s, 30*3);
  const before = s.history.at(-1)!;

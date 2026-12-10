@@ -10,6 +10,7 @@ import { wealthTierOf } from './wealth';
 import { educationOf, techWorkers } from './education';
 import { nurseryCoverage } from './neighborhood';
 import { fitsCommutePaths } from './commutesave';
+import { JOB_BUCKETS, PUBLIC_JOB, QUALIFIED_PUBLIC_JOB, qualifiedJob, type PublicWork } from './publicwork';
 export const LANE_CAPACITY = ROAD_LEVELS[1].capacity; // 街道: commuters per road tile before it starts to slow down (levels: roads.ts)
 export const MINUTES_PER_TILE = .5, BASE_COMMUTE = 5, MAX_SLOWDOWN = 5, PARKING_PENALTY = 1.8, RAMP_PENALTY = 1.15;
 export const parkingPenalty = (b: Pick<Building, 'kind' | 'floors' | 'occ'>) => {
@@ -355,10 +356,11 @@ const FLOW_ALLOC_ROUNDS = 24;
 const DENSE_COMMUTE_SITES = 4_000;
 const commuteWorkers = (b: Building, residents: number, nursery?: number) => Math.round(residents*workforceShareOf(b, nursery));
 
-export function hasDenseCommuteSites(city: City, access: Int32Array, residents: (b: Building) => number) {
- if (city.buildings.size*2 < DENSE_COMMUTE_SITES) return false;
- const nursery = nurseryCoverage(city);
+export function hasDenseCommuteSites(city: City, access: Int32Array, residents: (b: Building) => number, publicWorks?: ReadonlyMap<number, PublicWork>, nursery?: ReadonlyMap<number, number>) {
+ if (city.buildings.size*2+(publicWorks?.size ?? 0) < DENSE_COMMUTE_SITES) return false;
+ nursery ??= nurseryCoverage(city);
  let count = 0;
+ if (publicWorks) for (const w of publicWorks.values()) if (w.jobs && w.road >= 0) count++;
  for (const b of city.buildings.values()) {
   const z = ZONE_OF[b.kind];
   if (!z || buildingAccess(city, b, access) < 0) continue;
@@ -369,6 +371,7 @@ export function hasDenseCommuteSites(city: City, access: Int32Array, residents: 
  return false;
 }
 type Home = { id: number; a: number; routeAt: number; workers: number; left: number; comp: number; minutes: number; commuting: number; internal: number; bus: number; by: number[]; wealth: WealthTier; edu: number; tech: number; captive: number; parking: number; transitFare: number; places?: Map<number, Workplace> };
+const qualifiedCount = (h: Home) => h.by[7]+h.by[QUALIFIED_PUBLIC_JOB];
 type Keep = { h: Home; w: Work; n: number };
 type Work = { id: number; a: number; jobs: number; left: number; z: number; parking: number };
 function siftClaims(homes: Home[], i: number, compare: (a: Home, b: Home) => number) {
@@ -381,8 +384,8 @@ function siftClaims(homes: Home[], i: number, compare: (a: Home, b: Home) => num
  homes[i] = home;
 }
 type PricedHome = { id: number; minutes: number };
-type PathPrice = { tiles: number[]; home: PricedHome; people: number; trip?: Trip & { minutes: number } };
-type RidePrice = { home: PricedHome; people: number; trip: TransitTrip };
+type PathPrice = { tiles: number[]; home: PricedHome; people: number; trip?: Trip & { minutes: number }; workplace?: Workplace };
+type RidePrice = { home: PricedHome; people: number; trip: TransitTrip; workplace?: Workplace };
 export type CommutePricing = {
  flow: Float32Array; rideCost?: Float32Array;
  paths: [home: number, people: number, trip: number, tiles: number[]][];
@@ -392,10 +395,14 @@ class FinalCommutes {
  private readonly paths: PathPrice[] = [];
  private pathTiles = 0;
  constructor(readonly modeledFlow: Float32Array, private readonly rides: RidePrice[] = []) {}
- add(home: Home, people: number, route: Route, tiles?: Uint32Array, trip?: Trip & { minutes: number }) {
+ add(home: Home, people: number, route: Route, tiles?: Uint32Array, trip?: Trip & { minutes: number }, workplace?: Workplace, load?: Float32Array) {
   const path: number[] = [];
-  for (let i = home.routeAt; i >= 0; i = route.next[i]) path.push(tiles ? tiles[i] : i);
-  this.addPath({ tiles: path, home, people, trip });
+  for (let i = home.routeAt; i >= 0; i = route.next[i]) {
+   const tile = tiles ? tiles[i] : i;
+   path.push(tile);
+   if (load) load[tile] += people;
+  }
+  this.addPath({ tiles: path, home, people, trip, workplace });
  }
  private addPath(path: PathPrice) {
   this.paths.push(path);
@@ -414,6 +421,16 @@ class FinalCommutes {
   for (const [id, people, trip] of saved.rides) this.rides.push({ home: homes.get(id)!, people, trip });
  }
  boardedTrips() { return new Set(this.rides.map(r => r.trip)); }
+ adjust(costDelta: Float32Array) {
+  for (const { tiles, home, people, trip, workplace } of this.paths) {
+   let distance = 0;
+   for (let i = 1; i < tiles.length; i++) distance += costDelta[tiles[i]];
+   const minutes = distance*MINUTES_PER_TILE;
+   home.minutes += minutes*people;
+   if (workplace) workplace.minutes += minutes*people;
+   if (trip) trip.minutes += minutes*people/trip.n;
+  }
+ }
  settle(cost: Float32Array) {
   for (const { tiles, home, people, trip } of this.paths) {
    let distance = 0;
@@ -519,16 +536,64 @@ export function restoreCommutePricing(city: City, plan: TransitPlan, traffic: Tr
  const seats = saved.rideCost ? new Seats(plan, saved.rideCost, city.roads, undefined, false) : undefined;
  return commuteRepricer(city, lane, ramp, actual, [...homes.values()], trips, seats, saved.rideCost);
 }
-function groupWorkplaces(works: Work[]) {
- const mixed = new Map<number, Work>(), byTile = new Map<number, Work[]>();
+function groupWorkplaces(works: Work[], includePublic = false) {
+ const mixed = new Map<number, Work>(), byTile = new Map<number, Work[]>(),
+  privateOnly = new Map<number, Work[]>(), publicOnly = new Map<number, Work[]>();
  let hasTech = false;
  for (const w of works) {
   if (w.z === 6) mixed.set(w.id, w);
   if (w.a < 0) continue;
-  if (w.z === 7) hasTech = true;
+  if (qualifiedJob(w.z)) hasTech = true;
   const l = byTile.get(w.a); if (l) l.push(w); else byTile.set(w.a, [w]);
+  if (includePublic) {
+   const group = w.z < PUBLIC_JOB ? privateOnly : publicOnly;
+   const entries = group.get(w.a); if (entries) entries.push(w); else group.set(w.a, [w]);
+  }
  }
- return { mixed, byTile, hasTech };
+ return { mixed, byTile, privateOnly, publicOnly, hasTech };
+}
+
+function vacancyFrontier(graph: RoutingGraph, cost: Float32Array, from: number, bucketed: boolean, sites: ReadonlyMap<number, Work[]>) {
+ const { levels, offsets, edges, tiles } = graph;
+ const route = routeScratch(levels.length, bucketed), prev = new Int32Array(levels.length);
+ const { dist, next, src, walk, heap } = route;
+ const result = { ...route, dist: new Float64Array(levels.length) };
+ const tied = new Uint8Array(levels.length);
+ const vacancies: number[] = [];
+ dist.fill(Infinity); dist[from] = 0; prev[from] = -1;
+ heap.push(0, from);
+ return (open: ReadonlySet<number>) => {
+  let at = vacancies.find(i => open.has(tiles![i]));
+  while (heap.size) {
+   const i = heap.pop(), d = heap.key;
+   if (at !== undefined && d > dist[at]) {
+    heap.push(d, i);
+    break;
+   }
+   if (d > dist[i]) continue;
+   for (let k = offsets[i]; k < offsets[i+1]; k++) {
+    const j = edges[k], c = d+cost[j];
+    if (c < dist[j]) { dist[j] = c; prev[j] = i; tied[j] = tied[i]; heap.push(c, j); }
+    else if (c === dist[j]) tied[j] = 1;
+   }
+   if (sites.has(tiles![i])) {
+    vacancies.push(i);
+    if (at === undefined && open.has(tiles![i])) at = i;
+   }
+  }
+  if (at === undefined) return;
+  if (tied[at] || vacancies.some(i => i !== at && dist[i] === dist[at] && open.has(tiles![i]))) return null;
+  src[from] = at;
+  let walking = Number(levels[at] === 4);
+  next[at] = -1;
+  for (let i = at; prev[i] >= 0; i = prev[i]) {
+   next[prev[i]] = i;
+   walking ||= Number(levels[prev[i]] === 4);
+  }
+  walk[from] = walking;
+  result.dist[from] = dist[at];
+  return result;
+ };
 }
 
 // Fill jobs on the given travel costs. Deterministic: homes are visited by building id; each round every unfilled workplace
@@ -537,19 +602,26 @@ function groupWorkplaces(works: Work[]) {
 // A home claims one workplace per round, so a big home among many small shops needs many rounds: maxRounds caps that only for
 // the approximate congestion rounds, never for the final count (a cap there would call reachable open jobs "no job").
 // seats: bus lines with room (#57); commuters who board leave the road flow and the vehicle trips.
-function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Home[], works: Work[], { mixed, byTile, hasTech }: ReturnType<typeof groupWorkplaces>, comp: Int32Array, pass: { flow: Float32Array; modeledCars: Uint8Array } | null, scratch: RouteScratch, altScratch: () => RouteScratch, maxRounds = Infinity, seats: Seats | null = null, actual?: FinalCommutes, unmodeled?: UnmodeledCommutes, rides?: RidePrice[], stopWalks?: Map<number, Trip>, keeps?: ReadonlyMap<number, Keep[]>, keepRoutes?: KeepScratch) {
+function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Home[], works: Work[], { mixed, byTile, privateOnly, publicOnly, hasTech }: ReturnType<typeof groupWorkplaces>, comp: Int32Array, pass: { flow: Float32Array; modeledCars: Uint8Array; retainedPublic: readonly Keep[] } | null, scratch: RouteScratch, altScratch: () => RouteScratch, maxRounds = Infinity, seats: Seats | null = null, actual?: FinalCommutes, unmodeled?: UnmodeledCommutes, rides?: RidePrice[], stopWalks?: Map<number, Trip>, keeps?: ReadonlyMap<number, Keep[]>, keepRoutes?: KeepScratch, publicFlow?: Float32Array) {
  const tiles = graph.tiles, bucketed = scratch.heap instanceof CostBuckets;
  const routeCost = routeCosts(graph, cost, bucketed);
- for (const h of homes) { h.left = h.workers; h.minutes = 0; h.commuting = 0; h.internal = 0; h.bus = 0; h.transitFare = 0; h.by.fill(0); h.places = pass ? undefined : new Map(); }
+ for (const h of homes) {
+  h.left = h.workers; h.by.fill(0);
+  if (!pass) { h.minutes = 0; h.commuting = 0; h.internal = 0; h.bus = 0; h.transitFare = 0; }
+ }
  // The final pass records each home's workplaces with the minutes they took.
  const note = (h: Home, id: number, z: number, people: number, minutes: number) => {
   const p = h.places?.get(id);
-  if (p) { p.n += people; p.minutes += minutes; } else h.places?.set(id, { id, z, n: people, minutes });
+  if (p) { p.n += people; p.minutes += minutes; return p; }
+  const place = { id, z, n: people, minutes };
+  (h.places ??= new Map()).set(id, place);
+  return place;
  };
  const boardHome = (h: Home, to: number, ride: NonNullable<ReturnType<Seats['board']>>, w: Work) => {
-  note(h, w.id, w.z, ride.n, ride.minutes*ride.n);
+  if (pass) return;
+  const workplace = note(h, w.id, w.z, ride.n, ride.minutes*ride.n);
   const trip = rides || stopWalks ? seats!.trip(h.a, to)! : undefined;
-  if (trip) rides?.push({ home: h, people: ride.n, trip });
+  if (trip) rides?.push({ home: h, people: ride.n, trip, workplace });
   if (stopWalks && trip?.legs) {
    const stop = seats!.plan.lines[ride.line].stopRoad[trip.legs[0]];
    addStopWalk(stopWalks, city.roads.length, h.a, stop, ride.n);
@@ -559,13 +631,28 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
  };
  const trips = new Map<number, Trip & { minutes: number }>(), walks = new Map<number, Trip>();
  for (const w of works) w.left = w.jobs;
- if (mixed.size) for (const h of homes) { const own = mixed.get(h.id); if (own && h.left) { const t = Math.min(own.left, h.left); h.left -= t; h.internal = t; h.by[6] += t; own.left -= t; note(h, h.id, 6, t, t*BASE_COMMUTE); } }
+ if (mixed.size) for (const h of homes) { const own = mixed.get(h.id); if (own && h.left) { const t = Math.min(own.left, h.left); h.left -= t; h.by[6] += t; own.left -= t; if (!pass) { h.internal = t; note(h, h.id, 6, t, t*BASE_COMMUTE); } } }
+ if (pass) for (const { h, w, n } of pass.retainedPublic) {
+  h.left -= n;
+  h.by[w.z] += n;
+ }
  const commit = (h: Home, w: Work, s: number, r: Route, t: number) => {
-  w.left -= t; h.left -= t; h.commuting += t; h.by[w.z] += t;
+  w.left -= t; h.left -= t; h.by[w.z] += t;
   const parking = Math.max(h.parking, w.parking);
   const distance = r.dist[h.routeAt], bus = seats?.board(h.a, s, t, distance, h.wealth, h.captive, parking), drive = t-(bus?.n ?? 0);
+  if (pass) {
+   if (drive && !r.walk[h.routeAt]) {
+    for (let x = h.routeAt; x >= 0; x = r.next[x]) {
+     const i = tiles ? tiles[x] : x;
+     pass.flow[i] += drive;
+     pass.modeledCars[i] = 1;
+    }
+   }
+   return;
+  }
+  h.commuting += t;
   let pricedDistance = distance;
-  if (!pass && bucketed && drive) {
+  if (bucketed && drive) {
    pricedDistance = 0;
    for (let x = r.next[h.routeAt]; x >= 0; x = r.next[x]) pricedDistance += cost[tiles![x]];
   }
@@ -573,43 +660,40 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
   h.minutes += minutes*drive;
   if (bus) boardHome(h, s, bus, w);
   if (!drive) return;
-  note(h, w.id, w.z, drive, minutes*drive);
+  const workplace = note(h, w.id, w.z, drive, minutes*drive);
   if (r.walk[h.routeAt]) {
-   if (!pass) {
-    const key = h.a*city.roads.length+s, walk = walks.get(key);
-    if (walk) walk.n += drive; else walks.set(key, { from: h.a, to: s, n: drive });
-    actual?.add(h, drive, r, tiles);
-    unmodeled?.add(h, drive, r, tiles);
-   }
+   const key = h.a*city.roads.length+s, walk = walks.get(key);
+   if (walk) walk.n += drive; else walks.set(key, { from: h.a, to: s, n: drive });
+   actual?.add(h, drive, r, tiles, undefined, workplace);
+   if (w.z < PUBLIC_JOB) unmodeled?.add(h, drive, r, tiles);
    return;
   }
-  if (pass) {
-   for (let x = h.routeAt; x >= 0; x = r.next[x]) {
-    const i = tiles ? tiles[x] : x;
-    pass.flow[i] += drive;
-    pass.modeledCars[i] = 1;
-   }
-  } else {
-   const key = h.a*city.roads.length+s;
-   let trip = trips.get(key);
-   if (trip) trip.n += drive;
-   else trips.set(key, trip = { from: h.a, to: s, n: drive, minutes });
-   actual?.add(h, drive, r, tiles, trip);
-   unmodeled?.add(h, drive, r, tiles, trip);
-  }
+  const key = h.a*city.roads.length+s;
+  let trip = trips.get(key);
+  if (trip) trip.n += drive;
+  else trips.set(key, trip = { from: h.a, to: s, n: drive, minutes });
+  actual?.add(h, drive, r, tiles, trip, workplace, w.z >= PUBLIC_JOB ? publicFlow : undefined);
+  if (w.z < PUBLIC_JOB) unmodeled?.add(h, drive, r, tiles, trip);
  };
  // Workers keep yesterday's workplaces first (#355); only the rest look for the nearest open job below.
  if (keeps && keepRoutes) for (const [s, list] of keeps) {
   const r = towardWorkplace(city, graph, routeCost, s, list, keepRoutes);
   for (const { h, w, n } of list) {
    if (!isFinite(r.dist[h.routeAt])) continue;
-   const t = Math.min(n, w.left, h.left, w.z === 7 ? h.tech-h.by[7] : Infinity);
+   const t = Math.min(n, w.left, h.left, qualifiedJob(w.z) ? h.tech-qualifiedCount(h) : Infinity);
    if (t > 0) commit(h, w, s, r, t);
   }
  }
- const tileLeft = (entries: Work[]) => { let left = 0; for (const w of entries) left += w.left; return left > 0; };
+ const tileLeft = (entries: Work[]) => entries.some(w => w.left > 0);
  const activeHomes = homes.filter(h => h.left > 0 && h.a >= 0);
  let activeTiles = [...byTile.keys()], sources: number[] = [];
+ const privateNetworks = new Set<number>(), ordinaryNetworks = new Set<number>();
+ const openWorks = new Map<number, Work[]>();
+ const frontiers = new Map<number, ReturnType<typeof vacancyFrontier>>();
+ const publicJobs = publicOnly.size > 0;
+ const connectedByTransit = seats?.plan.lines.some(l => l.ok && (l.kind === 'ferry' || l.kind === 'metro')) &&
+  seats.plan.lines.some(l => l.ok && l.stopRoad.some(a => comp[a] !== comp[l.stopRoad[0]]));
+ const fill = (phase: 'road' | 'private' | 'public') => {
  const wanted = scratch.wanted;
  let round = 0;
  for (; round < maxRounds; round++) {
@@ -619,35 +703,78 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
   if (!sources.length) break;
   [activeTiles, sources] = [sources, activeTiles];
   wanted.fill(0);
-  let pending = 0, capped = false;
+  let pending = 0, limited = false, eligible = false;
   for (const h of activeHomes) {
    if (!wanted[h.routeAt]) { wanted[h.routeAt] = 1; pending++; }
-   if (hasTech && h.by[7] >= h.tech) capped = true;
+   if (hasTech && qualifiedCount(h) >= h.tech) limited = true;
+   else eligible = true;
   }
-  const route = towardJobsOn(city, graph, routeCost, activeTiles, wanted, pending, scratch);
-  const otherSources = capped ? activeTiles.filter(a => byTile.get(a)!.some(w => w.z !== 7 && w.left > 0)) : activeTiles;
-  const otherRoute = otherSources.length === activeTiles.length ? route : towardJobsOn(city, graph, routeCost, otherSources, wanted, pending, altScratch()), claims = new Map<number, Home[]>();
-  const routeOf = otherRoute === route ? (_h: Home) => route : (h: Home) => h.by[7] < h.tech ? route : otherRoute;
-  for (const h of activeHomes) {
-   const r = routeOf(h);
-   if (isFinite(r.dist[h.routeAt])) {
-    const src = r.src[h.routeAt], s = tiles ? tiles[src] : src, l = claims.get(s);
-    if (l) l.push(h); else claims.set(s, [h]);
+  privateNetworks.clear(); ordinaryNetworks.clear(); openWorks.clear();
+  let selected = activeTiles, ordinary = activeTiles;
+  if (publicJobs && phase !== 'public') for (const a of activeTiles) {
+   const entries = privateOnly.get(a);
+   if (!entries) continue;
+   if (tileLeft(entries)) privateNetworks.add(comp[a]);
+   if (limited && entries.some(w => !qualifiedJob(w.z) && w.left > 0)) ordinaryNetworks.add(comp[a]);
+  }
+  if (publicJobs) {
+   selected = []; ordinary = [];
+   for (const a of activeTiles) {
+    const entries = byTile.get(a)!;
+    const priv = phase === 'private' || (phase === 'road' && privateNetworks.has(comp[a]));
+    const ordinaryPriv = phase === 'private' || (phase === 'road' && ordinaryNetworks.has(comp[a]));
+    const open = (priv ? privateOnly : publicOnly).get(a);
+    if (open && tileLeft(open)) { selected.push(a); openWorks.set(a, open); }
+    if (limited && entries.some(w => (w.z < PUBLIC_JOB) === ordinaryPriv && !qualifiedJob(w.z) && w.left > 0)) ordinary.push(a);
+   }
+  } else if (limited) ordinary = activeTiles.filter(a => byTile.get(a)!.some(w => !qualifiedJob(w.z) && w.left > 0));
+  if (!selected.length && !ordinary.length) break;
+  let cached = !!tiles && publicJobs && pending <= 12 && (phase === 'public' || (phase === 'road' && !privateNetworks.size));
+  const cachedRoutes = new Map<Home, RouteScratch>();
+  const useOrdinary = (h: Home) => limited && qualifiedCount(h) >= h.tech;
+  if (cached) {
+   const open = new Set(selected), openOrdinary = new Set(ordinary);
+   for (const h of activeHomes) {
+    const key = h.routeAt*2+Number(useOrdinary(h));
+    let search = frontiers.get(key);
+    if (!search) { search = vacancyFrontier(graph, routeCost, h.routeAt, bucketed, publicOnly); frontiers.set(key, search); }
+    const r = search(useOrdinary(h) ? openOrdinary : open);
+    if (r === null) { cached = false; break; }
+    if (r) cachedRoutes.set(h, r);
    }
   }
-  if (!claims.size) break;
+  const route = cached ? scratch : towardJobsOn(city, graph, routeCost, eligible ? selected : ordinary, wanted, pending, scratch);
+  const otherRoute = cached || !eligible || !limited || (!publicJobs && ordinary.length === selected.length) ||
+   (ordinary.length === selected.length && ordinary.every((a, i) => a === selected[i] && (ordinaryNetworks.has(comp[a]) === privateNetworks.has(comp[a]) || phase !== 'road'))) ? route :
+   towardJobsOn(city, graph, routeCost, ordinary, wanted, pending, altScratch());
+  const claims = new Map<number, Home[]>(), otherClaims = new Map<number, Home[]>();
+  const routeOf = (h: Home) => cached ? cachedRoutes.get(h) : useOrdinary(h) ? otherRoute : route;
+  for (const h of activeHomes) {
+   const r = routeOf(h);
+   if (r && isFinite(r.dist[h.routeAt])) {
+    const src = r.src[h.routeAt], s = tiles ? tiles[src] : src;
+    const split = publicJobs && phase === 'road' && privateNetworks.has(comp[s]) !== ordinaryNetworks.has(comp[s]);
+    const group = split && useOrdinary(h) ? otherClaims : claims, l = group.get(s);
+    if (l) l.push(h); else group.set(s, [h]);
+   }
+  }
+  if (!claims.size && !otherClaims.size) break;
   let filledNow = 0;
-  for (const [s, list] of claims) {
-   const worksHere = byTile.get(s)!;
-   const routes = otherRoute === route ? null : new Map(list.map(h => [h.id, routeOf(h)]));
-   const byDistance = (p: Home, q: Home) => (routes?.get(p.id) ?? route).dist[p.routeAt]-(routes?.get(q.id) ?? route).dist[q.routeAt] || p.id-q.id;
-   const educated = hasTech && worksHere.some(w => w.z === 7 && w.left > 0) ? [...list].sort((p, q) => Math.floor(q.edu*10)-Math.floor(p.edu*10) || byDistance(p, q)) : null;
+  const hiringPrivate = otherClaims.size ? new Set<number>() : undefined;
+  for (const group of [claims, otherClaims]) for (const [s, list] of group) {
+   if (group === otherClaims && hiringPrivate?.has(comp[s])) continue;
+   const worksHere = !publicJobs ? byTile.get(s)! : group === claims ? openWorks.get(s)! :
+    (ordinaryNetworks.has(comp[s]) ? privateOnly : publicOnly).get(s)!;
+   const routes = otherRoute === route && !cached ? null : new Map(list.map(h => [h, routeOf(h)]));
+   const byDistance = (p: Home, q: Home) => (routes?.get(p) ?? route).dist[p.routeAt]-(routes?.get(q) ?? route).dist[q.routeAt] || p.id-q.id;
+   const educated = hasTech && worksHere.some(w => qualifiedJob(w.z) && w.left > 0) ? [...list].sort((p, q) => Math.floor(q.edu*10)-Math.floor(p.edu*10) || byDistance(p, q)) : null;
    const assign = (h: Home, w: Work) => {
      const room = w.left; if (!room || !h.left) return;
-     const t = Math.min(room, h.left, w.z === 7 ? h.tech-h.by[7] : Infinity); if (t <= 0) return;
-     commit(h, w, s, routes?.get(h.id) ?? route, t); filledNow += t;
+     const t = Math.min(room, h.left, qualifiedJob(w.z) ? h.tech-qualifiedCount(h) : Infinity); if (t <= 0) return;
+     commit(h, w, s, routes?.get(h) ?? route, t); filledNow += t;
+     if (hiringPrivate && w.z < PUBLIC_JOB) hiringPrivate.add(comp[s]);
    };
-   if (worksHere.length === 1 && worksHere[0].z !== 7 && list.length >= 16) {
+   if (worksHere.length === 1 && !qualifiedJob(worksHere[0].z) && list.length >= 16) {
     const work = worksHere[0];
     for (let i = (list.length>>1)-1; i >= 0; i--) siftClaims(list, i, byDistance);
     while (work.left > 0 && list.length) {
@@ -658,8 +785,8 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
     }
    } else {
     list.sort(byDistance);
-    if (educated) for (const w of worksHere) if (w.z === 7) for (const h of educated) assign(h, w);
-    for (const h of list) for (const w of worksHere) if (w.z !== 7) assign(h, w);
+    if (educated) for (const w of worksHere) if (qualifiedJob(w.z)) for (const h of educated) assign(h, w);
+    for (const h of list) for (const w of worksHere) if (!qualifiedJob(w.z)) assign(h, w);
    }
   }
   if (!filledNow) break;
@@ -667,11 +794,14 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
   for (const h of activeHomes) if (h.left > 0) activeHomes[keep++] = h;
   activeHomes.length = keep;
  }
- if (seats?.plan.lines.some(l => l.ok && (l.kind === 'ferry' || l.kind === 'metro'))) {
+ return round === maxRounds && activeHomes.length > 0 && activeTiles.some(a => tileLeft(byTile.get(a)!));
+ };
+ const cross = (byTile: ReadonlyMap<number, Work[]>) => {
+ if (seats && connectedByTransit) {
   const claims: { h: Home; a: number; minutes: number }[] = [];
   for (const h of homes) {
-   if (h.a < 0 || !h.left || h.by[7] >= h.tech) continue;
-   const targets = [...byTile.keys()].filter(a => comp[a] !== h.comp && byTile.get(a)!.some(w => w.z === 7 && w.left > 0))
+   if (h.a < 0 || !h.left || qualifiedCount(h) >= h.tech) continue;
+   const targets = [...byTile.keys()].filter(a => comp[a] !== h.comp && byTile.get(a)!.some(w => qualifiedJob(w.z) && w.left > 0))
     .map(a => ({ a, trip: seats.trip(h.a, a) })).filter(t => t.trip)
     .sort((a, b) => a.trip!.minutes-b.trip!.minutes || a.a-b.a);
    for (const target of targets) {
@@ -680,11 +810,11 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
   }
   claims.sort((p, q) => Math.floor(q.h.edu*10)-Math.floor(p.h.edu*10) || p.minutes-q.minutes || p.h.id-q.h.id || p.a-q.a);
   for (const { h, a } of claims) for (const w of byTile.get(a)!) {
-   if (w.z !== 7) continue;
+   if (!qualifiedJob(w.z)) continue;
    while (true) {
-    const count = Math.min(w.left, h.left, h.tech-h.by[7]); if (count <= 0) break;
+    const count = Math.min(w.left, h.left, h.tech-qualifiedCount(h)); if (count <= 0) break;
     const bus = seats.board(h.a, a, count, Infinity, h.wealth, h.captive); if (!bus) break;
-    w.left -= bus.n; h.left -= bus.n; h.commuting += bus.n; h.by[7] += bus.n;
+    w.left -= bus.n; h.left -= bus.n; h.commuting += bus.n; h.by[w.z] += bus.n;
     boardHome(h, a, bus, w);
    }
   }
@@ -694,7 +824,7 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
     .map(a => ({ a, trip: seats.trip(h.a, a) })).filter(t => t.trip)
     .sort((a, b) => a.trip!.minutes-b.trip!.minutes || a.a-b.a);
    for (const { a } of targets) for (const w of byTile.get(a)!) {
-    if (w.z === 7) continue;
+    if (qualifiedJob(w.z)) continue;
     const room = w.left; if (!room || !h.left) continue;
     const bus = seats.board(h.a, a, Math.min(room, h.left), Infinity, h.wealth, h.captive); if (!bus) continue;
     w.left -= bus.n; h.left -= bus.n; h.commuting += bus.n; h.by[w.z] += bus.n;
@@ -702,10 +832,25 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
    }
   }
  }
- const filled = new Map<number, number>(); if (!pass) for (const w of works) filled.set(w.id, w.jobs-w.left);
+ };
+ let capped = fill(publicJobs && connectedByTransit ? 'private' : 'road');
+ if (connectedByTransit) {
+  cross(publicJobs ? privateOnly : byTile);
+  if (publicJobs && !capped) {
+   let left = 0;
+   for (const h of activeHomes) if (h.left > 0) activeHomes[left++] = h;
+   activeHomes.length = left;
+   capped = fill('public');
+   cross(publicOnly);
+  }
+ }
+ const filled = new Map<number, number>();
  // Which road networks have any workplace on them at all (open or full): without one, jobless workers are cut off, not short of jobs.
- const served = new Set<number>(); if (!pass) for (const w of works) if (w.a >= 0) served.add(comp[w.a]);
- const capped = round === maxRounds && activeHomes.length > 0 && activeTiles.some(a => tileLeft(byTile.get(a)!));
+ const served = new Set<number>();
+ if (!pass) for (const w of works) {
+  filled.set(w.id, w.jobs-w.left);
+  if (w.a >= 0) served.add(comp[w.a]);
+ }
  return { trips: [...trips.values()], walks: [...walks.values()], filled, served, capped };
 }
 // Residents per building and job supply per workplace are passed in so the sim's occupancy drives the volumes.
@@ -723,15 +868,18 @@ function addStopWalk(walks: Map<number, Trip>, size: number, from: number, to: n
 // day, a few long commuters let go of their job when an open one is clearly nearer or pays more; they look again with the
 // workers who have none.
 function keptJobs(homes: Home[], works: Work[], fixed: FixedJobs, comp: Int32Array, city: City, graph: RoutingGraph, cost: Float32Array, scratch: RouteScratch) {
- const byId = new Map(works.map(w => [w.id, w])), room = new Map(works.map(w => [w.id, w.jobs]));
+ if (!fixed.prior.size) return new Map<number, Keep[]>();
+ const byId = new Map<number, Work>(), room = new Map<number, number>();
+ for (const w of works) { byId.set(w.id, w); room.set(w.id, w.jobs); }
  const free = new Map<Home, number>(), tech = new Map<Home, number>(), claims: (Keep & { minutes: number })[] = [];
  for (const h of homes) {
   let left = h.workers;
   const own = byId.get(h.id);
   if (own?.z === 6) { const t = Math.min(room.get(own.id)!, left); left -= t; room.set(own.id, room.get(own.id)!-t); }
+  const prior = fixed.prior.get(h.id);
+  if (h.a < 0 || !prior?.length) continue;
   free.set(h, left);
-  if (h.a < 0) continue;
-  for (const p of fixed.prior.get(h.id) ?? []) {
+  for (const p of prior) {
    const w = byId.get(p.id);
    if (p.id !== h.id && w && w.z === p.z && w.a >= 0 && comp[w.a] === h.comp) claims.push({ h, w, n: p.n, minutes: p.minutes });
   }
@@ -739,10 +887,10 @@ function keptJobs(homes: Home[], works: Work[], fixed: FixedJobs, comp: Int32Arr
  claims.sort((p, q) => p.minutes-q.minutes || p.h.id-q.h.id || p.w.id-q.w.id);
  const kept: typeof claims = [];
  for (const c of claims) {
-  const t = Math.min(c.n, free.get(c.h)!, room.get(c.w.id)!, c.w.z === 7 ? c.h.tech-(tech.get(c.h) ?? 0) : Infinity);
+  const t = Math.min(c.n, free.get(c.h)!, room.get(c.w.id)!, qualifiedJob(c.w.z) ? c.h.tech-(tech.get(c.h) ?? 0) : Infinity);
   if (t <= 0) continue;
   free.set(c.h, free.get(c.h)!-t); room.set(c.w.id, room.get(c.w.id)!-t);
-  if (c.w.z === 7) tech.set(c.h, (tech.get(c.h) ?? 0)+t);
+  if (qualifiedJob(c.w.z)) tech.set(c.h, (tech.get(c.h) ?? 0)+t);
   kept.push({ ...c, n: t });
  }
  const total = kept.reduce((sum, k) => sum+k.n, 0);
@@ -765,27 +913,27 @@ function keptJobs(homes: Home[], works: Work[], fixed: FixedJobs, comp: Int32Arr
    const { r, open } = found, d = r.dist[k.h.routeAt];
    if (!isFinite(d) || k.n <= 0) return;
    const minutes = BASE_COMMUTE+d*MINUTES_PER_TILE, at = graph.tiles ? graph.tiles[r.src[k.h.routeAt]] : r.src[k.h.routeAt];
-   const headroom = k.h.tech-(tech.get(k.h) ?? 0)+(k.w.z === 7 ? k.n : 0);
-   const w = open.get(at)!.filter(w => w !== k.w && room.get(w.id)! > 0 && (w.z !== 7 || headroom > 0) && ok(w, minutes))
+   const headroom = k.h.tech-(tech.get(k.h) ?? 0)+(qualifiedJob(k.w.z) ? k.n : 0);
+   const w = open.get(at)!.filter(w => w !== k.w && room.get(w.id)! > 0 && (!qualifiedJob(w.z) || headroom > 0) && ok(w, minutes))
     .sort((p, q) => pay(q.z)-pay(p.z) || p.id-q.id)[0];
    if (!w) return;
-   const t = Math.min(k.n, quota, room.get(w.id)!, w.z === 7 ? headroom : Infinity);
+   const t = Math.min(k.n, quota, room.get(w.id)!, qualifiedJob(w.z) ? headroom : Infinity);
    if (t <= 0) return;
    k.n -= t; quota -= t;
    room.set(k.w.id, room.get(k.w.id)!+t); room.set(w.id, room.get(w.id)!-t);
-   if (k.w.z === 7) tech.set(k.h, tech.get(k.h)!-t);
-   if (w.z === 7) tech.set(k.h, (tech.get(k.h) ?? 0)+t);
+   if (qualifiedJob(k.w.z)) tech.set(k.h, tech.get(k.h)!-t);
+   if (qualifiedJob(w.z)) tech.set(k.h, (tech.get(k.h) ?? 0)+t);
    kept.push({ h: k.h, w, n: t, minutes });
   };
   // Long commuters first, longest first: a job clearly nearer, or one that pays more without being farther.
   const long = kept.filter(k => k.minutes > JOB_SWITCH.long).sort((p, q) => q.minutes-p.minutes || p.h.id-q.h.id || p.w.id-q.w.id);
-  const near = search(() => true, long);
+  const near = search(w => w.z < PUBLIC_JOB, long);
   if (near) for (const k of long) {
    if (quota <= 0) break;
    change(k, near, (w, minutes) => minutes <= k.minutes-JOB_SWITCH.closer || (pay(w.z) > pay(k.w.z) && minutes <= k.minutes));
   }
   // Then workers with schooling to spare move up to an open technology job no farther away.
-  const who = kept.filter(k => k.n > 0 && k.w.z !== 7 && pay(k.w.z) < pay(7) && k.h.tech > (tech.get(k.h) ?? 0));
+  const who = kept.filter(k => k.n > 0 && !qualifiedJob(k.w.z) && pay(k.w.z) < pay(7) && k.h.tech > (tech.get(k.h) ?? 0));
   const found = quota > 0 ? search(w => w.z === 7, who) : null;
   if (found) for (const k of who) {
    if (quota <= 0) break;
@@ -797,9 +945,11 @@ function keptJobs(homes: Home[], works: Work[], fixed: FixedJobs, comp: Int32Arr
  return byTile;
 }
 
-export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf, comp = roadComponents(city), transit?: TransitPlan, base?: Float32Array, visitors: Trip[] = [], fare?: Funding['fare'], reuse?: { reprice?: TrafficReprice }, dense?: boolean, fixed?: FixedJobs): Traffic {
+export const sameTrips = (a: Trip[], b: Trip[]) => a.length === b.length &&
+ a.every((t, i) => t.from === b[i].from && t.to === b[i].to && t.n === b[i].n);
+
+export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf, comp = roadComponents(city), transit?: TransitPlan, base?: Float32Array, visitors: Trip[] = [], fare?: Funding['fare'], reuse?: { reprice?: TrafficReprice }, dense?: boolean, fixed?: FixedJobs, publicWorks?: ReadonlyMap<number, PublicWork>, nursery = nurseryCoverage(city), settleVisitors?: (filled: ReadonlyMap<number, number>) => Trip[]): Traffic {
  const n = city.size, N = n*n, homes: Home[] = [], works: Work[] = [];
- const nursery = nurseryCoverage(city);
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  let supply = 0, roadOnly = true, commuteSites = 0;
  for (const id of ids) {
@@ -807,10 +957,18 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
   const a = buildingAccess(city, b, access);
   if (a >= 0 && !city.roads[a]) roadOnly = false;
   const p = parkingPenalty(b);
-  if (housesPeople(z)) { const w = commuteWorkers(b, residents(b), nursery.get(b.y*n+b.x)), tier = wealthTierOf(b); if (w > 0) { const edu = educationOf(b); homes.push({ id, a, routeAt: a, workers: w, left: w, comp: a >= 0 ? comp[a] : -1, minutes: 0, commuting: 0, internal: 0, bus: 0, by: new Array(10).fill(0), wealth: tier, edu, tech: techWorkers(w, edu), captive: captiveTransitShare(readAge(b), tier), parking: p, transitFare: 0 }); if (a >= 0) commuteSites++; } }
+  if (housesPeople(z)) { const w = commuteWorkers(b, residents(b), nursery.get(b.y*n+b.x)), tier = wealthTierOf(b); if (w > 0) { const edu = educationOf(b); homes.push({ id, a, routeAt: a, workers: w, left: w, comp: a >= 0 ? comp[a] : -1, minutes: 0, commuting: 0, internal: 0, bus: 0, by: new Array(JOB_BUCKETS).fill(0), wealth: tier, edu, tech: techWorkers(w, edu), captive: captiveTransitShare(readAge(b), tier), parking: p, transitFare: 0 }); if (a >= 0) commuteSites++; } }
   if (offersJobs(z)) { const j = Math.max(0, Math.round(jobs(b))); supply += j; if (j > 0) { works.push({ id, a, jobs: j, left: j, z, parking: p }); if (a >= 0) commuteSites++; } }
  }
- const workplaces = groupWorkplaces(works);
+ if (publicWorks?.size) {
+  for (const { id, z, jobs, road: a } of publicWorks.values()) {
+   if (!jobs) continue;
+   supply += jobs; works.push({ id, z, jobs, a, left: jobs, parking: 0 });
+   if (a >= 0) { commuteSites++; if (!city.roads[a]) roadOnly = false; }
+  }
+  works.sort((a, b) => a.id-b.id);
+ }
+ const workplaces = groupWorkplaces(works, !!publicWorks?.size);
  const grid = roadAdjacency(city), graph = roadOnly ? compactRoads(grid) : grid;
  if (graph.index) for (const h of homes) if (h.a >= 0) h.routeAt = graph.index[h.a];
  const bucketed = (dense ?? commuteSites >= DENSE_COMMUTE_SITES) && !!graph.tiles;
@@ -818,11 +976,11 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  let alt: RouteScratch | undefined, localVisitors: RouteScratch | undefined;
  const altScratch = () => alt ??= routeScratch(graph.levels.length, bucketed);
  const visitorCars: Trip[] = [];
- const carryVisitors = (seats: Seats | null, cost: Float32Array, flow: Float32Array | null, capture = false) => {
-  if (!visitors.length || (!seats && !flow && !capture)) return;
-  const paths = visitorPathsOn(city, grid, cost, visitors, graph === grid ? scratch : (localVisitors ??= routeScratch(N)));
-  for (let k = 0; k < visitors.length; k++) {
-   const t = visitors[k], route = paths[k];
+ const carryVisitors = (trips: Trip[], seats: Seats | null, cost: Float32Array, flow: Float32Array | null, capture = false) => {
+  if (!trips.length || (!seats && !flow && !capture)) return;
+  const paths = visitorPathsOn(city, grid, cost, trips, graph === grid ? scratch : (localVisitors ??= routeScratch(N)));
+  for (let k = 0; k < trips.length; k++) {
+   const t = trips[k], route = paths[k];
    if (!isFinite(route.distance)) continue;
    const boarded = seats?.board(t.from, t.to, t.n, route.distance)?.n ?? 0;
    const cars = t.n-boarded;
@@ -833,34 +991,90 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  };
  const cost = new Float32Array(N), flow = new Float32Array(N), bus = transit?.lines.some(l => l.ok) ? transit : null;
  const modeledCars = new Uint8Array(N);
+ const publicFlow = workplaces.publicOnly.size ? new Float32Array(N) : undefined;
+ const estimateWorks = publicFlow ? works.filter(w => w.z < PUBLIC_JOB) : works;
+ const estimateSites = publicFlow ? groupWorkplaces(estimateWorks) : workplaces;
+ const visitorFlow = settleVisitors && visitors.length ? new Float32Array(N) : undefined;
+ const visitorRound = visitorFlow && new Float32Array(N);
  const { lane, ramp } = pricingRoads(city, transit);
  for (let i = 0; i < N; i++) if (city.roads[i]) { const c = base?.[i] ? congestedCost(base[i], city.roads[i], lane[i]===1) : roadSpec(city.roads[i]).time; cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c; }
  let capped = false;
  const keep = fixed ? keptJobs(homes, works, fixed, comp, city, graph, cost, scratch) : undefined, keepRoutes = keep?.size ? keepScratch(graph.levels.length) : undefined;
+ // Price yesterday's retained public staff at the workplace access tile until final routes are known.
+ const publicAccessLoad = new Map<number, number>();
+ const retainedPublic: Keep[] = [];
+ if (publicFlow && keep) for (const [a, list] of keep) {
+  for (const k of list) if (k.w.z >= PUBLIC_JOB) {
+   retainedPublic.push(k);
+   if (city.roads[a] && city.roads[a] !== 4) publicAccessLoad.set(a, (publicAccessLoad.get(a) ?? 0)+k.n);
+  }
+ }
  // Method of successive averages: reassign on congested costs and blend, so traffic spreads over parallel routes.
- // The rounds only estimate congestion, as before #355: kept workplaces apply to the final assignment alone.
  for (let r = 1; r <= rounds; r++) {
   const round = new Float32Array(N);
   const seats = bus ? new Seats(bus, cost, city.roads, fare, false) : null;
-  const pass = allocate(city, graph, cost, homes, works, workplaces, comp, { flow: round, modeledCars }, scratch, altScratch, FLOW_ALLOC_ROUNDS, seats);
+  const pass = allocate(city, graph, cost, homes, estimateWorks, estimateSites, comp, { flow: round, modeledCars, retainedPublic }, scratch, altScratch, FLOW_ALLOC_ROUNDS, seats);
   capped ||= pass.capped;
-  carryVisitors(seats, cost, round);
+  if (visitorRound && visitorFlow) {
+   visitorRound.fill(0);
+   carryVisitors(visitors, seats, cost, visitorRound);
+   for (let i = 0; i < N; i++) if (visitorRound[i] || visitorFlow[i]) {
+    round[i] += visitorRound[i];
+    visitorFlow[i] += (visitorRound[i]-visitorFlow[i])/r;
+   }
+  } else carryVisitors(visitors, seats, cost, round);
   if (bus) busFlow(bus, round);
+  for (const [a, load] of publicAccessLoad) round[a] += load;
   for (let i = 0; i < N; i++) { flow[i] += (round[i]-flow[i])/r; if (city.roads[i]) { const c = congestedCost(base?.[i] ? flow[i]+base[i] : flow[i], city.roads[i], lane[i]===1); cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c; } }
  }
- const rides: RidePrice[] | undefined = bus && (reuse || capped) ? [] : undefined;
- const actual = reuse ? new FinalCommutes(base ? flow.slice() : flow, rides) : undefined;
+ const rides: RidePrice[] | undefined = bus && (reuse || capped || settleVisitors || publicFlow) ? [] : undefined;
+ const actual = reuse || settleVisitors || publicFlow ? new FinalCommutes(reuse && base ? flow.slice() : flow, rides) : undefined;
  // A capped pass may miss whole approaches. Keep the MSA on links it did model.
  const unmodeled = capped ? new UnmodeledCommutes(modeledCars, flow, cost) : undefined, seats = bus ? new Seats(bus, cost, city.roads, fare) : null;
  const stopWalks = new Map<number, Trip>();
- const final = allocate(city, graph, cost, homes, works, workplaces, comp, null, scratch, altScratch, Infinity, seats, actual, unmodeled, rides, stopWalks, keep, keepRoutes);
+ const final = allocate(city, graph, cost, homes, works, workplaces, comp, null, scratch, altScratch, Infinity, seats, actual, unmodeled, rides, stopWalks, keep, keepRoutes, publicFlow);
  const residentRiders = seats?.total ?? 0, residentTransfers = seats?.transfers ?? 0;
  if (unmodeled?.settle(city, lane, ramp, base, actual) && seats && rides) {
   const prior = new Map(rides.map(({ trip }) => [trip, trip.minutes]));
   seats.reprice(cost, city.roads, prior.keys());
   for (const { home, people, trip } of rides) home.minutes += people*(trip.minutes-prior.get(trip)!);
  }
- carryVisitors(seats, cost, null, true);
+ // Settle visitor demand once employers are staffed, without reopening resident job assignments.
+ const settledVisitors = settleVisitors?.(final.filled) ?? visitors;
+ const corrected = !sameTrips(visitors, settledVisitors) ? (visitorRound ?? new Float32Array(N)) : undefined;
+ corrected?.fill(0);
+ carryVisitors(settledVisitors, seats, cost, corrected ?? null, true);
+ const adjustment = publicFlow ?? corrected;
+ if (adjustment) {
+  // Replace the estimate with final public car paths, including where private cars already contribute flow.
+  if (publicFlow && rounds) for (const [a, load] of publicAccessLoad) publicFlow[a] -= load;
+  let repriced = false;
+  const tiles = corrected ? undefined : graph.tiles;
+  for (let k = 0, end = tiles?.length ?? N; k < end; k++) {
+   const i = tiles ? tiles[k] : k;
+   const delta = (publicFlow?.[i] ?? 0)+(corrected ? corrected[i]-(visitorFlow?.[i] ?? 0) : 0);
+   adjustment[i] = 0;
+   if (!delta) continue;
+   flow[i] = Math.max(0, flow[i]+delta);
+   actual!.modeledFlow[i] = flow[i];
+   const c = congestedCost(flow[i]+(base?.[i] ?? 0), city.roads[i], lane[i] === 1), prior = cost[i];
+   cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c;
+   adjustment[i] = cost[i]-prior;
+   repriced ||= adjustment[i] !== 0;
+  }
+  if (repriced) {
+   actual!.adjust(adjustment);
+   if (seats && rides?.length) {
+    const prior = new Map(rides.map(({ trip }) => [trip, trip.minutes]));
+    seats.reprice(cost, city.roads, prior.keys());
+    for (const { home, people, trip, workplace } of rides) {
+     const minutes = people*(trip.minutes-prior.get(trip)!);
+     home.minutes += minutes;
+     if (workplace) workplace.minutes += minutes;
+    }
+   }
+  }
+ }
  if (base) for (let i = 0; i < N; i++) if (base[i]) flow[i] += base[i];
  const commute = new Map<number, number>(), homeJobs = new Map<number, HomeJobs>();
  let total = 0, people = 0, internal = 0, noJob = 0, noRoute = 0, noRoad = 0, workers = 0;
@@ -872,7 +1086,11 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
   // Average minutes of the workers who have a job; mixed-use residents working downstairs count as the base commute.
   const minutes = employed ? (h.minutes+h.internal*BASE_COMMUTE)/employed : Infinity;
   commute.set(h.id, minutes);
-  const places = h.places?.size ? [...h.places.values()].sort((p, q) => p.id-q.id).map(p => ({ ...p, minutes: Math.round(p.minutes/p.n*100)/100 })) : undefined;
+  const places = h.places && [...h.places.values()];
+  if (places) {
+   if (places.length > 1) places.sort((p, q) => p.id-q.id);
+   for (const p of places) p.minutes = Math.round(p.minutes/p.n*100)/100;
+  }
   homeJobs.set(h.id, { workers: h.workers, internal: h.internal, commuting: h.commuting, minutes, gap, jobless: h.left, bus: h.bus, by: h.by, transitFare: h.transitFare, ...(places ? { places } : {}) });
  }
  const employment: Employment = { workers, jobs: supply, employed: people+internal, internal, noJob, noRoute, noRoad, homes: homeJobs, filled: final.filled };

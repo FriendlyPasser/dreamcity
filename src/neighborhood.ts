@@ -1,6 +1,7 @@
 import { zh } from './i18n';
 import { specs, type Building, type City, type CleanKind, type CultureKind, type Kind, type Point } from './core';
 import { sideTouches } from './freight';
+import { fullStaff } from './publicwork';
 
 export const CULTURE_KINDS: readonly CultureKind[] = ['shrine', 'bathhouse', 'community'];
 export const CLEAN_KINDS: readonly CleanKind[] = ['solar', 'windmill'];
@@ -34,12 +35,12 @@ export const cultureAt = (b: Pick<Building, 'x' | 'y' | 'w' | 'd'>, p: Point, re
  return Math.max(0, 1-Math.max(dx, dy)/(reach+1));
 };
 
-export function nurseryCoverage(city: City) {
+export function nurseryCoverage(city: City, staff = fullStaff) {
  const coverage = new Map<number, number>(), n = city.size;
  for (const b of city.buildings.values()) if (b.kind === 'nursery' && cultureOpen(city, b)) {
   for (let y = Math.max(0, b.y-NURSERY.reach); y < Math.min(n, b.y+b.d+NURSERY.reach); y++) {
    for (let x = Math.max(0, b.x-NURSERY.reach); x < Math.min(n, b.x+b.w+NURSERY.reach); x++) {
-    const i = y*n+x, strength = cultureAt(b, { x, y }, NURSERY.reach);
+    const i = y*n+x, strength = cultureAt(b, { x, y }, NURSERY.reach)*staff(b.id);
     coverage.set(i, Math.max(coverage.get(i) ?? 0, strength));
    }
   }
@@ -47,20 +48,20 @@ export function nurseryCoverage(city: City) {
  return coverage;
 }
 
-export function libraryCoverage(city: City, budget = 1, planned?: Pick<Building, 'x' | 'y' | 'w' | 'd'>) {
+export function libraryCoverage(city: City, budget = 1, planned?: Pick<Building, 'x' | 'y' | 'w' | 'd'>, staff = fullStaff) {
  const coverage = new Map<number, number>();
  if (budget <= 0) return coverage;
  const reach = LIBRARY.reach*Math.sqrt(budget), radius = Math.ceil(reach), n = city.size;
- const add = (b: Pick<Building, 'x' | 'y' | 'w' | 'd'>) => {
+ const add = (b: Pick<Building, 'x' | 'y' | 'w' | 'd'>, factor = 1) => {
   if (!cultureOpen(city, b)) return;
   for (let y = Math.max(0, b.y-radius); y < Math.min(n, b.y+b.d+radius); y++) {
    for (let x = Math.max(0, b.x-radius); x < Math.min(n, b.x+b.w+radius); x++) {
-    const i = y*n+x, strength = Math.min(1, budget)*cultureAt(b, { x, y }, reach);
+    const i = y*n+x, strength = Math.min(1, budget)*cultureAt(b, { x, y }, reach)*factor;
     if (strength > (coverage.get(i) ?? 0)) coverage.set(i, strength);
    }
   }
  };
- for (const b of city.buildings.values()) if (b.kind === 'library') add(b);
+ for (const b of city.buildings.values()) if (b.kind === 'library') add(b, staff(b.id));
  if (planned) add(planned);
  return coverage;
 }

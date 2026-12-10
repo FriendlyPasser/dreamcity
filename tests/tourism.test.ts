@@ -8,7 +8,7 @@ import { festivalOn, festivalSummary, stepFestival } from '../src/festivals';
 import { ledgerReport } from '../src/ledger';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
-import { roadAccess, roadComponents, computeTraffic } from '../src/traffic';
+import { BASE_COMMUTE, MINUTES_PER_TILE, buildingAccess, roadAccess, roadComponents, computeTraffic, streetTripsOf, visitorPaths } from '../src/traffic';
 import { planTransit, TRANSIT } from '../src/transit';
 import { canUse, MILESTONES, unlockLevel } from '../src/progress';
 import { industryPay } from '../src/funding';
@@ -51,7 +51,7 @@ test('inland ponds cannot support outside freight or passenger capacity, even in
  assert.equal(analyze(loaded, s).freight.stats.cap, 0);
  loaded.terrain.fill(WATER, 9*n+10, 10*n);
  assert.equal(touristCap(loaded), 300);
- assert.equal(analyze(loaded, s).freight.stats.cap, 6000);
+ assert.equal(analyze(loaded, s).freight.stats.cap, 3000);
 });
 test('passenger unlocks and free build use the existing paths', () => {
  const { c, s } = town(); s.milestone = 0;
@@ -86,6 +86,31 @@ test('tourist spending reaches shop turnover, business tax, the month book and a
  assert.ok(row.amount > 0);
  assert.equal(report.incomeRows.reduce((n, r) => n+r.amount, 0), report.totalIncome);
 });
+test('newly staffed passenger capacity generates the same tourist demand in traffic and tourism', () => {
+ const { c, s } = town(true);
+ c.place('gallery', 22, 21);
+ c.place('home', 8, 21, 0, 0, { w: 2, d: 2, floors: 6 });
+ const a = analyze(c, s);
+ assert.ok(a.tourists > 300);
+ const trips = streetTripsOf(a.traffic)!.visitorCars;
+ assert.ok(Math.abs(trips.reduce((n, t) => n+t.n, 0)-a.tourists*TOURIST.peak) < 1e-6);
+ assert.ok(a.traffic.flow[20*64+4] > 300*TOURIST.peak, 'new station tourists enter congestion');
+});
+
+test('the saved workplace commute includes congestion from newly staffed passenger capacity', () => {
+ const { c, s } = town(true);
+ c.place('gallery', 22, 21);
+ const home = c.place('home', 8, 21, 0, 0, { w: 2, d: 2, floors: 6 })!;
+ const shop = [...c.buildings.values()].find(b => b.kind === 'shop')!;
+ const access = roadAccess(c, 3), from = buildingAccess(c, home, access), to = buildingAccess(c, shop, access);
+ const a = step(c, s).analysis;
+ assert.ok(a.tourists > 300);
+ const path = visitorPaths(c, a.traffic.cost, [{ from, to, n: 1 }])[0];
+ const expected = Math.round((BASE_COMMUTE+path.tiles.slice(1).reduce((sum, i) => sum+a.traffic.cost[i], 0)*MINUTES_PER_TILE)*100)/100;
+ const saved = City.from(c.serialize()).workplaces.get(home.id)?.find(w => w.id === shop.id);
+ assert.equal(saved?.minutes, expected);
+});
+
 test('tourists add road flow; migrants, station-area land value and commercial demand rise', () => {
  const a = town(), b = town(true), ordinary = analyze(a.c, a.s), rail = analyze(b.c, b.s);
  assert.ok(rail.traffic.flow.some((v, i) => v > ordinary.traffic.flow[i]));
@@ -205,6 +230,7 @@ test('tourist boardings pay fares and enter forecasts without inflating the resi
  c.place('gallery', 70, 21, 0, 0, { w: 1, d: 1, floors: 1 });
  const a = c.place('stop', 3, 19)!, b = c.place('stop', 70, 19)!;
  s.lines = [{ id: 1, name: '游客与居民', color: 0, stops: [a.id, b.id], vehicles: 8 }]; s.nextLine = 2;
+ s.budget = 2;
  s.day = 29;
  const { analysis, monthEnd } = step(c, s), traffic = analysis.traffic, resident = traffic.transit.residentRiders;
  assert.ok(s.tourists > 0, 'tourists arrive'); assert.ok(traffic.commuters > 0, 'residents commute'); assert.ok(resident > 0, 'residents board transit');

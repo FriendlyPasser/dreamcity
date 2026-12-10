@@ -11,6 +11,7 @@ import { noChain } from './goods';
 import { cultureOpen, SHRINE_ATTRACTION } from './neighborhood';
 import { AIRPORT } from './airport';
 import { outsideShore, outsideWater } from './freight';
+import { fullStaff } from './publicwork';
 
 type TouristMood = Partial<Pick<SimState, 'day' | 'pop' | 'happiness' | 'food' | 'funding' | 'austerity'>>;
 
@@ -64,7 +65,7 @@ export function touristWant(city: City, s: TouristMood) {
  const on = festivalOn(s.day ?? 0), factor = on ? 1.5+liveliness(city, { ...s, pop: s.pop ?? 0, happiness: s.happiness ?? .5, food: s.food ?? noChain() }, on.fest.id).live : 1;
  return { want: Math.round(Object.values(parts).reduce((a, b) => a+b, 0)*factor), parts };
 }
-export function arrivalSites(city: City, access?: Int32Array) {
+export function arrivalSites(city: City, access?: Int32Array, staff = fullStaff) {
  const out: { road: number; cap: number; station: boolean; id?: number }[] = [];
  const n = city.size;
  for (let i = 0; i < n*n; i++) if (city.roads[i] && (i%n === 0 || i%n === n-1 || i < n || i >= n*(n-1))) out.push({ road: i, cap: TOURIST.gate, station: false });
@@ -74,13 +75,13 @@ export function arrivalSites(city: City, access?: Int32Array) {
   if (b.kind === 'pier' && !outsideShore(city, b.x, b.y, b.w, b.d, water ??= outsideWater(city))) continue;
   access ??= roadAccess(city, 3);
   const road = buildingAccess(city, b, access);
-  if (road >= 0) out.push({ road, cap: PASSENGER_SITES[b.kind].cap, station: b.kind === 'station', id: b.id });
+  if (road >= 0) out.push({ road, cap: PASSENGER_SITES[b.kind].cap*staff(b.id), station: b.kind === 'station', id: b.id });
  }
  return out;
 }
-export const touristCap = (city: City, access?: Int32Array) => arrivalSites(city, access).reduce((n, s) => n+s.cap, 0);
-export function touristTrips(city: City, s: TouristMood, access: Int32Array, comp: Int32Array, stationArrivals?: Map<number, number>) {
- const sites = arrivalSites(city, access), cap = sites.reduce((n, s) => n+s.cap, 0);
+export const touristCap = (city: City, access?: Int32Array, staff = fullStaff) => arrivalSites(city, access, staff).reduce((n, s) => n+s.cap, 0);
+export function touristTrips(city: City, s: TouristMood, access: Int32Array, comp: Int32Array, stationArrivals?: Map<number, number>, sites = arrivalSites(city, access)) {
+ const cap = sites.reduce((n, s) => n+s.cap, 0);
  const tourists = cap+1e-9 >= 1 ? Math.floor(Math.min(touristWant(city, s).want, cap)+1e-9) : 0, trips: Trip[] = [];
  const shoppers = new Map<number, number>();
  if (!tourists) return { tourists, trips, shoppers };

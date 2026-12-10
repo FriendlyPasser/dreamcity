@@ -106,6 +106,8 @@ test('cut off from the map edge: homes, shops and workshops each say what they l
 
 test('the demo district: good days in every voice, and every sentence agrees with its card', () => {
  const c = openDemo(), s = newState(7);
+ s.budgets.utility = 2;
+ for (const b of c.buildings.values()) if (b.kind === 'factory') b.occ = .6;
  seedRawSupplies(c, s);
  let a = analyze(c, s);
  for (let d = 0; d < 30; d++) a = step(c, s).analysis;

@@ -17,7 +17,7 @@ test('地方小机场：真实公共工具建造、6×6、撤销、唯一拒绝�
  await page.keyboard.press('h');await expect(page.locator('#toast')).toContainText('已经建在 (26, 106)');
  await settleBuildingCards(page);
  await game.tool('select');await game.look(29,109,1.5);await game.clickTile(28,106);
- for(const text of ['地方小机场','6×6','1500','12 台','0.48','12 格'])await expect(page.locator('#card-body')).toContainText(text);
+ for(const text of ['地方小机场','6×6','上限 750','12 台','0.48','12 格'])await expect(page.locator('#card-body')).toContainText(text);
  await page.keyboard.press('Escape');await game.dc(d=>d.setDayMs([Infinity,Infinity,Infinity,Infinity]));await page.click('[data-speed="1"]');
  await expect.poll(()=>game.dc(d=>d.planes),{timeout:90_000}).toBeGreaterThan(0);
  await page.click('[data-speed="1"]');await game.settled();const day=await game.dc(d=>d.sim.day);

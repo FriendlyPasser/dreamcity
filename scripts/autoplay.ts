@@ -109,7 +109,7 @@ function snapshotYear(city: City, sim: SimState, a: Analysis, lowCashMonths: num
   safety += a.needs.safety[i]*residents;
  }
  return {
-  day: sim.day, pop: sim.pop, money: Math.round(sim.money), lowCashMonths,
+  day: sim.day, pop: sim.pop, jobless: sim.jobless, money: Math.round(sim.money), lowCashMonths,
   income: sim.lastIncome, upkeep: sim.lastUpkeep, avgSurplus: Math.round(avgSurplus), ledger: { ...sim.ledger },
   medianMood: +medianFloat(moods).toFixed(3), demand: +sim.demand.r.toFixed(3),
   occupancy: beds ? +(occupied/beds).toFixed(3) : 0, beds,

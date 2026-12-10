@@ -125,7 +125,7 @@ const uniso=(x:number,y:number)=>unproject(x,y,camera.facing);
 
 const sprites=new Map<number,Shown>();let ordered:Building[]=[];
 let season:Season=seasonOf(0),tint=0xffffff,night=0;
-function freshSim(c:City){const s=newState(7),k=census(c);s.demand=computeDemand(k,s.taxes,s.happiness);s.pop=k.pop;s.jobs=k.cJobs+k.iJobs;s.milestone=levelFor(s.pop);seedRawSupplies(c,s);return s;}
+function freshSim(c:City){const s=newState(7),k=census(c,s);s.demand=computeDemand(k,s.taxes,s.happiness);s.pop=k.pop;s.jobs=k.jobs;s.milestone=levelFor(s.pop);seedRawSupplies(c,s);return s;}
 // --- Simulation worker --------------------------------------------------------
 // The worker owns the authoritative city and steps it on a fixed tick. Edits apply here at once (prediction) and are sent along;
 // the worker answers each with its own result (EditAck, see confirm.ts), which decides the status line and the undo history.

@@ -221,7 +221,7 @@ function buildChangeNote(s: SimState, curDetail: MonthBreakdown, projTax: { r: n
 
 /** Build the complete categorized ledger report, month-to-date snapshot, 6-month forecast and change summary. */
 export function ledgerReport(city: City, s: SimState, analysis?: AnalysisView | null): LedgerReport {
- const c = census(city);
+ const c = census(city, s, analysis?.transit.plan);
  const counts = countCityItems(city);
  const settled = s.day >= 30;
  const lastPt = s.history.at(-1);
@@ -290,7 +290,7 @@ export function ledgerReport(city: City, s: SimState, analysis?: AnalysisView | 
   c.stops * TRANSIT.stopUpkeep,
   c.tramStops * MODES.tram.stopUpkeep,
   plan.tracks.length * TRACK.upkeep,
-  plan.lines.reduce((a, l) => a + (l.ok ? l.buses * l.mode.vehicleUpkeep : 0), 0),
+  plan.lines.reduce((a, l) => a + (l.ok ? (l.roster ?? l.buses) * l.mode.vehicleUpkeep : 0), 0),
   c.metroStops * MODES.metro.stopUpkeep + plan.tunnels.length * TUNNEL.upkeep,
  ]);
  const activeLines = plan.lines.filter(l => l.ok);
@@ -326,6 +326,25 @@ export function ledgerReport(city: City, s: SimState, analysis?: AnalysisView | 
     ...(counts.docks ? [{ label: FREIGHT_SITES.dock.label, meta: zh`${counts.docks} 座 × ¥${FREIGHT_SITES.dock.upkeep}/月`, amount: dockAmt }] : []),
    ],
   });
+ }
+
+ const maintenanceRows = expenseRows.slice(1);
+ const categories = [...SERVICE_KINDS, 'freight'] as const;
+ const gross = (d: MonthBreakdown, k: typeof categories[number]) => k === 'freight' ? d.freight : d.svc[k];
+ const split = (d: MonthBreakdown) => d.facilityPayrollByCategory
+  ? categories.map(k => Math.min(gross(d, k), d.facilityPayrollByCategory![k]))
+  : apportion(Math.min(d.facilityPayroll ?? 0, categories.reduce((sum, k) => sum+gross(d, k), 0)), categories.map(k => gross(d, k)));
+ const payroll = (d: MonthBreakdown) => split(d).reduce((sum, n) => sum+n, 0);
+ const maintenance = (d: MonthBreakdown) => split(d).map((n, i) => gross(d, categories[i])-n);
+ if (payroll(detail) || spark(payroll).some(v => v > 0)) {
+  const net = maintenance(detail);
+  maintenanceRows.forEach((row, i) => {
+   row.amount = net[i];
+   row.spark = spark(d => maintenance(d)[i]);
+   const items = apportion(row.amount, row.items.map(item => item.amount));
+   row.items.forEach((item, j) => { item.amount = items[j]; });
+  });
+  expenseRows.push({ id: 'facilityPayroll', kind: 'expense', label: zh('工资'), amount: payroll(detail), spark: spark(payroll), items: [{ label: zh('工资'), amount: payroll(detail), meta: '' }] });
  }
 
  expenseRows.push(

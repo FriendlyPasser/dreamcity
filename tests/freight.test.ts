@@ -149,12 +149,14 @@ test('freight docks need truck frontage and depots use the avenue beside their f
  assert.equal(dock.s.money, money);
  dock.c.roads[20*64+x] = 1;
  assert.equal(build(dock.c, dock.s, 'dock', x).ok, true);
+ dock.c.place('home', x, 21, 0, 0, { w: 2, d: 2, floors: 4 });
  assert.equal(analyze(dock.c, dock.s).freight.stats.cap, FREIGHT_SITES.dock.cap);
 
  const depot = town(3);
  depot.c.roads.fill(4, 16*64+4, 16*64+7);
  depot.c.roads.fill(1, 17*64, 17*64+4);
  assert.equal(build(depot.c, depot.s, 'depot', 4).ok, true);
+ depot.c.place('home', 8, 21, 0, 0, { w: 2, d: 2, floors: 4 });
  const a = analyze(depot.c, depot.s), b = depot.c.at(4, 17)!;
  assert.equal(a.freight.nets.get(a.freight.sites.get(b.id)!)?.cap, 2*LANE_CARGO[3]+FREIGHT_SITES.depot.cap);
 });
@@ -170,6 +172,7 @@ test('an isolated frontage does not pull a working dock or depot off its truck n
   const b = c.at(x, 17)!;
   c.place('home', 10, 21);
   c.place('shop', 13, 21);
+  c.place('home', 23, 21, 0, 0, { w: 2, d: 2, floors: 4 });
   const before = analyze(c, s);
   assert.ok(before.food.stats.imported > 0);
   assert.ok(before.freight.stats.trucks > 0);
@@ -195,6 +198,7 @@ test('a dock keeps trading for its network when the other frontage gains a gate'
  const dock = c.at(x, 17)!, depot = c.at(42, 17)!;
  c.place('home', 10, 21);
  c.place('shop', 13, 21);
+ c.place('home', 23, 21, 0, 0, { w: 2, d: 2, floors: 4 });
  const before = analyze(c, s);
  assert.ok(before.food.stats.imported > 0);
  assert.equal(before.freight.stats.cap, FREIGHT_SITES.dock.cap+FREIGHT_SITES.depot.cap);
@@ -217,6 +221,7 @@ test('a depot prefers a smaller avenue network that trades through a gate or a d
    assert.ok(build(c, s, 'dock', 8, 21).ok);
   }
   assert.ok(build(c, s, 'depot', x).ok);
+  c.place('home', 20, 21, 0, 0, { w: 2, d: 2, floors: 4 });
   const depot = c.at(x, 17)!;
   const cap = FREIGHT_SITES.depot.cap+(via === 'gate' ? LANE_CARGO[3] : FREIGHT_SITES.dock.cap);
   assert.equal(analyze(c, s).freight.stats.cap, cap);

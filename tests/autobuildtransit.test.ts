@@ -63,6 +63,7 @@ test('auto build opens a bus line when there is no demand for new zoning', () =>
 
 test('a bus line on a 大道 gets a bus lane, and buses until it has room for its riders', () => {
  const { city, sim } = corridor('bus', 3);
+ for (const b of city.buildings.values()) if (b.kind === 'factory') b.floors = 4;
  drive(city, sim, 40);
  const [bus] = linesOf(city, sim, 'bus');
  assert.ok(sim.lanes.length >= 3, 'a bus lane on the avenue');

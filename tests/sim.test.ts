@@ -63,7 +63,7 @@ test('utilities reach every street-front lot; shortage scales supply and stops g
  const c = zonedCity(), a = analyze(c);
  assert.equal(a.coverage.utility[61*128+90], 1, 'far from the plant but on the street');
  assert.equal(a.coverage.utility[50*128+90], 0, 'too far from any road');
- assert.deepEqual(a.utility, { demand: 0, capacity: UTILITY_CAPACITY });
+ assert.deepEqual(a.utility, { demand: 0, capacity: UTILITY_CAPACITY / 2 });
  // Fill the strip with towers until demand exceeds one plant.
  for (let x = 40; x < 100; x += 2) c.place('tower', x, 61, 0, 0, { w: 2, d: 2, floors: 5 });
  const u = utilitySupply(c), b = analyze(c);

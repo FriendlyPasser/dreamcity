@@ -208,7 +208,7 @@ export type LinePlan = {
  stopRoad: number[];   // each stop's road tile
  at: number[];         // each stop's index along path
  path: number[];       // road tiles from the first stop to the last
- buses: number; runs: number; capacity: number; headway: number; roundTrip: number;
+ buses: number; roster?: number; runs: number; capacity: number; headway: number; roundTrip: number;
  // road tile -> [stop index, walking steps] for the nearest stop of this line within walkReach.
  near: Map<number, [number, number]>;
 };

@@ -97,6 +97,7 @@
 // 64  New-city tutorial removed (#342): tutorial is dropped.
 // 65  Fixed workplaces and moves within the city (#355): optional city.workplaces (each home's jobs by workplace) and
 //     movedWithin in sim.popFlow, sim.yearFlow and the year reports. Older saves start at 0 and assign jobs once on load.
+// 66  Public workplaces (#357): new job buckets; discard the old commute cache, keep fixed private workplaces.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -138,7 +139,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 65;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 66;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -306,7 +307,9 @@ const MIGRATIONS: Partial<Record<number, (raw: Raw) => Raw>> = {
  62: raw => ({ ...raw, version: 63, sim: isObj(raw.sim) ? dropEvents(raw.sim) : raw.sim }),
  63: raw => ({ ...raw, version: 64, sim: isObj(raw.sim) ? dropTutorial(raw.sim) : raw.sim }),
  64: raw => ({ ...raw, version: 65, sim: isObj(raw.sim) ? withinMoves(raw.sim) : raw.sim }),
+ 65: raw => ({ ...raw, version: 66, city: isObj(raw.city) ? withoutCommute(raw.city) : raw.city }),
 };
+const withoutCommute = ({ commute: _commute, ...city }: Raw) => city;
 const withinMoves = (sim: Raw) => ({ ...sim,
  ...Object.fromEntries((['popFlow', 'yearFlow', 'yearReport', 'yearPrev'] as const).filter(k => isObj(sim[k])).map(k => [k, { movedWithin: 0, ...(sim[k] as Raw) }])),
 });
@@ -482,13 +485,15 @@ function checkFundingSpend(raw: unknown, field: string): FundingSpend {
 }
 function checkMonthDetail(raw: unknown): MonthBreakdown {
  if (!isObj(raw)) return corrupt(zh('模拟状态 history.detail 无效'));
- for (const k of ['installments', 'reserveInterest'] as const) if (raw[k] !== undefined && (!fin(raw[k]) || (raw[k] as number) < 0)) corrupt(zh`模拟状态 history.detail.${k} 无效`);
+ for (const k of ['installments', 'reserveInterest', 'facilityPayroll'] as const) if (raw[k] !== undefined && (!fin(raw[k]) || (raw[k] as number) < 0)) corrupt(zh`模拟状态 history.detail.${k} 无效`);
  for (const k of DETAIL_NUMS) if (!fin(raw[k]) || (raw[k] as number) < 0) corrupt(zh`模拟状态 history.detail.${k} 无效`);
  if (raw.touristTax !== undefined && (!fin(raw.touristTax) || (raw.touristTax as number) < 0 || (raw.touristTax as number) > (raw.taxC as number))) corrupt(zh('模拟状态 history.detail.touristTax 无效'));
  const rl = raw.roadByLevel;
  if (!Array.isArray(rl) || (rl.length !== 3 && rl.length !== 4) || !rl.every(v => fin(v) && (v as number) >= 0)) return corrupt(zh('模拟状态 history.detail.roadByLevel 无效'));
  if (!isObj(raw.svc)) return corrupt(zh('模拟状态 history.detail.svc 无效'));
  for (const k of SERVICE_KINDS) if (!fin(raw.svc[k]) || (raw.svc[k] as number) < 0) corrupt(zh`模拟状态 history.detail.svc.${k} 无效`);
+ const payroll = raw.facilityPayrollByCategory;
+ if (payroll !== undefined && (!isObj(payroll) || [...SERVICE_KINDS, 'freight'].some(k => !fin(payroll[k]) || (payroll[k] as number) < 0))) corrupt(zh('模拟状态 history.detail 无效'));
  return {
   touristTax: fin(raw.touristTax) && (raw.touristTax as number) >= 0 ? raw.touristTax as number : 0,
   taxR: raw.taxR as number, taxC: raw.taxC as number, taxI: raw.taxI as number, fares: raw.fares as number, rewards: raw.rewards as number,
@@ -498,6 +503,8 @@ function checkMonthDetail(raw: unknown): MonthBreakdown {
   loanInterest: raw.loanInterest as number, loanRepay: raw.loanRepay as number,
   ...(raw.installments === undefined ? {} : { installments: raw.installments as number }),
   ...(raw.reserveInterest === undefined ? {} : { reserveInterest: raw.reserveInterest as number }),
+  ...(raw.facilityPayroll === undefined ? {} : { facilityPayroll: raw.facilityPayroll as number }),
+  ...(payroll === undefined ? {} : { facilityPayrollByCategory: payroll as NonNullable<MonthBreakdown['facilityPayrollByCategory']> }),
   ...(raw.funding === undefined ? {} : { funding: checkFundingSpend(raw.funding, 'history.detail.funding') }),
  };
 }

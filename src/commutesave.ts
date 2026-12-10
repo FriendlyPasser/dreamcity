@@ -1,6 +1,7 @@
 import type { CommutePricing, HomeJobs, JobGap, Traffic, Trip } from './traffic';
 import type { TransitTrip } from './transit';
 import { FARE, type Funding } from './funding';
+import { JOB_BUCKETS } from './publicwork';
 
 export type CommuteSite = [id: number, zone: number, x: number, y: number, w: number, d: number, floors: number];
 export type SavedCommute = {
@@ -167,20 +168,20 @@ export function unpackCommute(bytes: Uint8Array, size: number): SavedCommute {
  const r = new Reader(bytes), N = size*size, tile = () => r.int(N-1);
  const trips = () => r.list(32*N, () => ({ from: tile(), to: tile(), n: r.int() }));
  const day = r.int(1e9), fare = fares[r.int(fares.length-1)], canImport = !!r.int(1), transitKey = r.text();
- const sites = r.list<CommuteSite>(N, () => [r.int(), r.int(9), r.int(size-1), r.int(size-1), r.int(4), r.int(4), r.int(40)]);
+ const sites = r.list<CommuteSite>(N, () => [r.int(), r.int(JOB_BUCKETS-1), r.int(size-1), r.int(size-1), r.int(4), r.int(4), r.int(40)]);
  const visitors = r.list(32*N, () => ({ from: tile(), to: tile(), n: r.double() }));
  const base = r.vector(N), flow = r.vector(N), cost = r.vector(N);
  const commuters = r.int(), stranded = r.int(), workers = r.int(), jobs = r.int(), employed = r.int(), internal = r.int();
  const noJob = r.int(), noRoute = r.int(), noRoad = r.int(), avgCommute = r.double(), commute = new Map<number, number>();
  const homes = new Map(r.list<[number, HomeJobs]>(N, () => {
   const id = r.int(), workers = r.int(), internal = r.int(), commuting = r.int(), gap = gaps[r.int(gaps.length-1)];
-  const jobless = r.int(), bus = r.int(), mask = r.int(1023);
-  const by = Array.from({ length: 10 }, (_, i) => mask & (1<<i) ? r.int() : 0);
+  const jobless = r.int(), bus = r.int(), mask = r.int((1<<JOB_BUCKETS)-1);
+  const by = Array.from({ length: JOB_BUCKETS }, (_, i) => mask & (1<<i) ? r.int() : 0);
   const minutes = internal || commuting ? r.double() : Infinity, transitFare = r.double();
   commute.set(id, minutes);
   return [id, { workers, internal, commuting, minutes, gap, jobless, bus, by, transitFare }];
  }));
- const filled = new Map(r.list<[number, number]>(N, () => [r.int(), r.int()]));
+ const filled = new Map(r.list<[number, number]>(N+12, () => [r.int(0xffffffff), r.int()]));
  const walks = trips(), carTrips: Traffic['trips'] = trips();
  for (const trip of carTrips) if (r.int(1)) trip.minutes = r.double();
  const riders = r.int(), busRiders = r.int(), residentRiders = r.int(), transfers = r.int();

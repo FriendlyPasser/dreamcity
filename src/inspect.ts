@@ -19,6 +19,7 @@ import { isLarge, LARGE, serviceOf } from './large';
 import { attendanceOf, healthOf, healthTarget } from './health';
 import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryGrowthMultiplier, libraryLayer, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_ATTRACTION, WIND_EXPOSED } from './neighborhood';
 import { EDUCATION, educationOf, techWorkers } from './education';
+import { transitWorkLine } from './publicwork';
 import { festivalOn } from './festivals';
 import type { JobGap, Employment } from './traffic';
 import { FOOD_CHAIN } from './food';
@@ -337,8 +338,9 @@ export function inspectBuilding(city: City, sim: SimState, analysis: AnalysisVie
  const happiness = analysis?.happiness[idx] ?? 0;
  const commute = analysis && housesPeople(z) ? (analysis.traffic.commute.get(b.id) ?? null) : null;
  const job = analysis && housesPeople(z) ? analysis.traffic.employment.homes.get(b.id) : undefined;
- const jobs = jobsOf(b);
- const assigned = analysis && offersJobs(z) ? analysis.traffic.employment.filled.get(b.id) ?? 0 : null;
+ const publicPost = analysis?.publicStaff.get(b.id);
+ const jobs = publicPost?.jobs ?? jobsOf(b);
+ const assigned = publicPost?.filled ?? (analysis && offersJobs(z) ? analysis.traffic.employment.filled.get(b.id) ?? 0 : null);
  const filled = b.kind === 'farm' && assigned !== null ? Math.min(jobs, assigned) : assigned;
  const named = names ?? cityNames(city, sim.streets);
  const reasons: string[] = [], why: Why[] = [], say = (w: Why) => { why.push(w); };
@@ -445,7 +447,8 @@ export function inspectBuilding(city: City, sim: SimState, analysis: AnalysisVie
   employment: job ? { workers: job.workers, employed: job.workers-job.jobless, internal: job.internal, jobless: job.jobless, gap: job.gap } : null,
   ...(job?.places ? { workplaces: [...job.places].sort((p, q) => q.n-p.n || p.id-q.id).slice(0, 3).map(p => {
    const w = city.buildings.get(p.id);
-   return { id: p.id === b.id || !w ? 0 : p.id, name: p.id === b.id ? zh('楼内') : w ? named.shops.get(w.id) ?? named.addr.get(w.id)?.text ?? specs[w.kind].label : zh('未命名'), n: p.n };
+   const line = !w ? sim.lines.find(l => l.id === transitWorkLine(p.id)) : undefined;
+   return { id: p.id === b.id || !w ? 0 : p.id, name: p.id === b.id ? zh('楼内') : w ? named.shops.get(w.id) ?? named.addr.get(w.id)?.text ?? specs[w.kind].label : line?.name.replace(/[<>&"]/g, '') ?? zh('未命名'), n: p.n };
   }) } : {}),
   ...(analysis && offersJobs(z) ? (() => {
    const blocks = (context ?? buildingInspectionContext(city)).staff(analysis).get(b.id);
@@ -492,6 +495,7 @@ export function sourceRows(a: Pick<AnalysisView, 'food' | 'daily' | 'appl'>, id:
 // Card rows of a facility (#78): coverage reach at today's budget, its own capacity, and its catchment's residents against the
 // capacity of every facility sharing it (the same numbers the overload reason uses); for a plant, its supply and the city's.
 function facilityRows(city: City, sim: SimState, a: AnalysisView | null, b: Building, context?: BuildingInspectionContext): [string, string][] | null {
+ const staff = (id: number) => a?.publicStaff.get(id)?.factor ?? 1, factor = staff(b.id);
  if(isWaste(b.kind))return wasteRows(b,sim,a);
  if (b.kind === 'university') {
   const open = !!(context ? context.campus : workingUniversity(city));
@@ -540,14 +544,14 @@ function facilityRows(city: City, sim: SimState, a: AnalysisView | null, b: Buil
   return freightRows(a, b.id, b.kind);
  }
  if (isPassenger(b.kind)) {
-  const access = roadAccess(city, 3), road = b.kind === 'airport' && !cultureOpen(city, b) ? -1 : buildingAccess(city, b, access), cap = touristCap(city, access);
-  const outside = b.kind !== 'pier' || outsideShore(city, b.x, b.y, b.w, b.d), max = outside ? PASSENGER_SITES[b.kind].cap : 0;
+  const access = roadAccess(city, 3), road = b.kind === 'airport' && !cultureOpen(city, b) ? -1 : buildingAccess(city, b, access), cap = touristCap(city, access, staff);
+  const outside = b.kind !== 'pier' || outsideShore(city, b.x, b.y, b.w, b.d), max = outside ? Math.round(PASSENGER_SITES[b.kind].cap*factor) : 0;
   const arrivals = road >= 0 && cap ? Math.round((a?.tourists ?? sim.tourists)*max/cap) : 0;
   const rows: [string, string][] = [[zh('游客 / 天'), zh`约 ${arrivals} 人 · 上限 ${max}`]];
   if (!outside) rows.push([zh('路网'), portWaterReason()]);
-  if (b.kind === 'station') rows.push([zh('新增迁入容量'), zh`${road >= 0 ? TOURIST.migrants : 0} 人/天`]);
+  if (b.kind === 'station') rows.push([zh('新增迁入容量'), zh`${road >= 0 ? Math.round(TOURIST.migrants*factor) : 0} 人/天`]);
   else if (b.kind === 'airport') {
-   const air = a ? airportAir(city, a.appl) : null;
+   const air = a ? airportAir(city, a.appl, undefined, staff) : null;
    rows.push([zh('机场'), zh('6×6 · 临街 · 每城一座')], [zh('精选空运'), zh`从本路网已出口电器中优先空运，最多 ${AIRPORT.cargo} 台/天 · 每台额外 ¥${AIRPORT.premium.toFixed(2)}`],
     [zh('今天空运'), zh`${(air?.amount ?? 0).toFixed(1)} 台 · 出口溢价 ¥${(air?.premium ?? 0).toFixed(2)}`],
     [zh('噪音'), zh`周边 ${AIRPORT.noiseReach} 格 · 最高 ${Math.round(AIRPORT.noise*100)}% · 降低地价和心情`],
@@ -558,14 +562,14 @@ function facilityRows(city: City, sim: SimState, a: AnalysisView | null, b: Buil
  const base = serviceOf(b.kind); if (!base) return null;
  const big = isLarge(b.kind) ? LARGE[b.kind] : null, rows: [string, string][] = [];
  if (base==='utility') {
-  rows.push([zh('供给'), `${Math.round((big ? big.capacity : UTILITY_CAPACITY)*serviceBudget(sim, base))}`]);
+  rows.push([zh('供给'), `${Math.round((big ? big.capacity : UTILITY_CAPACITY)*serviceBudget(sim, base)*factor)}`]);
   if (a) rows.push([zh('全城用量 / 供给'), `${a.utility.demand} / ${a.utility.capacity}`]);
   return rows;
  }
  rows.push([zh('覆盖'), zh`沿道路 ${Math.round((big ? big.radius : SERVICES[base].radius)*Math.sqrt(serviceBudget(sim, base)))} 格`]);
  const per = big ? big.capacity : SERVICE_LOAD[base];
  if (per) {
-  rows.push([zh('本座容量'), zh`${per} 人`]);
+  rows.push([zh('本座容量'), zh`${Math.round(per*factor)} 人`]);
   const channel = b.kind === 'highschool' ? 'highschool' : base;
   const n = city.size, l = a?.serviceLoad[channel], i = b.y*n+b.x;
   const g = a && l ? (context ? context.catchment(l, a.coverage[channel], i) : loadAt(l, a.coverage[channel], n, i)) : undefined;
@@ -575,7 +579,7 @@ function facilityRows(city: City, sim: SimState, a: AnalysisView | null, b: Buil
 }
 // Card rows of a freight depot or dock (#103 step 4): what it adds, and its road network's freight today against the cap.
 function freightRows(a: AnalysisView | null, id: number, kind: FreightKind): [string, string][] {
- const f = FREIGHT_SITES[kind], rows: [string, string][] = [[zh('货运量'), zh`路网每天 +${f.cap.toLocaleString(LOCALE)} 件`], [zh('运费'), zh`进口便宜 ${Math.round(f.ship*FREIGHT_SHARE*100)}%，出口多卖 ${Math.round(f.ship*FREIGHT_SHARE*100)}%`]];
+ const f = FREIGHT_SITES[kind], rows: [string, string][] = [[zh('货运量'), zh`路网每天 +${Math.round(f.cap*(a?.publicStaff.get(id)?.factor ?? 1)).toLocaleString(LOCALE)} 件`], [zh('运费'), zh`进口便宜 ${Math.round(f.ship*FREIGHT_SHARE*100)}%，出口多卖 ${Math.round(f.ship*FREIGHT_SHARE*100)}%`]];
  const c = a?.freight.sites.get(id), net = c === undefined ? undefined : a!.freight.nets.get(c), load = c === undefined ? undefined : a!.freight.cargo.get(c);
  if (!a) return rows;
  if (!net) { rows.push([zh('路网'), c === undefined || c < 0 ? zh('还没临街：货运不进来') : zh('这片路网不通城外：没有货可运')]); return rows; }
@@ -723,7 +727,9 @@ export function formatBuildingCard(report: BuildingReport): string {
  if (r.kind==='decor') { lines.push(`<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`); return lines.join(''); }
  // A landmark (#78) neither: how far it reaches and the land value at its door.
  // A facility (#78): its reach and load, then the land value at its door.
- if (r.facility) { lines.push(...r.facility.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`), `<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`); return lines.join(''); }
+ const staffingRow = r.filled != null && (r.jobs || r.kind === 'farm')
+  ? `<div class="stat"><span>${zh`在岗 / 岗位`}</span><b>${!r.zone && r.filled < r.jobs ? ICON.people + ' ' : ''}${r.filled} / ${r.jobs}</b></div>` : '';
+ if (r.facility) { if (staffingRow) lines.push(staffingRow); lines.push(...r.facility.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`), `<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`); return lines.join(''); }
  if (isLandmark(r.kind)) { const l = LANDMARKS[r.kind]; lines.push(`<div class="stat"><span>${zh`影响范围`}</span><b>${zh`周边 ${l.reach} 格的地价与满意度`}</b></div>`, `<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`); return lines.join(''); }
  const detail: string[] = [];
  if (r.zone > 0) {
@@ -734,7 +740,7 @@ export function formatBuildingCard(report: BuildingReport): string {
   if (e && e.workers) detail.push(`<div class="stat"><span>${zh`劳动力就业`}</span><b>${e.employed} / ${e.workers}${e.internal ? zh`（楼内 ${e.internal}）` : ''}${e.jobless ? zh` · 待业 ${e.jobless}` : ''}</b></div>`);
   if (r.workplaces?.length) detail.push(`<div class="stat"><span>${zh`工作单位`}</span><b class="workplaces">${r.workplaces.map(w => w.id ? `<button type="button" class="btn-text" data-locate="${w.id}">${zh`${w.name} ${w.n} 人`}</button>` : `<span>${zh`${w.name} ${w.n} 人`}</span>`).join('')}</b></div>`);
   if (r.staffFrom?.length) detail.push(`<div class="stat"><span>${zh`员工来自`}</span><b>${r.staffFrom.map(d => zh`${d.name} ${d.n} 人`).join(' · ')}</b></div>`);
-  if (r.filled != null && (r.jobs || r.kind === 'farm')) detail.push(`<div class="stat"><span>${zh`在岗 / 岗位`}</span><b>${r.filled} / ${r.jobs}</b></div>`);
+  if (staffingRow) detail.push(staffingRow);
   const chains = [r.food, ...(r.goods ?? [])].filter(l => l !== null);
   if (chains.some(l => l.purchase)) {
    detail.push(`<div class="purchase-grid">${chains.filter(l => l.purchase).map(l => {
@@ -830,7 +836,7 @@ export function explainDemand(
  // Actual employment from the commute model; job supply alone does not mean everyone has a job.
  emp?: { employed: number; jobless: number },
 ): DemandTip {
- const workers = demandWorkers(c), jobs = c.cJobs + c.iJobs;
+ const workers = demandWorkers(c), jobs = c.cJobs + c.iJobs + (c.publicJobs ?? 0);
  const names = { 1: zh('住宅'), 2: zh('商业'), 3: zh('工业') } as const;
  const value = zone === 1 ? demand.r : zone === 2 ? demand.c : demand.i;
  const lines: string[] = [];

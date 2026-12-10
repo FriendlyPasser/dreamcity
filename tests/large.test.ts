@@ -16,6 +16,7 @@ function town(level = 8, money = 100000) {
  return { c, s };
 }
 const build = (c: City, s: ReturnType<typeof newState>, kind: Facility, x: number, y = 20-specs[kind].d) => applyEdit(c, s, { t: 'service', kind, p: { x, y } });
+const staffSchools = (c: City) => { c.place('home', 25, 21, 0, 0, { w: 2, d: 2, floors: 4 })!.edu = 1; };
 
 test('every milestone from 城区 to 都会 unlocks something; the large facilities follow the issue table', () => {
  for (const m of MILESTONES.filter(m => m.pop >= 1000 && m.pop <= 8000)) assert.ok(m.unlocks.length > 0, m.name);
@@ -44,6 +45,7 @@ test('a 中学 is placed on a 3×3 lot on a street, reaches further along the ro
  const r = build(c, s, 'highschool', 4); assert.equal(r.ok, true); assert.match(r.msg!, /^中学建好了。.*月维护 ¥260/);
  const b = c.at(6, 19)!; assert.deepEqual([b.kind, b.w, b.d], ['highschool', 3, 3]); assert.equal(s.money, 93500);
  const t = town(); build(t.c, t.s, 'school', 4);
+ staffSchools(c); staffSchools(t.c);
  const far = 20*64+28, big = analyze(c, s), small = analyze(t.c, t.s);
  assert.ok(big.coverage.highschool[far] > 0 && small.coverage.school[far] === 0, 'a tile 23 road steps away');
  assert.equal(big.serviceLoad.highschool!.capacity, 2400); assert.equal(small.serviceLoad.school!.capacity, 800);
@@ -55,6 +57,7 @@ test('a 中学 is placed on a 3×3 lot on a street, reaches further along the ro
 
 test('primary and secondary schools have separate coverage and capacity', () => {
  const { c, s } = town(); build(c, s, 'school', 4); build(c, s, 'highschool', 10);
+ staffSchools(c);
  const a = analyze(c, s), r = Math.round(SERVICES.school.radius), R = LARGE.highschool.radius;
  const one = serviceCoverage(c, 'school', r, [], true, R);
  const onlySmall = serviceCoverage(c, 'school', r, [{ x: 4, y: 18, w: 2, d: 2 }], false);
@@ -88,9 +91,9 @@ test('the card says 大型公共设施, its reach, its own capacity and its catc
  const { c, s } = town(); build(c, s, 'highschool', 4);
  const html = formatBuildingCard(inspectBuilding(c, s, analyze(c, s), c.at(5, 18)!));
  assert.match(html, /中学<small>大型公共设施 · 3×3<\/small>/); assert.ok(html.includes(LARGE.highschool.line));
- assert.match(html, /沿道路 26 格/); assert.match(html, /本座容量<\/span><b>2400 人/); assert.match(html, /片区服务 \/ 容量<\/span><b>0 \/ 2400 人/);
+ assert.match(html, /沿道路 26 格/); assert.match(html, /本座容量<\/span><b>1200 人/); assert.match(html, /片区服务 \/ 容量<\/span><b>0 \/ 1200 人/);
  build(c, s, 'school', 30); const small = formatBuildingCard(inspectBuilding(c, s, analyze(c, s), c.at(30, 18)!));
- assert.match(small, /小学<small>公共设施<\/small>/); assert.match(small, /本座容量<\/span><b>800 人/);
+ assert.match(small, /小学<small>公共设施<\/small>/); assert.match(small, /本座容量<\/span><b>400 人/);
  assert.equal(facilityHint('highschool', 1), '中学 · 3×3 · 覆盖沿道路 26 格 · 容量 2400 人 · ¥6,500 · 月维护 ¥260');
  assert.match(facilityHint('powerplant', 1), / · 3×3 · 供给 6500 · /);
 });

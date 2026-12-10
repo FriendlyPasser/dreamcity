@@ -32,7 +32,7 @@ test('natural abandonment can publish analysis safely to hints on the same day',
  const home = city.place('home', 10, 18)!;
  home.occ = .1;
  let removed = 0;
- for (let day = 0; day < 30; day++) {
+ for (let day = 0; day < 90; day++) {
   const result = step(city, sim);
   removed += result.removed.length;
   if (result.removed.some(b => b.id === home.id)) assert.ok(result.analysis.food.share.has(home.id));

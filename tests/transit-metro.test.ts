@@ -45,7 +45,7 @@ test('fingerprint: a corridor town with one metro line, 60 days', () => {
    const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
    for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   }
-  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 2394641697, pop: 70, money: 50030, rng: 1009497494 });
+  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 1907972437, pop: 63, money: 49959, rng: 140843840 });
  } finally { FESTIVAL.effects = true; }
 });
 test('metro numbers and 梦城 unlock', () => {
@@ -66,7 +66,9 @@ test('tunnels cross water, roads and buildings; a metro line runs beneath the ri
  const flow = new Float32Array(N*N); busFlow(p, flow); assert.equal(flow.some(Boolean), false);
  assert.equal(applyEdit(c, s, { t: 'line', line: { ...line, id: 0 } }).ok, true); assert.equal(s.lines[0].name, '地铁 1 号线');
  assert.equal(applyEdit(c, s, { t: 'vehicles', id: 1, n: 4 }).ok, true);
- assert.equal(analyze(c, s).transit.plan.lines[0].buses, 4);
+ const dispatched = analyze(c, s).transit.plan.lines[0];
+ assert.equal(dispatched.roster, 4);
+ assert.equal(dispatched.buses, 2);
  const broken = planTransit(c, [line], 1, [], [], tunnels.filter(i => i !== 21*N+50));
  assert.match(broken.lines[0].why, /没有隧道相连/);
  assert.equal(applyEdit(c, { ...s, lines: [] }, { t: 'line', line: metro([ma]) }).ok, false);
@@ -181,7 +183,7 @@ for (const mode of ['bus', 'tram'] as const) test(`metro ↔ ${mode} transfers u
 test('save 41 round-trip, v40 migration, tunnel validation and empty state', () => {
  const { c, ma, mb, tunnels } = corridor(), s = { ...state(), tunnels, lines: [metro([ma, mb])], nextLine: 2 };
  const raw = toStored({ city: c.serialize(), sim: s, savedAt: 1 }), back = readSave(raw);
- assert.equal(SAVE_VERSION, 65); assert.deepEqual(back.sim.tunnels, tunnels); assert.deepEqual(back.sim.lines, s.lines);
+ assert.equal(SAVE_VERSION, 66); assert.deepEqual(back.sim.tunnels, tunnels); assert.deepEqual(back.sim.lines, s.lines);
  assert.deepEqual(decodeSaveFile(encodeSaveFile({ city: c.serialize(), sim: s, savedAt: 1 })).sim.tunnels, tunnels);
  assert.equal(back.city.buildings.find(b => b.id === ma)!.kind, 'metrostation');
  const old = structuredClone(raw); old.version = 40; delete (old.sim as Partial<typeof s>).tunnels;

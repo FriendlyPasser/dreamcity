@@ -21,6 +21,21 @@ const makePt = (day: number, income: number, upkeep: number): MonthPoint => ({
  income, upkeep, money: 5000, happiness: 0.7, commute: 5, food: 50, fed: 1, imports: 0, exports: 0,
 });
 
+test('facility payroll only reduces maintenance in categories with payroll, including after reload', () => {
+ const c = new City(N), s = newState();
+ put(c, 'park', 3, 3);
+ put(c, 'solar', 6, 3);
+ put(c, 'school', 9, 3);
+ s.day = 29;
+ step(c, s);
+ const saved = decodeSaveFile(encodeSaveFile({ city: c.serialize(), sim: s, savedAt: 1 }));
+ const report = ledgerReport(City.from(saved.city), saved.sim);
+ const detail = s.history.at(-1)!.detail!;
+ assert.deepEqual([rowOf(report.expenseRows, 'park').amount, rowOf(report.expenseRows, 'utility').amount], [detail.svc.park, detail.svc.utility]);
+ assert.equal(rowOf(report.expenseRows, 'school').amount + rowOf(report.expenseRows, 'facilityPayroll').amount, detail.svc.school);
+ assert.equal(report.totalExpense, s.lastUpkeep);
+});
+
 function townWithVariety() {
  const c = new City(N);
  for (let x = 0; x < 64; x++) c.roads[30 * N + x] = x < 20 ? 2 : x < 45 ? 1 : 3;
@@ -63,7 +78,7 @@ test('categorized income and expenses sum strictly to ledger totals and itemized
   const row = rep.expenseRows.find(r => r.id === k)!;
   assert.equal(row.items.reduce((x, it) => x + it.amount, 0), row.amount, `service ${k} items sum matches row`);
   return a + row.amount;
- }, 0) + (rep.expenseRows.find(r => r.id === 'freight')?.amount ?? 0);
+ }, 0) + (rep.expenseRows.find(r => r.id === 'freight')?.amount ?? 0) + rowOf(rep.expenseRows, 'facilityPayroll').amount;
  assert.equal(svcSum, s.ledger.services);
 
  // 12-month sparkline series matches up to 12 recorded months.
@@ -118,8 +133,10 @@ test('3-month average forecast projects 6-month balance and flags depletion with
 
 test('changeNote highlights the category with the largest change between settled months', () => {
  const { c, s } = townWithVariety();
+ // Isolate the clinic change from the next population milestone reward.
+ s.milestone = Math.max(s.milestone, 2);
  days(c, s, 120);
- // Add 2 large hospitals (+600/mo -> massive clinic delta) for the fifth month (past the early milestone rewards).
+ // Add 2 large hospitals (+600/mo -> massive clinic delta) for the fifth month.
  put(c, 'hospital', 40, 31);
  put(c, 'hospital', 44, 31);
  days(c, s, 30);
@@ -265,7 +282,7 @@ function assertReconciles(rep: LedgerReport, s: SimState) {
  assert.equal(rep.totalExpense, s.lastUpkeep);
  assert.equal(sum(rep.expenseRows), s.lastUpkeep);
  for (const r of [...rep.incomeRows, ...rep.expenseRows]) assert.equal(sum(r.items.filter(it => it.label !== '居民工资总额（参考）')), r.amount, `${r.id} items sum to the row`);
- assert.equal(SERVICE_KINDS.reduce((a, k) => a + rowOf(rep.expenseRows, k).amount, 0) + rowOf(rep.expenseRows, 'freight').amount, s.ledger.services);
+ assert.equal(SERVICE_KINDS.reduce((a, k) => a + rowOf(rep.expenseRows, k).amount, 0) + rowOf(rep.expenseRows, 'freight').amount + (rep.expenseRows.find(r => r.id === 'facilityPayroll')?.amount ?? 0), s.ledger.services);
 }
 const withoutDetail = (snap: Snap): Snap => { for (const p of snap.s.history) delete p.detail; return snap; };
 
@@ -311,8 +328,11 @@ test('history without detail (pre-v28 saves) falls back to a breakdown split fro
   for (const id of ['taxR', 'taxC', 'taxI', 'fares']) assert.deepEqual(rowOf(rep.incomeRows, id).spark, [0, inc[id]], `${id}: no detail sparks 0, the last month sparks the fallback`);
   for (const r of rep.expenseRows) assert.deepEqual(r.spark, [0, r.amount], `${r.id} spark`);
  }
- // Every category except the tax split and fares (changed above) matches the detailed report.
- assert.deepEqual(amounts(report(d60).expenseRows), amounts(detailed.expenseRows));
+ const facilityRows = new Set<string>([...SERVICE_KINDS, 'freight', 'facilityPayroll']);
+ const fallback = report(d60);
+ assert.ok(rowOf(detailed.expenseRows, 'facilityPayroll').amount > 0);
+ assert.equal(sum(detailed.expenseRows.filter(r => facilityRows.has(r.id))), sum(fallback.expenseRows.filter(r => facilityRows.has(r.id))));
+ assert.deepEqual(amounts(fallback.expenseRows.filter(r => !facilityRows.has(r.id))), amounts(detailed.expenseRows.filter(r => !facilityRows.has(r.id))));
 });
 
 test('a resident tax share above total tax is clamped: all tax goes to 住宅税', () => {
