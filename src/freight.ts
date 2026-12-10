@@ -166,7 +166,7 @@ export function freightStats(bal: ChainBalance[], nets: Map<number, FreightNet>)
 }
 // Finished goods and raw exports are accounted for by road, alongside the raw trucks that are actually on it.
 export function freightFlow(city: City, bal: ChainBalance[], access: Int32Array, comp: Int32Array, nets: Map<number, FreightNet>, frontages: Map<number, number>, toPorts: ReturnType<typeof freightPortRoutes>, raw: { flow: Float32Array; trucks: number }): FreightInfo {
- const N = city.roads.length, gate = new Float64Array(N), local = new Float64Array(N), stats = freightStats(bal, nets), procs = new Set<number>();
+ const N = city.roads.length, gate = new Float64Array(N), inbound = new Float64Array(N), local = new Float64Array(N), stats = freightStats(bal, nets), procs = new Set<number>();
  stats.trucks = raw.trucks;
  const at = (b: Building) => buildingAccess(city, b, access);
  for (const B of bal) {
@@ -175,17 +175,25 @@ export function freightFlow(city: City, bal: ChainBalance[], access: Int32Array,
    const g = B.groups[B.group.get(id)!], b = city.buildings.get(id)!, a = at(b); if (a < 0) continue;
    const made = B.made.get(id) ?? 0;
    if (made > 0) { procs.add(a); gate[a] += g.exported*made/g.local; }
-   if (r.retail) { const sold = B.sales.get(id) ?? 0, imported = sold*importShare(g); gate[a] += imported; local[a] += sold-imported; }
+   if (r.retail) { const sold = B.sales.get(id) ?? 0, imported = sold*importShare(g); gate[a] += imported; inbound[a] += imported; local[a] += sold-imported; }
    if (r.raw && g.raw > 0) gate[a] += g.rawOut*r.raw/g.raw;
   }
  }
  const flow = raw.flow, trips = new Map<string, Trip>(), toProcs = tree(city, [...procs].sort((a, b) => a-b));
  carry(toPorts, gate, flow); carry(toProcs, local, flow);
+ const addTrip = (from: number, to: number, n: number) => {
+  if (n <= 0) return;
+  const key = `${from}>${to}`, o = trips.get(key);
+  if (o) o.n += n; else trips.set(key, { from, to, n });
+ };
  for (const [load, t] of [[gate, toPorts], [local, toProcs]] as const) for (let i = 0; i < N; i++) {
   if (!load[i] || t.root[i] < 0) continue;
   const trucks = load[i]/TRUCK.load; stats.trucks += trucks;
   if (t.root[i] === i) continue;
-  const key = `${t.root[i]}>${i}`, o = trips.get(key); if (o) o.n += trucks; else trips.set(key, { from: t.root[i], to: i, n: trucks });
+  if (load === gate) {
+   addTrip(t.root[i], i, inbound[i]/TRUCK.load);
+   addTrip(i, t.root[i], (load[i]-inbound[i])/TRUCK.load);
+  } else addTrip(t.root[i], i, trucks);
  }
  const list = [...trips.values()].sort((p, q) => q.n-p.n || p.from-q.from || p.to-q.to).slice(0, MAX_FREIGHT_TRIPS);
  const sites = new Map<number, number>();

@@ -8,6 +8,15 @@ export function commutePeriod(time: number) {
  return hour >= 7 && hour < 9 ? 'morning' : hour >= 17 && hour < 19 ? 'evening' : hour >= 6 && hour < 22 ? 'day' : 'night';
 }
 
+export function roadDepartureAttempts(period: ReturnType<typeof commutePeriod>, kind: 'commute' | 'visitor', walker: boolean, deficit: number, remaining: number) {
+ const rush = period === 'morning' || period === 'evening';
+ return Math.max(0, Math.min(deficit, walker ? 1 : remaining, walker ? 1 : rush && kind === 'commute' ? 6 : 3));
+}
+
+export function tripEndAlpha(position: number, end: number, roundTrip: boolean, returning: boolean) {
+ return Math.min(1, roundTrip && returning ? Infinity : position*2, roundTrip && !returning ? Infinity : (end-position)*2);
+}
+
 export function streetRandom(seed: number) {
  return () => { seed = Math.imul(1664525, seed)+1013904223|0; return (seed>>>0)/4294967296; };
 }

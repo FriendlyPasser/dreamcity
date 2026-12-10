@@ -17,7 +17,7 @@ test('follow picking uses rotated sprite bounds and visual priority over buildin
  const clear = () => false;
  const vehicles: VehicleSubject[] = [
   ...(['bus', 'tram', 'ferry'] as const).map(kind => ({ ...pos, id: {}, kind, line: 'River Loop', alongX: true })),
-  { ...pos, id: {}, kind: 'truck' }, { ...pos, id: {}, kind: 'garbage' },
+  { ...pos, id: {}, kind: 'truck', returning: false }, { ...pos, id: {}, kind: 'garbage', returning: false },
  ];
  for (const v of vehicles) assert.equal(hitFollow(point, camera, [v], clear), v);
  assert.equal(hitFollow(point, camera, vehicles, clear), vehicles.at(-1));
@@ -82,4 +82,16 @@ test('following keeps the same identity across frame samples and clears when it 
  follow.start(walker,.5);
  button.onclick();
  assert.equal(card.hidden,true);
+});
+
+test('a followed truck keeps the camera on its return leg without showing freight', () => {
+ const button = { onclick: () => {} }, label = { textContent: '' }, hint = { hidden: false };
+ const card = { hidden: true, querySelector: (sel: string) => sel==='button' ? button : label };
+ const follow = new FollowCam(card as unknown as HTMLElement, hint as HTMLElement);
+ const subject: VehicleSubject = { ...pos, id: {}, kind: 'truck', returning: false };
+ follow.start(subject,.5);
+ assert.match(label.textContent,/12:00.*货车 · 去程 · 运送货物/);
+ follow.update(camera,[{...subject,returning:true}],[],()=>({x0:0,y0:0,x1:1000,y1:600}),.1,false);
+ assert.equal(follow.active,true);
+ assert.match(label.textContent,/12:00.*货车 · 回程$/);
 });

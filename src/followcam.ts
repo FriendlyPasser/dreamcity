@@ -17,7 +17,7 @@ const WALKER_BOX = {
 } as const;
 type WalkerKind = keyof typeof WALKER_BOX;
 export type VehicleSubject = Point & { id: object; z?: number } &
- ({ kind: 'bus' | 'tram' | 'ferry'; line: string; alongX: boolean } | { kind: 'truck' | 'garbage' } | { kind: 'shoppingCar'; shop: string });
+ ({ kind: 'bus' | 'tram' | 'ferry'; line: string; alongX: boolean } | { kind: 'truck' | 'garbage'; returning: boolean } | { kind: 'shoppingCar'; shop: string });
 export type WalkerSubject = Point & { id: object; z?: number; kind: WalkerKind; destination?: 'highschool'; shop?: string };
 export type FollowSubject = VehicleSubject | WalkerSubject;
 
@@ -52,8 +52,8 @@ function journey(subject: FollowSubject) {
   case 'tram': return zh`电车 · ${subject.line}`;
   case 'ferry': return zh`渡轮 · ${subject.line}`;
   case 'bus': return zh`公交 · ${subject.line}`;
-  case 'truck': return zh('货车 · 运送货物');
-  case 'garbage': return zh('垃圾车 · 收运垃圾');
+  case 'truck': return subject.returning ? zh('货车 · 回程') : zh('货车 · 去程 · 运送货物');
+  case 'garbage': return subject.returning ? zh('垃圾车 · 回程') : zh('垃圾车 · 去程 · 收运垃圾');
   case 'child': return subject.destination==='highschool' ? zh('家 → 高中') : zh('家 → 小学');
   case 'elder': return zh('家 → 公园散步');
   case 'sitting': return zh('家 → 公园休息');
@@ -69,6 +69,8 @@ function journey(subject: FollowSubject) {
 
 export class FollowCam {
  private id: object | null = null;
+ private clock = '';
+ private returning?: boolean;
  get active() { return this.id !== null; }
 
  constructor(private card: HTMLElement, private hint: HTMLElement) {
@@ -77,8 +79,14 @@ export class FollowCam {
 
  start(subject: FollowSubject, time: number) {
   this.id = subject.id;
-  this.card.querySelector('b')!.textContent = `${clockLabel(time)} · ${journey(subject)}`;
+  this.clock = clockLabel(time);
+  this.label(subject);
   this.card.hidden = false; this.hint.hidden = true;
+ }
+
+ private label(subject: FollowSubject) {
+  this.returning = 'returning' in subject ? subject.returning : undefined;
+  this.card.querySelector('b')!.textContent = `${this.clock} · ${journey(subject)}`;
  }
 
  stop() {
@@ -98,6 +106,7 @@ export class FollowCam {
   bounds: () => { x0: number; y0: number; x1: number; y1: number }, dt: number, reduced: boolean) {
   const target = this.target(vehicles,walkers.map(w => w.subject));
   if (!target) return camera;
+  if ('returning' in target && target.returning !== this.returning) this.label(target);
   const {x0,y0,x1,y1} = bounds();
   return followFrame(camera,target,{x:(x0+x1)/2,y:(y0+y1)/2},dt,reduced);
  }
