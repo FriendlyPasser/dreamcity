@@ -489,9 +489,9 @@ function coverage(c: AutoCtx, opts?: CoverageOpts): Edit | 'save' | undefined {
   const holeCover = opts?.byGap && kind !== 'park' && kind !== 'garbage' ? c.a.coverage[kind] : undefined;
   const e = build(c, kind, tx, ty, {
    spacing,
-   coverHeal: !!opts?.byGap,
+   coverHeal: !!opts?.byGap && !opts.severeFireGap,
    holeCover,
-   onNoSite: kind === 'park' && !opts?.byGap ? undefined : () => clearForSite(c, kind, tx, ty, {
+   onNoSite: opts?.severeFireGap || kind === 'park' && !opts?.byGap ? undefined : () => clearForSite(c, kind, tx, ty, {
     spacing: holeCover ? spacing * .6 : spacing,
     maxDist: SERVICES[kind].radius * (opts?.byGap ? 2 : 1),
     minUncovered: { uncoveredIds, total: count, threshold: MIN_UNCOVERED },
@@ -997,14 +997,16 @@ function plantCleanAir(c: AutoCtx): Edit | undefined {
  return best ? { t: 'tree', p: best } : undefined;
 }
 
+export function fillSevereFireGap(c: AutoCtx): Edit | undefined {
+ if (c.sim.pop < 1000 || isPowerHold(c) || spare(c) < SERVICES.fire.cost) return;
+ const fire = coverage(c, { byGap: true, severeFireGap: true });
+ return fire === 'save' ? undefined : fire;
+}
+
 export function facilities(c: AutoCtx): Edit | undefined {
  const plant = nextPlant(c); if (plant) return plant;
  const retire = retireSuperseded(c); if (retire) return retire;
  if (isPowerHold(c)) return;
- if (c.sim.pop >= 1000) {
-  const fire = coverage(c, { byGap: true, severeFireGap: true });
-  if (fire && fire !== 'save') return fire;
- }
  if (shouldHealCoverage(c)) {
   const freight = freightRelief(c);
   if (freight && freight !== 'save') return freight;

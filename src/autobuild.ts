@@ -8,7 +8,7 @@ import { austerityBuildRefusal } from './loans';
 import { neighbours, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
 import { bridgeRoad, developmentRoad, proactiveBridge, repairRoad, roadReservations } from './autobuildroads';
-import { CHORES, CLEAN, borrowFor, facilities, first, hasCoverageGap, isPowerHold, liveSurplus, powerSource, recordSkip, relieveVacancy, shouldHealCoverage, spare, type AutoCtx } from './autobuildneeds';
+import { CHORES, CLEAN, borrowFor, facilities, fillSevereFireGap, first, hasCoverageGap, isPowerHold, liveSurplus, powerSource, recordSkip, relieveVacancy, shouldHealCoverage, spare, type AutoCtx } from './autobuildneeds';
 import { BASE_ZONE, REDEV_WAIT_LOTS, austerityTrim, clearForCorridor, clearForRedevelop, clearForRepair, clearForUtility, clearPolluter, type RemodelCtx } from './autobuildremodel';
 import { transitStep } from './autobuildtransit';
 import { canExpand, expandLeft, expandPrice } from './terrain';
@@ -231,7 +231,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  const remodelCtx:RemodelCtx={...ctx,zones,empty,available,unsafeIndustry,unsafeHome,unsafeFor,waiting,comp};
  const planTransit=()=>roads.length && !isPowerHold(ctx) ? transitStep(city,sim,a,spare(ctx),liveSurplus(ctx)) : undefined;
  if(!zones.length && !needsUtility){
-  const edit=(roads.length?facilities(ctx)??relieveVacancy(ctx):undefined) ?? clearPolluter(remodelCtx,false) ?? planTransit();
+  const edit=(roads.length?facilities(ctx)??relieveVacancy(ctx):undefined) ?? clearPolluter(remodelCtx,false) ?? planTransit() ?? fillSevereFireGap(ctx);
   return edit?{edit}:noDemand();
  }
  const repair=repairRoad(city,sim,roads,connected,comp,empty,reserve,SERVICES.utility.upkeep) ?? clearForRepair(remodelCtx,SERVICES.utility.upkeep);
@@ -324,6 +324,10 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  if(!needsUtility && !lots){
   if(vacant){const clear=clearForCorridor(remodelCtx) ?? clearPolluter(remodelCtx,true);if(clear)return {edit:clear};}
   if(!claim){const clear=clearForRedevelop(remodelCtx,(z,i)=>zoneFor(city,sim,a,z,i,strategy),{low:LOW_VALUE,high:HIGH_VALUE,mixedPop:MIXED_DENSITY_POP});if(clear)return {edit:clear};}
+ }
+ if(!claim && !needsUtility && roads.length){
+  const fire=fillSevereFireGap(ctx);
+  if(fire)return {edit:fire};
  }
  if(vacant){
   if(lots)return growing();

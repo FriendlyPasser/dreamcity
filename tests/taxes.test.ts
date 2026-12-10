@@ -18,6 +18,15 @@ test('the ledger shows effective household rates, including the wealth multiplie
  assert.match(row.items[0].meta, /小康 5\.4%.*宽裕 9\.66%/);
 });
 
+test('the city-size ramp raises residential taxes only between small and established cities', () => {
+ const city = openDemo(), sim = newState();
+ const tax = (pop: number) => analyze(city, { ...sim, pop }).econ.stats.taxR;
+ const small = tax(0), rising = tax(1000), established = tax(1200);
+ assert.equal(tax(800), small);
+ assert.ok(small < rising && rising < established);
+ assert.equal(tax(3600), established);
+});
+
 const run = (taxes: Taxes, days = 20) => {
  const city = openDemo(), sim = newState();
  sim.taxes = taxes;

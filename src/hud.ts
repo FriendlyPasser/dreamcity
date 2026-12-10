@@ -111,7 +111,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
   $('#mood').textContent=sim.pop?`${Math.round(sim.happiness*100)}%`:'—';
   $('#commute').textContent=sim.commute?zh`${Math.round(sim.commute)}分`:'—';
   for(const k of ['r','c','i'] as const){$<HTMLInputElement>(`[data-tax="${k}"]`).value=String(sim.taxes[k]);$(`#tax-${k}`).textContent=k==='r'?zh`${sim.taxes[k]} 点`:`${sim.taxes[k]}%`;}
-  for(const t of RES_TAX_KEYS){const v=resRate(sim.taxes,t);$<HTMLInputElement>(`[data-tax-res="${t}"]`).value=String(v);$(`#tax-res-${t}`).textContent=residentialTaxRate(sim.taxes,t).toLocaleString(LOCALE,{style:'percent',maximumFractionDigits:2});}
+  for(const t of RES_TAX_KEYS){const v=resRate(sim.taxes,t);$<HTMLInputElement>(`[data-tax-res="${t}"]`).value=String(v);$(`#tax-res-${t}`).textContent=residentialTaxRate(sim.taxes,t,sim.pop).toLocaleString(LOCALE,{style:'percent',maximumFractionDigits:2});}
   for(const k of IND_TAX_KEYS){const v=indRate(sim.taxes,k);$<HTMLInputElement>(`[data-tax-ind="${k}"]`).value=String(v);$(`#tax-ind-${k}`).textContent=`${v}%`;}
   $('#tax-split-r-note').textContent=sim.taxes.res?zh('（已细分）'):'';$('#tax-split-i-note').textContent=sim.taxes.ind?zh('（已细分）'):'';
   const maxBudgetPct=!sim.free&&sim.austerity.active?100:150;

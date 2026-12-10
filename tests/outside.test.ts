@@ -98,8 +98,30 @@ test('moving vans keep the same routes with or without cached road access', () =
  assert.ok(trips > 0, 'vans still ran after the road edit');
 });
 
-test('established homes can admit residents above the legacy cap only with demand and reachable job vacancies', () => {
- const run = (connected: boolean, demand: number, day: number) => {
+test('established homes with adequate satisfaction shed over-target occupancy gradually', () => {
+ const run = (day: number) => {
+  const c = new City(N), s = newState();
+  road(c, 0, 30, 59, 30);
+  c.place('utility', 2, 31);
+  c.place('shop', 8, 31);
+  c.place('police', 12, 31);
+  c.place('park', 15, 31);
+  const home = c.place('home', 8, 28, 0, 0, { w: 2, d: 2, floors: 2 })!;
+  home.occ = .76;
+  s.day = day;
+  s.demand.r = 0;
+  const { analysis } = step(c, s);
+  assert.ok(targetOcc(home, analysis, s) < .76);
+  assert.ok(analysis.happiness[28*N+8] > .25);
+  return home.occ!;
+ };
+ const early = run(359), established = run(360);
+ assert.ok(early < established && established <= .76);
+});
+
+test('established homes need adequate satisfaction, demand and reachable vacancies to fill above the legacy cap', () => {
+ const initialOccupancy = .9995;
+ const run = (connected: boolean, demand: number, day: number, services = true) => {
   const c = new City(N), s = newState();
   road(c, 0, 30, 59, 30);
   road(c, 0, 45, 59, 45);
@@ -107,21 +129,28 @@ test('established homes can admit residents above the legacy cap only with deman
   c.place('shop', 8, 31);
   c.place('police', 12, 31);
   c.place('park', 15, 31);
+  if (services) {
+   c.place('fire', 4, 31);
+   c.place('clinic', 17, 31);
+   c.place('school', 0, 28);
+  }
   for (let x = 18; x < 49; x += 3) c.place('factory', x, connected ? 27 : 46);
   const home = c.place('home', 8, 28, 0, 0, { w: 2, d: 2, floors: 2 })!;
-  home.occ = .76;
+  home.occ = initialOccupancy;
   s.day = day;
   s.demand.r = demand;
   const { analysis } = step(c, s);
-  assert.ok(targetOcc(home, analysis, s) < .76, 'starts above the legacy cap');
-  assert.ok(analysis.happiness[28*N+8] > .25, 'above the satisfaction floor');
+  assert.ok(targetOcc(home, analysis, s) < initialOccupancy, 'starts above the legacy cap');
+  const mood = analysis.happiness[28*N+8];
+  assert.equal(mood >= .55, services, `satisfaction is ${mood}`);
   assert.ok(analysis.traffic.employment.jobs > analysis.traffic.employment.workers, 'citywide vacancies exist');
   return home.occ;
  };
- assert.ok(run(true, 1, 360) > .76);
- assert.ok(run(false, 1, 360) < .76, 'vacancies on the other road network do not count');
- assert.ok(run(true, 0, 360) < .76, 'zero demand does not admit extra residents');
- assert.equal(run(true, 1, 359), .74, 'the first year still uses legacy departures');
+ assert.ok(run(true, 1, 360) > initialOccupancy);
+ assert.equal(run(false, 1, 360), initialOccupancy, 'vacancies on the other road network do not count');
+ assert.equal(run(true, 0, 360), initialOccupancy, 'zero demand does not admit extra residents');
+ assert.ok(run(true, 1, 360, false) <= initialOccupancy, 'low satisfaction does not admit extra residents');
+ assert.ok(run(true, 1, 359)! < initialOccupancy, 'the first year still uses legacy departures');
 });
 
 test('the new map reaches the edge and does not shrink over a year', () => {
