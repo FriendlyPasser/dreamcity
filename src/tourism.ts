@@ -1,8 +1,9 @@
 import { zh } from './i18n';
-import { City, ZONE_OF, uses, type Building, type Kind } from './core';
+import { City, ZONE_OF, roadConnected, uses, type Building, type Kind } from './core';
 import { LANDMARKS } from './landmarks';
 import { festivalOn, liveliness, watersideHomes } from './festivals';
-import { buildingAccess, roadAccess, roadComponents, type Trip } from './traffic';
+import { buildingAccess, roadAccess, type Trip } from './traffic';
+import { SHOPPING } from './shopping';
 import { pedestrianFrontage, PEDESTRIAN_SHOP_BOOST } from './roads';
 import type { SimState } from './sim';
 import { ECON, WAGE, type Economy } from './wages';
@@ -24,13 +25,13 @@ export const PASSENGER_SITES = {
 export const TOURIST = { gate: .1, spend: 2, peak: .15, migrants: 240, maxTrips: 60 } as const;
 const attraction = (city: City, b: Building) => Object.hasOwn(LANDMARKS, b.kind) || (b.kind === 'shrine' && cultureOpen(city, b));
 type Destination = { id: number; road: number; landmark: boolean };
-type TouristRoads = { roads: Uint8Array; distances: Map<number, Int32Array>; queue: Int32Array; targets: Destination[]; choices: Map<number, { slots: number; roads: number[] }> };
+type TouristRoads = { roads: Uint8Array; terrain: Uint8Array; distances: Map<number, Int32Array>; queue: Int32Array; targets: Destination[]; choices: Map<number, { slots: number; stops: Destination[]; shops: number[][] }> };
 const touristRoads = new WeakMap<City, TouristRoads>();
 function destinationDistances(city: City) {
  let cache = touristRoads.get(city);
- if (cache) for (let i = 0; i < city.roads.length; i++) if (cache.roads[i] !== city.roads[i]) { cache = undefined; break; }
+ if (cache) for (let i = 0; i < city.roads.length; i++) if (cache.roads[i] !== city.roads[i] || cache.terrain[i] !== city.terrain[i]) { cache = undefined; break; }
  if (!cache) {
-  cache = { roads: city.roads.slice(), distances: new Map(), queue: new Int32Array(city.size*city.size), targets: [], choices: new Map() };
+  cache = { roads: city.roads.slice(), terrain: city.terrain.slice(), distances: new Map(), queue: new Int32Array(city.size*city.size), targets: [], choices: new Map() };
   touristRoads.set(city, cache);
  }
  const { roads, distances, queue } = cache, n = city.size;
@@ -41,7 +42,7 @@ function destinationDistances(city: City) {
    const i = queue[head], x = i%n;
    for (let k = 0; k < 4; k++) {
     const j = k===0 ? (x>0 ? i-1 : -1) : k===1 ? (x<n-1 ? i+1 : -1) : k===2 ? i-n : i+n;
-    if (j<0 || j>=roads.length || !roads[j] || dist[j]>=0) continue;
+    if (j<0 || j>=roads.length || !roads[j] || dist[j]>=0 || !roadConnected(city, i, j)) continue;
     dist[j] = dist[i]+1; queue[tail++] = j;
    }
   }
@@ -82,7 +83,8 @@ export const touristCap = (city: City, access?: Int32Array, staff = fullStaff) =
 export function touristTrips(city: City, s: TouristMood, access: Int32Array, comp: Int32Array, stationArrivals?: Map<number, number>, sites = arrivalSites(city, access)) {
  const cap = sites.reduce((n, s) => n+s.cap, 0);
  const tourists = cap+1e-9 >= 1 ? Math.floor(Math.min(touristWant(city, s).want, cap)+1e-9) : 0, trips: Trip[] = [];
- if (!tourists) return { tourists, trips };
+ const shoppers = new Map<number, number>();
+ if (!tourists) return { tourists, trips, shoppers };
  if (stationArrivals) for (const site of sites) if (site.station) stationArrivals.set(site.id!, tourists*site.cap/cap);
  const targets = [...city.buildings.values()].filter(b => ZONE_OF[b.kind] === 2 || ZONE_OF[b.kind] === 6 || attraction(city, b)).sort((a, b) => a.id-b.id)
   .map(b => ({ id: b.id, road: buildingAccess(city, b, access), landmark: attraction(city, b) })).filter(t => t.road >= 0);
@@ -100,38 +102,33 @@ export function touristTrips(city: City, s: TouristMood, access: Int32Array, com
     .sort((a, b) => Number(b.landmark)-Number(a.landmark) || (dist[a.road]<0 ? Infinity : dist[a.road])-(dist[b.road]<0 ? Infinity : dist[b.road]) || a.id-b.id);
    const selected = reachable.slice(0, slots), shop = reachable.find(t => !t.landmark);
    if (shop && !selected.some(t => !t.landmark)) selected[selected.length-1] = shop;
-   choice = { slots, roads: selected.map(t => t.road) };
+   choice = { slots, stops: selected, shops: selected.map(t => {
+    if (!t.landmark) return [t.id];
+    const steps = distanceFrom(t.road);
+    return reachable.filter(shop => !shop.landmark && steps[shop.road] >= 0 && steps[shop.road] <= SHOPPING.walk).map(shop => shop.id);
+   }) };
    if (cache.choices.size >= TOURIST.maxTrips) cache.choices.delete(cache.choices.keys().next().value!);
    cache.choices.set(site.road, choice);
   }
-  const { roads } = choice;
-  for (const to of roads) trips.push({ from: site.road, to, n: tourists*site.cap/sampledCap/roads.length*TOURIST.peak });
+  const { stops, shops } = choice;
+  for (const ids of shops) for (const id of ids) {
+   shoppers.set(id, (shoppers.get(id) ?? 0)+tourists*site.cap/cap/stops.length/ids.length);
+  }
+  for (const { road: to } of stops) trips.push({ from: site.road, to, n: tourists*site.cap/sampledCap/stops.length*TOURIST.peak });
  }
- return { tourists, trips };
+ return { tourists, trips, shoppers };
 }
-export function touristSpending(city: City, econ: Economy, tourists: number, taxes: number, access = roadAccess(city, 3), comp = roadComponents(city), sites = arrivalSites(city, access)) {
- if (!tourists) return 0;
- const cap = sites.reduce((n, s) => n+s.cap, 0), capacities = new Map<number, number>();
- if (!cap) return 0;
- for (const site of sites) { const net = comp[site.road]; capacities.set(net, (capacities.get(net) ?? 0)+site.cap); }
- const shops = new Map<number, Building[]>();
- for (const b of [...city.buildings.values()].sort((a, b) => a.id-b.id)) {
-  if ((ZONE_OF[b.kind] !== 2 && ZONE_OF[b.kind] !== 6) || !econ.firms.has(b.id)) continue;
-  const road = buildingAccess(city, b, access), net = road >= 0 ? comp[road] : -1;
-  if (!capacities.has(net)) continue;
-  const list = shops.get(net) ?? []; list.push(b); shops.set(net, list);
- }
+export function touristSpending(city: City, econ: Economy, shoppers: ReadonlyMap<number, number>, taxes: number) {
  let tax = 0;
- for (const [net, targets] of shops) {
-  const baseSpend = tourists*(capacities.get(net)!/cap)*TOURIST.spend/targets.length;
-  for (const b of targets) {
-   const spend = baseSpend*(pedestrianFrontage(city, b) ? 1+PEDESTRIAN_SHOP_BOOST : 1);
-   const f = econ.firms.get(b.id)!, t = spend*ECON.bizTax*taxes;
+ for (const [id, count] of shoppers) {
+   const b = city.buildings.get(id), f = econ.firms.get(id);
+   if (!b || !f) continue;
+   const spend = count*TOURIST.spend*(pedestrianFrontage(city, b) ? 1+PEDESTRIAN_SHOP_BOOST : 1);
+   const t = spend*ECON.bizTax*taxes;
    f.turnover += spend; f.tax += t; f.profit += spend-t;
    const u = uses(b), bill = (u.c*WAGE[2]+u.i*(WAGE[ZONE_OF[b.kind]] ?? 0))*(b.occ ?? 1);
    f.margin = bill > 1e-6 ? Math.max(-1, Math.min(1, f.profit/bill)) : 0;
    econ.stats.turnover += spend; econ.stats.profit += spend-t; econ.stats.taxB += t; econ.stats.taxC = (econ.stats.taxC ?? 0)+t; tax += t;
-  }
  }
  return tax;
 }

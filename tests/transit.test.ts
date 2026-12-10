@@ -273,6 +273,7 @@ test('transit: busy tram corridor boosts nearby commercial turnover up to 8%, wh
    home.occ = 1;
    c.setSavings(home.id, 100);
   }
+  c.place('home', 68, 21)!.occ = 1;
   const shop = c.place('shop', 68, 18, 0, 0, { w: 2, d: 2, floors: 3 })!; shop.occ = 1;
   for (let x = 70; x < 78; x += 2) c.place('shop', x, 18, 0, 0, { w: 2, d: 2, floors: 3 })!.occ = 1;
   for (const x of [16, 36, 64, 76]) c.place('utility', x, 21);

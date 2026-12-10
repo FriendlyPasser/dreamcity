@@ -17,7 +17,7 @@ import { creditLimit } from './loans';
 import { FUNDING_KEYS, FESTIVAL_FUND, fundingOf, fundingExpenseLabel } from './funding';
 import { industryRows, tradeByChain } from './industry';
 import { cashForecast } from './ledger';
-import { cycle, type Spot } from './blockers';
+import { cycle, shoppingShortage, type Spot } from './blockers';
 import { formatTrends } from './trends';
 import { MILESTONES, UNLOCK_LABEL } from './progress';
 import { DEFAULT_CITY_NAME, cityShown } from './goals';
@@ -244,6 +244,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
   demandTipFor=el;
   const z = Number(el.dataset.z) as 1|2|3;
   const tip = explainDemand(z, census(city,sim,analysis?.transit.plan), sim.taxes, sim.happiness, sim.demand, sim);
+  if(z===2 && analysis?.shopping.missing.size)tip.lines.unshift(shoppingShortage(analysis.shopping.missing.size));
   const box = $('#demand-tip');
   box.hidden = false;
   box.innerHTML = `<b>${tip.title}</b><ul>${tip.lines.map(l=>`<li>${l}</li>`).join('')}</ul>`;

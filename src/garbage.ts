@@ -112,8 +112,7 @@ export function garbageGeneration(city: City, a: Pick<Analysis, 'econ' | 'food' 
  for (const [id, h] of a.econ.homes) add(id, h.bought.reduce((s, n) => s+n, 0)*GARBAGE.home);
  for (const balance of [a.food, a.daily, a.appl]) for (const [id, r] of balance.role) {
   const b = city.buildings.get(id); if (!b || !trashSource(b)) continue;
-  const g = balance.groups[balance.group.get(id)!];
-  if (r.retail && g.retail > 0) add(id, g.sold*r.retail/g.retail*GARBAGE.shop);
+  if (r.retail) add(id, (balance.sales.get(id) ?? 0)*GARBAGE.shop);
   if (r.proc) add(id, (balance.made.get(id) ?? 0)*GARBAGE.industry);
  }
  return generated;

@@ -200,7 +200,47 @@ export function plotMaskOf(city: Pick<City, 'at'>, b: Pick<Building, 'x' | 'y' |
  if ((mask & (1 << (2 * w - 1))) && (mask & (1 << (2 * w + 2 * d - 1))) && same(x + w, y + d)) mask |= 1 << (c + 3);
  return mask;
 }
-export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{far?:boolean;id?:number;wealth?:WealthTier;plotMask?:PlotMask;railAxis?:'x'|'y';fill?:number;shoppingFront?:boolean;promenade?:boolean;vacant?:boolean;waterfront?:number};
+// A field (#370): same-kind plots joined edge to edge, drawn as one crop or one stand of trees. color and variant come from
+// the field's oldest plot, so a plot joining a field takes its crop and the older plots keep theirs. mark: this plot carries one
+// of the field's scarecrows, sheds or greenhouses, one per MARK_TILES tiles, the first at the back of the field.
+export type PlotField = { color: number; variant: number; mark: boolean };
+export type PlotLook = { plotMask: PlotMask; field: PlotField };
+const MARK_TILES = 16;
+export function plotLooks(city: Pick<City, 'at' | 'buildings'>): Map<number, PlotLook> {
+ const out = new Map<number, PlotLook>(), seen = new Set<number>();
+ for (const start of city.buildings.values()) {
+  if (!isSeamlessPlot(start.kind) || seen.has(start.id)) continue;
+  const plots: Building[] = [start];
+  seen.add(start.id);
+  const visit = (gx: number, gy: number) => {
+   const q = city.at(gx, gy);
+   if (q && q.kind === start.kind && !seen.has(q.id)) { seen.add(q.id); plots.push(q); }
+  };
+  for (let i = 0; i < plots.length; i++) {
+   const { x, y, w, d } = plots[i];
+   for (let k = 0; k < w; k++) { visit(x + k, y - 1); visit(x + k, y + d); }
+   for (let k = 0; k < d; k++) { visit(x - 1, y + k); visit(x + w, y + k); }
+  }
+  const anchor = plots.reduce((a, b) => b.id < a.id ? b : a);
+  const tiles = plots.reduce((n, b) => n + b.w * b.d, 0);
+  const back = plots.reduce((a, b) => b.x + b.y < a.x + a.y || (b.x + b.y === a.x + a.y && b.x < a.x) ? b : a);
+  const marked = new Set<Building>([back]);
+  const gap = (a: Building, b: Building) => (a.x + a.w / 2 - b.x - b.w / 2) ** 2 + (a.y + a.d / 2 - b.y - b.d / 2) ** 2;
+  for (let want = Math.min(plots.length, Math.ceil(tiles / MARK_TILES)); marked.size < want;) {
+   let best = back, far = -1;
+   for (const p of plots) {
+    if (marked.has(p)) continue;
+    let near = Infinity;
+    for (const m of marked) near = Math.min(near, gap(p, m));
+    if (near > far) { far = near; best = p; }
+   }
+   marked.add(best);
+  }
+  for (const p of plots) out.set(p.id, { plotMask: plotMaskOf(city, p), field: { color: anchor.color, variant: anchor.variant, mark: marked.has(p) } });
+ }
+ return out;
+}
+export type Look=Pick<Building,'w'|'d'|'floors'|'color'|'kind'|'variant'>&{far?:boolean;id?:number;wealth?:WealthTier;plotMask?:PlotMask;field?:PlotField;railAxis?:'x'|'y';fill?:number;shoppingFront?:boolean;promenade?:boolean;vacant?:boolean;waterfront?:number};
 export const factoryStyle=(b:Pick<Look,'id'|'variant'>)=>(Math.abs(b.id??0)+b.variant)%4;
 export function drawBuilding(b:Look,season:Season='autumn',facade=false,angle:Facing=0):BuildingArt{
  const out:BuildingArt={g:new Graphics(),glow:new Graphics(),flags:[new Graphics(),new Graphics()],signs:[],chimneys:[],cast:null};
@@ -237,8 +277,8 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  if(b.kind==='airport')return drawAirport(g,season);
  if(b.kind==='library'||b.kind==='nursery'||isCulture(b.kind)||isClean(b.kind))return drawNeighborhood(g,b.kind,season,rand);
  if(b.kind==='park')return drawPark(g,b.w,b.d,season);
- if(b.kind==='farm')return drawFarm(g,b.w,b.d,b.color,b.variant,season,rand,b.plotMask??0);
- if(b.kind==='forest')return drawForest(g,b.w,b.d,b.color,b.variant,season,rand,b.plotMask??0);
+ if(b.kind==='farm')return drawFarm(g,b.w,b.d,b.field?.color??b.color,b.variant,season,rand,b.plotMask??0,b.field?.mark??true);
+ if(b.kind==='forest')return drawForest(g,b.w,b.d,b.field?.color??b.color,b.field?.variant??b.variant,season,rand,b.plotMask??0);
  if(b.kind==='stop')return drawStop(g,season);
  if(b.kind==='tramstop')return drawTramStop(g,season);
  if(b.kind==='metrostation')return drawMetroStation(g,season);
@@ -1119,7 +1159,7 @@ const greenhouse:FarmMark=(g,w,season)=>{const x=w-.95,y=.16,len=.8,dd=.42,h=9,t
  g.stroke({color:0xb9c8c4,width:.8});
  const a=iso(x,y+dd/2,h),e=iso(x+len,y+dd/2,h);polygon(g,[iso(x,y,0),a,e,iso(x+len,y,0)],tint,.9,.8);polygon(g,[a,iso(x,y+dd,0),iso(x+len,y+dd,0),e],mix(tint,0xb9c8c4,.3),.9,.85);};
 const FARM_MARKS:readonly(FarmMark|null)[]=[scarecrow,shed,greenhouse,scarecrow,null];
-function drawFarm(g:Graphics,w:number,d:number,color:number,variant:number,season:Season,rand:()=>number,mask:PlotMask=0){
+function drawFarm(g:Graphics,w:number,d:number,color:number,variant:number,season:Season,rand:()=>number,mask:PlotMask=0,marked=true){
  const M=PLOT_M,winter=season==='winter';
  // Winter fields lie fallow: dark turned soil with a dusting of snow, so they never read as plain snow (#271).
  const [crop,speck]=winter?[0x8a6a4e,0xf4f6fb]:CROPS[color%CROPS.length][season];
@@ -1129,7 +1169,7 @@ function drawFarm(g:Graphics,w:number,d:number,color:number,variant:number,seaso
  if(speck!==null)for(let k=0;k<w*d*6;k++)if(rand()<.7){const p=iso(M+.1+rand()*(w-2*M-.2),M+.1+rand()*(d-2*M-.2));g.circle(p.x,p.y-1,1.5).fill(speck);}
 
  // 3b. Something a farm has, at the back corner (#271): a scarecrow, a shed or a plastic greenhouse, so a plot reads as a field from far out.
- const mark=FARM_MARKS[(variant+color*3)%FARM_MARKS.length];if(mark)mark(g,w,season);
+ const mark=marked&&FARM_MARKS[(variant+color*3)%FARM_MARKS.length];if(mark)mark(g,w,season);
  // 4. Fence posts and rail along open front (+y) runs only.
  for(const [i0,i1] of openS){
   const xa=i0===0?(hasPeer(-1,d-1)?0:M):i0-M,xb=i1===w-1?(hasPeer(w,d-1)?w:w-M):i1+1+M;
@@ -1423,6 +1463,7 @@ export const artKey=(b:Look,season:Season,facade=false,angle:Facing=0)=>{
  if(b.far&&hasFarArt(b.kind))parts.push('lo');
  if(b.vacant)parts.push('vacant');
  if(isSeamlessPlot(b.kind)&&b.plotMask)parts.push(`m${b.plotMask.toString(36)}`);
+ if(isSeamlessPlot(b.kind)&&b.field)parts.push(b.kind==='farm'?`f${b.field.color}${b.field.mark?'':'.u'}`:`f${b.field.color}.${b.field.variant}`);
  return parts.join('/');
 };
 // Each look gets a main texture, two bunting frames (if any) and a night-window texture made on first use.

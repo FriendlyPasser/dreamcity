@@ -14,9 +14,11 @@ import { cultureOpen } from './neighborhood';
 import type { VehicleSubject, WalkerSubject } from './followcam';
 import { COMMUTE_CURVE, commutePeriod, pickStreetTrip, StreetQueue, streetRandom, streetTarget, tripPool } from './streetmotion';
 import type { StationArrivals } from './sim';
+import type { ShoppingTrip } from './shopping';
+import { shopNames } from './names';
 // bus (#57): the line it runs and the path indices of its stops; it pauses at each and turns round at the ends.
 // tram (#108 step 2): a bus mover that runs on rails: down the middle, never slowed by the cars, drawn as a two-car tram.
-type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; blocked?: number; commute?: boolean; visitor?: boolean; van?: boolean; truck?: boolean; garbage?: boolean; bus?: { line: number; name: string; stops: number[]; key: string; lineIndex: number; back: boolean; tram?: boolean; ferry?: boolean; metro?: boolean } };
+type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; blocked?: number; commute?: boolean; visitor?: boolean; shop?: string; van?: boolean; truck?: boolean; garbage?: boolean; bus?: { line: number; name: string; stops: number[]; key: string; lineIndex: number; back: boolean; tram?: boolean; ferry?: boolean; metro?: boolean } };
 type SurfaceTransit = { x:number; y:number; z?:number; alongX:boolean; forward:boolean; color:number; tram:boolean; load?:number; alpha?:number; subject:VehicleSubject };
 type DeliveryFrame = { trucks: readonly RawTruck[]; day: number; dayMs: number };
 export type StreetViewport = { x: number; y: number; zoom: number; width: number; height: number };
@@ -59,7 +61,9 @@ export class Vehicles {
  private rawDay = -1;
  private rawFraction = 0;
  private source: Traffic | null = null;
- private pools = { car:tripPool([]), walk:tripPool([]), visitor:tripPool([]) };
+ private pools = { car:tripPool<Trip>([]), walk:tripPool<Trip>([]), visitor:tripPool<Trip>([]) };
+ private shoppingPools = { car:tripPool<ShoppingTrip>([]), walk:tripPool<ShoppingTrip>([]) };
+ private shopNames = new Map<number, string>();
  private street?: StreetTrips;
  private period?: ReturnType<typeof commutePeriod>;
  private commuteSeedAttempts = 0;
@@ -78,7 +82,7 @@ export class Vehicles {
  private pathMisses = 0;
  private lastSize = 0;
  // Tall street movers for the building depth slots in scene.ts.
- walkers: { x: number; y: number; color: number; walked: number; subject: WalkerSubject }[] = [];
+ walkers: { x: number; y: number; color: number; walked: number; bag?: boolean; subject: WalkerSubject }[] = [];
  surfaceTransit:SurfaceTransit[]=[];
  followSubjects: VehicleSubject[] = [];
  // Festival crowds (#82), 0..1: more people on foot (presentation only, set by main.ts from the festival's liveliness).
@@ -142,7 +146,7 @@ export class Vehicles {
   for (const { truck, mover } of this.rawMovers.values()) mover.pos = rawTruckPosition(city, truck, this.rawFraction);
  }
  // dt in seconds; pace 0 pauses the ambient movers. Raw deliveries follow the simulation's day clock.
- update(city: City, traffic: Traffic | null, dt: number, pace: number, moves: Trip[] = [], transit?: TransitPlan, freight?: { trips: Trip[] }, garbage: GarbageTrip[] = [], facing: Facing = 0, time = .5, deliveries?: DeliveryFrame, street?: StreetTrips, arrivals?: StationArrivals, reduced = false) {
+ update(city: City, traffic: Traffic | null, dt: number, pace: number, moves: Trip[] = [], transit?: TransitPlan, freight?: { trips: Trip[] }, garbage: GarbageTrip[] = [], facing: Facing = 0, time = .5, deliveries?: DeliveryFrame, street?: StreetTrips, arrivals?: StationArrivals, reduced = false, shopping: readonly ShoppingTrip[] = []) {
   this.lastSize = city.size;
   this.transit = transit;
   this.updateRawTrucks(city, dt, deliveries);
@@ -150,6 +154,8 @@ export class Vehicles {
   if (sourceChanged) {
    this.source = traffic; this.street = street; this.paths.clear();
    this.pools = { car:tripPool(traffic?.trips ?? []), walk:tripPool(traffic?.walks ?? []), visitor:tripPool(street?.visitorCars ?? []) };
+   this.shoppingPools = { car:tripPool(shopping.filter(t=>!t.walk)), walk:tripPool(shopping.filter(t=>t.walk && t.from!==t.to)) };
+   this.shopNames = shopping.length ? shopNames(city) : new Map();
    // Buses of a line that was removed or re-routed leave; the new route gets fresh ones.
    if (transit) {
     const live = new Map(transit.lines.flatMap((l,i) => l.ok ? [[l.id, { key: lineKey(l.path), name: l.name, i }] as const] : []));
@@ -183,8 +189,11 @@ export class Vehicles {
    const visitorTarget = streetTarget(this.pools.visitor,time,Math.floor(MAX_CARS/4),'visitor');
    const carTarget = streetTarget(this.pools.car,time,Math.round((MAX_CARS-visitorTarget)*COMMUTE_CURVE[period]),'commute');
    const walkTarget = reduced ? 0 : streetTarget(this.pools.walk,time,60,'commute',5/(1+this.crowd));
-   let cars = 0, visitors = 0, walkers = 0;
-   for (const m of this.movers) { if (m.walker) walkers++; else if (m.visitor) visitors++; else if (m.commute) cars++; }
+   let cars = 0, visitors = 0, walkers = 0, shoppingCars = 0, shoppingWalkers = 0;
+   for (const m of this.movers) {
+    if(m.shop){if(m.walker)shoppingWalkers++;else shoppingCars++;}
+    else if (m.walker) walkers++; else if (m.visitor) visitors++; else if (m.commute) cars++;
+   }
    if (cars >= carTarget) this.commuteSeedAttempts = 0;
    for (const [pool, target, count, kind, walker] of [
     [this.pools.car,carTarget,cars,'commute',false], [this.pools.walk,walkTarget,walkers,'commute',true], [this.pools.visitor,visitorTarget,visitors,'visitor',false],
@@ -201,6 +210,13 @@ export class Vehicles {
       this.spawn({path,pos,walker,wait:0,commute:kind==='commute',visitor:kind==='visitor',speed:walker ? .55+this.rand()*.2 : 1.7+this.rand()*.6,color:colors[(this.rand()*colors.length)|0]});
      }
     }
+   }
+   for(const [pool, count, limit, walker] of [[this.shoppingPools.car,shoppingCars,14,false],[this.shoppingPools.walk,shoppingWalkers,reduced?0:20,true]] as const){
+    if(count>=streetTarget(pool,time,limit,'visitor'))continue;
+    const trip=pool.pick(this.rand()),shop=this.shopNames.get(trip.shop);
+    if(!shop)continue;
+    const path=this.pathBetween(city,traffic.cost,trip.from,trip.to,walker),colors=walker?SHIRTS:CAR_COLORS;
+    if(path && path.length>1)this.spawn({path,pos:0,walker,wait:0,shop,speed:walker?.65:2,color:colors[(this.rand()*colors.length)|0]});
    }
   }
   if (pace > 0 && traffic && moves.length) {
@@ -331,7 +347,8 @@ export class Vehicles {
   const viewport = this.viewport?.();
   for(const {m,x,y,z,alongX,forward} of placed){
    if(m.bus?.metro){if(this.underground)metroTrain(this.metroG??g,m.path,m.pos,n,m.color,facing);continue;}
-   if(m.walker){this.walkers.push({x,y,color:m.color,walked:m.pos,subject:{id:m,kind:'commuter',x,y,z}});continue;}
+   if(m.walker){this.walkers.push({x,y,color:m.color,walked:m.pos,bag:!!m.shop,subject:{id:m,kind:'commuter',shop:m.shop,x,y,z}});continue;}
+   if(m.shop)this.followSubjects.push({id:m,kind:'shoppingCar',shop:m.shop,x,y,z});
    if(m.bus){
     const subject:VehicleSubject={id:m,kind:m.bus.ferry?'ferry':m.bus.tram?'tram':'bus',line:m.bus.name,x,y,z,alongX};
     this.followSubjects.push(subject);

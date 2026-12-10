@@ -241,6 +241,22 @@ test('unhappy residents take a better vacant home in the city and the population
  assert.equal(again.get(unhappy.id), 3);
 });
 
+test('internal movers keep ranked order after earlier openings fill', () => {
+ const { c, a, unhappy, byGate, byJobs } = twoHomes();
+ const second = put(c, 'home', 34, 18, 0, 0, { w: 2, d: 2, floors: 2 });
+ const at = (b: typeof unhappy) => b.y*N+b.x;
+ a.happiness[at(unhappy)] = a.happiness[at(second)] = .2;
+ a.happiness[at(byGate)] = a.happiness[at(byJobs)] = .8;
+ const openings: Opening[] = [{ b: byGate, e: 1, room: 1 }, { b: byJobs, e: 50, room: 4 }];
+ const access = roadAccess(c, 3), leaving = new Map([[second.id, 2], [unhappy.id, 2]]);
+ assert.deepEqual(moveWithin(c, a, access, new Int32Array(N*N), leaving, openings), [
+  { from: unhappy.id, to: byGate.id, n: 1 },
+  { from: unhappy.id, to: byJobs.id, n: 1 },
+  { from: second.id, to: byJobs.id, n: 2 },
+ ]);
+ assert.deepEqual(openings.map(o => o.room), [0, 1]);
+});
+
 test('residents moving within the city keep their ages', () => {
  const { c, a, unhappy, byJobs } = twoHomes();
  a.happiness[unhappy.y*N+unhappy.x] = .2; a.happiness[byJobs.y*N+byJobs.x] = .8;

@@ -721,6 +721,8 @@ function checkSim(raw: unknown, size: number): SimState {
  for (const k of ['farm', 'mill', 'forest', 'lab'] as const) if (!fin(s.demand[k])) bad(`demand.${k}`);
  for (const c of ['food', 'daily', 'appl'] as const) {
   for (const k of FLOW_KEYS) if (!fin(s[c][k]) || s[c][k] < 0) bad(`${c}.${k}`);
+  const unaffordable = s[c].unaffordable;
+  if (unaffordable !== undefined && (!fin(unaffordable) || unaffordable < 0)) bad(`${c}.unaffordable`);
   if (!fin(s[c].fed) || s[c].fed < 0 || s[c].fed > 1) bad(`${c}.fed`);
  }
  for (const k of ['imports', 'exports'] as const) if (!fin(s.trade[k]) || s.trade[k] < 0) bad(`trade.${k}`);

@@ -23,7 +23,7 @@ import { transitWorkLine } from './publicwork';
 import { festivalOn } from './festivals';
 import type { JobGap, Employment } from './traffic';
 import { FOOD_CHAIN } from './food';
-import { importShare, FREIGHT_SHARE, type ChainBalance, type Commodity } from './goods';
+import { importShare, stockOrders, FREIGHT_SHARE, type ChainBalance, type Commodity } from './goods';
 import { DAILY_CHAIN, APPL_CHAIN, CHAINS } from './chains';
 import { WAGE, type HomeBook } from './wages';
 import { stopRoad, stopSpot, tramStopSpot, TRANSIT, MODES } from './transit';
@@ -474,12 +474,12 @@ export function sourceRows(a: Pick<AnalysisView, 'food' | 'daily' | 'appl'>, id:
  for (const k of CHAINS) {
   const bal = a[k.id], gi = bal.group.get(id), r = bal.role.get(id); if (gi === undefined || !r) continue;
   const g = bal.groups[gi], w = k.words;
-  if (r.retail && g.sold > 0) stock.push(`${w.goods} ${split(importShare(g))}`);
+  if (r.retail && stockOrders(g) > 0) stock.push(`${w.goods} ${split(importShare(g))}`);
   const ordered = Math.min(g.raw, g.rawOrder)+g.rawIn;
   if (bal.orders.has(id) && ordered > 0) raw.push(`${w.raw} ${split(g.rawIn/ordered)}`);
   if (bal.made.get(id)) {
-   const out = g.exported/(Math.min(g.sold, g.local)+g.exported || 1);
-   if (Math.min(g.sold, g.local)+g.exported > 0) sold.push(`${w.goods} ${out < .01 ? zh('本城商店') : out > .99 ? zh('运到城外') : zh`本城商店 ${pct(1-out)} · 运到城外 ${pct(out)}`}`);
+   const total = g.sold*(1-importShare(g))+g.exported, out = g.exported/(total || 1);
+   if (total > 0) sold.push(`${w.goods} ${out < .01 ? zh('本城商店') : out > .99 ? zh('运到城外') : zh`本城商店 ${pct(1-out)} · 运到城外 ${pct(out)}`}`);
   }
   if (r.raw && g.raw > 0) {
    const used = Math.min(g.raw, g.rawOrder), out = g.rawOut/g.raw;

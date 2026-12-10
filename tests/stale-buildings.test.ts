@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City } from '../src/core';
 import { analyze, newState, step } from '../src/sim';
-import { densityScenario } from '../src/balance';
 import { growthBlockers } from '../src/blockers';
 import { dueHints } from '../src/hints';
 
@@ -28,12 +27,15 @@ test('blockers and hints skip commodity-chain buildings removed since analysis',
 });
 
 test('natural abandonment can publish analysis safely to hints on the same day', () => {
- const { city, sim } = densityScenario('high', { seed: 7 });
- sim.taxes = { r: 20, c: 20, i: 20 };
+ const city = new City(64), sim = newState(47);
+ for (let x = 2; x < 22; x++) city.roads[20*city.size+x] = 1;
+ const home = city.place('home', 10, 18)!;
+ home.occ = .1;
  let removed = 0;
  for (let day = 0; day < 90; day++) {
   const result = step(city, sim);
   removed += result.removed.length;
+  if (result.removed.some(b => b.id === home.id)) assert.ok(result.analysis.food.share.has(home.id));
   assert.doesNotThrow(() => dueHints({ city, sim, analysis: result.analysis }));
   const blockers = growthBlockers(city, sim, result.analysis);
   assert.ok(blockers.every(b => b.spots.every(s => s.id === undefined || city.buildings.has(s.id))));

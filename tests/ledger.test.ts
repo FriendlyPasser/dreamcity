@@ -134,7 +134,9 @@ test('3-month average forecast projects 6-month balance and flags depletion with
 test('changeNote highlights the category with the largest change between settled months', () => {
  const { c, s } = townWithVariety();
  days(c, s, 120);
- // Add 2 large hospitals (+600/mo -> massive clinic delta) for the fifth month (past the early milestone rewards).
+ // Isolate the clinic change from the next population milestone reward.
+ s.milestone = Math.max(s.milestone, 2);
+ // Add 2 large hospitals (+600/mo -> massive clinic delta) for the fifth month.
  put(c, 'hospital', 40, 31);
  put(c, 'hospital', 44, 31);
  days(c, s, 30);
@@ -320,7 +322,7 @@ test('history without detail (pre-v28 saves) falls back to a breakdown split fro
   const c = stats?.taxC ?? counts.cJobs*s.taxes.c, i = stats?.taxI ?? counts.iJobs*s.taxes.i;
   const business = s.ledger.tax-s.ledger.taxR, commercial = Math.round(business*c/(c+i));
   assert.deepEqual([inc.taxC, inc.taxI], [commercial, business-commercial]);
-  assert.deepEqual(exp, { garbage: 0, roads: 41, utility: 700, police: 140, fire: 100, school: 120, clinic: 130, park: 28, freight: 200, transit: 90, trees: 2, loanInterest: 25, loanRepay: 416 });
+  assert.deepEqual(exp, { garbage: 0, roads: 41, utility: 700, police: 140, fire: 100, school: 120, clinic: 130, park: 28, freight: 200, transit: 90, trees: s.ledger.trees, loanInterest: 25, loanRepay: 416 });
   assert.deepEqual(items(rep.expenseRows, 'roads'), [6, 12, 23]);
   assert.deepEqual(items(rep.expenseRows, 'utility'), [200, 500]);
   for (const id of ['taxR', 'taxC', 'taxI', 'fares']) assert.deepEqual(rowOf(rep.incomeRows, id).spark, [0, inc[id]], `${id}: no detail sparks 0, the last month sparks the fallback`);

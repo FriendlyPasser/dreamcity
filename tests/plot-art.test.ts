@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { City, iso } from '../src/core';
-import { artKey, drawBuilding, plotMaskOf, type PlotKind, type PlotMask } from '../src/art';
+import { artKey, drawBuilding, plotLooks, plotMaskOf, type PlotKind, type PlotMask } from '../src/art';
 import type { Season } from '../src/seasons';
 
 const SEASONS: Season[] = ['spring', 'summer', 'autumn', 'winter'];
@@ -199,4 +199,48 @@ test('drawBuilding renders farm and forest adjacency variants across all seasons
     fullForest.glow.destroy();
     for (const f of fullForest.flags) f.destroy();
   }
+});
+
+const fieldsIn = (c: City) => {
+  const looks = plotLooks(c);
+  return (x: number, y: number) => looks.get(c.at(x, y)!.id)!.field;
+};
+
+test('plotLooks gives adjacent same-kind plots the oldest plot\'s crop and one mark per field', () => {
+  const c = new City(40);
+  for (let x = 4; x < 12; x += 2) c.place('farm', x, 4, x, 0, { w: 2, d: 2, floors: 1 });
+  c.place('forest', 12, 4, 3, 1, { w: 2, d: 2, floors: 1 });
+  const field = fieldsIn(c);
+  for (let x = 4; x < 12; x += 2) assert.equal(field(x, 4).color, 4, 'every plot takes the oldest plot\'s crop');
+  assert.equal([4, 6, 8, 10].filter(x => field(x, 4).mark).length, 1, 'a 16-tile field has one mark');
+  assert.ok(field(4, 4).mark, 'the mark sits on the back-most plot');
+  assert.deepEqual(field(12, 4), { color: 3, variant: 1, mark: true }, 'a forest beside farms is its own field');
+
+  for (let x = 4; x < 12; x += 2) c.place('farm', x, 6, 1, 0, { w: 2, d: 2, floors: 1 });
+  const bigger = fieldsIn(c);
+  assert.equal(bigger(10, 6).color, 4, 'a plot joining a field takes its crop');
+  assert.equal([4, 6, 8, 10].flatMap(x => [bigger(x, 4), bigger(x, 6)]).filter(f => f.mark).length, 2, 'a 32-tile field has two marks');
+});
+
+test('plotLooks splits a field at a gap or a demolished plot', () => {
+  const c = new City(40);
+  const ids = [4, 6, 8].map(x => c.place('farm', x, 4, x, 0, { w: 2, d: 2, floors: 1 })!.id);
+  c.place('farm', 4, 7, 2, 0, { w: 2, d: 2, floors: 1 });
+  let field = fieldsIn(c);
+  assert.equal(field(8, 4).color, 4);
+  assert.equal(field(4, 7).color, 2, 'a plot across a gap keeps its own crop');
+  c.remove(ids[1]);
+  field = fieldsIn(c);
+  assert.equal(field(4, 4).color, 4, 'the half with the oldest plot keeps its crop');
+  assert.equal(field(8, 4).color, 8, 'the other half takes its own oldest plot\'s crop');
+  assert.ok(field(8, 4).mark, 'each half gets its own mark');
+});
+
+test('a farm plot without the field mark draws less than the one with it, and keys apart', () => {
+  const look = { kind: 'farm' as const, w: 2, d: 2, floors: 1, color: 0, variant: 0, plotMask: 0 };
+  const marked = drawBuilding({ ...look, field: { color: 0, variant: 0, mark: true } }, 'summer');
+  const bare = drawBuilding({ ...look, field: { color: 0, variant: 0, mark: false } }, 'summer');
+  assert.ok(bare.g.context.instructions.length < marked.g.context.instructions.length, 'unmarked plot drops the scarecrow');
+  assert.notEqual(artKey({ ...look, field: { color: 0, variant: 0, mark: false } }, 'summer'), artKey({ ...look, field: { color: 0, variant: 0, mark: true } }, 'summer'));
+  assert.notEqual(artKey({ ...look, field: { color: 3, variant: 0, mark: true } }, 'summer'), artKey({ ...look, field: { color: 0, variant: 0, mark: true } }, 'summer'), 'field crop is part of the key');
 });

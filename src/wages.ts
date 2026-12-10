@@ -59,12 +59,8 @@ export type { Taxes } from './taxes';
 import { bizRate, type Taxes } from './taxes';
 const list = (bal: Chains<ChainBalance>) => CHAINS.map(k => bal[k.id]);
 
-// Step one: what each home earns and what it can pay for, given the first balance (supply before money). afford holds, per
-// home short of money, the share of what it could find that it pays for (balanceChains' afford).
-export function homeBudgets(city: City, employment: Employment, bal: Chains<ChainBalance>, taxes: Taxes, childcare: Funding['childcare'] = 'none', cityPop = 0) {
- const homes = new Map<number, HomeBook>(), afford = new Map<number, number[]>(), bs = list(bal);
- const prices = bs.map((b, ci) => b.groups.map(g => shelfPrice(CHAINS[ci], g)));
- const fallback = CHAINS.map(k => shelfPrice(k, undefined));
+export function homeBudgets(city: City, employment: Employment, taxes: Taxes, childcare: Funding['childcare'] = 'none', cityPop = 0) {
+ const homes = new Map<number, HomeBook>(), cash = new Map<number, number>();
  let childSpend = 0;
  for (const [id, b] of city.buildings) {
   const z = ZONE_OF[b.kind]; if (!housesPeople(z)) continue;
@@ -80,19 +76,10 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
   const tax = earned*residentialTaxRate(taxes, tier, cityPop);
   const savings = city.savingsOf(id);
   const transitSpend = (h?.transitFare ?? 0)/30;
-  let left = Math.max(0, Math.max(0, income-tax)+savings*pop-transitSpend), short = false;
-  const want: number[] = [], find: number[] = [], bought: number[] = [];
-  for (let ci = 0; ci < bs.length; ci++) {
-   const B = bs[ci], g = B.group.get(id);
-   const w = B.role.get(id)?.need ?? 0, f = w*(B.share.get(id) ?? 1), p = g === undefined ? fallback[ci] : prices[ci][g];
-   const got = f*p <= left ? f : Math.max(0, left/p);
-   left = Math.max(0, left-got*p); want.push(w); find.push(f); bought.push(got);
-   if (got < f-1e-9) short = true;
-  }
-  homes.set(id, { income, wages, attendance, tax, spend: 0, transitSpend, want, find, bought, savings, draw: 0, net: 0, pricePremium: 0 });
-  if (short) afford.set(id, find.map((f, ci) => f > 0 ? bought[ci]/f : 1));
+  cash.set(id, Math.max(0, Math.max(0, income-tax)+savings*pop-transitSpend));
+  homes.set(id, { income, wages, attendance, tax, spend: 0, transitSpend, want: [0, 0, 0], find: [0, 0, 0], bought: [0, 0, 0], savings, draw: 0, net: 0, pricePremium: 0 });
  }
- return { homes, afford, childSpend };
+ return { homes, cash, childSpend };
 }
 export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, taxes: Taxes, comp: Int32Array, staff = fullStaff) {
  const air = airportAir(city, appl, comp, staff);
@@ -108,8 +95,7 @@ export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, ta
  }
  return air;
 }
-// Step two: books from the final balance (the second one when anyone was short of money). Homes get what they finally bought
-// and spent; businesses their turnover, stock, wages, tax and profit.
+// Homes get what they found, bought and spent; businesses their turnover, stock, wages, tax and profit.
 export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<number, HomeBook>, employment: Employment, taxes: Taxes, childSpend = 0, transitPlan?: TransitPlan, access?: Int32Array, lineRiders?: readonly number[], staff = fullStaff): Economy {
  const grants = noFundingSpend();
  grants.childcare = childSpend;
@@ -124,37 +110,26 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
    return { shelf: shelfPrice(k, g), trade: tradePrice(k, g), imported };
   });
   for (const [id, r] of B.role) {
-   const gi = B.group.get(id)!, g = B.groups[gi], localSold = Math.min(g.sold, g.local), rawLocal = Math.min(g.raw, g.rawOrder), rawBought = g.rawIn;
+   const gi = B.group.get(id)!, g = B.groups[gi], rawLocal = Math.min(g.raw, g.rawOrder), rawBought = g.rawIn;
    // Outside prices at this network's freight discount (#103 step 4: a depot or a dock makes imports cheaper, exports dearer).
    const { shelf: price, trade: T, imported } = prices[gi];
    const h = r.need ? homes.get(id) : undefined;
    if (h) {
-    const got = h.want[ci]*(B.share.get(id) ?? 1);
-    const avail = Math.max(0, h.income-h.tax)+h.savings*homePop(id)-h.transitSpend;
-    const wasShort = h.bought[ci] < h.find[ci]-1e-9;
-    // What the final balance could not supply after all counts as not found; guard Pass-2 against overshooting avail.
-    if (got < h.bought[ci]) {
-     h.find[ci] -= h.bought[ci]-got;
-     h.bought[ci] = got;
-    } else if (wasShort) {
-     const cap = price > 0 ? Math.max(0, avail-h.spend)/price : h.bought[ci];
-     h.bought[ci] = Math.min(h.bought[ci], cap);
-    } else {
-     const cap = price > 0 ? Math.max(0, avail-h.spend)/price : got;
-     h.find[ci] = Math.max(h.find[ci], got);
-     h.bought[ci] = Math.min(got, cap);
-    }
-    h.spend += h.bought[ci]*price;
+    const got = r.need*(B.share.get(id) ?? 1);
+    h.want[ci] = r.need;
+    h.find[ci] = B.found?.get(id) ?? got;
+    h.bought[ci] = got;
+    h.spend += B.spend?.get(id) ?? h.bought[ci]*price;
     localCost.set(id, (localCost.get(id) ?? 0)+h.bought[ci]*k.price.shelf);
    }
    if (r.retail && g.retail > 0) {
-    const f = firm(id), s = r.retail/g.retail, units = g.sold*s;
-    f.turnover += units*price; f.stock += (localSold*P.gate+(g.sold-localSold)*T.goodIn)*s; f.imported += imported*units;
+    const f = firm(id), units = B.sales.get(id) ?? 0;
+    f.turnover += units*price; f.stock += units*((1-imported)*P.gate+imported*T.goodIn); f.imported += imported*units;
    }
    if (r.proc) {
     const f = firm(id), order = g.rawOrder ? (B.orders.get(id) ?? 0)/g.rawOrder : 0;
     const made = g.local ? (B.made.get(id) ?? 0)/g.local : 0;
-    f.turnover += (localSold*P.gate+g.exported*T.goodOut)*made;
+    f.turnover += (g.sold*(1-imported)*P.gate+g.exported*T.goodOut)*made;
     f.stock += (rawLocal*P.farm+rawBought*T.rawIn)*order; f.imported += rawBought*order;
    }
    if (r.raw && g.raw > 0 && ZONE_OF[city.buildings.get(id)!.kind]) { const f = firm(id), s = r.raw/g.raw; f.turnover += (rawLocal*P.farm+g.rawOut*T.rawOut)*s; }
@@ -192,7 +167,11 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
   const lc = localCost.get(id) ?? 0;
   h.pricePremium = lc > 1e-9 ? Math.max(0, (h.spend-lc)/lc) : 0;
   st.income += h.income; st.wages += h.wages; st.taxR += h.tax; st.spend += h.spend;
-  for (let ci = 0; ci < h.want.length; ci++) { st.noFind += h.want[ci]-h.find[ci]; st.noAfford += h.find[ci]-h.bought[ci]; }
+  for (let ci = 0; ci < h.want.length; ci++) {
+   const missing = h.want[ci]-h.find[ci], unaffordable = h.find[ci]-h.bought[ci];
+   if (missing > 1e-9) st.noFind += missing;
+   if (unaffordable > 1e-9) st.noAfford += unaffordable;
+  }
  }
  return { homes, firms, stats: st, grants };
 }

@@ -9,7 +9,7 @@ import { zh } from './i18n';
 import { City, WATER, roadConnected, type Building, type Kind } from './core';
 import { buildingAccess, neighbours, type Trip } from './traffic';
 import { isLevel, motorRoad, type RoadLevel } from './roads';
-import type { ChainBalance, NetFreight } from './goods';
+import { importShare, type ChainBalance, type NetFreight } from './goods';
 import { fullStaff } from './publicwork';
 
 export type FreightKind = 'depot' | 'dock';
@@ -171,10 +171,11 @@ export function freightFlow(city: City, bal: ChainBalance[], access: Int32Array,
  const at = (b: Building) => buildingAccess(city, b, access);
  for (const B of bal) {
   for (const [id, r] of B.role) {
+   if (!r.retail && !r.raw && !r.proc) continue;
    const g = B.groups[B.group.get(id)!], b = city.buildings.get(id)!, a = at(b); if (a < 0) continue;
    const made = B.made.get(id) ?? 0;
    if (made > 0) { procs.add(a); gate[a] += g.exported*made/g.local; }
-   if (r.retail && g.retail > 0) { const s = r.retail/g.retail; gate[a] += g.imported*s; local[a] += Math.min(g.sold, g.local)*s; }
+   if (r.retail) { const sold = B.sales.get(id) ?? 0, imported = sold*importShare(g); gate[a] += imported; local[a] += sold-imported; }
    if (r.raw && g.raw > 0) gate[a] += g.rawOut*r.raw/g.raw;
   }
  }

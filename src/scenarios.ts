@@ -32,8 +32,8 @@ function openAt(c: City, x: number, y: number) { c.open[c.blockOf(x,y)] = 1; }
 function inland(c: City, id: 'smoke' | 'academy' | 'spring') {
  const m = c.size/2, y = m-1;
  road(c,m-18,y,m+16,y); road(c,m-12,m-10,m-12,m+7); road(c,m+10,m-8,m+10,m+6); road(c,m-12,m+5,m+10,m+5);
- lot(c,'utility',m-4,y-2); lot(c,'garbage',m-8,m+6); lot(c,'shop',m-5,m+4);
- lot(c,'shop',m-2,m+4); lot(c,'shop',m+11,m+1); lot(c,'shop',m+14,m+1);
+ lot(c,'utility',m-4,y-2); lot(c,'garbage',m-8,m+6); lot(c,'shop',m-16,m+1);
+ lot(c,'shop',m-2,id==='academy' ? m+4 : m+1); lot(c,'shop',m+11,m+1); lot(c,'shop',m+14,m+1);
  lot(c,'police',m-5,m+6); lot(c,'fire',m-2,m+6); lot(c,'park',m+1,m+6);
  const age: AgeShare | undefined = id === 'spring' ? [.06,.29,.65] : id === 'academy' ? [.08,.48,.44] : undefined;
  for (const x of [-11,-8,-5,0,3,6]) {

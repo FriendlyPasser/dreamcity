@@ -140,7 +140,7 @@ test('each arrival site picks nearest landmarks first, then nearest shops, not l
  assert.equal(trips[2].to, 20*128+10);
  assert.ok(!trips.some(t => t.to === 20*128+90));
 });
-test('many arrival gates reserve shop trips and spend the whole day budget beyond sampled destinations', () => {
+test('many arrival gates reserve shop trips and spend only at the shops reached', () => {
  const c = new City(64), s = newState();
  for (let x = 1; x <= 31; x++) c.roads[x] = 1;
  for (let y = 0; y <= 20; y++) c.roads[y*64+1] = 1;
@@ -154,17 +154,27 @@ test('many arrival gates reserve shop trips and spend the whole day budget beyon
  assert.ok(visitors.trips.every(t => t.to === 20*64+40));
  assert.ok(a.touristTax > 0);
  const before = shops.map(b => a.econ.firms.get(b.id)!.turnover), untouched = a.econ.firms.get(isolated.id)!.turnover;
- assert.ok(touristSpending(c, a.econ, visitors.tourists, 1, access, comp) > 0);
- for (const [i, b] of shops.entries()) assert.equal(a.econ.firms.get(b.id)!.turnover-before[i], visitors.tourists*TOURIST.spend/shops.length);
+ assert.ok(touristSpending(c, a.econ, visitors.shoppers, 1) > 0);
+ assert.ok(Math.abs(a.econ.firms.get(shops[0].id)!.turnover-before[0]-visitors.tourists*TOURIST.spend) < 1e-9);
+ assert.equal(a.econ.firms.get(shops[1].id)!.turnover, before[1]);
  assert.equal(a.econ.firms.get(isolated.id)!.turnover, untouched);
 });
 test('tourist spending is zero without arrivals or reachable shops and respects a zero business tax rate', () => {
  const c = new City(64), s = newState(), econ = analyze(c, s).econ;
- assert.equal(touristSpending(c, econ, 0, 1), 0);
- assert.equal(touristSpending(c, econ, 10, 1), 0);
+ assert.equal(touristSpending(c, econ, new Map(), 1), 0);
+ assert.equal(touristTrips(c, s, roadAccess(c, 3), roadComponents(c)).shoppers.size, 0);
  const townWithStation = town(true), a = analyze(townWithStation.c, townWithStation.s), before = a.econ.stats.turnover;
- assert.equal(touristSpending(townWithStation.c, a.econ, a.tourists, 0), 0);
- assert.equal(a.econ.stats.turnover-before, a.tourists*TOURIST.spend);
+ const access = roadAccess(townWithStation.c, 3);
+ const shoppers = touristTrips(townWithStation.c, townWithStation.s, access, roadComponents(townWithStation.c)).shoppers;
+ assert.equal(touristSpending(townWithStation.c, a.econ, shoppers, 0), 0);
+ assert.ok(Math.abs(a.econ.stats.turnover-before-a.tourists*TOURIST.spend/2) < 1e-9);
+});
+test('a landmark without nearby shops does not give its visitors’ spending to another stop', () => {
+ const { c, s } = town(true), shop = c.at(40, 21)!;
+ const visits = touristTrips(c, s, roadAccess(c, 3), roadComponents(c));
+ assert.ok(visits.trips.some(t => t.to === 20*64+50));
+ assert.ok(visits.trips.some(t => t.to === 20*64+40));
+ assert.ok(Math.abs(visits.shoppers.get(shop.id)!-visits.tourists/2) < 1e-9);
 });
 test('disconnected shops receive only their own gate share, not a shopless station network budget', () => {
  const c = new City(64), s = newState();
@@ -176,13 +186,13 @@ test('disconnected shops receive only their own gate share, not a shopless stati
  const expected = a.tourists*(TOURIST.gate/touristCap(c))*TOURIST.spend;
  assert.ok(a.tourists > 100, 'station tourists arrive'); assert.ok(a.touristTax > 0 && a.touristTax < 1, 'only the tiny gate share is taxed');
  const before = a.econ.stats.turnover, shopBefore = a.econ.firms.get(shop.id)!.turnover;
- touristSpending(c, a.econ, a.tourists, 1);
+ touristSpending(c, a.econ, touristTrips(c, s, roadAccess(c, 3), roadComponents(c)).shoppers, 1);
  assert.ok(Math.abs(a.econ.stats.turnover-before-expected) < 1e-9, 'spending follows the gate capacity share');
  assert.ok(Math.abs(a.econ.firms.get(shop.id)!.turnover-shopBefore-expected) < 1e-9, 'only the local shop receives that share');
  c.roads[45*64+63] = 0;
  const isolated = analyze(c, s, false), unchanged = isolated.econ.stats.turnover;
  assert.ok(isolated.tourists > 100, 'the other network still receives tourists'); assert.equal(isolated.touristTax, 0);
- assert.equal(touristSpending(c, isolated.econ, isolated.tourists, 1), 0);
+ assert.equal(touristSpending(c, isolated.econ, touristTrips(c, s, roadAccess(c, 3), roadComponents(c)).shoppers, 1), 0);
  assert.equal(isolated.econ.stats.turnover, unchanged);
 });
 test('festival counts tourists without rng and includes them in its summary', () => {
