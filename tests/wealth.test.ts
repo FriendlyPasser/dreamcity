@@ -14,7 +14,8 @@ import {
  type CityData,
 } from '../src/core';
 import { SimHost, type FromHost, type Snapshot } from '../src/simhost';
-import { FREE_MONEY, analyze, newState, openDemo, seedRawSupplies, step, type SimState } from '../src/sim';
+import { FREE_MONEY, analyze, newState, openDemo, step, type SimState } from '../src/sim';
+import { inboundFinishedGoods } from './fleet-fixture';
 import { ECON } from '../src/wages';
 import { LINE_COLORS, MODES, busShare } from '../src/transit';
 import {
@@ -589,7 +590,7 @@ test('cash-strapped lot draws savings before noAfford, becomes poor, and amplifi
   putBuilding(cPoorShort, 'shop', 10, 30, 2, 1);
   const smallFarm = cPoorShort.place('farm', 16, 33, 0, 0, { w: 1, d: 1, floors: 1 })!;
   smallFarm.occ = 1;
-  putBuilding(cPoorShort, 'factory', 14, 30, 1, .3);
+  const factory = putBuilding(cPoorShort, 'factory', 14, 30, 1, .3);
   const pHome = putBuilding(cPoorShort, 'home', 16, 30, 2, 1);
   setWealthTier(pHome, 'poor');
   cPoorShort.setSavings(pHome.id, 5);
@@ -597,9 +598,10 @@ test('cash-strapped lot draws savings before noAfford, becomes poor, and amplifi
   setWealthTier(cMidShort.buildings.get(pHome.id)!, 'mid');
 
   const supplied = structuredClone(s);
-  seedRawSupplies(cPoorShort, supplied);
-  const aPS = analyze(cPoorShort, supplied, false);
-  const aMS = analyze(cMidShort, supplied, false);
+  inboundFinishedGoods(cPoorShort, supplied, factory, cPoorShort.at(10, 30)!, 'food', 15);
+  const midSupplied = structuredClone(supplied);
+  const aPS = step(cPoorShort, supplied, false).analysis;
+  const aMS = step(cMidShort, midSupplied, false).analysis;
   const iP = idxOf(cPoorShort, pHome);
   assert.ok(aPS.food.share.get(pHome.id)! < 1, 'isolated network creates partial food shortage');
   assert.ok(aPS.needs.goods[iP] < aMS.needs.goods[iP], `poor goods ${aPS.needs.goods[iP]} < mid ${aMS.needs.goods[iP]} under supply shortage`);

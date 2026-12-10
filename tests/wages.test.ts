@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, uses, type Kind } from '../src/core';
-import { analyze, census, newState, openDemo, seedRawSupplies, step, targetOcc, upgradeState, type SimState } from '../src/sim';
+import { analyze, census, newState, openDemo, step, targetOcc, upgradeState, type SimState } from '../src/sim';
 import { balanceChains, CHAINS } from '../src/chains';
 import { FOOD_CHAIN } from '../src/food';
 import { shelfPrice } from '../src/goods';
@@ -12,6 +12,7 @@ import { roadAccess, roadComponents } from '../src/traffic';
 import { inspectBuilding, formatBuildingCard } from '../src/inspect';
 import { readSave, toStored, migrate, SAVE_VERSION } from '../src/savefile';
 import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
+import { inboundFinishedGoods } from './fleet-fixture';
 
 const N = 64;
 const road = (c: City, x0: number, x1: number, y: number) => { for (let x = x0; x <= x1; x++) c.roads[y*c.size+x] = 1; };
@@ -201,13 +202,14 @@ function twoNetworks() {
  const c = new City(N); road(c, 0, 28, 20); road(c, 34, 63, 40);
  const imp = { homes: [4, 6, 8].map(x => put(c, 'home', x, 18, 2)), shops: [put(c, 'shop', 4, 21)] };
  const loc = { homes: [38, 40, 42].map(x => put(c, 'home', x, 38, 2)), shops: [put(c, 'shop', 38, 41)] };
- put(c, 'farm', 42, 41); put(c, 'forest', 44, 41); put(c, 'factory', 46, 41); put(c, 'farm', 48, 41);
- return { c, imp, loc };
+ put(c, 'farm', 42, 41); put(c, 'forest', 44, 41); const factory = put(c, 'factory', 46, 41); put(c, 'farm', 48, 41);
+ return { c, imp, loc, factory };
 }
 test('profit: shops on a network with its own complete chain earn more than shops living on imports; residents pay less', () => {
- const { c, imp, loc } = twoNetworks(), s = newState(1);
- seedRawSupplies(c, s);
- const a = analyze(c, s);
+ const { c, imp, loc, factory } = twoNetworks(), s = newState(1);
+ inboundFinishedGoods(c, s, factory, loc.shops[0], 'food', 120);
+ inboundFinishedGoods(c, s, factory, loc.shops[0], 'daily', 120);
+ const a = step(c, s).analysis;
  const p = (b: { id: number }) => a.econ.firms.get(b.id)!;
  assert.ok(a.food.share.get(loc.homes[0].id) === 1 && a.food.share.get(imp.homes[0].id) === 1, 'both fed');
  assert.ok(p(loc.shops[0]).profit > p(imp.shops[0]).profit, `${p(loc.shops[0]).profit} > ${p(imp.shops[0]).profit}`);

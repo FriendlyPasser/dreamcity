@@ -13,6 +13,7 @@ import { growthBlockers } from '../src/blockers';
 import { inspectBuilding } from '../src/inspect';
 import { readSave, toStored, migrate, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
+import { inboundFinishedGoods } from './fleet-fixture';
 
 const N = 64;
 const road = (c: City, x0: number, x1: number, y: number) => { for (let x = x0; x <= x1; x++) c.roads[y*c.size+x] = 1; };
@@ -116,8 +117,8 @@ test('shortage: daily goods and appliances cost less than a third of food\'s moo
  const cut = street(false, [['highrise', 3]], [['shop', 1], ['farm', 1], ['factory', 1], ['farm', 1], ['utility', 1], ['park', 0]]);
  const fed = street(true, [['highrise', 3]], [['shop', 1], ['farm', 1], ['factory', 1], ['farm', 1], ['utility', 1], ['park', 0]]);
  const i = 18*N+4, s = newState(1), sFed = newState(1);
- seedRawSupplies(cut.c, s); seedRawSupplies(fed.c, sFed);
- const a = analyze(cut.c, s), b = analyze(fed.c, sFed);
+ inboundFinishedGoods(cut.c, s, cut.s[2], cut.s[0], 'food', 400);
+ const a = step(cut.c, s).analysis, b = step(fed.c, sFed).analysis;
  assert.ok(a.happiness[i] > 0, 'not clamped');
  assert.equal(a.food.share.get(cut.n[0].id), 1); assert.equal(a.daily.share.get(cut.n[0].id), 0); assert.equal(a.appl.share.get(cut.n[0].id), 0);
  assert.equal(b.food.share.get(fed.n[0].id), 1); assert.equal(b.daily.share.get(fed.n[0].id), 1); assert.equal(b.appl.share.get(fed.n[0].id), 1);
@@ -140,7 +141,7 @@ test('a home short of daily goods or appliances adds no floors; it resumes once 
  assert.ok(r.appl.share.get(b.id)! >= GROW_SUPPLY && r.daily.share.get(b.id)! >= GROW_SUPPLY);
  assert.equal(canAddFloor(b, r, s), true, 'supplied: may grow again');
  // Only homes are held back: the shop next door is judged by its own rules.
- assert.equal(canAddFloor(c.at(4, 21)!, a, s), canAddFloor(c.at(4, 21)!, r, s));
+ assert.equal(canAddFloor(c.at(4, 21)!, { ...r, daily: a.daily, appl: a.appl }, s), canAddFloor(c.at(4, 21)!, r, s));
 });
 
 test('林场: lifts land value around it, cleans a little air, changes colour with the season, grows on forestry demand', async () => {
@@ -222,10 +223,11 @@ test('save 31 → 32: twelve letters are discarded and every other value survive
  expected.sim.yearFlow = newState().yearFlow;
  expected.sim.buildingSums = {};
  expected.sim.rawFreight = newState().rawFreight;
+ expected.sim.workshopFleet = newState().workshopFleet;
  const { transitDays: _days, ridersSum: _riders, boardingsSum: _boardings, fareIncomeSum: _income, fareSubsidySum: _subsidy, ...oldBook } = s.book;
  expected.sim.book = { ...newState().book, ...oldBook };
  const oldSim = structuredClone(s);
- const { rawFreight: _freight, ...historicalSim } = oldSim;
+ const { rawFreight: _freight, workshopFleet: _fleet, ...historicalSim } = oldSim;
  const old = { ...structuredClone(expected), version: 31, sim: {
   ...historicalSim, book: oldBook, mailBorn: 1, mailSeen: ['needs', 'hiring:1'],
   letters: Array.from({ length: 12 }, (_, i) => ({ id: `${i}:needs`, trigger: 'needs', day: i, at: 100, building: 1, from: '绿町三丁目 · 小林', body: '旧来信', read: i % 2 === 0 })),

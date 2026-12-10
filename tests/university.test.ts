@@ -67,7 +67,7 @@ test('university absent: the demo has a stable daily fingerprint', () => {
    for (const ch of value) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
   }
   // Re-pinned: residential floor upgrades keep headcount (new rooms fill via newcomers). Was { hash: 245989885, pop: 831, money: 30433, rng: -1683171937 }.
-  assert.deepEqual({ hash, pop: s.pop, money: s.money, rng: s.rng }, { hash: 804163963, pop: 626, money: 29443, rng: 1795341875 });
+  assert.deepEqual({ hash, money: s.money, pop: s.pop, rng: s.rng }, { hash: 3751556905, money: 29443, pop: 789, rng: 782203884 });
  } finally { FESTIVAL.effects = true; }
 });
 test('university: local shop custom falls linearly, outside ten tiles and disconnected campus unchanged', () => {
