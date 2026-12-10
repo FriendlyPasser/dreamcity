@@ -1,7 +1,7 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import { City, uniso, surfaceElev, type Building, type Point } from './core';
 import { project, orderBuildings, viewDepth, viewFootprint, type Camera } from './camera';
-import { ArtCache, BuildingSprite, artKey, hasFarArt, isSeamlessPlot, plotMaskOf, INK, mix, LIGHTHOUSE_LANTERN, type Caster } from './art';
+import { ArtCache, BuildingSprite, artKey, hasFarArt, isSeamlessPlot, plotLooks, INK, mix, LIGHTHOUSE_LANTERN, type Caster, type PlotLook } from './art';
 import { paintShadows } from './shadows';
 import { drawPole, polesOf } from './poles';
 import { skylineFloors } from './skyline';
@@ -154,7 +154,9 @@ export function Scene(view:SceneView,actions:SceneActions){
  }
  const lookOf=(b:Building)=>farArt?{...plainLook(shown(b)),far:true}:plainLook(shown(b));
  const withVacant=(look:ReturnType<typeof baseLook>,b:Building)=>looksAbandoned(b,view.analysis??null,view.city.size)?{...look,vacant:true as const}:look;
- const baseLook=(b:Building)=>b.kind==='station'?{...b,railAxis:(b.x===0||b.x+b.w===view.city.size?'x':'y') as 'x'|'y'}:isSeamlessPlot(b.kind)?{...b,plotMask:plotMaskOf(view.city,b)}:
+ let plots={city:null as City|null,version:-1,looks:new Map<number,PlotLook>()};
+ const plotLookOf=(b:Building)=>{if(plots.city!==view.city||plots.version!==cityVersion)plots={city:view.city,version:cityVersion,looks:plotLooks(view.city)};return plots.looks.get(b.id);};
+ const baseLook=(b:Building)=>b.kind==='station'?{...b,railAxis:(b.x===0||b.x+b.w===view.city.size?'x':'y') as 'x'|'y'}:isSeamlessPlot(b.kind)?{...b,...plotLookOf(b)}:
   (b.kind==='shop'||b.kind==='mixed')&&pedestrianFrontage(view.city,b)?{...b,promenade:true}:
   (b.thrivingDays??0)>=THRIVING_DAYS&&streetLayout(false).fronts.has(b.id)?{...b,shoppingFront:true}:b;
  const plainLook=(b:Building)=>{
