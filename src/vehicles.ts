@@ -371,6 +371,8 @@ export class Vehicles {
   for(const {m,x,y,z,alongX,forward} of placed){
    if(m.bus?.metro){if(this.underground)metroTrain(this.metroG??g,m.path,m.pos,n,m.color,facing);continue;}
    if(m.walker){this.walkers.push({x,y,color:m.color,walked:m.pos,bag:!!m.shop,subject:{id:m,kind:'commuter',shop:m.shop,x,y,z}});continue;}
+   const alpha = moverAlpha(m);
+   if(alpha <= 0) continue;
    if(m.shop)this.followSubjects.push({id:m,kind:'shoppingCar',shop:m.shop,x,y,z});
    if(m.bus){
     const subject:VehicleSubject={id:m,kind:m.bus.ferry?'ferry':m.bus.tram?'tram':'bus',line:m.bus.name,x,y,z,alongX};
@@ -379,13 +381,12 @@ export class Vehicles {
      const index = Math.min(m.path.length-2,Math.floor(m.pos)), segments = this.source?.transit.segments[m.bus.lineIndex];
      const riders = segments?.[m.bus.back ? m.path.length-2-index : index] ?? 0;
      const runs = this.transit?.lines[m.bus.lineIndex]?.runs ?? 0, capacity = this.transit?.lines[m.bus.lineIndex]?.mode.capacity ?? 1;
-     this.surfaceTransit.push({x,y,z,alongX,forward,color:m.color,tram:!!m.bus.tram,load:runs ? riders/(runs*capacity) : 0,alpha:moverAlpha(m),subject});continue;
+     this.surfaceTransit.push({x,y,z,alongX,forward,color:m.color,tram:!!m.bus.tram,load:runs ? riders/(runs*capacity) : 0,alpha,subject});continue;
     }
    }
    if(m.truck) this.followSubjects.push({id:m,kind:m.garbage?'garbage':'truck',x,y,z,returning:!!m.returning});
    if(viewport && !inStreetViewport(worldIso(x,y,z),viewport)) continue;
    const p=point(x,y);
-   const alpha = moverAlpha(m);
    if(this.night>.25 && alpha===1){
     const length=m.bus ? .62 : m.truck ? .4 : m.van ? .3 : .22;
     vehicleLights(g,p.x,p.y,alongX,forward,length,this.night,z);
