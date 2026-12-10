@@ -18,11 +18,13 @@ test('运料货车到厂前，建筑卡显示等待，厂内产量为零', async
   step(city, sim);
   await game.boot();
   await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
+  const runningSpeed = page.locator('[data-speed][aria-pressed="true"]');
+  if (await runningSpeed.count()) await runningSpeed.click();
   await game.openSettings();
   const text = encodeSaveFile({ city: city.serialize(), sim, savedAt: 1 });
   await page.locator('#import-file').setInputFiles({ name: 'raw-delivery.json', mimeType: 'application/json', buffer: Buffer.from(text) });
   await expect.poll(() => game.dc(d => d.sim.cityName)).toBe(sim.cityName);
-  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
+  await expect.poll(() => game.speed()).toBe('0');
   await game.tool('select');
   await game.look(mill.x+1, mill.y+1, 1.4);
   await game.clickTile(mill.x+1, mill.y+1);
@@ -34,8 +36,14 @@ test('运料货车到厂前，建筑卡显示等待，厂内产量为零', async
   expect(await game.dc(d => d.sim.food.local)).toBe(0);
   await game.look(139, y, .7);
   await expect.poll(() => game.dc(d => d.vehicleSpots.some((v: { kind: string; x: number; y: number }) => v.kind === 'truck' && v.x >= 126 && v.x <= 129.5 && Math.floor(v.y) === 124))).toBe(true);
-  await runToDay(page, 4);
-  await expect.poll(() => game.dc(d => d.sim.food.local)).toBeGreaterThan(0);
+  await game.dc(d => d.setDayMs([Infinity, 1500, Infinity, Infinity]));
+  await page.locator('[data-speed="1"]').click();
+  await page.waitForFunction(() => {
+    const game = (window as any).dreamcity;
+    if (game.sim.food.local <= 0) return false;
+    game.setDayMs([Infinity, Infinity, Infinity, Infinity]);
+    return true;
+  }, null, { polling: 50 });
   await expect(delivery).toContainText(/已产 [1-9]/);
 });
 
