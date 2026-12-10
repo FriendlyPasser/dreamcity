@@ -12,7 +12,7 @@ const point = (day: number): MonthPoint => ({ day, pop: 20, jobs: 0, employed: 0
 const annual = { day: 540, births: 3, grewUp: 4, left: 2 };
 function report() {
  const s = newState(7); s.history = Array.from({ length: 14 }, (_, i) => point(150 + i * 30));
- s.yearFlow = { movedIn: 30.2, movedOut: 10.4, borrowed: 5000, earlyRepaid: 100 };
+ s.yearFlow = { movedIn: 30.2, movedOut: 10.4, borrowed: 5000, earlyRepaid: 100, movedWithin: 0 };
  return buildYearReport(s, annual, 5, 100);
 }
 

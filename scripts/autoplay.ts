@@ -110,7 +110,7 @@ function snapshotYear(city: City, sim: SimState, a: Analysis, lowCashMonths: num
   income: sim.lastIncome, upkeep: sim.lastUpkeep, avgSurplus: Math.round(avgSurplus), ledger: { ...sim.ledger },
   medianMood: +medianFloat(moods).toFixed(3), demand: +sim.demand.r.toFixed(3),
   occupancy: beds ? +(occupied/beds).toFixed(3) : 0, beds,
-  movedIn: sim.yearReport?.movedIn ?? 0, movedOut: sim.yearReport?.movedOut ?? 0,
+  movedIn: sim.yearReport?.movedIn ?? 0, movedOut: sim.yearReport?.movedOut ?? 0, movedWithin: sim.yearReport?.movedWithin ?? 0,
   monthMoveOutReasons: { ...sim.popFlow.reasons },
   fireCover: coverShare(city, a, 'fire'), fireSkip: formatSkip(skipReasons(city).get('fire')),
   safety: occupied ? +(safety/occupied).toFixed(3) : 0,
@@ -332,7 +332,7 @@ function formatReport(r: AutoplayReport, strategy: AutoBuildStrategy): string {
  const lines: string[] = [];
  lines.push(`\n## ${r.map} (seed ${r.seed}) · ${r.days} 天 · ${strategy}`);
  for (const q of r.quarters) lines.push(q);
- for (const y of r.years ?? []) lines.push(`年 d${y.day} 人口 ${y.pop} 资金 ${y.money} 月收入 ${y.income} 月支出 ${y.upkeep} 月均结余 ${y.avgSurplus} 满意度中位数 ${y.medianMood} 年迁入/迁出 ${y.movedIn}/${y.movedOut} 入住率 ${(y.occupancy * 100).toFixed(1)}% 低储备 ${y.lowCashMonths} 月`);
+ for (const y of r.years ?? []) lines.push(`年 d${y.day} 人口 ${y.pop} 资金 ${y.money} 月收入 ${y.income} 月支出 ${y.upkeep} 月均结余 ${y.avgSurplus} 满意度中位数 ${y.medianMood} 年迁入/迁出 ${y.movedIn}/${y.movedOut} 市内搬家 ${y.movedWithin ?? 0} 入住率 ${(y.occupancy * 100).toFixed(1)}% 低储备 ${y.lowCashMonths} 月`);
  const cover = r.cover ? ` 覆盖 学校${r.cover.school}% 诊所${r.cover.clinic}% 公园${r.cover.park}%` : '';
  lines.push(`结果 人口 ${r.pop}（${r.milestone}） 资金 ${r.money} 幸福 ${r.happiness} 空置 ${r.abandoned ?? '—'} 栋${cover} 缺水电 ${r.utilityShortDays} 天 失败 ${r.failedEdits} 次`);
  if (r.vacancyWhy) lines.push(r.vacancyWhy);

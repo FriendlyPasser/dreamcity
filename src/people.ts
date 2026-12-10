@@ -31,11 +31,13 @@ export const NEED_DESC: Record<NeedKind, string> = {
 
 export type NeedScores = Record<NeedKind, Float32Array>;
 export const LOW_NEED_SCORE = 0.6;
-export type PopFlow = { movedIn: number; movedOut: number; reasons: Record<NeedKind, number> };
+// movedWithin (#355): residents who moved to another home in the city; neither in nor out.
+export type PopFlow = { movedIn: number; movedOut: number; movedWithin: number; reasons: Record<NeedKind, number> };
 
 export const noPopFlow = (): PopFlow => ({
  movedIn: 0,
  movedOut: 0,
+ movedWithin: 0,
  reasons: { living: 0, goods: 0, work: 0, safety: 0, joy: 0 },
 });
 
@@ -322,6 +324,7 @@ export type PeopleReport = {
  commute: number;
  movedIn: number;
  movedOut: number;
+ movedWithin?: number;
  reasons: PopReasonRow[];
  needs: NeedRow[];
 };
@@ -437,6 +440,7 @@ export function peopleReport(city: City, sim: SimState, a: AnalysisView | null):
   commute: sim.commute,
   movedIn: Math.round(flow.movedIn),
   movedOut: Math.round(flow.movedOut),
+  movedWithin: Math.round(flow.movedWithin ?? 0),
   reasons,
   needs,
  };

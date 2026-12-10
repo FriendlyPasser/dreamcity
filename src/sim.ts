@@ -11,7 +11,7 @@ import { UNIVERSITY } from './university';
 import { AIRPORT } from './airport';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
 import { nearWater } from './terrain';
-import { computeTraffic, copyStreetTrips, hasDenseCommuteSites, restoreCommutePricing, roadAccess, buildingAccess, gateRoutes, gateOf, type StreetTrips, type Traffic, type TrafficReprice, type HomeJobs, type Trip } from './traffic';
+import { computeTraffic, copyStreetTrips, hasDenseCommuteSites, restoreCommutePricing, roadAccess, buildingAccess, gateRoutes, gateOf, type StreetTrips, type Traffic, type TrafficReprice, type HomeJobs, type Trip, type FixedJobs } from './traffic';
 import { packCommute, unpackCommute, type CommuteSite } from './commutesave';
 import { stepChallenge, limitsOf } from './challenges';
 import { stepScenario, type ScenarioId } from './scenarios';
@@ -31,11 +31,12 @@ import { roadSpec, isLevel, motorRoad } from './roads';
 import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, settledTransitFares, countTransitDay, noTransitBook, tramQuiet, recordLineRiders, type BusLine, type TransitPlan, type TransitBook } from './transit';
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, TERRACE1, TERRACE2, roadConnected, housesPeople, offersJobs, isIndustry, isService, uses, occOf, jobsOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
-import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, residentialTaxCoefficient, residentialTaxPopulation, noEcon, type Economy, type EconStats } from './wages';
+import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, WAGE, residentialTaxCoefficient, residentialTaxPopulation, noEcon, type Economy, type EconStats } from './wages';
 import { commutePenalty, computeSatisfaction, noPopFlow, recordMoveOut, worstNeed, type NeedScores, type PopFlow } from './people';
 import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, readAge, serviceDemandOf, settleAnnualAge, workersOf, type AnnualPopStats } from './age';
 import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity, type ActiveLoan, type AusterityState } from './loans';
 import { reserveInterest, settleInstallments, type InstallmentPlan } from './installments';
+import { rankOpenings, moveWithin, type Move } from './moves';
 import { computeWealthLayer, diluteSavingsOnArrival, seedSteadyWealth, settleDailySavings, syncWealthTiers, wealthTierOf } from './wealth';
 import type { WealthTier } from './core';
 import { buildYearReport, schoolEntrants, noYearFlow, type YearFlow, type YearReport } from './yearbook';
@@ -221,7 +222,7 @@ export function withoutStories<T extends object>(state: T & RetiredStoryFields) 
  const { storyRng: _rng, stories: _stories, storyEndings: _endings, ...rest } = state;
  return rest;
 }
-export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...withoutStories(s), budgets: s.budgets ? { ...newBudgets(s.budget ?? 1), ...s.budgets, garbage: s.budgets.garbage ?? 1 } : newBudgets(s.budget ?? 1), popFlow: s.popFlow ? { movedIn: s.popFlow.movedIn ?? 0, movedOut: s.popFlow.movedOut ?? 0, reasons: { ...noPopFlow().reasons, ...s.popFlow.reasons } } : noPopFlow(), popYear: s.popYear ? { day: s.popYear.day ?? -1, births: s.popYear.births ?? 0, grewUp: s.popYear.grewUp ?? 0, left: s.popYear.left ?? 0 } : noPopYear(), history: s.history ? s.history.map(p => ({ ...MONTH_FOOD, ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: cloneTaxes({ ...newState().taxes, ...s.taxes }), ledger: { ...newState().ledger, ...s.ledger }, demand: { ...newState().demand, ...s.demand }, food: { ...noChain(), ...s.food }, daily: { ...noChain(), ...s.daily }, appl: { ...noChain(), ...s.appl }, trade: { ...newState().trade, ...s.trade }, lines: s.lines ? s.lines.map(l => ({ ...l, stops: [...l.stops] })) : [], lanes: s.lanes ? [...s.lanes] : [], streets: s.streets ? s.streets.map(p => ({ ...p })) : [], festLast: s.festLast ? [...s.festLast] : [0, 0, 0, 0], econ: { ...noEcon(), ...s.econ }, book: { ...newState().book, ...s.book }, bookMore: { ...newState().bookMore, ...s.bookMore }, freight: { ...noFreight(), ...s.freight }, installments: (s.installments ?? []).map(p => ({ ...p })), nextInstallmentId: s.nextInstallmentId ?? 1, loans: s.loans ? s.loans.map(l => ({ ...l })) : [], nextLoanId: s.nextLoanId ?? 1, austerity: s.austerity ? { ...s.austerity } : noAusterity() });
+export const upgradeState = (s: Partial<SimState>): SimState => ({ ...newState(), milestone: levelFor(s.pop ?? 0), historyFrom: s.history ? 0 : s.day ?? 0, ...withoutStories(s), budgets: s.budgets ? { ...newBudgets(s.budget ?? 1), ...s.budgets, garbage: s.budgets.garbage ?? 1 } : newBudgets(s.budget ?? 1), yearFlow: { ...noYearFlow(), ...s.yearFlow }, popFlow: s.popFlow ? { movedIn: s.popFlow.movedIn ?? 0, movedOut: s.popFlow.movedOut ?? 0, movedWithin: s.popFlow.movedWithin ?? 0, reasons: { ...noPopFlow().reasons, ...s.popFlow.reasons } } : noPopFlow(), popYear: s.popYear ? { day: s.popYear.day ?? -1, births: s.popYear.births ?? 0, grewUp: s.popYear.grewUp ?? 0, left: s.popYear.left ?? 0 } : noPopYear(), history: s.history ? s.history.map(p => ({ ...MONTH_FOOD, ...p })) : [], goalsDone: s.goalsDone ? [...s.goalsDone] : [], taxes: cloneTaxes({ ...newState().taxes, ...s.taxes }), ledger: { ...newState().ledger, ...s.ledger }, demand: { ...newState().demand, ...s.demand }, food: { ...noChain(), ...s.food }, daily: { ...noChain(), ...s.daily }, appl: { ...noChain(), ...s.appl }, trade: { ...newState().trade, ...s.trade }, lines: s.lines ? s.lines.map(l => ({ ...l, stops: [...l.stops] })) : [], lanes: s.lanes ? [...s.lanes] : [], streets: s.streets ? s.streets.map(p => ({ ...p })) : [], festLast: s.festLast ? [...s.festLast] : [0, 0, 0, 0], econ: { ...noEcon(), ...s.econ }, book: { ...newState().book, ...s.book }, bookMore: { ...newState().bookMore, ...s.bookMore }, freight: { ...noFreight(), ...s.freight }, installments: (s.installments ?? []).map(p => ({ ...p })), nextInstallmentId: s.nextInstallmentId ?? 1, loans: s.loans ? s.loans.map(l => ({ ...l })) : [], nextLoanId: s.nextLoanId ?? 1, austerity: s.austerity ? { ...s.austerity } : noAusterity() });
 export function rand(s: SimState) { s.rng = Math.imul(1664525, s.rng)+1013904223|0; return (s.rng>>>0)/4294967296; }
 const clamp = (v: number, lo = -1, hi = 1) => Math.max(lo, Math.min(hi, v));
 export { uses };
@@ -491,7 +492,7 @@ function staffing(city: City, filled: ReadonlyMap<number, number>) {
  }
  return shares;
 }
-function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, day: number, access: Int32Array, comp: ReturnType<typeof roadComponents>, plan: TransitPlan, base: Float32Array, visitors: Trip[], fare: Funding['fare'], canImport: boolean): Traffic {
+function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, day: number, access: Int32Array, comp: ReturnType<typeof roadComponents>, plan: TransitPlan, base: Float32Array, visitors: Trip[], fare: Funding['fare'], canImport: boolean, fixed: FixedJobs): Traffic {
  const prev = cache.commute;
  if (prev && prev.state === state && day > prev.day && day-prev.day < COMMUTE_REFRESH_DAYS && day%COMMUTE_REFRESH_DAYS !== 0
     && prev.settledCells && sameI32(city.cells, prev.settledCells)
@@ -526,7 +527,7 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
   }
  }
  const reuse: { reprice?: TrafficReprice } = {};
- const traffic = computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, base, visitors, fare, reuse, true);
+ const traffic = computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, base, visitors, fare, reuse, true, fixed);
  if (reuse.reprice?.fitsSave === false) {
   cache.commute = undefined;
   return traffic;
@@ -578,6 +579,7 @@ function restoreDailyCommute(city: City, state: AnalysisState, cache: AnalysisCa
  if (saved.traffic.transit.segments.length !== plan.lines.length || saved.traffic.transit.segments.some((seg, i) => seg.length !== Math.max(0, plan.lines[i].path.length-1))) return;
  const reprice = saved.pricing && restoreCommutePricing(city, plan, saved.traffic, saved.pricing);
  if (saved.pricing && !reprice) return;
+ for (const [id, h] of saved.traffic.employment.homes) { const places = city.workplaces.get(id); if (places) h.places = places; }
  const sites = new Map<number, number>(), geometry = new Int32Array(saved.sites.length*6);
  for (const [id, ...g] of saved.sites) { geometry.set(g, sites.size*6); sites.set(id, sites.size*6); }
  cache.commute = { state, day: saved.day, sites, geometry, plan, fare: saved.fare, visitors: saved.visitors,
@@ -959,9 +961,10 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  for (let i = 0; i < N; i++) estimatedTrucks.flow[i] += garbage.flow[i];
  const arrivals: StationArrivals = new Map();
  const visitors = touristTrips(city, s, access, comp, arrivals);
+ const fixed: FixedJobs = { prior: city.workplaces, day: dailyStep ? s.day : undefined, wage: WAGE };
  const traffic = dailyStep && commuteCache && s.day !== undefined
-  ? dailyTraffic(city, commuteCache, s, s.day, access, comp, plan, estimatedTrucks.flow, visitors.trips, funding.fare, canImport)
-  : computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, estimatedTrucks.flow, visitors.trips, funding.fare, undefined, dense);
+  ? dailyTraffic(city, commuteCache, s, s.day, access, comp, plan, estimatedTrucks.flow, visitors.trips, funding.fare, canImport, fixed)
+  : computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, estimatedTrucks.flow, visitors.trips, funding.fare, undefined, dense, fixed);
  if (timing) timing.traffic = performance.now() - tTraffic0;
  tramQuiet(city, plan, traffic.transit.lines, noise);
  for (let i = 0; i < N; i++) {
@@ -1240,8 +1243,8 @@ function reachableJobVacancies(city: City, a: Analysis, access: Int32Array, comp
  return vacancies;
 }
 
-function movingVans(city: City, a: Analysis, came: Map<number, number>, gone: Map<number, number>, useCache: boolean): Trip[] {
- if (!came.size && !gone.size) return [];
+function movingVans(city: City, a: Analysis, came: Map<number, number>, gone: Map<number, number>, within: Move[], useCache: boolean): Trip[] {
+ if (!came.size && !gone.size && !within.length) return [];
  const cached = useCache ? ANALYSIS_CACHE.get(city) : undefined;
  const access = cached && sameU8(city.roads, cached.roads) && sameU8(city.terrain, cached.accessTerrain) ? cached.access : roadAccess(city, ROAD_REACH);
  const n = city.size, gateDist = new Int32Array(n*n).fill(-1);
@@ -1262,6 +1265,11 @@ function movingVans(city: City, a: Analysis, came: Map<number, number>, gone: Ma
   const home = buildingAccess(city, b, access), gate = home >= 0 ? gateOf(city, gateDist, home) : -1;
    if (gate >= 0 && gate !== home) out.push(inbound ? { from: gate, to: home, n: Math.round(k) || 1 } : { from: home, to: gate, n: Math.round(k) || 1 });
  }
+ for (const m of [...within].sort((p, q) => q.n-p.n || p.from-q.from || p.to-q.to).slice(0, MAX_VANS/2)) {
+  const p = city.buildings.get(m.from), q = city.buildings.get(m.to); if (!p || !q || m.n < .5) continue;
+  const from = buildingAccess(city, p, access), to = buildingAccess(city, q, access);
+  if (from >= 0 && to >= 0 && from !== to) out.push({ from, to, n: Math.round(m.n) || 1 });
+ }
  return out;
 }
 export type StepResult = { challenge?: string; // id of a challenge stamped this day (#84)
@@ -1271,6 +1279,8 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  if (s.day > 0 && s.day % 30 === 0) s.popFlow = noPopFlow();
  const { analysis: a, rawFreight, access, comp } = analyzeImpl(city, s, useCache, undefined, true, commuteMode), n = city.size;
  s.rawFreight = rawFreight;
+ city.workplaces.clear();
+ for (const [id, h] of a.traffic.employment.homes) if (h.places) city.workplaces.set(id, h.places);
  countBuildingDay(city, s, a);
  if ((s.day+1)%30 === 0) settleBuildingMonth(city, s, a, s.day+1);
  settleEducation(city, a.coverage.school, a.coverage.highschool, b => libraryGrowthMultiplier(a.library.get(b.y*city.size+b.x) ?? 0));
@@ -1345,8 +1355,9 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
   }
   b.occ = next;
  }
- const byEntry = (p: typeof want[number], q: typeof want[number]) => p.e-q.e || p.b.id-q.b.id;
- want.sort(byEntry);
+ rankOpenings(city, a, access, [want, extra]);
+ const within = moveWithin(city, a, access, comp, gone, [...want, ...extra]);
+ for (const m of within) { s.popFlow.movedWithin += m.n; s.yearFlow.movedWithin += m.n; }
  let room = s.migrants; const came = new Map<number, number>();
  const arrive = (b: Building, count: number) => {
   room -= count;
@@ -1358,7 +1369,6 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  for (const w of want) { if (room <= 0) break; arrive(w.b, Math.min(room, w.room)); }
  if (room > 0 && extra.length) {
   const vacancies = reachableJobVacancies(city, a, access, comp);
-  extra.sort(byEntry);
   for (const w of extra) {
    if (room <= 0) break;
    const component = comp[buildingAccess(city, w.b, access)], vacanciesHere = vacancies.get(component) ?? 0;
@@ -1385,7 +1395,7 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
   s.popYear = { day: s.day, ...yr };
  }
  syncWealthTiers(city, a.econ.homes);
- a.moves = movingVans(city, a, came, gone, useCache);
+ a.moves = movingVans(city, a, came, gone, within, useCache);
  // Homes waiting for newcomers are not abandoned while anyone is coming at all.
  const waiting = new Set(s.migrants > 0 ? want.map(w => w.b.id) : []);
  for (const b of list) {
