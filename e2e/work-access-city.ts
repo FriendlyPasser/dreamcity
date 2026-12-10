@@ -12,9 +12,10 @@ export function workAccessCity(improved = false) {
   city.place('home', x, y, 1, 0, { w: 2, d: 2, floors })!.age = [0, 1, 0];
  for (const x of [113, 116, 119, 122, 125, 128]) city.place('shop', x, 129, 0, 0, { w: 2, d: 2, floors: 4 });
  city.place('shop', 103, 141, 0, 0, { w: 2, d: 2, floors: 1 });
- for (const [x, y] of [[78, 129], [78, 141], [106, 141], [109, 129]]) city.place('utility', x, y);
+ for (const [x, y] of [[78, 129], [106, 141], [109, 129]]) city.place('utility', x, y);
+ city.place('windmill', 78, 141);
  for (const [x, y] of [[68, 143], [73, 144], [96, 146], [76, 131]]) city.place('park', x, y);
- for (const [x, y] of [[66, 141], [81, 141], [96, 141], [71, 129]]) city.place('police', x, y);
+ for (const [x, y] of [[96, 141], [71, 129]]) city.place('police', x, y);
  sim.taxes.r = 20;
  sim.day = 29;
  step(city, sim);

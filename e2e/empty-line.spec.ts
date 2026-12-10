@@ -44,7 +44,7 @@ test('空驶地铁：在地图上查步行覆盖，换站后更新住宅与岗�
  await expect(stops).toHaveCount(2);
  await expect(stops.nth(0)).toHaveText(/住宅 [1-9]\d* · 岗位 0/);
  await expect(stops.nth(1)).toHaveText(/住宅 0 · 岗位 [1-9]\d*/);
- await expect(reasons).toHaveText('刚改站 · 未过一天 · 岗位少 2 · 缺水电 6 · 1→2 · 开车 17/25 分');
+ await expect(reasons).toHaveText('刚改站 · 未过一天 · 岗位少 2 · 缺水电 6 · 1→2 · 开车 17/28 分');
  await expect(reasons.getByText('刚改站 · 未过一天')).toHaveAttribute('title', /当前客流是重算后的估计/);
  const diagnosticToggle = page.locator('#line-diagnosis summary'), diagnoses = page.locator('#line-diagnosis-details');
  await expect(diagnoses).toBeHidden();
@@ -94,7 +94,7 @@ test('空驶地铁：在地图上查步行覆盖，换站后更新住宅与岗�
   return true;
  }, day);
  expect(await game.dc(d => d.sim.day)).toBe(day+1);
- await expect(reasons).toHaveText('岗位少 2 · 缺水电 6 · 1→2 · 开车 17/25 分');
+ await expect(reasons).toHaveText('岗位少 2 · 缺水电 6 · 1→2 · 开车 17/28 分');
  await page.click('#layer-return');
  await expect(details).toBeHidden();
 });

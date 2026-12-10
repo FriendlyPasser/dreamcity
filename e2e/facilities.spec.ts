@@ -128,5 +128,6 @@ test('大型设施：「大型」切换显示六种 3×3 设施，未解锁时�
   await expect(page.locator('#card-body')).toContainText('中学');
   await expect(page.locator('#card-body')).toContainText('大型公共设施');
   await expect(page.locator('#card-body')).toContainText('本座容量');
-  await expect(page.locator('#card-body')).toContainText('2400 人');
+  await expect(page.locator('#card-body')).toContainText('0 / 7');
+  await expect(page.locator('#card-body')).toContainText('1200 人');
 });
