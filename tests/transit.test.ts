@@ -87,6 +87,8 @@ test('dense commuter bus rides use final congestion on their boarded line', () =
   visitors: [{ from: y*N+10, to: y*N+60, n: 1/3 }], base: new Float32Array(N*N), traffic: cached, pricing: reuse.reprice!.snapshot(),
  }, N);
  const loaded = unpackCommute(bytes, N);
+ // Workplaces load with the city (#355), not with the commute cache.
+ for (const [id, h] of cached.employment.homes) if (h.places) loaded.traffic.employment.homes.get(id)!.places = h.places;
  assert.equal(loaded.visitors[0].n, 1/3);
  const restored = restoreCommutePricing(city, plan, loaded.traffic, loaded.pricing!);
  assert.ok(restored);

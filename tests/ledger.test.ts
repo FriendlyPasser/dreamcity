@@ -118,8 +118,8 @@ test('3-month average forecast projects 6-month balance and flags depletion with
 
 test('changeNote highlights the category with the largest change between settled months', () => {
  const { c, s } = townWithVariety();
- days(c, s, 60);
- // Add 2 large hospitals (+600/mo -> massive clinic delta) for the third month (past month-1 milestones).
+ days(c, s, 120);
+ // Add 2 large hospitals (+600/mo -> massive clinic delta) for the fifth month (past the early milestone rewards).
  put(c, 'hospital', 40, 31);
  put(c, 'hospital', 44, 31);
  days(c, s, 30);

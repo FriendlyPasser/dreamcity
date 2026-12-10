@@ -111,6 +111,8 @@ dialog:not([open]){translate:0 10px}
 .btn-text{display:flex;align-items:center;gap:6px;padding:6px var(--sp-2);margin:0 calc(-1*var(--sp-2));border-radius:var(--r-sm);font-size:var(--fs-min);color:var(--muted);text-align:left}
 .btn-text:hover{background:var(--hover);color:var(--accent-strong)}
 .btn-text[aria-pressed="true"]{color:var(--accent)}
+.stat .workplaces{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.stat .workplaces .btn-text{margin:0;padding:2px var(--sp-1);font-size:inherit;color:var(--accent-strong)}
 .icon-btn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:var(--r-sm);color:var(--soft);font-size:var(--fs-body);line-height:1}
 .icon-btn:hover{background:var(--hover);color:var(--accent)}
 

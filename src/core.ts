@@ -82,7 +82,39 @@ export function seeded(seed:number) { return () => { seed = Math.imul(1664525,se
 // Preset streets are two lanes wide on a 9-tile rhythm.
 export const roadLine = (v:number) => v%9===4||v%9===5;
 // size is missing on saves made before M5 (always 128). terrain / open / land are missing before #58: flat, every block open.
-export type CityData = { version: 1; size?: number; roads: Uint8Array; zones: Uint8Array; buildings: Building[]; nextId: number; terrain?: Uint8Array; open?: Uint8Array; land?: Land; savings?: Uint8Array; commute?: Uint8Array };
+export type CityData = { version: 1; size?: number; roads: Uint8Array; zones: Uint8Array; buildings: Building[]; nextId: number; terrain?: Uint8Array; open?: Uint8Array; land?: Land; savings?: Uint8Array; commute?: Uint8Array; workplaces?: Uint8Array };
+// #355: where a home's workers hold their jobs, by workplace building (internal: the home's own id), with the job zone the
+// wages follow and the minutes the commute took when last priced.
+export type Workplace = { id: number; z: number; n: number; minutes: number };
+// Saved as little-endian uint32 words: home id, count, then per workplace: id, zone, workers, minutes × 100.
+export function packWorkplaces(map: ReadonlyMap<number, readonly Workplace[]>): Uint8Array {
+ const homes = [...map].filter(([, l]) => l.length).sort((a, b) => a[0]-b[0]);
+ const buf = new Uint8Array(4*homes.reduce((s, [, l]) => s+2+4*l.length, 0)), view = new DataView(buf.buffer);
+ let o = 0;
+ const put = (v: number) => { view.setUint32(o, v, true); o += 4; };
+ for (const [id, list] of homes) { put(id); put(list.length); for (const p of list) { put(p.id); put(p.z); put(p.n); put(Math.round(p.minutes*100)); } }
+ return buf;
+}
+// null when the bytes are not a well-formed record list.
+export function unpackWorkplaces(bytes: Uint8Array): Map<number, Workplace[]> | null {
+ if (bytes.byteLength%4) return null;
+ const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), words = bytes.byteLength/4, out = new Map<number, Workplace[]>();
+ let i = 0;
+ const get = () => view.getUint32(4*i++, true);
+ while (i < words) {
+  if (i+2 > words) return null;
+  const id = get(), count = get();
+  if (!id || !count || out.has(id) || i+4*count > words) return null;
+  const list: Workplace[] = [];
+  for (let k = 0; k < count; k++) {
+   const p = { id: get(), z: get(), n: get(), minutes: get()/100 };
+   if (!p.id || p.z < 1 || p.z > 9 || !p.n || (list.length && p.id <= list[list.length-1].id)) return null;
+   list.push(p);
+  }
+  out.set(id, list);
+ }
+ return out;
+}
 // Terrain (#58, #233 D.3): 0 flat land, 1 water, 2 step-1 terrace (+14px), 3 step-2 terrace (+28px).
 export const WATER = 1, TERRACE1 = 2, TERRACE2 = 3, TERRAIN_MAX = 3, TERRACE_PX = 14;
 export const terrainStep = (t: number) => t === TERRACE1 ? 1 : t === TERRACE2 ? 2 : 0;
@@ -121,6 +153,7 @@ export class City {
  readonly cells: Int32Array; readonly roads: Uint8Array; readonly zones: Uint8Array; readonly terrain: Uint8Array; readonly open: Uint8Array;
  readonly buildings = new Map<number,Building>();
  readonly savings = new Map<number,number>();
+ readonly workplaces = new Map<number,Workplace[]>();
  private savedCommute?: { data: Uint8Array; roads: Uint8Array; terrain: Uint8Array; cells: Int32Array };
  nextId=1; land:Land|null=null;
  constructor(readonly size=MAP_SIZE){const N=size*size,B=Math.ceil(size/BLOCK);this.cells=new Int32Array(N);this.roads=new Uint8Array(N);this.zones=new Uint8Array(N);this.terrain=new Uint8Array(N);this.open=new Uint8Array(B*B).fill(1);}
@@ -159,7 +192,7 @@ export class City {
  remove(id:number) {
   const b=this.buildings.get(id);if(!b)return null;
   for(let j=b.y;j<b.y+b.d;j++)for(let i=b.x;i<b.x+b.w;i++)this.cells[j*this.size+i]=0;
-  this.buildings.delete(id);this.savings.delete(id);return b;
+  this.buildings.delete(id);this.savings.delete(id);this.workplaces.delete(id);return b;
  }
  // Put back a building exactly as it was (same id), e.g. when undoing a demolition. Fails if its footprint is taken.
  restore(b:Building, savedYuan=0) {
@@ -187,12 +220,14 @@ export class City {
    for(let i=0;i<entries.length;i++){view.setUint32(i*8,entries[i][0],true);view.setUint32(i*8+4,entries[i][1],true);}
    d.savings=buf;
   }
+  if(this.workplaces.size>0)d.workplaces=packWorkplaces(this.workplaces);
   return d; }
  // Replace all buildings (e.g. with a simulation snapshot) and rebuild the occupancy grid.
  setBuildings(list:Building[],nextId:number) {
   this.buildings.clear();this.cells.fill(0);
   for(const b of list){this.buildings.set(b.id,b);for(let j=b.y;j<b.y+b.d;j++)for(let i=b.x;i<b.x+b.w;i++)this.cells[j*this.size+i]=b.id;}
   if(this.savings.size>0)for(const id of this.savings.keys())if(!this.buildings.has(id))this.savings.delete(id);
+  for(const id of this.workplaces.keys())if(!this.buildings.has(id))this.workplaces.delete(id);
   this.nextId=nextId;
  }
  // A smaller map (an old 128×128 save) is centred inside a map of at least minSize.
@@ -210,6 +245,7 @@ export class City {
     if(c.buildings.has(id)&&raw>0)c.savings.set(id,Math.min(SAVINGS_RAW_MAX,raw));
    }
   }
+  if(data.workplaces&&from===size)for(const [id,list] of unpackWorkplaces(data.workplaces)??[])if(c.buildings.has(id))c.workplaces.set(id,list);
   return c;
  }
 }

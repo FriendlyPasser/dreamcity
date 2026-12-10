@@ -113,12 +113,11 @@ export function serviceDemandOf(b: Pick<Building, 'w' | 'd' | 'floors' | 'kind' 
  return pop;
 }
 
-/** Blend `arrivals` newcomers into a residential building using population-weighted averaging. */
-export function applyInMigration(b: Building, arrivals: number) {
+/** Blend `arrivals` newcomers (aged `incoming`, by default the zone's newcomer mix) into a residential building using population-weighted averaging. */
+export function applyInMigration(b: Building, arrivals: number, incoming: AgeShare = defaultAgeOf(b.kind)) {
  const cap = uses(b).r;
  if (cap <= 0 || arrivals <= 0) return;
  const o = occOf(b), oldPop = o * cap;
- const incoming = defaultAgeOf(b.kind);
  const nextOcc = Math.min(1, o + arrivals / cap);
  if (oldPop <= 1e-9) {
   b.age = incoming;
@@ -135,8 +134,8 @@ export function applyInMigration(b: Building, arrivals: number) {
  b.occ = nextOcc;
 }
 
-/** Remove `departures` residents weighted by MOVE_OUT_WEIGHT without making any group negative. */
-export function applyOutMigration(b: Building, departures: number) {
+/** Remove `departures` residents weighted by MOVE_OUT_WEIGHT without making any group negative; returns the leavers' age mix. */
+export function applyOutMigration(b: Building, departures: number): AgeShare | undefined {
  const cap = uses(b).r;
  if (cap <= 0 || departures <= 0) return;
  const o = occOf(b), oldPop = o * cap;
@@ -144,7 +143,7 @@ export function applyOutMigration(b: Building, departures: number) {
  const lost = Math.min(oldPop, departures);
  const newPop = oldPop - lost;
  const nextOcc = Math.max(0, o - departures / cap);
- if (newPop <= 1e-9) { b.occ = nextOcc; b.age = ageOf(b); return; }
+ if (newPop <= 1e-9) { b.occ = nextOcc; b.age = ageOf(b); return [...b.age] as AgeShare; }
 
  const cur = ageOf(b);
  const counts: [number, number, number] = [cur[0] * oldPop, cur[1] * oldPop, cur[2] * oldPop];
@@ -163,8 +162,10 @@ export function applyOutMigration(b: Building, departures: number) {
   }
   rem = Math.max(0, rem - took);
  }
+ const leavers = normalizeAge(cur[0] * oldPop - counts[0], cur[1] * oldPop - counts[1], cur[2] * oldPop - counts[2], cur);
  b.age = normalizeAge(counts[0], counts[1], counts[2], defaultAgeOf(b.kind));
  b.occ = nextOcc;
+ return leavers;
 }
 
 /** True on 3 月 1 日 (`yearDay === 60`, i.e., `day % 360 === 180` since `day = 0` is 9 月 1 日). */

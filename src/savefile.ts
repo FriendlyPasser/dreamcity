@@ -95,6 +95,8 @@
 // 61  Raw cargo trucks and each processor's arrived stock survive reloading. Older cities begin with empty stock.
 // 63  City events removed (#341): pendingEvent, eventDay, eventRng, eventAt, eventOnce, eventLast and traces are dropped.
 // 64  New-city tutorial removed (#342): tutorial is dropped.
+// 65  Fixed workplaces and moves within the city (#355): optional city.workplaces (each home's jobs by workplace) and
+//     movedWithin in sim.popFlow, sim.yearFlow and the year reports. Older saves start at 0 and assign jobs once on load.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -103,7 +105,7 @@ import { CHAIN_LAYER, STAGES } from './industry';
 import { CHAINS } from './chains';
 import { SVC_LAYER } from './services';
 import { GARBAGE, isWaste, trashSource } from './garbage';
-import { City, BLOCK, WATER, TERRAIN_MAX, LEGACY_SIZE, SAVINGS_RAW_MAX, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type Preset, type ServiceKind, type WealthTier } from './core';
+import { City, BLOCK, WATER, TERRAIN_MAX, LEGACY_SIZE, SAVINGS_RAW_MAX, unpackWorkplaces, SERVICE_KINDS, WEALTH_TIERS, ZONE_OF, housesPeople, specs, type AgeShare, type Building, type CityData, type Kind, type Preset, type ServiceKind, type WealthTier } from './core';
 import { cleanDistrictName, type DistrictName } from './districts';
 import { defaultAgeOf, noPopYear } from './age';
 import { noYearFlow } from './yearbook';
@@ -136,7 +138,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 64;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 65;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -303,7 +305,11 @@ const MIGRATIONS: Partial<Record<number, (raw: Raw) => Raw>> = {
  },
  62: raw => ({ ...raw, version: 63, sim: isObj(raw.sim) ? dropEvents(raw.sim) : raw.sim }),
  63: raw => ({ ...raw, version: 64, sim: isObj(raw.sim) ? dropTutorial(raw.sim) : raw.sim }),
+ 64: raw => ({ ...raw, version: 65, sim: isObj(raw.sim) ? withinMoves(raw.sim) : raw.sim }),
 };
+const withinMoves = (sim: Raw) => ({ ...sim,
+ ...Object.fromEntries((['popFlow', 'yearFlow', 'yearReport', 'yearPrev'] as const).filter(k => isObj(sim[k])).map(k => [k, { movedWithin: 0, ...(sim[k] as Raw) }])),
+});
 const dropTutorial = ({ tutorial: _t, ...sim }: Raw) => sim;
 const dropEvents = ({ pendingEvent: _p, eventDay: _d, eventRng: _r, eventAt: _a, eventOnce: _o, eventLast: _l, traces: _t, ...sim }: Raw) => sim;
 const RENAMED: Record<string, string> = { crops: 'raw', mill: 'proc', cropsIn: 'rawIn', cropsOut: 'rawOut' };
@@ -459,6 +465,12 @@ function checkCity(raw: unknown): CityData {
  if (terrain) out.terrain = terrain; if (open) out.open = open; if (land) out.land = land;
  if (cleanSavings && cleanSavings.byteLength > 0) out.savings = cleanSavings;
  if (raw.commute instanceof Uint8Array && raw.commute.length) out.commute = raw.commute;
+ if (raw.workplaces !== undefined) {
+  const bytes = raw.workplaces instanceof Uint8Array ? raw.workplaces.slice() : Array.isArray(raw.workplaces) && raw.workplaces.every(isByte) ? Uint8Array.from(raw.workplaces) : null;
+  const list = bytes && unpackWorkplaces(bytes);
+  if (!list || [...list.keys()].some(id => !seen.has(id))) corrupt(zh('工作单位数据无效'));
+  if (bytes!.byteLength) out.workplaces = bytes!;
+ }
  return out;
 }
 const MONTH_KEYS: (keyof MonthPoint)[] = ['day', 'pop', 'jobs', 'employed', 'jobless', 'stranded', 'income', 'upkeep', 'money', 'happiness', 'commute', 'food', 'fed', 'imports', 'exports'];
@@ -651,13 +663,14 @@ function checkSim(raw: unknown, size: number): SimState {
   }
  }
  if (!isObj(s.yearFlow)) bad('yearFlow');
- for (const k of ['movedIn', 'movedOut', 'borrowed', 'earlyRepaid'] as const) if (!fin(s.yearFlow[k]) || s.yearFlow[k] < 0) bad(`yearFlow.${k}`);
+ for (const k of ['movedIn', 'movedOut', 'movedWithin', 'borrowed', 'earlyRepaid'] as const) if (!fin(s.yearFlow[k]) || s.yearFlow[k] < 0) bad(`yearFlow.${k}`);
  if (!int(s.yearSeen, -1, 1e9)) bad('yearSeen');
  for (const k of ['yearReport', 'yearPrev'] as const) {
   const r = s[k];
   if (r === null) continue;
   if (!isObj(r)) bad(k);
   for (const field of ['day', 'births', 'entrants', 'grewUp', 'left', 'movedIn', 'movedOut', 'population', 'income', 'spend', 'borrowed', 'repaid', 'months'] as const) if (!fin(r![field]) || r![field] < 0) bad(`${k}.${field}`);
+  if (r!.movedWithin !== undefined && (!fin(r!.movedWithin) || r!.movedWithin < 0)) bad(`${k}.movedWithin`);
   if (!int(r!.day, 0, 1e9) || !int(r!.months, 0, 12)) bad(k);
   for (const field of ['biggestIncome', 'biggestSpend'] as const) {
    const category = r![field];
@@ -675,6 +688,7 @@ function checkSim(raw: unknown, size: number): SimState {
  if (raw.popFlow !== undefined && !isObj(raw.popFlow)) bad('popFlow');
  if (!fin(s.popFlow.movedIn) || s.popFlow.movedIn < 0) bad('popFlow.movedIn');
  if (!fin(s.popFlow.movedOut) || s.popFlow.movedOut < 0) bad('popFlow.movedOut');
+ if (!fin(s.popFlow.movedWithin) || s.popFlow.movedWithin < 0) bad('popFlow.movedWithin');
  if (!isObj(s.popFlow.reasons)) bad('popFlow.reasons');
  for (const k of NEED_KINDS) if (!fin(s.popFlow.reasons[k]) || s.popFlow.reasons[k] < 0) bad(`popFlow.reasons.${k}`);
  if (raw.popYear !== undefined && !isObj(raw.popYear)) bad('popYear');

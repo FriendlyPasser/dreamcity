@@ -3,6 +3,7 @@ import { zh, LOCALE, shown, SEMI, ENUM, COLON, unitOf } from './i18n';
 import { wasteRows } from './garbageview';
 import { DECORS, decorOf } from './decor';
 import { GARBAGE, WASTE, isWaste, trashSource } from './garbage';
+import { districtName } from './districts';
 import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, jobsOf, specs, yuan, type AgeShare, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { ROAD_EXHAUST, ROAD_TRAFFIC_NOISE } from './roadenvironment';
@@ -204,6 +205,10 @@ export type BuildingReport = {
  reasons: string[]; why: Why[];
  // Homes: how many of its workers have a job (internal = in their own building's shops) and why the rest do not.
  employment: { workers: number; employed: number; internal: number; jobless: number; gap: JobGap | null } | null;
+ // #355: a home's main workplaces (most workers first; id 0 for jobs in its own building) and the districts a workplace's
+ // workers live in. Absent in month reports saved before them.
+ workplaces?: { id: number; name: string; n: number }[];
+ staffFrom?: { name: string; n: number }[];
  // Workplaces: jobs actually taken by commuting or in-house workers.
  filled: number | null;
  // Its place in the food chain (#53): label and value of one card row, and how well it is supplied (0..1).
@@ -295,7 +300,27 @@ export function buildingInspectionContext(city: City) {
   if (!names) { names = new Int32Array(coverage.length); catchments.set(coverage, names); }
   return loadAt(load, coverage, city.size, i, names);
  };
- return { nursery: nurseryCoverage(city), campus: workingUniversity(city), library, catchment };
+ const staffs = new WeakMap<object, ReturnType<typeof staffBlocks>>();
+ const staff = (a: AnalysisView) => {
+  let s = staffs.get(a.traffic.employment.homes);
+  if (!s) { s = staffBlocks(city, a); staffs.set(a.traffic.employment.homes, s); }
+  return s;
+ };
+ return { nursery: nurseryCoverage(city), campus: workingUniversity(city), library, catchment, staff };
+}
+// Workers per home block, by the workplace they hold their job at (#355).
+function staffBlocks(city: City, a: AnalysisView) {
+ const out = new Map<number, Map<number, number>>();
+ for (const [id, h] of a.traffic.employment.homes) {
+  const home = city.buildings.get(id); if (!home || !h.places) continue;
+  const block = city.blockOf(home.x, home.y);
+  for (const p of h.places) {
+   if (p.id === id) continue;
+   let m = out.get(p.id); if (!m) out.set(p.id, m = new Map());
+   m.set(block, (m.get(block) ?? 0)+p.n);
+  }
+ }
+ return out;
 }
 type BuildingInspectionContext = ReturnType<typeof buildingInspectionContext>;
 
@@ -418,6 +443,17 @@ export function inspectBuilding(city: City, sim: SimState, analysis: AnalysisVie
   commute: commute !== null && isFinite(commute) ? commute : (commute === null ? null : Infinity),
   reasons, why, tourists: analysis?.tourists ?? sim.tourists,
   employment: job ? { workers: job.workers, employed: job.workers-job.jobless, internal: job.internal, jobless: job.jobless, gap: job.gap } : null,
+  ...(job?.places ? { workplaces: [...job.places].sort((p, q) => q.n-p.n || p.id-q.id).slice(0, 3).map(p => {
+   const w = city.buildings.get(p.id);
+   return { id: p.id === b.id || !w ? 0 : p.id, name: p.id === b.id ? zh('楼内') : w ? named.shops.get(w.id) ?? named.addr.get(w.id)?.text ?? specs[w.kind].label : zh('未命名'), n: p.n };
+  }) } : {}),
+  ...(analysis && offersJobs(z) ? (() => {
+   const blocks = (context ?? buildingInspectionContext(city)).staff(analysis).get(b.id);
+   if (!blocks) return {};
+   const byName = new Map<string, number>();
+   for (const [block, n] of blocks) { const name = districtName(block, analysis.districts, sim.districtNames) || zh('未命名'); byName.set(name, (byName.get(name) ?? 0)+n); }
+   return { staffFrom: [...byName].sort((p, q) => q[1]-p[1] || (p[0] < q[0] ? -1 : 1)).slice(0, 3).map(([name, n]) => ({ name, n })) };
+  })() : {}),
   filled,
   food, goods, books, transit, facility: facilityRows(city, sim, analysis, b, context),
   homeMoney: hb ? { income: hb.income, wages: hb.wages, tax: hb.tax } : undefined,
@@ -696,6 +732,8 @@ export function formatBuildingCard(report: BuildingReport): string {
   // Job supply is not employment: show who actually works (#26).
   const e = r.employment;
   if (e && e.workers) detail.push(`<div class="stat"><span>${zh`劳动力就业`}</span><b>${e.employed} / ${e.workers}${e.internal ? zh`（楼内 ${e.internal}）` : ''}${e.jobless ? zh` · 待业 ${e.jobless}` : ''}</b></div>`);
+  if (r.workplaces?.length) detail.push(`<div class="stat"><span>${zh`工作单位`}</span><b class="workplaces">${r.workplaces.map(w => w.id ? `<button type="button" class="btn-text" data-locate="${w.id}">${zh`${w.name} ${w.n} 人`}</button>` : `<span>${zh`${w.name} ${w.n} 人`}</span>`).join('')}</b></div>`);
+  if (r.staffFrom?.length) detail.push(`<div class="stat"><span>${zh`员工来自`}</span><b>${r.staffFrom.map(d => zh`${d.name} ${d.n} 人`).join(' · ')}</b></div>`);
   if (r.filled != null && (r.jobs || r.kind === 'farm')) detail.push(`<div class="stat"><span>${zh`在岗 / 岗位`}</span><b>${r.filled} / ${r.jobs}</b></div>`);
   const chains = [r.food, ...(r.goods ?? [])].filter(l => l !== null);
   if (chains.some(l => l.purchase)) {

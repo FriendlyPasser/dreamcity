@@ -39,9 +39,9 @@ test('road levels: cities of plain 街道 simulate deterministically day by day'
  FESTIVAL.effects = false;
  try {
   // Re-pinned: residential floor upgrades keep headcount (new rooms fill via newcomers). The demo was { h: 245989885, pop: 831, money: 30433, rng: -1683171937 }. The high-density street is unchanged.
-  assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 717331998, pop: 828, money: 30189, rng: 140843840 });
+  assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 173636413, pop: 838, money: 30240, rng: 140843840 });
   const d = densityScenario('high', { twoSided: true, seed: 7 });
-  assert.deepEqual(fingerprint(d.city, d.sim, 90), { h: 579479087, pop: 359, money: 22591, rng: 1454239254 });
+  assert.deepEqual(fingerprint(d.city, d.sim, 90), { h: 1232578853, pop: 326, money: 22602, rng: -1854683105 });
  } finally { FESTIVAL.effects = true; }
 });
 test('road levels: an old (version 6) save loads as all 街道 and keeps running day by day like the original', () => {

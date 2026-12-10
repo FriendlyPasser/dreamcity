@@ -217,7 +217,7 @@ export function paintPeople(city: City, sim: SimState, analysis: AnalysisView | 
  flow.textContent = '';
  const counts = document.createElement('div');
  counts.className = 'pop-flow-counts';
- counts.textContent = zh`统计月迁移：搬入 +${rep.movedIn} 人 · 搬出 −${rep.movedOut} 人`;
+ counts.textContent = zh`统计月迁移：搬入 +${rep.movedIn} 人 · 搬出 −${rep.movedOut} 人 · 市内搬家 ${rep.movedWithin ?? 0} 人`;
  const reasons = document.createElement('div');
  reasons.className = 'pop-flow-reasons';
  if (rep.reasons.length) {

@@ -6,12 +6,12 @@ import type { SimState } from './sim';
 
 // One twelfth of children start school each settlement year; an observation, not a cohort transition.
 export const ENTRY_SHARE = 1 / 12;
-export type YearFlow = { movedIn: number; movedOut: number; borrowed: number; earlyRepaid: number };
-export const noYearFlow = (): YearFlow => ({ movedIn: 0, movedOut: 0, borrowed: 0, earlyRepaid: 0 });
+export type YearFlow = { movedIn: number; movedOut: number; movedWithin: number; borrowed: number; earlyRepaid: number };
+export const noYearFlow = (): YearFlow => ({ movedIn: 0, movedOut: 0, movedWithin: 0, borrowed: 0, earlyRepaid: 0 });
 export type YearCategory = { label: string; amount: number };
 export type YearReport = {
  day: number; births: number; entrants: number; grewUp: number; left: number;
- movedIn: number; movedOut: number; population: number;
+ movedIn: number; movedOut: number; movedWithin?: number; population: number;
  income: number; spend: number; biggestIncome: YearCategory; biggestSpend: YearCategory;
  borrowed: number; repaid: number; months: number;
 };
@@ -60,7 +60,7 @@ export function buildYearReport(s: SimState, annual: AnnualPopStats, entrants: n
   }
   repaid += d.loanRepay;
  }
- return { ...annual, entrants, movedIn: Math.round(s.yearFlow.movedIn), movedOut: Math.round(s.yearFlow.movedOut), population,
+ return { ...annual, entrants, movedIn: Math.round(s.yearFlow.movedIn), movedOut: Math.round(s.yearFlow.movedOut), movedWithin: Math.round(s.yearFlow.movedWithin ?? 0), population,
   income: totalIncome, spend: totalSpend, biggestIncome: biggest(income), biggestSpend: biggest(spend),
   borrowed: s.yearFlow.borrowed, repaid, months: months.length };
 }
