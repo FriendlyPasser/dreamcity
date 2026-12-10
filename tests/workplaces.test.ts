@@ -2,7 +2,8 @@
 // newcomers weigh jobs and mood before the distance to the entrance.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, createDemo, occOf, uses, type Building, type Workplace } from '../src/core';
+import { City, createDemo, occOf, uses, type AgeShare, type Building, type Workplace } from '../src/core';
+import { applyOutMigration, readAge } from '../src/age';
 import { JOB_SWITCH, computeTraffic, roadAccess, type FixedJobs } from '../src/traffic';
 import { analyze, newState, step } from '../src/sim';
 import { moveWithin, rankOpenings, type Opening } from '../src/moves';
@@ -113,6 +114,18 @@ test('unhappy residents take a better vacant home in the city and the population
  const again = new Map([[unhappy.id, 3]]);
  assert.deepEqual(moveWithin(c, a, access, new Int32Array(N*N), again, [{ b: byGate, e: 1, room: 100, score: 0 }]), []);
  assert.equal(again.get(unhappy.id), 3);
+});
+
+test('residents moving within the city keep their ages', () => {
+ const { c, a, unhappy, byJobs } = twoHomes();
+ a.happiness[unhappy.y*N+unhappy.x] = .2; a.happiness[byJobs.y*N+byJobs.x] = .8;
+ unhappy.age = [.3, .4, .3]; byJobs.occ = .2; byJobs.age = [0, 1, 0];
+ const counts = () => [unhappy, byJobs].reduce((s, b) => s.map((v, i) => v+readAge(b)[i]*occOf(b)*uses(b).r), [0, 0, 0]);
+ const before = counts(), lost = uses(unhappy).r*.4, ages = new Map<number, AgeShare>([[unhappy.id, applyOutMigration(unhappy, lost)!]]);
+ const access = roadAccess(c, 3), openings: Opening[] = [{ b: byJobs, e: 50, room: 100 }];
+ rankOpenings(c, a, access, [openings]);
+ assert.equal(moveWithin(c, a, access, new Int32Array(N*N), new Map([[unhappy.id, lost]]), openings, ages).length, 1);
+ counts().forEach((v, i) => assert.ok(Math.abs(v-before[i]) < 1e-6, `age group ${i}: ${v} vs ${before[i]}`));
 });
 
 test('the day step keeps workplaces, saves them and replays the same seed identically', () => {

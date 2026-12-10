@@ -1,5 +1,5 @@
 // Where residents move (#355): newcomers from outside and unhappy residents who look for a better home in the city first.
-import { ZONE_OF, jobsOf, offersJobs, occOf, uses, type Building, type City, type Workplace } from './core';
+import { ZONE_OF, jobsOf, offersJobs, occOf, uses, type AgeShare, type Building, type City, type Workplace } from './core';
 import { applyInMigration } from './age';
 import { MINUTES_PER_TILE, buildingAccess, towardJobs } from './traffic';
 import type { Analysis } from './sim';
@@ -36,7 +36,7 @@ const apart = (p: Building, q: Building) => { const [px, py] = centre(p), [qx, q
 /** Residents leaving a home (`leaving`, by building id) first take a better opening on the same road network: one that is more
  * satisfying, or nearer the job most of its workers hold. Movers take their jobs with them and their savings; whoever
  * finds nothing leaves the city. Openings must be ranked; their room shrinks as movers take it. Returns the moves. */
-export function moveWithin(city: City, a: Analysis, access: Int32Array, comp: Int32Array, leaving: Map<number, number>, openings: Opening[]): Move[] {
+export function moveWithin(city: City, a: Analysis, access: Int32Array, comp: Int32Array, leaving: Map<number, number>, openings: Opening[], ages?: ReadonlyMap<number, AgeShare>): Move[] {
  const n = city.size, moves: Move[] = [];
  const open = openings.filter(o => !leaving.has(o.b.id));
  if (!open.length) return moves;
@@ -53,7 +53,7 @@ export function moveWithin(city: City, a: Analysis, access: Int32Array, comp: In
    const nearer = job && apart(o.b, job)*MINUTES_PER_TILE <= apart(b, job)*MINUTES_PER_TILE-HOME_PICK.nearer;
    if (!better && !nearer) continue;
    const k = Math.min(left, o.room);
-   carry(city, a, b, o.b, k, lost);
+   carry(city, a, b, o.b, k, lost, ages?.get(id));
    o.room -= k; left -= k;
    moves.push({ from: id, to: o.b.id, n: k });
   }
@@ -63,9 +63,9 @@ export function moveWithin(city: City, a: Analysis, access: Int32Array, comp: In
 }
 
 // k of the `lost` residents leaving `from` settle in `to`, with their share of the home's jobs and their savings.
-function carry(city: City, a: Analysis, from: Building, to: Building, k: number, lost: number) {
+function carry(city: City, a: Analysis, from: Building, to: Building, k: number, lost: number, age?: AgeShare) {
  const cap = uses(to).r, oldPop = occOf(to)*cap, saved = city.savingsOf(to.id);
- applyInMigration(to, k);
+ applyInMigration(to, k, age);
  city.setSavings(to.id, oldPop+k > 0 ? (saved*oldPop+city.savingsOf(from.id)*k)/(oldPop+k) : 0);
  const home = a.traffic.employment.homes.get(from.id), places = city.workplaces.get(from.id)?.map(p => ({ ...p }));
  const residents = occOf(from)*uses(from).r+lost;

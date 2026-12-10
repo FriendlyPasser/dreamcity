@@ -38,7 +38,7 @@ import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity,
 import { reserveInterest, settleInstallments, type InstallmentPlan } from './installments';
 import { rankOpenings, moveWithin, type Move } from './moves';
 import { computeWealthLayer, diluteSavingsOnArrival, seedSteadyWealth, settleDailySavings, syncWealthTiers, wealthTierOf } from './wealth';
-import type { WealthTier } from './core';
+import type { AgeShare, WealthTier } from './core';
 import { buildYearReport, schoolEntrants, noYearFlow, type YearFlow, type YearReport } from './yearbook';
 import { settleEducation } from './education';
 import { computeHealthLayer, settleHealth } from './health';
@@ -1340,7 +1340,8 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  const settled = s.day >= EXTRA_HOME_FIRST_DAY;
  const stations = arrivalSites(city).filter(s => s.station).length;
  s.migrants = migrantRoom(s, a.gates, stations, commutePressure(s.pop), a.traffic.avgCommute);
- const gone = new Map<number, number>();
+ const gone = new Map<number, number>(), goneAge = new Map<number, AgeShare>();
+ const leave = (b: Building, lost: number) => { gone.set(b.id, lost); const age = applyOutMigration(b, lost); if (age) goneAge.set(b.id, age); };
  for (let i = 0; i < list.length; i++) {
   const b = list[i];
   recordShopDay(b, a.food);
@@ -1354,22 +1355,20 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
     const beds = uses(b).r;
     const lost = beds*(o > limit ? Math.min(.02, o-limit)
      : (o-target)*EXTRA_HOME_CHURN*clamp((EXTRA_HOME_STABLE_MOOD-mood)/(EXTRA_HOME_STABLE_MOOD-EXTRA_HOME_MOOD_FLOOR), 0, 1)**3);
-    if (lost > 0) { gone.set(b.id, lost); applyOutMigration(b, lost); }
+    if (lost > 0) leave(b, lost);
     const e = buildingEntry(a.entry, n, b);
     if (mood >= EXTRA_HOME_ADMISSION_FLOOR && s.demand.r > 0 && e >= 0 && o < limit) extra.push({ b, e, room: Math.min(limit-o, .02)*beds });
     continue;
    }
   }
   if (housesPeople(ZONE_OF[b.kind]) && next < o) {
-   const lost = (o-next)*uses(b).r;
-   gone.set(b.id, lost);
-   applyOutMigration(b, lost);
+   leave(b, (o-next)*uses(b).r);
    continue;
   }
   b.occ = next;
  }
  rankOpenings(city, a, access, [want, extra]);
- const within = moveWithin(city, a, access, comp, gone, [...want, ...extra]);
+ const within = moveWithin(city, a, access, comp, gone, [...want, ...extra], goneAge);
  for (const m of within) { s.popFlow.movedWithin += m.n; s.yearFlow.movedWithin += m.n; }
  let room = s.migrants; const came = new Map<number, number>();
  const arrive = (b: Building, count: number) => {
