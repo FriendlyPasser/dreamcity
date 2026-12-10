@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BLOCK, City, WATER, housesPeople } from '../src/core';
-import { newState, analyze, utilitySupply, POLLUTED_LOT, footprintPollution } from '../src/sim';
+import { newState, analyze, census, utilitySupply, POLLUTED_LOT, footprintPollution, ROAD_REACH } from '../src/sim';
 import { applyEdit, roadPlan, type Edit } from '../src/edits';
 import { autoStep } from '../src/autobuild';
-import { hasCoverageGap, shouldHealCoverage } from '../src/autobuildneeds';
+import { fillSevereFireGap, hasCoverageGap, shouldHealCoverage } from '../src/autobuildneeds';
 import { proactiveBridge } from '../src/autobuildroads';
 import { projectedUpkeep } from '../src/autobuildremodel';
 import { createBareCity } from '../src/terrain';
@@ -87,6 +87,31 @@ test('borrows for the water plant only when last month surplus carries the repay
  assert.ok(applyEdit(city, sim, e).ok);
  const plant = edit(autoStep(city, sim));
  assert.ok(plant.t === 'service' && plant.kind === 'utility');
+});
+
+test('fills a major fire coverage gap without spending the maintenance reserve', () => {
+ const city = new City(48), sim = newState(1);
+ sim.day = 361; sim.money = 12000; sim.happiness = .65;
+ sim.lastIncome = 2200; sim.lastUpkeep = 1000;
+ for (let x = 0; x < 48; x++) city.roads[24*48+x] = 1;
+ city.place('utility', 2, 25, 1);
+ city.place('police', 5, 25, 1);
+ const homes = Array.from({ length: 8 }, (_, k) =>
+  city.place('highrise', 8 + k*2, 22, 1, 0, { w: 2, d: 2, floors: 8 })!);
+ sim.pop = census(city).pop;
+ sim.milestone = levelFor(sim.pop);
+ const before = analyze(city, sim);
+ assert.ok(homes.every(b => before.coverage.fire[b.y*48+b.x] === 0));
+ const roads = Array.from({ length: 48 }, (_, x) => 24*48+x), connected = new Uint8Array(48*48);
+ for (const i of roads) connected[i] = 1;
+ const context = { city, sim, a: before, n: 48, roads, connected, access: roadAccess(city, ROAD_REACH),
+  reserve: 1000, needsUtility: false, utility: utilitySupply(city), reserved: new Uint8Array(48*48), distance: (x: number, y: number) => (x-16)**2+(y-24)**2 };
+ assert.equal(fillSevereFireGap({ ...context, sim: { ...sim, money: 4000 } }), undefined);
+ const e = fillSevereFireGap(context);
+ assert.ok(e?.t === 'service' && e.kind === 'fire' && !e.installments, JSON.stringify(e));
+ assert.ok(applyEdit(city, sim, e).ok);
+ const after = analyze(city, sim);
+ assert.ok(homes.some(b => after.coverage.fire[b.y*48+b.x] > 0), 'the new station reaches the uncovered homes');
 });
 
 test('rezones empty lots nobody wants for a zone that is wanted when no free land is left', () => {

@@ -7,7 +7,7 @@
 //   price), wages and tax (a share of value added: turnover − stock). Profit over the wage bill (margin) moves where occupancy
 //   settles (sim targetOcc): a good business fills up and may add floors, a losing one slowly empties down to PROFIT.floor and
 //   no further (it never closes on its losses alone).
-import { ZONE_OF, housesPeople, offersJobs, uses, type City } from './core';
+import { ZONE_OF, housesPeople, offersJobs, residentsOf, uses, type City } from './core';
 import { CHAINS, type Chains } from './chains';
 import { importShare, shelfPrice, tradePrice, type ChainBalance } from './goods';
 import { buildingAccess, type Employment } from './traffic';
@@ -34,7 +34,13 @@ export const WAGE: Readonly<Record<number, number>> = { 2: .5, 6: .5, 3: .6, 7: 
 export const ECON = {
  base: .45, commute: { from: 30, per: .01, max: .3 }, resTax: .006, bizTax: .0016, jobTax: .0022,
 } as const;
-export const residentialTaxRate = (taxes: Taxes, tier: ReturnType<typeof wealthTierOf>) => resTaxRate(taxes, tier, ECON.resTax);
+export const residentialTaxCoefficient = (pop = 0) => ECON.resTax + .0015 * Math.min(1, Math.max(0, (pop-800)/400));
+export const residentialTaxRate = (taxes: Taxes, tier: ReturnType<typeof wealthTierOf>, pop = 0) => resTaxRate(taxes, tier, residentialTaxCoefficient(pop));
+export function residentialTaxPopulation(city: City) {
+ let pop = 0;
+ for (const b of city.buildings.values()) if (!b.wild && housesPeople(ZONE_OF[b.kind])) pop += residentsOf(b);
+ return pop;
+}
 // margin = profit / the business's wage bill at its occupancy. A margin of +1 lifts the occupancy target by gain, −1 lowers it
 // by loss, never below floor because of losses (other causes may still pull it lower).
 export const PROFIT = { gain: .15, loss: .5, floor: .25, step: .25 } as const;
@@ -54,7 +60,7 @@ const list = (bal: Chains<ChainBalance>) => CHAINS.map(k => bal[k.id]);
 
 // Step one: what each home earns and what it can pay for, given the first balance (supply before money). afford holds, per
 // home short of money, the share of what it could find that it pays for (balanceChains' afford).
-export function homeBudgets(city: City, employment: Employment, bal: Chains<ChainBalance>, taxes: Taxes, childcare: Funding['childcare'] = 'none') {
+export function homeBudgets(city: City, employment: Employment, bal: Chains<ChainBalance>, taxes: Taxes, childcare: Funding['childcare'] = 'none', cityPop = 0) {
  const homes = new Map<number, HomeBook>(), afford = new Map<number, number[]>(), bs = list(bal);
  const prices = bs.map((b, ci) => b.groups.map(g => shelfPrice(CHAINS[ci], g)));
  const fallback = CHAINS.map(k => shelfPrice(k, undefined));
@@ -70,7 +76,7 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
   childSpend += childPay;
   const income = earned+childPay;
   const tier = wealthTierOf(b);
-  const tax = earned*residentialTaxRate(taxes, tier);
+  const tax = earned*residentialTaxRate(taxes, tier, cityPop);
   const savings = city.savingsOf(id);
   const transitSpend = (h?.transitFare ?? 0)/30;
   let left = Math.max(0, Math.max(0, income-tax)+savings*pop-transitSpend), short = false;

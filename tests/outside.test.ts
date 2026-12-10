@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, createEmpty, LEGACY_SIZE, MAP_SIZE, ZONE_OF, housesPeople, type Building, type CityData } from '../src/core';
-import { analyze, lotBlock, newState, step, buildingEntry, migrantRoom, type SimState } from '../src/sim';
+import { analyze, lotBlock, newState, step, buildingEntry, migrantRoom, targetOcc, type SimState } from '../src/sim';
 import { gateRoutes, connectToEdge } from '../src/traffic';
 import { growthBlockers } from '../src/blockers';
 import { clearCutsOutside, inspectBuilding, collectProblems } from '../src/inspect';
@@ -96,6 +96,128 @@ test('moving vans keep the same routes with or without cached road access', () =
   if (day >= 20) trips += cached.length;
  }
  assert.ok(trips > 0, 'vans still ran after the road edit');
+});
+
+test('established homes with adequate satisfaction shed over-target occupancy gradually', () => {
+ const run = (day: number) => {
+  const c = new City(N), s = newState();
+  road(c, 0, 30, 59, 30);
+  c.place('utility', 2, 31);
+  c.place('shop', 8, 31);
+  c.place('police', 12, 31);
+  c.place('park', 15, 31);
+  const home = c.place('home', 8, 28, 0, 0, { w: 2, d: 2, floors: 2 })!;
+  home.occ = .76;
+  s.day = day;
+  s.demand.r = 0;
+  const { analysis } = step(c, s);
+  assert.ok(targetOcc(home, analysis, s) < .76);
+  assert.ok(analysis.happiness[28*N+8] > .25);
+  return home.occ!;
+ };
+ const early = run(359), established = run(360);
+ assert.ok(early < established && established <= .76);
+});
+
+test('established homes need adequate satisfaction, demand and reachable vacancies to fill above the legacy cap', () => {
+ const initialOccupancy = .9995;
+ const run = (connected: boolean, demand: number, day: number, services = true) => {
+  const c = new City(N), s = newState();
+  road(c, 0, 30, 59, 30);
+  road(c, 0, 45, 59, 45);
+  c.place('utility', 2, 31);
+  c.place('shop', 8, 31);
+  c.place('police', 12, 31);
+  c.place('park', 15, 31);
+  if (services) {
+   c.place('fire', 4, 31);
+   c.place('clinic', 17, 31);
+   c.place('school', 0, 28);
+  }
+  for (let x = 18; x < 49; x += 3) c.place('factory', x, connected ? 27 : 46);
+  const home = c.place('home', 8, 28, 0, 0, { w: 2, d: 2, floors: 2 })!;
+  home.occ = initialOccupancy;
+  s.day = day;
+  s.demand.r = demand;
+  const { analysis } = step(c, s);
+  assert.ok(targetOcc(home, analysis, s) < initialOccupancy, 'starts above the legacy cap');
+  const mood = analysis.happiness[28*N+8];
+  assert.equal(mood >= .55, services, `satisfaction is ${mood}`);
+  assert.ok(analysis.traffic.employment.jobs > analysis.traffic.employment.workers, 'citywide vacancies exist');
+  return home.occ;
+ };
+ assert.ok(run(true, 1, 360) > initialOccupancy);
+ assert.equal(run(false, 1, 360), initialOccupancy, 'vacancies on the other road network do not count');
+ assert.equal(run(true, 0, 360), initialOccupancy, 'zero demand does not admit extra residents');
+ assert.ok(run(true, 1, 360, false) <= initialOccupancy, 'low satisfaction does not admit extra residents');
+ assert.ok(run(true, 1, 359)! < initialOccupancy, 'the first year still uses legacy departures');
+});
+
+function mixedStorefront(occupancy: number, demand: number) {
+ const c = new City(N), s = newState();
+ road(c, 0, 30, 59, 30);
+ c.place('utility', 2, 31);
+ c.place('shop', 8, 31);
+ c.place('police', 12, 31);
+ c.place('park', 15, 31);
+ c.place('fire', 4, 31);
+ for (let x = 18; x < 49; x += 3) c.place('factory', x, 27);
+ const mixed = c.place('mixed', 8, 28, 0, 0, { w: 2, d: 2, floors: 2 })!;
+ mixed.occ = occupancy;
+ s.day = 360;
+ s.demand.r = demand;
+ const { analysis: a } = step(c, s), i = 28*N+8;
+ const storefront = .55 + a.landValue[i]*.6 - a.pollution[i]*.4;
+ assert.ok(a.happiness[i] >= .55);
+ assert.equal(a.food.share.get(mixed.id), 1);
+ return { occupancy: mixed.occ!, storefront, target: targetOcc(mixed, a, s) };
+}
+
+test('mixed-use headroom stops at the storefront occupancy limit', () => {
+ const { occupancy, storefront, target } = mixedStorefront(.842, 1);
+ assert.ok(target < .842 && .842 < storefront);
+ assert.equal(occupancy, storefront);
+});
+
+test('a lower storefront limit does not evict satisfied residents below that limit', () => {
+ const { occupancy, storefront, target } = mixedStorefront(.85, 0);
+ assert.ok(target < storefront && storefront < .85 && storefront > .83);
+ assert.equal(occupancy, storefront);
+});
+
+test('housing headroom does not take jobs filled by riders from another network', () => {
+ const run = (metro: boolean) => {
+  const c = new City(N), s = newState();
+  road(c, 0, 30, 24, 30);
+  road(c, 30, 30, 63, 30);
+  c.place('utility', 16, 31);
+  c.place('police', 11, 31);
+  c.place('park', 7, 31);
+  c.place('fire', 14, 31);
+  c.place('clinic', 24, 31);
+  c.place('school', 8, 28);
+  const west = c.place('metrostation', 19, 28)!, east = c.place('metrostation', 32, 28)!;
+  if (metro) {
+   s.lines = [{ id: 1, name: '', color: 0, mode: 'metro', stops: [west.id, east.id], vehicles: 4 }];
+   s.tunnels = Array.from({ length: 14 }, (_, x) => 28*N+19+x);
+  }
+  const home = c.place('home', 20, 31, 0, 0, { w: 2, d: 2, floors: 2 })!;
+  home.occ = .99;
+  const shop = c.place('shop', 17, 27, 0, 0, { w: 2, d: 2, floors: 2 })!;
+  for (let x = 31; x < 63; x += 2) {
+   const tower = c.place('highrise', x, 31, 0, 0, { w: 2, d: 2, floors: 8 })!;
+   tower.occ = 1;
+   tower.wealth = 'poor';
+  }
+  s.day = 360;
+  s.demand.r = 1;
+  const { analysis } = step(c, s), { filled, jobs } = analysis.traffic.employment;
+  assert.ok(targetOcc(home, analysis, s) < .99 && analysis.happiness[31*N+20] >= .55);
+  assert.equal(filled.get(shop.id) === jobs, metro);
+  return home.occ;
+ };
+ assert.ok(run(false) > .99);
+ assert.equal(run(true), .99);
 });
 
 test('the new map reaches the edge and does not shrink over a year', () => {

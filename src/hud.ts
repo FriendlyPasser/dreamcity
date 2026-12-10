@@ -4,7 +4,7 @@ import { project, type Camera } from './camera';
 import { SERVICE_KINDS, yuan, type City } from './core';
 import { census, serviceBudget, dateLabel, type SimState, type AnalysisView } from './sim';
 import { IND_TAX_KEYS, RES_TAX_KEYS, indRate, resRate } from './taxes';
-import { residentialTaxRate } from './wages';
+import { residentialTaxPopulation, residentialTaxRate } from './wages';
 import { airportIn } from './airport';
 import { PASSENGER_SITES } from './tourism';
 import { tradeNets } from './chains';
@@ -111,7 +111,8 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
   $('#mood').textContent=sim.pop?`${Math.round(sim.happiness*100)}%`:'—';
   $('#commute').textContent=sim.commute?zh`${Math.round(sim.commute)}分`:'—';
   for(const k of ['r','c','i'] as const){$<HTMLInputElement>(`[data-tax="${k}"]`).value=String(sim.taxes[k]);$(`#tax-${k}`).textContent=k==='r'?zh`${sim.taxes[k]} 点`:`${sim.taxes[k]}%`;}
-  for(const t of RES_TAX_KEYS){const v=resRate(sim.taxes,t);$<HTMLInputElement>(`[data-tax-res="${t}"]`).value=String(v);$(`#tax-res-${t}`).textContent=residentialTaxRate(sim.taxes,t).toLocaleString(LOCALE,{style:'percent',maximumFractionDigits:2});}
+  const taxPop=residentialTaxPopulation(city);
+  for(const t of RES_TAX_KEYS){const v=resRate(sim.taxes,t);$<HTMLInputElement>(`[data-tax-res="${t}"]`).value=String(v);$(`#tax-res-${t}`).textContent=residentialTaxRate(sim.taxes,t,taxPop).toLocaleString(LOCALE,{style:'percent',maximumFractionDigits:2});}
   for(const k of IND_TAX_KEYS){const v=indRate(sim.taxes,k);$<HTMLInputElement>(`[data-tax-ind="${k}"]`).value=String(v);$(`#tax-ind-${k}`).textContent=`${v}%`;}
   $('#tax-split-r-note').textContent=sim.taxes.res?zh('（已细分）'):'';$('#tax-split-i-note').textContent=sim.taxes.ind?zh('（已细分）'):'';
   const maxBudgetPct=!sim.free&&sim.austerity.active?100:150;

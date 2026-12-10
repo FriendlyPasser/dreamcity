@@ -2,6 +2,7 @@ import { test, expect } from './fixtures';
 
 test('财政：总滑杆带动细分税率，展开后可单独调整，账本列出细分 @smoke', async ({ page, game }) => {
  await game.boot();
+ if (await game.speed() !== '0') await page.locator('[data-speed][aria-pressed="true"]').click();
  await page.click('#hud-money');
  const split = page.locator('#tax-split-i');
  await expect(split).not.toHaveAttribute('open', '');

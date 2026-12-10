@@ -7,7 +7,7 @@ import { skipReasons, type SkipReason } from '../src/autobuildneeds';
 import { projectedUpkeep } from '../src/autobuildremodel';
 import { MILESTONES, canUse, levelFor, type Unlock } from '../src/progress';
 import { createChallenge, startChallenge, challengeById, CHALLENGES, type ChallengeId } from '../src/challenges';
-import { housesPeople, ZONE_OF, type City, type Preset, type ServiceKind } from '../src/core';
+import { housesPeople, ZONE_OF, occOf, uses, type City, type Preset, type ServiceKind } from '../src/core';
 import { collectProblems, summarizeProblems } from '../src/inspect';
 
 export const EXEMPT_STALLS = ['资金不足', '挑战规则不允许', '等待生长'];
@@ -89,7 +89,34 @@ export type AutoplayReport = {
  usage: Record<string, number>; unused: string[]; why: Record<string, string>; locked: string[];
  abandoned?: number; cover?: CoverShare; vacancyWhy?: string; abandonedSeries?: number[];
  richStuckQuarters?: number;
+ years?: ReturnType<typeof snapshotYear>[];
 };
+
+function snapshotYear(city: City, sim: SimState, a: Analysis, lowCashMonths: number) {
+ const moods: number[] = [];
+ const months = sim.history.slice(-12);
+ const avgSurplus = months.reduce((sum, m) => sum+m.income-m.upkeep, 0) / months.length;
+ let beds = 0, occupied = 0, safety = 0;
+ for (const b of city.buildings.values()) {
+  if (!housesPeople(ZONE_OF[b.kind])) continue;
+  const i = b.y * city.size + b.x, capacity = uses(b).r, residents = occOf(b)*capacity;
+  moods.push(a.happiness[i]);
+  beds += capacity;
+  occupied += residents;
+  safety += a.needs.safety[i]*residents;
+ }
+ return {
+  day: sim.day, pop: sim.pop, money: Math.round(sim.money), lowCashMonths,
+  income: sim.lastIncome, upkeep: sim.lastUpkeep, avgSurplus: Math.round(avgSurplus), ledger: { ...sim.ledger },
+  medianMood: +medianFloat(moods).toFixed(3), demand: +sim.demand.r.toFixed(3),
+  occupancy: beds ? +(occupied/beds).toFixed(3) : 0, beds,
+  movedIn: sim.yearReport?.movedIn ?? 0, movedOut: sim.yearReport?.movedOut ?? 0,
+  monthMoveOutReasons: { ...sim.popFlow.reasons },
+  fireCover: coverShare(city, a, 'fire'), fireSkip: formatSkip(skipReasons(city).get('fire')),
+  safety: occupied ? +(safety/occupied).toFixed(3) : 0,
+  busRiders: sim.busRiders,
+ };
+}
 
 const COVER_KINDS = ['school', 'clinic', 'park', 'police', 'fire'] as const;
 const COVER_LABEL: Record<(typeof COVER_KINDS)[number], string> = {
@@ -143,6 +170,8 @@ export function snapshotMood(city: City, a: Analysis | undefined) {
 export function autoplay(city: City, sim: SimState, map: string, days: number, strategy: AutoBuildStrategy = 'standard', seed = 1): AutoplayReport {
  const usage: Record<string, number> = {}, stalls: Stall[] = [], quarters: string[] = [], failures: string[] = [];
  const abandonedSeries: number[] = [];
+ const years: NonNullable<AutoplayReport['years']> = [];
+ let lowCashMonths = 0;
  let open = null as Stall | null, utilityShortDays = 0, failedEdits = 0, a: Analysis | undefined;
  let lastHappy: number | undefined, richStuckQuarters = 0, lastMood = snapshotMood(city, a);
  for (let d = 0; d < days; d++) {
@@ -162,6 +191,11 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
    else { failedEdits++; failures.push(`d${sim.day} ${JSON.stringify(r.edit)} ${res.msg ?? ''}`); }
   }
   a = step(city, sim).analysis;
+  if (sim.day % 30 === 0 && sim.money < sim.lastUpkeep) lowCashMonths++;
+  if (sim.day % 360 === 0) {
+   years.push(snapshotYear(city, sim, a, lowCashMonths));
+   lowCashMonths = 0;
+  }
   const u = utilitySupply(city, serviceBudget(sim, 'utility'));
   if (u.capacity < u.demand) utilityShortDays++;
   if (sim.day%90 === 0) {
@@ -186,7 +220,7 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
   unused: ALL_FEATURES.filter(f => unlocked(f) && !usage[f]), locked: ALL_FEATURES.filter(f => !unlocked(f)),
   why: Object.fromEntries(ALL_FEATURES.filter(f => unlocked(f) && !usage[f]).map(f => [f, formatSkip(skips.get(f))])),
   abandoned: lastMood.abandoned, cover: lastMood.cover, vacancyWhy: vacancyWhy === '还没轮到' ? undefined : vacancyWhy,
-  abandonedSeries, richStuckQuarters,
+  abandonedSeries, richStuckQuarters, years,
  };
 }
 
@@ -298,6 +332,7 @@ function formatReport(r: AutoplayReport, strategy: AutoBuildStrategy): string {
  const lines: string[] = [];
  lines.push(`\n## ${r.map} (seed ${r.seed}) · ${r.days} 天 · ${strategy}`);
  for (const q of r.quarters) lines.push(q);
+ for (const y of r.years ?? []) lines.push(`年 d${y.day} 人口 ${y.pop} 资金 ${y.money} 月收入 ${y.income} 月支出 ${y.upkeep} 月均结余 ${y.avgSurplus} 满意度中位数 ${y.medianMood} 年迁入/迁出 ${y.movedIn}/${y.movedOut} 入住率 ${(y.occupancy * 100).toFixed(1)}% 低储备 ${y.lowCashMonths} 月`);
  const cover = r.cover ? ` 覆盖 学校${r.cover.school}% 诊所${r.cover.clinic}% 公园${r.cover.park}%` : '';
  lines.push(`结果 人口 ${r.pop}（${r.milestone}） 资金 ${r.money} 幸福 ${r.happiness} 空置 ${r.abandoned ?? '—'} 栋${cover} 缺水电 ${r.utilityShortDays} 天 失败 ${r.failedEdits} 次`);
  if (r.vacancyWhy) lines.push(r.vacancyWhy);
@@ -353,8 +388,11 @@ async function main() {
     else resolve(JSON.parse(out) as AutoplayReport);
    });
   }));
-  for (const r of reports) console.log(formatReport(r, strategy));
-  console.log(formatAggregate(reports));
+  if (json) console.log(JSON.stringify(reports));
+  else {
+   for (const r of reports) console.log(formatReport(r, strategy));
+   console.log(formatAggregate(reports));
+  }
   process.exit(0);
  }
  const [{ map, seed }] = jobs;

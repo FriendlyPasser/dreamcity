@@ -453,7 +453,7 @@ export function hasCoverageGap(c: Pick<AutoCtx, 'city' | 'sim' | 'a' | 'n' | 'di
 }
 
 
-type CoverageOpts = { byGap?: boolean; ignoreCap?: boolean };
+type CoverageOpts = { byGap?: boolean; ignoreCap?: boolean; severeFireGap?: boolean };
 
 function coverage(c: AutoCtx, opts?: CoverageOpts): Edit | 'save' | undefined {
  const have = buildingCounts(c.city);
@@ -464,12 +464,14 @@ function coverage(c: AutoCtx, opts?: CoverageOpts): Edit | 'save' | undefined {
  const cands: Cand[] = [];
  for (const tier of [0, 1, 2] as const) {
   for (const kind of COVERED) {
+   if (opts?.severeFireGap && kind !== 'fire') continue;
    const eff = effectiveServiceCount(have, kind);
    if (!canUse(c.sim, kind) || serviceBudget(c.sim, kind) <= 0) continue;
    if (eff >= capFor(kind)) continue;
    if (tier === 0 ? eff !== 0 : tier === 1 ? eff !== 1 : eff < 2) continue;
    const { count, residents, tx, ty, uncoveredIds } = uncoveredHomes(c, kind, !!opts?.byGap);
    if (count < MIN_UNCOVERED) continue;
+   if (opts?.severeFireGap && residents < c.sim.pop * .4) continue;
    cands.push({ kind, count, residents, tx, ty, uncoveredIds });
   }
  }
@@ -487,9 +489,9 @@ function coverage(c: AutoCtx, opts?: CoverageOpts): Edit | 'save' | undefined {
   const holeCover = opts?.byGap && kind !== 'park' && kind !== 'garbage' ? c.a.coverage[kind] : undefined;
   const e = build(c, kind, tx, ty, {
    spacing,
-   coverHeal: !!opts?.byGap,
+   coverHeal: !!opts?.byGap && !opts.severeFireGap,
    holeCover,
-   onNoSite: kind === 'park' && !opts?.byGap ? undefined : () => clearForSite(c, kind, tx, ty, {
+   onNoSite: opts?.severeFireGap || kind === 'park' && !opts?.byGap ? undefined : () => clearForSite(c, kind, tx, ty, {
     spacing: holeCover ? spacing * .6 : spacing,
     maxDist: SERVICES[kind].radius * (opts?.byGap ? 2 : 1),
     minUncovered: { uncoveredIds, total: count, threshold: MIN_UNCOVERED },
@@ -993,6 +995,12 @@ function plantCleanAir(c: AutoCtx): Edit | undefined {
   }
  }
  return best ? { t: 'tree', p: best } : undefined;
+}
+
+export function fillSevereFireGap(c: AutoCtx): Edit | undefined {
+ if (c.sim.pop < 1000 || isPowerHold(c) || spare(c) < SERVICES.fire.cost) return;
+ const fire = coverage(c, { byGap: true, severeFireGap: true });
+ return fire === 'save' ? undefined : fire;
 }
 
 export function facilities(c: AutoCtx): Edit | undefined {

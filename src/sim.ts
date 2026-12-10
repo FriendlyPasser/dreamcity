@@ -31,7 +31,7 @@ import { roadSpec, isLevel, motorRoad } from './roads';
 import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, settledTransitFares, countTransitDay, noTransitBook, tramQuiet, recordLineRiders, type BusLine, type TransitPlan, type TransitBook } from './transit';
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, TERRACE1, TERRACE2, roadConnected, housesPeople, offersJobs, isIndustry, isService, uses, occOf, jobsOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
-import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, noEcon, type Economy, type EconStats } from './wages';
+import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, residentialTaxCoefficient, residentialTaxPopulation, noEcon, type Economy, type EconStats } from './wages';
 import { commutePenalty, computeSatisfaction, noPopFlow, recordMoveOut, worstNeed, type NeedScores, type PopFlow } from './people';
 import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, readAge, serviceDemandOf, settleAnnualAge, workersOf, type AnnualPopStats } from './age';
 import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity, type ActiveLoan, type AusterityState } from './loans';
@@ -705,7 +705,7 @@ export function analyzeTimed(city: City, s: AnalysisState = newState(), useCache
  const { analysis } = analyzeImpl(city, s, useCache, timing);
  return { analysis, timing };
 }
-function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: AnalyzeBreakdown, dailyStep = false, commuteMode?: CommuteMode): { analysis: Analysis; rawFreight: RawFreightState } {
+function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: AnalyzeBreakdown, dailyStep = false, commuteMode?: CommuteMode) {
  const tStart = timing ? performance.now() : 0;
  const n = city.size, N = n*n;
  let cache = useCache ? ANALYSIS_CACHE.get(city) : undefined;
@@ -977,7 +977,8 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  // Freight estimates guide commuters' routes. The harvest and shipments use the workers who actually got there.
  const staffed = staffing(city, traffic.employment.filled);
  const prevBooks = chainCache?.chainBooks, prevAfford = chainCache?.affordability;
- const policies = chainCache ? [taxes.c, ...IND_TAX_KEYS.map(k => indRate(taxes, k)), ...RES_TAX_KEYS.map(k => resRate(taxes, k)), ...FUNDING_KEYS.map(k => funding[k])].join('|') : '';
+ const taxPop = residentialTaxPopulation(city);
+ const policies = chainCache ? [taxes.c, residentialTaxCoefficient(taxPop), ...IND_TAX_KEYS.map(k => indRate(taxes, k)), ...RES_TAX_KEYS.map(k => resRate(taxes, k)), ...FUNDING_KEYS.map(k => funding[k])].join('|') : '';
  let bal: Chains<ChainBalance>, econ: Economy, touristTax: number, airPremium: number;
  if (prevBooks && prevChains?.first === first && prevBooks.plan === plan && prevBooks.tourists === visitors.tourists
     && prevBooks.policies === policies && changes?.homesMatch && samePayroll(prevBooks.traffic, traffic)) {
@@ -986,7 +987,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   const available = staffed
    ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads, received.stock, staffed)
    : first;
-  const budgets = homeBudgets(city, traffic.employment, available, taxes, funding.childcare);
+  const budgets = homeBudgets(city, traffic.employment, available, taxes, funding.childcare, taxPop);
   bal = available;
   if (budgets.afford.size) {
    bal = prevAfford?.first === available && sameAffordability(budgets.afford, prevAfford.shares) ? prevAfford.balance
@@ -1052,7 +1053,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  if (timing) { timing.chains2 = performance.now() - tChains20; timing.total = performance.now() - tStart; }
  const analysis: Analysis = { garbage, tourists: visitors.tourists, touristTax, econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage: { ...coverage, highschool: secondary.cov }, utility, utilityNetworks: networks, utilityComponent, pollution, noise, landValue: lv, happiness, needs, age, wealth, health, library, freight, rawInTransit: waiting, trade, districts };
  stationArrivals.set(analysis, arrivals);
- return { analysis, rawFreight };
+ return { analysis, rawFreight, access, comp };
 }
 export { commutePenalty };
 // A home's mood penalty mixes its employed workers' commute with the jobless share (#26): a building where a quarter of the
@@ -1106,6 +1107,13 @@ function targetOccAt(b: Building, a: Analysis, s: SimState, idx: number) {
  const z = ZONE_OF[b.kind], residential = housesPeople(z);
  const home = residential ? clamp(.15+a.happiness[idx]*1.15, 0, 1) : 0;
  if (residential && z !== 6) return u>=1 ? home : Math.min(home, .25+(home-.25)*u);
+ const work = workTargetOcc(b, a, s, idx, z);
+ // Mixed-use (#27): the homes upstairs fill by mood like any home, and the ground-floor shops need land value and spare
+ // commercial demand; the building settles at the weaker of the two, so it is never an unconditional upgrade on plain housing.
+ const t = z===6 ? Math.min(home, work) : work;
+ return u>=1 ? t : Math.min(t, .25+(t-.25)*u);
+}
+function workTargetOcc(b: Building, a: Analysis, s: SimState, idx: number, z: Zone) {
  const sup = chainSupply(b, a);
  const tax = bizRate(s.taxes, z);
  // A business's books (#103 step 3) move its target: profit fills it up, losses slowly empty it (profitTarget).
@@ -1114,11 +1122,7 @@ function targetOccAt(b: Building, a: Analysis, s: SimState, idx: number) {
  const capacity = b.kind === 'farm' ? 1 : .55+a.landValue[idx]*.6;
  const base = clamp(capacity-(tax-BASE_TAX)*.03-(z!==3 ? a.pollution[idx]*.4 : 0), 0, 1);
  const capped = sup>=1 ? base : Math.min(base, .25+(base-.25)*sup);
- const work = Math.min(1, (firm && z !== 6 ? profitTarget(capped, firm.margin) : capped)+.5*(firm?.grantMargin ?? 0));
- // Mixed-use (#27): the homes upstairs fill by mood like any home, and the ground-floor shops need land value and spare
- // commercial demand; the building settles at the weaker of the two, so it is never an unconditional upgrade on plain housing.
- const t = z===6 ? Math.min(home, work) : work;
- return u>=1 ? t : Math.min(t, .25+(t-.25)*u);
+ return Math.min(1, (firm && z !== 6 ? profitTarget(capped, firm.margin) : capped)+.5*(firm?.grantMargin ?? 0));
 }
 // Use for starting maps depicting an already functioning city. A newly zoned factory starts empty.
 export function seedRawSupplies(city: City, s: SimState) {
@@ -1210,6 +1214,32 @@ export function buildingEntry(entry: Int32Array, n: number, b: Lot) {
 }
 // Moving vans for the renderer: the busiest MAX_VANS homes' arrivals (gate → home) and departures (home → gate). Not saved.
 const MAX_VANS = 40;
+const EXTRA_HOME_FIRST_DAY = 360;
+const EXTRA_HOME_MOOD_FLOOR = .25;
+const EXTRA_HOME_ADMISSION_FLOOR = .55;
+const EXTRA_HOME_STABLE_MOOD = .52;
+const EXTRA_HOME_CHURN = .045;
+
+function reachableJobVacancies(city: City, a: Analysis, access: Int32Array, comp: Int32Array) {
+ const vacancies = new Map<number, number>();
+ const nursery = nurseryCoverage(city);
+ const { filled, homes } = a.traffic.employment;
+ for (const b of city.buildings.values()) {
+  const z = ZONE_OF[b.kind];
+  if (!z) continue;
+  const component = comp[buildingAccess(city, b, access)];
+  if (!(component >= 0)) continue;
+  // Spare tech jobs may require qualifications these newcomers do not have.
+  const taken = filled.get(b.id) ?? 0;
+  const jobs = !offersJobs(z) ? 0 : z === 7 ? Math.min(jobsOf(b), taken) : jobsOf(b);
+  const workers = housesPeople(z) ? workersOf(b, nursery.get(b.y*city.size+b.x)) : 0;
+  // On-network matches cancel; metro and ferry commuters count against the network where they work.
+  const home = homes.get(b.id), employed = home ? home.workers-home.jobless : 0;
+  vacancies.set(component, (vacancies.get(component) ?? 0)+jobs-taken-(workers-employed));
+ }
+ return vacancies;
+}
+
 function movingVans(city: City, a: Analysis, came: Map<number, number>, gone: Map<number, number>, useCache: boolean): Trip[] {
  if (!came.size && !gone.size) return [];
  const cached = useCache ? ANALYSIS_CACHE.get(city) : undefined;
@@ -1239,7 +1269,7 @@ export type StepResult = { challenge?: string; // id of a challenge stamped this
 // One simulated day.
 export function step(city: City, s: SimState, useCache = true, commuteMode?: CommuteMode): StepResult {
  if (s.day > 0 && s.day % 30 === 0) s.popFlow = noPopFlow();
- const { analysis: a, rawFreight } = analyzeImpl(city, s, useCache, undefined, true, commuteMode), n = city.size;
+ const { analysis: a, rawFreight, access, comp } = analyzeImpl(city, s, useCache, undefined, true, commuteMode), n = city.size;
  s.rawFreight = rawFreight;
  countBuildingDay(city, s, a);
  if ((s.day+1)%30 === 0) settleBuildingMonth(city, s, a, s.day+1);
@@ -1283,6 +1313,8 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  const list: Building[] = [], targets: number[] = [];
  for (const b of city.buildings.values()) if (ZONE_OF[b.kind]>0) { list.push(b); targets.push(targetOccAt(b, a, s, b.y*n+b.x)); }
  const want: { b: Building; e: number; room: number }[] = [];
+ const extra: typeof want = [];
+ const settled = s.day >= EXTRA_HOME_FIRST_DAY;
  const stations = arrivalSites(city).filter(s => s.station).length;
  s.migrants = migrantRoom(s, a.gates, stations, commutePressure(s.pop), a.traffic.avgCommute);
  const gone = new Map<number, number>();
@@ -1291,6 +1323,20 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
   recordShopDay(b, a.food);
   const target = targets[i], o = occOf(b), next = Math.abs(target-o) < .02 ? target : o+Math.sign(target-o)*.02;
   if (housesPeople(ZONE_OF[b.kind]) && next > o) { const e = buildingEntry(a.entry, n, b); if (e >= 0) want.push({ b, e, room: (next-o)*uses(b).r }); continue; }
+  const z = ZONE_OF[b.kind];
+  if (settled && housesPeople(z)) {
+   const idx = b.y*n+b.x, mood = a.happiness[idx];
+   const limit = z === 6 ? workTargetOcc(b, a, s, idx, z) : 1;
+   if (mood >= EXTRA_HOME_MOOD_FLOOR && a.coverage.utility[idx] >= 1 && target >= Math.min(1, .15+mood*1.15)) {
+    const beds = uses(b).r;
+    const lost = beds*(o > limit ? Math.min(.02, o-limit)
+     : (o-target)*EXTRA_HOME_CHURN*clamp((EXTRA_HOME_STABLE_MOOD-mood)/(EXTRA_HOME_STABLE_MOOD-EXTRA_HOME_MOOD_FLOOR), 0, 1)**3);
+    if (lost > 0) { gone.set(b.id, lost); applyOutMigration(b, lost); }
+    const e = buildingEntry(a.entry, n, b);
+    if (mood >= EXTRA_HOME_ADMISSION_FLOOR && s.demand.r > 0 && e >= 0 && o < limit) extra.push({ b, e, room: Math.min(limit-o, .02)*beds });
+    continue;
+   }
+  }
   if (housesPeople(ZONE_OF[b.kind]) && next < o) {
    const lost = (o-next)*uses(b).r;
    gone.set(b.id, lost);
@@ -1299,9 +1345,30 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
   }
   b.occ = next;
  }
- want.sort((p, q) => p.e-q.e || p.b.id-q.b.id);
+ const byEntry = (p: typeof want[number], q: typeof want[number]) => p.e-q.e || p.b.id-q.b.id;
+ want.sort(byEntry);
  let room = s.migrants; const came = new Map<number, number>();
- for (const w of want) { if (room <= 0) break; const k = Math.min(room, w.room); room -= k; const oldPop = occOf(w.b)*uses(w.b).r; applyInMigration(w.b, k); diluteSavingsOnArrival(city, w.b, oldPop, k); came.set(w.b.id, k); }
+ const arrive = (b: Building, count: number) => {
+  room -= count;
+  const oldPop = occOf(b)*uses(b).r;
+  applyInMigration(b, count);
+  diluteSavingsOnArrival(city, b, oldPop, count);
+  came.set(b.id, count);
+ };
+ for (const w of want) { if (room <= 0) break; arrive(w.b, Math.min(room, w.room)); }
+ if (room > 0 && extra.length) {
+  const vacancies = reachableJobVacancies(city, a, access, comp);
+  extra.sort(byEntry);
+  for (const w of extra) {
+   if (room <= 0) break;
+   const component = comp[buildingAccess(city, w.b, access)], vacanciesHere = vacancies.get(component) ?? 0;
+   const k = Math.min(room, w.room, vacanciesHere);
+   if (k <= 0) continue;
+   // Reserve whole positions: per-building rounding can turn a fractional resident into one worker.
+   vacancies.set(component, vacanciesHere-Math.ceil(k));
+   arrive(w.b, k);
+  }
+ }
  s.movedIn = Math.round(s.migrants-room);
  s.yearFlow.movedIn += s.movedIn;
  s.popFlow.movedIn += s.movedIn;

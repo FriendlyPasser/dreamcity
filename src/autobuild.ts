@@ -8,7 +8,7 @@ import { austerityBuildRefusal } from './loans';
 import { neighbours, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
 import { bridgeRoad, developmentRoad, proactiveBridge, repairRoad, roadReservations } from './autobuildroads';
-import { CHORES, CLEAN, borrowFor, facilities, first, hasCoverageGap, isPowerHold, liveSurplus, powerSource, recordSkip, relieveVacancy, shouldHealCoverage, spare, type AutoCtx } from './autobuildneeds';
+import { CHORES, CLEAN, borrowFor, facilities, fillSevereFireGap, first, hasCoverageGap, isPowerHold, liveSurplus, powerSource, recordSkip, relieveVacancy, shouldHealCoverage, spare, type AutoCtx } from './autobuildneeds';
 import { BASE_ZONE, REDEV_WAIT_LOTS, austerityTrim, clearForCorridor, clearForRedevelop, clearForRepair, clearForUtility, clearPolluter, type RemodelCtx } from './autobuildremodel';
 import { transitStep } from './autobuildtransit';
 import { canExpand, expandLeft, expandPrice } from './terrain';
@@ -180,7 +180,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  const safe=(patch:number[])=>needsUtility || zones.some(z=>patch.every(i=>!unsafeFor(z)?.[i]));
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
  const holdLots=sim.money>10000 && sim.pop>=400 && shouldHealCoverage({sim}) && hasCoverageGap({city,sim,a,n,distance});
- // #270: home occupancy follows mood, so while mood is low and homes stand far emptier than they could be, more home lots
+ // While mood is low and homes stand far emptier than they could be, more home lots
  // only spread the same residents thinner across the stations. Jobs and shops still zone. A year of flat mood lets homes zone
  // again: the hold is not paying off, and a town that cannot afford stations needs the rent (plain-2 froze at 2,100 people).
  // A town short of cash needs the rent too (bay-2 slid into austerity in year 2 while its homes were held).
@@ -231,7 +231,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  const remodelCtx:RemodelCtx={...ctx,zones,empty,available,unsafeIndustry,unsafeHome,unsafeFor,waiting,comp};
  const planTransit=()=>roads.length && !isPowerHold(ctx) ? transitStep(city,sim,a,spare(ctx),liveSurplus(ctx)) : undefined;
  if(!zones.length && !needsUtility){
-  const edit=(roads.length?facilities(ctx)??relieveVacancy(ctx):undefined) ?? clearPolluter(remodelCtx,false) ?? planTransit();
+  const edit=(roads.length?facilities(ctx)??relieveVacancy(ctx):undefined) ?? clearPolluter(remodelCtx,false) ?? planTransit() ?? fillSevereFireGap(ctx);
   return edit?{edit}:noDemand();
  }
  const repair=repairRoad(city,sim,roads,connected,comp,empty,reserve,SERVICES.utility.upkeep) ?? clearForRepair(remodelCtx,SERVICES.utility.upkeep);
@@ -324,6 +324,10 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  if(!needsUtility && !lots){
   if(vacant){const clear=clearForCorridor(remodelCtx) ?? clearPolluter(remodelCtx,true);if(clear)return {edit:clear};}
   if(!claim){const clear=clearForRedevelop(remodelCtx,(z,i)=>zoneFor(city,sim,a,z,i,strategy),{low:LOW_VALUE,high:HIGH_VALUE,mixedPop:MIXED_DENSITY_POP});if(clear)return {edit:clear};}
+ }
+ if(!claim && !needsUtility && roads.length){
+  const fire=fillSevereFireGap(ctx);
+  if(fire)return {edit:fire};
  }
  if(vacant){
   if(lots)return growing();
