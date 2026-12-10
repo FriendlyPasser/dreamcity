@@ -610,14 +610,25 @@ function checkWorkshopFleet(raw: unknown, size: number): WorkshopFleet {
  });
  let priorFlow: WorkshopFleet['priorFlow'];
  if (raw.priorFlow!==undefined) {
-  if (!Array.isArray(raw.priorFlow) || raw.priorFlow.length>tiles) return bad();
+  const packed = raw.priorFlow instanceof Uint8Array ? raw.priorFlow : undefined;
+  if (packed && (packed.byteLength%8 || packed.byteLength/8>tiles)) return bad();
+  const view = packed && new DataView(packed.buffer, packed.byteOffset, packed.byteLength);
+  const entries = view ? Array.from({ length: view.byteLength/8 }, (_,i) =>
+   [view.getUint32(i*8,true),view.getFloat32(i*8+4,true)]) : raw.priorFlow;
+  if (!Array.isArray(entries) || entries.length>tiles) return bad();
   let last=-1;
-  priorFlow=raw.priorFlow.map((v:unknown):[number,number]=>{
+  priorFlow=entries.map((v:unknown):[number,number]=>{
    if (!Array.isArray(v) || v.length!==2 || !int(v[0],last+1,tiles-1) || !fin(v[1]) || v[1]<=0) return bad();
    last=v[0]; return [v[0],v[1]];
   });
  }
  return {nextId,trips,stock,...(priorFlow ? {priorFlow} : {})};
+}
+
+function packFleetFlow(flow: NonNullable<WorkshopFleet['priorFlow']>) {
+ const bytes = new Uint8Array(flow.length*8), view = new DataView(bytes.buffer);
+ flow.forEach(([tile,value],i) => { view.setUint32(i*8,tile,true); view.setFloat32(i*8+4,value,true); });
+ return bytes;
 }
 
 function settleLegacyTrucks(freight: RawFreightState) {
@@ -920,7 +931,8 @@ export function encodeSaveFile(g: SaveGame, album?: AlbumPhoto[]): string {
  const out = toStored(g), size = g.city.size ?? LEGACY_SIZE, freight = g.sim.rawFreight;
  const trucks = freight.trucks.map(t => [t.id, t.factory, t.commodity, t.amount, t.position, packTruckPath(t.path, size)]);
  const fleet=g.sim.workshopFleet, trips=fleet.trips.map(t=>({...t,path:packTruckPath(t.path,size)}));
- const payload = { ...out, sim: { ...out.sim, rawFreight: { ...freight, trucks }, workshopFleet:{...fleet,trips} }, ...(album?.length ? { album } : {}) };
+ const workshopFleet = { ...fleet, trips, priorFlow: fleet.priorFlow && packFleetFlow(fleet.priorFlow) };
+ const payload = { ...out, sim: { ...out.sim, rawFreight: { ...freight, trucks }, workshopFleet }, ...(album?.length ? { album } : {}) };
  return JSON.stringify(payload, (_k, v) => v instanceof Uint8Array ? { [B64]: toBase64(v) } : v === Infinity ? { [INF]: true } : v);
 }
 export function decodeSaveFile(text: string): SaveGame & { album?: AlbumPhoto[] } {
