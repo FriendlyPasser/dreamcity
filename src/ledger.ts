@@ -329,8 +329,13 @@ export function ledgerReport(city: City, s: SimState, analysis?: AnalysisView | 
  }
 
  const maintenanceRows = expenseRows.slice(1);
- const payroll = (d: MonthBreakdown) => Math.min(d.facilityPayroll ?? 0, d.freight + SERVICE_KINDS.reduce((sum, k) => sum + d.svc[k], 0));
- const maintenance = (d: MonthBreakdown) => apportion(d.freight + SERVICE_KINDS.reduce((sum, k) => sum + d.svc[k], 0) - payroll(d), [...SERVICE_KINDS.map(k => d.svc[k]), d.freight]);
+ const categories = [...SERVICE_KINDS, 'freight'] as const;
+ const gross = (d: MonthBreakdown, k: typeof categories[number]) => k === 'freight' ? d.freight : d.svc[k];
+ const split = (d: MonthBreakdown) => d.facilityPayrollByCategory
+  ? categories.map(k => Math.min(gross(d, k), d.facilityPayrollByCategory![k]))
+  : apportion(Math.min(d.facilityPayroll ?? 0, categories.reduce((sum, k) => sum+gross(d, k), 0)), categories.map(k => gross(d, k)));
+ const payroll = (d: MonthBreakdown) => split(d).reduce((sum, n) => sum+n, 0);
+ const maintenance = (d: MonthBreakdown) => split(d).map((n, i) => gross(d, categories[i])-n);
  if (payroll(detail) || spark(payroll).some(v => v > 0)) {
   const net = maintenance(detail);
   maintenanceRows.forEach((row, i) => {

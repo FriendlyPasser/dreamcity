@@ -21,6 +21,21 @@ const makePt = (day: number, income: number, upkeep: number): MonthPoint => ({
  income, upkeep, money: 5000, happiness: 0.7, commute: 5, food: 50, fed: 1, imports: 0, exports: 0,
 });
 
+test('facility payroll only reduces maintenance in categories with payroll, including after reload', () => {
+ const c = new City(N), s = newState();
+ put(c, 'park', 3, 3);
+ put(c, 'solar', 6, 3);
+ put(c, 'school', 9, 3);
+ s.day = 29;
+ step(c, s);
+ const saved = decodeSaveFile(encodeSaveFile({ city: c.serialize(), sim: s, savedAt: 1 }));
+ const report = ledgerReport(City.from(saved.city), saved.sim);
+ const detail = s.history.at(-1)!.detail!;
+ assert.deepEqual([rowOf(report.expenseRows, 'park').amount, rowOf(report.expenseRows, 'utility').amount], [detail.svc.park, detail.svc.utility]);
+ assert.equal(rowOf(report.expenseRows, 'school').amount + rowOf(report.expenseRows, 'facilityPayroll').amount, detail.svc.school);
+ assert.equal(report.totalExpense, s.lastUpkeep);
+});
+
 function townWithVariety() {
  const c = new City(N);
  for (let x = 0; x < 64; x++) c.roads[30 * N + x] = x < 20 ? 2 : x < 45 ? 1 : 3;

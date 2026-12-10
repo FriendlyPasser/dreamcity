@@ -492,6 +492,8 @@ function checkMonthDetail(raw: unknown): MonthBreakdown {
  if (!Array.isArray(rl) || (rl.length !== 3 && rl.length !== 4) || !rl.every(v => fin(v) && (v as number) >= 0)) return corrupt(zh('模拟状态 history.detail.roadByLevel 无效'));
  if (!isObj(raw.svc)) return corrupt(zh('模拟状态 history.detail.svc 无效'));
  for (const k of SERVICE_KINDS) if (!fin(raw.svc[k]) || (raw.svc[k] as number) < 0) corrupt(zh`模拟状态 history.detail.svc.${k} 无效`);
+ const payroll = raw.facilityPayrollByCategory;
+ if (payroll !== undefined && (!isObj(payroll) || [...SERVICE_KINDS, 'freight'].some(k => !fin(payroll[k]) || (payroll[k] as number) < 0))) corrupt(zh('模拟状态 history.detail 无效'));
  return {
   touristTax: fin(raw.touristTax) && (raw.touristTax as number) >= 0 ? raw.touristTax as number : 0,
   taxR: raw.taxR as number, taxC: raw.taxC as number, taxI: raw.taxI as number, fares: raw.fares as number, rewards: raw.rewards as number,
@@ -502,6 +504,7 @@ function checkMonthDetail(raw: unknown): MonthBreakdown {
   ...(raw.installments === undefined ? {} : { installments: raw.installments as number }),
   ...(raw.reserveInterest === undefined ? {} : { reserveInterest: raw.reserveInterest as number }),
   ...(raw.facilityPayroll === undefined ? {} : { facilityPayroll: raw.facilityPayroll as number }),
+  ...(payroll === undefined ? {} : { facilityPayrollByCategory: payroll as NonNullable<MonthBreakdown['facilityPayrollByCategory']> }),
   ...(raw.funding === undefined ? {} : { funding: checkFundingSpend(raw.funding, 'history.detail.funding') }),
  };
 }

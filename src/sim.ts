@@ -127,6 +127,7 @@ export type MonthBreakdown = {
  roads: number; roadByLevel: [number, number, number, number?];
  svc: Record<ServiceKind, number>; freight: number; trees: number; transit: number;
  facilityPayroll?: number;
+ facilityPayrollByCategory?: Record<ServiceKind | 'freight', number>;
  loanInterest: number; loanRepay: number;
  installments?: number; reserveInterest?: number;
  funding?: FundingSpend;
@@ -295,11 +296,17 @@ export function census(city: City, s?: BudgetState, plan?: TransitPlan, nursery 
  const upkeepByService: Record<ServiceKind, number> = { garbage: 0, utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  // serviceUpkeep: monthly upkeep of every facility at budget 1, small and large (#78).
  let serviceUpkeep = 0, publicJobs = transitJobs(plan), facilityPayroll = 0;
+ const facilityPayrollByCategory = { ...services, freight: 0 };
  for (const b of city.buildings.values()) {
   if (b.wild) continue;
   const z = ZONE_OF[b.kind];
   const f = FACILITY_POSTS[b.kind];
-  if (f) { publicJobs += facilityJobs(b.kind, s); facilityPayroll += facilityPay(f, s); }
+  if (f) {
+   const pay = facilityPay(f, s);
+   publicJobs += Math.floor(pay/(30*WAGE[f.z])+1e-9);
+   facilityPayroll += pay;
+   facilityPayrollByCategory[f.service ?? 'freight'] += pay;
+  }
   if (z) { const u = uses(b), o = occOf(b); pop += Math.round(u.r*o); if (housesPeople(z)) workers += workersOf(b, nursery.get(b.y*city.size+b.x)); cJobs += Math.round(u.c*o); iJobs += Math.round(u.i*o);
    if (housesPeople(z)) { const t = wealthTierOf(b); resPop[t] = (resPop[t] ?? 0)+Math.round(u.r*o); } }
   else if (b.kind === 'university') { services.school++; upkeepByService.school += UNIVERSITY.upkeep; serviceUpkeep += UNIVERSITY.upkeep; }
@@ -316,7 +323,7 @@ export function census(city: City, s?: BudgetState, plan?: TransitPlan, nursery 
  }
  // roads: road tiles of any level; roadUpkeep: their monthly upkeep by level (#57; 街道 ¥0.5 each, as before levels).
  for (const r of city.roads) if (r) { roads++; roadUpkeep += roadSpec(r).upkeep; }
- return { pop, workers, cJobs, iJobs, publicJobs, jobs: cJobs+iJobs+publicJobs, facilityPayroll, resPop, trees, roads, roadUpkeep, services, serviceUpkeep, upkeepByService, freightUpkeep, stops, tramStops, metroStops };
+ return { pop, workers, cJobs, iJobs, publicJobs, jobs: cJobs+iJobs+publicJobs, facilityPayroll, facilityPayrollByCategory, resPop, trees, roads, roadUpkeep, services, serviceUpkeep, upkeepByService, freightUpkeep, stops, tramStops, metroStops };
 }
 // Residents want jobs; shops want shoppers; workshops want workers. Taxes and mood push all three.
 // Demand model coefficients, shared with the demand tooltip (explainDemand in inspect.ts) so the two cannot drift apart.
@@ -1624,10 +1631,14 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
   const svcWeights = [...SERVICE_KINDS.map(kind => c.upkeepByService[kind]*(sameBudget ? s.budget : serviceBudget(s, kind))), c.freightUpkeep*s.budget];
   const svcAlloc = apportion(s.ledger.services, svcWeights);
   const svc = Object.fromEntries(SERVICE_KINDS.map((kind, idx) => [kind, svcAlloc[idx]])) as Record<ServiceKind, number>;
+  const categories = [...SERVICE_KINDS, 'freight'] as const;
+  const payrollAlloc = apportion(Math.round(c.facilityPayroll), categories.map(kind => c.facilityPayrollByCategory[kind]));
+  const facilityPayrollByCategory = Object.fromEntries(categories.map((kind, i) => [kind, Math.min(svcAlloc[i], payrollAlloc[i])])) as NonNullable<MonthBreakdown['facilityPayrollByCategory']>;
   const detail: MonthBreakdown = {
    taxR: s.ledger.taxR, taxC, taxI, touristTax: Math.min(taxC, Math.round(s.touristTax*k)), fares: s.ledger.fares, rewards: Math.round(bm.rewards),
    roads: s.ledger.roads, roadByLevel, svc, freight: svcAlloc[SERVICE_KINDS.length],
-   trees: s.ledger.trees, transit: s.ledger.transit, facilityPayroll: Math.round(c.facilityPayroll),
+   trees: s.ledger.trees, transit: s.ledger.transit,
+   facilityPayroll: categories.reduce((n, k) => n+facilityPayrollByCategory[k], 0), facilityPayrollByCategory,
    loanInterest: s.ledger.loanInterest, loanRepay: s.ledger.loanRepay,
    installments: s.ledger.installments, reserveInterest: s.ledger.reserveInterest,
    ...(s.ledger.funding ? { funding: s.ledger.funding } : {}),
