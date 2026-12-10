@@ -104,6 +104,23 @@ test('public commutes add road load even when private hiring uses every estimate
  assert.equal(traffic.flow[20*N+5], 34);
 });
 
+test('retained public workers do not also load roads as private commuters', () => {
+ const c = new City(N);
+ road(c, 0, 20, N-1, 20);
+ const home = put(c, 'home', 24, 18);
+ home.age = [0, 1, 0];
+ const shop = put(c, 'shop', 10, 21), utility = put(c, 'utility', 40, 21);
+ const posts = new Map([[utility.id, { id: utility.id, z: PUBLIC_JOB, jobs: 10, road: 20*N+40 }]]);
+ const fixed = { prior: new Map([[home.id, [{ id: utility.id, z: PUBLIC_JOB, n: 10, minutes: 10 }]]]) };
+ const traffic = computeTraffic(c, roadAccess(c, 3), () => 10, 3, () => 10, undefined,
+  undefined, undefined, [], undefined, undefined, undefined, fixed, posts);
+ const filled = traffic.employment.filled.get(utility.id)!;
+ assert.ok(filled > 0);
+ assert.equal(traffic.employment.filled.get(shop.id), 0);
+ assert.equal(traffic.flow[20*N+16], 0);
+ assert.equal(traffic.flow[20*N+32], filled);
+});
+
 test('a budget cut to zero posts leaves the nursery and library at half staffing capacity', () => {
  const c = new City(N), s = newState(); road(c, 0, 20, N-1, 20);
  const nursery = put(c, 'nursery', 12, 21), library = put(c, 'library', 20, 21);

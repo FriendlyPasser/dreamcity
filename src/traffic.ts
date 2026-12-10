@@ -602,7 +602,7 @@ function vacancyFrontier(graph: RoutingGraph, cost: Float32Array, from: number, 
 // A home claims one workplace per round, so a big home among many small shops needs many rounds: maxRounds caps that only for
 // the approximate congestion rounds, never for the final count (a cap there would call reachable open jobs "no job").
 // seats: bus lines with room (#57); commuters who board leave the road flow and the vehicle trips.
-function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Home[], works: Work[], { mixed, byTile, privateOnly, publicOnly, hasTech }: ReturnType<typeof groupWorkplaces>, comp: Int32Array, pass: { flow: Float32Array; modeledCars: Uint8Array } | null, scratch: RouteScratch, altScratch: () => RouteScratch, maxRounds = Infinity, seats: Seats | null = null, actual?: FinalCommutes, unmodeled?: UnmodeledCommutes, rides?: RidePrice[], stopWalks?: Map<number, Trip>, keeps?: ReadonlyMap<number, Keep[]>, keepRoutes?: KeepScratch, publicFlow?: Float32Array) {
+function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Home[], works: Work[], { mixed, byTile, privateOnly, publicOnly, hasTech }: ReturnType<typeof groupWorkplaces>, comp: Int32Array, pass: { flow: Float32Array; modeledCars: Uint8Array; retainedPublic: readonly Keep[] } | null, scratch: RouteScratch, altScratch: () => RouteScratch, maxRounds = Infinity, seats: Seats | null = null, actual?: FinalCommutes, unmodeled?: UnmodeledCommutes, rides?: RidePrice[], stopWalks?: Map<number, Trip>, keeps?: ReadonlyMap<number, Keep[]>, keepRoutes?: KeepScratch, publicFlow?: Float32Array) {
  const tiles = graph.tiles, bucketed = scratch.heap instanceof CostBuckets;
  const routeCost = routeCosts(graph, cost, bucketed);
  for (const h of homes) {
@@ -632,6 +632,10 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
  const trips = new Map<number, Trip & { minutes: number }>(), walks = new Map<number, Trip>();
  for (const w of works) w.left = w.jobs;
  if (mixed.size) for (const h of homes) { const own = mixed.get(h.id); if (own && h.left) { const t = Math.min(own.left, h.left); h.left -= t; h.by[6] += t; own.left -= t; if (!pass) { h.internal = t; note(h, h.id, 6, t, t*BASE_COMMUTE); } } }
+ if (pass) for (const { h, w, n } of pass.retainedPublic) {
+  h.left -= n;
+  h.by[w.z] += n;
+ }
  const commit = (h: Home, w: Work, s: number, r: Route, t: number) => {
   w.left -= t; h.left -= t; h.by[w.z] += t;
   const parking = Math.max(h.parking, w.parking);
@@ -998,14 +1002,18 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  const keep = fixed ? keptJobs(homes, works, fixed, comp, city, graph, cost, scratch) : undefined, keepRoutes = keep?.size ? keepScratch(graph.levels.length) : undefined;
  // Price yesterday's retained public staff at the workplace access tile until final routes are known.
  const publicAccessLoad = new Map<number, number>();
- if (keep) for (const [a, list] of keep) if (city.roads[a] && city.roads[a] !== 4) {
-  for (const { w, n } of list) if (w.z >= PUBLIC_JOB) publicAccessLoad.set(a, (publicAccessLoad.get(a) ?? 0)+n);
+ const retainedPublic: Keep[] = [];
+ if (publicFlow && keep) for (const [a, list] of keep) {
+  for (const k of list) if (k.w.z >= PUBLIC_JOB) {
+   retainedPublic.push(k);
+   if (city.roads[a] && city.roads[a] !== 4) publicAccessLoad.set(a, (publicAccessLoad.get(a) ?? 0)+k.n);
+  }
  }
  // Method of successive averages: reassign on congested costs and blend, so traffic spreads over parallel routes.
  for (let r = 1; r <= rounds; r++) {
   const round = new Float32Array(N);
   const seats = bus ? new Seats(bus, cost, city.roads, fare, false) : null;
-  const pass = allocate(city, graph, cost, homes, estimateWorks, estimateSites, comp, { flow: round, modeledCars }, scratch, altScratch, FLOW_ALLOC_ROUNDS, seats);
+  const pass = allocate(city, graph, cost, homes, estimateWorks, estimateSites, comp, { flow: round, modeledCars, retainedPublic }, scratch, altScratch, FLOW_ALLOC_ROUNDS, seats);
   capped ||= pass.capped;
   if (visitorRound && visitorFlow) {
    visitorRound.fill(0);
