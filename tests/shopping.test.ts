@@ -159,6 +159,44 @@ test('a potential food walk across a promenade does not change freight-limited d
  assert.equal(linked.daily.share.get(home.id), isolated.daily.share.get(home.id));
 });
 
+test('diverted food shoppers do not change a workshop split when they displace the same amount of food sales', () => {
+ const { city, place } = street(), row = 20*city.size;
+ city.roads[row+6] = 4;
+ const workshop = place('factory', 3), fallback = place('shop', 5);
+ const diverted = place('cottage', 8, 2), closer = place('shop', 10, 2);
+ place('home', 1, 12);
+ const comp = roadComponents(city, motorRoad), access = roadAccess(city, 3, motorRoad);
+ const local = { comp: roadComponents(city), access: roadAccess(city, 3) };
+ const balance = (freight?: Map<number, { cap: number; ship: number }>) =>
+  balanceChains(city, comp, access, () => true, true, undefined, freight, undefined,
+   local, new Map([[workshop.id, { food: 30 }]]));
+ const uncapped = balance(), capped = balance(new Map([[comp[row+10], { cap: 1, ship: 0 }]]));
+ assert.equal(uncapped.food.share.get(diverted.id), 1);
+ assert.equal(capped.food.share.get(diverted.id), 1);
+ assert.ok(capped.food.sales.get(closer.id)! < uncapped.food.sales.get(closer.id)!);
+ assert.equal(capped.food.sales.get(fallback.id), uncapped.food.sales.get(fallback.id));
+ assert.equal(capped.daily.sales.get(fallback.id), uncapped.daily.sales.get(fallback.id));
+ assert.equal(capped.food.role.get(workshop.id)!.proc, uncapped.food.role.get(workshop.id)!.proc);
+});
+
+test('a farther workshop picks up purchases beyond an inland workshop’s per-good capacity', () => {
+ const { city, place } = street(), row = 20*city.size;
+ city.roads[row+8] = 4;
+ city.roads[row+12] = 4;
+ const farWorkshop = place('factory', 4), inlandWorkshop = place('factory', 10);
+ const far = place('shop', 7, 8), inland = place('shop', 9, 8), closer = place('shop', 14, 8);
+ const resident = place('home', 13, 25);
+ const comp = roadComponents(city, motorRoad), access = roadAccess(city, 3, motorRoad);
+ const local = { comp: roadComponents(city), access: roadAccess(city, 3) };
+ const freight = new Map([[comp[row+14], { cap: 1, ship: 0 }]]);
+ const { food, daily } = balanceChains(city, comp, access, road => comp[road] !== comp[row+9], true,
+  undefined, freight, undefined, local, new Map([[inlandWorkshop.id, { food: 100, daily: 100 }]]));
+ assert.ok(food.sales.get(closer.id)! < food.role.get(resident.id)!.need);
+ assert.equal(food.sales.get(inland.id), food.made.get(inlandWorkshop.id));
+ assert.ok(food.sales.get(far.id)! > daily.sales.get(far.id)!);
+ assert.ok(food.role.get(farWorkshop.id)!.proc > daily.role.get(farWorkshop.id)!.proc);
+});
+
 test('later balances reuse purchases only for goods with unchanged local allocation inputs', () => {
  const { city, place } = street();
  const home = place('highrise', 6, 8), shop = place('shop', 5);
