@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CHAINS } from '../src/chains';
-import { City } from '../src/core';
+import { City, uses } from '../src/core';
 import { WORKSHOP_FLEET, finishFleet, finishedCapacity, fleetEndOfDay, fleetSize, noWorkshopFleet, planFleet, receiveFleet } from '../src/fleet';
+import { FOOD } from '../src/food';
 import { freightNetwork } from '../src/freight';
 import { economy, type ExtraRaw } from '../src/goods';
 import { motorRoad } from '../src/roads';
@@ -61,6 +62,28 @@ test('nearby farms supply more per day, and a depot raises throughput on the sam
  assert.deepEqual(onAvenue,total(41,true));
 });
 
+test('two default workshop trucks can collect and ship a full day of production 12 tiles away',()=>{
+ const {city,factory:small,farm,net,settle}=corridor(12);
+ city.remove(small.id);
+ city.remove(farm.id);
+ const factory=city.place('factory',2,21,0,0,{w:2,d:2,floors:1})!;
+ assert.ok(city.place('farm',14,21,0,0,{w:4,d:4,floors:1}));
+ const shop=city.place('shop',14,17,0,0,{w:4,d:3,floors:4})!;
+ assert.ok(city.place('highrise',8,16,0,0,{w:4,d:4,floors:5}));
+ const output=uses(factory).i*FOOD.millPerJob;
+ const state=noWorkshopFleet(), balances=settle();
+ assert.equal(fleetSize(factory),2);
+ assert.equal(balances[0].orders.get(factory.id),output);
+ state.stock.push({factory:factory.id,goods:{food:output}});
+ const plan=planFleet(net,state,receiveFleet(net,state,true),balances);
+ assert.equal(plan.trips.length,fleetSize(factory));
+ assert.ok(plan.trips.every(t=>t.path.length-1===24));
+ const next=receiveFleet(net,finishFleet(plan,balances),true);
+ assert.equal(next.raw.get(factory.id)?.food,output);
+ assert.equal(next.local.get(shop.id)?.food,output);
+ assert.equal(next.trips.length,0);
+});
+
 test('a shop can receive goods today and still get a shipment for tomorrow',()=>{
  const {city,factory,farm,net,settle}=corridor(6);
  city.remove(farm.id);
@@ -77,6 +100,21 @@ test('a shop can receive goods today and still get a shipment for tomorrow',()=>
  assert.equal(arrived.local.get(shop.id)?.food,delivery.amount);
  const second=planFleet(net,departed,arrived,balances);
  assert.ok(second.trips.some(t=>t.cargo==='goods' && t.target===shop.id && t.id!==delivery.id));
+});
+
+test('a nearby shop can receive a full shipment without evenly dividing freight across all shops',()=>{
+ const {city,factory,farm,net,settle}=corridor(6);
+ city.remove(farm.id);
+ assert.ok(city.place('home',4,18));
+ const firstShop=city.place('shop',6,18)!;
+ assert.ok(city.place('shop',12,18));
+ const balances=settle(), state=noWorkshopFleet();
+ state.stock.push({factory:factory.id,goods:{food:WORKSHOP_FLEET.load}});
+ const plan=planFleet(net,state,receiveFleet(net,state,true),balances);
+ const demand=balances[0].groups[balances[0].group.get(firstShop.id)!].need;
+ assert.ok(demand>0);
+ assert.equal(plan.trips[0].target,firstShop.id);
+ assert.equal(plan.trips[0].amount,demand);
 });
 
 test('undeliverable finished goods fill factory storage and then stop production',()=>{

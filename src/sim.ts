@@ -934,7 +934,11 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const previousRoadTraffic = ROAD_TRAFFIC_DAY.get(city);
  const yesterday = previousRoadTraffic?.state === s && previousRoadTraffic.day === (s.day ?? 0)-1 ? previousRoadTraffic : undefined;
  const priorFleet = s.workshopFleet ?? noWorkshopFleet();
- const hasFleet = priorFleet.trips.length || priorFleet.stock.length || [...city.buildings.values()].some(b=>b.kind==='factory' || b.kind==='lab' || b.kind==='depot');
+ let hasFleet = !!(priorFleet.trips.length || priorFleet.stock.length);
+ if (!hasFleet) for (const b of city.buildings.values()) if (b.kind==='factory' || b.kind==='lab' || b.kind==='depot') {
+  hasFleet = true;
+  break;
+ }
  const fleetFlow = hasFleet && priorFleet.priorFlow ? new Float32Array(N) : undefined;
  if (fleetFlow) for (const [i,value] of priorFleet.priorFlow!) fleetFlow[i]=value;
  const fleetNetwork = {city,access:truckAccess,comp:truckComp,frontages,ports,nets:baseFreight.nets,travel:{flow:fleetFlow,lanes:new Set(s.lanes)}};
@@ -1261,7 +1265,12 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const supply = keepLayers ? layers.supply.slice() : layers.supply, supplyDaily = keepLayers ? layers.supplyDaily.slice() : layers.supplyDaily, supplyAppl = keepLayers ? layers.supplyAppl.slice() : layers.supplyAppl;
  const { food, daily, appl } = bal;
  const rawFreight = dailyStep ? sendRaw(city, received, priorRaw.nextId, bal, truckAccess, truckComp, ports) : priorRaw;
- const nextFleetFlow = dailyStep && fleetPlan ? Float32Array.from(traffic.flow,(n,i)=>Math.max(0,n-estimatedTrucks.flow[i]+trucks.flow[i])) : fleetFlow;
+ let nextFleetFlow = fleetFlow;
+ if (dailyStep && fleetPlan) {
+  nextFleetFlow = new Float32Array(N);
+  const flow=traffic.flow, estimated=estimatedTrucks.flow, actual=trucks.flow;
+  for (let i=0;i<N;i++) nextFleetFlow[i]=Math.max(0,flow[i]-estimated[i]+actual[i]);
+ }
  const workshopFleet = dailyStep && fleetPlan ? finishFleet(fleetPlan, CHAINS.map(k=>bal[k.id]),nextFleetFlow,city.roads) : priorFleet;
  if (!dailyStep && fleetPlan) {
   for (const status of fleetPlan.statuses.values()) status.away=0;

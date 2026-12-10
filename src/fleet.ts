@@ -145,7 +145,8 @@ export function receiveFleet(net: Network, state: WorkshopFleet, advance: boolea
 }
 
 type Source = { id: number; road: number; amount: number };
-type Request = { factory: number; commodity: ChainId; road: number; amount: number; cargo: FleetTrip['cargo']; stops: Source[]; target: number };
+type Destination = { stops: Source[]; remaining: number };
+type Request = { factory: number; commodity: ChainId; road: number; amount: number; cargo: FleetTrip['cargo']; stops: Source[]; target: number; retail?: Destination };
 export function planFleet(net: Network, state: WorkshopFleet, received: ReturnType<typeof receiveFleet>, balances: readonly ChainBalance[], staffing?: ReadonlyMap<number,number>) {
  const {city,comp,access,frontages,ports,nets} = net;
  const statuses = new Map<number,FleetStatus>(), depots = new Map<number,number[]>();
@@ -169,7 +170,7 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
  const distance = (a: number,b: number) => Math.abs(a%city.size-b%city.size)+Math.abs(Math.floor(a/city.size)-Math.floor(b/city.size));
  const queue = (req: Request) => { const list=requests.get(req.factory) ?? []; list.push(req); requests.set(req.factory,list); };
  FLEET_COMMODITIES.forEach((commodity,ci)=>{
-  const balance = balances[ci], sources = new Map<number,Source[]>(), recyclers = new Map<number,Source[]>(), shops = new Map<number,Source[]>();
+  const balance = balances[ci], sources = new Map<number,Source[]>(), recyclers = new Map<number,Source[]>(), shops = new Map<number,Destination>();
   for (const [id,role] of balance.role) {
    if (role.raw <= EPSILON && role.retail <= EPSILON) continue;
    const b = city.buildings.get(id)!, road = buildingAccess(city,b,access);
@@ -181,8 +182,11 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
    }
    if (role.retail > EPSILON) {
     const g=balance.groups[group], queued=outbound.get(id)?.[commodity] ?? 0;
-    const amount = Math.max(0,role.retail*Math.min(1,g.retail?g.need/g.retail:0)-queued);
-    if (amount) { const list=shops.get(group) ?? []; list.push({id,road,amount}); shops.set(group,list); }
+    const shop = shops.get(group) ?? { stops: [], remaining: Math.min(g.need,g.retail) };
+    shop.remaining -= queued;
+    const amount = role.retail-queued;
+    if (amount>EPSILON) shop.stops.push({id,road,amount});
+    shops.set(group,shop);
    }
   }
   for (const [factory,order] of balance.orders) {
@@ -204,7 +208,8 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
   for (const [factory,items] of stock) {
    const amount=items[commodity] ?? 0, road=statuses.get(factory)?.road ?? -1, group=balance.group.get(factory);
    if (amount <= EPSILON || road < 0 || group===undefined) continue;
-   queue({factory,commodity,road,amount,cargo:'goods',stops:shops.get(group) ?? [],target:0});
+   const retail=shops.get(group);
+   queue({factory,commodity,road,amount,cargo:'goods',stops:retail?.stops ?? [],target:0,retail});
   }
  });
  function dispatch(req: Request, ownerId: number) {
@@ -229,18 +234,19 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
    at=road; picked[ci].set(factory,(picked[ci].get(factory) ?? 0)+amount);
   } else {
    let shop: Source | undefined, nearest=Infinity;
-   for (const stop of req.stops) if (stop.amount>EPSILON) {
+   if (req.retail && req.retail.remaining>EPSILON) for (const stop of req.stops) if (stop.amount>EPSILON) {
     const d=distance(road,stop.road);
     if (d<nearest || d===nearest && stop.id<shop!.id) { shop=stop; nearest=d; }
    }
    const gate=ports.root[road], booked=reservedOut.get(component) ?? 0;
-   if (shop) { target=shop.id; at=shop.road; amount=Math.min(req.amount,shop.amount,WORKSHOP_FLEET.load); }
+   if (shop) { target=shop.id; at=shop.road; amount=Math.min(req.amount,shop.amount,WORKSHOP_FLEET.load,req.retail!.remaining); }
    else {
     cargo='export'; at=gate;
     amount=Math.min(req.amount,WORKSHOP_FLEET.load,(nets.get(component)?.cap ?? 0)-booked);
    }
    if (at<0 || amount<=EPSILON || !appendRoute(net,path,at)) return false;
-   if (shop) shop.amount-=amount; else reservedOut.set(component,booked+amount);
+   if (shop) { shop.amount-=amount; req.retail!.remaining-=amount; }
+   else reservedOut.set(component,booked+amount);
    loads.push({at:pickup,amount});
    const items=stock.get(factory)!;
    items[commodity]=Math.max(0,(items[commodity] ?? 0)-amount);
@@ -253,7 +259,7 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
   return true;
  }
  const ordered = [...requests].sort((a,b)=>a[0]-b[0]);
- const demand = (r: Request) => r.amount>EPSILON && (r.stops.some(s=>s.amount>EPSILON) ||
+ const demand = (r: Request) => r.amount>EPSILON && ((!r.retail || r.retail.remaining>EPSILON) && r.stops.some(s=>s.amount>EPSILON) ||
   r.cargo==='goods' && !!nets.get(comp[r.road]) && (reservedOut.get(comp[r.road]) ?? 0)<nets.get(comp[r.road])!.cap);
  // Let every factory use its own trucks before a depot lends its free vehicles to the biggest remaining shortfall.
  for (const [id,list] of ordered) {

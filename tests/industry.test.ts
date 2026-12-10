@@ -16,8 +16,8 @@ import { SimHost, type FromHost } from '../src/simhost';
 import { LAYERS } from '../src/tools';
 
 const input = (a: Analysis | null, s: SimState) => ({ food: { bal: a?.food, stats: s.food }, daily: { bal: a?.daily, stats: s.daily }, appl: { bal: a?.appl, stats: s.appl } });
-function run(plan: Parameters<typeof industryDistrict>[0], days = 40, setup?: (sim: SimState, city: City) => void) {
- const { city, sim } = industryDistrict(plan);
+function run(plan: Parameters<typeof industryDistrict>[0], days = 40, setup?: (sim: SimState, city: City) => void, district = industryDistrict) {
+ const { city, sim } = district(plan);
  setup?.(sim, city);
  let a = analyze(city, sim);
  for (let d = 0; d < days; d++) a = step(city, sim).analysis;
@@ -25,8 +25,30 @@ function run(plan: Parameters<typeof industryDistrict>[0], days = 40, setup?: (s
 }
 const byKind = (c: City, k: Kind) => [...c.buildings.values()].filter(b => b.kind === k).sort((p, q) => p.id-q.id);
 
+function localIndustry() {
+ const city = new City(40), sim = newState(7), y = 20;
+ city.roads.fill(3,y*city.size,y*city.size+34);
+ const place = (kind: Kind, x: number, row: number, w = 2, d = 2, floors = 1) => {
+  const b = city.place(kind,x,row,0,0,{w,d,floors});
+  assert.ok(b, `${kind} at ${x},${row}`);
+  return b;
+ };
+ for (const x of [9,11,13,15]) place('highrise',x,y+1,2,2,7);
+ place('shop',15,y-2,3,2,4);
+ place('lab',8,y-2,2,2,4);
+ place('farm',3,y-3,5,3);
+ place('factory',10,y-2);
+ place('factory',12,y-2);
+ place('forest',5,y+1,4,3);
+ assert.ok(city.place('depot',18,y+1));
+ assert.ok(city.place('depot',21,y-3));
+ for (const [kind,x] of [['utility',2],['garbage',22],['school',24],['park',26],['clinic',28],['police',30],['fire',32]] as const)
+  assert.ok(city.place(kind,x,y+1));
+ return { city, sim };
+}
+
 test('industry panel: one row per commodity, five stations from imports to residents, nothing marked in a city that has it all', () => {
- const { rows, sim } = run('self');
+ const { rows, sim } = run('self', 40, undefined, localIndustry);
  assert.deepEqual(rows.map(r => r.name), ['食物', '日用品', '电器']);
  for (const r of rows) {
   assert.deepEqual(r.nodes.filter(n => n.stage !== 'export').map(n => n.stage), STAGES);
