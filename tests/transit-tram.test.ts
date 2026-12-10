@@ -5,6 +5,7 @@ import { newState, step, pinFree, analyze, type SimState } from '../src/sim';
 import { applyEdit, beginUndo, finishUndo, type Edit } from '../src/edits';
 import { planTransit, Seats, busFlow, MODES, TRACK, tramQuiet, TRAM_QUIET_CAP, TRAM_COLORS, LINE_COLORS, STOP_KIND, type BusLine } from '../src/transit';
 import { computeTraffic, roadAccess, roadComponents } from '../src/traffic';
+import { stampRoadTraffic } from '../src/roadenvironment';
 import { lineListHtml, draftLine, draftText, trackCostTag, routeColors } from '../src/transitui';
 import { trackPlan } from '../src/transit';
 import { readSave, toStored, migrate, SAVE_VERSION } from '../src/savefile';
@@ -47,7 +48,7 @@ test('same riders on the same corridor: tram lowers road and roadside noise, but
  const s = block(); s.lines = [tram([ta, tb])]; s.tracks = tracks;
  const active = analyze(c, s);
  assert.ok(active.traffic.transit.lines[0] > 0);
- assert.ok(active.noise[i] < base[i]);
+ assert.equal(active.noise[i], base[i], 'a new line is not part of yesterday’s traffic');
  assert.deepEqual(analyze(c, s).noise, active.noise, 'cached stamps do not accumulate discounts');
  s.lines = []; assert.deepEqual(analyze(c, s).noise, base);
 });
@@ -58,7 +59,9 @@ test('ridden trams leave saturated airport noise at one while discounting an uns
  const buildings = City.from(c.serialize()); buildings.roads.fill(0);
  const buildingNoise = analyze(buildings, block()).noise;
  const bare = block(), s = { ...bare, lines: [tram([ta, tb])], tracks };
+ const first = step(c, s).analysis;
  const plain = analyze(c, bare), active = analyze(c, s);
+ assert.ok(first.traffic.transit.lines[0] > 0);
  assert.ok(active.traffic.transit.lines[0] > 0);
  for (const i of [airport.y*N+airport.x+1, (airport.y-1)*N+airport.x+1]) {
   assert.equal(buildingNoise[i], 1, 'buildings alone saturate the airport area');
@@ -67,7 +70,9 @@ test('ridden trams leave saturated airport noise at one while discounting an uns
  }
  const quiet = 20*N+24;
  assert.ok(plain.noise[quiet] > 0 && plain.noise[quiet] < 1);
- assert.ok(active.noise[quiet] < plain.noise[quiet]);
+ const raw = plain.noise.slice();
+ stampRoadTraffic(c, first.traffic.flow, first.freight.flow, first.transit.plan, new Float32Array(N*N), raw, new Uint8Array(N*N));
+ assert.ok(active.noise[quiet] < raw[quiet], 'yesterday’s tram discount applies to the unsaturated road');
  assert.deepEqual(analyze(c, s).noise, active.noise, 'cache retains the unclamped stamped sum');
  assert.deepEqual(analyze(c, s, false).noise, active.noise);
  assert.deepEqual(analyze(c, bare).noise, plain.noise, 'removing the line restores the original noise');

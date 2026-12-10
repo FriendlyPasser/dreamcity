@@ -1393,6 +1393,7 @@ const messages = {
   "医疗": { en: "Health care", ja: "医療" },
   "服务覆盖": { en: "Service coverage", ja: "サービス範囲" },
   "污染 / 噪音": { en: "Pollution / noise", ja: "汚染 / 騒音" },
+  "车流": { en: "Road traffic", ja: "車の往来" },
   "通勤": { en: "Commute", ja: "通勤" },
   "{0} 分钟": { en: "{0} min", ja: "{0}分" },
   "住宅": { en: "Residential", ja: "住宅" },

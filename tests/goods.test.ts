@@ -52,5 +52,5 @@ test('the demo district day by day: food, trade, demand pulls and mood are pinne
  // The demo harvest now reflects how many workers reach each farm.
  const c = createDemo(), s = newState(1), h = createHash('sha256');
  for (let d = 0; d < 90; d++) { step(c, s); h.update(JSON.stringify([s.food, s.trade, s.demand.farm, s.demand.mill, s.demand.c, s.happiness])); }
- assert.equal(h.digest('hex').slice(0, 16), '62abfea8e85eb0f5');
+ assert.equal(h.digest('hex').slice(0, 16), '07ab6db0cc8dc121');
 });

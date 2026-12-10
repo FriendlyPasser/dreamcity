@@ -145,6 +145,7 @@ body.ui-hidden #app>:not(#scene):not(.topbar):not(dialog):not(#gamepad-cursor),b
 /* 数据行：左标签、右数字 */
 .stat{display:flex;align-items:baseline;justify-content:space-between;gap:var(--sp-2);margin-bottom:10px;font-size:var(--fs-min);color:var(--muted)}
 .stat b,.num{font-size:var(--fs-num);font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.traffic-source{white-space:nowrap}.traffic-source svg{width:1em;height:1em;vertical-align:-.15em}
 .note{font-size:var(--fs-min);color:var(--muted);line-height:1.6;margin:0}
 .note.spaced{margin-top:var(--sp-2)}
 .note.soft{color:var(--soft);margin-top:10px}

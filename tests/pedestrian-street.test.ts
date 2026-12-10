@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { City } from '../src/core';
 import { applyEdit, beginUndo, finishUndo } from '../src/edits';
 import { planGarbage } from '../src/garbage';
+import { ROAD_NOISE_BASE } from '../src/roadenvironment';
 import { motorRoad, pedestrianFrontage, ROAD_LEVELS } from '../src/roads';
 import { analyze, newState, step } from '../src/sim';
 import { readSave, toStored } from '../src/savefile';
@@ -74,7 +75,7 @@ test('promenade retail benefits shops and mixed-use fronts; freight cannot cross
  assert.equal(touristWant(city, sim).want-before, 8);
  const now = analyze(city, sim);
  for (const b of [shop, mixed]) assert.ok(Math.abs(now.econ.firms.get(b.id)!.turnover/former.econ.firms.get(b.id)!.turnover-1.12) < 1e-6);
- assert.ok(Math.abs(former.noise[at(15)]-now.noise[at(15)]-(ROAD_LEVELS[1].noise-ROAD_LEVELS[4].noise)) < 1e-6);
+ assert.ok(Math.abs(former.noise[at(15)]-now.noise[at(15)]-(ROAD_LEVELS[1].noise*ROAD_NOISE_BASE-ROAD_LEVELS[4].noise)) < 1e-6);
  assert.ok(former.freight.trips.some(t => t.to === at(15)));
  assert.equal(now.freight.flow[at(15)], 0);
  assert.equal(now.freight.flow[at(19)], 0);

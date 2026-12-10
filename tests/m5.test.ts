@@ -109,14 +109,14 @@ test('snapshots carry transferable analysis buffers and are detached from the ho
  const transfers: ArrayBuffer[][] = []; let clock = 0;
  const host = new SimHost((_, t) => transfers.push(t), () => clock++);
  host.handle({ type: 'load', seq: 1, city: zoned().serialize(), sim: newState(3) }); host.tick(0);
- assert.equal(transfers[0].length, 3+10+8+5, 'roads, zones, building ids, ten daily analysis maps (including utility components), eight coverage maps and five need maps');
+ assert.equal(transfers[0].length, 3+11+8+5, 'roads, zones, building ids, eleven daily analysis maps (including utility components and traffic environment sources), eight coverage maps and five need maps');
  assert.equal(new Set(transfers[0]).size, transfers[0].length, 'no buffer listed twice');
 });
 function sameBuf(a: ArrayBufferView, b: ArrayBufferView, why: string) {
  assert.equal(Buffer.compare(Buffer.from(a.buffer, a.byteOffset, a.byteLength), Buffer.from(b.buffer, b.byteOffset, b.byteLength)), 0, why);
 }
 function sameAnalysis(a: Analysis, b: Analysis, msg: string) {
- for (const k of ['dist', 'entry', 'pollution', 'noise', 'landValue', 'happiness', 'supply', 'supplyDaily', 'supplyAppl', 'age', 'wealth'] as const) {
+ for (const k of ['dist', 'entry', 'pollution', 'noise', 'trafficEnvironment', 'landValue', 'happiness', 'supply', 'supplyDaily', 'supplyAppl', 'age', 'wealth'] as const) {
   sameBuf(a[k], b[k], `${msg}: ${k}`);
  }
  for (const k of Object.keys(a.coverage) as (keyof typeof a.coverage)[]) {
