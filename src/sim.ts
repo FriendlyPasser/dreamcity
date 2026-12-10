@@ -11,7 +11,7 @@ import { UNIVERSITY } from './university';
 import { AIRPORT } from './airport';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
 import { nearWater } from './terrain';
-import { computeTraffic, copyStreetTrips, hasDenseCommuteSites, restoreCommutePricing, roadAccess, buildingAccess, gateRoutes, gateOf, type StreetTrips, type Traffic, type TrafficReprice, type HomeJobs, type Trip, type FixedJobs } from './traffic';
+import { computeTraffic, copyStreetTrips, hasDenseCommuteSites, restoreCommutePricing, roadAccess, buildingAccess, gateRoutes, gateOf, type StreetTrips, type Traffic, type TrafficReprice, type HomeJobs, type Trip, type FixedJobs, type Workplace } from './traffic';
 import { packCommute, unpackCommute, type CommuteSite } from './commutesave';
 import { stepChallenge, limitsOf } from './challenges';
 import { stepScenario, type ScenarioId } from './scenarios';
@@ -492,9 +492,22 @@ function staffing(city: City, filled: ReadonlyMap<number, number>) {
  }
  return shares;
 }
+// Yesterday's commutes still hold every home's workplaces, unless residents who moved within the city took theirs along.
+// Commutes loaded from a save carry none: they take the city's, which were saved with them.
+function sameWorkplaces(now: ReadonlyMap<number, readonly Workplace[]>, homes: ReadonlyMap<number, HomeJobs>) {
+ let k = 0;
+ for (const [id, h] of homes) {
+  if (!h.places) continue;
+  k++;
+  const l = now.get(id);
+  if (l !== h.places && (!l || l.length !== h.places.length || l.some((p, i) => p.id !== h.places![i].id || p.n !== h.places![i].n))) return false;
+ }
+ if (!k) for (const [id, h] of homes) { const l = now.get(id); if (l) h.places = l.map(p => ({ ...p })); }
+ return !k || k === now.size;
+}
 function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, day: number, access: Int32Array, comp: ReturnType<typeof roadComponents>, plan: TransitPlan, base: Float32Array, visitors: Trip[], fare: Funding['fare'], canImport: boolean, fixed: FixedJobs): Traffic {
  const prev = cache.commute;
- if (prev && prev.state === state && day > prev.day && day-prev.day < COMMUTE_REFRESH_DAYS && day%COMMUTE_REFRESH_DAYS !== 0
+ if (prev && prev.state === state && sameWorkplaces(fixed.prior, prev.traffic.employment.homes) && day > prev.day && day-prev.day < COMMUTE_REFRESH_DAYS && day%COMMUTE_REFRESH_DAYS !== 0
     && prev.settledCells && sameI32(city.cells, prev.settledCells)
     && plan === prev.plan && fare === prev.fare && canImport === prev.canImport && visitors.length === prev.visitors.length
     && visitors.every((v, i) => v.from === prev.visitors[i].from && v.to === prev.visitors[i].to && v.n === prev.visitors[i].n)) {
