@@ -8,7 +8,7 @@ import { festivalOn, festivalSummary, stepFestival } from '../src/festivals';
 import { ledgerReport } from '../src/ledger';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
-import { roadAccess, roadComponents, computeTraffic, streetTripsOf } from '../src/traffic';
+import { BASE_COMMUTE, MINUTES_PER_TILE, buildingAccess, roadAccess, roadComponents, computeTraffic, streetTripsOf, visitorPaths } from '../src/traffic';
 import { planTransit, TRANSIT } from '../src/transit';
 import { canUse, MILESTONES, unlockLevel } from '../src/progress';
 import { industryPay } from '../src/funding';
@@ -95,6 +95,20 @@ test('newly staffed passenger capacity generates the same tourist demand in traf
  const trips = streetTripsOf(a.traffic)!.visitorCars;
  assert.ok(Math.abs(trips.reduce((n, t) => n+t.n, 0)-a.tourists*TOURIST.peak) < 1e-6);
  assert.ok(a.traffic.flow[20*64+4] > 300*TOURIST.peak, 'new station tourists enter congestion');
+});
+
+test('the saved workplace commute includes congestion from newly staffed passenger capacity', () => {
+ const { c, s } = town(true);
+ c.place('gallery', 22, 21);
+ const home = c.place('home', 8, 21, 0, 0, { w: 2, d: 2, floors: 6 })!;
+ const shop = [...c.buildings.values()].find(b => b.kind === 'shop')!;
+ const access = roadAccess(c, 3), from = buildingAccess(c, home, access), to = buildingAccess(c, shop, access);
+ const a = step(c, s).analysis;
+ assert.ok(a.tourists > 300);
+ const path = visitorPaths(c, a.traffic.cost, [{ from, to, n: 1 }])[0];
+ const expected = Math.round((BASE_COMMUTE+path.tiles.slice(1).reduce((sum, i) => sum+a.traffic.cost[i], 0)*MINUTES_PER_TILE)*100)/100;
+ const saved = City.from(c.serialize()).workplaces.get(home.id)?.find(w => w.id === shop.id);
+ assert.equal(saved?.minutes, expected);
 });
 
 test('tourists add road flow; migrants, station-area land value and commercial demand rise', () => {
