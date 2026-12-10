@@ -92,6 +92,19 @@ test('grows beside the existing town instead of the edge gate',()=>{
  if(r.edit.t==='zone'){assert.ok(r.edit.a.x>=23);assert.ok(Math.abs(r.edit.a.y-16)<=3);}
  assert.deepEqual(autoStep(city,sim),r);
 });
+test('zones shops by the frontage their buildings will use, not a closer corner of the patch',()=>{
+ const city=new City(32),sim=newState(1);sim.money=10000;sim.demand={r:0,c:1,i:0};
+ for(let x=0;x<32;x++)city.roads[16*32+x]=1;
+ city.place('utility',0,17);
+ const home=city.place('home',27,15,0,0,{w:1,d:1,floors:1})!;
+ for(let y=13;y<=15;y++)for(let x=0;x<10;x++)city.zones[y*32+x]=3;
+ const a=analyze(city,sim);
+ assert.ok(a.shopping.missing.has(home.id));
+ const r=autoStep(city,sim,'standard',a);
+ assert.ok('edit' in r && r.edit.t==='zone' && r.edit.z===2);
+ const shop=city.place('shop',r.edit.a.x,r.edit.a.y)!;
+ assert.ok(!analyze(city,sim).shopping.missing.has(home.id));
+});
 test('zones residential land by an outside-connected road without mutation',()=>{
  const {city,sim}=setup(), before=city.serialize(),r=autoStep(city,sim);
  assert.deepEqual(city.serialize(),before);assert.ok('edit' in r);assert.equal(r.edit.t,'zone');
