@@ -153,7 +153,7 @@ test('established homes need adequate satisfaction, demand and reachable vacanci
  assert.ok(run(true, 1, 359)! < initialOccupancy, 'the first year still uses legacy departures');
 });
 
-test('mixed-use headroom stops at the storefront occupancy limit', () => {
+function mixedStorefront(occupancy: number, demand: number) {
  const c = new City(N), s = newState();
  road(c, 0, 30, 59, 30);
  c.place('utility', 2, 31);
@@ -163,15 +163,26 @@ test('mixed-use headroom stops at the storefront occupancy limit', () => {
  c.place('fire', 4, 31);
  for (let x = 18; x < 49; x += 3) c.place('factory', x, 27);
  const mixed = c.place('mixed', 8, 28, 0, 0, { w: 2, d: 2, floors: 2 })!;
- mixed.occ = .842;
+ mixed.occ = occupancy;
  s.day = 360;
- s.demand.r = 1;
+ s.demand.r = demand;
  const { analysis: a } = step(c, s), i = 28*N+8;
  const storefront = .55 + a.landValue[i]*.6 - a.pollution[i]*.4;
  assert.ok(a.happiness[i] >= .55);
  assert.equal(a.food.share.get(mixed.id), 1);
- assert.ok(targetOcc(mixed, a, s) < .842 && .842 < storefront);
- assert.equal(mixed.occ, storefront);
+ return { occupancy: mixed.occ!, storefront, target: targetOcc(mixed, a, s) };
+}
+
+test('mixed-use headroom stops at the storefront occupancy limit', () => {
+ const { occupancy, storefront, target } = mixedStorefront(.842, 1);
+ assert.ok(target < .842 && .842 < storefront);
+ assert.equal(occupancy, storefront);
+});
+
+test('a lower storefront limit does not evict satisfied residents below that limit', () => {
+ const { occupancy, storefront, target } = mixedStorefront(.85, 0);
+ assert.ok(target < storefront && storefront < .85 && storefront > .83);
+ assert.equal(occupancy, storefront);
 });
 
 test('housing headroom does not take jobs filled by riders from another network', () => {

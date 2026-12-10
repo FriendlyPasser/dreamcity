@@ -1327,9 +1327,10 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
   if (settled && housesPeople(z)) {
    const idx = b.y*n+b.x, mood = a.happiness[idx];
    const limit = z === 6 ? workTargetOcc(b, a, s, idx, z) : 1;
-   if (mood >= EXTRA_HOME_MOOD_FLOOR && a.coverage.utility[idx] >= 1 && target >= Math.min(1, .15+mood*1.15) && o <= limit) {
+   if (mood >= EXTRA_HOME_MOOD_FLOOR && a.coverage.utility[idx] >= 1 && target >= Math.min(1, .15+mood*1.15)) {
     const beds = uses(b).r;
-    const lost = (o-target)*beds*EXTRA_HOME_CHURN*clamp((EXTRA_HOME_STABLE_MOOD-mood)/(EXTRA_HOME_STABLE_MOOD-EXTRA_HOME_MOOD_FLOOR), 0, 1)**3;
+    const lost = beds*(o > limit ? Math.min(.02, o-limit)
+     : (o-target)*EXTRA_HOME_CHURN*clamp((EXTRA_HOME_STABLE_MOOD-mood)/(EXTRA_HOME_STABLE_MOOD-EXTRA_HOME_MOOD_FLOOR), 0, 1)**3);
     if (lost > 0) { gone.set(b.id, lost); applyOutMigration(b, lost); }
     const e = buildingEntry(a.entry, n, b);
     if (mood >= EXTRA_HOME_ADMISSION_FLOOR && s.demand.r > 0 && e >= 0 && o < limit) extra.push({ b, e, room: Math.min(limit-o, .02)*beds });
