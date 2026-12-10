@@ -1106,6 +1106,13 @@ function targetOccAt(b: Building, a: Analysis, s: SimState, idx: number) {
  const z = ZONE_OF[b.kind], residential = housesPeople(z);
  const home = residential ? clamp(.15+a.happiness[idx]*1.15, 0, 1) : 0;
  if (residential && z !== 6) return u>=1 ? home : Math.min(home, .25+(home-.25)*u);
+ const work = workTargetOcc(b, a, s, idx, z);
+ // Mixed-use (#27): the homes upstairs fill by mood like any home, and the ground-floor shops need land value and spare
+ // commercial demand; the building settles at the weaker of the two, so it is never an unconditional upgrade on plain housing.
+ const t = z===6 ? Math.min(home, work) : work;
+ return u>=1 ? t : Math.min(t, .25+(t-.25)*u);
+}
+function workTargetOcc(b: Building, a: Analysis, s: SimState, idx: number, z: Zone) {
  const sup = chainSupply(b, a);
  const tax = bizRate(s.taxes, z);
  // A business's books (#103 step 3) move its target: profit fills it up, losses slowly empty it (profitTarget).
@@ -1114,11 +1121,7 @@ function targetOccAt(b: Building, a: Analysis, s: SimState, idx: number) {
  const capacity = b.kind === 'farm' ? 1 : .55+a.landValue[idx]*.6;
  const base = clamp(capacity-(tax-BASE_TAX)*.03-(z!==3 ? a.pollution[idx]*.4 : 0), 0, 1);
  const capped = sup>=1 ? base : Math.min(base, .25+(base-.25)*sup);
- const work = Math.min(1, (firm && z !== 6 ? profitTarget(capped, firm.margin) : capped)+.5*(firm?.grantMargin ?? 0));
- // Mixed-use (#27): the homes upstairs fill by mood like any home, and the ground-floor shops need land value and spare
- // commercial demand; the building settles at the weaker of the two, so it is never an unconditional upgrade on plain housing.
- const t = z===6 ? Math.min(home, work) : work;
- return u>=1 ? t : Math.min(t, .25+(t-.25)*u);
+ return Math.min(1, (firm && z !== 6 ? profitTarget(capped, firm.margin) : capped)+.5*(firm?.grantMargin ?? 0));
 }
 // Use for starting maps depicting an already functioning city. A newly zoned factory starts empty.
 export function seedRawSupplies(city: City, s: SimState) {
@@ -1315,14 +1318,16 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
   recordShopDay(b, a.food);
   const target = targets[i], o = occOf(b), next = Math.abs(target-o) < .02 ? target : o+Math.sign(target-o)*.02;
   if (housesPeople(ZONE_OF[b.kind]) && next > o) { const e = buildingEntry(a.entry, n, b); if (e >= 0) want.push({ b, e, room: (next-o)*uses(b).r }); continue; }
-  if (settled && housesPeople(ZONE_OF[b.kind])) {
+  const z = ZONE_OF[b.kind];
+  if (settled && housesPeople(z)) {
    const idx = b.y*n+b.x, mood = a.happiness[idx];
-   if (mood >= EXTRA_HOME_MOOD_FLOOR && a.coverage.utility[idx] >= 1 && target >= Math.min(1, .15+mood*1.15)) {
+   const limit = z === 6 ? workTargetOcc(b, a, s, idx, z) : 1;
+   if (mood >= EXTRA_HOME_MOOD_FLOOR && a.coverage.utility[idx] >= 1 && target >= Math.min(1, .15+mood*1.15) && o <= limit) {
     const beds = uses(b).r;
     const lost = (o-target)*beds*EXTRA_HOME_CHURN*clamp((EXTRA_HOME_STABLE_MOOD-mood)/(EXTRA_HOME_STABLE_MOOD-EXTRA_HOME_MOOD_FLOOR), 0, 1)**3;
     if (lost > 0) { gone.set(b.id, lost); applyOutMigration(b, lost); }
     const e = buildingEntry(a.entry, n, b);
-    if (mood >= EXTRA_HOME_ADMISSION_FLOOR && s.demand.r > 0 && e >= 0 && o < 1) extra.push({ b, e, room: Math.min(1-o, .02)*beds });
+    if (mood >= EXTRA_HOME_ADMISSION_FLOOR && s.demand.r > 0 && e >= 0 && o < limit) extra.push({ b, e, room: Math.min(limit-o, .02)*beds });
     continue;
    }
   }
