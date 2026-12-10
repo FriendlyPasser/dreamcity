@@ -168,10 +168,11 @@ test('legacy pending and accepted resident wishes are discarded without paying o
 });
 
 test('save 58 → 59: neighbourhood stories and shop plaques are dropped, everything else loads', () => {
- const g = played(), raw = toStored(g), shop = raw.city.buildings.find(b => b.kind === 'shop')!;
+ const g = played(), raw = historicalFleetSave(g), shop = raw.city.buildings.find(b => b.kind === 'shop')!;
  const old = structuredClone(raw) as unknown as { version: number; city: { buildings: Record<string, unknown>[] }; sim: Record<string, unknown> };
  old.version = 58;
  delete old.sim.rawFreight;
+ delete old.sim.workshopFleet;
  old.sim.storyRng = 123;
  old.sim.stories = [{ building: shop.id, started: 1, act: 1, days: 0, wait: 120, pending: false, choice: 0 }];
  old.sim.storyEndings = [{ building: shop.id, day: 2, outcome: 'kept', title: '街角常明' }];
@@ -183,9 +184,10 @@ test('save 58 → 59: neighbourhood stories and shop plaques are dropped, everyt
 });
 
 test('save 62 → 63: a pending city event and its traces are dropped, everything else loads', () => {
- const g = played(), raw = toStored(g);
+ const g = played(), raw = historicalFleetSave(g);
  const old = structuredClone(raw) as unknown as { version: number; sim: Record<string, unknown> };
  old.version = 62;
+ delete old.sim.workshopFleet;
  const events = { pendingEvent: 'market', eventDay: 30, eventRng: 123, eventAt: 5, eventOnce: ['first_bus'], eventLast: 'market', traces: [{ kind: 'stalls', at: 5, until: 50 }] };
  Object.assign(old.sim, events);
  const back = readSave(old);
@@ -194,13 +196,19 @@ test('save 62 → 63: a pending city event and its traces are dropped, everythin
 });
 
 test('save 63 → 64: the tutorial step is dropped, everything else loads', () => {
- const g = played(), raw = toStored(g);
+ const g = played(), raw = historicalFleetSave(g);
  const old = structuredClone(raw) as unknown as { version: number; sim: Record<string, unknown> };
  old.version = 63; old.sim.tutorial = 2;
+ delete old.sim.workshopFleet;
  const back = readSave(old);
  assert.equal('tutorial' in back.sim, false);
  assert.deepEqual(toStored(back), raw);
 });
+
+function historicalFleetSave(g: SaveGame) {
+ const { rawFreight, workshopFleet } = newState();
+ return toStored({ ...g, sim: { ...g.sim, rawFreight, workshopFleet } });
+}
 
 test('v60 drops commute caches with too many decoded path tiles or invalid tile indices', () => {
  const city = new City(8), sim = newState(7), size = city.size, N = size*size;

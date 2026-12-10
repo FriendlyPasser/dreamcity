@@ -1405,6 +1405,14 @@ export function seedRawSupplies(city: City, s: SimState) {
  s.rawFreight = seedRawFreight(city, dispatch.trucks);
 }
 
+export function seedWorkshopFleet(city: City, s: SimState) {
+ for (let day = 0; day < 3; day++) {
+  const { rawFreight, workshopFleet } = analyzeImpl(city,s,false,undefined,true);
+  s.rawFreight = rawFreight;
+  s.workshopFleet = workshopFleet;
+ }
+}
+
 // The demo city as a new player opens it (#80): createDemo's layout with every zoned building at the occupancy it settles at,
 // so it opens in its steady state instead of losing residents and jobs over its first weeks. Mood follows who works where,
 // so a few rounds.

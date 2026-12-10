@@ -6,7 +6,7 @@ import { sideTouches } from './freight';
 import { workingUniversity } from './university';
 import { nurseryCoverage } from './neighborhood';
 import { readAge } from './age';
-import { census, computeDemand, footprintPollution, newState, POLLUTED_LOT, seedRawSupplies, type Analysis, type SimState } from './sim';
+import { census, computeDemand, footprintPollution, newState, POLLUTED_LOT, seedRawSupplies, seedWorkshopFleet, type Analysis, type SimState } from './sim';
 import { levelFor } from './progress';
 import { SCENARIO_NAMES } from './goals';
 
@@ -81,6 +81,8 @@ function archipelago(c: City) {
   lot(c,'shop',left+7,m-1); lot(c,'park',left+3,m+1);
   road(c,left+2,m,left+2,m+5);
   lot(c,'farm',left+6,m-4).occ = .3; lot(c,'factory',left+4,m-4);
+  for (let y = m+5; y <= m+7; y++) c.roads[y*n+left+2] = 3;
+  lot(c,'depot',left+3,m+6);
   lot(c,'fire',left+3,m+4); lot(c,'police',left+8,m-3);
   lot(c,'shop',left+9,m-1); lot(c,'school',left+8,m+1);
   lot(c,'garbage',left+10,m+1); lot(c,'clinic',left+10,m-3);
@@ -196,6 +198,7 @@ export function createScenario(id: ScenarioId) {
  sim.pop = k.pop; sim.jobs = k.jobs; sim.milestone = Math.max(level,levelFor(k.pop));
  sim.demand = computeDemand(k,sim.taxes,sim.happiness);
  seedRawSupplies(city, sim);
+ if (id==='islands') seedWorkshopFleet(city, sim);
  if (id==='smoke') {
   sim.lastIncome = sim.ledger.tax = 180;
   sim.ledger.services = Math.round(k.serviceUpkeep); sim.ledger.roads = Math.round(k.roadUpkeep);
