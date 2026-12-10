@@ -1340,13 +1340,14 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  const settled = s.day >= EXTRA_HOME_FIRST_DAY;
  const stations = arrivalSites(city).filter(s => s.station).length;
  s.migrants = migrantRoom(s, a.gates, stations, commutePressure(s.pop), a.traffic.avgCommute);
- const gone = new Map<number, number>(), goneAge = new Map<number, AgeShare>();
+ const gone = new Map<number, number>(), goneAge = new Map<number, AgeShare>(), local: typeof want = [];
  const leave = (b: Building, lost: number) => { gone.set(b.id, lost); const age = applyOutMigration(b, lost); if (age) goneAge.set(b.id, age); };
  for (let i = 0; i < list.length; i++) {
   const b = list[i];
   recordShopDay(b, a.food);
   const target = targets[i], o = occOf(b), next = Math.abs(target-o) < .02 ? target : o+Math.sign(target-o)*.02;
-  if (housesPeople(ZONE_OF[b.kind]) && next > o) { const e = buildingEntry(a.entry, n, b); if (e >= 0) want.push({ b, e, room: (next-o)*uses(b).r }); continue; }
+  // A home no gate reaches still takes residents moving within its own road network.
+  if (housesPeople(ZONE_OF[b.kind]) && next > o) { const e = buildingEntry(a.entry, n, b), room = (next-o)*uses(b).r; if (e >= 0) want.push({ b, e, room }); else local.push({ b, e: Infinity, room }); continue; }
   const z = ZONE_OF[b.kind];
   if (settled && housesPeople(z)) {
    const idx = b.y*n+b.x, mood = a.happiness[idx];
@@ -1357,7 +1358,7 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
      : (o-target)*EXTRA_HOME_CHURN*clamp((EXTRA_HOME_STABLE_MOOD-mood)/(EXTRA_HOME_STABLE_MOOD-EXTRA_HOME_MOOD_FLOOR), 0, 1)**3);
     if (lost > 0) leave(b, lost);
     const e = buildingEntry(a.entry, n, b);
-    if (mood >= EXTRA_HOME_ADMISSION_FLOOR && s.demand.r > 0 && e >= 0 && o < limit) extra.push({ b, e, room: Math.min(limit-o, .02)*beds });
+    if (mood >= EXTRA_HOME_ADMISSION_FLOOR && s.demand.r > 0 && o < limit) (e >= 0 ? extra : local).push({ b, e: e >= 0 ? e : Infinity, room: Math.min(limit-o, .02)*beds });
     continue;
    }
   }
@@ -1367,8 +1368,8 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
   }
   b.occ = next;
  }
- rankOpenings(city, a, access, [want, extra]);
- const within = moveWithin(city, a, access, comp, gone, [...want, ...extra], goneAge);
+ rankOpenings(city, a, access, [want, extra, local]);
+ const within = moveWithin(city, a, access, comp, gone, [...want, ...extra, ...local], goneAge);
  for (const m of within) { s.popFlow.movedWithin += m.n; s.yearFlow.movedWithin += m.n; }
  let room = s.migrants; const came = new Map<number, number>();
  const arrive = (b: Building, count: number) => {
