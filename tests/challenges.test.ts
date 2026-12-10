@@ -216,8 +216,8 @@ test('save 22: an old (version 21) save loads as a usual city and runs day by da
  const { challenge: _a, chMonths: _b, chDone: _c, rawFreight: _f, ...oldSim } = now.sim, old = { ...now, version: 21, sim: oldSim };
  const g = readSave(structuredClone(old)), c2 = loadCity(g, city.size).city, s2 = g.sim;
  s.rawFreight = newState().rawFreight;
- const a: string[] = [], b: string[] = [];
- for (let d = 0; d < 60; d++) { step(city, s); step(c2, s2); a.push(`${s.pop}|${s.money}|${s.rng}|${s.milestone}|${city.buildings.size}`); b.push(`${s2.pop}|${s2.money}|${s2.rng}|${s2.milestone}|${c2.buildings.size}`); }
+ const a: string[] = [], b: string[] = [], control = City.from(city.serialize());
+ for (let d = 0; d < 60; d++) { step(control, s); step(c2, s2); a.push(`${s.pop}|${s.money}|${s.rng}|${s.milestone}|${control.buildings.size}`); b.push(`${s2.pop}|${s2.money}|${s2.rng}|${s2.milestone}|${c2.buildings.size}`); }
  assert.equal(s2.challenge, ''); assert.equal(s2.chMonths, 0); assert.deepEqual(b, a);
 });
 

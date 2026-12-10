@@ -5,6 +5,7 @@ import { DECORS, decorOf } from './decor';
 import { GARBAGE, WASTE, isWaste, trashSource } from './garbage';
 import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, jobsOf, specs, yuan, type AgeShare, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
+import { ROAD_EXHAUST, ROAD_TRAFFIC_NOISE } from './roadenvironment';
 import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, demandWorkers, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type DemandCensus, type SimState, type AnalysisView, type ServiceLoad } from './sim';
 import { dateLabel } from './seasons';
 import { canUse, MILESTONES, unlockLevel } from './progress';
@@ -195,7 +196,7 @@ export type BuildingReport = {
  // #78: a street decoration's or a landmark's one-line description; null for other buildings.
  decor: string | null; floors: number; occ: number; zone: number; residents: number; jobs: number;
  coverage: Record<ServiceKind, number>;
- landValue: number; pollution: number; noise: number; happiness: number;
+ landValue: number; pollution: number; noise: number; trafficEnvironment: number; happiness: number;
  // The tax rate on this building's own trade (commercial for shops and mixed-use, industrial for workshops); null for homes.
  tax: { label: string; rate: number } | null;
  commute: number | null;
@@ -408,7 +409,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: AnalysisVie
  return {
   id: b.id, label: decorOf(b)?.label ?? specs[b.kind].label, decor: decorOf(b)?.line ?? (b.kind === 'university' ? UNIVERSITY.line : isLandmark(b.kind) ? LANDMARKS[b.kind].line : isLarge(b.kind) ? LARGE[b.kind].line : isFreight(b.kind) ? FREIGHT_SITES[b.kind].line : isPassenger(b.kind) ? touristVoice(analysis?.tourists ?? sim.tourists) : null), shop: shopOf(b)?.name ?? null, shopName: named.shops.get(b.id) ?? null,
   address: named.addr.get(b.id) ?? null, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs,
-  coverage, landValue, pollution, noise, happiness, age,
+  coverage, landValue, pollution, noise, trafficEnvironment: analysis?.trafficEnvironment[idx] ?? 0, happiness, age,
   recentMoveIn: !!(age && age[1] >= .7 && analysis?.moves.length && (() => {
    const access = buildingAccess(city, b, roadAccess(city, 3));
    return analysis.moves.some(t => t.n > 0 && t.to === access);
@@ -716,18 +717,20 @@ export function formatBuildingCard(report: BuildingReport): string {
   for (const [k, v] of r.transit) detail.push(`<div class="stat"><span>${k}</span><b>${v}</b></div>`);
   if (!work) detail.push(`<div class="stat"><span>${zh`满意度`}</span><b>${pct(r.happiness)}</b></div>`);
  }
+ const trafficSource = (mask: number) => r.trafficEnvironment & mask
+  ? ` <span class="traffic-source" data-traffic-source>${ICON.swap} ${zh('车流')}</span>` : '';
  // Show the conditions that affect a workplace's capacity, including land value where it affects hiring.
  if (work) {
   detail.push(`<div class="coverage">${meterRow(zh('水电'), r.coverage.utility)}</div>`);
   if (r.kind !== 'farm') detail.push(`<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`);
-  if (r.zone===2 || r.zone===7 || r.zone===8 || r.zone===9) detail.push(`<div class="stat"><span>${zh`污染`}</span><b>${pct(r.pollution)}</b></div>`);
+  if (r.zone===2 || r.zone===7 || r.zone===8 || r.zone===9) detail.push(`<div class="stat"><span>${zh`污染`}${trafficSource(ROAD_EXHAUST)}</span><b>${pct(r.pollution)}</b></div>`);
   detail.push(`<div class="stat"><span>${r.tax!.label}</span><b>${r.tax!.rate}%</b></div>`);
  } else {
   const cov = ([[zh('水电'), r.coverage.utility], [zh('治安'), r.coverage.police], [zh('消防'), r.coverage.fire], [zh('教育'), r.coverage.school], [zh('医疗'), r.coverage.clinic], [zh('公园'), r.coverage.park]] as const)
    .map(([n, v]) => meterRow(n, v)).join('');
   detail.push(`<div class="eyebrow">${zh`服务覆盖`}</div><div class="coverage">${cov}</div>`);
   detail.push(`<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`);
-  detail.push(`<div class="stat"><span>${zh`污染 / 噪音`}</span><b>${pct(r.pollution)} / ${pct(r.noise)}</b></div>`);
+  detail.push(`<div class="stat"><span>${zh`污染 / 噪音`}${trafficSource(ROAD_EXHAUST | ROAD_TRAFFIC_NOISE)}</span><b>${pct(r.pollution)} / ${pct(r.noise)}</b></div>`);
   if (r.tax) detail.push(`<div class="stat"><span>${r.tax.label}</span><b>${r.tax.rate}%</b></div>`);
   if (r.commute !== null) detail.push(`<div class="stat"><span>${zh`通勤`}</span><b>${isFinite(r.commute) ? zh`${Math.round(r.commute)} 分钟` : GAP_TEXT[r.employment?.gap ?? 'noRoute']}</b></div>`);
  }

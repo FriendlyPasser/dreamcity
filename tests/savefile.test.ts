@@ -257,13 +257,18 @@ test('v60 reroutes oversized commute assignments in both uninterrupted and reloa
  const saved = serializeSimulationCity(city, sim);
  assert.equal(saved.commute, undefined);
  const loaded = decodeSaveFile(encodeSaveFile({ city: saved, sim, savedAt: 1 }));
- const resumed = City.from(loaded.city);
+ const resumed = City.from(loaded.city), control = City.from(saved), controlSim = structuredClone(sim);
  for (let day = 0; day < 2; day++) {
   const live = step(city, sim).analysis, back = step(resumed, loaded.sim).analysis;
   assert.notEqual(live.traffic.employment.filled, first.traffic.employment.filled);
-  assert.deepEqual(back.traffic, live.traffic);
-  assert.deepEqual(back.econ, live.econ);
-  assert.deepEqual(loaded.sim, sim);
+  if (day === 0) {
+   assert.ok(live.trafficEnvironment.some(Boolean));
+   assert.ok(!back.trafficEnvironment.some(Boolean), 'a save without commute data starts with no prior traffic');
+  }
+  const fresh = step(control, controlSim).analysis;
+  assert.deepEqual(back.traffic, fresh.traffic);
+  assert.deepEqual(back.econ, fresh.econ);
+  assert.deepEqual(loaded.sim, controlSim);
  }
 });
 
@@ -294,15 +299,32 @@ for (const changedFreight of [false, true]) {
   const fingerprint = (h: SimHost) => createHash('sha256').update(JSON.stringify([
    h.sim.pop, h.sim.jobs, h.sim.money, h.sim.rng, h.sim.commute, h.sim.happiness, h.sim.econ, h.sim.ledger,
   ])).digest('hex');
+  let afterReprice: SimHost | undefined;
   for (let i = 0; i < 5; i++) {
    const live = host.advance().analysis, loaded = resumed.advance().analysis;
    if (i < 2) assert.equal(live.traffic.employment.filled, first.traffic.employment.filled);
    if (i === 0) {
     const tile = y*city.size+1;
     assert.equal(live.freight.flow[tile] !== first.freight.flow[tile], changedFreight);
+    if (changedFreight) {
+     assert.notEqual(live.traffic.flow[tile], first.traffic.flow[tile]);
+     const reused = serializeSimulationCity(host.city, host.sim);
+     assert.equal(unpackCommute(reused.commute!, city.size).day, host.sim.day-2);
+     const savedAfterReprice = decodeSaveFile(encodeSaveFile({ city: reused, sim: host.sim, savedAt: 2 }));
+     afterReprice = new SimHost(() => {});
+     afterReprice.handle({ type: 'load', seq: 1, city: savedAfterReprice.city, sim: savedAfterReprice.sim });
+     afterReprice.tick(0);
+    }
+   } else if (i === 1 && afterReprice) {
+    const next = afterReprice.advance().analysis;
+    assert.deepEqual(next.pollution, live.pollution);
+    assert.deepEqual(next.noise, live.noise);
+    assert.deepEqual(next.trafficEnvironment, live.trafficEnvironment);
+    assert.deepEqual(afterReprice.sim, host.sim);
    }
    assert.deepEqual(loaded.traffic.employment, live.traffic.employment);
    assert.deepEqual(loaded.traffic.commute, live.traffic.commute);
+   assert.deepEqual(loaded.trafficEnvironment, live.trafficEnvironment);
    assert.equal(loaded.econ.homes.get(home.id)!.wages, live.econ.homes.get(home.id)!.wages);
    assert.equal(loaded.econ.homes.get(home.id)!.tax, live.econ.homes.get(home.id)!.tax);
    assert.deepEqual(loaded.econ, live.econ);

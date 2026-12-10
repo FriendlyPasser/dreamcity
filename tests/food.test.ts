@@ -164,7 +164,15 @@ test('demand: food gaps lift shops, farms and workshops, and never hold them bac
 });
 
 test('scenarios: the full chain feeds itself and exports; cutting it off stops trade but not the local chain', () => {
- const self = foodScenario('self'), rows = runScenario(self.city, self.sim, 12), last = rows[11];
+ const self = foodScenario('self'), { city } = self, n = city.size;
+ // Set the neighborhood back from the main road and leave room for processing on the local freight loop.
+ for (let x = 40; x < 100; x++) {
+  for (const y of [61, 62]) city.zones[y*n+x] = 0;
+  city.zones[59*n+x] = 1;
+  if (x < 60) { city.zones[65*n+x] = 0; city.zones[68*n+x] = 2; }
+  if (x >= 88 && x < 98) for (const y of [72, 73, 74]) city.zones[y*n+x] = 3;
+ }
+ const rows = runScenario(city, self.sim, 12), last = rows[11];
  assert.ok(last.pop > 300 && last.fed > .99, `${last.pop} residents, fed ${last.fed}`);
  assert.ok(self.sim.food.imported < self.sim.food.sold*.01, 'imports only top up gaps between deliveries');
  assert.ok(last.exports > 0, `the chain exports its surplus for ¥${last.exports}`);

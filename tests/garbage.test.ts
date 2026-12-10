@@ -281,8 +281,8 @@ test('recycled wood and parts enter balances on their own component, including a
  step(city, sim);
  assert.ok(step(city, sim).analysis.appl.stats.local > 0);
  const detached = city.place('recycler', 40, 40)!; assert.ok(!a.appl.role.has(detached.id));
- const replay = City.from(city.serialize()), state = structuredClone(sim);
- step(city, sim); step(replay, state); assert.deepEqual(city.serialize(), replay.serialize()); assert.deepEqual(sim, state);
+ const data = city.serialize(), replay = City.from(data), control = City.from(data), state = structuredClone(sim);
+ step(control, sim); step(replay, state); assert.deepEqual(control.serialize(), replay.serialize()); assert.deepEqual(sim, state);
 });
 
 test('sorting increases recycling and reduces incineration then landfill; all accepted quantities conserve storage', () => {

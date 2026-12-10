@@ -117,6 +117,6 @@ test('reserve interest has its own deterministic daily golden fingerprint', () =
    for (const ch of value) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
   }
   // Re-pinned: residential floor upgrades keep headcount (new rooms fill via newcomers). Was { hash: 245989885, money: 30433, pop: 831, rng: -1683171937 }.
-  assert.deepEqual({ hash, money: s.money, pop: s.pop, rng: s.rng }, { hash: 1157644601, money: 30185, pop: 826, rng: -1258158043 });
+  assert.deepEqual({ hash, money: s.money, pop: s.pop, rng: s.rng }, { hash: 717331998, money: 30189, pop: 828, rng: 140843840 });
  } finally { FESTIVAL.effects = true; }
 });
