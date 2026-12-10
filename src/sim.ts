@@ -1222,15 +1222,19 @@ const EXTRA_HOME_CHURN = .045;
 function reachableJobVacancies(city: City, a: Analysis, access: Int32Array, comp: Int32Array) {
  const vacancies = new Map<number, number>();
  const nursery = nurseryCoverage(city);
+ const { filled, homes } = a.traffic.employment;
  for (const b of city.buildings.values()) {
   const z = ZONE_OF[b.kind];
   if (!z) continue;
   const component = comp[buildingAccess(city, b, access)];
   if (!(component >= 0)) continue;
   // Spare tech jobs may require qualifications these newcomers do not have.
-  const jobs = !offersJobs(z) ? 0 : z === 7 ? Math.min(jobsOf(b), a.traffic.employment.filled.get(b.id) ?? 0) : jobsOf(b);
+  const taken = filled.get(b.id) ?? 0;
+  const jobs = !offersJobs(z) ? 0 : z === 7 ? Math.min(jobsOf(b), taken) : jobsOf(b);
   const workers = housesPeople(z) ? workersOf(b, nursery.get(b.y*city.size+b.x)) : 0;
-  vacancies.set(component, (vacancies.get(component) ?? 0)+jobs-workers);
+  // On-network matches cancel; metro and ferry commuters count against the network where they work.
+  const home = homes.get(b.id), employed = home ? home.workers-home.jobless : 0;
+  vacancies.set(component, (vacancies.get(component) ?? 0)+jobs-taken-(workers-employed));
  }
  return vacancies;
 }

@@ -174,6 +174,41 @@ test('mixed-use headroom stops at the storefront occupancy limit', () => {
  assert.equal(mixed.occ, storefront);
 });
 
+test('housing headroom does not take jobs filled by riders from another network', () => {
+ const run = (metro: boolean) => {
+  const c = new City(N), s = newState();
+  road(c, 0, 30, 24, 30);
+  road(c, 30, 30, 63, 30);
+  c.place('utility', 16, 31);
+  c.place('police', 11, 31);
+  c.place('park', 7, 31);
+  c.place('fire', 14, 31);
+  c.place('clinic', 24, 31);
+  c.place('school', 8, 28);
+  const west = c.place('metrostation', 19, 28)!, east = c.place('metrostation', 32, 28)!;
+  if (metro) {
+   s.lines = [{ id: 1, name: '', color: 0, mode: 'metro', stops: [west.id, east.id], vehicles: 4 }];
+   s.tunnels = Array.from({ length: 14 }, (_, x) => 28*N+19+x);
+  }
+  const home = c.place('home', 20, 31, 0, 0, { w: 2, d: 2, floors: 2 })!;
+  home.occ = .99;
+  const shop = c.place('shop', 17, 27, 0, 0, { w: 2, d: 2, floors: 2 })!;
+  for (let x = 31; x < 63; x += 2) {
+   const tower = c.place('highrise', x, 31, 0, 0, { w: 2, d: 2, floors: 8 })!;
+   tower.occ = 1;
+   tower.wealth = 'poor';
+  }
+  s.day = 360;
+  s.demand.r = 1;
+  const { analysis } = step(c, s), { filled, jobs } = analysis.traffic.employment;
+  assert.ok(targetOcc(home, analysis, s) < .99 && analysis.happiness[31*N+20] >= .55);
+  assert.equal(filled.get(shop.id) === jobs, metro);
+  return home.occ;
+ };
+ assert.ok(run(false) > .99);
+ assert.equal(run(true), .99);
+});
+
 test('the new map reaches the edge and does not shrink over a year', () => {
  for (const make of [() => createDemo(), () => createDemo(true)]) assert.ok(analyze(make()).gates > 0);
  // A guided new city: plant, a street and homes / jobs along the avenue.
