@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ZONE_OF, type Zone } from '../src/core';
+import { City, ZONE_OF, type Zone } from '../src/core';
 import { BASE_TAX, newState, analyze, census, computeDemand, demandOf, openDemo, step, targetOcc, type SimState } from '../src/sim';
 import { applyEdit } from '../src/edits';
 import { SimHost, type FromHost } from '../src/simhost';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { RES_TAX_KEYS, bizRate, blendedRes, indTaxKeyOf, setIndRate, setMaster, setResRate, type Taxes } from '../src/taxes';
 import { resTaxRate, setWealthTier } from '../src/wealth';
-import { ECON } from '../src/wages';
+import { ECON, residentialTaxCoefficient } from '../src/wages';
 import { ledgerReport } from '../src/ledger';
 
 const base: Taxes = { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX };
@@ -19,8 +19,7 @@ test('the ledger shows effective household rates, including the wealth multiplie
 });
 
 test('the city-size ramp raises residential taxes only between small and established cities', () => {
- const city = openDemo(), sim = newState();
- const tax = (pop: number) => analyze(city, { ...sim, pop }).econ.stats.taxR;
+ const tax = residentialTaxCoefficient;
  const small = tax(0), rising = tax(1000), established = tax(1200);
  assert.equal(tax(800), small);
  assert.ok(small < rising && rising < established);
@@ -33,6 +32,23 @@ const run = (taxes: Taxes, days = 20) => {
  for (let d = 0; d < days; d++) step(city, sim);
  return { city, sim };
 };
+
+test('demolishing homes changes the residential tax rate for the next day’s books', () => {
+ const city = new City(32), sim = newState();
+ city.roads.fill(1, 16*32, 17*32);
+ const standing = city.place('home', 3, 17)!;
+ const towers = Array.from({ length: 8 }, (_, x) => city.place('highrise', 2*x, 14, 0, 0, { w: 2, d: 2, floors: 8 })!);
+ sim.pop = census(city).pop;
+ assert.ok(sim.pop >= 1200);
+ const full = analyze(city, sim).econ.homes.get(standing.id)!;
+ assert.equal(full.tax, full.income*resTaxRate(sim.taxes, 'mid', .0075));
+ for (const tower of towers) assert.equal(applyEdit(city, sim, { t: 'erase', id: tower.id }).ok, true);
+ assert.ok(census(city).pop <= 800 && sim.pop >= 1200);
+ const { analysis } = step(city, sim);
+ const home = analysis.econ.homes.get(standing.id)!;
+ assert.equal(home.tax, home.income*resTaxRate(sim.taxes, 'mid', ECON.resTax));
+ assert.equal(sim.book.r, home.tax);
+});
 
 test('master sliders move every sub-rate; matching sub-rates fold back into the master', () => {
  let t = setIndRate(base, 'farm', 4);

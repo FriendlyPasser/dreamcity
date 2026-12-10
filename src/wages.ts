@@ -7,7 +7,7 @@
 //   price), wages and tax (a share of value added: turnover − stock). Profit over the wage bill (margin) moves where occupancy
 //   settles (sim targetOcc): a good business fills up and may add floors, a losing one slowly empties down to PROFIT.floor and
 //   no further (it never closes on its losses alone).
-import { ZONE_OF, housesPeople, offersJobs, uses, type City } from './core';
+import { ZONE_OF, housesPeople, offersJobs, residentsOf, uses, type City } from './core';
 import { CHAINS, type Chains } from './chains';
 import { importShare, shelfPrice, tradePrice, type ChainBalance } from './goods';
 import { buildingAccess, type Employment } from './traffic';
@@ -36,6 +36,11 @@ export const ECON = {
 } as const;
 export const residentialTaxCoefficient = (pop = 0) => ECON.resTax + .0015 * Math.min(1, Math.max(0, (pop-800)/400));
 export const residentialTaxRate = (taxes: Taxes, tier: ReturnType<typeof wealthTierOf>, pop = 0) => resTaxRate(taxes, tier, residentialTaxCoefficient(pop));
+export function residentialTaxPopulation(city: City) {
+ let pop = 0;
+ for (const b of city.buildings.values()) if (!b.wild && housesPeople(ZONE_OF[b.kind])) pop += residentsOf(b);
+ return pop;
+}
 // margin = profit / the business's wage bill at its occupancy. A margin of +1 lifts the occupancy target by gain, −1 lowers it
 // by loss, never below floor because of losses (other causes may still pull it lower).
 export const PROFIT = { gain: .15, loss: .5, floor: .25, step: .25 } as const;

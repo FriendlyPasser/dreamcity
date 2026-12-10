@@ -31,7 +31,7 @@ import { roadSpec, isLevel, motorRoad } from './roads';
 import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, settledTransitFares, countTransitDay, noTransitBook, tramQuiet, recordLineRiders, type BusLine, type TransitPlan, type TransitBook } from './transit';
 import { City, createDemo, ZONE_OF, SERVICE_KINDS, TERRACE1, TERRACE2, roadConnected, housesPeople, offersJobs, isIndustry, isService, uses, occOf, jobsOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
-import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, residentialTaxCoefficient, noEcon, type Economy, type EconStats } from './wages';
+import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, residentialTaxCoefficient, residentialTaxPopulation, noEcon, type Economy, type EconStats } from './wages';
 import { commutePenalty, computeSatisfaction, noPopFlow, recordMoveOut, worstNeed, type NeedScores, type PopFlow } from './people';
 import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, readAge, serviceDemandOf, settleAnnualAge, workersOf, type AnnualPopStats } from './age';
 import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity, type ActiveLoan, type AusterityState } from './loans';
@@ -977,7 +977,8 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  // Freight estimates guide commuters' routes. The harvest and shipments use the workers who actually got there.
  const staffed = staffing(city, traffic.employment.filled);
  const prevBooks = chainCache?.chainBooks, prevAfford = chainCache?.affordability;
- const policies = chainCache ? [taxes.c, residentialTaxCoefficient(s.pop), ...IND_TAX_KEYS.map(k => indRate(taxes, k)), ...RES_TAX_KEYS.map(k => resRate(taxes, k)), ...FUNDING_KEYS.map(k => funding[k])].join('|') : '';
+ const taxPop = residentialTaxPopulation(city);
+ const policies = chainCache ? [taxes.c, residentialTaxCoefficient(taxPop), ...IND_TAX_KEYS.map(k => indRate(taxes, k)), ...RES_TAX_KEYS.map(k => resRate(taxes, k)), ...FUNDING_KEYS.map(k => funding[k])].join('|') : '';
  let bal: Chains<ChainBalance>, econ: Economy, touristTax: number, airPremium: number;
  if (prevBooks && prevChains?.first === first && prevBooks.plan === plan && prevBooks.tourists === visitors.tourists
     && prevBooks.policies === policies && changes?.homesMatch && samePayroll(prevBooks.traffic, traffic)) {
@@ -986,7 +987,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   const available = staffed
    ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads, received.stock, staffed)
    : first;
-  const budgets = homeBudgets(city, traffic.employment, available, taxes, funding.childcare, s.pop);
+  const budgets = homeBudgets(city, traffic.employment, available, taxes, funding.childcare, taxPop);
   bal = available;
   if (budgets.afford.size) {
    bal = prevAfford?.first === available && sameAffordability(budgets.afford, prevAfford.shares) ? prevAfford.balance
