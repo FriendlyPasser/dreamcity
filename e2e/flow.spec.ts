@@ -365,13 +365,16 @@ test('公交：路边建两个站，连成线路开通，街上跑起公交车�
 });
 test('情景提示：上一条关闭后，下一条不会立刻接手', async ({ page, game }) => {
  await game.boot({ welcome: true });
+ await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
  await page.click('#start-new');
- await game.dc(d => {
-  d.act({ t: 'road', a: { x: 102, y: 102 }, b: { x: 108, y: 102 }, level: 1 });
-  d.act({ t: 'service', kind: 'utility', p: { x: 102, y: 103 } });
-  d.act({ t: 'zone', z: 1, a: { x: 103, y: 100 }, b: { x: 107, y: 101 } });
- });
- await page.click('[data-speed="1"]');
+ await expect.poll(() => game.dc(d => d.hints().inDemo)).toBe(false);
+ const edits = await game.dc(d => [
+  d.act({ t: 'road', a: { x: 102, y: 102 }, b: { x: 108, y: 102 }, level: 1 }),
+  d.act({ t: 'service', kind: 'utility', p: { x: 102, y: 103 } }),
+  d.act({ t: 'zone', z: 1, a: { x: 103, y: 100 }, b: { x: 107, y: 101 } }),
+ ]);
+ for (const edit of edits) expect(edit.ok, edit.msg).toBe(true);
+ await game.settled();
  await expect.poll(() => game.dc(d => d.hints().active), { timeout: 15_000 }).toBe('outside');
  await expect(page.locator('#guide-title')).toHaveText('道路要连着城外');
  await game.dc(d => {
