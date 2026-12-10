@@ -1432,18 +1432,10 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  // New buildings only move in while the plants have spare capacity.
  const lots: number[][] = [[], [], [], [], [], [], [], [], [], []];
  for (let i = 0; i < n*n; i++) if (lotOpen(city, a, i)) lots[city.zones[i]].push(i);
- for (const z of [1, 2, 3, 4, 5, 6, 7, 8, 9] as const) {
-  let dem = demandOf(s.demand, z);
-  if (!lots[z].length) continue;
-  if (dem <= GROW_MIN_DEMAND) {
-   if (z!==2 || !a.shopping.shortHomes.size) continue;
-   const sites = soldOutShopSites(city, a);
-   lots[z] = lots[z].filter(i => sites.has(i));
-   if (!lots[z].length) continue;
-   dem = DEMAND.base.c;
-  }
+ const growLots = (z: keyof typeof GROW_KIND, candidates: number[], dem: number) => {
+  if (!candidates.length || dem <= GROW_MIN_DEMAND) return;
   for (let t = 0, tries = Math.ceil(dem*3); t < tries; t++) {
-   const i = lots[z][Math.floor(rand(s)*lots[z].length)], x = i%n, y = (i/n)|0;
+   const i = candidates[Math.floor(rand(s)*candidates.length)], x = i%n, y = (i/n)|0;
    if (rand(s) > dem*(z===8 ? 1 : .45+a.landValue[i])) continue;
    // Bigger lots first most of the time; a lone tile sometimes becomes a small garden.
    const start = rand(s) < .55 ? 0 : Math.floor(rand(s)*FOOTPRINTS.length);
@@ -1460,6 +1452,15 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
     break;
    }
   }
+ };
+ for (const z of [1, 2, 3, 4, 5, 6, 7, 8, 9] as const) {
+  const dem = demandOf(s.demand, z), candidates = lots[z];
+  if (z===2 && candidates.length && a.shopping.shortHomes.size) {
+   const sites = soldOutShopSites(city, a), local: number[] = [], other: number[] = [];
+   for (const i of candidates) (sites.has(i) ? local : other).push(i);
+   growLots(z, local, Math.max(DEMAND.base.c, dem));
+   growLots(z, other, dem);
+  } else growLots(z, candidates, dem);
  }
  // Occupancy drifts toward its target; long-empty buildings are abandoned and their lot frees up.
  // A home or shop abandoned on polluted land is reclaimed by nature: every tile of its footprint turns into a tree.

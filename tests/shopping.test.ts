@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, type Kind } from '../src/core';
-import { analyze, canAddFloor, chainSupply, newState, step, targetOcc } from '../src/sim';
+import { analyze, canAddFloor, chainSupply, GROW_MIN_DEMAND, newState, step, targetOcc } from '../src/sim';
 import { balanceChains } from '../src/chains';
 import { roadAccess, roadComponents } from '../src/traffic';
 import { addShoppingFlow, retailRoutes, shoppingCatchment, SHOPPING, type ShoppingTrip } from '../src/shopping';
@@ -15,6 +15,22 @@ function street() {
  const balance = () => balanceChains(city, roadComponents(city), roadAccess(city, 3), () => true, true);
  return { city, state, place, balance };
 }
+
+test('sold-out catchment growth does not slow when citywide commercial demand crosses the threshold', () => {
+ const openings = [GROW_MIN_DEMAND-.001, GROW_MIN_DEMAND+.001].map(c => {
+  const { city, state, place } = street();
+  place('utility', 4);
+  place('shop', 9);
+  const home = place('highrise', 10, 8);
+  for (const i of [21*64+12, 21*64+13, 22*64+12, 22*64+13]) city.zones[i] = 2;
+  state.demand = { r: 0, c, i: 0 };
+  state.rng = 97;
+  assert.ok(analyze(city, state).shopping.shortHomes.has(home.id));
+  return step(city, state).grown.filter(b => b.kind === 'shop').map(b => [b.x, b.y]);
+ });
+ assert.ok(openings[0].length > 0);
+ assert.deepEqual(openings[1], openings[0]);
+});
 
 test('retail reaches nearby homes, not distant homes even on the same road network', () => {
  const { city, state, place, balance } = street();
