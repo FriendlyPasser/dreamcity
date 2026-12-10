@@ -442,12 +442,13 @@ class FinalCommutes {
 class UnmodeledCommutes {
  private readonly missing = new Map<number, number>();
  private readonly charges: PathPrice[] = [];
- constructor(private readonly modeledCars: Uint8Array, private readonly modeledFlow: Float32Array, private readonly cost: Float32Array) {}
- add(home: Home, people: number, route: Route, tiles?: Uint32Array, trip?: Trip & { minutes: number }) {
+ constructor(private readonly modeledCars: Uint8Array, private readonly modeledPublicCars: Uint8Array | undefined, private readonly modeledFlow: Float32Array, private readonly cost: Float32Array) {}
+ add(home: Home, people: number, route: Route, tiles?: Uint32Array, trip?: Trip & { minutes: number }, publicJob = false) {
+  const modeled = publicJob && this.modeledPublicCars ? this.modeledPublicCars : this.modeledCars;
   let charge: number[] | undefined;
   for (let x = home.routeAt; x >= 0; x = route.next[x]) {
    const i = tiles ? tiles[x] : x;
-   if (this.modeledCars[i]) continue;
+   if (modeled[i]) continue;
    if (trip) this.missing.set(i, (this.missing.get(i) ?? 0)+people);
    if (x !== home.routeAt) (charge ??= []).push(i);
   }
@@ -553,7 +554,7 @@ function groupWorkplaces(works: Work[]) {
 // A home claims one workplace per round, so a big home among many small shops needs many rounds: maxRounds caps that only for
 // the approximate congestion rounds, never for the final count (a cap there would call reachable open jobs "no job").
 // seats: bus lines with room (#57); commuters who board leave the road flow and the vehicle trips.
-function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Home[], works: Work[], { mixed, byTile, privateOnly, publicOnly, hasTech }: ReturnType<typeof groupWorkplaces>, comp: Int32Array, pass: { flow: Float32Array; modeledCars: Uint8Array } | null, scratch: RouteScratch, altScratch: () => RouteScratch, maxRounds = Infinity, seats: Seats | null = null, actual?: FinalCommutes, unmodeled?: UnmodeledCommutes, rides?: RidePrice[], stopWalks?: Map<number, Trip>, keeps?: ReadonlyMap<number, Keep[]>, keepRoutes?: KeepScratch) {
+function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Home[], works: Work[], { mixed, byTile, privateOnly, publicOnly, hasTech }: ReturnType<typeof groupWorkplaces>, comp: Int32Array, pass: { flow: Float32Array; modeledCars: Uint8Array; modeledPublicCars?: Uint8Array } | null, scratch: RouteScratch, altScratch: () => RouteScratch, maxRounds = Infinity, seats: Seats | null = null, actual?: FinalCommutes, unmodeled?: UnmodeledCommutes, rides?: RidePrice[], stopWalks?: Map<number, Trip>, keeps?: ReadonlyMap<number, Keep[]>, keepRoutes?: KeepScratch) {
  const tiles = graph.tiles, bucketed = scratch.heap instanceof CostBuckets;
  const routeCost = routeCosts(graph, cost, bucketed);
  for (const h of homes) {
@@ -588,10 +589,14 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
   const parking = Math.max(h.parking, w.parking);
   const distance = r.dist[h.routeAt], bus = seats?.board(h.a, s, t, distance, h.wealth, h.captive, parking), drive = t-(bus?.n ?? 0);
   if (pass) {
-   if (drive && !r.walk[h.routeAt]) for (let x = h.routeAt; x >= 0; x = r.next[x]) {
-    const i = tiles ? tiles[x] : x;
-    pass.flow[i] += drive;
-    pass.modeledCars[i] = 1;
+   if (drive && !r.walk[h.routeAt]) {
+    const publicCars = w.z >= PUBLIC_JOB ? pass.modeledPublicCars : undefined;
+    for (let x = h.routeAt; x >= 0; x = r.next[x]) {
+     const i = tiles ? tiles[x] : x;
+     pass.flow[i] += drive;
+     pass.modeledCars[i] = 1;
+     if (publicCars) publicCars[i] = 1;
+    }
    }
    return;
   }
@@ -610,7 +615,7 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
    const key = h.a*city.roads.length+s, walk = walks.get(key);
    if (walk) walk.n += drive; else walks.set(key, { from: h.a, to: s, n: drive });
    actual?.add(h, drive, r, tiles, undefined, workplace);
-   unmodeled?.add(h, drive, r, tiles);
+   unmodeled?.add(h, drive, r, tiles, undefined, w.z >= PUBLIC_JOB);
    return;
   }
   const key = h.a*city.roads.length+s;
@@ -618,7 +623,7 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
   if (trip) trip.n += drive;
   else trips.set(key, trip = { from: h.a, to: s, n: drive, minutes });
   actual?.add(h, drive, r, tiles, trip, workplace);
-  unmodeled?.add(h, drive, r, tiles, trip);
+  unmodeled?.add(h, drive, r, tiles, trip, w.z >= PUBLIC_JOB);
  };
  // Workers keep yesterday's workplaces first (#355); only the rest look for the nearest open job below.
  if (keeps && keepRoutes) for (const [s, list] of keeps) {
@@ -917,6 +922,7 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  };
  const cost = new Float32Array(N), flow = new Float32Array(N), bus = transit?.lines.some(l => l.ok) ? transit : null;
  const modeledCars = new Uint8Array(N);
+ const modeledPublicCars = workplaces.publicOnly.size ? new Uint8Array(N) : undefined;
  const visitorFlow = settleVisitors && visitors.length ? new Float32Array(N) : undefined;
  const visitorRound = visitorFlow && new Float32Array(N);
  const { lane, ramp } = pricingRoads(city, transit);
@@ -927,7 +933,7 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  for (let r = 1; r <= rounds; r++) {
   const round = new Float32Array(N);
   const seats = bus ? new Seats(bus, cost, city.roads, fare, false) : null;
-  const pass = allocate(city, graph, cost, homes, works, workplaces, comp, { flow: round, modeledCars }, scratch, altScratch, FLOW_ALLOC_ROUNDS, seats);
+  const pass = allocate(city, graph, cost, homes, works, workplaces, comp, { flow: round, modeledCars, modeledPublicCars }, scratch, altScratch, FLOW_ALLOC_ROUNDS, seats);
   capped ||= pass.capped;
   if (visitorRound && visitorFlow) {
    visitorRound.fill(0);
@@ -943,7 +949,7 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  const rides: RidePrice[] | undefined = bus && (reuse || capped || settleVisitors) ? [] : undefined;
  const actual = reuse || settleVisitors ? new FinalCommutes(reuse && base ? flow.slice() : flow, rides) : undefined;
  // A capped pass may miss whole approaches. Keep the MSA on links it did model.
- const unmodeled = capped ? new UnmodeledCommutes(modeledCars, flow, cost) : undefined, seats = bus ? new Seats(bus, cost, city.roads, fare) : null;
+ const unmodeled = capped ? new UnmodeledCommutes(modeledCars, modeledPublicCars, flow, cost) : undefined, seats = bus ? new Seats(bus, cost, city.roads, fare) : null;
  const stopWalks = new Map<number, Trip>();
  const final = allocate(city, graph, cost, homes, works, workplaces, comp, null, scratch, altScratch, Infinity, seats, actual, unmodeled, rides, stopWalks, keep, keepRoutes);
  const residentRiders = seats?.total ?? 0, residentTransfers = seats?.transfers ?? 0;

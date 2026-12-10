@@ -9,7 +9,7 @@ import { analyze, census, facilityJobs, newState, SERVICE_LOAD, SERVICES, step }
 import { moveWithin, rankOpenings, type Opening } from '../src/moves';
 import { decodeSaveFile, encodeSaveFile, readSave, toStored } from '../src/savefile';
 import { WAGE } from '../src/wages';
-import { QUALIFIED_PUBLIC_JOB } from '../src/publicwork';
+import { PUBLIC_JOB, QUALIFIED_PUBLIC_JOB } from '../src/publicwork';
 import { ledgerReport } from '../src/ledger';
 import { formatBuildingCard, inspectBuilding } from '../src/inspect';
 
@@ -88,6 +88,20 @@ test('public posts can hire on a road network without private vacancies', () => 
  assert.ok(a.traffic.employment.filled.get(shop.id)! > 0);
  assert.equal(a.publicStaff.get(westUtility.id)?.filled, 0);
  assert.ok(a.publicStaff.get(southUtility.id)!.filled > 0);
+});
+
+test('public commutes add road load even when private hiring uses every estimate round', () => {
+ const c = new City(N);
+ road(c, 0, 20, N-1, 20);
+ const home = put(c, 'home', 2, 18);
+ home.age = [0, 1, 0];
+ for (let x = 6; x <= 54; x += 2) put(c, 'shop', x, 21);
+ const utility = put(c, 'utility', 58, 21);
+ const posts = new Map([[utility.id, { id: utility.id, z: PUBLIC_JOB, jobs: 10, road: 20*N+58 }]]);
+ const traffic = computeTraffic(c, roadAccess(c, 3), () => 100, 3, () => 1, undefined,
+  undefined, undefined, [], undefined, undefined, undefined, undefined, posts);
+ assert.equal(traffic.employment.filled.get(utility.id), 10);
+ assert.equal(traffic.flow[20*N+5], 34);
 });
 
 test('a budget cut to zero posts leaves the nursery and library at half staffing capacity', () => {
