@@ -8,6 +8,7 @@ import { iso, uniso, WATER, isRoadRamp, surfaceElev, type City, type Building } 
 import { findPath, RAMP_PENALTY, type StreetTrips, type Traffic, type Trip } from './traffic';
 import { motorRoad, roadSpec } from './roads';
 import { rawTruckPosition, type RawTruck } from './rawfreight';
+import { cargoAt, fleetEndOfDay, fleetReturning, type FleetTrip } from './fleet';
 import { INK, faces, STATION_RAIL } from './art';
 import type { TransitPlan } from './transit';
 import { cultureOpen } from './neighborhood';
@@ -18,15 +19,15 @@ import type { ShoppingTrip } from './shopping';
 import { shopNames } from './names';
 // bus (#57): the line it runs and the path indices of its stops; it pauses at each and turns round at the ends.
 // tram (#108 step 2): a bus mover that runs on rails: down the middle, never slowed by the cars, drawn as a two-car tram.
-type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; blocked?: number; commute?: boolean; visitor?: boolean; shop?: string; van?: boolean; truck?: boolean; returning?: boolean; garbage?: boolean; bus?: { line: number; name: string; stops: number[]; key: string; lineIndex: number; back: boolean; tram?: boolean; ferry?: boolean; metro?: boolean } };
+type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; blocked?: number; commute?: boolean; visitor?: boolean; shop?: string; van?: boolean; truck?: boolean; returning?: boolean; delivery?: boolean; loaded?: boolean; garbage?: boolean; bus?: { line: number; name: string; stops: number[]; key: string; lineIndex: number; back: boolean; tram?: boolean; ferry?: boolean; metro?: boolean } };
 type SurfaceTransit = { x:number; y:number; z?:number; alongX:boolean; forward:boolean; color:number; tram:boolean; load?:number; alpha?:number; subject:VehicleSubject };
-type DeliveryFrame = { trucks: readonly RawTruck[]; day: number; dayMs: number };
+type DeliveryFrame = { trucks: readonly RawTruck[]; fleet?: readonly FleetTrip[]; flow?: Float32Array; lanes?: ReadonlySet<number>; day: number; dayMs: number };
 export type StreetViewport = { x: number; y: number; zoom: number; width: number; height: number };
 const CAR_COLORS = [0xf5b3c1, 0xa3dabd, 0xb2c4f4, 0xf7d68a, 0xcdbbf2, 0xfdfaf2, 0xdf8a86];
 const roadMover = (m: Mover) => !m.walker && !m.bus?.tram && !m.bus?.ferry && !m.bus?.metro;
 const moverAlpha = (m: Mover) => {
  const blocked = Math.min(1, Math.max(0, 7-(m.blocked ?? 0)));
- return m.bus ? blocked : blocked*tripEndAlpha(m.pos,m.path.length-1,!!m.truck,!!m.returning);
+ return m.bus ? blocked : blocked*tripEndAlpha(m.pos,m.path.length-1,!!m.truck&&!m.delivery,!!m.returning);
 };
 const SHIRTS = [0xdf8a86, 0x8496c4, 0x76b094, 0xeabf6c, 0xa894cc];
 // Trucks drawn: one per TRUCKS_PER_DRAWN trucks a day, at most MAX_TRUCKS.
@@ -60,7 +61,7 @@ export function planeVisit(b: Pick<Building,'id'|'x'|'y'>, time: number) {
 export class Vehicles {
  private movers: Mover[] = [];
  private rawMovers = new Map<number, { truck: RawTruck; mover: Mover }>();
- private rawReturns: { truck: RawTruck; mover: Mover }[] = [];
+ private fleetMovers = new Map<number,Mover>();
  private rawFleet: readonly RawTruck[] | undefined;
  private rawDay = -1;
  private rawFraction = 0;
@@ -93,9 +94,9 @@ export class Vehicles {
  night = 0;
  underground = false;
  constructor(private g: Graphics, private trainG?: Graphics, private metroG?: Graphics, private viewport?: () => StreetViewport | undefined) {}
- get count() { return this.movers.length+this.rawMovers.size+this.rawReturns.length; }
+ get count() { return this.movers.length+this.rawMovers.size+this.fleetMovers.size; }
  get pathStats() { return { hits: this.pathHits, misses: this.pathMisses, size: this.paths.size }; }
- clear() { this.railTime = 0; this.railCars = []; this.aircraft = []; this.movers = []; this.rawMovers.clear(); this.rawReturns = []; this.rawFleet = undefined; this.rawDay = -1; this.rawFraction = 0; this.walkers = []; this.arrivalWalkers = []; this.stationVisits.clear(); this.surfaceTransit = []; this.followSubjects = []; this.queue = undefined; this.source = null; this.street = undefined; this.period = undefined; this.rand = streetRandom(1); this.paths.clear(); this.pathHits = 0; this.pathMisses = 0; this.g.clear(); this.trainG?.clear(); this.metroG?.clear(); }
+ clear() { this.railTime = 0; this.railCars = []; this.aircraft = []; this.movers = []; this.rawMovers.clear(); this.fleetMovers.clear(); this.rawFleet = undefined; this.rawDay = -1; this.rawFraction = 0; this.walkers = []; this.arrivalWalkers = []; this.stationVisits.clear(); this.surfaceTransit = []; this.followSubjects = []; this.queue = undefined; this.source = null; this.street = undefined; this.period = undefined; this.rand = streetRandom(1); this.paths.clear(); this.pathHits = 0; this.pathMisses = 0; this.g.clear(); this.trainG?.clear(); this.metroG?.clear(); }
  private pathBetween(city: City, cost: Float32Array, from: number, to: number, walk = false) {
   const pair = from * city.size * city.size + to, key = walk ? -pair-1 : pair;
   if (this.paths.has(key)) { this.pathHits++; return this.paths.get(key)!; }
@@ -116,7 +117,7 @@ export class Vehicles {
  get vans() { return this.movers.filter(m => m.van).length; }
  get garbageTrucks() { return this.movers.filter(m => m.garbage).length; }
  get trucks() { return this.freightTrucks+this.garbageTrucks; }
- private get freightTrucks() { return this.movers.filter(m => m.truck && !m.garbage).length+this.rawMovers.size+this.rawReturns.length; }
+ private get freightTrucks() { return this.movers.filter(m => m.truck && !m.garbage).length+this.rawMovers.size+this.fleetMovers.size; }
  get buses() { return this.movers.filter(m => m.bus && !m.bus.tram && !m.bus.ferry && !m.bus.metro).length; }
  get ferries() { return this.movers.filter(m => m.bus?.ferry).length; }
  get trains() { return this.railCars.length; }
@@ -134,46 +135,47 @@ export class Vehicles {
   }
   return out;
  }
- private updateRawTrucks(city: City, dt: number, pace: number, frame?: DeliveryFrame) {
+ private updateRawTrucks(city: City, dt: number, frame?: DeliveryFrame) {
   if (!frame) return;
-  if (pace > 0 && dt > 0 && this.rawReturns.length) this.rawReturns = this.rawReturns.filter(({truck,mover}) => {
-   const pos = rawTruckPosition(city,truck,dt*pace*.65);
-   if (pos === truck.position || pos >= truck.path.length-1) return false;
-   mover.pos = truck.position = pos;
-   return true;
-  });
-  const elapsed = frame.day-this.rawDay;
   if (frame.day !== this.rawDay) { this.rawDay = frame.day; this.rawFraction = 0; }
-  else this.rawFraction = Math.min(1, this.rawFraction+dt*1000/frame.dayMs);
-  if (this.rawFleet !== frame.trucks) {
-   const active = new Set(frame.trucks.map(t => t.id));
-   for (const [id,{truck,mover}] of this.rawMovers) {
-    if (active.has(id) || elapsed <= 0 || truck.path.length < 2 || !city.buildings.has(truck.factory) ||
-        rawTruckPosition(city,truck,elapsed) < truck.path.length-1) continue;
-    const path = [...truck.path].reverse();
-    mover.path = path; mover.pos = 0; mover.returning = true;
-    this.rawReturns.push({truck:{...truck,path,position:0},mover});
-   }
-   const next = new Map<number, { truck: RawTruck; mover: Mover }>();
-   const spots = MAX_TRUCKS-this.rawReturns.length-this.movers.filter(m => m.truck && !m.garbage).length;
-   const keep = frame.trucks.filter(t => this.rawMovers.has(t.id));
-   for (const t of [...keep,...visibleRawTrucks(frame.trucks)]) {
-    if (next.size >= spots) break;
-    if (next.has(t.id)) continue;
-    const m = this.rawMovers.get(t.id)?.mover ?? { path: t.path, pos: t.position, speed: 0, wait: 0, truck: true, walker: false, color: TRUCK_COLORS[t.id%TRUCK_COLORS.length] };
-    m.path = t.path;
-    next.set(t.id, { truck: t, mover: m });
-   }
-   this.rawMovers = next;
-   this.rawFleet = frame.trucks;
+  else this.rawFraction = Math.min(1,this.rawFraction+dt*1000/frame.dayMs);
+  const fleet = frame.fleet ?? [], ambient = this.movers.filter(m=>m.truck&&!m.garbage);
+  let remove = Math.max(0,ambient.length+Math.min(MAX_TRUCKS,fleet.length)-MAX_TRUCKS);
+  if (remove) this.movers=this.movers.filter(m=>{
+   if (remove<=0 || !m.truck || m.garbage) return true;
+   this.queue?.leave(m); remove--; return false;
+  });
+  const spots = MAX_TRUCKS-this.movers.filter(m=>m.truck&&!m.garbage).length;
+  const nextFleet=new Map<number,Mover>();
+  const display=(id:number,path:number[],position:number):Mover=>({path,pos:position,speed:0,wait:0,truck:true,walker:false,delivery:true,color:TRUCK_COLORS[id%TRUCK_COLORS.length]});
+  for (const t of fleet) {
+   if (nextFleet.size>=spots) break;
+   const mover=this.fleetMovers.get(t.id) ?? display(t.id,t.path,t.position);
+   const pos=fleetEndOfDay(city,t,{flow:frame.flow,lanes:frame.lanes},this.rawFraction);
+   mover.path=t.path; mover.pos=pos;
+   mover.returning=fleetReturning(t,pos); mover.loaded=cargoAt(t,pos)>0;
+   nextFleet.set(t.id,mover);
   }
-  for (const { truck, mover } of this.rawMovers.values()) mover.pos = rawTruckPosition(city, truck, this.rawFraction);
+  this.fleetMovers=nextFleet;
+  if (this.rawFleet !== frame.trucks || this.rawMovers.size>spots-nextFleet.size || this.rawMovers.size<Math.min(frame.trucks.length,spots-nextFleet.size)) {
+   const next=new Map<number,{truck:RawTruck;mover:Mover}>();
+   const keep=frame.trucks.filter(t=>this.rawMovers.has(t.id));
+   for (const t of [...keep,...visibleRawTrucks(frame.trucks)]) {
+    if (next.size>=spots-nextFleet.size) break;
+    if (next.has(t.id)) continue;
+    const mover=this.rawMovers.get(t.id)?.mover ?? display(t.id,t.path,t.position);
+    mover.path=t.path;
+    next.set(t.id,{truck:t,mover});
+   }
+   this.rawMovers=next; this.rawFleet=frame.trucks;
+  }
+  for (const {truck,mover} of this.rawMovers.values()) mover.pos=rawTruckPosition(city,truck,this.rawFraction);
  }
  // dt in seconds; pace 0 pauses the ambient movers. Raw deliveries follow the simulation's day clock.
  update(city: City, traffic: Traffic | null, dt: number, pace: number, moves: Trip[] = [], transit?: TransitPlan, freight?: { trips: Trip[] }, garbage: GarbageTrip[] = [], facing: Facing = 0, time = .5, deliveries?: DeliveryFrame, street?: StreetTrips, arrivals?: StationArrivals, reduced = false, shopping: readonly ShoppingTrip[] = []) {
   this.lastSize = city.size;
   this.transit = transit;
-  this.updateRawTrucks(city, dt, pace, deliveries);
+  this.updateRawTrucks(city, dt, deliveries);
   const sourceChanged = traffic !== this.source || street !== this.street;
   if (sourceChanged) {
    this.source = traffic; this.street = street; this.paths.clear();
@@ -246,7 +248,7 @@ export class Vehicles {
   // Trucks: weighted by directed freight trips, one more per frame while short of the day's share.
   if (pace > 0 && traffic && freight?.trips.length) {
    const total = freight.trips.reduce((a, t) => a+t.n, 0);
-   const rawCount = this.rawMovers.size+this.rawReturns.length;
+   const rawCount = this.rawMovers.size+this.fleetMovers.size;
    const want = Math.min(MAX_TRUCKS, rawCount+Math.ceil(total/TRUCKS_PER_DRAWN));
    if (this.freightTrucks < want) {
     const trips = freight.trips; let r = this.rand()*total, t = trips[0];
@@ -345,7 +347,7 @@ export class Vehicles {
  }
  redraw(city: City, n: number, facing: Facing) {
   const g = this.g, worldIso=project(facing), point=(x:number,y:number)=>facing?viewTile(x,y,facing):{x,y}; g.clear();this.metroG?.clear();if(this.metroG)this.metroG.visible=this.underground;
-  const displayed = this.movers.concat([...this.rawMovers.values(),...this.rawReturns].map(t => t.mover).filter(m => motorRoad(city.roads[m.path[Math.floor(m.pos)]])));
+  const displayed = this.movers.concat([...this.rawMovers.values()].map(t=>t.mover),[...this.fleetMovers.values()]).filter(m=>!m.delivery||motorRoad(city.roads[m.path[Math.floor(m.pos)]]));
   const placed = displayed.map(m => {
    const k = Math.floor(m.pos), f = m.pos-k, a = m.path[k], b = m.path[k+1] ?? a;
    const from = k > 0 && k === m.path.length-1 ? m.path[k-1] : a;
@@ -384,7 +386,7 @@ export class Vehicles {
      this.surfaceTransit.push({x,y,z,alongX,forward,color:m.color,tram:!!m.bus.tram,load:runs ? riders/(runs*capacity) : 0,alpha,subject});continue;
     }
    }
-   if(m.truck) this.followSubjects.push({id:m,kind:m.garbage?'garbage':'truck',x,y,z,returning:!!m.returning});
+   if(m.truck) this.followSubjects.push({id:m,kind:m.garbage?'garbage':'truck',x,y,z,returning:!!m.returning,loaded:m.loaded});
    if(viewport && !inStreetViewport(worldIso(x,y,z),viewport)) continue;
    const p=point(x,y);
    if(this.night>.25 && alpha===1){
@@ -392,7 +394,7 @@ export class Vehicles {
     vehicleLights(g,p.x,p.y,alongX,forward,length,this.night,z);
    }
    if(m.bus)ferry(g,p.x,p.y,alongX,m.color);
-   else if(m.truck) truck(g,p.x,p.y,alongX,m.color,m.garbage,forward,z,alpha);
+   else if(m.truck) truck(g,p.x,p.y,alongX,m.color,m.garbage,forward,z,alpha,m.loaded!==false);
    else (m.van?van:car)(g,p.x,p.y,alongX,m.color,forward,z,alpha);
   }
  }
@@ -447,7 +449,7 @@ function van(g: Graphics, cx: number, cy: number, alongX: boolean, color: number
 }
 // A truck (#103 step 4): a long container in a soft colour behind a cream cab, a little larger than a van.
 const TRUCK_COLORS = [0xdf8a86, 0x8496c4, 0x76b094, 0xeabf6c, 0xe8a15a];
-function truck(g: Graphics, cx: number, cy: number, alongX: boolean, color: number, garbage = false, forward = true, zOff = 0, alpha = 1) {
+function truck(g: Graphics, cx: number, cy: number, alongX: boolean, color: number, garbage = false, forward = true, zOff = 0, alpha = 1, loaded = true) {
  const box = boxer(g, zOff, alpha), hx = alongX ? .4 : .14, hy = alongX ? .14 : .4;
  const s = iso(cx+.05, cy+.05, zOff); g.ellipse(s.x, s.y, 15, 6).fill({ color: 0x7a6258, alpha: .2*alpha });
  const part=(a:number,b:number,h:number,c:Faces)=>{
@@ -456,7 +458,7 @@ function truck(g: Graphics, cx: number, cy: number, alongX: boolean, color: numb
  };
  const cab=()=>part(.45,1,9,{top:0xfdfaf2,left:0xf3ead8,right:0xcfe3f7});
  if(!forward)cab();
- part(-1,.4,14,faces(color));
+ part(-1,.4,loaded ? 14 : 5,faces(color));
  if(forward)cab();
  if(garbage){garbageMark(g,cx,cy,zOff,alpha);part(-1,-.5,10,faces(0xd7d5c7));}
 }

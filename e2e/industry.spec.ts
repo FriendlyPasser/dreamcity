@@ -9,10 +9,12 @@ import { runToDay } from './monthstats';
 test('运料货车到厂前，建筑卡显示等待，厂内产量为零', async ({ page, game }) => {
   const city = new City(MAP_SIZE), sim = newState(7), y = 124;
   sim.cityName = '到货验收';
-  for (let x = 120; x <= 137; x++) city.roads[y*city.size+x] = 1;
+  for (let x = 120; x <= 155; x++) city.roads[y*city.size+x] = 1;
   city.place('highrise', 126, y-2, 0, 0, { w: 2, d: 2, floors: 4 });
   city.place('farm', 126, y+1, 0, 0, { w: 2, d: 2, floors: 1 });
-  const mill = city.place('factory', 132, y+1, 0, 0, { w: 2, d: 2, floors: 1 })!;
+  city.place('home', 152, y-2, 0, 0, { w: 2, d: 2, floors: 3 });
+  const mill = city.place('factory', 152, y+1, 0, 0, { w: 2, d: 2, floors: 1 })!;
+  step(city, sim);
   step(city, sim);
   await game.boot();
   await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
@@ -20,6 +22,7 @@ test('运料货车到厂前，建筑卡显示等待，厂内产量为零', async
   const text = encodeSaveFile({ city: city.serialize(), sim, savedAt: 1 });
   await page.locator('#import-file').setInputFiles({ name: 'raw-delivery.json', mimeType: 'application/json', buffer: Buffer.from(text) });
   await expect.poll(() => game.dc(d => d.sim.cityName)).toBe(sim.cityName);
+  await game.dc(d => d.setDayMs([Infinity, Infinity, Infinity, Infinity]));
   await game.tool('select');
   await game.look(mill.x+1, mill.y+1, 1.4);
   await game.clickTile(mill.x+1, mill.y+1);
@@ -27,8 +30,10 @@ test('运料货车到厂前，建筑卡显示等待，厂内产量为零', async
   await expect(delivery).toBeVisible();
   await expect(delivery).toContainText('等货车到厂');
   await expect(delivery).toContainText('已产 0');
+  await expect(delivery).toContainText(/🚚.*\d+ \/ \d+/);
   expect(await game.dc(d => d.sim.food.local)).toBe(0);
-  await expect.poll(() => game.dc(d => d.vehicleSpots.some((v: { kind: string; x: number }) => v.kind === 'truck' && v.x >= 126 && v.x <= 128.5))).toBe(true);
+  await game.look(139, y, .7);
+  await expect.poll(() => game.dc(d => d.vehicleSpots.some((v: { kind: string; x: number; y: number }) => v.kind === 'truck' && v.x >= 126 && v.x <= 129.5 && Math.floor(v.y) === 124))).toBe(true);
   await runToDay(page, 4);
   await expect.poll(() => game.dc(d => d.sim.food.local)).toBeGreaterThan(0);
   await expect(delivery).toContainText(/已产 [1-9]/);

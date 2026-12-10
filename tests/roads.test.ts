@@ -50,6 +50,7 @@ test('road levels: an old (version 6) save loads as all 街道 and keeps running
  old.city = { ...old.city, roads: Array.from(old.city.roads) as unknown as Uint8Array };
  const g = readSave(old), { city } = loadCity(g, 0);
  s.rawFreight = newState().rawFreight;
+ s.workshopFleet = newState().workshopFleet;
  assert.ok(city.roads.every(v => v === 0 || v === 1), 'only 街道');
  assert.deepEqual(fingerprint(city, g.sim, 40), fingerprint(City.from(c.serialize()), s, 40));
  assert.ok(SAVE_VERSION >= 7);

@@ -112,7 +112,8 @@ test('only motor roads deliver raw material, and disconnected promenade district
  city.roads.fill(1, at(2), at(24));
  assert.equal(step(city, sim).analysis.food.share.get(home.id), 0);
  assert.equal(step(city, sim).analysis.food.share.get(home.id), 0);
- assert.ok(step(city, sim).analysis.food.share.get(home.id)! > 0);
+ const recovery = Array.from({ length: 10 }, () => step(city, sim).analysis.food.share.get(home.id) ?? 0);
+ assert.ok(recovery.some(share => share > 0), 'after reopening, the fleet delivers finished goods to the shop');
  assert.equal(cut.stats.imported, 0);
 });
 

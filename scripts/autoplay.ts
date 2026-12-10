@@ -93,6 +93,7 @@ export type AutoplayReport = {
  monthly?: { income: number; upkeep: number; happiness: number }[];
  yearly?: { movedIn: number; movedOut: number }[];
  medianHappiness?: number; homeOccupancy?: number; shopVacancy?: number;
+ fleetShort?: { factories: number; days: number; factoryDays: number };
 };
 
 function snapshotYear(city: City, sim: SimState, a: Analysis, lowCashMonths: number) {
@@ -177,6 +178,8 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
  let lowCashMonths = 0;
  const monthly: NonNullable<AutoplayReport['monthly']> = [], yearly: NonNullable<AutoplayReport['yearly']> = [];
  let movedIn = 0, movedOut = 0;
+ const shortFactories = new Set<number>();
+ let shortDays = 0, factoryDays = 0;
  let open = null as Stall | null, utilityShortDays = 0, failedEdits = 0, a: Analysis | undefined;
  let lastHappy: number | undefined, richStuckQuarters = 0, lastMood = snapshotMood(city, a);
  for (let d = 0; d < days; d++) {
@@ -196,6 +199,11 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
    else { failedEdits++; failures.push(`d${sim.day} ${JSON.stringify(r.edit)} ${res.msg ?? ''}`); }
   }
   a = step(city, sim).analysis;
+  let short = false;
+  for (const [id,status] of a.fleet ?? []) if (status.short) {
+   short = true; shortFactories.add(id); factoryDays++;
+  }
+  if (short) shortDays++;
   if (sim.day % 30 === 0 && sim.money < sim.lastUpkeep) lowCashMonths++;
   if (sim.day % 360 === 0) {
    years.push(snapshotYear(city, sim, a, lowCashMonths));
@@ -238,6 +246,7 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
   abandonedSeries, richStuckQuarters, years,
   monthly, yearly, medianHappiness: medianFloat(monthly.map(m => m.happiness)),
   homeOccupancy: housing ? residents/housing : 0, shopVacancy: retail ? 1-workers/retail : 0,
+  fleetShort: { factories: shortFactories.size, days: shortDays, factoryDays },
  };
 }
 
@@ -353,6 +362,7 @@ function formatReport(r: AutoplayReport, strategy: AutoBuildStrategy): string {
  const cover = r.cover ? ` 覆盖 学校${r.cover.school}% 诊所${r.cover.clinic}% 公园${r.cover.park}%` : '';
  lines.push(`结果 人口 ${r.pop}（${r.milestone}） 资金 ${r.money} 幸福 ${r.happiness} 空置 ${r.abandoned ?? '—'} 栋${cover} 缺水电 ${r.utilityShortDays} 天 失败 ${r.failedEdits} 次`);
  if (r.vacancyWhy) lines.push(r.vacancyWhy);
+ if (r.fleetShort) lines.push(`缺货车 ${r.fleetShort.factories} 栋 · ${r.fleetShort.days} 天 · ${r.fleetShort.factoryDays} 栋天`);
  lines.push(`停住 ${r.stalls.map(s => `${s.reason}@d${s.from}×${s.days}`).join('，') || '无'}`);
  for (const f of r.failures) lines.push(`失败 ${f}`);
  lines.push(`最长停住 ${r.worstStall ? `${r.worstStall.reason} ${r.worstStall.days} 天` : '无'}`);

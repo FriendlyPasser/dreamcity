@@ -174,9 +174,10 @@ export function freightFlow(city: City, bal: ChainBalance[], access: Int32Array,
    if (!r.retail && !r.raw && !r.proc) continue;
    const g = B.groups[B.group.get(id)!], b = city.buildings.get(id)!, a = at(b); if (a < 0) continue;
    const made = B.made.get(id) ?? 0;
-   if (made > 0) { procs.add(a); gate[a] += g.exported*made/g.local; }
-   if (r.retail) { const sold = B.sales.get(id) ?? 0, imported = sold*importShare(g); gate[a] += imported; inbound[a] += imported; local[a] += sold-imported; }
-   if (r.raw && g.raw > 0) gate[a] += g.rawOut*r.raw/g.raw;
+   if (made > 0 && !B.hauled) { procs.add(a); gate[a] += g.exported*made/g.local; }
+   if (r.retail) { const sold = B.sales.get(id) ?? 0, imported = sold*importShare(g); gate[a] += imported; inbound[a] += imported; if (!B.hauled) local[a] += sold-imported; }
+   const unpicked = g.raw-(g.rawPicked ?? 0);
+   if (r.raw && unpicked > 0) gate[a] += g.rawOut*Math.max(0,r.raw-(B.hauled?.supplied.get(id) ?? 0))/unpicked;
   }
  }
  const flow = raw.flow, trips = new Map<string, Trip>(), toProcs = tree(city, [...procs].sort((a, b) => a-b));

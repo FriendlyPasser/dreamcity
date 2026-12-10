@@ -204,12 +204,15 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
    if(holdHomes && housesPeople(z)){recordSkip(city,`zone:${z}`,{kind:'condition',code:'roomyHomes',have:Math.round(homeOccupancy(city)*100),need:ROOMY_HOMES*100});continue;}
    let best=-1,score=Infinity,customers=0;
    const unsafe=unsafeFor(z);
+   const suppliers=z===3 ? [...city.buildings.values()].filter(b=>b.kind==='farm'||b.kind==='forest') : [];
    for(let i=0;i<n*n;i++){
     const x=i%n,y=(i/n)|0;
     if(!available(x,y) || !available(x+1,y) || !available(x,y+1) || !available(x+1,y+1))continue;
     const patch=[i,i+1,i+n,i+n+1];
     if(patch.some(k=>reserved[k] || unsafe?.[k] || powered && a.coverage.utility[k]<=0))continue;
-    const d=distance(x+.5,y+.5),want=local ? localSites!.get(i) ?? 0 : shopCustomers(z,i);
+    const from=access[i], nearby=suppliers.filter(b=>from>=0 && access[b.y*n+b.x]>=0 && comp[from]===comp[access[b.y*n+b.x]]);
+    const d=distance(x+.5,y+.5),want=local ? localSites!.get(i) ?? 0 : nearby.length ?
+     -Math.min(...nearby.map(b=>Math.abs(x+.5-b.x-b.w/2)+Math.abs(y+.5-b.y-b.d/2)))+n*2 : shopCustomers(z,i);
     if(want>customers || want===customers && d<score){customers=want;score=d;best=i;}
    }
    if(best>=0 && (!(local || priority && rank===0) || customers>0))return {z,best};

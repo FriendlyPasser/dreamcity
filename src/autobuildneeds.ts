@@ -657,6 +657,27 @@ export function freightRelief(c: AutoCtx): Edit | 'save' | undefined {
  }
 }
 
+export function fleetRelief(c: AutoCtx): Edit | 'save' | undefined {
+ const shortage=[...(c.a.fleet ?? [])].filter(([,s])=>s.short && s.road>=0);
+ if (!shortage.length) return;
+ const comp=roadComponents(c.city,motorRoad);
+ for (const [,s] of shortage) {
+  const {road}=s, x=road%c.n,y=(road/c.n)|0;
+  const on=(i:number)=>comp[i]===comp[road] && Math.abs(i%c.n-x)+Math.abs(((i/c.n)|0)-y)<=12;
+  if (canUse(c.sim,'depot' as Unlock) && (buildingCounts(c.city).get('depot') ?? 0)<MAX_DEPOTS) {
+   const at=depotAt(c,true,on);
+   if (at && 't' in at) return at;
+   if (at) {
+    const siteFilter=(p:Point)=>{const r=c.access[p.y*c.n+p.x];return r>=0 && on(r);};
+    const depot=build(c,'depot',at.x,at.y,{coverHeal:true,unique:true,siteFilter});
+    if (depot) return depot;
+   }
+  }
+  const wider=avenue(c,false,on);
+  if (wider) return wider;
+ }
+}
+
 function catalogue(c: AutoCtx): Edit | 'save' | undefined {
  const have = buildingCounts(c.city);
  const want = new Map<string, number>(), at = centre(c);
@@ -874,7 +895,7 @@ function avenue(c: AutoCtx, forDepot = false, on: (i: number) => boolean = () =>
   return;
  }
  let worst = -1, cost = JAMMED, peak = 0;
- for (const i of c.roads) if (city.roads[i] === 1) {
+ for (const i of c.roads) if (city.roads[i] === 1 && on(i)) {
   if (a.traffic.cost[i] > peak) peak = a.traffic.cost[i];
   if (a.traffic.cost[i] > cost) { cost = a.traffic.cost[i]; worst = i; }
  }
@@ -1016,6 +1037,8 @@ export function facilities(c: AutoCtx): Edit | undefined {
  const retire = retireSuperseded(c); if (retire) return retire;
  const arterial = avenue(c); if (arterial) return arterial;
  if (isPowerHold(c)) return;
+ const fleet = fleetRelief(c);
+ if (fleet && fleet !== 'save') return fleet;
  if (shouldHealCoverage(c)) {
   const freight = freightRelief(c);
   if (freight && freight !== 'save') return freight;

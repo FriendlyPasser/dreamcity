@@ -84,10 +84,17 @@ test('finished freight leaves the workshop for the gate and local shops', () => 
  const factory = c.place('factory', 12, 21, 0, 0, { w: 2, d: 2, floors: 2 })!;
  const shop = c.place('shop', 18, 21, 0, 0, { w: 1, d: 1, floors: 1 })!;
  seedRawSupplies(c,s);
- const a = analyze(c,s);
  const access = roadAccess(c,3), from = access[factory.y*64+factory.x], to = access[shop.y*64+shop.x];
- assert.ok(a.freight.trips.some(t=>t.from===from && t.to===20*64));
- assert.ok(a.freight.trips.some(t=>t.from===from && t.to===to));
+ const destinations=new Set<number>();
+ for (let day=0;day<20;day++) {
+  step(c,s);
+  for (const t of s.workshopFleet.trips) if (t.factory===factory.id && t.cargo!=='raw') {
+   assert.equal(t.path[0],from);
+   destinations.add(t.path[t.drop]);
+  }
+ }
+ assert.ok(destinations.has(20*64));
+ assert.ok(destinations.has(to));
 });
 
 test('out-of-range households do not use up the inbound freight cap for nearby shoppers', () => {

@@ -70,7 +70,7 @@ function addMaterial(stock: Map<number, Materials>, factory: number, commodity: 
  stock.set(factory, materials);
 }
 
-export function rawInTransit(trucks: readonly RawTruck[]): ExtraRaw {
+export function rawInTransit(trucks: readonly RawTruck[]) {
  const waiting = new Map<number, Materials>();
  for (const truck of trucks) addMaterial(waiting, truck.factory, truck.commodity, truck.amount);
  return waiting;
@@ -139,7 +139,8 @@ export function sendRaw(city: City, received: ReturnType<typeof receiveRaw>, fir
   groupLocations(city, access, balance).forEach(({ sources, orders }, i) => {
    const g = balance.groups[i];
    if (!orders.length || !g.rawOrder) return;
-   const local = Math.min(g.raw, g.rawOrder), bought = g.rawIn/g.rawOrder;
+   const local = g.rawPicked === undefined ? Math.min(g.raw, g.rawOrder) : 0;
+   const bought = g.rawIn/((g.rawOrder-(g.rawPicked ?? 0)) || 1);
    const localShare = local/g.rawOrder, used = local/(g.raw || 1);
    sources.sort((a, b) => a.road-b.road);
    orders.sort((a, b) => a.road-b.road);
@@ -152,7 +153,7 @@ export function sendRaw(city: City, received: ReturnType<typeof receiveRaw>, fir
      left -= amount; want -= amount;
      if (left <= EPSILON) left = (sources[++at]?.amount ?? 0)*used;
     }
-    if (bought > 0 && ports.root[order.road] >= 0) send(id, order.factory, order.amount*bought, portPath(ports, order.road));
+    if (bought > 0 && ports.root[order.road] >= 0) send(id, order.factory, Math.max(0,order.amount-(balance.hauled?.picked.get(order.factory) ?? 0))*bought, portPath(ports, order.road));
    }
   });
  }

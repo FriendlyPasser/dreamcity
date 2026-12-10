@@ -142,20 +142,24 @@ test('a returning truck fades out in gridlock instead of restarting its delivery
  assert.ok(truck.returning);
 });
 
-test('raw returns preserve truck identity and share the freight drawing budget', () => {
+test('simulated returns preserve truck identity and share the freight drawing budget', () => {
  const {city,row,traffic} = straightStreet(), vehicles = new Vehicles(new Graphics());
  const factory = city.place('factory',3,21)!;
  const path = [row+1,row+2,row+3];
  const trucks = Array.from({length:MAX_TRUCKS},(_,i)=>({id:i+1,factory:factory.id,commodity:'food' as const,amount:20,path,position:.5}));
+ const fleet = [{id:1,owner:factory.id,factory:factory.id,target:0,cargo:'export' as const,commodity:'food' as const,amount:20,
+  path:[...path,row+2,row+1],position:.5,drop:2,loads:[{at:0,amount:20}],unloaded:false}];
  const freight = {trips:[{from:row+5,to:row+10,n:300}]};
- vehicles.update(city,traffic,0,1,[],undefined,freight,[],0,.5,{trucks,day:1,dayMs:500});
+ vehicles.update(city,traffic,0,1,[],undefined,freight,[],0,.5,{trucks,fleet,day:1,dayMs:500});
  assert.equal(vehicles.trucks,MAX_TRUCKS);
- const first = vehicles.followSubjects[0].id;
- vehicles.update(city,traffic,0,1,[],undefined,freight,[],0,.5,{trucks:[{...trucks[0],id:1000}],day:2,dayMs:500});
+ const first = vehicles['fleetMovers'].get(1)!;
+ assert.ok(vehicles.followSubjects.some(s=>s.id===first));
+ vehicles.update(city,traffic,0,1,[],undefined,freight,[],0,.5,{trucks,fleet:[{...fleet[0],position:2.5,unloaded:true}],day:2,dayMs:500});
  assert.equal(vehicles.trucks,MAX_TRUCKS);
  assert.equal(vehicles.followSubjects.length,MAX_TRUCKS);
- assert.ok(vehicles.followSubjects.every(s=>s.kind==='truck' && s.returning));
- assert.equal(vehicles.followSubjects[0].id,first);
+ assert.ok(vehicles.followSubjects.some(s=>s.id===first && s.kind==='truck' && s.returning && s.loaded===false));
+ vehicles.update(city,traffic,0,1,[],undefined,undefined,[],0,.5,{trucks,fleet:[],day:3,dayMs:500});
+ assert.ok(!vehicles.followSubjects.some(s=>s.id===first));
 });
 
 test('fully faded trucks are not follow targets, including same-tile deliveries', () => {

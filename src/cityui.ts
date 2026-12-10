@@ -112,7 +112,7 @@ export function CityUI(view:CityUIView,actions:CityUIActions){
  // Play a city under an id (a new one unless it came from the list) and save it at once, so it shows in 我的城市.
  function playCity(c:City,s:SimState,id:string|null=newId(),pauseUntilBuild=false){replaceCity(c,s,pauseUntilBuild);paintScenario(s);view.cityId=id;if(id)view.saves.autoSave();}
  // A saved city; returns a note for the status line when an old save got its free road out of town (#53).
- function playSave(g:SaveGame,id?:string){const {city:c,linked,districtNames,rawFreight}=loadCity(g,MAP_SIZE);view.hud.setDemo(g.sim.cityName===DEMO_NAME);playCity(c,{...g.sim,districtNames,rawFreight},id);return linked?zh`为了让城外居民能搬进来，已免费修通 ${linked} 格道路到地图边缘。`:'';}
+ function playSave(g:SaveGame,id?:string){const {city:c,linked,districtNames,rawFreight,workshopFleet}=loadCity(g,MAP_SIZE);view.hud.setDemo(g.sim.cityName===DEMO_NAME);playCity(c,{...g.sim,districtNames,rawFreight,workshopFleet},id);return linked?zh`为了让城外居民能搬进来，已免费修通 ${linked} 格道路到地图边缘。`:'';}
  function resumeCity(g:CitySave,id:string){const note=playSave(g,id),name=cityShown(g.sim.cityName),date=dateLabel(g.sim.day);
   actions.status(g.fromBackup?zh`无法读取主存档，已从月末备份恢复「${name}」：${date}。${note}`:zh`欢迎回到「${name}」：${date}。${note}`);}
  // The terrain preset picked in the new-city dialog; a fresh random seed every time (the seed is saved with the city).

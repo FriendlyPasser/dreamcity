@@ -8,7 +8,7 @@ import { residentialTaxPopulation, residentialTaxRate } from './wages';
 import { airportIn } from './airport';
 import { PASSENGER_SITES } from './tourism';
 import { tradeNets } from './chains';
-import { collectProblems, summarizeProblems, explainDemand, jobsTip, type Problem } from './inspect';
+import { collectProblems, summarizeProblems, explainDemand, fleetShortTip, jobsTip, type Problem } from './inspect';
 import { industryDialog, paintIndustry, type IndustryInput } from './industryui';
 import { serviceDialog, paintServices } from './serviceui';
 import { peopleDialog, paintPeople, openPeople } from './peopleui';
@@ -69,6 +69,7 @@ export function alertMarkup(sim:SimState,problems:Problem[]){
  if(!sim.free&&sim.austerity.active)bits.push(zh('<button type="button" class="chip bad" data-alert="austerity" title="连续 3 个月底资金为负触发紧缩：停批新建与新贷款、预算上限 100%，月底资金转正自动解除">⚠ 财政紧缩中</button>'));
  if(sum.noUtility)bits.push(`<button type="button" class="chip warn" data-alert="noUtility" title="${zh`点击轮流定位每一处`}">${zh`⚡ ${sum.noUtility} 处无水电`}</button>`);
  if(sum.abandoned)bits.push(`<button type="button" class="chip bad" data-alert="abandoned" title="${zh`点击轮流定位每一处`}">${zh`🏚 ${sum.abandoned} 栋空置`}</button>`);
+ if(sum.fleetShort)bits.push(`<button type="button" class="chip warn" data-alert="fleetShort" title="${fleetShortTip()}">🚚 ${zh('货车不够')} · ${sum.fleetShort}</button>`);
  const fc=cashForecast(sim);
  if(!fc.free&&(fc.alreadyOut||fc.depletionMonths!==null)){
   const t=fc.alreadyOut?zh('资金已见底'):zh`预计 ${fc.depletionMonths} 个月后（${fc.depletionMonthLabel}）资金见底`;
@@ -201,7 +202,7 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
     if(kind==='cash'){closeDrawers();openLedger(city,sim,analysis);return;}
     const list=problems.filter(x=>x.kind===kind);if(!list.length)return;
     const i=step(`alert:${kind}`,list.length,1),p=list[i];
-    locate(problemSpot(p),`${p.label} · ${kind==='noUtility'?zh('没有水电'):zh('空置 / 废弃边缘')}${paren(`${i+1} / ${list.length}`)}`);
+    locate(problemSpot(p),`${p.label} · ${kind==='noUtility'?zh('没有水电'):kind==='fleetShort'?zh('货车不够'):zh('空置 / 废弃边缘')}${paren(`${i+1} / ${list.length}`)}`);
    });
   }
   paintProblems();
@@ -219,7 +220,11 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
    const cx=p.x+p.w/2,cy=p.y+p.d/2,o=iso(cx,cy);
    const y=o.y-28;
    // Disc + glyph
-   markers.circle(o.x,y,9).fill({color:p.kind==='noUtility'?0xf0c24a:0xc47a6a,alpha:.95}).stroke({color:0x6e5e66,width:1.5,alpha:.55});
+   markers.circle(o.x,y,9).fill({color:p.kind==='abandoned'?0xc47a6a:0xf0c24a,alpha:.95}).stroke({color:0x6e5e66,width:1.5,alpha:.55});
+   if(p.kind==='fleetShort'){
+    markers.rect(o.x-5,y-4,6,6).rect(o.x+1,y-2,4,4).circle(o.x-3,y+4,1.4).circle(o.x+3,y+4,1.4).fill(0x5a4a18);
+    continue;
+   }
    markers.circle(o.x,y,3.2).fill({color:0xffffff,alpha:.9});
    if(p.kind==='noUtility'){
     markers.moveTo(o.x-3.5,y-5).lineTo(o.x,y+5).lineTo(o.x+3.5,y-5).stroke({color:0x5a4a18,width:1.6});

@@ -98,6 +98,7 @@
 // 65  Fixed workplaces and moves within the city (#355): optional city.workplaces (each home's jobs by workplace) and
 //     movedWithin in sim.popFlow, sim.yearFlow and the year reports. Older saves start at 0 and assign jobs once on load.
 // 66  Public workplaces (#357): new job buckets; discard the old commute cache, keep fixed private workplaces.
+// 67  Workshop and depot fleets (#369); legacy raw deliveries become available stock.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -127,6 +128,7 @@ import { FLOW_KEYS, noChain, type Materials } from './goods';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
 import { noRawFreight, type RawFreightState, type RawTruck } from './rawfreight';
+import { FLEET_COMMODITIES, noWorkshopFleet, type FleetTrip, type WorkshopFleet } from './fleet';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
 import { formatBuildingCard, type BuildingReport } from './inspect';
@@ -139,7 +141,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 66;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 67;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -308,6 +310,7 @@ const MIGRATIONS: Partial<Record<number, (raw: Raw) => Raw>> = {
  63: raw => ({ ...raw, version: 64, sim: isObj(raw.sim) ? dropTutorial(raw.sim) : raw.sim }),
  64: raw => ({ ...raw, version: 65, sim: isObj(raw.sim) ? withinMoves(raw.sim) : raw.sim }),
  65: raw => ({ ...raw, version: 66, city: isObj(raw.city) ? withoutCommute(raw.city) : raw.city }),
+ 66: raw => ({ ...raw, version: 67, sim: isObj(raw.sim) ? { ...raw.sim, workshopFleet: noWorkshopFleet() } : raw.sim }),
 };
 const withoutCommute = ({ commute: _commute, ...city }: Raw) => city;
 const withinMoves = (sim: Raw) => ({ ...sim,
@@ -575,6 +578,58 @@ function checkRawFreight(raw: unknown, size: number): RawFreightState {
  return { nextId, trucks, stock };
 }
 
+function checkWorkshopFleet(raw: unknown, size: number): WorkshopFleet {
+ const bad = () => corrupt(zh`模拟状态 ${'workshopFleet'} 无效`);
+ const maxId=Number.MAX_SAFE_INTEGER, tiles=size*size, seen=new Set<number>(), stocks=new Set<number>();
+ if (!isObj(raw) || !int(raw.nextId,1,maxId) || !Array.isArray(raw.trips) || !Array.isArray(raw.stock)) return bad();
+ const nextId=raw.nextId as number;
+ const trips=raw.trips.map((t:unknown):FleetTrip=>{
+  if (!isObj(t) || !int(t.id,1,nextId-1) || !int(t.owner,1,2**31-1) || !int(t.factory,1,2**31-1) || !int(t.target,0,2**31-1)
+    || (t.cargo!=='raw' && t.cargo!=='goods' && t.cargo!=='export') || !FLEET_COMMODITIES.some(k=>k===t.commodity)
+    || !fin(t.amount) || Number(t.amount)<=0 || typeof t.unloaded!=='boolean' || seen.has(t.id as number)) return bad();
+  const path=t.path instanceof Uint8Array ? unpackTruckPath(t.path,size,tiles*4) : t.path;
+  if (!Array.isArray(path) || !path.length || path.length>tiles*4 || path[0]!==path.at(-1)
+    || !path.every((tile,i)=>int(tile,0,tiles-1)&&(!i||Math.abs(tile%size-path[i-1]%size)+Math.abs(Math.floor(tile/size)-Math.floor(path[i-1]/size))===1))
+    || !int(t.drop,0,path.length-1) || !fin(t.position) || Number(t.position)<0 || Number(t.position)>path.length-1
+    || !Array.isArray(t.loads) || !t.loads.length || !t.loads.every(l=>isObj(l)&&int(l.at,0,t.drop as number)&&fin(l.amount)&&Number(l.amount)>0)) return bad();
+  if (t.unloaded ? Number(t.position)<Number(t.drop) : Number(t.position)>Number(t.drop)) return bad();
+  seen.add(t.id as number);
+  return {...t,path} as FleetTrip;
+ });
+ const stock=raw.stock.map((s:unknown):WorkshopFleet['stock'][number]=>{
+  if (!isObj(s) || !int(s.factory,1,2**31-1) || !isObj(s.goods) || stocks.has(s.factory as number)) return bad();
+  const factory=s.factory as number, goods:Materials={};
+  stocks.add(factory);
+  for (const k of FLEET_COMMODITIES) {
+   const v=s.goods[k];
+   if (v===undefined) continue;
+   if (!fin(v) || Number(v)<=0) return bad();
+   goods[k]=v as number;
+  }
+  return {factory,goods};
+ });
+ let priorFlow: WorkshopFleet['priorFlow'];
+ if (raw.priorFlow!==undefined) {
+  if (!Array.isArray(raw.priorFlow) || raw.priorFlow.length>tiles) return bad();
+  let last=-1;
+  priorFlow=raw.priorFlow.map((v:unknown):[number,number]=>{
+   if (!Array.isArray(v) || v.length!==2 || !int(v[0],last+1,tiles-1) || !fin(v[1]) || v[1]<=0) return bad();
+   last=v[0]; return [v[0],v[1]];
+  });
+ }
+ return {nextId,trips,stock,...(priorFlow ? {priorFlow} : {})};
+}
+
+function settleLegacyTrucks(freight: RawFreightState) {
+ const stock=new Map(freight.stock.map(s=>[s.factory,s.materials]));
+ for (const t of freight.trucks) {
+  const materials=stock.get(t.factory) ?? {};
+  materials[t.commodity]=(materials[t.commodity] ?? 0)+t.amount;
+  stock.set(t.factory,materials);
+ }
+ return {nextId:freight.nextId,trucks:[],stock:[...stock].map(([factory,materials])=>({factory,materials}))};
+}
+
 // A truck path stores its first tile and the edge count, then four directions per byte.
 function packTruckPath(path: number[], size: number) {
  const edges = path.length-1, bytes = new Uint8Array(8+Math.ceil(edges/4)), view = new DataView(bytes.buffer);
@@ -585,10 +640,10 @@ function packTruckPath(path: number[], size: number) {
  }
  return bytes;
 }
-function unpackTruckPath(bytes: Uint8Array, size: number) {
+function unpackTruckPath(bytes: Uint8Array, size: number, limit = size*size) {
  if (bytes.length < 8) return null;
  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), edges = view.getUint32(4, true);
- if (edges >= size*size || bytes.length !== 8+Math.ceil(edges/4)) return null;
+ if (edges >= limit || bytes.length !== 8+Math.ceil(edges/4)) return null;
  const path = [view.getUint32(0, true)];
  const delta = [-1, 1, -size, size];
  for (let i = 0; i < edges; i++) {
@@ -598,7 +653,7 @@ function unpackTruckPath(bytes: Uint8Array, size: number) {
  return path;
 }
 
-function checkSim(raw: unknown, size: number): SimState {
+function checkSim(raw: unknown, size: number, legacyFreight: boolean): SimState {
  if (!isObj(raw)) return corrupt(zh('模拟状态缺失'));
  const blocks = Math.ceil(size/BLOCK)**2, names = raw.districtNames;
  if (!Array.isArray(names) || names.length > blocks) corrupt(zh('街区名称数据无效'));
@@ -613,7 +668,8 @@ function checkSim(raw: unknown, size: number): SimState {
  for (const k of ['taxes', 'ledger', 'demand', 'food', 'daily', 'appl', 'trade'] as const) if (raw[k] !== undefined && !isObj(raw[k])) corrupt(zh`模拟状态 ${k} 无效`);
  if (raw.lines !== undefined && (!Array.isArray(raw.lines) || !raw.lines.every(isObj) || raw.lines.length > MAX_LINES)) corrupt(zh('模拟状态 lines 无效'));
  const rawFreight = checkRawFreight(raw.rawFreight, size);
- const s = forThisLanguage(upgradeState(structuredClone({ ...dropWishes(raw), rawFreight }) as Partial<SimState>)), bad = (what: string) => corrupt(zh`模拟状态 ${what} 无效`);
+ const workshopFleet = checkWorkshopFleet(raw.workshopFleet,size);
+ const s = forThisLanguage(upgradeState(structuredClone({ ...dropWishes(raw), rawFreight:legacyFreight ? settleLegacyTrucks(rawFreight) : rawFreight, workshopFleet }) as Partial<SimState>)), bad = (what: string) => corrupt(zh`模拟状态 ${what} 无效`);
  s.districtNames = districtNames;
  checkBuildingHistory(s);
  s.fundingBook = fundingBook;
@@ -830,7 +886,7 @@ function checkSim(raw: unknown, size: number): SimState {
 export function readSave(raw: unknown): SaveGame {
  const m = migrate(raw), gateFix = versionOf(raw) < 5;
  const savedAt = fin(m.savedAt) ? m.savedAt as number : 0;
- const city = checkCity(m.city), size = city.size ?? LEGACY_SIZE, sim = checkSim(m.sim, size);
+ const city = checkCity(m.city), size = city.size ?? LEGACY_SIZE, sim = checkSim(m.sim, size, versionOf(raw)<67);
  if (sim.tunnels.some(i => i >= size*size)) corrupt(zh('模拟状态 tunnels 无效'));
  return { city, sim, savedAt, ...(gateFix ? { gateFix } : {}) };
 }
@@ -846,10 +902,11 @@ export function loadCity(g: SaveGame, minSize: number) {
   if (!names.has(at)) names.set(at, { block: at, name });
  }
  const oldFreight = g.sim.rawFreight;
- const rawFreight = offset ? { ...oldFreight, trucks: oldFreight.trucks.map(t => ({
-  ...t, path: t.path.map(tile => (Math.floor(tile/from)+offset)*city.size+tile%from+offset),
- })) } : oldFreight;
- return { city, rawFreight, districtNames: [...names.values()], linked: g.gateFix ? connectToEdge(city) : 0 };
+ const shift = (tile:number)=>(Math.floor(tile/from)+offset)*city.size+tile%from+offset;
+ const rawFreight = offset ? { ...oldFreight, trucks: oldFreight.trucks.map(t => ({...t,path:t.path.map(shift)})) } : oldFreight;
+ const fleet=g.sim.workshopFleet, workshopFleet:WorkshopFleet=offset ? {...fleet,trips:fleet.trips.map(t=>({...t,path:t.path.map(shift)})),
+  ...(fleet.priorFlow ? {priorFlow:fleet.priorFlow.map(([tile,flow]):[number,number]=>[shift(tile),flow])} : {})} : fleet;
+ return { city, rawFreight, workshopFleet, districtNames: [...names.values()], linked: g.gateFix ? connectToEdge(city) : 0 };
 }
 
 // File export: JSON, with each Uint8Array written as { "$bytes": "<base64>" } so the file stays text and round-trips exactly.
@@ -862,7 +919,8 @@ function fromBase64(s: string) { const t = atob(s), u = new Uint8Array(t.length)
 export function encodeSaveFile(g: SaveGame, album?: AlbumPhoto[]): string {
  const out = toStored(g), size = g.city.size ?? LEGACY_SIZE, freight = g.sim.rawFreight;
  const trucks = freight.trucks.map(t => [t.id, t.factory, t.commodity, t.amount, t.position, packTruckPath(t.path, size)]);
- const payload = { ...out, sim: { ...out.sim, rawFreight: { ...freight, trucks } }, ...(album?.length ? { album } : {}) };
+ const fleet=g.sim.workshopFleet, trips=fleet.trips.map(t=>({...t,path:packTruckPath(t.path,size)}));
+ const payload = { ...out, sim: { ...out.sim, rawFreight: { ...freight, trucks }, workshopFleet:{...fleet,trips} }, ...(album?.length ? { album } : {}) };
  return JSON.stringify(payload, (_k, v) => v instanceof Uint8Array ? { [B64]: toBase64(v) } : v === Infinity ? { [INF]: true } : v);
 }
 export function decodeSaveFile(text: string): SaveGame & { album?: AlbumPhoto[] } {

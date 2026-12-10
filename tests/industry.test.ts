@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, type Kind } from '../src/core';
-import { analyze, newState, seedRawSupplies, step, type Analysis, type SimState } from '../src/sim';
+import { analyze, newState, step, type Analysis, type SimState } from '../src/sim';
 import { industryDistrict } from '../src/balance';
 import { industryRows, shortfalls, worstShort, tradeByChain, CHAIN_LAYER, STAGES } from '../src/industry';
 import { CHAINS, DAILY_CHAIN, APPL_CHAIN, tradeNets } from '../src/chains';
@@ -182,10 +182,13 @@ test('finance drawer: trade by commodity adds up to the day\'s trade, at each ne
 test('finance drawer: airport premium belongs to daily appliance exports and agrees with the monthly books', () => {
  const city = new City(64), sim = newState(9);
  for (let x = 0; x < 64; x++) city.roads[20*64+x] = 1;
- city.place('lab', 30, 21); city.place('home', 30, 18, 0, 0, { w: 2, d: 2, floors: 2 });
+ const lab=city.place('lab', 30, 21)!;
+ city.place('home', 30, 18, 0, 0, { w: 2, d: 2, floors: 2 });
  const airport = city.place('airport', 8, 21)!;
  city.place('home', 12, 18, 0, 0, { w: 2, d: 2, floors: 12 });
- seedRawSupplies(city, sim);
+ const row=20*64, path=Array.from({length:lab.x+1},(_,i)=>row+lab.x-i), amount=AIRPORT.cargo*2;
+ sim.workshopFleet={nextId:2,stock:[],trips:[{id:1,owner:lab.id,factory:lab.id,target:0,cargo:'export',commodity:'appl',
+  amount,path:[...path,...path.slice(0,-1).reverse()],drop:lab.x,position:lab.x,loads:[{at:0,amount}],unloaded:false}]};
  sim.day = 29; const a = step(city, sim).analysis;
  const ordinary = tradeByChain(input(a, sim)), premium = a.trade.exports-tradeNets(a).exports;
  const rows = tradeByChain(input(a, sim), { appl: premium });

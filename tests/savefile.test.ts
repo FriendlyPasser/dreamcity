@@ -84,8 +84,9 @@ test('v50 milestone saves migrate unchanged to v51 and endgame milestones round-
 });
 
 test('v57 saves migrate to v58 without changing city or simulation data', () => {
- const game = played(), current = toStored({ ...game, sim: { ...game.sim, rawFreight: newState().rawFreight } });
- const { rawFreight: _freight, ...sim } = current.sim, previous = { ...current, version: 57, sim };
+ const game = played(), {rawFreight,workshopFleet}=newState();
+ const current = toStored({ ...game, sim: { ...game.sim, rawFreight, workshopFleet } });
+ const { rawFreight: _freight, workshopFleet: _fleet, ...sim } = current.sim, previous = { ...current, version: 57, sim };
  assert.deepEqual(migrate(previous, 58), { ...previous, version: 58 });
  assert.deepEqual(readSave(previous), readSave(current));
 });

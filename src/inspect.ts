@@ -632,6 +632,8 @@ function chainLine(k: Commodity, ci: number, bal: ChainBalance | undefined, b: B
 export function rawDeliveryRows(b: Building, a: AnalysisView | null): string {
  if (!a) return '';
  const waiting = a.rawInTransit.get(b.id), rows: string[] = [];
+ const fleet = a.fleet?.get(b.id);
+ if (fleet) rows.push(`<div class="stat"><span title="${zh('货车在途 / 总数')}" aria-label="${zh('货车在途 / 总数')}">🚚</span><b>${fleet.away} / ${fleet.total}</b></div>`);
  let active = 0;
  const shortages: string[] = [];
  for (const [i, k] of CHAINS.entries()) {
@@ -645,14 +647,16 @@ export function rawDeliveryRows(b: Building, a: AnalysisView | null): string {
  }
  if (b.kind === 'factory') {
   rows.unshift(`<div class="stat"><span>${zh('今日开工产线')}</span><b>${active}</b></div>`);
-  if (shortages.length) rows.push(`<div class="stat"><span>${zh('原料不足')}</span><b>${shortages.join(' · ')}</b></div>`);
+  if (shortages.length || fleet?.short) rows.push(`<div class="stat"><span>${zh('原料不足')}</span><b>${shortages.join(' · ')}${shortages.length && fleet?.short ? ' · ' : ''}${fleet?.short ? fleetShortLabel() : ''}</b></div>`);
+ } else if (fleet?.short) {
+  rows.push(`<div class="stat"><span>${zh('货运')}</span><b>${fleetShortLabel()}</b></div>`);
  }
  return rows.join('');
 }
 
 export function settledBuildingCard(b: Building, month: BuildingMonth | null, a: AnalysisView | null = null): string {
  const report = month?.reports[b.id];
- const live = b.kind === 'lab' || b.kind === 'factory' ? `<section data-raw-delivery>${rawDeliveryRows(b, a)}</section>` : '';
+ const live = b.kind === 'lab' || b.kind === 'factory' || b.kind === 'depot' ? `<section data-raw-delivery>${rawDeliveryRows(b, a)}</section>` : '';
  if (!report) return `<div class="panel-title">${specs[b.kind].label}</div>${live}<p>${zh`暂无上月记录`}</p>`;
  const monthly = b.kind === 'factory' ? { ...report, why: report.why.filter(w => w !== 'noCrops' && w !== 'noWood') } : report;
  return `${live}<p class="eyebrow">${zh`${escapeCardText(month!.label)} 统计`}</p>${formatBuildingCard(escapeCardText(monthly) as BuildingReport)}`;
@@ -788,7 +792,9 @@ export { ROAD_COST, TREE_COST, yuan, pct };
 
 // —— M6 batch 3: problem markers and demand hover copy ——
 
-export type ProblemKind = 'noUtility' | 'abandoned';
+export const fleetShortTip = () => zh('货车还在路上。把工坊建在原料地附近、拓宽道路，或让货运站帮着跑。');
+const fleetShortLabel = () => `<span title="${fleetShortTip()}">${zh('货车不够')}</span>`;
+export type ProblemKind = 'noUtility' | 'abandoned' | 'fleetShort';
 export type Problem = { kind: ProblemKind; id: number; x: number; y: number; w: number; d: number; label: string };
 
 /** Zoned buildings missing utilities, or nearly empty (abandoned-looking). Prefer「没有水电」over「已废弃」. A nearly empty home
@@ -814,14 +820,16 @@ export function collectProblems(city: City, analysis: AnalysisView | null): Prob
    out.push({ kind: 'noUtility', id: b.id, x: b.x, y: b.y, w: b.w, d: b.d, label: specs[b.kind].label });
   else if (looksAbandoned(b, analysis, city.size))
    out.push({ kind: 'abandoned', id: b.id, x: b.x, y: b.y, w: b.w, d: b.d, label: specs[b.kind].label });
+  if (analysis.fleet?.get(b.id)?.short)
+   out.push({ kind: 'fleetShort', id: b.id, x: b.x, y: b.y, w: b.w, d: b.d, label: specs[b.kind].label });
  }
  return out;
 }
 
 export function summarizeProblems(problems: Problem[]) {
- let noUtility = 0, abandoned = 0;
- for (const p of problems) if (p.kind === 'noUtility') noUtility++; else abandoned++;
- return { noUtility, abandoned, total: problems.length };
+ let noUtility = 0, abandoned = 0, fleetShort = 0;
+ for (const p of problems) if (p.kind === 'noUtility') noUtility++; else if (p.kind === 'fleetShort') fleetShort++; else abandoned++;
+ return { noUtility, abandoned, fleetShort, total: problems.length };
 }
 
 export type DemandTip = { zone: 1 | 2 | 3; value: number; title: string; lines: string[] };
