@@ -118,6 +118,22 @@ test('a budget cut to zero posts leaves the nursery and library at half staffing
  assert.equal(a.traffic.employment.jobs, 0);
 });
 
+test('ordinary public jobs consider nearby workers still available after lab hiring', () => {
+ const c = new City(N);
+ road(c, 0, 20, N-1, 20);
+ const far = put(c, 'home', 5, 18), near = put(c, 'home', 30, 18);
+ far.age = near.age = [0, 1, 0];
+ near.edu = .5;
+ const farLab = put(c, 'lab', 5, 21), nearLab = put(c, 'lab', 32, 21);
+ const spareLab = put(c, 'lab', 48, 21), utility = put(c, 'utility', 28, 21);
+ const posts = new Map([[utility.id, { id: utility.id, z: PUBLIC_JOB, jobs: 1, road: 20*N+28 }]]);
+ const traffic = computeTraffic(c, roadAccess(c, 3), () => 10, 3, b => b.id === farLab.id ? 3 : b.id === nearLab.id ? 1 : b.id === spareLab.id ? 1 : 0, undefined,
+  undefined, undefined, [], undefined, undefined, undefined, undefined, posts);
+ assert.equal(traffic.employment.homes.get(far.id)?.by[7], 3);
+ assert.equal(traffic.employment.homes.get(near.id)?.by[7], 2);
+ assert.equal(traffic.employment.homes.get(near.id)?.by[PUBLIC_JOB], 1);
+});
+
 for (const kind of ['school', 'hospital'] as const) test(`${kind} gives qualified jobs to more educated workers first`, () => {
  const c = new City(N), s = newState(); road(c, 0, 20, N-1, 20);
  const low = put(c, 'home', 15, 18, 0, 0, { w: 2, d: 2, floors: 8 });

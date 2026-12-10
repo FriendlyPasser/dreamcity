@@ -694,7 +694,10 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
   }
   if (!claims.size && !otherClaims.size) break;
   let filledNow = 0;
+  const hiringPrivate = otherClaims.size ? new Set<number>() : undefined;
   for (const group of [claims, otherClaims]) for (const [s, list] of group) {
+   // Wait for private hiring on this network before offering public jobs to only the qualification-limited pool.
+   if (group === otherClaims && hiringPrivate?.has(comp[s])) continue;
    const worksHere = !publicJobs ? byTile.get(s)! : group === claims ? openWorks.get(s)! :
     (ordinaryNetworks.has(comp[s]) ? privateOnly : publicOnly).get(s)!;
    const routes = otherRoute === route ? null : new Map(list.map(h => [h, routeOf(h)]));
@@ -704,6 +707,7 @@ function allocate(city: City, graph: RoutingGraph, cost: Float32Array, homes: Ho
      const room = w.left; if (!room || !h.left) return;
      const t = Math.min(room, h.left, qualifiedJob(w.z) ? h.tech-qualifiedCount(h) : Infinity); if (t <= 0) return;
      commit(h, w, s, routes?.get(h) ?? route, t); filledNow += t;
+     if (hiringPrivate && w.z < PUBLIC_JOB) hiringPrivate.add(comp[s]);
    };
    if (worksHere.length === 1 && !qualifiedJob(worksHere[0].z) && list.length >= 16) {
     const work = worksHere[0];
