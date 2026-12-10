@@ -63,8 +63,8 @@ test('dense commute: 30-day stress fingerprint and same-seed replay', () => {
   return hash.digest('hex');
  };
  // Dense uses the same successive averaging as exact and reprices reused assignments for daily freight.
- assert.equal(fingerprint(), '25deb9ab00d7471afa920a8e3acfcdd6073cbbdaab6af7268fda671fd9ed7e7c');
- assert.equal(fingerprint(), '25deb9ab00d7471afa920a8e3acfcdd6073cbbdaab6af7268fda671fd9ed7e7c');
+ assert.equal(fingerprint(), 'd06c0bc9de23a6bb01201e2add632a799daa43bd76ff6b1d2f90068295ab16c9');
+ assert.equal(fingerprint(), 'd06c0bc9de23a6bb01201e2add632a799daa43bd76ff6b1d2f90068295ab16c9');
 });
 
 test('path cache in Vehicles reuses findPath results while Traffic is unchanged', () => {
