@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, specs, type Building, type Kind } from '../src/core';
-import { analyze, newState, step, census, type SimState } from '../src/sim';
+import { analyze, newState, seedRawSupplies, step, census, type SimState } from '../src/sim';
 import { applyEdit, beginUndo, finishUndo, type Facility } from '../src/edits';
 import { SimHost, BuildingMirror, type FromHost, type Snapshot } from '../src/simhost';
 import { readSave, decodeSaveFile, encodeSaveFile, toStored, migrate, SAVE_VERSION, SaveContentError } from '../src/savefile';
@@ -60,6 +60,8 @@ test('imports above the cap stay outside: shops run short and say why; an avenue
  assert.ok(st.heldIn > 1000, `${st.heldIn} held`);
  assert.ok(a.food.stats.fed < .9, `fed ${a.food.stats.fed}`);
  const shop = [...lane.c.buildings.values()].find(b => b.kind === 'shop')!;
+ const frontage = 20*64+shop.x;
+ assert.ok(a.freight.trips.some(t => t.from === 20*64 && t.to === frontage));
  assert.ok(inspectBuilding(lane.c, lane.s, a, shop).why.includes('noStock'));
  assert.doesNotMatch(formatBuildingCard(inspectBuilding(lane.c, lane.s, a, shop)), /出入口的货运满了，进城的货排不上/);
  const wide = hungry(3), w = analyze(wide.c, wide.s);
@@ -72,6 +74,20 @@ test('exports above the cap go unsold', () => {
  const a = analyze(c, s), st = cargo(a), raw = a.food.stats.raw, cap = 2*LANE_CARGO[2];
  assert.ok(raw > cap, `${raw} grown`);
  assert.ok(Math.abs(st.cargoOut-cap) < 1e-6 && Math.abs(st.heldOut-(raw-cap)) < 1e-6, JSON.stringify(st));
+});
+
+test('finished freight leaves the workshop for the gate and local shops', () => {
+ const { c, s } = town(3);
+ c.place('highrise', 5, 18, 0, 0, { w: 2, d: 2, floors: 4 });
+ c.place('highrise', 8, 18, 0, 0, { w: 2, d: 2, floors: 4 });
+ c.place('farm', 6, 21, 0, 0, { w: 3, d: 3, floors: 1 });
+ const factory = c.place('factory', 12, 21, 0, 0, { w: 2, d: 2, floors: 2 })!;
+ const shop = c.place('shop', 18, 21, 0, 0, { w: 1, d: 1, floors: 1 })!;
+ seedRawSupplies(c,s);
+ const a = analyze(c,s);
+ const access = roadAccess(c,3), from = access[factory.y*64+factory.x], to = access[shop.y*64+shop.x];
+ assert.ok(a.freight.trips.some(t=>t.from===from && t.to===20*64));
+ assert.ok(a.freight.trips.some(t=>t.from===from && t.to===to));
 });
 
 test('out-of-range households do not use up the inbound freight cap for nearby shoppers', () => {
@@ -248,8 +264,8 @@ test('the depot unlocks at 城区 and the dock at 河港; free build has both; u
 
 test('trucks run between the ways out and industry, and the more freight, the busier the roads by it', () => {
  const few = farmingTown(3, 4), many = farmingTown(3, 16), af = analyze(few.c, few.s), am = analyze(many.c, many.s), exit = 20*64+63;
- // Trucks carry the crops to the nearer edge; the busiest trip runs from a gate to a farm.
- const top = am.freight.trips[0]; assert.ok(top.from === 20*64 || top.from === exit, `${top.from}`);
+ // Trucks carry the crops to the nearer edge; the busiest trip runs from a farm to a gate.
+ const top = am.freight.trips[0]; assert.ok(top.to === 20*64 || top.to === exit, `${top.to}`);
  assert.ok(am.freight.stats.trucks > af.freight.stats.trucks*3);
  assert.ok(am.freight.flow[20*64] > af.freight.flow[20*64]*3, 'more trucks at the gate');
  assert.ok(Math.abs(am.freight.stats.trucks-(am.freight.stats.cargoOut)/TRUCK.load) < 1e-6);
