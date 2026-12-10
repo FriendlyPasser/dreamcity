@@ -24,6 +24,8 @@ function corridor(distance: number, depot = false) {
 
 test('fleet slots are shared and stay busy until the truck returns; congestion lengthens the trip',()=>{
  const {city,factory,net,settle}=corridor(31), balances=settle();
+ assert.equal(fleetSize(factory,0),0);
+ assert.equal(fleetSize(factory,.5),1);
  const state=noWorkshopFleet();
  const first=planFleet(net,state,receiveFleet(net,state,true),balances);
  const trips=first.trips;

@@ -75,6 +75,7 @@ function chainRoleOf(k: Commodity, b: RoleBuilding, z: number, u: ReturnType<typ
   retail: u.c*staffing*k.retailPerJob,
  };
 }
+export type RecycledHaul = { from: number; to: number; factory: number; amount: number };
 export type ChainBalance = {
  groups: ChainGroup[]; stats: ChainStats;
  // per building id: its network's index in groups, how well its stage is supplied (0..1): homes how well supplied they
@@ -84,7 +85,7 @@ export type ChainBalance = {
  made: Map<number, number>; orders: Map<number, number>; spend?: Map<number, number>;
  found?: Map<number, number>;
  sales: Map<number, number>; customers: Map<number, number>; purchases: Map<number, number>;
- hauled?: { picked: ReadonlyMap<number,number>; supplied: ReadonlyMap<number,number>; shipped: ReadonlyMap<number,number>; exported: ReadonlyMap<number,number> };
+ hauled?: { picked: ReadonlyMap<number,number>; supplied: ReadonlyMap<number,number>; shipped: ReadonlyMap<number,number>; exported: ReadonlyMap<number,number>; recycled?: readonly RecycledHaul[] };
 };
 const blank = (comp: number, outside: boolean, ship: number): ChainGroup => ({ comp, outside, want: 0, need: 0, raw: 0, proc: 0, rawOrder: 0, retail: 0, local: 0, rawIn: 0, imported: 0, exported: 0, rawOut: 0, sold: 0, heldIn: 0, heldOut: 0, ship });
 // A road network's freight (#103 step 4, freight.ts): cap, the goods and raw material a day that may come in through its way out
@@ -94,7 +95,7 @@ export type ExtraRaw = ReadonlyMap<number, Materials>;
 export type NetFreight = { cap: number; ship: number };
 export type FleetMarket = {
  local: ExtraRaw; shipped: ExtraRaw; exports: ExtraRaw; capacity: (id: number) => number;
- plan: (balances: readonly ChainBalance[]) => {stock: ExtraRaw; picked: readonly ReadonlyMap<number,number>[]; supplied: readonly ReadonlyMap<number,number>[]};
+ plan: (balances: readonly ChainBalance[]) => {stock: ExtraRaw; picked: readonly ReadonlyMap<number,number>[]; supplied: readonly ReadonlyMap<number,number>[]; recycled?: readonly RecycledHaul[][]};
 };
 // comp: road component per tile (roadComponents); access: nearest road per tile; gate: road tile → reaches a gate.
 // canImport: the city can pay for imports (money above zero).
@@ -275,7 +276,7 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
    const o = out[ci], commodity = chain.id as ChainId;
    if (fleet && hauling) {
     const shipped = new Map<number,number>(), exported = new Map<number,number>();
-    o.hauled = {picked:hauling.picked[ci],supplied:hauling.supplied[ci],shipped,exported};
+    o.hauled = {picked:hauling.picked[ci],supplied:hauling.supplied[ci],shipped,exported,recycled:hauling.recycled?.[ci]};
     for (const g of o.groups) {g.rawPicked=0;g.delivered=0;}
     for (const [id,gi] of o.group) {
      const g=o.groups[gi], role=o.role.get(id)!;

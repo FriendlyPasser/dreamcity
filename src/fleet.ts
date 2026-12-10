@@ -1,6 +1,6 @@
 import { roadConnected, uses, type Building, type City } from './core';
 import { TRUCK, type freightPortRoutes } from './freight';
-import type { ChainBalance, ChainId, ExtraRaw, Materials, NetFreight } from './goods';
+import type { ChainBalance, ChainId, ExtraRaw, Materials, NetFreight, RecycledHaul } from './goods';
 import { motorRoad, roadSpec } from './roads';
 import { buildingAccess, congestedCost, findPath } from './traffic';
 
@@ -19,7 +19,9 @@ export const isFleetFactory = (b: Pick<Building,'kind'>) => b.kind==='factory' |
 
 export function fleetSize(b: Building, staffed = b.occ ?? 1) {
  if (b.kind==='depot') return WORKSHOP_FLEET.depot;
- return isFleetFactory(b) ? Math.floor(Math.max(1,Math.ceil(uses(b).i/WORKSHOP_FLEET.jobsPerTruck))*Math.max(0,Math.min(1,staffed))+EPSILON) : 0;
+ return isFleetFactory(b) && staffed > 0
+  ? Math.max(1,Math.floor(Math.ceil(uses(b).i/WORKSHOP_FLEET.jobsPerTruck)*Math.min(1,staffed)+EPSILON))
+  : 0;
 }
 export const finishedCapacity = (b: Building) => uses(b).i*(b.kind==='lab' ? 2 : 10)*WORKSHOP_FLEET.storageDays;
 export const cargoAt = (trip: FleetTrip, position = trip.position) => trip.unloaded ? 0 : position >= trip.drop ? (trip.cargo==='export' && trip.position===trip.drop ? trip.amount : 0) :
@@ -65,9 +67,9 @@ function fleetRoute({city,comp}: Network,a:number,b:number) {
   network={cost:Float32Array.from(city.roads,v=>roadSpec(v).time),paths:new Map()};
   ROUTES.set(comp,network);
  }
- const {paths,cost}=network,key=a*comp.length+b, reverse=b*comp.length+a;
+ const {paths,cost}=network,key=a*comp.length+b;
  if (paths.has(key)) return paths.get(key)!;
- const back=paths.get(reverse), path=back ? [...back].reverse() : findPath(city,cost,a,b,motorRoad);
+ const path=findPath(city,cost,a,b,motorRoad);
  paths.set(key,path);
  return path;
 }
@@ -161,27 +163,42 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
  for (const t of trips) if (!t.unloaded && t.cargo==='goods') addCargo(outbound,t.target,t.commodity,t.amount);
  for (const t of trips) { const owner=statuses.get(t.owner); if (owner) owner.away++; }
  const picked = balances.map(()=>new Map<number,number>()), supplied = balances.map(()=>new Map<number,number>());
+ const recycled = balances.map((): RecycledHaul[] => []);
  const requests = new Map<number,Request[]>(), reservedOut = new Map<number,number>();
  let nextId = state.nextId;
  const distance = (a: number,b: number) => Math.abs(a%city.size-b%city.size)+Math.abs(Math.floor(a/city.size)-Math.floor(b/city.size));
  const queue = (req: Request) => { const list=requests.get(req.factory) ?? []; list.push(req); requests.set(req.factory,list); };
  FLEET_COMMODITIES.forEach((commodity,ci)=>{
-  const balance = balances[ci], sources = new Map<number,Source[]>(), shops = new Map<number,Source[]>();
+  const balance = balances[ci], sources = new Map<number,Source[]>(), recyclers = new Map<number,Source[]>(), shops = new Map<number,Source[]>();
   for (const [id,role] of balance.role) {
    const b = city.buildings.get(id)!, road = buildingAccess(city,b,access);
    if (road < 0) continue;
    const group = balance.group.get(id)!;
-   if (role.raw > EPSILON) { const list=sources.get(group) ?? []; list.push({id,road,amount:role.raw}); sources.set(group,list); }
+   if (role.raw > EPSILON) {
+    const byGroup = b.kind === 'recycler' ? recyclers : sources;
+    const list = byGroup.get(group) ?? []; list.push({id,road,amount:role.raw}); byGroup.set(group,list);
+   }
    if (role.retail > EPSILON) {
     const g=balance.groups[group], queued=(received.local.get(id)?.[commodity] ?? 0)+(outbound.get(id)?.[commodity] ?? 0);
     const amount = Math.max(0,role.retail*Math.min(1,g.retail?g.need/g.retail:0)-queued);
     if (amount) { const list=shops.get(group) ?? []; list.push({id,road,amount}); shops.set(group,list); }
    }
   }
-  for (const [factory,amount] of balance.orders) {
+  for (const [factory,order] of balance.orders) {
    const road=statuses.get(factory)?.road ?? -1, group=balance.group.get(factory)!;
+   if (road<0) continue;
+   let amount = order;
+   for (const source of recyclers.get(group) ?? []) {
+    const load = Math.min(amount, source.amount);
+    if (load <= EPSILON) continue;
+    recycled[ci].push({from:source.road,to:road,factory,amount:load});
+    picked[ci].set(factory,(picked[ci].get(factory) ?? 0)+load);
+    supplied[ci].set(source.id,(supplied[ci].get(source.id) ?? 0)+load);
+    source.amount -= load; amount -= load;
+    if (amount <= EPSILON) break;
+   }
    const stops=sources.get(group);
-   if (road>=0 && stops?.length) queue({factory,commodity,road,amount,cargo:'raw',stops,target:factory});
+   if (amount>EPSILON && stops?.length) queue({factory,commodity,road,amount,cargo:'raw',stops,target:factory});
   }
   for (const [factory,items] of stock) {
    const amount=items[commodity] ?? 0, road=statuses.get(factory)?.road ?? -1, group=balance.group.get(factory);
@@ -251,7 +268,7 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
   }
   owner.short=list.some(demand);
  }
- return { trips, stock, statuses, nextId, picked, supplied };
+ return { trips, stock, statuses, nextId, picked, supplied, recycled };
 }
 
 export function finishFleet(plan: ReturnType<typeof planFleet>, balances: readonly ChainBalance[], flow?: Float32Array, roads?: Uint8Array): WorkshopFleet {

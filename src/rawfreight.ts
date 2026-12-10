@@ -136,6 +136,7 @@ export function sendRaw(city: City, received: ReturnType<typeof receiveRaw>, fir
  };
  for (const { id } of CHAINS) {
   const balance = bal[id];
+  for (const h of balance.hauled?.recycled ?? []) send(id,h.factory,h.amount,route(city,comp,h.from,h.to));
   groupLocations(city, access, balance).forEach(({ sources, orders }, i) => {
    const g = balance.groups[i];
    if (!orders.length || !g.rawOrder) return;
