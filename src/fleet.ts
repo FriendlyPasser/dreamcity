@@ -179,7 +179,7 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
     const list = byGroup.get(group) ?? []; list.push({id,road,amount:role.raw}); byGroup.set(group,list);
    }
    if (role.retail > EPSILON) {
-    const g=balance.groups[group], queued=(received.local.get(id)?.[commodity] ?? 0)+(outbound.get(id)?.[commodity] ?? 0);
+    const g=balance.groups[group], queued=outbound.get(id)?.[commodity] ?? 0;
     const amount = Math.max(0,role.retail*Math.min(1,g.retail?g.need/g.retail:0)-queued);
     if (amount) { const list=shops.get(group) ?? []; list.push({id,road,amount}); shops.set(group,list); }
    }

@@ -61,6 +61,24 @@ test('nearby farms supply more per day, and a depot raises throughput on the sam
  assert.deepEqual(onAvenue,total(41,true));
 });
 
+test('a shop can receive goods today and still get a shipment for tomorrow',()=>{
+ const {city,factory,farm,net,settle}=corridor(6);
+ city.remove(farm.id);
+ assert.ok(city.place('home',3,18));
+ const shop=city.place('shop',5,18)!;
+ const balances=settle(), state=noWorkshopFleet();
+ state.stock.push({factory:factory.id,goods:{food:WORKSHOP_FLEET.load}});
+ const received=receiveFleet(net,state,true);
+ const first=planFleet(net,state,received,balances);
+ const delivery=first.trips.find(t=>t.cargo==='goods' && t.target===shop.id);
+ assert.ok(delivery);
+ const departed=finishFleet(first,balances);
+ const arrived=receiveFleet(net,departed,true);
+ assert.equal(arrived.local.get(shop.id)?.food,delivery.amount);
+ const second=planFleet(net,departed,arrived,balances);
+ assert.ok(second.trips.some(t=>t.cargo==='goods' && t.target===shop.id && t.id!==delivery.id));
+});
+
 test('undeliverable finished goods fill factory storage and then stop production',()=>{
  const {factory,net}=corridor(6), capacity=finishedCapacity(factory);
  let state=noWorkshopFleet(), before=0, made=0;
