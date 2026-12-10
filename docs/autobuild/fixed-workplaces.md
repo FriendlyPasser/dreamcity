@@ -10,7 +10,7 @@
 
 ## 20 年实测
 
-对照为 `origin/main`（#340 合入后的 `8db25f1`），改动为本分支；同 #340 报告一样，从空城以「标准混建」每天 `autoStep → applyEdit → step`，河谷种子 2、平原种子 1 各 7,200 天（`npx tsx scripts/autoplay.ts valley 7200 standard 2`、`… plain 7200 standard 1`）。对照的年度统计没有市内搬家一项。
+对照为 `origin/main`（#340 合入后的 `8db25f1`），改动为本分支合入 #363 之前的 `5ced2d7`；同 #340 报告一样，从空城以「标准混建」每天 `autoStep → applyEdit → step`，河谷种子 2、平原种子 1 各 7,200 天（`npx tsx scripts/autoplay.ts valley 7200 standard 2`、`… plain 7200 standard 1`）。对照的年度统计没有市内搬家一项。
 
 | 地图／种子 | 版本 | 天数 | 人口 | 月收入／支出 (¥) | 满意度中位数 | 年迁入／迁出 | 市内搬家 | 入住率 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
