@@ -8,7 +8,7 @@ import { iso, uniso, WATER, isRoadRamp, surfaceElev, type City, type Building } 
 import { findPath, RAMP_PENALTY, type StreetTrips, type Traffic, type Trip } from './traffic';
 import { motorRoad, roadSpec } from './roads';
 import { rawTruckPosition, type RawTruck } from './rawfreight';
-import { cargoAt, fleetEndOfDay, fleetReturning, type FleetTrip } from './fleet';
+import { cargoAt, fleetEndOfDay, fleetReturning, type FleetDayRoute, type FleetTrip } from './fleet';
 import { INK, faces, STATION_RAIL } from './art';
 import type { TransitPlan } from './transit';
 import { cultureOpen } from './neighborhood';
@@ -21,7 +21,7 @@ import { shopNames } from './names';
 // tram (#108 step 2): a bus mover that runs on rails: down the middle, never slowed by the cars, drawn as a two-car tram.
 type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; blocked?: number; commute?: boolean; visitor?: boolean; shop?: string; van?: boolean; truck?: boolean; returning?: boolean; delivery?: boolean; loaded?: boolean; garbage?: boolean; bus?: { line: number; name: string; stops: number[]; key: string; lineIndex: number; back: boolean; tram?: boolean; ferry?: boolean; metro?: boolean } };
 type SurfaceTransit = { x:number; y:number; z?:number; alongX:boolean; forward:boolean; color:number; tram:boolean; load?:number; alpha?:number; subject:VehicleSubject };
-type DeliveryFrame = { trucks: readonly RawTruck[]; fleet?: readonly FleetTrip[]; flow?: Float32Array; lanes?: ReadonlySet<number>; day: number; dayMs: number };
+type DeliveryFrame = { trucks: readonly RawTruck[]; fleet?: readonly FleetTrip[]; fleetRoutes?: readonly FleetDayRoute[]; flow?: Float32Array; lanes?: ReadonlySet<number>; day: number; dayMs: number };
 export type StreetViewport = { x: number; y: number; zoom: number; width: number; height: number };
 const CAR_COLORS = [0xf5b3c1, 0xa3dabd, 0xb2c4f4, 0xf7d68a, 0xcdbbf2, 0xfdfaf2, 0xdf8a86];
 const roadMover = (m: Mover) => !m.walker && !m.bus?.tram && !m.bus?.ferry && !m.bus?.metro;
@@ -139,7 +139,9 @@ export class Vehicles {
   if (!frame) return;
   if (frame.day !== this.rawDay) { this.rawDay = frame.day; this.rawFraction = 0; }
   else this.rawFraction = Math.min(1,this.rawFraction+dt*1000/frame.dayMs);
-  const fleet = frame.fleet ?? [], ambient = this.movers.filter(m=>m.truck&&!m.garbage);
+  const routes = frame.fleetRoutes?.filter(r=>this.rawFraction>=r.start && (this.rawFraction<r.end || r.end===1));
+  const fleet = routes?.length || frame.fleetRoutes?.length ? routes!.map(r=>r.trip) : frame.fleet ?? [];
+  const ambient = this.movers.filter(m=>m.truck&&!m.garbage);
   let remove = Math.max(0,ambient.length+Math.min(MAX_TRUCKS,fleet.length)-MAX_TRUCKS);
   if (remove) this.movers=this.movers.filter(m=>{
    if (remove<=0 || !m.truck || m.garbage) return true;
@@ -148,10 +150,21 @@ export class Vehicles {
   const spots = MAX_TRUCKS-this.movers.filter(m=>m.truck&&!m.garbage).length;
   const nextFleet=new Map<number,Mover>();
   const display=(id:number,path:number[],position:number):Mover=>({path,pos:position,speed:0,wait:0,truck:true,walker:false,delivery:true,color:TRUCK_COLORS[id%TRUCK_COLORS.length]});
-  for (const t of fleet) {
+  for (let i=0;i<fleet.length;i++) {
+   const t=fleet[i];
    if (nextFleet.size>=spots) break;
    const mover=this.fleetMovers.get(t.id) ?? display(t.id,t.path,t.position);
-   const pos=fleetEndOfDay(city,t,{flow:frame.flow,lanes:frame.lanes},this.rawFraction);
+   const route=routes?.[i];
+   let pos: number;
+   if (!route) pos=fleetEndOfDay(city,t,{flow:frame.flow,lanes:frame.lanes},this.rawFraction);
+   else {
+    const loading=!t.unloaded && route.drop<route.end;
+    const beforeDrop=loading && this.rawFraction<route.drop;
+    const from=loading && !beforeDrop ? route.drop : route.start;
+    const start=loading && !beforeDrop ? t.drop : t.position;
+    const end=beforeDrop ? route.drop : route.end, dest=beforeDrop ? t.drop : route.position;
+    pos=end>from ? start+(dest-start)*(this.rawFraction-from)/(end-from) : dest;
+   }
    mover.path=t.path; mover.pos=pos;
    mover.returning=fleetReturning(t,pos); mover.loaded=cargoAt(t,pos)>0;
    nextFleet.set(t.id,mover);

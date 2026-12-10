@@ -9,7 +9,7 @@ import { zh } from './i18n';
 import { City, WATER, roadConnected, type Building, type Kind } from './core';
 import { buildingAccess, neighbours, type Trip } from './traffic';
 import { isLevel, motorRoad, type RoadLevel } from './roads';
-import { importShare, type ChainBalance, type NetFreight } from './goods';
+import { importShare, type ChainBalance, type ChainGroup, type NetFreight } from './goods';
 import { fullStaff } from './publicwork';
 
 export type FreightKind = 'depot' | 'dock';
@@ -157,6 +157,39 @@ export function netCargo(bal: ChainBalance[]) {
  return out;
 }
 export const MAX_FREIGHT_TRIPS = 60;
+export const localRetailFreight = (sold: number,g: ChainGroup) => sold-sold*importShare(g);
+export const factoryExportFreight = (made: number,g: ChainGroup) => g.local>0 ? g.exported*made/g.local : 0;
+
+export function finishedFreightOrders(city: City, access: Int32Array, ports: ReturnType<typeof freightPortRoutes>, balance: ChainBalance) {
+ const moves: {factory: number; target: number; road: number; amount: number; cargo: 'goods' | 'export'}[]=[];
+ const producers=balance.groups.map(()=>[] as {id: number; road: number; remaining: number}[]);
+ for (const [id,made] of balance.made) {
+  if (made<=0) continue;
+  const road=buildingAccess(city,city.buildings.get(id)!,access), group=balance.group.get(id)!;
+  if (road<0) continue;
+  const exported=factoryExportFreight(made,balance.groups[group]), gate=ports.root[road];
+  if (gate>=0 && exported>1e-6) moves.push({factory:id,target:0,road:gate,amount:exported,cargo:'export'});
+  producers[group].push({id,road,remaining:made-exported});
+ }
+ const distance=(a:number,b:number)=>Math.abs(a%city.size-b%city.size)+Math.abs(Math.floor(a/city.size)-Math.floor(b/city.size));
+ for (const [target,sold] of balance.sales) {
+  const road=buildingAccess(city,city.buildings.get(target)!,access), group=balance.group.get(target)!;
+  if (road<0) continue;
+  let want=localRetailFreight(sold,balance.groups[group]);
+  while (want>1e-6) {
+   let source: typeof producers[number][number] | undefined, nearest=Infinity;
+   for (const p of producers[group]) if (p.remaining>1e-6) {
+    const cost=distance(p.road,road);
+    if (cost<nearest || cost===nearest && p.id<source!.id) { source=p; nearest=cost; }
+   }
+   if (!source) break;
+   const amount=Math.min(want,source.remaining);
+   moves.push({factory:source.id,target,road,amount,cargo:'goods'});
+   source.remaining-=amount; want-=amount;
+  }
+ }
+ return moves;
+}
 // The day's cap and goods in and out over every network (trucks 0: freightFlow counts them).
 export function freightStats(bal: ChainBalance[], nets: Map<number, FreightNet>): FreightStats {
  const st = noFreight();
@@ -174,8 +207,8 @@ export function freightFlow(city: City, bal: ChainBalance[], access: Int32Array,
    if (!r.retail && !r.raw && !r.proc) continue;
    const g = B.groups[B.group.get(id)!], b = city.buildings.get(id)!, a = at(b); if (a < 0) continue;
    const made = B.made.get(id) ?? 0;
-   if (made > 0 && !B.hauled) { procs.add(a); gate[a] += g.exported*made/g.local; }
-   if (r.retail) { const sold = B.sales.get(id) ?? 0, imported = sold*importShare(g); gate[a] += imported; inbound[a] += imported; if (!B.hauled) local[a] += sold-imported; }
+   if (made > 0 && !B.hauled) { procs.add(a); gate[a] += factoryExportFreight(made,g); }
+   if (r.retail) { const sold = B.sales.get(id) ?? 0, imported = sold*importShare(g); gate[a] += imported; inbound[a] += imported; if (!B.hauled) local[a] += localRetailFreight(sold,g); }
    const unpicked = g.raw-(g.rawPicked ?? 0);
    if (r.raw && unpicked > 0) gate[a] += g.rawOut*Math.max(0,r.raw-(B.hauled?.supplied.get(id) ?? 0))/unpicked;
   }

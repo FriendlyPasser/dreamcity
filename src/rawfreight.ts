@@ -112,7 +112,7 @@ export function receiveRaw(city: City, freight: RawFreightState, access: Int32Ar
  return { stock, trucks, flow, truckCount };
 }
 
-type Location = { road: number; amount: number };
+type Location = { id: number; road: number; amount: number };
 type Order = Location & { factory: number };
 function groupLocations(city: City, access: Int32Array, balance: ChainBalance) {
  const byGroup = balance.groups.map(() => ({ sources: [] as Location[], orders: [] as Order[] }));
@@ -122,10 +122,35 @@ function groupLocations(city: City, access: Int32Array, balance: ChainBalance) {
   const road = buildingAccess(city, city.buildings.get(id)!, access);
   if (road < 0) continue;
   const g = byGroup[balance.group.get(id)!];
-  if (role.raw) g.sources.push({ road, amount: role.raw });
-  if (amount) g.orders.push({ factory: id, road, amount });
+  if (role.raw) g.sources.push({ id, road, amount: role.raw });
+  if (amount) g.orders.push({ id, factory: id, road, amount });
  }
  return byGroup;
+}
+
+function allocateLocalRaw(sources: Location[], orders: Order[], local: number, raw: number, ordered: number, move: (from: Location, to: Order, amount: number) => void, after?: (order: Order) => void) {
+ if (!local && !after) return;
+ const used=local/(raw || 1), share=local/ordered;
+ if (local) sources.sort((a,b)=>a.road-b.road);
+ orders.sort((a,b)=>a.road-b.road);
+ let at=0, left=(sources[0]?.amount ?? 0)*used;
+ for (const order of orders) {
+  let want=order.amount*share;
+  while (want>EPSILON && at<sources.length) {
+   const amount=Math.min(want,left);
+   if (amount>EPSILON) move(sources[at],order,amount);
+   left-=amount; want-=amount;
+   if (left<=EPSILON) left=(sources[++at]?.amount ?? 0)*used;
+  }
+  after?.(order);
+ }
+}
+
+export function localRawFlows(city: City, access: Int32Array, balance: ChainBalance, move: Parameters<typeof allocateLocalRaw>[5]) {
+ groupLocations(city,access,balance).forEach(({sources,orders},i)=>{
+  const g=balance.groups[i];
+  allocateLocalRaw(sources,orders,Math.min(g.raw,g.rawOrder),g.raw,g.rawOrder,move);
+ });
 }
 
 export function sendRaw(city: City, received: ReturnType<typeof receiveRaw>, firstId: number, bal: Chains<ChainBalance>, access: Int32Array, comp: Int32Array, ports: ReturnType<typeof freightPortRoutes>): RawFreightState {
@@ -142,20 +167,10 @@ export function sendRaw(city: City, received: ReturnType<typeof receiveRaw>, fir
    if (!orders.length || !g.rawOrder) return;
    const local = g.rawPicked === undefined ? Math.min(g.raw, g.rawOrder) : 0;
    const bought = g.rawIn/((g.rawOrder-(g.rawPicked ?? 0)) || 1);
-   const localShare = local/g.rawOrder, used = local/(g.raw || 1);
-   sources.sort((a, b) => a.road-b.road);
-   orders.sort((a, b) => a.road-b.road);
-   let at = 0, left = (sources[0]?.amount ?? 0)*used;
-   for (const order of orders) {
-    let want = order.amount*localShare;
-    while (want > EPSILON && at < sources.length) {
-     const amount = Math.min(want, left);
-     if (amount > EPSILON) send(id, order.factory, amount, route(city, comp, sources[at].road, order.road));
-     left -= amount; want -= amount;
-     if (left <= EPSILON) left = (sources[++at]?.amount ?? 0)*used;
-    }
+   allocateLocalRaw(sources,orders,local,g.raw,g.rawOrder,(source,order,amount)=>
+    send(id,order.factory,amount,route(city,comp,source.road,order.road)),order=>{
     if (bought > 0 && ports.root[order.road] >= 0) send(id, order.factory, Math.max(0,order.amount-(balance.hauled?.picked.get(order.factory) ?? 0))*bought, portPath(ports, order.road));
-   }
+   });
   });
  }
  const stock: RawFreightState['stock'] = [];

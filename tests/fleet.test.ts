@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CHAINS } from '../src/chains';
 import { City, uses } from '../src/core';
-import { WORKSHOP_FLEET, finishFleet, finishedCapacity, fleetEndOfDay, fleetSize, noWorkshopFleet, planFleet, receiveFleet } from '../src/fleet';
+import { WORKSHOP_FLEET, finishFleet, finishedCapacity, fleetEndOfDay, fleetOrders, fleetSize, noWorkshopFleet, planFleet, receiveFleet } from '../src/fleet';
 import { FOOD } from '../src/food';
 import { freightNetwork } from '../src/freight';
-import { economy, type ExtraRaw } from '../src/goods';
+import { economy, importShare, type ExtraRaw } from '../src/goods';
+import { noRawFreight, receiveRaw, sendRaw } from '../src/rawfreight';
 import { motorRoad } from '../src/roads';
 import { readSave, toStored } from '../src/savefile';
 import { newState } from '../src/sim';
-import { roadAccess, roadComponents } from '../src/traffic';
+import { buildingAccess, roadAccess, roadComponents } from '../src/traffic';
 
 function corridor(distance: number, depot = false) {
  const city = new City(64), row=20*city.size;
@@ -34,7 +35,7 @@ test('fleet slots are shared and stay busy until the truck returns; congestion l
  assert.equal(trips[0].path[0],trips[0].path.at(-1));
  const flow=new Float32Array(city.roads.length).fill(10_000);
  assert.ok(fleetEndOfDay(city,trips[0],{flow})<fleetEndOfDay(city,trips[0]));
- const departing=finishFleet(first,balances), active=receiveFleet(net,departing,true);
+ const departing=finishFleet(first), active=receiveFleet(net,departing,true);
  assert.deepEqual(active.trips.map(t=>t.id),trips.map(t=>t.id));
  assert.equal(active.raw.size,0);
  const stillAway=planFleet(net,departing,active,balances);
@@ -52,7 +53,7 @@ test('nearby farms supply more per day, and a depot raises throughput on the sam
    const balance=settle(deliveries.raw), plan=planFleet(net,state,deliveries,balance);
    lent ||= Boolean(station && plan.trips.some(t=>t.owner===station.id && t.factory===factory.id));
    assert.ok(plan.trips.filter(t=>t.owner===factory.id).length<=fleetSize(factory));
-   state=finishFleet(plan,balance);
+   state=finishFleet(plan);
   }
   return {received,lent,state};
  };
@@ -71,14 +72,14 @@ test('two default workshop trucks can collect and ship a full day of production 
  const shop=city.place('shop',14,17,0,0,{w:4,d:3,floors:4})!;
  assert.ok(city.place('highrise',8,16,0,0,{w:4,d:4,floors:5}));
  const output=uses(factory).i*FOOD.millPerJob;
- const state=noWorkshopFleet(), balances=settle();
+ const state=noWorkshopFleet(), balances=settle(new Map([[factory.id,{food:output}]]));
  assert.equal(fleetSize(factory),2);
  assert.equal(balances[0].orders.get(factory.id),output);
  state.stock.push({factory:factory.id,goods:{food:output}});
  const plan=planFleet(net,state,receiveFleet(net,state,true),balances);
  assert.equal(plan.trips.length,fleetSize(factory));
  assert.ok(plan.trips.every(t=>t.path.length-1===24));
- const next=receiveFleet(net,finishFleet(plan,balances),true);
+ const next=receiveFleet(net,finishFleet(plan),true);
  assert.equal(next.raw.get(factory.id)?.food,output);
  assert.equal(next.local.get(shop.id)?.food,output);
  assert.equal(next.trips.length,0);
@@ -89,13 +90,13 @@ test('a shop can receive goods today and still get a shipment for tomorrow',()=>
  city.remove(farm.id);
  assert.ok(city.place('home',3,18));
  const shop=city.place('shop',5,18)!;
- const balances=settle(), state=noWorkshopFleet();
+ const balances=settle(new Map([[factory.id,{food:WORKSHOP_FLEET.load}]])), state=noWorkshopFleet();
  state.stock.push({factory:factory.id,goods:{food:WORKSHOP_FLEET.load}});
  const received=receiveFleet(net,state,true);
  const first=planFleet(net,state,received,balances);
  const delivery=first.trips.find(t=>t.cargo==='goods' && t.target===shop.id);
  assert.ok(delivery);
- const departed=finishFleet(first,balances);
+ const departed=finishFleet(first);
  const arrived=receiveFleet(net,departed,true);
  assert.equal(arrived.local.get(shop.id)?.food,delivery.amount);
  const second=planFleet(net,departed,arrived,balances);
@@ -108,7 +109,7 @@ test('a nearby shop can receive a full shipment without evenly dividing freight 
  assert.ok(city.place('home',4,18));
  const firstShop=city.place('shop',6,18)!;
  assert.ok(city.place('shop',12,18));
- const balances=settle(), state=noWorkshopFleet();
+ const balances=settle(new Map([[factory.id,{food:WORKSHOP_FLEET.load}]])), state=noWorkshopFleet();
  state.stock.push({factory:factory.id,goods:{food:WORKSHOP_FLEET.load}});
  const plan=planFleet(net,state,receiveFleet(net,state,true),balances);
  const demand=balances[0].groups[balances[0].group.get(firstShop.id)!].need;
@@ -122,16 +123,14 @@ test('undeliverable finished goods fill factory storage and then stop production
  let state=noWorkshopFleet(), before=0, made=0;
  for (let day=0;day<WORKSHOP_FLEET.storageDays+2;day++) {
   const received=receiveFleet(net,state,true);
-  let dispatch!: ReturnType<typeof planFleet>;
   const balance=economy(CHAINS,net.city,net.comp,net.access,()=>false,false,undefined,net.nets,undefined,undefined,
-   new Map([[factory.id,{food:capacity}]]),undefined,undefined,undefined,undefined,
-   {local:received.local,shipped:received.shipped,exports:received.exports,capacity:()=>capacity,
-    plan:b=>dispatch=planFleet(net,state,received,b)});
-  state=finishFleet(dispatch,balance);
+   new Map([[factory.id,{food:capacity}]]));
+  const dispatch=planFleet(net,state,received,balance);
+  state=finishFleet(dispatch);
   const stored=state.stock[0].goods.food!;
   assert.ok(stored>=before && stored<=capacity);
   if (!day) assert.ok(stored>0 && stored<capacity);
-  before=stored; made=balance[0].made.get(factory.id) ?? 0;
+  before=stored; made=dispatch.made[0].get(factory.id) ?? 0;
  }
  assert.equal(before,capacity);
  assert.equal(made,0);
@@ -146,4 +145,100 @@ test('old in-transit loads unload into raw stock and leave all new vehicles at h
  assert.deepEqual(saved.sim.workshopFleet,noWorkshopFleet());
  assert.equal(saved.sim.rawFreight.trucks.length,0);
  assert.equal(saved.sim.rawFreight.stock[0].materials.food,38);
+});
+
+test('one truck collects urgent raw and then ships finished goods after returning on the same day',()=>{
+ const {city,factory,net,settle}=corridor(5);
+ assert.ok(city.place('home',4,18));
+ const shop=city.place('shop',6,18)!;
+ const balances=settle(new Map([[factory.id,{food:10}]])), state=noWorkshopFleet();
+ state.stock.push({factory:factory.id,goods:{food:WORKSHOP_FLEET.load}});
+ const received=receiveFleet(net,state,true,20), plan=planFleet(net,state,received,balances,undefined,new Map([[factory.id,{food:10}]]));
+ const [pickup,delivery]=received.dailyRoutes;
+ assert.equal(received.dailyRoutes.length,2);
+ assert.equal(fleetSize(factory),1);
+ assert.equal(pickup.trip.cargo,'raw');
+ assert.equal(delivery.trip.cargo,'goods');
+ assert.equal(delivery.start,pickup.end);
+ assert.ok(delivery.drop<delivery.end && delivery.end<1);
+ assert.equal(plan.arrivingRaw.get(factory.id)?.food,pickup.trip.amount);
+ assert.equal(received.local.get(shop.id)?.food,delivery.trip.amount);
+ assert.equal(plan.trips.length,0);
+});
+
+test('a load due exactly at midnight survives a save and credits the next day once',()=>{
+ const {city,row,factory,net}=corridor(3), sim=newState();
+ const outbound=Array.from({length:26},(_,i)=>row+2+i), path=outbound.concat(outbound.slice(0,-1).reverse());
+ sim.workshopFleet={nextId:2,stock:[],trips:[{id:1,owner:factory.id,factory:factory.id,target:factory.id,cargo:'raw',commodity:'food',amount:12,
+  path,loads:[{at:25,amount:12}],drop:50,position:25,unloaded:false,dropAt:6,freeAt:6}]};
+ sim.day=5;
+ const first=receiveFleet(net,sim.workshopFleet,true,sim.day);
+ assert.equal(first.raw.size,0);
+ assert.equal(first.trips[0].position,50);
+ sim.workshopFleet.trips=first.trips;
+ sim.day++;
+ const saved=readSave(toStored({city:city.serialize(),sim,savedAt:0}));
+ assert.equal(saved.sim.workshopFleet.trips[0].freeAt,6);
+ const second=receiveFleet(net,saved.sim.workshopFleet,true,sim.day);
+ assert.equal(second.raw.get(factory.id)?.food,12);
+ assert.deepEqual(second.returned.get(factory.id),[6]);
+ assert.equal(second.trips.length,0);
+});
+
+test('fleet orders match unrestricted source, shop and export flows',()=>{
+ const {city,row,factory,farm}=corridor(10);
+ city.roads[row]=1;
+ const second=city.place('farm',17,21,0,0,{w:4,d:2,floors:1})!;
+ assert.ok(second);
+ const shop=city.place('shop',10,18)!;
+ assert.ok(city.place('home',4,18));
+ const access=roadAccess(city,5,motorRoad), comp=roadComponents(city,motorRoad);
+ const net={city,access,comp,...freightNetwork(city,comp)};
+ const balances=economy(CHAINS,city,comp,access,r=>net.nets.has(comp[r]),true,undefined,net.nets,undefined,undefined,
+  new Map([[factory.id,{food:uses(factory).i*FOOD.millPerJob}]]));
+ const orders=fleetOrders(net,balances).filter(o=>o.commodity==='food');
+ const empty=noRawFreight();
+ const old=sendRaw(city,receiveRaw(city,empty,access,comp,false),empty.nextId,
+  {food:balances[0],daily:balances[1],appl:balances[2]},access,comp,net.ports);
+ const farms=new Map([farm,second].map(b=>[buildingAccess(city,b,access),b.id]));
+ const raw=old.trucks.filter(t=>t.commodity==='food' && farms.has(t.path[0]));
+ assert.ok(raw.length>=2);
+ assert.deepEqual(orders.filter(o=>o.cargo==='raw'),raw.map(t=>({
+  factory:t.factory,target:farms.get(t.path[0]),commodity:t.commodity,amount:t.amount,cargo:'raw',
+ })));
+ const group=balances[0].groups[balances[0].group.get(shop.id)!];
+ const sold=balances[0].sales.get(shop.id)!;
+ assert.ok(sold>0 && group.exported>0);
+ assert.deepEqual(orders.filter(o=>o.cargo!=='raw'),[
+  {factory:factory.id,target:0,commodity:'food',amount:group.exported,cargo:'export'},
+  {factory:factory.id,target:shop.id,commodity:'food',amount:sold*(1-importShare(group)),cargo:'goods'},
+ ]);
+});
+
+test('a large fleet reaches unrestricted throughput for 30 days after a long-route pipeline fills',()=>{
+ const {city,factory,net,settle}=corridor(38);
+ assert.ok(city.place('highrise',34,17,0,0,{w:4,d:3,floors:4}));
+ const shop=city.place('shop',40,17,0,0,{w:3,d:3,floors:4})!;
+ const inputs=new Map([[factory.id,{food:uses(factory).i*FOOD.millPerJob}]]);
+ const baseline=settle(inputs), expected=baseline[0].sales.get(shop.id)!;
+ const ordered=fleetOrders(net,baseline).filter(o=>o.cargo==='raw' && o.commodity==='food').reduce((sum,o)=>sum+o.amount,0);
+ assert.ok(expected>0 && ordered>0);
+ let state=noWorkshopFleet(), delivered=0, raw=0, firstDay=0;
+ const warmup=5;
+ for (let day=0;day<warmup+30;day++) {
+  const received=receiveFleet(net,state,true,day);
+  const plan=planFleet(net,state,received,baseline,undefined,inputs,undefined,()=>32);
+  const actual=economy(CHAINS,city,net.comp,net.access,()=>false,false,undefined,net.nets,undefined,undefined,inputs,
+   undefined,undefined,undefined,undefined,{local:received.local,shipped:received.shipped,exports:received.exports,plan:()=>plan});
+  const sales=actual[0].sales.get(shop.id) ?? 0;
+  if (day===0) firstDay=sales;
+  if (day>=warmup) {
+   delivered+=sales;
+   raw+=received.raw.get(factory.id)?.food ?? 0;
+  }
+  state=finishFleet(plan);
+ }
+ assert.equal(firstDay,0);
+ assert.ok(Math.abs(delivered-expected*30)<1e-6, `${delivered} delivered, expected ${expected*30}`);
+ assert.ok(Math.abs(raw-ordered*30)<1e-6, `${raw} raw arrived, expected ${ordered*30}`);
 });

@@ -583,7 +583,12 @@ function checkWorkshopFleet(raw: unknown, size: number): WorkshopFleet {
  const maxId=Number.MAX_SAFE_INTEGER, tiles=size*size, seen=new Set<number>(), stocks=new Set<number>();
  if (!isObj(raw) || !int(raw.nextId,1,maxId) || !Array.isArray(raw.trips) || !Array.isArray(raw.stock)) return bad();
  const nextId=raw.nextId as number;
- const trips=raw.trips.map((t:unknown):FleetTrip=>{
+ const trips=raw.trips.map((entry:unknown):FleetTrip=>{
+  const t=Array.isArray(entry) && entry.length===14 ? {
+   id:entry[0],owner:entry[1],factory:entry[2],target:entry[3],cargo:entry[4],commodity:entry[5],amount:entry[6],
+   path:entry[7],loads:entry[8],drop:entry[9],position:entry[10],unloaded:entry[11],
+   ...(entry[12]!==null || entry[13]!==null ? {dropAt:entry[12],freeAt:entry[13]} : {}),
+  } : entry;
   if (!isObj(t) || !int(t.id,1,nextId-1) || !int(t.owner,1,2**31-1) || !int(t.factory,1,2**31-1) || !int(t.target,0,2**31-1)
     || (t.cargo!=='raw' && t.cargo!=='goods' && t.cargo!=='export') || !FLEET_COMMODITIES.some(k=>k===t.commodity)
     || !fin(t.amount) || Number(t.amount)<=0 || typeof t.unloaded!=='boolean' || seen.has(t.id as number)) return bad();
@@ -593,6 +598,8 @@ function checkWorkshopFleet(raw: unknown, size: number): WorkshopFleet {
     || !int(t.drop,0,path.length-1) || !fin(t.position) || Number(t.position)<0 || Number(t.position)>path.length-1
     || !Array.isArray(t.loads) || !t.loads.length || !t.loads.every(l=>isObj(l)&&int(l.at,0,t.drop as number)&&fin(l.amount)&&Number(l.amount)>0)) return bad();
   if (t.unloaded ? Number(t.position)<Number(t.drop) : Number(t.position)>Number(t.drop)) return bad();
+  if ((t.freeAt!==undefined || t.dropAt!==undefined) &&
+    (!fin(t.freeAt) || !fin(t.dropAt) || Number(t.dropAt)>Number(t.freeAt))) return bad();
   seen.add(t.id as number);
   return {...t,path} as FleetTrip;
  });
@@ -622,7 +629,20 @@ function checkWorkshopFleet(raw: unknown, size: number): WorkshopFleet {
    last=v[0]; return [v[0],v[1]];
   });
  }
- return {nextId,trips,stock,...(priorFlow ? {priorFlow} : {})};
+ let backlog: WorkshopFleet['backlog'];
+ if (raw.backlog!==undefined) {
+  if (!Array.isArray(raw.backlog)) return bad();
+  backlog=raw.backlog.map((entry:unknown)=>{
+   const o=Array.isArray(entry) && entry.length===5 ? {
+    factory:entry[0],target:entry[1],commodity:entry[2],cargo:entry[3],amount:entry[4],
+   } : entry;
+   if (!isObj(o) || !int(o.factory,1,2**31-1) || (o.cargo!=='goods' && o.cargo!=='export')
+     || !int(o.target,o.cargo==='goods' ? 1 : 0,o.cargo==='goods' ? 2**31-1 : 0) ||
+     !FLEET_COMMODITIES.some(k=>k===o.commodity) || !fin(o.amount) || Number(o.amount)<=0) return bad();
+   return {factory:o.factory,target:o.target,commodity:o.commodity,cargo:o.cargo,amount:o.amount} as NonNullable<WorkshopFleet['backlog']>[number];
+  });
+ }
+ return {nextId,trips,stock,...(backlog?.length ? {backlog} : {}),...(priorFlow ? {priorFlow} : {})};
 }
 
 function packFleetFlow(flow: NonNullable<WorkshopFleet['priorFlow']>) {
@@ -930,8 +950,11 @@ function fromBase64(s: string) { const t = atob(s), u = new Uint8Array(t.length)
 export function encodeSaveFile(g: SaveGame, album?: AlbumPhoto[]): string {
  const out = toStored(g), size = g.city.size ?? LEGACY_SIZE, freight = g.sim.rawFreight;
  const trucks = freight.trucks.map(t => [t.id, t.factory, t.commodity, t.amount, t.position, packTruckPath(t.path, size)]);
- const fleet=g.sim.workshopFleet, trips=fleet.trips.map(t=>({...t,path:packTruckPath(t.path,size)}));
- const workshopFleet = { ...fleet, trips, priorFlow: fleet.priorFlow && packFleetFlow(fleet.priorFlow) };
+ const fleet=g.sim.workshopFleet, trips=fleet.trips.map(t=>[
+  t.id,t.owner,t.factory,t.target,t.cargo,t.commodity,t.amount,packTruckPath(t.path,size),t.loads,t.drop,t.position,t.unloaded,t.dropAt ?? null,t.freeAt ?? null,
+ ]);
+ const backlog=fleet.backlog?.map(o=>[o.factory,o.target,o.commodity,o.cargo,o.amount]);
+ const workshopFleet = { ...fleet, trips, backlog, priorFlow: fleet.priorFlow && packFleetFlow(fleet.priorFlow) };
  const payload = { ...out, sim: { ...out.sim, rawFreight: { ...freight, trucks }, workshopFleet }, ...(album?.length ? { album } : {}) };
  return JSON.stringify(payload, (_k, v) => v instanceof Uint8Array ? { [B64]: toBase64(v) } : v === Infinity ? { [INF]: true } : v);
 }
