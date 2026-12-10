@@ -100,6 +100,24 @@ test('a cash-limited buyer finds shelf stock without taking it from later buyers
  assert.equal(food.purchases.size, 1);
 });
 
+test('industry affordability counts shared unsold stock only once', () => {
+ const c = new City(N);
+ road(c, 0, 60, 20);
+ const near = put(c, 'highrise', 4, 18, 8), far = put(c, 'highrise', 12, 18, 8);
+ const shop = put(c, 'shop', 4, 21), cash = new Map([[near.id, 0], [far.id, 0]]);
+ const access = roadAccess(c, 3), comp = roadComponents(c);
+ const balance = () => balanceChains(c, comp, access, () => true, true, undefined, undefined, undefined,
+  undefined, undefined, undefined, undefined, undefined, cash).food;
+ const food = balance(), stock = food.role.get(shop.id)!.retail;
+ assert.equal(food.found?.get(near.id), stock);
+ assert.equal(food.found?.get(far.id), stock);
+ assert.equal(food.stats.unaffordable, stock);
+ cash.set(far.id, 1);
+ const partial = balance();
+ assert.ok(partial.stats.sold > 0);
+ assert.equal(partial.stats.unaffordable, stock-partial.stats.sold);
+});
+
 test('chain settlement reuses unchanged inputs and refreshes after tax, construction and demolition', () => {
  const { c, homes, shops } = denseCommuteTown(), s = newState(1), id = homes[0].id;
  const before = analyze(c, s);

@@ -376,8 +376,7 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
         // Count this stock only once for this buyer without reserving it against other buyers.
         const missingCash = found-units;
         unpaid[buyer] += missingCash;
-        const homeGroup = o.groups[buyerGroup];
-        homeGroup.unaffordable = (homeGroup.unaffordable ?? 0)+missingCash;
+        g.unaffordable = (g.unaffordable ?? 0)+missingCash;
         if (!held) unpaidByNetwork!.set(buyer, held = new Map());
         held.set(gi, (held.get(gi) ?? 0)+missingCash);
        }
@@ -468,6 +467,7 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  const fout = share(outTotal);
  for (const o of out) {
   o.groups.forEach((g, gi) => {
+   if (g.unaffordable) g.unaffordable = Math.min(g.unaffordable, Math.max(0, g.ordered!-g.sold));
    const f = fout[gi]; g.heldOut = f < 1 ? (g.exported+g.rawOut)*(1-f) : 0;
    if (f < 1) { g.exported *= f; g.rawOut *= f; }
    for (const key of FLOW_KEYS) o.stats[key] += g[key];
