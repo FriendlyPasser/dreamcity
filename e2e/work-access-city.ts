@@ -20,5 +20,7 @@ export function workAccessCity(improved = false) {
  step(city, sim);
  if (improved) for (const [x, y] of [[72, 126], [75, 126], [81, 138], [65, 138], [72, 138], [100, 138], [102, 138], [104, 138]])
   city.place('shop', x, y, 0, 0, { w: 2, d: 2, floors: 4 });
+ // Workers keep their jobs (#355); the improved save is the city once they have found the new nearby ones.
+ if (improved) city.workplaces.clear();
  return { city, sim, save: encodeSaveFile({ city: city.serialize(), sim, savedAt: 1 }) };
 }
