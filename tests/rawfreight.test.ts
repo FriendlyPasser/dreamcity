@@ -40,7 +40,8 @@ test('the display includes deliveries on other routes when one route fills the t
 test('a workshop produces only after its own truck arrives, even on a shared road network', () => {
  const { city, state, row, near, far } = corridor();
  const first = step(city, state).analysis;
- const nearTruck = state.workshopFleet.trips.find(t => t.factory === near.id)!;
+ const nearTruck = first.fleetDayRoutes?.find(({ trip }) => trip.factory === near.id && trip.cargo === 'raw')?.trip;
+ assert.ok(nearTruck, 'the short trip can finish before the in-flight state is saved');
  const farTruck = state.workshopFleet.trips.find(t => t.factory === far.id)!;
  assert.ok(first.food.stats.raw > 0);
  assert.equal(first.food.stats.local, 0);
@@ -48,8 +49,12 @@ test('a workshop produces only after its own truck arrives, even on a shared roa
  assert.ok(nearTruck.path.length < farTruck.path.length);
  assert.match(inspectBuilding(city, state, first, far).food!.value, /已产 0.*等货车到厂/);
  const beforePreview = structuredClone(state.rawFreight);
- assert.equal(analyze(city, state).food.stats.local, 0);
+ const fleetBeforePreview = structuredClone(state.workshopFleet);
+ const preview = analyze(city, state);
+ assert.ok((preview.food.made.get(near.id) ?? 0) > 0, 'the short trip has already delivered its raw material');
+ assert.equal(preview.food.made.get(far.id), 0);
  assert.deepEqual(state.rawFreight, beforePreview);
+ assert.deepEqual(state.workshopFleet, fleetBeforePreview);
 
  const second = step(city, state).analysis;
  assert.ok((second.food.made.get(near.id) ?? 0) > 0);
