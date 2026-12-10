@@ -17,6 +17,8 @@ import { isLandmark, LANDMARKS, type LandmarkKind } from './landmarks';
 import { UNIVERSITY, universityCustom, workingUniversity } from './university';
 import { isLarge, LARGE, serviceOf } from './large';
 import { attendanceOf, healthOf, healthTarget } from './health';
+import { INCIDENT_KINDS, isIncidentKind, type Incident, type IncidentKind } from './incidents';
+import { INCIDENT_LABEL, RESPONSE_LABEL, responseMinutes } from './incidentlabels';
 import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryGrowthMultiplier, libraryLayer, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_ATTRACTION, WIND_EXPOSED } from './neighborhood';
 import { EDUCATION, educationOf, techWorkers } from './education';
 import { transitWorkLine } from './publicwork';
@@ -198,6 +200,7 @@ export type BuildingReport = {
  // #78: a street decoration's or a landmark's one-line description; null for other buildings.
  decor: string | null; floors: number; occ: number; zone: number; residents: number; jobs: number;
  coverage: Record<ServiceKind, number>;
+ response?: Record<IncidentKind, number | null>;
  landValue: number; pollution: number; noise: number; trafficEnvironment: number; happiness: number;
  // The tax rate on this building's own trade (commercial for shops and mixed-use, industrial for workshops); null for homes.
  tax: { label: string; rate: number } | null;
@@ -334,6 +337,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: AnalysisVie
   garbage: analysis.coverage.garbage[idx], utility: analysis.coverage.utility[idx], police: analysis.coverage.police[idx], fire: analysis.coverage.fire[idx],
   school: analysis.coverage.school[idx], clinic: analysis.coverage.clinic[idx], park: analysis.coverage.park[idx],
  } : zero;
+ const minutes = analysis?.responseAtBuilding.get(b.id);
  const landValue = analysis?.landValue[idx] ?? 0, pollution = analysis?.pollution[idx] ?? 0, noise = analysis?.noise[idx] ?? 0;
  const happiness = analysis?.happiness[idx] ?? 0;
  const commute = analysis && housesPeople(z) ? (analysis.traffic.commute.get(b.id) ?? null) : null;
@@ -364,7 +368,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: AnalysisVie
   books.push([zh('受教育程度'), `${edu < .3 ? zh('低') : edu < .7 ? zh('中等') : zh('高')} · ${pct(edu)}`]);
   books.push([zh('健康度'), zh`${pct(healthOf(b))} · 出勤系数 ${pct(attendanceOf(b))}（工资最多减少 15%，基本收入不变）`]);
   if (analysis) {
-   const factors = [coverage.clinic < .2 ? zh('缺少诊所 / 医院覆盖') : zh`医疗覆盖 ${pct(coverage.clinic)}`, coverage.park < .15 ? zh('缺少公园') : zh`公园覆盖 ${pct(coverage.park)}`, zh`污染 ${pct(pollution)}`, zh`噪音 ${pct(noise)}`];
+   const factors = [`${RESPONSE_LABEL.clinic} ${responseMinutes(minutes?.[2] ?? null)}`, coverage.park < .15 ? zh('缺少公园') : zh`公园覆盖 ${pct(coverage.park)}`, zh`污染 ${pct(pollution)}`, zh`噪音 ${pct(noise)}`];
    books.push([zh('健康因素'), zh`${factors.join(' · ')}；当前环境目标 ${pct(healthTarget(coverage.clinic, coverage.park, pollution, noise))}，每天向目标恢复 / 调整 2.5% 差距`]);
    if (hb) books.push([zh('健康与收入'), zh`今日工资系数 ${pct(hb.attendance ?? attendanceOf(b))} · 工资减少 ${money(hb.wages/(hb.attendance ?? attendanceOf(b))-hb.wages)} / 天（在购买和积蓄结算前计入）`]);
   }
@@ -398,7 +402,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: AnalysisVie
     say('clinic');
    }
    // Over-capacity facilities (#27), for homes inside the catchment.
-   if (analysis) for (const k of ['school', 'clinic', 'police', 'fire'] as const) {
+   if (analysis) for (const k of ['school'] as const) {
     if (k === 'school' && !hasChildren) continue;
     // Only the catchment this home lies in (PR #38 review): an overload across town is not this home's problem.
     const l = analysis.serviceLoad[k], cov = analysis.coverage[k];
@@ -437,6 +441,7 @@ export function inspectBuilding(city: City, sim: SimState, analysis: AnalysisVie
   id: b.id, label: decorOf(b)?.label ?? specs[b.kind].label, decor: decorOf(b)?.line ?? (b.kind === 'university' ? UNIVERSITY.line : isLandmark(b.kind) ? LANDMARKS[b.kind].line : isLarge(b.kind) ? LARGE[b.kind].line : isFreight(b.kind) ? FREIGHT_SITES[b.kind].line : isPassenger(b.kind) ? touristVoice(analysis?.tourists ?? sim.tourists) : null), shop: shopOf(b)?.name ?? null, shopName: named.shops.get(b.id) ?? null,
   address: named.addr.get(b.id) ?? null, kind: b.kind, floors: b.floors, occ, zone: z, residents: Math.round(u.r*occ), jobs,
   coverage, landValue, pollution, noise, trafficEnvironment: analysis?.trafficEnvironment[idx] ?? 0, happiness, age,
+  ...(analysis && housesPeople(z) ? { response: { fire: minutes?.[0] ?? null, police: minutes?.[1] ?? null, clinic: minutes?.[2] ?? null } } : {}),
   recentMoveIn: !!(age && age[1] >= .7 && analysis?.moves.length && (() => {
    const access = buildingAccess(city, b, roadAccess(city, 3));
    return analysis.moves.some(t => t.n > 0 && t.to === access);
@@ -566,6 +571,7 @@ function facilityRows(city: City, sim: SimState, a: AnalysisView | null, b: Buil
   if (a) rows.push([zh('全城用量 / 供给'), `${a.utility.demand} / ${a.utility.capacity}`]);
   return rows;
  }
+ if (isIncidentKind(base)) return rows;
  rows.push([zh('覆盖'), zh`沿道路 ${Math.round((big ? big.radius : SERVICES[base].radius)*Math.sqrt(serviceBudget(sim, base)))} 格`]);
  const per = big ? big.capacity : SERVICE_LOAD[base];
  if (per) {
@@ -656,6 +662,13 @@ export function settledBuildingCard(b: Building, month: BuildingMonth | null, a:
  if (!report) return `<div class="panel-title">${specs[b.kind].label}</div>${live}<p>${zh`暂无上月记录`}</p>`;
  const monthly = b.kind === 'factory' ? { ...report, why: report.why.filter(w => w !== 'noCrops' && w !== 'noWood') } : report;
  return `${live}<p class="eyebrow">${zh`${escapeCardText(month!.label)} 统计`}</p>${formatBuildingCard(escapeCardText(monthly) as BuildingReport)}`;
+}
+
+export function incidentRows(b: Building, incidents: readonly Incident[]) {
+ let event: Incident | undefined;
+ for (let i = incidents.length-1; i >= 0; i--) if (incidents[i].id === b.id) { event = incidents[i]; break; }
+ const repair = b.damagedDays ? `<div class="stat"><span>${zh('修复中')}</span><b>${zh`${b.damagedDays} 天`}</b></div>` : '';
+ return repair+(event ? `<div class="stat" data-recent-incident><span>${zh('最近事件')}</span><b>${INCIDENT_LABEL[event.kind]} · ${responseMinutes(event.minutes)}</b></div>` : '');
 }
 
 function escapeCardText(value: unknown): unknown {
@@ -770,9 +783,10 @@ export function formatBuildingCard(report: BuildingReport): string {
   if (r.zone===2 || r.zone===7 || r.zone===8 || r.zone===9) detail.push(`<div class="stat"><span>${zh`污染`}${trafficSource(ROAD_EXHAUST)}</span><b>${pct(r.pollution)}</b></div>`);
   detail.push(`<div class="stat"><span>${r.tax!.label}</span><b>${r.tax!.rate}%</b></div>`);
  } else {
-  const cov = ([[zh('水电'), r.coverage.utility], [zh('治安'), r.coverage.police], [zh('消防'), r.coverage.fire], [zh('教育'), r.coverage.school], [zh('医疗'), r.coverage.clinic], [zh('公园'), r.coverage.park]] as const)
+  const cov = ([[zh('水电'), r.coverage.utility], [zh('教育'), r.coverage.school], [zh('公园'), r.coverage.park]] as const)
    .map(([n, v]) => meterRow(n, v)).join('');
   detail.push(`<div class="eyebrow">${zh`服务覆盖`}</div><div class="coverage">${cov}</div>`);
+  if (r.response) for (const kind of INCIDENT_KINDS) detail.push(`<div class="stat"><span>${RESPONSE_LABEL[kind]}</span><b>${responseMinutes(r.response[kind])}</b></div>`);
   detail.push(`<div class="stat"><span>${zh`地价`}</span><b>${pct(r.landValue)}</b></div>`);
   detail.push(`<div class="stat"><span>${zh`污染 / 噪音`}${trafficSource(ROAD_EXHAUST | ROAD_TRAFFIC_NOISE)}</span><b>${pct(r.pollution)} / ${pct(r.noise)}</b></div>`);
   if (r.tax) detail.push(`<div class="stat"><span>${r.tax.label}</span><b>${r.tax.rate}%</b></div>`);
@@ -891,7 +905,7 @@ export function safetyLabel(save: { sim: { day: number }; savedAt: number } | un
 // its capacity and the residents it adds. gain lists cells that improve noticeably (old facilities' areas too, when the new one
 // relieves an overload); changed lists every cell whose value moves, so the caller repaints exactly those chunks.
 // kind may be a large facility (#78): the preview is its base service's coverage with a 3×3 planned site of the large reach.
-export function servicePreview(city: City, kind: Facility, budget: number, dist: Uint8Array, at: Point, current?: Float32Array | null) {
+export function servicePreview(city: City, kind: Facility, budget: number, dist: Uint8Array, at: Point, current?: Float32Array | null, roadCost: Float32Array = new Float32Array(0)) {
  if (kind === 'library') {
   const cur = current ?? libraryLayer(city, budget), cov = libraryLayer(city, budget, { ...at, ...specs.library });
   const gain: number[] = [], changed: number[] = [];
@@ -899,8 +913,8 @@ export function servicePreview(city: City, kind: Facility, budget: number, dist:
   return { kind: 'library', cov, gain, changed, load: undefined } as const;
  }
  const base = kind === 'highschool' ? 'highschool' : serviceOf(kind)!, big = isLarge(kind) && kind !== 'highschool', { w, d } = specs[kind];
- const cur = current ?? effectiveCoverage(city, base, budget, dist).cov;
- const { cov, load } = effectiveCoverage(city, base, budget, dist, [{ x: at.x, y: at.y, w, d, big }]);
+ const cur = current ?? effectiveCoverage(city, base, budget, dist, [], undefined, roadCost).cov;
+ const { cov, load } = effectiveCoverage(city, base, budget, dist, [{ x: at.x, y: at.y, w, d, big }], undefined, roadCost);
  const gain: number[] = [], changed: number[] = [];
  for (let i = 0; i < cov.length; i++) { const d = cov[i]-cur[i]; if (d > .08) gain.push(i); if (Math.abs(d) > 1e-4) changed.push(i); }
  return { kind: base, cov, gain, changed, load } as const;
@@ -938,7 +952,7 @@ export function facilityHint(k: Exclude<Facility, LandmarkKind | FreightKind | P
   return [info.label, `${w}×${d}`, effect, free ? zh('自由建造 · 免费') : zh`${yuan(info.cost)} · 月维护 ${yuan(info.upkeep*budget)}`].join(' · ');
  }
  const big = isLarge(k) ? LARGE[k] : null, base = serviceOf(k)!, info = facilityInfo(k), cap = big ? big.capacity : SERVICE_LOAD[base] ?? 0;
- const reach = base==='utility' ? zh`供给 ${Math.round((big ? cap : UTILITY_CAPACITY)*budget)} · 沿道路送到所有临街建筑`
+ const reach = isIncidentKind(base) ? RESPONSE_LABEL[base] : base==='utility' ? zh`供给 ${Math.round((big ? cap : UTILITY_CAPACITY)*budget)} · 沿道路送到所有临街建筑`
   : zh`覆盖沿道路 ${big ? big.radius : SERVICES[base].radius} 格${cap ? zh` · 容量 ${cap} 人` : ''}`;
  return [info.label, big ? '3×3' : '', reach, `¥${info.cost.toLocaleString(LOCALE)}`, zh`月维护 ¥${info.upkeep}`].filter(Boolean).join(' · ');
 }

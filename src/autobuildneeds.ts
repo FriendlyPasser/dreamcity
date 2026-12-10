@@ -11,8 +11,9 @@ import { cloneTaxes } from './taxes';
 import { FUNDING_KEYS, newFunding } from './funding';
 import { LARGE, type LargeKind } from './large';
 import { outsideWater, sideTouches } from './freight';
-import { roadAccess, roadComponents } from './traffic';
+import { buildingAccess, MINUTES_PER_TILE, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
+import { INCIDENT, isIncidentKind } from './incidents';
 import { expandLeft, expandPrice } from './terrain';
 import { collectProblems } from './inspect';
 import { THRIVING_DAYS } from './shoppingstreet';
@@ -393,6 +394,9 @@ function effectiveServiceCount(have: ReadonlyMap<string, number>, kind: ServiceK
  return (have.get(kind) ?? 0) + (up ? (have.get(up.large) ?? 0) * up.equivalent : 0);
 }
 
+const gapSpan = (kind: ServiceKind) => isIncidentKind(kind)
+ ? (INCIDENT.prompt[kind] - INCIDENT.dispatchMinutes) / MINUTES_PER_TILE : SERVICES[kind].radius;
+
 function uncoveredHomes(c: Pick<AutoCtx, 'city' | 'a' | 'n' | 'distance'>, kind: ServiceKind, densest = false, minCover = LOW_COVER) {
  const { city, a, n } = c;
  const homes: { id: number; x: number; y: number; w: number }[] = [];
@@ -409,7 +413,7 @@ function uncoveredHomes(c: Pick<AutoCtx, 'city' | 'a' | 'n' | 'distance'>, kind:
  if (!homes.length) return { count: 0, residents: 0, tx: 0, ty: 0, uncoveredIds };
  let tx = homes[0].x, ty = homes[0].y, best = c.distance(tx, ty);
  if (densest) {
-  const cell = Math.max(1, Math.floor(SERVICES[kind].radius / 2));
+  const cell = Math.max(1, Math.floor(gapSpan(kind) / 2));
   const buckets = new Map<string, { w: number; x: number; y: number }>();
   for (const h of homes) {
    const key = `${Math.floor(h.x / cell)},${Math.floor(h.y / cell)}`;
@@ -491,17 +495,30 @@ function coverage(c: AutoCtx, opts?: CoverageOpts): Edit | 'save' | undefined {
    - a.residents * (w[a.kind] ?? .1) / (1 + .25 * effectiveServiceCount(have, a.kind)));
  }
  for (const { kind, count, tx, ty, uncoveredIds } of cands) {
+  const emergency = isIncidentKind(kind), span = gapSpan(kind);
+  let siteFilter: ((p: Point) => boolean) | undefined;
+  if (emergency) {
+   const access = roadAccess(c.city, ROAD_REACH, motorRoad), comp = roadComponents(c.city, motorRoad);
+   const nearest = [...uncoveredIds].map(id => c.city.buildings.get(id)!)
+    .filter(b => buildingAccess(c.city, b, access) >= 0)
+    .sort((a, b) => (a.x-tx)**2+(a.y-ty)**2-(b.x-tx)**2-(b.y-ty)**2)[0];
+   if (!nearest) continue;
+   const network = comp[buildingAccess(c.city, nearest, access)], { w, d } = specs[kind];
+   siteFilter = p => comp[buildingAccess(c.city, { ...p, w, d }, access)] === network;
+  }
   // Parks pack tighter (short radius). Other kinds keep 0.5× spacing, but facilitySite
   // may sit closer when the tile itself is still a coverage hole.
-  const spacing = SERVICES[kind].radius * (opts?.byGap ? (kind === 'park' ? .35 : .5) : (SPACING[kind] ?? .5));
+  const spacing = emergency ? 0 : span * (opts?.byGap ? (kind === 'park' ? .35 : .5) : (SPACING[kind] ?? .5));
   const holeCover = opts?.byGap && kind !== 'park' && kind !== 'garbage' ? c.a.coverage[kind] : undefined;
   const e = build(c, kind, tx, ty, {
    spacing,
+   siteFilter,
    coverHeal: !!opts?.byGap && !opts.severeFireGap,
    holeCover,
    onNoSite: opts?.severeFireGap || kind === 'park' && !opts?.byGap ? undefined : () => clearForSite(c, kind, tx, ty, {
     spacing: holeCover ? spacing * .6 : spacing,
-    maxDist: SERVICES[kind].radius * (opts?.byGap ? 2 : 1),
+    maxDist: span * (opts?.byGap ? 2 : 1),
+    siteFilter,
     minUncovered: { uncoveredIds, total: count, threshold: MIN_UNCOVERED },
     // The usual floor (stations × 800 residents) is at odds with healCap (pop/200): once
     // a kind is past pop/800, every packed-neighbourhood site is rejected and surplus sits.

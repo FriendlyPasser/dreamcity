@@ -51,6 +51,6 @@ test('the demo district day by day: food, trade, demand pulls and mood are pinne
  // Re-pinned: residential floor upgrades keep headcount (new rooms fill via newcomers): was a2c7602b9b47d9fc.
  // The demo harvest now reflects how many workers reach each farm.
  const c = createDemo(), s = newState(1), h = createHash('sha256');
- for (let d = 0; d < 90; d++) { step(c, s); h.update(JSON.stringify([s.food, s.trade, s.demand.farm, s.demand.mill, s.demand.c, s.happiness])); }
- assert.equal(h.digest('hex').slice(0, 16), 'daf0a95311454f47');
+ for (let d = 0; d < 90; d++) { step(c, s, true, undefined, () => 0); h.update(JSON.stringify([s.food, s.trade, s.demand.farm, s.demand.mill, s.demand.c, s.happiness])); }
+ assert.equal(h.digest('hex').slice(0, 16), '4e83269ee0717ac3');
 });

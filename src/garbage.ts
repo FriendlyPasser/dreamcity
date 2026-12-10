@@ -36,7 +36,7 @@ export function planGarbage(city: City, budget: number, sorting: boolean, access
  if (!stations.length) return out;
  const buildings = [...city.buildings.values()].sort((a, b) => a.id-b.id);
  const net = (b: Building) => { const r = buildingAccess(city, b, truckAccess); return r < 0 ? -1 : truckComp[r]; };
- const processors = buildings.filter(b => isWaste(b.kind) && b.kind !== 'garbage' && net(b) >= 0);
+ const processors = buildings.filter(b => !b.damagedDays && isWaste(b.kind) && b.kind !== 'garbage' && net(b) >= 0);
  for (const station of stations) {
   const roots = new Set<number>();
   for (let y = station.y; y < station.y+station.d; y++) for (let x = station.x; x < station.x+station.w; x++) {

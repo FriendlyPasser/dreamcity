@@ -160,7 +160,7 @@ export function roadAccess(city: City, reach: number, passable = (level: number)
  return access;
 }
 // Best access road for a building: the nearest road tile reachable from any of its footprint tiles.
-export function buildingAccess(city: City, b: Building, access: Int32Array) {
+export function buildingAccess(city: City, b: Pick<Building, 'x' | 'y' | 'w' | 'd'>, access: Int32Array) {
  for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) { const a = access[y*city.size+x]; if (a >= 0) return a; }
  return -1;
 }

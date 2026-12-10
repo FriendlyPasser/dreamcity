@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { City } from '../src/core';
+import { analyze, newState, ROAD_REACH, step } from '../src/sim';
+import { INCIDENT, incidentOutcome, responseTimes, sampleIncidents, settleIncident, type IncidentKind } from '../src/incidents';
+import { motorRoad } from '../src/roads';
+import { roadAccess } from '../src/traffic';
+import { decodeSaveFile, encodeSaveFile, loadCity, readSave, toStored } from '../src/savefile';
+import { incidentRows, servicePreview } from '../src/inspect';
+
+function street(station: boolean) {
+ const c = new City(32);
+ c.roads.fill(1, 15*c.size, 16*c.size);
+ if (station) c.place('fire', 8, 13);
+ const b = c.place('home', 11, 13)!;
+ c.zones[b.y*c.size+b.x] = 1;
+ return { c, b, i: b.y*c.size+b.x };
+}
+
+function seedForFire(c: City, id: number, day = 0) {
+ const a = analyze(c);
+ for (let seed = 1; seed < 100_000; seed++) {
+  if (sampleIncidents(c, day, seed, a.landValue, a.response).some(e => e.kind === 'fire' && e.id === id)) return seed;
+ }
+ assert.fail('no seed generated a fire on the fixture');
+}
+
+test('a nearby fire station handles a fire promptly, without damage or a notice', () => {
+ const { c, b, i } = street(true), s = newState(seedForFire(c, b.id));
+ const r = step(c, s);
+ const fire = s.recentIncidents.find(e => e.kind === 'fire' && e.id === b.id)!;
+ assert.equal(fire.minutes, r.analysis.response.fire[i]);
+ assert.equal(incidentOutcome(fire), 'resolved');
+ assert.equal(c.buildings.get(b.id), b);
+ assert.equal(b.damagedDays, undefined);
+ assert.deepEqual(r.burned, []);
+ assert.equal(s.monthIncidents.fire.count, 1);
+ assert.match(incidentRows(b, s.recentIncidents), /最近事件.*火情.*分钟/);
+});
+
+test('a fire no station can reach leaves zoned land and attributes the move-out to safety', () => {
+ const { c, b, i } = street(false), s = newState(seedForFire(c, b.id));
+ const r = step(c, s);
+ assert.equal(r.burned[0]?.id, b.id);
+ assert.equal(r.burned[0]?.minutes, null);
+ assert.equal(s.totalIncidents.burned, 1);
+ assert.equal(s.monthIncidents.fire.answered, 0);
+ assert.equal(c.cells[i], 0);
+ assert.equal(c.zones[i], 1);
+ assert.ok(s.popFlow.reasons.safety > 0);
+ assert.equal(s.popFlow.reasons.safety, s.popFlow.movedOut);
+});
+
+test('traffic lengthens estimates; a station on a disconnected road cannot respond', () => {
+ const { c, i } = street(true);
+ const minutes = (cost: number) => responseTimes(c, roadAccess(c, ROAD_REACH, motorRoad), new Float32Array(c.cells.length).fill(cost)).fire[i];
+ assert.ok(minutes(4) > minutes(1));
+ c.roads[15*c.size+10] = 0;
+ assert.equal(minutes(1), Infinity);
+});
+
+test('response estimates and station preview have no budget radius', () => {
+ const { c, i } = street(true), s = newState();
+ const before = analyze(c, s);
+ s.budgets.fire = 1.5;
+ const after = analyze(c, s);
+ assert.ok(Math.abs(after.response.fire[i]-before.response.fire[i]) < .001);
+ assert.equal(after.coverage.fire[i], before.coverage.fire[i]);
+ const { c: without } = street(false);
+ const base = analyze(without, s);
+ const preview = servicePreview(without, 'fire', 1.5, base.dist, { x: 8, y: 13 }, base.coverage.fire);
+ assert.ok(preview.gain.includes(i));
+ assert.equal(preview.cov[i], before.coverage.fire[i]);
+});
+
+test('late police response temporarily lowers safety in neighboring homes; prompt response does not', () => {
+ const { c, b } = street(true), s = newState();
+ const neighbor = c.place('home', 13, 13)!, i = neighbor.y*c.size+neighbor.x;
+ c.place('police', 15, 16);
+ s.day = 2;
+ const baseline = analyze(c, s).needs.safety[i];
+ s.recentIncidents = [{ kind: 'police', day: 1, id: b.id, x: b.x, y: b.y, minutes: INCIDENT.prompt.police }];
+ assert.equal(analyze(c, s).needs.safety[i], baseline);
+ s.recentIncidents[0].minutes = INCIDENT.prompt.police+1;
+ const low = analyze(c, s).needs.safety[i];
+ assert.ok(low < baseline);
+ s.day = 1+Math.floor(INCIDENT.historyDays/2);
+ assert.ok(analyze(c, s).needs.safety[i] > low);
+ s.day = 1+INCIDENT.historyDays;
+ assert.equal(analyze(c, s).needs.safety[i], baseline);
+});
+
+test('delayed medical care reduces the affected home’s health', () => {
+ const { b } = street(false);
+ b.health = .6;
+ const event = { kind: 'clinic' as IncidentKind, day: 0, id: b.id, x: b.x, y: b.y, minutes: INCIDENT.prompt.clinic };
+ settleIncident(b, event);
+ assert.equal(b.health, .6);
+ settleIncident(b, { ...event, minutes: event.minutes+1 });
+ assert.ok(b.health < .6);
+});
+
+test('a damaged home stays empty pending repair; its state and incident history survive an exported save', () => {
+ const { c, b } = street(true), s = newState(seedForFire(c, b.id, 29));
+ s.day = 29;
+ step(c, s, true, undefined, (kind, _b, estimate) => kind === 'fire' ? INCIDENT.prompt.fire+1 : estimate);
+ assert.equal(b.damagedDays, INCIDENT.repairDays);
+ assert.equal(b.occ, 0);
+ assert.equal(s.monthStats?.incidents?.fire.count, 1);
+ assert.equal(s.monthStats?.incidents?.fire.answered, 1);
+ assert.equal(s.monthIncidents.fire.count, 0);
+ const game = { city: c.serialize(), sim: s, savedAt: 1 };
+ const loaded = decodeSaveFile(encodeSaveFile(game));
+ assert.deepEqual(loaded.city.buildings.find(x => x.id === b.id), b);
+ assert.deepEqual(loaded.sim.recentIncidents, s.recentIncidents);
+ assert.deepEqual(loaded.sim.totalIncidents, s.totalIncidents);
+ const centered = loadCity(loaded, 64);
+ assert.equal(centered.recentIncidents[0]?.x, centered.city.buildings.get(b.id)?.x);
+ assert.equal(centered.recentIncidents[0]?.y, centered.city.buildings.get(b.id)?.y);
+ for (let d = 1; d < INCIDENT.repairDays; d++) { step(c, s); assert.equal(b.occ, 0); assert.equal(b.damagedDays, INCIDENT.repairDays-d); }
+ step(c, s);
+ assert.equal(b.damagedDays, undefined);
+ const older = readSave({ ...toStored(game), version: 66 });
+ assert.deepEqual(older.sim.recentIncidents, []);
+ assert.equal(older.sim.totalIncidents.fire.count, 0);
+});
+
+test('same seed produces the same incident history and consequences in independent runs', () => {
+ const fixture = street(false), seed = seedForFire(fixture.c, fixture.b.id);
+ const run = () => {
+  const { c } = street(false), s = newState(seed);
+  for (let d = 0; d < 4; d++) step(c, s);
+  assert.ok(s.totalIncidents.fire.count > 0);
+  return { s, city: c.serialize() };
+ };
+ assert.deepEqual(run(), run());
+});
+
+test('sampling stops at the daily cap before dispatching any more calls', () => {
+ const city = new City(32);
+ for (let x = 0; x < 32; x++) {
+  const b = city.place('home', x, 0, 0, 0, { w: 1, d: 1, floors: 100_000 })!;
+  b.age = [0, 0, 1];
+ }
+ const a = analyze(new City(32));
+ let calls = 0;
+ const events = sampleIncidents(city, 0, 7, a.landValue, a.response, () => { calls++; return null; });
+ assert.equal(events.length, INCIDENT.dailyCap);
+ assert.equal(calls, INCIDENT.dailyCap);
+});

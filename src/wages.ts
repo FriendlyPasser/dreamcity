@@ -14,6 +14,7 @@ import { buildingAccess, type Employment } from './traffic';
 import { TRAM_SHOP_BONUS, tramShopRoads, type TransitPlan } from './transit';
 import { dailyHouseholdBalance, resTaxRate, wealthTierOf } from './wealth';
 import { attendanceOf } from './health';
+import { INCIDENT } from './incidents';
 import { airportAir } from './airport';
 import { readAge } from './age';
 import { universityCustom, workingUniversity } from './university';
@@ -96,7 +97,7 @@ export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, ta
  return air;
 }
 // Homes get what they found, bought and spent; businesses their turnover, stock, wages, tax and profit.
-export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<number, HomeBook>, employment: Employment, taxes: Taxes, childSpend = 0, transitPlan?: TransitPlan, access?: Int32Array, lineRiders?: readonly number[], staff = fullStaff): Economy {
+export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<number, HomeBook>, employment: Employment, taxes: Taxes, childSpend = 0, transitPlan?: TransitPlan, access?: Int32Array, lineRiders?: readonly number[], staff = fullStaff, disturbances?: ReadonlySet<number>): Economy {
  const grants = noFundingSpend();
  grants.childcare = childSpend;
  const firms = new Map<number, FirmBook>(), bs = list(bal), st = noEcon();
@@ -150,6 +151,7 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
     if (scale > 0) boost += TRAM_SHOP_BONUS*scale;
    }
    if (boost > 0) f.turnover *= 1+boost;
+   if (disturbances?.has(id)) f.turnover *= INCIDENT.shopTurnover;
   }
   f.wages = (employment.filled.get(id) ?? 0)*wage;
   const jobs = (u.c+u.i)*(b.occ ?? 1), taxBase = Math.max(0, f.turnover-f.stock)*ECON.bizTax+jobs*ECON.jobTax;

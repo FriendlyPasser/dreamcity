@@ -72,7 +72,11 @@ test('rising vacant buildings are cleared and the report records a reason', () =
  const homes = [...city.buildings.values()].filter(b => b.kind === 'home');
  for (const b of homes) b.occ = 0;
  const a = analyze(city, sim);
- for (const b of homes) a.happiness[b.y * city.size + b.x] = 0;
+ for (const b of homes) {
+  const i = b.y * city.size + b.x;
+  a.happiness[i] = 0;
+  for (const k of ['police', 'fire', 'clinic'] as const) a.coverage[k][i] = 1;
+ }
  const abandoned = collectProblems(city, a).filter(p => p.kind === 'abandoned');
  assert.ok(abandoned.length >= 3, `need a pile of vacant homes, got ${abandoned.length}`);
  const r = autoStep(city, sim, 'standard', a);

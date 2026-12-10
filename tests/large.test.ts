@@ -64,9 +64,9 @@ test('primary and secondary schools have separate coverage and capacity', () => 
  for (let i = 0; i < one.length; i++) assert.equal(one[i], onlySmall[i]);
  assert.equal(a.serviceLoad.school!.capacity, 800);
  assert.equal(a.serviceLoad.highschool!.capacity, 2400);
- // The placement preview of a large one uses its reach and capacity too.
- const p = servicePreview(c, 'hospital', s.budget, roadDistance(c), { x: 30, y: 17 });
- assert.equal(p.load!.capacity, 2400); assert.ok(p.cov[20*64+52] > 0);
+ // The placement preview of a large school uses its reach and capacity too.
+ const p = servicePreview(c, 'highschool', s.budget, roadDistance(c), { x: 30, y: 17 });
+ assert.equal(p.load!.capacity, 4800); assert.ok(p.cov[20*64+52] > 0);
 });
 
 test('a 大型水电站 supplies 6500; a 城市公园 lifts land value further than a 街心公园; upkeep reaches the month-end ledger', () => {

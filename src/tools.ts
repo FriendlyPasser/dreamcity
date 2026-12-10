@@ -3,6 +3,8 @@ import { zh, pick } from './i18n';
 import { SERVICE_KINDS, type Zone, type ServiceKind } from './core';
 import { ROAD_COST, TREE_COST, SERVICES } from './sim';
 import { DECORS } from './decor';
+import { isIncidentKind } from './incidents';
+import { RESPONSE_LABEL } from './incidentlabels';
 import { ICON } from './icons';
 export { ICON };
 
@@ -41,7 +43,7 @@ export const ZONE_COLOR=[0,0x6cc497,0x86a5e8,0xf2b84b,0xaedb8c,0x3f9f86,0xb595dd
 // supplyDaily / supplyAppl (#103 step 5): the same for daily goods and appliances; reached from the industry panel.
 // transit (#57): walking catchment of bus stops, with each line's route drawn in its colour.
 export type Layer='none'|'workAccess'|'traffic'|'happiness'|'pollution'|'noise'|'supply'|'supplyDaily'|'supplyAppl'|'transit'|'age'|'wealth'|'health'|'highschool'|'library'|Exclude<ServiceKind,'utility'>;
-export const LAYERS:[Layer,string][]=[['none',zh('无')],['workAccess',zh('当前就业可达性')],['traffic',zh('交通拥堵')],['happiness',zh('满意度')],['pollution',zh('污染')],['noise',zh('噪音')],['supply',zh('食物供应')],['supplyDaily',zh('日用品供应')],['supplyAppl',zh('电器供应')],['transit',zh('公共交通')],['age',zh('年龄结构')],['wealth',zh('富裕程度')],['health',zh('健康')],['highschool',zh('中学覆盖')],['library',zh('图书馆覆盖')],['garbage',zh('垃圾')],...SERVICE_KINDS.filter(k=>k!=='utility'&&k!=='garbage').map(k=>[k,zh`${SERVICES[k].label}覆盖`] as [Layer,string])];
+export const LAYERS:[Layer,string][]=[['none',zh('无')],['workAccess',zh('当前就业可达性')],['traffic',zh('交通拥堵')],['happiness',zh('满意度')],['pollution',zh('污染')],['noise',zh('噪音')],['supply',zh('食物供应')],['supplyDaily',zh('日用品供应')],['supplyAppl',zh('电器供应')],['transit',zh('公共交通')],['age',zh('年龄结构')],['wealth',zh('富裕程度')],['health',zh('健康')],['highschool',zh('中学覆盖')],['library',zh('图书馆覆盖')],['garbage',zh('垃圾')],...SERVICE_KINDS.filter(k=>k!=='utility'&&k!=='garbage').map(k=>[k,isIncidentKind(k)?RESPONSE_LABEL[k]:zh`${SERVICES[k].label}覆盖`] as [Layer,string])];
 export const LAYER_ICON:Record<Layer,string>={garbage:ICON.cloud,none:'',workAccess:ICON.people,traffic:ICON.swap,happiness:ICON.heart,pollution:ICON.cloud,noise:ICON.sound,supply:ICON.bread,supplyDaily:ICON.factory,supplyAppl:ICON.bolt,transit:ICON.bus,age:ICON.age,wealth:ICON.wealth,health:ICON.cross,police:ICON.shield,fire:ICON.flame,school:ICON.book,highschool:ICON.book,library:ICON.book,clinic:ICON.cross,park:ICON.tree};
 // Left info rail: [value id, icon, label, click action — a layer or nothing]. Below it, one compact button per remaining info layer.
 export const INFO_RAIL:[string,string,string,string][]=[['jobs',ICON.briefcase,zh('岗位 · 点击看人口面板'),'panel:people'],['mood',ICON.heart,zh('满意度 · 点击看图层'),'layer:happiness'],['commute',ICON.swap,zh('平均通勤 · 点击看交通'),'layer:traffic'],['power',ICON.bolt,zh('水电与服务 · 点击看服务面板'),'panel:service'],['food',ICON.factory,zh('产业 · 食物买到 / 需要 · 点击看产业面板'),'panel:industry'],['bus',ICON.bus,zh('公交 · 坐公交上班的占比 · 点击看公交覆盖'),'layer:transit']];

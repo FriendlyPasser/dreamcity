@@ -5,6 +5,8 @@ import type { Spot } from './blockers';
 import { SVC_NAME, serviceBudget, type SimState } from './sim';
 import { paintStatsTitle } from './monthstatsui';
 import type { ServiceRow } from './services';
+import { isIncidentKind } from './incidents';
+import { INCIDENT_LABEL, responseMinutes } from './incidentlabels';
 
 export const serviceDialog = () => document.querySelector<HTMLDialogElement>('#service-dialog')!;
 
@@ -167,6 +169,11 @@ export function paintServices(sim: SimState) {
  document.querySelector<HTMLInputElement>('#garbage-sorting')!.checked = sim.sorting;
  if (!stats) { document.querySelector('#garbage-facilities')!.textContent = ''; return; }
  for (const r of stats.services) updateRow(r);
+ for (const kind of SERVICE_KINDS) if (isIncidentKind(kind)) {
+  const row = refs.get(kind)!, total = stats.incidents?.[kind];
+  row.cover.textContent = `${INCIDENT_LABEL[kind]} · ${total?.count ?? 0}`;
+  row.cap.textContent = `${zh('平均到场')} · ${total?.answered ? responseMinutes(total.minutes/total.answered) : '—'}`;
+ }
  const r=refs.get('garbage'),detail=document.querySelector<HTMLElement>('#garbage-facilities');
  if(r&&detail){
   const s=stats.garbage;

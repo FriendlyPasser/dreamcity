@@ -91,7 +91,7 @@ test('air export uses a direct frontage, not a separate network near the back co
 test('airport saves migrate 38 and 39 to 40, round trip, reject duplicate and rectangular lots; card and ledger show numbers', () => {
  const { c, s } = town(), b = c.place('airport', 8, 21)!;
  const game = { city: c.serialize(), sim: s, savedAt: 1 }, raw = toStored(game);
- assert.equal(SAVE_VERSION, 66); assert.equal(decodeSaveFile(encodeSaveFile(game)).city.buildings[0].kind, 'airport');
+ assert.equal(SAVE_VERSION, 67); assert.equal(decodeSaveFile(encodeSaveFile(game)).city.buildings[0].kind, 'airport');
  for(const version of [38,39]){const old=structuredClone(raw);old.version=version;old.city.buildings=[];assert.equal(toStored(readSave(old)).version,SAVE_VERSION);}
  const bad=structuredClone(raw);bad.city.buildings[0].w=5;assert.throws(()=>readSave(bad),/占地无效/);
  const dup=structuredClone(raw);dup.city.buildings.push({...dup.city.buildings[0],id:500,x:30});assert.throws(()=>readSave(dup),/每座城市只能有一座/);
@@ -112,7 +112,7 @@ test('plane schedule is deterministic, occasional, parks, takes off and freezes 
 });
 test('the demo without an airport has a stable 90-day fingerprint', () => {
  const c=createDemo(),s=newState(7);let hash=0;FESTIVAL.effects=false;
- try{for(let day=0;day<90;day++){step(c,s);const value=`${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;for(const ch of value)hash=Math.imul(hash^ch.charCodeAt(0),16777619)>>>0;}
+ try{for(let day=0;day<90;day++){step(c,s,true,undefined,()=>0);const value=`${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;for(const ch of value)hash=Math.imul(hash^ch.charCodeAt(0),16777619)>>>0;}
  // Re-pinned: residential floor upgrades keep headcount. Was {hash:245989885,pop:831,money:30433,rng:-1683171937}.
- assert.deepEqual({hash,pop:s.pop,money:s.money,rng:s.rng},{hash:804163963,pop:626,money:29443,rng:1795341875});}finally{FESTIVAL.effects=true;}
+ assert.deepEqual({hash,pop:s.pop,money:s.money,rng:s.rng},{hash:1206294335,pop:659,money:29554,rng:-1258158043});}finally{FESTIVAL.effects=true;}
 });

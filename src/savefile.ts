@@ -130,6 +130,7 @@ import { noRawFreight, type RawFreightState, type RawTruck } from './rawfreight'
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
 import { formatBuildingCard, type BuildingReport } from './inspect';
+import { INCIDENT, INCIDENT_KINDS, isIncidentKind, noIncidentStats } from './incidents';
 import { monthLabel } from './seasons';
 import { hasShop } from './shops';
 import { MAX_THRIVING_DAYS } from './shoppingstreet';
@@ -139,7 +140,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 66;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 67;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -308,6 +309,10 @@ const MIGRATIONS: Partial<Record<number, (raw: Raw) => Raw>> = {
  63: raw => ({ ...raw, version: 64, sim: isObj(raw.sim) ? dropTutorial(raw.sim) : raw.sim }),
  64: raw => ({ ...raw, version: 65, sim: isObj(raw.sim) ? withinMoves(raw.sim) : raw.sim }),
  65: raw => ({ ...raw, version: 66, city: isObj(raw.city) ? withoutCommute(raw.city) : raw.city }),
+ 66: raw => ({ ...raw, version: 67, sim: isObj(raw.sim) ? {
+  ...raw.sim, recentIncidents: [], monthIncidents: noIncidentStats(), totalIncidents: noIncidentStats(),
+  ...(isObj(raw.sim.monthStats) ? { monthStats: { ...raw.sim.monthStats, incidents: noIncidentStats() } } : {}),
+ } : raw.sim }),
 };
 const withoutCommute = ({ commute: _commute, ...city }: Raw) => city;
 const withinMoves = (sim: Raw) => ({ ...sim,
@@ -460,6 +465,10 @@ function checkCity(raw: unknown): CityData {
   if (o.recyclable !== undefined) clean.recyclable = o.recyclable as number;
   if (o.fill !== undefined) clean.fill = o.fill as number;
   if (o.thrivingDays) clean.thrivingDays = o.thrivingDays as number;
+  if (o.damagedDays !== undefined) {
+   if (!int(o.damagedDays, 1, INCIDENT.repairDays)) corrupt(zh`${at} 的修复天数无效`);
+   clean.damagedDays = o.damagedDays as number;
+  }
   buildings.push(clean);
  }
  // A next id at or below an existing id would hand out duplicates; it is derived data, so it is repaired, not rejected.
@@ -598,6 +607,15 @@ function unpackTruckPath(bytes: Uint8Array, size: number) {
  return path;
 }
 
+function validIncidentStats(v: unknown) {
+ if (!isObj(v) || !int(v.burned, 0, 1e10)) return false;
+ return INCIDENT_KINDS.every(k => {
+  const total = v[k];
+  return isObj(total) && int(total.count, 0, 1e10) && int(total.answered, 0, total.count as number)
+   && typeof total.minutes === 'number' && fin(total.minutes) && total.minutes >= 0 && (k !== 'fire' || (v.burned as number) <= (total.count as number));
+ });
+}
+
 function checkSim(raw: unknown, size: number): SimState {
  if (!isObj(raw)) return corrupt(zh('模拟状态缺失'));
  const blocks = Math.ceil(size/BLOCK)**2, names = raw.districtNames;
@@ -621,8 +639,14 @@ function checkSim(raw: unknown, size: number): SimState {
  if (s.ledger.funding !== undefined) s.ledger.funding = checkFundingSpend(s.ledger.funding, 'ledger.funding');
  delete (s as Raw).needsFrom;
  if (!int(s.day, 0, 1e9)) bad('day');
+ if (!Array.isArray(s.recentIncidents) || s.recentIncidents.length > INCIDENT.historyDays*INCIDENT.dailyCap ||
+  !s.recentIncidents.every(e => isObj(e) && typeof e.kind === 'string' && isIncidentKind(e.kind) &&
+   int(e.id, 1, 2**31-1) && int(e.x, 0, size-1) && int(e.y, 0, size-1) && int(e.day, Math.max(0, s.day-INCIDENT.historyDays), s.day-1) &&
+   (e.minutes === null || fin(e.minutes) && e.minutes >= 0))) bad('recentIncidents');
+ if (!validIncidentStats(s.monthIncidents) || !validIncidentStats(s.totalIncidents)) bad('incidentStats');
  if (s.monthStats !== null) {
   const m = s.monthStats;
+  if (!validIncidentStats(m.incidents ?? noIncidentStats())) bad('monthStats.incidents');
   if (!isObj(m) || !int(m.day, 30, s.day) || m.day % 30 !== 0 || !Array.isArray(m.industry) || m.industry.length !== 3) bad('monthStats');
   for (const [i, id] of (['food', 'daily', 'appl'] as const).entries()) {
    const r = m.industry[i];
@@ -849,7 +873,8 @@ export function loadCity(g: SaveGame, minSize: number) {
  const rawFreight = offset ? { ...oldFreight, trucks: oldFreight.trucks.map(t => ({
   ...t, path: t.path.map(tile => (Math.floor(tile/from)+offset)*city.size+tile%from+offset),
  })) } : oldFreight;
- return { city, rawFreight, districtNames: [...names.values()], linked: g.gateFix ? connectToEdge(city) : 0 };
+ const recentIncidents = offset ? g.sim.recentIncidents.map(e => ({ ...e, x: e.x+offset, y: e.y+offset })) : g.sim.recentIncidents;
+ return { city, rawFreight, recentIncidents, districtNames: [...names.values()], linked: g.gateFix ? connectToEdge(city) : 0 };
 }
 
 // File export: JSON, with each Uint8Array written as { "$bytes": "<base64>" } so the file stays text and round-trips exactly.

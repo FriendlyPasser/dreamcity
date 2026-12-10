@@ -84,6 +84,7 @@ export const WHY_NEED: Partial<Record<Why, NeedKind>> = {
 
 export type NeedInput = {
  garbageLand?: Float32Array; sorting?: boolean;
+ incidentDip?: Float32Array;
  library?: ReadonlyMap<number, number>;
  taxesR: number;
  taxesRes?: Partial<Record<WealthTier, number>>; // #112 step 3: per-tier residential rates; absent = taxesR
@@ -188,13 +189,14 @@ export function computeSatisfaction(city: City, inp: NeedInput): SatisfactionRes
  happiness.fill(weightedHappiness(0, baseGoods, defaultWork, defaultSafety, defaultJoy, wLiv0, wGds0, wWrk0, wSaf0, wJoy0, defaultDrag));
 
  for (let i = 0; i < N; i++) {
-  if (inp.coverage.utility[i] === 0 && inp.coverage.police[i] === 0 && inp.coverage.fire[i] === 0 && inp.coverage.clinic[i] === 0 && inp.coverage.park[i] === 0 && inp.coverage.school[i] === 0 && inp.cheer[i] === 0 && inp.pollution[i] === 0) continue;
+  const dip = inp.incidentDip?.[i] ?? 0;
+  if (!dip && inp.coverage.utility[i] === 0 && inp.coverage.police[i] === 0 && inp.coverage.fire[i] === 0 && inp.coverage.clinic[i] === 0 && inp.coverage.park[i] === 0 && inp.coverage.school[i] === 0 && inp.cheer[i] === 0 && inp.pollution[i] === 0) continue;
   const pol = inp.pollution[i];
   const tr = trCov && trCov[i] > 0 ? trCov[i] : 0;
   const sh = inp.shore ? inp.shore[i] : 0;
   const gr = inp.green ? inp.green[i] : 0;
   const liv = tileLiving(inp.coverage.utility[i], inp.landValue[i], pol, inp.noise[i], tr, s0, mid, sh);
-  const saf = clamp(0.15 + 0.35 * inp.coverage.police[i] + 0.25 * inp.coverage.fire[i] + 0.25 * inp.coverage.clinic[i]);
+  const saf = clamp(0.15 + 0.35 * inp.coverage.police[i] + 0.25 * inp.coverage.fire[i] + 0.25 * inp.coverage.clinic[i] - dip);
   const joyRaw = tileJoyRaw(inp.coverage.park[i], inp.coverage.school[i], inp.cheer[i], mid, gr);
 
   living[i] = liv;

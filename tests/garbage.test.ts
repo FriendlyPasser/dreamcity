@@ -270,6 +270,7 @@ test('recycling never reclassifies stored residue, including after sorting chang
 
 test('recycled wood and parts enter balances on their own component, including a network without a gate', () => {
  const { city, sim, station, recycler } = waste(); station.store = 400;
+ assert.ok(city.place('fire', 27, 21));
  city.roads[20*64] = 0; city.roads[20*64+63] = 0;
  const a = step(city, sim).analysis, amount = a.garbage.processed.get(recycler.id)!;
  assert.equal(a.daily.role.get(recycler.id)!.raw, amount*GARBAGE.wood);
@@ -307,6 +308,7 @@ test('sorting increases recycling and reduces incineration then landfill; all ac
 
 test('recycled wood supplements workshops without replacing all food production from imported crops', () => {
  const { city, sim, station, factory } = waste();
+ assert.ok(city.place('fire', 27, 21));
  const before = analyze(city, sim); assert.ok(before.food.stats.rawIn > 0);
  station.store = 400;
  const after = analyze(city, sim);
@@ -355,7 +357,7 @@ test('v41–43 migration fills garbage defaults and historical budgets; v44 vali
  const { city, sim, home, station, landfill } = waste(); home.trash = 12; station.store = 30; landfill.fill = 55; sim.sorting = true;
  sim.day = 29; step(city, sim);
  const game = () => ({ city: city.serialize(), sim, savedAt: 1 });
- assert.equal(SAVE_VERSION, 66); const back = decodeSaveFile(encodeSaveFile(game())); assert.deepEqual(back.city, game().city); assert.equal(back.sim.sorting, true);
+ assert.equal(SAVE_VERSION, 67); const back = decodeSaveFile(encodeSaveFile(game())); assert.deepEqual(back.city, game().city); assert.equal(back.sim.sorting, true);
  const old = structuredClone(toStored(game())); old.version = 41; delete (old.sim as Partial<typeof sim>).sorting; delete (old.sim.budgets as Partial<typeof sim.budgets>).garbage;
  for (const b of old.city.buildings) { delete b.trash; delete b.store; delete b.recyclable; delete b.fill; }
  for (const p of old.sim.history) if (p.detail) delete (p.detail.svc as Partial<typeof p.detail.svc>).garbage;

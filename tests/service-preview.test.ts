@@ -5,6 +5,8 @@ import { analyze, newState, roadDistance, serviceCoverage, kindLoad, SERVICE_MIN
 import { servicePreview } from '../src/inspect';
 import { serviceSpot } from '../src/edits';
 import { LAYERS } from '../src/tools';
+import { effectiveCoverage } from '../src/sim';
+import { isIncidentKind } from '../src/incidents';
 
 // One street, one school, a row of tall homes along it: 2400 residents in the school's catchment.
 function overloaded() {
@@ -73,11 +75,11 @@ test('preview equals the simulated coverage after placement, for every capped se
   let spot: { x: number; y: number } | null = null;
   for (let y = n/2|0; y < n-2 && !spot; y++) for (let x = 0; x < n-2; x++) if (serviceSpot(c, s, kind, { x, y }).ok) { spot = { x, y }; break; }
   assert.ok(spot, kind);
-  const p = servicePreview(c, kind, s.budget, a.dist, spot!, a.coverage[kind]);
+  const p = servicePreview(c, kind, s.budget, a.dist, spot!, a.coverage[kind], a.traffic.cost);
   const copy = City.from(c.serialize());
   copy.place(kind, spot!.x, spot!.y);
-  const after = analyze(copy, s);
-  for (let i = 0; i < p.cov.length; i++) if (!near(p.cov[i], after.coverage[kind][i])) assert.fail(`${kind} cell ${i}: ${p.cov[i]} vs ${after.coverage[kind][i]}`);
+  const after = isIncidentKind(kind) ? effectiveCoverage(copy, kind, s.budget, a.dist, [], undefined, a.traffic.cost).cov : analyze(copy, s).coverage[kind];
+  for (let i = 0; i < p.cov.length; i++) if (!near(p.cov[i], after[i])) assert.fail(`${kind} cell ${i}: ${p.cov[i]} vs ${after[i]}`);
   checked++;
  }
  assert.equal(checked, 6);

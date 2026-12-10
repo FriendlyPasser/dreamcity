@@ -15,10 +15,11 @@ import { universityIn } from './university';
 import { airportIn } from './airport';
 import { isLarge } from './large';
 import { GARBAGE, isWaste } from './garbage';
+import { paintIncidentMarkers } from './incidentmarkers';
 import { isPassenger } from './tourism';
 import { isFreight } from './freight';
 import type { UndoEntry } from './confirm';
-import { settledBuildingCard, rawDeliveryRows, clearCutsOutside } from './inspect';
+import { settledBuildingCard, rawDeliveryRows, incidentRows, clearCutsOutside } from './inspect';
 import { streetsOf, streetAt } from './names';
 import { wireIndustry, industryDialog } from './industryui';
 import { wireServices, serviceDialog } from './serviceui';
@@ -106,6 +107,7 @@ const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const celebLayer=new Graphics(),celeb=new Celebration(celebLayer),paper=paperLayer(),haze=hazeLayer();app.stage.addChild(celebLayer,haze.sprite,paper.sprite);let glow=0;
 // Growth touches (#83 part 5, growth.ts): dust and sign flashes in world space just above the buildings. Off with reduced motion.
 const growthLayer=new Graphics(),growth=new Growth(growthLayer);world.addChildAt(growthLayer,world.getChildIndex(objects)+1);
+const incidentMarkers=new Graphics();markerLayer.addChild(incidentMarkers);
 const landed=new Set<number>(),cityMotion=new CityMotion();
 reducedMotion.addEventListener('change',()=>{if(reducedMotion.matches){growth.clear();born.clear();landed.clear();const to=cityMotion.finish();if(to)season=to;layerFade.scale=0;layerFade.update(0);scene.updateObjects();finishCamera('finish');}});
 const cache=new ArtCache(app,E2E?{resolution:1,antialias:false}:undefined);
@@ -167,6 +169,7 @@ function onSnapshot(s:Snapshot,use:'stale'|'current',list:Building[]|null){
  if(ev.monthEnd)paintChallengeNote(city,s.sim);
  // Festivals (#82): a notice a week ahead, a word when one starts, and the summary when it ends.
  if(ev.festival){status(festivalSummary(ev.festival),'ambient');sound.milestone();}else if(ev.days)hud.festNotice(s.sim.day);
+ if(ev.burned?.length){const {x,y}=ev.burned.at(-1)!;status(zh`${x}, ${y} · 那栋楼烧没了，街坊都惦记着。`);}
  // Back up the exact month end; the primary save uses a fresh worker dump.
  if(s.monthEnd)void saves.saveMonthEnd({gen:ledger.loadSeq,city:cityId,game:{...s.monthEnd,savedAt:Date.now()}});
  // A challenge met (#84): said once and last (a festival line in the same days would hide it), with the stamp in the city list.
@@ -263,12 +266,12 @@ const scene=Scene({
  facadeOf:(...args)=>facadeOf(...args),visibleBounds:(...args)=>visibleBounds(...args),
  xray:()=>{if(!aiming||albumBusy||photoOn()||dialogOpen()||!(input.xray||tool==='road'||tool==='erase'||tool==='service'||tool==='transit'||zoneFor(tool)))return null;const d=toolsUI.drag,dragging=!!d&&(d.start.x!==d.end.x||d.start.y!==d.end.y);return {cell:toolsUI.cell(pointer.x,pointer.y),skip:tool!=='erase'||dragging?undefined:toolsUI.hitBuilding(pointer.x,pointer.y)?.id};}
 });
-function applyLayerLight(){infoLayer.alpha=underground.on?0:layerFade.alpha;objects.alpha=annualView||underground.on?1:layerFade.dim;festive.ground.alpha=festive.air.alpha=objects.alpha;workMarkers.visible=layer==='workAccess'&&!underground.on;}
+function applyLayerLight(){infoLayer.alpha=underground.on?0:layerFade.alpha;objects.alpha=annualView||underground.on?1:layerFade.dim;festive.ground.alpha=festive.air.alpha=objects.alpha;workMarkers.visible=layer==='workAccess'&&!underground.on;incidentMarkers.visible=!underground.on&&!annualView&&!photoOn();}
 let renderedFacing:Facing=0;
 function render(){const facing=camera.facing??0,turned=facing!==renderedFacing;renderedFacing=facing;
  if(turned){groundChunks.reorient();ambience.resetSmoke();hud.paintProblems();}
  if(turned||albumBusy)vehicles.redraw(city,city.size,facing);
- scene.paintSky();applyLayerLight();if(layer==='workAccess')workAccess.paint(city,analysis?.traffic.employment??null,facing);cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);paper.place(camera);groundChunks.paintGround(turned);paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on,project(facing));scene.updateObjects();scene.paintTrashBags();scene.paintStreetNames();paintFestive();toolsUI.paintHover();updateHud();}
+ scene.paintSky();applyLayerLight();paintIncidentMarkers(incidentMarkers,city,sim,iso);if(layer==='workAccess')workAccess.paint(city,analysis?.traffic.employment??null,facing);cars.alpha=streetLayer.alpha=underground.on?.15:1;world.position.set(camera.x,camera.y);world.scale.set(camera.zoom);paper.place(camera);groundChunks.paintGround(turned);paintUnderground(undergroundLayer,city,sim,analysis,visibleBounds(),underground.on,project(facing));scene.updateObjects();scene.paintTrashBags();scene.paintStreetNames();paintFestive();toolsUI.paintHover();updateHud();}
 function setTransitionMs(ms:number){const duration=Number.isFinite(ms)?Math.max(0,ms):0;scene.transitionMs=groundChunks.transitionMs=duration;layerFade.scale=reducedMotion.matches?0:duration/3000;ambience.lightTransitionMs=duration/3;layerFade.update(0);}
 setTransitionMs(E2E?0:3000);
 function finishTransitions(){const to=cityMotion.finish();if(to)season=to;finishCamera('finish');scene.updateObjects();groundChunks.finishTransitions();scene.finishTransitions();render();}
@@ -311,7 +314,7 @@ const changed=mapChanged;
 function hideBuildingCard(){const hadSelection=selectedId!==null;$('#building-card').hidden=true;selectedId=null;selectedLot=null;selectedStreet=null;if(hadSelection)toolsUI.paintHover();}
 let cardMonth:SimState['buildingMonth']=null;trackPointer();function openCard(){const card=$('#building-card'),opening=card.hidden;card.hidden=false;placeBuildingCard();toolsUI.paintHover();if(opening)popFrom(card);}
 function districtCard(b:Building){syncDistrictCard($('#card-body'),city,b,analysis?.districts??[],sim.districtNames,(block,name)=>{const r=edit({t:'districtName',block,name});if(r.ok){saves.autoSave();scene.paintStreetNames();status(zh('町名已保存。'));}else if(r.msg)fail(r.msg);});}
-function showBuildingCard(b:Building){const body=$('#card-body'),same=selectedId===b.id,moreOpen=same&&!!body.querySelector<HTMLDetailsElement>('details.card-more')?.open,libraryOpen=same&&!!body.querySelector<HTMLDetailsElement>('.home-library details')?.open;const before=same&&!$('#building-card').hidden?readCard(body):null;selectedId=b.id;selectedLot=null;selectedStreet=null;cardMonth=sim.buildingMonth;body.innerHTML=settledBuildingCard(b,cardMonth,analysis)+(b.kind==='landfill'&&(b.fill??0)>=GARBAGE.landfillCap?`<button type="button" id="landfill-park" class="btn-text">${zh`改造成公园 · ${sim.free?zh('免费'):`¥${GARBAGE.conversion}`}`}</button>`:'');if(moreOpen){const d=body.querySelector<HTMLDetailsElement>('details.card-more');if(d)d.open=true;}if(libraryOpen){const d=body.querySelector<HTMLDetailsElement>('.home-library details');if(d)d.open=true;}districtCard(b);body.onclick=e=>{const t=(e.target as Element).closest<HTMLElement>('[data-locate]'),w=t?city.buildings.get(Number(t.dataset.locate)):undefined;if(w)locate({x:w.x,y:w.y,w:w.w,d:w.d,tx:w.x,ty:w.y,id:w.id,tiles:w.w*w.d},t!.textContent??'');};const convert=document.querySelector<HTMLButtonElement>('#landfill-park');if(convert)convert.onclick=()=>{const result=toolsUI.act({t:'landfillPark',id:b.id});if(result.ok){changed();showBuildingCard(city.at(b.x,b.y)!);}else fail(result.msg??zh('暂时无法改造。'));};openCard();if(before)easeCard(body,before);}
+function showBuildingCard(b:Building){const body=$('#card-body'),same=selectedId===b.id,moreOpen=same&&!!body.querySelector<HTMLDetailsElement>('details.card-more')?.open,libraryOpen=same&&!!body.querySelector<HTMLDetailsElement>('.home-library details')?.open;const before=same&&!$('#building-card').hidden?readCard(body):null;selectedId=b.id;selectedLot=null;selectedStreet=null;cardMonth=sim.buildingMonth;body.innerHTML=`<section data-incident-rows>${incidentRows(b,sim.recentIncidents)}</section>`+settledBuildingCard(b,cardMonth,analysis)+(b.kind==='landfill'&&(b.fill??0)>=GARBAGE.landfillCap?`<button type="button" id="landfill-park" class="btn-text">${zh`改造成公园 · ${sim.free?zh('免费'):`¥${GARBAGE.conversion}`}`}</button>`:'');if(moreOpen){const d=body.querySelector<HTMLDetailsElement>('details.card-more');if(d)d.open=true;}if(libraryOpen){const d=body.querySelector<HTMLDetailsElement>('.home-library details');if(d)d.open=true;}districtCard(b);body.onclick=e=>{const t=(e.target as Element).closest<HTMLElement>('[data-locate]'),w=t?city.buildings.get(Number(t.dataset.locate)):undefined;if(w)locate({x:w.x,y:w.y,w:w.w,d:w.d,tx:w.x,ty:w.y,id:w.id,tiles:w.w*w.d},t!.textContent??'');};const convert=document.querySelector<HTMLButtonElement>('#landfill-park');if(convert)convert.onclick=()=>{const result=toolsUI.act({t:'landfillPark',id:b.id});if(result.ok){changed();showBuildingCard(city.at(b.x,b.y)!);}else fail(result.msg??zh('暂时无法改造。'));};openCard();if(before)easeCard(body,before);}
 function placeBuildingCard(){const card=$('#building-card'),g=$('#guide');if(card.hidden)return;if(g.hidden||innerWidth<=760){card.style.top='';card.style.maxHeight='';return;}
  const top=Math.round(g.getBoundingClientRect().bottom+12);card.style.top=`${top}px`;card.style.maxHeight=`${Math.max(160,innerHeight-top-140)}px`;}
 function showLotCard(x:number,y:number){const r=inspectLot(city,sim,analysis,x,y);if(!r)return false;selectedId=null;selectedStreet=null;selectedLot={x,y};
@@ -328,7 +331,7 @@ function showStreetCard(x:number,y:number){
  input.addEventListener('change',()=>{const r=edit({t:'street',at:s.anchor,axis:s.axis,name:input.value});if(r.msg)status(r.msg);saves.autoSave();scene.paintStreetNames(true);showStreetCard(x,y);});
  openCard();return true;
 }
-function refreshBuildingCard(){if(selectedStreet){if(document.activeElement?.id==='street-name')return;const n=city.size,s=selectedStreet;if(!showStreetCard(s.at%n,(s.at/n)|0))hideBuildingCard();return;}if(selectedLot){if(!showLotCard(selectedLot.x,selectedLot.y)){const b=city.buildings.get(city.cells[selectedLot.y*city.size+selectedLot.x]);if(b)showBuildingCard(b);else hideBuildingCard();}return;}if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}if(cardMonth!==sim.buildingMonth&&!document.activeElement?.closest('#district-card'))showBuildingCard(b);else{districtCard(b);const delivery=document.querySelector('[data-raw-delivery]');if(delivery)delivery.innerHTML=rawDeliveryRows(b,analysis);}}
+function refreshBuildingCard(){if(selectedStreet){if(document.activeElement?.id==='street-name')return;const n=city.size,s=selectedStreet;if(!showStreetCard(s.at%n,(s.at/n)|0))hideBuildingCard();return;}if(selectedLot){if(!showLotCard(selectedLot.x,selectedLot.y)){const b=city.buildings.get(city.cells[selectedLot.y*city.size+selectedLot.x]);if(b)showBuildingCard(b);else hideBuildingCard();}return;}if(selectedId==null)return;const b=city.buildings.get(selectedId);if(!b){hideBuildingCard();return;}if(cardMonth!==sim.buildingMonth&&!document.activeElement?.closest('#district-card'))showBuildingCard(b);else{districtCard(b);const incidents=document.querySelector('[data-incident-rows]');if(incidents)incidents.innerHTML=incidentRows(b,sim.recentIncidents);const delivery=document.querySelector('[data-raw-delivery]');if(delivery)delivery.innerHTML=rawDeliveryRows(b,analysis);}}
 $('#card-close').onclick=()=>hideBuildingCard();
 const input=new Input({
  camera:()=>camera,city:()=>(expandView||(underground.on&&tool==='transit'&&(transitMode==='tunnel'||transitMode==='metrostation'||transitMode==='line')))?undefined:city,panMode:()=>tool==='select'||toolsUI.eyedropper||photoOn(),dialogOpen:()=>dialogOpen(),toolCount:TOOLS.length,

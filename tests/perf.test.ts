@@ -57,14 +57,14 @@ test('dense commute: 30-day stress fingerprint and same-seed replay', () => {
  const fingerprint = () => {
   const { city, sim } = loadScenario('stress'), hash = createHash('sha256');
   for (let day = 0; day < 30; day++) {
-   const { analysis: { traffic, food } } = step(city, sim);
+   const { analysis: { traffic, food } } = step(city, sim, true, undefined, () => 0);
    hash.update([sim.pop, sim.jobs, sim.money, sim.rng, sim.commute, sim.happiness, traffic.employment.employed, food.stats.fed].join('|')+'\n');
   }
   return hash.digest('hex');
  };
  // Dense uses the same successive averaging as exact and reprices reused assignments for daily freight.
- assert.equal(fingerprint(), '3cae81de05967c4f2f83063dde889cda6317fa77bb164dab2e08f3ec92195530');
- assert.equal(fingerprint(), '3cae81de05967c4f2f83063dde889cda6317fa77bb164dab2e08f3ec92195530');
+ assert.equal(fingerprint(), '3f77a8500988c251a8c77ce6f69d9f65a617ac5f8571e664c169f852107d7de6');
+ assert.equal(fingerprint(), '3f77a8500988c251a8c77ce6f69d9f65a617ac5f8571e664c169f852107d7de6');
 });
 
 test('path cache in Vehicles reuses findPath results while Traffic is unchanged', () => {

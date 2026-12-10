@@ -2,6 +2,7 @@
 import { LANGS, lang, messageIn, zh } from './i18n';
 import { monthLabel } from './seasons';
 import { GARBAGE, WASTE, isWaste, trashRatio, planGarbage, settleGarbage, type GarbagePlan } from './garbage';
+import { INCIDENT, INCIDENT_KINDS, incidentOutcome, incidentSafety, isIncidentKind, noIncidentStats, recordIncidents, responseScore, responseTimes, sampleIncidents, settleIncident, type Incident, type IncidentDispatch, type IncidentStats, type ResponseTimes } from './incidents';
 import { captureMonthStats, type MonthStats } from './monthstats';
 import { analyzeDistricts, type District, type DistrictName } from './districts';
 import { arrivalSites, touristTrips, touristSpending, isPassenger, PASSENGER_SITES, TOURIST } from './tourism';
@@ -63,6 +64,9 @@ export const newBudgets = (v = 1): Budgets => ({ garbage: v, utility: v, police:
 export const serviceBudget = (s: Pick<SimState, 'budget'> & Partial<Pick<SimState, 'budgets'>>, k: ServiceKind): number => s.budgets?.[k] ?? s.budget ?? 1;
 export type SimState = {
  monthStats: MonthStats | null;
+ recentIncidents: Incident[];
+ monthIncidents: IncidentStats;
+ totalIncidents: IncidentStats;
  buildingMonth: BuildingMonth | null; buildingSums: Record<number, BuildingMonthSum>;
  sorting: boolean;
  yearFlow: YearFlow; yearReport: YearReport | null; yearPrev: YearReport | null; yearSeen: number;
@@ -205,6 +209,7 @@ function utilityNetworks(city: City, budget: number, processed: GarbagePlan['pro
 }
 export const newState = (seed = 1): SimState => ({
  monthStats: null,
+ recentIncidents: [], monthIncidents: noIncidentStats(), totalIncidents: noIncidentStats(),
  buildingMonth: null, buildingSums: {},
  day: 0, money: START_MONEY, rng: seed|0, demand: { r: .5, c: .2, i: .3, farm: 0, mill: 0, forest: 0, lab: 0 }, pop: 0, jobs: 0, lastIncome: 0, lastUpkeep: 0,
  taxes: { r: BASE_TAX, c: BASE_TAX, i: BASE_TAX }, budget: 1, budgets: newBudgets(), happiness: .5, ledger: { tax: 0, roads: 0, services: 0, trees: 0, imports: 0, exports: 0, fares: 0, transit: 0, taxR: 0, wages: 0, loanInterest: 0, loanRepay: 0 }, commute: 0, employed: 0, jobless: 0, milestone: 0, history: [], historyFrom: 0,
@@ -472,7 +477,12 @@ export function loadAt(l: ServiceLoad, cov: Float32Array, n: number, i: number, 
 }
 // Effective (load-scaled) coverage of one service, exactly as analyze() computes it. With extras it answers "what if these
 // facilities were built": their reach and their capacity both count, so a preview can show relief under the old facilities too (#27).
-export function effectiveCoverage(city: City, kind: CoverageKind, budget: number, dist: Uint8Array, extras: Lot[] = [], staff = fullStaff) {
+export function effectiveCoverage(city: City, kind: CoverageKind, budget: number, dist: Uint8Array, extras: Lot[] = [], staff = fullStaff, cost: Float32Array = new Float32Array(0)) {
+ if (isIncidentKind(kind)) {
+  const access = roadAccess(city, ROAD_REACH, motorRoad);
+  const stations = extras.map(b => ({ ...b, kind, road: buildingAccess(city, b, access) }));
+  return { cov: responseTimes(city, access, cost, stations)[kind].map(m => responseScore(kind, m)), load: undefined };
+ }
  const k = Math.sqrt(budget), radius = kind === 'highschool' ? LARGE.highschool.radius : SERVICES[kind].radius;
  const big = coverageLarge(kind), cov = serviceCoverage(city, kind, Math.round(radius*k), extras, true, Math.round((big ? LARGE[big].radius : radius)*k)), c = catchments(city, kind, cov, dist, extras, staff);
  if (c && c.load.share < 1) for (let i = 0; i < cov.length; i++) { const g = c.label[i]; if (g >= 0) cov[i] *= c.groups[g].share; }
@@ -495,12 +505,12 @@ export const TERRACE_VALUE = { step1: .04, step2: .08 };
 // econ (#103 step 3): the day's household and business books (wages.ts).
 // freight (#103 step 4): the day's trucks, freight cap and totals (freight.ts); trade: the day's import cost and export income
 // at each network's freight discount.
-export type Analysis = { publicStaff: Map<number, Staffing>; shopping: ShoppingInfo; garbage: GarbagePlan; tourists: number; touristTax: number; freight: FreightInfo; rawInTransit: ExtraRaw; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<CoverageKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<CoverageKind, Float32Array>; utility: UtilityNetwork; utilityNetworks: Map<number, UtilityNetwork>; utilityComponent: Int32Array; pollution: Float32Array; noise: Float32Array; trafficEnvironment: Uint8Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array; wealth: Float32Array; health: Float32Array; library: Map<number, number>; districts: District[] };
+export type Analysis = { response: ResponseTimes; responseAtBuilding: Map<number, (number | null)[]>; publicStaff: Map<number, Staffing>; shopping: ShoppingInfo; garbage: GarbagePlan; tourists: number; touristTax: number; freight: FreightInfo; rawInTransit: ExtraRaw; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<CoverageKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<CoverageKind, Float32Array>; utility: UtilityNetwork; utilityNetworks: Map<number, UtilityNetwork>; utilityComponent: Int32Array; pollution: Float32Array; noise: Float32Array; trafficEnvironment: Uint8Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array; wealth: Float32Array; health: Float32Array; library: Map<number, number>; districts: District[] };
 export type LayerMaps = Pick<Analysis, 'supplyDaily' | 'supplyAppl' | 'age' | 'wealth' | 'health'> & { transit: TransitInfo['cover'] };
 export function isOnDemandLayer(layer: string): layer is keyof LayerMaps {
  return layer === 'supplyDaily' || layer === 'supplyAppl' || layer === 'age' || layer === 'wealth' || layer === 'health' || layer === 'transit';
 }
-export type AnalysisView = Omit<Analysis, keyof LayerMaps | 'garbage' | 'freight'> & {
+export type AnalysisView = Omit<Analysis, keyof LayerMaps | 'garbage' | 'freight' | 'response'> & {
  garbage: Omit<GarbagePlan, 'flow'>;
  freight: Omit<FreightInfo, 'flow'>;
  transit: Omit<TransitInfo, 'cover'>;
@@ -680,9 +690,8 @@ function restoreDailyCommute(city: City, state: AnalysisState, cache: AnalysisCa
 }
 const KIND_CODE = new Map<string, number>();
 const kindCode = (k: string) => { let c = KIND_CODE.get(k); if (c === undefined) { c = KIND_CODE.size + 1; KIND_CODE.set(k, c); } return c; };
-const CAPPED_SERVICES: CoverageKind[] = ['police', 'fire', 'school', 'clinic', 'highschool'];
-const SVC_KIND_SET = new Set<ServiceKind>(SERVICE_KINDS.filter(k => k !== 'utility'));
-// Every coverage map analyze() keeps between days: the six services plus secondary education (its own reach and load, #78).
+const CAPPED_SERVICES: CoverageKind[] = ['school', 'highschool'];
+const SVC_KIND_SET = new Set<ServiceKind>(SERVICE_KINDS.filter(k => k !== 'utility' && !isIncidentKind(k)));
 const CACHED_KINDS: CoverageKind[] = [...SVC_KIND_SET, 'highschool'];
 const SVC_PARENT = new Map<Kind, ServiceKind>();
 for (const k of SVC_KIND_SET) { SVC_PARENT.set(k, k); if (largeOf(k)) SVC_PARENT.set(largeOf(k), k); }
@@ -846,7 +855,7 @@ function staticCatchment(city: City, kind: CoverageKind, raw: Float32Array, dist
  }
  return { label, ats, caps };
 }
-type AnalysisState = Pick<SimState,'budget'|'taxes'> & Partial<Pick<SimState,'budgets'|'moodBoost'|'money'|'lines'|'lanes'|'tracks'|'tunnels'|'day'|'pop'|'happiness'|'food'|'funding'|'austerity'|'sorting'|'rawFreight'>>;
+type AnalysisState = Pick<SimState,'budget'|'taxes'> & Partial<Pick<SimState,'budgets'|'moodBoost'|'money'|'lines'|'lanes'|'tracks'|'tunnels'|'day'|'pop'|'happiness'|'food'|'funding'|'austerity'|'sorting'|'rawFreight'|'rng'|'recentIncidents'>>;
 export function analyze(city: City, s: AnalysisState = newState(), useCache = true): Analysis {
  return analyzeImpl(city, s, useCache).analysis;
 }
@@ -855,7 +864,7 @@ export function analyzeTimed(city: City, s: AnalysisState = newState(), useCache
  const { analysis } = analyzeImpl(city, s, useCache, timing);
  return { analysis, timing };
 }
-function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: AnalyzeBreakdown, dailyStep = false, commuteMode?: CommuteMode) {
+function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: AnalyzeBreakdown, dailyStep = false, commuteMode?: CommuteMode, dispatch?: IncidentDispatch) {
  const tStart = timing ? performance.now() : 0;
  const n = city.size, N = n*n;
  let cache = useCache ? ANALYSIS_CACHE.get(city) : undefined;
@@ -1051,10 +1060,12 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   coverage = services as Record<ServiceKind, Float32Array>;
   secondary = { cov: highschool!, load: load.highschool };
  } else {
-  coverage = Object.fromEntries(SERVICE_KINDS.filter(k => k!=='utility').map(k => { const e = effectiveCoverage(city, k, serviceBudget(s, k), dist, [], staff); if (e.load) load[k] = e.load; return [k, e.cov]; })) as Record<ServiceKind, Float32Array>;
+  coverage = Object.fromEntries([...SVC_KIND_SET].map(k => { const e = effectiveCoverage(city, k, serviceBudget(s, k), dist, [], staff); if (e.load) load[k] = e.load; return [k, e.cov]; })) as Record<ServiceKind, Float32Array>;
   secondary = effectiveCoverage(city, 'highschool', serviceBudget(s, 'school'), dist, [], staff);
  }
  load.highschool = secondary.load;
+ const response = responseTimes(city, truckAccess, traffic.cost);
+ for (const kind of INCIDENT_KINDS) coverage[kind] = response[kind].map(minutes => responseScore(kind, minutes));
  const educationCoverage = coverage.school.map((p, i) => Math.max(p, secondary.cov[i]));
  if (timing) timing.services = performance.now() - tSvc0;
 
@@ -1177,6 +1188,9 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  }
  // Chains (#53, #103): a home short of food, daily goods or appliances loses mood in proportion; imports need money in the bank. supply (the layer) stays food's.
  const tChains20 = timing ? performance.now() : 0;
+ const incidents = dailyStep ? sampleIncidents(city, s.day ?? 0, s.rng ?? 1, lv, response, dispatch) : [];
+ const disturbances = new Set(incidents.filter(e => incidentOutcome(e) === 'disturbance').map(e => e.id));
+ const incidentDip = incidentSafety(n, s.day ?? 0, [...(s.recentIncidents ?? []), ...incidents]);
  // Freight estimates guide commuters' routes. The harvest and shipments use the workers who actually got there.
  const staffed = staffing(city, traffic.employment.filled);
  const nets = staffedFreight(city, truckComp, baseFreight, staff);
@@ -1186,7 +1200,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const taxPop = residentialTaxPopulation(city);
  const policies = chainCache ? [taxes.c, residentialTaxCoefficient(taxPop), ...IND_TAX_KEYS.map(k => indRate(taxes, k)), ...RES_TAX_KEYS.map(k => resRate(taxes, k)), ...FUNDING_KEYS.map(k => funding[k])].join('|') : '';
  let bal: Chains<ChainBalance>, econ: Economy, touristTax: number, airPremium: number;
- if (prevBooks && !resettle && !passengerSites.some(site => site.id !== undefined) && prevChains?.first === baseChains && prevBooks.plan === plan && prevBooks.shoppers.size === visitors.shoppers.size
+ if (prevBooks && !disturbances.size && !resettle && !passengerSites.some(site => site.id !== undefined) && prevChains?.first === baseChains && prevBooks.plan === plan && prevBooks.shoppers.size === visitors.shoppers.size
     && [...visitors.shoppers].every(([id, n]) => prevBooks.shoppers.get(id) === n)
     && prevBooks.policies === policies && changes?.homesMatch && samePayroll(prevBooks.traffic, traffic)) {
   ({ balance: bal, econ, touristTax, airPremium } = prevBooks);
@@ -1195,11 +1209,11 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   bal = resettle || budgets.cash.size
    ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads, received.stock, staffed, retail, resettle ? undefined : baseChains, budgets.cash.size ? budgets.cash : undefined, staff)
    : baseChains;
-  econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend, plan, access, traffic.transit.lines, staff);
+  econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend, plan, access, traffic.transit.lines, staff, disturbances);
   airPremium = city.buildings.size ? airExportBooks(city, bal.appl, econ, taxes, truckComp, staff).premium : 0;
   touristTax = touristSpending(city, econ, visitors.shoppers, taxes.c);
   applyIndustryGrants(city, econ, taxes, funding);
-  if (chainCache) chainCache.chainBooks = { policies, balance: bal, traffic, plan, shoppers: visitors.shoppers, econ, touristTax, airPremium };
+  if (chainCache && !disturbances.size) chainCache.chainBooks = { policies, balance: bal, traffic, plan, shoppers: visitors.shoppers, econ, touristTax, airPremium };
  }
  const sameShopping = CHAINS.every(k => bal[k.id].purchases === baseChains[k.id].purchases);
  const visits = sameShopping ? estimatedVisits : shoppingVisits(bal);
@@ -1243,6 +1257,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const garbageLand = new Float32Array(N);
  for (const b of city.buildings.values()) if ((b.trash ?? 0) > 0) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) { const i = y*n+x, before = lv[i]; lv[i] = Math.max(0, before-GARBAGE.landPenalty*trashRatio(b)); garbageLand[i] = before; }
  const { needs, happiness } = computeSatisfaction(city, {
+  incidentDip,
   library,
   taxesR: s.taxes.r,
   taxesRes: s.taxes.res,
@@ -1272,9 +1287,15 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const health = computeHealthLayer(city);
  const districts = analyzeDistricts(city);
  if (timing) { timing.chains2 = performance.now() - tChains20; timing.total = performance.now() - tStart; }
- const analysis: Analysis = { publicStaff, shopping, garbage, tourists: visitors.tourists, touristTax, econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage: { ...coverage, highschool: secondary.cov }, utility, utilityNetworks: networks, utilityComponent, pollution, noise, trafficEnvironment, landValue: lv, happiness, needs, age, wealth, health, library, freight, rawInTransit: waiting, trade, districts };
+ const responseAtBuilding = new Map<number, (number | null)[]>();
+ for (const b of city.buildings.values()) if (housesPeople(ZONE_OF[b.kind])) {
+  const i = b.y*n+b.x;
+  if (!INCIDENT_KINDS.some(k => Number.isFinite(response[k][i]))) continue;
+  responseAtBuilding.set(b.id, INCIDENT_KINDS.map(k => Number.isFinite(response[k][i]) ? response[k][i] : null));
+ }
+ const analysis: Analysis = { response, responseAtBuilding, publicStaff, shopping, garbage, tourists: visitors.tourists, touristTax, econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage: { ...coverage, highschool: secondary.cov }, utility, utilityNetworks: networks, utilityComponent, pollution, noise, trafficEnvironment, landValue: lv, happiness, needs, age, wealth, health, library, freight, rawInTransit: waiting, trade, districts };
  stationArrivals.set(analysis, arrivals);
- return { analysis, rawFreight, access, comp };
+ return { analysis, rawFreight, access, comp, incidents };
 }
 export { commutePenalty };
 // A home's mood penalty mixes its employed workers' commute with the jobless share (#26): a building where a quarter of the
@@ -1510,11 +1531,12 @@ function movingVans(city: City, a: Analysis, came: Map<number, number>, gone: Ma
  return out;
 }
 export type StepResult = { challenge?: string; // id of a challenge stamped this day (#84)
-  grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; goals: GoalDef[]; festival: FestivalNote | null; analysis: Analysis };
+  grown: Building[]; upgraded: Building[]; removed: Building[]; monthEnd: boolean; milestones: Milestone[]; goals: GoalDef[]; festival: FestivalNote | null; analysis: Analysis; burned: Incident[] };
 // One simulated day.
-export function step(city: City, s: SimState, useCache = true, commuteMode?: CommuteMode): StepResult {
+export function step(city: City, s: SimState, useCache = true, commuteMode?: CommuteMode, dispatch?: IncidentDispatch): StepResult {
  if (s.day > 0 && s.day % 30 === 0) s.popFlow = noPopFlow();
- const { analysis: a, rawFreight, access, comp } = analyzeImpl(city, s, useCache, undefined, true, commuteMode), n = city.size;
+ for (const b of city.buildings.values()) if (b.damagedDays && --b.damagedDays === 0) delete b.damagedDays;
+ const { analysis: a, rawFreight, access, comp, incidents } = analyzeImpl(city, s, useCache, undefined, true, commuteMode, dispatch), n = city.size;
  s.rawFreight = rawFreight;
  city.workplaces.clear();
  for (const [id, h] of a.traffic.employment.homes) if (h.places) city.workplaces.set(id, h.places);
@@ -1526,7 +1548,17 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  const policy = fundingOf(s);
  settleDailySavings(city, a.econ.homes);
  s.tourists = a.tourists; s.touristTax += a.touristTax;
- const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, milestones: [], goals: [], festival: null, analysis: a };
+ const res: StepResult = { grown: [], upgraded: [], removed: [], monthEnd: false, milestones: [], goals: [], festival: null, analysis: a, burned: [] };
+ const displaced = new Set<number>();
+ for (const e of incidents) {
+  const b = city.buildings.get(e.id)!;
+  const outcome = settleIncident(b, e);
+  if (outcome === 'burned') res.burned.push(e);
+  if (outcome === 'burned' || outcome === 'damage') displaced.add(e.id);
+ }
+ recordIncidents(s.monthIncidents, incidents);
+ recordIncidents(s.totalIncidents, incidents);
+ s.recentIncidents = [...s.recentIncidents, ...incidents].filter(e => s.day-e.day < INCIDENT.historyDays);
  let entrants: number | null = null;
  // Growth: sample empty, zoned, serviced lots within reach of a road.
  // New buildings only move in while the plants have spare capacity.
@@ -1577,6 +1609,11 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  const leave = (b: Building, lost: number) => { gone.set(b.id, lost); const age = applyOutMigration(b, lost); if (age) goneAge.set(b.id, age); };
  for (let i = 0; i < list.length; i++) {
   const b = list[i];
+  if (b.damagedDays || displaced.has(b.id)) {
+   if (displaced.has(b.id) && housesPeople(ZONE_OF[b.kind]) && occOf(b) > 0) leave(b, occOf(b)*uses(b).r);
+   b.occ = 0;
+   continue;
+  }
   recordShopDay(b, a.food);
   const target = targets[i], o = occOf(b), next = Math.abs(target-o) < .02 ? target : o+Math.sign(target-o)*.02;
   // A home no gate reaches still takes residents moving within its own road network.
@@ -1602,7 +1639,7 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
   b.occ = next;
  }
  rankOpenings(city, a, access, [want, extra, local]);
- const within = moveWithin(city, a, access, comp, gone, [...want, ...extra, ...local], goneAge);
+ const within = moveWithin(city, a, access, comp, gone, [...want, ...extra, ...local], goneAge, displaced);
  for (const m of within) { s.popFlow.movedWithin += m.n; s.yearFlow.movedWithin += m.n; }
  let room = s.migrants; const came = new Map<number, number>();
  const arrive = (b: Building, count: number) => {
@@ -1632,7 +1669,7 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
   const b = city.buildings.get(id); if (!b || lost <= 0) continue;
   s.popFlow.movedOut += lost;
   s.yearFlow.movedOut += lost;
-  const k = worstNeed(a.needs, b.y * n + b.x, readAge(b));
+  const k = displaced.has(id) ? 'safety' : worstNeed(a.needs, b.y * n + b.x, readAge(b));
   s.popFlow.reasons[k] = (s.popFlow.reasons[k] ?? 0) + lost;
  }
  if (isAnnualSettlementDay(s.day)) {
@@ -1642,10 +1679,14 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  }
  syncWealthTiers(city, a.econ.homes);
  a.moves = movingVans(city, a, came, gone, within, useCache);
+ for (const { id } of res.burned) {
+  const b = city.remove(id);
+  if (b) res.removed.push(b);
+ }
  // Homes waiting for newcomers are not abandoned while anyone is coming at all.
  const waiting = new Set(s.migrants > 0 ? want.map(w => w.b.id) : []);
  for (const b of list) {
-  if (occOf(b) < .2 && !waiting.has(b.id) && rand(s) < .01) {
+  if (city.buildings.has(b.id) && !b.damagedDays && occOf(b) < .2 && !waiting.has(b.id) && rand(s) < .01) {
    const dirty = (housesPeople(ZONE_OF[b.kind]) || ZONE_OF[b.kind]===2) && footprintPollution(a.pollution, n, b) >= POLLUTED_LOT;
    if (housesPeople(ZONE_OF[b.kind])) recordMoveOut(s, uses(b).r * occOf(b), worstNeed(a.needs, b.y * n + b.x, readAge(b)));
    city.remove(b.id); res.removed.push(b);
@@ -1655,11 +1696,11 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
   }
  }
  // Upgrades on valuable, well-occupied land with demand.
- const alive = list.filter(b => city.buildings.has(b.id));
+ const alive = list.filter(b => city.buildings.has(b.id) && !b.damagedDays);
  let crowdedShop: Building | undefined, crowdedDemand = 0;
  for (const [id, jobs] of a.shopping.crowded) {
   const b = city.buildings.get(id);
-  if (!b || ZONE_OF[b.kind] !== 2) continue;
+  if (!b || b.damagedDays || ZONE_OF[b.kind] !== 2) continue;
   const excess = jobs-uses(b).c;
   if (excess > crowdedDemand && canAddFloor(b, a, s)) { crowdedShop = b; crowdedDemand = excess; }
  }
@@ -1778,7 +1819,7 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
   s.yearFlow = noYearFlow();
  }
  pinFree(s); // goals may have paid out
- if (monthStats) s.monthStats = monthStats;
+ if (monthStats) { s.monthStats = monthStats; s.monthIncidents = noIncidentStats(); }
  const commute = useCache ? ANALYSIS_CACHE.get(city)?.commute : undefined;
  if (commute && s.day%COMMUTE_REFRESH_DAYS !== 0) {
   if (commute.settledCells) commute.settledCells.set(city.cells);

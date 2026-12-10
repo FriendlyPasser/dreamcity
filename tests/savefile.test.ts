@@ -17,6 +17,11 @@ function played(days = 45): SaveGame {
  for (let i = 0; i < days; i++) step(c, s);
  return { city: c.serialize(), sim: s, savedAt: 1_760_000_000_000 };
 }
+function beforeIncidents(game: SaveGame): SaveGame {
+ const { recentIncidents, monthIncidents, totalIncidents } = newState();
+ const monthStats = game.sim.monthStats && { ...game.sim.monthStats, incidents: monthIncidents };
+ return { ...game, sim: { ...game.sim, recentIncidents, monthIncidents, totalIncidents, monthStats } };
+}
 const run = (g: SaveGame, days: number) => { const c = City.from(g.city, MAP_SIZE), s = structuredClone(g.sim); for (let i = 0; i < days; i++) step(c, s); return { city: c.serialize(), sim: s }; };
 const rejects = (f: () => unknown, kind: 'corrupt' | 'version', re: RegExp) =>
  assert.throws(f, (e: unknown) => e instanceof SaveContentError && e.kind === kind && re.test(e.detail), String(re));
@@ -84,7 +89,7 @@ test('v50 milestone saves migrate unchanged to v51 and endgame milestones round-
 });
 
 test('v57 saves migrate to v58 without changing city or simulation data', () => {
- const game = played(), current = toStored({ ...game, sim: { ...game.sim, rawFreight: newState().rawFreight } });
+ const game = beforeIncidents(played()), current = toStored({ ...game, sim: { ...game.sim, rawFreight: newState().rawFreight } });
  const { rawFreight: _freight, ...sim } = current.sim, previous = { ...current, version: 57, sim };
  assert.deepEqual(migrate(previous, 58), { ...previous, version: 58 });
  assert.deepEqual(readSave(previous), readSave(current));
@@ -167,7 +172,7 @@ test('legacy pending and accepted resident wishes are discarded without paying o
 });
 
 test('save 58 → 59: neighbourhood stories and shop plaques are dropped, everything else loads', () => {
- const g = played(), raw = toStored(g), shop = raw.city.buildings.find(b => b.kind === 'shop')!;
+ const g = beforeIncidents(played()), raw = toStored(g), shop = raw.city.buildings.find(b => b.kind === 'shop')!;
  const old = structuredClone(raw) as unknown as { version: number; city: { buildings: Record<string, unknown>[] }; sim: Record<string, unknown> };
  old.version = 58;
  delete old.sim.rawFreight;
@@ -182,7 +187,7 @@ test('save 58 → 59: neighbourhood stories and shop plaques are dropped, everyt
 });
 
 test('save 62 → 63: a pending city event and its traces are dropped, everything else loads', () => {
- const g = played(), raw = toStored(g);
+ const g = beforeIncidents(played()), raw = toStored(g);
  const old = structuredClone(raw) as unknown as { version: number; sim: Record<string, unknown> };
  old.version = 62;
  const events = { pendingEvent: 'market', eventDay: 30, eventRng: 123, eventAt: 5, eventOnce: ['first_bus'], eventLast: 'market', traces: [{ kind: 'stalls', at: 5, until: 50 }] };
@@ -193,7 +198,7 @@ test('save 62 → 63: a pending city event and its traces are dropped, everythin
 });
 
 test('save 63 → 64: the tutorial step is dropped, everything else loads', () => {
- const g = played(), raw = toStored(g);
+ const g = beforeIncidents(played()), raw = toStored(g);
  const old = structuredClone(raw) as unknown as { version: number; sim: Record<string, unknown> };
  old.version = 63; old.sim.tutorial = 2;
  const back = readSave(old);
