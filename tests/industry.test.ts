@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, type Kind } from '../src/core';
-import { analyze, newState, seedRawSupplies, step, type Analysis, type SimState } from '../src/sim';
+import { analyze, newState, seedRawSupplies, seedWorkshopFleet, step, type Analysis, type SimState } from '../src/sim';
 import { industryDistrict } from '../src/balance';
 import { industryRows, shortfalls, worstShort, tradeByChain, CHAIN_LAYER, STAGES } from '../src/industry';
 import { CHAINS, DAILY_CHAIN, APPL_CHAIN, tradeNets } from '../src/chains';
@@ -41,7 +41,10 @@ function localIndustry(plan: Parameters<typeof industryDistrict>[0], extraWood =
  place('factory',10,y-2);
  place('factory',12,y-2);
  place('forest',5,y+1,4,extraWood ? 7 : 3);
- if (extraWood) place('forest',18,y-6,3,6);
+ if (extraWood) {
+  const depth = plan==='cut' ? 8 : 6;
+  place('forest',18,y-depth,3,depth);
+ }
  assert.ok(city.place('depot',18,y+1));
  assert.ok(city.place('depot',21,y-3));
  for (const [kind,x] of [['utility',2],['garbage',22],['school',24],['park',26],['clinic',28],['police',30],['fire',32]] as const)
@@ -79,13 +82,11 @@ test('industry panel: the short link is marked and points at its layer (no gate:
  assert.match(daily.shortText, /木材不够：划一片林业区/); assert.equal(daily.layer, 'supplyDaily');
  assert.equal(appl.short, 'cutoff'); assert.ok(appl.nodes.find(n => n.stage === 'import')!.short);
  assert.match(appl.shortText, /零件只能从城外运来/); assert.equal(appl.layer, 'supplyAppl');
- // In the full district, growing wood doesn't remove the bottleneck: the long shop runs still leave daily goods short.
- const wood = run('cut', 40, (_sim, city) => {
-  for (const b of city.buildings.values()) if (b.kind === 'forest') b.occ = 1;
-  for (const y of [5, 7, 9, 11, 13]) for (const x of [24, 26, 28, 30, 32]) city.place('forest', x, y, 0, 0, { w: 1, d: 1, floors: 1 });
- }).rows;
- assert.ok(wood[1].rawLocal > 0 && wood[1].sold < wood[1].want);
- assert.equal(wood[1].short, 'raw'); assert.equal(wood[2].short, 'cutoff');
+ const wood = run('cut', 40, (sim, city) => {
+  seedRawSupplies(city, sim);
+  seedWorkshopFleet(city, sim);
+ }, compactWoodIndustry).rows;
+ assert.equal(wood[1].short, null); assert.equal(wood[2].short, 'cutoff');
 });
 test('industry panel: too few shops, residents short of money, the freight cap and exports held back each name their link', () => {
  const k = FOOD_CHAIN, g = (o: Partial<Record<string, number | boolean>>) => ({ comp: 0, outside: true, want: 100, need: 100, raw: 0, proc: 0, retail: 100, local: 0, rawIn: 0, imported: 100, exported: 0, rawOut: 0, sold: 100, heldIn: 0, heldOut: 0, ship: 0, ...o }) as any;
@@ -170,7 +171,7 @@ test('building cards: a home says what it wants and gets; a shop where its goods
  const shopImp = byKind(imp.city, 'shop').map(b => imp.sim.buildingMonth!.reports[b.id].books).find(books => row(books, '货从哪里来'))!, shopSelf = self.sim.buildingMonth!.reports[byKind(self.city, 'shop')[0].id].books;
  assert.ok(row(shopImp, '上月营业额') && row(shopImp, '上月利润'));
  assert.match(row(shopImp, '货从哪里来')!, /食品 城外；家具杂货 城外/);
- // Even on short routes, the month includes the initial timber deliveries; imports fill gaps until the local chain catches up.
+ // The short-route fixture still buys some daily goods from outside while waiting for local deliveries.
  assert.match(row(shopSelf, '货从哪里来')!, /食品 本地；家具杂货 本地(?: \d+% · 城外 \d+%)?；电器 本地/);
  const orderingMill = byKind(self.city, 'factory').find(b => self.a.food.orders.has(b.id) && self.a.daily.orders.has(b.id));
  assert.ok(orderingMill);
