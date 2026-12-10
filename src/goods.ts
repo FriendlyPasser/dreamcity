@@ -52,7 +52,7 @@ export type ChainWords = {
 export type ChainGroup = {
  comp: number; outside: boolean; want: number; need: number; raw: number; proc: number; rawOrder: number; retail: number;
  local: number; rawIn: number; imported: number; exported: number; rawOut: number; sold: number; heldIn: number; heldOut: number; ship: number;
- ordered?: number;
+ ordered?: number; unaffordable?: number;
 };
 // City totals of the same, plus fed: the share of want that was met (1 with nobody to supply).
 export type ChainStats = Omit<ChainGroup, 'comp' | 'outside' | 'ship' | 'rawOrder' | 'ordered'> & { fed: number };
@@ -376,6 +376,8 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
         // Count this stock only once for this buyer without reserving it against other buyers.
         const missingCash = found-units;
         unpaid[buyer] += missingCash;
+        const homeGroup = o.groups[buyerGroup];
+        homeGroup.unaffordable = (homeGroup.unaffordable ?? 0)+missingCash;
         if (!held) unpaidByNetwork!.set(buyer, held = new Map());
         held.set(gi, (held.get(gi) ?? 0)+missingCash);
        }
@@ -469,6 +471,7 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
    const f = fout[gi]; g.heldOut = f < 1 ? (g.exported+g.rawOut)*(1-f) : 0;
    if (f < 1) { g.exported *= f; g.rawOut *= f; }
    for (const key of FLOW_KEYS) o.stats[key] += g[key];
+   if (g.unaffordable) o.stats.unaffordable = (o.stats.unaffordable ?? 0)+g.unaffordable;
   });
   o.stats.fed = o.stats.want > 0 ? o.stats.sold/o.stats.want : 1;
  }
