@@ -224,9 +224,10 @@ test('housing headroom does not take jobs filled by riders from another network'
 
 test('the new map reaches the edge and does not shrink over a year', () => {
  for (const make of [() => createDemo(), () => createDemo(true)]) assert.ok(analyze(make()).gates > 0);
- // A guided new city: plant, a street and homes / jobs along the avenue.
+ // A guided new city: plant, clinic, and homes / jobs along the avenue.
  const e = createEmpty(), n = e.size, es = newState(2), y = n/2;
  e.place('utility', n/2-30, y+1);
+ e.place('clinic', n/2+22, y+1);
  for (let x = n/2-26; x < n/2+20; x++) { for (const r of [y-4, y-3, y-2]) e.zones[r*n+x] = 1; for (const r of [y+1, y+2, y+3]) e.zones[r*n+x] = x < n/2 ? 2 : 3; }
  const pops: number[] = []; for (let m = 0; m < 12; m++) { days(e, es, 30); pops.push(es.pop); }
  assert.ok(pops[11] > 100 && pops.every((p, i) => i === 0 || p >= pops[i-1]*.95), pops.join());
