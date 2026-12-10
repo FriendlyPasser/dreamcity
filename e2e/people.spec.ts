@@ -1,5 +1,6 @@
 import { test, expect, inside, viewport } from './fixtures';
 import { runToDay } from './monthstats';
+import { clickBuildingRoof } from './building-card';
 import { analyze } from '../src/sim';
 import { workAccessCity } from './work-access-city';
 
@@ -78,8 +79,7 @@ test('人口面板与建筑卡需求拆解：从信息条与左下角人口打�
  const tileInfo = await game.tile(home.x, home.y);
  expect(tileInfo.wealth).toBe(home.wealth);
  expect(typeof tileInfo.savings).toBe('number');
- await game.look(home.x + home.w / 2, home.y + home.d / 2, 1.2);
- await page.mouse.click(vp.width / 2, vp.height / 2);
+ await clickBuildingRoof(game, home);
  await expect(card).toBeVisible();
  await page.locator('#card-body details.card-more > summary').click();
  await expect(card).toContainText('富裕程度');
