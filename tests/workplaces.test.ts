@@ -77,6 +77,20 @@ test('public facilities hire from the workers left after private workplaces', ()
  assert.ok(analyze(c, s).publicStaff.get(utility.id)!.filled > 0);
 });
 
+test('a budget cut to zero posts leaves the nursery and library at half staffing capacity', () => {
+ const c = new City(N), s = newState(); road(c, 0, 20, N-1, 20);
+ const nursery = put(c, 'nursery', 12, 21), library = put(c, 'library', 20, 21);
+ for (const b of [nursery, library]) assert.ok(facilityJobs(b.kind, s) > 0);
+ s.budgets.school = .5;
+ const a = analyze(c, s);
+ for (const b of [nursery, library]) {
+  assert.equal(facilityJobs(b.kind, s), 0);
+  assert.equal(a.publicStaff.get(b.id)?.factor, .5);
+ }
+ assert.equal(a.library.get(library.y*N+library.x), .25);
+ assert.equal(a.traffic.employment.jobs, 0);
+});
+
 for (const kind of ['school', 'hospital'] as const) test(`${kind} gives qualified jobs to more educated workers first`, () => {
  const c = new City(N), s = newState(); road(c, 0, 20, N-1, 20);
  const low = put(c, 'home', 15, 18, 0, 0, { w: 2, d: 2, floors: 8 });

@@ -261,7 +261,7 @@ function publicWorkplaces(city: City, s: BudgetState, access: Int32Array, plan: 
   const z = FACILITY_POSTS[b.kind]?.z;
   if (z === undefined || b.wild) continue;
   const jobs = facilityJobs(b.kind, s);
-  if (jobs) works.set(b.id, { id: b.id, z, jobs, road: freightFrontages.get(b.id) ?? buildingAccess(city, b, access) });
+  works.set(b.id, { id: b.id, z, jobs, road: freightFrontages.get(b.id) ?? buildingAccess(city, b, access) });
  }
  for (const l of plan.lines) if (l.ok) {
   const id = lineWorkId(l.id);
@@ -591,7 +591,8 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
    }
    if (changes > limit) break;
   }
-  if (open+works.size === workplaces.size && changes+prev.sites.size-matched <= limit) {
+  for (const w of works.values()) if (w.jobs) open++;
+  if (open === workplaces.size && changes+prev.sites.size-matched <= limit) {
    if (sameNums(base, prev.base)) return copyTrafficBuffers(prev.traffic);
    if (prev.reprice) {
     const traffic = prev.reprice(base, prev.traffic);
@@ -844,7 +845,10 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   const w = works.get(p.id);
   if (w && w.z === p.z && w.road >= 0) past.set(p.id, (past.get(p.id) ?? 0)+p.n);
  }
- const priorStaff: StaffFactor = id => staffFactor(past.get(id) ?? 0, works.get(id)?.jobs ?? 0);
+ const priorStaff: StaffFactor = id => {
+  const work = works.get(id);
+  return work ? staffFactor(past.get(id) ?? 0, work.jobs) : 1;
+ };
  const nursery = nurseryCoverage(city, priorStaff);
  const plan = dispatchTransit(scheduled, past);
  const publicKey = cache ? tKey + '|' + [...works.values()].map(w => `${w.id}:${w.jobs}:${w.z}:${w.road}${city.buildings.get(w.id)?.kind === 'nursery' && w.road >= 0 ? ':'+priorStaff(w.id) : ''}`).join(';') + '|' + plan.lines.map(l => l.buses).join(',') : '';

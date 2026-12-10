@@ -360,7 +360,7 @@ export function hasDenseCommuteSites(city: City, access: Int32Array, residents: 
  if (city.buildings.size*2+(publicWorks?.size ?? 0) < DENSE_COMMUTE_SITES) return false;
  nursery ??= nurseryCoverage(city);
  let count = 0;
- if (publicWorks) for (const w of publicWorks.values()) if (w.road >= 0) count++;
+ if (publicWorks) for (const w of publicWorks.values()) if (w.jobs && w.road >= 0) count++;
  for (const b of city.buildings.values()) {
   const z = ZONE_OF[b.kind];
   if (!z || buildingAccess(city, b, access) < 0) continue;
@@ -822,6 +822,7 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  }
  if (publicWorks?.size) {
   for (const { id, z, jobs, road: a } of publicWorks.values()) {
+   if (!jobs) continue;
    supply += jobs; works.push({ id, z, jobs, a, left: jobs, parking: 0 });
    if (a >= 0) { commuteSites++; if (!city.roads[a]) roadOnly = false; }
   }
