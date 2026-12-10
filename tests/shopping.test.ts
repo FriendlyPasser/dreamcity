@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, type Kind } from '../src/core';
-import { analyze, chainSupply, newState, step } from '../src/sim';
+import { analyze, canAddFloor, chainSupply, newState, step, targetOcc } from '../src/sim';
 import { balanceChains } from '../src/chains';
 import { roadAccess, roadComponents } from '../src/traffic';
 import { addShoppingFlow, retailRoutes, shoppingCatchment, SHOPPING, type ShoppingTrip } from '../src/shopping';
@@ -37,6 +37,24 @@ test('a household visits its next-nearest shop after the closest sells out', () 
  assert.equal(food.sales.get(first.id), food.role.get(first.id)!.retail);
  assert.ok(food.sales.get(second.id)! > 0);
  assert.equal(food.share.get(home.id), 1);
+});
+
+test('waiting customers lift a sold-out shop toward full occupancy and justify expansion', () => {
+ const { city, state, place } = street();
+ place('utility', 4);
+ const shop = place('shop', 9), home = place('highrise', 10, 8);
+ shop.occ = .8;
+ state.free = 1;
+ state.demand.c = 0;
+ const a = analyze(city, state);
+ assert.equal(a.food.sales.get(shop.id), a.food.role.get(shop.id)!.retail);
+ assert.ok(a.shopping.shortHomes.has(home.id));
+ assert.equal(targetOcc(shop, a, state), 1);
+ a.landValue[shop.y*city.size+shop.x] = .8;
+ assert.ok(canAddFloor(shop, a, state));
+ assert.equal(canAddFloor(shop, { ...a, shopping: { ...a.shopping, crowded: new Map() } }, state), false);
+ step(city, state);
+ assert.ok(shop.occ > .8);
 });
 
 test('neighbors can shop across a pedestrian link without connecting their freight networks', () => {

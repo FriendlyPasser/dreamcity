@@ -188,12 +188,15 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  const canZone=roads.length>0 && !holdLots && !freshStreet;
  let localShops:ReturnType<typeof localShopSites>|undefined;
  const shopCustomers=(z:Zone,i:number)=>{
-  if(z!==2 || !a.shopping.missing.size)return 0;
+  if(z!==2 || !(a.shopping.missing.size || a.shopping.shortHomes.size))return 0;
   const nearby=localShops??=localShopSites(city,a,access);
   return nearby(i);
  };
+ const prioritizeShops = zoneOrder.includes(2) && !!a.shopping.shortHomes.size && !city.zones.some((z,i) =>
+  (z===2 || z===6) && !city.cells[i] && !lotBlock(city,a,sim,i) && shopCustomers(2,i)>0);
  const zoneSite=(powered:boolean)=>{
-  for(const z of zoneOrder){
+  const order = prioritizeShops ? [2 as const,...zoneOrder] : zoneOrder;
+  for(const [rank,z] of order.entries()){
    if(holdHomes && housesPeople(z)){recordSkip(city,`zone:${z}`,{kind:'condition',code:'roomyHomes',have:Math.round(homeOccupancy(city)*100),need:ROOMY_HOMES*100});continue;}
    let best=-1,score=Infinity,customers=0;
    const unsafe=unsafeFor(z);
@@ -205,7 +208,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
     const d=distance(x+.5,y+.5),want=shopCustomers(z,i);
     if(want>customers || want===customers && d<score){customers=want;score=d;best=i;}
    }
-   if(best>=0)return {z,best};
+   if(best>=0 && (!prioritizeShops || rank!==0 || customers>0))return {z,best};
   }
   return null;
  };

@@ -19,8 +19,9 @@ import { THRIVING_DAYS } from './shoppingstreet';
 import { shoppingCatchment } from './shopping';
 
 export function localShopSites(city: City, a: AnalysisView, access: Int32Array) {
- const motorAccess = a.shopping.missing.size && city.roads.includes(4) ? roadAccess(city, ROAD_REACH, motorRoad) : access;
- const unmet = shoppingCatchment(city, access, a.shopping.missing, motorAccess);
+ const homes = a.shopping.shortHomes.size ? new Map([...a.shopping.missing, ...a.shopping.shortHomes]) : a.shopping.missing;
+ const motorAccess = homes.size && city.roads.includes(4) ? roadAccess(city, ROAD_REACH, motorRoad) : access;
+ const unmet = shoppingCatchment(city, access, homes, motorAccess);
  return (i: number) => unmet.get(i) ?? 0;
 }
 

@@ -105,6 +105,24 @@ test('zones shops by the frontage their buildings will use, not a closer corner 
  const shop=city.place('shop',r.edit.a.x,r.edit.a.y)!;
  assert.ok(!analyze(city,sim).shopping.missing.has(home.id));
 });
+test('autobuild prefers commercial lots that can serve households with sold-out shops',()=>{
+ const city=new City(64),sim=newState(1);sim.money=10000;sim.demand={r:0,c:1,i:0};
+ for(let x=0;x<64;x++)city.roads[32*64+x]=1;
+ city.place('utility',27,33);
+ const shop=city.place('shop',44,31,0,0,{w:1,d:1,floors:1})!;
+ const home=city.place('highrise',45,31,0,0,{w:1,d:1,floors:8})!;
+ const a=analyze(city,sim);
+ assert.equal(a.shopping.missing.size,0);
+ assert.ok(a.shopping.shortHomes.has(home.id));
+ const r=autoStep(city,sim,'standard',a);
+ assert.ok('edit' in r && r.edit.t==='zone' && r.edit.z===2);
+ assert.ok(Math.abs(r.edit.a.x-home.x)<=16);
+ const extra=city.place('shop',r.edit.a.x,r.edit.a.y,0,0,{w:1,d:1,floors:3})!;
+ const after=analyze(city,sim);
+ assert.ok(after.shopping.customers.get(extra.id)?.includes(home.id));
+ assert.ok(after.food.share.get(home.id)!>a.food.share.get(home.id)!);
+ assert.ok(after.shopping.customers.get(shop.id)?.includes(home.id));
+});
 test('zones residential land by an outside-connected road without mutation',()=>{
  const {city,sim}=setup(), before=city.serialize(),r=autoStep(city,sim);
  assert.deepEqual(city.serialize(),before);assert.ok('edit' in r);assert.equal(r.edit.t,'zone');

@@ -172,6 +172,7 @@ test('scenarios: the full chain feeds itself and exports; cutting it off stops t
   if (x < 60) { city.zones[65*n+x] = 0; city.zones[68*n+x] = 2; }
   if (x >= 88 && x < 98) for (const y of [72, 73, 74]) city.zones[y*n+x] = 3;
  }
+ for (const x of [40, 42]) city.place('factory', x, 76, 0, 0, { w: 2, d: 2, floors: 2 });
  const rows = runScenario(city, self.sim, 12), last = rows[11];
  assert.ok(last.pop > 300 && last.fed > .99, `${last.pop} residents, fed ${last.fed}`);
  // Workers keep their jobs (#355), so a fully employed town staffs new workshops slowly: imports still only top up local food.

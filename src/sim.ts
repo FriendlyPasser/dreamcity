@@ -22,7 +22,7 @@ import { FESTIVAL_FUND, FUNDING_KEYS, fundingOf, monthFunding, newFunding, noFun
 import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryGrowthMultiplier, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_FESTIVAL_BOOST } from './neighborhood';
 import type { FoodBalance, FoodStats } from './food';
 import { recordShopDay } from './shoppingstreet';
-import { addShoppingFlow, retailRoutes, SHOPPING, shoppingTrips, type ShoppingInfo } from './shopping';
+import { addShoppingFlow, buyerRuns, retailRoutes, SHOPPING, shoppingTrips, type ShoppingInfo } from './shopping';
 import { freightFlow, freightNetwork as connectedFreight, netCargo, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
 import { noRawFreight, rawInTransit, receiveRaw, sameStock, seedRawFreight, sendRaw, type RawFreightState } from './rawfreight';
 import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains } from './chains';
@@ -704,8 +704,9 @@ function shoppingVisits(bal: Chains<ChainBalance>) {
 function retailTrips(city: City, bal: Chains<ChainBalance>, retail: ReturnType<typeof retailRoutes>, visits: ReadonlyMap<number, number>) {
  return shoppingTrips(city, retail, visits, id => (bal.food.role.get(id)?.need ?? 0)+(bal.daily.role.get(id)?.need ?? 0)+(bal.appl.role.get(id)?.need ?? 0));
 }
-function shoppingInfo(bal: Chains<ChainBalance>, retail: ReturnType<typeof retailRoutes>, visits: ReadonlyMap<number, number>, trips: ShoppingInfo['trips']): ShoppingInfo {
+function shoppingInfo(bal: Chains<ChainBalance>, retail: ReturnType<typeof retailRoutes>, visits: ReadonlyMap<number, number>, trips: ShoppingInfo['trips'], econ: Economy, crossWalks: boolean): ShoppingInfo {
  const missing = new Map<number, number>(), customers = new Map<number, number[]>();
+ const crowded = new Map<number, number>(), shortHomes = new Map<number, number>();
  for (const f of retail.uncovered) if (bal.food.role.get(f.id)?.need) {
   missing.set(f.id, f.low ? SHOPPING.lowDensityReach : SHOPPING.reach);
  }
@@ -714,7 +715,46 @@ function shoppingInfo(bal: Chains<ChainBalance>, retail: ReturnType<typeof retai
   const list = customers.get(shop);
   if (list) list.push(home); else customers.set(shop, [home]);
  }
- return { trips, missing, customers };
+ CHAINS.forEach((k, ci) => {
+  const B = bal[k.id], waiting = new Map<number, number>(), soldOut = new Set<number>();
+  for (const [id, h] of econ.homes) {
+   const short = h.want[ci]-h.find[ci];
+   if (short > 1e-6 && h.find[ci]-h.bought[ci] < 1e-6 && !missing.has(id)) waiting.set(id, short);
+  }
+  if (!waiting.size) return;
+  for (const [id, sold] of B.sales) {
+   const g = B.groups[B.group.get(id)!];
+   if (sold >= B.role.get(id)!.retail-1e-6 && (g.ordered! >= g.retail-1e-6 ||
+    g.ordered! >= g.need-1e-6 && g.ordered! > g.sold+1e-6)) soldOut.add(id);
+  }
+  if (!soldOut.size) return;
+  const shopShort = new Map<number, number>();
+  const links = buyerRuns(retail), { fronts, runs, sellers, walks } = retail;
+  const matches: number[] = [];
+  for (const id of waiting.keys()) {
+   const f = fronts[retail.index.get(id)!];
+   if (!f) continue;
+   const group = B.group.get(id);
+   let matched = false;
+   for (let r = links[f.index]-1; r >= 0 && !matched; r = links[fronts.length+r]-1) {
+    for (let i = runs[r]; i < runs[r+1]; i++) {
+     const shop = fronts[sellers[i]].id;
+     if (!soldOut.has(shop) || (B.group.get(shop) !== group && !(crossWalks && walks[i]))) continue;
+     matches.push(i);
+     matched = true;
+     break;
+    }
+   }
+  }
+  matches.sort((a, b) => a-b);
+  for (const i of matches) {
+   const f = fronts[retail.buyers[i]], shop = fronts[sellers[i]].id;
+   shortHomes.set(f.id, f.low ? SHOPPING.lowDensityReach : SHOPPING.reach);
+   shopShort.set(shop, (shopShort.get(shop) ?? 0)+waiting.get(f.id)!);
+  }
+  for (const [id, short] of shopShort) crowded.set(id, Math.max(crowded.get(id) ?? 0, (B.sales.get(id)!+short)/k.retailPerJob));
+ });
+ return { trips, missing, customers, crowded, shortHomes };
 }
 function isStampBuilding(b: Building): boolean {
  if (b.wild) return b.kind === 'tree';
@@ -1080,7 +1120,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  }
  const sameShopping = CHAINS.every(k => bal[k.id].purchases === first[k.id].purchases);
  const visits = sameShopping ? estimatedVisits : shoppingVisits(bal);
- const shopping = shoppingInfo(bal, retail, visits, sameShopping ? expectedTrips : retailTrips(city, bal, retail, visits));
+ const shopping = shoppingInfo(bal, retail, visits, sameShopping ? expectedTrips : retailTrips(city, bal, retail, visits), econ, !!localRoads);
  if (!sameShopping) {
   if (shoppingBase) for (let i = 0; i < N; i++) traffic.flow[i] -= shoppingBase[i];
   addShoppingFlow(city, shopping.trips, traffic.flow);
@@ -1207,7 +1247,8 @@ function workTargetOcc(b: Building, a: Analysis, s: SimState, idx: number, z: Zo
  const capacity = b.kind === 'farm' ? 1 : .55+a.landValue[idx]*.6;
  const base = clamp(capacity-(tax-BASE_TAX)*.03-(z!==3 ? a.pollution[idx]*.4 : 0), 0, 1);
  const capped = sup>=1 ? base : Math.min(base, .25+(base-.25)*sup);
- return Math.min(1, (firm && z !== 6 ? profitTarget(capped, firm.margin) : capped)+.5*(firm?.grantMargin ?? 0));
+ const work = Math.min(1, (firm && z !== 6 ? profitTarget(capped, firm.margin) : capped)+.5*(firm?.grantMargin ?? 0));
+ return z===2 ? Math.max(work, Math.min(1, (a.shopping.crowded.get(b.id) ?? 0)/uses(b).c)) : work;
 }
 // Use for starting maps depicting an already functioning city. A newly zoned factory starts empty.
 export function seedRawSupplies(city: City, s: SimState) {
@@ -1268,9 +1309,9 @@ export function addFloor(b: Building) {
  }
 }
 
-export function canAddFloor(b: Building, a: Pick<Analysis, 'daily' | 'appl' | 'landValue'> & Partial<Pick<Analysis, 'econ'>>, s: Pick<SimState, 'demand' | 'milestone' | 'free'>) {
+export function canAddFloor(b: Building, a: Pick<Analysis, 'daily' | 'appl' | 'landValue'> & Partial<Pick<Analysis, 'econ' | 'shopping'>>, s: Pick<SimState, 'demand' | 'milestone' | 'free'>) {
  const z = ZONE_OF[b.kind], n = Math.round(Math.sqrt(a.landValue.length)), v = a.landValue[b.y*n+b.x];
- return demandOf(s.demand, z) > .1 && occOf(b) > .7 && !(housesPeople(z) && homeShort(b, a)) && !(offersJobs(z) && z !== 6 && losing(b, a)) && b.floors < Math.min(maxFloors(b), floorCap(s.milestone, s.free)) && v > .38+b.floors*(z===5 ? .04 : .08);
+ return (demandOf(s.demand, z) > .1 || z===2 && (a.shopping?.crowded.get(b.id) ?? 0) > uses(b).c) && occOf(b) > .7 && !(housesPeople(z) && homeShort(b, a)) && !(offersJobs(z) && z !== 6 && losing(b, a)) && b.floors < Math.min(maxFloors(b), floorCap(s.milestone, s.free)) && v > .38+b.floors*(z===5 ? .04 : .08);
 }
 // Farmland cleans the air around it (a belt of farms buffers homes from workshops): pollution removed at the plot, fading
 // out over radius tiles. A tree removes .08 over 2 tiles; a workshop adds .45 over 6.
@@ -1492,12 +1533,20 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  }
  // Upgrades on valuable, well-occupied land with demand.
  const alive = list.filter(b => city.buildings.has(b.id));
+ let crowdedShop: Building | undefined, crowdedDemand = 0;
+ for (const [id, jobs] of a.shopping.crowded) {
+  const b = city.buildings.get(id);
+  if (!b || ZONE_OF[b.kind] !== 2) continue;
+  const excess = jobs-uses(b).c;
+  if (excess > crowdedDemand && canAddFloor(b, a, s)) { crowdedShop = b; crowdedDemand = excess; }
+ }
  for (let k = 0; k < Math.min(2, alive.length); k++) {
   const b = alive[Math.floor(rand(s)*alive.length)];
-  if (canAddFloor(b, a, s) && rand(s) < .2) {
+  if (b !== crowdedShop && canAddFloor(b, a, s) && rand(s) < .2) {
    addFloor(b); res.upgraded.push(b);
   }
  }
+ if (crowdedShop && rand(s) < .2) { addFloor(crowdedShop); res.upgraded.push(crowdedShop); }
  const c = census(city);
  const bm = s.bookMore ?? (s.bookMore = { c: 0, i: 0, rewards: 0 });
  // Festivals (#82): a lift on mood and shop income while one is on; no rng. Lands in moodBoost, applied just below.
@@ -1527,7 +1576,7 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  bm.c += a.econ.stats.taxC ?? 0; bm.i += a.econ.stats.taxI ?? 0;
  { const t = a.trade; s.trade = { imports: s.trade.imports+t.imports, exports: s.trade.exports+t.exports }; }
  s.freight = { ...a.freight.stats };
- s.demand = computeDemand(c, s.taxes, s.happiness, s, a.shopping.missing.size);
+ s.demand = computeDemand(c, s.taxes, s.happiness, s, a.shopping.missing.size+a.shopping.shortHomes.size);
  if (stations) s.demand.c = Math.min(1, s.demand.c+.05);
  s.pop = c.pop; s.jobs = c.cJobs+c.iJobs;
  const moneyPreRew = s.money;

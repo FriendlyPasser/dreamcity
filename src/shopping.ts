@@ -11,6 +11,22 @@ type RouteCache = { graph: RoadGraph; routes: RetailRoutes };
 const routeCache = new WeakMap<City, RouteCache>();
 const reachCache = new WeakMap<RoadGraph, Map<number, LocalReach>>();
 const motorReachCache = new WeakMap<RoadGraph, Map<number, LocalReach>>();
+const buyerRunsCache = new WeakMap<RetailRoutes, Int32Array>();
+
+export function buyerRuns(routes: RetailRoutes) {
+ let links = buyerRunsCache.get(routes);
+ if (!links) {
+  const { fronts, buyers, runs } = routes;
+  links = new Int32Array(fronts.length+runs.length);
+  for (let r = runs.length-1; --r >= 0;) {
+   const buyer = buyers[runs[r]];
+   links[fronts.length+r] = links[buyer];
+   links[buyer] = r+1;
+  }
+  buyerRunsCache.set(routes, links);
+ }
+ return links;
+}
 
 function localRoads(graph: RoadGraph, motor = false) {
  const cache = motor ? motorReachCache : reachCache;
@@ -144,7 +160,7 @@ function sameFrontages(city: City, access: Int32Array, motorAccess: Int32Array, 
 }
 
 export type ShoppingTrip = Trip & { home: number; shop: number; walk: boolean };
-export type ShoppingInfo = { trips: ShoppingTrip[]; missing: Map<number, number>; customers: Map<number, number[]> };
+export type ShoppingInfo = { trips: ShoppingTrip[]; missing: Map<number, number>; customers: Map<number, number[]>; crowded: Map<number, number>; shortHomes: Map<number, number> };
 export function shoppingCatchment(city: City, access: Int32Array, missing: ReadonlyMap<number, number>, motorAccess = access) {
  const counts = new Map<number, number>();
  if (!missing.size) return counts;
