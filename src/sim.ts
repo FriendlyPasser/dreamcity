@@ -270,11 +270,11 @@ function publicWorkplaces(city: City, s: BudgetState, access: Int32Array, plan: 
  }
  return works;
 }
-function dispatchTransit(plan: TransitPlan, filled: ReadonlyMap<number, number>) {
+function dispatchTransit(plan: TransitPlan, operating: (id: number, roster: number, index: number) => number) {
  let lines: TransitPlan['lines'] | undefined;
  plan.lines.forEach((l, i) => {
   if (!l.ok) return;
-  const buses = Math.ceil(l.buses*staffFactor(filled.get(lineWorkId(l.id)) ?? 0, l.buses));
+  const buses = operating(l.id, l.buses, i);
   if (buses === l.buses) return;
   const runs = l.runs/l.buses*buses;
   (lines ??= plan.lines.slice())[i] = { ...l, roster: l.buses, buses, runs, capacity: runs*l.mode.capacity, headway: l.roundTrip/buses };
@@ -653,7 +653,7 @@ export function serializeSimulationCity(city: City, state: SimState) {
  return data;
 }
 
-function restoreDailyCommute(city: City, state: AnalysisState, cache: AnalysisCache, plan: TransitPlan, publicKey: string) {
+function restoreDailyCommute(city: City, state: AnalysisState, cache: AnalysisCache, scheduled: TransitPlan, plan: TransitPlan, publicKey: string) {
  const bytes = city.takeCommute(), day = state.day;
  if (!bytes || day === undefined || day%COMMUTE_REFRESH_DAYS === 0) return;
  let saved: ReturnType<typeof unpackCommute>;
@@ -661,8 +661,14 @@ function restoreDailyCommute(city: City, state: AnalysisState, cache: AnalysisCa
   if (error instanceof RangeError || error instanceof TypeError) return;
   throw error;
  }
- if (day <= saved.day || day-saved.day >= COMMUTE_REFRESH_DAYS || saved.transitKey !== publicKey) return;
+ if (day <= saved.day || day-saved.day >= COMMUTE_REFRESH_DAYS || !saved.transitKey.startsWith(cache.transitKey+'|')) return;
  if (saved.traffic.transit.segments.length !== plan.lines.length || saved.traffic.transit.segments.some((seg, i) => seg.length !== Math.max(0, plan.lines[i].path.length-1))) return;
+ const roster = scheduled.lines.length ? saved.transitKey.slice(saved.transitKey.lastIndexOf('|')+1).split(',').map(Number) : [];
+ if (roster.length !== scheduled.lines.length || scheduled.lines.some((l, i) => l.ok && (!Number.isInteger(roster[i]) || roster[i] < 1 || roster[i] > l.buses))) return;
+ const priorPlan = dispatchTransit(scheduled, (_id, _roster, i) => roster[i]);
+ const { base, flow } = saved.roadTraffic ?? { base: saved.base, flow: saved.traffic.flow };
+ ROAD_TRAFFIC_DAY.set(city, { state, day: day-1, plan: priorPlan, base, traffic: { flow, transit: saved.traffic.transit } });
+ if (saved.transitKey !== publicKey) return;
  const reprice = saved.pricing && restoreCommutePricing(city, plan, saved.traffic, saved.pricing);
  if (saved.pricing && !reprice) return;
  for (const [id, h] of saved.traffic.employment.homes) { const places = city.workplaces.get(id); if (places) h.places = places; }
@@ -670,10 +676,6 @@ function restoreDailyCommute(city: City, state: AnalysisState, cache: AnalysisCa
  for (const [id, ...g] of saved.sites) { geometry.set(g, sites.size*6); sites.set(id, sites.size*6); }
  cache.commute = { state, day: saved.day, sites, geometry, plan, fare: saved.fare, visitors: saved.visitors, publicKey,
   canImport: saved.canImport, base: saved.base, traffic: saved.traffic, reprice, settledCells: city.cells.slice() };
- if (saved.roadTraffic && day > saved.day+1) {
-  const { base, flow } = saved.roadTraffic;
-  ROAD_TRAFFIC_DAY.set(city, { state, day: day-1, plan, base, traffic: { flow, transit: saved.traffic.transit } });
- }
 }
 const KIND_CODE = new Map<string, number>();
 const kindCode = (k: string) => { let c = KIND_CODE.get(k); if (c === undefined) { c = KIND_CODE.size + 1; KIND_CODE.set(k, c); } return c; };
@@ -857,9 +859,9 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   return work ? staffFactor(past.get(id) ?? 0, work.jobs) : 1;
  };
  const nursery = nurseryCoverage(city, priorStaff);
- const plan = dispatchTransit(scheduled, past);
+ const plan = dispatchTransit(scheduled, (id, roster) => Math.ceil(roster*staffFactor(past.get(lineWorkId(id)) ?? 0, roster)));
  const publicKey = cache ? tKey + '|' + [...works.values()].map(w => `${w.id}:${w.jobs}:${w.z}:${w.road}${city.buildings.get(w.id)?.kind === 'nursery' && w.road >= 0 ? ':'+priorStaff(w.id) : ''}`).join(';') + '|' + plan.lines.map(l => l.buses).join(',') : '';
- if (cache && !cache.commute) restoreDailyCommute(city, s, cache, plan, publicKey);
+ if (cache && !cache.commute) restoreDailyCommute(city, s, cache, scheduled, plan, publicKey);
  if (timing) timing.transit = performance.now() - tTransit0;
 
  const baseSites = arrivalSites(city, access);

@@ -237,6 +237,29 @@ test('v60 drops commute caches with too many decoded path tiles or invalid tile 
  }
 });
 
+test('reloading after hiring bus drivers preserves yesterday’s traffic environment', () => {
+ const city = new City(64), sim = newState(7), y = 30;
+ city.roads.fill(3, y*64, (y+1)*64);
+ const west = city.place('stop', 5, y+1)!, east = city.place('stop', 40, y+1)!;
+ city.place('home', 10, y+1, 0, 0, { w: 2, d: 2, floors: 4 });
+ sim.lines = [{ id: 1, name: '', color: 0, stops: [west.id, east.id], vehicles: 4 }];
+ sim.nextLine = 2;
+ sim.lanes = Array.from({ length: 36 }, (_, i) => y*64+5+i);
+ const first = step(city, sim, true, 'dense').analysis;
+ assert.equal(first.transit.plan.lines[0].buses, 2);
+ const saved = serializeSimulationCity(city, sim);
+ assert.ok(saved.commute);
+ const loaded = decodeSaveFile(encodeSaveFile({ city: saved, sim, savedAt: 1 }));
+ const live = step(city, sim, true, 'dense').analysis;
+ const back = step(City.from(loaded.city), loaded.sim, true, 'dense').analysis;
+ assert.equal(live.transit.plan.lines[0].buses, 4);
+ assert.ok(live.trafficEnvironment.some(Boolean));
+ assert.deepEqual(back.trafficEnvironment, live.trafficEnvironment);
+ assert.deepEqual(back.pollution, live.pollution);
+ assert.deepEqual(back.noise, live.noise);
+ assert.deepEqual(loaded.sim, sim);
+});
+
 test('v60 reroutes oversized commute assignments in both uninterrupted and reloaded cities', () => {
  const city = new City(128), sim = newState(7), n = city.size;
  for (let k = 0; k < 24; k++) {
