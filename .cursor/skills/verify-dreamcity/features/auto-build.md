@@ -22,10 +22,10 @@ The construction toolbar has an **自动建设** button (`#auto-build`) beside t
 
 Preconditions:
 
-- Healthy doctor; a new 经营 city is enough to prove `toggle`, `utility-first`, and the 水电经费 restore. For later zone steps, the demo or any city with hydropower and some money also works. Pause the sim first (`[data-speed]` that is `aria-pressed=true`, or confirm none is pressed): a new city may already be ticking, and a toggle check must not spend a sim day.
+- Healthy doctor; a new 经营 city is enough to prove `toggle`, `utility-first`, and the 水电经费 restore. For later zone steps, the demo or any city with hydropower and some money also works. A fresh empty start is already paused (#348); confirm no `[data-speed]` is pressed before a toggle-only check so a day cannot slip by. Turning **自动建设** on while that auto-pause is still waiting also resumes to 一倍速 (same as the first construction edit); a city the player already paused manually stays paused.
 
 - **Toggle and type.** Confirm `#auto-build-strategy` exists, defaults to `standard` (标准混建) unless `localStorage` already has another value, and lists 留绿建园 / 优先中低密. `click --selector '#auto-build'`. The button text is 停止自动建设 and `aria-pressed` is `true`. Computed `font-size` of `#auto-build` and `#auto-build-note` is `11px`. Click again to turn it off.
-- **Budget restore.** `browser new-city` starts a 经营 city (`#start-new`); pause if the sim is ticking. Open the finance drawer (`#hud-money`) and set `[data-budget="utility"]` to `50` (the slider minimum) before any auto-build day runs. `#budget-utility` reads `50%`. Confirm `list()` has no utility yet. `click --selector '#auto-build'`, `click --selector '[data-speed="1"]'`, `wait --fn` until `#budget-utility` is `100%` (the first day). Kinds should still be only wild trees that day. The note must not say `自动建设不会替你调整预算`. Screenshot `auto-build/budget-restore.png`.
+- **Budget restore.** `browser new-city` starts a 经营 city (`#start-new`) already paused. Open the finance drawer (`#hud-money`) and set `[data-budget="utility"]` to `50` (the slider minimum) before any auto-build day runs. `#budget-utility` reads `50%`. Confirm `list()` has no utility yet. `click --selector '#auto-build'` (this alone resumes an untouched auto-paused city to 一倍速); if speed is still 0, `click --selector '[data-speed="1"]'`. `wait --fn` until `#budget-utility` is `100%` (the first day). Kinds should still be only wild trees that day. The note must not say `自动建设不会替你调整预算`. Screenshot `auto-build/budget-restore.png`.
 - **Utility first.** After the budget is 100% (or on a fresh city that was already at 100%), keep auto-build on and speed ≥ 1. Confirm no utility in `list()` first if this is a new city. `wait --fn` until `list()` includes a utility (usually the next day). Screenshot `auto-build/utility-first.png`.
 - **Step.** After a 水电站 exists, keep auto-build on and wait until some `tile().zone` is non-zero (a few more days). Screenshot `auto-build/stepped.png`.
 - **Stop.** `click --selector '#auto-build'`; `aria-pressed` is `false`, label 自动建设. Wait a few more days: zone and road counts stay still. Buildings may still grow on lots that were already zoned — do not assert a frozen building count.
@@ -33,7 +33,7 @@ Preconditions:
 
 ## Gotchas
 
-- Ticks only when speed > 0 and the calendar day changes. A paused city will not step or write a demand note.
+- Ticks only when speed > 0 and the calendar day changes. A paused city will not step or write a demand note. Enabling 自动建设 on a still-waiting auto-paused new city calls `setSpeed(1)` first (#362); a manual pause (`waiting` already cleared) is left alone.
 - The cash reserve is the 水电 monthly upkeep (¥200) plus the 水电站 cost (¥3,000) when a plant is still needed — not a flat last ¥100. The short label is `资金不足`; the expanded note names what the reserve is for.
 - Austerity uses the short label `紧缩暂停建设` for construction; the expanded note is the same refusal a manual build would show, not a toast. Bookkeeping edits (budgets, taxes, loans) still run during 紧缩.
 - Auto-build will try to build a bridge when a bank is in reach. The short label `水面阻挡` and the detail `附近找不到能架桥的岸` appear only when it cannot. A short new-city run often never places a bridge (the project's own autoplay on default starting money often does not either).
