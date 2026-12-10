@@ -22,7 +22,7 @@ import { FESTIVAL_FUND, FUNDING_KEYS, fundingOf, monthFunding, newFunding, noFun
 import { CLEAN, CULTURE, NURSERY, LIBRARY, libraryCoverage, libraryGrowthMultiplier, nurseryCoverage, cleanCapacity, cultureOpen, isClean, isCulture, SHRINE_FESTIVAL_BOOST } from './neighborhood';
 import type { FoodBalance, FoodStats } from './food';
 import { recordShopDay } from './shoppingstreet';
-import { addShoppingFlow, buyerRuns, retailRoutes, SHOPPING, shoppingTrips, type ShoppingInfo } from './shopping';
+import { addShoppingFlow, buyerRuns, retailRoutes, SHOPPING, shoppingCatchment, shoppingTrips, type ShoppingInfo } from './shopping';
 import { freightFlow, freightNetwork as connectedFreight, netCargo, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
 import { noRawFreight, rawInTransit, receiveRaw, sameStock, seedRawFreight, sendRaw, type RawFreightState } from './rawfreight';
 import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains } from './chains';
@@ -1202,16 +1202,30 @@ export const GROW_MIN_DEMAND = .05;
 export type LotBlock = 'road' | 'outside' | 'utility' | 'plantFull' | 'demand';
 const reachable = (city: City, a: Pick<Analysis, 'entry'>, i: number) => a.entry[i] >= 0 || !housesPeople(city.zones[i] as Zone);
 type LotAnalysis = Pick<Analysis, 'dist' | 'coverage' | 'entry' | 'utilityComponent' | 'utilityNetworks'>;
+const soldOutSites = new WeakMap<ShoppingInfo, Map<number, number>>();
+export function soldOutShopSites(city: City, { shopping }: Pick<Analysis, 'shopping'>) {
+ let sites = soldOutSites.get(shopping);
+ if (!sites) {
+  if (shopping.shortHomes.size) {
+   const access = roadAccess(city, ROAD_REACH);
+   const motorAccess = city.roads.includes(4) ? roadAccess(city, ROAD_REACH, motorRoad) : access;
+   sites = shoppingCatchment(city, access, shopping.shortHomes, motorAccess);
+  } else sites = new Map();
+  soldOutSites.set(shopping, sites);
+ }
+ return sites;
+}
 export const lotUtility = (a: LotAnalysis, i: number) => a.utilityNetworks.get(a.utilityComponent[i]);
 const plantsFull = (a: LotAnalysis, i: number) => { const u = lotUtility(a, i); return !u || u.demand >= u.capacity; };
 export const lotOpen = (city: City, a: LotAnalysis, i: number) => !!city.zones[i] && !city.cells[i] && !city.roads[i] && a.dist[i]<=ROAD_REACH && reachable(city, a, i) && a.coverage.utility[i]>0 && !plantsFull(a, i);
 /** Why an empty zoned tile is not growing, in the order the rules apply; null when it can grow (it is waiting its turn). */
-export function lotBlock(city: City, a: LotAnalysis, s: Pick<SimState, 'demand'>, i: number): LotBlock | null {
+export function lotBlock(city: City, a: LotAnalysis & Pick<Analysis, 'shopping'>, s: Pick<SimState, 'demand'>, i: number): LotBlock | null {
  if (a.dist[i] > ROAD_REACH) return 'road';
  if (!reachable(city, a, i)) return 'outside';
  if (a.coverage.utility[i] <= 0) return 'utility';
  if (plantsFull(a, i)) return 'plantFull';
- if (demandOf(s.demand, city.zones[i] as Zone) <= GROW_MIN_DEMAND) return 'demand';
+ const z = city.zones[i] as Zone;
+ if (demandOf(s.demand, z) <= GROW_MIN_DEMAND && !(z===2 && soldOutShopSites(city, a).has(i))) return 'demand';
  return null;
 }
 function lotFits(city: City, a: Analysis, z: Zone, x: number, y: number, w: number, d: number) {
@@ -1419,7 +1433,15 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  const lots: number[][] = [[], [], [], [], [], [], [], [], [], []];
  for (let i = 0; i < n*n; i++) if (lotOpen(city, a, i)) lots[city.zones[i]].push(i);
  for (const z of [1, 2, 3, 4, 5, 6, 7, 8, 9] as const) {
-  const dem = demandOf(s.demand, z); if (dem <= GROW_MIN_DEMAND || !lots[z].length) continue;
+  let dem = demandOf(s.demand, z);
+  if (!lots[z].length) continue;
+  if (dem <= GROW_MIN_DEMAND) {
+   if (z!==2 || !a.shopping.shortHomes.size) continue;
+   const sites = soldOutShopSites(city, a);
+   lots[z] = lots[z].filter(i => sites.has(i));
+   if (!lots[z].length) continue;
+   dem = DEMAND.base.c;
+  }
   for (let t = 0, tries = Math.ceil(dem*3); t < tries; t++) {
    const i = lots[z][Math.floor(rand(s)*lots[z].length)], x = i%n, y = (i/n)|0;
    if (rand(s) > dem*(z===8 ? 1 : .45+a.landValue[i])) continue;

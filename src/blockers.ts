@@ -144,7 +144,9 @@ export function inspectLot(city: City, sim: Pick<SimState, 'demand'>, a: Analysi
   const nearby = shoppingCatchment(city, access, a.shopping.missing, motorAccess).get(i) ?? 0;
   if (nearby) more.push(shoppingShortage(nearby));
  }
- if (!b) return { title, zone: z, reasons: [zh`条件已满足，等待开发（需求 +${dem.toFixed(2)}，越高长得越快）`, ...more], ok: true };
+ if (!b) return { title, zone: z, reasons: [dem <= GROW_MIN_DEMAND
+  ? zh`附近商店供不应求，等待开发`
+  : zh`条件已满足，等待开发（需求 +${dem.toFixed(2)}，越高长得越快）`, ...more], ok: true };
  const [t, hint] = LOT_TEXT[b](z);
  return { title, zone: z, reasons: [`${t}${b === 'demand' ? zh`（当前 ${dem >= 0 ? '+' : ''}${dem.toFixed(2)}）` : ''}${COLON}${hint}`, ...more], ok: false };
 }

@@ -1,6 +1,6 @@
 import { zh } from './i18n';
 import { City, ZONE_OF, housesPeople, roadConnected, uses, yuan, specs, type Zone } from './core';
-import { analyze, demandOf, lotBlock, GROW_MIN_DEMAND, POLLUTION_EMISSIONS, ROAD_REACH, SERVICES, utilitySupply, serviceBudget, type AnalysisView, type SimState } from './sim';
+import { analyze, demandOf, lotBlock, GROW_MIN_DEMAND, POLLUTION_EMISSIONS, ROAD_REACH, SERVICES, utilitySupply, serviceBudget, soldOutShopSites, type AnalysisView, type SimState } from './sim';
 import { landReason, serviceSpot, type Edit } from './edits';
 import { garbagePower } from './garbage';
 import { expandRule, zoneRule } from './challenges';
@@ -192,10 +192,14 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   const nearby=localShops??=localShopSites(city,a,access);
   return nearby(i);
  };
- const prioritizeShops = zoneOrder.includes(2) && !!a.shopping.shortHomes.size && !city.zones.some((z,i) =>
-  (z===2 || z===6) && !city.cells[i] && !lotBlock(city,a,sim,i) && shopCustomers(2,i)>0);
- const zoneSite=(powered:boolean)=>{
-  const order = prioritizeShops ? [2 as const,...zoneOrder] : zoneOrder;
+ const localOnly = !zoneOrder.includes(2);
+ const localSites = localOnly && canZone && a.shopping.shortHomes.size && !zoneRule(sim,2) ? soldOutShopSites(city,a) : null;
+ const prioritizeShops = (!localOnly || !!localSites?.size) && !!a.shopping.shortHomes.size && !city.zones.some((z,i) =>
+  (z===2 || z===6) && !city.cells[i] && !city.roads[i] && !lotBlock(city,a,sim,i)
+   && (localOnly ? localSites!.has(i) : shopCustomers(2,i)>0));
+ const zoneSite=(powered:boolean,local=false)=>{
+  const priority = prioritizeShops && !localOnly;
+  const order = local ? [2 as const] : priority ? [2 as const,...zoneOrder] : zoneOrder;
   for(const [rank,z] of order.entries()){
    if(holdHomes && housesPeople(z)){recordSkip(city,`zone:${z}`,{kind:'condition',code:'roomyHomes',have:Math.round(homeOccupancy(city)*100),need:ROOMY_HOMES*100});continue;}
    let best=-1,score=Infinity,customers=0;
@@ -205,10 +209,10 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
     if(!available(x,y) || !available(x+1,y) || !available(x,y+1) || !available(x+1,y+1))continue;
     const patch=[i,i+1,i+n,i+n+1];
     if(patch.some(k=>reserved[k] || unsafe?.[k] || powered && a.coverage.utility[k]<=0))continue;
-    const d=distance(x+.5,y+.5),want=shopCustomers(z,i);
+    const d=distance(x+.5,y+.5),want=local ? localSites!.get(i) ?? 0 : shopCustomers(z,i);
     if(want>customers || want===customers && d<score){customers=want;score=d;best=i;}
    }
-   if(best>=0 && (!prioritizeShops || rank!==0 || customers>0))return {z,best};
+   if(best>=0 && (!(local || priority && rank===0) || customers>0))return {z,best};
   }
   return null;
  };
@@ -240,9 +244,11 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  const ctx:AutoCtx={city,sim,a,n,reserve,needsUtility,utility:supply,reserved,roads,access,connected,unsafeIndustry,unsafeWaste,distance,utilitySiteFilter};
  const remodelCtx:RemodelCtx={...ctx,zones,empty,available,unsafeIndustry,unsafeHome,unsafeFor,waiting,comp};
  const planTransit=()=>roads.length && !isPowerHold(ctx) ? transitStep(city,sim,a,spare(ctx),liveSurplus(ctx)) : undefined;
+ const localSite = localSites && prioritizeShops && !needsUtility ? zoneSite(true,true) : null;
  if(!zones.length && !needsUtility){
   const edit=(roads.length?facilities(ctx)??relieveVacancy(ctx):undefined) ?? clearPolluter(remodelCtx,false) ?? planTransit() ?? fillSevereFireGap(ctx);
-  return edit?{edit}:noDemand();
+  if(edit)return {edit};
+  if(!localSite)return noDemand();
  }
  const repair=repairRoad(city,sim,roads,connected,comp,empty,reserve,SERVICES.utility.upkeep) ?? clearForRepair(remodelCtx,SERVICES.utility.upkeep);
  if(repair)return {edit:repair};
@@ -270,12 +276,12 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   if(more)return {edit:more};
  }
  if(canZone && !needsUtility){
-  const site=poweredSite===undefined?zoneSite(true):poweredSite;
+  const site=localSite ?? (poweredSite===undefined?zoneSite(true):poweredSite);
   if(site){
    const {z,best}=site;
    if(strategy==='green'){const park=pocketPark(city,sim,land,unsafeHome,reserve,distance);if(park)return {edit:park};}
    const x=best%n,y=(best/n)|0;
-   const chosen = zoneFor(city,sim,a,z,best,strategy,holdHomes);
+   const chosen = site===localSite ? 2 : zoneFor(city,sim,a,z,best,strategy,holdHomes);
    if (z === 1 && sim.pop >= MIXED_DENSITY_POP && chosen !== 4) {
     recordSkip(city, 'zone:4', { kind: 'condition', code: 'landValueMin', have: Math.round(a.landValue[best] * 1000) / 1000, need: LOW_VALUE });
    }
@@ -299,6 +305,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
   const unsafe=unsafeFor(z),idle=(i:number)=>{
    const w=city.zones[i] as Zone;
    return !!w && BASE_ZONE[w]!==BASE_ZONE[z] && !city.cells[i] && !city.roads[i] && demandOf(sim.demand,w)<=GROW_MIN_DEMAND
+    && (w!==2 || !a.shopping.shortHomes.size || !soldOutShopSites(city,a).has(i))
     && access[i]>=0 && !!connected[access[i]] && !unsafe?.[i] && city.isOpen(i%n,(i/n)|0);
   };
   let best=-1,score=Infinity,customers=0;

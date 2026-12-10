@@ -238,6 +238,10 @@ const messages = {
   "本地自给更省钱：{0}": { en: "Making it locally is cheaper: {0}", ja: "地元で生産した方が安く済みます：{0}" },
   "{0} · 空地": { en: "{0} · empty lot", ja: "{0} · 空地" },
   "正在统计…": { en: "Counting…", ja: "集計中…" },
+  "附近商店供不应求，等待开发": {
+    en: "Nearby shops can't meet demand. Waiting for development.",
+    ja: "近隣の店では需要を満たせないため、開発を待っています。",
+  },
   "条件已满足，等待开发（需求 +{0}，越高长得越快）": {
     en: "Ready, waiting for development (demand +{0}; the higher, the faster)",
     ja: "条件が満たされ、開発を待っています (需要は +{0},高ければ早く成長する)",
