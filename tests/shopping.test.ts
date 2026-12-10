@@ -135,6 +135,30 @@ test('a fallback workshop orders wood when a closer shop cannot import enough fi
  assert.ok(daily.orders.get(workshop.id)! > 0);
 });
 
+test('a potential food walk across a promenade does not change freight-limited daily goods in another network', () => {
+ const { city, place } = street(), row = 20*city.size;
+ city.roads[row+6] = 4;
+ city.roads[row+20] = 4;
+ const walker = place('cottage', 4);
+ place('shop', 3);
+ const workshop = place('factory', 26), shop = place('shop', 28, 5), home = place('home', 29, 10);
+ const comp = roadComponents(city, motorRoad), access = roadAccess(city, 3, motorRoad);
+ const local = { comp: roadComponents(city), access: roadAccess(city, 3) };
+ const freight = new Map([[comp[row+28], { cap: 5, ship: 0 }]]);
+ const balance = () => balanceChains(city, comp, access, () => true, true, undefined, freight, undefined,
+  local, new Map([[workshop.id, { food: 45 }]]));
+ const isolated = balance();
+ const across = place('shop', 8);
+ const routes = retailRoutes(city, local.access, access);
+ assert.ok(routes.buyers.some((buyer, i) => routes.fronts[buyer].id === walker.id &&
+  routes.fronts[routes.sellers[i]].id === across.id && routes.walks[i]));
+ const linked = balance();
+ assert.ok(linked.food.groups[linked.food.group.get(shop.id)!].heldIn > 0);
+ assert.equal(linked.food.sales.has(across.id), false);
+ assert.equal(linked.daily.role.get(workshop.id)!.proc, isolated.daily.role.get(workshop.id)!.proc);
+ assert.equal(linked.daily.share.get(home.id), isolated.daily.share.get(home.id));
+});
+
 test('later balances reuse purchases only for goods with unchanged local allocation inputs', () => {
  const { city, place } = street();
  const home = place('highrise', 6, 8), shop = place('shop', 5);

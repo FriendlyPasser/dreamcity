@@ -188,23 +188,38 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   }
  }
  const shopDemand = localRoads && out.map(o => o.groups.map(() => 0));
+ const shopSupply = localRoads && out.map((o, ci) => o.groups.map((g, gi) => g.outside && canImport ? Infinity :
+  Math.min(g.proc, delivered ? stock[gi][ci] : g.raw)));
  const forecastShops = (capped?: boolean[]) => {
-  if (!shopDemand) return;
+  if (!shopDemand || !shopSupply) return;
   const { buyers, sellers, walks } = routes;
   out.forEach((o, ci) => {
-   shopDemand[ci].fill(0);
    const homes = retailRoles[ci].need.slice(), shelves = retailRoles[ci].stock.slice();
-   const supply = o.groups.map((g, gi) => capped?.[gi] ? g.ordered! : g.outside && canImport ? Infinity :
-    delivered ? Math.min(g.proc, stock[gi][ci]) : Math.min(g.proc, g.raw));
+   const supply = shopSupply[ci].slice();
+   const cappedHomes = capped && homes.slice(), cappedShelves = capped && shelves.slice();
+   const cappedSupply = capped && supply.map((s, gi) => capped[gi] ? o.groups[gi].ordered! : s);
+   const missed = capped && new Uint8Array(homes.length);
    for (let i = 0; i < buyers.length; i++) {
     const buyer = buyers[i], seller = sellers[i], gi = retailGroups[seller];
-    if (!homes[buyer] || !shelves[seller] || (retailGroups[buyer] !== gi && !walks[i])) continue;
-    const units = Math.min(homes[buyer], shelves[seller], supply[gi]);
-    if (!units) continue;
-    homes[buyer] -= units;
-    shelves[seller] -= units;
-    supply[gi] -= units;
-    shopDemand[ci][gi] += units;
+    const across = retailGroups[buyer] !== gi;
+    if (gi < 0 || (across && !walks[i])) continue;
+    const units = homes[buyer] && shelves[seller] ? Math.min(homes[buyer], shelves[seller], supply[gi]) : 0;
+    if (units) {
+     homes[buyer] -= units;
+     shelves[seller] -= units;
+     supply[gi] -= units;
+     if (!capped) shopDemand[ci][gi] += units;
+    }
+    if (!cappedSupply || !cappedHomes || !cappedShelves || !missed) continue;
+    const want = Math.min(cappedHomes[buyer], cappedShelves[seller]);
+    const stocked = Math.min(want, cappedSupply[gi]);
+    if (stocked) {
+     cappedHomes[buyer] -= stocked;
+     cappedShelves[seller] -= stocked;
+     cappedSupply[gi] -= stocked;
+    }
+    if (capped?.[gi] && stocked < units && stocked < want) missed[buyer] |= across ? 2 : 1;
+    if (stocked > units && (missed[buyer] & (across ? 3 : 2))) shopDemand[ci][gi] += stocked-units;
    }
   });
  };
@@ -299,12 +314,13 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  return limited;
  };
  let limited = applyWholesale();
- if (shopDemand && limited.some(Boolean) && routes.buyers.some((buyer, i) => {
+ const hasHeldImports = shopDemand && limited.map((cap, gi) => cap && out.some(o => o.groups[gi].heldIn > 0));
+ if (hasHeldImports && hasHeldImports.some(Boolean) && routes.buyers.some((buyer, i) => {
   const seller = routes.sellers[i], group = retailGroups[seller];
   return routes.walks[i] && retailGroups[buyer] !== group;
  })) {
   const originalDemand = shopDemand.map(d => d.slice());
-  forecastShops(limited);
+  forecastShops(hasHeldImports);
   if (shopDemand.some((d, ci) => !sameValues(d, originalDemand[ci]))) {
    out.forEach((o, ci) => {
     o.made.clear(); o.orders.clear();
