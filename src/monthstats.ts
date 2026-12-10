@@ -8,10 +8,12 @@ import { ageSummary } from './age';
 import { serviceRows, type ServiceRow } from './services';
 import { garbageSummary, wasteRows } from './garbageview';
 import { WASTE, isWaste } from './garbage';
+import type { IncidentStats } from './incidents';
 export { statMonthLabel } from './trends';
 
 export type MonthStats = {
  day: number;
+ incidents?: IncidentStats;
  industry: IndustryRow[];
  people: PeopleReport;
  wealth: ReturnType<typeof wealthSummary>;
@@ -24,6 +26,7 @@ export function captureMonthStats(city: City, s: SimState, a: Analysis): MonthSt
  const garbage = garbageSummary(city, s, a);
  return {
   day: s.day,
+  incidents: s.monthIncidents,
   industry: industryRows({ food: { stats: s.food, bal: a.food }, daily: { stats: s.daily, bal: a.daily }, appl: { stats: s.appl, bal: a.appl } }),
   people: peopleReport(city, s, a), wealth: wealthSummary(city), age: ageSummary(city, s).city,
   services: serviceRows(city, s, a),

@@ -94,6 +94,7 @@ export type AutoplayReport = {
  monthly?: { income: number; upkeep: number; happiness: number }[];
  yearly?: { movedIn: number; movedOut: number }[];
  medianHappiness?: number; homeOccupancy?: number; shopVacancy?: number;
+ incidents?: SimState['totalIncidents'];
  // #369: days a processor was short of trucks (shortOfTrucks), summed over processors, how many processors that ever happened
  // to, and the days counted because goods stayed for lack of trucks.
  shortOfTrucks?: { days: number; processors: number; goods: number };
@@ -252,6 +253,7 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
   monthly, yearly, medianHappiness: medianFloat(monthly.map(m => m.happiness)),
   homeOccupancy: housing ? residents/housing : 0, shopVacancy: retail ? 1-workers/retail : 0,
   shortOfTrucks: { days: shortDays, processors: shortOnce.size, goods: goodsShortDays },
+  incidents: sim.totalIncidents,
  };
 }
 

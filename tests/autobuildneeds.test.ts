@@ -96,12 +96,13 @@ test('fills a major fire coverage gap without spending the maintenance reserve',
  for (let x = 0; x < 48; x++) city.roads[24*48+x] = 1;
  city.place('utility', 2, 25, 1);
  city.place('police', 5, 25, 1);
+ assert.ok(city.place('fire', 46, 25, 1));
  const homes = Array.from({ length: 8 }, (_, k) =>
   city.place('highrise', 8 + k*2, 22, 1, 0, { w: 2, d: 2, floors: 8 })!);
  sim.pop = census(city).pop;
  sim.milestone = levelFor(sim.pop);
  const before = analyze(city, sim);
- assert.ok(homes.every(b => before.coverage.fire[b.y*48+b.x] === 0));
+ assert.ok(homes.every(b => before.response.fire[b.y*48+b.x] >= 14));
  const roads = Array.from({ length: 48 }, (_, x) => 24*48+x), connected = new Uint8Array(48*48);
  for (const i of roads) connected[i] = 1;
  const context = { city, sim, a: before, n: 48, roads, connected, access: roadAccess(city, ROAD_REACH),
@@ -111,7 +112,7 @@ test('fills a major fire coverage gap without spending the maintenance reserve',
  assert.ok(e?.t === 'service' && e.kind === 'fire' && !e.installments, JSON.stringify(e));
  assert.ok(applyEdit(city, sim, e).ok);
  const after = analyze(city, sim);
- assert.ok(homes.some(b => after.coverage.fire[b.y*48+b.x] > 0), 'the new station reaches the uncovered homes');
+ assert.ok(homes.every(b => after.response.fire[b.y*48+b.x] < before.response.fire[b.y*48+b.x]), 'the new station shortens response to the homes');
 });
 
 test('rezones empty lots nobody wants for a zone that is wanted when no free land is left', () => {

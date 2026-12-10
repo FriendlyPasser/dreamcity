@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City } from '../src/core';
-import { newState, serviceCoverage, roadDistance, SERVICES } from '../src/sim';
+import { analyze, newState, roadDistance } from '../src/sim';
 import { serviceCostTag, safetyLabel, servicePreview } from '../src/inspect';
 
 test('service cost tag says a locked facility is locked before anything else', () => {
@@ -24,12 +24,13 @@ test('preview of one planned facility (no overload) equals coverage with it buil
  const c = new City(40);
  for (let x = 0; x < 40; x++) c.roads[20*40+x] = 1;
  c.place('police', 2, 18);
- const s = newState(1), r = Math.round(SERVICES.police.radius*Math.sqrt(s.budget)), base = serviceCoverage(c, 'police', r);
+ const s = newState(1), base = analyze(c, s).coverage.police;
  const { cov, gain, changed } = servicePreview(c, 'police', s.budget, roadDistance(c), { x: 30, y: 18 }, base);
- const all = serviceCoverage(c, 'police', r, [{ x: 30, y: 18, w: 2, d: 2 }]);
+ c.place('police', 30, 18);
+ const all = analyze(c, s).coverage.police;
  for (let i = 0; i < cov.length; i++) assert.ok(Math.abs(cov[i]-all[i]) < 1e-6, `cell ${i}`);
  assert.ok(gain.length > 0);
- for (const i of [...gain, ...changed]) assert.ok(Math.abs(i % 40 - 30) <= r+2, 'with nobody overloading, only cells around the planned site move');
+ for (const i of [...gain, ...changed]) assert.ok(cov[i] > base[i], 'the new station cannot worsen an estimate at a lot');
 });
 
 test('demand tooltip reads the same constants as computeDemand and points the same way', async () => {

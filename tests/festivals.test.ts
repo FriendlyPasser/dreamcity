@@ -107,7 +107,7 @@ test('the last day sums up who came and compares with last year', () => {
 function fingerprint(c: City, s: SimState, days: number, each?: (d: number) => void) {
  let h = 0; const rng: number[] = [], money: number[] = [];
  for (let d = 0; d < days; d++) {
-  each?.(d); step(c, s);
+  each?.(d); step(c, s, true, undefined, () => 0);
   const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
   for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   rng.push(s.rng); money.push(Math.round(s.money));
@@ -126,11 +126,11 @@ test('festivals never move the sim rng; effects off keeps the golden fingerprint
  // Re-pinned for #111 step 3 (age-differentiated service loads, workforce, commodity demand, and 5-need happiness weights): off was { h: 2766355291, pop: 839, money: 31537 }, on { h: 4247425677, pop: 839, money: 31733 }; same rng.
  const off = play(false), on = play(true);
  // Re-pinned: residential floor upgrades keep headcount (new rooms fill via newcomers). Off was { h: 245989885, pop: 831, money: 30433, rng: -1683171937 }, on { h: 881935606, pop: 831, money: 30623, rng: -1683171937 }.
- assert.deepEqual({ h: off.h, pop: off.pop, money: off.money, rng: off.rng }, { h: 3400010939, pop: 658, money: 29368, rng: 1995699492 });
+ assert.deepEqual({ h: off.h, pop: off.pop, money: off.money, rng: off.rng }, { h: 1323932277, pop: 864, money: 29743, rng: 1790919090 });
  assert.deepEqual(on.rngs, off.rngs, 'the sim rng draws exactly the same numbers every day');
  const first = on.moneys.findIndex((m, i) => m !== off.moneys[i]);
  assert.equal(first, firstDay('ginkgo'), 'the first difference is the first day of 银杏祭');
- assert.deepEqual({ h: on.h, pop: on.pop, money: on.money, rng: on.rng }, { h: 3586332802, pop: 658, money: 29509, rng: 1995699492 });
+ assert.deepEqual({ h: on.h, pop: on.pop, money: on.money, rng: on.rng }, { h: 2389187825, pop: 864, money: 29921, rng: 1790919090 });
 });
 
 test('save: festivals round-trip; a version-12 save migrates without inventing a past', () => {

@@ -10,6 +10,7 @@ import { motorRoad, roadSpec } from './roads';
 import { TRUCK, type freightPortRoutes } from './freight';
 import { type ChainBalance, type ChainId, type ExtraRaw, type Fleet, type Materials } from './goods';
 import { CHAINS, type Chains } from './chains';
+import { FleetPool } from './fleet';
 
 // Where a processor's materials are: its raw material (stock), the goods it made and has not sent out (goods), its goods on
 // its network's shop shelves (shelf), and its goods that reached the city gate and are sold (gate).
@@ -317,12 +318,13 @@ export function truckShortfall(bal: Chains<ChainBalance>) {
 // still left work undone: the neediest first, each from its nearest depot first, a truck for each full load left undone less
 // the ones already on their way. A lent truck takes one of the processor's jobs the day it gets there.
 function lendTrucks(city: City, trucks: RawTruck[], firstId: number, idle: ReadonlyMap<number, number>, bal: Chains<ChainBalance>, comp: Int32Array, roadOf: (id: number) => number) {
- const home = new Map<number, number>(), coming = new Map<number, number>(), short = new Map<number, number>();
+ const fleet = new FleetPool(), coming = new Map<number, number>(), short = new Map<number, number>();
  let nextId = firstId;
- for (const b of city.buildings.values()) if (b.kind === 'depot' && roadOf(b.id) >= 0) home.set(b.id, FLEET.depotTrucks);
- if (!home.size) return nextId;
+ for (const b of city.buildings.values()) if (b.kind === 'depot' && roadOf(b.id) >= 0) fleet.add(b.id, FLEET.depotTrucks);
+ if (!fleet.size) return nextId;
  for (const t of trucks) {
-  if (t.depot !== undefined && home.has(t.depot)) home.set(t.depot, home.get(t.depot)!-1);
+  const next = t.depot === undefined ? undefined : fleet.next(t.depot);
+  if (next?.minute === 0) fleet.reserve(t.depot!, next.slot, Infinity);
   if (t.leg === 'lend') coming.set(t.factory, (coming.get(t.factory) ?? 0)+1);
  }
  for (const undone of Object.values(truckShortfall(bal))) for (const [id, amount] of undone) {
@@ -332,10 +334,13 @@ function lendTrucks(city: City, trucks: RawTruck[], firstId: number, idle: Reado
   const road = roadOf(factory);
   if (road < 0) continue;
   const reach = reachFrom(city, comp, road), far = (depot: number) => reach[roadOf(depot)];
-  const depots = [...home.keys()].filter(id => far(id) < Infinity).sort((a, b) => far(a)-far(b) || a-b);
+  const depots = [...fleet.homes()].filter(id => far(id) < Infinity).sort((a, b) => far(a)-far(b) || a-b);
   let want = Math.ceil(amount/FLEET.load-EPSILON)-(coming.get(factory) ?? 0);
-  for (const depot of depots) for (; want > 0 && home.get(depot)! > 0; want--) {
-   home.set(depot, home.get(depot)!-1);
+  for (const depot of depots) while (want > 0) {
+   const next = fleet.next(depot);
+   if (!next || next.minute > 0) break;
+   fleet.reserve(depot, next.slot, Infinity);
+   want--;
    trucks.push({ id: nextId++, factory, depot, cargo: {}, path: route(city, comp, roadOf(depot), road)!, position: 0, leg: 'lend' });
   }
  }

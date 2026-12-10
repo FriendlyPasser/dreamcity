@@ -160,16 +160,16 @@ export function roadAccess(city: City, reach: number, passable = (level: number)
  return access;
 }
 // Best access road for a building: the nearest road tile reachable from any of its footprint tiles.
-export function buildingAccess(city: City, b: Building, access: Int32Array) {
+export function buildingAccess(city: City, b: Pick<Building, 'x' | 'y' | 'w' | 'd'>, access: Int32Array) {
  for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) { const a = access[y*city.size+x]; if (a >= 0) return a; }
  return -1;
 }
 // A* between two road tiles over per-tile costs; returns the tile path or null when disconnected.
-export function findPath(city: City, cost: Float32Array, from: number, to: number, passable = (level: number) => !!level) {
+export function findPath(city: City, cost: Float32Array, from: number, to: number, passable = (level: number) => !!level, minCost = 1) {
  const n = city.size; if (!passable(city.roads[from]) || !passable(city.roads[to])) return null;
  const graph = passable(0) ? null : roadAdjacency(city);
  const g = new Float64Array(n*n).fill(Infinity), prev = new Int32Array(n*n).fill(-1), done = new Uint8Array(n*n), heap = new MinHeap();
- const tx = to%n, ty = (to/n)|0, h = (i: number) => Math.abs(i%n-tx)+Math.abs(((i/n)|0)-ty);
+ const tx = to%n, ty = (to/n)|0, h = (i: number) => minCost*(Math.abs(i%n-tx)+Math.abs(((i/n)|0)-ty));
  g[from] = 0; heap.push(h(from), from);
  while (heap.size) {
   const i = heap.pop(); if (done[i]) continue; done[i] = 1;

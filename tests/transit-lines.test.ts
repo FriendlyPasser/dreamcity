@@ -206,7 +206,7 @@ test('fingerprint: a corridor town with one bus line, 60 days', () => {
  try {
   const { c, a, b } = corridor(), s = { ...newState(7), money: 50000, milestone: 2, lines: [line([a, b])], nextLine: 2 };
   let h = 0;
-  for (let d = 0; d < 60; d++) { step(c, s);
+  for (let d = 0; d < 60; d++) { step(c, s, true, undefined, () => 0);
    const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
    for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; }
  // #112 step 5: above-¥30,000 balances now earn reserve interest; #233 B.2 adds remainder accumulation & captive bus share (pop & rng unchanged).

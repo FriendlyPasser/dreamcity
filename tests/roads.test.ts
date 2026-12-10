@@ -8,14 +8,15 @@ import { ROAD_LEVELS, levelCost } from '../src/roads';
 import { applyEdit, beginUndo, finishUndo, roadPlan } from '../src/edits';
 import { readSave, loadCity, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { FESTIVAL } from '../src/festivals';
+import type { IncidentDispatch } from '../src/incidents';
 
 // Road levels (#57). 街道 keeps the old road numbers, so every existing city (all roads = 1) runs exactly as before.
 // Fingerprints recorded on main before levels landed (b40831d): a hash of pop, jobs, money, rng, commute, happiness and building
 // count after every one of 90 days.
-function fingerprint(c: City, s: SimState, days: number) {
+function fingerprint(c: City, s: SimState, days: number, dispatch?: IncidentDispatch) {
  let h = 0;
  for (let d = 0; d < days; d++) {
-  step(c, s);
+  step(c, s, true, undefined, dispatch);
   const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
   for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
  }
@@ -39,9 +40,9 @@ test('road levels: cities of plain 街道 simulate deterministically day by day'
  FESTIVAL.effects = false;
  try {
   // Re-pinned: residential floor upgrades keep headcount (new rooms fill via newcomers). The demo was { h: 245989885, pop: 831, money: 30433, rng: -1683171937 }. The high-density street is unchanged.
-  assert.deepEqual(fingerprint(createDemo(), newState(7), 90), { h: 3400010939, pop: 658, money: 29368, rng: 1995699492 });
+  assert.deepEqual(fingerprint(createDemo(), newState(7), 90, () => 0), { h: 1323932277, pop: 864, money: 29743, rng: 1790919090 });
   const d = densityScenario('high', { twoSided: true, seed: 7 });
-  assert.deepEqual(fingerprint(d.city, d.sim, 90), { h: 2709501513, pop: 655, money: 29799, rng: 1646380914 });
+  assert.deepEqual(fingerprint(d.city, d.sim, 90, () => 0), { h: 1901396649, pop: 869, money: 30273, rng: 1919057055 });
  } finally { FESTIVAL.effects = true; }
 });
 test('road levels: an old (version 6) save loads as all 街道 and keeps running day by day like the original', () => {

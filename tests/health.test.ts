@@ -102,7 +102,7 @@ test('health layer covers residence footprints only, transfers independently and
  assert.deepEqual(layer.data.map, a.health);
  assert.equal(new Set(analysisBuffers(a)).size, analysisBuffers(a).length);
  const html = formatBuildingCard(inspectBuilding(c, s, a, h));
- for (const text of ['健康度', '80%', '健康因素', '污染', '噪音', '缺少诊所', '缺少公园', '健康与收入', '15%']) assert.ok(html.includes(text), text);
+ for (const text of ['健康度', '80%', '健康因素', '污染', '噪音', '医疗到场时间', '无法到达', '缺少公园', '健康与收入', '15%']) assert.ok(html.includes(text), text);
  assert.ok(!formatBuildingCard(inspectBuilding(c, s, a, f)).includes('健康因素'));
  assert.doesNotThrow(() => inspectBuilding(c, s, null, h));
  assert.ok(computeHealthLayer(new City(16)).every(v => v === -1));

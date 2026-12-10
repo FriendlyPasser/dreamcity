@@ -72,12 +72,12 @@ test('shared inspection context uses current library coverage when the analysis 
 test('shared inspection context looks up separate service catchments by their first tile', () => {
  const city = new City(32), sim = newState();
  for (let x = 0; x < 12; x++) { city.roads[5*32+x] = 1; city.roads[25*32+x] = 1; }
- const facilities = [city.place('police', 3, 3)!, city.place('police', 3, 23)!];
+ const facilities = [city.place('school', 3, 3)!, city.place('school', 3, 23)!];
  city.place('home', 6, 3);
- const a = analyze(city, sim), context = buildingInspectionContext(city), load = a.serviceLoad.police!;
+ const a = analyze(city, sim), context = buildingInspectionContext(city), load = a.serviceLoad.school!;
  assert.equal(load.groups.length, 2);
  for (const [g, b] of facilities.entries()) {
-  const i = b.y*32+b.x, cov = a.coverage.police;
+  const i = b.y*32+b.x, cov = a.coverage.school;
   assert.equal(context.catchment(load, cov, i), load.groups[g]);
   assert.equal(context.catchment(load, cov, load.groups[g].at), load.groups[g]);
   assert.deepEqual(inspectBuilding(city, sim, a, b, undefined, undefined, context), inspectBuilding(city, sim, a, b));

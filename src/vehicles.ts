@@ -8,6 +8,7 @@ import { iso, uniso, WATER, isRoadRamp, surfaceElev, type City, type Building } 
 import { findPath, RAMP_PENALTY, type StreetTrips, type Traffic, type Trip } from './traffic';
 import { motorRoad, roadSpec } from './roads';
 import { rawTruckPosition, type RawTruck } from './rawfreight';
+import { emergencyPosition, type EmergencyTrip } from './emergency';
 import { INK, faces, STATION_RAIL } from './art';
 import type { TransitPlan } from './transit';
 import { cultureOpen } from './neighborhood';
@@ -18,13 +19,15 @@ import type { ShoppingTrip } from './shopping';
 import { shopNames } from './names';
 // bus (#57): the line it runs and the path indices of its stops; it pauses at each and turns round at the ends.
 // tram (#108 step 2): a bus mover that runs on rails: down the middle, never slowed by the cars, drawn as a two-car tram.
-type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; blocked?: number; commute?: boolean; visitor?: boolean; shop?: string; van?: boolean; truck?: boolean; returning?: boolean; garbage?: boolean; bus?: { line: number; name: string; stops: number[]; key: string; lineIndex: number; back: boolean; tram?: boolean; ferry?: boolean; metro?: boolean } };
+type Mover = { path: number[]; pos: number; speed: number; color: number; walker: boolean; wait: number; blocked?: number; commute?: boolean; visitor?: boolean; shop?: string; van?: boolean; truck?: boolean; returning?: boolean; garbage?: boolean; emergency?: EmergencyTrip; atScene?: boolean; bus?: { line: number; name: string; stops: number[]; key: string; lineIndex: number; back: boolean; tram?: boolean; ferry?: boolean; metro?: boolean } };
 type SurfaceTransit = { x:number; y:number; z?:number; alongX:boolean; forward:boolean; color:number; tram:boolean; load?:number; alpha?:number; subject:VehicleSubject };
-type DeliveryFrame = { trucks: readonly RawTruck[]; day: number; dayMs: number };
+type DeliveryFrame = { trucks: readonly RawTruck[]; day: number; dayMs: number; emergencies?: readonly EmergencyTrip[] };
 export type StreetViewport = { x: number; y: number; zoom: number; width: number; height: number };
 const CAR_COLORS = [0xf5b3c1, 0xa3dabd, 0xb2c4f4, 0xf7d68a, 0xcdbbf2, 0xfdfaf2, 0xdf8a86];
+const RESPONSE_COLOR = { fire: 0xda5247, police: 0x405a97, clinic: 0xfff9ed };
 const roadMover = (m: Mover) => !m.walker && !m.bus?.tram && !m.bus?.ferry && !m.bus?.metro;
 const moverAlpha = (m: Mover) => {
+ if (m.emergency) return 1;
  const blocked = Math.min(1, Math.max(0, 7-(m.blocked ?? 0)));
  return m.bus ? blocked : blocked*tripEndAlpha(m.pos,m.path.length-1,!!m.truck,!!m.returning);
 };
@@ -64,6 +67,9 @@ export class Vehicles {
  private rawFleet: readonly RawTruck[] | undefined;
  private rawDay = -1;
  private rawFraction = 0;
+ private emergencies: readonly EmergencyTrip[] = [];
+ private emergencyDay = -1;
+ private emergencyTime = 0;
  private source: Traffic | null = null;
  private pools = { car:tripPool<Trip>([]), walk:tripPool<Trip>([]), visitor:tripPool<Trip>([]) };
  private shoppingPools = { car:tripPool<ShoppingTrip>([]), walk:tripPool<ShoppingTrip>([]) };
@@ -95,7 +101,7 @@ export class Vehicles {
  constructor(private g: Graphics, private trainG?: Graphics, private metroG?: Graphics, private viewport?: () => StreetViewport | undefined) {}
  get count() { return this.movers.length+this.rawMovers.size+this.rawReturns.length; }
  get pathStats() { return { hits: this.pathHits, misses: this.pathMisses, size: this.paths.size }; }
- clear() { this.railTime = 0; this.railCars = []; this.aircraft = []; this.movers = []; this.rawMovers.clear(); this.rawReturns = []; this.rawFleet = undefined; this.rawDay = -1; this.rawFraction = 0; this.walkers = []; this.arrivalWalkers = []; this.stationVisits.clear(); this.surfaceTransit = []; this.followSubjects = []; this.queue = undefined; this.source = null; this.street = undefined; this.period = undefined; this.rand = streetRandom(1); this.paths.clear(); this.pathHits = 0; this.pathMisses = 0; this.g.clear(); this.trainG?.clear(); this.metroG?.clear(); }
+ clear() { this.railTime = 0; this.railCars = []; this.aircraft = []; this.movers = []; this.rawMovers.clear(); this.rawReturns = []; this.rawFleet = undefined; this.rawDay = -1; this.rawFraction = 0; this.emergencies = []; this.emergencyDay = -1; this.emergencyTime = 0; this.walkers = []; this.arrivalWalkers = []; this.stationVisits.clear(); this.surfaceTransit = []; this.followSubjects = []; this.queue = undefined; this.source = null; this.street = undefined; this.period = undefined; this.rand = streetRandom(1); this.paths.clear(); this.pathHits = 0; this.pathMisses = 0; this.g.clear(); this.trainG?.clear(); this.metroG?.clear(); }
  private pathBetween(city: City, cost: Float32Array, from: number, to: number, walk = false) {
   const pair = from * city.size * city.size + to, key = walk ? -pair-1 : pair;
   if (this.paths.has(key)) { this.pathHits++; return this.paths.get(key)!; }
@@ -169,11 +175,27 @@ export class Vehicles {
   }
   for (const { truck, mover } of this.rawMovers.values()) mover.pos = rawTruckPosition(city, truck, this.rawFraction);
  }
+ private updateEmergencies(frame: DeliveryFrame | undefined, time: number, dt: number, pace: number) {
+  if (!frame || pace <= 0) return;
+  if (this.emergencies.length) {
+   this.emergencyTime += dt*pace/18;
+   if (this.emergencies.some(t => t.home >= this.emergencyTime)) return;
+   this.emergencies = [];
+  }
+  if (this.emergencyDay === frame.day || !frame.emergencies?.length) return;
+  const period = commutePeriod(time);
+  const trips = frame.emergencies.filter(t => commutePeriod(t.depart) === period);
+  if (!trips.length) return;
+  this.emergencyDay = frame.day;
+  this.emergencies = trips;
+  this.emergencyTime = Math.min(...trips.map(t => t.depart));
+ }
  // dt in seconds; pace 0 pauses the ambient movers. Raw deliveries follow the simulation's day clock.
  update(city: City, traffic: Traffic | null, dt: number, pace: number, moves: Trip[] = [], transit?: TransitPlan, freight?: { trips: Trip[] }, garbage: GarbageTrip[] = [], facing: Facing = 0, time = .5, deliveries?: DeliveryFrame, street?: StreetTrips, arrivals?: StationArrivals, reduced = false, shopping: readonly ShoppingTrip[] = []) {
   this.lastSize = city.size;
   this.transit = transit;
   this.updateRawTrucks(city, dt, pace, deliveries);
+  this.updateEmergencies(deliveries, time, dt, pace);
   const sourceChanged = traffic !== this.source || street !== this.street;
   if (sourceChanged) {
    this.source = traffic; this.street = street; this.paths.clear();
@@ -346,6 +368,11 @@ export class Vehicles {
  redraw(city: City, n: number, facing: Facing) {
   const g = this.g, worldIso=project(facing), point=(x:number,y:number)=>facing?viewTile(x,y,facing):{x,y}; g.clear();this.metroG?.clear();if(this.metroG)this.metroG.visible=this.underground;
   const displayed = this.movers.concat([...this.rawMovers.values(),...this.rawReturns].map(t => t.mover).filter(m => motorRoad(city.roads[m.path[Math.floor(m.pos)]])));
+  for (const trip of this.emergencies) {
+   const pose = emergencyPosition(trip, this.emergencyTime);
+   if (!pose || !motorRoad(city.roads[pose.path[Math.floor(pose.pos)]])) continue;
+   displayed.push({ ...pose, walker:false, speed:0, wait:0, color:RESPONSE_COLOR[trip.kind], emergency:trip, atScene:pose.scene });
+  }
   const placed = displayed.map(m => {
    const k = Math.floor(m.pos), f = m.pos-k, a = m.path[k], b = m.path[k+1] ?? a;
    const from = k > 0 && k === m.path.length-1 ? m.path[k-1] : a;
@@ -385,6 +412,7 @@ export class Vehicles {
     }
    }
    if(m.truck) this.followSubjects.push({id:m,kind:m.garbage?'garbage':'truck',x,y,z,returning:!!m.returning});
+   if(m.emergency) this.followSubjects.push({id:m.emergency,kind:'emergency',service:m.emergency.kind,x,y,z,returning:!!m.returning,atScene:!!m.atScene});
    if(viewport && !inStreetViewport(worldIso(x,y,z),viewport)) continue;
    const p=point(x,y);
    if(this.night>.25 && alpha===1){
@@ -392,6 +420,18 @@ export class Vehicles {
     vehicleLights(g,p.x,p.y,alongX,forward,length,this.night,z);
    }
    if(m.bus)ferry(g,p.x,p.y,alongX,m.color);
+   else if(m.emergency){
+    const {kind}=m.emergency;
+    if(kind==='fire')truck(g,p.x,p.y,alongX,m.color,false,forward,z);
+    else if(kind==='clinic')van(g,p.x,p.y,alongX,m.color,forward,z);
+    else car(g,p.x,p.y,alongX,m.color,forward,z);
+    const light=worldIso(x,y,z+(kind==='fire'?18:14)), pulse=Math.floor(this.emergencyTime*90)%2;
+    g.circle(light.x,light.y,2).fill(pulse?0xff7061:0x8ecaff);
+    if(m.atScene){
+     if(kind==='fire') for(let i=0;i<3;i++) g.circle(light.x+3*i,light.y-8-i*4,4+i).fill({color:0x756d68,alpha:.24});
+     else g.circle(light.x,light.y,6).fill({color:pulse?0xff7061:0x8ecaff,alpha:.25});
+    }
+   }
    else if(m.truck) truck(g,p.x,p.y,alongX,m.color,m.garbage,forward,z,alpha);
    else (m.van?van:car)(g,p.x,p.y,alongX,m.color,forward,z,alpha);
   }

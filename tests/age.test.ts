@@ -45,7 +45,7 @@ test('cohort kernel constants, readAge zero-alloc path, and worker math', () => 
  assert.equal(dotAge(custom, [1, 2, 3]), 0.4 + 0.8 + 0.6);
 });
 
-test('school and clinic serviceLoad scale by cohort and match across cached and uncached analyze', () => {
+test('school load scales by cohort; clinic response has no age-based overload', () => {
  const runCohort = (age: [number, number, number], floors = 10, count = 4) => {
   const c = new City(N); road(c, 0, N - 1, 20);
   put(c, 'utility', 2, 21, 0, 0);
@@ -75,15 +75,10 @@ test('school and clinic serviceLoad scale by cohort and match across cached and 
  }
 
  const schoolRes = (r: ReturnType<typeof runCohort>) => r.cached.serviceLoad.school!.residents;
- const clinicRes = (r: ReturnType<typeof runCohort>) => r.cached.serviceLoad.clinic!.residents;
  assert.ok(schoolRes(children) > schoolRes(balanced) && schoolRes(balanced) > schoolRes(seniors));
- assert.ok(clinicRes(seniors) > clinicRes(balanced) && clinicRes(balanced) > clinicRes(children));
-
- // At identical resident count (640 pop < 800 base clinic capacity), only the senior-heavy district overloads its clinic.
- assert.equal(balanced.cached.serviceLoad.clinic!.share, 1);
- assert.ok(seniors.cached.serviceLoad.clinic!.share < 1, 'senior cohort clinic load exceeds 800 capacity');
+ assert.equal(seniors.cached.serviceLoad.clinic, undefined);
  const tile = seniors.homes[0].y * N + seniors.homes[0].x;
- assert.ok(seniors.cached.coverage.clinic[tile] < balanced.cached.coverage.clinic[tile]);
+ assert.equal(seniors.cached.coverage.clinic[tile], balanced.cached.coverage.clinic[tile]);
  assert.equal(serviceDemandOf(balanced.homes[0], 'fire'), uses(balanced.homes[0]).r);
 });
 
