@@ -987,7 +987,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const previousRoadTraffic = ROAD_TRAFFIC_DAY.get(city);
  const yesterday = previousRoadTraffic && previousRoadTraffic.state === s && previousRoadTraffic.day === (s.day ?? 0)-1
   ? previousRoadTraffic : cache?.commute?.state === s && cache.commute.day < (s.day ?? 0) ? cache.commute : undefined;
- if (yesterday) {
+ if (yesterday?.base) {
   stampRoadTraffic(city, yesterday.traffic.flow, yesterday.base, yesterday.plan, pollution, noise, trafficEnvironment);
   tramQuiet(city, yesterday.plan, yesterday.traffic.transit.lines, noise);
  }

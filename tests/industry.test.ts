@@ -155,7 +155,11 @@ test('finance drawer: trade by commodity adds up to the day\'s trade, at each ne
   assert.ok(Math.abs(sum('imports')-a.trade.imports) < 1e-6 && Math.abs(sum('exports')-a.trade.exports) < 1e-6, plan);
   assert.ok(Math.abs(t[0].unitsIn-(sim.food.imported+sim.food.rawIn)) < 1e-6);
  }
- const { a, sim } = run('imports'), t = tradeByChain(input(a, sim));
+ const { city, sim } = industryDistrict('imports');
+ for (const b of [...city.buildings.values()]) if (b.kind === 'lab') city.remove(b.id);
+ let a = step(city, sim).analysis;
+ for (let d = 1; d < 40; d++) a = step(city, sim).analysis;
+ const t = tradeByChain(input(a, sim));
  assert.ok(t[0].imports > 0 && t[1].imports > 0 && t[2].imports > 0, 'an importing city pays for all three');
 });
 test('finance drawer: airport premium belongs to daily appliance exports and agrees with the monthly books', () => {

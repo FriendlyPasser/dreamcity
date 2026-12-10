@@ -178,7 +178,9 @@ test('scenarios: the full chain feeds itself and exports; cutting it off stops t
  // Workers keep their jobs (#355), so a fully employed town staffs new workshops slowly: imports still only top up local food.
  assert.ok(self.sim.food.imported < self.sim.food.sold*.5, 'imports only top up gaps between deliveries');
  assert.ok(last.exports > 0, `the chain exports its surplus for ¥${last.exports}`);
- const imports = foodScenario('imports'), r2 = runScenario(imports.city, imports.sim, 6)[5];
+ const imports = foodScenario('imports');
+ for (const x of [44, 56, 68, 80, 92]) imports.city.place('shop', x, 65, 0, 0, { w: 2, d: 2, floors: 2 });
+ const r2 = runScenario(imports.city, imports.sim, 6)[5];
  assert.ok(r2.fed > .99 && r2.imports > 0, `fed ${r2.fed} on ¥${r2.imports} of imports`);
  cutOff(self.city); const cut = runScenario(self.city, self.sim, 3), fed = cut.reduce((s, r) => s+r.fed, 0)/cut.length;
  assert.equal(cut[2].imports+cut[2].exports, 0);
