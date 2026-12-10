@@ -470,7 +470,6 @@ type AnalysisCache = {
  commute?: DailyCommute;
  chainSignature?: ChainSignature;
  chainInputs?: { freight: AnalysisCache['freightNetwork']; canImport: boolean; stock: ExtraRaw; first: Chains<ChainBalance>; retail: ReturnType<typeof retailRoutes> };
- affordability?: { first: Chains<ChainBalance>; shares: Map<number, number[]>; cash: ReadonlyMap<number, number>; balance: Chains<ChainBalance> };
  chainLayers?: ReturnType<typeof chainLayers>;
  chainBooks?: { policies: string; balance: Chains<ChainBalance>; traffic: Traffic; plan: TransitPlan; shoppers: ReadonlyMap<number, number>; econ: Economy; touristTax: number; airPremium: number };
 };
@@ -671,11 +670,6 @@ function chainInputChanges(cache: AnalysisCache, city: City, raw: GarbagePlan['r
  cache.chainSignature = sig;
  return { rolesMatch, homesMatch };
 }
-function sameAffordability(a: Map<number, number[]>, b: Map<number, number[]>) {
- if (a.size !== b.size) return false;
- for (const [id, share] of a) { const old = b.get(id); if (!old || !sameNums(share, old)) return false; }
- return true;
-}
 function samePayroll(a: Traffic, b: Traffic) {
  if (a === b || a.employment === b.employment) return true;
  if (!sameNums(a.transit.lines, b.transit.lines) || a.employment.homes.size !== b.employment.homes.size || a.employment.filled.size !== b.employment.filled.size) return false;
@@ -719,7 +713,7 @@ function shoppingInfo(bal: Chains<ChainBalance>, retail: ReturnType<typeof retai
   const B = bal[k.id], waiting = new Map<number, number>(), soldOut = new Set<number>();
   for (const [id, h] of econ.homes) {
    const short = h.want[ci]-h.find[ci];
-   if (short > 1e-6 && h.find[ci]-h.bought[ci] < 1e-6 && !missing.has(id)) waiting.set(id, short);
+   if (short > 1e-6 && !missing.has(id)) waiting.set(id, short);
   }
   if (!waiting.size) return;
   for (const [id, sold] of B.sales) {
@@ -1087,12 +1081,10 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   lv[i] = clamp(lv[i]+(dist[i]===1 ? .05 : 0)+shore[i]*WATERSIDE.value+view+c.park[i]*.2+safety*.12+care*.12-pollution[i]*.45-noise[i]*.12, 0, 1);
  }
  // Chains (#53, #103): a home short of food, daily goods or appliances loses mood in proportion; imports need money in the bank. supply (the layer) stays food's.
- // Wages (#103 step 3): balance once on supply alone, see what each home can pay for, and balance again when anyone is short
- // of money, so shops and imports follow what residents buy.
  const tChains20 = timing ? performance.now() : 0;
  // Freight estimates guide commuters' routes. The harvest and shipments use the workers who actually got there.
  const staffed = staffing(city, traffic.employment.filled);
- const prevBooks = chainCache?.chainBooks, prevAfford = chainCache?.affordability;
+ const prevBooks = chainCache?.chainBooks;
  const taxPop = residentialTaxPopulation(city);
  const policies = chainCache ? [taxes.c, residentialTaxCoefficient(taxPop), ...IND_TAX_KEYS.map(k => indRate(taxes, k)), ...RES_TAX_KEYS.map(k => resRate(taxes, k)), ...FUNDING_KEYS.map(k => funding[k])].join('|') : '';
  let bal: Chains<ChainBalance>, econ: Economy, touristTax: number, airPremium: number;
@@ -1101,17 +1093,10 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
     && prevBooks.policies === policies && changes?.homesMatch && samePayroll(prevBooks.traffic, traffic)) {
   ({ balance: bal, econ, touristTax, airPremium } = prevBooks);
  } else {
-  const available = staffed
-   ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads, received.stock, staffed, retail, first)
+  const budgets = homeBudgets(city, traffic.employment, taxes, funding.childcare, taxPop);
+  bal = staffed || budgets.cash.size
+   ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads, received.stock, staffed, retail, first, budgets.cash.size ? budgets.cash : undefined)
    : first;
-  const budgets = homeBudgets(city, traffic.employment, available, taxes, funding.childcare, taxPop);
-  bal = available;
-  if (budgets.afford.size) {
-   bal = prevAfford?.first === available && sameAffordability(budgets.afford, prevAfford.shares)
-    && budgets.cash.size === prevAfford.cash.size && [...budgets.cash].every(([id, cash]) => cash === prevAfford.cash.get(id)) ? prevAfford.balance
-    : balanceChains(city, truckComp, truckAccess, gateOk, canImport, budgets.afford, nets, garbage.raw, localRoads, received.stock, staffed, retail, available, budgets.cash);
-   if (chainCache && bal !== prevAfford?.balance) chainCache.affordability = { first: available, shares: budgets.afford, cash: budgets.cash, balance: bal };
-  } else if (chainCache) chainCache.affordability = undefined;
   econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend, plan, access, traffic.transit.lines);
   airPremium = city.buildings.size ? airExportBooks(city, bal.appl, econ, taxes, truckComp).premium : 0;
   touristTax = touristSpending(city, econ, visitors.shoppers, taxes.c);
@@ -1128,15 +1113,15 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
  let layers = chainCache?.chainLayers;
  // Do not clone one-use layers just to keep an unused snapshot on a changing day.
- const keepLayers = !!chainCache && (bal === prevChains?.first || bal === prevAfford?.balance);
+ const keepLayers = !!chainCache && (bal === prevChains?.first || bal === prevBooks?.balance);
  if (!layers || layers.bal !== bal) {
   layers = chainLayers(city, bal, nets);
   if (chainCache) chainCache.chainLayers = keepLayers ? layers : undefined;
  }
- const trucks = staffed
+ const trucks = bal !== first
   ? freightFlow(city, CHAINS.map(k => bal[k.id]), truckAccess, truckComp, nets, frontages, ports, { flow: received.flow, trucks: received.truckCount })
   : estimatedTrucks;
- if (staffed) for (let i = 0; i < N; i++) trucks.flow[i] += garbage.flow[i];
+ if (bal !== first) for (let i = 0; i < N; i++) trucks.flow[i] += garbage.flow[i];
  const freight: FreightInfo = { ...trucks, stats: { ...layers.stats, trucks: trucks.stats.trucks }, cargo: layers.cargo };
  const trade = { ...layers.trade, exports: layers.trade.exports+airPremium };
  const supply = keepLayers ? layers.supply.slice() : layers.supply, supplyDaily = keepLayers ? layers.supplyDaily.slice() : layers.supplyDaily, supplyAppl = keepLayers ? layers.supplyAppl.slice() : layers.supplyAppl;

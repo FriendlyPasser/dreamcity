@@ -40,7 +40,7 @@ test('workshops are not paid by shops for stock that no household buys', () => {
  const bal = balanceChains(c, roadComponents(c), roadAccess(c, 3), () => false, false,
   undefined, undefined, undefined, undefined, new Map([[workshop.id, { food: 100 }]]));
  const employment = analyze(c, s).traffic.employment;
- const { homes } = homeBudgets(c, employment, bal, s.taxes);
+ const { homes } = homeBudgets(c, employment, s.taxes);
  const econ = economyBooks(c, bal, homes, employment, s.taxes), { food } = bal;
  const g = food.groups[food.group.get(shop.id)!];
  assert.ok(g.ordered! > 0);
@@ -83,6 +83,21 @@ test('freed shelf stock is sold only to households that can pay for it', () => {
  assert.ok(Math.abs(final.food.sales.get(shop.id)!-paid) < 1e-9);
  assert.ok(Math.abs(final.food.share.get(far.id)!*final.food.role.get(far.id)!.need-paid) < 1e-9);
  assert.equal(final.food.purchases.size, 1);
+});
+
+test('a cash-limited buyer finds shelf stock without taking it from later buyers', () => {
+ const c = new City(N);
+ road(c, 0, 60, 20);
+ const near = put(c, 'highrise', 4, 18, 8), far = put(c, 'highrise', 12, 18, 8);
+ const shop = put(c, 'shop', 4, 21);
+ const comp = roadComponents(c), access = roadAccess(c, 3), cash = new Map([[near.id, 0], [far.id, 1]]);
+ const { food } = balanceChains(c, comp, access, () => true, true, undefined, undefined, undefined,
+  undefined, undefined, undefined, undefined, undefined, cash);
+ const g = food.groups[food.group.get(shop.id)!], price = shelfPrice(FOOD_CHAIN, g);
+ assert.equal(food.found?.get(near.id), food.role.get(shop.id)!.retail);
+ assert.equal(food.share.get(near.id), 0);
+ assert.ok(Math.abs(food.sales.get(shop.id)!-1/price) < 1e-9);
+ assert.equal(food.purchases.size, 1);
 });
 
 test('chain settlement reuses unchanged inputs and refreshes after tax, construction and demolition', () => {

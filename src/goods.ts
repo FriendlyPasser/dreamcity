@@ -82,6 +82,7 @@ export type ChainBalance = {
  // used; and its role in this chain (proc after the split).
  group: Map<number, number>; share: Map<number, number>; role: Map<number, ChainRole>;
  made: Map<number, number>; orders: Map<number, number>; spend?: Map<number, number>;
+ found?: Map<number, number>;
  sales: Map<number, number>; customers: Map<number, number>; purchases: Map<number, number>;
 };
 const blank = (comp: number, outside: boolean, ship: number): ChainGroup => ({ comp, outside, want: 0, need: 0, raw: 0, proc: 0, rawOrder: 0, retail: 0, local: 0, rawIn: 0, imported: 0, exported: 0, rawOut: 0, sold: 0, heldIn: 0, heldOut: 0, ship });
@@ -340,6 +341,8 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
    const reused = ordered && saved && saved.routes === routes && sameValues(saved.ordered, ordered) &&
     sameValues(saved.groups, retailGroups) && sameValues(saved.need, need) && sameValues(saved.stock, stock) && sameValues(saved.sells, sells);
    const remainingHome = reused ? saved.remaining : ordered || !record ? need.slice() : need;
+   const unpaid = record && remainingCash ? new Float64Array(frontageCount) : undefined;
+   const unpaidByNetwork = unpaid ? new Map<number, Map<number, number>>() : undefined;
    if (reused) {
     o.purchases = previous!.purchases; o.sales = previous!.sales; o.customers = previous!.customers;
     o.groups.forEach((g, gi) => { g.sold = saved.sold[gi]; });
@@ -353,22 +356,34 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
      const start = runs[r-1], buyer = buyers[start];
      let want = remainingHome[buyer];
      if (!want) continue;
+     let held = unpaid?.[buyer] ? unpaidByNetwork!.get(buyer) : undefined;
      const buyerGroup = retailGroups[buyer], end = runs[r];
      for (let i = start; i < end && want; i++) {
       const seller = sellers[i];
       const gi = retailGroups[seller];
       if (!sells[seller] || (gi !== buyerGroup && !(localRoads && routes.walks[i]))) continue;
       const g = o.groups[gi];
-      if (customers) customers[seller] += want;
-      const stock = remainingShop[seller], available = g.ordered!-g.sold;
-      if (!stock || available <= 0) continue;
       const price = prices?.[gi] ?? 0;
       const payable = price > 0 && remainingCash ? remainingCash[buyer]/price : Infinity;
-      const units = Math.min(stock, want, available, payable);
+      if (customers) customers[seller] += Math.min(want, payable);
+      const stock = remainingShop[seller], available = g.ordered!-g.sold-(held?.get(gi) ?? 0);
+      if (!stock || available <= 0) continue;
+      const found = Math.min(stock, want, available);
+      const units = Math.min(found, payable);
+      if (unpaid) {
+       want -= found;
+       if (units < found) {
+        // Count this stock only once for this buyer without reserving it against other buyers.
+        const missingCash = found-units;
+        unpaid[buyer] += missingCash;
+        if (!held) unpaidByNetwork!.set(buyer, held = new Map());
+        held.set(gi, (held.get(gi) ?? 0)+missingCash);
+       }
+      } else want -= units;
       if (!units) continue;
-      want -= units; remainingShop[seller] = stock-units;
+      remainingShop[seller] = stock-units;
       if (price > 0 && remainingCash) remainingCash[buyer] = Math.max(0, remainingCash[buyer]-units*price);
-      if (record && localRoads) {
+      if (record && (cash || localRoads)) {
        const id = routes.fronts[buyer].id, spend = o.spend ??= new Map();
        spend.set(id, (spend.get(id) ?? 0)+units*price);
       }
@@ -392,7 +407,11 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
     const ix = routes.index.get(id)!;
     // A mixed-use building is judged as a home (its residents' supply); its shops show up in the network's figures.
     let s: number;
-    if (r.need) s = (r.need*(afford?.get(id)?.[ci] ?? 1)-remainingHome[ix])/r.need;
+    if (r.need) {
+     const found = r.need*(afford?.get(id)?.[ci] ?? 1)-remainingHome[ix], unaffordable = unpaid?.[ix] ?? 0;
+     if (unaffordable) (o.found ??= new Map()).set(id, found);
+     s = (found-unaffordable)/r.need;
+    }
     else {
      const gi = o.group.get(id)!, g = o.groups[gi];
      s = r.retail ? stocked[gi] || (g.need ? 0 : 1)

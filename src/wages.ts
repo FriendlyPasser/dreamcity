@@ -58,12 +58,8 @@ export type { Taxes } from './taxes';
 import { bizRate, type Taxes } from './taxes';
 const list = (bal: Chains<ChainBalance>) => CHAINS.map(k => bal[k.id]);
 
-// Step one: what each home earns and what it can pay for, given the first balance (supply before money). afford holds, per
-// home short of money, the share of what it could find that it pays for (balanceChains' afford).
-export function homeBudgets(city: City, employment: Employment, bal: Chains<ChainBalance>, taxes: Taxes, childcare: Funding['childcare'] = 'none', cityPop = 0) {
- const homes = new Map<number, HomeBook>(), afford = new Map<number, number[]>(), cash = new Map<number, number>(), bs = list(bal);
- const prices = bs.map((b, ci) => b.groups.map(g => shelfPrice(CHAINS[ci], g)));
- const fallback = CHAINS.map(k => shelfPrice(k, undefined));
+export function homeBudgets(city: City, employment: Employment, taxes: Taxes, childcare: Funding['childcare'] = 'none', cityPop = 0) {
+ const homes = new Map<number, HomeBook>(), cash = new Map<number, number>();
  let childSpend = 0;
  for (const [id, b] of city.buildings) {
   const z = ZONE_OF[b.kind]; if (!housesPeople(z)) continue;
@@ -79,21 +75,10 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
   const tax = earned*residentialTaxRate(taxes, tier, cityPop);
   const savings = city.savingsOf(id);
   const transitSpend = (h?.transitFare ?? 0)/30;
-  let left = Math.max(0, Math.max(0, income-tax)+savings*pop-transitSpend), short = false;
-  cash.set(id, left);
-  const want: number[] = [], find: number[] = [], bought: number[] = [];
-  for (let ci = 0; ci < bs.length; ci++) {
-   const B = bs[ci], g = B.group.get(id);
-   const w = B.role.get(id)?.need ?? 0, f = w*(B.share.get(id) ?? 1);
-   const p = f && B.spend?.has(id) ? B.spend.get(id)!/f : g === undefined ? fallback[ci] : prices[ci][g];
-   const got = f*p <= left ? f : Math.max(0, left/p);
-   left = Math.max(0, left-got*p); want.push(w); find.push(f); bought.push(got);
-   if (got < f-1e-9) short = true;
-  }
-  homes.set(id, { income, wages, attendance, tax, spend: 0, transitSpend, want, find, bought, savings, draw: 0, net: 0, pricePremium: 0 });
-  if (short) afford.set(id, find.map((f, ci) => bought[ci] < f-1e-9 ? bought[ci]/want[ci] : 1));
+  cash.set(id, Math.max(0, Math.max(0, income-tax)+savings*pop-transitSpend));
+  homes.set(id, { income, wages, attendance, tax, spend: 0, transitSpend, want: [0, 0, 0], find: [0, 0, 0], bought: [0, 0, 0], savings, draw: 0, net: 0, pricePremium: 0 });
  }
- return { homes, afford, cash, childSpend };
+ return { homes, cash, childSpend };
 }
 export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, taxes: Taxes, comp: Int32Array) {
  const air = airportAir(city, appl, comp);
@@ -109,8 +94,7 @@ export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, ta
  }
  return air;
 }
-// Step two: books from the final balance (the second one when anyone was short of money). Homes get what they finally bought
-// and spent; businesses their turnover, stock, wages, tax and profit.
+// Homes get what they found, bought and spent; businesses their turnover, stock, wages, tax and profit.
 export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<number, HomeBook>, employment: Employment, taxes: Taxes, childSpend = 0, transitPlan?: TransitPlan, access?: Int32Array, lineRiders?: readonly number[]): Economy {
  const grants = noFundingSpend();
  grants.childcare = childSpend;
@@ -130,14 +114,9 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
    const { shelf: price, trade: T, imported } = prices[gi];
    const h = r.need ? homes.get(id) : undefined;
    if (h) {
-    const got = h.want[ci]*(B.share.get(id) ?? 1);
-    const wasShort = h.bought[ci] < h.find[ci]-1e-9;
-    // A household that was already cash-limited still records the goods it found before applying its spending limit.
-    if (got < h.bought[ci]-1e-9) {
-     h.find[ci] -= h.bought[ci]-got;
-    } else if (!wasShort) {
-     h.find[ci] = Math.max(h.find[ci], got);
-    }
+    const got = r.need*(B.share.get(id) ?? 1);
+    h.want[ci] = r.need;
+    h.find[ci] = B.found?.get(id) ?? got;
     h.bought[ci] = got;
     h.spend += B.spend?.get(id) ?? h.bought[ci]*price;
     localCost.set(id, (localCost.get(id) ?? 0)+h.bought[ci]*k.price.shelf);
