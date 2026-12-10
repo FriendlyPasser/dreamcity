@@ -77,6 +77,19 @@ test('public facilities hire from the workers left after private workplaces', ()
  assert.ok(analyze(c, s).publicStaff.get(utility.id)!.filled > 0);
 });
 
+test('public posts can hire on a road network without private vacancies', () => {
+ const c = new City(N), s = newState();
+ road(c, 0, 20, N-1, 20); road(c, 0, 40, N-1, 40);
+ const west = put(c, 'home', 10, 18), south = put(c, 'home', 10, 38);
+ const shop = put(c, 'shop', 30, 21);
+ const westUtility = put(c, 'utility', 10, 21), southUtility = put(c, 'utility', 10, 41);
+ west.occ = .2; south.occ = .2;
+ const a = analyze(c, s);
+ assert.ok(a.traffic.employment.filled.get(shop.id)! > 0);
+ assert.equal(a.publicStaff.get(westUtility.id)?.filled, 0);
+ assert.ok(a.publicStaff.get(southUtility.id)!.filled > 0);
+});
+
 test('a budget cut to zero posts leaves the nursery and library at half staffing capacity', () => {
  const c = new City(N), s = newState(); road(c, 0, 20, N-1, 20);
  const nursery = put(c, 'nursery', 12, 21), library = put(c, 'library', 20, 21);

@@ -167,7 +167,7 @@ test('the same city plays out day by day the same in all three languages', () =>
 
 test('the monthly worst districts identify the same blocks in Chinese and English', () => {
  const code = `import { workAccessCity } from './e2e/work-access-city.ts';
-const { sim } = workAccessCity();
+const { sim } = workAccessCity(false, 'district-names');
 console.log(JSON.stringify(sim.monthStats.people.needs.map(({ kind, worst }) => ({ kind, ...worst }))));`;
  const districts = (lang: string): { kind: string; name: string; score: number; pop: number; spot: { id: number } }[] =>
   JSON.parse(execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', code],
