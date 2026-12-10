@@ -191,17 +191,55 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  const split = nets.map(() => chains.map(() => 1));
  const shared = [...new Set(chains.map(k => k.proc.zone))].map(z =>
   chains.map((k, i) => k.proc.zone === z ? i : -1).filter(i => i >= 0)).filter(ks => ks.length > 1);
+ const workshopWeights = (g: number, ks: number[], sales?: number[][]) => {
+  const raw = ks.map(i => out[i].groups[g].raw);
+  const need = ks.map(i => sales?.[i][g] ?? reachableNeed?.[i][g] ?? out[i].groups[g].need);
+  const extra = ks.map(i => supplement[g][i]), primary = raw.map((v, j) => Math.max(0, v-extra[j]));
+  const base = primary.some(v => v > 0) ? primary : need.some(v => v > 0) ? need : ks.map(() => 1);
+  return nets[g].outside && canImport ? base.map((v, j) => v+extra[j]) : raw.some(v => v > 0) ? raw : base;
+ };
  const splitProcessing = (sales?: number[][]) => {
   for (const ks of shared) {
+   const byWorkshop = new Map<number, { chain: number; role: ChainRole; capacity: number; limit: number; weight: number }[]>();
+   const limitedInputs = sales && delivered && nets.map((n, g) => !(n.outside && canImport) &&
+    ks.every(i => !out[i].groups[g].raw));
+   const weights = limitedInputs && nets.map((_, g) => limitedInputs[g] ? workshopWeights(g, ks, sales) : undefined);
    nets.forEach((_, g) => {
-    const raw = ks.map(i => out[i].groups[g].raw);
-    const need = ks.map(i => sales?.[i][g] ?? reachableNeed?.[i][g] ?? out[i].groups[g].need);
-    const extra = ks.map(i => supplement[g][i]), primary = raw.map((v, j) => Math.max(0, v-extra[j]));
-    const base = primary.some(v => v > 0) ? primary : need.some(v => v > 0) ? need : ks.map(() => 1);
-    const forecast = nets[g].outside && canImport ? base.map((v, j) => v+extra[j]) : raw.some(v => v > 0) ? raw : base;
+    if (limitedInputs?.[g]) {
+     for (const i of ks) out[i].groups[g].proc = 0;
+     return;
+    }
+    const forecast = workshopWeights(g, ks, sales);
     const w = forecast.map((v, j) => v || stock[g][ks[j]]), sum = w.reduce((a, v) => a+v, 0);
     ks.forEach((i, j) => { split[g][i] = w[j]/sum; out[i].groups[g].proc *= w[j]/sum; });
    });
+   if (!weights) continue;
+   ks.forEach((ci, j) => {
+    for (const p of processors[ci]) {
+     const w = weights[p.group];
+     if (!w) continue;
+     let work = byWorkshop.get(p.id);
+     if (!work) byWorkshop.set(p.id, work = []);
+     work.push({ chain: ci, role: p.role, capacity: p.capacity, limit: Math.min(1, p.available/p.capacity), weight: w[j] || p.available });
+    }
+   });
+   for (const work of byWorkshop.values()) {
+    let remaining = 1, eligible = work.filter(p => p.limit > 0);
+    for (const p of work) p.role.proc = 0;
+    while (eligible.length && remaining > 0) {
+     const total = eligible.reduce((sum, p) => sum+p.weight, 0);
+     const capped = eligible.filter(p => p.limit <= remaining*(p.weight/total));
+     if (!capped.length) {
+      for (const p of eligible) p.role.proc = p.capacity*remaining*(p.weight/total);
+      break;
+     }
+     for (const p of capped) { p.role.proc = p.capacity*p.limit; remaining -= p.limit; }
+     eligible = eligible.filter(p => !capped.includes(p));
+    }
+   }
+   for (const ci of ks) for (const p of processors[ci]) {
+    if (limitedInputs?.[p.group]) out[ci].groups[p.group].proc += p.role.proc;
+   }
   }
  };
  const share = (total: number[]) => nets.map((n, gi) => { const cap = freight?.get(n.comp)?.cap; return cap === undefined || total[gi] <= cap ? 1 : cap/total[gi]; });

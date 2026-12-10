@@ -211,6 +211,21 @@ test('distant cottages do not divert inland workshop output from nearby daily-go
  assert.equal(daily.share.get(resident.id), 1);
 });
 
+test('an inland workshop without wood uses its capacity to make food', () => {
+ const { city, place } = street(), row = 20*city.size;
+ city.roads[row+2] = 4;
+ const cropWorkshop = place('factory', 5), woodWorkshop = place('factory', 6);
+ const shop = place('shop', 7, 12), resident = place('home', 8, 24);
+ const comp = roadComponents(city, motorRoad), access = roadAccess(city, 3, motorRoad);
+ const local = { comp: roadComponents(city), access: roadAccess(city, 3) };
+ const { food, daily } = balanceChains(city, comp, access, () => false, true, undefined, undefined, undefined,
+  local, new Map([[cropWorkshop.id, { food: 100 }], [woodWorkshop.id, { daily: 100 }]]));
+ assert.equal(food.made.get(cropWorkshop.id), 100);
+ assert.equal(daily.made.get(cropWorkshop.id), 0);
+ assert.equal(food.sales.get(shop.id), food.role.get(resident.id)!.need);
+ assert.equal(daily.sales.get(shop.id), daily.role.get(resident.id)!.need);
+});
+
 test('later balances reuse purchases only for goods with unchanged local allocation inputs', () => {
  const { city, place } = street();
  const home = place('highrise', 6, 8), shop = place('shop', 5);
