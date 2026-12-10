@@ -70,7 +70,8 @@ export function retailRoutes(city: City, access: Int32Array, motorAccess = acces
   if (home || shop) fronts.push({ id: b.id, road: buildingAccess(city, b, access), motor: buildingAccess(city, b, motorAccess), low: z === 4, shop, home, index: 0 });
  }
  fronts.sort((a, b) => a.id-b.id);
- const buckets = Array.from({ length: SHOPPING.lowDensityReach+1 }, () => [] as number[]);
+ const counts = new Uint32Array(SHOPPING.lowDensityReach+1);
+ const matches: { home: Frontage; candidates: { shop: Frontage; distance: number; walk?: boolean }[]; end: number }[] = [];
  const self: number[] = [], nearby = new Set<number>(), homes: Frontage[] = [];
  const shops = new Map<number, Frontage[]>(), motorShops = new Map<number, Frontage[]>(), index = new Map<number, number>();
  const separate = motorAccess !== access;
@@ -117,28 +118,38 @@ export function retailRoutes(city: City, access: Int32Array, motorAccess = acces
     ...walking.map(c => ({ ...c, walk: true })),
     ...candidatesAt(f.motor, byMotor, motorShops, drive, SHOPPING.lowDensityReach).filter(c => !walked.has(c.shop)).map(c => ({ ...c, walk: false })),
    ].sort((a, b) => a.distance-b.distance || a.shop.id-b.shop.id) : walking;
-   for (const candidate of candidates) {
+   let end = 0;
+   for (; end < candidates.length; end++) {
+    const candidate = candidates[end];
     const { shop, distance } = candidate;
     if (distance > limit) break;
     if (shop === f) continue;
-    const walk = 'walk' in candidate ? candidate.walk : distance <= SHOPPING.walk;
-    buckets[distance].push(f.index, shop.index, Number(walk));
+    counts[distance]++;
     nearby.add(f.id);
    }
+   if (end) matches.push({ home: f, candidates, end });
   }
  }
- const size = (self.length+buckets.reduce((n, b) => n+b.length, 0))/3;
+ let size = self.length/3;
+ for (let i = 0; i < counts.length; i++) {
+  const count = counts[i];
+  counts[i] = size;
+  size += count;
+ }
  const buyers = new Uint32Array(size), sellers = new Uint32Array(size), walks = new Uint8Array(size);
- const runs: number[] = [0];
- let at = 0;
- function append(pairs: number[]) {
-  for (let i = 0; i < pairs.length; i += 3) {
-   if (at && buyers[at-1] !== pairs[i]) runs.push(at);
-   buyers[at] = pairs[i]; sellers[at] = pairs[i+1]; walks[at++] = pairs[i+2];
+ for (let i = 0, at = 0; i < self.length; i += 3, at++) {
+  buyers[at] = self[i]; sellers[at] = self[i+1]; walks[at] = self[i+2];
+ }
+ for (const { home, candidates, end } of matches) {
+  for (let i = 0; i < end; i++) {
+   const { shop, distance, walk } = candidates[i];
+   if (shop === home) continue;
+   const at = counts[distance]++;
+   buyers[at] = home.index; sellers[at] = shop.index; walks[at] = Number(walk ?? distance <= SHOPPING.walk);
   }
  }
- append(self);
- buckets.forEach(append);
+ const runs: number[] = [0];
+ for (let i = 1; i < size; i++) if (buyers[i-1] !== buyers[i]) runs.push(i);
  if (size) runs.push(size);
  const uncovered = fronts.filter(f => f.home && !nearby.has(f.id));
  const routes = { buyers, sellers, walks, runs: Uint32Array.from(runs), fronts, nearby, uncovered, index };
