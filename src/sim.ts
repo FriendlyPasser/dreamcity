@@ -11,7 +11,7 @@ import { UNIVERSITY } from './university';
 import { AIRPORT } from './airport';
 import { isLarge, LARGE, largeOf, serviceOf } from './large';
 import { nearWater } from './terrain';
-import { computeTraffic, copyStreetTrips, hasDenseCommuteSites, restoreCommutePricing, roadAccess, buildingAccess, gateRoutes, gateOf, type StreetTrips, type Traffic, type TrafficReprice, type HomeJobs, type Trip, type FixedJobs, type Workplace } from './traffic';
+import { computeTraffic, copyStreetTrips, hasDenseCommuteSites, restoreCommutePricing, roadAccess, buildingAccess, gateRoutes, gateOf, sameTrips, type StreetTrips, type Traffic, type TrafficReprice, type HomeJobs, type Trip, type FixedJobs, type Workplace } from './traffic';
 import { packCommute, unpackCommute, type CommuteSite } from './commutesave';
 import { stepChallenge, limitsOf } from './challenges';
 import { stepScenario, type ScenarioId } from './scenarios';
@@ -572,12 +572,11 @@ function sameWorkplaces(now: ReadonlyMap<number, readonly Workplace[]>, homes: R
  if (!k) for (const [id, h] of homes) { const l = now.get(id); if (l) h.places = l.map(p => ({ ...p })); }
  return !k || k === now.size;
 }
-function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, day: number, access: Int32Array, comp: ReturnType<typeof roadComponents>, plan: TransitPlan, base: Float32Array, visitors: Trip[], fare: Funding['fare'], canImport: boolean, fixed: FixedJobs, works: ReadonlyMap<number, PublicWork>, nursery: Map<number, number>, signature: string): Traffic {
+function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, day: number, access: Int32Array, comp: ReturnType<typeof roadComponents>, plan: TransitPlan, base: Float32Array, visitors: Trip[], fare: Funding['fare'], canImport: boolean, fixed: FixedJobs, works: ReadonlyMap<number, PublicWork>, nursery: Map<number, number>, signature: string, settleVisitors?: (filled: ReadonlyMap<number, number>) => Trip[]): Traffic {
  const prev = cache.commute;
  if (prev && prev.state === state && prev.publicKey === signature && sameWorkplaces(fixed.prior, prev.traffic.employment.homes) && day > prev.day && day-prev.day < COMMUTE_REFRESH_DAYS && day%COMMUTE_REFRESH_DAYS !== 0
     && prev.settledCells && sameI32(city.cells, prev.settledCells)
-    && fare === prev.fare && canImport === prev.canImport && visitors.length === prev.visitors.length
-    && visitors.every((v, i) => v.from === prev.visitors[i].from && v.to === prev.visitors[i].to && v.n === prev.visitors[i].n)) {
+    && fare === prev.fare && canImport === prev.canImport && sameTrips(visitors, prev.visitors)) {
   // Reuse through normal occupancy churn, but do not defer a large build or demolition.
   const limit = Math.max(1, Math.floor(prev.sites.size*.01));
   const workplaces = prev.traffic.employment.filled;
@@ -599,7 +598,8 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
    if (changes > limit) break;
   }
   for (const w of works.values()) if (w.jobs) open++;
-  if (open === workplaces.size && changes+prev.sites.size-matched <= limit) {
+  if (open === workplaces.size && changes+prev.sites.size-matched <= limit
+      && (!settleVisitors || sameTrips(settleVisitors(workplaces), prev.visitors))) {
    if (sameNums(base, prev.base)) return copyTrafficBuffers(prev.traffic);
    if (prev.reprice) {
     const traffic = prev.reprice(base, prev.traffic);
@@ -608,7 +608,9 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
   }
  }
  const reuse: { reprice?: TrafficReprice } = {};
- const traffic = computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, base, visitors, fare, reuse, true, fixed, works, nursery);
+ let assignedVisitors = visitors;
+ const traffic = computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, base, visitors, fare, reuse, true, fixed, works, nursery,
+  settleVisitors && (filled => assignedVisitors = settleVisitors(filled)));
  if (reuse.reprice?.fitsSave === false) {
   cache.commute = undefined;
   return traffic;
@@ -627,7 +629,7 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
  // Worker snapshots transfer these arrays. Keep a private copy attached across days.
  const savedBase = prev?.base ?? new Float32Array(base.length);
  savedBase.set(base);
- cache.commute = { state, day, sites, geometry, plan, fare, visitors, canImport, publicKey: signature, base: savedBase, traffic: copyTrafficBuffers(traffic), reprice: reuse.reprice, settledCells: prev?.settledCells };
+ cache.commute = { state, day, sites, geometry, plan, fare, visitors: assignedVisitors, canImport, publicKey: signature, base: savedBase, traffic: copyTrafficBuffers(traffic), reprice: reuse.reprice, settledCells: prev?.settledCells };
  return traffic;
 }
 const ANALYSIS_CACHE = new WeakMap<City, AnalysisCache>();
@@ -889,7 +891,17 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  if (chainCache && baseChains !== prevChains?.first) chainCache.chainInputs = { freight: baseFreight, canImport, stock: received.stock, first: baseChains };
  const estimatedTrucks = freightFlow(city, CHAINS.map(k => baseChains[k.id]), truckAccess, truckComp, baseFreight.nets, frontages, ports, { flow: received.flow.slice(), trucks: received.truckCount });
  for (let i = 0; i < N; i++) estimatedTrucks.flow[i] += estimatedGarbage.flow[i];
- const estimatedVisitors = touristTrips(city, s, access, comp, undefined, baseSites.map(site => site.id === undefined ? site : { ...site, cap: site.cap*priorStaff(site.id) }));
+ const staffedSites = (staff: StaffFactor) => baseSites.map(site => site.id === undefined ? site : { ...site, cap: site.cap*staff(site.id) });
+ const estimatedVisitors = touristTrips(city, s, access, comp, undefined, staffedSites(priorStaff));
+ const arrivals: StationArrivals = new Map();
+ let passengerSites: ReturnType<typeof arrivalSites>, visitors: ReturnType<typeof touristTrips>;
+ let settledStaff: Map<number, Staffing> | undefined;
+ const settleVisitors = baseSites.some(site => site.id !== undefined) ? (filled: ReadonlyMap<number, number>) => {
+  const staffing = settledStaff = fillPublicPosts(city, works, filled);
+  passengerSites = staffedSites(id => staffing.get(id)?.factor ?? 1);
+  visitors = touristTrips(city, s, access, comp, arrivals, passengerSites);
+  return visitors.trips;
+ } : undefined;
  if (timing) timing.chains1 = performance.now() - tFreight0;
 
  const tTraffic0 = timing ? performance.now() : 0;
@@ -899,9 +911,11 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const fixed: FixedJobs = { prior: city.workplaces, day: dailyStep ? s.day : undefined, wage: WAGE };
  const previousDailyCommute = cache?.commute;
  const traffic = dailyStep && commuteCache && s.day !== undefined
-  ? dailyTraffic(city, commuteCache, s, s.day, access, comp, plan, estimatedTrucks.flow, estimatedVisitors.trips, funding.fare, canImport, fixed, works, nursery, publicKey)
-  : computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, estimatedTrucks.flow, estimatedVisitors.trips, funding.fare, undefined, dense, fixed, works, nursery);
- const publicStaff = fillPublicPosts(city, works, traffic.employment.filled);
+  ? dailyTraffic(city, commuteCache, s, s.day, access, comp, plan, estimatedTrucks.flow, estimatedVisitors.trips, funding.fare, canImport, fixed, works, nursery, publicKey, settleVisitors)
+  : computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, estimatedTrucks.flow, estimatedVisitors.trips, funding.fare, undefined, dense, fixed, works, nursery, settleVisitors);
+ const publicStaff = settledStaff ?? fillPublicPosts(city, works, traffic.employment.filled);
+ passengerSites ??= baseSites;
+ visitors ??= estimatedVisitors;
  const staff: StaffFactor = id => publicStaff.get(id)?.factor ?? 1;
  if (timing) timing.traffic = performance.now() - tTraffic0;
 
@@ -1093,9 +1107,6 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   if (useCache && cache) { cache.terrain = city.terrain.slice(); cache.shore = shore; }
  }
  if (timing) timing.shore = performance.now() - tShore0;
- const passengerSites = baseSites.map(site => site.id === undefined ? site : { ...site, cap: site.cap*staff(site.id) });
- const arrivals: StationArrivals = new Map();
- const visitors = touristTrips(city, s, access, comp, arrivals, passengerSites);
  if (dailyStep && s.day !== undefined) {
   // A fresh commute already owns a private copy; otherwise copy the transferable flow into our scratch buffer.
   const settled = commuteCache?.commute;

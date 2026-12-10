@@ -8,7 +8,7 @@ import { festivalOn, festivalSummary, stepFestival } from '../src/festivals';
 import { ledgerReport } from '../src/ledger';
 import { readSave, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
 import { SimHost, type Snapshot, type FromHost } from '../src/simhost';
-import { roadAccess, roadComponents, computeTraffic } from '../src/traffic';
+import { roadAccess, roadComponents, computeTraffic, streetTripsOf } from '../src/traffic';
 import { planTransit, TRANSIT } from '../src/transit';
 import { canUse, MILESTONES, unlockLevel } from '../src/progress';
 import { industryPay } from '../src/funding';
@@ -86,6 +86,17 @@ test('tourist spending reaches shop turnover, business tax, the month book and a
  assert.ok(row.amount > 0);
  assert.equal(report.incomeRows.reduce((n, r) => n+r.amount, 0), report.totalIncome);
 });
+test('newly staffed passenger capacity generates the same tourist demand in traffic and tourism', () => {
+ const { c, s } = town(true);
+ c.place('gallery', 22, 21);
+ c.place('home', 8, 21, 0, 0, { w: 2, d: 2, floors: 6 });
+ const a = analyze(c, s);
+ assert.ok(a.tourists > 300);
+ const trips = streetTripsOf(a.traffic)!.visitorCars;
+ assert.ok(Math.abs(trips.reduce((n, t) => n+t.n, 0)-a.tourists*TOURIST.peak) < 1e-6);
+ assert.ok(a.traffic.flow[20*64+4] > 300*TOURIST.peak, 'new station tourists enter congestion');
+});
+
 test('tourists add road flow; migrants, station-area land value and commercial demand rise', () => {
  const a = town(), b = town(true), ordinary = analyze(a.c, a.s), rail = analyze(b.c, b.s);
  assert.ok(rail.traffic.flow.some((v, i) => v > ordinary.traffic.flow[i]));

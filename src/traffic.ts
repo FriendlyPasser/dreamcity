@@ -808,7 +808,10 @@ function keptJobs(homes: Home[], works: Work[], fixed: FixedJobs, comp: Int32Arr
  return byTile;
 }
 
-export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf, comp = roadComponents(city), transit?: TransitPlan, base?: Float32Array, visitors: Trip[] = [], fare?: Funding['fare'], reuse?: { reprice?: TrafficReprice }, dense?: boolean, fixed?: FixedJobs, publicWorks?: ReadonlyMap<number, PublicWork>, nursery = nurseryCoverage(city)): Traffic {
+export const sameTrips = (a: Trip[], b: Trip[]) => a.length === b.length &&
+ a.every((t, i) => t.from === b[i].from && t.to === b[i].to && t.n === b[i].n);
+
+export function computeTraffic(city: City, access: Int32Array, residents: (b: Building) => number = residentsOf, rounds = 3, jobs: (b: Building) => number = jobsOf, comp = roadComponents(city), transit?: TransitPlan, base?: Float32Array, visitors: Trip[] = [], fare?: Funding['fare'], reuse?: { reprice?: TrafficReprice }, dense?: boolean, fixed?: FixedJobs, publicWorks?: ReadonlyMap<number, PublicWork>, nursery = nurseryCoverage(city), settleVisitors?: (filled: ReadonlyMap<number, number>) => Trip[]): Traffic {
  const n = city.size, N = n*n, homes: Home[] = [], works: Work[] = [];
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  let supply = 0, roadOnly = true, commuteSites = 0;
@@ -838,11 +841,11 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  let alt: RouteScratch | undefined, localVisitors: RouteScratch | undefined;
  const altScratch = () => alt ??= routeScratch(graph.levels.length, bucketed);
  const visitorCars: Trip[] = [];
- const carryVisitors = (seats: Seats | null, cost: Float32Array, flow: Float32Array | null, capture = false) => {
-  if (!visitors.length || (!seats && !flow && !capture)) return;
-  const paths = visitorPathsOn(city, grid, cost, visitors, graph === grid ? scratch : (localVisitors ??= routeScratch(N)));
-  for (let k = 0; k < visitors.length; k++) {
-   const t = visitors[k], route = paths[k];
+ const carryVisitors = (trips: Trip[], seats: Seats | null, cost: Float32Array, flow: Float32Array | null, capture = false) => {
+  if (!trips.length || (!seats && !flow && !capture)) return;
+  const paths = visitorPathsOn(city, grid, cost, trips, graph === grid ? scratch : (localVisitors ??= routeScratch(N)));
+  for (let k = 0; k < trips.length; k++) {
+   const t = trips[k], route = paths[k];
    if (!isFinite(route.distance)) continue;
    const boarded = seats?.board(t.from, t.to, t.n, route.distance)?.n ?? 0;
    const cars = t.n-boarded;
@@ -853,6 +856,8 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
  };
  const cost = new Float32Array(N), flow = new Float32Array(N), bus = transit?.lines.some(l => l.ok) ? transit : null;
  const modeledCars = new Uint8Array(N);
+ const visitorFlow = settleVisitors && visitors.length ? new Float32Array(N) : undefined;
+ const visitorRound = visitorFlow && new Float32Array(N);
  const { lane, ramp } = pricingRoads(city, transit);
  for (let i = 0; i < N; i++) if (city.roads[i]) { const c = base?.[i] ? congestedCost(base[i], city.roads[i], lane[i]===1) : roadSpec(city.roads[i]).time; cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c; }
  let capped = false;
@@ -864,7 +869,14 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
   const seats = bus ? new Seats(bus, cost, city.roads, fare, false) : null;
   const pass = allocate(city, graph, cost, homes, works, workplaces, comp, { flow: round, modeledCars }, scratch, altScratch, FLOW_ALLOC_ROUNDS, seats);
   capped ||= pass.capped;
-  carryVisitors(seats, cost, round);
+  if (visitorRound && visitorFlow) {
+   visitorRound.fill(0);
+   carryVisitors(visitors, seats, cost, visitorRound);
+   for (let i = 0; i < N; i++) if (visitorRound[i] || visitorFlow[i]) {
+    round[i] += visitorRound[i];
+    visitorFlow[i] += (visitorRound[i]-visitorFlow[i])/r;
+   }
+  } else carryVisitors(visitors, seats, cost, round);
   if (bus) busFlow(bus, round);
   for (let i = 0; i < N; i++) { flow[i] += (round[i]-flow[i])/r; if (city.roads[i]) { const c = congestedCost(base?.[i] ? flow[i]+base[i] : flow[i], city.roads[i], lane[i]===1); cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c; } }
  }
@@ -880,7 +892,19 @@ export function computeTraffic(city: City, access: Int32Array, residents: (b: Bu
   seats.reprice(cost, city.roads, prior.keys());
   for (const { home, people, trip } of rides) home.minutes += people*(trip.minutes-prior.get(trip)!);
  }
- carryVisitors(seats, cost, null, true);
+ // Settle visitor demand once employers are staffed, without reopening resident job assignments.
+ const settledVisitors = settleVisitors?.(final.filled) ?? visitors;
+ const corrected = !sameTrips(visitors, settledVisitors) ? (visitorRound ?? new Float32Array(N)) : undefined;
+ corrected?.fill(0);
+ carryVisitors(settledVisitors, seats, cost, corrected ?? null, true);
+ if (corrected) for (let i = 0; i < N; i++) {
+  const delta = corrected[i]-(visitorFlow?.[i] ?? 0);
+  if (!delta) continue;
+  flow[i] = Math.max(0, flow[i]+delta);
+  if (actual) actual.modeledFlow[i] = flow[i];
+  const c = congestedCost(flow[i]+(base?.[i] ?? 0), city.roads[i], lane[i] === 1);
+  cost[i] = ramp?.[i] ? c*RAMP_PENALTY : c;
+ }
  if (base) for (let i = 0; i < N; i++) if (base[i]) flow[i] += base[i];
  const commute = new Map<number, number>(), homeJobs = new Map<number, HomeJobs>();
  let total = 0, people = 0, internal = 0, noJob = 0, noRoute = 0, noRoad = 0, workers = 0;
