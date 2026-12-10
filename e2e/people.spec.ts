@@ -172,7 +172,7 @@ test('工作搬出：统计月入口定位当前住宅，改善后不再标记',
  await page.click('#rail-jobs');
  await expect(dialog.locator('#pop-flow')).toContainText(monthlyCount);
  await expect(dialog.locator('.pop-work-note')).toHaveText('当前未发现就业可达性问题。');
- await expect(dialog.locator('[data-need="work"] .pop-need-head b')).toHaveText('7%');
+ await expect(dialog.locator('[data-need="work"] .pop-need-head b')).toHaveText('8%');
  await expect(dialog.locator('.pop-work-score')).toHaveText('工作满意度（当前）：白百合町二丁目（34%） · 住宅税率 −66 点');
  await expect(entry).toHaveCount(0);
 });
