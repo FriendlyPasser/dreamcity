@@ -51,7 +51,7 @@ test('inland ponds cannot support outside freight or passenger capacity, even in
  assert.equal(analyze(loaded, s).freight.stats.cap, 0);
  loaded.terrain.fill(WATER, 9*n+10, 10*n);
  assert.equal(touristCap(loaded), 300);
- assert.equal(analyze(loaded, s).freight.stats.cap, 6000);
+ assert.equal(analyze(loaded, s).freight.stats.cap, 3000);
 });
 test('passenger unlocks and free build use the existing paths', () => {
  const { c, s } = town(); s.milestone = 0;
@@ -195,6 +195,7 @@ test('tourist boardings pay fares and enter forecasts without inflating the resi
  c.place('gallery', 70, 21, 0, 0, { w: 1, d: 1, floors: 1 });
  const a = c.place('stop', 3, 19)!, b = c.place('stop', 70, 19)!;
  s.lines = [{ id: 1, name: '游客与居民', color: 0, stops: [a.id, b.id], vehicles: 8 }]; s.nextLine = 2;
+ s.budget = 2;
  s.day = 29;
  const { analysis, monthEnd } = step(c, s), traffic = analysis.traffic, resident = traffic.transit.residentRiders;
  assert.ok(s.tourists > 0, 'tourists arrive'); assert.ok(traffic.commuters > 0, 'residents commute'); assert.ok(resident > 0, 'residents board transit');

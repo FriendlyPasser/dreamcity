@@ -74,7 +74,7 @@ test('facility card reads that service kind budget instead of overall budget', (
  const a = analyze(c, s, false);
  const rep = inspectBuilding(c, s, a, util);
  const supplyRow = rep.facility?.find(([k]) => k === '供给');
- assert.equal(supplyRow?.[1], String(Math.round(UTILITY_CAPACITY * 1.5)));
+ assert.equal(supplyRow?.[1], String(Math.round(UTILITY_CAPACITY * 1.5 / 2)));
 });
 
 test('save v25 without budgets migrates to unified budget across all services', () => {
@@ -99,6 +99,7 @@ test('serviceRows: education includes secondary coverage and capacity without do
  const c = new City(64), s = newState(1);
  stripRoad(c, 0, 20, 63);
  const h = c.place('home', 18, 18)!; h.occ = 1;
+ c.place('home', 25, 21, 0, 0, { w: 2, d: 2, floors: 4 })!.edu = 1;
  c.place('highschool', 12, 17);
  const row = () => serviceRows(c, s, analyze(c, s, false)).find(r => r.kind === 'school')!;
  const secondary = row();

@@ -537,7 +537,7 @@ test('high-wage short-commute low-tax lot reaches rich tier, pays 1.15x tax, rai
 test('cash-strapped lot draws savings before noAfford, becomes poor, and amplifies tax/price/shortage penalties and transit riders', () => {
  const c = new City(64);
  stripRoad(c, 0, 32, 63);
- c.place('utility', 8, 30, 0, 0);
+ c.place('solar', 8, 30, 0, 0);
  putBuilding(c, 'shop', 10, 30, 2, 1);
  const hr = putBuilding(c, 'highrise', 16, 30, 3, 1);
  c.setSavings(hr.id, 0.25);

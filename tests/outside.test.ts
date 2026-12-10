@@ -1,12 +1,13 @@
 // #53 part one: city gates. Homes fill only with newcomers who arrive over a road that reaches the map edge.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { City, createDemo, createEmpty, LEGACY_SIZE, MAP_SIZE, ZONE_OF, housesPeople, type Building, type CityData } from '../src/core';
+import { City, createDemo, createEmpty, LEGACY_SIZE, MAP_SIZE, ZONE_OF, housesPeople, jobsOf, type Building, type CityData } from '../src/core';
 import { analyze, lotBlock, newState, step, buildingEntry, migrantRoom, targetOcc, type SimState } from '../src/sim';
 import { gateRoutes, connectToEdge } from '../src/traffic';
 import { growthBlockers } from '../src/blockers';
 import { clearCutsOutside, inspectBuilding, collectProblems } from '../src/inspect';
 import { readSave, loadCity, toStored, encodeSaveFile, decodeSaveFile, SAVE_VERSION } from '../src/savefile';
+import { PUBLIC_JOB } from '../src/publicwork';
 
 const N = 64;
 const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) c.roads[y*c.size+x] = 1; };
@@ -190,10 +191,10 @@ test('housing headroom does not take jobs filled by riders from another network'
   const c = new City(N), s = newState();
   road(c, 0, 30, 24, 30);
   road(c, 30, 30, 63, 30);
-  c.place('utility', 16, 31);
-  c.place('police', 11, 31);
+  const utility = c.place('utility', 16, 31)!;
+  const police = c.place('police', 11, 31)!;
   c.place('park', 7, 31);
-  c.place('fire', 14, 31);
+  const fire = c.place('fire', 14, 31)!;
   c.place('clinic', 24, 31);
   c.place('school', 8, 28);
   const west = c.place('metrostation', 19, 28)!, east = c.place('metrostation', 32, 28)!;
@@ -203,6 +204,7 @@ test('housing headroom does not take jobs filled by riders from another network'
   }
   const home = c.place('home', 20, 31, 0, 0, { w: 2, d: 2, floors: 2 })!;
   home.occ = .99;
+  c.workplaces.set(home.id, [{ id: utility.id, z: PUBLIC_JOB, n: 6, minutes: 1 }, { id: police.id, z: PUBLIC_JOB, n: 3, minutes: 1 }, { id: fire.id, z: PUBLIC_JOB, n: 3, minutes: 1 }]);
   const shop = c.place('shop', 17, 27, 0, 0, { w: 2, d: 2, floors: 2 })!;
   for (let x = 31; x < 63; x += 2) {
    const tower = c.place('highrise', x, 31, 0, 0, { w: 2, d: 2, floors: 8 })!;
@@ -211,9 +213,9 @@ test('housing headroom does not take jobs filled by riders from another network'
   }
   s.day = 360;
   s.demand.r = 1;
-  const { analysis } = step(c, s), { filled, jobs } = analysis.traffic.employment;
+  const { analysis } = step(c, s), { filled } = analysis.traffic.employment;
   assert.ok(targetOcc(home, analysis, s) < .99 && analysis.happiness[31*N+20] >= .55);
-  assert.equal(filled.get(shop.id) === jobs, metro);
+  assert.equal(filled.get(shop.id) === jobsOf(shop), metro);
   return home.occ;
  };
  assert.ok(run(false) > .99);

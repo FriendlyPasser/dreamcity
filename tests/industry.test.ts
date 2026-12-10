@@ -16,9 +16,9 @@ import { SimHost, type FromHost } from '../src/simhost';
 import { LAYERS } from '../src/tools';
 
 const input = (a: Analysis | null, s: SimState) => ({ food: { bal: a?.food, stats: s.food }, daily: { bal: a?.daily, stats: s.daily }, appl: { bal: a?.appl, stats: s.appl } });
-function run(plan: Parameters<typeof industryDistrict>[0], days = 40, setup?: (sim: SimState) => void) {
+function run(plan: Parameters<typeof industryDistrict>[0], days = 40, setup?: (sim: SimState, city: City) => void) {
  const { city, sim } = industryDistrict(plan);
- setup?.(sim);
+ setup?.(sim, city);
  let a = analyze(city, sim);
  for (let d = 0; d < days; d++) a = step(city, sim).analysis;
  return { city, sim, a, rows: industryRows(input(a, sim)) };
@@ -50,7 +50,10 @@ test('industry panel: the short link is marked and points at its layer (no gate:
  assert.equal(appl.short, 'cutoff'); assert.ok(appl.nodes.find(n => n.stage === 'import')!.short);
  assert.match(appl.shortText, /零件只能从城外运来/); assert.equal(appl.layer, 'supplyAppl');
  // A city with wood but no gate: daily goods are fine, appliances still short.
- const wood = run('cut').rows;
+ const wood = run('cut', 40, (_sim, city) => {
+  for (const b of city.buildings.values()) if (b.kind === 'forest') b.occ = 1;
+  for (const y of [5, 7, 9, 11, 13]) for (const x of [24, 26, 28, 30, 32]) city.place('forest', x, y, 0, 0, { w: 1, d: 1, floors: 1 });
+ }).rows;
  assert.equal(wood[1].short, null); assert.equal(wood[2].short, 'cutoff');
 });
 test('industry panel: too few shops, residents short of money, the freight cap and exports held back each name their link', () => {
@@ -163,6 +166,7 @@ test('finance drawer: airport premium belongs to daily appliance exports and agr
  for (let x = 0; x < 64; x++) city.roads[20*64+x] = 1;
  city.place('lab', 30, 21); city.place('home', 30, 18, 0, 0, { w: 2, d: 2, floors: 2 });
  const airport = city.place('airport', 8, 21)!;
+ city.place('home', 12, 18, 0, 0, { w: 2, d: 2, floors: 12 });
  seedRawSupplies(city, sim);
  sim.day = 29; const a = step(city, sim).analysis;
  const ordinary = tradeByChain(input(a, sim)), premium = a.trade.exports-tradeNets(a).exports;

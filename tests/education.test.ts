@@ -56,6 +56,7 @@ test('school-covered and otherwise identical distant homes get different educati
 test('secondary capacity is separate and only-secondary streets retain education amenity value', () => {
  const c = new City(64), s = newState(); street(c);
  const home = c.place('home', 10, 18)!;
+ c.place('home', 25, 21, 0, 0, { w: 2, d: 2, floors: 4 })!.edu = 1;
  const bare = analyze(c, s);
  c.place('highschool', 6, 17);
  const secondary = analyze(c, s), i = home.y*64+home.x;

@@ -5,10 +5,13 @@ import assert from 'node:assert/strict';
 import { City, createDemo, occOf, uses, type AgeShare, type Building, type Workplace } from '../src/core';
 import { applyOutMigration, readAge } from '../src/age';
 import { JOB_SWITCH, computeTraffic, roadAccess, type FixedJobs } from '../src/traffic';
-import { analyze, newState, step } from '../src/sim';
+import { analyze, census, facilityJobs, newState, SERVICE_LOAD, SERVICES, step } from '../src/sim';
 import { moveWithin, rankOpenings, type Opening } from '../src/moves';
 import { decodeSaveFile, encodeSaveFile, readSave, toStored } from '../src/savefile';
 import { WAGE } from '../src/wages';
+import { QUALIFIED_PUBLIC_JOB } from '../src/publicwork';
+import { ledgerReport } from '../src/ledger';
+import { formatBuildingCard, inspectBuilding } from '../src/inspect';
 
 const N = 64;
 const road = (c: City, x0: number, y0: number, x1: number, y1: number) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) c.roads[y*N+x] = 1; };
@@ -17,6 +20,71 @@ const records = (t: ReturnType<typeof computeTraffic>) => new Map([...t.employme
 const run = (c: City, residents: Record<number, number>, jobs: Record<number, number>, fixed?: FixedJobs) =>
  computeTraffic(c, roadAccess(c, 3), b => residents[b.id] ?? 0, 3, b => jobs[b.id] ?? 0, undefined, undefined, undefined, [], undefined, undefined, undefined, fixed);
 const workersAt = (places: Map<number, Workplace[]>, id: number) => [...places.values()].flat().filter(p => p.id === id).reduce((s, p) => s+p.n, 0);
+
+test('schools add commute jobs and household wages without increasing their maintenance', () => {
+ const c = new City(N), s = newState(13); road(c, 0, 20, N-1, 20);
+ const home = put(c, 'home', 10, 18, 0, 0, { w: 2, d: 2, floors: 2 }); home.edu = 1;
+ const before = analyze(c, s), old = census(c, s);
+ const school = put(c, 'school', 12, 21);
+ const solar = put(c, 'solar', 20, 21), stop = put(c, 'stop', 24, 21);
+ const withSchool = census(c, s), a = analyze(c, s);
+ const jobs = facilityJobs('school', s);
+ assert.equal(withSchool.jobs-old.jobs, jobs);
+ assert.equal(a.traffic.employment.jobs-before.traffic.employment.jobs, jobs);
+ assert.equal(a.traffic.employment.homes.get(home.id)?.by[QUALIFIED_PUBLIC_JOB], jobs);
+ assert.equal(a.publicStaff.get(school.id)?.filled, jobs);
+ assert.ok(a.econ.homes.get(home.id)!.wages > before.econ.homes.get(home.id)!.wages);
+ assert.equal(withSchool.upkeepByService.school, SERVICES.school.upkeep);
+ assert.equal(a.publicStaff.has(solar.id), false);
+ assert.equal(a.publicStaff.has(stop.id), false);
+ assert.match(formatBuildingCard(inspectBuilding(c, s, a, school)), new RegExp(`${jobs} / ${jobs}`));
+ const lowBudget = { ...s, budgets: { ...s.budgets, school: .5 } };
+ assert.ok(census(c, lowBudget).jobs < withSchool.jobs);
+ assert.equal(census(c, lowBudget).facilityPayroll, withSchool.facilityPayroll/2);
+ s.day = 29; step(c, s);
+ const ledger = ledgerReport(c, s);
+ assert.equal(ledger.totalExpense, s.lastUpkeep);
+ assert.equal(ledger.expenseRows.find(r => r.id === 'facilityPayroll')?.amount, 72);
+ assert.equal(s.ledger.services, Math.round(withSchool.serviceUpkeep));
+});
+
+test('public service capacity tracks staffing, with a half-capacity floor', () => {
+ const c = new City(N), s = newState(); road(c, 0, 20, N-1, 20);
+ const school = put(c, 'school', 12, 21);
+ const vacant = analyze(c, s);
+ assert.equal(vacant.publicStaff.get(school.id)?.filled, 0);
+ assert.equal(vacant.serviceLoad.school?.capacity, SERVICE_LOAD.school!/2);
+ const home = put(c, 'home', 10, 18, 0, 0, { w: 2, d: 2, floors: 2 });
+ home.occ = .04; home.edu = 1;
+ const partial = analyze(c, s), post = partial.publicStaff.get(school.id)!;
+ assert.ok(post.filled > 0 && post.filled < post.jobs);
+ assert.equal(partial.serviceLoad.school?.capacity, SERVICE_LOAD.school!*Math.max(.5, post.filled/post.jobs));
+ assert.match(formatBuildingCard(inspectBuilding(c, s, partial, school)), new RegExp(`${post.filled} / ${post.jobs}`));
+});
+
+test('public facilities hire from the workers left after private workplaces', () => {
+ const c = new City(N), s = newState(); road(c, 0, 20, N-1, 20);
+ const home = put(c, 'home', 10, 18, 0, 0, { w: 2, d: 2, floors: 2 });
+ const shop = put(c, 'shop', 30, 21);
+ home.occ = .2;
+ const privateOnly = analyze(c, s).traffic.employment;
+ const utility = put(c, 'utility', 10, 21);
+ const scarce = analyze(c, s);
+ assert.ok(privateOnly.filled.get(shop.id)! > 0);
+ assert.equal(scarce.traffic.employment.filled.get(shop.id), privateOnly.filled.get(shop.id));
+ assert.equal(scarce.publicStaff.get(utility.id)?.filled, 0);
+ home.occ = 1;
+ assert.ok(analyze(c, s).publicStaff.get(utility.id)!.filled > 0);
+});
+
+for (const kind of ['school', 'hospital'] as const) test(`${kind} gives qualified jobs to more educated workers first`, () => {
+ const c = new City(N), s = newState(); road(c, 0, 20, N-1, 20);
+ const low = put(c, 'home', 15, 18, 0, 0, { w: 2, d: 2, floors: 8 });
+ const high = put(c, 'home', 25, 18, 0, 0, { w: 2, d: 2, floors: 8 }); high.edu = 1;
+ put(c, kind, 15, 21);
+ const a = analyze(c, s);
+ assert.ok(a.traffic.employment.homes.get(high.id)!.by[QUALIFIED_PUBLIC_JOB] > a.traffic.employment.homes.get(low.id)!.by[QUALIFIED_PUBLIC_JOB]);
+});
 
 // Four homes along a street and two workplaces, one at each end.
 function street() {

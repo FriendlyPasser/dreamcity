@@ -63,7 +63,7 @@ test('categorized income and expenses sum strictly to ledger totals and itemized
   const row = rep.expenseRows.find(r => r.id === k)!;
   assert.equal(row.items.reduce((x, it) => x + it.amount, 0), row.amount, `service ${k} items sum matches row`);
   return a + row.amount;
- }, 0) + (rep.expenseRows.find(r => r.id === 'freight')?.amount ?? 0);
+ }, 0) + (rep.expenseRows.find(r => r.id === 'freight')?.amount ?? 0) + rowOf(rep.expenseRows, 'facilityPayroll').amount;
  assert.equal(svcSum, s.ledger.services);
 
  // 12-month sparkline series matches up to 12 recorded months.
@@ -265,7 +265,7 @@ function assertReconciles(rep: LedgerReport, s: SimState) {
  assert.equal(rep.totalExpense, s.lastUpkeep);
  assert.equal(sum(rep.expenseRows), s.lastUpkeep);
  for (const r of [...rep.incomeRows, ...rep.expenseRows]) assert.equal(sum(r.items.filter(it => it.label !== '居民工资总额（参考）')), r.amount, `${r.id} items sum to the row`);
- assert.equal(SERVICE_KINDS.reduce((a, k) => a + rowOf(rep.expenseRows, k).amount, 0) + rowOf(rep.expenseRows, 'freight').amount, s.ledger.services);
+ assert.equal(SERVICE_KINDS.reduce((a, k) => a + rowOf(rep.expenseRows, k).amount, 0) + rowOf(rep.expenseRows, 'freight').amount + (rep.expenseRows.find(r => r.id === 'facilityPayroll')?.amount ?? 0), s.ledger.services);
 }
 const withoutDetail = (snap: Snap): Snap => { for (const p of snap.s.history) delete p.detail; return snap; };
 
@@ -311,8 +311,11 @@ test('history without detail (pre-v28 saves) falls back to a breakdown split fro
   for (const id of ['taxR', 'taxC', 'taxI', 'fares']) assert.deepEqual(rowOf(rep.incomeRows, id).spark, [0, inc[id]], `${id}: no detail sparks 0, the last month sparks the fallback`);
   for (const r of rep.expenseRows) assert.deepEqual(r.spark, [0, r.amount], `${r.id} spark`);
  }
- // Every category except the tax split and fares (changed above) matches the detailed report.
- assert.deepEqual(amounts(report(d60).expenseRows), amounts(detailed.expenseRows));
+ const facilityRows = new Set<string>([...SERVICE_KINDS, 'freight', 'facilityPayroll']);
+ const fallback = report(d60);
+ assert.ok(rowOf(detailed.expenseRows, 'facilityPayroll').amount > 0);
+ assert.equal(sum(detailed.expenseRows.filter(r => facilityRows.has(r.id))), sum(fallback.expenseRows.filter(r => facilityRows.has(r.id))));
+ assert.deepEqual(amounts(fallback.expenseRows.filter(r => !facilityRows.has(r.id))), amounts(detailed.expenseRows.filter(r => !facilityRows.has(r.id))));
 });
 
 test('a resident tax share above total tax is clamped: all tax goes to 住宅税', () => {

@@ -10,6 +10,7 @@ import { City, WATER, roadConnected, type Building, type Kind } from './core';
 import { buildingAccess, neighbours, type Trip } from './traffic';
 import { isLevel, motorRoad, type RoadLevel } from './roads';
 import type { ChainBalance, NetFreight } from './goods';
+import { fullStaff } from './publicwork';
 
 export type FreightKind = 'depot' | 'dock';
 export const FREIGHT_KINDS: FreightKind[] = ['depot', 'dock'];
@@ -45,6 +46,19 @@ export function freightNets(city: City, comp: Int32Array, frontages = freightFro
  // A depot on a network with no way out has nothing to carry: no cap of its own (its network does not trade).
  for (const [c, f] of nets) if (!f.lanes && !f.docks) nets.delete(c);
  return nets;
+}
+export function staffedFreight(city: City, comp: Int32Array, network: ReturnType<typeof freightNetwork>, staff: typeof fullStaff) {
+ let nets: typeof network.nets | undefined;
+ for (const [id, road] of network.frontages) {
+  const b = city.buildings.get(id), net = road >= 0 ? network.nets.get(comp[road]) : undefined;
+  if (!net || !b || !isFreight(b.kind)) continue;
+  const factor = staff(id);
+  if (factor >= 1) continue;
+  nets ??= new Map(network.nets);
+  const c = comp[road], f = nets.get(c)!;
+  nets.set(c, { ...f, cap: f.cap-FREIGHT_SITES[b.kind].cap*(1-factor) });
+ }
+ return nets ?? network.nets;
 }
 // The road tiles trucks leave from for the outside: lanes and dock fronts, ascending.
 function portTiles(city: City, frontages: Map<number, number>) {

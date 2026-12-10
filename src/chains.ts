@@ -10,6 +10,7 @@ import { economy, chainGaps, chainTrade, type ChainBalance, type ChainId, type C
 import { FOOD_CHAIN } from './food';
 import type { City } from './core';
 import { UNIVERSITY, workingUniversity } from './university';
+import { fullStaff } from './publicwork';
 // Daily goods: perPerson .5 a day; a 2×2 林场 grows 15 a tile (60 a day, ~120 medium-density residents) with 8 jobs, fewer than
 // a farm's 12. Workshops turn wood into goods at food's rate. Prices (#103 step 3): residents pay .26 a unit made in town,
 // shops pay a workshop .14, a workshop pays .06 for wood; imported goods .19 and wood .09 (freight). short .06: a home with
@@ -36,8 +37,9 @@ export const APPL_CHAIN: Commodity = {
 export type Chain = Commodity & { id: ChainId };
 export const CHAINS = [FOOD_CHAIN, DAILY_CHAIN, APPL_CHAIN] as readonly Chain[];
 export type Chains<T> = Record<ChainId, T>;
-export function balanceChains(city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>, extraRaw?: ExtraRaw, localRoads?: LocalRoads, delivered?: ExtraRaw, staffing?: ReadonlyMap<number, number>): Chains<ChainBalance> {
- const chains = workingUniversity(city) ? [FOOD_CHAIN, DAILY_CHAIN, { ...APPL_CHAIN, proc: { ...APPL_CHAIN.proc, perJob: APPL_CHAIN.proc.perJob*(1+UNIVERSITY.output) } }] : CHAINS;
+export function balanceChains(city: City, comp: Int32Array, access: Int32Array, gate: (road: number) => boolean, canImport: boolean, afford?: Map<number, number[]>, freight?: Map<number, NetFreight>, extraRaw?: ExtraRaw, localRoads?: LocalRoads, delivered?: ExtraRaw, staffing?: ReadonlyMap<number, number>, staff = fullStaff): Chains<ChainBalance> {
+ const campus = workingUniversity(city);
+ const chains = campus ? [FOOD_CHAIN, DAILY_CHAIN, { ...APPL_CHAIN, proc: { ...APPL_CHAIN.proc, perJob: APPL_CHAIN.proc.perJob*(1+UNIVERSITY.output*staff(campus.id)) } }] : CHAINS;
  const [food, daily, appl] = economy(chains, city, comp, access, gate, canImport, afford, freight, extraRaw, localRoads, delivered, staffing);
  return { food, daily, appl };
 }

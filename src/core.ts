@@ -1,5 +1,6 @@
 // MAP_SIZE is the default for new maps; older saves were 128×128 (LEGACY_SIZE).
 import { zh, LOCALE } from './i18n';
+import { JOB_BUCKETS } from './publicwork';
 export const MAP_SIZE = 256, LEGACY_SIZE = 128, CHUNK = 32;
 export type Point = { x: number; y: number };
 export const iso = (x: number, y: number, z = 0): Point => ({ x: (x-y)*32, y: (x+y)*16-z });
@@ -108,7 +109,7 @@ export function unpackWorkplaces(bytes: Uint8Array): Map<number, Workplace[]> | 
   const list: Workplace[] = [];
   for (let k = 0; k < count; k++) {
    const p = { id: get(), z: get(), n: get(), minutes: get()/100 };
-   if (!p.id || p.z < 1 || p.z > 9 || !p.n || (list.length && p.id <= list[list.length-1].id)) return null;
+   if (!p.id || p.z < 1 || p.z >= JOB_BUCKETS || !p.n || (list.length && p.id <= list[list.length-1].id)) return null;
    list.push(p);
   }
   out.set(id, list);

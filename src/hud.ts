@@ -235,15 +235,15 @@ export function Hud(markers:Graphics,state:()=>HudState,actions:HudActions){
  // Demand tips: titles refresh on each sim snapshot; an open tip refreshes with them. The tip lives outside the demand box
  // (whose backdrop-filter would clip it) and is placed with position:fixed above the demand box.
  let demandTipFor:HTMLElement|null=null;
- function refreshDemandTips(){const {city,sim}=state();
-  const k=census(city),tips=[1,2,3].map(z=>explainDemand(z as 1|2|3,k,sim.taxes,sim.happiness,sim.demand,sim));
+ function refreshDemandTips(){const {city,sim,analysis}=state();
+  const k=census(city,sim,analysis?.transit.plan),tips=[1,2,3].map(z=>explainDemand(z as 1|2|3,k,sim.taxes,sim.happiness,sim.demand,sim));
   document.querySelectorAll<HTMLElement>('.demand .bar').forEach((el,i)=>{ el.setAttribute('aria-label', tips[i].title); });
   if(demandTipFor)showDemandTip(demandTipFor);
  }
- function showDemandTip(el:HTMLElement){const {city,sim}=state();
+ function showDemandTip(el:HTMLElement){const {city,sim,analysis}=state();
   demandTipFor=el;
   const z = Number(el.dataset.z) as 1|2|3;
-  const tip = explainDemand(z, census(city), sim.taxes, sim.happiness, sim.demand, sim);
+  const tip = explainDemand(z, census(city,sim,analysis?.transit.plan), sim.taxes, sim.happiness, sim.demand, sim);
   const box = $('#demand-tip');
   box.hidden = false;
   box.innerHTML = `<b>${tip.title}</b><ul>${tip.lines.map(l=>`<li>${l}</li>`).join('')}</ul>`;

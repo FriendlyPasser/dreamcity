@@ -20,6 +20,7 @@ export function rankOpenings(city: City, a: Analysis, access: Int32Array, lists:
   if (!offersJobs(ZONE_OF[b.kind]) || jobsOf(b) <= (filled.get(b.id) ?? 0)) continue;
   const at = buildingAccess(city, b, access); if (at >= 0) sources.push(at);
  }
+ for (const post of a.publicStaff.values()) if (post.road >= 0 && post.filled < post.jobs) sources.push(post.road);
  const homes = all.map(o => buildingAccess(city, o.b, access));
  const route = sources.length ? towardJobs(city, a.traffic.cost, sources, new Set(homes.filter(t => t >= 0))) : null;
  all.forEach((o, i) => {

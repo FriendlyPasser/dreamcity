@@ -175,8 +175,8 @@ console.log(JSON.stringify(sim.monthStats.people.needs.map(({ kind, worst }) => 
  const chinese = districts('zh'), english = districts('en');
  const locations = (rows: typeof chinese) => rows.map(({ kind, score, pop, spot }) => ({ kind, score, pop, spot }));
  assert.deepEqual(locations(english), locations(chinese));
- assert.deepEqual(chinese.map(row => row.name), Array(5).fill('白百合町二丁目'));
- assert.deepEqual(english.map(row => row.name), Array(5).fill('White Lily Street, Block 2'));
+ assert.deepEqual(chinese.map(row => row.name), ['白百合町二丁目', '白百合町二丁目', '丘小路', '白百合町二丁目', '白百合町二丁目']);
+ assert.deepEqual(english.map(row => row.name), ['White Lily Street, Block 2', 'White Lily Street, Block 2', 'Hill Hill', 'White Lily Street, Block 2', 'White Lily Street, Block 2']);
 });
 
 test('the English year-in-review paragraph keeps a space between its sentences', () => {

@@ -17,6 +17,7 @@ import { attendanceOf } from './health';
 import { airportAir } from './airport';
 import { readAge } from './age';
 import { universityCustom, workingUniversity } from './university';
+import { PUBLIC_JOB, QUALIFIED_PUBLIC_JOB, fullStaff } from './publicwork';
 import { BASE_TAX } from './sim';
 import { pedestrianFrontage, PEDESTRIAN_SHOP_BOOST } from './roads';
 import { childcarePay, INDUSTRY_GRANTS, industryGrantOf, industryPay, noFundingSpend, type Funding, type FundingSpend, type IndustryGrant } from './funding';
@@ -25,7 +26,7 @@ const INDUSTRY_GRANT_KEYS = Object.keys(INDUSTRY_GRANTS) as IndustryGrant[];
 
 // Daily wage of one worker by job zone: 农田 / 林场 low, shops (and mixed-use's ground floor) and workshops in the middle,
 // tech parks high.
-export const WAGE: Readonly<Record<number, number>> = { 2: .5, 6: .5, 3: .6, 7: .7, 8: .35, 9: .35 };
+export const WAGE: Readonly<Record<number, number>> = { 2: .5, 6: .5, 3: .6, 7: .7, 8: .35, 9: .35, [PUBLIC_JOB]: .6, [QUALIFIED_PUBLIC_JOB]: .7 };
 // base: a resident's daily income besides wages, a little more than a day's food (a jobless home still eats).
 // commute: past `from` minutes a worker earns `per` less a minute, down to 1 − max of the wage.
 // resTax: tax per point of the residential slider on a home's income. A business pays, per point of its slider, bizTax on its
@@ -93,8 +94,8 @@ export function homeBudgets(city: City, employment: Employment, bal: Chains<Chai
  }
  return { homes, afford, childSpend };
 }
-export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, taxes: Taxes, comp: Int32Array) {
- const air = airportAir(city, appl, comp);
+export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, taxes: Taxes, comp: Int32Array, staff = fullStaff) {
+ const air = airportAir(city, appl, comp, staff);
  if (!air.amount || !air.group?.local) return air;
  for (const [id, made] of appl.made) {
   if (!made || appl.groups[appl.group.get(id)!] !== air.group) continue;
@@ -109,7 +110,7 @@ export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, ta
 }
 // Step two: books from the final balance (the second one when anyone was short of money). Homes get what they finally bought
 // and spent; businesses their turnover, stock, wages, tax and profit.
-export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<number, HomeBook>, employment: Employment, taxes: Taxes, childSpend = 0, transitPlan?: TransitPlan, access?: Int32Array, lineRiders?: readonly number[]): Economy {
+export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<number, HomeBook>, employment: Employment, taxes: Taxes, childSpend = 0, transitPlan?: TransitPlan, access?: Int32Array, lineRiders?: readonly number[], staff = fullStaff): Economy {
  const grants = noFundingSpend();
  grants.childcare = childSpend;
  const firms = new Map<number, FirmBook>(), bs = list(bal), st = noEcon();
@@ -166,7 +167,7 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
   const z = ZONE_OF[b.kind]; if (!offersJobs(z)) continue;
   const f = firm(id), wage = WAGE[z] ?? 0, u = uses(b), bill = u.c*(b.occ ?? 1)*(WAGE[2] ?? 0)+u.i*(b.occ ?? 1)*wage;
   if (z === 2 || z === 6) {
-   let boost = campus ? universityCustom(campus, b) : 0;
+   let boost = campus ? universityCustom(campus, b)*staff(campus.id) : 0;
    if (promenades && pedestrianFrontage(city, b)) boost += PEDESTRIAN_SHOP_BOOST;
    if (tramRoads.size && access) {
     const a = buildingAccess(city, b, access);

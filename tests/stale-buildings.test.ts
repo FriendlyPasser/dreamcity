@@ -31,7 +31,7 @@ test('natural abandonment can publish analysis safely to hints on the same day',
  const { city, sim } = densityScenario('high', { seed: 7 });
  sim.taxes = { r: 20, c: 20, i: 20 };
  let removed = 0;
- for (let day = 0; day < 30; day++) {
+ for (let day = 0; day < 90; day++) {
   const result = step(city, sim);
   removed += result.removed.length;
   assert.doesNotThrow(() => dueHints({ city, sim, analysis: result.analysis }));

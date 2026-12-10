@@ -191,9 +191,9 @@ export function createScenario(id: ScenarioId) {
  if (id==='islands') archipelago(city);
  else if (id==='harbor') harbor(city);
  else inland(city,id);
- const sim = newState(seed), k = census(city);
+ const sim = newState(seed), k = census(city, sim);
  sim.scenario = id; sim.cityName = SCENARIO_NAMES[id]; sim.money = money;
- sim.pop = k.pop; sim.jobs = k.cJobs+k.iJobs; sim.milestone = Math.max(level,levelFor(k.pop));
+ sim.pop = k.pop; sim.jobs = k.jobs; sim.milestone = Math.max(level,levelFor(k.pop));
  sim.demand = computeDemand(k,sim.taxes,sim.happiness);
  seedRawSupplies(city, sim);
  if (id==='smoke') {
