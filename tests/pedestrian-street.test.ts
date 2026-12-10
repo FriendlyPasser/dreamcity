@@ -111,9 +111,15 @@ test('only motor roads deliver raw material, and disconnected promenade district
  assert.equal(cut.share.get(home.id), 0);
  city.roads.fill(1, at(2), at(24));
  assert.equal(step(city, sim).analysis.food.share.get(home.id), 0);
- assert.equal(step(city, sim).analysis.food.share.get(home.id), 0);
- const recovery = Array.from({ length: 10 }, () => step(city, sim).analysis.food.share.get(home.id) ?? 0);
- assert.ok(recovery.some(share => share > 0), 'after reopening, the fleet delivers finished goods to the shop');
+ let recovered = false;
+ for (let day = 0; day < 11 && !recovered; day++) {
+  const a = step(city, sim).analysis;
+  recovered = (a.food.share.get(home.id) ?? 0) > 0;
+  if (recovered) assert.ok(a.fleetDayRoutes?.some(({ trip }) =>
+   trip.cargo === 'goods' && trip.target === shop.id && trip.dropAt! >= sim.day-1 && trip.dropAt! < sim.day),
+   'the reopened road only supplies the shop when its delivery arrives');
+ }
+ assert.ok(recovered, 'after reopening, the fleet delivers finished goods to the shop');
  assert.equal(cut.stats.imported, 0);
 });
 
