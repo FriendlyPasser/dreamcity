@@ -235,7 +235,7 @@ export function shoppingTrips(city: City, routes: RetailRoutes, visits: Readonly
 }
 
 export function addShoppingFlow(city: City, trips: readonly ShoppingTrip[], flow: Float32Array) {
- if (!trips.some(t => !t.walk)) return;
+ if (!trips.some(t => !t.walk)) return false;
  const graph = roadAdjacency(city);
  const { offsets, edges, levels } = graph;
  if (!levels.includes(4)) {
@@ -264,7 +264,7 @@ export function addShoppingFlow(city: City, trips: readonly ShoppingTrip[], flow
     load[i] = 0;
    }
   }
-  return;
+  return true;
  }
  // Within one destination, share a shortest-road tree across all shoppers instead of routing each trip separately.
  const byShop = new Map<number, Map<number, number>>();
@@ -295,4 +295,5 @@ export function addShoppingFlow(city: City, trips: readonly ShoppingTrip[], flow
    next[j] = -1; load[j] = 0;
   }
  }
+ return true;
 }

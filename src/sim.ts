@@ -1061,18 +1061,6 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   ? dailyTraffic(city, commuteCache, s, s.day, access, comp, plan, base, visitors.trips, funding.fare, canImport, fixed)
   : computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, base, visitors.trips, funding.fare, undefined, dense, fixed);
  if (timing) timing.traffic = performance.now() - tTraffic0;
- if (dailyStep && s.day !== undefined) {
-  // A fresh commute already owns a private copy; otherwise copy the transferable flow into our scratch buffer.
-  const settled = commuteCache?.commute;
-  let flowBuffer = previousRoadTraffic?.flowBuffer;
-  let flow: Float32Array;
-  if (settled?.state === s && settled.day === s.day) flow = settled.traffic.flow;
-  else {
-   flow = flowBuffer ??= new Float32Array(N);
-   flow.set(traffic.flow);
-  }
-  ROAD_TRAFFIC_DAY.set(city, { state: s, day: s.day, plan, traffic: { flow, transit: traffic.transit }, base: estimatedTrucks.flow, flowBuffer });
- }
  for (let i = 0; i < N; i++) {
   pollution[i] = clamp(pollution[i], 0, 1);
   noise[i] = clamp(noise[i], 0, 1);
@@ -1106,9 +1094,22 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const sameShopping = CHAINS.every(k => bal[k.id].purchases === first[k.id].purchases);
  const visits = sameShopping ? estimatedVisits : shoppingVisits(bal);
  const shopping = shoppingInfo(bal, retail, visits, sameShopping ? expectedTrips : retailTrips(city, bal, retail, visits), econ, !!localRoads);
+ let shoppingFlowChanged = false;
  if (!sameShopping) {
   if (shoppingBase) for (let i = 0; i < N; i++) traffic.flow[i] -= shoppingBase[i];
-  addShoppingFlow(city, shopping.trips, traffic.flow);
+  shoppingFlowChanged = addShoppingFlow(city, shopping.trips, traffic.flow) || !!shoppingBase;
+ }
+ if (dailyStep && s.day !== undefined) {
+  // The commute cache retains the forecast; the road environment uses the settled, transferable flow.
+  const settled = commuteCache?.commute;
+  let flowBuffer = previousRoadTraffic?.flowBuffer;
+  let flow: Float32Array;
+  if (!shoppingFlowChanged && settled?.state === s && settled.day === s.day) flow = settled.traffic.flow;
+  else {
+   flow = flowBuffer ??= new Float32Array(N);
+   flow.set(traffic.flow);
+  }
+  ROAD_TRAFFIC_DAY.set(city, { state: s, day: s.day, plan, traffic: { flow, transit: traffic.transit }, base: estimatedTrucks.flow, flowBuffer });
  }
  // The day's freight totals follow the final balance (what was bought); the trucks on the roads stay the first balance's.
  let layers = chainCache?.chainLayers;

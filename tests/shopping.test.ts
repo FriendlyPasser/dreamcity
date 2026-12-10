@@ -7,6 +7,8 @@ import { roadAccess, roadComponents } from '../src/traffic';
 import { addShoppingFlow, retailRoutes, shoppingCatchment, SHOPPING, type ShoppingTrip } from '../src/shopping';
 import { motorRoad } from '../src/roads';
 import { decodeSaveFile, encodeSaveFile } from '../src/savefile';
+import { stampRoadTraffic } from '../src/roadenvironment';
+import { planTransit } from '../src/transit';
 
 function street() {
  const city = new City(64), state = newState(23);
@@ -340,6 +342,25 @@ test('only motor shopping trips add peak traffic', () => {
  addShoppingFlow(city, [make(near, true), make(far, false)], flow);
  assert.equal(flow[20*n+near.x], 8*SHOPPING.peak);
  assert.equal(flow.filter(Boolean).length, far.x-shop.x+1);
+});
+
+test('next-day road pollution and noise use paid shopping trips, not forecast purchases', () => {
+ const { city, state, place } = street(), n = city.size, tile = 20*n+14;
+ place('utility', 4);
+ place('shop', 8, 6);
+ const home = place('home', 18, 4);
+ state.taxes.r = 100;
+ const first = step(city, state).analysis, book = first.econ.homes.get(home.id)!;
+ assert.equal(book.find[0], book.want[0]);
+ assert.ok(book.find[0] > book.bought[0]);
+ assert.ok(first.shopping.trips.some(t => !t.walk));
+ const pollution = new Float32Array(n*n), noise = first.noise.slice();
+ // Freight never reaches this stretch past the shop on its way in from the map edge.
+ stampRoadTraffic(city, first.traffic.flow, new Float32Array(n*n), planTransit(city, []), pollution, noise, new Uint8Array(n*n));
+ assert.ok(pollution[tile] > 0 && noise[tile] > first.noise[tile]);
+ const next = step(city, state).analysis;
+ assert.equal(next.pollution[tile], pollution[tile]);
+ assert.equal(next.noise[tile], noise[tile]);
 });
 
 test('shopping is deterministic and derived again after a save file round trip', () => {
