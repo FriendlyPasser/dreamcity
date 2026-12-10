@@ -197,6 +197,15 @@ test('fleet orders match unrestricted source, shop and export flows',()=>{
  const balances=economy(CHAINS,city,comp,access,r=>net.nets.has(comp[r]),true,undefined,net.nets,undefined,undefined,
   new Map([[factory.id,{food:uses(factory).i*FOOD.millPerJob}]]));
  const orders=fleetOrders(net,balances).filter(o=>o.commodity==='food');
+ const state=noWorkshopFleet(), received=receiveFleet(net,state,true,0);
+ economy(CHAINS,city,comp,access,r=>net.nets.has(comp[r]),true,undefined,net.nets,undefined,undefined,
+  new Map([[factory.id,{food:uses(factory).i*FOOD.millPerJob}]]),undefined,undefined,undefined,undefined,{
+   local:received.local,shipped:received.shipped,exports:received.exports,
+   plan:forecast=>{
+    assert.deepEqual(fleetOrders(net,forecast).filter(o=>o.commodity==='food'),orders);
+    return planFleet(net,state,received,forecast);
+   },
+  });
  const empty=noRawFreight();
  const old=sendRaw(city,receiveRaw(city,empty,access,comp,false),empty.nextId,
   {food:balances[0],daily:balances[1],appl:balances[2]},access,comp,net.ports);

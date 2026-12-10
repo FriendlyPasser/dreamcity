@@ -942,16 +942,15 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const fleetFlow = hasFleet && priorFleet.priorFlow ? new Float32Array(N) : undefined;
  if (fleetFlow) for (const [i,value] of priorFleet.priorFlow!) fleetFlow[i]=value;
  const fleetNetwork = {city,access:truckAccess,comp:truckComp,frontages,ports,nets:baseFreight.nets,travel:{flow:fleetFlow,lanes:new Set(s.lanes)}};
- const freightArrival = hasFleet ? receiveFleet(fleetNetwork,priorFleet,dailyStep,dailyStep ? fleetDay : undefined) : undefined;
- const initialFleetTrucks=freightArrival?.truckCount ?? 0;
  const priorRaw = s.rawFreight ?? noRawFreight(), received = receiveRaw(city, priorRaw, truckAccess, truckComp, dailyStep);
+ const freightArrival = hasFleet ? receiveFleet(fleetNetwork,priorFleet,dailyStep,dailyStep ? fleetDay : undefined,received.flow) : undefined;
+ const initialFleetTrucks=freightArrival?.truckCount ?? 0;
  if (freightArrival) {
   for (const [id,items] of freightArrival.raw) {
    const stock = received.stock.get(id) ?? {};
    for (const k of CHAINS) if (items[k.id]) stock[k.id] = (stock[k.id] ?? 0)+items[k.id]!;
    received.stock.set(id,stock);
   }
-  for (let i=0;i<N;i++) received.flow[i]+=freightArrival.flow[i];
   received.truckCount += freightArrival.truckCount;
  }
  const canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes, funding = fundingOf(s);
@@ -1208,7 +1207,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  let fleetPlan: ReturnType<typeof planFleet> | undefined;
  const fleet: FleetMarket | undefined = freightArrival && {
   local:freightArrival.local, shipped:freightArrival.shipped, exports:freightArrival.exports,
-  plan:()=>fleetPlan!,
+  plan:balances=>fleetPlan=planFleet({...fleetNetwork,nets},priorFleet,freightArrival,balances,staffed,received.stock,received.flow),
  };
  const taxPop = residentialTaxPopulation(city);
  const policies = chainCache ? [taxes.c, residentialTaxCoefficient(taxPop), ...IND_TAX_KEYS.map(k => indRate(taxes, k)), ...RES_TAX_KEYS.map(k => resRate(taxes, k)), ...FUNDING_KEYS.map(k => funding[k])].join('|') : '';
@@ -1220,13 +1219,9 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  } else {
   const budgets = homeBudgets(city, traffic.employment, taxes, funding.childcare, taxPop);
   const cash=budgets.cash.size ? budgets.cash : undefined, reuse=resettle ? undefined : baseChains;
-  const forecast = resettle || cash
-   ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads, received.stock, staffed, retail, reuse, cash, staff)
-   : baseChains;
-  if (freightArrival) fleetPlan=planFleet({...fleetNetwork,nets},priorFleet,freightArrival,CHAINS.map(k=>forecast[k.id]),staffed,received.stock,received.flow);
-  bal = fleet
+  bal = fleet || resettle || cash
    ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads, received.stock, staffed, retail, reuse, cash, staff, fleet)
-   : forecast;
+   : baseChains;
   econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend, plan, access, traffic.transit.lines, staff);
   airPremium = city.buildings.size ? airExportBooks(city, bal.appl, econ, taxes, truckComp, staff).premium : 0;
   touristTax = touristSpending(city, econ, visitors.shoppers, taxes.c);

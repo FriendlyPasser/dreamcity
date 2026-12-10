@@ -2,14 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, uses } from '../src/core';
-import { analyze, computeDemand, demandOf, newState, step, targetOcc, upgradeState, type SimState } from '../src/sim';
+import { analyze, computeDemand, demandOf, newState, seedRawSupplies, step, targetOcc, upgradeState, type SimState } from '../src/sim';
 import { FOOD, FOOD_CHAIN } from '../src/food';
 import { chainGaps, chainRole, chainTrade } from '../src/goods';
 import { balanceChains } from '../src/chains';
 import { roadAccess, roadComponents, gateRoutes } from '../src/traffic';
 import { growthBlockers } from '../src/blockers';
 import { formatBuildingCard, inspectBuilding } from '../src/inspect';
-import { foodScenario, cutOff, runScenario } from '../src/balance';
+import { foodScenario, runScenario } from '../src/balance';
 import { readSave, toStored, SAVE_VERSION } from '../src/savefile';
 import { trendRows } from '../src/trends';
 
@@ -164,25 +164,29 @@ test('demand: food gaps lift shops, farms and workshops, and never hold them bac
 });
 
 test('scenarios: the full chain feeds itself and exports; cutting it off stops trade but not the local chain', () => {
- const self = foodScenario('self'), { city } = self, n = city.size;
- // Set the neighborhood back from the main road and leave room for processing on the local freight loop.
- for (let x = 40; x < 100; x++) {
-  for (const y of [61, 62]) city.zones[y*n+x] = 0;
-  city.zones[59*n+x] = 1;
-  if (x < 60) { city.zones[65*n+x] = 0; city.zones[68*n+x] = 2; }
-  if (x >= 88 && x < 98) for (const y of [72, 73, 74]) city.zones[y*n+x] = 3;
- }
- for (const x of [40, 42]) city.place('factory', x, 76, 0, 0, { w: 2, d: 2, floors: 3 });
- const rows = runScenario(city, self.sim, 12), last = rows[11];
+ const city = new City(40), sim = newState(7), y = 20;
+ city.roads.fill(3,y*city.size,y*city.size+34);
+ const place = (kind: Parameters<City['place']>[0], x: number, row: number, w: number, d: number, floors = 1) =>
+  assert.ok(city.place(kind,x,row,0,0,{w,d,floors}), `${kind} at ${x},${row}`);
+ for (const x of [8,10,12,14,16]) place('highrise',x,y+1,2,2,7);
+ place('farm',3,y-3,5,3);
+ place('factory',8,y-2,2,2,2);
+ place('shop',10,y-2,4,2,4);
+ place('depot',3,y+1,3,3);
+ for (const [kind,x] of [['utility',19],['garbage',22],['school',24],['park',26],['clinic',28],['police',30],['fire',32]] as const)
+  assert.ok(city.place(kind,x,y+1));
+ seedRawSupplies(city,sim);
+ const rows = runScenario(city, sim, 12), last = rows[11];
  assert.ok(last.pop > 300 && last.fed > .99, `${last.pop} residents, fed ${last.fed}`);
  // Workers keep their jobs (#355), so a fully employed town staffs new workshops slowly: imports still only top up local food.
- assert.ok(self.sim.food.imported < self.sim.food.sold*.5, 'imports only top up gaps between deliveries');
+ assert.ok(sim.food.imported < sim.food.sold*.5, 'imports only top up gaps between deliveries');
  assert.ok(last.exports > 0, `the chain exports its surplus for ¥${last.exports}`);
  const imports = foodScenario('imports');
  for (const x of [44, 56, 68, 80, 92]) imports.city.place('shop', x, 65, 0, 0, { w: 2, d: 2, floors: 2 });
  const r2 = runScenario(imports.city, imports.sim, 6)[5];
  assert.ok(r2.fed > .99 && r2.imports > 0, `fed ${r2.fed} on ¥${r2.imports} of imports`);
- cutOff(self.city); const cut = runScenario(self.city, self.sim, 3), fed = cut.reduce((s, r) => s+r.fed, 0)/cut.length;
+ city.roads[y*city.size]=0;
+ const cut = runScenario(city, sim, 3), fed = cut.reduce((s, r) => s+r.fed, 0)/cut.length;
  assert.equal(cut[2].imports+cut[2].exports, 0);
  // Monthly fed share swings with delivery timing; the local chain still feeds most residents.
  assert.ok(fed > .7, `local chain still feeds: ${fed}`);

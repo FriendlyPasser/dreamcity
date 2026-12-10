@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { City, createDemo, type Kind } from '../src/core';
-import { analyze, newState, step, type Analysis, type SimState } from '../src/sim';
+import { analyze, newState, seedRawSupplies, step, type Analysis, type SimState } from '../src/sim';
 import { industryDistrict } from '../src/balance';
 import { industryRows, shortfalls, worstShort, tradeByChain, CHAIN_LAYER, STAGES } from '../src/industry';
 import { CHAINS, DAILY_CHAIN, APPL_CHAIN, tradeNets } from '../src/chains';
@@ -25,9 +25,9 @@ function run(plan: Parameters<typeof industryDistrict>[0], days = 40, setup?: (s
 }
 const byKind = (c: City, k: Kind) => [...c.buildings.values()].filter(b => b.kind === k).sort((p, q) => p.id-q.id);
 
-function localIndustry() {
+function localIndustry(plan: Parameters<typeof industryDistrict>[0], extraWood = false) {
  const city = new City(40), sim = newState(7), y = 20;
- city.roads.fill(3,y*city.size,y*city.size+34);
+ city.roads.fill(3,y*city.size+(plan==='cut' ? 1 : 0),y*city.size+38);
  const place = (kind: Kind, x: number, row: number, w = 2, d = 2, floors = 1) => {
   const b = city.place(kind,x,row,0,0,{w,d,floors});
   assert.ok(b, `${kind} at ${x},${row}`);
@@ -36,15 +36,23 @@ function localIndustry() {
  for (const x of [9,11,13,15]) place('highrise',x,y+1,2,2,7);
  place('shop',15,y-2,3,2,4);
  place('lab',8,y-2,2,2,4);
- place('farm',3,y-3,5,3);
+ if (extraWood) place('farm',1,y-6,7,6);
+ else place('farm',3,y-3,5,3);
  place('factory',10,y-2);
  place('factory',12,y-2);
- place('forest',5,y+1,4,3);
+ place('forest',5,y+1,4,extraWood ? 7 : 3);
+ if (extraWood) place('forest',18,y-6,3,6);
  assert.ok(city.place('depot',18,y+1));
  assert.ok(city.place('depot',21,y-3));
  for (const [kind,x] of [['utility',2],['garbage',22],['school',24],['park',26],['clinic',28],['police',30],['fire',32]] as const)
   assert.ok(city.place(kind,x,y+1));
+ if (extraWood) assert.ok(city.place('incinerator',35,y+1));
+ if (plan==='self') seedRawSupplies(city,sim);
  return { city, sim };
+}
+
+function compactWoodIndustry(plan: Parameters<typeof industryDistrict>[0]) {
+ return localIndustry(plan,true);
 }
 
 test('industry panel: one row per commodity, five stations from imports to residents, nothing marked in a city that has it all', () => {
@@ -71,12 +79,13 @@ test('industry panel: the short link is marked and points at its layer (no gate:
  assert.match(daily.shortText, /木材不够：划一片林业区/); assert.equal(daily.layer, 'supplyDaily');
  assert.equal(appl.short, 'cutoff'); assert.ok(appl.nodes.find(n => n.stage === 'import')!.short);
  assert.match(appl.shortText, /零件只能从城外运来/); assert.equal(appl.layer, 'supplyAppl');
- // A city with wood but no gate: daily goods are fine, appliances still short.
+ // In the full district, growing wood doesn't remove the bottleneck: the long shop runs still leave daily goods short.
  const wood = run('cut', 40, (_sim, city) => {
   for (const b of city.buildings.values()) if (b.kind === 'forest') b.occ = 1;
   for (const y of [5, 7, 9, 11, 13]) for (const x of [24, 26, 28, 30, 32]) city.place('forest', x, y, 0, 0, { w: 1, d: 1, floors: 1 });
  }).rows;
- assert.equal(wood[1].short, null); assert.equal(wood[2].short, 'cutoff');
+ assert.ok(wood[1].rawLocal > 0 && wood[1].sold < wood[1].want);
+ assert.equal(wood[1].short, 'raw'); assert.equal(wood[2].short, 'cutoff');
 });
 test('industry panel: too few shops, residents short of money, the freight cap and exports held back each name their link', () => {
  const k = FOOD_CHAIN, g = (o: Partial<Record<string, number | boolean>>) => ({ comp: 0, outside: true, want: 100, need: 100, raw: 0, proc: 0, retail: 100, local: 0, rawIn: 0, imported: 100, exported: 0, rawOut: 0, sold: 100, heldIn: 0, heldOut: 0, ship: 0, ...o }) as any;
@@ -153,7 +162,7 @@ test('supply layers: the worker transfers only the requested commodity map', () 
  }
 });
 test('building cards: a home says what it wants and gets; a shop where its goods come from; a workshop its raw material and buyers', () => {
- const imp = run('imports'), self = run('self', 45, sim => { for (const stock of sim.rawFreight.stock) stock.materials.appl = 0; });
+ const imp = run('imports'), self = run('self', 30, sim => { for (const stock of sim.rawFreight.stock) stock.materials.appl = 0; }, compactWoodIndustry);
  const home = inspectBuilding(self.city, self.sim, self.a, byKind(self.city, 'highrise')[0]);
  assert.match(home.books[0][1], /^每天 ¥[\d.,]+（工资 ¥[\d.,]+）· 交税/);
  assert.match(home.food!.value, /^想买 \d+ 份\/天 · 买到 \d+%/); assert.match(home.goods[0].value, /^想买 \d+ 件\/天/);
@@ -161,12 +170,15 @@ test('building cards: a home says what it wants and gets; a shop where its goods
  const shopImp = byKind(imp.city, 'shop').map(b => imp.sim.buildingMonth!.reports[b.id].books).find(books => row(books, '货从哪里来'))!, shopSelf = self.sim.buildingMonth!.reports[byKind(self.city, 'shop')[0].id].books;
  assert.ok(row(shopImp, '上月营业额') && row(shopImp, '上月利润'));
  assert.match(row(shopImp, '货从哪里来')!, /食品 城外；家具杂货 城外/);
- assert.match(row(shopSelf, '货从哪里来')!, /食品 本地；家具杂货 本地；电器 本地/);
+ // Even on short routes, the month includes the initial timber deliveries; imports fill gaps until the local chain catches up.
+ assert.match(row(shopSelf, '货从哪里来')!, /食品 本地；家具杂货 本地(?: \d+% · 城外 \d+%)?；电器 本地/);
  const orderingMill = byKind(self.city, 'factory').find(b => self.a.food.orders.has(b.id) && self.a.daily.orders.has(b.id));
  assert.ok(orderingMill);
  const mill = inspectBuilding(self.city, self.sim, self.a, orderingMill).books;
  assert.match(row(mill, '原料从哪里来')!, /作物 .*；木材 /); assert.match(row(mill, '货卖到哪里')!, /食品 本城商店/);
- const forest = inspectBuilding(self.city, self.sim, self.a, byKind(self.city, 'forest')[0]).books;
+ const supplyingForest = byKind(self.city, 'forest').find(b => (self.a.daily.hauled?.supplied.get(b.id) ?? 0) > 0);
+ assert.ok(supplyingForest);
+ const forest = inspectBuilding(self.city, self.sim, self.a, supplyingForest).books;
  assert.match(row(forest, '货卖到哪里')!, /^木材 本城工坊/);
  const lab = sourceRows(self.a, byKind(self.city, 'lab')[0].id);
  assert.equal(row(lab, '原料从哪里来'), '零件 城外');

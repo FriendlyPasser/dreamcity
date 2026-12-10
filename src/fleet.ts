@@ -103,8 +103,8 @@ function reroute(net: Network,t:FleetTrip) {
  if (!appendRoute(net,path,t.path.at(-1)!)) return;
  return {...t,path,position,drop,loads,dropAt:undefined,freeAt:undefined};
 }
-export function receiveFleet(net: Network, state: WorkshopFleet, advance: boolean, dayStart?: number) {
- const {city,comp,nets,travel} = net, flow = new Float32Array(comp.length), trips: FleetTrip[] = [];
+export function receiveFleet(net: Network, state: WorkshopFleet, advance: boolean, dayStart?: number, flow: Float32Array = new Float32Array(net.comp.length)) {
+ const {city,comp,nets,travel} = net, trips: FleetTrip[] = [];
  const stock = new Map(state.stock.filter(s=>city.buildings.has(s.factory)).map(s=>[s.factory,{...s.goods}]));
  const raw = new Map<number,Materials>(), local = new Map<number,Materials>(), exports = new Map<number,Materials>();
  const shipped = new Map<number,Materials>(), exported = new Map<number,number>();
@@ -231,6 +231,7 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
  const picked = balances.map(()=>new Map<number,number>()), supplied = balances.map(()=>new Map<number,number>());
  const recycled = balances.map((): RecycledHaul[] => []), made = balances.map(()=>new Map<number,number>());
  const requests = new Map<number,Request[]>(), byPair = new Map<string,Request>();
+ const routes = new Map<number,Map<number,{path: number[]; pickup: number; drop: number; dropTime: number; returnTime: number} | null>>();
  const arrivingRaw = new Map<number,Materials>(), reservedOut = new Map(received.exported);
  if (clock) for (const t of trips) if (t.cargo==='export' && !t.unloaded) {
   const c=comp[t.path[t.drop]];
@@ -267,22 +268,38 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
  }
  function quote(req: Request, ownerId: number) {
   const {factory,commodity,cargo,road,target}=req, factoryRoad=statuses.get(factory)!.road;
-  const origin=statuses.get(ownerId)!.road, component=comp[factoryRoad];
+  const component=comp[factoryRoad];
   const available=cargo==='raw' ? req.amount : stock.get(factory)?.[commodity] ?? 0;
   const edge=cargo==='export' ? (nets.get(component)?.cap ?? 0)-(reservedOut.get(component) ?? 0) : Infinity;
   const amount=Math.min(req.amount,available,edge,WORKSHOP_FLEET.load);
   if (amount<=EPSILON) return;
-  const path=[origin];
-  if (!appendRoute(net,path,cargo==='raw' ? road : factoryRoad)) return;
-  const pickup=path.length-1;
-  if (!appendRoute(net,path,cargo==='raw' ? factoryRoad : road)) return;
-  const drop=path.length-1;
-  if (!appendRoute(net,path,origin)) return;
-  const trip: FleetTrip={id:nextId,owner:ownerId,factory,target:cargo==='raw' ? factory : target,cargo,commodity,amount,path,loads:[{at:pickup,amount}],drop,position:0,unloaded:false};
-  return {req,component,trip:clock ? timedTrip(city,trip,availability(ownerId)[0],net.travel) : trip};
+  const from=cargo==='raw' ? road : factoryRoad, to=cargo==='raw' ? factoryRoad : road;
+  let ownerRoutes=routes.get(ownerId);
+  if (!ownerRoutes) routes.set(ownerId,ownerRoutes=new Map());
+  const key=from*comp.length+to;
+  let route=ownerRoutes.get(key);
+  if (route===undefined) {
+   const origin=statuses.get(ownerId)!.road, path=[origin];
+   if (!appendRoute(net,path,from)) {ownerRoutes.set(key,null);return;}
+   const pickup=path.length-1;
+   if (!appendRoute(net,path,to)) {ownerRoutes.set(key,null);return;}
+   const drop=path.length-1;
+   if (!appendRoute(net,path,origin)) {ownerRoutes.set(key,null);return;}
+   let cost=0, dropTime=0;
+   if (clock) for (let i=1;i<path.length;i++) {
+    cost+=fleetTravelCost(city,path[i],net.travel);
+    if (i===drop) dropTime=cost/WORKSHOP_FLEET.travelPerDay;
+   }
+   route={path,pickup,drop,dropTime,returnTime:cost/WORKSHOP_FLEET.travelPerDay};
+   ownerRoutes.set(key,route);
+  }
+  if (!route) return;
+  return {req,component,route,amount};
  }
- function dispatch({req,component,trip:t}: NonNullable<ReturnType<typeof quote>>) {
-  const {factory,commodity,cargo,amount}=t, ci=FLEET_COMMODITIES.indexOf(commodity);
+ function dispatch(owner: number,{req,component,route,amount}: NonNullable<ReturnType<typeof quote>>) {
+  const {factory,commodity,cargo,target}=req, ci=FLEET_COMMODITIES.indexOf(commodity);
+  const t: FleetTrip={id:nextId,owner,factory,target:cargo==='raw' ? factory : target,cargo,commodity,amount,
+   path:route.path,loads:[{at:route.pickup,amount}],drop:route.drop,position:0,unloaded:false};
   if (cargo==='raw') {
    picked[ci].set(factory,(picked[ci].get(factory) ?? 0)+amount);
    supplied[ci].set(req.target,(supplied[ci].get(req.target) ?? 0)+amount);
@@ -295,6 +312,7 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
   nextId++;
   if (!clock) { statuses.get(t.owner)!.away++; trips.push(t); return; }
   const times=availability(t.owner), start=times.shift()!;
+  t.dropAt=start+route.dropTime; t.freeAt=start+route.returnTime;
   const {pending,ready:freeAt}=received.run(t,start,flow,nets);
   if (pending) { trips.push(pending); statuses.get(t.owner)!.away++; }
   else if (freeAt!==undefined && freeAt<dayStart+1) {
@@ -312,11 +330,11 @@ export function planFleet(net: Network, state: WorkshopFleet, received: ReturnTy
     if (remaining(req)<=EPSILON || urgent && !req.urgent) continue;
     const job=quote(req,id);
     if (!job) continue;
-    const rate=clock ? job.trip.amount/Math.max(1/WORKSHOP_FLEET.travelPerDay,job.trip.freeAt!-availability(id)[0]) : job.trip.amount;
+    const rate=clock ? job.amount/Math.max(1/WORKSHOP_FLEET.travelPerDay,job.route.returnTime) : job.amount;
     if (req.urgent&&!urgent || rate>bestRate) { best=job; bestRate=rate; urgent=req.urgent; }
    }
    if (!best) break;
-   dispatch(best);
+   dispatch(id,best);
   }
  }
  for (const [id,list] of ordered) serve(id,list);
