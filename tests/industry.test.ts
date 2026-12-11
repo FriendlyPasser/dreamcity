@@ -9,6 +9,7 @@ import { industryDistrict } from '../src/balance';
 import { industryRows, shortfalls, worstShort, tradeByChain, CHAIN_LAYER, STAGES } from '../src/industry';
 import { CHAINS, DAILY_CHAIN, APPL_CHAIN, tradeNets } from '../src/chains';
 import { AIRPORT } from '../src/airport';
+import { FLEET } from '../src/rawfreight';
 import { FOOD_CHAIN } from '../src/food';
 import { inspectBuilding, sourceRows } from '../src/inspect';
 import { readSave, toStored, migrate, SAVE_VERSION } from '../src/savefile';
@@ -182,10 +183,11 @@ test('finance drawer: trade by commodity adds up to the day\'s trade, at each ne
 test('finance drawer: airport premium belongs to daily appliance exports and agrees with the monthly books', () => {
  const city = new City(64), sim = newState(9);
  for (let x = 0; x < 64; x++) city.roads[20*64+x] = 1;
- city.place('lab', 30, 21); city.place('home', 30, 18, 0, 0, { w: 2, d: 2, floors: 2 });
+ const lab = city.place('lab', 30, 21)!; city.place('home', 30, 18, 0, 0, { w: 2, d: 2, floors: 2 });
  const airport = city.place('airport', 8, 21)!;
  city.place('home', 12, 18, 0, 0, { w: 2, d: 2, floors: 12 });
  seedRawSupplies(city, sim);
+ sim.rawFreight.goods = [{ factory: lab.id, materials: { appl: FLEET.load } }];
  sim.day = 29; const a = step(city, sim).analysis;
  const ordinary = tradeByChain(input(a, sim)), premium = a.trade.exports-tradeNets(a).exports;
  const rows = tradeByChain(input(a, sim), { appl: premium });

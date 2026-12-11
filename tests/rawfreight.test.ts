@@ -20,7 +20,18 @@ function corridor(farX = 50) {
  const far = city.place('factory', farX, 21, 0, 0, { w: 2, d: 2, floors: 1 })!;
  return { city, state, row, farm, near, far };
 }
+// A street that leaves town at x = 0: a farm and a workshop at the near end, a tower of homes and a shop at shopX.
+function street(shopX = 30, size: { w: number; d: number; floors: number } = { w: 2, d: 2, floors: 1 }) {
+ const city = new City(64), state = newState(7), row = 20*city.size;
+ for (let x = 0; x <= 62; x++) city.roads[row+x] = 1;
+ city.place('farm', 3, 21, 0, 0, { w: 2, d: 2, floors: 1 });
+ const factory = city.place('factory', 6, 21, 0, 0, size)!;
+ city.place('highrise', shopX-3, 18, 0, 0, { w: 2, d: 2, floors: 4 });
+ const shop = city.place('shop', shopX, 18, 0, 0, { w: 2, d: 2, floors: 1 })!;
+ return { city, state, row, factory, shop };
+}
 const fleetOf = (state: ReturnType<typeof newState>, factory: number) => state.rawFreight.trucks.filter(t => t.factory === factory && t.leg !== 'buy');
+const goodsAt = (state: ReturnType<typeof newState>, factory: number) => state.rawFreight.goods.find(g => g.factory === factory)?.materials.food ?? 0;
 
 test('a truck from outside advances two street tiles per day; a fleet truck drives much farther', () => {
  const { city, row, far } = corridor();
@@ -71,21 +82,83 @@ test('a fleet truck drives empty to the farm and the workshop uses its load only
  }
 });
 
-test('a workshop never has more trucks out than its fleet, and a truck takes no new trip before it is home', () => {
- const { city, state, far } = corridor();
- const seen = new Map<number, string>();
- let fleet = 0;
- for (let day = 0; day < 20; day++) {
-  fleet = Math.max(fleet, fleetSize(far));
+test('a workshop never has more trucks out than its fleet across pickups and deliveries, and a truck takes no new trip before it is home', () => {
+ const { city, state, factory } = street();
+ const seen = new Map<number, string>(), legs = new Set<string>();
+ for (let day = 0; day < 30; day++) {
+  const fleet = fleetSize(factory);
   step(city, state);
-  const out = fleetOf(state, far.id);
-  assert.ok(out.length <= fleet);
+  const out = fleetOf(state, factory.id);
+  assert.ok(out.length <= fleet, `${out.length} out of ${fleet}`);
   for (const t of out) {
    const before = seen.get(t.id);
-   if (before) assert.ok(before === t.leg || before === 'fetch' && t.leg === 'haul', 'a truck only turns around at the farm');
+   if (before) assert.ok(before === t.leg || before === 'fetch' && t.leg === 'haul' || before === 'deliver' && t.leg === 'back', `${before} then ${t.leg}`);
    seen.set(t.id, t.leg);
+   legs.add(t.leg);
   }
  }
+ assert.ok(legs.has('fetch') && legs.has('deliver'), [...legs].join());
+});
+
+test('a one-truck workshop waits for its truck to come home before the next delivery', () => {
+ const { city, state, factory } = street(50, { w: 1, d: 1, floors: 1 });
+ assert.equal(fleetSize(factory), 1);
+ const trips: number[] = [];
+ let away = 0;
+ for (let day = 0; day < 40; day++) {
+  step(city, state);
+  const out = fleetOf(state, factory.id);
+  assert.ok(out.length <= 1);
+  if (out[0] && out[0].id !== trips.at(-1)) trips.push(out[0].id);
+  if (out[0]?.leg === 'deliver' || out[0]?.leg === 'back') away++;
+ }
+ assert.ok(trips.length > 2 && away > trips.length, `${trips.length} trips, ${away} days away`);
+});
+
+test('shops sell from their shelves between deliveries and keep what they do not sell', () => {
+ const { city, state, factory } = street(50);
+ const shelf = () => state.rawFreight.shelved.find(s => s.factory === factory.id)?.materials.food ?? 0;
+ let between = 0;
+ for (let day = 0; day < 40; day++) {
+  const before = shelf(), f = step(city, state).analysis.food, g = f.groups[f.group.get(factory.id)!];
+  const delivered = f.shipped.get(factory.id)?.shops ?? 0, sold = g.sold-g.imported;
+  assert.ok(Math.abs(shelf()-(before+delivered-sold)) < 1e-6, 'the shelves keep what the shops did not sell');
+  if (!delivered && sold > 0) between++;
+ }
+ assert.ok(between > 0, 'on a day with no delivery the shops still sell local goods');
+});
+
+test('goods with nowhere to go wait in the workshop, and a full store stops it for the day', () => {
+ const { city, state, near } = corridor();
+ let before = 0, stopped = false;
+ for (let day = 0; day < 30 && !stopped; day++) {
+  const cap = fleetSize(near)*FLEET.storeLoads*FLEET.load;
+  const made = step(city, state).analysis.food.made.get(near.id) ?? 0, stored = goodsAt(state, near.id);
+  assert.ok(Math.abs(stored-before-made) < 1e-6, 'nothing leaves');
+  if (stored >= cap-1e-6 && made === 0) stopped = (state.rawFreight.stock.find(s => s.factory === near.id)?.materials.food ?? 0) > 0;
+  before = stored;
+ }
+ assert.ok(stopped, 'the store fills and the workshop stops with raw material on hand');
+});
+
+test('a jam makes a delivery round trip longer', () => {
+ const trip = (jam: number) => {
+  const { city, state, row, factory } = street(50);
+  for (let day = 0; day < 30; day++) {
+   if (jam > 1) state.rawFreight.slow = Array.from({ length: 63 }, (_, x) => [row+x, jam] as [number, number]);
+   step(city, state);
+   const truck = fleetOf(state, factory.id).find(t => t.leg === 'deliver');
+   if (!truck) continue;
+   for (let days = 1; ; days++) {
+    if (jam > 1) state.rawFreight.slow = Array.from({ length: 63 }, (_, x) => [row+x, jam] as [number, number]);
+    step(city, state);
+    if (!state.rawFreight.trucks.some(t => t.id === truck.id)) return days;
+   }
+  }
+  return Infinity;
+ };
+ const clear = trip(1), jammed = trip(3);
+ assert.ok(clear < Infinity && jammed > clear, `${clear} ${jammed}`);
 });
 
 test('the farther the farm, the less raw material a workshop gets a day', () => {
@@ -103,7 +176,7 @@ test('local raw material the fleet cannot fetch is bought from outside', () => {
  const { city, far } = corridor();
  const comp = roadComponents(city), access = roadAccess(city, 3);
  const buy = (idle: number) => balanceChains(city, comp, access, () => true, true, undefined, undefined, undefined, undefined, new Map(),
-  undefined, undefined, undefined, undefined, undefined, { idle: new Map([[far.id, idle]]), load: FLEET.load, days: new Map() }).food;
+  undefined, undefined, undefined, undefined, undefined, { idle: new Map([[far.id, idle]]), load: FLEET.load, days: new Map(), goods: new Map(), store: new Map(), shelved: new Map(), shelfDays: FLEET.shelfDays }).food;
  const parked = buy(0), working = buy(fleetSize(far));
  assert.ok(parked.stats.rawIn > working.stats.rawIn);
  assert.ok(parked.stats.rawOut > working.stats.rawOut, 'what the fleet leaves at the farm is sold outside');
@@ -140,8 +213,14 @@ test('unloaded raw material stays in the factory when capacity falls', () => {
 });
 
 test('the same seed gives the same fleets', () => {
- const run = () => { const { city, state } = corridor(); for (let day = 0; day < 8; day++) step(city, state); return state.rawFreight; };
- assert.deepEqual(run(), run());
+ const run = () => {
+  const { city, state } = street(), made = [];
+  for (let day = 0; day < 12; day++) made.push(step(city, state).analysis.food.made);
+  return { made, freight: state.rawFreight };
+ };
+ const first = run();
+ assert.ok(first.freight.trucks.some(t => t.leg === 'deliver' || t.leg === 'back'));
+ assert.deepEqual(run(), first);
 });
 
 test('imported parts travel to the technology park and cannot produce electronics en route', () => {
@@ -161,13 +240,14 @@ test('imported parts travel to the technology park and cannot produce electronic
 });
 
 test('the worker snapshot and save restore a fleet on the road without bringing it forward or receiving it twice', () => {
- const { city, state, far } = corridor();
+ const { city, state, factory } = street(50);
  let snapshot: Snapshot | undefined;
  const host = new SimHost(s => { snapshot = structuredClone(s); });
  host.handle({ type: 'load', seq: 1, city: city.serialize(), sim: state });
- host.advance();
- host.advance();
- const truck = host.sim.rawFreight.trucks.find(t => t.factory === far.id && t.position > 0)!;
+ const delivering = () => host.sim.rawFreight.trucks.find(t => t.factory === factory.id && t.leg === 'deliver' && t.position > 0);
+ for (let day = 0; day < 20 && !(delivering() && goodsAt(host.sim, factory.id) > 0); day++) host.advance();
+ const truck = delivering()!;
+ assert.ok(truck && goodsAt(host.sim, factory.id) > 0, 'a delivery is on the road and goods wait at the workshop');
  assert.deepEqual(snapshot!.sim.rawFreight.trucks.find(t => t.id === truck.id), truck);
  const game = { city: host.city.serialize(), sim: host.sim, savedAt: 1 };
  const saved = decodeSaveFile(encodeSaveFile(game));
@@ -183,11 +263,20 @@ test('the worker snapshot and save restore a fleet on the road without bringing 
  const corrupt = structuredClone(toStored(game));
  corrupt.sim.rawFreight.trucks[0].path[0] = -1;
  assert.throws(() => readSave(corrupt), /rawFreight/);
- assert.deepEqual(readSave({ ...toStored(game), version: 60 }).sim.rawFreight, { nextId: 1, trucks: [], stock: [], slow: [] });
- const before = structuredClone(toStored(game)), onRoad = before.sim.rawFreight.trucks.filter(t => t.factory === far.id);
+ const emptyDelivery = structuredClone(toStored(game)), delivery = emptyDelivery.sim.rawFreight.trucks.find(t => t.leg === 'deliver')!;
+ delivery.cargo = {};
+ assert.throws(() => readSave(emptyDelivery), /rawFreight/);
+ assert.deepEqual(readSave({ ...toStored(game), version: 60 }).sim.rawFreight, { nextId: 1, trucks: [], stock: [], goods: [], shelved: [], slow: [] });
+ const before = structuredClone(toStored(game)), raw = before.sim.rawFreight.trucks.filter(t => t.leg === 'fetch' || t.leg === 'haul' || t.leg === 'buy');
+ const onRoad = (id: number) => raw.filter(t => t.factory === id).reduce((sum, t) => sum+cargoTotal(t.cargo), 0);
+ const stocked = (freight: typeof before.sim.rawFreight, id: number) => cargoTotal(freight.stock.find(s => s.factory === id)?.materials ?? {});
+ assert.ok(onRoad(factory.id) > 0);
+ const { goods: _, shelved: __, ...v67 } = before.sim.rawFreight;
+ const parked = readSave({ ...before, version: 67, sim: { ...before.sim, rawFreight: { ...v67, trucks: raw } } }).sim.rawFreight;
+ assert.deepEqual(parked.trucks, [], 'a version 67 save\'s trucks arrive the day it loads and its fleets start at home');
+ assert.deepEqual([parked.goods, parked.shelved], [[], []]);
+ assert.ok(Math.abs(stocked(parked, factory.id)-stocked(before.sim.rawFreight, factory.id)-onRoad(factory.id)) < 1e-9);
  const old = { ...before, version: 66, sim: { ...before.sim, rawFreight: { nextId: before.sim.rawFreight.nextId, stock: [],
-  trucks: onRoad.map(({ leg: _, cargo, ...t }) => ({ ...t, commodity: 'food', amount: cargoTotal(cargo) })) } } };
- const parked = readSave(old).sim.rawFreight;
- assert.deepEqual(parked.trucks, [], 'an older save\'s trucks arrive the day it loads');
- assert.equal(parked.stock.find(s => s.factory === far.id)?.materials.food, onRoad.reduce((sum, t) => sum+cargoTotal(t.cargo), 0));
+  trucks: raw.map(({ leg: _, cargo, ...t }) => ({ ...t, commodity: 'food', amount: cargoTotal(cargo) })) } } };
+ assert.deepEqual(readSave(old).sim.rawFreight.trucks, [], 'an older save\'s trucks arrive the day it loads');
 });
