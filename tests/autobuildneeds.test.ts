@@ -29,7 +29,7 @@ test('only retires a utility station when its own road network has replacement c
 });
 
 test('buys the next block once the open land is used up and a claim is free', () => {
- const city = createBareCity(), sim = newState(1); sim.money = 20000; sim.demand = { r: 1, c: .2, i: 0 }; sim.milestone = 1;
+ const city = createBareCity(), sim = newState(1); sim.money = 20000; sim.demand = { r: 1, c: 1, i: 0 }; sim.milestone = 1;
  city.place('utility', 132, 125, 1);
  for (let i = 0; i < city.zones.length; i++) if (city.isOpen(i%256, (i/256)|0) && !city.roads[i] && !city.cells[i]) city.zones[i] = 2;
  const e = edit(autoStep(city, sim));

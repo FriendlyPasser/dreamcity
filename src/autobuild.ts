@@ -97,7 +97,7 @@ function residentialDensity(city:City,i:number):Zone{
 // Every kind of zone auto build lays; homes and shops pick their density per lot (zoneFor).
 const ZONES:readonly Zone[]=[1,2,3,7,8,9];
 // Residential land value sits around .29-.40 in auto-built towns (docs/autobuild/README.md).
-const HIGH_VALUE=.34,LOW_VALUE=.297,MIXED_DENSITY_POP=400,WAIT_LOTS=24,ZONE_BUFFER=24;
+const HIGH_VALUE=.34,LOW_VALUE=.297,MIXED_DENSITY_POP=400,WAIT_LOTS=24,ZONE_BUFFER=24,SURPLUS_LOTS=4*ZONE_BUFFER,SURPLUS_MARGIN=.1;
 // Zoned lots that would grow today, per base zone. Every one rolls for a building each day, so these are what keeps a city
 // growing while no new lot can be found.
 function waitingLots(city:City,sim:SimState,a:AnalysisView){
@@ -301,10 +301,15 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  if(cleared)return {edit:cleared};
  // Land zoned for what nobody wants (its demand at or below the growth threshold) and still empty goes to a zone that is wanted.
  if(!needsUtility)for(const z of zones){
-  if(holdHomes && housesPeople(z))continue;
+  // A zone that already has a buffer of lots to grow gets no more: rezoning land to it only to hand it back later kept
+  // plots flipping between shops and tech parks (#372).
+  if(holdHomes && housesPeople(z) || waiting()[BASE_ZONE[z]]>=ZONE_BUFFER)continue;
+  // Land is idle when nobody wants its zone, or when its zone has far more lots that can grow than it fills and z is wanted
+  // clearly more (#372: plain-3 kept 360+ empty shop tiles for eight years while homes had no land).
   const unsafe=unsafeFor(z),idle=(i:number)=>{
    const w=city.zones[i] as Zone;
-   return !!w && BASE_ZONE[w]!==BASE_ZONE[z] && !city.cells[i] && !city.roads[i] && demandOf(sim.demand,w)<=GROW_MIN_DEMAND
+   return !!w && BASE_ZONE[w]!==BASE_ZONE[z] && !city.cells[i] && !city.roads[i]
+    && (demandOf(sim.demand,w)<=GROW_MIN_DEMAND || waiting()[BASE_ZONE[w]]>=SURPLUS_LOTS && demandOf(sim.demand,w)+SURPLUS_MARGIN<=demandOf(sim.demand,z))
     && (w!==2 || !a.shopping.shortHomes.size || !soldOutShopSites(city,a).has(i))
     && access[i]>=0 && !!connected[access[i]] && !unsafe?.[i] && city.isOpen(i%n,(i/n)|0);
   };
