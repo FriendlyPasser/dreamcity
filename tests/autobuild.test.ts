@@ -586,3 +586,25 @@ for(const ch of CHALLENGES)test(`automatic edits obey every rule of ${ch.name}`,
   assert.ok('pause' in r,JSON.stringify(r));assert.equal(r.pause,'挑战规则不允许');assert.match(r.detail,/不能扩张地图/);
  }
 });
+
+test('a zone sitting on far more empty lots than it fills gives land to a wanted zone that has none (#372)',()=>{
+ const make=(shopRows:number)=>{
+  const city=new City(32),sim=newState(1);sim.money=10000;sim.demand={r:1,c:.2,i:0};
+  for(let x=0;x<32;x++)city.roads[16*32+x]=1;
+  city.place('utility',0,12,1);
+  for(let y=16-shopRows;y<16+shopRows+1;y++)for(let x=0;x<32;x++)if(!city.roads[y*32+x] && !city.cells[y*32+x])city.zones[y*32+x]=2;
+  for(let i=0;i<city.zones.length;i++)if(!city.zones[i] && !city.cells[i] && !city.roads[i])city.terrain[i]=WATER;
+  return {city,sim};
+ };
+ const homeEdit=(city:City,sim:ReturnType<typeof newState>)=>{
+  for(let k=0;k<6;k++){const r=autoStep(city,sim);if(!('edit' in r))return false;if(r.edit.t==='zone' && (r.edit.z===1 || r.edit.z===4 || r.edit.z===5))return true;if(!applyEdit(city,sim,r.edit).ok)return false;}
+  return false;
+ };
+ const crowded=make(4);
+ const waiting=analyze(crowded.city,crowded.sim);
+ let lots=0;for(let i=0;i<crowded.city.zones.length;i++)if(crowded.city.zones[i]===2 && !crowded.city.cells[i] && !crowded.city.roads[i] && !lotBlock(crowded.city,waiting,crowded.sim,i))lots++;
+ assert.ok(lots>=96,`fixture has a shop surplus (${lots} lots can grow)`);
+ assert.ok(homeEdit(crowded.city,crowded.sim),'surplus shop land is rezoned for homes');
+ const tight=make(1);
+ assert.equal(homeEdit(tight.city,tight.sim),false,'a few shop lots stay shops while their demand is above the threshold');
+});
