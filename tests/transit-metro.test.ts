@@ -45,7 +45,7 @@ test('fingerprint: a corridor town with one metro line, 60 days', () => {
    const v = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
    for (const ch of v) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   }
-  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 1907972437, pop: 63, money: 49959, rng: 140843840 });
+  assert.deepEqual({ h, pop: s.pop, money: s.money, rng: s.rng }, { h: 2923758405, pop: 63, money: 49967, rng: -107803554 });
  } finally { FESTIVAL.effects = true; }
 });
 test('metro numbers and 梦城 unlock', () => {
@@ -183,7 +183,7 @@ for (const mode of ['bus', 'tram'] as const) test(`metro ↔ ${mode} transfers u
 test('save 41 round-trip, v40 migration, tunnel validation and empty state', () => {
  const { c, ma, mb, tunnels } = corridor(), s = { ...state(), tunnels, lines: [metro([ma, mb])], nextLine: 2 };
  const raw = toStored({ city: c.serialize(), sim: s, savedAt: 1 }), back = readSave(raw);
- assert.equal(SAVE_VERSION, 66); assert.deepEqual(back.sim.tunnels, tunnels); assert.deepEqual(back.sim.lines, s.lines);
+ assert.equal(SAVE_VERSION, 67); assert.deepEqual(back.sim.tunnels, tunnels); assert.deepEqual(back.sim.lines, s.lines);
  assert.deepEqual(decodeSaveFile(encodeSaveFile({ city: c.serialize(), sim: s, savedAt: 1 })).sim.tunnels, tunnels);
  assert.equal(back.city.buildings.find(b => b.id === ma)!.kind, 'metrostation');
  const old = structuredClone(raw); old.version = 40; delete (old.sim as Partial<typeof s>).tunnels;

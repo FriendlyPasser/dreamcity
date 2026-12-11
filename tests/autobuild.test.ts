@@ -608,3 +608,16 @@ test('a zone sitting on far more empty lots than it fills gives land to a wanted
  const tight=make(1);
  assert.equal(homeEdit(tight.city,tight.sim),false,'a few shop lots stay shops while their demand is above the threshold');
 });
+
+test('new industrial land goes to the side with farms, so the workshops\' trucks reach them (#369)',()=>{
+ const site=(farmSide:boolean)=>{
+  const city=new City(64),sim=newState(1);sim.money=10000;sim.demand={r:0,c:0,i:1};
+  for(let x=0;x<64;x++)city.roads[16*64+x]=1;
+  city.place('utility',31,17,1);
+  for(let y=17;y<19;y++)for(let x=0;x<4;x++){city.zones[y*64+6+x]=2;city.zones[y*64+54+x]=farmSide?8:2;}
+  const r=autoStep(city,sim);assert.ok('edit' in r && r.edit.t==='zone' && r.edit.z===3);
+  return r.edit.t==='zone'?r.edit.a.x:-1;
+ };
+ assert.ok(site(false)<31,'without farms the tie goes to the first site');
+ assert.ok(site(true)>31,'the farm side wins');
+});

@@ -148,7 +148,7 @@ export class Vehicles {
   if (this.rawFleet !== frame.trucks) {
    const active = new Set(frame.trucks.map(t => t.id));
    for (const [id,{truck,mover}] of this.rawMovers) {
-    if (active.has(id) || elapsed <= 0 || truck.path.length < 2 || !city.buildings.has(truck.factory) ||
+    if (active.has(id) || truck.leg !== 'buy' || elapsed <= 0 || truck.path.length < 2 || !city.buildings.has(truck.factory) ||
         rawTruckPosition(city,truck,elapsed) < truck.path.length-1) continue;
     const path = [...truck.path].reverse();
     mover.path = path; mover.pos = 0; mover.returning = true;

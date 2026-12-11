@@ -475,7 +475,7 @@ export function sourceRows(a: Pick<AnalysisView, 'food' | 'daily' | 'appl'>, id:
   const bal = a[k.id], gi = bal.group.get(id), r = bal.role.get(id); if (gi === undefined || !r) continue;
   const g = bal.groups[gi], w = k.words;
   if (r.retail && stockOrders(g) > 0) stock.push(`${w.goods} ${split(importShare(g))}`);
-  const ordered = Math.min(g.raw, g.rawOrder)+g.rawIn;
+  const ordered = Math.min(g.raw, g.hauled)+g.rawIn;
   if (bal.orders.has(id) && ordered > 0) raw.push(`${w.raw} ${split(g.rawIn/ordered)}`);
   if (bal.made.get(id)) {
    const total = g.sold*(1-importShare(g))+g.exported, out = g.exported/(total || 1);

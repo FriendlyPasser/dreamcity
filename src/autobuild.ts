@@ -138,6 +138,15 @@ export function homeOccupancy(city:City):number{
  for(const b of city.buildings.values()){const r=uses(b).r;if(!r)continue;cap+=r;res+=r*(b.occ??1);}
  return cap?res/cap:1;
 }
+const HAUL_FREE=6,HAUL_WEIGHT=4,FAR=1e4;
+// Grid steps from each tile to the nearest tile zoned (or built) as a matching zone; FAR when there is none.
+function nearField(city:City,match:(z:Zone)=>boolean){
+ const n=city.size,dist=new Int32Array(n*n).fill(FAR),queue:number[]=[];
+ for(let i=0;i<n*n;i++)if(match(city.zones[i] as Zone)){dist[i]=0;queue.push(i);}
+ for(const b of city.buildings.values())if(match(ZONE_OF[b.kind]))for(let y=b.y;y<b.y+b.d;y++)for(let x=b.x;x<b.x+b.w;x++){const i=y*n+x;if(dist[i]){dist[i]=0;queue.push(i);}}
+ for(let h=0;h<queue.length;h++){const i=queue[h];for(const j of neighbours(i,n))if(j>=0 && dist[j]>dist[i]+1){dist[j]=dist[i]+1;queue.push(j);}}
+ return dist;
+}
 export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='standard', analysis?:AnalysisView): { edit: Edit } | AutoPause {
  const chore=first(CHORES,city,sim);
  if(chore)return {edit:chore};
@@ -176,6 +185,9 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
  if(!count){cx=n/2;cy=n/2;count=1;}
  cx/=count||1;cy/=count||1;
  const distance=(x:number,y:number)=>(x-cx)**2+(y-cy)**2;
+ // Workshops sit near farms and forests, and new farms and forests near workshops, so the fleets reach them (#369).
+ const rawField=nearField(city,z=>z===8 || z===9),workField=nearField(city,z=>z===3);
+ const haulCost=(z:Zone,i:number)=>{const far=z===3?rawField[i]:z===8 || z===9?workField[i]:0;return far>=HAUL_FREE?HAUL_WEIGHT*(far-HAUL_FREE)**2:0;};
  const unsafeFor=(z:Zone)=>z===3 || z===7?unsafeIndustry:housesPeople(z)?unsafeHome:null;
  const safe=(patch:number[])=>needsUtility || zones.some(z=>patch.every(i=>!unsafeFor(z)?.[i]));
  const freshStreet=!!city.land && !sim.challenge && !city.zones.some(z=>z!==0) && roads.every(i=>((i/n)|0)===n/2 || ((i/n)|0)===n/2-1);
@@ -209,7 +221,7 @@ export function autoStep(city: City, sim: SimState, strategy:AutoBuildStrategy='
     if(!available(x,y) || !available(x+1,y) || !available(x,y+1) || !available(x+1,y+1))continue;
     const patch=[i,i+1,i+n,i+n+1];
     if(patch.some(k=>reserved[k] || unsafe?.[k] || powered && a.coverage.utility[k]<=0))continue;
-    const d=distance(x+.5,y+.5),want=local ? localSites!.get(i) ?? 0 : shopCustomers(z,i);
+    const d=distance(x+.5,y+.5)+haulCost(z,i),want=local ? localSites!.get(i) ?? 0 : shopCustomers(z,i);
     if(want>customers || want===customers && d<score){customers=want;score=d;best=i;}
    }
    if(best>=0 && (!(local || priority && rank===0) || customers>0))return {z,best};
