@@ -1,3 +1,4 @@
+import { CHAINS } from '../src/chains';
 import { createNew } from '../src/terrain';
 import { newState, step, utilitySupply, serviceBudget, census, computeDemand, type Analysis, type SimState } from '../src/sim';
 import { spawn } from 'node:child_process';
@@ -93,6 +94,9 @@ export type AutoplayReport = {
  monthly?: { income: number; upkeep: number; happiness: number }[];
  yearly?: { movedIn: number; movedOut: number }[];
  medianHappiness?: number; homeOccupancy?: number; shopVacancy?: number;
+ // #369: days a processor made less than it could while its network left local raw material unhauled, summed over
+ // processors, and how many processors that ever happened to.
+ shortOfTrucks?: { days: number; processors: number };
 };
 
 function snapshotYear(city: City, sim: SimState, a: Analysis, lowCashMonths: number) {
@@ -170,13 +174,25 @@ export function snapshotMood(city: City, a: Analysis | undefined) {
  return { abandoned, cover, text: `空置 ${abandoned} 覆盖 ${coverText} 座 ${haveText}${needsText}${polText}` };
 }
 
+function shortOfTrucks(a: Analysis) {
+ const short = new Set<number>();
+ for (const { id: chain } of CHAINS) {
+  const bal = a[chain];
+  for (const [id, made] of bal.made) {
+   const g = bal.groups[bal.group.get(id)!], proc = bal.role.get(id)?.proc ?? 0;
+   if (made < proc-1e-6 && g.raw-Math.min(g.raw, g.hauled) > 1) short.add(id);
+  }
+ }
+ return short;
+}
 export function autoplay(city: City, sim: SimState, map: string, days: number, strategy: AutoBuildStrategy = 'standard', seed = 1): AutoplayReport {
  const usage: Record<string, number> = {}, stalls: Stall[] = [], quarters: string[] = [], failures: string[] = [];
  const abandonedSeries: number[] = [];
  const years: NonNullable<AutoplayReport['years']> = [];
  let lowCashMonths = 0;
  const monthly: NonNullable<AutoplayReport['monthly']> = [], yearly: NonNullable<AutoplayReport['yearly']> = [];
- let movedIn = 0, movedOut = 0;
+ let movedIn = 0, movedOut = 0, shortDays = 0;
+ const shortOnce = new Set<number>();
  let open = null as Stall | null, utilityShortDays = 0, failedEdits = 0, a: Analysis | undefined;
  let lastHappy: number | undefined, richStuckQuarters = 0, lastMood = snapshotMood(city, a);
  for (let d = 0; d < days; d++) {
@@ -196,6 +212,7 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
    else { failedEdits++; failures.push(`d${sim.day} ${JSON.stringify(r.edit)} ${res.msg ?? ''}`); }
   }
   a = step(city, sim).analysis;
+  for (const id of shortOfTrucks(a)) { shortDays++; shortOnce.add(id); }
   if (sim.day % 30 === 0 && sim.money < sim.lastUpkeep) lowCashMonths++;
   if (sim.day % 360 === 0) {
    years.push(snapshotYear(city, sim, a, lowCashMonths));
@@ -238,6 +255,7 @@ export function autoplay(city: City, sim: SimState, map: string, days: number, s
   abandonedSeries, richStuckQuarters, years,
   monthly, yearly, medianHappiness: medianFloat(monthly.map(m => m.happiness)),
   homeOccupancy: housing ? residents/housing : 0, shopVacancy: retail ? 1-workers/retail : 0,
+  shortOfTrucks: { days: shortDays, processors: shortOnce.size },
  };
 }
 

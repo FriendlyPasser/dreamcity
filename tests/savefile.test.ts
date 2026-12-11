@@ -181,6 +181,8 @@ test('save 58 → 59: neighbourhood stories and shop plaques are dropped, everyt
  assert.deepEqual(toStored(back), { ...raw, version: SAVE_VERSION, sim: { ...raw.sim, rawFreight: newState().rawFreight } });
 });
 
+// Saves before 67 also park every fleet (#369): compare with the current save after that step alone.
+const parked = (raw: ReturnType<typeof toStored>) => toStored(readSave({ ...structuredClone(raw), version: 66 }));
 test('save 62 → 63: a pending city event and its traces are dropped, everything else loads', () => {
  const g = played(), raw = toStored(g);
  const old = structuredClone(raw) as unknown as { version: number; sim: Record<string, unknown> };
@@ -189,7 +191,7 @@ test('save 62 → 63: a pending city event and its traces are dropped, everythin
  Object.assign(old.sim, events);
  const back = readSave(old);
  for (const k of Object.keys(events)) assert.equal(k in back.sim, false, k);
- assert.deepEqual(toStored(back), raw);
+ assert.deepEqual(toStored(back), parked(raw));
 });
 
 test('save 63 → 64: the tutorial step is dropped, everything else loads', () => {
@@ -198,7 +200,7 @@ test('save 63 → 64: the tutorial step is dropped, everything else loads', () =
  old.version = 63; old.sim.tutorial = 2;
  const back = readSave(old);
  assert.equal('tutorial' in back.sim, false);
- assert.deepEqual(toStored(back), raw);
+ assert.deepEqual(toStored(back), parked(raw));
 });
 
 test('v60 drops commute caches with too many decoded path tiles or invalid tile indices', () => {

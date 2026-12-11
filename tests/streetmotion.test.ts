@@ -146,7 +146,7 @@ test('raw returns preserve truck identity and share the freight drawing budget',
  const {city,row,traffic} = straightStreet(), vehicles = new Vehicles(new Graphics());
  const factory = city.place('factory',3,21)!;
  const path = [row+1,row+2,row+3];
- const trucks = Array.from({length:MAX_TRUCKS},(_,i)=>({id:i+1,factory:factory.id,commodity:'food' as const,amount:20,path,position:.5}));
+ const trucks = Array.from({length:MAX_TRUCKS},(_,i)=>({id:i+1,factory:factory.id,cargo:{food:20},leg:'buy' as const,path,position:.5}));
  const freight = {trips:[{from:row+5,to:row+10,n:300}]};
  vehicles.update(city,traffic,0,1,[],undefined,freight,[],0,.5,{trucks,day:1,dayMs:500});
  assert.equal(vehicles.trucks,MAX_TRUCKS);
@@ -165,7 +165,7 @@ test('fully faded trucks are not follow targets, including same-tile deliveries'
   {id:1,path:[row+1],position:0},
   {id:2,path:[row+5,row+6],position:0},
   {id:3,path:[row+8,row+9],position:.25},
- ].map(t=>({...t,factory:factory.id,commodity:'food' as const,amount:20}));
+ ].map(t=>({...t,factory:factory.id,cargo:{food:20},leg:'buy' as const}));
  vehicles.update(city,traffic,0,1,[],undefined,undefined,[],0,.5,{trucks,day:1,dayMs:500});
  assert.equal(vehicles.trucks,3);
  assert.deepEqual(vehicles.followSubjects.map(s=>s.id),[vehicles['rawMovers'].get(3)!.mover]);
