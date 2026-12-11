@@ -366,6 +366,7 @@ test('公交：路边建两个站，连成线路开通，街上跑起公交车�
 test('情景提示：上一条关闭后，下一条不会立刻接手', async ({ page, game }) => {
  await game.boot({ welcome: true });
  await page.click('#start-new');
+ await expect.poll(() => game.dc(d => d.land().preset)).toBe('plain');
  await game.dc(d => {
   d.act({ t: 'road', a: { x: 102, y: 102 }, b: { x: 108, y: 102 }, level: 1 });
   d.act({ t: 'service', kind: 'utility', p: { x: 102, y: 103 } });
@@ -402,6 +403,7 @@ test('情景提示：孤立街区触发「道路要连着城外」，点「带�
   await game.boot({ welcome: true });
   await page.click('#start-new');
   await expect(page.locator('#guide')).toBeHidden();
+  await expect.poll(() => game.dc(d => d.land().preset)).toBe('plain');
   await game.dc(d => {
     d.act({ t: 'road', a: { x: 102, y: 102 }, b: { x: 108, y: 102 }, level: 1 });
     d.act({ t: 'service', kind: 'utility', p: { x: 102, y: 103 } });
