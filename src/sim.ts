@@ -942,7 +942,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const chainCache = city.buildings.size >= CHAIN_CACHE_BUILDINGS ? cache : undefined;
  const changes = chainCache && chainInputChanges(chainCache, city, estimatedGarbage.raw), prevChains = chainCache?.chainInputs;
  const retail = retailRoutes(city, access, truckAccess);
- const baseChains = changes?.rolesMatch && prevChains?.retail === retail && prevChains.freight === baseFreight && prevChains.canImport === canImport && sameStock(prevChains.stock, received.stock) && sameIdle(prevChains.fleet.idle, received.fleet.idle) && sameIdle(prevChains.fleet.days, received.fleet.days)
+ const baseChains = changes?.rolesMatch && prevChains?.retail === retail && prevChains.freight === baseFreight && prevChains.canImport === canImport && sameStock(prevChains.stock, received.stock) && sameIdle(prevChains.fleet.idle, received.fleet.idle) && sameIdle(prevChains.fleet.days, received.fleet.days) && sameStock(prevChains.fleet.goods, received.fleet.goods) && sameStock(prevChains.fleet.shelved, received.fleet.shelved)
   ? prevChains.first : balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, baseFreight.nets, estimatedGarbage.raw, localRoads, received.stock, undefined, retail, undefined, undefined, undefined, received.fleet);
  if (chainCache && baseChains !== prevChains?.first) chainCache.chainInputs = { freight: baseFreight, canImport, stock: received.stock, fleet: received.fleet, first: baseChains, retail };
  const estimatedTrucks = freightFlow(city, CHAINS.map(k => baseChains[k.id]), truckAccess, truckComp, baseFreight.nets, frontages, ports, { flow: received.flow.slice(), trucks: received.truckCount });
@@ -1368,9 +1368,10 @@ export function seedRawSupplies(city: City, s: SimState) {
  const traffic = computeTraffic(city, roadAccess(city, ROAD_REACH), trafficResidents);
  const staffed = staffing(city, traffic.employment.filled);
  const received = receiveRaw(city, empty, access, comp, false);
- const balance = balanceChains(city, comp, access, road => nets.has(comp[road]), s.money > 0, undefined, nets, undefined, undefined, undefined, staffed, undefined, undefined, undefined, undefined, received.fleet);
+ const balance = balanceChains(city, comp, access, road => nets.has(comp[road]), s.money > 0, undefined, nets, undefined, undefined, new Map(), staffed, undefined, undefined, undefined, undefined, received.fleet);
  const dispatch = sendRaw(city, received, empty.nextId, balance, access, comp, ports);
- s.rawFreight = seedRawFreight(city, dispatch.trucks);
+ const steady = balanceChains(city, comp, access, road => nets.has(comp[road]), s.money > 0, undefined, nets, undefined, undefined, undefined, staffed);
+ s.rawFreight = seedRawFreight(city, dispatch.trucks, steady);
 }
 
 // The demo city as a new player opens it (#80): createDemo's layout with every zoned building at the occupancy it settles at,

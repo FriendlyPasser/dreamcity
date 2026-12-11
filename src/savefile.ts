@@ -126,7 +126,7 @@ import { checkAlbum, type AlbumPhoto } from './album';
 import { FLOW_KEYS, noChain, type Materials } from './goods';
 import { noEcon } from './wages';
 import { isFreight, noFreight } from './freight';
-import { noRawFreight, type RawFreightState, type RawTruck } from './rawfreight';
+import { LEGS, noRawFreight, type Leg, type RawFreightState, type RawTruck } from './rawfreight';
 import { LOAN_TIERS, LOAN_TIER_ORDER, MAX_ACTIVE_LOANS, noAusterity, type LoanTier } from './loans';
 import { isClean, isCulture } from './neighborhood';
 import { formatBuildingCard, type BuildingReport } from './inspect';
@@ -139,7 +139,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 67;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 68;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -166,20 +166,26 @@ export function versionOf(raw: unknown): number {
 }
 // A step either patches the save or just advances the version, as listed above.
 const VERSION_ONLY = new Set([6, 7, 8, 11, 13, 14, 15, 20, 30, 34, 38, 39, 41, 48, 49, 50, 52, 54, 55, 57]);
-// Fleets (#369): raw material on the road arrives the day an older save loads, and every fleet starts at home.
+// Fleets (#369): raw material on the road arrives the day an older save loads, every fleet starts at home and no goods wait
+// at the processors or on the shops' shelves. Version 66 trucks carry one commodity and amount; version 67 trucks a cargo of several.
 function deliverRawTrucks(sim: Raw): Raw {
  const freight = sim.rawFreight;
  if (!isObj(freight) || !Array.isArray(freight.trucks) || !Array.isArray(freight.stock)) return sim;
  const stock = new Map<unknown, Raw>();
  for (const row of freight.stock) if (isObj(row) && isObj(row.materials)) stock.set(row.factory, { ...row.materials });
- for (const truck of freight.trucks) {
-  const [factory, commodity, amount] = Array.isArray(truck) ? [truck[1], truck[2], truck[3]] : isObj(truck) ? [truck.factory, truck.commodity, truck.amount] : [];
-  if (typeof commodity !== 'string' || typeof amount !== 'number') continue;
+ const add = (factory: unknown, commodity: unknown, amount: unknown) => {
+  if (typeof commodity !== 'string' || typeof amount !== 'number') return;
   const materials = stock.get(factory) ?? {};
   materials[commodity] = (typeof materials[commodity] === 'number' ? materials[commodity] as number : 0)+amount;
   stock.set(factory, materials);
+ };
+ for (const truck of freight.trucks) {
+  const [factory, cargo, amount] = Array.isArray(truck) ? [truck[1], truck[2], truck[3]] : isObj(truck) ? [truck.factory, truck.cargo ?? truck.commodity, truck.amount] : [];
+  if (isObj(cargo)) for (const [commodity, v] of Object.entries(cargo)) add(factory, commodity, v);
+  else add(factory, cargo, amount);
  }
- return { ...sim, rawFreight: { ...freight, trucks: [], stock: [...stock].map(([factory, materials]) => ({ factory, materials })), slow: [] } };
+ const slow = Array.isArray(freight.slow) ? freight.slow : [];
+ return { ...sim, rawFreight: { ...freight, trucks: [], stock: [...stock].map(([factory, materials]) => ({ factory, materials })), goods: [], shelved: [], slow } };
 }
 const MIGRATIONS: Partial<Record<number, (raw: Raw) => Raw>> = {
  1: raw => ({ format: SAVE_FORMAT, version: 2, savedAt: raw.savedAt ?? 0, city: raw.city, sim: raw.sim }),
@@ -324,6 +330,7 @@ const MIGRATIONS: Partial<Record<number, (raw: Raw) => Raw>> = {
  64: raw => ({ ...raw, version: 65, sim: isObj(raw.sim) ? withinMoves(raw.sim) : raw.sim }),
  65: raw => ({ ...raw, version: 66, city: isObj(raw.city) ? withoutCommute(raw.city) : raw.city }),
  66: raw => ({ ...raw, version: 67, sim: isObj(raw.sim) ? deliverRawTrucks(raw.sim) : raw.sim }),
+ 67: raw => ({ ...raw, version: 68, sim: isObj(raw.sim) ? deliverRawTrucks(raw.sim) : raw.sim }),
 };
 const withoutCommute = ({ commute: _commute, ...city }: Raw) => city;
 const withinMoves = (sim: Raw) => ({ ...sim,
@@ -557,7 +564,8 @@ function checkRawFreight(raw: unknown, size: number): RawFreightState {
  const bad = () => corrupt(zh`模拟状态 ${'rawFreight'} 无效`);
  const limit = Number.MAX_SAFE_INTEGER, tiles = size*size;
  const amount = (v: unknown): v is number => typeof v === 'number' && v > 0 && v <= limit;
- if (!isObj(raw) || !int(raw.nextId, 1, limit) || !Array.isArray(raw.trucks) || !Array.isArray(raw.stock) || raw.stock.length > tiles) return bad();
+ if (!isObj(raw) || !int(raw.nextId, 1, limit) || !Array.isArray(raw.trucks) || !Array.isArray(raw.stock) || raw.stock.length > tiles ||
+  !Array.isArray(raw.goods) || raw.goods.length > tiles || !Array.isArray(raw.shelved) || raw.shelved.length > tiles) return bad();
  const materialsOf = (row: Raw) => {
   const materials: Materials = {};
   for (const key of Object.keys(row)) {
@@ -567,7 +575,7 @@ function checkRawFreight(raw: unknown, size: number): RawFreightState {
   }
   return materials;
  };
- const nextId = raw.nextId as number, truckIds = new Set<number>(), factories = new Set<number>();
+ const nextId = raw.nextId as number, truckIds = new Set<number>();
  const trucks = raw.trucks.map((value: unknown): RawTruck => {
   // Portable files store each truck as a compact row. Slot saves keep the simulation's object format.
   const row = Array.isArray(value) && value.length === 6
@@ -576,27 +584,31 @@ function checkRawFreight(raw: unknown, size: number): RawFreightState {
   if (!isObj(row) || !int(row.id, 1, nextId-1) || !int(row.factory, 1, 2**31-1) || !isObj(row.cargo)) return bad();
   const { position, leg } = row, id = row.id as number, cargo = materialsOf(row.cargo);
   const path = row.path instanceof Uint8Array ? unpackTruckPath(row.path, size) : row.path;
-  if (truckIds.has(id) || !Object.keys(cargo).length || (leg !== 'fetch' && leg !== 'haul' && leg !== 'buy') ||
+  // A truck on its way back is empty; every other truck has a cargo.
+  if (truckIds.has(id) || typeof leg !== 'string' || !Object.hasOwn(LEGS, leg) || !Object.keys(cargo).length !== (leg === 'back') ||
    !Array.isArray(path) || !path.length || path.length > tiles ||
    !path.every((tile, i) => int(tile, 0, tiles-1) && (!i || Math.abs(tile%size-path[i-1]%size)+Math.abs(Math.floor(tile/size)-Math.floor(path[i-1]/size)) === 1)) ||
    typeof position !== 'number' || !Number.isFinite(position) || position < 0 || position > path.length-1) return bad();
   truckIds.add(id);
-  return { id, factory: row.factory as number, cargo, path, position, leg };
+  return { id, factory: row.factory as number, cargo, path, position, leg: leg as Leg };
  });
- const stock = raw.stock.map((row: unknown): RawFreightState['stock'][number] => {
-  if (!isObj(row) || !int(row.factory, 1, 2**31-1) || !isObj(row.materials)) return bad();
-  const factory = row.factory as number, materials: Materials = {};
-  if (factories.has(factory)) return bad();
-  factories.add(factory);
-  Object.assign(materials, materialsOf(row.materials));
-  return { factory, materials };
- });
+ const heldAt = (rows: unknown[]) => {
+  const factories = new Set<number>();
+  return rows.map((row: unknown): RawFreightState['stock'][number] => {
+   if (!isObj(row) || !int(row.factory, 1, 2**31-1) || !isObj(row.materials)) return bad();
+   const factory = row.factory as number;
+   if (factories.has(factory)) return bad();
+   factories.add(factory);
+   return { factory, materials: materialsOf(row.materials) };
+  });
+ };
+ const stock = heldAt(raw.stock), goods = heldAt(raw.goods), shelved = heldAt(raw.shelved);
  if (!Array.isArray(raw.slow) || raw.slow.length > tiles) return bad();
  const slow = raw.slow.map((pair: unknown): [number, number] => {
   if (!Array.isArray(pair) || pair.length !== 2 || !int(pair[0], 0, tiles-1) || typeof pair[1] !== 'number' || !(pair[1] >= 1 && pair[1] <= 100)) return bad();
   return [pair[0], pair[1]];
  });
- return { nextId, trucks, stock, slow };
+ return { nextId, trucks, stock, goods, shelved, slow };
 }
 
 // A truck path stores its first tile and the edge count, then four directions per byte.
