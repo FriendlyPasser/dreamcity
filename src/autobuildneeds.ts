@@ -11,12 +11,13 @@ import { cloneTaxes } from './taxes';
 import { FUNDING_KEYS, newFunding } from './funding';
 import { LARGE, type LargeKind } from './large';
 import { outsideWater, sideTouches } from './freight';
-import { roadAccess, roadComponents } from './traffic';
+import { buildingAccess, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
 import { expandLeft, expandPrice } from './terrain';
 import { collectProblems } from './inspect';
 import { THRIVING_DAYS } from './shoppingstreet';
 import { shoppingCatchment } from './shopping';
+import { FLEET, truckShortfall } from './rawfreight';
 
 export function localShopSites(city: City, a: AnalysisView, access: Int32Array) {
  const homes = a.shopping.shortHomes.size ? new Map([...a.shopping.missing, ...a.shopping.shortHomes]) : a.shopping.missing;
@@ -657,6 +658,30 @@ export function freightRelief(c: AutoCtx): Edit | 'save' | undefined {
  }
 }
 
+// #369: a workshop or tech park whose trucks left work undone gets a depot on its road network within half a fleet truck's day
+// of it, to lend it trucks; without an avenue there, a street near it is widened first. The neediest one without such a depot
+// goes first.
+const FLEET_REACH = FLEET.tilesPerDay/2;
+export function fleetRelief(c: AutoCtx): Edit | 'save' | undefined {
+ if (!canUse(c.sim, 'depot' as Unlock) || (buildingCounts(c.city).get('depot') ?? 0) >= MAX_DEPOTS) return;
+ const { raw, goods } = truckShortfall(c.a), short = new Map(raw);
+ for (const [id, left] of goods) short.set(id, (short.get(id) ?? 0)+left);
+ if (!short.size) return;
+ const { city, n } = c, comp = roadComponents(city, motorRoad);
+ const depots = [...city.buildings.values()].filter(b => b.kind === 'depot').map(b => buildingAccess(city, b, c.access));
+ for (const [id] of [...short].sort((p, q) => q[1]-p[1] || p[0]-q[0])) {
+  const b = city.buildings.get(id), road = b ? buildingAccess(city, b, c.access) : -1;
+  if (!b || road < 0 || comp[road] < 0) continue;
+  const near = (i: number) => comp[i] === comp[road] && Math.abs(i%n-road%n)+Math.abs(((i/n)|0)-((road/n)|0)) <= FLEET_REACH;
+  if (depots.some(r => r >= 0 && near(r))) continue;
+  const at = depotAt(c, false, near);
+  if (!at) continue;
+  if ('t' in at) return at;
+  const e = build(c, 'depot', b.x, b.y, { siteFilter: p => { const r = c.access[p.y*n+p.x]; return r >= 0 && near(r); } });
+  if (e) return e;
+ }
+}
+
 function catalogue(c: AutoCtx): Edit | 'save' | undefined {
  const have = buildingCounts(c.city);
  const want = new Map<string, number>(), at = centre(c);
@@ -1016,6 +1041,8 @@ export function facilities(c: AutoCtx): Edit | undefined {
  const retire = retireSuperseded(c); if (retire) return retire;
  const arterial = avenue(c); if (arterial) return arterial;
  if (isPowerHold(c)) return;
+ const fleet = fleetRelief(c);
+ if (fleet && fleet !== 'save') return fleet;
  if (shouldHealCoverage(c)) {
   const freight = freightRelief(c);
   if (freight && freight !== 'save') return freight;

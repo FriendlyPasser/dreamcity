@@ -755,3 +755,34 @@ test('rich coverage healing may run a small deficit only from year 3, not on the
  assert.ok(!('edit' in early && early.edit.t === 'service'), `no station at a loss in year 2, got ${JSON.stringify(early)}`);
  assert.ok('edit' in late && late.edit.t === 'service', `a station at a small loss with ¥19,000 in year 5, got ${JSON.stringify(late)}`);
 });
+
+test('a workshop short of trucks gets a freight depot on its road network near it, with an avenue there first (#369)', () => {
+ const setup = (avenue: boolean) => {
+  const city = new City(48), sim = newState(1);
+  sim.day = 61; sim.money = 60000; sim.demand = { r: 0, c: 0, i: 0 };
+  sim.pop = 1200; sim.milestone = levelFor(1200);
+  sim.lastUpkeep = 1200; sim.lastIncome = 3000;
+  for (let x = 0; x < 48; x++) city.roads[24 * 48 + x] = avenue && x >= 34 ? 3 : 1;
+  city.place('powerplant', 2, 25, 1);
+  return { city, sim, factory: city.place('factory', 40, 25, 0, 0, { w: 2, d: 2, floors: 1 })! };
+ };
+ const next = (city: City, sim: ReturnType<typeof newState>, short?: number) => {
+  const a = analyze(city, sim);
+  if (short) a.food.noTruck.set(short, 500);
+  return edit(autoStep(city, sim, 'standard', a));
+ };
+ const near = (p: { x: number; y: number }, f: { x: number; y: number }) => Math.abs(p.x - f.x) + Math.abs(p.y - f.y) <= 12;
+ const isDepot = (e: Edit) => e.t === 'service' && e.kind === 'depot';
+ const isAvenue = (e: Edit) => e.t === 'road' && e.level === 3;
+ for (const avenue of [true, false]) {
+  const { city, sim } = setup(avenue), calm = next(city, sim);
+  assert.ok(!isDepot(calm) && !isAvenue(calm), `nothing short, got ${JSON.stringify(calm)}`);
+ }
+ const ready = setup(true), depot = next(ready.city, ready.sim, ready.factory.id);
+ assert.ok(depot.t === 'service' && depot.kind === 'depot' && near(depot.p, ready.factory), `got ${JSON.stringify(depot)}`);
+ const bare = setup(false), road = next(bare.city, bare.sim, bare.factory.id);
+ assert.ok(road.t === 'road' && road.level === 3 && (near(road.a, bare.factory) || near(road.b, bare.factory)), `got ${JSON.stringify(road)}`);
+ assert.ok(applyEdit(bare.city, bare.sim, road).ok);
+ const after = next(bare.city, bare.sim, bare.factory.id);
+ assert.ok(after.t === 'service' && after.kind === 'depot' && near(after.p, bare.factory), `then the depot, got ${JSON.stringify(after)}`);
+});
