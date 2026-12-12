@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Graphics } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
+import { shopLights, streetLamp } from '../src/night';
 import { Ambience, chimneyActive, MAX_SMOKE } from '../src/ambience';
 import { drawBuilding, LIGHTHOUSE_BEAM_COLOR, type Look } from '../src/art';
 import { project } from '../src/camera';
@@ -110,4 +111,64 @@ test('vehicle headlights point forward and rear lights swap sides on reversing',
   assert.equal(Math.sign(x),alongX===forward?-1:1);
  }
  g.destroy();
+});
+
+test('shop pools stay outside the two frontages through rotation, respect elevation and recycle on exit', () => {
+ const layer=new Container(), spill=shopLights(layer);
+ const b=new City(16).place('shop',3,4,1,2,{w:2,d:1,floors:1})!;
+ for(const facing of [0,1,2,3] as const){
+  spill.begin();spill.add(b,facing,12,1);spill.end();
+  const iso=project(facing),expected=[iso(4,5.22,12),iso(5.22,4.5,12)];
+  assert.equal(layer.children.length,2);
+  for(const [i,s] of layer.children.entries()){
+   assert.equal(s.visible,true);
+   assert.deepEqual({x:s.x,y:s.y},expected[i]);
+  }
+ }
+ const [front,side]=layer.children;
+ spill.begin();spill.add({...b,variant:0},0,0,.5);spill.end();
+ assert.ok(front.visible&&!side.visible);
+ assert.ok(front.alpha>0&&front.alpha<=.5);
+ spill.begin();spill.end();
+ assert.ok(!front.visible&&!side.visible);
+ spill.begin();spill.add(b,0,0,1);spill.end();
+ assert.equal(layer.children[0],front);
+ assert.equal(layer.children[1],side);
+ assert.ok(front.visible&&side.visible);
+ layer.destroy({children:true});
+});
+
+test('lamps share a smooth premultiplied stamp and drop the post at distant zoom', () => {
+ const g=new Graphics();
+ streetLamp(g,{x:12,y:16},false);
+ const pool=g.context.instructions[0];
+ assert.ok(pool.action==='texture');
+ assert.equal(g.context.instructions.length,1);
+ const {resource,width}=pool.data.image.source;
+ const px=resource as Uint8Array;
+ const row=Math.floor(width/2)*width;
+ let last=0;
+ for(let x=0;x<width/2;x++){
+  const i=(row+x)*4,a=px[i+3];
+  assert.ok(a>=last&&a-last<16);
+  assert.ok(px[i]<=a&&px[i+1]<=a&&px[i+2]<=a);
+  last=a;
+ }
+ assert.ok(last>250&&px[row*4+3]===0);
+ g.clear();
+ streetLamp(g,{x:12,y:16},true);
+ const stamps=g.context.instructions.flatMap(i=>i.action==='texture'?[i.data.image]:[]);
+ assert.equal(stamps.length,2);
+ assert.ok(stamps.every(t=>t===pool.data.image));
+ g.destroy();
+});
+
+test('occupied shop glow keeps the sign lit and a vacant shop leaves no night art', () => {
+ const b:Look={kind:'shop',id:5,w:2,d:2,floors:2,color:1,variant:2};
+ for(const vacant of [false,true]){
+  const art=drawBuilding({...b,vacant});
+  assert.equal(art.glow.context.instructions.some(i=>i.action==='texture'),!vacant);
+  assert.equal(art.glow.getLocalBounds().width===0,vacant);
+  for(const g of [art.g,art.glow,...art.flags])g.destroy();
+ }
 });

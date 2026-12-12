@@ -1,3 +1,4 @@
+import { shopLights } from './night';
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import { City, uniso, surfaceElev, type Building, type Point } from './core';
 import { project, orderBuildings, viewDepth, viewFootprint, type Camera } from './camera';
@@ -227,6 +228,7 @@ export function Scene(view:SceneView,actions:SceneActions){
  // Per-frame light: tint the daytime art, fade lit windows in by night, flutter bunting when zoomed in.
  let litShown=false;
  const xray=new XRay();
+ const spill=shopLights(view.lampLayer);
  // Utility poles (#275) are tall too, so they also sit in the building order. Each pole is drawn once into its own Graphics
  // (rebuilt only when the roads or the view direction change); an update just moves the visible ones into place. Left out from
  // far away, where the wires would only be noise.
@@ -285,7 +287,7 @@ export function Scene(view:SceneView,actions:SceneActions){
   const alpha=(i:number)=>view.underground.on&&'tram' in spots[i].m ? .15 : 1;
   for(let start=0,used=0;start<spots.length;used++){
    const i=spots[start].slot,opacity=alpha(start);
-   const g=moverPool[used]??(moverPool[used]=new Graphics());g.tint=view.tint;g.alpha=opacity;
+   const g=moverPool[used]??(moverPool[used]=new Graphics());g.tint=view.cars.tint;g.alpha=opacity;
    do{const {m}=spots[start++];if('tram' in m)drawSurfaceTransit(g,m,facing,view.night);else drawLifeWalker(g,m,projection,view.rain>.5);}
    while(start<spots.length&&spots[start].slot===i&&alpha(start)===opacity);
    const next=anchors[i]?.find(n=>n.parent===view.objects);
@@ -315,12 +317,19 @@ export function Scene(view:SceneView,actions:SceneActions){
   paintShadowLayer();
   for(const g of polesShown)g.tint=view.tint;
   // Wet ground (#276): roads and pavements darken toward a cool slate in the rain, the buildings keep their colours.
-  view.groundLayer.tint=view.rain>0?mix(view.tint,mul(view.tint,0x98a0b4),view.rain*.6):view.tint;view.cars.tint=view.tint;view.trainLayer.tint=view.tint;view.fx.tint=view.tint;view.lampLayer.alpha=view.night;view.festive.ground.tint=view.tint;view.festive.air.tint=view.tint;view.festive.glow.alpha=view.night;view.festive.glow.visible=view.night>0;
+  const pavement=mix(view.tint,mul(view.tint,0xbac2d1),view.night);
+  view.groundLayer.tint=view.rain>0?mix(pavement,mul(pavement,0x98a0b4),view.rain*.6):pavement;
+  view.cars.tint=brighten(view.tint,.22*view.night);
+  view.trainLayer.tint=view.cars.tint;
+  view.fx.tint=view.tint;
+  view.lampLayer.alpha=view.underground.on?0:view.night;
+  view.festive.ground.tint=view.tint;view.festive.air.tint=view.tint;view.festive.glow.alpha=view.night;view.festive.glow.visible=view.night>0;
   // A celebration's flash (#83) also brightens the bunting toward its daytime colour and sets it waving at every zoom.
   const flutter=view.camera.zoom>=.45||view.glow>0,rate=view.glow>0?7:2.2,now=ms/1000,flagTint=view.glow>0?brighten(view.tint,Math.min(1,view.glow)):view.tint;
   const swaying=view.growth.swayCount>0;
   const aim=view.underground.on?null:actions.xray(),k=xray.step(ms,view.reducedMotion.matches),facing=view.camera.facing??0;
   if(aim||xray.size){const seen=new Set<number>();for(const bd of view.ordered)seen.add(bd.id);xray.keep(seen);}
+  spill.begin();
   for(const bd of view.ordered){const s=view.sprites.get(bd.id);if(!s)continue;s.sprite.tint=view.tint;s.sprite.alpha=view.underground.on&&bd.kind!=='metrostation'?.12:1;
    const see=aim||xray.size?xray.of(bd.id,!!aim&&bd.id!==aim.skip&&hidesCell(shown(bd),aim.cell,facing,view.city.elev(bd.x,bd.y),view.city.elev(aim.cell.x,aim.cell.y)),k):1;s.sprite.alpha*=see;
    let grow=1,up=true;const t0=view.born.get(bd.id);
@@ -337,9 +346,15 @@ export function Scene(view:SceneView,actions:SceneActions){
     s.sprite.y=s.by+(base.y-s.by)*(1-s.sprite.scale.y);
    }
    if(swaying&&bd.kind==='tree'){const a=view.growth.lean(bd.id,ms);if(a||s.sprite.skew.x){s.sprite.skew.x=a;s.sprite.x=s.bx-Math.sin(a)*s.h;}}
-   const departing=view.cityMotion?.departing.get(bd.id);if(departing){const pose=demolishPose(ms-departing.t0,bd.kind,view.reducedMotion.matches);s.sprite.alpha*=pose.alpha;s.sprite.y=s.by+pose.sink*22;if(pose.fall){s.sprite.skew.x=pose.fall;s.sprite.x=s.bx-Math.sin(pose.fall)*s.h;}if(s.flag)s.flag.alpha*=pose.alpha;if(s.lit)s.lit.alpha*=pose.alpha;}
+   const departing=view.cityMotion?.departing.get(bd.id);if(departing){const pose=demolishPose(ms-departing.t0,bd.kind,view.reducedMotion.matches);s.sprite.alpha*=pose.alpha;s.sprite.y=s.by+pose.sink*22;if(pose.fall){s.sprite.skew.x=pose.fall;s.sprite.x=s.bx-Math.sin(pose.fall)*s.h;}if(s.flag)s.flag.alpha*=pose.alpha;}
    if(s.flag){s.flag.alpha=(view.underground.on&&bd.kind!=='metrostation'?.12:1)*see;s.flag.visible=up;s.flag.tint=flagTint;const f=flutter?((now*rate+bd.id*.37)|0)%2:0;if(s.flag.texture!==s.flags![f])s.flag.texture=s.flags![f];}
-   if(s.lit)s.lit.alpha=up?Math.max(view.night,view.glow)*(view.underground.on&&bd.kind!=='metrostation'?.12:1)*see:0;}
+   if(s.lit){
+    s.lit.alpha=up?Math.max(view.night,view.glow)*s.sprite.alpha:0;
+    if(view.night>0&&up&&!view.underground.on&&(bd.kind==='shop'||bd.kind==='mixed'))
+     spill.add(bd,facing,view.city.elev(bd.x,bd.y),s.sprite.alpha);
+   }
+  }
+  spill.end();
   for(const [id,previous]of old){const s=view.sprites.get(id);if(!s)continue;
    previous.sprite.tint=view.tint;previous.sprite.alpha=s.sprite.alpha;
    previous.sprite.position.set(previous.bx+s.sprite.x-s.bx,previous.by+s.sprite.y-s.by);previous.sprite.scale.copyFrom(s.sprite.scale);previous.sprite.skew.copyFrom(s.sprite.skew);

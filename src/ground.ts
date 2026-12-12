@@ -1,3 +1,4 @@
+import { streetLamp } from './night';
 import { Container, Graphics, Matrix, RenderTexture, Sprite, type Renderer } from 'pixi.js';
 import { CHUNK, SERVICE_KINDS, WATER, TERRACE_PX, iso as defaultIso, seeded, roadShape, rampSlope, surfaceElev, type City, type Point, type ServiceKind } from './core';
 import { project, viewDepth, visibleWalls, type Facing, type Project } from './camera';
@@ -134,12 +135,14 @@ function paintRoad(x:number,y:number,level:number,r:()=>number,detail:boolean){
   if(detail&&(x+y)%3===0){if(sh.alongX){if(!isRoad(x,y-1))tree(x+.5,y+.08);}else if(!isRoad(x-1,y))tree(x+.08,y+.5);}
   return;
  }
- // Street lamps every four tiles along the curb; their pools show at night.
- const lamp=(px:number,py:number)=>{const q=iso(px,py);lamps.ellipse(q.x,q.y,26,13).fill({color:0xffe2a0,alpha:.22});lamps.ellipse(q.x,q.y,13,6.5).fill({color:0xfff0c4,alpha:.35});};
- if(sh.alongX){if(!isRoad(x,y-1)&&x%4===0)lamp(x+.5,y+.2);if(!isRoad(x,y+1)&&x%4===2)lamp(x+.5,y+.8);}
- else{if(!isRoad(x-1,y)&&y%4===0)lamp(x+.2,y+.5);if(!isRoad(x+1,y)&&y%4===2)lamp(x+.8,y+.5);}
+ // Stagger the two curbs, avoiding utility poles (every third tile).
+ // Let the X street light the crossing instead of doubling up at a corner.
+ const crossing=approachesRoadCrossing(city,x,y,sh.alongX);
+ const lamp=(px:number,py:number)=>streetLamp(lamps,iso(px,py),detail);
+ if(sh.alongX){if(!isRoad(x,y-1)&&x%6===1)lamp(x+.5,y+.07);if(!isRoad(x,y+1)&&x%6===4)lamp(x+.5,y+.93);}
+ else if(!crossing){if(!isRoad(x-1,y)&&y%6===1)lamp(x+.07,y+.5);if(!isRoad(x+1,y)&&y%6===4)lamp(x+.93,y+.5);}
  const alongX=sh.alongX;
- if(approachesRoadCrossing(city,x,y,alongX)){for(let k=0;k<4;k++){const t=.08+k*.24;alongX?quad(ground,x+.2,y+t,x+.8,y+t+.13,0xfdfbf5):quad(ground,x+t,y+.2,x+t+.13,y+.8,0xfdfbf5);}return;}
+ if(crossing){for(let k=0;k<4;k++){const t=.08+k*.24;alongX?quad(ground,x+.2,y+t,x+.8,y+t+.13,0xfdfbf5):quad(ground,x+t,y+.2,x+t+.13,y+.8,0xfdfbf5);}return;}
  // Centre dashes: mid-tile on a single lane, on the seam between lanes on a wide road.
  const lane=(dx:number,dy:number)=>{if(!isRoad(x+dx,y+dy))return false;const s=roadShape(city,x+dx,y+dy);return !s.cross&&(alongX?s.alongX:s.alongY);};
  const before=alongX?lane(0,-1):lane(-1,0),after=alongX?lane(0,1):lane(1,0);

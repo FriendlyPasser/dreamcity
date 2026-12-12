@@ -14,13 +14,13 @@ export function dateLabel(day: number) { return zh`建城第 ${Math.floor(day/36
 export const DAY_SECONDS = 150;
 const mixc = (a: number, b: number, t: number) => { const m = (s: number) => Math.round(((a>>s)&255)*(1-t)+((b>>s)&255)*t); return m(16)<<16|m(8)<<8|m(0); };
 // t: time of day 0..1 (0 = midnight, .5 = noon). night: 0 by day, 1 deep night; tint multiplies the scene.
-// About 55% of the cycle is full day and 30% full night. Dusk and dawn pass through a warm peach; night is a soft lavender, never black.
+// About 55% of the cycle is full day and 30% full night. Dusk and dawn pass through a warm peach; moonlight favours blue over violet, keeping the green channel clear.
 const smooth = (a: number, b: number, v: number) => { const k = Math.max(0, Math.min(1, (v-a)/(b-a))); return k*k*(3-2*k); };
 export function daylight(t: number) {
  t = ((t%1)+1)%1;
  const sun = -Math.cos(t*Math.PI*2); // -1 midnight … 1 noon
  const night = smooth(-.2, -.6, sun), dusk = Math.max(0, 1-Math.abs(sun+.18)/.3);
- let tint = mixc(0xffffff, 0x7d78bd, night*.8);
+ let tint = mixc(0xffffff, 0x466a9e, night);
  tint = mixc(tint, 0xffc39e, dusk*.5*(1-night*.7));
  return { night, dusk, tint };
 }
