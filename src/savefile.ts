@@ -98,6 +98,8 @@
 // 65  Fixed workplaces and moves within the city (#355): optional city.workplaces (each home's jobs by workplace) and
 //     movedWithin in sim.popFlow, sim.yearFlow and the year reports. Older saves start at 0 and assign jobs once on load.
 // 66  Public workplaces (#357): new job buckets; discard the old commute cache, keep fixed private workplaces.
+// 69  Freight depots' trucks (#369): a truck a depot lent to a workshop or tech park keeps the depot's id. Older saves have none
+//     on the road, so every depot's trucks start at the depot.
 // To add a field: bump SAVE_VERSION, add MIGRATIONS[old] that fills it for older saves without inventing
 // data, and check it in checkSim. Every load (slot, file, safety) goes through readSave, so there is one entry point.
 import { zh } from './i18n';
@@ -139,7 +141,7 @@ function dropWishes(s: Raw): Raw {
  for (const key of ['wishes', 'wishSeq', 'wishRng', 'wishNext', 'wishDeclined', 'wishOnce']) delete clean[key];
  return clean;
 }
-export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 68;
+export const SAVE_FORMAT = 'dreamcity-save', SAVE_VERSION = 69;
 // gateFix: the save predates city gates (#53); loadCity links its roads to the map edge.
 export type SaveGame = { city: CityData; sim: SimState; savedAt: number; gateFix?: boolean };
 export type StoredSave = { format: typeof SAVE_FORMAT; version: number; savedAt: number; city: CityData; sim: SimState };
@@ -165,7 +167,7 @@ export function versionOf(raw: unknown): number {
  return corrupt(zh('缺少城市或模拟数据'));
 }
 // A step either patches the save or just advances the version, as listed above.
-const VERSION_ONLY = new Set([6, 7, 8, 11, 13, 14, 15, 20, 30, 34, 38, 39, 41, 48, 49, 50, 52, 54, 55, 57]);
+const VERSION_ONLY = new Set([6, 7, 8, 11, 13, 14, 15, 20, 30, 34, 38, 39, 41, 48, 49, 50, 52, 54, 55, 57, 68]);
 // Fleets (#369): raw material on the road arrives the day an older save loads, every fleet starts at home and no goods wait
 // at the processors or on the shops' shelves. Version 66 trucks carry one commodity and amount; version 67 trucks a cargo of several.
 function deliverRawTrucks(sim: Raw): Raw {
@@ -577,20 +579,23 @@ function checkRawFreight(raw: unknown, size: number): RawFreightState {
  };
  const nextId = raw.nextId as number, truckIds = new Set<number>();
  const trucks = raw.trucks.map((value: unknown): RawTruck => {
-  // Portable files store each truck as a compact row. Slot saves keep the simulation's object format.
-  const row = Array.isArray(value) && value.length === 6
-   ? { id: value[0], factory: value[1], cargo: value[2], position: value[3], path: value[4], leg: value[5] }
+  // Portable files store each truck as a compact row, with the depot last for a lent truck. Slot saves keep the simulation's
+  // object format.
+  const row = Array.isArray(value) && (value.length === 6 || value.length === 7)
+   ? { id: value[0], factory: value[1], cargo: value[2], position: value[3], path: value[4], leg: value[5], ...(value.length === 7 ? { depot: value[6] } : {}) }
    : value;
   if (!isObj(row) || !int(row.id, 1, nextId-1) || !int(row.factory, 1, 2**31-1) || !isObj(row.cargo)) return bad();
-  const { position, leg } = row, id = row.id as number, cargo = materialsOf(row.cargo);
+  const { position, leg, depot } = row, id = row.id as number, cargo = materialsOf(row.cargo);
   const path = row.path instanceof Uint8Array ? unpackTruckPath(row.path, size) : row.path;
-  // A truck on its way back is empty; every other truck has a cargo.
-  if (truckIds.has(id) || typeof leg !== 'string' || !Object.hasOwn(LEGS, leg) || !Object.keys(cargo).length !== (leg === 'back') ||
+  // A truck on its way back or on loan to a processor is empty; every other truck has a cargo. Only a lent truck has a depot,
+  // and a truck from outside is never lent.
+  if (truckIds.has(id) || typeof leg !== 'string' || !Object.hasOwn(LEGS, leg) || !Object.keys(cargo).length !== !LEGS[leg as Leg].to ||
+   (depot === undefined ? leg === 'lend' : !int(depot, 1, 2**31-1) || !LEGS[leg as Leg].fleet) ||
    !Array.isArray(path) || !path.length || path.length > tiles ||
    !path.every((tile, i) => int(tile, 0, tiles-1) && (!i || Math.abs(tile%size-path[i-1]%size)+Math.abs(Math.floor(tile/size)-Math.floor(path[i-1]/size)) === 1)) ||
    typeof position !== 'number' || !Number.isFinite(position) || position < 0 || position > path.length-1) return bad();
   truckIds.add(id);
-  return { id, factory: row.factory as number, cargo, path, position, leg: leg as Leg };
+  return { id, factory: row.factory as number, ...(depot === undefined ? {} : { depot: depot as number }), cargo, path, position, leg: leg as Leg };
  });
  const heldAt = (rows: unknown[]) => {
   const factories = new Set<number>();
@@ -897,7 +902,7 @@ function fromBase64(s: string) { const t = atob(s), u = new Uint8Array(t.length)
 // SAVE_VERSION is unchanged and older games simply ignore it.
 export function encodeSaveFile(g: SaveGame, album?: AlbumPhoto[]): string {
  const out = toStored(g), size = g.city.size ?? LEGACY_SIZE, freight = g.sim.rawFreight;
- const trucks = freight.trucks.map(t => [t.id, t.factory, t.cargo, t.position, packTruckPath(t.path, size), t.leg]);
+ const trucks = freight.trucks.map(t => [t.id, t.factory, t.cargo, t.position, packTruckPath(t.path, size), t.leg, ...(t.depot === undefined ? [] : [t.depot])]);
  const payload = { ...out, sim: { ...out.sim, rawFreight: { ...freight, trucks } }, ...(album?.length ? { album } : {}) };
  return JSON.stringify(payload, (_k, v) => v instanceof Uint8Array ? { [B64]: toBase64(v) } : v === Infinity ? { [INF]: true } : v);
 }
