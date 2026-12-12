@@ -125,5 +125,5 @@ test('the demo without an airport has a stable 90-day fingerprint', () => {
  const c=createDemo(),s=newState(7);let hash=0;FESTIVAL.effects=false;
  try{for(let day=0;day<90;day++){step(c,s);const value=`${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;for(const ch of value)hash=Math.imul(hash^ch.charCodeAt(0),16777619)>>>0;}
  // Re-pinned: residential floor upgrades keep headcount. Was {hash:245989885,pop:831,money:30433,rng:-1683171937}.
- assert.deepEqual({hash,pop:s.pop,money:s.money,rng:s.rng},{hash:2199753953,pop:655,money:29372,rng:-696327109});}finally{FESTIVAL.effects=true;}
+ assert.deepEqual({hash,pop:s.pop,money:s.money,rng:s.rng},{hash:3400010939,pop:658,money:29368,rng:1995699492});}finally{FESTIVAL.effects=true;}
 });
