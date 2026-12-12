@@ -286,6 +286,21 @@ function loadTrucks(stops: Stop[], trucks: number) {
 }
 const listOf = <K, V>(map: Map<K, V[]>, key: K) => { let list = map.get(key); if (!list) map.set(key, list = []); return list; };
 
+// Per processor, the work its trucks left undone today: raw material it lacked while its network left local raw material at
+// the sites, and goods its network would have taken that stayed with it because its trucks were out.
+export function truckShortfall(bal: Chains<ChainBalance>) {
+ const raw = new Map<number, number>(), goods = new Map<number, number>();
+ for (const { id: chain } of CHAINS) {
+  const b = bal[chain];
+  for (const id of b.made.keys()) {
+   const g = b.groups[b.group.get(id)!], proc = b.role.get(id)?.proc ?? 0, ready = (b.share.get(id) ?? 1)*proc;
+   if (ready < proc-1e-6 && g.raw-Math.min(g.raw, g.hauled) > 1) raw.set(id, (raw.get(id) ?? 0)+proc-ready);
+  }
+  for (const [id, left] of b.noTruck) if (left > 1) goods.set(id, (goods.get(id) ?? 0)+left);
+ }
+ return { raw, goods };
+}
+
 export function sendRaw(city: City, received: ReturnType<typeof receiveRaw>, firstId: number, bal: Chains<ChainBalance>, access: Int32Array, comp: Int32Array, ports: ReturnType<typeof freightPortRoutes>, traffic?: Float32Array): RawFreightState {
  const trucks = received.trucks, idle = new Map(received.fleet.idle), roads = new Map<number, number>();
  let nextId = firstId;
