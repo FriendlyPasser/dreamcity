@@ -1,4 +1,3 @@
-import { CHAINS } from '../src/chains';
 import { createNew } from '../src/terrain';
 import { newState, step, utilitySupply, serviceBudget, census, computeDemand, type Analysis, type SimState } from '../src/sim';
 import { spawn } from 'node:child_process';
@@ -10,6 +9,7 @@ import { MILESTONES, canUse, levelFor, type Unlock } from '../src/progress';
 import { createChallenge, startChallenge, challengeById, CHALLENGES, type ChallengeId } from '../src/challenges';
 import { housesPeople, ZONE_OF, occOf, uses, type City, type Preset, type ServiceKind } from '../src/core';
 import { collectProblems, summarizeProblems } from '../src/inspect';
+import { truckShortfall } from '../src/rawfreight';
 
 export const EXEMPT_STALLS = ['资金不足', '挑战规则不允许', '等待生长'];
 const UNLOCKS = [...new Set(MILESTONES.flatMap(m => m.unlocks))] as Unlock[];
@@ -174,19 +174,10 @@ export function snapshotMood(city: City, a: Analysis | undefined) {
  return { abandoned, cover, text: `空置 ${abandoned} 覆盖 ${coverText} 座 ${haveText}${needsText}${polText}` };
 }
 
-// A processor is short of trucks on a day when its raw material fell short while its network left local raw material unhauled,
-// or when goods its network would have taken stayed with it because its trucks were out.
+// A processor is short of trucks on a day when its trucks left work undone (truckShortfall).
 function shortOfTrucks(a: Analysis) {
- const raw = new Set<number>(), goods = new Set<number>();
- for (const { id: chain } of CHAINS) {
-  const bal = a[chain];
-  for (const id of bal.made.keys()) {
-   const g = bal.groups[bal.group.get(id)!], proc = bal.role.get(id)?.proc ?? 0, ready = (bal.share.get(id) ?? 1)*proc;
-   if (ready < proc-1e-6 && g.raw-Math.min(g.raw, g.hauled) > 1) raw.add(id);
-  }
-  for (const [id, left] of bal.noTruck) if (left > 1) goods.add(id);
- }
- return { all: new Set([...raw, ...goods]), goods };
+ const { raw, goods } = truckShortfall(a);
+ return { all: new Set([...raw.keys(), ...goods.keys()]), goods: new Set(goods.keys()) };
 }
 export function autoplay(city: City, sim: SimState, map: string, days: number, strategy: AutoBuildStrategy = 'standard', seed = 1): AutoplayReport {
  const usage: Record<string, number> = {}, stalls: Stall[] = [], quarters: string[] = [], failures: string[] = [];

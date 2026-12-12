@@ -122,7 +122,7 @@ test('v50 and v51 migrations start a separate transit sample and current saves r
  const stored = toStored({ city: city.serialize(), sim, savedAt: 0 });
  const { transitDays, ridersSum, boardingsSum, fareIncomeSum: _income, fareSubsidySum: _subsidy, ...oldBook } = stored.sim.book;
  assert.ok(transitDays > 0 && ridersSum > 0 && Object.keys(boardingsSum).length > 0);
- assert.equal(SAVE_VERSION, 68);
+ assert.equal(SAVE_VERSION, 69);
  assert.deepEqual(decodeSaveFile(encodeSaveFile(stored)).sim.book, sim.book);
  assert.deepEqual(readSave({ ...stored, version: 61, sim: { ...stored.sim, book: { ...oldBook, transitDays, ridersSum, boardingsSum } } }).sim.book, sim.book);
  for (const version of [50, 51]) {
