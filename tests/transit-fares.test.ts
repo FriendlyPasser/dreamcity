@@ -122,7 +122,7 @@ test('v50 and v51 migrations start a separate transit sample and current saves r
  const stored = toStored({ city: city.serialize(), sim, savedAt: 0 });
  const { transitDays, ridersSum, boardingsSum, fareIncomeSum: _income, fareSubsidySum: _subsidy, ...oldBook } = stored.sim.book;
  assert.ok(transitDays > 0 && ridersSum > 0 && Object.keys(boardingsSum).length > 0);
- assert.equal(SAVE_VERSION, 67);
+ assert.equal(SAVE_VERSION, 68);
  assert.deepEqual(decodeSaveFile(encodeSaveFile(stored)).sim.book, sim.book);
  assert.deepEqual(readSave({ ...stored, version: 61, sim: { ...stored.sim, book: { ...oldBook, transitDays, ridersSum, boardingsSum } } }).sim.book, sim.book);
  for (const version of [50, 51]) {
@@ -152,12 +152,14 @@ test('bus discounts raise poor riders’ savings by reducing their daily share o
   return { city, a };
  });
  const [full, half, free] = samples;
- const id = full.city.at(18, 73)!.id, home = full.a.econ.homes.get(id)!, discounted = half.a.econ.homes.get(id)!;
- assert.ok(discounted.transitSpend > 0 && discounted.transitSpend < home.transitSpend);
- assert.ok(samples.every(({ a }) => {
-  const priced = a.econ.homes.get(id)!;
-  return priced.income === home.income && priced.tax === home.tax && priced.spend === home.spend;
- }), 'fixture has a poor rider with other household finances unchanged');
+ const id = [...full.a.econ.homes].find(([id, home]) => {
+  const discounted = half.a.econ.homes.get(id)!;
+  return discounted.transitSpend > 0 && discounted.transitSpend < home.transitSpend && samples.every(({ a }) => {
+   const priced = a.econ.homes.get(id)!;
+   return priced.income === home.income && priced.tax === home.tax && priced.spend === home.spend;
+  });
+ })?.[0];
+ assert.ok(id !== undefined, 'fixture has a poor rider with other household finances unchanged');
  assert.ok(free.city.savingsOf(id) > half.city.savingsOf(id));
  assert.ok(half.city.savingsOf(id) > full.city.savingsOf(id));
 });

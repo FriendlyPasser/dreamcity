@@ -275,9 +275,10 @@ test('recycled wood and parts enter balances on their own component, including a
  assert.equal(a.daily.role.get(recycler.id)!.raw, amount*GARBAGE.wood);
  assert.equal(a.appl.role.get(recycler.id)!.raw, amount*GARBAGE.parts);
  assert.equal(a.daily.stats.raw, amount*GARBAGE.wood); assert.equal(a.appl.stats.raw, amount*GARBAGE.parts);
- assert.equal(a.daily.stats.local+a.appl.stats.local, 0); assert.equal(a.appl.stats.rawIn, 0);
+ const made = (m: Map<number, number>) => [...m.values()].reduce((sum, v) => sum+v, 0);
+ assert.equal(made(a.daily.made)+made(a.appl.made), 0); assert.equal(a.appl.stats.rawIn, 0);
  let wood = 0, parts = 0;
- for (let day = 0; day < 6; day++) { const s = step(city, sim).analysis; wood += s.daily.stats.local; parts += s.appl.stats.local; }
+ for (let day = 0; day < 6; day++) { const s = step(city, sim).analysis; wood += made(s.daily.made); parts += made(s.appl.made); }
  assert.ok(wood > 0 && parts > 0, 'the fleets bring recycled wood and parts home');
  const detached = city.place('recycler', 40, 40)!; assert.ok(!a.appl.role.has(detached.id));
  const data = city.serialize(), replay = City.from(data), control = City.from(data), state = structuredClone(sim);
@@ -317,7 +318,7 @@ test('recycled wood supplements workshops without replacing all food production 
  assert.equal(closed.daily.stats.proc, after.food.stats.proc+after.daily.stats.proc);
  assert.equal(closed.daily.stats.local, 0);
  let wood = 0;
- for (let day = 0; day < 4; day++) wood += step(city, sim).analysis.daily.stats.local;
+ for (let day = 0; day < 4; day++) for (const v of step(city, sim).analysis.daily.made.values()) wood += v;
  assert.ok(wood > 0);
 });
 
@@ -351,7 +352,7 @@ test('v41–43 migration fills garbage defaults and historical budgets; v44 vali
  const { city, sim, home, station, landfill } = waste(); home.trash = 12; station.store = 30; landfill.fill = 55; sim.sorting = true;
  sim.day = 29; step(city, sim);
  const game = () => ({ city: city.serialize(), sim, savedAt: 1 });
- assert.equal(SAVE_VERSION, 67); const back = decodeSaveFile(encodeSaveFile(game())); assert.deepEqual(back.city, game().city); assert.equal(back.sim.sorting, true);
+ assert.equal(SAVE_VERSION, 68); const back = decodeSaveFile(encodeSaveFile(game())); assert.deepEqual(back.city, game().city); assert.equal(back.sim.sorting, true);
  const old = structuredClone(toStored(game())); old.version = 41; delete (old.sim as Partial<typeof sim>).sorting; delete (old.sim.budgets as Partial<typeof sim.budgets>).garbage;
  for (const b of old.city.buildings) { delete b.trash; delete b.store; delete b.recyclable; delete b.fill; }
  for (const p of old.sim.history) if (p.detail) delete (p.detail.svc as Partial<typeof p.detail.svc>).garbage;

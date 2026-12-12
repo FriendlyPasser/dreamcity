@@ -12,7 +12,16 @@ import { artKey } from '../src/art';
 import { planeVisit, Vehicles } from '../src/vehicles';
 import { FESTIVAL } from '../src/festivals';
 import { ledgerReport } from '../src/ledger';
+import { FLEET } from '../src/rawfreight';
+import type { SimState } from '../src/sim';
 
+// A full load of appliances from each lab a step from its gate (a road tile at the map edge), so it is sold out of town today;
+// with none, no load reaches a gate today.
+const loaded = (s: SimState, ...loads: [lab: number, gate: number][]) => {
+ const trucks = loads.map(([factory, gate], i) => ({ id: s.rawFreight.nextId+i, factory, cargo: { appl: FLEET.load }, path: [gate], position: 0, leg: 'export' as const }));
+ s.rawFreight.trucks = [...s.rawFreight.trucks.filter(t => t.leg !== 'export'), ...trucks];
+ s.rawFreight.nextId += loads.length;
+};
 function town() {
  const c = new City(64), s = newState(9); s.milestone = 8; s.money = 1e6;
  for (let x = 0; x < 64; x++) c.roads[20*64+x] = 1;
@@ -54,7 +63,7 @@ test('airport is the largest tourist arrival source, larger than station-only, n
 test('air export is a bounded premium on actual local exports, never duplicated or applied to other networks', () => {
  const { c, s } = town(), lab = c.place('lab', 30, 21)!;
  for (const x of [30, 32, 34]) c.place('home', x, 18, 0, 0, { w: 2, d: 2, floors: 2 });
- seedRawSupplies(c, s);
+ seedRawSupplies(c, s); loaded(s, [lab.id, 20*64]);
  const base = analyze(c, s); assert.ok(base.appl.stats.exported > AIRPORT.cargo);
  assert.equal(airportAir(c, base.appl).amount, 0);
  c.place('airport', 8, 21); const a = analyze(c, s), air = airportAir(c, a.appl);
@@ -63,7 +72,9 @@ test('air export is a bounded premium on actual local exports, never duplicated 
  assert.ok(Math.abs(a.trade.exports-base.trade.exports-air.premium) < 1e-9);
  assert.ok(Math.abs(a.econ.firms.get(lab.id)!.turnover-base.econ.firms.get(lab.id)!.turnover-air.premium) < 1e-9);
  assert.ok(a.econ.stats.taxB > base.econ.stats.taxB);
- lab.occ=.1;const small=analyze(c,s);assert.ok(airportAir(c,small.appl).amount>0);assert.equal(airportAir(c,small.appl).amount,small.appl.stats.exported);
+ loaded(s); const waiting = analyze(c, s);
+ assert.equal(waiting.appl.stats.exported, 0, 'no load reaches the gate today'); assert.equal(airportAir(c, waiting.appl).amount, 0);
+ loaded(s, [lab.id, 20*64]);
  for(let x=8;x<14;x++)c.roads[20*64+x]=0;
  assert.equal(airportAir(c, analyze(c, s).appl).amount, 0);
  const empty = town(); empty.c.place('airport', 8, 21); assert.equal(airportAir(empty.c, analyze(empty.c, empty.s).appl).amount, 0);
@@ -75,7 +86,7 @@ test('air export uses a direct frontage, not a separate network near the back co
  const front = c.place('lab', 30, 28)!, back = c.place('lab', 1, 21)!;
  for (const x of [30, 32, 34]) c.place('home', x, 25, 0, 0, { w: 2, d: 2, floors: 2 });
  for (const x of [1, 3, 5]) c.place('home', x, 18, 0, 0, { w: 2, d: 2, floors: 2 });
- seedRawSupplies(c, s);
+ seedRawSupplies(c, s); loaded(s, [front.id, 27*64], [back.id, 20*64]);
  const before = analyze(c, s);
  c.place('airport', 8, 21);
  const a = analyze(c, s), air = airportAir(c, a.appl), frontGroup = a.appl.groups[a.appl.group.get(front.id)!], backGroup = a.appl.groups[a.appl.group.get(back.id)!];
@@ -83,7 +94,7 @@ test('air export uses a direct frontage, not a separate network near the back co
  assert.equal(air.group, frontGroup); assert.equal(air.amount, AIRPORT.cargo);
  assert.ok(Math.abs(a.econ.firms.get(front.id)!.turnover-before.econ.firms.get(front.id)!.turnover-air.premium) < 1e-9);
  assert.equal(a.econ.firms.get(back.id)!.turnover, before.econ.firms.get(back.id)!.turnover);
- front.occ = 0;
+ front.occ = 0; loaded(s, [back.id, 20*64]);
  const empty = analyze(c, s); assert.ok(empty.appl.stats.exported > 0); assert.equal(airportAir(c, empty.appl).amount, 0);
  for (let x = 8; x < 14; x++) c.roads[27*64+x] = 0;
  assert.equal(airportAir(c, analyze(c, s).appl).amount, 0);
@@ -91,7 +102,7 @@ test('air export uses a direct frontage, not a separate network near the back co
 test('airport saves migrate 38 and 39 to 40, round trip, reject duplicate and rectangular lots; card and ledger show numbers', () => {
  const { c, s } = town(), b = c.place('airport', 8, 21)!;
  const game = { city: c.serialize(), sim: s, savedAt: 1 }, raw = toStored(game);
- assert.equal(SAVE_VERSION, 67); assert.equal(decodeSaveFile(encodeSaveFile(game)).city.buildings[0].kind, 'airport');
+ assert.equal(SAVE_VERSION, 68); assert.equal(decodeSaveFile(encodeSaveFile(game)).city.buildings[0].kind, 'airport');
  for(const version of [38,39]){const old=structuredClone(raw);old.version=version;old.city.buildings=[];assert.equal(toStored(readSave(old)).version,SAVE_VERSION);}
  const bad=structuredClone(raw);bad.city.buildings[0].w=5;assert.throws(()=>readSave(bad),/占地无效/);
  const dup=structuredClone(raw);dup.city.buildings.push({...dup.city.buildings[0],id:500,x:30});assert.throws(()=>readSave(dup),/每座城市只能有一座/);
@@ -114,5 +125,5 @@ test('the demo without an airport has a stable 90-day fingerprint', () => {
  const c=createDemo(),s=newState(7);let hash=0;FESTIVAL.effects=false;
  try{for(let day=0;day<90;day++){step(c,s);const value=`${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;for(const ch of value)hash=Math.imul(hash^ch.charCodeAt(0),16777619)>>>0;}
  // Re-pinned: residential floor upgrades keep headcount. Was {hash:245989885,pop:831,money:30433,rng:-1683171937}.
- assert.deepEqual({hash,pop:s.pop,money:s.money,rng:s.rng},{hash:1237736536,pop:630,money:29436,rng:-1017768807});}finally{FESTIVAL.effects=true;}
+ assert.deepEqual({hash,pop:s.pop,money:s.money,rng:s.rng},{hash:3400010939,pop:658,money:29368,rng:1995699492});}finally{FESTIVAL.effects=true;}
 });

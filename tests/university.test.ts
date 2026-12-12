@@ -40,13 +40,13 @@ test('university: bounded 20% tech output, no bonus without campus or when its f
  c.place('home', 12, 18, 0, 0, { w: 2, d: 2, floors: 12 })!.edu = 1;
  seedRawSupplies(c, s);
  const before = analyze(c, s).appl, capacity = before.role.get(lab.id)!.proc;
- assert.ok(before.stats.local > 0);
+ assert.ok(before.made.get(lab.id)! > 0);
  const campus = c.place('university', 4, 21)!;
  assert.equal(workingUniversity(c)?.id, campus.id);
  seedRawSupplies(c, s);
  const after = analyze(c, s).appl;
  assert.equal(after.role.get(lab.id)!.proc, capacity*(1+UNIVERSITY.output));
- assert.ok(after.stats.local > before.stats.local);
+ assert.ok(after.made.get(lab.id)! > before.made.get(lab.id)!);
  for (let x = 4; x < 8; x++) c.roads[20*c.size+x] = 0;
  assert.equal(workingUniversity(c), undefined);
  assert.equal(analyze(c, s).appl.role.get(lab.id)!.proc, capacity);
@@ -67,7 +67,7 @@ test('university absent: the demo has a stable daily fingerprint', () => {
    for (const ch of value) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
   }
   // Re-pinned: residential floor upgrades keep headcount (new rooms fill via newcomers). Was { hash: 245989885, pop: 831, money: 30433, rng: -1683171937 }.
-  assert.deepEqual({ hash, pop: s.pop, money: s.money, rng: s.rng }, { hash: 1237736536, pop: 630, money: 29436, rng: -1017768807 });
+  assert.deepEqual({ hash, pop: s.pop, money: s.money, rng: s.rng }, { hash: 3400010939, pop: 658, money: 29368, rng: 1995699492 });
  } finally { FESTIVAL.effects = true; }
 });
 test('university: local shop custom falls linearly, outside ten tiles and disconnected campus unchanged', () => {
@@ -90,7 +90,7 @@ test('university: local shop custom falls linearly, outside ten tiles and discon
 });
 test('university: save round trip, version-only 38 migration, malformed footprint and duplicate rejected', () => {
  const { c, s } = street(); c.place('university', 4, 21);
- const game = { city: c.serialize(), sim: s, savedAt: 1 }, stored = toStored(game); assert.equal(SAVE_VERSION, 67);
+ const game = { city: c.serialize(), sim: s, savedAt: 1 }, stored = toStored(game); assert.equal(SAVE_VERSION, 68);
  const saved = decodeSaveFile(encodeSaveFile(game));
  assert.equal(saved.city.buildings[0].kind, 'university'); assert.equal(saved.city.buildings[0].w, 4);
  const old = structuredClone(stored); old.version = 38; old.city.buildings = [];

@@ -9,6 +9,7 @@ import { industryDistrict } from '../src/balance';
 import { industryRows, shortfalls, worstShort, tradeByChain, CHAIN_LAYER, STAGES } from '../src/industry';
 import { CHAINS, DAILY_CHAIN, APPL_CHAIN, tradeNets } from '../src/chains';
 import { AIRPORT } from '../src/airport';
+import { FLEET } from '../src/rawfreight';
 import { FOOD_CHAIN } from '../src/food';
 import { inspectBuilding, sourceRows } from '../src/inspect';
 import { readSave, toStored, migrate, SAVE_VERSION } from '../src/savefile';
@@ -140,13 +141,17 @@ test('building cards: a home says what it wants and gets; a shop where its goods
  assert.ok(row(shopImp, '上月营业额') && row(shopImp, '上月利润'));
  assert.match(row(shopImp, '货从哪里来')!, /食品 城外；家具杂货 城外/);
  assert.match(row(shopSelf, '货从哪里来')!, /^食品 本地[^；]*；家具杂货 本地[^；]*；电器 本地/);
- const orderingMill = byKind(self.city, 'factory').find(b => self.a.food.orders.has(b.id) && self.a.daily.orders.has(b.id));
+ const millOrdering = () => byKind(self.city, 'factory').find(b => self.a.food.orders.has(b.id) && self.a.daily.orders.has(b.id));
+ for (let d = 0; d < 20 && !millOrdering(); d++) self.a = step(self.city, self.sim).analysis;
+ const orderingMill = millOrdering();
  assert.ok(orderingMill);
  const mill = inspectBuilding(self.city, self.sim, self.a, orderingMill).books;
  assert.match(row(mill, '原料从哪里来')!, /作物 .*；木材 /); assert.match(row(mill, '货卖到哪里')!, /食品 本城商店/);
  const forest = inspectBuilding(self.city, self.sim, self.a, byKind(self.city, 'forest')[0]).books;
  assert.match(row(forest, '货卖到哪里')!, /^木材 本城工坊/);
- const early = run('self', 20), lab = sourceRows(early.a, byKind(early.city, 'lab').find(b => early.a.appl.orders.has(b.id))!.id);
+ const early = run('self', 20), labOrdering = () => byKind(early.city, 'lab').find(b => early.a.appl.orders.has(b.id));
+ for (let d = 0; d < 20 && !labOrdering(); d++) early.a = step(early.city, early.sim).analysis;
+ const lab = sourceRows(early.a, labOrdering()!.id);
  assert.equal(row(lab, '原料从哪里来'), '零件 城外');
  // A home has no source rows.
  assert.deepEqual(sourceRows(self.a, byKind(self.city, 'highrise')[0].id), []);
@@ -182,10 +187,12 @@ test('finance drawer: trade by commodity adds up to the day\'s trade, at each ne
 test('finance drawer: airport premium belongs to daily appliance exports and agrees with the monthly books', () => {
  const city = new City(64), sim = newState(9);
  for (let x = 0; x < 64; x++) city.roads[20*64+x] = 1;
- city.place('lab', 30, 21); city.place('home', 30, 18, 0, 0, { w: 2, d: 2, floors: 2 });
+ const lab = city.place('lab', 30, 21)!; city.place('home', 30, 18, 0, 0, { w: 2, d: 2, floors: 2 });
  const airport = city.place('airport', 8, 21)!;
  city.place('home', 12, 18, 0, 0, { w: 2, d: 2, floors: 12 });
  seedRawSupplies(city, sim);
+ // A full load of appliances a step from the gate, so it is sold out of town today.
+ sim.rawFreight.trucks.push({ id: sim.rawFreight.nextId++, factory: lab.id, cargo: { appl: FLEET.load }, path: [20*64], position: 0, leg: 'export' });
  sim.day = 29; const a = step(city, sim).analysis;
  const ordinary = tradeByChain(input(a, sim)), premium = a.trade.exports-tradeNets(a).exports;
  const rows = tradeByChain(input(a, sim), { appl: premium });
