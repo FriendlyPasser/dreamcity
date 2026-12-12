@@ -201,6 +201,16 @@ test('exports count the day the truck reaches the city gate', () => {
  }
 });
 
+test('a preview shows what the next day brings to the shelves and the gate, and changes nothing', () => {
+ const { city, state } = street(50);
+ for (let day = 0; day < 30; day++) {
+  const before = structuredClone(state.rawFreight), preview = analyze(city, state).food.stats;
+  assert.deepEqual(state.rawFreight, before);
+  const next = step(city, state).analysis.food.stats;
+  assert.deepEqual([preview.local, preview.sold, preview.exported], [next.local, next.sold, next.exported], `day ${day}`);
+ }
+});
+
 test('a delivery truck cut off from its shop brings its goods back to the workshop', () => {
  const { city, state, row, factory } = street(50);
  let truck: RawTruck | undefined;
@@ -210,10 +220,11 @@ test('a delivery truck cut off from its shop brings its goods back to the worksh
  }
  assert.ok(truck, 'a delivery is on the road');
  const at = truck.path[Math.floor(truck.position)]%city.size, stored = goodsAt(state, factory.id), shelved = shelfOf(state, factory.id);
+ const onRoad = toShops(state, factory.id);
  city.roads[row+at+2] = 0;
  const food = step(city, state).analysis.food, loaded = food.shipped.get(factory.id);
- assert.ok(!state.rawFreight.trucks.some(t => t.id === truck.id), 'the trip is dropped');
- const expected = stored+(truck.cargo.food ?? 0)+(food.made.get(factory.id) ?? 0)-(loaded?.shops ?? 0)-(loaded?.gate ?? 0);
+ assert.ok(!state.rawFreight.trucks.some(t => onRoad.some(o => o.id === t.id)), 'every trip to the shop is dropped');
+ const expected = stored+onRoad.reduce((sum, t) => sum+(t.cargo.food ?? 0), 0)+(food.made.get(factory.id) ?? 0)-(loaded?.shops ?? 0)-(loaded?.gate ?? 0);
  assert.ok(Math.abs(goodsAt(state, factory.id)-expected) < 1e-6, `${goodsAt(state, factory.id)} in store, expected ${expected}`);
  assert.equal(shelfOf(state, factory.id), shelved, 'none of it reaches the shelves');
 });
@@ -266,7 +277,7 @@ test('local raw material the fleet cannot fetch is bought from outside', () => {
  const { city, far } = corridor();
  const comp = roadComponents(city), access = roadAccess(city, 3);
  const buy = (idle: number) => balanceChains(city, comp, access, () => true, true, undefined, undefined, undefined, undefined, new Map(),
-  undefined, undefined, undefined, undefined, undefined, { idle: new Map([[far.id, idle]]), load: FLEET.load, days: new Map(), goods: new Map(), store: new Map(), shelved: new Map(), shelfDays: FLEET.shelfDays }).food;
+  undefined, undefined, undefined, undefined, undefined, { idle: new Map([[far.id, idle]]), load: FLEET.load, days: new Map(), toShops: new Map(), goods: new Map(), store: new Map(), shelved: new Map(), coming: new Map(), exported: new Map(), shelfDays: FLEET.shelfDays }).food;
  const parked = buy(0), working = buy(fleetSize(far));
  assert.ok(parked.stats.rawIn > working.stats.rawIn);
  assert.ok(parked.stats.rawOut > working.stats.rawOut, 'what the fleet leaves at the farm is sold outside');
@@ -339,7 +350,7 @@ test('the worker snapshot and save restore a fleet on the road without bringing 
  const truck = delivering()!;
  assert.ok(truck && goodsAt(host.sim, factory.id) > 0, 'a delivery is on the road and goods wait at the workshop');
  assert.deepEqual(snapshot!.sim.rawFreight.trucks.find(t => t.id === truck.id), truck);
- const game = { city: host.city.serialize(), sim: host.sim, savedAt: 1 };
+ const game = { city: host.city.serialize(), sim: host.sim, savedAt: 1 }, stored = structuredClone(toStored(game));
  const saved = decodeSaveFile(encodeSaveFile(game));
  assert.deepEqual(saved.sim.rawFreight, host.sim.rawFreight);
  const centered = loadCity(saved, 128), moved = centered.rawFreight.trucks.find(t => t.id === truck.id)!;
@@ -347,17 +358,20 @@ test('the worker snapshot and save restore a fleet on the road without bringing 
  assert.equal(moved.position, truck.position);
  const loaded = new SimHost(() => {});
  loaded.handle({ type: 'load', seq: 1, city: saved.city, sim: saved.sim });
- for (let day = 0; day < 6; day++) assert.deepEqual(loaded.advance().analysis.food.made, host.advance().analysis.food.made);
+ for (let day = 0; day < 6; day++) {
+  const [a, b] = [loaded.advance().analysis.food, host.advance().analysis.food];
+  assert.deepEqual([a.made, a.stats], [b.made, b.stats]);
+ }
  assert.deepEqual(loaded.sim.rawFreight, host.sim.rawFreight);
 
- const corrupt = structuredClone(toStored(game));
+ const corrupt = structuredClone(stored);
  corrupt.sim.rawFreight.trucks[0].path[0] = -1;
  assert.throws(() => readSave(corrupt), /rawFreight/);
- const emptyDelivery = structuredClone(toStored(game)), delivery = emptyDelivery.sim.rawFreight.trucks.find(t => t.leg === 'deliver')!;
+ const emptyDelivery = structuredClone(stored), delivery = emptyDelivery.sim.rawFreight.trucks.find(t => t.leg === 'deliver')!;
  delivery.cargo = {};
  assert.throws(() => readSave(emptyDelivery), /rawFreight/);
- assert.deepEqual(readSave({ ...toStored(game), version: 60 }).sim.rawFreight, { nextId: 1, trucks: [], stock: [], goods: [], shelved: [], slow: [] });
- const before = structuredClone(toStored(game)), raw = before.sim.rawFreight.trucks.filter(t => t.leg === 'fetch' || t.leg === 'haul' || t.leg === 'buy');
+ assert.deepEqual(readSave({ ...stored, version: 60 }).sim.rawFreight, { nextId: 1, trucks: [], stock: [], goods: [], shelved: [], slow: [] });
+ const before = structuredClone(stored), raw = before.sim.rawFreight.trucks.filter(t => t.leg === 'fetch' || t.leg === 'haul' || t.leg === 'buy');
  const onRoad = (id: number) => raw.filter(t => t.factory === id).reduce((sum, t) => sum+cargoTotal(t.cargo), 0);
  const stocked = (freight: typeof before.sim.rawFreight, id: number) => cargoTotal(freight.stock.find(s => s.factory === id)?.materials ?? {});
  assert.ok(onRoad(factory.id) > 0);

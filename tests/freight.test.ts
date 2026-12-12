@@ -84,14 +84,14 @@ test('finished goods leave the workshop on its own trucks for the gate and local
  const factory = c.place('factory', 12, 21, 0, 0, { w: 2, d: 2, floors: 2 })!;
  const shop = c.place('shop', 18, 21, 0, 0, { w: 1, d: 1, floors: 1 })!;
  seedRawSupplies(c,s);
- const access = roadAccess(c,3), from = access[factory.y*64+factory.x], to = access[shop.y*64+shop.x], ends = new Set<number>();
+ const access = roadAccess(c,3), from = access[factory.y*64+factory.x], to = access[shop.y*64+shop.x], ends = new Set<string>();
  for (let day = 0; day < 10; day++) {
   const a = step(c,s);
   assert.ok(!a.analysis.freight.trips.some(t=>t.from===from), 'no truck of the day\'s balance leaves the workshop');
-  for (const t of s.rawFreight.trucks) if (t.factory===factory.id && t.leg==='deliver') { assert.equal(t.path[0], from); ends.add(t.path.at(-1)!); }
+  for (const t of s.rawFreight.trucks) if (t.factory===factory.id && (t.leg==='deliver' || t.leg==='export')) { assert.equal(t.path[0], from); ends.add(`${t.leg} ${t.path.at(-1)}`); }
  }
- assert.ok(ends.has(20*64), 'a full load for the gate');
- assert.ok(ends.has(to), 'the shop\'s goods');
+ assert.ok(ends.has(`export ${20*64}`), 'a full load for the gate');
+ assert.ok(ends.has(`deliver ${to}`), 'the shop\'s goods');
 });
 
 test('out-of-range households do not use up the inbound freight cap for nearby shoppers', () => {

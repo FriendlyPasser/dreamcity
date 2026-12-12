@@ -44,8 +44,9 @@ export type ChainWords = {
 
 // One road network's day for one chain. comp: its road component (-1: buildings with no road at all). outside: it reaches a
 // gate. need: goods residents want; raw / proc / retail: raw material grown, processing capacity given to this chain, what
-// shops can sell. local: goods made here; rawIn: raw material bought for spare processing capacity; imported / exported:
-// goods bought from and sold to the outside; rawOut: unprocessed raw material sold as it is; sold: goods residents got.
+// shops can sell. local: goods made here (with a fleet, its goods on the network's shop shelves today); rawIn: raw material
+// bought for spare processing capacity; imported / exported: goods bought from and sold to the outside (with a fleet, what its
+// trucks brought to the gate today); rawOut: unprocessed raw material sold as it is; sold: goods residents got.
 // want (#103 step 3): what residents would take with money enough; need is what they can pay for (the same when nobody is
 // short of money). Shops and imports follow need.
 // heldIn / heldOut (#103 step 4): goods and raw material the network's freight cap kept out (imports that could not come in,
@@ -111,11 +112,13 @@ export type NetFreight = { cap: number; ship: number };
 // staffing: per-workplace share of production capacity after assigning workers. Without a reading, use occupancy.
 export type LocalRoads = { comp: Int32Array; access: Int32Array };
 // fleet (#369): each processor's trucks at home today, what one carries, how many days a round trip to its nearest raw site
-// takes, the goods waiting at each processor and how many it can hold, the goods it has on its network's shop shelves, and how
-// many days of sales the shops keep. Without it, local raw material needs no trucks and goods leave the day they are made.
+// takes and how many days a delivery takes to reach its network's shops, the goods waiting at each processor and how many it can
+// hold, its goods on its network's shop shelves (with what its trucks brought today), on its trucks on the way there, and
+// brought to the gate today, and how many days of sales the shops keep. Without it, local raw material needs no trucks and goods
+// leave the day they are made.
 export type Fleet = {
- idle: ReadonlyMap<number, number>; load: number; days: ReadonlyMap<number, number>; goods: ExtraRaw; store: ReadonlyMap<number, number>;
- shelved: ExtraRaw; shelfDays: number;
+ idle: ReadonlyMap<number, number>; load: number; days: ReadonlyMap<number, number>; toShops: ReadonlyMap<number, number>;
+ goods: ExtraRaw; store: ReadonlyMap<number, number>; shelved: ExtraRaw; coming: ExtraRaw; exported: ExtraRaw; shelfDays: number;
 };
 export type Shipment = { shops: number; gate: number };
 type RetailAllocation = {
@@ -301,19 +304,26 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   }
   return fits;
  };
- // Goods each network's shops still have on their shelves from earlier deliveries.
- const onShelves = (shelved: ExtraRaw) => chains.map((k, ci) => {
+ // Per chain and network, what the network's processors hold in one place (their goods on its shop shelves, on the way there,
+ // or brought to its gate).
+ const perNetwork = (held: ExtraRaw) => chains.map((k, ci) => {
   const sum = out[ci].groups.map(() => 0);
-  for (const p of processors[ci]) sum[p.group] += shelved.get(p.id)?.[k.id as ChainId] ?? 0;
+  for (const [id, materials] of held) {
+   const gi = out[ci].group.get(id);
+   if (gi !== undefined) sum[gi] += materials[k.id as ChainId] ?? 0;
+  }
   return sum;
  });
- // Then deliveries, shops before the gate. Shops restock up to shelfDays of sales from the fullest stores first, in full loads;
- // once their shelves would not last the day, a part load of at least the rest of those days' sales of its goods also goes. The
- // gate then takes full loads only, since that trip is long. What is left waits at the processor.
- const shipGoods = ({ load, goods, shelved, shelfDays }: Fleet, idle: ReadonlyMap<number, number>) => {
+ // Then deliveries, shops before the gate. Shops sell what is on their shelves; what is loaded today goes on them when its truck
+ // gets there, lead days later. From the fullest stores first, shops restock up to shelfDays of sales past that, counting what
+ // is on the way, in full loads; once that would not last until a load sent tomorrow gets there, a part load of at least the
+ // rest of shelfDays' sales of its goods also goes. The gate then takes full loads only, since that trip is long. What is left
+ // waits at the processor.
+ const shipGoods = ({ load, goods, shelved, coming, toShops, shelfDays }: Fleet, idle: ReadonlyMap<number, number>) => {
   const today = out.map((o, ci) => o.groups.map((g, gi) => Math.min(reachableNeed ? reachableNeed[ci][gi] : g.need, g.retail)));
-  const stocked = onShelves(shelved), wants = today.map((t, ci) => t.map((v, gi) => Math.max(0, v*shelfDays-stocked[ci][gi])));
-  out.forEach((o, ci) => o.groups.forEach((g, gi) => { g.local += stocked[ci][gi]; }));
+  const onHand = perNetwork(shelved), stocked = perNetwork(coming).map((c, ci) => c.map((v, gi) => v+onHand[ci][gi]));
+  const wants = (l: { ci: number; gi: number }, lead: number) => Math.max(0, (shelfDays+lead)*today[l.ci][l.gi]-stocked[l.ci][l.gi]);
+  out.forEach((o, ci) => o.groups.forEach((g, gi) => { g.local += onHand[ci][gi]; }));
   const lines = new Map<number, { ci: number; gi: number; have: number; shops: number; gate: number }[]>();
   chains.forEach((k, ci) => {
    for (const p of processors[ci]) {
@@ -325,15 +335,16 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   const held = (list: { have: number }[]) => list.reduce((sum, l) => sum+l.have, 0), spare = new Map(idle);
   const order = [...lines].sort((a, b) => held(b[1])-held(a[1]) || a[0]-b[0]);
   for (const [id, list] of order) {
+   const lead = toShops.get(id) ?? 1;
    let trucks = idle.get(id) ?? 0, toGate = 0;
-   const asked = list.map(l => Math.min(l.have, wants[l.ci][l.gi])), total = asked.reduce((sum, v) => sum+v, 0);
-   const short = list.some(l => l.have > 0 && stocked[l.ci][l.gi] < today[l.ci][l.gi]);
+   const asked = list.map(l => Math.min(l.have, wants(l, lead))), total = asked.reduce((sum, v) => sum+v, 0);
+   const short = list.some(l => l.have > 0 && stocked[l.ci][l.gi] < (1+lead)*today[l.ci][l.gi]);
    const enough = total >= (shelfDays-1)*list.reduce((sum, l) => sum+(l.have > 0 ? today[l.ci][l.gi] : 0), 0)-1e-9;
    const loads = Math.min(trucks, short && enough ? Math.ceil(total/load-1e-9) : Math.floor(total/load+1e-9));
    const fit = total > loads*load ? loads*load/total : 1;
    list.forEach((l, i) => {
     l.shops = asked[i]*fit;
-    wants[l.ci][l.gi] -= l.shops; stocked[l.ci][l.gi] += l.shops;
+    stocked[l.ci][l.gi] += l.shops;
     if (out[l.ci].groups[l.gi].outside) toGate += l.have-l.shops;
    });
    trucks -= loads;
@@ -344,16 +355,15 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
     l.gate = toGate > 0 && g.outside ? (l.have-l.shops)*gate*load/toGate : 0;
     if (l.shops > 0) forShops[l.ci].set(id, l.shops);
     if (l.gate > 0) forGate[l.ci].set(id, l.gate);
-    g.local += l.shops;
    }
   }
   // A processor with no truck left counts what its shops still wanted and the full loads the gate would have taken.
   for (const [id, list] of lines) {
    if (spare.get(id)) continue;
-   const left = list.map(l => l.have-l.shops-l.gate), gate = list.reduce((sum, l, i) => sum+(out[l.ci].groups[l.gi].outside ? left[i] : 0), 0);
+   const lead = toShops.get(id) ?? 1, left = list.map(l => l.have-l.shops-l.gate), gate = list.reduce((sum, l, i) => sum+(out[l.ci].groups[l.gi].outside ? left[i] : 0), 0);
    const full = Math.floor(gate/load+1e-9)*load;
    list.forEach((l, i) => {
-    const missed = Math.min(left[i], wants[l.ci][l.gi])+(gate > 0 && out[l.ci].groups[l.gi].outside ? left[i]*full/gate : 0);
+    const missed = Math.min(left[i], wants(l, lead))+(gate > 0 && out[l.ci].groups[l.gi].outside ? left[i]*full/gate : 0);
     if (missed > 1e-9) out[l.ci].noTruck.set(id, missed);
    });
   }
@@ -594,12 +604,14 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  }
  allocateRetail(applyWholesale(sales), true);
  const outTotal = nets.map(() => 0);
- // With a fleet, exports are the full loads bound for the gate; goods the shops did not sell wait at the processors.
+ // With a fleet, the freight cap meets the full loads bound for the gate today, and what it keeps out waits at the processors;
+ // the network's exports are what its trucks brought to the gate today.
  const gated = out.map((o, ci) => {
   const total = o.groups.map(() => 0);
   for (const [id, v] of forGate[ci]) total[o.group.get(id)!] += v;
   return total;
  });
+ const arrived = ships ? perNetwork(fleet!.exported) : [];
  out.forEach((o, ci) => o.groups.forEach((g, gi) => {
   const imported = g.sold*importShare(g);
   g.imported = imported;
@@ -609,20 +621,21 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
   outTotal[gi] += g.exported+g.rawOut;
  }));
  const fout = share(outTotal);
- for (const o of out) {
+ out.forEach((o, ci) => {
   o.groups.forEach((g, gi) => {
    if (g.unaffordable) g.unaffordable = Math.min(g.unaffordable, Math.max(0, g.ordered!-g.sold));
    const f = fout[gi]; g.heldOut = f < 1 ? (g.exported+g.rawOut)*(1-f) : 0;
    if (f < 1) { g.exported *= f; g.rawOut *= f; }
+   if (ships) g.exported = arrived[ci][gi];
    for (const key of FLOW_KEYS) o.stats[key] += g[key];
    if (g.unaffordable) o.stats.unaffordable = (o.stats.unaffordable ?? 0)+g.unaffordable;
   });
   o.stats.fed = o.stats.want > 0 ? o.stats.sold/o.stats.want : 1;
- }
- // What leaves each processor: without a fleet, its share of what the shops sold from local goods; with one, all it loaded for the
- // shops. Then its exports. With a fleet the shops sell from their shelves, every processor's goods by the same share, and keep
- // the rest.
- const shelf = ships ? onShelves(fleet!.shelved) : [];
+ });
+ // What leaves each processor: without a fleet, its share of what the shops sold from local goods, then its exports; with one,
+ // what it loaded for the shops and for the gate. With a fleet the shops sell from their shelves, every processor's goods by
+ // the same share, and keep the rest.
+ const shelf = ships ? perNetwork(fleet!.shelved) : [];
  out.forEach((o, ci) => {
   const add = (id: number, shops: number, gate: number) => { if (shops > 0 || gate > 0) o.shipped.set(id, { shops, gate }); };
   if (!ships) {
@@ -632,16 +645,11 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
    }
    return;
   }
-  const have = shelf[ci].slice();
-  for (const [id, v] of forShops[ci]) have[o.group.get(id)!] += v;
-  const kept = o.groups.map((g, gi) => have[gi] > 0 ? 1-Math.min(1, Math.max(0, g.sold-g.imported)/have[gi]) : 0);
-  for (const id of new Set([...forShops[ci].keys(), ...forGate[ci].keys()])) {
-   const gi = o.group.get(id)!;
-   add(id, forShops[ci].get(id) ?? 0, gated[ci][gi] > 0 ? (forGate[ci].get(id) ?? 0)*o.groups[gi].exported/gated[ci][gi] : 0);
-  }
-  for (const p of processors[ci]) {
-   const v = ((fleet!.shelved.get(p.id)?.[chains[ci].id as ChainId] ?? 0)+(forShops[ci].get(p.id) ?? 0))*kept[p.group];
-   if (v > 1e-9) o.shelved.set(p.id, v);
+  for (const id of new Set([...forShops[ci].keys(), ...forGate[ci].keys()])) add(id, forShops[ci].get(id) ?? 0, (forGate[ci].get(id) ?? 0)*fout[o.group.get(id)!]);
+  const kept = o.groups.map((g, gi) => shelf[ci][gi] > 0 ? 1-Math.min(1, Math.max(0, g.sold-g.imported)/shelf[ci][gi]) : 0);
+  for (const [id, materials] of fleet!.shelved) {
+   const gi = o.group.get(id), v = (materials[chains[ci].id as ChainId] ?? 0)*(gi === undefined ? 1 : kept[gi]);
+   if (v > 1e-9) o.shelved.set(id, v);
   }
  });
  return out;

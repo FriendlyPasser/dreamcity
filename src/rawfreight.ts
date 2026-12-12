@@ -2,25 +2,31 @@
 // fleets (#369): a truck drives empty to the city's farms, forests and recycling sites, loads, and comes back before its next
 // trip; the same trucks take the goods the processor made to the city's shops and gate and come back empty. Raw material
 // bought from outside comes on trucks from the city gate, which belong to no fleet.
-import { jobsOf, roadConnected, type Building, type City } from './core';
+import { jobsOf, roadConnected, uses, type Building, type City } from './core';
 import { buildingAccess, findPath, MinHeap } from './traffic';
 import { motorRoad, roadSpec } from './roads';
 import { TRUCK, type freightPortRoutes } from './freight';
 import { type ChainBalance, type ChainId, type ExtraRaw, type Fleet, type Materials } from './goods';
 import { CHAINS, type Chains } from './chains';
 
+// Where a processor's materials are: its raw material (stock), the goods it made and has not sent out (goods), its goods on
+// its network's shop shelves (shelf), and its goods that reached the city gate and are sold (gate).
+export type Place = 'stock' | 'goods' | 'shelf' | 'gate';
 // fetch: a fleet truck driving empty to its pickup; haul: a fleet truck bringing the load home; deliver: a fleet truck taking
-// goods to a shop or the gate; back: a fleet truck driving home empty; buy: a truck from outside.
-export type Leg = 'fetch' | 'haul' | 'deliver' | 'back' | 'buy';
-// fleet: one of the processor's own trucks. loaded: it carries its cargo now (road flow counts it). inbound: the cargo becomes
-// the processor's raw material when the truck gets home. then: the leg that follows at the end of the path; without one, the
-// trip ends at the processor.
-export const LEGS: Record<Leg, { fleet: boolean; loaded: boolean; inbound: boolean; then?: Leg }> = {
- fetch: { fleet: true, loaded: false, inbound: true, then: 'haul' },
- haul: { fleet: true, loaded: true, inbound: true },
- deliver: { fleet: true, loaded: true, inbound: false, then: 'back' },
- back: { fleet: true, loaded: false, inbound: false },
- buy: { fleet: false, loaded: true, inbound: true },
+// goods to its network's shops; export: a fleet truck taking goods to the gate; back: a fleet truck driving home empty; buy: a
+// truck from outside.
+export type Leg = 'fetch' | 'haul' | 'deliver' | 'export' | 'back' | 'buy';
+// fleet: one of the processor's own trucks. loaded: it carries its cargo now (road flow counts it). to: where the cargo is
+// bound; a loaded leg's cargo lands there when the leg reaches the end of its path. from: where a loaded leg took its cargo;
+// a dropped trip puts it back there (raw material left at the farm or outside is simply lost). then: the leg that follows at
+// the end of the path; without one, the trip ends at the processor.
+export const LEGS: Record<Leg, { fleet: boolean; loaded: boolean; to?: Place; from?: Place; then?: Leg }> = {
+ fetch: { fleet: true, loaded: false, to: 'stock', then: 'haul' },
+ haul: { fleet: true, loaded: true, to: 'stock' },
+ deliver: { fleet: true, loaded: true, from: 'goods', to: 'shelf', then: 'back' },
+ export: { fleet: true, loaded: true, from: 'goods', to: 'gate', then: 'back' },
+ back: { fleet: true, loaded: false },
+ buy: { fleet: false, loaded: true, to: 'stock' },
 };
 // cargo: a fleet truck may carry several raw materials or goods at once, up to FLEET.load in all; empty on the way back.
 export type RawTruck = { id: number; factory: number; cargo: Materials; path: number[]; position: number; leg: Leg };
@@ -126,10 +132,11 @@ function addCargo(stock: Map<number, Materials>, factory: number, cargo: Materia
  stock.set(factory, materials);
 }
 
-export function rawInTransit(trucks: readonly RawTruck[]): ExtraRaw {
- const waiting = new Map<number, Materials>();
- for (const truck of trucks) if (LEGS[truck.leg].inbound) addCargo(waiting, truck.factory, truck.cargo);
- return waiting;
+// Per processor, the cargo on the road bound for a place.
+export function inTransit(trucks: readonly RawTruck[], to: Place): ExtraRaw {
+ const bound = new Map<number, Materials>();
+ for (const truck of trucks) if (LEGS[truck.leg].to === to) addCargo(bound, truck.factory, truck.cargo);
+ return bound;
 }
 const held = (city: City, rows: Held) => {
  const out = new Map<number, Materials>();
@@ -140,9 +147,14 @@ const held = (city: City, rows: Held) => {
  return out;
 };
 
-export function receiveRaw(city: City, freight: RawFreightState, access: Int32Array, comp: Int32Array, advance: boolean) {
- const stock = held(city, freight.stock), trucks: RawTruck[] = [], flow = new Float32Array(comp.length);
+// Today's drive. A loaded leg that reaches the end of its path lands its cargo where it is bound: raw material at the processor,
+// goods on its network's shop shelves or sold at the gate. A preview runs the same drive; the caller keeps it only on a day step.
+export function receiveRaw(city: City, freight: RawFreightState, access: Int32Array, comp: Int32Array) {
+ const at: Record<Place, Map<number, Materials>> = { stock: held(city, freight.stock), goods: held(city, freight.goods), shelf: held(city, freight.shelved), gate: new Map() };
+ const trucks: RawTruck[] = [], flow = new Float32Array(comp.length);
  const routeStarts = new Map<number[], number>(), slow = new Map(freight.slow), out = new Map<number, number>();
+ const land = (truck: RawTruck) => { const { loaded, to } = LEGS[truck.leg]; if (loaded && to) addCargo(at[to], truck.factory, truck.cargo); };
+ const drop = (truck: RawTruck) => { const { from } = LEGS[truck.leg]; if (from) addCargo(at[from], truck.factory, truck.cargo); };
  let truckCount = 0;
  const carry = (truck: RawTruck, from: number, to: number) => {
   const count = cargoTotal(truck.cargo)/TRUCK.load;
@@ -156,9 +168,12 @@ export function receiveRaw(city: City, freight: RawFreightState, access: Int32Ar
   const factory = city.buildings.get(prior.factory);
   if (!factory || !isProcessor(factory)) continue;
   const home = buildingAccess(city, factory, access), i = Math.floor(prior.position), from = prior.path[i];
-  if (home < 0 || comp[home] !== comp[from]) continue;
-  // A truck cut off from its pickup has nothing to bring home; one cut off from its shop or gate comes home with the trip dropped.
-  if (LEGS[prior.leg].then && comp[prior.path.at(-1)!] !== comp[from]) continue;
+  // A truck cut off from its pickup has nothing to bring home; one cut off from its shop or gate comes home with the trip
+  // dropped and its goods go back into the store.
+  if (home < 0 || comp[home] !== comp[from] || LEGS[prior.leg].then && comp[prior.path.at(-1)!] !== comp[from]) {
+   drop(prior);
+   continue;
+  }
   let truck = prior;
   const target = LEGS[truck.leg].then ? truck.path.at(-1)! : home;
   let start = routeStarts.get(truck.path);
@@ -168,44 +183,58 @@ export function receiveRaw(city: City, freight: RawFreightState, access: Int32Ar
   }
   if (truck.path.at(-1) !== target || i < start) {
    const path = route(city, comp, from, target);
-   if (path) truck = { ...truck, path, position: 0 };
-   else continue;
+   if (!path) {
+    drop(prior);
+    continue;
+   }
+   truck = { ...truck, path, position: 0 };
   }
-  const parked = truck;
   let moved = drive(city, truck.path, truck.position, tilesPerDay(truck), slow);
   if (LEGS[truck.leg].loaded) carry(truck, truck.position, moved.pos);
   const then = LEGS[truck.leg].then;
   if (then && moved.pos >= truck.path.length-1) {
+   land(truck);
    const path = route(city, comp, truck.path.at(-1)!, home)!;
    truck = { ...truck, leg: then, cargo: LEGS[then].loaded ? truck.cargo : {}, path, position: 0 };
    moved = drive(city, path, 0, moved.left, slow);
    if (LEGS[then].loaded) carry(truck, 0, moved.pos);
   }
-  const arrived = !LEGS[truck.leg].then && moved.pos >= truck.path.length-1;
-  // A preview counts a truck home once today's drive would bring it home, as the day step does.
-  if (!arrived && LEGS[truck.leg].fleet) out.set(truck.factory, (out.get(truck.factory) ?? 0)+1);
-  if (advance && arrived) { if (LEGS[truck.leg].inbound) addCargo(stock, truck.factory, truck.cargo); }
-  else trucks.push(advance ? { ...truck, position: moved.pos } : parked);
+  if (!LEGS[truck.leg].then && moved.pos >= truck.path.length-1) land(truck);
+  else {
+   if (LEGS[truck.leg].fleet) out.set(truck.factory, (out.get(truck.factory) ?? 0)+1);
+   trucks.push({ ...truck, position: moved.pos });
+  }
  }
- const idle = new Map<number, number>(), days = new Map<number, number>(), store = new Map<number, number>(), sites: number[] = [];
+ const idle = new Map<number, number>(), days = new Map<number, number>(), toShops = new Map<number, number>(), store = new Map<number, number>();
+ const sites: number[] = [], shops: { road: number; retail: number }[] = [];
  for (const b of city.buildings.values()) {
-  if (b.kind !== 'farm' && b.kind !== 'forest' && b.kind !== 'recycler') continue;
-  const road = buildingAccess(city, b, access);
-  if (road >= 0) sites.push(road);
+  const raw = b.kind === 'farm' || b.kind === 'forest' || b.kind === 'recycler', retail = uses(b).c;
+  const road = raw || retail ? buildingAccess(city, b, access) : -1;
+  if (road < 0) continue;
+  if (raw) sites.push(road);
+  else shops.push({ road, retail });
  }
  for (const b of city.buildings.values()) {
   if (!isProcessor(b)) continue;
   const trucks = fleetSize(b), free = trucks-(out.get(b.id) ?? 0), road = buildingAccess(city, b, access);
   store.set(b.id, trucks*FLEET.storeLoads*FLEET.load);
-  if (free <= 0 || road < 0) continue;
-  idle.set(b.id, free);
+  if (road < 0) continue;
   const reach = reachFrom(city, comp, road);
+  // A delivery reaches its network's shops this many days after it leaves (the shops' mean distance, weighted by their size).
+  let far = 0, size = 0;
+  for (const shop of shops) if (reach[shop.road] < Infinity) { far += shop.retail*reach[shop.road]; size += shop.retail; }
+  if (size) toShops.set(b.id, Math.max(1, Math.ceil(far/size/FLEET.tilesPerDay)));
+  if (free <= 0) continue;
+  idle.set(b.id, free);
   let time = Infinity;
   for (const site of sites) time = Math.min(time, reach[site]);
   if (time < Infinity) days.set(b.id, Math.max(1, Math.ceil(2*time/FLEET.tilesPerDay)));
  }
- const fleet: Fleet = { idle, load: FLEET.load, days, goods: held(city, freight.goods), store, shelved: held(city, freight.shelved), shelfDays: FLEET.shelfDays };
- return { stock, trucks, flow, truckCount, fleet, slow };
+ const fleet: Fleet = {
+  idle, load: FLEET.load, days, toShops, goods: at.goods, store, shelved: at.shelf, coming: inTransit(trucks, 'shelf'), exported: at.gate,
+  shelfDays: FLEET.shelfDays,
+ };
+ return { stock: at.stock, trucks, flow, truckCount, fleet, slow };
 }
 
 type End = { road: number; left: number };
@@ -269,7 +298,7 @@ export function sendRaw(city: City, received: ReturnType<typeof receiveRaw>, fir
   return road;
  };
  // A pickup truck heads for the nearest site of its load; a delivery truck drives to the farthest stop of its load.
- const dispatch = (factory: number, stops: Stop[], leg: 'fetch' | 'deliver') => {
+ const dispatch = (factory: number, stops: Stop[], leg: 'fetch' | 'deliver' | 'export') => {
   const home = roadOf(factory), loads = loadTrucks(stops, idle.get(factory) ?? 0);
   for (const { cargo, first, last } of loads) send({ factory, cargo, path: route(city, comp, home, leg === 'fetch' ? first : last)!, leg });
   idle.set(factory, (idle.get(factory) ?? 0)-loads.length);
@@ -321,7 +350,7 @@ export function sendRaw(city: City, received: ReturnType<typeof receiveRaw>, fir
   }
  }
  for (const [factory, stops] of nearestFirst(shopPairs, supply)) dispatch(factory, stops, 'deliver');
- for (const [factory, stops] of exports) dispatch(factory, stops, 'deliver');
+ for (const [factory, stops] of exports) dispatch(factory, stops, 'export');
  const stock: Held = [], goods: Held = [], made = new Map<number, Materials>();
  for (const [factory, available] of received.stock) {
   const materials: Materials = {};
@@ -368,7 +397,7 @@ export function seedRawFreight(city: City, routes: readonly RawTruck[], steady?:
   if (shops > EPSILON) addCargo(shelved, factory, { [id]: shops*FLEET.shelfDays });
  }
  for (const truck of routes) {
-  if (!LEGS[truck.leg].inbound) continue;
+  if (LEGS[truck.leg].to !== 'stock') continue;
   addCargo(stock, truck.factory, truck.cargo);
   if (LEGS[truck.leg].fleet) continue;
   let position = 0;
@@ -393,8 +422,11 @@ export function sameStock(previous: ExtraRaw, next: ExtraRaw) {
  return true;
 }
 
-export function sameIdle(previous: ReadonlyMap<number, number>, next: ReadonlyMap<number, number>) {
+function sameCounts(previous: ReadonlyMap<number, number>, next: ReadonlyMap<number, number>) {
  if (previous.size !== next.size) return false;
  for (const [id, n] of previous) if (next.get(id) !== n) return false;
  return true;
 }
+// Every fleet input the balance reads, so a cached balance is reused only when all of them match.
+export const sameFleet = (a: Fleet, b: Fleet) => sameCounts(a.idle, b.idle) && sameCounts(a.days, b.days) && sameCounts(a.toShops, b.toShops) && sameCounts(a.store, b.store) &&
+ sameStock(a.goods, b.goods) && sameStock(a.shelved, b.shelved) && sameStock(a.coming, b.coming) && sameStock(a.exported, b.exported);

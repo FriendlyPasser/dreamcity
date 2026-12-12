@@ -25,7 +25,7 @@ import { recordShopDay } from './shoppingstreet';
 import { addShoppingFlow, buyerRuns, retailRoutes, SHOPPING, shoppingCatchment, shoppingTrips, type ShoppingInfo } from './shopping';
 import { freightFlow, freightNetwork as connectedFreight, staffedFreight, netCargo, freightStats as freightFlowStats, isFreight, FREIGHT_SITES, noFreight, type FreightInfo, type FreightStats } from './freight';
 import type { Fleet } from './goods';
-import { noRawFreight, rawInTransit, receiveRaw, sameIdle, sameStock, seedRawFreight, sendRaw, type RawFreightState } from './rawfreight';
+import { inTransit, noRawFreight, receiveRaw, sameFleet, sameStock, seedRawFreight, sendRaw, type RawFreightState } from './rawfreight';
 import { balanceChains, chainPulls, tradeNets, CHAINS, GROW_SUPPLY, type Chains } from './chains';
 import { noChain, type ChainBalance, type ChainStats, type ExtraRaw } from './goods';
 import { roadComponents, neighbours } from './traffic';
@@ -930,7 +930,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
 
  const tFreight0 = timing ? performance.now() : 0;
  const { frontages, ports } = baseFreight;
- const priorRaw = s.rawFreight ?? noRawFreight(), received = receiveRaw(city, priorRaw, truckAccess, truckComp, dailyStep);
+ const priorRaw = s.rawFreight ?? noRawFreight(), received = receiveRaw(city, priorRaw, truckAccess, truckComp);
  const canImport = (s.money ?? START_MONEY) > 0, taxes = s.taxes, funding = fundingOf(s);
  const localRoads = truckComp === comp ? undefined : { comp, access };
  const gateOk = (r: number) => { const net = baseFreight.nets.get(truckComp[r]); return !!(net?.lanes || net?.docks); };
@@ -942,7 +942,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const chainCache = city.buildings.size >= CHAIN_CACHE_BUILDINGS ? cache : undefined;
  const changes = chainCache && chainInputChanges(chainCache, city, estimatedGarbage.raw), prevChains = chainCache?.chainInputs;
  const retail = retailRoutes(city, access, truckAccess);
- const baseChains = changes?.rolesMatch && prevChains?.retail === retail && prevChains.freight === baseFreight && prevChains.canImport === canImport && sameStock(prevChains.stock, received.stock) && sameIdle(prevChains.fleet.idle, received.fleet.idle) && sameIdle(prevChains.fleet.days, received.fleet.days) && sameStock(prevChains.fleet.goods, received.fleet.goods) && sameStock(prevChains.fleet.shelved, received.fleet.shelved)
+ const baseChains = changes?.rolesMatch && prevChains?.retail === retail && prevChains.freight === baseFreight && prevChains.canImport === canImport && sameStock(prevChains.stock, received.stock) && sameFleet(prevChains.fleet, received.fleet)
   ? prevChains.first : balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, baseFreight.nets, estimatedGarbage.raw, localRoads, received.stock, undefined, retail, undefined, undefined, undefined, received.fleet);
  if (chainCache && baseChains !== prevChains?.first) chainCache.chainInputs = { freight: baseFreight, canImport, stock: received.stock, fleet: received.fleet, first: baseChains, retail };
  const estimatedTrucks = freightFlow(city, CHAINS.map(k => baseChains[k.id]), truckAccess, truckComp, baseFreight.nets, frontages, ports, { flow: received.flow.slice(), trucks: received.truckCount });
@@ -1239,7 +1239,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const supply = keepLayers ? layers.supply.slice() : layers.supply, supplyDaily = keepLayers ? layers.supplyDaily.slice() : layers.supplyDaily, supplyAppl = keepLayers ? layers.supplyAppl.slice() : layers.supplyAppl;
  const { food, daily, appl } = bal;
  const rawFreight = dailyStep ? sendRaw(city, received, priorRaw.nextId, bal, truckAccess, truckComp, ports, traffic.cost) : priorRaw;
- const waiting = rawInTransit(dailyStep ? rawFreight.trucks : received.trucks);
+ const waiting = inTransit(dailyStep ? rawFreight.trucks : received.trucks, 'stock');
  const library = libraryCoverage(city, serviceBudget(s, 'school'), undefined, staff);
  const garbageLand = new Float32Array(N);
  for (const b of city.buildings.values()) if ((b.trash ?? 0) > 0) for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) { const i = y*n+x, before = lv[i]; lv[i] = Math.max(0, before-GARBAGE.landPenalty*trashRatio(b)); garbageLand[i] = before; }
@@ -1367,7 +1367,7 @@ export function seedRawSupplies(city: City, s: SimState) {
  const { nets, ports } = connectedFreight(city, comp), empty = noRawFreight();
  const traffic = computeTraffic(city, roadAccess(city, ROAD_REACH), trafficResidents);
  const staffed = staffing(city, traffic.employment.filled);
- const received = receiveRaw(city, empty, access, comp, false);
+ const received = receiveRaw(city, empty, access, comp);
  const balance = balanceChains(city, comp, access, road => nets.has(comp[road]), s.money > 0, undefined, nets, undefined, undefined, new Map(), staffed, undefined, undefined, undefined, undefined, received.fleet);
  const dispatch = sendRaw(city, received, empty.nextId, balance, access, comp, ports);
  const steady = balanceChains(city, comp, access, road => nets.has(comp[road]), s.money > 0, undefined, nets, undefined, undefined, undefined, staffed);
