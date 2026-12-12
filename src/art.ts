@@ -1,3 +1,4 @@
+import { halo } from './night';
 import { isLandmark } from './landmarks';
 import { isLarge, type LargeKind } from './large';
 import { Graphics, Rectangle, Sprite, Texture, type Application } from 'pixi.js';
@@ -54,8 +55,14 @@ let chimneys:Point[]|null=null,cast:Caster=null;
 let far=false,vacantArt=false;
 const mark=(p:Point)=>{signs?.push({x:p.x,y:p.y});};
 const LIT=0xffd98a;
-function light(pts:Point[]){if(vacantArt||!glow||!pts.length)return;const c=pts.reduce((a,p)=>({x:a.x+p.x/pts.length,y:a.y+p.y/pts.length}),{x:0,y:0});
- glow.poly(pts.flatMap(p=>[c.x+(p.x-c.x)*1.6,c.y+(p.y-c.y)*1.6])).fill({color:0xffe7a3,alpha:.28});polygon(glow,pts,LIT,1.2);}
+// Warm light fades out across the wall. These shapes are baked once into the
+// existing night texture, never re-drawn as the sun moves.
+function light(pts:Point[],color=LIT,alpha=1){
+ if(vacantArt||!glow||!pts.length)return;
+ const c=pts.reduce((a,p)=>({x:a.x+p.x/pts.length,y:a.y+p.y/pts.length}),{x:0,y:0});
+ halo(glow,c.x,c.y,15,alpha*.52);
+ polygon(glow,pts,color,false,alpha);
+}
 const STRIPES:[number,number][]=[[0xdf8a86,0xfdf6ec],[0x8496c4,0xfdf6ec],[0x76b094,0xfdf6ec],[0xeabf6c,0xfdf6ec]];
 const FLAGS=[0xdf8a86,0x8496c4,0xeabf6c,0x76b094,0xfdf6ec];
 // Awning styles: 0 striped with scallops, 1 solid with polka dots, 2 striped with a flat valance.
@@ -64,7 +71,9 @@ function awning(g:Graphics,side:'L'|'R',x:number,y:number,u0:number,u1:number,z:
  const n=Math.max(4,Math.round((u1-u0)*5)),out=.32,step=(u1-u0)/n;
  for(let i=0;i<n;i++){const a=u0+i*step,e=a+step,col=style===1?pair[0]:pair[i%2];
   const pts=side==='L'?[iso(x+a,y,z+9),iso(x+e,y,z+9),iso(x+e,y+out,z),iso(x+a,y+out,z)]:[iso(x,y+a,z+9),iso(x,y+e,z+9),iso(x+out,y+e,z),iso(x+out,y+a,z)];
-  polygon(g,pts,col,false);}
+  polygon(g,pts,col,false);
+  if(glow&&!vacantArt)polygon(glow,pts,col===0xfdf6ec?0xffe4a4:mix(col,0xff9134,.45),false,.6);
+ }
  const o=side==='L'?[iso(x+u0,y,z+9),iso(x+u1,y,z+9),iso(x+u1,y+out,z),iso(x+u0,y+out,z)]:[iso(x,y+u0,z+9),iso(x,y+u1,z+9),iso(x+out,y+u1,z),iso(x+out,y+u0,z)];
  g.poly(o.flatMap(p=>[p.x,p.y])).stroke({color:INK,width:1.6,join:'round'});
  if(style===1){for(let i=0;i<n;i++)for(const [t,k] of [[.3,.35],[.75,.7]]){const p=side==='L'?iso(x+u0+(i+t)*step,y+out*k,z+9*(1-k)):iso(x+out*k,y+u0+(i+t)*step,z+9*(1-k));g.circle(p.x,p.y,1.3).fill(0xfdf6ec);}return;}
@@ -122,7 +131,7 @@ function vacantWeeds(g:Graphics,x0:number,y0:number,w:number,d:number,rand:()=>n
   g.moveTo(p.x,p.y).lineTo(p.x+lean,p.y-h).stroke({color:rand()>.45?0x6a8a4e:0x7b9a58,width:1,cap:'round'});
  }
 }
-// Windows lit by day stay lit; about half the rest light up after dusk. Mid-rise fronts get balconies, low ones flower boxes.
+// Reuse the day roll for stable night occupancy and different room temperatures. Mid-rise fronts get balconies, low ones flower boxes.
 function windows(g:Graphics,side:'L'|'R',x:number,y:number,len:number,floors:number,from:number,rand:()=>number,extras=0,wealth:WealthTier='mid',normal=1){
  const visible=wallVisible(side,normal),left=wallOnLeft(side,normal);
  const cols=Math.max(1,Math.round(len*1.5)),ww=.26,gap=len/cols;
@@ -139,11 +148,13 @@ function windows(g:Graphics,side:'L'|'R',x:number,y:number,len:number,floors:num
    }
    continue;
   }
-  if(far){if(r<.6)light(wallQuad(side,x,y,u,u+ww,z,z+11,normal));continue;}
+  if(far&&r>=.36)continue;
+  const pane=wallQuad(side,x,y,u,u+ww,z,z+11,normal);
+  if(r<.36)light(pane,r<.12?0xffe2a1:r<.24?0xffb779:0xffce90,r<.24?.96:.68);
+  if(far)continue;
   const glass=r<.16?0xffe7a3:left?0xe2e7ea:0xc9d2dc;
-  polygon(g,wallQuad(side,x,y,u,u+ww,z,z+11,normal),glass,1.4);
+  polygon(g,pane,glass,1.4);
   if(r>=.16&&r<.5){const a=wallQuad(side,x,y,u+.05,u+.11,z+3,z+9,normal);polygon(g,a,0xffffff,false,.75);} // glint
-  if(r<.6)light(wallQuad(side,x,y,u,u+ww,z,z+11,normal));
   if(r>.82&&wealth!=='poor'){const p=wallPt(side,x,y,u+ww/2,.05,z+2,normal);g.ellipse(p.x,p.y,4.5,2.6).fill(0x6dbf8b).stroke({color:INK,width:1});}
   const s=wallQuad(side,x,y,u-.03,u+ww+.03,z-1.5,z, normal);polygon(g,s,0xfdfaf2,1);
   if(normal>0&&side==='L'&&extras===1&&f>0&&(i+f)%2===0){
@@ -328,7 +339,8 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  }else if(wallVisible('L')){
   const u=w*.62;polygon(g,wallQuad('L',x0,yl,u,u+.28,0,15),0x4a4f7a,1.6);
   polygon(g,wallQuad('L',x0,yl,u-.06,u+.34,15,17),0xfdfaf2,1.2);
-  const p=iso(x0+u+.36,yl+.02,13);g.circle(p.x,p.y,1.8).fill(0xfdfaf2).stroke({color:INK,width:.8});glow?.circle(p.x,p.y,4).fill({color:LIT,alpha:.55});
+  const p=iso(x0+u+.36,yl+.02,13);g.circle(p.x,p.y,1.8).fill(0xfdfaf2).stroke({color:INK,width:.8});
+  if(glow){halo(glow,p.x,p.y,8,.48);glow.circle(p.x,p.y,1.6).fill(0xffe6ac);}
  }
  if(shop&&b.waterfront&&!b.vacant)waterfrontShop(g,b.waterfront,x0,y0,xr,yl,h,far);
  if(!far&&!shop&&wallVisible('L')){const prop=doorstepProp(b);if(prop)DOORSTEP_ART[prop](g,x0+(shopFront?w-.34:w*.16),yl);}
@@ -340,6 +352,12 @@ function drawInto(g:Graphics,b:Look,season:Season,facade=false){
  }
  // Roof: inner parapet line, then props.
  const ins=.1,R=(px:number,py:number)=>iso(px,py,h),tower=b.floors>=4;
+ // Moonlight catches the far edges of flat roofs.
+ if(glow&&!vacantArt){
+  const back=p(u0,v0,h),left=p(u0,v1,h),right=p(u1,v0,h);
+  glow.moveTo(left.x,left.y).lineTo(back.x,back.y).lineTo(right.x,right.y)
+   .stroke({color:0x94d5ff,width:1.1,alpha:.5});
+ }
  if(season==='winter')snowTop(g,x0,y0,w,d,h);
  if(far){if(tower)beacon(g,x0,yl,h);return;}
  g.poly([R(x0+ins,y0+ins),R(xr-ins,y0+ins),R(xr-ins,yl-ins),R(x0+ins,yl-ins)].flatMap(p=>[p.x,p.y])).stroke({color:INK,width:1,alpha:.35});
@@ -455,25 +473,29 @@ function drawLaundry(g:Graphics,x0:number,y0:number,w:number,d:number,floors:num
 function shopSign(g:Graphics,s:Shop,x0:number,yl:number,w:number,top:number){
  const zc=top+1.5,mid=iso(x0+w*.5,yl,zc);
  if(s.sign!=='blade')mark(s.sign==='round'?iso(x0+w*.5,yl,zc+2):mid);
- if(s.sign==='board'||s.sign==='wide'){const k=s.sign==='wide'?.38:.25,q=wallQuad('L',x0,yl,w*k,w*(1-k),top-2,top+5);polygon(g,q,s.ink,1.4);light(q);icon(g,s.icon,mid.x,mid.y);
+ if(s.sign==='board'||s.sign==='wide'){const k=s.sign==='wide'?.38:.25,q=wallQuad('L',x0,yl,w*k,w*(1-k),top-2,top+5);polygon(g,q,s.ink,1.4);light(q,mix(s.ink,0xff993c,.46));icon(g,s.icon,mid.x,mid.y);
   if(s.sign==='wide')for(const t of [.2,.8]){const p=iso(x0+w*t,yl,zc);icon(g,s.icon,p.x,p.y);}}
- else if(s.sign==='round'){const p=iso(x0+w*.5,yl,zc+2);g.circle(p.x,p.y,7).fill(s.ink).stroke({color:INK,width:1.4});glow?.circle(p.x,p.y,10).fill({color:LIT,alpha:.45});icon(g,s.icon,p.x,p.y);}
+ else if(s.sign==='round'){const p=iso(x0+w*.5,yl,zc+2);g.circle(p.x,p.y,7).fill(s.ink).stroke({color:INK,width:1.4});if(glow)halo(glow,p.x,p.y,14,.6);icon(g,s.icon,p.x,p.y);}
  else if(s.sign==='arch'){const q:Point[]=[];for(let i=0;i<=8;i++){const t=i/8;q.push(iso(x0+w*(.28+.44*t),yl,top+3+5*Math.sin(Math.PI*t)));}
-  q.push(iso(x0+w*.72,yl,top-2),iso(x0+w*.28,yl,top-2));polygon(g,q,s.ink,1.4);light(q);icon(g,s.icon,mid.x,mid.y+1);}
+  q.push(iso(x0+w*.72,yl,top-2),iso(x0+w*.28,yl,top-2));polygon(g,q,s.ink,1.4);light(q,mix(s.ink,0xff993c,.46));icon(g,s.icon,mid.x,mid.y+1);}
  else{// blade: a small board on a bracket, standing out from the wall near the door
   const x=x0+.2,a=iso(x,yl,top+6),e=iso(x,yl+.42,top+6);g.moveTo(a.x,a.y).lineTo(e.x,e.y).stroke({color:INK,width:1.3});
-  const q=[iso(x,yl+.1,top+5),iso(x,yl+.38,top+5),iso(x,yl+.38,top-7),iso(x,yl+.1,top-7)];polygon(g,q,s.ink,1.3);light(q);
+  const q=[iso(x,yl+.1,top+5),iso(x,yl+.38,top+5),iso(x,yl+.38,top-7),iso(x,yl+.1,top-7)];polygon(g,q,s.ink,1.3);light(q,mix(s.ink,0xff993c,.46));
   const p=iso(x,yl+.24,top-1);mark(p);icon(g,s.icon,p.x,p.y);}
 }
 function tallSign(g:Graphics,s:Shop,xr:number,yl:number,z0:number,z1:number){
  if(z1-z0<14)return;
- const x=xr-.16,q=[iso(x,yl+.04,z1),iso(x,yl+.3,z1),iso(x,yl+.3,z0),iso(x,yl+.04,z0)];polygon(g,q,s.ink,1.4);light(q);
+ const x=xr-.16,q=[iso(x,yl+.04,z1),iso(x,yl+.3,z1),iso(x,yl+.3,z0),iso(x,yl+.04,z0)];polygon(g,q,s.ink,1.4);light(q,mix(s.ink,0xff993c,.46));
  const top=iso(x,yl+.17,z1-6);mark(iso(x,yl+.17,(z0+z1)/2));icon(g,s.icon,top.x,top.y);
  for(let z=z1-15;z>z0+3;z-=7){const p=iso(x,yl+.17,z);g.roundRect(p.x-2.4,p.y-2,4.8,4,1).fill(0xfdfaf2);}
 }
 // A picture on the sign instead of lettering, about 10 px across, centred on (x, y).
 function icon(g:Graphics,k:Shop['icon'],x:number,y:number){
  if(far)return;
+ drawIcon(g,k,x,y);
+ if(glow&&!vacantArt)drawIcon(glow,k,x,y);
+}
+function drawIcon(g:Graphics,k:Shop['icon'],x:number,y:number){
  const S={color:INK,width:.8},C=0xfdfaf2;
  switch(k){
   case 'bread':g.ellipse(x,y,4.6,2.8).fill(0xe8b56e).stroke(S);for(const d of [-2,0,2])g.moveTo(x+d-.8,y-1.6).lineTo(x+d+.8,y+1.2).stroke({color:C,width:.9});break;
@@ -516,7 +538,12 @@ function shopProps(g:Graphics,s:Shop,x0:number,yl:number,w:number,top:number){
 function storefront(g:Graphics,side:'L'|'R',x:number,y:number,len:number,top:number,warm=false){
  if(!wallVisible(side))return;
  polygon(g,wallQuad(side,x,y,.12,len-.12,0,top-6),DARK,1.6);
- for(let i=0,n=Math.round(len*2);i<n;i++){const u=.2+i*(len-.4)/n,q=wallQuad(side,x,y,u,u+(len-.4)/n-.08,2,top-9);polygon(g,q,warm?0xffd48a:i%3===1?0xfbe3a6:wallOnLeft(side)?0xa9c4ef:0x93afe0,1);light(q);}
+ for(let i=0,n=Math.round(len*2);i<n;i++){
+  const u=.2+i*(len-.4)/n,end=u+(len-.4)/n-.08,q=wallQuad(side,x,y,u,end,2,top-9);
+  polygon(g,q,warm?0xffd48a:i%3===1?0xfbe3a6:wallOnLeft(side)?0xa9c4ef:0x93afe0,1);
+  light(q,i%3===1?0xffedac:0xffc373);
+  if(glow)polygon(glow,wallQuad(side,x,y,u,end,2,5),0xf68b40,false,.55);
+ }
 }
 function shopLanterns(g:Graphics,side:'L'|'R',x:number,y:number,len:number,top:number,red=false){
  if(!wallVisible(side))return;

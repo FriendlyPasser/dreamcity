@@ -9,9 +9,11 @@ test('calendar opens in September and seasons follow the months', () => {
  assert.equal(monthOf(120), 0); assert.equal(seasonOf(120), 'winter'); assert.equal(dateLabel(360), '建城第 2 年 · 9 月 1 日');
  assert.deepEqual([0, 90, 180, 270].map(seasonOf), ['autumn', 'winter', 'spring', 'summer']);
 });
-test('day–night light: bright noon, soft lavender night, mostly day', () => {
+test('day–night light: bright noon, blue moonlight, mostly day', () => {
  assert.equal(daylight(.5).night, 0); assert.equal(daylight(.5).tint, 0xffffff); assert.equal(daylight(0).night, 1);
- const t = daylight(0).tint; assert.ok((t&255) > 150 && (t>>16) > 100, 'night stays readable');
+ const t = daylight(0).tint, r=t>>16, g=t>>8&255, b=t&255;
+ assert.ok(b>150 && b>g && g>r, 'moonlight is blue without a violet cast');
+ assert.ok(.2126*r+.7152*g+.0722*b >= 95, 'night stays readable');
  let day = 0; for (let i = 0; i < 1000; i++) if (daylight(i/1000).night === 0) day++;
  assert.ok(day > 500 && day < 650, `${day}/1000 daylight samples`);
  assert.ok(DAY_SECONDS >= 60);
