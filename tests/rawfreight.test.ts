@@ -3,7 +3,7 @@ import test from 'node:test';
 import { City } from '../src/core';
 import { inspectBuilding } from '../src/inspect';
 import { FLEET, cargoTotal, fleetSize, rawTruckPosition, type RawTruck } from '../src/rawfreight';
-import { balanceChains } from '../src/chains';
+import { CHAINS, balanceChains } from '../src/chains';
 import { roadAccess, roadComponents } from '../src/traffic';
 import { decodeSaveFile, encodeSaveFile, loadCity, readSave, toStored } from '../src/savefile';
 import { analyze, newState, step, type Analysis } from '../src/sim';
@@ -41,6 +41,24 @@ function outpost() {
  const factory = city.place('factory', 56, 21, 0, 0, { w: 2, d: 2, floors: 1 })!;
  return { city, state, row, factory };
 }
+// A street that leaves town at x = 0, with two farms at the near end and workshops far from them by their workers and a shop.
+// depot: a freight depot on an avenue stretch at x, on this street or (apart) on a road of its own.
+function farFromFarms(factories = [44], depot?: { x: number; apart?: boolean }) {
+ const city = new City(64), state = newState(7), row = 20*city.size;
+ for (let x = 0; x <= 62; x++) city.roads[row+x] = 1;
+ city.place('farm', 3, 21, 0, 0, { w: 2, d: 2, floors: 1 });
+ city.place('farm', 6, 21, 0, 0, { w: 2, d: 2, floors: 1 });
+ const workshops = factories.map(x => city.place('factory', x, 21, 0, 0, { w: 2, d: 2, floors: 1 })!);
+ for (const x of [30, 36, 42, 50, 56]) city.place('highrise', x, 17, 0, 0, { w: 2, d: 2, floors: 4 });
+ city.place('shop', 47, 17, 0, 0, { w: 2, d: 2, floors: 1 });
+ if (!depot) return { city, state, workshops };
+ const y = depot.apart ? 40 : 20;
+ if (depot.apart) for (let x = 0; x <= 62; x++) city.roads[y*city.size+x] = 1;
+ for (let x = depot.x; x < depot.x+3; x++) city.roads[y*city.size+x] = 3;
+ return { city, state, workshops, depot: city.place('depot', depot.x, y+1)! };
+}
+const lentOut = (state: ReturnType<typeof newState>) => state.rawFreight.trucks.filter(t => t.depot !== undefined);
+const JOBS = new Set(['fetch', 'deliver', 'export']);
 const fleetOf = (state: ReturnType<typeof newState>, factory: number) => state.rawFreight.trucks.filter(t => t.factory === factory && t.leg !== 'buy');
 const toShops = (state: ReturnType<typeof newState>, factory: number) => fleetOf(state, factory).filter(t => t.leg === 'deliver');
 const goodsAt = (state: ReturnType<typeof newState>, factory: number) => state.rawFreight.goods.find(g => g.factory === factory)?.materials.food ?? 0;
@@ -322,6 +340,109 @@ test('the same seed gives the same fleets', () => {
  const first = run();
  assert.ok(first.freight.trucks.some(t => t.leg === 'deliver' || t.leg === 'back'));
  assert.deepEqual(run(), first);
+});
+
+test('a freight depot lends trucks to a workshop short of them, which then fetches and ships more', () => {
+ const run = (depot?: { x: number }) => {
+  const { city, state, workshops: [workshop] } = farFromFarms([44], depot);
+  let moved = 0, jobs = 0;
+  for (let day = 0; day < 40; day++) {
+   const a = step(city, state).analysis;
+   for (const { id } of CHAINS) {
+    const shipped = a[id].shipped.get(workshop.id);
+    moved += (a[id].pickup.get(workshop.id) ?? 0)+(shipped ? shipped.shops+shipped.gate : 0);
+   }
+   jobs += lentOut(state).filter(t => t.factory === workshop.id && JOBS.has(t.leg)).length;
+  }
+  return { moved, jobs };
+ };
+ const alone = run(), helped = run({ x: 50 });
+ assert.equal(alone.jobs, 0);
+ assert.ok(helped.jobs > 0, 'the lent trucks take the workshop\'s jobs');
+ assert.ok(helped.moved > alone.moved, `raw material fetched and goods shipped: ${alone.moved} alone, ${helped.moved} with the depot`);
+});
+
+test('a depot never has more trucks out than its fleet, and a lent truck does one job and goes back before it is lent again', () => {
+ const { city, state, depot } = farFromFarms([38, 41, 44, 56, 59], { x: 50 });
+ const NEXT: Record<string, string[]> = {
+  lend: ['lend', 'fetch', 'deliver', 'export', 'back'], fetch: ['fetch', 'haul', 'back'], haul: ['haul', 'back'],
+  deliver: ['deliver', 'back'], export: ['export', 'back'], back: ['back'],
+ };
+ const seen = new Map<number, RawTruck>(), gone = new Set<number>();
+ let most = 0, home: number | undefined;
+ for (let day = 0; day < 60; day++) {
+  step(city, state);
+  const out = lentOut(state);
+  assert.ok(out.every(t => t.depot === depot!.id));
+  assert.ok(out.length <= FLEET.depotTrucks, `${out.length} of the depot's ${FLEET.depotTrucks} trucks out`);
+  most = Math.max(most, out.length);
+  for (const t of out) {
+   assert.ok(!gone.has(t.id), 'a truck that came home does not come back as the same trip');
+   const before = seen.get(t.id);
+   if (before) assert.ok(NEXT[before.leg].includes(t.leg), `${before.leg} then ${t.leg}`);
+   else assert.equal(t.leg, 'lend', 'a depot truck first drives to the workshop it is lent to');
+   if (t.leg === 'lend') assert.equal(t.path[0], home ??= t.path[0], 'every loan leaves from the depot');
+   if (t.leg === 'back') assert.equal(t.path.at(-1), home, 'every lent truck goes back to the depot');
+   seen.set(t.id, t);
+  }
+  for (const id of seen.keys()) if (!out.some(t => t.id === id)) gone.add(id);
+ }
+ assert.equal(most, FLEET.depotTrucks, 'the depot lends its whole fleet');
+});
+
+test('a depot on another road network lends nothing', () => {
+ const lent = (depot: { x: number; apart?: boolean }) => {
+  const { city, state } = farFromFarms([44], depot);
+  let n = 0;
+  for (let day = 0; day < 30; day++) { step(city, state); n += lentOut(state).length; }
+  return n;
+ };
+ assert.ok(lent({ x: 50 }) > 0, 'a depot on the workshop\'s street lends it trucks');
+ assert.equal(lent({ x: 50, apart: true }), 0);
+});
+
+test('the same seed gives the same depot loans', () => {
+ const run = () => {
+  const { city, state } = farFromFarms([41, 44], { x: 50 }), made = [];
+  for (let day = 0; day < 20; day++) made.push(step(city, state).analysis.food.made);
+  return { made, freight: state.rawFreight };
+ };
+ const first = run();
+ assert.ok(first.freight.trucks.some(t => t.depot !== undefined));
+ assert.deepEqual(run(), first);
+});
+
+test('the worker snapshot and save restore a lent truck on the road; an older save starts with every depot truck at the depot', () => {
+ const { city, state } = farFromFarms([44], { x: 50 });
+ let snapshot: Snapshot | undefined;
+ const host = new SimHost(s => { snapshot = structuredClone(s); });
+ host.handle({ type: 'load', seq: 1, city: city.serialize(), sim: state });
+ const working = () => host.sim.rawFreight.trucks.find(t => t.depot !== undefined && JOBS.has(t.leg) && t.position > 0);
+ for (let day = 0; day < 30 && !working(); day++) host.advance();
+ const truck = working()!;
+ assert.ok(truck, 'a lent truck is on a job');
+ assert.deepEqual(snapshot!.sim.rawFreight.trucks.find(t => t.id === truck.id), truck);
+ const game = { city: host.city.serialize(), sim: host.sim, savedAt: 1 }, stored = structuredClone(toStored(game));
+ const saved = decodeSaveFile(encodeSaveFile(game));
+ assert.deepEqual(saved.sim.rawFreight, host.sim.rawFreight);
+ assert.deepEqual(readSave(structuredClone(stored)).sim.rawFreight, host.sim.rawFreight);
+ const loaded = new SimHost(() => {});
+ loaded.handle({ type: 'load', seq: 1, city: saved.city, sim: saved.sim });
+ for (let day = 0; day < 6; day++) {
+  const [a, b] = [loaded.advance().analysis.food, host.advance().analysis.food];
+  assert.deepEqual([a.made, a.stats], [b.made, b.stats]);
+ }
+ assert.deepEqual(loaded.sim.rawFreight, host.sim.rawFreight);
+
+ const unlent = structuredClone(stored), loan = unlent.sim.rawFreight.trucks.find(t => t.depot !== undefined)!;
+ delete loan.depot;
+ assert.throws(() => readSave({ ...unlent, sim: { ...unlent.sim, rawFreight: { ...unlent.sim.rawFreight, trucks: [{ ...loan, leg: 'lend', cargo: {} }] } } }), /rawFreight/);
+ const outside = structuredClone(stored), buy = outside.sim.rawFreight.trucks.find(t => t.depot !== undefined)!;
+ Object.assign(buy, { leg: 'buy', cargo: { food: 10 } });
+ assert.throws(() => readSave(outside), /rawFreight/, 'a truck from outside is never lent');
+ const own = stored.sim.rawFreight.trucks.filter(t => t.depot === undefined);
+ const v68 = readSave({ ...stored, version: 68, sim: { ...stored.sim, rawFreight: { ...stored.sim.rawFreight, trucks: own } } }).sim.rawFreight;
+ assert.deepEqual(v68.trucks, own, 'a version 68 save keeps its fleets on the road and has no depot truck out');
 });
 
 test('imported parts travel to the technology park and cannot produce electronics en route', () => {
