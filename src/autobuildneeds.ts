@@ -13,7 +13,7 @@ import { LARGE, type LargeKind } from './large';
 import { outsideWater, sideTouches } from './freight';
 import { buildingAccess, MINUTES_PER_TILE, roadAccess, roadComponents } from './traffic';
 import { motorRoad } from './roads';
-import { INCIDENT, isIncidentKind } from './incidents';
+import { INCIDENT, isIncidentKind, stationAccess } from './incidents';
 import { expandLeft, expandPrice } from './terrain';
 import { collectProblems } from './inspect';
 import { THRIVING_DAYS } from './shoppingstreet';
@@ -505,7 +505,7 @@ function coverage(c: AutoCtx, opts?: CoverageOpts): Edit | 'save' | undefined {
     .sort((a, b) => (a.x-tx)**2+(a.y-ty)**2-(b.x-tx)**2-(b.y-ty)**2)[0];
    if (!nearest) continue;
    const network = comp[buildingAccess(c.city, nearest, access)], { w, d } = specs[kind];
-   siteFilter = p => comp[buildingAccess(c.city, { ...p, w, d }, access)] === network;
+   siteFilter = p => comp[stationAccess(c.city, { ...p, w, d }, access)] === network;
   }
   // Parks pack tighter (short radius). Other kinds keep 0.5× spacing, but facilitySite
   // may sit closer when the tile itself is still a coverage hole.

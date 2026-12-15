@@ -522,9 +522,9 @@ test('tiered coverage builds 2nd clinic before 3rd police once catalogue is clea
  for (let x = 0; x < 48; x++) { city.roads[24 * 48 + x] = 1; city.roads[20 * 48 + x] = 1; }
  for (let y = 20; y <= 24; y++) city.roads[y * 48 + 0] = 1;
  city.place('powerplant', 0, 21, 1);
- city.place('police', 4, 22, 1); city.place('police', 10, 22, 1);
- city.place('fire', 7, 22, 1); city.place('fire', 13, 22, 1);
- city.place('clinic', 16, 22, 1);
+ city.place('police', 4, 21, 1); city.place('police', 10, 21, 1);
+ city.place('fire', 7, 21, 1); city.place('fire', 13, 21, 1);
+ city.place('clinic', 16, 21, 1);
  city.place('school', 19, 22, 1); city.place('school', 22, 22, 1);
  city.place('garbage', 25, 22, 1); city.place('garbage', 28, 22, 1);
  city.place('park', 31, 22, 1); city.place('park', 34, 22, 1);
