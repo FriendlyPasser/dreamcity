@@ -127,8 +127,8 @@ test('覆盖图层：从派出所图例按名称切换，再一键返回普通�
   const back = page.getByRole('button', { name: '返回普通地图' });
   const legend = page.locator('#layer-legend');
   await police.click();
-  await expect(page.locator('#layer-legend-name')).toHaveText('派出所覆盖');
-  await expect(picker.locator('option:checked')).toHaveText('派出所覆盖');
+  await expect(page.locator('#layer-legend-name')).toHaveText('治安到场时间');
+  await expect(picker.locator('option:checked')).toHaveText('治安到场时间');
   await expectClickable(page, ['#layer-picker', '#layer-return']);
 
   await picker.selectOption({ label: '电器供应' });

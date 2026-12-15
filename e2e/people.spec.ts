@@ -36,7 +36,7 @@ test('人口面板与建筑卡需求拆解：从信息条与左下角人口打�
  // 2. Layer shortcut closes dialog and activates overlay.
  await dlg.locator('.pop-need[data-need="safety"] .pop-layer').click();
  await expect(dlg).toBeHidden();
- await expect(page.locator('#layer-legend-name')).toHaveText('派出所覆盖');
+ await expect(page.locator('#layer-legend-name')).toHaveText('治安到场时间');
 
  // 3. Clicking #pop in .city-pop opens #pop-dialog too.
  await page.click('#pop');

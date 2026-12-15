@@ -31,7 +31,7 @@ test('服务面板：开局可从信息条与财政抽屉打开，滑块独立�
  // 3. Jumping to layer closes panel and activates that layer.
  await dlg.locator('.svc-row[data-svc="police"] .svc-layer').click();
  await expect(dlg).toBeHidden();
- await expect(page.locator('#layer-legend-name')).toHaveText('派出所覆盖');
+ await expect(page.locator('#layer-legend-name')).toHaveText('治安到场时间');
 
  // 4. Reopen panel and click an enabled worst-district locate button if present.
  await page.click('#rail-power');
