@@ -469,7 +469,7 @@ test('high-wage short-commute low-tax lot reaches rich tier, pays 1.15x tax, rai
  s.milestone = 3;
  s.taxes.r = 1;
 
- for (let d = 0; d < 360; d++) step(c, s);
+ for (let d = 0; d < 180; d++) step(c, s, true, undefined, () => 0);
  assert.equal(wealthTierOf(home), 'rich', 'high-wage home accumulates savings into rich tier');
  assert.ok(c.savingsOf(home.id) >= WEALTH_BANDS.midToRich, `savings ${c.savingsOf(home.id)} >= ${WEALTH_BANDS.midToRich}`);
  assert.equal(wealthTierOf(hr), 'rich', 'high-wage highrise accumulates savings into rich tier');

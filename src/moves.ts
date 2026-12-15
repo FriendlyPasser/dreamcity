@@ -43,7 +43,7 @@ export function rankOpenings(city: City, a: Analysis, access: Int32Array, lists:
 /** Residents leaving a home (`leaving`, by building id) first take a better opening on the same road network: one that is more
  * satisfying, or nearer the job most of its workers hold. Movers take their jobs with them and their savings; whoever
  * finds nothing leaves the city. Openings must be ranked; their room shrinks as movers take it. Returns the moves. */
-export function moveWithin(city: City, a: Analysis, access: Int32Array, comp: Int32Array, leaving: Map<number, number>, openings: Opening[], ages?: ReadonlyMap<number, AgeShare>): Move[] {
+export function moveWithin(city: City, a: Analysis, access: Int32Array, comp: Int32Array, leaving: Map<number, number>, openings: Opening[], ages?: ReadonlyMap<number, AgeShare>, displaced?: ReadonlySet<number>): Move[] {
  const n = city.size, moves: Move[] = [];
  if (!leaving.size || !openings.length) return moves;
  const compOf = (b: Building) => { const at = buildingAccess(city, b, access); return at >= 0 ? comp[at] : -1; };
@@ -65,7 +65,7 @@ export function moveWithin(city: City, a: Analysis, access: Int32Array, comp: In
   let left = lost;
   for (let i = available(open, 0); i < open.length && left > 0; i = available(open, i+1)) {
    const { opening: o, mood: expected, x: tx, y: ty } = open[i];
-   if (!(expected >= mood+HOME_PICK.better || job && (Math.abs(tx-x)+Math.abs(ty-y))*MINUTES_PER_TILE <= limit)) continue;
+   if (!(displaced?.has(id) || expected >= mood+HOME_PICK.better || job && (Math.abs(tx-x)+Math.abs(ty-y))*MINUTES_PER_TILE <= limit)) continue;
    const k = Math.min(left, o.room);
    carry(city, a, b, o.b, k, lost, ages?.get(id));
    o.room -= k; left -= k;

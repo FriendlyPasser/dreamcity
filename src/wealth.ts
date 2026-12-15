@@ -166,7 +166,7 @@ export function syncWealthTiers(
  homes: ReadonlyMap<number, WealthHomeLedger & { find: number[]; bought: number[] }>,
 ): void {
  for (const b of city.buildings.values()) {
-  if (!housesPeople(ZONE_OF[b.kind])) continue;
+  if (b.damagedDays || !housesPeople(ZONE_OF[b.kind])) continue;
   const pop = uses(b).r * occOf(b);
   if (pop <= 1e-9) {
    city.setSavings(b.id, 0);

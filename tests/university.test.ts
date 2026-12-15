@@ -62,12 +62,13 @@ test('university absent: the demo has a stable daily fingerprint', () => {
  FESTIVAL.effects = false;
  try {
   for (let day = 0; day < 90; day++) {
-   step(c, s);
+   step(c, s, true, undefined, () => 0);
    const value = `${s.pop}|${s.jobs}|${Math.round(s.money)}|${s.rng}|${s.commute.toFixed(6)}|${s.happiness.toFixed(6)}|${c.buildings.size}`;
    for (const ch of value) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
   }
   // Re-pinned: residential floor upgrades keep headcount (new rooms fill via newcomers). Was { hash: 245989885, pop: 831, money: 30433, rng: -1683171937 }.
-  assert.deepEqual({ hash, pop: s.pop, money: s.money, rng: s.rng }, { hash: 3400010939, pop: 658, money: 29368, rng: 1995699492 });
+  // Rotating emergency response estimates changes the daily happiness series (#358).
+  assert.deepEqual({ hash, pop: s.pop, money: s.money, rng: s.rng }, { hash: 536655905, pop: 864, money: 29743, rng: 1790919090 });
  } finally { FESTIVAL.effects = true; }
 });
 test('university: local shop custom falls linearly, outside ten tiles and disconnected campus unchanged', () => {
@@ -90,7 +91,7 @@ test('university: local shop custom falls linearly, outside ten tiles and discon
 });
 test('university: save round trip, version-only 38 migration, malformed footprint and duplicate rejected', () => {
  const { c, s } = street(); c.place('university', 4, 21);
- const game = { city: c.serialize(), sim: s, savedAt: 1 }, stored = toStored(game); assert.equal(SAVE_VERSION, 69);
+ const game = { city: c.serialize(), sim: s, savedAt: 1 }, stored = toStored(game); assert.equal(SAVE_VERSION, 70);
  const saved = decodeSaveFile(encodeSaveFile(game));
  assert.equal(saved.city.buildings[0].kind, 'university'); assert.equal(saved.city.buildings[0].w, 4);
  const old = structuredClone(stored); old.version = 38; old.city.buildings = [];

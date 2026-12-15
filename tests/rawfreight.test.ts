@@ -204,12 +204,12 @@ test('exports count the day the truck reaches the city gate', () => {
  const toGate = () => fleetOf(state, factory.id).filter(t => t.leg !== 'back' && t.path.at(-1) === row);
  let truck: RawTruck | undefined;
  for (let day = 0; day < 60 && !truck; day++) {
-  assert.equal(exported(step(city, state).analysis), 0, 'nothing is sold out of town before a truck gets there');
+  assert.equal(exported(step(city, state, true, undefined, () => 0).analysis), 0, 'nothing is sold out of town before a truck gets there');
   truck = toGate()[0];
  }
  assert.ok(truck, 'a full load leaves for the gate');
  for (let day = 1; ; day++) {
-  const a = step(city, state).analysis;
+  const a = step(city, state, true, undefined, () => 0).analysis;
   if (toGate().some(t => t.id === truck.id)) assert.equal(exported(a), 0, 'the load is not sold while it is on the road');
   else {
    assert.ok(Math.abs(exported(a)-cargoTotal(truck.cargo)) < 1e-6, 'the load is sold the day it reaches the gate');

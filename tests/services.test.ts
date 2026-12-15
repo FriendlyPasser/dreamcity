@@ -11,7 +11,7 @@ const stripRoad = (c: City, x0: number, y: number, x1: number) => {
  for (let x = x0; x <= x1; x++) c.roads[y * c.size + x] = 1;
 };
 
-test('per-service budgets: changing one service affects only its own coverage and monthly upkeep', () => {
+test('per-service budgets: emergency spending changes upkeep, not response range', () => {
  const c = createDemo();
  const base = newState(1);
  const split = newState(1);
@@ -20,18 +20,14 @@ test('per-service budgets: changing one service affects only its own coverage an
  const aBase = analyze(c, base, false);
  const aSplit = analyze(c, split, false);
 
- // Police coverage increases, fire coverage decreases, others stay bit-identical.
- let polDiff = 0, fireDiff = 0;
  for (let i = 0; i < c.size * c.size; i++) {
-  if (aSplit.coverage.police[i] !== aBase.coverage.police[i]) polDiff++;
-  if (aSplit.coverage.fire[i] !== aBase.coverage.fire[i]) fireDiff++;
+  assert.equal(aSplit.coverage.police[i], aBase.coverage.police[i]);
+  assert.equal(aSplit.coverage.fire[i], aBase.coverage.fire[i]);
   assert.equal(aSplit.coverage.school[i], aBase.coverage.school[i]);
   assert.equal(aSplit.coverage.clinic[i], aBase.coverage.clinic[i]);
   assert.equal(aSplit.coverage.park[i], aBase.coverage.park[i]);
   assert.equal(aSplit.coverage.utility[i], aBase.coverage.utility[i]);
  }
- assert.ok(polDiff > 0, 'raising police budget changes police coverage');
- assert.ok(fireDiff > 0, 'cutting fire budget changes fire coverage');
 
  // Utility budget independently changes capacity.
  const hiUtil = newState(1);
@@ -122,8 +118,10 @@ test('serviceRows: reports coverage, capacity/upkeep, and locates underserved di
  const c = new City(64);
  c.open.fill(1);
  stripRoad(c, 0, 20, 63);
+ c.roads[20*64+37] = 0;
  c.place('utility', 8, 18, 0, 0);
  c.place('police', 12, 18, 0, 0);
+ c.place('utility', 48, 18, 0, 0);
  const coveredHome = c.place('home', 14, 18, 0, 0)!;
  coveredHome.occ = 1;
  const farHome = c.place('home', 54, 18, 0, 0)!;
@@ -142,7 +140,7 @@ test('serviceRows: reports coverage, capacity/upkeep, and locates underserved di
 
  const util = rows.find(r => r.kind === 'utility')!;
  assert.equal(util.layer, null);
- assert.equal(util.capacity, UTILITY_CAPACITY);
+ assert.equal(util.capacity, 2*UTILITY_CAPACITY);
  assert.equal(util.covered, util.total);
  assert.equal(util.worst, null);
 });

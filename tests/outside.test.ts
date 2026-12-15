@@ -106,7 +106,7 @@ test('established homes with adequate satisfaction shed over-target occupancy gr
   c.place('utility', 2, 31);
   c.place('shop', 8, 31);
   c.place('police', 12, 31);
-  c.place('park', 15, 31);
+  assert.ok(c.place('park', 18, 31));
   const home = c.place('home', 8, 28, 0, 0, { w: 2, d: 2, floors: 2 })!;
   home.occ = .76;
   s.day = day;
@@ -129,7 +129,7 @@ test('established homes need adequate satisfaction, demand and reachable vacanci
   c.place('utility', 2, 31);
   c.place('shop', 8, 31);
   c.place('police', 12, 31);
-  c.place('park', 15, 31);
+  assert.ok(c.place('park', 18, 31));
   if (services) {
    c.place('fire', 4, 31);
    c.place('clinic', 17, 31);
@@ -159,7 +159,7 @@ function mixedStorefront(occupancy: number, demand: number) {
  road(c, 0, 30, 59, 30);
  c.place('utility', 2, 31);
  c.place('shop', 8, 31);
- c.place('police', 12, 31);
+ c.place('police', 37, 31);
  c.place('park', 15, 31);
  c.place('fire', 4, 31);
  for (let x = 18; x < 49; x += 3) c.place('factory', x, 27);
@@ -167,6 +167,7 @@ function mixedStorefront(occupancy: number, demand: number) {
  mixed.occ = occupancy;
  s.day = 360;
  s.demand.r = demand;
+ s.taxes.r = 11;
  const { analysis: a } = step(c, s), i = 28*N+8;
  const storefront = .55 + a.landValue[i]*.6 - a.pollution[i]*.4;
  assert.ok(a.happiness[i] >= .55);
@@ -193,7 +194,7 @@ test('housing headroom does not take jobs filled by riders from another network'
   road(c, 30, 30, 63, 30);
   const utility = c.place('utility', 16, 31)!;
   const police = c.place('police', 11, 31)!;
-  c.place('park', 7, 31);
+  assert.ok(c.place('park', 24, 32));
   const fire = c.place('fire', 14, 31)!;
   c.place('clinic', 24, 31);
   c.place('school', 8, 28);

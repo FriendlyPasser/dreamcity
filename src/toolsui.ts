@@ -12,6 +12,8 @@ import { clampCell as clampTo, rect, roadPlan as planRoad, serviceSpot as spotFo
 import { isLandmark, LANDMARKS } from './landmarks';
 import { serviceOf, isLarge, largeOf, LARGE_KINDS } from './large';
 import { isWaste } from './garbage';
+import { isIncidentKind } from './incidents';
+import { RESPONSE_LABEL } from './incidentlabels';
 import { libraryLayer, CLEAN_KINDS, CULTURE_KINDS, isClean, isCulture } from './neighborhood';
 import { isPassenger } from './tourism';
 import { isFreight, FREIGHT_KINDS } from './freight';
@@ -204,7 +206,7 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
   view.sound.click();clearServicePreview();setLayer('none');focusTarget.focus({preventScroll:true});
  };
  function setLayer(next:Layer,announce=false){view.layer=next;document.querySelectorAll<HTMLElement>('.info-btn').forEach(b=>{const on=b.dataset.info===`layer:${next}`;b.classList.toggle('active',on);if(b.hasAttribute('aria-pressed'))b.setAttribute('aria-pressed',String(on));});
-  const leg=LAYER_LEGEND[next]??{low:zh('低'),high:zh('高'),note:next==='none'?'':BAD_HIGH.has(next)?zh('偏高更差'):zh('偏高更好')};
+  const leg=isIncidentKind(next)?{low:zh('较慢'),high:zh('较快'),note:RESPONSE_LABEL[next]}:LAYER_LEGEND[next]??{low:zh('低'),high:zh('高'),note:next==='none'?'':BAD_HIGH.has(next)?zh('偏高更差'):zh('偏高更好')};
   $('#layer-legend-low').textContent=leg.low;
   $('#layer-legend-high').textContent=leg.high;
   $('#layer-legend-note').textContent=leg.note;
@@ -372,15 +374,15 @@ export function ToolsUI(view:ToolsUIView,actions:ToolsUIActions){
  // once the facility stands: same load-scaled function, with the planned site's reach and capacity (servicePreview). The current
  // coverage and road distances it compares against are cached per map version, so a hover costs one coverage pass; only chunks
  // whose cells change (now or on the previous cell) repaint their info layer.
- let previewBase:{key:string;dist:Uint8Array;cur:Float32Array}|null=null;
+ let previewBase:{key:string;dist:Uint8Array;cur:Float32Array|null}|null=null;
  function updateServicePreview(){
   const kind=view.serviceKind==='library'?'library':view.serviceKind==='highschool'?'highschool':serviceOf(view.serviceKind);
   if(view.tool!=='service'||!view.hover||!kind||kind==='utility'){clearServicePreview();return;}
   const bgt=serviceBudget(view.sim,kind==='highschool'||kind==='library'?'school':kind);
   const at=serviceAt(view.hover),key=`${view.serviceKind}:${at.x},${at.y}:${view.cityVersion}:${bgt}`;if(key===view.previewKey)return;view.previewKey=key;
   const bk=`${view.serviceKind}:${view.cityVersion}:${bgt}`;
-  if(previewBase?.key!==bk){const dist=previewBase&&previewBase.key.endsWith(`:${view.cityVersion}:${bgt}`)?previewBase.dist:roadDistance(view.city);previewBase={key:bk,dist,cur:kind==='library'?libraryLayer(view.city,bgt):effectiveCoverage(view.city,kind,bgt,dist).cov};}
-  const m=servicePreview(view.city,view.serviceKind,bgt,previewBase.dist,at,previewBase.cur);
+  if(previewBase?.key!==bk){const dist=previewBase&&previewBase.key.endsWith(`:${view.cityVersion}:${bgt}`)?previewBase.dist:roadDistance(view.city);previewBase={key:bk,dist,cur:kind==='library'?libraryLayer(view.city,bgt):isIncidentKind(kind)?view.analysis?.coverage[kind]??null:effectiveCoverage(view.city,kind,bgt,dist).cov};}
+  const m=servicePreview(view.city,view.serviceKind,bgt,previewBase.dist,at,previewBase.cur,view.analysis?.traffic.cost);
   const gain=new Float32Array(m.cov.length);for(const i of m.gain)gain[i]=1;
   view.coveragePreview={kind:m.kind,cov:m.cov,gain};
   const touched=new Set<number>();for(const i of m.changed)touched.add(view.groundChunks.chunkKey(i));

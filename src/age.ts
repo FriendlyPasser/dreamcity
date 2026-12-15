@@ -102,11 +102,11 @@ export const participationOf = (nursery = 0): number => ADULT_LABOR_PARTICIPATIO
 export const workforceShareOf = (b: Pick<Building, 'kind' | 'age'>, nursery = 0): number => readAge(b)[1] * participationOf(nursery);
 
 /** Number of workers housed in a residential building. */
-export const workersOf = (b: Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age'>, nursery = 0): number =>
+export const workersOf = (b: Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age' | 'damagedDays'>, nursery = 0): number =>
  Math.round(uses(b).r * occOf(b) * workforceShareOf(b, nursery));
 
 /** Age-weighted service load contributed by a residential building. */
-export function serviceDemandOf(b: Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age'>, kind: ServiceKind | 'highschool'): number {
+export function serviceDemandOf(b: Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age' | 'damagedDays'>, kind: ServiceKind | 'highschool'): number {
  const pop = uses(b).r * occOf(b);
  if (kind === 'school' || kind === 'highschool') return pop * readAge(b)[0] * SCHOOL_LOAD_SCALE;
  if (kind === 'clinic') return pop * dotAge(readAge(b), CLINIC_LOAD_WEIGHT);

@@ -10,6 +10,7 @@ import { motorRoad, roadSpec } from './roads';
 import { TRUCK, type freightPortRoutes } from './freight';
 import { type ChainBalance, type ChainId, type ExtraRaw, type Fleet, type Materials } from './goods';
 import { CHAINS, type Chains } from './chains';
+import { driveFleetLeg, FleetPool } from './fleet';
 
 // Where a processor's materials are: its raw material (stock), the goods it made and has not sent out (goods), its goods on
 // its network's shop shelves (shelf), and its goods that reached the city gate and are sold (gate).
@@ -117,16 +118,9 @@ function portPath(ports: ReturnType<typeof freightPortRoutes>, to: number) {
 
 // Spend a driving budget along a path; a jammed tile costs its slowdown more. A broken road stops the truck.
 function drive(city: City, path: number[], from: number, budget: number, slow?: ReadonlyMap<number, number>) {
- let pos = from;
- while (pos < path.length-1 && budget > EPSILON) {
-  const i = Math.floor(pos), next = path[i+1];
-  if (!motorRoad(city.roads[next]) || !roadConnected(city, path[i], next)) return { pos, left: 0 };
-  const cost = roadSpec(city.roads[next]).time*(slow?.get(next) ?? 1), toNext = (i+1-pos)*cost;
-  if (budget < toNext) return { pos: pos+budget/cost, left: 0 };
-  pos = i+1;
-  budget -= toNext;
- }
- return { pos, left: budget };
+ return driveFleetLeg(path, from, budget, (tile, next) =>
+  motorRoad(city.roads[next]) && roadConnected(city, tile, next) ? roadSpec(city.roads[next]).time*(slow?.get(next) ?? 1) : Infinity,
+  EPSILON);
 }
 const tilesPerDay = (truck: Pick<RawTruck, 'leg'>) => LEGS[truck.leg].fleet ? FLEET.tilesPerDay : TRAVEL_PER_DAY;
 // The renderer uses the same distance budget as the authoritative day step. Short routes can take part of a day.
@@ -317,12 +311,12 @@ export function truckShortfall(bal: Chains<ChainBalance>) {
 // still left work undone: the neediest first, each from its nearest depot first, a truck for each full load left undone less
 // the ones already on their way. A lent truck takes one of the processor's jobs the day it gets there.
 function lendTrucks(city: City, trucks: RawTruck[], firstId: number, idle: ReadonlyMap<number, number>, bal: Chains<ChainBalance>, comp: Int32Array, roadOf: (id: number) => number) {
- const home = new Map<number, number>(), coming = new Map<number, number>(), short = new Map<number, number>();
+ const fleet = new FleetPool(), coming = new Map<number, number>(), short = new Map<number, number>();
  let nextId = firstId;
- for (const b of city.buildings.values()) if (b.kind === 'depot' && roadOf(b.id) >= 0) home.set(b.id, FLEET.depotTrucks);
- if (!home.size) return nextId;
+ for (const b of city.buildings.values()) if (b.kind === 'depot' && roadOf(b.id) >= 0) fleet.add(b.id, FLEET.depotTrucks);
+ if (!fleet.size) return nextId;
  for (const t of trucks) {
-  if (t.depot !== undefined && home.has(t.depot)) home.set(t.depot, home.get(t.depot)!-1);
+  if (t.depot !== undefined) fleet.occupy(t.depot);
   if (t.leg === 'lend') coming.set(t.factory, (coming.get(t.factory) ?? 0)+1);
  }
  for (const undone of Object.values(truckShortfall(bal))) for (const [id, amount] of undone) {
@@ -332,10 +326,10 @@ function lendTrucks(city: City, trucks: RawTruck[], firstId: number, idle: Reado
   const road = roadOf(factory);
   if (road < 0) continue;
   const reach = reachFrom(city, comp, road), far = (depot: number) => reach[roadOf(depot)];
-  const depots = [...home.keys()].filter(id => far(id) < Infinity).sort((a, b) => far(a)-far(b) || a-b);
+  const depots = [...fleet.homes()].filter(id => far(id) < Infinity).sort((a, b) => far(a)-far(b) || a-b);
   let want = Math.ceil(amount/FLEET.load-EPSILON)-(coming.get(factory) ?? 0);
-  for (const depot of depots) for (; want > 0 && home.get(depot)! > 0; want--) {
-   home.set(depot, home.get(depot)!-1);
+  for (const depot of depots) while (want > 0 && fleet.occupy(depot)) {
+   want--;
    trucks.push({ id: nextId++, factory, depot, cargo: {}, path: route(city, comp, roadOf(depot), road)!, position: 0, leg: 'lend' });
   }
  }

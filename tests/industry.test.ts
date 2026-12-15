@@ -27,7 +27,11 @@ function run(plan: Parameters<typeof industryDistrict>[0], days = 40, setup?: (s
 const byKind = (c: City, k: Kind) => [...c.buildings.values()].filter(b => b.kind === k).sort((p, q) => p.id-q.id);
 
 test('industry panel: one row per commodity, five stations from imports to residents, nothing marked in a city that has it all', () => {
- const { rows, sim } = run('self');
+ const { rows, sim } = run('self', 40, (_sim, city) => {
+  for (const [x, y] of [[25, 17], [43, 17], [16, 15], [25, 15]])
+   assert.ok(city.place('shop', x, y, 0, 0, { w: 2, d: 2, floors: 2 }));
+  for (const b of city.buildings.values()) if (b.kind === 'home' || b.kind === 'highrise') city.setSavings(b.id, 1000);
+ });
  assert.deepEqual(rows.map(r => r.name), ['食物', '日用品', '电器']);
  for (const r of rows) {
   assert.deepEqual(r.nodes.filter(n => n.stage !== 'export').map(n => n.stage), STAGES);
