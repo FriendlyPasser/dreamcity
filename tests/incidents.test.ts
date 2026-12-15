@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { City, occOf, reservedOccupancy, roadConnected } from '../src/core';
+import { City, occOf, reservedOccupancy, roadConnected, uses } from '../src/core';
 import { analyze, newState, ROAD_REACH, step } from '../src/sim';
 import { INCIDENT, incidentOutcome, responseScore, responseTimes, sampleIncidents, settleIncident, type IncidentKind } from '../src/incidents';
 import { emergencyFleet, emergencyPosition, emergencyVehicles, replayEmergencyTrips } from '../src/emergency';
@@ -51,6 +51,19 @@ test('a fire no station can reach leaves zoned land and attributes the move-out 
  assert.equal(c.zones[i], 1);
  assert.ok(s.popFlow.reasons.safety > 0);
  assert.equal(s.popFlow.reasons.safety, s.popFlow.movedOut);
+});
+
+test('fire survivors fill local vacancies beyond the daily admission limit before leaving the city', () => {
+ const { c, b } = street(false);
+ const vacancy = c.place('home', 18, 13)!;
+ b.occ = 1;
+ vacancy.occ = .2;
+ const capacity = uses(b).r, beds = uses(vacancy).r*.8;
+ const s = newState(seedForFire(c, b.id));
+ assert.equal(step(c, s).burned[0]?.id, b.id);
+ assert.equal(occOf(vacancy), 1);
+ assert.equal(s.popFlow.movedWithin, beds);
+ assert.equal(s.popFlow.reasons.safety, capacity-beds);
 });
 
 test('traffic lengthens estimates; a station on a disconnected road cannot respond', () => {

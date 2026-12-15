@@ -1682,8 +1682,29 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
   }
   b.occ = next;
  }
+ const within: Move[] = [];
+ if (displaced.size) {
+  const survivors = new Map([...gone].filter(([id]) => displaced.has(id)));
+  if (survivors.size) {
+   const vacancies: typeof want = [];
+   for (const b of list) if (housesPeople(ZONE_OF[b.kind]) && !b.damagedDays && !displaced.has(b.id) && !gone.has(b.id)) {
+    const room = (1-occOf(b))*uses(b).r;
+    if (room > 0) {
+     const e = buildingEntry(a.entry, n, b);
+     vacancies.push({ b, e: e < 0 ? Infinity : e, room });
+    }
+   }
+   rankOpenings(city, a, access, [vacancies]);
+   const moved = moveWithin(city, a, access, comp, survivors, vacancies, goneAge, displaced);
+   within.push(...moved);
+   for (const [id, left] of survivors) gone.set(id, left);
+   const taken = new Map<number, number>();
+   for (const m of moved) taken.set(m.to, (taken.get(m.to) ?? 0)+m.n);
+   for (const o of [...want, ...extra, ...local]) o.room = Math.max(0, o.room-(taken.get(o.b.id) ?? 0));
+  }
+ }
  rankOpenings(city, a, access, [want, extra, local]);
- const within = moveWithin(city, a, access, comp, gone, [...want, ...extra, ...local], goneAge, displaced);
+ within.push(...moveWithin(city, a, access, comp, gone, [...want, ...extra, ...local], goneAge));
  for (const m of within) { s.popFlow.movedWithin += m.n; s.yearFlow.movedWithin += m.n; }
  let room = s.migrants; const came = new Map<number, number>();
  const arrive = (b: Building, count: number) => {
