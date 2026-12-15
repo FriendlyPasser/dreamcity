@@ -7,7 +7,7 @@
 //   price), wages and tax (a share of value added: turnover − stock). Profit over the wage bill (margin) moves where occupancy
 //   settles (sim targetOcc): a good business fills up and may add floors, a losing one slowly empties down to PROFIT.floor and
 //   no further (it never closes on its losses alone).
-import { ZONE_OF, housesPeople, offersJobs, residentsOf, uses, type City } from './core';
+import { ZONE_OF, housesPeople, offersJobs, occOf, residentsOf, uses, type City } from './core';
 import { CHAINS, type Chains } from './chains';
 import { importShare, shelfPrice, tradePrice, type ChainBalance } from './goods';
 import { buildingAccess, type Employment } from './traffic';
@@ -60,15 +60,38 @@ export type { Taxes } from './taxes';
 import { bizRate, type Taxes } from './taxes';
 const list = (bal: Chains<ChainBalance>) => CHAINS.map(k => bal[k.id]);
 
-export function homeBudgets(city: City, employment: Employment, taxes: Taxes, childcare: Funding['childcare'] = 'none', cityPop = 0) {
+type Payroll = Pick<Employment, 'homes' | 'filled'>;
+export function workingEmployment(city: City, reserved: Employment): Payroll {
+ const closed = new Set<number>();
+ for (const b of city.buildings.values()) if (b.damagedDays && ZONE_OF[b.kind]) closed.add(b.id);
+ if (!closed.size) return reserved;
+ const homes = new Map(reserved.homes), filled = new Map(reserved.filled);
+ for (const id of closed) filled.delete(id);
+ for (const [id, h] of reserved.homes) {
+  if (closed.has(id)) {
+   homes.delete(id);
+   for (const p of h.places ?? []) if (!closed.has(p.id)) filled.set(p.id, Math.max(0, (filled.get(p.id) ?? 0)-p.n));
+   continue;
+  }
+  let by: number[] | undefined;
+  for (const p of h.places ?? []) if (closed.has(p.id)) {
+   by ??= h.by.slice();
+   by[p.z] = Math.max(0, by[p.z]-p.n);
+  }
+  if (by) homes.set(id, { ...h, by });
+ }
+ return { homes, filled };
+}
+
+export function homeBudgets(city: City, employment: Payroll, taxes: Taxes, childcare: Funding['childcare'] = 'none', cityPop = 0) {
  const homes = new Map<number, HomeBook>(), cash = new Map<number, number>();
  let childSpend = 0;
  for (const [id, b] of city.buildings) {
-  const z = ZONE_OF[b.kind]; if (!housesPeople(z)) continue;
+  const z = ZONE_OF[b.kind]; if (b.damagedDays || !housesPeople(z)) continue;
   const h = employment.homes.get(id), pay = h ? commutePay(h.minutes) : 1;
   let wages = 0; if (h?.by) for (let k = 0; k < h.by.length; k++) if (h.by[k]) wages += h.by[k]*(WAGE[k] ?? 0)*pay;
   const attendance = attendanceOf(b); wages *= attendance;
-  const pop = uses(b).r*(b.occ ?? 1);
+  const pop = uses(b).r*occOf(b);
   const earned = pop*ECON.base+wages;
   const childPay = childcare === 'none' ? 0 : childcarePay(pop*readAge(b)[0], childcare);
   childSpend += childPay;
@@ -110,12 +133,12 @@ export function airExportBooks(city: City, appl: ChainBalance, econ: Economy, ta
  return air;
 }
 // Homes get what they found, bought and spent; businesses their turnover, stock, wages, tax and profit.
-export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<number, HomeBook>, employment: Employment, taxes: Taxes, childSpend = 0, transitPlan?: TransitPlan, access?: Int32Array, lineRiders?: readonly number[], staff = fullStaff, disturbances?: ReadonlySet<number>): Economy {
+export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<number, HomeBook>, employment: Payroll, taxes: Taxes, childSpend = 0, transitPlan?: TransitPlan, access?: Int32Array, lineRiders?: readonly number[], staff = fullStaff, disturbances?: ReadonlySet<number>): Economy {
  const grants = noFundingSpend();
  grants.childcare = childSpend;
  const firms = new Map<number, FirmBook>(), bs = list(bal), st = noEcon();
  const localCost = new Map<number, number>();
- const homePop = (id: number) => { const b = city.buildings.get(id); return b ? uses(b).r*(b.occ ?? 1) : 0; };
+ const homePop = (id: number) => { const b = city.buildings.get(id); return b ? uses(b).r*occOf(b) : 0; };
  const firm = (id: number) => { let f = firms.get(id); if (!f) firms.set(id, f = { turnover: 0, stock: 0, wages: 0, tax: 0, profit: 0, margin: 0, imported: 0 }); return f; };
  CHAINS.forEach((k, ci) => {
   const B = bs[ci], P = k.price;
@@ -154,6 +177,7 @@ export function economyBooks(city: City, bal: Chains<ChainBalance>, homes: Map<n
  const promenades = city.roads.includes(4);
  for (const [id, b] of city.buildings) {
   const z = ZONE_OF[b.kind]; if (!offersJobs(z)) continue;
+  if (b.damagedDays) { firm(id); continue; }
   const f = firm(id), wage = WAGE[z] ?? 0, u = uses(b), bill = u.c*(b.occ ?? 1)*(WAGE[2] ?? 0)+u.i*(b.occ ?? 1)*wage;
   if (z === 2 || z === 6) {
    let boost = campus ? universityCustom(campus, b)*staff(campus.id) : 0;

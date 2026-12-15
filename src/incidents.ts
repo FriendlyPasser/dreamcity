@@ -37,7 +37,7 @@ export function responseScore(kind: IncidentKind, minutes: number) {
  return Math.max(0, Math.min(1, (INCIDENT.slow[kind]-minutes)/(INCIDENT.slow[kind]-INCIDENT.prompt[kind])));
 }
 
-type RoadResponses = { roots: number[]; minutes: Float32Array; scores?: Float32Array };
+type RoadResponses = { roots: number[]; stations: number[]; minutes: Float32Array; scores?: Float32Array; day?: number };
 export type ResponseCache = { graph?: ReturnType<typeof roadAdjacency>; cost?: Float32Array; roads?: Partial<Record<IncidentKind, RoadResponses>> };
 
 const BUCKETS = 64, BUCKETS_PER_MINUTE = 4;
@@ -94,21 +94,22 @@ function responseRoads({ levels, edges, offsets }: ReturnType<typeof roadAdjacen
  }
 }
 
-export function responseTimes(city: City, access: Int32Array, cost: Float32Array, extras: readonly { kind: IncidentKind; road: number; x: number; y: number; w: number; d: number }[] = [], coverage?: Record<IncidentKind, Float32Array>, cache?: ResponseCache): ResponseTimes {
+export function responseTimes(city: City, access: Int32Array, cost: Float32Array, extras: readonly { kind: IncidentKind; road: number; x: number; y: number; w: number; d: number }[] = [], coverage?: Record<IncidentKind, Float32Array>, cache?: ResponseCache, day?: number): ResponseTimes {
  const roots: Record<IncidentKind, number[]> = { fire: [], police: [], clinic: [] };
+ const stations: Record<IncidentKind, number[]> = { fire: [], police: [], clinic: [] };
  for (const extra of extras) if (extra.road >= 0) roots[extra.kind].push(extra.road);
  for (const b of city.buildings.values()) {
   const kind = stationService(b.kind);
   if (!kind || b.damagedDays) continue;
   const road = buildingAccess(city, b, access);
-  if (road >= 0) roots[kind].push(road);
+  if (road >= 0) { roots[kind].push(road); stations[kind].push(b.id); }
  }
  const result = {} as ResponseTimes;
  const n = city.size, len = access.length;
  const graph = INCIDENT_KINDS.some(kind => roots[kind].length) ? roadAdjacency(city) : undefined;
- let match = cache?.graph === graph && cache?.cost?.length === cost.length;
+ let match = day === undefined && cache?.graph === graph && cache?.cost?.length === cost.length;
  if (match) for (let i = 0; i < cost.length; i++) if (cache!.cost![i] !== cost[i]) { match = false; break; }
- const previous = match ? cache?.roads : undefined;
+ const previous = match || (day !== undefined && cache?.graph === graph) ? cache?.roads : undefined;
  const roads: Partial<Record<IncidentKind, RoadResponses>> = {};
  let frontage: Int32Array | undefined;
  let useBuckets: boolean | undefined;
@@ -119,7 +120,10 @@ export function responseTimes(city: City, access: Int32Array, cost: Float32Array
   if (!roots[kind].length) continue;
   const saved = previous?.[kind];
   let roadMins: Float32Array, roadScores: Float32Array | undefined;
-  if (saved && (!scores || saved.scores) && saved.roots.length === roots[kind].length && saved.roots.every((road, i) => road === roots[kind][i])) {
+  const age = day !== undefined && saved?.day !== undefined ? day-saved.day : Infinity;
+  const refresh = day !== undefined && (age < 0 || age >= INCIDENT_KINDS.length || (age > 0 && INCIDENT_KINDS[day%INCIDENT_KINDS.length] === kind));
+  if (saved && !refresh && (!scores || saved.scores) && saved.roots.length === roots[kind].length && saved.roots.every((road, i) => road === roots[kind][i])
+      && saved.stations.length === stations[kind].length && saved.stations.every((id, i) => id === stations[kind][i])) {
    roads[kind] = saved;
    roadMins = saved.minutes;
    roadScores = saved.scores;
@@ -138,7 +142,7 @@ export function responseTimes(city: City, access: Int32Array, cost: Float32Array
     roadScores = new Float32Array(len);
     for (let i = 0; i < len; i++) if (roadMins[i] < INCIDENT.slow[kind]) roadScores[i] = responseScore(kind, roadMins[i]);
    }
-   roads[kind] = { roots: roots[kind], minutes: roadMins, scores: roadScores };
+   roads[kind] = { roots: roots[kind], stations: stations[kind], minutes: roadMins, scores: roadScores, day };
   }
   if (!frontage) {
    frontage = access.slice();
@@ -157,7 +161,8 @@ export function responseTimes(city: City, access: Int32Array, cost: Float32Array
   }
  }
  if (cache) {
-  if (!match) cache.cost = cost.slice();
+  if (day !== undefined) cache.cost = undefined;
+  else if (!match) cache.cost = cost.slice();
   cache.graph = graph;
   cache.roads = roads;
  }

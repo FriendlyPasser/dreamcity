@@ -34,9 +34,9 @@ import { roadComponents, neighbours } from './traffic';
 import { roadSpec, isLevel, motorRoad } from './roads';
 import { ROAD_NOISE_BASE, stampRoadTraffic } from './roadenvironment';
 import { planTransit, transitCover, TRANSIT, MODES, TUNNEL, TRACK, settledTransitFares, countTransitDay, noTransitBook, tramQuiet, recordLineRiders, type BusLine, type TransitPlan, type TransitBook } from './transit';
-import { City, createDemo, ZONE_OF, SERVICE_KINDS, TERRACE1, TERRACE2, roadConnected, housesPeople, offersJobs, isIndustry, isService, uses, occOf, jobsOf, type Building, type Kind, type Zone, type ServiceKind } from './core';
+import { City, createDemo, ZONE_OF, SERVICE_KINDS, TERRACE1, TERRACE2, roadConnected, housesPeople, offersJobs, isIndustry, isService, uses, occOf, jobsOf, reservedJobs, reservedOccupancy, type Building, type Kind, type Zone, type ServiceKind } from './core';
 import type { StreetStamp } from './names';
-import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, WAGE, residentialTaxCoefficient, residentialTaxPopulation, noEcon, type Economy, type EconStats } from './wages';
+import { applyIndustryGrants, homeBudgets, economyBooks, airExportBooks, profitTarget, WAGE, residentialTaxCoefficient, residentialTaxPopulation, noEcon, workingEmployment, type Economy, type EconStats } from './wages';
 import { commutePenalty, computeSatisfaction, noPopFlow, recordMoveOut, worstNeed, type NeedScores, type PopFlow } from './people';
 import { BASELINE_WORKER_SHARE, applyInMigration, applyOutMigration, computeAgeLayer, defaultAgeOf, isAnnualSettlementDay, noPopYear, readAge, serviceDemandOf, settleAnnualAge, workersOf, type AnnualPopStats } from './age';
 import { clampAusterityBudgets, noAusterity, settleLoansMonthEnd, stepAusterity, type ActiveLoan, type AusterityState } from './loans';
@@ -559,7 +559,7 @@ type CommuteMode = 'exact' | 'dense';
 function copyTrafficBuffers(t: Traffic): Traffic {
  return copyStreetTrips(t, { ...t, flow: t.flow.slice(), cost: t.cost.slice(), transit: { ...t.transit, segments: t.transit.segments.map(v => v.slice()) } });
 }
-const trafficResidents = (b: Building) => uses(b).r*occOf(b);
+const trafficResidents = (b: Building) => uses(b).r*reservedOccupancy(b);
 function staffing(city: City, filled: ReadonlyMap<number, number>) {
  let shares: Map<number, number> | undefined;
  for (const b of city.buildings.values()) {
@@ -597,7 +597,7 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
   for (const [id, b] of city.buildings) {
    const z = ZONE_OF[b.kind]; if (!z) continue;
    const offers = offersJobs(z);
-   if (offers && jobsOf(b) > 0) {
+   if (offers && reservedJobs(b) > 0) {
     if (!workplaces.has(id)) { changes = limit+1; break; }
     open++;
    }
@@ -620,7 +620,7 @@ function dailyTraffic(city: City, cache: AnalysisCache, state: AnalysisState, da
  }
  const reuse: { reprice?: TrafficReprice } = {};
  let assignedVisitors = visitors;
- const traffic = computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, base, visitors, fare, reuse, true, fixed, works, nursery,
+ const traffic = computeTraffic(city, access, trafficResidents, undefined, reservedJobs, comp, plan, base, visitors, fare, reuse, true, fixed, works, nursery,
   settleVisitors && (filled => assignedVisitors = settleVisitors(filled)));
  if (!reuse.reprice?.fitsSave) {
   cache.commute = undefined;
@@ -859,6 +859,15 @@ function staticCatchment(city: City, kind: CoverageKind, raw: Float32Array, dist
  return { label, ats, caps };
 }
 type AnalysisState = Pick<SimState,'budget'|'taxes'> & Partial<Pick<SimState,'budgets'|'moodBoost'|'money'|'lines'|'lanes'|'tracks'|'tunnels'|'day'|'pop'|'happiness'|'food'|'funding'|'austerity'|'sorting'|'rawFreight'|'rng'|'recentIncidents'>>;
+const DAILY_RESPONSE = new WeakMap<City, { state: AnalysisState; cache: ResponseCache }>();
+
+function dailyResponse(city: City, state: AnalysisState): ResponseCache {
+ const saved = DAILY_RESPONSE.get(city);
+ if (saved?.state === state) return saved.cache;
+ const cache = {};
+ DAILY_RESPONSE.set(city, { state, cache });
+ return cache;
+}
 export function analyze(city: City, s: AnalysisState = newState(), useCache = true): Analysis {
  return analyzeImpl(city, s, useCache).analysis;
 }
@@ -985,7 +994,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  if (shoppingBase) for (let i = 0; i < N; i++) commuteBase[i] += shoppingBase[i];
  const traffic = dailyStep && commuteCache && s.day !== undefined
   ? dailyTraffic(city, commuteCache, s, s.day, access, comp, plan, commuteBase, estimatedVisitors.trips, funding.fare, canImport, fixed, works, nursery, publicKey, settleVisitors)
-  : computeTraffic(city, access, trafficResidents, undefined, undefined, comp, plan, commuteBase, estimatedVisitors.trips, funding.fare, undefined, dense, fixed, works, nursery, settleVisitors);
+  : computeTraffic(city, access, trafficResidents, undefined, reservedJobs, comp, plan, commuteBase, estimatedVisitors.trips, funding.fare, undefined, dense, fixed, works, nursery, settleVisitors);
  const publicStaff = settledStaff ?? fillPublicPosts(city, works, traffic.employment.filled);
  passengerSites ??= baseSites;
  visitors ??= estimatedVisitors;
@@ -1067,7 +1076,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   secondary = effectiveCoverage(city, 'highschool', serviceBudget(s, 'school'), dist, [], staff);
  }
  load.highschool = secondary.load;
- const response = responseTimes(city, truckAccess, traffic.cost, [], coverage, cache?.response);
+ const response = responseTimes(city, truckAccess, traffic.cost, [], coverage, dailyStep ? dailyResponse(city, s) : cache?.response, dailyStep ? s.day : undefined);
  const educationCoverage = coverage.school.map((p, i) => Math.max(p, secondary.cov[i]));
  if (timing) timing.services = performance.now() - tSvc0;
 
@@ -1199,7 +1208,8 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  }
  const incidentDip = incidentSafety(n, s.day ?? 0, [...(s.recentIncidents ?? []), ...incidents]);
  // Freight estimates guide commuters' routes. The harvest and shipments use the workers who actually got there.
- const staffed = staffing(city, traffic.employment.filled);
+ const payroll = workingEmployment(city, traffic.employment);
+ const staffed = staffing(city, payroll.filled);
  const nets = staffedFreight(city, truckComp, baseFreight, staff);
  const university = works.size && [...works.keys()].some(id => city.buildings.get(id)?.kind === 'university' && staff(id) < 1);
  const resettle = !!(staffed || nets !== baseFreight.nets || garbage !== estimatedGarbage || university);
@@ -1207,20 +1217,20 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const taxPop = residentialTaxPopulation(city);
  const policies = chainCache ? [taxes.c, residentialTaxCoefficient(taxPop), ...IND_TAX_KEYS.map(k => indRate(taxes, k)), ...RES_TAX_KEYS.map(k => resRate(taxes, k)), ...FUNDING_KEYS.map(k => funding[k])].join('|') : '';
  let bal: Chains<ChainBalance>, econ: Economy, touristTax: number, airPremium: number;
- if (prevBooks && !disturbances && !resettle && !passengerSites.some(site => site.id !== undefined) && prevChains?.first === baseChains && prevBooks.plan === plan && prevBooks.shoppers.size === visitors.shoppers.size
+ if (prevBooks && payroll === traffic.employment && !disturbances && !resettle && !passengerSites.some(site => site.id !== undefined) && prevChains?.first === baseChains && prevBooks.plan === plan && prevBooks.shoppers.size === visitors.shoppers.size
     && [...visitors.shoppers].every(([id, n]) => prevBooks.shoppers.get(id) === n)
     && prevBooks.policies === policies && changes?.homesMatch && samePayroll(prevBooks.traffic, traffic)) {
   ({ balance: bal, econ, touristTax, airPremium } = prevBooks);
  } else {
-  const budgets = homeBudgets(city, traffic.employment, taxes, funding.childcare, taxPop);
+  const budgets = homeBudgets(city, payroll, taxes, funding.childcare, taxPop);
   bal = resettle || budgets.cash.size
    ? balanceChains(city, truckComp, truckAccess, gateOk, canImport, undefined, nets, garbage.raw, localRoads, received.stock, staffed, retail, resettle ? undefined : baseChains, budgets.cash.size ? budgets.cash : undefined, staff, received.fleet)
    : baseChains;
-  econ = economyBooks(city, bal, budgets.homes, traffic.employment, taxes, budgets.childSpend, plan, access, traffic.transit.lines, staff, disturbances);
+  econ = economyBooks(city, bal, budgets.homes, payroll, taxes, budgets.childSpend, plan, access, traffic.transit.lines, staff, disturbances);
   airPremium = city.buildings.size ? airExportBooks(city, bal.appl, econ, taxes, truckComp, staff).premium : 0;
   touristTax = touristSpending(city, econ, visitors.shoppers, taxes.c);
   applyIndustryGrants(city, econ, taxes, funding);
-  if (chainCache && !disturbances) chainCache.chainBooks = { policies, balance: bal, traffic, plan, shoppers: visitors.shoppers, econ, touristTax, airPremium };
+  if (chainCache && payroll === traffic.employment && !disturbances) chainCache.chainBooks = { policies, balance: bal, traffic, plan, shoppers: visitors.shoppers, econ, touristTax, airPremium };
  }
  const sameShopping = CHAINS.every(k => bal[k.id].purchases === baseChains[k.id].purchases);
  const visits = sameShopping ? estimatedVisits : shoppingVisits(bal);
@@ -1393,7 +1403,7 @@ function workTargetOcc(b: Building, a: Analysis, s: SimState, idx: number, z: Zo
 export function seedRawSupplies(city: City, s: SimState) {
  const comp = roadComponents(city, motorRoad), access = roadAccess(city, ROAD_REACH, motorRoad);
  const { nets, ports } = connectedFreight(city, comp), empty = noRawFreight();
- const traffic = computeTraffic(city, roadAccess(city, ROAD_REACH), trafficResidents);
+ const traffic = computeTraffic(city, roadAccess(city, ROAD_REACH), trafficResidents, undefined, reservedJobs);
  const staffed = staffing(city, traffic.employment.filled);
  const received = receiveRaw(city, empty, access, comp);
  const balance = balanceChains(city, comp, access, road => nets.has(comp[road]), s.money > 0, undefined, nets, undefined, undefined, new Map(), staffed, undefined, undefined, undefined, undefined, received.fleet);
@@ -1498,10 +1508,10 @@ function reachableJobVacancies(city: City, a: Analysis, access: Int32Array, comp
   if (!(component >= 0)) continue;
   // Spare tech jobs may require qualifications these newcomers do not have.
   const taken = filled.get(b.id) ?? 0;
-  const jobs = !offersJobs(z) ? 0 : z === 7 ? Math.min(jobsOf(b), taken) : jobsOf(b);
-  const workers = housesPeople(z) ? workersOf(b, nursery.get(b.y*city.size+b.x)) : 0;
   // On-network matches cancel; metro and ferry commuters count against the network where they work.
   const home = homes.get(b.id), employed = home ? home.workers-home.jobless : 0;
+  const jobs = b.damagedDays ? taken : !offersJobs(z) ? 0 : z === 7 ? Math.min(jobsOf(b), taken) : jobsOf(b);
+  const workers = b.damagedDays ? employed : housesPeople(z) ? workersOf(b, nursery.get(b.y*city.size+b.x)) : 0;
   vacancies.set(component, (vacancies.get(component) ?? 0)+jobs-taken-(workers-employed));
  }
  for (const { road, z, jobs, filled } of a.publicStaff.values()) {
@@ -1563,8 +1573,7 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  for (const e of incidents) {
   const b = city.buildings.get(e.id)!;
   const outcome = settleIncident(b, e);
-  if (outcome === 'burned') res.burned.push(e);
-  if (outcome === 'burned' || outcome === 'damage') displaced.add(e.id);
+  if (outcome === 'burned') { res.burned.push(e); displaced.add(e.id); }
  }
  recordIncidents(s.monthIncidents, incidents);
  recordIncidents(s.totalIncidents, incidents);
@@ -1619,8 +1628,9 @@ export function step(city: City, s: SimState, useCache = true, commuteMode?: Com
  const leave = (b: Building, lost: number) => { gone.set(b.id, lost); const age = applyOutMigration(b, lost); if (age) goneAge.set(b.id, age); };
  for (let i = 0; i < list.length; i++) {
   const b = list[i];
-  if (b.damagedDays || displaced.has(b.id)) {
-   if (displaced.has(b.id) && housesPeople(ZONE_OF[b.kind]) && occOf(b) > 0) leave(b, occOf(b)*uses(b).r);
+  if (b.damagedDays) continue;
+  if (displaced.has(b.id)) {
+   if (housesPeople(ZONE_OF[b.kind]) && occOf(b) > 0) leave(b, occOf(b)*uses(b).r);
    b.occ = 0;
    continue;
   }

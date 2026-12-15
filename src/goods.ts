@@ -5,7 +5,7 @@
 // city gate can import goods it is short of (while the city can pay) and exports what it cannot use. Step 2 runs three
 // chains (chains.ts): food, daily goods and appliances. Workshops process two of them and split their capacity between them
 // (see economy).
-import { City, ZONE_OF, uses, type Building } from './core';
+import { City, ZONE_OF, occOf, uses, type Building } from './core';
 import { dotAge, readAge } from './age';
 import { buildingAccess } from './traffic';
 import { retailRoutes, type RetailRoutes } from './shopping';
@@ -61,11 +61,11 @@ export type ChainStats = Omit<ChainGroup, 'comp' | 'outside' | 'ship' | 'rawOrde
 export const FLOW_KEYS = ['want', 'need', 'raw', 'proc', 'retail', 'local', 'rawIn', 'imported', 'exported', 'rawOut', 'sold', 'heldIn', 'heldOut'] as const;
 export const noChain = (): ChainStats => ({ want: 0, need: 0, raw: 0, proc: 0, retail: 0, local: 0, rawIn: 0, imported: 0, exported: 0, rawOut: 0, sold: 0, heldIn: 0, heldOut: 0, fed: 1 });
 export type ChainRole = { need: number; raw: number; proc: number; retail: number };
-type RoleBuilding = Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age' | 'wealth'>;
+type RoleBuilding = Pick<Building, 'w' | 'd' | 'floors' | 'kind' | 'occ' | 'age' | 'wealth' | 'damagedDays'>;
 // What each building puts into or takes from the chain at its current occupancy. proc is the building's full capacity; a
 // workshop shared with another chain gives this one only its split (ChainBalance.role holds the split values).
 export function chainRole(k: Commodity, b: RoleBuilding): ChainRole {
- return chainRoleOf(k, b, ZONE_OF[b.kind], uses(b), b.occ ?? 1, readAge(b));
+ return chainRoleOf(k, b, ZONE_OF[b.kind], uses(b), occOf(b), readAge(b));
 }
 function chainRoleOf(k: Commodity, b: RoleBuilding, z: number, u: ReturnType<typeof uses>, o: number, age: ReturnType<typeof readAge> | undefined, staffing = o): ChainRole {
  const ageScale = k.ageWeights && age ? dotAge(age, k.ageWeights) : 1;
@@ -148,8 +148,8 @@ export function economy(chains: readonly Commodity[], city: City, comp: Int32Arr
  const ids = [...city.buildings.keys()].sort((a, b) => a-b);
  for (const id of ids) {
   const b = city.buildings.get(id)!, z = ZONE_OF[b.kind], extra = extraRaw?.size ? extraRaw.get(id) : undefined;
-  if (!z && !extra) continue;
-  const u = uses(b), age = u.r > 0 ? readAge(b) : undefined, o = b.occ ?? 1, activity = staffing?.get(id);
+  if (b.damagedDays || (!z && !extra)) continue;
+  const u = uses(b), age = u.r > 0 ? readAge(b) : undefined, o = occOf(b), activity = staffing?.get(id);
   let active = false;
   for (let k = 0; k < chains.length; k++) {
    const chain = chains[k], supplement = extra?.[chain.id as ChainId] ?? 0;

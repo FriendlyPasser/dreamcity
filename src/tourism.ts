@@ -122,7 +122,7 @@ export function touristSpending(city: City, econ: Economy, shoppers: ReadonlyMap
  let tax = 0;
  for (const [id, count] of shoppers) {
    const b = city.buildings.get(id), f = econ.firms.get(id);
-   if (!b || !f) continue;
+  if (!b || b.damagedDays || !f) continue;
    const spend = count*TOURIST.spend*(pedestrianFrontage(city, b) ? 1+PEDESTRIAN_SHOP_BOOST : 1);
    const t = spend*ECON.bizTax*taxes;
    f.turnover += spend; f.tax += t; f.profit += spend-t;

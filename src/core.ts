@@ -75,9 +75,11 @@ export function uses(b: Pick<Building,'w'|'d'|'floors'|'kind'>) {
 // residents and jobs scale with occupancy; adult workforce share is computed in age.ts (#111).
 export const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 export const yuan = (n: number) => `¥${Math.round(n).toLocaleString(LOCALE)}`;
-export const occOf = (b: Pick<Building, 'occ'>) => b.occ ?? 1;
+export const reservedOccupancy = (b: Pick<Building, 'occ'>) => b.occ ?? 1;
+export const occOf = (b: Pick<Building, 'occ' | 'damagedDays'>) => b.damagedDays ? 0 : reservedOccupancy(b);
 export const residentsOf = (b: Building) => Math.round(uses(b).r*occOf(b));
-export const jobsOf = (b: Building) => { const u = uses(b), o = occOf(b); return Math.round(u.c*o)+Math.round(u.i*o); };
+export const reservedJobs = (b: Building) => { const u = uses(b), o = reservedOccupancy(b); return Math.round(u.c*o)+Math.round(u.i*o); };
+export const jobsOf = (b: Building) => b.damagedDays ? 0 : reservedJobs(b);
 export const SERVICE_COLOR: Record<ServiceKind, number> = { garbage:1, utility:4, police:2, fire:0, school:3, clinic:1, park:1 };
 export function seeded(seed:number) { return () => { seed = Math.imul(1664525,seed)+1013904223|0; return (seed>>>0)/4294967296; }; }
 // Preset streets are two lanes wide on a 9-tile rhythm.

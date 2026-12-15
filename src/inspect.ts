@@ -4,7 +4,7 @@ import { wasteRows } from './garbageview';
 import { DECORS, decorOf } from './decor';
 import { GARBAGE, WASTE, isWaste, trashSource } from './garbage';
 import { districtName } from './districts';
-import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, jobsOf, specs, yuan, type AgeShare, type Building, type Point, type Zone, type ServiceKind } from './core';
+import { City, ZONE_OF, ZONE_NAME, housesPeople, offersJobs, isIndustry, jobsOf, occOf, specs, yuan, type AgeShare, type Building, type Point, type Zone, type ServiceKind } from './core';
 import { ROAD_LEVELS, type RoadLevel } from './roads';
 import { ROAD_EXHAUST, ROAD_TRAFFIC_NOISE } from './roadenvironment';
 import { ROAD_COST, TREE_COST, SERVICES, SERVICE_LOAD, UTILITY_CAPACITY, BASE_TAX, DEMAND, demandWorkers, uses, effectiveCoverage, loadAt, buildingEntry, serviceBudget, type DemandCensus, type SimState, type AnalysisView, type ServiceLoad } from './sim';
@@ -329,7 +329,7 @@ function staffBlocks(city: City, a: AnalysisView) {
 type BuildingInspectionContext = ReturnType<typeof buildingInspectionContext>;
 
 export function inspectBuilding(city: City, sim: SimState, analysis: AnalysisView | null, b: Building, names?: CityNames, month?: BuildingMonthSum, context?: BuildingInspectionContext): BuildingReport {
- const n = city.size, idx = b.y*n+b.x, z = ZONE_OF[b.kind], occ = b.occ ?? 1;
+ const n = city.size, idx = b.y*n+b.x, z = ZONE_OF[b.kind], occ = occOf(b);
  const zero = { garbage: 0, utility: 0, police: 0, fire: 0, school: 0, clinic: 0, park: 0 };
  const age = housesPeople(z) ? readAge(b) : undefined;
  const hasChildren = age ? age[0] >= 0.02 : true;

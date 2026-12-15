@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { City, roadConnected } from '../src/core';
+import { City, occOf, reservedOccupancy, roadConnected } from '../src/core';
 import { analyze, newState, ROAD_REACH, step } from '../src/sim';
 import { INCIDENT, incidentOutcome, responseScore, responseTimes, sampleIncidents, settleIncident, type IncidentKind } from '../src/incidents';
 import { emergencyFleet, emergencyPosition, emergencyVehicles, replayEmergencyTrips } from '../src/emergency';
@@ -128,6 +128,28 @@ test('cached response estimates account for station and road edits', () => {
  assert.equal(analyze(c, s).response.fire[i], Infinity);
 });
 
+test('daily response maps rotate their congestion update and rebuild on network or station edits', () => {
+ const { c, i } = street(true);
+ c.place('police', 18, 13);
+ c.place('clinic', 23, 13);
+ const cache = {};
+ const at = (day: number, cost: number) => responseTimes(c, roadAccess(c, ROAD_REACH, motorRoad), new Float32Array(c.cells.length).fill(cost), [], undefined, cache, day);
+ const initial = at(0, 1), police = at(1, 2), clinic = at(2, 3), fire = at(3, 4);
+ assert.deepEqual(police.fire, initial.fire);
+ assert.ok(police.police[i] > initial.police[i]);
+ assert.deepEqual(police.clinic, initial.clinic);
+ assert.deepEqual(clinic.police, police.police);
+ assert.ok(clinic.clinic[i] > initial.clinic[i]);
+ assert.ok(fire.fire[i] > initial.fire[i]);
+ assert.deepEqual(fire.clinic, clinic.clinic);
+ c.place('fire', 10, 16);
+ assert.ok(at(3, 4).fire[i] < fire.fire[i]);
+ c.roads[15*c.size+15] = 0;
+ const edited = at(3, 4);
+ assert.equal(edited.police[i], Infinity);
+ assert.equal(edited.clinic[i], Infinity);
+});
+
 test('the shared fleet sends a farther available engine, then waits for a return when neither is free', () => {
  const { c, b } = street(true), near = [...c.buildings.values()].find(b => b.kind === 'fire')!, far = c.place('fire', 22, 13)!;
  const access = roadAccess(c, ROAD_REACH, motorRoad), comp = roadComponents(c, motorRoad);
@@ -184,12 +206,15 @@ test('delayed medical care reduces the affected home’s health', () => {
  assert.ok(b.health < .6);
 });
 
-test('a damaged home stays empty pending repair; its state and incident history survive an exported save', () => {
+test('a damaged home is inactive pending repair; its residents and incident history survive an exported save', () => {
  const { c, b } = street(true), s = newState(seedForFire(c, b.id, 29));
  s.day = 29;
+ const occupancy = reservedOccupancy(b);
  step(c, s, true, undefined, (kind, _b, estimate) => kind === 'fire' ? INCIDENT.prompt.fire+1 : estimate);
  assert.equal(b.damagedDays, INCIDENT.repairDays);
- assert.equal(b.occ, 0);
+ assert.equal(occOf(b), 0);
+ assert.equal(reservedOccupancy(b), occupancy);
+ assert.equal(s.popFlow.movedOut, 0);
  assert.equal(s.monthStats?.incidents?.fire.count, 1);
  assert.equal(s.monthStats?.incidents?.fire.answered, 1);
  assert.equal(s.monthIncidents.fire.count, 0);
@@ -201,12 +226,44 @@ test('a damaged home stays empty pending repair; its state and incident history 
  const centered = loadCity(loaded, 64);
  assert.equal(centered.recentIncidents[0]?.x, centered.city.buildings.get(b.id)?.x);
  assert.equal(centered.recentIncidents[0]?.y, centered.city.buildings.get(b.id)?.y);
- for (let d = 1; d < INCIDENT.repairDays; d++) { step(c, s); assert.equal(b.occ, 0); assert.equal(b.damagedDays, INCIDENT.repairDays-d); }
+ for (let d = 1; d < INCIDENT.repairDays; d++) { step(c, s); assert.equal(occOf(b), 0); assert.equal(reservedOccupancy(b), occupancy); assert.equal(b.damagedDays, INCIDENT.repairDays-d); }
  step(c, s);
  assert.equal(b.damagedDays, undefined);
+ assert.ok(occOf(b) > 0);
  const older = readSave({ ...toStored(game), version: 69 });
  assert.deepEqual(older.sim.recentIncidents, []);
  assert.equal(older.sim.totalIncidents.fire.count, 0);
+});
+
+test('a temporarily closed home and shop keep their commute assignments but pause wages and turnover', () => {
+ const { c, b } = street(false), s = newState();
+ const shop = c.place('shop', 11, 16)!;
+ const second = c.place('home', 14, 13)!;
+ c.place('shop', 14, 16);
+ for (let i = 0; i < 200; i++) c.place('cottage', i%c.size, Math.floor(i/c.size), 0, 0, { w: 1, d: 1, floors: 1 });
+ const day = () => step(c, s, true, 'dense', () => 0).analysis;
+ const active = day();
+ assert.ok(active.econ.homes.get(b.id)!.wages > 0);
+ assert.ok(active.econ.firms.get(shop.id)!.turnover > 0);
+ const assignments = c.workplaces.get(b.id);
+ assert.ok(assignments && assignments.some(p => p.id === shop.id));
+ const secondAssignments = c.workplaces.get(second.id);
+ assert.ok(secondAssignments?.length);
+ shop.damagedDays = second.damagedDays = 2;
+ const closed = day();
+ assert.equal(closed.traffic.employment.filled, active.traffic.employment.filled);
+ assert.deepEqual(c.workplaces.get(b.id), assignments);
+ assert.deepEqual(c.workplaces.get(second.id), secondAssignments);
+ assert.equal(closed.econ.homes.get(b.id)!.wages, 0);
+ assert.equal(closed.econ.homes.has(second.id), false);
+ assert.equal(closed.econ.firms.get(shop.id)!.wages, 0);
+ assert.equal(closed.econ.firms.get(shop.id)!.turnover, 0);
+ const repaired = day();
+ assert.equal(repaired.traffic.employment.filled, closed.traffic.employment.filled);
+ assert.deepEqual(c.workplaces.get(b.id)?.map(p => [p.id, p.n]), assignments.map(p => [p.id, p.n]));
+ assert.ok(repaired.econ.homes.get(b.id)!.wages > 0);
+ assert.ok(repaired.econ.homes.has(second.id));
+ assert.ok(repaired.econ.firms.get(shop.id)!.turnover > 0);
 });
 
 test('same seed produces the same incident history and consequences in independent runs', () => {
