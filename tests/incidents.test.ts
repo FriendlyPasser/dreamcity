@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { City } from '../src/core';
+import { City, roadConnected } from '../src/core';
 import { analyze, newState, ROAD_REACH, step } from '../src/sim';
 import { INCIDENT, incidentOutcome, responseScore, responseTimes, sampleIncidents, settleIncident, type IncidentKind } from '../src/incidents';
 import { emergencyFleet, emergencyPosition, emergencyVehicles, replayEmergencyTrips } from '../src/emergency';
 import { motorRoad } from '../src/roads';
-import { roadAccess, roadComponents } from '../src/traffic';
+import { buildingAccess, MINUTES_PER_TILE, neighbours, roadAccess, roadComponents } from '../src/traffic';
 import { decodeSaveFile, encodeSaveFile, loadCity, readSave, toStored } from '../src/savefile';
 import { incidentRows, servicePreview } from '../src/inspect';
 
@@ -59,6 +59,45 @@ test('traffic lengthens estimates; a station on a disconnected road cannot respo
  assert.ok(minutes(4) > minutes(1));
  c.roads[15*c.size+10] = 0;
  assert.equal(minutes(1), Infinity);
+});
+
+test('response routing preserves exact weighted times across routing queues', () => {
+ const c = new City(64), n = c.size;
+ for (const y of [12, 15]) c.roads.fill(1, y*n, (y+1)*n);
+ for (const x of [4, 20, 30, 60]) for (let y = 12; y <= 15; y++) c.roads[y*n+x] = 1;
+ c.roads[15*n+17] = 4;
+ const stations = [c.place('fire', 3, 10)!, c.place('fire', 7, 16)!];
+ const home = c.place('home', 57, 16)!;
+ const access = roadAccess(c, ROAD_REACH, motorRoad);
+ const roots = stations.map(b => buildingAccess(c, b, access));
+ assert.ok(roots.every(root => root >= 0));
+ for (const highCost of [16, 17]) {
+  const cost = Float32Array.from(c.roads, (_, i) => .5+(i%61)*.08);
+  cost[12*n+14] = highCost;
+  // Independent per-station Dijkstra with a linear minimum scan.
+  const routes = roots.map(root => {
+   const dist = new Float32Array(c.roads.length).fill(Infinity);
+   dist[root] = INCIDENT.dispatchMinutes;
+   const remaining = new Set([...c.roads.keys()].filter(i => motorRoad(c.roads[i])));
+   while (remaining.size) {
+    let from = -1, best = Infinity;
+    for (const i of remaining) if (dist[i] < best) { from = i; best = dist[i]; }
+    if (from < 0) break;
+    remaining.delete(from);
+    for (const to of neighbours(from, n)) if (remaining.has(to) && roadConnected(c, from, to)) {
+     dist[to] = Math.min(dist[to], best+cost[to]*MINUTES_PER_TILE);
+    }
+   }
+   return dist;
+  });
+  const frontage = access.slice();
+  for (const b of [...stations, home]) for (let y = b.y; y < b.y+b.d; y++) {
+   frontage.fill(buildingAccess(c, b, access), y*n+b.x, y*n+b.x+b.w);
+  }
+  const expected = Float32Array.from(frontage, road => road < 0 ? Infinity : Math.min(...routes.map(dist => dist[road])));
+  assert.ok(expected[home.y*n+home.x] > 16 && Number.isFinite(expected[home.y*n+home.x]));
+  assert.deepEqual(responseTimes(c, access, cost).fire, expected);
+ }
 });
 
 test('response estimates and station preview have no budget radius', () => {

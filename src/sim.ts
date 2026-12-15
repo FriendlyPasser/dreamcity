@@ -2,7 +2,7 @@
 import { LANGS, lang, messageIn, zh } from './i18n';
 import { monthLabel } from './seasons';
 import { GARBAGE, WASTE, isWaste, trashRatio, planGarbage, settleGarbage, type GarbagePlan } from './garbage';
-import { INCIDENT, INCIDENT_KINDS, incidentOutcome, incidentSafety, isIncidentKind, noIncidentStats, recordIncidents, responseScore, responseTimes, sampleIncidents, settleIncident, type Incident, type IncidentDispatch, type IncidentStats, type ResponseCache, type ResponseTimes } from './incidents';
+import { INCIDENT, incidentOutcome, incidentSafety, isIncidentKind, noIncidentStats, recordIncidents, responseScore, responseTimes, sampleIncidents, settleIncident, type Incident, type IncidentDispatch, type IncidentStats, type ResponseCache, type ResponseTimes } from './incidents';
 import { emergencyFleet, replayEmergencyTrips, type EmergencyReplay } from './emergency';
 import { captureMonthStats, type MonthStats } from './monthstats';
 import { analyzeDistricts, type District, type DistrictName } from './districts';
@@ -1192,7 +1192,11 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const tChains20 = timing ? performance.now() : 0;
  const emergency = dailyStep && !dispatch ? emergencyFleet(city, truckAccess, truckComp, traffic.cost, kind => serviceBudget(s, kind), staff) : undefined;
  const incidents = dailyStep ? sampleIncidents(city, s.day ?? 0, s.rng ?? 1, lv, response, dispatch ?? emergency?.dispatch) : [];
- const disturbances = new Set(incidents.filter(e => incidentOutcome(e) === 'disturbance').map(e => e.id));
+ let disturbances: Set<number> | undefined;
+ for (const event of incidents) if (incidentOutcome(event) === 'disturbance') {
+  const zone = ZONE_OF[city.buildings.get(event.id)!.kind];
+  if (zone === 2 || zone === 6) (disturbances ??= new Set()).add(event.id);
+ }
  const incidentDip = incidentSafety(n, s.day ?? 0, [...(s.recentIncidents ?? []), ...incidents]);
  // Freight estimates guide commuters' routes. The harvest and shipments use the workers who actually got there.
  const staffed = staffing(city, traffic.employment.filled);
@@ -1203,7 +1207,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const taxPop = residentialTaxPopulation(city);
  const policies = chainCache ? [taxes.c, residentialTaxCoefficient(taxPop), ...IND_TAX_KEYS.map(k => indRate(taxes, k)), ...RES_TAX_KEYS.map(k => resRate(taxes, k)), ...FUNDING_KEYS.map(k => funding[k])].join('|') : '';
  let bal: Chains<ChainBalance>, econ: Economy, touristTax: number, airPremium: number;
- if (prevBooks && !disturbances.size && !resettle && !passengerSites.some(site => site.id !== undefined) && prevChains?.first === baseChains && prevBooks.plan === plan && prevBooks.shoppers.size === visitors.shoppers.size
+ if (prevBooks && !disturbances && !resettle && !passengerSites.some(site => site.id !== undefined) && prevChains?.first === baseChains && prevBooks.plan === plan && prevBooks.shoppers.size === visitors.shoppers.size
     && [...visitors.shoppers].every(([id, n]) => prevBooks.shoppers.get(id) === n)
     && prevBooks.policies === policies && changes?.homesMatch && samePayroll(prevBooks.traffic, traffic)) {
   ({ balance: bal, econ, touristTax, airPremium } = prevBooks);
@@ -1216,7 +1220,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   airPremium = city.buildings.size ? airExportBooks(city, bal.appl, econ, taxes, truckComp, staff).premium : 0;
   touristTax = touristSpending(city, econ, visitors.shoppers, taxes.c);
   applyIndustryGrants(city, econ, taxes, funding);
-  if (chainCache && !disturbances.size) chainCache.chainBooks = { policies, balance: bal, traffic, plan, shoppers: visitors.shoppers, econ, touristTax, airPremium };
+  if (chainCache && !disturbances) chainCache.chainBooks = { policies, balance: bal, traffic, plan, shoppers: visitors.shoppers, econ, touristTax, airPremium };
  }
  const sameShopping = CHAINS.every(k => bal[k.id].purchases === baseChains[k.id].purchases);
  const visits = sameShopping ? estimatedVisits : shoppingVisits(bal);
@@ -1293,8 +1297,9 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
  const responseAtBuilding = new Map<number, (number | null)[]>();
  for (const b of city.buildings.values()) if (housesPeople(ZONE_OF[b.kind])) {
   const i = b.y*n+b.x;
-  if (!INCIDENT_KINDS.some(k => Number.isFinite(response[k][i]))) continue;
-  responseAtBuilding.set(b.id, INCIDENT_KINDS.map(k => Number.isFinite(response[k][i]) ? response[k][i] : null));
+  const fire = response.fire[i], police = response.police[i], clinic = response.clinic[i];
+  if (fire === Infinity && police === Infinity && clinic === Infinity) continue;
+  responseAtBuilding.set(b.id, [fire === Infinity ? null : fire, police === Infinity ? null : police, clinic === Infinity ? null : clinic]);
  }
  const analysis: Analysis = { emergencyTrips: emergency ? replayEmergencyTrips(emergency.trips, s.day ?? 0) : [], response, responseAtBuilding, publicStaff, shopping, garbage, tourists: visitors.tourists, touristTax, econ, transit, food, daily, appl, supply, supplyDaily, supplyAppl, entry, gates: routes.gates, moves: [], serviceLoad: load, traffic, dist, coverage: { ...coverage, highschool: secondary.cov }, utility, utilityNetworks: networks, utilityComponent, pollution, noise, trafficEnvironment, landValue: lv, happiness, needs, age, wealth, health, library, freight, rawInTransit: waiting, trade, districts };
  stationArrivals.set(analysis, arrivals);
