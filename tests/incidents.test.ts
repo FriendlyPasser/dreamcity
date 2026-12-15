@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { City } from '../src/core';
 import { analyze, newState, ROAD_REACH, step } from '../src/sim';
-import { INCIDENT, incidentOutcome, responseTimes, sampleIncidents, settleIncident, type IncidentKind } from '../src/incidents';
+import { INCIDENT, incidentOutcome, responseScore, responseTimes, sampleIncidents, settleIncident, type IncidentKind } from '../src/incidents';
 import { emergencyFleet, emergencyPosition, emergencyVehicles, replayEmergencyTrips } from '../src/emergency';
 import { motorRoad } from '../src/roads';
 import { roadAccess, roadComponents } from '../src/traffic';
@@ -68,6 +68,7 @@ test('response estimates and station preview have no budget radius', () => {
  const after = analyze(c, s);
  assert.ok(Math.abs(after.response.fire[i]-before.response.fire[i]) < .001);
  assert.equal(after.coverage.fire[i], before.coverage.fire[i]);
+ assert.deepEqual(after.coverage.fire, after.response.fire.map(m => responseScore('fire', m)));
  assert.ok(emergencyVehicles('fire', 1.5, 1) > emergencyVehicles('fire', 1, 1));
  assert.ok(emergencyVehicles('firehq', 1.5, .5) < emergencyVehicles('firehq', 1.5, 1));
  const { c: without } = street(false);
@@ -75,6 +76,17 @@ test('response estimates and station preview have no budget radius', () => {
  const preview = servicePreview(without, 'fire', 1.5, base.dist, { x: 8, y: 13 }, base.coverage.fire);
  assert.ok(preview.gain.includes(i));
  assert.equal(preview.cov[i], before.coverage.fire[i]);
+});
+
+test('cached response estimates account for station and road edits', () => {
+ const { c, i } = street(true), s = newState();
+ const from = analyze(c, s).response.fire[i];
+ assert.equal(analyze(c, s).response.fire[i], from);
+ c.remove([...c.buildings.values()].find(b => b.kind === 'fire')!.id);
+ c.place('fire', 22, 13);
+ assert.ok(analyze(c, s).response.fire[i] > from);
+ c.roads[15*c.size+18] = 0;
+ assert.equal(analyze(c, s).response.fire[i], Infinity);
 });
 
 test('the shared fleet sends a farther available engine, then waits for a return when neither is free', () => {
@@ -89,10 +101,21 @@ test('the shared fleet sends a farther available engine, then waits for a return
  assert.equal(fleet.trips[0].back.at(-1), fleet.trips[0].path[0]);
  const [replay, waiting] = replayEmergencyTrips(fleet.trips, 12);
  assert.ok(replay.depart > 0 && waiting.depart >= replay.home && waiting.home < 1);
+ assert.equal(waiting.period, replay.period);
  assert.ok(!emergencyPosition(replay, 0));
  assert.equal(emergencyPosition(replay, replay.depart)?.pos, 0);
  assert.ok(emergencyPosition(replay, replay.arrive)?.scene);
  assert.ok(emergencyPosition(replay, replay.home)?.returning);
+});
+
+test('dispatch searches beyond the closest station when congestion makes another route faster', () => {
+ const { c, b } = street(true), farther = c.place('fire', 16, 13)!;
+ const access = roadAccess(c, ROAD_REACH, motorRoad), comp = roadComponents(c, motorRoad);
+ const cost = new Float32Array(c.cells.length).fill(1);
+ cost.fill(5, 15*c.size+9, 15*c.size+12);
+ const fleet = emergencyFleet(c, access, comp, cost, () => 1, () => 1);
+ fleet.dispatch('fire', b, 5);
+ assert.equal(fleet.trips[0]?.station, farther.id);
 });
 
 test('late police response temporarily lowers safety in neighboring homes; prompt response does not', () => {

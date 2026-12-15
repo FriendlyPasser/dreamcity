@@ -22,9 +22,13 @@ export const noIncidentStats = (): IncidentStats => ({
  fire: { count: 0, answered: 0, minutes: 0 }, police: { count: 0, answered: 0, minutes: 0 },
  clinic: { count: 0, answered: 0, minutes: 0 }, burned: 0,
 });
-export const INCIDENT_STATIONS = { fire: ['fire', 'firehq'], police: ['police', 'policehq'], clinic: ['clinic', 'hospital'] } as const;
-export const stationService = (kind: string): IncidentKind | undefined =>
- INCIDENT_KINDS.find(k => (INCIDENT_STATIONS[k] as readonly string[]).includes(kind));
+export function stationService(kind: string): IncidentKind | undefined {
+ switch (kind) {
+  case 'fire': case 'firehq': return 'fire';
+  case 'police': case 'policehq': return 'police';
+  case 'clinic': case 'hospital': return 'clinic';
+ }
+}
 
 // Point estimates do not reserve a vehicle. A dispatcher can replace the callback for actual incidents.
 export type IncidentDispatch = (kind: IncidentKind, building: Building, estimated: number | null) => number | null;
@@ -34,7 +38,10 @@ export function responseScore(kind: IncidentKind, minutes: number) {
  return Math.max(0, Math.min(1, (INCIDENT.slow[kind]-minutes)/(INCIDENT.slow[kind]-INCIDENT.prompt[kind])));
 }
 
-export function responseTimes(city: City, access: Int32Array, cost: Float32Array, extras: readonly { kind: IncidentKind; road: number; x: number; y: number; w: number; d: number }[] = []): ResponseTimes {
+type RoadResponses = { roots: number[]; minutes: Float32Array; scores?: Float32Array };
+export type ResponseCache = { cost?: Float32Array; roads?: Partial<Record<IncidentKind, RoadResponses>> };
+
+export function responseTimes(city: City, access: Int32Array, cost: Float32Array, extras: readonly { kind: IncidentKind; road: number; x: number; y: number; w: number; d: number }[] = [], coverage?: Record<IncidentKind, Float32Array>, cache?: ResponseCache): ResponseTimes {
  const roots: Record<IncidentKind, number[]> = { fire: [], police: [], clinic: [] };
  for (const extra of extras) if (extra.road >= 0) roots[extra.kind].push(extra.road);
  for (const b of city.buildings.values()) {
@@ -45,36 +52,63 @@ export function responseTimes(city: City, access: Int32Array, cost: Float32Array
  }
  const result = {} as ResponseTimes;
  const n = city.size, len = access.length;
+ let match = cache?.cost?.length === cost.length;
+ if (match) for (let i = 0; i < cost.length; i++) if (cache!.cost![i] !== cost[i]) { match = false; break; }
+ const previous = match ? cache?.roads : undefined;
+ const roads: Partial<Record<IncidentKind, RoadResponses>> = {};
  const heap = new MinHeap();
  for (const kind of INCIDENT_KINDS) {
   const mins = new Float32Array(len).fill(Infinity);
   result[kind] = mins;
+  const scores = coverage && (coverage[kind] = new Float32Array(len));
   if (!roots[kind].length) continue;
-  const roadMins = new Float32Array(len).fill(Infinity), graph = roadAdjacency(city);
-  for (const road of roots[kind]) if (roadMins[road] === Infinity) {
-   roadMins[road] = INCIDENT.dispatchMinutes;
-   heap.push(roadMins[road], road);
+  const saved = previous?.[kind];
+  let roadMins: Float32Array, roadScores: Float32Array | undefined;
+  if (saved && (!scores || saved.scores) && saved.roots.length === roots[kind].length && saved.roots.every((road, i) => road === roots[kind][i])) {
+   roads[kind] = saved;
+   roadMins = saved.minutes;
+   roadScores = saved.scores;
+  } else {
+   roadMins = new Float32Array(len).fill(Infinity);
+   roadScores = scores && new Float32Array(len);
+   const graph = roadAdjacency(city);
+   for (const road of roots[kind]) if (roadMins[road] === Infinity) {
+    roadMins[road] = INCIDENT.dispatchMinutes;
+    heap.push(roadMins[road], road);
+   }
+   while (heap.size) {
+    const from = heap.pop(), before = roadMins[from];
+    if (heap.key !== before) continue;
+    if (roadScores) roadScores[from] = responseScore(kind, before);
+    for (let e = graph.offsets[from]; e < graph.offsets[from+1]; e++) {
+     const to = graph.edges[e];
+     if (!motorRoad(city.roads[to])) continue;
+     const next = Math.fround(before+(cost[to] || 1)*MINUTES_PER_TILE);
+     if (next >= roadMins[to]) continue;
+     roadMins[to] = next; heap.push(next, to);
+    }
+   }
+   roads[kind] = { roots: roots[kind], minutes: roadMins, scores: roadScores };
   }
-  while (heap.size) {
-   const from = heap.pop(), before = roadMins[from];
-   if (heap.key !== before) continue;
-   for (let e = graph.offsets[from]; e < graph.offsets[from+1]; e++) {
-    const to = graph.edges[e];
-    if (!motorRoad(city.roads[to])) continue;
-    const next = Math.fround(before+(cost[to] || 1)*MINUTES_PER_TILE);
-    if (next >= roadMins[to]) continue;
-    roadMins[to] = next; heap.push(next, to);
+  for (let i = 0; i < len; i++) if (access[i] >= 0) {
+   mins[i] = roadMins[access[i]];
+   if (scores && roadScores) scores[i] = roadScores[access[i]];
+  }
+  for (const b of city.buildings.values()) fillBuilding(b, buildingAccess(city, b, access));
+  for (const b of extras) fillBuilding(b, b.road);
+
+  function fillBuilding(b: Pick<Building, 'x' | 'y' | 'w' | 'd'>, road: number) {
+   const at = road >= 0 ? roadMins[road] : Infinity, score = roadScores && road >= 0 ? roadScores[road] : 0;
+   for (let y = b.y; y < b.y+b.d; y++) {
+    const start = y*n+b.x;
+    mins.fill(at, start, start+b.w);
+    scores?.fill(score, start, start+b.w);
    }
   }
-  for (let i = 0; i < len; i++) if (access[i] >= 0) mins[i] = roadMins[access[i]];
-  for (const b of city.buildings.values()) {
-   const road = buildingAccess(city, b, access), at = road >= 0 ? roadMins[road] : Infinity;
-   for (let y = b.y; y < b.y+b.d; y++) mins.fill(at, y*n+b.x, y*n+b.x+b.w);
-  }
-  for (const b of extras) {
-   const at = b.road >= 0 ? roadMins[b.road] : Infinity;
-   for (let y = b.y; y < b.y+b.d; y++) mins.fill(at, y*n+b.x, y*n+b.x+b.w);
-  }
+ }
+ if (cache) {
+  if (!match) cache.cost = cost.slice();
+  cache.roads = roads;
  }
  return result;
 }

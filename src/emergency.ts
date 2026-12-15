@@ -1,15 +1,18 @@
 import type { City } from './core';
-import { FleetPool } from './fleet';
+import { driveFleetLeg, FleetPool } from './fleet';
 import { INCIDENT, stationService, type IncidentDispatch, type IncidentKind } from './incidents';
-import { motorRoad } from './roads';
+import { motorRoad, ROAD_LEVELS } from './roads';
+import { commutePeriod } from './streetmotion';
 import { buildingAccess, findPath, MINUTES_PER_TILE } from './traffic';
 
 export type EmergencyTrip = {
  kind: IncidentKind; building: number; station: number; slot: number;
  path: number[]; back: number[]; depart: number; arrive: number; leave: number; home: number;
 };
+export type EmergencyReplay = EmergencyTrip & { period: ReturnType<typeof commutePeriod> };
 
 const SCENE_MINUTES = 8, DAY_MINUTES = 1440;
+const FASTEST_ROAD = Math.min(ROAD_LEVELS[1].time, ROAD_LEVELS[2].time, ROAD_LEVELS[3].time);
 
 export function emergencyVehicles(kind: string, budget: number, staff: number) {
  if (!stationService(kind)) return 0;
@@ -22,11 +25,7 @@ export function emergencyFleet(city: City, access: Int32Array, comp: Int32Array,
  const pool = new FleetPool();
  const stations: { id: number; road: number; kind: IncidentKind }[] = [], trips: EmergencyTrip[] = [];
  let loaded = false;
- const minutes = (path: readonly number[]) => {
-  let m = 0;
-  for (let i = 1; i < path.length; i++) m += (cost[path[i]] || 1)*MINUTES_PER_TILE;
-  return m;
- };
+ const minutes = (path: readonly number[]) => DAY_MINUTES-driveFleetLeg(path, 0, DAY_MINUTES, (_, to) => (cost[to] || 1)*MINUTES_PER_TILE).left;
  const dispatch: IncidentDispatch = (kind, b, estimated) => {
   if (estimated === null) return null;
   if (!loaded) {
@@ -42,42 +41,53 @@ export function emergencyFleet(city: City, access: Int32Array, comp: Int32Array,
   }
   const to = buildingAccess(city, b, access);
   if (to < 0) return null;
-  let best: { station: number; slot: number; path: number[]; depart: number; arrive: number; ready: number } | undefined;
+  const n = city.size, tx = to%n, ty = (to/n)|0;
+  const candidates: { station: typeof stations[number]; slot: number; ready: number; earliest: number }[] = [];
   for (const station of stations) {
    if (station.kind !== kind || comp[station.road] !== comp[to]) continue;
    const { slot, minute } = pool.next(station.id)!;
-   if (best && (best.ready === 0 && minute > 0 || (minute === 0) === (best.ready === 0) && minute+INCIDENT.dispatchMinutes >= best.arrive)) continue;
-   const path = findPath(city, cost, station.road, to, motorRoad, .8);
-   if (!path) continue;
-   const depart = minute+INCIDENT.dispatchMinutes, arrive = depart+minutes(path);
-   if (!best || (minute === 0 && best.ready > 0) || arrive < best.arrive) best = { station: station.id, slot, path, depart, arrive, ready: minute };
+   const steps = Math.abs(station.road%n-tx)+Math.abs(((station.road/n)|0)-ty);
+   candidates.push({ station, slot, ready: minute, earliest: minute+INCIDENT.dispatchMinutes+steps*FASTEST_ROAD*MINUTES_PER_TILE });
   }
-  if (!best || best.arrive >= DAY_MINUTES) return null;
-  const back = findPath(city, cost, to, best.path[0], motorRoad, .8)!;
-  const leave = best.arrive+SCENE_MINUTES, home = leave+minutes(back);
-  pool.reserve(best.station, best.slot, home);
-  const { station, slot, path, depart, arrive } = best;
-  trips.push({ kind, building: b.id, station, slot, path, back, depart, arrive, leave, home });
-  return arrive;
+  candidates.sort((a, b) => Number(a.ready > 0)-Number(b.ready > 0) || a.earliest-b.earliest);
+  let best: EmergencyTrip | undefined, busy = false;
+  for (const { station, slot, ready, earliest } of candidates) {
+   if (best && (!busy && ready > 0 || earliest > best.arrive)) break;
+   const path = findPath(city, cost, station.road, to, motorRoad, FASTEST_ROAD);
+   if (!path) continue;
+   const depart = ready+INCIDENT.dispatchMinutes, arrive = depart+minutes(path);
+   if (arrive >= DAY_MINUTES || best && (arrive > best.arrive || arrive === best.arrive && station.id > best.station)) continue;
+   const back = findPath(city, cost, to, station.road, motorRoad, FASTEST_ROAD)!;
+   const leave = arrive+SCENE_MINUTES, home = leave+minutes(back);
+   if (home < DAY_MINUTES) {
+    best = { kind, building: b.id, station: station.id, slot, path, back, depart, arrive, leave, home };
+    busy = ready > 0;
+   }
+  }
+  if (!best) return null;
+  pool.reserve(best.station, best.slot, best.home);
+  trips.push(best);
+  return best.arrive;
  };
  return { dispatch, trips };
 }
 
-export function replayEmergencyTrips(trips: readonly EmergencyTrip[], day: number): EmergencyTrip[] {
+export function replayEmergencyTrips(trips: readonly EmergencyTrip[], day: number): EmergencyReplay[] {
  const groups = new Map<string, EmergencyTrip[]>();
  for (const trip of trips) {
   const key = `${trip.station}:${trip.slot}`, group = groups.get(key);
   if (group) group.push(trip);
   else groups.set(key, [trip]);
  }
- const out: EmergencyTrip[] = [];
+ const out: EmergencyReplay[] = [];
  for (const group of groups.values()) {
   const first = group[0], max = group.at(-1)!.home-first.depart;
   const scale = Math.min(.7/max, .2/SCENE_MINUTES);
   const phase = ((Math.imul(day+1, 1337) ^ Math.imul(first.building, 2654435761)) >>> 0)/2**32;
   const start = .05+phase*(.9-max*scale);
   const at = (m: number) => start+(m-first.depart)*scale;
-  for (const trip of group) out.push({ ...trip, depart: at(trip.depart), arrive: at(trip.arrive), leave: at(trip.leave), home: at(trip.home) });
+  const period = commutePeriod(start);
+  for (const trip of group) out.push({ ...trip, period, depart: at(trip.depart), arrive: at(trip.arrive), leave: at(trip.leave), home: at(trip.home) });
  }
  return out;
 }

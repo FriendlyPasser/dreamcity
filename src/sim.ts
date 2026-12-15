@@ -2,8 +2,8 @@
 import { LANGS, lang, messageIn, zh } from './i18n';
 import { monthLabel } from './seasons';
 import { GARBAGE, WASTE, isWaste, trashRatio, planGarbage, settleGarbage, type GarbagePlan } from './garbage';
-import { INCIDENT, INCIDENT_KINDS, incidentOutcome, incidentSafety, isIncidentKind, noIncidentStats, recordIncidents, responseScore, responseTimes, sampleIncidents, settleIncident, type Incident, type IncidentDispatch, type IncidentStats, type ResponseTimes } from './incidents';
-import { emergencyFleet, replayEmergencyTrips, type EmergencyTrip } from './emergency';
+import { INCIDENT, INCIDENT_KINDS, incidentOutcome, incidentSafety, isIncidentKind, noIncidentStats, recordIncidents, responseScore, responseTimes, sampleIncidents, settleIncident, type Incident, type IncidentDispatch, type IncidentStats, type ResponseCache, type ResponseTimes } from './incidents';
+import { emergencyFleet, replayEmergencyTrips, type EmergencyReplay } from './emergency';
 import { captureMonthStats, type MonthStats } from './monthstats';
 import { analyzeDistricts, type District, type DistrictName } from './districts';
 import { arrivalSites, touristTrips, touristSpending, isPassenger, PASSENGER_SITES, TOURIST } from './tourism';
@@ -507,7 +507,7 @@ export const TERRACE_VALUE = { step1: .04, step2: .08 };
 // econ (#103 step 3): the day's household and business books (wages.ts).
 // freight (#103 step 4): the day's trucks, freight cap and totals (freight.ts); trade: the day's import cost and export income
 // at each network's freight discount.
-export type Analysis = { emergencyTrips: EmergencyTrip[]; response: ResponseTimes; responseAtBuilding: Map<number, (number | null)[]>; publicStaff: Map<number, Staffing>; shopping: ShoppingInfo; garbage: GarbagePlan; tourists: number; touristTax: number; freight: FreightInfo; rawInTransit: ExtraRaw; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<CoverageKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<CoverageKind, Float32Array>; utility: UtilityNetwork; utilityNetworks: Map<number, UtilityNetwork>; utilityComponent: Int32Array; pollution: Float32Array; noise: Float32Array; trafficEnvironment: Uint8Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array; wealth: Float32Array; health: Float32Array; library: Map<number, number>; districts: District[] };
+export type Analysis = { emergencyTrips: EmergencyReplay[]; response: ResponseTimes; responseAtBuilding: Map<number, (number | null)[]>; publicStaff: Map<number, Staffing>; shopping: ShoppingInfo; garbage: GarbagePlan; tourists: number; touristTax: number; freight: FreightInfo; rawInTransit: ExtraRaw; trade: { imports: number; exports: number }; econ: Economy; transit: TransitInfo; food: FoodBalance; daily: ChainBalance; appl: ChainBalance; supply: Float32Array; supplyDaily: Float32Array; supplyAppl: Float32Array; entry: Int32Array; gates: number; moves: Trip[]; serviceLoad: Partial<Record<CoverageKind, ServiceLoad>>; traffic: Traffic; dist: Uint8Array; coverage: Record<CoverageKind, Float32Array>; utility: UtilityNetwork; utilityNetworks: Map<number, UtilityNetwork>; utilityComponent: Int32Array; pollution: Float32Array; noise: Float32Array; trafficEnvironment: Uint8Array; landValue: Float32Array; happiness: Float32Array; needs: NeedScores; age: Float32Array; wealth: Float32Array; health: Float32Array; library: Map<number, number>; districts: District[] };
 export type LayerMaps = Pick<Analysis, 'supplyDaily' | 'supplyAppl' | 'age' | 'wealth' | 'health'> & { transit: TransitInfo['cover'] };
 export function isOnDemandLayer(layer: string): layer is keyof LayerMaps {
  return layer === 'supplyDaily' || layer === 'supplyAppl' || layer === 'age' || layer === 'wealth' || layer === 'health' || layer === 'transit';
@@ -533,6 +533,7 @@ type AnalysisCache = {
  comp: ReturnType<typeof roadComponents>;
  truckComp: ReturnType<typeof roadComponents>;
  truckAccess: ReturnType<typeof roadAccess>;
+ response: ResponseCache;
  terrain: Uint8Array;
  shore: Float32Array<ArrayBuffer> | null;
  services: Partial<Record<CoverageKind, CachedService>>;
@@ -887,7 +888,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   if (useCache) {
    const next: AnalysisCache = {
     size: n, roads: city.roads.slice(), dist: dist.slice(), access, accessTerrain: city.terrain.slice(), routes, entry: entry.slice(), comp, truckComp, truckAccess,
-    terrain: new Uint8Array(0), shore: null, services: {},
+    terrain: new Uint8Array(0), shore: null, services: {}, response: {},
     stampSig: [], stamps: null, transitKey: '', transitPlan: null,
     coverZones: new Uint8Array(0), coverCells: new Int32Array(0), transitCover: null,
     freightSig: [], freightNetwork: null,
@@ -1066,8 +1067,7 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   secondary = effectiveCoverage(city, 'highschool', serviceBudget(s, 'school'), dist, [], staff);
  }
  load.highschool = secondary.load;
- const response = responseTimes(city, truckAccess, traffic.cost);
- for (const kind of INCIDENT_KINDS) coverage[kind] = response[kind].map(minutes => responseScore(kind, minutes));
+ const response = responseTimes(city, truckAccess, traffic.cost, [], coverage, cache?.response);
  const educationCoverage = coverage.school.map((p, i) => Math.max(p, secondary.cov[i]));
  if (timing) timing.services = performance.now() - tSvc0;
 
