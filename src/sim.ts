@@ -413,12 +413,38 @@ export function reach(city: City, radius: number, lots: Lot[]) {
  return cov;
 }
 // Box stamp with linear falloff by Chebyshev distance.
+const STAMP_AMOUNTS: Map<number, number[]>[] = [];
 function stamp(map: Float32Array, n: number, b: Building, r: number, v: number, strongest = false) {
- for (let y = Math.max(0, b.y-r); y < Math.min(n, b.y+b.d+r); y++) for (let x = Math.max(0, b.x-r); x < Math.min(n, b.x+b.w+r); x++) {
-  const dx = x<b.x ? b.x-x : x>=b.x+b.w ? x-b.x-b.w+1 : 0, dy = y<b.y ? b.y-y : y>=b.y+b.d ? y-b.y-b.d+1 : 0;
-  const i = y*n+x, amount = v*(1-Math.max(dx, dy)/(r+1));
-  map[i] = strongest ? Math.max(map[i], amount) : map[i]+amount;
+ const byStrength = STAMP_AMOUNTS[r] ??= new Map();
+ let amounts = byStrength.get(v);
+ if (!amounts) byStrength.set(v, amounts = Array.from({ length: r+1 }, (_, d) => v*(1-d/(r+1))));
+ const right = b.x+b.w-1, bottom = b.y+b.d-1;
+ const start = Math.max(0, b.x-r), end = Math.min(n, right+r+1);
+ for (let y = Math.max(0, b.y-r); y < Math.min(n, bottom+r+1); y++) {
+  const dy = Math.max(b.y-y, y-bottom, 0);
+  const leftFlat = Math.max(start, b.x-dy), rightFlat = Math.min(end, right+dy+1);
+  let i = y*n+start, x = start;
+  for (; x < leftFlat; x++, i++) {
+   const amount = amounts[b.x-x];
+   map[i] = strongest ? Math.max(map[i], amount) : map[i]+amount;
+  }
+  const amount = amounts[dy];
+  for (; x < rightFlat; x++, i++) map[i] = strongest ? Math.max(map[i], amount) : map[i]+amount;
+  for (; x < end; x++, i++) {
+   const amount = amounts[x-right];
+   map[i] = strongest ? Math.max(map[i], amount) : map[i]+amount;
+  }
  }
+}
+
+function roadStamps(city: City) {
+ const n = city.size, noise = new Float32Array(n*n), lv = new Float32Array(n*n).fill(.3);
+ for (let i = 0; i < city.roads.length; i++) if (city.roads[i]) {
+  const r = roadSpec(city.roads[i]), base = r.capacity ? ROAD_NOISE_BASE : 1;
+  noise[i] += r.noise*base;
+  for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) { noise[j] += r.side*base; lv[j] += r.value; }
+ }
+ return { noise, lv };
 }
 // Service load (#27): each police / fire station, school and clinic serves a limited number of residents: everyone living where
 // its coverage passes SERVICE_CATCHMENT counts; past capacity every covered tile's coverage shrinks in proportion, down to SERVICE_MIN_SHARE, so dense
@@ -539,6 +565,7 @@ type AnalysisCache = {
  services: Partial<Record<CoverageKind, CachedService>>;
  stampSig: number[];
  stamps: CachedStamps | null;
+ roadStamps?: ReturnType<typeof roadStamps>;
  transitKey: string;
  transitPlan: TransitPlan | null;
  coverZones: Uint8Array;
@@ -560,7 +587,7 @@ function copyTrafficBuffers(t: Traffic): Traffic {
  return copyStreetTrips(t, { ...t, flow: t.flow.slice(), cost: t.cost.slice(), transit: { ...t.transit, segments: t.transit.segments.map(v => v.slice()) } });
 }
 const trafficResidents = (b: Building) => uses(b).r*reservedOccupancy(b);
-function staffing(city: City, filled: ReadonlyMap<number, number>) {
+function staffing(city: City, filled: Pick<ReadonlyMap<number, number>, 'get'>) {
  let shares: Map<number, number> | undefined;
  for (const b of city.buildings.values()) {
   if (!offersJobs(ZONE_OF[b.kind])) continue;
@@ -1110,12 +1137,9 @@ function analyzeImpl(city: City, s: AnalysisState, useCache: boolean, timing?: A
   pollution = cache.stamps.pollution.slice(); noise = cache.stamps.noise.slice(); lv = cache.stamps.lvBase.slice(); cheer = cache.stamps.cheer; green = cache.stamps.green;
   ({ culture, shrine } = cache.stamps);
  } else {
-  pollution = new Float32Array(N); noise = new Float32Array(N); lv = new Float32Array(N).fill(.3); cheer = new Float32Array(N); green = new Float32Array(N);
-  for (let i = 0; i < N; i++) if (city.roads[i]) {
-   const r = roadSpec(city.roads[i]), base = r.capacity ? ROAD_NOISE_BASE : 1;
-   noise[i] += r.noise*base;
-   for (const j of neighbours(i, n)) if (j>=0 && !city.roads[j]) { noise[j] += r.side*base; lv[j] += r.value; }
-  }
+  const roads = cache ? cache.roadStamps ??= roadStamps(city) : roadStamps(city);
+  pollution = new Float32Array(N); noise = cache ? roads.noise.slice() : roads.noise; lv = cache ? roads.lv.slice() : roads.lv;
+  cheer = new Float32Array(N); green = new Float32Array(N);
   for (const b of city.buildings.values()) {
    if (b.kind === 'tree') {
     stamp(pollution, n, b, 2, -.08);

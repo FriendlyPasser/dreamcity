@@ -141,6 +141,27 @@ test('raising residential tax lowers residential demand and happiness', () => {
  const lo = analyze(c, { budget: 1, taxes: { r: 5, c: 9, i: 9 } }), hi = analyze(c, { budget: 1, taxes: { r: 18, c: 9, i: 9 } });
  assert.ok(hi.happiness[61*128+40] < lo.happiness[61*128+40]);
 });
+test('environment stamps match a fresh analysis after building and road edits', () => {
+ const c = new City(32), s = newState(3), tile = 15*c.size+4;
+ c.roads.fill(1, 15*c.size, 16*c.size);
+ const compare = () => {
+  const cached = analyze(c, s), fresh = analyze(c, s, false);
+  assert.deepEqual(cached.noise, fresh.noise);
+  assert.deepEqual(cached.pollution, fresh.pollution);
+  assert.deepEqual(cached.landValue, fresh.landValue);
+  return cached;
+ };
+ const before = compare();
+ const factory = c.place('factory', 2, 12)!;
+ const built = compare();
+ assert.notDeepEqual(built.pollution, before.pollution);
+ assert.notDeepEqual(built.noise, before.noise);
+ c.roads[tile] = 3;
+ const widened = compare();
+ assert.notDeepEqual(widened.noise, built.noise);
+ c.remove(factory.id);
+ assert.notDeepEqual(compare().pollution, widened.pollution);
+});
 test('old saves gain M2 defaults', () => {
  const s = upgradeState({ day: 40, money: 123 });
  assert.equal(s.day, 40); assert.equal(s.money, 123); assert.equal(s.taxes.r, 9); assert.equal(s.budget, 1);

@@ -239,12 +239,13 @@ test('a temporarily closed home and shop keep their commute assignments but paus
  const { c, b } = street(false), s = newState();
  const shop = c.place('shop', 11, 16)!;
  const second = c.place('home', 14, 13)!;
- c.place('shop', 14, 16);
+ const otherShop = c.place('shop', 14, 16)!;
  for (let i = 0; i < 200; i++) c.place('cottage', i%c.size, Math.floor(i/c.size), 0, 0, { w: 1, d: 1, floors: 1 });
  const day = () => step(c, s, true, 'dense', () => 0).analysis;
  const active = day();
  assert.ok(active.econ.homes.get(b.id)!.wages > 0);
  assert.ok(active.econ.firms.get(shop.id)!.turnover > 0);
+ assert.ok(active.econ.firms.get(otherShop.id)!.wages > 0);
  const assignments = c.workplaces.get(b.id);
  assert.ok(assignments && assignments.some(p => p.id === shop.id));
  const secondAssignments = c.workplaces.get(second.id);
@@ -258,12 +259,14 @@ test('a temporarily closed home and shop keep their commute assignments but paus
  assert.equal(closed.econ.homes.has(second.id), false);
  assert.equal(closed.econ.firms.get(shop.id)!.wages, 0);
  assert.equal(closed.econ.firms.get(shop.id)!.turnover, 0);
+ assert.equal(closed.econ.firms.get(otherShop.id)!.wages, 0);
  const repaired = day();
  assert.equal(repaired.traffic.employment.filled, closed.traffic.employment.filled);
  assert.deepEqual(c.workplaces.get(b.id)?.map(p => [p.id, p.n]), assignments.map(p => [p.id, p.n]));
  assert.ok(repaired.econ.homes.get(b.id)!.wages > 0);
  assert.ok(repaired.econ.homes.has(second.id));
  assert.ok(repaired.econ.firms.get(shop.id)!.turnover > 0);
+ assert.ok(repaired.econ.firms.get(otherShop.id)!.wages > 0);
 });
 
 test('same seed produces the same incident history and consequences in independent runs', () => {

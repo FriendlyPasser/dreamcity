@@ -60,27 +60,24 @@ export type { Taxes } from './taxes';
 import { bizRate, type Taxes } from './taxes';
 const list = (bal: Chains<ChainBalance>) => CHAINS.map(k => bal[k.id]);
 
-type Payroll = Pick<Employment, 'homes' | 'filled'>;
+type Payroll = Pick<Employment, 'homes'> & { filled: Pick<ReadonlyMap<number, number>, 'get'>; closedJobs?: ReadonlySet<number> };
 export function workingEmployment(city: City, reserved: Employment): Payroll {
- const closed = new Set<number>();
- for (const b of city.buildings.values()) if (b.damagedDays && ZONE_OF[b.kind]) closed.add(b.id);
- if (!closed.size) return reserved;
- const homes = new Map(reserved.homes), filled = new Map(reserved.filled);
- for (const id of closed) filled.delete(id);
- for (const [id, h] of reserved.homes) {
-  if (closed.has(id)) {
-   homes.delete(id);
-   for (const p of h.places ?? []) if (!closed.has(p.id)) filled.set(p.id, Math.max(0, (filled.get(p.id) ?? 0)-p.n));
-   continue;
+ let closedJobs: Set<number> | undefined;
+ let absent: Map<number, number> | undefined;
+ for (const b of city.buildings.values()) if (b.damagedDays) {
+  const z = ZONE_OF[b.kind];
+  if (offersJobs(z) || reserved.filled.has(b.id)) (closedJobs ??= new Set()).add(b.id);
+  if (housesPeople(z)) for (const p of reserved.homes.get(b.id)?.places ?? []) {
+   absent ??= new Map();
+   absent.set(p.id, (absent.get(p.id) ?? 0)+p.n);
   }
-  let by: number[] | undefined;
-  for (const p of h.places ?? []) if (closed.has(p.id)) {
-   by ??= h.by.slice();
-   by[p.z] = Math.max(0, by[p.z]-p.n);
-  }
-  if (by) homes.set(id, { ...h, by });
  }
- return { homes, filled };
+ if (!closedJobs && !absent) return reserved;
+ return { homes: reserved.homes, closedJobs, filled: { get: id => {
+  if (closedJobs?.has(id)) return undefined;
+  const reservedCount = reserved.filled.get(id);
+  return reservedCount === undefined ? undefined : Math.max(0, reservedCount-(absent?.get(id) ?? 0));
+ } } };
 }
 
 export function homeBudgets(city: City, employment: Payroll, taxes: Taxes, childcare: Funding['childcare'] = 'none', cityPop = 0) {
@@ -89,7 +86,12 @@ export function homeBudgets(city: City, employment: Payroll, taxes: Taxes, child
  for (const [id, b] of city.buildings) {
   const z = ZONE_OF[b.kind]; if (b.damagedDays || !housesPeople(z)) continue;
   const h = employment.homes.get(id), pay = h ? commutePay(h.minutes) : 1;
-  let wages = 0; if (h?.by) for (let k = 0; k < h.by.length; k++) if (h.by[k]) wages += h.by[k]*(WAGE[k] ?? 0)*pay;
+  let by = h?.by;
+  if (h && by && employment.closedJobs) for (const p of h.places ?? []) if (employment.closedJobs.has(p.id)) {
+   if (by === h.by) by = by.slice();
+   by[p.z] = Math.max(0, by[p.z]-p.n);
+  }
+  let wages = 0; if (by) for (let k = 0; k < by.length; k++) if (by[k]) wages += by[k]*(WAGE[k] ?? 0)*pay;
   const attendance = attendanceOf(b); wages *= attendance;
   const pop = uses(b).r*occOf(b);
   const earned = pop*ECON.base+wages;
