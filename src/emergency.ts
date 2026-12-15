@@ -1,6 +1,6 @@
 import type { City } from './core';
 import { driveFleetLeg, FleetPool } from './fleet';
-import { INCIDENT, stationService, type IncidentDispatch, type IncidentKind } from './incidents';
+import { INCIDENT, stationAccess, stationService, type IncidentDispatch, type IncidentKind } from './incidents';
 import { motorRoad, ROAD_LEVELS } from './roads';
 import { commutePeriod } from './streetmotion';
 import { buildingAccess, findPath, MINUTES_PER_TILE } from './traffic';
@@ -33,7 +33,7 @@ export function emergencyFleet(city: City, access: Int32Array, comp: Int32Array,
    for (const station of city.buildings.values()) {
     const k = stationService(station.kind);
     if (!k || station.damagedDays) continue;
-    const vehicles = emergencyVehicles(station.kind, budget(k), staff(station.id)), road = buildingAccess(city, station, access);
+    const vehicles = emergencyVehicles(station.kind, budget(k), staff(station.id)), road = stationAccess(city, station, access);
     if (!vehicles || road < 0) continue;
     stations.push({ id: station.id, road, kind: k });
     pool.add(station.id, vehicles);

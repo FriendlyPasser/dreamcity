@@ -2,7 +2,7 @@
 import { LANGS, lang, messageIn, zh } from './i18n';
 import { monthLabel } from './seasons';
 import { GARBAGE, WASTE, isWaste, trashRatio, planGarbage, settleGarbage, type GarbagePlan } from './garbage';
-import { INCIDENT, incidentOutcome, incidentSafety, isIncidentKind, noIncidentStats, recordIncidents, responseScore, responseTimes, sampleIncidents, settleIncident, type Incident, type IncidentDispatch, type IncidentStats, type ResponseCache, type ResponseTimes } from './incidents';
+import { INCIDENT, incidentOutcome, incidentSafety, isIncidentKind, noIncidentStats, recordIncidents, responseScore, responseTimes, sampleIncidents, settleIncident, stationAccess, type Incident, type IncidentDispatch, type IncidentStats, type ResponseCache, type ResponseTimes } from './incidents';
 import { emergencyFleet, replayEmergencyTrips, type EmergencyReplay } from './emergency';
 import { captureMonthStats, type MonthStats } from './monthstats';
 import { analyzeDistricts, type District, type DistrictName } from './districts';
@@ -508,7 +508,7 @@ export function loadAt(l: ServiceLoad, cov: Float32Array, n: number, i: number, 
 export function effectiveCoverage(city: City, kind: CoverageKind, budget: number, dist: Uint8Array, extras: Lot[] = [], staff = fullStaff, cost: Float32Array = new Float32Array(0)) {
  if (isIncidentKind(kind)) {
   const access = roadAccess(city, ROAD_REACH, motorRoad);
-  const stations = extras.map(b => ({ ...b, kind, road: buildingAccess(city, b, access) }));
+  const stations = extras.map(b => ({ ...b, kind, road: stationAccess(city, b, access) }));
   return { cov: responseTimes(city, access, cost, stations)[kind].map(m => responseScore(kind, m)), load: undefined };
  }
  const k = Math.sqrt(budget), radius = kind === 'highschool' ? LARGE.highschool.radius : SERVICES[kind].radius;

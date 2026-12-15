@@ -74,6 +74,22 @@ test('traffic lengthens estimates; a station on a disconnected road cannot respo
  assert.equal(minutes(1), Infinity);
 });
 
+test('the response map and engine both use the station frontage over a disconnected street behind it', () => {
+ const { c } = street(true), n = c.size;
+ const b = c.place('home', 11, 16)!, i = b.y*n+b.x;
+ c.roads.fill(1, 11*n, 12*n);
+ const station = [...c.buildings.values()].find(b => b.kind === 'fire')!;
+ const access = roadAccess(c, ROAD_REACH, motorRoad), comp = roadComponents(c, motorRoad);
+ const cost = new Float32Array(n*n).fill(1);
+ assert.equal(buildingAccess(c, station, access), 11*n+station.x);
+ const response = responseTimes(c, access, cost);
+ assert.equal(response.fire[11*n+station.x], Infinity);
+ assert.ok(Number.isFinite(response.fire[i]));
+ const fleet = emergencyFleet(c, access, comp, cost, () => 1, () => 1);
+ assert.equal(fleet.dispatch('fire', b, response.fire[i]), response.fire[i]);
+ assert.equal(fleet.trips[0]?.path[0], 15*n+station.x);
+});
+
 test('response routing preserves exact weighted times across routing queues', () => {
  const c = new City(64), n = c.size;
  for (const y of [12, 15]) c.roads.fill(1, y*n, (y+1)*n);

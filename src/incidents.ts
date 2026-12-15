@@ -28,6 +28,17 @@ export function stationService(kind: string): IncidentKind | undefined {
   case 'clinic': case 'hospital': return 'clinic';
  }
 }
+export function stationAccess(city: City, b: Pick<Building, 'x' | 'y' | 'w' | 'd'>, access: Int32Array) {
+ const n = city.size;
+ let fallback = -1;
+ for (let y = b.y; y < b.y+b.d; y++) for (let x = b.x; x < b.x+b.w; x++) {
+  const road = access[y*n+x];
+  if (road < 0) continue;
+  if (Math.abs(road%n-x)+Math.abs(Math.floor(road/n)-y) <= 1) return road;
+  if (fallback < 0) fallback = road;
+ }
+ return fallback;
+}
 
 // Point estimates do not reserve a vehicle. A dispatcher can replace the callback for actual incidents.
 export type IncidentDispatch = (kind: IncidentKind, building: Building, estimated: number | null) => number | null;
@@ -101,7 +112,7 @@ export function responseTimes(city: City, access: Int32Array, cost: Float32Array
  for (const b of city.buildings.values()) {
   const kind = stationService(b.kind);
   if (!kind || b.damagedDays) continue;
-  const road = buildingAccess(city, b, access);
+  const road = stationAccess(city, b, access);
   if (road >= 0) { roots[kind].push(road); stations[kind].push(b.id); }
  }
  const result = {} as ResponseTimes;
@@ -146,7 +157,7 @@ export function responseTimes(city: City, access: Int32Array, cost: Float32Array
   }
   if (!frontage) {
    frontage = access.slice();
-   for (const b of city.buildings.values()) fillFrontage(frontage, n, b, buildingAccess(city, b, access));
+   for (const b of city.buildings.values()) fillFrontage(frontage, n, b, stationService(b.kind) ? stationAccess(city, b, access) : buildingAccess(city, b, access));
    for (const b of extras) fillFrontage(frontage, n, b, b.road);
   }
   if (scores && roadScores) {
